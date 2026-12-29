@@ -830,4 +830,63 @@ describe("ALT-03: Misch-PDFs, Farbhinweise, PSM-Retry, Randabschnitt & Quellrefe
     });
     expect(JSON.stringify(entwurf.quellreferenzen)).not.toMatch(/PN-100|PN-999/);
   });
+
+  it("erkennt Titelzeilen, verschobene Personenspalten, transponiertes Layout, F+S-Mehrfachschichten und abgeschnittene OCR-Zellen ohne stillen Verlust (PR #955)", () => {
+    const mTest = {
+      personen: [
+        { id: "p1", personalnummer: "TP-10", vorname: "Anna", nachname: "Eins" },
+        { id: "p2", personalnummer: "TP-20", vorname: "Berta", nachname: "Zwei" },
+        { id: "p3", personalnummer: null, vorname: "Clara", nachname: "Doppelt" },
+        { id: "p4", personalnummer: null, vorname: "Clara", nachname: "Doppelt" },
+      ],
+      dienstarten: [...MANDANT.dienstarten, { id: "N", kurz: "N", name: "Nacht" }],
+    };
+
+    // 1) Titelzeilen vor Kopfzeile + Semikolon-Erkennung + F+S / F+ZZZ
+    const banner = erkenneTabellenStruktur(
+      "Dienstplan\nHinweis Zeile 2\nPersonalnummer;Name;04.01.2027;05.01.2027;06.01.2027\n\nTP-10;Eins, Anna;F+S;F+ZZZ;N\n",
+    );
+    const eBanner = zuordnenDienstplanEntwurf(banner, mTest, { monat: "2027-01" });
+    expect(eBanner.spalten).toEqual(["2027-01-04", "2027-01-05", "2027-01-06"]);
+    expect(eBanner.zuordnungen.filter((z) => z.datum === "2027-01-04").map((z) => ({ d: z.dienstId, g: z.geteilt, p: z.pruefungErforderlich }))).toEqual([
+      { d: "F", g: true, p: false },
+      { d: "S", g: true, p: false },
+    ]);
+    expect(eBanner.zuordnungen.find((z) => z.datum === "2027-01-05")).toMatchObject({ dienstId: null, pruefungErforderlich: true, status: ZELLEN_STATUS.UNBEKANNTER_CODE });
+
+    // 2) Verschobene Personenspalten (Notiz + leere Spalte vor Personalnummer/Name)
+    const shiftTab = erkenneTabellenStruktur(
+      "Notiz;;Personalnummer;Name;04.01.2027;05.01.2027\nZ-1;;TP-10;Eins, Anna;F;S\nZ-2;;TP-20;Zwei, Berta;S;N\n",
+    );
+    const eShift = zuordnenDienstplanEntwurf(shiftTab, mTest, { monat: "2027-01" });
+    expect(eShift.ungueltigeDaten).toEqual([]);
+    expect(eShift.unbekanntePersonen).toEqual([]);
+    expect(eShift.zuordnungen).toHaveLength(4);
+    expect(eShift.zuordnungen.every((z) => !z.pruefungErforderlich)).toBe(true);
+
+    // 3) Transponiertes Layout (Tage × Personen) inkl. fail-closed bei Namensdublette
+    const transTab = erkenneTabellenStruktur("Datum;TP-10;Doppelt, Clara\n04.01.2027;F;S\n05.01.2027;S;N\n");
+    const eTrans = zuordnenDienstplanEntwurf(transTab, mTest, { monat: "2027-01" });
+    expect(eTrans.mehrdeutigePersonen).toEqual(["Doppelt, Clara"]);
+    expect(eTrans.zuordnungen).toHaveLength(2);
+    expect(eTrans.zuordnungen.map((z) => ({ p: z.personId, d: z.datum, s: z.dienstId }))).toEqual([
+      { p: "p1", d: "2027-01-04", s: "F" },
+      { p: "p1", d: "2027-01-05", s: "S" },
+    ]);
+
+    // 4) Abgeschnittene rechte OCR-Spalte landet explizit als prüfpflichtig (nicht_sichtbar) in zuordnungen
+    const cropTsv = [
+      TSV_KOPF,
+      "5\t1\t1\t1\t1\t1\t20\t20\t70\t16\t96\tName",
+      "5\t1\t1\t1\t1\t2\t110\t20\t70\t16\t96\t11.01.2027",
+      "5\t1\t1\t1\t1\t3\t200\t20\t70\t16\t96\t12.01.2027",
+      "5\t1\t1\t1\t2\t1\t20\t44\t70\t16\t96\tEins, Anna",
+      "5\t1\t1\t1\t2\t2\t110\t47\t70\t16\t96\tF",
+      "5\t1\t1\t1\t3\t1\t20\t68\t70\t16\t96\tZwei, Berta",
+      "5\t1\t1\t1\t3\t2\t110\t71\t70\t16\t96\tS",
+    ].join("\n");
+    const eCrop = zuordnenDienstplanEntwurf(erkenneTabellenStruktur({ format: "tsv", inhalt: cropTsv }), mTest, { monat: "2027-01" });
+    expect(eCrop.zuordnungen.filter((z) => z.status === ZELLEN_STATUS.NICHT_SICHTBAR)).toHaveLength(2);
+    expect(eCrop.zuordnungen.filter((z) => z.status === ZELLEN_STATUS.NICHT_SICHTBAR).every((z) => z.dienstId === null && z.pruefungErforderlich === true)).toBe(true);
+  });
 });

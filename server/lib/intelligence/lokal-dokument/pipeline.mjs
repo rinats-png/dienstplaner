@@ -1243,14 +1243,38 @@ export function erkenneTabellenStruktur(eingabe) {
   if (nichtLeer.length === 0) {
     return { format: "text", kopfzeile: [], zeilen: [], spaltenAnzahl: 0, mittlereKonfidenz: 0, zellenKonfidenz: [], gekuerzt: false };
   }
-  const nutzeTab = nichtLeer[0].includes("\t");
-  const nutzeSemi = !nutzeTab && nichtLeer[0].includes(";");
+  const kopfProbe = nichtLeer.slice(0, Math.min(20, nichtLeer.length));
+  const tabZeilen = kopfProbe.filter((z) => z.includes("\t")).length;
+  const semiZeilen = kopfProbe.filter((z) => z.includes(";")).length;
+  const nutzeTab = nichtLeer[0].includes("\t") || (tabZeilen > 0 && tabZeilen >= semiZeilen && !nichtLeer[0].includes(";"));
+  const nutzeSemi = !nutzeTab && (nichtLeer[0].includes(";") || semiZeilen > 0);
   const trennen = (z) => (nutzeTab ? z.split("\t") : nutzeSemi ? z.split(";") : z.trim().split(/ {2,}/)).map((c) => c.trim());
   const alle = nichtLeer.map(trennen);
   const spaltenAnzahl = alle.reduce((m, r) => Math.max(m, r.length), 0);
   const auffuellen = (r) => [...r, ...Array(Math.max(0, spaltenAnzahl - r.length)).fill("")];
-  const kopfzeile = auffuellen(alle[0]);
-  const zeilen = alle.slice(1).map(auffuellen);
+  const suchGrenze = Math.min(20, alle.length);
+  let kopfIdx = 0;
+  for (let i = 0; i < suchGrenze; i += 1) {
+    const z = alle[i];
+    let datumTreffer = 0;
+    let kopfWortTreffer = 0;
+    let hatDatumKopf = false;
+    for (const c of z) {
+      if (spaltenDatumAufloesen(c, null)) datumTreffer += 1;
+      const kn = normText(c);
+      if (PNR_KOPF_SET.has(kn) || NAME_KOPF_SET.has(kn)) kopfWortTreffer += 1;
+      if (DATUM_KOPF_SET.has(kn)) hatDatumKopf = true;
+    }
+    const transponiertKopf = hatDatumKopf && i + 1 < alle.length
+      && z.filter((c) => String(c ?? "").trim()).length >= 2
+      && alle[i + 1].some((c) => Boolean(spaltenDatumAufloesen(c, null)));
+    if (datumTreffer >= 2 || (datumTreffer >= 1 && kopfWortTreffer >= 1) || transponiertKopf) {
+      kopfIdx = i;
+      break;
+    }
+  }
+  const kopfzeile = auffuellen(alle[kopfIdx]);
+  const zeilen = alle.slice(kopfIdx + 1).map(auffuellen);
   return {
     format: "text",
     kopfzeile,
@@ -1260,6 +1284,25 @@ export function erkenneTabellenStruktur(eingabe) {
     zellenKonfidenz: zeilen.map((r) => r.map(() => 100)),
     gekuerzt: false,
   };
+}
+
+const PNR_KOPF_SET = new Set(["personalnummer", "personalnr", "persnr", "pers nr", "pers-nr", "pers.nr", "pnr", "ma-nr", "manr", "id"]);
+const NAME_KOPF_SET = new Set(["name", "mitarbeiter", "mitarbeitende", "mitarbeiterin", "person", "vollname", "nachname vorname", "nachname, vorname"]);
+const DATUM_KOPF_SET = new Set(["datum", "tag", "date"]);
+const META_KOPF_SET = new Set(["notiz", "notizen", "bemerkung", "bemerkungen", "hinweis", "hinweise", "kommentar", "station", "abteilung", "bereich", "team", "gruppe", "rolle", "funktion", "nr", "lfd", "lfd.nr", "lfd nr"]);
+
+function teileMehrfachDienst(codeRoh, dienstIndex) {
+  const s = String(codeRoh ?? "").trim();
+  if (!s || !/[+/]/.test(s)) return null;
+  const teile = s.split(/\s*[+/]\s*/).map((x) => x.trim());
+  if (teile.length < 2 || teile.length > 4 || teile.some((t) => !t)) return null;
+  const out = [];
+  for (const t of teile) {
+    const id = dienstIndex.get(normText(t));
+    if (!id) return null;
+    out.push({ dienstId: id, teilCode: t });
+  }
+  return out;
 }
 
 function spaltenDatumAufloesen(kopf, monat) {
@@ -1370,27 +1413,255 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     if (quellreferenzen.length < MAX_QUELLREFERENZEN) quellreferenzen.push(ref);
     else quellreferenzenGekuerzt = true;
   };
-  if (kopfzeile.length > 0) {
-    const km0 = istObjekt(kopfMeta[0]) ? kopfMeta[0] : null;
-    merkeRef({
-      format: quellFormat,
-      ...(km0 && Number.isInteger(km0.seite) ? { seite: km0.seite } : {}),
-      zeile: 1,
-      spalte: 1,
-      bbox: km0 && Array.isArray(km0.bbox) ? km0.bbox : null,
-      erkannteRolle: "kopf_person",
-      zuordnungsgrund: String(kopfzeile[0] ?? "").trim() ? "spalte_person_kopf" : "leere_zelle",
-      status: String(kopfzeile[0] ?? "").trim() ? ZELLEN_STATUS.ZUGEORDNET : ZELLEN_STATUS.LEER,
-    });
+  const zuordnungen = [];
+  const unbekanntePersonen = [];
+  const mehrdeutigePersonen = [];
+  const unbekannteDienste = [];
+
+  let pnrSpalte = -1;
+  let nameSpalte = -1;
+  let datumKopfSpalte = -1;
+  let ersteDatumSpalte = -1;
+  for (let c = 0; c < kopfzeile.length; c += 1) {
+    const kn = normText(kopfzeile[c]);
+    if (pnrSpalte < 0 && PNR_KOPF_SET.has(kn)) pnrSpalte = c;
+    if (nameSpalte < 0 && NAME_KOPF_SET.has(kn)) nameSpalte = c;
+    if (datumKopfSpalte < 0 && DATUM_KOPF_SET.has(kn)) datumKopfSpalte = c;
+    if (ersteDatumSpalte < 0 && spaltenDatumAufloesen(kopfzeile[c], monat)) ersteDatumSpalte = c;
   }
-  for (let c = 1; c < kopfzeile.length; c += 1) {
-    const iso = spaltenDatumAufloesen(kopfzeile[c], monat);
-    spaltenDaten.push({ spalte: c, roh: kopfzeile[c], datum: iso });
+  const personAusHeader = pnrSpalte >= 0 || nameSpalte >= 0;
+  const nutzePnrSpalte = pnrSpalte;
+  const nutzeNameSpalte = nameSpalte >= 0 ? nameSpalte : (pnrSpalte < 0 ? 0 : -1);
+  const primaerPersonSpalte = nutzePnrSpalte >= 0 ? nutzePnrSpalte : nutzeNameSpalte;
+  const istPersonSpalte = (c) => c === nutzePnrSpalte || c === nutzeNameSpalte;
+
+  const verarbeiteDienstZelle = ({ personId, datum, codeRoh, konf, rIdx, cIdx, zm, zelleNr }) => {
+    const direkteDienstId = codeRoh ? (dienstIndex.get(normText(codeRoh)) || null) : null;
+    const mehrfach = (!direkteDienstId && codeRoh) ? teileMehrfachDienst(codeRoh, dienstIndex) : null;
+    const nichtSichtbar = Boolean(zm && zm.nichtSichtbar === true);
+    const randUnlesbar = Boolean(zm && zm.randUnlesbar === true);
+    const bbox = zm && Array.isArray(zm.bbox) ? zm.bbox : null;
+    const seite = zm && Number.isInteger(zm.seite) ? zm.seite : null;
+
+    if (mehrfach && !nichtSichtbar && !randUnlesbar) {
+      const klass = klassifiziereZellenStatus(codeRoh, { dienstId: mehrfach[0].dienstId, konfidenz: konf, nichtSichtbar: false });
+      zellenStatusZaehler[klass.status] += 1;
+      const refBasis = {
+        format: quellFormat,
+        ...(seite !== null ? { seite } : {}),
+        zeile: zelleNr,
+        spalte: cIdx + 1,
+        bbox,
+        erkannteRolle: klass.erkannteRolle,
+        zuordnungsgrund: "mehrfachschicht_geteilt",
+        status: klass.status,
+      };
+      merkeRef(refBasis);
+      for (const part of mehrfach) {
+        zuordnungen.push({
+          personId,
+          datum,
+          dienstId: part.dienstId,
+          quellCode: part.teilCode,
+          konfidenz: konf,
+          status: klass.status,
+          geteilt: true,
+          quellreferenz: { ...refBasis },
+          pruefungErforderlich: konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
+        });
+      }
+      return;
+    }
+
+    const klass = randUnlesbar
+      ? { status: ZELLEN_STATUS.NICHT_LESBAR, zuordnungsgrund: "rand_unlesbar", erkannteRolle: "status_hinweis" }
+      : klassifiziereZellenStatus(codeRoh, { dienstId: direkteDienstId, konfidenz: konf, nichtSichtbar });
+    zellenStatusZaehler[klass.status] += 1;
+    const ref = {
+      format: quellFormat,
+      ...(seite !== null ? { seite } : {}),
+      zeile: zelleNr,
+      spalte: cIdx + 1,
+      bbox,
+      erkannteRolle: klass.erkannteRolle,
+      zuordnungsgrund: klass.zuordnungsgrund,
+      status: klass.status,
+    };
+    merkeRef(ref);
+
+    if (klass.status === ZELLEN_STATUS.LEER || klass.status === ZELLEN_STATUS.DIENSTFREI || klass.status === ZELLEN_STATUS.ABWESENHEIT) {
+      return;
+    }
+    if (klass.status === ZELLEN_STATUS.NICHT_SICHTBAR || (klass.status === ZELLEN_STATUS.NICHT_LESBAR && !direkteDienstId)) {
+      zuordnungen.push({
+        personId,
+        datum,
+        dienstId: null,
+        quellCode: klass.status === ZELLEN_STATUS.NICHT_SICHTBAR ? "" : codeRoh,
+        konfidenz: konf,
+        status: klass.status,
+        quellreferenz: ref,
+        pruefungErforderlich: true,
+      });
+      return;
+    }
+    if (!direkteDienstId) unbekannteDienste.push({ personId, datum, quellCode: codeRoh });
+    zuordnungen.push({
+      personId,
+      datum,
+      dienstId: direkteDienstId,
+      quellCode: codeRoh,
+      konfidenz: konf,
+      status: klass.status,
+      quellreferenz: ref,
+      pruefungErforderlich: !direkteDienstId || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
+    });
+  };
+
+  /* Transponiertes Layout (Tage × Personen): Datumsspalte links, Personen in der Kopfzeile. */
+  const zeilenDatumsTreffer = datumKopfSpalte >= 0
+    ? zeilen.filter((z) => Array.isArray(z) && Boolean(spaltenDatumAufloesen(z[datumKopfSpalte], monat))).length
+    : 0;
+  const istTransponiert = ersteDatumSpalte < 0 && datumKopfSpalte >= 0 && zeilenDatumsTreffer >= Math.min(2, Math.max(1, zeilen.length));
+
+  if (istTransponiert) {
+    const personenSpalten = [];
+    for (let c = 0; c < kopfzeile.length; c += 1) {
+      if (c === datumKopfSpalte) continue;
+      const roh = String(kopfzeile[c] ?? "").trim();
+      const kn = normText(roh);
+      const km = istObjekt(kopfMeta[c]) ? kopfMeta[c] : null;
+      if (!roh || META_KOPF_SET.has(kn)) {
+        merkeRef({
+          format: quellFormat,
+          ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+          zeile: 1,
+          spalte: c + 1,
+          bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+          erkannteRolle: "person",
+          zuordnungsgrund: !roh ? "leere_zelle" : "meta_spalte",
+          status: ZELLEN_STATUS.LEER,
+        });
+        continue;
+      }
+      const pnrTreffer = personalnummerIndex.get(kn);
+      const treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(kn);
+      const viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
+      if (!treffer || treffer.size === 0) {
+        unbekanntePersonen.push(roh);
+        merkeRef({
+          format: quellFormat,
+          ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+          zeile: 1,
+          spalte: c + 1,
+          bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+          erkannteRolle: "person",
+          zuordnungsgrund: "person_unbekannt",
+          status: ZELLEN_STATUS.UNBEKANNTER_CODE,
+        });
+        continue;
+      }
+      if (treffer.size > 1) {
+        mehrdeutigePersonen.push(roh);
+        merkeRef({
+          format: quellFormat,
+          ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+          zeile: 1,
+          spalte: c + 1,
+          bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+          erkannteRolle: "person",
+          zuordnungsgrund: "person_mehrdeutig",
+          status: ZELLEN_STATUS.UNBEKANNTER_CODE,
+        });
+        continue;
+      }
+      const personId = [...treffer][0];
+      personenSpalten.push({ spalte: c, personId });
+      merkeRef({
+        format: quellFormat,
+        ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+        zeile: 1,
+        spalte: c + 1,
+        bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+        erkannteRolle: "person",
+        zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : "person_eindeutig",
+        status: ZELLEN_STATUS.ZUGEORDNET,
+      });
+    }
+    const erkannteTage = [];
+    for (let r = 0; r < zeilen.length; r += 1) {
+      const zeile = zeilen[r];
+      if (!Array.isArray(zeile) || !zeile.length) continue;
+      const metaReihe = Array.isArray(zellenMeta[r]) ? zellenMeta[r] : [];
+      const dRoh = String(zeile[datumKopfSpalte] ?? "").trim();
+      const iso = spaltenDatumAufloesen(dRoh, monat);
+      if (!iso) {
+        if (dRoh) ungueltigeDaten.push(dRoh);
+        continue;
+      }
+      erkannteTage.push(iso);
+      for (const ps of personenSpalten) {
+        const codeRoh = String(zeile[ps.spalte] ?? "").trim();
+        const konfRoh = Array.isArray(konfZeilen[r]) ? konfZeilen[r][ps.spalte] : undefined;
+        const konf = konfRoh === undefined
+          ? 100
+          : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
+        const zm = istObjekt(metaReihe[ps.spalte]) ? metaReihe[ps.spalte] : null;
+        verarbeiteDienstZelle({ personId: ps.personId, datum: iso, codeRoh, konf, rIdx: r, cIdx: ps.spalte, zm, zelleNr: r + 2 });
+      }
+    }
+    const entwurfTrans = {
+      monat,
+      spalten: erkannteTage,
+      zuordnungen,
+      unbekanntePersonen,
+      mehrdeutigePersonen,
+      unbekannteDienste,
+      ungueltigeDaten,
+      quellreferenzen,
+      quellreferenzenGekuerzt,
+      zellenStatusZaehler,
+    };
+    return { ...entwurfTrans, vorschauHash: entwurfHashBerechnen(entwurfTrans) };
+  }
+
+  for (let c = 0; c < kopfzeile.length; c += 1) {
     const roh = String(kopfzeile[c] ?? "").trim();
+    const kn = normText(roh);
+    const km = istObjekt(kopfMeta[c]) ? kopfMeta[c] : null;
+    if (istPersonSpalte(c)) {
+      merkeRef({
+        format: quellFormat,
+        ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+        zeile: 1,
+        spalte: c + 1,
+        bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+        erkannteRolle: "kopf_person",
+        zuordnungsgrund: roh ? "spalte_person_kopf" : "leere_zelle",
+        status: roh ? ZELLEN_STATUS.ZUGEORDNET : ZELLEN_STATUS.LEER,
+      });
+      continue;
+    }
+    const iso = spaltenDatumAufloesen(kopfzeile[c], monat);
+    if (!iso && (c < ersteDatumSpalte || (personAusHeader && META_KOPF_SET.has(kn)))) {
+      if (!roh || META_KOPF_SET.has(kn)) {
+        merkeRef({
+          format: quellFormat,
+          ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+          zeile: 1,
+          spalte: c + 1,
+          bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+          erkannteRolle: "meta_spalte",
+          zuordnungsgrund: !roh ? "leere_zelle" : "meta_spalte",
+          status: ZELLEN_STATUS.LEER,
+        });
+        continue;
+      }
+    }
+    spaltenDaten.push({ spalte: c, roh: kopfzeile[c], datum: iso });
     if (!iso && roh) {
       ungueltigeDaten.push(roh);
     }
-    const km = istObjekt(kopfMeta[c]) ? kopfMeta[c] : null;
     merkeRef({
       format: quellFormat,
       ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
@@ -1403,23 +1674,20 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     });
   }
 
-  const zuordnungen = [];
-  const unbekanntePersonen = [];
-  const mehrdeutigePersonen = [];
-  const unbekannteDienste = [];
-
   for (let r = 0; r < zeilen.length; r += 1) {
     const zeile = zeilen[r];
     if (!Array.isArray(zeile) || !zeile.length) continue;
     const metaReihe = Array.isArray(zellenMeta[r]) ? zellenMeta[r] : [];
-    const pRoh = String(zeile[0] ?? "").trim();
-    const pm0 = istObjekt(metaReihe[0]) ? metaReihe[0] : null;
+    const pnrRoh = nutzePnrSpalte >= 0 ? String(zeile[nutzePnrSpalte] ?? "").trim() : "";
+    const nameRoh = nutzeNameSpalte >= 0 ? String(zeile[nutzeNameSpalte] ?? "").trim() : "";
+    const pRoh = pnrRoh || nameRoh;
+    const pm0 = istObjekt(metaReihe[primaerPersonSpalte]) ? metaReihe[primaerPersonSpalte] : null;
     if (!pRoh) {
       merkeRef({
         format: quellFormat,
         ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
         zeile: r + 2,
-        spalte: 1,
+        spalte: primaerPersonSpalte + 1,
         bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
         erkannteRolle: "person",
         zuordnungsgrund: "leere_zelle",
@@ -1427,17 +1695,29 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       });
       continue;
     }
-    const pNorm = normText(pRoh);
-    const pnrTreffer = personalnummerIndex.get(pNorm);
-    const treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(pNorm);
-    const viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
+    let treffer = null;
+    let viaPersonalnummer = false;
+    if (pnrRoh) {
+      const pnrTreffer = personalnummerIndex.get(normText(pnrRoh));
+      if (pnrTreffer && pnrTreffer.size > 0) {
+        treffer = pnrTreffer;
+        viaPersonalnummer = true;
+      } else if (!personAusHeader || nameSpalte < 0) {
+        treffer = personenIndex.get(normText(pnrRoh)) || null;
+      }
+    } else {
+      const pNorm = normText(nameRoh);
+      const pnrTreffer = personalnummerIndex.get(pNorm);
+      treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(pNorm);
+      viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
+    }
     if (!treffer || treffer.size === 0) {
       unbekanntePersonen.push(pRoh);
       merkeRef({
         format: quellFormat,
         ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
         zeile: r + 2,
-        spalte: 1,
+        spalte: primaerPersonSpalte + 1,
         bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
         erkannteRolle: "person",
         zuordnungsgrund: "person_unbekannt",
@@ -1451,7 +1731,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         format: quellFormat,
         ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
         zeile: r + 2,
-        spalte: 1,
+        spalte: primaerPersonSpalte + 1,
         bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
         erkannteRolle: "person",
         zuordnungsgrund: "person_mehrdeutig",
@@ -1464,7 +1744,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       format: quellFormat,
       ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
       zeile: r + 2,
-      spalte: 1,
+      spalte: primaerPersonSpalte + 1,
       bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
       erkannteRolle: "person",
       zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : "person_eindeutig",
@@ -1473,57 +1753,12 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     for (const sp of spaltenDaten) {
       if (!sp.datum) continue;
       const codeRoh = String(zeile[sp.spalte] ?? "").trim();
-      const dienstId = codeRoh ? (dienstIndex.get(normText(codeRoh)) || null) : null;
       const konfRoh = Array.isArray(konfZeilen[r]) ? konfZeilen[r][sp.spalte] : undefined;
       const konf = konfRoh === undefined
         ? 100
         : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
       const zm = istObjekt(metaReihe[sp.spalte]) ? metaReihe[sp.spalte] : null;
-      const nichtSichtbar = Boolean(zm && zm.nichtSichtbar === true);
-      const randUnlesbar = Boolean(zm && zm.randUnlesbar === true);
-      const klass = randUnlesbar
-        ? { status: ZELLEN_STATUS.NICHT_LESBAR, zuordnungsgrund: "rand_unlesbar", erkannteRolle: "status_hinweis" }
-        : klassifiziereZellenStatus(codeRoh, { dienstId, konfidenz: konf, nichtSichtbar });
-      zellenStatusZaehler[klass.status] += 1;
-      const bbox = zm && Array.isArray(zm.bbox) ? zm.bbox : null;
-      const seite = zm && Number.isInteger(zm.seite) ? zm.seite : null;
-      merkeRef({
-        format: quellFormat,
-        ...(seite !== null ? { seite } : {}),
-        zeile: r + 2,
-        spalte: sp.spalte + 1,
-        bbox,
-        erkannteRolle: klass.erkannteRolle,
-        zuordnungsgrund: klass.zuordnungsgrund,
-        status: klass.status,
-      });
-
-      if (klass.status === ZELLEN_STATUS.LEER || klass.status === ZELLEN_STATUS.DIENSTFREI) continue;
-      if (klass.status === ZELLEN_STATUS.ABWESENHEIT
-        || klass.status === ZELLEN_STATUS.NICHT_SICHTBAR
-        || (klass.status === ZELLEN_STATUS.NICHT_LESBAR && !dienstId)) {
-        continue;
-      }
-      if (!dienstId) unbekannteDienste.push({ personId, datum: sp.datum, quellCode: codeRoh });
-      zuordnungen.push({
-        personId,
-        datum: sp.datum,
-        dienstId,
-        quellCode: codeRoh,
-        konfidenz: konf,
-        status: klass.status,
-        quellreferenz: {
-          format: quellFormat,
-          ...(seite !== null ? { seite } : {}),
-          zeile: r + 2,
-          spalte: sp.spalte + 1,
-          bbox,
-          erkannteRolle: klass.erkannteRolle,
-          zuordnungsgrund: klass.zuordnungsgrund,
-          status: klass.status,
-        },
-        pruefungErforderlich: !dienstId || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
-      });
+      verarbeiteDienstZelle({ personId, datum: sp.datum, codeRoh, konf, rIdx: r, cIdx: sp.spalte, zm, zelleNr: r + 2 });
     }
   }
 

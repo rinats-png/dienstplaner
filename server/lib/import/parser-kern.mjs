@@ -2107,6 +2107,8 @@ function altplanErgebnisBauen({
       throw abbruch("ZU_VIELE_ZELLEN", `Die Datei enthält zu viele Zellen (erlaubt sind höchstens ${g.zellen.toLocaleString("de-DE")} Zellen insgesamt).`);
     }
     let nurFarbeZellenAnzahl = 0;
+    const blattZellFarben = {};
+    let blattZellFarbenAnzahl = 0;
 
     /* Zellen in gemeinsames Altplan-Datenmodell überführen. */
     for (let rz = 0; rz < zeilen.length; rz++) {
@@ -2184,6 +2186,11 @@ function altplanErgebnisBauen({
           zustand = "leer";
         }
 
+        if (zellFarbe && zustand !== "abwesenheit" && format !== "csv" && format !== "tsv" && format !== "txt" && format !== "copy_paste" && blattZellFarbenAnzahl < ALTPLAN_EINTRAEGE_MAX) {
+          blattZellFarben[XLSX.utils.encode_cell({ r: rz, c: cz })] = zellFarbe;
+          blattZellFarbenAnzahl += 1;
+        }
+
         if (meta && meta.formelVorhanden) {
           unsicherheitsgruende.push("formel_nicht_neu_berechnet");
           if (qStatus === "eindeutig") qStatus = "unsicher";
@@ -2229,6 +2236,7 @@ function altplanErgebnisBauen({
       formelZellenAnzahl: rb.formelZellenAnzahl || 0,
       ...(rb.farbHinweiseAnzahl ? { farbHinweiseAnzahl: rb.farbHinweiseAnzahl } : {}),
       ...(nurFarbeZellenAnzahl ? { nurFarbeZellenAnzahl } : {}),
+      ...(blattZellFarbenAnzahl ? { zellFarben: blattZellFarben } : {}),
     });
   }
 

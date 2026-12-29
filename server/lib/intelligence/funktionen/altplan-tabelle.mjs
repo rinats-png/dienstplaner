@@ -817,6 +817,54 @@ function dienstartenIndex(dienstarten) {
  *   maxKopfSuche?: number,
  * }} [o]
  */
+function spaltenBuchstaben(index0) {
+  let n = index0 + 1;
+  let out = "";
+  while (n > 0) {
+    const rest = (n - 1) % 26;
+    out = String.fromCharCode(65 + rest) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function hexAusZellFarbe(rohFarbe) {
+  if (typeof rohFarbe === "string") return farbeVonObjekt({ farbe: rohFarbe });
+  if (istObjekt(rohFarbe)) {
+    if (rohFarbe.patternType === "none") return null;
+    if (typeof rohFarbe.rgb === "string") {
+      const r = rohFarbe.rgb.trim().replace(/^#/, "");
+      if (/^[0-9a-fA-F]{6}$/.test(r)) return farbeVonObjekt({ farbe: `#${r}` });
+      if (/^[0-9a-fA-F]{8}$/.test(r) && r.slice(0, 2).toLowerCase() !== "00") return farbeVonObjekt({ farbe: `#${r.slice(2)}` });
+    }
+    return farbeVonObjekt(rohFarbe);
+  }
+  return null;
+}
+
+function tabelleMitZellFarben(tabelle, zellFarben) {
+  if (!istObjekt(zellFarben) || !Object.keys(zellFarben).length) return tabelle;
+  return tabelle.map((zeile, r) => {
+    if (!Array.isArray(zeile)) return zeile;
+    let kopie = null;
+    for (let c = 0; c < zeile.length; c++) {
+      const ref = `${spaltenBuchstaben(c)}${r + 1}`;
+      const farbe = hexAusZellFarbe(zellFarben[ref]);
+      if (!farbe) continue;
+      const cell = zeile[c];
+      if (istObjekt(cell)) {
+        if (farbeVonObjekt(cell)) continue;
+        if (!kopie) kopie = [...zeile];
+        kopie[c] = { ...cell, farbe };
+      } else {
+        if (!kopie) kopie = [...zeile];
+        kopie[c] = { wert: cell === null || cell === undefined ? "" : cell, farbe };
+      }
+    }
+    return kopie || zeile;
+  });
+}
+
 export function altplanStrukturAusTabelle(tabelle, o = {}) {
   const format = o.format || "tabelle";
   if (!Array.isArray(tabelle) || !tabelle.length) {
@@ -825,6 +873,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   if (tabelle.length > STRUKTUR_GRENZEN.maxZeilen) {
     return { status: "nicht_erkannt", grund: "zu_gross", bloecke: [], eintraege: [], eintraegeProPersonTag: {}, legende: legendeAusTabelle([], o), rueckfragen: [], unbekannteKuerzel: [] };
   }
+  tabelle = tabelleMitZellFarben(tabelle, o.zellFarben);
 
   const legende = legendeAusTabelle(tabelle, o);
   const legendeNachCode = new Map();
@@ -1328,7 +1377,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                   blockId: seg.block.id,
                   datum: t.datum,
                   personSchluessel: pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey,
-                  personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher } : null,
+                  personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher, ...(pAbgl.personId ? { personId: pAbgl.personId } : {}), ...(pAbgl.personIds ? { personIds: pAbgl.personIds } : {}) } : null,
                   zellZustand: zAna.zellZustand,
                   ...(zAna.zellZustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {}),
                   ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
