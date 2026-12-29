@@ -3,7 +3,9 @@ import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle } from "../lib/rechte.mjs";
+import { faktenquelleErzeugen } from "../lib/engine/rechenkern.mjs";
+import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
@@ -308,6 +310,13 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
           }
           const heuteTag = betriebstag(new Date());
           const erlaubteDatenF16 = [heuteTag, ...(satzBereinigt.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [])];
+          for (const m of satzBereinigt.matchAll(/(?<!\d|\d\.)(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.(\d{4})(?!\d|\.\d)/g)) {
+            const iso = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+            const ts = Date.parse(`${iso}T00:00:00Z`);
+            if (!Number.isNaN(ts) && new Date(ts).toISOString().slice(0, 10) === iso && !erlaubteDatenF16.includes(iso)) {
+              erlaubteDatenF16.push(iso);
+            }
+          }
           const erlaubteZeitenF16 = dienstartZeitenSammeln(mandant);
           for (const z of satzBereinigt.match(/\b\d{1,2}:\d{2}\b/g) || []) {
             if (!erlaubteZeitenF16.includes(z)) erlaubteZeitenF16.push(z);
@@ -344,7 +353,26 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
     if (dispatcher && konflikte.length > 0) {
       const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
       const heuteTag = betriebstag(new Date());
-      const f17Fakten = regelKonflikteFakten(mandant, { von: heuteTag, bis: heuteTag });
+      const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+      let kernFaktenF17 = [];
+      try {
+        const idxF17 = betriebIndexAusSitzung(sitzung, bestand);
+        if (idxF17 !== null) {
+          const sbF17 = bestandFuerRolle(bestand, { ...sitzung, betrieb: idxF17 });
+          const sichtF17 = sbF17 && Array.isArray(sbF17.mandanten) ? sbF17.mandanten[0] : null;
+          if (sichtF17 && typeof sichtF17 === "object" && !Array.isArray(sichtF17)) {
+            kernFaktenF17 = faktenquelleErzeugen({ heute: () => heuteTag })({
+              funktion: "F17",
+              sicht: sichtF17,
+              zeitraum: { von: heuteTag, bis: heuteTag },
+            }).filter((f) => f && typeof f === "object" && f.feld === "kennzahl.wert"
+              && typeof f.wert === "number" && Number.isFinite(f.wert));
+          }
+        }
+      } catch {
+        kernFaktenF17 = [];
+      }
+      const f17Fakten = [...kernFaktenF17, ...regelKonflikteFakten(mandant, { von: heuteTag, bis: heuteTag })];
       const erlaubteWerteF17 = konfliktZahlenMenge(konflikte);
       /** @type {string[]} */
       const erlaubteRefsF17 = [];
@@ -355,7 +383,6 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
           erlaubteWerteF17.add(Object.is(f.wert, -0) ? 0 : f.wert);
         }
       }
-      const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
       zusammenfassung = await regelZusammenfassungHolen(
         dispatcher,
         "F17",

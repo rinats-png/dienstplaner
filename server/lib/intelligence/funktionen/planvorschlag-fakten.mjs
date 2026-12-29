@@ -22,6 +22,8 @@
    ========================================================================== */
 
 import { BERICHT_RANGFOLGE, BERICHT_STATUS } from "../../engine/erfuellungsbericht.mjs";
+import { faktenquelleErzeugen } from "../../engine/rechenkern.mjs";
+import { bestandFuerRolle } from "../../rechte.mjs";
 import { PLANERTEXT_AN, vorschlagText, variantenVergleichText } from "../../planer-erklaerung.mjs";
 import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
 import { dim_ } from "../../regelwerk.mjs";
@@ -63,6 +65,10 @@ export const F13_VERGLEICH_KENNZAHLEN = tief([
 
 const F13_GEMINI_TEXT_MAX = 4000;
 const YM_RE = /^20\d{2}-(0[1-9]|1[0-2])$/;
+const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+const istIsoTag = (s) => typeof s === "string" && TAG_RE.test(s)
+  && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const STATUS_SET = new Set(BERICHT_STATUS);
 const KENNUNG_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const SPERRWOERTER_F13 = /%|prozent|punktzahl|\bscore\b|gesamtnote|schulnote|rangliste|bester?\s+mitarbeiter|schlechtester?\s+mitarbeiter|automatisch\s+[üu]e?bernommen|rechtssicher|rechtskonform|gesetzeskonform/i;
@@ -648,7 +654,61 @@ export async function planvorschlagMitDispatcher(o) {
     }
     const fakten = planvorschlagKennzahlenGeprueft(o.bericht, varianten) || [];
     const jeRef = new Map(fakten.map((f) => [f.ref, f.wert]));
-    if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef, erlaubteDaten: [von, bis] })) {
+    const erlaubteWerte = new Set(jeRef.values());
+    const erlaubteZeiten = [];
+    const zeitRe = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+    const zuMin = (s) => { const [h, mi] = s.split(":").map(Number); return h * 60 + mi; };
+    if (istObj(o.rohMandant)) {
+      try {
+        const sbF13 = bestandFuerRolle({ version: 1, mandanten: [o.rohMandant] }, { ...sitzung, betrieb: 0 });
+        const sichtF13 = sbF13 && Array.isArray(sbF13.mandanten) && istObj(sbF13.mandanten[0])
+          ? sbF13.mandanten[0]
+          : null;
+        if (!sichtF13) throw new Error("sicht");
+        if (istIsoTag(o.heute)) {
+          const kernFakten = faktenquelleErzeugen({ heute: () => o.heute })({
+            funktion: "F13",
+            sicht: sichtF13,
+            zeitraum: { von, bis },
+          });
+          for (const f of kernFakten) {
+            if (f && f.feld === "kennzahl.wert" && typeof f.ref === "string" && !jeRef.has(f.ref)
+              && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+              const w = Object.is(f.wert, -0) ? 0 : f.wert;
+              jeRef.set(f.ref, w);
+              erlaubteWerte.add(w);
+            }
+          }
+        }
+        if (Array.isArray(sichtF13.dienstarten)) {
+          for (const da of sichtF13.dienstarten) {
+            if (!istObj(da)) continue;
+            const s = typeof da.start === "string" && zeitRe.test(da.start) ? da.start : null;
+            const en = typeof da.ende === "string" && zeitRe.test(da.ende) ? da.ende : null;
+            if (s && !erlaubteZeiten.includes(s)) erlaubteZeiten.push(s);
+            if (en && !erlaubteZeiten.includes(en)) erlaubteZeiten.push(en);
+            if (s && en) {
+              let dauer = zuMin(en) - zuMin(s);
+              if (dauer <= 0) dauer += 1440;
+              erlaubteWerte.add(dauer);
+            }
+          }
+        }
+        if (Array.isArray(sichtF13.personen)) {
+          for (const p of sichtF13.personen) {
+            if (!istObj(p)) continue;
+            if (typeof p.eintritt === "string" && istIsoTag(p.eintritt) && p.eintritt > bis) continue;
+            if (typeof p.austritt === "string" && istIsoTag(p.austritt) && p.austritt < von) continue;
+            if (typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden)) {
+              erlaubteWerte.add(Object.is(p.wochenstunden, -0) ? 0 : p.wochenstunden);
+            }
+          }
+        }
+      } catch {
+        /* fail-closed: ohne Kernkennzahlen bleiben nur die F13-Fakten erlaubt */
+      }
+    }
+    if (!ausgabeZahlenInMenge({ text }, erlaubteWerte, { jeRef, erlaubteDaten: [von, bis], erlaubteZeiten })) {
       return basis;
     }
     if (!textPruefen(text, sperrliste).ok) {
