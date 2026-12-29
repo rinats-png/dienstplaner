@@ -236,6 +236,27 @@ describe("W11 — PB-48/78/81: Telefonschale (Landmarken, aria-current, Offlinel
     expect(html).toContain('role="status"');
     expect(html).toContain("Keine Verbindung");
   });
+
+  it("MStempel haelt Paritaet zur Desktop-Stempeluhr bei Pause-Reset (abschnitt/datum) und Doppel-Tipp-Sperre", () => {
+    const m = A.leererMandant("W11 Stempel", "pflege");
+    const ich = { id: "p1", vorname: "Kim", nachname: "Probe", rolle: "mitarbeiter", aktiv: true, imSchichtdienst: true, qualifikationen: [] };
+    m.personen = [...(m.personen || []), ich];
+    m.erfassung = { "p1|2026-12-29": { pause: 45 } };
+    const sitz = { rolle: "mitarbeiter", db: { mandanten: [m] }, mandant: m, person: ich };
+    const akt = new Proxy({}, { get: () => () => {} });
+    const html = renderToStaticMarkup(h(M.MStempel, {
+      sitz,
+      akt,
+      vorgang: { datum: "2026-12-29", st: { start: "16:00" }, vortag: false, veraltet: false, nachtEnde: false, abschnitt: 2 },
+    }));
+    expect(html).toContain("Pause des Tages (min)");
+    expect(html).toContain('value="45"');
+    const mobilSrc = lies("src/ansichten/mobil.jsx");
+    const mStempelBlock = mobilSrc.slice(mobilSrc.indexOf("export function MStempel"), mobilSrc.indexOf("export function MPlan"));
+    expect(mStempelBlock).toContain("const schluessel = `${p ? p.id : \"\"}|${datum || \"\"}|${abschnitt || 1}`;");
+    expect(mStempelBlock).toContain("setPause(pauseVorgabe(m, p, datum, abschnitt));");
+    expect(mStempelBlock).toContain("if (laeuft) return;");
+  });
 });
 
 describe("W11 — PB-49/79/81: Tablet-Werkzeugleiste Touch-Ziele (>= 44 px) & Navigation", () => {

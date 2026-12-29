@@ -355,7 +355,15 @@ export function MStempel({ sitz, akt, vorgang }) {
   const geoAn = geoPruefungAn(m);
   const [laeuft, setLaeuft] = useState(false);
   const [pause, setPause] = useState(() => pauseVorgabe(m, p, datum, abschnitt));
+  const schluessel = `${p ? p.id : ""}|${datum || ""}|${abschnitt || 1}`;
+  const letzterSchluessel = useRef(schluessel);
+  useEffect(() => {
+    if (letzterSchluessel.current === schluessel) return;
+    letzterSchluessel.current = schluessel;
+    setPause(pauseVorgabe(m, p, datum, abschnitt));
+  }, [schluessel, m, p, datum, abschnitt]);
   const stempeln = (art, tag = datum) => {
+    if (laeuft) return;
     setLaeuft(true);
     /* Gesperrt bis zum Ende, auch der Wiederholungen nach 429 (Review-Auflage N1). */
     const pz = pauseZumStempel(art, st, pause);

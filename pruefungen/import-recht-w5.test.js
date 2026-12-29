@@ -50,10 +50,11 @@ describe("Regel: deckungsgleich mit fester Matrix und Schreibumfang", () => {
 });
 
 /* -------------------------------------------------------------- Oberfläche */
-let A, Personal;
+let A, Personal, schnellwege;
 beforeAll(async () => {
   A = await import("../src/App.jsx");
   ({ Personal } = await import("../src/ansichten/personal.jsx"));
+  ({ schnellwege } = await import("../src/komponenten/startkacheln.jsx"));
 }, 120000);
 
 function sitz(rolle, { matrix, zugangRolle, demo } = {}) {
@@ -110,5 +111,21 @@ describe("Oberfläche: „Importieren“ genau dann, wenn der Server den Import 
     const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
     expect(app).toMatch(/person: p, zugangRolle: \(SP\.zugangsdaten\(\) \|\| \{\}\)\.rolle \|\| null/);
     expect(app).toMatch(/\.\.\.\(\(SP\.zugangsdaten\(\) \|\| \{\}\)\.demo === true \? \{ demo: true \} : \{\}\)/);
+  });
+
+  it("Startseite (schnellwege) und Import-Dialog nutzen importErlaubt statt staff.edit (07.02)", () => {
+    const nurImportAkt = { oeffneImport: () => {} };
+    const hatImport = (s) => schnellwege(s, nurImportAkt, () => {}).some((x) => x.id === "import");
+    expect(hatImport(sitz("leitung"))).toBe(true);
+    expect(hatImport(sitz("planer"))).toBe(true);
+    expect(hatImport(sitz("planer", { matrix: { planer: MATRIX_STD.planer.filter((r) => r !== "staff.edit") } }))).toBe(true);
+    expect(hatImport(sitz("leitung", { demo: true }))).toBe(false);
+    expect(hatImport(sitz("planer", { demo: true }))).toBe(false);
+    expect(hatImport(sitz("subplaner", { matrix: { subplaner: [...MATRIX_STD.subplaner, "staff.edit"] } }))).toBe(false);
+    expect(hatImport(sitz("leitung", { zugangRolle: "kunde" }))).toBe(false);
+    const impSrc = readFileSync(new URL("../src/ansichten/import.jsx", import.meta.url), "utf8");
+    expect(impSrc).toContain("if (datei && schnittstelle && importErlaubt(sitz))");
+    expect(impSrc).toContain("if (schicht && schnittstelle && schichtImportErlaubt(sitz))");
+    expect(impSrc).toContain("schnittstelle && importErlaubt(sitz) && <Btn kind=\"quiet\" onClick={() => setDatei(true)}>Datei hochladen</Btn>");
   });
 });
