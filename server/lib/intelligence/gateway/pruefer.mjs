@@ -75,6 +75,17 @@ const DATUM_DE = /(?<!\d|\d\.)(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.(\d{4})(
 const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i;
 const PAKET_FAKT_SCHLUESSEL_RE = /^[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+)+$/;
 const FUNKTION_ID_RE = /^F(?:1[0-8]|[1-9]|7[AB])$/;
+const KOMMA_LISTE_FORTSETZUNG = /^,\s+\p{L}(?:[^,.;!?\n]|\.(?=\S)){0,79}?(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*[-−–+]?\d/u;
+const F16_ERLAUBTE_FOLGEWOERTER = new Set([
+  "dienste", "dienst",
+  "nachtdienste", "nachtdienst",
+  "frühdienste", "fruehdienste", "frühdienst", "fruehdienst",
+  "spätdienste", "spaetdienste", "spätdienst", "spaetdienst",
+  "tagdienste", "tagdienst",
+  "bereitschaftsdienste", "bereitschaftsdienst",
+  "schichten", "schicht",
+  "wochenenden", "wochenende",
+]);
 const KENNZAHL_EINHEIT = Object.freeze({
   "plan.stunden": "h",
   "legalitaet.wochenstunden": "h",
@@ -249,7 +260,7 @@ export function erlaubtAusPaket(paket) {
     /* Ziffern-Maskierung nur für echte Kennzahl-Refs (`kennzahl.wert`), nie für beliebige Admin-IDs (`regel.art`). */
     paketSchluesselDazu(paketSchluessel, paketSchluesselMitZiffern, f.ref, f.feld === "kennzahl.wert");
     if (typeof f.feld === "string" && PAKET_FAKT_SCHLUESSEL_RE.test(f.feld)) paketFaktSchluessel.add(f.feld);
-    if (typeof f.ref === "string" && PAKET_FAKT_SCHLUESSEL_RE.test(f.ref)) paketFaktSchluessel.add(f.ref);
+    if (f.feld === "kennzahl.wert" && typeof f.ref === "string" && PAKET_FAKT_SCHLUESSEL_RE.test(f.ref)) paketFaktSchluessel.add(f.ref);
     if (f.feld === "kennzahl.wert" && typeof f.ref === "string" && f.ref.includes(".")) {
       for (const seg of f.ref.split(".")) {
         if (seg.length > 0 && (seg.includes("_") || /[a-zäöüß][A-ZÄÖÜ]/.test(seg))) {
@@ -262,16 +273,15 @@ export function erlaubtAusPaket(paket) {
       const z = normZahl(Math.abs(f.wert));
       if (z !== null) {
         zahlen.add(z);
-        const kEinheit = f.feld === "kennzahl.wert" && typeof f.ref === "string"
-          ? (KENNZAHL_EINHEIT[f.ref.toLowerCase()] || null)
-          : null;
-        if (f.einheit && einheiten[f.einheit]) einheiten[f.einheit].add(z);
-        else if (kEinheit && einheiten[kEinheit]) einheiten[kEinheit].add(z);
-        if (f.einheit && f.einheit !== "anzahl" && einheiten[f.einheit]) {
+        const refKey = f.feld === "kennzahl.wert" && typeof f.ref === "string" ? f.ref.toLowerCase() : "";
+        const kEinheit = refKey && Object.hasOwn(KENNZAHL_EINHEIT, refKey) ? KENNZAHL_EINHEIT[refKey] : null;
+        const effEinheit = f.einheit || kEinheit;
+        if (effEinheit && einheiten[effEinheit]) einheiten[effEinheit].add(z);
+        if (effEinheit && effEinheit !== "anzahl" && einheiten[effEinheit]) {
           if (!feldZahlen.has(z)) feldZahlen.set(z, new Set());
           feldZahlen.get(z).add(String(f.feld).toLowerCase());
-          if (f.feld === "kennzahl.wert" && typeof f.ref === "string" && f.ref) {
-            feldZahlen.get(z).add(f.ref.toLowerCase());
+          if (f.feld === "kennzahl.wert" && refKey) {
+            feldZahlen.get(z).add(refKey);
           }
         } else ohneEinheit.add(z);
       }
@@ -382,9 +392,10 @@ export function erlaubtAusPaket(paket) {
           if (eCode) einheiten[eCode].add(z);
           else {
             ohneEinheit.add(z);
-            if (eWort && !FUNKTIONSWORT.has(eWort.toLowerCase())) {
+            const eWortKlein = eWort ? eWort.toLowerCase() : null;
+            if (eWortKlein && F16_ERLAUBTE_FOLGEWOERTER.has(eWortKlein)) {
               if (!f16Folgewoerter.has(z)) f16Folgewoerter.set(z, new Set());
-              f16Folgewoerter.get(z).add(eWort.toLowerCase());
+              f16Folgewoerter.get(z).add(eWortKlein);
             }
           }
         }
@@ -522,10 +533,11 @@ const VORZEICHENWORT = /(?<![\p{L}])(?:defizit\p{L}*|[üu]e?berschuss\p{L}*|nega
 /** Das erste Wort nach einer Zahl — Satzzeichen, Klammern, Bindestriche und Schrägstrich werden übersprungen,
     am Satzende oder vor der nächsten Ziffer ist Schluss. */
 function einheitNach(text, ende) {
+  if (KOMMA_LISTE_FORTSETZUNG.test(text.slice(ende, ende + 120))) return null;
   let nach = text.slice(ende, ende + 80);
-  const satz = nach.search(/[,.;!?](?:\s|$)|\n|\d/u);
+  const satz = nach.search(/[.!?;](?:\s|$)|\n|\d/u);
   if (satz >= 0) nach = nach.slice(0, satz);
-  const w = nach.match(/^[\s\-–—−()[\]„“"'‚‘’/:]*(%|‰|\p{L}+)/u);
+  const w = nach.match(/^[\s\-–—−()[\]„“"'‚‘’/:,]*(%|‰|\p{L}+)/u);
   return w ? w[1] : null;
 }
 
@@ -540,7 +552,7 @@ function zahlenPruefen(rest, erlaubt, codes) {
   if (erlaubt.paketFaktSchluessel && erlaubt.paketFaktSchluessel.size > 0) {
     const sortiert = [...erlaubt.paketFaktSchluessel].sort((a, b) => b.length - a.length);
     for (const k of sortiert) {
-      vzPruef = vzPruef.replace(new RegExp(`(?<![A-Za-z0-9_.-])${reEscapePruefer(k)}(?![A-Za-z0-9_.-])`, "gi"), " ");
+      vzPruef = vzPruef.replace(new RegExp(`(?<![\\p{L}\\p{N}_.-])${reEscapePruefer(k)}(?![\\p{L}\\p{N}_.-])`, "giu"), " ");
     }
   }
   if (/(?<![\p{L}])(?:minus|plus)(?![\p{L}])/iu.test(vzPruef) || VORZEICHENWORT.test(vzPruef)) codes.add("P-02");
@@ -571,11 +583,16 @@ function zahlenPruefen(rest, erlaubt, codes) {
       && erlaubt.f16Folgewoerter.get(z).has(einheitWort.toLowerCase());
     if (einheitWort && !FUNKTIONSWORT.has(einheitWort.toLowerCase()) && !f16FolgeOk) { codes.add("P-02"); continue; }
     /* Eine Zahl, die im Paket eine Einheit hat, steht entweder mit dieser Einheit oder direkt hinter dem Feldnamen
-       („ruhezeit.ist 660“, „plan.stunden: 30“, „Plan.Stunden beträgt 30“) — nie nackt („Alter 660“). */
+       („ruhezeit.ist 660“, „plan.stunden: 30“, „Plan.Stunden beträgt 30“, „Legalitaet wochenstunden: 30“) — nie nackt („Alter 660“). */
     if (erlaubt.feldZahlen.has(z) && !erlaubt.ohneEinheit.has(z)) {
       const vor = mitVz.slice(0, m.index).replace(/\s+(?:beträgt|betraegt|ist|sind)\s*$/iu, " ");
+      const felder = erlaubt.feldZahlen.get(z);
       const davor = (vor.match(/(\S+)\s*$/) || ["", ""])[1].replace(/[:,;]+$/, "").toLowerCase();
-      if (!erlaubt.feldZahlen.get(z).has(davor)) codes.add("P-02");
+      const paarM = vor.match(/(\S+)\s+(\S+)\s*$/);
+      const davorPaar = paarM
+        ? `${paarM[1].replace(/[:,;]+$/, "").toLowerCase()}.${paarM[2].replace(/[:,;]+$/, "").toLowerCase()}`
+        : "";
+      if (!felder.has(davor) && !(davorPaar && felder.has(davorPaar))) codes.add("P-02");
     }
   }
 }

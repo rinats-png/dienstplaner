@@ -65,6 +65,10 @@ export const F13_VERGLEICH_KENNZAHLEN = tief([
 
 const F13_GEMINI_TEXT_MAX = 4000;
 const YM_RE = /^20\d{2}-(0[1-9]|1[0-2])$/;
+const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+const istIsoTag = (s) => typeof s === "string" && TAG_RE.test(s)
+  && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const STATUS_SET = new Set(BERICHT_STATUS);
 const KENNUNG_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const SPERRWOERTER_F13 = /%|prozent|punktzahl|\bscore\b|gesamtnote|schulnote|rangliste|bester?\s+mitarbeiter|schlechtester?\s+mitarbeiter|automatisch\s+[üu]e?bernommen|rechtssicher|rechtskonform|gesetzeskonform/i;
@@ -661,18 +665,19 @@ export async function planvorschlagMitDispatcher(o) {
           ? sbF13.mandanten[0]
           : null;
         if (!sichtF13) throw new Error("sicht");
-        const heuteF13 = typeof o.heute === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.heute) ? o.heute : bis;
-        const kernFakten = faktenquelleErzeugen({ heute: () => heuteF13 })({
-          funktion: "F13",
-          sicht: sichtF13,
-          zeitraum: { von, bis },
-        });
-        for (const f of kernFakten) {
-          if (f && f.feld === "kennzahl.wert" && typeof f.ref === "string" && !jeRef.has(f.ref)
-            && typeof f.wert === "number" && Number.isFinite(f.wert)) {
-            const w = Object.is(f.wert, -0) ? 0 : f.wert;
-            jeRef.set(f.ref, w);
-            erlaubteWerte.add(w);
+        if (istIsoTag(o.heute)) {
+          const kernFakten = faktenquelleErzeugen({ heute: () => o.heute })({
+            funktion: "F13",
+            sicht: sichtF13,
+            zeitraum: { von, bis },
+          });
+          for (const f of kernFakten) {
+            if (f && f.feld === "kennzahl.wert" && typeof f.ref === "string" && !jeRef.has(f.ref)
+              && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+              const w = Object.is(f.wert, -0) ? 0 : f.wert;
+              jeRef.set(f.ref, w);
+              erlaubteWerte.add(w);
+            }
           }
         }
         if (Array.isArray(sichtF13.dienstarten)) {
@@ -691,7 +696,10 @@ export async function planvorschlagMitDispatcher(o) {
         }
         if (Array.isArray(sichtF13.personen)) {
           for (const p of sichtF13.personen) {
-            if (istObj(p) && typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden)) {
+            if (!istObj(p)) continue;
+            if (typeof p.eintritt === "string" && istIsoTag(p.eintritt) && p.eintritt > bis) continue;
+            if (typeof p.austritt === "string" && istIsoTag(p.austritt) && p.austritt < von) continue;
+            if (typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden)) {
               erlaubteWerte.add(Object.is(p.wochenstunden, -0) ? 0 : p.wochenstunden);
             }
           }

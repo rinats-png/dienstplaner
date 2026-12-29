@@ -934,4 +934,122 @@ describe("9. Live-Gemini-Verifier-Fixes (54-F13, F4, F12, F6, F8, F10, F14, F16,
     expect(GEMINI_SYSTEM_ANWEISUNG).toContain("exakt wörtlich");
     expect(GEMINI_SYSTEM_ANWEISUNG).toContain("F13");
   });
+
+  it("REV-938 P1-1..P2-6: Komma-Einheiten-Bypass, F16-Domänen-Allowlist, F13-heute/aktive Personen, Laufzeit-feldZahlen & Unicode-Maskierung", async () => {
+    // P1-1: Komma-Einheiten-Bypässe bleiben P-02, echte Komma-Kennzahllisten passieren, „3, Stunden“ extrahiert h
+    const pKomma = {
+      schemaVersion: "1.0",
+      funktion: "F14",
+      zeitraum: { von: TAG, bis: "2027-01-04" },
+      fakten: [
+        { id: "f.0", feld: "ruhezeit.ist", art: "zahl", wert: 660, einheit: "min" },
+        { id: "f.1", feld: "kennzahl.wert", ref: "plan.stunden", art: "zahl", wert: 30 },
+        { id: "f.2", feld: "kennzahl.wert", ref: "basis_kapazitaetStunden", art: "zahl", wert: 130.8 },
+        { id: "f.3", feld: "kennzahl.wert", ref: "f13.stellen_gesamt", art: "zahl", wert: 10 },
+      ],
+    };
+    for (const bypass of [
+      "660, Euro.",
+      "660,Euro",
+      "10, Sekunden.",
+      "plan.stunden: 30, Euro.",
+      "basis_kapazitaetStunden: 130,8, Minuten.",
+    ]) {
+      const r = ausgabePruefen({ ausgabe: { text: bypass }, paket: pKomma, sperrliste: liveSperr });
+      expect(r.ok, bypass).toBe(false);
+      expect(r.codes, bypass).toContain("P-02");
+    }
+    for (const fn of ["F9", "F7A", "F16"]) {
+      const ft = fn === "F9" ? [{ kapselId: "k1", text: "Hilfetext h-test: Wert 3, Stunden." }] : [{ kapselId: "k0", text: "Wert 3, Stunden." }];
+      expect(erlaubtAusPaket({ schemaVersion: "1.0", funktion: fn, zeitraum: null, fakten: [], fremdtext: ft }).einheiten.h.has("3"), fn).toBe(true);
+    }
+
+    // P1-2: F16 f16Folgewoerter strikt auf Domänen-Nomen begrenzt (nie Euro/Sekunden/pro aus Nutzersatz)
+    for (const [eingabeSatz, ausgabeText] of [
+      ["Ab dem 29.12.2026 höchstens 3 Euro.", "3 Euro."],
+      ["Ab dem 29.12.2026 höchstens 3 Sekunden.", "3 Sekunden."],
+      ["Ab dem 29.12.2026 höchstens 3 pro Woche.", "Höchstens 3 pro Jahr."],
+    ]) {
+      const pF16Bad = {
+        schemaVersion: "1.0",
+        funktion: "F16",
+        zeitraum: { von: TAG, bis: TAG },
+        fakten: [{ id: "f.0", feld: "dienstart.beginn", ref: "D_BCDFGHJK", art: "zeit", wert: "06:00" }],
+        fremdtext: [{ kapselId: "k0", text: eingabeSatz }],
+      };
+      const r = ausgabePruefen({ ausgabe: { text: ausgabeText }, paket: pF16Bad, sperrliste: liveSperr });
+      expect(r.ok, `${eingabeSatz} -> ${ausgabeText}`).toBe(false);
+      expect(r.codes, `${eingabeSatz} -> ${ausgabeText}`).toContain("P-02");
+    }
+
+    // P2-4: planvorschlagMitDispatcher ohne gültiges heute überspringt kernFakten; inaktive Personen werden nicht geleakt
+    const mitInaktiv = {
+      ...alphaLive,
+      personen: [
+        ...alphaLive.personen,
+        { id: "m-alt", vorname: "Old", nachname: "Ausgeschieden", rolle: "mitarbeiter", bereich: "e1", wochenstunden: 17, austritt: "2026-11-30", status: "inaktiv" },
+        { id: "m-neu", vorname: "Future", nachname: "Zukuenftig", rolle: "mitarbeiter", bereich: "e1", wochenstunden: 23, eintritt: "2027-01-15", status: "aktiv" },
+      ],
+    };
+    const f13OhneHeute = await planvorschlagMitDispatcher({
+      sitzung: liveSitzung,
+      bericht: liveBerichtF13,
+      ym: MONAT,
+      heute: "2026-02-31",
+      freigegeben: true,
+      planertextFreigegeben: true,
+      dispatcher: f13Dispatcher("Zeitraum 2026-12-01 bis 2026-12-31: plan.stunden: 578."),
+      rohMandant: mitInaktiv,
+    });
+    expect(f13OhneHeute.zusammenfassung).toBeNull();
+    const f13Inaktiv = await planvorschlagMitDispatcher({
+      sitzung: liveSitzung,
+      bericht: liveBerichtF13,
+      ym: MONAT,
+      heute: TAG,
+      freigegeben: true,
+      planertextFreigegeben: true,
+      dispatcher: f13Dispatcher("Zeitraum 2026-12-01 bis 2026-12-31: Stunden: 17."),
+      rohMandant: mitInaktiv,
+    });
+    expect(f13Inaktiv.zusammenfassung).toBeNull();
+
+    // P2-5: Laufzeit-Form (ohne f.einheit auf kennzahl.wert): „Alter 130,8.“ -> P-02, „basis_kapazitaetStunden: 130.8“ / „130,8 Stunden“ -> ok; Prototype-Key sicher
+    const pRuntime = {
+      schemaVersion: "1.0",
+      funktion: "F14",
+      zeitraum: { von: TAG, bis: "2027-01-04" },
+      fakten: [
+        { id: "f.0", feld: "kennzahl.wert", ref: "basis_kapazitaetStunden", art: "zahl", wert: 130.8 },
+        { id: "f.1", feld: "kennzahl.wert", ref: "legalitaet.wochenstunden", art: "zahl", wert: 30 },
+        { id: "f.2", feld: "kennzahl.wert", ref: "constructor", art: "zahl", wert: 7 },
+      ],
+    };
+    expect(ausgabePruefen({ ausgabe: { text: "basis_kapazitaetStunden: 130.8." }, paket: pRuntime, sperrliste: liveSperr })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({ ausgabe: { text: "130,8 Stunden." }, paket: pRuntime, sperrliste: liveSperr })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({ ausgabe: { text: "Legalitaet wochenstunden: 30." }, paket: pRuntime, sperrliste: liveSperr })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({ ausgabe: { text: "Alter 130,8." }, paket: pRuntime, sperrliste: liveSperr }).codes).toContain("P-02");
+    expect(ausgabePruefen({ ausgabe: { text: "Wochenstunden 30." }, paket: pRuntime, sperrliste: liveSperr }).codes).toContain("P-02");
+
+    // P2-6: paketFaktSchluessel nur für kennzahl.wert-Refs + Unicode-Wortgrenzen
+    const pRegelRef = {
+      schemaVersion: "1.0",
+      funktion: "F17",
+      zeitraum: { von: TAG, bis: TAG },
+      fakten: [
+        { id: "f.0", feld: "regel.art", ref: "konto_negativ", art: "kennung", wert: "zaehlregel" },
+        { id: "f.1", feld: "kennzahl.wert", ref: "konflikte.anzahl", art: "zahl", wert: 3 },
+      ],
+    };
+    expect(erlaubtAusPaket(pRegelRef).paketFaktSchluessel.has("konto_negativ")).toBe(false);
+    expect(ausgabePruefen({ ausgabe: { text: "konto_negativ: 3." }, paket: pRegelRef, sperrliste: liveSperr }).codes).toContain("P-02");
+    const pKzNeg = {
+      schemaVersion: "1.0",
+      funktion: "F12",
+      zeitraum: ZR_DEZ,
+      fakten: [{ id: "f.0", feld: "kennzahl.wert", ref: "konto_negativ", art: "zahl", wert: 3 }],
+    };
+    expect(ausgabePruefen({ ausgabe: { text: "ükonto_negativ: 3." }, paket: pKzNeg, sperrliste: liveSperr }).codes).toContain("P-02");
+    expect(ausgabePruefen({ ausgabe: { text: "konto_negativä: 3." }, paket: pKzNeg, sperrliste: liveSperr }).codes).toContain("P-02");
+  });
 });

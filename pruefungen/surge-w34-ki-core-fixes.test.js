@@ -470,7 +470,7 @@ describe("Surge W34: Kern-Korrekturen der Intelligence-Schicht (CENTRIC_KI_ANBIE
       expect(kapVariante).toBeTruthy();
 
       const { faktenquelle, gegenrechnung } = hilfeGwMod.erzeugeProzessFaktenUndGegenrechnung();
-      const erwarteterText = `Das Szenario ergibt ${String(kapVariante.wert).replace(".", ",")}.`;
+      const erwarteterText = `Das Szenario ergibt ${String(kapVariante.wert).replace(".", ",")} Stunden.`;
       const t = baueAttrappenDispatcher({
         ladeBestand,
         faktenquelle,
