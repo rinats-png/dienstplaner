@@ -56,13 +56,14 @@ beforeAll(async () => {
   ({ Personal } = await import("../src/ansichten/personal.jsx"));
 }, 120000);
 
-function sitz(rolle, { matrix, zugangRolle } = {}) {
+function sitz(rolle, { matrix, zugangRolle, demo } = {}) {
   const m = A.leererMandant("Importrecht", "pflege");
   const e = m.einheiten[0].id;
   const p = { ...A.zugangsPerson(rolle, e, 1), id: "ich", rolle, vorname: "Ich", nachname: "Selbst" };
   m.personen = [p];
   if (matrix) m.matrix = { ...MATRIX_STD, ...matrix };
-  return { rolle: "kunde", db: { mandanten: [m] }, mandant: m, person: p, zugangRolle: zugangRolle === undefined ? rolle : zugangRolle };
+  return { rolle: "kunde", db: { mandanten: [m] }, mandant: m, person: p, zugangRolle: zugangRolle === undefined ? rolle : zugangRolle,
+    ...(demo !== undefined ? { demo } : {}) };
 }
 const akt = new Proxy({}, { get: () => () => undefined });
 const knoepfe = (s) => (renderToStaticMarkup(h(Personal, { sitz: s, ym: "2026-12", akt, oeffnePerson: () => {} })).match(/>Importieren</g) || []).length;
@@ -95,5 +96,19 @@ describe("Oberfläche: „Importieren“ genau dann, wenn der Server den Import 
     expect(knoepfe(sitz("subplaner", { matrix: { subplaner: [...MATRIX_STD.subplaner, "staff.edit"] } }))).toBe(0);
     expect(knoepfe(sitz("betriebsrat"))).toBe(0);
     expect(knoepfe(sitz("leitung", { zugangRolle: "kunde" }))).toBe(0);
+    expect(knoepfe(sitz("leitung", { demo: true }))).toBe(0);
+    expect(knoepfe(sitz("planer", { demo: true }))).toBe(0);
+  });
+
+  it("Demo-Sitzungen (07.02/12.04): UI blendet Import & Schichtmodell-Import fail-closed aus; App.jsx reicht demo durch", () => {
+    expect(importErlaubt(sitz("leitung", { demo: true }))).toBe(false);
+    expect(importErlaubt(sitz("planer", { demo: true }))).toBe(false);
+    expect(schichtImportErlaubt(sitz("leitung", { demo: true }))).toBe(false);
+    expect(schichtImportErlaubt(sitz("planer", { demo: true }))).toBe(false);
+    expect(importErlaubt(sitz("leitung", { demo: false }))).toBe(true);
+    expect(schichtImportErlaubt(sitz("planer", { demo: false }))).toBe(true);
+    const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+    expect(app).toMatch(/person: p, zugangRolle: \(SP\.zugangsdaten\(\) \|\| \{\}\)\.rolle \|\| null/);
+    expect(app).toMatch(/\.\.\.\(\(SP\.zugangsdaten\(\) \|\| \{\}\)\.demo === true \? \{ demo: true \} : \{\}\)/);
   });
 });
