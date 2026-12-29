@@ -8434,7 +8434,7 @@ async function behandeln(req, context, ctx) {
       const bHN = await bremse("lesen", kHN);
       if (!bHN.frei) return zuVielAntwort(bHN.wartet);
       if (s.rolle === "betreiber" || s.demo === true || s.nurSicherung === true
-        || s.intelligence === true || s.platzhalter === true || !["leitung", "planer"].includes(s.rolle)) {
+        || s.intelligence === true || s.platzhalter === true || s.support === true || !["leitung", "planer"].includes(s.rolle)) {
         await protokoll("lesen", kHN, "abgewiesen", `Leitstand-Nachtlauf · Rolle ${s.rolle}`, wer);
         return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
       }

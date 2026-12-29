@@ -237,6 +237,17 @@ describe("W02a 54-F12 · GET /api/leitstand-hinweise — Auth, Rollen, Herkunft"
     ]) {
       expect((await getApi("/api/leitstand-hinweise?funktion=F12", tok)).status, rolle).toBe(403);
     }
+    const supTok = (await sitzungAnlegen({ bestand: "raum-a", name: "Support", rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m-a1", einheit: null, support: true }, 3600_000)).token;
+    expect((await getApi("/api/leitstand-hinweise?funktion=F12", supTok)).status, "support").toBe(403);
+    const supDirekt = await nachtlaufErgebnisAusgeben({
+      store: getStore({ name: "centric", consistency: "strong" }),
+      kiStore: getStore({ name: "centric-ki-lauf", consistency: "strong" }),
+      sitzung: { bestand: "raum-a", name: "Support", rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m-a1", support: true },
+      query: new URLSearchParams({ funktion: "F12" }),
+      jetzt: new Date(),
+      env: process.env,
+    });
+    expect(supDirekt.status).toBe(403);
     expect((await getApi("/api/leitstand-hinweise?funktion=F4", tokens.plA1)).status).toBe(403);
     expect((await getApi(`/api/leitstand-hinweise?einheit=${einheitF4}`, tokens.plA1)).status).toBe(403);
     // CSRF-Vertrag wie in schutz.mjs: GET ohne Token mit fremder Herkunft bleibt 401; POST mit fremder Herkunft → 403

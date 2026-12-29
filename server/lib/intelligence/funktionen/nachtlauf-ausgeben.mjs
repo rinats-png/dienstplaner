@@ -34,7 +34,7 @@ const STATUS = {
   "pruefung-fehlgeschlagen": 500,
 };
 const nein = (code) => ({ status: STATUS[code] || 409, ausgang: "abgewiesen", daten: { ok: false, code, fehler: code } });
-const sitzungOk = (s) => !!s && s.nurSicherung !== true && s.demo !== true && s.intelligence !== true && s.platzhalter !== true && s.rolle !== "betreiber";
+const sitzungOk = (s) => !!s && s.nurSicherung !== true && s.demo !== true && s.intelligence !== true && s.platzhalter !== true && s.support !== true && s.rolle !== "betreiber";
 const KI_MODUS_NAME = "CENTRIC_KI_MODUS";
 const kiModusAn = (env) => !!env && typeof env === "object" && Object.hasOwn(env, KI_MODUS_NAME) && env[KI_MODUS_NAME] === "an";
 const NACHTLAUF_ROLLEN = Object.freeze({ F4: ["leitung"], F11: ["leitung", "planer"], F12: ["leitung", "planer"] });

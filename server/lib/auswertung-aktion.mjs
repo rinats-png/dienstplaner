@@ -16,7 +16,7 @@ const STATUS = { "anfrage-ungueltig": 422, "monat-ungueltig": 422, "vorgabe-ungu
   "vorgabe-unbekannt": 404, "betrieb-unbekannt": 404, "keine-berechtigung": 403, "pruefung-fehlgeschlagen": 500 };
 const nein = (code) => ({ status: STATUS[code] || 409, ausgang: "abgewiesen", daten: { ok: false, code, fehler: code } });
 const rumpfNur = (r, felder) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).every((k) => felder.includes(k));
-const sitzungOk = (s) => !!s && s.nurSicherung !== true && s.demo !== true && s.intelligence !== true && s.platzhalter !== true && s.rolle !== "betreiber";
+const sitzungOk = (s) => !!s && s.nurSicherung !== true && s.demo !== true && s.intelligence !== true && s.platzhalter !== true && s.support !== true && s.rolle !== "betreiber";
 
 async function eigenerBetrieb(store, sitzung) {
   const g = await bestandLesenStreng(store, sitzung.bestand);
