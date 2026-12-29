@@ -424,6 +424,30 @@ describe("W-R14 Gap 4: CSV-Kontoauszug-Fallback-Parser", () => {
     expect(res.eintraege[1].verwendungszweck).toBe("'\r=2");
   });
 
+  it("neutralisiert führende Unicode-Format-/Steuerzeichen und Anführungszeichen vor Formelpräfixen (CWE-1236-Parität)", () => {
+    const csv = "Buchungstag;Betrag;Begünstigter;Verwendungszweck;Buchungstext;End-to-End-ID;Mandatsreferenz;R-Code\n"
+      + "2026-12-28;-10,00;\u200B=CMD|calc;\x01=CMD|calc;\"  \u200B=1+1\";\u202E+1+1;\"\"\"=CMD|q\";\u200B=BAD1\n"
+      + "2026-12-28;25,00;\u200B\t=1;Rechnung RE-2026-001;\"\u200B  =CMD|space\";E2E-OK;MNDT-OK;\n";
+    const res = csvKontoauszugParsen(csv);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.eintraege[0].betragCent).toBe(1000);
+    expect(res.eintraege[0].sollHaben).toBe("DBIT");
+    expect(res.eintraege[0].gegenpartei).toBe("'\u200B=CMD|calc");
+    expect(res.eintraege[0].verwendungszweck).toBe("'\x01=CMD|calc");
+    expect(res.eintraege[0].addtlInf).toBe("'\u200B=1+1");
+    expect(res.eintraege[0].endToEndId).toBe("'\u202E+1+1");
+    expect(res.eintraege[0].mandatId).toBe("'\"=CMD|q");
+    expect(res.eintraege[0].rsnCd).toBe("'\u200B=BAD1");
+    expect(res.eintraege[1].betragCent).toBe(2500);
+    expect(res.eintraege[1].sollHaben).toBe("CRDT");
+    expect(res.eintraege[1].gegenpartei).toBe("'\u200B\t=1");
+    expect(res.eintraege[1].verwendungszweck).toBe("Rechnung RE-2026-001");
+    expect(res.eintraege[1].addtlInf).toBe("'\u200B  =CMD|space");
+    expect(res.eintraege[1].endToEndId).toBe("E2E-OK");
+    expect(res.eintraege[1].mandatId).toBe("MNDT-OK");
+  });
+
   it("weist Limits, fehlende Pflichtspalten, Encoding, Nullbytes, Syntaxfehler & Konflikte fail-closed ab", () => {
     expect(CSV_MAX_BYTES).toBeGreaterThan(0);
     expect(CSV_MAX_ZEILEN).toBeGreaterThan(0);
