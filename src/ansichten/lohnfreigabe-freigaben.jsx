@@ -279,6 +279,7 @@ const normalisiereKiHinweis = (h) => {
     anbieter: q.anbieter || q.provider || "",
     speicherung: q.speicherung || [q.abuseMonitoringNote, q.optionalLogging ? `Optionales API-Logging: ${q.optionalLogging}.` : ""].filter(Boolean).join(" "),
     training: q.training || (q.zeroTraining === true ? "Kein Modelltraining mit Kundendaten (Paid Services)." : ""),
+    zdr: q.zdr || (q.zdrClaim === false ? "Keine Zero-Data-Retention-Zusage (55 Tage Aufbewahrung ausschließlich zur Missbrauchskontrolle durch Google)" : ""),
     residenz: q.residenz || [q.processingLocation, q.transferBasis].filter(Boolean).join(" "),
     verarbeitung: q.verarbeitung || [q.pseudonymizationDefault === true ? "Pseudonymisierung als Standard (keine Klarnamen im Standardpfad)." : "", verboten.trim()].filter(Boolean).join(" "),
     aufsicht: q.aufsicht || q.humanOversight || "",
@@ -293,14 +294,31 @@ const PAKET_NAMEN = PAKET_ANZEIGENAMEN;
 const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
   "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
 const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
-const creditPaketLabel = (id) => {
-  if (typeof id !== "string") return null;
-  if (!id.startsWith("nach_")) return null;
-  const zahl = Number(id.slice(5));
-  return Number.isFinite(zahl) && zahl > 0 ? `${zahl.toLocaleString("de-DE")} Credits` : id;
+const CREDIT_PAKET_LABELS = Object.freeze({
+  zusatz_500: "Zusatzpaket 500 Credits",
+  nach_1000: "Nachbuchung 1.000 Credits",
+  nach_2500: "Nachbuchung 2.500 Credits",
+  nach_5000: "Nachbuchung 5.000 Credits",
+  nach_10000: "Nachbuchung 10.000 Credits",
+});
+const creditPaketLabel = (e) => {
+  const id = e && e.zu;
+  if (typeof id === "string" && Object.hasOwn(CREDIT_PAKET_LABELS, id)) return CREDIT_PAKET_LABELS[id];
+  if (typeof id === "string" && /^(?:nach|zusatz)_(\d+)$/.test(id)) {
+    const zahl = Number(id.slice(id.indexOf("_") + 1));
+    if (Number.isFinite(zahl) && zahl > 0) {
+      const praefix = id.startsWith("zusatz_") ? "Zusatzpaket" : "Nachbuchung";
+      return `${praefix} ${zahl.toLocaleString("de-DE")} Credits`;
+    }
+  }
+  /* Serverhistorie (selbstbuchung.mjs) speichert bei zusatz_500 den laufenden Intelligence-Tarif (von === zu) bzw. null. */
+  if (id === null || id === undefined || (e && typeof e.von === "string" && id === e.von)) {
+    return CREDIT_PAKET_LABELS.zusatz_500;
+  }
+  return id;
 };
 export const buchungText = (e) => [e.am.slice(0, 10), BUCHUNGSART[e.art] || e.art,
-  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? creditPaketLabel(e.zu) : e.zu,
+  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? creditPaketLabel(e) : e.zu,
   e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : (e.art.endsWith("credits") ? `${euroNetto(e.preisNeu)} einmalig` : `${euroNetto(e.preisNeu)} je Monat`),
   e.kiDatenschutzZustimmung && e.kiDatenschutzZustimmung.version ? `KI-Datenschutz ${e.kiDatenschutzZustimmung.version}` : null].filter(Boolean).join(", ");
 /** Baut den Anfragekörper für POST /api/selbstbuchung; bei bereich: "paket" wird aktion ("buchen" | "abbestellen") explizit durchgereicht. */
@@ -325,8 +343,12 @@ export const selbstbuchungMeldung = (o, ruecknahme = false) => {
     return `Abbestellt zum ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   if (ruecknahme)
     return `Kündigung zurückgenommen (${euroNetto(o.preisNeu)} je Monat ab ${o.ab}). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
-  if (o.bereich === "credits")
-    return `Gebucht: ${o.name} sofort für ${o.ab} (${euroNetto(o.preisNeu)} einmalig, ohne Übertrag). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+  if (o.bereich === "credits") {
+    const name = String(o.name || "").trim();
+    const hatMonat = !!o.ab && name.includes(String(o.ab));
+    const zusaetze = ["sofort aktiv", ...(/einmalig/i.test(name) ? [] : ["einmalig"]), "ohne Übertrag"];
+    return `Gebucht: ${name}${hatMonat || !o.ab ? "" : ` für ${o.ab}`} (${zusaetze.join(", ")}; Monatsgesamtpreis: ${euroNetto(o.preisNeu)}). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+  }
   return `Gebucht: ${o.name} ab ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
 };
 
@@ -428,6 +450,7 @@ export function SelbstbuchungKarte({
                 {kiHinweis.anbieter ? <li><strong>Anbieter / Auftragsverarbeiter:</strong> {kiHinweis.anbieter}</li> : null}
                 {kiHinweis.speicherung ? <li><strong>Speicherung & Missbrauchsprüfung:</strong> {kiHinweis.speicherung}</li> : null}
                 {kiHinweis.training ? <li><strong>Modelltraining:</strong> {kiHinweis.training}</li> : null}
+                {kiHinweis.zdr ? <li><strong>Zero Data Retention:</strong> {kiHinweis.zdr}</li> : null}
                 {kiHinweis.residenz ? <li><strong>Datenresidenz & Drittlandtransfer:</strong> {kiHinweis.residenz}</li> : null}
                 {kiHinweis.verarbeitung ? <li><strong>Datenumfang & Pseudonymisierung:</strong> {kiHinweis.verarbeitung}</li> : null}
                 {kiHinweis.aufsicht ? <li><strong>Menschliche Aufsicht:</strong> {kiHinweis.aufsicht}</li> : null}
