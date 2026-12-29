@@ -435,7 +435,7 @@ describe("SURGE-W44: Gesamtansicht Einstellungen im Demomodus & Server-Fail-Clos
   });
 });
 
-describe("W9-C2g: Keine stillen Ladefehler in SicherungAusserHaus & Demozugaenge", () => {
+describe("SicherungAusserHaus & Demozugaenge: sichtbare Ladefehler statt stillem Catch", () => {
   it("SicherungAusserHaus zeigt Ladefehler mit role=alert/Retry und fängt Rejects ohne UnhandledRejection ab", async () => {
     const q = lies("src/ansichten/sicherungausserhaus.jsx");
     expect(q).not.toMatch(/\.catch\(\(\) => \{\}\)/);
