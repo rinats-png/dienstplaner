@@ -386,4 +386,37 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
       expect(src, rel).toContain('effektiveRolle === "leitung"');
     }
   });
+
+  it("ALT-06 § 5: AltplanVorschau zeigt opt-in Merken-Schalter (aus) sowie neuBestaetigen-Warnung und ausMapping-Zähler", () => {
+    auswertungSchalterSetzen({ altplanVorschau: true });
+    const html = renderToStaticMarkup(h(AltplanVorschau, {
+      sitz: { gueltig: true, mandant: { id: "m1", dienstarten: [{ id: "F", kurz: "F", name: "Früh" }], personen: [] }, person: { id: "lt", rolle: "leitung" } },
+      api: { altplanVorschau: async () => ({}) },
+      start: {
+        tabelle: [["PNR", "Datum", "Schicht"], ["101", "01.11.2026", "X"]],
+        antwort: {
+          status: "ok",
+          aufbau: "liste",
+          herkunft: [{ zeile: 2, spalte: 3 }],
+          uebersprungen: [],
+          vorschau: {
+            zeitraum: { von: "2026-11-01", bis: "2026-11-01" },
+            zahlen: { abwesenheit: 0, ausMapping: 2 },
+            einstufung: { sicher: [], bittePruefen: [], nichtErkannt: [1] },
+            unterschied: { summe: {}, zeilen: [] },
+            nichtZugeordnet: {
+              kuerzelUnbekannt: [{ index: 1, anzahl: 1, zeilen: [1] }],
+              neuBestaetigen: [{ eintragId: "map-0123456789abcdef", grund: "legende_geaendert", anzahl: 1, zeilen: [1] }],
+            },
+            konflikte: [],
+            konflikteStatus: "ok",
+          },
+        },
+      },
+    }));
+    expect(html).toContain("Für diesen Standort + Vorlage merken");
+    expect(html).not.toContain('data-altplan-zuordnungen-liste');
+    expect(html).toContain("2 über gespeicherte Zuordnung");
+    expect(html).toContain("wegen geänderter Legende erneut bestätigt werden");
+  });
 });

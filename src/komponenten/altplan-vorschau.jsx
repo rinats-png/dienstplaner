@@ -243,9 +243,14 @@ function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektu
     { id: "ueberspringen", label: "Bewusst überspringen" },
   ];
   const daten = baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung, korrekturOptionen);
+  const neuBestaetigen = (v.nichtZugeordnet && Array.isArray(v.nichtZugeordnet.neuBestaetigen))
+    ? v.nichtZugeordnet.neuBestaetigen
+    : [];
+  const ausMapping = v.zahlen && Number.isInteger(v.zahlen.ausMapping) ? v.zahlen.ausMapping : 0;
   return (
     <div className="altplan-ergebnis">
-      <p role="status">{`Vorschau, nichts übernommen. Zeitraum ${fKurz(v.zeitraum.von)} bis ${fKurz(v.zeitraum.bis)}: ${g.sicher.length} sicher, ${g.unklar.length} unklar, ${g.konflikt.length} mit Konflikt, ${v.zahlen.abwesenheit} Abwesenheit.`}</p>
+      <p role="status">{`Vorschau, nichts übernommen. Zeitraum ${fKurz(v.zeitraum.von)} bis ${fKurz(v.zeitraum.bis)}: ${g.sicher.length} sicher, ${g.unklar.length} unklar, ${g.konflikt.length} mit Konflikt, ${v.zahlen.abwesenheit} Abwesenheit${ausMapping > 0 ? `, ${ausMapping} über gespeicherte Zuordnung` : ""}.`}</p>
+      {neuBestaetigen.length > 0 && <p className="hinweisfeld warn">{`${neuBestaetigen.length} gespeicherte Zuordnung(en) müssen wegen geänderter Legende erneut bestätigt werden.`}</p>}
       {v.konflikteStatus !== "ok" && <p className="hinweisfeld warn">Die Konflikte ließen sich nicht berechnen; deshalb ist keine Zeile als sicher eingestuft.</p>}
       {daten.gekappt && <p className="hinweisfeld warn">Bei sehr vielen Befunden werden nur die ersten 200 je Art genannt.</p>}
       <AltplanVergleich
@@ -300,6 +305,13 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
   const [laeuft, setLaeuft] = useState(false);
   const [abgelaufen, setAbgelaufen] = useState(false);
   const [sammelZuordnung, setSammelZuordnung] = useState({});
+  const [merkenAktiv, setMerkenAktiv] = useState(false);
+  const [standortId, setStandortId] = useState("standard");
+  const [vorlageId, setVorlageId] = useState("altplan");
+  const [gespeichert, setGespeichert] = useState([]);
+  const [merkeCode, setMerkeCode] = useState("");
+  const [merkeZiel, setMerkeZiel] = useState("");
+  const [merkeHinweis, setMerkeHinweis] = useState(null);
   const verwerfen = () => { setStand(null); setFehler(null); setSammelZuordnung({}); };
 
   useEffect(() => {
@@ -310,9 +322,25 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
       setStand(null);
       setFehler(null);
       setSammelZuordnung({});
+      setMerkenAktiv(false);
+      setGespeichert([]);
+      setMerkeCode("");
+      setMerkeZiel("");
+      setMerkeHinweis(null);
       setAbgelaufen(false);
     }
   }, [zugangsSchluessel]);
+
+  useEffect(() => {
+    if (!merkenAktiv || !standortId.trim() || !vorlageId.trim() || typeof api.altplanZuordnungenLaden !== "function") {
+      return undefined;
+    }
+    let aktiv = true;
+    api.altplanZuordnungenLaden({ standortId: standortId.trim(), vorlageId: vorlageId.trim() })
+      .then((res) => { if (aktiv && res && Array.isArray(res.eintraege)) setGespeichert(res.eintraege); })
+      .catch(() => { if (aktiv) setMerkeHinweis("Gespeicherte Zuordnungen konnten nicht geladen werden."); });
+    return () => { aktiv = false; };
+  }, [api, merkenAktiv, standortId, vorlageId]);
 
   useEffect(() => {
     if (ablaufMs === null) return undefined;
@@ -386,11 +414,62 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
     }
     setLaeuft(true);
     try {
-      const antwort = await api.altplanVorschau({ tabelle: gelesen.tabelle, ...(jahrZahl ? { jahr: jahrZahl } : {}) });
+      const antwort = await api.altplanVorschau({
+        tabelle: gelesen.tabelle,
+        ...(jahrZahl ? { jahr: jahrZahl } : {}),
+        ...(merkenAktiv && standortId.trim() && vorlageId.trim()
+          ? { standortId: standortId.trim(), vorlageId: vorlageId.trim() }
+          : {}),
+      });
       setStand({ tabelle: gelesen.tabelle, antwort });
     } catch (e) {
       setFehler(e && [400, 413, 422, 429].includes(e.status) && e.message ? e.message : "Die Vorschau ist gerade nicht möglich.");
     } finally { setLaeuft(false); }
+  };
+
+  const zuordnungMerken = async (ev) => {
+    ev.preventDefault();
+    if (!merkenAktiv || typeof api.altplanZuordnungSpeichern !== "function") return;
+    const code = merkeCode.trim();
+    const sId = standortId.trim();
+    const vId = vorlageId.trim();
+    if (!code || !merkeZiel || !sId || !vId) {
+      setMerkeHinweis("Bitte Standort, Vorlage, Kürzel und Ziel wählen.");
+      return;
+    }
+    const ziel = merkeZiel === "dienstfrei"
+      ? { rolle: "dienstfrei" }
+      : { rolle: "dienst", dienstId: merkeZiel };
+    try {
+      const res = await api.altplanZuordnungSpeichern({
+        standortId: sId,
+        vorlageId: vId,
+        typ: "kuerzel",
+        rohCode: code,
+        ziel,
+        legendeHash: stand && stand.antwort ? (stand.antwort.legendeHash ?? null) : null,
+      });
+      if (res && res.eintrag) {
+        setGespeichert((alt) => [...alt.filter((x) => x.id !== res.eintrag.id), res.eintrag]);
+        setMerkeCode("");
+        setMerkeHinweis("Zuordnung für diesen Standort und diese Vorlage gespeichert.");
+      }
+    } catch (e) {
+      setMerkeHinweis(e && e.message ? e.message : "Zuordnung konnte nicht gespeichert werden.");
+    }
+  };
+
+  const zuordnungWiderrufen = async (id) => {
+    if (typeof api.altplanZuordnungWiderrufen !== "function") return;
+    try {
+      const res = await api.altplanZuordnungWiderrufen({ id, standortId: standortId.trim(), vorlageId: vorlageId.trim() });
+      if (res && res.eintrag) {
+        setGespeichert((alt) => alt.map((x) => (x.id === id ? res.eintrag : x)));
+        setMerkeHinweis("Zuordnung widerrufen.");
+      }
+    } catch (e) {
+      setMerkeHinweis(e && e.message ? e.message : "Widerruf fehlgeschlagen.");
+    }
   };
 
   return (
@@ -411,8 +490,55 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
           <Field label="Jahr" hint="Nur nötig, wenn die Tagesspalten keine Jahreszahl tragen.">
             <Inp type="number" min={2000} max={2199} value={jahr} disabled={laeuft} onChange={(ev) => { setJahr(ev.target.value); verwerfen(); }} />
           </Field>
+          <label className="altplan-merken-option">
+            <input type="checkbox" checked={merkenAktiv} disabled={laeuft} onChange={(ev) => setMerkenAktiv(ev.target.checked)} />
+            {" "}Für diesen Standort + Vorlage merken
+          </label>
+          {merkenAktiv && (
+            <div data-altplan-zuordnungen>
+              <Field label="Standort">
+                <Inp type="text" maxLength={64} value={standortId} disabled={laeuft} onChange={(ev) => setStandortId(ev.target.value)} />
+              </Field>
+              <Field label="Vorlage">
+                <Inp type="text" maxLength={64} value={vorlageId} disabled={laeuft} onChange={(ev) => setVorlageId(ev.target.value)} />
+              </Field>
+            </div>
+          )}
           <Btn type="submit" disabled={laeuft || !text.trim()}>{laeuft ? "Prüft …" : "Vorschau anzeigen"}</Btn>
         </form>
+        {merkenAktiv && (
+          <div className="altplan-zuordnungen-liste" data-altplan-zuordnungen-liste>
+            <form className="altplan-formular" onSubmit={zuordnungMerken}>
+              <Field label="Kürzel merken">
+                <Inp type="text" maxLength={64} value={merkeCode} onChange={(ev) => setMerkeCode(ev.target.value)} />
+              </Field>
+              <Field label="Ziel-Dienstart">
+                <select className="inp" value={merkeZiel} onChange={(ev) => setMerkeZiel(ev.target.value)}>
+                  <option value="">Bitte wählen</option>
+                  {(mandant.dienstarten || []).map((d) => <option key={String(d.id)} value={String(d.id)}>{d.name || d.kurz || String(d.id)}</option>)}
+                  <option value="dienstfrei">Frei</option>
+                </select>
+              </Field>
+              <Btn type="submit">Zuordnung speichern</Btn>
+            </form>
+            {merkeHinweis && <p role="status">{merkeHinweis}</p>}
+            {gespeichert.length > 0 && (
+              <ul>
+                {gespeichert.map((e) => {
+                  const zielLabel = e.ziel && e.ziel.rolle === "dienst"
+                    ? namen(mandant).dienst(e.ziel.dienstId)
+                    : "Frei";
+                  return (
+                    <li key={e.id}>
+                      {`${e.typ}: ${e.normCode} — ${zielLabel} (${e.status}) `}
+                      {e.status === "aktiv" && <Btn type="button" onClick={() => zuordnungWiderrufen(e.id)}>Widerrufen</Btn>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
       </details>
       {laeuft && <p role="status">Wird geprüft …</p>}
       {stand && <Ergebnis antwort={stand.antwort} tabelle={stand.tabelle} mandant={mandant} sammelZuordnung={sammelZuordnung} onSammelkorrektur={aufSammelkorrektur} onSprungZurQuelle={springeZurQuelle} />}

@@ -570,6 +570,8 @@ export const GRENZEN = {
   altplanvorschau: { versuche: 20, fenster: 60, sperre: 60 },
   /* Altplan-Upload (F7B, W-P0A-F7B): je PERSON; Upload, Status und Löschen von Hand, fail-closed bei Störung der Bremse. */
   altplanupload: { versuche: 20, fenster: 60, sperre: 60, failClosed: true },
+  /* Gespeicherte Altplan-Zuordnungen (ALT-06 § 5): je PERSON; Anlegen, Bearbeiten und Widerrufen von Hand, fail-closed. */
+  altplanzuordnungen: { versuche: 30, fenster: 60, sperre: 60, failClosed: true },
   /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
   einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
   /* Zahlungsstatus- und Rabattabfragen (W19-P2-01): eigene Lesearten je Person/Sitzung statt stillem Durchfall. */

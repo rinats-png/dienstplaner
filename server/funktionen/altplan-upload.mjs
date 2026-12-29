@@ -39,6 +39,8 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../li
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
+import { AltplanMappingsFehler, altplanMappingsFuerScope, mappingAufloesen } from "../lib/import/altplan-mappings-store.mjs";
+import { legendeAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
 import {
   UPLOAD_GRENZEN,
@@ -1054,6 +1056,56 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           const tabelle = erkenneTabellenStruktur(lokalErg);
           const entwurf = zuordnenDienstplanEntwurf(tabelle, mandant, { monat });
           const plausibilitaet = pruefeAltplanPlausibilitaet(entwurf, mandant);
+          const standortHeader = (req.headers.get("x-altplan-standort") || "").trim();
+          const vorlageHeader = (req.headers.get("x-altplan-vorlage") || "").trim();
+          let gespeicherteZuordnungen = null;
+          if (standortHeader && vorlageHeader && standortHeader.length <= 64 && vorlageHeader.length <= 64) {
+            let mappings;
+            try {
+              mappings = await altplanMappingsFuerScope({
+                storeHolen,
+                raum: sitzungKern.bestand,
+                mandantId: mandant.id,
+                standortId: standortHeader,
+                vorlageId: vorlageHeader,
+                nurAktiv: true,
+              });
+            } catch (e) {
+              try {
+                await aktiverDienst.verwerfen(sitzungKern, eintrag.id, { anlass: "abbruch" });
+              } catch {
+                /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach 503 */
+              }
+              if (e instanceof AltplanMappingsFehler) {
+                return antwort({ fehler: "Zuordnungsspeicher derzeit nicht verfügbar.", code: e.code }, 503);
+              }
+              throw e;
+            }
+            const aktLegendeHash = legendeAusTabelle(Array.isArray(tabelle.zeilen) ? tabelle.zeilen : []).legendeHash;
+            let aktiv = 0;
+            let neuBestaetigen = 0;
+            const unbekanntListe = Array.isArray(entwurf.unbekannteDienste) ? entwurf.unbekannteDienste : [];
+            for (const u of unbekanntListe) {
+              const code = typeof u === "string" ? u : (u && typeof u.kuerzel === "string" ? u.kuerzel : (u && typeof u.rohCode === "string" ? u.rohCode : ""));
+              if (!code) continue;
+              const mr = mappingAufloesen(mappings, {
+                mandantId: mandant.id,
+                standortId: standortHeader,
+                vorlageId: vorlageHeader,
+                typ: "kuerzel",
+                rohCode: code,
+                aktLegendeHash,
+              });
+              if (mr.status === "treffer") aktiv++;
+              else if (mr.status === "neu_bestaetigen") neuBestaetigen++;
+            }
+            gespeicherteZuordnungen = {
+              aktiv,
+              neuBestaetigen,
+              vorhanden: mappings.eintraege.length,
+              legendeHash: aktLegendeHash,
+            };
+          }
           antwortDaten.lokaleAuswertung = {
             verarbeitungsweg: "lokal_0eur",
             quelle: lokalErg && typeof lokalErg.quelle === "string" ? lokalErg.quelle : null,
@@ -1066,6 +1118,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             plausibel: plausibilitaet.plausibel,
             fehlerAnzahl: plausibilitaet.fehler.length,
             warnungenAnzahl: plausibilitaet.warnungen.length,
+            ...(gespeicherteZuordnungen ? { gespeicherteZuordnungen } : {}),
           };
         }
         return antwort(antwortDaten, 201);

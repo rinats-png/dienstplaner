@@ -32,6 +32,7 @@ import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { norm, abwesend } from "../../bezeichnungen.mjs";
+import { mappingAufloesen } from "./altplan-tabelle.mjs";
 
 export const F7A_TEXT = "Die modellgestützte Zuordnung ist derzeit nicht verfügbar. Es gilt nur die genaue Zuordnung.";
 export const F7A_HINWEIS = "Vorschau, nichts übernommen";
@@ -322,6 +323,9 @@ export async function altplanVorschau(o) {
   const bericht = { kuerzelUnbekannt: [], kuerzelMehrdeutig: [], zeilenOhnePerson: [], zeilenPersonMehrdeutig: [], zeilenAbwesenheit: [], zeilenDoppelt: [], zeitAbweichung: [] };
   const merke = (l, nr) => { if (l.length < ALTPLAN_GRENZEN.bericht) l.push(nr); };
   const unbekannt = new Map();
+  const neuBestaetigen = new Map();
+  let ausMappingZaehler = 0;
+  const mappingAktiv = o.mappings && typeof o.mandantId === "string" && typeof o.standortId === "string" && typeof o.vorlageId === "string";
 
   /* 1) Zuordnung je Zeile in speicherbegrenzten Blöcken (<= 1500 Zeilen); globale Zusammenführung über alle Blöcke. */
   const zugeordnet = [], verworfen = new Set(), zeitAbw = new Set();
@@ -332,7 +336,35 @@ export async function altplanVorschau(o) {
     for (let i = start; i < ende; i++) {
       const zl = zeilen[i];
       verarbeitet++;
-      const k = kuerzelZu(zl.kuerzel, dIdx);
+      let k = kuerzelZu(zl.kuerzel, dIdx);
+      let ausMapping = false;
+      if (k.art === "unbekannt" && mappingAktiv) {
+        const mr = mappingAufloesen(o.mappings, {
+          mandantId: o.mandantId,
+          standortId: o.standortId,
+          vorlageId: o.vorlageId,
+          typ: "kuerzel",
+          rohCode: zl.kuerzel,
+          aktLegendeHash: o.legendeHash ?? null,
+        });
+        if (mr.status === "treffer" && mr.ziel) {
+          if (mr.ziel.rolle === "dienstfrei") { k = { art: "frei" }; ausMapping = true; }
+          else if (mr.ziel.rolle === "abwesenheit") { k = { art: "abwesenheit" }; ausMapping = true; }
+          else if (mr.ziel.rolle === "dienst" && mr.ziel.dienstId && daById.has(String(mr.ziel.dienstId))) {
+            k = { art: "dienst", dienstId: String(mr.ziel.dienstId) };
+            ausMapping = true;
+          }
+        } else if (mr.status === "neu_bestaetigen") {
+          const mk = `${mr.eintragId}|${mr.grund}`;
+          if (!neuBestaetigen.has(mk)) {
+            neuBestaetigen.set(mk, { eintragId: mr.eintragId, grund: mr.grund, anzahl: 0, zeilen: [] });
+          }
+          const nb = neuBestaetigen.get(mk);
+          nb.anzahl++;
+          if (nb.zeilen.length < 50) nb.zeilen.push(zl.nr);
+        }
+      }
+      if (ausMapping) ausMappingZaehler++;
       if (k.art === "abwesenheit") { z.abwesenheit++; merke(bericht.zeilenAbwesenheit, zl.nr); continue; }
       if (k.art === "unbekannt") {
         z.unbekanntKuerzel++; verworfen.add(zl.nr);
@@ -439,7 +471,9 @@ export async function altplanVorschau(o) {
     return { diff, summe, konflikte, alle, konflikteStatus };
   }));
 
+  if (mappingAktiv) z.ausMapping = ausMappingZaehler;
   bericht.kuerzelUnbekannt = [...unbekannt.values()].slice(0, ALTPLAN_GRENZEN.bericht);
+  if (neuBestaetigen.size > 0) bericht.neuBestaetigen = [...neuBestaetigen.values()].slice(0, ALTPLAN_GRENZEN.bericht);
   if (mehrfachZeilen.size > 0) bericht.zeilenMehrfachschicht = [...mehrfachZeilen].sort((a, b) => a - b).slice(0, ALTPLAN_GRENZEN.bericht);
   let zusammenfassung = { verfuegbar: false, text: F7A_TEXT };
   let kiZeitfensterAbgeschnitten = false;

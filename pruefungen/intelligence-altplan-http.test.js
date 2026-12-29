@@ -376,4 +376,117 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     expect(rLeer.aufbau).toBe("matrix");
     expect(rLeer.vorschau.unterschied.zeilen).toHaveLength(4);
   });
+
+  it("ALT-06 § 5: persistente, widerrufbare Zuordnungen mit Mandanten-/Scope-Isolation, legendeHash, 500er-Cap und Fail-Closed", async () => {
+    const { ALTPLAN_UPLOAD_AN } = await import("../server/funktionen/altplan-upload.mjs");
+    expect(ALTPLAN_UPLOAD_AN).toBe(false);
+
+    const { erzeugeAltplanZuordnungenHandler } = await import("../server/funktionen/altplan-zuordnungen.mjs");
+    const { ALTPLAN_MAPPINGS_MAX, altplanMappingsSchluessel, altplanMappingSpeichern } = await import("../server/lib/import/altplan-mappings-store.mjs");
+    const { legendeAusTabelle } = await import("../server/lib/intelligence/funktionen/altplan-tabelle.mjs");
+    const zGrenze = { ...schutz.GRENZEN.altplanzuordnungen };
+    schutz.GRENZEN.altplanzuordnungen = { ...zGrenze, versuche: 100000 };
+    const handlerA = erzeugeAltplanZuordnungenHandler({ store: laden, aktiv: () => true });
+    const handlerB = erzeugeAltplanZuordnungenHandler({ store: laden, aktiv: () => true });
+
+    try {
+      // Unauth, Demo, MA, BR, fehlende Herkunft, fremde mandantId, unbekannter Dienst, Prototyp-Keys
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET" })).http).toBe(401);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: T.ma })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: T.br })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1&mandantId=m-b", { methode: "GET", token: T.lt })).http).toBe(403);
+      const tDemo = await sitzung("ALT6-DDDD-0006", "leitung", "lt", "m-a", "alt", { demo: true });
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: tDemo })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, herkunft: "https://fremd.example", rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "F" } } })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, rumpf: { mandantId: "m-b", standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "F" } } })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "GIBT_ES_NICHT" } } })).http).toBe(400);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, rumpf: JSON.parse('{"standortId":"s1","vorlageId":"v1","__proto__":{"polluted":true}}') })).http).toBe(400);
+
+      // Planer darf anlegen & Leitung sieht es in zweiter Handler-Instanz (Persistenz!)
+      const tabMitLegende = [...TABELLE, ["Legende"], ["ZEBRAKUERZEL", "Fruehdienst 06:00-14:00"]];
+      const legHash = legendeAusTabelle(tabMitLegende).legendeHash;
+      expect(legHash).toMatch(/^[0-9a-f]{64}$/);
+      const created = await anfrage(handlerA, "/api/altplan/zuordnungen", {
+        token: T.pl,
+        rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "F" }, legendeHash: legHash },
+      });
+      expect(created.http).toBe(201);
+      expect(created.eintrag.status).toBe("aktiv");
+      const id = created.eintrag.id;
+
+      const listB = await anfrage(handlerB, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: T.lt });
+      expect(listB.http).toBe(200);
+      expect(listB.eintraege).toHaveLength(1);
+      expect(listB.eintraege[0].id).toBe(id);
+
+      // Scope- und Mandantenisolation
+      expect((await anfrage(handlerB, "/api/altplan/zuordnungen?standortId=s2&vorlageId=v1", { methode: "GET", token: T.lt })).eintraege).toEqual([]);
+      expect((await anfrage(handlerB, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v2", { methode: "GET", token: T.lt })).eintraege).toEqual([]);
+      expect((await anfrage(handlerB, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: T.lt2 })).eintraege).toEqual([]);
+
+      // Vorschau mit identischer Legende wendet Mapping an (ausMapping=1)
+      process.env.CENTRIC_ALTPLAN_VORSCHAU = "true";
+      const rHit = await vorschau(T.lt, { tabelle: tabMitLegende, standortId: "s1", vorlageId: "v1" });
+      expect(rHit.http).toBe(200);
+      expect(rHit.legendeHash).toBe(legHash);
+      expect(rHit.vorschau.zahlen.ausMapping).toBe(1);
+      expect(rHit.vorschau.zahlen.unbekanntKuerzel).toBe(0);
+
+      // Geänderte Legende blockiert stilles Übernehmen → neu_bestaetigen!
+      const tabGeaendert = [...TABELLE, ["Legende"], ["ZEBRAKUERZEL", "Nachtdienst 22:00-06:00"]];
+      const rChanged = await vorschau(T.lt, { tabelle: tabGeaendert, standortId: "s1", vorlageId: "v1" });
+      expect(rChanged.http).toBe(200);
+      expect(rChanged.vorschau.zahlen.ausMapping).toBe(0);
+      expect(rChanged.vorschau.zahlen.unbekanntKuerzel).toBe(1);
+      expect(rChanged.vorschau.nichtZugeordnet.neuBestaetigen).toEqual([
+        expect.objectContaining({ eintragId: id, grund: "legende_geaendert", anzahl: 1 }),
+      ]);
+
+      // Widerruf wirkt sofort
+      const rev = await anfrage(handlerB, `/api/altplan/zuordnungen/${id}/widerrufen`, {
+        token: T.lt,
+        rumpf: { standortId: "s1", vorlageId: "v1" },
+      });
+      expect(rev.http).toBe(200);
+      expect(rev.eintrag.widerrufen).toBe(true);
+      expect(rev.eintrag.status).toBe("widerrufen");
+      expect(rev.eintrag.version).toBe(2);
+
+      const rNachWiderruf = await vorschau(T.lt, { tabelle: tabMitLegende, standortId: "s1", vorlageId: "v1" });
+      expect(rNachWiderruf.http).toBe(200);
+      expect(rNachWiderruf.vorschau.zahlen.ausMapping).toBe(0);
+      expect(rNachWiderruf.vorschau.zahlen.unbekanntKuerzel).toBe(1);
+
+      // 500er-Cap auf Mandant m-b (ohne m-a zu berühren)
+      for (let i = 0; i < ALTPLAN_MAPPINGS_MAX; i++) {
+        await altplanMappingSpeichern({
+          storeHolen: laden,
+          raum: "alt2",
+          mandantId: "m-b",
+          standortId: "s1",
+          vorlageId: "cap",
+          typ: "kuerzel",
+          rohCode: `C${i}`,
+          ziel: { rolle: "dienstfrei" },
+          akteurId: "lt",
+          zeitpunkt: "2026-12-29T12:00:00.000Z",
+        });
+      }
+      const rCap = await anfrage(handlerA, "/api/altplan/zuordnungen", {
+        token: T.lt2,
+        rumpf: { standortId: "s1", vorlageId: "cap", typ: "kuerzel", rohCode: "C500", ziel: { rolle: "dienstfrei" } },
+      });
+      expect(rCap.http).toBe(409);
+      expect(rCap.code).toBe("ZU_VIELE_MAPPINGS");
+
+      // Beschädigter Speicher → fail-closed 503
+      await laden().setJSON(altplanMappingsSchluessel("alt2", "m-b"), { fassung: 99, eintraege: "kaputt" });
+      const rKorrupt = await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=cap", { methode: "GET", token: T.lt2 });
+      expect(rKorrupt.http).toBe(503);
+      expect(rKorrupt.code).toBe("SPEICHER_KORRUPT");
+    } finally {
+      schutz.GRENZEN.altplanzuordnungen = zGrenze;
+      delete process.env.CENTRIC_ALTPLAN_VORSCHAU;
+    }
+  });
 });
