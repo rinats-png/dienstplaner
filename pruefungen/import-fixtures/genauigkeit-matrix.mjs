@@ -20,6 +20,7 @@
    ========================================================================== */
 
 import { pathToFileURL } from "node:url";
+import fc from "fast-check";
 import { mappe } from "../import-parser-hilfen.mjs";
 import { parseKern } from "../../server/lib/import/parser-kern.mjs";
 import { altplanZeilenAusTabelle } from "../../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
@@ -29,7 +30,12 @@ import {
   HELD_OUT_SEED,
   REFERENZ_DIENSTARTEN,
   STANDARD_SEED,
+  baueMatrixTabelle,
+  baueTransponierteTabelle,
+  baueXlsxMitVerstecktemBlatt,
   erzeugeAlleReferenzSzenarien,
+  erzeugeReferenzAusProbe,
+  referenzPlanArbitrary,
   tabelleZuText,
 } from "./referenz-generator.mjs";
 
@@ -262,6 +268,13 @@ function dateinameFuerFormat(id, format) {
   const ext = {
     xlsx: "xlsx",
     xls: "xls",
+    xlsb: "xlsb",
+    xlsm: "xlsm",
+    "xlsm-makro": "xlsm",
+    ods: "ods",
+    docx: "docx",
+    odt: "odt",
+    doc: "doc",
     csv: "csv",
     tsv: "tsv",
     "unicode-txt": "txt",
@@ -270,6 +283,33 @@ function dateinameFuerFormat(id, format) {
     "pdf-gemischt": "pdf",
   }[format] || "bin";
   return `${id}.${ext}`;
+}
+
+/** Prüft eine Sicherheits-/Negativfixture (saubere Ablehnung ohne übernommene Zeilen). */
+function pruefeNegativAblehnung(szenario, format) {
+  const buf = bufferFuerFormat(szenario, format);
+  const name = dateinameFuerFormat(szenario.id, format);
+  const parsed = parseKern({ buffer: buf, name });
+  const ablehnungKorrekt = parsed.ok === false;
+  return {
+    ...berechneRaten({
+      testplaene: 1,
+      sollDienste: 0,
+      autoRichtig: 0,
+      autoFalsch: ablehnungKorrekt ? 0 : 1,
+      ungeklaert: 0,
+      stillFehlend: 0,
+      doppeltOderZusatz: ablehnungKorrekt ? 0 : 1,
+      manuelleKorrekturen: ablehnungKorrekt ? 0 : 1,
+    }),
+    detail: {
+      pfad: "negativ",
+      erwarteteAblehnung: true,
+      ablehnungKorrekt,
+      parserStatus: parsed.ok ? "akzeptiert_fehler" : "fehler",
+      code: parsed.ok ? null : parsed.code,
+    },
+  };
 }
 
 /** Prüft ein Szenario über Path F7A (`parseKern` + `altplanZeilenAusTabelle`). */
@@ -418,19 +458,98 @@ function pruefeLokalDokument(szenario, format) {
   };
 }
 
+/**
+ * Deterministische fast-check-Messung für Mehrfachschichten (F+S / F/S),
+ * transponierte Achsen und versteckte Erstblätter. Dokumentiert aktuelle
+ * Baseline-Lücken ehrlich, ohne die Erhaltungsinvariante abzuschwächen.
+ */
+export function fastCheckStilleVerlustAnalyse({ seed = STANDARD_SEED, numRuns = 20 } = {}) {
+  const proben = fc.sample(referenzPlanArbitrary, { seed, numRuns });
+  let multiShiftStilleVerluste = 0;
+  let multiShiftFaelle = 0;
+  let transponiertErkannt = 0;
+  let verstecktesBlattErkannt = 0;
+  let invariantVerletzt = 0;
+  let autoFalschSumme = 0;
+
+  for (let i = 0; i < proben.length; i += 1) {
+    const ref = erzeugeReferenzAusProbe(proben[i]);
+    if (ref.soll.length === 0) continue;
+
+    // 1. Mehrfachschicht-Matrix ("F+S" / "F/S")
+    const hatMulti = proben[i].muster.includes("F+S");
+    if (hatMulti) multiShiftFaelle += 1;
+    const matrixTab = baueMatrixTabelle(ref.personen, ref.tage, ref.soll, {
+      multiTrenner: i % 2 === 0 ? "+" : "/",
+    });
+    const mRes = pruefeF7a({
+      id: `fc_multi_${i}`,
+      personen: ref.personen,
+      soll: ref.soll,
+      customBuffers: { csv: Buffer.from(tabelleZuText(matrixTab, ";", true), "utf8") },
+    }, "csv");
+    if (mRes.autoRichtig + mRes.autoFalsch + mRes.ungeklaert + mRes.stillFehlend !== mRes.sollDienste) invariantVerletzt += 1;
+    autoFalschSumme += mRes.autoFalsch;
+    if (hatMulti) multiShiftStilleVerluste += mRes.stillFehlend;
+
+    // 2. Transponierte Achsen (Tag × Person)
+    const transTab = baueTransponierteTabelle(ref.personen, ref.tage, ref.soll);
+    const tRes = pruefeF7a({
+      id: `fc_trans_${i}`,
+      personen: ref.personen,
+      soll: ref.soll,
+      customBuffers: { csv: Buffer.from(tabelleZuText(transTab, ";", true), "utf8") },
+    }, "csv");
+    if (tRes.autoRichtig + tRes.autoFalsch + tRes.ungeklaert + tRes.stillFehlend !== tRes.sollDienste) invariantVerletzt += 1;
+    autoFalschSumme += tRes.autoFalsch;
+    if (tRes.detail.parserStatus === "ok") transponiertErkannt += 1;
+
+    // 3. Verstecktes führendes Blatt (state="hidden")
+    const aktivTab = baueMatrixTabelle(ref.personen, ref.tage, ref.soll);
+    const hiddenBuf = baueXlsxMitVerstecktemBlatt(
+      { Archiv_Alt: [["Archiv", "2025-01-01"]], Plan_Aktiv: aktivTab },
+      ["Archiv_Alt"],
+    );
+    const hRes = pruefeF7a({
+      id: `fc_hidden_${i}`,
+      personen: ref.personen,
+      soll: ref.soll,
+      customBuffers: { xlsx: hiddenBuf },
+    }, "xlsx");
+    if (hRes.autoRichtig + hRes.autoFalsch + hRes.ungeklaert + hRes.stillFehlend !== hRes.sollDienste) invariantVerletzt += 1;
+    autoFalschSumme += hRes.autoFalsch;
+    if (hRes.detail.parserStatus === "ok") verstecktesBlattErkannt += 1;
+  }
+
+  return {
+    seed,
+    gesamtLaeufe: proben.length,
+    multiShiftFaelle,
+    multiShiftStilleVerluste,
+    transponiertErkannt,
+    verstecktesBlattErkannt,
+    invariantVerletzt,
+    autoFalschSumme,
+    hinweis: "Erwartete Baseline-Lücken (Zielwerte nach ALT-01..ALT-06: multiShiftStilleVerluste=0, transponiertErkannt=gesamtLaeufe, verstecktesBlattErkannt=gesamtLaeufe).",
+  };
+}
+
 /** Führt die vollständige ALT-08-Genauigkeitsmatrix deterministisch aus. */
 export function fuehreGenauigkeitsMatrixAus({ seed = STANDARD_SEED, heldOutSeed = HELD_OUT_SEED } = {}) {
   const startMs = Date.now();
   const { szenarien } = erzeugeAlleReferenzSzenarien({ seed, heldOutSeed });
   const einzelergebnisse = [];
+  const negativPruefungen = [];
   const nachFormat = new Map();
   const nachKategorie = new Map();
 
   for (const sz of szenarien) {
     for (const fmt of sz.formate) {
-      const res = (fmt === "lokal-text" || fmt === "lokal-tsv" || fmt === "pdf-gemischt")
-        ? pruefeLokalDokument(sz, fmt)
-        : pruefeF7a(sz, fmt);
+      const res = sz.erwarteteAblehnung
+        ? pruefeNegativAblehnung(sz, fmt)
+        : (fmt === "lokal-text" || fmt === "lokal-tsv" || fmt === "pdf-gemischt")
+          ? pruefeLokalDokument(sz, fmt)
+          : pruefeF7a(sz, fmt);
 
       const eintrag = {
         szenarioId: sz.id,
@@ -439,11 +558,15 @@ export function fuehreGenauigkeitsMatrixAus({ seed = STANDARD_SEED, heldOutSeed 
         format: fmt,
         ...res,
       };
-      einzelergebnisse.push(eintrag);
-      if (!nachFormat.has(fmt)) nachFormat.set(fmt, []);
-      nachFormat.get(fmt).push(eintrag);
-      if (!nachKategorie.has(sz.kategorie)) nachKategorie.set(sz.kategorie, []);
-      nachKategorie.get(sz.kategorie).push(eintrag);
+      if (sz.erwarteteAblehnung) {
+        negativPruefungen.push(eintrag);
+      } else {
+        einzelergebnisse.push(eintrag);
+        if (!nachFormat.has(fmt)) nachFormat.set(fmt, []);
+        nachFormat.get(fmt).push(eintrag);
+        if (!nachKategorie.has(sz.kategorie)) nachKategorie.set(sz.kategorie, []);
+        nachKategorie.get(sz.kategorie).push(eintrag);
+      }
     }
   }
 
@@ -456,8 +579,10 @@ export function fuehreGenauigkeitsMatrixAus({ seed = STANDARD_SEED, heldOutSeed 
     proKategorie[kat] = summiereMetriken(liste);
   }
 
+  const fastCheckErwarteteLuecken = fastCheckStilleVerlustAnalyse({ seed, numRuns: 20 });
+
   return {
-    schema: "centric-alt08-genauigkeitsmatrix/v1",
+    schema: "centric-alt08-genauigkeitsmatrix/v2",
     seed,
     heldOutSeed,
     laufzeitMs: Date.now() - startMs,
@@ -465,6 +590,8 @@ export function fuehreGenauigkeitsMatrixAus({ seed = STANDARD_SEED, heldOutSeed 
     gesamt: summiereMetriken(einzelergebnisse),
     proFormat,
     proKategorie,
+    negativPruefungen,
+    fastCheckErwarteteLuecken,
     einzelergebnisse,
   };
 }

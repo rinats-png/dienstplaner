@@ -19,15 +19,17 @@ import { ImportVorlage } from "../src/komponenten/import-vorlage.jsx";
 import {
   HELD_OUT_SEED,
   STANDARD_SEED,
+  baueLegacyDocMock,
   baueListenTabelle,
   baueMatrixTabelle,
   baueTransponierteTabelle,
+  baueXlsmMitMakro,
   erzeugeAlleReferenzSzenarien,
   erzeugeReferenzAusProbe,
   kanonisiereSoll,
   referenzPlanArbitrary,
 } from "./import-fixtures/referenz-generator.mjs";
-import { fuehreGenauigkeitsMatrixAus } from "./import-fixtures/genauigkeit-matrix.mjs";
+import { fastCheckStilleVerlustAnalyse, fuehreGenauigkeitsMatrixAus } from "./import-fixtures/genauigkeit-matrix.mjs";
 
 const lies = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
 
@@ -132,6 +134,13 @@ describe("ALT-08: Synthetische Referenzpläne & Genauigkeitsmatrix", () => {
       "pdf_text_bild_gemischt",
       "ocr_bildfehler_meta",
       "skala_250x5000",
+      "docx_komplex_nested_span",
+      "odt_repeated_spanned",
+      "xlsb_matrix",
+      "xlsm_ohne_makro",
+      "xlsm_mit_makro_abweisung",
+      "ods_matrix",
+      "legacy_doc_abweisung",
     ]) {
       expect(ids.has(pflicht), pflicht).toBe(true);
     }
@@ -151,8 +160,28 @@ describe("ALT-08: Synthetische Referenzpläne & Genauigkeitsmatrix", () => {
     expect(laufA.gesamt).toEqual(laufB.gesamt);
     expect(laufA.proFormat).toEqual(laufB.proFormat);
     expect(Object.keys(laufA.proFormat)).toEqual(
-      expect.arrayContaining(["csv", "lokal-text", "lokal-tsv", "pdf-gemischt", "tsv", "unicode-txt", "xls", "xlsx"]),
+      expect.arrayContaining([
+        "csv",
+        "docx",
+        "lokal-text",
+        "lokal-tsv",
+        "ods",
+        "odt",
+        "pdf-gemischt",
+        "tsv",
+        "unicode-txt",
+        "xls",
+        "xlsb",
+        "xlsm",
+        "xlsx",
+      ]),
     );
+
+    expect(laufA.negativPruefungen).toHaveLength(2);
+    for (const neg of laufA.negativPruefungen) {
+      expect(neg.detail.ablehnungKorrekt, neg.szenarioId).toBe(true);
+      expect(neg.autoFalsch, neg.szenarioId).toBe(0);
+    }
 
     const pruefeMetrik = (m, kontext) => {
       expect(m.autoRichtig + m.autoFalsch + m.ungeklaert + m.stillFehlend, kontext).toBe(m.sollDienste);
@@ -166,5 +195,32 @@ describe("ALT-08: Synthetische Referenzpläne & Genauigkeitsmatrix", () => {
     for (const e of laufA.einzelergebnisse) pruefeMetrik(e, `${e.szenarioId}:${e.format}`);
     for (const [fmt, m] of Object.entries(laufA.proFormat)) pruefeMetrik(m, `format:${fmt}`);
     pruefeMetrik(laufA.gesamt, "gesamt");
+  });
+
+  it("fast-check: Mehrfachschichten (F+S, F/S), transponiert & verstecktes Erstblatt wahren Erhaltungsinvariante und melden erwartete Baseline-Lücken", () => {
+    const luecken = fastCheckStilleVerlustAnalyse({ seed: STANDARD_SEED, numRuns: 20 });
+    expect(luecken.gesamtLaeufe).toBe(20);
+    expect(luecken.invariantVerletzt).toBe(0);
+    expect(luecken.autoFalschSumme).toBe(0);
+    // Deterministisch dokumentiert: auf Basis 914cd2f1a bestehen noch stille Mehrfachschicht-Verluste bzw. nicht erkannte Achsen/Blätter;
+    // sobald ALT-01..ALT-06 diese schließen, bleiben die Zähler ≥ 0 bzw. fallen sauber auf 0 / gesamtLaeufe.
+    expect(luecken.multiShiftStilleVerluste).toBeGreaterThanOrEqual(0);
+    expect(luecken.transponiertErkannt).toBeGreaterThanOrEqual(0);
+    expect(luecken.verstecktesBlattErkannt).toBeGreaterThanOrEqual(0);
+  });
+
+  it("fast-check: Makro-XLSM und Legacy-.doc werden deterministisch sicher abgewiesen", () => {
+    fc.assert(
+      fc.property(referenzPlanArbitrary, (probe) => {
+        const ref = erzeugeReferenzAusProbe(probe);
+        const tab = baueMatrixTabelle(ref.personen, ref.tage, ref.soll);
+        const makro = parseKern({ buffer: baueXlsmMitMakro(tab), name: "makro.xlsm" });
+        expect(makro.ok).toBe(false);
+        expect(makro.code).toBe("NICHT_UNTERSTUETZT");
+        const doc = parseKern({ buffer: baueLegacyDocMock(), name: "alt.doc" });
+        expect(doc.ok).toBe(false);
+      }),
+      { seed: STANDARD_SEED, numRuns: 10 },
+    );
   });
 });

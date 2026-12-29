@@ -16,7 +16,7 @@
 
 import zlib from "node:zlib";
 import fc from "fast-check";
-import { mappe, zip, zipEintraege } from "../import-parser-hilfen.mjs";
+import { cfbDatei, mappe, zip, zipEintraege } from "../import-parser-hilfen.mjs";
 
 export const STANDARD_SEED = 20270801;
 export const HELD_OUT_SEED = 20270808;
@@ -388,6 +388,163 @@ export function baueXlsxMitFarblegende(tabelle, zellenFarben) {
     styles.daten = Buffer.from(stXml, "utf8");
   }
   return zip(eintraege.map((e) => ({ ...e, methode: "deflate" })));
+}
+
+const xmlEsc = (s) => String(s ?? "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;");
+
+const MIN_PNG_1X1 = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+  0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41,
+  0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+  0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d,
+  0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+  0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+/** Synthetisches DOCX mit verschachtelter Tabelle, gridSpan, vMerge und eingebettetem Bild-Stub. */
+export function baueDocxMock(tabelle) {
+  const spalten = tabelle.reduce((m, r) => Math.max(m, r.length), 0);
+  const wCell = (text, { gridSpan = 1, vMerge = null, extra = "" } = {}) => {
+    const props = [
+      gridSpan > 1 ? `<w:gridSpan w:val="${gridSpan}"/>` : "",
+      vMerge === "restart" ? '<w:vMerge w:val="restart"/>' : (vMerge === "continue" ? "<w:vMerge/>" : ""),
+    ].join("");
+    return `<w:tc><w:tcPr>${props}</w:tcPr><w:p><w:r><w:t>${xmlEsc(text)}</w:t></w:r></w:p>${extra}</w:tc>`;
+  };
+  const nestedLegende = `<w:tbl><w:tr>${wCell("F = Früh")}${wCell("S = Spät")}${wCell("N = Nacht")}</w:tr></w:tbl>`;
+  const rowsXml = [];
+  // Kopfbanner mit gridSpan über alle Spalten + Bildreferenz
+  rowsXml.push(`<w:tr>${wCell("Dienstplan DOCX Referenz", { gridSpan: spalten })}</w:tr>`);
+  // Tabellenkopf + Datenzeilen (inkl. vMerge in einer Zusatzspalte „Team“).
+  rowsXml.push(`<w:tr>${wCell("Team")}${tabelle[0].map((c) => wCell(c)).join("")}</w:tr>`);
+  for (let i = 1; i < tabelle.length; i += 1) {
+    const vMerge = i === 1 ? "restart" : (i === 2 ? "continue" : "restart");
+    const teamText = vMerge === "continue" ? "" : (i <= 2 ? "Team A" : "Team B");
+    const extra = i === tabelle.length - 1 ? nestedLegende : "";
+    const zellen = tabelle[i].map((c, ci) => wCell(c, { extra: ci === tabelle[i].length - 1 ? extra : "" })).join("");
+    rowsXml.push(`<w:tr>${wCell(teamText, { vMerge })}${zellen}</w:tr>`);
+  }
+  const docXml = [
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ',
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">',
+    "<w:body>",
+    `<w:tbl>${rowsXml.join("")}</w:tbl>`,
+    '<w:p><w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" r:embed="rIdImg1"/></w:drawing></w:r></w:p>',
+    "<w:sectPr/></w:body></w:document>",
+  ].join("");
+  const ctXml = [
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+    '<Default Extension="xml" ContentType="application/xml"/>',
+    '<Default Extension="png" ContentType="image/png"/>',
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>',
+    "</Types>",
+  ].join("");
+  const rootRels = [
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>',
+    "</Relationships>",
+  ].join("");
+  const docRels = [
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+    '<Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>',
+    "</Relationships>",
+  ].join("");
+  return zip([
+    { name: "[Content_Types].xml", daten: Buffer.from(ctXml, "utf8"), methode: "deflate" },
+    { name: "_rels/.rels", daten: Buffer.from(rootRels, "utf8"), methode: "deflate" },
+    { name: "word/document.xml", daten: Buffer.from(docXml, "utf8"), methode: "deflate" },
+    { name: "word/_rels/document.xml.rels", daten: Buffer.from(docRels, "utf8"), methode: "deflate" },
+    { name: "word/media/image1.png", daten: MIN_PNG_1X1, methode: "store" },
+  ]);
+}
+
+/** Synthetisches ODT mit number-columns-spanned und number-columns-repeated. */
+export function baueOdtMock(tabelle) {
+  const spalten = tabelle.reduce((m, r) => Math.max(m, r.length), 0);
+  const cell = (text, extraAttrs = "") => `<table:table-cell office:value-type="string"${extraAttrs}><text:p>${xmlEsc(text)}</text:p></table:table-cell>`;
+  const rows = [];
+  // Banner mit number-columns-spanned + abgedeckte Zellen
+  rows.push(`<table:table-row>${cell("Dienstplan ODT Referenz", ` table:number-columns-spanned="${Math.min(2, spalten)}"`)}${spalten > 1 ? '<table:covered-table-cell/>' : ""}${spalten > 2 ? `<table:table-cell table:number-columns-repeated="${spalten - 2}"/>` : ""}</table:table-row>`);
+  for (const row of tabelle) {
+    const teile = [];
+    for (let c = 0; c < row.length; ) {
+      let run = 1;
+      while (c + run < row.length && String(row[c + run] ?? "") === String(row[c] ?? "")) run += 1;
+      const attrs = run > 1 ? ` table:number-columns-repeated="${run}"` : "";
+      teile.push(cell(row[c], attrs));
+      c += run;
+    }
+    rows.push(`<table:table-row>${teile.join("")}</table:table-row>`);
+  }
+  const contentXml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ',
+    'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" ',
+    'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" office:version="1.2">',
+    "<office:body><office:text>",
+    `<table:table table:name="Dienstplan">${rows.join("")}</table:table>`,
+    "</office:text></office:body></office:document-content>",
+  ].join("");
+  const manifestXml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">',
+    '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/>',
+    '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>',
+    "</manifest:manifest>",
+  ].join("");
+  return zip([
+    { name: "mimetype", daten: Buffer.from("application/vnd.oasis.opendocument.text", "ascii"), methode: "store" },
+    { name: "META-INF/manifest.xml", daten: Buffer.from(manifestXml, "utf8"), methode: "deflate" },
+    { name: "content.xml", daten: Buffer.from(contentXml, "utf8"), methode: "deflate" },
+  ]);
+}
+
+/** XLSM mit Makro-Dateityp, aber OHNE vbaProject.bin (Abgrenzung gegen echte Makrodatei). */
+export function baueXlsmOhneMakro(tabelle) {
+  const eintraege = zipEintraege(mappe({ Plan: tabelle }, "xlsx"));
+  const ct = eintraege.find((e) => e.name === "[Content_Types].xml");
+  ct.daten = Buffer.from(
+    ct.daten.toString("utf8").replace(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+      "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+    ),
+    "utf8",
+  );
+  return zip(eintraege.map((e) => ({ ...e, methode: "deflate" })));
+}
+
+/** XLSM-Negativfixture MIT vbaProject.bin (muss sicherheitshalber stets abgewiesen werden). */
+export function baueXlsmMitMakro(tabelle) {
+  const eintraege = zipEintraege(mappe({ Plan: tabelle }, "xlsx"));
+  eintraege.push({ name: "xl/vbaProject.bin", daten: Buffer.from("SYNTH-VBA-STUB", "utf8") });
+  const ct = eintraege.find((e) => e.name === "[Content_Types].xml");
+  ct.daten = Buffer.from(
+    ct.daten.toString("utf8").replace(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+      "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+    ),
+    "utf8",
+  );
+  return zip(eintraege.map((e) => ({ ...e, methode: "deflate" })));
+}
+
+/** Synthetische Legacy-.doc-CFB-Negativfixture (saubere Ablehnung erwartet). */
+export function baueLegacyDocMock() {
+  return cfbDatei([
+    { pfad: "/WordDocument", daten: Buffer.from("SYNTH-LEGACY-WORD-DOC", "latin1") },
+  ]);
 }
 
 /** fast-check Arbitrary für kompakte, gültige Referenzpläne (mit Mehrfach- & Nachtschichten). */
@@ -836,6 +993,160 @@ export function erzeugeAlleReferenzSzenarien({ seed = STANDARD_SEED, heldOutSeed
       tabelle: tabelleF7a,
       lokalTabelle: tabelleMatrix,
       formate: ["xlsx", "csv", "lokal-text"],
+    });
+  }
+
+  // 17. docx_komplex_nested_span (DOCX mit verschachtelter Tabelle, gridSpan, vMerge & Bild-Stub)
+  {
+    const personen = erzeugePersonen(4);
+    const tage = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"];
+    const soll = [];
+    personen.forEach((p, pi) => tage.forEach((t, ti) => {
+      soll.push(dienstEintrag(p, t, ["F", "S", "N"][(pi + ti) % 3]));
+    }));
+    const tabelle = baueMatrixTabelle(personen, tage, soll);
+    szenarien.push({
+      id: "docx_komplex_nested_span",
+      kategorie: "dokument_erweitert",
+      layout: "matrix",
+      monat: "2027-01",
+      personen,
+      tage,
+      soll: kanonisiereSoll(soll),
+      tabelle,
+      customBuffers: { docx: baueDocxMock(tabelle) },
+      formate: ["docx"],
+    });
+  }
+
+  // 18. odt_repeated_spanned (ODT mit number-columns-spanned & number-columns-repeated)
+  {
+    const personen = erzeugePersonen(4);
+    const tage = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"];
+    const soll = [];
+    personen.forEach((p, pi) => tage.forEach((t, ti) => {
+      soll.push(dienstEintrag(p, t, ti === 1 || ti === 2 ? "F" : ["S", "N"][pi % 2]));
+    }));
+    const tabelle = baueMatrixTabelle(personen, tage, soll);
+    szenarien.push({
+      id: "odt_repeated_spanned",
+      kategorie: "dokument_erweitert",
+      layout: "matrix",
+      monat: "2027-01",
+      personen,
+      tage,
+      soll: kanonisiereSoll(soll),
+      tabelle,
+      customBuffers: { odt: baueOdtMock(tabelle) },
+      formate: ["odt"],
+    });
+  }
+
+  // 19. xlsb_matrix (echte SheetJS-.xlsb-Binärmappe)
+  {
+    const personen = erzeugePersonen(4);
+    const tage = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"];
+    const soll = [];
+    personen.forEach((p, pi) => tage.forEach((t, ti) => {
+      soll.push(dienstEintrag(p, t, ["F", "S", "N"][(pi + ti) % 3]));
+    }));
+    const tabelle = baueMatrixTabelle(personen, tage, soll);
+    szenarien.push({
+      id: "xlsb_matrix",
+      kategorie: "format_erweitert",
+      layout: "matrix",
+      monat: "2027-01",
+      personen,
+      tage,
+      soll: kanonisiereSoll(soll),
+      tabelle,
+      customBuffers: { xlsb: mappe({ Plan: tabelle }, "xlsb") },
+      formate: ["xlsb"],
+    });
+  }
+
+  // 20. xlsm_ohne_makro (macroEnabled Content-Type ohne vbaProject.bin)
+  {
+    const personen = erzeugePersonen(4);
+    const tage = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"];
+    const soll = [];
+    personen.forEach((p, pi) => tage.forEach((t, ti) => {
+      soll.push(dienstEintrag(p, t, ["F", "S", "N"][(pi + ti) % 3]));
+    }));
+    const tabelle = baueMatrixTabelle(personen, tage, soll);
+    szenarien.push({
+      id: "xlsm_ohne_makro",
+      kategorie: "format_erweitert",
+      layout: "matrix",
+      monat: "2027-01",
+      personen,
+      tage,
+      soll: kanonisiereSoll(soll),
+      tabelle,
+      customBuffers: { xlsm: baueXlsmOhneMakro(tabelle) },
+      formate: ["xlsm"],
+    });
+  }
+
+  // 21. xlsm_mit_makro_abweisung (Negativfixture — muss immer abgewiesen werden)
+  {
+    const personen = erzeugePersonen(2);
+    const tage = ["2027-01-11", "2027-01-12"];
+    const soll = [];
+    personen.forEach((p) => tage.forEach((t) => soll.push(dienstEintrag(p, t, "F"))));
+    const tabelle = baueMatrixTabelle(personen, tage, soll);
+    szenarien.push({
+      id: "xlsm_mit_makro_abweisung",
+      kategorie: "negativ_sicherheit",
+      layout: "matrix",
+      monat: "2027-01",
+      erwarteteAblehnung: true,
+      personen,
+      tage,
+      soll: [],
+      tabelle,
+      customBuffers: { "xlsm-makro": baueXlsmMitMakro(tabelle) },
+      formate: ["xlsm-makro"],
+    });
+  }
+
+  // 22. ods_matrix (echte SheetJS-.ods-Mappe)
+  {
+    const personen = erzeugePersonen(4);
+    const tage = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"];
+    const soll = [];
+    personen.forEach((p, pi) => tage.forEach((t, ti) => {
+      soll.push(dienstEintrag(p, t, ["F", "S", "N"][(pi + ti) % 3]));
+    }));
+    const tabelle = baueMatrixTabelle(personen, tage, soll);
+    szenarien.push({
+      id: "ods_matrix",
+      kategorie: "format_erweitert",
+      layout: "matrix",
+      monat: "2027-01",
+      personen,
+      tage,
+      soll: kanonisiereSoll(soll),
+      tabelle,
+      customBuffers: { ods: mappe({ Plan: tabelle }, "ods") },
+      formate: ["ods"],
+    });
+  }
+
+  // 23. legacy_doc_abweisung (Negativfixture — saubere Ablehnung erwartet)
+  {
+    szenarien.push({
+      id: "legacy_doc_abweisung",
+      kategorie: "negativ_sicherheit",
+      layout: "dokument",
+      monat: "2027-01",
+      erwarteteAblehnung: true,
+      personen: [],
+      tage: [],
+      soll: [],
+      tabelle: [],
+      customBuffers: { doc: baueLegacyDocMock() },
+      formate: ["doc"],
     });
   }
 
