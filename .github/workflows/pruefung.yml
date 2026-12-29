@@ -1421,13 +1421,17 @@ jobs:
           set -euo pipefail
           install_pw() {
             if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
-              timeout -k 10 300 npx --no-install playwright install-deps chromium
+              npx --no-install playwright install-deps chromium
             else
-              timeout -k 10 300 npx --no-install playwright install --with-deps chromium
+              npx --no-install playwright install --with-deps chromium
             fi
           }
           install_pw || {
-            echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen oder Timeout — dpkg/apt reparieren und 1 Retry"
+            echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen — warte auf dpkg-Lock, repariere dpkg/apt und 1 Retry"
+            for _ in $(seq 1 12); do
+              sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || break
+              sleep 5
+            done
             sudo env DEBIAN_FRONTEND=noninteractive timeout -k 10 60 dpkg --configure -a || true
             sudo env DEBIAN_FRONTEND=noninteractive timeout -k 10 90 apt-get -f install -y || true
             sleep 5
@@ -1485,13 +1489,17 @@ jobs:
           set -euo pipefail
           install_pw() {
             if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
-              timeout -k 10 300 npx --no-install playwright install-deps chromium
+              npx --no-install playwright install-deps chromium
             else
-              timeout -k 10 300 npx --no-install playwright install --with-deps chromium
+              npx --no-install playwright install --with-deps chromium
             fi
           }
           install_pw || {
-            echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen oder Timeout — dpkg/apt reparieren und 1 Retry"
+            echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen — warte auf dpkg-Lock, repariere dpkg/apt und 1 Retry"
+            for _ in $(seq 1 12); do
+              sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || break
+              sleep 5
+            done
             sudo env DEBIAN_FRONTEND=noninteractive timeout -k 10 60 dpkg --configure -a || true
             sudo env DEBIAN_FRONTEND=noninteractive timeout -k 10 90 apt-get -f install -y || true
             sleep 5
@@ -1552,13 +1560,17 @@ jobs:
           set -euo pipefail
           install_pw() {
             if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
-              timeout -k 10 300 npx --no-install playwright install-deps chromium
+              npx --no-install playwright install-deps chromium
             else
-              timeout -k 10 300 npx --no-install playwright install --with-deps chromium
+              npx --no-install playwright install --with-deps chromium
             fi
           }
           install_pw || {
-            echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen oder Timeout — dpkg/apt reparieren und 1 Retry"
+            echo "::warning::Playwright/apt-get Versuch 1 fehlgeschlagen — warte auf dpkg-Lock, repariere dpkg/apt und 1 Retry"
+            for _ in $(seq 1 12); do
+              sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || break
+              sleep 5
+            done
             sudo env DEBIAN_FRONTEND=noninteractive timeout -k 10 60 dpkg --configure -a || true
             sudo env DEBIAN_FRONTEND=noninteractive timeout -k 10 90 apt-get -f install -y || true
             sleep 5
