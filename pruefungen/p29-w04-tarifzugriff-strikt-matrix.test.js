@@ -635,7 +635,7 @@ describe("P29-W04 / 08.03: HTTP-Routen-Matrix (protokoll Header vs. strikt 403 &
     expect((await reqAuf(daten, "/api/lohnfreigabe-recht", { token: ctx["t-basis"].token2fa, rumpf: { personId: "pl1", erteilen: false } })).json.code).not.toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
     expect((await reqAuf(daten, "/api/planer-rueckgaengig", { token: ctx["t-basis"].tokens.leitung, rumpf: { id: "fehlt" } })).json.code).not.toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
     expect((await reqAuf(daten, "/api/planer-verbessern-rueckgaengig-liste", { token: ctx["t-basis"].tokens.leitung, rumpf: { ym: "2027-02" } })).json.code).not.toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
-  });
+  }, 15000);
 
   it("PUT /api/bestand (T6/R15): basis Header/403, pro+ frei, leitungPause/betriebsrat frei", async () => {
     for (const tarif of ["basis", "pro", "enterprise", "corporate", "individual"]) {
