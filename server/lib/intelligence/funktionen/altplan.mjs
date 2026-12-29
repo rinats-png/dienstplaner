@@ -156,9 +156,31 @@ function personZu(z, idx) {
  * Abwesenheitszeilen werden nicht übernommen und deshalb nicht eingestuft.
  */
 function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung, verworfen, mehrfachZeilen = new Set()) {
-  const nah = (a, b) => Math.abs(tageZwischen(a, b)) <= 1;
-  const betroffen = (z) => befunde.some((b) => (b.personId === null ? b.datum === z.datum
-    : b.personId === String(z.personId) && (b.art === "folge" || b.art === "nachtfolge" || nah(b.datum, z.datum))));
+  const ohnePersonTage = new Set();
+  const folgePersonen = new Set();
+  const personNahTage = new Map();
+  for (const b of befunde) {
+    if (b.personId === null) {
+      ohnePersonTage.add(b.datum);
+    } else {
+      const pid = String(b.personId);
+      if (b.art === "folge" || b.art === "nachtfolge") {
+        folgePersonen.add(pid);
+      } else {
+        let tage = personNahTage.get(pid);
+        if (!tage) { tage = new Set(); personNahTage.set(pid, tage); }
+        tage.add(b.datum);
+        tage.add(addDays(b.datum, -1));
+        tage.add(addDays(b.datum, 1));
+      }
+    }
+  }
+  const betroffen = (z) => {
+    const pid = String(z.personId);
+    if (ohnePersonTage.has(z.datum) || folgePersonen.has(pid)) return true;
+    const tage = personNahTage.get(pid);
+    return !!(tage && tage.has(z.datum));
+  };
   const status = new Map(diff.map((d) => [d.zeile, d.status]));
   const sicher = [], bittePruefen = [];
   for (const z of brauchbar) {
@@ -240,7 +262,16 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
         verfuegbar: true,
         text: t,
         quelle: "gemini",
-        kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+        kennzeichnung: {
+          kiGestuetzt: true,
+          entwurf: true,
+          veroeffentlicht: false,
+          geprueft: k.geprueft === true,
+          ...(gekappt ? {
+            zeitfensterAbgeschnitten: true,
+            zeitfenster: { von, bis: bisGekappt, angefordertBis: bis, maxTage: F7A_ZEITRAUM_MAX_TAGE },
+          } : {}),
+        },
       },
       kiZeitfensterAbgeschnitten: gekappt,
     };

@@ -498,20 +498,31 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
   const hinweise = [];
   const gesehenHinweise = new Set();
   const blaetter = [];
+  const gesehenBlaetter = new Set();
   let verarbeitet = 0;
   let gesamt = 0;
   let abgeschnitten = false;
   let kiZeitfensterAbgeschnitten = false;
   let ok = ergebnisse.length > 0;
+  let teileKomplett = ergebnisse.length > 0;
 
   for (const teil of ergebnisse) {
     if (!istObjekt(teil)) {
       ok = false;
+      teileKomplett = false;
       continue;
     }
-    if (teil.ok === false) ok = false;
+    if (teil.ok === false) {
+      ok = false;
+      teileKomplett = false;
+    }
     if (Array.isArray(teil.blaetter)) {
-      for (const b of teil.blaetter) blaetter.push(b);
+      for (const b of teil.blaetter) {
+        const sig = JSON.stringify(b);
+        if (gesehenBlaetter.has(sig)) continue;
+        gesehenBlaetter.add(sig);
+        blaetter.push(b);
+      }
     }
     if (Array.isArray(teil.eintraege)) {
       for (const roh of teil.eintraege) {
@@ -545,6 +556,7 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
       gesamt += v.gesamt;
       abgeschnitten = abgeschnitten || v.abgeschnitten;
       kiZeitfensterAbgeschnitten = kiZeitfensterAbgeschnitten || v.kiZeitfensterAbgeschnitten;
+      teileKomplett = teileKomplett && v.komplett;
     } else if (Array.isArray(teil.eintraege)) {
       verarbeitet += teil.eintraege.length;
       gesamt += teil.eintraege.length;
@@ -561,6 +573,7 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
     vollstaendigkeit: erstelleVollstaendigkeit({
       verarbeitet,
       gesamt,
+      komplett: teileKomplett,
       abgeschnitten,
       kiZeitfensterAbgeschnitten,
     }),
