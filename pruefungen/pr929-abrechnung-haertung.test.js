@@ -676,14 +676,20 @@ describe("PR929 Abrechnung Härtung (W-C1)", () => {
     expect(gespeicherteVorschauen.vor_gross_alt).toBeUndefined();
     expect(Buffer.byteLength(JSON.stringify(gespeicherteVorschauen), "utf8")).toBeLessThanOrEqual(400 * 1024);
 
-    // Base64 über EXCEL_IMPORT_MAX_BYTES -> konsistent 413 ZU_GROSS
+    // Base64 über EXCEL_IMPORT_MAX_BYTES -> konsistent 413 ZU_GROSS mit konkretem Limit-Detail
     const zuGrossB64 = "A".repeat(EXCEL_IMPORT_MAX_BYTES + 4);
     const r413 = await abrechnungBehandeln(baueReq("/api/abrechnung/excel-import", {
       methode: "POST",
       body: { aktion: "vorschau", xlsxBase64: zuGrossB64 },
     }), deps);
     expect(r413.status).toBe(413);
-    expect((await r413.json()).code).toBe("ZU_GROSS");
+    const r413Json = await r413.json();
+    expect(r413Json.code).toBe("ZU_GROSS");
+    expect(r413Json.fehler).toContain("740 KiB");
+    expect(r413Json.details).toMatchObject({
+      maxBase64Bytes: EXCEL_IMPORT_MAX_BYTES,
+      maxDateiBytesEmpfohlen: 740 * 1024,
+    });
   });
 
   it("5. W-R14: führt ABRECHNUNG_ZUSTAND_KEY-Rechnungen bevorzugt mit Legacy-zahlung:zustand in bank-abgleich.mjs zusammen", async () => {

@@ -193,6 +193,7 @@ export const ABRECHNUNG_SPERREN = Object.freeze({
 
 export const JSON_MAX_BYTES = 64 * 1024;
 export const EXCEL_IMPORT_MAX_BYTES = 1024 * 1024;
+export const EXCEL_IMPORT_ROH_EMPFOHLEN_BYTES = 740 * 1024;
 export const DOWNLOAD_MAX_BYTES = 2 * 1024 * 1024;
 
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
@@ -448,7 +449,21 @@ function queryParameterSicher(url) {
   return aus;
 }
 
-async function rumpfLesen(req, maxBytes) {
+function excelImportZuGrossFehler() {
+  return fehler(
+    413,
+    "ZU_GROSS",
+    "Base64-Inhalt überschreitet das zulässige Größenlimit (max. 1 MiB Base64 / ca. 740 KiB .xlsx-Datei roh).",
+    {
+      details: {
+        maxBase64Bytes: EXCEL_IMPORT_MAX_BYTES,
+        maxDateiBytesEmpfohlen: EXCEL_IMPORT_ROH_EMPFOHLEN_BYTES,
+      },
+    },
+  );
+}
+
+async function rumpfLesen(req, maxBytes, bereich = null) {
   if (!istJsonInhaltstyp(req.headers.get("content-type"))) {
     return { fehlerAntwort: fehler(415, "MEDIENTYP_NICHT_ERLAUBT", "Es wird application/json erwartet.") };
   }
@@ -459,7 +474,7 @@ async function rumpfLesen(req, maxBytes) {
       return { fehlerAntwort: fehler(400, "RUMPF_UNGUELTIG", "Ungültige Content-Length-Angabe.") };
     }
     if (cl > maxBytes) {
-      return { fehlerAntwort: fehler(413, "ZU_GROSS", "Die Anfrage ist zu groß.") };
+      return { fehlerAntwort: bereich === "excel-import" ? excelImportZuGrossFehler() : fehler(413, "ZU_GROSS", "Die Anfrage ist zu groß.") };
     }
   }
   const roh = await req.text().catch(() => null);
@@ -467,7 +482,7 @@ async function rumpfLesen(req, maxBytes) {
     return { fehlerAntwort: fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage konnte nicht gelesen werden.") };
   }
   if (Buffer.byteLength(roh, "utf8") > maxBytes) {
-    return { fehlerAntwort: fehler(413, "ZU_GROSS", "Die Anfrage ist zu groß.") };
+    return { fehlerAntwort: bereich === "excel-import" ? excelImportZuGrossFehler() : fehler(413, "ZU_GROSS", "Die Anfrage ist zu groß.") };
   }
   let daten;
   try {
@@ -3422,7 +3437,11 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         ok: false,
         status: 413,
         code: "ZU_GROSS",
-        fehler: "Base64-Inhalt überschreitet das zulässige Größenlimit.",
+        fehler: "Base64-Inhalt überschreitet das zulässige Größenlimit (max. 1 MiB Base64 / ca. 740 KiB .xlsx-Datei roh).",
+        details: {
+          maxBase64Bytes: EXCEL_IMPORT_MAX_BYTES,
+          maxDateiBytesEmpfohlen: EXCEL_IMPORT_ROH_EMPFOHLEN_BYTES,
+        },
       };
     }
     if (b64.length % 4 !== 0 || !BASE64_RE.test(b64)) {
@@ -3439,7 +3458,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         ok: false,
         status: 413,
         code: "ZU_GROSS",
-        fehler: "Datei überschreitet das zulässige Größenlimit.",
+        fehler: "Datei überschreitet das zulässige Größenlimit (max. 1 MiB).",
+        details: { maxDateiBytes: EXCEL_IMPORT_MAX_BYTES },
       };
     }
     const kErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
@@ -4407,7 +4427,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
       }
 
       const maxBytes = route.maxBytes || JSON_MAX_BYTES;
-      const rumpf = await rumpfLesen(req, maxBytes);
+      const rumpf = await rumpfLesen(req, maxBytes, route.bereich);
       if (rumpf.fehlerAntwort) return rumpf.fehlerAntwort;
       const daten = rumpf.daten;
 
