@@ -8,7 +8,7 @@
 > - **Entwicklungswerkzeuge strikt getrennt:** **Claude Code (Anthropic)** und **Google Antigravity (Google)** sind ausschließlich Entwicklungswerkzeuge, keine Auftragsverarbeiter für Kundendaten (`rechtliches/tom-register.md`, T-24 offen).
 > - **Aufbewahrung & Drittland (Betreiberentscheidung 28.12.2026):** **Keine EU-Datenresidenz-Garantie** (global inkl. USA), **kein ZDR**, **55 Tage Missbrauchsüberwachung** (keine pauschale 7-Tage-Löschzusage hierfür), optionale AI-Studio-Entwicklerlogs (`GenerateContent`, `Interactions`) **AUS / max. 7 Tage**, **kein Modelltraining (Paid Services)**; eigene CENTRIC-Fristen (insb. F7B max. 7 Tage) bleiben unverlängert. Transfergrundlage: Google DPA (`https://business.safety.google/processorterms/`), EU-U.S. DPF (Google LLC aktiv, 28.12.2026), EU-SCCs, TIA (offen). Hinweis: Der auf nativem `:generateContent` nicht unterstützte Parameter `store: false` ist in `http-transport.mjs` entfernt (W-KI-01A umgesetzt).
 > - **Preise (BE-02 `2026-12-24`):** Intelligence `19 / 39 / 89 €` + Zusatzpaket `15 €` (500 Credits) + Nachbuchungen `25 / 49 / 89 / 159 €`; `apiBudget` (`8 / 20 / 35 €`, `+4 €`) ist ausschließlich eine interne Kostenobergrenze.
-> - **BE-10A / BE-10B Variante A / 0,00 € Externbudget:** `mitarbeiter` und reine `kunde`-Konten erhalten nur deterministische Nicht-KI-Hilfesuche, KI F9 nur `leitung`/`planer` (Code-Abgleich `positivliste.mjs:77` offen); keine autonome Entscheidung (Art. 22 DSGVO). Freiwillige externe Kanzlei-/Auditoren-/Pentest-Prüfungen sind **keine** Release-Blocker (dauerhaftes Externbudget **0,00 €**; interne Betreiberprüfung in eigener Verantwortung).
+> - **BE-10A / BE-10B Variante A / 0,00 € Externbudget:** `mitarbeiter` und reine `kunde`-Konten erhalten nur deterministische Nicht-KI-Hilfesuche, KI F9 nur `leitung`/`planer` (Code-Abgleich umgesetzt in `server/lib/intelligence/positivliste.mjs:76-77`); keine autonome Entscheidung (Art. 22 DSGVO). Freiwillige externe Kanzlei-/Auditoren-/Pentest-Prüfungen sind **keine** Release-Blocker (dauerhaftes Externbudget **0,00 €**; interne Betreiberprüfung in eigener Verantwortung).
 > - **Verbindliche aktuelle Referenzen:** [`GEMINI-DEVELOPER-API.md`](GEMINI-DEVELOPER-API.md), [`../../rechtliches/ki-verordnung-intelligence.md`](../../rechtliches/ki-verordnung-intelligence.md), [`../../rechtliches/auftragsverarbeitung.md`](../../rechtliches/auftragsverarbeitung.md) (Anlage 2) und [`../../rechtliches/rechtsquellen.md`](../../rechtliches/rechtsquellen.md).
 >
 > Die nachfolgenden Abschnitte bleiben zur Nachvollziehbarkeit der Produkt- und Architekturhistorie unverändert als **historischer Planungsstand (16.10.2026)** erhalten.
@@ -26,7 +26,7 @@
 - **F13 Planvorschlag** und **F18 Plan-Gutachten** im Katalog (E-20): CENTRIC schlägt selbstständig einen ganzen Plan vor, sobald die Mitarbeiterlisten vollständig sind, und begutachtet selbst gebaute Pläne. Die Einteilung rechnet der **Planer-Kern** im Rechenkern, nie das Sprachmodell (Abschnitt 4.4)
 - **Interne Vorgaben in allen Preisstufen,** unterschieden nur nach Anzahl (E-21)
 - **D-01 und D-24 der Spezifikation geändert:** Vorschlag ja, Veröffentlichung nein (Abschnitt 12)
-- **EU-KI-Verordnung:** F13 und F18 ausdrücklich in die externe Einordnung, produktiv erst danach (Abschnitt 8.3)
+- **EU-KI-Verordnung:** F13 und F18 ausdrücklich in die Einordnung vor Produktivbetrieb (Abschnitt 8.3; *(Stand 28.12.2026: interne Einordnung, dauerhaftes Externbudget 0,00 €)*)
 - **Ladeanzeige Thinking Orb** für Planvorschlag, Ersatzsuche und Gutachten festgelegt, Umsetzung mit der Intelligence-Oberfläche (Abschnitt 5.4, Nachtrag 18.10.2026)
 - Ausführlicher Umsetzungsplan: [`PLAN-WARNEN-VORGABEN-PLANVORSCHLAG.md`](PLAN-WARNEN-VORGABEN-PLANVORSCHLAG.md)
 
@@ -39,7 +39,7 @@
 - **Business- und Security-Limits getrennt:** Klasse A nie aus Kostengründen gesperrt, bei Missbrauch aber drosselbar (Abschnitt 7.1)
 - **F7B als eigener Sicherheitsbereich;** Originaldatei sofort nach Übernahme löschen, höchstens 7 Tage bei offenem Import, höchstens 24 h bei Audit-Stichprobe (Abschnitt 4.1, 6.7)
 - **Klasse A nur reine Satzbausteine,** ohne freie Ergänzungen (Abschnitt 5)
-- **EU-KI-Verordnung vorsichtiger:** interne Vorprüfung, externe Bestätigung vor Produktivbetrieb (Abschnitt 8.3)
+- **EU-KI-Verordnung vorsichtiger:** interne Vorprüfung *(Stand 28.12.2026: interne Einordnung in eigener Betreiberverantwortung, dauerhaftes Externbudget 0,00 €; historisch 16.10.2026: externe Bestätigung)* (Abschnitt 8.3)
 - **Architecture Freeze:** keine neuen Funktionen bis zum Ende von Phase 1 (Abschnitt 4.3, 9)
 
 **Neu in Fassung 4 (Korrekturen nach Durchsicht von Fassung 3):**
@@ -273,7 +273,7 @@ Maßgeblich ist der Katalog F1–F15 der Spezifikation. Nach A (F7) und B (F3) k
 | **F18** | **Plan-Gutachten** (E-20) | mittel | B auf Abruf / C nachts |
 | **F13** | **Planvorschlag** (bisher „Optimierer“, E-20) | groß | C, auf Abruf sofort |
 
-**F13 und F18** sind seit E-20 Teil der Planung. Die Einteilung rechnet der Planer-Kern ohne KI. Produktiv werden beide erst nach der externen Einordnung nach der KI-Verordnung (8.3).
+**F13 und F18** sind seit E-20 Teil der Planung. Die Einteilung rechnet der Planer-Kern ohne KI. Produktiv werden beide erst nach der Einordnung nach der KI-Verordnung (8.3; *(Stand 28.12.2026: interne Einordnung, dauerhaftes Externbudget 0,00 €)*).
 
 **Architecture Freeze:** Bis zum Abschluss von Phase 1 werden keine neuen Intelligence-Funktionen in die Architektur aufgenommen. Neue Ideen kommen in den Backlog, nicht in die Architektur. Ausnahmen sind nur durch ausdrückliche Entscheidung möglich: E-19 (F16, F17) und E-20 (F13, F18) nehmen Funktionen in den Katalog auf. Gebaut werden ihre Intelligence-Teile trotzdem erst ab Phase 2. Die Kernteile ohne KI (Warnen statt sperren, Regelbaukasten, Planer-Kern) betrifft der Freeze nicht.
 
@@ -877,7 +877,7 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 
 `MUSTER-BETRIEBSVEREINBARUNG.md` regelt unter anderem: Zweckbindung und Verbote, berechtigte Nutzer, Transparenz, Kennzeichnung, Protokolle, Rechte des Betriebsrats, Verfahren für neue Funktionen (§ 12).
 
-**Status:** Entwurf, vor Phase 1 anwaltlich prüfen lassen.
+**Status:** Entwurf *(historisch 16.10.2026: „vor Phase 1 anwaltlich prüfen lassen“; Stand 28.12.2026: interne Betreiberprüfung in eigener Verantwortung, dauerhaftes Externbudget **0,00 €**; keine externe Kanzleiprüfung als Release-Blocker)*.
 
 **Anpassen wegen E-6 *(historischer Entwurfstext 15.10.2026 — vor Verwendung auf aktuellen Anbieter umstellen)*:** In der historischen Fassung von Anlage 1 und 2 stand „Claude Haiku 5.5, Claude Sonnet 5.5 und Claude Opus 5.5 (Anbieter Anthropic / EU-Hosting über AWS Bedrock Frankfurt)“. **Diese Angabe ist abgelöst** und vor produktivem Einsatz durch die **Google Gemini Developer API (Paid Services, kein ZDR, keine reine EU-Datenresidenz, 55 Tage Missbrauchsüberwachung, kein Modelltraining)** zu ersetzen (siehe `GEMINI-DEVELOPER-API.md`). Dazu der Satz, dass der Stufenwechsel keine weiteren Daten an das Modell gibt und keine Bewertung von Personen enthält. Außerdem zu regeln: Audit-Stichprobe mit erneuter Verarbeitung (6.7), Aufbewahrungsfristen der F7B-Originale (4.1) und degradierter Modus (5.3).
 
@@ -958,7 +958,7 @@ Die Phasen haben keine festen Termine. Jede beginnt erst, wenn die vorige erfül
 
 | Nr. | Datum | Entscheidung |
 |---|---|---|
-| E-1 | 11.10.2026 | Intelligence ist standardmäßig aktiv; die Leitung kann sie ganz oder je Funktion abschalten. Voraussetzungen in 8.2, seit Fassung 6 einschließlich externer Bestätigung nach EU-KI-Verordnung (E-17). |
+| E-1 | 11.10.2026 | Intelligence ist standardmäßig aktiv; die Leitung kann sie ganz oder je Funktion abschalten. Voraussetzungen in 8.2 *(historisch 16.10.2026: einschl. externer Bestätigung E-17; Stand 28.12.2026: interne Einordnung, 0,00 € Externbudget)*. |
 | E-2 | 11.10.2026 | Erste Ausbaustufe: A Altplan-Import, B Ausfall-Vorschlag; Erklärungen nur aus den Regeln. |
 | E-3 | 11.10.2026 | EU-KI-Verordnung intern vorgeprüft (Auftraggeberseite); präzisiert durch E-17. |
 | E-4 | 11.10.2026 | Muster-Betriebsvereinbarung gehört in den Verkaufsprozess. |
@@ -974,10 +974,10 @@ Die Phasen haben keine festen Termine. Jede beginnt erst, wenn die vorige erfül
 | **E-14** | **15.10.2026 (Fassung 6)** | **Business- und Security-Limits getrennt; Klasse A nie aus Kostengründen gesperrt, bei Missbrauch drosselbar (7.1).** |
 | **E-15** | **15.10.2026 (Fassung 6)** | **Degradierter Modus: Ausfall oder Deckel beim Anbieter stoppt nie den Rechenkern (5.3).** |
 | **E-16** | **15.10.2026 (Fassung 6)** | **F7B ist eigener Sicherheitsbereich; Original sofort nach Übernahme löschen, max. 7 Tage bei offenem Import, max. 24 h für Audit-Stichprobe (4.1).** |
-| **E-17** | **15.10.2026 (Fassung 6)** | **EU-KI-Verordnung: interne Vorprüfung, externe Bestätigung vor Produktivbetrieb (8.3).** |
+| **E-17** | **15.10.2026 (Fassung 6)** | **EU-KI-Verordnung: interne Vorprüfung *(historisch: externe Bestätigung; Stand 28.12.2026: interne Einordnung in eigener Betreiberverantwortung, dauerhaftes Externbudget 0,00 €)* (8.3).** |
 | **E-18** | **15.10.2026 (Fassung 6)** | **Klasse A nur reine Satzbausteine; Model Registry; Architecture Freeze bis Ende Phase 1 (4.3, 5, 5.2, 9).** |
 | **E-19** | **16.10.2026 (Fassung 7)** | **Warnen statt sperren; interne Vorgaben mit Regelbaukasten; F16 Regel-Übersetzer und F17 Regel-Konflikte erklären in den Katalog, Bau ab Phase 2. Sub-Planung darf Rechtsverstöße bestätigen (Leitung wird benachrichtigt); Grund freiwillig mit „Überspringen“; Beschäftigte dürfen sich trotz Hinweis melden (4.4).** |
-| **E-20** | **16.10.2026 (Fassung 7)** | **F13 Planvorschlag und F18 Plan-Gutachten in den Katalog. Vorschlag automatisch bei Planungsreife, nie veröffentlicht; Einteilung durch den Planer-Kern ohne KI; optimierter Vorschlag oder eigener Plan trotzdem übernehmen. Ändert D-01 und D-24. Produktiv erst nach externer Einordnung (4.4, 8.3).** |
+| **E-20** | **16.10.2026 (Fassung 7)** | **F13 Planvorschlag und F18 Plan-Gutachten in den Katalog. Vorschlag automatisch bei Planungsreife, nie veröffentlicht; Einteilung durch den Planer-Kern ohne KI; optimierter Vorschlag oder eigener Plan trotzdem übernehmen. Ändert D-01 und D-24. Produktiv erst nach Einordnung *(Stand 28.12.2026: interne Einordnung, 0,00 € Externbudget)* (4.4, 8.3).** |
 | **E-21** | **16.10.2026 (Fassung 7)** | **Interne Vorgaben in allen Preisstufen: Basis bis 5 aktive Vorgaben, Business bis 25, Enterprise ~~unbegrenzt~~ bis 50 (F8, Betreiberentscheidung 05.12.2026: „Bis zu 50 gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.“ Keine Erhöhung auf 200). Planvorschlag und Gutachten in allen Stufen (wie E-5). Das Paket Sicherheitsdienst verliert die „harte Sperre“ und bekommt branchentypische Vorlagen für interne Vorgaben.** |
 
 Weiter gültig aus der Spezifikation: **D-01** (kein Sprachassistent, kein Scoring; „kein autonomer Planer“ seit E-20 gefasst als: Vorschlag ja, Veröffentlichung nein), **D-03** (Rechenkern als alleinige Faktenquelle), **D-04** (menschliche Bestätigung), **D-05/D-06** (Funktionen je Plan und Rolle), **D-12** (Verbrauch nie nach Person), **D-13** (abschaltbar), **D-14** (Interessenvertretung einstellbar), **D-15** (Import in zwei Stufen), **D-16** (keine Scheinpräzision), **D-17** (Decision Context ID), **D-18** (Engine-Extraktion), **D-19** (Hintergrundlauf und Batch), **D-20** (Anbieter hinter Schnittstelle mit Attrappe), **D-21** (Testbetriebe und Demo), **D-22** (eigener Speicher), **D-23** (Pilot kostenlos), **D-24** (F13 nicht Teil; aufgehoben durch E-20), **D-25** (Deutsch, Du-Form), **D-26** (Hilfe ohne Betriebsdaten), **D-27** (Fair Use statt Hard-Stop für Kunden).
@@ -1002,9 +1002,9 @@ Leitfaden: **„CENTRIC Intelligence – Leitfaden für Kundengespräche“** (C
 - Was heute im Produkt ist, darf als vorhanden beschrieben werden.
 - Intelligence ist „geplant“ oder „wir bauen es mit Ihnen“.
 - Keine Termine, keine Dauerpreise, keine Rechtsgarantien.
-- Nicht sagen: „nach EU-KI-Verordnung geprüft und zulässig“, solange die externe Bestätigung fehlt (8.3).
+- Nicht sagen: „nach EU-KI-Verordnung geprüft und zulässig“, solange die abgeschlossene Einordnung (8.3; *(Stand 28.12.2026: intern, 0,00 € Externbudget)*) aussteht.
 - Niemals versprechen, dass die KI „alle gesetzlichen und tariflichen Verstöße automatisch erkennt“, sondern immer präzise: „CENTRIC prüft gegen die im System hinterlegten Regeln“.
-- Nicht sagen: „Die Daten verlassen die EU nie“ oder „Die Daten werden nie gespeichert“, solange Vertrag und Anbieterbedingungen das nicht belegen. Sagen darf man, was geplant ist: „Wir arbeiten auf eine Verarbeitung in der EU ohne Speicherung hin und klären das vertraglich.“
+- Nicht sagen: „Die Daten verlassen die EU nie“ oder „Die Daten werden nie gespeichert“ *(Stand 28.12.2026 — **Google Gemini Developer API, Paid Services**: Verarbeitung **global inkl. USA** ohne EU-Datenresidenz-Garantie, **kein ZDR**, bis zu **55 Tage Missbrauchsüberwachung**, optionale AI-Studio-Logs AUS / max. 7 Tage, kein Modelltraining; historische Zielformulierung „Verarbeitung in der EU ohne Speicherung“ ist abgelöst)*.
 - Zur Technik darf gesagt werden: „Die KI arbeitet in Stufen. Schwierige Fälle gehen automatisch an ein stärkeres Modell, und wenn nichts Verlässliches herauskommt, sagt CENTRIC das und überlässt Ihnen die Entscheidung.“ Nicht sagen: „Immer das beste Modell“ oder „Fehlerfrei“.
 
 ---
@@ -1013,8 +1013,8 @@ Leitfaden: **„CENTRIC Intelligence – Leitfaden für Kundengespräche“** (C
 
 1. **E-6 bis E-18 in die Spezifikation übernehmen:** D-02, D-10 und die Abschnitte 8, 10 und 11 auf Stufenkette, Fingerprint, Deadline, Limits und degradierten Modus umschreiben (nächste Fassung 1.1).
 2. **Prüfbericht Befund 1** (Lesen auf Positivliste) beheben – Voraussetzung für jedes Faktenpaket.
-3. **Muster-BV** prüfen lassen und um die Stufenkette sowie die tatsächlichen Datenschutzbedingungen (Google Gemini Developer API, 55 d Missbrauchsüberwachung, kein ZDR, keine EU-only-Zusage; *historisch: „EU-Hosting/ZDR“*) ergänzen (8.4).
-4. **AVV & Infrastruktur *(aktualisiert 2026-12-29; historisch: Anthropic / AWS Bedrock Frankfurt / ZDR)*:** Google Cloud Data Processing Addendum (CDPA/AVV) annehmen und als `CENTRIC_KI_AVV_DATUM` hinterlegen, Subprozessoren & TIA prüfen, optionale AI-Studio-Logs AUS / max. 7 Tage verifizieren, Ausgabengrenzen/Budgets setzen (siehe `GEMINI-DEVELOPER-API.md`).
+3. **Muster-BV** intern prüfen *(historisch: anwaltlich; Stand 28.12.2026: dauerhaftes Externbudget 0,00 €)* und um die Stufenkette sowie die tatsächlichen Datenschutzbedingungen (Google Gemini Developer API, 55 d Missbrauchsüberwachung, kein ZDR, keine EU-only-Zusage; *historisch: „EU-Hosting/ZDR“*) ergänzen (8.4).
+4. **AVV & Infrastruktur *(aktualisiert 2026-12-29; historisch: Anthropic / AWS Bedrock Frankfurt / Haiku, Sonnet, Opus 5.5 / ZDR)*:** Google Cloud Data Processing Addendum (CDPA/AVV) für Google Gemini Developer API (`gemini_generate`, Paid Services, global inkl. USA, kein ZDR, bis zu 55 Tage Missbrauchsüberwachung, kein Modelltraining) annehmen und als `CENTRIC_KI_AVV_DATUM` hinterlegen, Subprozessoren & TIA prüfen, optionale AI-Studio-Logs AUS / max. 7 Tage verifizieren, Ausgabengrenzen/Budgets setzen (siehe `GEMINI-DEVELOPER-API.md`).
 5. **Testsatz** je Funktion für A und B aus echten, anonymisierten Pilotdaten aufbauen, mit Fällen für jede Stufe.
 6. **Preise und Eigenschaften prüfen** vor dem Start: aktuelle Google-Gemini-Preise und Denktiefen (`GEMINI-DEVELOPER-API.md`; *historischer Stand 16.10.2026 zu Haiku 5.5 / Bedrock überholt*).
 7. **Schwellen kalibrieren:** Abdeckungsgrenze (5 %), Eskalationsgrenze der Startstufe (Pilot: 25 % bei mind. 10 Vorgängen; Regelbetrieb: 25 % bei mind. 100 Vorgängen aus 3 Betrieben in 30 Tagen), Opus-Alarm (20 %), Zeitlimits (45 s je Stufe, hart 120 s für Klasse A), Anteil der Audit-Stichprobe (10 %). Alle im Pilot messen.
@@ -1029,7 +1029,7 @@ Leitfaden: **„CENTRIC Intelligence – Leitfaden für Kundengespräche“** (C
 16. **Regression-Gate** für Startstufen bauen (6.3).
 17. **Security-Limits** getrennt von Business-Limits umsetzen (7.1).
 18. **F7B-Upload-Strecke** und erzwungene Löschfristen bauen (4.1).
-19. **EU-KI-Verordnung** extern einordnen lassen (8.3).
+19. **EU-KI-Verordnung** intern einordnen *(historisch: extern; Stand 28.12.2026: dauerhaftes Externbudget 0,00 €)* (8.3).
 20. **Degradierten Modus** testen: Anbieter aus, Deckel erreicht, Notschalter (5.3).
 21. **Warnen statt sperren** umsetzen (Plan, Schritt 1): Befundliste, Warndialog, alle Sperrstellen, Bestätigungsprotokoll, Migration `harteSperre`.
 22. **Interne Vorgaben** und Regelbaukasten umsetzen (Plan, Schritt 3); Wochenend-Rotation als Prüffall.

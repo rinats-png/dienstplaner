@@ -1,5 +1,7 @@
 # Betrieb: Alarmierung (W227)
 
+> **D-14 (verbindlich):** Resend ist für Alarmierung **nicht zulässig / nicht eingesetzt**. Ausschließlich kostenfreie Webhook-/Totmann-Kanäle ohne Resend nutzen (`docs/BETRIEB-UEBERWACHUNG.md`, `docs/BETRIEB-SICHERUNGSALARM.md`); die nachfolgenden `Resend`-/`resend.key`-Abschnitte (Abschnitt 2 Schritte 2/4/6, Resend-Zeile in Abschnitt 3 sowie Hinweise in Abschnitt 4/5) sind historisch bzw. gesperrt.
+
 Stand 07.12.2026 · D-14-Abgleich 23.12.2026. **Nur Code und Anleitung: nichts ist auf dem VPS installiert, kein externes Monitoring-/Totmann-Konto angelegt.**
 Ergänzt `docs/BETRIEB-UEBERWACHUNG.md` (`/gesund`, `CENTRIC_ALARM_WEBHOOK`, `D-14`-4-Ebenen-Konzept) und `docs/BETRIEB-SICHERUNGSALARM.md` (IONOS-SMTP). `deploy/alarm/alarm.sh` läuft auf dem Host
 (Benutzer `admin`, ohne sudo), unabhängig vom Anwendungscontainer. Benötigt: bash, curl, flock, docker, GNU date/df/stat.
@@ -17,7 +19,7 @@ Ergänzt `docs/BETRIEB-UEBERWACHUNG.md` (`/gesund`, `CENTRIC_ALARM_WEBHOOK`, `D-
 | Sicherheit | Zähler und Bücher aus der Detailprüfung | `sicherheit-*`, `daten-unlesbar` |
 
 Eine Meldung enthält nur Stufe, Kennung, festen Text und UTC-Zeit: keine Ausgaben, Pfade, Hostnamen, Raum- oder Personendaten.
-Der Anbieter (Resend) erhält zusätzlich Absender- und Empfängeradresse.
+Ein etwaiger Mail-Anbieter (Resend — gemäß `D-14` nicht eingesetzt und nicht zulässig) erhielte zusätzlich Absender- und Empfängeradresse.
 
 **Entprellung:** Zustände melden nach 2 Läufen in Folge (rund 5 bis 10 min), bei Fortbestand erneut nach 6 h, nach Wiederkehr
 frühestens 30 min nach der letzten Meldung. Flattern meldet ebenfalls (3 Treffer in den letzten 6 Läufen). Entwarnung einmal,
@@ -52,7 +54,7 @@ Meldung bleibt vorgemerkt und geht beim ersten Lauf mit gültiger Konfiguration 
 2. Bei Resend Konto anlegen, Absenderdomain bestätigen (DNS-Einträge), API-Schlüssel mit **nur Senderecht** („Sending access“),
    auf diese Domain beschränkt, erzeugen. Eigener Schlüssel, nicht mit der Anwendung geteilt.
 3. Auf dem Server: `mkdir -p -m 700 ~/centric-alarm`; `alarm.sh` (700), `alarm.env.beispiel` als `alarm.env` (600) dorthin.
-4. Schlüssel in `~/centric-alarm/resend.key` ablegen, ohne dass er in der Shell-Historie landet:
+4. *(Gesperrt gemäß `D-14` — nur bei ausdrücklicher künftiger Freigabe)* Schlüssel in `~/centric-alarm/resend.key` ablegen, ohne dass er in der Shell-Historie landet:
    `(umask 077; read -rs K && printf '%s\n' "$K" > ~/centric-alarm/resend.key)`. Das Skript verlangt Rechte 600.
 5. `ALARM_VON`, `ALARM_AN` eintragen. `~/centric-alarm/alarm.sh pruefen` ausführen: Trockenlauf, zeigt nur, was gemeldet würde.
    Auch der Trockenlauf fragt die öffentliche Adresse `/gesund` ab und liest per `docker inspect`/`docker exec`; er sendet
@@ -98,7 +100,7 @@ Resend, freie Stufe ([Preise](https://resend.com/pricing)): 100 Mails je Tag, 30
 - Ist das Zustandsverzeichnis nicht schreibbar (Platte voll), läuft der Zustand in `ALARM_ERSATZ_VERZ`
   (`/dev/shm/centric-alarm-<uid>`) weiter; das Lebenszeichen bleibt dann aus.
 - Auslieferungen am Umschlag vorbei (direkter Aufruf, `ruecksprung.sh` von Hand) melden nichts. `--trocken` meldet nie.
-- Mehr als 100 Mails je Tag nimmt die freie Resend-Stufe nicht an.
+- *(Nur historisch — Resend gemäß `D-14` nicht eingesetzt:)* Mehr als 100 Mails je Tag nimmt die freie Resend-Stufe nicht an.
 - **Sicherheit, vorhanden:** Ausfall der Anfragebremse, Widerrufbücher einschließlich Rücksprung, unlesbare Bestände,
   abgelehnte Zustellschlüssel, gehäufte 5xx/Lastabweisungen.
 - **Sicherheit, nicht erfasst** (kein Zähler oder Signal vorhanden bzw. nicht ausgewertet): gehäufte Fehlanmeldungen und
@@ -111,5 +113,5 @@ Resend, freie Stufe ([Preise](https://resend.com/pricing)): 100 Mails je Tag, 30
 ## 5. Rückweg
 
 Sofort stumm: `ALARM_SENDEN=nein`. Vollständig: Crontab-Zeile entfernen, Umschläge aus Crontab und Forced Command nehmen,
-externe Prüfungen pausieren, bei Resend den Schlüssel widerrufen, `~/centric-alarm` löschen. Anwendung, Daten und
+externe Prüfungen pausieren, *(falls jemals angelegt)* bei Resend den Schlüssel widerrufen, `~/centric-alarm` löschen. Anwendung, Daten und
 Container sind nicht betroffen.

@@ -1,12 +1,14 @@
 # Freigabepaket für den Betreiber (ein Dokument, Stand 2026-11-06)
 
+> **AKTIVER STATUS-HINWEIS (2026-12-29):** Die Abschnitte unten bewahren die historische Basis vom 06./07.11.2026. Für den **aktuellen Stand** gilt: (1) **Mailweg (`E-9`/`F.4`):** **IONOS-SMTP** (`CENTRIC_MAIL_WEG=smtp`, `smtp.ionos.de:465`, TLSv1.3, `AUTH PLAIN`, `server/lib/post-smtp.mjs`) ist produktiv aktiv & live verifiziert (**`235 OK`**, Testmail empfangen am `29.12.2026 14:01 CET`); **Resend** ist ungenutzt gemäß `D-14`. (2) **Freiwillige externe Prüfungen (`2026-12-28`):** dauerhaftes Budget **0,00 €** — externe Kanzlei-/Auditoren-/Pentest-Prüfungen (`E-17a`, `E-18`, `E-22`, `E-26`/`E-30`) sind **keine** Release-Blocker (interne Betreiberprüfung in eigener Verantwortung; gesetzliche Pflichten unberührt; Restrisiko-Transparenz in `F.8` bleibt gewahrt).
+
 Fasst zusammen, was nur der Betreiber entscheiden oder veranlassen kann. Keine Freigabe gilt als erteilt. Quellen: `docs/acc45/BETREIBER-AUFGABEN-WEIHNACHTEN.md` (vollständige Liste, Annahmen der Durchlaufzeiten), `docs/STATUS-FERTIGSTELLUNG.md`, `docs/acc45/wpI-offene-fragen.md`, `docs/acc45/wp19-offene-fragen-agent.md`. Die Entwicklung läuft ohne diese Punkte weiter; sie bestimmen aber den kritischen Pfad.
 
 ## A. Sofort anstoßen (Wartezeit extern, bestimmt den Gesamttermin)
 | ID | Was | Warum jetzt |
 |---|---|---|
-| E-17a | Pentest: Anbieter anfragen, beauftragen (Scope: `docs/acc45/extern/PENTEST-SCOPE.md`) | Spätester Start laut Plan bereits überschritten; Kosten (Angebot nötig) |
-| E-22 | WP-19-Fachnachweise FN-01…FN-34 (Kanzlei/Fachberater) | Branchenmodule bleiben ohne Nachweis auf „geplant“ |
+| E-17a | Pentest *(historisch; Stand 2026-12-28: dauerhaftes Externbudget **0,00 €**, kein Release-Blocker — interne Sicherheitsprüfung)* (`docs/acc45/extern/PENTEST-SCOPE.md`) | historischer Planpunkt; keine externe Beauftragung vorgesehen |
+| E-22 | WP-19-Fachnachweise FN-01…FN-34 *(historisch: Kanzlei/Fachberater; Stand 2026-12-28: **0,00 €** Externbudget, kein Release-Blocker — interne Prüfung)* | Branchenmodule ohne eigenen Nachweis bleiben ehrlich gekennzeichnet |
 | E-32 | Betriebsdienstleister und AV-Verträge (Hoster, Mail, Uptime/Alarm, Backup-Ziel) | Voraussetzung für Mail/Push und Intelligence |
 | E-9 | Mail/Push: Anbieter, Zugang, VAPID, DNS SPF/DKIM | Code ist integriert, Betrieb fehlt |
 | E-25 / E-26 | Intelligence: AV-Vertrag (Google CDPA/AVV), TIA/Drittland, 55-Tage-Missbrauchsüberwachung (kein ZDR, keine reine EU-Datenresidenz), DSFA | *(Aktualisierung 2026-12-29: Gateway gebaut, Zielanbieter Google Gemini Developer API Paid Tier — siehe `docs/intelligence/GEMINI-DEVELOPER-API.md`.)* `CENTRIC_KI_ANBIETER_LIVE=aus`; bis zur Freigabe keine echten Produktivaufrufe |
@@ -131,7 +133,7 @@ Mit `NODE_ENV=production` (Produktion und Staging) verlangt der Server für jede
 |---|---|---|---|
 | O-05 Produktivstand: Digest, 2FA-Stand, Domains | du bestätigst, ob die Zeile der Freigabeliste dem laufenden Stand entspricht | Domains aus deinem Domain-/Hostingkonto nachsehen; Digest nur am Server | Datenschutz, AVV, TOM |
 | O-06 IONOS: Rechenzentrum, AV-Vertrag, Unterauftragnehmer, Verschlüsselung | IONOS-Kundenkonto, Vertragsunterlagen | Konto öffnen, Produktansicht (Region), Vertragsdokumente herunterladen und sicher ablegen; Menüführung unbelegt | AVV Anlage 2, Datenschutz |
-| O-07 Schalterstand (nur ja/nein): `RESEND_API_KEY`, `VAPID_*`, `CENTRIC_DATENSCHUTZLAUF`, `CENTRIC_ALARM_WEBHOOK`, Selbststart, Registrierung, Demo; Caddy-Zugriffslog | Produktions-`.env` und Caddy-Konfiguration auf dem VPS | nur indirekt: `GET /zustellung/schluessel` zeigt Mail/Push ja/nein (MPE §4), existiert erst im Integrationsstand, nicht im laufenden Bild `274bfa0` | Datenschutz, AVV, VVT |
+| O-07 Schalterstand (nur ja/nein): `CENTRIC_MAIL_WEG=smtp` (**IONOS-SMTP** live `235 OK`, `29.12.2026 14:01 CET`), `RESEND_API_KEY` (ungenutzt gemäß `D-14`), `VAPID_*`, `CENTRIC_DATENSCHUTZLAUF`, `CENTRIC_ALARM_WEBHOOK`, Selbststart, Registrierung, Demo; Caddy-Zugriffslog | Produktions-`.env` und Caddy-Konfiguration auf dem VPS | `GET /zustellung/schluessel` zeigt Mail/Push ja/nein; SMTP-Status produktiv aktiv | Datenschutz, AVV, VVT |
 | O-09 Backup-Ziel, Region, Aufbewahrung, Restore-Nachweis | Entscheidungen aus F.3 | Entscheidung treffen | AVV, TOM |
 | O-11 Preisblatt, Hochstufung, Zahlungsziel, Kündigung | du (Geschäftsentscheidung) | Preisliste als Text schicken | AGB |
 | O-15 Export-/Wechselprozess, Fristen | du entscheidest Fristen; Agent beschreibt die Technik | Fristen nennen | `data-act-wechsel-export.md` |
@@ -160,8 +162,8 @@ Mit `NODE_ENV=production` (Produktion und Staging) verlangt der Server für jede
 - **Nur du:** alle Tatsachen zu Person, Firma, Steuer, Verträgen; Entscheidungen zu SLA, Preisen, DSB, Gerichtsstand, Haftung.
 - **Am Smartphone:** Unterlagen heraussuchen und abtippen; IONOS-Kundenkonto lesen; Entscheidungen per Nachricht.
 - **Computer/VPS nötig:** O-05 (Digest) und O-07 (Schalterstand, Caddy-Konfiguration) wegen `.env` und Serverdateien.
-- **Kosten:** keine für das Heraussuchen. Rückfragen bei Steuerberatung oder Kanzlei sind kostenpflichtig (Hypothese, BAW E-18/E-30).
-- **Dringlichkeit:** sofort für O-01 bis O-04 und O-07. Begründung: Der Entwurf muss vor der Kanzleiprüfung (E-18) ohne Platzhalter vorliegen; Start WP-36 laut BAW spätestens 2026-11-13 (Variante A), in Variante B bereits überfällig. Die Datei `docs/legal/BETREIBERANGABEN-OFFEN.md` nennt O-01/O-02 und O-07 als dringendste. O-08, O-13, O-14 können bis zu Pilot und Website-Klärung warten.
+- **Kosten:** keine für das Heraussuchen. *(Stand 2026-12-28: dauerhaftes Budget für freiwillige externe Prüfungen **0,00 €**; keine Kanzlei-/Steuerberatungs-Beauftragung als Release-Blocker, gesetzliche Pflichten unberührt.)*
+- **Dringlichkeit:** sofort für O-01 bis O-04 und O-07 *(historisch 06.11.: „vor der Kanzleiprüfung E-18“; seit 2026-12-28: interne Betreiberprüfung, **0,00 €** Externbudget)*. Die Datei `docs/legal/BETREIBERANGABEN-OFFEN.md` nennt O-01/O-02 und O-07 als dringendste. O-08, O-13, O-14 können bis zu Pilot und Website-Klärung warten.
 
 ### F.2 Sicherheitsrotation E-15 (Z1 bis Z7, WP-44)
 
@@ -229,13 +231,13 @@ Ausdrücklich: Agenten führen nichts davon aus. Z1 und die Vorlagen werden nur 
 ### F.4 Mail und Push (E-9, WP-30)
 
 **Was der Code real kann.**
-- Mail: heute (Code im Repository) genau ein Versandweg, die Resend-API (`server/lib/post.mjs`, `fetch` an `api.resend.com`); ohne `RESEND_API_KEY` Trockenlauf: Erfolg wird gemeldet, nichts geht hinaus. Es gibt in diesem Branch keinen SMTP- oder IONOS-Code (Suche in `server/` ohne Treffer, `docs/legal/ABGLEICH-DOSSIER.md` L-05); der IONOS-SMTP-Adapter ist beauftragt (Stand unbelegt, `docs/acc45/wp30-nachweis.md`, Abschnitt 11).
+- Mail: **Stand `2026-12-29` (`14:01 CET`):** Der **IONOS-SMTP-Adapter** (`server/lib/post-smtp.mjs`, `CENTRIC_MAIL_WEG=smtp`, `smtp.ionos.de:465`, TLSv1.3, `AUTH PLAIN`) ist implementiert, produktiv aktiv und live verifiziert (**`235 OK`**, Testmail empfangen). Der ältere Resend-Code (`server/lib/post.mjs`, `RESEND_API_KEY`) ist **ungenutzt gemäß `D-14`** *(historischer Stand 06.11.: „kein SMTP-Code im Branch“ ist überholt)*.
 - Push: Web Push mit VAPID (`server/lib/webpush.mjs`, Abhängigkeit `web-push`). Gesendet wird nur an Dienste von Google, Mozilla, Apple, Microsoft (`server/lib/pushziel.mjs`); einen Vertrag kann der Betreiber dort nicht schließen, die Datenschutztexte müssen sie aber nennen (R-12, T-03).
-- Der Code für Zustellung (Warteschlange, Wiederholung, Bremsen) ist gebaut; offen sind nur Konto, DNS, Schlüssel und der echte Zustelltest (MPE, Kopf).
+- Der Code für Zustellung (Warteschlange, Wiederholung, Bremsen) ist gebaut; Mail ist live verifiziert.
 
-**Mailweg: entschieden am 2026-11-07.** Es wird das vorhandene IONOS-Postfach genutzt (SMTP). Der SMTP-Adapter wird von einem anderen Agenten hinter einem Schalter vorbereitet, standardmäßig deaktiviert; Stand der Umsetzung hier unbelegt. Keine zusätzlichen Mailanbieter; Resend ist keine Option mehr (der vorhandene Resend-Code bleibt unbenutzt, solange `RESEND_API_KEY` fehlt). Mail und Push sind laut Betreiberentscheidung 2026-11-03 Pflicht der Produktionsfreigabe (EAU, E-9). Offen bleibt, ob dein IONOS-Postfach oder Mailpaket SMTP-Versand zulässt und welche Sendegrenzen gelten (in keiner Repo-Quelle belegt; Annahme: begrenzt, über `CENTRIC_ZUSTELL_BETRIEB_MAIL` zu deckeln).
+**Mailweg: entschieden (2026-11-07) und live (`2026-12-29 14:01 CET`).** Genutzt wird ausschließlich das vorhandene IONOS-Postfach per SMTP (`CENTRIC_MAIL_WEG=smtp`, `smtp.ionos.de:465`, `AUTH PLAIN 235 OK`). Keine zusätzlichen Mailanbieter; **Resend ist ungenutzt gemäß `D-14`**. Mail und Push sind laut Betreiberentscheidung 2026-11-03 Pflicht der Produktionsfreigabe (EAU, E-9); Sendegrenzen sind über `CENTRIC_ZUSTELL_BETRIEB_MAIL` gedeckelt.
 
-**Voraussetzungen (keine produktive Aktivierung).**
+**Voraussetzungen *(historische Checkliste 06.11.2026 — IONOS-SMTP ist seit `29.12.2026 14:01 CET` produktiv aktiv)*.**
 
 | Voraussetzung | Am Smartphone | Am Computer |
 |---|---|---|
@@ -247,13 +249,13 @@ Ausdrücklich: Agenten führen nichts davon aus. Z1 und die Vorlagen werden nur 
 
 **Schritte Push (nach MPE §2).** Schlüsselpaar erzeugen mit dem Befehl aus MPE §2 (`web-push` im laufenden Bild, Ausgabe direkt in eine Datei mit Modus 600, nie auf die Konsole; kein Fremddienst, keine Kosten) → `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_KONTAKT=mailto:<gelesenes Postfach>` in die `.env` → Paar später nicht tauschen (alle Geräte müssten neu anmelden) → iPhone: nur mit App auf dem Startbildschirm (iOS 16.4 oder neuer, am Gerät zu prüfen, nicht belegt).
 
-- **Bereits nachgewiesen:** Zustellkette im Server mit Tests (`wp30-nachweis.md`); die Checkliste `docs/acc45/extern/MAIL-PUSH-KONFIGURATION-CHECKLISTE.md` (2026-11-04) nennt WP-30 noch „nicht umgesetzt“ und ist insoweit veraltet. Echte Zustelltests (A7) sind offen.
-- **Ohne dich vorbereitbar (Agent):** IONOS-SMTP-Adapter hinter Schalter (läuft bei einem anderen Agenten) mit Attrappentests; Anpassung der Rechtstexte je Entscheidung; Prüfliste für den Zustelltest.
-- **Nur du:** Postfach-/Tarifklärung bei IONOS, Zugangsdaten und deren Ablage, Schlüsselerzeugung und Ablage, DNS (oder Auftrag an deinen DNS-Verwalter).
-- **Am Smartphone:** Entscheidung, IONOS-Konto auf Postfach und Mailpaket prüfen (SMTP-Versand inklusive?), Absenderadresse festlegen, später Testmail im Postfach ansehen (Header SPF/DKIM „pass“), Push-Test auf Android und iPhone.
-- **Computer/VPS nötig:** VAPID-Erzeugung (`npx`), Eintrag in die Produktions-`.env`, Container neu erstellen. DNS-Einträge wahrscheinlich auch per Weboberfläche am Smartphone möglich (unbelegt).
-- **Kosten:** Mail über das vorhandene Postfach: zusätzliche Kosten unbelegt (abhängig vom Tarif); Push ohne Anbieterentgelt (BAW E-9); Adapter nur Agentenzeit.
-- **Dringlichkeit:** Die Anbieterentscheidung ist gefallen. Jetzt sofort: Postfach/Tarif und Absenderadresse klären, DNS-Verwalter für SPF/DKIM beauftragen (spätester Start laut BAW 2026-10-23, überfällig); blockiert WP-30-Abnahme, WP-18, WP-05 (Mailweg) und WP-42. VAPID erzeugen und eintragen kann bis zur Server-Umgebung des Release-Kandidaten warten (nicht einzeln dringend), sollte dann aber nie mehr getauscht werden.
+- **Bereits nachgewiesen:** Zustellkette im Server mit Tests (`wp30-nachweis.md`); **IONOS-SMTP produktiv aktiv und live verifiziert (`235 OK`, Testmail empfangen am `29.12.2026 14:01 CET`; Resend ungenutzt gemäß `D-14`).** Die Checkliste `docs/acc45/extern/MAIL-PUSH-KONFIGURATION-CHECKLISTE.md` (2026-11-04) nennt WP-30 noch „nicht umgesetzt“ und ist insoweit veraltet. Push-Gerätetests bleiben separat offen.
+- **Ohne dich vorbereitbar (Agent):** IONOS-SMTP-Adapter umgesetzt (`server/lib/post-smtp.mjs`); Anpassung der Rechtstexte; Prüfliste für Push-Gerätetests.
+- **Nur du:** ggf. SPF/DKIM/DMARC-Feinprüfung und echte Push-Gerätetests.
+- **Am Smartphone:** Empfangs-/Header-Prüfung (SPF/DKIM „pass“) sowie Push-Test auf Android und iPhone.
+- **Computer/VPS nötig:** VAPID-Erzeugung (`npx`), Eintrag in die Produktions-`.env`, Container neu erstellen (SMTP bereits in Produktion aktiv). DNS-Einträge wahrscheinlich auch per Weboberfläche am Smartphone möglich (unbelegt).
+- **Kosten:** Mail über das vorhandene IONOS-Postfach (bereits aktiv); Push ohne Anbieterentgelt (BAW E-9).
+- **Dringlichkeit:** **IONOS-SMTP erledigt (`29.12.2026 14:01 CET`, `235 OK`, `Resend` ungenutzt gemäß `D-14`).** Offen bleiben ggf. DNS-Absicherung (SPF/DKIM/DMARC) sowie finale VAPID-/Push-Gerätetests.
 
 ### F.5 Staging-Gates B1, B2, B4, B5 (`docs/FREIGABEPAKET-BETREIBER.md`, Abschnitt B)
 
@@ -299,7 +301,7 @@ Ausdrücklich: Agenten führen nichts davon aus. Z1 und die Vorlagen werden nur 
 - **Am Smartphone:** Basic-Auth-Zugang zu Staging öffnen, Oberfläche ansehen; angemeldete Tests nur am Computer über den Tunnel.
 - **Computer/VPS nötig:** B1 (Tunnel), B2, B4, B5 vollständig (SSH, `docker exec`); eine Caddy-Änderung entfällt.
 - **Kosten:** keine.
-- **Dringlichkeit:** B1 und B2 sofort, sobald ein neuer Staging-Stand ansteht: E-1 hat laut BAW den spätesten Start 2026-11-11, und der Pentest braucht einen eingefrorenen, geprüften Stand. B4/B5 laufen mit E-7 (F.3).
+- **Dringlichkeit:** B1 und B2 sofort, sobald ein neuer Staging-Stand ansteht *(historisch 06.11.: „Pentest braucht eingefrorenen Stand“; seit 2026-12-28: dauerhaftes Externbudget **0,00 €**, kein externer Pentest als Release-Blocker)*. B4/B5 laufen mit E-7 (F.3).
 
 ### F.6 Betreiber-2FA (E-10, WP-32c/WP-32d)
 
@@ -349,7 +351,7 @@ Ausdrücklich: Agenten führen nichts davon aus. Z1 und die Vorlagen werden nur 
 - **Nur du:** Geräte beschaffen, Pilotbetriebe gewinnen, Pilotvereinbarung abschließen, Ortstermin, die Tests auf echter Hardware.
 - **Am Smartphone:** die eigentlichen Tests (PWA installieren, Offline-Stempeln, Push, Geo), sobald B1 gelöst ist und ein Teststand läuft; Geräte und Pilotbetriebe per Anruf oder Nachricht organisieren.
 - **Computer/VPS nötig:** nur Desktop-Viewports mit Entwicklerwerkzeug (E-5) und Containerneustart-Test auf Staging (E-6, EAU).
-- **Kosten:** Leihe kostenfrei, Kauf gebraucht dreistellig (Hypothese BAW E-3); Anfahrt bei E-4; Pilotvertrag Kanzleistunden (Hypothese E-31).
+- **Kosten:** Leihe kostenfrei, Kauf gebraucht dreistellig (Hypothese BAW E-3); Anfahrt bei E-4 *(Stand 2026-12-28: dauerhaftes Externbudget **0,00 €** — keine Kanzleikosten für Pilotvertrag als Release-Blocker)*.
 - **Dringlichkeit:** Geräte sofort (E-3, spätester Start 2026-10-30, überfällig; Beschaffung 14 Tage Annahme). Pilotbetriebe ansprechen jetzt (E-31: spätester Start 2026-11-20 in A, 2026-11-06 in B). Tests selbst warten auf einen Teststand (E-1) und B1.
 
 ### F.8 Externe Kanzlei- und Pentest-Pakete: was sich selbst vorbereiten lässt
@@ -360,26 +362,26 @@ Ausdrücklich: Agenten führen nichts davon aus. Z1 und die Vorlagen werden nur 
 |---|---|---|---|
 | Pflichtangaben und Texte (Impressum, Art. 13, AVV, VVT) | A (Inhalt), B (Prüfmethode) | F.1, `docs/legal/ABGLEICH-DOSSIER.md` | Betreiberangaben, Prüfung E-18 |
 | TOMs nach Art. 32 | A (Maßnahme), B (Prüfmethode) | interne Prüfung `docs/acc45/SICHERHEIT-INTERN-2026-11.md`, Gate-Proben, Regressionsläufe | aktueller Stand nicht extern geprüft; `PENTEST.md` (2026-09-10) ist kein aktueller Nachweis |
-| Pentest E-17a | B | `docs/acc45/extern/PENTEST-SCOPE.md` (Gerüst; Abschnitt 9 füllt der Betreiber) | Anbieter, Zeitfenster, eingefrorener Stand |
+| Pentest E-17a | B | `docs/acc45/extern/PENTEST-SCOPE.md` (Gerüst; Abschnitt 9 füllt der Betreiber) | keine Beauftragung (2026-12-28: **0,00 €** Externbudget, interne Prüfung) |
 | DSFA-Erforderlichkeit | B | `docs/acc45/extern/DSFA-GLIEDERUNG.md` (Gliederung, keine Bewertung) | Erforderlichkeit rechtlich zu prüfen (E-26/E-30) |
 | Drittland Mail/Push vor Aktivierung | A (vor Aktivierung) | F.4, Anbieterkriterien `KI-VO-UND-ANBIETER-PRUEFLISTE.md` | Entscheidung, AV-Verträge |
 | KI-VO vor Aktivierung von F13/F18 | A (vor Aktivierung) | Prüfliste; Gateway gebaut, produktiv aus (`CENTRIC_KI_ANBIETER_LIVE=aus`) | E-25 bis E-28 *(Stand 2026-12-29; siehe `docs/intelligence/GEMINI-DEVELOPER-API.md`)* |
-| Betriebsvereinbarung/Mitbestimmung beim Kunden | B | `BETRIEBSVEREINBARUNG-THEMENLISTE.md` | Kundensache, Kanzlei-Muster (E-19, E-28) |
+| Betriebsvereinbarung/Mitbestimmung beim Kunden | B | `BETRIEBSVEREINBARUNG-THEMENLISTE.md` | Kundensache (2026-12-28: **0,00 €** Externbudget, kein Kanzlei-Muster als Blocker; E-19, E-28) |
 | Fachnachweise FN-01…FN-34 (WP-19) | B | `WP19-OFFENE-FACHNACHWEISE.md` | Branchenmodule bleiben ohne Nachweis `geplant` |
 | Sonn-/Feiertag-Regeln, Fachtests ohne Rechtswirkung | C | Regelwerkstests | – |
 
-**Betreiberentscheidung 2026-11-07: Externe kostenpflichtige Prüfungen (Pentest, Kanzlei) werden vorläufig nicht beauftragt.** Das ist eine Entscheidung über die Prüfmethode (Klasse B), keine Erledigung. Die Projekt-Freigabegates (E-17/E-18/E-22/E-32 und die Release-Gates in der Statusliste) bleiben **nicht erledigt**; was sie verlangen, wird durch diese Entscheidung weder erfüllt noch aufgehoben. Ohne externe Prüfung gilt für jeden Punkt: Eigenprüfung mindert, belegt aber nicht dasselbe wie eine unabhängige Prüfung.
+**Betreiberentscheidung 2026-11-07 (bestätigt 2026-12-28: dauerhaftes Budget 0,00 €): Freiwillige externe Prüfungen (Pentest, Kanzlei) werden nicht beauftragt und sind keine Release-Blocker.** Die interne Betreiberprüfung erfolgt in eigener Verantwortung (gesetzliche Pflichten unberührt). Ohne externe Prüfung gilt weiterhin ehrlich: Eigenprüfung mindert, belegt aber nicht dasselbe wie eine unabhängige Prüfung.
 
 **Verbleibende Risiken ohne externe Prüfung.**
 
 | Risiko | Klasse | Mindernde Eigenprüfung | Was offen bleibt |
 |---|---|---|---|
-| Schwachstellen im aktuellen Stand, die nur ein unabhängiger Angriffstest findet (Rechte, Sitzungen, Bremsen, Dateien) | B (Prüfmethode zu Art. 32 DSGVO) | interne Sicherheitsprüfung `docs/acc45/SICHERHEIT-INTERN-2026-11.md`, Gate-Proben, Regressions- und Rollenläufe, Browserproben lokal | kein unabhängiger Test des aktuellen Stands (nur `PENTEST.md` 2026-09-10, veraltet); blinde Flecken der eigenen Prüfung; keine Prüfung durch Dritte mit Angreifersicht; mittlere Funde P1 bis P8 teils offen |
+| Schwachstellen im aktuellen Stand, die nur ein unabhängiger Angriffstest findet (Rechte, Sitzungen, Bremsen, Dateien) | B (Prüfmethode zu Art. 32 DSGVO) | interne Sicherheitsprüfung `docs/acc45/SICHERHEIT-INTERN-2026-11.md`, Gate-Proben, Regressions- und Rollenläufe, Browserproben lokal | kein externer Test geplant (`0,00 €` Externbudget, 2026-12-28; blinde Flecken der Eigenprüfung als Restrisiko transparent geführt) |
 | Rechtstexte (Impressum, Datenschutz, AGB, AVV, VVT) rechtlich fehlerhaft oder unvollständig | A (Inhalt), B (Prüfmethode) | Abgleich Dossier gegen Code (`ABGLEICH-DOSSIER.md`), Abnahmematrix, Platzhalterliste, Entwurfstests in `pruefungen/rechtstexte*.test.js` | Texte bleiben Entwurf und `[ZU_KLAEREN]`; keine Rechtsfreigabe (E-18); AGB-Klauseln (Haftung, Verfügbarkeit, Zustimmungsfiktion) nicht auf Wirksamkeit geprüft; Abmahn- und Bußgeldrisiko beim Einsatz mit echten Beschäftigtendaten nicht ausgeschlossen |
 | DSFA-Erforderlichkeit und Datenschutzbeauftragten-Pflicht falsch eingeschätzt | B | Gliederung `DSFA-GLIEDERUNG.md`, Screening `dsfa-screening.md` | keine rechtliche Bewertung der Erforderlichkeit (E-26/E-30); Pilot mit echten Nutzern (Form II) ohne diese Klärung nicht vertretbar (Projektgate, nicht als gesetzliche Pflicht behauptet) |
 | Drittland und Dienstleister (Push-Dienste, Mailweg, Hosting) und Verträge | A (vor Aktivierung) | F.4, Anbieterliste `KI-VO-UND-ANBIETER-PRUEFLISTE.md`, IONOS-Postfach statt neuem Mailanbieter | AV-Verträge und Drittlandprüfung nicht belegt (E-32); Push-Dienste von Google, Mozilla, Apple, Microsoft ohne Vertrag; Angaben nur aus Betreiberbehauptung |
 | KI-Funktionen (F13/F18) | A (vor Aktivierung) | Gateway gebaut, produktiv ausgeschaltet (`CENTRIC_KI_ANBIETER_LIVE=aus`), Prüfliste | Interne KI-VO-Einordnung, Google CDPA/AVV (`CENTRIC_KI_AVV_DATUM`) und TIA offen (E-25 bis E-28; 55 d Missbrauchsüberwachung, kein ZDR, keine EU-only-Zusage) |
-| Betriebsvereinbarung/Mitbestimmung beim Kunden | B | `BETRIEBSVEREINBARUNG-THEMENLISTE.md` | Kundensache; kein Kanzlei-Muster (E-19, E-28); Piloten dürfen das nicht stillschweigend voraussetzen |
+| Betriebsvereinbarung/Mitbestimmung beim Kunden | B | `BETRIEBSVEREINBARUNG-THEMENLISTE.md` | Kundensache (`0,00 €` Externbudget, kein Kanzlei-Muster als Release-Blocker; E-19, E-28); Piloten dürfen das nicht stillschweigend voraussetzen |
 | Branchen- und Fachregeln (Arbeitszeit, Pflege, Sicherheit) in Berechnungen | B | Regelwerkstests, Fachnachweise FN-01…FN-34 (`WP19-OFFENE-FACHNACHWEISE.md`) | Fachnachweise E-22 offen; Branchenmodule bleiben ohne Nachweis `geplant`; keine Rechtswirkung zusagen |
 | Wiederherstellung und Verfügbarkeit | B | Skripte und CI-Lauf mit lokalem restic, F.3 | kein Restore auf dem VPS nachgewiesen; Außer-Haus-Backup nicht belegt; vertraglich keine garantierte Verfügbarkeit (Entscheidung 2026-11-07), das mindert das Haftungsrisiko, aber nicht das Betriebsrisiko |
 | Zugang und Geheimnisse (Klartextcodes, Betreiber ohne 2FA im laufenden Stand) | A (Sicherheitsmaßnahme), B (Prüfmethode) | Rotation und 2FA vorbereitet (F.2, F.6), interne Prüfung | noch nicht ausgeführt; bis dahin besteht das Risiko im Produktivstand; Reihenfolge Zugang → Backup → Rotation → 2FA |

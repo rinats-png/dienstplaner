@@ -8,7 +8,7 @@
 Browser/PWA ──TLS──> Caddy (VPS, Anbieter betreibt) ──Docker-Netz "proxy"──> centric-dp-web:3000 (Node)
    │  Gerätespeicher: SW-Cache /api/bestand, Stempelpuffer, Sitzungsmerkmal          │
    │                                                                                 ├─ Ablage: Dateien unter CENTRIC_DATEN (VPS-Volume)
-   │                                                                                 ├─ optional Resend-API (Mail)
+   │                                                                                 ├─ IONOS-SMTP (smtp.ionos.de:465, aktiv; Resend ungenutzt gemäß D-14)
    │                                                                                 ├─ optional Web-Push-Dienste der Browserhersteller
    │                                                                                 ├─ optional Redis-REST (Bremse)
    │                                                                                 ├─ optional Alarm-Webhook
@@ -33,7 +33,7 @@ Browser/PWA ──TLS──> Caddy (VPS, Anbieter betreibt) ──Docker-Netz "p
 | Gerät: Stempelpuffer | Stempelereignis inkl. **Rohkoordinate** bis Quittung/Ablehnung, danach geleert; bestätigte Ereignisse 24 h | IndexedDB, Rückfall localStorage | nur wenn Geo an | `src/stempelpuffer.js:23-27, 117-133, 191, 199, 235` | Transparenztext (T-10) |
 | Gerät: Service Worker | letzte `/api/bestand`-Antwort (rollengefiltert), an Sitzung gebunden, beim Abmelden gelöscht | Cache Storage | — | `public/sw.js:56, 112, 187-210` | §-25-Inventur (T-10) |
 | Gerät: Sitzungsmerkmal | Bearer-Token | sessionStorage; localStorage nur bei „angemeldet bleiben“ | Nutzerwahl | `src/speicher.js:76-81` | §-25-Inventur |
-| E-Mail | Empfänger, Betreff, Text | Resend-API (USA) | `RESEND_API_KEY`, `CENTRIC_ABSENDER` (ohne Schlüssel Trockenlauf); `CENTRIC_ZUSTELL_*` | `server/lib/post.mjs:47-78` | Aktivierung/AVV (O-12); IONOS-SMTP **nicht** implementiert |
+| E-Mail | Empfänger, Betreff, Text | IONOS-SMTP (`smtp.ionos.de:465`, TLSv1.3, `AUTH PLAIN`; aktiv) | `CENTRIC_MAIL_WEG=smtp`, `CENTRIC_SMTP_*`, `CENTRIC_ZUSTELL_*` (Resend `RESEND_API_KEY` ungenutzt gemäß `D-14`) | `server/lib/post-smtp.mjs` (`server/lib/post.mjs` nicht eingesetzt) | Vertragsabdeckung E-Mail-Produkt nach Anhang 1 (siehe Abschnitt 4) |
 | Web Push | Push-Endpunkt, verschlüsselter Inhalt | Push-Dienste: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com` (+ `CENTRIC_PUSH_HOSTS`) | `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_KONTAKT` | `server/lib/pushziel.mjs:47-53`, `server/lib/webpush.mjs:52-64` | Drittlandbezug in Texten (T-03) |
 | Zustellprotokoll | Zustellversuche | Ablage | `CENTRIC_ZUSTELLPROTOKOLL_TAGE` (30), wirkt nur bei Datenschutzlauf `an` | `server.mjs:527-539` | — |
 | Bremse extern | Zählerschlüssel (Kürzel) | Redis-REST (Upstash-kompatibel), falls gesetzt | `REDIS_REST_URL`, `REDIS_REST_TOKEN` (ohne: Ablage) | `.env.example:153-156` | Anbieter/Region falls genutzt |
@@ -79,7 +79,7 @@ Browser/PWA ──TLS──> Caddy (VPS, Anbieter betreibt) ──Docker-Netz "p
 
 ### 4.2 Widersprüche zwischen Texten und Betreiberangaben
 
-1. **Firma und Gründungsstand:** Website (Impressum, Datenschutz, Fußzeile, Kontaktseite) nennt „Centric UG (haftungsbeschränkt)“ ohne „in Gründung“; Betreiber: UG in Gründung, nicht eingetragen. Schreibweise „Centric“ (Website) vs. „CENTRIC“ (Betreiber) offen.
+1. **Firma und Gründungsstand:** Website (Impressum, Datenschutz, Fußzeile, Kontaktseite) nennt „Centric UG (haftungsbeschränkt)“ ohne „in Gründung“; Betreiber: UG in Gründung, nicht eingetragen. Schreibweise „Centric“ (Website) vs. „CENTRIC“ (Betreiber) offen. **[BEHOBEN in `website/build.py:1082,1088,2743,2765,2973` — Fußzeile nennt den Betreiber; Impressum, Datenschutz und AGB weisen „Gründung der CENTRIC UG (haftungsbeschränkt) … in Vorbereitung“ aus.]**
 2. **AVV mit IONOS:** Website-Datenschutz (Abschnitt 8) „Liste der Unterauftragsverarbeiter … liegt derzeit im Entwurf vor“ und „ob der E-Mail-Dienst vom AVV erfasst ist, ist noch nicht abschließend geklärt“ — seit 09.12. liegt Anhang 2 (V4.6) vor und nennt 1&1 Mail & Media für E-Mail; die Abdeckung des konkreten E-Mail-Produkts nach Anhang 1 (Abschnitt 7: VPS, Cloud Server, Cloud Backup) bleibt zu bestätigen.
 3. **Rechtsentwürfe (R2) zum Mailweg:** „Resend einziger Versandweg, SMTP nicht implementiert“ — widerlegt durch `post-smtp.mjs` und Produktionsstand; in R3 korrigiert.
 4. **Sicherung:** R2-Texte „Einrichtung nicht belegt“ — überholt (restic läuft, Acronis läuft). Gegenrichtung: Website „Sicherungen“ und VVT-Altstand nennen die Acronis-Sicherung nicht; Speicherregion unbestätigt.
@@ -91,7 +91,7 @@ Browser/PWA ──TLS──> Caddy (VPS, Anbieter betreibt) ──Docker-Netz "p
 
 | Fundstelle `website/build.py` | Inhalt heute | Anpassung |
 |---|---|---|
-| Fußzeile (Adressblock und Copyright, um Zeile 650–656) | „Centric UG (haftungsbeschränkt)“ | Zusatz „in Gründung“, Schreibweise klären |
+| Fußzeile (Adressblock und Copyright, um Zeile 650–656) | „Centric UG (haftungsbeschränkt)“ | Zusatz „in Gründung“, Schreibweise klären **[BEHOBEN in `website/build.py:1082,1088` — Betreiber, kein UG-Zusatz]** |
 | Kontaktseite „Anschrift“ (um Zeile 1862) | wie oben | wie oben |
 | Impressum (um Zeile 1871–1890) | Firma ohne Gründungsstand; kein Hinweis auf fehlende Registereintragung | „in Gründung“, Satz „keine Handelsregistereintragung“, Vertretung im Gründungsstadium nach Rechtsklärung |
 | Datenschutz Abschnitt 1 (um Zeile 1901) | Verantwortlicher ohne Gründungsstand | wie oben |
