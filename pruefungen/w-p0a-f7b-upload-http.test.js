@@ -575,6 +575,9 @@ describe("Crystal-1.5-Frontend-Komponente AltplanUploadKarte.jsx", () => {
     expect(html).toContain("Deaktiviert — Scanner/DSFA/BE-02 ausstehend");
     expect(html).toContain("DSFA E-26 ausstehend");
     expect(html).toContain("BE-02 (Vision-AVV/ZDR/Budget) ausstehend");
+    expect(html).toContain("55-Tage-Missbrauchskontrolle");
+    expect(html).toContain("keine Zero-Data-Retention-Zusage");
+    expect(html).not.toContain("(AVV, Zero-Data-Retention, Budget)");
     expect(html).toContain("Datenschutz");
     expect(html).toContain("höchstens 7 Tage");
     expect(html).toContain('aria-disabled="true"');

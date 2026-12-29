@@ -385,7 +385,7 @@ describe("Selbstbuchung", () => {
     expect(rNach.status, rNach.roh).toBe(200);
     expect(rNach.stand.intelligence).toMatchObject({ name: "Intelligence", credits: 2500, zusatzCredits: 500, nachbuchungCredits: 1000 });
     expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("1.000 Credits");
-    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("einmalig");
+    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("Monatsgesamtpreis: 148,00 € netto");
 
     // Tarifwechsel im selben Monat bewahrt Nachbuchungen + frueher[].kiDatenschutzZustimmung
     const rWechsel = await buchen(t1, "intelligence", "plus");
@@ -429,14 +429,61 @@ describe("Selbstbuchung", () => {
     expect(FL.KI_DATENSCHUTZ_HINWEIS_VERSION_FALLBACK).toBe("2026-12-28-gemini-v1");
     expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.anbieter).toMatch(/Google.*Gemini Developer API/i);
     expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.speicherung).toMatch(/55 Tage/);
+    expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.zdr).toBe("Keine Zero-Data-Retention-Zusage (55 Tage Aufbewahrung ausschließlich zur Missbrauchskontrolle durch Google)");
     expect(FL.KI_DATENSCHUTZ_HINWEIS_FALLBACK.residenz).toMatch(/DPF|SCC/i);
     const src = readFileSync(path.resolve(import.meta.dirname, "../src/ansichten/lohnfreigabe-freigaben.jsx"), "utf8");
     const sbBlock = src.slice(src.indexOf("/* ---- Nr. 67 / WP-I35: Selbstbuchung"), src.indexOf("function Erklaerungen"));
     expect(sbBlock).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|✓|✕/i);
     expect(sbBlock).toContain("data-ki-datenschutz-hinweis");
+    expect(sbBlock).toContain("kiHinweis.zdr ? <li><strong>Zero Data Retention:</strong> {kiHinweis.zdr}</li> : null");
     expect(sbBlock).toContain("data-ki-datenschutz-checkbox");
     expect(sbBlock).toContain("Abrechnungsbeginn");
     expect(sbBlock).toContain("Technische Aktivierung");
     expect(sbBlock).toContain("setKiDatenschutzZugestimmt(false)");
+  });
+
+  it("W-P1-KI-COPY-ZDR: buchungText & selbstbuchungMeldung formatieren Credit-Pakete ohne Doppelmonat und ohne falsches 'je Monat'", () => {
+    const am = "2027-01-10T09:00:00Z";
+    const faelle = [
+      [{ art: "credits", am, von: "intelligence", zu: "intelligence", ab: "2027-01", preisNeu: 123 }, "Zusatzpaket 500 Credits"],
+      [{ art: "credits", am, zu: "zusatz_500", ab: "2027-01", preisNeu: 123 }, "Zusatzpaket 500 Credits"],
+      [{ art: "credits", am, zu: null, ab: "2027-01", preisNeu: 123 }, "Zusatzpaket 500 Credits"],
+      [{ art: "credits", am, von: "intelligence", zu: "nach_1000", ab: "2027-01", preisNeu: 148 }, "Nachbuchung 1.000 Credits"],
+      [{ art: "credits", am, von: "intelligence", zu: "nach_2500", ab: "2027-01", preisNeu: 157 }, "Nachbuchung 2.500 Credits"],
+      [{ art: "credits", am, von: "intelligence", zu: "nach_5000", ab: "2027-01", preisNeu: 197 }, "Nachbuchung 5.000 Credits"],
+      [{ art: "credits", am, von: "intelligence", zu: "nach_10000", ab: "2027-01", preisNeu: 267 }, "Nachbuchung 10.000 Credits"],
+    ];
+    for (const [eintrag, label] of faelle) {
+      const text = FL.buchungText(eintrag);
+      expect(text, JSON.stringify(eintrag)).toContain(label);
+      expect(text, JSON.stringify(eintrag)).not.toMatch(/\bnach_\d+\b/);
+      expect(text, JSON.stringify(eintrag)).toContain(`Monatsgesamtpreis: ${String(eintrag.preisNeu.toFixed(2)).replace(".", ",")} € netto`);
+      expect(text, JSON.stringify(eintrag)).not.toContain("einmalig");
+      expect(text, JSON.stringify(eintrag)).not.toContain("je Monat");
+    }
+
+    const mitMonat = FL.selbstbuchungMeldung({
+      bereich: "credits",
+      name: "1000 Credits Nachbuchung, einmalig 25 € für 2027-01",
+      ab: "2027-01",
+      preisNeu: 148,
+    });
+    expect(mitMonat).toBe(
+      "Gebucht: 1000 Credits Nachbuchung, einmalig 25 € für 2027-01 (sofort aktiv, ohne Übertrag; Monatsgesamtpreis: 148,00 € netto). Bitte lade die Seite neu, bevor du weiterarbeitest.",
+    );
+    expect(mitMonat).not.toContain("sofort für 2027-01");
+    expect(mitMonat).not.toContain("je Monat");
+    expect(mitMonat.match(/für 2027-01/g)).toHaveLength(1);
+
+    const ohneMonat = FL.selbstbuchungMeldung({
+      bereich: "credits",
+      name: "500 Zusatzcredits",
+      ab: "2027-01",
+      preisNeu: 123,
+    });
+    expect(ohneMonat).toBe(
+      "Gebucht: 500 Zusatzcredits für 2027-01 (sofort aktiv, einmalig, ohne Übertrag; Monatsgesamtpreis: 123,00 € netto). Bitte lade die Seite neu, bevor du weiterarbeitest.",
+    );
+    expect(ohneMonat).not.toContain("je Monat");
   });
 });

@@ -187,6 +187,7 @@ async function sicherungPruefen(g, jetzt) {
   }
   try {
     const st = JSON.parse(await readFile(datei, "utf8"));
+    if (st && st.ok === false) return { stufe: "warnung", text: "Letzte Sicherung fehlgeschlagen" };
     const zeit = Date.parse(st && st.zeit);
     if (!Number.isFinite(zeit)) return { stufe: "warnung", text: "Statusdatei ohne Zeit" };
     const stunden = Math.round(((jetzt - zeit) / 3600000) * 10) / 10;

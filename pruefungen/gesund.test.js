@@ -153,6 +153,23 @@ describe("Stufen", () => {
     }
   });
 
+  it("Sicherung: frischer Zeitstempel mit ok:false → warnung, ok:true oder ohne ok → ok", async () => {
+    const datei = path.join(wurzel, "letzte-erfolgreiche-ok.json");
+    process.env.CENTRIC_SICHERUNG_STATUS = datei;
+    const frisch = new Date(Date.now() - 60_000).toISOString();
+
+    await writeFile(datei, JSON.stringify({ ok: false, zeit: frisch }));
+    const fehl = await G.zustand({ frisch: true });
+    expect(fehl.pruefungen.sicherung).toEqual({ stufe: "warnung", text: "Letzte Sicherung fehlgeschlagen" });
+    expect(fehl.stufe).toBe("warnung");
+
+    await writeFile(datei, JSON.stringify({ ok: true, zeit: frisch }));
+    expect((await G.zustand({ frisch: true })).pruefungen.sicherung.stufe).toBe("ok");
+
+    await writeFile(datei, JSON.stringify({ zeit: frisch }));
+    expect((await G.zustand({ frisch: true })).pruefungen.sicherung.stufe).toBe("ok");
+  });
+
   it("Löschlauf: alter Vermerk oder Fehler im Vermerk → warnung; abgeschaltet → ok", async () => {
     const { getStore } = await import("../server/lib/ablage.mjs");
     const s = getStore({ name: "centric", consistency: "strong" });
