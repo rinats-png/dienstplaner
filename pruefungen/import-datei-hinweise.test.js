@@ -11,7 +11,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ImportDateiAnsicht } from "../src/ansichten/import-datei.jsx";
 import { erzeugeAblauf, dateiHinweiseText } from "../src/lib/import-ablauf.js";
 import { erzeugeAttrappe } from "./hilfen/import-schnittstelle-attrappe.mjs";
+import zlib from "node:zlib";
 import { parseDatei } from "../server/lib/import/parser.mjs";
+import { parseDokumentTabellen } from "../server/lib/import/dokument-tabellen.mjs";
+import { parseDokumentDatei } from "../server/lib/import/parser-prozess.mjs";
 
 const NAME = "Mueller-Joerg";                 // steht für einen Personennamen im Dateinamen
 const ALT_ENDUNG = { code: "ENDUNG_ABWEICHEND", nachricht: `Die Dateiendung „.${NAME.toLowerCase()}“ passt nicht zum Inhalt; die Datei wurde als CSV gelesen.` };
@@ -102,5 +105,205 @@ describe("E-4 Server: ENDUNG_ABWEICHEND ohne Namensteil", () => {
   it("passende Endung: kein Hinweis (Gegenprobe)", async () => {
     const r = await parseDatei({ buffer: Buffer.from("Nachname;Vorname\nA;B\n"), name: `${NAME}.csv` });
     expect(r.hinweise.filter((x) => x.code === "ENDUNG_ABWEICHEND")).toEqual([]);
+  });
+});
+
+/* ---------------- ALT-02: DOCX, ODT & Legacy .doc ---------------- */
+const B = (s) => Buffer.from(s, "utf8");
+const DOCX_CT = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+  '<Default Extension="xml" ContentType="application/xml"/>' +
+  '<Default Extension="png" ContentType="image/png"/>' +
+  '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+const ODT_MIME = "application/vnd.oasis.opendocument.text";
+const ODT_MANIFEST = '<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">' +
+  `<manifest:file-entry manifest:full-path="/" manifest:media-type="${ODT_MIME}"/>` +
+  '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>';
+
+function baueZip(eintraege, { deflate = false } = {}) {
+  const teile = [];
+  const zentral = [];
+  let versatz = 0;
+  for (const e of eintraege) {
+    const name = B(e.name);
+    const daten = Buffer.isBuffer(e.daten) ? e.daten : B(e.daten);
+    const methode = e.deflate ?? deflate ? 8 : 0;
+    const gepackt = methode === 8 ? zlib.deflateRawSync(daten) : daten;
+    const crc = zlib.crc32(daten);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(methode, 8);
+    lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(gepackt.length, 18); lh.writeUInt32LE(daten.length, 22);
+    lh.writeUInt16LE(name.length, 26);
+    teile.push(lh, name, gepackt);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(20, 4); cd.writeUInt16LE(20, 6); cd.writeUInt16LE(methode, 10);
+    cd.writeUInt32LE(crc, 16); cd.writeUInt32LE(gepackt.length, 20); cd.writeUInt32LE(daten.length, 22 + 2);
+    cd.writeUInt16LE(name.length, 28); cd.writeUInt32LE(versatz, 42);
+    zentral.push(cd, name);
+    versatz += 30 + name.length + gepackt.length;
+  }
+  const zb = Buffer.concat(zentral);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(eintraege.length, 8); eocd.writeUInt16LE(eintraege.length, 10);
+  eocd.writeUInt32LE(zb.length, 12); eocd.writeUInt32LE(versatz, 16);
+  return Buffer.concat([...teile, zb, eocd]);
+}
+
+function miniPng(breite = 2, hoehe = 1) {
+  const b = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "ascii");
+  b.writeUInt32BE(breite, 16); b.writeUInt32BE(hoehe, 20);
+  b[24] = 8; b[25] = 2;
+  return b;
+}
+
+const baueDocx = (docXml, extra = [], relsXml = null) => baueZip([
+  { name: "[Content_Types].xml", daten: DOCX_CT },
+  { name: "word/document.xml", daten: docXml },
+  ...(relsXml ? [{ name: "word/_rels/document.xml.rels", daten: relsXml }] : []),
+  ...extra,
+]);
+
+const baueOdt = (contentXml, extra = [], manifestXml = ODT_MANIFEST) => baueZip([
+  { name: "mimetype", daten: ODT_MIME },
+  { name: "META-INF/manifest.xml", daten: manifestXml },
+  { name: "content.xml", daten: contentXml },
+  ...extra,
+]);
+
+describe("ALT-02 DOCX: Spannen, Versatz, Verschachtelung, Bilder & Kindprozess", () => {
+  it("liest gridSpan, vMerge (restart/continue), Offset (gridBefore), verschachtelte Tabelle und PNG-Referenz", async () => {
+    const doc = '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<w:body><w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>' +
+      '<w:tr><w:trPr><w:gridBefore w:val="1"/><w:gridAfter w:val="1"/></w:trPr>' +
+      '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Kopf &amp; Plan</w:t></w:r></w:p>' +
+      '<w:drawing><a:blip r:embed="rId2"/></w:drawing></w:tc></w:tr>' +
+      '<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Früh</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>Außen</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Innen</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr>' +
+      '<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>Spät</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr>' +
+      '</w:tbl></w:body></w:document>';
+    const rels = '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/plan.png"/></Relationships>';
+    const buf = baueDocx(doc, [{ name: "word/media/plan.png", daten: miniPng(12, 8) }], rels);
+
+    const r = await parseDokumentDatei({ buffer: buf, name: "dienstplan.docx" });
+    expect(r.ok).toBe(true);
+    expect(r.format).toBe("docx");
+    expect(r.tabellen).toHaveLength(2);
+
+    const [t1, t2] = r.tabellen;
+    expect(t1.offsetLinksMax).toBe(1);
+    expect(t1.spalten).toBe(4);
+    expect(t1.zellen[0]).toMatchObject({ format: "docx", tabelle: 1, zeile: 1, spalte: 2, colSpan: 2, rowSpan: 1, status: "wert", text: "Kopf & Plan", bildRefs: ["img_1"] });
+    const frueh = t1.zellen.find((z) => z.text === "Früh");
+    expect(frueh).toMatchObject({ format: "docx", tabelle: 1, zeile: 2, spalte: 1, colSpan: 1, rowSpan: 2, status: "wert" });
+    const fortsetzung = t1.zellen.find((z) => z.zeile === 3 && z.spalte === 1);
+    expect(fortsetzung).toMatchObject({ status: "abgedeckt", anker: { zeile: 2, spalte: 1 } });
+    const aussen = t1.zellen.find((z) => z.zeile === 2 && z.spalte === 2);
+    expect(aussen.text).toBe("Außen");
+    expect(t2).toMatchObject({ format: "docx", tabelle: 2, ebene: 2, parentTabelle: 1, parentZeile: 2, parentSpalte: 2 });
+    expect(t2.zellen[0]).toMatchObject({ text: "Innen", tabelle: 2, zeile: 1, spalte: 1 });
+
+    expect(r.bilder).toHaveLength(1);
+    expect(r.bilder[0]).toMatchObject({
+      id: "img_1", format: "docx", pfad: "word/media/plan.png", mimeTyp: "image/png",
+      breite: 12, hoehe: 8, ocrHandoff: true, status: "ocr_ausstehend",
+      referenzen: [{ format: "docx", tabelle: 1, zeile: 1, spalte: 2 }],
+    });
+  });
+
+  it("weist gefälschtes SVG-Bild mit .png-Endung fail-closed ab", () => {
+    const doc = '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
+    const buf = baueDocx(doc, [{ name: "word/media/fake.png", daten: "<svg onload='alert(1)'/>" }]);
+    const r = parseDokumentTabellen({ buffer: buf, name: "fake.docx" });
+    expect(r).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+  });
+});
+
+describe("ALT-02 ODT: Wiederholungen, Spannen, Bilder & Repeat-Bomben", () => {
+  it("liest number-columns-repeated, Spannen, covered-table-cell und Pictures/*-Referenz", () => {
+    const content = '<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
+      'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" ' +
+      'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink">' +
+      '<office:body><office:text><table:table table:name="Schichtplan">' +
+      '<table:table-row><table:table-cell table:number-columns-spanned="2" table:number-rows-spanned="2"><text:p>Block</text:p>' +
+      '<draw:frame><draw:image xlink:href="Pictures/scan.png"/></draw:frame></table:table-cell>' +
+      '<table:covered-table-cell/><table:table-cell table:number-columns-repeated="2"><text:p>F</text:p></table:table-cell></table:table-row>' +
+      '<table:table-row><table:covered-table-cell table:number-columns-repeated="2"/><table:table-cell><text:p>S</text:p></table:table-cell>' +
+      '<table:table-cell><text:p>N</text:p></table:table-cell></table:table-row>' +
+      '</table:table></office:text></office:body></office:document-content>';
+    const buf = baueOdt(content, [{ name: "Pictures/scan.png", daten: miniPng(20, 10) }]);
+    const r = parseDokumentTabellen({ buffer: buf, name: "plan.odt" });
+    expect(r.ok).toBe(true);
+    expect(r.format).toBe("odt");
+    expect(r.tabellen).toHaveLength(1);
+    const t = r.tabellen[0];
+    expect(t.name).toBe("Schichtplan");
+    expect(t.zellen[0]).toMatchObject({ format: "odt", tabelle: 1, zeile: 1, spalte: 1, colSpan: 2, rowSpan: 2, status: "wert", text: "Block", bildRefs: ["img_1"] });
+    expect(t.zellen.filter((z) => z.zeile === 1 && z.text === "F").map((z) => z.spalte)).toEqual([3, 4]);
+    expect(t.zellen.filter((z) => z.status === "abgedeckt")).toHaveLength(3);
+    expect(t.zellen.find((z) => z.zeile === 2 && z.spalte === 1).anker).toEqual({ zeile: 1, spalte: 1 });
+    expect(r.bilder[0]).toMatchObject({ pfad: "Pictures/scan.png", mimeTyp: "image/png", breite: 20, hoehe: 10, ocrHandoff: true });
+  });
+
+  it("weist ODT-Expansionsbomben über number-columns-repeated / number-rows-repeated ab", () => {
+    const colBomb = '<office:document-content><office:body><office:text><table:table><table:table-row>' +
+      '<table:table-cell table:number-columns-repeated="500"><text:p>X</text:p></table:table-cell>' +
+      '</table:table-row></table:table></office:text></office:body></office:document-content>';
+    const rowBomb = '<office:document-content><office:body><office:text><table:table>' +
+      '<table:table-row table:number-rows-repeated="500"><table:table-cell/></table:table-row>' +
+      '</table:table></office:text></office:body></office:document-content>';
+    expect(parseDokumentTabellen({ buffer: baueOdt(colBomb), name: "b.odt" })).toMatchObject({ ok: false, code: "ENTPACKT_ZU_GROSS" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(rowBomb), name: "b.odt" })).toMatchObject({ ok: false, code: "ENTPACKT_ZU_GROSS" });
+  });
+});
+
+describe("ALT-02 Sicherheitsgrenzen & Legacy-.doc-Abweisung", () => {
+  it("weist XXE/DTD/ENTITY (auch in styles.xml), unbekannte Entitäten, Makros, OLE, externe Links und ZIP-Bomben ab", () => {
+    const okDoc = '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>ok</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
+    const xxeDoc = '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><w:document><w:body/></w:document>';
+    const xxeStyles = '<?xml version="1.0"?><!DOCTYPE s [<!ENTITY lol "x">]><w:styles/>';
+    const unknownEntity = '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>&lol;</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
+    const ddeDoc = '<w:document><w:body><w:p><w:r><w:instrText>DDEAUTO cmd</w:instrText></w:r></w:p></w:body></w:document>';
+    const extRels = '<Relationships><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://example.invalid/x.png" TargetMode="External"/></Relationships>';
+    const odtScript = '<office:document-content><office:scripts/><office:body/></office:document-content>';
+    const odtExtImg = '<office:document-content><office:body><draw:image xlink:href="https://example.invalid/x.png"/></office:body></office:document-content>';
+    const bomb = baueZip([{ name: "[Content_Types].xml", daten: DOCX_CT }, { name: "word/document.xml", daten: "A".repeat(120 * 1024), deflate: true }]);
+
+    expect(parseDokumentTabellen({ buffer: baueDocx(xxeDoc), name: "x.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/styles.xml", daten: xxeStyles }]), name: "x.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(unknownEntity), name: "x.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/vbaProject.bin", daten: "VBA" }]), name: "x.docm" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/embeddings/obj.bin", daten: "OLE" }]), name: "x.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(ddeDoc), name: "x.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [], extRels), name: "x.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "../evil.xml", daten: "<x/>" }]), name: "x.docx" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(okDoc, [{ name: "Object 1/content.xml", daten: "<x/>" }]), name: "x.odt" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(odtScript), name: "x.odt" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(odtExtImg), name: "x.odt" })).toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: bomb, name: "bomb.docx" })).toMatchObject({ ok: false, code: "KOMPRESSION_VERDAECHTIG" });
+  });
+
+  it("erkennt altes Binärformat .doc (CFB/OLE) sicher und lehnt es mit konkretem Hinweis ab", () => {
+    const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    const docBuf = Buffer.concat([ole, Buffer.alloc(64), Buffer.from("WordDocument", "utf16le"), Buffer.alloc(64)]);
+    const encBuf = Buffer.concat([ole, Buffer.alloc(64), Buffer.from("EncryptedPackage", "utf16le"), Buffer.alloc(64)]);
+
+    const rDoc = parseDokumentTabellen({ buffer: docBuf, name: "altplan.doc" });
+    expect(rDoc.ok).toBe(false);
+    expect(rDoc.code).toBe("NICHT_UNTERSTUETZT");
+    expect(rDoc.nachricht).toMatch(/\.docx/i);
+    expect(rDoc.nachricht).toMatch(/\.pdf/i);
+    expect(rDoc.nachricht).toMatch(/\.xlsx/i);
+
+    const rSpoof = parseDokumentTabellen({ buffer: docBuf, name: "altplan.docx" });
+    expect(rSpoof).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+    expect(parseDokumentTabellen({ buffer: encBuf, name: "geschuetzt.doc" })).toMatchObject({ ok: false, code: "PASSWORTGESCHUETZT" });
   });
 });
