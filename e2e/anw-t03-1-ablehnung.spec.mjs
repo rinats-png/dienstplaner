@@ -101,7 +101,13 @@ async function ausgangslage(D) {
 async function tagOeffnen(page, D) {
   const zellen = page.locator(`[role=gridcell][aria-label*="${fLang(D)}"]`);
   if (await zellen.count()) await zellen.last().click();             // unterste Zeile: der Plan ist dabei gescrollt
-  else await page.getByRole("button", { name: new RegExp(`^${Number(D.slice(8))}\\. ${DOW_LANG[wtag(D)]}`) }).first().click();
+  else {
+    const tagBtn = page.getByRole("button", { name: new RegExp(`^${Number(D.slice(8))}\\. ${DOW_LANG[wtag(D)]}`) }).first();
+    if (!(await tagBtn.isVisible().catch(() => false))) {
+      await page.getByRole("button", { name: "Nächste Woche" }).first().click();
+    }
+    await tagBtn.click();
+  }
   const blatt = page.getByRole("dialog", { name: fLang(D) });
   await expect(blatt).toBeVisible();
   await blatt.getByRole("button", { name: /^F \d+\/[\d–]+/ }).click();

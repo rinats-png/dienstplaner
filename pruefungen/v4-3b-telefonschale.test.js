@@ -66,7 +66,8 @@ import { ohneCr12LegacyCss } from "./cr12-legacy-css-nachtrag.mjs";   // CR-12-A
 import { ohneFcColormixRest } from "./fc-colormix-rest-nachtrag.mjs";   // FC-P2-COLORMIX-REST: @supports-Wächter für color-mix() in gestalt/stil.js
 import { ohneCr04Vis } from "./cr04-vis-nachtrag.mjs";   // 20.12.: CR-04-VIS Tauschbörse-Platzhalter ohne Dienst, 1 Stelle, Kommentar dort
 import { ohneW4VisPolish } from "./w4-vis-polish-nachtrag.mjs";   // W4-VIS-POLISH (B4 mob-* + W3B-E2E-1)
-import { ohneW12VisB7B9 } from "./w12-vis-b7-b9-nachtrag.mjs";   // W12-VIS-B7-B9-FIX (B8 mob-blatt-wuensche)
+import { ohneW12VisB7B9 } from "./w12-vis-b7-b9-nachtrag.mjs";
+import { ohneC16W03 } from "./c16-w03-telefonschale-nachtrag.mjs";   // W12-VIS-B7-B9-FIX (B8 mob-blatt-wuensche)
 import { ohneCrystalIconsLandscape } from "./crystal-icons-landscape-nachtrag.mjs";   // Tabler-Icons/Landscape: .bpille svg bleibt sichtbar
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -496,7 +497,7 @@ const NACHTRAG_WAVE25Z_BERLIN = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let rohAktuell = ohneW4VisPolish(MOBIL, ohneW12VisB7B9(MOBIL, lies(MOBIL)));
+  let rohAktuell = ohneW4VisPolish(MOBIL, ohneW12VisB7B9(MOBIL, ohneC16W03(MOBIL, lies(MOBIL))));
   for (const [neu, alt] of NACHTRAG_WAVE25Z_BERLIN) {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag Wave-25Z Berlin-Jahr nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);
@@ -598,7 +599,7 @@ const ohneD01MenueScroll = (datei, text) => {
   return text.split(neu).length === 2 ? text.replace(neu, alt) : text;
 };
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneD01MenueScroll(STIL, ohneSurgeW43Stil(STIL, ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, lies(STIL))))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST + SURGE-W43 + D-01, danach wie bisher
+  let t = ohneD01MenueScroll(STIL, ohneSurgeW43Stil(STIL, ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, ohneC16W03(STIL, lies(STIL)))))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST + SURGE-W43 + D-01 + C16-W03, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }
@@ -627,7 +628,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(231);  /* W4-VIS-POLISH (mob-blatt-post): −1 Inline-Stil (borderLeft durch .m-ungelesen-punkt ersetzt); vorher 232. */ /* W55-C15-GLAS-UND-FLAECHEN (NACHTRAG_C15_GLAS): +4 Inline-Stile (Abschnitt „Glasintensität“ analog „Erscheinungsbild“); vorher 228. */ /* Tausch-Gegenseite (pruefungen/tausch-gegenseite-nachtrag.mjs): +1 (Überschrift „Tauschanfragen an dich“ unter Anliegen); vorher 227. */ /* Tausch-1212 (pruefungen/tausch-1212-nachtrag.mjs): +1 (Außenabstand der Hinweisfläche in der Tauschbörse); vorher 226. */ /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
+    expect(e.inlineStil).toBe(234);  /* C16-W03 (pruefungen/c16-w03-telefonschale-nachtrag.mjs): +3 Inline-Stile (Führungs-/Beschäftigten-Prioritätsblöcke in MHeute); vorher 231. */ /* W4-VIS-POLISH (mob-blatt-post): −1 Inline-Stil (borderLeft durch .m-ungelesen-punkt ersetzt); vorher 232. */ /* W55-C15-GLAS-UND-FLAECHEN (NACHTRAG_C15_GLAS): +4 Inline-Stile (Abschnitt „Glasintensität“ analog „Erscheinungsbild“); vorher 228. */ /* Tausch-Gegenseite (pruefungen/tausch-gegenseite-nachtrag.mjs): +1 (Überschrift „Tauschanfragen an dich“ unter Anliegen); vorher 227. */ /* Tausch-1212 (pruefungen/tausch-1212-nachtrag.mjs): +1 (Außenabstand der Hinweisfläche in der Tauschbörse); vorher 226. */ /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(16);   /* Meine Daten (pruefungen/meine-daten-nachtrag.mjs): +1 Blatt „Meine Daten“; vorher 15. W9-B2 (2026-12-03): +1 Blatt „Kalender abonnieren“ (NACHTRAG_W9_KALENDER); vorher 14. W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

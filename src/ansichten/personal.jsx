@@ -170,7 +170,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
       {darf(sitz, "staff.edit") && anzahlAktiveGelistet <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>
           <Rubrik>Erster Schritt</Rubrik>
-          <div style={{ fontSize: 23, fontWeight: 300, letterSpacing: "-.03em", margin: "10px 0 8px" }}>
+          <div style={{ fontSize: 22, fontWeight: 400, letterSpacing: "-.025em", margin: "8px 0 8px" }}>
             Der Betrieb hat noch <b style={{ fontWeight: 700 }}>kein Personal</b>.
           </div>
           <div style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.55, maxWidth: 620, marginBottom: 22 }}>
@@ -227,7 +227,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
                 </div>
                 <div style={{ fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</div>
-                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {(p.qualifikationen || []).map((qid) => { const qq = qualiMap.get(qid);
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div>
                 {konto && (
@@ -284,7 +284,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 <div style={{ fontSize: 11, color: C.dimmer, marginTop: 4, ...NUM }}>
                   {r.berechnet ? (preisWirkung(p.rolle) === 0 ? "im Tarif enthalten" : `${eur(preisWirkung(p.rolle))} je Monat`) : "kostenfrei"}</div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
-                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {(p.qualifikationen || []).map((qid) => { const qq = qualiMap.get(qid);
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div></td>
               {zeigt && kontoSichtbar(sitz, p) ? (<>
@@ -317,20 +317,20 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
 
       <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel="Person hinzufügen" width={580}
         onVerwerfen={() => { leeren(); setNeu(false); setNeuFehler(null); }}>
-        <div style={{ display: "grid", gap: 15 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 13 }}>
+        <div style={{ display: "grid", gap: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
             <Field label="Vorname"><Inp id="neu-person-vorname" value={f.vorname} aria-invalid={neuFehler && !f.vorname ? "true" : undefined} aria-describedby={neuFehler ? "neu-person-fehler" : undefined} onChange={(e) => { setF({ ...f, vorname: e.target.value }); setNeuFehler(null); }} /></Field>
             <Field label="Nachname"><Inp id="neu-person-nachname" value={f.nachname} aria-invalid={neuFehler && !f.nachname ? "true" : undefined} aria-describedby={neuFehler ? "neu-person-fehler" : undefined} onChange={(e) => { setF({ ...f, nachname: e.target.value }); setNeuFehler(null); }} /></Field>
           </div>
           {neuFehler && <div id="neu-person-fehler" role="alert" style={{ color: C.danger, fontSize: 13, fontWeight: 600 }}>{neuFehler}</div>}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
             <Field label="Funktion"><Sel value={f.funktion} onChange={(e) => setF({ ...f, funktion: e.target.value })}>
               <option value="">Nicht angegeben</option>
               {["Schichtleitung", "Stellvertretung", "Fachkraft", "Hilfskraft", "Auszubildende"].map((x) => <option key={x}>{x}</option>)}</Sel></Field>
             <Field label={m.einheitLabel}><Sel value={f.einheitId} onChange={(e) => setF({ ...f, einheitId: e.target.value })}>
               {m.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Sel></Field>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 12 }}>
             <Field label="Wochenstunden" hint="Vorgabe des Betriebs — bitte prüfen."><Inp type="number" step="0.5" value={f.wochenstunden} onChange={(e) => setF({ ...f, wochenstunden: Number(e.target.value) })} /></Field>
             <Field label="Urlaubsanspruch" hint={f.arbeitstage.length
               ? `Nach ${f.arbeitstage.length} Arbeitstagen: ${n1(anspruchNachArbeitstagen(m, f.arbeitstage.length))} Tage (Referenz ${n1(urlaubsReferenz(m))} bei fünf Tagen) — bitte prüfen.`
@@ -341,7 +341,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             <Inp value={f.personalnummer} maxLength={40} autoComplete="off" onChange={(e) => { setF({ ...f, personalnummer: e.target.value }); setNeuFehler(null); }} /></Field>
           <div>
             <Lab style={{ marginBottom: 8 }}>Arbeitstage (optional — für Urlaubstage und Gutschrift ohne Schichtfolge)</Lab>
-            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage">
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage">
               {DOW.map((wt, i) => { const an = f.arbeitstage.includes(i);
                 return <button key={i} type="button" className="btn btn-sm" aria-pressed={an}
                   style={{ background: an ? C.lineSoft : C.bg, color: an ? C.text : C.dimmer, fontWeight: 600, minWidth: 44 }}

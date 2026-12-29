@@ -34,7 +34,7 @@ export const KERBE = Object.freeze({
   rand: 4,             // Mindestabstand der Aussparung zu Ober- und Unterkante der sichtbaren Liste
   mindestBreite: 360,  // darunter keine Aussparung (Bedienfläche vor Zierde)
   naehe: 8,            // Abstand, mit dem eine per Tastatur gewählte Zeile in die Liste geholt wird
-  gleitenMs: 190,      // Dauer der Wanderung bei Wechsel der Auswahl
+  gleitenMs: 150,      // Dauer der Wanderung bei Wechsel der Auswahl
 });
 
 const endlich = (...z) => z.every((x) => typeof x === "number" && Number.isFinite(x));
@@ -244,7 +244,7 @@ export const ANTRAGSGLAS_STIL = `
     ${AKTIV}[data-kerbe] > .c15-antragsglas__pfeil { display: grid; place-items: center; position: absolute; z-index: 2; top: var(--c15-y);
       right: ${KERBE.mitte - KERBE.knopf / 2}px; width: ${KERBE.knopf}px; height: ${KERBE.knopf}px; margin-top: ${-KERBE.knopf / 2}px;
       box-sizing: border-box; border-radius: 50%; color: var(--c15-knopf); background: var(--c15-akzent-flaeche);
-      border: var(--c15-kantenbreite) solid var(--c15-licht); box-shadow: var(--c15-kante), var(--c15-tiefe); pointer-events: none; }
+      border: var(--c15-kantenbreite) solid var(--c15-licht); box-shadow: var(--c15-kante); pointer-events: none; }
     ${AKTIV}[data-c15-gleitet] { transition: --c15-y ${KERBE.gleitenMs}ms cubic-bezier(.2, .8, .25, 1); }
   }
 }

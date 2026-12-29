@@ -21,9 +21,18 @@ export const startStil = () => `
   --st-dim:var(--v4-dim, var(--c-dim)); }
 
 /* ------------------------------- Desktop -------------------------------- */
-.st-gruss{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:0 0 20px;}
+.st-gruss{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:0 0 12px;}
 .st-gruss h1{margin:0; font-size:34px; font-weight:600; letter-spacing:-.025em; line-height:1.1; color:var(--st-text);}
 .st-gruss p{margin:6px 0 0; color:var(--st-dim); font-size:15px;}
+/* W-C02: Kompakte Leitzeile direkt unter Begrüßung + Datum mit Bereichsauswahl und direktem Dienstplanzugang. */
+.st-leitbar{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:0 0 16px;}
+.st-leitbar:empty{display:none; margin:0;}
+.st-planlink{display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:0 16px; border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--st-akzent));
+  border-radius:var(--v4-r-pille); background:var(--c15-akzent-flaeche, var(--st-akzent)); color:var(--c15-knopf, var(--v4-auf-akzent));
+  font:inherit; font-size:13.5px; font-weight:600; cursor:pointer; box-shadow:var(--c15-kante), var(--c15-tiefe); margin-left:auto; white-space:nowrap;}
+.st-planlink:hover{filter:brightness(1.06);}
+.st-planlink:focus-visible{outline:var(--v4-fokus-breite, 3px) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand, 2px); box-shadow:0 0 0 var(--v4-fokus-abstand, 2px) var(--v4-focus-innen);}
+@media (max-width: 640px){ .st-leitbar{align-items:stretch;} .st-planlink{margin-left:0; justify-content:center;} }
 /* W36 (Referenz 00): Bereichsumschalter oben rechts im Seitenkopf als eine Pille wie der Umschalter .seg — gewählter
    Bereich graue Pille, halbfett, mit Innenrand in steuer (die Wahl hängt nicht nur am Flächenton). */
 .st-gruss{justify-content:space-between;}
@@ -65,8 +74,8 @@ export const startStil = () => `
   background:var(--st-hero); color:var(--st-hero-ink);}
 .st-held .st-kk small, .st-held .leise{color:var(--st-hero-leise);}
 .st-held .st-chip, .st-held .st-pfeil{background:var(--st-hero-fl); color:var(--st-hero-ink);}
-.st-erledigen{grid-column:span 4;} .st-woche{grid-column:span 3;} .st-pruefung{grid-column:span 7;} .st-lage{grid-column:span 4;}
-.st-bento.ohne-held .st-erledigen{grid-column:span 6;} .st-bento.ohne-held .st-woche{grid-column:span 6;}
+.st-erledigen{grid-column:span 7;} .st-woche{grid-column:span 7;} .st-pruefung{grid-column:1 / -1;} .st-lage{grid-column:span 4;}
+.st-bento.ohne-held .st-erledigen{grid-column:1 / -1;} .st-bento.ohne-held .st-woche{grid-column:span 6;}
 @media (max-width: 1180px){ .st-bento > .st-k, .st-bento > .st-held-wrap{grid-column:1 / -1; grid-row:auto;} }
 .st-held-wrap{grid-column:span 5; grid-row:span 2; display:flex; flex-direction:column; min-width:0;
   --st-hero-ink:var(--v4-text, var(--c-text)); --st-hero-leise:var(--v4-dim, var(--c-dim)); --st-hero-an:var(--v4-line, var(--c-line)); color:var(--v4-text, var(--c-text));}
@@ -82,7 +91,7 @@ export const startStil = () => `
 .st-held-wrap .st-bes-zahl{grid-area:zahl;} .st-held-wrap .st-bes-balken{grid-area:balken;} .st-held-wrap .st-bes-pille{grid-area:pille; justify-self:start; max-width:100%;}
 .st-bes{display:grid; gap:10px; min-width:min(100%, 190px); flex:0 1 240px;}
 .st-bes-zahl{display:flex; align-items:baseline; gap:10px;}
-.st-bes-zahl b{font-size:48px; font-weight:600; letter-spacing:-.04em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-bes-zahl b{font-size:52px; font-weight:600; letter-spacing:-.04em; line-height:1; font-variant-numeric:tabular-nums;}
 .st-bes-zahl span{color:var(--st-hero-leise); font-size:14px;}
 .st-bes-balken{height:10px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); overflow:hidden;}
 .st-bes-balken i{display:block; height:100%; border-radius:var(--v4-r-pille); background:var(--v4-ok, var(--c-ok));}
@@ -95,10 +104,15 @@ export const startStil = () => `
 .st-status small{display:block; font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
   color:var(--st-hero-leise);}
 .st-status b{display:block; font-size:22px; font-weight:600; letter-spacing:-.02em; line-height:1.2; margin-top:6px;}
-.st-zeilen{display:grid; gap:8px;}
-.st-zeile{display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);
-  min-width:0;}
+.st-status-luecken{display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;}
+.st-zeilen{display:grid; gap:0;}
+.st-zeile{display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; padding:10px 2px; border-bottom:1px solid var(--v4-line-soft);
+  background:transparent; min-width:0;}
+.st-zeile:last-of-type{border-bottom:0;}
 .st-zeile .name{font-weight:600; min-width:0; overflow-wrap:anywhere;} .st-zeile .zeit{color:var(--st-hero-leise); font-variant-numeric:tabular-nums;}
+.st-mehr-zeile{display:inline-flex; align-items:center; justify-content:center; gap:6px; margin-top:8px; padding:7px 12px; border:1px solid var(--v4-line-soft);
+  border-radius:var(--v4-r-pille); background:transparent; color:var(--st-text); font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; justify-self:start;}
+.st-mehr-zeile:hover{background:var(--st-still); border-color:var(--v4-steuer);}
 .st-punkt{width:8px; height:8px; border-radius:50%; flex:none;}
 .st-leute{margin-left:auto; display:flex; padding-left:6px;}
 .st-ava{width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:600;
@@ -107,8 +121,9 @@ export const startStil = () => `
   font-variant-numeric:tabular-nums; flex:none;}
 .st-anz.leise{color:var(--v4-text, var(--c-text));}
 .st-anz.fehlt{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
-.st-werte{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px;}
-.st-wert{padding:14px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);}
+.st-anz-zeichen{font-size:10px; line-height:1;}
+.st-werte{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px 14px; border-top:1px solid var(--v4-line-soft); padding-top:12px;}
+.st-wert{padding:2px 0; background:transparent;}
 .st-wert small{display:block; color:var(--st-hero-leise); font-size:13px;}
 .st-wert b{display:block; font-size:20px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums;}
 /* Telefon, lange Namen. Lagebild gestapelt auf volle Breite: mit flex-start wüchsen die Namen auf ihre Textlänge und schöben
@@ -124,9 +139,22 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
 .st-held .st-glas:hover{background:var(--st-hero-an); border-color:transparent; color:var(--st-hero-ink);}
 
 .st-liste{display:grid; gap:10px;}
-.st-eintrag{display:flex; align-items:center; gap:12px; width:100%; padding:12px 14px; border:0; border-radius:var(--v4-r-gross);
-  background:var(--st-still); color:var(--st-text); font-family:inherit; font-size:14px; text-align:left; cursor:pointer;}
-.st-eintrag b{display:block; font-weight:600;} .st-eintrag small{display:block; color:var(--st-dim); font-size:12.5px; margin-top:1px;}
+.st-eintrag{display:flex; align-items:center; gap:12px; width:100%; padding:11px 12px; border:0; border-bottom:1px solid var(--v4-line-soft); border-radius:var(--v4-r-mittel);
+  background:transparent; color:var(--st-text); font-family:inherit; font-size:14px; text-align:left; cursor:pointer;}
+.st-eintrag:last-child{border-bottom:0;}
+.st-eintrag:hover{background:var(--st-still);}
+.st-eintrag-koerper{min-width:0; flex:1 1 auto;}
+.st-eintrag b{display:block; font-weight:600;} .st-eintrag small{display:block; color:var(--st-dim); font-size:12.5px; margin-top:2px;}
+.st-eintrag-detail{display:block; color:var(--st-dim); font-size:12px; margin-top:3px; line-height:1.35; overflow-wrap:anywhere;}
+.st-antraege-zeile{display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; padding:10px 4px 2px;
+  border:0; border-top:1px solid var(--v4-line-soft); background:transparent; color:var(--st-text); font:inherit; font-size:13.5px; text-align:left; cursor:pointer;}
+.st-antraege-zeile:hover b{text-decoration:underline; text-underline-offset:3px;}
+.st-antraege-zeile b{display:block; font-weight:600;}
+.st-antraege-zeile small{display:block; color:var(--st-dim); font-size:12.5px; margin-top:2px;}
+.st-antraege-ruhig{font-size:12.5px; color:var(--st-dim); border-top:1px solid var(--v4-line-soft); padding-top:8px;}
+.st-eintrag .st-pill, .st-antraege-zeile .st-pill{margin-left:auto; flex:none;}
+.st-k .c15f-standort-zeile{background:transparent; border:0; border-bottom:1px solid var(--v4-line-soft); box-shadow:none; padding:8px 2px;}
+.st-k .c15f-standort-zeile:last-of-type{border-bottom:0;}
 .st-pill{display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:var(--v4-r-pille); font-size:12.5px;
   font-weight:600; white-space:nowrap; background:var(--st-akzent-h); color:var(--st-akzent);}
 .st-pill::before{content:""; width:6px; height:6px; border-radius:50%; background:currentColor;}
@@ -139,8 +167,8 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
 /* Das Zeichen ist Zierde, der Text trägt die Aussage: erst ohne, dann mit leerem Alternativtext (Vorleser lesen es nicht mit). */
 .st-pill.rot::before{content:"\\25B2"; content:"\\25B2" / "";} .st-pill.gelb::before{content:"\\25C6"; content:"\\25C6" / "";}
 .st-pill.gruen::before{display:none;}
-/* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
-.st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
+/* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); ausgewogen mit Prüfung darunter. */
+.st-intelligence{grid-column:span 6;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 6;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
 /* Betrieb (Referenz 37, src/komponenten/betrieb-ueberblick.jsx): links dunkle Betriebskarte und Einheiten, rechts Tarifwerk. */
 .bt-raster{display:grid; grid-template-columns:minmax(0,560px) minmax(0,1fr); gap:16px; align-items:start; margin-bottom:28px;}
@@ -175,14 +203,60 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
 .st-halb b{font-size:30px; font-weight:600; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums;}
 .st-halb small{font-size:12.5px; color:var(--st-dim); margin-top:4px;}
 
+.st-woche-scroll{overflow-x:auto; max-width:100%; min-width:0; overscroll-behavior-x:contain; padding-bottom:2px;}
 .st-wgrid{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; text-align:center; font-size:12.5px;}
-.st-wgrid .kopf{color:var(--st-dim);} .st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}
+.st-wgrid.st-wgrid-8{grid-template-columns:minmax(112px, 1.5fr) repeat(7, minmax(46px, 1fr)); gap:6px; align-items:center; min-width:470px;}
+.st-wgrid .kopf{color:var(--st-dim); font-weight:600; font-size:12px;}
+.st-wgrid .kopf-name{text-align:left;}
+.st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}
+.st-wgrid .tag-leer{min-height:1px;}
 .st-wgrid .tag.heute{color:var(--st-akzent); display:inline-flex; flex-wrap:wrap; min-width:0; align-items:center; justify-content:center; gap:1px 2px; text-decoration:underline; text-underline-offset:3px;}
 .st-wgrid .tag.heute .st-heute-zeichen{flex:none;}
-.st-wz{height:22px; border-radius:var(--v4-r-klein); background:var(--st-still);}
-.st-wz.offen{background:var(--v4-danger, var(--c-danger));}
+.st-wname{display:flex; flex-direction:column; align-items:flex-start; gap:3px; min-width:0; text-align:left; padding:4px 4px 4px 0;}
+.st-wname-oben{display:flex; align-items:center; gap:7px; min-width:0; width:100%;}
+.st-wname-text{font-weight:600; font-size:13px; color:var(--st-text); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.st-wname-fehlt{display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border:1px solid var(--v4-danger, var(--c-danger));
+  border-radius:var(--v4-r-pille); background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));
+  font:inherit; font-size:11.5px; font-weight:650; line-height:1.3; font-variant-numeric:tabular-nums;}
+button.st-wname-fehlt{cursor:pointer;}
+button.st-wname-fehlt:hover{filter:brightness(0.96);}
+.st-wz-zelle{display:flex; min-width:0;}
+.st-wz{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; width:100%; min-height:28px; min-width:28px; padding:3px 4px;
+  border:1px solid transparent; border-radius:var(--v4-r-klein); background:var(--st-still); color:var(--st-text); font:inherit; font-size:11.5px; font-weight:600;
+  font-variant-numeric:tabular-nums; box-sizing:border-box; line-height:1.15;}
+.st-wz.voll{border-bottom:3px solid var(--st-akzent);}
+.st-wz.leer{background:transparent; color:var(--st-dim); border-color:var(--v4-line-soft);}
+.st-wz.offen{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger)); border-color:var(--v4-danger, var(--c-danger));}
+.st-wz-btn{cursor:pointer;}
+.st-wz-btn:hover{border-color:var(--v4-steuer);}
+.st-wz-btn.offen:hover{filter:brightness(0.96);}
+.st-wz-wert{white-space:nowrap;}
+.st-wz-fehlt{font-size:10.5px; font-weight:700; opacity:.92;}
+.st-woche-status-hinweis{display:inline-flex; align-items:center; gap:6px; margin:0; font-size:12.5px; font-weight:600; color:var(--v4-danger, var(--c-danger));}
+.st-woche-meta{display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
+.st-woche-mehr{display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:5px 12px; border:1px solid var(--v4-line-soft);
+  border-radius:var(--v4-r-pille); background:var(--st-still); color:var(--st-text); font:inherit; font-size:12.5px; font-weight:600; cursor:pointer;}
+.st-woche-mehr:hover{border-color:var(--v4-steuer);}
+.st-wgrid-8.c15f-woche-mulde{padding:0; background:transparent; border:0; box-shadow:none;}
+.st-wz-muster{display:inline-grid; place-items:center; width:16px; height:14px; border-radius:var(--v4-r-klein); font-size:10px; font-weight:700; line-height:1; box-sizing:border-box;}
+.st-wz-muster.voll{background:var(--st-still); border-bottom:3px solid var(--st-akzent);}
+.st-wz-muster.offen{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger)); border:1px solid var(--v4-danger, var(--c-danger));}
+.st-wz-muster.leer{border:1px solid var(--v4-line-soft); color:var(--st-dim);}
 .st-legende{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12.5px; color:var(--st-dim);}
+.st-wz-tag{display:none; font-size:10px; font-weight:600; color:var(--st-dim); white-space:nowrap;}
 .st-legende span{display:inline-flex; align-items:center; gap:6px;}
+@media (max-width: 599px){
+  .st-woche-scroll{overflow-x:visible;}
+  .st-wgrid.st-wgrid-8{grid-template-columns:repeat(7, minmax(0, 1fr)); min-width:0; gap:4px;}
+  .st-wgrid.st-wgrid-8 .kopf-name, .st-wgrid.st-wgrid-8 .kopf, .st-wgrid.st-wgrid-8 .tag-leer, .st-wgrid.st-wgrid-8 .tag{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; border:0;}
+  .st-wgrid.st-wgrid-8 .st-wname{grid-column:1 / -1; flex-direction:row; align-items:center; justify-content:space-between; padding:6px 0 2px; border-top:1px solid var(--v4-line-soft);}
+  .st-wgrid.st-wgrid-8 .st-wz{min-width:0; padding:4px 2px; font-size:11px;}
+  .st-wgrid.st-wgrid-8 .st-wz-tag{display:block;}
+}
+@media (max-width: 419px){
+  .st-wgrid.st-wgrid-8{grid-template-columns:repeat(4, minmax(44px, 1fr));}
+  .st-wgrid.st-wgrid-8 .st-wz-btn{min-width:44px;}
+}
 
 /* ------------------- Crystal 1.5: Kacheln der Startseite als Glas -------------------
    Nur Variablen (--c15-…, --v4-…). Glas mit Kantenring und je Kachel unregelmäßig gesetzten Reflexen (nth-child, keine
@@ -194,8 +268,9 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{b
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
     html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k){position:relative; isolation:isolate;
       background-color:transparent;
-      background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas);
-      border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
+      background-image:radial-gradient(ellipse 148px 82px at 88% 0%, var(--c15-glanz-hell), transparent),
+        radial-gradient(ellipse 112px 62px at 10% 100%, var(--c15-glanz), transparent), var(--c15-glas);
+      border-color:var(--c15-licht); box-shadow:inset 0 1px 0 var(--c15-licht), var(--c15-kante), var(--c15-tiefe);
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-held{--st-hero:transparent;}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(3n+2){
@@ -212,25 +287,26 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{b
   }
 }
 html[data-v4-app] .feldmodus :is(.st-k, .st-aktion, .mk-k){background:var(--v4-flaeche); border-color:var(--v4-line-stark); box-shadow:none;}
+html[data-v4-app] .feldmodus .st-planlink{background:var(--v4-accent); color:var(--v4-auf-akzent); border-color:var(--v4-line-stark); box-shadow:none;}
 html[data-v4-app] .feldmodus .st-anz.leise{background:var(--v4-flaeche); color:var(--v4-text); box-shadow:inset 0 0 0 1px var(--v4-line-stark);}
 @media screen and (prefers-reduced-transparency:reduce), screen and (prefers-contrast:more){
   html[data-v4-app] .sw-root :is(.st-k, .st-aktion, .mk-k){background-image:none; background-color:var(--v4-flaeche); border-color:var(--v4-line-stark);
     box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
   html[data-v4-app] .sw-root :is(.st-k, .st-aktion, .mk-k)::before{display:none;}
+  html[data-v4-app] .sw-root .st-planlink{background:var(--v4-accent); color:var(--v4-auf-akzent); border-color:var(--v4-line-stark); box-shadow:none;}
 }
 @media (forced-colors:active), print{
   html[data-v4-app] :is(.st-k, .st-aktion, .mk-k){background:Canvas; color:CanvasText; border-color:CanvasText; box-shadow:none; backdrop-filter:none;}
   html[data-v4-app] :is(.st-k, .st-aktion, .mk-k)::before{display:none;}
+  html[data-v4-app] .st-planlink{background:ButtonFace; color:ButtonText; border-color:ButtonText; box-shadow:none;}
+  html[data-v4-app] .st-wz, html[data-v4-app] .st-wname-fehlt, html[data-v4-app] .st-woche-mehr{background:Canvas; color:CanvasText; border-color:CanvasText;}
 }
 /* Dichte (.dicht, persönliche Einstellung): engere Kacheln. */
 html[data-v4-app] .dicht :is(.st-k, .mk-k){padding:var(--pad-x, 14px); gap:var(--pad-y, 8px);}
 html[data-v4-app] .dicht .st-bento, html[data-v4-app] .dicht .st-aktionen{gap:var(--pad-x, 14px);}
 /* Touch: die runden Pfeilknöpfe der Kacheln mindestens --v4-ziel (44 px). */
 @media (pointer: coarse){ .st-k .st-pfeil{width:var(--v4-ziel); height:var(--v4-ziel);} }
-/* Besetzung und Woche: das Zeichen trägt den Zustand, nicht nur die Farbe (offene Felder zeigen „!“). */
-.st-wz{position:relative;}
-.st-wz.offen::before{content:"!"; position:absolute; inset:0; display:grid; place-items:center; font-size:12px; font-weight:700; line-height:1;
-  color:var(--v4-flaeche, var(--c-flaeche));}
+/* Besetzung und Woche: Zeichen + Zahl im Feld tragen den Zustand (nie nur Farbe). */
 @media (max-width: 420px){ .st-bes-zahl b{font-size:40px;} }
 
 /* ------------------------------- Telefon -------------------------------- */
@@ -577,6 +653,7 @@ button.th-k{cursor:pointer;}
 @media (pointer: coarse), (max-width: 1199px){
   html[data-v4-app] .mp-kompakt > div:first-child .seg button,
   html[data-v4-app] .plan-kompakt > div:first-child .seg button{min-height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px); height:auto; box-sizing:border-box;}
+  .st-planlink, .st-woche-mehr, .st-mehr-zeile, button.st-wname-fehlt, .st-wz-btn{min-height:var(--v4-ziel, 44px);}
 }
 
 /* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */

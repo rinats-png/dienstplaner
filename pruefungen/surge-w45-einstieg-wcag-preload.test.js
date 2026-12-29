@@ -310,7 +310,7 @@ describe("SURGE-W45 (2): W17 P2-03 — Einstieg Überschriften-Hierarchie (1× h
     const h2 = [...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1]);
     const h3 = [...html.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/g)].map((m) => m[1]);
 
-    expect(h1).toEqual(["Eigenen Betrieb anlegen"]);
+    expect(h1).toEqual(["Anmelden"]);
     expect(h2).toEqual(["Oder erst umsehen"]);
     expect(h3).toEqual(["PRODUKTION", "PFLEGE", "SICHERHEITSDIENST"]);
   });
@@ -495,15 +495,16 @@ describe("SURGE-W45 (6): W59 Nachlauf — Fokus, Escape, aria-live im Preisrechn
     await vi.runAllTimersAsync();
     expect(preiseErsatz.focus).toHaveBeenCalledTimes(1);
 
-    // 2. „Ich habe einen Zugangscode“ öffnen -> Escape kehrt zur Demoauswahl zurück und fokussiert [data-code-ausloeser]
+    // 2. Aufgeklapptes Demo-Panel schließen -> Escape schließt und fokussiert [data-demo-summary]
     const nachPreiseBaum = stand.zeichne();
-    const codeKnopf = findeElemente(nachPreiseBaum, (el) => el.type === "button" && textAusKnoten(el).includes("Ich habe einen Zugangscode"))[0];
-    codeKnopf.props.onClick({ currentTarget: null });
-    expect(stand.ssr(stand.zeichne())).toContain('id="code"');
+    const demoDetails = findeElemente(nachPreiseBaum, (el) => el.type === "details" && "data-demo-panel" in (el.props || {}))[0];
+    expect(demoDetails).toBeTruthy();
+    demoDetails.props.onToggle({ currentTarget: { open: true } });
+    expect(stand.ssr(stand.zeichne())).toMatch(/<details\b[^>]*open=""/);
 
-    stand.setQueryAuswahl({ "[data-code-ausloeser]": codeErsatz });
+    stand.setQueryAuswahl({ "[data-demo-summary]": codeErsatz });
     expect(stand.drueckeEscape()).toBe(true);
-    expect(stand.ssr(stand.zeichne())).toContain("Oder erst umsehen");
+    expect(stand.ssr(stand.zeichne())).not.toMatch(/<details\b[^>]*open=""/);
     await vi.runAllTimersAsync();
     expect(codeErsatz.focus).toHaveBeenCalledTimes(1);
 

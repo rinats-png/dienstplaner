@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { zweiterZeiten } from "../lib/format.js";
-import { dim_, pISO, pad, dow } from "../regelwerk.js";
-import { heute, MON, DOW_LANG } from "../lib/datum.js";
+import { addDays, montag, isoKw, pISO, dow } from "../regelwerk.js";
+import { heute, DOW_LANG, fDatum } from "../lib/datum.js";
 import { useState, useEffect } from "react";
 import { Btn, Card, klickbar, Pill } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
@@ -11,6 +11,31 @@ import { feiertag } from "../../server/lib/feiertage.mjs";
 import { PlanGlas, WochenGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
+
+const ISO_TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** ISO-Montag für einen Monat: enthält der Monat `bezug`, dessen Woche, sonst die Woche des 1. Tags. */
+export function wochenAnkerFuerMonat(ym, bezug = heute()) {
+  if (typeof ym !== "string" || !ISO_MONAT_RE.test(ym)) return null;
+  if (typeof bezug === "string" && ISO_TAG_RE.test(bezug) && bezug.slice(0, 7) === ym) {
+    return montag(bezug);
+  }
+  return montag(`${ym}-01`);
+}
+
+/** Sieben ISO-Tage ab dem Montag des Wochenankers (Mo–So). */
+export function wochenTage(anker) {
+  if (typeof anker !== "string" || !ISO_TAG_RE.test(anker)) return [];
+  const start = montag(anker);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+}
+
+/** Sichtbarer Datumsbereich einer Woche (z. B. „28.12.2026 – 03.01.2027“). */
+export function wochenBereichText(tage) {
+  if (!Array.isArray(tage) || !tage.length) return "";
+  return `${fDatum(tage[0])} – ${fDatum(tage[tage.length - 1])}`;
+}
 
 /* --------------------------------------------------------------------------
    WOCHENLISTE — der Monatsplan auf dem Telefon
@@ -23,30 +48,65 @@ import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
    ihrem Besetzungsstand. Dieselben Zahlen wie im Raster, dieselbe Prüfung,
    nur senkrecht statt waagerecht. Antippen öffnet den Tag.
    -------------------------------------------------------------------------- */
-export function Wochenliste({ sitz, ym, oeffneTag, bes, lage, stufe = false }) {
+export function Wochenliste({
+  sitz,
+  ym,
+  oeffneTag,
+  bes,
+  lage,
+  stufe = false,
+  wochenAnker: wochenAnkerProp,
+  onWochenAnkerChange,
+  onHeute,
+  heuteSignal = 0,
+}) {
   const m = sitz.mandant;
-  const [y, mo] = ym.split("-").map(Number);
-  const n = dim_(y, mo - 1);
   const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
   const d0 = heute();
+  const istKontrolliert = typeof wochenAnkerProp === "string" && ISO_TAG_RE.test(wochenAnkerProp);
 
-  /* Die Woche, die den heutigen Tag enthält — sonst die erste des Monats. */
-  const startTag = d0.slice(0, 7) === ym ? Math.max(1, pISO(d0).getDate() - 3) : 1;
-  const [ab, setAb] = useState(startTag);
-  useEffect(() => { setAb(d0.slice(0, 7) === ym ? Math.max(1, pISO(d0).getDate() - 3) : 1); }, [ym]);
+  /* Die Woche, die den heutigen Tag enthält — sonst die erste Woche des Monats. */
+  const [ankerLokal, setAnkerLokal] = useState(() => wochenAnkerFuerMonat(ym, d0));
+  useEffect(() => {
+    if (!istKontrolliert) setAnkerLokal(wochenAnkerFuerMonat(ym, d0));
+  }, [ym, d0, istKontrolliert]);
+  useEffect(() => {
+    if (!istKontrolliert && heuteSignal > 0 && typeof ym === "string" && ISO_MONAT_RE.test(ym)) {
+      setAnkerLokal(montag(d0));
+    }
+  }, [heuteSignal, ym, d0, istKontrolliert]);
 
-  const tage = [];
-  for (let i = ab; i < ab + 7 && i <= n; i++) tage.push(`${ym}-${pad(i)}`);
+  const rohAnker = istKontrolliert ? wochenAnkerProp : ankerLokal;
+  const aktiverAnker = rohAnker ? montag(rohAnker) : null;
+  const tage = aktiverAnker ? wochenTage(aktiverAnker) : [];
   if (!tage.length) return null;
+  const bereichText = wochenBereichText(tage);
+  const kw = isoKw(tage[0]);
+  const heuteInWoche = tage.includes(d0);
+
+  const schiebeWoche = (delta) => {
+    const ziel = addDays(aktiverAnker, delta * 7);
+    if (!istKontrolliert) setAnkerLokal(ziel);
+    if (onWochenAnkerChange) onWochenAnkerChange(ziel);
+  };
+
+  const springeHeute = () => {
+    const ziel = montag(d0);
+    if (!istKontrolliert) setAnkerLokal(ziel);
+    if (onHeute) onHeute(ziel);
+    else if (onWochenAnkerChange) onWochenAnkerChange(ziel);
+  };
 
   const wechsel = (
     <div className={stufe ? "c15-wnav" : undefined} style={stufe ? undefined : { display: "flex", alignItems: "center", justifyContent: "space-between",
-      gap: 10, marginBottom: 12 }}>
-      <Btn size="sm" onClick={() => setAb(Math.max(1, ab - 7))} disabled={ab <= 1}><Icon n="chevron-links" size={14} /> davor</Btn>
-      <span style={{ fontSize: 13, color: C.dim, ...NUM }}>
-        {pISO(tage[0]).getDate()}. – {pISO(tage[tage.length - 1]).getDate()}. {MON[mo - 1]}</span>
-      <Btn size="sm" onClick={() => setAb(Math.min(n - 6 > 0 ? n - 6 : 1, ab + 7))}
-        disabled={ab + 7 > n}>danach <Icon n="chevron-rechts" size={14} /></Btn>
+      flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+      <Btn size="sm" data-nav="davor" aria-label="Vorige Woche" onClick={() => schiebeWoche(-1)}><Icon n="chevron-links" size={14} /> Vorige Woche</Btn>
+      <span aria-live="polite" style={{ fontSize: 13, color: C.dim, ...NUM }}>
+        KW {kw} · {bereichText}</span>
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <Btn size="sm" kind={heuteInWoche ? "quiet" : "plain"} aria-current={heuteInWoche ? "date" : undefined} onClick={springeHeute}>Heute</Btn>
+        <Btn size="sm" data-nav="danach" aria-label="Nächste Woche" onClick={() => schiebeWoche(1)}>Nächste Woche <Icon n="chevron-rechts" size={14} /></Btn>
+      </div>
     </div>);
   /* Crystal 1.5 (Absatz am Wochenplan): am Rechner sitzt die Wochenwahl in derselben Stufe wie die Filterleiste des Monatsplans
      (PlanGlas, eine Form); auf dem Telefon bleibt die schlichte Zeile. */
@@ -69,6 +129,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage, stufe = false }) {
               <div {...klickbar(() => oeffneTag(d),
                 `${pISO(d).getDate()}. ${DOW_LANG[dow(d)]}${fei ? `, ${fei}` : ""}${istHeute ? ", heute" : ""}${t ? `, ${t.text}` : ""}`)}
                 onClick={undefined}
+                aria-current={istHeute ? "date" : undefined}
                 className="c15-wtag-kopf"
                 /* WCAG 2.4.7: Die Karte schneidet mit overflow:hidden ab; der Fokusrahmen liegt deshalb innen
                    (wie .utab), sonst wäre er oben, links und rechts weg. */

@@ -108,11 +108,11 @@ html[data-v4-aktiv] body {
   border-radius: var(--v4-r-pille);
   background: var(--c15-akzent-flaeche);
   color: var(--c15-knopf);
-  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  box-shadow: var(--c15-kante);
   font-family: var(--v4-schrift);
   cursor: pointer;
 }
-.c15-knopf:hover:not(:disabled) { filter: brightness(1.06); }
+.c15-knopf:hover:not(:disabled) { filter: brightness(1.04); }
 .c15-knopf:disabled { cursor: not-allowed; filter: saturate(.4); }
 .c15-knopf:focus-visible { outline: var(--v4-fokus-breite) solid var(--v4-focus); outline-offset: var(--v4-fokus-abstand);
   box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen); }
@@ -193,6 +193,43 @@ html[data-v4-aktiv] body {
   }
 }
 
+/* Verschachtelte Glasflächen beruhigen (W-C09): Karten, Panels und Statushinweise innerhalb einer Glasfläche oder
+   eines Dialogs treten zurück — kein doppelter Weichzeichner, keine gestapelten Schatten oder doppelten Kantenringe.
+   .karte-hover (z. B. Betreiber-Mandantenkarte mit Monatspreis- und Rollen-Glaskacheln) bleibt bewusst ausgenommen. */
+@media screen and (forced-colors: none) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) :is(.karte:not(.c15-glas), .kachel-karte:not(.c15-glas), .planer-panel:not(.c15-glas)),
+    :root .v4-karte .v4-karte:not(.c15-glas),
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15-glas {
+      background-color: var(--v4-flaeche-still);
+      background-image: none;
+      border-color: var(--v4-line-soft);
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15-glas::before {
+      display: none;
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .karte:not(.c15-glas)[style*="background"] {
+      background-color: var(--v4-flaeche-still) !important;
+      background-image: none !important;
+      border-color: var(--v4-line-soft);
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) [role="status"][style*="background"] {
+      background-color: var(--v4-flaeche-still) !important;
+      background-image: none !important;
+      border-color: var(--v4-warn);
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
 /* Primärknöpfe in App und Einstieg: Crystal-1.5-Akzentverlauf mit Kante, Hover, Disabled und doppeltem Fokusring. */
 :root[data-v4-app] .btn-primary,
 :root[data-v4-app] .btn-ok,
@@ -201,7 +238,7 @@ html[data-v4-aktiv] body {
   background-image: var(--c15-akzent-flaeche);
   color: var(--c15-knopf);
   border-color: var(--c15-licht);
-  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  box-shadow: var(--c15-kante);
 }
 :root[data-v4-app] .btn-primary:hover:not(:disabled),
 :root[data-v4-app] .btn-ok:hover:not(:disabled),
@@ -210,7 +247,7 @@ html[data-v4-aktiv] body {
   background-image: var(--c15-akzent-flaeche);
   color: var(--c15-knopf);
   border-color: var(--c15-licht);
-  filter: brightness(1.06);
+  filter: brightness(1.04);
 }
 /* W11-VIS-B6-FIX (B6-F01) & W13-VIS-B10-FIX (B10-F02): Im Dunkelmodus (Midnight Amber) überstimmt app-stil.js:247
    den H1-Hauptknopf („Export“) und start-stil.js:243 .btn.m-tinte („Frei beantragen“) sonst mit var(--v4-text)
@@ -222,7 +259,7 @@ html[data-v4-aktiv] body {
   background-image: var(--c15-akzent-flaeche);
   color: var(--c15-knopf);
   border-color: var(--c15-licht);
-  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  box-shadow: var(--c15-kante);
 }
 :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled),
 :root[data-v4-app][data-thema="dunkel"] .btn.m-tinte:hover:not(:disabled) {
@@ -231,7 +268,7 @@ html[data-v4-aktiv] body {
   color: var(--c15-knopf);
   border-color: var(--c15-licht);
   opacity: 1;
-  filter: brightness(1.06);
+  filter: brightness(1.04);
 }
 :root[data-v4-app] .btn-primary:disabled,
 :root[data-v4-app] .btn-ok:disabled,
@@ -294,7 +331,7 @@ html[data-v4-aktiv] body {
 .c15-squircle { border-radius: var(--c15-radius); }
 
 /* Typografie */
-.c15-titel { letter-spacing: -.03em; text-wrap: balance; }
+.c15-titel { letter-spacing: -.022em; text-wrap: balance; }
 .c15-zahl { font-variant-numeric: tabular-nums; }
 
 /* Rückfälle ------------------------------------------------------------------------------------------------------- */
@@ -512,6 +549,7 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] .personenraster .kachel-karte:not(.c15-glas) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  box-shadow: var(--c15-kante);
   content-visibility: auto;
   contain-intrinsic-size: auto 168px;
 }
@@ -1215,10 +1253,10 @@ html[data-v4-aktiv] input[type="checkbox"],
   }
   table.raster-stapel.lohn-editor-tabelle td[data-label]::before {
     content: attr(data-label);
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: .04em;
-    text-transform: uppercase;
+    font-size: 12px;
+    font-weight: 560;
+    letter-spacing: .01em;
+    text-transform: none;
     color: var(--v4-dim);
   }
   table.raster-stapel.lohn-editor-tabelle td .inp {
@@ -1347,15 +1385,15 @@ html[data-v4-aktiv] input[type="checkbox"],
 /* === PROD-18: Crystal 1.5 Demo-Auswahl & Desktop-Schale (>= 1200 px) === */
 /* Nur bestehende Tokens (--v4-*, --c15-*); 0 Farbliterale, 0 Netzadressen. */
 .c15-demo-gruppe {
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 .c15-demo-titel {
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: .10em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
   text-transform: uppercase;
   color: var(--v4-dim);
-  margin: 0 0 12px;
+  margin: 0 0 10px;
 }
 .c15-demo-raster {
   display: grid;
@@ -1378,7 +1416,7 @@ html[data-v4-aktiv] input[type="checkbox"],
   background: var(--v4-flaeche);
   border: 1px solid var(--v4-line);
   border-radius: var(--v4-r-gross);
-  padding: 15px 16px;
+  padding: 14px 16px;
   cursor: pointer;
   font-family: inherit;
   text-align: left;
