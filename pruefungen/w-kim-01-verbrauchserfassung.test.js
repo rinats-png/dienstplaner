@@ -419,6 +419,15 @@ describe("W-KIM-01: Verbrauchsspeicher — Unveränderlichkeit, Idempotenz, Mona
     const r2 = await vs.erfassen(ev);
     expect(r2.duplikat).toBe(true);
     expect(r2.key).toBe(r1.key);
+    expect(r2.ereignis.kostenIstMikro).toBe(ev.kostenIstMikro);
+
+    const mutiert = beispielEreignis({ kostenIstMikro: ev.kostenIstMikro + 999_999, creditsVerbraucht: ev.creditsVerbraucht + 50 });
+    const rMut = await vs.erfassen(mutiert);
+    expect(rMut.ok).toBe(true);
+    expect(rMut.duplikat).toBe(true);
+    expect(rMut.ereignis.kostenIstMikro).toBe(ev.kostenIstMikro);
+    expect(rMut.ereignis.creditsVerbraucht).toBe(ev.creditsVerbraucht);
+    expect((await store.get(r1.key, { type: "json" })).kostenIstMikro).toBe(ev.kostenIstMikro);
 
     await expect(vs.erfassen(beispielEreignis({ aufrufId: "vrg-001-ANDERS" }))).rejects.toThrow(/bereits/);
   });
