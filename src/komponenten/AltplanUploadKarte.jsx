@@ -12,7 +12,7 @@
    - 0 Hex-Farbliterale, keine Pauschalanimation, keine nativen Bestätigungsdialoge.
    - Kein Import von Server-Upload- oder Quarantäne-Modulen.
    ========================================================================== */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 
@@ -82,10 +82,24 @@ function formatiereTore(status) {
   return liste.map((k) => TOR_TEXTE[k] || "Freigabe ausstehend").join(" · ");
 }
 
+function parseAblaufMs(wert) {
+  if (typeof wert === "number" && Number.isFinite(wert) && wert > 0) return wert;
+  if (typeof wert === "string" && wert.trim()) {
+    const ms = Date.parse(wert.trim());
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return null;
+}
+
 /**
  * Eigenständige Crystal-1.5-Karte für den fail-closed Altplan-Dokument-Upload (F7B).
  * @param {{
  *   initialStatus?: Record<string, any> | null,
+ *   sitz?: Record<string, any> | null,
+ *   mandantId?: string | null,
+ *   rolle?: string | null,
+ *   sitzungGueltig?: boolean,
+ *   sitzungsAblauf?: string | number | null,
  *   statusLaden?: (() => Promise<Record<string, any> | null>) | null,
  *   dateiHochladen?: ((datei: File) => Promise<Record<string, any>>) | null,
  *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
@@ -93,6 +107,11 @@ function formatiereTore(status) {
  */
 export function AltplanUploadKarte({
   initialStatus = null,
+  sitz = null,
+  mandantId = null,
+  rolle = null,
+  sitzungGueltig = true,
+  sitzungsAblauf = null,
   statusLaden = null,
   dateiHochladen = null,
   dateiVerwerfen = null,
@@ -107,6 +126,16 @@ export function AltplanUploadKarte({
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState("");
   const [eintrag, setEintrag] = useState(null);
+  const [abgelaufen, setAbgelaufen] = useState(false);
+
+  const effektiverMandant = (sitz && sitz.mandant && sitz.mandant.id) || mandantId || "";
+  const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
+  const effektivePerson = (sitz && sitz.person && sitz.person.id) || "";
+  const sitzungAktiv = sitzungGueltig !== false && (!sitz || sitz.gueltig !== false);
+  const rolleErlaubt = !effektiveRolle || effektiveRolle === "leitung";
+  const sitzungsAblaufMs = parseAblaufMs(sitzungsAblauf ?? (sitz && sitz.ablauf));
+  const zugangsSchluessel = `${effektiverMandant}|${effektivePerson}|${effektiveRolle}|${sitzungAktiv ? "1" : "0"}|${sitzungsAblaufMs || ""}`;
+  const letzterZugangRef = useRef(zugangsSchluessel);
 
   useEffect(() => {
     if (initialStatus !== null) {
@@ -140,7 +169,64 @@ export function AltplanUploadKarte({
     return () => { aktiv = false; };
   }, [initialStatus, statusLaden]);
 
-  const bereit = status && status.bereit === true;
+  useEffect(() => {
+    if (letzterZugangRef.current === zugangsSchluessel) return;
+    letzterZugangRef.current = zugangsSchluessel;
+    setEintrag(null);
+    setFehler("");
+    setAbgelaufen(false);
+    setStatus(STANDARD_STATUS);
+    if (!sitzungAktiv || !rolleErlaubt) return undefined;
+    let aktiv = true;
+    const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
+    setStatusLaedt(true);
+    Promise.resolve()
+      .then(() => laden())
+      .then((daten) => {
+        if (!aktiv) return;
+        if (daten && typeof daten === "object") {
+          setStatus(daten);
+          setStatusFehler(false);
+        } else {
+          setStatus(STANDARD_STATUS);
+          setStatusFehler(true);
+        }
+      })
+      .catch(() => {
+        if (!aktiv) return;
+        setStatus(STANDARD_STATUS);
+        setStatusFehler(true);
+      })
+      .finally(() => {
+        if (aktiv) setStatusLaedt(false);
+      });
+    return () => { aktiv = false; };
+  }, [zugangsSchluessel, sitzungAktiv, rolleErlaubt, statusLaden]);
+
+  const eintragAblaufMs = parseAblaufMs(eintrag && eintrag.ablauf);
+  useEffect(() => {
+    const kandidaten = [sitzungsAblaufMs, eintragAblaufMs].filter((x) => x !== null);
+    if (!kandidaten.length) return undefined;
+    const rest = Math.min(...kandidaten) - Date.now();
+    const zuruecksetzen = () => {
+      setAbgelaufen(true);
+      setEintrag(null);
+      setStatus(STANDARD_STATUS);
+      setFehler("Sitzung oder Upload-Zeitfenster abgelaufen — Zugriff wird erneut geprüft.");
+      const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
+      Promise.resolve().then(() => laden()).catch(() => {});
+    };
+    if (rest <= 0) {
+      zuruecksetzen();
+      return undefined;
+    }
+    const timer = setTimeout(zuruecksetzen, Math.min(rest, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [sitzungsAblaufMs, eintragAblaufMs, statusLaden]);
+
+  const zugangAbgelaufen = abgelaufen || (sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs);
+  const bereit = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && status && status.bereit === true;
+  const sichtbarerEintrag = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen ? eintrag : null;
   const gesperrt = !bereit || laeuft;
 
   const dateiVerarbeiten = async (datei) => {
@@ -327,7 +413,7 @@ export function AltplanUploadKarte({
 
         {fehler && <Feldfehler id={fehlerId} text={fehler} />}
 
-        {eintrag && eintrag.id && (
+        {sichtbarerEintrag && sichtbarerEintrag.id && (
           <div
             role="status"
             aria-live="polite"
@@ -345,7 +431,7 @@ export function AltplanUploadKarte({
             }}
           >
             <span>
-              In Quarantäne abgelegt (Zustand: <strong>{eintrag.zustand || "neu"}</strong>).
+              In Quarantäne abgelegt (Zustand: <strong>{sichtbarerEintrag.zustand || "neu"}</strong>).
             </span>
             <Btn kind="quiet" size="sm" disabled={laeuft} onClick={verwerfen}>
               Verwerfen

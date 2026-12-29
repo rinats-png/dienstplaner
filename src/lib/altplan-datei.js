@@ -4,7 +4,7 @@
    Text oder CSV/TSV → Zellen für POST /api/altplan-vorschau. Alles bleibt im Arbeitsspeicher der Seite: kein Upload einer
    Datei, keine Ablage, kein Protokoll. Grenzen wie am Server (server/funktionen/altplan.mjs); er prüft selbst noch einmal.
    ========================================================================== */
-export const ALTPLAN_LESEGRENZEN = Object.freeze({ bytes: 512 * 1024, zeilen: 1600, spalten: 128, zelle: 200 });
+export const ALTPLAN_LESEGRENZEN = Object.freeze({ bytes: 512 * 1024, zeilen: 20100, spalten: 128, zelle: 200 });
 
 /** Bytes einer Textdatei als Text: UTF-8, UTF-16 mit Kennung, sonst Windows-1252. Keine Textdatei (z. B. Excel): null.
  *  @param {ArrayBuffer|Uint8Array} puffer */
@@ -75,4 +75,63 @@ export function altplanStelle(tabelle, stelle) {
   const person = ab > 0 ? z.slice(0, ab).map((c) => c.trim()).filter(Boolean).join(", ") : "";
   const datum = kopf ? kopf[stelle.spalte - 1].trim() : ab >= 0 ? (z[ab] || "").trim() : "";
   return { person, datum };
+}
+
+/**
+ * Formatiert eine Quellenangabe (`blatt`, `seite`, `zeile`, `spalte`, `bereich`) lesbar auf Deutsch.
+ * @param {{ blatt?: string, seite?: number, zeile?: number, spalte?: number, bereich?: string, label?: string } | null | undefined} quelle
+ */
+export function altplanQuelleFormatieren(quelle) {
+  if (!quelle || typeof quelle !== "object") return "Quelle unbekannt";
+  if (typeof quelle.label === "string" && quelle.label.trim()) return quelle.label.trim();
+  const teile = [];
+  if (typeof quelle.blatt === "string" && quelle.blatt.trim()) {
+    const b = quelle.blatt.trim();
+    teile.push(/^Blatt\s+/i.test(b) ? b : `Blatt ${b}`);
+  }
+  if (Number.isInteger(quelle.seite) && quelle.seite > 0) teile.push(`Seite ${quelle.seite}`);
+  if (typeof quelle.bereich === "string" && quelle.bereich.trim()) {
+    const r = quelle.bereich.trim();
+    teile.push(/^Bereich\s+/i.test(r) ? r : `Bereich ${r}`);
+  }
+  if (Number.isInteger(quelle.zeile) && quelle.zeile > 0) teile.push(`Zeile ${quelle.zeile}`);
+  if (Number.isInteger(quelle.spalte) && quelle.spalte > 0) teile.push(`Spalte ${quelle.spalte}`);
+  return teile.length ? teile.join(", ") : "Quelle unbekannt";
+}
+
+/**
+ * Streng geschwärzter Originalausschnitt einer Fundstelle (ALT-07, § 6).
+ * Zeigt niemals Roh-Schichtkürzel, unbekannte Kürzel oder Abwesenheitsarten im Klartext.
+ * @param {string[][]} tabelle
+ * @param {{ zeile?: number, spalte?: number, blatt?: string, seite?: number, bereich?: string }} stelle
+ * @param {{ istAbwesenheit?: boolean, istUebersprungen?: boolean, grund?: string }} [opt]
+ */
+export function altplanMaskierterAusschnitt(tabelle, stelle, opt = {}) {
+  const safeStelle = stelle && typeof stelle === "object" ? stelle : {};
+  const { person, datum } = Number.isInteger(safeStelle.zeile) && safeStelle.zeile > 0
+    ? altplanStelle(Array.isArray(tabelle) ? tabelle : [], safeStelle)
+    : { person: "", datum: "" };
+  const qLabel = altplanQuelleFormatieren(safeStelle);
+  const meta = [person, datum].filter(Boolean).join(" · ");
+  const hinweis = opt.istAbwesenheit
+    ? "Abwesenheit (Art nicht übernommen)"
+    : opt.istUebersprungen
+      ? "Eintrag geschwärzt (übersprungen)"
+      : "Wert geschwärzt";
+  return {
+    person,
+    datum,
+    quelleLabel: qLabel,
+    originalText: [qLabel, meta, hinweis].filter(Boolean).join(" · "),
+  };
+}
+
+/**
+ * Berechnet die UTF-8-Bytegröße des JSON-Rumpfs für `POST /api/altplan-vorschau` (Grenze: `ALTPLAN_LESEGRENZEN.bytes`).
+ * @param {string[][]} tabelle
+ * @param {number | null} [jahr]
+ */
+export function altplanNutzlastBytes(tabelle, jahr = null) {
+  const rumpf = JSON.stringify({ tabelle, ...(jahr ? { jahr } : {}) });
+  return new TextEncoder().encode(rumpf).byteLength;
 }

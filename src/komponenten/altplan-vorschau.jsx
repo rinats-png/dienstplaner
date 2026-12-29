@@ -5,12 +5,21 @@
    Modellzuordnung. Sichtbar nur, wenn der Server `altplanVorschau` meldet. Text und Datei bleiben im Arbeitsspeicher.
    `start`: ein schon geladener Stand `{ tabelle, antwort }` (Prüfung).
    ========================================================================== */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
-import { ALTPLAN_LESEGRENZEN, altplanDekodieren, altplanTabelleAusText, altplanStelle } from "../lib/altplan-datei.js";
+import {
+  ALTPLAN_LESEGRENZEN,
+  altplanDekodieren,
+  altplanMaskierterAusschnitt,
+  altplanNutzlastBytes,
+  altplanQuelleFormatieren,
+  altplanStelle,
+  altplanTabelleAusText,
+} from "../lib/altplan-datei.js";
 import { fKurz } from "../lib/datum.js";
 import { Btn, Card, Field, Inp } from "../ui/bausteine.jsx";
+import { AltplanVergleich } from "./altplan-vergleich.jsx";
 
 const LESEFEHLER = {
   leer: "Bitte zuerst einen Altplan einfügen oder eine Datei wählen.",
@@ -19,6 +28,7 @@ const LESEFEHLER = {
   zelle: `Eine Zelle ist länger als ${ALTPLAN_LESEGRENZEN.zelle} Zeichen.`,
   datei: "Diese Datei ist keine Textdatei. Bitte in der Tabellenkalkulation als CSV speichern.",
   dateigroesse: "Die Datei ist zu groß (höchstens 512 KB).",
+  nutzlast_zu_gross: "Die Tabelle überschreitet als Übertragungsdaten das Limit von 512 KB (z. B. bei breiten Listen mit 5–6 Spalten). Bitte einen kürzeren Zeitraum wählen oder als kompakte Matrix einlesen.",
 };
 export const NICHT_ERKANNT = Object.freeze({
   kopf: "Keine Kopfzeile erkannt. Erwartet werden eine Personenspalte und entweder „Datum“ und „Schicht“ oder je Tag eine Spalte.",
@@ -88,47 +98,170 @@ function namen(mandant) {
   };
 }
 
-function Tabelle({ titel, zeilen, name, leer }) {
-  if (!zeilen.length) return leer ? <p>{leer}</p> : null;
-  return (
-    <div className="altplan-rollfeld" role="region" aria-label={titel} tabIndex={0}>
-      <table className="altplan-tabelle">
-        <caption>{titel}</caption>
-        <thead><tr><th scope="col">Stelle</th><th scope="col">Person</th><th scope="col">Tag</th><th scope="col">Heute → Altplan</th><th scope="col">Hinweis</th></tr></thead>
-        <tbody>{zeilen.map((z) => (
-          <tr key={z.nr}>
-            <th scope="row">{`Zeile ${z.zeile}${z.spalte ? `, Spalte ${z.spalte}` : ""}`}</th>
-            <td>{(z.diff && name.person(z.diff.personId)) || z.person || "–"}</td>
-            <td>{z.diff ? fKurz(z.diff.datum) : z.datum || "–"}</td>
-            <td>{z.diff ? `${z.diff.status === "nicht_vergleichbar" ? "–" : name.dienst(z.diff.heute)} → ${name.dienst(z.diff.vorschlag)}` : "–"}</td>
-            <td>{[z.diff ? STAND[z.diff.status] : null, ...z.gruende].filter(Boolean).join("; ") || "–"}</td>
-          </tr>))}
-        </tbody>
-      </table>
-    </div>);
+function parseAblaufMs(wert) {
+  if (typeof wert === "number" && Number.isFinite(wert) && wert > 0) return wert;
+  if (typeof wert === "string" && wert.trim()) {
+    const ms = Date.parse(wert.trim());
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return null;
 }
 
-function Ergebnis({ antwort, tabelle, mandant }) {
-  if (antwort.status !== "ok") return <p role="alert">{NICHT_ERKANNT[antwort.grund] || "Der Altplan wurde nicht erkannt."}</p>;
-  const v = antwort.vorschau, g = altplanGruppen(antwort, tabelle), name = namen(mandant);
+function korrekturLabelVon(id, optionen) {
+  const treffer = (Array.isArray(optionen) ? optionen : []).find((o) => String(o.id) === String(id));
+  return treffer ? treffer.label : String(id);
+}
+
+function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung, optionen) {
+  const v = antwort.vorschau;
+  const unbekanntMap = new Map(
+    ((v.nichtZugeordnet && v.nichtZugeordnet.kuerzelUnbekannt) || []).flatMap((u) =>
+      (u.zeilen || []).map((nr) => [nr, u.index]),
+    ),
+  );
   const gekappt = v.konflikte.length >= 200 || (antwort.uebersprungen || []).length >= 200
     || Object.values(v.nichtZugeordnet).some((l) => l.length >= 200);
+  const quelleVon = (z) => ({
+    ...(typeof z.blatt === "string" && z.blatt ? { blatt: z.blatt } : {}),
+    ...(Number.isInteger(z.seite) && z.seite > 0 ? { seite: z.seite } : {}),
+    ...(typeof z.bereich === "string" && z.bereich ? { bereich: z.bereich } : {}),
+    zeile: z.zeile,
+    ...(Number.isInteger(z.spalte) && z.spalte > 0 ? { spalte: z.spalte } : {}),
+  });
+  const machEintrag = (z, gruppe, statusText, { istAbwesenheit = false, istUebersprungen = false } = {}) => {
+    const quelle = quelleVon(z);
+    const maskiert = altplanMaskierterAusschnitt(tabelle, quelle, { istAbwesenheit, istUebersprungen });
+    const unbekanntIdx = unbekanntMap.get(z.nr);
+    const sammelSchluessel = !istAbwesenheit && !istUebersprungen && unbekanntIdx !== undefined
+      ? `kuerzel-unbekannt-${unbekanntIdx}`
+      : undefined;
+    const sammelLabel = sammelSchluessel ? `unbekanntes Schichtkürzel Nr. ${unbekanntIdx}` : undefined;
+    const vormerkung = sammelSchluessel && sammelZuordnung && sammelZuordnung[sammelSchluessel];
+    const erkannterBasis = istAbwesenheit
+      ? "Abwesenheit (Art nicht übernommen)"
+      : z.diff
+        ? (z.diff.status === "nicht_vergleichbar"
+          ? `Altplan: ${name.dienst(z.diff.vorschlag)}`
+          : `Heute: ${name.dienst(z.diff.heute)} / Altplan: ${name.dienst(z.diff.vorschlag)}`)
+        : "nicht erkannt";
+    const erkannterWert = vormerkung
+      ? `${erkannterBasis} (Vormerkung: ${korrekturLabelVon(vormerkung, optionen)})`
+      : erkannterBasis;
+    const grund = [z.diff ? STAND[z.diff.status] : null, ...(z.gruende || [])].filter(Boolean).join("; ") || "–";
+    return {
+      id: `${gruppe}-${z.nr}`,
+      zeile: z.zeile,
+      spalte: z.spalte || null,
+      bereichId: quelle.blatt || quelle.bereich || (quelle.seite ? `seite-${quelle.seite}` : "tabelle"),
+      gruppe,
+      personText: (z.diff && name.person(z.diff.personId)) || z.person || "–",
+      datumText: z.diff ? fKurz(z.diff.datum) : z.datum || "–",
+      zeitraum: v.zeitraum && v.zeitraum.von && v.zeitraum.bis
+        ? `${fKurz(v.zeitraum.von)} bis ${fKurz(v.zeitraum.bis)}`
+        : undefined,
+      quelle,
+      originalText: maskiert.originalText,
+      erkannterWert,
+      statusText,
+      grund,
+      sammelSchluessel,
+      sammelLabel,
+    };
+  };
+
+  const eintraege = [
+    ...g.konflikt.map((z) => machEintrag(z, "konflikt", "Konflikt")),
+    ...g.unklar.map((z) => machEintrag(z, "unklar", "Unklar", { istUebersprungen: String(z.nr).startsWith("u") })),
+    ...g.sicher.map((z) => machEintrag(z, "sicher", "Sicher")),
+    ...g.abwesend.map((z) => machEintrag(z, "abwesend", "Abwesenheit", { istAbwesenheit: true })),
+  ];
+
+  const uebersprungen = (antwort.uebersprungen || []).map((u, idx) => ({
+    id: `ub-${u.zeile}-${idx}`,
+    quelleLabel: altplanQuelleFormatieren({
+      ...(typeof u.blatt === "string" && u.blatt ? { blatt: u.blatt } : {}),
+      ...(Number.isInteger(u.seite) && u.seite > 0 ? { seite: u.seite } : {}),
+      zeile: u.zeile,
+    }),
+    grund: UEBERSPRUNGEN[u.grund] || "nicht gelesen",
+  }));
+
+  const bereiche = Array.isArray(antwort.bereiche) && antwort.bereiche.length > 0
+    ? antwort.bereiche.map((b, i) => ({
+      id: String(b.id || b.name || `bereich-${i + 1}`),
+      label: String(b.label || b.name || `Bereich ${i + 1}`),
+      typ: b.typ === "seite" || b.typ === "blatt" ? b.typ : "bereich",
+      status: b.status === "uebersprungen" || b.status === "teilweise" ? b.status : "verarbeitet",
+      grund: typeof b.grund === "string" ? b.grund : undefined,
+      anzahl: Number.isInteger(b.anzahl) ? b.anzahl : undefined,
+    }))
+    : [{
+      id: "tabelle",
+      label: "Eingelesene Tabelle",
+      typ: "blatt",
+      status: gekappt || uebersprungen.length > 0 ? "teilweise" : "verarbeitet",
+      grund: gekappt
+        ? "Es wurden mehr als 200 Befunde einer Art gefunden; die Anzeige ist gekappt."
+        : uebersprungen.length > 0
+          ? `${uebersprungen.length} Zeile(n) wurden übersprungen.`
+          : undefined,
+      anzahl: eintraege.length,
+    }];
+
+  const vollstaendigkeit = {
+    vollstaendig: !gekappt && v.konflikteStatus === "ok",
+    abgeschnitten: gekappt,
+    hinweis: gekappt
+      ? "Bei sehr vielen Befunden werden nur die ersten 200 je Art genannt. Bitte einen kürzeren Zeitraum wählen."
+      : v.konflikteStatus !== "ok"
+        ? "Die Konflikte ließen sich nicht vollständig prüfen; deshalb ist keine Zeile als sicher eingestuft."
+        : undefined,
+  };
+
+  return {
+    eintraege,
+    uebersprungen,
+    bereiche,
+    vollstaendigkeit,
+    zusammenfassung: {
+      sicher: g.sicher.length,
+      unklar: g.unklar.length,
+      konflikt: g.konflikt.length,
+      abwesend: v.zahlen.abwesenheit,
+      uebersprungen: uebersprungen.length,
+    },
+    gekappt,
+  };
+}
+
+function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektur, onSprungZurQuelle }) {
+  if (antwort.status !== "ok") return <p role="alert">{NICHT_ERKANNT[antwort.grund] || "Der Altplan wurde nicht erkannt."}</p>;
+  const v = antwort.vorschau, g = altplanGruppen(antwort, tabelle), name = namen(mandant);
+  const korrekturOptionen = [
+    ...(mandant.dienstarten || []).map((d) => ({ id: String(d.id), label: d.name || d.kurz || String(d.id) })),
+    { id: "frei", label: "Frei" },
+    { id: "ueberspringen", label: "Bewusst überspringen" },
+  ];
+  const daten = baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung, korrekturOptionen);
   return (
     <div className="altplan-ergebnis">
       <p role="status">{`Vorschau, nichts übernommen. Zeitraum ${fKurz(v.zeitraum.von)} bis ${fKurz(v.zeitraum.bis)}: ${g.sicher.length} sicher, ${g.unklar.length} unklar, ${g.konflikt.length} mit Konflikt, ${v.zahlen.abwesenheit} Abwesenheit.`}</p>
       {v.konflikteStatus !== "ok" && <p className="hinweisfeld warn">Die Konflikte ließen sich nicht berechnen; deshalb ist keine Zeile als sicher eingestuft.</p>}
-      {gekappt && <p className="hinweisfeld warn">Bei sehr vielen Befunden werden nur die ersten 200 je Art genannt.</p>}
-      <Tabelle titel="Konflikt" zeilen={g.konflikt} name={name} leer="Keine Zeile mit Konflikt." />
+      {daten.gekappt && <p className="hinweisfeld warn">Bei sehr vielen Befunden werden nur die ersten 200 je Art genannt.</p>}
+      <AltplanVergleich
+        eintraege={daten.eintraege}
+        bereiche={daten.bereiche}
+        uebersprungen={daten.uebersprungen}
+        vollstaendigkeit={daten.vollstaendigkeit}
+        zusammenfassung={daten.zusammenfassung}
+        korrekturOptionen={korrekturOptionen}
+        onSprungZurQuelle={onSprungZurQuelle}
+        onSammelkorrektur={onSammelkorrektur}
+      />
       {v.konflikte.length > 0 && (
         <details>
           <summary>{`Neue Befunde gegenüber dem heutigen Plan (${v.konflikte.length})`}</summary>
           <ul>{v.konflikte.map((b, i) => <li key={i}>{[fKurz(b.datum), KONFLIKT[b.art] || b.art, b.personId === null ? "" : name.person(b.personId)].filter(Boolean).join(" · ")}</li>)}</ul>
-        </details>)}
-      <Tabelle titel="Unklar" zeilen={g.unklar} name={name} leer="Keine unklare Zeile." />
-      {g.sicher.length > 0 && (
-        <details>
-          <summary>{`Sicher zugeordnet (${g.sicher.length})`}</summary>
-          <Tabelle titel="Sicher" zeilen={g.sicher} name={name} />
         </details>)}
       {v.abwesenheit && (
         <details>
@@ -149,16 +282,85 @@ function Ergebnis({ antwort, tabelle, mandant }) {
 
 export function AltplanVorschau({ sitz, api = SP, start = null }) {
   if (!auswertungAn("altplanVorschau") || !sitz || !sitz.person || sitz.person.rolle !== "leitung" || !sitz.mandant) return null;
-  return <Karte mandant={sitz.mandant} api={api} start={start} />;
+  if (sitz.gueltig === false) return null;
+  const ablaufMs = parseAblaufMs(sitz.ablauf);
+  if (ablaufMs !== null && Date.now() >= ablaufMs) return null;
+  const zugangsSchluessel = `${sitz.mandant.id || ""}|${sitz.person.id || ""}|${sitz.person.rolle}|${ablaufMs || ""}`;
+  return <Karte key={zugangsSchluessel} mandant={sitz.mandant} api={api} start={start} zugangsSchluessel={zugangsSchluessel} ablaufMs={ablaufMs} />;
 }
 
-function Karte({ mandant, api, start }) {
+function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
+  const detailsRef = useRef(null);
+  const textRef = useRef(null);
+  const letzterSchluesselRef = useRef(zugangsSchluessel);
   const [text, setText] = useState("");
   const [jahr, setJahr] = useState("");
   const [stand, setStand] = useState(start);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
-  const verwerfen = () => { setStand(null); setFehler(null); };
+  const [abgelaufen, setAbgelaufen] = useState(false);
+  const [sammelZuordnung, setSammelZuordnung] = useState({});
+  const verwerfen = () => { setStand(null); setFehler(null); setSammelZuordnung({}); };
+
+  useEffect(() => {
+    if (letzterSchluesselRef.current !== zugangsSchluessel) {
+      letzterSchluesselRef.current = zugangsSchluessel;
+      setText("");
+      setJahr("");
+      setStand(null);
+      setFehler(null);
+      setSammelZuordnung({});
+      setAbgelaufen(false);
+    }
+  }, [zugangsSchluessel]);
+
+  useEffect(() => {
+    if (ablaufMs === null) return undefined;
+    const rest = ablaufMs - Date.now();
+    if (rest <= 0) {
+      setAbgelaufen(true);
+      setStand(null);
+      setText("");
+      setSammelZuordnung({});
+      return undefined;
+    }
+    const warten = Math.min(rest, 2_147_483_647);
+    const timer = setTimeout(() => {
+      setAbgelaufen(true);
+      setStand(null);
+      setText("");
+      setSammelZuordnung({});
+    }, warten);
+    return () => clearTimeout(timer);
+  }, [ablaufMs]);
+
+  const springeZurQuelle = (eintrag) => {
+    if (!eintrag || !Number.isInteger(eintrag.zeile) || eintrag.zeile < 1) return;
+    if (detailsRef.current) detailsRef.current.open = true;
+    const el = textRef.current;
+    if (!el || typeof el.focus !== "function") return;
+    el.focus();
+    if (!text) return;
+    const zeilen = text.split(/\r\n|\r|\n/);
+    const idx = Math.min(eintrag.zeile - 1, Math.max(0, zeilen.length - 1));
+    let startPos = 0;
+    for (let i = 0; i < idx; i++) startPos += zeilen[i].length + 1;
+    const endPos = startPos + (zeilen[idx] ? zeilen[idx].length : 0);
+    if (typeof el.setSelectionRange === "function") el.setSelectionRange(startPos, endPos);
+  };
+
+  const aufSammelkorrektur = ({ schluessel, zielId }) => {
+    if (!schluessel || !zielId) return;
+    setSammelZuordnung((alt) => ({ ...alt, [schluessel]: String(zielId) }));
+  };
+
+  if (abgelaufen) {
+    return (
+      <Card className="kachel-karte auswertung-karte" data-altplan-vorschau>
+        <p role="alert">Sitzung abgelaufen — Altplan-Vorschau wurde aus Sicherheitsgründen zurückgesetzt.</p>
+      </Card>
+    );
+  }
 
   const dateiLesen = async (ev) => {
     const feld = ev.target, datei = feld.files && feld.files[0];
@@ -177,9 +379,14 @@ function Karte({ mandant, api, start }) {
     verwerfen();
     const gelesen = altplanTabelleAusText(text);
     if (gelesen.fehler) { setFehler(LESEFEHLER[gelesen.fehler]); return; }
+    const jahrZahl = jahr ? Number(jahr) : null;
+    if (altplanNutzlastBytes(gelesen.tabelle, jahrZahl) > ALTPLAN_LESEGRENZEN.bytes) {
+      setFehler(LESEFEHLER.nutzlast_zu_gross);
+      return;
+    }
     setLaeuft(true);
     try {
-      const antwort = await api.altplanVorschau({ tabelle: gelesen.tabelle, ...(jahr ? { jahr: Number(jahr) } : {}) });
+      const antwort = await api.altplanVorschau({ tabelle: gelesen.tabelle, ...(jahrZahl ? { jahr: jahrZahl } : {}) });
       setStand({ tabelle: gelesen.tabelle, antwort });
     } catch (e) {
       setFehler(e && [400, 413, 422, 429].includes(e.status) && e.message ? e.message : "Die Vorschau ist gerade nicht möglich.");
@@ -190,7 +397,7 @@ function Karte({ mandant, api, start }) {
     <Card className="kachel-karte auswertung-karte" data-altplan-vorschau>
       <div className="kachel-karte-kopf"><strong>Altplan prüfen</strong></div>
       <div>Vergleicht einen bisherigen Dienstplan mit dem gespeicherten Plan. Nur Vorschau: Es wird nichts übernommen und der Altplan nicht gespeichert.</div>
-      <details open={start ? true : undefined}>
+      <details ref={detailsRef} open={start ? true : undefined}>
         <summary>Altplan einlesen</summary>
         <form className="altplan-formular" onSubmit={pruefen}>
           <Field label="CSV- oder Textdatei wählen">
@@ -198,7 +405,7 @@ function Karte({ mandant, api, start }) {
           </Field>
           <Field label="Oder Tabelle hier einfügen"
             hint="Mit Kopfzeile: Personalnummer oder Name, dazu Datum und Schicht – oder je Tag eine Spalte.">
-            <textarea className="inp altplan-text" rows={8} value={text} disabled={laeuft} spellCheck={false} autoComplete="off"
+            <textarea ref={textRef} className="inp altplan-text" rows={8} value={text} disabled={laeuft} spellCheck={false} autoComplete="off"
               onChange={(ev) => { setText(ev.target.value); verwerfen(); }} />
           </Field>
           <Field label="Jahr" hint="Nur nötig, wenn die Tagesspalten keine Jahreszahl tragen.">
@@ -208,7 +415,7 @@ function Karte({ mandant, api, start }) {
         </form>
       </details>
       {laeuft && <p role="status">Wird geprüft …</p>}
-      {stand && <Ergebnis antwort={stand.antwort} tabelle={stand.tabelle} mandant={mandant} />}
+      {stand && <Ergebnis antwort={stand.antwort} tabelle={stand.tabelle} mandant={mandant} sammelZuordnung={sammelZuordnung} onSammelkorrektur={aufSammelkorrektur} onSprungZurQuelle={springeZurQuelle} />}
       {fehler && <p role="alert">{fehler}</p>}
     </Card>);
 }

@@ -9,9 +9,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { umgebung, stab } from "./hilfen/auswertung-raum.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
-import { altplanDekodieren, altplanTabelleAusText, altplanStelle, ALTPLAN_LESEGRENZEN } from "../src/lib/altplan-datei.js";
+import {
+  altplanDekodieren,
+  altplanMaskierterAusschnitt,
+  altplanNutzlastBytes,
+  altplanQuelleFormatieren,
+  altplanStelle,
+  altplanTabelleAusText,
+  ALTPLAN_LESEGRENZEN,
+} from "../src/lib/altplan-datei.js";
 import { AltplanVorschau, altplanGruppen, NICHT_ERKANNT } from "../src/komponenten/altplan-vorschau.jsx";
+import { AltplanVergleich, baueSammelkorrekturVorschau } from "../src/komponenten/altplan-vergleich.jsx";
+import { AltplanUploadPanel } from "../src/ansichten/AltplanUploadPanel.jsx";
 import { altplanVorschau } from "../src/speicher.js";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const zeig = (props) => renderToStaticMarkup(h(AltplanVorschau, props));
 const mandant = { personen: [{ id: "p1", vorname: "Vera", nachname: "Beispiel" }], dienstarten: [{ id: "F", kurz: "F", name: "Frueh" }] };
@@ -30,11 +43,15 @@ describe("Altplan im Browser lesen", () => {
     expect(altplanTabelleAusText("Name,Datum,Dienst\nx,01.11.2026,F").tabelle[0]).toHaveLength(3);
   });
 
-  it("Fehler statt Teilergebnis", () => {
+  it("Fehler statt Teilergebnis; Zeilenlimit entspricht ALT-05 (20.100) und JSON-Nutzlast > 512 KB wird erkannt", () => {
+    expect(ALTPLAN_LESEGRENZEN.zeilen).toBe(20100);
+    expect(altplanTabelleAusText("a\n".repeat(1700)).tabelle).toHaveLength(1700);
     expect(altplanTabelleAusText("  \n ")).toEqual({ fehler: "leer" });
     expect(altplanTabelleAusText('a;"b')).toEqual({ fehler: "anfuehrung" });
     expect(altplanTabelleAusText("a\n".repeat(ALTPLAN_LESEGRENZEN.zeilen + 1))).toEqual({ fehler: "zu_gross" });
     expect(altplanTabelleAusText("x".repeat(ALTPLAN_LESEGRENZEN.zelle + 1))).toEqual({ fehler: "zelle" });
+    const breit = Array.from({ length: 8500 }, (_, i) => ["100001", "2027-01-01", "F", "Nord", "Fruehdienst", `Notiz-${i}`]);
+    expect(altplanNutzlastBytes(breit)).toBeGreaterThan(ALTPLAN_LESEGRENZEN.bytes);
   });
 
   it("Zeichensatz: UTF-8, Windows-1252, UTF-16; Excel-Pakete werden abgelehnt", () => {
@@ -174,5 +191,114 @@ describe("Mit dem echten Handler", () => {
     }
     basis.vorschau.konflikte = [];
     expect(altplanGruppen(basis, tabelle).unklar.map((z) => z.nr)).toContain(1);
+  });
+});
+
+describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschutz", () => {
+  const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+  it("maskierter Ausschnitt und Quellenformat enthalten niemals Rohkürzel oder Abwesenheitsarten", () => {
+    const liste = [["Name", "Datum", "Dienst"], ["Vera Beispiel", "03.03.2099", "krank"]];
+    const m = altplanMaskierterAusschnitt(liste, { blatt: "Nord", seite: 2, zeile: 2, spalte: 3 }, { istAbwesenheit: true });
+    expect(m.quelleLabel).toBe("Blatt Nord, Seite 2, Zeile 2, Spalte 3");
+    expect(m.originalText).toContain("Abwesenheit (Art nicht übernommen)");
+    expect(m.originalText).not.toContain("krank");
+    expect(altplanQuelleFormatieren({ bereich: "Kopfzeile" })).toBe("Bereich Kopfzeile");
+  });
+
+  it("AltplanVergleich rendert Side-by-Side, Mobil-Umschalter, Bereiche, Übersprungen-Grund, Vollständigkeitswarnung und Sprung zur Quelle", () => {
+    const eintraege = [
+      {
+        id: "u1", zeile: 3, bereichId: "Blatt 1", gruppe: "unklar", personText: "Vera Beispiel", datumText: "03.03.2099",
+        zeitraum: "01.03.2099 bis 07.03.2099", quelle: { blatt: "Blatt 1", zeile: 3, spalte: 2 },
+        originalText: "Blatt 1, Zeile 3, Spalte 2 · Vera Beispiel · 03.03.2099 · Wert geschwärzt",
+        erkannterWert: "nicht erkannt", statusText: "Unklar", grund: "unbekanntes Schichtkürzel Nr. 1",
+        sammelSchluessel: "kuerzel-1", sammelLabel: "unbekanntes Schichtkürzel Nr. 1",
+      },
+      {
+        id: "u2", zeile: 4, bereichId: "Blatt 1", gruppe: "unklar", personText: "Max Muster", datumText: "04.03.2099",
+        zeitraum: "01.03.2099 bis 07.03.2099", quelle: { blatt: "Blatt 1", zeile: 4, spalte: 2 },
+        originalText: "Blatt 1, Zeile 4, Spalte 2 · Max Muster · 04.03.2099 · Wert geschwärzt",
+        erkannterWert: "nicht erkannt", statusText: "Unklar", grund: "unbekanntes Schichtkürzel Nr. 1",
+        sammelSchluessel: "kuerzel-1", sammelLabel: "unbekanntes Schichtkürzel Nr. 1",
+      },
+    ];
+    const html = renderToStaticMarkup(h(AltplanVergleich, {
+      eintraege,
+      bereiche: [
+        { id: "Blatt 1", label: "Blatt 1", typ: "blatt", status: "teilweise", anzahl: 2 },
+        { id: "Notizen", label: "Notizen", typ: "blatt", status: "uebersprungen", grund: "Kein Dienstplan-Schema" },
+      ],
+      uebersprungen: [{ id: "ub1", quelleLabel: "Blatt Notizen", grund: "Kein Dienstplan-Schema" }],
+      vollstaendigkeit: { vollstaendig: false, abgeschnitten: true, hinweis: "Nach 200 Zeilen gekappt." },
+      korrekturOptionen: [{ id: "F", label: "Frühdienst" }, { id: "ueberspringen", label: "Bewusst überspringen" }],
+    }));
+    expect(html).toContain("Originalausschnitt");
+    expect(html).toContain("Erkannter Wert");
+    expect(html).toContain("data-altplan-mobil-toggle");
+    expect(html).toContain("data-altplan-unvollstaendig");
+    expect(html).toContain("Nach 200 Zeilen gekappt.");
+    expect(html).toContain("Blatt Notizen");
+    expect(html).toContain("Kein Dienstplan-Schema");
+    expect(html).toContain("Zur Quelle");
+    expect(html).toContain("Sammelkorrektur");
+    expect(html).toContain("Auswirkung prüfen");
+    expect(html).not.toMatch(/[✓✕]/);
+    expect(html).not.toMatch(/>\s*→\s*</);
+
+    const vorschau = baueSammelkorrekturVorschau(eintraege, "kuerzel-1", "F", [{ id: "F", label: "Frühdienst" }]);
+    expect(vorschau).toMatchObject({ anzahl: 2, blaetter: ["Blatt 1"], zielId: "F", zielLabel: "Frühdienst" });
+    expect(vorschau.vorschauText).toContain("Wirkt auf 2 Einträge in Blatt 1");
+  });
+
+  it("fail-closed bei ungültiger oder abgelaufener Sitzung sowie fremder Rolle in AltplanVorschau & AltplanUploadPanel", () => {
+    auswertungSchalterSetzen({ altplanVorschau: true });
+    expect(zeig({ sitz: { ...sitz("leitung"), gueltig: false } })).toBe("");
+    expect(zeig({ sitz: { ...sitz("leitung"), ablauf: Date.now() - 1000 } })).toBe("");
+
+    const uploadHtmlGesperrt = renderToStaticMarkup(h(AltplanUploadPanel, {
+      initialStatus: { aktiviert: true, bereit: true, lokalBereit: true },
+      initialErgebnis: {
+        id: "AbCdEfGhIjKlMnOpQrSt",
+        typ: "csv",
+        groesse: 120,
+        zustand: "geprueft",
+        lokaleAuswertung: {
+          plausibel: true,
+          schwaerzung: { ersatzAnzahl: 1, vorschauZeilen: ["[PERSON];01.01.2027;F"] },
+          plausibilitaet: { fehlerCodes: [], warnungCodes: [] },
+        },
+      },
+      sitz: { mandant: { id: "m1" }, person: { id: "p2", rolle: "mitarbeiter" }, gueltig: true },
+    }));
+    expect(uploadHtmlGesperrt).not.toContain("data-altplan-ergebnis");
+
+    const uploadHtmlAbgelaufen = renderToStaticMarkup(h(AltplanUploadPanel, {
+      initialStatus: { aktiviert: true, bereit: true, lokalBereit: true },
+      initialErgebnis: {
+        id: "AbCdEfGhIjKlMnOpQrSt",
+        typ: "csv",
+        groesse: 120,
+        zustand: "geprueft",
+        lokaleAuswertung: {
+          plausibel: true,
+          schwaerzung: { ersatzAnzahl: 1, vorschauZeilen: ["[PERSON];01.01.2027;F"] },
+          plausibilitaet: { fehlerCodes: [], warnungCodes: [] },
+        },
+      },
+      sitzungGueltig: true,
+      sitzungsAblauf: Date.now() - 1000,
+    }));
+    expect(uploadHtmlAbgelaufen).not.toContain("data-altplan-ergebnis");
+  });
+
+  it("ALT-07 Dateien sind frei von Hex-/RGB-Literalen, transition und literalen Haken-/Kreuz-/Pfeil-Glyphen", () => {
+    for (const rel of ["src/komponenten/altplan-vergleich.jsx", "src/komponenten/altplan-vorschau.jsx", "src/lib/altplan-datei.js"]) {
+      const q = readFileSync(path.join(wurzel, rel), "utf8");
+      expect(q, rel).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+      expect(q, rel).not.toMatch(/transition\s*:/i);
+      expect(q, rel).not.toMatch(/[✓✕]/);
+      expect(q, rel).not.toMatch(/>\s*→\s*</);
+    }
   });
 });
