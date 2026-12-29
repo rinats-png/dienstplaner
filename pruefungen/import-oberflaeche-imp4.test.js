@@ -26,7 +26,7 @@ describe("Schalter und Schnittstelle", () => {
   it("S2 die Importansicht zeigt den Dateiweg nur mit dem Schalter der Oberfläche (Quelltext)", () => {
     const q = quelle("../src/ansichten/import.jsx");
     expect(q).toContain("IMPORT_DATEI_AKTIV ? erzeugeImportSchnittstelle() : null");
-    expect(q).toContain("{schnittstelle && <Btn");
+    expect(q).toContain("{schnittstelle && importErlaubt(sitz) && <Btn");
   });
   it("S3 nur eine Datei kennt /api/import", () => {
     const treffer = ["../src/ansichten/import.jsx", "../src/ansichten/import-datei.jsx", "../src/lib/import-ablauf.js"].filter((p) => quelle(p).includes("/api/import"));

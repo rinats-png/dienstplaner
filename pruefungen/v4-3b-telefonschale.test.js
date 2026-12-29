@@ -536,6 +536,27 @@ function rueckgerechnetMobil() {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag PUSH-1 nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
   }
+  /* PB-48: MStempel-Parität zur Desktop-Stempeluhr (Pause-Reset bei Wechsel von Person/Tag/Abschnitt + Doppel-Tipp-Sperre). */
+  const NACHTRAG_PB48_MSTEMPEL = [
+    '  const [pause, setPause] = useState(() => pauseVorgabe(m, p, datum, abschnitt));\n'
+    + '  const schluessel = `${p ? p.id : ""}|${datum || ""}|${abschnitt || 1}`;\n'
+    + '  const letzterSchluessel = useRef(schluessel);\n'
+    + '  useEffect(() => {\n'
+    + '    if (letzterSchluessel.current === schluessel) return;\n'
+    + '    letzterSchluessel.current = schluessel;\n'
+    + '    setPause(pauseVorgabe(m, p, datum, abschnitt));\n'
+    + '  }, [schluessel, m, p, datum, abschnitt]);\n'
+    + '  const stempeln = (art, tag = datum) => {\n'
+    + '    if (laeuft) return;\n'
+    + '    setLaeuft(true);',
+    '  const [pause, setPause] = useState(() => pauseVorgabe(m, p, datum, abschnitt));\n'
+    + '  const stempeln = (art, tag = datum) => {\n'
+    + '    setLaeuft(true);',
+  ];
+  if (heutig.split(NACHTRAG_PB48_MSTEMPEL[0]).length !== 2) {
+    throw new Error("Nachtrag PB-48 MStempel nicht genau einmal");
+  }
+  heutig = heutig.replace(NACHTRAG_PB48_MSTEMPEL[0], () => NACHTRAG_PB48_MSTEMPEL[1]);
   for (const [neu, alt] of NACHTRAG_BEDIENUNG) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

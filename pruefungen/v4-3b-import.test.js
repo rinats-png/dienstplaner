@@ -67,7 +67,7 @@ const EINHAENGUNG = { datei: "src/ansichten/import.jsx", zeilen: [
   "  const [schicht, setSchicht] = useState(false);",
   /* W5 (2026-12-03): die beiden Einhängezeilen in ihrer heutigen Form — Landepunkt nach der Übernahme (nachUebernahme, s. u.) und
      Knopf nach der Import-Regel des Servers (schichtImportErlaubt, pruefungen/import-recht-w5.test.js). */
-  '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;',
+  '  if (schicht && schnittstelle && schichtImportErlaubt(sitz)) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;',
   '              {schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}'] };
 
 /** Dokumentierte Abweichung von der Basis (P-1, docs/acc45/IMPORT-RESTLISTE-2026-12.md; Betreiber 01.12.2026: nicht sicherheitsrelevante
@@ -141,7 +141,13 @@ const W8_FB1_11_IMPORT_DATEI = { datei: "src/ansichten/import-datei.jsx", zeilen
   '      <p role="status">{IMPORT_AUS_TEXT}</p>',
   '      <p><Btn kind="quiet" onClick={onClose}>Schließen</Btn></p>',
   '    </Sheet>;'] };
-const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212, W_INC_SCHALTER_IMPORT, W8_FB1_11_IMPORT_DATEI];
+/* 07.02 (Import-Recht-Parität): Datei-Upload-Knopf sowie datei/schicht-Ansichten folgen importErlaubt/schichtImportErlaubt. */
+const W9_IMPORT_ERLAUBT = { datei: "src/ansichten/import.jsx", zeilen: [], ersetzt: [
+  ['import { importErlaubt, schichtImportErlaubt } from "../lib/import-recht.js";', 'import { schichtImportErlaubt } from "../lib/import-recht.js";'],
+  ["  if (datei && schnittstelle && importErlaubt(sitz))", "  if (datei && schnittstelle)"],
+  ['              {schnittstelle && importErlaubt(sitz) && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}',
+    '              {schnittstelle && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}']] };
+const ABWEICHUNGEN = [EINHAENGUNG, W9_IMPORT_ERLAUBT, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212, W_INC_SCHALTER_IMPORT, W8_FB1_11_IMPORT_DATEI];
 
 /** Begründete Ausnahmen (V4-3d): CR-12-APP-FIX hat beide roten rgba-Literale auf C.dangerLight umgestellt (0 Restliterale). */
 const AUSNAHMEN = [];

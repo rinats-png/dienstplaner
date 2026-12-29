@@ -14,7 +14,7 @@ import { IMPORT_DATEI_AKTIV, erzeugeImportSchnittstelle } from "../lib/import-sc
 import { ImportDatei } from "./import-datei.jsx";
 import { ImportSchicht } from "./import-schicht.jsx";
 import { verknuepfungsAdresse } from "../verknuepfung.js";
-import { schichtImportErlaubt } from "../lib/import-recht.js";
+import { importErlaubt, schichtImportErlaubt } from "../lib/import-recht.js";
 
 
 /* ===================== ABRECHNUNGSDATEN: ZUSCHLÄGE UND KONTEN ============ */
@@ -64,9 +64,9 @@ export function Import({ sitz, akt, onClose }) {
 
   /* W5: Der Server hat übernommen; neu laden — und wieder bei „Personal“ landen, nicht auf „Start“ (Verknüpfung, src/verknuepfung.js). */
   const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));
-  if (datei && schnittstelle)
+  if (datei && schnittstelle && importErlaubt(sitz))
     return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;
-  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;
+  if (schicht && schnittstelle && schichtImportErlaubt(sitz)) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;
 
   return (
     <Sheet open onClose={onClose} titel="Personal importieren" width={860}>
@@ -85,7 +85,7 @@ export function Import({ sitz, akt, onClose }) {
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={() => setText(IMPORT_BEISPIEL)}>Beispiel einfügen</Btn>
-              {schnittstelle && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}
+              {schnittstelle && importErlaubt(sitz) && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}
               {schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}
             </div>
             <div style={{ display: "flex", gap: 10 }}>

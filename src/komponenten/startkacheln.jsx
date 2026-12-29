@@ -27,6 +27,7 @@ import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, au
 import { C } from "../farben.js";
 import { imDienst, einheitAm, schichtmodellWirkungAm } from "../../server/lib/fachpruefung.mjs";
 import { darf, darfKrankMelden } from "../lib/berechtigung.js";
+import { importErlaubt } from "../lib/import-recht.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
 import { n1, zweiterZeiten } from "../lib/format.js";
@@ -157,7 +158,7 @@ export function schnellwege(sitz, akt, gehZu) {
     l.push({ id: "freigeben", titel: "Plan freigeben", sub: "Im Monatsplan an das Team", icon: "kalender", ton: "gruen", weg: () => gehZu("plan") });
   if (ansichtErlaubt(sitz, "req.create"))
     l.push({ id: "tausch", titel: "Dienst tauschen", sub: "Anfrage stellen", icon: "tausch", ton: "blau", weg: () => gehZu("boerse") });
-  if (darf(sitz, "staff.edit") && akt && akt.oeffneImport)
+  if (importErlaubt(sitz) && akt && akt.oeffneImport)
     l.push({ id: "import", titel: "Daten importieren", sub: "Personal aus einer Datei", icon: "export", ton: "gruen", weg: () => akt.oeffneImport() });
   if (ansichtErlaubt(sitz, "SCHICHT_WUNSCH"))
     l.push({ id: "wuensche", titel: "Wunschdienste", sub: "Gern oder lieber nicht", icon: "stern", ton: "orange", weg: () => gehZu("wuensche") });
