@@ -13,17 +13,38 @@ import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { betriebSicht } from "../../sicht.mjs";
 import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
-import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
+import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 export const F8_ERKLAERUNG_NICHT_VERFUEGBAR = "Eine ausformulierte Schichtmodell-Erklärung ist derzeit nicht verfügbar. Es gelten die berechneten Kennzahlen und Zustände.";
 
 const F8_GEMINI_TEXT_MAX = 4000;
+const ZEIT_HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const VERGLEICH_EBENEN = Object.freeze(["legalitaet", "machbarkeit", "robustheit", "wechselbelastung"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 const ebeneAn = (lies) => { try { return typeof lies === "function" && lies() === "an"; } catch { return false; } };
 const zweiEbenenAn = (sch) => !!sch && ebeneAn(sch.prozess) && ebeneAn(sch.laufzeit);
 const runden1 = (x) => Math.round(x * 10) / 10;
+const minuten = (z) => { const [h, mi] = z.split(":").map(Number); return h * 60 + mi; };
+
+function dienstartZeitenUndDauern(dienstarten, zielZahlen) {
+  /** @type {string[]} */
+  const zeiten = [];
+  if (!Array.isArray(dienstarten)) return zeiten;
+  for (const da of dienstarten) {
+    if (!da || typeof da !== "object") continue;
+    const s = typeof da.start === "string" && ZEIT_HHMM.test(da.start) ? da.start : null;
+    const e = typeof da.ende === "string" && ZEIT_HHMM.test(da.ende) ? da.ende : null;
+    if (s && !zeiten.includes(s)) zeiten.push(s);
+    if (e && !zeiten.includes(e)) zeiten.push(e);
+    if (s && e) {
+      let d = minuten(e) - minuten(s);
+      if (d <= 0) d += 1440;
+      if (Number.isFinite(d)) zielZahlen.add(d);
+    }
+  }
+  return zeiten;
+}
 
 /** Sammelt alle endlichen Kennzahlen aus Analyse- und optionalen Vergleichsebenen (für P-10/Zahlenabgleich). */
 function zahlenAusEbenen(ebenen, ziel) {
@@ -209,8 +230,15 @@ export async function schichtmodellErklaeren(o = /** @type {any} */ ({})) {
           const erlaubteZahlen = new Set();
           zahlenAusEbenen(analyse.ebenen, erlaubteZahlen);
           if (vergleich && vergleich.ok) zahlenAusEbenen(vergleich.ebenen, erlaubteZahlen);
+          const erlaubteZeiten = dienstartZeitenUndDauern(sichtBasis.dienstarten, erlaubteZahlen);
           const sperrliste = sperrlisteBilden(m, typeof sitzung.bestand === "string" ? { raum: sitzung.bestand } : {});
-          if (ausgabeZahlenInMenge({ text: t }, erlaubteZahlen, { erlaubteDaten: [stichtag] }) && textPruefen(t, sperrliste).ok) {
+          const pruefText = bekannteAliasPlatzhalterEntfernen(t, {
+            dienstarten: sichtBasis.dienstarten,
+            einheiten: sichtBasis.einheiten,
+          });
+          if (!/[{}]/.test(pruefText)
+            && ausgabeZahlenInMenge({ text: pruefText }, erlaubteZahlen, { erlaubteDaten: [stichtag], erlaubteZeiten })
+            && textPruefen(t, sperrliste).ok) {
             erklaerung = {
               verfuegbar: true,
               quelle: "gemini",

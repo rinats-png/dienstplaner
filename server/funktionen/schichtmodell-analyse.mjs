@@ -3,7 +3,8 @@ import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle } from "../lib/rechte.mjs";
+import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
@@ -15,7 +16,7 @@ import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { F8_ROLLEN, f8ImTarif, schichtmodellAnalyseFuer } from "../lib/schichtmodell-analyse.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { ausgabeZahlenInMenge } from "../lib/intelligence/funktionen/personalansatz-fakten.mjs";
-import { sperrlisteBilden, textPruefen } from "../lib/intelligence/leckpruefung.mjs";
+import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../lib/intelligence/leckpruefung.mjs";
 
 /* ==========================================================================
    SCHICHTMODELL-ANALYSE (54-F8) — deterministische HTTP-Route mit optionalem
@@ -36,8 +37,29 @@ import { sperrlisteBilden, textPruefen } from "../lib/intelligence/leckpruefung.
 const PFAD = "/api/schichtmodell-analyse";
 const RUMPF_MAX = 1024;
 const KI_TEXT_MAX = 4000;
+const ZEIT_HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const F8_ROLLEN_SET = new Set(F8_ROLLEN);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const minuten = (z) => { const [h, mi] = z.split(":").map(Number); return h * 60 + mi; };
+
+function dienstartZeitenUndDauern(dienstarten, zielZahlen) {
+  /** @type {string[]} */
+  const zeiten = [];
+  if (!Array.isArray(dienstarten)) return zeiten;
+  for (const da of dienstarten) {
+    if (!da || typeof da !== "object") continue;
+    const s = typeof da.start === "string" && ZEIT_HHMM.test(da.start) ? da.start : null;
+    const e = typeof da.ende === "string" && ZEIT_HHMM.test(da.ende) ? da.ende : null;
+    if (s && !zeiten.includes(s)) zeiten.push(s);
+    if (e && !zeiten.includes(e)) zeiten.push(e);
+    if (s && e) {
+      let d = minuten(e) - minuten(s);
+      if (d <= 0) d += 1440;
+      if (Number.isFinite(d)) zielZahlen.add(d);
+    }
+  }
+  return zeiten;
+}
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 /** @param {any} d @param {number} [status] @param {Record<string, string>} [extraKopf] */
@@ -104,7 +126,7 @@ function ebenenZahlenMenge(ebenen) {
   return werte;
 }
 
-async function f8ErklaerungHolen(dispatcher, sitzung, mandant, raum, ergebnis) {
+async function f8ErklaerungHolen(dispatcher, sitzung, bestand, mandant, raum, ergebnis) {
   if (!dispatcher) return null;
   try {
     const erg = await dispatcher.ausfuehren({
@@ -125,7 +147,24 @@ async function f8ErklaerungHolen(dispatcher, sitzung, mandant, raum, ergebnis) {
     if (!text || [...text].length > KI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return null;
     }
-    if (!ausgabeZahlenInMenge({ text }, ebenenZahlenMenge(ergebnis.ebenen), { erlaubteDaten: [ergebnis.stichtag] })) {
+    let sichtBasis = null;
+    try {
+      const idx = betriebIndexAusSitzung(sitzung, bestand);
+      if (idx !== null) {
+        const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
+        const cand = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
+        if (cand && typeof cand === "object" && !Array.isArray(cand)) sichtBasis = cand;
+      }
+    } catch {
+      sichtBasis = null;
+    }
+    const erlaubteZahlen = ebenenZahlenMenge(ergebnis.ebenen);
+    const erlaubteZeiten = sichtBasis ? dienstartZeitenUndDauern(sichtBasis.dienstarten, erlaubteZahlen) : [];
+    const pruefText = sichtBasis
+      ? bekannteAliasPlatzhalterEntfernen(text, { dienstarten: sichtBasis.dienstarten, einheiten: sichtBasis.einheiten })
+      : text;
+    if (/[{}]/.test(pruefText)) return null;
+    if (!ausgabeZahlenInMenge({ text: pruefText }, erlaubteZahlen, { erlaubteDaten: [ergebnis.stichtag], erlaubteZeiten })) {
       return null;
     }
     if (!textPruefen(text, sperrlisteBilden(mandant, { raum })).ok) return null;
@@ -230,7 +269,7 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
       return antwort({ fehler: "Die Schichtmodell-Analyse konnte nicht berechnet werden." }, 400);
     }
     const dispatcher = waehleDispatcher(optionen, mandant);
-    const erklaerung = await f8ErklaerungHolen(dispatcher, sitzung, mandant, s.bestand, ergebnis);
+    const erklaerung = await f8ErklaerungHolen(dispatcher, sitzung, bestand, mandant, s.bestand, ergebnis);
     if (erklaerung) {
       const nachTor = await sitzungsRaumTor(store(), s);
       if (nachTor) return nachTor;

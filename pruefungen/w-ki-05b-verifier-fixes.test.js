@@ -31,7 +31,7 @@ import { rechenkernGegenrechnungErzeugen } from "../server/lib/intelligence/funk
 import { leitstandKennzahlenGeprueft, leitstandFaktenquelle, leitstandMitDispatcher } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
 import { ausgabeZahlenInMenge, personalansatzFaktenquelle, personalansatzMitDispatcher } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
 import { bekannteAliasPlatzhalterEntfernen } from "../server/lib/intelligence/leckpruefung.mjs";
-import { schichtmodellFaktenquelle } from "../server/lib/intelligence/funktionen/schichtmodell-fakten.mjs";
+import { schichtmodellFaktenquelle, schichtmodellErklaeren } from "../server/lib/intelligence/funktionen/schichtmodell-fakten.mjs";
 import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F5_UEBERSETZUNG_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { personalansatzGegenrechnung } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
 import { gutachtenGegenrechnung, gutachtenFaktenquelle, begutachten } from "../server/lib/intelligence/funktionen/gutachten.mjs";
@@ -1318,6 +1318,65 @@ describe("9. Live-Gemini-Verifier-Fixes (54-F13, F4, F12, F6, F8, F10, F14, F16,
         rohMandant: mandantMitObj,
       });
       expect(rF13.zusammenfassung, `F13 ${badF13}`).toBeNull();
+    }
+  });
+
+  it("12. PR #940 Pinpoint-Fixes (54-F12 FUNKTIONSWORT für/fuer & 54-F8 schichtmodellErklaeren Dienstart-Zeiten/Dauer/Platzhalter)", async () => {
+    // Fix 1 (54-F12): exaktes TAP[3]-Muster mit „für“/„fuer“ passiert; nackte Einheitenzahl & fremde Einheit bleiben P-02
+    const f12Paket = {
+      schemaVersion: "1.0",
+      funktion: "F12",
+      versionen: liveVersionen,
+      zeitraum: ZR_DEZ,
+      fakten: [
+        { id: "f.0", feld: "kennzahl.wert", ref: "konto_negativ", art: "zahl", wert: 3 },
+        { id: "f.1", feld: "kennzahl.wert", ref: "tausch_offen", art: "zahl", wert: 1 },
+        { id: "f.2", feld: "ruhezeit.ist", art: "zahl", wert: 660, einheit: "min" },
+      ],
+    };
+    expect(ausgabePruefen({
+      ausgabe: { text: "Im Zeitraum von 2026-12-01 bis 2026-12-31 ist kennzahl.wert: 3 für konto_negativ und kennzahl.wert: 1 für tausch_offen." },
+      paket: f12Paket,
+      sperrliste: liveSperr,
+    })).toMatchObject({ ok: true });
+    expect(ausgabePruefen({
+      ausgabe: { text: "Im Zeitraum von 2026-12-01 bis 2026-12-31 ist kennzahl.wert: 3 fuer konto_negativ und kennzahl.wert: 1 fuer tausch_offen." },
+      paket: f12Paket,
+      sperrliste: liveSperr,
+    })).toMatchObject({ ok: true });
+    for (const badF12 of ["Alter 660 für Test.", "3 Euro für Test."]) {
+      const r = ausgabePruefen({ ausgabe: { text: badF12 }, paket: f12Paket, sperrliste: liveSperr });
+      expect(r.ok, badF12).toBe(false);
+      expect(r.codes, badF12).toContain("P-02");
+    }
+
+    // Fix 2 (54-F8): exaktes TAP[5]-Muster (Dienstart-Zeiten, 480 min Dauer, gültiger {{dienst:...}}-Platzhalter) -> verfuegbar: true
+    const f8TextOk = "Für {{dienst:F930}} gilt: dienstart.beginn betraegt 22:00, 14:00, 09:30, 06:00. dienstart.dauer betraegt 480 min. dienstart.ende betraegt 06:00, 22:00, 17:30, 14:00.";
+    const f8Ok = await schichtmodellErklaeren({
+      sitzung: liveSitzung,
+      m: alphaLive,
+      stichtag: TAG,
+      dispatcher: f13Dispatcher(f8TextOk),
+    });
+    expect(f8Ok.ok).toBe(true);
+    expect(f8Ok.erklaerung).toMatchObject({ verfuegbar: true, quelle: "gemini", text: f8TextOk });
+
+    // Fix 2 (54-F8) negativ: unbelegte Zeit, unbelegte Dauer, gefälschter/angrenzender/Personen-Platzhalter -> verfuegbar: false
+    for (const badF8 of [
+      "dienstart.beginn betraegt 11:15.",
+      "dienstart.dauer betraegt 540 min.",
+      "Für {{dienst:FAKE}} gilt: dienstart.dauer betraegt 480 min.",
+      "Für 10{{dienst:F}}0 gilt: dienstart.dauer betraegt 480 min.",
+      "Für {{person:m1}} gilt: dienstart.dauer betraegt 480 min.",
+    ]) {
+      const f8Bad = await schichtmodellErklaeren({
+        sitzung: liveSitzung,
+        m: alphaLive,
+        stichtag: TAG,
+        dispatcher: f13Dispatcher(badF8),
+      });
+      expect(f8Bad.ok, badF8).toBe(true);
+      expect(f8Bad.erklaerung.verfuegbar, badF8).toBe(false);
     }
   });
 });
