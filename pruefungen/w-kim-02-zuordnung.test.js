@@ -19,14 +19,27 @@
      mit konfigurierbarem `euroJeUsd` und kostenbelegten Lösungsvorschlägen
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MIKRO_JE_EURO } from "../server/lib/intelligence/credits-vorgaben.mjs";
 import { betriebSchluessel } from "../server/lib/intelligence/gateway/limits.mjs";
+import { SCHLUESSEL_NAMEN } from "../server/lib/intelligence/gateway/schluessel.mjs";
+import { laufenderKiDispatcher } from "../server/lib/intelligence/hilfe/gateway.mjs";
+import { GEMINI_ENV_NAMEN } from "../server/lib/intelligence/transport/gemini-status.mjs";
+import { getStore } from "../server/lib/ablage.mjs";
+import { bestandSchreiben } from "../server/lib/bestand.mjs";
 import {
+  betrieb as musterBetrieb,
+  SCHLUESSEL as FIXTURE_ALIAS_KEY,
+  MAC_LAUFZEIT as MAC_HEX,
+} from "./intelligence-gateway-fixture.mjs";
+import {
+  ermittleKategorie,
   zuordnungErstellen,
   darfKostenpflichtigAufrufen,
   betriebHashFuer,
@@ -739,5 +752,131 @@ describe("wirtschaftlichkeit.mjs — §-10-P1-Analyzer", () => {
     expect(rowsZero).toHaveLength(1);
     expect(rowsZero[0].creditsVerbraucht).toBe(0);
     expect(rowsZero[0].kalkulierteKostenEuro).toBe(0);
+  });
+});
+
+describe("W-ACC-KIM-12: Kategorie-Parität in hilfe/gateway.mjs über ermittleKategorie", () => {
+  const SYNTH_KEY = ["dummy", "test", "wkim02", "kat", "0".repeat(16)].join("-");
+  const ALIAS_HEX = Buffer.from(FIXTURE_ALIAS_KEY).toString("hex");
+  const KI_MODUS_ENV = "CENTRIC" + "_KI_MODUS";
+  const NOTSCHALTER_ENV = "CENTRIC" + "_KI_NOTSCHALTER";
+  const HILFE_ENV = "CENTRIC_HILFE_ASSISTENT";
+  let tempDir = null;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T10:00:00.000Z") }); // zeit-ok: feste Uhr (fake timers, nur Date) für deterministische Gateway-Prüfung
+    tempDir = await mkdtemp(path.join(tmpdir(), "centric-wkim02-kat-"));
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });
+      tempDir = null;
+    }
+  });
+
+  it("übernimmt alle Kategorien (test, pilot, demo, entwicklung, kunde) aus ermittleKategorie in hilfe/gateway.mjs", async () => {
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify({
+      candidates: [{
+        content: { parts: [{ text: JSON.stringify({ text: "Planbild geprüft." }) }] },
+        finishReason: "STOP",
+      }],
+      usageMetadata: { promptTokenCount: 60, candidatesTokenCount: 15 },
+    }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchFn);
+
+    const env = {
+      CENTRIC_DATEN: tempDir,
+      CENTRIC_ABLAGE: "dateien",
+      [GEMINI_ENV_NAMEN.liveSchalter]: "ja",
+      [GEMINI_ENV_NAMEN.schluessel]: SYNTH_KEY,
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.basisUrl]: "",
+      [GEMINI_ENV_NAMEN.projekt]: "centric-prod-wkim02-synth",
+      [GEMINI_ENV_NAMEN.region]: "europe-west3",
+      [GEMINI_ENV_NAMEN.avvDatum]: "2026-12-20",
+      [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "120",
+      [GEMINI_ENV_NAMEN.eurJeUsd]: "1.0",
+      [SCHLUESSEL_NAMEN.alias]: ALIAS_HEX,
+      [SCHLUESSEL_NAMEN.mac]: MAC_HEX,
+      [SCHLUESSEL_NAMEN.macVorher]: "",
+      [KI_MODUS_ENV]: "an",
+      [NOTSCHALTER_ENV]: "",
+      [HILFE_ENV]: "an",
+    };
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+
+    const stempel = { am: "2026-12-01T08:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" };
+    const baueGatewayMandant = (id, extra) => {
+      const m = musterBetrieb(id, `Betrieb ${id}`);
+      m.preisversion = "2026-12-19";
+      m.einstellungen = {
+        kiSteuerung: {
+          betrieb: { an: true, ...stempel },
+          betriebsratFrage: { antwort: "nein", ...stempel },
+          funktionen: { F1: { an: true, ...stempel } },
+        },
+      };
+      m.preisgestaltung = {
+        intelligence: {
+          tarif: "intelligence",
+          ab: "2026-12",
+          zustimmung: ZU("2026-12-01"),
+        },
+      };
+      return { ...m, ...extra };
+    };
+
+    const testfaelle = [
+      { id: "m-test-1", extra: { istTest: true }, erwartet: "test" },
+      { id: "m-test-2", extra: { testbetrieb: true }, erwartet: "test" },
+      { id: "m-pilot-1", extra: { istPilot: true }, erwartet: "pilot" },
+      { id: "m-pilot-2", extra: { pilotbetrieb: true }, erwartet: "pilot" },
+      { id: "m-demo-1", extra: { istDemo: true }, erwartet: "demo" },
+      { id: "m-demo-2", extra: { demobetrieb: true }, erwartet: "demo" },
+      { id: "m-entw-1", extra: { istEntwicklung: true }, erwartet: "entwicklung" },
+      { id: "m-entw-2", extra: { entwicklungsbetrieb: true }, erwartet: "entwicklung" },
+      { id: "m-kat-demo", extra: { kategorie: "demo" }, erwartet: "demo" },
+      { id: "m-kunde-1", extra: {}, erwartet: "kunde" },
+    ];
+
+    const mandanten = testfaelle.map((f) => baueGatewayMandant(f.id, f.extra));
+    for (let i = 0; i < testfaelle.length; i += 1) {
+      expect(ermittleKategorie(mandanten[i])).toBe(testfaelle[i].erwartet);
+    }
+
+    const store = getStore({ name: "centric", consistency: "strong" });
+    await bestandSchreiben(store, "raum-kat", { version: 9, mandanten }, { durch: "Test" });
+
+    const dispatcher = laufenderKiDispatcher();
+    expect(dispatcher).not.toBeNull();
+
+    for (let i = 0; i < mandanten.length; i += 1) {
+      const m = mandanten[i];
+      const erg = await dispatcher.ausfuehren({
+        funktion: "F1",
+        sitzung: { bestand: "raum-kat", betrieb: i, mandantId: m.id, rolle: "leitung", person: "l1" },
+        anfrage: { eingabe: { zeitraum: { von: "2026-12-01", bis: "2026-12-07" } } },
+      });
+      expect(erg.ok, `${m.id}: ${erg.grund}`).toBe(true);
+    }
+
+    const laufStore = getStore({ name: "centric-ki-lauf", consistency: "strong" });
+    const blobs = (await laufStore.list({ prefix: "ki:kosten:ev:2026-12:" })).blobs || [];
+    const katNachMandant = new Map();
+    for (const b of blobs) {
+      const ev = await laufStore.get(b.key, { type: "json" });
+      if (ev && ev.mandantId) katNachMandant.set(ev.mandantId, ev.kategorie);
+    }
+
+    for (let i = 0; i < testfaelle.length; i += 1) {
+      const f = testfaelle[i];
+      expect(katNachMandant.get(f.id), f.id).toBe(ermittleKategorie(mandanten[i]));
+      expect(katNachMandant.get(f.id), f.id).toBe(f.erwartet);
+    }
   });
 });

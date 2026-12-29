@@ -44,6 +44,7 @@ import { GatewayFehler } from "../gateway/codes.mjs";
 import { modusAusUmgebung } from "../gateway/schalter.mjs";
 import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../gateway/schluessel.mjs";
 import { erzeugeZaehlerSpeicher } from "../gateway/zaehlerspeicher.mjs";
+import { ermittleKategorie } from "../monitoring/kunden-zuordnung.mjs";
 import { erzeugeVerbrauchSpeicher } from "../monitoring/verbrauch-speicher.mjs";
 import { STARTSTUFE, startstufe } from "../gateway/router.mjs";
 import { GEMINI_ENV_NAMEN, GEMINI_FUNKTIONS_KATALOG_19 } from "../transport/gemini-status.mjs";
@@ -453,7 +454,7 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
     ? mandant.preisversion
     : aktivePreisversionId();
   const vertragId = typeof mandant.vertragId === "string" && mandant.vertragId ? mandant.vertragId : null;
-  const kategorie = mandant.pilot === true ? "pilot" : "kunde";
+  const kategorie = ermittleKategorie(mandant);
   eintrag.kontext.set(betriebKey, {
     tarif,
     zusatzpakete,
