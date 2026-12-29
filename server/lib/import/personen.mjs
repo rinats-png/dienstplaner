@@ -370,10 +370,17 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
         const xn = vergleich(x.personalnummer);
         return xn !== nrNorm && !(nrSchl && nummerSchluessel(xn) === nrSchl) && (hatZiffer(werte.personalnummer) || hatZiffer(xn));
       });
-      if (genau.length === 1) dublette = { art: "personalnummer", personId: String(genau[0].id) };
-      else if (genau.length > 1) dublette = { art: "personalnummer-mehrdeutig", personIds: genau.map((x) => String(x.id)) };
-      else if (aehnlich.length) dublette = { art: "personalnummer-aehnlich", personId: String(aehnlich[0].id), personIds: aehnlich.map((x) => String(x.id)) };
-      else if (ocr.length) {
+      if (genau.length === 1) {
+        dublette = { art: "personalnummer", personId: String(genau[0].id) };
+        if (nameNorm && namensSchluessel(genau[0].nachname, genau[0].vorname) !== nameNorm) {
+          nummerKonflikt = true;
+          hinweise.push("Personalnummer passt zu einem Bestandseintrag mit abweichendem Namen — bitte vor einer Aktualisierung sorgfältig prüfen.");
+        }
+      } else if (genau.length > 1) dublette = { art: "personalnummer-mehrdeutig", personIds: genau.map((x) => String(x.id)) };
+      else if (aehnlich.length) {
+        dublette = { art: "personalnummer-aehnlich", personId: String(aehnlich[0].id), personIds: aehnlich.map((x) => String(x.id)) };
+        hinweise.push("Personalnummer ähnelt einer vorhandenen Nummer (Trennzeichen oder führende Nullen) — bitte klären.");
+      } else if (ocr.length) {
         dublette = { art: "personalnummer-ocr", personIds: ocr.map((x) => String(x.id)) };
         hinweise.push("Personalnummer ähnelt einer vorhandenen Nummer (mögliche Verwechslung O/0 oder I/1) — bitte klären.");
       }
@@ -430,6 +437,9 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
       d.dublette = { art: "personalnummer-ocr", datensatz: ocrInD[0] };
       d.hinweise.push("Personalnummer ähnelt einer anderen Nummer in der Datei (mögliche Verwechslung O/0 oder I/1) — bitte klären.");
       d.erlaubt = ["ueberspringen", "klaeren"]; d.vorgabe = "klaeren";
+    } else if (ocrInD.length && d.dublette && d.dublette.art === "personalnummer") {
+      d.hinweise.push("Eine weitere Zeile in der Datei enthält eine ähnliche Personalnummer (mögliche Verwechslung O/0 oder I/1) — bitte klären.");
+      d.vorgabe = "klaeren";
     } else if (gleicherName.length && !d.dublette) {
       d.dublette = { art: "name-datei", datensatz: gleicherName[0] };
       d.erlaubt = ["neu", "ueberspringen", "klaeren"]; d.vorgabe = "klaeren";

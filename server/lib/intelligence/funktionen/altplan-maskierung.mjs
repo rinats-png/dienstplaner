@@ -91,13 +91,14 @@ const gleicheSchluessel = (o, erlaubt, pflicht) => {
  */
 export function f7aPaketPruefen(text) {
   try {
-    if (typeof text !== "string" || text.length < 2 || text.length > F7A_MASKIERUNG_GRENZEN.paketBytes) return false;
+    if (typeof text !== "string" || text.length < 2 || new TextEncoder().encode(text).length > F7A_MASKIERUNG_GRENZEN.paketBytes) return false;
     const p = JSON.parse(text);
     if (!p || typeof p !== "object" || Array.isArray(p) || !gleicheSchluessel(p, PAKET_SCHLUESSEL, PAKET_SCHLUESSEL)) return false;
     if (p.schemaVersion !== F7A_MASKIERUNG_VERSION || p.funktion !== "F7A") return false;
     if (!["liste", "matrix", "unbekannt"].includes(p.aufbau)) return false;
     if (!Array.isArray(p.spalten) || p.spalten.length < 1 || p.spalten.length > F7A_MASKIERUNG_GRENZEN.spalten) return false;
     let letzter = -1;
+    const geseheneKoepfe = new Set();
     for (const s of p.spalten) {
       if (!s || typeof s !== "object" || Array.isArray(s) || !gleicheSchluessel(s, SPALTEN_SCHLUESSEL, ["art", "index", "personenSpalte", "ueberschrift"])) return false;
       if (!Number.isInteger(s.index) || s.index <= letzter || s.index >= F7A_MASKIERUNG_GRENZEN.spalten) return false;
@@ -108,15 +109,19 @@ export function f7aPaketPruefen(text) {
         if (!m || Number(m[1]) !== s.index + 1 || s.personenSpalte) return false;
       } else if (s.art === "tagesspalte") {
         if (!TAGESSPALTE_MUSTER.test(s.ueberschrift) || s.personenSpalte || p.aufbau !== "matrix") return false;
+        if (geseheneKoepfe.has(`t:${s.ueberschrift}`)) return false;
+        geseheneKoepfe.add(`t:${s.ueberschrift}`);
       } else if (s.art === "feldname") {
         if (!ERLAUBTE_FELDNAMEN.has(s.ueberschrift) || p.aufbau === "unbekannt") return false;
         const feld = SYN_ZU_FELD.get(s.ueberschrift.charAt(0).toLowerCase() + s.ueberschrift.slice(1));
         if (s.personenSpalte !== PERSONENFELDER.includes(feld)) return false;
+        if (geseheneKoepfe.has(`f:${s.ueberschrift}`)) return false;
+        geseheneKoepfe.add(`f:${s.ueberschrift}`);
       } else return false;
       if (s.proben !== undefined) {
         if (!Array.isArray(s.proben) || s.proben.length > F7A_MASKIERUNG_GRENZEN.proben) return false;
         if (s.personenSpalte || s.art === "platzhalter") { if (s.proben.length) return false; }
-        if (!s.proben.every((x) => typeof x === "string" && PROBE_MUSTER.test(x))) return false;
+        if (!s.proben.every((x) => typeof x === "string" && x.trim().length > 0 && PROBE_MUSTER.test(x))) return false;
       }
     }
     return true;
