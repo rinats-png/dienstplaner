@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WAVE 9 / W9-A2 (PB-35) — Fail-safe Hardening für null-/Leer-Pfade &
+   PB-35 — Fail-safe Hardening für null-/Leer-Pfade &
    regionale Konfigurierbarkeit (AVR Diakonie / PeBeM / Abrechnungsdaten)
    ========================================================================== */
 import { describe, expect, it } from "vitest";
@@ -31,7 +31,7 @@ import { UNBESTIMMT_WERT_LABEL } from "../server/lib/tarifvorlagen.mjs";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HEUTE = "2026-12-29";
 
-describe("W9-A2 PB-35: Fail-safe-Absicherung gegen stille null-/0-Umwandlung", () => {
+describe("PB-35: Fail-safe-Absicherung gegen stille null-/0-Umwandlung", () => {
   it("lässt REGELREGISTER_WIRKSAM und REGELREGISTER_WIRKSAM_STANDARD strikt false", () => {
     expect(REGELREGISTER_WIRKSAM).toBe(false);
     expect(REGELREGISTER_WIRKSAM_STANDARD).toBe(false);
@@ -80,8 +80,8 @@ describe("W9-A2 PB-35: Fail-safe-Absicherung gegen stille null-/0-Umwandlung", (
       qualifikationen: [],
     };
     const m = {
-      id: "m-w9-a2",
-      name: "Testbetrieb W9-A2",
+      id: "m-pb35-null",
+      name: "Testbetrieb PB-35",
       branche: "pflege",
       personen: [p1],
       einheiten: [{ id: "e1", name: "Bereich 1" }],

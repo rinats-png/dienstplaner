@@ -1,12 +1,12 @@
 /* ==========================================================================
-   WAVE 9 / W9-A2e — Fail-closed gegen stille null-/leer-/NaN-zu-0-Umwandlung
+   Lohnkorrektur & Lohn-Layouts — Fail-closed gegen stille null-/leer-/NaN-zu-0-Umwandlung
    in server/lib/monatsabschluss.mjs (Korrekturrevision) & src/lib/lohn-layouts.js
    ========================================================================== */
 import { describe, expect, it, vi } from "vitest";
 import { korrekturZeilen } from "../server/lib/monatsabschluss.mjs";
 
 const m = {
-  id: "m-w9-a2e",
+  id: "m-lohn-null",
   personen: [{ id: "p1", personalnummer: "1001", nachname: "Test", vorname: "Anna" }],
   istEingefroren: {},
 };
@@ -14,7 +14,7 @@ const MON = "2026-10";
 const NEU_OK = [{ personalnummer: "1001", nachname: "Test", vorname: "Anna", lohnart: "1000", bezeichnung: "Grund", stunden: 10, monat: MON }];
 const BASIS_OK = { revision: 1, bez: { 1000: "Grund" }, zeilen: [["1001", "1000", 10]] };
 
-describe("W9-A2e: Kein stilles null/leer/NaN -> 0 in Lohnkorrektur und Lohn-Layouts", () => {
+describe("Lohnkorrektur und Lohn-Layouts: Kein stilles null/leer/NaN -> 0", () => {
   it("weist beschädigte Stundenzahlen in korrekturZeilen (differenz & storno) fail-closed ab", () => {
     for (const form of ["differenz", "storno"]) {
       for (const bad of [null, undefined, "", " ", false, true, Number.NaN, Number.POSITIVE_INFINITY]) {

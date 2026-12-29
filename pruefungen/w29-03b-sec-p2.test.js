@@ -404,7 +404,7 @@ describe("W29-03B / W29-19 Security-Hardening", () => {
       expect((await hilfeStatus.json()).modell).toBe(false);
 
       const store = getStore({ name: "centric", consistency: "strong" });
-      const raumKaputt = "w29-03b-mb-kaputt";
+      const raumKaputt = "sec-p2-mb-kaputt";
       await store.set(`bestand:${raumKaputt}`, "{kein-gueltiges-json");
       const { token: tokKaputt } = await sitzungAnlegen({
         rolle: "leitung",

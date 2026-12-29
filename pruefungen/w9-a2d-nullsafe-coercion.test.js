@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WAVE 9 / W9-A2d — Schutz gegen stille null-/""-/false-zu-0-Umwandlung
+   PB-35 — Schutz gegen stille null-/""-/false-zu-0-Umwandlung
    in PPP-RL (src/ppprl.js) und Zeitnachweis (src/lib/zeitnachweis.js)
    ========================================================================== */
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { REGELREGISTER_WIRKSAM } from "../server/lib/regelregister.mjs";
 
 const DATUM = "2026-09-09";
 
-describe("W9-A2d: Kein stilles null/leer -> 0 in PPP-RL und Zeitnachweis", () => {
+describe("PB-35: Kein stilles null/leer -> 0 in PPP-RL und Zeitnachweis", () => {
   it("lässt REGELREGISTER_WIRKSAM strikt false", () => {
     expect(REGELREGISTER_WIRKSAM).toBe(false);
   });
@@ -74,7 +74,7 @@ describe("W9-A2d: Kein stilles null/leer -> 0 in PPP-RL und Zeitnachweis", () =>
       zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
     };
     const basis = {
-      id: "m-w9-a2d",
+      id: "m-ppprl-null",
       name: "Testbetrieb",
       personen: [p1],
       einheiten: [{ id: "e1", name: "Bereich 1" }],
