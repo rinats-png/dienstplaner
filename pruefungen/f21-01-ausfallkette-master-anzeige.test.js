@@ -79,6 +79,8 @@ describe("Server: GET /api/bestand meldet den Master nur an Leitung und Planung"
   const LIMIT = 180000;
   /** Frisch importieren: AUSFALLKETTE_AN wird beim Laden des Moduls festgelegt. */
   async function lauf(wert, pruefe) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-29T09:00:00Z"));
     vi.resetModules();
     if (wert === undefined) delete process.env[MASTER]; else process.env[MASTER] = wert;
     const { aufbauen } = await import("./hilfen/szenario.mjs");
@@ -86,7 +88,10 @@ describe("Server: GET /api/bestand meldet den Master nur an Leitung und Planung"
     try {
       const ausfall = await import("../server/lib/ausfallkette.mjs");
       await pruefe(Z, ausfall.AUSFALLKETTE_AN);
-    } finally { await Z.abbauen(); }
+    } finally {
+      await Z.abbauen();
+      vi.useRealTimers();
+    }
   }
   const lies = async (Z, rolle, name) => {
     const x = await Z.arbeitsbereich(name, { rolle });
