@@ -1311,22 +1311,27 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const dienstarten = Array.isArray(mandant && mandant.dienstarten) ? mandant.dienstarten.filter(istObjekt) : [];
 
   /** @type {Map<string, Set<string>>} */
+  const personalnummerIndex = new Map();
+  /** @type {Map<string, Set<string>>} */
   const personenIndex = new Map();
-  const registrierePerson = (schluessel, id) => {
+  const registriereInIndex = (index, schluessel, id) => {
     const k = normText(schluessel);
     if (!k) return;
-    let s = personenIndex.get(k);
-    if (!s) { s = new Set(); personenIndex.set(k, s); }
+    let s = index.get(k);
+    if (!s) { s = new Set(); index.set(k, s); }
     s.add(String(id));
   };
   for (const p of personen) {
     if (p.id === undefined || p.id === null) continue;
     const id = String(p.id);
-    registrierePerson(id, id);
+    if (p.personalnummer !== undefined && p.personalnummer !== null) {
+      registriereInIndex(personalnummerIndex, p.personalnummer, id);
+    }
+    registriereInIndex(personenIndex, id, id);
     if (p.vorname || p.nachname) {
-      registrierePerson(`${p.vorname || ""} ${p.nachname || ""}`, id);
-      registrierePerson(`${p.nachname || ""}, ${p.vorname || ""}`, id);
-      registrierePerson(`${p.nachname || ""} ${p.vorname || ""}`, id);
+      registriereInIndex(personenIndex, `${p.vorname || ""} ${p.nachname || ""}`, id);
+      registriereInIndex(personenIndex, `${p.nachname || ""}, ${p.vorname || ""}`, id);
+      registriereInIndex(personenIndex, `${p.nachname || ""} ${p.vorname || ""}`, id);
     }
   }
 
@@ -1422,7 +1427,10 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       });
       continue;
     }
-    const treffer = personenIndex.get(normText(pRoh));
+    const pNorm = normText(pRoh);
+    const pnrTreffer = personalnummerIndex.get(pNorm);
+    const treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(pNorm);
+    const viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
     if (!treffer || treffer.size === 0) {
       unbekanntePersonen.push(pRoh);
       merkeRef({
@@ -1459,7 +1467,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       spalte: 1,
       bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
       erkannteRolle: "person",
-      zuordnungsgrund: "person_eindeutig",
+      zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : "person_eindeutig",
       status: ZELLEN_STATUS.ZUGEORDNET,
     });
     for (const sp of spaltenDaten) {

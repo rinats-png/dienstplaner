@@ -805,4 +805,29 @@ describe("ALT-03: Misch-PDFs, Farbhinweise, PSM-Retry, Randabschnitt & Quellrefe
     });
     expect(JSON.stringify(verarb.quellreferenzen)).not.toContain("Anna");
   });
+
+  it("ordnet personalnummer in Spalte 0 vorrangig zu und weist doppelte personalnummer fail-closed ab (ALT-08 #3)", () => {
+    const mandantPnr = {
+      personen: [
+        { id: "p-alt", personalnummer: "PN-100", vorname: "Anna", nachname: "Doppelt" },
+        { id: "PN-100", personalnummer: "PN-200", vorname: "Anna", nachname: "Doppelt" },
+        { id: "p-dup1", personalnummer: "PN-999", vorname: "Clara", nachname: "Eins" },
+        { id: "p-dup2", personalnummer: "PN-999", vorname: "Dora", nachname: "Zwei" },
+      ],
+      dienstarten: MANDANT.dienstarten,
+    };
+    const tab = erkenneTabellenStruktur("Personalnummer\t2027-01-01\t2027-01-02\n  pn-100  \tF\tS\nPN-999\tF\tS\n");
+    const entwurf = zuordnenDienstplanEntwurf(tab, mandantPnr, { monat: "2027-01" });
+    expect(entwurf.unbekanntePersonen).toEqual([]);
+    expect(entwurf.mehrdeutigePersonen).toEqual(["PN-999"]);
+    expect(entwurf.zuordnungen).toHaveLength(2);
+    expect(entwurf.zuordnungen[0]).toMatchObject({ personId: "p-alt", datum: "2027-01-01", dienstId: "F" });
+    expect(entwurf.zuordnungen[1]).toMatchObject({ personId: "p-alt", datum: "2027-01-02", dienstId: "S" });
+    expect(entwurf.quellreferenzen.find((r) => r.zeile === 2 && r.spalte === 1)).toMatchObject({
+      erkannteRolle: "person",
+      zuordnungsgrund: "personalnummer_eindeutig",
+      status: ZELLEN_STATUS.ZUGEORDNET,
+    });
+    expect(JSON.stringify(entwurf.quellreferenzen)).not.toMatch(/PN-100|PN-999/);
+  });
 });
