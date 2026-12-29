@@ -261,7 +261,7 @@ keinen Weg über das Netz, keinen zweiten Betreiberzugang „für den Notfall“
   Zeile 2) und beides per Pipe an das Werkzeug mit `--ja --fall W-…` und `CENTRIC_BETREIBER_WR4_FREIGABE=1` übergeben
   (nie als Argument), Server starten, das neue Geheimnis in der App eintragen und mit dem ersten Code bestätigen.
   **Fail-Closed-Regel (WR-4):** Ohne aktivierten Schalter und ohne vorab hinterlegte, aktive zweite Vertrauensperson
-  (Vertrauensperson benannt; technische Freigabe und Einrichtung stehen noch aus) bricht das Werkzeug ab; es gibt keinen Mastercode, keinen E-Mail-only-Reset
+  (Vertrauensperson benannt, vormals BE-06; technische Freigabe und Einrichtung stehen noch aus) bricht das Werkzeug ab; es gibt keinen Mastercode, keinen E-Mail-only-Reset
   und keinen Ein-Personen-Rückweg. Alle Sitzungen des Codes enden; neue Wiederherstellungscodes erscheinen bei der
   Bestätigung. Die Anwendung ist während der Rücksetzung kurz nicht erreichbar.
   Fehlt auch der Betreibercode selbst, gilt der Ablauf der Zugangserneuerung (E-8), nicht dieser Weg.
