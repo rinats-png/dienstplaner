@@ -63,14 +63,14 @@ export function Anmeldung({ db, onLogin }) {
   return (
     <div className="sw-root">
       <div style={{display:"none"}}><i /><i /><i /><i /></div>
-      <main aria-label="Anmeldung und Rollenwahl" style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "5vh 20px" }}>
+      <main aria-label="Anmeldung und Rollenwahl" style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "4vh 20px" }}>
         <div style={{ width: "100%", maxWidth: 860 }}>
-          <div style={{ textAlign: "center", marginBottom: 36 }}>
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: 22 }}>
-              <Logo size={86} />
+          <div style={{ textAlign: "center", marginBottom: 22 }}>
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
+              <Logo size={64} />
             </div>
-            <h1 style={{ fontSize: 42, fontWeight: 800, letterSpacing: "-.03em", margin: 0 }}>CENTRIC</h1>
-            <p style={{ fontSize: 16, color: C.dim, margin: "12px 0 0" }}>
+            <h1 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-.03em", margin: 0 }}>CENTRIC</h1>
+            <p style={{ fontSize: 15, color: C.dim, margin: "8px 0 0" }}>
               Dienstplanung für den durchgehenden Schichtbetrieb
             </p>
           </div>
@@ -100,7 +100,7 @@ export function Anmeldung({ db, onLogin }) {
             </div>
           </div>
 
-          <Card hover style={{ padding: 26, marginBottom: 18, cursor: "pointer" }}
+          <Card hover style={{ padding: 20, marginBottom: 14, cursor: "pointer" }}
             {...klickbar(() => onLogin({ rolle: "betreiber" }))}>
             <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
               <div aria-hidden="true" style={{ width: 46, height: 46, borderRadius: "var(--v4-r-mittel)", background: C.accent, color: C.aufAkzent,
@@ -115,8 +115,8 @@ export function Anmeldung({ db, onLogin }) {
             </div>
           </Card>
 
-          <Card style={{ padding: 26 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 18 }}>
+          <Card style={{ padding: 20 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
               <div style={{ fontSize: 15.5, fontWeight: 600 }}>Sicht einer Rolle im Betrieb</div>
               <Sel aria-label="Betrieb auswählen" value={m.id} onChange={(e) => setMid(e.target.value)} style={{ width: "min(280px, 100%)", maxWidth: "100%" }}>
                 {betriebe.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}

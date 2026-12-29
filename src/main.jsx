@@ -59,7 +59,7 @@ const ROLLENTEXT = {
    wie in der Anwendung; nur text und dim liegen darauf) und die Markenzeile. Die Klassen
    der Anwendung sind hier noch nicht geladen — alles läuft über Inline-Werte und C. */
 const SEITE = { minHeight: "100vh", position: "relative", isolation: "isolate", backgroundColor: "var(--v4-bg)",
-  padding: "5vh 20px 8vh", fontFamily: "var(--v4-schrift)", color: "var(--v4-text)" };
+  padding: "min(4vh, 28px) 20px 6vh", fontFamily: "var(--v4-schrift)", color: "var(--v4-text)" };
 const VERLAUF = { position: "absolute", left: 0, right: 0, top: 0, height: 440, zIndex: -1,
   pointerEvents: "none",
   background: "radial-gradient(ellipse 46% 60% at 46% 0%, var(--v4-verlauf-a), var(--v4-verlauf-b) 48%, transparent 76%),"
@@ -68,15 +68,61 @@ const KARTE = { background: "var(--v4-flaeche)", border: "1px solid var(--v4-lin
   boxShadow: "var(--v4-schatten)" };
 const GLAS_KARTE = { borderStyle: "solid", borderWidth: 1, borderRadius: KARTE.borderRadius };
 const Markenzeile = () => (
-  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginBottom: 36 }}>
-    <MarkenLockup dunkel={dunkelAktiv()} hoehe={38} data-marke-ziel="" />
+  <div className="c16-marke">
+    <MarkenLockup dunkel={dunkelAktiv()} hoehe={36} data-marke-ziel="" />
     <div style={{ fontSize: 13, color: C.dim }}>Dienstplanung im Schichtbetrieb</div>
   </div>);
 const ruhig = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 const EINSTIEG_STIL = `
 html[data-v4-aktiv] a.sprung{position:absolute;left:12px;top:-64px;z-index:100;display:inline-flex;align-items:center;min-height:var(--v4-ziel);padding:0 var(--v4-abstand-4);background:var(--v4-accent);color:var(--v4-auf-akzent);border-radius:var(--v4-r-pille);font-size:var(--v4-schrift-text);font-weight:600;text-decoration:none;}
 html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{top:12px;}
-.c15-hintergrund [data-demos-bremse]{margin:0 auto var(--v4-abstand-4);max-width:430px;box-sizing:border-box;}
+.c15-hintergrund [data-demos-bremse]{margin:var(--v4-abstand-4) auto 0;max-width:430px;box-sizing:border-box;}
+.c16-marke{display:flex;flex-direction:column;align-items:flex-start;gap:5px;max-width:430px;margin:0 auto 20px;}
+.c16-einstieg-fluss{width:100%;margin:0 auto;}
+.c16-einstieg-karte{position:relative;isolation:isolate;padding:24px 26px;max-width:430px;margin:0 auto;box-sizing:border-box;border:var(--c15-kantenbreite) solid var(--c15-licht);background-image:linear-gradient(122deg, transparent 22%, var(--c15-streifen) 31%, transparent 40%),radial-gradient(ellipse 160px 80px at 88% 0%, var(--c15-glanz), transparent),radial-gradient(ellipse 120px 64px at 8% 100%, var(--c15-glanz-hell), transparent),var(--c15-glas-stark);box-shadow:var(--c15-kante), var(--c15-tiefe);-webkit-backdrop-filter:var(--c15-filter);backdrop-filter:var(--c15-filter);}
+.c16-einstieg-karte::before{content:"";position:absolute;inset:calc(-1 * var(--c15-kantenbreite));z-index:1;padding:var(--c15-kantenbreite);border-radius:inherit;background:var(--c15-kantenverlauf);-webkit-mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);-webkit-mask-composite:xor;mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);mask-composite:exclude;pointer-events:none;}
+.c16-einstieg-karte > *{position:relative;z-index:2;}
+.c16-konto-zeile > [data-konto-einstieg]{margin-top:12px !important;}
+.c16-einladung-zeile{max-width:430px;margin:8px auto 0;text-align:center;}
+.c16-einladung-zeile > div{margin-top:0 !important;margin-left:auto;margin-right:auto;text-align:center;}
+.c16-einladung-zeile > div > div{text-align:left;}
+.c16-demo-panel{position:relative;isolation:isolate;max-width:430px;margin:14px auto 0;box-sizing:border-box;border:var(--c15-kantenbreite) solid var(--c15-licht);border-radius:var(--v4-r-gross);background-image:linear-gradient(128deg, transparent 30%, var(--c15-streifen) 42%, transparent 52%),var(--c15-glas);box-shadow:var(--c15-kante), var(--c15-tiefe);-webkit-backdrop-filter:var(--c15-filter);backdrop-filter:var(--c15-filter);}
+.c16-demo-panel[open]{max-width:680px;}
+.c16-demo-summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:var(--v4-ziel);padding:10px 16px;box-sizing:border-box;cursor:pointer;color:var(--v4-text);font-family:inherit;border-radius:var(--v4-r-gross);transition:background-color var(--v4-kurz) var(--v4-kurve);}
+.c16-demo-summary::-webkit-details-marker{display:none;}
+.c16-demo-summary:hover{background-color:var(--v4-accent-light);}
+.c16-demo-summary:focus-visible{outline:var(--v4-fokus-breite) solid var(--v4-focus);outline-offset:var(--v4-fokus-abstand);box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
+.c16-demo-summary-icon{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--v4-r-klein);background:var(--v4-accent-light);color:var(--v4-accent);flex-shrink:0;}
+.c16-demo-summary-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;text-align:left;}
+.c16-demo-summary-titel{font-size:14px;font-weight:600;line-height:1.25;}
+.c16-demo-summary-unter{font-size:12px;color:var(--v4-dim);line-height:1.3;}
+.c16-demo-chevron{display:flex;color:var(--v4-accent);flex-shrink:0;transition:transform var(--v4-kurz) var(--v4-kurve);}
+.c16-demo-panel[open] .c16-demo-chevron{transform:rotate(90deg);}
+.c16-demo-koerper{padding:4px 16px 16px;border-top:1px solid var(--v4-line-soft);}
+.c16-demo-kopf{font-size:16px;font-weight:600;letter-spacing:-.02em;margin:12px 0 4px;}
+.c16-demo-einleitung{font-size:13px;color:var(--v4-dim);line-height:1.5;margin:0 0 16px;}
+.c16-demo-panel .c15-demo-gruppe:last-of-type{margin-bottom:14px;}
+.c16-demo-hinweis{font-size:12px;color:var(--v4-dim);line-height:1.5;margin:0;}
+.c16-selbst-karte{position:relative;isolation:isolate;max-width:430px;margin:16px auto 0;padding:20px 22px;box-sizing:border-box;border:1px solid var(--v4-accent);border-radius:var(--v4-r-gross);background-image:radial-gradient(ellipse 140px 64px at 90% 0%, var(--c15-glanz), transparent),var(--c15-glas-stark);box-shadow:var(--c15-kante), var(--c15-tiefe);-webkit-backdrop-filter:var(--c15-filter);backdrop-filter:var(--c15-filter);}
+.c16-selbst-ruhig{max-width:430px;margin:14px auto 0;font-size:12.5px;color:var(--v4-dim);line-height:1.5;text-align:center;}
+.c16-preise-wrap{max-width:430px;margin:8px auto 0;text-align:center;}
+.c16-preise-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--v4-ziel);padding:8px 10px;box-sizing:border-box;border:none;background:transparent;color:var(--v4-accent);font-family:inherit;font-size:13.5px;font-weight:600;cursor:pointer;border-radius:var(--v4-r-klein);}
+.c16-betreiber-wrap{max-width:430px;margin:6px auto 0;text-align:center;}
+.c16-betreiber-link{border:none;background:transparent;color:var(--v4-dim);font-family:inherit;font-size:12.5px;cursor:pointer;padding:6px 8px;min-height:36px;border-radius:var(--v4-r-klein);}
+.c16-fuss-wrap{max-width:430px;margin:0 auto;}
+@media (max-width: 480px){
+  .c16-einstieg-karte{padding:20px 18px;}
+  .c16-demo-summary{padding:10px 12px;}
+  .c16-demo-koerper{padding:4px 12px 14px;}
+  .c16-selbst-karte{padding:18px 16px;}
+}
+@media (prefers-reduced-motion: reduce){
+  .c16-demo-summary,.c16-demo-chevron{transition:none !important;}
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce){
+  .c16-einstieg-karte,.c16-demo-panel,.c16-selbst-karte{background-image:none;background-color:var(--v4-flaeche);-webkit-backdrop-filter:none;backdrop-filter:none;}
+  .c16-einstieg-karte::before{display:none;}
+}
 @media (pointer: coarse), (max-width: 1024px){
   html[data-v4-aktiv] .c15-hintergrund button:not([class]),
   html[data-v4-aktiv] .c15-hintergrund a:not([class]),
@@ -924,12 +970,12 @@ function Einstieg() {
   const [enthuellung, setEnthuellung] = useState(null);
   const [code, setCode] = useState("");
   const [fehler, setFehler] = useState(null);
+  const [fehlerBereich, setFehlerBereich] = useState("login");
   const [laeuft, setLaeuft] = useState(false);
   const [aktiverDemoId, setAktiverDemoId] = useState(null);
   const [begruessung, setBegruessung] = useState(null);
   const [demos, setDemos] = useState(null);
-  /* B-L4: nach dem Sitzungsende (src/app/sitzungsende.js) gleich die Anmeldung mit Code und dem Hinweis. */
-  const [mitCode, setMitCode] = useState(!!SITZUNGSENDE_BEIM_START);
+  const [demosOffen, setDemosOffen] = useState(false);
   /* Konto-Nutzer sehen nach dem Sitzungsende zuerst ihren Anmeldeweg, nicht das Codefeld. */
   const [kontoZuerst, setKontoZuerst] = useState(SITZUNGSENDE_KONTO);
   const [betreiber, setBetreiber] = useState(false);
@@ -965,11 +1011,11 @@ function Einstieg() {
      ständig verfügbar". Das gilt für die öffentliche Seite zuerst — hier
      steht jemand, der die Anwendung noch gar nicht betreten hat. */
   const [recht, setRecht] = useState(null);
-  const fuss = <>
-    <RechtLeiste onOeffnen={setRecht} style={{ marginTop: 40, paddingTop: 22,
+  const fuss = <div className="c16-fuss-wrap">
+    <RechtLeiste onOeffnen={setRecht} style={{ marginTop: 28, paddingTop: 18,
       borderTop: `1px solid ${C.line}` }} />
     {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
-  </>;
+  </div>;
 
   /* Der Aufruf läuft längst — hier wird nur noch sein Ergebnis abgeholt.
      Ein zweiter SP.demos() an dieser Stelle wäre eine zweite Anfrage und
@@ -1006,20 +1052,20 @@ function Einstieg() {
       }
       if (preise) { e.preventDefault(); setPreise(false); fokusZurueck("[data-preise-ausloeser]"); return; }
       if (selbst && !laeuft) { e.preventDefault(); setSelbst(false); fokusZurueck("[data-selbst-ausloeser]"); return; }
-      if (mitCode && demos && demos.length > 0 && !laeuft && !verlustSperre) {
+      if (demosOffen && !laeuft) { e.preventDefault(); setDemosOffen(false); fokusZurueck("[data-demo-summary]"); return; }
+      if (betreiber && !laeuft && !verlustSperre) {
         e.preventDefault();
-        const warB = betreiber;
-        setMitCode(false); setBetreiber(false); setFehler(null);
-        fokusZurueck(warB ? "[data-betreiber-ausloeser]" : "[data-code-ausloeser]");
+        setBetreiber(false); setFehler(null); setFehlerBereich("login");
+        fokusZurueck("[data-betreiber-ausloeser]");
       }
     };
     window.addEventListener("keydown", beiTaste);
     return () => window.removeEventListener("keydown", beiTaste);
-  }, [an, verifizieren, recht, preise, selbst, mitCode, demos, laeuft, verlustSperre, betreiber]);
+  }, [an, verifizieren, recht, preise, selbst, demosOffen, laeuft, verlustSperre, betreiber]);
 
   const oeffne = (versprechen, demoId = null) => {
     appVorladen();
-    setLaeuft(true); setAktiverDemoId(demoId); setFehler(null);
+    setLaeuft(true); setAktiverDemoId(demoId); setFehler(null); setFehlerBereich(demoId ? "demo" : "login");
     versprechen
       .then((d) => { verlustHalter.leeren(); setAktiverDemoId(null); setBegruessung(d); setTimeout(() => setAn(true), 800); })
       .catch((e) => {
@@ -1028,8 +1074,8 @@ function Einstieg() {
         setFehler(demoFehlerMeldung(lage.text || e)); setLaeuft(false); setAktiverDemoId(null);
         /* Der Knopf war während der Prüfung gesperrt und verliert dabei den Fokus: nach einer Abweisung zurück ins Codefeld oder auf die geklickte Demo-Karte (Wiederholen ohne Maus). */
         if (!lage.codeFeld) setTimeout(() => {
-          const feld = document.getElementById("code")
-            || (demoId ? document.querySelector(`button[data-demo-id="${demoId}"]`) : null);
+          const feld = (demoId ? document.querySelector(`button[data-demo-id="${demoId}"]`) : null)
+            || document.getElementById("code");
           if (feld && typeof feld.focus === "function") feld.focus();
         }, 0);
         if (lage.codeFeld) { setZfNoetig(true); setZfCode(""); }
@@ -1038,7 +1084,7 @@ function Einstieg() {
   /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */
   const zurAnmeldung = (neu) => {
     appVorladen();
-    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());
+    setKontoZuerst(false); setBetreiber(false); setFehler(null); setFehlerBereich("login"); setCode(String(neu).toUpperCase());
     setTimeout(() => { const feld = document.getElementById("code"); if (feld) feld.focus(); }, 0);
   };
   const senden = () => { if (code.trim() && !laeuft)
@@ -1071,7 +1117,7 @@ function Einstieg() {
       <div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
         <Markenzeile />
         <SelbstStarten onZurueck={() => { setSelbst(false); fokusZurueck("[data-selbst-ausloeser]"); }}
-          onFertig={(code) => { appVorladen(); setSelbst(false); setMitCode(true); setCode(code); }} />
+          onFertig={(code) => { appVorladen(); setSelbst(false); setCode(code); }} />
         {fuss}
       </div>
     </div>);
@@ -1079,7 +1125,8 @@ function Einstieg() {
   /* Nach Gruppen ordnen, damit zusammengehörige Zugänge beieinander stehen */
   const gruppenListe = demosGruppieren(demos);
 
-  const schmalEinstieg = verifizieren || kontoZuerst || (demos !== null && !(demos.length > 0 && !mitCode));
+  const schmalEinstieg = verifizieren || kontoZuerst;
+  const demoBremse = !betreiber && ((demos && demos.status === 429) || SP.demosWartezeit()?.status === 429);
 
   return (
     <div className="c15-hintergrund" style={SEITE}>
@@ -1087,7 +1134,7 @@ function Einstieg() {
       <Sprunglink />
       <div aria-hidden="true" style={VERLAUF} />
       <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
-        <div className={schmalEinstieg ? "c15-einstieg-schmal" : undefined}>
+        <div className={schmalEinstieg ? "c15-einstieg-schmal" : "c16-einstieg-fluss"}>
 
         <Markenzeile />
         <div id="einstieg-inhalt" tabIndex={-1} />
@@ -1101,7 +1148,7 @@ function Einstieg() {
             try { window.history.replaceState(null, "", "/"); } catch { /* egal */ }
             setVerifizieren(false); setKontoStart("anmelden"); }} />)
         ) : begruessung ? (
-          <div className="v4-karte" style={{ ...GLAS_KARTE, padding: "48px 32px", textAlign: "center" }}>
+          <div className="v4-karte c16-einstieg-karte" style={{ ...GLAS_KARTE, padding: "44px 28px", textAlign: "center" }}>
             <div style={{ color: C.ok, marginBottom: 14, display: "flex", justifyContent: "center" }}><Icon n="kreis-haken" size={40} /></div>
             <div style={{ fontSize: 19, fontWeight: 640, marginBottom: 7 }}>{begruessung.name}</div>
             <div style={{ fontSize: 14.5, color: C.dim }}>
@@ -1110,211 +1157,222 @@ function Einstieg() {
         ) : kontoZuerst ? (
           <KontoEinstieg F={C} start="anmelden" hinweis={SITZUNGSENDE_BEIM_START} onCode={() => setKontoZuerst(false)} />
         ) : (<>
-
-          {/* ---------------------- Testzugänge ---------------------- */}
-          {demos === null ? (
-            <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 28 }} aria-busy="true">
-              {[0, 1, 2].map((i) => (
-                <div key={i} style={{ height: 15, borderRadius: "var(--v4-r-mikro)", background: C.bg, marginBottom: 12,
-                  width: `${92 - i * 16}%` }} />))}
-            </div>
-          ) : demos.length > 0 && !mitCode ? (<>
-            {/* Zuerst der eigene Betrieb, dann die fertigen Beispiele. Wer
-                selbst einrichten will, soll nicht erst durch eine Demoliste. */}
-            <div className="v4-karte" style={{ ...GLAS_KARTE, border: `1px solid ${C.accent}`, padding: 26, marginBottom: 34 }}>
-              <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em",
-                margin: "0 0 10px" }}>Eigenen Betrieb anlegen</h1>
-              <p style={{ fontSize: 14.5, color: C.dim, lineHeight: 1.6, margin: "0 0 18px" }}>
-                Leer, mit geführter Tour. Kein Verkaufsgespräch, keine Zahlungsdaten —
-                in einer Viertelstunde steht deine erste Schichtfolge.
-              </p>
-              {selbstOffen ? (<>
-              <button type="button" onClick={(e) => { merkeAusloeser(e); setSelbst(true); }} data-selbst-ausloeser="" className="v4-knopf-primaer"
-                style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,
-                  borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1,
-                  fontFamily: "inherit", cursor: "pointer" }}>
-                Selbst starten</button>
-              <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>
-                Kostenlos · {TESTTAGE} Tage Testzeitraum
-              </div></>) : (
-              <Hinweis F={C}><span data-selbststart-zu="">Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode.</span></Hinweis>)}
-              <button onClick={(e) => { merkeAusloeser(e); setPreise(true); }} data-preise-ausloeser=""
-                style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",
-                  background: "transparent", color: C.accent, fontFamily: "inherit",
-                  fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>
-                Was kostet das? <Icon n="pfeil-rechts" size={15} /></button>
-            </div>
-
-            <h2 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>
-              Oder erst umsehen</h2>
-            <p style={{ fontSize: 15, color: C.dim, lineHeight: 1.6, margin: "0 0 28px", maxWidth: 520 }}>
-              Fertig eingerichtete Beispielbetriebe zum Durchklicken. Antippen genügt,
-              kein Code nötig — jede Rolle zeigt einen anderen Blickwinkel auf denselben Plan.
+          {/* 1. Reguläre Anmeldung & 2. Zugangscode eingeben — sofort über dem Falz sichtbar */}
+          <div className="v4-karte c16-einstieg-karte" style={GLAS_KARTE}>
+            <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 6px" }}>
+              {betreiber ? "Betreiberkonsole" : "Anmelden"}</h1>
+            <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.5, margin: "0 0 18px" }}>
+              {betreiber
+                ? "Für die Verwaltung von Mandanten, Zugängen und Rechnungen. Die Sitzung läuft nach zwei Stunden ab."
+                : "Melde dich mit deinem Zugangscode oder einem bestehenden E-Mail-Konto an."}
             </p>
+            {SITZUNGSENDE_BEIM_START && (
+              <p id="sitzungsende-hinweis" role="status" style={{ fontSize: 13.5, color: C.text, lineHeight: 1.55, margin: "-8px 0 16px" }}>
+                {SITZUNGSENDE_BEIM_START}</p>)}
+            <label htmlFor="code" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
+              color: C.dim, marginBottom: 6 }}>Zugangscode</label>
+            <input id="code" className="v4-feld-eingabe" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
+              aria-describedby={SITZUNGSENDE_BEIM_START ? "sitzungsende-hinweis" : undefined}
+              onChange={(e) => { const w = e.target.value.toUpperCase(); setCode(w); if (w.trim()) appVorladen(); }}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
+              placeholder="XXXX-XXXX-XXXX"
+              style={{ width: "100%", padding: "12px 14px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
+                border: `1px solid ${fehler && fehlerBereich === "login" ? C.danger : C.steuer}`, fontFamily: "inherit",
+                letterSpacing: ".06em", fontVariantNumeric: "tabular-nums", boxSizing: "border-box",
+                color: C.text }} />
+            {zfNoetig && <ZweifaktorFeld wert={zfCode} setWert={setZfCode} senden={senden} F={C} />}
+            {zfNoetig && !betreiber && (
+              <button type="button" onClick={() => { setZfVerwalten(true); if (!verlustSperre) setZfVerlust((n) => n + 1); }}
+                style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
+                  fontSize: 13.5, fontWeight: 600, cursor: "pointer", marginTop: 6, padding: "8px 0", minHeight: 44, display: "block",
+                  textAlign: "left" }}>
+                Gerät oder Wiederherstellungscodes verloren?</button>)}
+            {fehler && fehlerBereich === "login" && (
+              <div role="alert" style={{ display: "flex", gap: 8, marginTop: 10, fontSize: 13,
+                color: C.danger, lineHeight: 1.45 }}>
+                <span style={{ display: "flex", flexShrink: 0, marginTop: 1 }}><Icon n="warnung" size={16} /></span><span>{fehler}</span></div>)}
+            <button onClick={senden} className="v4-knopf-primaer" disabled={!code.trim() || laeuft}
+              style={{ width: "100%", marginTop: 14, padding: 13, fontSize: 15, fontWeight: 600,
+                borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
+                cursor: code.trim() && !laeuft ? "pointer" : "default" }}>
+              {laeuft ? "Wird geprüft …" : "Anmelden"}</button>
 
-            {/* Sonst bliebe ein abgewiesener Demozugang (429, kein Netz) ohne jede Meldung. */}
-            <Fehler text={fehler} F={C} />
-
-            {gruppenListe.map(([gruppe, liste], gi) => {
-              const gruppenId = `demo-gruppe-${gi}`;
-              return (
-              <section key={gruppe} aria-labelledby={gruppenId} className="c15-demo-gruppe">
-                <h3 id={gruppenId} className="c15-demo-titel">{gruppe}</h3>
-                <div className={`c15-demo-raster${liste.length > 1 ? " c15-demo-raster-mehr" : ""}`}>
-                  {liste.map((d) => {
-                    const rollenTitel = ROLLENNAME[d.rolle] || d.rolle;
-                    const betriebName = typeof d.name === "string" && d.name.trim() && d.name.trim() !== rollenTitel
-                      ? d.name.trim() : null;
-                    return (
-                    <button key={d.id} type="button" disabled={laeuft}
-                      data-demo-id={d.id}
-                      aria-busy={aktiverDemoId === d.id ? "true" : undefined}
-                      className="c15-demo-karte"
-                      onKeyDown={demoKartenTastatur}
-                      onClick={() => oeffne(SP.demoOeffnen(d.id, merken), d.id)}
-                      style={{ borderRadius: "var(--v4-r-gross)",
-                        transition: ruhig() ? "none" : "border-color .14s, background-color .14s" }}>
-                      <span style={{ width: 40, height: 40, borderRadius: "var(--v4-r-mittel)", flexShrink: 0,
-                        display: "flex", alignItems: "center", justifyContent: "center" }}
-                        aria-hidden="true" className="c15-demo-kuerzel">
-                        {(ROLLENNAME[d.rolle] || "?").slice(0, 2).toUpperCase()}</span>
-                      <span className="c15-demo-inhalt">
-                        <span className="c15-demo-rolle">
-                          {rollenTitel}</span>
-                        {betriebName && (
-                          <span className="c15-demo-betrieb">{betriebName}</span>)}
-                        <span className="c15-demo-hinweis">{d.hinweis || ROLLENTEXT[d.rolle] || ""}</span>
-                      </span>
-                      <span aria-hidden="true" className="c15-demo-pfeil"><Icon n="chevron-rechts" size={20} /></span>
-                    </button>);
-                  })}
-                </div>
-              </section>);
-            })}
-
-            <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, marginBottom: 8,
-              cursor: "pointer", fontSize: 13.5, color: C.dim }}>
+            {/* Ohne dieses Häkchen endet der Zugang mit dem Schließen des
+                Fensters. Das ist die richtige Voreinstellung: An einem
+                Stationsrechner soll nicht der Nächste im Plan des Vorigen
+                landen. */}
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 12,
+              cursor: "pointer", fontSize: 13, color: C.dim, lineHeight: 1.45 }}>
               <input type="checkbox" checked={merken}
                 onChange={(e) => setMerken(e.target.checked)}
-                style={{ width: 24, height: 24, accentColor: C.accent, cursor: "pointer", flexShrink: 0 }} />
-              Zugang auf diesem Gerät merken
+                style={{ width: 24, height: 24, marginTop: 1, accentColor: C.accent,
+                  cursor: "pointer", flexShrink: 0 }} />
+              <span>
+                <span style={{ display: "block", fontWeight: 550, color: C.text }}>
+                  Zugang auf diesem Gerät merken</span>
+                <span style={{ display: "block", marginTop: 2 }}>
+                  Nur auf einem Gerät, das niemand sonst benutzt. Ohne Häkchen musst du
+                  dich nach dem Schließen erneut anmelden. Leitung, Planung und Kunde
+                  werden nur mit eingerichtetem zweitem Faktor gemerkt.</span>
+              </span>
             </label>
 
-            <button onClick={(e) => { merkeAusloeser(e); appVorladen(); setMitCode(true); setBetreiber(false); setFehler(null); }} data-code-ausloeser=""
-              style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
-                fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0", minHeight: 44 }}>
-              Ich habe einen Zugangscode
-            </button>
+            {betreiber && (
+              <button type="button" onClick={() => { setBetreiber(false); setFehler(null); setFehlerBereich("login"); fokusZurueck("[data-betreiber-ausloeser]"); }}
+                style={{ border: "none", background: "transparent", color: C.accent,
+                  fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer",
+                  marginTop: 6, padding: "6px 0", minHeight: 40, display: "block" }}>
+                Zurück zur Anmeldung</button>)}
 
-            {/* Nur bei den Testzugängen: Codefeld und Konto-Anmeldung dienen auch Kunden. Die Bedingung hängt
-                allein an der öffentlichen Demoliste, nie an einem eingegebenen Code oder Konto. */}
-            <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 24, maxWidth: 520 }}>
-              Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
-              Bitte auch keine echten Personaldaten eingeben.
-            </p>
-          </>) : (<>
+            {/* SI-P4: zweiter Faktor für den eigenen Zugangscode (Leitung, Planung, Kunde). */}
+            <button onClick={() => setZfVerwalten((v) => !v)} disabled={zfVerwalten && verlustSperre}
+              style={{ border: "none", background: "transparent", color: C.accent,
+                fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: zfVerwalten && verlustSperre ? "default" : "pointer",
+                opacity: zfVerwalten && verlustSperre ? 0.55 : 1, marginTop: 4, padding: "6px 0", display: "block", textAlign: "left" }}>
+              {zfVerwalten ? (verlustSperre ? "Schließen erst nach dem Sichern des angezeigten Werts" : "Zwei-Faktor-Einrichtung schließen")
+                : "Zweiten Faktor einrichten oder verwalten"}</button>
+            {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber}
+              onEingerichtet={() => { setFehlerBereich("login"); setFehler(fehlerNachEinrichtung); }} />}
+          </div>
 
-            {/* W15 P2-1: Bei HTTP 429 auf GET /api/demos nicht stumm ausblenden, sondern Wartezeit erklären. */}
-            {!mitCode && !betreiber && ((demos && demos.status === 429) || SP.demosWartezeit()?.status === 429) && (
-              <div className="v4-hinweis v4-hinweis-warn" role="status" data-demos-bremse="">
-                <span className="v4-hinweis-symbol" aria-hidden="true"><Icon n="warnung" size={18} /></span>
-                <span>{(demos && demos.hinweis) || SP.demosWartezeit()?.hinweis}</span>
-              </div>)}
-
-            {/* ------------------- Anmeldung mit Code ------------------- */}
-            <div className="v4-karte" style={{ ...GLAS_KARTE, padding: 32, maxWidth: 430, margin: "0 auto", boxSizing: "border-box" }}>
-              <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>
-                {betreiber ? "Betreiberkonsole" : "Anmelden"}</h1>
-              <p style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, margin: "0 0 24px" }}>
-                {betreiber
-                  ? "Für die Verwaltung von Mandanten, Zugängen und Rechnungen. Die Sitzung läuft nach zwei Stunden ab."
-                  : "Der Zugangscode wurde dir von deinem Betrieb mitgeteilt. Er gilt zwölf Stunden."}
-              </p>
-              {SITZUNGSENDE_BEIM_START && (
-                <p id="sitzungsende-hinweis" role="status" style={{ fontSize: 14, color: C.text, lineHeight: 1.6, margin: "-12px 0 20px" }}>
-                  {SITZUNGSENDE_BEIM_START}</p>)}
-              <label htmlFor="code" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
-                color: C.dim, marginBottom: 7 }}>Zugangscode</label>
-              <input id="code" className="v4-feld-eingabe" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
-                aria-describedby={SITZUNGSENDE_BEIM_START ? "sitzungsende-hinweis" : undefined}
-                onChange={(e) => { const w = e.target.value.toUpperCase(); setCode(w); if (w.trim()) appVorladen(); }}
-                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
-                placeholder="XXXX-XXXX-XXXX"
-                style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
-                  border: `1px solid ${fehler ? C.danger : C.steuer}`, fontFamily: "inherit",
-                  letterSpacing: ".06em", fontVariantNumeric: "tabular-nums", boxSizing: "border-box",
-                  color: C.text }} />
-              {zfNoetig && <ZweifaktorFeld wert={zfCode} setWert={setZfCode} senden={senden} F={C} />}
-              {zfNoetig && !betreiber && (
-                <button type="button" onClick={() => { setZfVerwalten(true); if (!verlustSperre) setZfVerlust((n) => n + 1); }}
-                  style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
-                    fontSize: 13.5, fontWeight: 600, cursor: "pointer", marginTop: 6, padding: "8px 0", minHeight: 44, display: "block",
-                    textAlign: "left" }}>
-                  Gerät oder Wiederherstellungscodes verloren?</button>)}
-              {fehler && (
-                <div role="alert" style={{ display: "flex", gap: 8, marginTop: 10, fontSize: 13,
-                  color: C.danger, lineHeight: 1.45 }}>
-                  <span style={{ display: "flex", flexShrink: 0, marginTop: 1 }}><Icon n="warnung" size={16} /></span><span>{fehler}</span></div>)}
-              <button onClick={senden} className="v4-knopf-primaer" disabled={!code.trim() || laeuft}
-                style={{ width: "100%", marginTop: 22, padding: 14, fontSize: 15, fontWeight: 600,
-                  borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1, fontFamily: "inherit",
-                  cursor: code.trim() && !laeuft ? "pointer" : "default" }}>
-                {laeuft ? "Wird geprüft …" : "Anmelden"}</button>
-
-              {/* Ohne dieses Häkchen endet der Zugang mit dem Schließen des
-                  Fensters. Das ist die richtige Voreinstellung: An einem
-                  Stationsrechner soll nicht der Nächste im Plan des Vorigen
-                  landen. */}
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 18,
-                cursor: "pointer", fontSize: 13.5, color: C.dim, lineHeight: 1.5 }}>
-                <input type="checkbox" checked={merken}
-                  onChange={(e) => setMerken(e.target.checked)}
-                  style={{ width: 24, height: 24, marginTop: 1, accentColor: C.accent,
-                    cursor: "pointer", flexShrink: 0 }} />
-                <span>
-                  <span style={{ display: "block", fontWeight: 550, color: C.text }}>
-                    Zugang auf diesem Gerät merken</span>
-                  <span style={{ display: "block", marginTop: 2 }}>
-                    Nur auf einem Gerät, das niemand sonst benutzt. Ohne Häkchen musst du
-                    dich nach dem Schließen erneut anmelden. Leitung, Planung und Kunde
-                    werden nur mit eingerichtetem zweitem Faktor gemerkt.</span>
-                </span>
-              </label>
-
-              {demos && demos.length > 0 && (
-                <button onClick={() => { const warB = betreiber; setMitCode(false); setBetreiber(false); setFehler(null); fokusZurueck(warB ? "[data-betreiber-ausloeser]" : "[data-code-ausloeser]"); }}
-                  style={{ border: "none", background: "transparent", color: C.accent,
-                    fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer",
-                    marginTop: 8, padding: "8px 0", minHeight: 44, display: "block" }}>
-                  Zurück zu den Testzugängen</button>)}
-
-              {/* SI-P4: zweiter Faktor für den eigenen Zugangscode (Leitung, Planung, Kunde). */}
-              {(
-                <button onClick={() => setZfVerwalten((v) => !v)} disabled={zfVerwalten && verlustSperre}
-                  style={{ border: "none", background: "transparent", color: C.accent,
-                    fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: zfVerwalten && verlustSperre ? "default" : "pointer",
-                    opacity: zfVerwalten && verlustSperre ? 0.55 : 1, marginTop: 8, padding: "8px 0", display: "block", textAlign: "left" }}>
-                  {zfVerwalten ? (verlustSperre ? "Schließen erst nach dem Sichern des angezeigten Werts" : "Zwei-Faktor-Einrichtung schließen")
-                    : "Zweiten Faktor einrichten oder verwalten"}</button>)}
-              {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber}
-                onEingerichtet={() => setFehler(fehlerNachEinrichtung)} />}
-            </div>
-          </>)}
+          {/* 1. Weiteres bestehendes Anmeldeverfahren: E-Mail und Passwort */}
+          <div className="c16-konto-zeile">
+            <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />
+          </div>
         </>)}
 
-        {/* WP-18: Einladung der Organisationsleitung einlösen → persönlicher Zugangscode. */}
-        {!begruessung && !verifizieren && <EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />}
-        {!begruessung && !verifizieren && !kontoZuerst && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
+        {/* 3. Einladung einlösen (persönlicher Zugangscode) */}
+        {!begruessung && !verifizieren && (
+          <div className="c16-einladung-zeile">
+            <EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />
+          </div>)}
+
+        {/* 4. CENTRIC ausprobieren / Beispielbetrieb öffnen — kompakt eingeklappt, alle Rollen erhalten */}
+        {!begruessung && !verifizieren && demoBremse && (
+          <div className="v4-hinweis v4-hinweis-warn" role="status" data-demos-bremse="">
+            <span className="v4-hinweis-symbol" aria-hidden="true"><Icon n="warnung" size={18} /></span>
+            <span>{(demos && demos.hinweis) || SP.demosWartezeit()?.hinweis}</span>
+          </div>)}
+
+        {!begruessung && !verifizieren && demos === null && (
+          <div className="c16-demo-panel" aria-busy="true">
+            <div className="c16-demo-summary">
+              <span className="c16-demo-summary-icon" aria-hidden="true"><Icon n="raster" size={16} /></span>
+              <span className="c16-demo-summary-text">
+                <span className="c16-demo-summary-titel">CENTRIC ausprobieren</span>
+                <span className="c16-demo-summary-unter">Beispielbetriebe werden geladen …</span>
+              </span>
+            </div>
+          </div>)}
+
+        {!begruessung && !verifizieren && demos && demos.length > 0 && (
+          <details className="c16-demo-panel" open={demosOffen} data-demo-panel=""
+            onToggle={(e) => setDemosOffen(e.currentTarget.open)}>
+            <summary className="c16-demo-summary" data-demo-summary="">
+              <span className="c16-demo-summary-icon" aria-hidden="true"><Icon n="raster" size={16} /></span>
+              <span className="c16-demo-summary-text">
+                <span className="c16-demo-summary-titel">CENTRIC ausprobieren</span>
+                <span className="c16-demo-summary-unter">
+                  Beispielbetrieb öffnen ({demos.length} {demos.length === 1 ? "Zugang" : "Zugänge"})
+                </span>
+              </span>
+              <span className="c16-demo-chevron" aria-hidden="true"><Icon n="chevron-rechts" size={18} /></span>
+            </summary>
+            <div className="c16-demo-koerper">
+              <h2 className="c16-demo-kopf">Beispielbetrieb öffnen</h2>
+              <p className="c16-demo-einleitung">
+                Fertig eingerichtete Beispielbetriebe zum Durchklicken. Antippen genügt,
+                kein Code nötig — jede Rolle zeigt einen anderen Blickwinkel auf denselben Plan.
+              </p>
+
+              {/* Sonst bliebe ein abgewiesener Demozugang (429, kein Netz) ohne jede Meldung. */}
+              <Fehler text={fehlerBereich === "demo" ? fehler : null} F={C} />
+
+              {gruppenListe.map(([gruppe, liste], gi) => {
+                const gruppenId = `demo-gruppe-${gi}`;
+                return (
+                <section key={gruppe} aria-labelledby={gruppenId} className="c15-demo-gruppe">
+                  <h3 id={gruppenId} className="c15-demo-titel">{gruppe}</h3>
+                  <div className={`c15-demo-raster${liste.length > 1 ? " c15-demo-raster-mehr" : ""}`}>
+                    {liste.map((d) => {
+                      const rollenTitel = ROLLENNAME[d.rolle] || d.rolle;
+                      const betriebName = typeof d.name === "string" && d.name.trim() && d.name.trim() !== rollenTitel
+                        ? d.name.trim() : null;
+                      return (
+                      <button key={d.id} type="button" disabled={laeuft}
+                        data-demo-id={d.id}
+                        aria-busy={aktiverDemoId === d.id ? "true" : undefined}
+                        className="c15-demo-karte"
+                        onKeyDown={demoKartenTastatur}
+                        onClick={() => oeffne(SP.demoOeffnen(d.id, merken), d.id)}
+                        style={{ borderRadius: "var(--v4-r-gross)",
+                          transition: ruhig() ? "none" : "border-color .14s, background-color .14s" }}>
+                        <span style={{ width: 40, height: 40, borderRadius: "var(--v4-r-mittel)", flexShrink: 0,
+                          display: "flex", alignItems: "center", justifyContent: "center" }}
+                          aria-hidden="true" className="c15-demo-kuerzel">
+                          {(ROLLENNAME[d.rolle] || "?").slice(0, 2).toUpperCase()}</span>
+                        <span className="c15-demo-inhalt">
+                          <span className="c15-demo-rolle">
+                            {rollenTitel}</span>
+                          {betriebName && (
+                            <span className="c15-demo-betrieb">{betriebName}</span>)}
+                          <span className="c15-demo-hinweis">{d.hinweis || ROLLENTEXT[d.rolle] || ""}</span>
+                        </span>
+                        <span aria-hidden="true" className="c15-demo-pfeil"><Icon n="chevron-rechts" size={20} /></span>
+                      </button>);
+                    })}
+                  </div>
+                </section>);
+              })}
+
+              <p className="c16-demo-hinweis">
+                Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
+                Bitte auch keine echten Personaldaten eingeben.
+              </p>
+            </div>
+          </details>)}
+
+        {/* 5. Eigenen Betrieb anlegen — nur prominent, wenn Selbststart freigeschaltet ist */}
+        {!begruessung && !verifizieren && (selbstOffen ? (
+          <div className="c16-selbst-karte">
+            <h2 style={{ fontSize: 20, fontWeight: 400, letterSpacing: "-.03em", margin: "0 0 8px" }}>
+              Eigenen Betrieb anlegen</h2>
+            <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, margin: "0 0 14px" }}>
+              Leer, mit geführter Tour. Kein Verkaufsgespräch, keine Zahlungsdaten —
+              in einer Viertelstunde steht deine erste Schichtfolge.
+            </p>
+            <button type="button" onClick={(e) => { merkeAusloeser(e); setSelbst(true); }} data-selbst-ausloeser="" className="v4-knopf-primaer"
+              style={{ width: "100%", padding: 13, fontSize: 15, fontWeight: 600,
+                borderRadius: "var(--v4-r-pille)", borderStyle: "solid", borderWidth: 1,
+                fontFamily: "inherit", cursor: "pointer" }}>
+              Selbst starten</button>
+            <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 9 }}>
+              Kostenlos · {TESTTAGE} Tage Testzeitraum
+            </div>
+          </div>
+        ) : (
+          <p className="c16-selbst-ruhig" data-selbststart-zu="">
+            Eigenen Betrieb anlegen ist derzeit nicht freigeschaltet. Zugang gibt es nur mit Zugangscode oder Einladung.
+          </p>
+        ))}
+
+        {/* 6. Weitere Informationen & Preise */}
+        {!begruessung && !verifizieren && (
+          <div className="c16-preise-wrap">
+            <button type="button" onClick={(e) => { merkeAusloeser(e); setPreise(true); }}
+              data-preise-ausloeser="" className="c16-preise-link">
+              Weitere Informationen &amp; Preise <Icon n="pfeil-rechts" size={15} />
+            </button>
+          </div>)}
 
         {/* Der Betreiberzugang steht bewusst nicht bei den Testzugängen: Wer
             Datenräume anlegen kann, darf nicht mit einem Antippen erreichbar
             sein. Der Verweis hier führt nur zum Codefeld — ohne gültigen Code
             geht nichts. */}
         {!begruessung && !verifizieren && !betreiber && (
-          <div style={{ marginTop: 26 }}>
-            <button type="button" onClick={(e) => { merkeAusloeser(e); setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}
-              style={{ border: "none", background: "transparent", color: C.dim,
-                fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 }} data-betreiber-ausloeser="">
+          <div className="c16-betreiber-wrap">
+            <button type="button" onClick={(e) => { merkeAusloeser(e); setKontoZuerst(false); setBetreiber(true); setFehler(null); setFehlerBereich("login"); }}
+              className="c16-betreiber-link" data-betreiber-ausloeser="">
               Betreiberkonsole
             </button>
           </div>)}
