@@ -6,6 +6,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift, gutachtenSchalterAn } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
@@ -39,7 +40,7 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
 const PLANUNG = new Set(["leitung", "planer"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
 function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
   const b = kiBuchungAuswerten(mandant, monat);
@@ -117,11 +118,11 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
-    /* Nach asynchronen Schritten (Bremse, req.json) Killswitch, Raumtor, Bestand, Pflicht-2FA, Rolle und Betrieb erneut prüfen. */
-    const frisch = await frischFrei(s, an, sitzungsToken);
-    if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
+    /* Nach asynchronen Schritten (Bremse, req.json) Killswitch, Raumtor, Bestand, Pflicht-2FA, Rolle, Betrieb und Tarif erneut prüfen. */
+    const frisch = await frischFrei(s, an, sitzungsToken, pfad, "lesen");
+    if (!frisch.ok) return frisch.response;
     const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
-    const frischMandant = eigenerMandant(frisch.bestand, s);
+    const frischMandant = frisch.mandant;
     const injiziert = !creditsGesperrt(frischMandant) && opt && opt.dispatcher
       && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
       ? opt.dispatcher
@@ -141,11 +142,10 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
       ...(dispatcher ? { dispatcher, rohMandant: frischMandant } : {}),
       ...(!hatRumpfFreigabe && optFreigabe !== undefined ? { creditsFreigabe: optFreigabe } : {}),
     });
-    /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Pflicht-2FA, Rolle, Betrieb und Credit-Sperre erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Pflicht-2FA, Rolle, Betrieb, Tarif und Credit-Sperre erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
-      const nach = await frischFrei(s, an, sitzungsToken);
-      if (!nach.ok) return nach.response || antwort(nach.daten, nach.status);
-      if (creditsGesperrt(eigenerMandant(nach.bestand, s))) return antwort({ fehler: "Gibt es nicht." }, 404);
+      const nach = await frischFrei(s, an, sitzungsToken, pfad, "lesen", creditsGesperrt);
+      if (!nach.ok) return nach.response;
     }
     /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
        Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */
@@ -153,8 +153,8 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     if (!r.leer) {
       try {
         auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
-          /* Killswitch, Raumtor, Pflicht-2FA, Rolle oder Betriebssperre, während der Auftrag wartete oder rechnete: keine Zahlen. */
-          const aktuell = await frischFrei(s, an, sitzungsToken);
+          /* Killswitch, Raumtor, Pflicht-2FA, Rolle, Betriebssperre oder Tarif, während der Auftrag wartete oder rechnete: keine Zahlen. */
+          const aktuell = await frischFrei(s, an, sitzungsToken, pfad, "lesen");
           if (!aktuell.ok) return null;
           return verbesserungZaehlen({ sitzung: { ...s, rolle: aktuell.rolleWirksam, person: String(s.person) }, bestand: aktuell.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
         } });
@@ -179,27 +179,8 @@ export const config = {
   kiDispatcher: true,
 };
 
-/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, Pflicht-2FA, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
-async function frischFrei(s, an, sitzungsToken) {
-  if (an !== true || !gutachtenSchalterAn()) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
-  try {
-    const tor = await sitzungsRaumTor(store(), s);
-    if (tor) return { ok: false, response: tor };
-  } catch {
-    return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
-  }
-  let neu = null;
-  try { neu = await bestandLesenStreng(store(), s.bestand); } catch (e) {
-    if (voruebergehend(e)) return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
-    return { ok: false, status: 500, daten: { fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." } };
-  }
-  if (!neu) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
-  const rolleWirksam = wirksameRolle(s, neu.bestand);
-  if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
-    if (sitzungsToken) await sitzungBeenden(sitzungsToken);
-    return { ok: false, status: 401, daten: { fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" } };
-  }
-  if (!PLANUNG.has(rolleWirksam)) return { ok: false, status: 403, daten: { fehler: "Keine Berechtigung." } };
-  if (!betriebFrei(s, eigenerMandant(neu.bestand, s))) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
-  return { ok: true, bestand: neu.bestand, rolleWirksam };
+/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, Pflicht-2FA, wirksamer Rolle, Betriebsfreigabe, Tarif und optional Credits (fail-closed). */
+async function frischFrei(s, an, sitzungsToken, pfad = "/api/gutachten", art = "lesen", creditsPruefen = null) {
+  if (an !== true || !gutachtenSchalterAn()) return { ok: false, response: antwort({ fehler: "Gibt es nicht." }, 404) };
+  return kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F18"], pfad, art, tarifPruefen: true, creditsPruefen, antwort });
 }

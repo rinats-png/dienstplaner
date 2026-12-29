@@ -6,6 +6,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
@@ -43,7 +44,7 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
 const PLANUNG = new Set(["leitung", "planer"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
 /** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
 function kernFehler(e) {
@@ -99,6 +100,7 @@ export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTA
   if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
 
   try {
+    const sitzungsToken = merkmalAus(req);
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
@@ -139,26 +141,20 @@ export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTA
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return antwort({ fehler: "Ungültig.", text: "Bitte eine Vorlage mit den dazugehörigen Angaben senden." }, 400);
 
-    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+    /* Nach asynchronen Schritten (Bremse, req.json) Raumtor, Bestand, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung und Tarif erneut prüfen (fail-closed). */
+    const vor = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F5"], pfad, art: "lesen", tarifPruefen: true, antwort });
+    if (!vor.ok) return vor.response;
+    const sitzung = { ...s, rolle: vor.rolleWirksam, person: String(s.person) };
     const r = await nachrichtenEntwurf({
-      sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, rohMandant: mandant,
-      schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
+      sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => vor.bestand, rohMandant: vor.mandant,
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
       funktionenFreigegeben: ["F5"],
-      dispatcher: waehleDispatcher(optionen, mandant),
+      dispatcher: waehleDispatcher(optionen, vor.mandant),
     });
-    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credits erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (r && r.modell && r.modell.status === "fertig") {
-      const nachTor = await sitzungsRaumTor(store(), s);
-      if (nachTor) return nachTor;
-      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
-      const nachBestand = nachGelesen && nachGelesen.bestand;
-      const nachRolle = wirksameRolle(s, nachBestand);
-      if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
-      const nachMandant = eigenerMandant(nachBestand, s);
-      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
-        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F5") === "OK"
-        && !creditsGesperrt(nachMandant);
-      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F5"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: creditsGesperrt, antwort });
+      if (!nach.ok) return nach.response;
     }
     /* Herkunft: nur für ein tatsächlich gezeigtes Ergebnis (nicht bei Ablehnung). */
     return mitTarifHinweis(antwort(r.status === "ok" ? { ...r, herkunft: herkunftKennzeichnung({ herkunft: herkunftAusAntwort(r) }) } : r), tarifNW.erg);

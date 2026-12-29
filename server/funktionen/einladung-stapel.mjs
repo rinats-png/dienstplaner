@@ -1,4 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennungNachweisPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { einladungNachweisOhneGesamt, einladungStapelAn } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -51,14 +52,18 @@ const STEUERN = new Set(["wiederholen", "abbrechen", "fortsetzen"]);
 export default async (req) => {
   if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
   if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
-  const r = await rumpfLesen(req);
-  if (r.antwort) return r.antwort;
-  const rumpf = r.daten;
-  const aktion = typeof rumpf.aktion === "string" ? rumpf.aktion : "";
-  if (!LESEN.has(aktion) && !STEUERN.has(aktion) && aktion !== "start") return antwort({ fehler: "Unbekannte Aktion." }, 400);
   const ablage = store();
 
   try {
+    /* Authentifizierung vor Rumpflesen und Aktionsprüfung (fail-closed: unauthentifiziert immer 401 statt 400). */
+    const vorab = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
+    if (!vorab) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    const r = await rumpfLesen(req);
+    if (r.antwort) return r.antwort;
+    const rumpf = r.daten;
+    const aktion = typeof rumpf.aktion === "string" ? rumpf.aktion : "";
+    if (!LESEN.has(aktion) && !STEUERN.has(aktion) && aktion !== "start") return antwort({ fehler: "Unbekannte Aktion." }, 400);
+
     /* Lastgrenze je Person (wie Einzeleinladung): Lesen zählt gegen `lesen`, alles andere gegen `schreiben`. */
     const l = await leitungSitzung(req, ablage, "einladung/stapel", LESEN.has(aktion) ? "lesen" : "schreiben", !LESEN.has(aktion));
     if ("antwort" in l) return l.antwort;
