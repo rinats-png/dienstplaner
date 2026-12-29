@@ -766,6 +766,54 @@ describe("Mailkanal über den vorhandenen Versandweg", () => {
       expect(await k.senden({ betreff: "b", text: "t" })).toMatchObject({ ok: false, klasse: "konfiguration" });
     } finally { Object.assign(process.env, alt); }
   });
+
+  it("reicht Crystal-1.5-HTML/CID über vorlagenModul optional weiter und fällt bei fehlendem Modul auf Klartext zurück", async () => {
+    const gesendet = [];
+    const kFallback = A.mailKanal({
+      an: "betreiber@beispiel.test",
+      vorlagenModul: path.join(dir, "gibt-es-nicht.mjs"),
+      sende: async (an, b, t, opt) => { gesendet.push({ an, b, t, opt }); return { ok: true }; },
+    });
+    expect(await kFallback.senden({ betreff: "[CENTRIC] Sicherungsalarm (Server): 1 Meldung", text: "Details", kritisch: 1 })).toEqual({ ok: true });
+    expect(gesendet[0].opt).toBeUndefined();
+
+    const stubPfad = path.join(dir, "betrieb-vorlagen-stub.mjs");
+    await writeFile(stubPfad, [
+      "export const BETRIEB_VORLAGEN = {",
+      '  sicherung_status: (d) => ({ html: "<p>status:" + d.ergebnis + "</p>", inlineBilder: [{ cid: "centric-logo@centric-dienstplanung.de" }] }),',
+      '  betrieb_hinweis: (d) => ({ html: "<p>hinweis:" + d.bereich + "</p>", inlineBilder: [] }),',
+      "};",
+    ].join("\n"), "utf8");
+    const kCrystal = A.mailKanal({
+      an: "betreiber@beispiel.test",
+      vorlagenModul: stubPfad,
+      sende: async (an, b, t, opt) => { gesendet.push({ an, b, t, opt }); return { ok: true }; },
+    });
+    expect(await kCrystal.senden({ betreff: "[CENTRIC] Sicherungsalarm (Server): 1 Meldung (1 kritisch)", text: "Details", kritisch: 1 })).toEqual({ ok: true });
+    expect(gesendet[1].opt.html).toContain("status:fehler");
+    expect(gesendet[1].opt.inlineBilder).toHaveLength(1);
+    expect(await kCrystal.senden({ betreff: "[CENTRIC] Sicherungsalarm: Probemeldung (Server), kein Störfall", text: "Probe", kritisch: 0 })).toEqual({ ok: true });
+    expect(gesendet[2].opt.html).toContain("hinweis:Sicherungsalarm");
+    expect(await kCrystal.senden({ betreff: "[CENTRIC] Sicherungsalarm: Problem noch nicht behoben (1 kritisch)", text: "Details", kritisch: 1 })).toEqual({ ok: true });
+    expect(gesendet[3].opt.html).toContain("status:fehler");
+    expect(gesendet[3].opt.html).not.toContain("hinweis:");
+    expect(await kCrystal.senden({ betreff: "[CENTRIC] Sicherungsalarm: Lagebericht — kritisch", text: "Details", kritisch: 0 })).toEqual({ ok: true });
+    expect(gesendet[4].opt.html).toContain("status:fehler");
+    expect(gesendet[4].opt.html).not.toContain("hinweis:");
+    for (const [idx, subj] of [
+      [5, "[CENTRIC] Sicherungsalarm: Tageslagebericht: 2 offen"],
+      [6, "[CENTRIC] Sicherungsalarm: 1 Meldung, 1 behoben"],
+      [7, "[CENTRIC] Sicherungsalarm: Problem noch nicht behoben"],
+    ]) {
+      expect(await kCrystal.senden({ betreff: subj, text: "Details", kritisch: 0 })).toEqual({ ok: true });
+      expect(gesendet[idx].opt.html).toContain("status:warnung");
+      expect(gesendet[idx].opt.html).not.toContain("hinweis:");
+    }
+    expect(await kCrystal.senden({ betreff: "[CENTRIC] Sicherungsalarm (Server): 1 behoben", text: "Info", kritisch: 0 })).toEqual({ ok: true });
+    expect(gesendet[8].opt.html).toContain("hinweis:Sicherungsalarm");
+    expect(await kCrystal.senden({ betreff: "[CENTRIC] Sicherungsalarm: Lagebericht", text: "Info", kritisch: 0 })).toEqual({ ok: true });
+    expect(gesendet[9].opt.html).toContain("hinweis:Sicherungsalarm");
+  });
 });
 
 describe("Kommandozeile", () => {
