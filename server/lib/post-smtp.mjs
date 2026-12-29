@@ -711,7 +711,7 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
     });
   } catch (e) {
     // Reiner HTML-Renderfehler (nicht Header/Anhang): sicher auf Klartext (+ geprüfte Anhänge) zurückfallen.
-    if (e instanceof SmtpFehler && /HTML-Inhalt/i.test(e.message) && htmlKandidat !== undefined) {
+    if (e instanceof SmtpFehler && /HTML-Inhalt/i.test(e.message) && htmlKandidat !== undefined && inlineKandidat.length === 0) {
       nachricht = baueNachricht({
         von: konfig.absender,
         an,

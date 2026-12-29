@@ -46,7 +46,7 @@ function entferneSteuerzeichen(s, behalteTabLf = true) {
   const text = String(s ?? "");
   for (let i = 0; i < text.length; i += 1) {
     const c = text.charCodeAt(i);
-    if (c === 0x7f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)) continue;
+    if (c === 0x7f || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)) continue;
     if (c < 0x20 && (!behalteTabLf || (c !== 0x09 && c !== 0x0a))) continue;
     aus += text[i];
   }
@@ -57,7 +57,7 @@ function hatSteuerzeichen(s) {
   const text = String(s ?? "");
   for (let i = 0; i < text.length; i += 1) {
     const c = text.charCodeAt(i);
-    if (c < 0x20 || c === 0x7f) return true;
+    if (c < 0x20 || c === 0x7f || c === 0x2028 || c === 0x2029 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)) return true;
   }
   return false;
 }
