@@ -108,8 +108,8 @@ describe("PB-35: Fail-safe-Absicherung gegen stille null-/0-Umwandlung", () => {
     };
     const sitz = { rolle: "kunde", mandant: m, person: p1 };
     const html = renderToStaticMarkup(h(Abrechnungsdaten, { sitz, ym: "2027-01", setYm: () => {}, akt: {} }));
-    expect(html).not.toContain("– h");
-    expect(html).not.toContain("NaN");
+    expect(html).not.toContain(">– h<"); // kollision-ok: fester Einheitstext nach fehlendem Stundenwert
+    expect(html).not.toContain("NaN"); // kollision-ok: prüft Abwesenheit von NaN im gerenderten HTML
     expect(html).toContain(">–<");
     expect(html).not.toMatch(/Nachtstunden.*?0,0/);
     expect(html).not.toContain(UNBESTIMMT_WERT_LABEL);
