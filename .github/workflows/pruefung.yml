@@ -1413,13 +1413,19 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-
+      - name: Ubuntu-Release für APT-Cache ermitteln
+        id: apt-os
+        run: |
+          CODENAME="$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}" || true)"
+          [ -n "$CODENAME" ] || CODENAME="$(lsb_release -cs 2>/dev/null || printf 'unknown')"
+          printf 'codename=%s\n' "$CODENAME" >> "$GITHUB_OUTPUT"
       - name: APT-Paketcache für Playwright-System-Deps
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/centric-apt-archives
-          key: apt-pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: apt-pw-${{ runner.os }}-${{ steps.apt-os.outputs.codename }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            apt-pw-${{ runner.os }}-
+            apt-pw-${{ runner.os }}-${{ steps.apt-os.outputs.codename }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
         timeout-minutes: 15
         env:
@@ -1470,13 +1476,19 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-
+      - name: Ubuntu-Release für APT-Cache ermitteln
+        id: apt-os
+        run: |
+          CODENAME="$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}" || true)"
+          [ -n "$CODENAME" ] || CODENAME="$(lsb_release -cs 2>/dev/null || printf 'unknown')"
+          printf 'codename=%s\n' "$CODENAME" >> "$GITHUB_OUTPUT"
       - name: APT-Paketcache für Playwright-System-Deps
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/centric-apt-archives
-          key: apt-pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: apt-pw-${{ runner.os }}-${{ steps.apt-os.outputs.codename }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            apt-pw-${{ runner.os }}-
+            apt-pw-${{ runner.os }}-${{ steps.apt-os.outputs.codename }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
         timeout-minutes: 15
         env:
@@ -1530,13 +1542,19 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-
+      - name: Ubuntu-Release für APT-Cache ermitteln
+        id: apt-os
+        run: |
+          CODENAME="$(. /etc/os-release 2>/dev/null && printf '%s' "${VERSION_CODENAME:-}" || true)"
+          [ -n "$CODENAME" ] || CODENAME="$(lsb_release -cs 2>/dev/null || printf 'unknown')"
+          printf 'codename=%s\n' "$CODENAME" >> "$GITHUB_OUTPUT"
       - name: APT-Paketcache für Playwright-System-Deps
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/centric-apt-archives
-          key: apt-pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: apt-pw-${{ runner.os }}-${{ steps.apt-os.outputs.codename }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            apt-pw-${{ runner.os }}-
+            apt-pw-${{ runner.os }}-${{ steps.apt-os.outputs.codename }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
         timeout-minutes: 15
         env:

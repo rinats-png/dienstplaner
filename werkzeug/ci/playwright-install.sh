@@ -17,7 +17,7 @@ PROBE_SPEED_TIME="${PROBE_SPEED_TIME:-4}"          # seconds below limit before 
 PROBE_MAX_TIME="${PROBE_MAX_TIME:-8}"              # hard cap for mirror probe
 PROBE_RANGE="${PROBE_RANGE:-0-524287}"             # 512 KiB probe payload
 MIRRORS=("azure.archive.ubuntu.com" "archive.ubuntu.com" "de.archive.ubuntu.com")
-CURRENT_MIRROR="azure.archive.ubuntu.com"
+CURRENT_MIRROR=""
 
 write_apt_conf() {
   sudo tee "$APT_CONF" >/dev/null <<'EOF'
@@ -25,6 +25,7 @@ Acquire::http::Timeout "20";
 Acquire::https::Timeout "20";
 Acquire::Retries "3";
 Acquire::ForceIPv4 "true";
+DPkg::Lock::Timeout "60";
 APT::Keep-Downloaded-Packages "true";
 Binary::apt::APT::Keep-Downloaded-Packages "true";
 EOF
@@ -55,11 +56,13 @@ list_apt_sources() {
   done
 }
 
-uses_mirror() {
-  local host="$1"
-  local f
+detect_current_mirror() {
+  local f host
+  CURRENT_MIRROR=""
   while IFS= read -r f; do
-    if grep -qF "//${host}/" "$f"; then
+    host="$(grep -oE '//[a-z0-9.-]*archive\.ubuntu\.com/' "$f" | head -n 1 | tr -d '/' || true)"
+    if [ -n "$host" ]; then
+      CURRENT_MIRROR="$host"
       return 0
     fi
   done < <(list_apt_sources)
@@ -69,11 +72,16 @@ uses_mirror() {
 switch_mirror() {
   local from="$1"
   local to="$2"
-  local f changed=0
-  [ "$from" = "$to" ] && return 0
+  local from_escaped f changed=0
+  [ -z "$from" ] || [ -z "$to" ] || [ "$from" = "$to" ] && return 0
+  if ! [[ "$from" =~ ^[a-z0-9.-]+$ ]] || ! [[ "$to" =~ ^[a-z0-9.-]+$ ]]; then
+    echo "::warning::Skipping invalid mirror hostname swap: ${from} -> ${to}"
+    return 1
+  fi
+  from_escaped="${from//./\\.}"
   while IFS= read -r f; do
     if grep -qF "//${from}/" "$f"; then
-      sudo sed -i "s|//${from}/|//${to}/|g" "$f"
+      sudo sed -i "s|//${from_escaped}/|//${to}/|g" "$f"
       changed=1
     fi
   done < <(list_apt_sources)
@@ -85,36 +93,68 @@ switch_mirror() {
 
 probe_mirror() {
   local host="$1"
-  curl -fsSL --ipv4 \
+  local http_code rc=0
+  http_code="$(curl -sSL --ipv4 \
+    --proto '=http,https' \
+    --max-redirs 3 \
     --range "$PROBE_RANGE" \
     --max-time "$PROBE_MAX_TIME" \
     --speed-limit "$PROBE_SPEED_LIMIT" \
     --speed-time "$PROBE_SPEED_TIME" \
     -o /dev/null \
-    "http://${host}/ubuntu/ls-lR.gz"
+    -w '%{http_code}' \
+    "http://${host}/ubuntu/ls-lR.gz")" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "::warning::APT probe ${host} failed (curl exit=${rc}, http=${http_code:-none})" >&2
+    return 1
+  fi
+  case "$http_code" in
+    200|206)
+      return 0
+      ;;
+    416)
+      echo "::notice::APT probe ${host} returned HTTP 416 (Range unsupported) — retrying headers-only reachability check" >&2
+      curl -sSIL --ipv4 --proto '=http,https' --max-redirs 3 --max-time "$PROBE_MAX_TIME" -o /dev/null "http://${host}/ubuntu/ls-lR.gz"
+      return $?
+      ;;
+    *)
+      echo "::warning::APT probe ${host} returned unexpected HTTP ${http_code}" >&2
+      return 1
+      ;;
+  esac
 }
 
 select_fast_mirror() {
-  uses_mirror "azure.archive.ubuntu.com" || return 0
-  if probe_mirror "azure.archive.ubuntu.com"; then
+  if ! detect_current_mirror; then
+    echo "::notice::No Ubuntu archive mirror detected in APT sources — keeping system defaults"
     return 0
   fi
-  echo "::warning::APT mirror azure.archive.ubuntu.com failed speed probe (<${PROBE_SPEED_LIMIT} B/s or unreachable) — checking fallbacks"
+  if probe_mirror "$CURRENT_MIRROR"; then
+    return 0
+  fi
+  echo "::warning::Active APT mirror ${CURRENT_MIRROR} failed speed/reachability probe (<${PROBE_SPEED_LIMIT} B/s or error) — checking fallbacks"
   local cand
-  for cand in "archive.ubuntu.com" "de.archive.ubuntu.com"; do
+  for cand in "${MIRRORS[@]}"; do
+    [ "$cand" = "$CURRENT_MIRROR" ] && continue
     if probe_mirror "$cand"; then
-      switch_mirror "azure.archive.ubuntu.com" "$cand"
+      switch_mirror "$CURRENT_MIRROR" "$cand"
       return 0
     fi
   done
-  echo "::warning::No faster fallback mirror responded to probe; switching to archive.ubuntu.com as default fallback"
-  switch_mirror "azure.archive.ubuntu.com" "archive.ubuntu.com"
+  if [ "$CURRENT_MIRROR" = "azure.archive.ubuntu.com" ]; then
+    echo "::warning::No fallback mirror passed probe; switching deterministically azure.archive.ubuntu.com -> archive.ubuntu.com"
+    switch_mirror "$CURRENT_MIRROR" "archive.ubuntu.com"
+  else
+    echo "::warning::No fallback mirror passed probe; keeping active mirror ${CURRENT_MIRROR}"
+  fi
 }
 
 next_mirror() {
-  local i next_idx
+  [ -n "$CURRENT_MIRROR" ] || return 1
+  local i next_idx found=0
   for i in "${!MIRRORS[@]}"; do
     if [ "${MIRRORS[$i]}" = "$CURRENT_MIRROR" ]; then
+      found=1
       next_idx=$((i + 1))
       if [ "$next_idx" -lt "${#MIRRORS[@]}" ]; then
         printf '%s\n' "${MIRRORS[$next_idx]}"
@@ -122,6 +162,10 @@ next_mirror() {
       fi
     fi
   done
+  if [ "$found" -eq 0 ]; then
+    printf '%s\n' "archive.ubuntu.com"
+    return 0
+  fi
   return 1
 }
 
