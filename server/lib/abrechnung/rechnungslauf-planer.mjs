@@ -426,6 +426,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
   let abgebrochen = false;
   let gesamtErstellt = 0;
   let gesamtUebersprungen = 0;
+  let gesamtBereitsErledigt = 0;
   let gesamtFehler = 0;
 
   for (const monat of nachhol.monate) {
@@ -494,6 +495,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
 
     let erstellt = 0;
     let uebersprungen = 0;
+    let bereitsErledigt = 0;
     let fehler = 0;
     const eintraege = [];
 
@@ -548,6 +550,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
           }
           if (checkpointVor.stand.status === RECHNUNGSLAUF_STATUS.ERSTELLT) erstellt += 1;
           else uebersprungen += 1;
+          bereitsErledigt += 1;
           eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: checkpointVor.stand.status, uebersprungenBereitsErledigt: true });
           continue;
         }
@@ -660,11 +663,13 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
 
     gesamtErstellt += erstellt;
     gesamtUebersprungen += uebersprungen;
+    gesamtBereitsErledigt += bereitsErledigt;
     gesamtFehler += fehler;
     monatsErgebnisse.push({
       monat,
       erstellt,
       uebersprungen,
+      bereitsErledigt,
       fehler,
       abgeschlossen: !abgebrochen && fehler === 0,
       eintraege,
@@ -684,6 +689,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
     verbleibend: nachhol.verbleibend,
     erstellt: gesamtErstellt,
     uebersprungen: gesamtUebersprungen,
+    bereitsErledigt: gesamtBereitsErledigt,
     fehler: gesamtFehler,
     monate: monatsErgebnisse,
   };
@@ -1204,6 +1210,7 @@ export async function rechnungslaufTaktEinmalig(store, opt = {}) {
       letzterAbgeschlossenerMonat: nach.letzterAbgeschlossenerMonat,
       erstellt: erg.erstellt,
       uebersprungenKunden: erg.uebersprungen,
+      bereitsErledigt: erg.bereitsErledigt,
       fehler: erg.fehler,
     };
     await taktStatusSpeichern(store, taktKey, statusDoc);

@@ -236,6 +236,7 @@ export function RechnungslaufArchivPanel({
   mandantId = "",
   apiBase = "/api/abrechnung",
   bereich = "alle",
+  onDatenGeaendert = null,
 }) {
   const basisId = useId();
   const basisPfad = sichererApiBasisPfad(apiBase);
@@ -384,9 +385,9 @@ export function RechnungslaufArchivPanel({
     if (!istDemo && !hatInitialDaten) laden();
   }, [istDemo, hatInitialDaten, laden]);
 
-  const vorschauStarten = async (ev) => {
-    ev.preventDefault();
-    if (istDemo) return;
+  const rechnungslaufStarten = async (zielModus) => {
+    if (istDemo || laeuft) return;
+    const istTestLauf = zielModus === "test";
     const tagNum = Number(abrechnungstag);
     if (!Number.isInteger(tagNum) || tagNum < 1 || tagNum > 28) {
       setFehler("Bitte einen Abrechnungstag zwischen 1 und 28 wählen.");
@@ -396,31 +397,86 @@ export function RechnungslaufArchivPanel({
     setFehler(null);
     setMeldung(null);
     try {
+      const nutzlast = istTestLauf
+        ? {
+            aktion: "testlauf",
+            monat: laufMonat || undefined,
+            abrechnungstag: tagNum,
+            modus: "test",
+            vorschau: false,
+            zweifaktorCode: zweifaktorCode.trim() || undefined,
+          }
+        : {
+            aktion: "vorschau",
+            monat: laufMonat || undefined,
+            abrechnungstag: tagNum,
+            modus: "vorschau",
+            zweifaktorCode: zweifaktorCode.trim() || undefined,
+          };
       const res = await fetch(`${basisPfad}/rechnungslauf`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
-        body: JSON.stringify({
-          aktion: "vorschau",
-          monat: laufMonat || undefined,
-          abrechnungstag: tagNum,
-          modus: "vorschau",
-          zweifaktorCode: zweifaktorCode.trim() || undefined,
-        }),
+        body: JSON.stringify(nutzlast),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.ok === false) {
-        throw new Error((json && json.fehler) || "Vorschau-Rechnungslauf konnte nicht gestartet werden.");
+      if (!res.ok || !json || json.ok === false || (json.daten && json.daten.ok === false)) {
+        throw new Error(
+          (json && json.daten && json.daten.fehler)
+          || (json && json.fehler)
+          || (istTestLauf
+            ? "Test-Rechnungslauf konnte nicht gestartet werden."
+            : "Vorschau-Rechnungslauf konnte nicht gestartet werden."),
+        );
       }
       const erg = json.daten && typeof json.daten === "object" ? json.daten : json;
+      const laufKennung = erg.ausfuehrungsId || erg.lauf?.id || json.vorgangId || "";
       setZweifaktorCode("");
-      setMeldung(`Trockenlauf ${erg.ausfuehrungsId || erg.lauf?.id || json.vorgangId || ""} erstellt (keine Live-Erstellung, kein Versand).`);
+      if (istTestLauf) {
+        const erstellt = typeof erg.erstellt === "number" && Number.isFinite(erg.erstellt) ? erg.erstellt : null;
+        const bereitsErledigt = typeof erg.bereitsErledigt === "number" && Number.isFinite(erg.bereitsErledigt) && erg.bereitsErledigt > 0
+          ? erg.bereitsErledigt
+          : 0;
+        const fehlerAnz = typeof erg.fehler === "number" && Number.isFinite(erg.fehler) && erg.fehler > 0
+          ? erg.fehler
+          : 0;
+        const fehlerTeil = fehlerAnz ? `, ${fehlerAnz} Fehler` : "";
+        let zusammenfassung;
+        if (erstellt !== null && bereitsErledigt > 0) {
+          const neuErstellt = Math.max(0, erstellt - bereitsErledigt);
+          zusammenfassung = ` (${neuErstellt} neue TEST-Rechnung(en) erstellt, ${bereitsErledigt} bereits erledigt${fehlerTeil}, kein Live-Versand)`;
+        } else if (erstellt !== null) {
+          zusammenfassung = ` (${erstellt} TEST-Rechnung(en) erstellt${fehlerTeil}, kein Live-Versand)`;
+        } else if (bereitsErledigt > 0) {
+          zusammenfassung = ` (${bereitsErledigt} bereits erledigt${fehlerTeil}, kein Live-Versand)`;
+        } else {
+          zusammenfassung = ` erstellt (TEST-*${fehlerTeil}, kein Live-Versand)`;
+        }
+        setMeldung(`Test-Rechnungslauf ${laufKennung}${zusammenfassung}.`);
+        if (typeof onDatenGeaendert === "function") onDatenGeaendert();
+      } else {
+        setMeldung(`Trockenlauf ${laufKennung} erstellt (keine Live-Erstellung, kein Versand).`);
+      }
       await laden();
     } catch (e) {
-      setFehler(e.message || "Vorschau-Rechnungslauf konnte nicht gestartet werden.");
+      setFehler(
+        e.message
+        || (istTestLauf
+          ? "Test-Rechnungslauf konnte nicht gestartet werden."
+          : "Vorschau-Rechnungslauf konnte nicht gestartet werden."),
+      );
     } finally {
       setLaeuft(false);
     }
+  };
+
+  const vorschauStarten = async (ev) => {
+    ev.preventDefault();
+    await rechnungslaufStarten("vorschau");
+  };
+
+  const testlaufStarten = async () => {
+    await rechnungslaufStarten("test");
   };
 
   const kundenRetry = async (laufId, kundenId, raum = "") => {
@@ -794,7 +850,7 @@ export function RechnungslaufArchivPanel({
         <>
           <section className="c15-abr-bereich" aria-labelledby={`${basisId}-lauf-steuerung`}>
             <h3 id={`${basisId}-lauf-steuerung`} className="c15-abr-titel">
-              Rechnungslauf planen (Trockenlauf / Vorschau)
+              Rechnungslauf planen (Vorschau / Testlauf)
             </h3>
             <form className="c15-abr-form" onSubmit={vorschauStarten}>
               <div className="c15-abr-form-reihe">
@@ -832,8 +888,18 @@ export function RechnungslaufArchivPanel({
                 )}
               </div>
               <div className="c15-abr-aktionen">
-                <Btn type="submit" size="sm" disabled={istDemo || laeuft}>
+                <Btn type="submit" size="sm" disabled={istDemo || laeuft} aria-busy={laeuft ? "true" : undefined}>
                   Vorschau / Trockenlauf starten
+                </Btn>
+                <Btn
+                  type="button"
+                  size="sm"
+                  kind="primary"
+                  disabled={istDemo || laeuft}
+                  aria-busy={laeuft ? "true" : undefined}
+                  onClick={testlaufStarten}
+                >
+                  Test-Rechnungslauf starten (TEST-*)
                 </Btn>
                 <Btn type="button" size="sm" kind="quiet" disabled>
                   Live-Rechnungslauf gesperrt (LIVE_GESPERRT)

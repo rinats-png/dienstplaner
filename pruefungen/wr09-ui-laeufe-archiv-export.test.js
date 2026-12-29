@@ -179,6 +179,7 @@ describe("WR-09 RechnungslaufArchivPanel", () => {
     for (const erwartung of [
       "AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: geschlossen",
       "Vorschau / Trockenlauf starten",
+      "Test-Rechnungslauf starten (TEST-*)",
       "Live-Rechnungslauf gesperrt (LIVE_GESPERRT)",
       "Fortschritt &amp; WAL-Status",
       "4 / 5",

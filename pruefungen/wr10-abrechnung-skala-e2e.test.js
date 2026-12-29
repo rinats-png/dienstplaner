@@ -125,7 +125,7 @@ import { SEPA_AUTO_EINZUG_ERLAUBT } from "../server/lib/sepa-mandat.mjs";
 import { BUCHUNG_AKTIV, LIVE_ZAHLUNG_FREIGEGEBEN } from "../server/lib/zahlungsadapter.mjs";
 
 const FESTER_ZEITPUNKT = "2026-12-28T09:00:00.000Z";
-const SYNTH_IBAN = "DE00000000000000000099";
+const SYNTH_IBAN = "DE89370400440532013000";
 
 const SYNTH_BETREIBER = Object.freeze({
   firma: "CENTRIC Synthetik GmbH",
