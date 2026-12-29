@@ -24,75 +24,115 @@
    Compliance-Werkzeug, das bei fehlenden Daten grün meldet, ist schlimmer
    als keines.
 
-   Rechtsstand: PpUGV in der Fassung vom 9. November 2020, zuletzt geändert
-   2023. Vor produktivem Einsatz als verbindliches Meldewesen gehören die
-   Werte gegen die dann geltende Fassung geprüft — dafür sind sie hier
-   getrennt und datiert.
+   Rechtsstand: PpUGV vom 9. November 2020 (§ 6 Abs. 1 und 2, inkl. der
+   stufenweisen Erweiterungen bis 1. Januar 2024). Die Sechste Änderungs-
+   verordnung (BGBl. 2025 I Nr. 267, in Kraft 7. November 2025) und die
+   Siebte Änderungsverordnung (BGBl. 2026 I Nr. 334, in Kraft 10. November
+   2026) schreiben die Indikatoren-DRGs zu § 3 Abs. 1 bzw. § 6 Abs. 4 Satz 2
+   fort, ohne die Quoten und Höchstanteile in § 6 Abs. 1 und 2 zu ändern.
+   Hinweis zu Grenzen dieses Moduls: Die Anrechnung von Hebammen (§ 6
+   Abs. 2a), die Mindestbesetzung mit einer Pflegefachkraft bei Rechnergebnis
+   unter 1 (§ 6 Abs. 3) und das Nebeneinander von Untergrenzen (§ 6 Abs. 4)
+   werden gesondert im Betrieb geprüft. Vor produktivem Einsatz als
+   verbindliches Meldewesen gehören die Werte gegen die dann geltende
+   Fassung geprüft — dafür sind sie hier getrennt und datiert.
 
-   Quelle: https://www.gesetze-im-internet.de/ppugv_2021/
+   Quelle: https://www.gesetze-im-internet.de/ppugv_2021/__6.html
+           https://www.gesetze-im-internet.de/ppugv_2021/__2.html
    ========================================================================== */
 
-/** Die pflegesensitiven Bereiche, wie die Verordnung sie benennt. */
+/** Die pflegesensitiven Bereiche gemäß § 6 Abs. 1 PpUGV. */
 export const BEREICHE = [
-  { id: "intensiv", name: "Intensivmedizin", paragraf: "§ 6 PpUGV" },
-  { id: "intensiv_paed", name: "Pädiatrische Intensivmedizin", paragraf: "§ 6 PpUGV" },
-  { id: "geriatrie", name: "Geriatrie", paragraf: "§ 7 PpUGV" },
-  { id: "unfallchirurgie", name: "Unfallchirurgie", paragraf: "§ 8 PpUGV" },
-  { id: "kardiologie", name: "Kardiologie", paragraf: "§ 9 PpUGV" },
-  { id: "neurologie", name: "Neurologie", paragraf: "§ 10 PpUGV" },
-  { id: "neurologie_schlaganfall", name: "Neurologische Schlaganfalleinheit", paragraf: "§ 10 PpUGV" },
-  { id: "neurologie_fruehreha", name: "Neurologische Frührehabilitation", paragraf: "§ 10 PpUGV" },
-  { id: "herzchirurgie", name: "Herzchirurgie", paragraf: "§ 11 PpUGV" },
-  { id: "paediatrie", name: "Pädiatrie", paragraf: "§ 12 PpUGV" },
-  { id: "neonatologie", name: "Neonatologie", paragraf: "§ 13 PpUGV" },
-  { id: "allgemeine_chirurgie", name: "Allgemeine Chirurgie", paragraf: "§ 14 PpUGV" },
-  { id: "innere", name: "Innere Medizin", paragraf: "§ 14 PpUGV" },
-  { id: "hno", name: "Hals-Nasen-Ohren-Heilkunde", paragraf: "§ 14 PpUGV" },
-  { id: "urologie", name: "Urologie", paragraf: "§ 14 PpUGV" },
-  { id: "rheumatologie", name: "Rheumatologie", paragraf: "§ 14 PpUGV" },
-  { id: "gynaekologie", name: "Gynäkologie und Geburtshilfe", paragraf: "§ 14 PpUGV" },
-  { id: "orthopaedie", name: "Orthopädie", paragraf: "§ 14 PpUGV" },
-  { id: "neurochirurgie", name: "Neurochirurgie", paragraf: "§ 14 PpUGV" },
+  { id: "intensiv", name: "Intensivmedizin", paragraf: "§ 6 Abs. 1 Nr. 2 PpUGV" },
+  { id: "intensiv_paed", name: "Pädiatrische Intensivmedizin", paragraf: "§ 6 Abs. 1 Nr. 2 PpUGV" },
+  { id: "geriatrie", name: "Geriatrie", paragraf: "§ 6 Abs. 1 Nr. 3 PpUGV" },
+  { id: "allgemeine_chirurgie", name: "Allgemeine Chirurgie", paragraf: "§ 6 Abs. 1 Nr. 5 PpUGV" },
+  { id: "unfallchirurgie", name: "Unfallchirurgie", paragraf: "§ 6 Abs. 1 Nr. 5 PpUGV" },
+  { id: "orthopaedie", name: "Orthopädie", paragraf: "§ 6 Abs. 1 Nr. 5 PpUGV" },
+  { id: "innere", name: "Innere Medizin", paragraf: "§ 6 Abs. 1 Nr. 6 PpUGV" },
+  { id: "kardiologie", name: "Kardiologie", paragraf: "§ 6 Abs. 1 Nr. 6 PpUGV" },
+  { id: "herzchirurgie", name: "Herzchirurgie", paragraf: "§ 6 Abs. 1 Nr. 7 PpUGV" },
+  { id: "neurologie", name: "Neurologie", paragraf: "§ 6 Abs. 1 Nr. 8 PpUGV" },
+  { id: "neurologie_schlaganfall", name: "Neurologische Schlaganfalleinheit", paragraf: "§ 6 Abs. 1 Nr. 9 PpUGV" },
+  { id: "neurologie_fruehreha", name: "Neurologische Frührehabilitation", paragraf: "§ 6 Abs. 1 Nr. 10 PpUGV" },
+  { id: "paediatrie", name: "Allgemeine Pädiatrie", paragraf: "§ 6 Abs. 1 Nr. 12 PpUGV" },
+  { id: "paediatrie_speziell", name: "Spezielle Pädiatrie", paragraf: "§ 6 Abs. 1 Nr. 13 PpUGV" },
+  { id: "neonatologie", name: "Neonatologie", paragraf: "§ 6 Abs. 1 Nr. 14 PpUGV" },
+  { id: "gynaekologie", name: "Gynäkologie und Geburtshilfe", paragraf: "§ 6 Abs. 1 Nr. 15 PpUGV" },
+  { id: "hno", name: "Hals-Nasen-Ohren-Heilkunde", paragraf: "§ 6 Abs. 1 Nr. 16 PpUGV" },
+  { id: "urologie", name: "Urologie", paragraf: "§ 6 Abs. 1 Nr. 16 PpUGV" },
+  { id: "rheumatologie", name: "Rheumatologie", paragraf: "§ 6 Abs. 1 Nr. 17 PpUGV" },
+  { id: "neurochirurgie", name: "Neurochirurgie", paragraf: "§ 6 Abs. 1 Nr. 18 PpUGV" },
 ];
 
 export const bereichVon = (id) => BEREICHE.find((b) => b.id === id) || null;
 
 /* --------------------------------------------------------------------------
-   DIE VERHÄLTNISZAHLEN
+   DIE VERHÄLTNISZAHLEN (§ 6 Abs. 1 und 2 PpUGV)
 
-   `patientenJeKraft`: wie viele Patientinnen und Patienten höchstens auf
-   eine Pflegekraft kommen dürfen. `hilfskraftAnteil`: welcher Anteil des
-   Personals höchstens Pflegehilfskraft sein darf.
+   `tag` / `nacht`: wie viele Patientinnen und Patienten höchstens auf eine
+   Pflegekraft kommen dürfen. `hilfskraftTag` / `hilfskraftNacht`: welcher
+   Anteil des Personals je Schicht höchstens Pflegehilfskraft sein darf.
 
-   Nachtschicht heißt hier die Schicht, die die Verordnung so nennt — nicht
-   jede Dienstart, die nachts liegt. Welche Dienstart welcher Schicht
-   entspricht, entscheidet der Betrieb.
+   Nach § 2 Abs. 2 PpUGV umfasst die Tagschicht 6–22 Uhr und die Nachtschicht
+   22–6 Uhr. Welche Dienstart welcher Schicht entspricht, entscheidet der
+   Betrieb.
    -------------------------------------------------------------------------- */
+const WERTE_2021_02 = {
+  intensiv: { tag: 2, nacht: 3, hilfskraftTag: 0.05, hilfskraftNacht: 0.05 },
+  intensiv_paed: { tag: 2, nacht: 3, hilfskraftTag: 0.05, hilfskraftNacht: 0.05 },
+  geriatrie: { tag: 10, nacht: 20, hilfskraftTag: 0.15, hilfskraftNacht: 0.20 },
+  allgemeine_chirurgie: { tag: 10, nacht: 20, hilfskraftTag: 0.10, hilfskraftNacht: 0.10 },
+  unfallchirurgie: { tag: 10, nacht: 20, hilfskraftTag: 0.10, hilfskraftNacht: 0.10 },
+  innere: { tag: 10, nacht: 22, hilfskraftTag: 0.10, hilfskraftNacht: 0.10 },
+  kardiologie: { tag: 10, nacht: 22, hilfskraftTag: 0.10, hilfskraftNacht: 0.10 },
+  herzchirurgie: { tag: 7, nacht: 15, hilfskraftTag: 0.05, hilfskraftNacht: 0.00 },
+  neurologie: { tag: 10, nacht: 20, hilfskraftTag: 0.08, hilfskraftNacht: 0.08 },
+  neurologie_schlaganfall: { tag: 3, nacht: 5, hilfskraftTag: 0.00, hilfskraftNacht: 0.00 },
+  neurologie_fruehreha: { tag: 5, nacht: 12, hilfskraftTag: 0.10, hilfskraftNacht: 0.10 },
+  paediatrie: { tag: 6, nacht: 10, hilfskraftTag: 0.05, hilfskraftNacht: 0.05 },
+};
+
+const WERTE_2022_01 = {
+  ...WERTE_2021_02,
+  orthopaedie: { tag: 10, nacht: 20, hilfskraftTag: 0.10, hilfskraftNacht: 0.10 },
+  paediatrie_speziell: { tag: 6, nacht: 14, hilfskraftTag: 0.05, hilfskraftNacht: 0.05 },
+  neonatologie: { tag: 3.5, nacht: 5, hilfskraftTag: 0.05, hilfskraftNacht: 0.05 },
+};
+
+const WERTE_2023_01 = {
+  ...WERTE_2022_01,
+  gynaekologie: { tag: 7.5, nacht: 15, hilfskraftTag: 0.05, hilfskraftNacht: 0.00 },
+  hno: { tag: 10, nacht: 22, hilfskraftTag: 0.10, hilfskraftNacht: 0.05 },
+  urologie: { tag: 10, nacht: 22, hilfskraftTag: 0.10, hilfskraftNacht: 0.05 },
+  rheumatologie: { tag: 13, nacht: 30, hilfskraftTag: 0.10, hilfskraftNacht: 0.05 },
+};
+
+const WERTE_2024_01 = {
+  ...WERTE_2023_01,
+  neurochirurgie: { tag: 9, nacht: 18, hilfskraftTag: 0.10, hilfskraftNacht: 0.05 },
+};
+
 const SAETZE = [
   {
-    ab: "2021-02-01", bis: null,
-    fassung: "PpUGV vom 09.11.2020, Werte ab 01.02.2021",
-    werte: {
-      intensiv: { tag: 2, nacht: 3, hilfskraftAnteil: 0.08 },
-      intensiv_paed: { tag: 2, nacht: 3, hilfskraftAnteil: 0.08 },
-      geriatrie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.15 },
-      unfallchirurgie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      kardiologie: { tag: 10, nacht: 22, hilfskraftAnteil: 0.10 },
-      neurologie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      neurologie_schlaganfall: { tag: 3, nacht: 5, hilfskraftAnteil: 0.10 },
-      neurologie_fruehreha: { tag: 5, nacht: 12, hilfskraftAnteil: 0.10 },
-      herzchirurgie: { tag: 7, nacht: 15, hilfskraftAnteil: 0.10 },
-      paediatrie: { tag: 6, nacht: 10, hilfskraftAnteil: 0.10 },
-      neonatologie: { tag: 3.5, nacht: 3.5, hilfskraftAnteil: 0.05 },
-      allgemeine_chirurgie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      innere: { tag: 10, nacht: 22, hilfskraftAnteil: 0.10 },
-      hno: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      urologie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      rheumatologie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      gynaekologie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      orthopaedie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-      neurochirurgie: { tag: 10, nacht: 20, hilfskraftAnteil: 0.10 },
-    },
+    ab: "2021-02-01", bis: "2021-12-31",
+    fassung: "PpUGV § 6 Abs. 1/2, Stand ab 01.02.2021",
+    werte: WERTE_2021_02,
+  },
+  {
+    ab: "2022-01-01", bis: "2022-12-31",
+    fassung: "PpUGV § 6 Abs. 1/2, Stand ab 01.01.2022",
+    werte: WERTE_2022_01,
+  },
+  {
+    ab: "2023-01-01", bis: "2023-12-31",
+    fassung: "PpUGV § 6 Abs. 1/2, Stand ab 01.01.2023",
+    werte: WERTE_2023_01,
+  },
+  {
+    ab: "2024-01-01", bis: null,
+    fassung: "PpUGV § 6 Abs. 1/2, Stand ab 01.01.2024 (zuletzt 7. PpUGVÄndV, BGBl. 2026 I Nr. 334, Quoten unverändert)",
+    werte: WERTE_2024_01,
   },
 ];
 
@@ -107,9 +147,18 @@ export function grenzeFuer(bereichId, schicht, datum) {
   const satz = satzAm(datum);
   const w = satz && satz.werte[bereichId];
   if (!w) return null;
-  const je = schicht === "nacht" ? w.nacht : w.tag;
-  return { patientenJeKraft: je, hilfskraftAnteil: w.hilfskraftAnteil,
-    fassung: satz.fassung, paragraf: (bereichVon(bereichId) || {}).paragraf || "PpUGV" };
+  const istNacht = schicht === "nacht";
+  const je = istNacht ? w.nacht : w.tag;
+  const hkAnteil = istNacht ? w.hilfskraftNacht : w.hilfskraftTag;
+  return {
+    patientenJeKraft: je,
+    hilfskraftAnteil: hkAnteil,
+    hilfskraftAnteilTag: w.hilfskraftTag,
+    hilfskraftAnteilNacht: w.hilfskraftNacht,
+    fassung: satz.fassung,
+    paragraf: (bereichVon(bereichId) || {}).paragraf || "§ 6 PpUGV",
+    ab: satz.ab,
+  };
 }
 
 /**
