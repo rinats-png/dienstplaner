@@ -264,14 +264,12 @@ export function baueMandant(cfg, seed) {
     nachweisPflicht: !!q[3],
     fachkraft: !!q[4],            // zählt für die Fachkraftquote
     harteSperre: !!q[5],          // verbindlich: ohne sie warnt jede Einteilung (seit E-19 keine Sperre mehr)
-    /* Ebene und Bezug: Wer eine Einteilung verhindert, muss sagen können,
-       worauf er sich stützt. In den Vorführdaten ist die einzige harte
-       Sperre die Sachkunde nach § 34a GewO — Bundesrecht, aber nur für
-       bestimmte Tätigkeiten. Alles Übrige ist eine betriebliche Festlegung
-       und wird auch so ausgewiesen. */
-    ebene: q[6] || (q[5] ? "bund" : "betrieb"),
-    bezug: q[7] || (q[5] ? "taetigkeit" : "person"),
-    grundlage: q[8] || (q[5] ? "§ 34a Abs. 1a GewO" : "Betriebliche Festlegung") }));
+    /* Ebene und Bezug: Wer vor einer Einteilung warnt, muss sagen können,
+       worauf er sich stützt. Ohne explizite Angabe gilt niemals stillschweigend
+       Bundesrecht (§ 34a GewO), sondern eine betriebliche Festlegung. */
+    ebene: q[6] || "betrieb",
+    bezug: q[7] || "person",
+    grundlage: q[8] || "Betriebliche Festlegung" }));
 
   const dienstarten = [
     { id: "F", name: "Frühdienst", kurz: "F", start: v.zeiten.F[0], ende: v.zeiten.F[1], pause: dienstartPause(v.zeiten.F[0], v.zeiten.F[1]), farbe: "#1D4ED8",
@@ -543,7 +541,7 @@ export function startbestand() {
         { name: "Niederlassung Hannover", land: "NI", lat: 52.3759, lon: 9.7320, radius: 200 }],
       wochenstunden: 38, groesse: 16, ort: "Leitstelle", pool: 4, rufbereitschaft: true,
       pakete: ["sicherheit"],
-      qualifikationen: [["Sachkunde §34a", "SK", null, true, true, true], ["Schichtleitung", "SL", null, false],
+      qualifikationen: [["Sachkunde §34a", "SK", null, true, true, true, "bund", "taetigkeit", "§ 34a Abs. 1a GewO"], ["Schichtleitung", "SL", null, false],
         ["Erste Hilfe", "EH", 24, true], ["Führungszeugnis", "FZ", 36, true]],
       mindest: { F: { mo_do: 7, fr: 7, sa: 7, so: 7 }, S: { mo_do: 7, fr: 7, sa: 7, so: 7 }, N: { mo_do: 6, fr: 7, sa: 7, so: 6 } },
       mindestQual: { F: { q1: 5, q2: 1 }, S: { q1: 5, q2: 1 }, N: { q1: 4, q2: 1 } },
@@ -561,7 +559,7 @@ export function startbestand() {
       land: "BY", tarif: "basis", status: "test", seit: `${j}-07-10`, stichtag: `${j}-08-24`,
       kontakt: "personal@steinbach.de", anschrift: "Industriering 8\n86167 Augsburg", domain: "steinbach.de",
       vorlage: "v4", wochenstunden: 35, groesse: 11, ort: "Werk Ost", pool: 2, pakete: ["industrie"],
-      qualifikationen: [["Anlagenführer", "AF", null, true, true, false], ["Staplerschein", "STA", 12, true, false, true],
+      qualifikationen: [["Anlagenführer", "AF", null, true, true, false], ["Staplerschein", "STA", 12, true, false, true, "betrieb", "taetigkeit", "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Beauftragung durch den Betrieb, Unterweisung jährlich"],
         ["Erste Hilfe", "EH", 24, true], ["Brandschutzhelfer", "BSH", 36, true]],
       mindest: { F: { mo_do: 5, fr: 5, sa: 4, so: 3 }, S: { mo_do: 5, fr: 5, sa: 4, so: 3 }, N: { mo_do: 4, fr: 4, sa: 3, so: 3 } },
       mindestQual: { F: { q1: 2 }, S: { q1: 2 }, N: { q1: 2 } }, posten: null }, 9876),

@@ -12,7 +12,11 @@
    Wochenstunden / 5, am Feiertag ohne Soll nichts. Damit ändern sich Ist und Stundenkonto der Personen mit Abwesenheit, und das Konto
    geht in Punkte und Gründe der Ersatzvorschläge ein: neu aufgenommen ist in den drei Demobetrieben wieder genau die Prüfsumme
    `ersatzVorschlaege.sha` — Zahl der Aufrufe und der Kandidaten, hindernisBefunde, nachtJahr und verfuegbarFuer sind bit-gleich
-   geblieben, der leere Betrieb ganz. */
+   geblieben, der leere Betrieb ganz.
+   29.12.2026, PB-36-11 (explizite Qualifikationsgrundlage in src/lib/fachlogik.js): `Staplerschein` (demo3) wird nicht mehr
+   fälschlich als Bundesrecht (§ 34a GewO) eingestuft, sondern wie server/lib/branchen.mjs als betriebliche Festlegung
+   (DGUV Vorschrift 68 / Grundsatz 308-001). Neu aufgenommen sind in `demo3-produktion` genau `hindernisBefunde.sha`
+   (210/196 unverändert) und `ersatzVorschlaege.sha` (15/300 unverändert); Leerbetrieb, demo1 und demo2 sind bit-gleich. */
 import { createHash } from "node:crypto";
 import { ersatzOhneW2Nachtrag } from "./w2-nachtrag.mjs";
 

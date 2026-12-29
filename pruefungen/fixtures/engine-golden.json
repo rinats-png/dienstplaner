@@ -138,16 +138,16 @@
    "personen": 48,
    "dienstarten": 3,
    "pruefen": {
-    "anzahl": 144,
+    "anzahl": 145,
     "arten": {
-     "sperre": 23,
      "arbeitszeitverteilung": 2,
+     "sperre": 23,
      "schutz": 44,
-     "regelsatz": 1,
+     "regelsatz": 2,
      "sonntagsfrei": 34,
      "vorsorge": 40
     },
-    "sha": "11235412eed23d49"
+    "sha": "46d2060cfec04669"
    },
    "besetzung": "2c301a7fbf920b3c",
    "personTag": "a9f1d5eedf8497ec",
@@ -174,8 +174,8 @@
    "fachkraft": "d66b20beb97c8c2d",
    "verteilung": "ae4552177781c99e",
    "kennzahlen": {
-    "befunde": 144,
-    "schwer": 23,
+    "befunde": 145,
+    "schwer": 0,
     "unterbesetzt": 0,
     "ueberbesetzt": 90,
     "ohneBedarf": 0,

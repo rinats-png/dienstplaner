@@ -49,12 +49,12 @@
   "hindernisBefunde": {
    "anzahl": 210,
    "mitBefund": 196,
-   "sha": "7ddb07ad9f9a17ee"
+   "sha": "0bcdc316517e82a6"
   },
   "ersatzVorschlaege": {
    "anzahl": 15,
    "kandidaten": 300,
-   "sha": "8b3eb8dd379c5259"
+   "sha": "df5d80e1fe32e887"
   },
   "nachtJahr": "ddc445b2695ce58a",
   "verfuegbarFuer": "8d20c8c7e2b2b094"
