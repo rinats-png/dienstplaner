@@ -750,10 +750,10 @@ describe("P34-W01: POST /api/altplan-upload Sidecar-Verdrahtung (lokalModus)", (
         },
       },
     });
-    const sauberesPng = Buffer.concat([
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-      Buffer.from("harmlos-parallel"),
-    ]);
+    const sauberesPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC",
+      "base64",
+    );
     const [rCsv, rPng] = await Promise.all([
       anfrage(hParallel, "/api/altplan-upload", {
         methode: "POST",
