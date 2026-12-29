@@ -28,7 +28,7 @@ import {
   geminiLaufzeitStatus,
   geminiProduktivBudgetAusEnv,
 } from "../server/lib/intelligence/transport/gemini-status.mjs";
-import { GEMINI_SYSTEM_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
+import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F9_HILFE_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { erzeugeProduktivesGeminiGateway } from "../server/lib/intelligence/transport/gemini-server.mjs";
 import {
   geminiKatalogParitaetPruefen,
@@ -358,7 +358,9 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
 
       const body = JSON.parse(call.bodyText);
       expect(Object.hasOwn(body, "store"), `${code} ohne store`).toBe(false);
-      expect(body.systemInstruction.parts[0].text, `${code} systemInstruction`).toBe(GEMINI_SYSTEM_ANWEISUNG);
+      expect(body.systemInstruction.parts[0].text, `${code} systemInstruction`).toBe(
+        code === "F9" ? GEMINI_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG : GEMINI_SYSTEM_ANWEISUNG,
+      );
       expect(body.generationConfig.responseMimeType, `${code} JSON`).toBe("application/json");
 
       for (const sonde of PII_SONDEN) {
