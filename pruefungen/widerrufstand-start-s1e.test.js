@@ -46,8 +46,6 @@ async function ruf(s, pfad, { rumpf = null, token = null } = {}) {
   return { status: r.status, daten };
 }
 
-/* Der Zeitschritt nach dem jetzigen: gilt noch und ist in keiner Kopie der Ablage verbraucht. */
-const totp = (geheimnis, versatz) => hotp(base32Dekodieren(geheimnis), schrittZu(Date.now()) + versatz);
 
 /** Jeder alte Zugang einmal: Statuscodes (beim Betreiber im Fehlerfall samt Antwort). */
 async function zugaenge(s) {
@@ -59,7 +57,8 @@ async function zugaenge(s) {
     konto: (await ruf(s, "/api/account/anmelden", { rumpf: { email: L.email, passwort: GUT } })).status,
     kontoSitzung: (await ruf(s, "/api/bestand", { token: L.kontoToken })).status,
     betreiberSitzung: (await ruf(s, `/api/zugaenge-uebersicht?bestand=${L.betreiberRaum}`, { token: L.betreiberToken })).status,
-    betreiber: await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.betreiber, zweifaktor: totp(L.betreiberGeheimnis, 1) } })
+    betreiber: await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.betreiber,
+      zweifaktor: hotp(base32Dekodieren(L.betreiberGeheimnis), Math.max(L.betreiberLetzterSchritt + 1, schrittZu(Date.now()))) } }) // zeit-ok: unbenutzt in jeder Kopie und innerhalb ±1
       .then((r) => (r.status === 200 ? 200 : `${r.status} ${JSON.stringify(r.daten)}`)),
   };
 }
@@ -111,9 +110,13 @@ beforeAll(async () => {
   const g = await anmelden({ zugangscode: L.betreiber, zweifaktorAktion: "beginnen" });
   expect(g.status, JSON.stringify(g.daten)).toBe(200);
   L.betreiberGeheimnis = g.daten.geheimnis;
-  const b = await anmelden({ zugangscode: L.betreiber, zweifaktorAktion: "bestaetigen", zweifaktor: totp(L.betreiberGeheimnis, -1) });
+  if (30_000 - (Date.now() % 30_000) < 3_000) await new Promise((r) => setTimeout(r, 3_200)); // zeit-ok: verhindert -2-Sprung bei 30s-Taktwechsel
+  const startSchritt = schrittZu(Date.now()); // zeit-ok: gemeinsamer Startschritt gegen Serveruhr
+  const b = await anmelden({ zugangscode: L.betreiber, zweifaktorAktion: "bestaetigen", zweifaktor: hotp(base32Dekodieren(L.betreiberGeheimnis), startSchritt - 1) });
   expect(b.status, JSON.stringify(b.daten)).toBe(200);
-  const bs = await anmelden({ zugangscode: L.betreiber, zweifaktor: totp(L.betreiberGeheimnis, 0) });
+  const loginSchritt = Math.max(startSchritt, schrittZu(Date.now())); // zeit-ok: unbenutzt und innerhalb ±1
+  L.betreiberLetzterSchritt = loginSchritt;
+  const bs = await anmelden({ zugangscode: L.betreiber, zweifaktor: hotp(base32Dekodieren(L.betreiberGeheimnis), loginSchritt) });
   expect(bs.status, JSON.stringify(bs.daten)).toBe(200);
   L.betreiberToken = bs.daten.token;
 
@@ -198,10 +201,12 @@ describe("Kein Buch, das es je gegeben hätte: niemand wird ausgesperrt", () => 
       /* Unter production verlangt die Verwaltung den zweiten Faktor. */
       const g = await ruf(s, "/einrichten/zweifaktor", { rumpf: { verwaltung: ADMIN, aktion: "beginnen" } });
       expect(g.status, JSON.stringify(g.daten)).toBe(200);
-      const fa = await ruf(s, "/einrichten/zweifaktor", { rumpf: { verwaltung: ADMIN, aktion: "bestaetigen", zweifaktor: totp(g.daten.geheimnis, -1) } });
+      if (30_000 - (Date.now() % 30_000) < 3_000) await new Promise((r) => setTimeout(r, 3_200)); // zeit-ok: verhindert -2-Sprung bei 30s-Taktwechsel
+      const verwStartSchritt = schrittZu(Date.now()); // zeit-ok: gemeinsamer Startschritt gegen Serveruhr
+      const fa = await ruf(s, "/einrichten/zweifaktor", { rumpf: { verwaltung: ADMIN, aktion: "bestaetigen", zweifaktor: hotp(base32Dekodieren(g.daten.geheimnis), verwStartSchritt - 1) } });
       expect(fa.status, JSON.stringify(fa.daten)).toBe(200);
       const e = await ruf(s, "/einrichten", { rumpf: { verwaltung: ADMIN, name: "Betreiber", bestand: "betreiber-v4", rolle: "betreiber",
-        person: null, betrieb: 0, zweifaktor: totp(g.daten.geheimnis, 0) } });
+        person: null, betrieb: 0, zweifaktor: hotp(base32Dekodieren(g.daten.geheimnis), Math.max(verwStartSchritt, schrittZu(Date.now()))) } }); // zeit-ok: unbenutzt und innerhalb ±1
       expect(e.status, JSON.stringify(e.daten)).toBe(200);
       const a = await ruf(s, "/api/anmelden", { rumpf: { zugangscode: e.daten.zugangscode } });
       expect([a.status, a.daten.zweifaktor], JSON.stringify(a.daten)).toEqual([403, "einrichten"]);

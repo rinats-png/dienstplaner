@@ -182,7 +182,7 @@ const ADMIN = "w191-verwaltung-nur-pruefung-0123456789";
 const PFEFFER = "w191-pfeffer-nur-pruefung-0123456789";
 
 describe("W191 ganzer Lauf wie beim Betreiber: Verwalterfaktor aktiv, Werte nur verdeckt", () => {
-  let daten, statik, server, basis, log = "", geheimnis;
+  let daten, statik, server, basis, log = "", geheimnis, bestaetigSchritt;
   const freierPort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
   beforeAll(async () => {
     daten = await mkdtemp(path.join(tmpdir(), "centric-w191-daten-"));
@@ -205,7 +205,8 @@ describe("W191 ganzer Lauf wie beim Betreiber: Verwalterfaktor aktiv, Werte nur 
       body: JSON.stringify({ verwaltung: ADMIN, ...rumpf }) });
     const b = await (await z({ aktion: "beginnen" })).json();
     geheimnis = b.geheimnis;
-    const f = await z({ aktion: "bestaetigen", zweifaktor: hotp(base32Dekodieren(geheimnis), schrittZu(Date.now())) });
+    bestaetigSchritt = schrittZu(Date.now()); // zeit-ok: Live-TOTP gegen Serveruhr, gemeinsamer Startschritt
+    const f = await z({ aktion: "bestaetigen", zweifaktor: hotp(base32Dekodieren(geheimnis), bestaetigSchritt) });
     if (f.status !== 200) throw new Error(`Verwalterfaktor nicht eingerichtet: ${f.status}\n${log}`);
   }, 60000);
   afterAll(async () => {
@@ -216,7 +217,8 @@ describe("W191 ganzer Lauf wie beim Betreiber: Verwalterfaktor aktiv, Werte nur 
   let ergebnis, zustandsdatei, code;
   it("Lauf mit Schlüssel und Faktorcode nur über stdin (ohne Datenordner und Pfeffer in der Umgebung des Werkzeugs): 0 fehlgeschlagen", async () => {
     const { hotp, base32Dekodieren, schrittZu } = await import("../server/lib/zweifaktor.mjs");
-    code = hotp(base32Dekodieren(geheimnis), schrittZu(Date.now()) + 1);   // der Bestätigungsschritt ist verbraucht
+    const naechsterSchritt = Math.max(bestaetigSchritt + 1, schrittZu(Date.now())); // zeit-ok: unbenutzt und innerhalb ±1
+    code = hotp(base32Dekodieren(geheimnis), naechsterSchritt);   // der Bestätigungsschritt ist verbraucht
     zustandsdatei = path.join(daten, "..", `w191-zustand-${process.pid}.json`);
     ergebnis = await lauf(["--basis", basis, "--schluessel-stdin", "--zustand", zustandsdatei], { stdin: `${ADMIN}\n${code}\n` });
     const zeile = ergebnis.aus.split("\n").find((z) => z.startsWith("ERGEBNIS "));

@@ -38,7 +38,7 @@ const PORT = 4100 + Math.floor(Math.random() * 80);
 const BASIS = `http://127.0.0.1:${PORT}`;
 const PFEFFER = "pfeffer-zugaenge-erneuern-0123456789abcdef";
 const ALT_BETREIBER = "ALTB-ETRE-IBER";
-let daten, statik, server, log = "", store, altVerwalter, altBetreiberGeheimnis, K, C, erster;
+let daten, statik, server, log = "", store, altVerwalter, altBetreiberGeheimnis, altBetreiberSchritt, K, C, erster;
 
 const GERUEST = String.raw`
 import importlib.util, json, os, sys, time, hmac, hashlib, base64, struct
@@ -196,7 +196,9 @@ beforeAll(async () => {
   const id = BZ.betreiberZweifaktorId(C.ablageSchluessel(ALT_BETREIBER));
   const b = await Z.zweifaktorBeginnen(store, id, "Betreiberkonsole");
   altBetreiberGeheimnis = b.geheimnis;
-  const f = await Z.zweifaktorBestaetigen(store, id, hotp(base32Dekodieren(b.geheimnis), schrittZu(Date.now()) - 1));
+  if (30_000 - (Date.now() % 30_000) < 3_000) await new Promise((r) => setTimeout(r, 3_200)); // zeit-ok: verhindert -2-Sprung bei 30s-Taktwechsel
+  altBetreiberSchritt = schrittZu(Date.now()) - 1; // zeit-ok: gemeinsamer Startschritt gegen Serveruhr
+  const f = await Z.zweifaktorBestaetigen(store, id, hotp(base32Dekodieren(b.geheimnis), altBetreiberSchritt));
   expect(f.ok).toBe(true);
 
   const env = { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
@@ -285,7 +287,7 @@ describe.skipIf(!python && !ci)("zugaenge-erneuern.py", () => {
     expect(alt.status).toBe(401);
     /* Alter Betreibercode: keine Sitzung, auch mit gültigem Code aus seiner (offengelegten) App. */
     const altB = await post("/api/anmelden", { zugangscode: ALT_BETREIBER,
-      zweifaktor: hotp(base32Dekodieren(altBetreiberGeheimnis), schrittZu(Date.now())) });
+      zweifaktor: hotp(base32Dekodieren(altBetreiberGeheimnis), Math.max(altBetreiberSchritt + 1, schrittZu(Date.now()))) }); // zeit-ok: unbenutzt und innerhalb ±1
     expect(altB.d.token).toBeUndefined();
     expect([401, 403]).toContain(altB.status);
     /* Neuer Betreibercode: Faktor aktiv. */
