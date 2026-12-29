@@ -672,16 +672,30 @@ function pruefeTextBudget(tabellen, hinweise, g) {
   for (const h of hinweise) zaehle(String(h.nachricht), false);
 }
 
-function finalisiereTabelle(t, g) {
+function finalisiereTabelle(t, g, hinweise = []) {
   let maxZeile = 0;
   let maxSpalte = t.spalten || 0;
   for (const z of t.zellen) {
     if (z.zeile > maxZeile) maxZeile = z.zeile;
     const rechteSpalte = z.spalte + z.colSpan - 1;
     if (rechteSpalte > maxSpalte) maxSpalte = rechteSpalte;
+    const untereZeile = z.zeile + (z.rowSpan || 1) - 1;
+    if (untereZeile > g.zeilen) {
+      throw abbruch("ZU_VIELE_ZEILEN", `Eine Tabelle hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen}).`);
+    }
   }
   if (maxZeile > g.zeilen) throw abbruch("ZU_VIELE_ZEILEN", `Eine Tabelle hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen}).`);
   if (maxSpalte > g.spalten) throw abbruch("ZU_VIELE_SPALTEN", `Eine Tabelle hat zu viele Spalten (erlaubt sind höchstens ${g.spalten}).`);
+  for (const z of t.zellen) {
+    const untereZeile = z.zeile + (z.rowSpan || 1) - 1;
+    if ((z.rowSpan || 1) > 1 && untereZeile > maxZeile) {
+      hinweise.push(hinweis(
+        "ROWSPAN_UEBER_TABELLENENDE",
+        "Eine Zeilenspanne ragt über das Tabellenende hinaus.",
+        { tabelle: t.tabelle, zeile: z.zeile, spalte: z.spalte, rowSpan: z.rowSpan, zeilenAnzahl: maxZeile },
+      ));
+    }
+  }
   const zeilen = Array.from({ length: maxZeile }, () => Array(maxSpalte).fill(null));
   const zellen = t.zellen.map((z) => (z.text !== "" && istAbwesenheitsHinweis(z.text)
     ? { ...z, text: ABWESENHEIT_TEXT }
@@ -765,11 +779,13 @@ function normiereRelZiel(basisOrdner, ziel) {
 }
 
 function pruefeUndLeseRels(inhalte, g) {
-  const docRels = new Map();
+  const relsNachTeil = new Map();
   for (const [schluessel, eintrag] of inhalte) {
     if (!schluessel.endsWith(".rels")) continue;
     const text = liesUtf8Xml(eintrag.daten);
-    const istDocRels = schluessel === "word/_rels/document.xml.rels";
+    const teilMatch = /^word\/_rels\/([^/]+)\.rels$/i.exec(schluessel);
+    const teilKey = teilMatch ? `word/${teilMatch[1].toLowerCase()}` : null;
+    const teilMap = teilKey ? new Map() : null;
     const basisOrdner = schluessel.startsWith("word/_rels/") ? "word/" : "";
     durchlaufeXml(text, g, (tok) => {
       if (tok.typ !== "auf" || lokalName(tok.name) !== "Relationship") return;
@@ -785,14 +801,15 @@ function pruefeUndLeseRels(inhalte, g) {
           throw unsicher("externes Ziel in Dokumentbeziehung");
         }
         const normiert = normiereRelZiel(basisOrdner, sauber);
-        if (istDocRels && id) docRels.set(id, normiert);
+        if (teilMap && id) teilMap.set(id, normiert);
       }
     });
+    if (teilKey && teilMap) relsNachTeil.set(teilKey, teilMap);
   }
-  return docRels;
+  return relsNachTeil;
 }
 
-const DOCX_VERBOTEN_TAGS = new Set(["object", "OLEObject", "control", "subDoc", "altChunk", "activeX", "movie", "applet"]);
+const DOCX_VERBOTEN_TAGS = new Set(["object", "oleobject", "control", "subdoc", "altchunk", "activex", "movie", "applet"]);
 
 function pruefeInstrText(text) {
   if (FELD_VERBOTEN_RE.test(text)) {
@@ -822,7 +839,7 @@ function erzeugeFeldPruefer(g) {
     istInInstr: () => inInstrText,
     text: (wert) => { if (inInstrText) appendInstr(wert); },
     auf: (tag, attrs) => {
-      if (DOCX_VERBOTEN_TAGS.has(tag)) throw unsicher(`eingebettetes Element (${tag}) nicht erlaubt`);
+      if (DOCX_VERBOTEN_TAGS.has(tag.toLowerCase())) throw unsicher(`eingebettetes Element (${tag}) nicht erlaubt`);
       if (tag === "fldSimple") pruefeInstrText(String(attrLokal(attrs, "instr") || ""));
       if (tag === "fldChar") {
         const art = String(attrLokal(attrs, "fldCharType") || "").trim().toLowerCase();
@@ -853,16 +870,56 @@ function erzeugeFeldPruefer(g) {
   };
 }
 
-function pruefeDocxNebenTeile(inhalte, g) {
+function pruefeDocxBildVerweis(tag, attrs, rels, bildNachPfad, refMeta) {
+  if (tag === "blip") {
+    if (attrLokal(attrs, "link")) {
+      throw unsicher("externer Bildverweis (r:link) nicht erlaubt");
+    }
+    const embed = attrLokal(attrs, "embed");
+    if (embed && rels && rels.has(embed)) {
+      const bild = bildNachPfad.get(rels.get(embed));
+      if (bild) {
+        bild.referenzen.push(refMeta);
+        return bild;
+      }
+    }
+    return null;
+  }
+  if (tag === "imagedata") {
+    if (attrLokal(attrs, "href")) {
+      throw unsicher("externer Bildverweis (r:href) nicht erlaubt");
+    }
+    const rid = attrLokal(attrs, "id");
+    if (rid && rels && rels.has(rid)) {
+      const bild = bildNachPfad.get(rels.get(rid));
+      if (bild) {
+        bild.referenzen.push(refMeta);
+        return bild;
+      }
+    }
+  }
+  return null;
+}
+
+function pruefeDocxNebenTeile(inhalte, relsNachTeil, bildNachPfad, g) {
   const nebenRe = /^word\/(header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/i;
   for (const [schluessel, eintrag] of inhalte) {
     if (!nebenRe.test(schluessel)) continue;
     const feld = erzeugeFeldPruefer(g);
+    const teilRels = relsNachTeil.get(schluessel) || null;
     durchlaufeXml(liesUtf8Xml(eintrag.daten), g, (tok) => {
       if (tok.typ === "text") { feld.text(tok.wert); return; }
       const tag = lokalName(tok.name);
-      if (tok.typ === "auf") feld.auf(tag, tok.attrs);
-      else feld.zu(tag);
+      if (tok.typ === "auf") {
+        feld.auf(tag, tok.attrs);
+        pruefeDocxBildVerweis(tag, tok.attrs, teilRels, bildNachPfad, {
+          format: "docx",
+          teil: schluessel,
+          tabelle: null,
+          zeile: null,
+          spalte: null,
+        });
+      } else feld.zu(tag);
     });
     feld.abschluss();
   }
@@ -875,7 +932,6 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
   let gesamtZellen = 0;
   const feld = erzeugeFeldPruefer(g);
   let inWT = false;
-  let hatXmlSpacePreserve = false;
   let inTcPr = false;
   let inTrPr = false;
 
@@ -899,8 +955,7 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
       if (feld.istInInstr()) { feld.text(tok.wert); return; }
       if (inWT && direktInZellText(tok.stapel)) {
         const z = aktuelleZelle();
-        const wert = hatXmlSpacePreserve ? tok.wert : tok.wert;
-        z.text += wert.replace(/\r\n?/g, "\n");
+        z.text += tok.wert.replace(/\r\n?/g, "\n");
         if (z.text.length > g.zellZeichen) {
           throw abbruch("TEXT_ZU_GROSS", `Eine Zelle enthält mehr als ${g.zellZeichen.toLocaleString("de-DE")} Zeichen. Die Datei wird aus Sicherheitsgründen nicht verarbeitet.`);
         }
@@ -924,6 +979,7 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
         }
         const parent = aktuelleTabelle();
         const parentZ = parent && parent.aktZeile && parent.aktZeile.aktZelle ? parent.aktZeile.aktZelle : null;
+        if (parent && parent.aktZeile) parent.aktZeile.hatUnterTabelle = true;
         tStapel.push({
           format: "docx",
           tabelle: tabellenZaehler,
@@ -1027,7 +1083,6 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
 
       if (tag === "t" && (!tok.name.includes(":") || tok.name.startsWith("w:"))) {
         inWT = true;
-        hatXmlSpacePreserve = tok.attrs["xml:space"] === "preserve";
         return;
       }
 
@@ -1043,30 +1098,23 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
         return;
       }
 
-      if (tag === "blip") {
-        const embed = attrLokal(tok.attrs, "embed");
-        if (embed && docRels.has(embed)) {
-          const ziel = docRels.get(embed);
-          const bild = bildNachPfad.get(ziel);
-          if (bild) {
-            const t = aktuelleTabelle();
-            const z = aktuelleZelle();
-            bild.referenzen.push({
-              format: "docx",
-              tabelle: t ? t.tabelle : null,
-              zeile: z ? z.zeile : null,
-              spalte: z ? z.spalte : null,
-            });
-            if (z && z.tTiefe === tStapel.length) z.bildRefs.push(bild.id);
-          }
-        }
+      if (tag === "blip" || tag === "imagedata") {
+        const t = aktuelleTabelle();
+        const z = aktuelleZelle();
+        const bild = pruefeDocxBildVerweis(tag, tok.attrs, docRels, bildNachPfad, {
+          format: "docx",
+          tabelle: t ? t.tabelle : null,
+          zeile: z ? z.zeile : null,
+          spalte: z ? z.spalte : null,
+        });
+        if (bild && z && z.tTiefe === tStapel.length) z.bildRefs.push(bild.id);
       }
       return;
     }
 
     /* tok.typ === "zu" */
     if (feld.zu(tag)) return;
-    if (tag === "t" && (!tok.name.includes(":") || tok.name.startsWith("w:"))) { inWT = false; hatXmlSpacePreserve = false; return; }
+    if (tag === "t" && (!tok.name.includes(":") || tok.name.startsWith("w:"))) { inWT = false; return; }
     if (tag === "tcPr") { inTcPr = false; return; }
     if (tag === "trPr") { inTrPr = false; return; }
 
@@ -1101,7 +1149,27 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
             quelle: { format: "docx", tabelle: t.tabelle, zeile: z.zeile, spalte: z.spalte, colSpan: z.colSpan, rowSpan: 1 },
           };
         } else {
-          hinweise.push(hinweis("VMERGE_OHNE_ANKER", "Eine vertikal fortgesetzte Zelle hatte keine vorhergehende Startzelle.", { tabelle: t.tabelle, zeile: z.zeile, spalte: z.spalte }));
+          let ueberlapptAnker = null;
+          for (const [mk, a] of t.aktMerges.entries()) {
+            const [ms, mc] = mk.split(":").map(Number);
+            if (ms <= endeSpalte && ms + mc - 1 >= z.spalte) {
+              ueberlapptAnker = { zeile: a.zeile, spalte: a.spalte, colSpan: a.colSpan };
+              t.aktMerges.delete(mk);
+            }
+          }
+          hinweise.push(hinweis(
+            "VMERGE_OHNE_ANKER",
+            ueberlapptAnker
+              ? "Eine vertikal fortgesetzte Zelle passt in der Spaltenspanne nicht zur vorhergehenden Startzelle."
+              : "Eine vertikal fortgesetzte Zelle hatte keine vorhergehende Startzelle.",
+            {
+              tabelle: t.tabelle,
+              zeile: z.zeile,
+              spalte: z.spalte,
+              colSpan: z.colSpan,
+              ...(ueberlapptAnker ? { ueberlapptAnker } : {}),
+            },
+          ));
           eintrag = {
             format: "docx",
             tabelle: t.tabelle,
@@ -1126,13 +1194,11 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
           text: sauberText,
           quelle: { format: "docx", tabelle: t.tabelle, zeile: z.zeile, spalte: z.spalte, colSpan: z.colSpan, rowSpan: 1 },
         };
-        if (z.vMerge === "restart") t.aktMerges.set(key, eintrag);
-        else {
-          for (const mk of [...t.aktMerges.keys()]) {
-            const [ms, mc] = mk.split(":").map(Number);
-            if (ms <= endeSpalte && ms + mc - 1 >= z.spalte) t.aktMerges.delete(mk);
-          }
+        for (const mk of [...t.aktMerges.keys()]) {
+          const [ms, mc] = mk.split(":").map(Number);
+          if (ms <= endeSpalte && ms + mc - 1 >= z.spalte) t.aktMerges.delete(mk);
         }
+        if (z.vMerge === "restart") t.aktMerges.set(key, eintrag);
       }
       if (z.bildRefs.length > 0) eintrag.bildRefs = z.bildRefs;
       t.zellen.push(eintrag);
@@ -1153,7 +1219,7 @@ function leseDocxTabellen(xml, docRels, bildNachPfad, g, hinweise) {
 
     if (tag === "tbl") {
       const t = tStapel.pop();
-      if (t) ergebnis.push(finalisiereTabelle(t, g));
+      if (t) ergebnis.push(finalisiereTabelle(t, g, hinweise));
     }
   });
 
@@ -1182,7 +1248,7 @@ function pruefeOdtManifest(xml, g) {
       const pfad = String(attrLokal(tok.attrs, "full-path") || "");
       const media = String(attrLokal(tok.attrs, "media-type") || "");
       if (pfad === "/" && media === ODT_MIME) hatOdtRoot = true;
-      if (/macro|vba|activex|ole|script/i.test(media)) {
+      if (/macro|vba|activex|ole|script|vnd\.sun\.xml\.basic|executable/i.test(media)) {
         throw unsicher("Makros oder aktive Inhalte im ODT-Manifest");
       }
     }
@@ -1258,6 +1324,7 @@ function leseOdtTabellen(xml, bildNachPfad, g, hinweise) {
         if (ebene > g.verschachtelung) throw unsicher("zu tief verschachtelte Tabellen");
         const parent = aktuelleTabelle();
         const parentZ = parent && parent.aktZeile && parent.aktZeile.aktZelle ? parent.aktZeile.aktZelle : null;
+        if (parent && parent.aktZeile) parent.aktZeile.hatUnterTabelle = true;
         tStapel.push({
           format: "odt",
           tabelle: tabellenZaehler,
@@ -1284,7 +1351,7 @@ function leseOdtTabellen(xml, bildNachPfad, g, hinweise) {
         if (t.zeilenZaehler + repeat - 1 > g.zeilen) {
           throw abbruch("ZU_VIELE_ZEILEN", `Eine Tabelle hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen}).`);
         }
-        t.aktZeile = { nr: t.zeilenZaehler, repeat, spaltenCursor: 1, zellen: [], aktZelle: null };
+        t.aktZeile = { nr: t.zeilenZaehler, repeat, spaltenCursor: 1, zellen: [], aktZelle: null, hatUnterTabelle: false };
         return;
       }
 
@@ -1398,6 +1465,12 @@ function leseOdtTabellen(xml, bildNachPfad, g, hinweise) {
       if (expandierteZeichen > g.entpacktBytes) {
         throw abbruch("TEXT_ZU_GROSS", `Die Datei enthält durch Wiederholungen zu viel Text (mehr als ${g.entpacktBytes.toLocaleString("de-DE")} Zeichen). Sie wird aus Sicherheitsgründen nicht verarbeitet.`);
       }
+      if (zr.repeat > 1 && zr.hatUnterTabelle) {
+        throw kaputt("verschachtelte ODT-Tabelle in wiederholter Zeile nicht eindeutig");
+      }
+      if (zr.repeat > 1 && zr.zellen.some((c) => !c.abgedeckt && (c.colSpan > 1 || c.rowSpan > 1))) {
+        throw kaputt("verbundene ODT-Zelle in wiederholter Zeile nicht eindeutig");
+      }
       for (let rr = 0; rr < zr.repeat; rr++) {
         const zeilenNr = zr.nr + rr;
         for (const c of zr.zellen) {
@@ -1423,6 +1496,12 @@ function leseOdtTabellen(xml, bildNachPfad, g, hinweise) {
             else hinweise.push(hinweis("COVERED_OHNE_ANKER", "Eine abgedeckte ODT-Zelle hatte keine zugeordnete Startzelle.", { tabelle: t.tabelle, zeile: zeilenNr, spalte: c.spalte }));
             t.zellen.push(eintrag);
           } else {
+            if (zeilenNr + c.rowSpan - 1 > g.zeilen) {
+              throw abbruch("ZU_VIELE_ZEILEN", `Eine Tabelle hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen}).`);
+            }
+            if (t.abdeckungen.has(`${zeilenNr}:${c.spalte}`)) {
+              throw kaputt("überlappende verbundene ODT-Zelle");
+            }
             const eintrag = {
               format: "odt",
               tabelle: t.tabelle,
@@ -1439,7 +1518,11 @@ function leseOdtTabellen(xml, bildNachPfad, g, hinweise) {
               for (let dr = 0; dr < c.rowSpan; dr++) {
                 for (let dc = 0; dc < c.colSpan; dc++) {
                   if (dr === 0 && dc === 0) continue;
-                  t.abdeckungen.set(`${zeilenNr + dr}:${c.spalte + dc}`, eintrag);
+                  const slot = `${zeilenNr + dr}:${c.spalte + dc}`;
+                  if (t.abdeckungen.has(slot)) {
+                    throw kaputt("überlappende verbundene ODT-Zelle");
+                  }
+                  t.abdeckungen.set(slot, eintrag);
                 }
               }
             }
@@ -1454,7 +1537,7 @@ function leseOdtTabellen(xml, bildNachPfad, g, hinweise) {
 
     if (tag === "table") {
       const t = tStapel.pop();
-      if (t) ergebnis.push(finalisiereTabelle(t, g));
+      if (t) ergebnis.push(finalisiereTabelle(t, g, hinweise));
     }
   });
 
@@ -1489,7 +1572,15 @@ export function erkenneDokumentFormat(buf, name = "") {
 function fuegeBilderHinweiseHinzu(bilder, format, hinweise) {
   const bereit = bilder.filter((b) => b.ocrHandoff === true);
   if (bereit.length > 0) {
-    hinweise.push(hinweis("BILDER_FUER_OCR", `${bereit.length} eingebettete(s) Bild(er) erkannt und für die OCR-Übergabe vorgemerkt.`, { anzahl: bereit.length }));
+    const unreferenziertAnzahl = bereit.filter((b) => b.referenzen.length === 0).length;
+    hinweise.push(hinweis(
+      "BILDER_FUER_OCR",
+      `${bereit.length} eingebettete(s) Bild(er) erkannt und für die OCR-Übergabe vorgemerkt.`,
+      {
+        anzahl: bereit.length,
+        ...(unreferenziertAnzahl > 0 ? { unreferenziertAnzahl } : {}),
+      },
+    ));
   }
   for (const b of bilder) {
     if (b.ocrHandoff === true) continue;
@@ -1572,11 +1663,12 @@ export function parseDokumentTabellen({ buffer, name = "", grenzen } = {}) {
     if (!hatDocxMain) {
       throw abbruch("NICHT_UNTERSTUETZT", `Der Paketinhalt ist kein unterstütztes Word-Dokument (.docx). ${UNTERSTUETZT_DOK}`);
     }
-    const docRels = pruefeUndLeseRels(inhalte, g);
-    pruefeDocxNebenTeile(inhalte, g);
+    const relsNachTeil = pruefeUndLeseRels(inhalte, g);
+    const docRels = relsNachTeil.get("word/document.xml") || new Map();
     const docEintrag = inhalte.get("word/document.xml");
     if (!docEintrag) throw kaputt("word/document.xml fehlt im DOCX-Paket");
     const { bilder, nachPfad } = extrahiereBilder(inhalte, "word/media/", "docx", g);
+    pruefeDocxNebenTeile(inhalte, relsNachTeil, nachPfad, g);
     const tabellen = leseDocxTabellen(liesUtf8Xml(docEintrag.daten), docRels, nachPfad, g, hinweise);
     fuegeBilderHinweiseHinzu(bilder, "docx", hinweise);
     pruefeTextBudget(tabellen, hinweise, g);
