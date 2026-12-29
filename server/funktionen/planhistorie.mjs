@@ -42,7 +42,7 @@ export default async function planhistorieBehandeln(req) {
     if (!s) return fehler(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
     const verboten = () => fehler(403, "KEINE_BERECHTIGUNG", "Historische Dienstpläne sieht und verwaltet nur die Leitung.");
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true
-      || s.platzhalter === true || (typeof s.person !== "string" && typeof s.person !== "number"))
+      || s.platzhalter === true || s.support === true || (typeof s.person !== "string" && typeof s.person !== "number"))
       return verboten();
     /* S-4: nach einer Wiederherstellung erst die dokumentierten Löschungen anwenden (nur mit CENTRIC_LOESCHBUCH). */
     const tor = await raumTor(store(), s.bestand, leseFolgeVon(s));

@@ -1199,12 +1199,27 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
    -------------------------------------------------------------------------- */
 const rund2 = (x) => Math.round(x * 100) / 100;
 
+/** Strikte Stundenzahl: lehnt null, undefined, leer, boolean, NaN und Infinity ab (kein stilles 0 in Lohnkorrekturen). */
+const stundenZahl = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+const stundenZahlOderFehler = (v, ort) => {
+  const n = stundenZahl(v);
+  if (n === null) throw new RangeError(`Ungültige oder fehlende Stundenzahl in ${ort}.`);
+  return n;
+};
+
 /** Die Lohnzeilen einer Revision kompakt ablegen: [Personalnummer, Lohnart, Stunden]; Bezeichnungen je Lohnart. */
 function zeilenKompakt(zeilen) {
   const bez = {};
   const z = (Array.isArray(zeilen) ? zeilen : []).map((x) => {
     bez[String(x.lohnart)] = String(x.bezeichnung ?? "");
-    return [String(x.personalnummer), String(x.lohnart), Number(x.stunden)];
+    return [String(x.personalnummer), String(x.lohnart), stundenZahlOderFehler(x.stunden, "Lohnzeile")];
   });
   return { zeilen: z, bez };
 }
@@ -1234,13 +1249,13 @@ function zeilenDifferenz(basis, neu, m, mon, revision) {
     if (!Array.isArray(z)) continue;
     const key = schluessel(z[0], z[1]);
     const e = k.get(key) || { pnr: z[0], la: z[1], alt: 0, neu: 0, bez: bez[z[1]] ?? "", nach: null, vor: null };
-    e.alt += Number(z[2]) || 0;
+    e.alt += stundenZahlOderFehler(z[2], "Archivrevision");
     k.set(key, e);
   }
   for (const z of Array.isArray(neu) ? neu : []) {
     const key = schluessel(String(z.personalnummer), String(z.lohnart));
     const e = k.get(key) || { pnr: String(z.personalnummer), la: String(z.lohnart), alt: 0, neu: 0, bez: z.bezeichnung ?? "", nach: null, vor: null };
-    e.neu += Number(z.stunden) || 0;
+    e.neu += stundenZahlOderFehler(z.stunden, "Lohnzeile");
     e.bez = z.bezeichnung ?? e.bez;
     e.nach = z.nachname ?? null;
     e.vor = z.vorname ?? null;
@@ -1272,7 +1287,7 @@ function stornoNeubuchung(basis, neu, m, mon, revision) {
   const aus = [];
   for (const z of Array.isArray(basis.zeilen) ? basis.zeilen : []) {
     if (!Array.isArray(z) || !betroffen.has(String(z[0]))) continue;
-    const st = rund2(-(Number(z[2]) || 0));
+    const st = rund2(-stundenZahlOderFehler(z[2], "Archivrevision"));
     if (Math.abs(st) < 0.01) continue;
     const [nach, vor] = namen.get(String(z[0])) || stamm.get(String(z[0])) || [null, null];
     aus.push({ personalnummer: String(z[0]), nachname: nach, vorname: vor, lohnart: String(z[1]),
@@ -1316,7 +1331,7 @@ export function exportZeilenFuer(m, mon) {
 
 /** Kurzfassung der Differenz für Antworten und Verlauf — Zahlen und Prüfsumme, keine Personen. */
 const differenzKurz = (zeilen) => ({ abdruck: datevZeilenAbdruck(zeilen), n: zeilen.length,
-  summe: rund2(zeilen.reduce((a, z) => a + (Number(z.stunden) || 0), 0)) });
+  summe: rund2(zeilen.reduce((a, z) => a + stundenZahlOderFehler(z.stunden, "Differenzzeile"), 0)) });
 
 /**
  * Eine Korrekturrevision beginnen (nur nach bestätigtem Lohnexport; sonst genügt das einfache Wiederöffnen).

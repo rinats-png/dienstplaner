@@ -3687,7 +3687,10 @@ function ergaenzungenAnhaengen(vorher, e, von) {
 }
 const ROLLE_ZEICHEN = Object.freeze({ kunde: "Kundenrolle", leitung: "Leitung", planer: "Planung" });
 const unveraenderlichGrund = (grund) => (/Bestehende Einträge/.test(String(grund)) ? UEBERGABE_UNVERAENDERLICH : grund);
-/** Planung und Leitung (Vollschreibrecht): bestehende Übergaben nur ergänzen, neue mit „an" und Zeit vom Server. */
+const echteKalenderDatum = (s) => typeof s === "string" && TAG.test(s)
+  && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+/** Planung und Leitung (Vollschreibrecht): bestehende Übergaben nur ergänzen, neue validiert mit „an" und Zeit vom Server. */
 function uebergabenVoll(altM, neu, sitzung) {
   const altL = (Array.isArray(altM.uebergaben) ? altM.uebergaben : []).filter((e) => e && typeof e === "object");
   if (!Array.isArray(neu)) return altL.length ? { grund: UEBERGABE_UNVERAENDERLICH } : { liste: neu };
@@ -3696,8 +3699,30 @@ function uebergabenVoll(altM, neu, sitzung) {
   /* L-15 (Review W10): ohne Person in der Sitzung zeichnet neutral die Rolle — nie `von` des Absenders oder der Autorin. */
   const name = (ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null)
     || ROLLE_ZEICHEN[sitzung.rolle] || "Vollschreibrecht";
+  const dienste = new Set((Array.isArray(altM.dienstarten) ? altM.dienstarten : []).filter(Boolean).map((d) => String(d.id)));
+  const personen = new Set((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => String(p.id)));
+  const textFeld = (t) => t === undefined || t === null || (typeof t === "string" && t.length <= ANMERKUNG_MAX);
   const r = anhaengen("uebergaben", altL, neu, { kuerzen: false,
-    neuerEintrag: (e) => ({ ...e, an: folgeDienstName(altM, e.dienstId), zeit: jetztText(), ergaenzungen: [], von: name }),
+    neuerEintrag: (e) => {
+      if (!echteKalenderDatum(e.datum) || !dienste.has(String(e.dienstId))) return null;
+      if (typeof e.lage !== "string" || !e.lage.trim()) return null;
+      if (![e.lage, e.offen, e.vorkommnis, e.material].every(textFeld)) return null;
+      return {
+        id: e.id,
+        datum: e.datum,
+        dienstId: e.dienstId,
+        einheitId: e.einheitId === undefined ? null : e.einheitId,
+        lage: e.lage,
+        offen: e.offen || "",
+        vorkommnis: e.vorkommnis || "",
+        material: e.material || "",
+        von: name,
+        an: folgeDienstName(altM, e.dienstId),
+        zeit: jetztText(),
+        personen: (Array.isArray(e.personen) ? e.personen : []).filter((x) => personen.has(String(x))).slice(0, 500),
+        ergaenzungen: [],
+      };
+    },
     aenderung: (vorher, e) => ergaenzungenAnhaengen(vorher, e, name) });
   return r.grund ? { grund: unveraenderlichGrund(r.grund) } : r;
 }
@@ -3740,7 +3765,7 @@ function dienstbuchVoll(altM, neu, sitzung) {
   const bekannt = new Set(altL.filter((e) => kennungGueltig(e.id)).map((e) => String(e.id)));
   const heute = heuteBerlin();
   const r = anhaengen("dienstbuch", altL, neu, { kuerzen: false, neuerEintrag: (e) => {
-    if (typeof e.datum !== "string" || !TAG.test(e.datum) || Number.isNaN(Date.parse(e.datum))) return null;
+    if (!echteKalenderDatum(e.datum)) return null;
     const zurueck = tageZurueck(heute, e.datum);
     if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
     if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
@@ -4265,7 +4290,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
       case "dienstbuch": {
         if (!eigeneNutzbar) return nein("Ohne eigenen Bereich (oder im Pool) kein Dienstbucheintrag.");
         const r = anhaengen(feld, a, n, { neuerEintrag: (e) => {
-          if (typeof e.datum !== "string" || !TAG.test(e.datum)) return null;
+          if (!echteKalenderDatum(e.datum)) return null;
           /* L-21 (W10): dasselbe Datumsfenster wie im Vollweg (dienstbuchVoll). */
           const zurueck = tageZurueck(heuteBerlin(), e.datum);
           if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
@@ -4295,7 +4320,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
         /* E-11: keine Kürzung — eine abgeschlossene Übergabe verschwindet auch nicht vom Listenende. */
         const r = anhaengen(feld, a, n, { kuerzen: false,
           neuerEintrag: (e) => {
-            if (typeof e.datum !== "string" || !TAG.test(e.datum) || !dienste.has(String(e.dienstId))) return null;
+            if (!echteKalenderDatum(e.datum) || !dienste.has(String(e.dienstId))) return null;
             if (typeof e.lage !== "string" || !e.lage.trim()) return null;
             if (![e.lage, e.offen, e.vorkommnis, e.material].every(textFeld)) return null;
             const s = { id: e.id, datum: e.datum, dienstId: e.dienstId, einheitId: eigene,

@@ -54,7 +54,7 @@ const RUMPF_MAX = 64 * 1024;
 const YM_RE = /^20\d{2}-(0[1-9]|1[0-2])$/;
 const KENNUNG_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const PLANUNG = new Set(["leitung", "planer"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const ERLAUBTE_SCHLUESSEL = new Set(["bericht", "varianten", "ym", "creditsFreigabe"]);
 const MANDANT_SCHLUESSEL = new Set(["mandantId", "betrieb", "bestand", "raum"]);
 const VARIANTEN_SCHLUESSEL = new Set(["wunschnah", "stabil"]);

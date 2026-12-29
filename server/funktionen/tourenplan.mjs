@@ -68,6 +68,7 @@ const sitzungGesperrt = (s) =>
   || s.nurSicherung === true
   || s.intelligence === true
   || s.platzhalter === true
+  || s.support === true
   || (typeof s.person !== "string" && typeof s.person !== "number");
 
 export default async function tourenplanBehandeln(req) {

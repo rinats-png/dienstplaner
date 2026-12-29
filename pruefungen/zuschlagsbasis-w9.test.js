@@ -89,6 +89,10 @@ describe("Rechenweg je Diensttag", () => {
     expect(ZB.arbeitszeitAnteil(480, 30)).toBe(450 / 480);
     expect([ZB.arbeitszeitAnteil(480, 0), ZB.arbeitszeitAnteil(480, undefined), ZB.arbeitszeitAnteil(0, 30), ZB.arbeitszeitAnteil(60, 90)])
       .toEqual([1, 1, 1, 0]);
+    for (const falsch of [true, false, [30], {}, "", "   ", NaN, Infinity, -10])
+      expect(ZB.arbeitszeitAnteil(480, falsch), String(falsch)).toBe(1);
+    expect(ZB.arbeitszeitAnteil(Infinity, 30)).toBe(1);
+    expect(ZB.arbeitszeitAnteil(480, "30")).toBe(450 / 480);
   });
 });
 

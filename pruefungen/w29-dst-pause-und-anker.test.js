@@ -19,7 +19,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { mkdtemp, rm, readdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pauseZuLang } from "../server/lib/zeitregeln.mjs";
+import { pauseZuLang, uhrDauerAbweichend, regelHinweise } from "../server/lib/zeitregeln.mjs";
 import { VERSION } from "../src/migration.js";
 
 const WIRT = "127.0.0.1:3000";
@@ -162,6 +162,21 @@ describe("W29 Nr. 3: pauseZuLang mit zweitem Abschnitt nach Mitternacht einer DS
   it("gewöhnlicher Tag 2026-11-03: 18:00–22:00 + 01:00–04:00 bleibt 7 h (420 min)", () => {
     expect(pauseZuLang("18:00", "22:00", 419, "2026-11-03", { start: "01:00", ende: "04:00" })).toBe(false);
     expect(pauseZuLang("18:00", "22:00", 420, "2026-11-03", { start: "01:00", ende: "04:00" })).toBe(true);
+  });
+
+  it("weist Booleans, Arrays und Leerstrings in pauseZuLang, uhrDauerAbweichend und regelHinweise ab", () => {
+    expect(pauseZuLang("08:00", "12:00", [240], "2026-11-03")).toBe(false);
+    expect(pauseZuLang("08:00", "12:00", true, "2026-11-03")).toBe(false);
+    expect(pauseZuLang("08:00", "12:00", "240", "2026-11-03")).toBe(true);
+
+    for (const falsch of [true, false, [], [480], "", "   "]) {
+      expect(uhrDauerAbweichend("2026-11-03", "08:00", "16:00", falsch), String(falsch)).toBe(false);
+    }
+
+    const m = { personen: [{ id: "p1", geburtstag: "1990-01-01" }], einstellungen: {} };
+    // [45] oder -30 dürfen keine gesetzliche 45-min-Pause vortäuschen oder Nettozeit aufblähen
+    expect(regelHinweise(m, "p1", "2026-11-03", { start: "06:00", ende: "16:00", pause: [45] }).some((h) => h.code === "PAUSE")).toBe(true);
+    expect(regelHinweise(m, "p1", "2026-11-03", { start: "06:00", ende: "16:00", pause: -30 }).some((h) => h.code === "PAUSE")).toBe(true);
   });
 });
 

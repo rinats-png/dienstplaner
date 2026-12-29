@@ -131,9 +131,11 @@ export function kontextAus(sitzung, jetzt, bestaetigt = false) {
     jetzt: jetzt.toISOString(), freigabe: planerFrei(), bestaetigt: bestaetigt === true });
 }
 
-/** Darf diese Sitzung die Wege überhaupt nutzen? Leitung/Planung mit plan.edit.all, nie Demo, nie Sicherungsschlüssel. */
+/** Darf diese Sitzung die Wege überhaupt nutzen? Leitung/Planung mit plan.edit.all, nie Demo, Sicherungsschlüssel, Intelligence-, Platzhalter- oder Support-Sitzung. */
 export function planerAktionErlaubt(sitzung) {
-  return istObjekt(sitzung) && sitzung.nurSicherung !== true && darfUebernehmen(kontextAus(sitzung, new Date(0)));
+  return istObjekt(sitzung) && sitzung.nurSicherung !== true && sitzung.intelligence !== true
+    && sitzung.platzhalter !== true && sitzung.support !== true
+    && darfUebernehmen(kontextAus(sitzung, new Date(0)));
 }
 
 /* --------------------------- Vorschläge (Arbeitsspeicher) --------------------------- */

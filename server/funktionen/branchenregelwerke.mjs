@@ -53,7 +53,7 @@ import { PEBEM_BUNDESANHALTSWERTE_S113C, tarifdatenKatalogReferenz } from "../li
 const PFAD = "/api/branchenregelwerke";
 const RUMPF_MAX = MAX_IMPORT_BYTES + 16 * 1024;
 const LESE_ROLLEN = new Set(["leitung", "planer", "betriebsrat"]);
-const FREMD = (s) => s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const PEBEM_STANDARD = PEBEM_STANDARD_VERSIONEN[0];
 const PEBEM_UEBERSICHT = Object.freeze({

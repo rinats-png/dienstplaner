@@ -140,8 +140,7 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
     fehler.push("gueltigBis liegt vor gueltigVon.");
   if (fassung.geprueftAm !== null && fassung.geprueftAm !== undefined && zeitpunktIso(fassung.geprueftAm) === null)
     fehler.push("geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel).");
-  if (fassung.bundesland !== null && fassung.bundesland !== undefined && typeof fassung.bundesland !== "string")
-    fehler.push("bundesland muss Zeichenkette oder null sein.");
+  bundeslandPruefen(fassung.bundesland, fehler);
   if (fassung.quelle !== null && fassung.quelle !== undefined && typeof fassung.quelle !== "string")
     fehler.push("quelle muss Zeichenkette oder null sein.");
   if (fassung.fundstelle !== null && fassung.fundstelle !== undefined && typeof fassung.fundstelle !== "string")
@@ -822,8 +821,15 @@ export function berechnePebemObergrenzenS113c(bewohnerNachPflegegrad, {
         fehler.push(`Doppelter Pflegegrad-Schlüssel für „${nk}“ (z. B. pg1 und 1 zugleich).`);
         continue;
       }
+      if (v === null) {
+        fehler.push(`bewohnerNachPflegegrad.${k}: null ist nicht zulässig (fehlende Pflegegrade weglassen oder 0 eintragen).`);
+        continue;
+      }
       const n = zahlPruefen(v, `bewohnerNachPflegegrad.${k}`, fehler);
       if (typeof n === "number") erfasst.set(nk, n);
+    }
+    if (erfasst.size === 0 && fehler.length === 0) {
+      fehler.push("bewohnerNachPflegegrad enthält keine gültigen Bewohnerzahlen (mindestens ein Pflegegrad pg1–pg5 erforderlich).");
     }
     for (const pg of PEBEM_PFLEGEGRADE) {
       if (!erfasst.has(pg)) fehlendeGrade.push(pg);

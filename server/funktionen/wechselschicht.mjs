@@ -46,7 +46,7 @@ const RUMPF_MAX = 256 * 1024;
 const LESE_ROLLEN = new Set(["leitung", "planer", "subplaner", "betriebsrat"]);
 const SCHREIB_ROLLEN = new Set(["leitung", "planer"]);
 const ERLAUBTE_POST_FELDER = new Set(["wechselgruppen", "wechselPlan", "tag", "periodeTage", "erwarteterStand"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

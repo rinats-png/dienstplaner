@@ -1079,4 +1079,14 @@ describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberent
     const p = (await readFile(path.join(WURZEL, "server/lib/planer-aktion.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(p.match(/sichtbarAbsage\(m, /g) || []).toHaveLength(3);   // Vorschlag, Übernahme, Rücknahme
   });
+
+  it("planerAktionErlaubt weist Intelligence-, Platzhalter- und Support-Sitzungen fail-closed ab", () => {
+    const basis = { rolle: "leitung", demo: false, nurSicherung: false };
+    expect(S.A.planerAktionErlaubt(basis)).toBe(true);
+    expect(S.A.planerAktionErlaubt({ ...basis, intelligence: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, platzhalter: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, support: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, nurSicherung: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, demo: true })).toBe(false);
+  });
 });

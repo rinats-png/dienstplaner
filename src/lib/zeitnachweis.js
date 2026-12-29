@@ -27,6 +27,7 @@ import { dim_, dow, pad } from "../regelwerk.js";
 
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const fin = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const zahlWert = (v) => ((typeof v === "number" || (typeof v === "string" && v.trim() !== "")) && Number.isFinite(Number(v)) ? Number(v) : null);
 
 /** Tagesdauer, ab der auf die Höchstarbeitszeit hingewiesen wird (§ 3 ArbZG: acht, höchstens zehn Stunden werktäglich). */
 export const TAGES_GRENZE_STUNDEN = 10;
@@ -71,7 +72,7 @@ export function zeitnachweisZeilen(m, p, ym) {
     const start = bestaetigt && e ? (e.start || da.start) : da.start;
     const ende = bestaetigt && e ? (e.ende || da.ende) : da.ende;
     const zweiter = bestaetigt && e && e.zweiterAbschnitt ? e.zweiterAbschnitt : (!(bestaetigt && e && (e.start || e.ende)) ? da.zweiterAbschnitt : null);
-    const pauseWert = bestaetigt && e && e.pause !== undefined && e.pause !== null && Number.isFinite(Number(e.pause)) ? Number(e.pause) : da.pause;
+    const pauseWert = bestaetigt && e && zahlWert(e.pause) !== null ? zahlWert(e.pause) : da.pause;
     const hinweise = [];
     let status;
     if (idn.zurPruefung) {
@@ -88,7 +89,7 @@ export function zeitnachweisZeilen(m, p, ym) {
     const lang = dauer !== null && dauer > TAGES_GRENZE_STUNDEN;
     if (lang) hinweise.push(`Mehr als ${TAGES_GRENZE_STUNDEN} Stunden an einem Tag (§ 3 ArbZG).`);
     zeilen.push({ datum: d, tag, art: "dienst", bezeichnung: da.name || da.id, zeit: zeitText(start, ende, zweiter),
-      pause: Number.isFinite(Number(pauseWert)) ? Number(pauseWert) : null, dauer: dauer === null ? null : rund2(dauer),
+      pause: zahlWert(pauseWert), dauer: dauer === null ? null : rund2(dauer),
       zaehlt: dauer === null ? null : rund2(gewertet(da, dauer)), status, hinweis: hinweise.join(" "), lang });
   }
   const ruhe = ruheHinweiseIst(m, ym).filter((r) => String(r.personId) === String(p.id))

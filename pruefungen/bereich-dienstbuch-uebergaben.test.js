@@ -763,3 +763,38 @@ describe("L-2: MODUL_WIRKT_NICHT an den Quellen", () => {
   });
 });
 
+describe("Validierung, echte Kalendertage und CSV/CRLF-Schutz (Übergaben & Dienstbuch)", () => {
+  it("Vollweg (PL/LT): neue Übergabe prüft Datum, Dienst, Lage, Textgrenzen, Personen und verwirft Fremdfelder", () => {
+    const basis = { id: "u-val", datum: D, dienstId: "S", einheitId: "eB", lage: "Alles ruhig", offen: "", vorkommnis: "", material: "", personen: ["a1", "fremd-id"] };
+    expect(schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...basis, id: "u-bad-date", datum: "2026-02-30" }); }).e.verweigert).toBeTruthy();
+    expect(schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...basis, id: "u-bad-dienst", dienstId: "unbekannt" }); }).e.verweigert).toBeTruthy();
+    expect(schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...basis, id: "u-bad-lage", lage: "   " }); }).e.verweigert).toBeTruthy();
+    expect(schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...basis, id: "u-bad-len", offen: "x".repeat(2001) }); }).e.verweigert).toBeTruthy();
+    const ok = schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...basis, extraFeld: "unbekannt" }); });
+    expect(ok.e.verweigert).toBeFalsy();
+    const neu = finde(ok.m.uebergaben, "u-val");
+    expect(neu).toMatchObject({ einheitId: "eB", von: "Vpl Npl", an: "Früh", personen: ["a1"], ergaenzungen: [] });
+    expect("extraFeld" in neu).toBe(false);
+    const ohneEinheit = schreibe(LT, (mm) => { mm.uebergaben.unshift({ ...basis, id: "u-null", einheitId: undefined, dienstId: "S" }); });
+    expect(ohneEinheit.e.verweigert).toBeTruthy(); // kollidiert mit u-L (Altbestand ohne einheitId)
+  });
+
+  it("Dienstbuch und Übergaben (Vollweg + SV): unmögliche Kalendertage wie 2026-02-30 werden abgewiesen", () => {
+    expect(schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-cal", datum: "2026-02-30", art: "hinweis", text: "Test" }); }).e.verweigert).toBeTruthy();
+    expect(schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-cal-sv", datum: "2026-02-30", art: "hinweis", text: "Test" }); }).e.verweigert).toBeTruthy();
+    expect(schreibe(SUB, (mm) => { mm.uebergaben.unshift({ id: "u-cal-sv", datum: "2026-02-30", dienstId: "S", lage: "Test" }); }).e.verweigert).toBeTruthy();
+  });
+
+  it("tabelleCSV neutralisiert Formel- und CRLF-Injektionen in Dienstbuch-/Übergabetexten", async () => {
+    const { tabelleCSV } = await import("../src/lib/fachlogik.js");
+    const csv = tabelleCSV([
+      { text: "=SUM(A1:A2)", notiz: "\r\n+cmd|' /C calc'!A0", zeile: "a;\r\nb" },
+    ]);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain("'=SUM(A1:A2)");
+    expect(csv).toContain("\"\'\r\n+cmd|' /C calc'!A0\"");
+    expect(csv).toContain("\"a;\r\nb\"");
+  });
+});
+
+

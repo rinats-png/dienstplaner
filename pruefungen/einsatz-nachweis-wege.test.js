@@ -289,4 +289,31 @@ describe("Betriebssicherung, Wiederherstellung, Löschbuch", { timeout: 180000 }
     expect(r.frei, JSON.stringify(r)).toBe(true);
     expect((await liste(x.raum))[0]).toMatchObject({ begruendung: "", grundGeloescht: true });
   });
+
+  it("Support-Sitzung (support: true) wird auf GET/POST /api/einsatzauswertung mit 403 abgewiesen", async () => {
+    const x = await neuerRaum();
+    const supTok = (await sitzungAnlegen({ bestand: x.raum, name: "Support", rolle: "leitung", person: "l1", betrieb: 0,
+      mandantId: "m1", einheit: null, support: true }, 3600 * 1000)).token;
+    expect((await anfrage(auswertung, "/api/einsatzauswertung?person=a1&monat=2026-12", { token: supTok })).status).toBe(403);
+    expect((await anfrage(auswertung, "/api/einsatzauswertung?nachweise=1", { token: supTok })).status).toBe(403);
+    expect((await anfrage(auswertung, "/api/einsatzauswertung", { methode: "POST", token: supTok,
+      rumpf: { aktion: "erfassen", person: "a1", beginn: "2026-12-05T06:00", ende: "2026-12-05T20:00", pauseMin: 60, anlass: "sonstiges", begruendung: GRUND } })).status).toBe(403);
+  });
+
+  it("Defekte Monatsscherbe wird fail-closed (503) abgewiesen statt stillen Abschlussverlusts", async () => {
+    const x = await neuerRaum({ "a1|2026-12-05": "F" });
+    const { scherbenSchluessel } = await import("../server/lib/scherben.mjs");
+    const st = laden();
+    const key = scherbenSchluessel(x.raum, "m1", "2026-12");
+    const backup = await st.get(key, { type: "text" });
+    expect(backup).toBeTruthy();
+    try {
+      await st.set(key, "{kaputt");
+      const r = await anfrage(auswertung, "/api/einsatzauswertung", { methode: "POST", token: x.token.l1,
+        rumpf: { aktion: "erfassen", person: "a1", beginn: "2026-12-05T06:00", ende: "2026-12-05T20:00", pauseMin: 60, anlass: "sonstiges", begruendung: GRUND } });
+      expect(r.status, r.roh).toBe(503);
+    } finally {
+      await st.set(key, backup);
+    }
+  });
 });

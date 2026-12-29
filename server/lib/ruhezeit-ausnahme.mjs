@@ -173,6 +173,9 @@ export function abs2Zustand(h, stunden, tag, ausgleichTag, heute) {
     grund: `Ausnahme nach § 5 Abs. 2 ArbZG (${ABS2_BEREICHE[h.bereich]}), Ausgleich ${zustand === "erfuellt" ? "erfüllt" : "geplant"} (Ruhe bis ${ausgleichTag})` };
 }
 
+const UHRZEIT_ABS2 = /^([01]\d|2[0-3]):[0-5]\d$/;
+const zeitenOk = (da) => UHRZEIT_ABS2.test(da.start) && UHRZEIT_ABS2.test(da.ende);
+
 /**
  * Ruhezeiten einer Person zwischen `von` und `bis` aus ihrem Plan (eine Rechnung: ruhezeitStunden ab dem Ende des
  * letzten Abschnitts, mit Zeitumstellung; Rufbereitschaft ausgenommen).
@@ -188,10 +191,15 @@ export function abs2Ruhen(dienstId, art, von, bis) {
   }
   const ruhen = [];
   for (let i = 1; i < reihe.length; i++) {
-    const abstand = between(reihe[i - 1].d, reihe[i].d);
-    if (abstand > 2) { ruhen.push({ tag: reihe[i].d, vorTag: reihe[i - 1].d, stunden: abstand * 24, geteilt: false }); continue; }
-    ruhen.push({ tag: reihe[i].d, vorTag: reihe[i - 1].d, stunden: ruhezeitStunden(reihe[i - 1].d, reihe[i - 1].da, reihe[i].da, abstand),
-      geteilt: !!reihe[i - 1].da.zweiterAbschnitt });
+    const vor = reihe[i - 1], cur = reihe[i];
+    const abstand = between(vor.d, cur.d);
+    if (!zeitenOk(vor.da) || !zeitenOk(cur.da)) {
+      ruhen.push({ tag: cur.d, vorTag: vor.d, stunden: NaN, geteilt: !!vor.da.zweiterAbschnitt });
+      continue;
+    }
+    if (abstand > 2) { ruhen.push({ tag: cur.d, vorTag: vor.d, stunden: abstand * 24, geteilt: false }); continue; }
+    ruhen.push({ tag: cur.d, vorTag: vor.d, stunden: ruhezeitStunden(vor.d, vor.da, cur.da, abstand),
+      geteilt: !!vor.da.zweiterAbschnitt });
   }
   return ruhen;
 }

@@ -304,13 +304,15 @@ export function einwilligungAm(person, art, datum) {
   return null;
 }
 
-/** Überschneidet der Dienst eines der Fenster (Minuten ab Mitternacht des Dienstbeginns)? */
+/** Überschneidet der Dienst (inkl. gültigem zweitem Abschnitt) eines der Fenster (Minuten ab Mitternacht des Dienstbeginns)? */
 function ueberschneidet(d, fenster) {
   if (ohneZeiten(d)) return false;
   const s = toMin(d.start);
   let e = toMin(d.ende);
   if (e <= s) e += 1440;
   for (const [a, b] of fenster) if (Math.min(e, b) > Math.max(s, a)) return true;
+  const z = zweiterAbschnittLage(d);
+  if (z) for (const [a, b] of fenster) if (Math.min(z.bis, b) > Math.max(z.von, a)) return true;
   return false;
 }
 

@@ -40,6 +40,14 @@ export const KONTOGRENZE = Object.freeze({ warnStandard: 40, hartMax: 2000 });
 
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
 
 /** Fehlertext zu einer harten Grenze, sonst null (fehlt oder null: nicht hinterlegt). @param {unknown} w @returns {string | null} */
 export function kontoGrenzeHartFehler(w) {
@@ -58,8 +66,8 @@ export function kontoGrenzeHartFehler(w) {
  */
 export function kontoGrenzen(m) {
   const e = m && objekt(m.einstellungen) ? m.einstellungen : {};
-  const w = Number(e.ausgleichGrenze);
-  const warnHinterlegt = Number.isFinite(w) && w > 0;
+  const w = alsZahl(e.ausgleichGrenze);
+  const warnHinterlegt = w !== null && w > 0;
   const h = e[KONTOGRENZE_HART_FELD];
   return { warn: warnHinterlegt ? w : KONTOGRENZE.warnStandard, warnHinterlegt, hart: h !== undefined && h !== null && !kontoGrenzeHartFehler(h) ? h : null };
 }

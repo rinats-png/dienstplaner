@@ -43,6 +43,7 @@ export const KONTI_RICHTWERTE = Object.freeze({ serie: 5, nachtserie: 3 });
 export const KONTI_GRENZEN = Object.freeze({ gruppenMax: 40, zyklusMax: 366 });
 
 import { addDays, between, dauer, dauerAm, dow, ruhezeitStunden, uhrversatz } from "./regelwerk.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 
 const FREI = (t) => !t || t === "-";
 const toMin = (s) => { const [h, m] = String(s).split(":").map(Number); return h * 60 + m; };
@@ -52,11 +53,17 @@ const dauerH = (d) => {
   const res = dauer({ ...d, pause: p });
   return Number.isFinite(res) && res > 0 ? res : 0;
 };
-/** Stunden eines Dienstes im Nachtfenster 23–6 Uhr (wie modellPruefen). */
+const NACHT_FENSTER_KONTI = [[0, 360], [1380, 1800], [2820, 2880]];
+/** Stunden eines Dienstes (inkl. gültigem zweitem Abschnitt) im Nachtfenster 23–6 Uhr (wie modellPruefen). */
 const nachtH = (d) => {
+  const teil = (von, bis) => {
+    let sum = 0;
+    for (const [a, b] of NACHT_FENSTER_KONTI) sum += Math.max(0, Math.min(bis, b) - Math.max(von, a));
+    return sum;
+  };
   const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
-  let sum = 0; for (const [a, b] of [[0, 360], [1380, 1800]]) sum += Math.max(0, Math.min(e, b) - Math.max(s, a));
-  return sum / 60;
+  const z = zweiterAbschnittLage(d);
+  return (teil(s, e) + (z ? teil(z.von, z.bis) : 0)) / 60;
 };
 const mod = (a, n) => ((a % n) + n) % n;
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -124,17 +131,21 @@ const monateAddieren = (datumIso, monate) => {
   return `${String(j).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(t).padStart(2, "0")}`;
 };
 
-/** Stunden eines Dienstes im Nachtfenster 23–6 Uhr am realen Kalendertag (inkl. DST-Sprung). */
+/** Stunden eines Dienstes (inkl. gültigem zweitem Abschnitt) im Nachtfenster 23–6 Uhr am realen Kalendertag (inkl. DST-Sprung). */
 const nachtHAm = (datum, d) => {
-  const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
   const basis = between("2000-01-01", datum) * 1440;
-  let sum = 0;
-  for (const [a, b] of [[0, 360], [1380, 1800]]) {
-    const ov0 = Math.max(s, a);
-    const ov1 = Math.min(e, b);
-    if (ov1 > ov0) sum += Math.max(0, ov1 - ov0 + uhrversatz(basis + ov0, basis + ov1));
-  }
-  return sum / 60;
+  const teil = (von, bis) => {
+    let sum = 0;
+    for (const [a, b] of NACHT_FENSTER_KONTI) {
+      const ov0 = Math.max(von, a);
+      const ov1 = Math.min(bis, b);
+      if (ov1 > ov0) sum += Math.max(0, ov1 - ov0 + uhrversatz(basis + ov0, basis + ov1));
+    }
+    return sum;
+  };
+  const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
+  const z = zweiterAbschnittLage(d);
+  return (teil(s, e) + (z ? teil(z.von, z.bis) : 0)) / 60;
 };
 
 /**
@@ -284,7 +295,9 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
       if (stichtag) {
         if (ruhezeitStunden(addDays(stichtag, i), ruhezeitDienst(da(c)), ruhezeitDienst(da(nx))) < 11) ruheUnter11++;
       } else {
-        let e = toMin(da(c).ende); if (e <= toMin(da(c).start)) e += 1440;
+        const z = zweiterAbschnittLage(da(c));
+        let e = z ? z.bis : toMin(da(c).ende);
+        if (!z && e <= toMin(da(c).start)) e += 1440;
         if ((1440 + toMin(da(nx).start) - e) / 60 < 11) ruheUnter11++;
       }
       if (rang[nx] !== undefined && rang[c] !== undefined && rang[nx] < rang[c]) rueckwaerts++;
@@ -310,6 +323,8 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
       else if (wt === 5 && diensteAmTag.some((k) => {
         const x = da(k);
         if (!x) return false;
+        const z = zweiterAbschnittLage(x);
+        if (z && z.bis > 1440) return true;
         const s = toMin(x.start);
         let e = toMin(x.ende);
         if (e <= s) e += 1440;

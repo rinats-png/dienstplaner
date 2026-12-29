@@ -2,7 +2,7 @@ import { getStore } from "../lib/ablage.mjs";
 import { randomUUID } from "node:crypto";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -45,7 +45,7 @@ export default async function mitbestimmung(req) {
     const tor = await sitzungsRaumTor(store(), s);
     if (tor) return tor;
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle)
-      || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) return verboten();
+      || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) return verboten();
 
     const bz = await bremse("mitbestimmung", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -60,7 +60,7 @@ export default async function mitbestimmung(req) {
 
     /* Unter der Raumsperre: Rolle und Betrieb frisch aus dem Bestand, Vorgänge lesen und schreiben ohne Zwischenstand. */
     return await unterRaumsperre(s.bestand, async () => {
-      const gelesen = await bestandLesen(store(), s.bestand);
+      const gelesen = await bestandLesenStreng(store(), s.bestand);
       const frisch = gelesen && gelesen.bestand;
       const rolle = wirksameRolle(s, frisch);
       if (rollenSitzungOhneFaktor(s, rolle)) {

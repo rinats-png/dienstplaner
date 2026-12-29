@@ -34,7 +34,7 @@ const RUMPF_MAX = 65_536;
 const LESE_ROLLEN = new Set(["leitung", "planer", "betriebsrat", "kunde"]);
 const ERLAUBTE_TOP_FELDER = new Set(["mandantId", "tag", "lagerbereiche", "wellenPlan"]);
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const BR_BEREICH_NAME = "__BR_BEREICH__";
 const BR_WELLE_NAME = "__BR_WELLE__";
 const REGEL_BESETZUNG = LAGERWELLEN_REGELN.find((r) => r.id === "LAGER-BESETZUNG-01");

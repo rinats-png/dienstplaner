@@ -30,7 +30,7 @@ import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
    ========================================================================== */
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
-const istFremdSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const istFremdSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const f9DarfRolle = (r) => { const e = funktionEintrag("F9"); return !!e && rolleDarf(e, r); };
 const nurDeterministisch = (r) => r === "mitarbeiter" || r === "kunde";
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

@@ -325,3 +325,18 @@ describe("fehlender Ausgleich und Dialogtext", () => {
     expect(t).not.toMatch(/ist gesperrt/);
   });
 });
+
+describe("Dienstart ohne Uhrzeiten als Ausgleich", () => {
+  it("zählt nicht als Ausgleichsruhe >= 12 h (fail-closed bei fehlenden oder ungültigen Zeiten)", () => {
+    const OHNE_ZEIT = { id: "oz", name: "Ohne Zeit", kurz: "O", start: "", ende: "", pause: 0 };
+    const TEIL_ZEIT = { id: "tz", name: "Teilzeit", kurz: "T", start: "08:00", ende: "", pause: 0 };
+    const arten = { s: S, f: F, oz: OHNE_ZEIT, tz: TEIL_ZEIT };
+    const plan = { "2027-02-08": "s", "2027-02-09": "f", "2027-02-10": "oz", "2027-02-11": "f" };
+    const l = abs2Lage({ [ABS2_FELD]: H }, (d) => plan[d] || null, (id) => arten[id] || null, "2027-02-09", "2027-02-01");
+    expect(l).toMatchObject({ erfuellt: false, zustand: "offen", ausgleich: null });
+
+    const planLang = { "2027-02-08": "s", "2027-02-09": "f", "2027-02-10": "tz", "2027-02-14": "f" };
+    const lLang = abs2Lage({ [ABS2_FELD]: H }, (d) => planLang[d] || null, (id) => arten[id] || null, "2027-02-09", "2027-02-01");
+    expect(lLang).toMatchObject({ erfuellt: false, zustand: "offen", ausgleich: null });
+  });
+});

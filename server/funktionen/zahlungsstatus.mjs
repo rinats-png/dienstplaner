@@ -861,7 +861,7 @@ async function sitzungAufloesen(req, store) {
   const s = (await arbeitssitzungLesen(req, { store })).sitzung;
   if (!s) return { fehler: jsonAntwort({ fehler: "Nicht angemeldet." }, 401) };
   if (s.rolle === "betreiber") {
-    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
       return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
     }
     if (betreiberPflicht() && s.zweifaktor !== true) {
@@ -875,7 +875,7 @@ async function sitzungAufloesen(req, store) {
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { fehler: tor };
   if (!sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
-    || s.intelligence === true || s.platzhalter === true) {
+    || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
   }
   const gelesen = await bestandLesenStreng(store, s.bestand);

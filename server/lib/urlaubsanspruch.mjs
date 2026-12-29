@@ -53,6 +53,15 @@ export function teilurlaubRunden(x) {
   return x - Math.floor(x + 1e-9) >= 0.5 - 1e-9 ? Math.ceil(x - 1e-9) : runde2(x);
 }
 
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+
 /**
  * @param {object} e
  * @param {number} e.jahr
@@ -68,8 +77,8 @@ export function teilurlaubRunden(x) {
 export function urlaubsBerechnung({ jahr, eintritt, austritt = null, arbeitstage, referenz, sbv = null, vorurlaub = null, mehrurlaub = null, geburtstag = null }) {
   const fehlt = [];
   if (!istTag(eintritt)) fehlt.push("Eintrittsdatum fehlt.");
-  const n = Number(arbeitstage);
-  if (!(Number.isFinite(n) && n > 0 && n <= 7)) fehlt.push("Arbeitstage je Woche fehlen (Arbeitszeitverteilung hinterlegen oder hier angeben).");
+  const n = alsZahl(arbeitstage);
+  if (!(n !== null && n > 0 && n <= 7)) fehlt.push("Arbeitstage je Woche fehlen (Arbeitszeitverteilung hinterlegen oder hier angeben).");
   if (austritt && (!istTag(austritt) || (istTag(eintritt) && austritt < eintritt))) fehlt.push("Austrittsdatum liegt vor dem Eintritt oder ist ungültig.");
   if (fehlt.length) return { fehlt };
 
@@ -101,7 +110,8 @@ export function urlaubsBerechnung({ jahr, eintritt, austritt = null, arbeitstage
     schritte.push(`${monate} volle Monate vom ${de(start)} bis ${de(ende)}: ${zahl(mindestVoll)} × ${monate}/12 = ${zahl(mindestVoll * monate / 12)}${mindest !== runde2(mindestVoll * monate / 12) ? `, aufgerundet ${zahl(mindest)} (§ 5 Abs. 2)` : ""} Tage.`);
 
   /* § 6 Abs. 1: kein doppelter Urlaub. Angerechnet wird, was zusammen mit dem hiesigen Anspruch den Jahresmindesturlaub übersteigt. */
-  const vor = Number(vorurlaub) > 0 ? Number(vorurlaub) : 0;
+  const vorRoh = alsZahl(vorurlaub);
+  const vor = vorRoh !== null && vorRoh > 0 ? vorRoh : 0;
   const anrechnung = runde2(Math.min(mindest, Math.max(0, vor + mindest - mindestVoll)));
   if (vor) {
     schritte.push(`Früherer Arbeitgeber gewährte ${zahl(vor)} Tage (§ 6): angerechnet ${zahl(anrechnung)} Tage, soweit beides zusammen den Jahresmindesturlaub von ${zahl(mindestVoll)} Tagen übersteigt.`);
@@ -130,16 +140,17 @@ export function urlaubsBerechnung({ jahr, eintritt, austritt = null, arbeitstage
   }
 
   /* Mehrurlaub getrennt: nur im ungekürzten Jahr vorbelegt. */
-  const ref = Number(referenz);
-  const mehrVoll = Number.isFinite(ref) ? Math.max(0, runde2(ref * n / 5 - mindestVoll)) : 0;
-  const angegeben = mehrurlaub !== null && mehrurlaub !== undefined && Number.isFinite(Number(mehrurlaub)) && Number(mehrurlaub) >= 0;
+  const ref = alsZahl(referenz);
+  const mehrVoll = ref !== null ? Math.max(0, runde2(ref * n / 5 - mindestVoll)) : 0;
+  const mehrRoh = alsZahl(mehrurlaub);
+  const angegeben = mehrRoh !== null && mehrRoh >= 0;
   const gekuerztOffen = !voll || start > von || ende < bis || vor > 0;   // Ein-/Austritt im Jahr oder Vorurlaub
-  const mehr = !beschaeftigt ? 0 : angegeben ? runde2(Number(mehrurlaub)) : mehrVoll === 0 ? 0 : gekuerztOffen ? null : mehrVoll;
-  if (ref * n / 5 < mindestVoll) hinweise.push("Der betriebliche Referenzwert liegt unter dem gesetzlichen Mindesturlaub; gerechnet ist das Gesetz.");
+  const mehr = !beschaeftigt ? 0 : angegeben ? runde2(mehrRoh) : mehrVoll === 0 ? 0 : gekuerztOffen ? null : mehrVoll;
+  if (ref !== null && ref * n / 5 < mindestVoll) hinweise.push("Der betriebliche Referenzwert liegt unter dem gesetzlichen Mindesturlaub; gerechnet ist das Gesetz.");
   if (beschaeftigt) {
     if (angegeben) schritte.push(`Mehrurlaub nach Angabe der Leitung: ${zahl(mehr)} Tage.`);
     else if (mehr === null) hinweise.push(`Mehrurlaub offen: Bei vollem Jahr wären es ${zahl(mehrVoll)} Tage. Ob er bei Ein- oder Austritt oder wegen früheren Urlaubs gekürzt wird, regeln Vertrag oder Tarif — CENTRIC kennt die Regel nicht. Bitte den Wert angeben.`);
-    else schritte.push(`Mehrurlaub: ${zahl(ref)} Tage Referenz bei fünf Tagen × ${zahl(n)}/5 − ${zahl(mindestVoll)} = ${zahl(mehr)} Tage.`);
+    else schritte.push(`Mehrurlaub: ${zahl(ref ?? 0)} Tage Referenz bei fünf Tagen × ${zahl(n)}/5 − ${zahl(mindestVoll)} = ${zahl(mehr)} Tage.`);
   }
 
   if (austritt && austritt >= von && austritt <= bis) hinweise.push("Beim Ausscheiden ist eine Bescheinigung über gewährten Urlaub auszustellen (§ 6 Abs. 2 BUrlG). Bereits zu viel gewährter Urlaub wird im Fall § 5 Abs. 1 c nicht zurückgefordert (§ 5 Abs. 3).");

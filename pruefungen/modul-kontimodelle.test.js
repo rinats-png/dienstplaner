@@ -128,3 +128,22 @@ describe("Oberfläche", () => {
     expect(uebernommen).toBeNull();
   });
 });
+
+describe("geteilter Dienst (zweiterAbschnitt) in Konti-Kennzahlen", () => {
+  const GETEILT_DA = {
+    G: { start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "19:30", ende: "23:30" } },
+    GN: { start: "08:00", ende: "12:00", zweiterAbschnitt: { start: "20:00", ende: "02:00" } },
+    F: { start: "06:00", ende: "14:00" },
+  };
+
+  it("berücksichtigt den zweiten Abschnitt bei Ruhezeit (< 11 h), Nachtserie und Sonntagsarbeit", () => {
+    const ruheModell = { tage: ["G", "F"], gruppen: 1, versatzTage: 0, vollkonti: false };
+    expect(kontiKennzahlen(ruheModell, GETEILT_DA).ruheUnter11).toBe(1); // 23:30 -> 06:00 = 6,5 h
+
+    const nachtModell = { tage: ["GN"], gruppen: 1, versatzTage: 0, vollkonti: false };
+    expect(kontiKennzahlen(nachtModell, GETEILT_DA).maxNacht).toBe(1); // 23:00–02:00 = 3 h >= 2 h
+    expect(kontiKennzahlen(nachtModell, GETEILT_DA, { stichtag: "2026-12-26" }).sonntagsarbeit).toBe(true); // Sa -> So 00:00–02:00
+    expect(kontiKennzahlen({ tage: ["GN", "-", "-", "-", "-", "-", "-"], gruppen: 1, versatzTage: 0, vollkonti: false },
+      GETEILT_DA, { stichtag: "2026-12-26" }).sonntagsarbeit).toBe(true); // nur Samstag, ragt in Sonntag
+  });
+});

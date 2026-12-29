@@ -75,14 +75,23 @@ export const mitArbeitszeit = (zb, art) => {
   return !!e && (e.basis === "arbeitszeit" || (e.basis === "tarif" && e.rechnet === "arbeitszeit"));
 };
 
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+
 /**
  * Anteil der Arbeitszeit an der Anwesenheit eines Dienstes: (Dauer − Pause) / Dauer, Pause in Minuten aus dem Dienst.
  * Rechenweg: die Pause anteilig über die Dienstzeit (ihre Lage ist nicht erfasst). Ohne Pause 1.
  * @param {number} dauerMin Anwesenheit in Minuten @param {any} pause Minuten
  */
 export function arbeitszeitAnteil(dauerMin, pause) {
-  const p = Number(pause);
-  if (!(dauerMin > 0) || !Number.isFinite(p) || p <= 0) return 1;
+  const p = alsZahl(pause);
+  if (typeof dauerMin !== "number" || !Number.isFinite(dauerMin) || dauerMin <= 0 || p === null || p <= 0) return 1;
   return Math.max(0, (dauerMin - Math.min(p, dauerMin)) / dauerMin);
 }
 

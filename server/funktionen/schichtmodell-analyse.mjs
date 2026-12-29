@@ -39,7 +39,7 @@ const RUMPF_MAX = 1024;
 const KI_TEXT_MAX = 4000;
 const ZEIT_HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const F8_ROLLEN_SET = new Set(F8_ROLLEN);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const minuten = (z) => { const [h, mi] = z.split(":").map(Number); return h * 60 + mi; };
 
 function dienstartZeitenUndDauern(dienstarten, zielZahlen) {

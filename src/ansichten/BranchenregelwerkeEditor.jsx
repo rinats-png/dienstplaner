@@ -1177,6 +1177,12 @@ export function BranchenregelwerkeEditor({
               {tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.laenderGesamt))
                 ? ` · Sicherheitsgewerbe-Länderregister: ${tarifdatenKatalogServer.bdsw.laenderGesamt} Länder`
                 : ""}
+              {tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt))
+                ? ` (${tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt} offen)`
+                : ""}
+              {tarifdatenKatalogServer.avr && Number.isFinite(Number(tarifdatenKatalogServer.avr.regionenGesamt))
+                ? ` · AVR-Regionenregister: ${tarifdatenKatalogServer.avr.regionenGesamt} Regionen`
+                : ""}
               {". Referenzdaten sind schreibgeschützt und ersetzen keine betriebliche Tarifprüfung."}
             </p>
           </CrystalEinlass>
@@ -1556,8 +1562,22 @@ export function BranchenregelwerkeEditor({
             </>
           ) : (
             <>
-              <Field label="Regionalverband / Kommission">
+              <Field label="Bundesland" hint="Regionalbezug für den Landesrahmenvertrag (§ 75 Abs. 1 / § 113c Abs. 5 SGB XI) — keine Tarifwerte hinterlegt.">
+                <Sel
+                  aria-label="Bundesland"
+                  value={regelwerk.geltung?.bundesland || ""}
+                  disabled={!darfSchreiben || laeuft}
+                  onChange={(e) => aktualisiereGeltung("bundesland", e.target.value)}
+                >
+                  <option value="">noch zu pflegen</option>
+                  {BUNDESLAENDER.map((b) => (
+                    <option key={b.code} value={b.code}>{b.name} ({b.code})</option>
+                  ))}
+                </Sel>
+              </Field>
+              <Field label="Regionalverband / Kommission" hint="Optional aus dem AVR-Regionenregister wählen oder eigene Bezeichnung eintragen.">
                 <Inp
+                  list={Array.isArray(tarifdatenKatalogServer?.avr?.regionen) && tarifdatenKatalogServer.avr.regionen.length > 0 ? `${uid}-avr-regionen` : undefined}
                   placeholder="noch zu pflegen"
                   value={regelwerk.geltung?.regionalverband || ""}
                   disabled={!darfSchreiben || laeuft}
@@ -1583,6 +1603,13 @@ export function BranchenregelwerkeEditor({
             </>
           )}
         </div>
+        {!istBdsw && !istGesetzlich && Array.isArray(tarifdatenKatalogServer?.avr?.regionen) && tarifdatenKatalogServer.avr.regionen.length > 0 && (
+          <datalist id={`${uid}-avr-regionen`}>
+            {tarifdatenKatalogServer.avr.regionen.filter((r) => typeof r === "string" && r.trim()).map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+        )}
       </CrystalKarte>
 
       <CrystalKarte className="p0-karte">

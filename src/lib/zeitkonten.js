@@ -29,7 +29,7 @@ export const rund2 = (v) => (Math.round(v * 100) / 100) || 0;
 export const rund1 = (v) => (Math.round(v * 10) / 10) || 0;
 
 /** Warnschwelle des Ausgleichs (wie Kontoblatt und ausgleichBedarf); die Grenzen selbst kennt server/lib/kontogrenzen.mjs. */
-export const grenzeVon = (m) => (m && m.einstellungen && m.einstellungen.ausgleichGrenze) || 40;
+export const grenzeVon = (m) => kontoGrenzen(m).warn;
 /** Warnschwelle und harte Grenze des Betriebs (harte Grenze null: nicht hinterlegt). */
 export const grenzenVon = (m) => ({ warn: grenzeVon(m), hart: kontoGrenzen(m).hart });
 /** Beschriftung der Grenzen für Kacheln: „Grenze ± 40 h“, mit hinterlegter harter Grenze „… · harte Grenze 60 h“. */

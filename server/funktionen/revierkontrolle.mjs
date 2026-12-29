@@ -46,7 +46,7 @@ const ERLAUBTE_POST_FELDER = Object.freeze(["reviere", "revierPlan", "tag"]);
 const LESE_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeiter"]);
 const SCHREIB_ROLLEN = Object.freeze(["leitung", "planer"]);
 const VOLL_ROLLEN = Object.freeze(["leitung", "planer"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const hat = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);

@@ -32,6 +32,15 @@ function inderNacht(start, ende) {
   return s < nv || s >= nn || e > nn || e <= nv || e <= s;      // über Mitternacht zählt immer
 }
 
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+
 /**
  * Auflage C1: Die Pause muss kleiner sein als die Anwesenheit (Beginn bis Ende, auch über Mitternacht).
  * Sonst wäre die Netto-Dauer null oder negativ — und Konto, Lohn und Export mit ihr.
@@ -56,7 +65,8 @@ export function pauseZuLang(start, ende, pause, datum, zweiter) {
     const zTag = mitTag && lage2.von >= 1440 ? tagPlus(datum, Math.floor(lage2.von / 1440)) : datum;
     min += Math.round((mitTag ? bruttoAm(zTag, z) : brutto(z)) * 60);
   }
-  return Number(pause) >= min;
+  const p = alsZahl(pause);
+  return p !== null && p >= min;
 }
 
 /** Ab dieser Abweichung (Minuten) zwischen Uhrzeit-Dauer und gemessener Dauer ist ein Stempel zur Prüfung (M2). */
@@ -70,8 +80,9 @@ export const UHR_ABWEICHUNG_MINUTEN = 30;
  * @returns {boolean}
  */
 export function uhrDauerAbweichend(datum, start, ende, minuten) {
-  if (!TAG.test(String(datum)) || !UHR.test(String(start)) || !UHR.test(String(ende)) || !Number.isFinite(Number(minuten))) return false;
-  return Math.abs(Math.round(bruttoAm(datum, { start, ende }) * 60) - Number(minuten)) > UHR_ABWEICHUNG_MINUTEN;
+  const m = alsZahl(minuten);
+  if (!TAG.test(String(datum)) || !UHR.test(String(start)) || !UHR.test(String(ende)) || m === null) return false;
+  return Math.abs(Math.round(bruttoAm(datum, { start, ende }) * 60) - m) > UHR_ABWEICHUNG_MINUTEN;
 }
 
 /**
@@ -104,7 +115,8 @@ export const spurHinweise = (hinweise) => {
 export function regelHinweise(m, personId, datum, ist) {
   const aus = [];
   if (!objekt(ist) || !UHR.test(String(ist.start)) || !UHR.test(String(ist.ende)) || !TAG.test(String(datum))) return aus;
-  const pause = Number.isFinite(Number(ist.pause)) && ist.pause !== null ? Number(ist.pause) : 0;
+  const pauseRoh = alsZahl(ist.pause);
+  const pause = pauseRoh !== null && pauseRoh >= 0 ? pauseRoh : 0;
   const z2 = objekt(ist.zweiterAbschnitt) ? { start: ist.zweiterAbschnitt.start, ende: ist.zweiterAbschnitt.ende } : null;
   const geteilt = !!z2 && !!zweiterAbschnittLage({ start: ist.start, ende: ist.ende, zweiterAbschnitt: z2 });
   const dienst = geteilt ? { start: ist.start, ende: ist.ende, pause, zweiterAbschnitt: z2 } : { start: ist.start, ende: ist.ende, pause };

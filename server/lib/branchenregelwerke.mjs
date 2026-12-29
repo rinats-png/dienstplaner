@@ -25,7 +25,7 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 import { ARBZG_UNTERGRENZE } from "./tarifvorlagen.mjs";
 import { S34A_ARTEN, S34A_SACHKUNDE_TAETIGKEITEN, S34A_MARKEN } from "./s34a.mjs";
 import { regelsatzPruefen } from "./regelbaukasten-erweitert.mjs";
-import { PEBEM_PFLEGEGRADE, PEBEM_STANDARD_VERSIONEN, bewertePebemEinheit, pruefePebemFassung } from "./modul-pebem.mjs";
+import { PEBEM_BUNDESLAENDER_LRV_STATUS, PEBEM_PFLEGEGRADE, PEBEM_STANDARD_VERSIONEN, bewertePebemEinheit, pruefePebemFassung } from "./modul-pebem.mjs";
 
 export const BRANCHENREGELWERK_SCHEMA = "centric.branchenregelwerk";
 export const BRANCHENREGELWERK_SCHEMA_VERSION = 1;
@@ -1000,6 +1000,12 @@ export function vorlageFuerBranchenpaket(paketId) {
   };
 }
 
+const pebemAnhaltswerteOffen = (wert) => (
+  wert === null
+  || wert === undefined
+  || (istObjekt(wert) && Object.keys(wert).length === 0)
+);
+
 /**
  * Prüft fail-closed, ob ein Branchenregelwerk noch ein Grundgerüst ist.
  * Liefert `true`, sobald `grundgeruest !== false`, `pruefstatus !== "geprueft"`,
@@ -1022,7 +1028,7 @@ export function istRegelwerkGrundgeruest(regelwerk) {
   }
   const pb = regelwerk.pflegePersonalbemessungS113c;
   if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
-    if (pb.anhaltswerte === null || pb.fachkraftAnteilZiel === null || pb.pruefstatus !== "geprueft") return true;
+    if (pebemAnhaltswerteOffen(pb.anhaltswerte) || pb.fachkraftAnteilZiel === null || pb.pruefstatus !== "geprueft") return true;
   }
   return false;
 }
@@ -1058,7 +1064,7 @@ export function offenePflegefelderZaehlen(regelwerk) {
   }
   const pb = regelwerk.pflegePersonalbemessungS113c;
   if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
-    if (pb.anhaltswerte === null) {
+    if (pebemAnhaltswerteOffen(pb.anhaltswerte)) {
       offen.push({ pfad: "pflegePersonalbemessungS113c.anhaltswerte", schluessel: "anhaltswerte", einheit: "faktor", hinweis: pb.hinweis || "" });
     }
     if (pb.fachkraftAnteilZiel === null) {
@@ -1710,8 +1716,8 @@ export function validiereBranchenregelwerk(regelwerk) {
           fehler.push("pflegePersonalbemessungS113c.fachkraftAnteilZiel muss eine Zahl zwischen 0 und 1 oder null sein.");
         }
       }
-      if (pb.pruefstatus === "geprueft" && (pb.anhaltswerte === null || pb.fachkraftAnteilZiel === null)) {
-        fehler.push("pflegePersonalbemessungS113c darf nicht „geprueft“ sein, solange anhaltswerte oder fachkraftAnteilZiel null sind.");
+      if (pb.pruefstatus === "geprueft" && (pebemAnhaltswerteOffen(pb.anhaltswerte) || pb.fachkraftAnteilZiel === null)) {
+        fehler.push("pflegePersonalbemessungS113c darf nicht „geprueft“ sein, solange anhaltswerte oder fachkraftAnteilZiel null oder leer sind.");
       }
       const fPr = pruefePebemFassung({
         version: pb.pebemVersion,
@@ -2998,9 +3004,18 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
     pflegeNiveaus,
     heute,
   });
+  const rohLand = typeof fassung?.bundesland === "string" ? fassung.bundesland.trim().toUpperCase() : null;
+  const bundesland = rohLand && Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, rohLand)
+    ? rohLand
+    : null;
+  const landesrahmenvertrag = bewertung.zustand !== "nicht_anwendbar" && bundesland
+    ? PEBEM_BUNDESLAENDER_LRV_STATUS[bundesland]
+    : null;
 
   return {
     ...bewertung,
+    bundesland,
+    landesrahmenvertrag,
     istPflegeKontext,
     anwendbar: bewertung.zustand !== "nicht_anwendbar",
     sperrt: false,

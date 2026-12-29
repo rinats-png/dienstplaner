@@ -234,3 +234,19 @@ describe("Bericht der Vorschau: noch nichts geschehen", () => {
     expect(berichtstext(plan)).toBe("1 Plan- oder Zeiteintrag gelöscht.");
   });
 });
+
+describe("Strenge Zahlprüfung in urlaubsBerechnung", () => {
+  it("koerziert Booleans, Arrays und Leerstrings nicht zu gültigen Tagen", () => {
+    for (const falsch of [true, false, [5], {}, "", "   "]) {
+      expect(rechne({ arbeitstage: falsch }).fehlt, `arbeitstage ${String(falsch)}`).toBeTruthy();
+      expect(rechne({ vorurlaub: falsch }).anrechnung, `vorurlaub ${String(falsch)}`).toBe(0);
+    }
+    // false/""/[] als mehrurlaub dürfen keinen vertraglichen Mehrurlaub auf 0 kürzen
+    for (const falsch of [false, "", "   ", [], true]) {
+      expect(rechne({ mehrurlaub: falsch }).mehr, `mehrurlaub ${String(falsch)}`).toBe(10);
+    }
+    expect(rechne({ referenz: true }).hinweise.some((t) => t.includes("unter dem gesetzlichen Mindesturlaub"))).toBe(false);
+    expect(rechne({ referenz: true }).mehr).toBe(0);
+    expect(rechne({ arbeitstage: "5", vorurlaub: "2", referenz: "30", mehrurlaub: "6" })).toMatchObject({ mindest: 18, anrechnung: 2, mehr: 6 });
+  });
+});

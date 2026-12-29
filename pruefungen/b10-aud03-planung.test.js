@@ -299,4 +299,61 @@ describe("B10 W-AUD-03 Fixes", () => {
     expect(q).toContain("...(meinDienstId ? { dienstId: meinDienstId } : {}),");
     expect(q).not.toContain("imDienst(p, heute())");
   });
+
+  it("15.01–15.03 Edge-Cases: folgeDienst ohne start, Nachtdienst-Übertrag, Sondereinsatz-Validierung und Übergabe-Guards", async () => {
+    const { folgeDienst, tagMitVortag, wochenBand } = await import("../src/komponenten/uebersichten-daten.js");
+    const { sondereinsatzStunden } = await import("../src/lib/belastung.js");
+    const { aktionenStammdaten } = await import("../src/app/aktionen/stammdaten.js");
+
+    // 15.02: folgeDienst crasht nicht bei Dienstart ohne start
+    expect(() => folgeDienst({
+      dienstarten: [{ id: "o", name: "Ohne Zeit" }, { id: "f", name: "Früh", start: "06:00" }, { id: "s", name: "Spät", start: "14:00" }],
+    }, "f")).not.toThrow();
+    expect(folgeDienst({
+      dienstarten: [{ id: "o", name: "Ohne Zeit" }, { id: "f", name: "Früh", start: "06:00" }, { id: "s", name: "Spät", start: "14:00" }],
+    }, "f")?.id).toBe("s");
+
+    // 15.02: Schichtübergabe schließt Rufdienste bei der Vorauswahl aus
+    expect(lies("src/ansichten/schichtuebergabe.jsx")).toContain("!d.posten && d.form !== \"ruf\"");
+
+    // 15.02: uebergabeSpeichern / uebergabeErgaenzen crashen nicht bei fehlender Dienstart, leerer Lage oder person=null
+    const m0 = lindenhof();
+    const st = { m: { ...m0, uebergaben: [] }, meldungen: [] };
+    const aktSt = aktionenStammdaten({
+      mUpd: (fn) => { st.m = fn(st.m); },
+      melde: (t) => st.meldungen.push(t),
+      sitz: { rolle: "kunde", mandant: st.m, person: null },
+      setAusgabe: () => {},
+    });
+    expect(() => aktSt.uebergabeSpeichern("2026-11-04", "gibts-nicht", { lage: "Test" })).not.toThrow();
+    expect(() => aktSt.uebergabeSpeichern("2026-11-04", m0.dienstarten[0].id, { lage: "   " })).not.toThrow();
+    expect(() => aktSt.uebergabeErgaenzen("2026-11-04", m0.dienstarten[0].id, "   ")).not.toThrow();
+    expect(st.m.uebergaben).toHaveLength(0);
+
+    // 15.01: Nachtdienst-Übertrag über Mitternacht (auch Sonntagnacht -> Montag)
+    const nacht = { da: { id: "N", name: "Nacht", start: "22:00", ende: "06:00" }, von: 1320, bis: 1800, ueberNacht: true, status: "ok", anzahl: 2, soll: 2, personen: [] };
+    const tagFort = tagMitVortag([], [nacht]);
+    expect(tagFort).toHaveLength(1);
+    expect(tagFort[0]).toMatchObject({ von: 0, bis: 360, fortsetzung: true });
+    const wocheFort = wochenBand([{ d: "2026-11-09", b: [] }], [nacht]);
+    expect(wocheFort[0].teile).toHaveLength(1);
+    expect(wocheFort[0].teile[0]).toMatchObject({ von: 0, bis: 360, fortsetzung: true });
+
+    // 15.03: sondereinsatzAnlegen weist unmögliches Datum / ungültige Uhrzeit ab; sondereinsatzStunden liefert nie NaN/negativ
+    const seSt = { m: { ...m0, sondereinsaetze: [] }, meldungen: [] };
+    const seRef = { current: { mandanten: [seSt.m], session: { mandantId: seSt.m.id } } };
+    const aktSe = APlan.aktionenPlanung({
+      mUpd: (fn) => { seSt.m = fn(seSt.m); seRef.current.mandanten = [seSt.m]; },
+      melde: (t) => seSt.meldungen.push(t),
+      ref: seRef,
+      sitz: { mandant: seSt.m },
+      upd: () => {},
+      wer: () => "Test",
+    });
+    expect((await aktSe.sondereinsatzAnlegen({ bezeichnung: "Test", datum: "2026-02-30", start: "18:00", ende: "22:00" })).ok).toBe(false);
+    expect((await aktSe.sondereinsatzAnlegen({ bezeichnung: "Test", datum: "2026-11-10", start: "25:00", ende: "22:00" })).ok).toBe(false);
+    expect(sondereinsatzStunden({ sondereinsaetze: [{ id: "se1", start: "xx:yy", ende: "22:00", pause: 0, zugeteilt: ["p1"] }] }, "se1")).toEqual({ jePerson: 0, personen: 1, gesamt: 0 });
+    expect(sondereinsatzStunden({ sondereinsaetze: [{ id: "se2", start: "18:00", ende: "19:00", pause: 120, zugeteilt: ["p1"] }] }, "se2")).toEqual({ jePerson: 0, personen: 1, gesamt: 0 });
+    expect(sondereinsatzStunden({ sondereinsaetze: [{ id: "se3", start: "22:00", ende: "06:00", pause: -10, zugeteilt: ["p1"] }] }, "se3")).toEqual({ jePerson: 8, personen: 1, gesamt: 8 });
+  });
 });

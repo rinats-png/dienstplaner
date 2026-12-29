@@ -63,7 +63,7 @@ export default async function rueckmeldungBehandeln(req) {
     if (!s) return fehler(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
     const verboten = () => fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
     const betreiber = s.rolle === "betreiber";
-    if (!sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true
+    if (!sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true
       || (!betreiber && typeof s.person !== "string" && typeof s.person !== "number"))
       return verboten();
 

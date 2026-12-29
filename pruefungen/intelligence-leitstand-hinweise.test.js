@@ -193,6 +193,10 @@ describe("Schalter und Weg POST /api/leitstand-hinweise (echter Handler)", () =>
     expect((await U.post("leitstand-hinweise", { art: "fruehwarnungen" })).status).toBe(401);
     expect(await rufe("LT", { art: "fruehwarnungen", betrieb: 1 })).toMatchObject({ status: 422, code: "anfrage-ungueltig" });
     expect(await rufe("LT", { art: "prognose" })).toMatchObject({ status: 422, code: "anfrage-ungueltig" });
+    const { hinweiseAusgeben, probelaufAusgeben } = await import("../server/lib/auswertung-aktion.mjs");
+    const sup = { bestand: r.name, rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", demo: false, support: true };
+    expect((await hinweiseAusgeben({ store: null, sitzung: sup, rumpf: { art: "fruehwarnungen" }, jetzt: new Date(HEUTE) })).status).toBe(403);
+    expect((await probelaufAusgeben({ store: null, sitzung: sup, rumpf: { id: "v1", ym: "2026-12" }, jetzt: new Date(HEUTE) })).status).toBe(403);
   });
 
   it("verdrahtet F4/F11/F12 auf POST /api/leitstand-hinweise bei CENTRIC_KI_MODUS=an über context.dispatcher (fail-closed)", async () => {
