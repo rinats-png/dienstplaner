@@ -330,4 +330,32 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
       expect(code, rel).not.toMatch(/box-shadow|boxShadow|dangerouslySetInnerHTML|innerHTML|transition\s*:\s*all/i);
     }
   });
+
+  it("W-R18: spiegelt Server-Schalter nur lesend aus daten.schalter / sperren und bleibt fail-closed bei fehlenden Werten", () => {
+    const mitSperren = postenAusApiNormalisieren(
+      { offenePosten: [], alterung: [] },
+      { AUTO_MAHNUNG_LIVE_FREIGEGEBEN: true, LIVE_ZAHLUNG_FREIGEGEBEN: "true" },
+    );
+    expect(mitSperren.schalter.AUTO_MAHNUNG_LIVE_FREIGEGEBEN).toBe(true);
+    expect(mitSperren.schalter.LIVE_ZAHLUNG_FREIGEGEBEN).toBe("true");
+    expect(mitSperren.schalter.BUCHUNG_AKTIV).toBe(false);
+
+    const htmlAnzeige = renderToStaticMarkup(h(OffenePostenExportPanel, {
+      bereich: "einstellungen",
+      demo: true,
+      initialDaten: mitSperren,
+    }));
+    // Nur echte Booleans === true werden als "offen" angezeigt; String "true" bleibt fail-closed "geschlossen".
+    expect(htmlAnzeige).toContain(">offen<");
+    expect((htmlAnzeige.match(/>offen</g) || []).length).toBe(1);
+    expect((htmlAnzeige.match(/>geschlossen</g) || []).length).toBe(Object.keys(ABRECHNUNG_SCHALTER_STANDARD).length - 1);
+
+    const ohneSperren = renderToStaticMarkup(h(OffenePostenExportPanel, {
+      bereich: "einstellungen",
+      demo: true,
+      initialDaten: { offenePosten: [], alterung: [] },
+    }));
+    expect(ohneSperren).not.toContain(">offen<");
+    expect((ohneSperren.match(/>geschlossen</g) || []).length).toBe(Object.keys(ABRECHNUNG_SCHALTER_STANDARD).length);
+  });
 });

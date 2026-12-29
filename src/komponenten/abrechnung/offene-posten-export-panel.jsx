@@ -225,6 +225,17 @@ function auswahlZusammenfuehren(primaerListe, offenePosten) {
 export function postenAusApiNormalisieren(payload, sperren) {
   if (!payload || typeof payload !== "object") return standardDaten();
   const stichtag = typeof payload.stichtag === "string" ? payload.stichtag : null;
+  const sperrenQuelle = sperren && typeof sperren === "object" && !Array.isArray(sperren)
+    ? sperren
+    : (payload.schalter && typeof payload.schalter === "object" && !Array.isArray(payload.schalter) ? payload.schalter : null);
+  const schalter = { ...ABRECHNUNG_SCHALTER_STANDARD };
+  if (sperrenQuelle) {
+    for (const name of Object.keys(ABRECHNUNG_SCHALTER_STANDARD)) {
+      if (Object.hasOwn(sperrenQuelle, name)) {
+        schalter[name] = sperrenQuelle[name];
+      }
+    }
+  }
   if (Array.isArray(payload.offenePosten)) {
     const offenePosten = payload.offenePosten.map((op) => {
       if (!op || typeof op !== "object") return op;
@@ -246,6 +257,7 @@ export function postenAusApiNormalisieren(payload, sperren) {
       alterung: alterungAusApiNormalisieren(payload.alterung),
       offenePosten,
       rechnungenAuswahl: auswahlZusammenfuehren(auswahlQuelle, offenePosten),
+      schalter,
     };
   }
   const posten = Array.isArray(payload.posten) ? payload.posten : [];
@@ -279,7 +291,7 @@ export function postenAusApiNormalisieren(payload, sperren) {
     alterung: alterungAusApiNormalisieren(payload.alterung),
     offenePosten,
     rechnungenAuswahl: auswahlZusammenfuehren(auswahlQuelle, offenePosten),
-    schalter: { ...ABRECHNUNG_SCHALTER_STANDARD, ...(sperren && typeof sperren === "object" ? sperren : {}) },
+    schalter,
   };
 }
 
@@ -593,10 +605,13 @@ export function OffenePostenExportPanel({
     ? daten.rechnungenAuswahl
     : offenePosten;
 
-  /* Harte Sperren bleiben in dieser UI immer schreibgeschützt geschlossen (fail-closed). */
+  /* Harte Sperren werden nur lesend aus dem Server-Status gespiegelt (ohne Aktionsfreigabe; fehlend/ungültig = geschlossen). */
+  const schalterQuelle = daten && daten.schalter && typeof daten.schalter === "object"
+    ? daten.schalter
+    : {};
   const schalterAnzeige = Object.keys(ABRECHNUNG_SCHALTER_STANDARD).map((name) => ({
     name,
-    offen: false,
+    offen: schalterQuelle[name] === true,
   }));
 
   return (
