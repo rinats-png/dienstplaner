@@ -247,4 +247,30 @@ describe("Phase 2: die Anwendung nutzt dieselbe Quelle und dieselbe Themenregel"
     expect(app).toContain("v4SystemthemaBeobachten");
     expect(app).toContain('p.thema || "auto"');
   });
+  it("theme-color erhält im Auto-Modus beide prefers-color-scheme-Werte getrennt und folgt bei manueller Wahl", async () => {
+    const { v4ThemeColorMetasSetzen } = await import("../src/v4/thema.js");
+    const light = { content: "", getAttribute: (k) => (k === "media" ? "(prefers-color-scheme: light)" : null), setAttribute(k, v) { if (k === "content") this.content = v; } };
+    const dark = { content: "", getAttribute: (k) => (k === "media" ? "(prefers-color-scheme: dark)" : null), setAttribute(k, v) { if (k === "content") this.content = v; } };
+    const origDoc = globalThis.document;
+    globalThis.document = { querySelectorAll: (sel) => (sel === 'meta[name="theme-color"]' ? [light, dark] : []) };
+    try {
+      v4ThemeColorMetasSetzen(false, { folgtSystem: true });
+      expect(light.content).toBe(V4_FARBEN.hell.bg);
+      expect(dark.content).toBe(V4_FARBEN.dunkel.bg);
+      v4ThemeColorMetasSetzen(true, { folgtSystem: true });
+      expect(light.content).toBe(V4_FARBEN.hell.bg);
+      expect(dark.content).toBe(V4_FARBEN.dunkel.bg);
+      v4ThemeColorMetasSetzen(true, { folgtSystem: false });
+      expect(light.content).toBe(V4_FARBEN.dunkel.bg);
+      expect(dark.content).toBe(V4_FARBEN.dunkel.bg);
+      v4ThemeColorMetasSetzen(false, { folgtSystem: false });
+      expect(light.content).toBe(V4_FARBEN.hell.bg);
+      expect(dark.content).toBe(V4_FARBEN.hell.bg);
+    } finally {
+      globalThis.document = origDoc;
+    }
+    const html = lies("index.html");
+    expect(html).toContain(`content="${V4_FARBEN.hell.bg}" media="(prefers-color-scheme: light)"`);
+    expect(html).toContain(`content="${V4_FARBEN.dunkel.bg}" media="(prefers-color-scheme: dark)"`);
+  });
 });
