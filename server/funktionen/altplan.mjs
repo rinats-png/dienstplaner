@@ -11,8 +11,9 @@ import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
-import { altplanZeilenAusTabelle, KOPF_SUCHE } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { altplanZeilenAusTabelle, KOPF_SUCHE, legendeAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { altplanTabelleMaskieren, F7A_MASKIERUNG_VERSION } from "../lib/intelligence/funktionen/altplan-maskierung.mjs";
+import { AltplanMappingsFehler, altplanMappingsFuerScope } from "../lib/import/altplan-mappings-store.mjs";
 import { sperrlisteBilden } from "../lib/intelligence/leckpruefung.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -105,9 +106,13 @@ const MASKIERUNG_TEXT = Object.freeze({
   KI_LECK: "Die Tabellenangaben enthalten möglicherweise Personendaten und werden nicht weitergegeben.",
 });
 
+const SCOPE_KEYS = new Set(["tabelle", "jahr", "standortId", "vorlageId"]);
+const scopeFeldOk = (v) => v === undefined || (typeof v === "string" && v.trim().length >= 1 && v.trim().length <= 64);
 const zelleOk = (z) => z === null || (typeof z === "string" && z.length <= TABELLE_GRENZEN.zelle) || (typeof z === "number" && Number.isFinite(z));
-const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).every((k) => k === "tabelle" || k === "jahr")
+const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).every((k) => SCOPE_KEYS.has(k))
   && (r.jahr === undefined || Number.isInteger(r.jahr))
+  && scopeFeldOk(r.standortId)
+  && scopeFeldOk(r.vorlageId)
   && Array.isArray(r.tabelle) && r.tabelle.length <= TABELLE_GRENZEN.zeilen
   && r.tabelle.every((z) => Array.isArray(z) && z.length <= TABELLE_GRENZEN.spalten && z.every(zelleOk));
 
@@ -220,6 +225,22 @@ export async function altplanBehandeln(req, optionen = {}) {
     const einstellungen = vorMandant.einstellungen;
     const f7aOptIn = kiBetriebsEntscheidung(einstellungen, "F7A") === "OK";
     const dispatcher = f7aOptIn ? waehleDispatcher(optionen, vorMandant) : null;
+    const standortId = typeof rumpf.standortId === "string" ? rumpf.standortId.trim() : null;
+    const vorlageId = typeof rumpf.vorlageId === "string" ? rumpf.vorlageId.trim() : null;
+    const scopeAktiv = Boolean(standortId && vorlageId);
+    let mappings = null;
+    let legendeHash = null;
+    if (scopeAktiv) {
+      legendeHash = legendeAusTabelle(rumpf.tabelle).legendeHash;
+      mappings = await altplanMappingsFuerScope({
+        storeHolen: store,
+        raum: s.bestand,
+        mandantId: vorMandant.id,
+        standortId,
+        vorlageId,
+        nurAktiv: true,
+      });
+    }
     const vorschau = await altplanVorschau({
       sitzung: { ...s, rolle: vorRolle, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
       ladeBestand: async () => vorBestand,
@@ -228,6 +249,7 @@ export async function altplanBehandeln(req, optionen = {}) {
       dispatcher,
       maskiertesPaket: JSON.stringify(maskiert.paket),
       ...(dispatcher ? { sperrliste: sperrlisteBilden(vorMandant, { raum: s.bestand }) } : {}),
+      ...(scopeAktiv ? { mappings, mandantId: vorMandant.id, standortId, vorlageId, legendeHash } : {}),
     });
     /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credit-Sperre erneut prüfen (fail-closed). */
     if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
@@ -247,9 +269,18 @@ export async function altplanBehandeln(req, optionen = {}) {
         && !creditsGesperrt(nachMandant);
       if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
     }
-    return mitTarifHinweis(antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung, vorschau }), tarifAP.erg);
+    return mitTarifHinweis(antwort({
+      status: "ok",
+      aufbau: t.aufbau,
+      herkunft: t.herkunft,
+      uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht),
+      maskierung,
+      ...(scopeAktiv ? { legendeHash, zuordnungsScope: { standortId, vorlageId } } : {}),
+      vorschau,
+    }), tarifAP.erg);
   } catch (e) {
     /* Nie ein Text aus dem Kern (er könnte Daten nennen). */
+    if (e instanceof AltplanMappingsFehler) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal.", code: e.code }, 503);
     const c = e && typeof e.code === "string" ? e.code : "";
     if (c === "KI_EINGABE") return UNGUELTIG();
     if (c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);

@@ -3585,10 +3585,49 @@ export async function planhistorie(rumpf) {
 }
 
 /* WP-I19: Altplan-Vorschau — nur lesend, nichts gespeichert (nur mit CENTRIC_ALTPLAN_VORSCHAU; der Server prüft). */
-export async function altplanVorschau({ tabelle, jahr }) {
-  const a = await fetch("/api/altplan-vorschau", { method: "POST", headers: kopf(), body: JSON.stringify({ tabelle, ...(jahr ? { jahr } : {}) }) });
+export async function altplanVorschau({ tabelle, jahr, standortId, vorlageId }) {
+  const koerper = {
+    tabelle,
+    ...(jahr ? { jahr } : {}),
+    ...(standortId && vorlageId ? { standortId, vorlageId } : {}),
+  };
+  const a = await fetch("/api/altplan-vorschau", { method: "POST", headers: kopf(), body: JSON.stringify(koerper) });
   const d = await a.json().catch(() => ({}));
   if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Vorschau ist gerade nicht möglich."); f.status = a.status; throw f; }
+  return d;
+}
+
+/* ALT-06 § 5: Bestätigte, widerrufbare Altplan-Zuordnungen je Standort und Vorlage (fail-closed über Server-RBAC). */
+export async function altplanZuordnungenLaden({ standortId, vorlageId }) {
+  const params = new URLSearchParams({ standortId: String(standortId || ""), vorlageId: String(vorlageId || "") });
+  const a = await fetch(`/api/altplan/zuordnungen?${params.toString()}`, { method: "GET", headers: kopf() });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Zuordnungen konnten nicht geladen werden."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
+export async function altplanZuordnungSpeichern({ id, standortId, vorlageId, typ = "kuerzel", rohCode, ziel, legendeHash }) {
+  const koerper = {
+    standortId,
+    vorlageId,
+    ...(id ? { id } : { typ, rohCode }),
+    ziel,
+    ...(legendeHash !== undefined ? { legendeHash } : {}),
+  };
+  const a = await fetch("/api/altplan/zuordnungen", { method: "POST", headers: kopf(), body: JSON.stringify(koerper) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Zuordnung konnte nicht gespeichert werden."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
+export async function altplanZuordnungWiderrufen({ id, standortId, vorlageId }) {
+  const a = await fetch(`/api/altplan/zuordnungen/${encodeURIComponent(String(id || ""))}/widerrufen`, {
+    method: "POST",
+    headers: kopf(),
+    body: JSON.stringify({ standortId, vorlageId }),
+  });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Zuordnung konnte nicht widerrufen werden."); f.status = a.status; f.code = d.code; throw f; }
   return d;
 }
 
