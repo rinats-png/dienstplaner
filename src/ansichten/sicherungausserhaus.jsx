@@ -3,6 +3,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { darf } from "../lib/berechtigung.js";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Lab, Btn, Field, Inp, Sel, Pill } from "../ui/bausteine.jsx";
+import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { Fenster } from "./fenster.jsx";
 import { C } from "../farben.js";
 import { fDatum } from "../lib/datum.js";
@@ -96,6 +97,7 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
   const [anmerkung, setAnmerkung] = useState("");
   const [code, setCode] = useState("");
   const [fehler, setFehler] = useState(null);
+  const [ladeFehler, setLadeFehler] = useState(null);
   const [widerrufZiel, setWiderrufZiel] = useState(null);
   const [widerruft, setWiderruft] = useState(false);
   const widerruftRef = useRef(false);
@@ -104,14 +106,16 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
 
   const laden = useCallback(() => {
     if (!darfEs || istDemo) return;
+    setLadeFehler(null);
     SP.schluesselUebersicht().then((u) => {
       if (!aktivRef.current || !u || typeof u !== "object") return;
+      setLadeFehler(null);
       setSchluessel(Array.isArray(u.schluessel) ? u.schluessel.filter((k) => k && typeof k === "object") : []);
       setWiderrufen(Array.isArray(u.widerrufen) ? u.widerrufen.filter((k) => k && typeof k === "object") : []);
       setInfo({ aktiv: u.aktiv ?? 0, grenze: u.grenze ?? 5, standardTage: u.standardTage ?? 90, warnung: u.warnung || "",
         zwecke: Array.isArray(u.zwecke) ? u.zwecke.filter((z) => z && typeof z === "object") : [] });
     }).catch((e) => {
-      if (aktivRef.current) setFehler(e?.message || "Sicherungsschlüssel konnten nicht geladen werden.");
+      if (aktivRef.current) setLadeFehler(String((e && e.message) || "Abruf fehlgeschlagen."));
     });
   }, [darfEs, istDemo]);
   useEffect(() => {
@@ -164,9 +168,14 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
 
   return (
     <Card>
-      <CardHead right={<Lab>{info.aktiv} von {info.grenze} aktiv</Lab>}>
+      <CardHead right={<Lab>{ladeFehler ? "Stand nicht geladen" : `${info.aktiv} von ${info.grenze} aktiv`}</Lab>}>
         Sicherung außer Haus</CardHead>
       <div style={{ padding: 22 }}>
+        {ladeFehler && (
+          <Hinweisband ton="warn" role="alert" style={{ marginBottom: 16 }}
+            aktion={<Btn size="sm" type="button" onClick={laden}>Erneut laden</Btn>}>
+            <span data-sk-ladefehler="">Sicherungsschlüssel konnten nicht geladen werden: {ladeFehler}</span>
+          </Hinweisband>)}
         <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 16px", maxWidth: "72ch" }}>
           Eine Sicherung, die im selben Haus liegt wie das Original, ist keine.
           Die Vollausgabe fasst den Betrieb in einer Datei zusammen. Der Download

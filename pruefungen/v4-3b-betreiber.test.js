@@ -324,6 +324,8 @@ const NACHTRAG_P29_W03 = {
     ['        <CardHead right={konten && !kontenFehler && <Lab>{zahl(kontenListe.length)} Konten', '        <CardHead right={konten && !kontenFehler && <Lab>{zahl((konten.zugaenge || []).length)} Konten'],
     ['        ) : kontenListe.length === 0 ? (!kontenFehler &&', '        ) : (konten.zugaenge || []).length === 0 ? (!kontenFehler &&'],
     ['        ) : kontenListe.map((z, i, alle) => {', '        ) : (konten.zugaenge || []).map((z, i, alle) => {'],
+    ['      SP.zugaengeUebersicht()\n        .then((k) => { setKonten(k && typeof k === "object" ? k : { zugaenge: [] }); setKontenFehler(null); })\n        .catch((e) => { setKontenFehler(e?.message || "Konten konnten nicht aktualisiert werden."); });', '      SP.zugaengeUebersicht().then(setKonten).catch(() => {});'],
+    ['        {kontenFehler && (\n          <div role="alert" style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}', '        {kontenFehler && (\n          <div style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}'],
   ],
   "src/ansichten/mandantneuanlegen.jsx": [
     ['            tarife: db?.tarife, betreiber: db?.betreiber || BETREIBER_LEER, stand: 1 } };', '            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };'],

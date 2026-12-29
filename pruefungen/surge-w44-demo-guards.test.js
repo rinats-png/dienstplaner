@@ -434,3 +434,30 @@ describe("SURGE-W44: Gesamtansicht Einstellungen im Demomodus & Server-Fail-Clos
     }
   });
 });
+
+describe("W9-C2g: Keine stillen Ladefehler in SicherungAusserHaus & Demozugaenge", () => {
+  it("SicherungAusserHaus zeigt Ladefehler mit role=alert/Retry und fängt Rejects ohne UnhandledRejection ab", async () => {
+    const q = lies("src/ansichten/sicherungausserhaus.jsx");
+    expect(q).not.toMatch(/\.catch\(\(\) => \{\}\)/);
+    expect(q).toContain("setLadeFehler(");
+    expect(q).toContain('role="alert"');
+    expect(q).toContain("data-sk-ladefehler=");
+    expect(q).toContain("Stand nicht geladen");
+    expect(q).toContain("Erneut laden");
+
+    const fehlerMock = vi.fn(async () => { throw new Error("Server nicht erreichbar"); });
+    spur.sp.schluesselUebersicht = fehlerMock;
+    spur.sp.zugangsdaten = () => ({ demo: false, rolle: "leitung" });
+    rendernUndEffekteStarten(SicherungAusserHaus, { sitz: demoLeitungSitz(), melde: () => {} });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fehlerMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("Demozugaenge leitet Reload-Fehler von zugaengeUebersicht in setKontenFehler mit role=alert weiter", () => {
+    const q = lies("src/ansichten/demozugaenge.jsx");
+    expect(q).not.toMatch(/\.catch\(\(\) => \{\}\)/);
+    expect(q).toContain("setKontenFehler(e?.message || \"Konten konnten nicht aktualisiert werden.\")");
+    expect(q).toMatch(/kontenFehler && \(\s*<div role="alert"/);
+  });
+});
