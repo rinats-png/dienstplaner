@@ -2046,8 +2046,8 @@ function AppInnen() {
         <div className="nurLeser" role="status" aria-live="polite">CENTRIC wird geladen</div>
       </div>
     </div></>);
-  if (!db.session) return (<><style>{bauStyles()}</style><Anmeldung db={db} onLogin={akt.anmelden} /></>);
-  if (!sitz) return (<><style>{bauStyles()}</style><Anmeldung db={db} onLogin={akt.anmelden} /></>);
+  if (!db.session) return (<><style>{bauStyles()}</style><Anmeldung db={db} onLogin={akt.anmelden} zugang={SP.zugangsdaten()} /></>);
+  if (!sitz) return (<><style>{bauStyles()}</style><Anmeldung db={db} onLogin={akt.anmelden} zugang={SP.zugangsdaten()} /></>);
 
   const istBetreiber = sitz.rolle === "betreiber";
   const erlaubt = ([, , recht]) => ansichtErlaubt(sitz, recht);
