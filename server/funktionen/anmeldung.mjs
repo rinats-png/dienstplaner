@@ -311,6 +311,7 @@ async function anmeldung(req, k) {
   const norm = typeof email === "string" ? mailNormieren(email) : "";
   const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
   const b = await bremse("anmelden-konto", k, ziel);
+  if (b.fehler) await protokoll("anmelden-konto", k, "bremse-ausfall", b.fehler);
   if (!b.frei) {
     await protokoll("anmelden-konto", k, "gebremst",
       `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
@@ -329,7 +330,6 @@ async function anmeldung(req, k) {
      auch die Hauptbremse nicht. Es gibt dann kein Signal, auf das sich ein
      Umschalten stützen könnte. Damit ist der schlimmste Fall beziffert statt
      offen: rund NOTGRENZEN.gesamt scrypt-Durchläufe je Fenster und Prozess. */
-  if (b.fehler) await protokoll("anmelden-konto", k, "bremse-ausfall", b.fehler);
   const n = notbremse("anmelden-konto", k);
   if (!n.frei) {
     await protokoll("anmelden-konto", k, "notbremse", n.dimension || null);
@@ -595,6 +595,7 @@ async function sitzungsstand(req, k) {
 
 async function abmeldung(req, k) {
   const b = await bremse("konto-sitzung", k);
+  if (b.fehler) await protokoll("konto-sitzung", k, "bremse-ausfall", b.fehler);
   if (!b.frei) return zuVielAntwort(b.wartet);
 
   const merkmal = merkmalAusKeks(req);
