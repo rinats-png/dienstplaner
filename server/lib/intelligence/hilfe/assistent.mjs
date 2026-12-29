@@ -54,12 +54,16 @@ export async function hilfeBeantworten({ rolle, frage, modus, gateway, sitzung }
   /* BE-10A: Beschäftigte und reine Kundenkonten erhalten die normale deterministische Hilfe-Suche ohne KI. */
   if (!darfFrage && (rolle === "mitarbeiter" || rolle === "kunde"))
     return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "aus" } };
-  const gesundheit = gefunden.some((t) => t.modell === false) || frageGesundheit(bereinigt);
-  if (!gateway || typeof gateway.ausfuehren !== "function" || !darfFrage || gesundheit)
+  const topPunkte = treffer[0]?.punkte ?? 0;
+  const gesundheit = frageGesundheit(bereinigt)
+    || gefunden[0]?.modell === false
+    || gefunden.some((t, i) => i > 0 && t.modell === false && topPunkte > 0 && (treffer[i]?.punkte ?? 0) >= topPunkte * 0.5);
+  const modellGefunden = gefunden.filter((t) => t.modell !== false);
+  if (!gateway || typeof gateway.ausfuehren !== "function" || !darfFrage || gesundheit || !modellGefunden.length)
     return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "nicht_verfuegbar", text: HILFE_TEXT_NICHT_VERFUEGBAR } };
 
-  /* Nur Frage und Hilfetexte. Der erste Block ist die Frage, danach die Texte. */
-  const fremdtext = [`Frage: ${bereinigt}`, ...gefunden.map((t) => `Hilfetext ${t.id} – ${t.titel}: ${t.text}`)];
+  /* Nur Frage und modellgeeignete Hilfetexte. Der erste Block ist die Frage, danach die Texte. */
+  const fremdtext = [`Frage: ${bereinigt}`, ...modellGefunden.map((t) => `Hilfetext ${t.id} – ${t.titel}: ${t.text}`)];
   try {
     const r = await gateway.ausfuehren(sitzung, { funktion: "F9", eingabe: { fremdtext } });
     const t = r && r.status === "fertig" && r.ergebnis && typeof r.ergebnis.text === "string" ? r.ergebnis.text.trim() : "";

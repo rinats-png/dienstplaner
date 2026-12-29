@@ -412,6 +412,10 @@ function authHeaderBauen(protokoll, schluessel, customHeader, istOauthToken = fa
     header[customHeader.toLowerCase()] = schluessel;
     return header;
   }
+  if (protokoll === "vertex_gemini" && !istOauthToken && /^(?:AIza|AQ\.)/.test(schluessel)) {
+    header["x-goog-api-key"] = schluessel;
+    return header;
+  }
   if (protokoll === "anthropic_messages") {
     header["x-api-key"] = schluessel;
     header["anthropic-version"] = "2023-06-01";

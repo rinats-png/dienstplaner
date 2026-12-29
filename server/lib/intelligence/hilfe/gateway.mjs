@@ -366,7 +366,19 @@ async function ladeProduktFuerProzess(env) {
       },
       senke: zaehler.senke,
       ...(verbrauch ? {
-        aufrufProtokollSenke: (ereignis) => verbrauch.erfassen(ereignis).catch(() => {}),
+        aufrufProtokollSenke: (ereignis) => verbrauch.erfassen(ereignis).catch((err) => {
+          const fehlerName = err && typeof err === "object" && typeof err.name === "string"
+            ? err.name.slice(0, 64)
+            : "Error";
+          const fehlerCode = err && typeof err === "object" && typeof err.code === "string"
+            ? err.code.slice(0, 64)
+            : null;
+          void protokoll("ki", "system", "verbrauch_erfassen_fehler", JSON.stringify({
+            ereignis: "verbrauch_erfassen_fehler",
+            fehlerName,
+            ...(fehlerCode ? { fehlerCode } : {}),
+          })).catch(() => {});
+        }),
         aufrufMetaKontext: (sitzung) => {
           const ak = sitzung && typeof sitzung === "object" ? aufrufKontext.get(sitzung) : null;
           const k = sitzung && typeof sitzung.bestand === "string"

@@ -321,7 +321,9 @@ export async function nachrichtenEntwurf(o) {
       if (ausfuehrer) {
         try {
           const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${stichworte}`, `Sprache: ${sprache}`] } });
-          const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+          const praefixRe = /^(?:Keywords|Słowa kluczowe|Anahtar kelimeler|Stichworte)\s*:\s*/i;
+          const tRoh = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+          const t = tRoh && !praefixRe.test(stichworte) ? tRoh.replace(praefixRe, "").trim() : tRoh;
           const k = g && g.kennzeichnung;
           const erlaubteZahlen = ziffernFolgen(stichworte);
           if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false && [...t].length <= F5_GRENZEN.text
