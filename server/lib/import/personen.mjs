@@ -75,7 +75,80 @@ const namensSchluessel = (nachname, vorname) => `${nameVergleich(nachname)}|${na
 /** Schlüssel für „gleichwertige" Personalnummern: Trennzeichen und führende Nullen zählen nicht
     („01001" = „1001", „P-1001" = „P1001", „P01001" = „P1001"). Nur zum Aufspüren möglicher Treffer, nie zum Aktualisieren. */
 const nummerSchluessel = (s) => vergleich(s).replace(/[^a-z0-9]/g, "").replace(/^([a-z]*)0+(?=[0-9])/, "$1");
+/** OCR-Verwechslungsschlüssel (O↔0, I/l↔1) ausschließlich zum Kennzeichnen möglicher Treffer (nie zum automatischen Zuordnen/Zusammenführen). */
+export const ocrNummerSchluessel = (s) => vergleich(s)
+  .replace(/[^a-z0-9]/g, "")
+  .replace(/o/g, "0")
+  .replace(/[il]/g, "1")
+  .replace(/^([a-z]*)0+(?=[0-9])/, "$1");
+const hatZiffer = (s) => /\d/.test(vergleich(s));
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * Mandanteninterner Personenabgleich (Personalnummer ZUERST, rein lesend, nie automatische Anlage/Zusammenführung):
+ *   1) eindeutige Personalnummer
+ *   2) mehrdeutige Personalnummer im Bestand
+ *   3) gleichwertige Personalnummer (Trennzeichen / führende Nullen)
+ *   4) OCR-Verwechslungsverdacht (O↔0, I/l↔1)
+ *   5) Namensgleichheit mit abweichender Personalnummer (Konflikt)
+ *   6) Namensgleichheit ohne Personalnummer (mehrdeutig oder Einzelhinweis)
+ * @param {{ personalnummer?: string, nachname?: string, vorname?: string, name?: string }} eintrag
+ * @param {any[]} personen
+ */
+export function personAbgleichen(eintrag, personen) {
+  const liste = Array.isArray(personen) ? personen.filter((x) => x && typeof x === "object") : [];
+  const pnrRoh = String((eintrag && eintrag.personalnummer) ?? "");
+  const nrNorm = vergleich(pnrRoh);
+  const nrSchl = nummerSchluessel(pnrRoh);
+  const nrOcr = ocrNummerSchluessel(pnrRoh);
+  const nn = String((eintrag && eintrag.nachname) ?? "");
+  const vn = String((eintrag && eintrag.vorname) ?? "");
+  const nameRaw = String((eintrag && eintrag.name) ?? "");
+  const nameNorm = nn && vn ? namensSchluessel(nn, vn) : "";
+  const nameVoll = nameRaw ? nameVergleich(nameRaw) : "";
+
+  const namensTreffer = () => liste.filter((x) => {
+    if (nameNorm && namensSchluessel(x.nachname, x.vorname) === nameNorm) return true;
+    if (!nameVoll) return false;
+    const v = nameVergleich(x.vorname), n = nameVergleich(x.nachname);
+    return Boolean(v && n && (nameVoll === `${v} ${n}` || nameVoll === `${n} ${v}`));
+  });
+
+  if (nrNorm) {
+    const genau = liste.filter((x) => vergleich(x.personalnummer) === nrNorm);
+    if (genau.length === 1) return { art: "personalnummer", personId: String(genau[0].id), sicher: true };
+    if (genau.length > 1) return { art: "personalnummer-mehrdeutig", personIds: genau.map((x) => String(x.id)), sicher: false };
+    if (nrSchl) {
+      const aehnlich = liste.filter((x) => {
+        const xn = vergleich(x.personalnummer);
+        return xn && xn !== nrNorm && nummerSchluessel(xn) === nrSchl;
+      });
+      if (aehnlich.length) return { art: "personalnummer-aehnlich", personId: String(aehnlich[0].id), personIds: aehnlich.map((x) => String(x.id)), sicher: false };
+    }
+    if (nrOcr) {
+      const ocr = liste.filter((x) => {
+        const xn = vergleich(x.personalnummer);
+        if (!xn || xn === nrNorm || (nrSchl && nummerSchluessel(xn) === nrSchl)) return false;
+        if (!hatZiffer(pnrRoh) && !hatZiffer(xn)) return false;
+        return ocrNummerSchluessel(xn) === nrOcr;
+      });
+      if (ocr.length) return { art: "personalnummer-ocr", personIds: ocr.map((x) => String(x.id)), sicher: false };
+    }
+    const perName = namensTreffer();
+    if (perName.length) {
+      const mitAbwNr = perName.filter((x) => vergleich(x.personalnummer) && vergleich(x.personalnummer) !== nrNorm);
+      if (mitAbwNr.length) return { art: "personalnummer-konflikt", personIds: mitAbwNr.map((x) => String(x.id)), sicher: false };
+      if (perName.length > 1) return { art: "name-mehrdeutig", personIds: perName.map((x) => String(x.id)), sicher: false };
+      return { art: "name", personId: String(perName[0].id), sicher: false };
+    }
+    return { art: "unbekannt", sicher: false };
+  }
+
+  const perName = namensTreffer();
+  if (perName.length > 1) return { art: "name-mehrdeutig", personIds: perName.map((x) => String(x.id)), sicher: false };
+  if (perName.length === 1) return { art: "name", personId: String(perName[0].id), sicher: false };
+  return { art: "unbekannt", sicher: false };
+}
 
 /** Eine Zelle als Text (Rohwerte laut Parser-Vertrag §6). */
 export function zellText(z) {
@@ -233,14 +306,18 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
      dieselbe Nummer mehrfach, ist der Treffer mehrdeutig und bleibt eine Klärung. */
   const nachNummer = new Map();
   const nachSchluessel = new Map();
+  const nachOcr = new Map();
   for (const p of personen) {
     const nr = vergleich(p.personalnummer);
     if (!nr) continue;
     nachNummer.set(nr, [...(nachNummer.get(nr) || []), p]);
     const sk = nummerSchluessel(nr);
     if (sk) nachSchluessel.set(sk, [...(nachSchluessel.get(sk) || []), p]);
+    const ok = ocrNummerSchluessel(nr);
+    if (ok) nachOcr.set(ok, [...(nachOcr.get(ok) || []), p]);
   }
   const nummernInDatei = new Map();   // Schlüssel -> Datensatznummern
+  const ocrInDatei = new Map();       // OCR-Schlüssel -> Datensatznummern
   const namenInDatei = new Map();     // Name -> Datensatznummern
   const hol = (f, z) => (hat(zu, f) ? z[zu[f]] : null);
 
@@ -281,33 +358,59 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
     /* Dubletten: Personalnummer (mandantenintern) vor Name; Name und gleichwertige Nummer nur als Vorschlag.
        Gleicher Name führt bei abweichender oder fehlender Nummer NIE zu „neu", sondern zu „klären". */
     let dublette = null;
+    let nummerKonflikt = false;
     const nrNorm = vergleich(werte.personalnummer);
     const nrSchl = nummerSchluessel(werte.personalnummer);
+    const nrOcr = ocrNummerSchluessel(werte.personalnummer);
     const nameNorm = werte.nachname && werte.vorname ? namensSchluessel(werte.nachname, werte.vorname) : "";
     if (nrNorm) {
       const genau = nachNummer.get(nrNorm) || [];
       const aehnlich = (nrSchl ? nachSchluessel.get(nrSchl) || [] : []).filter((x) => vergleich(x.personalnummer) !== nrNorm);
+      const ocr = (nrOcr ? nachOcr.get(nrOcr) || [] : []).filter((x) => {
+        const xn = vergleich(x.personalnummer);
+        return xn !== nrNorm && !(nrSchl && nummerSchluessel(xn) === nrSchl) && (hatZiffer(werte.personalnummer) || hatZiffer(xn));
+      });
       if (genau.length === 1) dublette = { art: "personalnummer", personId: String(genau[0].id) };
       else if (genau.length > 1) dublette = { art: "personalnummer-mehrdeutig", personIds: genau.map((x) => String(x.id)) };
       else if (aehnlich.length) dublette = { art: "personalnummer-aehnlich", personId: String(aehnlich[0].id), personIds: aehnlich.map((x) => String(x.id)) };
+      else if (ocr.length) {
+        dublette = { art: "personalnummer-ocr", personIds: ocr.map((x) => String(x.id)) };
+        hinweise.push("Personalnummer ähnelt einer vorhandenen Nummer (mögliche Verwechslung O/0 oder I/1) — bitte klären.");
+      }
       if (nrSchl) nummernInDatei.set(nrSchl, [...(nummernInDatei.get(nrSchl) || []), nr]);
+      if (nrOcr) ocrInDatei.set(nrOcr, [...(ocrInDatei.get(nrOcr) || []), nr]);
     }
     if (!dublette && nameNorm) {
-      const p = personen.find((x) => namensSchluessel(x.nachname, x.vorname) === nameNorm);
-      if (p) dublette = { art: "name", personId: String(p.id) };
+      const treffer = personen.filter((x) => namensSchluessel(x.nachname, x.vorname) === nameNorm);
+      if (treffer.length) {
+        const mitAbwNr = nrNorm ? treffer.filter((x) => vergleich(x.personalnummer) && vergleich(x.personalnummer) !== nrNorm) : [];
+        if (mitAbwNr.length) {
+          /* Rückwärtskompatible Dublettenart „name“ (bestehende Verträge), Konflikt ausdrücklich über nummerKonflikt + hinweise[]. */
+          dublette = mitAbwNr.length > 1
+            ? { art: "name-mehrdeutig", personIds: mitAbwNr.map((x) => String(x.id)) }
+            : { art: "name", personId: String(mitAbwNr[0].id) };
+          nummerKonflikt = true;
+          hinweise.push("Personalnummer weicht bei gleichem Namen vom Bestand ab — bitte klären.");
+        } else if (treffer.length > 1) {
+          dublette = { art: "name-mehrdeutig", personIds: treffer.map((x) => String(x.id)) };
+          hinweise.push("Mehrere Personen im Bestand tragen denselben Namen — bitte klären.");
+        } else {
+          dublette = { art: "name", personId: String(treffer[0].id) };
+        }
+      }
     }
     if (nameNorm) namenInDatei.set(nameNorm, [...(namenInDatei.get(nameNorm) || []), nr]);
 
     let erlaubt, vorgabe;
     if (fehler.length) { erlaubt = ["ueberspringen"]; vorgabe = "ueberspringen"; }
     else if (dublette && dublette.art === "personalnummer") { erlaubt = ["aktualisieren", "ueberspringen", "klaeren"]; vorgabe = "klaeren"; }
-    else if (dublette && (dublette.art === "personalnummer-datei" || dublette.art === "personalnummer-mehrdeutig")) { erlaubt = ["ueberspringen", "klaeren"]; vorgabe = "klaeren"; }
+    else if (dublette && (dublette.art === "personalnummer-datei" || dublette.art === "personalnummer-mehrdeutig" || dublette.art === "personalnummer-ocr" || dublette.art === "name-mehrdeutig")) { erlaubt = ["ueberspringen", "klaeren"]; vorgabe = "klaeren"; }
     else if (dublette) { erlaubt = ["neu", "ueberspringen", "klaeren"]; vorgabe = "klaeren"; }
     else { erlaubt = ["neu", "ueberspringen", "klaeren"]; vorgabe = konflikte.length ? "klaeren" : "neu"; }
     return { datensatz: nr, werte, einheitId: org.einheitId, standortId: org.standortId,
       qualifikationIds: org.qualifikationIds, neueQualifikationen: org.neueQualifikationen,
       qualifikationenAnzeige: orgQualifikationenAnzeige(katalog, werte.qualifikationen),
-      fehler, hinweise, konflikte, dublette, erlaubt, vorgabe };
+      fehler, hinweise, konflikte, dublette, ...(nummerKonflikt ? { nummerKonflikt: true } : {}), erlaubt, vorgabe };
   });
   /* Doppelt in der Datei: ALLE betroffenen Zeilen werden markiert, nicht nur die spätere. Eine (gleichwertige)
      Nummer in der Datei geht einem Treffer im Bestand vor (sonst würde dieselbe Person zweimal aktualisiert).
@@ -315,11 +418,17 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
   for (const d of datensaetze) {
     if (d.fehler.length) continue;
     const nrSchl = nummerSchluessel(d.werte.personalnummer);
+    const nrOcr = ocrNummerSchluessel(d.werte.personalnummer);
     const nameNorm = d.werte.nachname && d.werte.vorname ? namensSchluessel(d.werte.nachname, d.werte.vorname) : "";
     const gleicheNr = nrSchl ? (nummernInDatei.get(nrSchl) || []).filter((x) => x !== d.datensatz) : [];
+    const ocrInD = nrOcr ? (ocrInDatei.get(nrOcr) || []).filter((x) => x !== d.datensatz && !gleicheNr.includes(x) && (hatZiffer(d.werte.personalnummer) || hatZiffer(datensaetze[x - 1].werte.personalnummer))) : [];
     const gleicherName = nameNorm ? (namenInDatei.get(nameNorm) || []).filter((x) => x !== d.datensatz) : [];
     if (gleicheNr.length) {
       d.dublette = { art: "personalnummer-datei", datensatz: gleicheNr[0] };
+      d.erlaubt = ["ueberspringen", "klaeren"]; d.vorgabe = "klaeren";
+    } else if (ocrInD.length && (!d.dublette || d.dublette.art === "name" || d.dublette.art === "name-datei")) {
+      d.dublette = { art: "personalnummer-ocr", datensatz: ocrInD[0] };
+      d.hinweise.push("Personalnummer ähnelt einer anderen Nummer in der Datei (mögliche Verwechslung O/0 oder I/1) — bitte klären.");
       d.erlaubt = ["ueberspringen", "klaeren"]; d.vorgabe = "klaeren";
     } else if (gleicherName.length && !d.dublette) {
       d.dublette = { art: "name-datei", datensatz: gleicherName[0] };
