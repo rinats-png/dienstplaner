@@ -364,7 +364,31 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
       rolle: "betreiber",
     })).rejects.toMatchObject({ code: "KI_LK_EINGABE" });
 
-    /* Legitime Referenzen bleiben vollständig erlaubt; Hash-Kette bleibt intakt. */
+    const synthGithubClassic = ["ghp", "_", "FakeToken0123456789abcdef"].join("");
+    const synthGithubOauth = ["gho", "_", "FakeToken0123456789abcdef"].join("");
+    const synthGithubPat = ["github_pat", "_", "FakeToken0123456789abcdef"].join("");
+    const synthAkia = ["AK", "IA", "0123456789ABCDEF"].join("");
+    const synthAsia = ["AS", "IA", "0123456789ABCDEF"].join("");
+    const synthPrefixedSk = ["FOO_sk-proj", "-", "FakeKey0123456789abcdef"].join("");
+    const synthBearerB64 = ["Bearer", " ", "abc123def456ghi+/="].join("");
+
+    for (const [idx, badRef] of [synthGithubClassic, synthGithubOauth, synthGithubPat, synthAkia, synthAsia, synthPrefixedSk].entries()) {
+      await expect(dienst.erfasseUebermittlung({
+        id: `lk-pr970-g${idx}`,
+        anbieter: "extern-a",
+        modell: "modell-1",
+        betriebHash: "b".repeat(64),
+        raumRef: "raum-pr970",
+        vorgangsRef: `vg-pr970-g${idx}`,
+        nachweisRef: badRef,
+        enthaeltKlarnamen: true,
+        uebermitteltAm: tick,
+        fristTage: 7,
+        rolle: "system",
+      }), `badRef-${idx}`).rejects.toMatchObject({ code: "KI_LK_EINGABE" });
+    }
+
+    /* Legitime Referenzen (inkl. risk-/task- ohne Fehlalarm) bleiben vollständig erlaubt; Hash-Kette bleibt intakt. */
     await dienst.nachweisPruefen({
       vorgangId: v1.id,
       erwarteteNr: v1.nr,
@@ -380,7 +404,8 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
       modell: "modell-1",
       betriebHash: "b".repeat(64),
       raumRef: "raum-pr970",
-      vorgangsRef: "vg-pr970-2",
+      vorgangsRef: "risk-assessment-matrix",
+      nachweisRef: "task-beschreibung-neu",
       enthaeltKlarnamen: true,
       uebermitteltAm: tick,
       fristTage: 7,
@@ -396,17 +421,20 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
       rolle: "betreiber",
     });
 
-    const jsonExp = await dienst.exportiereProtokoll({ format: "json" });
-    expect(jsonExp.ketteOk).toBe(true);
-    expect(jsonExp.daten).not.toContain(synthGoogleKey);
-    expect(jsonExp.daten).not.toContain(synthSkProjKey);
-    expect(jsonExp.daten).not.toContain(synthSkAntKey);
-    expect(jsonExp.daten).toContain("ticket-2026-1234");
-    const ueb = await dienst.uebersicht();
-    expect(JSON.stringify(ueb)).not.toContain(synthGoogleKey);
-    expect(JSON.stringify(ueb)).not.toContain(synthSkProjKey);
+    const jsonExpSauber = await dienst.exportiereProtokoll({ format: "json" });
+    expect(jsonExpSauber.ketteOk).toBe(true);
+    expect(jsonExpSauber.daten).not.toContain(synthGoogleKey);
+    expect(jsonExpSauber.daten).not.toContain(synthSkProjKey);
+    expect(jsonExpSauber.daten).not.toContain(synthSkAntKey);
+    expect(jsonExpSauber.daten).toContain("ticket-2026-1234");
+    expect(jsonExpSauber.daten).toContain("task-beschreibung-neu");
+    const uebSauber = await dienst.uebersicht();
+    expect(JSON.stringify(uebSauber)).not.toContain(synthGoogleKey);
+    expect(JSON.stringify(uebSauber)).not.toContain(synthSkProjKey);
+    expect(JSON.stringify(uebSauber)).toContain("risk-assessment-matrix");
+    expect(JSON.stringify(uebSauber)).toContain("ticket-2026-1234");
 
-    /* Defense-in-Depth im CSV-Export für vorbestehende/manipulierte Store-Einträge (alle 4 Muster). */
+    /* Defense-in-Depth im CSV- UND JSON-Export sowie uebersicht() für vorbestehende/manipulierte Store-Einträge. */
     const logKeys = [...m.keys()].filter((k) => k.startsWith(LOESCH_PRAEFIX_LOG)).sort();
     m.set(logKeys[0], {
       ...m.get(logKeys[0]),
@@ -415,16 +443,45 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
       notizCode: synthPem,
       rolle: synthBearer,
     });
+    m.set(logKeys[2], {
+      ...m.get(logKeys[2]),
+      vorgangId: synthGithubPat,
+      nachweisRef: synthAkia,
+      notizCode: synthAsia,
+      rolle: synthBearerB64,
+    });
+
+    const vorgKey = [...m.keys()].find((k) => k.endsWith("lk-pr970-0001"));
+    m.set(vorgKey, { ...m.get(vorgKey), vorgangsRef: synthGithubClassic, nachweisRef: synthPrefixedSk });
+    const scopeHash = m.get(vorgKey).scopeHash;
+    m.set(`ki:lk:sperre:${scopeHash}`, {
+      version: 1,
+      scopeHash,
+      klarnamenPausiert: false,
+      nr: 1,
+      grund: "wiederfreigabe",
+      ausloeserVorgangId: null,
+      aktualisiertAm: tick,
+      geprueftVonRolle: "betreiber",
+      nachweisRef: synthGithubPat,
+    });
 
     const exp = await dienst.exportiereProtokoll({ format: "csv" });
-    expect(exp.daten).not.toContain(synthGoogleKey);
-    expect(exp.daten).not.toContain(synthSkProjKey);
-    expect(exp.daten).not.toContain(synthPem);
-    expect(exp.daten).not.toContain(synthBearer);
+    const jsonExp = await dienst.exportiereProtokoll({ format: "json" });
+    const ueb = await dienst.uebersicht();
+    const uebTxt = JSON.stringify(ueb);
+    expect(jsonExp.ketteOk).toBe(false);
+    for (const geheim of [synthGoogleKey, synthSkProjKey, synthPem, synthBearer, synthGithubClassic, synthGithubPat, synthAkia, synthAsia, synthPrefixedSk, synthBearerB64]) {
+      expect(exp.daten, "csv").not.toContain(geheim);
+      expect(jsonExp.daten, "json").not.toContain(geheim);
+      expect(uebTxt, "uebersicht").not.toContain(geheim);
+    }
     const zellen = parseCsvZellen(exp.daten, ",");
-    expect(zellen.filter((z) => z === "[ENTFERNT]").length).toBe(4);
+    expect(zellen.filter((z) => z === "[ENTFERNT]").length).toBe(8);
     expect(zellen).toContain("ticket-2026-1234");
     expect(zellen).toContain("'-2345-ref");
+    expect(jsonExp.daten).toContain("[ENTFERNT]");
+    expect(uebTxt).toContain("[ENTFERNT]");
   });
 
   it("objektberichtCsv entschärft Formelpräfixe auch in Zeitraum (von/bis) und bewahrt typisierte negative Zahlen", () => {
