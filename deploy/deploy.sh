@@ -612,8 +612,12 @@ trap - ERR
 protokoll "erfolgreich digest=$digest bild-id=$lauf_id sicherung=$name"
 # Marke der geschützten Sicherung (WP-31b): der Stand vor DIESER erfolgreichen
 # Auslieferung. Atomar ersetzen; scheitert es, bleibt die alte Marke.
-if printf '%s\n' "$name" >"$SICHERUNGEN/.letzte-erfolgreiche.neu" &&
-   mv -f "$SICHERUNGEN/.letzte-erfolgreiche.neu" "$SICHERUNGEN/.letzte-erfolgreiche"; then
+marke_tmp=""
+if marke_tmp="$(mktemp "$SICHERUNGEN/.letzte-erfolgreiche.neu.XXXXXX")" &&
+   printf '%s\n' "$name" >"$marke_tmp" &&
+   chmod 600 "$marke_tmp" &&
+   mv -f -- "$marke_tmp" "$SICHERUNGEN/.letzte-erfolgreiche"; then
+  marke_tmp=""
   protokoll "geschuetzt sicherung=$name"
   # W13 M-1: erst jetzt — nach dem Erfolg und der neuen Marke — fällt die bisher geschützte nach Alter.
   if [[ -n "$HOECHSTALTER" && -n "$geschuetzt" && "$geschuetzt" != "UNGUELTIG" && "$geschuetzt" != "$name" &&
@@ -621,6 +625,7 @@ if printf '%s\n' "$name" >"$SICHERUNGEN/.letzte-erfolgreiche.neu" &&
     rm -rf -- "${SICHERUNGEN:?}/$geschuetzt" && protokoll "sicherung entfernt $geschuetzt (älter als $HOECHSTALTER Tage, vorige geschützte)"
   fi
 else
+  [[ -n "$marke_tmp" ]] && rm -f -- "$marke_tmp"
   warnung "Marke der geschützten Sicherung nicht geschrieben — die vorige bleibt geschützt."
 fi
 hinweis "Ausgeliefert: $CENTRIC_DIENST läuft healthy auf $digest (Commit $commit)."

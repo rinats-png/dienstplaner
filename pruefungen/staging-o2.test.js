@@ -78,6 +78,7 @@ describe("O2: compose.yml", () => {
     expect(a.cap_drop).toEqual(["ALL"]);
     expect(a.security_opt).toContain("no-new-privileges:true");
     expect(a.deploy?.resources?.limits?.pids).toBe(2048);
+    expect(a.memswap_limit).toBe("512m");
     expect(a.pids_limit).toBeUndefined();
     expect(a.environment.NODE_ENV).toBe("production");
     expect(a.healthcheck).toBeTruthy();
@@ -88,6 +89,8 @@ describe("O2: compose.yml", () => {
     expect(dienste.caddy.ports).toEqual(["80:80", "443:443"]);
     expect(dienste.caddy.environment.STAGING_HOST).toContain(":?");
     expect(dienste.caddy.environment.STAGING_ERLAUBT).toContain(":?");
+    expect(dienste.caddy.deploy?.resources?.limits?.memory).toBe("256m");
+    expect(dienste.caddy.memswap_limit).toBe("256m");
     expect(dienste.caddy.deploy?.resources?.limits?.pids).toBe(2048);
     expect(dienste.caddy.pids_limit).toBeUndefined();
   });
@@ -138,6 +141,7 @@ describe("O2: Caddyfile", () => {
     expect(code).toMatch(/admin off/);
     expect(code).not.toMatch(/centric-dienstplanung\.de/);
     expect(code).toContain("reverse_proxy centric-staging-web:3000");
+    expect(code).toMatch(/^\s*-Via\s*$/m);
   });
 });
 

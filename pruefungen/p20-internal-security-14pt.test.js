@@ -245,6 +245,7 @@ describe("P01 Security Headers (CSP, HSTS, X-CTO, Referrer, Permissions, COOP/CO
       expect(c, `${d}: CORP`).toContain('Cross-Origin-Resource-Policy "same-origin"');
       expect(c, `${d}: -Server`).toContain("-Server");
     }
+    expect(await lies("deploy/caddy/Caddyfile.vorlage")).toMatch(/^\s*-Via\s*$/m);
   });
 });
 

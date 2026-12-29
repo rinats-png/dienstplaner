@@ -14,7 +14,7 @@
 //            20 unklar (fail-closed, nichts getan) · 21 Halt (Fehler, Quittung nötig) · 2 Bedienfehler
 // Verzeichnis: CENTRIC_API_DIR (Vorgabe ~/.config/centric-api); Kein Standardprogramm für externe Aufrufe.
 // Schlüssel- und Einstellungsdateien werden nie gelesen.
-import { readFileSync, writeFileSync, appendFileSync, openSync, closeSync, unlinkSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync, mkdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
@@ -194,6 +194,23 @@ function legeSignalAb(P, s) {
   appendFileSync(P.signale, JSON.stringify(s) + "\n", { mode: 0o600 });
 }
 
+function schreibeJsonAtomar(datei, wert) {
+  const tmp = `${datei}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  const fd = openSync(tmp, "wx", 0o600);
+  let geschlossen = false;
+  try {
+    writeFileSync(fd, JSON.stringify(wert) + "\n");
+    fsyncSync(fd);
+    closeSync(fd);
+    geschlossen = true;
+    renameSync(tmp, datei);
+  } catch (e) {
+    if (!geschlossen) { try { closeSync(fd); } catch { /* schon zu */ } }
+    try { unlinkSync(tmp); } catch { /* nicht vorhanden */ }
+    throw e;
+  }
+}
+
 export function main(argv, { env = process.env, stdin = "", aus = console.log } = {}) {
   const P = pfade(env);
   const [befehl, ...rest] = argv;
@@ -240,7 +257,7 @@ export function main(argv, { env = process.env, stdin = "", aus = console.log } 
     const zst = liesJson(P.zustand) || {};
     delete zst.fehlgeschlagen;
     mkdirSync(P.D, { recursive: true, mode: 0o700 });
-    writeFileSync(P.zustand, JSON.stringify(zst) + "\n", { mode: 0o600 });
+    schreibeJsonAtomar(P.zustand, zst);
     if (sperre != null && lies(P.sperre) === sperre) unlinkSync(P.sperre);
     protokolliere(P, { t: jetzt, aktion: "quittung", grund, modus });
     aus(`quittiert (Modus ${modus}${modus === "api" ? ": API-Überbrückung ist aktiv" : ""})`);
@@ -285,7 +302,7 @@ export function main(argv, { env = process.env, stdin = "", aus = console.log } 
         neu.fehlgeschlagen = { aktion: ent.aktion, t: jetzt, status: r.status, meldung: String(r.stderr || r.error?.message || "").slice(0, 300) };
         code = CODE.halt;
       }
-      writeFileSync(P.zustand, JSON.stringify(neu) + "\n", { mode: 0o600 });
+      schreibeJsonAtomar(P.zustand, neu);
       aus(ok ? `ausgeführt: centric-api ${befehlFuer}` : `FEHLGESCHLAGEN: centric-api ${befehlFuer} (Status ${r.status}) – keine Wiederholung, Quittung nötig`);
     }
     protokolliere(P, { t: jetzt, aktion: ent.aktion, code, gruende: ent.gruende, verbraucht: ent.daten.verbraucht });

@@ -35,7 +35,7 @@
    ========================================================================== */
 
 import { readFile, writeFile, rename, mkdir, open, appendFile, stat, unlink, access } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -717,10 +717,20 @@ export async function zustellen(kanaele, nachricht, zustandIn, jetzt) {
 /* ------------------------------------------------------------ Dateien */
 
 export async function schreibeAtomar(datei, inhalt, modus = 0o600) {
-  const tmp = `${datei}.neu-${process.pid}`;
-  const fd = await open(tmp, "w", modus);
-  try { await fd.writeFile(inhalt); await fd.sync(); } finally { await fd.close(); }
-  try { await rename(tmp, datei); } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
+  const tmp = `${datei}.neu-${process.pid}-${randomBytes(6).toString("hex")}`;
+  const fd = await open(tmp, "wx", modus);
+  let geschlossen = false;
+  try {
+    await fd.writeFile(inhalt);
+    await fd.sync();
+    await fd.close();
+    geschlossen = true;
+    await rename(tmp, datei);
+  } catch (e) {
+    if (!geschlossen) await fd.close().catch(() => {});
+    await unlink(tmp).catch(() => {});
+    throw e;
+  }
 }
 
 async function zustandLesen(datei) {

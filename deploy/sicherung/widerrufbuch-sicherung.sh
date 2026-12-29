@@ -173,11 +173,30 @@ restic_wb() {
 # Pflicht eigenes Repository und eigenes Passwort: eigenes_repository_pruefen (gemeinsam.sh, W63).
 
 # Zahl der Snapshots mit Tag widerrufbuch, Filter optional (z. B. --host X).
-# restic-Fehler beenden den Job mit CODE_RESTIC; keine Treffer = 0.
+# Strenge JSON-Prüfung (wie widerrufbuch-probe.sh): defektes/unerwartetes JSON
+# gilt NIE als „0 Snapshots“ (sonst entfiele die Rücksprungprüfung), sondern
+# beendet den Lauf fail-closed mit CODE_RESTIC.
 snapshots_zaehlen() {
-  local liste
+  local liste anzahl rc=0
   liste="$(restic_wb snapshots --json --tag "$WB_TAG" "$@")" || exit "$CODE_RESTIC"
-  printf '%s\n' "$liste" | { grep -o '"short_id"' || true; } | wc -l | tr -d ' '
+  anzahl="$(printf '%s' "$liste" | python3 -I -c '
+import json, sys
+raw = sys.stdin.read()
+if not raw.strip():
+    sys.exit(1)
+data = json.loads(raw)
+if data is None:
+    print(0)
+elif isinstance(data, list) and all(isinstance(x, dict) for x in data):
+    print(len(data))
+else:
+    sys.exit(1)
+')" || rc=$?
+  if ((rc != 0)) || ! [[ "$anzahl" =~ ^[0-9]+$ ]]; then
+    log "restic snapshots --json lieferte ungültiges oder unerwartetes JSON — Abbruch (Code $CODE_RESTIC)" >&2
+    exit "$CODE_RESTIC"
+  fi
+  printf '%s\n' "$anzahl"
 }
 
 # Zahl hinter <name>= in der Auswertungszeile des Werkzeugs.

@@ -472,6 +472,14 @@ describe("P10 (01.03, 01.04): Caddy-Vorlagen-Parität (quittung, COOP, CORP, HST
       expect(handleBlock, `${rel}: -Server`).toMatch(/^\s*-Server\s*$/m);
     }
 
+    // kontakt.caddy: auf /api/kontakt* eigene Website-Header nach Upstream (defer) + -Via
+    const kontaktHandle = block(ohneKommentare(lies("deploy/website/centric-dienstplanung.de.kontakt.caddy")), "handle @kontakt");
+    expect(kontaktHandle).toMatch(/^\s*defer\s*$/m);
+    expect(kontaktHandle).toContain('X-Frame-Options "DENY"');
+    expect(kontaktHandle).toContain("frame-ancestors 'none'");
+    expect(kontaktHandle).toContain('Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=()"');
+    expect(kontaktHandle).toMatch(/^\s*-Via\s*$/m);
+
     // ads.caddy bleibt geschlossen (Opt-in erst nach Freigabe)
     const adsRoh = lies("deploy/website/centric-dienstplanung.de.ads.caddy");
     expect(adsRoh).toContain("GOOGLE_ADS_ENABLED=false");

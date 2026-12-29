@@ -111,8 +111,9 @@ describe("Pflicht-Kopfzeilen", () => {
     for (const f of ["geolocation", "camera", "microphone", "payment"]) expect(w, f).toContain(`${f}=()`);
   });
 
-  it("Server-Kopfzeile wird entfernt", () => {
+  it("Server- und Via-Kopfzeilen werden entfernt", () => {
     expect(HEADER).toMatch(/^\s*-Server\s*$/m);
+    expect(HEADER).toMatch(/^\s*-Via\s*$/m);
   });
 
   it("Antworten werden komprimiert (encode zstd gzip)", () => {
