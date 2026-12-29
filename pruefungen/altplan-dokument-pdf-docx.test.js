@@ -283,6 +283,41 @@ describe("Altplan digitales PDF: Seiten, Koordinaten, keine Doppelzählung & unl
     expect(separat).toMatchObject({ seite: 1, objektNr: 6, bbox: [40, 120, 200, 120], ueberlapptTextlayer: false, ocrErforderlich: true });
   });
 
+  it("verschluckt bei Kopf- und Fußzeile kein mittiges oder ganzseitiges Scan-Bild", () => {
+    const stream = [
+      "BT /F1 12 Tf 1 0 0 1 40 750 Tm (Kopfzeile) Tj 1 0 0 1 40 50 Tm (Fusszeile) Tj ET",
+      "q 500 0 0 600 40 100 cm /ImMitte Do Q",
+      "q 595 0 0 842 0 0 cm /ImGanzseite Do Q",
+    ].join("\n");
+    const pdf = bauePdf([
+      "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+      "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+      "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</XObject<</ImMitte 5 0 R/ImGanzseite 6 0 R>>>>>>endobj",
+      baueFlateObj(4, "", stream),
+      "5 0 obj<</Subtype/Image/Filter/DCTDecode/Length 4>>stream\nabcd\nendstream\nendobj",
+      "6 0 obj<</Subtype/Image/Filter/DCTDecode/Length 4>>stream\nefgh\nendstream\nendobj",
+    ]);
+    const erg = extrahierePdfText(pdf);
+    expect(erg.seiten[0].textRegionen).toHaveLength(2);
+    expect(erg.bildDuplikateVermieden).toBe(0);
+    expect(erg.bildBereiche.find((b) => b.name === "ImMitte")).toMatchObject({ ueberlapptTextlayer: false, ocrErforderlich: true });
+    expect(erg.bildBereiche.find((b) => b.name === "ImGanzseite")).toMatchObject({ ueberlapptTextlayer: false, ocrErforderlich: true });
+  });
+
+  it("ignoriert vorgetäuschte Stream-Marker in PDF-Stringliteralen im Objekt-Dictionary", () => {
+    const stream = "BT /F1 12 Tf 1 0 0 1 40 700 Tm (NormalerText) Tj ET";
+    const pdf = bauePdf([
+      "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+      "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+      "3 0 obj<</Type/Page/Parent 2 0 R/Contents 4 0 R>>endobj",
+      `4 0 obj<</Title(/Subtype /Image /FlateDecode)/Length ${stream.length}>>stream\n${stream}\nendstream\nendobj`,
+    ]);
+    const erg = extrahierePdfText(pdf);
+    expect(erg.hatTextlayer).toBe(true);
+    expect(erg.inhalt).toContain("NormalerText");
+    expect(erg.bildBereiche).toEqual([]);
+  });
+
   it("meldet defekte/unvollständige Streams und aktive PDF-Inhalte mit Seiten-/Offset-Referenz", () => {
     const defektPdf = bauePdf([
       "1 0 obj<</Type/Catalog/OpenAction 9 0 R/Pages 2 0 R>>endobj",
@@ -308,6 +343,7 @@ describe("Altplan digitales PDF: Seiten, Koordinaten, keine Doppelzählung & unl
 
   it("parsePdfBboxLayout: weist erweiterte XXE/PI ab und meldet invertierte, fehlende & randnahe Koordinaten", () => {
     expect(parsePdfBboxLayout('<?xml-stylesheet type="text/xsl" href="x.xsl"?><page width="595" height="842"/>').ok).toBe(false);
+    expect(parsePdfBboxLayout('<?php echo 1; ?><page width="595" height="842"/>').ok).toBe(false);
     expect(parsePdfBboxLayout('<!ATTLIST page width CDATA "1"><page width="595" height="842"/>').ok).toBe(false);
 
     const xml = [

@@ -34,7 +34,7 @@ const PDF_MAX_OBJEKTE = 2000;
 const PDF_MAX_UNLESBAR = 500;
 const PDF_BBOX_MAX_WOERTER = 50_000;
 const PDF_BBOX_MAX_KOORD = 1_000_000;
-const PDF_BBOX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY|ATTLIST|ELEMENT|NOTATION)\b|<\?\s*xml-stylesheet\b/i;
+const PDF_BBOX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY|ATTLIST|ELEMENT|NOTATION)\b|<\?(?!xml(?:\s|\?>))/i;
 const PNG_FARB_MAX_PIXEL = 1_000_000;
 const PNG_FARB_MAX_IDAT = 2 * 1024 * 1024;
 const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
@@ -376,6 +376,45 @@ function vereinigeBbox(liste) {
   }
   if (!gefunden || maxX <= minX || maxY <= minY) return null;
   return [runde2(minX), runde2(minY), runde2(maxX - minX), runde2(maxY - minY)];
+}
+
+function gruppiereTextRegionen(woerter, seiteNr) {
+  const gueltig = woerter.filter((w) => w && istGueltigeBbox(w.bbox));
+  if (gueltig.length === 0) return [];
+  const sortiert = [...gueltig].sort((a, b) => (a.bbox[1] - b.bbox[1]) || (a.bbox[0] - b.bbox[0]));
+  const zeilen = [];
+  for (const w of sortiert) {
+    const [, y, , h] = w.bbox;
+    const cy = y + h / 2;
+    const letzte = zeilen[zeilen.length - 1];
+    if (letzte && Math.abs(cy - (letzte.minY + letzte.maxY) / 2) <= Math.max(letzte.maxH, h, 8) * 0.8) {
+      letzte.woerter.push(w);
+      if (y < letzte.minY) letzte.minY = y;
+      if (y + h > letzte.maxY) letzte.maxY = y + h;
+      if (h > letzte.maxH) letzte.maxH = h;
+    } else {
+      zeilen.push({ woerter: [w], minY: y, maxY: y + h, maxH: h });
+    }
+  }
+  const bloecke = [];
+  for (const z of zeilen) {
+    const letzter = bloecke[bloecke.length - 1];
+    const abstand = letzter ? z.minY - letzter.maxY : Infinity;
+    const maxAbstand = letzter ? Math.max(Math.max(letzter.maxH, z.maxH, 12) * 2.5, 36) : 0;
+    if (letzter && abstand <= maxAbstand) {
+      letzter.woerter.push(...z.woerter);
+      if (z.maxY > letzter.maxY) letzter.maxY = z.maxY;
+      if (z.maxH > letzter.maxH) letzter.maxH = z.maxH;
+    } else {
+      bloecke.push({ woerter: [...z.woerter], minY: z.minY, maxY: z.maxY, maxH: z.maxH });
+    }
+  }
+  return bloecke
+    .map((b) => {
+      const bbox = vereinigeBbox(b.woerter);
+      return bbox ? { seite: seiteNr, bbox, woerterAnzahl: b.woerter.length } : null;
+    })
+    .filter(Boolean);
 }
 
 function entfernePdfStrings(text) {
@@ -985,7 +1024,7 @@ export function extrahierePdfText(bytes) {
 
     const prevEndObj = latin.lastIndexOf("endobj", sIdx);
     const dictStart = Math.max(0, sIdx - 2048, prevEndObj >= 0 ? prevEndObj : 0);
-    const dictAusschnitt = latin.slice(dictStart, sIdx);
+    const dictAusschnitt = entfernePdfStrings(latin.slice(dictStart, sIdx));
     const aktObjNr = dictObjektNr(dictAusschnitt);
     const aktSeite = aktObjNr !== null
       ? (karte.streamZuSeite.get(aktObjNr) ?? karte.bildZuSeite.get(aktObjNr) ?? null)
@@ -1074,14 +1113,10 @@ export function extrahierePdfText(bytes) {
         if (!seitenWoerter.has(sNr)) seitenWoerter.set(sNr, []);
         seitenWoerter.get(sNr).push(...extr.woerter);
         woerterGesamt += extr.woerter.length;
-        const rBox = vereinigeBbox(extr.woerter);
-        if (rBox) {
+        const kompakteRegionen = gruppiereTextRegionen(extr.woerter, sNr);
+        if (kompakteRegionen.length > 0) {
           if (!seitenTextRegionen.has(sNr)) seitenTextRegionen.set(sNr, []);
-          seitenTextRegionen.get(sNr).push({
-            seite: sNr,
-            bbox: rBox,
-            woerterAnzahl: extr.woerter.length,
-          });
+          seitenTextRegionen.get(sNr).push(...kompakteRegionen);
         }
       } else if (extr.hatTextOperatorMitDaten) {
         fuegeUnlesbarHinzu(unlesbareBereiche, {
@@ -1115,10 +1150,10 @@ export function extrahierePdfText(bytes) {
         if (!seitenWoerter.has(1)) seitenWoerter.set(1, []);
         seitenWoerter.get(1).push(...extr.woerter);
         woerterGesamt += extr.woerter.length;
-        const rBox = vereinigeBbox(extr.woerter);
-        if (rBox) {
+        const kompakteRegionen = gruppiereTextRegionen(extr.woerter, 1);
+        if (kompakteRegionen.length > 0) {
           if (!seitenTextRegionen.has(1)) seitenTextRegionen.set(1, []);
-          seitenTextRegionen.get(1).push({ seite: 1, bbox: rBox, woerterAnzahl: extr.woerter.length });
+          seitenTextRegionen.get(1).push(...kompakteRegionen);
         }
       }
     }
@@ -1128,21 +1163,15 @@ export function extrahierePdfText(bytes) {
   const platzierteBildObjekte = new Set();
   const pruefeUeberlappung = (seiteNr, bbox) => {
     if (!istGueltigeBbox(bbox)) return false;
+    const bildFlaeche = bbox[2] * bbox[3];
     const regionen = seitenTextRegionen.get(seiteNr) || [];
-    const woerter = seitenWoerter.get(seiteNr) || [];
     for (const tr of regionen) {
       const u = berechneBboxUeberlappung(tr.bbox, bbox);
-      if (u.iou >= 0.4 || u.abdeckung >= 0.65) return true;
-    }
-    if (woerter.length > 0) {
-      let drinnen = 0;
-      for (const w of woerter) {
-        if (!istGueltigeBbox(w.bbox)) continue;
-        const cx = w.bbox[0] + w.bbox[2] / 2;
-        const cy = w.bbox[1] + w.bbox[3] / 2;
-        if (cx >= bbox[0] && cx <= bbox[0] + bbox[2] && cy >= bbox[1] && cy <= bbox[1] + bbox[3]) drinnen += 1;
+      if (u.iou >= 0.4 || (bildFlaeche > 0 && u.schnitt / bildFlaeche >= 0.65)) return true;
+      // Kompakte digitale Textregion deckt einen wesentlichen Teil des Bildes ab (kein einzelner Kopfzeilen-Treffer auf Ganzseiten-Scan).
+      if (u.abdeckung >= 0.65 && tr.bbox[2] / bbox[2] >= 0.5 && tr.bbox[3] / bbox[3] >= 0.15) {
+        return true;
       }
-      if (drinnen > 0 && drinnen / woerter.length >= 0.5) return true;
     }
     return false;
   };
@@ -1525,6 +1554,8 @@ export function dedupliziereRegionen(textWoerter, ocrWoerter, opt = {}) {
     }
   }
   return {
+    // Digitale Primärwörter bleiben vollständig erhalten (kein stiller Textverlust);
+    // ungültige Koordinaten werden nur aus dem Geometrievergleich herausgenommen und oben gemeldet.
     woerter: [...primaer, ...behaltenOcr],
     primaerAnzahl: primaer.length,
     ocrBehaltenAnzahl: behaltenOcr.length,
