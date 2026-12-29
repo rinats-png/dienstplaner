@@ -958,8 +958,7 @@ async function cmdStatus(parsed, env) {
   } catch {
     return fehler("WR-4-Register oder -Fälle sind nicht lesbar — fail-closed Abbruch.");
   }
-  const brauchtEpoche = faelleRoh.some((f) => f.epocheGebunden === true);
-  const ep = brauchtEpoche ? await faktorEpoche() : { gebunden: false };
+  const ep = faelleRoh.length > 0 ? await faktorEpoche() : { gebunden: false };
   const jetztMs = Date.now();
 
   const widerrufen = new Set();

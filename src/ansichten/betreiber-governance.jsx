@@ -27,6 +27,79 @@ const VORFALL_STAND = {
   abgeschlossen: "abgeschlossen",
 };
 
+const WR4_STAND = {
+  aktiv: { label: "aktiv", tone: "ok" },
+  ausstehend: { label: "ausstehend", tone: "warn" },
+  inaktiv: { label: "inaktiv", tone: undefined },
+  fehler: { label: "Fehler (fail-closed)", tone: "danger" },
+};
+
+export function Wr4StatusKarte({
+  sitz,
+  ladeDaten = SP.wr4StatusLesen,
+  vorgabeDaten = undefined,
+} = {}) {
+  const zugang = betreiberGovernanceZugang(sitz);
+  const [daten, setDaten] = useState(vorgabeDaten === undefined ? null : vorgabeDaten);
+  const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(vorgabeDaten === undefined);
+
+  const laden = useCallback(async () => {
+    if (!zugang.ok) return;
+    setLaeuft(true);
+    setFehler(null);
+    try {
+      const erg = await ladeDaten();
+      setDaten(erg || null);
+    } catch (e) {
+      setDaten(null);
+      setFehler(fehlerText(e, "WR-4-Status konnte nicht geladen werden (fail-closed: gesperrt)."));
+    } finally {
+      setLaeuft(false);
+    }
+  }, [zugang.ok, ladeDaten]);
+
+  useEffect(() => {
+    if (!zugang.ok || vorgabeDaten !== undefined) return;
+    laden();
+  }, [zugang.ok, vorgabeDaten]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!zugang.ok) return null;
+
+  const standInfo = daten && typeof daten.stand === "string" ? (WR4_STAND[daten.stand] || WR4_STAND.fehler) : null;
+  const vpAktiv = daten && Number.isFinite(daten.vertrauenspersonen) ? daten.vertrauenspersonen : 0;
+  const vpGesamt = daten && Number.isFinite(daten.vertrauenspersonenGesamt) ? daten.vertrauenspersonenGesamt : null;
+  const offen = daten && Number.isFinite(daten.offeneFaelle) ? daten.offeneFaelle : null;
+  const frei = daten && Number.isFinite(daten.freigegebeneFaelle) ? daten.freigegebeneFaelle : null;
+
+  return (
+    <Card data-wr4-status="">
+      <CardHead right={standInfo ? <Pill size="sm" tone={standInfo.tone}>{standInfo.label}</Pill> : <Pill size="sm">offline-only</Pill>}>
+        Betreiber-Wiederherstellung (WR-4, Vier-Augen-Prinzip)
+      </CardHead>
+      {fehler && <div role="alert" className="c15-bgov-fehler">{fehler}</div>}
+      {!daten && !fehler && laeuft ? (
+        <div className="c15-bgov-hinweis">WR-4-Status wird geladen …</div>
+      ) : daten ? (
+        <div className="c15-bgov-zeile">
+          <Pill size="sm" tone={daten.schalterAn ? "ok" : undefined}>
+            {daten.schalterAn ? "Schalter: AN" : "Schalter: AUS"}
+          </Pill>
+          <Pill size="sm" tone={daten.buchOk ? "ok" : "danger"}>
+            {daten.buchOk ? "Vorgangsbuch: ok" : "Vorgangsbuch: Fehler"}
+          </Pill>
+          <span>Aktive Vertrauenspersonen: {vpAktiv}{vpGesamt !== null ? ` / ${vpGesamt}` : ""}</span>
+          <span>Fälle offen: {offen !== null ? offen : "—"} · freigegeben: {frei !== null ? frei : "—"}</span>
+        </div>
+      ) : null}
+      <div className="c15-bgov-hinweis">
+        Die Wiederherstellung der Betreiber-2FA erfolgt ausschließlich offline über das Serverwerkzeug (werkzeug/betreiber-wr4.mjs),
+        nur mit aktiviertem Schalter (CENTRIC_BETREIBER_WR4_FREIGABE=1) und unabhängiger Zweitfreigabe (keine E-Mail- oder Netz-Umgehung).
+      </div>
+    </Card>
+  );
+}
+
 /**
  * Rollen- und 2FA-Schranke für Betreiber-Compliance-Ansichten (fail-closed).
  * @param {any} sitz
@@ -65,8 +138,10 @@ export function BetreiberSicherungen({
   sitz,
   ladeDaten = () => SP.lage(7),
   ladeProtokoll = SP.lageProtokoll,
+  ladeWr4 = SP.wr4StatusLesen,
   vorgabeDaten = undefined,
   vorgabeProtokoll = undefined,
+  vorgabeWr4 = undefined,
 } = {}) {
   const zugang = betreiberGovernanceZugang(sitz);
   const [daten, setDaten] = useState(vorgabeDaten === undefined ? null : vorgabeDaten);
@@ -140,6 +215,8 @@ export function BetreiberSicherungen({
           setze={(teil) => setFilter((alt) => ({ ...alt, ...teil }))}
         />
       )}
+
+      <Wr4StatusKarte sitz={sitz} ladeDaten={ladeWr4} vorgabeDaten={vorgabeWr4} />
 
       <Card>
         <CardHead>Trennung zwischen Server- und Mandantensicherung</CardHead>

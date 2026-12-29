@@ -1092,7 +1092,9 @@ export async function anwendungsVorschau(store, { pfeffer } = {}) {
   const ziele = new Set(eintraegeDesRaums(b, OHNE_RAUM, pfeffer).filter((e) => e.art === "konto").map((e) => e.ziel));
   if (ziele.size) {
     for (const x of (await store.list({ prefix: "account:" })).blobs) {
-      const a = await store.get(x.key, { type: "json" }).catch(() => null);
+      let a;
+      try { a = await store.get(x.key, { type: "json" }); }
+      catch { nichtLesbar++; continue; }
       if (a && typeof a.id === "string" && ziele.has(kennungen(b, { art: "konto", accountId: a.id }, pfeffer).ziel)) konten++;
     }
   }

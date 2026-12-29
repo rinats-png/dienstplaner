@@ -367,7 +367,7 @@ export function pilotNachServerregel(neuPg0, altPg, heute = paketTag()) {
   delete aus.pilotModus;
   if (altP && neuP) aus.pilot = { seit: altP.seit, von: altP.von, grund: altP.grund };
   else if (neuP) aus.pilot = { seit: heute, von: neuP.von.trim(), grund: neuP.grund.trim() };
-  else if (altP) hist.push({ seit: altP.seit, bis: heute, von: altP.von, grund: altP.grund });
+  else if (altP) hist.push({ seit: altP.seit, bis: altP.seit <= heute ? heute : altP.seit, von: altP.von, grund: altP.grund });
   if (aus.pilot && pilotModusGueltig(neuPg.pilotModus)) aus.pilotModus = neuPg.pilotModus;
   if (hist.length) aus.pilotHistorie = hist;
   return aus;

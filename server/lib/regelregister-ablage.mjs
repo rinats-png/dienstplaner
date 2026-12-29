@@ -80,20 +80,20 @@ export function registerSchreiben(store, register, opt = {}) {
           if (abgleich.ok !== true) throw new RegelregisterAnkerFehler(`Regelregister-Anker lehnt Stand ab (${abgleich.grund}).`);
         }
       }
-      try { vorher = await store.get(REGISTER_SCHLUESSEL, { type: "json" }); }
-      catch { throw new RegelregisterAnkerFehler("Regelregister: gespeicherter Stand nicht lesbar, nicht überschrieben."); }
-      if (vorher !== null && vorher !== undefined) {
-        const prVorher = registerPruefen(vorher);
-        if (prVorher.ok !== true) {
-          throw new RegelregisterAnkerFehler(`Regelregister: gespeicherter Stand nicht unversehrt (${prVorher.grund}), nicht überschrieben.`);
-        }
-        if (register.historie.length < vorher.historie.length) {
-          throw new RegelregisterAnkerFehler("Regelregister: Kürzung oder Rücksprung gegenüber gespeichertem Stand.");
-        }
-        for (let i = 0; i < vorher.historie.length; i++) {
-          if (register.historie[i].hash !== vorher.historie[i].hash) {
-            throw new RegelregisterAnkerFehler(`Regelregister: Hash-Abweichung bei Eintrag ${i + 1} gegenüber gespeichertem Stand.`);
-          }
+    }
+    try { vorher = await store.get(REGISTER_SCHLUESSEL, { type: "json" }); }
+    catch { throw new RegelregisterAnkerFehler("Regelregister: gespeicherter Stand nicht lesbar, nicht überschrieben."); }
+    if (vorher !== null && vorher !== undefined) {
+      const prVorher = registerPruefen(vorher);
+      if (prVorher.ok !== true) {
+        throw new RegelregisterAnkerFehler(`Regelregister: gespeicherter Stand nicht unversehrt (${prVorher.grund}), nicht überschrieben.`);
+      }
+      if (register.historie.length < vorher.historie.length) {
+        throw new RegelregisterAnkerFehler("Regelregister: Kürzung oder Rücksprung gegenüber gespeichertem Stand.");
+      }
+      for (let i = 0; i < vorher.historie.length; i++) {
+        if (register.historie[i].hash !== vorher.historie[i].hash) {
+          throw new RegelregisterAnkerFehler(`Regelregister: Hash-Abweichung bei Eintrag ${i + 1} gegenüber gespeichertem Stand.`);
         }
       }
     }

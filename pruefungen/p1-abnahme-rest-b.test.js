@@ -496,14 +496,17 @@ describe("W-OP-72 Echtserver-Abnahme Rest B (10.02, 12.03, 12.04, 21.03)", () =>
     });
     expect(leitOhneBest.put.status, leitOhneBest.put.text).toBe(403);
 
-    // Leitung aktiviert § 34a ausdrücklich -> 200; Server stempelt seit + von
+    // Leitung aktiviert § 34a ausdrücklich -> 200; Server stempelt seit (aktueller Europe/Berlin-Tag) + von
+    const s34aTagVor = betriebstag(new Date());
     const leitAkt = await ladeUndPut(srvAn, konten.leitung.token, (m) => {
       m.einstellungen.s34a = { aktiv: true, bestaetigt: true };
     });
+    const s34aTagNach = betriebstag(new Date());
     expect(leitAkt.put.status, leitAkt.put.text).toBe(200);
     const nachAkt = await api(srvAn.basis, "/api/bestand", { token: konten.leitung.token });
     const mAkt = nachAkt.data.bestand.mandanten.find((x) => x.id === MANDANT_ID);
-    expect(mAkt.einstellungen.s34a).toMatchObject({ aktiv: true, seit: STICHTAG, von: "p-leit", bestaetigt: true });
+    expect(mAkt.einstellungen.s34a).toMatchObject({ aktiv: true, von: "p-leit", bestaetigt: true });
+    expect([s34aTagVor, s34aTagNach]).toContain(mAkt.einstellungen.s34a.seit);
 
     // Abschalten durch Leitung ist gesperrt (403)
     const abschalten = await ladeUndPut(srvAn, konten.leitung.token, (m) => {
