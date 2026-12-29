@@ -463,6 +463,66 @@ describe("ki-kosten.mjs: Pfad-Traversal, Mandanten-Isolation, CSV-Formelschutz, 
     expect((await res.json()).code).toBe("MODUL_NICHT_VERFUEGBAR");
     expectSicherheitsHeader(res);
   });
+
+  it("maskiert und weist Geheimnismuster inkl. sk-[_-], ghp_, github_pat_, AKIA und AIza ab", async () => {
+    const muster = [
+      ["sk-proj", "-", "FakeKey0123456789abcdef"].join(""),
+      ["sk-ant", "-", "FakeKey0123456789abcdef"].join(""),
+      ["ghp", "_", "FakeToken0123456789abcdef"].join(""),
+      ["github_pat", "_", "FakeToken0123456789abcdef"].join(""),
+      ["AK", "IA", "0123456789ABCDEF"].join(""),
+      ["AIza", "SyFakeTestKey0123456789abcdef"].join(""),
+    ];
+    for (const geheim of muster) {
+      expect(csvZelleSicher(geheim), "csvZelleSicher").toBe("[ENTFERNT]");
+    }
+    expect(csvZelleSicher("ticket-2026-1234")).toBe("ticket-2026-1234");
+    expect(csvZelleSicher("rechnung-2026-12")).toBe("rechnung-2026-12");
+
+    const mon = mkMonitoringDeps();
+    mon.verbrauchSpeicher.verbrauchsUebersichtLesen = vi.fn(async () => ({
+      monat: "2026-12",
+      notiz: muster.map((m, i) => `k${i}:${m}`).join(" "),
+      einzel: Object.fromEntries(muster.map((m, i) => [`e${i}`, m])),
+    }));
+    mon.verbrauchSpeicher.verbrauchsExportLesen = vi.fn(async () => ({
+      dateiname: "ki-kosten-2026-12.csv",
+      zeilen: muster.map((m, i) => ({ mandantId: `m-0${i}`, hinweis: m, ref: "ticket-2026-1234" })),
+    }));
+    const deps = mkDeps({ monitoring: mon });
+
+    const resUeb = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), deps);
+    expect(resUeb.status).toBe(200);
+    const txtUeb = await resUeb.text();
+    const resCsv = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/export?format=csv&zeitraum=monat"), deps);
+    expect(resCsv.status).toBe(200);
+    const txtCsv = await resCsv.text();
+
+    for (const geheim of muster) {
+      expect(txtUeb, "json-uebersicht").not.toContain(geheim);
+      expect(txtCsv, "csv-export").not.toContain(geheim);
+      const resGut = await kiKostenBehandeln(
+        mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+          methode: "POST",
+          body: { restguthabenEuro: 60.5, stichtag: "2026-12-28", quelle: geheim, zweifaktor: "123456" },
+        }),
+        deps,
+      );
+      expect(resGut.status, "guthaben-quelle").toBe(400);
+      expect((await resGut.json()).code).toBe("KI_KOSTEN_EINGABE");
+    }
+    expect(txtCsv).toContain("ticket-2026-1234");
+    expect(deps.guthabenStatus.guthabenStandAktualisieren).not.toHaveBeenCalled();
+
+    const resGutOk = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        body: { restguthabenEuro: 60.5, stichtag: "2026-12-28", quelle: "ticket-2026-1234", zweifaktor: "123456" },
+      }),
+      deps,
+    );
+    expect(resGutOk.status).toBe(200);
+  });
 });
 
 describe("ki-loeschkontrolle.mjs: zaehlerStandAusStore erhält kMonat und crTag", () => {
