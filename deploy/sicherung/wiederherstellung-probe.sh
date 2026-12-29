@@ -130,9 +130,11 @@ mkdir -m 700 "$RESTIC_ZIEL" "$DATEN_ZIEL" "$ZUSTAND_ZIEL"
 SCHRITT="snapshot-waehlen"
 if [[ "$SNAPSHOT" == "latest" ]]; then
   command -v python3 >/dev/null 2>&1 || { log "python3 fehlt — Snapshot-Liste nicht auswertbar"; exit 1; }
-  # --group-by host: sonst gälte --latest 1 je Pfad (jeder Lauf hat einen eigenen)
+  # --group-by host: sonst gälte --latest 1 je Pfad (jeder Lauf hat einen eigenen).
   SNAPSHOT_JSON="$(restic_lauf snapshots --json --host "$RESTIC_HOST" --tag centric --group-by host --latest 1)"
-  # Strenge JSON-Prüfung (wie widerrufbuch-probe.sh): wählt nach Zeitstempel, weist kaputtes JSON ab.
+  # Strenge JSON-Prüfung: akzeptiert sowohl die gruppierte Form von restic >= 0.17
+  # ([{"group_key":{...},"snapshots":[...]}]) als auch die flache Liste älterer Versionen,
+  # jeweils nur homogen, wählt nach Zeitstempel und weist kaputtes/mehrdeutiges JSON ab.
   if ! SNAPSHOT_ID="$(printf '%s' "$SNAPSHOT_JSON" | python3 -I -c '
 import json, re, sys
 from datetime import datetime, timezone
@@ -145,12 +147,30 @@ if data is None:
     sys.exit(0)
 if not isinstance(data, list):
     sys.exit(1)
+if not data:
+    sys.exit(0)
+if not all(isinstance(item, dict) for item in data):
+    sys.exit(1)
+ist_gruppiert = [("group_key" in item or "snapshots" in item) for item in data]
+if any(ist_gruppiert):
+    if not all(ist_gruppiert):
+        sys.exit(1)
+    kandidaten = []
+    for gruppe in data:
+        if not isinstance(gruppe.get("group_key"), dict):
+            sys.exit(1)
+        snaps = gruppe.get("snapshots")
+        if snaps is None:
+            continue
+        if not isinstance(snaps, list) or not all(isinstance(s, dict) for s in snaps):
+            sys.exit(1)
+        kandidaten.extend(snaps)
+else:
+    kandidaten = data
 id_re = re.compile(r"^[0-9a-f]{64}$")
 ts_re = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$")
 eintraege = []
-for item in data:
-    if not isinstance(item, dict):
-        sys.exit(1)
+for item in kandidaten:
     sid = item.get("id")
     zeit = item.get("time")
     if not isinstance(sid, str) or not id_re.fullmatch(sid):
