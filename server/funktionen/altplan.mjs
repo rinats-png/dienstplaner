@@ -44,10 +44,20 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
   const kopfSuche = Math.min(tabelle.length, 10);
   let kopfIdx = -1;
   let aufbau = null;
+  let transponiert = false;
   for (let i = 0; i < kopfSuche; i += 1) {
     if (!Array.isArray(tabelle[i])) continue;
-    const probe = altplanZeilenAusTabelle([tabelle[i]], { jahr });
-    if (probe.status === "ok") { kopfIdx = i; aufbau = probe.aufbau; break; }
+    const ausschnitt = i + 1 < tabelle.length && Array.isArray(tabelle[i + 1])
+      ? [tabelle[i], tabelle[i + 1]]
+      : [tabelle[i]];
+    const probe = altplanZeilenAusTabelle(ausschnitt, { jahr });
+    if (probe.status === "ok") {
+      kopfIdx = i;
+      aufbau = probe.aufbau;
+      transponiert = probe.aufbau === "matrix" && ausschnitt.length === 2
+        && altplanZeilenAusTabelle([tabelle[i]], { jahr }).status !== "ok";
+      break;
+    }
     if (probe.grund === "jahr_fehlt" || probe.grund === "spalten_mehrdeutig") return probe;
   }
   if (kopfIdx < 0) return { status: "nicht_erkannt", grund: "kopf" };
@@ -58,10 +68,21 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
     ? Math.max(1, Math.floor(ALTPLAN_GRENZEN.chunkZeilen / maxSpalten))
     : ALTPLAN_GRENZEN.chunkZeilen;
   const zeilen = [], herkunft = [], uebersprungen = [];
+  const seenDaten = transponiert ? new Set() : null;
   for (let offset = datenStart; offset < tabelle.length; offset += chunkZeilen) {
     const ende = Math.min(offset + chunkZeilen, tabelle.length);
     const teil = altplanZeilenAusTabelle([kopf, ...tabelle.slice(offset, ende)], { jahr });
     if (teil.status !== "ok") return teil;
+    if (seenDaten) {
+      const chunkDaten = new Set();
+      for (const zl of teil.zeilen) {
+        if (zl.datum) {
+          if (seenDaten.has(zl.datum)) return { status: "nicht_erkannt", grund: "spalten_mehrdeutig" };
+          chunkDaten.add(zl.datum);
+        }
+      }
+      for (const d of chunkDaten) seenDaten.add(d);
+    }
     for (let i = 0; i < teil.zeilen.length; i += 1) {
       zeilen.push(teil.zeilen[i]);
       const h = teil.herkunft[i];

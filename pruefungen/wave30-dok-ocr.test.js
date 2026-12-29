@@ -40,7 +40,13 @@ import {
   schwaerzeKlarnamenText,
   textSchwaerzen,
 } from "../server/lib/intelligence/upload/schwaerzung.mjs";
-import { schwaerzeTabellenVorschau } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
+import {
+  klassifiziereZellenStatus,
+  schwaerzeTabellenVorschau,
+  verarbeiteAltplanDokumentLokal,
+  zuordnenDienstplanEntwurf,
+} from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
+import { ABWESENHEIT_TEXT } from "../server/lib/import/altplan-modell.mjs";
 import {
   OCR_FEHLER_CODES,
   erzeugeOcrServer,
@@ -466,5 +472,84 @@ describe("Wave 30 (4): Standard-Tore & Dokumentation (O-2, O-3, W113, DSFA)", ()
     expect(dsfa).toContain("cvdupdate");
     expect(dsfa).toMatch(/\[x\]\s+\*\*NICHT FREIGEGEBEN/);
     expect(dsfa).toMatch(/\[\s\]\s+\*\*FREIGEGEBEN UNTER AUFLAGEN/);
+  });
+
+  it("P1-1 Art. 9 DSGVO: klassifiziert K/U/Krankheit/Grippe/Burnout/K/F/U/FT/F (K) als Abwesenheit und neutralisiert sie in schwaerzeTabellenVorschau & verarbeiteAltplanDokumentLokal", () => {
+    const abwCodes = ["K", "U", "AU", "Krankheit", "Grippe", "Burnout", "K/F", "U/FT", "F (K)"];
+    for (const code of abwCodes) {
+      const k = klassifiziereZellenStatus(code);
+      expect(k.status, `Code ${code}`).toBe("abwesenheit");
+    }
+    expect(klassifiziereZellenStatus("F").status).toBe("unbekannter_code");
+    expect(klassifiziereZellenStatus("F", { dienstId: "F" }).status).toBe("zugeordnet");
+
+    const mandant = {
+      personen: [
+        { id: "p1", vorname: "Jörg", nachname: "Müller" },
+        { id: "p2", vorname: "Karl", nachname: "Beispiel" },
+      ],
+      dienstarten: [{ id: "F", kurz: "F", name: "Frühdienst" }],
+    };
+
+    const csv = Buffer.from(
+      "Name;01.12.2026;02.12.2026;03.12.2026;04.12.2026;05.12.2026;06.12.2026;07.12.2026\n"
+      + "Müller, Jörg;K;Grippe;Burnout;AU;Krankheit;K/F;F\n",
+      "utf8",
+    );
+    const erg = verarbeiteAltplanDokumentLokal({ mime: "text/csv", bytes: csv, mandant, monat: "2026-12" });
+    expect(erg.zellenStatusZaehler.abwesenheit).toBe(6);
+    expect(erg.zellenStatusZaehler.zugeordnet).toBe(1);
+    expect(erg.unbekannteDiensteAnzahl).toBe(0);
+    const out = erg.schwaerzung.vorschauZeilen.join("\n");
+    expect(out).toContain(ABWESENHEIT_TEXT);
+    expect(out).toContain(" | F");
+    expect(out).not.toMatch(/\b(?:K|AU|Krankheit|Grippe|Burnout)\b|K\/F/i);
+    expect(erg.schwaerzung.angewandt).toBe(true);
+    expect(erg.schwaerzung.kategorien.abwesenheit).toBe(6);
+
+    // Namensspalte mit Initial ("K. Beispiel") bleibt über die Klarnamen-Schwärzung (nicht fälschlich als Abwesenheit)
+    const mitInitial = schwaerzeTabellenVorschau(
+      { kopfzeile: ["Name", "01.12.2026", "02.12.2026"], zeilen: [["K. Beispiel", "U", "F"]] },
+      mandant,
+    );
+    expect(mitInitial.vorschauZeilen[1]).toBe(`K. [PERSON-1] | ${ABWESENHEIT_TEXT} | F`);
+
+    // Rohtext-Fallback neutralisiert Abwesenheits-/Gesundheitssegmente ebenfalls
+    const roh = schwaerzeTabellenVorschau(null, mandant, {
+      rohtext: "Name;01.12.2026;02.12.2026\nMüller, Jörg;Grippe;F",
+    });
+    expect(roh.vorschauZeilen[1]).toContain(ABWESENHEIT_TEXT);
+    expect(roh.vorschauZeilen[1]).not.toMatch(/Grippe/i);
+    expect(roh.vorschauZeilen[1]).toMatch(/F$/);
+  });
+
+  it("P1-3 macOS NFD: zuordnenDienstplanEntwurf gleicht NFD-Umlaute verlustfrei gegen NFC-Stammdaten ab", () => {
+    const mandant = {
+      personen: [
+        { id: "p1", vorname: "Jörg", nachname: "Müller" },
+        { id: "p2", vorname: "Bärbel", nachname: "Groß" },
+        { id: "p3", vorname: "Ömer", nachname: "Ünlü" },
+      ],
+      dienstarten: [
+        { id: "F", kurz: "Früh", name: "Frühdienst" },
+        { id: "S", kurz: "Spät", name: "Spätdienst" },
+      ],
+    };
+    const entwurf = zuordnenDienstplanEntwurf(
+      {
+        kopfzeile: ["Name", "01.12.2026", "02.12.2026"],
+        zeilen: [
+          ["Müller, Jörg".normalize("NFD"), "Früh".normalize("NFD"), "Spät".normalize("NFD")],
+          ["Groß, Bärbel".normalize("NFD"), "Früh".normalize("NFD"), "Spät".normalize("NFD")],
+          ["Ünlü, Ömer".normalize("NFD"), "Früh".normalize("NFD"), "Spät".normalize("NFD")],
+        ],
+      },
+      mandant,
+      { monat: "2026-12" },
+    );
+    expect(entwurf.unbekanntePersonen).toEqual([]);
+    expect(entwurf.unbekannteDienste).toEqual([]);
+    expect(entwurf.zuordnungen).toHaveLength(6);
+    expect(entwurf.zuordnungen.every((z) => z.status === "zugeordnet")).toBe(true);
   });
 });

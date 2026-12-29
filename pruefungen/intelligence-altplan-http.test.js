@@ -289,4 +289,78 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     const zuGross = [["Personalnummer", ...tage92], ...Array.from({ length: 220 }, (_, i) => [`70${String(i).padStart(4, "0")}`, ...Array(92).fill("F")])];
     expect((await vorschau(tGross, { tabelle: zuGross })).http).toBe(400);
   });
+
+  it("H8 P1-2: transponierte Matrix (Tage × Personen) inkl. Titelzeile, Chunk-Grenze & Cross-Chunk-Doppeldatum", async () => {
+    an();
+    const mitTitel = [
+      ["Dienstplan März 2099"],
+      ["Datum", "100001", "100008"],
+      ["03.03.2099", "F", "-"],
+      ["04.03.2099", "-", "F"],
+    ];
+    const rTitel = await vorschau(T.lt, { tabelle: mitTitel });
+    expect(rTitel.http).toBe(200);
+    expect(rTitel.status).toBe("ok");
+    expect(rTitel.aufbau).toBe("matrix");
+    expect(rTitel.vorschau.unterschied.zeilen.map((z) => [z.personId, z.datum])).toEqual([
+      ["ma", "2099-03-03"],
+      ["lt", "2099-03-03"],
+      ["ma", "2099-03-04"],
+      ["lt", "2099-03-04"],
+    ]);
+
+    // Transponierte Tabelle ohne „Datum“-Kopfzeilenlabel
+    const ohneLabel = [
+      ["", "100001", "100008"],
+      ["05.03.2099", "F", "-"],
+      ["06.03.2099", "-", "F"],
+    ];
+    const rOhne = await vorschau(T.lt, { tabelle: ohneLabel });
+    expect(rOhne.http).toBe(200);
+    expect(rOhne.status).toBe("ok");
+    expect(rOhne.aufbau).toBe("matrix");
+    expect(rOhne.vorschau.unterschied.zeilen).toHaveLength(4);
+
+    // Transponiertes Chunking (> 1500 Einträge: 30 Personen * 60 Tage = 1800, <= 93 Tage) — Cross-Chunk-Doppeldatum -> spalten_mehrdeutig
+    const pers30 = Array.from({ length: 30 }, (_, i) => person(`p${i}`, "mitarbeiter", `8800${String(i).padStart(2, "0")}`));
+    const bGross2 = {
+      id: "m-trans-gross",
+      name: "TransponiertGross",
+      einheiten: [{ id: "e1" }],
+      dienstarten: [{ id: "F", kurz: "F", name: "Frueh", start: "06:00", ende: "14:00" }],
+      personen: [person("lt", "leitung", "889999"), ...pers30],
+      abweichungen: {},
+      abwesenheiten: [],
+      nachrichten: [],
+      notrufe: [],
+      anfragen: [],
+      einstellungen: {},
+    };
+    await schreiben("alt-trans", bGross2);
+    const tTrans = await sitzung("ALTT-LLLL-0011", "leitung", "lt", "m-trans-gross", "alt-trans");
+    const tagDe = (offset) => {
+      const d = new Date("2090-01-01T00:00:00Z");
+      d.setUTCDate(d.getUTCDate() + offset);
+      return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`;
+    };
+    const kopf30 = ["Datum", ...pers30.map((p) => p.personalnummer)];
+    const vieleTage = [
+      kopf30,
+      ...Array.from({ length: 60 }, (_, i) => [tagDe(i), ...Array(30).fill("F")]),
+    ];
+    const rChunk = await vorschau(tTrans, { tabelle: vieleTage });
+    expect(rChunk.http).toBe(200);
+    expect(rChunk.status).toBe("ok");
+    expect(rChunk.vorschau.vollstaendigkeit.gesamt).toBe(1800);
+
+    const doppelCrossChunk = [
+      kopf30,
+      ...Array.from({ length: 59 }, (_, i) => [tagDe(i), ...Array(30).fill("F")]),
+      [tagDe(0), ...Array(30).fill("F")],
+    ];
+    const rDup = await vorschau(tTrans, { tabelle: doppelCrossChunk });
+    expect(rDup.http).toBe(200);
+    expect(rDup.status).toBe("nicht_erkannt");
+    expect(rDup.grund).toBe("spalten_mehrdeutig");
+  });
 });
