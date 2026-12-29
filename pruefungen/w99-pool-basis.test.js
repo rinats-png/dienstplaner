@@ -14,7 +14,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { rechenpoolErzeugen } from "../server/lib/planer-rechenpool.mjs";
 import { VERHALTEN as V } from "./hilfen/rechenpool-testworker.mjs";
 import { vorschlagBasis } from "../server/lib/engine/planer-uebernahme.mjs";
-import { MODUL_PLANFELDER } from "../server/lib/planer-modulfelder.mjs";
+import { MODUL_PLANFELDER, MODUL_ZUSATZFELDER } from "../server/lib/planer-modulfelder.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { FADEN_FELDER } from "../server/lib/planer-auftrag.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
@@ -121,18 +121,24 @@ describe("P4 — mit Schalter zählt der berichtigte Wert", () => {
 });
 
 describe("P5 — Drift der Modulfelder, FADEN_FELDER unverändert", () => {
-  it("MODUL_PLANFELDER = Datenfelder der Branchenmodule ∩ FADEN_FELDER", () => {
+  it("MODUL_PLANFELDER ∪ MODUL_ZUSATZFELDER = Datenfelder der Branchenmodule ∩ FADEN_FELDER (keine Basis-/Projektions-Drift)", () => {
     const daten = new Set(BRANCHENMODULE.flatMap((x) => x.datenfelder || []));
     /* `rotationen` (Datenfeld des Moduls Rotation) geht seit dem Bedarf je Einheit im Planer an den Faden, aber NICHT über MODUL_PLANFELDER in die
        Basis: Der Faden bekommt die Einträge ohne Vermerk (rotationenFuerPlaner); als rohes Modulfeld gehasht wiche die Basis der Projektion von der
        des vollen Betriebs ab. Die Basis nimmt sie deshalb in derselben Form selbst auf (vorschlagBasis, Teil `zuordnung`;
        pruefungen/intelligence-planer-einheit.test.js Abschnitt 8). */
     const EIGENE_FORM = ["rotationen"];
-    expect([...MODUL_PLANFELDER].sort()).toEqual(FADEN_FELDER.filter((f) => daten.has(f) && !EIGENE_FORM.includes(f)).sort());
+    const ALLE_BASIS = [...MODUL_PLANFELDER, ...MODUL_ZUSATZFELDER];
+    /* `betriebsmittel` und `kompetenzen` stehen in MODUL_ZUSATZFELDER + FADEN_FELDER, sind aber nicht in BRANCHENMODULE[].datenfelder gelistet. */
+    expect(ALLE_BASIS.filter((f) => daten.has(f)).sort()).toEqual(FADEN_FELDER.filter((f) => daten.has(f) && !EIGENE_FORM.includes(f)).sort());
+    /* Invariante gegen PR-#959-Regression: jedes in modulPlananteil() gehashte Feld muss an den Faden gehen, sonst bricht r.basis !== e.basis (HTTP 500). */
+    expect(MODUL_ZUSATZFELDER.filter((f) => !FADEN_FELDER.includes(f))).toEqual([]);
     expect(EIGENE_FORM.filter((f) => !FADEN_FELDER.includes(f) || !daten.has(f))).toEqual([]);
     /* 34 seit den Tageswünschen der Beschäftigten im Planer: `wuensche` (kein Modulfeld; Positivliste je Eintrag, pruefungen/intelligence-planer-tageswunsch.test.js Abschnitt 6).
-       36 seit dem Bedarf je Einheit im Planer: `einsatzbereiche` (kein Modulfeld) und `rotationen` (oben). */
-    expect(FADEN_FELDER).toHaveLength(36);
+       36 seit dem Bedarf je Einheit im Planer: `einsatzbereiche` (kein Modulfeld) und `rotationen` (oben).
+       48 seit PR #959: die 12 bisher fehlenden Felder aus MODUL_ZUSATZFELDER (pflegeNiveaus, bereitschaftStufen, bereitschaft, funktionsPlan,
+       touren, tourenPlan, lagerbereiche, wellenPlan, reviere, revierPlan, wechselgruppen, wechselPlan). */
+    expect(FADEN_FELDER).toHaveLength(48);
     expect(FADEN_FELDER.filter((f) => f === "wuensche")).toHaveLength(1);
   });  /* W106: Der Rechenkern nennt die Modulfelder nicht (Pin modul-posten-wechsel Teil B); er holt nur den Hash-Anteil aus dem Randmodul. */
   it("W106 kein Modulfeldname im Rechenkern; die Basis holt den Anteil aus planer-modulfelder.mjs", () => {
