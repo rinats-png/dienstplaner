@@ -1399,7 +1399,7 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -1457,7 +1457,7 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -1528,7 +1528,7 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
