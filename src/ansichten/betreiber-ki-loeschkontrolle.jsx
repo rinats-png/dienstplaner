@@ -1,9 +1,10 @@
 /* ==========================================================================
    BETREIBER: DATENSCHUTZ UND KI-LÖSCHKONTROLLE (Crystal 1.5)
 
-   Anzeige und Bedienung der 7-Tage-KI-Löschkontrolle ohne Klarnamen oder
-   Prompts. Strenge Rollen- und 2FA-Schranke (fail closed). Keine Hex-Farben,
-   keine Inline-Stile, keine Inline-Radien.
+   Anzeige und Bedienung der KI-Löschkontrolle (Regelfrist max. 7 Tage,
+   dokumentierte 55-Tage-Missbrauchsüberwachung bei Google Gemini gem. KI § 1.3)
+   ohne Klarnamen oder Prompts. Strenge Rollen- und 2FA-Schranke (fail closed).
+   Keine Hex-Farben, keine Inline-Stile, keine Inline-Radien.
    ========================================================================== */
 
 import { useState, useEffect, useCallback } from "react";
@@ -16,13 +17,15 @@ import "../crystal15/betreiber-ki-loeschkontrolle.css";
 
 export const KI_LOESCHKONTROLLE_TITEL = "DATENSCHUTZ UND KI-LÖSCHKONTROLLE";
 export const KI_LOESCHKONTROLLE_HINWEIS = "Gesendete Löschanfrage gilt NICHT als Löschbestätigung.";
+export const KI_LOESCHKONTROLLE_AUSNAHME_HINWEIS =
+  "KI § 1.3 (Betreiberentscheidung): Google Gemini Paid Tier bis 55 Tage nur für dokumentierte Missbrauchsüberwachung/Policy-Enforcement (kein freiwilliges Modelltraining, kein ZDR, keine EU-Datenresidenz bei Gemini Developer API). Optionale API-Logs bleiben AUS; sonstige Lösch- und Logfristen bleiben bei max. 7 Tagen.";
 
 export const KI_LK_FILTER_OPTIONEN = Object.freeze([
   { id: "alle", label: "Alle" },
   { id: "offen", label: "Offen" },
   { id: "angefragt", label: "Angefragt" },
-  { id: "tag6", label: "Tag-6-Erinnerung" },
-  { id: "tag7_ueberfaellig", label: "Tag 7 überfällig" },
+  { id: "tag6", label: "Tag-6-Erinnerung / Vorwarnung" },
+  { id: "tag7_ueberfaellig", label: "Tag 7 überfällig / Fristablauf" },
   { id: "bestaetigt", label: "Bestätigt" },
 ]);
 
@@ -37,7 +40,14 @@ const STATUS_TEXT = Object.freeze({
   angefragt: "angefragt",
   bestaetigt: "bestätigt",
   fehlgeschlagen: "fehlgeschlagen",
-  zdr_vertraglich: "ZDR vertraglich",
+  zdr_vertraglich: "Vertragl. ZDR (nur mit Nachweis)",
+});
+
+const SPERR_GRUND_TEXT = Object.freeze({
+  keine: "keine",
+  tag7_ueberfaellig: "Löschfrist überfällig (Regelfrist 7 T. bzw. 55-T.-Missbrauchsausnahme)",
+  lesefehler: "Lesefehler (fail-closed)",
+  wiederfreigabe: "Wiederfreigabe",
 });
 
 const NACHWEIS_TEXT = Object.freeze({
@@ -90,9 +100,30 @@ function vorgangTon(v) {
   return "ok";
 }
 
+function effektiverAblaufWert(v) {
+  if (v && typeof v.effektiverAblaufAm === "number" && Number.isFinite(v.effektiverAblaufAm)) {
+    return v.effektiverAblaufAm;
+  }
+  return v && typeof v.fristAblaufAm === "number" && Number.isFinite(v.fristAblaufAm) ? v.fristAblaufAm : 0;
+}
+
+function eskalationLabel(v) {
+  if (v && v.missbrauchsAusnahmeAktiv && typeof v.missbrauchsUeberwachungTage === "number") {
+    if (v.eskalationStatus === "warnung_tag6") {
+      return `Vorwarnung (Tag ${v.missbrauchsUeberwachungTage - 1} / Frist − 1 T.)`;
+    }
+    if (v.eskalationStatus === "ueberfaellig_tag7") {
+      return `überfällig (${v.missbrauchsUeberwachungTage} T. Missbrauchsüberwachung)`;
+    }
+  }
+  return ESKALATION_TEXT[v && v.eskalationStatus] || (v && v.eskalationStatus);
+}
+
 function vorgaengeSortiert(liste) {
   if (!Array.isArray(liste)) return [];
-  return [...liste].filter((v) => v && typeof v === "object").sort((a, b) => ((a.fristAblaufAm || 0) - (b.fristAblaufAm || 0)) || String(a.id || "").localeCompare(String(b.id || "")));
+  return [...liste]
+    .filter((v) => v && typeof v === "object")
+    .sort((a, b) => (effektiverAblaufWert(a) - effektiverAblaufWert(b)) || String(a.id || "").localeCompare(String(b.id || "")));
 }
 
 function fehlerText(e, fallback) {
@@ -153,12 +184,13 @@ export function BetreiberKiLoeschkontrolleAnsicht({
   const sperren = daten && Array.isArray(daten.sperren) ? daten.sperren.filter((s) => s && typeof s === "object") : [];
   const vorgaenge = vorgaengeSortiert(daten && daten.vorgaenge);
   const hinweis = (daten && daten.hinweis) || KI_LOESCHKONTROLLE_HINWEIS;
+  const ausnahmeHinweis = (daten && daten.ausnahmeHinweis) || KI_LOESCHKONTROLLE_AUSNAHME_HINWEIS;
 
   return (
     <div className="c15-kilk-seite" aria-busy={laeuft ? "true" : undefined} data-testid="ki-loeschkontrolle">
       <H1
         rubrik="Betreiber"
-        sub="Überwachung der maximal 7-tägigen KI-Löschfristen, Tag-6-Erinnerung, Tag-7-Auto-Pause und kontrollierte Wiederfreigabe."
+        sub="Überwachung der KI-Löschfristen (Regelfrist & optionale Logs max. 7 Tage; dokumentierte Google-Missbrauchsüberwachung bis 55 Tage gem. KI § 1.3), Vorwarnung, Auto-Pause nach Fristablauf und kontrollierte Wiederfreigabe."
         right={
           <div className="c15-kilk-aktionen">
             <Pill size="sm" tone={ampel.tone}>{ampel.label}</Pill>
@@ -174,7 +206,8 @@ export function BetreiberKiLoeschkontrolleAnsicht({
 
       <Card>
         <div role="note" className="c15-kilk-hinweis">
-          <strong>{hinweis}</strong>
+          <div><strong>{hinweis}</strong></div>
+          <div>{ausnahmeHinweis}</div>
         </div>
         <div className="c15-kilk-kpi-zeile">
           <div className="c15-kilk-kpi">
@@ -186,11 +219,11 @@ export function BetreiberKiLoeschkontrolleAnsicht({
             <span className="c15-kilk-kpi-wert">{z.angefragt}</span>
           </div>
           <div className="c15-kilk-kpi">
-            <span className="c15-kilk-kpi-label">Tag-6-Warnung</span>
+            <span className="c15-kilk-kpi-label">Tag-6-Warnung (Frist − 1 T.)</span>
             <span className="c15-kilk-kpi-wert">{z.tag6}</span>
           </div>
           <div className="c15-kilk-kpi">
-            <span className="c15-kilk-kpi-label">Tag 7 überfällig</span>
+            <span className="c15-kilk-kpi-label">Frist überfällig (Tag 7 / 55 T.)</span>
             <span className="c15-kilk-kpi-wert">{z.tag7Ueberfaellig}</span>
           </div>
           <div className="c15-kilk-kpi">
@@ -241,7 +274,7 @@ export function BetreiberKiLoeschkontrolleAnsicht({
               <div key={s.scopeHash} className="c15-kilk-zeile">
                 <div className="c15-kilk-titel">Bereich {String(s.scopeHash || "").slice(0, 16)}… (Rev. {s.nr})</div>
                 <div className="c15-kilk-meta">
-                  <span>Grund: {s.grund}</span>
+                  <span>Grund: {SPERR_GRUND_TEXT[s.grund] || s.grund}</span>
                   <span>Offen überfällig: {offeneImScope}</span>
                   <span>Stand: {formatDatumZeit(s.aktualisiertAm)}</span>
                 </div>
@@ -274,7 +307,7 @@ export function BetreiberKiLoeschkontrolleAnsicht({
                         onChange={(e) => onBestaetigtAendern(e.target.checked)}
                       />
                       <span>
-                        Ich bestätige nach Prüfung: In diesem Bereich sind 0 offene überfällige Tag-7-Vorgänge vorhanden und der Löschnachweis liegt geprüft vor.
+                        Ich bestätige nach Prüfung: In diesem Bereich sind 0 offene überfällige Löschvorgänge (Regelfrist 7 Tage bzw. dokumentierte 55-Tage-Missbrauchsausnahme) vorhanden und der Löschnachweis liegt geprüft vor.
                       </span>
                     </label>
                     <div className="c15-kilk-aktionen">
@@ -331,12 +364,18 @@ export function BetreiberKiLoeschkontrolleAnsicht({
                 <span className="c15-kilk-titel">{v.vorgangsRef}</span>
                 <span>Anbieter: {v.anbieter}</span>
                 <span>Modell: {v.modell}</span>
-                <span>Frist: {v.fristTage} T.</span>
+                {v.missbrauchsAusnahmeAktiv && typeof v.missbrauchsUeberwachungTage === "number" ? (
+                  <span>
+                    Missbrauchsüberwachung: {v.missbrauchsUeberwachungTage} T. (opt. Logs aus, max. {v.optionaleFristTage ?? v.fristTage} T.)
+                  </span>
+                ) : (
+                  <span>Frist: {v.fristTage} T.</span>
+                )}
               </div>
               <div className="c15-kilk-meta">
-                <span>Fristablauf: {formatDatumZeit(v.fristAblaufAm)}</span>
+                <span>Fristablauf: {formatDatumZeit(v.missbrauchsAusnahmeAktiv ? (v.effektiverAblaufAm ?? v.fristAblaufAm) : v.fristAblaufAm)}</span>
                 <span>Nachweis: {NACHWEIS_TEXT[v.nachweisStatus] || v.nachweisStatus}</span>
-                <span>Eskalation: {ESKALATION_TEXT[v.eskalationStatus] || v.eskalationStatus}</span>
+                <span>Eskalation: {eskalationLabel(v)}</span>
                 <span>Rev.: {v.nr}</span>
                 {v.nachweisRef && <span>Ref: {v.nachweisRef}</span>}
               </div>
@@ -456,7 +495,7 @@ export function BetreiberKiLoeschkontrolle({
   if (!zugang.ok) {
     return (
       <div className="c15-kilk-seite">
-        <H1 rubrik="Betreiber" sub="Überwachung der maximal 7-tägigen KI-Löschfristen.">{KI_LOESCHKONTROLLE_TITEL}</H1>
+        <H1 rubrik="Betreiber" sub="Überwachung der KI-Löschfristen (Regelfrist max. 7 Tage; Google-Missbrauchsüberwachung bis 55 Tage gem. KI § 1.3).">{KI_LOESCHKONTROLLE_TITEL}</H1>
         <Card>
           <Feldfehler text={zugang.meldung} />
         </Card>

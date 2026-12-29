@@ -28,6 +28,7 @@ import {
   GOOGLE_GEMINI_ANBIETER_ID,
   MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE,
   MISSBRAUCHS_AUSNAHME_ZWECK,
+  MISSBRAUCHS_AUSNAHME_HINWEIS,
   LOESCH_HINWEIS,
   LOESCH_PRAEFIX_LOG,
   LOESCH_LOG_KOPF_SCHLUESSEL,
@@ -65,6 +66,7 @@ import {
   BetreiberKiLoeschkontrolleAnsicht,
   KI_LOESCHKONTROLLE_TITEL,
   KI_LOESCHKONTROLLE_HINWEIS,
+  KI_LOESCHKONTROLLE_AUSNAHME_HINWEIS,
 } from "../src/ansichten/betreiber-ki-loeschkontrolle.jsx";
 import { GUTACHTEN_AN, gutachtenBehandeln, config as gutachtenConfig } from "../server/funktionen/gutachten.mjs";
 
@@ -815,6 +817,69 @@ describe("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung (Betreiber
     expect((await s.dienst.pruefeFristen()).tag7Pausen).toBe(1);
     expect(await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
       .toMatchObject({ erlaubt: false, klarnamenPausiert: true });
+  });
+
+  it("nachweisPruefen nutzt effektiverFristAblauf (Tag 10 bei 55d-Ausnahme nicht vorzeitig ueberfaellig_tag7) & uebersicht liefert ausnahmeHinweis", async () => {
+    const s = setup();
+    const v = await s.dienst.erfasseUebermittlung(googleAusnahme());
+    s.setNow(T0 + 10 * TAG_MS);
+    const abgTag10 = await s.dienst.nachweisPruefen({
+      vorgangId: v.id, erwarteteNr: v.nr, ergebnis: "abgelehnt",
+    });
+    expect(abgTag10.eskalationStatus).toBe("keine");
+
+    s.setNow(T0 + 55 * TAG_MS);
+    const abgTag55 = await s.dienst.nachweisPruefen({
+      vorgangId: v.id, erwarteteNr: abgTag10.nr, ergebnis: "abgelehnt",
+    });
+    expect(abgTag55.eskalationStatus).toBe("ueberfaellig_tag7");
+
+    const ov = await s.dienst.uebersicht();
+    expect(ov.ausnahmeHinweis).toBe(MISSBRAUCHS_AUSNAHME_HINWEIS);
+    expect(ov.ausnahmeHinweis).toContain("55 Tage");
+    expect(ov.ausnahmeHinweis).toContain("kein ZDR");
+    expect(ov.ausnahmeHinweis).toContain("keine EU-Datenresidenz");
+  });
+
+  it("UI BetreiberKiLoeschkontrolleAnsicht spiegelt KI § 1.3 (55d-Ausnahme, Sortierung nach effektiverAblaufAm, Tag-54-Label, ZDR-Hinweis)", () => {
+    const scopeHash = loeschScopeHash(RAUM_REF, BETRIEB_HASH);
+    const t55 = T0 + 55 * TAG_MS;
+    const daten = {
+      ampel: "gelb",
+      hinweis: KI_LOESCHKONTROLLE_HINWEIS,
+      ausnahmeHinweis: KI_LOESCHKONTROLLE_AUSNAHME_HINWEIS,
+      zusammenfassung: { gesamt: 3, offen: 2, angefragt: 0, fehlgeschlagen: 0, tag6: 1, tag7Ueberfaellig: 0, bestaetigt: 1, pausierteScopes: 0, lesefehler: false },
+      sperren: [],
+      vorgaenge: [
+        {
+          id: "v-55d", scopeHash, vorgangsRef: "vg-google-55", anbieter: GOOGLE_GEMINI_ANBIETER_ID, modell: "gemini-2.5-flash",
+          fristTage: 1, fristAblaufAm: T0 + 1 * TAG_MS, effektiverAblaufAm: t55,
+          missbrauchsAusnahmeAktiv: true, missbrauchsUeberwachungTage: 55, optionaleFristTage: 0,
+          loeschStatus: "offen", nachweisStatus: "ausstehend", eskalationStatus: "warnung_tag6",
+          nr: 2, abgeschlossen: false, tag6Warnung: true, tag7Ueberfaellig: false,
+        },
+        {
+          id: "v-7d", scopeHash, vorgangsRef: "vg-std-7", anbieter: "extern-a", modell: "m1",
+          fristTage: 7, fristAblaufAm: T0 + 7 * TAG_MS, missbrauchsAusnahmeAktiv: false,
+          loeschStatus: "offen", nachweisStatus: "ausstehend", eskalationStatus: "keine",
+          nr: 1, abgeschlossen: false, tag6Warnung: false, tag7Ueberfaellig: false,
+        },
+        {
+          id: "v-zdr", scopeHash, vorgangsRef: "vg-zdr-0", anbieter: "extern-zdr", modell: "m2",
+          fristTage: 0, fristAblaufAm: T0, missbrauchsAusnahmeAktiv: false,
+          loeschStatus: "zdr_vertraglich", nachweisStatus: "geprueft_ok", nachweisRef: "zdr-avv-1", eskalationStatus: "keine",
+          nr: 1, abgeschlossen: true, tag6Warnung: false, tag7Ueberfaellig: false,
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(h(BetreiberKiLoeschkontrolleAnsicht, { daten }));
+    expect(html).toContain(KI_LOESCHKONTROLLE_AUSNAHME_HINWEIS);
+    expect(html).not.toContain("maximal 7-tägigen KI-Löschfristen");
+    expect(html).toContain("Missbrauchsüberwachung: 55 T. (opt. Logs aus, max. 0 T.)");
+    expect(html).toContain("Vorwarnung (Tag 54 / Frist − 1 T.)");
+    expect(html).toContain("Vertragl. ZDR (nur mit Nachweis)");
+    expect(html).toContain(new Date(t55).toISOString().slice(0, 16).replace("T", " ") + " UTC");
+    expect(html.indexOf("vg-std-7")).toBeLessThan(html.indexOf("vg-google-55"));
   });
 
   it("bleibt strikt fail-closed (7 Tage) bei anderem Anbieter, fehlendem zeroTraining, aktiven Logs, >7d opt. Frist, >7d fristTage, >55d oder Manipulation", async () => {
