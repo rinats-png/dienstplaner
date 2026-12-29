@@ -97,7 +97,7 @@ const wsXml = (rows, { merges = [] } = {}) => {
   return `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData>${mergeXml}</worksheet>`;
 };
 
-describe("W9-E1 Altplan-Parser Excel/ODS (Multi-Sheet, 1900/1904, Merged, Farben, Formeln)", () => {
+describe("Altplan Excel/ODS Parser (Multi-Sheet, 1900/1904, Merged, Farben, Formeln)", () => {
   it("erfasst alle XLSX-Blätter (aktiv, historisch, alternativ, ausgeblendet, duplikat, leer) und löst Farben über workbook.xml.rels exakt auf", () => {
     const stylesXml = `<?xml version="1.0" encoding="UTF-8"?>
 <x:styleSheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
