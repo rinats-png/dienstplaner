@@ -17,7 +17,7 @@ import { mkdtemp as mkdtempP, rm as rmP } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren, darfPlanFreigeben } from "../server/lib/rechte.mjs";
-import { aufgabeEntscheiden, aufgabeOffen, istAufgabe, VERWERFEN_HINWEIS, MONAT_NICHT_FREIGEGEBEN_TEXT, AUFGABE_ART }
+import { aufgabeEntscheiden, aufgabeOffen, istAufgabe, VERWERFEN_HINWEIS, MONAT_NICHT_FREIGEGEBEN_TEXT, MONAT_ABGESCHLOSSEN_TEXT, AUFGABE_ART }
   from "../server/lib/plan-vorlaeufig.mjs";
 import { ZUSTELLARTEN, nurVomServer, VORLAEUFIG_TEXT } from "../server/lib/mitteilungen.mjs";
 import { ZUSTELLARTEN as CLIENT_ARTEN } from "../src/lib/zustellung.js";
@@ -136,6 +136,18 @@ describe("Entscheiden (rein)", () => {
   it("verwerfen geht auch im nicht freigegebenen Monat", () => {
     const m = mitAufgaben("2026-07-10");
     expect(entscheide(m, "n-vorl-n-sv-2026-07-10-p1", "verwerfen").absage).toBeUndefined();
+  });
+  it("Tag in abgeschlossenem Monat: bestaetigen -> 409 monat-abgeschlossen (keine Mitteilung), verwerfen bleibt erlaubt", () => {
+    const m = { ...mitAufgaben("2026-06-20"), monatsabschluss: { "2026-06": { abgeschlossen: true } } };
+    const e = entscheide(m, "n-vorl-n-sv-2026-06-20-p1", "bestaetigen");
+    expect(e.absage.status).toBe(409);
+    expect(e.absage.daten).toMatchObject({ code: "monat-abgeschlossen", meldung: MONAT_ABGESCHLOSSEN_TEXT });
+    expect(aufgabeOffen(m.nachrichten.find((n) => n.id === "n-vorl-n-sv-2026-06-20-p1"), m, HEUTE)).toBe(true);
+    const v = entscheide(m, "n-vorl-n-sv-2026-06-20-p1", "verwerfen");
+    expect(v.absage).toBeUndefined();
+    expect(v.zustellen).toEqual([]);
+    expect(v.mandant.nachrichten.some((n) => String(n.id).startsWith("n-bestaetigt-"))).toBe(false);
+    expect(v.mandant.nachrichten.filter(istAufgabe).every((a) => a.quelle.erledigt === "verworfen")).toBe(true);
   });
   it("Rechte: nur mit Planfreigaberecht, nur die eigene Aufgabe, nur bekannte Entscheidungen", () => {
     const m = mitAufgaben("2026-06-20");
