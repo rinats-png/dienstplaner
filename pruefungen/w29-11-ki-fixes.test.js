@@ -18,6 +18,8 @@ import { hilfeBeantworten } from "../server/lib/intelligence/hilfe/assistent.mjs
 import { korpusFuerRolle } from "../server/lib/intelligence/hilfe/korpus.mjs";
 import { nachrichtenEntwurf } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
+import { planvorschlagMitDispatcher } from "../server/lib/intelligence/funktionen/planvorschlag-fakten.mjs";
+import { BERICHT_RANGFOLGE } from "../server/lib/engine/erfuellungsbericht.mjs";
 import { bestand, S, schluesselbundTest, VERSIONEN, NAMENSPOLITIK_TEST } from "./intelligence-gateway-fixture.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -422,5 +424,101 @@ describe("54-F13 P-06: Neutralisierung gepunkteter Schema-Feldnamen nur bei Allo
     });
     expect(rOhneFakt.ok).toBe(false);
     expect(rOhneFakt.codes).toContain("P-06");
+  });
+});
+
+describe("W29-03G: planvorschlagMitDispatcher nutzt shared schemaFelderNeutralisieren (Unicode-Grenzen, kein Gateway-Import)", () => {
+  const ym = "2026-12";
+  const kat = (name, extra) => ({ kategorie: name, rang: BERICHT_RANGFOLGE.indexOf(name), ...extra });
+  const np = (name, status, extra = {}) => kat(name, { umfang: "vorschlag", bestandGeprueft: false, geprueft: 12, verletzt: 0, status, aussage: "Vorschlag geprüft", ...extra });
+  const bericht = {
+    ok: true,
+    ym,
+    startwert: 1,
+    massgeblich: { kategorie: "besetzung", status: "offen" },
+    erstesProblem: { kategorie: "besetzung", status: "offen" },
+    zusammenfassung: {
+      eigeneEinteilungen: 12,
+      stellen: { gesamt: 20, voll: 18, offen: 2, bedarfOffen: 0 },
+      konflikte: { gesamt: 2, gelistet: 2, abgeschnitten: false, mitWegen: 0, wegeUnvollstaendig: 0, ursacheUnvollstaendig: 0 },
+    },
+    kategorien: [
+      np("gesetz", "erfuellt"),
+      kat("qualifikation", { stellen: 2, offen: 0, status: "erfuellt" }),
+      kat("besetzung", { stellen: 20, voll: 18, offen: 2, bedarf: 20, fehlt: 2, bedarfOffen: 0, status: "offen" }),
+      np("muss", "erfuellt", { vorgaben: 2 }),
+      np("soll", "erfuellt", { verletzt: 0, vorgaben: 1 }),
+      kat("verteilung", { nachgelagert: true, status: "erfuellt", erfuellt: 1, verletzt: 0, nichtBewertbar: 0, vorgaben: [] }),
+      kat("wunsch", { status: "erfuellt", vorgaben: [] }),
+    ],
+    konflikte: [],
+  };
+  const poolMandant = {
+    ...bestand().mandanten[0],
+    einheiten: [{ id: "pool", name: "pool" }],
+  };
+  const sitzung = { rolle: "leitung", person: "lt", bestand: "raum-a", betrieb: 0 };
+  const stubDispatcher = (text) => ({
+    status: () => ({ bereit: true }),
+    ausfuehren: async () => ({
+      ok: true,
+      modus: "gemini_gateway",
+      ergebnis: {
+        status: "fertig",
+        ergebnis: { text },
+        kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+      },
+    }),
+  });
+
+  it("akzeptiert 'einheit.pool' bei Einheiten-ID 'pool' und erhält den Originaltext", async () => {
+    const text = "Feld einheit.pool: f13.stellen_gesamt: 20, f13.stellen_offen: 2.";
+    const res = await planvorschlagMitDispatcher({
+      sitzung,
+      bericht,
+      varianten: [],
+      rohMandant: poolMandant,
+      freigegeben: true,
+      dispatcher: stubDispatcher(text),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.zusammenfassung).toMatchObject({ verfuegbar: true, text });
+  });
+
+  it("lehnt nacktes 'pool' in Prosa ab (zusammenfassung: null)", async () => {
+    const res = await planvorschlagMitDispatcher({
+      sitzung,
+      bericht,
+      varianten: [],
+      rohMandant: poolMandant,
+      freigegeben: true,
+      dispatcher: stubDispatcher("Bereich pool: f13.stellen_gesamt: 20, f13.stellen_offen: 2."),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.zusammenfassung).toBeNull();
+  });
+
+  it("lehnt 'einheit.pool-secret' und 'äeinheit.pool' ab (Unicode-Wortgrenze, zusammenfassung: null)", async () => {
+    const rBindestrich = await planvorschlagMitDispatcher({
+      sitzung,
+      bericht,
+      varianten: [],
+      rohMandant: poolMandant,
+      freigegeben: true,
+      dispatcher: stubDispatcher("Hinweis einheit.pool-secret: f13.stellen_gesamt: 20, f13.stellen_offen: 2."),
+    });
+    expect(rBindestrich.ok).toBe(true);
+    expect(rBindestrich.zusammenfassung).toBeNull();
+
+    const rUmlaut = await planvorschlagMitDispatcher({
+      sitzung,
+      bericht,
+      varianten: [],
+      rohMandant: poolMandant,
+      freigegeben: true,
+      dispatcher: stubDispatcher("Hinweis äeinheit.pool: f13.stellen_gesamt: 20, f13.stellen_offen: 2."),
+    });
+    expect(rUmlaut.ok).toBe(true);
+    expect(rUmlaut.zusammenfassung).toBeNull();
   });
 });

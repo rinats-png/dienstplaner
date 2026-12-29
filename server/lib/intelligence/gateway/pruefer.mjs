@@ -50,7 +50,7 @@
 
 import { ALIAS_MUSTER, DIENST_ALIAS_MUSTER, ZUSTAENDE, strukturPruefen } from "../schemas.mjs";
 import { FELDNAMEN } from "../felder.mjs";
-import { leckPruefen } from "../leckpruefung.mjs";
+import { leckPruefen, schemaFelderNeutralisieren } from "../leckpruefung.mjs";
 import { fremdtextBereinigen } from "../kapsel.mjs";
 
 export const AUSGABE_GRENZEN = Object.freeze({ text: 4000, bausteine: 100, parameter: 20, parameterWert: 200, bytes: 64 * 1024 });
@@ -218,28 +218,21 @@ const normZeit = (s) => String(s).replace(/^(\d):/, "0$1:");
 const istAlias = (s) => typeof s === "string" && (ALIAS_MUSTER.test(s) || DIENST_ALIAS_MUSTER.test(s));
 const FELDNAMEN_KLEIN = new Set(FELDNAMEN.map((f) => f.toLowerCase()));
 const FELDNAMEN_SET = new Set(FELDNAMEN);
-const SCHEMA_FELD_PUNKT_RE = /^[a-z][a-zA-Z0-9]*\.[a-z][a-zA-Z0-9.]*$/;
-const escapeRegExp = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Neutralisiert ausschließlich gepunktete Schema-Feldnamen (z. B. `einheit.pool`), die SOWOHL in der
  * statischen `FELDNAMEN`-Allowlist als auch konkret als `f.feld` in `paket.fakten` vorkommen,
  * ausschließlich in der Prüfkopie für `leckPruefen` (Original-`ergebnis` bleibt unverändert).
- * Wörter ohne Punkt oder Schlüssel außerhalb der Allowlist/`paket.fakten` bleiben unangetastet.
  */
 function schemaFelderFuerLeckpruefungNeutralisieren(strings, paket) {
   const kandidaten = new Set();
   const fakten = paket && Array.isArray(paket.fakten) ? paket.fakten : [];
   for (const f of fakten) {
     const key = f && typeof f.feld === "string" ? f.feld : "";
-    if (key && SCHEMA_FELD_PUNKT_RE.test(key) && FELDNAMEN_SET.has(key)) {
-      kandidaten.add(key);
-    }
+    if (key && FELDNAMEN_SET.has(key)) kandidaten.add(key);
   }
   if (!kandidaten.size) return strings;
-  const sortiert = [...kandidaten].sort((a, b) => b.length - a.length);
-  const muster = new RegExp(`(?<![A-Za-z0-9_.-])(?:${sortiert.map(escapeRegExp).join("|")})(?![A-Za-z0-9_.-])`, "g");
-  return strings.map((s) => (typeof s === "string" ? s.replace(muster, " ") : s));
+  return strings.map((s) => schemaFelderNeutralisieren(s, kandidaten));
 }
 
 const unsichtbar = (c) => {

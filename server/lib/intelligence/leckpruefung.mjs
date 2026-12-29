@@ -594,3 +594,28 @@ export function bekannteAliasPlatzhalterEntfernen(text, betrieb) {
   }
   return text.replace(ALIAS_PLATZHALTER_MUSTER, (treffer, typ, id) => (ids[typ].has(id) ? " " : treffer));
 }
+
+const SCHEMA_FELD_PUNKT_RE = /^[a-z][a-zA-Z0-9]*\.[a-z][a-zA-Z0-9._]*$/;
+const escapeRegExp = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Neutralisiert ausschließlich gepunktete Schema-Feldnamen (z. B. `einheit.pool`),
+ * die in `erlaubteFelder` enthalten sind, NUR in einer Kopie des Textes (Wörter ohne Punkt
+ * werden nie berührt). Unicode-Wortgrenzen verhindern Teilwort-Treffer inkl. Umlauten.
+ * Bei Nicht-String oder leerer Feldliste wird `text` unverändert zurückgegeben.
+ * @param {string} text
+ * @param {Iterable<string>} erlaubteFelder
+ */
+export function schemaFelderNeutralisieren(text, erlaubteFelder) {
+  if (typeof text !== "string" || !erlaubteFelder) return text;
+  const kandidaten = new Set();
+  for (const eintrag of erlaubteFelder) {
+    if (typeof eintrag === "string" && SCHEMA_FELD_PUNKT_RE.test(eintrag)) {
+      kandidaten.add(eintrag);
+    }
+  }
+  if (!kandidaten.size) return text;
+  const sortiert = [...kandidaten].sort((a, b) => b.length - a.length);
+  const muster = new RegExp(`(?<![\\p{L}\\p{N}_.-])(?:${sortiert.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_.-])`, "gu");
+  return text.replace(muster, " ");
+}
