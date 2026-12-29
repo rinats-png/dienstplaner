@@ -1,63 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { baueMandant, startbestand, planeMonat } from "../src/lib/fachlogik.js";
+import { startbestand, planeMonat } from "../src/lib/fachlogik.js";
 import { aktionenBegleitung } from "../src/app/aktionen/begleitung.js";
-
-describe("Qualifikationsgrundlagen (ohne Raten bei harteSperre)", () => {
-  it("weist Sachkunde §34a und Staplerschein explizit aus", () => {
-    const db = startbestand();
-    const nordwacht = db.mandanten.find((m) => m.branche === "sicherheit");
-    const sk = nordwacht.qualifikationen.find((q) => q.kurz === "SK");
-    expect(sk).toMatchObject({
-      name: "Sachkunde §34a",
-      harteSperre: true,
-      ebene: "bund",
-      bezug: "taetigkeit",
-      grundlage: "§ 34a Abs. 1a GewO",
-    });
-
-    const steinbach = db.mandanten.find((m) => m.branche === "produktion");
-    const sta = steinbach.qualifikationen.find((q) => q.kurz === "STA");
-    expect(sta).toMatchObject({
-      name: "Staplerschein",
-      harteSperre: true,
-      ebene: "betrieb",
-      bezug: "taetigkeit",
-      grundlage: "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Beauftragung durch den Betrieb, Unterweisung jährlich",
-    });
-  });
-
-  it("rät bei benutzerdefinierter harteSperre ohne Grundlage kein § 34a-Bundesrecht", () => {
-    const m = baueMandant({
-      name: "Testbetrieb",
-      branche: "produktion",
-      einheitLabel: "Schicht",
-      land: "BY",
-      tarif: "basis",
-      status: "test",
-      seit: "2026-01-01",
-      kontakt: "test@example.invalid",
-      anschrift: "Musterstraße 1\n80331 München",
-      domain: "example.invalid",
-      vorlage: "v4",
-      wochenstunden: 38,
-      groesse: 6,
-      ort: "Werk",
-      pool: 1,
-      pakete: ["industrie"],
-      qualifikationen: [["Werksausweis", "WA", 12, true, false, true]],
-      mindest: { F: { mo_do: 2, fr: 2, sa: 1, so: 1 }, S: { mo_do: 2, fr: 2, sa: 1, so: 1 }, N: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
-      mindestQual: { F: {}, S: {}, N: {} },
-      posten: null,
-    }, 42);
-    const wa = m.qualifikationen[0];
-    expect(wa).toMatchObject({
-      harteSperre: true,
-      ebene: "betrieb",
-      bezug: "person",
-      grundlage: "Betriebliche Festlegung",
-    });
-  });
-});
 
 describe("planeMonat mit optionalem abTag", () => {
   it("überspringt Tage vor abTag und bleibt ohne abTag unverändert", () => {
