@@ -153,7 +153,7 @@ export function nachrichtBauen(d) {
     "—",
     "Gesendet über das Kontaktformular der Website. Die Person hat die Datenschutzhinweise bestätigt.",
     "CENTRIC speichert diese Anfrage nicht; sie liegt nur in diesem Postfach. Bitte nach Abschluss des Vorgangs löschen,",
-    "soweit keine Aufbewahrungspflicht besteht (Speicher- und Löschregel: docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md).",
+    "soweit keine Aufbewahrungspflicht besteht.",
   ];
   return { betreff, text: zeilen.join("\n") };
 }

@@ -304,7 +304,13 @@ describe("E-10 Kontakt: Prüfung der Eingaben", () => {
     const knapp = { name: "Rina Probe", mail: "rina@example.org", nachricht: "Bitte um eine kurze Vorführung.", einwilligung: true };
     const v = K.pruefen({ ...knapp, anliegen: "vorfuehrung" });
     expect(v.ok).toBe(true);
-    expect(K.nachrichtBauen(v.daten).betreff).toBe("Website: Produktvorführung für Rina Probe");
+    const mail = K.nachrichtBauen(v.daten);
+    expect(mail.betreff).toBe("Website: Produktvorführung für Rina Probe");
+    expect(mail.text).toContain("Bitte nach Abschluss des Vorgangs löschen");
+    expect(mail.text).toContain("soweit keine Aufbewahrungspflicht besteht.");
+    expect(mail.text).not.toContain("DATENSCHUTZ-ENTWURF");
+    expect(mail.text).not.toContain("docs/legal/");
+    expect(mail.text).not.toContain(".md"); // kollision-ok: Dateiendung .md darf in E-Mail-Fußzeile nicht erscheinen
     expect(K.pruefen({ ...knapp, anliegen: "kontakt" }).ok).toBe(true);
     /* je ein Pflichtfeld weg: genau dieses Feld wird gemeldet */
     for (const feld of ["name", "mail", "nachricht", "anliegen"]) {
