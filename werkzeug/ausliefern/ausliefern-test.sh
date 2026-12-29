@@ -757,13 +757,22 @@ if fall "Härtung nur im Trockenlauf des bisherigen Stands mit unbekanntem Namen
   abschluss
 fi
 
-# ---- IMAGE_DIGEST in .env: kein Schlüssel = no-op, doppelt = fail-closed
-if fall "IMAGE_DIGEST fehlt in .env: kein neues Feld, kein Backup (ERFOLG)" echt; then
+# ---- IMAGE_DIGEST in .env: kein Schlüssel = Hinweis + no-op, doppelt = fail-closed
+if fall "IMAGE_DIGEST fehlt in .env: kein neues Feld, kein Backup, Hinweis (ERFOLG)" echt; then
   printf 'CENTRIC_PFEFFER=geheim\n' >"$T/app/.env"; chmod 600 "$T/app/.env"
   env_hash=$(sha256sum "$T/app/.env" | awk '{print $1}')
   ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
   pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
-  pruefe ".env unverändert, kein Backup, kein IMAGE_DIGEST ergänzt" '[[ "$(sha256sum "$T/app/.env" | awk "{print \$1}")" == "$env_hash" ]] && ! grep -q "IMAGE_DIGEST=" "$T/app/.env" && ! ls "$T"/app/.env.vor-imagedigest-* >/dev/null 2>&1'
+  pruefe ".env unverändert, kein Backup, kein IMAGE_DIGEST ergänzt, Hinweis im Protokoll, kein Geheimnis" '[[ "$(sha256sum "$T/app/.env" | awk "{print \$1}")" == "$env_hash" ]] && ! grep -q "IMAGE_DIGEST=" "$T/app/.env" && ! ls "$T"/app/.env.vor-imagedigest-* >/dev/null 2>&1 && grep -q "Hinweis: IMAGE_DIGEST fehlt in .env" "$T"/rel/lauf-*.log && ! grep -rq geheim "$T/rel"'
+  abschluss
+fi
+
+if fall "IMAGE_DIGEST auskommentiert in .env: Hinweis ohne Änderung, kein Backup, kein Geheimnis (ERFOLG)" echt; then
+  printf 'CENTRIC_PFEFFER=geheim\n# IMAGE_DIGEST=sha256:0\n' >"$T/app/.env"; chmod 600 "$T/app/.env"
+  env_hash=$(sha256sum "$T/app/.env" | awk '{print $1}')
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe ".env unverändert, kein Backup, Hinweis auskommentiert im Protokoll, kein Geheimnis" '[[ "$(sha256sum "$T/app/.env" | awk "{print \$1}")" == "$env_hash" ]] && grep -qx "# IMAGE_DIGEST=sha256:0" "$T/app/.env" && ! ls "$T"/app/.env.vor-imagedigest-* >/dev/null 2>&1 && grep -q "Hinweis: IMAGE_DIGEST ist in .env auskommentiert" "$T"/rel/lauf-*.log && ! grep -rq geheim "$T/rel"'
   abschluss
 fi
 
