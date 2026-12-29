@@ -412,6 +412,8 @@ function pruefeEintraege(buf, verzeichnis, g, { sammleAltplanTeile = false } = {
       klein === "content.xml"
       || klein === "styles.xml"
       || klein === "meta-inf/manifest.xml"
+      || klein === "xl/workbook.xml"
+      || klein === "xl/_rels/workbook.xml.rels"
       || klein === "xl/styles.xml"
       || /^xl\/worksheets\/[^/]+\.xml$/.test(klein)
     )) {
@@ -1095,7 +1097,9 @@ function zelle(c, versatz) {
         return { typ: "datum", roh: hatDatumsteil(c.z) ? c.v + versatz : c.v, text: String(c.w ?? "") };
       }
       /* Format nur aus Nullen („00000“, Personalnummern): der angezeigte Text, sonst gingen führende Nullen verloren. */
-      if (/^0{2,}$/.test(String(c.z ?? "")) && Number.isInteger(c.v) && c.v >= 0 && typeof c.w === "string") return c.w;
+      if (/^0{2,}$/.test(String(c.z ?? "")) && Number.isInteger(c.v) && c.v >= 0) {
+        return typeof c.w === "string" && c.w.length > 0 ? c.w : String(c.v).padStart(String(c.z).length, "0");
+      }
       return c.v;
     }
     case "s": return c.v === "" ? null : String(c.v);
@@ -1689,38 +1693,98 @@ function pruefeOdsPaket(p, g, lesegrenze) {
   return { date1904, hiddenSheets, zellFarben };
 }
 
-/** Liest optionale Fill-RGB-/Theme-Hinweise aus `xl/styles.xml` (nur lesend, keine Auswertung). */
+/** Löst XLSX-Blattnamen über `xl/workbook.xml` und `xl/_rels/workbook.xml.rels` auf ihre XML-Pfade auf. */
+function leseXlsxBlattPfade(workbookXml, relsXml) {
+  const pfadJeName = new Map();
+  if (!workbookXml || typeof workbookXml !== "string" || !relsXml || typeof relsXml !== "string") {
+    return pfadJeName;
+  }
+  const zielJeRel = new Map();
+  for (const tag of relsXml.match(TAG_RE) || []) {
+    if (tag.startsWith("</") || tag.startsWith("<?")) continue;
+    const z = xmlTag(tag);
+    const lokal = String(z[0] || "").slice(1).split(":").pop().toLowerCase();
+    if (lokal !== "relationship") continue;
+    if (String(z.targetmode || "").toLowerCase() === "external") continue;
+    const id = z.Id || z.id;
+    const targetRoh = z.Target || z.target;
+    if (!id || !targetRoh) continue;
+    const t = odsXmlUnescape(String(targetRoh)).trim().replace(/\\/g, "/");
+    if (!t || t.includes("://") || t.includes("..") || t.startsWith("//")) continue;
+    const norm = (t.startsWith("/") ? t.slice(1) : (t.toLowerCase().startsWith("xl/") ? t : `xl/${t}`)).toLowerCase();
+    if (/^xl\/worksheets\/[^/]+\.xml$/.test(norm)) zielJeRel.set(String(id), norm);
+  }
+  for (const tag of workbookXml.match(TAG_RE) || []) {
+    if (tag.startsWith("</") || tag.startsWith("<?")) continue;
+    const z = xmlTag(tag);
+    const lokal = String(z[0] || "").slice(1).split(":").pop().toLowerCase();
+    if (lokal !== "sheet") continue;
+    const bName = z.name !== undefined ? odsXmlUnescape(String(z.name)) : "";
+    const relId = z.id || z.Id;
+    if (bName && relId && zielJeRel.has(String(relId))) {
+      pfadJeName.set(bName, zielJeRel.get(String(relId)));
+    }
+  }
+  return pfadJeName;
+}
+
+/* Standard-BIFF8-/ECMA-376-§-18.8.27-Farbpalette (Index 0..63; 64 = System-Vordergrund / unbefüllt). */
+const XLSX_INDEXED_RGB = Object.freeze([
+  "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
+  "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
+  "800000", "008000", "000080", "808000", "800080", "008080", "C0C0C0", "808080",
+  "9999FF", "993366", "FFFFCC", "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF",
+  "000080", "FF00FF", "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF",
+  "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC", "CC99FF", "FFCC99",
+  "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696",
+  "003366", "339966", "003300", "333300", "993300", "993366", "333399", "333333",
+]);
+
+/** Liest optionale Fill-RGB-/Theme-/Indexed-Hinweise aus `xl/styles.xml` (nur lesend, keine Auswertung). */
 function leseXlsxStyleFarben(stylesXml) {
   if (!stylesXml || typeof stylesXml !== "string") return [];
   const fills = [];
-  const fillsBlock = /<fills\b[^>]*>([\s\S]*?)<\/fills>/i.exec(stylesXml);
+  const fillsBlock = /<(?:[A-Za-z0-9_]+:)?fills\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?fills>/i.exec(stylesXml);
   if (fillsBlock) {
-    for (const fm of fillsBlock[1].matchAll(/<fill\b[^>]*>([\s\S]*?)<\/fill>/gi)) {
-      const pf = /<patternFill\b([^>]*?)(?:\/>|>([\s\S]*?)<\/patternFill>)/i.exec(fm[1]);
+    for (const fm of fillsBlock[1].matchAll(/<(?:[A-Za-z0-9_]+:)?fill\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?fill>/gi)) {
+      const pf = /<(?:[A-Za-z0-9_]+:)?patternFill\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?patternFill>)/i.exec(fm[1]);
       if (!pf) { fills.push(null); continue; }
       const ptM = /\bpatternType\s*=\s*["']([^"']+)["']/i.exec(pf[1]);
       const patternType = ptM ? ptM[1] : "none";
       if (patternType === "none") { fills.push(null); continue; }
-      const fgM = /<fgColor\b([^>]*?)\/?\s*>/i.exec(pf[2] || "");
-      if (!fgM) { fills.push({ patternType }); continue; }
-      const rgbM = /\brgb\s*=\s*["']([0-9A-Fa-f]{6,8})["']/i.exec(fgM[1]);
-      const themeM = /\btheme\s*=\s*["'](\d+)["']/i.exec(fgM[1]);
-      const tintM = /\btint\s*=\s*["'](-?\d+(?:\.\d+)?)["']/i.exec(fgM[1]);
+      const fgM = /<(?:[A-Za-z0-9_]+:)?fgColor\b([^>]*?)\/?\s*>/i.exec(pf[2] || "");
+      const bgM = !fgM ? /<(?:[A-Za-z0-9_]+:)?bgColor\b([^>]*?)\/?\s*>/i.exec(pf[2] || "") : null;
+      const farbM = fgM || bgM;
+      if (!farbM) { fills.push({ patternType }); continue; }
+      const rgbM = /\brgb\s*=\s*["']([0-9A-Fa-f]{6,8})["']/i.exec(farbM[1]);
+      const themeM = /\btheme\s*=\s*["'](\d+)["']/i.exec(farbM[1]);
+      const indexedM = /\bindexed\s*=\s*["'](\d+)["']/i.exec(farbM[1]);
+      const tintM = /\btint\s*=\s*["'](-?\d+(?:\.\d+)?)["']/i.exec(farbM[1]);
       const eintrag = { patternType };
       if (rgbM) {
         const rgb = rgbM[1].toUpperCase().slice(-6);
-        if (rgb === "FFFFFF" && !themeM) { fills.push(null); continue; }
+        if (rgb === "FFFFFF" && !themeM && !indexedM) { fills.push(null); continue; }
         eintrag.rgb = rgb;
       }
       if (themeM) eintrag.theme = Number(themeM[1]);
+      if (indexedM) {
+        const idx = Number(indexedM[1]);
+        /* 64 = System-Vordergrund (unbefüllt / automatisch). Standard-Index (0..63) auf RGB abbilden. */
+        if (idx === 64 && !rgbM && !themeM) { fills.push(null); continue; }
+        if (!rgbM && !themeM && idx >= 0 && idx < XLSX_INDEXED_RGB.length) {
+          const mapped = XLSX_INDEXED_RGB[idx];
+          if (mapped === "FFFFFF") { fills.push(null); continue; }
+          eintrag.rgb = mapped;
+        }
+      }
       if (tintM && Number.isFinite(Number(tintM[1]))) eintrag.tint = Number(tintM[1]);
       fills.push(eintrag);
     }
   }
   const xfFarben = [];
-  const xfsBlock = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/i.exec(stylesXml);
+  const xfsBlock = /<(?:[A-Za-z0-9_]+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?cellXfs>/i.exec(stylesXml);
   if (xfsBlock) {
-    for (const xm of xfsBlock[1].matchAll(/<xf\b([^>]*?)(?:\/>|>[\s\S]*?<\/xf>)/gi)) {
+    for (const xm of xfsBlock[1].matchAll(/<(?:[A-Za-z0-9_]+:)?xf\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:[A-Za-z0-9_]+:)?xf>)/gi)) {
       const fillIdM = /\bfillId\s*=\s*["'](\d+)["']/i.exec(xm[1]);
       const fillId = fillIdM ? Number(fillIdM[1]) : -1;
       xfFarben.push(fillId >= 0 && fillId < fills.length ? fills[fillId] : null);
@@ -1892,6 +1956,7 @@ function zeilenRollenErkennen(zeilen) {
   const rollen = [];
   let kopfTokens = null;
   let kopfErkannt = false;
+  let ersteNichtLeereIdx = -1;
   for (let r = 0; r < zeilen.length; r++) {
     const z = zeilen[r];
     const texte = z.map(zellTextAusWert).map((s) => s.trim()).filter(Boolean);
@@ -1908,6 +1973,14 @@ function zeilenRollenErkennen(zeilen) {
     if (!kopfTokens && normTokens.length >= 2) {
       kopfTokens = new Set(normTokens);
       kopfErkannt = true;
+      ersteNichtLeereIdx = r;
+      rollen.push("kopfzeile");
+      continue;
+    }
+    /* Titel-Banner (<= 2 Zellen) direkt vor einer breiteren echten Kopfzeile (>= 4 Zellen):
+       echte Kopfzeile übernimmt kopfTokens, damit wiederholte Kopfzeilen erkannt werden. */
+    if (kopfErkannt && r === ersteNichtLeereIdx + 1 && kopfTokens.size <= 2 && normTokens.length >= 4) {
+      kopfTokens = new Set(normTokens);
       rollen.push("kopfzeile");
       continue;
     }
@@ -2065,9 +2138,17 @@ export function altplanErgebnisBauen({
       return v;
     }));
     const zeilenRollen = zeilenRollenErkennen(zeilen);
+    const { abgedeckt, verbundene } = baueAbgedeckteZellenMap(rb.merges);
     const hatDaten = zeilen.length > 0;
-    const hash = hatDaten
-      ? createHash("sha256").update(JSON.stringify(zeilen)).digest("hex")
+    const hashInput = hatDaten ? { zeilen } : null;
+    if (hashInput && verbundene.length > 0) {
+      hashInput.merges = verbundene.map((v) => v.bereich).sort();
+    }
+    if (hashInput && rb.zellFarben && rb.zellFarben.size > 0) {
+      hashInput.farben = [...rb.zellFarben.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    }
+    const hash = hashInput
+      ? createHash("sha256").update(JSON.stringify(hashInput)).digest("hex")
       : null;
     const duplikatVon = hash && gesehenBlattHashes.has(hash) ? gesehenBlattHashes.get(hash) : null;
     if (hash && !gesehenBlattHashes.has(hash)) gesehenBlattHashes.set(hash, rb.name);
@@ -2105,7 +2186,6 @@ export function altplanErgebnisBauen({
       }));
     }
 
-    const { abgedeckt, verbundene } = baueAbgedeckteZellenMap(rb.merges);
     if (verbundene.length > 0) {
       hinweise.push(hinweis(
         "VERBUNDENE_ZELLEN",
@@ -2118,15 +2198,20 @@ export function altplanErgebnisBauen({
       throw abbruch("ZU_VIELE_ZELLEN", `Die Datei enthält zu viele Zellen (erlaubt sind höchstens ${g.zellen.toLocaleString("de-DE")} Zellen insgesamt).`);
     }
     let nurFarbeZellenAnzahl = 0;
+    let formelOhneErgebnisAnzahl = 0;
     const blattZellFarben = {};
     let blattZellFarbenAnzahl = 0;
     let farbHinweiseAusgelassen = 0;
+    const planbloecke = [];
+    let aktiverBlock = null;
+    let letzteDatenZeile = -1;
 
     /* Zellen in gemeinsames Altplan-Datenmodell überführen. */
     for (let rz = 0; rz < zeilen.length; rz++) {
       const rolle = zeilenRollen[rz];
       const origR1 = origZeilenNummern[rz];
       if (rolle === "wiederholte_kopfzeile" || rolle === "summenzeile" || rolle === "kontrollzeile" || rolle === "fussnote" || rolle === "legende") {
+        aktiverBlock = null;
         ausgelasseneBereiche.push(markiereAusgelassenenBereich({
           grund: rolle,
           beschreibung: `Zeile ${origR1} als ${rolle} von Schichtdaten getrennt.`,
@@ -2135,7 +2220,18 @@ export function altplanErgebnisBauen({
         }));
         continue;
       }
-      if (rolle !== "daten") continue;
+      if (rolle !== "daten") {
+        if (rolle === "kopfzeile" || rolle === "leer") aktiverBlock = null;
+        continue;
+      }
+      if (!aktiverBlock || (letzteDatenZeile > 0 && origR1 - letzteDatenZeile > 1)) {
+        aktiverBlock = { index: planbloecke.length + 1, startZeile: origR1, endZeile: origR1, datenZeilen: 1 };
+        planbloecke.push(aktiverBlock);
+      } else {
+        aktiverBlock.endZeile = origR1;
+        aktiverBlock.datenZeilen += 1;
+      }
+      letzteDatenZeile = origR1;
       for (let cz = 0; cz < spaltenIndices.length; cz++) {
         const origC0 = spaltenIndices[cz];
         const origC1 = origC0 + 1;
@@ -2153,9 +2249,10 @@ export function altplanErgebnisBauen({
         }
         const rohWert = rb.roh[origR1 - 1]?.[origC0];
         const meta = rb.meta?.get(`${origR1 - 1}:${origC0}`) || null;
+        const istFormelOhneWert = Boolean(meta && meta.formelOhneWert);
         const zellFarbe = (zellRef ? rb.zellFarben?.get(zellRef) : undefined) || meta?.stilHinweis || undefined;
-        const istNurFarbe = (leer(rohWert) && typeof rohWert !== "string") && Boolean(zellFarbe);
-        if (leer(rohWert) && typeof rohWert !== "string" && !istNurFarbe) continue;
+        const istNurFarbe = (leer(rohWert) && typeof rohWert !== "string") && !istFormelOhneWert && Boolean(zellFarbe);
+        if (leer(rohWert) && typeof rohWert !== "string" && !istNurFarbe && !istFormelOhneWert) continue;
         gesamtKandidaten += 1;
         if (eintraege.length >= ALTPLAN_EINTRAEGE_MAX) {
           abgeschnitten = true;
@@ -2165,7 +2262,7 @@ export function altplanErgebnisBauen({
           continue;
         }
 
-        const rohText = istNurFarbe ? "" : (typeof rohWert === "string" ? rohWert : zellTextAusWert(rohWert));
+        const rohText = (istNurFarbe || istFormelOhneWert) ? "" : (typeof rohWert === "string" ? rohWert : zellTextAusWert(rohWert));
         const unsicherheitsgruende = [];
         let zustand = "dienst";
         let qStatus = "eindeutig";
@@ -2174,10 +2271,19 @@ export function altplanErgebnisBauen({
         if (klassifikation === "ausgeblendet") {
           zustand = "nicht_sichtbar";
           qStatus = "ausgelassen";
-          if (istNurFarbe) {
+          if (istFormelOhneWert) {
+            formelOhneErgebnisAnzahl += 1;
+            unsicherheitsgruende.push("formel_ergebnis_fehlt");
+          } else if (istNurFarbe) {
             unsicherheitsgruende.push("nur_farbe_ohne_text");
             nurFarbeZellenAnzahl += 1;
           }
+        } else if (istFormelOhneWert) {
+          zustand = "nicht_lesbar";
+          qStatus = "unsicher";
+          zuordnungsgrund = "formel_ergebnis_fehlt";
+          unsicherheitsgruende.push("formel_ergebnis_fehlt");
+          formelOhneErgebnisAnzahl += 1;
         } else if (istNurFarbe) {
           zustand = "nicht_lesbar";
           qStatus = "unklar";
@@ -2217,8 +2323,8 @@ export function altplanErgebnisBauen({
 
         eintraege.push(erstelleZellEintrag({
           zustand,
-          kuerzel: !istNurFarbe && (zustand === "dienst" || zustand === "dienstfrei") ? rohText.trim().slice(0, 64) : undefined,
-          anzeigeText: zustand === "abwesenheit" ? ABWESENHEIT_TEXT : (istNurFarbe ? undefined : rohText),
+          kuerzel: !(istNurFarbe || istFormelOhneWert) && (zustand === "dienst" || zustand === "dienstfrei") ? rohText.trim().slice(0, 64) : undefined,
+          anzeigeText: zustand === "abwesenheit" ? ABWESENHEIT_TEXT : ((istNurFarbe || istFormelOhneWert) ? undefined : rohText),
           formelVorhanden: Boolean(meta && meta.formelVorhanden),
           zahlenformat: meta && meta.zahlenformat ? meta.zahlenformat : undefined,
           stilHinweis: zustand === "abwesenheit" ? undefined : zellFarbe,
@@ -2232,7 +2338,7 @@ export function altplanErgebnisBauen({
             erkannteRolle: rolle,
             zuordnungsgrund,
             status: qStatus,
-            ...(zustand === "abwesenheit" || istNurFarbe ? {} : { originalText: rohText }),
+            ...(zustand === "abwesenheit" || istNurFarbe || istFormelOhneWert ? {} : { originalText: rohText }),
           },
         }));
         verarbeitet += 1;
@@ -2241,6 +2347,15 @@ export function altplanErgebnisBauen({
 
     if (nurFarbeZellenAnzahl > 0) {
       hinweise.push(hinweis("NUR_FARBE_ZELLEN", `Blatt „${rb.name}“ enthält ${nurFarbeZellenAnzahl} farblich markierte Zelle(n) ohne Text; sie wurden als unklar übernommen.`, { blatt: rb.name, anzahl: nurFarbeZellenAnzahl }));
+    }
+    if ((rb.formelZellenAnzahl || 0) > 0) {
+      hinweise.push(hinweis(
+        "FORMELN_NICHT_NEU_BERECHNET",
+        formelOhneErgebnisAnzahl > 0
+          ? `Blatt „${rb.name}“ enthält ${rb.formelZellenAnzahl} Formelzelle(n), davon ${formelOhneErgebnisAnzahl} ohne gespeichertes Ergebnis. Formeln wurden nicht ausgeführt.`
+          : `Blatt „${rb.name}“ enthält ${rb.formelZellenAnzahl} Formelzelle(n). Es wurden nur gespeicherte Ergebnisse gelesen; Formeln wurden nicht ausgeführt.`,
+        { blatt: rb.name, anzahl: rb.formelZellenAnzahl, ohneErgebnis: formelOhneErgebnisAnzahl },
+      ));
     }
     if (farbHinweiseAusgelassen > 0) {
       hinweise.push(hinweis(
@@ -2264,8 +2379,10 @@ export function altplanErgebnisBauen({
       ...(duplikatVon ? { duplikatVon } : {}),
       zeilen,
       zeilenRollen,
+      planbloecke,
       verbundeneZellen: verbundene,
       formelZellenAnzahl: rb.formelZellenAnzahl || 0,
+      ...(formelOhneErgebnisAnzahl > 0 ? { formelOhneErgebnisAnzahl } : {}),
       ...(rb.farbHinweiseAnzahl ? { farbHinweiseAnzahl: rb.farbHinweiseAnzahl } : {}),
       ...(nurFarbeZellenAnzahl ? { nurFarbeZellenAnzahl } : {}),
       ...(blattZellFarbenAnzahl ? { zellFarben: blattZellFarben } : {}),
@@ -2419,6 +2536,9 @@ export function parseAltplanKern({ buffer, name, grenzen } = {}) {
       }
       const versatz = ist1904 ? VERSATZ_1904 : 0;
       const xlsxXfFarben = format === "xlsx" ? leseXlsxStyleFarben(erk.inhalte.get("xl/styles.xml")) : [];
+      const xlsxBlattPfade = format === "xlsx"
+        ? leseXlsxBlattPfade(erk.inhalte.get("xl/workbook.xml"), erk.inhalte.get("xl/_rels/workbook.xml.rels"))
+        : new Map();
 
       namen.forEach((bn, idx) => {
         const ws = wb.Sheets[bn];
@@ -2437,7 +2557,8 @@ export function parseAltplanKern({ buffer, name, grenzen } = {}) {
 
         const zellFarben = new Map();
         if (format === "xlsx") {
-          const sheetXml = erk.inhalte.get(`xl/worksheets/sheet${idx + 1}.xml`);
+          const blattPfad = xlsxBlattPfade.get(bn) || `xl/worksheets/sheet${idx + 1}.xml`;
+          const sheetXml = erk.inhalte.get(blattPfad);
           for (const [k, v] of leseXlsxZellFarben(sheetXml, xlsxXfFarben)) zellFarben.set(k, v);
         } else if (format === "ods" && erk.odsInfo) {
           for (const [k, v] of erk.odsInfo.zellFarben) {
@@ -2456,14 +2577,17 @@ export function parseAltplanKern({ buffer, name, grenzen } = {}) {
             for (let c = 0; c < zr.length; c++) {
               const rawCell = zr[c];
               zeile.push(zelle(rawCell, versatz));
-              if (rawCell && rawCell.t !== "z") {
-                const formelVorhanden = typeof rawCell.f === "string" && rawCell.f.length > 0;
+              const formelVorhanden = Boolean(rawCell && typeof rawCell.f === "string" && rawCell.f.length > 0);
+              if (rawCell && (rawCell.t !== "z" || formelVorhanden)) {
+                const formelOhneWert = formelVorhanden && (
+                  rawCell.t === "z" || rawCell.v === undefined || rawCell.v === null || (rawCell.t === "s" && rawCell.v === "")
+                );
                 const zahlenformat = typeof rawCell.z === "string" && rawCell.z ? rawCell.z : undefined;
                 const stilHinweis = stilAusSheetJsZelle(rawCell);
                 if (formelVorhanden) formelZellenAnzahl += 1;
                 if (stilHinweis && !zellFarben.has(XLSX.utils.encode_cell({ r, c }))) farbHinweiseAnzahl += 1;
-                if (formelVorhanden || zahlenformat || stilHinweis) {
-                  meta.set(`${r}:${c}`, { formelVorhanden, zahlenformat, stilHinweis });
+                if (formelVorhanden || formelOhneWert || zahlenformat || stilHinweis) {
+                  meta.set(`${r}:${c}`, { formelVorhanden, formelOhneWert, zahlenformat, stilHinweis });
                 }
               }
             }
