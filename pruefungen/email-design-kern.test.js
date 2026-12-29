@@ -202,6 +202,17 @@ describe("email-design/layout", () => {
 
     const fallback = sicherRendern(() => { throw new Error("boom"); }, "Nur Klartext");
     expect(fallback).toEqual({ html: null, text: "Nur Klartext", inlineBilder: [] });
+
+    const ohneUrls = baueEmailLayout({
+      typ: "mitarbeiter",
+      ueberschrift: "Sicherheitshinweis",
+      absaetze: ["Kein Link im Klartext."],
+      textFooterOhneUrls: true,
+      logo: null,
+    });
+    expect(ohneUrls.text).not.toMatch(/https?:\/\//i);
+    expect(ohneUrls.text).toContain("—\nCENTRIC Dienstplanung · info@centric-dienstplanung.de");
+    expect(ohneUrls.html).toContain("https://centric-dienstplanung.de/datenschutz.html");
   });
 });
 

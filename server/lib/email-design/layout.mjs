@@ -208,6 +208,7 @@ function baueButtonHtml(aktion) {
  *   hinweis?: string,
  *   interneLoeschNotiz?: string,
  *   gruss?: string,
+ *   textFooterOhneUrls?: boolean,
  *   konfig?: ReturnType<typeof emailKonfig>,
  *   logo?: { cid: string, contentType: string, dateiname: string, daten: Buffer } | null,
  * }} args
@@ -226,6 +227,7 @@ export function baueEmailLayout({
   hinweis = "",
   interneLoeschNotiz = "",
   gruss = "",
+  textFooterOhneUrls = false,
   konfig = emailKonfig(),
   logo = undefined,
 } = {}) {
@@ -404,7 +406,9 @@ export function baueEmailLayout({
   if (sauberNotiz) textZeilen.push(`Interner Löschhinweis: ${sauberNotiz}`, "");
   if (sauberGruss) textZeilen.push(sauberGruss, "");
   textZeilen.push("—", `${k.produktName} · ${k.kontaktMail}`);
-  const fussTextLinks = [websiteUrl, datenschutzUrl, impressumUrl, kontaktUrl].filter(Boolean).join(" | ");
+  const fussTextLinks = textFooterOhneUrls === true
+    ? ""
+    : [websiteUrl, datenschutzUrl, impressumUrl, kontaktUrl].filter(Boolean).join(" | ");
   if (fussTextLinks) textZeilen.push(fussTextLinks);
   if (k.betreiberAngabe) textZeilen.push(k.betreiberAngabe);
   if (k.pflichtAngaben) textZeilen.push(k.pflichtAngaben);
