@@ -129,7 +129,12 @@ export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker
      Rotation (nur die gerechneten Schlüssel, ohne Vermerk: rotationenFuerPlaner) und der Zugehörigkeit; Tageszuordnungen nur in ihrer Form
      (einsatzbereicheFuerPlaner). Ohne sie rechnete der Faden eine
      andere Einheit als die Bereichsansicht. */
-  "einsatzbereiche", "rotationen"]);
+  "einsatzbereiche", "rotationen",
+  /* W11 / 4-BP Parität zu MODUL_ZUSATZFELDER (planer-modulfelder.mjs): Jedes in modulPlananteil() gehashte Feld muss in der Faden-Projektion
+     stehen, sonst weicht r.basis von e.basis ab (auftragStarten Zeile 375 → HTTP 500 pruefung-fehlgeschlagen). Bereitschaft, Pflegequal und
+     Funktionsplan liest die Rechenkette zudem direkt (engine/befunde.mjs, einsatz.mjs, modul-qualscore.mjs). */
+  "pflegeNiveaus", "bereitschaftStufen", "bereitschaft", "funktionsPlan",
+  "touren", "tourenPlan", "lagerbereiche", "wellenPlan", "reviere", "revierPlan", "wechselgruppen", "wechselPlan"]);
 const FELD = new Set(FADEN_FELDER);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /**

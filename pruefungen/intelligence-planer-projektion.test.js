@@ -671,7 +671,12 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       /* Bedarf je Einheit im Planer (engine/planer-einheit.mjs): Die Einheit einer Person am Tag rechnet bereich.mjs aus Tageszuordnung, Rotation
          und Zugehörigkeit. Beide geformt: `einsatzbereiche` nur Einträge „Person|Tag“ → Kennung (FADEN_FORMEN.einsatzbereiche), `rotationen` nur
          die gerechneten Schlüssel je Eintrag, ohne Vermerk und ohne Ziele (FADEN_FORMEN.rotationen, ROTATION_PLANER_FELDER). */
-      "einsatzbereiche", "rotationen"];
+      "einsatzbereiche", "rotationen",
+      /* W11 / 4-BP Parität zu MODUL_ZUSATZFELDER (planer-modulfelder.mjs, PR #959): Jedes in modulPlananteil() gehashte Modulfeld muss an den
+         Faden gehen, sonst bricht r.basis !== e.basis (HTTP 500 pruefung-fehlgeschlagen). Bereitschaft, Pflegequal und Funktionsplan liest die
+         Rechenkette zudem direkt. */
+      "pflegeNiveaus", "bereitschaftStufen", "bereitschaft", "funktionsPlan",
+      "touren", "tourenPlan", "lagerbereiche", "wellenPlan", "reviere", "revierPlan", "wechselgruppen", "wechselPlan"];
     /** Skalare Faden-Felder (Kennung, Branche, Land, Ankertag): keine Struktur, in der ein künftiges Feld stecken kann. */
     const SKALAR = ["id", "branche", "bundesland", "anker"];
     /** Ein künftiges Feld mit Namens-/Freitextanteil. */
@@ -688,9 +693,12 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     const DURCHGEREICHT = Object.freeze([
       /* Durchgereicht ohne Form (Stamm- und Plandaten; Schlüssel-Wert-Tabellen des Plans; sichtEntwuerfe/sichtIstDaten nur als
          Vorhandensein-Wächter, gespeichert nie vorhanden; jedes Feld mit „schichtmodell“ im Namen wie in vorschlagBasis). */
-      "abweichungen", "abweichungen.*", "angeheftet.[]", "aufgaben.[]", "belegung", "belegung.*", "bereichsPlan.[]", "dienstarten.[]",
-      "dienstarten.[].mindest", "dienstarten.[].mindestQual", "einheiten.[]", "funktionsbereiche.[]", "kompetenzen.[]", "objekte.[]", "pakete.[]",
-      "postenPlan.[]", "qualifikationen.[]", "schichtmodelle.[]", "sichtEntwuerfe.[]", "sichtIstDaten.[]", "standorte.[]", "vorgaben.[]",
+      "abweichungen", "abweichungen.*", "angeheftet.[]", "aufgaben.[]", "belegung", "belegung.*", "bereichsPlan.[]",
+      "bereitschaft.[]", "bereitschaftStufen.[]", "dienstarten.[]",
+      "dienstarten.[].mindest", "dienstarten.[].mindestQual", "einheiten.[]", "funktionsPlan.[]", "funktionsbereiche.[]", "kompetenzen.[]",
+      "lagerbereiche.[]", "objekte.[]", "pakete.[]", "pflegeNiveaus.[]",
+      "postenPlan.[]", "qualifikationen.[]", "revierPlan.[]", "reviere.[]", "schichtmodelle.[]", "sichtEntwuerfe.[]", "sichtIstDaten.[]",
+      "standorte.[]", "touren.[]", "tourenPlan.[]", "vorgaben.[]", "wechselPlan.[]", "wechselgruppen.[]", "wellenPlan.[]",
       "zuschlaege.[]", "zyklus", "zyklus.*",
       /* Nur per Ausschlussliste geformt — unbekannte Schlüssel gehen mit: abwesenheiten (PLANER_ABWESENHEIT_OHNE), betriebsmittel
          (BETRIEBSMITTEL_OHNE; Unterstrukturen unverändert), einstellungen (ohne Modulprotokoll, Mitbestimmungsgrundlage als Kennung; sonst
