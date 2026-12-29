@@ -511,6 +511,7 @@ describe("Lokaler Strukturprüfer, Extraktion & Klarnamen-Schwärzung", () => {
 describe("AltplanUploadPanel.jsx (Crystal-UI, Barrierefreiheit & ohne Hex/Versionslabel)", () => {
   it("rendert Lokal-0-€-Hinweis, Formate/Limit, Prüfart, Schwärzungsvorschau, Zuordnungsbestätigung und Verwerfen", () => {
     const html = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: {
         aktiviert: true,
         bereit: true,

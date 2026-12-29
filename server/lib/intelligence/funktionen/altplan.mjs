@@ -260,14 +260,21 @@ function schichtZeitfenster(zl, daById) {
   if (start === null || endeRoh === null || start === endeRoh) return null;
   return { start, ende: endeRoh > start ? endeRoh : endeRoh + 1440 };
 }
-/** Legitime, echt getrennte Mehrfachschichten am selben Tag (z. B. geteilter Dienst 06:00–10:00 + 16:00–20:00): bleiben erhalten. */
+/** Legitime, echt getrennte Mehrfachschichten am selben Tag (z. B. geteilter Dienst 06:00–10:00 + 16:00–20:00): bleiben erhalten.
+ *  Nachtschichten (`nacht === true`), Mitternachtsüberschreitungen (`ende > 1440`) und Überschreitung der ArbZG-Grenze (> 10 h = 600 Min.)
+ *  werden strikt abgelehnt, damit etwa F + N nicht fälschlich als zulässige Mehrfachschicht durchgeht. */
 function istGetrennteMehrfachschicht(gruppe, daById) {
   const fenster = [];
+  let gesamtDauer = 0;
   for (const zl of gruppe) {
+    const da = zl.ziel === "-" ? null : daById.get(String(zl.ziel));
+    if (da && da.nacht === true) return false;
     const f = schichtZeitfenster(zl, daById);
-    if (!f) return false;
+    if (!f || f.ende > 1440) return false;
+    gesamtDauer += f.ende - f.start;
     fenster.push(f);
   }
+  if (gesamtDauer > 600) return false;
   fenster.sort((a, b) => a.start - b.start || a.ende - b.ende);
   for (let i = 1; i < fenster.length; i++) {
     if (!(fenster[i - 1].ende < fenster[i].start)) return false;

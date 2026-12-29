@@ -412,6 +412,7 @@ describe("P31-W06 — pipeline.mjs, sidecar.mjs & werkzeuge.mjs (Sicherheit, PII
 describe("P31-W06 — AltplanUploadPanel.jsx (OCR-Hinweis, Werkzeugmeldungen, Kürzung, Prototyp-/Null-Schutz)", () => {
   it("zeigt ehrlichen OCR-Hinweis, Werkzeugmeldungen, Kürzungshinweise & Warnungscodes ohne Leaks", () => {
     const html = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: {
         aktiviert: true,
         bereit: true,

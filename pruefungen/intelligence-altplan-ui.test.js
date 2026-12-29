@@ -3,7 +3,7 @@
    und Inhalt liegen beim Weg (intelligence-altplan-http.test.js). Hier: Lesen im Browser, Rendern, Rolle, Kennzeichen,
    Client. Die Antwort der Anzeige stammt aus dem echten Handler. Synthetische Daten.
    ========================================================================== */
-import { describe, it, expect, afterEach, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { umgebung, stab } from "./hilfen/auswertung-raum.mjs";
@@ -31,7 +31,12 @@ const zeig = (props) => renderToStaticMarkup(h(AltplanVorschau, props));
 const mandant = { personen: [{ id: "p1", vorname: "Vera", nachname: "Beispiel" }], dienstarten: [{ id: "F", kurz: "F", name: "Frueh" }] };
 const sitz = (rolle = "leitung") => ({ person: { id: "l1", rolle }, mandant });
 
-afterEach(() => { auswertungSchalterSetzen(null); vi.unstubAllGlobals(); delete process.env.CENTRIC_ALTPLAN_VORSCHAU; });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-29T08:00:00Z"));
+});
+
+afterEach(() => { vi.useRealTimers(); auswertungSchalterSetzen(null); vi.unstubAllGlobals(); delete process.env.CENTRIC_ALTPLAN_VORSCHAU; });
 
 describe("Altplan im Browser lesen", () => {
   it("CSV mit Semikolon, Anführungszeichen und Leerzeile: Zeilennummern bleiben", () => {
