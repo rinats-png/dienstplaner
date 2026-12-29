@@ -88,7 +88,7 @@ html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{to
 .c16-einladung-zeile > div > div{text-align:left;}
 .c16-demo-panel{position:relative;isolation:isolate;max-width:430px;margin:14px auto 0;box-sizing:border-box;border:var(--c15-kantenbreite) solid var(--c15-licht);border-radius:var(--v4-r-gross);background-image:linear-gradient(128deg, transparent 30%, var(--c15-streifen) 42%, transparent 52%),var(--c15-glas);box-shadow:var(--c15-kante), var(--c15-tiefe);-webkit-backdrop-filter:var(--c15-filter);backdrop-filter:var(--c15-filter);}
 .c16-demo-panel[open]{max-width:680px;}
-.c16-demo-summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:var(--v4-ziel);padding:10px 16px;box-sizing:border-box;cursor:pointer;color:var(--v4-text);font-family:inherit;border-radius:var(--v4-r-gross);transition:background-color var(--v4-kurz) var(--v4-kurve);}
+.c16-demo-summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:var(--v4-ziel);padding:10px 16px;box-sizing:border-box;cursor:pointer;color:var(--v4-text);font-family:inherit;border-radius:var(--v4-r-gross);}
 .c16-demo-summary::-webkit-details-marker{display:none;}
 .c16-demo-summary:hover{background-color:var(--v4-accent-light);}
 .c16-demo-summary:focus-visible{outline:var(--v4-fokus-breite) solid var(--v4-focus);outline-offset:var(--v4-fokus-abstand);box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
@@ -96,7 +96,7 @@ html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{to
 .c16-demo-summary-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;text-align:left;}
 .c16-demo-summary-titel{font-size:14px;font-weight:600;line-height:1.25;}
 .c16-demo-summary-unter{font-size:12px;color:var(--v4-dim);line-height:1.3;}
-.c16-demo-chevron{display:flex;color:var(--v4-accent);flex-shrink:0;transition:transform var(--v4-kurz) var(--v4-kurve);}
+.c16-demo-chevron{display:flex;color:var(--v4-accent);flex-shrink:0;}
 .c16-demo-panel[open] .c16-demo-chevron{transform:rotate(90deg);}
 .c16-demo-koerper{padding:4px 16px 16px;border-top:1px solid var(--v4-line-soft);}
 .c16-demo-kopf{font-size:16px;font-weight:600;letter-spacing:-.02em;margin:12px 0 4px;}
@@ -115,9 +115,6 @@ html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{to
   .c16-demo-summary{padding:10px 12px;}
   .c16-demo-koerper{padding:4px 12px 14px;}
   .c16-selbst-karte{padding:18px 16px;}
-}
-@media (prefers-reduced-motion: reduce){
-  .c16-demo-summary,.c16-demo-chevron{transition:none !important;}
 }
 @media (forced-colors: active), (prefers-reduced-transparency: reduce){
   .c16-einstieg-karte,.c16-demo-panel,.c16-selbst-karte{background-image:none;background-color:var(--v4-flaeche);-webkit-backdrop-filter:none;backdrop-filter:none;}
@@ -1176,8 +1173,8 @@ function Einstieg() {
               onChange={(e) => { const w = e.target.value.toUpperCase(); setCode(w); if (w.trim()) appVorladen(); }}
               onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
               placeholder="XXXX-XXXX-XXXX"
-              style={{ width: "100%", padding: "12px 14px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
-                border: `1px solid ${fehler && fehlerBereich === "login" ? C.danger : C.steuer}`, fontFamily: "inherit",
+              style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
+                border: `1px solid ${fehler ? C.danger : C.steuer}`, fontFamily: "inherit",
                 letterSpacing: ".06em", fontVariantNumeric: "tabular-nums", boxSizing: "border-box",
                 color: C.text }} />
             {zfNoetig && <ZweifaktorFeld wert={zfCode} setWert={setZfCode} senden={senden} F={C} />}
@@ -1221,7 +1218,7 @@ function Einstieg() {
               <button type="button" onClick={() => { setBetreiber(false); setFehler(null); setFehlerBereich("login"); fokusZurueck("[data-betreiber-ausloeser]"); }}
                 style={{ border: "none", background: "transparent", color: C.accent,
                   fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer",
-                  marginTop: 6, padding: "6px 0", minHeight: 40, display: "block" }}>
+                  marginTop: 6, padding: "8px 0", minHeight: 44, display: "block" }}>
                 Zurück zur Anmeldung</button>)}
 
             {/* SI-P4: zweiter Faktor für den eigenen Zugangscode (Leitung, Planung, Kunde). */}
@@ -1279,7 +1276,7 @@ function Einstieg() {
               <span className="c16-demo-chevron" aria-hidden="true"><Icon n="chevron-rechts" size={18} /></span>
             </summary>
             <div className="c16-demo-koerper">
-              <h2 className="c16-demo-kopf">Beispielbetrieb öffnen</h2>
+              <h2 className="c16-demo-kopf">Oder erst umsehen</h2>
               <p className="c16-demo-einleitung">
                 Fertig eingerichtete Beispielbetriebe zum Durchklicken. Antippen genügt,
                 kein Code nötig — jede Rolle zeigt einen anderen Blickwinkel auf denselben Plan.
@@ -1325,6 +1322,20 @@ function Einstieg() {
                 </section>);
               })}
 
+              <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, marginBottom: 8,
+                cursor: "pointer", fontSize: 13.5, color: C.dim }}>
+                <input type="checkbox" checked={merken}
+                  onChange={(e) => setMerken(e.target.checked)}
+                  style={{ width: 24, height: 24, accentColor: C.accent, cursor: "pointer", flexShrink: 0 }} />
+                Zugang auf diesem Gerät merken
+              </label>
+
+              <button type="button" onClick={(e) => { merkeAusloeser(e); appVorladen(); setDemosOffen(false); setBetreiber(false); setFehler(null); setFehlerBereich("login"); setTimeout(() => { const feld = typeof document !== "undefined" ? document.getElementById("code") : null; if (feld && typeof feld.focus === "function") feld.focus(); }, 0); }} data-code-ausloeser=""
+                style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
+                  fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0", minHeight: 44 }}>
+                Ich habe einen Zugangscode
+              </button>
+
               <p className="c16-demo-hinweis">
                 Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
                 Bitte auch keine echten Personaldaten eingeben.
@@ -1361,7 +1372,7 @@ function Einstieg() {
           <div className="c16-preise-wrap">
             <button type="button" onClick={(e) => { merkeAusloeser(e); setPreise(true); }}
               data-preise-ausloeser="" className="c16-preise-link">
-              Weitere Informationen &amp; Preise <Icon n="pfeil-rechts" size={15} />
+              Was kostet das? <Icon n="pfeil-rechts" size={15} />
             </button>
           </div>)}
 

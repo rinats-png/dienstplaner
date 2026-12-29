@@ -237,9 +237,9 @@ describe("Crystal 1.6 W-C01 — Prioritätsreihenfolge & eingeklappte Demo-Auswa
     const stand = await ladeEinstieg();
     const { html } = await stand.zeichneFertig();
 
-    // 1× h1 „Anmelden“, h2 „Beispielbetrieb öffnen“, h3 für alle 4 Branchengruppen (saubere Hierarchie)
+    // 1× h1 „Anmelden“, h2 „Oder erst umsehen“, h3 für alle 4 Branchengruppen (saubere Hierarchie)
     expect([...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => m[1])).toEqual(["Anmelden"]);
-    expect([...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1])).toEqual(["Beispielbetrieb öffnen"]);
+    expect([...html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1])).toEqual(["Oder erst umsehen"]);
     expect([...html.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/g)].map((m) => m[1])).toEqual([
       "Klinik", "Pflege", "Produktion", "Sicherheitsdienst",
     ]);
@@ -250,7 +250,7 @@ describe("Crystal 1.6 W-C01 — Prioritätsreihenfolge & eingeklappte Demo-Auswa
     const idxEinladung = html.indexOf("Ich habe eine Einladung");
     const idxDemo = html.indexOf('data-demo-panel=""');
     const idxSelbst = html.indexOf('data-selbststart-zu=""');
-    const idxPreise = html.indexOf("Weitere Informationen &amp; Preise");
+    const idxPreise = html.indexOf("Was kostet das?");
 
     expect(idxAnmelden).toBeGreaterThan(-1);
     expect(idxCode).toBeGreaterThan(idxAnmelden);
@@ -287,7 +287,7 @@ describe("Crystal 1.6 W-C01 — Prioritätsreihenfolge & eingeklappte Demo-Auswa
     expect(html).toContain("Ich habe eine Einladung");
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain("Beispielbetriebe werden geladen …");
-    expect(html).toContain("Weitere Informationen &amp; Preise");
+    expect(html).toContain("Was kostet das?");
   });
 
   it("zeigt HTTP-429-Demobremse sichtbar außerhalb des eingeklappten Panels ohne den regulären Login zu verdecken", async () => {
@@ -324,7 +324,7 @@ describe("Crystal 1.6 W-C01 — Prioritätsreihenfolge & eingeklappte Demo-Auswa
     expect(demoSummary.focus).toHaveBeenCalledTimes(1);
 
     // Preise öffnen -> aria-live vorhanden -> Escape schließt und fokussiert [data-preise-ausloeser]
-    const preiseKnopf = findeElemente(stand.zeichne(), (el) => el.type === "button" && textAusKnoten(el).includes("Weitere Informationen & Preise"))[0];
+    const preiseKnopf = findeElemente(stand.zeichne(), (el) => el.type === "button" && textAusKnoten(el).includes("Was kostet das?"))[0];
     expect(preiseKnopf).toBeTruthy();
     preiseKnopf.props.onClick({ currentTarget: null });
     const preiseHtml = stand.ssr(stand.zeichne());
@@ -367,8 +367,8 @@ describe("Crystal 1.6 W-C01 — Glas-System, Guardrails, § 6 & Rollenwechsler",
     expect(stil).toContain("var(--c15-licht)");
     expect(stil).toContain("var(--c15-kante)");
     expect(stil).toContain("var(--c15-tiefe)");
-    expect(stil).toContain("@media (prefers-reduced-motion: reduce)");
     expect(stil).toContain("@media (forced-colors: active), (prefers-reduced-transparency: reduce)");
+    expect(stil).not.toMatch(/transition/i);
     expect(stil).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|color-mix)\s*\(/i);
     expect(stil).not.toMatch(/transition\s*:\s*all\b/i);
     expect(stil).not.toMatch(/transition[^;\n]*backdrop-filter/i);
@@ -396,7 +396,7 @@ describe("Crystal 1.6 W-C01 — Glas-System, Guardrails, § 6 & Rollenwechsler",
       expect(main, anker).toContain(anker);
     }
     expect(main).toContain('fontFamily: "var(--v4-schrift)"');
-    expect(main).toContain("border: `1px solid ${fehler && fehlerBereich === \"login\" ? C.danger : C.steuer}`");
+    expect(main).toContain("border: `1px solid ${fehler ? C.danger : C.steuer}`");
   });
 
   it("anmeldung.jsx bleibt kompakt, barrierefrei und unverändert in der Rollenlogik", () => {

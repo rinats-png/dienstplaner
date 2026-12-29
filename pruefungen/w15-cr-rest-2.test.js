@@ -162,7 +162,7 @@ describe("VISB7-F10-REST: übrige Einstiegs-Fußlinks zentriert wie KontoEinstie
     expect(main).toContain('<div className="c15-hintergrund" style={SEITE}>');
     expect(main).toContain('<main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>');
     expect(main).toContain("Ich habe einen Zugangscode");
-    expect(main).toMatch(/<EinladungEinstieg F=\{C\} onAnmelden=\{zurAnmeldung\} \/>\s*[\s\S]*?<KontoEinstieg[\s\S]*?Betreiberkonsole[\s\S]*?\{fuss\}/);
+    expect(main).toMatch(/<KontoEinstieg[\s\S]*?<EinladungEinstieg F=\{C\} onAnmelden=\{zurAnmeldung\} \/>[\s\S]*?data-demo-panel=""[\s\S]*?data-selbststart-zu=""[\s\S]*?Was kostet das\?[\s\S]*?Betreiberkonsole[\s\S]*?\{fuss\}/);
     expect(lies("src/rechtstexte.jsx")).toContain('<nav aria-label="Rechtliche Hinweise"');
 
     const einlHtml = renderToStaticMarkup(h(EinladungEinstieg, {}));
