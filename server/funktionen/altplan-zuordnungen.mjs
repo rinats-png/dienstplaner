@@ -8,7 +8,7 @@
    Schutzregeln:
    - Aktiv nur bei `CENTRIC_ALTPLAN_VORSCHAU=true` oder `CENTRIC_ALTPLAN_UPLOAD_LOKAL=true`
      (`ALTPLAN_UPLOAD_AN` bleibt fest `false`!).
-   - Nur wirksame Rolle `leitung` oder `planer` (403 für `mitarbeiter`, `betriebsrat`,
+   - Nur wirksame Rolle `leitung` (403 für `planer`, `mitarbeiter`, `betriebsrat`,
      `subplaner`, `betreiber`, `demo`, `nurSicherung`, `intelligence`, `platzhalter`).
    - CSRF-/Herkunftsprüfung (`herkunftErlaubt`) auf jedem `POST`.
    - Fremde `mandantId` in Query oder Body → strikt `403`.
