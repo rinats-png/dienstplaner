@@ -191,8 +191,13 @@ describe("P31-W09: Datenschutz-, Storage- und Consent-Mode-V2-Abgleich", () => {
     for (const dok of [ds, build, inventur]) {
       expect(dok).toContain("Basic Consent Mode V2");
       expect(dok).toContain("googletagmanager.com/gtag/js");
+    }
+    for (const dok of [ds, inventur]) {
       expect(dok).toContain("GOOGLE_ADS_ENABLED=false");
     }
+    // Öffentlicher HTML-Text in website/build.py nennt kein rohes Env-Literal mehr, sichert aber den inaktiven Stand sachlich.
+    expect(build).toMatch(/Derzeit ist kein\s+optionales Tracking und kein Werbe-Cookie aktiv/);
+    expect(build).not.toContain("GOOGLE_ADS_ENABLED=false");
 
     // Caddy-Betriebsprotokoll-Aussage und Hosting-Hinweise sind in datenschutz.md § 3 und build.py § 2 angeglichen
     expect(ds).toContain("drei Dateien zu je 10 MB");

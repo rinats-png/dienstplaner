@@ -2782,8 +2782,8 @@ wird derzeit nicht zugesagt).</p>
 Tracking-, Analyse- oder Werbeskripte und setzt keine Werbe-Cookies. Diese öffentliche
 Marketingwebsite (<code>centric-dienstplanung.de</code>) bindet keine externen Schriften,
 Karten oder Videos ein und verwendet keine allgemeine Reichweitenmessung. Derzeit ist kein
-optionales Tracking und kein Werbe-Cookie aktiv (<code>GOOGLE_ADS_ENABLED=false</code>); daher
-wird beim Seitenaufruf kein Einwilligungsbanner angezeigt.</p>
+optionales Tracking und kein Werbe-Cookie aktiv; daher wird beim Seitenaufruf kein
+Einwilligungsbanner angezeigt.</p>
 <p>Für eine optionale, derzeit deaktivierte Erfolgsmessung von Google-Ads-Anzeigen
 (Google Ads Conversion-Tracking im Basic Consent Mode V2) gilt: Alle vier Signale des
 Consent Mode V2 (<code>ad_storage</code>, <code>ad_user_data</code>,
@@ -2833,15 +2833,15 @@ der IP-Adresse. Diese Daten nutzen wir, um den Zugang
 bereitzustellen und bei Fragen erreichbar zu sein; Rechtsgrundlage ist Artikel 6 Absatz 1
 Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
-<p>Über die Anwendung sind derzeit die öffentliche Test- und Demo-Registrierung sowie der Demozugang freigeschaltet (<code>CENTRIC_PUBLIC_REGISTRATION=true</code>, <code>CENTRIC_DEMO_REGISTRIERUNG=true</code>, <code>CENTRIC_DEMO=true</code>); die kostenpflichtige Selbstbuchung (<code>CENTRIC_SELBSTSTART=false</code>) ist deaktiviert. Testbetriebe aus früherer Zeit können weiterhin gespeichert sein. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
+<p>Über die Anwendung sind derzeit die öffentliche Test- und Demo-Registrierung sowie der Demozugang freigeschaltet; die kostenpflichtige Online-Selbstbuchung ist derzeit deaktiviert. Testbetriebe aus früherer Zeit können weiterhin gespeichert sein. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
 <p>Einen Testbetrieb nutzen Sie bitte ausschließlich mit erfundenen Daten. Echte
 Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
 insbesondere des <a href="sicherheit.html#av">Vertrags zur Auftragsverarbeitung</a>, in die Anwendung. Die Anwendung prüft
 das nicht technisch.</p>
 <p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden (nur Grundtarif).
 Danach keine Anmeldung mehr; Daten bleiben weitere neunzig Tage gespeichert (Vertragsschluss/Rückfrage).
-Ohne Vertrag löscht <code>CENTRIC_AUFRAEUMEN</code> (Vorgabe an); <code>CENTRIC_DATENSCHUTZLAUF</code>
-steht auf „vorschau“ (löscht nichts). Pilotbetriebe: 60 Tage frei (Grundtarif, Pakete,
+Ohne Vertrag ist die automatische Bereinigung für abgelaufene Testbetriebe vorgesehen;
+der erweiterte Datenschutz-Löschlauf befindet sich derzeit im Prüfmodus (er löscht noch keine Daten automatisch). Pilotbetriebe: 60 Tage frei (Grundtarif, Pakete,
 Intelligence; Echtdaten nur nach AVV). Missbrauchsschutz-Prüfwert (12 Monate, vorläufig)
 und Nachfass-Kürzel (30 Tage, vorläufig) werden noch nicht automatisch gelöscht.
 Sicherungskopien folgen dem Sicherungsplan; einzelne Betriebskopien sind ohne feste Frist.</p>
@@ -2883,9 +2883,9 @@ Anmeldeadressen (alte und neue Adresse), um Kontoübernahmen zu erkennen; je Per
 Namen die Rolle, den Status sowie das Ein- und Austrittsdatum als Grundlage der
 Abrechnung; die Liste der selbst angelegten Testbetriebe mit Betriebsname, Branche,
 gegebenenfalls E-Mail-Adresse und der Prüfsumme der IP-Adresse (Abschnitt 5); sowie
-Auszüge aus dem Sicherheitsprotokoll ohne Personenkennung. Die in der Produktion aktive
-Lohnfreigabe durch einzeln benannte Personen (<code>CENTRIC_LOHN_FREIGABE_PERSON=true</code>)
-und weitere optionale Funktionen können zusätzliche Angaben bis zu Namen und Kontaktwegen zeigen.</p>
+Auszüge aus dem Sicherheitsprotokoll ohne Personenkennung. Die aktivierte
+Lohnfreigabe durch einzeln benannte Personen und weitere optionale Funktionen können
+zusätzliche Angaben bis zu Namen und Kontaktwegen zeigen.</p>
 <p>Für den E-Mail-Versand aus der Anwendung ist der E-Mail-Dienst der IONOS SE eingerichtet
 (SMTP). Darüber können versendet werden: Mitteilungen zum Konto — etwa zum Zurücksetzen des Passworts und Hinweise zur
 Kontosicherheit, soweit die jeweilige Funktion eingeschaltet ist — sowie Benachrichtigungen über neue
@@ -3049,8 +3049,8 @@ zwölf monatliche Stände; keine 60-Tage-Zusage. Aufbewahrungspflichten unberüh
 <h2>§ 13 Schlussbestimmungen</h2>
 <p>Deutsches Recht ohne UN-Kaufrecht; Gerichtsstand Sitz des Anbieters (Kaufleute).
 Salvatorische Regelung.</p>
-<p class="klein muster">Hinweis: Diese Bedingungen sind eine Vorlage und vor der Verwendung
-anwaltlich zu prüfen.</p>
+<p class="klein muster">Hinweis: Diese Vertragsbedingungen werden derzeit abschließend
+geprüft und gelten erst mit ausdrücklicher Einbeziehung bei Vertragsschluss.</p>
 </div>''', "sect-titel"))
 
 seiten["barrierefreiheit.html"] = dict(
