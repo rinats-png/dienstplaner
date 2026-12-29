@@ -60,20 +60,50 @@ export function altplanTabelleAusText(text) {
 }
 
 const TAG = /^\s*(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(\d{2}|\d{4})?)\s*$/;
+const KOPF_SUCHE_ZEILEN = 10;
+const PERSON_KOPF_SYNONYME = new Set([
+  "personalnummer", "personalnr", "persnr", "pnr", "manr", "mitarbeiternr", "mitarbeiternummer",
+  "vorname", "vorn", "nachname", "nachn", "familienname", "name",
+  "mitarbeiter", "mitarbeiterin", "person", "beschaeftigte", "beschaeftigter",
+]);
+
+const kopfNorm = (wert) => String(wert || "")
+  .normalize("NFKD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase()
+  .replace(/ß/g, "ss")
+  .replace(/[^a-z0-9]/g, "");
 
 /**
- * Person und Datum einer Fundstelle aus der eigenen Datei — nur zur Anzeige. Es werden ausschließlich die Zellen VOR der
- * ersten Datumsangabe (Person) und die Datumsangabe selbst gezeigt, nie ein Schichtkürzel (es kann eine Abwesenheitsart sein).
+ * Person und Datum einer Fundstelle aus der eigenen Datei — nur zur Anzeige.
+ * Es werden ausschließlich Spalten gezeigt, deren Kopfzeile eindeutig als Personenspalte erkannt wurde
+ * (nie unbekannte/Schicht-/Abwesenheitsspalten und nie `stelle.spalte`). Ohne erkannten Personenkopf: `person: ""`.
  * @param {string[][]} tabelle
  * @param {{ zeile: number, spalte?: number }} stelle  zeile/spalte ab 1, wie in `herkunft` der Antwort
  */
 export function altplanStelle(tabelle, stelle) {
-  const z = tabelle[stelle.zeile - 1] || [];
-  /* Matrix (Spalte je Tag): das Datum steht im Kopf über der Spalte; sonst in der Zeile selbst. */
-  const kopf = stelle.spalte ? tabelle.slice(0, 10).find((k) => TAG.test(k[stelle.spalte - 1] || "")) : null;
-  const ab = (kopf || z).findIndex((c) => TAG.test(c));
-  const person = ab > 0 ? z.slice(0, ab).map((c) => c.trim()).filter(Boolean).join(", ") : "";
-  const datum = kopf ? kopf[stelle.spalte - 1].trim() : ab >= 0 ? (z[ab] || "").trim() : "";
+  const tab = Array.isArray(tabelle) ? tabelle : [];
+  const safe = stelle && typeof stelle === "object" ? stelle : {};
+  const z = Array.isArray(tab[safe.zeile - 1]) ? tab[safe.zeile - 1] : [];
+  const zielIdx = Number.isInteger(safe.spalte) && safe.spalte > 0 ? safe.spalte - 1 : -1;
+  const kopfKandidaten = tab.slice(0, KOPF_SUCHE_ZEILEN);
+  const kopf = kopfKandidaten.find((k) => Array.isArray(k) && k.some((c) => PERSON_KOPF_SYNONYME.has(kopfNorm(c)))) || null;
+  const tagKopf = zielIdx >= 0 ? kopfKandidaten.find((k) => Array.isArray(k) && TAG.test(k[zielIdx] || "")) || null : null;
+  const personenSpalten = kopf
+    ? kopf.reduce((acc, c, idx) => {
+      if (idx !== zielIdx && PERSON_KOPF_SYNONYME.has(kopfNorm(c))) acc.push(idx);
+      return acc;
+    }, [])
+    : [];
+  const person = personenSpalten.length > 0
+    ? personenSpalten.map((idx) => String(z[idx] || "").trim()).filter(Boolean).join(", ")
+    : "";
+  const datumIdx = z.findIndex((c) => TAG.test(c || ""));
+  const datum = tagKopf
+    ? String(tagKopf[zielIdx] || "").trim()
+    : datumIdx >= 0
+      ? String(z[datumIdx] || "").trim()
+      : "";
   return { person, datum };
 }
 

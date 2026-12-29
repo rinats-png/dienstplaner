@@ -197,6 +197,7 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
     await expect(standardDateiUebernommen(GUELTIGE_ID, AKTIVER_STATUS)).rejects.toMatchObject({ status: 403, code: "UPLOAD_AUS" });
 
     const html = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
@@ -248,6 +249,7 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
 describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 1.5", () => {
   it("rendert Freigeben nur bei geprueft (initial gesperrt) und Übernahme bestätigen nur bei freigegeben", () => {
     const htmlGeprueft = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "geprueft", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
@@ -257,6 +259,7 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
     expect(htmlGeprueft).not.toContain("Übernahme bestätigen");
 
     const htmlFreigegeben = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
@@ -265,6 +268,7 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
     expect(htmlFreigegeben).not.toContain('aria-label="Freigeben für die bestätigte Übernahme"');
 
     const htmlInaktiv = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: { aktiviert: false, bereit: true, lokalBereit: true },
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));

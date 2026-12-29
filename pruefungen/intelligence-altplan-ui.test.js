@@ -21,6 +21,7 @@ import {
 import { AltplanVorschau, altplanGruppen, NICHT_ERKANNT } from "../src/komponenten/altplan-vorschau.jsx";
 import { AltplanVergleich, baueSammelkorrekturVorschau } from "../src/komponenten/altplan-vergleich.jsx";
 import { AltplanUploadPanel } from "../src/ansichten/AltplanUploadPanel.jsx";
+import { AltplanUploadKarte } from "../src/komponenten/AltplanUploadKarte.jsx";
 import { altplanVorschau } from "../src/speicher.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -274,6 +275,7 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(uploadHtmlGesperrt).not.toContain("data-altplan-ergebnis");
 
     const uploadHtmlAbgelaufen = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: { aktiviert: true, bereit: true, lokalBereit: true },
       initialErgebnis: {
         id: "AbCdEfGhIjKlMnOpQrSt",
@@ -299,6 +301,84 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
       expect(q, rel).not.toMatch(/transition\s*:/i);
       expect(q, rel).not.toMatch(/[✓✕]/);
       expect(q, rel).not.toMatch(/>\s*→\s*</);
+    }
+  });
+
+  it("REV-938 P1-1: altplanStelle gibt niemals Dienst-/Abwesenheitsspalten vor Datum oder ohne Personenkopf aus", () => {
+    const dienstVorDatum = [["Name", "Dienst", "Datum"], ["Beispiel, Vera", "krank", "01.11.2026"]];
+    expect(altplanStelle(dienstVorDatum, { zeile: 2, spalte: 2 })).toEqual({ person: "Beispiel, Vera", datum: "01.11.2026" });
+    expect(altplanMaskierterAusschnitt(dienstVorDatum, { zeile: 2, spalte: 2 }, { istAbwesenheit: true }).originalText).not.toContain("krank");
+
+    const ohneKopf = [["Burnout", "01.11.2026"]];
+    expect(altplanStelle(ohneKopf, { zeile: 1, spalte: 1 })).toEqual({ person: "", datum: "01.11.2026" });
+    expect(altplanMaskierterAusschnitt(ohneKopf, { zeile: 1, spalte: 1 }).originalText).not.toContain("Burnout");
+
+    const spalteInPerson = [["Name", "01.11.2026"], ["Reha", "F"]];
+    expect(altplanStelle(spalteInPerson, { zeile: 2, spalte: 1 })).toEqual({ person: "", datum: "" });
+  });
+
+  it("REV-938 P1-2: AltplanUploadPanel maskiert sensible Abwesenheits-/Gesundheitsbegriffe kanonisch über bezeichnungen.mjs", () => {
+    const begriffe = ["Grippe", "Burnout", "Reha", "Attest", "Krankheit", "Covid", "Depression", "Mutterschutz", "Elternzeit", "Kur"];
+    const html = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
+      initialStatus: { aktiviert: true, bereit: true, lokalBereit: true },
+      initialErgebnis: {
+        id: "Rev938MaskObj000001",
+        typ: "csv",
+        groesse: 200,
+        zustand: "geprueft",
+        lokaleAuswertung: {
+          plausibel: true,
+          schwaerzung: { ersatzAnzahl: 10, vorschauZeilen: begriffe.map((b) => `[PERSON-1];01.01.2027;${b}`) },
+          plausibilitaet: { fehlerCodes: [], warnungCodes: [] },
+        },
+      },
+    }));
+    expect(html).toContain("Abwesenheit (Art nicht übernommen)");
+    for (const wort of begriffe) {
+      expect(html, wort).not.toMatch(new RegExp(`\\b${wort}\\b`, "i"));
+    }
+  });
+
+  it("REV-938 P1-3 & P2-4: fehlende Rolle sperrt fail-closed; getrennte Ablaufzustände & Generations-Guards vorhanden", () => {
+    const ergebnis = {
+      id: "Rev938RoleObj000001",
+      typ: "csv",
+      groesse: 120,
+      zustand: "geprueft",
+      lokaleAuswertung: {
+        plausibel: true,
+        schwaerzung: { ersatzAnzahl: 0, vorschauZeilen: ["[PERSON-1];01.01.2027;F"] },
+        plausibilitaet: { fehlerCodes: [], warnungCodes: [] },
+      },
+    };
+    const panelOhneRolle = renderToStaticMarkup(h(AltplanUploadPanel, {
+      initialStatus: { aktiviert: true, bereit: true, lokalBereit: true },
+      initialErgebnis: ergebnis,
+    }));
+    expect(panelOhneRolle).not.toContain("data-altplan-ergebnis");
+    expect(panelOhneRolle).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
+
+    const karteOhneRolle = renderToStaticMarkup(h(AltplanUploadKarte, {
+      initialStatus: { aktiviert: true, bereit: true, offeneTore: [] },
+    }));
+    expect(karteOhneRolle).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
+
+    const panelMitAbgelaufenemEntwurf = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
+      initialStatus: { aktiviert: true, bereit: true, lokalBereit: true },
+      initialErgebnis: { ...ergebnis, ablauf: Date.now() - 1000 },
+    }));
+    expect(panelMitAbgelaufenemEntwurf).not.toContain("data-altplan-ergebnis");
+    expect(panelMitAbgelaufenemEntwurf).not.toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
+
+    for (const rel of ["src/ansichten/AltplanUploadPanel.jsx", "src/komponenten/AltplanUploadKarte.jsx"]) {
+      const src = readFileSync(path.join(wurzel, rel), "utf8");
+      expect(src, rel).toContain("genRef.current !== meinGen");
+      expect(src, rel).toContain("statusGenRef.current !== meinStatusGen");
+      expect(src, rel).toContain("uploadAbgelaufen");
+      expect(src, rel).toContain("sitzungAbgelaufen");
+      expect(src, rel).toContain('effektiveRolle === "leitung"');
     }
   });
 });

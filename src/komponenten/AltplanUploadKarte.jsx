@@ -126,16 +126,22 @@ export function AltplanUploadKarte({
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState("");
   const [eintrag, setEintrag] = useState(null);
-  const [abgelaufen, setAbgelaufen] = useState(false);
+  const [sitzungAbgelaufen, setSitzungAbgelaufen] = useState(false);
+  const [uploadAbgelaufen, setUploadAbgelaufen] = useState(false);
 
   const effektiverMandant = (sitz && sitz.mandant && sitz.mandant.id) || mandantId || "";
   const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
   const effektivePerson = (sitz && sitz.person && sitz.person.id) || "";
   const sitzungAktiv = sitzungGueltig !== false && (!sitz || sitz.gueltig !== false);
-  const rolleErlaubt = !effektiveRolle || effektiveRolle === "leitung";
+  const rolleErlaubt = effektiveRolle === "leitung";
   const sitzungsAblaufMs = parseAblaufMs(sitzungsAblauf ?? (sitz && sitz.ablauf));
+  const zugangAbgelaufenJetzt = sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs;
   const zugangsSchluessel = `${effektiverMandant}|${effektivePerson}|${effektiveRolle}|${sitzungAktiv ? "1" : "0"}|${sitzungsAblaufMs || ""}`;
   const letzterZugangRef = useRef(zugangsSchluessel);
+  const zugangRef = useRef(zugangsSchluessel);
+  zugangRef.current = zugangsSchluessel;
+  const genRef = useRef(0);
+  const statusGenRef = useRef(0);
 
   useEffect(() => {
     if (initialStatus !== null) {
@@ -143,13 +149,21 @@ export function AltplanUploadKarte({
       setStatusLaedt(false);
       return undefined;
     }
+    if (!sitzungAktiv || !rolleErlaubt || zugangAbgelaufenJetzt) {
+      setStatus(STANDARD_STATUS);
+      setStatusFehler(false);
+      setStatusLaedt(false);
+      return undefined;
+    }
     let aktiv = true;
+    const meinStatusGen = ++statusGenRef.current;
+    const meinKey = zugangRef.current;
     const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
     setStatusLaedt(true);
     Promise.resolve()
       .then(() => laden())
       .then((daten) => {
-        if (!aktiv) return;
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
         if (daten && typeof daten === "object") {
           setStatus(daten);
           setStatusFehler(false);
@@ -159,31 +173,40 @@ export function AltplanUploadKarte({
         }
       })
       .catch(() => {
-        if (!aktiv) return;
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
         setStatus(STANDARD_STATUS);
         setStatusFehler(true);
       })
       .finally(() => {
-        if (aktiv) setStatusLaedt(false);
+        if (aktiv && statusGenRef.current === meinStatusGen && zugangRef.current === meinKey) setStatusLaedt(false);
       });
     return () => { aktiv = false; };
-  }, [initialStatus, statusLaden]);
+  }, [initialStatus, statusLaden, sitzungAktiv, rolleErlaubt, zugangAbgelaufenJetzt]);
 
   useEffect(() => {
     if (letzterZugangRef.current === zugangsSchluessel) return;
     letzterZugangRef.current = zugangsSchluessel;
+    genRef.current += 1;
+    statusGenRef.current += 1;
     setEintrag(null);
     setFehler("");
-    setAbgelaufen(false);
+    setLaeuft(false);
+    setSitzungAbgelaufen(false);
+    setUploadAbgelaufen(false);
     setStatus(STANDARD_STATUS);
-    if (!sitzungAktiv || !rolleErlaubt) return undefined;
+    if (!sitzungAktiv || !rolleErlaubt || zugangAbgelaufenJetzt) {
+      setStatusLaedt(false);
+      return undefined;
+    }
     let aktiv = true;
+    const meinStatusGen = ++statusGenRef.current;
+    const meinKey = zugangRef.current;
     const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
     setStatusLaedt(true);
     Promise.resolve()
       .then(() => laden())
       .then((daten) => {
-        if (!aktiv) return;
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
         if (daten && typeof daten === "object") {
           setStatus(daten);
           setStatusFehler(false);
@@ -193,46 +216,66 @@ export function AltplanUploadKarte({
         }
       })
       .catch(() => {
-        if (!aktiv) return;
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
         setStatus(STANDARD_STATUS);
         setStatusFehler(true);
       })
       .finally(() => {
-        if (aktiv) setStatusLaedt(false);
+        if (aktiv && statusGenRef.current === meinStatusGen && zugangRef.current === meinKey) setStatusLaedt(false);
       });
     return () => { aktiv = false; };
-  }, [zugangsSchluessel, sitzungAktiv, rolleErlaubt, statusLaden]);
+  }, [zugangsSchluessel, sitzungAktiv, rolleErlaubt, statusLaden, zugangAbgelaufenJetzt]);
+
+  useEffect(() => {
+    if (sitzungsAblaufMs === null) return undefined;
+    const rest = sitzungsAblaufMs - Date.now();
+    const sitzungAblaufSetzen = () => {
+      genRef.current += 1;
+      statusGenRef.current += 1;
+      setSitzungAbgelaufen(true);
+      setEintrag(null);
+      setLaeuft(false);
+      setStatus(STANDARD_STATUS);
+      setFehler("Sitzung abgelaufen — Zugriff gesperrt.");
+    };
+    if (rest <= 0) {
+      sitzungAblaufSetzen();
+      return undefined;
+    }
+    const timer = setTimeout(sitzungAblaufSetzen, Math.min(rest, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [sitzungsAblaufMs]);
 
   const eintragAblaufMs = parseAblaufMs(eintrag && eintrag.ablauf);
   useEffect(() => {
-    const kandidaten = [sitzungsAblaufMs, eintragAblaufMs].filter((x) => x !== null);
-    if (!kandidaten.length) return undefined;
-    const rest = Math.min(...kandidaten) - Date.now();
-    const zuruecksetzen = () => {
-      setAbgelaufen(true);
+    if (eintragAblaufMs === null) return undefined;
+    const rest = eintragAblaufMs - Date.now();
+    const entwurfAblaufSetzen = () => {
+      genRef.current += 1;
+      setUploadAbgelaufen(true);
       setEintrag(null);
-      setStatus(STANDARD_STATUS);
-      setFehler("Sitzung oder Upload-Zeitfenster abgelaufen — Zugriff wird erneut geprüft.");
-      const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
-      Promise.resolve().then(() => laden()).catch(() => {});
+      setLaeuft(false);
+      setFehler("Upload-Zeitfenster abgelaufen — bitte bei Bedarf erneut hochladen.");
     };
     if (rest <= 0) {
-      zuruecksetzen();
+      entwurfAblaufSetzen();
       return undefined;
     }
-    const timer = setTimeout(zuruecksetzen, Math.min(rest, 2_147_483_647));
+    const timer = setTimeout(entwurfAblaufSetzen, Math.min(rest, 2_147_483_647));
     return () => clearTimeout(timer);
-  }, [sitzungsAblaufMs, eintragAblaufMs, statusLaden]);
+  }, [eintragAblaufMs]);
 
-  const zugangAbgelaufen = abgelaufen || (sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs);
+  const zugangAbgelaufen = sitzungAbgelaufen || zugangAbgelaufenJetzt;
+  const eintragAbgelaufen = eintragAblaufMs !== null && Date.now() >= eintragAblaufMs;
   const bereit = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && status && status.bereit === true;
-  const sichtbarerEintrag = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen ? eintrag : null;
+  const sichtbarerEintrag = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !uploadAbgelaufen && !eintragAbgelaufen ? eintrag : null;
   const gesperrt = !bereit || laeuft;
 
   const dateiVerarbeiten = async (datei) => {
     const hochladen = typeof dateiHochladen === "function" ? dateiHochladen : standardDateiHochladen;
     if (!bereit || !datei) return;
     setFehler("");
+    setUploadAbgelaufen(false);
     if (!ERLAUBTE_TYPEN.includes(datei.type)) {
       setFehler("Erlaubt sind ausschließlich PDF-, PNG- und JPEG-Dateien.");
       return;
@@ -241,14 +284,18 @@ export function AltplanUploadKarte({
       setFehler("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
       return;
     }
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     try {
       const erg = await hochladen(datei);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setEintrag(erg && typeof erg === "object" ? erg : null);
     } catch {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler("Das Hochladen ist derzeit nicht möglich.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
@@ -269,16 +316,20 @@ export function AltplanUploadKarte({
 
   const verwerfen = async () => {
     const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
-    if (!eintrag || !eintrag.id || laeuft) return;
+    if (!sichtbarerEintrag || !sichtbarerEintrag.id || laeuft) return;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     try {
-      await abbrechen(eintrag.id);
+      await abbrechen(sichtbarerEintrag.id);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setEintrag(null);
     } catch {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler("Das Verwerfen ist fehlgeschlagen.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 

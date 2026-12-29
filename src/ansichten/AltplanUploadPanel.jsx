@@ -17,6 +17,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { AltplanVergleich } from "../komponenten/altplan-vergleich.jsx";
+import { abwesend, norm } from "../../server/lib/bezeichnungen.mjs";
 import { altplanUploadFreigeben, altplanUploadUebernommen, sitzungsToken, zugangsdaten } from "../speicher.js";
 
 const ERLAUBTE_MIMES = Object.freeze([
@@ -272,9 +273,8 @@ const parseAblaufMs = (wert) => {
 
 const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung, vorschauZeilen, fehlerCodes, warnungCodes, sammelZuordnung, optionen) => {
   if (!auswertung) return { eintraege: [], bereiche: [], uebersprungen: [], vollstaendigkeit: null };
-  const abwesendMuster = /\b(abwesenheit|urlaub|krank|au)\b/i;
   const eintraege = vorschauZeilen.map((zeileText, idx) => {
-    const istAbwesenheit = abwesendMuster.test(zeileText);
+    const istAbwesenheit = abwesend(norm(zeileText));
     const hatFehler = idx === 0 && fehlerCodes.length > 0 && !istAbwesenheit;
     const hatWarnung = !hatFehler && idx === 0 && warnungCodes.length > 0 && !istAbwesenheit;
     const gruppe = istAbwesenheit ? "abwesend" : hatFehler ? "konflikt" : hatWarnung ? "unklar" : "sicher";
@@ -431,7 +431,8 @@ export function AltplanUploadPanel({
   const [zuordnungGeprueft, setZuordnungGeprueft] = useState(false);
   const [bestaetigt, setBestaetigt] = useState(false);
   const [uebernommenHinweis, setUebernommenHinweis] = useState("");
-  const [abgelaufen, setAbgelaufen] = useState(false);
+  const [sitzungAbgelaufen, setSitzungAbgelaufen] = useState(false);
+  const [uploadAbgelaufen, setUploadAbgelaufen] = useState(false);
   const [sammelZuordnung, setSammelZuordnung] = useState({});
   const [markierteZeile, setMarkierteZeile] = useState(null);
 
@@ -439,14 +440,19 @@ export function AltplanUploadPanel({
   const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
   const effektivePerson = (sitz && sitz.person && sitz.person.id) || "";
   const sitzungAktiv = sitzungGueltig !== false && (!sitz || sitz.gueltig !== false);
-  const rolleErlaubt = !effektiveRolle || effektiveRolle === "leitung";
+  const rolleErlaubt = effektiveRolle === "leitung";
   const sitzungsAblaufMs = parseAblaufMs(sitzungsAblauf ?? (sitz && sitz.ablauf));
+  const zugangAbgelaufenJetzt = sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs;
   const zugangsSchluessel = `${effektiverMandant}|${effektivePerson}|${effektiveRolle}|${sitzungAktiv ? "1" : "0"}|${sitzungsAblaufMs || ""}`;
   const letzterZugangRef = useRef(zugangsSchluessel);
+  const zugangRef = useRef(zugangsSchluessel);
+  zugangRef.current = zugangsSchluessel;
+  const genRef = useRef(0);
+  const statusGenRef = useRef(0);
 
   const istDemo = istDemoModus();
   const ladeStatus = async (aktivFlag = () => true) => {
-    if (istDemoModus()) {
+    if (istDemoModus() || !sitzungAktiv || !rolleErlaubt || sitzungAbgelaufen || zugangAbgelaufenJetzt) {
       if (aktivFlag()) {
         setStatus(STANDARD_STATUS);
         setStatusFehler(false);
@@ -454,11 +460,13 @@ export function AltplanUploadPanel({
       }
       return;
     }
+    const meinStatusGen = ++statusGenRef.current;
+    const meinKey = zugangRef.current;
     const fn = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
     setStatusLaedt(true);
     try {
       const daten = await fn();
-      if (!aktivFlag()) return;
+      if (!aktivFlag() || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
       if (istObjekt(daten)) {
         setStatus(daten);
         setStatusFehler(false);
@@ -467,11 +475,11 @@ export function AltplanUploadPanel({
         setStatusFehler(true);
       }
     } catch {
-      if (!aktivFlag()) return;
+      if (!aktivFlag() || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
       setStatus(STANDARD_STATUS);
       setStatusFehler(true);
     } finally {
-      if (aktivFlag()) setStatusLaedt(false);
+      if (aktivFlag() && statusGenRef.current === meinStatusGen && zugangRef.current === meinKey) setStatusLaedt(false);
     }
   };
 
@@ -481,7 +489,7 @@ export function AltplanUploadPanel({
       setStatusLaedt(false);
       return undefined;
     }
-    if (istDemo) {
+    if (istDemo || !sitzungAktiv || !rolleErlaubt || zugangAbgelaufenJetzt) {
       setStatus(STANDARD_STATUS);
       setStatusFehler(false);
       setStatusLaedt(false);
@@ -491,61 +499,90 @@ export function AltplanUploadPanel({
     ladeStatus(() => aktiv);
     return () => { aktiv = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialStatus, statusLaden, istDemo]);
+  }, [initialStatus, statusLaden, istDemo, sitzungAktiv, rolleErlaubt, zugangAbgelaufenJetzt]);
 
   useEffect(() => {
     if (letzterZugangRef.current === zugangsSchluessel) return;
     letzterZugangRef.current = zugangsSchluessel;
+    genRef.current += 1;
+    statusGenRef.current += 1;
     setErgebnis(null);
     setZuordnungGeprueft(false);
     setBestaetigt(false);
     setUebernommenHinweis("");
     setFehler("");
+    setLaeuft(false);
     setSammelZuordnung({});
     setMarkierteZeile(null);
-    setAbgelaufen(false);
+    setSitzungAbgelaufen(false);
+    setUploadAbgelaufen(false);
     setStatus(STANDARD_STATUS);
-    if (sitzungAktiv && rolleErlaubt && !istDemo) {
+    if (sitzungAktiv && rolleErlaubt && !istDemo && !zugangAbgelaufenJetzt) {
       let aktiv = true;
       ladeStatus(() => aktiv);
       return () => { aktiv = false; };
     }
+    setStatusLaedt(false);
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zugangsSchluessel, sitzungAktiv, rolleErlaubt, istDemo]);
+  }, [zugangsSchluessel, sitzungAktiv, rolleErlaubt, istDemo, zugangAbgelaufenJetzt]);
 
-  const ergebnisAblaufMs = parseAblaufMs(ergebnis && ergebnis.ablauf);
   useEffect(() => {
-    const kandidaten = [sitzungsAblaufMs, ergebnisAblaufMs].filter((x) => x !== null);
-    if (!kandidaten.length) return undefined;
-    const naechster = Math.min(...kandidaten);
-    const rest = naechster - Date.now();
-    const zuruecksetzen = () => {
-      setAbgelaufen(true);
+    if (sitzungsAblaufMs === null) return undefined;
+    const rest = sitzungsAblaufMs - Date.now();
+    const sitzungAblaufSetzen = () => {
+      genRef.current += 1;
+      statusGenRef.current += 1;
+      setSitzungAbgelaufen(true);
       setErgebnis(null);
       setZuordnungGeprueft(false);
       setBestaetigt(false);
+      setLaeuft(false);
       setSammelZuordnung({});
       setMarkierteZeile(null);
-      setFehler("Vorschau oder Sitzung abgelaufen — Zugriff wird erneut geprüft.");
-      if (!istDemo) ladeStatus();
+      setStatus(STANDARD_STATUS);
+      setFehler("Sitzung abgelaufen — Zugriff gesperrt.");
     };
     if (rest <= 0) {
-      zuruecksetzen();
+      sitzungAblaufSetzen();
       return undefined;
     }
-    const timer = setTimeout(zuruecksetzen, Math.min(rest, 2_147_483_647));
+    const timer = setTimeout(sitzungAblaufSetzen, Math.min(rest, 2_147_483_647));
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sitzungsAblaufMs, ergebnisAblaufMs, istDemo]);
+  }, [sitzungsAblaufMs]);
 
-  const zugangAbgelaufen = abgelaufen || (sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs);
+  const ergebnisAblaufMs = parseAblaufMs(ergebnis && ergebnis.ablauf);
+  useEffect(() => {
+    if (ergebnisAblaufMs === null) return undefined;
+    const rest = ergebnisAblaufMs - Date.now();
+    const entwurfAblaufSetzen = () => {
+      genRef.current += 1;
+      setUploadAbgelaufen(true);
+      setErgebnis(null);
+      setZuordnungGeprueft(false);
+      setBestaetigt(false);
+      setLaeuft(false);
+      setSammelZuordnung({});
+      setMarkierteZeile(null);
+      setFehler("Entwurf abgelaufen — bitte bei Bedarf eine neue Datei hochladen.");
+    };
+    if (rest <= 0) {
+      entwurfAblaufSetzen();
+      return undefined;
+    }
+    const timer = setTimeout(entwurfAblaufSetzen, Math.min(rest, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [ergebnisAblaufMs]);
+
+  const zugangAbgelaufen = sitzungAbgelaufen || zugangAbgelaufenJetzt;
+  const ergebnisAbgelaufen = ergebnisAblaufMs !== null && Date.now() >= ergebnisAblaufMs;
   const lokalBereit = !istDemo && sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !!(istObjekt(status)
     && status.aktiviert === true
     && status.notschalterAktiv !== true
     && (status.lokalBereit === true || status.bereit === true));
   const gesperrt = !lokalBereit || laeuft;
-  const ergebnisObj = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
+  const ergebnisObj = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !uploadAbgelaufen && !ergebnisAbgelaufen
+    && istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
   const kannFreigeben = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "geprueft" && zuordnungGeprueft && !laeuft;
   const kannUebernommen = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "freigegeben" && !laeuft;
   const auswertung = ergebnisObj && istObjekt(ergebnisObj.lokaleAuswertung) ? ergebnisObj.lokaleAuswertung : null;
@@ -569,6 +606,7 @@ export function AltplanUploadPanel({
     if (!lokalBereit || !datei) return;
     setFehler("");
     setUebernommenHinweis("");
+    setUploadAbgelaufen(false);
     setZuordnungGeprueft(false);
     setBestaetigt(false);
     const mime = mimeFuerDatei(datei);
@@ -582,16 +620,20 @@ export function AltplanUploadPanel({
     }
     const hochladen = typeof dateiHochladen === "function" ? dateiHochladen : standardDateiHochladen;
     const monatOpt = MONAT_MUSTER.test(zielMonat) ? zielMonat : null;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     try {
       const antwort = await hochladen(datei, { monat: monatOpt });
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && typeof antwort.id === "string" && antwort.id) setErgebnis(antwort); else { setErgebnis(null); setFehler("Die Serverantwort ist unvollständig."); }
     } catch (err) {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
         ? err.message.trim()
         : "Das Hochladen ist derzeit nicht möglich.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
@@ -613,52 +655,63 @@ export function AltplanUploadPanel({
   const aufVerwerfen = async () => {
     if (!ergebnisObj || laeuft) return;
     const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     setUebernommenHinweis("");
     try {
       await abbrechen(ergebnisObj.id);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       const verworfeneId = ergebnisObj.id;
       setErgebnis(null);
       setZuordnungGeprueft(false);
       setBestaetigt(false);
       if (typeof onVerworfen === "function") onVerworfen(verworfeneId);
     } catch {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler("Das Verwerfen ist fehlgeschlagen.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
   const aufFreigeben = async () => {
     if (!kannFreigeben || !ergebnisObj) return;
     const fn = typeof dateiFreigeben === "function" ? dateiFreigeben : standardDateiFreigeben;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     setUebernommenHinweis("");
     try {
       const antwort = await fn(ergebnisObj.id, status);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && antwort.id === ergebnisObj.id && antwort.zustand === "freigegeben") {
         setErgebnis((alt) => (alt ? { ...alt, zustand: "freigegeben", ablauf: antwort.ablauf ?? alt.ablauf, grund: antwort.grund ?? null } : alt));
       } else {
         setFehler("Die Freigabe konnte nicht bestätigt werden.");
       }
     } catch (err) {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
         ? err.message.trim()
         : "Die Freigabe ist derzeit nicht möglich.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
   const aufUebernommen = async () => {
     if (!kannUebernommen || !ergebnisObj) return;
     const fn = typeof dateiUebernommen === "function" ? dateiUebernommen : standardDateiUebernommen;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     try {
       const antwort = await fn(ergebnisObj.id, status);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && antwort.id === ergebnisObj.id && antwort.zustand === "verworfen") {
         const uebernommeneId = ergebnisObj.id;
         setErgebnis(null);
@@ -670,11 +723,12 @@ export function AltplanUploadPanel({
         setFehler("Die Übernahme konnte nicht bestätigt werden.");
       }
     } catch (err) {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
         ? err.message.trim()
         : "Die Übernahme konnte nicht bestätigt werden.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
@@ -1041,7 +1095,7 @@ export function AltplanUploadPanel({
                           ? { background: "var(--v4-accent-light)", outline: "2px solid var(--v4-accent)", outlineOffset: "-1px" }
                           : undefined}
                       >
-                        {`${i + 1}: ${zeileText}`}
+                        {`${i + 1}: ${abwesend(norm(zeileText)) ? "Abwesenheit (Art nicht übernommen)" : zeileText}`}
                       </div>
                     ))}
                   </pre>
