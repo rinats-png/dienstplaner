@@ -132,6 +132,7 @@ describe("P1 Track-B Bug #3: Test-Rechnungslauf starten (TEST-*)", () => {
       bereich: "laeufe",
       standardMonat: "2026-12",
     }));
+    expect(demoHtml).toContain("Rechnungslauf planen (Vorschau / Testlauf)");
     expect(demoHtml).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Vorschau \/ Trockenlauf starten<\/button>/);
     expect(demoHtml).toMatch(/<button[^>]*type="button"[^>]*disabled=""[^>]*class="btn btn-primary btn-sm[^"]*"[^>]*>Test-Rechnungslauf starten \(TEST-\*\)<\/button>/);
     expect(demoHtml).toMatch(/<button[^>]*type="button"[^>]*disabled=""[^>]*>Live-Rechnungslauf gesperrt \(LIVE_GESPERRT\)<\/button>/);
@@ -275,6 +276,66 @@ describe("P1 Track-B Bug #3: Test-Rechnungslauf starten (TEST-*)", () => {
     expect(getUrls).toContain("/api/abrechnung/rechnungslauf");
     expect(getUrls).toContain("/api/abrechnung/ausnahmen");
     expect(getUrls).toContain("/api/abrechnung/dokumente");
+  });
+
+  it("zeigt bei Wiederholungslauf mit bereitsErledigt ehrlich 0 neu erstellt statt Dopplung und ignoriert nicht-numerisches erstellt (null/''/false)", async () => {
+    const antworten = [
+      { ok: true, vorgangId: "abr-rerun-01", daten: { ok: true, modus: "test", ausfuehrungsId: "abr-rerun-01", erstellt: 2, bereitsErledigt: 2, fehler: 0 } },
+      { ok: true, vorgangId: "abr-null-01", daten: { ok: true, modus: "test", ausfuehrungsId: "abr-null-01", erstellt: null } },
+      { ok: true, vorgangId: "abr-leer-01", daten: { ok: true, modus: "test", ausfuehrungsId: "abr-leer-01", erstellt: "", fehler: false } },
+      { ok: true, vorgangId: "abr-bool-01", daten: { ok: true, modus: "test", ausfuehrungsId: "abr-bool-01", erstellt: false } },
+    ];
+    let idx = 0;
+    const fetchSpy = vi.fn(async () => ({
+      ok: true,
+      json: async () => antworten[idx++],
+    }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const treiber = erzeugeHooksTreiber();
+    vi.resetModules();
+    vi.doMock("react", () => ({
+      default: treiber.reactMock,
+      ...treiber.reactMock,
+    }));
+    const mod = await import("../src/komponenten/abrechnung/rechnungslauf-archiv-panel.jsx");
+    const Panel = mod.RechnungslaufArchivPanel;
+
+    const props = {
+      demo: false,
+      bereich: "laeufe",
+      standardMonat: "2026-12",
+      initialDaten: { laeufe: [], kundenfehler: [], ausnahmen: [], archiv: [] },
+    };
+
+    const findeBtn = (baum, label) => findeAlleElemente(
+      baum,
+      (el) => el && el.props && textInhalt(el.props.children) === label,
+    )[0];
+
+    let baum = treiber.render(Panel, props);
+
+    // 1. Re-Run: erstellt: 2, bereitsErledigt: 2 -> 0 neu erstellt, 2 bereits erledigt
+    await findeBtn(baum, "Test-Rechnungslauf starten (TEST-*)").props.onClick();
+    baum = treiber.render(Panel, props);
+    expect(textInhalt(baum)).toContain("Test-Rechnungslauf abr-rerun-01 (0 neue TEST-Rechnung(en) erstellt, 2 bereits erledigt, kein Live-Versand).");
+    expect(textInhalt(baum)).not.toContain("2 TEST-Rechnung(en) erstellt");
+
+    // 2. erstellt: null -> kein Coercion zu 0
+    await findeBtn(baum, "Test-Rechnungslauf starten (TEST-*)").props.onClick();
+    baum = treiber.render(Panel, props);
+    expect(textInhalt(baum)).toContain("Test-Rechnungslauf abr-null-01 erstellt (TEST-*, kein Live-Versand).");
+    expect(textInhalt(baum)).not.toContain("0 TEST-Rechnung(en)");
+
+    // 3. erstellt: "" -> kein Coercion zu 0
+    await findeBtn(baum, "Test-Rechnungslauf starten (TEST-*)").props.onClick();
+    baum = treiber.render(Panel, props);
+    expect(textInhalt(baum)).toContain("Test-Rechnungslauf abr-leer-01 erstellt (TEST-*, kein Live-Versand).");
+
+    // 4. erstellt: false -> kein Coercion zu 0
+    await findeBtn(baum, "Test-Rechnungslauf starten (TEST-*)").props.onClick();
+    baum = treiber.render(Panel, props);
+    expect(textInhalt(baum)).toContain("Test-Rechnungslauf abr-bool-01 erstellt (TEST-*, kein Live-Versand).");
   });
 
   it("meldet Serverfehler sauber und gibt den Button danach wieder frei", async () => {

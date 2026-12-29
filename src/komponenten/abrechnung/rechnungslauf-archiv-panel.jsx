@@ -433,11 +433,25 @@ export function RechnungslaufArchivPanel({
       const laufKennung = erg.ausfuehrungsId || erg.lauf?.id || json.vorgangId || "";
       setZweifaktorCode("");
       if (istTestLauf) {
-        const erstellt = Number.isFinite(Number(erg.erstellt)) ? Number(erg.erstellt) : null;
-        const fehlerAnz = Number.isFinite(Number(erg.fehler)) ? Number(erg.fehler) : null;
-        const zusammenfassung = erstellt !== null
-          ? ` (${erstellt} TEST-Rechnung(en) erstellt${fehlerAnz ? `, ${fehlerAnz} Fehler` : ""}, kein Live-Versand)`
-          : " erstellt (TEST-*, kein Live-Versand)";
+        const erstellt = typeof erg.erstellt === "number" && Number.isFinite(erg.erstellt) ? erg.erstellt : null;
+        const bereitsErledigt = typeof erg.bereitsErledigt === "number" && Number.isFinite(erg.bereitsErledigt) && erg.bereitsErledigt > 0
+          ? erg.bereitsErledigt
+          : 0;
+        const fehlerAnz = typeof erg.fehler === "number" && Number.isFinite(erg.fehler) && erg.fehler > 0
+          ? erg.fehler
+          : 0;
+        const fehlerTeil = fehlerAnz ? `, ${fehlerAnz} Fehler` : "";
+        let zusammenfassung;
+        if (erstellt !== null && bereitsErledigt > 0) {
+          const neuErstellt = Math.max(0, erstellt - bereitsErledigt);
+          zusammenfassung = ` (${neuErstellt} neue TEST-Rechnung(en) erstellt, ${bereitsErledigt} bereits erledigt${fehlerTeil}, kein Live-Versand)`;
+        } else if (erstellt !== null) {
+          zusammenfassung = ` (${erstellt} TEST-Rechnung(en) erstellt${fehlerTeil}, kein Live-Versand)`;
+        } else if (bereitsErledigt > 0) {
+          zusammenfassung = ` (${bereitsErledigt} bereits erledigt${fehlerTeil}, kein Live-Versand)`;
+        } else {
+          zusammenfassung = ` erstellt (TEST-*${fehlerTeil}, kein Live-Versand)`;
+        }
         setMeldung(`Test-Rechnungslauf ${laufKennung}${zusammenfassung}.`);
         if (typeof onDatenGeaendert === "function") onDatenGeaendert();
       } else {
@@ -836,7 +850,7 @@ export function RechnungslaufArchivPanel({
         <>
           <section className="c15-abr-bereich" aria-labelledby={`${basisId}-lauf-steuerung`}>
             <h3 id={`${basisId}-lauf-steuerung`} className="c15-abr-titel">
-              Rechnungslauf planen (Trockenlauf / Vorschau)
+              Rechnungslauf planen (Vorschau / Testlauf)
             </h3>
             <form className="c15-abr-form" onSubmit={vorschauStarten}>
               <div className="c15-abr-form-reihe">
