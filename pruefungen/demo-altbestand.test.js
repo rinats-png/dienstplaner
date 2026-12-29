@@ -14,6 +14,7 @@ import {
   Aufruffehler,
   DEMO_KLINIK_ID,
   DEMO_KLINIK_SCHLUESSEL,
+  DEMO_SCHAU_BETRIEBE,
   ERLAUBTE_RAEUME,
   STAPLERSCHEIN_ALT_GRUNDLAGE,
   STAPLERSCHEIN_NEU_GRUNDLAGE,
@@ -210,6 +211,49 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: Plan & Schutzbedingungen", (
     const demoFalse = { ...demoSchauBestand().mandanten[1], demo: false };
     expect(bestandAltbestandPlan("demo-schau", [demoFalse]).ok).toBe(false);
     expect(bestandAltbestandPlan("demo-anderer", []).ok).toBe(false);
+  });
+
+  it("lässt alle 3 DEMO_SCHAU_BETRIEBE mit kontakt: undefined zu und repariert q2 bei Steinbach", () => {
+    const alleDrei = DEMO_SCHAU_BETRIEBE.map((b, idx) => ({
+      id: `m-demo-${idx + 1}`,
+      name: b.name,
+      branche: b.branche,
+      kontakt: undefined,
+      ...(b.branche === "produktion"
+        ? {
+            qualifikationen: [
+              { id: "q2", name: "Staplerschein", kurz: "STA", ebene: "bund", bezug: "taetigkeit", grundlage: STAPLERSCHEIN_ALT_GRUNDLAGE },
+            ],
+          }
+        : {}),
+    }));
+    const plan = bestandAltbestandPlan("demo-schau", alleDrei);
+    expect(plan.ok).toBe(true);
+    expect(plan.gesamt).toBe(1);
+    const sbRepariert = planAnwenden(alleDrei[2], plan.plaene[2].aenderungen);
+    expect(sbRepariert.qualifikationen[0]).toMatchObject({
+      ebene: "betrieb",
+      bezug: "taetigkeit",
+      grundlage: STAPLERSCHEIN_NEU_GRUNDLAGE,
+    });
+  });
+
+  it("lehnt fehlendes kontakt bei unbekanntem name oder abweichender branche fail-closed ab", () => {
+    const unbekannterName = { id: "m-x1", name: "Fremdbetrieb GmbH", branche: "produktion", kontakt: undefined };
+    expect(bestandAltbestandPlan("demo-schau", [unbekannterName]).ok).toBe(false);
+
+    const falscheBranche = { id: "m-x2", name: "Steinbach Fertigung GmbH", branche: "klinik", kontakt: undefined };
+    expect(bestandAltbestandPlan("demo-schau", [falscheBranche]).ok).toBe(false);
+  });
+
+  it("lehnt passendes name+branche bei fremdem kontakt weiter fail-closed ab", () => {
+    const fremdKontakt = {
+      id: "m-x3",
+      name: "Steinbach Fertigung GmbH",
+      branche: "produktion",
+      kontakt: "chef@echtkunde.de",
+    };
+    expect(bestandAltbestandPlan("demo-schau", [fremdKontakt]).ok).toBe(false);
   });
 
   it("überspringt Einträge bei nicht erfüllter Vorbedingung (kein Überschreiben manueller Änderungen)", () => {

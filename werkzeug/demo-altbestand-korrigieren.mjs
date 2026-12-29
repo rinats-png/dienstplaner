@@ -46,6 +46,11 @@ export const DEMO_SCHAU_KONTAKTE = Object.freeze(new Set([
   "leitung@lindenhof.de",
   "personal@steinbach.de",
 ]));
+export const DEMO_SCHAU_BETRIEBE = Object.freeze([
+  Object.freeze({ name: "Nordwacht Sicherheitsdienste GmbH", branche: "sicherheit" }),
+  Object.freeze({ name: "Seniorenzentrum Lindenhof", branche: "pflege" }),
+  Object.freeze({ name: "Steinbach Fertigung GmbH", branche: "produktion" }),
+]);
 export const DEMO_KLINIK_ID = "m-demo-klinik";
 export const DEMO_KLINIK_SCHLUESSEL = "pk-pf-03|2026-12-26";
 export const STAPLERSCHEIN_ALT_GRUNDLAGE = "§ 34a Abs. 1a GewO";
@@ -63,8 +68,12 @@ export function istErlaubterDemoMandant(raum, mandant) {
   if (mandant.demo === false || mandant.istDemo === false) return false;
   if (raum === "demo-klinik") return mandant.id === DEMO_KLINIK_ID;
   if (mandant.id === DEMO_KLINIK_ID) return false;
-  const kontakt = typeof mandant.kontakt === "string" ? mandant.kontakt.trim().toLowerCase() : "";
-  return DEMO_SCHAU_KONTAKTE.has(kontakt);
+  if (typeof mandant.kontakt === "string" && mandant.kontakt.trim().length > 0) {
+    return DEMO_SCHAU_KONTAKTE.has(mandant.kontakt.trim().toLowerCase());
+  }
+  return typeof mandant.name === "string"
+    && typeof mandant.branche === "string"
+    && DEMO_SCHAU_BETRIEBE.some((b) => b.name === mandant.name.trim() && b.branche === mandant.branche.trim());
 }
 
 /**
