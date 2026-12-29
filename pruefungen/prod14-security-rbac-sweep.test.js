@@ -192,7 +192,8 @@ async function betreiberMit2faAnlegen({ bestand = null, name = "Betreiber Prod14
   }, 3600_000);
   let eigSchritt = ZF.schrittZu(Date.now()) - 2; // zeit-ok: monoton steigende Schritte innerhalb des +/-1 TOTP-Fensters
   const frischerCode = () => {
-    eigSchritt += 1;
+    const minSchritt = ZF.schrittZu(Date.now()) - 1; // zeit-ok: verhindert 401-Randfehler bei 30s-Taktwechsel
+    eigSchritt = Math.max(eigSchritt + 1, minSchritt);
     return ZF.hotp(geheim, eigSchritt);
   };
   return { token: sitz.token, sitzung: sitz.sitzung || { bestand, name, rolle: "betreiber", konto: kontoKey, zweifaktor: true, seit: Date.now(), ...(supportKennung ? { supportKennung } : {}) }, kontoKey, geheim, frischerCode }; // zeit-ok: Sitzungsfrische für Direktaufrufe
