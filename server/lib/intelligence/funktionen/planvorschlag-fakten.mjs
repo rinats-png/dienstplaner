@@ -27,8 +27,11 @@ import { bestandFuerRolle } from "../../rechte.mjs";
 import { PLANERTEXT_AN, vorschlagText, variantenVergleichText } from "../../planer-erklaerung.mjs";
 import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
 import { dim_ } from "../../regelwerk.mjs";
+import { FELDNAMEN } from "../felder.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
-import { sperrlisteBilden, leckPruefen, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
+import { sperrlisteBilden, leckPruefen, textPruefen, bekannteAliasPlatzhalterEntfernen, schemaFelderNeutralisieren } from "../leckpruefung.mjs";
+
+const FELDNAMEN_SET = new Set(FELDNAMEN);
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 const tief = (o) => {
@@ -755,7 +758,8 @@ export async function planvorschlagMitDispatcher(o) {
     if (!ausgabeZahlenInMenge({ text: pruefText }, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteMonate: [ym], erlaubteZeiten })) {
       return basis;
     }
-    if (!textPruefen(pruefText, sperrliste).ok) {
+    const f13SchemaFelder = (funktionEintrag("F13")?.felder || []).filter((f) => typeof f === "string" && FELDNAMEN_SET.has(f));
+    if (!textPruefen(schemaFelderNeutralisieren(pruefText, f13SchemaFelder), sperrliste).ok) {
       return basis;
     }
     return {
