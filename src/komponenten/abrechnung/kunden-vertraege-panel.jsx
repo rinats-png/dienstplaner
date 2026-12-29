@@ -884,12 +884,13 @@ export function KundenVertraegePanel({
                                         setFehler(null);
                                         setMeldung(null);
                                         try {
+                                          const kopfPost = { ...sitzungsKopf(headersRef.current) };
+                                          if (!Object.keys(kopfPost).some((k) => k.toLowerCase() === "content-type")) {
+                                            kopfPost["Content-Type"] = "application/json";
+                                          }
                                           const res = await fetch(`${effApiBase}/angebote`, {
                                             method: "POST",
-                                            headers: {
-                                              ...sitzungsKopf(headersRef.current),
-                                              "Content-Type": "application/json",
-                                            },
+                                            headers: kopfPost,
                                             credentials: "same-origin",
                                             body: JSON.stringify({
                                               aktion: "uebernehmen",
