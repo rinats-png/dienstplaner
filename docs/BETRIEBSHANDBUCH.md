@@ -2121,3 +2121,17 @@ Ungültige Zahlenwerte oder fehlende Entwicklungsreserve bei gesetztem Guthaben 
 ### 14.4 Datenminimierung und differenzierte Aufbewahrung
 
 Das Kosten-Monitoring verarbeitet ausschließlich nicht-personenbezogene Metadaten (Mandantenkennung, Tarifklasse, Modellkennung, Funktionskategorie, Token-/Credit-Zähler, Kosten in Mikroeuro/Euro, Zeitraum). Es werden keine Prompts, Modell-Antworten, Mitarbeiternamen, Schichtdaten oder Gesundheitsangaben gespeichert. Differenzierte Aufbewahrung: **10 Jahre** für aggregierte, kaufmännische Monats-/Rechnungsauswertungen (HGB/AO-Orientierung, rechtliche Bestätigung durch Betreiber/Steuerberatung) und **36 Monate** für detaillierte rohe Aufruf-Metadaten (Einzelereignisse für Wirtschaftlichkeits- und Google-Abgleich). Details siehe `docs/acc45/WP-I18-LOESCHKONZEPT.md`.
+
+### 14.5 Optionale E-Mail-Design-Konfiguration (`server/lib/email-design/konfig.mjs`)
+
+Alle sieben Variablen sind rein optionale Konfigurationswerte (`klasse: "konfiguration"` in `docs/acc45/RELEASE-SCHALTER.json`, auskommentiert in `.env.example`, gelistet in `deploy/haertung-soll.json`). Es sind keine Gesellschafts-, Register- oder Steuerdaten im Quelltext hinterlegt; `betreiberAngabe` und `pflichtAngaben` bleiben `null`, solange sie nicht ausdrücklich über die Server-`.env` gesetzt werden.
+
+| Variable | Wirkung | Vorgabe | In `.env.example` |
+|---|---|---|---|
+| `CENTRIC_WEBSITE_URL` | Basis-URL der Website für Links in E-Mail-Vorlagen (nur `http:`/`https:` ohne Zugangsdaten) | `https://centric-dienstplanung.de` | ja (auskommentiert) |
+| `CENTRIC_KONTAKT_MAIL` | Kontaktadresse in E-Mail-Vorlagen (höchstens 254 Zeichen) | `info@centric-dienstplanung.de` | ja (auskommentiert) |
+| `CENTRIC_DATENSCHUTZ_URL` | Datenschutz-Link in der E-Mail-Fußzeile (nur `http:`/`https:`) | `<CENTRIC_WEBSITE_URL>/datenschutz.html` | ja (auskommentiert) |
+| `CENTRIC_IMPRESSUM_URL` | Impressum-Link in der E-Mail-Fußzeile (nur `http:`/`https:`) | `<CENTRIC_WEBSITE_URL>/impressum.html` | ja (auskommentiert) |
+| `CENTRIC_KONTAKT_URL` | Kontakt-Link in der E-Mail-Fußzeile (nur `http:`/`https:`) | `<CENTRIC_WEBSITE_URL>/kontakt.html` | ja (auskommentiert) |
+| `CENTRIC_EMAIL_BETREIBER_ANGABE` | optionale Betreiberangabe für die E-Mail-Fußzeile (höchstens 300 Zeichen; keine erfundenen Gesellschaftsdaten im Code) | leer (`null`) | ja (auskommentiert) |
+| `CENTRIC_EMAIL_PFLICHTANGABEN` | optionale gesetzliche Pflichtangaben für die E-Mail-Fußzeile (höchstens 600 Zeichen; keine erfundenen Register-/Steuerdaten im Code) | leer (`null`) | ja (auskommentiert) |

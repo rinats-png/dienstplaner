@@ -22,7 +22,7 @@
 
 import net from "node:net";
 import tls from "node:tls";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const VORGABE_FRIST_MS = 15_000;
 const NAMEN = ["CENTRIC_SMTP_HOST", "CENTRIC_SMTP_BENUTZER", "CENTRIC_SMTP_PASSWORT", "CENTRIC_SMTP_ABSENDER"];
@@ -146,6 +146,176 @@ export function kodiereQp(text) {
 /** Dot-Stuffing (RFC 5321 4.5.2): Zeilen mit führendem Punkt verdoppeln. */
 export const punktPolsterung = (daten) => daten.replace(/(^|\r\n)\./g, "$1..");
 
+/** MIME-Allowlists (fail-closed: nie HTML, SVG oder ausführbare Typen als Anhang/Inline-Bild). */
+export const INLINE_MIME_ALLOWLIST = Object.freeze(new Set(["image/png"]));
+export const ANHANG_MIME_ALLOWLIST = Object.freeze(new Set([
+  "application/pdf",
+  "application/xml",
+  "text/xml",
+  "text/calendar",
+  "image/png",
+  "text/plain",
+]));
+export const ANHANG_MAX_BYTES = 10 * 1024 * 1024;
+export const INLINE_BILD_MAX_BYTES = 256 * 1024;
+export const ANHANG_GESAMT_MAX_BYTES = 15 * 1024 * 1024;
+const PNG_SIGNATUR = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const CID_RE = /^[A-Za-z0-9._-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
+const BASE64_STRENG_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+const headerFrei = (w) => typeof w === "string" && !/[\r\n\0]/.test(w);
+
+function hatVerbotenesDateinamenZeichen(s) {
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f || s[i] === "/" || s[i] === "\\" || s[i] === '"' || s[i] === ";") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Base64 mit RFC-2045-Zeilenumbruch nach spätestens 76 Zeichen (CRLF). */
+export function base64Umbruch76(daten) {
+  const roh = Buffer.from(daten).toString("base64");
+  const zeilen = [];
+  for (let i = 0; i < roh.length; i += 76) zeilen.push(roh.slice(i, i + 76));
+  return zeilen.join("\r\n");
+}
+
+function dateinamePruefen(roh, art) {
+  if (typeof roh !== "string" || !roh.trim() || hatVerbotenesDateinamenZeichen(roh)) {
+    throw new SmtpFehler(`${art}-Dateiname ist ungültig.`, "dauerhaft");
+  }
+  const sauber = roh.trim();
+  if (sauber.length > 120 || sauber.includes("..")) {
+    throw new SmtpFehler(`${art}-Dateiname ist ungültig oder zu lang.`, "dauerhaft");
+  }
+  return sauber;
+}
+
+function dateinameParameter(name) {
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\;]/g, "_");
+  if (ascii === name) return `filename="${ascii}"`;
+  return `filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+function mimeTypPruefen(roh, allowlist, art) {
+  if (typeof roh !== "string" || !headerFrei(roh)) {
+    throw new SmtpFehler(`${art}-Content-Type enthält unzulässige Steuerzeichen.`, "dauerhaft");
+  }
+  const norm = roh.trim().toLowerCase();
+  if (!allowlist.has(norm)) {
+    throw new SmtpFehler(`${art}-Content-Type ist nicht erlaubt (${norm || "leer"}).`, "dauerhaft");
+  }
+  return norm;
+}
+
+function cidPruefen(roh) {
+  if (typeof roh !== "string" || !headerFrei(roh) || roh.length > 200 || !CID_RE.test(roh.trim())) {
+    throw new SmtpFehler("Inline-Bild-CID ist ungültig.", "dauerhaft");
+  }
+  return roh.trim();
+}
+
+function zuBuffer(eintrag, art, maxBytes = ANHANG_MAX_BYTES) {
+  const quelle = eintrag.daten !== undefined ? eintrag.daten : eintrag.inhalt;
+  let buf;
+  if (Buffer.isBuffer(quelle)) {
+    buf = quelle;
+  } else if (quelle instanceof Uint8Array) {
+    buf = Buffer.from(quelle);
+  } else if (typeof eintrag.inhaltBase64 === "string") {
+    const b64 = eintrag.inhaltBase64.replace(/\s+/g, "");
+    if (!b64 || b64.length % 4 !== 0 || !BASE64_STRENG_RE.test(b64)) {
+      throw new SmtpFehler(`${art}-Base64-Inhalt ist ungültig.`, "dauerhaft");
+    }
+    buf = Buffer.from(b64, "base64");
+  } else {
+    throw new SmtpFehler(`${art}-Daten fehlen oder sind ungültig.`, "dauerhaft");
+  }
+  if (buf.length < 1 || buf.length > maxBytes) {
+    throw new SmtpFehler(`${art}-Größe außerhalb des zulässigen Rahmens.`, "dauerhaft");
+  }
+  return buf;
+}
+
+function erzeugeBoundary(praefix, bezug) {
+  for (let i = 0; i < 16; i += 1) {
+    const b = `centric-${praefix}-${randomBytes(12).toString("hex")}`;
+    if (!/[\r\n\0]/.test(b) && !bezug.includes(b)) return b;
+  }
+  throw new SmtpFehler("Keine kollisionsfreie MIME-Boundary erzeugbar.", "temporaer");
+}
+
+function formatAdresseKopf(roh, fehlerLabel) {
+  if (!headerFrei(roh)) throw new SmtpFehler(`${fehlerLabel} enthält unzulässige Steuerzeichen.`, "dauerhaft");
+  const zerlegt = zerlegeAbsender(roh.trim());
+  if (!zerlegt) throw new SmtpFehler(`${fehlerLabel} ungültig.`, fehlerLabel === "Absenderadresse" ? "konfiguration" : "dauerhaft",
+    fehlerLabel === "Absenderadresse" ? "absender" : undefined);
+  const sonder = /^[\x20-\x7e]*$/.test(zerlegt.name) && /[^A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]/.test(zerlegt.name);
+  const anzeige = sonder ? `"${zerlegt.name}"` : kodiereKopfzeile(zerlegt.name);
+  const kopfWert = zerlegt.name ? `${anzeige} <${zerlegt.adresse}>` : zerlegt.adresse;
+  if (!headerFrei(kopfWert.replace(/\r\n /g, " "))) {
+    throw new SmtpFehler(`${fehlerLabel} enthält unzulässige Steuerzeichen.`, "dauerhaft");
+  }
+  return { ...zerlegt, kopfWert };
+}
+
+/**
+ * Validiert optionale Mail-Erweiterungen (einzige Quelle für SMTP und Resend).
+ * Wirft bei Header-Injection oder verbotenem MIME-Typ eine SmtpFehler (dauerhaft).
+ * @param {{ replyTo?: string, inlineBilder?: any[], anhaenge?: any[] }} [opt]
+ */
+export function validiereMailErweiterungen(opt = {}) {
+  const o = opt && typeof opt === "object" ? opt : {};
+  const replyTo = o.replyTo !== undefined && o.replyTo !== null && String(o.replyTo).trim() !== ""
+    ? formatAdresseKopf(String(o.replyTo), "Reply-To-Adresse")
+    : null;
+  const inlineBilder = [];
+  let gesamtBytes = 0;
+  if (o.inlineBilder !== undefined && o.inlineBilder !== null) {
+    if (!Array.isArray(o.inlineBilder)) throw new SmtpFehler("inlineBilder muss eine Liste sein.", "dauerhaft");
+    if (o.inlineBilder.length > 8) throw new SmtpFehler("Zu viele Inline-Bilder.", "dauerhaft");
+    const cids = new Set();
+    for (const eintrag of o.inlineBilder) {
+      if (!eintrag || typeof eintrag !== "object") throw new SmtpFehler("Inline-Bild-Eintrag ist ungültig.", "dauerhaft");
+      const cid = cidPruefen(eintrag.cid);
+      const cidSchluessel = cid.toLowerCase();
+      if (cids.has(cidSchluessel)) throw new SmtpFehler("Doppelte Content-ID in inlineBilder.", "dauerhaft");
+      cids.add(cidSchluessel);
+      const contentType = mimeTypPruefen(eintrag.contentType, INLINE_MIME_ALLOWLIST, "Inline-Bild");
+      const dateiname = dateinamePruefen(eintrag.dateiname, "Inline-Bild");
+      const daten = zuBuffer(eintrag, "Inline-Bild", INLINE_BILD_MAX_BYTES);
+      if (daten.length < 24 || !daten.subarray(0, 8).equals(PNG_SIGNATUR)) {
+        throw new SmtpFehler("Inline-Bild enthält keine gültige PNG-Signatur.", "dauerhaft");
+      }
+      gesamtBytes += daten.length;
+      if (gesamtBytes > ANHANG_GESAMT_MAX_BYTES) {
+        throw new SmtpFehler("Gesamtgröße aller Inline-Bilder und Anhänge überschreitet 15 MB.", "dauerhaft");
+      }
+      inlineBilder.push({ cid, contentType, dateiname, daten });
+    }
+  }
+  const anhaenge = [];
+  if (o.anhaenge !== undefined && o.anhaenge !== null) {
+    if (!Array.isArray(o.anhaenge)) throw new SmtpFehler("anhaenge muss eine Liste sein.", "dauerhaft");
+    if (o.anhaenge.length > 10) throw new SmtpFehler("Zu viele Dateianhänge.", "dauerhaft");
+    for (const eintrag of o.anhaenge) {
+      if (!eintrag || typeof eintrag !== "object") throw new SmtpFehler("Anhang-Eintrag ist ungültig.", "dauerhaft");
+      const contentType = mimeTypPruefen(eintrag.contentType, ANHANG_MIME_ALLOWLIST, "Anhang");
+      const dateiname = dateinamePruefen(eintrag.dateiname, "Anhang");
+      const daten = zuBuffer(eintrag, "Anhang", ANHANG_MAX_BYTES);
+      gesamtBytes += daten.length;
+      if (gesamtBytes > ANHANG_GESAMT_MAX_BYTES) {
+        throw new SmtpFehler("Gesamtgröße aller Inline-Bilder und Anhänge überschreitet 15 MB.", "dauerhaft");
+      }
+      anhaenge.push({ contentType, dateiname, daten });
+    }
+  }
+  return { replyTo, inlineBilder, anhaenge };
+}
+
 /** Deterministische, RFC-5322-gültige Message-ID-Kennung aus opt.idempotenz (SHA-256 hex, ohne Rohwert). */
 function messageIdAusIdempotenz(idempotenz) {
   if (typeof idempotenz !== "string") return undefined;
@@ -154,31 +324,172 @@ function messageIdAusIdempotenz(idempotenz) {
   return createHash("sha256").update(`centric-smtp-message-id:${schluessel}`).digest("hex");
 }
 
+/** Opaker SHA-256-Hash für X-Idempotency-Key (kein Mandanten-/Personen-Klartext, nie CR/LF). */
+function idempotenzHash(idempotenz) {
+  if (typeof idempotenz !== "string") return undefined;
+  const schluessel = idempotenz.trim();
+  if (!schluessel) return undefined;
+  return createHash("sha256").update(`centric-smtp-idempotency-key:${schluessel}`).digest("hex");
+}
+
 /** Die vollständige Nachricht (Kopf + Rumpf), noch ohne Dot-Stuffing.
- * @param {{ von: string, an: string, betreff: string, text: string, jetzt?: Date, id?: string }} args
+ * @param {{
+ *   von: string, an: string, betreff: string, text: string,
+ *   html?: string | null,
+ *   inlineBilder?: Array<{ cid: string, contentType: string, dateiname: string, daten: Buffer | Uint8Array }>,
+ *   anhaenge?: Array<{ contentType: string, dateiname: string, daten?: Buffer | Uint8Array, inhaltBase64?: string }>,
+ *   replyTo?: string,
+ *   idempotenz?: string,
+ *   jetzt?: Date, id?: string,
+ * }} args
  */
-export function baueNachricht({ von, an, betreff, text, jetzt = new Date(), id = randomUUID() }) {
-  const absender = zerlegeAbsender(von);
-  if (!absender) throw new SmtpFehler("Absenderadresse ungültig.", "konfiguration", "absender");
+export function baueNachricht({
+  von,
+  an,
+  betreff,
+  text,
+  html = undefined,
+  inlineBilder = undefined,
+  anhaenge = undefined,
+  replyTo = undefined,
+  idempotenz = undefined,
+  jetzt = new Date(),
+  id = randomUUID(),
+}) {
+  const absender = formatAdresseKopf(von, "Absenderadresse");
+  if (!headerFrei(an) || !adresseGueltig(an)) {
+    throw new SmtpFehler("Empfängeradresse ungültig.", "dauerhaft", "empfaenger");
+  }
+  if (!headerFrei(betreff)) {
+    throw new SmtpFehler("Betreff enthält unzulässige Steuerzeichen.", "dauerhaft");
+  }
+  if (!headerFrei(String(id)) || !/^[A-Za-z0-9._-]+$/.test(String(id))) {
+    throw new SmtpFehler("Message-ID-Kennung ungültig.", "dauerhaft");
+  }
+  let idempotenzHeader = null;
+  if (idempotenz !== undefined && idempotenz !== null && String(idempotenz).trim() !== "") {
+    const rohIdem = String(idempotenz);
+    if (!headerFrei(rohIdem)) {
+      throw new SmtpFehler("X-Idempotency-Key enthält unzulässige Steuerzeichen.", "dauerhaft");
+    }
+    idempotenzHeader = idempotenzHash(rohIdem) || null;
+  }
+  const erw = validiereMailErweiterungen({ replyTo, inlineBilder, anhaenge });
   const domain = absender.adresse.split("@")[1];
-  const sonder = /^[\x20-\x7e]*$/.test(absender.name) && /[^A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]/.test(absender.name);
-  const anzeige = sonder ? `"${absender.name}"` : kodiereKopfzeile(absender.name);
-  const vonZeile = absender.name ? `${anzeige} <${absender.adresse}>` : absender.adresse;
   const messageId = `<${id}@${domain}>`;
-  const kopf = [
-    `From: ${vonZeile}`,
+  const textQp = kodiereQp(String(text ?? ""));
+
+  let htmlQp = null;
+  if (html !== undefined && html !== null) {
+    if (typeof html !== "string" || html.includes("\0")) {
+      throw new SmtpFehler("HTML-Inhalt ist ungültig.", "dauerhaft");
+    }
+    htmlQp = html.trim() ? kodiereQp(html) : null;
+  }
+  if (erw.inlineBilder.length > 0 && htmlQp === null) {
+    throw new SmtpFehler("inlineBilder erfordern einen HTML-Inhalt.", "dauerhaft");
+  }
+
+  const kopfBasis = [
+    `From: ${absender.kopfWert}`,
     `To: ${an}`,
+    ...(erw.replyTo ? [`Reply-To: ${erw.replyTo.kopfWert}`] : []),
     `Subject: ${kodiereKopfzeile(betreff)}`,
     `Date: ${jetzt.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: ${messageId}`,
+    ...(idempotenzHeader ? [`X-Idempotency-Key: ${idempotenzHeader}`] : []),
     /* W5 (Live-Vorbereitung): Jede Mail dieses Wegs ist eine Systemmail. Gekennzeichnet nach RFC 3834, damit
        Abwesenheitsassistenten der Empfänger nicht an das Absenderpostfach (info@) antworten. */
     "Auto-Submitted: auto-generated",
     "MIME-Version: 1.0",
+  ];
+
+  // Alle Header auf unzulässige Steuerzeichen außerhalb RFC-2047-Faltung prüfen.
+  for (const z of kopfBasis) {
+    if (!headerFrei(z.replace(/\r\n /g, " "))) {
+      throw new SmtpFehler("E-Mail-Kopfzeile enthält unzulässige Steuerzeichen.", "dauerhaft");
+    }
+  }
+
+  const b64Inline = erw.inlineBilder.map((b) => ({ ...b, b64: base64Umbruch76(b.daten) }));
+  const b64Anhaenge = erw.anhaenge.map((a) => ({ ...a, b64: base64Umbruch76(a.daten) }));
+  const gesamtBezug = [
+    textQp,
+    htmlQp || "",
+    ...b64Inline.map((b) => b.b64),
+    ...b64Anhaenge.map((a) => a.b64),
+  ].join("\n");
+
+  const textEntity = [
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: quoted-printable",
+    "",
+    textQp,
   ].join("\r\n");
-  return { daten: `${kopf}\r\n\r\n${kodiereQp(text)}`, messageId, domain, absenderAdresse: absender.adresse };
+
+  let hauptEntity = textEntity;
+  if (htmlQp !== null) {
+    const htmlPart = [
+      "Content-Type: text/html; charset=UTF-8",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      htmlQp,
+    ].join("\r\n");
+
+    let htmlOderRelated = htmlPart;
+    if (b64Inline.length > 0) {
+      const bRel = erzeugeBoundary("rel", gesamtBezug);
+      const inlineTeile = b64Inline.map((b) => [
+        `Content-Type: ${b.contentType}; name="${b.dateiname.replace(/[^\x20-\x7e]/g, "_")}"`,
+        "Content-Transfer-Encoding: base64",
+        `Content-ID: <${b.cid}>`,
+        `Content-Disposition: inline; ${dateinameParameter(b.dateiname)}`,
+        "",
+        b.b64,
+      ].join("\r\n"));
+      htmlOderRelated = [
+        `Content-Type: multipart/related;\r\n type="text/html";\r\n boundary="${bRel}"`,
+        "",
+        `--${bRel}`,
+        htmlPart,
+        ...inlineTeile.flatMap((t) => [`--${bRel}`, t]),
+        `--${bRel}--`,
+      ].join("\r\n");
+    }
+
+    const bAlt = erzeugeBoundary("alt", `${gesamtBezug}\n${htmlOderRelated}`);
+    hauptEntity = [
+      `Content-Type: multipart/alternative;\r\n boundary="${bAlt}"`,
+      "",
+      `--${bAlt}`,
+      textEntity,
+      `--${bAlt}`,
+      htmlOderRelated,
+      `--${bAlt}--`,
+    ].join("\r\n");
+  }
+
+  let endEntity = hauptEntity;
+  if (b64Anhaenge.length > 0) {
+    const bMix = erzeugeBoundary("mix", `${gesamtBezug}\n${hauptEntity}`);
+    const anhangTeile = b64Anhaenge.map((a) => [
+      `Content-Type: ${a.contentType}; name="${a.dateiname.replace(/[^\x20-\x7e]/g, "_")}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; ${dateinameParameter(a.dateiname)}`,
+      "",
+      a.b64,
+    ].join("\r\n"));
+    endEntity = [
+      `Content-Type: multipart/mixed;\r\n boundary="${bMix}"`,
+      "",
+      `--${bMix}`,
+      hauptEntity,
+      ...anhangTeile.flatMap((t) => [`--${bMix}`, t]),
+      `--${bMix}--`,
+    ].join("\r\n");
+  }
+
+  return { daten: `${kopfBasis.join("\r\n")}\r\n${endEntity}`, messageId, domain, absenderAdresse: absender.adresse };
 }
 
 /* ------------------------------------------------------------ Verbindung */
@@ -351,12 +662,68 @@ export async function sendeSmtp(an, betreff, text, opt = {}, ctx = {}) {
 
 async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
   /* Header-Injection: vor jeder Verbindung abweisen. */
-  if (typeof an !== "string" || /[\r\n]/.test(an) || !adresseGueltig(an))
+  if (typeof an !== "string" || /[\r\n\0]/.test(an) || !adresseGueltig(an))
     throw new SmtpFehler("Empfängeradresse ungültig.", "dauerhaft", "empfaenger");
   if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
     throw new SmtpFehler("Betreff enthält unzulässige Zeilenumbrüche.", "dauerhaft");
   const id = messageIdAusIdempotenz(opt && opt.idempotenz);
-  const nachricht = baueNachricht({ von: konfig.absender, an, betreff, text: String(text ?? ""), id });
+  // Rohen sicheren Wert einmalig an baueNachricht() geben (CR/LF/NUL fail-closed, kein Doppel-Hashing).
+  const idempotenzRoh = opt && typeof opt.idempotenz === "string" ? opt.idempotenz : undefined;
+  if (idempotenzRoh !== undefined && !headerFrei(idempotenzRoh)) {
+    throw new SmtpFehler("X-Idempotency-Key enthält unzulässige Steuerzeichen.", "dauerhaft");
+  }
+  // Header-/MIME-Metadaten immer fail-closed prüfen (nie still verwerfen).
+  const erw = validiereMailErweiterungen(opt);
+  let htmlKandidat = opt && opt.html !== undefined ? opt.html : undefined;
+  let inlineKandidat = erw.inlineBilder;
+  if (opt && typeof opt.htmlErzeugen === "function") {
+    try {
+      const erg = opt.htmlErzeugen();
+      if (erg && typeof erg.html === "string" && erg.html.trim() && !erg.html.includes("\0")) {
+        htmlKandidat = erg.html;
+        if (Array.isArray(erg.inlineBilder)) {
+          inlineKandidat = validiereMailErweiterungen({ inlineBilder: erg.inlineBilder }).inlineBilder;
+        }
+      } else {
+        htmlKandidat = undefined;
+        inlineKandidat = [];
+      }
+    } catch {
+      htmlKandidat = undefined;
+      inlineKandidat = [];
+    }
+  }
+  let nachricht;
+  try {
+    nachricht = baueNachricht({
+      von: konfig.absender,
+      an,
+      betreff,
+      text: String(text ?? ""),
+      html: htmlKandidat,
+      inlineBilder: inlineKandidat,
+      anhaenge: erw.anhaenge,
+      replyTo: opt && opt.replyTo,
+      idempotenz: idempotenzRoh,
+      id,
+    });
+  } catch (e) {
+    // Reiner HTML-Renderfehler (nicht Header/Anhang): sicher auf Klartext (+ geprüfte Anhänge) zurückfallen.
+    if (e instanceof SmtpFehler && /HTML-Inhalt/i.test(e.message) && htmlKandidat !== undefined) {
+      nachricht = baueNachricht({
+        von: konfig.absender,
+        an,
+        betreff,
+        text: String(text ?? ""),
+        anhaenge: erw.anhaenge,
+        replyTo: opt && opt.replyTo,
+        idempotenz: idempotenzRoh,
+        id,
+      });
+    } else {
+      throw e;
+    }
+  }
 
   const frist = ctx.frist ?? VORGABE_FRIST_MS;
   const verbinden = ctx.verbinden || standardVerbinden;
@@ -430,6 +797,8 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
     await befehl(`RCPT TO:<${an}>`, [250, 251], "empfaenger");
     await befehl("DATA", [354], "daten");
     abbruch();
+    // Einzelner DATA-Versand ohne automatischen Retry: Bei Zeitüberschreitung nach Übertragung
+    // entsteht kein blinder Doppelversand (Klasse `temporaer`; erneuter Versuch nur gezielt mit derselben idempotenz/Message-ID).
     l.schreibe(`${punktPolsterung(nachricht.daten)}\r\n.\r\n`);
     await erwarte([250], "DATA", "daten");
     try { l.schreibe("QUIT\r\n"); } catch { /* egal */ }
