@@ -46,14 +46,21 @@ const mandant = (id) => structuredClone(demobestand().mandanten.find((x) => x.id
 
 const KLINIK_MARKEN = [
   "§ 6 PpUGV",
-  "§ 7 PpUGV",
-  "§ 8 PpUGV",
-  "§ 9 PpUGV",
-  "§ 10 PpUGV",
-  "§ 11 PpUGV",
-  "§ 12 PpUGV",
-  "§ 13 PpUGV",
-  "§ 14 PpUGV",
+  "§ 6 Abs. 1 Nr. 2 PpUGV",
+  "§ 6 Abs. 1 Nr. 3 PpUGV",
+  "§ 6 Abs. 1 Nr. 5 PpUGV",
+  "§ 6 Abs. 1 Nr. 6 PpUGV",
+  "§ 6 Abs. 1 Nr. 7 PpUGV",
+  "§ 6 Abs. 1 Nr. 8 PpUGV",
+  "§ 6 Abs. 1 Nr. 9 PpUGV",
+  "§ 6 Abs. 1 Nr. 10 PpUGV",
+  "§ 6 Abs. 1 Nr. 12 PpUGV",
+  "§ 6 Abs. 1 Nr. 13 PpUGV",
+  "§ 6 Abs. 1 Nr. 14 PpUGV",
+  "§ 6 Abs. 1 Nr. 15 PpUGV",
+  "§ 6 Abs. 1 Nr. 16 PpUGV",
+  "§ 6 Abs. 1 Nr. 17 PpUGV",
+  "§ 6 Abs. 1 Nr. 18 PpUGV",
   "Herzchirurgie",
   "Pädiatrie",
   "Neonatologie",
@@ -102,7 +109,7 @@ describe("W26-LIVE: PpUGV branchenabhängig in Untergrenzen und Startseite", () 
     const ugHtml = renderToStaticMarkup(h(Untergrenzen, { sitz, akt, ym: "2026-09" }));
     expect(ugHtml).toContain("nicht anwendbar");
     expect(ugHtml).toContain("alter Bereichswert");
-    expect(ugHtml).not.toContain("§ 6 PpUGV");
+    expect(ugHtml).not.toContain("§ 6 Abs. 1 Nr. 2 PpUGV");
     expect(ugHtml).not.toContain("Intensivmedizin");
 
     const startHtml = renderToStaticMarkup(h(Prioritaeten, { sitz, akt, gehZu() {}, oeffneTag() {} }));
@@ -115,8 +122,8 @@ describe("W26-LIVE: PpUGV branchenabhängig in Untergrenzen und Startseite", () 
       m.branche = branche;
       const html = renderToStaticMarkup(h(Untergrenzen, { sitz: sitzFuer(m), akt, ym: "2026-09" }));
       expect(html, `branche=${branche}`).toContain("Pflegesensitiver Bereich");
-      expect(html, `branche=${branche}`).toContain("§ 11 PpUGV");
-      expect(html, `branche=${branche}`).toContain("§ 14 PpUGV");
+      expect(html, `branche=${branche}`).toContain("§ 6 Abs. 1 Nr. 7 PpUGV");
+      expect(html, `branche=${branche}`).toContain("§ 6 Abs. 1 Nr. 18 PpUGV");
       expect(html, `branche=${branche}`).toContain("PPP-RL");
       expect(html, `branche=${branche}`).not.toContain("Für diese Branche nicht anwendbar");
     }
@@ -125,7 +132,7 @@ describe("W26-LIVE: PpUGV branchenabhängig in Untergrenzen und Startseite", () 
     mitBereich.einheiten[0].ppugvBereich = "herzchirurgie";
     const sitz = sitzFuer(mitBereich);
     const ugHtml = renderToStaticMarkup(h(Untergrenzen, { sitz, akt, ym: "2026-09" }));
-    expect(ugHtml).toContain("§ 11 PpUGV");
+    expect(ugHtml).toContain("§ 6 Abs. 1 Nr. 7 PpUGV");
     expect(ugHtml).toContain("Herzchirurgie, Tagschicht");
     expect(ugHtml).toContain("class=\"scrollbereich\"");
     expect(ugHtml).toContain("scope=\"col\"");

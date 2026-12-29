@@ -201,7 +201,16 @@ describe("30 Untergrenzen", () => {
     expect(html).toContain('aria-label="Nachtschicht"');
     expect(html).toContain('aria-label="Was gilt"');
     expect(html).toContain("KW 45");
+    expect(html).toContain("Hilfskräfte zählen höchstens zu 15 Prozent (Tag) bzw. 20 Prozent (Nacht).");
     expect(lies("src/ansichten/untergrenzen.jsx")).toContain("<UntergrenzenUebersicht");
+
+    /* Gleicher Anteil Tag/Nacht (z. B. Intensiv 5 % / 5 %): kompakte Einzahl-Formulierung. */
+    const mInt = lindenhof();
+    const eInt = { ...mInt.einheiten[0], ppugvBereich: "intensiv" };
+    const zInt = ppugvZeilen(mInt, eInt, tage);
+    const htmlInt = renderToStaticMarkup(h(U.UntergrenzenUebersicht, { zeilen: zInt, bereich: bereichVon("intensiv"), woche: "2026-11-02" }));
+    expect(htmlInt).toContain("Hilfskräfte zählen höchstens zu 5 Prozent.");
+    expect(htmlInt).not.toContain("(Tag) bzw.");
   });
 });
 

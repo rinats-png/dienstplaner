@@ -206,6 +206,13 @@ export function UntergrenzenUebersicht({ zeilen, bereich, woche }) {
   for (const x of zeilen) z[x.urteil === "gruen" || x.urteil === "rot" ? x.urteil : "grau"]++;
   const g = (sch) => ((zeilen.find((x) => x.schicht === sch && x.grenze) || {}).grenze || null);
   const gt = g("tag"), gn = g("nacht");
+  const hkTag = gt ? Math.round((gt.hilfskraftAnteil || 0) * 100) : null;
+  const hkNacht = gn ? Math.round((gn.hilfskraftAnteil || 0) * 100) : null;
+  const hkText = hkTag === null && hkNacht === null
+    ? ""
+    : hkTag !== null && hkNacht !== null && hkTag !== hkNacht
+      ? ` Hilfskräfte zählen höchstens zu ${hkTag} Prozent (Tag) bzw. ${hkNacht} Prozent (Nacht).`
+      : ` Hilfskräfte zählen höchstens zu ${hkTag !== null ? hkTag : hkNacht} Prozent.`;
   return (<>
     <UebersichtStil />
     <div className="uv uv-3">
@@ -247,7 +254,7 @@ export function UntergrenzenUebersicht({ zeilen, bereich, woche }) {
         <Kopf icon="buch" titel="Was gilt" sub={bereich ? `${bereich.paragraf}, ${bereich.name}` : "PpUGV"} />
         <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
           {gt ? `Tag 1 : ${gt.patientenJeKraft}` : "Tag ohne Regelsatz"}{gn ? `, Nacht 1 : ${gn.patientenJeKraft}` : ""}.
-          {gt ? ` Hilfskräfte zählen höchstens zu ${Math.round((gt.hilfskraftAnteil || 0) * 100)} Prozent.` : ""}
+          {hkText}
           {" "}Ohne Ist-Belegung heißt es „nicht bewertbar“, nie „eingehalten“.</p>
         {gt && gt.fassung && <small className="uv-leise">{`Fassung: ${gt.fassung}`}</small>}
       </section>
