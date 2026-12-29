@@ -66,14 +66,20 @@ centric-dienstplanung.de {
 			max_size 16KB
 		}
 		# Eigener Kopf fuer die JSON-Antworten: Cache-Control fest no-store (nicht der no-cache des Website-Kopfs).
+		# defer: nach Upstream-Antwort anwenden, damit Website-Header (DENY, frame-ancestors 'none', geolocation=()) gelten.
 		header {
+			defer
 			Strict-Transport-Security "max-age=31536000; includeSubDomains"
 			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
 			Referrer-Policy "no-referrer"
 			Cross-Origin-Opener-Policy "same-origin"
 			Cross-Origin-Resource-Policy "same-origin"
 			Cache-Control "no-store"
+			Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=()"
+			Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 			-Server
+			-Via
 		}
 		reverse_proxy centric-dp-web:3000 {
 			header_up X-Forwarded-For {remote_host}
