@@ -61,6 +61,7 @@ function Symbol({ children }) {
  */
 export function TabletMonatsplanWerkzeugleiste({
   monatLabel = "",
+  wocheModus = false,
   onVorherigerMonat,
   onNaechsterMonat,
   onHeute,
@@ -232,14 +233,14 @@ export function TabletMonatsplanWerkzeugleiste({
 
       {/* Schwebendes Haupt-Dock */}
       <div className="tmp-werkzeug-dock" role="toolbar" aria-label="Planungsaktionen">
-        {/* Monatswechsel */}
-        <div className="tmp-werkzeug-gruppe" aria-label="Monatswechsel">
+        {/* Monats-/Wochenwechsel */}
+        <div className="tmp-werkzeug-gruppe" role="group" aria-label={wocheModus ? "Wochenwechsel" : "Monatswechsel"}>
           <button
             type="button"
             className="tmp-knopf"
             onClick={onVorherigerMonat}
-            aria-label="Vorheriger Monat"
-            title="Vorheriger Monat"
+            aria-label={wocheModus ? "Vorige Woche" : "Vorheriger Monat"}
+            title={wocheModus ? "Vorige Woche" : "Vorheriger Monat"}
           >
             <Symbol><Icon n="chevron-links" size={16} /></Symbol>
           </button>
@@ -248,8 +249,8 @@ export function TabletMonatsplanWerkzeugleiste({
             type="button"
             className="tmp-knopf"
             onClick={onNaechsterMonat}
-            aria-label="Nächster Monat"
-            title="Nächster Monat"
+            aria-label={wocheModus ? "Nächste Woche" : "Nächster Monat"}
+            title={wocheModus ? "Nächste Woche" : "Nächster Monat"}
           >
             <Symbol><Icon n="chevron-rechts" size={16} /></Symbol>
           </button>
@@ -262,56 +263,55 @@ export function TabletMonatsplanWerkzeugleiste({
 
         <span className="tmp-trenner" aria-hidden="true" />
 
-        {/* Zoom −/+ */}
-        <div className="tmp-werkzeug-gruppe" aria-label="Zoom">
-          <button
-            type="button"
-            className="tmp-knopf"
-            onClick={onZoomVerkleinern}
-            disabled={!kannKleiner}
-            aria-label="Verkleinern"
-            title="Verkleinern"
-          >
-            <Symbol>−</Symbol>
-          </button>
-          <button
-            type="button"
-            className="tmp-knopf tmp-zoom-wert"
-            onClick={onZoomZuruecksetzen}
-            aria-label={`Zoom ${zoomProzent} Prozent, auf 100 Prozent zurücksetzen`}
-            title="Auf 100 % zurücksetzen"
-          >
-            {zoomProzent} %
-          </button>
-          <button
-            type="button"
-            className="tmp-knopf"
-            onClick={onZoomVergroessern}
-            disabled={!kannGroesser}
-            aria-label="Vergrößern"
-            title="Vergrößern"
-          >
-            <Symbol>+</Symbol>
-          </button>
-        </div>
-
-        <span className="tmp-trenner" aria-hidden="true" />
-
-        {/* 3 Informationsdichten */}
-        <div className="tmp-segment" role="group" aria-label="Informationsdichte">
-          {DICHTE_OPTIONEN.map((opt) => (
+        {/* Darstellung: Zoom & Dichte ruhig gruppiert */}
+        <div className="tmp-werkzeug-gruppe" role="group" aria-label="Darstellung">
+          <div className="tmp-werkzeug-gruppe" aria-label="Zoom">
             <button
-              key={opt.id}
               type="button"
               className="tmp-knopf"
-              aria-pressed={dichte === opt.id}
-              aria-label={`Dichte ${opt.label}`}
-              title={opt.label}
-              onClick={() => onDichteChange && onDichteChange(opt.id)}
+              onClick={onZoomVerkleinern}
+              disabled={!kannKleiner}
+              aria-label="Verkleinern"
+              title="Verkleinern"
             >
-              {opt.label}
+              <Symbol>−</Symbol>
             </button>
-          ))}
+            <button
+              type="button"
+              className="tmp-knopf tmp-zoom-wert"
+              onClick={onZoomZuruecksetzen}
+              aria-label={`Zoom ${zoomProzent} Prozent, auf 100 Prozent zurücksetzen`}
+              title="Auf 100 % zurücksetzen"
+            >
+              {zoomProzent} %
+            </button>
+            <button
+              type="button"
+              className="tmp-knopf"
+              onClick={onZoomVergroessern}
+              disabled={!kannGroesser}
+              aria-label="Vergrößern"
+              title="Vergrößern"
+            >
+              <Symbol>+</Symbol>
+            </button>
+          </div>
+
+          <div className="tmp-segment" role="group" aria-label="Informationsdichte">
+            {DICHTE_OPTIONEN.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className="tmp-knopf"
+                aria-pressed={dichte === opt.id}
+                aria-label={`Dichte ${opt.label}`}
+                title={opt.label}
+                onClick={() => onDichteChange && onDichteChange(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <span className="tmp-trenner" aria-hidden="true" />

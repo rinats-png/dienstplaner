@@ -742,6 +742,7 @@ describe("PROD-04 (4): AltplanUploadPanel.jsx Fehlerbehandlung, DSFA-/Sidecar-Hi
 
   it("rendert DSFA-Vorbehalt, Sidecar-Rückfallhinweis und ClamAV-Sidecar-Kennzeichnung barrierefrei", () => {
     const htmlRueckfall = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: {
         aktiviert: true,
         bereit: true,
@@ -774,6 +775,7 @@ describe("PROD-04 (4): AltplanUploadPanel.jsx Fehlerbehandlung, DSFA-/Sidecar-Hi
     expect(htmlRueckfall).toContain(SIDECAR_RUECKFALL_HINWEIS);
 
     const htmlClam = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: {
         aktiviert: true,
         bereit: true,

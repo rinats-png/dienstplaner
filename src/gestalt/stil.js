@@ -62,7 +62,7 @@ export const gestaltStil = () => `
 .erklaerkasten > .icon{color:${C.dim}; margin-top:1px; display:flex;}
 
 /* ------------------------------ 3. Menüs ---------------------------------- */
-.menue{position:absolute; top:calc(100% + 8px); z-index:60; background:${C.flaeche}; border:1px solid ${C.line};
+.menue{position:absolute; top:calc(100% + 8px); z-index:70; isolation:isolate; background:${C.flaeche}; border:1px solid ${C.line};
   border-radius:var(--r-gross); box-shadow:var(--schatten-blatt); padding:8px;
   max-width:min(92vw, 420px); max-height:calc(100dvh - 80px); overflow-y:auto; overscroll-behavior:contain;
   animation:blattauf .16s cubic-bezier(.4,0,.2,1);}
@@ -82,6 +82,9 @@ export const gestaltStil = () => `
 .kopfblock{position:sticky; top:0; z-index:30; background:var(--c-kopf-grund);
   backdrop-filter:saturate(160%) blur(12px); -webkit-backdrop-filter:saturate(160%) blur(12px);
   border-bottom:1px solid ${C.line};}
+/* D-06: Offenes Kopf-Menü hebt den Stapelkontext von .kopfblock über .tabbar/.seitenleiste/.m-tabs,
+   bleibt aber unter Dialogen (.m-blattrahmen 80, .sheet-back 90, .tourleiste 900). */
+.kopfblock:has(.menue){z-index:70;}
 /* W110: Wie die Referenz (.kopf und .unter ohne Hintergrund, der Verlauf liegt ab oben dahinter) ist der Kopf am
    Seitenanfang durchsichtig; sobald die Seite scrollt, trägt er das Glas wie bisher (scroll-getrieben, ohne Skript).
    Ohne diese Unterstützung, ohne Weichzeichner und bei reduzierter Transparenz bleibt es beim Glas bzw. der Fläche.
@@ -198,6 +201,74 @@ export const gestaltStil = () => `
   .tourleiste button{min-height:36px;}
   .tourleiste{bottom:calc(76px + env(safe-area-inset-bottom)) !important;
     max-height:calc(100dvh - 76px - 72px - env(safe-area-inset-bottom)); overflow-y:auto !important;}
+}
+/* D-06: Im niedrigen Querformat (z. B. 844×390) endet das offene .menue sauber über .tabbar und bleibt
+   deckend gegen Durchscheinen — Crystal-Kante und -Lichtbrechung bleiben über arbeitsflaechen.css erhalten. */
+@media (max-width: 1024px) and (max-height: 500px) and (orientation: landscape){
+  :root[data-v4-app]:has(.tabbar) .menue,
+  :root:has(.tabbar) .menue{
+    max-height:calc(100dvh - 124px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 1024px) and (max-height: 500px) and (orientation: landscape) and (forced-colors: none){
+  :root[data-v4-app]:has(.tabbar) .menue,
+  :root:has(.tabbar) .menue{
+    background-color:var(--v4-flaeche);
+  }
+}
+/* D-07: Auf schmalen Hochformat-Ansichten (z. B. 390×844) dockt die eingeklappte Tourleiste kompakt
+   unten rechts über der Tableiste (sicherer Abstand, Touch-Ziele >= 44 px, einzeilig ohne Textumbruch). */
+@media (max-width: 768px) and (min-height: 501px){
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"]{
+    left:auto; right:max(12px, env(safe-area-inset-right)); width:fit-content; margin:0;
+    max-width:calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    bottom:calc(12px + env(safe-area-inset-bottom)) !important;
+  }
+  :root[data-v4-app]:has(.tabbar) .tourleiste[aria-label$="eingeklappt"],
+  :root[data-v4-app]:has(.m-tabs) .tourleiste[aria-label$="eingeklappt"]{
+    bottom:calc(74px + env(safe-area-inset-bottom)) !important;
+  }
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] > div:first-child{height:2px;}
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] > div:nth-child(2){
+    flex-wrap:nowrap; gap:4px; padding:3px 4px 3px 10px;
+  }
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] .tour-titel{display:none;}
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] .btn{
+    min-height:var(--v4-ziel, 44px); padding-inline:10px; white-space:nowrap;
+  }
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] button[aria-label="Tour schließen"]{
+    min-width:var(--v4-ziel, 44px); min-height:var(--v4-ziel, 44px); padding:0;
+    align-items:center; justify-content:center;
+  }
+  :root[data-v4-app]:has(.m-tabs):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .m-schale{
+    padding-bottom:calc(148px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 359px) and (min-height: 501px){
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] > div:nth-child(2){
+    gap:3px; padding:3px 4px 3px 8px;
+  }
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] .btn{padding-inline:8px;}
+}
+/* W-C03: Generisches Tablet-/Rechner-Hinweisband auf schmalen Viewports und im niedrigen Querformat kompakt
+   halten, damit echte Tagesinformationen nicht verdrängt werden — keine Funktion wird entfernt. */
+@media (max-width: 820px), (max-height: 500px) and (orientation: landscape){
+  main.bereich > .karte[style*="margin-bottom: 20px"]{
+    padding:8px 12px !important; margin-bottom:10px !important;
+    border-left:3px solid var(--v4-warn);
+  }
+  main.bereich > .karte[style*="margin-bottom: 20px"] > div:first-child{
+    font-size:12.5px !important; margin-bottom:2px !important;
+  }
+  main.bereich > .karte[style*="margin-bottom: 20px"] > div:nth-child(2){
+    font-size:12px !important; line-height:1.35 !important;
+  }
+  main.bereich > .karte[style*="margin-bottom: 20px"] > div:last-child:has(> .btn){
+    margin-top:6px !important;
+  }
+}
+@media (pointer: coarse) and (max-width: 820px){
+  main.bereich > .karte[style*="margin-bottom: 20px"] .btn{min-height:var(--v4-ziel, 44px);}
 }
 
 /* ------------------------- 5. Ansichten (Ü und E) --------------------------

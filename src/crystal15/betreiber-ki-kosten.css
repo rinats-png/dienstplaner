@@ -32,6 +32,7 @@
   color: var(--v4-info);
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.35;
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -279,6 +280,7 @@
   border: 1px solid var(--v4-line);
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.35;
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -375,7 +377,7 @@
 
 .c15-kik-kpi-sub {
   font-size: 11.5px;
-  color: var(--v4-aus);
+  color: var(--v4-dim);
   line-height: 1.35;
 }
 
@@ -412,7 +414,7 @@
   font-size: 11.5px;
   font-weight: 650;
   text-align: left;
-  padding: 10px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--v4-line-stark);
   white-space: nowrap;
   overflow: hidden;
@@ -426,7 +428,7 @@
 }
 
 .c15-kik-tabelle td {
-  padding: 9px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--v4-line-soft);
   vertical-align: middle;
   overflow-wrap: normal;
@@ -484,6 +486,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 24px;
   height: 24px;
   border-radius: var(--v4-r-mikro);
@@ -779,6 +782,7 @@
   background: var(--v4-flaeche);
   border: 1px solid var(--v4-line);
   border-radius: var(--v4-r-mittel);
+  min-width: 0;
 }
 
 .c15-kik-budget-kopf {
@@ -792,6 +796,8 @@
   font-size: 13px;
   font-weight: 650;
   color: var(--v4-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .c15-kik-meter {
@@ -854,6 +860,7 @@
   border-radius: var(--v4-r-klein);
   background: var(--v4-flaeche);
   font-size: 12.5px;
+  min-width: 0;
 }
 
 /* Kapazitäts-Simulator */
@@ -1064,6 +1071,7 @@
     border-bottom: 0;
     padding: 4px var(--v4-abstand-2);
     text-align: right;
+    overflow-wrap: anywhere;
   }
 
   .c15-kik-tabelle--stapel td::before {

@@ -7,7 +7,7 @@
 .c15a-karte {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   color: var(--v4-text);
 }
@@ -91,19 +91,24 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
 }
 
 .c15a-zeile {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px 12px;
-  border-radius: var(--v4-r-klein);
-  background: var(--v4-flaeche-still);
-  border: 1px solid var(--v4-line-soft);
+  padding: 10px 2px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--v4-line-soft);
   overflow-wrap: anywhere;
   min-width: 0;
+}
+
+.c15a-zeile:last-child {
+  border-bottom: 0;
 }
 
 .c15a-zeile-kopf {
@@ -123,10 +128,10 @@
   display: inline-flex;
   align-items: center;
   min-height: 22px;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: var(--v4-r-pille);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 560;
   border: 1px solid var(--v4-line-soft);
   white-space: nowrap;
 }

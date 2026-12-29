@@ -15,6 +15,7 @@ import { AusnahmewegKarte } from "../src/module/kern.jsx";
 import { modulVon } from "../server/lib/branchenmodule.mjs";
 import { V4_FARBEN, V4_MODI } from "../src/v4/tokens.js";
 import { ohneW19PinFixes } from "./w19-pin-fixes-nachtrag.mjs";
+import { ohneC16W01 } from "./c16-w01-einstieg-nachtrag.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -73,12 +74,12 @@ describe("W19-PIN-FIXES Produktionsfixes", () => {
     const main = lies("src/main.jsx");
     expect(main).toContain(
       "{!begruessung && !verifizieren && !betreiber && (\n"
-      + "          <div style={{ marginTop: 26 }}>\n"
-      + "            <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}",
+      + '          <div className="c16-betreiber-wrap">\n'
+      + '            <button type="button" onClick={(e) => { merkeAusloeser(e); setKontoZuerst(false); setBetreiber(true); setFehler(null); setFehlerBereich("login"); }}',
     );
     expect(main).not.toContain(
       "{!begruessung && !verifizieren && (\n"
-      + "          <div style={{ marginTop: 26 }}>",
+      + '          <div className="c16-betreiber-wrap">',
     );
   });
 
@@ -132,7 +133,7 @@ describe("W19-PIN-FIXES Fail-Closed-Nachtrag", () => {
       "src/module/kern.jsx",
     ];
     for (const d of dateien) {
-      const q = lies(d);
+      const q = ohneC16W01(d, lies(d));
       const zurueck = ohneW19PinFixes(d, q);
       expect(zurueck, d).not.toBe(q);
       expect(() => ohneW19PinFixes(d, zurueck), `${d} fehlend`).toThrow(/nicht genau einmal/);

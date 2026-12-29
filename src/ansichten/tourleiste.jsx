@@ -94,13 +94,24 @@ export function TourLeiste({ sitz, akt, gehZu }) {
      (Browserprobe 320 px). Wer sie ausdrücklich aufklappt, behält sie aufgeklappt. */
   const schmalerSchirm = typeof window !== "undefined" && typeof window.matchMedia === "function"
     && window.matchMedia("(max-width: 768px), (max-height: 540px)").matches;
+  const schmalHochkant = schmalerSchirm && typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && !window.matchMedia("(max-height: 500px)").matches;
   const eingeklappt = (p.tour || {}).eingeklappt === undefined ? schmalerSchirm : !!(p.tour || {}).eingeklappt;
 
   /* Gemeinsamer Rahmen beider Größen: eine schwebende Karte über dem
-     Inhalt, nicht die volle Breite des Fensters. */
+     Inhalt, nicht die volle Breite des Fensters. Eingeklappt im Hochformat
+     (z. B. 390×844) kompakt unten rechts mit sicherem Abstand (D-07). */
   const rahmen = {
-    position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 900,
-    maxWidth: eingeklappt ? 560 : 940, margin: "0 auto",
+    position: "fixed",
+    left: eingeklappt && schmalHochkant ? "auto" : 16,
+    right: eingeklappt && schmalHochkant ? "max(12px, env(safe-area-inset-right))" : 16,
+    bottom: eingeklappt && schmalHochkant ? "calc(12px + env(safe-area-inset-bottom))" : 16,
+    zIndex: 900,
+    width: eingeklappt && schmalHochkant ? "fit-content" : undefined,
+    maxWidth: eingeklappt
+      ? (schmalHochkant ? "calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right))" : 560)
+      : 940,
+    margin: eingeklappt && schmalHochkant ? 0 : "0 auto",
     background: C.flaeche, border: `1px solid ${C.lineStark}`, borderRadius: "var(--r-gross)",
     overflowX: "hidden", overflowY: "auto", maxHeight: "calc(100dvh - 110px)", boxShadow: "var(--schatten-blatt)",
     /* Nur ausgeblendet, nicht abgebaut: Schritt und Zustand bleiben, die Tour
@@ -113,11 +124,13 @@ export function TourLeiste({ sitz, akt, gehZu }) {
      weitergeht — alles Übrige ist einen Klick entfernt. */
   if (eingeklappt) {
     return (
-      <div role="dialog" aria-label="Geführte Tour, eingeklappt" className="tourleiste noprint" style={rahmen}>
-        <div style={{ height: 3, background: C.bg }}>
+      <div role="dialog" aria-label="Geführte Tour, eingeklappt" className="tourleiste noprint"
+        data-eingeklappt="ja" style={rahmen}>
+        <div style={{ height: schmalerSchirm ? 2 : 3, background: C.bg }}>
           <div style={{ width: `${((st.idx + 1) / st.gesamt) * 100}%`, height: "100%",
             background: C.accent, transition: "width .25s" }} /></div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px 6px 12px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: schmalerSchirm ? 4 : 8,
+          padding: schmalerSchirm ? "3px 4px 3px 10px" : "6px 10px 6px 12px", flexWrap: "nowrap" }}>
           <span className="tour-titel" style={{ minWidth: 0, flex: 1 }}>
             <span style={{ display: "block", fontSize: 11, fontWeight: 700, letterSpacing: ".1em",
               textTransform: "uppercase", color: C.accent, whiteSpace: "nowrap",
@@ -128,13 +141,17 @@ export function TourLeiste({ sitz, akt, gehZu }) {
           </span>
           <span style={{ fontSize: 11.5, color: C.dimmer, flexShrink: 0, ...NUM }}>
             {st.idx + 1}/{st.gesamt}</span>
-          <Btn size="sm" onClick={() => akt.tourEinklappen(false)}>Aufklappen</Btn>
-          <Btn size="sm" kind="primary" onClick={weiter}>
+          <Btn size="sm" onClick={() => akt.tourEinklappen(false)}
+            style={{ whiteSpace: "nowrap", ...(schmalerSchirm ? { minHeight: 44, paddingInline: 10 } : {}) }}>Aufklappen</Btn>
+          <Btn size="sm" kind="primary" onClick={weiter}
+            style={{ whiteSpace: "nowrap", ...(schmalerSchirm ? { minHeight: 44, paddingInline: 10 } : {}) }}>
             {st.idx >= st.gesamt - 1 ? "Fertig" : "Weiter"}</Btn>
           <button type="button" onClick={() => akt.tourSchliessen(false)} aria-label="Tour schließen"
             title="Tour schließen — unter Einstellungen fortsetzbar"
             style={{ border: "none", background: "transparent", color: C.dim, cursor: "pointer",
-              fontFamily: "inherit", padding: "6px 8px", flexShrink: 0, display: "flex" }}><Icon n="x" size={18} strokeWidth={2.2} /></button>
+              fontFamily: "inherit", padding: schmalerSchirm ? 0 : "6px 8px",
+              minWidth: schmalerSchirm ? 44 : undefined, minHeight: schmalerSchirm ? 44 : undefined,
+              alignItems: "center", justifyContent: "center", flexShrink: 0, display: "flex" }}><Icon n="x" size={18} strokeWidth={2.2} /></button>
         </div>
       </div>);
   }

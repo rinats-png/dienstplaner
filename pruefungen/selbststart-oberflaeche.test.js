@@ -236,7 +236,7 @@ describe("Selbststart-Maske (src/main.jsx)", () => {
   });
 
   it("Knopf „Selbst starten“ und „Betrieb anlegen und testen“ erscheinen nur, wenn der Server den Selbststart anbietet", () => {
-    expect(main).toMatch(/\{selbstOffen \? \(<>\s*<button\b[\s\S]{0,160}setSelbst\(true\)/);
+    expect(main).toMatch(/\{!begruessung && !verifizieren && \(selbstOffen \? \([\s\S]{0,700}setSelbst\(true\)/);
     expect(main).toContain("onStarten={selbstOffen ? () => { setPreise(false); setSelbst(true); } : null}");
     expect(main).toContain("setSelbstOffen(selbststartBereit(d))");
     expect(preise).toMatch(/\{onStarten && \(<>\s*<button onClick=\{onStarten\}/);
