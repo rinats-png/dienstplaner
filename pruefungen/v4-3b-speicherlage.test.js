@@ -91,11 +91,15 @@ const ATTRIBUTE_BASIS = {
   [TEIL]: [21, "5191cb0fea18797b884b8e412f65a9ac03f63f7350d2db682be4ec698f659fc9"],
 };
 
+const ohneSpeicherlageBerlin = (d, t) => (d !== "src/ansichten/speicherlage.jsx" ? t : t.replace(
+  'wann.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })',
+  'wann.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })',
+));
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. */
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, ohneVisFix1(datei, ohneWCrystalASpeicherlage(datei, ohneW16CrHighLever(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneCr425LandscapePolish(datei, ohneP29W10Dialogfokus(datei, lies(datei)))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneSpeicherlageBerlin(datei, ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, ohneVisFix1(datei, ohneWCrystalASpeicherlage(datei, ohneW16CrHighLever(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneCr425LandscapePolish(datei, ohneP29W10Dialogfokus(datei, lies(datei))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
