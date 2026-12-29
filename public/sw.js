@@ -140,7 +140,8 @@ self.addEventListener("install", (e) => {
         .catch(() => {})));
     try {
       const a = await fetch("/", { cache: "reload" });
-      if (!a.ok) throw new Error("Startseite nicht erreichbar");
+      const aTyp = a && a.headers ? (a.headers.get("content-type") || "") : "";
+      if (!a.ok || a.redirected || !IST_HTML_TYP.test(aTyp)) throw new Error("Startseite nicht erreichbar");
       await geruestSpeichern(c, a, BAU_BAUTEILE);
     } catch (fehler) {
       /* Beim Update zählt Vollständigkeit: Die Einrichtung scheitert, der alte
