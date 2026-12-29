@@ -149,17 +149,17 @@ function baueInfoFelderHtml(felder) {
     const rohWert = f.wert ?? "—";
     const url = f.url ? sichereUrl(f.url) : null;
     const wertHtml = url
-      ? `<a href="${escapeHtml(url)}" style="color:${CRYSTAL_EMAIL_FARBEN.akzent};text-decoration:underline;">${escapeHtml(String(rohWert))}</a>`
+      ? `<a class="c-link" href="${escapeHtml(url)}" style="color:${CRYSTAL_EMAIL_FARBEN.akzent};text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(String(rohWert))}</a>`
       : formatAbsatzHtml(String(rohWert));
     return `<tr>
-      <td class="c-muted" valign="top" style="padding:8px 12px 8px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45;color:${CRYSTAL_EMAIL_FARBEN.textSekundaer};font-weight:600;width:36%;border-bottom:1px solid ${CRYSTAL_EMAIL_FARBEN.rand};">${label}</td>
-      <td class="c-text" valign="top" style="padding:8px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.45;color:${CRYSTAL_EMAIL_FARBEN.text};border-bottom:1px solid ${CRYSTAL_EMAIL_FARBEN.rand};word-break:break-word;">${wertHtml}</td>
+      <td class="c-muted" valign="top" style="padding:8px 10px 8px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45;color:${CRYSTAL_EMAIL_FARBEN.textSekundaer};font-weight:600;width:38%;border-bottom:1px solid ${CRYSTAL_EMAIL_FARBEN.rand};overflow-wrap:anywhere;word-break:break-word;">${label}</td>
+      <td class="c-text" valign="top" style="padding:8px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.45;color:${CRYSTAL_EMAIL_FARBEN.text};width:62%;border-bottom:1px solid ${CRYSTAL_EMAIL_FARBEN.rand};overflow-wrap:anywhere;word-break:break-word;">${wertHtml}</td>
     </tr>`;
   }).join("\n");
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-info" style="margin:20px 0 0 0;background-color:${CRYSTAL_EMAIL_FARBEN.infoBg};border:1px solid ${CRYSTAL_EMAIL_FARBEN.rand};border-radius:10px;">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-info" style="margin:20px 0 0 0;background-color:${CRYSTAL_EMAIL_FARBEN.infoBg};border:1px solid ${CRYSTAL_EMAIL_FARBEN.rand};border-radius:10px;table-layout:fixed;">
     <tr>
-      <td style="padding:8px 16px;">
-        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+      <td style="padding:8px 14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="table-layout:fixed;width:100%;">
           ${zeilen}
         </table>
       </td>
@@ -174,7 +174,7 @@ function baueButtonHtml(aktion) {
   if (!url || !label) return "";
   const hrefEsc = escapeHtml(url);
   const labelEsc = escapeHtml(label);
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 8px 0;">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 8px 0;max-width:100%;">
     <tr>
       <td align="center" bgcolor="${CRYSTAL_EMAIL_FARBEN.akzent}" style="border-radius:8px;background-color:${CRYSTAL_EMAIL_FARBEN.akzent};">
         <!--[if mso]>
@@ -184,12 +184,12 @@ function baueButtonHtml(aktion) {
         </v:roundrect>
         <![endif]-->
         <!--[if !mso]><!-- -->
-        <a href="${hrefEsc}" style="display:inline-block;min-height:44px;line-height:44px;padding:0 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;font-weight:600;color:${CRYSTAL_EMAIL_FARBEN.akzentText};text-decoration:none;border-radius:8px;background-color:${CRYSTAL_EMAIL_FARBEN.akzent};box-sizing:border-box;">${labelEsc}</a>
+        <a href="${hrefEsc}" style="display:inline-block;min-height:44px;line-height:1.3;padding:11px 20px;max-width:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;font-weight:600;color:${CRYSTAL_EMAIL_FARBEN.akzentText};text-decoration:none;border-radius:8px;background-color:${CRYSTAL_EMAIL_FARBEN.akzent};box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;word-break:break-word;text-align:center;">${labelEsc}</a>
         <!--<![endif]-->
       </td>
     </tr>
   </table>
-  <p class="c-muted" style="margin:8px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.45;color:${CRYSTAL_EMAIL_FARBEN.textSekundaer};word-break:break-all;">Direktlink: <a href="${hrefEsc}" style="color:${CRYSTAL_EMAIL_FARBEN.akzent};text-decoration:underline;">${hrefEsc}</a></p>`;
+  <p class="c-muted" style="margin:8px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.45;color:${CRYSTAL_EMAIL_FARBEN.textSekundaer};overflow-wrap:anywhere;word-break:break-all;">Direktlink: <a class="c-link" href="${hrefEsc}" style="color:${CRYSTAL_EMAIL_FARBEN.akzent};text-decoration:underline;overflow-wrap:anywhere;word-break:break-all;">${hrefEsc}</a></p>`;
 }
 
 /**
@@ -271,17 +271,17 @@ export function baueEmailLayout({
   ].filter(Boolean).join(" &nbsp;·&nbsp; ");
 
   const logoHtml = logoAnhang
-    ? `<td valign="middle" width="46" style="padding:0 12px 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" valign="middle" bgcolor="${f.karte}" style="background-color:${f.karte};border:1px solid ${f.rand};border-radius:10px;padding:4px;"><img src="cid:${escapeHtml(logoCid)}" width="36" height="36" alt="${escapeHtml(k.marke)}" style="display:block;width:36px;height:36px;border:0;outline:none;text-decoration:none;border-radius:6px;"></td></tr></table></td>`
+    ? `<td valign="middle" width="58" style="width:58px;padding:0 12px 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" valign="middle" bgcolor="${f.karte}" style="background-color:${f.karte};border:1px solid ${f.rand};border-radius:10px;padding:4px;"><img src="cid:${escapeHtml(logoCid)}" width="36" height="36" alt="${escapeHtml(k.marke)}" style="display:block;width:36px;height:36px;border:0;outline:none;text-decoration:none;border-radius:6px;"></td></tr></table></td>`
     : "";
 
   const absatzHtml = sauberAbsaetze
-    .map((p) => `<p class="c-text" style="margin:0 0 16px 0;font-family:${fontStack};font-size:16px;line-height:1.55;color:${f.text};">${formatAbsatzHtml(p)}</p>`)
+    .map((p) => `<p class="c-text" style="margin:0 0 16px 0;font-family:${fontStack};font-size:16px;line-height:1.55;color:${f.text};overflow-wrap:anywhere;word-break:break-word;">${formatAbsatzHtml(p)}</p>`)
     .join("\n");
 
   const notizHtml = sauberNotiz
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-info" style="margin:20px 0 0 0;background-color:${f.notizBg};border-left:3px solid ${f.akzent};border-radius:4px;">
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-info" style="margin:20px 0 0 0;background-color:${f.notizBg};border-left:3px solid ${f.akzent};border-radius:4px;table-layout:fixed;">
         <tr>
-          <td class="c-text" style="padding:12px 14px;font-family:${fontStack};font-size:13px;line-height:1.5;color:${f.text};">
+          <td class="c-text" style="padding:12px 14px;font-family:${fontStack};font-size:13px;line-height:1.5;color:${f.text};overflow-wrap:anywhere;word-break:break-word;">
             <strong>Interner Löschhinweis:</strong> ${formatAbsatzHtml(sauberNotiz)}
           </td>
         </tr>
@@ -321,42 +321,51 @@ export function baueEmailLayout({
       .c-head-pad { padding: 18px 18px 14px 18px !important; }
       .c-foot-pad { padding: 18px 18px !important; }
     }
+    @media only screen and (max-width: 360px) {
+      .c-outer-pad { padding: 12px 8px !important; }
+      .c-pad { padding: 18px 16px !important; }
+      .c-head-pad { padding: 16px 16px 12px 16px !important; }
+      .c-foot-pad { padding: 16px 16px !important; }
+      .c-badge { font-size: 11px !important; max-width: 96px !important; }
+    }
     @media (prefers-color-scheme: dark) {
       body, .c-bg { background-color: ${f.dunkelHintergrund} !important; }
       .c-card { background-color: ${f.dunkelKarte} !important; border-color: ${f.dunkelRand} !important; }
       .c-text { color: ${f.dunkelText} !important; }
       .c-muted { color: ${f.dunkelSekundaer} !important; }
       .c-info { background-color: ${f.dunkelInfoBg} !important; border-color: ${f.dunkelRand} !important; }
+      .c-link { color: ${f.fussLink} !important; }
     }
+    [data-ogsc] .c-link { color: ${f.fussLink} !important; }
   </style>
 </head>
 <body class="c-bg" data-vorlage="${escapeHtml(sauberVorlage)}" style="margin:0;padding:0;background-color:${f.hintergrund};color:${f.text};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
   <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(sauberPreheader)}</div>
-  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-bg" style="background-color:${f.hintergrund};">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-bg" style="background-color:${f.hintergrund};table-layout:fixed;">
     <tr>
-      <td align="center" style="padding:20px 12px;">
+      <td align="center" class="c-outer-pad" style="padding:20px 12px;">
         <!--[if mso]>
         <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600"><tr><td>
         <![endif]-->
-        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-container c-card" style="max-width:600px;width:100%;background-color:${f.karte};border:1px solid ${f.rand};border-radius:12px;overflow:hidden;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="c-container c-card" style="max-width:600px;width:100%;table-layout:fixed;background-color:${f.karte};border:1px solid ${f.rand};border-radius:12px;overflow:hidden;">
           <tr>
             <td class="c-head-pad" style="padding:22px 28px 16px 28px;border-bottom:1px solid ${f.rand};">
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="table-layout:fixed;width:100%;">
                 <tr>
                   ${logoHtml}
-                  <td valign="middle" style="font-family:${fontStack};">
+                  <td valign="middle" style="font-family:${fontStack};overflow-wrap:anywhere;word-break:break-word;">
                     <div class="c-text" style="font-size:18px;font-weight:700;letter-spacing:0.06em;line-height:1.15;color:${f.text};">${escapeHtml(k.marke)}</div>
                     <div class="c-muted" style="font-size:12px;line-height:1.3;color:${f.textSekundaer};">${escapeHtml(k.produktName)}</div>
                   </td>
-                  ${sauberAnlass ? `<td valign="middle" align="right" class="c-muted" style="font-family:${fontStack};font-size:12px;font-weight:600;color:${f.akzent};padding-left:8px;">${escapeHtml(sauberAnlass)}</td>` : ""}
+                  ${sauberAnlass ? `<td valign="middle" align="right" class="c-muted c-badge" style="font-family:${fontStack};font-size:12px;font-weight:600;color:${f.akzent};padding-left:8px;width:34%;max-width:116px;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(sauberAnlass)}</td>` : ""}
                 </tr>
               </table>
             </td>
           </tr>
           <tr>
             <td class="c-pad" style="padding:28px;">
-              ${sauberUeberschrift ? `<h1 class="c-text" style="margin:0 0 18px 0;font-family:${fontStack};font-size:22px;font-weight:700;line-height:1.3;color:${f.text};">${escapeHtml(sauberUeberschrift)}</h1>` : ""}
-              ${anredeText ? `<p class="c-text" style="margin:0 0 16px 0;font-family:${fontStack};font-size:16px;line-height:1.55;color:${f.text};">${escapeHtml(anredeText)}</p>` : ""}
+              ${sauberUeberschrift ? `<h1 class="c-text" style="margin:0 0 18px 0;font-family:${fontStack};font-size:22px;font-weight:700;line-height:1.3;color:${f.text};overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(sauberUeberschrift)}</h1>` : ""}
+              ${anredeText ? `<p class="c-text" style="margin:0 0 16px 0;font-family:${fontStack};font-size:16px;line-height:1.55;color:${f.text};overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(anredeText)}</p>` : ""}
               ${absatzHtml}
               ${baueInfoFelderHtml(infoFelder)}
               ${baueButtonHtml(aktion)}

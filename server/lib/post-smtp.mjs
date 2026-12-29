@@ -667,10 +667,11 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
   if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
     throw new SmtpFehler("Betreff enthält unzulässige Zeilenumbrüche.", "dauerhaft");
   const id = messageIdAusIdempotenz(opt && opt.idempotenz);
-  // Rohen sicheren Wert einmalig an baueNachricht() geben (kein Doppel-Hashing von X-Idempotency-Key).
-  const idempotenzRoh = opt && typeof opt.idempotenz === "string" && headerFrei(opt.idempotenz)
-    ? opt.idempotenz
-    : undefined;
+  // Rohen sicheren Wert einmalig an baueNachricht() geben (CR/LF/NUL fail-closed, kein Doppel-Hashing).
+  const idempotenzRoh = opt && typeof opt.idempotenz === "string" ? opt.idempotenz : undefined;
+  if (idempotenzRoh !== undefined && !headerFrei(idempotenzRoh)) {
+    throw new SmtpFehler("X-Idempotency-Key enthält unzulässige Steuerzeichen.", "dauerhaft");
+  }
   // Header-/MIME-Metadaten immer fail-closed prüfen (nie still verwerfen).
   const erw = validiereMailErweiterungen(opt);
   let htmlKandidat = opt && opt.html !== undefined ? opt.html : undefined;

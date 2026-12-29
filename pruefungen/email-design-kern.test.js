@@ -149,6 +149,11 @@ describe("email-design/layout", () => {
     expect(mail.html).toContain("<!--[if mso]>");
     expect(mail.html).toContain("color-scheme: light dark");
     expect(mail.html).toContain("prefers-color-scheme: dark");
+    expect(mail.html).toContain(`.c-link { color: ${CRYSTAL_EMAIL_FARBEN.fussLink} !important; }`);
+    expect(mail.html).toContain(`class="c-link" href="https://app.centric-dienstplanung.de`);
+    expect(mail.html).toContain("overflow-wrap:anywhere");
+    expect(mail.html).toContain("@media only screen and (max-width: 360px)");
+    expect(mail.html).toContain("table-layout:fixed");
     expect(mail.html).toContain(`bgcolor="${CRYSTAL_EMAIL_FARBEN.karte}"`);
     // XSS escaped, 0 externe Ressourcen / Skripte / Tracker
     expect(mail.html).not.toContain("<script>");
@@ -462,6 +467,28 @@ describe("post-smtp & post MIME-Transport", () => {
       expect(res.ok).toBe(true);
       expect(empfangen).toContain(`X-Idempotency-Key: ${erwartetHash}`);
       expect(empfangen).not.toContain("mandant-9");
+
+      // W14: CR/LF in opt.idempotenz wird in sendeSmtp() fail-closed mit klasse="dauerhaft" abgewiesen.
+      const badIdem = await sendeSmtp(
+        "empfaenger@example.org",
+        "CRLF Idem",
+        "Hallo",
+        { idempotenz: "k1\r\nBcc: evil@example.org" },
+        {
+          env: {
+            CENTRIC_MAIL_WEG: "smtp",
+            CENTRIC_SMTP_HOST: "smtp.beispiel.test",
+            CENTRIC_SMTP_PORT: String(addr.port),
+            CENTRIC_SMTP_SICHER: "tls",
+            CENTRIC_SMTP_BENUTZER: "user",
+            CENTRIC_SMTP_PASSWORT: "synth-pass",
+            CENTRIC_SMTP_ABSENDER: "CENTRIC <info@centric-dienstplanung.de>",
+          },
+          verbinden: () => { throw new Error("Darf keine Verbindung öffnen"); },
+          frist: 2000,
+        },
+      );
+      expect(badIdem).toMatchObject({ ok: false, klasse: "dauerhaft" });
     } finally {
       await new Promise((res) => fakeSrv.close(res));
     }
