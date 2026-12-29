@@ -7,7 +7,7 @@
 import { personalansatz, szenarioVergleich, PERSONALANSATZ_KENNZAHLEN, SZENARIO_KENNZAHLEN, TAGE_GRENZEN } from "../../personalansatz.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { between } from "../../regelwerk.mjs";
-import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
+import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 
 const fakt = (ref, wert) => ({ feld: "kennzahl.wert", ref, wert });
 
@@ -91,6 +91,7 @@ function grenzeOk(id, wert) {
 
 const UHRZEIT_MUSTER = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 const REF_MUSTER = /^[A-Za-z][A-Za-z0-9_.-]{0,120}$/;
+const MONAT_MUSTER = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 
 /**
  * Prüft einen String gegen den gehärteten Zahlen-Parser.
@@ -102,8 +103,9 @@ const REF_MUSTER = /^[A-Za-z][A-Za-z0-9_.-]{0,120}$/;
  * @param {boolean} [mindestensEineZahl]
  * @param {readonly string[]} [erlaubteZeiten]
  * @param {readonly string[]} [erlaubteRefs]
+ * @param {readonly string[]} [erlaubteMonate]
  */
-function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindestensEineZahl = false, erlaubteZeiten = [], erlaubteRefs = []) {
+function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindestensEineZahl = false, erlaubteZeiten = [], erlaubteRefs = [], erlaubteMonate = []) {
   if (typeof text !== "string") return false;
   const s = text.normalize("NFKC");
   if (FORMATZEICHEN.test(s) || STEUER_OHNE_WS.test(s) || NICHT_ASCII_ZIFFER.test(s)) return false;
@@ -115,6 +117,10 @@ function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindesten
     const tMuster = tt.startsWith("0") ? `0?${tt.slice(1)}` : tt;
     const mMuster = mm.startsWith("0") ? `0?${mm.slice(1)}` : mm;
     bereinigt = bereinigt.replace(new RegExp(`(?<![\\d-]|\\d\\.)${tMuster}\\.${mMuster}\\.${jj}(?!\\d|\\.\\d)`, "g"), " ");
+  }
+  for (const ym of erlaubteMonate) {
+    if (typeof ym !== "string" || !MONAT_MUSTER.test(ym)) continue;
+    bereinigt = bereinigt.replace(new RegExp(`(?<![\\d-])${reEscape(ym)}(?![\\d-])`, "g"), " ");
   }
   for (const z of erlaubteZeiten) {
     if (typeof z !== "string") continue;
@@ -152,19 +158,20 @@ function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindesten
  * `erlaubteWerte` bzw. (bei `ref`/`kennzahl` oder passendem `name`) exakt an `jeRef` gebunden ist.
  * @param {any} ausgabe
  * @param {ReadonlySet<number>} erlaubteWerte
- * @param {{ jeRef?: ReadonlyMap<string, number>, erlaubteDaten?: readonly string[], erlaubteZeiten?: readonly string[], erlaubteRefs?: readonly string[] }} [opt]
+ * @param {{ jeRef?: ReadonlyMap<string, number>, erlaubteDaten?: readonly string[], erlaubteZeiten?: readonly string[], erlaubteRefs?: readonly string[], erlaubteMonate?: readonly string[] }} [opt]
  */
 export function ausgabeZahlenInMenge(ausgabe, erlaubteWerte, opt = {}) {
   if (!istObj(ausgabe) || !nurSchluessel(ausgabe, AUSGABE_SCHLUESSEL)) return false;
   if (ausgabe.text === undefined && ausgabe.bausteine === undefined) return false;
   const erlaubteDaten = Array.isArray(opt.erlaubteDaten) ? opt.erlaubteDaten : [];
   const erlaubteZeiten = Array.isArray(opt.erlaubteZeiten) ? opt.erlaubteZeiten : [];
+  const erlaubteMonate = Array.isArray(opt.erlaubteMonate) ? opt.erlaubteMonate : [];
   const jeRef = opt.jeRef instanceof Map ? opt.jeRef : null;
   const erlaubteRefs = [
     ...(Array.isArray(opt.erlaubteRefs) ? opt.erlaubteRefs : []),
     ...(jeRef ? [...jeRef.keys()].filter((k) => typeof k === "string" && /\d/.test(k)) : []),
   ];
-  if (ausgabe.text !== undefined && !zahlenAusTextPruefen(ausgabe.text, erlaubteWerte, erlaubteDaten, false, erlaubteZeiten, erlaubteRefs)) return false;
+  if (ausgabe.text !== undefined && !zahlenAusTextPruefen(ausgabe.text, erlaubteWerte, erlaubteDaten, false, erlaubteZeiten, erlaubteRefs, erlaubteMonate)) return false;
   if (ausgabe.bausteine !== undefined) {
     if (!Array.isArray(ausgabe.bausteine)) return false;
     for (const b of ausgabe.bausteine) {
@@ -197,7 +204,7 @@ export function ausgabeZahlenInMenge(ausgabe, erlaubteWerte, opt = {}) {
         if (typeof p.wert === "number") {
           if (!Number.isFinite(p.wert) || !zielWerte.has(normNull(p.wert))) return false;
         } else if (typeof p.wert === "string") {
-          if (!zahlenAusTextPruefen(p.wert, zielWerte, erlaubteDaten, gebunden, erlaubteZeiten, erlaubteRefs)) return false;
+          if (!zahlenAusTextPruefen(p.wert, zielWerte, erlaubteDaten, gebunden, erlaubteZeiten, erlaubteRefs, erlaubteMonate)) return false;
         } else {
           return false;
         }
@@ -258,10 +265,21 @@ export const personalansatzGegenrechnung = (eingabe) => {
     }
     /** @type {string[]} */
     const erlaubteDaten = [];
+    /** @type {string[]} */
+    const erlaubteMonate = [];
     const datumDazu = (d) => { if (istIsoDatum(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    const monatDazu = (m) => { if (typeof m === "string" && MONAT_MUSTER.test(m) && !erlaubteMonate.includes(m)) erlaubteMonate.push(m); };
     if (istObj(paket.zeitraum)) {
       datumDazu(paket.zeitraum.von);
       datumDazu(paket.zeitraum.bis);
+      if (istIsoDatum(paket.zeitraum.von)) monatDazu(paket.zeitraum.von.slice(0, 7));
+      if (istIsoDatum(paket.zeitraum.bis)) monatDazu(paket.zeitraum.bis.slice(0, 7));
+    }
+    monatDazu(paket.regelstand);
+    monatDazu(paket.tarifstand);
+    if (istObj(paket.versionen)) {
+      monatDazu(paket.versionen.regelstand);
+      monatDazu(paket.versionen.tarifstand);
     }
     for (const f of paket.fakten || []) {
       if (!istObj(f)) continue;
@@ -269,7 +287,7 @@ export const personalansatzGegenrechnung = (eingabe) => {
       datumDazu(f.datum);
       datumDazu(f.bis);
     }
-    return { ok: ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten }) };
+    return { ok: ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteMonate }) };
   } catch { return { ok: false }; }
 };
 
@@ -332,7 +350,37 @@ export async function personalansatzMitDispatcher(o) {
     if (!text || [...text].length > PERSONALANSATZ_GEMINI_TEXT_MAX || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return { ...basis, zusammenfassung: null };
     }
-    if (personalansatzGegenrechnung({ ausgabe: { text }, paket: { funktion: o.funktion, zeitraum: o.zeitraum, fakten } }).ok !== true) {
+    if (SPERRWOERTER.test(normSperrtext(text))) {
+      return { ...basis, zusammenfassung: null };
+    }
+    const aktivePersonen = Array.isArray(o.sicht && o.sicht.personen)
+      ? o.sicht.personen.filter((p) => istObj(p)
+        && !(typeof p.eintritt === "string" && istIsoDatum(p.eintritt) && p.eintritt > o.zeitraum.bis)
+        && !(typeof p.austritt === "string" && istIsoDatum(p.austritt) && p.austritt < o.zeitraum.von))
+      : [];
+    const platzhalterSicht = istObj(o.sicht)
+      ? (o.funktion === "F14"
+        ? { personen: aktivePersonen, dienstarten: o.sicht.dienstarten, einheiten: o.sicht.einheiten }
+        : { einheiten: o.sicht.einheiten })
+      : null;
+    const pruefText = platzhalterSicht ? bekannteAliasPlatzhalterEntfernen(text, platzhalterSicht) : text;
+    if (/[{}]/.test(pruefText)) {
+      return { ...basis, zusammenfassung: null };
+    }
+    const faktenPruef = [...fakten];
+    if (o.funktion === "F14" && istObj(o.sicht) && istObj(o.sicht.abweichungen)) {
+      const aktiveIds = new Set(aktivePersonen.filter((p) => p.id !== undefined && p.id !== null).map((p) => String(p.id)));
+      const geseheneTage = new Set();
+      for (const k of Object.keys(o.sicht.abweichungen)) {
+        const [pid, tag] = String(k).split("|");
+        if (!aktiveIds.has(pid) || !istIsoDatum(tag) || tag < o.zeitraum.von || tag > o.zeitraum.bis) continue;
+        if (!geseheneTage.has(tag)) {
+          geseheneTage.add(tag);
+          faktenPruef.push({ feld: "schicht.dienst", datum: tag });
+        }
+      }
+    }
+    if (personalansatzGegenrechnung({ ausgabe: { text: pruefText }, paket: { funktion: o.funktion, zeitraum: o.zeitraum, fakten: faktenPruef } }).ok !== true) {
       return { ...basis, zusammenfassung: null };
     }
     const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && o.sicht && o.sicht.id === undefined)
@@ -340,7 +388,7 @@ export async function personalansatzMitDispatcher(o) {
       ? o.rohMandant
       : o.sicht;
     const sperrliste = sperrlisteBilden(rohBasis, o.sitzung && typeof o.sitzung.bestand === "string" ? { raum: o.sitzung.bestand } : {});
-    if (!textPruefen(text, sperrliste).ok) {
+    if (!textPruefen(pruefText, sperrliste).ok) {
       return { ...basis, zusammenfassung: null };
     }
     return {

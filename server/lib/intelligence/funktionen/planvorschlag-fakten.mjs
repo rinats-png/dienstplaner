@@ -28,7 +28,7 @@ import { PLANERTEXT_AN, vorschlagText, variantenVergleichText } from "../../plan
 import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
 import { dim_ } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
-import { sperrlisteBilden, leckPruefen, textPruefen } from "../leckpruefung.mjs";
+import { sperrlisteBilden, leckPruefen, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 const tief = (o) => {
@@ -464,11 +464,21 @@ export function planvorschlagGegenrechnung(a) {
     const erlaubteWerte = new Set();
     const erlaubteDaten = [];
     const erlaubteZeiten = [];
+    const erlaubteMonate = [];
     const datumDazu = (d) => { if (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    const monatDazu = (m) => { if (typeof m === "string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(m) && !erlaubteMonate.includes(m)) erlaubteMonate.push(m); };
     const zeitDazu = (z) => { if (typeof z === "string" && /^\d{1,2}:\d{2}$/.test(z) && !erlaubteZeiten.includes(z)) erlaubteZeiten.push(z); };
     if (istObj(paket.zeitraum)) {
       datumDazu(paket.zeitraum.von);
       datumDazu(paket.zeitraum.bis);
+      if (istIsoTag(paket.zeitraum.von)) monatDazu(paket.zeitraum.von.slice(0, 7));
+      if (istIsoTag(paket.zeitraum.bis)) monatDazu(paket.zeitraum.bis.slice(0, 7));
+    }
+    monatDazu(paket.regelstand);
+    monatDazu(paket.tarifstand);
+    if (istObj(paket.versionen)) {
+      monatDazu(paket.versionen.regelstand);
+      monatDazu(paket.versionen.tarifstand);
     }
     for (const f of paket.fakten) {
       if (!istObj(f)) continue;
@@ -486,7 +496,7 @@ export function planvorschlagGegenrechnung(a) {
       datumDazu(f.bis);
     }
     if (jeRef.size > 0) {
-      if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteZeiten })) {
+      if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteZeiten, erlaubteMonate })) {
         return { ok: false };
       }
     }
@@ -655,13 +665,20 @@ export async function planvorschlagMitDispatcher(o) {
     const fakten = planvorschlagKennzahlenGeprueft(o.bericht, varianten) || [];
     const jeRef = new Map(fakten.map((f) => [f.ref, f.wert]));
     const erlaubteWerte = new Set(jeRef.values());
+    const erlaubteDaten = [von, bis];
+    const datumDazu = (d) => { if (istIsoTag(d) && !erlaubteDaten.includes(d)) erlaubteDaten.push(d); };
+    if (Array.isArray(o.bericht.konflikte)) {
+      for (const kf of o.bericht.konflikte) if (istObj(kf)) datumDazu(kf.datum);
+    }
     const erlaubteZeiten = [];
     const zeitRe = /^([01]?\d|2[0-3]):([0-5]\d)$/;
     const zuMin = (s) => { const [h, mi] = s.split(":").map(Number); return h * 60 + mi; };
+    let sichtF13 = null;
+    let platzhalterSichtF13 = null;
     if (istObj(o.rohMandant)) {
       try {
         const sbF13 = bestandFuerRolle({ version: 1, mandanten: [o.rohMandant] }, { ...sitzung, betrieb: 0 });
-        const sichtF13 = sbF13 && Array.isArray(sbF13.mandanten) && istObj(sbF13.mandanten[0])
+        sichtF13 = sbF13 && Array.isArray(sbF13.mandanten) && istObj(sbF13.mandanten[0])
           ? sbF13.mandanten[0]
           : null;
         if (!sichtF13) throw new Error("sicht");
@@ -677,6 +694,8 @@ export async function planvorschlagMitDispatcher(o) {
               const w = Object.is(f.wert, -0) ? 0 : f.wert;
               jeRef.set(f.ref, w);
               erlaubteWerte.add(w);
+            } else if (f && f.feld === "befund.regel" && istIsoTag(f.datum)) {
+              datumDazu(f.datum);
             }
           }
         }
@@ -694,24 +713,49 @@ export async function planvorschlagMitDispatcher(o) {
             }
           }
         }
+        const aktivePersonen = [];
+        const aktiveIds = new Set();
         if (Array.isArray(sichtF13.personen)) {
           for (const p of sichtF13.personen) {
             if (!istObj(p)) continue;
             if (typeof p.eintritt === "string" && istIsoTag(p.eintritt) && p.eintritt > bis) continue;
             if (typeof p.austritt === "string" && istIsoTag(p.austritt) && p.austritt < von) continue;
+            aktivePersonen.push(p);
+            if (p.id !== undefined && p.id !== null) aktiveIds.add(String(p.id));
             if (typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden)) {
               erlaubteWerte.add(Object.is(p.wochenstunden, -0) ? 0 : p.wochenstunden);
             }
           }
         }
+        platzhalterSichtF13 = { personen: aktivePersonen, dienstarten: sichtF13.dienstarten, einheiten: sichtF13.einheiten };
+        if (istObj(sichtF13.abweichungen)) {
+          for (const k of Object.keys(sichtF13.abweichungen)) {
+            const [pid, tag] = String(k).split("|");
+            if (aktiveIds.has(pid) && istIsoTag(tag) && tag >= von && tag <= bis) datumDazu(tag);
+          }
+        }
+        if (Array.isArray(sichtF13.abwesenheiten)) {
+          for (const a of sichtF13.abwesenheiten) {
+            if (!istObj(a) || !aktiveIds.has(String(a.personId)) || !istIsoTag(a.von) || !istIsoTag(a.bis) || a.bis < a.von) continue;
+            if (a.bis < von || a.von > bis) continue;
+            datumDazu(a.von > von ? a.von : von);
+            datumDazu(a.bis < bis ? a.bis : bis);
+          }
+        }
       } catch {
+        sichtF13 = null;
+        platzhalterSichtF13 = null;
         /* fail-closed: ohne Kernkennzahlen bleiben nur die F13-Fakten erlaubt */
       }
     }
-    if (!ausgabeZahlenInMenge({ text }, erlaubteWerte, { jeRef, erlaubteDaten: [von, bis], erlaubteZeiten })) {
+    const pruefText = platzhalterSichtF13 ? bekannteAliasPlatzhalterEntfernen(text, platzhalterSichtF13) : text;
+    if (/[{}]/.test(pruefText)) {
       return basis;
     }
-    if (!textPruefen(text, sperrliste).ok) {
+    if (!ausgabeZahlenInMenge({ text: pruefText }, erlaubteWerte, { jeRef, erlaubteDaten, erlaubteMonate: [ym], erlaubteZeiten })) {
+      return basis;
+    }
+    if (!textPruefen(pruefText, sperrliste).ok) {
       return basis;
     }
     return {

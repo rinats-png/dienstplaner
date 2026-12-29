@@ -560,7 +560,7 @@ export function textPruefen(text, sperrliste) {
   return leckPruefen({ text: String(text) }, sperrliste);
 }
 
-const ALIAS_PLATZHALTER_MUSTER = /\{\{(person|einheit|objekt|dienst):([A-Za-z0-9_.:-]+)\}\}/g;
+const ALIAS_PLATZHALTER_MUSTER = /(?<![\p{L}\p{N}_])\{\{(person|einheit|objekt|dienst):([A-Za-z0-9_.:-]+)\}\}(?![\p{L}\p{N}_])/gu;
 const PLATZHALTER_SAMMLUNGEN = Object.freeze({
   person: "personen",
   einheit: "einheiten",

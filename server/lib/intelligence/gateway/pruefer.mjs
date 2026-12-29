@@ -72,6 +72,8 @@ const MERKMAL = /krank|erkrank|gesundheit|diagnos|schwanger|mutterschutz|jugends
 const ALIAS_KANDIDAT = /\b[A-Z]_[A-Za-z0-9]{3,}\b/g;
 const DATUM = /\b\d{4}-\d{2}-\d{2}\b/g;
 const DATUM_DE = /(?<!\d|\d\.)(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.(\d{4})(?!\d|\.\d)/g;
+const MONAT_ISO = /(?<![\d-])(\d{4}-(?:0[1-9]|1[0-2]))(?![\d-])/g;
+const MONAT_EXAKT_RE = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i;
 const PAKET_FAKT_SCHLUESSEL_RE = /^[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+)+$/;
 const FUNKTION_ID_RE = /^F(?:1[0-8]|[1-9]|7[AB])$/;
@@ -225,7 +227,7 @@ const ohneUnsichtbare = (s) => [...s].filter((c) => !unsichtbar(c)).join("");
 
 /** Was das Paket erlaubt: Zahlen, Zeiten, Daten, Alias, Kennungen, Einheiten. */
 export function erlaubtAusPaket(paket) {
-  const zahlen = new Set(); const zahlenExakt = new Set(); const zeiten = new Set(); const daten = new Set(); const alias = new Set();
+  const zahlen = new Set(); const zahlenExakt = new Set(); const zeiten = new Set(); const daten = new Set(); const monate = new Set(); const alias = new Set();
   const kennungen = new Set(ZUSTAENDE);
   const vorzeichen = new Map();       // Betrag → { neg, pos }: mit welchem Vorzeichen steht er im Paket?
   const feldZahlen = new Map();      // Betrag → Feldnamen (klein) der Fakten MIT Einheit (min/h/tage/personen/prozent)
@@ -246,11 +248,25 @@ export function erlaubtAusPaket(paket) {
   let f9EinmalErlaubt = false;
   const sammleZahlen = (text) => { for (const m of String(text).matchAll(ZAHL)) { const z = normZahl(m[0]); if (z !== null) zahlen.add(z); } };
   const datum = (d) => { if (typeof d === "string") daten.add(d); };
+  const monat = (m) => { if (typeof m === "string" && MONAT_EXAKT_RE.test(m)) monate.add(m); };
   const alle = (w) => {
     if (typeof w !== "string") return;
     if (istAlias(w)) alias.add(w); else kennungen.add(w);
   };
-  if (paket && paket.zeitraum) { datum(paket.zeitraum.von); datum(paket.zeitraum.bis); }
+  if (paket && paket.zeitraum) {
+    datum(paket.zeitraum.von);
+    datum(paket.zeitraum.bis);
+    if (typeof paket.zeitraum.von === "string" && /^\d{4}-\d{2}-\d{2}$/.test(paket.zeitraum.von)) monat(paket.zeitraum.von.slice(0, 7));
+    if (typeof paket.zeitraum.bis === "string" && /^\d{4}-\d{2}-\d{2}$/.test(paket.zeitraum.bis)) monat(paket.zeitraum.bis.slice(0, 7));
+  }
+  if (paket) {
+    monat(paket.regelstand);
+    monat(paket.tarifstand);
+    if (paket.versionen && typeof paket.versionen === "object") {
+      monat(paket.versionen.regelstand);
+      monat(paket.versionen.tarifstand);
+    }
+  }
   if (paket && paket.bezug) {
     datum(paket.bezug.datum);
     for (const k of ["alias", "bezugAlias", "ref"]) alle(paket.bezug[k]);
@@ -405,7 +421,7 @@ export function erlaubtAusPaket(paket) {
       }
     }
   }
-  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, paketSchluesselMitZiffern, paketFaktSchluessel, kennzahlSegmente, f16Folgewoerter, funktionId, f9EinmalErlaubt, f9BelegteZahlwoerter };
+  return { zahlen, zahlenExakt, zeiten, daten, monate, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, paketSchluesselMitZiffern, paketFaktSchluessel, kennzahlSegmente, f16Folgewoerter, funktionId, f9EinmalErlaubt, f9BelegteZahlwoerter };
 }
 
 /**
@@ -637,6 +653,8 @@ function textPruefen(text, erlaubt, codes) {
     if (!iso || !erlaubt.daten.has(iso)) codes.add("P-02");
   }
   rest = rest.replace(DATUM_DE, " ");
+  for (const m of rest.matchAll(MONAT_ISO)) if (!erlaubt.monate.has(m[1])) codes.add("P-02");
+  rest = rest.replace(MONAT_ISO, " ");
   for (const m of rest.matchAll(ZEIT)) if (!erlaubt.zeiten.has(normZeit(m[0]))) codes.add("P-02");
   rest = rest.replace(ZEIT, " ");
   if (erlaubt.paketSchluesselMitZiffern && erlaubt.paketSchluesselMitZiffern.size > 0) {
