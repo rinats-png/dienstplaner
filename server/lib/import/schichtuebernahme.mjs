@@ -187,25 +187,55 @@ export function schichtPlanen({ mandant, pruefung, von, bis, heute, modellWahl, 
     l.sort((a, b) => (a.werte.beginn < b.werte.beginn ? -1 : a.werte.beginn > b.werte.beginn ? 1 : a.datensatz - b.datensatz));
     const p = personen.get(pid) || {};
     const erster = l[0].werte.beginn;
-    const gespeichert = Array.isArray(p[ZUORDNUNG_FELD]) && p[ZUORDNUNG_FELD].length ? p[ZUORDNUNG_FELD].filter(istObjekt)
+    const hatGespeichert = Array.isArray(p[ZUORDNUNG_FELD]) && p[ZUORDNUNG_FELD].length > 0;
+    const gespeichert = hatGespeichert ? p[ZUORDNUNG_FELD].filter(istObjekt)
       : [{ neu: "bisher", modellId: BETRIEB_MODELL, gueltigAb: null, gueltigBis: null }];
+    let davorGeaendert = false;
     const davor = gespeichert.filter((z) => z.gueltigAb === null || z.gueltigAb < erster)
-      .map((z) => ((z.gueltigBis === null || z.gueltigBis >= erster) ? { ...z, gueltigBis: plusTage(erster, -1) } : z));
-    const kette = l.map((z, i) => ({ neu: "zuordnung", datensatz: z.datensatz, modellName: z.werte.modell, modellId: modellIdVon(z.werte.modell),
-      gueltigAb: z.werte.beginn, gueltigBis: i + 1 < l.length ? plusTage(l[i + 1].werte.beginn, -1) : null, versatz: z.werte.versatz }));
+      .map((z) => {
+        if (z.gueltigBis === null || z.gueltigBis >= erster) {
+          davorGeaendert = true;
+          return { ...z, gueltigBis: plusTage(erster, -1) };
+        }
+        return z;
+      });
+    const tailVorhanden = hatGespeichert ? gespeichert.filter((z) => z.gueltigAb !== null && z.gueltigAb >= erster) : [];
+    const genutztTail = new Set();
+    const kette = l.map((z, i) => {
+      const modellId = modellIdVon(z.werte.modell);
+      const istVorhandenesModell = Boolean(genutzt.get(z.werte.modell)?.vorhandenId);
+      const gueltigBis = i + 1 < l.length ? plusTage(l[i + 1].werte.beginn, -1) : null;
+      const versatz = z.werte.versatz;
+      const match = istVorhandenesModell ? tailVorhanden.find((t, idx) => !genutztTail.has(idx)
+        && String(t.modellId) === String(modellId)
+        && t.gueltigAb === z.werte.beginn
+        && (t.gueltigBis ?? null) === (gueltigBis ?? null)
+        && (t.versatz ?? 0) === (versatz ?? 0)
+        && (genutztTail.add(idx), true)) : null;
+      if (match) return { gespeichert: match, unveraendert: true, datensatz: z.datensatz };
+      return { neu: "zuordnung", datensatz: z.datensatz, modellName: z.werte.modell, modellId,
+        gueltigAb: z.werte.beginn, gueltigBis, versatz };
+    });
+    const alleUnveraendert = !davorGeaendert && kette.length === tailVorhanden.length && kette.every((z) => z.unveraendert === true);
     /* Prüfliste: Platzhalter-Kennungen für neue Einträge. */
     const probe = [...davor, ...kette].map((z, i) => {
-      const { neu, datensatz: _d, modellName: _n, geaendertAm: _a, geaendertVon: _w, version: _v, ...rest } = z;
+      if (z.gespeichert) {
+        const { geaendertAm: _a, geaendertVon: _w, version: _v, ...rest } = z.gespeichert;
+        return rest;
+      }
+      const { neu, datensatz: _d, modellName: _n, unveraendert: _u, geaendertAm: _a, geaendertVon: _w, version: _v, ...rest } = z;
       return neu ? { ...rest, id: `probe-${i}` } : rest;
     });
     const f = pruefeZuordnungen(probe, verz);
     const neuP = { ...p, [ZUORDNUNG_FELD]: probe };
     const sperre = f ? null : historischeSperre(mandant, geaenderteZeitraeume(mandant, p, probeM, neuP), heute);
-    return { davor, kette, fehler: f || sperre };
+    return { davor, kette, alleUnveraendert, unveraendertAnzahl: kette.filter((z) => z.unveraendert === true).length, fehler: f || sperre };
   };
   let ketten = new Map();
+  let unveraendertGesamt = 0;
   for (let runde = 0; runde < 2; runde++) {
     ketten = new Map();
+    unveraendertGesamt = 0;
     let neuGesetzt = false;
     for (const [pid, l] of jePerson()) {
       const k = kettePlanen(pid, l);
@@ -240,7 +270,8 @@ export function schichtPlanen({ mandant, pruefung, von, bis, heute, modellWahl, 
         neuGesetzt = true;
         continue;
       }
-      ketten.set(pid, k);
+      unveraendertGesamt += k.unveraendertAnzahl;
+      if (!k.alleUnveraendert) ketten.set(pid, k);
     }
     if (!neuGesetzt) break;
   }
@@ -250,14 +281,17 @@ export function schichtPlanen({ mandant, pruefung, von, bis, heute, modellWahl, 
     neueModelle: neueModelle.map((m) => ({ nr: m.nr, name: m.name, tage: m.tage })),
     personen: [...ketten.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([personId, k]) => ({ personId,
       liste: [...k.davor.map((z) => (z.neu ? { neu: "bisher", modellId: z.modellId, gueltigAb: z.gueltigAb, gueltigBis: z.gueltigBis } : { gespeichert: z })),
-        ...k.kette.map((z) => ({ neu: "zuordnung", datensatz: z.datensatz,
-          modell: genutzt.get(z.modellName).vorhandenId ? { id: genutzt.get(z.modellName).vorhandenId } : { nr: genutzt.get(z.modellName).nr },
-          gueltigAb: z.gueltigAb, gueltigBis: z.gueltigBis, versatz: z.versatz }))] })),
+        ...k.kette.map((z) => (z.gespeichert
+          ? { gespeichert: z.gespeichert }
+          : { neu: "zuordnung", datensatz: z.datensatz,
+              modell: genutzt.get(z.modellName).vorhandenId ? { id: genutzt.get(z.modellName).vorhandenId } : { nr: genutzt.get(z.modellName).nr },
+              gueltigAb: z.gueltigAb, gueltigBis: z.gueltigBis, versatz: z.versatz }))] })),
   };
   const zaehler = {
     modelleNeu: plan.neueModelle.length, modelleVorhanden: modelle.filter((m) => m.vorhandenId && m.wahl === "uebernehmen").length,
     modelleUebersprungen: modelle.filter((m) => m.wahl !== "uebernehmen").length,
     zuordnungenNeu: plan.personen.reduce((s, p) => s + p.liste.filter((z) => z.neu === "zuordnung").length, 0),
+    zuordnungenUnveraendert: unveraendertGesamt,
     personen: plan.personen.length,
     zuordnungenUebersprungen: zeilen.filter((z) => z.wahl === "ueberspringen").length,
     zuordnungenKlaeren: zeilen.filter((z) => z.wahl === "klaeren").length,
@@ -270,7 +304,9 @@ export function schichtPlanen({ mandant, pruefung, von, bis, heute, modellWahl, 
       konflikte: z.konflikte, hinweise: z.hinweise, befunde: kurzBefunde(z.befunde), befundeGesamt: z.befunde.length,
       erlaubt: z.erlaubt, vorgabe: z.vorgabe, wahl: z.wahl })),
   };
-  return { ok: true, plan, anzeige, zaehler, hash, bereit: zaehler.modelleNeu + zaehler.zuordnungenNeu > 0 };
+  /* Reimport-Hash durchreichen, damit import.mjs (bestaetigung nur bei bereit) an schichtUebernehmen
+     weiterleitet (409 DATEI_BEREITS_UEBERNOMMEN bzw. 422 NICHTS_ZU_UEBERNEHMEN; 0 Dubletten/Schreibvorgaenge). */
+  return { ok: true, plan, anzeige, zaehler, hash, bereit: zaehler.modelleNeu + zaehler.zuordnungenNeu + zaehler.zuordnungenUnveraendert > 0 };
 }
 /** Nummer des Modells (Reihenfolge der Datei) zu einem Namen, sonst null — der Name selbst geht nie hinaus. */
 function genutztNr(modelle, name) { const m = modelle.find((x) => x.name === name); return m ? m.nr : null; }
@@ -438,16 +474,22 @@ export function geschuetzteStellen(mandant, von, bis) {
     if (!istObjekt(a) || a.typ !== "tausch" || a.status !== "genehmigt") continue;
     const tVon = gueltigesDatum(a.datum) ? a.datum : (gueltigesDatum(a.von) ? a.von : null);
     const tBis = gueltigesDatum(a.datum) ? a.datum : (gueltigesDatum(a.bis) ? a.bis : tVon);
-    if (!tVon || !tBis || tBis < tVon || !schneidetSpanne(tVon, tBis, von, bis)) continue;
-    const start = tVon < von ? von : tVon;
-    const ende = tBis > bis ? bis : tBis;
+    const extraTage = [a.zielDatum, a.gegenDatum].filter(gueltigesDatum).filter((d) => d >= von && d <= bis);
+    const spannen = [];
+    if (tVon && tBis && tBis >= tVon && schneidetSpanne(tVon, tBis, von, bis)) {
+      spannen.push([tVon < von ? von : tVon, tBis > bis ? bis : tBis]);
+    }
+    for (const d of extraTage) spannen.push([d, d]);
+    if (!spannen.length) continue;
     const betroffene = [a.personId, a.partnerId].filter((x) => x !== undefined && x !== null && x !== "").map(String);
     if (!betroffene.length) continue;
     tauschAnzahl += 1;
     for (const pid of betroffene) {
       let s = genehmigteTausche.get(pid);
       if (!s) { s = new Set(); genehmigteTausche.set(pid, s); }
-      for (let d = start; d <= ende; d = plusTage(d, 1)) s.add(d);
+      for (const [start, ende] of spannen) {
+        for (let d = start; d <= ende; d = plusTage(d, 1)) s.add(d);
+      }
     }
   }
   return {
@@ -509,14 +551,17 @@ const bestehenderDienst = (mandant, personObj, datum) => {
 };
 
 const befundSignatur = (b) => `${b.art}|${b.datum}|${b.personId ?? ""}|${b.ref ?? ""}`;
-const befundAnonym = (b, istNeu) => ({
+const befundAnonym = (b, istNeu, geschuetzt = false) => ({
   art: String(b.art),
   kategorie: befundKategorie(b.art),
   schwere: b.schwere ?? null,
   datum: typeof b.datum === "string" ? b.datum : null,
   quelle: "altplan",
-  ...(typeof istNeu === "boolean" ? { istNeu } : {}),
+  ...(typeof istNeu === "boolean" ? { istNeu, imBestand: !istNeu } : {}),
+  ...(geschuetzt ? { geschuetzt: true } : {}),
 });
+
+const STANDARD_REGEL_FELDER = Object.freeze(["ruhezeit", "maxFolge", "maxNachtFolge"]);
 
 /** Ermittelt fehlende Grundlagen (Sollbesetzung, Qualifikationssoll, Vertragsdaten, Regeln, Kosten). */
 export function nichtBeurteilbarAus(mandant, hinweise = []) {
@@ -540,8 +585,13 @@ export function nichtBeurteilbarAus(mandant, hinweise = []) {
     aus.push({ bereich: "vertragsdaten", status: "nicht beurteilbar",
       grund: "mindestens eine person ohne gueltige sollzeit" });
   }
-  const fehlendeRegeln = (Array.isArray(hinweise) ? hinweise : [])
+  const fehlendeAusHinweisen = (Array.isArray(hinweise) ? hinweise : [])
     .filter((h) => h && h.art === "grundwert-verwendet" && h.feld).map((h) => String(h.feld));
+  const einstellungen = istObjekt(mandant?.einstellungen) ? mandant.einstellungen : {};
+  const fehlendeDirekt = fehlendeAusHinweisen.length
+    ? []
+    : STANDARD_REGEL_FELDER.filter((k) => !(typeof einstellungen[k] === "number" && Number.isFinite(einstellungen[k]) && einstellungen[k] > 0));
+  const fehlendeRegeln = [...new Set([...fehlendeAusHinweisen, ...fehlendeDirekt])];
   if (fehlendeRegeln.length) {
     aus.push({ bereich: "arbeitszeitregeln", status: "nicht beurteilbar",
       grund: `fehlende betriebsregeln (${fehlendeRegeln.join(", ")}); pruefung nutzt standardwerte` });
@@ -597,8 +647,9 @@ export function altplanVollAnalyse({ mandant, pruefung, von, bis, grenzen }) {
   const personenNachId = new Map((Array.isArray(mandant?.personen) ? mandant.personen : [])
     .filter(istObjekt).map((p) => [String(p.id), p]));
   const ausgerollt = [];
+  const abgedeckt = new Set();
   const abweichungen = [];
-  const abwZaehler = { neu: 0, geaendert: 0, entfaellt: 0, gleich: 0, geschuetzt: 0, geloeschtAusLeer: 0 };
+  const abwZaehler = { neu: 0, geaendert: 0, entfaellt: 0, gleich: 0, geschuetzt: 0, ausgelassen: 0, geloeschtAusLeer: 0, gegenVeroeffentlicht: 0, gegenAktuell: 0 };
   for (const [pid, liste] of [...nutzbarNachPerson.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const pObj = personenNachId.get(pid);
     if (!pObj) continue;
@@ -608,9 +659,14 @@ export function altplanVollAnalyse({ mandant, pruefung, von, bis, grenzen }) {
       for (const s of ausrollen({ modell: eintrag.mo, beginn: eintrag.z.werte.beginn, versatz: eintrag.z.werte.versatz,
         von, bis, ende, dienstarten: mandant.dienstarten })) {
         ausgerollt.push({ personId: pid, datum: s.datum, dienstId: s.dienstId });
+        abgedeckt.add(`${pid}|${s.datum}`);
         const vorher = bestehenderDienst(mandant, pObj, s.datum);
         const nachher = s.dienstId === null ? null : String(s.dienstId);
         if (vorher === nachher) { abwZaehler.gleich += 1; continue; }
+        const ym = s.datum.slice(0, 7);
+        const istVeroeff = schutz.veroeffentlichteMonate.includes(ym) || schutz.abgeschlosseneMonate.includes(ym);
+        if (istVeroeff) abwZaehler.gegenVeroeffentlicht += 1;
+        else abwZaehler.gegenAktuell += 1;
         const sg = schutzGrundDatum(schutz, pid, s.datum);
         if (sg) {
           abwZaehler.geschuetzt += 1;
@@ -625,11 +681,32 @@ export function altplanVollAnalyse({ mandant, pruefung, von, bis, grenzen }) {
     });
   }
 
+  /* Auslassungen: bestehende Dienste im Zeitraum ohne lesbare Importzeile bleiben unberührt (nie gelöscht). */
+  const ausgelassenePersonen = new Set();
+  const auslassungenBeispiele = [];
+  let auslassungenGeschuetzt = 0;
+  for (const [pid, pObj] of [...personenNachId.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (pObj.status === "gesperrt") continue;
+    for (let d = von; d <= bis; d = plusTage(d, 1)) {
+      if (abgedeckt.has(`${pid}|${d}`)) continue;
+      const vorher = bestehenderDienst(mandant, pObj, d);
+      if (vorher === null) continue;
+      abwZaehler.ausgelassen += 1;
+      ausgelassenePersonen.add(pid);
+      const sg = schutzGrundDatum(schutz, pid, d);
+      if (sg) auslassungenGeschuetzt += 1;
+      if (auslassungenBeispiele.length < 50) {
+        auslassungenBeispiele.push({ datum: d, geschuetztGrund: sg, vorher });
+      }
+    }
+  }
+
   const nichtBeurteilbar = nichtBeurteilbarAus(mandant, pruefung.hinweise);
   const tage = between(von, bis) + 1;
   const kosten = personenNachId.size * tage;
   let altplanKonflikte = [];
   let altplanKonflikteStatus = "ok";
+  const altplanKonflikteZaehler = { gesamt: 0, bereitsImAltplan: 0, neu: 0, geloest: 0 };
   if (kosten > g.pruefTage) {
     altplanKonflikteStatus = "nicht beurteilbar";
     nichtBeurteilbar.push({ bereich: "altplanKonflikte", status: "nicht beurteilbar",
@@ -639,7 +716,17 @@ export function altplanVollAnalyse({ mandant, pruefung, von, bis, grenzen }) {
     const vorherSigs = new Set(vorherBefunde.map(befundSignatur));
     const entwurfM = entwurfKopieMitAbweichungen(mandant, ausgerollt);
     const nachherBefunde = pruefen(entwurfM, von, bis);
-    altplanKonflikte = nachherBefunde.map((b) => befundAnonym(b, !vorherSigs.has(befundSignatur(b))));
+    const nachherSigs = new Set(nachherBefunde.map(befundSignatur));
+    altplanKonflikte = nachherBefunde.map((b) => {
+      const istNeu = !vorherSigs.has(befundSignatur(b));
+      const istGeschuetzt = b.personId !== null && b.personId !== undefined && typeof b.datum === "string"
+        ? schutzGrundDatum(schutz, b.personId, b.datum) !== null : false;
+      return befundAnonym(b, istNeu, istGeschuetzt);
+    });
+    altplanKonflikteZaehler.gesamt = altplanKonflikte.length;
+    altplanKonflikteZaehler.neu = altplanKonflikte.filter((b) => b.istNeu === true).length;
+    altplanKonflikteZaehler.bereitsImAltplan = altplanKonflikte.filter((b) => b.istNeu === false).length;
+    altplanKonflikteZaehler.geloest = [...vorherSigs].filter((sig) => !nachherSigs.has(sig)).length;
   }
 
   const nachKategorie = {};
@@ -648,11 +735,20 @@ export function altplanVollAnalyse({ mandant, pruefung, von, bis, grenzen }) {
     lesefehler,
     altplanKonflikte,
     altplanKonflikteStatus,
+    altplanKonflikteZaehler,
     altplanKonflikteNachKategorie: nachKategorie,
     abweichungen,
     abweichungenZaehler: abwZaehler,
+    auslassungen: {
+      anzahl: abwZaehler.ausgelassen,
+      personenAnzahl: ausgelassenePersonen.size,
+      geschuetztAnzahl: auslassungenGeschuetzt,
+      beispiele: auslassungenBeispiele,
+    },
     nichtBeurteilbar,
     schutz: schutz.zaehler,
+    planStatus: "entwurf",
+    veroeffentlichterPlanUnveraendert: true,
     hinweis: "drei getrennte klassen (lesefehler, konflikte im altplan, abweichungen); fehlende grundlagen sind als nicht beurteilbar markiert.",
   };
 }
@@ -668,7 +764,7 @@ export function duplikatPruefenSchicht(neuM) {
   for (const p of (Array.isArray(neuM?.personen) ? neuM.personen : []).filter(istObjekt)) {
     const seenZ = new Set();
     for (const z of (Array.isArray(p[ZUORDNUNG_FELD]) ? p[ZUORDNUNG_FELD] : []).filter(istObjekt)) {
-      const k = `${z.modellId ?? ""}|${z.gueltigAb ?? ""}|${z.gueltigBis ?? ""}|${z.versatz ?? ""}`;
+      const k = `${z.modellId ?? ""}|${z.gueltigAb ?? ""}|${z.gueltigBis ?? ""}|${z.versatz ?? 0}`;
       if (seenZ.has(k)) return "Zuordnungs-Duplikat";
       seenZ.add(k);
     }

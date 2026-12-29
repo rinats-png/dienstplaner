@@ -3,7 +3,7 @@ import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
@@ -16,6 +16,11 @@ import { altplanTabelleMaskieren, F7A_MASKIERUNG_VERSION } from "../lib/intellig
 import { AltplanMappingsFehler, altplanMappingsFuerScope } from "../lib/import/altplan-mappings-store.mjs";
 import { sperrlisteBilden } from "../lib/intelligence/leckpruefung.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
+import { befundKategorie, geschuetzteStellen, nichtBeurteilbarAus } from "../lib/import/schichtuebernahme.mjs";
+import { mitMerkmalen, pruefen } from "../lib/engine/befunde.mjs";
+import { personTag } from "../lib/engine/plan.mjs";
+import { mitTagesdatum } from "../lib/engine/zeit.mjs";
+import { addDays } from "../lib/regelwerk.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 
@@ -123,6 +128,212 @@ function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
   if (b.quelle === "preisgestaltung") return false;
   const stand = geminiKundenCreditStand(b.standEingabe);
   return !stand || stand.gesperrt === true;
+}
+
+const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
+const objektListe = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
+const befundSig = (b) => `${b.art}|${b.datum}|${b.personId ?? ""}|${b.ref ?? ""}`;
+const schutzGrundFuerTag = (schutz, personId, datum) => {
+  const ym = datum.slice(0, 7);
+  if (schutz.abgeschlosseneMonate.includes(ym)) return "abgeschlossen";
+  if (schutz.veroeffentlichteMonate.includes(ym)) return "veroeffentlicht";
+  const pid = String(personId);
+  if (schutz.genehmigteTausche.get(pid)?.has(datum)) return "tausch";
+  if ((schutz.abwesenheiten.get(pid) || []).some((a) => a.von <= datum && a.bis >= datum)) return "abwesenheit";
+  return null;
+};
+const randtageFuerPruefung = (e) => {
+  const n = (x) => (Number.isInteger(x) && x > 0 ? Math.min(x, 31) : 0);
+  return Math.max(2, n(e.maxFolge) + 1, n(e.maxNachtFolge) + 1);
+};
+
+/**
+ * Erstellt die strikt getrennte, anonymisierte Altplan-Analyse zur Vorschau (nur lesend, keine zweite Regelmaschine):
+ * 1. `lesefehler`, 2. `altplanKonflikte` (bestehende UND neue!), 3. `abweichungen` (inkl. Schutz & Auslassungen),
+ * 4. `nichtBeurteilbar`, 5. `schutz`. Keine Zellinhalte, Namen oder Personalnummern.
+ */
+function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau, uebersprungen, heute }) {
+  const basis = {
+    ...mandant,
+    personen: objektListe(mandant?.personen).sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0)),
+    dienstarten: objektListe(mandant?.dienstarten),
+    abwesenheiten: objektListe(mandant?.abwesenheiten),
+    abweichungen: istObj(mandant?.abweichungen) ? mandant.abweichungen : {},
+    einspruenge: objektListe(mandant?.einspruenge),
+    qualifikationen: objektListe(mandant?.qualifikationen),
+    einheiten: objektListe(mandant?.einheiten),
+    einstellungen: istObj(mandant?.einstellungen) ? mandant.einstellungen : {},
+  };
+  const von = vorschau.zeitraum.von;
+  const bis = vorschau.zeitraum.bis;
+  const schutz = geschuetzteStellen(mandantSchutz, von, bis);
+  const nz = vorschau.nichtZugeordnet || {};
+  const uebersprungenKurz = (Array.isArray(uebersprungen) ? uebersprungen : []).slice(0, ALTPLAN_GRENZEN.bericht);
+  const lesefehler = {
+    uebersprungenAnzahl: Array.isArray(uebersprungen) ? uebersprungen.length : 0,
+    unbekanntKuerzel: vorschau.zahlen?.unbekanntKuerzel || 0,
+    mehrdeutigKuerzel: vorschau.zahlen?.mehrdeutigKuerzel || 0,
+    unbekanntePerson: vorschau.zahlen?.unbekanntePerson || 0,
+    mehrdeutigePerson: vorschau.zahlen?.mehrdeutigePerson || 0,
+    doppelt: vorschau.zahlen?.doppelt || 0,
+    zeitAbweichung: Array.isArray(nz.zeitAbweichung) ? nz.zeitAbweichung.length : 0,
+    neuBestaetigen: Array.isArray(nz.neuBestaetigen) ? nz.neuBestaetigen.length : 0,
+    uebersprungen: uebersprungenKurz,
+    details: nz,
+  };
+
+  const diffZeilen = Array.isArray(vorschau.unterschied?.zeilen) ? vorschau.unterschied.zeilen : [];
+  const abgedeckt = new Set();
+  const abwMap = { ...basis.abweichungen };
+  const abweichungen = [];
+  const abwZaehler = {
+    neu: 0, geaendert: 0, entfaellt: 0, gleich: 0, nicht_vergleichbar: 0,
+    geschuetzt: 0, ausgelassen: 0, geloeschtAusLeer: 0, gegenVeroeffentlicht: 0, gegenAktuell: 0,
+  };
+  for (const d of diffZeilen) {
+    const tagSchl = `${d.personId}|${d.datum}`;
+    if (!abgedeckt.has(tagSchl)) {
+      abgedeckt.add(tagSchl);
+      abwMap[tagSchl] = d.vorschlag === null ? "-" : String(d.vorschlag);
+    }
+    const ym = d.datum.slice(0, 7);
+    const istVeroeff = schutz.veroeffentlichteMonate.includes(ym) || schutz.abgeschlosseneMonate.includes(ym);
+    const sg = d.status === "gleich" ? null : schutzGrundFuerTag(schutz, d.personId, d.datum);
+    if (d.status !== "gleich") {
+      if (istVeroeff) abwZaehler.gegenVeroeffentlicht += 1;
+      else abwZaehler.gegenAktuell += 1;
+    }
+    if (sg) {
+      abwZaehler.geschuetzt += 1;
+      abweichungen.push({
+        zeile: d.zeile, datum: d.datum, status: "geschuetzt",
+        geschuetztGrund: sg, vorher: d.heute ?? null, nachher: d.vorschlag ?? null,
+      });
+    } else {
+      if (Object.prototype.hasOwnProperty.call(abwZaehler, d.status)) abwZaehler[d.status] += 1;
+      abweichungen.push({
+        zeile: d.zeile, datum: d.datum, status: d.status,
+        geschuetztGrund: null, vorher: d.heute ?? null, nachher: d.vorschlag ?? null,
+      });
+    }
+  }
+
+  /* Auslassungen: bestehende Dienste im Zeitraum ohne lesbare Importzeile bleiben unberührt (nie gelöscht). */
+  const ausgelassenePersonen = new Set();
+  const auslassungenBeispiele = [];
+  let auslassungenGeschuetzt = 0;
+  const nichtBeurteilbar = nichtBeurteilbarAus(basis);
+  if ((vorschau.zahlen?.abwesenheit || 0) > 0) {
+    nichtBeurteilbar.push({
+      bereich: "abwesenheitsarten",
+      status: "nicht beurteilbar",
+      grund: "abwesenheitskuerzel werden im altplan ohne art nicht uebernommen",
+    });
+  }
+
+  let altplanKonflikte = [];
+  let altplanKonflikteStatus = "ok";
+  const altplanKonflikteZaehler = { gesamt: 0, bereitsImAltplan: 0, neu: 0, geloest: 0 };
+  const nachKategorie = {};
+  try {
+    mitTagesdatum(heute, () => mitMerkmalen(() => false, () => {
+      for (const p of basis.personen) {
+        if (p.status === "gesperrt") continue;
+        const pid = String(p.id);
+        for (let d = von; d <= bis; d = addDays(d, 1)) {
+          if (abgedeckt.has(`${pid}|${d}`)) continue;
+          let tag;
+          try { tag = personTag(basis, p, d); } catch { continue; }
+          if (!tag || !tag.dienstId || tag.abwesenheit) continue;
+          abwZaehler.ausgelassen += 1;
+          ausgelassenePersonen.add(pid);
+          const sg = schutzGrundFuerTag(schutz, pid, d);
+          if (sg) auslassungenGeschuetzt += 1;
+          if (auslassungenBeispiele.length < 50) {
+            auslassungenBeispiele.push({ datum: d, geschuetztGrund: sg, vorher: String(tag.dienstId) });
+          }
+        }
+      }
+      if (vorschau.konflikteStatus !== "ok") {
+        altplanKonflikteStatus = "nicht beurteilbar";
+        nichtBeurteilbar.push({
+          bereich: "altplanKonflikte",
+          status: "nicht beurteilbar",
+          grund: "konfliktpruefung der vorschau war nicht rechenbar",
+        });
+        return;
+      }
+      const gedacht = { ...basis, abweichungen: abwMap };
+      const rand = randtageFuerPruefung(basis.einstellungen);
+      const vorherSigs = new Set();
+      const nachherMap = new Map();
+      const fensterTage = ALTPLAN_GRENZEN.evalFensterTage;
+      for (let fVon = von; fVon <= bis; fVon = addDays(fVon, fensterTage)) {
+        const fBisKand = addDays(fVon, fensterTage - 1);
+        const fBis = fBisKand <= bis ? fBisKand : bis;
+        const wStart = addDays(fVon, -rand);
+        const wEnde = addDays(fBis, rand);
+        for (const b of pruefen(basis, wStart, wEnde)) vorherSigs.add(befundSig(b));
+        for (const b of pruefen(gedacht, wStart, wEnde)) {
+          const sig = befundSig(b);
+          if (!nachherMap.has(sig)) nachherMap.set(sig, b);
+        }
+      }
+      const sortiert = [...nachherMap.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      for (const [sig, b] of sortiert) {
+        const istNeu = !vorherSigs.has(sig);
+        const kategorie = befundKategorie(b.art);
+        nachKategorie[kategorie] = (nachKategorie[kategorie] || 0) + 1;
+        altplanKonflikteZaehler.gesamt += 1;
+        if (istNeu) altplanKonflikteZaehler.neu += 1;
+        else altplanKonflikteZaehler.bereitsImAltplan += 1;
+        if (altplanKonflikte.length < ALTPLAN_GRENZEN.bericht) {
+          const geschuetzt = b.personId !== null && b.personId !== undefined && typeof b.datum === "string"
+            ? schutzGrundFuerTag(schutz, b.personId, b.datum) !== null : false;
+          altplanKonflikte.push({
+            art: String(b.art),
+            kategorie,
+            schwere: b.schwere ?? null,
+            datum: typeof b.datum === "string" ? b.datum : null,
+            quelle: "altplan",
+            istNeu,
+            imBestand: !istNeu,
+            ...(geschuetzt ? { geschuetzt: true } : {}),
+          });
+        }
+      }
+      altplanKonflikteZaehler.geloest = [...vorherSigs].filter((sig) => !nachherMap.has(sig)).length;
+    }));
+  } catch {
+    altplanKonflikte = [];
+    altplanKonflikteStatus = "nicht beurteilbar";
+    nichtBeurteilbar.push({
+      bereich: "altplanKonflikte",
+      status: "nicht beurteilbar",
+      grund: "vollpruefung der konflikte konnte nicht ausgefuehrt werden",
+    });
+  }
+
+  return {
+    lesefehler,
+    altplanKonflikte,
+    altplanKonflikteStatus,
+    altplanKonflikteZaehler,
+    altplanKonflikteNachKategorie: nachKategorie,
+    abweichungen: abweichungen.slice(0, ALTPLAN_GRENZEN.bericht),
+    abweichungenZaehler: abwZaehler,
+    auslassungen: {
+      anzahl: abwZaehler.ausgelassen,
+      personenAnzahl: ausgelassenePersonen.size,
+      geschuetztAnzahl: auslassungenGeschuetzt,
+      beispiele: auslassungenBeispiele,
+    },
+    nichtBeurteilbar,
+    schutz: schutz.zaehler,
+    planStatus: "entwurf",
+    veroeffentlichterPlanUnveraendert: true,
+    hinweis: "drei getrennte klassen (lesefehler, konflikte im altplan, abweichungen); fehlende grundlagen sind als nicht beurteilbar markiert.",
+  };
 }
 
 function waehleDispatcher(optionen, mandant) {
@@ -241,8 +452,9 @@ export async function altplanBehandeln(req, optionen = {}) {
         nurAktiv: true,
       });
     }
+    const heute = laufenderTag();
     const vorschau = await altplanVorschau({
-      sitzung: { ...s, rolle: vorRolle, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
+      sitzung: { ...s, rolle: vorRolle, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute,
       ladeBestand: async () => vorBestand,
       /* Die Freigabe des deterministischen Weges ist der Schalter oben; Gemini läuft nur bei Betriebs-Opt-in und offenem BE-02-Gate. */
       schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
@@ -251,6 +463,10 @@ export async function altplanBehandeln(req, optionen = {}) {
       ...(dispatcher ? { sperrliste: sperrlisteBilden(vorMandant, { raum: s.bestand }) } : {}),
       ...(scopeAktiv ? { mappings, mandantId: vorMandant.id, standortId, vorlageId, legendeHash } : {}),
     });
+    const sichtAnalyse = bestandFuerRolle(vorBestand, { ...s, rolle: vorRolle });
+    const mandantAnalyse = (sichtAnalyse && Array.isArray(sichtAnalyse.mandanten)
+      && sichtAnalyse.mandanten.find((x) => x && String(x.id) === String(vorMandant.id))) || vorMandant;
+    const analyse = baueAltplanAnalyse({ mandant: mandantAnalyse, mandantSchutz: vorMandant, vorschau, uebersprungen: t.uebersprungen, heute });
     /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credit-Sperre erneut prüfen (fail-closed). */
     if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
       const nachTor = await sitzungsRaumTor(store(), s);
@@ -277,6 +493,7 @@ export async function altplanBehandeln(req, optionen = {}) {
       maskierung,
       ...(scopeAktiv ? { legendeHash, zuordnungsScope: { standortId, vorlageId } } : {}),
       vorschau,
+      analyse,
     }), tarifAP.erg);
   } catch (e) {
     /* Nie ein Text aus dem Kern (er könnte Daten nennen). */
