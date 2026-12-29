@@ -238,7 +238,7 @@ describe("Altplan Großpläne (>= 250 Personen / 5.000+ Dienste, Chunking)", () 
     expect(res.vollstaendigkeit).toEqual({
       verarbeitet: 2,
       gesamt: 2,
-      komplett: true,
+      komplett: false,
       abgeschnitten: false,
       kiZeitfensterAbgeschnitten: true,
     });
@@ -289,7 +289,7 @@ describe("Altplan Großpläne (>= 250 Personen / 5.000+ Dienste, Chunking)", () 
       const slice = alleEintraege.slice(s, s + 1500);
       teile.push({
         ok: true,
-        blaetter: [blatt],
+        blaetter: [s === 0 ? blatt : { klassifikation: "aktiv", name: "Dezember 2026" }],
         eintraege: slice,
         ausgelasseneBereiche: [],
         hinweise: [],
@@ -329,6 +329,19 @@ describe("Altplan Großpläne (>= 250 Personen / 5.000+ Dienste, Chunking)", () 
       },
     ]);
     expect(mitTeilflag.vollstaendigkeit.komplett).toBe(false);
+
+    // String-"false" bei ok, fehlende vollstaendigkeit+eintraege und ungültiges Blatt bleiben fail-closed.
+    const mitStringFalse = fuehreTeilergebnisseZusammen([{ ok: "false", blaetter: [blatt], eintraege: [alleEintraege[0]] }]);
+    expect(mitStringFalse.ok).toBe(false);
+    expect(mitStringFalse.vollstaendigkeit.komplett).toBe(false);
+
+    const ohneMetadaten = fuehreTeilergebnisseZusammen([{ ok: true }]);
+    expect(ohneMetadaten.vollstaendigkeit.komplett).toBe(false);
+
+    const mitKaputtemBlatt = fuehreTeilergebnisseZusammen([{ ok: true, blaetter: ["kaputt"], eintraege: [alleEintraege[0]] }]);
+    expect(mitKaputtemBlatt.ok).toBe(false);
+    expect(mitKaputtemBlatt.vollstaendigkeit.komplett).toBe(false);
+    expect(mitKaputtemBlatt.blaetter).toHaveLength(0);
   });
 
   it("weist Pläne oberhalb von ALTPLAN_GRENZEN.gesamtZeilen (20.000) fail-closed mit KI_EINGABE ab", async () => {

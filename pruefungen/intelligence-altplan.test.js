@@ -445,7 +445,7 @@ describe("ALT-05: Chunked Scaling, Grenzregeln, Vollständigkeit & KI-Sicherheit
     const gesendet = offenerDispatcher.ausfuehren.mock.calls[0][0].anfrage.eingabe;
     expect(gesendet.zeitraum).toEqual({ von: "2026-11-01", bis: "2027-01-01" });
     expect(offen.vollstaendigkeit).toEqual({
-      verarbeitet: 2, gesamt: 2, komplett: true, abgeschnitten: false, kiZeitfensterAbgeschnitten: true,
+      verarbeitet: 2, gesamt: 2, komplett: false, abgeschnitten: false, kiZeitfensterAbgeschnitten: true,
     });
     expect(offen.zusammenfassung.verfuegbar).toBe(true);
   });

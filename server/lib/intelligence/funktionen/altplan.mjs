@@ -525,7 +525,7 @@ export async function altplanVorschau(o) {
     vollstaendigkeit: {
       verarbeitet,
       gesamt: zeilen.length,
-      komplett: verarbeitet === zeilen.length && !abgeschnitten,
+      komplett: verarbeitet === zeilen.length && !abgeschnitten && !kiZeitfensterAbgeschnitten,
       abgeschnitten,
       kiZeitfensterAbgeschnitten,
     },

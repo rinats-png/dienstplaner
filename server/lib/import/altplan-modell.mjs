@@ -479,6 +479,13 @@ function eintragQuellSignatur(e) {
   ]);
 }
 
+function kanonischJson(wert) {
+  if (wert === null || typeof wert !== "object") return JSON.stringify(wert);
+  if (Array.isArray(wert)) return `[${wert.map(kanonischJson).join(",")}]`;
+  const keys = Object.keys(wert).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${kanonischJson(wert[k])}`).join(",")}}`;
+}
+
 /**
  * Führt mehrere Teilergebnisse verlustfrei zusammen:
  * - Summiert `verarbeitet` und `gesamt`, OR-verknüpft Abbruchflags.
@@ -512,13 +519,18 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
       teileKomplett = false;
       continue;
     }
-    if (teil.ok === false) {
+    if (teil.ok !== undefined && teil.ok !== true) {
       ok = false;
       teileKomplett = false;
     }
     if (Array.isArray(teil.blaetter)) {
       for (const b of teil.blaetter) {
-        const sig = JSON.stringify(b);
+        if (!istObjekt(b) || hatVerbotenenSchluessel(b)) {
+          ok = false;
+          teileKomplett = false;
+          continue;
+        }
+        const sig = kanonischJson(b);
         if (gesehenBlaetter.has(sig)) continue;
         gesehenBlaetter.add(sig);
         blaetter.push(b);
@@ -560,6 +572,8 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
     } else if (Array.isArray(teil.eintraege)) {
       verarbeitet += teil.eintraege.length;
       gesamt += teil.eintraege.length;
+    } else {
+      teileKomplett = false;
     }
   }
 
