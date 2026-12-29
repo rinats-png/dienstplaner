@@ -147,7 +147,7 @@ describe("Tagesfazit (ANW-T04-2)", () => {
 
 describe("Verweise und Texte", () => {
   it("Planexport am Monatsplan nur mit demselben Recht wie unter Betrieb; Handbuch nennt ihn", () => {
-    expect(quelle("../src/ansichten/monatsplan.jsx")).toContain('{darf(sitz, "org.edit") && <Btn onClick={akt.exportCSV}>Plan als CSV</Btn>}');
+    expect(quelle("../src/ansichten/monatsplan.jsx")).toContain('{darf(sitz, "org.edit") && <Btn onClick={() => { setAktionenOffen(false); akt.exportCSV(); }}>Plan als CSV</Btn>}');
     expect(quelle("../src/handbuch-inhalt.js")).toContain("Plan als Datei für Excel: „Plan als CSV“ im Monatsplan");
   });
   it("Selbststart ohne E-Mail verspricht keine Rückmeldung", () => {
