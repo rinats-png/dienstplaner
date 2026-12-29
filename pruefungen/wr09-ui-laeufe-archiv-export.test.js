@@ -25,6 +25,12 @@ import {
   postenAusApiNormalisieren,
   sichererApiBasisPfad as sichererPfadOp,
 } from "../src/komponenten/abrechnung/offene-posten-export-panel.jsx";
+import {
+  KundenVertraegePanel,
+  angebotUmwandlungErlaubt,
+  kundenVertraegeLaden,
+} from "../src/komponenten/abrechnung/kunden-vertraege-panel.jsx";
+import { TrackBRechnungenListe } from "../src/ansichten/betreiberrechnungen.jsx";
 import { zustandErstellen, offenePostenBerechnen } from "../server/lib/abrechnung/korrektur-mahnwesen.mjs";
 import { AUSNAHME_STATUS } from "../server/lib/abrechnung/ausnahme-warteschlange.mjs";
 import {
@@ -357,5 +363,127 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
     }));
     expect(ohneSperren).not.toContain(">offen<");
     expect((ohneSperren.match(/>geschlossen</g) || []).length).toBe(Object.keys(ABRECHNUNG_SCHALTER_STANDARD).length);
+  });
+
+  it("W-R19: Angebotsumwandlung bleibt fail-closed gesperrt bis Server-Flag strikt === true ist", async () => {
+    expect(angebotUmwandlungErlaubt({ serverFlag: false })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: false, propFlag: true })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: "true" })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: 1 })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: true, demo: true })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: true })).toBe(true);
+    expect(angebotUmwandlungErlaubt({ serverFlag: true, propFlag: true })).toBe(true);
+    expect(angebotUmwandlungErlaubt({ serverFlag: true, propFlag: false })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: false, propFlag: "true" })).toBe(false);
+    expect(angebotUmwandlungErlaubt({ serverFlag: true, propFlag: "true" })).toBe(false);
+
+    const apiErg = await kundenVertraegeLaden({
+      fetchFn: async (url) => ({
+        ok: true,
+        status: 200,
+        async json() {
+          if (String(url).endsWith("/angebote")) {
+            return { ok: true, daten: { eintraege: [], umwandlungFreigegeben: "true" } };
+          }
+          return { ok: true, daten: { eintraege: [] } };
+        },
+      }),
+    });
+    expect(apiErg.ok).toBe(true);
+    expect(apiErg.umwandlungFreigegeben).toBe(false);
+
+    const musterDaten = {
+      kunden: [],
+      vertraege: [],
+      angebote: [{
+        id: "ang-ui-1",
+        titel: "Angebot Test",
+        status: "bestaetigt",
+        monatNetto: 199,
+        umwandlungsvorschau: { tarif: "pro", monatNetto: 199, jahrNetto: 2388, kondition: "Standard" },
+      }],
+    };
+    const htmlGesperrt = renderToStaticMarkup(h(KundenVertraegePanel, {
+      initialTab: "angebote",
+      initialDaten: musterDaten,
+      stichtag: "2026-12-29",
+    }));
+    expect(htmlGesperrt).toContain("Umwandlung gesperrt (Vorschau)");
+    expect(htmlGesperrt).not.toContain("In Vertrag übernehmen…");
+
+    // propFlag: true darf serverFlag: false NIEMALS übersteuern (P2-2 fail-closed)!
+    const htmlPropOhneServer = renderToStaticMarkup(h(KundenVertraegePanel, {
+      initialTab: "angebote",
+      initialDaten: musterDaten,
+      stichtag: "2026-12-29",
+      umwandlungFreigegeben: true,
+    }));
+    expect(htmlPropOhneServer).toContain("Umwandlung gesperrt (Vorschau)");
+    expect(htmlPropOhneServer).not.toContain("In Vertrag übernehmen…");
+
+    const htmlStringFlag = renderToStaticMarkup(h(KundenVertraegePanel, {
+      initialTab: "angebote",
+      initialDaten: musterDaten,
+      stichtag: "2026-12-29",
+      umwandlungFreigegeben: "true",
+    }));
+    expect(htmlStringFlag).toContain("Umwandlung gesperrt (Vorschau)");
+    expect(htmlStringFlag).not.toContain("In Vertrag übernehmen…");
+
+    const htmlDemo = renderToStaticMarkup(h(KundenVertraegePanel, {
+      initialTab: "angebote",
+      initialDaten: musterDaten,
+      stichtag: "2026-12-29",
+      umwandlungFreigegeben: true,
+      demo: true,
+    }));
+    expect(htmlDemo).toContain("Umwandlung gesperrt (Vorschau)");
+  });
+
+  it("W-R08: TrackBRechnungenListe zeigt Fortschritt und Button 'Nächste 50 prüfen' bei hatWeitere=true", () => {
+    const htmlWeiter = renderToStaticMarkup(h(TrackBRechnungenListe, {
+      initialEintraege: [{
+        id: "RE-2026-1001",
+        rechnungsNummer: "RE-2026-1001",
+        mandantId: "m-1",
+        bruttoCent: 11900,
+        siegelStatus: "gueltig",
+      }],
+      initialSiegelPruefung: {
+        geprueft: true,
+        offset: 0,
+        limit: 50,
+        gesamt: 55,
+        geprueftBis: 50,
+        naechsterOffset: 50,
+        hatWeitere: true,
+        gueltig: 50,
+        ungueltig: 0,
+        fehler: 0,
+        nichtGefunden: 0,
+        nichtGeprueftLimit: 5,
+      },
+    }));
+    expect(htmlWeiter).toContain("50/55");
+    expect(htmlWeiter).toContain("Nächste 50 prüfen");
+
+    const htmlFertig = renderToStaticMarkup(h(TrackBRechnungenListe, {
+      initialEintraege: [],
+      initialSiegelPruefung: {
+        geprueft: true,
+        offset: 0,
+        limit: 50,
+        gesamt: 10,
+        geprueftBis: 10,
+        naechsterOffset: null,
+        hatWeitere: false,
+        gueltig: 10,
+        ungueltig: 0,
+        fehler: 0,
+        nichtGefunden: 0,
+        nichtGeprueftLimit: 0,
+      },
+    }));
+    expect(htmlFertig).not.toContain("Nächste 50 prüfen");
   });
 });

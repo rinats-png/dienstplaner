@@ -2283,7 +2283,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     if (!erg.ok) return erg;
     let eintraege = await qaListeFiltern(store, erg.eintraege, qaRaum, qaMandanten);
     if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
-    return { ok: true, daten: { eintraege } };
+    /* W-R19: Explizites read-only Server-Flag (fail-closed false; öffnet keine kommerzielle Sperre). */
+    return { ok: true, daten: { eintraege, umwandlungFreigegeben: false } };
   },
 
   async angebotFn({ store, aktion, daten, sitzung, jetztIso }) {
@@ -2294,6 +2295,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       const idx = erg.eintraege.findIndex((e) => istObjekt(e) && e.angebotId === angebotId);
       if (idx < 0) return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Angebot nicht gefunden." };
       const aktuell = erg.eintraege[idx];
+      let vertraegeExistierte = false;
+      let vertraegeAlt = null;
       let res;
       if (aktion === "version") {
         res = angebotVersionErstellen(aktuell, istObjekt(daten.aenderung) ? daten.aenderung : daten);
@@ -2304,8 +2307,17 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           am: heuteAusIso(jetztIso),
         });
       } else {
+        /* W-R19 Idempotenz: bestehende Verträge VOR angebotInVertragUebernehmen laden
+           und niemals ungeprüft aus dem Client-Rumpf übernehmen. */
+        const vtRoh = await store.get(ABRECHNUNG_VERTRAEGE_KEY, { type: "json" });
+        if (vtRoh !== null && vtRoh !== undefined && !Array.isArray(vtRoh)) {
+          return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Abrechnungsliste ist beschädigt (fail-closed)." };
+        }
+        vertraegeExistierte = vtRoh !== null && vtRoh !== undefined;
+        vertraegeAlt = Array.isArray(vtRoh) ? vtRoh : [];
         res = angebotInVertragUebernehmen(aktuell, {
           ...(istObjekt(daten.optionen) ? daten.optionen : daten),
+          bestehendeVertraege: vertraegeAlt,
           durch: sitzung.akteur,
           erstelltAm: jetztIso,
         });
@@ -2314,28 +2326,34 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         const code = typeof res.code === "string" ? res.code : "ANGEBOT_FEHLER";
         return { ok: false, status: fehlerStatusFuerCode(code, res.status || 422), code, fehler: res.fehler || "Angebotsaktion abgewiesen." };
       }
+      const neuerVertrag = res.vertrag || res.lebenszyklus || null;
+      if (aktion === "uebernehmen" && (res.idempotent === true || res.wiederholung === true)) {
+        return {
+          ok: true,
+          status: 200,
+          daten: {
+            angebot: res.angebot,
+            ...(neuerVertrag ? { vertrag: neuerVertrag } : {}),
+            idempotent: true,
+            wiederholung: true,
+          },
+        };
+      }
       const neu = [...erg.eintraege];
       neu[idx] = res.angebot;
-      const neuerVertrag = res.vertrag || res.lebenszyklus || null;
       if (aktion === "uebernehmen" && neuerVertrag) {
-        const vtRoh = await store.get(ABRECHNUNG_VERTRAEGE_KEY, { type: "json" });
-        if (vtRoh !== null && vtRoh !== undefined && !Array.isArray(vtRoh)) {
-          return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Abrechnungsliste ist beschädigt (fail-closed)." };
-        }
-        const vertraegeExistierte = vtRoh !== null && vtRoh !== undefined;
-        const vertraegeAlt = Array.isArray(vtRoh) ? vtRoh : [];
         let angeboteCommitOk = false;
         let vertraegeCommitOk = false;
         try {
           await store.setJSON(ABRECHNUNG_ANGEBOTE_KEY, neu);
           angeboteCommitOk = true;
-          await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...vertraegeAlt, neuerVertrag]);
+          await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...(vertraegeAlt || []), neuerVertrag]);
           vertraegeCommitOk = true;
         } catch {
           let rollbackOk = true;
           if (vertraegeCommitOk) {
             try {
-              await snapshotZuruecksetzen(store, ABRECHNUNG_VERTRAEGE_KEY, vertraegeExistierte, vertraegeAlt);
+              await snapshotZuruecksetzen(store, ABRECHNUNG_VERTRAEGE_KEY, vertraegeExistierte, vertraegeAlt || []);
             } catch {
               rollbackOk = false;
             }
@@ -2497,6 +2515,41 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         },
       };
     }
+    const rohOffsetA = query.siegelOffset === undefined || query.siegelOffset === null ? "" : String(query.siegelOffset).trim();
+    const rohOffsetB = query.offset === undefined || query.offset === null ? "" : String(query.offset).trim();
+    if (rohOffsetA && rohOffsetB && rohOffsetA !== rohOffsetB) {
+      return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "Widersprüchliche Werte für siegelOffset und offset." };
+    }
+    const rohOffset = rohOffsetA || rohOffsetB;
+    let siegelOffset = 0;
+    if (rohOffset) {
+      if (!/^\d+$/.test(rohOffset)) {
+        return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "offset/siegelOffset muss eine nicht-negative Ganzzahl sein." };
+      }
+      const parsed = Number.parseInt(rohOffset, 10);
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "offset/siegelOffset ist außerhalb des gültigen Bereichs." };
+      }
+      siegelOffset = parsed;
+    }
+    const rohLimitA = query.siegelLimit === undefined || query.siegelLimit === null ? "" : String(query.siegelLimit).trim();
+    const rohLimitB = query.limit === undefined || query.limit === null ? "" : String(query.limit).trim();
+    if (rohLimitA && rohLimitB && rohLimitA !== rohLimitB) {
+      return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "Widersprüchliche Werte für siegelLimit und limit." };
+    }
+    const rohLimit = rohLimitA || rohLimitB;
+    let siegelLimit = RECHNUNGEN_SIEGEL_PRUEF_LIMIT;
+    if (rohLimit) {
+      if (!/^\d+$/.test(rohLimit)) {
+        return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "limit/siegelLimit muss eine Ganzzahl zwischen 1 und 50 sein." };
+      }
+      const parsed = Number.parseInt(rohLimit, 10);
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > RECHNUNGEN_SIEGEL_PRUEF_LIMIT) {
+        return { ok: false, status: 422, code: "EINGABE_UNGUELTIG", fehler: "limit/siegelLimit muss zwischen 1 und 50 liegen." };
+      }
+      siegelLimit = parsed;
+    }
+    const gesamt = zustand.rechnungen.length;
     const eintraege = [];
     let anzahlGeprueft = 0;
     let gueltig = 0;
@@ -2504,8 +2557,13 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     let nichtGefunden = 0;
     let fehler = 0;
     let nichtGeprueftLimit = 0;
-    for (const r of zustand.rechnungen) {
-      if (anzahlGeprueft >= RECHNUNGEN_SIEGEL_PRUEF_LIMIT) {
+    for (let i = 0; i < gesamt; i += 1) {
+      const r = zustand.rechnungen[i];
+      if (i < siegelOffset) {
+        eintraege.push({ ...r, siegelStatus: "unprueft_liste" });
+        continue;
+      }
+      if (anzahlGeprueft >= siegelLimit) {
         nichtGeprueftLimit += 1;
         eintraege.push({ ...r, siegelStatus: "nicht_geprueft_limit" });
         continue;
@@ -2546,22 +2604,30 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         eintraege.push({ ...r, siegelStatus: "fehler" });
       }
     }
+    const geprueftBis = Math.min(siegelOffset + anzahlGeprueft, gesamt);
+    const hatWeitere = geprueftBis < gesamt;
+    const vollstaendig = siegelOffset === 0 && !hatWeitere;
     return {
       ok: true,
       daten: {
         eintraege,
         siegelPruefung: {
           geprueft: true,
-          limit: RECHNUNGEN_SIEGEL_PRUEF_LIMIT,
+          offset: siegelOffset,
+          limit: siegelLimit,
+          gesamt,
+          geprueftBis,
+          naechsterOffset: hatWeitere ? geprueftBis : null,
+          hatWeitere,
           anzahlGeprueft,
           gueltig,
           ungueltig,
           nichtGefunden,
           fehler,
           nichtGeprueftLimit,
-          vollstaendig: nichtGeprueftLimit === 0,
+          vollstaendig,
           warnung: ungueltig === 0 && fehler === 0 && (nichtGefunden > 0 || nichtGeprueftLimit > 0),
-          ok: ungueltig === 0 && fehler === 0 && nichtGefunden === 0 && nichtGeprueftLimit === 0,
+          ok: ungueltig === 0 && fehler === 0 && nichtGefunden === 0 && nichtGeprueftLimit === 0 && vollstaendig,
         },
       },
     };

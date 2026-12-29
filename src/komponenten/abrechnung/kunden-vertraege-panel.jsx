@@ -324,6 +324,12 @@ function sperrenZusammenfuehren(liste) {
   return hat ? ergebnis : null;
 }
 
+/** Strikte fail-closed Prüfung für die UI-Angebotsumwandlung (nur genau boolean true). */
+export function angebotUmwandlungErlaubt({ serverFlag = false, propFlag = null, demo = false } = {}) {
+  if (demo === true) return false;
+  return serverFlag === true && (propFlag == null || propFlag === true);
+}
+
 /** Lädt Kunden, Angebote und Verträge fail-closed über die Abrechnungs-API. */
 export async function kundenVertraegeLaden({
   apiBase = STANDARD_API_BASE,
@@ -331,7 +337,7 @@ export async function kundenVertraegeLaden({
   fetchFn = globalThis.fetch,
 } = {}) {
   if (typeof fetchFn !== "function") {
-    return { ok: false, daten: null, sperren: null, fehler: "Keine HTTP-Schnittstelle verfügbar." };
+    return { ok: false, daten: null, sperren: null, umwandlungFreigegeben: false, fehler: "Keine HTTP-Schnittstelle verfügbar." };
   }
   const effApiBase = sichereApiBase(apiBase);
   const kopf = sitzungsKopf(headers);
@@ -350,23 +356,25 @@ export async function kundenVertraegeLaden({
       const json = await res.json().catch(() => null);
       if (!res || !res.ok || !json || json.ok === false) {
         const grund = (json && json.fehler) || (res && !res.ok ? `HTTP ${res.status}` : "Ungültige Serverantwort.");
-        return { key: ep.key, ok: false, fehler: `${ep.label}: ${grund}`, sperren: json?.sperren || null };
+        return { key: ep.key, ok: false, fehler: `${ep.label}: ${grund}`, sperren: json?.sperren || null, umwandlungFreigegeben: false };
       }
       const liste = apiListeExtrahieren(json, ep.key);
       if (!liste) {
-        return { key: ep.key, ok: false, fehler: `${ep.label}: Unerwartetes Antwortformat.`, sperren: json.sperren || null };
+        return { key: ep.key, ok: false, fehler: `${ep.label}: Unerwartetes Antwortformat.`, sperren: json.sperren || null, umwandlungFreigegeben: false };
       }
-      return { key: ep.key, ok: true, liste, sperren: json.sperren || null };
+      const umwFlag = ep.key === "angebote" && istObjekt(json.daten) && json.daten.umwandlungFreigegeben === true;
+      return { key: ep.key, ok: true, liste, sperren: json.sperren || null, umwandlungFreigegeben: umwFlag };
     } catch (e) {
-      return { key: ep.key, ok: false, fehler: `${ep.label}: ${(e && e.message) || "Abruf fehlgeschlagen."}`, sperren: null };
+      return { key: ep.key, ok: false, fehler: `${ep.label}: ${(e && e.message) || "Abruf fehlgeschlagen."}`, sperren: null, umwandlungFreigegeben: false };
     }
   }));
   const sperren = sperrenZusammenfuehren(ergebnisse.map((r) => r.sperren));
   const fehlerListe = ergebnisse.filter((r) => !r.ok).map((r) => r.fehler);
   if (fehlerListe.length > 0) {
-    return { ok: false, daten: null, sperren, fehler: fehlerListe.join(" · ") };
+    return { ok: false, daten: null, sperren, umwandlungFreigegeben: false, fehler: fehlerListe.join(" · ") };
   }
   const nachKey = Object.fromEntries(ergebnisse.map((r) => [r.key, r.liste]));
+  const angeboteErg = ergebnisse.find((r) => r.key === "angebote");
   return {
     ok: true,
     daten: {
@@ -375,6 +383,7 @@ export async function kundenVertraegeLaden({
       vertraege: nachKey.vertraege,
     },
     sperren,
+    umwandlungFreigegeben: angeboteErg?.umwandlungFreigegeben === true,
     fehler: null,
   };
 }
@@ -424,6 +433,7 @@ export function KundenVertraegePanel({
   demo = false,
   headers = null,
   sperren = null,
+  umwandlungFreigegeben = null,
   initialTab = "kunden",
   maxImportBytes = EXCEL_IMPORT_MAX_BYTES,
   apiBase = STANDARD_API_BASE,
@@ -439,12 +449,22 @@ export function KundenVertraegePanel({
 
   const [geladenDaten, setGeladenDaten] = useState(null);
   const [serverSperren, setServerSperren] = useState(null);
+  const [serverUmwandlungFrei, setServerUmwandlungFrei] = useState(false);
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : (hatQuelle ? "geladen" : "bereit"));
   const [ladeFehler, setLadeFehler] = useState(null);
 
   const basis = normalisiereDaten(hatQuelle ? quelle : geladenDaten);
   const effSperren = sperren !== null ? sperrenNormalisieren(sperren) : sperrenNormalisieren(serverSperren);
   const liveGesperrt = istLiveGesperrt(effSperren);
+  const effUmwandlungFrei = angebotUmwandlungErlaubt({
+    serverFlag: serverUmwandlungFrei,
+    propFlag: umwandlungFreigegeben,
+    demo: istDemo,
+  });
+
+  const [umwandlungDialogId, setUmwandlungDialogId] = useState("");
+  const [umwandlungStartTag, setUmwandlungStartTag] = useState(() => (TAG_REGEX.test(stichtag) ? stichtag : ""));
+  const [umwandlungLaeuft, setUmwandlungLaeuft] = useState(false);
 
   const gueltigerStartTab = TABS.some((t) => t.id === initialTab) ? initialTab : "kunden";
   const [tab, setTab] = useState(gueltigerStartTab);
@@ -484,6 +504,7 @@ export function KundenVertraegePanel({
     });
     if (lauf !== ladeLaufRef.current || !istMontiertRef.current) return;
     if (erg.sperren) setServerSperren(erg.sperren);
+    setServerUmwandlungFrei(erg.umwandlungFreigegeben === true);
     if (!erg.ok) {
       setLadeStatus("fehler");
       setLadeFehler(erg.fehler || "Kunden, Angebote und Verträge konnten nicht geladen werden.");
@@ -836,9 +857,101 @@ export function KundenVertraegePanel({
                               {`Zieltarif: ${umw.tarif || "—"} · Monatlich: ${euroText(umw.monatNetto)} · Jährlich: ${euroText(umw.jahrNetto)} · Kondition: ${umw.kondition || "—"}`}
                             </span>
                             <div className="c15-kv-aktionen">
-                              <Btn size="sm" kind="quiet" disabled>
-                                Umwandlung gesperrt (Vorschau)
-                              </Btn>
+                              {(!effUmwandlungFrei || a.status === "uebernommen" || a.status === "abgelehnt") ? (
+                                <Btn size="sm" kind="quiet" disabled>
+                                  {a.status === "uebernommen" ? "Bereits übernommen" : "Umwandlung gesperrt (Vorschau)"}
+                                </Btn>
+                              ) : umwandlungDialogId === a.id ? (
+                                <div className="c15-kv-unterbox">
+                                  <Field label="Vertragsbeginn (JJJJ-MM-TT)">
+                                    <Inp
+                                      type="date"
+                                      value={umwandlungStartTag}
+                                      onChange={(ev) => setUmwandlungStartTag(ev.target.value)}
+                                    />
+                                  </Field>
+                                  <span className="c15-kv-zeile-meta">
+                                    Idempotente Übernahme (wiederholter Klick erzeugt keinen zweiten Vertrag).
+                                  </span>
+                                  <div className="c15-kv-aktionen">
+                                    <Btn
+                                      type="button"
+                                      size="sm"
+                                      disabled={umwandlungLaeuft || !TAG_REGEX.test(umwandlungStartTag)}
+                                      onClick={async () => {
+                                        if (istDemo || !effUmwandlungFrei || umwandlungLaeuft || !TAG_REGEX.test(umwandlungStartTag)) return;
+                                        setUmwandlungLaeuft(true);
+                                        setFehler(null);
+                                        setMeldung(null);
+                                        try {
+                                          const kopfPost = { ...sitzungsKopf(headersRef.current) };
+                                          if (!Object.keys(kopfPost).some((k) => k.toLowerCase() === "content-type")) {
+                                            kopfPost["Content-Type"] = "application/json";
+                                          }
+                                          const res = await fetch(`${effApiBase}/angebote`, {
+                                            method: "POST",
+                                            headers: kopfPost,
+                                            credentials: "same-origin",
+                                            body: JSON.stringify({
+                                              aktion: "uebernehmen",
+                                              angebotId: a.id,
+                                              idempotenzKey: `umw:${a.id}:${umwandlungStartTag}`,
+                                              optionen: {
+                                                vertragStartDatum: umwandlungStartTag,
+                                                stichtag: TAG_REGEX.test(stichtag) ? stichtag : umwandlungStartTag,
+                                              },
+                                            }),
+                                          });
+                                          const json = await res.json().catch(() => null);
+                                          if (!res.ok || !json || json.ok === false) {
+                                            throw new Error((json && json.fehler) || "Angebotsumwandlung fehlgeschlagen.");
+                                          }
+                                          const payload = istObjekt(json.daten) ? json.daten : json;
+                                          setUmwandlungDialogId("");
+                                          setMeldungTon("ok");
+                                          setMeldung(
+                                            payload.idempotent === true
+                                              ? `Angebot „${a.id}“ war bereits übernommen (idempotent bestätigt).`
+                                              : `Angebot „${a.id}“ wurde in einen Vertrag übernommen.`,
+                                          );
+                                          if (typeof onDatenGeaendert === "function") onDatenGeaendert();
+                                          if (!hatQuelle) await laden();
+                                        } catch (e) {
+                                          setFehler((e && e.message) || "Angebotsumwandlung fehlgeschlagen.");
+                                        } finally {
+                                          setUmwandlungLaeuft(false);
+                                        }
+                                      }}
+                                    >
+                                      {umwandlungLaeuft ? "Übernimmt…" : "Bestätigen & übernehmen"}
+                                    </Btn>
+                                    <Btn
+                                      type="button"
+                                      size="sm"
+                                      kind="quiet"
+                                      disabled={umwandlungLaeuft}
+                                      onClick={() => setUmwandlungDialogId("")}
+                                    >
+                                      Abbrechen
+                                    </Btn>
+                                  </div>
+                                </div>
+                              ) : (
+                                <Btn
+                                  type="button"
+                                  size="sm"
+                                  kind="quiet"
+                                  disabled={umwandlungLaeuft}
+                                  onClick={() => {
+                                    setFehler(null);
+                                    setMeldung(null);
+                                    setUmwandlungStartTag(TAG_REGEX.test(stichtag) ? stichtag : "");
+                                    setUmwandlungDialogId(a.id);
+                                  }}
+                                >
+                                  In Vertrag übernehmen…
+                                </Btn>
+                              )}
                             </div>
                           </div>
                         )}
