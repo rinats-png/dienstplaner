@@ -113,10 +113,13 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
     return Promise.resolve(nein(409, "VORSCHAU_VERALTET", "Die Übernahme braucht die Bestätigung der aktuellen Vorschau. Es wurde nichts geändert."));
   return unterRaumsperre(raum, async () => {
     const jetzt = await bestandLesenStreng(storeRoh, raum);
-    if (planRevision !== null && planRevision !== undefined && String(planRevision) !== String(jetzt && jetzt.stand))
+    if (planRevision !== null && planRevision !== undefined
+      && (!jetzt || jetzt.stand === null || jetzt.stand === undefined || String(planRevision) !== String(jetzt.stand)))
       return nein(409, "VORSCHAU_VERALTET", "Der Planstand hat sich seit dem letzten Lesen geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
     const eigener = jetzt ? eigenerMandant(jetzt.bestand, sitzung) : null;
     if (!eigener || String(eigener.id) !== vorgang.besitz.mandantId) return nein(404, "NICHT_GEFUNDEN", "Importvorgang nicht gefunden.");
+    if (typeof m.dateiHash !== "string" || !m.dateiHash.trim())
+      return nein(409, "VORSCHAU_VERALTET", "Die Dateikennung fehlt. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
 
     /* Wiederholschutz über den Dateiinhalt (je Betrieb), unter derselben Sperre wie das Schreiben. */
     const sErl = erledigtSchluessel(raum, vorgang.besitz.mandantId, m.dateiHash);
