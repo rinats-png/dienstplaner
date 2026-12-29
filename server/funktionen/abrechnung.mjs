@@ -1693,7 +1693,9 @@ function importVorschauIndexValidieren(roh) {
   const eintraege = [];
   const gesehen = new Set();
   for (const e of roh.eintraege) {
-    if (!istObjekt(e) || !importVorschauIdGueltig(e.id) || typeof e.erstelltAm !== "string" || gesehen.has(e.id)) continue;
+    if (!istObjekt(e) || !importVorschauIdGueltig(e.id) || typeof e.erstelltAm !== "string" || gesehen.has(e.id)) {
+      return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauindex ist beschädigt (fail-closed)." };
+    }
     gesehen.add(e.id);
     const bytes = Number.isSafeInteger(e.bytes) && e.bytes >= 0 ? e.bytes : 0;
     eintraege.push({ id: e.id, erstelltAm: e.erstelltAm, bytes });
@@ -1731,6 +1733,9 @@ async function importVorschauEintragLesen(store, vorschauId) {
     return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
   }
   if (istObjekt(einzelRoh)) {
+    if (!speicher.indexEintraege.some((e) => e.id === vorschauId)) {
+      return { ok: true, eintrag: null, einzelExistierte: false, speicher };
+    }
     return { ok: true, eintrag: einzelRoh, einzelExistierte: true, speicher };
   }
   const altEintrag = hasOwn(speicher.legacyMap, vorschauId) ? speicher.legacyMap[vorschauId] : null;
