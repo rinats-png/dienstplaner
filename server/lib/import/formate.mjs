@@ -149,6 +149,8 @@ function zipInhaltPruefen(b) {
     if (!bytesGleich(b, i, [0x50, 0x4b, 0x05, 0x06])) continue;
     const kommentarLen = readU16LE(b, i + 20);
     if (i + 22 + kommentarLen !== b.length) continue;
+    const diskNo = readU16LE(b, i + 4);
+    const cdDisk = readU16LE(b, i + 6);
     const totalDisk = readU16LE(b, i + 8);
     const totalAll = readU16LE(b, i + 10);
     const cdSize = readU32LE(b, i + 12);
@@ -157,6 +159,7 @@ function zipInhaltPruefen(b) {
       zip64Erkannt = true;
       break;
     }
+    if (diskNo !== 0 || cdDisk !== 0 || totalDisk !== totalAll || totalAll === 0 || cdSize === 0 || totalAll < anzahl) continue;
     if (cdOffset + cdSize > i || cdOffset + cdSize > b.length) continue;
     if (totalAll > ZIP_SCAN_MAX_EINTRAEGE) {
       return { typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_zu_viele_eintraege" };
@@ -182,7 +185,7 @@ function zipInhaltPruefen(b) {
     if (cPos < cdOffset + cdSize && cCount >= ZIP_SCAN_MAX_EINTRAEGE) {
       return { typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_zu_viele_eintraege" };
     }
-    if (cdVollstaendig && cCount === totalAll) {
+    if (cdVollstaendig && cCount === totalAll && cPos === cdOffset + cdSize) {
       cdGelesen = true;
       break;
     }

@@ -206,6 +206,18 @@ describe("inhaltTypErkennen: Magic Bytes für Tabellen, Dokumente, Bilder & Sper
       typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_unvollstaendig",
     });
 
+    // (b2) Angehängte 22-Byte-Fake-EOCD (18 Nullbytes) nach Data-Descriptor + Makro -> fail-closed
+    const nullEocd = Buffer.alloc(22);
+    nullEocd.writeUInt32LE(0x06054b50, 0);
+    const mitNullEocd = Buffer.concat([ddZip, nullEocd]);
+    expect(inhaltTypErkennen(new Uint8Array(mitNullEocd), { name: "null-eocd.xlsx" })).toMatchObject({
+      typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_unvollstaendig",
+    });
+    const nurNullEocd = Buffer.concat([ohneEocd, nullEocd]);
+    expect(inhaltTypErkennen(new Uint8Array(nurNullEocd), { name: "only-null-eocd.xlsx" })).toMatchObject({
+      typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_unvollstaendig",
+    });
+
     // (c) 4097 Einträge mit Makro am Ende -> archiv_zu_viele_eintraege
     const viele = [["xl/workbook.xml", "<workbook/>"]];
     for (let i = 1; i < 4096; i++) viele.push([`xl/worksheets/s${i}.xml`, ""]);
