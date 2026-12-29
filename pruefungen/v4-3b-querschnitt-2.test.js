@@ -121,6 +121,7 @@ import { ohneVisFix1 } from "./w-vis-fix-1-nachtrag.mjs";   // W-VIS-FIX-1: tour
 import { ohneW4VisPolish } from "./w4-vis-polish-nachtrag.mjs";   // W4-VIS-POLISH (B3-F04/B3-F10)
 import { ohneB01Pb3605App, B01_APP_ZEILEN } from "./b01-pb36-05-app-nachtrag.mjs";   // W-B01 (PB-36-05): merkmal-Selektor Qualifikationen
 import { ohneWCrystalA } from "./w-crystal-a-nachtrag.mjs";   // W-CRYSTAL-A: Kopierdialog, RueckfrageHost, sys-theme-sync-webgl
+import { ohneW2910TourAria } from "./w29-10-tour-aria-nachtrag.mjs";   // W29-10D: aria-modal="false" auf nicht-modaler TourLeiste
 import { ohneCr04Vis } from "./cr04-vis-nachtrag.mjs";   // 20.12.: CR-04-VIS tourleiste.jsx + ui/bausteine.jsx, je 1 Stelle, Kommentar dort
 import { ohneW61Uebergang } from "./w61-nachtrag.mjs";   // W61 B3-2 (Betreiberentscheidung 04.12. Nr. 4): App.jsx +4 Zeilen, Kommentar dort
 /** Bewusste Abweichung (W3, Design-Abgleich nach Kennzahl 02 Handbuch, 2026-12-03): Kopf des Kapitels wie die Referenz —
@@ -387,7 +388,7 @@ const ohneW4P14CtrlK = (datei, text) => (datei !== "src/App.jsx" ? text : text
     "  const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;\n  kmdAktivRef.current = !istBetreiber && !zeigeMobil;\n",
     "  const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;\n",
   ));
-function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneW4P14CtrlK(datei, ohneP28C04InfoTon(datei, ohneW26W11HilfeFrage(datei, ohneW20Nachtrag(datei, ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneVisFix1(datei, ohneW4VisPolish(datei, ohneB01Pb3605App(datei, ohneCrystalIconsLandscape(datei, ohneC16W03(datei, ohneWOp53Wp40A11y(datei, ohneSurgeW104Ziehen(datei, ohneSurgeW43Stil(datei, ohnePr927App(datei, ohnePr953DemoSitz(datei, ohneW2910D06(datei, lies(datei))))))))))))))))))))))))))))))) {
+function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneW4P14CtrlK(datei, ohneP28C04InfoTon(datei, ohneW26W11HilfeFrage(datei, ohneW20Nachtrag(datei, ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneVisFix1(datei, ohneW4VisPolish(datei, ohneB01Pb3605App(datei, ohneCrystalIconsLandscape(datei, ohneC16W03(datei, ohneWOp53Wp40A11y(datei, ohneSurgeW104Ziehen(datei, ohneSurgeW43Stil(datei, ohnePr927App(datei, ohnePr953DemoSitz(datei, ohneW2910D06(datei, ohneW2910TourAria(datei, lies(datei)))))))))))))))))))))))))))))))) {
   text = ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text));
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
@@ -484,7 +485,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     const mitBasis = alle.filter((d) => !NEU_SEIT_BASIS.includes(d));
     expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(mitBasis);
     expect(fixtureBefunde(fx, SCHNITT, mitBasis)).toEqual([]);
-    expect(abgleichMitFixture(fx, SCHNITT, QUERSCHNITT2_ZUORDNUNG, (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, lies(d))))).toEqual([]);
+    expect(abgleichMitFixture(fx, SCHNITT, QUERSCHNITT2_ZUORDNUNG, (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, ohneW2910TourAria(d, lies(d)))))).toEqual([]);
     /* Basis a9e524e5: 16 Radius-Literale in Teil 2; gleich der Basis von Teil 1 bis auf die vier Dateien von Teil 1. */
     const t2 = fx.schnitte[SCHNITT].dateien, t1 = fx.schnitte[TEIL1_SCHNITT].dateien;
     expect(TEIL2.map((d) => t2[d].literale.length)).toEqual([3, 2, 2, 2, 2, 2, 2, 1]);
@@ -513,7 +514,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
 
   it("Feld- und ARIA-Attribute in Reihenfolge wie auf der Basis (Teil 2)", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneP0BausteineDisabled(d, ohneWCrystalB(d, ohneW11aNachtrag(d, ohneW196Nachtrag(d, ohneW70Nachtrag(d, ohneWOp53Wp40A11y(d, lies(d))))))));   // W-CRYSTAL-B/W196/W11-A/W70/P0-disabled/W-OP-53: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
+      const a = attributeIn(ohneP0BausteineDisabled(d, ohneWCrystalB(d, ohneW11aNachtrag(d, ohneW196Nachtrag(d, ohneW70Nachtrag(d, ohneWOp53Wp40A11y(d, ohneW2910TourAria(d, lies(d)))))))));   // W-CRYSTAL-B/W196/W11-A/W70/P0-disabled/W-OP-53: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -524,20 +525,20 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     const basisSumme = (d) => fx.schnitte[SCHNITT].dateien[d].sha256;
     const T = QUERSCHNITT2_ZUORDNUNG;
     const mit = (datei, i, x) => ({ ...T, [datei]: T[datei].map((s, j) => (j === i ? { ...s, ...x } : s)) });
-    expect(abgleichMitFixture(fx, SCHNITT, mit(UIBAU, 0, { alt: 12 }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, lies(d)))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(UIBAU, 0, { alt: 12 }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, ohneW2910TourAria(d, lies(d))))))
       .toEqual([`${UIBAU}: Leer: Symbolfläche 46×46: Basis 14, Tabelle alt 12`]);
-    expect(abgleichMitFixture(fx, SCHNITT, mit(KOMMANDO, 1, { kante: 28 }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, lies(d)))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(KOMMANDO, 1, { kante: 28 }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, ohneW2910TourAria(d, lies(d))))))
       .toEqual([`${KOMMANDO}: Treffer: Symbol 27×27: kante 28 nicht im Stilobjekt der Basis`]);
-    expect(abgleichMitFixture(fx, SCHNITT, mit(LEISTEN, 1, { kante: 6 }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, lies(d)))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(LEISTEN, 1, { kante: 6 }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, ohneW2910TourAria(d, lies(d))))))
       .toEqual([`${LEISTEN}: Balken: Füllung (Höhe 100 % der Spur): kante 6 nicht im Stilobjekt des Elternelements der Basis`]);
-    expect(abgleichMitFixture(fx, SCHNITT, mit(RING, 0, { quadrat: false }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, lies(d))))[0])
+    expect(abgleichMitFixture(fx, SCHNITT, mit(RING, 0, { quadrat: false }), (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, ohneW2910TourAria(d, lies(d)))))[0])
       .toBe(`${RING}: Ring (Schieberegler, Seitenverhältnis 1): Basis 50 %, Tabelle alt 50% kante undefined`);
     /* Ohne aspectRatio "1" im Stilobjekt der Basis gilt "50%" nicht als Quadrat. */
     const ringBasis = fx.schnitte[SCHNITT].dateien[RING].literale;
     const ohneSeiten = ringBasis.map((l) => ({ ...l, kontext: l.kontext.replace('aspectRatio: "1",', "") }));
     expect(abgleichMitLiteralen(ohneSeiten, lies(RING), T[RING]))
       .toEqual([`Ring (Schieberegler, Seitenverhältnis 1): Basis 50 %, Tabelle quadrat ohne aspectRatio "1" im Stilobjekt der Basis`]);
-    expect(abgleichMitFixture(fx, SCHNITT, { ...T, [SCHRITT]: [] }, (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, lies(d))))[0]).toBe(`${SCHRITT}: Anzahl: Basis 1, Tabelle 0`);
+    expect(abgleichMitFixture(fx, SCHNITT, { ...T, [SCHRITT]: [] }, (d) => ohneWCrystalB(d, ohneWOp53Wp40A11y(d, ohneW2910TourAria(d, lies(d)))))[0]).toBe(`${SCHRITT}: Anzahl: Basis 1, Tabelle 0`);
     /* Eine falsche Stufe in der Tabelle ergibt nicht die Basis. */
     expect(sha256(rueckgerechnet(TOUR, mit(TOUR, 1, { stufe: "mittel" })).text)).not.toBe(basisSumme(TOUR));
     /* Ein anderer Token im Quelltext, ein geänderter Text, ein geändertes Attribut oder eine geänderte Klasse ergibt
