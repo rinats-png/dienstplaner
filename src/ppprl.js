@@ -156,15 +156,18 @@ export function pruefeWoche(lage) {
   let erfasstIrgendwas = false;
 
   for (const g of BERUFSGRUPPEN) {
-    const soll = Math.round((rw.werte[g.id] || 0) * pat);
+    const rohSoll = rw.werte[g.id];
+    const sollGueltig = typeof rohSoll === "number" && Number.isFinite(rohSoll) && rohSoll >= 0;
+    const soll = sollGueltig ? Math.round(rohSoll * pat) : null;
     const rohIst = minObj[g.id];
     const erfasst = istZahlWert(rohIst);
     if (erfasst) erfasstIrgendwas = true;
     const ist = erfasst ? Number(rohIst) : null;
-    const quote = soll > 0 && ist !== null ? ist / soll : null;
+    const quote = soll !== null && soll > 0 && ist !== null ? ist / soll : null;
     zeilen.push({ gruppe: g, soll, ist, erfasst, quote,
       erfuellt: quote === null ? null : quote >= 1,
-      ueberMindest: quote === null ? null : quote >= MINDESTERFUELLUNG });
+      ueberMindest: quote === null ? null : quote >= MINDESTERFUELLUNG,
+      ...(sollGueltig ? {} : { unbestimmt: true }) });
   }
 
   if (!erfasstIrgendwas)
@@ -174,19 +177,31 @@ export function pruefeWoche(lage) {
   const bewertet = zeilen.filter((z) => z.quote !== null);
   const unterMindest = bewertet.filter((z) => !z.ueberMindest);
   const unterSoll = bewertet.filter((z) => !z.erfuellt);
-  const luecken = zeilen.filter((z) => !z.erfasst && z.soll > 0);
+  const unbestimmteRichtwerte = zeilen.filter((z) => z.soll === null);
+  const luecken = zeilen.filter((z) => !z.erfasst && z.soll !== null && z.soll > 0);
 
-  const urteil = unterMindest.length ? "rot" : unterSoll.length ? "gelb" : "gruen";
+  const urteil = unterMindest.length
+    ? "rot"
+    : unbestimmteRichtwerte.length
+      ? "grau"
+      : unterSoll.length
+        ? "gelb"
+        : "gruen";
   return {
-    urteil, bereich: b, art, richtwerte: rw, patienten: pat, zeilen,
+    urteil,
+    ...(urteil === "grau" ? { grund: "unvollstaendigeRichtwerte" } : {}),
+    bereich: b, art, richtwerte: rw, patienten: pat, zeilen,
     luecken: luecken.map((z) => z.gruppe.name),
     text: urteil === "rot"
       ? `${b.name}: ${unterMindest.map((z) => z.gruppe.name).join(", ")} unter der `
         + `Mindesterfüllung von ${Math.round(MINDESTERFUELLUNG * 100)} Prozent — hier drohen Abschläge.`
-      : urteil === "gelb"
-        ? `${b.name}: ${unterSoll.map((z) => z.gruppe.name).join(", ")} unter der Vorgabe, `
-          + `aber über der Mindesterfüllung.`
-        : `${b.name}: alle Berufsgruppen erfüllen die Vorgabe.`,
+      : urteil === "grau"
+        ? `${b.name}: Richtwert für ${unbestimmteRichtwerte.map((z) => z.gruppe.name).join(", ")} `
+          + "fehlt oder ist ungültig — nicht bewertbar."
+        : urteil === "gelb"
+          ? `${b.name}: ${unterSoll.map((z) => z.gruppe.name).join(", ")} unter der Vorgabe, `
+            + "aber über der Mindesterfüllung."
+          : `${b.name}: alle Berufsgruppen erfüllen die Vorgabe.`,
     quelle: rw.fassung,
   };
 }
