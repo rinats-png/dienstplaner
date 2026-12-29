@@ -1842,7 +1842,11 @@ function dekodiereAltplan(buf, hinweise) {
   } catch {
     let hatCp1252Byte = false;
     for (let i = 0; i < b.length; i++) {
-      if (b[i] >= 0x80 && b[i] <= 0x9f) { hatCp1252Byte = true; break; }
+      const byte = b[i];
+      if (byte === 0x81 || byte === 0x8d || byte === 0x8f || byte === 0x90 || byte === 0x9d) {
+        throw abbruch("UNBEKANNTES_FORMAT", "Die Datei enthält ungültige Zeichenbytes außerhalb von UTF-8/Windows-1252. Bitte als UTF-8 speichern.");
+      }
+      if (byte >= 0x80 && byte <= 0x9f) hatCp1252Byte = true;
     }
     const kodierung = hatCp1252Byte ? "windows-1252" : "iso-8859-1";
     hinweise.push(hinweis("ZEICHENSATZ_ERSATZ", `Die Datei ist nicht UTF-8-kodiert; sie wurde als ${kodierung === "windows-1252" ? "Windows-1252" : "Latin-1 (ISO-8859-1)"} gelesen. Bitte Umlaute und Sonderzeichen prüfen.`, { kodierung }));
@@ -1923,10 +1927,11 @@ function zeilenRollenErkennen(zeilen) {
   return rollen;
 }
 
-function baueAbgedeckteZellenMap(merges) {
+export function baueAbgedeckteZellenMap(merges) {
   const abgedeckt = new Map();
   const verbundene = [];
   if (!Array.isArray(merges)) return { abgedeckt, verbundene };
+  let gezaehlt = 0;
   for (const m of merges) {
     if (!m || !m.s || !m.e) continue;
     const { r: sr, c: sc } = m.s;
@@ -1937,8 +1942,7 @@ function baueAbgedeckteZellenMap(merges) {
     const startRef = XLSX.utils.encode_cell({ r: sr, c: sc });
     const endRef = XLSX.utils.encode_cell({ r: er, c: ec });
     verbundene.push({ s: { r: sr, c: sc }, e: { r: er, c: ec }, bereich: `${startRef}:${endRef}`, ursprung: startRef });
-    /* Abgedeckte Zellen markieren (begrenzt gegen riesige Merge-Blöcke). */
-    let gezaehlt = 0;
+    /* Abgedeckte Zellen markieren (gesamt auf ALTPLAN_STIL_MAX begrenzt gegen riesige Merge-Blöcke). */
     for (let r = sr; r <= er && gezaehlt < ALTPLAN_STIL_MAX; r++) {
       for (let c = sc; c <= ec && gezaehlt < ALTPLAN_STIL_MAX; c++) {
         if (r === sr && c === sc) continue;

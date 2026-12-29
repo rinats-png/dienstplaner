@@ -18,7 +18,7 @@ import { ALTPLAN_GRENZEN, ABWESENHEIT_HINWEIS } from "./altplan.mjs";
 import { norm as bezNorm, abwesend } from "../../bezeichnungen.mjs";
 import { DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
 
-const KOPF_SUCHE = 10; // Titelzeilen vor dem Kopf
+export const KOPF_SUCHE = 40; // Titel-/Legendenzeilen vor dem Kopf (einheitlich mit altplanStrukturAusTabelle & Maskierung)
 const SYN = Object.freeze({
   personalnummer: FELD_SYNONYME.personalnummer,
   vorname: [...FELD_SYNONYME.vorname, "vorn"],
@@ -86,10 +86,17 @@ const zeit = (zelle) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/.exec(ze
 export function altplanZeilenAusTabelle(tabelle, o = {}) {
   if (!Array.isArray(tabelle)) return nichtErkannt("kopf");
   const jahr = Number.isInteger(o.jahr) && o.jahr >= 2000 && o.jahr <= 2199 ? o.jahr : null;
-  let kopf = null, ab = 0;
+  const zeileLeer = (z) => !Array.isArray(z) || z.every((c) => !zellText(c));
+  const naechsteNichtLeer = (tab, startIdx) => {
+    for (let j = startIdx; j < tab.length; j += 1) {
+      if (!zeileLeer(tab[j])) return tab[j];
+    }
+    return null;
+  };
+  let kopf = null, ab = 0, kopfIdx = -1;
   for (let i = 0; i < Math.min(tabelle.length, KOPF_SUCHE); i++) {
     const k = Array.isArray(tabelle[i]) ? kopfLesen(tabelle[i], jahr) : null;
-    if (k) { kopf = k; ab = i + 1; break; }
+    if (k) { kopf = k; ab = i + 1; kopfIdx = i; break; }
   }
   if (!kopf) {
     /* Transponierte Matrix (Tage × Personen): Datumsspalte links, Personenköpfe waagerecht. */
@@ -100,8 +107,8 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
       const dSp = z.findIndex((c) => feldVon(c) === "datum");
       const hatP = z.some((c) => PERSONENFELDER.includes(feldVon(c)));
       const hatK = z.some((c) => feldVon(c) === "kuerzel");
+      const naechste = naechsteNichtLeer(tabelle, i + 1);
       if (dSp >= 0 && !hatP && !hatK) {
-        const naechste = tabelle[i + 1];
         const t = Array.isArray(naechste) ? tagVon(naechste[dSp], jahr) : null;
         if (t && (t.datum || t.ohneJahr)) {
           const personenSpalten = [];
@@ -118,12 +125,11 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
           }
           if (personenSpalten.length) {
             if (pDup) return nichtErkannt("spalten_mehrdeutig");
-            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: dSp, personenSpalten, ab: i + 1 };
+            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: dSp, personenSpalten, ab: i + 1, kopfIdx: i };
             break;
           }
         }
       } else if (!hatP && !hatK && dSp < 0) {
-        const naechste = tabelle[i + 1];
         const candDSp = Array.isArray(naechste)
           ? naechste.findIndex((c, s) => s < z.length - 1 && tagVon(c, jahr)?.datum && !zellText(z[s]))
           : -1;
@@ -142,7 +148,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
           }
           if (personenSpalten.length) {
             if (pDup) return nichtErkannt("spalten_mehrdeutig");
-            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: candDSp, personenSpalten, ab: i + 1 };
+            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: candDSp, personenSpalten, ab: i + 1, kopfIdx: i };
             break;
           }
         }
@@ -151,8 +157,40 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     if (!tKopf) return nichtErkannt("kopf");
     kopf = tKopf;
     ab = tKopf.ab;
+    kopfIdx = tKopf.kopfIdx;
   }
   if (kopf.grund) return nichtErkannt(kopf.grund);
+
+  const hinweise = [];
+  if (kopf.aufbau === "matrix" && kopfIdx >= 0 && Array.isArray(tabelle[kopfIdx])) {
+    const kZeile = tabelle[kopfIdx];
+    const startSp = kopf.transponiert
+      ? kopf.datumSpalte + 1
+      : Math.max(...Object.values(kopf.felder)) + 1;
+    const belegt = new Set(
+      kopf.transponiert
+        ? kopf.personenSpalten.map((p) => p.spalte)
+        : kopf.tage.map((t) => t.spalte),
+    );
+    let maxBreite = kZeile.length;
+    for (let i = ab; i < tabelle.length; i++) {
+      if (Array.isArray(tabelle[i]) && tabelle[i].length > maxBreite) maxBreite = tabelle[i].length;
+    }
+    for (let s = startSp; s < maxBreite; s++) {
+      if (belegt.has(s) || zellText(kZeile[s])) continue;
+      let hatWert = false;
+      for (let i = ab; i < tabelle.length; i++) {
+        if (Array.isArray(tabelle[i]) && zellText(tabelle[i][s])) { hatWert = true; break; }
+      }
+      if (hatWert) {
+        hinweise.push({
+          code: "LEERE_SPALTENUEBERSCHRIFT",
+          spalte: s + 1,
+          hinweis: `Spalte ${s + 1} hat keine Überschrift, enthält aber Werte und wurde nicht übernommen.`,
+        });
+      }
+    }
+  }
 
   const zeilen = [], herkunft = [], uebersprungen = [];
   const zuLang = (w) => Object.values(w).some((v) => v.length > ALTPLAN_GRENZEN.feldLaenge);
@@ -184,7 +222,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
       }
       if (zeilen.length > ALTPLAN_GRENZEN.zeilen) return nichtErkannt("zu_gross");
     }
-    return { status: "ok", aufbau: "matrix", zeilen, herkunft, uebersprungen };
+    return { status: "ok", aufbau: "matrix", zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
   }
   for (let i = ab; i < tabelle.length; i++) {
     const z = tabelle[i], nr = i + 1;
@@ -211,7 +249,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     }
     if (zeilen.length > ALTPLAN_GRENZEN.zeilen) return nichtErkannt("zu_gross");
   }
-  return { status: "ok", aufbau: kopf.aufbau, zeilen, herkunft, uebersprungen };
+  return { status: "ok", aufbau: kopf.aufbau, zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
 }
 
 /* ==========================================================================
@@ -229,7 +267,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
 export const ZELL_ZUSTAENDE = Object.freeze(["dienst", "leer", "dienstfrei", "abwesenheit", "nicht_sichtbar", "nicht_lesbar"]);
 export const MAPPING_TYPEN = Object.freeze(["kuerzel", "farbe", "kopf", "legende"]);
 const ABW_TEXT = ABWESENHEIT_HINWEIS || "Abwesenheit (Art nicht übernommen)";
-const STRUKTUR_GRENZEN = Object.freeze({ maxKopfSuche: 40, maxBloecke: 64, maxZeilen: 5000, maxRueckfragen: 100 });
+const STRUKTUR_GRENZEN = Object.freeze({ maxKopfSuche: KOPF_SUCHE, maxBloecke: 64, maxZeilen: 5000, maxRueckfragen: 100 });
 
 const WOCHENTAG_MAP = Object.freeze({
   mo: 1, mon: 1, montag: 1,
@@ -1408,6 +1446,29 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               }
             }
           }
+        }
+      }
+      const kInfos = zeilenInfos[kopf.kopfZeile] || [];
+      const minTagSpalte = Math.max(...Object.values(kopf.felder)) + 1;
+      const bekannteSpalten = new Set(kopf.spaltenKand.map((k) => k.spalte));
+      let maxBreite = kInfos.length;
+      for (let ri = kopf.datenAb; ri < r; ri++) {
+        if (zeilenInfos[ri] && zeilenInfos[ri].length > maxBreite) maxBreite = zeilenInfos[ri].length;
+      }
+      for (let s = minTagSpalte; s < maxBreite; s++) {
+        if (bekannteSpalten.has(s) || kInfos[s]?.text) continue;
+        let hatWert = false;
+        for (let ri = kopf.datenAb; ri < r; ri++) {
+          if (zeilenInfos[ri]?.[s]?.text) { hatWert = true; break; }
+        }
+        if (hatWert) {
+          merkeFrage({
+            id: `rf-${segs[0].block.id}-leere-kopf-${s + 1}`,
+            typ: "leere_spaltenueberschrift",
+            blockId: segs[0].block.id,
+            spalte: s + 1,
+            frage: `Spalte ${s + 1} hat keine Überschrift, enthält aber Werte und wurde nicht automatisch zugeordnet. Bitte prüfen.`,
+          });
         }
       }
       cursor = r;

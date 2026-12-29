@@ -11,7 +11,7 @@ import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
-import { altplanZeilenAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { altplanZeilenAusTabelle, KOPF_SUCHE } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { altplanTabelleMaskieren, F7A_MASKIERUNG_VERSION } from "../lib/intelligence/funktionen/altplan-maskierung.mjs";
 import { sperrlisteBilden } from "../lib/intelligence/leckpruefung.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
@@ -41,15 +41,20 @@ const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabell
 
 /** Zerlegt große Tabellen (> ALTPLAN_GRENZEN.chunkZeilen Dienstzeilen) in speicherbegrenzte Blöcke für den unveränderten Tabellen-Parser. */
 function tabelleInChunksParsen(tabelle, { jahr }) {
-  const kopfSuche = Math.min(tabelle.length, 10);
+  const kopfSuche = Math.min(tabelle.length, KOPF_SUCHE);
   let kopfIdx = -1;
   let aufbau = null;
   let transponiert = false;
   for (let i = 0; i < kopfSuche; i += 1) {
     if (!Array.isArray(tabelle[i])) continue;
-    const ausschnitt = i + 1 < tabelle.length && Array.isArray(tabelle[i + 1])
-      ? [tabelle[i], tabelle[i + 1]]
-      : [tabelle[i]];
+    let naechsteIdx = -1;
+    for (let j = i + 1; j < tabelle.length; j += 1) {
+      if (Array.isArray(tabelle[j]) && tabelle[j].some((c) => c !== null && c !== undefined && String(c).trim() !== "")) {
+        naechsteIdx = j;
+        break;
+      }
+    }
+    const ausschnitt = naechsteIdx >= 0 ? [tabelle[i], tabelle[naechsteIdx]] : [tabelle[i]];
     const probe = altplanZeilenAusTabelle(ausschnitt, { jahr });
     if (probe.status === "ok") {
       kopfIdx = i;

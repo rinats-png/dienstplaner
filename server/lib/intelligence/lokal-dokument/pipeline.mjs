@@ -2027,7 +2027,8 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
       const zeileBereinigt = teile.map((teil, tIdx) => {
         if (tIdx % 2 === 1) return teil;
         const spIdx = tIdx / 2;
-        if (spaltenAnzahl > 1 && spIdx === 0) return teil;
+        const istInitialName = spaltenAnzahl > 1 && spIdx === 0 && /^[A-ZÄÖÜ]\.\s+\p{L}/u.test(teil.trim());
+        if (istInitialName) return teil;
         if (istAbwesenheitOderGesundheit(teil)) {
           abwesenheitErsetzt += 1;
           return ABWESENHEIT_TEXT;

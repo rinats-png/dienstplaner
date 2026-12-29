@@ -33,7 +33,7 @@
      „externer Weg nicht freigeschaltet“); der lokale Weg braucht es nicht.
    ========================================================================== */
 import { zellText, datumAusZelle, kopfNormalisieren } from "../../import/personen.mjs";
-import { ALTPLAN_SYN } from "./altplan-tabelle.mjs";
+import { ALTPLAN_SYN, KOPF_SUCHE } from "./altplan-tabelle.mjs";
 import { fremdtextBloecke } from "../kapsel.mjs";
 import { leckPruefen } from "../leckpruefung.mjs";
 
@@ -45,7 +45,7 @@ export const F7A_MASKIERUNG_GRENZEN = Object.freeze({
   gesamtZeilen: 20_100,
   proben: 3,
   probeZeichen: 24,
-  kopfSuche: 10,
+  kopfSuche: KOPF_SUCHE,
   kopfZeichen: 100,
   paketBytes: 32_768,
 });

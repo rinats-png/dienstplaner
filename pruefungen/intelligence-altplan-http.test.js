@@ -362,5 +362,18 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     expect(rDup.http).toBe(200);
     expect(rDup.status).toBe("nicht_erkannt");
     expect(rDup.grund).toBe("spalten_mehrdeutig");
+
+    // Optionale Leerzeile zwischen Kopf und erster Datenzeile einer transponierten Tabelle (W21 P3-2)
+    const transMitLeerzeile = [
+      ["Datum", "100001", "100008"],
+      ["", "", ""],
+      ["07.03.2099", "F", "-"],
+      ["08.03.2099", "-", "F"],
+    ];
+    const rLeer = await vorschau(T.lt, { tabelle: transMitLeerzeile });
+    expect(rLeer.http).toBe(200);
+    expect(rLeer.status).toBe("ok");
+    expect(rLeer.aufbau).toBe("matrix");
+    expect(rLeer.vorschau.unterschied.zeilen).toHaveLength(4);
   });
 });

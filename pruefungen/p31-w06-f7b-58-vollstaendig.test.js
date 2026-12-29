@@ -35,7 +35,7 @@ import {
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
 } from "../server/lib/intelligence/lokal-dokument/tabellen.mjs";
-import { parseAltplanKern } from "../server/lib/import/parser-kern.mjs";
+import { baueAbgedeckteZellenMap, parseAltplanKern } from "../server/lib/import/parser-kern.mjs";
 import * as XLSX from "../vendor/sheetjs/xlsx.mjs";
 import {
   LOKAL_CODES,
@@ -547,5 +547,20 @@ describe("P31-W06 — AltplanUploadPanel.jsx (OCR-Hinweis, Werkzeugmeldungen, K�
       ["Groß, Bärbel", "S", "N"],
     ]);
     expect(erg.hinweise.some((h) => h.includes("ZEICHENSATZ_ERSATZ") && h.includes("Windows-1252"))).toBe(true);
+  });
+
+  it("W21 P2/P3: baueAbgedeckteZellenMap deckelt gesamt auf ALTPLAN_STIL_MAX und dekodiereAltplan weist undef. C1-Bytes ab", () => {
+    const grossesMerge = [
+      { s: { r: 0, c: 0 }, e: { r: 299, c: 199 } },
+      { s: { r: 400, c: 0 }, e: { r: 699, c: 199 } },
+      { s: { r: 800, c: 0 }, e: { r: 1099, c: 199 } },
+    ];
+    const { abgedeckt, verbundene } = baueAbgedeckteZellenMap(grossesMerge);
+    expect(verbundene).toHaveLength(3);
+    expect(abgedeckt.size).toBeLessThanOrEqual(50_000);
+
+    const undefC1 = Buffer.from([0x4e, 0x61, 0x6d, 0x65, 0x3b, 0x54, 0x0d, 0x0a, 0x41, 0x3b, 0x81, 0x0d, 0x0a]);
+    const res = parseAltplanKern({ buffer: undefC1, name: "bad-c1.csv" });
+    expect(res.ok).toBe(false);
   });
 });

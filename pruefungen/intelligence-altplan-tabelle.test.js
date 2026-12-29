@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import {
   altplanZeilenAusTabelle,
   altplanStrukturAusTabelle,
+  KOPF_SUCHE,
   legendeAusTabelle,
   zelleAnalysieren,
   schichtEintraegeAusText,
@@ -429,5 +430,39 @@ describe("ALT-04: Transponierte Matrix, Mehrfachschichten, Blöcke, Wochenpläne
       ["N", true],
       ["F", true],
     ]);
+  });
+
+  it("Wave 8 P2-5/P2-6/P3-2: KOPF_SUCHE=40, Hinweis bei leerer Spaltenüberschrift und Leerzeile vor transponierten Daten", () => {
+    expect(KOPF_SUCHE).toBe(40);
+    const meta17 = Array.from({ length: 17 }, (_, i) => [`Titel ${i + 1}`]);
+    const t18 = [...meta17, ["Name", "01.12.2026", "02.12.2026"], ["Alt, Anna", "F", "S"]];
+    expect(altplanZeilenAusTabelle(t18)).toMatchObject({ status: "ok", aufbau: "matrix" });
+    expect(altplanStrukturAusTabelle(t18)).toMatchObject({ status: "ok" });
+
+    const meta40 = Array.from({ length: 40 }, (_, i) => [`Titel ${i + 1}`]);
+    const t41 = [...meta40, ["Name", "01.12.2026"], ["Alt, Anna", "F"]];
+    expect(altplanZeilenAusTabelle(t41)).toEqual({ status: "nicht_erkannt", grund: "kopf" });
+    expect(altplanStrukturAusTabelle(t41).status).toBe("nicht_erkannt");
+
+    const leereSpalte = [
+      ["Name", "01.12.2026", "", "03.12.2026"],
+      ["Alt, Anna", "F", "S", "N"],
+    ];
+    const zLeer = altplanZeilenAusTabelle(leereSpalte);
+    expect(zLeer.status).toBe("ok");
+    expect(zLeer.hinweise).toEqual([
+      expect.objectContaining({ code: "LEERE_SPALTENUEBERSCHRIFT", spalte: 3 }),
+    ]);
+    const sLeer = altplanStrukturAusTabelle(leereSpalte);
+    expect(sLeer.rueckfragen).toEqual(expect.arrayContaining([
+      expect.objectContaining({ typ: "leere_spaltenueberschrift", spalte: 3 }),
+    ]));
+
+    const transLeerzeile = [
+      ["Datum", "100001", "100002"],
+      ["", "", ""],
+      ["03.03.2099", "F", "S"],
+    ];
+    expect(altplanZeilenAusTabelle(transLeerzeile)).toMatchObject({ status: "ok", aufbau: "matrix" });
   });
 });

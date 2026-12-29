@@ -514,13 +514,13 @@ describe("Wave 30 (4): Standard-Tore & Dokumentation (O-2, O-3, W113, DSFA)", ()
     );
     expect(mitInitial.vorschauZeilen[1]).toBe(`K. [PERSON-1] | ${ABWESENHEIT_TEXT} | F`);
 
-    // Rohtext-Fallback neutralisiert Abwesenheits-/Gesundheitssegmente ebenfalls
+    // Rohtext-Fallback neutralisiert Abwesenheits-/Gesundheitssegmente auch in kopfloser Spalte 0 ("AU;Müller")
     const roh = schwaerzeTabellenVorschau(null, mandant, {
-      rohtext: "Name;01.12.2026;02.12.2026\nMüller, Jörg;Grippe;F",
+      rohtext: "AU;Müller\nK. Beispiel;U;F",
     });
-    expect(roh.vorschauZeilen[1]).toContain(ABWESENHEIT_TEXT);
-    expect(roh.vorschauZeilen[1]).not.toMatch(/Grippe/i);
-    expect(roh.vorschauZeilen[1]).toMatch(/F$/);
+    expect(roh.vorschauZeilen[0]).toBe(`${ABWESENHEIT_TEXT};[PERSON-1]`);
+    expect(roh.vorschauZeilen[1]).toBe(`K. [PERSON-2];${ABWESENHEIT_TEXT};F`);
+    expect(roh.vorschauZeilen.join("\n")).not.toMatch(/\bAU\b|\bU\b/);
   });
 
   it("P1-3 macOS NFD: zuordnenDienstplanEntwurf gleicht NFD-Umlaute verlustfrei gegen NFC-Stammdaten ab", () => {
