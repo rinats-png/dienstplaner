@@ -183,6 +183,10 @@ async function starteLoopbackSmtp(konfig = {}) {
           const antwort = typeof konfig.beiDataEnde === "function"
             ? konfig.beiDataEnde(protokoll.verbindungen, aktuell)
             : { code: 250, text: "OK queued" };
+          if (antwort && antwort.abbruch === true) {
+            socket.destroy();
+            continue;
+          }
           if (antwort.code >= 200 && antwort.code < 300) {
             protokoll.nachrichten.push({ ...aktuell });
           }
@@ -362,6 +366,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
       port: smtp.port,
       von: ABSENDER,
       timeoutMs: 3000,
+      testTransport: true,
     });
     const handler = erzeugeAbrechnungHandler(basisDeps(store, {
       deps: { versandTestTransport: transport },
@@ -496,6 +501,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
           host: smtp.host,
           port: smtp.port,
           von: ABSENDER,
+          testTransport: true,
         }),
       },
     }));
@@ -541,6 +547,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
           host: smtp.host,
           port: smtp.port,
           von: ABSENDER,
+          testTransport: true,
         }),
       },
     }));
@@ -581,6 +588,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
           host: smtp.host,
           port: smtp.port,
           von: ABSENDER,
+          testTransport: true,
         }),
       },
     }));
@@ -655,7 +663,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
       betreff: "Test",
       pdf,
     }, {
-      sendeMail: smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER }),
+      sendeMail: smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER, testTransport: true }),
     });
     expect(rLib).toMatchObject({ ok: false, code: "VERSAND_GESPERRT", liveFreigegeben: false });
 
@@ -665,7 +673,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
     try {
       const handlerProd = erzeugeAbrechnungHandler(basisDeps(store, {
         deps: {
-          versandTestTransport: smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER }),
+          versandTestTransport: smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER, testTransport: true }),
         },
       }));
       const rProd = await handlerProd(baueReq("/api/abrechnung/dokumente", {
@@ -685,7 +693,7 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
 
   it("weist Header-Injection ab, bevor irgendeine SMTP-Verbindung entsteht", async () => {
     const smtp = await merkeServer(await starteLoopbackSmtp());
-    const transport = smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER });
+    const transport = smtpTransportErstellen({ host: smtp.host, port: smtp.port, von: ABSENDER, testTransport: true });
     const handler = erzeugeAbrechnungHandler(basisDeps(store, {
       deps: { versandTestTransport: transport },
     }));
@@ -727,12 +735,12 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
       betreff: "Test",
     })).toThrow(/HEADER_UNGUELTIG/);
 
-    const rDirect = await transport({
-      an: EMPFAENGER,
-      betreff: "Test\r\nBcc: evil@example.com",
-      text: "Hallo",
-      anhaenge: [],
-    });
+    const rDirect = await transport(
+      EMPFAENGER,
+      "Test\r\nBcc: evil@example.com",
+      "Hallo",
+      { anhaenge: [] },
+    );
     expect(rDirect).toMatchObject({ ok: false, klasse: "dauerhaft" });
 
     expect(smtp.protokoll.verbindungen).toBe(0);
@@ -806,13 +814,106 @@ describe("W-R11: Loopback-SMTP E2E, Idempotenz, Retries & Fail-Closed", () => {
       port: smtp.port,
       von: ABSENDER,
       timeoutMs: 120,
+      testTransport: true,
     });
-    const r = await transport({
-      an: EMPFAENGER,
-      betreff: "Timeout-Test",
-      text: "Test",
-      anhaenge: [],
-    });
+    const r = await transport(
+      EMPFAENGER,
+      "Timeout-Test",
+      "Test",
+      { anhaenge: [] },
+    );
     expect(r).toMatchObject({ ok: false, klasse: "temporaer", fehler: "SMTP_TIMEOUT" });
+  });
+
+  it("sperrt Klartext-smtpTransportErstellen ohne testTransport: true und für Nicht-Loopback-Hosts", () => {
+    expect(() => smtpTransportErstellen({
+      host: "127.0.0.1",
+      port: 2525,
+      von: ABSENDER,
+    })).toThrow(/SMTP_KLARTEXT_GESPERRT/);
+    expect(() => smtpTransportErstellen({
+      host: "127.0.0.1",
+      port: 2525,
+      von: ABSENDER,
+      testTransport: false,
+    })).toThrow(/SMTP_KLARTEXT_GESPERRT/);
+    expect(() => smtpTransportErstellen({
+      host: "smtp.beispiel.invalid",
+      port: 2525,
+      von: ABSENDER,
+      testTransport: true,
+    })).toThrow(/SMTP_KLARTEXT_GESPERRT/);
+    expect(() => smtpTransportErstellen({
+      host: "10.0.0.1",
+      port: 2525,
+      von: ABSENDER,
+      testTransport: true,
+    })).toThrow(/SMTP_KLARTEXT_GESPERRT/);
+    expect(() => smtpTransportErstellen({
+      host: "[::1]",
+      port: 2525,
+      von: ABSENDER,
+      testTransport: true,
+    })).not.toThrow();
+    expect(() => smtpTransportErstellen({
+      host: "localhost",
+      port: 2525,
+      von: ABSENDER,
+      testTransport: true,
+    })).not.toThrow();
+  });
+
+  it("persistiert Abbruch nach DATA als unsicher und sperrt Folgeversuch ohne zweiten Socket", async () => {
+    const smtp = await merkeServer(await starteLoopbackSmtp({
+      beiDataEnde: () => ({ abbruch: true }),
+    }));
+    const transport = smtpTransportErstellen({
+      host: smtp.host,
+      port: smtp.port,
+      von: ABSENDER,
+      timeoutMs: 1000,
+      testTransport: true,
+    });
+    const auftrag = {
+      mandantId: "m-wr11-data-abbruch",
+      empfaenger: EMPFAENGER,
+      rechnungNummer: "RE-2026-1199",
+      version: 1,
+      betreff: "Rechnung RE-2026-1199",
+      text: "Test nach DATA-Abbruch",
+      pdf: Buffer.from("%PDF-1.4\n%%EOF\n", "utf8"),
+      idempotenzKey: "m-wr11-data-abbruch:RE-2026-1199:v1",
+    };
+
+    const r1 = await rechnungVersenden(store, auftrag, { testTransport: true, sendeMail: transport });
+    expect(r1).toMatchObject({
+      ok: false,
+      code: "VERSAND_UNSICHER",
+      status: "unsicher",
+      klasse: "unsicher",
+      unsicher: true,
+    });
+    expect(smtp.protokoll.verbindungen).toBe(1);
+
+    const status = await versandStatusLesen(store, {
+      mandantId: auftrag.mandantId,
+      idempotenzKey: auftrag.idempotenzKey,
+    });
+    expect(status).toMatchObject({
+      ok: true,
+      status: "unsicher",
+      unsicher: true,
+      letzteKlasse: "unsicher",
+    });
+
+    const r2 = await rechnungVersenden(store, auftrag, { testTransport: true, sendeMail: transport });
+    expect(r2).toMatchObject({
+      ok: false,
+      code: "VERSAND_UNSICHER_GESPERRT",
+      status: "unsicher",
+      klasse: "unsicher",
+      unsicher: true,
+    });
+    expect(smtp.protokoll.verbindungen).toBe(1);
   });
 });

@@ -465,10 +465,17 @@ function smtpHostPruefen(roh) {
  * Produktiver Außenversand bleibt an `post.mjs` / `post-smtp.mjs` (TLS+AUTH)
  * und `AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false` gebunden.
  *
- * @param {{ host: string, port: number, von: string, timeoutMs?: number, ehloName?: string }} konfig
+ * @param {{ host: string, port: number, von: string, timeoutMs?: number, ehloName?: string, testTransport?: boolean }} konfig
  */
-export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehloName = "centric.local" }) {
+export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehloName = "centric.local", testTransport = false } = {}) {
+  if (testTransport !== true) {
+    throw new Error("SMTP_KLARTEXT_GESPERRT: Unverschlüsselter node:net-SMTP-Testtransport ist nur mit testTransport: true erlaubt.");
+  }
   const hostSauber = smtpHostPruefen(host);
+  const hostNorm = hostSauber.toLowerCase();
+  if (hostNorm !== "127.0.0.1" && hostNorm !== "::1" && hostNorm !== "localhost") {
+    throw new Error("SMTP_KLARTEXT_GESPERRT: Unverschlüsselter node:net-SMTP-Testtransport ist nur für Loopback-Hosts (127.0.0.1, ::1, localhost) erlaubt.");
+  }
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("SMTP_KONFIG_UNGUELTIG: Port muss zwischen 1 und 65535 liegen.");
   }
@@ -481,19 +488,25 @@ export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehlo
     ? Math.max(SMTP_MIN_TIMEOUT_MS, Math.min(timeoutMs, SMTP_MAX_TIMEOUT_MS))
     : 5000;
 
-  return async function sendeUeberSmtp(nachricht) {
+  return async function sendeUeberSmtp(an, betreff, text, opt = {}) {
+    const o = istObj(opt) ? opt : {};
+    const anhaengeNorm = Array.isArray(o.anhaenge)
+      ? o.anhaenge.map((x) => (istObj(x) && x.inhaltBase64 !== undefined && x.datenBase64 === undefined
+          ? { dateiname: x.dateiname, contentType: x.contentType, datenBase64: x.inhaltBase64 }
+          : x))
+      : undefined;
     let gebaut;
     try {
       gebaut = mimeNachrichtBauen({
         von,
-        an: nachricht && nachricht.an,
-        betreff: nachricht && nachricht.betreff,
-        text: nachricht && nachricht.text,
-        html: nachricht && nachricht.html,
-        inlineAnhaenge: nachricht && nachricht.inlineAnhaenge,
-        anhaenge: nachricht && nachricht.anhaenge,
-        idempotenzKey: nachricht && nachricht.idempotenzKey,
-        datum: nachricht && nachricht.datum,
+        an,
+        betreff,
+        text,
+        html: o.html,
+        inlineAnhaenge: o.inlineBilder !== undefined ? o.inlineBilder : o.inlineAnhaenge,
+        anhaenge: anhaengeNorm,
+        idempotenzKey: o.idempotenz !== undefined ? o.idempotenz : o.idempotenzKey,
+        datum: o.jetzt !== undefined ? o.jetzt : o.datum,
       });
     } catch (err) {
       return {
@@ -552,6 +565,7 @@ export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehlo
       }
     };
 
+    let dataUebertragen = false;
     try {
       socket = net.connect({ host: hostSauber, port });
       socket.setTimeout(fristMs, () => {
@@ -641,6 +655,7 @@ export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehlo
 
       const bodyGepolstert = punktPolsterung(gebaut.nachricht);
       const abschluss = bodyGepolstert.endsWith("\r\n") ? ".\r\n" : "\r\n.\r\n";
+      dataUebertragen = true;
       await schreibe(`${bodyGepolstert}${abschluss}`);
       const dataEnde = await leseAntwort();
       const fEnde = pruefeSchritt(dataEnde, (c) => c >= 200 && c < 300, "DATA_END");
@@ -649,6 +664,14 @@ export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehlo
       quitBestEffort();
       return { ok: true, id: gebaut.messageId, code: dataEnde.code };
     } catch (err) {
+      if (dataUebertragen) {
+        return {
+          ok: false,
+          klasse: "unsicher",
+          unsicher: true,
+          fehler: String((err && err.message) || "SMTP_DATA_UNSICHER").slice(0, 120),
+        };
+      }
       return {
         ok: false,
         klasse: "temporaer",
@@ -710,6 +733,7 @@ export async function versandStatusLesen(store, eingabe = {}) {
       maxVersuche: RECHNUNG_VERSAND_MAX_VERSUCHE,
       letzteKlasse: null,
       dauerhaftAbgebrochen: false,
+      unsicher: false,
       zeit: null,
       anhaenge: [],
     };
@@ -744,6 +768,7 @@ export async function versandStatusLesen(store, eingabe = {}) {
     maxVersuche: Number.isInteger(bisher.maxVersuche) ? bisher.maxVersuche : RECHNUNG_VERSAND_MAX_VERSUCHE,
     letzteKlasse,
     dauerhaftAbgebrochen: bisher.status === "fehler" && letzteKlasse === "dauerhaft",
+    unsicher: bisher.status === "unsicher",
     zeit: typeof bisher.zeit === "string" ? bisher.zeit : null,
     anhaenge: Array.isArray(bisher.anhaenge)
       ? bisher.anhaenge.map((x) => ({
@@ -1001,6 +1026,22 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         versuche: Number(bisher.versuche) || 1,
       };
     }
+    if (istObj(bisher) && bisher.status === "unsicher") {
+      const inhaltsKonflikt = typeof bisher.inhaltsHash === "string" && bisher.inhaltsHash !== inhaltsHash;
+      return {
+        ok: false,
+        code: "VERSAND_UNSICHER_GESPERRT",
+        status: "unsicher",
+        klasse: "unsicher",
+        unsicher: true,
+        inhaltsKonflikt,
+        idempotenzKey,
+        empfaengerHash: typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
+        versuche: Number(bisher.versuche) || 1,
+        maxVersuche,
+        fehler: "Vorheriger Versandausgang ist unsicher; automatischer Retry ist gesperrt.",
+      };
+    }
     if (istObj(bisher) && bisher.status === "fehler" && bisher.letzteKlasse === "dauerhaft") {
       return {
         ok: false,
@@ -1039,23 +1080,39 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
     }
 
     const versuch = versucheBisher + 1;
+    const mailOpt = {
+      idempotenz: idempotenzKey,
+      ...(htmlText !== null ? { html: htmlText } : {}),
+      ...(inlineVersand.length > 0
+        ? {
+            inlineBilder: inlineVersand.map((p) => ({
+              cid: p.contentId,
+              contentType: p.contentType,
+              dateiname: p.dateiname,
+              daten: Buffer.from(p.datenBase64, "base64"),
+            })),
+          }
+        : {}),
+      ...(datumWert !== undefined ? { jetzt: datumWert instanceof Date ? datumWert : new Date(datumWert) } : {}),
+      anhaenge: anhaenge.map((x) => ({
+        dateiname: x.dateiname,
+        contentType: x.contentType,
+        inhaltBase64: x.datenBase64,
+      })),
+    };
     let antwort;
     try {
-      antwort = await opt.sendeMail({
-        an: adrCheck.adresse,
-        betreff: a.betreff.trim(),
-        text: textWert,
-        ...(htmlText !== null ? { html: htmlText } : {}),
-        ...(inlineVersand.length > 0 ? { inlineAnhaenge: inlineVersand } : {}),
-        ...(datumWert !== undefined ? { datum: datumWert } : {}),
-        anhaenge,
-        idempotenzKey,
-      });
+      antwort = await opt.sendeMail(adrCheck.adresse, a.betreff.trim(), textWert, mailOpt);
     } catch {
       antwort = { ok: false, klasse: "temporaer", fehler: "TRANSPORT_FEHLER" };
     }
 
     const erfolg = !!antwort && antwort.ok === true;
+    const istUnsicher = !erfolg && !!antwort && (
+      antwort.klasse === "unsicher"
+      || antwort.unsicher === true
+      || antwort.status === "unsicher"
+    );
     const eintrag = {
       mandantId,
       rechnungNummer,
@@ -1063,11 +1120,12 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       idempotenzKey,
       inhaltsHash,
       empfaengerHash: kurzHash(adrCheck.adresse.toLowerCase()),
-      status: erfolg ? "gesendet" : "fehler",
+      status: erfolg ? "gesendet" : (istUnsicher ? "unsicher" : "fehler"),
       versuche: versuch,
       maxVersuche,
       zeit,
-      letzteKlasse: erfolg ? null : String((antwort && antwort.klasse) || "temporaer"),
+      letzteKlasse: erfolg ? null : (istUnsicher ? "unsicher" : String((antwort && antwort.klasse) || "temporaer")),
+      ...(istUnsicher ? { unsicher: true } : {}),
       anhaenge: anhaenge.map((x) => ({ dateiname: x.dateiname, contentType: x.contentType, sha256: x.sha256 })),
       ...(htmlSha256 !== null ? { htmlSha256 } : {}),
       ...(inlineMeta.length > 0 ? { inlineAnhaenge: inlineMeta } : {}),
@@ -1084,6 +1142,20 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         anhaenge: eintrag.anhaenge,
         ...(htmlSha256 !== null ? { htmlSha256 } : {}),
         ...(inlineMeta.length > 0 ? { inlineAnhaenge: inlineMeta } : {}),
+      };
+    }
+    if (istUnsicher) {
+      return {
+        ok: false,
+        code: "VERSAND_UNSICHER",
+        status: "unsicher",
+        klasse: "unsicher",
+        unsicher: true,
+        idempotenzKey,
+        empfaengerHash: eintrag.empfaengerHash,
+        versuche: versuch,
+        maxVersuche,
+        fehler: "Versandausgang nach DATA-Übertragung unsicher; kein automatischer Retry.",
       };
     }
     return {
