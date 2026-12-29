@@ -5,6 +5,7 @@ import { Card, CardHead, Pill, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
+import { Icon } from "../gestalt/icons.jsx";
 import { resturlaubModus, RESTURLAUB_AUS_HINWEIS } from "../lib/zustellung.js";
 import { einstellungVon } from "../../server/lib/urlaubsfristen.mjs";
 import "../crystal15/crystal-formen.css";
@@ -16,7 +17,8 @@ export const NUR_BEI_LEITUNG = "Der Betrieb führt Resturlaub und Fristen: Fäll
 export function ResturlaubBand({ anzahl, onVerschicken }) {
   if (!anzahl) return null;
   return (
-    <Card className="c15f-hinweis-kompakt noprint" style={{ padding: "6px 12px", marginBottom: 10, background: C.accentLight, display: "flex", gap: 8, alignItems: "center" }}>
+    <Card className="c15f-hinweis-kompakt noprint" role="status" style={{ padding: "6px 12px", marginBottom: 10, background: C.accentLight, display: "flex", gap: 8, alignItems: "center" }}>
+      <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0, color: C.accent }}><Icon n="warnung" size={15} /></span>
       <div className="c15f-hinweis-titel" style={{ flex: "1 1 0", minWidth: 0, fontSize: 12.5, lineHeight: 1.3 }}>
         <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>
         <details className="c15f-hinweis-details">
@@ -32,13 +34,17 @@ export function ResturlaubBand({ anzahl, onVerschicken }) {
     Planung und Betreiber (server/lib/bestandgroesse.mjs, docs/acc45/WP48-TEILSPEICHERUNG.md). Sperrt nichts. */
 export function BestandGroesseHinweis({ groesse }) {
   if (!groesse || !groesse.warnung) return null;
+  const kritisch = groesse.prozent >= 100;
   return (
-    <Card className="noprint" style={{ padding: 16, marginBottom: 20, background: C.warnLight, fontSize: 13.5, lineHeight: 1.5 }}>
-      <div role="status">
-        <strong>{groesse.prozent >= 100 ? "Der Datenbestand hat die Speichergrenze erreicht."
-          : `Der Datenbestand nähert sich der Speichergrenze (${groesse.prozent} %).`}</strong>{" "}
-        {groesse.prozent >= 100 ? "Planänderungen können abgelehnt werden. " : "Ab 100 % können Planänderungen abgelehnt werden. "}
-        Bitte melde dich bei uns. Du kannst weiterarbeiten.
+    <Card className="noprint" style={{ padding: "12px 16px", marginBottom: 14, background: kritisch ? C.dangerLight : C.warnLight, fontSize: 13.5, lineHeight: 1.5 }}>
+      <div role={kritisch ? "alert" : "status"} style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+        <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0, marginTop: 2, color: kritisch ? C.danger : C.warn }}><Icon n="warnung" size={16} /></span>
+        <div>
+          <strong>{kritisch ? "Der Datenbestand hat die Speichergrenze erreicht."
+            : `Der Datenbestand nähert sich der Speichergrenze (${groesse.prozent} %).`}</strong>{" "}
+          {kritisch ? "Planänderungen können abgelehnt werden. " : "Ab 100 % können Planänderungen abgelehnt werden. "}
+          Bitte melde dich bei uns. Du kannst weiterarbeiten.
+        </div>
       </div>
     </Card>);
 }

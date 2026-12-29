@@ -15,7 +15,7 @@
    erscheinen dann nicht. Welche Bereiche wählbar sind: bereichsAuswahl (plan.view.all: alle; Schichtverantwortung:
    die eigene Einheit). Der Server begrenzt die Daten ohnehin (sicht.mjs).
    ========================================================================== */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { Icon } from "../gestalt/icons.jsx";
 import { PlanGlas } from "../crystal15/PlanGlas.jsx";
 import { CrystalAussparung } from "../crystal15/CrystalFormen.jsx";
@@ -165,7 +165,7 @@ export function schnellwege(sitz, akt, gehZu) {
   return l.slice(0, 4);
 }
 
-/** rechts: optional rechts neben dem Gruß (W36, Referenz 00: der Bereichsumschalter steht oben rechts im Seitenkopf). */
+/** Rechts: optional rechts neben dem Gruß (W36, Referenz 00). */
 export function StartGruss({ anrede, text, rechts = null }) {
   return (
     <div className="st-gruss">
@@ -175,6 +175,31 @@ export function StartGruss({ anrede, text, rechts = null }) {
       </div>
       {rechts}
     </div>);
+}
+
+/** Direkter, rollenerlaubter Zugang zum Dienstplan (W-C02). Fail-closed: ohne gültige Einheit kein fremder Planlink. */
+export function startPlanZiel(sitz, ohneBereich = false) {
+  if (!sitz) return null;
+  if (ohneBereich) {
+    return sitz.person && sitz.person.imSchichtdienst !== false && ansichtErlaubt(sitz, "plan.view.own")
+      ? { ziel: "meine", label: "Meine Schichten" }
+      : null;
+  }
+  if (ansichtErlaubt(sitz, "plan.view.all")) return { ziel: "plan", label: "Dienstplan öffnen" };
+  if (ansichtErlaubt(sitz, "plan.view.unit")) return { ziel: "einsatz", label: "Personaleinsatz öffnen" };
+  if (ansichtErlaubt(sitz, "plan.view.own")) return { ziel: "meine", label: "Meine Schichten" };
+  return null;
+}
+
+export function StartPlanZugang({ sitz, gehZu, ohneBereich = false }) {
+  const ziel = startPlanZiel(sitz, ohneBereich);
+  if (!ziel || !gehZu) return null;
+  return (
+    <button type="button" className="st-planlink" onClick={() => gehZu(ziel.ziel)}>
+      <Icon n="kalender" size={16} aria-hidden="true" />
+      <span>{ziel.label}</span>
+      <Icon n="pfeil-rechts" size={15} aria-hidden="true" />
+    </button>);
 }
 
 export function StartAktionen({ wege }) {
@@ -262,6 +287,16 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
     ? bereichsEinheiten(m)
     : [];
   const zeigeStandorte = standorte.length > 1;
+  const sortierteZeilen = [...zeilen].sort((a, b) => {
+    const aOffen = !a.bedarfOffen && a.soll > 0 && a.diff < 0;
+    const bOffen = !b.bedarfOffen && b.soll > 0 && b.diff < 0;
+    if (aOffen !== bOffen) return aOffen ? -1 : 1;
+    if (aOffen && bOffen && a.diff !== b.diff) return a.diff - b.diff;
+    return 0;
+  });
+  const sichtbareZeilen = sortierteZeilen.slice(0, 6);
+  const weitereZeilen = Math.max(0, sortierteZeilen.length - sichtbareZeilen.length);
+  const weitereStandorte = Math.max(0, standorte.length - 4);
   const status = soll === null ? "Für diesen Bereich ist kein Bedarf hinterlegt."
     : soll === 0 ? (ohneB ? "Bedarf nicht festgelegt." : "Heute ist kein Bedarf festgelegt.")
     : offen === 0 ? (ohneB ? `Besetzt, soweit Bedarf festgelegt ist; ${ohneB === 1 ? "ein Dienst" : `${ohneB} Dienste`} ohne festgelegten Bedarf.` : "Alle Dienste sind besetzt.")
@@ -284,21 +319,43 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
         </div>
         <b>{status}</b>
         {soll > 0 && <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>}
+        {luecken.length > 0 && (
+          <div className="st-status-luecken" aria-label="Fehlende Besetzung nach Dienst">
+            {luecken.map((b) => {
+              const fehlt = Number.isFinite(b.diff) ? Math.abs(b.diff) : Math.max(0, (b.soll || 0) - (b.anzahl || 0));
+              return (
+                <span key={(b.da && b.da.id) || b.da.name} className="st-pill rot">
+                  {b.da.name}: {fehlt} offen ({b.anzahl}/{b.soll})
+                </span>);
+            })}
+          </div>)}
       </div>
-      {zeilen.length > 0 && (
+      {sichtbareZeilen.length > 0 && (
         <div className="st-zeilen">
-          {zeilen.slice(0, 6).map((b) => (
-            <div key={b.da.id} className="st-zeile c15f-einlass">
-              <span className="st-punkt" style={{ background: b.da.farbe }} aria-hidden="true" />
-              <span className="name">{b.da.name}</span>
-              {b.da.start && <span className="zeit">{b.da.start}–{b.da.ende}{zweiterZeiten(b.da)}</span>}
-              <span className="st-leute" role="group" aria-label={`${b.anzahl} eingeteilt`}>
-                {b.personen.slice(0, 5).map((p) => <span key={p.id} className="st-ava" role="img" aria-label={`${p.vorname} ${p.nachname}`} title={`${p.vorname} ${p.nachname}`}>{kuerzel(p)}</span>)}
-              </span>
-              {b.bedarfOffen
-                ? <span className="st-anz leise" style={{ color: C.dim }} title={BEDARF_OFFEN_TEXT}>{b.anzahl}/–</span>
-                : b.soll > 0 && <span className={`st-anz${b.diff < 0 ? " fehlt" : ""}`}>{b.anzahl}/{b.soll}</span>}
-            </div>))}
+          {sichtbareZeilen.map((b) => {
+            const fehlt = !b.bedarfOffen && b.soll > 0 && b.diff < 0 ? Math.abs(b.diff) : 0;
+            return (
+              <div key={b.da.id} className="st-zeile">
+                <span className="st-punkt" style={{ background: b.da.farbe }} aria-hidden="true" />
+                <span className="name">{b.da.name}</span>
+                {b.da.start && <span className="zeit">{b.da.start}–{b.da.ende}{zweiterZeiten(b.da)}</span>}
+                <span className="st-leute" role="group" aria-label={`${b.anzahl} eingeteilt`}>
+                  {b.personen.slice(0, 5).map((p) => <span key={p.id} className="st-ava" role="img" aria-label={`${p.vorname} ${p.nachname}`} title={`${p.vorname} ${p.nachname}`}>{kuerzel(p)}</span>)}
+                </span>
+                {b.bedarfOffen
+                  ? <span className="st-anz leise" style={{ color: C.dim }} title={BEDARF_OFFEN_TEXT}>{b.anzahl}/–</span>
+                  : b.soll > 0 && (
+                    <span className={`st-anz${fehlt > 0 ? " fehlt" : ""}`}
+                      aria-label={fehlt > 0 ? `${b.anzahl} von ${b.soll}, ${fehlt} offen` : `${b.anzahl} von ${b.soll} besetzt`}>
+                      {fehlt > 0 && <span aria-hidden="true" className="st-anz-zeichen">▲ </span>}
+                      {b.anzahl}/{b.soll}
+                    </span>)}
+              </div>);
+          })}
+          {weitereZeilen > 0 && (
+            <button type="button" className="st-mehr-zeile" onClick={() => oeffneTag(d0)}>
+              +{weitereZeilen} {weitereZeilen === 1 ? "weiterer Dienst" : "weitere Dienste"} im Tagesplan
+            </button>)}
         </div>)}
       <div className="st-werte">
         {lage.stempelSicht
@@ -319,7 +376,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
               const hatBedarf = el.soll !== null && el.soll > 0;
               const st = hatBedarf ? besetzungStatus({ ist: el.ist, soll: el.soll, offen: el.offen }) : null;
               return (
-                <div key={e.id} className="c15f-standort-zeile c15f-einlass">
+                <div key={e.id} className="c15f-standort-zeile">
                   <span className="c15f-standort-name">{e.name || e.id}</span>
                   <span className="c15f-standort-zahl">{hatBedarf ? `${el.ist}/${el.soll}` : `${el.eingeteilt.length}/–`}</span>
                   {st
@@ -327,6 +384,10 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
                     : <span className="st-anz leise">kein Bedarf</span>}
                 </div>);
             })}
+            {weitereStandorte > 0 && gehZu && (
+              <button type="button" className="st-mehr-zeile" onClick={() => gehZu("lage")}>
+                +{weitereStandorte} {weitereStandorte === 1 ? "weiterer Bereich" : "weitere Bereiche"} im Lagebild
+              </button>)}
           </div>
         </div>)}
       <div className="st-knoepfe st-unten">
@@ -343,9 +404,11 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
 
 const TON_PILL = { danger: ["rot", "dringend"], warn: ["gelb", "offen"], accent: ["", "Schritt"] };
 
-/** „Heute zu erledigen“: die priorisierten Aufgaben aus Prioritaeten (höchstens drei). */
-export function HeuteErledigen({ oben }) {
+/** „Heute zu erledigen“: die priorisierten Aufgaben aus Prioritaeten (höchstens drei) + Anträge-Zusammenfassung, falls verdrängt. */
+export function HeuteErledigen({ oben, antraegeStand = null }) {
   const dringend = oben.filter((x) => x.ton === "danger").length;
+  const zeigeAntraegeZeile = antraegeStand && !antraegeStand.inOben && antraegeStand.anzahl > 0;
+  const zeigeKeineAntraege = antraegeStand && !antraegeStand.inOben && antraegeStand.anzahl === 0 && oben.length > 0;
   return (
     <section className="st-k st-erledigen" aria-label="Heute zu erledigen">
       <Kopf icon="haken" ton="rot" titel="Heute zu erledigen"
@@ -363,60 +426,204 @@ export function HeuteErledigen({ oben }) {
         <CrystalAussparung aktiv={oben.length > 0} zeigerIcon="pfeil-rechts" zeigerVariante="akzent">
           <div className="c15f-aussparung-liste">
             {oben.map((x) => (
-              <button key={x.id} type="button" className="st-eintrag c15f-einlass" data-c15f-zeile="" onClick={x.weg}>
-                <span style={{ minWidth: 0 }}><b>{x.titel}</b><small>{x.zahl} {x.einheit} · {x.knopf}</small></span>
+              <button key={x.id} type="button" className="st-eintrag" data-c15f-zeile="" onClick={x.weg}>
+                <span className="st-eintrag-koerper">
+                  <b>{x.titel}</b>
+                  <small>{x.zahl} {x.einheit} · {x.knopf}</small>
+                  {x.text && <span className="st-eintrag-detail">{x.text}</span>}
+                </span>
                 <span className={`st-pill ${(TON_PILL[x.ton] || TON_PILL.accent)[0]}`}>{(TON_PILL[x.ton] || TON_PILL.accent)[1]}</span>
               </button>))}
           </div>
         </CrystalAussparung>
       </>)}
+      {zeigeAntraegeZeile && (
+        <button type="button" className="st-antraege-zeile" onClick={antraegeStand.weg}>
+          <span className="st-eintrag-koerper">
+            <b>{antraegeStand.anzahl} {antraegeStand.anzahl === 1 ? "Antrag liegt vor" : "Anträge liegen vor"}</b>
+            <small>{antraegeStand.details ? `${antraegeStand.details} · Anträge ansehen` : "Anträge ansehen"}</small>
+          </span>
+          <span className="st-pill gelb">offen</span>
+        </button>)}
+      {zeigeKeineAntraege && (
+        <div className="st-antraege-ruhig">
+          <span>Keine offenen Anträge</span>
+        </div>)}
     </section>);
 }
 
-/** „Diese Woche“: je Dienst mit Bedarf ein Feld je Tag — Dienstfarbe besetzt, Warnfarbe offen. */
-export function DieseWoche({ sitz, d0, gehZu, einheit = null, belastbar = undefined }) {
+export const WOCHE_DIREKT_LIMIT = 6;
+
+/** Sortiert und begrenzt sichtbare Dienstarten für „Diese Woche“ (W-C04), ohne stilles Abschneiden.
+ *  Alle Dienstarten mit soll > 0 werden gezählt; unterbesetzte bleiben immer oben angepinnt sichtbar. */
+export function wochenDiensteAufbereiten(dienstarten, je, zeigeAlle = false, limit = WOCHE_DIREKT_LIMIT) {
+  const alle = (dienstarten || []).map((da, index) => {
+    let lueckenTage = 0;
+    let fehltGesamt = 0;
+    let ersteLueckeIdx = -1;
+    for (let i = 0; i < je.length; i += 1) {
+      const e = je[i] && je[i][da.id];
+      if (e && e.soll > 0 && e.diff < 0) {
+        lueckenTage += 1;
+        fehltGesamt += Math.abs(e.diff);
+        if (ersteLueckeIdx === -1) ersteLueckeIdx = i;
+      }
+    }
+    const hatBedarf = je.some((b) => b && b[da.id] && b[da.id].soll > 0);
+    return { da, index, hatBedarf, lueckenTage, fehltGesamt, ersteLueckeIdx, unterbesetzt: fehltGesamt > 0 };
+  }).filter((x) => x.hatBedarf);
+
+  const sortiert = [...alle].sort((a, b) => {
+    if (a.unterbesetzt !== b.unterbesetzt) return a.unterbesetzt ? -1 : 1;
+    if (a.fehltGesamt !== b.fehltGesamt) return b.fehltGesamt - a.fehltGesamt;
+    if (a.ersteLueckeIdx !== b.ersteLueckeIdx) return a.ersteLueckeIdx - b.ersteLueckeIdx;
+    return a.index - b.index;
+  });
+
+  const unterbesetzt = sortiert.filter((x) => x.unterbesetzt);
+  const gedeckt = sortiert.filter((x) => !x.unterbesetzt);
+  if (zeigeAlle || sortiert.length <= limit) {
+    return { alle: sortiert, sichtbar: sortiert, versteckt: 0, unterbesetztAnzahl: unterbesetzt.length };
+  }
+  const restPlaetze = Math.max(0, limit - unterbesetzt.length);
+  const sichtbar = [...unterbesetzt, ...gedeckt.slice(0, restPlaetze)];
+  return {
+    alle: sortiert,
+    sichtbar,
+    versteckt: Math.max(0, sortiert.length - sichtbar.length),
+    unterbesetztAnzahl: unterbesetzt.length,
+  };
+}
+
+/** „Diese Woche“ (W-C04): vollständige Wochenübersicht ohne stilles .slice(0, 4).
+ *  Unterbesetzte Dienstarten sind immer sichtbar angepinnt; > 6 Dienstarten erhalten eine zugängliche Aufklapp-Schaltfläche. */
+export function DieseWoche({ sitz, d0, gehZu, oeffneTag = null, einheit = null, belastbar = undefined }) {
   const m = sitz.mandant;
+  const [zeigeAlle, setZeigeAlle] = useState(false);
+  const tabelleId = useId();
   const mo = addDays(d0, -dow(d0));
   const tage = Array.from({ length: 7 }, (_, i) => addDays(mo, i));
   /* E-15: mit Einheit nur ihr Bedarf und ihre Besetzung (soll null = kein Bedarf, zählt nicht). */
   const je = tage.map((d) => (einheit ? besetzungEinheit(m, einheit, d) : besetzung(m, d)));
-  const dienste = m.dienstarten.filter((da) => je.some((b) => b[da.id] && b[da.id].soll > 0)).slice(0, 4);
+  const aufbereitet = wochenDiensteAufbereiten(m.dienstarten, je, zeigeAlle, WOCHE_DIREKT_LIMIT);
+  const { alle, sichtbar, versteckt, unterbesetztAnzahl } = aufbereitet;
   const offen = je.reduce((a, b) => a + Object.values(b).filter((x) => x.soll > 0 && x.diff < 0).length, 0);
+  const fehltPlaetze = alle.reduce((a, x) => a + x.fehltGesamt, 0);
   /* Belastbarkeit ist betriebsweit — nie als Bereichswert. Bei großen Betrieben verzögert über Prop geliefert. */
   const blLaedt = !einheit && belastbar === null;
   const bl = einheit ? [] : (belastbar !== undefined ? (belastbar || []) : belastbarkeit(m, 4));
   const ohnePuffer = bl.filter((w) => w.stufe !== "robust").length;
   const leerText = einheit && !einheitHatBedarf(m, einheit) ? "Für diesen Bereich ist kein Bedarf hinterlegt."
     : "Für diese Woche ist kein Bedarf festgelegt.";
-  const ziel = ansichtErlaubt(sitz, "plan.view.all") ? "plan" : "einsatz";
+  const ziel = ansichtErlaubt(sitz, "plan.view.all") ? "plan" : ansichtErlaubt(sitz, "plan.view.unit") ? "einsatz" : null;
+  const darfTagOeffnen = typeof oeffneTag === "function" && darf(sitz, "plan.view.unit");
+  const kopfSub = alle.length === 0
+    ? `${fKurz(tage[0])} – ${fKurz(tage[6])}`
+    : `${fKurz(tage[0])} – ${fKurz(tage[6])} · ${alle.length} ${alle.length === 1 ? "Dienstart" : "Dienstarten"}${fehltPlaetze > 0 ? ` · ${fehltPlaetze} ${fehltPlaetze === 1 ? "Platz" : "Plätze"} offen` : " · alle gedeckt"}`;
+  const zeigeMehrKnopf = alle.length > WOCHE_DIREKT_LIMIT && (versteckt > 0 || zeigeAlle);
   return (
     <section className="st-k st-woche" aria-label="Diese Woche">
-      <Kopf icon="kalender" ton="blau" titel="Diese Woche" sub={`${fKurz(tage[0])} – ${fKurz(tage[6])}`}
-        weg={() => gehZu(ziel)} wegName={ziel === "plan" ? "Monatsplan öffnen" : "Personaleinsatz öffnen"} />
-      {dienste.length === 0 ? <p className="st-leise" style={{ margin: 0 }}>{leerText}</p> : (
-        <div className="st-wgrid c15f-einlass c15f-woche-mulde" role="table" aria-label={`Besetzung je Dienst, ${offen} offen`}>
-          <div role="row" style={{ display: "contents" }}>
-            {tage.map((d, i) => <span key={d} role="columnheader" className="kopf">{DOW[i]}</span>)}
+      <Kopf icon="kalender" ton="blau" titel="Diese Woche" sub={kopfSub}
+        weg={ziel && gehZu ? () => gehZu(ziel) : undefined} wegName={ziel === "plan" ? "Monatsplan öffnen" : "Personaleinsatz öffnen"} />
+      {alle.length === 0 ? <p className="st-leise" style={{ margin: 0 }}>{leerText}</p> : (<>
+        {versteckt > 0 && unterbesetztAnzahl > 0 && (
+          <p className="st-woche-status-hinweis" role="status">
+            <span aria-hidden="true">▲</span>{" "}
+            {unterbesetztAnzahl === 1
+              ? "Die unterbesetzte Dienstart ist oben sichtbar angepinnt."
+              : `Alle ${unterbesetztAnzahl} unterbesetzten Dienstarten sind oben sichtbar angepinnt.`}
+          </p>)}
+        <div className="st-woche-scroll">
+          <div id={tabelleId} className="st-wgrid st-wgrid-8 c15f-woche-mulde" role="table"
+            aria-label={`Besetzung je Dienst, ${offen} ${offen === 1 ? "Schicht" : "Schichten"} offen, ${fehltPlaetze} ${fehltPlaetze === 1 ? "Platz" : "Plätze"} offen`}>
+            <div role="row" style={{ display: "contents" }}>
+              <span role="columnheader" className="kopf kopf-name">Dienstart</span>
+              {tage.map((d, i) => <span key={d} role="columnheader" className="kopf">{DOW[i]}</span>)}
+            </div>
+            <div role="row" style={{ display: "contents" }}>
+              <span role="cell" className="tag tag-leer" aria-hidden="true" />
+              {tage.map((d) => <span key={d} role="cell" className={`tag${d === d0 ? " heute" : ""}`}>{d === d0 && <><Icon n="heute" size={11} strokeWidth={2.2} className="st-heute-zeichen" /><span className="nurLeser">heute </span></>}{Number(d.slice(8))}</span>)}
+            </div>
+            {sichtbar.map(({ da, fehltGesamt, ersteLueckeIdx, unterbesetzt }) => (
+              <div key={da.id} role="row" className="st-wreihe" style={{ display: "contents" }}>
+                <span role="rowheader" className="st-wname">
+                  <span className="st-wname-oben">
+                    <i className="st-punkt" style={{ background: da.farbe }} aria-hidden="true" />
+                    <span className="st-wname-text" title={da.name}>{da.name}</span>
+                  </span>
+                  {unterbesetzt && (
+                    darfTagOeffnen && ersteLueckeIdx >= 0 ? (
+                      <button type="button" className="st-wname-fehlt"
+                        onClick={() => oeffneTag(tage[ersteLueckeIdx])}
+                        aria-label={`${da.name}: ${fehltGesamt} ${fehltGesamt === 1 ? "Platz" : "Plätze"} offen, ersten offenen Tag ${fKurz(tage[ersteLueckeIdx])} öffnen`}>
+                        <span aria-hidden="true">▲</span> {fehltGesamt} offen
+                      </button>
+                    ) : ziel && gehZu ? (
+                      <button type="button" className="st-wname-fehlt" onClick={() => gehZu(ziel)}>
+                        <span aria-hidden="true">▲</span> {fehltGesamt} offen
+                      </button>
+                    ) : (
+                      <span className="st-wname-fehlt"><span aria-hidden="true">▲</span> {fehltGesamt} offen</span>
+                    ))}
+                </span>
+                {je.map((b, i) => {
+                  const e = b[da.id];
+                  const zustand = !e || !(e.soll > 0) ? "leer" : e.diff < 0 ? "offen" : "voll";
+                  const fehltTag = zustand === "offen" ? Math.abs(e.diff) : 0;
+                  const cellLabel = zustand === "leer"
+                    ? `${da.name} ${DOW[i]} (${fKurz(tage[i])}): kein Bedarf`
+                    : zustand === "offen"
+                      ? `${da.name} ${DOW[i]} (${fKurz(tage[i])}): ${e.anzahl} von ${e.soll}, ${fehltTag} offen`
+                      : `${da.name} ${DOW[i]} (${fKurz(tage[i])}): ${e.anzahl} von ${e.soll} besetzt`;
+                  const stil = zustand === "voll" ? { borderBottomColor: da.farbe } : undefined;
+                  const inhalt = zustand === "leer" ? (
+                    <span aria-hidden="true">–</span>
+                  ) : zustand === "offen" ? (
+                    <>
+                      <span className="st-wz-wert"><span aria-hidden="true">▲</span> {e.anzahl}/{e.soll}</span>
+                      <span className="st-wz-fehlt" aria-hidden="true">-{fehltTag}</span>
+                    </>
+                  ) : (
+                    <span className="st-wz-wert">{e.anzahl}/{e.soll}</span>
+                  );
+                  return (
+                    <span key={i} role="cell" className="st-wz-zelle">
+                      {zustand !== "leer" && darfTagOeffnen ? (
+                        <button type="button" className={`st-wz st-wz-btn ${zustand}`} style={stil}
+                          onClick={() => oeffneTag(tage[i])} title={cellLabel} aria-label={`${cellLabel}, Tag öffnen`}>
+                          {inhalt}
+                        </button>
+                      ) : zustand !== "leer" && ziel && gehZu ? (
+                        <button type="button" className={`st-wz st-wz-btn ${zustand}`} style={stil}
+                          onClick={() => gehZu(ziel)} title={cellLabel} aria-label={cellLabel}>
+                          {inhalt}
+                        </button>
+                      ) : (
+                        <span className={`st-wz ${zustand}`} style={stil} title={cellLabel} aria-label={cellLabel}>
+                          {inhalt}
+                        </span>
+                      )}
+                    </span>);
+                })}
+              </div>))}
           </div>
-          <div role="row" style={{ display: "contents" }}>
-            {tage.map((d) => <span key={d} role="cell" className={`tag${d === d0 ? " heute" : ""}`}>{d === d0 && <><Icon n="heute" size={11} strokeWidth={2.2} className="st-heute-zeichen" /><span className="nurLeser">heute </span></>}{Number(d.slice(8))}</span>)}
-          </div>
-          {dienste.map((da) => (
-            <div key={da.id} role="row" style={{ display: "contents" }}>
-              {je.map((b, i) => {
-                const e = b[da.id];
-                const zustand = !e || !(e.soll > 0) ? "leer" : e.diff < 0 ? "offen" : "voll";
-                return <span key={i} role="cell" className={`st-wz${zustand === "voll" ? "" : ` ${zustand}`}`}
-                  style={zustand === "voll" ? { background: da.farbe } : undefined}
-                  aria-label={`${da.name} ${DOW[i]}: ${zustand === "leer" ? "kein Bedarf" : `${e.anzahl}/${e.soll}`}`} />;
-              })}
-            </div>))}
-        </div>)}
-      {dienste.length > 0 && (
+        </div>
+        {zeigeMehrKnopf && (
+          <div className="st-woche-meta">
+            <button type="button" className="st-woche-mehr" aria-expanded={zeigeAlle} aria-controls={tabelleId}
+              onClick={() => setZeigeAlle((v) => !v)}>
+              <Icon n={zeigeAlle ? "chevron-oben" : "chevron-unten"} size={14} aria-hidden="true" />
+              <span>{zeigeAlle ? "Weniger anzeigen" : `+${versteckt} weitere ${versteckt === 1 ? "Dienstart" : "Dienstarten"}`}</span>
+            </button>
+            {versteckt > 0 && unterbesetztAnzahl === 0 && (
+              <span className="st-leise">keine weiteren offenen Lücken</span>)}
+          </div>)}
         <div className="st-legende">
-          {dienste.map((da) => <span key={da.id}><i className="st-punkt" style={{ background: da.farbe }} aria-hidden="true" />{da.name}</span>)}
-          <span><i className="st-punkt" style={{ background: "var(--v4-danger, var(--c-danger))" }} aria-hidden="true" />offen</span>
-        </div>)}
+          <span><i className="st-wz-muster voll" aria-hidden="true" />besetzt (Dienstfarbe)</span>
+          <span><i className="st-wz-muster offen" aria-hidden="true"><span aria-hidden="true">▲</span></i>offen</span>
+          <span><i className="st-wz-muster leer" aria-hidden="true">–</i>kein Bedarf</span>
+        </div>
+      </>)}
       {einheit ? <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Nur Bedarf und Besetzung dieses Bereichs.</p> : (
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
         {blLaedt ? "Puffer für die nächsten vier Wochen wird geprüft …"
@@ -661,7 +868,7 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorsc
 }
 
 /** Das Raster. Ohne Planansicht (plan.view.unit) nur „Heute zu erledigen“. `einheit`: gewählter Bereich (E-15), null = alle. */
-export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, ohneBereich = false, belastbar = undefined }) {
+export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, ohneBereich = false, belastbar = undefined, antraegeStand = null }) {
   /* W14 L-1: ohne eigene Einheit keine Kacheln für Bedarf und Besetzung (auch nicht betriebsweit). */
   if (ohneBereich) return (
     <div className="st-bento">
@@ -670,7 +877,7 @@ export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, o
         <div className="st-status"><small>Status</small><b>Für heute ist dir keine Einheit zugeordnet.</b>
           <p className="leise" style={{ margin: "8px 0 0" }}>Bedarf und Besetzung zeigt die Startseite nur für deinen Bereich. Die Leitung ordnet dich einer Einheit zu.</p></div>
       </section>
-      <HeuteErledigen oben={oben} />
+      <HeuteErledigen oben={oben} antraegeStand={antraegeStand} />
     </div>);
   const lageRecht = darf(sitz, "plan.view.unit");
   const lage = !lageRecht ? null : einheit ? einheitsLage(sitz.mandant, einheit, d0) : tageslage(sitz.mandant, d0);
@@ -678,8 +885,8 @@ export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, o
   return (
     <div className={`st-bento${lageRecht ? "" : " ohne-held"}${intelligence ? " mit-intelligence" : ""}`}>
       {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} einheit={einheit} />}
-      <HeuteErledigen oben={oben} />
-      {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} belastbar={belastbar} />}
+      <HeuteErledigen oben={oben} antraegeStand={antraegeStand} />
+      {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={einheit} belastbar={belastbar} />}
       {intelligence && <IntelligenceKachel sitz={sitz} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} bereich={einheit} />}
       {lageRecht && <PruefungKachel sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} />}
     </div>);
