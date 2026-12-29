@@ -129,9 +129,50 @@ mkdir -m 700 "$RESTIC_ZIEL" "$DATEN_ZIEL" "$ZUSTAND_ZIEL"
 # --- 1. restic restore ---------------------------------------------------
 SCHRITT="snapshot-waehlen"
 if [[ "$SNAPSHOT" == "latest" ]]; then
+  command -v python3 >/dev/null 2>&1 || { log "python3 fehlt — Snapshot-Liste nicht auswertbar"; exit 1; }
   # --group-by host: sonst gälte --latest 1 je Pfad (jeder Lauf hat einen eigenen)
-  SNAPSHOT_ID="$(restic_lauf snapshots --json --host "$RESTIC_HOST" --tag centric --group-by host --latest 1 |
-    grep -o '"id":"[0-9a-f]\{64\}"' | tail -n1 | cut -d'"' -f4 || true)"
+  SNAPSHOT_JSON="$(restic_lauf snapshots --json --host "$RESTIC_HOST" --tag centric --group-by host --latest 1)"
+  # Strenge JSON-Prüfung (wie widerrufbuch-probe.sh): wählt nach Zeitstempel, weist kaputtes JSON ab.
+  if ! SNAPSHOT_ID="$(printf '%s' "$SNAPSHOT_JSON" | python3 -I -c '
+import json, re, sys
+from datetime import datetime, timezone
+
+raw = sys.stdin.read()
+if not raw.strip():
+    sys.exit(1)
+data = json.loads(raw)
+if data is None:
+    sys.exit(0)
+if not isinstance(data, list):
+    sys.exit(1)
+id_re = re.compile(r"^[0-9a-f]{64}$")
+ts_re = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$")
+eintraege = []
+for item in data:
+    if not isinstance(item, dict):
+        sys.exit(1)
+    sid = item.get("id")
+    zeit = item.get("time")
+    if not isinstance(sid, str) or not id_re.fullmatch(sid):
+        sys.exit(1)
+    if not isinstance(zeit, str):
+        sys.exit(1)
+    m = ts_re.fullmatch(zeit)
+    if not m:
+        sys.exit(1)
+    base, frac, tz = m.groups()
+    dt = datetime.fromisoformat(base + ("+00:00" if tz == "Z" else tz)).astimezone(timezone.utc)
+    eintraege.append(((dt, (frac or "").ljust(9, "0")), sid))
+if not eintraege:
+    sys.exit(0)
+eintraege.sort(key=lambda x: x[0])
+if len(eintraege) > 1 and eintraege[-1][0] == eintraege[-2][0]:
+    sys.exit(1)
+print(eintraege[-1][1])
+')"; then
+    log "Snapshot-Liste nicht auswertbar (ungültiges JSON oder mehrdeutige Zeit)"
+    exit 1
+  fi
   [[ -n "$SNAPSHOT_ID" ]] || { log "Kein Snapshot mit Host-Kennung $RESTIC_HOST und Tag centric gefunden"; exit 1; }
 else
   SNAPSHOT_ID="$SNAPSHOT"
@@ -223,8 +264,8 @@ SCHRITT="fertig"
 aufraeumen
 PROBE_NAME=""
 ARBEIT=""
-ERGEBNIS="ok"
 status_schreiben "ok"
+ERGEBNIS="ok"
 log "Wiederherstellungsprobe bestanden: Snapshot $SNAPSHOT_ID, $GLEICH gleich, 0 abweichend, 0 fehlend, $BESTAENDE_LESBAR Bestände lesbar, $(($(date +%s) - START_S)) s"
 ping_senden "$PROBE_PING_URL" "" "centric-probe ok: snapshot $SNAPSHOT_ID, $GLEICH gleich, $BESTAENDE_LESBAR bestaende" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen"

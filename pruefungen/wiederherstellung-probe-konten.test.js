@@ -192,4 +192,33 @@ describe("Probe: Konten = 0 bei Konten im Manifest ist ein Fehler", () => {
     expect(SKRIPT).toMatch(/konten_stimmen "\$KONTEN" "\$KONTEN_DATEIEN" "\$ZUGAENGE" "\$ZUGAENGE_DATEIEN" \|\|/);
     expect(SKRIPT).toMatch(/"zugaenge":%d/);
   });
+
+  it("Snapshot-Auswahl prüft JSON streng nach Zeitstempel und setzt ERGEBNIS=ok erst nach status_schreiben", () => {
+    const m = SKRIPT.match(/if \[\[ "\$SNAPSHOT" == "latest" \]\]; then[\s\S]*?\nfi/);
+    expect(m, "Snapshot-Auswahlblock vorhanden").toBeTruthy();
+    const run = (jsonAusgabe) => spawnSync("bash", ["-c", `
+      set -euo pipefail
+      SNAPSHOT=latest
+      RESTIC_HOST=centric
+      log() { echo "$*" >&2; }
+      restic_lauf() { printf '%s' "$STUB_JSON"; }
+      ${m[0]}
+      printf '%s' "$SNAPSHOT_ID"
+    `], { env: { ...process.env, STUB_JSON: jsonAusgabe }, encoding: "utf8" });
+
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    // Unsortierte Ausgabe + Nanosekunden: wählt den jüngeren Zeitstempel, nicht tail -n1.
+    expect(run(`[{"id":"${b}","time":"2026-12-27T10:00:00.123456789Z"},{"id":"${a}","time":"2026-12-26T10:00:00Z"}]`).stdout).toBe(b);
+    expect(run(`[{"id":"${a}","time":"2026-12-26T10:00:00+02:00"},{"id":"${b}","time":"2026-12-26T09:00:00Z"}]`).stdout).toBe(b);
+    for (const bad of [
+      "", "null", "[]", "{", `{"id":"${a}","time":"2026-12-26T10:00:00Z"}`,
+      "[123]", '[{"id":"kurz","time":"2026-12-26T10:00:00Z"}]',
+      `[{"id":"${a}"}]`, `[{"id":"${a}","time":"kein-datum"}]`,
+      `[{"id":"${a}","time":"2026-12-26T10:00:00Z"},{"id":"${b}","time":"2026-12-26T10:00:00Z"}]`,
+    ]) {
+      expect(run(bad).status, `bad=${bad}`).toBe(1);
+    }
+    expect(SKRIPT).toMatch(/status_schreiben "ok"\nERGEBNIS="ok"/);
+  });
 });

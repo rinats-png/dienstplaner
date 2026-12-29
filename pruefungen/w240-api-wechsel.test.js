@@ -318,4 +318,15 @@ describe("Befehlszeile mit Attrappen", () => {
     expect(p.status).toBe(CODE.wechsel_api);
     expect(spawnSync(process.execPath, [SKRIPT, "unsinn"], { env: e }).status).toBe(CODE.bedienung);
   });
+
+  it("quittung schreibt wechsel-zustand.json atomar mit Modus 0600 ohne .tmp-Reste", async () => {
+    const { readdirSync, statSync } = await import("node:fs");
+    datei("wechsel-zustand.json", JSON.stringify({ fehlgeschlagen: { aktion: "wechsel_api", t: T - 10 } }));
+    const r = lauf(["quittung", "geprueft", "--jetzt", String(T)]);
+    expect(r.code).toBe(0);
+    const zstPfad = path.join(d, "wechsel-zustand.json");
+    expect(JSON.parse(readFileSync(zstPfad, "utf8"))).toEqual({});
+    expect(statSync(zstPfad).mode & 0o777).toBe(0o600);
+    expect(readdirSync(d).filter((f) => f.includes(".tmp"))).toEqual([]);
+  });
 });

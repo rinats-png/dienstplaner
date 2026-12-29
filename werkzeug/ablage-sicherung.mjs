@@ -220,7 +220,17 @@ const stempel = (/** @type {Date} */ d) =>
 /** Schreibt eine Datei vollständig und zwingt sie auf die Platte. */
 async function schreibenFest(/** @type {string} */ ziel, /** @type {Buffer|string} */ inhalt) {
   const fh = await open(ziel, "wx", 0o600);
-  try { await fh.writeFile(inhalt); await fh.sync(); } finally { await fh.close(); }
+  let geschlossen = false;
+  try {
+    await fh.writeFile(inhalt);
+    await fh.sync();
+    await fh.close();
+    geschlossen = true;
+  } catch (e) {
+    if (!geschlossen) await fh.close().catch(() => {});
+    await rm(ziel, { force: true });
+    throw e;
+  }
 }
 
 /** Ordner auf die Platte; nicht jedes Dateisystem erlaubt das (Windows). */
@@ -1662,9 +1672,9 @@ async function vereinenKern({ z, kopien, anker, jetzt }) {
     await mkdir(sicherung, { recursive: true, mode: 0o700 });
     const ablegen = async (/** @type {string} */ name, /** @type {Buffer} */ inhalt) => {
       const ziel = path.join(/** @type {string} */ (sicherung), name);
-      const tmp = `${ziel}.${process.pid}.tmp`;
+      const tmp = `${ziel}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
       await schreibenFest(tmp, inhalt);
-      await rename(tmp, ziel);
+      try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
     };
     for (const p of zuSchreiben) {
       if (p.aktuell) await ablegen(`aktuell-${BUECHER[p.art]}`, await readFile(path.join(z, BUECHER[p.art])));
@@ -1991,11 +2001,10 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
   /* Fortgeschrieben, nicht überschrieben: Jede frühere Wiederherstellung
      hat ihre eigene verworfene Folge (WP-45d, W1). */
   const vermerk = path.join(ziel, WIEDERHERSTELL_VERMERK);
-  const vermerkTmp = `${vermerk}.${process.pid}.tmp`;
-  await rm(vermerkTmp, { force: true });
+  const vermerkTmp = `${vermerk}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   await schreibenFest(vermerkTmp, JSON.stringify({ wiederherstellungen: [...fruehere,
     { zeit: jetzt.toISOString(), sicherungErstellt: manifest.erstellt }] }));
-  await rename(vermerkTmp, vermerk);
+  try { await rename(vermerkTmp, vermerk); } catch (e) { await rm(vermerkTmp, { force: true }); throw e; }
   await ordnerFest(ziel);
 
   if (typeof process.getuid === "function" && process.getuid() === 0)
