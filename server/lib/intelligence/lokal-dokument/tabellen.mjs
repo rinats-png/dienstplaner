@@ -16,6 +16,7 @@
    ========================================================================== */
 import { inflateSync } from "node:zlib";
 import { leseZipArchivBegrenzt, LOKAL_BYTES_MAX, MIME_CSV, MIME_XLSX } from "./strukturpruefung.mjs";
+import { ERWEITERTE_BILDTYPEN, erkenneUndPruefeBildformat } from "../upload/grenzen.mjs";
 import { bildMetadatenBereinigen } from "../upload/metadaten.mjs";
 
 const CSV_MAX_ZEILEN = 2000;
@@ -26,6 +27,12 @@ const XLSX_MAX_STRINGS = 50_000;
 const PDF_MAX_STREAMS = 200;
 const PDF_MAX_STREAM_ENTPACKT = 2 * 1024 * 1024;
 const PDF_MAX_GESAMT_ENTPACKT = 5 * 1024 * 1024;
+const PDF_BILD_STREAM_MUSTER_G = /\/Subtype\s*\/Image(?![A-Za-z0-9])|\/(?:DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)(?![A-Za-z0-9])/g;
+const PDF_BBOX_MAX_WOERTER = 50_000;
+const PDF_BBOX_MAX_KOORD = 1_000_000;
+const PDF_BBOX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
+const PNG_FARB_MAX_PIXEL = 1_000_000;
+const PNG_FARB_MAX_IDAT = 2 * 1024 * 1024;
 const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
@@ -529,6 +536,7 @@ export function extrahierePdfText(bytes) {
 
   const inhalt = teile.join("\n").trim();
   const hatTextlayer = inhalt.length > 0;
+  const pdfInfo = extrahierePdfSeitenInfo(buf);
   const hinweise = [];
   if (unvollstaendigerStream) {
     hinweise.push("PDF-Struktur wirkt unvollständig oder beschädigt (fehlender Stream-Abschluss).");
@@ -539,6 +547,9 @@ export function extrahierePdfText(bytes) {
   if (gekuerzt) {
     hinweise.push("Großes PDF wurde auf die lokale Extraktionsgrenze begrenzt.");
   }
+  if (pdfInfo.istGemischtesPdf) {
+    hinweise.push("Gemischtes PDF erkannt (Textlayer und eingebettete Bildobjekte). OCR sollte nur auf bildhaltige/textlose Regionen angewendet und gegen Textkoordinaten dedupliziert werden.");
+  }
   if (!hatTextlayer && !unvollstaendigerStream) {
     hinweise.push("Kein eingebetteter Textlayer erkannt. Für gescannte PDFs werden lokale Poppler-/Tesseract-Werkzeuge benötigt.");
   }
@@ -547,9 +558,441 @@ export function extrahierePdfText(bytes) {
     quelle: hatTextlayer ? "pdf_text_lokal" : (unvollstaendigerStream ? "pdf_ungueltig" : "pdf_ohne_textlayer"),
     inhalt,
     hatTextlayer,
+    hatBildobjekte: pdfInfo.hatBildobjekte,
+    istGemischtesPdf: pdfInfo.istGemischtesPdf,
+    bildObjektAnzahl: pdfInfo.bildObjektAnzahl,
     gekuerzt,
     hinweise,
   };
+}
+
+/**
+ * Schnelle, reine Node-Untersuchung auf eingebettete Bildobjekte in PDFs
+ * (Erkennung von Misch-PDFs mit Textlayer + Scan-/Foto-Regionen).
+ * @param {Buffer | Uint8Array} bytes
+ */
+export function extrahierePdfSeitenInfo(bytes) {
+  const buf = sichereBytes(bytes);
+  if (!buf || buf.length < MAGIC_PDF.length || !buf.subarray(0, MAGIC_PDF.length).equals(MAGIC_PDF)) {
+    return { hatBildobjekte: false, bildObjektAnzahl: 0, hatTextoperatoren: false, istGemischtesPdf: false };
+  }
+  const latin = buf.toString("latin1");
+  let bildObjektAnzahl = 0;
+  const maxTreffer = 1000;
+  PDF_BILD_STREAM_MUSTER_G.lastIndex = 0;
+  while (bildObjektAnzahl < maxTreffer && PDF_BILD_STREAM_MUSTER_G.exec(latin) !== null) {
+    bildObjektAnzahl += 1;
+  }
+  const hatBildobjekte = bildObjektAnzahl > 0;
+  const hatTextoperatoren = /\bBT\b[\s\S]{0,8192}\b(?:Tj|TJ)\b/.test(latin);
+  return {
+    hatBildobjekte,
+    bildObjektAnzahl,
+    hatTextoperatoren,
+    istGemischtesPdf: hatBildobjekte && hatTextoperatoren,
+  };
+}
+
+function koordinateGueltig(v) {
+  return Number.isFinite(v) && v >= 0 && v <= PDF_BBOX_MAX_KOORD;
+}
+
+function xmlAttrZahl(attrs, name) {
+  const m = new RegExp(`\\b${name}="(-?\\d+(?:\\.\\d+)?)"`).exec(attrs);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Parst Poppler `pdftotext -bbox-layout`-XML ohne externe Abhängigkeiten und
+ * ohne Entity-Expansion (XXE fail-closed). Liefert seitenweise Wörter mit
+ * normalisiertem `bbox: [x, y, w, h]` sowie textlose Seiten.
+ * @param {string} xml
+ * @param {{ seitenMax?: number }} [opt]
+ */
+export function parsePdfBboxLayout(xml, opt = {}) {
+  const seitenMax = Number.isInteger(opt.seitenMax) && opt.seitenMax >= 1 && opt.seitenMax <= 100 ? opt.seitenMax : 50;
+  if (typeof xml !== "string" || !xml.trim() || xml.includes("\0") || PDF_BBOX_XXE_MUSTER.test(xml)) {
+    return { ok: false, seiten: [], gesamtWoerter: 0, textloseSeiten: [], gekuerzt: false };
+  }
+  const seiten = [];
+  const textloseSeiten = [];
+  let gesamtWoerter = 0;
+  let gekuerzt = false;
+  const pageRe = /<page\b([^>]*)>([\s\S]*?)<\/page>/g;
+  const wordRe = /<word\b([^>]*)>([\s\S]*?)<\/word>/g;
+  let pm;
+  while ((pm = pageRe.exec(xml)) !== null) {
+    if (seiten.length >= seitenMax) {
+      gekuerzt = true;
+      break;
+    }
+    const seite = seiten.length + 1;
+    const breite = xmlAttrZahl(pm[1], "width") ?? 0;
+    const hoehe = xmlAttrZahl(pm[1], "height") ?? 0;
+    const woerter = [];
+    wordRe.lastIndex = 0;
+    let wm;
+    while ((wm = wordRe.exec(pm[2])) !== null) {
+      if (gesamtWoerter >= PDF_BBOX_MAX_WOERTER) {
+        gekuerzt = true;
+        break;
+      }
+      const xMin = xmlAttrZahl(wm[1], "xMin");
+      const yMin = xmlAttrZahl(wm[1], "yMin");
+      const xMax = xmlAttrZahl(wm[1], "xMax");
+      const yMax = xmlAttrZahl(wm[1], "yMax");
+      const text = xmlEntitaetenAufloesen(wm[2]).trim();
+      if (!text || xMin === null || yMin === null || xMax === null || yMax === null) continue;
+      if (!koordinateGueltig(xMin) || !koordinateGueltig(yMin) || !koordinateGueltig(xMax) || !koordinateGueltig(yMax)) continue;
+      const w = Math.max(0, Math.round((xMax - xMin) * 100) / 100);
+      const h = Math.max(0, Math.round((yMax - yMin) * 100) / 100);
+      const x = Math.round(xMin * 100) / 100;
+      const y = Math.round(yMin * 100) / 100;
+      woerter.push({ seite, text, bbox: [x, y, w, h], quelle: "pdftotext_bbox" });
+      gesamtWoerter += 1;
+    }
+    const hatText = woerter.length > 0;
+    if (!hatText) textloseSeiten.push(seite);
+    seiten.push({
+      seite,
+      breite: koordinateGueltig(breite) ? breite : 0,
+      hoehe: koordinateGueltig(hoehe) ? hoehe : 0,
+      woerter,
+      hatText,
+    });
+  }
+  return { ok: seiten.length > 0, seiten, gesamtWoerter, textloseSeiten, gekuerzt };
+}
+
+/**
+ * Berechnet IoU und kleinere-Box-Überdeckung zwischen zwei Bounding-Boxes `[x, y, w, h]`.
+ * @param {readonly number[]} a
+ * @param {readonly number[]} b
+ */
+export function berechneBboxUeberlappung(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 4 || b.length !== 4) {
+    return { iou: 0, abdeckung: 0, schnitt: 0 };
+  }
+  const [ax, ay, aw, ah] = a;
+  const [bx, by, bw, bh] = b;
+  if (![ax, ay, aw, ah, bx, by, bw, bh].every(Number.isFinite) || aw <= 0 || ah <= 0 || bw <= 0 || bh <= 0) {
+    return { iou: 0, abdeckung: 0, schnitt: 0 };
+  }
+  const x1 = Math.max(ax, bx);
+  const y1 = Math.max(ay, by);
+  const x2 = Math.min(ax + aw, bx + bw);
+  const y2 = Math.min(ay + ah, by + bh);
+  if (x2 <= x1 || y2 <= y1) return { iou: 0, abdeckung: 0, schnitt: 0 };
+  const schnitt = (x2 - x1) * (y2 - y1);
+  const fa = aw * ah;
+  const fb = bw * bh;
+  const vereinigung = fa + fb - schnitt;
+  return {
+    iou: vereinigung > 0 ? schnitt / vereinigung : 0,
+    abdeckung: Math.min(fa, fb) > 0 ? schnitt / Math.min(fa, fb) : 0,
+    schnitt,
+  };
+}
+
+/**
+ * Dedupliziert OCR-Wörter gegen digitale PDF-Textwörter auf derselben Seite.
+ * Digitale Textregionen haben Vorrang, sodass Tabellen in gemischten PDFs
+ * niemals doppelt gezählt werden.
+ * @param {readonly { seite?: number, text: string, bbox: number[], quelle?: string }[]} textWoerter
+ * @param {readonly { seite?: number, text: string, bbox: number[], conf?: number, quelle?: string }[]} ocrWoerter
+ * @param {{ iouSchwelle?: number, abdeckungSchwelle?: number, skalaX?: number, skalaY?: number }} [opt]
+ */
+export function dedupliziereRegionen(textWoerter, ocrWoerter, opt = {}) {
+  const primaer = Array.isArray(textWoerter) ? textWoerter : [];
+  const sekundaer = Array.isArray(ocrWoerter) ? ocrWoerter : [];
+  const iouSchwelle = Number.isFinite(opt.iouSchwelle) ? opt.iouSchwelle : 0.4;
+  const abdeckungSchwelle = Number.isFinite(opt.abdeckungSchwelle) ? opt.abdeckungSchwelle : 0.65;
+  const skalaX = Number.isFinite(opt.skalaX) && opt.skalaX > 0 ? opt.skalaX : 1;
+  const skalaY = Number.isFinite(opt.skalaY) && opt.skalaY > 0 ? opt.skalaY : 1;
+
+  const behaltenOcr = [];
+  let duplikateEntfernt = 0;
+
+  for (const ow of sekundaer) {
+    if (!ow || !Array.isArray(ow.bbox) || ow.bbox.length !== 4) {
+      duplikateEntfernt += 1;
+      continue;
+    }
+    const seite = ow.seite ?? 1;
+    const skaliert = [
+      ow.bbox[0] * skalaX,
+      ow.bbox[1] * skalaY,
+      ow.bbox[2] * skalaX,
+      ow.bbox[3] * skalaY,
+    ];
+    let ueberlappt = false;
+    for (const tw of primaer) {
+      if (!tw || !Array.isArray(tw.bbox) || (tw.seite ?? 1) !== seite) continue;
+      const u = berechneBboxUeberlappung(tw.bbox, skaliert);
+      if (u.iou >= iouSchwelle || u.abdeckung >= abdeckungSchwelle) {
+        ueberlappt = true;
+        break;
+      }
+      // Textidentische Wiederholung im selben engen Zeilenband verhindern
+      if (String(tw.text || "").trim().toLowerCase() === String(ow.text || "").trim().toLowerCase()
+        && Math.abs(tw.bbox[1] - skaliert[1]) <= Math.max(tw.bbox[3], skaliert[3], 4)
+        && Math.abs(tw.bbox[0] - skaliert[0]) <= Math.max(tw.bbox[2], skaliert[2], 8)) {
+        ueberlappt = true;
+        break;
+      }
+    }
+    if (ueberlappt) {
+      duplikateEntfernt += 1;
+    } else {
+      behaltenOcr.push({ ...ow, bbox: skaliert.map((n) => Math.round(n * 100) / 100), quelle: ow.quelle || "tesseract" });
+    }
+  }
+  return {
+    woerter: [...primaer, ...behaltenOcr],
+    primaerAnzahl: primaer.length,
+    ocrBehaltenAnzahl: behaltenOcr.length,
+    duplikateEntfernt,
+  };
+}
+
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function klassifiziereRgbFarbe(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (max < 35) return null;
+  const sat = delta / max;
+  if (sat < 0.22 || delta < 30) return null;
+  if (r > 180 && g > 155 && b < 110) return "gelb";
+  if (r >= g && r >= b) return g > 130 && b < 120 ? "orange" : "rot";
+  if (g >= r && g >= b) return "gruen";
+  return "blau";
+}
+
+/**
+ * Erfasst Farbmarkierungen (z. B. rot/gelb/blau/grün) in PNG-Fotos/Scans
+ * VOR einer eventuellen Graustufenwandlung durch OCR. Für JPEG (ohne nativen
+ * DCT-Decoder in Node) wird ehrlich `verfuegbar: false, methode: "kopf_nur"`
+ * zurückgegeben, ohne Farbwerte zu erfinden.
+ * @param {Buffer | Uint8Array} bytes
+ */
+export function analysiereBildFarbhinweise(bytes) {
+  const buf = sichereBytes(bytes);
+  if (!buf) {
+    return Object.freeze({
+      verfuegbar: false,
+      methode: "nicht_verfuegbar",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+    });
+  }
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(pngSig)) {
+    const istJpeg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    return Object.freeze({
+      verfuegbar: false,
+      methode: istJpeg ? "kopf_nur" : "nicht_unterstuetzt",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+      hinweis: istJpeg
+        ? "JPEG-Farbhinweise erfordern vorgelagertes Decoding vor der Graustufenwandlung im OCR-Sidecar."
+        : "Format unterstützt keine direkte RGB-Farbanalyse ohne externen Decoder.",
+    });
+  }
+  let pos = 8;
+  let breite = 0;
+  let hoehe = 0;
+  let bitTiefe = 0;
+  let farbTyp = -1;
+  let interlace = -1;
+  let palette = null;
+  const idatTeile = [];
+  let idatSumme = 0;
+  while (pos + 12 <= buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const typ = buf.subarray(pos + 4, pos + 8).toString("latin1");
+    if (pos + 12 + len > buf.length) break;
+    const daten = buf.subarray(pos + 8, pos + 8 + len);
+    if (typ === "IHDR" && len === 13) {
+      breite = daten.readUInt32BE(0);
+      hoehe = daten.readUInt32BE(4);
+      bitTiefe = daten[8];
+      farbTyp = daten[9];
+      interlace = daten[12];
+    } else if (typ === "PLTE" && len >= 3 && len % 3 === 0) {
+      palette = daten;
+    } else if (typ === "IDAT") {
+      idatSumme += len;
+      if (idatSumme > PNG_FARB_MAX_IDAT) {
+        return Object.freeze({
+          verfuegbar: false,
+          methode: "limit_ueberschritten",
+          vorGraustufenErforderlich: true,
+          anteilBunt: 0,
+          dominierendeFarben: Object.freeze([]),
+          farbbereiche: Object.freeze([]),
+        });
+      }
+      idatTeile.push(daten);
+    } else if (typ === "IEND") {
+      break;
+    }
+    pos += 12 + len;
+  }
+  const bppMap = { 2: 3, 6: 4, 3: 1, 0: 1, 4: 2 };
+  const bpp = Object.hasOwn(bppMap, farbTyp) ? bppMap[farbTyp] : 0;
+  if (breite < 1 || hoehe < 1 || breite * hoehe > PNG_FARB_MAX_PIXEL || bitTiefe !== 8 || interlace !== 0 || !bpp || idatTeile.length === 0) {
+    return Object.freeze({
+      verfuegbar: false,
+      methode: "kopf_nur",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+    });
+  }
+  if (farbTyp === 0 || farbTyp === 4) {
+    return Object.freeze({
+      verfuegbar: true,
+      methode: "png_rgb_scanline",
+      vorGraustufenErforderlich: true,
+      bereitsGraustufen: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+    });
+  }
+  if (farbTyp === 3 && !palette) {
+    return Object.freeze({
+      verfuegbar: false,
+      methode: "kopf_nur",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+    });
+  }
+  const zeilenBytes = breite * bpp;
+  const erwarteteLaenge = hoehe * (1 + zeilenBytes);
+  if (erwarteteLaenge > 4 * 1024 * 1024) {
+    return Object.freeze({
+      verfuegbar: false,
+      methode: "limit_ueberschritten",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+    });
+  }
+  let raw;
+  try {
+    raw = inflateSync(Buffer.concat(idatTeile), { maxOutputLength: erwarteteLaenge });
+  } catch {
+    return Object.freeze({
+      verfuegbar: false,
+      methode: "kopf_nur",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+    });
+  }
+  if (raw.length < erwarteteLaenge) {
+    return Object.freeze({
+      verfuegbar: false,
+      methode: "kopf_nur",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: Object.freeze([]),
+      farbbereiche: Object.freeze([]),
+    });
+  }
+  const vorher = Buffer.alloc(zeilenBytes);
+  const aktuell = Buffer.alloc(zeilenBytes);
+  const zaehler = { rot: 0, orange: 0, gelb: 0, gruen: 0, blau: 0 };
+  let gesamt = 0;
+  let bunt = 0;
+  const schritt = Math.max(1, Math.floor((breite * hoehe) / 10_000));
+  let idx = 0;
+  for (let y = 0; y < hoehe; y += 1) {
+    const fTyp = raw[y * (1 + zeilenBytes)];
+    const start = y * (1 + zeilenBytes) + 1;
+    for (let x = 0; x < zeilenBytes; x += 1) {
+      const val = raw[start + x];
+      const a = x >= bpp ? aktuell[x - bpp] : 0;
+      const b = vorher[x];
+      const c = x >= bpp ? vorher[x - bpp] : 0;
+      if (fTyp === 0) aktuell[x] = val;
+      else if (fTyp === 1) aktuell[x] = (val + a) & 0xff;
+      else if (fTyp === 2) aktuell[x] = (val + b) & 0xff;
+      else if (fTyp === 3) aktuell[x] = (val + ((a + b) >>> 1)) & 0xff;
+      else if (fTyp === 4) aktuell[x] = (val + paethPredictor(a, b, c)) & 0xff;
+      else {
+        return Object.freeze({
+          verfuegbar: false,
+          methode: "kopf_nur",
+          vorGraustufenErforderlich: true,
+          anteilBunt: 0,
+          dominierendeFarben: Object.freeze([]),
+          farbbereiche: Object.freeze([]),
+        });
+      }
+    }
+    for (let px = 0; px < breite; px += 1) {
+      if (idx % schritt === 0) {
+        let r = 0, g = 0, bl = 0;
+        if (farbTyp === 3) {
+          const pi = aktuell[px] * 3;
+          if (pi + 2 < palette.length) {
+            r = palette[pi]; g = palette[pi + 1]; bl = palette[pi + 2];
+          }
+        } else {
+          const base = px * bpp;
+          r = aktuell[base]; g = aktuell[base + 1]; bl = aktuell[base + 2];
+        }
+        const farbe = klassifiziereRgbFarbe(r, g, bl);
+        if (farbe) {
+          zaehler[farbe] += 1;
+          bunt += 1;
+        }
+        gesamt += 1;
+      }
+      idx += 1;
+    }
+    aktuell.copy(vorher);
+  }
+  const farbbereiche = Object.entries(zaehler)
+    .filter(([, n]) => n > 0 && gesamt > 0 && n / gesamt >= 0.01)
+    .sort((a, b) => b[1] - a[1])
+    .map(([farbe, n]) => Object.freeze({
+      farbe,
+      anteil: Math.round((n / gesamt) * 1000) / 1000,
+      hinweis: "farbmarkierung_pruefen",
+    }));
+  return Object.freeze({
+    verfuegbar: true,
+    methode: "png_rgb_scanline",
+    vorGraustufenErforderlich: true,
+    bereitsGraustufen: false,
+    anteilBunt: gesamt > 0 ? Math.round((bunt / gesamt) * 1000) / 1000 : 0,
+    dominierendeFarben: Object.freeze(farbbereiche.map((f) => f.farbe)),
+    farbbereiche: Object.freeze(farbbereiche),
+  });
 }
 
 function leseUtf8Streng(buf) {
@@ -771,6 +1214,7 @@ export function extrahiereLokalDokument(eingabe) {
   if (mime === MIME_XLSX) return { art: "tabelle", ergebnis: extrahiereXlsxHinweise(buf) };
   if (mime === "application/pdf") return { art: "text", ergebnis: extrahierePdfText(buf) };
   if (mime === "image/png" || mime === "image/jpeg") {
+    const farbhinweise = analysiereBildFarbhinweise(buf);
     const bereinigt = bildMetadatenBereinigen(buf);
     if (bereinigt.ok) {
       return {
@@ -781,6 +1225,7 @@ export function extrahiereLokalDokument(eingabe) {
           metadatenBereinigt: true,
           entfernteMetadaten: bereinigt.entfernt,
           entfernteBytes: bereinigt.entferntBytes,
+          farbhinweise,
           hinweise: ["Bild lokal geprüft und Metadaten bereinigt. Für Texterkennung aus Bildern ist eine lokale Tesseract-Installation nötig."],
         },
       };
@@ -792,7 +1237,35 @@ export function extrahiereLokalDokument(eingabe) {
         quelle: "bild_lokal_geprueft",
         metadatenBereinigt: false,
         metadatenGrund: bereinigt.grund,
+        farbhinweise,
         hinweise: ["Bild lokal strukturgeprüft. Für Texterkennung aus Bildern ist eine lokale Tesseract-Installation nötig."],
+      },
+    };
+  }
+  const normMime = mime === "image/heif" ? "image/heic" : mime;
+  if (Object.hasOwn(ERWEITERTE_BILDTYPEN, normMime)) {
+    const pruefung = erkenneUndPruefeBildformat(buf);
+    if (!pruefung.ok || pruefung.mime !== normMime) {
+      return {
+        art: "unbekannt",
+        ergebnis: {
+          format: ERWEITERTE_BILDTYPEN[normMime].kurz,
+          quelle: null,
+          code: !pruefung.ok ? pruefung.code : "UPLOAD_TYP",
+          hinweise: ["Bilddatei konnte die lokale Sicherheits- oder Pixelprüfung nicht bestehen."],
+        },
+      };
+    }
+    return {
+      art: "bild_nicht_dekodierbar",
+      ergebnis: {
+        format: pruefung.kurz,
+        quelle: null,
+        code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+        breite: pruefung.breite,
+        hoehe: pruefung.hoehe,
+        seiten: pruefung.seiten,
+        hinweise: [pruefung.hinweis],
       },
     };
   }

@@ -13,9 +13,11 @@
        keine Pauschalanimation, keine nativen Bestätigungsdialoge,
        44-px-Touch-Ziele und vollständige ARIA-Beschriftung.
    ========================================================================== */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
+import { AltplanVergleich } from "../komponenten/altplan-vergleich.jsx";
+import { abwesend, norm } from "../../server/lib/bezeichnungen.mjs";
 import { altplanUploadFreigeben, altplanUploadUebernommen, sitzungsToken, zugangsdaten } from "../speicher.js";
 
 const ERLAUBTE_MIMES = Object.freeze([
@@ -260,18 +262,136 @@ const WARN_LISTE_STYLE = Object.freeze({
 });
 const DIM_LISTE_STYLE = Object.freeze({ margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-dim)" });
 
+const parseAblaufMs = (wert) => {
+  if (typeof wert === "number" && Number.isFinite(wert) && wert > 0) return wert;
+  if (typeof wert === "string" && wert.trim()) {
+    const ms = Date.parse(wert.trim());
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return null;
+};
+
+const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung, vorschauZeilen, fehlerCodes, warnungCodes, sammelZuordnung, optionen) => {
+  if (!auswertung) return { eintraege: [], bereiche: [], uebersprungen: [], vollstaendigkeit: null };
+  const eintraege = vorschauZeilen.map((zeileText, idx) => {
+    const istAbwesenheit = abwesend(norm(zeileText));
+    const hatFehler = idx === 0 && fehlerCodes.length > 0 && !istAbwesenheit;
+    const hatWarnung = !hatFehler && idx === 0 && warnungCodes.length > 0 && !istAbwesenheit;
+    const gruppe = istAbwesenheit ? "abwesend" : hatFehler ? "konflikt" : hatWarnung ? "unklar" : "sicher";
+    const statusText = istAbwesenheit ? "Abwesenheit" : hatFehler ? "Konflikt" : hatWarnung ? "Unklar" : "Geprüft";
+    const sammelSchluessel = hatWarnung && warnungCodes.includes("NIEDRIGE_KONFIDENZ") ? "upload-niedrige-konfidenz" : undefined;
+    const sammelLabel = sammelSchluessel ? "Niedrige Erkennungssicherheit" : undefined;
+    const vormerkung = sammelSchluessel && sammelZuordnung && sammelZuordnung[sammelSchluessel];
+    const optLabel = vormerkung ? (optionen.find((o) => String(o.id) === String(vormerkung))?.label || String(vormerkung)) : "";
+    const basisErkannt = istAbwesenheit
+      ? "Abwesenheit (Art nicht übernommen)"
+      : auswertung.plausibel === true
+        ? "Geschwärzte Zeile plausibel"
+        : "Prüfung erforderlich";
+    return {
+      id: `up-z-${idx + 1}`,
+      zeile: idx + 1,
+      bereichId: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ : "dokument",
+      gruppe,
+      personText: "",
+      datumText: "",
+      quelle: {
+        zeile: idx + 1,
+        bereich: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ.toUpperCase() : "Dokument",
+      },
+      originalText: istAbwesenheit ? "Abwesenheit (Art nicht übernommen)" : zeileText,
+      erkannterWert: optLabel ? `${basisErkannt} (Vormerkung: ${optLabel})` : basisErkannt,
+      statusText,
+      grund: istAbwesenheit
+        ? "Abwesenheitsart wird aus Datenschutzgründen nicht übernommen"
+        : hatFehler
+          ? fehlerCodes.map((c) => (Object.hasOwn(FEHLERCODE_TEXTE, c) ? FEHLERCODE_TEXTE[c] : c)).join("; ")
+          : hatWarnung
+            ? warnungCodes.map((c) => (Object.hasOwn(WARNUNGSCODE_TEXTE, c) ? WARNUNGSCODE_TEXTE[c] : c)).join("; ")
+            : "Lokal strukturgeprüft (geschwärzt)",
+      sammelSchluessel,
+      sammelLabel,
+    };
+  });
+
+  const xlsxHinweise = istObjekt(auswertung.xlsxHinweise) ? auswertung.xlsxHinweise : null;
+  const gekappt = !!(
+    (schwaerzung && schwaerzung.gekuerzt === true)
+    || auswertung.zuordnungenGekuerzt === true
+    || auswertung.gekuerzt === true
+  );
+  const bereiche = [];
+  if (xlsxHinweise) {
+    const anzahlBlaetter = sichereAnzahl(xlsxHinweise.blattAnzahl);
+    const maxAnzeige = Math.min(anzahlBlaetter, 20);
+    for (let i = 0; i < maxAnzeige; i++) {
+      bereiche.push({
+        id: `blatt-${i + 1}`,
+        label: `Blatt ${i + 1}`,
+        typ: "blatt",
+        status: gekappt ? "teilweise" : "verarbeitet",
+        grund: sichereAnzahl(xlsxHinweise.formelAnzahl) > 0 ? "Formeln werden nicht ausgeführt." : undefined,
+      });
+    }
+  } else {
+    bereiche.push({
+      id: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ : "dokument",
+      label: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ.toUpperCase() : "Dokument",
+      typ: "seite",
+      status: gekappt ? "teilweise" : "verarbeitet",
+      anzahl: vorschauZeilen.length,
+    });
+  }
+
+  const uebersprungen = [];
+  if (xlsxHinweise && sichereAnzahl(xlsxHinweise.formelAnzahl) > 0) {
+    uebersprungen.push({
+      id: "xlsx-formeln",
+      quelleLabel: "Arbeitsmappe (Formelzellen)",
+      grund: `${sichereAnzahl(xlsxHinweise.formelAnzahl)} Formel(n) wurden aus Sicherheitsgründen nicht ausgeführt.`,
+    });
+  }
+  if (gekappt) {
+    uebersprungen.push({
+      id: "vorschau-gekappt",
+      quelleLabel: "Nicht dargestellte Zeilen/Zuordnungen",
+      grund: "Vorschau wegen Dateigröße abgeschnitten — nur ein Ausschnitt ist sichtbar.",
+    });
+  }
+
+  return {
+    eintraege,
+    bereiche,
+    uebersprungen,
+    vollstaendigkeit: {
+      vollstaendig: !gekappt,
+      abgeschnitten: gekappt,
+      hinweis: gekappt
+        ? "Große Datei: es wird nur ein begrenzter Ausschnitt gezeigt. Kein vollständiger Import ohne weitere Prüfung."
+        : undefined,
+    },
+  };
+};
+
 /**
  * Eigenständiges Panel für den lokalen 0-€-Altplan-Upload.
  * @param {{
  *   initialStatus?: Record<string, any> | null,
  *   initialErgebnis?: Record<string, any> | null,
  *   monat?: string | null,
+ *   sitz?: Record<string, any> | null,
+ *   mandantId?: string | null,
+ *   rolle?: string | null,
+ *   sitzungGueltig?: boolean,
+ *   sitzungsAblauf?: string | number | null,
+ *   korrekturOptionen?: Array<{ id: string, label: string }> | null,
  *   statusLaden?: (() => Promise<Record<string, any> | null>) | null,
  *   dateiHochladen?: ((datei: File, opt?: { monat?: string | null }) => Promise<Record<string, any>>) | null,
  *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
  *   dateiFreigeben?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
  *   dateiUebernommen?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
  *   onZuordnungBestaetigen?: ((payload: { id: string, vorschauHash: string | null, bestaetigt: true }) => unknown) | null,
+ *   onSammelkorrektur?: ((payload: Record<string, any>) => unknown) | null,
  *   onVerworfen?: ((id: string) => unknown) | null,
  * }} props
  */
@@ -279,12 +399,19 @@ export function AltplanUploadPanel({
   initialStatus = null,
   initialErgebnis = null,
   monat = null,
+  sitz = null,
+  mandantId = null,
+  rolle = null,
+  sitzungGueltig = true,
+  sitzungsAblauf = null,
+  korrekturOptionen = null,
   statusLaden = null,
   dateiHochladen = null,
   dateiVerwerfen = null,
   dateiFreigeben = null,
   dateiUebernommen = null,
   onZuordnungBestaetigen = null,
+  onSammelkorrektur = null,
   onVerworfen = null,
 }) {
   const titelId = useId();
@@ -304,10 +431,28 @@ export function AltplanUploadPanel({
   const [zuordnungGeprueft, setZuordnungGeprueft] = useState(false);
   const [bestaetigt, setBestaetigt] = useState(false);
   const [uebernommenHinweis, setUebernommenHinweis] = useState("");
+  const [sitzungAbgelaufen, setSitzungAbgelaufen] = useState(false);
+  const [uploadAbgelaufen, setUploadAbgelaufen] = useState(false);
+  const [sammelZuordnung, setSammelZuordnung] = useState({});
+  const [markierteZeile, setMarkierteZeile] = useState(null);
+
+  const effektiverMandant = (sitz && sitz.mandant && sitz.mandant.id) || mandantId || "";
+  const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
+  const effektivePerson = (sitz && sitz.person && sitz.person.id) || "";
+  const sitzungAktiv = sitzungGueltig !== false && (!sitz || sitz.gueltig !== false);
+  const rolleErlaubt = effektiveRolle === "leitung";
+  const sitzungsAblaufMs = parseAblaufMs(sitzungsAblauf ?? (sitz && sitz.ablauf));
+  const zugangAbgelaufenJetzt = sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs;
+  const zugangsSchluessel = `${effektiverMandant}|${effektivePerson}|${effektiveRolle}|${sitzungAktiv ? "1" : "0"}|${sitzungsAblaufMs || ""}`;
+  const letzterZugangRef = useRef(zugangsSchluessel);
+  const zugangRef = useRef(zugangsSchluessel);
+  zugangRef.current = zugangsSchluessel;
+  const genRef = useRef(0);
+  const statusGenRef = useRef(0);
 
   const istDemo = istDemoModus();
   const ladeStatus = async (aktivFlag = () => true) => {
-    if (istDemoModus()) {
+    if (istDemoModus() || !sitzungAktiv || !rolleErlaubt || sitzungAbgelaufen || zugangAbgelaufenJetzt) {
       if (aktivFlag()) {
         setStatus(STANDARD_STATUS);
         setStatusFehler(false);
@@ -315,11 +460,13 @@ export function AltplanUploadPanel({
       }
       return;
     }
+    const meinStatusGen = ++statusGenRef.current;
+    const meinKey = zugangRef.current;
     const fn = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
     setStatusLaedt(true);
     try {
       const daten = await fn();
-      if (!aktivFlag()) return;
+      if (!aktivFlag() || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
       if (istObjekt(daten)) {
         setStatus(daten);
         setStatusFehler(false);
@@ -328,11 +475,11 @@ export function AltplanUploadPanel({
         setStatusFehler(true);
       }
     } catch {
-      if (!aktivFlag()) return;
+      if (!aktivFlag() || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
       setStatus(STANDARD_STATUS);
       setStatusFehler(true);
     } finally {
-      if (aktivFlag()) setStatusLaedt(false);
+      if (aktivFlag() && statusGenRef.current === meinStatusGen && zugangRef.current === meinKey) setStatusLaedt(false);
     }
   };
 
@@ -342,7 +489,7 @@ export function AltplanUploadPanel({
       setStatusLaedt(false);
       return undefined;
     }
-    if (istDemo) {
+    if (istDemo || !sitzungAktiv || !rolleErlaubt || zugangAbgelaufenJetzt) {
       setStatus(STANDARD_STATUS);
       setStatusFehler(false);
       setStatusLaedt(false);
@@ -352,14 +499,90 @@ export function AltplanUploadPanel({
     ladeStatus(() => aktiv);
     return () => { aktiv = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialStatus, statusLaden, istDemo]);
+  }, [initialStatus, statusLaden, istDemo, sitzungAktiv, rolleErlaubt, zugangAbgelaufenJetzt]);
 
-  const lokalBereit = !istDemo && !!(istObjekt(status)
+  useEffect(() => {
+    if (letzterZugangRef.current === zugangsSchluessel) return;
+    letzterZugangRef.current = zugangsSchluessel;
+    genRef.current += 1;
+    statusGenRef.current += 1;
+    setErgebnis(null);
+    setZuordnungGeprueft(false);
+    setBestaetigt(false);
+    setUebernommenHinweis("");
+    setFehler("");
+    setLaeuft(false);
+    setSammelZuordnung({});
+    setMarkierteZeile(null);
+    setSitzungAbgelaufen(false);
+    setUploadAbgelaufen(false);
+    setStatus(STANDARD_STATUS);
+    if (sitzungAktiv && rolleErlaubt && !istDemo && !zugangAbgelaufenJetzt) {
+      let aktiv = true;
+      ladeStatus(() => aktiv);
+      return () => { aktiv = false; };
+    }
+    setStatusLaedt(false);
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zugangsSchluessel, sitzungAktiv, rolleErlaubt, istDemo, zugangAbgelaufenJetzt]);
+
+  useEffect(() => {
+    if (sitzungsAblaufMs === null) return undefined;
+    const rest = sitzungsAblaufMs - Date.now();
+    const sitzungAblaufSetzen = () => {
+      genRef.current += 1;
+      statusGenRef.current += 1;
+      setSitzungAbgelaufen(true);
+      setErgebnis(null);
+      setZuordnungGeprueft(false);
+      setBestaetigt(false);
+      setLaeuft(false);
+      setSammelZuordnung({});
+      setMarkierteZeile(null);
+      setStatus(STANDARD_STATUS);
+      setFehler("Sitzung abgelaufen — Zugriff gesperrt.");
+    };
+    if (rest <= 0) {
+      sitzungAblaufSetzen();
+      return undefined;
+    }
+    const timer = setTimeout(sitzungAblaufSetzen, Math.min(rest, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [sitzungsAblaufMs]);
+
+  const ergebnisAblaufMs = parseAblaufMs(ergebnis && ergebnis.ablauf);
+  useEffect(() => {
+    if (ergebnisAblaufMs === null) return undefined;
+    const rest = ergebnisAblaufMs - Date.now();
+    const entwurfAblaufSetzen = () => {
+      genRef.current += 1;
+      setUploadAbgelaufen(true);
+      setErgebnis(null);
+      setZuordnungGeprueft(false);
+      setBestaetigt(false);
+      setLaeuft(false);
+      setSammelZuordnung({});
+      setMarkierteZeile(null);
+      setFehler("Entwurf abgelaufen — bitte bei Bedarf eine neue Datei hochladen.");
+    };
+    if (rest <= 0) {
+      entwurfAblaufSetzen();
+      return undefined;
+    }
+    const timer = setTimeout(entwurfAblaufSetzen, Math.min(rest, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [ergebnisAblaufMs]);
+
+  const zugangAbgelaufen = sitzungAbgelaufen || zugangAbgelaufenJetzt;
+  const ergebnisAbgelaufen = ergebnisAblaufMs !== null && Date.now() >= ergebnisAblaufMs;
+  const lokalBereit = !istDemo && sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !!(istObjekt(status)
     && status.aktiviert === true
     && status.notschalterAktiv !== true
     && (status.lokalBereit === true || status.bereit === true));
   const gesperrt = !lokalBereit || laeuft;
-  const ergebnisObj = istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
+  const ergebnisObj = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !uploadAbgelaufen && !ergebnisAbgelaufen
+    && istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
   const kannFreigeben = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "geprueft" && zuordnungGeprueft && !laeuft;
   const kannUebernommen = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "freigegeben" && !laeuft;
   const auswertung = ergebnisObj && istObjekt(ergebnisObj.lokaleAuswertung) ? ergebnisObj.lokaleAuswertung : null;
@@ -383,6 +606,7 @@ export function AltplanUploadPanel({
     if (!lokalBereit || !datei) return;
     setFehler("");
     setUebernommenHinweis("");
+    setUploadAbgelaufen(false);
     setZuordnungGeprueft(false);
     setBestaetigt(false);
     const mime = mimeFuerDatei(datei);
@@ -396,16 +620,20 @@ export function AltplanUploadPanel({
     }
     const hochladen = typeof dateiHochladen === "function" ? dateiHochladen : standardDateiHochladen;
     const monatOpt = MONAT_MUSTER.test(zielMonat) ? zielMonat : null;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     try {
       const antwort = await hochladen(datei, { monat: monatOpt });
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && typeof antwort.id === "string" && antwort.id) setErgebnis(antwort); else { setErgebnis(null); setFehler("Die Serverantwort ist unvollständig."); }
     } catch (err) {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
         ? err.message.trim()
         : "Das Hochladen ist derzeit nicht möglich.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
@@ -427,52 +655,63 @@ export function AltplanUploadPanel({
   const aufVerwerfen = async () => {
     if (!ergebnisObj || laeuft) return;
     const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     setUebernommenHinweis("");
     try {
       await abbrechen(ergebnisObj.id);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       const verworfeneId = ergebnisObj.id;
       setErgebnis(null);
       setZuordnungGeprueft(false);
       setBestaetigt(false);
       if (typeof onVerworfen === "function") onVerworfen(verworfeneId);
     } catch {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler("Das Verwerfen ist fehlgeschlagen.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
   const aufFreigeben = async () => {
     if (!kannFreigeben || !ergebnisObj) return;
     const fn = typeof dateiFreigeben === "function" ? dateiFreigeben : standardDateiFreigeben;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     setUebernommenHinweis("");
     try {
       const antwort = await fn(ergebnisObj.id, status);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && antwort.id === ergebnisObj.id && antwort.zustand === "freigegeben") {
         setErgebnis((alt) => (alt ? { ...alt, zustand: "freigegeben", ablauf: antwort.ablauf ?? alt.ablauf, grund: antwort.grund ?? null } : alt));
       } else {
         setFehler("Die Freigabe konnte nicht bestätigt werden.");
       }
     } catch (err) {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
         ? err.message.trim()
         : "Die Freigabe ist derzeit nicht möglich.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
   const aufUebernommen = async () => {
     if (!kannUebernommen || !ergebnisObj) return;
     const fn = typeof dateiUebernommen === "function" ? dateiUebernommen : standardDateiUebernommen;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     try {
       const antwort = await fn(ergebnisObj.id, status);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && antwort.id === ergebnisObj.id && antwort.zustand === "verworfen") {
         const uebernommeneId = ergebnisObj.id;
         setErgebnis(null);
@@ -484,11 +723,12 @@ export function AltplanUploadPanel({
         setFehler("Die Übernahme konnte nicht bestätigt werden.");
       }
     } catch (err) {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
         ? err.message.trim()
         : "Die Übernahme konnte nicht bestätigt werden.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
@@ -513,11 +753,39 @@ export function AltplanUploadPanel({
     ? Object.entries(schwaerzung.kategorien).filter(([, wert]) => sichereAnzahl(wert) > 0)
     : [];
   const auswertungHinweise = auswertung ? sichereTextListe(auswertung.hinweise) : [];
-  const vorschauZeilen = schwaerzung && Array.isArray(schwaerzung.vorschauZeilen)
-    ? schwaerzung.vorschauZeilen.filter((z) => typeof z === "string")
-    : [];
-  const fehlerCodes = plausibilitaet ? sichereTextListe(plausibilitaet.fehlerCodes) : [];
-  const warnungCodes = plausibilitaet ? sichereTextListe(plausibilitaet.warnungCodes) : [];
+  const vorschauZeilen = useMemo(() => (
+    schwaerzung && Array.isArray(schwaerzung.vorschauZeilen)
+      ? schwaerzung.vorschauZeilen.filter((z) => typeof z === "string")
+      : []
+  ), [schwaerzung]);
+  const fehlerCodes = useMemo(() => (
+    plausibilitaet ? sichereTextListe(plausibilitaet.fehlerCodes) : []
+  ), [plausibilitaet]);
+  const warnungCodes = useMemo(() => (
+    plausibilitaet ? sichereTextListe(plausibilitaet.warnungCodes) : []
+  ), [plausibilitaet]);
+  const effektiveKorrekturOptionen = useMemo(() => (
+    Array.isArray(korrekturOptionen) && korrekturOptionen.length > 0
+      ? korrekturOptionen
+      : [
+        { id: "pruefen", label: "Manuell prüfen" },
+        { id: "ueberspringen", label: "Bewusst überspringen" },
+      ]
+  ), [korrekturOptionen]);
+  const vergleichDaten = useMemo(() => (
+    ergebnisObj && auswertung
+      ? sichereVergleichEintraegeAusUpload(
+        ergebnisObj,
+        auswertung,
+        schwaerzung,
+        vorschauZeilen,
+        fehlerCodes,
+        warnungCodes,
+        sammelZuordnung,
+        effektiveKorrekturOptionen,
+      )
+      : null
+  ), [ergebnisObj, auswertung, schwaerzung, vorschauZeilen, fehlerCodes, warnungCodes, sammelZuordnung, effektiveKorrekturOptionen]);
 
   return (
     <section aria-labelledby={titelId} data-altplan-upload-panel>
@@ -819,7 +1087,17 @@ export function AltplanUploadPanel({
                       whiteSpace: "pre-wrap",
                     }}
                   >
-                    {vorschauZeilen.join("\n")}
+                    {vorschauZeilen.map((zeileText, i) => (
+                      <div
+                        key={i}
+                        data-quelle-zeile={i + 1}
+                        style={markierteZeile === i + 1
+                          ? { background: "var(--v4-accent-light)", outline: "2px solid var(--v4-accent)", outlineOffset: "-1px" }
+                          : undefined}
+                      >
+                        {`${i + 1}: ${abwesend(norm(zeileText)) ? "Abwesenheit (Art nicht übernommen)" : zeileText}`}
+                      </div>
+                    ))}
                   </pre>
                 ) : (
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--v4-dim)" }}>
@@ -827,6 +1105,25 @@ export function AltplanUploadPanel({
                   </p>
                 )}
               </div>
+            )}
+
+            {vergleichDaten && (
+              <AltplanVergleich
+                eintraege={vergleichDaten.eintraege}
+                bereiche={vergleichDaten.bereiche}
+                uebersprungen={vergleichDaten.uebersprungen}
+                vollstaendigkeit={vergleichDaten.vollstaendigkeit}
+                korrekturOptionen={effektiveKorrekturOptionen}
+                onSprungZurQuelle={(eintrag) => {
+                  if (eintrag && Number.isInteger(eintrag.zeile)) setMarkierteZeile(eintrag.zeile);
+                }}
+                onSammelkorrektur={(payload) => {
+                  if (payload && payload.schluessel && payload.zielId) {
+                    setSammelZuordnung((alt) => ({ ...alt, [payload.schluessel]: String(payload.zielId) }));
+                  }
+                  if (typeof onSammelkorrektur === "function") onSammelkorrektur(payload);
+                }}
+              />
             )}
 
             {/* Plausibilität & Zuordnungsbestätigung */}

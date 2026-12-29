@@ -354,7 +354,8 @@ describe("P38-W03: F7B/58 Echtes TCP zINSTREAM + OCR-Sidecar & Klinik-Demo", () 
       expect(ocrErg.verwendet).toBe(true);
       expect(ocrErg.rueckfall).toBe(false);
       expect(ocrErg.pruefart).toBe("ocr_sidecar");
-      expect(ocrErg.ergebnis).toEqual({ format: "tsv", inhalt: OCR_TSV, quelle: "ocr_sidecar" });
+      expect(ocrErg.ergebnis).toMatchObject({ format: "tsv", inhalt: OCR_TSV, quelle: "ocr_sidecar" });
+      expect(ocrErg.ergebnis.farbhinweise).toMatchObject({ anteilBunt: 0, bereitsGraustufen: false });
       expect(ocr.zaehler()).toBe(1);
 
       // 3. EICAR über echtes TCP zINSTREAM -> verworfen / scan_befall ohne Signaturnamen-Leak

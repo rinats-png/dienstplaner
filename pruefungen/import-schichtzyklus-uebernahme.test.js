@@ -572,3 +572,137 @@ describe("A2 Plan und Prüfung der Änderung (Mutationen)", () => {
     expect(Object.getPrototypeOf(w)).toBeNull();
   });
 });
+
+describe("ALT-06 Vollanalyse, Entwurfsübernahme, Optimierungsvorschlag & Reimport-Schutz", { timeout: 120000 }, () => {
+  it("trennt lesefehler, altplanKonflikte (inkl. Bestandskonflikten) und abweichungen + nichtBeurteilbar", async () => {
+    const beginn = juni(0);
+    const { raum, t } = await neuerRaum({
+      dienstarten: [
+        { ...dienstart("F", "F", "06:00", "14:00"), mindest: { mo_do: 2, fr: 2, sa: 0, so: 0 } },
+        dienstart("S", "S", "14:00", "22:00"),
+        dienstart("N", "N", "22:00", "06:00"),
+      ],
+      abweichungen: { [`x1|${beginn}`]: "S" },
+    });
+    const vorher = await roh(raum);
+    const up = await hochladen(t.LT, DATEI(beginn));
+    const an = await schritt(t.LT, "analyse", { vorgang: up.vorgang, aktion: "analysieren" });
+    expect(an.status).toBe(200);
+    expect(typeof an.planRevision).toBe("string");
+    const vs = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), aktion: "analysieren", planRevision: an.planRevision });
+    expect(vs.status, JSON.stringify(vs).slice(0, 400)).toBe(200);
+    expect(vs.planRevision).toBe(an.planRevision);
+    const ak = vs.analyseKlassen;
+    expect(ak.lesefehler.some((e) => e.art === "person-unbekannt")).toBe(true);
+    expect(ak.altplanKonflikteStatus).toBe("ok");
+    /* Bestehende Unterbesetzung (Soll 2 F Mo–Do) bleibt sichtbar (istNeu: false) neben ggf. neuen Konflikten. */
+    expect(ak.altplanKonflikte.some((b) => b.kategorie === "besetzung" && b.istNeu === false)).toBe(true);
+    expect(ak.abweichungen.some((a) => a.datum === beginn && a.status === "geaendert" && a.vorher === "S" && a.nachher === "F")).toBe(true);
+    expect(ak.abweichungenZaehler.geloeschtAusLeer).toBe(0);
+    expect(ak.nichtBeurteilbar.map((x) => x.bereich)).toEqual(expect.arrayContaining(["kosten_und_zuschlaege", "rechtskonformitaet", "qualifikationssoll"]));
+    ohneGeheimes(vs, "ALT-06 Analyse");
+    expect(await roh(raum)).toEqual(vorher);
+  });
+
+  it("schützt veröffentlichte Monate, genehmigte Tausche und Abwesenheiten; entwurfUebernehmen verändert keine Veröffentlichung", async () => {
+    const beginn = juni(0);
+    const veroeffMonat = plus(beginn, -32).slice(0, 7);
+    const veroeffEintrag = { [veroeffMonat]: { am: "2027-04-20T10:00:00Z", von: "l1" } };
+    const { raum, t } = await neuerRaum({
+      veroeffentlichung: veroeffEintrag,
+      abwesenheiten: [{ id: "ab1", personId: "x1", art: "urlaub", von: beginn, bis: beginn, status: "genehmigt" }],
+      anfragen: [{ id: "sw1", typ: "tausch", status: "genehmigt", personId: "x2", datum: beginn }],
+    });
+    const up = await hochladen(t.LT, DATEI(beginn));
+    await schritt(t.LT, "analyse", { vorgang: up.vorgang });
+    const vs = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), modelle: { 2: "uebernehmen" } });
+    expect(vs.status).toBe(200);
+    const z1 = vs.vorschau.pruefung.zuordnungen.find((x) => x.datensatz === 1);
+    const z2 = vs.vorschau.pruefung.zuordnungen.find((x) => x.datensatz === 2);
+    expect(z1.konflikte.map((k) => k.art)).toContain("geschuetzt-abwesenheit");
+    expect(z1.vorgabe).toBe("klaeren");
+    expect(z2.konflikte.map((k) => k.art)).toContain("geschuetzt-tausch");
+    expect(z2.vorgabe).toBe("klaeren");
+    expect((await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), entscheidungen: { 1: "uebernehmen" } })).code)
+      .toBe("ENTSCHEIDUNG_UNZULAESSIG");
+    expect((await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), modelle: { 2: "uebernehmen" }, entscheidungen: { 2: "uebernehmen" } })).code)
+      .toBe("ENTSCHEIDUNG_UNZULAESSIG");
+
+    /* Unbelastete Zeile mit aktuellem Datum nach Abwesenheit darf als Entwurf übernommen werden — Veröffentlichung bleibt unberührt. */
+    const freiBeginn = plus(beginn, 7);
+    const up2 = await hochladen(t.LT, mappe({ Modelle: MODELLE(), Zuordnungen: [["Personalnummer", "Modell", "Beginn", "Versatz"], ["PN-1001-Q", "Woche", freiBeginn, 0]] }));
+    const an2 = await schritt(t.LT, "analyse", { vorgang: up2.vorgang });
+    const vs2 = await schritt(t.LT, "vorschau", { vorgang: up2.vorgang, von: freiBeginn, bis: plus(freiBeginn, 20), planRevision: an2.planRevision });
+    expect(vs2.status).toBe(200);
+    expect((await schritt(t.LT, "uebernahme", { vorgang: up2.vorgang, bestaetigung: vs2.bestaetigung, aktion: "entwurfUebernehmen", nurBestaetigt: false })).code)
+      .toBe("ENTSCHEIDUNG_UNZULAESSIG");
+    const ue = await schritt(t.LT, "uebernahme", { vorgang: up2.vorgang, bestaetigung: vs2.bestaetigung, aktion: "entwurfUebernehmen", planRevision: vs2.planRevision });
+    expect(ue).toMatchObject({ status: 200, ok: true, planStatus: "entwurf", entwurf: true, veroeffentlicht: false });
+    expect((await betriebVon(raum)).veroeffentlichung).toEqual(veroeffEintrag);
+  });
+
+  it("optimieren liefert separaten Vorschlag (vorher/nachher mit denselben Regeln) ohne Speichern", async () => {
+    const beginn = juni(0);
+    const { raum, t } = await neuerRaum({
+      dienstarten: [
+        { ...dienstart("F", "F", "06:00", "14:00"), mindest: { mo_do: 1, fr: 1, sa: 0, so: 0 } },
+        dienstart("S", "S", "14:00", "22:00"),
+        dienstart("N", "N", "22:00", "06:00"),
+      ],
+    });
+    const vorher = await roh(raum);
+    const up = await hochladen(t.LT, DATEI(beginn));
+    await schritt(t.LT, "analyse", { vorgang: up.vorgang });
+    const vs = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), aktion: "optimieren" });
+    expect(vs.status, JSON.stringify(vs).slice(0, 400)).toBe(200);
+    expect(vs.optimierung).toMatchObject({ istVorschlag: true, gespeichert: false, monat: beginn.slice(0, 7) });
+    expect(typeof vs.optimierung.vorher.konflikteGesamt).toBe("number");
+    expect(typeof vs.optimierung.nachher.konflikteGesamt).toBe("number");
+    expect(vs.optimierung.nichtBeurteilbar.some((x) => x.bereich === "kosten_und_zuschlaege")).toBe(true);
+    ohneGeheimes(vs, "ALT-06 Optimierung");
+    expect(await roh(raum)).toEqual(vorher);
+    expect((await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung, aktion: "optimieren" })).code).toBe("RUMPF_UNGUELTIG");
+  });
+
+  it("planRevision 409, leere Bereiche löschen nichts, Duplikatprüfung, unbekannte Aktion 400 und Mitarbeiter strikt 403", async () => {
+    const beginn = juni(0);
+    const { raum, t } = await neuerRaum({
+      schichtmodelle: [{ id: "m-alt", name: "Bestand", tage: ["F", "-"] }],
+      personen: [
+        person("l1", "leitung", "ALLE"),
+        person("a1", "mitarbeiter", "m1-e1"),
+        person("x1", "mitarbeiter", "m1-e1", {
+          vorname: "Testperson", nachname: "Eins", personalnummer: "PN-1001-Q",
+          schichtmodellZuordnungen: [{ id: "z-alt", modellId: "m-alt", gueltigAb: null, gueltigBis: null }],
+        }),
+      ],
+    });
+    const vorher = await roh(raum);
+    /* Mitarbeiter: strikt 403 auf allen Schritten & Aktionen. */
+    expect((await hochladen(t.MA, DATEI(beginn))).status).toBe(403);
+    const up = await hochladen(t.LT, DATEI(beginn));
+    expect((await schritt(t.MA, "analyse", { vorgang: up.vorgang, aktion: "analysieren" })).status).toBe(403);
+    expect((await schritt(t.MA, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), aktion: "optimieren" })).status).toBe(403);
+    expect((await schritt(t.MA, "uebernahme", { vorgang: up.vorgang, bestaetigung: "x", aktion: "entwurfUebernehmen" })).status).toBe(403);
+
+    /* Unbekannte Aktion 400, falsche planRevision 409, leere Zuordnungstabelle löscht nichts. */
+    expect((await schritt(t.LT, "analyse", { vorgang: up.vorgang, aktion: "veroeffentlichen" })).code).toBe("RUMPF_UNGUELTIG");
+    const an = await schritt(t.LT, "analyse", { vorgang: up.vorgang, blatt: 0, zuordnungBlatt: null });
+    expect((await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), planRevision: "veraltete-rev" })).code).toBe("VORSCHAU_VERALTET");
+    const vs = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27), planRevision: an.planRevision });
+    expect(vs.analyseKlassen.abweichungenZaehler).toMatchObject({ entfaellt: 0, geloeschtAusLeer: 0 });
+    expect((await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung, planRevision: "veraltete-rev" })).code).toBe("VORSCHAU_VERALTET");
+    expect(await roh(raum)).toEqual(vorher);
+    const ue = await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung, aktion: "entwurfUebernehmen", planRevision: vs.planRevision });
+    expect(ue.status).toBe(200);
+    /* Bestehende Zuordnung von x1 bleibt vollständig erhalten. */
+    expect((await betriebVon(raum)).personen.find((p) => p.id === "x1").schichtmodellZuordnungen).toEqual([{ id: "z-alt", modellId: "m-alt", gueltigAb: null, gueltigBis: null }]);
+
+    /* Duplikatprüfung erkennt doppelte Modelle und doppelte Zuordnungen. */
+    expect(U.duplikatPruefenSchicht({ schichtmodelle: [{ name: "A", tage: ["F"] }, { name: "a ", tage: ["F"] }], personen: [] })).toBe("Modell-Duplikat");
+    expect(U.duplikatPruefenSchicht({ schichtmodelle: [], personen: [{ schichtmodellZuordnungen: [
+      { modellId: "m1", gueltigAb: "2027-01-01", gueltigBis: null, versatz: 0 },
+      { modellId: "m1", gueltigAb: "2027-01-01", gueltigBis: null, versatz: 0 },
+    ] }] })).toBe("Zuordnungs-Duplikat");
+  });
+});

@@ -80,3 +80,17 @@ describe("IMP-11 Vertrag §9 (Endpunkt)", () => {
     for (const c of codes) expect(abschnitt, c).toContain(c);
   });
 });
+
+describe("ALT-06 Vertrags- und Wiederverwendungs-Invarianten", () => {
+  it("Endpunkt kennt analysieren, entwurfUebernehmen und optimieren; bestehende Engine wird wiederverwendet; Worker bleibt isoliert", () => {
+    const imp = lies("server/funktionen/import.mjs");
+    const ue = lies("server/lib/import/schichtuebernahme.mjs");
+    const sp = lies("server/lib/import/schichtpruefung.mjs");
+    for (const a of ["analysieren", "entwurfUebernehmen", "optimieren"]) expect(imp).toContain(`"${a}"`);
+    expect(imp).toContain("planRevision");
+    expect(ue).toMatch(/from "\.\.\/engine\/befunde\.mjs"/);
+    expect(ue).toMatch(/planVerbessern/);
+    expect(ue).toMatch(/verbesserungNachrechnen/);
+    expect(sp).not.toMatch(/planer-verbessern|monatsabschluss|schichtzuordnung/);
+  });
+});

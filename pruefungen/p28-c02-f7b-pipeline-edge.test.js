@@ -404,6 +404,7 @@ describe("AltplanUploadPanel.jsx — fail-closed Status, NaN-/Extrem-Render & Tr
 
   it("rendert NaN, Infinity, negative Zahlen und fehlende Typen sicher ohne NaN/Infinity/[object", () => {
     const html = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: { aktiviert: true, bereit: true, lokalBereit: true, pruefart: "lokal_struktur", clamavAktiv: false },
       initialErgebnis: {
         id: "EdgeObj0000000001",

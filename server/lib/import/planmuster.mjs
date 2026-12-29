@@ -32,8 +32,21 @@
    Zuordnung aus IMP-6 (am Beginn arbeitet die Person Zyklustag Versatz + 1 des Kandidaten).
    ========================================================================== */
 
-import { zellText, datumAusZelle } from "./personen.mjs";
+import { zellText, datumAusZelle, ocrNummerSchluessel } from "./personen.mjs";
 import { FREI, tabelle, kuerzelIndex } from "./schichtmodelle.mjs";
+import { norm as bezNorm, abwesend } from "../bezeichnungen.mjs";
+import { ABWESENHEIT_HINWEIS } from "../intelligence/funktionen/altplan.mjs";
+import { mappingAufloesen } from "../intelligence/funktionen/altplan-tabelle.mjs";
+
+const NICHT_SICHTBAR_RE = /^(#{3,}|\.{3}|…|\[ausgeblendet\]|\[versteckt\]|versteckt|ausgeblendet|hidden)$/i;
+const NICHT_LESBAR_RE = /^(#(ref|n\/a|value|name|div\/0|num|null)!?|\?{2,}|\uFFFD+|\[unlesbar\]|unlesbar|□+)$/i;
+const hatZiffer = (s) => /\d/.test(String(s ?? ""));
+const zellObjStatus = (z) => {
+  if (!z || typeof z !== "object") return null;
+  if (z.versteckt === true || z.ausgeblendet === true || z.sichtbar === false || z.hidden === true) return "nicht_sichtbar";
+  if (z.unlesbar === true || z.lesbar === false || z.typ === "fehler") return "nicht_lesbar";
+  return null;
+};
 
 export const PLAN_FELDER = Object.freeze(["personalnummer", "datum", "dienst"]);
 export const PLAN_PFLICHT = PLAN_FELDER;
@@ -128,7 +141,7 @@ export function musterErkennen(tage, werte, tokenZahl, G = MUSTER_GRENZEN) {
  * Historische Dienstpläne lesen und auf wiederkehrende Muster auswerten. Rein; schreibt nichts.
  * @param {{ zeilen: any[][], zuordnung?: any, mandant: any, heute?: string|null, von?: string|null, bis?: string|null }} e
  */
-export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = null, von = null, bis = null }) {
+export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = null, von = null, bis = null, mappings = null, standortId = null, vorlageId = null, legendeHash = null }) {
   const G = MUSTER_GRENZEN;
   const t = tabelle(zeilen, zuordnung, PLAN_FELDER, MUSTER, PLAN_PFLICHT);
   if (!t.ok) return t;
@@ -142,9 +155,14 @@ export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = nu
 
   const finde = kuerzelIndex(mandant && mandant.dienstarten);
   const nachNummer = new Map();
+  const nachOcr = new Map();
   for (const p of (mandant && Array.isArray(mandant.personen) ? mandant.personen : []).filter((x) => x && typeof x === "object")) {
     const nr = vergleich(p.personalnummer);
-    if (nr) { const l = nachNummer.get(nr); if (l) l.push(p); else nachNummer.set(nr, [p]); }
+    if (nr) {
+      const l = nachNummer.get(nr); if (l) l.push(p); else nachNummer.set(nr, [p]);
+      const ok = ocrNummerSchluessel(nr);
+      if (ok) { const ol = nachOcr.get(ok); if (ol) ol.push(p); else nachOcr.set(ok, [p]); }
+    }
   }
 
   /* Token je Dienst: Index in `tokenText` (Ausgabe); unbekannte Kürzel nur als „?n“. */
@@ -155,13 +173,22 @@ export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = nu
   const unbekanntNr = (roh) => { const k = vergleich(roh); let n = unbekannt.get(k); if (!n) { n = unbekannt.size + 1; unbekannt.set(k, n); } return `?${n}`; };
 
   const z = { zeilen: daten.length, fehlerhaft: 0, dienstUnbekannt: 0, dienstMehrdeutig: 0, zukunft: 0, ausserhalbZeitraum: 0,
-    doppelt: 0, widerspruch: 0, personenMehrdeutig: 0 };
-  const jePerson = new Map();     // Schlüssel (Personalnummer, klein) → { tage: Map(tagNr → tokenIndex|-1 bei Widerspruch), nr }
+    doppelt: 0, widerspruch: 0, personenMehrdeutig: 0, personenOcrVerdacht: 0,
+    leer: 0, nichtSichtbar: 0, nichtLesbar: 0, abwesenheit: 0 };
+  const jePerson = new Map();     // Schlüssel (Personalnummer, klein) → { tage: Map(tagNr → tokenIndex|-1 bei Widerspruch), nr, rohHatZiffer }
+  const mandantId = mandant && typeof mandant.id === "string" ? mandant.id : null;
   for (const zeile of daten) {
     const pnr = zellText(hol("personalnummer", zeile));
     const d = datumAusZelle(hol("datum", zeile));
-    const dienst = zellText(hol("dienst", zeile));
-    if (!pnr || pnr.length > G.personalnummerLaenge || d.leer || d.ungueltig || !dienst || dienst.length > G.dienstLaenge) { z.fehlerhaft++; continue; }
+    const dienstRoh = hol("dienst", zeile);
+    const objStatus = zellObjStatus(dienstRoh);
+    const dienst = zellText(dienstRoh);
+    if (objStatus === "nicht_sichtbar") { z.nichtSichtbar++; z.fehlerhaft++; continue; }
+    if (objStatus === "nicht_lesbar") { z.nichtLesbar++; z.fehlerhaft++; continue; }
+    if (!dienst) { z.leer++; z.fehlerhaft++; continue; }
+    if (NICHT_SICHTBAR_RE.test(dienst)) { z.nichtSichtbar++; z.fehlerhaft++; continue; }
+    if (NICHT_LESBAR_RE.test(dienst)) { z.nichtLesbar++; z.fehlerhaft++; continue; }
+    if (!pnr || pnr.length > G.personalnummerLaenge || d.leer || d.ungueltig || dienst.length > G.dienstLaenge) { z.fehlerhaft++; continue; }
     if (heute !== null && d.wert >= heute) { z.zukunft++; continue; }
     if (von !== null && (d.wert < von || d.wert > bis)) { z.ausserhalbZeitraum++; continue; }
     let tok;
@@ -169,11 +196,19 @@ export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = nu
     else {
       const f = finde(dienst);
       if (f.da) tok = token(String(f.da.kurz ?? "").trim());
-      else { if (f.mehrdeutig) z.dienstMehrdeutig++; else z.dienstUnbekannt++; tok = token(unbekanntNr(dienst)); }
+      else {
+        const mapped = mappingAufloesen(mappings, {
+          mandantId, standortId, vorlageId, typ: "kuerzel", rohCode: dienst, aktLegendeHash: legendeHash,
+        });
+        if (mapped.status === "treffer" && mapped.ziel.rolle === "dienstfrei") tok = token(FREI);
+        else if (mapped.status === "treffer" && mapped.ziel.rolle === "abwesenheit") { z.abwesenheit++; continue; }
+        else if (abwesend(bezNorm(dienst))) { z.abwesenheit++; continue; }
+        else { if (f.mehrdeutig) z.dienstMehrdeutig++; else z.dienstUnbekannt++; tok = token(unbekanntNr(dienst)); }
+      }
     }
     const key = vergleich(pnr);
     let p = jePerson.get(key);
-    if (!p) { p = { nr: jePerson.size + 1, tage: new Map() }; jePerson.set(key, p); }
+    if (!p) { p = { nr: jePerson.size + 1, tage: new Map(), rohHatZiffer: hatZiffer(pnr) }; jePerson.set(key, p); }
     const tn = tagNr(d.wert);
     const alt = p.tage.get(tn);
     if (alt === undefined) p.tage.set(tn, tok);
@@ -190,10 +225,17 @@ export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = nu
     const l = nachNummer.get(key) || [];
     const personId = l.length === 1 ? String(l[0].id) : null;
     if (l.length > 1) z.personenMehrdeutig++;
+    /* OCR-Verwechslung (O↔0, I/l↔1) nur melden, NIE automatisch zuordnen! */
+    let ocrVerdacht = false;
+    if (l.length === 0) {
+      const ok = ocrNummerSchluessel(key);
+      const ocrKand = (ok ? nachOcr.get(ok) || [] : []).filter((x) => vergleich(x.personalnummer) !== key && (p.rohHatZiffer || hatZiffer(x.personalnummer)));
+      if (ocrKand.length) { ocrVerdacht = true; z.personenOcrVerdacht++; }
+    }
     const eintraege = [...p.tage.entries()].filter(([, w]) => w !== -1).sort((a, b) => a[0] - b[0]);
     const tage = Int32Array.from(eintraege, (e) => e[0]);
     const werte = Int32Array.from(eintraege, (e) => e[1]);
-    const o = { nr: p.nr, personId, imBetrieb: personId !== null, tage: tage.length,
+    const o = { nr: p.nr, personId, imBetrieb: personId !== null, ...(ocrVerdacht ? { ocrVerdacht: true } : {}), tage: tage.length,
       von: tage.length ? tagIso(tage[0]) : null, bis: tage.length ? tagIso(tage[tage.length - 1]) : null };
     if (tage.length) { if (erstes === null || tage[0] < erstes) erstes = tage[0]; if (letztes === null || tage[tage.length - 1] > letztes) letztes = tage[tage.length - 1]; }
     const m = new Set(werte).size > G.tokenMax ? { ergebnis: "kein-muster" } : musterErkennen(tage, werte, tokenZahl, G);
@@ -232,7 +274,50 @@ export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = nu
     gruppen: [...gruppen.values()].slice(0, G.gruppenAnzeige),
     personen: personen.slice(0, G.personenAnzeige), personenGesamt: personen.length,
     unbekannteDienste: unbekannt.size,
+    ...(z.abwesenheit > 0 ? { abwesenheitHinweis: ABWESENHEIT_HINWEIS } : {}),
   } };
+}
+
+/**
+ * Aus einem voranalysierten Altplan-Strukturergebnis (`altplanStrukturAusTabelle`) die
+ * datensparsame Historienübersicht bilden: bewahrt Mehrfachschichten je (Person, Datum)
+ * als Array, trennt alle Zellzustände strikt und hält Abwesenheiten ohne Art/Grund.
+ */
+export function planhistorieAusStruktur({ struktur, heute = null } = {}) {
+  if (!struktur || typeof struktur !== "object" || !Array.isArray(struktur.eintraege)) {
+    return { ok: false, code: "STRUKTUR_UNGUELTIG", nachricht: "Keine Strukturdaten vorhanden." };
+  }
+  const zustaende = { dienst: 0, leer: 0, dienstfrei: 0, abwesenheit: 0, nicht_sichtbar: 0, nicht_lesbar: 0 };
+  const proPersonTag = Object.create(null);
+  let zukunft = 0;
+  for (const e of struktur.eintraege) {
+    if (e.datum && heute && e.datum >= heute) { zukunft++; continue; }
+    if (Object.prototype.hasOwnProperty.call(zustaende, e.zellZustand)) zustaende[e.zellZustand]++;
+    if (e.zellZustand === "dienst" && e.personSchluessel && e.datum) {
+      const k = `${e.personSchluessel}|${e.datum}`;
+      if (!proPersonTag[k]) proPersonTag[k] = [];
+      proPersonTag[k].push({
+        dienstId: e.dienstId ?? null,
+        beginn: e.beginn ?? null,
+        ende: e.ende ?? null,
+        ueberMitternacht: Boolean(e.ueberMitternacht),
+        endTagOffset: e.endTagOffset ?? 0,
+        geteilt: Boolean(e.geteilt),
+        status: e.quelle?.status || "klaeren",
+      });
+    }
+  }
+  const mehrfachSchichten = Object.values(proPersonTag).filter((l) => l.length > 1).length;
+  return {
+    ok: true,
+    zustaende,
+    zukunft,
+    mehrfachSchichten,
+    tageMitDienst: Object.keys(proPersonTag).length,
+    abwesenheitHinweis: zustaende.abwesenheit > 0 ? ABWESENHEIT_HINWEIS : null,
+    geschuetzteBloecke: (Array.isArray(struktur.bloecke) ? struktur.bloecke : []).filter((b) => b.blockGeschuetzt).length,
+    rueckfragen: Array.isArray(struktur.rueckfragen) ? struktur.rueckfragen : [],
+  };
 }
 
 /**

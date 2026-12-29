@@ -408,6 +408,27 @@ describe("S24-14 — Import-Endpunkt (/api/import/*)", { timeout: 120000 }, () =
     expect(alt.code).toBe("VORSCHAU_VERALTET");
     expect((await mandantVon(raum, "m1")).personen.find((p) => p.id === "x1")?.email).toBe("alt@example.invalid");
   });
+
+  it("ALT-06: planRevision-Abgleich fail-closed (409), ungültige Aktion (400) und Mitarbeiter 403 im Personalimport", async () => {
+    const { raum, t } = await neuerRaum();
+    const maTok = (await sitzungAnlegen({ bestand: raum, name: "MA", rolle: "mitarbeiter", person: "x1", betrieb: 0, mandantId: "m1" }, 3600 * 1000)).token;
+    const vorher = JSON.stringify((await lesen(raum)).bestand);
+    const datei = csvBomCrlf([KOPF, ["4999", "Neu", "Mensch", "", "Fachkraft", "Team Nord", "01.05.2026", "30"]]);
+    expect((await hochladen(maTok, datei)).status).toBe(403);
+
+    const up = await hochladen(t.LT1, datei);
+    expect(up.status).toBe(201);
+    const an = await impSchritt(t.LT1, "analyse", { vorgang: up.vorgang, aktion: "analysieren" });
+    expect(an.status).toBe(200);
+    expect(typeof an.planRevision).toBe("string");
+    expect((await impSchritt(t.LT1, "vorschau", { vorgang: up.vorgang, planRevision: "falscher-stand" })).code).toBe("VORSCHAU_VERALTET");
+    const vs = await impSchritt(t.LT1, "vorschau", { vorgang: up.vorgang, planRevision: an.planRevision });
+    expect(vs.status).toBe(200);
+    expect((await impSchritt(t.LT1, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung, planRevision: "falscher-stand" })).code).toBe("VORSCHAU_VERALTET");
+    expect((await impSchritt(t.LT1, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung, aktion: "entwurfUebernehmen" })).code).toBe("RUMPF_UNGUELTIG");
+    expect((await impSchritt(t.LT1, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung, planRevision: "" })).code).toBe("RUMPF_UNGUELTIG");
+    expect(JSON.stringify((await lesen(raum)).bestand)).toBe(vorher);
+  });
 });
 
 describe("S24-14 — Altplan-Vorschau (/api/altplan-vorschau) & kanonische abweichungen", { timeout: 120000 }, () => {

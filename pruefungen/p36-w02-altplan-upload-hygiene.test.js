@@ -32,6 +32,12 @@ vi.mock("../src/icons/CentricIcon.jsx", () => ({
 }));
 
 import { ALTPLAN_UPLOAD_AN, config as uploadConfig } from "../server/funktionen/altplan-upload.mjs";
+import {
+  DATEIFORMAT_MATRIX,
+  dateiPruefen,
+  erkenneUndPruefeBildformat,
+} from "../server/lib/intelligence/upload/grenzen.mjs";
+import { pruefeLokaleDokumentSicherheit } from "../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs";
 import { erzeugeUploadDienst, UploadFehler } from "../server/lib/intelligence/upload/dienst.mjs";
 import { erzeugeTestMalwareScannerAdapter } from "../server/lib/intelligence/upload/scan-attrappe.mjs";
 import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
@@ -197,6 +203,7 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
     await expect(standardDateiUebernommen(GUELTIGE_ID, AKTIVER_STATUS)).rejects.toMatchObject({ status: 403, code: "UPLOAD_AUS" });
 
     const html = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
@@ -248,6 +255,7 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
 describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 1.5", () => {
   it("rendert Freigeben nur bei geprueft (initial gesperrt) und Übernahme bestätigen nur bei freigegeben", () => {
     const htmlGeprueft = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "geprueft", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
@@ -257,6 +265,7 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
     expect(htmlGeprueft).not.toContain("Übernahme bestätigen");
 
     const htmlFreigegeben = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
@@ -265,6 +274,7 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
     expect(htmlFreigegeben).not.toContain('aria-label="Freigeben für die bestätigte Übernahme"');
 
     const htmlInaktiv = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
       initialStatus: { aktiviert: false, bereit: true, lokalBereit: true },
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
@@ -294,5 +304,120 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
     expect(src).toContain("altplanUploadUebernommen");
     expect(src).not.toContain("console.");
     expect(src).not.toMatch(/\/home\/[a-z0-9_-]+\//i);
+  });
+});
+
+function baueWebpVp8l(breite, hoehe) {
+  const buf = Buffer.alloc(25);
+  buf.write("RIFF", 0, "latin1");
+  buf.writeUInt32LE(17, 4);
+  buf.write("WEBP", 8, "latin1");
+  buf.write("VP8L", 12, "latin1");
+  buf.writeUInt32LE(5, 16);
+  buf[20] = 0x2f;
+  const bits = ((breite - 1) & 0x3fff) | (((hoehe - 1) & 0x3fff) << 14);
+  buf.writeUInt32LE(bits >>> 0, 21);
+  return buf;
+}
+
+function baueTiff(breite, hoehe, { le = true, seiten = 1 } = {}) {
+  const ifdGroesse = 2 + 2 * 12 + 4;
+  const buf = Buffer.alloc(8 + seiten * ifdGroesse);
+  const w16 = (off, v) => (le ? buf.writeUInt16LE(v, off) : buf.writeUInt16BE(v, off));
+  const w32 = (off, v) => (le ? buf.writeUInt32LE(v, off) : buf.writeUInt32BE(v, off));
+  buf.write(le ? "II" : "MM", 0, "latin1");
+  w16(2, 42);
+  w32(4, 8);
+  for (let s = 0; s < seiten; s += 1) {
+    const off = 8 + s * ifdGroesse;
+    w16(off, 2);
+    w16(off + 2, 0x0100); w16(off + 4, 4); w32(off + 6, 1); w32(off + 10, breite);
+    w16(off + 14, 0x0101); w16(off + 16, 4); w32(off + 18, 1); w32(off + 22, hoehe);
+    w32(off + 26, s + 1 < seiten ? off + ifdGroesse : 0);
+  }
+  return buf;
+}
+
+function baueBmp(breite, hoehe) {
+  const pixelBytes = 4;
+  const buf = Buffer.alloc(54 + pixelBytes);
+  buf.write("BM", 0, "latin1");
+  buf.writeUInt32LE(buf.length, 2);
+  buf.writeUInt32LE(54, 10);
+  buf.writeUInt32LE(40, 14);
+  buf.writeInt32LE(breite, 18);
+  buf.writeInt32LE(hoehe, 22);
+  buf.writeUInt16LE(1, 26);
+  buf.writeUInt16LE(24, 28);
+  return buf;
+}
+
+function baueHeic(breite, hoehe) {
+  const box = (typ, payload) => {
+    const b = Buffer.alloc(8 + payload.length);
+    b.writeUInt32BE(b.length, 0);
+    b.write(typ, 4, "latin1");
+    payload.copy(b, 8);
+    return b;
+  };
+  const ftyp = box("ftyp", Buffer.from("heic\x00\x00\x00\x00mif1heic", "latin1"));
+  const ispePayload = Buffer.alloc(12);
+  ispePayload.writeUInt32BE(breite, 4);
+  ispePayload.writeUInt32BE(hoehe, 8);
+  const ipco = box("ipco", box("ispe", ispePayload));
+  const iprp = box("iprp", ipco);
+  const meta = box("meta", Buffer.concat([Buffer.alloc(4), iprp]));
+  return Buffer.concat([ftyp, meta]);
+}
+
+describe("ALT-03: Inhaltsbasierte Erkennung & Decoder-Grenze (WebP/TIFF/BMP/HEIC)", () => {
+  it("erkennt WebP, TIFF (LE/BE), BMP und HEIC sicher und meldet explizite Formatgrenze", () => {
+    const faelle = [
+      ["image/webp", "webp", baueWebpVp8l(800, 600)],
+      ["image/tiff", "tiff", baueTiff(1024, 768, { le: true })],
+      ["image/tiff", "tiff", baueTiff(640, 480, { le: false })],
+      ["image/bmp", "bmp", baueBmp(320, 240)],
+      ["image/heic", "heic", baueHeic(1200, 900)],
+    ];
+    for (const [mime, kurz, bytes] of faelle) {
+      expect(DATEIFORMAT_MATRIX[mime].decoderUnterstuetzt).toBe(false);
+      const erkannt = erkenneUndPruefeBildformat(bytes);
+      expect(erkannt).toMatchObject({ ok: true, mime, kurz, decoderUnterstuetzt: false, grund: "FORMAT_DECODER_FEHLT" });
+      const gepr = dateiPruefen({ mime, bytes });
+      expect(gepr).toMatchObject({ ok: false, code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR", mime, kurz });
+      expect(gepr.hinweis).toContain("PNG, JPEG oder PDF");
+      const strukt = pruefeLokaleDokumentSicherheit({ mime, bytes });
+      expect(strukt).toMatchObject({ ok: false, code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR", befundCodes: ["FORMAT_DECODER_FEHLT"] });
+    }
+    expect(dateiPruefen({ mime: "image/heif", bytes: baueHeic(640, 480) })).toMatchObject({
+      ok: false,
+      code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+      mime: "image/heic",
+    });
+    expect(DATEIFORMAT_MATRIX["application/pdf"].decoderUnterstuetzt).toBe(true);
+    expect(DATEIFORMAT_MATRIX["image/png"].decoderUnterstuetzt).toBe(true);
+    expect(DATEIFORMAT_MATRIX["image/jpeg"].decoderUnterstuetzt).toBe(true);
+  });
+
+  it("blockiert Polyglots, Spoofing, Pixel-Bomben und TIFF-Seitenüberlauf fail-closed", () => {
+    const svgWebp = Buffer.concat([baueWebpVp8l(100, 100), Buffer.from("<svg onload=x()>", "latin1")]);
+    expect(dateiPruefen({ mime: "image/webp", bytes: svgWebp })).toMatchObject({ ok: false, code: "UPLOAD_AKTIV" });
+    expect(dateiPruefen({ mime: "image/webp", bytes: baueBmp(100, 100) })).toMatchObject({ ok: false, code: "UPLOAD_TYP" });
+    expect(dateiPruefen({ mime: "image/webp", bytes: baueWebpVp8l(15_000, 100) })).toMatchObject({ ok: false, code: "UPLOAD_GROESSE" });
+    expect(dateiPruefen({ mime: "image/bmp", bytes: baueBmp(10_000, 10_000) })).toMatchObject({ ok: false, code: "UPLOAD_GROESSE" });
+    expect(dateiPruefen({ mime: "image/heic", bytes: baueHeic(15_000, 100) })).toMatchObject({ ok: false, code: "UPLOAD_GROESSE" });
+    expect(dateiPruefen({ mime: "image/tiff", bytes: baueTiff(100, 100, { seiten: 51 }) })).toMatchObject({ ok: false, code: "UPLOAD_SEITEN" });
+    // Auch PNG-Pixel-Bombe (IHDR > 12000 px) wird fail-closed abgewiesen
+    const pngBombe = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngBombe, 0);
+    pngBombe.writeUInt32BE(13, 8);
+    pngBombe.write("IHDR", 12, "latin1");
+    pngBombe.writeUInt32BE(20_000, 16);
+    pngBombe.writeUInt32BE(20_000, 20);
+    expect(dateiPruefen({ mime: "image/png", bytes: pngBombe })).toMatchObject({ ok: false, code: "UPLOAD_GROESSE" });
+    // BMP/TIFF/HEIC als CSV getarnt werden als binär/Polyglot geblockt
+    expect(pruefeLokaleDokumentSicherheit({ mime: "text/csv", bytes: baueBmp(10, 10) }).code).toBe("UPLOAD_TYP");
+    expect(pruefeLokaleDokumentSicherheit({ mime: "text/csv", bytes: baueTiff(10, 10) }).code).toBe("UPLOAD_TYP");
+    expect(pruefeLokaleDokumentSicherheit({ mime: "text/csv", bytes: baueHeic(10, 10) }).code).toBe("UPLOAD_TYP");
   });
 });

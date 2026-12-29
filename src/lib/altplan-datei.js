@@ -4,7 +4,7 @@
    Text oder CSV/TSV → Zellen für POST /api/altplan-vorschau. Alles bleibt im Arbeitsspeicher der Seite: kein Upload einer
    Datei, keine Ablage, kein Protokoll. Grenzen wie am Server (server/funktionen/altplan.mjs); er prüft selbst noch einmal.
    ========================================================================== */
-export const ALTPLAN_LESEGRENZEN = Object.freeze({ bytes: 512 * 1024, zeilen: 1600, spalten: 128, zelle: 200 });
+export const ALTPLAN_LESEGRENZEN = Object.freeze({ bytes: 512 * 1024, zeilen: 20100, spalten: 128, zelle: 200 });
 
 /** Bytes einer Textdatei als Text: UTF-8, UTF-16 mit Kennung, sonst Windows-1252. Keine Textdatei (z. B. Excel): null.
  *  @param {ArrayBuffer|Uint8Array} puffer */
@@ -60,19 +60,108 @@ export function altplanTabelleAusText(text) {
 }
 
 const TAG = /^\s*(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(\d{2}|\d{4})?)\s*$/;
+const KOPF_SUCHE_ZEILEN = 10;
+const PERSON_KOPF_SYNONYME = new Set([
+  "personalnummer", "personalnr", "persnr", "pnr", "manr", "mitarbeiternr", "mitarbeiternummer",
+  "vorname", "vorn", "nachname", "nachn", "familienname", "name",
+  "mitarbeiter", "mitarbeiterin", "person", "beschaeftigte", "beschaeftigter",
+]);
+
+const kopfNorm = (wert) => String(wert || "")
+  .normalize("NFKD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase()
+  .replace(/ß/g, "ss")
+  .replace(/[^a-z0-9]/g, "");
 
 /**
- * Person und Datum einer Fundstelle aus der eigenen Datei — nur zur Anzeige. Es werden ausschließlich die Zellen VOR der
- * ersten Datumsangabe (Person) und die Datumsangabe selbst gezeigt, nie ein Schichtkürzel (es kann eine Abwesenheitsart sein).
+ * Person und Datum einer Fundstelle aus der eigenen Datei — nur zur Anzeige.
+ * Es werden ausschließlich Spalten gezeigt, deren Kopfzeile eindeutig als Personenspalte erkannt wurde
+ * (nie unbekannte/Schicht-/Abwesenheitsspalten und nie `stelle.spalte`). Ohne erkannten Personenkopf: `person: ""`.
  * @param {string[][]} tabelle
  * @param {{ zeile: number, spalte?: number }} stelle  zeile/spalte ab 1, wie in `herkunft` der Antwort
  */
 export function altplanStelle(tabelle, stelle) {
-  const z = tabelle[stelle.zeile - 1] || [];
-  /* Matrix (Spalte je Tag): das Datum steht im Kopf über der Spalte; sonst in der Zeile selbst. */
-  const kopf = stelle.spalte ? tabelle.slice(0, 10).find((k) => TAG.test(k[stelle.spalte - 1] || "")) : null;
-  const ab = (kopf || z).findIndex((c) => TAG.test(c));
-  const person = ab > 0 ? z.slice(0, ab).map((c) => c.trim()).filter(Boolean).join(", ") : "";
-  const datum = kopf ? kopf[stelle.spalte - 1].trim() : ab >= 0 ? (z[ab] || "").trim() : "";
+  const tab = Array.isArray(tabelle) ? tabelle : [];
+  const safe = stelle && typeof stelle === "object" ? stelle : {};
+  const z = Array.isArray(tab[safe.zeile - 1]) ? tab[safe.zeile - 1] : [];
+  const zielIdx = Number.isInteger(safe.spalte) && safe.spalte > 0 ? safe.spalte - 1 : -1;
+  const kopfKandidaten = tab.slice(0, KOPF_SUCHE_ZEILEN);
+  const kopf = kopfKandidaten.find((k) => Array.isArray(k) && k.some((c) => PERSON_KOPF_SYNONYME.has(kopfNorm(c)))) || null;
+  const tagKopf = zielIdx >= 0 ? kopfKandidaten.find((k) => Array.isArray(k) && TAG.test(k[zielIdx] || "")) || null : null;
+  const personenSpalten = kopf
+    ? kopf.reduce((acc, c, idx) => {
+      if (idx !== zielIdx && PERSON_KOPF_SYNONYME.has(kopfNorm(c))) acc.push(idx);
+      return acc;
+    }, [])
+    : [];
+  const person = personenSpalten.length > 0
+    ? personenSpalten.map((idx) => String(z[idx] || "").trim()).filter(Boolean).join(", ")
+    : "";
+  const datumIdx = z.findIndex((c) => TAG.test(c || ""));
+  const datum = tagKopf
+    ? String(tagKopf[zielIdx] || "").trim()
+    : datumIdx >= 0
+      ? String(z[datumIdx] || "").trim()
+      : "";
   return { person, datum };
+}
+
+/**
+ * Formatiert eine Quellenangabe (`blatt`, `seite`, `zeile`, `spalte`, `bereich`) lesbar auf Deutsch.
+ * @param {{ blatt?: string, seite?: number, zeile?: number, spalte?: number, bereich?: string, label?: string } | null | undefined} quelle
+ */
+export function altplanQuelleFormatieren(quelle) {
+  if (!quelle || typeof quelle !== "object") return "Quelle unbekannt";
+  if (typeof quelle.label === "string" && quelle.label.trim()) return quelle.label.trim();
+  const teile = [];
+  if (typeof quelle.blatt === "string" && quelle.blatt.trim()) {
+    const b = quelle.blatt.trim();
+    teile.push(/^Blatt\s+/i.test(b) ? b : `Blatt ${b}`);
+  }
+  if (Number.isInteger(quelle.seite) && quelle.seite > 0) teile.push(`Seite ${quelle.seite}`);
+  if (typeof quelle.bereich === "string" && quelle.bereich.trim()) {
+    const r = quelle.bereich.trim();
+    teile.push(/^Bereich\s+/i.test(r) ? r : `Bereich ${r}`);
+  }
+  if (Number.isInteger(quelle.zeile) && quelle.zeile > 0) teile.push(`Zeile ${quelle.zeile}`);
+  if (Number.isInteger(quelle.spalte) && quelle.spalte > 0) teile.push(`Spalte ${quelle.spalte}`);
+  return teile.length ? teile.join(", ") : "Quelle unbekannt";
+}
+
+/**
+ * Streng geschwärzter Originalausschnitt einer Fundstelle (ALT-07, § 6).
+ * Zeigt niemals Roh-Schichtkürzel, unbekannte Kürzel oder Abwesenheitsarten im Klartext.
+ * @param {string[][]} tabelle
+ * @param {{ zeile?: number, spalte?: number, blatt?: string, seite?: number, bereich?: string }} stelle
+ * @param {{ istAbwesenheit?: boolean, istUebersprungen?: boolean, grund?: string }} [opt]
+ */
+export function altplanMaskierterAusschnitt(tabelle, stelle, opt = {}) {
+  const safeStelle = stelle && typeof stelle === "object" ? stelle : {};
+  const { person, datum } = Number.isInteger(safeStelle.zeile) && safeStelle.zeile > 0
+    ? altplanStelle(Array.isArray(tabelle) ? tabelle : [], safeStelle)
+    : { person: "", datum: "" };
+  const qLabel = altplanQuelleFormatieren(safeStelle);
+  const meta = [person, datum].filter(Boolean).join(" · ");
+  const hinweis = opt.istAbwesenheit
+    ? "Abwesenheit (Art nicht übernommen)"
+    : opt.istUebersprungen
+      ? "Eintrag geschwärzt (übersprungen)"
+      : "Wert geschwärzt";
+  return {
+    person,
+    datum,
+    quelleLabel: qLabel,
+    originalText: [qLabel, meta, hinweis].filter(Boolean).join(" · "),
+  };
+}
+
+/**
+ * Berechnet die UTF-8-Bytegröße des JSON-Rumpfs für `POST /api/altplan-vorschau` (Grenze: `ALTPLAN_LESEGRENZEN.bytes`).
+ * @param {string[][]} tabelle
+ * @param {number | null} [jahr]
+ */
+export function altplanNutzlastBytes(tabelle, jahr = null) {
+  const rumpf = JSON.stringify({ tabelle, ...(jahr ? { jahr } : {}) });
+  return new TextEncoder().encode(rumpf).byteLength;
 }

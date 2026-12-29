@@ -12,7 +12,7 @@
    - 0 Hex-Farbliterale, keine Pauschalanimation, keine nativen Bestätigungsdialoge.
    - Kein Import von Server-Upload- oder Quarantäne-Modulen.
    ========================================================================== */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 
@@ -82,10 +82,24 @@ function formatiereTore(status) {
   return liste.map((k) => TOR_TEXTE[k] || "Freigabe ausstehend").join(" · ");
 }
 
+function parseAblaufMs(wert) {
+  if (typeof wert === "number" && Number.isFinite(wert) && wert > 0) return wert;
+  if (typeof wert === "string" && wert.trim()) {
+    const ms = Date.parse(wert.trim());
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return null;
+}
+
 /**
  * Eigenständige Crystal-1.5-Karte für den fail-closed Altplan-Dokument-Upload (F7B).
  * @param {{
  *   initialStatus?: Record<string, any> | null,
+ *   sitz?: Record<string, any> | null,
+ *   mandantId?: string | null,
+ *   rolle?: string | null,
+ *   sitzungGueltig?: boolean,
+ *   sitzungsAblauf?: string | number | null,
  *   statusLaden?: (() => Promise<Record<string, any> | null>) | null,
  *   dateiHochladen?: ((datei: File) => Promise<Record<string, any>>) | null,
  *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
@@ -93,6 +107,11 @@ function formatiereTore(status) {
  */
 export function AltplanUploadKarte({
   initialStatus = null,
+  sitz = null,
+  mandantId = null,
+  rolle = null,
+  sitzungGueltig = true,
+  sitzungsAblauf = null,
   statusLaden = null,
   dateiHochladen = null,
   dateiVerwerfen = null,
@@ -107,6 +126,22 @@ export function AltplanUploadKarte({
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState("");
   const [eintrag, setEintrag] = useState(null);
+  const [sitzungAbgelaufen, setSitzungAbgelaufen] = useState(false);
+  const [uploadAbgelaufen, setUploadAbgelaufen] = useState(false);
+
+  const effektiverMandant = (sitz && sitz.mandant && sitz.mandant.id) || mandantId || "";
+  const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
+  const effektivePerson = (sitz && sitz.person && sitz.person.id) || "";
+  const sitzungAktiv = sitzungGueltig !== false && (!sitz || sitz.gueltig !== false);
+  const rolleErlaubt = effektiveRolle === "leitung";
+  const sitzungsAblaufMs = parseAblaufMs(sitzungsAblauf ?? (sitz && sitz.ablauf));
+  const zugangAbgelaufenJetzt = sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs;
+  const zugangsSchluessel = `${effektiverMandant}|${effektivePerson}|${effektiveRolle}|${sitzungAktiv ? "1" : "0"}|${sitzungsAblaufMs || ""}`;
+  const letzterZugangRef = useRef(zugangsSchluessel);
+  const zugangRef = useRef(zugangsSchluessel);
+  zugangRef.current = zugangsSchluessel;
+  const genRef = useRef(0);
+  const statusGenRef = useRef(0);
 
   useEffect(() => {
     if (initialStatus !== null) {
@@ -114,13 +149,21 @@ export function AltplanUploadKarte({
       setStatusLaedt(false);
       return undefined;
     }
+    if (!sitzungAktiv || !rolleErlaubt || zugangAbgelaufenJetzt) {
+      setStatus(STANDARD_STATUS);
+      setStatusFehler(false);
+      setStatusLaedt(false);
+      return undefined;
+    }
     let aktiv = true;
+    const meinStatusGen = ++statusGenRef.current;
+    const meinKey = zugangRef.current;
     const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
     setStatusLaedt(true);
     Promise.resolve()
       .then(() => laden())
       .then((daten) => {
-        if (!aktiv) return;
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
         if (daten && typeof daten === "object") {
           setStatus(daten);
           setStatusFehler(false);
@@ -130,23 +173,109 @@ export function AltplanUploadKarte({
         }
       })
       .catch(() => {
-        if (!aktiv) return;
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
         setStatus(STANDARD_STATUS);
         setStatusFehler(true);
       })
       .finally(() => {
-        if (aktiv) setStatusLaedt(false);
+        if (aktiv && statusGenRef.current === meinStatusGen && zugangRef.current === meinKey) setStatusLaedt(false);
       });
     return () => { aktiv = false; };
-  }, [initialStatus, statusLaden]);
+  }, [initialStatus, statusLaden, sitzungAktiv, rolleErlaubt, zugangAbgelaufenJetzt]);
 
-  const bereit = status && status.bereit === true;
+  useEffect(() => {
+    if (letzterZugangRef.current === zugangsSchluessel) return;
+    letzterZugangRef.current = zugangsSchluessel;
+    genRef.current += 1;
+    statusGenRef.current += 1;
+    setEintrag(null);
+    setFehler("");
+    setLaeuft(false);
+    setSitzungAbgelaufen(false);
+    setUploadAbgelaufen(false);
+    setStatus(STANDARD_STATUS);
+    if (!sitzungAktiv || !rolleErlaubt || zugangAbgelaufenJetzt) {
+      setStatusLaedt(false);
+      return undefined;
+    }
+    let aktiv = true;
+    const meinStatusGen = ++statusGenRef.current;
+    const meinKey = zugangRef.current;
+    const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
+    setStatusLaedt(true);
+    Promise.resolve()
+      .then(() => laden())
+      .then((daten) => {
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
+        if (daten && typeof daten === "object") {
+          setStatus(daten);
+          setStatusFehler(false);
+        } else {
+          setStatus(STANDARD_STATUS);
+          setStatusFehler(true);
+        }
+      })
+      .catch(() => {
+        if (!aktiv || statusGenRef.current !== meinStatusGen || zugangRef.current !== meinKey) return;
+        setStatus(STANDARD_STATUS);
+        setStatusFehler(true);
+      })
+      .finally(() => {
+        if (aktiv && statusGenRef.current === meinStatusGen && zugangRef.current === meinKey) setStatusLaedt(false);
+      });
+    return () => { aktiv = false; };
+  }, [zugangsSchluessel, sitzungAktiv, rolleErlaubt, statusLaden, zugangAbgelaufenJetzt]);
+
+  useEffect(() => {
+    if (sitzungsAblaufMs === null) return undefined;
+    const rest = sitzungsAblaufMs - Date.now();
+    const sitzungAblaufSetzen = () => {
+      genRef.current += 1;
+      statusGenRef.current += 1;
+      setSitzungAbgelaufen(true);
+      setEintrag(null);
+      setLaeuft(false);
+      setStatus(STANDARD_STATUS);
+      setFehler("Sitzung abgelaufen — Zugriff gesperrt.");
+    };
+    if (rest <= 0) {
+      sitzungAblaufSetzen();
+      return undefined;
+    }
+    const timer = setTimeout(sitzungAblaufSetzen, Math.min(rest, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [sitzungsAblaufMs]);
+
+  const eintragAblaufMs = parseAblaufMs(eintrag && eintrag.ablauf);
+  useEffect(() => {
+    if (eintragAblaufMs === null) return undefined;
+    const rest = eintragAblaufMs - Date.now();
+    const entwurfAblaufSetzen = () => {
+      genRef.current += 1;
+      setUploadAbgelaufen(true);
+      setEintrag(null);
+      setLaeuft(false);
+      setFehler("Upload-Zeitfenster abgelaufen — bitte bei Bedarf erneut hochladen.");
+    };
+    if (rest <= 0) {
+      entwurfAblaufSetzen();
+      return undefined;
+    }
+    const timer = setTimeout(entwurfAblaufSetzen, Math.min(rest, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [eintragAblaufMs]);
+
+  const zugangAbgelaufen = sitzungAbgelaufen || zugangAbgelaufenJetzt;
+  const eintragAbgelaufen = eintragAblaufMs !== null && Date.now() >= eintragAblaufMs;
+  const bereit = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && status && status.bereit === true;
+  const sichtbarerEintrag = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !uploadAbgelaufen && !eintragAbgelaufen ? eintrag : null;
   const gesperrt = !bereit || laeuft;
 
   const dateiVerarbeiten = async (datei) => {
     const hochladen = typeof dateiHochladen === "function" ? dateiHochladen : standardDateiHochladen;
     if (!bereit || !datei) return;
     setFehler("");
+    setUploadAbgelaufen(false);
     if (!ERLAUBTE_TYPEN.includes(datei.type)) {
       setFehler("Erlaubt sind ausschließlich PDF-, PNG- und JPEG-Dateien.");
       return;
@@ -155,14 +284,18 @@ export function AltplanUploadKarte({
       setFehler("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
       return;
     }
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     try {
       const erg = await hochladen(datei);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setEintrag(erg && typeof erg === "object" ? erg : null);
     } catch {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler("Das Hochladen ist derzeit nicht möglich.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
@@ -183,16 +316,20 @@ export function AltplanUploadKarte({
 
   const verwerfen = async () => {
     const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
-    if (!eintrag || !eintrag.id || laeuft) return;
+    if (!sichtbarerEintrag || !sichtbarerEintrag.id || laeuft) return;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
     setLaeuft(true);
     setFehler("");
     try {
-      await abbrechen(eintrag.id);
+      await abbrechen(sichtbarerEintrag.id);
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setEintrag(null);
     } catch {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler("Das Verwerfen ist fehlgeschlagen.");
     } finally {
-      setLaeuft(false);
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
   };
 
@@ -327,7 +464,7 @@ export function AltplanUploadKarte({
 
         {fehler && <Feldfehler id={fehlerId} text={fehler} />}
 
-        {eintrag && eintrag.id && (
+        {sichtbarerEintrag && sichtbarerEintrag.id && (
           <div
             role="status"
             aria-live="polite"
@@ -345,7 +482,7 @@ export function AltplanUploadKarte({
             }}
           >
             <span>
-              In Quarantäne abgelegt (Zustand: <strong>{eintrag.zustand || "neu"}</strong>).
+              In Quarantäne abgelegt (Zustand: <strong>{sichtbarerEintrag.zustand || "neu"}</strong>).
             </span>
             <Btn kind="quiet" size="sm" disabled={laeuft} onClick={verwerfen}>
               Verwerfen

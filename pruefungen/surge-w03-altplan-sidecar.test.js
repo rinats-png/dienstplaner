@@ -769,4 +769,70 @@ describe("Surge-W03: Strenges Fail-Closed ohne Scanner & End-to-End Quarantäne 
       sidecarCode: SIDECAR_CODES.NICHT_ERREICHBAR,
     });
   });
+
+  it("ALT-03: blockiert WebP/TIFF/BMP/HEIC ohne Sidecar-Aufruf und reicht vor-Graustufen-Farbhinweise sanitisiert durch", async () => {
+    let ocrAufrufe = 0;
+    const hook = erzeugeSidecarAdapterHook({
+      konfig: { ocrUrl: "http://127.0.0.1:9/ocr" },
+      ocrAusfuehrer: async () => {
+        ocrAufrufe += 1;
+        return {
+          format: "text",
+          inhalt: "Name;2027-01-01\nA;F\n",
+          farbhinweise: {
+            verfuegbar: true,
+            anteilBunt: 1.5,
+            dominierendeFarben: ["rot", "neongelb_verboten"],
+            farbbereiche: [{ farbe: "rot", anteil: 0.4, extra: "geheim" }],
+          },
+          bildQualitaet: {
+            handschriftVerdacht: true,
+            schraeglageVerdacht: true,
+            neigungswinkelGrad: 4.2,
+            randAbschnittVerdacht: false,
+          },
+        };
+      },
+    });
+    const webp = Buffer.alloc(25);
+    webp.write("RIFF", 0, "latin1"); webp.writeUInt32LE(17, 4); webp.write("WEBP", 8, "latin1");
+    webp.write("VP8L", 12, "latin1"); webp.writeUInt32LE(5, 16); webp[20] = 0x2f;
+    webp.writeUInt32LE((99) | (99 << 14), 21);
+
+    const erwErg = await hook.extrahiereDokument({ mime: "image/webp", bytes: webp });
+    expect(erwErg).toMatchObject({ verwendet: false, rueckfall: true, code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR" });
+    expect(erwErg.hinweis).toContain("WebP");
+    expect(ocrAufrufe).toBe(0);
+
+    const spoofWebp = Buffer.concat([webp, Buffer.from("<script>x()</script>", "latin1")]);
+    expect((await hook.extrahiereDokument({ mime: "image/webp", bytes: spoofWebp })).code).toBe("UPLOAD_AKTIV");
+    expect(ocrAufrufe).toBe(0);
+
+    const pngErg = await hook.extrahiereDokument({ mime: "image/png", bytes: SAUBER_PNG });
+    expect(pngErg.verwendet).toBe(true);
+    expect(ocrAufrufe).toBe(1);
+    expect(pngErg.ergebnis.farbhinweise).toMatchObject({
+      verfuegbar: true,
+      vorGraustufenErforderlich: true,
+      anteilBunt: 0,
+      dominierendeFarben: [],
+    });
+    expect(pngErg.ergebnis.bildQualitaet).toEqual({
+      handschriftVerdacht: true,
+      schraeglageVerdacht: true,
+      neigungswinkelGrad: 4.2,
+      randAbschnittVerdacht: false,
+    });
+    // JPEG mit Sidecar-Farbhinweisen: sanitiert nur erlaubte Farben & Grenzen
+    const jpgErg = await hook.extrahiereDokument({ mime: "image/jpeg", bytes: SAUBER_JPEG });
+    expect(jpgErg.verwendet).toBe(true);
+    expect(jpgErg.ergebnis.farbhinweise).toEqual({
+      verfuegbar: true,
+      methode: "sidecar_rgb",
+      vorGraustufenErforderlich: true,
+      anteilBunt: 1,
+      dominierendeFarben: ["rot"],
+      farbbereiche: [{ farbe: "rot", anteil: 0.4, hinweis: "farbmarkierung_pruefen" }],
+    });
+  });
 });

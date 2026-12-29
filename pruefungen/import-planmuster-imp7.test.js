@@ -15,8 +15,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mappe } from "./import-parser-hilfen.mjs";
-import { planhistorieAnalysieren, musterErkennen, MUSTER_GRENZEN, HINWEIS_PLANMUSTER } from "../server/lib/import/planmuster.mjs";
+import { planhistorieAnalysieren, planhistorieAusStruktur, musterErkennen, MUSTER_GRENZEN, HINWEIS_PLANMUSTER } from "../server/lib/import/planmuster.mjs";
 import { zyklusIndex } from "../server/lib/import/schichtmodelle.mjs";
+import { personAbgleichen, analysieren as personenAnalysieren } from "../server/lib/import/personen.mjs";
+import { blaetterErkennen } from "../server/lib/import/schichtvorschau.mjs";
+import { altplanStrukturAusTabelle, mappingSammlungErstellen, mappingBestaetigen } from "../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
 
 const HEUTE = "2026-12-11";
 const T0 = Date.UTC(2026, 0, 5);                                   // Montag
@@ -383,5 +386,78 @@ describe("IMP-7 B: Endpunkt (Schalter, Analyse, Vorschau mit Zeitraum, keine Üb
     expect(eigene.length).toBeGreaterThan(0);
     ohneGeheimes(zeilen, "Protokoll");
     expect(JSON.stringify(eigene)).toMatch(/2 Personen/);
+  });
+});
+
+describe("ALT-04: Personenabgleich (OCR/Konflikt/Doppelname), Zellzustände & Scoped Mappings", () => {
+  it("personAbgleichen & personenAnalysieren: Personalnummer zuerst, OCR O/0 & I/1, Nummernkonflikt, Doppelname (nie automatisch angelegt/zugeordnet)", () => {
+    const bestandP = [
+      { id: "p1", vorname: "Anna", nachname: "Alt", personalnummer: "PN-001" },
+      { id: "p2", vorname: "Anna", nachname: "Alt", personalnummer: "PN-102" },
+      { id: "p3", vorname: "Bernd", nachname: "Blau", personalnummer: "PN-100" },
+    ];
+    expect(personAbgleichen({ personalnummer: "PN-001", nachname: "Falsch", vorname: "Name" }, bestandP)).toEqual({ art: "personalnummer", personId: "p1", sicher: true });
+    expect(personAbgleichen({ personalnummer: "PN-O01", nachname: "Anna", vorname: "Alt" }, bestandP)).toMatchObject({ art: "personalnummer-ocr", sicher: false, personIds: ["p1"] });
+    expect(personAbgleichen({ personalnummer: "PN-I00" }, bestandP)).toMatchObject({ art: "personalnummer-ocr", sicher: false, personIds: ["p3"] });
+    expect(personAbgleichen({ personalnummer: "PN-999", vorname: "Bernd", nachname: "Blau" }, bestandP)).toMatchObject({ art: "personalnummer-konflikt", sicher: false, personIds: ["p3"] });
+    expect(personAbgleichen({ vorname: "Anna", nachname: "Alt" }, bestandP)).toMatchObject({ art: "name-mehrdeutig", sicher: false, personIds: ["p1", "p2"] });
+
+    const ana = personenAnalysieren({
+      mandant: { einheiten: [{ id: "e1", name: "Station" }], personen: bestandP },
+      heute: HEUTE,
+      zeilen: [
+        ["Nachname", "Vorname", "Personalnummer", "Einheit"],
+        ["Neu", "Nina", "PN-O01", "Station"],
+        ["Blau", "Bernd", "PN-999", "Station"],
+        ["Alt", "Anna", "", "Station"],
+      ],
+    });
+    expect(ana.datensaetze[0]).toMatchObject({ dublette: { art: "personalnummer-ocr", personIds: ["p1"] }, erlaubt: ["ueberspringen", "klaeren"], vorgabe: "klaeren" });
+    expect(ana.datensaetze[1]).toMatchObject({ dublette: { art: "name", personId: "p3" }, nummerKonflikt: true, vorgabe: "klaeren" });
+    expect(ana.datensaetze[2]).toMatchObject({ dublette: { art: "name-mehrdeutig", personIds: ["p1", "p2"] }, erlaubt: ["ueberspringen", "klaeren"], vorgabe: "klaeren" });
+  });
+
+  it("planhistorieAnalysieren trennt leer / nicht_sichtbar / nicht_lesbar / abwesenheit, markiert OCR-Verdacht und nutzt nur Scoped Mappings", () => {
+    const mapRes = mappingBestaetigen(mappingSammlungErstellen(), {
+      mandantId: "m1", standortId: "s1", vorlageId: "v1",
+      typ: "kuerzel", rohCode: "XF", ziel: { rolle: "dienstfrei" },
+      legendeHash: "c".repeat(64), bestaetigtVon: "l1", zeitpunkt: "2026-11-01T08:00:00Z",
+    });
+    const mandant = { id: "m1", dienstarten: DA, personen: [person("p1", "PN-001")] };
+    const zeilen = [
+      KOPF,
+      ["PN-O01", iso(0), "F"],
+      ["PN-001", iso(1), ""],
+      ["PN-001", iso(2), "###"],
+      ["PN-001", iso(3), "#REF!"],
+      ["PN-001", iso(4), "krank (DiagnoseX)"],
+      ["PN-001", iso(5), "XF"],
+      ["PN-001", iso(6), "XF"],
+    ];
+    const r = planhistorieAnalysieren({ zeilen, mandant, heute: HEUTE, mappings: mapRes.sammlung, standortId: "s1", vorlageId: "v1", legendeHash: "c".repeat(64) });
+    expect(r.ok).toBe(true);
+    expect(r.ergebnis.zaehler).toMatchObject({ leer: 1, nichtSichtbar: 1, nichtLesbar: 1, abwesenheit: 1, personenOcrVerdacht: 1, tageAusgewertet: 3 });
+    expect(r.ergebnis.abwesenheitHinweis).toBe("Abwesenheit (Art nicht übernommen)");
+    expect(JSON.stringify(r.ergebnis)).not.toContain("DiagnoseX");
+    expect(r.ergebnis.personen.find((p) => p.personId === null)).toMatchObject({ imBetrieb: false, ocrVerdacht: true });
+    /* Anderer Standort nutzt das Mapping NICHT. */
+    const rFremd = planhistorieAnalysieren({ zeilen: [KOPF, ["PN-001", iso(5), "XF"]], mandant, heute: HEUTE, mappings: mapRes.sammlung, standortId: "s2", vorlageId: "v1", legendeHash: "c".repeat(64) });
+    expect(rFremd.ergebnis.zaehler.dienstUnbekannt).toBe(1);
+  });
+
+  it("planhistorieAusStruktur bewahrt Mehrfachschichten & Zellzustände; blaetterErkennen findet versetzte Kopfzeilen", () => {
+    const struktur = altplanStrukturAusTabelle(
+      [["Personalnummer", "04.11.2026", "05.11.2026"], ["PN-001", "F+S", "krank (Testgrund)"]],
+      { dienstarten: DA, personen: MANDANT.personen },
+    );
+    const aus = planhistorieAusStruktur({ struktur, heute: HEUTE });
+    expect(aus).toMatchObject({ ok: true, mehrfachSchichten: 1, tageMitDienst: 1, abwesenheitHinweis: "Abwesenheit (Art nicht übernommen)" });
+    expect(aus.zustaende).toMatchObject({ dienst: 2, abwesenheit: 1 });
+    expect(JSON.stringify(aus)).not.toContain("Testgrund");
+
+    expect(blaetterErkennen([
+      { zeilen: [["Titelzeile"], [""], ["Modell", "Tag", "Dienst"], ["M1", 1, "F"]] },
+      { zeilen: [["Hinweis"], ["Personalnummer", "Modell", "Beginn", "Versatz"], ["PN-001", "M1", "2026-11-01", 0]] },
+    ])).toEqual({ modell: 0, zuordnung: 1 });
   });
 });

@@ -158,7 +158,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
       <LeitstandHinweise sitz={sitz} />
       <AltplanVorschau sitz={sitz} />
       {darfAltplanUpload && altplanUploadStatus && (<>
-        <AltplanUploadPanel initialStatus={altplanUploadStatus} monat={d0.slice(0, 7)}
+        <AltplanUploadPanel initialStatus={altplanUploadStatus} monat={d0.slice(0, 7)} sitz={sitz}
           onZuordnungBestaetigen={bestaetigeAltplanVorschau}
           onVerworfen={verwerfeAltplanVorschau} />
         {altplanVorschauBestaetigt && (

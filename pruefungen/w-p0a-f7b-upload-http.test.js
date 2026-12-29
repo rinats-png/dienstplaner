@@ -586,6 +586,7 @@ describe("Crystal-1.5-Frontend-Komponente AltplanUploadKarte.jsx", () => {
 
   it("aktiviert Upload-Vorbereitung nur bei Server-Status bereit === true", () => {
     const html = renderToStaticMarkup(h(AltplanUploadKarte, {
+      rolle: "leitung",
       initialStatus: {
         aktiviert: true,
         bereit: true,

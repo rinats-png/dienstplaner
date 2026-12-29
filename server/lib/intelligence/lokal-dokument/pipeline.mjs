@@ -31,6 +31,11 @@ import {
 import {
   extrahiereCsvTabelle,
   extrahierePdfText,
+  extrahierePdfSeitenInfo,
+  parsePdfBboxLayout,
+  berechneBboxUeberlappung,
+  dedupliziereRegionen,
+  analysiereBildFarbhinweise,
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
 } from "./tabellen.mjs";
@@ -55,6 +60,11 @@ export {
   erzeugeLokalenMalwarePruefer,
   extrahiereCsvTabelle,
   extrahierePdfText,
+  extrahierePdfSeitenInfo,
+  parsePdfBboxLayout,
+  berechneBboxUeberlappung,
+  dedupliziereRegionen,
+  analysiereBildFarbhinweise,
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
   SIDECAR_KONFIG_ENV,
@@ -144,6 +154,135 @@ function echterTag(s) {
   if (y < 2000 || y > 2999 || mo < 1 || mo > 12 || d < 1) return false;
   const dt = new Date(Date.UTC(y, mo - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+export const ZELLEN_STATUS = Object.freeze({
+  LEER: "leer",
+  DIENSTFREI: "dienstfrei",
+  ABWESENHEIT: "abwesenheit",
+  NICHT_SICHTBAR: "nicht_sichtbar",
+  NICHT_LESBAR: "nicht_lesbar",
+  ZUGEORDNET: "zugeordnet",
+  UNBEKANNTER_CODE: "unbekannter_code",
+});
+
+const DIENSTFREI_MARKER = new Set(["-", "—", "–", "frei", "off", "df", "ruhe", "dienstfrei"]);
+const ABWESENHEIT_MARKER = new Set([
+  "urlaub", "ul", "krank", "au", "kr", "elternzeit", "ez", "mutterschutz",
+  "sonderurlaub", "fortbildung", "abwesend", "abwesenheit",
+]);
+const NICHT_SICHTBAR_MARKER = new Set(["[nicht sichtbar]", "nicht sichtbar", "[abgeschnitten]", "…", "..."]);
+const NICHT_LESBAR_MARKER = new Set(["?", "??", "???", "n/l", "[unleserlich]", "[nicht lesbar]", "nicht lesbar", "█"]);
+const MAX_QUELLREFERENZEN = 2000;
+const MAX_QUELLREFERENZEN_VORSCHAU = 200;
+const MAX_SCHWACHE_REGIONEN = 50;
+const PSM_RETRY_SCHWELLE_DEFAULT = 65;
+const NICHT_LESBAR_KONF_SCHWELLE = 35;
+
+/**
+ * Klassifiziert eine Tabellenzelle strikt getrennt nach:
+ * leer, dienstfrei, abwesenheit, nicht_sichtbar, nicht_lesbar, zugeordnet, unbekannter_code.
+ * Eine explizite Mandanten-Dienstart (`dienstId`) gewinnt immer vor allgemeinen Markern.
+ */
+export function klassifiziereZellenStatus(codeRoh, opt = {}) {
+  const o = istObjekt(opt) ? opt : {};
+  const text = String(codeRoh ?? "").trim();
+  const norm = normText(text);
+  const konf = typeof o.konfidenz === "number" && Number.isFinite(o.konfidenz) ? o.konfidenz : null;
+  if (o.nichtSichtbar === true || NICHT_SICHTBAR_MARKER.has(norm)) {
+    return { status: ZELLEN_STATUS.NICHT_SICHTBAR, zuordnungsgrund: "rand_abgeschnitten", erkannteRolle: "status_hinweis" };
+  }
+  if (!text) {
+    return { status: ZELLEN_STATUS.LEER, zuordnungsgrund: "leere_zelle", erkannteRolle: "leer" };
+  }
+  if (o.dienstId) {
+    if (konf !== null && konf < NICHT_LESBAR_KONF_SCHWELLE) {
+      return { status: ZELLEN_STATUS.NICHT_LESBAR, zuordnungsgrund: "konfidenz_unter_schwelle", erkannteRolle: "status_hinweis" };
+    }
+    return { status: ZELLEN_STATUS.ZUGEORDNET, zuordnungsgrund: "dienstart_exakt", erkannteRolle: "schicht_code" };
+  }
+  if (NICHT_LESBAR_MARKER.has(norm)) {
+    return { status: ZELLEN_STATUS.NICHT_LESBAR, zuordnungsgrund: "unleserlich_marker", erkannteRolle: "status_hinweis" };
+  }
+  if (konf !== null && konf < NICHT_LESBAR_KONF_SCHWELLE) {
+    return { status: ZELLEN_STATUS.NICHT_LESBAR, zuordnungsgrund: "konfidenz_unter_schwelle", erkannteRolle: "status_hinweis" };
+  }
+  if (DIENSTFREI_MARKER.has(norm)) {
+    return { status: ZELLEN_STATUS.DIENSTFREI, zuordnungsgrund: "dienstfrei_marker", erkannteRolle: "status_hinweis" };
+  }
+  if (ABWESENHEIT_MARKER.has(norm)) {
+    return { status: ZELLEN_STATUS.ABWESENHEIT, zuordnungsgrund: "abwesenheit_marker", erkannteRolle: "status_hinweis" };
+  }
+  return { status: ZELLEN_STATUS.UNBEKANNTER_CODE, zuordnungsgrund: "code_unbekannt", erkannteRolle: "schicht_code" };
+}
+
+function pngMasseAusHeader(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 24 || !buf.subarray(0, 8).equals(PNG_SIGNATUR)) return null;
+  if (buf.subarray(12, 16).toString("latin1") !== "IHDR" || buf.readUInt32BE(8) !== 13) return null;
+  const w = buf.readUInt32BE(16);
+  const h = buf.readUInt32BE(20);
+  return w >= 1 && h >= 1 ? { breite: w, hoehe: h } : null;
+}
+
+function tsvWoerterParsen(tsvText, seiteStandard = 1) {
+  const woerter = [];
+  const zeilen = String(tsvText ?? "").replace(/\r\n/g, "\n").split("\n");
+  for (const z of zeilen) {
+    if (!z.trim()) continue;
+    const t = z.split("\t");
+    if (t[0] === "level" || t.length < 12 || Number(t[0]) !== 5) continue;
+    const text = t.slice(11).join("\t").trim();
+    if (!text) continue;
+    const seite = Number.isInteger(Number(t[1])) && Number(t[1]) >= 1 ? Number(t[1]) : seiteStandard;
+    const left = Number(t[6]), top = Number(t[7]), width = Number(t[8]), height = Number(t[9]);
+    const confRoh = Number(t[10]);
+    if (![left, top, width, height].every(Number.isFinite)) continue;
+    if (Math.abs(left) > TSV_MAX_KOORD || Math.abs(top) > TSV_MAX_KOORD) continue;
+    const conf = Number.isFinite(confRoh) && confRoh >= 0 ? Math.min(100, confRoh) : 0;
+    woerter.push({
+      seite,
+      text,
+      bbox: [Math.max(0, left), Math.max(0, top), Math.max(0, width), Math.max(0, height)],
+      conf,
+      quelle: "tesseract",
+    });
+  }
+  return woerter;
+}
+
+function bewerteTsvQualitaet(tsvText) {
+  const woerter = tsvWoerterParsen(tsvText);
+  if (woerter.length === 0) return { anzahl: 0, mittelKonf: 0, score: 0 };
+  const mittelKonf = woerter.reduce((s, w) => s + w.conf, 0) / woerter.length;
+  return { anzahl: woerter.length, mittelKonf, score: mittelKonf * Math.log2(woerter.length + 1) };
+}
+
+function woerterZuTsv(woerter) {
+  const kopf = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
+  const zeilen = [kopf];
+  let topOffset = 0;
+  let aktuelleSeite = null;
+  let maxUnten = 0;
+  const sortiert = [...woerter].sort((a, b) => (a.seite ?? 1) - (b.seite ?? 1) || a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0]);
+  for (let i = 0; i < sortiert.length; i += 1) {
+    const w = sortiert[i];
+    const seite = w.seite ?? 1;
+    if (aktuelleSeite !== null && seite !== aktuelleSeite) {
+      topOffset += maxUnten + TSV_SEITEN_LUECKE_PX;
+      maxUnten = 0;
+    }
+    aktuelleSeite = seite;
+    const x = Math.round(w.bbox[0]);
+    const y = Math.round(w.bbox[1]);
+    const width = Math.max(1, Math.round(w.bbox[2]));
+    const height = Math.max(1, Math.round(w.bbox[3]));
+    if (y + height > maxUnten) maxUnten = y + height;
+    const conf = typeof w.conf === "number" && Number.isFinite(w.conf) ? Math.round(w.conf) : 100;
+    const cleanText = String(w.text ?? "").replace(/[\t\r\n]/g, " ").trim();
+    if (!cleanText) continue;
+    zeilen.push(`5\t${seite}\t1\t1\t1\t${i + 1}\t${x}\t${y + topOffset}\t${width}\t${height}\t${conf}\t${cleanText}`);
+  }
+  return zeilen.join("\n");
 }
 
 function binaerZulaessig(binaer, namenSet) {
@@ -468,6 +607,14 @@ export function erzeugeLokaleOcrEngine(o = {}) {
   const maxBytes = Number.isInteger(cfg.maxAusgabeBytes) && cfg.maxAusgabeBytes >= 1024
     ? Math.min(cfg.maxAusgabeBytes, 16 * 1024 * 1024)
     : 2_097_152;
+  const regionenModus = cfg.regionenModus === true;
+  const sekundaerPsm = cfg.sekundaerPsm !== false;
+  const psmRetrySchwelle = Number.isFinite(cfg.psmRetrySchwelle) && cfg.psmRetrySchwelle >= 0 && cfg.psmRetrySchwelle <= 100
+    ? cfg.psmRetrySchwelle
+    : PSM_RETRY_SCHWELLE_DEFAULT;
+  const bildSeitenOverride = Array.isArray(cfg.bildSeiten)
+    ? new Set(cfg.bildSeiten.filter((n) => Number.isInteger(n) && n >= 1))
+    : null;
 
   return async function extrahiereLokal({ mime, bytes, signal }) {
     if (!ERLAUBTE_MIMES.has(mime) || !(bytes instanceof Uint8Array) || bytes.length < 1) {
@@ -480,10 +627,134 @@ export function erzeugeLokaleOcrEngine(o = {}) {
       if (rest <= 0) throw new LokaleVerarbeitungFehler(LOKAL_CODES.FRIST);
       return rest;
     };
+    const fuehreOcrMitPsmRetry = async (bildBytes, maxOutBytes) => {
+      const psmListe = sekundaerPsm ? ["6", "4", "11"] : ["6"];
+      let bestText = "";
+      let bestScore = -1;
+      let bestPsm = "6";
+      const psmVersuche = [];
+      let gesamtOut = 0;
+      for (const psm of psmListe) {
+        if (psm !== "6" && (restFrist() <= 200 || gesamtOut >= maxOutBytes)) break;
+        const verbleibend = maxOutBytes - gesamtOut;
+        if (verbleibend <= 0) break;
+        const ocrRes = await run(tesseract, ["stdin", "stdout", "-l", "deu", "--psm", psm, "tsv"], {
+          input: bildBytes,
+          fristMs: restFrist(),
+          maxBytes: verbleibend,
+          signal,
+        });
+        if (!istObjekt(ocrRes) || ocrRes.code !== 0) {
+          if (psm === "6") throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+          break;
+        }
+        const txt = Buffer.isBuffer(ocrRes.stdout)
+          ? ocrRes.stdout.toString("utf8")
+          : String(ocrRes.stdout ?? "");
+        gesamtOut += Buffer.byteLength(txt, "utf8");
+        const bew = bewerteTsvQualitaet(txt);
+        psmVersuche.push({ psm, woerter: bew.anzahl, mittlereKonfidenz: Math.round(bew.mittelKonf) });
+        if (bew.score > bestScore) {
+          bestScore = bew.score;
+          bestText = txt;
+          bestPsm = psm;
+        }
+        if (psm === "6" && bew.anzahl > 0 && bew.mittelKonf >= psmRetrySchwelle) break;
+        if (bew.anzahl > 0 && bew.mittelKonf >= 85) break;
+      }
+      return {
+        tsv: bestText,
+        psmVerwendet: bestPsm,
+        psmVersuche,
+        retryAusgefuehrt: psmVersuche.length > 1,
+      };
+    };
+
     restFrist();
     const kopie = Buffer.from(bytes);
 
     if (mime === "application/pdf") {
+      if (regionenModus) {
+        const bboxRes = await run(pdftotext, ["-bbox-layout", "-enc", "UTF-8", "-l", String(seitenMax), "-", "-"], {
+          input: kopie, fristMs: restFrist(), maxBytes, signal,
+        });
+        if (istObjekt(bboxRes) && bboxRes.code === 0) {
+          const parsed = parsePdfBboxLayout(String(bboxRes.stdout ?? ""), { seitenMax });
+          if (parsed.ok) {
+            const pdfInfo = extrahierePdfSeitenInfo(kopie);
+            const alleWoerter = [];
+            const seitenAnalyse = [];
+            const ocrSeiten = [];
+            const textSeiten = [];
+            let deduplizierteRegionen = 0;
+
+            for (const s of parsed.seiten) {
+              const hatBild = bildSeitenOverride
+                ? bildSeitenOverride.has(s.seite)
+                : pdfInfo.hatBildobjekte;
+              const brauchtOcr = !s.hatText || hatBild;
+              if (!brauchtOcr) {
+                alleWoerter.push(...s.woerter);
+                textSeiten.push(s.seite);
+                seitenAnalyse.push({ seite: s.seite, modus: "text", woerter: s.woerter.length, ocrWoerter: 0, duplikateEntfernt: 0 });
+                continue;
+              }
+              const ppmRes = await run(pdftoppm, ["-png", "-r", "200", "-f", String(s.seite), "-l", String(s.seite), "-", "-"], {
+                input: kopie, fristMs: restFrist(), maxBytes: maxBytes * 4, signal, encoding: "buffer",
+              });
+              if (!istObjekt(ppmRes) || ppmRes.code !== 0 || !ppmRes.stdout) {
+                if (s.hatText) {
+                  alleWoerter.push(...s.woerter);
+                  textSeiten.push(s.seite);
+                  seitenAnalyse.push({ seite: s.seite, modus: "text_fallback", woerter: s.woerter.length, ocrWoerter: 0, duplikateEntfernt: 0 });
+                  continue;
+                }
+                throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+              }
+              const ppmBuf = Buffer.isBuffer(ppmRes.stdout)
+                ? ppmRes.stdout
+                : ppmRes.stdout instanceof Uint8Array
+                  ? Buffer.from(ppmRes.stdout)
+                  : Buffer.from(String(ppmRes.stdout), "binary");
+              const seitenPngs = zerlegePngSeiten(ppmBuf, 1, run === standardExecFile);
+              const ocrRun = await fuehreOcrMitPsmRetry(seitenPngs[0], maxBytes);
+              const ocrWoerter = tsvWoerterParsen(ocrRun.tsv, s.seite);
+              const pngMasse = pngMasseAusHeader(seitenPngs[0]);
+              const skalaX = pngMasse && s.breite > 0 ? s.breite / pngMasse.breite : 1;
+              const skalaY = pngMasse && s.hoehe > 0 ? s.hoehe / pngMasse.hoehe : 1;
+              const dedup = s.hatText
+                ? dedupliziereRegionen(s.woerter, ocrWoerter, { skalaX, skalaY })
+                : { woerter: ocrWoerter, primaerAnzahl: 0, ocrBehaltenAnzahl: ocrWoerter.length, duplikateEntfernt: 0 };
+              alleWoerter.push(...dedup.woerter);
+              deduplizierteRegionen += dedup.duplikateEntfernt;
+              ocrSeiten.push(s.seite);
+              if (s.hatText) textSeiten.push(s.seite);
+              seitenAnalyse.push({
+                seite: s.seite,
+                modus: s.hatText ? "gemischt" : "ocr",
+                woerter: dedup.primaerAnzahl,
+                ocrWoerter: dedup.ocrBehaltenAnzahl,
+                duplikateEntfernt: dedup.duplikateEntfernt,
+                psmVerwendet: ocrRun.psmVerwendet,
+              });
+            }
+            const tsv = woerterZuTsv(alleWoerter);
+            const quelle = ocrSeiten.length === 0
+              ? "pdftotext_bbox"
+              : (textSeiten.length > 0 ? "gemischt_pdf" : "tesseract");
+            return {
+              format: "tsv",
+              inhalt: tsv,
+              quelle,
+              seitenAnalyse,
+              deduplizierteRegionen,
+              ocrSeiten,
+              textSeiten,
+            };
+          }
+        }
+      }
+
       const pdfRes = await run(pdftotext, ["-layout", "-enc", "UTF-8", "-l", String(seitenMax), "-", "-"], {
         input: kopie, fristMs: restFrist(), maxBytes, signal,
       });
@@ -539,13 +810,18 @@ export function erzeugeLokaleOcrEngine(o = {}) {
       return { format: "tsv", inhalt: gesamtTsv, quelle: "tesseract" };
     }
 
-    const ocrRes = await run(tesseract, ["stdin", "stdout", "-l", "deu", "--psm", "6", "tsv"], {
-      input: kopie, fristMs: restFrist(), maxBytes, signal,
-    });
-    if (!istObjekt(ocrRes) || ocrRes.code !== 0) {
-      throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
-    }
-    return { format: "tsv", inhalt: String(ocrRes.stdout ?? ""), quelle: "tesseract" };
+    // Farbhinweise zwingend VOR einer Graustufenwandlung durch OCR sichern
+    const farbhinweise = analysiereBildFarbhinweise(kopie);
+    const ocrRun = await fuehreOcrMitPsmRetry(kopie, maxBytes);
+    return {
+      format: "tsv",
+      inhalt: ocrRun.tsv,
+      quelle: "tesseract",
+      farbhinweise,
+      psmVerwendet: ocrRun.psmVerwendet,
+      psmVersuche: ocrRun.psmVersuche,
+      retryAusgefuehrt: ocrRun.retryAusgefuehrt,
+    };
   };
 }
 
@@ -705,7 +981,7 @@ export function erkenneTabellenStruktur(eingabe) {
   const istTsv = rohFormat === "tsv" || /^level\tpage_num\t.*?\tleft\ttop\twidth\theight\tconf\ttext\b/.test(ersteNichtLeer);
 
   if (istTsv) {
-    /** @type {{ left: number, top: number, conf: number, text: string }[]} */
+    /** @type {{ seite: number, left: number, top: number, width: number, height: number, conf: number, text: string }[]} */
     const woerter = [];
     for (const z of zeilenRoh) {
       if (!z.trim()) continue;
@@ -714,14 +990,37 @@ export function erkenneTabellenStruktur(eingabe) {
       if (Number(teile[0]) !== 5) continue;
       const text = teile.slice(11).join("\t").trim();
       if (!text) continue;
+      const seiteRoh = Number(teile[1]);
+      const seite = Number.isInteger(seiteRoh) && seiteRoh >= 1 ? seiteRoh : 1;
       const left = Number(teile[6]), top = Number(teile[7]);
+      const widthRoh = Number(teile[8]), heightRoh = Number(teile[9]);
       const confRoh = Number(teile[10]);
       if (!Number.isFinite(left) || !Number.isFinite(top) || Math.abs(left) > 1_000_000 || Math.abs(top) > 1_000_000) continue;
+      const width = Number.isFinite(widthRoh) && widthRoh >= 0 && widthRoh <= 1_000_000 ? widthRoh : 0;
+      const height = Number.isFinite(heightRoh) && heightRoh >= 0 && heightRoh <= 1_000_000 ? heightRoh : 0;
       const conf = Number.isFinite(confRoh) && confRoh >= 0 ? Math.min(100, confRoh) : 0;
-      woerter.push({ left, top, conf, text });
+      woerter.push({ seite, left, top, width, height, conf, text });
     }
     if (woerter.length === 0) {
-      return { format: "tsv", kopfzeile: [], zeilen: [], spaltenAnzahl: 0, mittlereKonfidenz: 0, zellenKonfidenz: [], gekuerzt: false };
+      return {
+        format: "tsv",
+        kopfzeile: [],
+        zeilen: [],
+        spaltenAnzahl: 0,
+        mittlereKonfidenz: 0,
+        zellenKonfidenz: [],
+        kopfMeta: [],
+        zellenMeta: [],
+        bildQualitaet: {
+          handschriftVerdacht: false,
+          schraeglageVerdacht: false,
+          neigungswinkelGrad: 0,
+          randAbschnittVerdacht: false,
+          schwacheRegionen: [],
+          fehlendeBereicheHinweis: null,
+        },
+        gekuerzt: false,
+      };
     }
     woerter.sort((a, b) => a.top - b.top || a.left - b.left);
     /** @type {{ top: number, items: typeof woerter }[]} */
@@ -747,11 +1046,42 @@ export function erkenneTabellenStruktur(eingabe) {
     }
     const spaltenAnzahl = anker.length;
     const konfSumme = woerter.reduce((s, w) => s + w.conf, 0);
-    const matrix = reihen.map((r) => {
+    const schwacheRegionen = [];
+    const fehlendeBereiche = [];
+    let randAbschnittVerdacht = false;
+    let rechtsRandGekappt = false;
+    let linksRandGekappt = false;
+    const maxRechts = woerter.reduce((m, w) => Math.max(m, w.left + w.width), 0);
+    const maxUnten = woerter.reduce((m, w) => Math.max(m, w.top + w.height), 0);
+
+    for (const w of woerter) {
+      const amLinkenRand = w.left <= 2;
+      const amObenRand = w.top <= 2;
+      const amRechtenRand = maxRechts > 0 && w.left + w.width >= maxRechts - 2;
+      const amUnterenRand = maxUnten > 0 && w.top + w.height >= maxUnten - 2;
+      const textGekappt = w.text.endsWith("…") || w.text.endsWith("...");
+      const winzigBox = (w.width > 0 && w.width <= 3) || (w.height > 0 && w.height <= 3);
+      if (textGekappt || ((amLinkenRand || amObenRand || amRechtenRand || amUnterenRand) && (winzigBox || w.conf < 70))) {
+        randAbschnittVerdacht = true;
+        if (amLinkenRand) linksRandGekappt = true;
+        if (amRechtenRand || textGekappt) rechtsRandGekappt = true;
+      }
+    }
+    // Abgeschnittene Datums-/Kopfzelle am rechten Rand erkennen (z. B. "2027-01-" oder "12.")
+    const kopfTexteVor = reihen[0] ? reihen[0].items.sort((a, b) => a.left - b.left) : [];
+    const letzteKopfWort = kopfTexteVor.length > 0 ? kopfTexteVor[kopfTexteVor.length - 1] : null;
+    if (letzteKopfWort && /^\d{4}-\d{2}-$|^\d{1,2}\.$|^[0-9-]*…$/.test(letzteKopfWort.text)) {
+      randAbschnittVerdacht = true;
+      rechtsRandGekappt = true;
+    }
+
+    const matrix = reihen.map((r, rIdx) => {
       const texte = Array(spaltenAnzahl).fill("");
       const konf = Array(spaltenAnzahl).fill(100);
       const gezaehlt = Array(spaltenAnzahl).fill(0);
       const konfAkk = Array(spaltenAnzahl).fill(0);
+      const boxen = Array(spaltenAnzahl).fill(null);
+      const seiten = Array(spaltenAnzahl).fill(r.items[0] ? r.items[0].seite : 1);
       for (const w of r.items.sort((a, b) => a.left - b.left)) {
         let idx = 0;
         let minDiff = Infinity;
@@ -762,12 +1092,130 @@ export function erkenneTabellenStruktur(eingabe) {
         texte[idx] = texte[idx] ? `${texte[idx]} ${w.text}` : w.text;
         konfAkk[idx] += w.conf;
         gezaehlt[idx] += 1;
+        seiten[idx] = w.seite;
+        const x1 = w.left;
+        const y1 = w.top;
+        const x2 = w.left + w.width;
+        const y2 = w.top + w.height;
+        if (!boxen[idx]) {
+          boxen[idx] = [x1, y1, x2, y2];
+        } else {
+          boxen[idx] = [
+            Math.min(boxen[idx][0], x1),
+            Math.min(boxen[idx][1], y1),
+            Math.max(boxen[idx][2], x2),
+            Math.max(boxen[idx][3], y2),
+          ];
+        }
       }
+      const meta = [];
       for (let i = 0; i < spaltenAnzahl; i += 1) {
         if (gezaehlt[i] > 0) konf[i] = Math.round(konfAkk[i] / gezaehlt[i]);
+        const bbox = boxen[i]
+          ? [
+            Math.round(boxen[i][0] * 100) / 100,
+            Math.round(boxen[i][1] * 100) / 100,
+            Math.max(0, Math.round((boxen[i][2] - boxen[i][0]) * 100) / 100),
+            Math.max(0, Math.round((boxen[i][3] - boxen[i][1]) * 100) / 100),
+          ]
+          : null;
+        const istGekappteRandZelle = rIdx > 0 && gezaehlt[i] === 0
+          && ((rechtsRandGekappt && i === spaltenAnzahl - 1) || (linksRandGekappt && i === 0));
+        const istUnlesbareRandZelle = rIdx > 0 && gezaehlt[i] > 0
+          && konf[i] < 70
+          && ((rechtsRandGekappt && i === spaltenAnzahl - 1) || (linksRandGekappt && i === 0));
+        if (istGekappteRandZelle && fehlendeBereiche.length < MAX_SCHWACHE_REGIONEN) {
+          fehlendeBereiche.push({ seite: seiten[i], zeile: rIdx + 1, spalte: i + 1, grund: "rand_abgeschnitten" });
+        } else if (istUnlesbareRandZelle && fehlendeBereiche.length < MAX_SCHWACHE_REGIONEN) {
+          fehlendeBereiche.push({ seite: seiten[i], zeile: rIdx + 1, spalte: i + 1, grund: "rand_unlesbar" });
+        }
+        meta.push({
+          seite: seiten[i],
+          bbox,
+          konfidenz: konf[i],
+          leer: gezaehlt[i] === 0,
+          ...(istGekappteRandZelle ? { nichtSichtbar: true } : {}),
+          ...(istUnlesbareRandZelle ? { randUnlesbar: true } : {}),
+        });
+        if (gezaehlt[i] > 0 && (konf[i] < 70 || istUnlesbareRandZelle) && schwacheRegionen.length < MAX_SCHWACHE_REGIONEN) {
+          schwacheRegionen.push({
+            seite: seiten[i],
+            zeile: rIdx + 1,
+            spalte: i + 1,
+            bbox,
+            konfidenz: konf[i],
+            grund: istUnlesbareRandZelle
+              ? "rand_unlesbar"
+              : (konf[i] < NICHT_LESBAR_KONF_SCHWELLE ? "nicht_lesbar" : "niedrige_konfidenz"),
+          });
+        }
       }
-      return { texte, konf };
+      return { texte, konf, meta };
     });
+
+    // Datenzeilen prüfen, die am rechten Rand vollständig ohne Treffer abbrechen (stiller Randverlust)
+    if (matrix.length > 1 && spaltenAnzahl >= 3) {
+      let spaltenMitDatenVorLetzter = 0;
+      let letzteSpalteLeer = 0;
+      for (let rIdx = 1; rIdx < matrix.length; rIdx += 1) {
+        const m = matrix[rIdx];
+        if (m.texte[spaltenAnzahl - 1] === "" && m.texte[spaltenAnzahl - 2] !== "") {
+          spaltenMitDatenVorLetzter += 1;
+          letzteSpalteLeer += 1;
+        }
+      }
+      if (!rechtsRandGekappt && letzteSpalteLeer >= 2 && letzteSpalteLeer === matrix.length - 1 && spaltenMitDatenVorLetzter >= 2) {
+        randAbschnittVerdacht = true;
+        for (let rIdx = 1; rIdx < matrix.length; rIdx += 1) {
+          const zMeta = matrix[rIdx].meta[spaltenAnzahl - 1];
+          if (zMeta && zMeta.leer) {
+            zMeta.nichtSichtbar = true;
+            if (fehlendeBereiche.length < MAX_SCHWACHE_REGIONEN) {
+              fehlendeBereiche.push({ seite: zMeta.seite, zeile: rIdx + 1, spalte: spaltenAnzahl, grund: "rand_abgeschnitten" });
+            }
+          }
+        }
+      }
+    }
+
+    // Schräglagen-Schätzung aus Wort-Baselines mehrwörtiger Zeilen
+    const steigungen = [];
+    for (const r of reihen) {
+      if (r.items.length < 2) continue;
+      const sort = [...r.items].sort((a, b) => a.left - b.left);
+      const links = sort[0];
+      const rechts = sort[sort.length - 1];
+      const dx = rechts.left - links.left;
+      if (dx >= 50) {
+        const dy = rechts.top - links.top;
+        steigungen.push(Math.atan2(dy, dx) * (180 / Math.PI));
+      }
+    }
+    const neigungswinkelGrad = steigungen.length > 0
+      ? Math.round((steigungen.reduce((a, b) => a + b, 0) / steigungen.length) * 100) / 100
+      : 0;
+    const schraeglageVerdacht = Math.abs(neigungswinkelGrad) >= 2.5;
+
+    // Handschrift-Indikator: mehrere niedrigkonfidente Wörter + hohe Höhenvarianz
+    const hoehen = woerter.map((w) => w.height).filter((h) => h > 0);
+    const niedrigAnzahl = woerter.filter((w) => w.conf < 55).length;
+    let hoehenCv = 0;
+    if (hoehen.length >= 3) {
+      const schnitt = hoehen.reduce((a, b) => a + b, 0) / hoehen.length;
+      const varianz = hoehen.reduce((a, b) => a + (b - schnitt) ** 2, 0) / hoehen.length;
+      hoehenCv = schnitt > 0 ? Math.sqrt(varianz) / schnitt : 0;
+    }
+    const handschriftVerdacht = niedrigAnzahl >= 2 && (hoehenCv >= 0.35 || (konfSumme / woerter.length) < 55);
+
+    const ursachen = [];
+    if (handschriftVerdacht) ursachen.push("Handschrift-/Schwer-lesbar-Verdacht");
+    if (schraeglageVerdacht) ursachen.push(`Schräglage (~${neigungswinkelGrad}°)`);
+    if (randAbschnittVerdacht) ursachen.push("möglicher Randabschnitt");
+    if (schwacheRegionen.length > 0 && ursachen.length === 0) ursachen.push(`${schwacheRegionen.length} schwach erkannte Region(en)`);
+    const fehlendeBereicheHinweis = ursachen.length > 0
+      ? `Fehlende oder unsichere Bereiche erkannt (${ursachen.join(", ")}). Unleserliche oder abgeschnittene Zellen werden nicht ergänzt und müssen manuell geprüft werden.`
+      : null;
+
     return {
       format: "tsv",
       kopfzeile: matrix[0].texte,
@@ -775,6 +1223,17 @@ export function erkenneTabellenStruktur(eingabe) {
       spaltenAnzahl,
       mittlereKonfidenz: Math.round(konfSumme / woerter.length),
       zellenKonfidenz: matrix.slice(1).map((x) => x.konf),
+      kopfMeta: matrix[0].meta,
+      zellenMeta: matrix.slice(1).map((x) => x.meta),
+      bildQualitaet: {
+        handschriftVerdacht,
+        schraeglageVerdacht,
+        neigungswinkelGrad,
+        randAbschnittVerdacht,
+        schwacheRegionen,
+        fehlendeBereiche,
+        fehlendeBereicheHinweis,
+      },
       gekuerzt: spaltenGekuerzt,
     };
   }
@@ -852,22 +1311,27 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const dienstarten = Array.isArray(mandant && mandant.dienstarten) ? mandant.dienstarten.filter(istObjekt) : [];
 
   /** @type {Map<string, Set<string>>} */
+  const personalnummerIndex = new Map();
+  /** @type {Map<string, Set<string>>} */
   const personenIndex = new Map();
-  const registrierePerson = (schluessel, id) => {
+  const registriereInIndex = (index, schluessel, id) => {
     const k = normText(schluessel);
     if (!k) return;
-    let s = personenIndex.get(k);
-    if (!s) { s = new Set(); personenIndex.set(k, s); }
+    let s = index.get(k);
+    if (!s) { s = new Set(); index.set(k, s); }
     s.add(String(id));
   };
   for (const p of personen) {
     if (p.id === undefined || p.id === null) continue;
     const id = String(p.id);
-    registrierePerson(id, id);
+    if (p.personalnummer !== undefined && p.personalnummer !== null) {
+      registriereInIndex(personalnummerIndex, p.personalnummer, id);
+    }
+    registriereInIndex(personenIndex, id, id);
     if (p.vorname || p.nachname) {
-      registrierePerson(`${p.vorname || ""} ${p.nachname || ""}`, id);
-      registrierePerson(`${p.nachname || ""}, ${p.vorname || ""}`, id);
-      registrierePerson(`${p.nachname || ""} ${p.vorname || ""}`, id);
+      registriereInIndex(personenIndex, `${p.vorname || ""} ${p.nachname || ""}`, id);
+      registriereInIndex(personenIndex, `${p.nachname || ""}, ${p.vorname || ""}`, id);
+      registriereInIndex(personenIndex, `${p.nachname || ""} ${p.vorname || ""}`, id);
     }
   }
 
@@ -885,15 +1349,58 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const kopfzeile = Array.isArray(tabelle && tabelle.kopfzeile) ? tabelle.kopfzeile : [];
   const zeilen = Array.isArray(tabelle && tabelle.zeilen) ? tabelle.zeilen : [];
   const konfZeilen = Array.isArray(tabelle && tabelle.zellenKonfidenz) ? tabelle.zellenKonfidenz : [];
+  const kopfMeta = Array.isArray(tabelle && tabelle.kopfMeta) ? tabelle.kopfMeta : [];
+  const zellenMeta = Array.isArray(tabelle && tabelle.zellenMeta) ? tabelle.zellenMeta : [];
+  const quellFormat = typeof (tabelle && tabelle.format) === "string" ? tabelle.format : "text";
 
   const spaltenDaten = [];
   const ungueltigeDaten = [];
+  const quellreferenzen = [];
+  let quellreferenzenGekuerzt = false;
+  const zellenStatusZaehler = {
+    leer: 0,
+    dienstfrei: 0,
+    abwesenheit: 0,
+    nicht_sichtbar: 0,
+    nicht_lesbar: 0,
+    zugeordnet: 0,
+    unbekannter_code: 0,
+  };
+  const merkeRef = (ref) => {
+    if (quellreferenzen.length < MAX_QUELLREFERENZEN) quellreferenzen.push(ref);
+    else quellreferenzenGekuerzt = true;
+  };
+  if (kopfzeile.length > 0) {
+    const km0 = istObjekt(kopfMeta[0]) ? kopfMeta[0] : null;
+    merkeRef({
+      format: quellFormat,
+      ...(km0 && Number.isInteger(km0.seite) ? { seite: km0.seite } : {}),
+      zeile: 1,
+      spalte: 1,
+      bbox: km0 && Array.isArray(km0.bbox) ? km0.bbox : null,
+      erkannteRolle: "kopf_person",
+      zuordnungsgrund: String(kopfzeile[0] ?? "").trim() ? "spalte_person_kopf" : "leere_zelle",
+      status: String(kopfzeile[0] ?? "").trim() ? ZELLEN_STATUS.ZUGEORDNET : ZELLEN_STATUS.LEER,
+    });
+  }
   for (let c = 1; c < kopfzeile.length; c += 1) {
     const iso = spaltenDatumAufloesen(kopfzeile[c], monat);
     spaltenDaten.push({ spalte: c, roh: kopfzeile[c], datum: iso });
-    if (!iso && String(kopfzeile[c] ?? "").trim()) {
-      ungueltigeDaten.push(String(kopfzeile[c]).trim());
+    const roh = String(kopfzeile[c] ?? "").trim();
+    if (!iso && roh) {
+      ungueltigeDaten.push(roh);
     }
+    const km = istObjekt(kopfMeta[c]) ? kopfMeta[c] : null;
+    merkeRef({
+      format: quellFormat,
+      ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+      zeile: 1,
+      spalte: c + 1,
+      bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+      erkannteRolle: "kopf_datum",
+      zuordnungsgrund: !roh ? "leere_zelle" : (iso ? "datum_gueltig" : "datum_ungueltig"),
+      status: !roh ? ZELLEN_STATUS.LEER : (iso ? ZELLEN_STATUS.ZUGEORDNET : ZELLEN_STATUS.UNBEKANNTER_CODE),
+    });
   }
 
   const zuordnungen = [];
@@ -904,27 +1411,99 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   for (let r = 0; r < zeilen.length; r += 1) {
     const zeile = zeilen[r];
     if (!Array.isArray(zeile) || !zeile.length) continue;
+    const metaReihe = Array.isArray(zellenMeta[r]) ? zellenMeta[r] : [];
     const pRoh = String(zeile[0] ?? "").trim();
-    if (!pRoh) continue;
-    const treffer = personenIndex.get(normText(pRoh));
+    const pm0 = istObjekt(metaReihe[0]) ? metaReihe[0] : null;
+    if (!pRoh) {
+      merkeRef({
+        format: quellFormat,
+        ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
+        zeile: r + 2,
+        spalte: 1,
+        bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
+        erkannteRolle: "person",
+        zuordnungsgrund: "leere_zelle",
+        status: ZELLEN_STATUS.LEER,
+      });
+      continue;
+    }
+    const pNorm = normText(pRoh);
+    const pnrTreffer = personalnummerIndex.get(pNorm);
+    const treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(pNorm);
+    const viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
     if (!treffer || treffer.size === 0) {
       unbekanntePersonen.push(pRoh);
+      merkeRef({
+        format: quellFormat,
+        ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
+        zeile: r + 2,
+        spalte: 1,
+        bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
+        erkannteRolle: "person",
+        zuordnungsgrund: "person_unbekannt",
+        status: ZELLEN_STATUS.UNBEKANNTER_CODE,
+      });
       continue;
     }
     if (treffer.size > 1) {
       mehrdeutigePersonen.push(pRoh);
+      merkeRef({
+        format: quellFormat,
+        ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
+        zeile: r + 2,
+        spalte: 1,
+        bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
+        erkannteRolle: "person",
+        zuordnungsgrund: "person_mehrdeutig",
+        status: ZELLEN_STATUS.UNBEKANNTER_CODE,
+      });
       continue;
     }
     const personId = [...treffer][0];
+    merkeRef({
+      format: quellFormat,
+      ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
+      zeile: r + 2,
+      spalte: 1,
+      bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
+      erkannteRolle: "person",
+      zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : "person_eindeutig",
+      status: ZELLEN_STATUS.ZUGEORDNET,
+    });
     for (const sp of spaltenDaten) {
       if (!sp.datum) continue;
       const codeRoh = String(zeile[sp.spalte] ?? "").trim();
-      if (!codeRoh || codeRoh === "-" || codeRoh === "—") continue;
-      const dienstId = dienstIndex.get(normText(codeRoh)) || null;
+      const dienstId = codeRoh ? (dienstIndex.get(normText(codeRoh)) || null) : null;
       const konfRoh = Array.isArray(konfZeilen[r]) ? konfZeilen[r][sp.spalte] : undefined;
       const konf = konfRoh === undefined
         ? 100
         : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
+      const zm = istObjekt(metaReihe[sp.spalte]) ? metaReihe[sp.spalte] : null;
+      const nichtSichtbar = Boolean(zm && zm.nichtSichtbar === true);
+      const randUnlesbar = Boolean(zm && zm.randUnlesbar === true);
+      const klass = randUnlesbar
+        ? { status: ZELLEN_STATUS.NICHT_LESBAR, zuordnungsgrund: "rand_unlesbar", erkannteRolle: "status_hinweis" }
+        : klassifiziereZellenStatus(codeRoh, { dienstId, konfidenz: konf, nichtSichtbar });
+      zellenStatusZaehler[klass.status] += 1;
+      const bbox = zm && Array.isArray(zm.bbox) ? zm.bbox : null;
+      const seite = zm && Number.isInteger(zm.seite) ? zm.seite : null;
+      merkeRef({
+        format: quellFormat,
+        ...(seite !== null ? { seite } : {}),
+        zeile: r + 2,
+        spalte: sp.spalte + 1,
+        bbox,
+        erkannteRolle: klass.erkannteRolle,
+        zuordnungsgrund: klass.zuordnungsgrund,
+        status: klass.status,
+      });
+
+      if (klass.status === ZELLEN_STATUS.LEER || klass.status === ZELLEN_STATUS.DIENSTFREI) continue;
+      if (klass.status === ZELLEN_STATUS.ABWESENHEIT
+        || klass.status === ZELLEN_STATUS.NICHT_SICHTBAR
+        || (klass.status === ZELLEN_STATUS.NICHT_LESBAR && !dienstId)) {
+        continue;
+      }
       if (!dienstId) unbekannteDienste.push({ personId, datum: sp.datum, quellCode: codeRoh });
       zuordnungen.push({
         personId,
@@ -932,7 +1511,18 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         dienstId,
         quellCode: codeRoh,
         konfidenz: konf,
-        pruefungErforderlich: !dienstId || konf < schwelle,
+        status: klass.status,
+        quellreferenz: {
+          format: quellFormat,
+          ...(seite !== null ? { seite } : {}),
+          zeile: r + 2,
+          spalte: sp.spalte + 1,
+          bbox,
+          erkannteRolle: klass.erkannteRolle,
+          zuordnungsgrund: klass.zuordnungsgrund,
+          status: klass.status,
+        },
+        pruefungErforderlich: !dienstId || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
       });
     }
   }
@@ -945,6 +1535,9 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     mehrdeutigePersonen,
     unbekannteDienste,
     ungueltigeDaten,
+    quellreferenzen,
+    quellreferenzenGekuerzt,
+    zellenStatusZaehler,
   };
   return { ...entwurf, vorschauHash: entwurfHashBerechnen(entwurf) };
 }
@@ -1003,6 +1596,19 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
   }
   for (const tag of (Array.isArray(entwurf.spalten) ? entwurf.spalten : [])) {
     if (!besetztJeTag.has(tag)) warnungen.push(`TAG_OHNE_BESETZUNG:${tag}`);
+  }
+  const zaehler = istObjekt(entwurf.zellenStatusZaehler) ? entwurf.zellenStatusZaehler : null;
+  if (zaehler) {
+    const nichtSichtbarN = Number.isInteger(zaehler.nicht_sichtbar) ? zaehler.nicht_sichtbar : 0;
+    const nichtLesbarN = Number.isInteger(zaehler.nicht_lesbar) ? zaehler.nicht_lesbar : 0;
+    if (nichtSichtbarN > 0) {
+      unsichereZellen += nichtSichtbarN;
+      warnungen.push(`NICHT_SICHTBARE_ZELLEN:${nichtSichtbarN}`);
+    }
+    if (nichtLesbarN > 0) {
+      unsichereZellen += nichtLesbarN;
+      warnungen.push(`NICHT_LESBARE_ZELLEN:${nichtLesbarN}`);
+    }
   }
   return {
     plausibel: fehler.length === 0,
@@ -1312,6 +1918,12 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     && typeof ocrInhalt === "string"
     && !ocrInhalt.includes("\0")
     && ocrInhalt.trim().length > 0;
+  let farbhinweise = istObjekt(erg.farbhinweise) ? erg.farbhinweise : null;
+  if (!farbhinweise && ocrGueltig && istObjekt(eigen(ocrErgebnis, "farbhinweise"))) {
+    farbhinweise = eigen(ocrErgebnis, "farbhinweise");
+  } else if (ocrGueltig && istObjekt(eigen(ocrErgebnis, "farbhinweise")) && (!farbhinweise || !farbhinweise.verfuegbar)) {
+    farbhinweise = eigen(ocrErgebnis, "farbhinweise");
+  }
 
   if (extr.art === "tabelle") {
     tabelle = erg;
@@ -1322,7 +1934,9 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig" && ocrGueltig) {
       rohtext = ocrInhalt;
       tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt });
-      quelle = "ocr_sidecar";
+      quelle = eigen(ocrErgebnis, "quelle") === "gemischt_pdf"
+        ? "gemischt_pdf"
+        : (eigen(ocrErgebnis, "quelle") === "pdftotext_bbox" ? "pdftotext_bbox" : "ocr_sidecar");
       format = ocrFormat;
       for (let i = hinweise.length - 1; i >= 0; i -= 1) {
         if (hinweise[i].includes("Poppler-/Tesseract")) hinweise.splice(i, 1);
@@ -1343,6 +1957,12 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
         : "Bild lokal strukturgeprüft und über den isolierten OCR-Sidecar ausgewertet.",
     );
   }
+  const bildQualitaet = (tabelle && istObjekt(tabelle.bildQualitaet))
+    ? tabelle.bildQualitaet
+    : (ocrGueltig && istObjekt(eigen(ocrErgebnis, "bildQualitaet")) ? eigen(ocrErgebnis, "bildQualitaet") : null);
+  if (bildQualitaet && typeof bildQualitaet.fehlendeBereicheHinweis === "string" && bildQualitaet.fehlendeBereicheHinweis) {
+    hinweise.push(bildQualitaet.fehlendeBereicheHinweis);
+  }
 
   const hatTabelle = !!tabelle && Array.isArray(tabelle.kopfzeile) && tabelle.kopfzeile.length > 0;
   const entwurf = hatTabelle
@@ -1355,6 +1975,17 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
       mehrdeutigePersonen: [],
       unbekannteDienste: [],
       ungueltigeDaten: [],
+      quellreferenzen: [],
+      quellreferenzenGekuerzt: false,
+      zellenStatusZaehler: {
+        leer: 0,
+        dienstfrei: 0,
+        abwesenheit: 0,
+        nicht_sichtbar: 0,
+        nicht_lesbar: 0,
+        zugeordnet: 0,
+        unbekannter_code: 0,
+      },
       vorschauHash: entwurfHashBerechnen({
         monat: monatNorm,
         zuordnungen: [],
@@ -1371,7 +2002,7 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     ...entwurf.mehrdeutigePersonen,
   ];
   const schwaerzung = schwaerzeTabellenVorschau(tabelle, mandant, { rohtext, klarnamen: alleKlarnamen });
-  const eingabeUngueltig = extr.art === "unbekannt" || erg.quelle === "pdf_ungueltig";
+  const eingabeUngueltig = extr.art === "unbekannt" || extr.art === "bild_nicht_dekodierbar" || erg.quelle === "pdf_ungueltig";
   const plausRoh = eingabeUngueltig
     ? null
     : pruefeAltplanPlausibilitaet(entwurf, mandant);
@@ -1422,8 +2053,12 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     spaltenAnzahl: tabelle && Number.isInteger(tabelle.spaltenAnzahl) ? tabelle.spaltenAnzahl : 0,
     zeilenAnzahl: tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen.length : 0,
     hatTextlayer: extr.art === "text" ? erg.hatTextlayer === true : null,
+    hatBildobjekte: extr.art === "text" ? erg.hatBildobjekte === true : null,
+    istGemischtesPdf: extr.art === "text" ? erg.istGemischtesPdf === true : null,
     metadatenBereinigt: extr.art === "bild" ? erg.metadatenBereinigt === true : null,
     entfernteMetadaten: extr.art === "bild" && erg.entfernteMetadaten ? erg.entfernteMetadaten : null,
+    farbhinweise,
+    bildQualitaet,
     vorschauHash: entwurf.vorschauHash,
     zuordnungenAnzahl: entwurf.zuordnungen.length,
     zuordnungenVorschau: Object.freeze(
@@ -1431,10 +2066,18 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
         personId: z.personId,
         datum: z.datum,
         dienstId: z.dienstId,
+        status: z.status,
+        ...(z.quellreferenz ? { quellreferenz: Object.freeze(z.quellreferenz) } : {}),
         pruefungErforderlich: z.pruefungErforderlich === true,
         konfidenz: z.konfidenz,
       })),
     ),
+    quellreferenzen: Object.freeze(
+      entwurf.quellreferenzen.slice(0, MAX_QUELLREFERENZEN_VORSCHAU).map((r) => Object.freeze(r)),
+    ),
+    quellreferenzenAnzahl: entwurf.quellreferenzen.length,
+    quellreferenzenGekuerzt: Boolean(entwurf.quellreferenzenGekuerzt || entwurf.quellreferenzen.length > MAX_QUELLREFERENZEN_VORSCHAU),
+    zellenStatusZaehler: Object.freeze({ ...entwurf.zellenStatusZaehler }),
     spalten: Object.freeze([...entwurf.spalten]),
     unbekanntePersonenAnzahl: entwurf.unbekanntePersonen.length,
     mehrdeutigePersonenAnzahl: entwurf.mehrdeutigePersonen.length,
