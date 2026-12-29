@@ -272,7 +272,7 @@ describe("B10 W-AUD-03 Fixes", () => {
 
   it("19.01 assistent: clamps max, wraps planeMonat in try/catch, awaits uebernehmeVorschlag ack", async () => {
     const q = lies("src/ansichten/assistent.jsx");
-    expect(q).toContain("planeMonat(m, ym, { maxProPerson: max })");
+    expect(q).toContain("planeMonat(m, ym, { maxProPerson: max, abTag: heute() })");
     expect(q).toMatch(/try \{[\s\S]*berechneVorschlag\(m, ym, begrenzt\)[\s\S]*\} catch \(err\)/);
     expect(q).toContain("const r = await akt.uebernehmeVorschlag(ergebnis);");
     expect(q).toContain("Math.min(MAX_MAX, Math.max(MAX_MIN, Math.round(n)))");

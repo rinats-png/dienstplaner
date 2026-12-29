@@ -18,7 +18,7 @@ const clampMax = (wert) => {
   if (!Number.isFinite(n) || wert === "") return 3;
   return Math.min(MAX_MAX, Math.max(MAX_MIN, Math.round(n)));
 };
-const berechneVorschlag = (m, ym, max) => planeMonat(m, ym, { maxProPerson: max });
+const berechneVorschlag = (m, ym, max) => planeMonat(m, ym, { maxProPerson: max, abTag: heute() });
 
 /* ========================== PLANUNGSASSISTENT ============================ */
 export function Assistent({ sitz, ym, akt, onClose, gehZu = null }) {
