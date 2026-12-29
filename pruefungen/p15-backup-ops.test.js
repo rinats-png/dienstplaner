@@ -163,7 +163,8 @@ describe("P15 (ID 83/84): Compose-, Härtungs- und Doku-Invarianten", () => {
     expect(rel.produktionsStandHinweis).toContain("E-Mail- und Push-Test");
 
     const handbuch = lies("docs/BETRIEBSHANDBUCH.md");
-    expect(handbuch).toContain("CENTRIC_AUSFALLKETTE_AN=true");
+    expect(handbuch).toContain("CENTRIC_AUSFALLKETTE_AN=false");
+    expect(handbuch).not.toContain("CENTRIC_AUSFALLKETTE_AN=true");
     expect(handbuch).toContain("freigabeRef");
   });
 });
