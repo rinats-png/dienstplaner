@@ -1,6 +1,6 @@
 # Backup-Aufbewahrung und Löschzusage: Entscheidungsvorlage
 
-**Status: ENTSCHEIDUNGSVORLAGE für den Betreiber, Stand 2026-11-07.** Keine Rechtsberatung, kein Kanzleigutachten. Sie beschreibt, was die Technik heute nach Repository-Stand tut, wo das mit einer früheren Zusage nicht zusammenpasst und welche Wege es gibt. Entscheiden tut der Betreiber; rechtliche Wirksamkeit der Formulierungen ist mit Kanzlei oder Datenschutzbeauftragten zu klären (oder, nach Entscheidung vom 2026-11-07, vorläufig als Restrisiko zu tragen, siehe `docs/FREIGABEPAKET-BETREIBER.md` F.8).
+**Status: ENTSCHEIDUNGSVORLAGE für den Betreiber, Stand 2026-11-07.** Keine Rechtsberatung, kein Kanzleigutachten. Sie beschreibt, was die Technik heute nach Repository-Stand tut, wo das mit einer früheren Zusage nicht zusammenpasst und welche Wege es gibt. Entscheiden tut der Betreiber; rechtliche Wirksamkeit der Formulierungen ist mit Kanzlei oder Datenschutzbeauftragten zu klären (oder, nach Entscheidung vom 2026-11-07, vorläufig als Restrisiko zu tragen, siehe `docs/FREIGABEPAKET-BETREIBER.md` F.8). **Aktualisierung 2026-12-28:** Interne Betreiberprüfung in eigener Verantwortung (dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €**; keine Kanzlei-/DSB-Beauftragung als Release-Blocker, gesetzliche Pflichten unberührt).
 
 **Vorgabe des Betreibers (2026-11-07):** Die Aufbewahrungstechnik bleibt **unverändert**. Diese Vorlage ändert weder Skripte noch Werte noch Texte; sie bereitet nur die Entscheidung über die **Aussage** vor.
 
@@ -42,7 +42,7 @@ Der **Entwurf** in `legal/compliance-v1` ist darum neutral: Die Zusage „Sicher
 **Inhalt.** Technik bleibt unverändert. Die Verträge sagen ehrlich: Löschung im Produktivbestand binnen einer genannten Frist; **Sicherungskopien werden nach ihrem Lebenszyklus gelöscht, bei der Sicherung außer Haus bis zu 12 Monate nach der Erstellung**; Daten, die nach Vertragsende noch in Sicherungen liegen, werden **nicht** aktiv genutzt und bei einer Wiederherstellung unverzüglich erneut gelöscht (Wiederanwendung des Löschauftrags).
 - **Vorteile.** Sofort umsetzbar, keine Technikänderung, ehrlich und prüfbar; deckt sich mit der verbreiteten Praxis, Backups nach festem Plan zu rotieren (die rechtliche Einordnung ist nicht geprüft).
 - **Nachteile.** Längere Frist als die frühere Zusage; Kunden mit strengen Löschwünschen können widersprechen. Die „erneute Löschung nach Wiederherstellung“ ist nur belastbar, wenn ein Weg dafür belegt ist (siehe Option C). Bis dahin als Pflicht in Betriebsanleitung und Vertrag benennen, nicht als technisch erzwungen.
-- **Aufwand.** Textänderung in AVV, AGB, Datenschutzerklärung, Löschkonzept und TOM (kleiner Aufwand, Agent); Prüfung durch Kanzlei oder DSB bleibt offen (kostenpflichtig, nach Entscheidung vom 2026-11-07 vorläufig nicht beauftragt, Restrisiko beim Betreiber).
+- **Aufwand.** Textänderung in AVV, AGB, Datenschutzerklärung, Löschkonzept und TOM (kleiner Aufwand, Agent); Prüfung durch Kanzlei oder DSB nach Aktualisierung vom 2026-12-28: interne Betreiberprüfung in eigener Verantwortung (dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €**; keine Kanzlei-/DSB-Beauftragung als Release-Blocker, gesetzliche Pflichten unberührt).
 
 ### Option B: Retention auf eine kürzere Staffel ändern (Technikänderung, Betreiberentscheid)
 
