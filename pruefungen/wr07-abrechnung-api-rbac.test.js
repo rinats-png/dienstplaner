@@ -697,4 +697,213 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
     expect(r500.status).toBe(500);
     expect(await r500.text()).not.toContain("internes-geheimnis-leakt-nie");
   });
+
+  it("isoliert geteilte QA-Räume fail-closed auf /export, /uebersicht, /mahnwesen, /rechnungen?pruefeSiegel=1 und härtet URL/sitzungBeenden/Audit", async () => {
+    const mkBetrieb = (id) => ({
+      id,
+      name: `Betrieb ${id}`,
+      einheiten: [{ id: "e1" }],
+      dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+      personen: [{ id: "p1", vorname: "Test", nachname: "Person", rolle: "leitung", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }],
+      abweichungen: {},
+      abwesenheiten: [],
+      nachrichten: [],
+      notrufe: [],
+      anfragen: [],
+      einstellungen: {},
+    });
+    await B.bestandSchreiben(store, "qa-p1-1", { version: 9, mandanten: [mkBetrieb("m-p1-shared"), mkBetrieb("m-p1-solo")] }, { durch: "Test" });
+    await B.bestandSchreiben(store, "qa-p1-2", { version: 9, mandanten: [mkBetrieb("m-p1-shared")] }, { durch: "Test" });
+
+    // Rechnungen (einmal solo, einmal shared) erzeugen — vorherigen Buchhaltungszustand sichern
+    const zustandKey = "abrechnung:buchhaltung:zustand";
+    const vertraegeKey = "abrechnung:vertraege:zustand";
+    const altZustand = await store.get(zustandKey, { type: "json" });
+    const altVertraege = await store.get(vertraegeKey, { type: "json" });
+    const vorherQa = process.env.CENTRIC_QA_MODUS;
+
+    try {
+      const rSolo = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen", {
+        methode: "POST",
+        body: {
+          modus: "test",
+          art: "einmalig",
+          mandantId: "m-p1-solo",
+          vertragId: "vt-p1-solo",
+          abrechnungsMonat: "2026-12",
+          ausstellungsDatum: "2026-12-20",
+          ustSatz: 19,
+          betreiber: { firma: "CENTRIC Test", anschrift: "Musterstr. 1, 10115 Berlin" },
+          positionen: [{ text: "Solo-Paket", mengeZahl: 1, einzelCent: 10000 }],
+        },
+      }), basisDeps().deps);
+      expect(rSolo.status).toBe(201);
+      const nrSolo = (await rSolo.json()).daten.rechnung.nummer;
+
+      const rShared = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen", {
+        methode: "POST",
+        body: {
+          modus: "test",
+          art: "einmalig",
+          mandantId: "m-p1-shared",
+          vertragId: "vt-p1-shared",
+          abrechnungsMonat: "2026-12",
+          ausstellungsDatum: "2026-12-20",
+          ustSatz: 19,
+          betreiber: { firma: "CENTRIC Test", anschrift: "Musterstr. 1, 10115 Berlin" },
+          positionen: [{ text: "Shared-Geheim-Paket", mengeZahl: 1, einzelCent: 77700 }],
+        },
+      }), basisDeps().deps);
+      expect(rShared.status).toBe(201);
+      const nrShared = (await rShared.json()).daten.rechnung.nummer;
+
+      // Echte (nicht-Test) Rechnungen fuer Export/KPI/Mahnwesen-Aggregatpruefung + Testrechnungen fuer ?pruefeSiegel=1 einspeisen
+      const zustandJetzt = await store.get(zustandKey, { type: "json" });
+      await store.setJSON(zustandKey, {
+        ...zustandJetzt,
+        rechnungen: [
+          ...zustandJetzt.rechnungen,
+          {
+            id: "RE-P1-SOLO-001",
+            rechnungsNummer: "RE-P1-SOLO-001",
+            mandantId: "m-p1-solo",
+            ausgestelltAm: "2026-12-01",
+            faelligAm: "2026-12-15",
+            nettoCent: 10000,
+            bruttoCent: 11900,
+            waehrung: "EUR",
+            istEntwurf: false,
+            istTestrechnung: false,
+          },
+          {
+            id: "RE-P1-SHARED-001",
+            rechnungsNummer: "RE-P1-SHARED-001",
+            mandantId: "m-p1-shared",
+            ausgestelltAm: "2026-12-01",
+            faelligAm: "2026-12-15",
+            nettoCent: 77700,
+            bruttoCent: 92463,
+            waehrung: "EUR",
+            istEntwurf: false,
+            istTestrechnung: false,
+          },
+        ],
+        ereignisIds: [...(zustandJetzt.ereignisIds || []), "evt-fremd-qa-p1-2"],
+      });
+      await store.setJSON(vertraegeKey, [
+        { vertragsId: "vt-p1-solo", mandantId: "m-p1-solo", raum: "qa-p1-1", status: "aktiv", monatspreisNettoCent: 10000 },
+        { vertragsId: "vt-p1-shared-noraum", mandantId: "m-p1-shared", status: "aktiv", monatspreisNettoCent: 77700 },
+      ]);
+
+      process.env.CENTRIC_QA_MODUS = "1";
+      const qaDeps = basisDeps({
+        sitzung: { rolle: "betreiber", konto: "k-qa-p1", zweifaktor: true, bestand: "qa-p1-1" },
+      }).deps;
+
+      // 1) /export: darf nur solo (RE-P1-SOLO-001 / 11900) enthalten, niemals RE-P1-SHARED-001 / 92463 / ereignisId
+      const rExport = await abrechnungBehandeln(
+        baueReq("/api/abrechnung/export?art=offene_posten&format=csv&zeitraumVon=2026-12-01&zeitraumBis=2026-12-31"),
+        qaDeps,
+      );
+      expect(rExport.status).toBe(200);
+      const expText = (await rExport.json()).daten.inhalt;
+      expect(expText).toContain("RE-P1-SOLO-001");
+      expect(expText).toContain("11900");
+      expect(expText).not.toContain("RE-P1-SHARED-001");
+      expect(expText).not.toContain("92463");
+      expect(expText).not.toContain("77700");
+      expect(expText).not.toContain("evt-fremd-qa-p1-2");
+
+      // 2) /uebersicht (KPI): darf nur solo zaehlen (10000 MRR, 11900 offen), nicht shared (77700 / 92463)
+      const rKpi = await abrechnungBehandeln(
+        baueReq("/api/abrechnung/uebersicht?zeitraumVon=2026-12-01&zeitraumBis=2026-12-31"),
+        qaDeps,
+      );
+      expect(rKpi.status).toBe(200);
+      const jKpi = await rKpi.json();
+      expect(jKpi.daten.vertragsprognose.mrrCent).toBe(10000);
+      expect(jKpi.daten.forderungen.offenCent).toBe(11900);
+
+      // 3) /mahnwesen: darf nur solo enthalten, nicht shared
+      const rMahn = await abrechnungBehandeln(
+        baueReq("/api/abrechnung/mahnwesen?stichtag=2026-12-31"),
+        qaDeps,
+      );
+      expect(rMahn.status).toBe(200);
+      const jMahn = await rMahn.json();
+      const mahnIds = jMahn.daten.rechnungenAuswahl.map((x) => x.id);
+      expect(mahnIds).toContain("RE-P1-SOLO-001");
+      expect(mahnIds).toContain(nrSolo);
+      expect(mahnIds).not.toContain("RE-P1-SHARED-001");
+      expect(mahnIds).not.toContain(nrShared);
+      expect(jMahn.daten.summeOffenCent).toBe(11900 + 11900);
+      expect(jMahn.daten.summeUeberfaelligCent).toBe(11900);
+      expect(jMahn.daten.posten.map((p) => p.rechnungsNummer)).toContain("RE-P1-SOLO-001");
+      expect(jMahn.daten.posten.map((p) => p.rechnungsNummer)).not.toContain("RE-P1-SHARED-001");
+
+      // 4) /rechnungen?pruefeSiegel=1: solo erlaubt, raumloses shared ausgefiltert (nur nrSolo geprueft, RE-P1-SOLO-001 nicht im Einzelstore)
+      const rSiegel = await abrechnungBehandeln(
+        baueReq("/api/abrechnung/rechnungen?pruefeSiegel=1"),
+        qaDeps,
+      );
+      expect(rSiegel.status).toBe(200);
+      const jSiegel = await rSiegel.json();
+      const siegelIds = jSiegel.daten.eintraege.map((x) => x.id);
+      expect(siegelIds).toContain(nrSolo);
+      expect(siegelIds).not.toContain(nrShared);
+      expect(siegelIds).not.toContain("RE-P1-SHARED-001");
+      expect(jSiegel.daten.siegelPruefung.gueltig).toBe(1);
+
+      // 5) ?nummer= auf geteiltem Mandanten -> 403 vor globalem Leak
+      const rSharedEinzel = await abrechnungBehandeln(
+        baueReq(`/api/abrechnung/rechnungen?nummer=${encodeURIComponent(nrShared)}`),
+        qaDeps,
+      );
+      expect(rSharedEinzel.status).toBe(403);
+
+      // 6) P2: malformed URL -> 400 URL_UNGUELTIG
+      const h = erzeugeAbrechnungHandler(basisDeps().deps);
+      const rBadUrl = await h({ url: "http://[::1", method: "GET", headers: new Headers() });
+      expect(rBadUrl.status).toBe(400);
+      expect((await rBadUrl.json()).code).toBe("URL_UNGUELTIG");
+
+      // 7) P2: sitzungBeendenFn Fehler -> 503 NICHT_VERFUEGBAR
+      const hBeendenErr = erzeugeAbrechnungHandler(basisDeps({
+        sitzung: { rolle: "betreiber", konto: "k-b", zweifaktor: false },
+        deps: { sitzungBeendenFn: async () => { throw new Error("store-down"); } },
+      }).deps);
+      const r503 = await hBeendenErr(baueReq("/api/abrechnung/uebersicht"));
+      expect(r503.status).toBe(503);
+      expect((await r503.json()).code).toBe("NICHT_VERFUEGBAR");
+
+      // 8) P2: Audit-Fehler auf Mutation wird strukturiert geloggt (nie still verschluckt)
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const hAuditErr = erzeugeAbrechnungHandler(basisDeps({
+          deps: {
+            protokollFn: async () => { throw new Error("audit-disk-full"); },
+            vertragFn: async () => ({ ok: true, status: 201, daten: { id: "vt-audit-1" } }),
+          },
+        }).deps);
+        const rMut = await hAuditErr(baueReq("/api/abrechnung/vertraege", {
+          methode: "POST",
+          body: { aktion: "anlegen" },
+        }));
+        expect(rMut.status).toBe(201);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        const logLine = String(errSpy.mock.calls[0][0]);
+        expect(logLine).toContain("abrechnung_audit_fehler");
+        expect(logLine).not.toContain("audit-disk-full");
+      } finally {
+        errSpy.mockRestore();
+      }
+    } finally {
+      if (vorherQa === undefined) delete process.env.CENTRIC_QA_MODUS;
+      else process.env.CENTRIC_QA_MODUS = vorherQa;
+      if (altZustand === null || altZustand === undefined) await store.delete?.(zustandKey);
+      else await store.setJSON(zustandKey, altZustand);
+      if (altVertraege === null || altVertraege === undefined) await store.delete?.(vertraegeKey);
+      else await store.setJSON(vertraegeKey, altVertraege);
+    }
+  });
 });

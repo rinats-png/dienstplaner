@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -389,9 +389,9 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
     const tor = await sitzungsRaumTor(store(), s);
     if (tor) return tor;
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
-      || s.intelligence === true || s.platzhalter === true) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      || s.intelligence === true || s.platzhalter === true || s.support === true) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolle = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolle)) {

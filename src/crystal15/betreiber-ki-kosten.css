@@ -25,6 +25,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--v4-abstand-1);
+  flex: 0 0 auto;
   padding: var(--v4-abstand-1) var(--v4-abstand-2);
   border-radius: var(--v4-r-pille);
   border: 1px solid var(--v4-line);
@@ -35,8 +36,7 @@
   line-height: 1.35;
   white-space: nowrap;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
 }
 
 /* Glas-Karte (Crystal 1.5 mit opakem Rückfall) */
@@ -398,11 +398,23 @@
 }
 
 .c15-kik-tabelle--breit {
-  min-width: 2100px;
+  min-width: 2280px;
 }
 
 .c15-kik-tabelle--datenwahrheit {
-  min-width: 980px;
+  min-width: 0;
+  width: 100%;
+  font-size: 12px;
+}
+
+.c15-kik-tabelle--datenwahrheit th,
+.c15-kik-tabelle--datenwahrheit td {
+  padding: 8px 6px;
+}
+
+.c15-kik-tabelle--datenwahrheit .c15-kik-tz-badge {
+  font-size: 11px;
+  padding: 2px 7px;
 }
 
 .c15-kik-tabelle th {
@@ -431,8 +443,21 @@
   padding: 9px 12px;
   border-bottom: 1px solid var(--v4-line-soft);
   vertical-align: middle;
-  overflow-wrap: normal;
+  overflow-wrap: break-word;
   word-break: normal;
+  hyphens: none;
+}
+
+.c15-kik-tabelle--datenwahrheit td[data-label="Eimer"],
+.c15-kik-tabelle--datenwahrheit td[data-label="Sync-Status"],
+.c15-kik-tabelle--datenwahrheit td[data-label="Zeitzone"],
+.c15-kik-tabelle--breit td.c15-kik-zahl,
+.c15-kik-tabelle--breit td[data-label="Betrieb"],
+.c15-kik-tabelle--breit td[data-label="Vertrag"],
+.c15-kik-tabelle--breit td[data-label="Tarif"],
+.c15-kik-tabelle--breit td[data-label="Letzte Nutzung"],
+.c15-kik-tabelle--breit td[data-label="Warnstatus"] {
+  white-space: nowrap;
 }
 
 .c15-kik-tabellen-fussnote {
@@ -476,6 +501,7 @@
   border-radius: var(--v4-r-mikro);
   cursor: pointer;
   text-align: left;
+  white-space: nowrap;
 }
 
 .c15-kik-zeilen-btn:hover {
@@ -1063,23 +1089,36 @@
     border-bottom: 1px solid var(--v4-line);
   }
 
-  .c15-kik-tabelle--stapel td {
+  .c15-kik-tabelle--stapel td,
+  .c15-kik-tabelle--stapel td[data-label] {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
     gap: var(--v4-abstand-2);
     border-bottom: 0;
     padding: 4px var(--v4-abstand-2);
     text-align: right;
+    white-space: normal;
     overflow-wrap: anywhere;
+    word-break: normal;
   }
 
   .c15-kik-tabelle--stapel td::before {
     content: attr(data-label);
+    flex: 0 0 auto;
     font-size: 11px;
     font-weight: 650;
     color: var(--v4-dim);
     text-align: left;
+  }
+
+  .c15-kik-tabelle--stapel .c15-kik-tz-badge,
+  .c15-kik-tabelle--stapel .c15-kik-zeilen-btn {
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.3;
+    text-align: right;
   }
 
   .c15-kik-tabelle--breit,

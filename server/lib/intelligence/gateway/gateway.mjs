@@ -255,6 +255,18 @@ export function erzeugeGateway(o) {
     /* G21: Speicher und Gateway aus demselben Schlüsselbund (gleicher aktiver MAC-Schlüssel). */
     if (speicher.macKennung !== bund.stand().mac.kennung) throw new KiFehler("KI_INTERN", "Ergebnis-Speicher mit anderem Schlüsselbund.");
   }
+  const FUNKTIONS_AUSGABE_DECKEL = Object.freeze({ F13: 4000 });
+  /* F13 nutzt Stufe 2 bei LIMIT_GROSS (150k/8k würde pauschal 0,57/0,627 EUR reservieren);
+     konservative Payload-Obergrenze + Nachreservierung nach Faktenpaket-Bau halten reale Aufrufe <= 0,50 EUR. */
+  const PAYLOAD_RESERVIERUNG_FUNKTIONEN = new Set(["F13"]);
+  const effektiveAusgabeMaxFuer = (funktion, fLimit) => {
+    const fDeckel = typeof funktion === "string" && Object.hasOwn(FUNKTIONS_AUSGABE_DECKEL, funktion)
+      ? Math.min(fLimit.maxAusgabeTokens, FUNKTIONS_AUSGABE_DECKEL[funktion])
+      : fLimit.maxAusgabeTokens;
+    return Number.isSafeInteger(ausgabeTokenMax) && ausgabeTokenMax > 0
+      ? Math.min(ausgabeTokenMax, fDeckel)
+      : fDeckel;
+  };
   /* B9: Kostenhöchstwert je Stufe (ganze Mikroeuro ≥ 0, Pflicht) — der Kostenrechner (aus dem Anbieterkatalog, außerhalb des Gateways) liefert
      ihn mit konservativen Preisen; ein unlesbarer Wert sperrt die Stufe (fail closed). */
   const kostenMax = (stufe, fLimit = null) => {
@@ -432,10 +444,12 @@ export function erzeugeGateway(o) {
       abgelehnt(sitzung, anfrage.funktion, "KI_GROESSE", "eingabe_zu_gross");
       throw new GatewayFehler("KI_GROESSE", "Limit erreicht.");
     }
-    const effektiveAusgabeTokenMax = Number.isSafeInteger(ausgabeTokenMax) && ausgabeTokenMax > 0
-      ? Math.min(ausgabeTokenMax, fLimit.maxAusgabeTokens)
-      : fLimit.maxAusgabeTokens;
-    const kStart = kostenMax(kette[0], fLimit);
+    const effektiveAusgabeTokenMax = effektiveAusgabeMaxFuer(anfrage.funktion, fLimit);
+    const nutztPayloadReservierung = PAYLOAD_RESERVIERUNG_FUNKTIONEN.has(anfrage.funktion);
+    const eingabeGrenzeStart = nutztPayloadReservierung && anfrage.eingabe !== undefined
+      ? Math.min(fLimit.maxEingabeTokens, eingabeTokenObergrenze(anfrage.eingabe))
+      : fLimit.maxEingabeTokens;
+    const kStart = kostenMax(kette[0], { maxEingabeTokens: eingabeGrenzeStart, maxAusgabeTokens: effektiveAusgabeTokenMax });
     if (kStart === null) { abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "kosten"); throw new GatewayFehler("KI_KONTINGENT", "Kosten nicht bestimmbar."); }
     let momentaufnahme;
     const lade = async (raum) => { if (momentaufnahme === undefined) momentaufnahme = await o.ladeBestand(raum); return momentaufnahme; };
@@ -528,6 +542,26 @@ export function erzeugeGateway(o) {
         abgelehnt(sitzung, anfrage.funktion, erw.code, erw.grund);
         throw new GatewayFehler(erw.code, "Limit erreicht.");
       }
+      /* Konservative Payload-Nachreservierung nach Faktenpaket-Bau (vor Dauerhaftigkeit und jedem Anbieteraufruf). */
+      const paketLimit = nutztPayloadReservierung
+        ? { maxEingabeTokens: tokens, maxAusgabeTokens: effektiveAusgabeTokenMax }
+        : { maxEingabeTokens: fLimit.maxEingabeTokens, maxAusgabeTokens: effektiveAusgabeTokenMax };
+      if (nutztPayloadReservierung) {
+        const kPaket = kostenMax(kette[0], paketLimit);
+        if (kPaket === null) {
+          gemeldet = true;
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "kosten");
+          throw new GatewayFehler("KI_KONTINGENT", "Kosten nicht bestimmbar.");
+        }
+        if (kPaket > beleg.kostenMax) {
+          const anh = limits.anheben(beleg, { credits: beleg.credits, kostenMaxMikroEuro: kPaket });
+          if (!anh.ok) {
+            gemeldet = true;
+            abgelehnt(sitzung, anfrage.funktion, anh.code, anh.grund);
+            throw new GatewayFehler(anh.code, "Limit erreicht.");
+          }
+        }
+      }
 
       /* G24: die Buchung muss dauerhaft sein, bevor ein Aufruf möglich ist — für jede Klasse (streng). */
       if (!(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
@@ -592,7 +626,7 @@ export function erzeugeGateway(o) {
            scheitert die Dauerhaftigkeit, nimmt abschliessen den ungedeckten Teil zurück (L-29). */
         const nachbuchen = async () => {
           if (aufrufeGesamt > 0) {
-            const kS = kostenMax(stufe, fLimit);
+            const kS = kostenMax(stufe, paketLimit);
             const an = kS === null ? { ok: false, code: "KI_KONTINGENT" }
               : limits.anheben(beleg, { credits: Math.max(beleg.credits, creditsFuerStufe(stufe)), kostenMaxMikroEuro: beleg.kostenMax + kS });
             if (!an.ok || !(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
@@ -600,7 +634,7 @@ export function erzeugeGateway(o) {
             }
             letzteReservierteKostenMikro = kS;
           } else {
-            letzteReservierteKostenMikro = kStart;
+            letzteReservierteKostenMikro = beleg.kostenMax;
           }
           aufrufeGesamt++;
           gedeckt = { credits: beleg.credits, kostenMax: beleg.kostenMax };
@@ -911,7 +945,7 @@ export function erzeugeGateway(o) {
     }
     const credits = creditsFuerStufe(kette[0]);
     const betriebKey = `${sitzung.bestand}|${idx}`;
-    const kStart = kostenMax(kette[0], fLimit);
+    const kStart = kostenMax(kette[0], { maxEingabeTokens: fLimit.maxEingabeTokens, maxAusgabeTokens: effektiveAusgabeMaxFuer(funktion, fLimit) });
     return Object.freeze({ ...limits.vorab(betriebKey, credits, kStart ?? 0), creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]) });
   }
 

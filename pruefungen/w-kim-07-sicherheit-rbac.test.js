@@ -852,3 +852,258 @@ describe("P0-2: Echtes server.mjs-Routing (längstes Präfix vor /api/*)", () =>
     }
   }, 60000);
 });
+
+describe("W29-19 Security Additions: QA-Raum, 415/Content-Length/URL, importId-Bindung, 503 & hatSubstanz", () => {
+  const mkMapStore = (entries = []) => {
+    const map = new Map(entries);
+    return {
+      map,
+      async get(k, opts) {
+        if (!map.has(k)) return null;
+        const v = map.get(k);
+        return opts?.type === "json" ? structuredClone(v) : structuredClone(v);
+      },
+      async getMetadata(k) { return map.has(k) ? { etag: "1", metadata: { stand: 1 } } : null; },
+      async getWithMetadata(k) { return map.has(k) ? { data: structuredClone(map.get(k)), etag: "1", metadata: { stand: 1 } } : null; },
+      async setJSON(k, v) { map.set(k, structuredClone(v)); },
+      async delete(k) { map.delete(k); },
+      async list({ prefix = "" } = {}) {
+        return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })) };
+      },
+    };
+  };
+
+  it("QA-Raum: sperrt alle 3 POST-Routen mit 403 QA_RAUM_SCHREIBGESPERRT und filtert alle 4 GET-Routen streng auf (raum, mandantId) / betriebHash", async () => {
+    const { erzeugeKiKostenDienst } = await import("../server/lib/intelligence/monitoring/ki-kosten-dienst.mjs");
+    const { auditBetriebKennungFuer } = await import("../server/lib/intelligence/monitoring/kunden-zuordnung.mjs");
+    const raumQa = "qa-abnahme";
+    const raumFremd = "prod-fremd";
+    const hashQa = auditBetriebKennungFuer(raumQa, 0);
+    const hashFremd = auditBetriebKennungFuer(raumFremd, 0);
+    const hauptStore = mkMapStore([
+      [`kern:${raumQa}`, {
+        version: 9,
+        mandanten: [{ id: "m-dup", status: "aktiv", tarif: "basis", kategorie: "kunde", kiAktiv: true, pakete: ["intelligence"] }],
+      }],
+      [`kern:${raumFremd}`, {
+        version: 9,
+        mandanten: [
+          { id: "m-dup", status: "aktiv", tarif: "max", kategorie: "kunde", kiAktiv: true, pakete: ["intelligence"] },
+          { id: "m-fremd", status: "aktiv", tarif: "plus", kategorie: "kunde", kiAktiv: true, pakete: ["intelligence"] },
+        ],
+      }],
+    ]);
+    const mkEv = (id, mandantId, betriebHash, kostenIstMikro) => ({
+      v: 1,
+      vorgangId: `v-${id}`,
+      aufrufId: `aufruf-${id}`,
+      mandantId,
+      betriebHash,
+      vertragId: null,
+      preisversion: "2026-12-24",
+      tarifId: "intelligence",
+      zusatzpaketeAnzahl: 0,
+      kategorie: "kunde",
+      funktionId: "F4",
+      funktionCode: "F4",
+      funktionTitel: "Leitungsbriefing",
+      zeitpunktIso: "2026-12-28T10:00:00.000Z",
+      datumBerlin: "2026-12-28",
+      abrechnungsMonat: "2026-12",
+      anbieter: "google_gemini",
+      protokoll: "gemini_generate",
+      modell: "gemini-3.5-flash-lite",
+      modellVersion: null,
+      stufe: 1,
+      verarbeitungsArt: "synchron",
+      tokens: {
+        eingabeUncached: 100, cache: 0, toolUse: 0, eingabeGesamt: 100,
+        ausgabeKandidaten: 50, thinking: 0, ausgabeGesamt: 50, gesamt: 150,
+      },
+      creditsReserviert: 1,
+      creditsVerbraucht: 2,
+      kostenReserviertMikro: kostenIstMikro,
+      kostenIstMikro,
+      kostenQuelle: "anbieter_usage",
+      preisKatalogStand: "2026-12-28",
+      wechselkursEuroJeUsd: 1.0,
+      regionalFaktor: 1.0,
+      status: "ok",
+      httpStatus: 200,
+      finishReason: "STOP",
+      antwortzeitMs: 120,
+      versuchNr: 1,
+      wiederholungen: 0,
+      abgleichStatus: "offen",
+    });
+    const kiStore = mkMapStore([
+      ["ki:kosten:ev:2026-12:qa1", mkEv("qa1", "m-dup", hashQa, 100_000)],
+      ["ki:kosten:ev:2026-12:fremd-dup", mkEv("fremd-dup", "m-dup", hashFremd, 500_000)],
+      ["ki:kosten:ev:2026-12:fremd-only", mkEv("fremd-only", "m-fremd", auditBetriebKennungFuer(raumFremd, 1), 900_000)],
+    ]);
+    const dienst = erzeugeKiKostenDienst({ hauptStore });
+    const deps = mkDeps({
+      sitzung: { rolle: "betreiber", person: "qa-op", zweifaktor: true, seit: JETZT - 60_000, bestand: raumQa, demo: false },
+      monitoring: dienst,
+    });
+    deps.sitzungStore = hauptStore;
+    deps.kiStore = kiStore;
+    deps.env = { ...deps.env, CENTRIC_QA_MODUS: "1" };
+
+    // Alle 3 POST-Routen -> 403 QA_RAUM_SCHREIBGESPERRT
+    for (const [pfad, body] of [
+      ["/api/betreiber/ki-kosten/simulation", { zusatzKunden: 1 }],
+      ["/api/betreiber/ki-kosten/google-import", { modus: "vorschau", format: "csv", csv: "sku,cost\na,1" }],
+      ["/api/betreiber/ki-kosten/guthaben-stand", { restguthabenEuro: 10, quelle: "QA", zweifaktor: "123456" }],
+    ]) {
+      const res = await kiKostenBehandeln(mkAnfrage(pfad, { methode: "POST", body }), deps);
+      expect(res.status, pfad).toBe(403);
+      expect((await res.json()).code).toBe("QA_RAUM_SCHREIBGESPERRT");
+    }
+
+    // GET /uebersicht: nur QA-Raum-Ereignis (0.10 € statt 1.50 €)
+    const rUeb = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht?zeitraum=monat"), deps);
+    expect(rUeb.status).toBe(200);
+    const ueb = await rUeb.json();
+    expect(ueb.verbrauch.kostenIstMikro).toBe(100_000);
+    expect(ueb.verbrauch.aufrufeGesamt).toBe(1);
+    expect(ueb.googleSynchronisiert).toBe(false);
+
+    // GET /kunden: kein m-fremd, nur m-dup aus qa-abnahme mit 1 Aufruf
+    const rKunden = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/kunden?zeitraum=monat"), deps);
+    expect(rKunden.status).toBe(200);
+    const kl = await rKunden.json();
+    expect(kl.kunden.map((k) => k.mandantId)).toEqual(["m-dup"]);
+    expect(kl.kunden[0].aufrufe).toBe(1);
+    expect(kl.kunden[0].kalkulierteKostenEuro).toBeCloseTo(0.1, 6);
+
+    // GET /kunden/m-fremd -> 403 QA_RAUM_ZUGRIFF_VERWEIGERT
+    const rFremd = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/kunden/m-fremd?zeitraum=monat"), deps);
+    expect(rFremd.status).toBe(403);
+    expect((await rFremd.json()).code).toBe("QA_RAUM_ZUGRIFF_VERWEIGERT");
+
+    // GET /kunden/m-dup -> nur hashQa-Ereignis (nicht kollidierendes hashFremd!)
+    const rDup = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/kunden/m-dup?zeitraum=monat"), deps);
+    expect(rDup.status).toBe(200);
+    const det = await rDup.json();
+    expect(det.kunde.aufrufe).toBe(1);
+    expect(det.kunde.kalkulierteKostenEuro).toBeCloseTo(0.1, 6);
+    expect(Object.keys(det.nachBetriebHash)).toEqual([hashQa]);
+
+    // GET /export: nur aufruf-qa1
+    const rExp = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/export?format=csv&zeitraum=monat"), deps);
+    expect(rExp.status).toBe(200);
+    const csv = await rExp.text();
+    expect(csv).toContain("aufruf-qa1");
+    expect(csv).not.toContain("aufruf-fremd-dup");
+    expect(csv).not.toContain("aufruf-fremd-only");
+  });
+
+  it("erzwingt Content-Type application/json (415), gültiges Content-Length (400), try/catch URL (400) & 503 bei fehlenden Modulen", async () => {
+    const deps = mkDeps();
+    const r415 = await kiKostenBehandeln(
+      new Request(`http://${WIRT}/api/betreiber/ki-kosten/simulation`, {
+        method: "POST",
+        headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "text/plain" },
+        body: JSON.stringify({ zusatzKunden: 1 }),
+      }),
+      deps,
+    );
+    expect(r415.status).toBe(415);
+
+    const rLen = await kiKostenBehandeln(
+      mkAnfrage("/api/betreiber/ki-kosten/simulation", {
+        methode: "POST",
+        extraKopf: { "content-length": "abc" },
+        body: { zusatzKunden: 1 },
+      }),
+      deps,
+    );
+    expect(rLen.status).toBe(400);
+
+    const rUrl = await kiKostenBehandeln({ url: "http://[::invalid", method: "GET", headers: new Headers() }, deps);
+    expect(rUrl.status).toBe(400);
+
+    const depsNoKunden = mkDeps({ monitoring: { ...mkMonitoringDeps(), kundenZuordnung: null } });
+    const r503Ueb = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/uebersicht"), depsNoKunden);
+    expect(r503Ueb.status).toBe(503);
+    expect((await r503Ueb.json()).code).toBe("MODUL_NICHT_VERFUEGBAR");
+
+    const r503Sim = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/simulation", { methode: "POST", body: { zusatzKunden: 1 } }), depsNoKunden);
+    expect(r503Sim.status).toBe(503);
+    expect((await r503Sim.json()).code).toBe("MODUL_NICHT_VERFUEGBAR");
+  });
+
+  it("erfordert nicht-leere serverseitig gebundene importId (TTL/Hash) bei google-import uebernehmen & erweitert hatSubstanz", async () => {
+    const { erzeugeKiKostenDienst } = await import("../server/lib/intelligence/monitoring/ki-kosten-dienst.mjs");
+    const kiStore = mkMapStore();
+    const dienst = erzeugeKiKostenDienst();
+    let now = JETZT;
+    const deps = mkDeps({ monitoring: dienst });
+    deps.kiStore = kiStore;
+    deps.jetzt = () => now;
+
+    const csv = [
+      "Usage start time,Usage end time,Service description,SKU description,Currency,Cost,Credits",
+      "2026-12-28T00:00:00-08:00,2026-12-28T01:00:00-08:00,Generative Language API,Gemini 3.5 Flash Lite Input,EUR,0.20,-0.05",
+    ].join("\n");
+
+    // Fehlendes / leeres importId -> 400 KI_KOSTEN_IMPORT_ID_FEHLT
+    const rNoId = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+      methode: "POST",
+      body: { modus: "uebernehmen", format: "csv", csv, vorschauBestaetigt: true, zweifaktor: "123456" },
+    }), deps);
+    expect(rNoId.status).toBe(400);
+    expect((await rNoId.json()).code).toBe("KI_KOSTEN_IMPORT_ID_FEHLT");
+
+    // Unbekannte importId ohne gespeicherte Vorschau -> 409 KI_KOSTEN_VORSCHAU_FEHLT
+    const rNoPrev = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+      methode: "POST",
+      body: { modus: "uebernehmen", importId: "gimp_deadbeef12345678", format: "csv", csv, vorschauBestaetigt: true, zweifaktor: "123456" },
+    }), deps);
+    expect(rNoPrev.status).toBe(409);
+    expect((await rNoPrev.json()).code).toBe("KI_KOSTEN_VORSCHAU_FEHLT");
+
+    // Vorschau erzeugt serverseitige Bindung
+    const rPrev = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+      methode: "POST",
+      body: { modus: "vorschau", format: "csv", csv },
+    }), deps);
+    expect(rPrev.status).toBe(200);
+    const { importId } = await rPrev.json();
+
+    // Veränderter CSV-Inhalt trotz alter importId -> 409 KI_KOSTEN_IMPORT_KONFLIKT
+    const csvGeaendert = csv.replace("0.20", "0.99");
+    const rHash = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+      methode: "POST",
+      body: { modus: "uebernehmen", importId, format: "csv", csv: csvGeaendert, vorschauBestaetigt: true, zweifaktor: "123456" },
+    }), deps);
+    expect(rHash.status).toBe(409);
+    expect((await rHash.json()).code).toBe("KI_KOSTEN_IMPORT_KONFLIKT");
+
+    // Abgelaufene TTL (> 30 Min.) -> 409 KI_KOSTEN_VORSCHAU_ABGELAUFEN (bei frischer Sitzung)
+    now = JETZT + 31 * 60_000;
+    deps.sitzungPruefen = vi.fn(async () => ({
+      sitzung: { rolle: "betreiber", person: "op-1", zweifaktor: true, seit: now - 60_000, demo: false },
+    }));
+    const rTtl = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/google-import", {
+      methode: "POST",
+      body: { modus: "uebernehmen", importId, format: "csv", csv, vorschauBestaetigt: true, zweifaktor: "123456" },
+    }), deps);
+    expect(rTtl.status).toBe(409);
+    expect((await rTtl.json()).code).toBe("KI_KOSTEN_VORSCHAU_ABGELAUFEN");
+
+    // P3 hatSubstanz: akzeptiert verbrauchBisherEuro, gcpGuthabenAnrechenbarEuro, reserviertAnderweitigEuro, projektObergrenzeEuro
+    now = JETZT;
+    deps.sitzungPruefen = vi.fn(async () => ({
+      sitzung: { rolle: "betreiber", person: "op-1", zweifaktor: true, seit: now - 60_000, demo: false },
+    }));
+    for (const feld of ["verbrauchBisherEuro", "gcpGuthabenAnrechenbarEuro", "reserviertAnderweitigEuro", "projektObergrenzeEuro"]) {
+      const rSub = await kiKostenBehandeln(mkAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+        methode: "POST",
+        body: { [feld]: 10, quelle: "Cloud Billing", zweifaktor: "123456" },
+      }), deps);
+      expect(rSub.status, feld).toBe(200);
+    }
+  });
+});

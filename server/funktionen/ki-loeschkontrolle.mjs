@@ -28,6 +28,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { erzeugeKiLoeschkontrolle, LoeschkontrolleFehler } from "../lib/ki-loeschkontrolle.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { geminiBetreiberUebersicht } from "../lib/intelligence/transport/gemini-status.mjs";
 
 export const KI_LOESCHKONTROLLE_BASIS = "/api/betreiber/ki-loeschkontrolle";
@@ -76,8 +77,16 @@ async function betreiberPruefen(req, deps) {
   const s = ergebnis && ergebnis.sitzung;
   if (!s) return { antwort: jsonAntwort({ fehler: "Nicht angemeldet." }, 401) };
   if (s.rolle !== "betreiber") return { antwort: jsonAntwort({ fehler: "Nur für den Betreiber." }, 403) };
-  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return { antwort: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
+  }
+  if (qaBetreiberRaum(s, deps && deps.env ? deps.env : process.env)) {
+    return {
+      antwort: jsonAntwort(
+        { fehler: "Globale KI-Löschkontrolle ist für raumgebundene QA-Betreibersitzungen gesperrt.", code: "QA_RAUM_VERWEIGERT" },
+        403,
+      ),
+    };
   }
   if (s.zweifaktor !== true) {
     try {
@@ -104,7 +113,13 @@ async function betreiberPruefen(req, deps) {
 }
 
 const FRISCH_MS = 20 * 60 * 1000;
-const frisch = (s) => !!(s && s.seit && Date.now() - s.seit < FRISCH_MS);
+const RUMPF_MAX = 4096;
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const frisch = (s) => {
+  if (!s || typeof s.seit !== "number" || !Number.isFinite(s.seit)) return false;
+  const alter = Date.now() - s.seit;
+  return alter >= 0 && alter < FRISCH_MS;
+};
 const neuAnmelden = () => jsonAntwort(
   { fehler: "Bitte neu anmelden.", code: "SITZUNG_NICHT_FRISCH", neuAnmelden: true },
   401,
@@ -139,14 +154,65 @@ async function betreiberSchreibFaktorPruefen(auth, deps, code, aktion) {
   return null;
 }
 
+function hatVerboteneSchluessel(wert, gesehen = new Set()) {
+  if (!wert || typeof wert !== "object" || gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) {
+    for (const eintrag of wert) {
+      if (hatVerboteneSchluessel(eintrag, gesehen)) return true;
+    }
+    return false;
+  }
+  for (const schluessel of Object.getOwnPropertyNames(wert)) {
+    if (VERBOTENE_SCHLUESSEL.has(schluessel)) return true;
+    if (hatVerboteneSchluessel(wert[schluessel], gesehen)) return true;
+  }
+  return false;
+}
+
+function urlParsen(req) {
+  try {
+    return { url: new URL(req.url) };
+  } catch {
+    return { antwort: jsonAntwort({ fehler: "Ungültige Anfrage-URL." }, 400) };
+  }
+}
+
 async function jsonRumpfPruefen(req) {
+  const medientyp = String(req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (medientyp !== "application/json") {
+    return { antwort: jsonAntwort({ fehler: "Content-Type muss application/json sein." }, 415) };
+  }
+  const laengeHeader = req.headers.get("content-length");
+  if (laengeHeader !== null && Number.isFinite(Number(laengeHeader)) && Number(laengeHeader) > RUMPF_MAX) {
+    return { antwort: jsonAntwort({ fehler: "Anfrage zu groß." }, 413) };
+  }
+  let text;
+  try {
+    text = await req.text();
+  } catch {
+    return { antwort: jsonAntwort({ fehler: "Ungültiger JSON-Rumpf." }, 400) };
+  }
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX) {
+    return { antwort: jsonAntwort({ fehler: "Anfrage zu groß." }, 413) };
+  }
   let rumpf = null;
   try {
-    rumpf = await req.json();
+    rumpf = JSON.parse(text);
   } catch {
     return { antwort: jsonAntwort({ fehler: "Ungültiger JSON-Rumpf." }, 400) };
   }
   if (zuTief(rumpf)) return { antwort: jsonAntwort(zuTiefRumpf(), 400) };
+  if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) {
+    return { antwort: jsonAntwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
+  }
+  const proto = Object.getPrototypeOf(rumpf);
+  if (proto !== Object.prototype && proto !== null) {
+    return { antwort: jsonAntwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
+  }
+  if (hatVerboteneSchluessel(rumpf)) {
+    return { antwort: jsonAntwort({ fehler: "Unzulässiger Schlüssel im JSON-Rumpf." }, 400) };
+  }
   return { rumpf };
 }
 
@@ -217,8 +283,10 @@ export async function uebersichtHandler(req, deps = {}) {
   if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405);
   const auth = await betreiberPruefen(req, deps);
   if (auth.antwort) return auth.antwort;
+  const geparst = urlParsen(req);
+  if (geparst.antwort) return geparst.antwort;
   try {
-    const url = new URL(req.url);
+    const url = geparst.url;
     const eingabe = {};
     const filter = url.searchParams.get("filter");
     if (filter !== null) eingabe.filter = filter;
@@ -334,8 +402,10 @@ export async function exportHandler(req, deps = {}) {
   if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405);
   const auth = await betreiberPruefen(req, deps);
   if (auth.antwort) return auth.antwort;
+  const geparst = urlParsen(req);
+  if (geparst.antwort) return geparst.antwort;
   try {
-    const url = new URL(req.url);
+    const url = geparst.url;
     const formatParam = url.searchParams.get("format");
     const eingabe = { format: formatParam === null ? "json" : formatParam };
     const raumRef = url.searchParams.get("raumRef");
@@ -361,7 +431,9 @@ export async function exportHandler(req, deps = {}) {
 
 /** Zentraler Verteiler für alle 5 Routen der KI-Löschkontrolle. */
 export async function kiLoeschkontrolleBehandeln(req, deps = {}) {
-  const pfad = new URL(req.url).pathname;
+  const geparst = urlParsen(req);
+  if (geparst.antwort) return geparst.antwort;
+  const pfad = geparst.url.pathname;
   if (pfad === KI_LOESCHKONTROLLE_BASIS) return uebersichtHandler(req, deps);
   if (pfad === `${KI_LOESCHKONTROLLE_BASIS}/anfrage-dokumentieren`) return anfrageDokumentierenHandler(req, deps);
   if (pfad === `${KI_LOESCHKONTROLLE_BASIS}/nachweis-pruefen`) return nachweisPruefenHandler(req, deps);
@@ -380,6 +452,6 @@ export const config = {
     `${KI_LOESCHKONTROLLE_BASIS}/wiederfreigabe`,
     `${KI_LOESCHKONTROLLE_BASIS}/export`,
   ],
-  rumpfMax: 4096,
+  rumpfMax: RUMPF_MAX,
   lesegrenze: true,
 };

@@ -643,27 +643,59 @@ async function zustandAusStore(store) {
   return { ok: true, zustand: valid.zustand };
 }
 
-function qaListeFiltern(eintraege, qaRaum, qaMandanten) {
-  if (!qaRaum || !qaMandanten) return eintraege;
-  return eintraege.filter((e) => {
-    if (!istObjekt(e)) return false;
-    if (typeof e.raum === "string" && e.raum.trim() && e.raum.trim() !== qaRaum) return false;
-    if (e.mandantId !== undefined && e.mandantId !== null && e.mandantId !== "" && !qaMandanten.has(String(e.mandantId))) {
-      return false;
-    }
-    return true;
-  });
+async function qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mandantId, einzelRaumCache = null) {
+  const mid = typeof mandantId === "string" ? mandantId.trim() : "";
+  if (!mid || !qaMandanten.has(mid)) return false;
+  if (einzelRaumCache && einzelRaumCache.has(mid)) return einzelRaumCache.get(mid) === true;
+  const raeume = await raeumeMitMandant(store, mid);
+  const erlaubt = istEinzelRaum(store, raeume, qaRaum);
+  if (einzelRaumCache) einzelRaumCache.set(mid, erlaubt);
+  return erlaubt;
 }
 
-function zustandFuerQaFiltern(zustand, qaMandanten) {
-  if (!qaMandanten) return zustand;
-  const passt = (e) => istObjekt(e) && e.mandantId !== undefined && qaMandanten.has(String(e.mandantId));
+async function qaListeFiltern(store, eintraege, qaRaum, qaMandanten, einzelRaumCache = new Map()) {
+  if (!qaRaum || !qaMandanten) return eintraege;
+  const ziel = [];
+  for (const e of eintraege) {
+    if (!istObjekt(e)) continue;
+    const er = typeof e.raum === "string" && e.raum.trim() ? e.raum.trim() : null;
+    if (er && er !== qaRaum) continue;
+    const mid = e.mandantId !== undefined && e.mandantId !== null && e.mandantId !== ""
+      ? String(e.mandantId).trim()
+      : "";
+    if (!mid) {
+      if (er === qaRaum) ziel.push(e);
+      continue;
+    }
+    if (!qaMandanten.has(mid)) continue;
+    const einzelRaum = er ? false : await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mid, einzelRaumCache);
+    if (eintragPasstZuRaum(e, qaRaum, mid, einzelRaum)) ziel.push(e);
+  }
+  return ziel;
+}
+
+async function zustandFuerQaFiltern(store, zustand, qaRaum, qaMandanten, einzelRaumCache = new Map()) {
+  if (!qaRaum || !qaMandanten) return zustand;
+  const filtern = async (liste) => {
+    const out = [];
+    for (const e of liste) {
+      if (!istObjekt(e)) continue;
+      if (e.mandantId === undefined || e.mandantId === null || e.mandantId === "") continue;
+      const mid = String(e.mandantId).trim();
+      if (!mid || !qaMandanten.has(mid)) continue;
+      const er = typeof e.raum === "string" && e.raum.trim() ? e.raum.trim() : null;
+      if (er && er !== qaRaum) continue;
+      const einzelRaum = er ? false : await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mid, einzelRaumCache);
+      if (eintragPasstZuRaum(e, qaRaum, mid, einzelRaum)) out.push(e);
+    }
+    return out;
+  };
   return zustandErstellen({
-    rechnungen: zustand.rechnungen.filter(passt),
-    korrekturBelege: zustand.korrekturBelege.filter(passt),
-    buchungen: zustand.buchungen.filter(passt),
-    mahnverlauf: zustand.mahnverlauf.filter(passt),
-    ereignisIds: zustand.ereignisIds,
+    rechnungen: await filtern(zustand.rechnungen),
+    korrekturBelege: await filtern(zustand.korrekturBelege),
+    buchungen: await filtern(zustand.buchungen),
+    mahnverlauf: await filtern(zustand.mahnverlauf),
+    ereignisIds: [],
     audit: [],
   });
 }
@@ -721,11 +753,16 @@ function antwortBereinigenOhneBinaer(wert) {
   return auditDetailsBereinigen(wert);
 }
 
-async function qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mandantId) {
-  const mid = typeof mandantId === "string" ? mandantId.trim() : "";
-  if (!mid || !qaMandanten.has(mid)) return false;
-  const raeume = await raeumeMitMandant(store, mid);
-  return istEinzelRaum(store, raeume, qaRaum);
+function auditFehlerLoggen(art, ausgang, extra = {}) {
+  console.error(JSON.stringify({ ereignis: "abrechnung_audit_fehler", art, ausgang, ...extra }));
+}
+
+async function auditProtokollSchreiben(protokollFn, art, kennung, ausgang, zusatz, extra = {}) {
+  try {
+    await protokollFn(art, kennung, ausgang, zusatz);
+  } catch {
+    auditFehlerLoggen(art, ausgang, extra);
+  }
 }
 
 function rechnungZeitraumTeile(rechnung) {
@@ -1707,6 +1744,25 @@ async function rechnungInZustandProjizieren(store, r, modus = "test") {
   });
 }
 
+async function rechnungAusZustandZuruecknehmen(store, nummer) {
+  if (!nummer) return;
+  try {
+    await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
+      const zuErg = await zustandAusStore(store);
+      if (!zuErg.ok) return;
+      const rest = zuErg.zustand.rechnungen.filter((x) => x.id !== nummer && x.rechnungsNummer !== nummer);
+      if (rest.length === zuErg.zustand.rechnungen.length) return;
+      const neuZustand = zustandErstellen({
+        ...zuErg.zustand,
+        rechnungen: rest,
+      });
+      await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
+    });
+  } catch {
+    auditFehlerLoggen("abrechnung", "rollback_fehler", { vorgang: "rechnung_projektion" });
+  }
+}
+
 function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso, betreiberStd: betreiberStdVorab = null }) {
   const { modus: _ignoriertModus, vertragId: _ignoriertVertragId, ...vorlageSauber } = istObjekt(vorlage) ? vorlage : {};
   let projektionKette = Promise.resolve();
@@ -1911,8 +1967,11 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     if (!vtErg.ok) return vtErg;
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
-    const vertraege = qaListeFiltern(vtErg.eintraege, qaRaum, qaMandanten);
-    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    const einzelRaumCache = new Map();
+    const vertraege = await qaListeFiltern(store, vtErg.eintraege, qaRaum, qaMandanten, einzelRaumCache);
+    const zustand = qaRaum && qaMandanten
+      ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten, einzelRaumCache)
+      : zuErg.zustand;
     try {
       const kpis = betreiberKpisBerechnen({
         vertraege,
@@ -1936,7 +1995,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async kundenLesenFn({ store, query, qaRaum, qaMandanten }) {
     const erg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
     if (!erg.ok) return erg;
-    let eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    let eintraege = await qaListeFiltern(store, erg.eintraege, qaRaum, qaMandanten);
     if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
     return { ok: true, daten: { eintraege } };
   },
@@ -2004,7 +2063,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async vertraegeLesenFn({ store, query, qaRaum, qaMandanten }) {
     const erg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
     if (!erg.ok) return erg;
-    let eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    let eintraege = await qaListeFiltern(store, erg.eintraege, qaRaum, qaMandanten);
     if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
     return { ok: true, daten: { eintraege } };
   },
@@ -2076,7 +2135,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async angeboteLesenFn({ store, query, qaRaum, qaMandanten }) {
     const erg = await listeAusStore(store, ABRECHNUNG_ANGEBOTE_KEY);
     if (!erg.ok) return erg;
-    let eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    let eintraege = await qaListeFiltern(store, erg.eintraege, qaRaum, qaMandanten);
     if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
     return { ok: true, daten: { eintraege } };
   },
@@ -2181,7 +2240,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       const rechnung = einzel.rechnung;
       if (qaRaum && qaMandanten) {
-        const erlaubt = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, rechnung.mandantId);
+        const einzelRaum = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, rechnung.mandantId);
+        const erlaubt = einzelRaum && eintragPasstZuRaum(rechnung, qaRaum, String(rechnung.mandantId || "").trim(), true);
         if (!erlaubt) {
           return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen Einzel-QA-Raums ist gesperrt." };
         }
@@ -2266,7 +2326,10 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
-    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    const einzelRaumCache = new Map();
+    const zustand = qaRaum && qaMandanten
+      ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten, einzelRaumCache)
+      : zuErg.zustand;
     const pruefeSiegelRoh = query.pruefeSiegel === undefined || query.pruefeSiegel === null
       ? ""
       : String(query.pruefeSiegel).trim().toLowerCase();
@@ -2303,7 +2366,20 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       anzahlGeprueft += 1;
       const nummer = r.rechnungsNummer || r.id;
+      if (qaRaum && qaMandanten) {
+        const erlaubtVorab = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, r.mandantId, einzelRaumCache);
+        if (!erlaubtVorab) {
+          return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen Einzel-QA-Raums ist gesperrt." };
+        }
+      }
       const einzel = await rechnungLesen(store, nummer);
+      if (qaRaum && qaMandanten && einzel && einzel.ok === true && einzel.rechnung) {
+        const einzelRaum = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, einzel.rechnung.mandantId, einzelRaumCache);
+        const selbeMandant = String(einzel.rechnung.mandantId || "").trim() === String(r.mandantId || "").trim();
+        if (!einzelRaum || !selbeMandant || !eintragPasstZuRaum(einzel.rechnung, qaRaum, String(einzel.rechnung.mandantId || "").trim(), true)) {
+          return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen Einzel-QA-Raums ist gesperrt." };
+        }
+      }
       if (einzel && einzel.ok === true && einzel.rechnung) {
         const siegelDrift = typeof r.siegel === "string" && r.siegel && einzel.rechnung.siegel !== r.siegel;
         if (siegelDrift) {
@@ -2376,7 +2452,12 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           zeit: jetztIso,
           istTestrechnung: true,
         });
-        if (!dokErg.ok) return dokErg;
+        if (!dokErg.ok) {
+          if (projErg.angelegt === true) {
+            await rechnungAusZustandZuruecknehmen(store, r.nummer);
+          }
+          return dokErg;
+        }
         dokumente = dokumentKurzMeta(dokErg);
       }
     }
@@ -2390,36 +2471,46 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async laeufeLesenFn({ store, qaRaum, qaMandanten }) {
     const testStand = await store.get(RECHNUNGSLAUF_TEST_KEY, { type: "json" });
     const produktivStand = await store.get(RECHNUNGSLAUF_ZUSTAND_KEY, { type: "json" });
-    const laufFiltern = (doc) => {
+    const einzelRaumCache = new Map();
+    const laufFiltern = async (doc) => {
       if (!qaRaum || !qaMandanten || !istObjekt(doc)) return doc ?? null;
-      const laeufeGefiltert = istObjekt(doc.laeufe)
-        ? Object.fromEntries(
-            Object.entries(doc.laeufe).map(([monat, lauf]) => {
-              if (!istObjekt(lauf) || !istObjekt(lauf.kunden)) return [monat, lauf];
-              const kundenGefiltert = Object.fromEntries(
-                Object.entries(lauf.kunden).filter(([, k]) => qaListeFiltern([k], qaRaum, qaMandanten).length === 1),
-              );
-              return [monat, { ...lauf, kunden: kundenGefiltert }];
-            }),
-          )
-        : doc.laeufe;
+      const laeufeGefiltert = {};
+      if (istObjekt(doc.laeufe)) {
+        for (const [monat, lauf] of Object.entries(doc.laeufe)) {
+          if (!istObjekt(lauf) || !istObjekt(lauf.kunden)) {
+            laeufeGefiltert[monat] = lauf;
+            continue;
+          }
+          const kundenGefiltert = {};
+          for (const [kk, kv] of Object.entries(lauf.kunden)) {
+            if ((await qaListeFiltern(store, [kv], qaRaum, qaMandanten, einzelRaumCache)).length === 1) {
+              kundenGefiltert[kk] = kv;
+            }
+          }
+          laeufeGefiltert[monat] = { ...lauf, kunden: kundenGefiltert };
+        }
+      }
+      const monateGefiltert = [];
+      if (Array.isArray(doc.monate)) {
+        for (const m of doc.monate) {
+          if (istObjekt(m) && Array.isArray(m.eintraege)) {
+            monateGefiltert.push({ ...m, eintraege: await qaListeFiltern(store, m.eintraege, qaRaum, qaMandanten, einzelRaumCache) });
+          } else {
+            monateGefiltert.push(m);
+          }
+        }
+      }
       return {
         ...doc,
         ...(istObjekt(doc.laeufe) ? { laeufe: laeufeGefiltert } : {}),
-        ...(Array.isArray(doc.monate)
-          ? {
-              monate: doc.monate.map((m) => (istObjekt(m) && Array.isArray(m.eintraege)
-                ? { ...m, eintraege: qaListeFiltern(m.eintraege, qaRaum, qaMandanten) }
-                : m)),
-            }
-          : {}),
+        ...(Array.isArray(doc.monate) ? { monate: monateGefiltert } : {}),
       };
     };
     return {
       ok: true,
       daten: {
-        test: laufFiltern(testStand),
-        produktiv: laufFiltern(produktivStand),
+        test: await laufFiltern(testStand),
+        produktiv: await laufFiltern(produktivStand),
       },
     };
   },
@@ -2912,7 +3003,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async mahnwesenLesenFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
-    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    const zustand = qaRaum && qaMandanten ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten) : zuErg.zustand;
     const stichtag = typeof query.stichtag === "string" && istIsoDatum(query.stichtag)
       ? query.stichtag
       : heuteAusIso(jetztIso);
@@ -3091,7 +3182,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async korrekturenLesenFn({ store, qaRaum, qaMandanten }) {
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
-    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    const zustand = qaRaum && qaMandanten ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten) : zuErg.zustand;
     return { ok: true, daten: { eintraege: zustand.korrekturBelege } };
   },
 
@@ -3169,7 +3260,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       art: query.art || undefined,
     });
     if (!erg.ok) return erg;
-    const eintraege = qaListeFiltern(erg.eintraege, qaRaum, qaMandanten);
+    const eintraege = await qaListeFiltern(store, erg.eintraege, qaRaum, qaMandanten);
     return { ok: true, daten: { zusammenfassung: erg.zusammenfassung, eintraege } };
   },
 
@@ -3880,6 +3971,26 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       const kundenGesamt = kundenGeschrieben ? [...kundenAlt, ...neueKunden] : kundenAlt;
       const vertraegeGesamt = vertraegeGeschrieben ? [...vertraegeAlt, ...neueVertraege] : vertraegeAlt;
 
+      const aktualisierterEintrag = {
+        ...eintrag,
+        uebernommen: true,
+        uebernommenAm: jetztWert,
+        uebernommenModus: "test",
+        uebernommenErgebnis: {
+          kundenAnzahl: angelegteKundenIds.length,
+          vertraegeAnzahl: angelegteVertraegeIds.length,
+          angelegteKundenIds,
+          angelegteVertraegeIds,
+          uebersprungeneKunden,
+          uebersprungeneVertraege,
+        },
+      };
+      const bereinigtNeu = importVorschauenBereinigen(vorschauenAlt, jetztWert, {
+        extra: [vorschauId, aktualisierterEintrag],
+        behaltenId: vorschauId,
+      });
+      if (!bereinigtNeu.ok) return bereinigtNeu;
+
       let kundenCommitOk = false;
       let vertraegeCommitOk = false;
       try {
@@ -3891,28 +4002,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, vertraegeGesamt);
           vertraegeCommitOk = true;
         }
-        const aktualisierterEintrag = {
-          ...eintrag,
-          uebernommen: true,
-          uebernommenAm: jetztWert,
-          uebernommenModus: "test",
-          uebernommenErgebnis: {
-            kundenAnzahl: angelegteKundenIds.length,
-            vertraegeAnzahl: angelegteVertraegeIds.length,
-            angelegteKundenIds,
-            angelegteVertraegeIds,
-            uebersprungeneKunden,
-            uebersprungeneVertraege,
-          },
-        };
-        const bereinigtNeu = importVorschauenBereinigen(vorschauenAlt, jetztWert, {
-          extra: [vorschauId, aktualisierterEintrag],
-          behaltenId: vorschauId,
-        });
-        const neuVorschauen = bereinigtNeu.ok
-          ? bereinigtNeu.map
-          : { [vorschauId]: aktualisierterEintrag };
-        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, neuVorschauen);
+        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, bereinigtNeu.map);
       } catch {
         let rollbackOk = true;
         if (vertraegeCommitOk) {
@@ -3975,7 +4065,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     if (!zr.ok) return zr;
     const zuErg = await zustandAusStore(store);
     if (!zuErg.ok) return zuErg;
-    const zustand = qaRaum && qaMandanten ? zustandFuerQaFiltern(zuErg.zustand, qaMandanten) : zuErg.zustand;
+    const zustand = qaRaum && qaMandanten ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten) : zuErg.zustand;
     try {
       const erg = exportErzeugen({
         art,
@@ -4169,7 +4259,12 @@ export function erzeugeAbrechnungHandler(deps = {}) {
   }
 
   return async function abrechnungAnfrage(req) {
-    const url = new URL(req.url);
+    let url;
+    try {
+      url = new URL(req.url);
+    } catch {
+      return fehler(400, "URL_UNGUELTIG", "Anfrage-URL ist ungültig.");
+    }
     const pfad = url.pathname.replace(/\/+$/, "");
     const methode = (req.method || "GET").toUpperCase();
 
@@ -4199,7 +4294,11 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         return fehler(403, "KEINE_BERECHTIGUNG", "Nur für den Betreiber.");
       }
       if (betreiberPflichtFn() && s.zweifaktor !== true) {
-        await sitzungBeendenFn(merkmalAusFn(req));
+        try {
+          await sitzungBeendenFn(merkmalAusFn(req));
+        } catch {
+          return fehler(503, "NICHT_VERFUEGBAR", "Sitzung konnte nicht sicher beendet werden. Bitte erneut versuchen.");
+        }
         return fehler(401, "ZWEIFAKTOR_PFLICHT", "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", {
           zweifaktor: "neu-anmelden",
         });
@@ -4226,7 +4325,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         if (query.modus !== undefined && query.modus !== "") {
           const modusNorm = query.modus.trim().toLowerCase();
           if (LIVE_MODI.has(modusNorm)) {
-            await protokollFn("abrechnung", k, "gesperrt", `Live-Modus auf ${route.bereich} abgewiesen`).catch(() => {});
+            await auditProtokollSchreiben(protokollFn, "abrechnung", k, "gesperrt", `Live-Modus auf ${route.bereich} abgewiesen`, { bereich: route.bereich });
             return fehler(
               403,
               "LIVE_GESPERRT",
@@ -4240,7 +4339,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         }
         for (const [qk, qv] of Object.entries(query)) {
           if (LIVE_BOOLEANS_LOWER.has(qk.toLowerCase()) && istLiveWahrWert(qv)) {
-            await protokollFn("abrechnung", k, "gesperrt", `Live-Schalter (${qk}) auf ${route.bereich} abgewiesen`).catch(() => {});
+            await auditProtokollSchreiben(protokollFn, "abrechnung", k, "gesperrt", `Live-Schalter (${qk}) auf ${route.bereich} abgewiesen`, { bereich: route.bereich });
             return fehler(
               403,
               "LIVE_GESPERRT",
@@ -4325,7 +4424,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
       });
       if (livePruef.fehlerAntwort) return livePruef.fehlerAntwort;
       if (livePruef.liveGesperrt) {
-        await protokollFn("abrechnung", k, "gesperrt", `Live-Sperre auf ${route.bereich}`).catch(() => {});
+        await auditProtokollSchreiben(protokollFn, "abrechnung", k, "gesperrt", `Live-Sperre auf ${route.bereich}`, { bereich: route.bereich });
         return fehler(403, "LIVE_GESPERRT", livePruef.grund, { sperren: sperrenStand() });
       }
       const aktionNorm = livePruef.aktionNorm;
@@ -4337,7 +4436,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         if (IMPORT_BESTAETIGUNG_AKTIONEN.has(aktionNorm)) {
           const vorschauId = typeof daten.vorschauId === "string" ? daten.vorschauId.trim() : "";
           if (!ID_RE.test(vorschauId) || daten.vorschauBestaetigt !== true) {
-            await protokollFn("abrechnung", k, "gesperrt", "Excel-Import ohne bestätigte Vorschau abgewiesen").catch(() => {});
+            await auditProtokollSchreiben(protokollFn, "abrechnung", k, "gesperrt", "Excel-Import ohne bestätigte Vorschau abgewiesen", { bereich: route.bereich });
             return fehler(
               403,
               "LIVE_GESPERRT",
@@ -4385,7 +4484,14 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         vorgangId,
         akteur,
       });
-      await protokollFn("abrechnung", k, "aktion", JSON.stringify(auditKopf)).catch(() => {});
+      await auditProtokollSchreiben(
+        protokollFn,
+        "abrechnung",
+        k,
+        "aktion",
+        JSON.stringify(auditKopf),
+        { bereich: route.bereich, aktion: aktionNorm || "schreiben", vorgangId },
+      );
       const antwortStatus = rawErg && Number.isInteger(rawErg.status) && rawErg.status >= 200 && rawErg.status < 300
         ? rawErg.status
         : 200;
@@ -4401,7 +4507,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
       if (voruebergehend(e) || (e && (e.code === SPERRE_ZEITGRENZE || e.code === SPERRE_GESTOPPT))) {
         return fehler(503, "NICHT_VERFUEGBAR", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
       }
-      await protokollFn("fehler", kennungPerson(null), "abrechnung", "Fehler in der Abrechnungs-API").catch(() => {});
+      await auditProtokollSchreiben(protokollFn, "fehler", kennungPerson(null), "abrechnung", "Fehler in der Abrechnungs-API");
       return fehler(500, "SERVERFEHLER", "Das hat nicht geklappt. Bitte noch einmal versuchen.");
     }
   };

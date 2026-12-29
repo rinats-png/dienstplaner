@@ -191,6 +191,14 @@ export function formatEuroPraezise(v) {
   return `${v.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen })} €`;
 }
 
+export function formatWarnungsText(text) {
+  if (typeof text !== "string" || !text) return "";
+  return text.replace(/(-?\d+)\s*Mikroeuro\b/gi, (_treffer, raw) => {
+    const euro = Number(raw) / 1_000_000;
+    return istZahl(euro) ? formatEuroPraezise(euro) : _treffer;
+  });
+}
+
 export function formatZahl(v) {
   if (!istZahl(v)) return "—";
   return v.toLocaleString("de-DE", { maximumFractionDigits: 0 });
@@ -1188,7 +1196,7 @@ export function BetreiberKiKostenAnsicht({
                       <td data-label="Letzte Sync">{b.letzteSync}</td>
                       <td data-label="Zeitraum">{b.zeitraum}</td>
                       <td data-label="Sync-Status"><StatusPill tone={b.statusTone} label={b.statusLabel} /></td>
-                      <td data-label="Qualität">{b.qualitaet}</td>
+                      <td data-label="Qualität">{b.qualitaet === "vorlaeufig" ? "vorläufig" : b.qualitaet}</td>
                       <td data-label="Fehlende Daten">{b.fehlend}</td>
                       <td data-label="Zeitzone">
                         <span className="c15-kik-tz-badge" title={b.zeitzoneHinweis}>{b.zeitzone}</span>
@@ -1646,7 +1654,7 @@ export function BetreiberKiKostenAnsicht({
                       <Icon n="warnung" size={16} />
                       <div className="c15-kik-banner-inhalt">
                         <span className="c15-kik-banner-titel">{w.code || "WARNUNG"}: {w.titel || w.meldung || "Abweichung erkannt"}</span>
-                        <span>{w.text || w.empfehlung || "Details prüfen."}</span>
+                        <span>{formatWarnungsText(w.text || w.empfehlung || "Details prüfen.")}</span>
                       </div>
                       {w.zeitpunkt && <span className="c15-kik-kpi-sub">{formatDatumZeit(w.zeitpunkt)}</span>}
                     </div>
