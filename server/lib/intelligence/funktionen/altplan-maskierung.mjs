@@ -41,6 +41,8 @@ export const F7A_MASKIERUNG_VERSION = "1";
 export const F7A_MASKIERUNG_GRENZEN = Object.freeze({
   spalten: 128,
   zeilen: 1600,
+  chunkZeilen: 1500,
+  gesamtZeilen: 20_100,
   proben: 3,
   probeZeichen: 24,
   kopfSuche: 10,
@@ -222,14 +224,18 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
     if (!o || typeof o !== "object") return nein("KI_EINGABE");
     if (!o.sperrliste || !leckPruefen({ ok: "probe" }, o.sperrliste).ok) return nein("KI_LECK");
     const tabelle = o.tabelle;
-    if (!Array.isArray(tabelle) || tabelle.length < 1 || tabelle.length > F7A_MASKIERUNG_GRENZEN.zeilen) {
+    if (!Array.isArray(tabelle) || tabelle.length < 1 || tabelle.length > F7A_MASKIERUNG_GRENZEN.gesamtZeilen) {
       return nein("KI_EINGABE");
     }
     let maxSpalten = 0;
-    for (let r = 0; r < tabelle.length; r += 1) {
-      const z = tabelle[r];
-      if (!Array.isArray(z) || z.length > F7A_MASKIERUNG_GRENZEN.spalten) return nein("KI_EINGABE");
-      if (z.length > maxSpalten) maxSpalten = z.length;
+    const chunkGroesse = F7A_MASKIERUNG_GRENZEN.chunkZeilen;
+    for (let start = 0; start < tabelle.length; start += chunkGroesse) {
+      const ende = Math.min(start + chunkGroesse, tabelle.length);
+      for (let r = start; r < ende; r += 1) {
+        const z = tabelle[r];
+        if (!Array.isArray(z) || z.length > F7A_MASKIERUNG_GRENZEN.spalten) return nein("KI_EINGABE");
+        if (z.length > maxSpalten) maxSpalten = z.length;
+      }
     }
     if (maxSpalten < 1) return nein("KI_EINGABE");
 
@@ -262,12 +268,14 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
       const spalte = { index: s, ueberschrift, art, personenSpalte: istPerson };
       if (nProben > 0 && (art === "feldname" || art === "tagesspalte") && !istPerson) {
         const p = [];
-        for (let r = datenStart; r < tabelle.length; r += 1) {
-          if (p.length >= nProben) break;
-          const zeile = tabelle[r];
-          if (!Array.isArray(zeile) || s >= zeile.length) continue;
-          const m = f7aWertMaskieren(zeile[s]);
-          if (m && !p.includes(m)) p.push(m);
+        for (let start = datenStart; start < tabelle.length && p.length < nProben; start += chunkGroesse) {
+          const ende = Math.min(start + chunkGroesse, tabelle.length);
+          for (let r = start; r < ende && p.length < nProben; r += 1) {
+            const zeile = tabelle[r];
+            if (!Array.isArray(zeile) || s >= zeile.length) continue;
+            const m = f7aWertMaskieren(zeile[s]);
+            if (m && !p.includes(m)) p.push(m);
+          }
         }
         spalte.proben = p;
       } else if (nProben > 0) {

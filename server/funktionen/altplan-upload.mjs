@@ -40,7 +40,13 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
-import { UPLOAD_GRENZEN, DATEITYPEN } from "../lib/intelligence/upload/grenzen.mjs";
+import {
+  UPLOAD_GRENZEN,
+  DATEITYPEN,
+  ERWEITERTE_BILDTYPEN,
+  DATEIFORMAT_MATRIX,
+  dateiPruefen,
+} from "../lib/intelligence/upload/grenzen.mjs";
 import {
   erzeugeStandardMalwareScannerAdapter,
   istMalwareScannerBereit,
@@ -136,6 +142,12 @@ function uploadFehlerAntwort(e, lokalModus = false) {
     case "UPLOAD_EINGABE": return antwort({ fehler: "Ungültige Eingabe.", code: c }, 400);
     case "UPLOAD_GROESSE": return antwort({ fehler: "Datei ist zu groß oder leer.", code: c }, 413);
     case "UPLOAD_TYP": return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: c }, 415);
+    case "UPLOAD_FORMAT_NICHT_DEKODIERBAR":
+      return antwort({
+        fehler: "Bildformat erkannt, aber lokal nicht dekodierbar. Bitte als PNG, JPEG oder PDF hochladen.",
+        code: c,
+        formatMatrix: DATEIFORMAT_MATRIX,
+      }, 415);
     case "UPLOAD_AKTIV":
       return antwort(
         lokalModus
@@ -764,6 +776,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           pruefart,
           clamavAktiv: lokalClamavAktiv,
           erlaubteTypen: Object.keys(lokalModus ? LOKAL_DATEITYPEN : DATEITYPEN),
+          formatMatrix: DATEIFORMAT_MATRIX,
           maxBytes: grenzen.bytesMax,
           schalterAn: dienstSt.schalterAn,
           notschalterAktiv,
@@ -805,6 +818,33 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           }, 503);
         }
         const mime = mimeAusHeader(req, lokalModus);
+        const rohMimeHeader = (req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        const normErweitertMime = rohMimeHeader === "image/heif" ? "image/heic" : rohMimeHeader;
+        if (!mime && Object.hasOwn(ERWEITERTE_BILDTYPEN, normErweitertMime)) {
+          const laengeErw = contentLengthPruefen(req, grenzen.bytesMax);
+          if (!laengeErw.ok) {
+            return antwort({ fehler: laengeErw.status === 413 ? "Datei ist zu groß." : "Ungültige Inhaltslänge.", code: laengeErw.code }, laengeErw.status);
+          }
+          let abErw;
+          try { abErw = await req.arrayBuffer(); } catch { return antwort({ fehler: "Upload nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
+          if (abErw.byteLength < 1) return antwort({ fehler: "Leere Datei.", code: "UPLOAD_GROESSE" }, 400);
+          if (abErw.byteLength > grenzen.bytesMax) return antwort({ fehler: "Datei ist zu groß.", code: "UPLOAD_GROESSE" }, 413);
+          if (laengeErw.erwartet !== null && abErw.byteLength !== laengeErw.erwartet) {
+            return antwort({ fehler: "Ungültige Inhaltslänge.", code: "UPLOAD_EINGABE" }, 400);
+          }
+          const pruefErw = dateiPruefen({ mime: normErweitertMime, bytes: Buffer.from(abErw) }, grenzen);
+          if (pruefErw.code === "UPLOAD_FORMAT_NICHT_DEKODIERBAR") {
+            return antwort({
+              fehler: pruefErw.hinweis,
+              code: pruefErw.code,
+              format: pruefErw.kurz,
+              breite: pruefErw.breite,
+              hoehe: pruefErw.hoehe,
+              decoderUnterstuetzt: false,
+            }, 415);
+          }
+          return uploadFehlerAntwort({ code: pruefErw.code }, lokalModus);
+        }
         if (!mime) return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: "UPLOAD_TYP" }, 415);
         const laenge = contentLengthPruefen(req, grenzen.bytesMax);
         if (!laenge.ok) {

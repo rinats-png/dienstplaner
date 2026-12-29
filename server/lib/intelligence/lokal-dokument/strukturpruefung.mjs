@@ -20,6 +20,7 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
+import { ERWEITERTE_BILDTYPEN, erkenneUndPruefeBildformat } from "../upload/grenzen.mjs";
 
 export const PRUEFART_LOKAL_STRUKTUR = "lokal_struktur";
 
@@ -336,6 +337,8 @@ function erkenneMimeAusBytes(buf) {
   if (hatPrefix(buf, MAGIC_PNG)) return "image/png";
   if (hatPrefix(buf, MAGIC_JPEG)) return "image/jpeg";
   if (hatPrefix(buf, MAGIC_ZIP)) return MIME_XLSX;
+  const bild = erkenneUndPruefeBildformat(buf);
+  if (bild.mime) return bild.mime;
   return MIME_CSV;
 }
 
@@ -345,6 +348,10 @@ function istFremdeSignatur(buf) {
     || hatPrefix(buf, MAGIC_JPEG)
     || hatPrefix(buf, MAGIC_ZIP)
     || (buf.length >= 2 && buf[0] === 0x4d && buf[1] === 0x5a) // MZ / PE
+    || (buf.length >= 2 && buf[0] === 0x42 && buf[1] === 0x4d) // BMP
+    || (buf.length >= 4 && buf[0] === 0x49 && buf[1] === 0x49 && buf[2] === 0x2a && buf[3] === 0x00) // TIFF LE
+    || (buf.length >= 4 && buf[0] === 0x4d && buf[1] === 0x4d && buf[2] === 0x00 && buf[3] === 0x2a) // TIFF BE
+    || (buf.length >= 8 && buf.subarray(4, 8).toString("latin1") === "ftyp") // HEIC/HEIF/MP4
     || (buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) // ELF
     || (buf.length >= 4 && buf.subarray(0, 4).toString("latin1") === "GIF8")
     || (buf.length >= 4 && buf.subarray(0, 4).toString("latin1") === "RIFF");
@@ -467,7 +474,29 @@ export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
   if (eingabe.mime !== undefined && typeof eingabe.mime !== "string") {
     return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["MIME_UNZULAESSIG"] });
   }
-  const mime = eingabe.mime === undefined ? erkenneMimeAusBytes(buf) : eingabe.mime;
+  const rohMime = eingabe.mime === undefined ? erkenneMimeAusBytes(buf) : eingabe.mime;
+  const mime = rohMime === "image/heif" ? "image/heic" : rohMime;
+  if (Object.hasOwn(ERWEITERTE_BILDTYPEN, mime)) {
+    const erg = erkenneUndPruefeBildformat(buf, { seitenMax });
+    if (!erg.ok) {
+      return Object.freeze({ ok: false, code: erg.code, pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: [erg.grund || "BILD_UNGUELTIG"] });
+    }
+    if (erg.mime !== mime) {
+      return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_MAGIC_FEHLT"] });
+    }
+    return Object.freeze({
+      ok: false,
+      code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+      mime: erg.mime,
+      kurz: erg.kurz,
+      breite: erg.breite,
+      hoehe: erg.hoehe,
+      hinweis: erg.hinweis,
+      pruefart: PRUEFART_LOKAL_STRUKTUR,
+      clamavAktiv: false,
+      befundCodes: ["FORMAT_DECODER_FEHLT"],
+    });
+  }
   if (!Object.hasOwn(LOKAL_DATEITYPEN, mime)) {
     return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["MIME_UNZULAESSIG"] });
   }
@@ -520,6 +549,16 @@ export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
     const rohLatin = buf.toString("latin1");
     if (hatSkriptPolyglot(buf, rohLatin)) {
       return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_SKRIPT_POLYGLOT"] });
+    }
+    const bildMasse = erkenneUndPruefeBildformat(buf, { seitenMax });
+    if (!bildMasse.ok) {
+      return Object.freeze({
+        ok: false,
+        code: bildMasse.code,
+        pruefart: PRUEFART_LOKAL_STRUKTUR,
+        clamavAktiv: false,
+        befundCodes: [bildMasse.grund || "BILD_STRUKTUR_UNGUELTIG"],
+      });
     }
     return Object.freeze({
       ok: true,

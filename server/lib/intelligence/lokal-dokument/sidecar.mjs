@@ -28,6 +28,8 @@ import {
   erzeugeLokalenMalwarePruefer,
 } from "./strukturpruefung.mjs";
 import { bildMetadatenBereinigen } from "../upload/metadaten.mjs";
+import { ERWEITERTE_BILDTYPEN, erkenneUndPruefeBildformat } from "../upload/grenzen.mjs";
+import { analysiereBildFarbhinweise } from "./tabellen.mjs";
 
 export const SIDECAR_KONFIG_ENV = Object.freeze({
   clamavHost: "CENTRIC_ALTPLAN_CLAMAV_HOST",
@@ -104,6 +106,48 @@ export const SIDECAR_GRENZEN = Object.freeze({
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const eigen = (o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? o[k] : undefined);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const ERLAUBTE_FARBEN = new Set(["rot", "orange", "gelb", "gruen", "blau"]);
+
+function sanitiereFarbhinweise(roh) {
+  if (!istObjekt(roh)) return null;
+  const dom = Array.isArray(eigen(roh, "dominierendeFarben"))
+    ? eigen(roh, "dominierendeFarben").filter((f) => typeof f === "string" && ERLAUBTE_FARBEN.has(f)).slice(0, 5)
+    : [];
+  const bereiche = Array.isArray(eigen(roh, "farbbereiche"))
+    ? eigen(roh, "farbbereiche")
+      .filter((b) => istObjekt(b) && typeof eigen(b, "farbe") === "string" && ERLAUBTE_FARBEN.has(eigen(b, "farbe")))
+      .slice(0, 5)
+      .map((b) => Object.freeze({
+        farbe: eigen(b, "farbe"),
+        anteil: typeof eigen(b, "anteil") === "number" && Number.isFinite(eigen(b, "anteil"))
+          ? Math.max(0, Math.min(1, eigen(b, "anteil")))
+          : 0,
+        hinweis: "farbmarkierung_pruefen",
+      }))
+    : [];
+  const anteilRoh = eigen(roh, "anteilBunt");
+  return Object.freeze({
+    verfuegbar: eigen(roh, "verfuegbar") === true,
+    methode: "sidecar_rgb",
+    vorGraustufenErforderlich: true,
+    anteilBunt: typeof anteilRoh === "number" && Number.isFinite(anteilRoh) ? Math.max(0, Math.min(1, anteilRoh)) : 0,
+    dominierendeFarben: Object.freeze(dom),
+    farbbereiche: Object.freeze(bereiche),
+  });
+}
+
+function sanitiereBildQualitaet(roh) {
+  if (!istObjekt(roh)) return null;
+  const winkel = eigen(roh, "neigungswinkelGrad");
+  return Object.freeze({
+    handschriftVerdacht: eigen(roh, "handschriftVerdacht") === true,
+    schraeglageVerdacht: eigen(roh, "schraeglageVerdacht") === true,
+    neigungswinkelGrad: typeof winkel === "number" && Number.isFinite(winkel) && Math.abs(winkel) <= 45
+      ? Math.round(winkel * 100) / 100
+      : 0,
+    randAbschnittVerdacht: eigen(roh, "randAbschnittVerdacht") === true,
+  });
+}
 
 function fristNormalisieren(wert, vorgabe = STANDARD_FRIST_MS) {
   return Number.isFinite(wert) && wert >= MIN_FRIST_MS
@@ -686,7 +730,15 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
   if (!ERLAUBTE_FORMATE.has(format) || typeof inhalt !== "string" || inhalt.includes("\0")) {
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
   }
-  return { format, inhalt, quelle: "ocr_sidecar" };
+  const farbhinweise = sanitiereFarbhinweise(eigen(daten, "farbhinweise"));
+  const bildQualitaet = sanitiereBildQualitaet(eigen(daten, "bildQualitaet"));
+  return {
+    format,
+    inhalt,
+    quelle: "ocr_sidecar",
+    ...(farbhinweise ? { farbhinweise } : {}),
+    ...(bildQualitaet ? { bildQualitaet } : {}),
+  };
 }
 
 function fehlerCodeAusGrund(err) {
@@ -1038,6 +1090,45 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     const mime = istObjekt(eingabe) ? eigen(eingabe, "mime") : "";
     const bytes = istObjekt(eingabe) ? eigen(eingabe, "bytes") : null;
     const signal = istObjekt(eingabe) ? eigen(eingabe, "signal") : undefined;
+    const normMime = mime === "image/heif" ? "image/heic" : mime;
+    if (typeof normMime === "string" && Object.hasOwn(ERWEITERTE_BILDTYPEN, normMime)) {
+      const schnappErw = bytesSchnappschuss(bytes, bytesMax);
+      if (!schnappErw.ok) {
+        return Object.freeze({
+          verwendet: false,
+          rueckfall: true,
+          code: schnappErw.code,
+          pruefart: PRUEFART_LOKAL_STRUKTUR,
+          clamavAktiv: false,
+          sidecarCode: SIDECAR_CODES.FEHLER,
+          ergebnis: null,
+          hinweis: SIDECAR_RUECKFALL_HINWEIS,
+        });
+      }
+      const pruefung = erkenneUndPruefeBildformat(schnappErw.bytes);
+      if (!pruefung.ok || pruefung.mime !== normMime) {
+        return Object.freeze({
+          verwendet: false,
+          rueckfall: true,
+          code: !pruefung.ok ? pruefung.code : "UPLOAD_TYP",
+          pruefart: PRUEFART_LOKAL_STRUKTUR,
+          clamavAktiv: false,
+          sidecarCode: SIDECAR_CODES.FEHLER,
+          ergebnis: null,
+          hinweis: SIDECAR_RUECKFALL_HINWEIS,
+        });
+      }
+      return Object.freeze({
+        verwendet: false,
+        rueckfall: true,
+        code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+        pruefart: PRUEFART_LOKAL_STRUKTUR,
+        clamavAktiv: false,
+        sidecarCode: SIDECAR_CODES.FEHLER,
+        ergebnis: null,
+        hinweis: pruefung.hinweis,
+      });
+    }
     if (typeof mime !== "string" || !ERLAUBTE_OCR_MIMES.has(mime)) {
       return Object.freeze({
         verwendet: false,
@@ -1094,6 +1185,7 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     let ocrBytes = schnapp.bytes;
     let metadatenBereinigt = null;
     let metadatenGrund = null;
+    let vorGraustufenFarbhinweise = null;
     if (mime === "image/png" || mime === "image/jpeg") {
       const sollFormat = mime === "image/png" ? "png" : "jpeg";
       const bereinigt = bildMetadatenBereinigen(schnapp.bytes);
@@ -1101,6 +1193,8 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         && bereinigt.bytes.length >= 1 && bereinigt.bytes.length <= bytesMax) {
         ocrBytes = Buffer.from(bereinigt.bytes);
         metadatenBereinigt = true;
+        // Farbhinweise zwingend VOR einer Graustufenwandlung im OCR-Sidecar erfassen
+        vorGraustufenFarbhinweise = analysiereBildFarbhinweise(ocrBytes);
       } else {
         metadatenBereinigt = false;
         metadatenGrund = bereinigt && typeof bereinigt.grund === "string" ? bereinigt.grund : "METADATEN_FEHLER";
@@ -1131,6 +1225,11 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         || eigen(res, "inhalt").trim().length < 1) {
         throw { sidecarCode: SIDECAR_CODES.FEHLER };
       }
+      const resFarbhinweise = sanitiereFarbhinweise(eigen(res, "farbhinweise"));
+      const resQualitaet = sanitiereBildQualitaet(eigen(res, "bildQualitaet"));
+      const wirksameFarbhinweise = (vorGraustufenFarbhinweise && vorGraustufenFarbhinweise.verfuegbar)
+        ? vorGraustufenFarbhinweise
+        : (resFarbhinweise || vorGraustufenFarbhinweise);
       return Object.freeze({
         verwendet: true,
         rueckfall: false,
@@ -1139,10 +1238,13 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         sidecarCode: null,
         metadatenBereinigt,
         metadatenGrund,
+        ...(wirksameFarbhinweise ? { vorGraustufenFarbhinweise: wirksameFarbhinweise } : {}),
         ergebnis: Object.freeze({
           format: eigen(res, "format"),
           inhalt: eigen(res, "inhalt"),
           quelle: "ocr_sidecar",
+          ...(wirksameFarbhinweise ? { farbhinweise: wirksameFarbhinweise } : {}),
+          ...(resQualitaet ? { bildQualitaet: resQualitaet } : {}),
         }),
         hinweis: null,
       });

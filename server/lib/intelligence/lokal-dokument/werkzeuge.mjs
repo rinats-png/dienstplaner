@@ -13,6 +13,9 @@
    Ein fehlendes Werkzeug öffnet nichts: ohne `bereit` gibt es weder Upload noch Auswertung (fail closed).
    ========================================================================== */
 import { lokalAusfuehren, LokaleVerarbeitungFehler, LOKAL_CODES } from "./pipeline.mjs";
+import { DATEIFORMAT_MATRIX } from "../upload/grenzen.mjs";
+
+export const WERKZEUG_FORMAT_GRENZEN = DATEIFORMAT_MATRIX;
 
 export const WERKZEUG_CODES = Object.freeze({
   CLAMAV_FEHLT: "LOKAL_CLAMAV_FEHLT",

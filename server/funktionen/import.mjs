@@ -53,7 +53,7 @@ import { uebernehmen, erledigteAufraeumen } from "../lib/import/uebernahme.mjs";
 import { schichtVorschauMitSpeicher, blaetterErkennen, zeilenGekuerzt, HINWEIS_ZEITRAUM, HINWEIS_GEPRUEFT } from "../lib/import/schichtvorschau.mjs";
 import { planhistorieAnalysieren, HINWEIS_PLANMUSTER } from "../lib/import/planmuster.mjs";
 import { schichtPruefungImFaden } from "../lib/import/schichtpruefung-faden.mjs";
-import { schichtPlanen, schichtUebernehmen, betriebHash, zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
+import { altplanVollAnalyse, schichtPlanen, schichtUebernehmen, schichtOptimierenVorschlag, betriebHash, zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
@@ -62,6 +62,7 @@ const laden = () => getStore({ name: "centric", consistency: "strong" });
 const ARTEN = ["personal", "schichtzyklus"];
 /** IMP-7: die Art `planhistorie` (nur Analyse) gibt es nur bei eingeschaltetem CENTRIC_IMPORT_PLANMUSTER. */
 const artenAktiv = () => (planmusterAn() ? [...ARTEN, "planhistorie"] : ARTEN);
+const AKTIONEN_IMPORT = ["analysieren", "entwurfUebernehmen", "optimieren"];
 const JSON_MAX = 2 * 1024 * 1024;
 /** Nur Anzeige: Stammt die Datei aus dem Datumssystem 1904, hat der Parser die Werte bereits umgerechnet. */
 const datumHinweis = (v) => v.datumssystemQuelle === "1904" ? { datumHinweis: "Datei im System 1904, Werte umgerechnet" } : {};
@@ -259,6 +260,16 @@ async function behandeln(req, anteil) {
     const rumpf = await jsonLesen(req);
     if (rumpf === ZU_TIEF) return antwort({ ...zuTiefRumpf(), code: "RUMPF_ZU_TIEF" }, 400);
     if (!rumpf) return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
+    const aktion = rumpf.aktion === undefined || rumpf.aktion === null ? null : rumpf.aktion;
+    if (aktion !== null && (typeof aktion !== "string" || !AKTIONEN_IMPORT.includes(aktion)))
+      return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Unbekannte Aktion.");
+    const planRevision = rumpf.planRevision === undefined || rumpf.planRevision === null ? null : rumpf.planRevision;
+    if (planRevision !== null && (typeof planRevision !== "string" || !planRevision))
+      return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Ungültige Planrevision.");
+    if (planRevision !== null && (schritt === "vorschau" || schritt === "uebernahme")
+      && String(planRevision) !== String(gelesen && gelesen.stand)) {
+      return fehlerAntwort(409, "VORSCHAU_VERALTET", "Der Planstand hat sich seit dem letzten Lesen geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    }
     const v = vorgangHolen(rumpf.vorgang, besitz);
     if (!v) return NICHT_GEFUNDEN();
 
@@ -278,6 +289,8 @@ async function behandeln(req, anteil) {
 
     /* ------------------------------- Analyse ------------------------------- */
     if (schritt === "analyse") {
+      if (aktion !== null && aktion !== "analysieren")
+        return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Diese Aktion ist in der Analyse nicht zulässig.");
       const blatt = rumpf.blatt === undefined ? ERSTES_BLATT(v.blaetter) : rumpf.blatt;
       if (!Number.isInteger(blatt) || blatt < 0 || blatt >= v.blaetter.length) return fehlerAntwort(422, "BLATT_UNGUELTIG", "Dieses Tabellenblatt gibt es nicht.");
       const zeilen = v.blaetter[blatt].zeilen;
@@ -315,7 +328,7 @@ async function behandeln(req, anteil) {
         v.analyseNr = (v.analyseNr || 0) + 1;
         const { ok: _ok, ...ergebnis } = sv;
         return antwort({ art: v.art, unterstuetzt: true, nurVorschau: true, hinweis: HINWEIS_ZEITRAUM, blatt: mBlatt,
-          zuordnungBlatt: zBlatt, ...ergebnis });
+          zuordnungBlatt: zBlatt, planRevision: gelesen && gelesen.stand, ...ergebnis });
       }
       const a = analysieren({ mandant: eigener, zeilen, zuordnung: rumpf.zuordnung, heute });
       if (!a.ok) return fehlerAntwort(422, a.code, a.nachricht);
@@ -323,11 +336,13 @@ async function behandeln(req, anteil) {
       return antwort({ art: v.art, blatt, spalten: a.spalten, zuordnung: a.zuordnung, fehlendePflicht: a.fehlendePflicht,
         datensaetze: a.datensaetze.map((d) => ({ datensatz: d.datensatz, werte: d.werte, fehler: d.fehler, hinweise: d.hinweise,
           konflikte: d.konflikte, dublette: d.dublette, erlaubt: d.erlaubt, vorgabe: d.vorgabe, qualifikationen: d.qualifikationenAnzeige })),
-        zaehler: a.zaehler, ...datumHinweis(v) });
+        zaehler: a.zaehler, planRevision: gelesen && gelesen.stand, ...datumHinweis(v) });
     }
 
     /* ------------------------------- Vorschau ------------------------------ */
     if (schritt === "vorschau") {
+      if (aktion === "entwurfUebernehmen")
+        return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Diese Aktion gehört zur Übernahme.");
       if (!v.analyse) return fehlerAntwort(409, "ANALYSE_FEHLT", "Bitte zuerst die Analyse ausführen.");
       if (v.art === "planhistorie") {
         /* IMP-7: ausgewählter Zeitraum (von, bis) für die Auswertung; nie bereit, nie eine Bestätigung. */
@@ -397,11 +412,21 @@ async function behandeln(req, anteil) {
           modellWahl: rumpf.modelle, zuordnungWahl: rumpf.entscheidungen });
         if (!p.ok) return fehlerAntwort(p.status, p.code, p.nachricht, { ...(p.datensaetze ? { datensaetze: p.datensaetze } : {}),
           ...(p.modelle ? { modelle: p.modelle } : {}), ...(p.grund ? { grund: p.grund } : {}) });
-        v.plan = { art: "schichtzyklus", hash: p.hash, plan: p.plan, mandantHash, zaehler: p.zaehler };
+        const analyseKlassen = altplanVollAnalyse({ mandant: eigener, pruefung: pr, von: rumpf.von, bis: rumpf.bis });
+        let optimierung = null;
+        if (aktion === "optimieren") {
+          const opt = schichtOptimierenVorschlag({ mandant: eigener, pruefung: pr, plan: p.plan, von: rumpf.von, bis: rumpf.bis, heute, monat: rumpf.monat });
+          if (!opt.ok) return fehlerAntwort(opt.status, opt.code, opt.nachricht);
+          optimierung = opt.optimierung;
+        }
+        v.plan = { art: "schichtzyklus", hash: p.hash, plan: p.plan, mandantHash, zaehler: p.zaehler, nurBestaetigt: true };
         return antwort({ art: v.art, unterstuetzt: true, nurVorschau: false, hinweis: HINWEIS_GEPRUEFT,
+          planRevision: gelesen && gelesen.stand,
           vorschau: { ...ergebnis, zeitraum: { von: rumpf.von, bis: rumpf.bis },
             pruefung: { zaehler: { befunde: pr.zaehler.befunde, schichten: pr.zaehler.schichten, pruefTage: pr.zaehler.pruefTage },
               hinweise: pr.hinweise, modelle: p.anzeige.modelle, zuordnungen: p.anzeige.zuordnungen } },
+          analyseKlassen,
+          ...(optimierung ? { optimierung } : {}),
           zaehler: p.zaehler, bereit: p.bereit, ...(p.bereit ? { bestaetigung: p.hash } : {}) });
       }
       const a = analysieren({ mandant: eigener, zeilen: v.zeilen, zuordnung: v.zuordnung, heute });
@@ -419,16 +444,21 @@ async function behandeln(req, anteil) {
       v.entscheidungen = entscheidungen; v.bestaetigungen = bestaetigungen; v.einheitenAnlegen = einheitenAnlegen;
       v.plan = { hash: p.hash, zaehler: p.zaehler };
       return antwort({ art: v.art, vorschau: vorschauAus(p.plan, a, eigener), zaehler: p.zaehler,
+        planRevision: gelesen && gelesen.stand,
         bereit: p.zaehler.neu + p.zaehler.aktualisiert > 0, bestaetigung: p.hash, ...datumHinweis(v) });
     }
 
     /* ------------------------------ Übernahme ------------------------------ */
     if (schritt === "uebernahme") {
+      if (aktion !== null && aktion !== "entwurfUebernehmen")
+        return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Diese Aktion ist bei der Übernahme nicht zulässig.");
       if (v.art === "planhistorie") {
         if (!planmusterAn()) return NICHT_GEFUNDEN();
         return fehlerAntwort(422, "NUR_ANALYSE", "Historische Dienstpläne werden nur analysiert. Es wird nichts übernommen.");
       }
       if (v.art === "schichtzyklus") return await schichtUebernahme();
+      if (aktion === "entwurfUebernehmen")
+        return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Die Entwurfsübernahme gilt nur für Schichtmodelle.");
       if (!v.plan) return fehlerAntwort(409, "VORSCHAU_FEHLT", "Bitte zuerst die Vorschau erstellen und prüfen.");
       if (typeof rumpf.bestaetigung !== "string" || !rumpf.bestaetigung)
         return fehlerAntwort(409, "BESTAETIGUNG_UNGUELTIG", "Die Übernahme braucht die Bestätigung der aktuellen Vorschau.");
@@ -448,7 +478,7 @@ async function behandeln(req, anteil) {
         const b = await bremse("schreiben", k);
         if (!b.frei) return zuVielAntwort(b.wartet);
         r = await uebernehmen({ store, sitzung: s, vorgang: v, bestaetigung: rumpf.bestaetigung, momentaufnahme, heute, orgEdit,
-          protokolliere: (ausgang, zusatz) => protokoll("import", k, ausgang, `Übernahme: ${zusatz}`, wer) });
+          planRevision, protokolliere: (ausgang, zusatz) => protokoll("import", k, ausgang, `Übernahme: ${zusatz}`, wer) });
       } finally { v.laeuft = false; }
       if (!r.ok) {
         await protokoll("import", k, "abgewiesen", `Übernahme: ${r.code}`, wer);
@@ -477,13 +507,17 @@ async function behandeln(req, anteil) {
       if (v.laeuft) return fehlerAntwort(409, "LAEUFT_BEREITS", "Diese Übernahme läuft bereits.");
       if (rumpf.bestaetigung !== v.plan.hash)
         return fehlerAntwort(409, "VORSCHAU_VERALTET", "Die Bestätigung gehört nicht zur aktuellen Vorschau. Bitte die Vorschau erneut prüfen. Es wurde nichts geändert.");
+      if (aktion === "entwurfUebernehmen" && rumpf.nurBestaetigt === false)
+        return fehlerAntwort(422, "ENTSCHEIDUNG_UNZULAESSIG", "Es dürfen nur bestätigte Zuordnungen als Entwurf übernommen werden.");
       v.laeuft = true;
-      const momentaufnahme = { plan: v.plan.plan, hash: v.plan.hash, mandantHash: v.plan.mandantHash, zaehler: v.plan.zaehler, dateiHash: v.dateiHash };
+      const momentaufnahme = { plan: v.plan.plan, hash: v.plan.hash, mandantHash: v.plan.mandantHash, zaehler: v.plan.zaehler,
+        dateiHash: v.dateiHash, nurBestaetigt: v.plan.nurBestaetigt !== false };
       let r;
       try {
         const b = await bremse("schreiben", k);
         if (!b.frei) return zuVielAntwort(b.wartet);
         r = await schichtUebernehmen({ store, sitzung: s, vorgang: v, bestaetigung: rumpf.bestaetigung, momentaufnahme,
+          planRevision, nurBestaetigt: aktion === "entwurfUebernehmen",
           protokolliere: (ausgang, zusatz) => protokoll("import", k, ausgang, `Übernahme Schichtmodelle: ${zusatz}`, wer) });
       } finally { v.laeuft = false; }
       if (!r.ok) {
@@ -496,7 +530,7 @@ async function behandeln(req, anteil) {
       await protokoll("import", k, "erfolg", `Schichtmodelle neu ${z.modelleNeu} · vorhanden ${z.modelleVorhanden} · Zuordnungen neu ${z.zuordnungenNeu}`
         + ` · Personen ${z.personen} · übersprungen ${z.zuordnungenUebersprungen} · zu klären ${z.zuordnungenKlaeren}`
         + (z.planFristNichtUebernommen ? ` · wegen Plandatenfrist nicht übernommen ${z.planFristNichtUebernommen}` : ""), wer);
-      return antwort({ ok: true, zaehler: z, etag: r.stand });
+      return antwort({ ok: true, zaehler: z, etag: r.stand, planStatus: "entwurf", entwurf: true, veroeffentlicht: false });
     }
   } catch (e) {
     if (voruebergehend(e)) {
