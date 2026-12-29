@@ -43,6 +43,8 @@ function fakeServer(ver = {}, { starttls = false, auth = "PLAIN LOGIN", schweige
           log.daten = puffer.slice(0, ende);
           puffer = puffer.slice(ende + 5);
           inDaten = false;
+          if (opt.schweigenNachData) continue;
+          if (opt.abbruchNachData) { s.destroy(); return; }
           s.write(ver.ENDE || "250 2.0.0 queued\r\n");
           continue;
         }
@@ -69,7 +71,7 @@ function fakeServer(ver = {}, { starttls = false, auth = "PLAIN LOGIN", schweige
         }
         else if (k === "MAIL" || k === "RCPT") s.write("250 ok\r\n");
         else if (k === "DATA") { s.write("354 go\r\n"); inDaten = true; }
-        else if (k === "QUIT") s.end("221 bye\r\n");
+        else if (k === "QUIT") { if (opt.abbruchNach250) { s.destroy(); return; } s.end("221 bye\r\n"); }
         else s.write("334 weiter\r\n"); // LOGIN-Schritte
       }
     });
@@ -211,10 +213,43 @@ describe("Versand gegen Fake-Server", () => {
     srv = await fakeServer({ RCPT: "451 4.3.0 try later\r\n" });
     expect(await senden()).toMatchObject({ ok: false, klasse: "temporaer" });
   });
+  it("DATA-Timeout und Verbindungsabbruch nach Übertragung → temporaer + unsicher: true; DATA 451 bleibt ohne unsicher", async () => {
+    srv = await fakeServer({}, { schweigenNachData: true });
+    const rTimeout = await senden({ frist: 150 });
+    expect(rTimeout).toMatchObject({ ok: false, klasse: "temporaer", unsicher: true });
+    await srv.close();
+
+    srv = await fakeServer({}, { abbruchNachData: true });
+    const rAbbruch = await senden({ frist: 1000 });
+    expect(rAbbruch).toMatchObject({ ok: false, klasse: "temporaer", unsicher: true });
+    await srv.close();
+
+    srv = await fakeServer({ ENDE: "451 4.3.0 try later\r\n" });
+    const r451 = await senden({ frist: 1000 });
+    expect(r451).toMatchObject({ ok: false, klasse: "temporaer" });
+    expect(r451.unsicher).toBeUndefined();
+    await srv.close();
+
+    srv = await fakeServer({ ENDE: "451-temporary issue\r\n451 try later\r\n" });
+    const r451Multi = await senden({ frist: 1000 });
+    expect(r451Multi).toMatchObject({ ok: false, klasse: "temporaer" });
+    expect(r451Multi.unsicher).toBeUndefined();
+    await srv.close();
+
+    srv = await fakeServer({ ENDE: "252 ambiguous\r\n" });
+    const r252 = await senden({ frist: 1000 });
+    expect(r252).toMatchObject({ ok: false, klasse: "temporaer", unsicher: true });
+    await srv.close();
+
+    srv = await fakeServer({}, { abbruchNach250: true });
+    const rQuitDrop = await senden({ frist: 1000 });
+    expect(rQuitDrop).toMatchObject({ ok: true });
+  });
   it("Zeitüberschreitung → temporaer", async () => {
     srv = await fakeServer({}, { schweigen: true });
     const r = await senden({ frist: 150 });
     expect(r).toMatchObject({ ok: false, klasse: "temporaer" });
+    expect(r.unsicher).toBeUndefined();
     /* Die Frist selbst unter vorgetäuschter Uhr statt der früheren Wandzeit-Grenze „< 1500 ms“: 150 ms Uhrzeit werden nicht verkürzt,
        und danach kommt das Ergebnis, ohne dass der stumme Server antwortet. */
     await faelschen(async () => {

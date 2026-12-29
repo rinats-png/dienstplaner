@@ -29,11 +29,12 @@ const NAMEN = ["CENTRIC_SMTP_HOST", "CENTRIC_SMTP_BENUTZER", "CENTRIC_SMTP_PASSW
 
 /** Ein Fehler mit Klasse (und Ursache) im Sinne von post.mjs/mailFehler. */
 class SmtpFehler extends Error {
-  /** @param {string} meldung @param {"dauerhaft"|"konfiguration"|"temporaer"} klasse @param {string} [ursache] */
-  constructor(meldung, klasse, ursache) {
+  /** @param {string} meldung @param {"dauerhaft"|"konfiguration"|"temporaer"} klasse @param {string} [ursache] @param {boolean} [unsicher] */
+  constructor(meldung, klasse, ursache, unsicher = false) {
     super(meldung);
     this.klasse = klasse;
     this.ursache = ursache;
+    if (unsicher === true) this.unsicher = true;
   }
 }
 
@@ -654,7 +655,8 @@ export async function sendeSmtp(an, betreff, text, opt = {}, ctx = {}) {
     const klasse = e instanceof SmtpFehler ? e.klasse : "temporaer";
     const meldung = e instanceof SmtpFehler ? e.message : "Unerwarteter Fehler beim SMTP-Versand.";
     return { ok: false, fehler: schwaerze(meldung, geheimnisse).slice(0, 200), klasse,
-      ...(e instanceof SmtpFehler && e.ursache ? { ursache: e.ursache } : {}) };
+      ...(e instanceof SmtpFehler && e.ursache ? { ursache: e.ursache } : {}),
+      ...(e instanceof SmtpFehler && e.unsicher === true ? { unsicher: true } : {}) };
   } finally {
     if (platz) platzGeben();
   }
@@ -730,7 +732,8 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
   const aufruesten = ctx.aufruesten || standardAufruesten;
   const sockets = [];
   let abgebrochen = false;
-  const abbruch = () => { if (abgebrochen) throw new SmtpFehler("Zeitüberschreitung beim Mailserver.", "temporaer"); };
+  let dataUebertragen = false;
+  const abbruch = () => { if (abgebrochen) throw new SmtpFehler("Zeitüberschreitung beim Mailserver.", "temporaer", undefined, dataUebertragen); };
   const registriere = (s) => {
     sockets.push(s);
     if (abgebrochen) { try { s.destroy(); } catch { /* egal */ } return; }
@@ -741,7 +744,7 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
     zeitgeber = setTimeout(() => {
       abgebrochen = true;
       for (const s of sockets) { try { s.destroy(); } catch { /* egal */ } }
-      nein(new SmtpFehler("Zeitüberschreitung beim Mailserver.", "temporaer"));
+      nein(new SmtpFehler("Zeitüberschreitung beim Mailserver.", "temporaer", undefined, dataUebertragen));
     }, frist);
   });
   const l = leser();
@@ -797,10 +800,17 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
     await befehl(`RCPT TO:<${an}>`, [250, 251], "empfaenger");
     await befehl("DATA", [354], "daten");
     abbruch();
-    // Einzelner DATA-Versand ohne automatischen Retry: Bei Zeitüberschreitung nach Übertragung
-    // entsteht kein blinder Doppelversand (Klasse `temporaer`; erneuter Versuch nur gezielt mit derselben idempotenz/Message-ID).
-    l.schreibe(`${punktPolsterung(nachricht.daten)}\r\n.\r\n`);
-    await erwarte([250], "DATA", "daten");
+    // Einzelner DATA-Versand ohne automatischen Retry: Bei Zeitüberschreitung/Abbruch nach Übertragung
+    // entsteht kein blinder Doppelversand (Klasse `temporaer`, `unsicher: true`; erneuter Versuch nur gezielt mit derselben idempotenz/Message-ID).
+    dataUebertragen = true;
+    try {
+      l.schreibe(`${punktPolsterung(nachricht.daten)}\r\n.\r\n`);
+      await erwarte([250], "DATA", "daten");
+    } catch (e) {
+      if (e instanceof SmtpFehler && /^SMTP [45]\d{2}\b/.test(e.message)) throw e;
+      const meldung = e instanceof SmtpFehler ? e.message : "Verbindung nach DATA-Übertragung unterbrochen.";
+      throw new SmtpFehler(meldung, "temporaer", undefined, true);
+    }
     try { l.schreibe("QUIT\r\n"); } catch { /* egal */ }
     return { ok: true, id: nachricht.messageId };
   };

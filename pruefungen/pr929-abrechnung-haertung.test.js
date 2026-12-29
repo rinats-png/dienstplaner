@@ -33,6 +33,8 @@ import {
   EXCEL_IMPORT_MAX_BYTES,
   abrechnungBehandeln,
   erzeugeAbrechnungHandler,
+  fehlerStatusFuerCode,
+  versandFehlerDetails,
 } from "../server/funktionen/abrechnung.mjs";
 import {
   ABRECHNUNG_SYNC_SPERRE,
@@ -367,6 +369,63 @@ describe("PR929 Abrechnung Härtung (W-C1)", () => {
     expect(xml).toContain("<cbc:BuyerReference>992-54321-01</cbc:BuyerReference>");
     expect(xml).toContain("<cbc:PaymentMeansCode>59</cbc:PaymentMeansCode>");
     expect(jApi.daten.rechnung.endToEndId).toBe("E2E-PR929-02");
+
+    // Abweichender Betrag unter demselben Idempotenzschlüssel liefert HTTP 409 IDEMPOTENZ_KONFLIKT
+    const rApiKonflikt = await abrechnungBehandeln(baueReq("/api/abrechnung/rechnungen", {
+      methode: "POST",
+      body: {
+        modus: "test",
+        rechnung: {
+          art: "einmalig",
+          mandantId: "m-en-2",
+          vertragId: "v-en-2",
+          abrechnungsMonat: "2026-12",
+          ausstellungsDatum: "2026-12-28",
+          zahlungszielTage: 14,
+          ustSatz: 19,
+          betreiber: volleBetreiberFelder(),
+          mandantName: "Klinik EN16931 AG",
+          strasse: "Alsterufer 1",
+          plz: "20354",
+          ort: "Hamburg",
+          land: "DE",
+          empfaengerEmail: "ap@example.test",
+          endpointId: "ap@example.test",
+          endpointScheme: "EM",
+          leitwegId: "992-54321-01",
+          mandatsRef: "MAND-PR929-02",
+          sepaEinzug: true,
+          endToEndId: "E2E-PR929-02",
+          positionen: [{ text: "CENTRIC Basis", mengeZahl: 1, einzelCent: 25000 }],
+        },
+      },
+    }), deps);
+    expect(rApiKonflikt.status).toBe(409);
+    expect(await rApiKonflikt.json()).toMatchObject({ ok: false, code: "IDEMPOTENZ_KONFLIKT" });
+
+    // Direkte Status- & Detail-Parität für VERSAND_UNSICHER / VERSAND_UNSICHER_GESPERRT (HTTP 409, strikte Booleans)
+    expect(fehlerStatusFuerCode("VERSAND_UNSICHER")).toBe(409);
+    expect(fehlerStatusFuerCode("VERSAND_UNSICHER_GESPERRT")).toBe(409);
+    expect(fehlerStatusFuerCode("IDEMPOTENZ_KONFLIKT")).toBe(409);
+    expect(versandFehlerDetails({
+      status: "unsicher",
+      klasse: "unsicher",
+      unsicher: true,
+      inhaltsKonflikt: true,
+      bereitsGesendet: false,
+    })).toEqual({
+      status: "unsicher",
+      klasse: "unsicher",
+      unsicher: true,
+      inhaltsKonflikt: true,
+    });
+    expect(versandFehlerDetails({
+      status: "unsicher",
+      unsicher: "true",
+      inhaltsKonflikt: 1,
+      bereitsGesendet: "yes",
+      dauerhaftAbgebrochen: 1,
+    })).toEqual({ status: "unsicher" });
 
     // Prototyp-Schlüssel in rechnungErstellen werden fail-closed abgewiesen
     const protoErg = await rechnungErstellen(store, JSON.parse(
