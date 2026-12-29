@@ -23,6 +23,7 @@ import {
 } from "../server/lib/intelligence/transport/batch-nachtlauf-takt.mjs";
 import { ladeNachtlaufBatchBasis } from "../server/lib/intelligence/hilfe/gateway.mjs";
 import { erzeugeGeminiLaufzeit } from "../server/lib/intelligence/transport/gemini-laufzeit.mjs";
+import { AUFRUF_META_SYMBOL } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { GEMINI_ENV_NAMEN } from "../server/lib/intelligence/transport/gemini-status.mjs";
 import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../server/lib/intelligence/gateway/schluessel.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
@@ -375,5 +376,35 @@ describe("Wave 31 · W45 Kostenfenster berücksichtigt fLimit & Payload-Obergren
       paket: { daten: "x".repeat(180_000) },
     })).rejects.toMatchObject({ klasse: "begrenzt" });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("L-02: lehnt Nicht-JSON-Klartext von Gemini in erzeugeGeminiLaufzeit fail-closed ab (striktJson: true → 422 / ungueltig)", async () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Klare Antwort ohne Klammern." }] } }],
+      usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 25, thoughtsTokenCount: 5 },
+    }), { status: 200, headers: { "content-type": "application/json; charset=utf-8" } }));
+    const lz = erstelleLaufzeit(fetchSpy);
+    let fehler = null;
+    try {
+      await lz.anbieter.erzeuge({
+        modellKennung: lz.registry.modellFuer(2),
+        maxAusgabeTokens: 256,
+        funktion: "F18",
+        stufe: 2,
+        schemaVersion: 1,
+        paket: { funktion: "F18", fakten: [] },
+      });
+    } catch (e) {
+      fehler = e;
+    }
+    expect(fehler).not.toBeNull();
+    expect(fehler.klasse).toBe("ungueltig");
+    expect(fehler[AUFRUF_META_SYMBOL]).toMatchObject({
+      httpStatus: 200,
+      status: "ungueltig",
+      finishReason: "STOP",
+    });
+    expect(fehler[AUFRUF_META_SYMBOL].tokens.eingabeGesamt).toBe(120);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

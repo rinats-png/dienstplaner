@@ -195,6 +195,7 @@ export function erzeugeGeminiLaufzeit(deps) {
       projekt: e.protokoll === "vertex_gemini" ? e.projekt : undefined,
       region: e.protokoll === "vertex_gemini" ? e.region : undefined,
       ...(fristMsEff !== undefined ? { fristMs: fristMsEff } : {}),
+      striktJson: true,
       fetchFn: deps.fetchFn,
       netzFreigabe: gateOffen,
     });
