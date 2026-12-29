@@ -617,7 +617,8 @@ describe("P06: krankmeldungEingegangen & Resend-Mock (Retry-After, 422-Klassen, 
       expect(req.headers.authorization).toBe("Bearer re_synth_p06");
       expect(req.headers["idempotency-key"]).toBeTruthy();
       expect(req.body.subject).toContain("Neue Meldung zur Abwesenheit");
-      expect(req.body.text).toContain("Bitte in CENTRIC öffnen.");
+      expect(req.body.text).toContain("neue Meldung zur Abwesenheit");
+      expect(req.body.text).toMatch(/: https:\/\//);
       expect(`${req.body.subject}\n${req.body.text}`).not.toMatch(/Anna|Sensibel|krank|2026-12-27/i);
     }
 

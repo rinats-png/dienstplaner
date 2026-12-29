@@ -533,8 +533,9 @@ describe("W-R11: Automatisierter Rechnungsversand (fail-closed, Idempotenz, Retr
       betreff: "Rechnung RE/2026:10",
       pdf,
       zeit: FESTER_ZEITPUNKT,
-    }, { testTransport: true, sendeMail: async (msg) => { expect(msg.anhaenge[0].dateiname.includes("/")).toBe(false); return { ok: true }; } });
-    expect(rSlash.ok).toBe(true);
+    }, { testTransport: true, sendeMail: async () => { aufrufe += 1; return { ok: true }; } });
+    expect(rSlash).toMatchObject({ ok: false, code: "ZIP_PFAD_UNGUELTIG" });
+    expect(aufrufe).toBe(0);
 
     const rTrav = await rechnungVersenden(store, {
       mandantId: "mandant-nord",
@@ -544,6 +545,17 @@ describe("W-R11: Automatisierter Rechnungsversand (fail-closed, Idempotenz, Retr
       pdf,
     }, { testTransport: true, sendeMail: async () => ({ ok: true }) });
     expect(rTrav).toMatchObject({ ok: false, code: "ZIP_PFAD_UNGUELTIG" });
+
+    const rNulHtml = await rechnungVersenden(store, {
+      mandantId: "mandant-nord",
+      empfaenger: "buchhaltung@kunde.example",
+      rechnungNummer: "RE-NUL-1",
+      betreff: "Rechnung RE-NUL-1",
+      html: "<p>Rechnung\0Test</p>",
+      pdf,
+    }, { testTransport: true, sendeMail: async () => { aufrufe += 1; return { ok: true }; } });
+    expect(rNulHtml).toMatchObject({ ok: false, code: "HTML_UNGUELTIG" });
+    expect(aufrufe).toBe(0);
   });
 });
 

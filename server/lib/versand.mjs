@@ -86,6 +86,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { istProduktion } from "./umgebung.mjs";
 import { sendeMail, anwendungsAdresse, mailwegKonfiguriert } from "./post.mjs";
+import { vorlageRendern } from "./email-design/index.mjs";
 import { sendePush } from "./webpush.mjs";
 import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 import { ZUSTELLARTEN, istNotruf } from "./mitteilungen.mjs";
@@ -287,15 +288,48 @@ const sperreGilt = (sperre, an) => {
   return wert !== null && istObjekt(sperre) && sperre.ursache === "empfaenger" && sperre.adresse === wert;
 };
 
+function planungVorlageId(n) {
+  if (istNotruf(n)) return "einspringen_angebot";
+  switch (n && n.art) {
+    case "planFreigegeben": return "plan_veroeffentlicht";
+    case "planGeaendert":
+    case "planVorlaeufig": return "plan_geaendert";
+    case "antragEntschieden": return "antrag_entschieden";
+    case "tauschAngebot": return "diensttausch";
+    case "krankmeldungEingegangen": return "krankmeldung_hinweis";
+    case "einspringen":
+    case "offeneSchicht": return "einspringen_angebot";
+    case "urlaubVerfaellt":
+    case "planBestaetigen":
+    case "zeitFehlt":
+    case "nachweisLaeuftAb":
+    case "aushang":
+    case "uebergabeFehlt":
+    case "einsatzZugesagt":
+    case "kiPauseVerlangt": return "erinnerung";
+    default: return "erinnerung";
+  }
+}
+
 /** Der Hinweis — nie der gespeicherte Titel oder Text (zustellregeln.mjs).
     Der Betriebsname ist eine Zeile ohne Steuerzeichen (B2: keine Kopfzeilen-Injektion). */
 function mailInhalt(m, n) {
   const t = hinweis(n);
   const name = einzeilig(m.name);
+  const monat = typeof n?.tag === "string" && /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(n.tag)
+    ? n.tag.slice(0, 7)
+    : undefined;
+  const gerendert = vorlageRendern(planungVorlageId(n), {
+    betrieb: name || undefined,
+    vorlaeufig: n?.art === "planVorlaeufig",
+    monat,
+    appUrl: anwendungsAdresse(),
+  });
   return {
-    betreff: `${t.titel} — ${name || "CENTRIC"}`,
-    text: [t.text, "", `Öffnen: ${anwendungsAdresse()}`, "", "———", `${name} · Dienstplanung mit CENTRIC`,
-      "Welche Benachrichtigungen du bekommst, stellst du in der Anwendung unter Mehr ein."].join("\n"),
+    betreff: gerendert.betreff || `${t.titel} — ${name || "CENTRIC"}`,
+    text: gerendert.text,
+    html: gerendert.html,
+    inlineBilder: gerendert.inlineBilder,
   };
 }
 
@@ -584,8 +618,13 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
 
   const opt = `${h(n.id)}-${kanal}-${idemVersuch}`;
   if (kanal === "mail") {
-    const { betreff, text } = mailInhalt(m, n);
-    const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: opt, dringend: istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend })
+    const { betreff, text, html, inlineBilder } = mailInhalt(m, n);
+    const r = /** @type {any} */ (await sendeMail(an, betreff, text, {
+      html,
+      inlineBilder,
+      idempotenz: opt,
+      dringend: istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend,
+    })
       .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer" })));
     if (r.ok) {
       if (!r.trocken) zustellEreignis("mail", "zugestellt");

@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import net from "node:net";
 import { deflateRawSync } from "node:zlib";
 import { mailwegKonfiguriert, resendAbsenderGueltig } from "../post.mjs";
-import { kodiereKopfzeile, kodiereQp, punktPolsterung, smtpStatus, ZEILE_MAX, PUFFER_MAX } from "../post-smtp.mjs";
+import { baueNachricht, punktPolsterung, smtpStatus, ZEILE_MAX, PUFFER_MAX } from "../post-smtp.mjs";
 import { USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
 
@@ -93,12 +93,20 @@ const ZIP32_MAX_UINT32 = 0xffffffff;
 
 function sichereAnhangDateiname(basis, endung) {
   if (typeof basis !== "string" || !basis.trim()) return { ok: false, fehler: "Dateiname leer." };
-  if (basis.includes("\0") || basis.includes("..") || STEUERZEICHEN_RE.test(basis) || /^[A-Za-z]:/.test(basis)) {
-    return { ok: false, fehler: "Dateiname enthält unzulässige Pfadzeichen." };
+  if (typeof endung !== "string" || !/^[A-Za-z0-9]+$/.test(endung)) {
+    return { ok: false, fehler: "Dateiendung ungültig." };
+  }
+  if (
+    basis.includes("\0")
+    || basis.includes("..")
+    || STEUERZEICHEN_RE.test(basis)
+    || /[\r\n\0/\\;"]/.test(basis)
+    || /^[A-Za-z]:/.test(basis)
+  ) {
+    return { ok: false, fehler: "Dateiname enthält unzulässige Zeichen." };
   }
   try {
-    const flach = basis.replace(/[\\/]+/g, "_");
-    const name = zipDateinameBereinigen(`${flach}.${endung}`);
+    const name = zipDateinameBereinigen(`${basis}.${endung}`);
     return name.includes("/") ? { ok: false, fehler: "Pfadtrenner im Anhangnamen unzulässig." } : { ok: true, name };
   } catch {
     return { ok: false, fehler: "Dateiname ungültig." };
@@ -218,6 +226,20 @@ const SMTP_ZEILEN_MAX = 100;
 const SMTP_MIN_TIMEOUT_MS = 50;
 const SMTP_MAX_TIMEOUT_MS = 60_000;
 
+export const ANHANG_CONTENT_TYPES = new Set(["application/pdf", "application/xml", "text/xml"]);
+export const INLINE_CONTENT_TYPES = new Set(["image/png"]);
+const CONTENT_ID_RE = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$/;
+const PNG_MAGIC_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+export const INLINE_PNG_MAX_BYTES = 256 * 1024;
+export const INLINE_GESAMT_MAX_BYTES = 512 * 1024;
+export const INLINE_MAX_ANZAHL = 8;
+
+function hatPngMagicBytes(buf) {
+  return Buffer.isBuffer(buf)
+    && buf.length >= PNG_MAGIC_BYTES.length
+    && buf.subarray(0, PNG_MAGIC_BYTES.length).equals(PNG_MAGIC_BYTES);
+}
+
 function absenderPruefenUndZerlegen(roh) {
   if (typeof roh !== "string") return { ok: false, grund: "ABSENDER_FEHLT" };
   if (STEUERZEICHEN_RE.test(roh) || /[\r\n\0]/.test(roh)) return { ok: false, grund: "HEADER_INJECTION" };
@@ -231,63 +253,122 @@ function absenderPruefenUndZerlegen(roh) {
   return { ok: true, adresse: adr.adresse, name };
 }
 
-function base64Umbruch(b64) {
-  const sauber = String(b64 || "").replace(/[\r\n\s]+/g, "");
-  if (!sauber || sauber.length % 4 !== 0 || !BASE64_SAUBER_RE.test(sauber)) {
-    throw new Error("ANHANG_BASE64_UNGUELTIG: Ungültige Base64-Anhangdaten.");
-  }
-  const zeilen = [];
-  for (let i = 0; i < sauber.length; i += 76) {
-    zeilen.push(sauber.slice(i, i + 76));
-  }
-  return zeilen.join("\r\n");
-}
-
-function dotSicherQp(text) {
-  return kodiereQp(text)
-    .split("\r\n")
-    .map((zeile) => {
-      if (!zeile.startsWith(".")) return zeile;
-      const sicher = `=2E${zeile.slice(1)}`;
-      if (sicher.length <= 76) return sicher;
-      const schnitt = sicher.slice(0, 75).endsWith("=")
-        ? 74
-        : (sicher.slice(0, 74).endsWith("=") ? 73 : 75);
-      const rest = sicher.slice(schnitt);
-      const restSicher = rest.startsWith(".") ? `=2E${rest.slice(1)}` : rest;
-      return `${sicher.slice(0, schnitt)}=\r\n${restSicher}`;
-    })
-    .join("\r\n");
-}
-
-function mimeAnhangDateinameParam(roh) {
+function anhangDateinamePruefen(roh) {
   if (typeof roh !== "string" || !roh.trim()) throw new Error("ANHANG_NAME_UNGUELTIG: Dateiname leer.");
   if (STEUERZEICHEN_RE.test(roh) || /[\r\n\0"\\/;]/.test(roh) || roh.includes("..")) {
     throw new Error("ANHANG_NAME_UNGUELTIG: Unzulässige Zeichen im Dateinamen.");
   }
-  const name = roh.trim().slice(0, 120);
-  if (/^[A-Za-z0-9._-]+$/.test(name)) {
-    return { ascii: name, param: `filename="${name}"`, nameParam: `name="${name}"` };
+  const dateiname = roh.trim().slice(0, 120);
+  const ascii = /^[A-Za-z0-9._-]+$/.test(dateiname)
+    ? dateiname
+    : (dateiname.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "") || "anhang");
+  return { dateiname, ascii };
+}
+
+function anhangBytesLesen(eintrag, { fehlerPrefix = "ANHANG", erlaubeString = true } = {}) {
+  if (typeof eintrag.datenBase64 === "string" && eintrag.datenBase64.length > 0) {
+    const sauber = eintrag.datenBase64.replace(/[\r\n\s]+/g, "");
+    if (!sauber || sauber.length % 4 !== 0 || !BASE64_SAUBER_RE.test(sauber)) {
+      throw new Error(`${fehlerPrefix}_BASE64_UNGUELTIG: Ungültige Base64-Anhangdaten.`);
+    }
+    const buf = Buffer.from(sauber, "base64");
+    if (buf.byteLength === 0) throw new Error(`${fehlerPrefix}_UNGUELTIG: Anhangdaten leer.`);
+    return { buf, b64Sauber: sauber };
   }
-  const fallback = name.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "") || "anhang";
-  return {
-    ascii: fallback,
-    param: `filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-    nameParam: `name="${fallback}"`,
-  };
+  if (eintrag.daten instanceof Uint8Array || Buffer.isBuffer(eintrag.daten)) {
+    const buf = Buffer.from(eintrag.daten);
+    if (buf.byteLength === 0) throw new Error(`${fehlerPrefix}_UNGUELTIG: Anhangdaten leer.`);
+    return { buf, b64Sauber: buf.toString("base64") };
+  }
+  if (erlaubeString && typeof eintrag.daten === "string" && eintrag.daten.length > 0) {
+    const buf = Buffer.from(eintrag.daten, "utf8");
+    return { buf, b64Sauber: buf.toString("base64") };
+  }
+  throw new Error(`${fehlerPrefix}_UNGUELTIG: Anhangdaten fehlen oder sind ungültig.`);
+}
+
+function inlineAnhaengePruefen(inlineListe, hatHtml) {
+  if (inlineListe === undefined || inlineListe === null) return [];
+  if (!Array.isArray(inlineListe)) {
+    throw new Error("INLINE_UNGUELTIG: inlineAnhaenge muss ein Array sein.");
+  }
+  if (inlineListe.length === 0) return [];
+  if (!hatHtml) {
+    throw new Error("INLINE_OHNE_HTML: Inline-Anhänge sind nur zusammen mit html erlaubt.");
+  }
+  if (inlineListe.length > INLINE_MAX_ANZAHL) {
+    throw new Error(`INLINE_LIMIT_UEBERSCHRITTEN: Maximal ${INLINE_MAX_ANZAHL} Inline-Anhänge erlaubt.`);
+  }
+  const gesehenCid = new Set();
+  const ergebnis = [];
+  let gesamtBytes = 0;
+  for (const item of inlineListe) {
+    if (!istObj(item)) throw new Error("INLINE_UNGUELTIG: Inline-Anhang muss ein Objekt sein.");
+    const ctRoh = typeof item.contentType === "string" ? item.contentType.trim() : "";
+    const ct = ctRoh.toLowerCase();
+    if (!ctRoh || STEUERZEICHEN_RE.test(ctRoh) || /[\r\n\0;]/.test(ctRoh) || !CONTENT_TYPE_RE.test(ctRoh) || !INLINE_CONTENT_TYPES.has(ct)) {
+      throw new Error("HEADER_UNGUELTIG: INLINE_CONTENT_TYPE_UNGUELTIG.");
+    }
+    if (item.contentId !== undefined && item.cid !== undefined && item.contentId !== item.cid) {
+      throw new Error("HEADER_UNGUELTIG: CONTENT_ID_UNGUELTIG.");
+    }
+    const cidRoh = item.contentId !== undefined ? item.contentId : item.cid;
+    if (typeof cidRoh !== "string" || STEUERZEICHEN_RE.test(cidRoh) || /[\r\n\0<>\s]/.test(cidRoh)) {
+      throw new Error("HEADER_UNGUELTIG: CONTENT_ID_UNGUELTIG.");
+    }
+    const cid = cidRoh.trim();
+    if (!cid || cid.length > 128 || cid.includes("..") || !CONTENT_ID_RE.test(cid)) {
+      throw new Error("HEADER_UNGUELTIG: CONTENT_ID_UNGUELTIG.");
+    }
+    const cidKey = cid.toLowerCase();
+    if (gesehenCid.has(cidKey)) {
+      throw new Error("INLINE_DUPLIKAT: Doppelte Content-ID.");
+    }
+    gesehenCid.add(cidKey);
+    const nameInfo = anhangDateinamePruefen(item.dateiname);
+    const { buf, b64Sauber } = anhangBytesLesen(item, { fehlerPrefix: "INLINE", erlaubeString: false });
+    if (buf.byteLength > INLINE_PNG_MAX_BYTES) {
+      throw new Error("INLINE_ZU_GROSS: Inline-PNG überschreitet 256 KB.");
+    }
+    gesamtBytes += buf.byteLength;
+    if (gesamtBytes > INLINE_GESAMT_MAX_BYTES) {
+      throw new Error("INLINE_GESAMT_ZU_GROSS: Inline-PNG-Gesamtgröße überschreitet 512 KB.");
+    }
+    if (!hatPngMagicBytes(buf)) {
+      throw new Error("INLINE_MAGIC_UNGUELTIG: Inline-Anhang besitzt keine gültige PNG-Signatur.");
+    }
+    ergebnis.push({
+      dateiname: nameInfo.dateiname,
+      ascii: nameInfo.ascii,
+      ct,
+      contentId: cid,
+      buf,
+      b64Sauber,
+      sha256: sha256Hex(buf),
+      bytes: buf.byteLength,
+    });
+  }
+  return ergebnis;
+}
+
+function extrahiereMultipartBoundary(daten, subtyp) {
+  const re = new RegExp(`(?:^|\\r\\n)Content-Type: multipart/${subtyp};((?:\\r\\n[ \\t]+|[^\\r\\n])*)`, "i");
+  const kopf = re.exec(daten)?.[1] || "";
+  return /\bboundary="([^"\r\n]+)"/i.exec(kopf)?.[1] || null;
 }
 
 /**
- * Erzeugt eine RFC-5322-/RFC-2045-konforme `multipart/mixed`-Nachricht mit
- * CRLF-Zeilenenden, dot-stuffing-sicherem Quoted-Printable-Textkörper,
- * strenger Header-Injection-Prüfung, RFC-2047-UTF-8-Kopfzeilen und
- * 76-Zeichen-umgebrochenen Base64-Anhängen (PDF + XRechnung-XML).
+ * Dünner Adapter auf `baueNachricht()` aus `post-smtp.mjs` (keine doppelte MIME-Logik).
+ * Erzwingt vorab den engen Rechnungs-Vorfilter (`application/pdf`, `application/xml`, `text/xml`),
+ * PNG-Magic-Bytes/Limits, Domain-Content-IDs und opaken SHA-256-`X-Idempotency-Key`.
  *
  * @param {{
  *   von: string,
  *   an: string,
  *   betreff: string,
  *   text?: string,
+ *   html?: string | null,
+ *   inlineAnhaenge?: Array<{ dateiname: string, contentType: string, contentId?: string, cid?: string, datenBase64?: string, daten?: Uint8Array | Buffer }>,
  *   anhaenge?: Array<{ dateiname: string, contentType: string, datenBase64?: string, daten?: Uint8Array | Buffer | string }>,
  *   idempotenzKey?: string,
  *   datum?: Date | string,
@@ -306,92 +387,58 @@ export function mimeNachrichtBauen(eingabe) {
   if (idempotenzKey && (STEUERZEICHEN_RE.test(idempotenzKey) || /[\r\n\0]/.test(idempotenzKey) || idempotenzKey.length > 256)) {
     throw new Error("HEADER_UNGUELTIG: IDEMPOTENZ_KEY_UNGUELTIG.");
   }
-
-  const anhaengeListe = Array.isArray(e.anhaenge) ? e.anhaenge : [];
-  const teileB64 = [];
-  for (const a of anhaengeListe) {
+  if (e.html !== undefined && e.html !== null && typeof e.html !== "string") {
+    throw new Error("HTML_UNGUELTIG: html muss eine Zeichenkette sein.");
+  }
+  if (typeof e.html === "string" && e.html.includes("\0")) {
+    throw new Error("HTML_UNGUELTIG: HTML-Inhalt enthält unzulässige NUL-Bytes.");
+  }
+  const htmlRoh = typeof e.html === "string" && e.html.trim().length > 0 ? e.html : null;
+  const inlineGeprueft = inlineAnhaengePruefen(e.inlineAnhaenge, htmlRoh !== null);
+  const anhaengeGeprueft = (Array.isArray(e.anhaenge) ? e.anhaenge : []).map((a) => {
     if (!istObj(a)) throw new Error("ANHANG_UNGUELTIG: Anhang muss ein Objekt sein.");
-    const ct = typeof a.contentType === "string" ? a.contentType.trim() : "";
-    if (!ct || STEUERZEICHEN_RE.test(ct) || /[\r\n\0;]/.test(ct) || !CONTENT_TYPE_RE.test(ct)) {
+    const ctRoh = typeof a.contentType === "string" ? a.contentType.trim() : "";
+    const ct = ctRoh.toLowerCase();
+    if (!ctRoh || STEUERZEICHEN_RE.test(ctRoh) || /[\r\n\0;]/.test(ctRoh) || !CONTENT_TYPE_RE.test(ctRoh) || !ANHANG_CONTENT_TYPES.has(ct)) {
       throw new Error("HEADER_UNGUELTIG: CONTENT_TYPE_UNGUELTIG.");
     }
-    const nameInfo = mimeAnhangDateinameParam(a.dateiname);
-    let b64Roh;
-    if (typeof a.datenBase64 === "string" && a.datenBase64.length > 0) {
-      b64Roh = a.datenBase64;
-    } else if (a.daten instanceof Uint8Array || Buffer.isBuffer(a.daten)) {
-      b64Roh = Buffer.from(a.daten).toString("base64");
-    } else if (typeof a.daten === "string" && a.daten.length > 0) {
-      b64Roh = Buffer.from(a.daten, "utf8").toString("base64");
-    } else {
-      throw new Error("ANHANG_UNGUELTIG: Anhangdaten fehlen.");
-    }
-    teileB64.push({ nameInfo, ct, b64Wrapped: base64Umbruch(b64Roh) });
-  }
+    const nameInfo = anhangDateinamePruefen(a.dateiname);
+    const { buf } = anhangBytesLesen(a, { fehlerPrefix: "ANHANG", erlaubeString: true });
+    return { contentType: ct, dateiname: nameInfo.dateiname, ascii: nameInfo.ascii, daten: buf, sha256: sha256Hex(buf) };
+  });
 
   const textRoh = typeof e.text === "string" ? e.text : "Anbei erhalten Sie Ihre Rechnung im PDF-Format.";
-  const qpText = dotSicherQp(textRoh);
-  const seed = `${idempotenzKey}|${anPr.adresse}|${e.betreff.trim()}|${qpText.length}|${teileB64.length}`;
-  let boundary = `centric-${kurzHash(seed)}`;
-  let suffix = 0;
-  while (
-    qpText.includes(boundary)
-    || teileB64.some((p) => p.b64Wrapped.includes(boundary))
-  ) {
-    suffix += 1;
-    boundary = `centric-${kurzHash(`${seed}:${suffix}`)}`;
-  }
-
-  const domain = vonPr.adresse.split("@")[1];
-  const msgHash = sha256Hex(`${seed}|${vonPr.adresse}|${boundary}`).slice(0, 24);
-  const messageId = `<${msgHash}@${domain}>`;
   const zeitObj = e.datum instanceof Date
     ? e.datum
-    : (typeof e.datum === "string" && e.datum.trim() && !Number.isNaN(Date.parse(e.datum))
-      ? new Date(e.datum)
-      : new Date());
-  const dateHeader = zeitObj.toUTCString().replace("GMT", "+0000");
-
-  const sonderName = vonPr.name && /^[\x20-\x7e]*$/.test(vonPr.name) && /[^A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]/.test(vonPr.name);
-  const vonZeile = vonPr.name
-    ? `${sonderName ? `"${vonPr.name}"` : kodiereKopfzeile(vonPr.name)} <${vonPr.adresse}>`
-    : vonPr.adresse;
-
-  const kopf = [
-    `From: ${vonZeile}`,
-    `To: ${anPr.adresse}`,
-    `Subject: ${kodiereKopfzeile(e.betreff.trim())}`,
-    `Date: ${dateHeader}`,
-    `Message-ID: ${messageId}`,
-    "Auto-Submitted: auto-generated",
-    ...(idempotenzKey.trim() ? [`X-Idempotency-Key: ${idempotenzKey.trim()}`] : []),
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
-  ].join("\r\n");
-
-  const mimeTeile = [
-    `--${boundary}`,
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: quoted-printable",
-    "",
-    qpText,
-  ];
-  for (const p of teileB64) {
-    mimeTeile.push(
-      `--${boundary}`,
-      `Content-Type: ${p.ct}; ${p.nameInfo.nameParam}`,
-      `Content-Disposition: attachment; ${p.nameInfo.param}`,
-      "Content-Transfer-Encoding: base64",
-      "",
-      p.b64Wrapped,
-    );
-  }
-  mimeTeile.push(`--${boundary}--`, "");
-
+    : (typeof e.datum === "string" && e.datum.trim() && !Number.isNaN(Date.parse(e.datum)) ? new Date(e.datum) : new Date());
+  const id = sha256Hex(JSON.stringify({
+    k: idempotenzKey,
+    v: vonPr.adresse,
+    a: anPr.adresse,
+    b: e.betreff.trim(),
+    t: sha256Hex(textRoh),
+    h: htmlRoh !== null ? sha256Hex(htmlRoh) : null,
+    i: inlineGeprueft.map((p) => [p.contentId, p.sha256]),
+    f: anhaengeGeprueft.map((p) => [p.ascii, p.contentType, p.sha256]),
+  })).slice(0, 24);
+  const gebaut = baueNachricht({
+    von: e.von,
+    an: anPr.adresse,
+    betreff: e.betreff.trim(),
+    text: textRoh,
+    html: htmlRoh,
+    inlineBilder: inlineGeprueft.map((p) => ({ cid: p.contentId, contentType: p.ct, dateiname: p.dateiname, daten: p.buf })),
+    anhaenge: anhaengeGeprueft.map((p) => ({ contentType: p.contentType, dateiname: p.dateiname, daten: p.daten })),
+    idempotenz: idempotenzKey.trim() || undefined,
+    jetzt: zeitObj,
+    id,
+  });
   return {
-    nachricht: `${kopf}\r\n\r\n${mimeTeile.join("\r\n")}`,
-    boundary,
-    messageId,
+    nachricht: gebaut.daten,
+    boundary: extrahiereMultipartBoundary(gebaut.daten, "mixed"),
+    altBoundary: extrahiereMultipartBoundary(gebaut.daten, "alternative"),
+    relBoundary: extrahiereMultipartBoundary(gebaut.daten, "related"),
+    messageId: gebaut.messageId,
     vonAdresse: vonPr.adresse,
     anAdresse: anPr.adresse,
   };
@@ -442,6 +489,8 @@ export function smtpTransportErstellen({ host, port, von, timeoutMs = 5000, ehlo
         an: nachricht && nachricht.an,
         betreff: nachricht && nachricht.betreff,
         text: nachricht && nachricht.text,
+        html: nachricht && nachricht.html,
+        inlineAnhaenge: nachricht && nachricht.inlineAnhaenge,
         anhaenge: nachricht && nachricht.anhaenge,
         idempotenzKey: nachricht && nachricht.idempotenzKey,
         datum: nachricht && nachricht.datum,
@@ -763,6 +812,9 @@ export function versandKonfigVoraussetzungen(env = process.env) {
  *   version?: number,
  *   betreff: string,
  *   text?: string,
+ *   html?: string | null,
+ *   inlineAnhaenge?: Array<{ dateiname: string, contentType: string, contentId?: string, cid?: string, datenBase64?: string, daten?: Uint8Array | Buffer }>,
+ *   datum?: Date | string,
  *   pdf: Uint8Array | Buffer,
  *   xml?: string | Uint8Array | Buffer | null,
  *   idempotenzKey?: string,
@@ -779,7 +831,10 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
   const a = istObj(auftrag) ? auftrag : {};
   const mandantId = typeof a.mandantId === "string" ? a.mandantId.trim() : "";
   const rechnungNummer = typeof a.rechnungNummer === "string" ? a.rechnungNummer.trim() : "";
-  const version = Number.isInteger(a.version) && a.version >= 1 ? a.version : 1;
+  if (a.version !== undefined && a.version !== null && (!Number.isInteger(a.version) || a.version < 1)) {
+    return { ok: false, code: "VERSION_UNGUELTIG", fehler: "Version muss eine positive Ganzzahl sein." };
+  }
+  const version = a.version === undefined || a.version === null ? 1 : a.version;
   const maxVersuche = Number.isInteger(opt.maxVersuche) && opt.maxVersuche >= 1
     ? Math.min(opt.maxVersuche, 10)
     : RECHNUNG_VERSAND_MAX_VERSUCHE;
@@ -797,6 +852,41 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
   }
   if (!(a.pdf instanceof Uint8Array) || a.pdf.byteLength === 0) {
     return { ok: false, code: "PDF_FEHLT", fehler: "PDF-Anhang fehlt." };
+  }
+  if (a.html !== undefined && a.html !== null && typeof a.html !== "string") {
+    return { ok: false, code: "HTML_UNGUELTIG", fehler: "HTML-Inhalt muss eine Zeichenkette sein." };
+  }
+  if (typeof a.html === "string" && a.html.includes("\0")) {
+    return { ok: false, code: "HTML_UNGUELTIG", fehler: "HTML-Inhalt enthält unzulässige NUL-Bytes." };
+  }
+  const htmlText = typeof a.html === "string" && a.html.trim().length > 0 ? a.html : null;
+  let datumWert;
+  if (a.datum instanceof Date) {
+    if (Number.isNaN(a.datum.getTime())) {
+      return { ok: false, code: "DATUM_UNGUELTIG", fehler: "Ungültiges Nachrichtendatum." };
+    }
+    datumWert = a.datum;
+  } else if (typeof a.datum === "string") {
+    if (a.datum.trim()) {
+      if (Number.isNaN(Date.parse(a.datum))) {
+        return { ok: false, code: "DATUM_UNGUELTIG", fehler: "Ungültiges Nachrichtendatum." };
+      }
+      datumWert = a.datum.trim();
+    }
+  } else if (a.datum !== undefined && a.datum !== null) {
+    return { ok: false, code: "DATUM_UNGUELTIG", fehler: "Ungültiges Nachrichtendatum." };
+  }
+  let inlineGeprueft;
+  try {
+    inlineGeprueft = inlineAnhaengePruefen(a.inlineAnhaenge, htmlText !== null);
+  } catch (err) {
+    const msg = String((err && err.message) || "INLINE_UNGUELTIG");
+    const teile = msg.split(":");
+    const rawCode = teile[0].trim();
+    const code = rawCode === "HEADER_UNGUELTIG" && teile[1]
+      ? teile[1].trim().replace(/\.$/, "")
+      : (rawCode || "INLINE_UNGUELTIG");
+    return { ok: false, code, fehler: msg.slice(0, 160) };
   }
 
   const idempotenzKey = typeof a.idempotenzKey === "string" && a.idempotenzKey.trim()
@@ -859,6 +949,33 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
     }
   }
 
+  const textWert = typeof a.text === "string" ? a.text : "Anbei erhalten Sie Ihre Rechnung im PDF-Format.";
+  const htmlSha256 = htmlText !== null ? sha256Hex(Buffer.from(htmlText, "utf8")) : null;
+  const inlineMeta = inlineGeprueft.map((p) => ({
+    dateiname: p.ascii,
+    contentType: p.ct,
+    contentId: p.contentId,
+    sha256: p.sha256,
+    bytes: p.bytes,
+  }));
+  const inlineVersand = inlineGeprueft.map((p) => ({
+    dateiname: p.ascii,
+    contentType: p.ct,
+    contentId: p.contentId,
+    datenBase64: p.b64Sauber,
+  }));
+  const inhaltsHash = sha256Hex(JSON.stringify({
+    mandantId,
+    rechnungNummer,
+    version,
+    empfaengerHash: kurzHash(adrCheck.adresse.toLowerCase()),
+    betreff: a.betreff.trim(),
+    textSha256: sha256Hex(Buffer.from(textWert, "utf8")),
+    htmlSha256,
+    anhaenge: anhaenge.map((x) => ({ dateiname: x.dateiname, contentType: x.contentType, sha256: x.sha256 })),
+    inlineAnhaenge: inlineMeta,
+  }));
+
   const zeit = typeof a.zeit === "string" && a.zeit.trim() ? a.zeit.trim() : null;
   const key = versandSchluessel(mandantId, idempotenzKey);
 
@@ -873,10 +990,12 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       return { ok: false, code: "ABLAGE_LESEFEHLER", idempotenzKey, fehler: "Versandprotokoll ist beschädigt (fail-closed)." };
     }
     if (istObj(bisher) && bisher.status === "gesendet") {
+      const inhaltsKonflikt = typeof bisher.inhaltsHash === "string" && bisher.inhaltsHash !== inhaltsHash;
       return {
         ok: false,
         code: "DOPPELVERSAND_BLOCKIERT",
         bereitsGesendet: true,
+        inhaltsKonflikt,
         idempotenzKey,
         empfaengerHash: typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
         versuche: Number(bisher.versuche) || 1,
@@ -893,6 +1012,18 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         empfaengerHash: typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
         versuche: Number(bisher.versuche) || 1,
         maxVersuche,
+      };
+    }
+    if (istObj(bisher) && bisher.status === "fehler" && typeof bisher.inhaltsHash === "string" && bisher.inhaltsHash !== inhaltsHash) {
+      return {
+        ok: false,
+        code: "IDEMPOTENZ_KONFLIKT",
+        status: "fehler",
+        idempotenzKey,
+        empfaengerHash: typeof bisher.empfaengerHash === "string" ? bisher.empfaengerHash : null,
+        versuche: Number(bisher.versuche) || 0,
+        maxVersuche,
+        fehler: "Idempotenzschlüssel wurde bereits mit anderem Nachrichteninhalt verwendet.",
       };
     }
     const versucheBisher = istObj(bisher) && Number.isInteger(bisher.versuche) ? bisher.versuche : 0;
@@ -913,7 +1044,10 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       antwort = await opt.sendeMail({
         an: adrCheck.adresse,
         betreff: a.betreff.trim(),
-        text: typeof a.text === "string" ? a.text : "Anbei erhalten Sie Ihre Rechnung im PDF-Format.",
+        text: textWert,
+        ...(htmlText !== null ? { html: htmlText } : {}),
+        ...(inlineVersand.length > 0 ? { inlineAnhaenge: inlineVersand } : {}),
+        ...(datumWert !== undefined ? { datum: datumWert } : {}),
         anhaenge,
         idempotenzKey,
       });
@@ -927,6 +1061,7 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       rechnungNummer,
       version,
       idempotenzKey,
+      inhaltsHash,
       empfaengerHash: kurzHash(adrCheck.adresse.toLowerCase()),
       status: erfolg ? "gesendet" : "fehler",
       versuche: versuch,
@@ -934,6 +1069,8 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       zeit,
       letzteKlasse: erfolg ? null : String((antwort && antwort.klasse) || "temporaer"),
       anhaenge: anhaenge.map((x) => ({ dateiname: x.dateiname, contentType: x.contentType, sha256: x.sha256 })),
+      ...(htmlSha256 !== null ? { htmlSha256 } : {}),
+      ...(inlineMeta.length > 0 ? { inlineAnhaenge: inlineMeta } : {}),
     };
     await store.setJSON(key, eintrag);
     if (erfolg) {
@@ -941,9 +1078,12 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         ok: true,
         status: "gesendet",
         idempotenzKey,
+        inhaltsHash,
         empfaengerHash: eintrag.empfaengerHash,
         versuche: versuch,
         anhaenge: eintrag.anhaenge,
+        ...(htmlSha256 !== null ? { htmlSha256 } : {}),
+        ...(inlineMeta.length > 0 ? { inlineAnhaenge: inlineMeta } : {}),
       };
     }
     return {
