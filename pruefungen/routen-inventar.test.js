@@ -56,7 +56,6 @@ export const INVENTAR = {
   "/api/einladung/widerrufen": ["einladungen.test.js"], // WP-18 (B2): sperrt dauerhaft, Einlösen danach 410
   "/api/einladung/stapel": ["einladung-stapel.test.js"],   // Stapeleinladung der Leitung (nur mit CENTRIC_EINLADUNG_STAPEL, sonst 404); Rechte, Mandantentrennung, Bremse im Test
   "/api/einladung/faktorcode": ["e16-zweifaktor-pflicht.test.js"], // E-16: Ersteinrichtungscode für ein Konto des Betriebs
-  "/api/einladung/zugaenge": ["zugangsliste.test.js"],   // 12.12.: Zugangsliste der Leitung; nie Codes, Token oder Adressen
   "/api/vertretung/benennen": ["e7w-vertretung-http.test.js"],      // E7-W: Leitung benennt eine Vertretung (Schalter aus: 404)
   "/api/vertretung/bestaetigen": ["e7w-vertretung-http.test.js"],   // E7-W: immer 409 — nur verifizierter Rückruf (Betreiberentscheidung 03.12. abends)
   "/api/vertretung/widersprechen": ["e7w-vertretung-http.test.js"], // E7-W: jede Leitung des Betriebs; Betreiber 403

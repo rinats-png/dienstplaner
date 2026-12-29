@@ -7,6 +7,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
@@ -49,7 +50,8 @@ const abdruck = (zellen) => createHash("sha256").update(JSON.stringify(zellen)).
 const ABDRUCK = /^[0-9a-f]{32}$/;
 
 const PLANUNG = new Set(["leitung", "planer"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const ALLE_ROLLEN = new Set(["leitung", "planer", "mitarbeiter"]);
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const ARTEN = { leitung: "planung", planer: "planung", mitarbeiter: "eigene" };
 
 /** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
@@ -145,22 +147,15 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
 
     if (istGesehen) {
       return await unterRaumsperre(s.bestand, async () => {
-        const frischGelesen = await bestandLesenStreng(store(), s.bestand);
-        const frischBestand = frischGelesen && frischGelesen.bestand;
-        const frischRolle = wirksameRolle(s, frischBestand);
-        if (rollenSitzungOhneFaktor(s, frischRolle)) {
-          await sitzungBeenden(sitzungsToken);
-          return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
-        }
-        if (!ARTEN[frischRolle]) return antwort({ fehler: "Keine Berechtigung." }, 403);
-        const frischMandant = eigenerMandant(frischBestand, s);
-        const frischOk = !!frischMandant && kiBetriebsEntscheidung(frischMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, frischMandant.id);
-        if (!frischOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+        const frisch = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: ALLE_ROLLEN, funktionen: ["F15"], pfad, art: "schreiben", tarifPruefen: true, antwort });
+        if (!frisch.ok) return frisch.response;
+        const frischRolle = frisch.rolleWirksam;
+        const frischBestand = frisch.bestand;
         const e = await aenderungsstandErzeugen({
           ...gemeinsam,
           sitzung: { ...s, rolle: frischRolle, person: String(s.person) },
           ladeBestand: async () => frischBestand,
-          schalter: { prozess: () => "an", laufzeit: () => (frischOk ? "an" : "aus") },
+          schalter: { prozess: () => "an", laufzeit: () => "an" },
         });
         /* Nur ablegen, was die Person gesehen hat: hat sich der Plan seit der Liste geändert, nichts ablegen (409, neu laden). */
         if (abdruck(e.zellen) !== rumpf.stand) return antwort({ fehler: "Der Plan hat sich geändert.", text: "Der Plan hat sich seit der Anzeige geändert. Bitte neu laden." }, 409);
@@ -170,45 +165,26 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
       });
     }
 
-    /* Nach asynchronen Schritten (Bremse, req.json) Raumtor, Bestand, Pflicht-2FA, Rolle, Pause und Notschalter erneut prüfen. */
-    const vorTor = await sitzungsRaumTor(store(), s);
-    if (vorTor) return vorTor;
-    const vorGelesen = await bestandLesenStreng(store(), s.bestand);
-    const vorBestand = vorGelesen && vorGelesen.bestand;
-    const vorRolle = wirksameRolle(s, vorBestand);
-    if (rollenSitzungOhneFaktor(s, vorRolle)) {
-      await sitzungBeenden(sitzungsToken);
-      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
-    }
-    if (!ARTEN[vorRolle]) return antwort({ fehler: "Keine Berechtigung." }, 403);
-    const vorMandant = eigenerMandant(vorBestand, s);
-    const vorOk = !!vorMandant && kiBetriebsEntscheidung(vorMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, vorMandant.id);
-    if (!vorOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    /* Nach asynchronen Schritten (Bremse, req.json) Raumtor, Bestand, Pflicht-2FA, Rolle, Pause, Notschalter und Tarif erneut prüfen. */
+    const vor = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: ALLE_ROLLEN, funktionen: ["F15"], pfad, art: "lesen", tarifPruefen: true, antwort });
+    if (!vor.ok) return vor.response;
+    const vorBestand = vor.bestand;
+    const vorRolle = vor.rolleWirksam;
+    const vorMandant = vor.mandant;
     const frischGemeinsam = {
       ...gemeinsam,
       sitzung: { ...s, rolle: vorRolle, person: String(s.person) },
       ladeBestand: async () => vorBestand,
-      schalter: { prozess: () => "an", laufzeit: () => (vorOk ? "an" : "aus") },
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
     };
     const ladeStand = (raum, sitz, k) => standLesen(store(), { raum, person: sitz.person, betrieb: k.betrieb, art: k.art });
     const r = PLANUNG.has(vorRolle)
       ? await aenderungsuebersicht({ ...frischGemeinsam, ladeStand, ...(!creditsGesperrt(vorMandant) && opt && opt.dispatcher ? { dispatcher: opt.dispatcher } : {}) })
       : await meineAenderungen({ ...frischGemeinsam, ladeStand });
-    /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter und Betriebssteuerung erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
-      const nachTor = await sitzungsRaumTor(store(), s);
-      if (nachTor) return nachTor;
-      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
-      const nachBestand = nachGelesen && nachGelesen.bestand;
-      const nachRolle = wirksameRolle(s, nachBestand);
-      if (rollenSitzungOhneFaktor(s, nachRolle)) {
-        await sitzungBeenden(sitzungsToken);
-        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
-      }
-      if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
-      const nachMandant = eigenerMandant(nachBestand, s);
-      const nachOk = !!nachMandant && kiBetriebsEntscheidung(nachMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, nachMandant.id) && !creditsGesperrt(nachMandant);
-      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F15"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: creditsGesperrt, antwort });
+      if (!nach.ok) return nach.response;
     }
     /* Abdruck des Plans, auf dem diese Liste beruht (für „gesehen“). */
     const jetzt = await aenderungsstandErzeugen(frischGemeinsam);

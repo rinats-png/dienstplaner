@@ -1196,7 +1196,7 @@ export function BetreiberKiKostenAnsicht({
                       <td data-label="Letzte Sync">{b.letzteSync}</td>
                       <td data-label="Zeitraum">{b.zeitraum}</td>
                       <td data-label="Sync-Status"><StatusPill tone={b.statusTone} label={b.statusLabel} /></td>
-                      <td data-label="Qualität">{b.qualitaet}</td>
+                      <td data-label="Qualität">{b.qualitaet === "vorlaeufig" ? "vorläufig" : b.qualitaet}</td>
                       <td data-label="Fehlende Daten">{b.fehlend}</td>
                       <td data-label="Zeitzone">
                         <span className="c15-kik-tz-badge" title={b.zeitzoneHinweis}>{b.zeitzone}</span>

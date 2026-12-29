@@ -400,7 +400,19 @@
 }
 
 .c15-kik-tabelle--datenwahrheit {
-  min-width: 1180px;
+  min-width: 0;
+  width: 100%;
+  font-size: 12px;
+}
+
+.c15-kik-tabelle--datenwahrheit th,
+.c15-kik-tabelle--datenwahrheit td {
+  padding: 8px 6px;
+}
+
+.c15-kik-tabelle--datenwahrheit .c15-kik-tz-badge {
+  font-size: 11px;
+  padding: 2px 7px;
 }
 
 .c15-kik-tabelle th {
@@ -435,8 +447,6 @@
 }
 
 .c15-kik-tabelle--datenwahrheit td[data-label="Eimer"],
-.c15-kik-tabelle--datenwahrheit td[data-label="Letzte Sync"],
-.c15-kik-tabelle--datenwahrheit td[data-label="Zeitraum"],
 .c15-kik-tabelle--datenwahrheit td[data-label="Sync-Status"],
 .c15-kik-tabelle--datenwahrheit td[data-label="Zeitzone"],
 .c15-kik-tabelle--breit td.c15-kik-zahl,
