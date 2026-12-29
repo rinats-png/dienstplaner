@@ -46,7 +46,7 @@
 - **Dauer:** ca. `7 min`.
 
 ### Schritt 6 — Persönliche Betreiber-2FA, Recovery & Wiederherstellung (`E-10`, `FN:Z9`, `FN:Z11`, `WR-5`, `WR-4`)
-- **Was tun:** Betreiberanmeldung mit TOTP prüfen; aktuelle `10` Recovery-Codes von Verwalter + Betreiber im Passwortmanager verifizieren (Alt-Codes entfernen); Quittung `WP:WR-5` (`docs/acc45/KONTO-WIEDERHERSTELLUNG.md`) prüfen/zeichnen; nach `BE-06`-Entscheidung zweite Vertrauensperson (`WR-4`) mit Minimalrechten anlegen und 2FA testen.
+- **Was tun:** Betreiberanmeldung mit TOTP prüfen; aktuelle `10` Recovery-Codes von Verwalter + Betreiber im Passwortmanager verifizieren (Alt-Codes entfernen); Quittung `WP:WR-5` (`docs/acc45/KONTO-WIEDERHERSTELLUNG.md`) prüfen/zeichnen; zweite Vertrauensperson (`WR-4`, bereits benannt; technische Freigabe und Einrichtung stehen noch aus) mit Minimalrechten anlegen und 2FA testen.
 - **Warum:** Persönliche 2FA-Apps, Tresore und formale Quittungen sind personengebunden.
 - **Wo genau:** Authenticator-App, Passwortmanager, Betreiberkonsole `https://<APP_HOST>`.
 - **Erwartetes Ergebnis:** 2FA aktiv & verifiziert; `0` Alt-Codes im Tresor; `WR-5` quittiert; `WR-4` (sobald freigegeben) im Trockenlauf bestätigt.
@@ -96,5 +96,5 @@
 
 - [ ] Durchführung der Sitzung (ca. `60–75 min` netto) auf dem Zielsystem und mit physischen Endgeräten.
 - [ ] Reale SMTP-Testmail (M-3..M-5) & reale WebPush-Zustellung (P-2..P-5) auf Android/iOS.
-- [ ] Quittierung `WP:WR-5` sowie Personenbenennung/2FA-Test `WR-4` (nach `BE-06`).
+- [ ] Quittierung `WP:WR-5` sowie technische Freigabe, Einrichtung und 2FA-Test `WR-4` (Vertrauensperson benannt).
 - [ ] Prüfung der VPS-`.env`-Schalter, Caddy-Konfiguration, GitHub-Rulesets und `E-14` / `FN:S3,S5,Z10,T11` bei `0` echten Kundendaten.
