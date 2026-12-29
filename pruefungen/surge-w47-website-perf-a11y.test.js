@@ -338,7 +338,8 @@ describe("SURGE-W47: WCAG 2.2 AA Härtungen (W17 P2-02/P3-01/P3-02, W59 P1/P3) &
       const heroBranchen = start.match(/<div class="hero-branchen">([\s\S]*?)<\/div>/)?.[1] ?? "";
       expect([...heroBranchen.matchAll(/<li>/g)].length, "Hero-Liste enthält exakt die 8 Z5-Branchenpakete").toBe(8);
       expect(heroBranchen).not.toContain("Geplantes Branchenpaket für");
-      expect(start).toContain("acht Pakete mit Zustand 5 im Rechner.");
+      expect(start).toContain("Acht Pakete sind im Preisrechner wählbar.");
+      expect(start).not.toContain("Zustand 5");
       expect(start).not.toContain("13 weitere Branchenpakete");
       expect(start).not.toContain("Ein Rechenkern, vier Branchenpakete");
       expect(start).not.toContain("vier Pakete mit Zustand 5 im Rechner");

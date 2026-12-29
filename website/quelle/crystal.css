@@ -58,12 +58,17 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 .module>div{padding:16px 20px; margin-bottom:10px}
 .module{border-top:0}
 .pakete-liste{border-top:0; display:grid; gap:12px}
-.pakete-liste li{padding:20px 24px; border-bottom:var(--kantenbreite) solid var(--web-kante)}
+.pakete-liste li{padding:20px 24px; gap:8px var(--spalt); align-items:start; border-bottom:var(--kantenbreite) solid var(--web-kante)}
+.pakete-liste p{line-height:1.55}
+.pl-betrag,.tf-preis b{font-variant-numeric:tabular-nums}
+.pl-stand{margin-top:16px; line-height:1.5}
 .pruef-liste{gap:12px var(--spalt)}
 .preis-teaser{border-top:var(--kantenbreite) solid var(--web-kante); padding:8px 24px}
 .pt-zeile:last-of-type{border-bottom:0}
 .tf-sp,.tf-sp-mitte{border-top:var(--kantenbreite) solid var(--web-kante)}
 .tf-sp-mitte{box-shadow:inset 0 0 0 2px var(--akzent),var(--web-tiefe)}
+.tf-claim{line-height:1.45}
+.tf-sp .tick{gap:8px; line-height:1.45}
 .tabelle-w{border-top:var(--kantenbreite) solid var(--web-kante); padding:6px 14px; background:var(--web-glas-stark)}
 .tab th,.tab td{border-bottom-color:var(--haarlinie)}
 .faq{padding:4px 26px; border-top:var(--kantenbreite) solid var(--web-kante)}
@@ -163,7 +168,7 @@ main .check a{text-decoration:underline; text-underline-offset:.2em; text-decora
 .hero{padding-block:clamp(32px,4vw,64px) clamp(24px,4vw,56px)}
 .hero>.wrap{grid-template-columns:minmax(0,1fr); gap:32px var(--spalt)}
 .hero h1{max-width:12ch; font-size:clamp(2.75rem,2rem + 3.6vw,5rem); line-height:1.03}
-.hero .lead{color:var(--text-dim)}
+.hero .lead{color:var(--text-dim); max-width:36rem; line-height:1.58}
 @media (min-width:60rem){
   .hero>.wrap{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr); align-items:start}
   .hero-text{grid-column:1; grid-row:1}
@@ -172,9 +177,11 @@ main .check a{text-decoration:underline; text-underline-offset:.2em; text-decora
   .streifen{grid-column:1/-1}
 }
 .hero-branchen{border-top:0; background:var(--web-glas-karte); border:var(--kantenbreite) solid var(--web-kante);
-  border-radius:var(--r-karte); padding:16px 22px; box-shadow:var(--web-kante-innen),var(--web-tiefe)}
-.hero-branchen li{border-bottom-color:var(--haarlinie)}
+  border-radius:var(--r-karte); padding:20px 24px; box-shadow:var(--web-kante-innen),var(--web-tiefe)}
+.hb-titel{margin-bottom:8px; letter-spacing:-.015em}
+.hero-branchen li{border-bottom-color:var(--haarlinie); padding-block:7px}
 .hero-branchen li:last-child{border-bottom:0}
+.hb-fuss{margin-top:10px; padding-top:10px; border-top:1px solid var(--haarlinie); line-height:1.45}
 
 /* Platte: Glas und Umriss als eigene Ebene hinter dem Inhalt (räumliche Trennung vom Hintergrund) */
 .formkarte{background:transparent; border:0; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; isolation:isolate}
@@ -225,7 +232,9 @@ main .check a{text-decoration:underline; text-underline-offset:.2em; text-decora
 .legende li{display:inline-flex; align-items:center; gap:8px}
 .legende .chip{min-width:26px; min-height:24px; height:auto; border-radius:9px; font-size:.8125rem}
 .plan-hinweis{margin:12px 0 0; max-width:none}
-.plan-sprung{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+.plan-sprung{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:14px;
+  padding-top:12px; border-top:1px solid var(--haarlinie)}
+.plan-sprung .btn{width:100%; padding:6px 10px; font-size:.8125rem; line-height:1.2; text-align:center}
 
 .streifen{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:8px 12px}
 .streifen a{display:flex; align-items:center; gap:14px; padding:14px 16px; min-height:var(--ziel); color:var(--text); border-radius:var(--r-mittel); text-decoration:none}
@@ -348,6 +357,7 @@ html:not(.js) .antrag{cursor:default}
   .plan-tab tbody th{white-space:nowrap; padding-right:6px; font-size:.8125rem; line-height:1.2; width:auto}
   .plan-tab tbody th .g{margin-right:6px; vertical-align:middle}
   .plan-tab .chip{min-width:26px; min-height:26px; height:auto; font-size:.8125rem}
+  .plan-sprung{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 /* Beispielseite demo.html */

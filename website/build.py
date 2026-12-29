@@ -591,7 +591,7 @@ def paket_status_kurz():
     if not offen:
         return "Alle Branchenpakete sind buchbar." if buchbar(TARIFE) else "Geplantes Angebot zum Kundenstart (Online-Buchung noch deaktiviert)."
     fn = _namen_liste([p["name"] for p in frei])
-    return f"Geplantes Angebot zum Kundenstart: {fn} (Zustand 5, Online-Buchung deaktiviert); {len(offen)} weitere Pakete in Vorbereitung."
+    return f"Geplantes Angebot zum Kundenstart: {fn} (im Preisrechner wählbar, Online-Buchung aktuell noch geschlossen); {len(offen)} weitere Pakete in Vorbereitung."
 
 
 def paket_status_meta():
@@ -640,10 +640,13 @@ def paket_branchen_einleitung():
             return "Alle Branchenpakete sind buchbar."
         return (f"Die {_wort_zahl(len(frei))} Branchenpakete sind Teil des geplanten Angebots zum Kundenstart "
                 "(kostenpflichtige Online-Buchung ist derzeit deaktiviert). Klinik enthält Pflege ohne Doppelberechnung.")
+    offen_satz = ("ein weiteres Branchenpaket ist in Vorbereitung."
+                  if len(offen) == 1
+                  else f"{len(offen)} weitere Branchenpakete sind in Vorbereitung.")
     return (f"{_wort_zahl(len(frei), gross=True)} Branchenpakete in drei Kategorien — Standard, Professional und Specialized — "
-            "als geplantes Angebot zum Kundenstart (Zustand 5, im Preisrechner wählbar; kostenpflichtige Online-Buchung deaktiviert). "
+            "als geplantes Angebot zum Kundenstart (im Preisrechner wählbar; kostenpflichtige Online-Buchung aktuell noch geschlossen). "
             "Klinik enthält Pflege ohne Doppelberechnung; "
-            f"{len(offen)} weitere Branchenpakete sind ehrlich als „In Vorbereitung“ gekennzeichnet.")
+            f"{offen_satz}")
 
 
 def paket_branchen_preise_vorne():
@@ -684,7 +687,7 @@ def paket_abrechnung_zusatz():
         return "noch nicht buchbar"
     if not offen:
         return "sofern gebucht" if buchbar(TARIFE) else "geplantes Angebot zum Kundenstart"
-    return f"geplantes Angebot; {len(frei)} Pakete mit Zustand 5, {len(offen)} in Vorbereitung"
+    return f"geplantes Angebot; {len(frei)} zum Kundenstart vorgesehen, {len(offen)} in Vorbereitung"
 
 
 def paket_zahlen_text():
@@ -696,7 +699,7 @@ def paket_zahlen_text():
                 if buchbar(TARIFE)
                 else "Branchenpakete auf einem gemeinsamen Rechenkern (geplantes Angebot zum Kundenstart)")
     return (f"Branchenpakete auf einem gemeinsamen Rechenkern "
-            f"({len(frei)} mit Zustand 5, {len(offen)} in Vorbereitung)")
+            f"({len(frei)} zum Kundenstart vorgesehen, {len(offen)} in Vorbereitung)")
 
 ROLLEN = [
     ("Betreiber", "BT", "Verwaltet Betriebe, Verträge und Abrechnungsangaben — derzeit ohne "
@@ -797,8 +800,8 @@ def plan_karte():
     Ohne Skript: fertige Woche als Tabelle, ohne Bedienknöpfe; das Skript blendet die Knöpfe ein und formt den Absatz."""
     sprung = "".join(
         f'<button type="button" class="btn btn-glas btn-klein" data-sprung="{w}">{t}</button>'
-        for w, t in (("-3650", "−10 Jahre"), ("-28", "−4 Wochen"), ("jahreswechsel", "Zum Jahreswechsel"),
-                     ("28", "+4 Wochen"), ("3650", "+10 Jahre"), ("heute", "Heute")))
+        for w, t in (("-10j", "−10 Jahre"), ("-4w", "−4 Wochen"), ("jahreswechsel", "Zum Jahreswechsel"),
+                     ("+4w", "+4 Wochen"), ("+10j", "+10 Jahre"), ("heute", "Heute")))
     return f"""<section class="plan formkarte" id="wochenplan" data-plan="{PLAN_START.isoformat()}" aria-label="Wochenplan, Beispieldaten">
   <div class="platte" aria-hidden="true"></div>
   <div class="plan-kopf">
@@ -1433,8 +1436,8 @@ seiten["index.html"] = dict(
   <div class="wrap">
     <div class="hero-text">
       <h1>Ihr Dienstplan endet nicht im Dezember.</h1>
-      <p class="lead">CENTRIC speichert Zyklus und Startpunkt jeder Gruppe und rechnet daraus
-        jeden Tag, vorwärts wie rückwärts.</p>
+      <p class="lead">Legen Sie die Schichtfolge einmal fest. CENTRIC führt sie über den
+        Jahreswechsel fort und zeigt, wo im Team noch jemand fehlt.</p>
       <div class="hero-akt">
         <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
         <a class="link-pfeil" href="funktionen.html">Funktionen ansehen</a>
@@ -1545,11 +1548,11 @@ seiten["index.html"] = dict(
 
 {sect(kopfzeile("Branchen", "Ein Rechenkern, drei Paketkategorien",
                 "Was eine Branche zusätzlich braucht, kommt als Paket — in Standard, Professional "
-                "und Specialized. " + paket_status_kurz() + " Bewusst grob geschnitten: "
-                + (f"{_wort_zahl(len(_BUCHBARE_PAKETE))} Pakete mit Zustand 5 im Rechner, "
-                   f"{len(_GEPLANTE_PAKETE)} weitere Branchenpakete ehrlich in Vorbereitung."
+                "und Specialized. " + paket_status_kurz() + " "
+                + (f"{_wort_zahl(len(_BUCHBARE_PAKETE), gross=True)} Pakete sind im Preisrechner wählbar, "
+                   + ("ein weiteres in Vorbereitung." if len(_GEPLANTE_PAKETE) == 1 else f"{len(_GEPLANTE_PAKETE)} weitere in Vorbereitung.")
                    if _BUCHBARE_PAKETE and _GEPLANTE_PAKETE
-                   else f"{_wort_zahl(len(_BUCHBARE_PAKETE))} Pakete mit Zustand 5 im Rechner.")) +
+                   else f"{_wort_zahl(len(_BUCHBARE_PAKETE), gross=True)} Pakete sind im Preisrechner wählbar.")) +
       '<ul class="pakete-liste">' + "".join(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
           + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'

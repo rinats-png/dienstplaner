@@ -341,7 +341,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
   /* Mutanten der INHALTLICHEN Prüfung (nicht nur des Byte-Pins): ein frei getippter, ungekennzeichneter Paketpreis wird gefunden. */
   bauprobe("Mutation: frei getippte Paketpreise in Fließtext oder Meta-Beschreibung machen die inhaltliche Prüfung rot", () => {
     const faelle = [
-      ['paket_status_kurz() + " Bewusst grob geschnitten: "', '"kosten 59 bis 129 Euro im Monat. Bewusst grob geschnitten: "'],
+      ['"und Specialized. " + paket_status_kurz() + " "', '"und Specialized. kosten 59 bis 129 Euro im Monat. "'],
       ['desc=paket_branchen_desc(),', 'desc="Branchenpakete ab 59 € für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen",'],
       ['return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")', 'return f"+ {euro(pr)} je Monat und Betrieb"'],
     ];

@@ -80,8 +80,9 @@ html:not(.optik) .linse,html:not(.optik) .glaslicht{display:none}
     mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
     -webkit-mask-composite:xor; mask-composite:exclude; opacity:1}
   html.optik .tf-sp.tf-sp-mitte{outline:1.5px solid var(--akzent); outline-offset:-2px}
-  html.optik .tf-sp :is(p,li){text-wrap:pretty}
+  html.optik .tf-sp :is(p,li){text-wrap:pretty; line-height:1.5}
   html.optik .hero-branchen{position:relative}
+  html.optik .hero-branchen span{text-wrap:pretty}
 
   html.optik .formkarte{filter:none; isolation:auto; z-index:0}
   html.optik .formkarte::before{content:""; position:absolute; inset:13% 1.5% 0; z-index:-2;
