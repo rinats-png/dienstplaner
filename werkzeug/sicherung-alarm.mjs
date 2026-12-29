@@ -559,21 +559,64 @@ export function nachrichtBauen({ faellig = [], offen = [], kanaele = {}, jetzt, 
 /* ------------------------------------------------------------ Kanäle */
 
 /**
+ * Rendert eine Sicherungsalarm-Mail optional mit Crystal-1.5-Design (sicherung_status / betrieb_hinweis).
+ * Fällt bei jedem Lade- oder Renderfehler sicher auf Klartext zurück (0 Ausfallrisiko für Alarme).
+ * @param {{betreff:string, text:string, kritisch?:number}} n
+ * @param {string} [vorlagenModul]
+ */
+export async function alarmCrystalRendern(n, vorlagenModul) {
+  try {
+    const ziel = vorlagenModul
+      ? pathToFileURL(path.resolve(vorlagenModul)).href
+      : new URL("../server/lib/email-design/vorlagen-betrieb.mjs", import.meta.url).href;
+    const { BETRIEB_VORLAGEN } = await import(ziel);
+    if (!BETRIEB_VORLAGEN) return null;
+    const betreff = String(n && n.betreff || "");
+    const istProbe = /probemeldung|kein st(?:ö|oe)rfall/i.test(betreff);
+    const istKritisch = Number(n && n.kritisch) > 0 || /kritisch/i.test(betreff);
+    const hatMeldungen = /\b\d+\s+(?:Meldung(?:en)?|offen)\b/i.test(betreff);
+    const istNurBehoben = /\b\d+\s+behoben\b/i.test(betreff) && !hatMeldungen;
+    const istHinweis = !istKritisch && !hatMeldungen
+      && (istProbe || /alles in ordnung/i.test(betreff) || istNurBehoben || /: Lagebericht$/i.test(betreff));
+    const zeit = new Date().toISOString();
+    const gerendert = istHinweis
+      ? BETRIEB_VORLAGEN.betrieb_hinweis({
+          bereich: "Sicherungsalarm",
+          stufe: "hinweis",
+          zeitpunkt: zeit,
+          zusammenfassung: betreff.slice(0, 240),
+        })
+      : BETRIEB_VORLAGEN.sicherung_status({
+          ergebnis: istKritisch ? "fehler" : "warnung",
+          zeitpunkt: zeit,
+          hinweisText: betreff.slice(0, 240),
+        });
+    if (gerendert && typeof gerendert.html === "string" && gerendert.html.trim()) {
+      return { html: gerendert.html, inlineBilder: Array.isArray(gerendert.inlineBilder) ? gerendert.inlineBilder : [] };
+    }
+  } catch { /* Fallback auf reinen Klartext */ }
+  return null;
+}
+
+/**
  * Mailkanal über den vorhandenen Versandweg (server/lib/post-smtp.mjs: sendeSmtp). Nie sendeMail: ohne SMTP-Konfiguration
  * würde das als „Trockenlauf“ gelingen, und ein nie zugestellter Alarm sähe erfolgreich aus.
- * @param {{an: string, sende?: (an:string, betreff:string, text:string) => Promise<{ok:boolean, klasse?:string}>, modul?: string}} o
+ * @param {{an: string, sende?: (an:string, betreff:string, text:string, opt?:any) => Promise<{ok:boolean, klasse?:string}>, modul?: string, vorlagenModul?: string}} o
  */
-export function mailKanal({ an, sende, modul }) {
+export function mailKanal({ an, sende, modul, vorlagenModul }) {
   return {
     name: "mail",
-    async senden(/** @type {{betreff:string, text:string}} */ n) {
+    async senden(/** @type {{betreff:string, text:string, kritisch?:number}} */ n) {
       try {
         let f = sende;
         if (!f) {
           const m = await import(modul ? pathToFileURL(path.resolve(modul)).href : new URL("../server/lib/post-smtp.mjs", import.meta.url).href);
-          f = (a, b, t) => m.sendeSmtp(a, b, t, { dringend: true });
+          f = (a, b, t, opt) => m.sendeSmtp(a, b, t, { dringend: true, ...(opt || {}) });
         }
-        const r = await f(an, n.betreff, n.text);
+        const crystal = await alarmCrystalRendern(n, vorlagenModul);
+        const r = crystal
+          ? await f(an, n.betreff, n.text, { html: crystal.html, inlineBilder: crystal.inlineBilder })
+          : await f(an, n.betreff, n.text);
         return r && r.ok === true ? { ok: true } : { ok: false, klasse: r && /^[a-z]{2,20}$/.test(r.klasse || "") ? r.klasse : "fehler" };
       } catch { return { ok: false, klasse: "fehler" }; }
     },
