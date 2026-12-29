@@ -332,6 +332,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
   }, [zugangsSchluessel]);
 
   useEffect(() => {
+    setGespeichert([]);
     if (!merkenAktiv || !standortId.trim() || !vorlageId.trim() || typeof api.altplanZuordnungenLaden !== "function") {
       return undefined;
     }
@@ -441,18 +442,23 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
       ? { rolle: "dienstfrei" }
       : { rolle: "dienst", dienstId: merkeZiel };
     try {
+      const aktLegendeHash = stand && stand.antwort ? (stand.antwort.legendeHash ?? null) : null;
       const res = await api.altplanZuordnungSpeichern({
         standortId: sId,
         vorlageId: vId,
         typ: "kuerzel",
         rohCode: code,
         ziel,
-        legendeHash: stand && stand.antwort ? (stand.antwort.legendeHash ?? null) : null,
+        legendeHash: aktLegendeHash,
       });
       if (res && res.eintrag) {
         setGespeichert((alt) => [...alt.filter((x) => x.id !== res.eintrag.id), res.eintrag]);
         setMerkeCode("");
-        setMerkeHinweis("Zuordnung für diesen Standort und diese Vorlage gespeichert.");
+        setMerkeHinweis(
+          aktLegendeHash
+            ? "Zuordnung für diesen Standort und diese Vorlage gespeichert."
+            : "Zuordnung gespeichert (ohne erkannte Legenden-Prüfsumme).",
+        );
       }
     } catch (e) {
       setMerkeHinweis(e && e.message ? e.message : "Zuordnung konnte nicht gespeichert werden.");
@@ -527,7 +533,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
                 {gespeichert.map((e) => {
                   const zielLabel = e.ziel && e.ziel.rolle === "dienst"
                     ? namen(mandant).dienst(e.ziel.dienstId)
-                    : "Frei";
+                    : (e.ziel && e.ziel.rolle === "abwesenheit" ? "Abwesenheit (Art nicht übernommen)" : "Frei");
                   return (
                     <li key={e.id}>
                       {`${e.typ}: ${e.normCode} — ${zielLabel} (${e.status}) `}

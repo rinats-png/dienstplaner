@@ -390,24 +390,36 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     const handlerB = erzeugeAltplanZuordnungenHandler({ store: laden, aktiv: () => true });
 
     try {
-      // Unauth, Demo, MA, BR, fehlende Herkunft, fremde mandantId, unbekannter Dienst, Prototyp-Keys
+      // Unauth, Demo, MA, BR, Planer (fail-closed!), doppelte mandantId, nicht-JSON 415, Abwesenheit 400, fremde Herkunft, fremde mandantId, unbekannter Dienst, Prototyp-Keys
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET" })).http).toBe(401);
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: T.ma })).http).toBe(403);
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: T.br })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: T.pl })).http).toBe(403);
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1&mandantId=m-b", { methode: "GET", token: T.lt })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1&mandantId=m-a&mandantId=m-b", { methode: "GET", token: T.lt })).http).toBe(403);
       const tDemo = await sitzung("ALT6-DDDD-0006", "leitung", "lt", "m-a", "alt", { demo: true });
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: tDemo })).http).toBe(403);
+      expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.pl, rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "F" } } })).http).toBe(403);
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, herkunft: "https://fremd.example", rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "F" } } })).http).toBe(403);
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, rumpf: { mandantId: "m-b", standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "F" } } })).http).toBe(403);
+      const rNonJson = await handlerA(new Request(`http://${WIRT}/api/altplan/zuordnungen`, {
+        method: "POST",
+        headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "text/plain", authorization: `Bearer ${T.lt}`, "x-forwarded-for": "10.9.8.7" },
+        body: '{"standortId":"s1","vorlageId":"v1"}',
+      }));
+      expect(rNonJson.status).toBe(415);
+      const rAbw = await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ATTEST", ziel: { rolle: "abwesenheit" } } });
+      expect(rAbw.http).toBe(400);
+      expect(rAbw.code).toBe("ABWESENHEIT_NICHT_ERLAUBT");
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "GIBT_ES_NICHT" } } })).http).toBe(400);
       expect((await anfrage(handlerA, "/api/altplan/zuordnungen", { token: T.lt, rumpf: JSON.parse('{"standortId":"s1","vorlageId":"v1","__proto__":{"polluted":true}}') })).http).toBe(400);
 
-      // Planer darf anlegen & Leitung sieht es in zweiter Handler-Instanz (Persistenz!)
-      const tabMitLegende = [...TABELLE, ["Legende"], ["ZEBRAKUERZEL", "Fruehdienst 06:00-14:00"]];
+      // Leitung legt an & sieht es in zweiter Handler-Instanz (Persistenz!)
+      const tabMitLegende = [...TABELLE, ["Legende"], ["ZEBRAKUERZEL", "Fruehdienst"]];
       const legHash = legendeAusTabelle(tabMitLegende).legendeHash;
       expect(legHash).toMatch(/^[0-9a-f]{64}$/);
       const created = await anfrage(handlerA, "/api/altplan/zuordnungen", {
-        token: T.pl,
+        token: T.lt,
         rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "ZEBRAKUERZEL", ziel: { rolle: "dienst", dienstId: "F" }, legendeHash: legHash },
       });
       expect(created.http).toBe(201);
@@ -432,8 +444,8 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
       expect(rHit.vorschau.zahlen.ausMapping).toBe(1);
       expect(rHit.vorschau.zahlen.unbekanntKuerzel).toBe(0);
 
-      // Geänderte Legende blockiert stilles Übernehmen → neu_bestaetigen!
-      const tabGeaendert = [...TABELLE, ["Legende"], ["ZEBRAKUERZEL", "Nachtdienst 22:00-06:00"]];
+      // Geänderte Legende (auch ohne Uhrzeiten!) blockiert stilles Übernehmen → neu_bestaetigen!
+      const tabGeaendert = [...TABELLE, ["Legende"], ["ZEBRAKUERZEL", "Nachtdienst"]];
       const rChanged = await vorschau(T.lt, { tabelle: tabGeaendert, standortId: "s1", vorlageId: "v1" });
       expect(rChanged.http).toBe(200);
       expect(rChanged.vorschau.zahlen.ausMapping).toBe(0);

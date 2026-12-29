@@ -611,7 +611,14 @@ export function legendeAusTabelle(tabelle, o = {}) {
       if (!rollenJeCode.has(normCode)) rollenJeCode.set(normCode, new Set());
       rollenJeCode.get(normCode).add(rolle);
     }
-    hashTeile.push(`${normCode}|${farbe || ""}|${rolle}|${beginn || ""}-${ende || ""}`);
+    hashTeile.push(JSON.stringify([
+      normCode,
+      farbe || "",
+      rolle,
+      beginn || "",
+      ende || "",
+      rolle === "abwesenheit" ? "" : bezNorm(bedeutung),
+    ]));
     eintraege.push({
       kuerzel: rolle === "abwesenheit" ? null : (kuerzel || null),
       normCode: rolle === "abwesenheit" ? null : normCode,

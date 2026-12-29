@@ -418,5 +418,10 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(html).not.toContain('data-altplan-zuordnungen-liste');
     expect(html).toContain("2 über gespeicherte Zuordnung");
     expect(html).toContain("wegen geänderter Legende erneut bestätigt werden");
+
+    const src = readFileSync(path.join(wurzel, "src/komponenten/altplan-vorschau.jsx"), "utf8");
+    expect(src).toContain('useEffect(() => {\n    setGespeichert([]);');
+    expect(src).toContain('Abwesenheit (Art nicht übernommen)');
+    expect(src).toContain('ohne erkannte Legenden-Prüfsumme');
   });
 });

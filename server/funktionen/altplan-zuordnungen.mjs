@@ -36,7 +36,7 @@ import {
 
 const BASIS_PFAD = "/api/altplan/zuordnungen";
 const WIDERRUF_MUSTER = /^\/api\/altplan\/zuordnungen\/([A-Za-z0-9_-]{1,64})\/widerrufen$/;
-const ERLAUBTE_ROLLEN = new Set(["leitung", "planer"]);
+const ERLAUBTE_ROLLEN = new Set(["leitung"]);
 const SPEICHERN_FELDER = new Set(["id", "mandantId", "standortId", "vorlageId", "typ", "rohCode", "ziel", "legendeHash"]);
 const WIDERRUF_FELDER = new Set(["mandantId", "standortId", "vorlageId"]);
 
@@ -54,13 +54,14 @@ function fehlerStatus(code) {
 }
 
 function oeffentlichEintrag(e) {
+  const istAbwesenheit = e.ziel && e.ziel.rolle === "abwesenheit";
   return {
     id: e.id,
     mandantId: e.mandantId,
     standortId: e.standortId,
     vorlageId: e.vorlageId,
     typ: e.typ,
-    normCode: e.normCode,
+    normCode: istAbwesenheit ? null : e.normCode,
     ziel: e.ziel,
     legendeHash: e.legendeHash ?? null,
     status: e.status,
@@ -123,8 +124,8 @@ export function erzeugeAltplanZuordnungenHandler(o = {}) {
       if (!bz.frei) return zuVielAntwort(bz.wartet);
 
       if (req.method === "GET") {
-        const fremdMandant = url.searchParams.get("mandantId");
-        if (fremdMandant !== null && fremdMandant !== mandant.id) {
+        const mandantParams = url.searchParams.getAll("mandantId");
+        if (mandantParams.some((x) => x !== mandant.id)) {
           return antwort({ fehler: "Keine Berechtigung." }, 403);
         }
         const standortId = url.searchParams.get("standortId") || "";
@@ -143,6 +144,11 @@ export function erzeugeAltplanZuordnungenHandler(o = {}) {
         });
       }
 
+      const contentType = (req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (contentType !== "application/json") {
+        return antwort({ fehler: "Bitte JSON senden.", code: "MEDIENTYP_UNGUELTIG" }, 415);
+      }
+
       const rumpf = await req.json().catch(() => null);
       if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
       if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || hatVerbotenenSchluessel(rumpf)) {
@@ -154,6 +160,10 @@ export function erzeugeAltplanZuordnungenHandler(o = {}) {
       }
       if (Object.hasOwn(rumpf, "mandantId") && rumpf.mandantId !== mandant.id) {
         return antwort({ fehler: "Keine Berechtigung." }, 403);
+      }
+
+      if (!widerrufMatch && rumpf && rumpf.ziel && typeof rumpf.ziel === "object" && rumpf.ziel.rolle === "abwesenheit") {
+        return antwort({ fehler: "Abwesenheitskürzel werden aus Datenschutzgründen nicht gespeichert.", code: "ABWESENHEIT_NICHT_ERLAUBT" }, 400);
       }
 
       if (rumpf && rumpf.ziel && typeof rumpf.ziel === "object" && rumpf.ziel.rolle === "dienst") {

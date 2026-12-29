@@ -499,4 +499,16 @@ describe("ALT-04: Transponierte Matrix, Mehrfachschichten, Blöcke, Wochenpläne
       quelle: { status: "pruefen", zuordnungsgrund: "farbe_ohne_legende_nur_hinweis" },
     });
   });
+
+  it("legendeHash erkennt Bedeutungsänderung ohne Uhrzeiten und maskiert Art.-9-Abwesenheitstexte", () => {
+    const lFrueh = legendeAusTabelle([["Legende"], ["X", "Fruehdienst"]]);
+    const lNacht = legendeAusTabelle([["Legende"], ["X", "Nachtdienst"]]);
+    expect(lFrueh.legendeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(lNacht.legendeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(lFrueh.legendeHash).not.toBe(lNacht.legendeHash);
+
+    const lAbw1 = legendeAusTabelle([["Legende"], ["AU", "Krankmeldung (Grippe)"]]);
+    const lAbw2 = legendeAusTabelle([["Legende"], ["AU", "Krankmeldung (Reha)"]]);
+    expect(lAbw1.legendeHash).toBe(lAbw2.legendeHash);
+  });
 });
