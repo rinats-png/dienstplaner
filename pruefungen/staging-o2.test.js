@@ -88,6 +88,8 @@ describe("O2: compose.yml", () => {
     expect(dienste.caddy.ports).toEqual(["80:80", "443:443"]);
     expect(dienste.caddy.environment.STAGING_HOST).toContain(":?");
     expect(dienste.caddy.environment.STAGING_ERLAUBT).toContain(":?");
+    expect(dienste.caddy.deploy?.resources?.limits?.pids).toBe(2048);
+    expect(dienste.caddy.pids_limit).toBeUndefined();
   });
 
   it("keine Geheimnisse und keine Selbststart-/Demo-Schalter in der Datei", () => {
