@@ -385,7 +385,7 @@ describe("Selbstbuchung", () => {
     expect(rNach.status, rNach.roh).toBe(200);
     expect(rNach.stand.intelligence).toMatchObject({ name: "Intelligence", credits: 2500, zusatzCredits: 500, nachbuchungCredits: 1000 });
     expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("1.000 Credits");
-    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("einmalig");
+    expect(FL.buchungText(rNach.historie[rNach.historie.length - 1])).toContain("Monatsgesamtpreis: 148,00 € netto");
 
     // Tarifwechsel im selben Monat bewahrt Nachbuchungen + frueher[].kiDatenschutzZustimmung
     const rWechsel = await buchen(t1, "intelligence", "plus");
@@ -457,7 +457,8 @@ describe("Selbstbuchung", () => {
       const text = FL.buchungText(eintrag);
       expect(text, JSON.stringify(eintrag)).toContain(label);
       expect(text, JSON.stringify(eintrag)).not.toMatch(/\bnach_\d+\b/);
-      expect(text, JSON.stringify(eintrag)).toContain("einmalig");
+      expect(text, JSON.stringify(eintrag)).toContain(`Monatsgesamtpreis: ${String(eintrag.preisNeu.toFixed(2)).replace(".", ",")} € netto`);
+      expect(text, JSON.stringify(eintrag)).not.toContain("einmalig");
       expect(text, JSON.stringify(eintrag)).not.toContain("je Monat");
     }
 

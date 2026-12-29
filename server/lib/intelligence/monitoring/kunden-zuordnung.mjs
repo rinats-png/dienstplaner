@@ -224,7 +224,7 @@ export function ermittleKategorie(mandant) {
   if (mandant.istEntwicklung === true || mandant.entwicklungsbetrieb === true) return "entwicklung";
   if (mandant.istDemo === true || mandant.demobetrieb === true) return "demo";
   if (mandant.istTest === true) return "test";
-  if (mandant.istPilot === true || mandant.pilotbetrieb === true) return "pilot";
+  if (mandant.istPilot === true || mandant.pilotbetrieb === true || mandant.pilot === true) return "pilot";
   if (mandant.testbetrieb === true) return "test";
   return "kunde";
 }

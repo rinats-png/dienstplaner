@@ -696,6 +696,101 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
     expect(detail.kunde.letzteNutzung).toBe(zeitIso);
     expect(detail.kunde.kalkulierteKostenEuro).toBeCloseTo(0.0012, 6);
   });
+
+  it("REV-935 P2: kundenKostenDetail befüllt Fallback-Kundenobjekt bei verwaistem Mandanten ohne kern-Eintrag", async () => {
+    const zeitIso = "2026-12-28T10:15:00.000Z";
+    const mkStore = (entries) => {
+      const map = new Map(entries);
+      return {
+        async get(key) { return map.has(key) ? structuredClone(map.get(key)) : null; },
+        async getMetadata(key) { return map.has(key) ? { etag: "1", metadata: { stand: 1 } } : null; },
+        async getWithMetadata(key) { return map.has(key) ? { data: structuredClone(map.get(key)), etag: "1", metadata: { stand: 1 } } : null; },
+        async list({ prefix = "" } = {}) {
+          return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+        },
+        async set() {},
+        async setJSON(key, val) { map.set(key, structuredClone(val)); },
+        async delete() {},
+      };
+    };
+    const hauptStore = mkStore([]);
+    const kiStore = mkStore([
+      ["ki:kosten:ev:2026-12:orphan1", {
+        v: 1,
+        vorgangId: "v-orphan-1",
+        aufrufId: "aufruf-orphan-1",
+        mandantId: "m-orphan",
+        betriebHash: auditBetriebKennungFuer("raum-orphan-nicht-im-kern", 0),
+        vertragId: null,
+        preisversion: "2026-12-24",
+        tarifId: "intelligence",
+        zusatzpaketeAnzahl: 0,
+        kategorie: "kunde",
+        funktionId: "F4",
+        funktionCode: "F4",
+        funktionTitel: "Leitungsbriefing",
+        zeitpunktIso: zeitIso,
+        datumBerlin: "2026-12-28",
+        abrechnungsMonat: "2026-12",
+        anbieter: "google_gemini",
+        protokoll: "gemini_generate",
+        modell: "gemini-3.5-flash-lite",
+        modellVersion: null,
+        stufe: 1,
+        verarbeitungsArt: "synchron",
+        tokens: {
+          eingabeUncached: 500,
+          cache: 0,
+          toolUse: 0,
+          eingabeGesamt: 500,
+          ausgabeKandidaten: 100,
+          thinking: 0,
+          ausgabeGesamt: 100,
+          gesamt: 600,
+        },
+        creditsReserviert: 3,
+        creditsVerbraucht: 3,
+        kostenReserviertMikro: 1000,
+        kostenIstMikro: 900,
+        kostenQuelle: "anbieter_usage",
+        preisKatalogStand: "2026-12-28",
+        wechselkursEuroJeUsd: 1.0,
+        regionalFaktor: 1.0,
+        status: "ok",
+        httpStatus: 200,
+        finishReason: "STOP",
+        antwortzeitMs: 310,
+        versuchNr: 1,
+        wiederholungen: 0,
+        abgleichStatus: "offen",
+      }],
+    ]);
+    const dienst = erzeugeKiKostenDienst({ hauptStore });
+    const jetzt = () => Date.parse("2026-12-28T12:00:00.000Z");
+    const verbrauch = await dienst.verbrauchSpeicher.verbrauchsEintraegeFuerMandant({
+      store: kiStore,
+      mandantId: "m-orphan",
+      zeitraum: "monat",
+      jetzt,
+    });
+    expect(verbrauch.aufrufe).toBe(1);
+
+    const detail = await dienst.kundenZuordnung.kundenKostenDetail({
+      store: kiStore,
+      mandantId: "m-orphan",
+      verbrauch,
+      zeitraum: "monat",
+      jetzt,
+      hauptStore,
+    });
+    expect(detail).not.toBeNull();
+    expect(detail.kunde.mandantId).toBe("m-orphan");
+    expect(detail.kunde.aufrufe).toBe(1);
+    expect(detail.kunde.creditsVerbraucht).toBe(3);
+    expect(detail.kunde.kalkulierteKostenEuro).toBeCloseTo(0.0009, 6);
+    expect(detail.kunde.kostenEuro).toBeCloseTo(0.0009, 6);
+    expect(detail.kunde.letzteNutzung).toBe(zeitIso);
+  });
 });
 
 afterEach(() => {

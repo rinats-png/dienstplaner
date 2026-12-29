@@ -319,7 +319,7 @@ const creditPaketLabel = (e) => {
 };
 export const buchungText = (e) => [e.am.slice(0, 10), BUCHUNGSART[e.art] || e.art,
   e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("paket") && e.zu === null ? `Abbestellung${e.von ? ` ${e.von}` : ""}` : e.art.endsWith("credits") ? creditPaketLabel(e) : e.zu,
-  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : (e.art.endsWith("credits") ? `${euroNetto(e.preisNeu)} einmalig` : `${euroNetto(e.preisNeu)} je Monat`),
+  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : (e.art.endsWith("credits") ? `Monatsgesamtpreis: ${euroNetto(e.preisNeu)}` : `${euroNetto(e.preisNeu)} je Monat`),
   e.kiDatenschutzZustimmung && e.kiDatenschutzZustimmung.version ? `KI-Datenschutz ${e.kiDatenschutzZustimmung.version}` : null].filter(Boolean).join(", ");
 /** Baut den Anfragekörper für POST /api/selbstbuchung; bei bereich: "paket" wird aktion ("buchen" | "abbestellen") explizit durchgereicht. */
 export const selbstbuchungAnfrage = (o, extra = {}) => ({

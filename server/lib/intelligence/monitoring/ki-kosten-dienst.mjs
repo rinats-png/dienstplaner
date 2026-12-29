@@ -998,7 +998,17 @@ function erzeugeAdapter(standardOpts = {}) {
       }));
 
       return {
-        kunde: kunde || { mandantId, name: mandantId, tarif: "—", warnstatus: "hinweis" },
+        kunde: kunde || {
+          mandantId,
+          name: mandantId,
+          tarif: "—",
+          warnstatus: "hinweis",
+          aufrufe: verbrauch?.aufrufe ?? 0,
+          creditsVerbraucht: verbrauch?.creditsVerbraucht ?? 0,
+          kalkulierteKostenEuro: mikroZuEuro(verbrauch?.kostenIstMikro ?? 0),
+          kostenEuro: mikroZuEuro(verbrauch?.kostenIstMikro ?? 0),
+          letzteNutzung: letzteNutzung || null,
+        },
         vertragHistorie: [],
         addOnsListe: (kunde?.addOns || []).map((name, idx) => ({ id: `addon-${idx}`, name, credits: null, preisNettoEuro: null })),
         kostenVerlaufTaeglich: taeglich,

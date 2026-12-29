@@ -836,6 +836,7 @@ describe("W-ACC-KIM-12: Kategorie-Parität in hilfe/gateway.mjs über ermittleKa
       { id: "m-test-2", extra: { testbetrieb: true }, erwartet: "test" },
       { id: "m-pilot-1", extra: { istPilot: true }, erwartet: "pilot" },
       { id: "m-pilot-2", extra: { pilotbetrieb: true }, erwartet: "pilot" },
+      { id: "m-pilot-3", extra: { pilot: true }, erwartet: "pilot" },
       { id: "m-demo-1", extra: { istDemo: true }, erwartet: "demo" },
       { id: "m-demo-2", extra: { demobetrieb: true }, erwartet: "demo" },
       { id: "m-entw-1", extra: { istEntwicklung: true }, erwartet: "entwicklung" },
