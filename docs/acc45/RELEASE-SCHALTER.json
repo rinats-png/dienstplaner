@@ -803,7 +803,7 @@
     "CENTRIC_BETREIBER_WR4_FREIGABE": {
       "klasse": "schalter-aus",
       "werteform": "genau 1 (getrimmt; sonst aus)",
-      "quelle": "server/lib/betreiber-wiederherstellung.mjs (M22 W13, § 20: WR-4-Zweitfreigabe für Betreiber-2FA-Wiederherstellung; Vorgabe aus, nur exakt 1 aktiviert; erst nach Benennung der Zweitperson / BE-06)"
+      "quelle": "server/lib/betreiber-wiederherstellung.mjs (M22 W13, § 20: WR-4-Zweitfreigabe für Betreiber-2FA-Wiederherstellung; Vorgabe aus, nur exakt 1 aktiviert; Vertrauensperson benannt, technische Freigabe und Einrichtung stehen noch aus)"
     },
     "CENTRIC_MITBESTIMMUNG_WORKFLOW": {
       "klasse": "schalter-aus",
@@ -946,7 +946,7 @@
     }
   },
   "kommerzielle_quelltext_sperren": {
-    "hinweis": "Harte Compile-Time-Quelltextkonstanten fuer Track B (Rechnungsautomatisierung & Excel-V4-Abloesung) sowie Zahlung/SEPA/Buchung. Bewusst getrennt von variablen: keine CENTRIC_*-Laufzeit-Umgebungsvariablen, nicht per .env oder Compose schaltbar; Oeffnung ausschliesslich per eigenstaendigem Code-Release nach persoenlicher Betreiberfreigabe.",
+    "hinweis": "Harte Compile-Time-Quelltextkonstanten fuer Track B (Rechnungsautomatisierung & Excel-V4-Abloesung), Zahlung/SEPA/Buchung sowie Rechts-, Aufbewahrungs-, Vertrags-, Paket- und Altplan-Upload-Sperren (13/13). Bewusst getrennt von variablen: keine CENTRIC_*-Laufzeit-Umgebungsvariablen, nicht per .env oder Compose schaltbar; Oeffnung ausschliesslich per eigenstaendigem Code-Release nach persoenlicher Betreiberfreigabe.",
     "konstanten": {
       "AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN": {
         "wert": false,
@@ -1009,6 +1009,54 @@
         "bereich": "Selbstbuchung",
         "quellen": [
           "server/lib/selbstbuchung.mjs"
+        ]
+      },
+      "SELBSTSTART_BUCHT_PAKET": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Selbststart / Pakete",
+        "quellen": [
+          "server/lib/paketstand.mjs"
+        ]
+      },
+      "LOESCHWIRKUNG_FREIGEGEBEN": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Aufbewahrung / Löschung",
+        "quellen": [
+          "server/lib/regelregister.mjs"
+        ]
+      },
+      "REGELREGISTER_WIRKSAM": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Aufbewahrung / Regelregister",
+        "quellen": [
+          "server/lib/regelregister.mjs"
+        ]
+      },
+      "FREIGEGEBENE_UNTERLAGEN": {
+        "wert": null,
+        "art": "quelltext-konstante",
+        "bereich": "Vertragsunterlagen (AGB/AVV)",
+        "quellen": [
+          "server/lib/vertragsannahme.mjs"
+        ]
+      },
+      "FREIGEGEBENER_STAND": {
+        "wert": null,
+        "art": "quelltext-konstante",
+        "bereich": "Rechtstexte / Registrierung",
+        "quellen": [
+          "server/lib/einwilligung.mjs"
+        ]
+      },
+      "ALTPLAN_UPLOAD_AN": {
+        "wert": false,
+        "art": "quelltext-konstante",
+        "bereich": "Altplan-Upload",
+        "quellen": [
+          "server/funktionen/altplan-upload.mjs"
         ]
       }
     }
