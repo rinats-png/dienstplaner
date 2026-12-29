@@ -428,4 +428,97 @@ describe("W9-E1 Altplan-Parser Excel/ODS (Multi-Sheet, 1900/1904, Merged, Farben
     });
     expect(parseAltplanKern({ buffer: odsScript, name: "script.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
   });
+
+  it("neutralisiert Abwesenheits- und Art.-9-Hinweise auch auf ausgeblendeten XLSX-/ODS-Blättern vollständig", () => {
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fills count="2">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFCCCC"/></patternFill></fill>
+  </fills>
+  <cellXfs count="2">
+    <xf fillId="0"/>
+    <xf fillId="1"/>
+  </cellXfs>
+</styleSheet>`;
+    const hiddenSheet = wsXml([
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>01.01.</t></is></c><c r="C1" t="inlineStr"><is><t>02.01.</t></is></c><c r="D1" t="inlineStr"><is><t>03.01.</t></is></c><c r="E1" t="inlineStr"><is><t>04.01.</t></is></c><c r="F1" t="inlineStr"><is><t>05.01.</t></is></c><c r="G1" t="inlineStr"><is><t>06.01.</t></is></c></row>',
+      '<row r="2"><c r="A2" t="inlineStr"><is><t>Anna</t></is></c><c r="B2" t="inlineStr"><is><t>F</t></is></c><c r="C2" s="1" t="inlineStr"><is><t>krank (Grippe)</t></is></c><c r="D2" t="inlineStr"><is><t>Burnout</t></is></c><c r="E2" t="inlineStr"><is><t>Reha</t></is></c><c r="F2" t="inlineStr"><is><t>Urlaub</t></is></c><c r="G2" t="str"><f>IF(1=1,"Attest","F")</f><v>Attest</v></c></row>',
+    ].join(""));
+    const bufXlsx = makeXlsx({
+      stylesXml,
+      sheets: [
+        { name: "Aktiv", rId: "rId1", target: "worksheets/sheet1.xml", xml: wsXml('<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>01.01.</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Ben</t></is></c><c r="B2" t="inlineStr"><is><t>S</t></is></c></row>') },
+        { name: "Versteckt", rId: "rId2", target: "worksheets/sheet2.xml", state: "hidden", xml: hiddenSheet },
+      ],
+    });
+    const rXlsx = parseAltplanKern({ buffer: bufXlsx, name: "hidden-art9.xlsx" });
+    expect(rXlsx.ok).toBe(true);
+    const jsonXlsx = JSON.stringify(rXlsx);
+    for (const geheim of ["Grippe", "krank", "Burnout", "Reha", "Urlaub", "Attest"]) {
+      expect(jsonXlsx).not.toContain(geheim);
+    }
+    const verdeckt = rXlsx.eintraege.filter((e) => e.quelle.blatt === "Versteckt");
+    expect(verdeckt.find((e) => e.quelle.zelle === "B2")).toMatchObject({
+      zustand: "nicht_sichtbar",
+      anzeigeText: "F",
+      quelle: { status: "ausgelassen", originalText: "F" },
+    });
+    for (const ref of ["C2", "D2", "E2", "F2", "G2"]) {
+      const eintrag = verdeckt.find((e) => e.quelle.zelle === ref);
+      expect(eintrag).toBeDefined();
+      expect(eintrag.zustand).toBe("abwesenheit");
+      expect(eintrag.anzeigeText).toBe(ABWESENHEIT_TEXT);
+      expect(eintrag.quelle.status).toBe("ausgelassen");
+      expect(eintrag.quelle.zuordnungsgrund).toBe("abwesenheit_neutralisiert");
+      expect(eintrag.quelle.originalText).toBeUndefined();
+      expect(eintrag.stilHinweis).toBeUndefined();
+      expect(eintrag.kuerzel).toBeUndefined();
+      expect(eintrag.unsicherheitsgruende).toContain("ausgeblendetes_blatt");
+    }
+    expect(verdeckt.find((e) => e.quelle.zelle === "G2").unsicherheitsgruende).toContain("formel_nicht_neu_berechnet");
+    expect(rXlsx.blaetter.find((b) => b.name === "Versteckt").zellFarben?.C2).toBeUndefined();
+
+    const bufOds = makeOds({
+      contentXml: `<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content
+  xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+  xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+  xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+  xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+  office:version="1.2">
+  <office:automatic-styles>
+    <style:style style:name="tblHidden" style:family="table">
+      <style:table-properties table:display="false"/>
+    </style:style>
+  </office:automatic-styles>
+  <office:body>
+    <office:spreadsheet>
+      <table:table table:name="VerstecktOds" table:style-name="tblHidden">
+        <table:table-row>
+          <table:table-cell office:value-type="string"><text:p>Name</text:p></table:table-cell>
+          <table:table-cell office:value-type="string"><text:p>01.01.</text:p></table:table-cell>
+          <table:table-cell office:value-type="string"><text:p>02.01.</text:p></table:table-cell>
+        </table:table-row>
+        <table:table-row>
+          <table:table-cell office:value-type="string"><text:p>Clara</text:p></table:table-cell>
+          <table:table-cell office:value-type="string"><text:p>F</text:p></table:table-cell>
+          <table:table-cell office:value-type="string"><text:p>krank (Grippe)</text:p></table:table-cell>
+        </table:table-row>
+      </table:table>
+    </office:spreadsheet>
+  </office:body>
+</office:document-content>`,
+    });
+    const rOds = parseAltplanKern({ buffer: bufOds, name: "hidden-art9.ods" });
+    expect(rOds.ok).toBe(true);
+    const jsonOds = JSON.stringify(rOds);
+    expect(jsonOds).not.toContain("Grippe");
+    expect(jsonOds).not.toContain("krank");
+    expect(rOds.eintraege.find((e) => e.quelle.zelle === "C2")).toMatchObject({
+      zustand: "abwesenheit",
+      anzeigeText: ABWESENHEIT_TEXT,
+      quelle: { status: "ausgelassen", zuordnungsgrund: "abwesenheit_neutralisiert" },
+    });
+  });
 });

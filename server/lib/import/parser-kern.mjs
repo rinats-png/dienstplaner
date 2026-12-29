@@ -2268,7 +2268,13 @@ export function altplanErgebnisBauen({
         let qStatus = "eindeutig";
         let zuordnungsgrund = klassifikation === "aktiv" ? "tabellenzelle" : klassifikation;
 
-        if (klassifikation === "ausgeblendet") {
+        /* Art.-9-DSGVO-Schutz zwingend vor dem ausgeblendet-Zweig, damit weder anzeigeText noch originalText/stilHinweis leaken. */
+        if (!istFormelOhneWert && !istNurFarbe && typeof rohWert === "string" && istAbwesenheitsHinweis(rohWert)) {
+          zustand = "abwesenheit";
+          qStatus = klassifikation === "ausgeblendet" ? "ausgelassen" : "eindeutig";
+          zuordnungsgrund = "abwesenheit_neutralisiert";
+          if (klassifikation === "ausgeblendet") unsicherheitsgruende.push("ausgeblendetes_blatt");
+        } else if (klassifikation === "ausgeblendet") {
           zustand = "nicht_sichtbar";
           qStatus = "ausgelassen";
           if (istFormelOhneWert) {
@@ -2295,10 +2301,6 @@ export function altplanErgebnisBauen({
           qStatus = "fehler";
           zuordnungsgrund = "tabellenfehler";
           unsicherheitsgruende.push("tabellenfehler");
-        } else if (typeof rohWert === "string" && istAbwesenheitsHinweis(rohWert)) {
-          zustand = "abwesenheit";
-          qStatus = "eindeutig";
-          zuordnungsgrund = "abwesenheit_neutralisiert";
         } else if (typeof rohWert === "string" && istDienstfreiHinweis(rohWert)) {
           zustand = "dienstfrei";
           qStatus = "eindeutig";
