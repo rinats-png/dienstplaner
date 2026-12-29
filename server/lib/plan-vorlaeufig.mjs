@@ -24,15 +24,18 @@
    ========================================================================== */
 import { servermitteilung, TITEL_MAX, TEXT_MAX } from "./mitteilungen.mjs";
 import { istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
+import { monatAbgeschlossen } from "./monatsabschluss-stand.mjs";
 
 export const AUFGABE_ART = "planBestaetigen";
 export const ENTSCHEIDUNGEN = Object.freeze(["bestaetigen", "verwerfen"]);
 export const BESTAETIGEN_STATUS = Object.freeze({
   "anfrage-ungueltig": 400, "keine-berechtigung": 403, "nicht-gefunden": 404, "erledigt": 409,
-  "monat-nicht-freigegeben": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-fehlgeschlagen": 500,
+  "monat-nicht-freigegeben": 409, "monat-abgeschlossen": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-fehlgeschlagen": 500,
 });
 export const MONAT_NICHT_FREIGEGEBEN_TEXT = "Der Monat ist noch nicht freigegeben. Verbindlich informiert die Freigabe; "
   + "die Aufgabe erledigt sich dann von selbst.";
+export const MONAT_ABGESCHLOSSEN_TEXT = "Der Monat ist bereits abgeschlossen. Eine nachträgliche verbindliche "
+  + "Planänderungsmitteilung ist nicht mehr möglich; die Aufgabe kann verworfen werden.";
 export const VERWERFEN_HINWEIS = "Mitteilung verwerfen – die Planänderung selbst bleibt, bitte ggf. im Plan korrigieren.";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -139,6 +142,8 @@ export function aufgabeEntscheiden(m, { id, entscheidung, ich, rolle, darfFreige
   const q = a.quelle;
   const personDa = (Array.isArray(m.personen) ? m.personen : []).some((p) => istObjekt(p) && gleichId(p.id, q.personId));
   if (entscheidung === "bestaetigen" && !personDa) return { absage: nein("nicht-gefunden") };
+  if (entscheidung === "bestaetigen" && typeof q.tag === "string" && monatAbgeschlossen(m, q.tag))
+    return { absage: nein("monat-abgeschlossen", { meldung: MONAT_ABGESCHLOSSEN_TEXT }) };
   if (entscheidung === "bestaetigen" && q.tag !== undefined && (typeof q.tag !== "string" || istEntwurfstag(m, q.tag, heute)))
     return { absage: nein("monat-nicht-freigegeben", { meldung: MONAT_NICHT_FREIGEGEBEN_TEXT }) };
   const erledigt = { erledigt: entscheidung === "bestaetigen" ? "bestaetigt" : "verworfen", erledigtAm: am, erledigtVon: ich };
