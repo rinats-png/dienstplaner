@@ -31,7 +31,8 @@ import { StempelPuffer, StempelHinweis } from "./stempelpuffer.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { UngeplantHinweis } from "./ungeplanthinweis.jsx";
 import { Zelle } from "../ui/leisten.jsx";
-import { ABW, abwArt, personTag, urlaubskonto, offeneErfassung, freigabeStand, nachweisStand, auslastung, tagesaufgaben, wunschAm, kontoVerlauf } from "../lib/fachlogik.js";
+import { ABW, abwArt, personTag, besetzung, urlaubskonto, offeneErfassung, freigabeStand, nachweisStand, auslastung, tagesaufgaben, wunschAm, kontoVerlauf } from "../lib/fachlogik.js";
+import { darf } from "../lib/berechtigung.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
 import { darfSichBewerben, meineOffenenSchichten, meldungsStand } from "../lib/offene-schichten.js";
 import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
@@ -125,19 +126,46 @@ export const MBlatt = ({ offen, onClose: zumachen, titel, children, schutz = fal
 };
 
 /* ================================ HEUTE ================================= */
-export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab) }) {
+export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab), aufRechner }) {
   const m = sitz.mandant, p = sitz.person;
   const d0 = heute();
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const t = personTag(m, p, d0);
   const da = t.dienstId && map[t.dienstId];
   const vorgang = stempelVorgang(m, p, d0);
+  const stempelAktiv = p.imSchichtdienst !== false;
   const morgen = personTag(m, p, addDays(d0, 1));
   const morgenDa = morgen.dienstId && map[morgen.dienstId];
   const aufgaben = useMemo(() => tagesaufgaben(sitz).filter((a) => a.art !== "stempel"), [m, p.id]);
   const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));
   const ungeplant = istUngeplant((m.erfassung || {})[`${p.id}|${d0}`]);
   const naechster = da ? null : naechsterDienst(m, p, d0);   // W3 (W4-Abnahme 43): nächster veröffentlichter Dienst
+  const istFuehrung = !!(p && (p.rolle === "leitung" || p.rolle === "planer" || p.rolle === "subplaner"));
+  const kannPlanSehen = istFuehrung && darf(sitz, "plan.view.unit");
+  const kannAntraegeEntscheiden = istFuehrung && darf(sitz, "req.approve.unit");
+  const dringende = aufgaben.filter((a) => a.dringend);
+  const restAufgaben = istFuehrung ? aufgaben.filter((a) => !a.dringend) : aufgaben;
+  const anfragenListe = m.anfragen || [];
+  const eigeneAntraege = anfragenListe.filter((a) => a.personId === p.id && a.status === "offen" && a.typ !== "einsatz").length;
+  const tauschAnMich = anfragenAnMich(anfragenListe, p.id, d0).length;
+  const tauschOffen = offeneGesuche(anfragenListe, d0).filter((a) => a.personId !== p.id).length;
+  const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
+  const besHeute = useMemo(() => {
+    if (!kannPlanSehen) return null;
+    const eintraege = Object.values(besetzung(m, d0) || {});
+    let soll = 0, ist = 0, luecken = 0;
+    for (const b of eintraege) {
+      if (b && b.soll > 0) {
+        soll += b.soll;
+        ist += b.anzahl;
+        if (b.diff < 0) luecken += Math.abs(b.diff);
+      }
+    }
+    return { soll, ist, luecken };
+  }, [kannPlanSehen, m, d0]);
+  const offeneAusschreibungen = kannPlanSehen ? (m.ausschreibungen || []).filter((a) => a.status === "offen").length : 0;
+  const offeneAntraegeAlle = kannAntraegeEntscheiden ? anfragenListe.filter((a) => a.status === "offen" && a.typ !== "einsatz").length : 0;
+  const gehZuAnsicht = (ziel, mobilFallback) => { if (typeof aufRechner === "function") aufRechner(ziel); else mobilFallback(); };
 
   /* Aufgaben der eigenen Person öffnen das Blatt, in dem sie sich erledigen lassen — nicht nur den Plan. */
   const zuAufgabe = (a) => {
@@ -148,10 +176,9 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
     else oeffnen(a.ziel);
   };
 
-  return (
-    <div>
-      <TelefonKopf p={p} d0={d0} />
-
+  /* W-C03: Eigene Schichtkarte inkl. Zeiterfassung (falls aktiviert). Bei Führung/Planung steht sie
+     unter den betrieblichen Prioritäten als „Eigene Schichten“, bei Beschäftigten ganz oben. */
+  const schichtBlock = (<>
       {/* Der Dienst des Tages — die wichtigste Karte, immer oben (Referenz 43). Ohne Dienst heute zeigt sie den nächsten
           veröffentlichten Dienst (ohne Stempeln). Ein offener Dienst von gestern (über Mitternacht) steht darunter und
           trägt dann allein das Stempeln: zuerst ausstempeln. */}
@@ -162,7 +189,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
           <div className="th-ort">{heldOrt(m, p, d0, da)}</div>
           {pauseText(da) && <div className="th-ort">{pauseText(da)}</div>}
           {festEingeplant(m, p.id, d0) && <MFest />}
-          {!vorgang.vortag && <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>}
+          {!vorgang.vortag && stempelAktiv && <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>}
         </section>
       ) : naechster && !vorgang.offen ? (
         <section className="th-held" aria-label="Nächster Dienst">
@@ -174,14 +201,14 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
           </button>
         </section>
       ) : null}
-      {vorgang.vortag ? (
+      {stempelAktiv && vorgang.vortag ? (
         <MKarte style={{ padding: 22 }}>
           <Rubrik>Offener Dienst von gestern</Rubrik>
           <div style={{ fontSize: 23, fontWeight: 650, letterSpacing: "-.03em", margin: "9px 0 4px" }}>
             {vorgang.st ? `Eingestempelt gestern ${vorgang.st.start}` : "Nachtdienst von gestern ohne Einstempeln"}</div>
           <div style={{ marginTop: 18 }}><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
         </MKarte>
-      ) : da || (naechster && !t.abwesenheit && !vorgang.offen && !ungeplant) ? null : vorgang.offen ? (
+      ) : da || (naechster && !t.abwesenheit && !vorgang.offen && !ungeplant) ? null : stempelAktiv && vorgang.offen ? (
         /* Eingestempelt, aber heute kein Dienst (mehr) im Plan — etwa nach
            einer Planänderung. Der Beginn bleibt sichtbar und beendbar. */
         <MKarte style={{ padding: 22 }}>
@@ -202,6 +229,70 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
                 : morgen.quelle === "entwurf" ? "Der Plan für morgen ist noch nicht veröffentlicht." : "Auch morgen kein Dienst."}
           </div>
         </div>)}
+  </>);
+
+  return (
+    <div>
+      <TelefonKopf p={p} d0={d0} />
+
+      {istFuehrung ? (<>
+        {/* W-C03 Reihenfolge Führung/Planung: heutige Besetzung → offene Schichten → dringende Entscheidungen → aktuelle Anträge → direkter Dienstplanzugang → eigene Schichten. */}
+        <section aria-label="Überblick für heute" data-mobil-prioritaet="leitung">
+          <MKarte style={{ padding: "2px 14px" }}>
+            {kannPlanSehen && besHeute && (
+              <MZeile links="Heutige Besetzung"
+                ton={besHeute.luecken > 0 ? "danger" : undefined}
+                unten={besHeute.soll === 0 ? "Kein Soll-Bedarf für heute hinterlegt"
+                  : besHeute.luecken > 0 ? `${besHeute.luecken} ${besHeute.luecken === 1 ? "Platz" : "Plätze"} unbesetzt` : "Vollständig besetzt"}
+                rechts={besHeute.soll > 0 ? <Pill size="sm" tone={besHeute.luecken > 0 ? "danger" : "ok"}>{besHeute.ist}/{besHeute.soll}</Pill> : undefined}
+                onClick={() => gehZuAnsicht("lage", () => setTab("plan"))} />)}
+            {kannPlanSehen && (
+              <MZeile links="Offene Schichten"
+                ton={(besHeute && besHeute.luecken > 0) || offeneAusschreibungen > 0 ? "warn" : undefined}
+                unten={offeneAusschreibungen > 0 ? `${offeneAusschreibungen} ${offeneAusschreibungen === 1 ? "Ausschreibung" : "Ausschreibungen"} offen`
+                  : besHeute && besHeute.luecken > 0 ? "Lücken in der heutigen Besetzung" : "Keine offenen Ausschreibungen"}
+                rechts={offeneAusschreibungen > 0 ? <Pill size="sm" tone="warn">{offeneAusschreibungen}</Pill> : undefined}
+                onClick={() => gehZuAnsicht("offene", () => oeffnen("offene"))} />)}
+            <MZeile links="Dringende Entscheidungen"
+              ton={dringende.length > 0 ? "danger" : undefined}
+              unten={dringende.length > 0 ? dringende[0].titel : "Keine dringenden Vorgänge"}
+              rechts={dringende.length > 0 ? <Pill size="sm" tone="danger">{dringende.length}</Pill> : undefined}
+              onClick={() => dringende.length > 0 ? zuAufgabe(dringende[0]) : gehZuAnsicht("lage", () => setTab("plan"))} />
+            {kannAntraegeEntscheiden && (
+              <MZeile links="Aktuelle Anträge"
+                ton={offeneAntraegeAlle > 0 ? "warn" : undefined}
+                unten={offeneAntraegeAlle > 0 ? "Warten auf Entscheidung" : "Keine offenen Anträge"}
+                rechts={offeneAntraegeAlle > 0 ? <Pill size="sm" tone="warn">{offeneAntraegeAlle}</Pill> : undefined}
+                onClick={() => gehZuAnsicht("antraege", () => setTab("anliegen"))} />)}
+            {kannPlanSehen && (
+              <MZeile links="Dienstplan öffnen"
+                unten="Direkter Zugang zur Einsatz- und Monatsplanung"
+                onClick={() => gehZuAnsicht("plan", () => setTab("plan"))} />)}
+          </MKarte>
+        </section>
+        <Rubrik style={{ margin: "20px 0 10px" }}>Eigene Schichten</Rubrik>
+        {schichtBlock}
+      </>) : (<>
+        {/* W-C03 Reihenfolge Beschäftigte: nächster Dienst → aktuelle Schicht → Zeiterfassung (falls aktiv) → eigene Anträge → Diensttausch → persönliche Mitteilungen. */}
+        {schichtBlock}
+        <section aria-label="Deine Prioritäten" data-mobil-prioritaet="mitarbeiter">
+          <MKarte style={{ padding: "2px 14px" }}>
+            <MZeile links="Eigene Anträge"
+              unten={eigeneAntraege === 1 ? "1 eigener Antrag offen" : eigeneAntraege > 1 ? `${eigeneAntraege} eigene Anträge offen` : "Keine offenen Anträge"}
+              rechts={eigeneAntraege > 0 ? <Pill size="sm" tone="warn">{eigeneAntraege}</Pill> : undefined}
+              onClick={() => setTab("anliegen")} />
+            <MZeile links="Diensttausch"
+              unten={tauschAnMich > 0 ? `${tauschAnMich} ${tauschAnMich === 1 ? "Anfrage" : "Anfragen"} an dich`
+                : tauschOffen > 0 ? `${tauschOffen} offene ${tauschOffen === 1 ? "Suche" : "Suchen"} in der Tauschbörse` : "Keine offenen Tauschanfragen"}
+              rechts={(tauschAnMich + tauschOffen) > 0 ? <Pill size="sm" tone={tauschAnMich > 0 ? "warn" : undefined}>{tauschAnMich + tauschOffen}</Pill> : undefined}
+              onClick={() => setTab("anliegen")} />
+            <MZeile links="Persönliche Mitteilungen"
+              unten={ungelesen > 0 ? `${ungelesen} ungelesen` : "Alles gelesen"}
+              rechts={ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : undefined}
+              onClick={() => oeffnen("post")} />
+          </MKarte>
+        </section>
+      </>)}
 
       <KorrekturKarte sitz={sitz} akt={akt} />
       {p && p.rolle === "mitarbeiter" && <AenderungenKarte rolle={p.rolle} />}
@@ -229,9 +320,9 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
           </div>
         </MKarte>))}
 
-      {aufgaben.length > 0 && (<>
+      {restAufgaben.length > 0 && (<>
         <Rubrik style={{ margin: "26px 0 12px" }}>Das wartet auf dich</Rubrik>
-        {aufgaben.map((a, i) => (
+        {restAufgaben.map((a, i) => (
           <MKarte key={i} ton={a.dringend ? "danger" : undefined}
             onClick={() => zuAufgabe(a)}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
@@ -768,7 +859,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         {/* B-P2: Hinweise der Schale (Offlineleiste) über jedem Reiter, nicht nur in der Rechneransicht. */}
         {hinweise}
         <StempelHinweis />
-        {tab === "heute" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} zeige={zeige} />}
+        {tab === "heute" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} zeige={zeige} aufRechner={aufRechner} />}
         {tab === "plan" && <MPlan sitz={sitz} akt={akt} oeffnen={oeffnen} startTag={ziel && ziel.tag} startGenutzt={() => setZiel(null)} />}
         {tab === "anliegen" && <MAnliegen sitz={sitz} akt={akt} oeffnen={oeffnen} zumKonto={!!(ziel && ziel.konto)} kontoGezeigt={() => setZiel(null)} />}
         {tab === "mehr" && <MMehr sitz={sitz} akt={akt} oeffnen={oeffnen} aufRechner={aufRechner} />}

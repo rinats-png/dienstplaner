@@ -429,6 +429,19 @@ html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::
   }
 }
 
+/* Ab 1440 px Desktopbreite ohne horizontale Maske/Beschneidung mehrzeilig umbrechen (z. B. „Großkunden“). */
+@media (min-width: 1440px) {
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    overflow-y: visible;
+    padding-left: calc(var(--luft) - 14px);
+    padding-right: var(--luft);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
 .c15-gk-schwelle {
   color: var(--v4-text);
 }
