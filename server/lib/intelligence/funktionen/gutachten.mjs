@@ -15,6 +15,7 @@ import { bestandFuerRolle } from "../../rechte.mjs";
 import { besetzung } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { pruefen, mitMerkmalen } from "../../engine/befunde.mjs";
+import { faktenquelleErzeugen } from "../../engine/rechenkern.mjs";
 import { ersatzVorschlaege } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
 import { verbesserungAnwenden } from "../../engine/planer-verbessern.mjs";
@@ -597,7 +598,7 @@ export function gutachtenGegenrechnung(a) {
 }
 
 /** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler, unvollständiger Kennzeichnung, Sperrlisten-Treffer oder Gegenrechnungsabweichung null. */
-async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe, basis, rohAusBestand, rohMandant) {
+async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe, basis, rohAusBestand, rohMandant, sicht, heute) {
   try {
     const st = dispatcher.status();
     if (!st || st.bereit !== true) return null;
@@ -611,7 +612,29 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     if (!istObj(rohBasis)) return null;
     const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
     if (!textPruefen("", sperrliste).ok) return null;
+    const [j, mo] = ym.split("-").map(Number);
+    const von = `${ym}-01`;
+    const bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
     const fakten = [...faktenAusGutachten(basis)];
+    const geseheneRefs = new Set(fakten.map((f) => f.ref));
+    if (istObj(sicht) && istIsoTag(heute)) {
+      try {
+        const kernFakten = faktenquelleErzeugen({ heute: () => heute })({
+          funktion: "F18",
+          sicht,
+          zeitraum: { von, bis },
+        });
+        for (const f of kernFakten) {
+          if (f && f.feld === "kennzahl.wert" && typeof f.ref === "string" && !geseheneRefs.has(f.ref)
+            && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+            geseheneRefs.add(f.ref);
+            fakten.push({ feld: "kennzahl.wert", ref: f.ref, wert: f.wert });
+          }
+        }
+      } catch {
+        /* fail-closed: ohne Kernkennzahlen bleiben nur die Gutachten-Fakten erlaubt */
+      }
+    }
     const zeitRe = /^([01]?\d|2[0-3]):([0-5]\d)$/;
     const zuMin = (s) => {
       const [h, mi] = s.split(":").map(Number);
@@ -643,9 +666,6 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
         }
       }
     }
-    const [j, mo] = ym.split("-").map(Number);
-    const von = `${ym}-01`;
-    const bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
     const anfrage = {
       funktion: "F18",
       eingabe: { zeitraum: { von, bis } },
@@ -705,6 +725,6 @@ export async function begutachten(o) {
   const basis = { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS, transparenz: GUTACHTEN_TRANSPARENZ,
     ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
   if (basis.leer || fremdeSitzung(sitzung) || !istDispatcher(o.dispatcher)) return basis;
-  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe, basis, rohAusBestand, o.rohMandant);
+  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe, basis, rohAusBestand, o.rohMandant, m, o.heute);
   return zusammenfassung ? { ...basis, zusammenfassung } : basis;
 }

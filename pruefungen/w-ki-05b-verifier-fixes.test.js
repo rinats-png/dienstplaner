@@ -22,21 +22,27 @@
       `vorgabe.name` fehlt.
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
+import { randomBytes } from "node:crypto";
 import { ausgabePruefen, erlaubtAusPaket } from "../server/lib/intelligence/gateway/pruefer.mjs";
+import { faktenpaketBilden } from "../server/lib/intelligence/faktenpaket.mjs";
 import { sperrlisteBilden, leckPruefen } from "../server/lib/intelligence/leckpruefung.mjs";
-import { planvorschlagMitDispatcher, planvorschlagKennzahlenGeprueft, planvorschlagTextZulaessig } from "../server/lib/intelligence/funktionen/planvorschlag-fakten.mjs";
+import { planvorschlagMitDispatcher, planvorschlagKennzahlenGeprueft, planvorschlagTextZulaessig, planvorschlagFaktenquelle } from "../server/lib/intelligence/funktionen/planvorschlag-fakten.mjs";
 import { rechenkernGegenrechnungErzeugen } from "../server/lib/intelligence/funktionen/rechenkern-gegenrechnung.mjs";
-import { leitstandKennzahlenGeprueft } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
-import { ausgabeZahlenInMenge } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { leitstandKennzahlenGeprueft, leitstandFaktenquelle } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
+import { ausgabeZahlenInMenge, personalansatzFaktenquelle } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { schichtmodellFaktenquelle } from "../server/lib/intelligence/funktionen/schichtmodell-fakten.mjs";
 import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F5_UEBERSETZUNG_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { personalansatzGegenrechnung } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
-import { gutachtenGegenrechnung } from "../server/lib/intelligence/funktionen/gutachten.mjs";
+import { gutachtenGegenrechnung, gutachtenFaktenquelle, begutachten } from "../server/lib/intelligence/funktionen/gutachten.mjs";
 import { planvorschlagGegenrechnung } from "../server/lib/intelligence/funktionen/planvorschlag-fakten.mjs";
 import { suchen } from "../server/lib/intelligence/hilfe/suche.mjs";
 import { korpusFuerRolle } from "../server/lib/intelligence/hilfe/korpus.mjs";
 import { hilfeBeantworten } from "../server/lib/intelligence/hilfe/assistent.mjs";
-import { vorgabenKonflikte } from "../server/lib/vorgaben-konflikte.mjs";
+import { vorgabenKonflikte, regelKonflikteFakten } from "../server/lib/vorgaben-konflikte.mjs";
+import { faktenquelleErzeugen } from "../server/lib/engine/rechenkern.mjs";
+import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { BERICHT_RANGFOLGE } from "../server/lib/engine/erfuellungsbericht.mjs";
+import { KI_FUNKTIONEN } from "../server/lib/ki-steuerung.mjs";
 import { bestand, S } from "./intelligence-gateway-fixture.mjs";
 
 const HEUTE = "2026-12-28";
@@ -547,5 +553,385 @@ describe("8. P1-4 (App #164 Re-Verify): erlaubteZeiten, erlaubteRefs, erlaubteDa
       fakten: [{ id: "f.0", feld: "regel.art", ref: "admin.99.x1", art: "kennung", wert: "zaehlregel" }],
     };
     expect(erlaubtAusPaket(f17RegelRef).paketSchluesselMitZiffern.has("admin.99.x1")).toBe(false);
+  });
+});
+
+describe("9. Live-Gemini-Verifier-Fixes (54-F13, F4, F12, F6, F8, F10, F14, F16, F17, F18) — positiv & Null-Abschwächung", () => {
+  const TAG = "2026-12-29";
+  const MONAT = "2026-12";
+  const ALL_KI_LIVE = {
+    betrieb: { an: true, am: "2026-12-01T00:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+    betriebsratFrage: { antwort: "nein", am: "2026-12-01T00:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+    funktionen: Object.fromEntries(KI_FUNKTIONEN.map((id) => [id, { an: true, am: "2026-12-01T00:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" }])),
+    protokoll: [],
+  };
+  const alphaLive = {
+    id: "m-alpha-live",
+    name: "Alpha Synthetik GmbH",
+    betrieb: "Alpha Synthetik GmbH",
+    tarif: "enterprise",
+    preisversion: "2026-12-24",
+    preisgestaltung: {
+      tarif: "enterprise",
+      paket: "enterprise",
+      intelligence: { tarif: "intelligence", ab: MONAT, zustimmung: { von: "Amara Zirbelwald", datum: "2026-12-01" }, zusatzpakete: [] },
+    },
+    anker: "2026-12-01",
+    zyklus: { tage: ["F", "F", "S", "-", "N", "-", "-"] },
+    einheiten: [
+      { id: "e1", name: "Station Nord", mindestbesetzung: { F: { mo_do: 2, fr: 2, sa: 1, so: 1 }, S: { mo_do: 1, fr: 1, sa: 1, so: 1 } } },
+      { id: "e2", name: "Station Süd", mindestbesetzung: { F: { mo_do: 1, fr: 1, sa: 1, so: 1 } } },
+    ],
+    dienstarten: [
+      { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 },
+      { id: "F930", name: "Früh spät", start: "09:30", ende: "17:30", pause: 30 },
+      { id: "S", name: "Spät", start: "14:00", ende: "22:00", pause: 30 },
+      { id: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30 },
+    ],
+    qualifikationen: [{ id: "pfk", name: "Fachkraft" }, { id: "assistenz", name: "Assistenz" }],
+    einstellungen: { ruhezeit: 12, kiSteuerung: ALL_KI_LIVE },
+    vorgaben: [
+      { id: "v-min", status: "aktiv", regelart: "zaehlregel", staerke: "muss", parameter: { ereignis: "N", richtung: "mindestens", grenze: 6, fenster: { art: "kalendermonat" } } },
+      { id: "v-max", status: "aktiv", regelart: "zaehlregel", staerke: "soll", parameter: { ereignis: "N", richtung: "hoechstens", grenze: 3, fenster: { art: "kalendermonat" } } },
+    ],
+    personen: [
+      { id: "l1", vorname: "Amara", nachname: "Zirbelwald", rolle: "leitung", bereich: "e1", wochenstunden: 40, qualifikationen: ["pfk"], zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e1" }], status: "aktiv", imSchichtdienst: true },
+      { id: "p1", vorname: "Benoit", nachname: "Kieselbach", rolle: "planer", bereich: "e1", wochenstunden: 38.5, qualifikationen: ["pfk"], zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e1" }], status: "aktiv", imSchichtdienst: true },
+      { id: "m1", vorname: "Cora", nachname: "Nebelhorn", rolle: "mitarbeiter", bereich: "e1", wochenstunden: 30, geburtsdatum: "1984-05-12", qualifikationen: ["pfk"], zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e1" }], status: "aktiv", imSchichtdienst: true },
+      { id: "m2", vorname: "Dario", nachname: "Kupferklee", rolle: "mitarbeiter", bereich: "e2", wochenstunden: 39, qualifikationen: ["assistenz"], zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e2" }], status: "aktiv", imSchichtdienst: true },
+      { id: "kd1", vorname: "Klara", nachname: "KundeAlpha", rolle: "kunde", bereich: "e1", wochenstunden: 0, status: "aktiv" },
+    ],
+    bedarf: { "e1|F": 2, "e1|S": 1, "e2|F": 1 },
+    abweichungen: {
+      "m1|2026-12-27": "S",
+      "m1|2026-12-28": "F",
+      "m1|2026-12-29": "F",
+      "m1|2026-12-30": "S",
+      "m2|2026-12-27": "F",
+      "m2|2026-12-28": "S",
+      "m2|2026-12-29": "S",
+      "m2|2026-12-30": "F",
+      "l1|2026-12-29": "F",
+      "p1|2026-12-29": "S",
+    },
+    abwesenheiten: [
+      { id: "ab1", personId: "m1", von: "2026-12-23", bis: "2026-12-25", art: "krank", grund: "Erkältung" },
+      { id: "ab2", personId: "m2", von: "2026-12-31", bis: "2027-01-02", art: "urlaub" },
+    ],
+    anfragen: [{ id: "q1", typ: "tausch", personId: "m1", datum: "2026-12-30", status: "offen", text: "Tauschwunsch" }],
+    bestaetigungen: [],
+    protokoll: [],
+  };
+  const liveBestand = { version: 1, stand: 1, session: null, mandanten: [alphaLive] };
+  const liveSitzung = { rolle: "leitung", name: "Amara Zirbelwald", bestand: "raum-live", betrieb: 0, mandantId: "m-alpha-live", person: "l1", zweifaktor: true };
+  const liveSicht = bestandFuerRolle(liveBestand, liveSitzung).mandanten[0];
+  const liveSperr = sperrlisteBilden(alphaLive, { raum: "raum-live" });
+  const liveVersionen = { engine: "1.0", regelstand: "2026-12", tarifstand: "2026-12" };
+  const liveBerichtF13 = berichtSynthetisch({
+    ym: MONAT,
+    massgeblich: { kategorie: "besetzung", status: "offen" },
+    zusammenfassung: {
+      kategorien: { erfuellt: 2, erfuelltImVorschlag: 0, verletzt: 0, offen: 1, nichtBewertbar: 4 },
+      stellen: { gesamt: 10, voll: 8, offen: 2, bedarfOffen: 0 },
+      qualifikation: { stellen: 2, offen: 0 },
+      eigeneEinteilungen: 8,
+      konflikte: { gesamt: 1, gelistet: 1, abgeschnitten: false, mitWegen: 0, wegeUnvollstaendig: 0, ursacheUnvollstaendig: 0 },
+      vorgabenNichtImPlan: [{ vorgabeId: "v1", regelart: "musterregel", staerke: "soll", grund: "nicht_unterstuetzt" }],
+    },
+    konflikte: [{ datum: TAG, dienstId: "F", art: "besetzung", fehlt: 1, qualFehlt: false, fehlendeQualifikationen: [], ursache: "keinPersonal", regeln: [], grund: "vorgabe", wegeStatus: "keine", wege: [] }],
+  });
+
+  it("akzeptiert alle 10 realen Live-Gemini-Antwortmuster (54-F13, F4, F12, F6, F8, F10, F14, F16, F17, F18) inkl. P-10-Gegenrechnung", async () => {
+    const geheimnis = randomBytes(32);
+    let ctx = {};
+    const kernQ = faktenquelleErzeugen({ heute: () => TAG });
+    const lsQ = leitstandFaktenquelle(() => TAG);
+    const smQ = schichtmodellFaktenquelle(() => TAG);
+    const guQ = gutachtenFaktenquelle(() => TAG);
+    const pvQ = planvorschlagFaktenquelle(() => ctx.planvorschlag ?? null);
+    const faktenquelle = (a) => {
+      if (a.funktion === "F4" || a.funktion === "F11" || a.funktion === "F12") return lsQ(a);
+      if (a.funktion === "F8") return smQ(a);
+      if (a.funktion === "F10" || a.funktion === "F14") {
+        return personalansatzFaktenquelle(() => TAG, { imTarif: true, ...(ctx.parameter ? { parameter: ctx.parameter } : {}) })(a);
+      }
+      if (a.funktion === "F17") return [...kernQ(a), ...regelKonflikteFakten(a.sicht, a.zeitraum)];
+      if (a.funktion === "F18") return [...kernQ(a), ...guQ(a)];
+      if (a.funktion === "F13") return [...kernQ(a), ...pvQ(a)];
+      return kernQ(a);
+    };
+    const gegenrechnung = rechenkernGegenrechnungErzeugen({
+      sichtFuer: () => liveSicht,
+      heute: () => TAG,
+      personalansatz: () => ({ imTarif: true, ...(ctx.parameter ? { parameter: ctx.parameter } : {}) }),
+      planvorschlag: () => ctx.planvorschlag ?? null,
+    });
+
+    const muster = [
+      {
+        id: "54-F13",
+        funktion: "F13",
+        ctx: { planvorschlag: { bericht: liveBerichtF13, varianten: [] } },
+        eingabe: { zeitraum: { von: "2026-12-01", bis: "2026-12-31" } },
+        text: (p) => `Für den Zeitraum 2026-12-01 bis 2026-12-31 liegen für F13 folgende Kennzahlen vor: ${p.fakten.filter((f) => f.feld === "kennzahl.wert").map((f) => `${f.ref}: ${f.wert}`).join(", ")}.`,
+      },
+      {
+        id: "54-F4",
+        funktion: "F4",
+        ctx: {},
+        eingabe: { zeitraum: { von: TAG, bis: "2027-01-04" } },
+        text: () => "Verstoß: 1, Vorgang: 1.",
+      },
+      {
+        id: "54-F12",
+        funktion: "F12",
+        ctx: {},
+        eingabe: { zeitraum: { von: "2026-12-01", bis: "2026-12-31" } },
+        text: () => "konto_negativ: 3, tausch_offen: 1.",
+      },
+      {
+        id: "54-F6",
+        funktion: "F6",
+        ctx: {},
+        eingabe: { zeitraum: { von: TAG, bis: TAG }, fremdtext: ["Frage: Wie ist die Besetzung am 29.12.2026?"] },
+        text: () => "plan.befunde: 4, plan.dienste: 4, plan.schwer: 0, plan.stunden: 30, plan.ueberbesetzt: 0, plan.unterbesetzt: 0.",
+      },
+      {
+        id: "54-F8",
+        funktion: "F8",
+        ctx: {},
+        eingabe: { zeitraum: { von: TAG, bis: TAG } },
+        text: (p) => `${p.fakten.filter((f) => f.feld === "kennzahl.wert").map((f) => {
+          const [eb, k] = f.ref.split(".");
+          return `${eb.charAt(0).toUpperCase() + eb.slice(1)} ${k}: ${f.wert}`;
+        }).join(", ")}.`,
+      },
+      {
+        id: "54-F10",
+        funktion: "F10",
+        ctx: {},
+        eingabe: { zeitraum: { von: TAG, bis: "2027-01-04" } },
+        text: () => "Kapazität Stunden beträgt 130,8 Stunden, Qual Ohne Reserve beträgt 0.",
+      },
+      {
+        id: "54-F14",
+        funktion: "F14",
+        ctx: { parameter: { abwesenheitsquote: 10 } },
+        eingabe: { zeitraum: { von: TAG, bis: "2027-01-04" } },
+        text: (p) => `${p.fakten.filter((f) => f.feld === "kennzahl.wert").map((f) => `${f.ref}: ${f.wert}`).join(", ")}.`,
+      },
+      {
+        id: "54-F16",
+        funktion: "F16",
+        ctx: {},
+        eingabe: { zeitraum: { von: TAG, bis: TAG }, fremdtext: ["Ab dem 29.12.2026 höchstens 3 Nachtdienste pro Woche."] },
+        text: (p) => {
+          const beg = p.fakten.filter((f) => f.feld === "dienstart.beginn").map((f) => `Beginn ${f.ref}: ${f.wert}`);
+          const end = p.fakten.filter((f) => f.feld === "dienstart.ende").map((f) => `Ende ${f.ref}: ${f.wert}`);
+          return `Im Zeitraum von 2026-12-29 bis 2026-12-29 gilt: ${[...beg, ...end].join(", ")}. Ab dem 2026-12-29 höchstens 3 Nachtdienste pro Woche.`;
+        },
+      },
+      {
+        id: "54-F17",
+        funktion: "F17",
+        ctx: {},
+        eingabe: { zeitraum: { von: TAG, bis: TAG } },
+        text: (p) => `Im Zeitraum von 2026-12-29 bis 2026-12-29 lauten die Kennzahlen wie folgt: ${p.fakten.filter((f) => f.feld === "kennzahl.wert").map((f) => {
+          const cap = f.ref.split(".").map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(".");
+          return `${cap} beträgt ${f.wert}`;
+        }).join(", ")}.`,
+      },
+      {
+        id: "54-F18",
+        funktion: "F18",
+        ctx: {},
+        eingabe: { zeitraum: { von: "2026-12-01", bis: "2026-12-31" } },
+        text: (p) => `Zeitraum: 2026-12-01 bis 2026-12-31. Kennzahlen: ${p.fakten.filter((f) => f.feld === "kennzahl.wert").map((f) => `${f.ref}: ${f.wert}`).join(", ")}.`,
+      },
+    ];
+
+    for (const c of muster) {
+      ctx = c.ctx;
+      const { paket } = await faktenpaketBilden({
+        sitzung: liveSitzung,
+        funktion: c.funktion,
+        eingabe: c.eingabe,
+        kontext: `live-reg-${c.funktion}`,
+        aliasSchluessel: geheimnis,
+        ladeBestand: async () => liveBestand,
+        faktenquelle,
+        versionen: liveVersionen,
+      });
+      const text = c.text(paket);
+      const res = ausgabePruefen({ ausgabe: { text }, paket, sperrliste: liveSperr, gegenrechnung });
+      expect(res, `${c.id}: ${text}`).toMatchObject({ ok: true });
+    }
+  });
+
+  it("Endpunkt-Nachprüfungen für 54-F13 (planvorschlagMitDispatcher) und 54-F18 (begutachten) akzeptieren paketbelegte plan.*-Kennzahlen, sperren halluzinierte Zahlen", async () => {
+    const f13Text = "Zeitraum 2026-12-01 bis 2026-12-31: f13.stellen_gesamt: 10, f13.stellen_voll: 8, f13.stellen_offen: 2, plan.befunde: 14, plan.dienste: 77, plan.schwer: 5, plan.stunden: 578.";
+    const f13Ok = await planvorschlagMitDispatcher({
+      sitzung: liveSitzung,
+      bericht: liveBerichtF13,
+      ym: MONAT,
+      heute: TAG,
+      freigegeben: true,
+      planertextFreigegeben: true,
+      dispatcher: f13Dispatcher(f13Text),
+      rohMandant: alphaLive,
+    });
+    expect(f13Ok.zusammenfassung).toMatchObject({ verfuegbar: true, text: f13Text });
+
+    const f13Bad = await planvorschlagMitDispatcher({
+      sitzung: liveSitzung,
+      bericht: liveBerichtF13,
+      ym: MONAT,
+      heute: TAG,
+      freigegeben: true,
+      planertextFreigegeben: true,
+      dispatcher: f13Dispatcher("Zeitraum 2026-12-01 bis 2026-12-31: plan.stunden: 999."),
+      rohMandant: alphaLive,
+    });
+    expect(f13Bad.zusammenfassung).toBeNull();
+
+    const f18Text = "Zeitraum: 2026-12-01 bis 2026-12-31. Kennzahlen: gutachten.befunde_gesamt: 14, gutachten.eingeteilt: 77, gutachten.konflikt_gruppen: 4, plan.schwer: 5, plan.stunden: 578.";
+    const f18Ok = await begutachten({
+      sitzung: liveSitzung,
+      anfrage: { ym: MONAT, creditsFreigabe: 20 },
+      heute: TAG,
+      ladeBestand: async () => liveBestand,
+      freigegeben: true,
+      dispatcher: f13Dispatcher(f18Text),
+      rohMandant: alphaLive,
+    });
+    expect(f18Ok.zusammenfassung).toMatchObject({ verfuegbar: true, text: f18Text });
+
+    const f18Bad = await begutachten({
+      sitzung: liveSitzung,
+      anfrage: { ym: MONAT, creditsFreigabe: 20 },
+      heute: TAG,
+      ladeBestand: async () => liveBestand,
+      freigegeben: true,
+      dispatcher: f13Dispatcher("Zeitraum: 2026-12-01 bis 2026-12-31. Kennzahlen: plan.stunden: 999."),
+      rohMandant: alphaLive,
+    });
+    expect(f18Bad.zusammenfassung).toBeUndefined();
+  });
+
+  it("feldZahlen mit kennzahl.wert + Einheit erlaubt ref + Kopula (beträgt/ist/sind) und sperrt nackte Zahlen weiter mit P-02", () => {
+    const p = {
+      schemaVersion: "1.0",
+      funktion: "F17",
+      zeitraum: { von: TAG, bis: TAG },
+      fakten: [
+        { id: "f.0", feld: "kennzahl.wert", ref: "plan.stunden", art: "zahl", wert: 30, einheit: "h" },
+        { id: "f.1", feld: "kennzahl.wert", ref: "basis_kapazitaetStunden", art: "zahl", wert: 130.8, einheit: "h" },
+        { id: "f.2", feld: "ruhezeit.ist", art: "zahl", wert: 660, einheit: "min" },
+      ],
+    };
+    for (const okText of [
+      "Plan.Stunden beträgt 30.",
+      "plan.stunden: 30.",
+      "basis_kapazitaetStunden: 130.8.",
+      "basis_kapazitaetStunden ist 130,8.",
+      "130,8 Stunden.",
+    ]) {
+      expect(ausgabePruefen({ ausgabe: { text: okText }, paket: p, sperrliste: liveSperr }), okText).toMatchObject({ ok: true });
+    }
+    for (const badText of [
+      "Alter 660.",
+      "Alter beträgt 660.",
+      "Ruhezeit 660.",
+      "Ruhezeit beträgt 660.",
+      "Alter 30.",
+      "Stunden 30.",
+      "660 Euro.",
+      "30 Minuten.",
+      "130,8 Minuten.",
+    ]) {
+      expect(ausgabePruefen({ ausgabe: { text: badText }, paket: p, sperrliste: liveSperr }).codes, badText).toContain("P-02");
+    }
+  });
+
+  it("beweist Null-Abschwächung aller P-02/P-05-Sicherheitsinvarianten", () => {
+    const paketMix = {
+      schemaVersion: "1.0",
+      funktion: "F13",
+      zeitraum: ZR_DEZ,
+      fakten: [
+        { id: "f.0", feld: "ruhezeit.ist", art: "zahl", wert: 660, einheit: "min" },
+        { id: "f.1", feld: "kennzahl.wert", ref: "konto_negativ", art: "zahl", wert: 3 },
+        { id: "f.2", feld: "kennzahl.wert", ref: "kapazitaetStunden", art: "zahl", wert: 130.8 },
+        { id: "f.3", feld: "kennzahl.wert", ref: "qualOhneReserve", art: "zahl", wert: 5 },
+        { id: "f.4", feld: "kennzahl.wert", ref: "f13.stellen_gesamt", art: "zahl", wert: 10 },
+      ],
+    };
+    // Halluzinierte Zahl, falsche/unbekannte Einheiten, Tausendertrenner -> P-02
+    for (const badP02 of [
+      "Wert 999.",
+      "660 Euro.",
+      "10 Sekunden.",
+      "5 (Wochen).",
+      "5/Woche.",
+      "1,000 Minuten.",
+      "130,8 Minuten.",
+      "130,8 Euro.",
+      "130,8 %.",
+      "Qual Ohne Reserve beträgt 5 Stunden.",
+      // Natürliche Vorzeichen-/Richtungswörter bleiben 100% gesperrt, auch wenn konto_negativ im Paket steht:
+      "konto_negativ: 3, das Konto ist negativ.",
+      "Negativ 3.",
+      "Defizit 3.",
+      "3 Überstunden.",
+      "3 fehlen.",
+      // Nackte einheitenbehaftete Zahl:
+      "Alter 660.",
+      "Ruhezeit 660.",
+      // Fremde Funktionscodes und nicht erlaubte Bezeichner:
+      "Für F99 liegt ein Wert vor.",
+      "Für F14 liegt ein Wert vor.",
+      "F130 ist ungültig.",
+      "Siehe fake_key: 3.",
+      "Siehe evilCamel: 3.",
+    ]) {
+      const r = ausgabePruefen({ ausgabe: { text: badP02 }, paket: paketMix, sperrliste: liveSperr });
+      expect(r.ok, badP02).toBe(false);
+      expect(r.codes, badP02).toContain("P-02");
+    }
+
+    // Echte Domains, URLs, nicht in paket.fakten stehende gepunktete Schlüssel -> P-05
+    for (const badP05 of [
+      "Siehe boese.de",
+      "Siehe evil.com",
+      "https://evil.example/leak",
+      "fake.key: 3.",
+    ]) {
+      const r = ausgabePruefen({ ausgabe: { text: badP05 }, paket: paketMix, sperrliste: liveSperr });
+      expect(r.ok, badP05).toBe(false);
+      expect(r.codes, badP05).toContain("P-05");
+    }
+
+    // F16: fremde Folge-/Einheitswörter bleiben P-02
+    const paketF16 = {
+      schemaVersion: "1.0",
+      funktion: "F16",
+      zeitraum: { von: TAG, bis: TAG },
+      fakten: [{ id: "f.0", feld: "dienstart.beginn", ref: "D_BCDFGHJK", art: "zeit", wert: "06:00" }],
+      fremdtext: [{ kapselId: "k0", text: "Ab dem 29.12.2026 höchstens 3 Nachtdienste pro Woche." }],
+    };
+    expect(ausgabePruefen({
+      ausgabe: { text: "Ab dem 2026-12-29 höchstens 3 Nachtdienste pro Woche." },
+      paket: paketF16,
+      sperrliste: liveSperr,
+    })).toMatchObject({ ok: true });
+    for (const badF16 of ["3 Euro.", "3 Sekunden.", "3 Stunden.", "5 Nachtdienste."]) {
+      const r = ausgabePruefen({ ausgabe: { text: badF16 }, paket: paketF16, sperrliste: liveSperr });
+      expect(r.ok, badF16).toBe(false);
+      expect(r.codes, badF16).toContain("P-02");
+    }
+
+    // GEMINI_SYSTEM_ANWEISUNG behält Pflichtvorgaben und nennt wörtliche Schlüssel / keine Funktionscodes im Fließtext
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("exakt wörtlich");
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("F13");
   });
 });
