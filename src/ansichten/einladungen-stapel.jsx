@@ -109,7 +109,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
       {vorschau && vorschau.vorschau && <p className="leise" data-stapel-vorschau="">
         {vorschau.vorschau === "demo"
           ? "Demo- oder Testbetrieb: Es wird nur eine Vorschau erzeugt — keine Einladung, keine Mail."
-          : "Der Mailversand ist noch nicht eingerichtet: Es wird nur eine Vorschau erzeugt — keine Einladung, keine Mail."}</p>}
+          : "Der Mailversand ist für diesen Ablauf derzeit deaktiviert oder nicht verfügbar: Es wird nur eine Vorschau erzeugt — keine Einladung, keine Mail."}</p>}
       <div className="stapel-aktionen">
         <Btn size="sm" onClick={onAlle} data-stapel-alle="">Alle einladbaren</Btn>
         <Btn size="sm" onClick={onKeine}>Keine</Btn>

@@ -62,6 +62,13 @@ describe("Stapeleinladung (Auswahl)", () => {
     expect(html).not.toContain("@"); // kollision-ok: das Zeichen steht in keiner erfundenen Angabe
     expect(renderToStaticMarkup(h(V.StapelAuswahl, { vorschau, gewaehlt: new Set(["a"]), ersetzen: true }))).toContain("1 von 3 wählbaren");
   });
+  it("Vorschau-Hinweis unterscheidet Demo- und sonstigen deaktivierten Mailversand ohne veralteten Einrichtungs-Text", () => {
+    const demoHtml = renderToStaticMarkup(h(V.StapelAuswahl, { vorschau: { vorschau: "demo", personen: [] }, gewaehlt: new Set(), ersetzen: false }));
+    expect(demoHtml).toContain("Demo- oder Testbetrieb: Es wird nur eine Vorschau erzeugt");
+    const mailAusHtml = renderToStaticMarkup(h(V.StapelAuswahl, { vorschau: { vorschau: "mail", personen: [] }, gewaehlt: new Set(), ersetzen: false }));
+    expect(mailAusHtml).toContain("Der Mailversand ist für diesen Ablauf derzeit deaktiviert oder nicht verfügbar");
+    expect(mailAusHtml).not.toContain("noch nicht eingerichtet");
+  });
   it("Startrumpf: einzeln, mit Ersetzen, oder „alle“ mit Ausnahmen bei sehr großer Auswahl", () => {
     expect(V.startRumpf(vorschau.personen, new Set(["a", "b", "c"]), false)).toEqual({ personIds: ["a"] });
     expect(V.startRumpf(vorschau.personen, new Set(["a", "c"]), true)).toEqual({ personIds: ["a", "c"], ersetzen: true });
