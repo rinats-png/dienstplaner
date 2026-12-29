@@ -478,7 +478,7 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
       sitz: { gueltig: true, mandant: { id: "m1", dienstarten: [{ id: "F", kurz: "F", name: "Früh" }], personen: [] }, person: { id: "lt", rolle: "leitung" } },
       api: { altplanVorschau: async () => ({}) },
       start: {
-        tabelle: [["PNR", "Datum", "Schicht"], ["101", "01.11.2026", "X1"], ["102", "02.11.2026", "X2"], ["999", "03.11.2026", "F"], ["103", "04.11.2026", "ZZ"]],
+        tabelle: [["PNR", "Datum", "Schicht"], ["101", "01.11.2026", "UNBEK_X1"], ["102", "02.11.2026", "UNBEK_X2"], ["999", "03.11.2026", "F"], ["103", "04.11.2026", "UNBEK_ZZ"]],
         antwort: {
           status: "ok",
           aufbau: "liste",
@@ -506,9 +506,9 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(html).not.toContain("Uhrzeiten weichen von der Dienstart ab (1)");
     expect(html).not.toContain("Person nicht gefunden (1)");
     expect(html).toContain("data-altplan-aktionswahl");
-    expect(html).not.toContain("X1");
-    expect(html).not.toContain("X2");
-    expect(html).not.toContain("ZZ");
+    expect(html).not.toContain("UNBEK_X1");
+    expect(html).not.toContain("UNBEK_X2");
+    expect(html).not.toContain("UNBEK_ZZ");
   });
 
   it("ALT-07: Mobile 390px Reflow- & Crystal-1.5-Regeln sowie handler-wegfall-sichere Aktionsnormalisierung", () => {
