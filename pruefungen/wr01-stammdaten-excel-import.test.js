@@ -559,4 +559,25 @@ describe("WR-01 (W-R02) — Gehärteter XLSX-V4/BE-02-Import (ohne externe Paket
     expect(bf.fehler[0].code).toBe("BLATT_FEHLT");
     expect(JSON.stringify(bf)).not.toContain(SYNTH_IBAN);
   });
+
+  it("wandelt Whitespace-<v> nicht in 0 um und rundet Ganzzahlen > MAX_SAFE_INTEGER nicht still", () => {
+    const zip = baueZip([
+      {
+        name: "xl/workbook.xml",
+        inhalt: '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Kunden" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      },
+      {
+        name: "xl/_rels/workbook.xml.rels",
+        inhalt: '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+      },
+      {
+        name: "xl/worksheets/sheet1.xml",
+        inhalt: '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>mandantId</t></is></c><c r="B1" t="inlineStr"><is><t>leerzahl</t></is></c><c r="C1" t="inlineStr"><is><t>riesenzahl</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>m-num</t></is></c><c r="B2"><v>   </v></c><c r="C2"><v>9007199254740993</v></c></row></sheetData></worksheet>',
+      },
+    ]);
+    const res = excelV4ImportVorschau(zip);
+    expect(res.ok).toBe(true);
+    expect(res.blaetter.Kunden.eintraege[0].leerzahl).toBeNull();
+    expect(res.blaetter.Kunden.eintraege[0].riesenzahl).toBe("9007199254740993");
+  });
 });
