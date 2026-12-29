@@ -479,6 +479,23 @@ function textBefunde(s, sp, befunde, pfad) {
   for (const id of sp.sonstIds) if (gerahmt.includes(` ${id} `)) { add("KENNUNG_ROH"); break; }
 }
 
+/** Systemerzeugte Block-Kennungen (`k0`..`k19`) aus `fremdtextBloecke` sind reine
+    Strukturindizes (FAKTENPAKET_SCHEMA), kein Nutztext. Sie dürfen nie global ins
+    VOKABULAR (sonst gingen rohe Personen-IDs wie „k1“ im Text durch), werden aber
+    als reines `kapselId`-Datenfeld eines strengen Fremdtext-Blocks nicht gegen die
+    Sperrliste geprüft; `text` selbst bleibt vollständig geschützt. */
+const KAPSEL_ID_MUSTER = /^k(?:[0-9]|1[0-9])$/;
+const KAPSEL_BLOCK_PFAD = /^\$(?:\.fremdtext)?\[(?:[0-9]|1[0-9])\]$/;
+function istFremdtextKapselBlock(w, pfad) {
+  if (!KAPSEL_BLOCK_PFAD.test(pfad)) return false;
+  const schluessel = Object.keys(w);
+  if (schluessel.length !== 2 || !Object.hasOwn(w, "kapselId") || !Object.hasOwn(w, "text")) return false;
+  const idDesc = Object.getOwnPropertyDescriptor(w, "kapselId");
+  const textDesc = Object.getOwnPropertyDescriptor(w, "text");
+  return !!idDesc && "value" in idDesc && typeof idDesc.value === "string" && KAPSEL_ID_MUSTER.test(idDesc.value)
+    && !!textDesc && "value" in textDesc && typeof textDesc.value === "string";
+}
+
 /**
  * Prüft ein (fertiges) Faktenpaket oder jeden anderen Wert, der Richtung
  * Modell gehen soll. Fail closed.
@@ -524,8 +541,10 @@ export function leckPruefen(wert, sperrliste) {
       if (Array.isArray(w)) { w.forEach((x, i) => lauf(x, `${pfad}[${i}]`, tiefe + 1)); return; }
       const proto = Object.getPrototypeOf(w);
       if (proto !== Object.prototype && proto !== null) { befunde.push({ kategorie: "STRUKTUR", pfad }); return; }
+      const kapselBlock = istFremdtextKapselBlock(w, pfad);
       for (const k of Object.keys(w)) {
         if (VERBOTENE_SCHLUESSEL.has(k.toLowerCase())) befunde.push({ kategorie: "FELD_VERBOTEN", pfad: `${pfad}.${k}` });
+        if (kapselBlock && k === "kapselId") continue;
         lauf(w[k], `${pfad}.${k}`, tiefe + 1);
       }
     };

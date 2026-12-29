@@ -36,7 +36,7 @@ export const GOOGLE_GEMINI_ANBIETER_ID = "google_gemini";
 export const MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE = 55;
 export const MISSBRAUCHS_AUSNAHME_ZWECK = "missbrauchsueberwachung";
 export const MISSBRAUCHS_AUSNAHME_HINWEIS =
-  "Enge Ausnahme (Betreiberentscheidung 28.12.2026): Google Gemini Paid Tier bis 55 Tage nur für Missbrauchsüberwachung/Policy-Enforcement; optionale Logs aus, sonstige Frist <= 7 Tage.";
+  "KI § 1.3 (Betreiberentscheidung): Google Gemini Paid Tier bis 55 Tage nur für dokumentierte Missbrauchsüberwachung/Policy-Enforcement (kein freiwilliges Modelltraining, kein ZDR, keine EU-Datenresidenz bei Gemini Developer API). Optionale API-Logs bleiben AUS; sonstige Lösch- und Logfristen bleiben bei max. 7 Tagen.";
 
 export const LOESCH_PRAEFIX_VORGANG = "ki:lk:v:";
 export const LOESCH_PRAEFIX_SPERRE = "ki:lk:sperre:";
@@ -909,7 +909,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (eingabe.enthaeltKlarnamen && !freigabe.erlaubt) {
       throw new LoeschkontrolleFehler(
         "KI_LK_PAUSIERT",
-        "Klarnamen-Übermittlung pausiert: offener Tag-7-Vorgang, aktive Sperre oder Lesefehler.",
+        "Klarnamen-Übermittlung pausiert: überfälliger Löschvorgang (Regelfrist 7 Tage bzw. 55-Tage-Ausnahme), aktive Sperre oder Lesefehler.",
       );
     }
 
@@ -1224,7 +1224,7 @@ export function erzeugeKiLoeschkontrolle(o) {
           nachweisStatus: "abgelehnt",
           nachweisRef: nachweisRef ?? alt.nachweisRef,
           nachweisGeprueftAm: now,
-          eskalationStatus: dsbEskalieren ? "dsb_eskaliert" : (now >= alt.fristAblaufAm ? "ueberfaellig_tag7" : alt.eskalationStatus),
+          eskalationStatus: dsbEskalieren ? "dsb_eskaliert" : (now >= effektiverFristAblauf(alt) ? "ueberfaellig_tag7" : alt.eskalationStatus),
           manuelleNachverfolgung: {
             erforderlich: true,
             notizCode,
@@ -1291,7 +1291,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (offenUeberfaellig.length > 0) {
       throw new LoeschkontrolleFehler(
         "KI_LK_OFFENE_UEBERFAELLIGE",
-        `Wiederfreigabe blockiert: ${offenUeberfaellig.length} offene überfällige Tag-7-Vorgänge.`,
+        `Wiederfreigabe blockiert: ${offenUeberfaellig.length} offene überfällige Löschvorgänge.`,
       );
     }
 
@@ -1411,6 +1411,7 @@ export function erzeugeKiLoeschkontrolle(o) {
       ampel,
       filter,
       hinweis: LOESCH_HINWEIS,
+      ausnahmeHinweis: MISSBRAUCHS_AUSNAHME_HINWEIS,
       zusammenfassung,
       sperren: sperren
         .map((s) => ({

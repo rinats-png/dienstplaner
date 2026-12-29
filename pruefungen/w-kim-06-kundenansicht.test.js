@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { KiCreditsKarte } from "../src/komponenten/ki-credits-karte.jsx";
+import { KiCreditsKarte, creditPaketBezeichnung } from "../src/komponenten/ki-credits-karte.jsx";
 import { CREDITS_JE_ART, VERBRAUCH_KALKULATION_2027 } from "../server/lib/intelligence/credits-vorgaben.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -383,7 +383,8 @@ describe("W-KIM-06: KiCreditsKarte Darstellung, Warnstufen, Barrierefreiheit & C
     expect(html).toContain("Hinweis (75 %):");
     expect(html).toContain("Zusatzpakete (1)");
     expect(html).toContain("+500 Credits");
-    expect(html).toContain("Nachbuchung nach_1000 (1)");
+    expect(html).toContain("Nachbuchung 1.000 Credits (1)");
+    expect(html).not.toContain("nach_1000");
     expect(html).toContain("+1000 Credits");
     expect(html).toContain('aria-label="Tagesverlauf der verbrauchten Credits"');
     expect(html).toContain("27.12.2026: 25 Credits");
@@ -432,6 +433,52 @@ describe("W-KIM-06: KiCreditsKarte Darstellung, Warnstufen, Barrierefreiheit & C
     expect(html100).toContain("Kontingent erschöpft");
     expect(html100).toContain("c15-gem-gefahr");
     expect(html100).toContain("keine automatische kostenpflichtige Nachbuchung");
+  });
+
+  it("formatiert zusatz_500, nach_500..nach_10000 und generische Credit-Paket-IDs lesbar ohne Rohschlüssel", () => {
+    const html = renderToStaticMarkup(h(KiCreditsKarte, {
+      credits: {
+        tarifId: "plus",
+        tarifName: "Intelligence Plus",
+        creditsGesamt: 25000,
+        creditsVerbraucht: 5000,
+        creditsRest: 20000,
+        auslastungProzent: 20,
+        nachbuchungen: [
+          { id: "zusatz_500", anzahl: 1, credits: 500 },
+          { id: "nach_500", anzahl: 1, credits: 500 },
+          { id: "nach_1000", anzahl: 1, credits: 1000 },
+          { id: "nach_2500", anzahl: 2, credits: 5000 },
+          { id: "nach_5000", anzahl: 1, credits: 5000 },
+          { id: "nach_10000", anzahl: 3, credits: 30000 },
+          { id: "zusatz_1500", anzahl: 1, credits: 1500 },
+          { id: "nach_750", anzahl: 2, credits: 1500 },
+          { id: "nach_1", anzahl: 1, credits: 1 },
+          { id: "nach_0", anzahl: 1, credits: 0 },
+          { id: "zusatz_0", anzahl: 1, credits: 0 },
+          { id: "Sonderpaket", anzahl: 1, credits: 200 },
+        ],
+        verlaufTage: [],
+      },
+    }));
+    expect(html).toContain("Zusatzpaket 500 Credits (1)");
+    expect(html).toContain("Nachbuchung 500 Credits (1)");
+    expect(html).toContain("Nachbuchung 1.000 Credits (1)");
+    expect(html).toContain("Nachbuchung 2.500 Credits (2)");
+    expect(html).toContain("Nachbuchung 5.000 Credits (1)");
+    expect(html).toContain("Nachbuchung 10.000 Credits (3)");
+    expect(html).toContain("Zusatzpaket 1.500 Credits (1)");
+    expect(html).toContain("Nachbuchung 750 Credits (2)");
+    expect(html).toContain("Nachbuchung 1 Credit (1)");
+    expect(html).toContain("<span>Nachbuchung (1)</span>");
+    expect(html).toContain("<span>Zusatzpaket (1)</span>");
+    expect(html).toContain("Nachbuchung Sonderpaket (1)");
+    expect(html).not.toMatch(/\b(?:nach|zusatz)_\d+\b/i);
+
+    expect(creditPaketBezeichnung("  nach_2500  ")).toBe("Nachbuchung 2.500 Credits");
+    expect(creditPaketBezeichnung("ZUSATZ_500")).toBe("Zusatzpaket 500 Credits");
+    expect(creditPaketBezeichnung("")).toBe("Nachbuchung");
+    expect(creditPaketBezeichnung(null)).toBe("Nachbuchung");
   });
 
   it("erfüllt Crystal-1.5-Disziplin (0 Inline-Stile, 0 Farb-Literale, 0 literale Haken/Kreuze, 0 Gateway-Importe)", () => {
