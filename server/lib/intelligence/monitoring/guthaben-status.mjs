@@ -85,6 +85,9 @@ export function validiereGuthabenSnapshot(eingabe, { jetzt = undefined } = {}) {
   if (gcpTeilMikro === undefined) {
     fehler.push("gcpGuthabenAnrechenbarEuro muss eine nicht-negative Zahl oder null sein.");
   } else if (anrechenbarkeitStatus === "teilweise") {
+    if (gcpGuthabenMikro === null) {
+      fehler.push("Bei anrechenbarkeitStatus='teilweise' muss gcpGuthabenEuro angegeben werden.");
+    }
     if (gcpTeilMikro === null) {
       fehler.push("Bei anrechenbarkeitStatus='teilweise' muss gcpGuthabenAnrechenbarEuro angegeben werden.");
     } else if (gcpGuthabenMikro !== null && gcpTeilMikro > gcpGuthabenMikro) {
@@ -329,9 +332,10 @@ export function berechneGuthabenStatus(snapshot, { jetzt = undefined, veraltetNa
   }
 
   // Informativ: Obergrenze inklusive noch ungeprüftem/nicht abgelaufenem GCP-Guthaben (klar getrennt!)
+  const potentiellGcpMikro = s.anrechenbarkeitStatus === "teilweise" ? anrechenbaresGcpMikro : gcpMikro;
   const potentiellPoolMikro =
     prepaidMikro !== null && !abgelaufen && s.anrechenbarkeitStatus !== "nicht_anrechenbar"
-      ? Math.max(0, prepaidMikro + gcpMikro - abzuegeMikro)
+      ? Math.max(0, prepaidMikro + potentiellGcpMikro - abzuegeMikro)
       : null;
   const potentiellGesamtMikro =
     potentiellPoolMikro !== null && obergrenzeMikro !== null
