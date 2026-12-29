@@ -2497,12 +2497,15 @@ export async function hilfeFrage(frage) {
   return { status: r.status, daten: r.daten };
 }
 
-/* Rückmeldungen und Supportanfragen (Beschlüsse 106/107). Ohne Pilot oder bei jedem Fehler: nicht verfügbar. */
+/* Rückmeldungen und Supportanfragen (Beschlüsse 106/107). Ohne Pilot, 403/404 oder bei verfuegbar=false: nicht verfügbar;
+   Netz-, Zeitüberschreitungs- und Serverfehler (z. B. 5xx, 429, ungültiges 200-JSON) werden geworfen. */
 export async function rueckmeldungenHolen() {
-  try {
-    const r = await ruf("rueckmeldungen");
-    return r.status === 200 && r.daten && r.daten.verfuegbar === true ? r.daten : { verfuegbar: false };
-  } catch { return { verfuegbar: false }; }
+  const r = await ruf("rueckmeldungen");
+  if (r.status === 403 || r.status === 404) return { verfuegbar: false };
+  if (r.status === 200 && r.daten && typeof r.daten === "object") {
+    return r.daten.verfuegbar === true ? r.daten : { verfuegbar: false };
+  }
+  throw new Error(`rueckmeldungen-ladefehler-${r.status}`);
 }
 export async function rueckmeldungSenden(rumpf) {
   const r = await ruf("rueckmeldungen", { method: "POST", body: JSON.stringify(rumpf) });
