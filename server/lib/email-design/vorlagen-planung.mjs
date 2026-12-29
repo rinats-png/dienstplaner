@@ -91,7 +91,7 @@ function appLink(daten, konfig) {
  * beliebige Zusatzfelder aus `daten` (z. B. grund, diagnose, schicht, patient,
  * notiz, titel, text) werden vollständig ignoriert.
  */
-function erstellePlanungsMail({ vorlageId, htmlVorlageId, betreffTitel, preheader, anlass, ueberschrift, absaetze, aktionLabel, extraFelder = [], daten, konfig }) {
+function erstellePlanungsMail({ vorlageId, htmlVorlageId = undefined, betreffTitel, preheader, anlass, ueberschrift, absaetze, aktionLabel, extraFelder = [], daten, konfig }) {
   const d = daten && typeof daten === "object" ? daten : {};
   const k = konfig && typeof konfig === "object" ? konfig : emailKonfig();
   const betrieb = betriebsLabel(d);

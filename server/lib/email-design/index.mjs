@@ -85,7 +85,7 @@ export function alleVorlagenIds() {
  * @param {string} id
  * @param {Record<string, unknown>} [daten]
  * @param {Record<string, string | undefined>} [env]
- * @returns {{ vorlageId: string, betreff: string, html: string | undefined, text: string, inlineBilder: unknown[], fallback?: boolean }}
+ * @returns {{ vorlageId: string, betreff: string, html: string | undefined, text: string, inlineBilder: Array<{ cid: string, contentType: string, dateiname: string, daten: Buffer | Uint8Array }>, fallback?: boolean }}
  */
 export function vorlageRendern(id, daten = {}, env = process.env) {
   if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(VORLAGEN_REGISTRY, id)) {

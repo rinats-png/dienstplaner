@@ -272,6 +272,23 @@ function ergebnisLabel(wert) {
     : einzeiligSicher(wert, 40) || SICHERUNG_ERGEBNISSE.unbekannt;
 }
 
+/**
+ * @param {{
+ *   vorlageId: string,
+ *   typ?: "extern" | "intern" | "mitarbeiter" | "betrieb",
+ *   betreff: string,
+ *   preheader?: string,
+ *   anlass?: string,
+ *   ueberschrift: string,
+ *   absaetze: string[],
+ *   infoFelder?: Array<{ label: string, wert: string }>,
+ *   aktionLabel?: string,
+ *   aktionUrl?: string | null,
+ *   hinweis?: string,
+ *   daten?: Record<string, unknown>,
+ *   konfig?: ReturnType<typeof emailKonfig>,
+ * }} eingabe
+ */
 function erstelleBetriebsMail({
   vorlageId,
   typ = "betrieb",
@@ -282,7 +299,7 @@ function erstelleBetriebsMail({
   absaetze,
   infoFelder = [],
   aktionLabel = "Betreiberkonsole öffnen",
-  aktionUrl,
+  aktionUrl = undefined,
   hinweis,
   daten,
   konfig,
