@@ -310,7 +310,7 @@ describe("E-10 Kontakt: Prüfung der Eingaben", () => {
     expect(mail.text).toContain("soweit keine Aufbewahrungspflicht besteht.");
     expect(mail.text).not.toContain("DATENSCHUTZ-ENTWURF");
     expect(mail.text).not.toContain("docs/legal/");
-    expect(mail.text).not.toContain(".md");
+    expect(mail.text).not.toContain(".md"); // kollision-ok: Dateiendung .md darf in E-Mail-Fußzeile nicht erscheinen
     expect(K.pruefen({ ...knapp, anliegen: "kontakt" }).ok).toBe(true);
     /* je ein Pflichtfeld weg: genau dieses Feld wird gemeldet */
     for (const feld of ["name", "mail", "nachricht", "anliegen"]) {
