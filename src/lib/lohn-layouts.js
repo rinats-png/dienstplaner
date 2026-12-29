@@ -57,8 +57,8 @@ export function kodiereWindows1252(text) {
   return { bytes: Uint8Array.from(bytes), ersetzt, text: gelesen };
 }
 
-/** Stunden als Text mit dem Dezimaltrenner des Layouts, immer zwei Stellen, nie mit Tausendertrennzeichen (fail-closed bei nicht-endlichen Werten). */
-const stunden = (v, dezimal) => (Number.isFinite(v) ? (Math.round(v * 100) / 100) || 0 : 0).toFixed(2).replace(".", dezimal);
+/** Stunden als Text mit dem Dezimaltrenner des Layouts, immer zwei Stellen, nie mit Tausendertrennzeichen (fail-closed: leer statt 0,00 bei ungültigem Wert). */
+const stunden = (v, dezimal) => (typeof v === "number" && Number.isFinite(v) ? ((Math.round(v * 100) / 100) || 0).toFixed(2).replace(".", dezimal) : "");
 
 /** Die Zeilen der Datei in fester Reihenfolge (Personalnummer, Lohnart) — dieselbe wie die Standarddatei. */
 const geordnet = (m, ym, wahl) => datevSaetze(m, ym, wahl).slice().sort(datevReihenfolge);
@@ -80,7 +80,10 @@ function breitText(l, saetze, ym, marke) {
   for (const x of saetze) {
     const k = JSON.stringify([x.personalnummer, x.nachname, x.vorname]);
     const e = personen.get(k) || { x, summe: new Map() };
-    e.summe.set(String(x.lohnart), (e.summe.get(String(x.lohnart)) || 0) + x.stunden);
+    const la = String(x.lohnart);
+    const bisher = e.summe.get(la);
+    if (bisher === null || typeof x.stunden !== "number" || !Number.isFinite(x.stunden)) e.summe.set(la, null);
+    else e.summe.set(la, (bisher ?? 0) + x.stunden);
     personen.set(k, e);
   }
   const zeilen = [["Personalnummer", "Nachname", "Vorname", "Monat", "Jahr", ...nummern.map((n) => csvText(`Stunden Lohnart ${n}`)), "Hinweis"].join(";")];
@@ -179,7 +182,10 @@ export function lohnDateiPruefung(m, ym, id, wahl) {
       ? "Mehrere Arten teilen sich dieselbe Lohnartnummer: Die Stunden sind je Person in einer Spalte summiert."
       : "Mehrere Arten teilen sich dieselbe Lohnartnummer: Eine Person hat mehrere Zeilen mit derselben Nummer. Manche Importe lehnen das ab." });
 
-  const negativ = saetze.filter((z) => z.stunden < 0);
+  const ungueltig = saetze.filter((z) => typeof z.stunden !== "number" || !Number.isFinite(z.stunden));
+  if (ungueltig.length) b.push({ stufe: "fehler", code: "stunden-ungueltig",
+    text: `${mehrzahl(ungueltig.length, "Zeile", "Zeilen")} mit fehlender oder ungültiger Stundenzahl: Die Zelle bleibt leer (nie 0,00).` });
+  const negativ = saetze.filter((z) => typeof z.stunden === "number" && Number.isFinite(z.stunden) && z.stunden < 0);
   if (negativ.length) b.push({ stufe: "fehler", code: "stunden-negativ",
     text: `${mehrzahl(negativ.length, "Zeile", "Zeilen")} mit negativen Stunden: Die Lohnprogramme erwarten positive Mengen.` });
   if (datei.layout.id === "standard" && saetze.some((z) => z.stunden >= 1000)) b.push({ stufe: "hinweis", code: "tausendertrenner",
