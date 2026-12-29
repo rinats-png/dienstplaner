@@ -29,7 +29,7 @@ const NS_CAMT053 = "urn:iso:std:iso:20022:tech:xsd:camt.053.001.08";
 const NS_CAMT054 = "urn:iso:std:iso:20022:tech:xsd:camt.054.001.08";
 const ZEIT = "2026-12-29T12:00:00.000Z";
 
-function camt053Wrap(eintraegeXml, { ns = NS_CAMT053, msgId = "MSG-W9-01" } = {}) {
+function camt053Wrap(eintraegeXml, { ns = NS_CAMT053, msgId = "MSG-BANK-01" } = {}) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="${ns}">
   <BkToCstmrStmt>
@@ -43,7 +43,7 @@ function camt053Wrap(eintraegeXml, { ns = NS_CAMT053, msgId = "MSG-W9-01" } = {}
 </Document>`;
 }
 
-function camt054Wrap(eintraegeXml, { msgId = "MSG-W9-054" } = {}) {
+function camt054Wrap(eintraegeXml, { msgId = "MSG-BANK-054" } = {}) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="${NS_CAMT054}">
   <BkToCstmrDbtCdtNtfctn>
@@ -232,7 +232,7 @@ describe("W-R14 Deep Hardening: Abgleich, Sammler, Überlauf & Konfig-Sperren", 
         <Sts><Cd>BOOK</Cd></Sts>
         <BookgDt><Dt>2026-12-29</Dt></BookgDt>
         <NtryDtls><Btch><NbOfTxs>2</NbOfTxs><PmtInfId>PMT-B1</PmtInfId></Btch></NtryDtls>
-      </Ntry>`, { msgId: "MSG-W9-053-1" });
+      </Ntry>`, { msgId: "MSG-BANK-053-1" });
     await bankImportVerarbeiten({ store, xml: xml1, rechnungen, jetzt: ZEIT, mandantId: "m-1" });
     let bz = await store.get(BANK_ABGLEICH_SPEICHER_KEY);
     expect(bz.rechnungen.find((r) => r.id === "r-1")).toMatchObject({ status: "teilbezahlt", bezahltCent: 4000, restbetragCent: 6000 });
@@ -251,7 +251,7 @@ describe("W-R14 Deep Hardening: Abgleich, Sammler, Überlauf & Konfig-Sperren", 
           <Amt Ccy="EUR">40.00</Amt>
           <CdtDbtInd>CRDT</CdtDbtInd>
         </TxDtls></NtryDtls>
-      </Ntry>`, { msgId: "MSG-W9-054-DUP" });
+      </Ntry>`, { msgId: "MSG-BANK-054-DUP" });
     const dupErg = await bankImportVerarbeiten({ store, xml: xml1Dup, jetzt: ZEIT, mandantId: "m-1" });
     expect(dupErg.zusammenfassung.duplikateUebersprungen).toBe(1);
     bz = await store.get(BANK_ABGLEICH_SPEICHER_KEY);
@@ -284,7 +284,7 @@ describe("W-R14 Deep Hardening: Abgleich, Sammler, Überlauf & Konfig-Sperren", 
           <TxDtls><Refs><EndToEndId>E2E-103</EndToEndId></Refs><Amt Ccy="EUR">80.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RtrInf><Rsn><Cd>AC13</Cd></Rsn></RtrInf></TxDtls>
           <TxDtls><Refs><EndToEndId>E2E-104</EndToEndId></Refs><Amt Ccy="EUR">70.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RtrInf><Rsn><Prtry>X998</Prtry></Rsn></RtrInf></TxDtls>
         </NtryDtls>
-      </Ntry>`, { msgId: "MSG-W9-054-RES" });
+      </Ntry>`, { msgId: "MSG-BANK-054-RES" });
     await bankImportVerarbeiten({ store, xml: xml054, jetzt: ZEIT, mandantId: "m-1" });
     bz = await store.get(BANK_ABGLEICH_SPEICHER_KEY);
     expect(bz.rechnungen.find((r) => r.id === "r-1")).toMatchObject({ status: "bezahlt", bezahltCent: 10000 });

@@ -9,7 +9,7 @@
    externe Hosts außerhalb von 127.0.0.1.
 
    Hinweis: Die produktive Betreiber-2FA-Abnahme auf Live-IONOS bleibt davon
-   unberührt eine Kategorie-C-Betreiberprüfung (OP-06).
+   unberührt eine separate Live-Betreiberprüfung.
 
    Geprüfter Ablauf:
      1. Echte Betreiber-2FA-Einrichtung (RFC 6238 TOTP) + echter UI-Login
@@ -664,7 +664,7 @@ async function hauptlauf() {
     console.log(JSON.stringify({
       ok: true,
       spec: "W-R23-abrechnung-echt-server-browser-e2e",
-      note: "Lokaler Echt-Server-E2E-Nachweis; Live-Betreiber-2FA auf Produktion bleibt OP-06 Kat. C.",
+      note: "Lokaler Echt-Server-E2E-Nachweis; Live-Betreiber-2FA auf Produktion bleibt separate Live-Betreiberprüfung.",
       realBackend: true,
       pageRouteApiMocks: 0,
       realEmailsSent: 0,

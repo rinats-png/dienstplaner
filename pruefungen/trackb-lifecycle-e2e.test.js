@@ -1009,10 +1009,10 @@ describe("W9-D3: Integrierter Track-B-Lebenszyklus E2E (W-R02 .. W-R21)", () => 
     const ops = offenePostenBerechnen(z, { stichtag: "2027-01-25" });
     const opAlpha = ops.posten.find((p) => p.rechnungId === "re-alpha");
     const opTest = ops.posten.find((p) => p.rechnungId === "re-test-ignoriert");
-    // Rücklastschrift 77606 + Bankgebühr 450 = 78056 Ct; Testrechnung wird in OP mit stoppGrund="testrechnung" geführt (in KPIs aber ausgeklammert!)
+    // Rücklastschrift 77606 + Bankgebühr 450 = 78056 Ct; Testrechnung ist standardmäßig aus OP-Summen ausgeklammert!
     expect(opAlpha).toMatchObject({ offenerSaldoCent: 78056, mahnungGestoppt: true, stoppGrund: "mahnstopp" });
-    expect(opTest).toMatchObject({ offenerSaldoCent: reAlpha.bruttoCent, mahnungGestoppt: true, stoppGrund: "testrechnung" });
-    expect(ops.summeOffenCent).toBe(78056 + reAlpha.bruttoCent);
+    expect(opTest).toBeUndefined();
+    expect(ops.summeOffenCent).toBe(78056);
 
     /* ----------------------------------------------------------- W-R17 */
     const kpis = betreiberKpisBerechnen({
