@@ -145,21 +145,68 @@ describe("D-06: Teilweg eintraege.anfragen weist fremde Anträge mit 403 TEILE_F
       .toMatchObject({ status: 403, code: "TEILE_FREMD" });
   });
 
-  it("erlaubt legitime offene Tausch-Interaktionen, sperrt fremde Partner-Tausche", () => {
-    const offenTausch = antrag("r_tausch01", "pk-ar-01", { typ: "tausch", status: "offen", interessenten: [] });
-    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-pf-02"] } }]), maSitz)).toBeNull();
+  it("erlaubt legitime offene Tausch-Interaktionen, sperrt fremde Partner-Tausche und Feldmanipulationen", () => {
+    const offenTausch = antrag("r_tausch01", "pk-ar-01", { typ: "tausch", status: "offen", interessenten: ["pk-sp-01"] });
+    // Legitimes Melden / Abmelden auf offenem Tauschgesuch ohne Partner
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-sp-01", "pk-pf-02"] } }]), maSitz)).toBeNull();
+    const gemeldet = { ...offenTausch, interessenten: ["pk-sp-01", "pk-pf-02"] };
+    expect(teileFormFehler(rumpf([{ id: gemeldet.id, alt: gemeldet, neu: { ...gemeldet, interessenten: ["pk-sp-01"] } }]), maSitz)).toBeNull();
 
-    const partnerTausch = antrag("r_tausch02", "pk-ar-01", { typ: "tausch", status: "offen", partnerId: "pk-pf-02" });
-    expect(teileFormFehler(rumpf([{ id: partnerTausch.id, alt: partnerTausch, neu: { ...partnerTausch, partnerAntwort: "ja" } }]), maSitz)).toBeNull();
+    // Legitime Zustimmung / Absage durch die benannte Gegenseite
+    const partnerTausch = antrag("r_tausch02", "pk-ar-01", { typ: "tausch", status: "offen", partnerId: "pk-pf-02", partnerAntwort: "offen" });
+    expect(teileFormFehler(rumpf([{ id: partnerTausch.id, alt: partnerTausch, neu: { ...partnerTausch, partnerAntwort: "zugestimmt" } }]), maSitz)).toBeNull();
+    expect(teileFormFehler(rumpf([{ id: partnerTausch.id, alt: partnerTausch, neu: { ...partnerTausch, partnerAntwort: "abgelehnt" } }]), maSitz)).toBeNull();
 
-    const fremdPartner = antrag("r_tausch03", "pk-ar-01", { typ: "tausch", status: "offen", partnerId: "pk-sp-01" });
-    expect(teileFormFehler(rumpf([{ id: fremdPartner.id, alt: fremdPartner, neu: { ...fremdPartner, partnerAntwort: "ja" } }]), maSitz))
+    // Altbestand ohne partnerAntwort darf einmalig antworten
+    const partnerAlt = antrag("r_tausch02b", "pk-ar-01", { typ: "tausch", status: "offen", partnerId: "pk-pf-02" });
+    expect(teileFormFehler(rumpf([{ id: partnerAlt.id, alt: partnerAlt, neu: { ...partnerAlt, partnerAntwort: "zugestimmt" } }]), maSitz)).toBeNull();
+
+    // Fremder benannter Partner
+    const fremdPartner = antrag("r_tausch03", "pk-ar-01", { typ: "tausch", status: "offen", partnerId: "pk-sp-01", partnerAntwort: "offen" });
+    expect(teileFormFehler(rumpf([{ id: fremdPartner.id, alt: fremdPartner, neu: { ...fremdPartner, partnerAntwort: "zugestimmt" } }]), maSitz))
       .toMatchObject({ status: 403, code: "TEILE_FREMD" });
 
+    // Typ-/Status-/Eigentuemer- oder Datumsmanipulation auf fremdem Tausch
     expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, typ: "abwesenheit" } }]), maSitz))
       .toMatchObject({ status: 403, code: "TEILE_FREMD" });
     expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, status: "genehmigt" } }]), maSitz))
       .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-sp-01", "pk-pf-02"], von: "2027-02-01" } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-sp-01", "pk-pf-02"], bis: "2027-02-02" } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-sp-01", "pk-pf-02"], text: "Manipuliert" } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-sp-01", "pk-pf-02"], partnerId: "pk-pf-02" } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-pf-02"] } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    expect(teileFormFehler(rumpf([{ id: offenTausch.id, alt: offenTausch, neu: { ...offenTausch, interessenten: ["pk-sp-01", "pk-lt-01"] } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+
+    // Manipulation fremder Felder oder ungueltige Werte durch die benannte Gegenseite
+    for (const bad of [
+      { partnerAntwort: "ja" },
+      { partnerAntwort: "offen" },
+      { partnerAntwort: "zugestimmt", von: "2027-02-01" },
+      { partnerAntwort: "zugestimmt", bis: "2027-02-02" },
+      { partnerAntwort: "zugestimmt", datum: "2027-02-01" },
+      { partnerAntwort: "zugestimmt", text: "Manipuliert" },
+      { partnerAntwort: "zugestimmt", antwort: "Selbst entschieden" },
+      { partnerAntwort: "zugestimmt", partnerAntwortZeit: "29.12.2026, 09:00:00" },
+      { partnerAntwort: "abgelehnt", status: "abgelehnt" },
+      { partnerAntwort: "zugestimmt", interessenten: ["pk-pf-02"] },
+      { partnerAntwort: "zugestimmt", extra: "unerlaubt" },
+    ]) {
+      expect(teileFormFehler(rumpf([{ id: partnerTausch.id, alt: partnerTausch, neu: { ...partnerTausch, ...bad } }]), maSitz))
+        .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+    }
+    // Bereits beantworteter Partner-Tausch darf nicht erneut geaendert werden
+    const beantwortet = { ...partnerTausch, partnerAntwort: "zugestimmt" };
+    expect(teileFormFehler(rumpf([{ id: beantwortet.id, alt: beantwortet, neu: { ...beantwortet, partnerAntwort: "abgelehnt" } }]), maSitz))
+      .toMatchObject({ status: 403, code: "TEILE_FREMD" });
+
+    // Whitespace-Personenkennungen fail-closed
     expect(teileFormFehler(rumpf([{ id: "r_trim01", alt: null, neu: antrag("r_trim01", "pk-pf-02") }]), { rolle: "mitarbeiter", person: "   " }))
       .toMatchObject({ status: 403, code: "TEILE_FREMD" });
     expect(teileFormFehler(rumpf([{ id: "r_trim02", alt: null, neu: antrag("r_trim02", " pk-pf-02 ") }]), { rolle: "mitarbeiter", person: "pk-pf-02" }))
