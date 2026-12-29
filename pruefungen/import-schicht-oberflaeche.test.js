@@ -78,7 +78,7 @@ beforeAll(async () => {
   heute = (await import("../server/lib/zeiterfassung.mjs")).heuteBerlin();
   plus = (await import("../server/lib/schichtzuordnung.mjs")).plusTage;
 });
-afterAll(async () => { delete process.env.CENTRIC_IMPORT_AKTIV; if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { delete process.env.CENTRIC_IMPORT_AKTIV; if (wurzel) await rm(wurzel, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 afterEach(() => { V._zuruecksetzen(); });
 
 describe("A2 Oberfläche gegen den echten Handler", { timeout: 120000 }, () => {

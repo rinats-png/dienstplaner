@@ -201,8 +201,8 @@ afterAll(async () => {
     else process.env[k] = v;
   }
   await Promise.all([
-    tmpDaten ? rm(tmpDaten, { recursive: true, force: true }) : Promise.resolve(),
-    tmpZustand ? rm(tmpZustand, { recursive: true, force: true }) : Promise.resolve(),
+    tmpDaten ? rm(tmpDaten, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) : Promise.resolve(),
+    tmpZustand ? rm(tmpZustand, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) : Promise.resolve(),
   ]);
 });
 
@@ -710,7 +710,7 @@ describe("P12 Audit-Log- / Widerrufbuch-Manipulationsschutz & Unveränderlichkei
       await fs.writeFile(path.join(dir, WB.BUCH_DATEI), JSON.stringify(raw), "utf8");
       await expect(WB.buchLesen(dir, { pfeffer: TEST_PFEFFER })).rejects.toThrow(/Siegel/i);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -731,7 +731,7 @@ describe("P12 Audit-Log- / Widerrufbuch-Manipulationsschutz & Unveränderlichkei
       await fs.writeFile(datei, JSON.stringify(raw), "utf8");
       await expect(KWB.kontobuchLesen(dir, { pfeffer: TEST_PFEFFER })).rejects.toThrow();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 

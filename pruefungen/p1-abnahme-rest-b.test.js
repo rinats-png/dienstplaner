@@ -419,7 +419,7 @@ async function baueInstanz(prefix, raum, mandantOpts, extraEnv) {
   }
   if (!gesund) {
     await serverBeenden(proc);
-    rmSync(workDir, { recursive: true, force: true });
+    rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     throw new Error(`server.mjs startet nicht auf ${basis}. Logs:\n${logs.join("").slice(-1500)}`);
   }
 
@@ -462,8 +462,8 @@ describe("W-OP-72 Echtserver-Abnahme Rest B (10.02, 12.03, 12.04, 21.03)", () =>
   afterAll(async () => {
     await serverBeenden(srvAn && srvAn.proc);
     await serverBeenden(srvAus && srvAus.proc);
-    if (srvAn && srvAn.workDir) try { rmSync(srvAn.workDir, { recursive: true, force: true }); } catch { /* weg */ }
-    if (srvAus && srvAus.workDir) try { rmSync(srvAus.workDir, { recursive: true, force: true }); } catch { /* weg */ }
+    if (srvAn && srvAn.workDir) try { rmSync(srvAn.workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* weg */ }
+    if (srvAus && srvAus.workDir) try { rmSync(srvAus.workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* weg */ }
   });
 
   async function ladeUndPut(srv, token, mutate) {

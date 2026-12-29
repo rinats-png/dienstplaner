@@ -104,7 +104,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   delete process.env.CENTRIC_IMPORT_AKTIV;
-  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  if (wurzel) await rm(wurzel, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 afterEach(() => { V._pruefhaken.vorParser = null; V._zuruecksetzen(); vi.mocked(spawn).mockClear(); delete process.env.CENTRIC_IMPORT_AKTIV; });
 
@@ -207,8 +207,8 @@ describe("Echter Server, Schalter nicht gesetzt: 404 vor dem Einlesen des Rumpfs
   }, 60000);
   afterAll(async () => {
     if (kind && kind.exitCode === null) kind.kill("SIGKILL");
-    await rm(statik, { recursive: true, force: true });
-    await rm(daten, { recursive: true, force: true });
+    await rm(statik, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await rm(daten, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const post = async (weg, bytes, typ) => {
     const a = await fetch(`${basis}/api/import/${weg}`, { method: "POST", headers: { "content-type": typ, origin: basis }, body: Buffer.alloc(bytes, 0x20) });
