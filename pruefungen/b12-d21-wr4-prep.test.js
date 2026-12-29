@@ -192,6 +192,8 @@ describe("BE-04 (§ 8 D-19): Pentest-Vorbereitung ohne bezahltes Staging", () =>
     expect(qaCompose).toContain("cap_drop:");
     expect(qaCompose).toContain("- ALL");
     expect(qaCompose).toContain("no-new-privileges:true");
+    expect(qaCompose).toMatch(/deploy:\n      resources:\n        limits:\n          memory: 1g\n(?:\s*#.*\n)*          pids: 2048\n          cpus: "1\.5"/);
+    expect(qaCompose).not.toMatch(/^\s+pids_limit:/m);
     expect(qaCompose).toContain("CENTRIC_TESTRAUM_MAIL: \"nein\"");
     for (const leer of ["SMTP_HOST: \"\"", "VAPID_PUBLIC_KEY: \"\"", "VAPID_PRIVATE_KEY: \"\"", "STRIPE_SECRET_KEY: \"\"", "STRIPE_WEBHOOK_SECRET: \"\""]) {
       expect(qaCompose).toContain(leer);
