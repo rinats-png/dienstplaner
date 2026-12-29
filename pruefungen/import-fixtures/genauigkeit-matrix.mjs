@@ -634,7 +634,9 @@ function kandidatenAusStruktur(struktur, szenario) {
   const pById = new Set(szenario.personen.map((p) => p.id));
   const gesehenUnklar = new Set();
   for (const e of struktur.eintraege || []) {
-    if (e.zellZustand !== "dienst") continue;
+    const istFarbHinweis = e.zellZustand === "leer" && Boolean(e.farbHinweis) && e.quelle?.status === "pruefen";
+    const istUnlesbarOderVerdeckt = e.zellZustand === "nicht_sichtbar" || e.zellZustand === "nicht_lesbar";
+    if (e.zellZustand !== "dienst" && !istFarbHinweis && !istUnlesbarOderVerdeckt) continue;
     let personId = e.personAbgleich && e.personAbgleich.sicher === true && e.personAbgleich.personId
       ? e.personAbgleich.personId
       : null;
@@ -669,7 +671,8 @@ function kandidatenAusStruktur(struktur, szenario) {
         }
       }
     }
-    const istAuto = !!personId
+    const istAuto = e.zellZustand === "dienst"
+      && !!personId
       && !!e.dienstId
       && e.quelle?.status === "sicher"
       && (!e.personAbgleich || e.personAbgleich.sicher === true);
@@ -813,6 +816,7 @@ async function pruefeIntegriert(szenario, format) {
       personen: mandant.personen,
       dienstarten: mandant.dienstarten,
       monat,
+      ...(blatt.zellFarben ? { zellFarben: blatt.zellFarben } : {}),
     });
     if (!beste || (s.eintraege?.length || 0) > (beste.eintraege?.length || 0)) {
       beste = s;

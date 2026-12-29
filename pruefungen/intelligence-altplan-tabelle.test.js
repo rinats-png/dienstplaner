@@ -343,4 +343,27 @@ describe("ALT-04: Transponierte Matrix, Mehrfachschichten, Blöcke, Wochenpläne
     expect(rRetro.eintraege.find((e) => e.datum === "2026-11-04" && e.zellZustand === "dienst").quelle.status).toBe("klaeren");
     expect(rRetro.eintraege.find((e) => e.datum === "2026-11-04" && e.zellZustand === "abwesenheit").quelle.status).toBe("ausgeschlossen");
   });
+
+  it("übernimmt SheetJS-Füllfarben aus o.zellFarben als prüfpflichtige Hinweise ohne stillen Verlust oder Raten (PR #955)", () => {
+    const tab = [
+      ["Personalnummer", "Name", "11.01.2027", "12.01.2027", "13.01.2027"],
+      ["100001", "Eins, Anna", "F", "", ""],
+    ];
+    const s = altplanStrukturAusTabelle(tab, {
+      format: "xlsx",
+      personen: betrieb().personen,
+      dienstarten: betrieb().dienstarten,
+      zellFarben: {
+        D2: { patternType: "solid", rgb: "DBEAFE" },
+        E2: { patternType: "none", rgb: "00FFFFFF" },
+      },
+    });
+    const d2 = s.eintraege.find((e) => e.datum === "2027-01-12");
+    expect(d2).toMatchObject({
+      zellZustand: "leer",
+      farbHinweis: "#dbeafe",
+      quelle: { status: "pruefen", zuordnungsgrund: "farbe_ohne_legende_nur_hinweis" },
+    });
+    expect(s.eintraege.find((e) => e.datum === "2027-01-13")).toBeUndefined();
+  });
 });
