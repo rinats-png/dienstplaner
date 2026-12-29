@@ -2026,7 +2026,10 @@ export function offeneAbweichungen(m, von, bis) {
 
 
 /* --------------------------- Freigabe und Rückkanal ---------------------- */
-export const freigabeStand = (m, ym) => (m.freigaben && m.freigaben[ym]) || null;
+export const freigabeStand = (m, ym) => {
+  const f = m && m.freigaben;
+  return f && typeof f === "object" && !Array.isArray(f) && Object.hasOwn(f, ym) ? (f[ym] || null) : null;
+};
 export const istFreigegeben = (m, ym) => !!freigabeStand(m, ym);
 /** Vorlauf in Tagen zwischen Änderung und betroffenem Diensttag. */
 export const vorlauf = (datum) => between(heute(), datum);
@@ -2036,7 +2039,10 @@ export function planungssicherheit(m, ym, grenze = 14) {
   const alle = (m.aenderungen || []).filter((a) => a.datum.slice(0, 7) === ym && a.quelle !== HERKUNFT_TAUSCH);
   const kurz = alle.filter((a) => a.vorlauf < grenze);
   const jePerson = {};
-  for (const a of kurz) jePerson[a.personId] = (jePerson[a.personId] || 0) + 1;
+  for (const a of kurz) {
+    const wert = (Object.hasOwn(jePerson, a.personId) ? jePerson[a.personId] : 0) + 1;
+    Object.defineProperty(jePerson, a.personId, { value: wert, enumerable: true, writable: true, configurable: true });
+  }
   return { gesamt: alle.length, kurzfristig: kurz.length,
     anteil: alle.length ? Math.round(kurz.length / alle.length * 100) : 0, jePerson, grenze };
 }
@@ -3796,7 +3802,9 @@ export const EINGABE_BEISPIELE = [
  * Beantwortet die häufigste Frage im Schichtbetrieb: „Ich hatte doch Frühdienst?"
  */
 export function planVergleich(m, ym) {
-  const stand = (m.planstaende || {})[ym];
+  const stand = m.planstaende && typeof m.planstaende === "object" && !Array.isArray(m.planstaende)
+    && Object.hasOwn(m.planstaende, ym) && m.planstaende[ym] && typeof m.planstaende[ym] === "object"
+    ? m.planstaende[ym] : null;
   if (!stand) return { hatStand: false, zeilen: [] };
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
@@ -3820,7 +3828,9 @@ export function planVergleich(m, ym) {
     }
   }
   zeilen.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
-  return { hatStand: true, zeilen, zeit: (m.freigaben || {})[ym] ? m.freigaben[ym].zeit : null,
+  const freigabe = m.freigaben && typeof m.freigaben === "object" && !Array.isArray(m.freigaben)
+    && Object.hasOwn(m.freigaben, ym) ? m.freigaben[ym] : null;
+  return { hatStand: true, zeilen, zeit: freigabe && typeof freigabe === "object" ? freigabe.zeit : null,
     zusatz: zeilen.filter((z) => z.richtung === "zusatz").length,
     entfall: zeilen.filter((z) => z.richtung === "entfall").length,
     wechsel: zeilen.filter((z) => z.richtung === "wechsel").length };
@@ -3845,7 +3855,12 @@ export function planstaendeBegrenzen(stand, ymNeu, heuteTag, zurueck = PLANSTAND
 /** Abbild der Abweichungen zum Freigabezeitpunkt — Grundlage des Vergleichs. */
 export function planAbbild(m, ym) {
   const out = {};
-  for (const k of Object.keys(m.abweichungen)) if (k.split("|")[1].startsWith(ym)) out[k] = m.abweichungen[k];
+  const abw = m && m.abweichungen && typeof m.abweichungen === "object" ? m.abweichungen : {};
+  for (const k of Object.keys(abw)) {
+    const tag = k.split("|")[1];
+    if (tag && tag.startsWith(ym))
+      Object.defineProperty(out, k, { value: abw[k], enumerable: true, writable: true, configurable: true });
+  }
   return out;
 }
 

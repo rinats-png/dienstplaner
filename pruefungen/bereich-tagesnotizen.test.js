@@ -198,6 +198,52 @@ describe("Planung und Leitung", () => {
     const { notizenZu } = await import("../src/lib/fachlogik.js");
     expect(notizenZu({ notizen: {} }, "toString")).toEqual([]);
     expect(notizenZu({ notizen: {} }, "constructor")).toEqual([]);
+    expect(notizenZu({ notizen: {} }, "__proto__")).toEqual([]);
     expect(notizenZu({ notizen: { [D]: [{ id: "1" }] } }, D)).toEqual([{ id: "1" }]);
+  });
+  it("Wave 8: rechte.mjs notizen weist neuen __proto__-Schlüssel ab und nutzt Object.hasOwn im SV-Pfad", () => {
+    const rLt = schreibe(LT, (mm) => {
+      mm.notizen = JSON.parse('{"__proto__":{"polluted":true}}');
+    });
+    expect(rLt.e.verweigert).toBeTruthy();
+
+    const rSvProto = schreibe(SUB, (mm) => {
+      mm.notizen = JSON.parse('{"__proto__":{"polluted":true}}');
+    });
+    expect(rSvProto.e.verweigert).toBeTruthy();
+
+    const rSvToString = schreibe(SUB, (mm) => {
+      mm.notizen = { ...mm.notizen, toString: [neu("n-proto")] };
+    });
+    expect(rSvToString.e.verweigert).toBeTruthy();
+
+    const rSvCtor = schreibe(SUB, (mm) => {
+      mm.notizen = { ...mm.notizen, constructor: [neu("n-ctor")] };
+    });
+    expect(rSvCtor.e.verweigert).toBeTruthy();
+
+    // Eigenes __proto__ im Altbestand darf beim Rundweg nie den Prototyp von ergebnis/notizen mutieren
+    const mitAltProto = bestand();
+    Object.defineProperty(mitAltProto.mandanten[0].notizen, "__proto__", {
+      value: [{ id: "p-alt", text: "ALT", einheitId: "eA", vonId: "pl" }],
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    const rRound = schreibe(SUB, (mm) => { mm.abweichungen["a1|2026-10-15"] = "F"; }, mitAltProto);
+    expect(rRound.e.verweigert).toBeFalsy();
+    expect(Object.getPrototypeOf(rRound.m.notizen)).toBe(Object.prototype);
+    expect(Object.hasOwn(rRound.m.notizen, "__proto__")).toBe(true);
+    expect(rRound.m.notizen.polluted).toBeUndefined();
+
+    // SV mit in-memory undefined für Prototyp-Schlüssel (altO hat keinen eigenen Schlüssel)
+    const g = bestand();
+    const gesendet = JSON.parse(JSON.stringify(bestandFuerRolle(g, SUB)));
+    gesendet.mandanten[0].notizen.toString = undefined;
+    gesendet.mandanten[0].notizen.constructor = undefined;
+    const rUndef = zusammenfuehren(g, gesendet, SUB);
+    expect(rUndef.verweigert).toBeFalsy();
+    expect(Object.hasOwn(rUndef.mandanten[0].notizen, "toString")).toBe(false);
+    expect(Object.hasOwn(rUndef.mandanten[0].notizen, "constructor")).toBe(false);
   });
 });

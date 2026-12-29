@@ -1085,6 +1085,7 @@ function standortLoeschSchutz(neuM, altM) {
   return {};
 }
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const setzeEigen = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
 
 /* Reine Client-Sperren geschlossen (E-2 Nachtrag, 2026-12-03; pruefungen/client-sperren-server.test.js): Die Oberfläche gibt
    Zuschlagsregeln (abrechnungsdaten.jsx), die Einstufung der Einheiten für PpUG/PPP-RL (untergrenzen.jsx, therapieminuten.jsx)
@@ -1341,12 +1342,12 @@ function objektRueckfuellen(alt, neu, sicht, ich) {
        Schlüssel zählt als leere Sicht. */
     if (hat(neu, k) && hat(alt, k) && Array.isArray(alt[k]) && Array.isArray(neu[k])
         && (!hat(sicht, k) || Array.isArray(sicht[k]))) {
-      aus[k] = listeRueckfuellen(alt[k], neu[k], hat(sicht, k) ? sicht[k] : [], ich);
+      setzeEigen(aus, k, listeRueckfuellen(alt[k], neu[k], hat(sicht, k) ? sicht[k] : [], ich));
       continue;
     }
-    if (hat(neu, k)) aus[k] = !hat(sicht, k) || !hat(alt, k) ? neu[k]
-      : gleichJson(neu[k], sicht[k]) ? alt[k] : eintragRueckfuellen(alt[k], neu[k], sicht[k], ich);
-    else if (hat(alt, k) && !hat(sicht, k)) aus[k] = alt[k];
+    if (hat(neu, k)) setzeEigen(aus, k, !hat(sicht, k) || !hat(alt, k) ? neu[k]
+      : gleichJson(neu[k], sicht[k]) ? alt[k] : eintragRueckfuellen(alt[k], neu[k], sicht[k], ich));
+    else if (hat(alt, k) && !hat(sicht, k)) setzeEigen(aus, k, alt[k]);
   }
   return aus;
 }
@@ -3826,7 +3827,8 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
     let geaendert = false;
     const notizen = {};
     for (const [k, liste] of Object.entries(neuM.notizen)) {
-      if (!String(k).startsWith("tag|") || !Array.isArray(liste)) { notizen[k] = liste; continue; }
+      if (k === "__proto__" && !Object.hasOwn(altN, k)) return { grund: "notizen: ungültiger Schlüssel." };
+      if (!String(k).startsWith("tag|") || !Array.isArray(liste)) { setzeEigen(notizen, k, liste); continue; }
       if (liste.length === 0) { geaendert = true; continue; }
       const alt = new Map((Array.isArray(altN[k]) ? altN[k] : []).filter((e) => e && typeof e === "object" && kennungGueltig(e.id))
         .map((e) => [String(e.id), e]));
@@ -4553,8 +4555,13 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
         const neuO = n || {};
         const ergebnis = {};
         for (const k of new Set([...Object.keys(altO), ...Object.keys(neuO)])) {
-          if (gleich(altO[k], neuO[k])) { if (k in altO) ergebnis[k] = altO[k]; continue; }
-          if (!(k in neuO)) { ergebnis[k] = altO[k]; continue; }          // nicht mitgeschickt: bleibt
+          const altHat = Object.hasOwn(altO, k);
+          const neuHat = Object.hasOwn(neuO, k);
+          if (gleich(altHat ? altO[k] : undefined, neuHat ? neuO[k] : undefined)) {
+            if (altHat) setzeEigen(ergebnis, k, altO[k]);
+            continue;
+          }
+          if (!neuHat) { setzeEigen(ergebnis, k, altO[k]); continue; }          // nicht mitgeschickt: bleibt
           if (!/^tag\|\d{4}-\d{2}-\d{2}$/.test(k)) return nein("Personennotizen sind der Leitung vorbehalten.");
           if (!eigeneNutzbar) return nein("Ohne eigenen Bereich (oder im Pool) keine Tagesnotiz.");
           if (!Array.isArray(neuO[k])) return nein("notizen: ungültige Form.");
