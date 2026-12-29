@@ -1044,6 +1044,7 @@ export function offenePostenBerechnen(zustand, opt = {}) {
 
   for (const r of zustand.rechnungen) {
     if (r.istEntwurf) continue;
+    if (r.istTestrechnung === true && opt.inklusiveTestrechnungen !== true) continue;
     const saldo = rechnungSaldoBerechnen(zustand, r.id, {
       stichtag,
       kulanzTage,
