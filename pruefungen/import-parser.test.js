@@ -1788,6 +1788,11 @@ describe("ALT-01: Gemeinsames Datenmodell & Altplan-Parser (Excel/XLSM/XLSB/ODS)
       expect(kern.parseAltplanKern({ buffer: aktivOds, name: "aktiv.ods" }), aktivTag).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
     }
 
+    // REV-938 P1 #3: verschachteltes <table:table></table:table> gefolgt von Repeat-Bombe darf inTable nicht zurücksetzen
+    const nestedTable = umbau(odsBuf, (e) => setze(e, "content.xml",
+      textVon(e, "content.xml").replace("</table:table>", '<table:table-row><table:table-cell><table:table></table:table></table:table-cell></table:table-row><table:table-row table:number-rows-repeated="50000"><table:table-cell><text:p><text:span>X</text:span></text:p></table:table-cell></table:table-row></table:table>')));
+    expect(kern.parseAltplanKern({ buffer: nestedTable, name: "nested.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+
     const alias = umbau(odsBuf, (e) => setze(e, "content.xml", textVon(e, "content.xml").replace('xmlns:table="', 'xmlns:t="').replace(/<table:/g, "<t:").replace(/<\/table:/g, "</t:")));
     expect(kern.parseAltplanKern({ buffer: alias, name: "x.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
   });

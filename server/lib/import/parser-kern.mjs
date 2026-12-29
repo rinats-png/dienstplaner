@@ -1623,9 +1623,13 @@ function pruefeOdsPaket(p, g, lesegrenze) {
       }
       if (tag.lokal === "table") {
         if (tag.schliessend) {
+          if (!inTable) throw kaputt("ODS enthält ein unerwartetes Tabellenende");
           if (inRow) zeileAbschliessen();
           inTable = false;
           return;
+        }
+        if (inTable) {
+          throw abbruch("NICHT_UNTERSTUETZT", "Verschachtelte Tabellen in ODS werden nicht unterstützt. Bitte als .xlsx speichern.");
         }
         tableCount += 1;
         if (tableCount > g.blaetter) {
@@ -1645,6 +1649,7 @@ function pruefeOdsPaket(p, g, lesegrenze) {
       if (!inTable) return;
       if (tag.lokal === "table-row") {
         if (tag.schliessend) { zeileAbschliessen(); return; }
+        if (inRow) throw kaputt("ODS enthält verschachtelte Tabellenzeilen");
         rowRpt = parseRepeat(odsAttrWert(tag.attrs, "number-rows-repeated"), "number-rows-repeated");
         rowHatInhalt = false;
         rowZellen = [];
@@ -1656,6 +1661,7 @@ function pruefeOdsPaket(p, g, lesegrenze) {
       if (!inRow) return;
       if (tag.lokal === "table-cell" || tag.lokal === "covered-table-cell") {
         if (tag.schliessend) { zelleAbschliessen(); return; }
+        if (inCell) throw kaputt("ODS enthält verschachtelte Tabellenzellen");
         colRpt = parseRepeat(odsAttrWert(tag.attrs, "number-columns-repeated"), "number-columns-repeated");
         cellStartCol = cIdx;
         cIdx += colRpt;
