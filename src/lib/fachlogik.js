@@ -2397,6 +2397,7 @@ export function planeMonat(m, ym, grenzen = {}) {
   const tw0 = tageswunschVorbereiten(m, Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`));
   const tw = tw0 && !tw0.status ? tw0 : null;
   const maxProPerson = grenzen.maxProPerson || 3;
+  const abTag = typeof grenzen.abTag === "string" && grenzen.abTag ? grenzen.abTag : null;
   /* WP-I5: ein Budget für den ganzen Monat (nicht je Suchschritt); ohne Mensch: ungeprüfte Muss-Vorgaben lassen die Lücke offen.
      WP-I7: `grenzen.aggregate` (nur ausdrücklich; Vorgabe AUS) rechnet Zählregeln über 62 Tage mit den Aggregaten des Planer-Kerns. */
   const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(undefined, { aggregate: grenzen.aggregate === true }), vorgabenAutomatisch: true };
@@ -2501,6 +2502,7 @@ export function planeMonat(m, ym, grenzen = {}) {
 
   for (let i = 1; i <= n; i++) {
     const d = `${ym}-${pad(i)}`;
+    if (abTag && d < abTag) continue;
     for (const da of m.dienstarten) {
       if (da && da.archiviert === true) continue;   // W196 (F31 a): archivierte Dienstarten nicht anbieten (wie planer.mjs)
       let schutz = 0;

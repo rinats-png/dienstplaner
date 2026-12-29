@@ -92,8 +92,13 @@ export function aktionenBegleitung(k) {
         [k]: [{ id: uid("nz"), text, von: `${sitz.person.vorname} ${sitz.person.nachname}`, vonId: sitz.person.id,
           zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
           einheitId: waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz) }, ...((m.notizen || {})[k] || [])] } }), "Notiz gespeichert"),
-      loescheNotiz: (k, id) => mUpd((m) => ({ ...m, notizen: { ...(m.notizen || {}),
-        [k]: ((m.notizen || {})[k] || []).filter((x) => x.id !== id) } }), null),
+      loescheNotiz: (k, id) => mUpd((m) => {
+        const notizen = { ...(m.notizen || {}) };
+        const rest = (Object.hasOwn(notizen, k) && Array.isArray(notizen[k]) ? notizen[k] : []).filter((x) => x.id !== id);
+        if (rest.length) notizen[k] = rest;
+        else delete notizen[k];
+        return { ...m, notizen };
+      }, null),
 
       /* --- Einarbeitung --- */
       neueEinarbeitung: (f) => mUpd((m) => {
