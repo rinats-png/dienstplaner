@@ -103,16 +103,18 @@ async function nachpruefen(store, raum, mandantId, neueIds, plan) {
  * nach dem Warten auf die Sperre aussieht. Der Plan aus dem aktuellen Stand muss genau den Hash der
  * `bestaetigung` dieser Anfrage tragen.
  * @param {{ store: any, sitzung: any, vorgang: any, bestaetigung: string, momentaufnahme: any, heute: string, orgEdit: boolean,
- *   protokolliere: (ausgang: string, zusatz: string) => Promise<void> }} e
+ *   planRevision?: string|null, protokolliere: (ausgang: string, zusatz: string) => Promise<void> }} e
  * @returns {Promise<any>} { ok: true, zaehler, stand } oder { ok: false, status, code, nachricht }
  */
-export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, momentaufnahme: m, heute, orgEdit, protokolliere }) {
+export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, momentaufnahme: m, heute, orgEdit, planRevision = null, protokolliere }) {
   const store = _pruefhaken.ablage ? _pruefhaken.ablage(storeRoh) : storeRoh;
   const raum = vorgang.besitz.raum;
   if (!m || typeof bestaetigung !== "string" || !bestaetigung)
     return Promise.resolve(nein(409, "VORSCHAU_VERALTET", "Die Übernahme braucht die Bestätigung der aktuellen Vorschau. Es wurde nichts geändert."));
   return unterRaumsperre(raum, async () => {
     const jetzt = await bestandLesenStreng(storeRoh, raum);
+    if (planRevision !== null && planRevision !== undefined && String(planRevision) !== String(jetzt && jetzt.stand))
+      return nein(409, "VORSCHAU_VERALTET", "Der Planstand hat sich seit dem letzten Lesen geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
     const eigener = jetzt ? eigenerMandant(jetzt.bestand, sitzung) : null;
     if (!eigener || String(eigener.id) !== vorgang.besitz.mandantId) return nein(404, "NICHT_GEFUNDEN", "Importvorgang nicht gefunden.");
 

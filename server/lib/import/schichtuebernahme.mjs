@@ -43,11 +43,17 @@ import { fachpruefungUebermittlungAsync } from "../schutzdurchsetzung.mjs";
 import { pruefeGestalt, personenAngleichen, uebergabenAngleichen } from "../gestalt.mjs";
 import { bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler } from "../geo.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, pruefeZuordnungen, pruefeModelle, geaenderteZeitraeume,
-  historischeSperre, modellVerzeichnis, plusTage, gueltigesDatum, modellKuerzungFehlerBestand, schichtzuordnungProtokollZeilen,
-  modelleMitDienstartBetrieb } from "../schichtzuordnung.mjs";
+  historischeSperre, modellVerzeichnis, modellDienstAm, freigegebeneMonate, plusTage, gueltigesDatum, modellKuerzungFehlerBestand,
+  schichtzuordnungProtokollZeilen, modelleMitDienstartBetrieb } from "../schichtzuordnung.mjs";
+import { abgeschlosseneMonate } from "../monatsabschluss.mjs";
 import { archivFehler } from "../dienstart-archiv.mjs";
 import { heuteBerlin } from "../zeiterfassung.mjs";
 import { erledigtSchluessel, ERLEDIGT_FRIST_MS } from "./uebernahme.mjs";
+import { grenzenAus } from "./schichtpruefung.mjs";
+import { ausrollen, FREI } from "./schichtmodelle.mjs";
+import { between } from "../regelwerk.mjs";
+import { pruefen } from "../engine/befunde.mjs";
+import { planVerbessern, verbesserungNachrechnen, verbesserungAnwenden, VERBESSERN_NICHT_BEWERTET, ergebnisArtVon } from "../engine/planer-verbessern.mjs";
 
 export const AKTIONEN = Object.freeze(["uebernehmen", "ueberspringen", "klaeren"]);
 /** Anzeigegrenzen der Antwort (Befunde je Eintrag). */
@@ -132,6 +138,31 @@ export function schichtPlanen({ mandant, pruefung, von, bis, heute, modellWahl, 
     return { datensatz: d.datensatz, personId: d.personId, werte: d.werte, fehler: d.fehler, konflikte, hinweise: d.hinweise,
       befunde: d.befunde, erlaubt, vorgabe, ausdruecklich: false, wahl: vorgabe };
   });
+  const schutz = geschuetzteStellen(mandant, von, bis);
+  /* Zuordnungen vorab auf geschützte Tausche/Abwesenheiten prüfen (auch wenn ein Arbeitszeitbefund vorliegt). */
+  const gueltigJePerson = new Map();
+  for (const z of zeilen) {
+    if (z.fehler.length || !z.personId || !z.werte.beginn) continue;
+    const l = gueltigJePerson.get(z.personId);
+    if (l) l.push(z); else gueltigJePerson.set(z.personId, [z]);
+  }
+  for (const [pid, l] of gueltigJePerson) {
+    l.sort((a, b) => (a.werte.beginn < b.werte.beginn ? -1 : a.werte.beginn > b.werte.beginn ? 1 : a.datensatz - b.datensatz));
+    for (let i = 0; i < l.length; i++) {
+      const z = l[i];
+      const start = z.werte.beginn;
+      const ende = i + 1 < l.length ? plusTage(l[i + 1].werte.beginn, -1) : bis;
+      const sk = ende >= start ? schutzKonfliktFuerPerson(schutz, pid, start, ende) : null;
+      if (sk && !z.konflikte.some((k) => k.art === sk)) z.konflikte.push({ art: sk });
+    }
+  }
+  for (const z of zeilen) {
+    if (!z.fehler.length && z.konflikte.some((k) => k.art === "geschuetzt-tausch" || k.art === "geschuetzt-abwesenheit")) {
+      z.erlaubt = ["ueberspringen", "klaeren"];
+      z.vorgabe = "klaeren";
+      z.wahl = "klaeren";
+    }
+  }
   const unzulaessigZ = [];
   for (const z of zeilen) {
     const w = zWahl[String(z.datensatz)];
@@ -178,13 +209,38 @@ export function schichtPlanen({ mandant, pruefung, von, bis, heute, modellWahl, 
     let neuGesetzt = false;
     for (const [pid, l] of jePerson()) {
       const k = kettePlanen(pid, l);
-      if (!k.fehler) { ketten.set(pid, k); continue; }
-      const art = ["RUECKWIRKEND", "MONAT_ABGESCHLOSSEN", "MONAT_FREIGEGEBEN"].includes(k.fehler.code) ? "rueckwirkend" : "zuordnung-ungueltig";
-      if (l.some((z) => z.ausdruecklich))
-        return nein(422, "ZUORDNUNG_UNZULAESSIG", `Die Zuordnungen einer Person lassen sich so nicht übernehmen (${art === "rueckwirkend" ? "rückwirkend oder in einem abgeschlossenen/freigegebenen Monat" : "ungültig oder überschneidend"}). Es wurde nichts geändert.`,
-          { datensaetze: l.map((z) => z.datensatz).slice(0, 50), grund: k.fehler.code });
-      for (const z of l) { z.konflikte.push({ art }); z.erlaubt = ["ueberspringen", "klaeren"]; z.vorgabe = "klaeren"; z.wahl = "klaeren"; }
-      neuGesetzt = true;
+      if (k.fehler) {
+        const art = ["RUECKWIRKEND", "MONAT_ABGESCHLOSSEN", "MONAT_FREIGEGEBEN"].includes(k.fehler.code) ? "rueckwirkend" : "zuordnung-ungueltig";
+        if (l.some((z) => z.ausdruecklich))
+          return nein(422, "ZUORDNUNG_UNZULAESSIG", `Die Zuordnungen einer Person lassen sich so nicht übernehmen (${art === "rueckwirkend" ? "rückwirkend oder in einem abgeschlossenen/freigegebenen Monat" : "ungültig oder überschneidend"}). Es wurde nichts geändert.`,
+            { datensaetze: l.map((z) => z.datensatz).slice(0, 50), grund: k.fehler.code });
+        for (const z of l) { z.konflikte.push({ art }); z.erlaubt = ["ueberspringen", "klaeren"]; z.vorgabe = "klaeren"; z.wahl = "klaeren"; }
+        neuGesetzt = true;
+        continue;
+      }
+      /* Genehmigte Tausche und aktive/genehmigte Abwesenheiten im Importbereich nie still überschreiben. */
+      const geschuetztZeilen = [];
+      for (let i = 0; i < l.length; i++) {
+        const z = l[i];
+        const start = z.werte.beginn;
+        const ende = i + 1 < l.length ? plusTage(l[i + 1].werte.beginn, -1) : bis;
+        const sk = ende >= start ? schutzKonfliktFuerPerson(schutz, pid, start, ende) : null;
+        if (sk) geschuetztZeilen.push({ z, sk });
+      }
+      if (geschuetztZeilen.length) {
+        if (geschuetztZeilen.some(({ z }) => z.ausdruecklich))
+          return nein(422, "ENTSCHEIDUNG_UNZULAESSIG", "Eine Zuordnung berührt eine geschützte Abwesenheit oder einen genehmigten Tausch. Es wurde nichts geändert.",
+            { datensaetze: geschuetztZeilen.map(({ z }) => z.datensatz).slice(0, 50) });
+        for (const { z, sk } of geschuetztZeilen) {
+          z.konflikte.push({ art: sk });
+          z.erlaubt = ["ueberspringen", "klaeren"];
+          z.vorgabe = "klaeren";
+          z.wahl = "klaeren";
+        }
+        neuGesetzt = true;
+        continue;
+      }
+      ketten.set(pid, k);
     }
     if (!neuGesetzt) break;
   }
@@ -309,17 +365,468 @@ async function nachpruefen(store, raum, mandantId, neueModellIds, neueZuordnunge
   } catch { return "unklar"; }
 }
 
+/** Zuordnung aller Befundarten aus engine/befunde.mjs zu fachlichen Konfliktkategorien (keine zweite Regelmaschine). */
+export const ALTPLAN_BEFUND_KATEGORIEN = Object.freeze({
+  besetzung: "besetzung",
+  fachkraft: "besetzung",
+  aufgabe: "besetzung",
+  qualifikation: "qualifikation",
+  nachweis: "qualifikation",
+  sperre: "qualifikation",
+  ueberlappung: "ueberlappung",
+  ruhezeit: "arbeitszeit",
+  ersatzruhe: "arbeitszeit",
+  sonntagsfrei: "arbeitszeit",
+  schutz: "arbeitszeit",
+  pause: "arbeitszeit",
+  tagesgrenze: "arbeitszeit",
+  abwesend: "abwesenheit",
+  urlaub: "abwesenheit",
+  folge: "schichtfolge",
+  nachtfolge: "schichtfolge",
+  geteilt: "schichtfolge",
+  bereitschaft: "schichtfolge",
+  arbeitszeitverteilung: "verteilung_belastung",
+  vorsorge: "verteilung_belastung",
+  einschraenkung: "verteilung_belastung",
+  istdaten: "verteilung_belastung",
+  entgelt: "vertragsdaten_regeln",
+  regelsatz: "vertragsdaten_regeln",
+});
+
+export const befundKategorie = (art) => ALTPLAN_BEFUND_KATEGORIEN[String(art || "")] || "sonstiges";
+
+const ABWESENHEIT_INAKTIV = new Set(["abgelehnt", "storniert", "zurueckgezogen", "offen"]);
+const schneidetSpanne = (aVon, aBis, von, bis) => aVon <= bis && aBis >= von;
+const monatSpanne = (ym) => {
+  const j = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+  const letzter = new Date(Date.UTC(j, mo, 0)).getUTCDate();
+  return { von: `${ym}-01`, bis: `${ym}-${String(letzter).padStart(2, "0")}` };
+};
+const veroeffentlichteMonateAus = (m) => {
+  const v = m && istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  return Object.keys(v).filter((k) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && istObjekt(v[k])).sort();
+};
+
+/** Geschuetzte Monate, Abwesenheiten und genehmigte Tausche im Zeitraum [von, bis]. Rein. */
+export function geschuetzteStellen(mandant, von, bis) {
+  const m = istObjekt(mandant) ? mandant : {};
+  const geschlossen = abgeschlosseneMonate(m).filter((ym) => {
+    const sp = monatSpanne(ym);
+    return schneidetSpanne(sp.von, sp.bis, von, bis);
+  });
+  const veroeff = [...new Set([...freigegebeneMonate(m), ...veroeffentlichteMonateAus(m)])].sort().filter((ym) => {
+    const sp = monatSpanne(ym);
+    return schneidetSpanne(sp.von, sp.bis, von, bis);
+  });
+  const abwesenheiten = new Map();
+  let abwAnzahl = 0;
+  for (const a of Array.isArray(m.abwesenheiten) ? m.abwesenheiten : []) {
+    if (!istObjekt(a) || a.personId === undefined || a.personId === null) continue;
+    if (typeof a.status === "string" && ABWESENHEIT_INAKTIV.has(a.status)) continue;
+    if (!gueltigesDatum(a.von) || !gueltigesDatum(a.bis) || a.bis < a.von) continue;
+    if (!schneidetSpanne(a.von, a.bis, von, bis)) continue;
+    const pid = String(a.personId);
+    const l = abwesenheiten.get(pid) || [];
+    l.push({ von: a.von < von ? von : a.von, bis: a.bis > bis ? bis : a.bis });
+    abwesenheiten.set(pid, l);
+    abwAnzahl += 1;
+  }
+  const genehmigteTausche = new Map();
+  let tauschAnzahl = 0;
+  for (const a of Array.isArray(m.anfragen) ? m.anfragen : []) {
+    if (!istObjekt(a) || a.typ !== "tausch" || a.status !== "genehmigt") continue;
+    const tVon = gueltigesDatum(a.datum) ? a.datum : (gueltigesDatum(a.von) ? a.von : null);
+    const tBis = gueltigesDatum(a.datum) ? a.datum : (gueltigesDatum(a.bis) ? a.bis : tVon);
+    if (!tVon || !tBis || tBis < tVon || !schneidetSpanne(tVon, tBis, von, bis)) continue;
+    const start = tVon < von ? von : tVon;
+    const ende = tBis > bis ? bis : tBis;
+    const betroffene = [a.personId, a.partnerId].filter((x) => x !== undefined && x !== null && x !== "").map(String);
+    if (!betroffene.length) continue;
+    tauschAnzahl += 1;
+    for (const pid of betroffene) {
+      let s = genehmigteTausche.get(pid);
+      if (!s) { s = new Set(); genehmigteTausche.set(pid, s); }
+      for (let d = start; d <= ende; d = plusTage(d, 1)) s.add(d);
+    }
+  }
+  return {
+    abgeschlosseneMonate: geschlossen,
+    veroeffentlichteMonate: veroeff,
+    abwesenheiten,
+    genehmigteTausche,
+    zaehler: {
+      abgeschlosseneMonate: geschlossen.length,
+      veroeffentlichteMonate: veroeff.length,
+      geschuetzteAbwesenheiten: abwAnzahl,
+      geschuetzteTausche: tauschAnzahl,
+    },
+  };
+}
+
+/** Prueft, ob ein Zeitraum fuer eine Person auf einen genehmigten Tausch oder eine genehmigte Abwesenheit trifft. */
+export function schutzKonfliktFuerPerson(schutz, personId, start, ende) {
+  const pid = String(personId);
+  const tSet = schutz.genehmigteTausche.get(pid);
+  if (tSet) for (const d of tSet) if (d >= start && d <= ende) return "geschuetzt-tausch";
+  const aListe = schutz.abwesenheiten.get(pid);
+  if (aListe) for (const a of aListe) if (schneidetSpanne(a.von, a.bis, start, ende)) return "geschuetzt-abwesenheit";
+  return null;
+}
+
+const schutzGrundDatum = (schutz, personId, datum) => {
+  const ym = datum.slice(0, 7);
+  if (schutz.abgeschlosseneMonate.includes(ym)) return "abgeschlossen";
+  if (schutz.veroeffentlichteMonate.includes(ym)) return "veroeffentlicht";
+  const pid = String(personId);
+  if (schutz.genehmigteTausche.get(pid)?.has(datum)) return "tausch";
+  if ((schutz.abwesenheiten.get(pid) || []).some((a) => a.von <= datum && a.bis >= datum)) return "abwesenheit";
+  return null;
+};
+
+/** Pruefkopie des echten Betriebs (inkl. Sollbesetzung, Qualifikationen, Abwesenheiten) mit expliziten Schichtaenderungen. */
+export function entwurfKopieMitAbweichungen(mandant, schichtAenderungen = []) {
+  const kopie = structuredClone(mandant);
+  if (!istObjekt(kopie.abweichungen)) kopie.abweichungen = {};
+  for (const s of schichtAenderungen) {
+    kopie.abweichungen[`${s.personId}|${s.datum}`] = s.dienstId === null ? FREI : s.dienstId;
+  }
+  return kopie;
+}
+
+const bestehenderDienst = (mandant, personObj, datum) => {
+  const abw = istObjekt(mandant?.abweichungen) ? mandant.abweichungen : {};
+  const k = `${personObj.id}|${datum}`;
+  if (Object.prototype.hasOwnProperty.call(abw, k)) {
+    const v = abw[k];
+    return v === FREI || v === "" || v === null || v === undefined ? null : String(v);
+  }
+  if (Array.isArray(mandant?.[MODELLE_FELD]) && Array.isArray(personObj?.[ZUORDNUNG_FELD]) && personObj[ZUORDNUNG_FELD].length) {
+    const d = modellDienstAm(mandant, personObj, datum);
+    return d === FREI || d === null || d === undefined ? null : String(d);
+  }
+  return null;
+};
+
+const befundSignatur = (b) => `${b.art}|${b.datum}|${b.personId ?? ""}|${b.ref ?? ""}`;
+const befundAnonym = (b, istNeu) => ({
+  art: String(b.art),
+  kategorie: befundKategorie(b.art),
+  schwere: b.schwere ?? null,
+  datum: typeof b.datum === "string" ? b.datum : null,
+  quelle: "altplan",
+  ...(typeof istNeu === "boolean" ? { istNeu } : {}),
+});
+
+/** Ermittelt fehlende Grundlagen (Sollbesetzung, Qualifikationssoll, Vertragsdaten, Regeln, Kosten). */
+export function nichtBeurteilbarAus(mandant, hinweise = []) {
+  const aus = [];
+  const dienstarten = (Array.isArray(mandant?.dienstarten) ? mandant.dienstarten : []).filter(istObjekt);
+  const hatMindest = dienstarten.some((d) => istObjekt(d.mindest)
+    && ["mo_do", "fr", "sa", "so"].some((k) => typeof d.mindest[k] === "number" && d.mindest[k] > 0));
+  if (!hatMindest) {
+    aus.push({ bereich: "sollbesetzung", status: "nicht beurteilbar",
+      grund: "keine mindestbesetzung bei den dienstarten hinterlegt" });
+  }
+  const hatQualSoll = dienstarten.some((d) => istObjekt(d.mindestQual)
+    && Object.values(d.mindestQual).some((v) => typeof v === "number" && v > 0));
+  if (!hatQualSoll) {
+    aus.push({ bereich: "qualifikationssoll", status: "nicht beurteilbar",
+      grund: "keine qualifikationsvorgabe bei den dienstarten hinterlegt" });
+  }
+  const aktivePersonen = (Array.isArray(mandant?.personen) ? mandant.personen : [])
+    .filter((p) => istObjekt(p) && p.status !== "gesperrt");
+  if (aktivePersonen.some((p) => !(typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden) && p.wochenstunden > 0))) {
+    aus.push({ bereich: "vertragsdaten", status: "nicht beurteilbar",
+      grund: "mindestens eine person ohne gueltige sollzeit" });
+  }
+  const fehlendeRegeln = (Array.isArray(hinweise) ? hinweise : [])
+    .filter((h) => h && h.art === "grundwert-verwendet" && h.feld).map((h) => String(h.feld));
+  if (fehlendeRegeln.length) {
+    aus.push({ bereich: "arbeitszeitregeln", status: "nicht beurteilbar",
+      grund: `fehlende betriebsregeln (${fehlendeRegeln.join(", ")}); pruefung nutzt standardwerte` });
+  }
+  const hatKosten = (Array.isArray(mandant?.lohnarten) && mandant.lohnarten.length > 0)
+    || (istObjekt(mandant?.kostenSaetze) && Object.keys(mandant.kostenSaetze).length > 0);
+  if (!hatKosten) {
+    aus.push({ bereich: "kosten_und_zuschlaege", status: "nicht beurteilbar",
+      grund: "keine kosten- oder tarifsatze hinterlegt; keine ersparnis schaetzbar" });
+  }
+  aus.push({ bereich: "rechtskonformitaet", status: "nicht beurteilbar",
+    grund: "keine pauschale rechtszusage; automatisierte befunde ersetzen keine fachliche pruefung" });
+  return aus;
+}
+
+/**
+ * Vollstaendige, strikt getrennte Altplan-Analyse (rein, anonymisiert, ohne zweite Regelmaschine):
+ *   1. `lesefehler`: Lese-/Format-/Zuordnungsfehler und ungeklaerte Mehrdeutigkeiten
+ *   2. `altplanKonflikte`: saemtliche echten Konflikte im importierten Plan (bestehende UND neue!)
+ *   3. `abweichungen`: Unterschiede zum aktuellen/veroeffentlichten Plan (leere/ungelesene Bereiche loeschen nie!)
+ *   4. `nichtBeurteilbar`: fehlende Soll-, Vertrags-, Regel- oder Kostendaten mit Begruendung
+ *   5. `schutz`: Zusammenfassung geschuetzter Monate, Abwesenheiten und genehmigter Tausche
+ */
+export function altplanVollAnalyse({ mandant, pruefung, von, bis, grenzen }) {
+  const g = grenzenAus(grenzen);
+  const schutz = geschuetzteStellen(mandant, von, bis);
+  const lesefehler = [];
+  const modelleNachName = new Map();
+  for (let i = 0; i < (pruefung.modelle || []).length; i++) {
+    const mo = pruefung.modelle[i];
+    modelleNachName.set(mo.name, mo);
+    if (!mo.pruefbar) lesefehler.push({ ebene: "modell", nr: i + 1, art: "modell-mit-konflikt" });
+  }
+  const nutzbarNachPerson = new Map();
+  for (const z of pruefung.zuordnungen || []) {
+    if (Array.isArray(z.fehler) && z.fehler.length) {
+      for (const f of z.fehler) lesefehler.push({ ebene: "zuordnung", datensatz: z.datensatz, art: "fehler", grund: String(f) });
+      continue;
+    }
+    const blockKonflikte = (z.konflikte || []).filter((k) => k && k.art);
+    if (blockKonflikte.length) {
+      for (const k of blockKonflikte) lesefehler.push({ ebene: "zuordnung", datensatz: z.datensatz, art: String(k.art) });
+      continue;
+    }
+    if (!z.personId || !z.werte?.beginn || !z.werte?.modell || z.werte.beginn < von || z.werte.beginn > bis) continue;
+    const mo = modelleNachName.get(z.werte.modell);
+    if (!mo || !mo.pruefbar) continue;
+    const l = nutzbarNachPerson.get(z.personId) || [];
+    l.push({ z, mo });
+    nutzbarNachPerson.set(z.personId, l);
+  }
+
+  const personenNachId = new Map((Array.isArray(mandant?.personen) ? mandant.personen : [])
+    .filter(istObjekt).map((p) => [String(p.id), p]));
+  const ausgerollt = [];
+  const abweichungen = [];
+  const abwZaehler = { neu: 0, geaendert: 0, entfaellt: 0, gleich: 0, geschuetzt: 0, geloeschtAusLeer: 0 };
+  for (const [pid, liste] of [...nutzbarNachPerson.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const pObj = personenNachId.get(pid);
+    if (!pObj) continue;
+    liste.sort((a, b) => (a.z.werte.beginn < b.z.werte.beginn ? -1 : a.z.werte.beginn > b.z.werte.beginn ? 1 : a.z.datensatz - b.z.datensatz));
+    liste.forEach((eintrag, i) => {
+      const ende = liste[i + 1] ? liste[i + 1].z.werte.beginn : null;
+      for (const s of ausrollen({ modell: eintrag.mo, beginn: eintrag.z.werte.beginn, versatz: eintrag.z.werte.versatz,
+        von, bis, ende, dienstarten: mandant.dienstarten })) {
+        ausgerollt.push({ personId: pid, datum: s.datum, dienstId: s.dienstId });
+        const vorher = bestehenderDienst(mandant, pObj, s.datum);
+        const nachher = s.dienstId === null ? null : String(s.dienstId);
+        if (vorher === nachher) { abwZaehler.gleich += 1; continue; }
+        const sg = schutzGrundDatum(schutz, pid, s.datum);
+        if (sg) {
+          abwZaehler.geschuetzt += 1;
+          abweichungen.push({ datensatz: eintrag.z.datensatz, datum: s.datum, status: "geschuetzt",
+            geschuetztGrund: sg, vorher, nachher });
+          continue;
+        }
+        const status = vorher === null ? "neu" : (nachher === null ? "entfaellt" : "geaendert");
+        abwZaehler[status] += 1;
+        abweichungen.push({ datensatz: eintrag.z.datensatz, datum: s.datum, status, geschuetztGrund: null, vorher, nachher });
+      }
+    });
+  }
+
+  const nichtBeurteilbar = nichtBeurteilbarAus(mandant, pruefung.hinweise);
+  const tage = between(von, bis) + 1;
+  const kosten = personenNachId.size * tage;
+  let altplanKonflikte = [];
+  let altplanKonflikteStatus = "ok";
+  if (kosten > g.pruefTage) {
+    altplanKonflikteStatus = "nicht beurteilbar";
+    nichtBeurteilbar.push({ bereich: "altplanKonflikte", status: "nicht beurteilbar",
+      grund: "pruefumfang ueberschreitet das zeitlimit fuer vollpruefung" });
+  } else {
+    const vorherBefunde = pruefen(structuredClone(mandant), von, bis);
+    const vorherSigs = new Set(vorherBefunde.map(befundSignatur));
+    const entwurfM = entwurfKopieMitAbweichungen(mandant, ausgerollt);
+    const nachherBefunde = pruefen(entwurfM, von, bis);
+    altplanKonflikte = nachherBefunde.map((b) => befundAnonym(b, !vorherSigs.has(befundSignatur(b))));
+  }
+
+  const nachKategorie = {};
+  for (const b of altplanKonflikte) nachKategorie[b.kategorie] = (nachKategorie[b.kategorie] || 0) + 1;
+  return {
+    lesefehler,
+    altplanKonflikte,
+    altplanKonflikteStatus,
+    altplanKonflikteNachKategorie: nachKategorie,
+    abweichungen,
+    abweichungenZaehler: abwZaehler,
+    nichtBeurteilbar,
+    schutz: schutz.zaehler,
+    hinweis: "drei getrennte klassen (lesefehler, konflikte im altplan, abweichungen); fehlende grundlagen sind als nicht beurteilbar markiert.",
+  };
+}
+
+/** Prüft idempotente Duplikatfreiheit für Schichtmodelle und Zuordnungen (keine doppelten Einträge). */
+export function duplikatPruefenSchicht(neuM) {
+  const seenM = new Set();
+  for (const m of (Array.isArray(neuM?.[MODELLE_FELD]) ? neuM[MODELLE_FELD] : []).filter(istObjekt)) {
+    const k = `${namensSchluessel(m.name)}|${JSON.stringify(m.tage ?? null)}`;
+    if (seenM.has(k)) return "Modell-Duplikat";
+    seenM.add(k);
+  }
+  for (const p of (Array.isArray(neuM?.personen) ? neuM.personen : []).filter(istObjekt)) {
+    const seenZ = new Set();
+    for (const z of (Array.isArray(p[ZUORDNUNG_FELD]) ? p[ZUORDNUNG_FELD] : []).filter(istObjekt)) {
+      const k = `${z.modellId ?? ""}|${z.gueltigAb ?? ""}|${z.gueltigBis ?? ""}|${z.versatz ?? ""}`;
+      if (seenZ.has(k)) return "Zuordnungs-Duplikat";
+      seenZ.add(k);
+    }
+  }
+  return null;
+}
+
+const aenderungOhneWirkung = (x) => {
+  const basis = { typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund };
+  if (x.typ === "tauschen") return { ...basis, gegenDienstId: x.gegenDienstId };
+  if (x.typ === "verschieben") return { ...basis, zielDatum: x.zielDatum };
+  return basis;
+};
+
+const befundeZusammenfassen = (liste, wirkung = null) => {
+  const nachKategorie = {};
+  for (const b of liste) {
+    const k = befundKategorie(b.art);
+    nachKategorie[k] = (nachKategorie[k] || 0) + 1;
+  }
+  return { konflikteGesamt: liste.length, nachKategorie, wirkung };
+};
+
+/**
+ * Separater Optimierungsvorschlag auf dem bestaetigten Entwurf (rein, speichert nichts).
+ * Nutzt ausschliesslich planVerbessern, verbesserungNachrechnen und engine/befunde.mjs pruefen
+ * — vorher und nachher mit identischen Regeln. Keine Namen, Personalnummern oder Modellnamen.
+ */
+export function schichtOptimierenVorschlag({ mandant, pruefung, plan, von, bis, heute, monat }) {
+  const ym = monat !== undefined ? String(monat) : String(von || "").slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) {
+    return nein(422, "ZEITRAUM_UNGUELTIG", "Der Monat für den Optimierungsvorschlag ist ungültig.");
+  }
+  const j = Number(ym.slice(0, 4)), moNr = Number(ym.slice(5, 7));
+  const mStart = `${ym}-01`;
+  const mEnde = `${ym}-${String(new Date(Date.UTC(j, moNr, 0)).getUTCDate()).padStart(2, "0")}`;
+  const optVon = von && von > mStart ? von : mStart;
+  const optBis = bis && bis < mEnde ? bis : mEnde;
+  const nichtBeurteilbar = nichtBeurteilbarAus(mandant, pruefung?.hinweise || []);
+
+  /* Nur bestaetigte/uebernehmbare Zuordnungen des Plans werden in den Entwurf ausgerollt. */
+  const ausgerollt = [];
+  const zByDs = new Map((pruefung?.zuordnungen || []).map((z) => [z.datensatz, z]));
+  const mByName = new Map((pruefung?.modelle || []).map((mo) => [mo.name, mo]));
+  for (const pPlan of (plan?.personen || [])) {
+    for (const z of pPlan.liste || []) {
+      if (z.neu !== "zuordnung") continue;
+      const roh = zByDs.get(z.datensatz);
+      const mo = roh && roh.werte ? mByName.get(roh.werte.modell) : null;
+      if (!mo || !mo.pruefbar) continue;
+      const ende = z.gueltigBis ? plusTage(z.gueltigBis, 1) : null;
+      for (const s of ausrollen({ modell: mo, beginn: z.gueltigAb, versatz: z.versatz, von: mStart, bis: mEnde, ende, dienstarten: mandant.dienstarten })) {
+        ausgerollt.push({ personId: pPlan.personId, datum: s.datum, dienstId: s.dienstId });
+      }
+    }
+  }
+  const entwurfM = entwurfKopieMitAbweichungen(mandant, ausgerollt);
+  const vorherListe = optBis >= optVon ? pruefen(structuredClone(entwurfM), optVon, optBis) : [];
+  const vorherBasis = befundeZusammenfassen(vorherListe, null);
+
+  const optErg = planVerbessern(entwurfM, ym, { heute });
+  if (!optErg || !optErg.ok) {
+    return {
+      ok: true,
+      optimierung: {
+        istVorschlag: true,
+        gespeichert: false,
+        monat: ym,
+        status: "nicht-beurteilbar",
+        grund: optErg && optErg.grund ? String(optErg.grund) : "fehler",
+        vorher: vorherBasis,
+        nachher: vorherBasis,
+        aenderungenAnzahl: 0,
+        aenderungen: [],
+        nichtBewertet: [...VERBESSERN_NICHT_BEWERTET],
+        nichtBeurteilbar,
+        hinweis: "separater vorschlag auf dem entwurfsstand; vorher und nachher mit denselben regeln geprueft. nicht gespeichert.",
+      },
+    };
+  }
+  const rohAend = Array.isArray(optErg.aenderungen) ? optErg.aenderungen : [];
+  if (!rohAend.length) {
+    return {
+      ok: true,
+      optimierung: {
+        istVorschlag: true,
+        gespeichert: false,
+        monat: ym,
+        status: ergebnisArtVon(optErg),
+        grund: null,
+        vorher: vorherBasis,
+        nachher: vorherBasis,
+        aenderungenAnzahl: 0,
+        aenderungen: [],
+        nichtBewertet: [...VERBESSERN_NICHT_BEWERTET],
+        nichtBeurteilbar,
+        hinweis: "separater vorschlag auf dem entwurfsstand; vorher und nachher mit denselben regeln geprueft. nicht gespeichert.",
+      },
+    };
+  }
+  const auswahl = rohAend.map(aenderungOhneWirkung);
+  const nr = verbesserungNachrechnen(entwurfM, ym, auswahl, { heute });
+  if (!nr || !nr.ok) {
+    return {
+      ok: true,
+      optimierung: {
+        istVorschlag: true,
+        gespeichert: false,
+        monat: ym,
+        status: "nicht-beurteilbar",
+        grund: nr && nr.grund ? String(nr.grund) : "nachrechnung_fehlgeschlagen",
+        vorher: vorherBasis,
+        nachher: vorherBasis,
+        aenderungenAnzahl: 0,
+        aenderungen: [],
+        nichtBewertet: [...VERBESSERN_NICHT_BEWERTET],
+        nichtBeurteilbar,
+        hinweis: "vorschlag konnte nicht mit denselben regeln nachgerechnet werden; keine verbesserung behauptet.",
+      },
+    };
+  }
+  const nachherM = { ...entwurfM, abweichungen: verbesserungAnwenden(entwurfM.abweichungen, auswahl) };
+  const nachherListe = optBis >= optVon ? pruefen(nachherM, optVon, optBis) : [];
+  return {
+    ok: true,
+    optimierung: {
+      istVorschlag: true,
+      gespeichert: false,
+      monat: ym,
+      status: ergebnisArtVon(optErg),
+      grund: null,
+      vorher: befundeZusammenfassen(vorherListe, nr.wirkung ? nr.wirkung.vorher : null),
+      nachher: befundeZusammenfassen(nachherListe, nr.wirkung ? nr.wirkung.nachher : null),
+      aenderungenAnzahl: auswahl.length,
+      aenderungen: auswahl.slice(0, 50).map((x) => ({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, grund: x.grund })),
+      nichtBewertet: [...VERBESSERN_NICHT_BEWERTET],
+      nichtBeurteilbar,
+      hinweis: "separater vorschlag auf dem entwurfsstand; vorher und nachher mit denselben regeln geprueft. nicht gespeichert.",
+    },
+  };
+}
+
 /**
  * Die Übernahme. Läuft vollständig unter der Raumsperre. Grundlage ist die Momentaufnahme der Anfrage (Plan, Hash des
  * Betriebs, Dateihash), nie der Vorgang nach dem Warten auf die Sperre.
- * @param {{ store: any, sitzung: any, vorgang: any, bestaetigung: string, momentaufnahme: any, protokolliere: (a: string, z: string) => Promise<void> }} e
+ * @param {{ store: any, sitzung: any, vorgang: any, bestaetigung: string, momentaufnahme: any, planRevision?: string|null,
+ *   nurBestaetigt?: boolean, protokolliere: (a: string, z: string) => Promise<void> }} e
  */
-export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, momentaufnahme: mo, protokolliere }) {
+export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, momentaufnahme: mo, planRevision = null, nurBestaetigt = false, protokolliere }) {
   const raum = vorgang.besitz.raum;
   if (!mo || !mo.plan || typeof bestaetigung !== "string" || bestaetigung !== mo.hash)
     return Promise.resolve(nein(409, "VORSCHAU_VERALTET", "Die Übernahme braucht die Bestätigung der aktuellen Vorschau. Es wurde nichts geändert."));
+  if (nurBestaetigt && mo.nurBestaetigt === false)
+    return Promise.resolve(nein(422, "ENTSCHEIDUNG_UNZULAESSIG", "Es dürfen nur bestätigte Zuordnungen als Entwurf übernommen werden."));
   return unterRaumsperre(raum, async () => {
     const jetzt = await bestandLesenStreng(store, raum);
+    if (planRevision !== null && planRevision !== undefined && String(planRevision) !== String(jetzt && jetzt.stand))
+      return nein(409, "VORSCHAU_VERALTET", "Der Planstand hat sich seit dem letzten Lesen geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
     const eigener = jetzt ? eigenerMandant(jetzt.bestand, sitzung) : null;
     if (!eigener || String(eigener.id) !== vorgang.besitz.mandantId) return nein(404, "NICHT_GEFUNDEN", "Importvorgang nicht gefunden.");
     const sErl = erledigtSchluessel(raum, vorgang.besitz.mandantId, `schichtzyklus:${mo.dateiHash}`);
@@ -367,7 +874,7 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
     zuSchreiben = personenAngleichen(uebergabenAngleichen(zuSchreiben));
     const altM = eigenerMandant(angeglichen, sitzung);
     const nachM = (zuSchreiben.mandanten || []).find((x) => x && String(x.id) === vorgang.besitz.mandantId);
-    const abweichung = nachM ? nurGeplantSchicht(altM, nachM, mo.plan, neueModellIds) : "Betrieb";
+    const abweichung = nachM ? (nurGeplantSchicht(altM, nachM, mo.plan, neueModellIds) || duplikatPruefenSchicht(nachM)) : "Betrieb";
     if (abweichung) {
       await protokolliere("abgewiesen", "Änderung außerhalb des Plans");
       return nein(500, "INTERNE_PRUEFUNG", "Die Übernahme wurde aus Sicherheitsgründen nicht ausgeführt. Es wurde nichts geändert.");
@@ -404,7 +911,8 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
     const zaehler = planFristZaehler({ ...mo.zaehler }, erg);   // X2: wegen der Plandatenfrist nicht übernommen
     const zeit = new Date().toISOString();
     await store.setJSON(sErl, { zeit, person: sitzung.person ?? null, zaehler }).catch(() => {});
-    return { ok: true, zaehler, stand: erg.stand, zeit, protokollZeilen: schichtzuordnungProtokollZeilen(jetzt.bestand, zuSchreiben) };
+    return { ok: true, zaehler, stand: erg.stand, zeit, entwurf: true, veroeffentlicht: false, planStatus: "entwurf",
+      protokollZeilen: schichtzuordnungProtokollZeilen(jetzt.bestand, zuSchreiben) };
   });
 }
 
