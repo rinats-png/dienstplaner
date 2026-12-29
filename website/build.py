@@ -4876,19 +4876,55 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
       var teile = kform.querySelectorAll("[data-nur]");
       for (var i = 0; i < teile.length; i++) teile[i].hidden = teile[i].getAttribute("data-nur") !== a;
     }
-    if (location.hash === "#demo") document.getElementById("k-art-vorfuehrung").checked = true;
-    window.addEventListener("hashchange", function () {
-      if (location.hash === "#demo") {
-        var r = document.getElementById("k-art-vorfuehrung");
-        if (r) { r.checked = true; artZeigen(); }
-      }
-    });
-    /* „Angebot anfragen“ (Preisseite) führt mit ?anliegen=angebot hierher: passendes Anliegen mit Textvorschlag. */
-    if (/[?&]anliegen=angebot(&|$)/.test(location.search)) {
-      document.getElementById("k-art-angebot").checked = true;
+    /* Anliegen beim Einstieg und beim Wechsel innerhalb der Seite vorwählen.
+       Die Preisseite verwendet ?anliegen=angebot#demo. Eigene Texte bleiben erhalten. */
+    var angebotText = "Bitte senden Sie mir ein Angebot. ";
+    var angebotVorgabe = false;
+    function anliegenVorwaehlen() {
+      var zielArt = "";
+      if (location.hash === "#av") zielArt = "av";
+      else if (location.hash === "#support") zielArt = "support";
+      else if (/[?&]anliegen=angebot(&|$)/.test(location.search)) zielArt = "angebot";
+      else if (location.hash === "#demo") zielArt = "vorfuehrung";
+      if (!zielArt) return;
+      var r = document.getElementById("k-art-" + zielArt);
+      if (!r) return;
+      r.checked = true;
       var tf = document.getElementById("k-text");
-      if (tf && !tf.value) tf.value = "Bitte senden Sie mir ein Angebot. ";
+      if (tf && zielArt === "angebot" && !tf.value) {
+        tf.value = angebotText;
+        angebotVorgabe = true;
+      }
+      artZeigen();
     }
+    function angebotHinweis() {
+      var tf = document.getElementById("k-text");
+      if (tf && angebotVorgabe && art() !== "angebot") {
+        if (tf.value === angebotText) tf.value = "";
+        angebotVorgabe = false;
+      }
+    }
+    var texteingabe = document.getElementById("k-text");
+    if (texteingabe) texteingabe.addEventListener("input", function () { angebotVorgabe = false; });
+    window.addEventListener("hashchange", function () { anliegenVorwaehlen(); angebotHinweis(); });
+    /* Verweise im Fuß der Angebotsseite würden sonst beim Entfernen des
+       Abfrageparameters das gesamte Formular samt Eingaben neu laden. */
+    document.addEventListener("click", function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      var a = e.target.closest && e.target.closest("a[href]");
+      if (!a || a.target || a.hasAttribute("download") || a.origin !== location.origin ||
+          a.pathname !== location.pathname || a.search || !/^#(demo|support|av)$/.test(a.hash)) return;
+      if (location.search && !/[?&]anliegen=angebot(&|$)/.test(location.search)) return;
+      if (location.search) {
+        try { history.pushState(history.state, "", a.href); } catch (err) { return; }
+        e.preventDefault();
+        var abschnitt = document.getElementById(a.hash.slice(1));
+        if (abschnitt) abschnitt.scrollIntoView();
+      }
+      if (a.hash === location.hash) { anliegenVorwaehlen(); angebotHinweis(); }
+    });
+    kform.addEventListener("change", angebotHinweis);
+    anliegenVorwaehlen();
     artZeigen();
     var arten = kform.querySelectorAll("input[name=anliegen]");
     for (var j = 0; j < arten.length; j++) arten[j].addEventListener("change", artZeigen);
