@@ -31,13 +31,49 @@ import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
    Der Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER sperrt auch diesen Weg (404 für den gesperrten Betrieb).
    ========================================================================== */
 
-/** Grenzen der Zellen: Titelzeilen und Kopf zusätzlich zu den Vorschau-Zeilen; Spalten für 93 Tage plus Personenfelder. */
-const TABELLE_GRENZEN = Object.freeze({ zeilen: ALTPLAN_GRENZEN.zeilen + 100, spalten: 128, zelle: 200 });
+/** Grenzen der Zellen: Titelzeilen und Kopf zusätzlich zu den Vorschau-Zeilen (chunkweise bis gesamtZeilen); Spalten für 93 Tage plus Personenfelder. */
+const TABELLE_GRENZEN = Object.freeze({ zeilen: ALTPLAN_GRENZEN.gesamtZeilen + 100, spalten: 128, zelle: 200 });
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
-const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabelle mit höchstens ${ALTPLAN_GRENZEN.zeilen} Diensten aus ${ALTPLAN_GRENZEN.tage} Tagen senden.` }, 400);
+const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabelle mit höchstens ${ALTPLAN_GRENZEN.gesamtZeilen} Diensten aus ${ALTPLAN_GRENZEN.tage} Tagen senden.` }, 400);
+
+/** Zerlegt große Tabellen (> ALTPLAN_GRENZEN.chunkZeilen Dienstzeilen) in speicherbegrenzte Blöcke für den unveränderten Tabellen-Parser. */
+function tabelleInChunksParsen(tabelle, { jahr }) {
+  const kopfSuche = Math.min(tabelle.length, 10);
+  let kopfIdx = -1;
+  let aufbau = null;
+  for (let i = 0; i < kopfSuche; i += 1) {
+    if (!Array.isArray(tabelle[i])) continue;
+    const probe = altplanZeilenAusTabelle([tabelle[i]], { jahr });
+    if (probe.status === "ok") { kopfIdx = i; aufbau = probe.aufbau; break; }
+    if (probe.grund === "jahr_fehlt" || probe.grund === "spalten_mehrdeutig") return probe;
+  }
+  if (kopfIdx < 0) return { status: "nicht_erkannt", grund: "kopf" };
+  const kopf = tabelle[kopfIdx];
+  const datenStart = kopfIdx + 1;
+  const maxSpalten = Math.max(1, kopf.length - 1);
+  const chunkZeilen = aufbau === "matrix"
+    ? Math.max(1, Math.floor(ALTPLAN_GRENZEN.chunkZeilen / maxSpalten))
+    : ALTPLAN_GRENZEN.chunkZeilen;
+  const zeilen = [], herkunft = [], uebersprungen = [];
+  for (let offset = datenStart; offset < tabelle.length; offset += chunkZeilen) {
+    const ende = Math.min(offset + chunkZeilen, tabelle.length);
+    const teil = altplanZeilenAusTabelle([kopf, ...tabelle.slice(offset, ende)], { jahr });
+    if (teil.status !== "ok") return teil;
+    for (let i = 0; i < teil.zeilen.length; i += 1) {
+      zeilen.push(teil.zeilen[i]);
+      const h = teil.herkunft[i];
+      herkunft.push(h ? { ...h, zeile: offset + (h.zeile - 1) } : { zeile: offset + 1 });
+    }
+    for (const u of teil.uebersprungen) {
+      uebersprungen.push({ ...u, zeile: offset + (u.zeile - 1) });
+    }
+    if (zeilen.length > ALTPLAN_GRENZEN.gesamtZeilen) return { status: "nicht_erkannt", grund: "zu_gross" };
+  }
+  return { status: "ok", aufbau, zeilen, herkunft, uebersprungen };
+}
 const MASKIERUNG_TEXT = Object.freeze({
   KI_GROESSE: "Die maskierte Tabellenbeschreibung ist zu groß und wird nicht weitergegeben.",
   KI_LECK: "Die Tabellenangaben enthalten möglicherweise Personendaten und werden nicht weitergegeben.",
@@ -135,8 +171,11 @@ export async function altplanBehandeln(req, optionen = {}) {
       freischaltungGesperrt: maskiert.freischaltungGesperrt === true,
     };
 
-    const t = altplanZeilenAusTabelle(rumpf.tabelle, { jahr: rumpf.jahr });
-    if (t.status !== "ok") return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: t.grund, maskierung }), tarifAP.erg);
+    const t = tabelleInChunksParsen(rumpf.tabelle, { jahr: rumpf.jahr });
+    if (t.status !== "ok") {
+      if (t.grund === "zu_gross") return UNGUELTIG();
+      return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: t.grund, maskierung }), tarifAP.erg);
+    }
     if (!t.zeilen.length) return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung }), tarifAP.erg);
 
     /* Nach Bremse, req.json(), Maskierung und Parsing Raumtor, Bestand, Pflicht-2FA, Rolle und Notschalter erneut prüfen (fail-closed). */
