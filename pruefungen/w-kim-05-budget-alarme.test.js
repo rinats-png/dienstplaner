@@ -403,6 +403,13 @@ describe("betreiberWarnungenBerechnen (alle 11 Alarmtypen positiv & negativ)", (
         .find((x) => x.code === "GOOGLE_ABWEICHUNG_ERHEBLICH")?.stufe,
     ).toBe("kritisch");
 
+    const wDe = betreiberWarnungenBerechnen({ ...b, googleAbgleich: { centricMikroEuro: EUR(1.1), googleBestaetigtMikroEuro: EUR(3.1) } })
+      .find((x) => x.code === "GOOGLE_ABWEICHUNG_ERHEBLICH");
+    expect(wDe?.beschreibung).toContain("2,00 €");
+    expect(wDe?.beschreibung).toContain("181,81 %");
+    expect(wDe?.beschreibung).not.toContain("Mikroeuro");
+    expect(wDe?.beschreibung).not.toContain("181.81 %");
+
     // Bagatellgrenze unter 0,50 €
     expect(
       betreiberWarnungenBerechnen({ ...b, googleAbgleich: { centricMikroEuro: EUR(1), googleBestaetigtMikroEuro: EUR(1.2) } })

@@ -805,12 +805,18 @@ export function betreiberWarnungenBerechnen(eingabe = {}) {
       if (absDiff >= s.googleAbweichung.mindestAbweichungMikroEuro && absDiff > 0) {
         const basis = g.centricMikroEuro > 0 ? g.centricMikroEuro : g.googleBestaetigtMikroEuro;
         const prozent = prozentAbgerundet(absDiff, basis);
+        const diffEuro = diff / MIKRO_JE_EURO;
+        const diffStellen = diffEuro !== 0 && Math.abs(diffEuro) < 0.1 ? 4 : 2;
+        const diffText = `${diffEuro.toLocaleString("de-DE", { minimumFractionDigits: diffStellen, maximumFractionDigits: diffStellen })} €`;
+        const prozentText = typeof prozent === "number" && Number.isFinite(prozent)
+          ? prozent.toLocaleString("de-DE", { maximumFractionDigits: 2 })
+          : String(prozent ?? "0");
         if (g.centricMikroEuro === 0 || erreichtSchwelleProzent(absDiff, basis, s.googleAbweichung.kritischProzent)) {
           warnungen.push(warnungErstellen({
             code: "GOOGLE_ABWEICHUNG_ERHEBLICH",
             stufe: "kritisch",
             titel: "Erhebliche Abweichung zu bestätigten Google-Kosten",
-            beschreibung: `Bestätigte Google-Kosten weichen um ${diff} Mikroeuro (${prozent} %) von der CENTRIC-Rechnung ab.`,
+            beschreibung: `Bestätigte Google-Kosten weichen um ${diffText} (${prozentText} %) von der CENTRIC-Rechnung ab.`,
             wert: diff,
             schwelle: s.googleAbweichung.kritischProzent,
             betroffeneMandanten: g.betroffeneMandanten,
@@ -821,7 +827,7 @@ export function betreiberWarnungenBerechnen(eingabe = {}) {
             code: "GOOGLE_ABWEICHUNG_ERHEBLICH",
             stufe: "warnung",
             titel: "Abweichung zu bestätigten Google-Kosten",
-            beschreibung: `Bestätigte Google-Kosten weichen um ${diff} Mikroeuro (${prozent} %) von der CENTRIC-Rechnung ab.`,
+            beschreibung: `Bestätigte Google-Kosten weichen um ${diffText} (${prozentText} %) von der CENTRIC-Rechnung ab.`,
             wert: diff,
             schwelle: s.googleAbweichung.warnungProzent,
             betroffeneMandanten: g.betroffeneMandanten,
