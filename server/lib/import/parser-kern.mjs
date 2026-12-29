@@ -2102,6 +2102,13 @@ function altplanErgebnisBauen({
     }
 
     const { abgedeckt, verbundene } = baueAbgedeckteZellenMap(rb.merges);
+    if (verbundene.length > 0) {
+      hinweise.push(hinweis(
+        "VERBUNDENE_ZELLEN",
+        `Blatt „${rb.name}“ enthält ${verbundene.length} verbundene Zelle(n); überdeckte Teilzellen wurden nicht automatisch dupliziert. Bitte betroffene Zeilen/Tage in der Vorschau prüfen.`,
+        { blatt: rb.name, anzahl: verbundene.length, bereiche: verbundene.slice(0, 20).map((v) => v.bereich) },
+      ));
+    }
     gesamtZellen += zeilen.length * (zeilen[0] ? zeilen[0].length : 0);
     if (gesamtZellen > g.zellen) {
       throw abbruch("ZU_VIELE_ZELLEN", `Die Datei enthält zu viele Zellen (erlaubt sind höchstens ${g.zellen.toLocaleString("de-DE")} Zellen insgesamt).`);

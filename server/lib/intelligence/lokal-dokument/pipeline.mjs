@@ -18,7 +18,7 @@ import { execFile } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { posix } from "node:path";
 import { schwaerzeKlarnamenListe, textSchwaerzen } from "../upload/schwaerzung.mjs";
-import { ABWESENHEIT_TEXT, istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
+import { ABWESENHEIT_TEXT, DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
 import { norm as bezNorm, abwesend as bezAbwesend } from "../../bezeichnungen.mjs";
 import {
   PRUEFART_LOKAL_STRUKTUR,
@@ -168,7 +168,6 @@ export const ZELLEN_STATUS = Object.freeze({
   UNBEKANNTER_CODE: "unbekannter_code",
 });
 
-const DIENSTFREI_MARKER = new Set(["-", "—", "–", "frei", "off", "df", "ruhe", "dienstfrei"]);
 const ABWESENHEIT_MARKER = new Set([
   "urlaub", "ul", "krank", "au", "kr", "elternzeit", "ez", "mutterschutz",
   "sonderurlaub", "fortbildung", "abwesend", "abwesenheit",
@@ -1305,14 +1304,29 @@ const META_KOPF_SET = new Set(["notiz", "notizen", "bemerkung", "bemerkungen", "
 
 function teileMehrfachDienst(codeRoh, dienstIndex) {
   const s = String(codeRoh ?? "").trim();
-  if (!s || !/[+/]/.test(s)) return null;
-  const teile = s.split(/\s*[+/]\s*/).map((x) => x.trim());
-  if (teile.length < 2 || teile.length > 4 || teile.some((t) => !t)) return null;
+  if (!s || istAbwesenheitOderGesundheit(s)) return null;
+  let feiertagsMarker = false;
+  const ohneKlammer = s.replace(/\(\s*(?:ft|feiertag)\s*\)/gi, " ").replace(/\s+/g, " ").trim();
+  if (ohneKlammer !== s) feiertagsMarker = true;
+  if (!ohneKlammer) return null;
+  if (!/[+/]/.test(ohneKlammer)) {
+    if (!feiertagsMarker) return null;
+    const id = dienstIndex.get(normText(ohneKlammer));
+    return id ? [{ dienstId: id, teilCode: ohneKlammer, feiertagsMarker: true }] : null;
+  }
+  const rohTeile = ohneKlammer.split(/\s*[+/]\s*/).map((x) => x.trim());
+  if (rohTeile.length < 2 || rohTeile.length > 4 || rohTeile.some((t) => !t)) return null;
+  const shiftTeile = [];
+  for (const t of rohTeile) {
+    if (FEIERTAG_MARKER.has(normText(t))) feiertagsMarker = true;
+    else shiftTeile.push(t);
+  }
+  if (shiftTeile.length === 0) return null;
   const out = [];
-  for (const t of teile) {
+  for (const t of shiftTeile) {
     const id = dienstIndex.get(normText(t));
     if (!id) return null;
-    out.push({ dienstId: id, teilCode: t });
+    out.push({ dienstId: id, teilCode: t, ...(feiertagsMarker ? { feiertagsMarker: true } : {}) });
   }
   return out;
 }
@@ -1458,6 +1472,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     if (mehrfach && !nichtSichtbar && !randUnlesbar) {
       const klass = klassifiziereZellenStatus(codeRoh, { dienstId: mehrfach[0].dienstId, konfidenz: konf, nichtSichtbar: false });
       zellenStatusZaehler[klass.status] += 1;
+      const geteilt = mehrfach.length > 1;
+      const mitFeiertag = mehrfach.some((p) => p.feiertagsMarker === true);
       const refBasis = {
         format: quellFormat,
         ...(seite !== null ? { seite } : {}),
@@ -1465,7 +1481,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         spalte: cIdx + 1,
         bbox,
         erkannteRolle: klass.erkannteRolle,
-        zuordnungsgrund: "mehrfachschicht_geteilt",
+        zuordnungsgrund: geteilt ? "mehrfachschicht_geteilt" : (mitFeiertag ? "dienstart_mit_feiertag" : "dienstart_exakt"),
         status: klass.status,
       };
       merkeRef(refBasis);
@@ -1477,7 +1493,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           quellCode: part.teilCode,
           konfidenz: konf,
           status: klass.status,
-          geteilt: true,
+          geteilt,
+          ...(part.feiertagsMarker ? { feiertagsMarker: true } : {}),
           quellreferenz: { ...refBasis },
           pruefungErforderlich: konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
         });

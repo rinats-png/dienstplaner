@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { zellText, datumAusZelle, kopfNormalisieren, FELD_SYNONYME, personAbgleichen } from "../../import/personen.mjs";
 import { ALTPLAN_GRENZEN, ABWESENHEIT_HINWEIS } from "./altplan.mjs";
 import { norm as bezNorm, abwesend } from "../../bezeichnungen.mjs";
+import { DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
 
 const KOPF_SUCHE = 10; // Titelzeilen vor dem Kopf
 const SYN = Object.freeze({
@@ -254,7 +255,7 @@ const MONAT_MAP = Object.freeze({
   november: 11, nov: 11,
   dezember: 12, dez: 12,
 });
-const FREI_MARKER = new Set(["-", "–", "—", "frei", "off", "rd", "df", "f-tag", "ftag", "x-frei", "dienstfrei"]);
+const FREI_MARKER = DIENSTFREI_MARKER;
 const NICHT_SICHTBAR_TEXT = /^(#{3,}|\.{3}|…|\[ausgeblendet\]|\[versteckt\]|versteckt|ausgeblendet|hidden)$/i;
 const NICHT_LESBAR_TEXT = /^(#(ref|n\/a|value|name|div\/0|num|null)!?|\?{2,}|\uFFFD+|\[unlesbar\]|unlesbar|□+)$/i;
 const LEGENDE_TITEL = /^(legende|abkuerzungen|abkürzungen|zeichenerklaerung|zeichenerklärung|kuerzel|kürzel|farblegende)(\b|:)/i;
@@ -424,12 +425,25 @@ export function zeitraumAusKontext(texte = [], o = {}) {
 export function schichtEintraegeAusText(rohText) {
   const text = String(rohText ?? "").trim();
   if (!text) return [];
-  if (abwesend(bezNorm(text))) return [];
+  if (abwesend(bezNorm(text)) || istAbwesenheitsHinweis(text)) return [];
   /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, &, Komma — aber keine Uhrzeitbereiche (06:00-14:00) oder Daten (01.11.2026). */
-  const teile = text.split(/[\r\n/;+,&]+/).map((s) => s.trim()).filter(Boolean);
-  const geteilt = teile.length > 1;
+  const rohTeile = text.split(/[\r\n/;+,&]+/).map((s) => s.trim()).filter(Boolean);
+  let feiertagsMarker = false;
+  const teile = [];
+  for (const rt of rohTeile) {
+    const ohneKlammer = rt.replace(/\(\s*(?:ft|feiertag)\s*\)/gi, " ").replace(/\s+/g, " ").trim();
+    if (ohneKlammer !== rt) feiertagsMarker = true;
+    if (!ohneKlammer) continue;
+    if (FEIERTAG_MARKER.has(bezNorm(ohneKlammer))) {
+      feiertagsMarker = true;
+      continue;
+    }
+    teile.push(ohneKlammer);
+  }
+  const aktiveTeile = teile.length > 0 ? teile : (feiertagsMarker ? [text] : []);
+  const geteilt = aktiveTeile.length > 1;
   const aus = [];
-  for (const teil of teile) {
+  for (const teil of aktiveTeile) {
     const z = ZEITBEREICH_RE.exec(teil);
     let beginn = null, ende = null, ueberMitternacht = false, endTagOffset = 0, rest = teil;
     if (z) {
@@ -442,7 +456,15 @@ export function schichtEintraegeAusText(rohText) {
     }
     const kuerzel = rest || (beginn && ende ? `${beginn}-${ende}` : "");
     if (!kuerzel && !beginn) continue;
-    aus.push({ kuerzel, beginn, ende, ueberMitternacht, endTagOffset, geteilt });
+    aus.push({
+      kuerzel,
+      beginn,
+      ende,
+      ueberMitternacht,
+      endTagOffset,
+      geteilt,
+      ...(feiertagsMarker && teile.length > 0 ? { feiertagsMarker: true } : {}),
+    });
   }
   return aus;
 }

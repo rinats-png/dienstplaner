@@ -169,10 +169,17 @@ export function extrahiereCsvTabelle(bytes) {
     return leereCsvAntwort("Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden.");
   }
   let text;
+  let zeichensatzErsatz = false;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(nutz);
+    text = UTF8_STRENG.decode(nutz);
   } catch {
-    return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-8 und wurde nicht ausgewertet.");
+    const hatUndefWin1252 = nutz.some((b) => b === 0x81 || b === 0x8d || b === 0x8f || b === 0x90 || b === 0x9d);
+    const kandidat = hatUndefWin1252 ? "" : new TextDecoder("windows-1252").decode(nutz);
+    if (!kandidat || !/[;,\t]/.test(kandidat) || !/[\r\n]/.test(kandidat)) {
+      return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-8 und wurde nicht ausgewertet.");
+    }
+    text = kandidat;
+    zeichensatzErsatz = true;
   }
   const trenner = erkenneCsvTrennzeichen(text);
 
@@ -242,6 +249,9 @@ export function extrahiereCsvTabelle(bytes) {
   const kopfzeile = zeilenRoh.length > 0 ? auffuellen(zeilenRoh[0]) : [];
   const zeilen = zeilenRoh.slice(1).map(auffuellen);
   const hinweise = [];
+  if (zeichensatzErsatz) {
+    hinweise.push("ZEICHENSATZ_ERSATZ: Die CSV-Datei ist nicht UTF-8-kodiert; sie wurde als Windows-1252 gelesen. Bitte Umlaute und Sonderzeichen prüfen.");
+  }
   if (inQuotes) {
     hinweise.push("Nicht geschlossene Anführungszeichen in CSV erkannt.");
   }

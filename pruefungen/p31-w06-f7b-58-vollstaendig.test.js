@@ -35,6 +35,8 @@ import {
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
 } from "../server/lib/intelligence/lokal-dokument/tabellen.mjs";
+import { parseAltplanKern } from "../server/lib/import/parser-kern.mjs";
+import * as XLSX from "../vendor/sheetjs/xlsx.mjs";
 import {
   LOKAL_CODES,
   LokaleVerarbeitungFehler,
@@ -513,5 +515,37 @@ describe("P31-W06 — AltplanUploadPanel.jsx (OCR-Hinweis, Werkzeugmeldungen, K�
     expect(src).not.toMatch(/window\.(confirm|alert|prompt)\s*\(/);
     expect(src).toMatch(/minHeight:\s*44/);
     expect(src).toMatch(/var\(--v4-/);
+  });
+
+  it("Wave 8 P2-3: parseAltplanKern meldet verbundene Excel-Zellen ehrlich als Hinweis VERBUNDENE_ZELLEN", () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ["Name", "01.12.2026", "02.12.2026", "03.12.2026"],
+      ["Müller, Jörg", "F", "", "S"],
+      ["", "N", "", ""],
+    ]);
+    ws["!merges"] = [
+      { s: { r: 1, c: 0 }, e: { r: 2, c: 0 } },
+      { s: { r: 1, c: 1 }, e: { r: 1, c: 2 } },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, "Dienstplan");
+    const buf = Buffer.from(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }));
+    const res = parseAltplanKern({ buffer: buf, name: "verbund.xlsx" });
+    expect(res.ok).toBe(true);
+    const h = res.hinweise.find((x) => x.code === "VERBUNDENE_ZELLEN");
+    expect(h).toBeTruthy();
+    expect(h).toMatchObject({ code: "VERBUNDENE_ZELLEN", blatt: "Dienstplan", anzahl: 2, bereiche: ["A2:A3", "B2:C2"] });
+    expect(h.nachricht).toContain("verbundene");
+  });
+
+  it("Wave 8 P2-7: extrahiereCsvTabelle liest Windows-1252-CSVs mit ehrlichem Hinweis statt 0 Zeilen", () => {
+    const cp1252 = Buffer.from("Name;01.12.2026;02.12.2026\r\nM\xfcller, J\xf6rg;Fr\xfch;Sp\xe4t\r\nGro\xdf, B\xe4rbel;S;N\r\n", "latin1");
+    const erg = extrahiereCsvTabelle(cp1252);
+    expect(erg.kopfzeile).toEqual(["Name", "01.12.2026", "02.12.2026"]);
+    expect(erg.zeilen).toEqual([
+      ["Müller, Jörg", "Früh", "Spät"],
+      ["Groß, Bärbel", "S", "N"],
+    ]);
+    expect(erg.hinweise.some((h) => h.includes("ZEICHENSATZ_ERSATZ") && h.includes("Windows-1252"))).toBe(true);
   });
 });

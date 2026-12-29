@@ -8,6 +8,8 @@ import {
   altplanZeilenAusTabelle,
   altplanStrukturAusTabelle,
   legendeAusTabelle,
+  zelleAnalysieren,
+  schichtEintraegeAusText,
   mappingSammlungErstellen,
   mappingBestaetigen,
   mappingBearbeiten,
@@ -16,6 +18,9 @@ import {
   zuordnungScopeSchluessel,
   isoWocheTage,
 } from "../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { istAbwesenheitsHinweis, istDienstfreiHinweis } from "../server/lib/import/altplan-modell.mjs";
+import { klassifiziereZellenStatus, zuordnenDienstplanEntwurf } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
+import { parseAltplanText } from "../server/lib/import/parser-kern.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN, ABWESENHEIT_HINWEIS } from "../server/lib/intelligence/funktionen/altplan.mjs";
 import { altplanStrukturVorschau } from "../server/lib/import/schichtvorschau.mjs";
 import { bestand, S } from "./intelligence-gateway-fixture.mjs";
@@ -365,5 +370,64 @@ describe("ALT-04: Transponierte Matrix, Mehrfachschichten, Blöcke, Wochenpläne
       quelle: { status: "pruefen", zuordnungsgrund: "farbe_ohne_legende_nur_hinweis" },
     });
     expect(s.eintraege.find((e) => e.datum === "2027-01-13")).toBeUndefined();
+  });
+
+  it("Wave 8 P2-1/P2-2: 3-Wege-Angleichung der dienstfrei-/Feiertags-Marker und Kombi-Zellen (F/FT, FT+N, F (FT), U/FT, K/F)", () => {
+    const freiTokens = ["FT", "Feiertag", "RT", "RD", "FZA", "GLZ", "WO", "WE"];
+    for (const tok of freiTokens) {
+      expect(istDienstfreiHinweis(tok), `altplan-modell ${tok}`).toBe(true);
+      expect(zelleAnalysieren(tok).zellZustand, `altplan-tabelle ${tok}`).toBe("dienstfrei");
+      expect(klassifiziereZellenStatus(tok).status, `pipeline ${tok}`).toBe("dienstfrei");
+    }
+
+    // Kombi-Zellen: Abwesenheit überlagert Feiertag/Dienst auch in altplan-modell / parseAltplanText
+    for (const abw of ["U/FT", "K/F", "F (K)"]) {
+      expect(istAbwesenheitsHinweis(abw), `istAbwesenheitsHinweis ${abw}`).toBe(true);
+      expect(zelleAnalysieren(abw).zellZustand, `zelleAnalysieren ${abw}`).toBe("abwesenheit");
+      expect(klassifiziereZellenStatus(abw).status, `pipeline ${abw}`).toBe("abwesenheit");
+    }
+    const holText = parseAltplanText({
+      text: "Name;25.12.2026;26.12.2026;27.12.2026\nAlt, Anna;U/FT;K/F;RD",
+      name: "hol.csv",
+    });
+    const datenZeile = holText.eintraege.filter((e) => e.quelle.zeile === 2 && e.quelle.spalte >= 2);
+    expect(datenZeile.map((e) => e.zustand)).toEqual(["abwesenheit", "abwesenheit", "dienstfrei"]);
+    expect(datenZeile.slice(0, 2).every((e) => e.anzeigeText === ABWESENHEIT_HINWEIS)).toBe(true);
+
+    // Feiertags-Überlagerung ohne Phantom-Schicht "FT"
+    expect(schichtEintraegeAusText("F/FT")).toEqual([
+      expect.objectContaining({ kuerzel: "F", feiertagsMarker: true, geteilt: false }),
+    ]);
+    expect(schichtEintraegeAusText("FT+N")).toEqual([
+      expect.objectContaining({ kuerzel: "N", feiertagsMarker: true, geteilt: false }),
+    ]);
+    expect(schichtEintraegeAusText("F (FT)")).toEqual([
+      expect.objectContaining({ kuerzel: "F", feiertagsMarker: true, geteilt: false }),
+    ]);
+    // Echte Mehrfachschicht ohne FT bleibt geteilt: true
+    expect(schichtEintraegeAusText("F+S").map((s) => [s.kuerzel, s.geteilt])).toEqual([["F", true], ["S", true]]);
+
+    // Pipeline ordnet F/FT, FT+N, F (FT) auf F/N mit feiertagsMarker zu (ohne unbekannte Dienste)
+    const entwurf = zuordnenDienstplanEntwurf(
+      {
+        kopfzeile: ["Name", "25.12.2026", "26.12.2026", "27.12.2026", "28.12.2026"],
+        zeilen: [["Alt, Anna", "F/FT", "FT+N", "F (FT)", "U/FT"]],
+      },
+      {
+        personen: [{ id: "p1", vorname: "Anna", nachname: "Alt" }],
+        dienstarten: [
+          { id: "F", kurz: "F", name: "Frühdienst" },
+          { id: "N", kurz: "N", name: "Nachtdienst" },
+        ],
+      },
+      { monat: "2026-12" },
+    );
+    expect(entwurf.unbekannteDienste).toEqual([]);
+    expect(entwurf.zellenStatusZaehler.abwesenheit).toBe(1);
+    expect(entwurf.zuordnungen.map((z) => [z.dienstId, z.feiertagsMarker])).toEqual([
+      ["F", true],
+      ["N", true],
+      ["F", true],
+    ]);
   });
 });
