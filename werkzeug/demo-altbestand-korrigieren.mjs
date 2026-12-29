@@ -46,8 +46,15 @@ export const DEMO_SCHAU_KONTAKTE = Object.freeze(new Set([
   "leitung@lindenhof.de",
   "personal@steinbach.de",
 ]));
+export const DEMO_SCHAU_BETRIEBE = Object.freeze([
+  Object.freeze({ name: "Nordwacht Sicherheitsdienste GmbH", branche: "sicherheit" }),
+  Object.freeze({ name: "Seniorenzentrum Lindenhof", branche: "pflege" }),
+  Object.freeze({ name: "Steinbach Fertigung GmbH", branche: "produktion" }),
+]);
 export const DEMO_KLINIK_ID = "m-demo-klinik";
 export const DEMO_KLINIK_SCHLUESSEL = "pk-pf-03|2026-12-26";
+export const DEMO_KLINIK_NACHTRAG_GRUND = "Demo-Altbestand korrigiert: Rufbereitschaftsbeginn 22:00 an Spätdienst S angeglichen";
+export const DEMO_KLINIK_BESTAETIGUNG_ID = "bp-demo-altbestand-pk-pf-03-2026-12-26";
 export const STAPLERSCHEIN_ALT_GRUNDLAGE = "§ 34a Abs. 1a GewO";
 export const STAPLERSCHEIN_NEU_GRUNDLAGE = "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Beauftragung durch den Betrieb, Unterweisung jährlich";
 
@@ -63,8 +70,13 @@ export function istErlaubterDemoMandant(raum, mandant) {
   if (mandant.demo === false || mandant.istDemo === false) return false;
   if (raum === "demo-klinik") return mandant.id === DEMO_KLINIK_ID;
   if (mandant.id === DEMO_KLINIK_ID) return false;
-  const kontakt = typeof mandant.kontakt === "string" ? mandant.kontakt.trim().toLowerCase() : "";
-  return DEMO_SCHAU_KONTAKTE.has(kontakt);
+  if (mandant.kontakt !== undefined && mandant.kontakt !== null && typeof mandant.kontakt !== "string") return false;
+  if (typeof mandant.kontakt === "string" && mandant.kontakt.trim().length > 0) {
+    return DEMO_SCHAU_KONTAKTE.has(mandant.kontakt.trim().toLowerCase());
+  }
+  return typeof mandant.name === "string"
+    && typeof mandant.branche === "string"
+    && DEMO_SCHAU_BETRIEBE.some((b) => b.name === mandant.name.trim() && b.branche === mandant.branche.trim());
 }
 
 /**
@@ -155,6 +167,26 @@ export function planAnwenden(mandant, aenderungen) {
     } else if (a.typ === "demo-klinik-pk-pf-03") {
       kopie.abweichungen[DEMO_KLINIK_SCHLUESSEL] = a.neu.abweichung;
       kopie.bereitschaft[DEMO_KLINIK_SCHLUESSEL].beginn = a.neu.beginn;
+      const best = Array.isArray(kopie.bestaetigungen) ? kopie.bestaetigungen : [];
+      if (!best.some((e) => istObjekt(e) && e.id === DEMO_KLINIK_BESTAETIGUNG_ID)) {
+        kopie.bestaetigungen = [
+          ...best,
+          {
+            id: DEMO_KLINIK_BESTAETIGUNG_ID,
+            personId: "pk-pf-03",
+            datum: "2026-12-26",
+            dienstId: "N",
+            aktion: "altbestand",
+            stufe: "achtung",
+            befunde: [{ regel: "untergrenze", stufe: "achtung" }],
+            regelIds: [],
+            grundArt: "sonstiges",
+            grund: DEMO_KLINIK_NACHTRAG_GRUND,
+            ohneGrund: false,
+            gelesen: true,
+          },
+        ];
+      }
     }
   }
   return kopie;
@@ -422,10 +454,18 @@ export async function laufen(o, h = {}) {
             aenderungen.length ? planAnwenden(mandant, aenderungen) : mandant
           )),
         };
+        const hatKlinikAltbestand = planErg.plaene.some(({ aenderungen }) =>
+          aenderungen.some((a) => a.typ === "demo-klinik-pk-pf-03"),
+        );
+        const putRumpf = {
+          bestand: neu,
+          etag: g.daten.etag,
+          ...(hatKlinikAltbestand ? { nachtrag: { [DEMO_KLINIK_SCHLUESSEL]: DEMO_KLINIK_NACHTRAG_GRUND } } : {}),
+        };
         puts += 1;
-        const p = await senden(f, o.basis, "PUT", "/api/bestand", { bestand: neu, etag: g.daten.etag }, token);
+        const p = await senden(f, o.basis, "PUT", "/api/bestand", putRumpf, token);
         if (p.status === 429) { aus(`✗ ${s.name}: HTTP 429 beim Schreiben — Gesamtabbruch fail-closed.`); fehler += 1; rateLimited = true; break; }
-        if (p.status === 409 && versuch === 1) { aus("  ETag-Konflikt (409) — ein frischer Neuversuch."); continue; }
+        if (p.status === 409 && p.daten.code !== "ABWEICHUNG_VERGANGEN" && !Array.isArray(p.daten.fachbefunde) && versuch === 1) { aus("  ETag-Konflikt (409) — ein frischer Neuversuch."); continue; }
         if (p.status !== 200 || p.daten.ok === false) { aus(`✗ ${s.name}: Schreiben abgewiesen (${grundText(p)})`); fehler += 1; break; }
 
         const k = await senden(f, o.basis, "GET", "/api/bestand", undefined, token);
