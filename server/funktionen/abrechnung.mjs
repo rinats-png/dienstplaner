@@ -723,7 +723,7 @@ function exportFehlerCode(err) {
   return "EXPORT_FEHLGESCHLAGEN";
 }
 
-function fehlerStatusFuerCode(code, standard = 422) {
+export function fehlerStatusFuerCode(code, standard = 422) {
   if (
     code === "LIVE_GESPERRT"
     || code === "AUTO_MAHNUNG_GESPERRT"
@@ -744,6 +744,9 @@ function fehlerStatusFuerCode(code, standard = 422) {
     || code === "MAX_VERSUCHE_ERREICHT"
     || code === "MANDANT_ZUORDNUNG_KONFLIKT"
     || code === "MAHNUNG_GESTOPPT"
+    || code === "VERSAND_UNSICHER"
+    || code === "VERSAND_UNSICHER_GESPERRT"
+    || code === "IDEMPOTENZ_KONFLIKT"
   ) return 409;
   if (code === "ZU_GROSS") return 413;
   if (code === "VERSUCHE_ERSCHOEPFT") return 429;
@@ -754,6 +757,22 @@ function fehlerStatusFuerCode(code, standard = 422) {
     || code === "VERSAND_FEHLGESCHLAGEN"
   ) return 503;
   return standard;
+}
+
+export function versandFehlerDetails(versandErg) {
+  const e = istObjekt(versandErg) ? versandErg : {};
+  return {
+    ...(e.status ? { status: e.status } : {}),
+    ...(e.klasse ? { klasse: e.klasse } : {}),
+    ...(e.idempotenzKey ? { idempotenzKey: e.idempotenzKey } : {}),
+    ...(Number.isInteger(e.versuche) ? { versuche: e.versuche } : {}),
+    ...(Number.isInteger(e.maxVersuche) ? { maxVersuche: e.maxVersuche } : {}),
+    ...(e.bereitsGesendet === true ? { bereitsGesendet: true } : {}),
+    ...(e.dauerhaftAbgebrochen === true ? { dauerhaftAbgebrochen: true } : {}),
+    ...(e.unsicher === true ? { unsicher: true } : {}),
+    ...(e.inhaltsKonflikt === true ? { inhaltsKonflikt: true } : {}),
+    ...(e.empfaengerHash ? { empfaengerHash: e.empfaengerHash } : {}),
+  };
 }
 
 function antwortBereinigenOhneBinaer(wert) {
@@ -2960,16 +2979,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           status,
           code,
           fehler: versandErg.fehler || "Rechnungsversand wurde abgewiesen.",
-          details: {
-            ...(versandErg.status ? { status: versandErg.status } : {}),
-            ...(versandErg.klasse ? { klasse: versandErg.klasse } : {}),
-            ...(versandErg.idempotenzKey ? { idempotenzKey: versandErg.idempotenzKey } : {}),
-            ...(Number.isInteger(versandErg.versuche) ? { versuche: versandErg.versuche } : {}),
-            ...(Number.isInteger(versandErg.maxVersuche) ? { maxVersuche: versandErg.maxVersuche } : {}),
-            ...(versandErg.bereitsGesendet ? { bereitsGesendet: true } : {}),
-            ...(versandErg.dauerhaftAbgebrochen ? { dauerhaftAbgebrochen: true } : {}),
-            ...(versandErg.empfaengerHash ? { empfaengerHash: versandErg.empfaengerHash } : {}),
-          },
+          details: versandFehlerDetails(versandErg),
         };
       }
       return {
