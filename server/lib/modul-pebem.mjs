@@ -140,8 +140,7 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
     fehler.push("gueltigBis liegt vor gueltigVon.");
   if (fassung.geprueftAm !== null && fassung.geprueftAm !== undefined && zeitpunktIso(fassung.geprueftAm) === null)
     fehler.push("geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel).");
-  if (fassung.bundesland !== null && fassung.bundesland !== undefined && typeof fassung.bundesland !== "string")
-    fehler.push("bundesland muss Zeichenkette oder null sein.");
+  bundeslandPruefen(fassung.bundesland, fehler);
   if (fassung.quelle !== null && fassung.quelle !== undefined && typeof fassung.quelle !== "string")
     fehler.push("quelle muss Zeichenkette oder null sein.");
   if (fassung.fundstelle !== null && fassung.fundstelle !== undefined && typeof fassung.fundstelle !== "string")

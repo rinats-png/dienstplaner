@@ -25,7 +25,7 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 import { ARBZG_UNTERGRENZE } from "./tarifvorlagen.mjs";
 import { S34A_ARTEN, S34A_SACHKUNDE_TAETIGKEITEN, S34A_MARKEN } from "./s34a.mjs";
 import { regelsatzPruefen } from "./regelbaukasten-erweitert.mjs";
-import { PEBEM_PFLEGEGRADE, PEBEM_STANDARD_VERSIONEN, bewertePebemEinheit, pruefePebemFassung } from "./modul-pebem.mjs";
+import { PEBEM_BUNDESLAENDER_LRV_STATUS, PEBEM_PFLEGEGRADE, PEBEM_STANDARD_VERSIONEN, bewertePebemEinheit, pruefePebemFassung } from "./modul-pebem.mjs";
 
 export const BRANCHENREGELWERK_SCHEMA = "centric.branchenregelwerk";
 export const BRANCHENREGELWERK_SCHEMA_VERSION = 1;
@@ -3004,9 +3004,18 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
     pflegeNiveaus,
     heute,
   });
+  const rohLand = typeof fassung?.bundesland === "string" ? fassung.bundesland.trim().toUpperCase() : null;
+  const bundesland = rohLand && Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, rohLand)
+    ? rohLand
+    : null;
+  const landesrahmenvertrag = bewertung.zustand !== "nicht_anwendbar" && bundesland
+    ? PEBEM_BUNDESLAENDER_LRV_STATUS[bundesland]
+    : null;
 
   return {
     ...bewertung,
+    bundesland,
+    landesrahmenvertrag,
     istPflegeKontext,
     anwendbar: bewertung.zustand !== "nicht_anwendbar",
     sperrt: false,

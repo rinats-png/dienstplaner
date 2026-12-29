@@ -13,11 +13,17 @@ import {
   REGELREGISTER_WIRKSAM_STANDARD,
   istRegelwerkGrundgeruest,
   offenePflegefelderZaehlen,
+  pruefePflegePersonalquoteS113c,
   validiereBranchenregelwerk,
   vorlageFuerBranchenpaket,
 } from "../server/lib/branchenregelwerke.mjs";
 import { REGELREGISTER_WIRKSAM } from "../server/lib/regelregister.mjs";
-import { berechnePebemObergrenzenS113c } from "../server/lib/modul-pebem.mjs";
+import {
+  PEBEM_BUNDESLAENDER_LRV_STATUS,
+  PEBEM_STANDARD_VERSIONEN,
+  berechnePebemObergrenzenS113c,
+  pruefePebemFassung,
+} from "../server/lib/modul-pebem.mjs";
 import { Abrechnungsdaten } from "../src/ansichten/abrechnungsdaten.jsx";
 import { BranchenregelwerkeEditor } from "../src/ansichten/BranchenregelwerkeEditor.jsx";
 import { UNBESTIMMT_WERT_LABEL } from "../server/lib/tarifvorlagen.mjs";
@@ -132,5 +138,45 @@ describe("W9-A2 PB-35: Fail-safe-Absicherung gegen stille null-/0-Umwandlung", (
     expect(quelle).toContain("tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt");
     expect(quelle).toContain("${uid}-avr-regionen");
     expect(quelle).toContain("tarifdatenKatalogServer.avr.regionen");
+  });
+
+  it("weist unbekannte Bundesländer in pruefePebemFassung ab und liefert LRV-Status in pruefePflegePersonalquoteS113c", () => {
+    for (const bad of ["XX", "ZZ", "DE", "", "B W", 42]) {
+      const pr = pruefePebemFassung({ ...PEBEM_STANDARD_VERSIONEN[0], bundesland: bad }, { heute: HEUTE });
+      expect(pr.ok, String(bad)).toBe(false);
+    }
+    expect(pruefePebemFassung({ ...PEBEM_STANDARD_VERSIONEN[0], bundesland: "nw" }, { heute: HEUTE }).ok).toBe(true);
+    expect(pruefePebemFassung({ ...PEBEM_STANDARD_VERSIONEN[0], bundesland: null }, { heute: HEUTE }).ok).toBe(true);
+
+    const pflege = vorlageFuerBranchenpaket("pflege");
+    pflege.geltung.bundesland = "nw";
+    const erg = pruefePflegePersonalquoteS113c(pflege, {
+      einheit: { versorgungsform: "vollstationaer", fachkraefte: 2, pflegekraefte: 4 },
+      stichtag: HEUTE,
+    });
+    expect(erg.ok).toBe(true);
+    expect(erg.sperrt).toBe(false);
+    expect(erg.bundesland).toBe("NW");
+    expect(erg.landesrahmenvertrag).toBe(PEBEM_BUNDESLAENDER_LRV_STATUS.NW);
+    expect(erg.landesrahmenvertrag.mindestPersonalausstattung).toBeNull();
+    expect(erg.landesrahmenvertrag.fachkraftAnteilZiel).toBeNull();
+
+    const ambulant = vorlageFuerBranchenpaket("ambulante_pflege");
+    ambulant.geltung.bundesland = "NW";
+    const ergAmb = pruefePflegePersonalquoteS113c(ambulant, { stichtag: HEUTE });
+    expect(ergAmb.zustand).toBe("nicht_anwendbar");
+    expect(ergAmb.bundesland).toBe("NW");
+    expect(ergAmb.landesrahmenvertrag).toBeNull();
+
+    const ungueltig = vorlageFuerBranchenpaket("pflege");
+    ungueltig.geltung.bundesland = "XX";
+    const ergBad = pruefePflegePersonalquoteS113c(ungueltig, {
+      einheit: { versorgungsform: "vollstationaer", fachkraefte: 2, pflegekraefte: 4 },
+      stichtag: HEUTE,
+    });
+    expect(ergBad.ok).toBe(false);
+    expect(ergBad.sperrt).toBe(false);
+    expect(ergBad.bundesland).toBeNull();
+    expect(ergBad.landesrahmenvertrag).toBeNull();
   });
 });
