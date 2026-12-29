@@ -8,8 +8,8 @@
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
-#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 8, --workers=1)
-#   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme, wcag-matrix) mit if: always() + Draft-Guard liefer/folge->main fail-closed
+#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs in 3 Läufen: s24-21, w3b-e2e2, klein [6 kurze Suites], max-parallel: 3, --workers=1)
+#   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme [inkl. einzelconfigs-e2e], wcag-matrix) mit if: always() + Draft-Guard liefer/folge->main fail-closed
 #
 # Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
 # Keine continue-on-error-Unterdrückung.
@@ -220,9 +220,6 @@ jobs:
       - name: P30 Härtungen (W01-W12)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p30-gesamt
-      - name: Querschnitt, N14 Orakel Modulzugang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-2:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -778,9 +775,6 @@ jobs:
       - name: Anmeldesperre (SI-P7)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:anmeldesperre
-      - name: Registrierung über HTTP
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:registrierung-http
   vitest-7:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -880,6 +874,9 @@ jobs:
       - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-recht
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-8:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -1027,6 +1024,9 @@ jobs:
       - name: Wiederherstellungscodes neu erzeugen (WR-2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wiederherstellung-neu
+      - name: Registrierung über HTTP
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:registrierung-http
   vitest-9:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -1505,25 +1505,15 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 3
       matrix:
         include:
-          - id: s24-23
-            skript: e2e:s24-23
-          - id: s24-22
-            skript: e2e:s24-22
-          - id: s24-20
-            skript: e2e:s24-20
           - id: s24-21
-            skript: e2e:s24-21
-          - id: p0c
-            skript: e2e:p0c
-          - id: intelligence-karten
-            skript: e2e:intelligence-karten
-          - id: w3b-e2e2-a11y
-            skript: e2e:w3b-e2e2-a11y
+            skripte: e2e:s24-21
           - id: w3b-e2e2
-            skript: e2e:w3b-e2e2
+            skripte: e2e:w3b-e2e2
+          - id: klein
+            skripte: e2e:s24-20 e2e:s24-22 e2e:p0c e2e:s24-23 e2e:intelligence-karten e2e:w3b-e2e2-a11y
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
@@ -1625,17 +1615,38 @@ jobs:
           mv "$STAGE" dist
           [ -s dist/index.html ] && [ -s dist/sw.js ]
           [ ! -e dist/dist-manifest.sha256 ] && [ ! -e dist/dist-meta.json ]
-      - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skript }})
+      - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skripte }})
         env:
-          SKRIPT: ${{ matrix.skript }}
-        run: npm run "$SKRIPT"
+          SKRIPTE: ${{ matrix.skripte }}
+        run: |-
+          set -euo pipefail
+          fehl=0
+          zusammenfassung=()
+          for s in $SKRIPTE; do
+            echo "::group::${s}"
+            if npm run "$s"; then
+              zusammenfassung+=("PASS ${s}")
+            else
+              rc=$?
+              echo "::error::Einzel-Config ${s} fehlgeschlagen (exit ${rc})"
+              zusammenfassung+=("FAIL ${s} (exit ${rc})")
+              fehl=1
+            fi
+            echo "::endgroup::"
+          done
+          echo "=== Zusammenfassung einzelconfigs-e2e (${{ matrix.id }}) ==="
+          printf '  %s\n' "${zusammenfassung[@]}"
+          if [ "$fehl" -ne 0 ]; then
+            echo "::error::Mindestens eine Einzel-Config in ${{ matrix.id }} fehlgeschlagen (fail-closed)"
+            exit 1
+          fi
       - name: Befunde als Artefakt
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: einzelconfigs-e2e-${{ matrix.id }}
           path: |
-            e2e/ergebnisse/ergebnis-${{ matrix.id }}-*.json
+            e2e/ergebnisse/ergebnis-*.json
           retention-days: 7
           if-no-files-found: ignore
   pruefen-a:
@@ -1707,6 +1718,7 @@ jobs:
   browser-abnahme:
     needs:
       - browser-shards
+      - einzelconfigs-e2e
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1716,6 +1728,7 @@ jobs:
           set -euo pipefail
           fehl=0
           echo "  browser-shards: ${{ needs.browser-shards.result }}"; [ "${{ needs.browser-shards.result }}" = "success" ] || fehl=1
+          echo "  einzelconfigs-e2e: ${{ needs.einzelconfigs-e2e.result }}"; [ "${{ needs.einzelconfigs-e2e.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
             echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
             exit 1

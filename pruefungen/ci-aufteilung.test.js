@@ -5,7 +5,7 @@
 //   - Container-Lane: `pruefen-c-container` (needs gruppe-a-fastfail, lädt dist/, Docker-Bild + 26× container-neu.sh + HTTP)
 //   - Browser-Shards: `browser-shards` (Matrix 1..8, werkzeug/ci/playwright-shards.mjs, Chromium-Cache)
 //   - WCAG-Matrix: `wcag-matrix-lauf` (Chromium-Cache, e2e:wcag-matrix)
-//   - Einzel-Config-E2E: `einzelconfigs-e2e` (Matrix über die 8 Einzel-Config-Specs, max-parallel: 8, verifiziertes dist-build, Chromium-Cache, --workers=1)
+//   - Einzel-Config-E2E: `einzelconfigs-e2e` (3 Matrix-Läufe: `s24-21`, `w3b-e2e2`, `klein` [6 kurze Suites], max-parallel: 3, verifiziertes dist-build, Chromium-Cache, --workers=1, fail-closed in `browser-abnahme`)
 //   - 5 stabile Pflichtcheck-Aggregatoren: `pruefen-a`, `pruefen-b`, `pruefen-c`, `browser-abnahme`, `wcag-matrix`
 //     (`if: ${{ always() && <PR750-Draft-Guard> }}`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
 //
@@ -33,7 +33,7 @@ export const AGGREGATOREN = {
   "pruefen-a": ["gruppe-a-fastfail", "vitest-1", "vitest-2", "vitest-3"],
   "pruefen-b": ["vitest-4", "vitest-5", "vitest-6"],
   "pruefen-c": ["vitest-7", "vitest-8", "vitest-9", "vitest-perf", "pruefen-c-container"],
-  "browser-abnahme": ["browser-shards"],
+  "browser-abnahme": ["browser-shards", "einzelconfigs-e2e"],
   "wcag-matrix": ["wcag-matrix-lauf"],
 };
 export const VITEST_SHARDS = ["vitest-1", "vitest-2", "vitest-3", "vitest-4", "vitest-5", "vitest-6", "vitest-7", "vitest-8", "vitest-9"];
@@ -245,19 +245,47 @@ describe("WCAG-Matrix (Nr. 9) & Browser-Shards", () => {
   });
 });
 
-/* W15-CI-8SPECS / OPT-03: Die 8 Einzel-Config-Specs laufen im eigenen Matrix-Job einzelconfigs-e2e mit verifiziertem dist-build + --workers=1. */
+/* W15-CI-8SPECS / OPT-03 / Wave 8: Die 8 Einzel-Config-Specs laufen in 3 Matrix-Läufen (s24-21, w3b-e2e2, klein) mit verifiziertem dist-build, --workers=1 und fail-closed Aggregation in browser-abnahme. */
+const EINZELCONFIG_MATRIX_GRUPPEN = {
+  "s24-21": ["e2e:s24-21"],
+  "w3b-e2e2": ["e2e:w3b-e2e2"],
+  klein: [
+    "e2e:s24-20",
+    "e2e:s24-22",
+    "e2e:p0c",
+    "e2e:s24-23",
+    "e2e:intelligence-karten",
+    "e2e:w3b-e2e2-a11y",
+  ],
+};
+
 export function einzelconfigsE2ePruefen(wf, skripte) {
   const b = [];
   const job = wf?.jobs?.["einzelconfigs-e2e"];
   if (!job) return ["Job einzelconfigs-e2e fehlt"];
   if (!einstiegOk(job.steps || [])) b.push("einzelconfigs-e2e: Einstieg nicht checkout/setup-node/npm ci");
   if (job.strategy?.["fail-fast"] !== false) b.push("einzelconfigs-e2e: fail-fast muss false sein");
-  if (job.strategy?.["max-parallel"] !== 8) b.push("einzelconfigs-e2e: max-parallel muss 8 sein (1 Welle auf GitHub Pro 40 Runnern)");
+  if (job.strategy?.["max-parallel"] !== 3) b.push("einzelconfigs-e2e: max-parallel muss 3 sein (s24-21, w3b-e2e2, klein)");
   const matrix = job.strategy?.matrix?.include;
-  const soll = EINZELCONFIG_EINTRAEGE.map((e) => `${e.id}:${e.skript}`).sort();
-  const ist = Array.isArray(matrix) ? matrix.map((e) => `${e?.id}:${e?.skript}`).sort() : [];
-  if (JSON.stringify(ist) !== JSON.stringify(soll)) {
-    b.push(`einzelconfigs-e2e: Matrix abweichend (${JSON.stringify(ist)} statt ${JSON.stringify(soll)})`);
+  const sollGruppen = Object.entries(EINZELCONFIG_MATRIX_GRUPPEN)
+    .map(([id, s]) => `${id}:${[...s].sort().join(" ")}`)
+    .sort();
+  const istAlle = [];
+  const istGruppen = Array.isArray(matrix)
+    ? matrix
+        .map((e) => {
+          const teile = String(e?.skripte || "").trim().split(/\s+/).filter(Boolean);
+          istAlle.push(...teile);
+          return `${e?.id}:${[...teile].sort().join(" ")}`;
+        })
+        .sort()
+    : [];
+  if (JSON.stringify(istGruppen) !== JSON.stringify(sollGruppen)) {
+    b.push(`einzelconfigs-e2e: Matrix abweichend (${JSON.stringify(istGruppen)} statt ${JSON.stringify(sollGruppen)})`);
+  }
+  const sollAlle = EINZELCONFIG_EINTRAEGE.map((e) => e.skript).sort();
+  if (JSON.stringify([...istAlle].sort()) !== JSON.stringify(sollAlle)) {
+    b.push(`einzelconfigs-e2e: Skriptabdeckung abweichend (${JSON.stringify([...istAlle].sort())} statt ${JSON.stringify(sollAlle)})`);
   }
   const steps = job.steps || [];
   const DOWNLOAD_ARTIFACT_PIN = "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093";
@@ -310,7 +338,7 @@ export function einzelconfigsE2ePruefen(wf, skripte) {
     if (dl.if !== undefined) b.push("einzelconfigs-e2e: download-artifact darf keine bedingte Auslassung (if:) haben");
   }
   const iVerify = steps.findIndex((s) => /sha256sum --strict -c/.test(lauf(s)));
-  const iE2eRun = steps.findIndex((s) => lauf(s) === 'npm run "$SKRIPT"' && s.env?.SKRIPT === "${{ matrix.skript }}");
+  const iE2eRun = steps.findIndex((s) => s.env?.SKRIPTE === "${{ matrix.skripte }}" && /for s in \$SKRIPTE; do/.test(lauf(s)));
   if (iVerify < 0) {
     b.push("einzelconfigs-e2e: Integritätsprüfung (sha256sum --strict -c) für dist-build fehlt");
   } else {
@@ -336,13 +364,23 @@ export function einzelconfigsE2ePruefen(wf, skripte) {
     b.push("einzelconfigs-e2e: download-artifact muss vor der Integritätsprüfung stehen");
   }
   if (iVerify >= 0 && iE2eRun >= 0 && iVerify >= iE2eRun) {
-    b.push('einzelconfigs-e2e: Integritätsprüfung muss vor npm run "$SKRIPT" stehen');
+    b.push('einzelconfigs-e2e: Integritätsprüfung muss vor der SKRIPTE-Schleife stehen');
   }
   if (!steps.some((s) => String(s.uses).startsWith("actions/cache@") && s.with?.path === "~/.cache/ms-playwright")) {
     b.push("einzelconfigs-e2e: Playwright-Chromium-Cache fehlt");
   }
   if (iE2eRun < 0) {
-    b.push('einzelconfigs-e2e: Ausführung npm run "$SKRIPT" mit env.SKRIPT fehlt');
+    b.push('einzelconfigs-e2e: Ausführung über env.SKRIPTE-Schleife fehlt');
+  } else {
+    const er = lauf(steps[iE2eRun]);
+    for (const [merkmal, re] of [
+      ["set -euo pipefail", /\bset -euo pipefail\b/],
+      ["alle Skripte einzeln ausführen (kein Früh-Abbruch)", /if npm run "\$s"; then/],
+      ["einzelne Fehlerkennung (fehl=1)", /\bfehl=1\b/],
+      ["fail-closed Abschluss (exit 1)", /if \[ "\$fehl" -ne 0 \]; then[\s\S]*exit 1/],
+    ]) {
+      if (!re.test(er)) b.push(`einzelconfigs-e2e: SKRIPTE-Schleife fehlt ${merkmal}`);
+    }
   }
   for (const e of EINZELCONFIG_EINTRAEGE) {
     const cmd = skripte[e.skript];
@@ -368,17 +406,21 @@ describe("Einzel-Config-E2E (W15-CI-8SPECS / OPT-03 Single Build)", () => {
     ohneEintrag.jobs["einzelconfigs-e2e"].strategy.matrix.include.pop();
     expect(einzelconfigsE2ePruefen(ohneEintrag, skripte).join("\n")).toMatch(/Matrix abweichend/);
 
+    const ohneTeilSkript = structuredClone(WF);
+    ohneTeilSkript.jobs["einzelconfigs-e2e"].strategy.matrix.include[2].skripte = "e2e:s24-20 e2e:s24-22 e2e:p0c e2e:s24-23 e2e:intelligence-karten";
+    expect(einzelconfigsE2ePruefen(ohneTeilSkript, skripte).join("\n")).toMatch(/Skriptabdeckung abweichend/);
+
     const falscheParallelitaet4 = structuredClone(WF);
     falscheParallelitaet4.jobs["einzelconfigs-e2e"].strategy["max-parallel"] = 4;
-    expect(einzelconfigsE2ePruefen(falscheParallelitaet4, skripte).join("\n")).toMatch(/max-parallel muss 8 sein/);
+    expect(einzelconfigsE2ePruefen(falscheParallelitaet4, skripte).join("\n")).toMatch(/max-parallel muss 3 sein/);
 
     const falscheParallelitaet = structuredClone(WF);
     falscheParallelitaet.jobs["einzelconfigs-e2e"].strategy["max-parallel"] = 2;
-    expect(einzelconfigsE2ePruefen(falscheParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 8 sein/);
+    expect(einzelconfigsE2ePruefen(falscheParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 3 sein/);
 
     const ohneParallelitaet = structuredClone(WF);
     delete ohneParallelitaet.jobs["einzelconfigs-e2e"].strategy["max-parallel"];
-    expect(einzelconfigsE2ePruefen(ohneParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 8 sein/);
+    expect(einzelconfigsE2ePruefen(ohneParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 3 sein/);
 
     const ohneNeeds = structuredClone(WF);
     delete ohneNeeds.jobs["einzelconfigs-e2e"].needs;
@@ -417,7 +459,16 @@ describe("Einzel-Config-E2E (W15-CI-8SPECS / OPT-03 Single Build)", () => {
     const falscheReihenfolge = structuredClone(WF);
     const [verifyStep] = falscheReihenfolge.jobs["einzelconfigs-e2e"].steps.splice(vIdx, 1);
     falscheReihenfolge.jobs["einzelconfigs-e2e"].steps.push(verifyStep);
-    expect(einzelconfigsE2ePruefen(falscheReihenfolge, skripte).join("\n")).toMatch(/vor npm run "\$SKRIPT" stehen/);
+    expect(einzelconfigsE2ePruefen(falscheReihenfolge, skripte).join("\n")).toMatch(/vor der SKRIPTE-Schleife stehen/);
+
+    const ohneFailClosed = structuredClone(WF);
+    const rIdx = ohneFailClosed.jobs["einzelconfigs-e2e"].steps.findIndex((s) => /for s in \$SKRIPTE; do/.test(lauf(s)));
+    ohneFailClosed.jobs["einzelconfigs-e2e"].steps[rIdx].run = ohneFailClosed.jobs["einzelconfigs-e2e"].steps[rIdx].run.replace("exit 1", "exit 0");
+    expect(einzelconfigsE2ePruefen(ohneFailClosed, skripte).join("\n")).toMatch(/fail-closed Abschluss/);
+
+    const ohneBrowserNeeds = structuredClone(WF);
+    ohneBrowserNeeds.jobs["browser-abnahme"].needs = ["browser-shards"];
+    expect(aufteilungPruefen(ohneBrowserNeeds).join("\n")).toMatch(/browser-abnahme: needs abweichend/);
 
     const ohneProducerManifest = structuredClone(WF);
     ohneProducerManifest.jobs["gruppe-a-fastfail"].steps = ohneProducerManifest.jobs["gruppe-a-fastfail"].steps.filter(
