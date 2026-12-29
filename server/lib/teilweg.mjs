@@ -239,11 +239,44 @@ function eintraegeFormFehler(e, kern, sitzung) {
         } else if (altPid === ich) {
           if (neuPid !== ich) return f("Eigene Anträge lassen sich nicht auf andere Personen übertragen.", 403, "TEILE_FREMD");
         } else {
-          const tauschOffen = z.alt.typ === "tausch" && z.alt.status === "offen"
+          const VERBOTENE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+          const nurFeldGeaendert = (erlaubtFeld) => {
+            const schluessel = new Set([...Object.keys(z.alt), ...Object.keys(z.neu)]);
+            for (const k of schluessel) {
+              if (VERBOTENE_KEYS.has(k)) return false;
+              if (k === erlaubtFeld) continue;
+              if (Object.hasOwn(z.alt, k) !== Object.hasOwn(z.neu, k)) return false;
+              if (!gleich(z.alt[k], z.neu[k])) return false;
+            }
+            return true;
+          };
+          const partnerFehlt = z.alt.partnerId === null || z.alt.partnerId === undefined || z.alt.partnerId === "";
+          const partnerTypOk = typeof z.alt.partnerId === "string" || typeof z.alt.partnerId === "number";
+          const hatFesterPartner = !partnerFehlt && partnerTypOk;
+          const partnerRaw = hatFesterPartner ? String(z.alt.partnerId) : null;
+          const basisTauschOffen = z.alt.typ === "tausch" && z.alt.status === "offen"
             && z.neu.typ === "tausch" && z.neu.status === "offen"
             && altPid !== null && neuPid === altPid
-            && (!z.alt.partnerId || String(z.alt.partnerId).trim() === ich);
-          if (!tauschOffen) return f("Anträge anderer Personen ändern sich so nicht.", 403, "TEILE_FREMD");
+            && (partnerFehlt || partnerTypOk);
+          let tauschErlaubt = false;
+          if (basisTauschOffen && hatFesterPartner) {
+            const altAntwortOffen = z.alt.partnerAntwort === undefined || z.alt.partnerAntwort === "offen";
+            const neuAntwortGueltig = z.neu.partnerAntwort === "zugestimmt" || z.neu.partnerAntwort === "abgelehnt";
+            tauschErlaubt = partnerRaw === ich && partnerRaw === partnerRaw.trim()
+              && altAntwortOffen && neuAntwortGueltig
+              && nurFeldGeaendert("partnerAntwort");
+          } else if (basisTauschOffen && partnerFehlt) {
+            const altI = z.alt.interessenten === undefined ? [] : z.alt.interessenten;
+            const neuI = z.neu.interessenten;
+            const nurTypOk = (arr) => Array.isArray(arr) && arr.every((p) => typeof p === "string" || typeof p === "number");
+            const ohneMich = (arr) => arr.filter((p) => String(p) !== ich);
+            const anzahlIch = (arr) => arr.filter((p) => String(p) === ich).length;
+            tauschErlaubt = nurTypOk(altI) && nurTypOk(neuI)
+              && anzahlIch(neuI) <= 1
+              && gleich(ohneMich(altI), ohneMich(neuI))
+              && nurFeldGeaendert("interessenten");
+          }
+          if (!tauschErlaubt) return f("Anträge anderer Personen ändern sich so nicht.", 403, "TEILE_FREMD");
         }
       }
     }
