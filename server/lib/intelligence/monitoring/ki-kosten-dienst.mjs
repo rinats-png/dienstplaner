@@ -29,6 +29,8 @@ import { analysiereWirtschaftlichkeit } from "./wirtschaftlichkeit.mjs";
 import {
   vorschauGoogleImport,
   uebernehmeGoogleImport,
+  speichereGoogleVorschau,
+  pruefeGoogleVorschauBindung,
   ladeGoogleImportStand,
   datenWahrheitBerechnen,
   googleAbgleichBerechnen,
@@ -49,6 +51,7 @@ import {
 } from "./budget-ueberwachung.mjs";
 import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 import { bestandKernLesenStreng } from "../../bestand.mjs";
+import { eintragPasstZuRaum } from "../../qa-raum.mjs";
 import { kalendertagEcht } from "../../betriebszeit.mjs";
 import { getStore } from "../../ablage.mjs";
 
@@ -256,13 +259,13 @@ async function hauptStoreOptional(hauptStore) {
   }
 }
 
-async function mandantenUndRechnungenLaden({ kiStore, hauptStore }) {
+async function mandantenUndRechnungenLaden({ kiStore, hauptStore, qaRaum = null }) {
   let mandanten = [];
   let rechnungen = [];
   let zaehlerStand = null;
   let grosskunden = [];
 
-  if (kiStore && typeof kiStore.get === "function") {
+  if (!qaRaum && kiStore && typeof kiStore.get === "function") {
     try {
       const z = await kiStore.get(KI_ZAEHLER_ROLL_KEY, { type: "json" });
       if (istObjekt(z)) zaehlerStand = z;
@@ -270,36 +273,223 @@ async function mandantenUndRechnungenLaden({ kiStore, hauptStore }) {
   }
 
   const hStore = await hauptStoreOptional(hauptStore);
-  if (hStore && typeof hStore.list === "function") {
+  if (hStore) {
+    if (qaRaum) {
+      try {
+        const gelesen = await bestandKernLesenStreng(hStore, qaRaum);
+        const listeM = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
+          ? gelesen.bestand.mandanten
+          : [];
+        for (let idx = 0; idx < listeM.length; idx += 1) {
+          const bereinigt = mandantMetadatenStrippen(listeM[idx], qaRaum, idx);
+          if (bereinigt) mandanten.push(bereinigt);
+        }
+      } catch {
+        return { mandanten: [], rechnungen: [], zaehlerStand: null, grosskunden: [] };
+      }
+      const allowedIds = new Set(mandanten.map((m) => m.id));
+      try {
+        const abr = await hStore.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+        if (istObjekt(abr) && Array.isArray(abr.rechnungen)) {
+          rechnungen = abr.rechnungen.filter((r) => istObjekt(r) && allowedIds.has(String(r.mandantId || "")) && eintragPasstZuRaum(r, qaRaum, String(r.mandantId), false));
+        }
+      } catch { /* optional */ }
+      return { mandanten, rechnungen, zaehlerStand, grosskunden };
+    }
+
+    if (typeof hStore.list === "function") {
+      try {
+        const liste = await hStore.list({ prefix: "kern:" });
+        const blobs = (liste && Array.isArray(liste.blobs)) ? liste.blobs : [];
+        for (const b of blobs) {
+          if (!b || typeof b.key !== "string" || !b.key.startsWith("kern:")) continue;
+          const raum = b.key.slice("kern:".length);
+          try {
+            const gelesen = await bestandKernLesenStreng(hStore, raum);
+            const listeM = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
+              ? gelesen.bestand.mandanten
+              : [];
+            for (let idx = 0; idx < listeM.length; idx += 1) {
+              const bereinigt = mandantMetadatenStrippen(listeM[idx], raum, idx);
+              if (bereinigt) mandanten.push(bereinigt);
+            }
+          } catch {
+            // Einzelner unlesbarer Raum darf das gesamte Monitoring nicht blockieren;
+            // fehlende Mandanten werden im Abgleich über das Ledger sichtbar.
+          }
+        }
+      } catch { /* optional */ }
+
+      try {
+        const abr = await hStore.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+        if (istObjekt(abr) && Array.isArray(abr.rechnungen)) rechnungen = abr.rechnungen;
+      } catch { /* optional */ }
+    }
+  }
+
+  return { mandanten, rechnungen, zaehlerStand, grosskunden };
+}
+
+async function raumBindungAufloesen({ hauptStore, qaRaum = null, mandantId = null }) {
+  const hStore = await hauptStoreOptional(hauptStore);
+  if (!hStore) {
+    if (qaRaum) {
+      return {
+        qaRaum,
+        allowedMandantIds: new Set(),
+        allowedHashes: new Set(),
+        hashesFuerMandant: new Map(),
+        eindeutigeMandanten: new Set(),
+        erzwingen: true,
+      };
+    }
+    return null;
+  }
+
+  if (qaRaum) {
+    const allowedMandantIds = new Set();
+    const allowedHashes = new Set();
+    const hashesFuerMandant = new Map();
+    const fremdeMandanten = new Set();
+    let alleRaeumeLesbar = true;
+
+    try {
+      const gelesen = await bestandKernLesenStreng(hStore, qaRaum);
+      const listeM = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
+        ? gelesen.bestand.mandanten
+        : [];
+      for (let idx = 0; idx < listeM.length; idx += 1) {
+        const m = mandantMetadatenStrippen(listeM[idx], qaRaum, idx);
+        if (!m) continue;
+        allowedMandantIds.add(m.id);
+        const aHash = auditBetriebKennungFuer(qaRaum, idx);
+        const set = hashesFuerMandant.get(m.id) || new Set();
+        set.add(m.betriebHash);
+        allowedHashes.add(m.betriebHash);
+        if (aHash) {
+          set.add(aHash);
+          allowedHashes.add(aHash);
+        }
+        hashesFuerMandant.set(m.id, set);
+      }
+    } catch {
+      return {
+        qaRaum,
+        allowedMandantIds,
+        allowedHashes,
+        hashesFuerMandant,
+        eindeutigeMandanten: new Set(),
+        erzwingen: true,
+      };
+    }
+
+    if (typeof hStore.list === "function") {
+      try {
+        const liste = await hStore.list({ prefix: "kern:" });
+        const blobs = (liste && Array.isArray(liste.blobs)) ? liste.blobs : [];
+        for (const b of blobs) {
+          if (!b || typeof b.key !== "string" || !b.key.startsWith("kern:")) continue;
+          const r = b.key.slice("kern:".length);
+          if (r === qaRaum) continue;
+          try {
+            const g = await bestandKernLesenStreng(hStore, r);
+            const lm = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+            for (const item of lm) {
+              if (item && typeof item.id === "string" && item.id.trim()) fremdeMandanten.add(item.id.trim());
+            }
+          } catch {
+            alleRaeumeLesbar = false;
+          }
+        }
+      } catch {
+        alleRaeumeLesbar = false;
+      }
+    } else {
+      alleRaeumeLesbar = false;
+    }
+
+    const eindeutigeMandanten = new Set();
+    if (alleRaeumeLesbar) {
+      for (const mid of allowedMandantIds) {
+        if (!fremdeMandanten.has(mid)) eindeutigeMandanten.add(mid);
+      }
+    }
+    return {
+      qaRaum,
+      allowedMandantIds,
+      allowedHashes,
+      hashesFuerMandant,
+      eindeutigeMandanten,
+      erzwingen: true,
+    };
+  }
+
+  // Regulärer Betrieb mit mandantId: wenn Mandant im Kernbestand existiert,
+  // binden wir zusätzlich über (raum, mandantId) / betriebHash, damit kollidierende
+  // IDs aus fremden Räumen nicht zusammengeführt werden. Verwaiste Mandanten (0 Räume)
+  // bleiben für die bestehende Orphan-Diagnose weiter auslesbar.
+  if (mandantId && typeof hStore.list === "function") {
+    const hashesFuerMandant = new Map();
+    const gefundeneRaeume = [];
     try {
       const liste = await hStore.list({ prefix: "kern:" });
       const blobs = (liste && Array.isArray(liste.blobs)) ? liste.blobs : [];
       for (const b of blobs) {
         if (!b || typeof b.key !== "string" || !b.key.startsWith("kern:")) continue;
-        const raum = b.key.slice("kern:".length);
+        const r = b.key.slice("kern:".length);
         try {
-          const gelesen = await bestandKernLesenStreng(hStore, raum);
-          const listeM = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
-            ? gelesen.bestand.mandanten
-            : [];
-          for (let idx = 0; idx < listeM.length; idx += 1) {
-            const bereinigt = mandantMetadatenStrippen(listeM[idx], raum, idx);
-            if (bereinigt) mandanten.push(bereinigt);
+          const g = await bestandKernLesenStreng(hStore, r);
+          const lm = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+          for (let idx = 0; idx < lm.length; idx += 1) {
+            const m = mandantMetadatenStrippen(lm[idx], r, idx);
+            if (!m) continue;
+            if (m.id === mandantId || m.betriebHash === mandantId || auditBetriebKennungFuer(r, idx) === mandantId) {
+              gefundeneRaeume.push(r);
+              const set = hashesFuerMandant.get(m.id) || new Set();
+              set.add(m.betriebHash);
+              const aHash = auditBetriebKennungFuer(r, idx);
+              if (aHash) set.add(aHash);
+              hashesFuerMandant.set(m.id, set);
+            }
           }
-        } catch {
-          // Einzelner unlesbarer Raum darf das gesamte Monitoring nicht blockieren;
-          // fehlende Mandanten werden im Abgleich über das Ledger sichtbar.
-        }
+        } catch { /* unlesbarer Raum */ }
       }
     } catch { /* optional */ }
-
-    try {
-      const abr = await hStore.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
-      if (istObjekt(abr) && Array.isArray(abr.rechnungen)) rechnungen = abr.rechnungen;
-    } catch { /* optional */ }
+    if (gefundeneRaeume.length > 0) {
+      const alleHashes = new Set();
+      for (const s of hashesFuerMandant.values()) {
+        for (const h of s) alleHashes.add(h);
+      }
+      return {
+        qaRaum: null,
+        allowedMandantIds: new Set(hashesFuerMandant.keys()),
+        allowedHashes: alleHashes,
+        hashesFuerMandant,
+        eindeutigeMandanten: gefundeneRaeume.length === 1 ? new Set(hashesFuerMandant.keys()) : new Set(),
+        erzwingen: false,
+      };
+    }
   }
+  return null;
+}
 
-  return { mandanten, rechnungen, zaehlerStand, grosskunden };
+function ereignisPasstBindung(ev, bindung, mandantId = null) {
+  if (!bindung) return true;
+  if (bindung.erzwingen) {
+    if (mandantId) {
+      const zielHashes = bindung.hashesFuerMandant.get(mandantId) || new Set();
+      if (ev.betriebHash) return zielHashes.has(ev.betriebHash);
+      return bindung.eindeutigeMandanten.has(mandantId) && ev.mandantId === mandantId;
+    }
+    if (ev.betriebHash) return bindung.allowedHashes.has(ev.betriebHash);
+    return typeof ev.mandantId === "string" && bindung.eindeutigeMandanten.has(ev.mandantId);
+  }
+  if (mandantId) {
+    const zielHashes = bindung.hashesFuerMandant.get(mandantId) || bindung.allowedHashes;
+    if (ev.betriebHash) return zielHashes.has(ev.betriebHash) || ev.betriebHash === mandantId;
+    return ev.mandantId === mandantId && bindung.eindeutigeMandanten.has(mandantId);
+  }
+  return true;
 }
 
 function rollupAusVerbrauchBauen(verbrauch, monat) {
@@ -321,7 +511,7 @@ function rollupAusVerbrauchBauen(verbrauch, monat) {
   return Object.keys(betriebe).length > 0 ? { monat, betriebe } : null;
 }
 
-async function ereignisseFuerMonatLesen(store, monat, mandantId = null) {
+async function ereignisseFuerMonatLesen(store, monat, mandantId = null, bindung = null) {
   if (!store || typeof store.list !== "function" || typeof store.get !== "function") return [];
   const praefix = monat && MONAT_RE.test(monat) ? `ki:kosten:ev:${monat}:` : "ki:kosten:ev:";
   let blobs = [];
@@ -342,11 +532,180 @@ async function ereignisseFuerMonatLesen(store, monat, mandantId = null) {
       const ev = geprueft.ereignis;
       if (gesehen.has(ev.aufrufId)) continue;
       gesehen.add(ev.aufrufId);
-      if (mandantId && ev.mandantId !== mandantId && ev.betriebHash !== mandantId) continue;
+      if (bindung) {
+        if (!ereignisPasstBindung(ev, bindung, mandantId)) continue;
+      } else if (mandantId && ev.mandantId !== mandantId && ev.betriebHash !== mandantId) {
+        continue;
+      }
       eintraege.push(ev);
     } catch { /* kaputtes Ereignis ignorieren; Rollup zählt Lücken */ }
   }
   return eintraege;
+}
+
+async function monitoringEreignisseLaden(store, ms, bindung = null) {
+  if (!store || typeof store.list !== "function" || typeof store.get !== "function") {
+    return { verfuegbar: false, ereignisse: [] };
+  }
+  const monate = new Set([
+    berlinMonatAusMs(ms),
+    berlinMonatAusMs(ms - 10 * 60_000),
+    berlinMonatAusMs(ms - 30 * 86_400_000),
+  ]);
+  const gesehen = new Set();
+  const ereignisse = [];
+  for (const monat of monate) {
+    if (!MONAT_RE.test(monat)) continue;
+    let blobs = [];
+    try {
+      const res = await store.list({ prefix: `ki:kosten:ev:${monat}:` });
+      blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+    } catch {
+      return { verfuegbar: false, ereignisse: [] };
+    }
+    for (const b of blobs) {
+      if (!b || typeof b.key !== "string") continue;
+      try {
+        const rohEv = await store.get(b.key, { type: "json" });
+        const geprueft = aufrufEreignisPruefen(rohEv);
+        if (!geprueft.ok) continue;
+        const ev = geprueft.ereignis;
+        if (gesehen.has(ev.aufrufId)) continue;
+        gesehen.add(ev.aufrufId);
+        if (bindung && !ereignisPasstBindung(ev, bindung, null)) continue;
+        ereignisse.push(ev);
+      } catch { /* Einzelnes beschädigtes Ereignis überspringen; Rollup weist Lücken aus */ }
+    }
+  }
+  return { verfuegbar: true, ereignisse };
+}
+
+function kostenMikroAusEreignis(ev) {
+  return Number.isSafeInteger(ev?.kostenIstMikro) && ev.kostenIstMikro >= 0 ? ev.kostenIstMikro : 0;
+}
+
+function mikroeuroTextZuEuro(text) {
+  if (typeof text !== "string" || !text) return "";
+  return text.replace(/(-?\d+)\s*Mikroeuro\b/gi, (_treffer, raw) => {
+    const euro = Number(raw) / MIKRO_JE_EURO;
+    if (!Number.isFinite(euro)) return _treffer;
+    const stellen = euro !== 0 && Math.abs(euro) < 0.1 ? 4 : 2;
+    return `${euro.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen })} €`;
+  });
+}
+
+function eindeutigeMandanten(liste) {
+  const s = new Set();
+  for (const ev of liste) {
+    if (typeof ev?.mandantId === "string" && ev.mandantId) s.add(ev.mandantId);
+  }
+  return [...s];
+}
+
+function berechneMonitoringKennzahlen(ereignisse, ms) {
+  const heuteTag = berlinTagAusMs(ms);
+  const aktuellerMonat = berlinMonatAusMs(ms);
+  const fensterStartMs = ms - 10 * 60_000;
+
+  let tagesKostenMikro = 0;
+  let tagesAufrufe = 0;
+  let fenster10MinMikro = 0;
+  let reserveVerbrauchtMikro = 0;
+  let monatKostenMikro = 0;
+  let monatAufrufe = 0;
+  let monatStufe23KostenMikro = 0;
+  let monatWiederholungen = 0;
+  let monatDuplikate = 0;
+  const wiederholungsSchluessel = new Map();
+  const vortageKosten = new Map();
+  const vortageAufrufe = new Map();
+  const heuteEreignisse = [];
+  const stufe23Ereignisse = [];
+  const wiederholungsEreignisse = [];
+
+  for (const ev of ereignisse) {
+    const km = kostenMikroAusEreignis(ev);
+    const evMs = Date.parse(ev.zeitpunktIso);
+    if (Number.isFinite(evMs) && evMs >= fensterStartMs && evMs <= ms) {
+      fenster10MinMikro += km;
+    }
+    if (ev.datumBerlin === heuteTag) {
+      tagesKostenMikro += km;
+      tagesAufrufe += 1;
+      heuteEreignisse.push(ev);
+    } else if (typeof ev.datumBerlin === "string" && ev.datumBerlin < heuteTag) {
+      vortageKosten.set(ev.datumBerlin, (vortageKosten.get(ev.datumBerlin) || 0) + km);
+      vortageAufrufe.set(ev.datumBerlin, (vortageAufrufe.get(ev.datumBerlin) || 0) + 1);
+    }
+    if (ev.abrechnungsMonat === aktuellerMonat) {
+      monatKostenMikro += km;
+      monatAufrufe += 1;
+      if (ev.kategorie === "entwicklung" || ev.kategorie === "test") {
+        reserveVerbrauchtMikro += km;
+      }
+      if (ev.stufe === 2 || ev.stufe === 3) {
+        monatStufe23KostenMikro += km;
+        stufe23Ereignisse.push(ev);
+      }
+      const w = Number.isSafeInteger(ev.wiederholungen) && ev.wiederholungen > 0 ? ev.wiederholungen : 0;
+      const istRetry = (Number.isSafeInteger(ev.versuchNr) && ev.versuchNr > 1) || w > 0;
+      monatWiederholungen += w;
+      if (Number.isSafeInteger(ev.versuchNr) && ev.versuchNr > 1) {
+        monatDuplikate += 1;
+      }
+      if (istRetry) {
+        const schluessel = `${ev.vorgangId}:${ev.funktionCode}`;
+        wiederholungsSchluessel.set(schluessel, (wiederholungsSchluessel.get(schluessel) || 0) + 1);
+        wiederholungsEreignisse.push(ev);
+      }
+    }
+  }
+
+  const basisTage = vortageKosten.size;
+  const basisKostenSumme = [...vortageKosten.values()].reduce((a, b) => a + b, 0);
+  const basisAufrufeSumme = [...vortageAufrufe.values()].reduce((a, b) => a + b, 0);
+  const maxProSchluessel = [...wiederholungsSchluessel.values()].reduce((a, b) => Math.max(a, b), 0);
+  const heuteMandanten = eindeutigeMandanten(heuteEreignisse);
+
+  return {
+    tagesKostenMikro,
+    fenster10MinMikro,
+    reserveVerbrauchtMikro,
+    monatKostenMikro,
+    kostenTrend: basisTage >= 3 && basisKostenSumme > 0
+      ? {
+        aktuellMikroEuro: tagesKostenMikro,
+        basisMittelMikroEuro: Math.round(basisKostenSumme / basisTage),
+        basisTage,
+        betroffeneMandanten: heuteMandanten,
+      }
+      : null,
+    aufrufeTrend: basisTage >= 3 && basisAufrufeSumme > 0
+      ? {
+        aktuell: tagesAufrufe,
+        basisMittel: Math.round(basisAufrufeSumme / basisTage),
+        basisTage,
+        betroffeneMandanten: heuteMandanten,
+      }
+      : null,
+    wiederholungen: monatAufrufe > 0
+      ? {
+        gesamtAufrufe: monatAufrufe,
+        wiederholungen: monatWiederholungen,
+        duplikate: monatDuplikate,
+        maxProSchluessel,
+        betroffeneMandanten: eindeutigeMandanten(wiederholungsEreignisse),
+      }
+      : null,
+    modellwahl: monatAufrufe > 0 && monatKostenMikro > 0
+      ? {
+        gesamtKostenMikroEuro: monatKostenMikro,
+        stufe2Und3KostenMikroEuro: monatStufe23KostenMikro,
+        aufrufe: monatAufrufe,
+        betroffeneMandanten: eindeutigeMandanten(stufe23Ereignisse),
+      }
+      : null,
+  };
 }
 
 function kundenRowZuUi(z) {
@@ -701,22 +1060,27 @@ function warnstatusPasst(wert, filter) {
 
 function erzeugeAdapter(standardOpts = {}) {
   const verbrauchSpeicher = {
-    async verbrauchsUebersichtLesen({ store, zeitraum, von, bis, kategorie, jetzt }) {
+    async verbrauchsUebersichtLesen({ store, zeitraum, von, bis, kategorie, jetzt, qaRaum = null, hauptStore = null }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const sp = speicherBauen(store, standardOpts.unterSperre, () => ms);
       const filter = kategorie && kategorie !== "alle" ? { kategorie } : undefined;
-      const auswertung = await sp.zeitraumAuswerten({ von: zr.von, bis: zr.bis, filter });
+      const auswertung = qaRaum ? { summen: null, historischeLuecken: [] } : await sp.zeitraumAuswerten({ von: zr.von, bis: zr.bis, filter });
+      const bindung = qaRaum
+        ? await raumBindungAufloesen({ hauptStore: hauptStore || standardOpts.hauptStore || null, qaRaum })
+        : null;
       const rohEreignisse = await ereignisseFuerMonatLesen(
         store,
         zr.von && zr.bis && zr.von.slice(0, 7) === zr.bis.slice(0, 7) ? zr.von.slice(0, 7) : null,
+        null,
+        bindung,
       );
       const gefiltert = rohEreignisse.filter((ev) => ereignisInZeitraum(ev, zr, kategorie));
       const detail = summenAusEreignissen(gefiltert);
-      const aufrufeGesamt = Math.max(auswertung.summen?.aufrufe || 0, detail.aufrufe);
-      const kostenIstMikro = Math.max(auswertung.summen?.kostenIstMikro || 0, detail.kostenIstMikro);
-      const kostenReserviertMikro = Math.max(auswertung.summen?.kostenReserviertMikro || 0, detail.kostenReserviertMikro);
-      const creditsGesamt = Math.max(auswertung.summen?.creditsVerbraucht || 0, detail.creditsVerbraucht);
+      const aufrufeGesamt = qaRaum ? detail.aufrufe : Math.max(auswertung.summen?.aufrufe || 0, detail.aufrufe);
+      const kostenIstMikro = qaRaum ? detail.kostenIstMikro : Math.max(auswertung.summen?.kostenIstMikro || 0, detail.kostenIstMikro);
+      const kostenReserviertMikro = qaRaum ? detail.kostenReserviertMikro : Math.max(auswertung.summen?.kostenReserviertMikro || 0, detail.kostenReserviertMikro);
+      const creditsGesamt = qaRaum ? detail.creditsVerbraucht : Math.max(auswertung.summen?.creditsVerbraucht || 0, detail.creditsVerbraucht);
 
       return {
         monat: zr.monat,
@@ -741,11 +1105,16 @@ function erzeugeAdapter(standardOpts = {}) {
       };
     },
 
-    async verbrauchsEintraegeFuerMandant({ store, mandantId, zeitraum, von, bis, jetzt }) {
+    async verbrauchsEintraegeFuerMandant({ store, mandantId, zeitraum, von, bis, jetzt, qaRaum = null, hauptStore = null }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const mon = zr.von && zr.bis && zr.von.slice(0, 7) === zr.bis.slice(0, 7) ? zr.von.slice(0, 7) : null;
-      const roh = (await ereignisseFuerMonatLesen(store, mon, mandantId)).filter((ev) => ereignisInZeitraum(ev, zr));
+      const bindung = await raumBindungAufloesen({
+        hauptStore: hauptStore || standardOpts.hauptStore || null,
+        qaRaum,
+        mandantId,
+      });
+      const roh = (await ereignisseFuerMonatLesen(store, mon, mandantId, bindung)).filter((ev) => ereignisInZeitraum(ev, zr));
       const summen = summenAusEreignissen(roh);
       return {
         mandantId,
@@ -768,11 +1137,14 @@ function erzeugeAdapter(standardOpts = {}) {
       };
     },
 
-    async verbrauchsExportLesen({ store, zeitraum, von, bis, kategorie = null, jetzt }) {
+    async verbrauchsExportLesen({ store, zeitraum, von, bis, kategorie = null, jetzt, qaRaum = null, hauptStore = null }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const mon = zr.von && zr.bis && zr.von.slice(0, 7) === zr.bis.slice(0, 7) ? zr.von.slice(0, 7) : null;
-      const roh = (await ereignisseFuerMonatLesen(store, mon)).filter((ev) => ereignisInZeitraum(ev, zr, kategorie));
+      const bindung = qaRaum
+        ? await raumBindungAufloesen({ hauptStore: hauptStore || standardOpts.hauptStore || null, qaRaum })
+        : null;
+      const roh = (await ereignisseFuerMonatLesen(store, mon, null, bindung)).filter((ev) => ereignisInZeitraum(ev, zr, kategorie));
       const zeilen = roh.map((ev) => {
         const tok = istObjekt(ev.tokens) ? ev.tokens : {};
         return {
@@ -809,12 +1181,13 @@ function erzeugeAdapter(standardOpts = {}) {
   };
 
   const kundenZuordnung = {
-    async kundenKostenListe({ store, verbrauch, zeitraum, von = null, bis = null, suche = "", tarif = "", warnstatus = "", sort = "kosten", richtung = "desc", jetzt, hauptStore = null }) {
+    async kundenKostenListe({ store, verbrauch, zeitraum, von = null, bis = null, suche = "", tarif = "", warnstatus = "", sort = "kosten", richtung = "desc", jetzt, hauptStore = null, qaRaum = null }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const { mandanten, rechnungen, zaehlerStand, grosskunden } = await mandantenUndRechnungenLaden({
         kiStore: store,
         hauptStore: hauptStore || standardOpts.hauptStore || null,
+        qaRaum,
       });
 
       const zuordnung = zuordnungErstellen({
@@ -866,8 +1239,8 @@ function erzeugeAdapter(standardOpts = {}) {
         });
       });
 
-      // Auch Ledger-Einträge ohne passenden Mandanten-Stamm transparent ausweisen
-      for (const [mid, extra] of Object.entries(aufrufeJeMandant)) {
+      // Auch Ledger-Einträge ohne passenden Mandanten-Stamm transparent ausweisen (nicht im QA-Raum!)
+      if (!qaRaum) for (const [mid, extra] of Object.entries(aufrufeJeMandant)) {
         if (bekannte.has(mid)) continue;
         kunden.push({
           mandantId: mid,
@@ -937,7 +1310,7 @@ function erzeugeAdapter(standardOpts = {}) {
       };
     },
 
-    async kundenKostenDetail({ store, mandantId, verbrauch, zeitraum, von, bis, jetzt, hauptStore = null }) {
+    async kundenKostenDetail({ store, mandantId, verbrauch, zeitraum, von, bis, jetzt, hauptStore = null, qaRaum = null }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const nachBetriebHash = istObjekt(verbrauch?.nachBetriebHash) ? verbrauch.nachBetriebHash : {};
@@ -965,9 +1338,11 @@ function erzeugeAdapter(standardOpts = {}) {
         zeitraum: zr.monat,
         jetzt: () => ms,
         hauptStore,
+        qaRaum,
       });
       const treffer = liste.kunden.filter((k) => k.mandantId === mandantId || k.betriebHash === mandantId);
       const kunde = treffer.find((k) => (k.aufrufe || 0) > 0) || treffer[0] || null;
+      if (qaRaum && !kunde) return null;
       if (!kunde && (!verbrauch || !verbrauch.aufrufe)) return null;
 
       const taeglich = (verbrauch?.nachTag || []).map((t) => ({
@@ -1026,6 +1401,8 @@ function erzeugeAdapter(standardOpts = {}) {
         erschoepfungEta: kunde?.erschoepfungEta ?? null,
         fehlgeschlageneAufrufe: verbrauch?.fehlgeschlageneAufrufe ?? 0,
         ungeklaerteAufrufe: verbrauch?.ungeklaerteAufrufe ?? 0,
+        nachBetriebHash,
+        letzteNutzung: kunde?.letzteNutzung ?? letzteNutzung ?? null,
       };
     },
   };
@@ -1254,6 +1631,7 @@ function erzeugeAdapter(standardOpts = {}) {
       const zrLabel = vorschau.zeitraumBerlin
         ? `${vorschau.zeitraumBerlin.von || "—"} bis ${vorschau.zeitraumBerlin.bis || "—"}`
         : (zeitraum || berlinMonatAusMs(ms));
+      await speichereGoogleVorschau(store, vorschau, { jetzt: () => ms });
       return {
         ...vorschau,
         zeitraum: zrLabel,
@@ -1266,6 +1644,38 @@ function erzeugeAdapter(standardOpts = {}) {
 
     async googleBillingImportUebernehmen({ store, importId, csv, format = "csv", dateiname = null, zeitraum = null, unterSperre, jetzt }) {
       const ms = jetztMs(jetzt);
+      if (typeof importId !== "string" || !importId.trim()) {
+        const err = new Error("Import-ID aus vorheriger Vorschau ist erforderlich.");
+        err.status = 400;
+        err.code = "KI_KOSTEN_IMPORT_ID_FEHLT";
+        throw err;
+      }
+      const id = importId.trim();
+      const stand = await ladeGoogleImportStand(store, { zeitraum: zeitraum ? zeitraumAufloesen(zeitraum, null, null, ms) : null });
+      const vorab = vorschauGoogleImport(csv, {
+        format: format === "json" ? "json" : (format === "csv" ? "csv" : "auto"),
+        dateiname: dateiname || undefined,
+        bekannteInhaltHashes: stand?.bekannteInhaltHashes || [],
+        bekannteZeilenKeys: stand?.bekannteZeilenKeys || [],
+        bekannteBezugsMap: stand?.bekannteBezugsMap || undefined,
+      });
+      if (!vorab.ok) {
+        const err = new Error(vorab.fehler || "Google-Export konnte nicht geprüft werden.");
+        err.status = 400;
+        err.code = "KI_KOSTEN_IMPORT_UNGUELTIG";
+        throw err;
+      }
+      const bindung = await pruefeGoogleVorschauBindung(store, {
+        importId: id,
+        inhaltSha256: vorab.inhaltSha256,
+        jetzt: () => ms,
+      });
+      if (!bindung.ok) {
+        const err = new Error(bindung.fehler);
+        err.status = bindung.status;
+        err.code = bindung.code;
+        throw err;
+      }
       const erg = await uebernehmeGoogleImport(
         store,
         typeof unterSperre === "function" ? unterSperre : (standardOpts.unterSperre || noOpSperre),
@@ -1273,7 +1683,7 @@ function erzeugeAdapter(standardOpts = {}) {
         {
           format: format === "json" ? "json" : (format === "csv" ? "csv" : "auto"),
           dateiname: dateiname || undefined,
-          erwarteteImportId: importId || undefined,
+          erwarteteImportId: id,
           zeitraum: zeitraum || undefined,
           jetzt: () => ms,
         },
@@ -1412,6 +1822,7 @@ function erzeugeAdapter(standardOpts = {}) {
 
   const budgetUeberwachung = {
     async budgetUeberwachungAuswerten({
+      store = null,
       verbrauch,
       kunden,
       guthaben,
@@ -1419,11 +1830,29 @@ function erzeugeAdapter(standardOpts = {}) {
       googleAbgleich = null,
       wirtschaftlichkeit = null,
       p1Warnung = null,
+      qaRaum = null,
+      hauptStore = null,
       jetzt,
     }) {
       const ms = jetztMs(jetzt);
       const standIso = new Date(ms).toISOString();
       const istMikro = typeof verbrauch?.kostenIstMikro === "number" ? verbrauch.kostenIstMikro : 0;
+      const bindung = qaRaum
+        ? await raumBindungAufloesen({ hauptStore: hauptStore || standardOpts.hauptStore || null, qaRaum })
+        : null;
+      const geladen = await monitoringEreignisseLaden(store, ms, bindung);
+      const kenn = geladen.verfuegbar ? berechneMonitoringKennzahlen(geladen.ereignisse, ms) : null;
+      const tagesVerbrauchtMikro = kenn
+        ? kenn.tagesKostenMikro
+        : (Number.isSafeInteger(verbrauch?.tagesKostenMikro) && verbrauch.tagesKostenMikro >= 0 ? verbrauch.tagesKostenMikro : null);
+      const fenster10MinVerbrauchtMikro = kenn
+        ? kenn.fenster10MinMikro
+        : (Number.isSafeInteger(verbrauch?.fenster10MinMikro) && verbrauch.fenster10MinMikro >= 0 ? verbrauch.fenster10MinMikro : null);
+      const reserveVerbrauchtMikro = kenn
+        ? kenn.reserveVerbrauchtMikro
+        : (Number.isSafeInteger(verbrauch?.entwicklungsReserveVerbrauchtMikro) && verbrauch.entwicklungsReserveVerbrauchtMikro >= 0
+          ? verbrauch.entwicklungsReserveVerbrauchtMikro
+          : null);
       const bs = budgetSchutzAus(budgetStatus);
       const monatsLimitMikro = euroZuMikro(bs.effektivesMonatsBudgetEuro);
       const tagesLimitMikro = euroZuMikro(bs.effektivesTagesBudgetEuro);
@@ -1445,6 +1874,14 @@ function erzeugeAdapter(standardOpts = {}) {
         budgetMikroEuro: euroZuMikro(k.apiBudgetEuro) ?? undefined,
         verbrauchtMikroEuro: euroZuMikro(k.kalkulierteKostenEuro) ?? 0,
       }));
+      const deckungsbeitragKunden = aktiveKunden
+        .map((k) => {
+          const erloes = euroZuMikro(k.preisNettoEuro);
+          const kosten = euroZuMikro(k.kalkulierteKostenEuro);
+          if (erloes === null || kosten === null) return null;
+          return { mandantId: k.mandantId, erloesMikroEuro: erloes, kostenMikroEuro: kosten };
+        })
+        .filter(Boolean);
       const summeGebuchteBudgetsMikroEuro = kundenFuerAnalyse.reduce((s, k) => s + (k.budgetMikroEuro || 0), 0);
       const maxRestRisikoMikroEuro = kundenFuerAnalyse.reduce(
         (s, k) => s + Math.max(0, (k.budgetMikroEuro || 0) - k.verbrauchtMikroEuro),
@@ -1459,13 +1896,13 @@ function erzeugeAdapter(standardOpts = {}) {
           ? { verbrauchtMikroEuro: kunden.gesamt.kostenIstMikro, limitMikroEuro: kunden.gesamt.apiBudgetMikro, quelle: "zuordnung" }
           : null,
         globalesTagesbudget: tagesLimitMikro !== null
-          ? { verbrauchtMikroEuro: null, limitMikroEuro: tagesLimitMikro, quelle: "env" }
+          ? { verbrauchtMikroEuro: tagesVerbrauchtMikro, limitMikroEuro: tagesLimitMikro, quelle: geladen.verfuegbar ? "verbrauch_speicher" : "env" }
           : null,
         globalesMonatsbudget: monatsLimitMikro !== null
           ? { verbrauchtMikroEuro: istMikro, limitMikroEuro: monatsLimitMikro, quelle: "env" }
           : null,
         rollierendes10MinBudget: fensterLimitMikro !== null
-          ? { verbrauchtMikroEuro: null, limitMikroEuro: fensterLimitMikro, quelle: "env" }
+          ? { verbrauchtMikroEuro: fenster10MinVerbrauchtMikro, limitMikroEuro: fensterLimitMikro, quelle: geladen.verfuegbar ? "verbrauch_speicher" : "env" }
           : null,
         googleProjektobergrenze: projektLimitMikro !== null
           ? { verbrauchtMikroEuro: istMikro, limitMikroEuro: projektLimitMikro, quelle: "env" }
@@ -1474,7 +1911,7 @@ function erzeugeAdapter(standardOpts = {}) {
           ? { verfuegbarMikroEuro: guthabenMikro, benoetigtMikroEuro: summeGebuchteBudgetsMikroEuro, bestaetigt: true, quelle: guthaben?.quelle || "snapshot" }
           : null,
         entwicklungsreserve: reserveLimitMikro !== null
-          ? { verbrauchtMikroEuro: 0, limitMikroEuro: reserveLimitMikro, getrenntVonKundenpool: true, quelle: guthaben?.quelle || "snapshot" }
+          ? { verbrauchtMikroEuro: reserveVerbrauchtMikro, limitMikroEuro: reserveLimitMikro, getrenntVonKundenpool: true, quelle: geladen.verfuegbar ? "verbrauch_speicher" : (guthaben?.quelle || "snapshot") }
           : null,
         standIso,
       });
@@ -1491,12 +1928,27 @@ function erzeugeAdapter(standardOpts = {}) {
         jetztMs: ms,
       });
 
+      const prognoseVerbrauchtMikro = kenn ? kenn.monatKostenMikro : istMikro;
       const rohWarnungen = betreiberWarnungenBerechnen({
         jetztMs: ms,
+        kostenTrend: kenn?.kostenTrend ?? null,
+        aufrufeTrend: kenn?.aufrufeTrend ?? null,
+        wiederholungen: kenn?.wiederholungen ?? null,
         fehler: {
           gesamtAufrufe: verbrauch?.aufrufeGesamt ?? 0,
           fehlerAufrufe: verbrauch?.fehlgeschlageneAufrufe ?? 0,
         },
+        modellwahl: kenn?.modellwahl ?? null,
+        prognose: monatsLimitMikro !== null && monatsLimitMikro > 0 && prognoseVerbrauchtMikro > 0
+          ? {
+            verbrauchtMikroEuro: prognoseVerbrauchtMikro,
+            limitMikroEuro: monatsLimitMikro,
+            jetztMs: ms,
+          }
+          : null,
+        deckungsbeitrag: deckungsbeitragKunden.length > 0
+          ? { kunden: deckungsbeitragKunden }
+          : null,
         projektDeckung: {
           summeGebuchteKundenBudgetsMikroEuro: summeGebuchteBudgetsMikroEuro,
           globalesMonatsbudgetMikroEuro: monatsLimitMikro,
@@ -1520,7 +1972,7 @@ function erzeugeAdapter(standardOpts = {}) {
             verfuegbarMikroEuro: guthabenMikro,
             maxRestRisikoMikroEuro,
             entwicklungsReserveMikroEuro: reserveLimitMikro ?? 0,
-            entwicklungsReserveVerbrauchtMikroEuro: 0,
+            entwicklungsReserveVerbrauchtMikroEuro: reserveVerbrauchtMikro ?? 0,
           }
           : { bestaetigt: false },
       });
@@ -1534,7 +1986,7 @@ function erzeugeAdapter(standardOpts = {}) {
         schweregrad: w.stufe,
         tone: w.stufe === "kritisch" ? "danger" : (w.stufe === "warnung" ? "warn" : "info"),
         titel: w.titel || w.code,
-        text: w.beschreibung || w.empfehlung || "",
+        text: mikroeuroTextZuEuro(w.beschreibung || w.empfehlung || ""),
         empfehlung: w.empfehlung || "",
         zeitpunkt: standIso,
       }));
@@ -1543,7 +1995,7 @@ function erzeugeAdapter(standardOpts = {}) {
         : (wirtschaftlichkeit !== null
           ? (wirtschaftlichkeit.p1Warnung || null)
           : p1WarnungAusAnalyse(analysiereWirtschaftlichkeit({})));
-      if (effektiveP1Warnung && !warnungen.some((w) => w.code === "CREDIT_ERREICHBARKEIT_P1")) {
+      if (effektiveP1Warnung && !warnungen.some((w) => w.originalCode === "CREDIT_ERREICHBARKEIT_P1")) {
         warnungen.push({
           id: effektiveP1Warnung.code || "CREDIT_ERREICHBARKEIT_P1",
           code: "CREDIT_ERREICHBARKEIT_P1",

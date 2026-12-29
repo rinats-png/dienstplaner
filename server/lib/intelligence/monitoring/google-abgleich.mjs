@@ -19,8 +19,10 @@ import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 
 export const GOOGLE_ABGLEICH_VERSION = 1;
 export const GOOGLE_IMPORT_PRAEFIX = "ki:kosten:google:import:";
+export const GOOGLE_VORSCHAU_PRAEFIX = "ki:kosten:google:vorschau:";
 export const GOOGLE_INDEX_SCHLUESSEL = "ki:kosten:google:index";
 export const GOOGLE_SPERR_RAUM = "@ki-kosten-google";
+export const GOOGLE_VORSCHAU_TTL_MS = 30 * 60 * 1000;
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_ZEILEN = 25_000;
@@ -1268,6 +1270,78 @@ function indexGueltig(idx) {
   if (!idx.bezugsMap || typeof idx.bezugsMap !== "object" || Array.isArray(idx.bezugsMap)) return false;
   if (!Array.isArray(idx.importe) || idx.importe.length > MAX_INDEX_EINTRAEGE) return false;
   return true;
+}
+
+export async function speichereGoogleVorschau(store, vorschau, { jetzt, ttlMs = GOOGLE_VORSCHAU_TTL_MS } = {}) {
+  if (!store || typeof store.setJSON !== "function") {
+    throw new Error("Google-Import: store.setJSON fehlt für Vorschau-Bindung");
+  }
+  if (!vorschau || vorschau.ok !== true || typeof vorschau.importId !== "string" || !vorschau.importId
+    || typeof vorschau.inhaltSha256 !== "string" || !vorschau.inhaltSha256) {
+    throw new Error("Google-Import: ungültige Vorschau für Bindung");
+  }
+  const ms = jetztMs(jetzt);
+  const erstelltAmMs = Number.isFinite(ms) ? ms : Date.now();
+  const dauerMs = Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : GOOGLE_VORSCHAU_TTL_MS;
+  const eintrag = {
+    v: GOOGLE_ABGLEICH_VERSION,
+    importId: vorschau.importId,
+    inhaltSha256: vorschau.inhaltSha256,
+    erstelltAmMs,
+    ablaeuftAmMs: erstelltAmMs + dauerMs,
+  };
+  await store.setJSON(`${GOOGLE_VORSCHAU_PRAEFIX}${vorschau.importId}`, eintrag);
+  return eintrag;
+}
+
+export async function pruefeGoogleVorschauBindung(store, { importId, inhaltSha256 = null, jetzt } = {}) {
+  if (typeof importId !== "string" || !importId.trim()) {
+    return {
+      ok: false,
+      status: 400,
+      code: "KI_KOSTEN_IMPORT_ID_FEHLT",
+      fehler: "Import-ID aus vorheriger Vorschau ist erforderlich.",
+    };
+  }
+  if (!store || typeof store.get !== "function") {
+    return {
+      ok: false,
+      status: 503,
+      code: "KI_KOSTEN_VORSCHAU_SPEICHER_FEHLT",
+      fehler: "Vorschau-Speicher ist nicht verfügbar.",
+    };
+  }
+  const id = importId.trim();
+  const rec = await store.get(`${GOOGLE_VORSCHAU_PRAEFIX}${id}`, { type: "json" });
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)
+    || rec.importId !== id || typeof rec.inhaltSha256 !== "string"
+    || !Number.isFinite(rec.ablaeuftAmMs)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "KI_KOSTEN_VORSCHAU_FEHLT",
+      fehler: "Keine gültige serverseitig gespeicherte Vorschau für diese Import-ID gefunden.",
+    };
+  }
+  const ms = jetztMs(jetzt);
+  const refMs = Number.isFinite(ms) ? ms : Date.now();
+  if (refMs > rec.ablaeuftAmMs) {
+    return {
+      ok: false,
+      status: 409,
+      code: "KI_KOSTEN_VORSCHAU_ABGELAUFEN",
+      fehler: "Die geprüfte Vorschau ist abgelaufen. Bitte erneut prüfen.",
+    };
+  }
+  if (typeof inhaltSha256 === "string" && inhaltSha256 && rec.inhaltSha256 !== inhaltSha256) {
+    return {
+      ok: false,
+      status: 409,
+      code: "KI_KOSTEN_IMPORT_KONFLIKT",
+      fehler: "Dateiinhalt stimmt nicht mit der serverseitig geprüften Vorschau überein.",
+    };
+  }
+  return { ok: true, eintrag: rec };
 }
 
 /**
