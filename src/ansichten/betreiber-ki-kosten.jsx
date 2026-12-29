@@ -12,6 +12,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { aktivePreisversionId, preisversion } from "../../server/lib/preise.mjs";
 import { H1, Btn, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
+import { CentricIcon } from "../icons/CentricIcon.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { sitzungsKopf } from "../speicher.js";
 import "../crystal15/betreiber-ki-kosten.css";
@@ -1842,7 +1843,7 @@ export function BetreiberKiKostenAnsicht({
                       onChange={onImportDateiWahl}
                     />
                     <label htmlFor="kik-import-datei" className="c15-kik-datei-knopf">
-                      <Icon n="upload" size={14} />
+                      <CentricIcon name="upload" size={14} />
                       <span id="kik-import-datei-knopf-text">Datei auswählen (CSV/JSON)</span>
                     </label>
                     <span id="kik-import-datei-status" className="c15-kik-datei-status" aria-live="polite">
