@@ -494,8 +494,9 @@
   outline-offset: var(--v4-fokus-abstand);
 }
 
+/* Kein Dimming per opacity auf Live-Ladetext (WCAG 2.2 AA: C.dim #625950 * 0.78 auf #f4f0e8 = #827a71, 3.71:1). */
 :root[data-v4-app] [aria-busy="true"][aria-live="polite"] {
-  opacity: 0.78;
+  opacity: 1;
 }
 
 :root[data-v4-app] .menue-punkt:disabled,
