@@ -294,7 +294,6 @@ async function zustellungVermerkt(fall) {
   }
   throw new Error("Zustellung nicht vermerkt");
 }
-const totp = (b32, d = 0) => hotp(base32Dekodieren(b32), schrittZu(Date.now()) + d);
 const tokenAus = (m, pfad) => { const t = new RegExp(`${APP.replace(/[.]/g, "\\.")}${pfad}#token=([A-Za-z0-9_-]+)`).exec(m.text); return t && t[1]; };
 
 beforeAll(async () => {
@@ -362,12 +361,15 @@ describe("Registrierung, Passwort vergessen, Passwort geändert", () => {
 describe("Kontowiederherstellung (Verlustfall, nur lokal eingeschaltet)", () => {
   it("Verlust gemeldet und Faktor ersetzt: Mail an die Kontoadresse, ohne Link, ohne Code", async () => {
     const F = {};
+    const letzterSchritt = {};
     for (const n of ["T1", "L1", "L2"]) {
       const b = await anmelden({ zugangscode: ZUGANG[n], zweifaktorAktion: "beginnen" });
       expect(b.status, b.roh).toBe(200);
-      const f = await anmelden({ zugangscode: ZUGANG[n], zweifaktorAktion: "bestaetigen", zweifaktor: totp(b.geheimnis) });
+      const s = schrittZu(Date.now()); // zeit-ok: Live-TOTP gegen Serveruhr, pro Faktor monoton geführt
+      const f = await anmelden({ zugangscode: ZUGANG[n], zweifaktorAktion: "bestaetigen", zweifaktor: hotp(base32Dekodieren(b.geheimnis), s) });
       expect(f.status, f.roh).toBe(200);
       F[n] = b.geheimnis;
+      letzterSchritt[n] = s;
     }
     await new Promise((r) => setTimeout(r, 20));      // H1: Faktor strikt vor der Eröffnung aktiviert
     const vorher = smtp.nachrichten.length;
@@ -382,9 +384,13 @@ describe("Kontowiederherstellung (Verlustfall, nur lokal eingeschaltet)", () => 
        geschieht nach der Antwort des SMTP-Servers. Darauf warten (Ablage des Kindprozesses), nicht raten. */
     await zustellungVermerkt(fall.fall);
 
-    /* Zwei Freigaben (nächster Zeitschritt: derselbe gilt nie zweimal), dann Einlösen. */
-    const frei = async (n) => anmelden({ zugangscode: ZUGANG[n], zweifaktorAktion: "verlust-freigeben", zweifaktor: totp(F[n], 1),
-      fall: fall.fall, verfahren: "persoenlich", personalnummer: "PN-t1" });
+    /* Zwei Freigaben (nächster unbenutzter Zeitschritt innerhalb ±1), dann Einlösen. */
+    const frei = async (n) => {
+      const s = Math.max(letzterSchritt[n] + 1, schrittZu(Date.now())); // zeit-ok: verhindert Randtakt-Sprung auf +2
+      letzterSchritt[n] = s;
+      return anmelden({ zugangscode: ZUGANG[n], zweifaktorAktion: "verlust-freigeben", zweifaktor: hotp(base32Dekodieren(F[n]), s),
+        fall: fall.fall, verfahren: "persoenlich", personalnummer: "PN-t1" });
+    };
     const a = await frei("L1");
     expect(a.status, a.roh).toBe(200);
     expect(a.traegerBenachrichtigt).toBe(true);

@@ -19,8 +19,6 @@ const LIMIT = 240000;
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 const kopie = (x) => JSON.parse(JSON.stringify(x));
-/* Der Zeitschritt nach dem jetzigen: gilt noch und ist in keiner Kopie der Ablage verbraucht. */
-const totp = (geheimnis, versatz) => hotp(base32Dekodieren(geheimnis), schrittZu(Date.now()) + versatz);
 
 let Z, T, einladung;
 const L = { a: {}, b: {} };
@@ -76,8 +74,9 @@ const einloesen = async (s, R) => (await ruf(s, "/api/einladung/annehmen", { rum
 
 /** Der eigene Zugang des Betreibers — er liegt hier im Raum a. */
 async function betreiber(s) {
+  const naechsterSchritt = Math.max(L.betreiberLetzterSchritt + 1, schrittZu(Date.now())); // zeit-ok: unbenutzt in jeder Kopie der Ablage und innerhalb ±1
   return {
-    anmeldung: await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.betreiber, zweifaktor: totp(L.betreiberGeheimnis, 1) } })
+    anmeldung: await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.betreiber, zweifaktor: hotp(base32Dekodieren(L.betreiberGeheimnis), naechsterSchritt) } })
       .then((r) => (r.status === 200 ? 200 : `${r.status} ${JSON.stringify(r.daten)}`)),
     sitzung: (await ruf(s, `/api/zugaenge-uebersicht?bestand=${L.b.raum}`, { token: L.betreiberToken })).status,
   };
@@ -180,8 +179,12 @@ beforeAll(async () => {
   const g = await Z.bearer(Z.daten, "/api/anmelden", null, { methode: "POST", rumpf: { zugangscode: L.betreiber, zweifaktorAktion: "beginnen" } });
   expect(g.status, JSON.stringify(g.daten)).toBe(200);
   L.betreiberGeheimnis = g.daten.geheimnis;
-  await anmelden({ zugangscode: L.betreiber, zweifaktorAktion: "bestaetigen", zweifaktor: totp(L.betreiberGeheimnis, -1) });
-  L.betreiberToken = (await anmelden({ zugangscode: L.betreiber, zweifaktor: totp(L.betreiberGeheimnis, 0) })).token;
+  if (30_000 - (Date.now() % 30_000) < 3_000) await new Promise((r) => setTimeout(r, 3_200)); // zeit-ok: verhindert -2-Sprung bei 30s-Taktwechsel
+  const startSchritt = schrittZu(Date.now()); // zeit-ok: gemeinsamer Startschritt gegen Serveruhr
+  await anmelden({ zugangscode: L.betreiber, zweifaktorAktion: "bestaetigen", zweifaktor: hotp(base32Dekodieren(L.betreiberGeheimnis), startSchritt - 1) });
+  const loginSchritt = Math.max(startSchritt, schrittZu(Date.now())); // zeit-ok: unbenutzt und innerhalb ±1
+  L.betreiberLetzterSchritt = loginSchritt;
+  L.betreiberToken = (await anmelden({ zugangscode: L.betreiber, zweifaktor: hotp(base32Dekodieren(L.betreiberGeheimnis), loginSchritt) })).token;
 
   await S.widerrufbuchStart(Z.laden());
   await KB.kontobuchStart(Z.laden());

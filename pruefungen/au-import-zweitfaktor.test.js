@@ -52,10 +52,12 @@ const anmelden = async (code, extra = {}) => {
 async function mitFaktor(code) {
   const b1 = await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: code, zweifaktorAktion: "beginnen" } });
   expect(b1.geheimnis, b1.roh).toBeTruthy();
-  const code1 = (d) => ZF.hotp(ZF.base32Dekodieren(b1.geheimnis), ZF.schrittZu(Date.now()) + d);
-  const b2 = await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: code, zweifaktorAktion: "bestaetigen", zweifaktor: code1(0) } });
+  const geheim = ZF.base32Dekodieren(b1.geheimnis);
+  const startSchritt = ZF.schrittZu(Date.now()); // zeit-ok: Live-TOTP gegen Serveruhr, einheitlicher Startschritt
+  const b2 = await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: code, zweifaktorAktion: "bestaetigen", zweifaktor: ZF.hotp(geheim, startSchritt) } });
   expect(b2.status, b2.roh).toBe(200);
-  return anmelden(code, { zweifaktor: code1(1) });
+  const naechsterSchritt = Math.max(startSchritt + 1, ZF.schrittZu(Date.now())); // zeit-ok: strikt unbenutzt und innerhalb des ±1-Fensters
+  return anmelden(code, { zweifaktor: ZF.hotp(geheim, naechsterSchritt) });
 }
 const aendern = async (personId, rolle) => {
   const g = await B.bestandLesen(laden(), RAUM);

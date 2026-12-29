@@ -186,9 +186,10 @@ describe("Zugang: Sperre, Faktorvermerk und Bindung der Erstanmeldung gleichzeit
     syncBuiltinESMExports();
     try {
       const geheimnis = base32Dekodieren(b.geheimnis);
+      const bestaetigSchritt = schrittZu(Date.now()); // zeit-ok: gemeinsamer Startschritt gegen die Serveruhr (zweifaktor.mjs, Fenster ±1 Schritt)
       const bestaetigt = anfrage("/api/anmelden", { rumpf: { zugangscode: code, zweifaktorAktion: "bestaetigen",
         // zeit-ok: der Einmalcode (TOTP) muss zum Zeitschritt der Uhr passen, gegen die der Server ihn prüft (zweifaktor.mjs, Fenster ±1 Schritt); ein fester Zeitpunkt wäre dort abgelaufen
-        zweifaktor: hotp(geheimnis, schrittZu(Date.now())) } });
+        zweifaktor: hotp(geheimnis, bestaetigSchritt) } });
       await Promise.race([ankunft, bestaetigt.then((x) => { throw new Error(`Faktorvermerk nicht erreicht: ${x.status} ${x.fehler}`); })]);
       const offen0 = R.sperrZustand().offen;
       /* In der Pause: die Erstanmeldung bindet, der Betreiber zieht den Code zurück (echter Handler). */
@@ -222,8 +223,9 @@ describe("Zugang: Sperre, Faktorvermerk und Bindung der Erstanmeldung gleichzeit
         expect(k.person ?? null).toBeNull();
       }
       /* Der zurückgezogene Code meldet sich nicht wieder an — auch nicht mit gültigem zweitem Faktor. */
-      // zeit-ok: wie oben — ein gültiger Einmalcode zur Uhr des Servers (nächster Schritt); erwartet wird die Absage wegen der Sperre
-      const a = await anfrage("/api/anmelden", { rumpf: { zugangscode: code, zweifaktor: hotp(geheimnis, schrittZu(Date.now()) + 1) } });
+      // zeit-ok: wie oben — ein gültiger, noch nicht verbrauchter Einmalcode zur Uhr des Servers; erwartet wird die Absage wegen der Sperre
+      const naechsterSchritt = Math.max(bestaetigSchritt + 1, schrittZu(Date.now()));
+      const a = await anfrage("/api/anmelden", { rumpf: { zugangscode: code, zweifaktor: hotp(geheimnis, naechsterSchritt) } });
       expect(a.status).toBe(403);
       expect(a.token).toBeUndefined();
     } finally {
