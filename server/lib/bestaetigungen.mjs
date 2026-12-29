@@ -58,10 +58,15 @@ export function w5SperrKlassifikation() {
  * des Clients: Ein Freitext wie „Frau X ist schwanger" ginge sonst ins
  * Protokoll und von dort an den Betriebsrat. Angezeigt wird der Text von
  * hier. `sperrt` ist die eine Stelle für die Fachentscheidung „warnen oder
- * sperren" (Oberfläche: SPERR_REGELN in src/warnstufen.js liest hier). Bis
- * zur Entscheidung des Nutzers gilt die strenge Variante des Integrations-
- * stands (Kette B). Ein sperrender Befund lässt sich nicht bestätigen — der
- * Server weist eine solche Bestätigung ab.
+ * sperren" (Oberfläche: SPERR_REGELN in src/warnstufen.js liest hier;
+ * Übersicht über `w5SperrKlassifikation()`). Unter `BE-10B Variante A`
+ * bleiben die 9 gesetzlichen/Schutz-Befundarten (`bestand`, `schutz`,
+ * `keineNacht`, `keinAlleindienst`, `maxDiensteWoche`,
+ * `qualifikationGesetzlich`, `bewachungNachweis`, `kompetenz`,
+ * `ruhezeitGesetz`) sowie unbekannte Kennungen fail-closed gesperrt
+ * (`sperrt: true`); betriebliche/planerische Regeln warnen mit Bestätigung.
+ * Ein sperrender Befund lässt sich nicht bestätigen — der Server weist eine
+ * solche Bestätigung ab.
  * `schutz` markiert, was der Betriebsrat nur neutral sieht. `stufe` ist die
  * Stufe des Befunds — der Server übernimmt sie von hier, nicht vom Client
  * (Nachprüfung N3).
