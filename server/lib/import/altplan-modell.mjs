@@ -155,6 +155,8 @@ const GESUNDHEIT_UND_ABW_WORT = new Set([
   "reha", "chemo", "hiv", "aids", "dement",
   "grippe", "migraene", "diabetes", "krebs", "urlaub", "sonderurlaub", "bildungsurlaub",
   "abwesend", "abwesenheit", "kindkrank",
+  "fieber", "erkaeltet", "erkaeltung", "quarantaene", "therapie", "schmerz", "schmerzen", "krnk",
+  "betriebsrat", "personalrat", "mitarbeitervertretung", "schwerbehindertenvertretung", "gewerkschaft", "mav", "sbv",
 ]);
 const GESUNDHEIT_UND_ABW_STAMM = [
   "krankmeld", "krankgeschrieb", "krankgemeld", "krankheit", "arbeitsunfaehig", "erkrank",
@@ -167,6 +169,8 @@ const GESUNDHEIT_UND_ABW_STAMM = [
   "demenz", "onkolog", "psychiatr", "psychotherap", "medikament", "tumor", "fehlgeburt",
   "grippe", "migraen", "diabet", "infekt", "psych", "covid", "corona",
   "sonderurlaub", "bildungsurlaub", "abwesenheit",
+  "fieber", "erkaelt", "quarant", "therap", "schmerz", "krnk",
+  "betriebsrat", "personalrat", "mitarbeitervertretung", "schwerbehindertenvertretung", "gewerkschaft",
 ];
 
 function normalisiereFuerAbwesenheit(text) {
@@ -282,12 +286,20 @@ export function erstelleZellEintrag(roh) {
   if (!istObjekt(roh) || hatVerbotenenSchluessel(roh)) {
     throw new TypeError("Eintrag muss ein gültiges Objekt ohne Prototyp-Schlüssel sein.");
   }
-  const zustand = sauberText(roh.zustand, 32).toLowerCase();
-  if (!ZUSTAND_MENGE.has(zustand)) {
-    throw new TypeError(`Ungültiger Zellzustand: ${zustand || "(leer)"}.`);
+  const zustandRoh = sauberText(roh.zustand, 32).toLowerCase();
+  if (!ZUSTAND_MENGE.has(zustandRoh)) {
+    throw new TypeError(`Ungültiger Zellzustand: ${zustandRoh || "(leer)"}.`);
   }
-  const istAbwesenheit = zustand === "abwesenheit";
-  const quelle = erstelleQuelle(roh.quelle, { abwesenheit: istAbwesenheit });
+  const rohOriginal = istObjekt(roh.quelle) ? roh.quelle.originalText : undefined;
+  const hatAbwesenheitText = (typeof roh.anzeigeText === "string" && istAbwesenheitsHinweis(roh.anzeigeText))
+    || (typeof roh.kuerzel === "string" && istAbwesenheitsHinweis(roh.kuerzel))
+    || (typeof rohOriginal === "string" && istAbwesenheitsHinweis(rohOriginal));
+  const istAbwesenheit = zustandRoh === "abwesenheit" || hatAbwesenheitText;
+  const zustand = istAbwesenheit ? "abwesenheit" : zustandRoh;
+  const quelleEingabe = istAbwesenheit && zustandRoh !== "abwesenheit" && istObjekt(roh.quelle)
+    ? { ...roh.quelle, zuordnungsgrund: "abwesenheit_neutralisiert" }
+    : roh.quelle;
+  const quelle = erstelleQuelle(quelleEingabe, { abwesenheit: istAbwesenheit });
 
   const personId = sauberText(roh.personId, 120) || undefined;
   const datum = sauberText(roh.datum, 32) || undefined;
@@ -467,6 +479,13 @@ function eintragQuellSignatur(e) {
   ]);
 }
 
+function kanonischJson(wert) {
+  if (wert === null || typeof wert !== "object") return JSON.stringify(wert);
+  if (Array.isArray(wert)) return `[${wert.map(kanonischJson).join(",")}]`;
+  const keys = Object.keys(wert).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${kanonischJson(wert[k])}`).join(",")}}`;
+}
+
 /**
  * Führt mehrere Teilergebnisse verlustfrei zusammen:
  * - Summiert `verarbeitet` und `gesamt`, OR-verknüpft Abbruchflags.
@@ -486,20 +505,36 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
   const hinweise = [];
   const gesehenHinweise = new Set();
   const blaetter = [];
+  const gesehenBlaetter = new Set();
   let verarbeitet = 0;
   let gesamt = 0;
   let abgeschnitten = false;
   let kiZeitfensterAbgeschnitten = false;
   let ok = ergebnisse.length > 0;
+  let teileKomplett = ergebnisse.length > 0;
 
   for (const teil of ergebnisse) {
     if (!istObjekt(teil)) {
       ok = false;
+      teileKomplett = false;
       continue;
     }
-    if (teil.ok === false) ok = false;
+    if (teil.ok !== undefined && teil.ok !== true) {
+      ok = false;
+      teileKomplett = false;
+    }
     if (Array.isArray(teil.blaetter)) {
-      for (const b of teil.blaetter) blaetter.push(b);
+      for (const b of teil.blaetter) {
+        if (!istObjekt(b) || hatVerbotenenSchluessel(b)) {
+          ok = false;
+          teileKomplett = false;
+          continue;
+        }
+        const sig = kanonischJson(b);
+        if (gesehenBlaetter.has(sig)) continue;
+        gesehenBlaetter.add(sig);
+        blaetter.push(b);
+      }
     }
     if (Array.isArray(teil.eintraege)) {
       for (const roh of teil.eintraege) {
@@ -533,9 +568,12 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
       gesamt += v.gesamt;
       abgeschnitten = abgeschnitten || v.abgeschnitten;
       kiZeitfensterAbgeschnitten = kiZeitfensterAbgeschnitten || v.kiZeitfensterAbgeschnitten;
+      teileKomplett = teileKomplett && v.komplett;
     } else if (Array.isArray(teil.eintraege)) {
       verarbeitet += teil.eintraege.length;
       gesamt += teil.eintraege.length;
+    } else {
+      teileKomplett = false;
     }
   }
 
@@ -549,6 +587,7 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
     vollstaendigkeit: erstelleVollstaendigkeit({
       verarbeitet,
       gesamt,
+      komplett: teileKomplett,
       abgeschnitten,
       kiZeitfensterAbgeschnitten,
     }),

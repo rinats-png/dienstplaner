@@ -520,6 +520,21 @@ describe("W15 Kern-Wiring: F1, F2, F3, F4, F5, F6, F7A, F8", () => {
     const ergEcht = await kiVorschlagEinholen({ port: portEcht, spalten: a.spalten, zeilen, sperrliste, zuordnung: a.zuordnung });
     expect(open.fetchFn).toHaveBeenCalledTimes(1);
     expect(ergEcht).toMatchObject({ ok: false, code: "KI_PRUEFER" });
+
+    /* Unmaskiertes Caller-Paket wird fail-closed mit KI_LECK vor dem Dispatcher abgewiesen */
+    const spyDispatcher = { status: () => ({ bereit: true }), ausfuehren: vi.fn() };
+    const portLeck = erzeugeGeminiImportPort({ dispatcher: spyDispatcher, sitzung: SITZUNG_LT, zeitraum: { von: HEUTE, bis: HEUTE } });
+    const ergLeck = await portLeck.vorschlagen({
+      spalten: a.spalten, zeilen, sperrliste,
+      maskiertesPaket: JSON.stringify({ note: "krank (Grippe)" }),
+    });
+    expect(ergLeck).toMatchObject({ ok: false, code: "KI_LECK" });
+    const ergBadJson = await portLeck.vorschlagen({
+      spalten: a.spalten, zeilen, sperrliste,
+      maskiertesPaket: "{nicht-json",
+    });
+    expect(ergBadJson).toMatchObject({ ok: false, code: "KI_LECK" });
+    expect(spyDispatcher.ausfuehren).not.toHaveBeenCalled();
   });
 });
 

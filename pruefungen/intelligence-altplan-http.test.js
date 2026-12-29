@@ -498,6 +498,17 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
       const rKorrupt = await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=cap", { methode: "GET", token: T.lt2 });
       expect(rKorrupt.http).toBe(503);
       expect(rKorrupt.code).toBe("SPEICHER_KORRUPT");
+
+      // Support-Sitzung (auch mit Rolle leitung) → strikt 403
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const { token: tSupport } = await sitzungAnlegen({ bestand: "alt", name: "Support", rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m-a", support: true }, 2 * 3600 * 1000);
+      const rSupGet = await anfrage(handlerA, "/api/altplan/zuordnungen?standortId=s1&vorlageId=v1", { methode: "GET", token: tSupport });
+      expect(rSupGet.http).toBe(403);
+      const rSupPost = await anfrage(handlerA, "/api/altplan/zuordnungen", {
+        token: tSupport,
+        rumpf: { standortId: "s1", vorlageId: "v1", typ: "kuerzel", rohCode: "SUP", ziel: { rolle: "dienstfrei" } },
+      });
+      expect(rSupPost.http).toBe(403);
     } finally {
       schutz.GRENZEN.altplanzuordnungen = zGrenze;
       delete process.env.CENTRIC_ALTPLAN_VORSCHAU;

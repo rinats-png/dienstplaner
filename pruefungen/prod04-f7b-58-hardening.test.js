@@ -448,6 +448,61 @@ describe("PROD-04 (1): strukturpruefung.mjs Parität (PDF-Lexer, Aktivinhalte, P
     expect(res.daten.code).toBe("UPLOAD_GROESSE");
     expect(speicher.schluessel("f7b:")).toEqual([]);
   });
+
+  it("blockiert XLSX-XXE-Bypass über Großbuchstaben (.XML/.RELS), DTD/PI, XLM-Makroblätter, Steuerzeichen & Case-Dubletten", () => {
+    const xxeSheetUpper = baueZipMitManipulation([
+      ["[Content_Types].xml", BASIS_CT],
+      ["xl/workbook.xml", BASIS_WB],
+      ["xl/worksheets/sheet1.XML", '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><worksheet/>'],
+    ]);
+    expect(pruefeLokaleDokumentSicherheit({ mime: MIME_XLSX, bytes: xxeSheetUpper }))
+      .toMatchObject({ ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] });
+
+    const xxeRelsUpper = baueZipMitManipulation([
+      ["[Content_Types].xml", BASIS_CT],
+      ["xl/workbook.xml", BASIS_WB],
+      ["xl/_rels/workbook.xml.RELS", '<?xml-stylesheet type="text/xsl" href="x.xsl"?><Relationships/>'],
+    ]);
+    expect(pruefeLokaleDokumentSicherheit({ mime: MIME_XLSX, bytes: xxeRelsUpper }))
+      .toMatchObject({ ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] });
+
+    const xxeAttlist = baueZipMitManipulation([
+      ["[Content_Types].xml", BASIS_CT],
+      ["xl/workbook.xml", BASIS_WB],
+      ["xl/worksheets/sheet1.xml", '<!ATTLIST worksheet x CDATA "1"><worksheet/>'],
+    ]);
+    expect(pruefeLokaleDokumentSicherheit({ mime: MIME_XLSX, bytes: xxeAttlist }))
+      .toMatchObject({ ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] });
+
+    const xlmMacroPfad = baueZipMitManipulation([
+      ["[Content_Types].xml", BASIS_CT],
+      ["xl/workbook.xml", BASIS_WB],
+      ["xl/macrosheets/sheet1.xml", "<xm:macrosheet/>"],
+    ]);
+    expect(pruefeLokaleDokumentSicherheit({ mime: MIME_XLSX, bytes: xlmMacroPfad }))
+      .toMatchObject({ ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_MAKRO_ODER_OBJEKT"] });
+
+    const xlmMacroTyp = baueZipMitManipulation([
+      ["[Content_Types].xml", '<Types><Override PartName="/xl/m.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/></Types>'],
+      ["xl/workbook.xml", BASIS_WB],
+    ]);
+    expect(pruefeLokaleDokumentSicherheit({ mime: MIME_XLSX, bytes: xlmMacroTyp }))
+      .toMatchObject({ ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_MAKRO_TYP"] });
+
+    const caseDup = baueZipMitManipulation([
+      ["[Content_Types].xml", BASIS_CT],
+      ["xl/workbook.xml", BASIS_WB],
+      ["xl/WORKBOOK.XML", BASIS_WB],
+    ]);
+    expect(leseZipArchivBegrenzt(caseDup)).toMatchObject({ ok: false, grund: "XLSX_DOPPELTER_EINTRAG" });
+
+    const ctrlPfad = baueZipMitManipulation([
+      ["[Content_Types].xml", BASIS_CT],
+      ["xl/workbook.xml", BASIS_WB],
+      ["xl/sheet\n1.xml", "<worksheet/>"],
+    ]);
+    expect(leseZipArchivBegrenzt(ctrlPfad)).toMatchObject({ ok: false, grund: "XLSX_PFAD_UNGUELTIG" });
+  });
 });
 
 describe("PROD-04 (2): Quarantäne-Hygiene bei 503, EICAR & RBAC (BR/SV/MA/Kunde/Betreiber/Demo)", () => {

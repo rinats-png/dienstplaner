@@ -70,9 +70,9 @@ const ZIP_EOCD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 
 const SKRIPT_POLYGLOT_MUSTER = /<\s*(?:svg|script|iframe|foreignobject)\b|<\s*!doctype\s+html\b|<\s*html[\s>/]|<\s*(?:object|embed)\s|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\/|<\s*(?:img|body|math|animate|set)\b[^>\n]{0,200}\bon[a-z]+\s*=/i;
 const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|(?:^|[;,\t])"?[=+\-@](?:cmd|powershell|mshta)\s*\|/im;
-const XLSX_MAKRO_PFAD_MUSTER = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|activex\/|embeddings\/|externallinks\/|oleobject)/i;
-const XLSX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
-const XLSX_MAKRO_TYP_MUSTER = /macroenabled|vbaproject|activex|oleobject/i;
+const XLSX_MAKRO_PFAD_MUSTER = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|activex\/|embeddings\/|externallinks\/|macrosheets\/|dialogsheets\/|oleobject)/i;
+const XLSX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY|ATTLIST|ELEMENT|NOTATION)\b|<\?(?!xml(?:\s|\?>))/i;
+const XLSX_MAKRO_TYP_MUSTER = /macroenabled|macrosheet|dialogsheet|vbaproject|activex|oleobject/i;
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const nameAufloesen = (s) => s.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
@@ -240,6 +240,7 @@ export function leseZipArchivBegrenzt(buf) {
   let pos = cdOffset;
   let summeEntpackt = 0;
   const eintraege = new Map();
+  const geseheneNamenLow = new Set();
   const namen = [];
 
   for (let i = 0; i < anzahlCd; i += 1) {
@@ -270,12 +271,15 @@ export function leseZipArchivBegrenzt(buf) {
     } catch {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_PFAD_UNGUELTIG" };
     }
-    if (name.includes("..") || name.startsWith("/") || name.includes("\\") || name.includes("\0")) {
+    // eslint-disable-next-line no-control-regex
+    if (name.includes("..") || name.startsWith("/") || name.includes("\\") || /[\x00-\x1f\x7f]/.test(name)) {
       return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_PFAD_UNGUELTIG" };
     }
-    if (eintraege.has(name)) {
+    const nameLow = name.toLowerCase();
+    if (eintraege.has(name) || geseheneNamenLow.has(nameLow)) {
       return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_DOPPELTER_EINTRAG" };
     }
+    geseheneNamenLow.add(nameLow);
     if (unkomprimiert === 0xffffffff || komprimiert === 0xffffffff || lokalOffset === 0xffffffff) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_ZIP64_NICHT_UNTERSTUETZT" };
     }
@@ -427,7 +431,8 @@ function pruefeXlsxBytes(buf, maxBytes) {
       return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
     }
     for (const name of archiv.namen) {
-      if (!name.endsWith(".xml") && !name.endsWith(".rels")) continue;
+      const nameLow = name.toLowerCase();
+      if (!nameLow.endsWith(".xml") && !nameLow.endsWith(".rels")) continue;
       if (name === "[Content_Types].xml" || name === "xl/workbook.xml") continue;
       const inhalt = leseXml(name);
       if (XLSX_XXE_MUSTER.test(inhalt)) {

@@ -129,14 +129,25 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
     ...(Number.isInteger(z.spalte) && z.spalte > 0 ? { spalte: z.spalte } : {}),
   });
   const machEintrag = (z, gruppe, statusText, { istAbwesenheit = false, istUebersprungen = false } = {}) => {
+    const entryId = `${gruppe}-${z.nr}`;
     const quelle = quelleVon(z);
     const maskiert = altplanMaskierterAusschnitt(tabelle, quelle, { istAbwesenheit, istUebersprungen });
     const unbekanntIdx = unbekanntMap.get(z.nr);
+    // Sammelauflösung ausschließlich bei eindeutigem serverseitigem Gruppen-Index (`kuerzelUnbekannt[].index`).
+    // Unterschiedliche mehrdeutige Kürzel oder Uhrzeitabweichungen werden niemals pauschal zusammengefasst.
     const sammelSchluessel = !istAbwesenheit && !istUebersprungen && unbekanntIdx !== undefined
       ? `kuerzel-unbekannt-${unbekanntIdx}`
       : undefined;
     const sammelLabel = sammelSchluessel ? `unbekanntes Schichtkürzel Nr. ${unbekanntIdx}` : undefined;
-    const vormerkung = sammelSchluessel && sammelZuordnung && sammelZuordnung[sammelSchluessel];
+    const rohVormerkung = sammelSchluessel && sammelZuordnung && typeof sammelZuordnung === "object" && !Array.isArray(sammelZuordnung)
+      ? sammelZuordnung[sammelSchluessel]
+      : null;
+    const vormerkungZiel = typeof rohVormerkung === "string"
+      ? rohVormerkung
+      : (rohVormerkung && typeof rohVormerkung === "object" && typeof rohVormerkung.zielId === "string"
+        && (!Array.isArray(rohVormerkung.eintraegeIds) || rohVormerkung.eintraegeIds.includes(entryId))
+        ? rohVormerkung.zielId
+        : null);
     const erkannterBasis = istAbwesenheit
       ? "Abwesenheit (Art nicht übernommen)"
       : z.diff
@@ -144,12 +155,12 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
           ? `Altplan: ${name.dienst(z.diff.vorschlag)}`
           : `Heute: ${name.dienst(z.diff.heute)} / Altplan: ${name.dienst(z.diff.vorschlag)}`)
         : "nicht erkannt";
-    const erkannterWert = vormerkung
-      ? `${erkannterBasis} (Vormerkung: ${korrekturLabelVon(vormerkung, optionen)})`
+    const erkannterWert = vormerkungZiel
+      ? `${erkannterBasis} (Vormerkung: ${korrekturLabelVon(vormerkungZiel, optionen)})`
       : erkannterBasis;
     const grund = [z.diff ? STAND[z.diff.status] : null, ...(z.gruende || [])].filter(Boolean).join("; ") || "–";
     return {
-      id: `${gruppe}-${z.nr}`,
+      id: entryId,
       zeile: z.zeile,
       spalte: z.spalte || null,
       bereichId: quelle.blatt || quelle.bereich || (quelle.seite ? `seite-${quelle.seite}` : "tabelle"),
@@ -178,6 +189,7 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
 
   const uebersprungen = (antwort.uebersprungen || []).map((u, idx) => ({
     id: `ub-${u.zeile}-${idx}`,
+    bereichId: u.blatt || u.bereich || (u.seite ? `seite-${u.seite}` : "tabelle"),
     quelleLabel: altplanQuelleFormatieren({
       ...(typeof u.blatt === "string" && u.blatt ? { blatt: u.blatt } : {}),
       ...(Number.isInteger(u.seite) && u.seite > 0 ? { seite: u.seite } : {}),
@@ -234,7 +246,7 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
   };
 }
 
-function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektur, onSprungZurQuelle }) {
+function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektur, onSammelZuruecksetzen, onSprungZurQuelle, sprungHinweis }) {
   if (antwort.status !== "ok") return <p role="alert">{NICHT_ERKANNT[antwort.grund] || "Der Altplan wurde nicht erkannt."}</p>;
   const v = antwort.vorschau, g = altplanGruppen(antwort, tabelle), name = namen(mandant);
   const korrekturOptionen = [
@@ -260,8 +272,12 @@ function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektu
         vollstaendigkeit={daten.vollstaendigkeit}
         zusammenfassung={daten.zusammenfassung}
         korrekturOptionen={korrekturOptionen}
+        sammelZuordnung={sammelZuordnung}
         onSprungZurQuelle={onSprungZurQuelle}
         onSammelkorrektur={onSammelkorrektur}
+        onSammelZuruecksetzen={onSammelZuruecksetzen}
+        aktionswahlAnzeigen
+        statusHinweis={sprungHinweis}
       />
       {v.konflikte.length > 0 && (
         <details>
@@ -305,6 +321,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
   const [laeuft, setLaeuft] = useState(false);
   const [abgelaufen, setAbgelaufen] = useState(false);
   const [sammelZuordnung, setSammelZuordnung] = useState({});
+  const [sprungHinweis, setSprungHinweis] = useState("");
   const [merkenAktiv, setMerkenAktiv] = useState(false);
   const [standortId, setStandortId] = useState("standard");
   const [vorlageId, setVorlageId] = useState("altplan");
@@ -312,7 +329,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
   const [merkeCode, setMerkeCode] = useState("");
   const [merkeZiel, setMerkeZiel] = useState("");
   const [merkeHinweis, setMerkeHinweis] = useState(null);
-  const verwerfen = () => { setStand(null); setFehler(null); setSammelZuordnung({}); };
+  const verwerfen = () => { setStand(null); setFehler(null); setSammelZuordnung({}); setSprungHinweis(""); };
 
   useEffect(() => {
     if (letzterSchluesselRef.current !== zugangsSchluessel) {
@@ -376,11 +393,29 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
     for (let i = 0; i < idx; i++) startPos += zeilen[i].length + 1;
     const endPos = startPos + (zeilen[idx] ? zeilen[idx].length : 0);
     if (typeof el.setSelectionRange === "function") el.setSelectionRange(startPos, endPos);
+    setSprungHinweis(`Quelle im Eingabetext ausgewählt: Zeile ${eintrag.zeile}`);
   };
 
-  const aufSammelkorrektur = ({ schluessel, zielId }) => {
+  const aufSammelkorrektur = ({ schluessel, zielId, eintraegeIds, bereich }) => {
     if (!schluessel || !zielId) return;
-    setSammelZuordnung((alt) => ({ ...alt, [schluessel]: String(zielId) }));
+    const ids = Array.isArray(eintraegeIds) ? eintraegeIds.map((x) => String(x)).filter(Boolean) : [];
+    setSammelZuordnung((alt) => ({
+      ...alt,
+      [schluessel]: {
+        zielId: String(zielId),
+        eintraegeIds: ids,
+        ...(typeof bereich === "string" && bereich ? { bereich } : {}),
+      },
+    }));
+  };
+
+  const aufSammelZuruecksetzen = (schluessel) => {
+    if (!schluessel) return;
+    setSammelZuordnung((alt) => {
+      const neu = { ...alt };
+      delete neu[schluessel];
+      return neu;
+    });
   };
 
   if (abgelaufen) {
@@ -547,7 +582,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
         )}
       </details>
       {laeuft && <p role="status">Wird geprüft …</p>}
-      {stand && <Ergebnis antwort={stand.antwort} tabelle={stand.tabelle} mandant={mandant} sammelZuordnung={sammelZuordnung} onSammelkorrektur={aufSammelkorrektur} onSprungZurQuelle={springeZurQuelle} />}
+      {stand && <Ergebnis antwort={stand.antwort} tabelle={stand.tabelle} mandant={mandant} sammelZuordnung={sammelZuordnung} onSammelkorrektur={aufSammelkorrektur} onSammelZuruecksetzen={aufSammelZuruecksetzen} onSprungZurQuelle={springeZurQuelle} sprungHinweis={sprungHinweis} />}
       {fehler && <p role="alert">{fehler}</p>}
     </Card>);
 }

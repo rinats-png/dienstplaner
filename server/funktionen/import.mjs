@@ -264,10 +264,10 @@ async function behandeln(req, anteil) {
     if (aktion !== null && (typeof aktion !== "string" || !AKTIONEN_IMPORT.includes(aktion)))
       return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Unbekannte Aktion.");
     const planRevision = rumpf.planRevision === undefined || rumpf.planRevision === null ? null : rumpf.planRevision;
-    if (planRevision !== null && (typeof planRevision !== "string" || !planRevision))
+    if (planRevision !== null && (typeof planRevision !== "string" || !planRevision.trim()))
       return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Ungültige Planrevision.");
     if (planRevision !== null && (schritt === "vorschau" || schritt === "uebernahme")
-      && String(planRevision) !== String(gelesen && gelesen.stand)) {
+      && (!gelesen || gelesen.stand === null || gelesen.stand === undefined || String(planRevision) !== String(gelesen.stand))) {
       return fehlerAntwort(409, "VORSCHAU_VERALTET", "Der Planstand hat sich seit dem letzten Lesen geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
     }
     const v = vorgangHolen(rumpf.vorgang, besitz);
@@ -427,7 +427,7 @@ async function behandeln(req, anteil) {
               hinweise: pr.hinweise, modelle: p.anzeige.modelle, zuordnungen: p.anzeige.zuordnungen } },
           analyseKlassen,
           ...(optimierung ? { optimierung } : {}),
-          zaehler: p.zaehler, bereit: p.bereit, ...(p.bereit ? { bestaetigung: p.hash } : {}) });
+          zaehler: p.zaehler, bereit: p.bereit, bestaetigung: p.hash });
       }
       const a = analysieren({ mandant: eigener, zeilen: v.zeilen, zuordnung: v.zuordnung, heute });
       if (!a.ok) return fehlerAntwort(422, a.code, a.nachricht);

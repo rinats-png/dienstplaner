@@ -104,7 +104,7 @@ export function erzeugeAltplanZuordnungenHandler(o = {}) {
       const tor = await sitzungsRaumTor(st, s);
       if (tor) return tor;
       if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true
-        || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true
+        || s.support === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true
         || (typeof s.person !== "string" && typeof s.person !== "number")) {
         return antwort({ fehler: "Keine Berechtigung." }, 403);
       }

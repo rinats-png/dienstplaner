@@ -187,8 +187,270 @@ const NICHT_LESBAR_MARKER = new Set(["?", "??", "???", "n/l", "[unleserlich]", "
 const MAX_QUELLREFERENZEN = 2000;
 const MAX_QUELLREFERENZEN_VORSCHAU = 200;
 const MAX_SCHWACHE_REGIONEN = 50;
+const MAX_VERWECHSLUNGEN = 50;
 const PSM_RETRY_SCHWELLE_DEFAULT = 65;
 const NICHT_LESBAR_KONF_SCHWELLE = 35;
+
+const VERWECHSLUNG_ZU_ZIFFER = Object.freeze({ O: "0", o: "0", I: "1", i: "1", S: "5", s: "5" });
+const VERWECHSLUNG_PAAR = Object.freeze({
+  O: "O/0", o: "O/0", "0": "O/0",
+  I: "I/1", i: "I/1", "1": "I/1",
+  S: "S/5", s: "S/5", "5": "S/5",
+});
+const UHRZEIT_TOKEN_MUSTER = /\b([0-9OISois]{1,2}):([0-9OISois]{2})\b/g;
+const PNR_KERN_MUSTER = /^((?:[A-Za-z]{1,6}[-_./\s]+)?)([0-9OISois]{2,})$/;
+const KURZCODE_MUSTER = /^[0-9A-Za-z]{1,6}$/;
+
+function verwechslungsSkelett(wert) {
+  return normText(wert).replace(/o/g, "0").replace(/i/g, "1").replace(/s/g, "5");
+}
+
+function ersetzeLookalikesDurchZiffern(text) {
+  return String(text ?? "").replace(/[OISois]/g, (c) => VERWECHSLUNG_ZU_ZIFFER[c] ?? c);
+}
+
+function ermittlePaareAusDifferenz(a, b) {
+  const sA = String(a ?? "").normalize("NFC");
+  const sB = String(b ?? "").normalize("NFC");
+  const paare = new Set();
+  const len = Math.min(sA.length, sB.length);
+  for (let i = 0; i < len; i += 1) {
+    if (sA[i].toLowerCase() !== sB[i].toLowerCase()) {
+      const p = VERWECHSLUNG_PAAR[sA[i]] || VERWECHSLUNG_PAAR[sB[i]];
+      if (p) paare.add(p);
+    }
+  }
+  return [...paare].sort();
+}
+
+function ermittlePaareInTeil(text) {
+  const paare = new Set();
+  for (const ch of String(text ?? "")) {
+    if (Object.hasOwn(VERWECHSLUNG_ZU_ZIFFER, ch)) {
+      paare.add(VERWECHSLUNG_PAAR[ch]);
+    }
+  }
+  return [...paare].sort();
+}
+
+function findeBekannteVerwechslungen(roh, bekannteWerte) {
+  const norm = normText(roh);
+  const skel = verwechslungsSkelett(roh);
+  const treffer = [];
+  const gesehen = new Set();
+  if (!Array.isArray(bekannteWerte)) return treffer;
+  for (const kRoh of bekannteWerte) {
+    const k = String(kRoh ?? "").trim();
+    if (!k) continue;
+    const kNorm = normText(k);
+    if (kNorm === norm || gesehen.has(kNorm)) continue;
+    if (verwechslungsSkelett(k) === skel) {
+      gesehen.add(kNorm);
+      treffer.push(k);
+      if (treffer.length >= 5) break;
+    }
+  }
+  return treffer;
+}
+
+/**
+ * Erkennt potenzielle OCR-Verwechslungen (`O/0`, `I/1`, `S/5`) in Personalnummern,
+ * Uhrzeiten und Schicht-Kürzeln, OHNE den erkannten Originalwert still zu korrigieren.
+ * @param {unknown} wert
+ * @param {{
+ *   kontext?: "auto" | "personalnummer" | "uhrzeit" | "kuerzel",
+ *   bekannteWerte?: string[],
+ *   exaktBekannt?: boolean,
+ * }} [opt]
+ */
+export function erkenneOcrVerwechslungen(wert, opt = {}) {
+  const roh = String(wert ?? "").trim();
+  if (!roh || roh.length > 120) return null;
+  const o = istObjekt(opt) ? opt : {};
+  const kontext = o.kontext === "personalnummer" || o.kontext === "uhrzeit" || o.kontext === "kuerzel"
+    ? o.kontext
+    : "auto";
+  const bekannteWerte = Array.isArray(o.bekannteWerte) ? o.bekannteWerte : null;
+  const exaktBekannt = o.exaktBekannt === true;
+
+  const pruefeUhrzeit = () => {
+    const kandidaten = new Set();
+    const paare = new Set();
+    let gefunden = false;
+    UHRZEIT_TOKEN_MUSTER.lastIndex = 0;
+    let m;
+    while ((m = UHRZEIT_TOKEN_MUSTER.exec(roh)) !== null) {
+      const hhRoh = m[1];
+      const mmRoh = m[2];
+      const teil = `${hhRoh}:${mmRoh}`;
+      if (!/[OISois]/.test(teil) || !/[0-9]/.test(teil)) continue;
+      const hh = ersetzeLookalikesDurchZiffern(hhRoh);
+      const mm = ersetzeLookalikesDurchZiffern(mmRoh);
+      const hNum = Number(hh);
+      const mNum = Number(mm);
+      const gueltigeZeit = (hNum >= 0 && hNum <= 23 && mNum >= 0 && mNum <= 59) || (hNum === 24 && mNum === 0);
+      if (!gueltigeZeit) continue;
+      gefunden = true;
+      for (const p of ermittlePaareInTeil(teil)) paare.add(p);
+      kandidaten.add(`${hh}:${mm}`);
+    }
+    if (!gefunden) return null;
+    return {
+      typ: "uhrzeit",
+      original: roh,
+      paare: [...paare].sort(),
+      kandidaten: [...kandidaten].slice(0, 5),
+      mehrdeutig: kandidaten.size > 1,
+      grund: "uhrzeit_lookalike",
+      automatischKorrigiert: false,
+    };
+  };
+
+  const pruefePersonalnummer = () => {
+    const kollisionen = findeBekannteVerwechslungen(roh, bekannteWerte);
+    if (kollisionen.length > 0) {
+      const paare = new Set();
+      for (const k of kollisionen) {
+        for (const p of ermittlePaareAusDifferenz(roh, k)) paare.add(p);
+      }
+      if (paare.size > 0) {
+        return {
+          typ: "personalnummer",
+          original: roh,
+          paare: [...paare].sort(),
+          kandidaten: kollisionen,
+          mehrdeutig: exaktBekannt || kollisionen.length > 1,
+          grund: exaktBekannt ? "personalnummer_kollision" : "personalnummer_lookalike_treffer",
+          automatischKorrigiert: false,
+        };
+      }
+    }
+    if (exaktBekannt) return null;
+    const m = PNR_KERN_MUSTER.exec(roh);
+    if (!m) return null;
+    const praefix = m[1];
+    const kern = m[2];
+    if (!/[0-9]/.test(kern) || !/[OISois]/.test(kern)) return null;
+    const ziffernKandidat = `${praefix}${ersetzeLookalikesDurchZiffern(kern)}`;
+    const paare = ermittlePaareInTeil(kern);
+    return {
+      typ: "personalnummer",
+      original: roh,
+      paare,
+      kandidaten: ziffernKandidat !== roh ? [ziffernKandidat] : [],
+      mehrdeutig: false,
+      grund: "personalnummer_gemischt",
+      automatischKorrigiert: false,
+    };
+  };
+
+  const pruefeKuerzel = () => {
+    if (DIENSTFREI_MARKER.has(normText(roh)) || istAbwesenheitOderGesundheit(roh)) return null;
+    const kollisionen = findeBekannteVerwechslungen(roh, bekannteWerte);
+    if (kollisionen.length > 0) {
+      const paare = new Set();
+      for (const k of kollisionen) {
+        for (const p of ermittlePaareAusDifferenz(roh, k)) paare.add(p);
+      }
+      if (paare.size > 0) {
+        return {
+          typ: "kuerzel",
+          original: roh,
+          paare: [...paare].sort(),
+          kandidaten: kollisionen,
+          mehrdeutig: exaktBekannt || kollisionen.length > 1,
+          grund: exaktBekannt ? "kuerzel_kollision" : "kuerzel_lookalike_treffer",
+          automatischKorrigiert: false,
+        };
+      }
+    }
+    if (exaktBekannt) return null;
+    if (roh.length >= 2 && roh.length <= 6 && KURZCODE_MUSTER.test(roh) && /[0-9]/.test(roh) && /[OISois]/.test(roh)) {
+      const paare = ermittlePaareInTeil(roh);
+      const ziffernKandidat = ersetzeLookalikesDurchZiffern(roh);
+      return {
+        typ: "kuerzel",
+        original: roh,
+        paare,
+        kandidaten: ziffernKandidat !== roh ? [ziffernKandidat] : [],
+        mehrdeutig: false,
+        grund: "kuerzel_gemischt",
+        automatischKorrigiert: false,
+      };
+    }
+    return null;
+  };
+
+  if (kontext === "uhrzeit") return pruefeUhrzeit();
+  if (kontext === "personalnummer") return pruefePersonalnummer();
+  if (kontext === "kuerzel") return pruefeKuerzel();
+  if (roh.includes(":")) {
+    const zeit = pruefeUhrzeit();
+    if (zeit) return zeit;
+  }
+  const pnr = pruefePersonalnummer();
+  if (pnr) return pnr;
+  return pruefeKuerzel();
+}
+
+function ergaenzeFarbhinweisKoordinaten(farbhinweise, bildBytes, zusatz = {}) {
+  if (!istObjekt(farbhinweise)) return null;
+  const pngMasse = pngMasseAusHeader(bildBytes);
+  const out = {
+    ...farbhinweise,
+    koordinatenRaum: "original",
+    ...(pngMasse ? { originalGroesse: Object.freeze({ breite: pngMasse.breite, hoehe: pngMasse.hoehe }) } : {}),
+  };
+  if (Number.isInteger(zusatz.seite) && zusatz.seite >= 1) out.seite = zusatz.seite;
+  if (istObjekt(zusatz.pdfGroesse) && typeof zusatz.pdfGroesse.breite === "number" && typeof zusatz.pdfGroesse.hoehe === "number") {
+    out.pdfGroesse = Object.freeze({ breite: zusatz.pdfGroesse.breite, hoehe: zusatz.pdfGroesse.hoehe });
+  }
+  if (typeof zusatz.skalaX === "number" && Number.isFinite(zusatz.skalaX)) out.skalaX = zusatz.skalaX;
+  if (typeof zusatz.skalaY === "number" && Number.isFinite(zusatz.skalaY)) out.skalaY = zusatz.skalaY;
+  return Object.freeze(out);
+}
+
+function berechneRegionBbox(items) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const w of items) {
+    if (w.left < minX) minX = w.left;
+    if (w.top < minY) minY = w.top;
+    if (w.left + w.width > maxX) maxX = w.left + w.width;
+    if (w.top + w.height > maxY) maxY = w.top + w.height;
+  }
+  if (![minX, minY, maxX, maxY].every(Number.isFinite)) return null;
+  return [
+    Math.round(minX * 100) / 100,
+    Math.round(minY * 100) / 100,
+    Math.max(0, Math.round((maxX - minX) * 100) / 100),
+    Math.max(0, Math.round((maxY - minY) * 100) / 100),
+  ];
+}
+
+function ermittleRetryAusloeser(bew, psmRetrySchwelle, opt = {}) {
+  const ohneEinzelzelle = opt.ohneEinzelzelle === true;
+  const ausloeser = [];
+  if (bew.anzahl === 0) {
+    ausloeser.push("leere_erkennung");
+    return ausloeser;
+  }
+  if (bew.mittelKonf < psmRetrySchwelle) ausloeser.push("niedrige_gesamtkonfidenz");
+  const bq = bew.bildQualitaet;
+  if (bq) {
+    if (ohneEinzelzelle ? (Array.isArray(bq.fehlendeBereiche) && bq.fehlendeBereiche.length > 0) : bq.randAbschnittVerdacht) {
+      ausloeser.push("rand_abgeschnitten");
+    }
+    if (bq.perspektiveVerdacht) ausloeser.push("perspektive_verdacht");
+    if (bq.schraeglageVerdacht) ausloeser.push("schraeglage_verdacht");
+    if (bq.schattenVerdacht) ausloeser.push("schatten_verdacht");
+    if (bq.handschriftVerdacht) ausloeser.push("handschrift_unsicher");
+    if (!ohneEinzelzelle && Array.isArray(bq.schwacheRegionen) && bq.schwacheRegionen.length > 0) {
+      ausloeser.push("niedrige_konfidenz_ausschnitt");
+    }
+  }
+  return ausloeser;
+}
 
 /**
  * Klassifiziert eine Tabellenzelle strikt getrennt nach:
@@ -263,9 +525,16 @@ function tsvWoerterParsen(tsvText, seiteStandard = 1) {
 
 function bewerteTsvQualitaet(tsvText) {
   const woerter = tsvWoerterParsen(tsvText);
-  if (woerter.length === 0) return { anzahl: 0, mittelKonf: 0, score: 0 };
+  if (woerter.length === 0) return { anzahl: 0, mittelKonf: 0, score: 0, bildQualitaet: null };
   const mittelKonf = woerter.reduce((s, w) => s + w.conf, 0) / woerter.length;
-  return { anzahl: woerter.length, mittelKonf, score: mittelKonf * Math.log2(woerter.length + 1) };
+  const struktur = erkenneTabellenStruktur({ format: "tsv", inhalt: tsvText });
+  const bildQualitaet = istObjekt(struktur.bildQualitaet) ? struktur.bildQualitaet : null;
+  return {
+    anzahl: woerter.length,
+    mittelKonf,
+    score: mittelKonf * Math.log2(woerter.length + 1),
+    bildQualitaet,
+  };
 }
 
 function woerterZuTsv(woerter) {
@@ -638,25 +907,42 @@ export function erzeugeLokaleOcrEngine(o = {}) {
       if (rest <= 0) throw new LokaleVerarbeitungFehler(LOKAL_CODES.FRIST);
       return rest;
     };
-    const fuehreOcrMitPsmRetry = async (bildBytes, maxOutBytes) => {
+    const fuehreOcrMitPsmRetry = async (bildBytes, maxOutBytes, retryOpt = {}) => {
+      const retryNurBeiWortTreffern = retryOpt.retryNurBeiWortTreffern === true;
       const psmListe = sekundaerPsm ? ["6", "4", "11"] : ["6"];
       let bestText = "";
       let bestScore = -1;
       let bestPsm = "6";
+      let bestQualitaet = null;
       const psmVersuche = [];
+      let initialeAusloeser = [];
+      let abbruchGrund = sekundaerPsm ? null : "deaktiviert";
       let gesamtOut = 0;
       for (const psm of psmListe) {
-        if (psm !== "6" && (restFrist() <= 200 || gesamtOut >= maxOutBytes)) break;
+        if (psm !== "6") {
+          if (restFrist() <= 200) {
+            abbruchGrund = "frist";
+            break;
+          }
+          if (gesamtOut >= maxOutBytes) {
+            abbruchGrund = "bytegrenze";
+            break;
+          }
+        }
         const verbleibend = maxOutBytes - gesamtOut;
-        if (verbleibend <= 0) break;
+        if (verbleibend <= 0) {
+          abbruchGrund = "bytegrenze";
+          break;
+        }
         const ocrRes = await run(tesseract, ["stdin", "stdout", "-l", "deu", "--psm", psm, "tsv"], {
-          input: bildBytes,
+          input: Buffer.from(bildBytes),
           fristMs: restFrist(),
           maxBytes: verbleibend,
           signal,
         });
         if (!istObjekt(ocrRes) || ocrRes.code !== 0) {
           if (psm === "6") throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+          abbruchGrund = "alternative_fehlgeschlagen";
           break;
         }
         const txt = Buffer.isBuffer(ocrRes.stdout)
@@ -664,20 +950,46 @@ export function erzeugeLokaleOcrEngine(o = {}) {
           : String(ocrRes.stdout ?? "");
         gesamtOut += Buffer.byteLength(txt, "utf8");
         const bew = bewerteTsvQualitaet(txt);
-        psmVersuche.push({ psm, woerter: bew.anzahl, mittlereKonfidenz: Math.round(bew.mittelKonf) });
+        const offeneVorher = bew.bildQualitaet && Array.isArray(bew.bildQualitaet.offeneAusschnitte)
+          ? bew.bildQualitaet.offeneAusschnitte.length
+          : 0;
+        const ausloeser = ermittleRetryAusloeser(bew, psmRetrySchwelle, { ohneEinzelzelle: retryNurBeiWortTreffern });
+        if (psm === "6") initialeAusloeser = ausloeser;
+        psmVersuche.push({
+          psm,
+          woerter: bew.anzahl,
+          mittlereKonfidenz: Math.round(bew.mittelKonf),
+          offeneAusschnitteAnzahl: offeneVorher,
+        });
         if (bew.score > bestScore) {
           bestScore = bew.score;
           bestText = txt;
           bestPsm = psm;
+          bestQualitaet = bew.bildQualitaet;
         }
-        if (psm === "6" && bew.anzahl > 0 && bew.mittelKonf >= psmRetrySchwelle) break;
-        if (bew.anzahl > 0 && bew.mittelKonf >= 85) break;
+        if (retryNurBeiWortTreffern && psm === "6" && bew.anzahl === 0) break;
+        if (bew.anzahl > 0 && bew.mittelKonf >= psmRetrySchwelle && ausloeser.length === 0) break;
+        if (bew.anzahl > 0 && bew.mittelKonf >= 85 && (retryNurBeiWortTreffern ? ausloeser.length === 0 : offeneVorher === 0)) break;
       }
+      const retryAusgefuehrt = psmVersuche.length > 1;
+      const bestOffenBasis = bestQualitaet && Array.isArray(bestQualitaet.offeneAusschnitte)
+        ? bestQualitaet.offeneAusschnitte
+        : [];
+      const offeneAusschnitte = bestOffenBasis.map((a) => ({
+        ...a,
+        alternativeSegmentierung: retryAusgefuehrt ? "versucht_offen" : "nicht_verfuegbar",
+        ...(abbruchGrund && !retryAusgefuehrt ? { abbruchGrund } : {}),
+        status: "offen",
+      }));
       return {
         tsv: bestText,
         psmVerwendet: bestPsm,
         psmVersuche,
-        retryAusgefuehrt: psmVersuche.length > 1,
+        retryAusgefuehrt,
+        retryAusloeser: initialeAusloeser,
+        alternativeSegmentierungVerfuegbar: sekundaerPsm,
+        ...(abbruchGrund ? { abbruchGrund } : {}),
+        offeneAusschnitte,
       };
     };
 
@@ -695,6 +1007,8 @@ export function erzeugeLokaleOcrEngine(o = {}) {
             const pdfInfo = extrahierePdfSeitenInfo(kopie);
             const alleWoerter = [];
             const seitenAnalyse = [];
+            const farbhinweiseSeiten = [];
+            const offeneAusschnitteGesamt = [];
             const ocrSeiten = [];
             const textSeiten = [];
             let deduplizierteRegionen = 0;
@@ -728,11 +1042,23 @@ export function erzeugeLokaleOcrEngine(o = {}) {
                   ? Buffer.from(ppmRes.stdout)
                   : Buffer.from(String(ppmRes.stdout), "binary");
               const seitenPngs = zerlegePngSeiten(ppmBuf, 1, run === standardExecFile);
-              const ocrRun = await fuehreOcrMitPsmRetry(seitenPngs[0], maxBytes);
-              const ocrWoerter = tsvWoerterParsen(ocrRun.tsv, s.seite);
               const pngMasse = pngMasseAusHeader(seitenPngs[0]);
               const skalaX = pngMasse && s.breite > 0 ? s.breite / pngMasse.breite : 1;
               const skalaY = pngMasse && s.hoehe > 0 ? s.hoehe / pngMasse.hoehe : 1;
+              // Farbhinweise zwingend VOR einer Graustufenwandlung durch OCR sichern
+              const seitenFarbe = ergaenzeFarbhinweisKoordinaten(
+                analysiereBildFarbhinweise(Buffer.from(seitenPngs[0])),
+                seitenPngs[0],
+                { seite: s.seite, pdfGroesse: { breite: s.breite, hoehe: s.hoehe }, skalaX, skalaY },
+              );
+              if (seitenFarbe) farbhinweiseSeiten.push(seitenFarbe);
+              const ocrRun = await fuehreOcrMitPsmRetry(seitenPngs[0], maxBytes);
+              const ocrWoerter = tsvWoerterParsen(ocrRun.tsv, s.seite);
+              for (const a of ocrRun.offeneAusschnitte) {
+                if (offeneAusschnitteGesamt.length < MAX_SCHWACHE_REGIONEN) {
+                  offeneAusschnitteGesamt.push({ ...a, seite: s.seite });
+                }
+              }
               const dedup = s.hatText
                 ? dedupliziereRegionen(s.woerter, ocrWoerter, { skalaX, skalaY })
                 : { woerter: ocrWoerter, primaerAnzahl: 0, ocrBehaltenAnzahl: ocrWoerter.length, duplikateEntfernt: 0 };
@@ -747,6 +1073,9 @@ export function erzeugeLokaleOcrEngine(o = {}) {
                 ocrWoerter: dedup.ocrBehaltenAnzahl,
                 duplikateEntfernt: dedup.duplikateEntfernt,
                 psmVerwendet: ocrRun.psmVerwendet,
+                retryAusgefuehrt: ocrRun.retryAusgefuehrt,
+                retryAusloeser: ocrRun.retryAusloeser,
+                ...(seitenFarbe ? { farbhinweise: seitenFarbe } : {}),
               });
             }
             const tsv = woerterZuTsv(alleWoerter);
@@ -761,6 +1090,8 @@ export function erzeugeLokaleOcrEngine(o = {}) {
               deduplizierteRegionen,
               ocrSeiten,
               textSeiten,
+              ...(farbhinweiseSeiten.length > 0 ? { farbhinweise: farbhinweiseSeiten[0], farbhinweiseSeiten } : {}),
+              ...(offeneAusschnitteGesamt.length > 0 ? { offeneAusschnitte: offeneAusschnitteGesamt } : {}),
             };
           }
         }
@@ -790,27 +1121,40 @@ export function erzeugeLokaleOcrEngine(o = {}) {
           : Buffer.from(String(ppmRes.stdout), "binary");
       const seiten = zerlegePngSeiten(ppmBuf, seitenMax, run === standardExecFile);
       const seitenTsvs = [];
+      const farbhinweiseSeiten = [];
+      const offeneAusschnitteGesamt = [];
+      const psmSeiten = [];
       let gesamtRohBytes = 0;
-      for (const seitenPng of seiten) {
+      for (let sIdx = 0; sIdx < seiten.length; sIdx += 1) {
+        const seitenPng = seiten[sIdx];
+        const seitenNr = sIdx + 1;
         const restBytes = maxBytes - gesamtRohBytes;
         if (restBytes <= 0) {
           throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
         }
-        const ocrRes = await run(tesseract, ["stdin", "stdout", "-l", "deu", "--psm", "6", "tsv"], {
-          input: seitenPng,
-          fristMs: restFrist(),
-          maxBytes: restBytes,
-          signal,
-        });
-        if (!istObjekt(ocrRes) || ocrRes.code !== 0) {
-          throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
-        }
-        const seitenText = Buffer.isBuffer(ocrRes.stdout)
-          ? ocrRes.stdout.toString("utf8")
-          : String(ocrRes.stdout ?? "");
+        // Farbhinweise zwingend VOR einer Graustufenwandlung durch OCR sichern
+        const seitenFarbe = ergaenzeFarbhinweisKoordinaten(
+          analysiereBildFarbhinweise(Buffer.from(seitenPng)),
+          seitenPng,
+          { seite: seitenNr },
+        );
+        if (seitenFarbe) farbhinweiseSeiten.push(seitenFarbe);
+        const ocrRun = await fuehreOcrMitPsmRetry(seitenPng, restBytes, { retryNurBeiWortTreffern: true });
+        const seitenText = ocrRun.tsv;
         gesamtRohBytes += Buffer.byteLength(seitenText, "utf8");
         if (gesamtRohBytes > maxBytes) {
           throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
+        }
+        psmSeiten.push({
+          seite: seitenNr,
+          psmVerwendet: ocrRun.psmVerwendet,
+          retryAusgefuehrt: ocrRun.retryAusgefuehrt,
+          retryAusloeser: ocrRun.retryAusloeser,
+        });
+        for (const a of ocrRun.offeneAusschnitte) {
+          if (offeneAusschnitteGesamt.length < MAX_SCHWACHE_REGIONEN) {
+            offeneAusschnitteGesamt.push({ ...a, seite: seitenNr });
+          }
         }
         seitenTsvs.push(seitenText);
       }
@@ -818,11 +1162,21 @@ export function erzeugeLokaleOcrEngine(o = {}) {
       if (Buffer.byteLength(gesamtTsv, "utf8") > maxBytes) {
         throw new LokaleVerarbeitungFehler(LOKAL_CODES.FEHLER);
       }
-      return { format: "tsv", inhalt: gesamtTsv, quelle: "tesseract" };
+      return {
+        format: "tsv",
+        inhalt: gesamtTsv,
+        quelle: "tesseract",
+        ...(farbhinweiseSeiten.length > 0 ? { farbhinweise: farbhinweiseSeiten[0], farbhinweiseSeiten } : {}),
+        ...(offeneAusschnitteGesamt.length > 0 ? { offeneAusschnitte: offeneAusschnitteGesamt } : {}),
+        psmSeiten,
+      };
     }
 
     // Farbhinweise zwingend VOR einer Graustufenwandlung durch OCR sichern
-    const farbhinweise = analysiereBildFarbhinweise(kopie);
+    const farbhinweise = ergaenzeFarbhinweisKoordinaten(
+      analysiereBildFarbhinweise(Buffer.from(kopie)),
+      kopie,
+    );
     const ocrRun = await fuehreOcrMitPsmRetry(kopie, maxBytes);
     return {
       format: "tsv",
@@ -832,6 +1186,10 @@ export function erzeugeLokaleOcrEngine(o = {}) {
       psmVerwendet: ocrRun.psmVerwendet,
       psmVersuche: ocrRun.psmVersuche,
       retryAusgefuehrt: ocrRun.retryAusgefuehrt,
+      retryAusloeser: ocrRun.retryAusloeser,
+      alternativeSegmentierungVerfuegbar: ocrRun.alternativeSegmentierungVerfuegbar,
+      ...(ocrRun.abbruchGrund ? { abbruchGrund: ocrRun.abbruchGrund } : {}),
+      offeneAusschnitte: ocrRun.offeneAusschnitte,
     };
   };
 }
@@ -1026,8 +1384,14 @@ export function erkenneTabellenStruktur(eingabe) {
           handschriftVerdacht: false,
           schraeglageVerdacht: false,
           neigungswinkelGrad: 0,
+          perspektiveVerdacht: false,
+          perspektiveMetrik: { steigungsSpreizungGrad: 0, hoehenVerhaeltnis: 1, breitenVerhaeltnis: 1 },
+          schattenVerdacht: false,
+          schattenRegionen: [],
           randAbschnittVerdacht: false,
           schwacheRegionen: [],
+          fehlendeBereiche: [],
+          offeneAusschnitte: [],
           fehlendeBereicheHinweis: null,
         },
         gekuerzt: false,
@@ -1189,23 +1553,94 @@ export function erkenneTabellenStruktur(eingabe) {
       }
     }
 
-    // Schräglagen-Schätzung aus Wort-Baselines mehrwörtiger Zeilen
+    // Schräglagen- und Perspektiv-Schätzung aus Wort-Baselines und Geometrie
     const steigungen = [];
+    const reihenGeometrie = [];
     for (const r of reihen) {
       if (r.items.length < 2) continue;
       const sort = [...r.items].sort((a, b) => a.left - b.left);
       const links = sort[0];
       const rechts = sort[sort.length - 1];
       const dx = rechts.left - links.left;
+      const breite = dx;
       if (dx >= 50) {
         const dy = rechts.top - links.top;
         steigungen.push(Math.atan2(dy, dx) * (180 / Math.PI));
+      }
+      if (breite >= 80) {
+        reihenGeometrie.push({ top: r.top, breite, anzahl: sort.length });
       }
     }
     const neigungswinkelGrad = steigungen.length > 0
       ? Math.round((steigungen.reduce((a, b) => a + b, 0) / steigungen.length) * 100) / 100
       : 0;
     const schraeglageVerdacht = Math.abs(neigungswinkelGrad) >= 2.5;
+    const steigungsSpreizungGrad = steigungen.length >= 2
+      ? Math.round((Math.max(...steigungen) - Math.min(...steigungen)) * 100) / 100
+      : 0;
+
+    // Perspektiv-Indikator: Zeilen-Neigungsdrift, links/rechts Höhengefälle oder oben/unten Breitenkonvergenz
+    const minXGesamt = woerter.reduce((m, w) => Math.min(m, w.left), Infinity);
+    const mittelX = Number.isFinite(minXGesamt) ? (minXGesamt + maxRechts) / 2 : 0;
+    const linksHoehen = woerter.filter((w) => w.height >= 4 && (w.left + w.width / 2) < mittelX).map((w) => w.height);
+    const rechtsHoehen = woerter.filter((w) => w.height >= 4 && (w.left + w.width / 2) >= mittelX).map((w) => w.height);
+    let hoehenVerhaeltnis = 1;
+    if (linksHoehen.length >= 2 && rechtsHoehen.length >= 2) {
+      const mL = linksHoehen.reduce((a, b) => a + b, 0) / linksHoehen.length;
+      const mR = rechtsHoehen.reduce((a, b) => a + b, 0) / rechtsHoehen.length;
+      const minH = Math.min(mL, mR);
+      if (minH > 0) hoehenVerhaeltnis = Math.round((Math.max(mL, mR) / minH) * 100) / 100;
+    }
+    let breitenVerhaeltnis = 1;
+    if (reihenGeometrie.length >= 2) {
+      const haelfte = Math.floor(reihenGeometrie.length / 2);
+      const oben = reihenGeometrie.slice(0, haelfte);
+      const unten = reihenGeometrie.slice(reihenGeometrie.length - haelfte);
+      const gleicheSpalten = oben.length > 0 && oben.length === unten.length
+        && oben.every((r, idx) => r.anzahl === unten[idx].anzahl);
+      if (gleicheSpalten) {
+        const bO = oben.reduce((s, r) => s + r.breite, 0) / oben.length;
+        const bU = unten.reduce((s, r) => s + r.breite, 0) / unten.length;
+        const minB = Math.min(bO, bU);
+        if (minB > 0) breitenVerhaeltnis = Math.round((Math.max(bO, bU) / minB) * 100) / 100;
+      }
+    }
+    const perspektiveVerdacht = steigungsSpreizungGrad >= 2.0
+      || hoehenVerhaeltnis >= 1.28
+      || breitenVerhaeltnis >= 1.25;
+    const perspektiveMetrik = { steigungsSpreizungGrad, hoehenVerhaeltnis, breitenVerhaeltnis };
+
+    // Schatten-/Ungleichlicht-Indikator: räumlich konzentrierte Niedrig-Konfidenz-Region neben klarer Gegenregion
+    const schattenRegionen = [];
+    if (woerter.length >= 4) {
+      const minYGesamt = woerter.reduce((m, w) => Math.min(m, w.top), Infinity);
+      const mittelY = Number.isFinite(minYGesamt) ? (minYGesamt + maxUnten) / 2 : 0;
+      const pruefeHaelfte = (bereich, gruppe, gegen) => {
+        if (gruppe.length < 2 || gegen.length < 2) return;
+        if (gruppe.length / woerter.length >= 0.75) return;
+        const mG = gruppe.reduce((s, w) => s + w.conf, 0) / gruppe.length;
+        const mRef = gegen.reduce((s, w) => s + w.conf, 0) / gegen.length;
+        if (mG < 60 && mRef >= 80 && (mRef - mG) >= 20 && schattenRegionen.length < MAX_SCHWACHE_REGIONEN) {
+          schattenRegionen.push({
+            seite: gruppe[0].seite,
+            bereich,
+            bbox: berechneRegionBbox(gruppe),
+            mittlereKonfidenz: Math.round(mG),
+            vergleichsKonfidenz: Math.round(mRef),
+            koordinatenRaum: "original",
+          });
+        }
+      };
+      const linksW = woerter.filter((w) => (w.left + w.width / 2) < mittelX);
+      const rechtsW = woerter.filter((w) => (w.left + w.width / 2) >= mittelX);
+      const obenW = woerter.filter((w) => (w.top + w.height / 2) < mittelY);
+      const untenW = woerter.filter((w) => (w.top + w.height / 2) >= mittelY);
+      pruefeHaelfte("links", linksW, rechtsW);
+      pruefeHaelfte("rechts", rechtsW, linksW);
+      pruefeHaelfte("oben", obenW, untenW);
+      pruefeHaelfte("unten", untenW, obenW);
+    }
+    const schattenVerdacht = schattenRegionen.length > 0;
 
     // Handschrift-Indikator: mehrere niedrigkonfidente Wörter + hohe Höhenvarianz
     const hoehen = woerter.map((w) => w.height).filter((h) => h > 0);
@@ -1218,9 +1653,50 @@ export function erkenneTabellenStruktur(eingabe) {
     }
     const handschriftVerdacht = niedrigAnzahl >= 2 && (hoehenCv >= 0.35 || (konfSumme / woerter.length) < 55);
 
+    // Offene Ausschnitte (Originalkoordinaten + Ursache + Status der alternativen Segmentierung)
+    const offeneAusschnitte = [];
+    const ausschnittGesehen = new Set();
+    const merkeAusschnitt = (eintrag) => {
+      if (offeneAusschnitte.length >= MAX_SCHWACHE_REGIONEN) return;
+      const schluessel = `${eintrag.seite ?? ""}|${eintrag.zeile ?? ""}|${eintrag.spalte ?? ""}|${eintrag.grund}|${eintrag.bbox ? eintrag.bbox.join(",") : ""}`;
+      if (ausschnittGesehen.has(schluessel)) return;
+      ausschnittGesehen.add(schluessel);
+      offeneAusschnitte.push({
+        seite: eintrag.seite ?? 1,
+        zeile: eintrag.zeile ?? null,
+        spalte: eintrag.spalte ?? null,
+        bbox: Array.isArray(eintrag.bbox) ? eintrag.bbox : null,
+        koordinatenRaum: "original",
+        grund: eintrag.grund,
+        konfidenz: typeof eintrag.konfidenz === "number" ? eintrag.konfidenz : null,
+        alternativeSegmentierung: "nicht_verfuegbar",
+        status: "offen",
+      });
+    };
+    for (const f of fehlendeBereiche) {
+      merkeAusschnitt({ seite: f.seite, zeile: f.zeile, spalte: f.spalte, bbox: null, grund: f.grund, konfidenz: null });
+    }
+    for (const sr of schwacheRegionen) {
+      merkeAusschnitt({ seite: sr.seite, zeile: sr.zeile, spalte: sr.spalte, bbox: sr.bbox, grund: sr.grund, konfidenz: sr.konfidenz });
+    }
+    for (const sch of schattenRegionen) {
+      merkeAusschnitt({ seite: sch.seite, zeile: null, spalte: null, bbox: sch.bbox, grund: "schatten_verdacht", konfidenz: sch.mittlereKonfidenz });
+    }
+    if (perspektiveVerdacht) {
+      merkeAusschnitt({ seite: woerter[0].seite, zeile: null, spalte: null, bbox: berechneRegionBbox(woerter), grund: "perspektive_verdacht", konfidenz: null });
+    }
+    if (schraeglageVerdacht) {
+      merkeAusschnitt({ seite: woerter[0].seite, zeile: null, spalte: null, bbox: berechneRegionBbox(woerter), grund: "schraeglage_verdacht", konfidenz: null });
+    }
+    if (handschriftVerdacht) {
+      merkeAusschnitt({ seite: woerter[0].seite, zeile: null, spalte: null, bbox: berechneRegionBbox(woerter.filter((w) => w.conf < 55)), grund: "handschrift_unsicher", konfidenz: Math.round(konfSumme / woerter.length) });
+    }
+
     const ursachen = [];
     if (handschriftVerdacht) ursachen.push("Handschrift-/Schwer-lesbar-Verdacht");
+    if (perspektiveVerdacht) ursachen.push("Perspektivverzerrung");
     if (schraeglageVerdacht) ursachen.push(`Schräglage (~${neigungswinkelGrad}°)`);
+    if (schattenVerdacht) ursachen.push("Schatten-/Beleuchtungsgefälle");
     if (randAbschnittVerdacht) ursachen.push("möglicher Randabschnitt");
     if (schwacheRegionen.length > 0 && ursachen.length === 0) ursachen.push(`${schwacheRegionen.length} schwach erkannte Region(en)`);
     const fehlendeBereicheHinweis = ursachen.length > 0
@@ -1240,9 +1716,14 @@ export function erkenneTabellenStruktur(eingabe) {
         handschriftVerdacht,
         schraeglageVerdacht,
         neigungswinkelGrad,
+        perspektiveVerdacht,
+        perspektiveMetrik,
+        schattenVerdacht,
+        schattenRegionen,
         randAbschnittVerdacht,
         schwacheRegionen,
         fehlendeBereiche,
+        offeneAusschnitte,
         fehlendeBereicheHinweis,
       },
       gekuerzt: spaltenGekuerzt,
@@ -1381,6 +1862,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
 
   /** @type {Map<string, Set<string>>} */
   const personalnummerIndex = new Map();
+  /** @type {string[]} */
+  const bekanntePersonalnummern = [];
   /** @type {Map<string, Set<string>>} */
   const personenIndex = new Map();
   const registriereInIndex = (index, schluessel, id) => {
@@ -1395,6 +1878,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     const id = String(p.id);
     if (p.personalnummer !== undefined && p.personalnummer !== null) {
       registriereInIndex(personalnummerIndex, p.personalnummer, id);
+      const pnrText = String(p.personalnummer).trim();
+      if (pnrText) bekanntePersonalnummern.push(pnrText);
     }
     registriereInIndex(personenIndex, id, id);
     if (p.vorname || p.nachname) {
@@ -1406,12 +1891,18 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
 
   /** @type {Map<string, string>} */
   const dienstIndex = new Map();
+  /** @type {string[]} */
+  const bekannteDienstKuerzel = [];
   for (const da of dienstarten) {
     if (da.id === undefined || da.id === null) continue;
     const id = String(da.id);
     for (const alias of [id, da.kurz, da.name]) {
       const k = normText(alias);
       if (k && !dienstIndex.has(k)) dienstIndex.set(k, id);
+      const aText = String(alias ?? "").trim();
+      if (aText && aText.length <= 6 && !bekannteDienstKuerzel.includes(aText)) {
+        bekannteDienstKuerzel.push(aText);
+      }
     }
   }
 
@@ -1443,6 +1934,24 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const unbekanntePersonen = [];
   const mehrdeutigePersonen = [];
   const unbekannteDienste = [];
+  const verwechslungsHinweise = [];
+  let verwechslungsHinweiseGekuerzt = false;
+  const merkeVerwechslung = (befund, ort) => {
+    if (!befund) return false;
+    if (verwechslungsHinweise.length < MAX_VERWECHSLUNGEN) {
+      verwechslungsHinweise.push({
+        ...befund,
+        seite: ort && Number.isInteger(ort.seite) ? ort.seite : null,
+        zeile: ort && Number.isInteger(ort.zeile) ? ort.zeile : null,
+        spalte: ort && Number.isInteger(ort.spalte) ? ort.spalte : null,
+        bbox: ort && Array.isArray(ort.bbox) ? ort.bbox : null,
+        koordinatenRaum: "original",
+      });
+    } else {
+      verwechslungsHinweiseGekuerzt = true;
+    }
+    return true;
+  };
 
   let pnrSpalte = -1;
   let nameSpalte = -1;
@@ -1534,6 +2043,37 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       });
       return;
     }
+    const hatZeitLookalike = codeRoh.includes(":")
+      ? erkenneOcrVerwechslungen(codeRoh, { kontext: "uhrzeit" })
+      : null;
+    let codeVerwechslung = hatZeitLookalike;
+    if (!codeVerwechslung && codeRoh && !nichtSichtbar && !randUnlesbar) {
+      codeVerwechslung = erkenneOcrVerwechslungen(codeRoh, {
+        kontext: "kuerzel",
+        bekannteWerte: bekannteDienstKuerzel,
+        exaktBekannt: Boolean(direkteDienstId),
+      });
+      if (!codeVerwechslung && !direkteDienstId && /[+/]/.test(codeRoh)) {
+        for (const teil of codeRoh.split(/\s*[+/]\s*/).map((x) => x.trim()).filter(Boolean)) {
+          const teilExakt = dienstIndex.has(normText(teil));
+          const teilBefund = erkenneOcrVerwechslungen(teil, {
+            kontext: "kuerzel",
+            bekannteWerte: bekannteDienstKuerzel,
+            exaktBekannt: teilExakt,
+          });
+          if (teilBefund) {
+            codeVerwechslung = { ...teilBefund, original: codeRoh };
+            break;
+          }
+        }
+      }
+    }
+    const verwechslungGefunden = (klass.status !== ZELLEN_STATUS.LEER
+      && klass.status !== ZELLEN_STATUS.DIENSTFREI
+      && klass.status !== ZELLEN_STATUS.ABWESENHEIT
+      && !nichtSichtbar)
+      ? merkeVerwechslung(codeVerwechslung, { seite, zeile: zelleNr, spalte: cIdx + 1, bbox })
+      : false;
     if (!direkteDienstId) unbekannteDienste.push({ personId, datum, quellCode: codeRoh });
     zuordnungen.push({
       personId,
@@ -1543,7 +2083,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       konfidenz: konf,
       status: klass.status,
       quellreferenz: ref,
-      pruefungErforderlich: !direkteDienstId || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
+      ...(verwechslungGefunden ? { ocrVerwechslung: true } : {}),
+      pruefungErforderlich: !direkteDienstId || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || verwechslungGefunden,
     });
   };
 
@@ -1578,6 +2119,10 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       const viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
       if (!treffer || treffer.size === 0) {
         unbekanntePersonen.push(roh);
+        merkeVerwechslung(
+          erkenneOcrVerwechslungen(roh, { kontext: "personalnummer", bekannteWerte: bekanntePersonalnummern, exaktBekannt: false }),
+          { seite: km && Number.isInteger(km.seite) ? km.seite : null, zeile: 1, spalte: c + 1, bbox: km && Array.isArray(km.bbox) ? km.bbox : null },
+        );
         merkeRef({
           format: quellFormat,
           ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
@@ -1605,6 +2150,12 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         continue;
       }
       const personId = [...treffer][0];
+      if (viaPersonalnummer) {
+        merkeVerwechslung(
+          erkenneOcrVerwechslungen(roh, { kontext: "personalnummer", bekannteWerte: bekanntePersonalnummern, exaktBekannt: true }),
+          { seite: km && Number.isInteger(km.seite) ? km.seite : null, zeile: 1, spalte: c + 1, bbox: km && Array.isArray(km.bbox) ? km.bbox : null },
+        );
+      }
       personenSpalten.push({ spalte: c, personId });
       merkeRef({
         format: quellFormat,
@@ -1650,6 +2201,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       quellreferenzen,
       quellreferenzenGekuerzt,
       zellenStatusZaehler,
+      verwechslungsHinweise,
+      verwechslungsHinweiseGekuerzt,
     };
     return { ...entwurfTrans, vorschauHash: entwurfHashBerechnen(entwurfTrans) };
   }
@@ -1742,6 +2295,12 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     }
     if (!treffer || treffer.size === 0) {
       unbekanntePersonen.push(pRoh);
+      if (pnrRoh || nutzePnrSpalte >= 0 || PNR_KERN_MUSTER.test(pRoh)) {
+        merkeVerwechslung(
+          erkenneOcrVerwechslungen(pRoh, { kontext: "personalnummer", bekannteWerte: bekanntePersonalnummern, exaktBekannt: false }),
+          { seite: pm0 && Number.isInteger(pm0.seite) ? pm0.seite : null, zeile: r + 2, spalte: primaerPersonSpalte + 1, bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null },
+        );
+      }
       merkeRef({
         format: quellFormat,
         ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
@@ -1769,6 +2328,12 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       continue;
     }
     const personId = [...treffer][0];
+    if (viaPersonalnummer) {
+      merkeVerwechslung(
+        erkenneOcrVerwechslungen(pRoh, { kontext: "personalnummer", bekannteWerte: bekanntePersonalnummern, exaktBekannt: true }),
+        { seite: pm0 && Number.isInteger(pm0.seite) ? pm0.seite : null, zeile: r + 2, spalte: primaerPersonSpalte + 1, bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null },
+      );
+    }
     merkeRef({
       format: quellFormat,
       ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
@@ -1802,6 +2367,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     quellreferenzen,
     quellreferenzenGekuerzt,
     zellenStatusZaehler,
+    verwechslungsHinweise,
+    verwechslungsHinweiseGekuerzt,
   };
   return { ...entwurf, vorschauHash: entwurfHashBerechnen(entwurf) };
 }
@@ -1873,6 +2440,17 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
       unsichereZellen += nichtLesbarN;
       warnungen.push(`NICHT_LESBARE_ZELLEN:${nichtLesbarN}`);
     }
+  }
+  const verwechslungen = Array.isArray(entwurf.verwechslungsHinweise) ? entwurf.verwechslungsHinweise : [];
+  for (const v of verwechslungen) {
+    if (!istObjekt(v)) continue;
+    const typCode = v.typ === "personalnummer"
+      ? "OCR_VERWECHSLUNG_PERSONALNUMMER"
+      : (v.typ === "uhrzeit" ? "OCR_VERWECHSLUNG_UHRZEIT" : "OCR_VERWECHSLUNG_KUERZEL");
+    const ort = `Z${Number.isInteger(v.zeile) ? v.zeile : 0}S${Number.isInteger(v.spalte) ? v.spalte : 0}`;
+    const paare = Array.isArray(v.paare) ? v.paare.filter((p) => /^(?:O\/0|I\/1|S\/5)$/.test(String(p))).join(",") : "";
+    warnungen.push(paare ? `${typCode}:${ort}:${paare}` : `${typCode}:${ort}`);
+    unsichereZellen += 1;
   }
   return {
     plausibel: fehler.length === 0,
@@ -2217,6 +2795,16 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
   } else if (ocrGueltig && istObjekt(eigen(ocrErgebnis, "farbhinweise")) && (!farbhinweise || !farbhinweise.verfuegbar)) {
     farbhinweise = eigen(ocrErgebnis, "farbhinweise");
   }
+  if (farbhinweise && !Object.hasOwn(farbhinweise, "koordinatenRaum")) {
+    const pngMasse = mime === "image/png" ? pngMasseAusHeader(bytes) : null;
+    farbhinweise = Object.freeze({
+      ...farbhinweise,
+      koordinatenRaum: "original",
+      ...(pngMasse && !Object.hasOwn(farbhinweise, "originalGroesse")
+        ? { originalGroesse: Object.freeze({ breite: pngMasse.breite, hoehe: pngMasse.hoehe }) }
+        : {}),
+    });
+  }
 
   if (extr.art === "tabelle") {
     tabelle = erg;
@@ -2250,9 +2838,31 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
         : "Bild lokal strukturgeprüft und über den isolierten OCR-Sidecar ausgewertet.",
     );
   }
-  const bildQualitaet = (tabelle && istObjekt(tabelle.bildQualitaet))
+  const bildQualitaetRoh = (tabelle && istObjekt(tabelle.bildQualitaet))
     ? tabelle.bildQualitaet
     : (ocrGueltig && istObjekt(eigen(ocrErgebnis, "bildQualitaet")) ? eigen(ocrErgebnis, "bildQualitaet") : null);
+  const ocrOffene = ocrGueltig && Array.isArray(eigen(ocrErgebnis, "offeneAusschnitte"))
+    ? eigen(ocrErgebnis, "offeneAusschnitte").filter(istObjekt).slice(0, MAX_SCHWACHE_REGIONEN)
+    : null;
+  const bildQualitaet = bildQualitaetRoh && ocrOffene && ocrOffene.length > 0
+    ? Object.freeze({
+      ...bildQualitaetRoh,
+      offeneAusschnitte: Object.freeze(ocrOffene.map((a) => Object.freeze({
+        seite: Number.isInteger(a.seite) ? a.seite : 1,
+        zeile: Number.isInteger(a.zeile) ? a.zeile : null,
+        spalte: Number.isInteger(a.spalte) ? a.spalte : null,
+        bbox: Array.isArray(a.bbox) && a.bbox.length === 4 ? a.bbox : null,
+        koordinatenRaum: "original",
+        grund: typeof a.grund === "string" ? a.grund : "niedrige_konfidenz",
+        konfidenz: typeof a.konfidenz === "number" && Number.isFinite(a.konfidenz) ? a.konfidenz : null,
+        alternativeSegmentierung: a.alternativeSegmentierung === "versucht_offen" || a.alternativeSegmentierung === "verbessert"
+          ? a.alternativeSegmentierung
+          : "nicht_verfuegbar",
+        ...(typeof a.abbruchGrund === "string" ? { abbruchGrund: a.abbruchGrund } : {}),
+        status: a.status === "verbessert" ? "verbessert" : "offen",
+      }))),
+    })
+    : bildQualitaetRoh;
   if (bildQualitaet && typeof bildQualitaet.fehlendeBereicheHinweis === "string" && bildQualitaet.fehlendeBereicheHinweis) {
     hinweise.push(bildQualitaet.fehlendeBereicheHinweis);
   }
@@ -2312,7 +2922,24 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
   if (strukturGekuerzt && !quelleGekuerzt) {
     hinweise.push("Erkannte Tabellenstruktur wurde auf die lokale Spaltengrenze begrenzt.");
   }
-  const gekuerzt = Boolean(quelleGekuerzt || strukturGekuerzt || schwaerzung.gekuerzt || zuordnungenGekuerzt);
+  const verwechslungsHinweiseSanitiert = Array.isArray(entwurf.verwechslungsHinweise)
+    ? entwurf.verwechslungsHinweise.slice(0, MAX_VERWECHSLUNGEN).map((v) => Object.freeze({
+      typ: v.typ,
+      paare: Object.freeze(Array.isArray(v.paare) ? v.paare.filter((p) => /^(?:O\/0|I\/1|S\/5)$/.test(String(p))) : []),
+      seite: Number.isInteger(v.seite) ? v.seite : null,
+      zeile: Number.isInteger(v.zeile) ? v.zeile : null,
+      spalte: Number.isInteger(v.spalte) ? v.spalte : null,
+      bbox: Array.isArray(v.bbox) ? v.bbox : null,
+      koordinatenRaum: "original",
+      mehrdeutig: v.mehrdeutig === true,
+      grund: typeof v.grund === "string" ? v.grund : "lookalike_hinweis",
+      automatischKorrigiert: false,
+    }))
+    : [];
+  if (verwechslungsHinweiseSanitiert.length > 0) {
+    hinweise.push("Mögliche OCR-Verwechslungen (O/0, I/1, S/5) erkannt. Werte wurden nicht automatisch korrigiert und müssen manuell geprüft werden.");
+  }
+  const gekuerzt = Boolean(quelleGekuerzt || strukturGekuerzt || schwaerzung.gekuerzt || zuordnungenGekuerzt || entwurf.verwechslungsHinweiseGekuerzt);
 
   let xlsxHinweise = null;
   if (erg.xlsxHinweise && istObjekt(erg.xlsxHinweise)) {
@@ -2361,10 +2988,14 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
         dienstId: z.dienstId,
         status: z.status,
         ...(z.quellreferenz ? { quellreferenz: Object.freeze(z.quellreferenz) } : {}),
+        ...(z.ocrVerwechslung === true ? { ocrVerwechslung: true } : {}),
         pruefungErforderlich: z.pruefungErforderlich === true,
         konfidenz: z.konfidenz,
       })),
     ),
+    verwechslungsHinweise: Object.freeze(verwechslungsHinweiseSanitiert),
+    verwechslungsHinweiseAnzahl: Array.isArray(entwurf.verwechslungsHinweise) ? entwurf.verwechslungsHinweise.length : 0,
+    ...(bildQualitaet && Array.isArray(bildQualitaet.offeneAusschnitte) ? { offeneAusschnitte: bildQualitaet.offeneAusschnitte } : {}),
     quellreferenzen: Object.freeze(
       entwurf.quellreferenzen.slice(0, MAX_QUELLREFERENZEN_VORSCHAU).map((r) => Object.freeze(r)),
     ),

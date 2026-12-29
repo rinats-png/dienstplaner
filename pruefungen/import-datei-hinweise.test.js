@@ -15,6 +15,8 @@ import zlib from "node:zlib";
 import { parseDatei } from "../server/lib/import/parser.mjs";
 import { parseDokumentTabellen } from "../server/lib/import/dokument-tabellen.mjs";
 import { parseDokumentDatei } from "../server/lib/import/parser-prozess.mjs";
+import { ABWESENHEIT_TEXT, erstelleZellEintrag, istAbwesenheitsHinweis } from "../server/lib/import/altplan-modell.mjs";
+import { schichtmodelleAnalysieren } from "../server/lib/import/schichtpruefung.mjs";
 
 const NAME = "Mueller-Joerg";                 // steht für einen Personennamen im Dateinamen
 const ALT_ENDUNG = { code: "ENDUNG_ABWEICHEND", nachricht: `Die Dateiendung „.${NAME.toLowerCase()}“ passt nicht zum Inhalt; die Datei wurde als CSV gelesen.` };
@@ -359,5 +361,91 @@ describe("ALT-02 Sicherheitsgrenzen & Legacy-.doc-Abweisung", () => {
       expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "word/media/poly.png", daten }]), name: `${label}.docx` }), label)
         .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
     }
+  });
+
+  it("Art.-9-Härtung: altplan-modell, dokument-tabellen (DOCX/ODT) und schichtpruefung neutralisieren Sonderkategorien", () => {
+    for (const wort of ["Fieber", "Erkältung", "Quarantäne", "Therapie", "Schmerzen", "krnk",
+      "Betriebsrat", "Personalrat", "Gewerkschaft", "Mitarbeitervertretung", "Schwerbehindertenvertretung", "MAV", "SBV"]) {
+      expect(istAbwesenheitsHinweis(wort), wort).toBe(true);
+    }
+    for (const erlaubt of ["F", "S", "N", "OP", "RB", "Krankenpfleger", "Gesundheits- und Krankenpflegerin"]) {
+      expect(istAbwesenheitsHinweis(erlaubt), erlaubt).toBe(false);
+    }
+
+    const verteidigt = erstelleZellEintrag({
+      zustand: "nicht_sichtbar",
+      anzeigeText: "krank (Grippe)",
+      quelle: {
+        format: "xlsx", blatt: "Versteckt", zeile: 2, spalte: 3, zelle: "C2",
+        erkannteRolle: "daten", zuordnungsgrund: "ausgeblendet", status: "ausgelassen",
+        originalText: "krank (Grippe)",
+      },
+    });
+    expect(verteidigt).toMatchObject({
+      zustand: "abwesenheit",
+      anzeigeText: ABWESENHEIT_TEXT,
+      quelle: { status: "ausgelassen", zuordnungsgrund: "abwesenheit_neutralisiert" },
+    });
+    expect(verteidigt.quelle.originalText).toBeUndefined();
+
+    const docxArt9 = '<w:document><w:body><w:tbl>'
+      + '<w:tr><w:tc><w:p><w:r><w:t>F</w:t></w:r></w:p></w:tc>'
+      + '<w:tc><w:p><w:r><w:t>krank (Grippe)</w:t></w:r></w:p></w:tc>'
+      + '<w:tc><w:p><w:r><w:t>Betriebsrat</w:t></w:r></w:p></w:tc>'
+      + '<w:tc><w:p><w:r><w:t>Schwangerschaft</w:t></w:r></w:p></w:tc>'
+      + '<w:tc><w:p><w:r><w:t>Fieber</w:t></w:r></w:p></w:tc></w:tr>'
+      + '</w:tbl></w:body></w:document>';
+    const rDocx = parseDokumentTabellen({ buffer: baueDocx(docxArt9), name: "art9.docx" });
+    expect(rDocx.ok).toBe(true);
+    expect(rDocx.tabellen[0].zeilen[0]).toEqual(["F", ABWESENHEIT_TEXT, ABWESENHEIT_TEXT, ABWESENHEIT_TEXT, ABWESENHEIT_TEXT]);
+    const jDocx = JSON.stringify(rDocx);
+    for (const geheim of ["Grippe", "krank", "Betriebsrat", "Schwangerschaft", "Fieber"]) expect(jDocx).not.toContain(geheim);
+
+    const odtArt9 = '<office:document-content><office:body><office:text><table:table table:name="Krankmeldungen">'
+      + '<table:table-row><table:table-cell><text:p>krank (Grippe)</text:p></table:table-cell>'
+      + '<table:table-cell><text:p>S</text:p></table:table-cell></table:table-row>'
+      + '</table:table></office:text></office:body></office:document-content>';
+    const rOdt = parseDokumentTabellen({ buffer: baueOdt(odtArt9), name: "art9.odt" });
+    expect(rOdt.ok).toBe(true);
+    expect(rOdt.tabellen[0].name).toBe(ABWESENHEIT_TEXT);
+    expect(rOdt.tabellen[0].zeilen[0]).toEqual([ABWESENHEIT_TEXT, "S"]);
+    expect(JSON.stringify(rOdt)).not.toContain("Grippe");
+    expect(JSON.stringify(rOdt)).not.toContain("Krankmeldungen");
+
+    const pr = schichtmodelleAnalysieren({
+      mandant: {
+        id: "m1", name: "Test", bundesland: "NW", land: "DE",
+        einheiten: [], standorte: [],
+        dienstarten: [{ id: "n", kurz: "N", name: "Nacht", start: "22:00", ende: "06:00" }, { id: "f", kurz: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+        einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
+        personen: [],
+      },
+      modellZeilen: [
+        ["Modell", "Tag", "Dienst"],
+        ["Sonderplan Betriebsrat Grippe", 1, "N"],
+        ["Sonderplan Betriebsrat Grippe", 2, "F"],
+      ],
+      von: "2027-01-04", bis: "2027-01-10",
+    });
+    expect(pr.ok).toBe(true);
+    expect(pr.befunde.length).toBeGreaterThan(0);
+    for (const bf of pr.befunde) {
+      expect(String(bf.titel || "") + String(bf.text || "")).not.toMatch(/Betriebsrat|Grippe/);
+    }
+  });
+
+  it("weist ODT+OOXML- und DOCX+XLSX/PPTX-Polyglot-ZIPs (auch Groß-/Kleinschreibung) fail-closed ab", () => {
+    const okOdt = '<office:document-content><office:body><office:text><table:table><table:table-row><table:table-cell><text:p>ok</text:p></table:table-cell></table:table-row></table:table></office:text></office:body></office:document-content>';
+    const okDoc = '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>ok</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
+    expect(parseDokumentTabellen({ buffer: baueOdt(okOdt, [{ name: "XL/Workbook.XML", daten: "<workbook/>" }]), name: "poly-xlsx.odt" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(okOdt, [{ name: "word/document.xml", daten: okDoc }]), name: "poly-docx.odt" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueOdt(okOdt, [{ name: "ppt/presentation.xml", daten: "<presentation/>" }]), name: "poly-pptx.odt" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "xl/workbook.xml", daten: "<workbook/>" }]), name: "poly-xlsx.docx" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
+    expect(parseDokumentTabellen({ buffer: baueDocx(okDoc, [{ name: "PPT/Presentation.XML", daten: "<presentation/>" }]), name: "poly-pptx.docx" }))
+      .toMatchObject({ ok: false, code: "UNSICHERER_INHALT" });
   });
 });

@@ -82,12 +82,22 @@ function eintragFormOk(e, mandantId) {
   if (e.mandantId !== mandantId) return false;
   if (typeof e.standortId !== "string" || !e.standortId.trim()) return false;
   if (typeof e.vorlageId !== "string" || !e.vorlageId.trim()) return false;
+  const erwarteterScope = zuordnungScopeSchluessel({
+    mandantId: e.mandantId,
+    standortId: e.standortId,
+    vorlageId: e.vorlageId,
+  });
+  if (!erwarteterScope || e.scope !== erwarteterScope) return false;
   if (e.typ !== "kuerzel" && e.typ !== "farbe") return false;
   if (typeof e.normCode !== "string" || !e.normCode) return false;
   if (!e.ziel || typeof e.ziel !== "object" || Array.isArray(e.ziel)) return false;
   if (!["dienst", "dienstfrei", "abwesenheit"].includes(e.ziel.rolle)) return false;
+  if (e.ziel.rolle === "dienst" && (typeof e.ziel.dienstId !== "string" || !e.ziel.dienstId.trim())) return false;
+  if (e.legendeHash !== undefined && e.legendeHash !== null
+    && (typeof e.legendeHash !== "string" || !/^[0-9a-f]{64}$/.test(e.legendeHash))) return false;
   if (e.status !== "aktiv" && e.status !== "widerrufen") return false;
   if (typeof e.widerrufen !== "boolean") return false;
+  if (e.widerrufen !== (e.status === "widerrufen")) return false;
   if (!Number.isInteger(e.version) || e.version < 1) return false;
   return true;
 }
@@ -232,6 +242,10 @@ export async function altplanMappingWiderrufen(o) {
   return unterRaumsperre(o.raum, async () => {
     const st = storeHolenPruefen(o.storeHolen);
     const aktuell = sammlungPruefen(await st.get(schluessel, { type: "json" }), o.mandantId);
+    const vorhanden = aktuell.eintraege.find((e) => e.id === o.id && e.scope === scope);
+    if (vorhanden && vorhanden.status === "widerrufen" && vorhanden.widerrufen === true) {
+      return { eintrag: vorhanden, bereitsWiderrufen: true };
+    }
     const ergebnis = mappingWiderrufen(aktuell, {
       id: o.id,
       mandantId: o.mandantId,

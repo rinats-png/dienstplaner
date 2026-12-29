@@ -27,10 +27,14 @@ const XLSX_MAX_STRINGS = 50_000;
 const PDF_MAX_STREAMS = 200;
 const PDF_MAX_STREAM_ENTPACKT = 2 * 1024 * 1024;
 const PDF_MAX_GESAMT_ENTPACKT = 5 * 1024 * 1024;
+const PDF_BILD_STREAM_MUSTER = /\/Subtype\s*\/Image(?![A-Za-z0-9])|\/(?:DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)(?![A-Za-z0-9])/;
 const PDF_BILD_STREAM_MUSTER_G = /\/Subtype\s*\/Image(?![A-Za-z0-9])|\/(?:DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)(?![A-Za-z0-9])/g;
+const PDF_AKTIV_MUSTER = /\/(?:JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE|ResetForm|Rendition|Sound|Movie|Filespec|GoTo3DView)(?![A-Za-z0-9])/;
+const PDF_MAX_OBJEKTE = 2000;
+const PDF_MAX_UNLESBAR = 500;
 const PDF_BBOX_MAX_WOERTER = 50_000;
 const PDF_BBOX_MAX_KOORD = 1_000_000;
-const PDF_BBOX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
+const PDF_BBOX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY|ATTLIST|ELEMENT|NOTATION)\b|<\?(?!xml(?:\s|\?>))/i;
 const PNG_FARB_MAX_PIXEL = 1_000_000;
 const PNG_FARB_MAX_IDAT = 2 * 1024 * 1024;
 const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
@@ -324,19 +328,373 @@ function pdfHexDekodieren(hex) {
   return bytes.toString("latin1");
 }
 
-function extrahiereTextAusPdfStream(streamText) {
+function istGueltigeBbox(bbox) {
+  return Array.isArray(bbox)
+    && bbox.length === 4
+    && bbox.every((v) => typeof v === "number" && Number.isFinite(v))
+    && bbox[2] > 0
+    && bbox[3] > 0;
+}
+
+function fuegeUnlesbarHinzu(liste, eintrag) {
+  if (liste.length < PDF_MAX_UNLESBAR) liste.push(eintrag);
+}
+
+function matrixMul(m1, m2) {
+  return [
+    m1[0] * m2[0] + m1[1] * m2[2],
+    m1[0] * m2[1] + m1[1] * m2[3],
+    m1[2] * m2[0] + m1[3] * m2[2],
+    m1[2] * m2[1] + m1[3] * m2[3],
+    m1[4] * m2[0] + m1[5] * m2[2] + m2[4],
+    m1[4] * m2[1] + m1[5] * m2[3] + m2[5],
+  ];
+}
+
+function transformPunkt(x, y, m) {
+  return [x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]];
+}
+
+function runde2(v) {
+  return Math.round(v * 100) / 100;
+}
+
+function vereinigeBbox(liste) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let gefunden = false;
+  for (const el of liste) {
+    const b = el && Array.isArray(el.bbox) ? el.bbox : el;
+    if (!istGueltigeBbox(b)) continue;
+    gefunden = true;
+    if (b[0] < minX) minX = b[0];
+    if (b[1] < minY) minY = b[1];
+    if (b[0] + b[2] > maxX) maxX = b[0] + b[2];
+    if (b[1] + b[3] > maxY) maxY = b[1] + b[3];
+  }
+  if (!gefunden || maxX <= minX || maxY <= minY) return null;
+  return [runde2(minX), runde2(minY), runde2(maxX - minX), runde2(maxY - minY)];
+}
+
+function gruppiereTextRegionen(woerter, seiteNr) {
+  const gueltig = woerter.filter((w) => w && istGueltigeBbox(w.bbox));
+  if (gueltig.length === 0) return [];
+  const sortiert = [...gueltig].sort((a, b) => (a.bbox[1] - b.bbox[1]) || (a.bbox[0] - b.bbox[0]));
   const zeilen = [];
+  for (const w of sortiert) {
+    const [, y, , h] = w.bbox;
+    const cy = y + h / 2;
+    const letzte = zeilen[zeilen.length - 1];
+    if (letzte && Math.abs(cy - (letzte.minY + letzte.maxY) / 2) <= Math.max(letzte.maxH, h, 8) * 0.8) {
+      letzte.woerter.push(w);
+      if (y < letzte.minY) letzte.minY = y;
+      if (y + h > letzte.maxY) letzte.maxY = y + h;
+      if (h > letzte.maxH) letzte.maxH = h;
+    } else {
+      zeilen.push({ woerter: [w], minY: y, maxY: y + h, maxH: h });
+    }
+  }
+  const bloecke = [];
+  for (const z of zeilen) {
+    const letzter = bloecke[bloecke.length - 1];
+    const abstand = letzter ? z.minY - letzter.maxY : Infinity;
+    const maxAbstand = letzter ? Math.max(Math.max(letzter.maxH, z.maxH, 12) * 2.5, 36) : 0;
+    if (letzter && abstand <= maxAbstand) {
+      letzter.woerter.push(...z.woerter);
+      if (z.maxY > letzter.maxY) letzter.maxY = z.maxY;
+      if (z.maxH > letzter.maxH) letzter.maxH = z.maxH;
+    } else {
+      bloecke.push({ woerter: [...z.woerter], minY: z.minY, maxY: z.maxY, maxH: z.maxH });
+    }
+  }
+  return bloecke
+    .map((b) => {
+      const bbox = vereinigeBbox(b.woerter);
+      return bbox ? { seite: seiteNr, bbox, woerterAnzahl: b.woerter.length } : null;
+    })
+    .filter(Boolean);
+}
+
+function entfernePdfStrings(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "%") {
+      while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i += 1;
+      out += " ";
+      continue;
+    }
+    if (ch === "(") {
+      let tiefe = 1;
+      i += 1;
+      while (i < text.length && tiefe > 0) {
+        if (text[i] === "\\") { i += 2; continue; }
+        if (text[i] === "(") tiefe += 1;
+        else if (text[i] === ")") tiefe -= 1;
+        i += 1;
+      }
+      i -= 1;
+      out += "()";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function extrahierePdfDictAb(text, startIdx) {
+  if (startIdx < 0 || text[startIdx] !== "<" || text[startIdx + 1] !== "<") return null;
+  let tiefe = 0;
+  for (let i = startIdx; i < text.length - 1; i += 1) {
+    const ch = text[i];
+    if (ch === "(") {
+      let sTiefe = 1;
+      i += 1;
+      while (i < text.length && sTiefe > 0) {
+        if (text[i] === "\\") { i += 2; continue; }
+        if (text[i] === "(") sTiefe += 1;
+        else if (text[i] === ")") sTiefe -= 1;
+        i += 1;
+      }
+      i -= 1;
+      continue;
+    }
+    if (ch === "<" && text[i + 1] === "<") { tiefe += 1; i += 1; continue; }
+    if (ch === ">" && text[i + 1] === ">") {
+      tiefe -= 1;
+      i += 1;
+      if (tiefe === 0) return text.slice(startIdx + 2, i - 1);
+    }
+  }
+  return null;
+}
+
+function extrahierePdfRefListe(roh) {
+  const refs = [];
+  const re = /(\d+)\s+\d+\s+R(?![A-Za-z0-9])/g;
+  let m;
+  while (refs.length < 512 && (m = re.exec(roh)) !== null) {
+    const n = Number(m[1]);
+    if (Number.isSafeInteger(n) && n >= 0) refs.push(n);
+  }
+  return refs;
+}
+
+function lesePdfXObjectMap(dictText, objekte) {
+  const map = new Map();
+  const keyMatch = /\/XObject\s*/.exec(dictText);
+  if (!keyMatch) return map;
+  const nachKey = keyMatch.index + keyMatch[0].length;
+  let xDict = null;
+  if (dictText[nachKey] === "<" && dictText[nachKey + 1] === "<") {
+    xDict = extrahierePdfDictAb(dictText, nachKey);
+  } else {
+    const rm = /^(\d+)\s+\d+\s+R(?![A-Za-z0-9])/.exec(dictText.slice(nachKey, nachKey + 32));
+    if (rm) {
+      const refObj = objekte.get(Number(rm[1]));
+      if (refObj) {
+        const dIdx = refObj.dict.indexOf("<<");
+        xDict = dIdx >= 0 ? extrahierePdfDictAb(refObj.dict, dIdx) : refObj.dict;
+      }
+    }
+  }
+  if (!xDict) return map;
+  const eRe = /\/([^\s/<>[\]()]+)\s+(\d+)\s+\d+\s+R(?![A-Za-z0-9])/g;
+  let em;
+  while (map.size < 256 && (em = eRe.exec(xDict)) !== null) {
+    const objNr = Number(em[2]);
+    if (Number.isSafeInteger(objNr) && objNr >= 0) map.set(em[1], objNr);
+  }
+  return map;
+}
+
+function pdfNameAufloesen(s) {
+  return s.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+function bauePdfObjektUndSeitenKarte(latin) {
+  const objekte = new Map();
+  const objRe = /(\d+)\s+\d+\s+obj(?![A-Za-z0-9])/g;
+  let hatAktiveInhalte = false;
+  let om;
+  let zaehler = 0;
+
+  while (zaehler < PDF_MAX_OBJEKTE && (om = objRe.exec(latin)) !== null) {
+    const vor = om.index > 0 ? latin[om.index - 1] : "\n";
+    if (vor !== "\n" && vor !== "\r" && vor !== " " && vor !== "\t") continue;
+    const objNr = Number(om[1]);
+    if (!Number.isSafeInteger(objNr)) continue;
+    zaehler += 1;
+    const bodyStart = om.index + om[0].length;
+    const endObjIdx = latin.indexOf("endobj", bodyStart);
+    const streamIdx = latin.indexOf("stream", bodyStart);
+    let dictEnd = Math.min(latin.length, bodyStart + 4096);
+    if (endObjIdx >= 0 && endObjIdx < dictEnd) dictEnd = endObjIdx;
+    if (streamIdx >= 0 && streamIdx < dictEnd) dictEnd = streamIdx;
+    const dict = latin.slice(bodyStart, dictEnd);
+    const sauberDict = entfernePdfStrings(dict);
+    if (!hatAktiveInhalte && PDF_AKTIV_MUSTER.test(pdfNameAufloesen(sauberDict))) {
+      hatAktiveInhalte = true;
+    }
+    const istPages = /\/Type\s*\/Pages(?![A-Za-z0-9])/.test(sauberDict);
+    const istPage = !istPages && /\/Type\s*\/Page(?![A-Za-z0-9])/.test(sauberDict);
+    objekte.set(objNr, { objNr, dict: sauberDict, istPages, istPage });
+  }
+
+  const geordneteSeitenObjNrs = [];
+  const gesehenSeiten = new Set();
+  const besuchtePages = new Set();
+  const besuchePages = (objNr, tiefe) => {
+    if (tiefe > 32 || besuchtePages.has(objNr)) return;
+    const obj = objekte.get(objNr);
+    if (!obj) return;
+    if (obj.istPage) {
+      if (!gesehenSeiten.has(objNr)) {
+        gesehenSeiten.add(objNr);
+        geordneteSeitenObjNrs.push(objNr);
+      }
+      return;
+    }
+    if (!obj.istPages) return;
+    besuchtePages.add(objNr);
+    const km = /\/Kids\s*\[([^\]]*)\]/.exec(obj.dict);
+    if (!km) return;
+    for (const ref of extrahierePdfRefListe(km[1])) {
+      besuchePages(ref, tiefe + 1);
+    }
+  };
+  for (const obj of objekte.values()) {
+    if (obj.istPages && !/\/Parent\b/.test(obj.dict)) besuchePages(obj.objNr, 0);
+  }
+  for (const obj of objekte.values()) {
+    if (obj.istPage && !gesehenSeiten.has(obj.objNr)) {
+      gesehenSeiten.add(obj.objNr);
+      geordneteSeitenObjNrs.push(obj.objNr);
+    }
+  }
+
+  const seitenMeta = new Map();
+  const streamZuSeite = new Map();
+  const bildZuSeite = new Map();
+  geordneteSeitenObjNrs.forEach((objNr, idx) => {
+    const seite = idx + 1;
+    const obj = objekte.get(objNr);
+    let mediaBox = null;
+    const mb = /\/MediaBox\s*\[\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*\]/.exec(obj.dict);
+    if (mb) {
+      const vals = mb.slice(1).map(Number);
+      if (vals.every((v) => Number.isFinite(v) && Math.abs(v) <= PDF_BBOX_MAX_KOORD) && vals[2] > vals[0] && vals[3] > vals[1]) {
+        mediaBox = [runde2(vals[0]), runde2(vals[1]), runde2(vals[2] - vals[0]), runde2(vals[3] - vals[1])];
+      }
+    }
+    const contentRefs = [];
+    const cm = /\/Contents\s*(?:\[([^\]]*)\]|(\d+)\s+\d+\s+R(?![A-Za-z0-9]))/.exec(obj.dict);
+    if (cm) {
+      if (cm[1] !== undefined) contentRefs.push(...extrahierePdfRefListe(cm[1]));
+      else if (cm[2] !== undefined) contentRefs.push(Number(cm[2]));
+    }
+    for (const ref of contentRefs) {
+      if (!streamZuSeite.has(ref)) streamZuSeite.set(ref, seite);
+    }
+
+    let resDict = obj.dict;
+    const rm = /\/Resources\s*/.exec(obj.dict);
+    if (rm) {
+      const nachRes = rm.index + rm[0].length;
+      if (obj.dict[nachRes] === "<" && obj.dict[nachRes + 1] === "<") {
+        resDict = extrahierePdfDictAb(obj.dict, nachRes) || "";
+      } else {
+        const refM = /^(\d+)\s+\d+\s+R(?![A-Za-z0-9])/.exec(obj.dict.slice(nachRes, nachRes + 32));
+        if (refM && objekte.has(Number(refM[1]))) {
+          resDict = objekte.get(Number(refM[1])).dict;
+        }
+      }
+    }
+    const xObjects = lesePdfXObjectMap(resDict, objekte);
+    for (const targetObjNr of xObjects.values()) {
+      const target = objekte.get(targetObjNr);
+      if (target && PDF_BILD_STREAM_MUSTER.test(target.dict) && !bildZuSeite.has(targetObjNr)) {
+        bildZuSeite.set(targetObjNr, seite);
+      }
+    }
+    seitenMeta.set(seite, { seite, objNr, mediaBox, contentRefs, xObjects });
+  });
+
+  return { objekte, seitenMeta, streamZuSeite, bildZuSeite, hatAktiveInhalte };
+}
+
+function extrahiereTextAusPdfStreamMitKoordinaten(streamText, opt = {}) {
+  const seite = opt.seite ?? null;
+  const objektNr = opt.objektNr ?? null;
+  const streamIndex = opt.streamIndex ?? null;
+  const offset = opt.offset ?? 0;
+  const maxWoerter = opt.maxWoerter ?? PDF_BBOX_MAX_WOERTER;
+  const unlesbareBereiche = opt.unlesbareBereiche ?? [];
+  const zeilen = [];
+  const woerter = [];
+  const bildPlatzierungen = [];
   let aktuelle = "";
+  let gekuerzt = false;
+  let hatTextOperatorMitDaten = false;
+
   const abschliessen = () => {
     const sauber = aktuelle.replace(/[^\t\x20-\x7e\u00a0-\u024f]/g, "").trimEnd();
     if (sauber.trim().length > 0) zeilen.push(sauber);
     aktuelle = "";
   };
 
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const grafikStapel = [];
+  let tm = [1, 0, 0, 1, 0, 0];
+  let tlm = [1, 0, 0, 1, 0, 0];
+  let leading = 0;
+  let fontSize = 10;
+  let numStack = [];
   let i = 0;
   const len = streamText.length;
   let letztesToken = null;
   let letztesY = null;
+
+  const erfasseWort = (rohWert) => {
+    const sauber = rohWert.replace(/[^\t\x20-\x7e\u00a0-\u024f]/g, "").trim();
+    if (!sauber) return;
+    const gesamt = matrixMul(tm, ctm);
+    const x = gesamt[4];
+    const y = gesamt[5];
+    const hRoh = Math.abs(fontSize * Math.hypot(gesamt[2], gesamt[3]));
+    const h = Number.isFinite(hRoh) && hRoh > 0 ? Math.min(hRoh, 500) : fontSize;
+    const wRoh = Math.max(1, sauber.length * h * 0.5);
+    if (!Number.isFinite(x) || !Number.isFinite(y)
+      || Math.abs(x) > PDF_BBOX_MAX_KOORD || Math.abs(y) > PDF_BBOX_MAX_KOORD
+      || !Number.isFinite(h) || !Number.isFinite(wRoh)) {
+      fuegeUnlesbarHinzu(unlesbareBereiche, {
+        grund: "KOORDINATE_UNGUELTIG",
+        seite,
+        objektNr,
+        streamIndex,
+        offset,
+        bbox: null,
+      });
+      return;
+    }
+    if (woerter.length >= maxWoerter) {
+      gekuerzt = true;
+      return;
+    }
+    woerter.push({
+      seite: seite ?? 1,
+      text: sauber,
+      bbox: [runde2(x), runde2(y), runde2(Math.max(1, wRoh)), runde2(Math.max(1, h))],
+      quelle: "pdf_text_lokal",
+    });
+    const textSkalaX = Math.hypot(tm[0], tm[1]);
+    if (Number.isFinite(textSkalaX) && textSkalaX > 0) {
+      tm = [...tm];
+      tm[4] += Math.max(1, sauber.length * fontSize * 0.5);
+    }
+  };
 
   while (i < len) {
     const ch = streamText[i];
@@ -347,7 +705,7 @@ function extrahiereTextAusPdfStream(streamText) {
     }
     if (ch === "(") {
       let tiefe = 1;
-      let start = i + 1;
+      const start = i + 1;
       i += 1;
       while (i < len && tiefe > 0) {
         if (streamText[i] === "\\") { i += 2; continue; }
@@ -404,44 +762,192 @@ function extrahiereTextAusPdfStream(streamText) {
     const start = i;
     while (i < len && streamText[i] > " " && !"()<>[]".includes(streamText[i])) i += 1;
     const op = streamText.slice(start, i);
-    if (op === "Tj" && letztesToken && letztesToken.typ === "str") {
-      aktuelle += letztesToken.wert;
+    if (op.startsWith("/") && op.length > 1) {
+      letztesToken = { typ: "name", wert: op.slice(1) };
+      continue;
+    }
+    if (/^-?\d+(?:\.\d+)?$/.test(op)) {
+      const wert = Number(op);
+      numStack.push(wert);
+      if (numStack.length > 16) numStack.shift();
+      letztesToken = { typ: "num", wert };
+      continue;
+    }
+    if (op === "q") {
+      if (grafikStapel.length < 64) grafikStapel.push([...ctm]);
+      numStack = [];
+    } else if (op === "Q") {
+      if (grafikStapel.length > 0) ctm = grafikStapel.pop();
+      numStack = [];
+    } else if (op === "cm") {
+      if (numStack.length >= 6) {
+        const m = numStack.slice(-6);
+        if (m.every((v) => Number.isFinite(v) && Math.abs(v) <= PDF_BBOX_MAX_KOORD)) {
+          ctm = matrixMul(m, ctm);
+        } else {
+          fuegeUnlesbarHinzu(unlesbareBereiche, {
+            grund: "KOORDINATE_UNGUELTIG",
+            seite,
+            objektNr,
+            streamIndex,
+            offset,
+            bbox: null,
+          });
+        }
+      }
+      numStack = [];
+    } else if (op === "BT") {
+      tm = [1, 0, 0, 1, 0, 0];
+      tlm = [1, 0, 0, 1, 0, 0];
+      letztesY = null;
+      numStack = [];
+    } else if (op === "Tf") {
+      if (numStack.length >= 1) {
+        const sz = Math.abs(numStack[numStack.length - 1]);
+        if (Number.isFinite(sz) && sz > 0 && sz <= 500) fontSize = sz;
+      }
+      numStack = [];
+    } else if (op === "TL") {
+      if (numStack.length >= 1 && Number.isFinite(numStack[numStack.length - 1])) {
+        leading = numStack[numStack.length - 1];
+      }
+      numStack = [];
+    } else if (op === "Do" && letztesToken && letztesToken.typ === "name") {
+      const p0 = transformPunkt(0, 0, ctm);
+      const p1 = transformPunkt(1, 0, ctm);
+      const p2 = transformPunkt(0, 1, ctm);
+      const p3 = transformPunkt(1, 1, ctm);
+      const xs = [p0[0], p1[0], p2[0], p3[0]];
+      const ys = [p0[1], p1[1], p2[1], p3[1]];
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const w = maxX - minX;
+      const h = maxY - minY;
+      if ([minX, minY, maxX, maxY, w, h].every((v) => Number.isFinite(v) && Math.abs(v) <= PDF_BBOX_MAX_KOORD)
+        && w > 0 && h > 0) {
+        bildPlatzierungen.push({
+          name: letztesToken.wert,
+          seite,
+          bbox: [runde2(minX), runde2(minY), runde2(w), runde2(h)],
+        });
+      } else {
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "BILD_KOORDINATE_UNGUELTIG",
+          seite,
+          objektNr,
+          streamIndex,
+          offset,
+          bbox: null,
+        });
+      }
       letztesToken = null;
+      numStack = [];
+    } else if (op === "Tj" && letztesToken && letztesToken.typ === "str") {
+      if (letztesToken.wert.length > 0) hatTextOperatorMitDaten = true;
+      aktuelle += letztesToken.wert;
+      erfasseWort(letztesToken.wert);
+      letztesToken = null;
+      numStack = [];
     } else if (op === "TJ" && letztesToken && letztesToken.typ === "arr") {
+      if (letztesToken.wert.length > 0) hatTextOperatorMitDaten = true;
       aktuelle += letztesToken.wert;
+      erfasseWort(letztesToken.wert);
       letztesToken = null;
+      numStack = [];
     } else if (op === "'" || op === '"') {
       abschliessen();
-      if (letztesToken && letztesToken.typ === "str") aktuelle += letztesToken.wert;
+      tlm = matrixMul([1, 0, 0, 1, 0, -leading], tlm);
+      tm = [...tlm];
+      if (letztesToken && letztesToken.typ === "str") {
+        if (letztesToken.wert.length > 0) hatTextOperatorMitDaten = true;
+        aktuelle += letztesToken.wert;
+        erfasseWort(letztesToken.wert);
+      }
       letztesToken = null;
+      numStack = [];
     } else if (op === "T*" || op === "ET") {
       abschliessen();
-      letztesY = null;
+      if (op === "T*") {
+        tlm = matrixMul([1, 0, 0, 1, 0, -leading], tlm);
+        tm = [...tlm];
+      } else {
+        letztesY = null;
+      }
+      numStack = [];
     } else if (op === "Td" || op === "TD") {
+      const tx = numStack.length >= 2 ? numStack[numStack.length - 2] : 0;
+      const ty = numStack.length >= 1 ? numStack[numStack.length - 1] : (letztesToken && letztesToken.typ === "num" ? letztesToken.wert : 0);
+      if (Number.isFinite(tx) && Number.isFinite(ty)) {
+        if (op === "TD") leading = -ty;
+        tlm = matrixMul([1, 0, 0, 1, tx, ty], tlm);
+        tm = [...tlm];
+      }
       if (letztesToken && letztesToken.typ === "num" && Number.isFinite(letztesToken.wert) && Math.abs(letztesToken.wert) > 2) {
         abschliessen();
       } else if (aktuelle.length > 0 && !aktuelle.endsWith(" ") && !aktuelle.endsWith("\t")) {
         aktuelle += "\t";
       }
       letztesToken = null;
+      numStack = [];
     } else if (op === "Tm") {
+      if (numStack.length >= 6) {
+        const m = numStack.slice(-6);
+        if (m.every((v) => Number.isFinite(v) && Math.abs(v) <= PDF_BBOX_MAX_KOORD)) {
+          tm = [...m];
+          tlm = [...m];
+        } else {
+          fuegeUnlesbarHinzu(unlesbareBereiche, {
+            grund: "KOORDINATE_UNGUELTIG",
+            seite,
+            objektNr,
+            streamIndex,
+            offset,
+            bbox: null,
+          });
+        }
+      }
       if (letztesToken && letztesToken.typ === "num" && Number.isFinite(letztesToken.wert)) {
         if (letztesY !== null && Math.abs(letztesToken.wert - letztesY) > 2) abschliessen();
         else if (aktuelle.length > 0 && !aktuelle.endsWith("\t")) aktuelle += "\t";
         letztesY = letztesToken.wert;
       }
       letztesToken = null;
-    } else if (/^-?\d+(?:\.\d+)?$/.test(op)) {
-      letztesToken = { typ: "num", wert: Number(op) };
+      numStack = [];
+    } else {
+      numStack = [];
     }
   }
   abschliessen();
-  return zeilen.join("\n");
+  return { text: zeilen.join("\n"), woerter, bildPlatzierungen, gekuerzt, hatTextOperatorMitDaten };
+}
+
+function findePdfBtBloeckeLinear(latin, maxBloecke = PDF_MAX_STREAMS) {
+  const bloecke = [];
+  let pos = 0;
+  while (bloecke.length < maxBloecke && pos < latin.length) {
+    const btIdx = latin.indexOf("BT", pos);
+    if (btIdx < 0) break;
+    const vor = btIdx > 0 ? latin[btIdx - 1] : "\n";
+    const nach = btIdx + 2 < latin.length ? latin[btIdx + 2] : "\n";
+    if (!/[\s>\]]/.test(vor) || !/[\s<(]/.test(nach)) {
+      pos = btIdx + 2;
+      continue;
+    }
+    const etIdx = latin.indexOf("ET", btIdx + 2);
+    if (etIdx < 0) break;
+    bloecke.push({ start: btIdx, text: latin.slice(btIdx, etIdx + 2) });
+    pos = etIdx + 2;
+  }
+  return bloecke;
 }
 
 /**
  * Lokale Textextraktion für strukturierte Text-PDFs ohne externes Binary.
- * Unterstützt unkomprimierte sowie größenbegrenzte FlateDecode-Streams.
+ * Unterstützt unkomprimierte sowie größenbegrenzte FlateDecode-Streams,
+ * seiten-/koordinatenweise Auswertung, Bild-Stream-Ausschluss sowie
+ * Deduplizierung zwischen Text- und Bildschicht derselben Tabelle.
  * @param {Buffer | Uint8Array} bytes
  */
 export function extrahierePdfText(bytes) {
@@ -453,6 +959,11 @@ export function extrahierePdfText(bytes) {
       inhalt: "",
       hatTextlayer: false,
       gekuerzt: false,
+      seiten: [],
+      bildBereiche: [],
+      unlesbareBereiche: [{ grund: "PDF_UNGUELTIG", seite: null, objektNr: null, streamIndex: null, offset: 0, bbox: null }],
+      bildDuplikateVermieden: 0,
+      hatAktiveInhalte: false,
       hinweise: ["PDF-Datei konnte lokal nicht gelesen werden (leer, ungültig oder zu groß)."],
     };
   }
@@ -464,16 +975,34 @@ export function extrahierePdfText(bytes) {
       inhalt: "",
       hatTextlayer: false,
       gekuerzt: false,
+      seiten: [],
+      bildBereiche: [],
+      unlesbareBereiche: [{ grund: "PDF_KOPF_UNGUELTIG", seite: null, objektNr: null, streamIndex: null, offset: 0, bbox: null }],
+      bildDuplikateVermieden: 0,
+      hatAktiveInhalte: false,
       hinweise: ["PDF-Datei hat einen ungültigen PDF-Kopf oder eine nicht unterstützte Version."],
     };
   }
+
+  const karte = bauePdfObjektUndSeitenKarte(latin);
   const teile = [];
+  const unlesbareBereiche = [];
+  const seitenWoerter = new Map();
+  const seitenTextRegionen = new Map();
+  const bildStreamsRoh = [];
+  const bildPlatzierungen = [];
+  let woerterGesamt = 0;
   let pos = 0;
   let streamsGezaehlt = 0;
   let gesamtEntpackt = 0;
   let gekuerzt = false;
   let defekteStreams = 0;
   let unvollstaendigerStream = false;
+
+  const dictObjektNr = (dictAusschnitt) => {
+    const matches = [...dictAusschnitt.matchAll(/(\d+)\s+\d+\s+obj(?![A-Za-z0-9])/g)];
+    return matches.length > 0 ? Number(matches[matches.length - 1][1]) : null;
+  };
 
   while (pos < latin.length) {
     const sIdx = latin.indexOf("stream", pos);
@@ -493,18 +1022,44 @@ export function extrahierePdfText(bytes) {
       break;
     }
 
+    const prevEndObj = latin.lastIndexOf("endobj", sIdx);
+    const dictStart = Math.max(0, sIdx - 2048, prevEndObj >= 0 ? prevEndObj : 0);
+    const dictAusschnitt = entfernePdfStrings(latin.slice(dictStart, sIdx));
+    const aktObjNr = dictObjektNr(dictAusschnitt);
+    const aktSeite = aktObjNr !== null
+      ? (karte.streamZuSeite.get(aktObjNr) ?? karte.bildZuSeite.get(aktObjNr) ?? null)
+      : null;
+
     const eIdx = latin.indexOf("endstream", datenStart);
     if (eIdx < 0) {
       unvollstaendigerStream = true;
+      fuegeUnlesbarHinzu(unlesbareBereiche, {
+        grund: "STREAM_UNVOLLSTAENDIG",
+        seite: aktSeite,
+        objektNr: aktObjNr,
+        streamIndex: streamsGezaehlt + 1,
+        offset: sIdx,
+        bbox: null,
+      });
       break;
     }
+
+    if (PDF_BILD_STREAM_MUSTER.test(dictAusschnitt)) {
+      bildStreamsRoh.push({
+        seite: aktSeite,
+        objektNr: aktObjNr,
+        streamIndex: streamsGezaehlt + 1,
+        offset: sIdx,
+      });
+      streamsGezaehlt += 1;
+      pos = eIdx + 9;
+      continue;
+    }
+
     let datenEnde = eIdx;
     while (datenEnde > datenStart && (latin[datenEnde - 1] === "\n" || latin[datenEnde - 1] === "\r")) {
       datenEnde -= 1;
     }
-    const prevEndObj = latin.lastIndexOf("endobj", sIdx);
-    const dictStart = Math.max(0, sIdx - 512, prevEndObj >= 0 ? prevEndObj : 0);
-    const dictAusschnitt = latin.slice(dictStart, sIdx);
     const istFlate = /\/FlateDecode(?![A-Za-z0-9])|\/Fl(?![A-Za-z0-9])/.test(dictAusschnitt);
     const rawSlice = buf.subarray(datenStart, datenEnde);
     let textStream = "";
@@ -520,34 +1075,169 @@ export function extrahierePdfText(bytes) {
     } catch (err) {
       if (err && typeof err === "object" && err.code === "ERR_BUFFER_TOO_LARGE") {
         gekuerzt = true;
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "STREAM_ZU_GROSS",
+          seite: aktSeite,
+          objektNr: aktObjNr,
+          streamIndex: streamsGezaehlt + 1,
+          offset: sIdx,
+          bbox: null,
+        });
       } else {
         defekteStreams += 1;
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "STREAM_DEFLATE_DEFEKT",
+          seite: aktSeite,
+          objektNr: aktObjNr,
+          streamIndex: streamsGezaehlt + 1,
+          offset: sIdx,
+          bbox: null,
+        });
       }
       textStream = "";
     }
-    if (textStream.includes("BT") || textStream.includes("Tj") || textStream.includes("TJ")) {
-      const extr = extrahiereTextAusPdfStream(textStream);
-      if (extr.trim().length > 0) teile.push(extr);
+    if (textStream.includes("BT") || textStream.includes("Tj") || textStream.includes("TJ") || textStream.includes("Do")) {
+      const extr = extrahiereTextAusPdfStreamMitKoordinaten(textStream, {
+        seite: aktSeite,
+        objektNr: aktObjNr,
+        streamIndex: streamsGezaehlt + 1,
+        offset: sIdx,
+        maxWoerter: Math.max(0, PDF_BBOX_MAX_WOERTER - woerterGesamt),
+        unlesbareBereiche,
+      });
+      if (extr.gekuerzt) gekuerzt = true;
+      for (const bp of extr.bildPlatzierungen) bildPlatzierungen.push(bp);
+      const sNr = aktSeite ?? 1;
+      if (extr.text.trim().length > 0) {
+        teile.push(extr.text);
+        if (!seitenWoerter.has(sNr)) seitenWoerter.set(sNr, []);
+        seitenWoerter.get(sNr).push(...extr.woerter);
+        woerterGesamt += extr.woerter.length;
+        const kompakteRegionen = gruppiereTextRegionen(extr.woerter, sNr);
+        if (kompakteRegionen.length > 0) {
+          if (!seitenTextRegionen.has(sNr)) seitenTextRegionen.set(sNr, []);
+          seitenTextRegionen.get(sNr).push(...kompakteRegionen);
+        }
+      } else if (extr.hatTextOperatorMitDaten) {
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "TEXT_NICHT_LESBAR",
+          seite: aktSeite,
+          objektNr: aktObjNr,
+          streamIndex: streamsGezaehlt + 1,
+          offset: sIdx,
+          bbox: null,
+        });
+      }
     }
     streamsGezaehlt += 1;
     pos = eIdx + 9;
   }
 
-  /* Fallback: direkt eingebettete einfache Textzeilen in minimalen Text-PDFs außerhalb von Streams. */
+  /* Linearer Fallback: direkt eingebettete einfache Textblöcke außerhalb von Streams. */
   if (teile.length === 0 && !unvollstaendigerStream) {
-    const btMatch = latin.match(/BT[\s\S]*?ET/g);
-    if (btMatch) {
-      for (const block of btMatch) {
-        const extr = extrahiereTextAusPdfStream(block);
-        if (extr.trim().length > 0) teile.push(extr);
+    for (const block of findePdfBtBloeckeLinear(latin)) {
+      const extr = extrahiereTextAusPdfStreamMitKoordinaten(block.text, {
+        seite: 1,
+        objektNr: null,
+        streamIndex: null,
+        offset: block.start,
+        maxWoerter: Math.max(0, PDF_BBOX_MAX_WOERTER - woerterGesamt),
+        unlesbareBereiche,
+      });
+      if (extr.gekuerzt) gekuerzt = true;
+      if (extr.text.trim().length > 0) {
+        teile.push(extr.text);
+        if (!seitenWoerter.has(1)) seitenWoerter.set(1, []);
+        seitenWoerter.get(1).push(...extr.woerter);
+        woerterGesamt += extr.woerter.length;
+        const kompakteRegionen = gruppiereTextRegionen(extr.woerter, 1);
+        if (kompakteRegionen.length > 0) {
+          if (!seitenTextRegionen.has(1)) seitenTextRegionen.set(1, []);
+          seitenTextRegionen.get(1).push(...kompakteRegionen);
+        }
       }
     }
   }
 
+  const bildBereiche = [];
+  const platzierteBildObjekte = new Set();
+  const pruefeUeberlappung = (seiteNr, bbox) => {
+    if (!istGueltigeBbox(bbox)) return false;
+    const bildFlaeche = bbox[2] * bbox[3];
+    const regionen = seitenTextRegionen.get(seiteNr) || [];
+    for (const tr of regionen) {
+      const u = berechneBboxUeberlappung(tr.bbox, bbox);
+      if (u.iou >= 0.4 || (bildFlaeche > 0 && u.schnitt / bildFlaeche >= 0.65)) return true;
+      // Kompakte digitale Textregion deckt einen wesentlichen Teil des Bildes ab (kein einzelner Kopfzeilen-Treffer auf Ganzseiten-Scan).
+      if (u.abdeckung >= 0.65 && tr.bbox[2] / bbox[2] >= 0.5 && tr.bbox[3] / bbox[3] >= 0.15) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  let bildDuplikateVermieden = 0;
+  for (const bp of bildPlatzierungen) {
+    const sMeta = bp.seite !== null ? karte.seitenMeta.get(bp.seite) : null;
+    const zielObjNr = sMeta && sMeta.xObjects ? (sMeta.xObjects.get(bp.name) ?? null) : null;
+    if (zielObjNr !== null) platzierteBildObjekte.add(zielObjNr);
+    const sNr = bp.seite ?? 1;
+    const ueberlappt = pruefeUeberlappung(sNr, bp.bbox);
+    if (ueberlappt) bildDuplikateVermieden += 1;
+    bildBereiche.push({
+      seite: bp.seite ?? 1,
+      objektNr: zielObjNr,
+      streamIndex: null,
+      name: bp.name,
+      bbox: bp.bbox,
+      ueberlapptTextlayer: ueberlappt,
+      ocrErforderlich: !ueberlappt,
+    });
+  }
+  for (const bs of bildStreamsRoh) {
+    if (bs.objektNr !== null && platzierteBildObjekte.has(bs.objektNr)) continue;
+    bildBereiche.push({
+      seite: bs.seite,
+      objektNr: bs.objektNr,
+      streamIndex: bs.streamIndex,
+      name: null,
+      bbox: null,
+      ueberlapptTextlayer: null,
+      ocrErforderlich: true,
+    });
+  }
+
+  const seitenNummern = new Set([
+    ...karte.seitenMeta.keys(),
+    ...seitenWoerter.keys(),
+    ...bildBereiche.map((b) => b.seite).filter((s) => Number.isInteger(s) && s >= 1),
+  ]);
+  const seiten = [...seitenNummern]
+    .sort((a, b) => a - b)
+    .map((nr) => {
+      const meta = karte.seitenMeta.get(nr);
+      const woerter = seitenWoerter.get(nr) || [];
+      const textRegionen = seitenTextRegionen.get(nr) || [];
+      const seitenBilder = bildBereiche.filter((b) => b.seite === nr);
+      return {
+        seite: nr,
+        mediaBox: meta ? meta.mediaBox : null,
+        woerter,
+        textRegionen,
+        bildBereiche: seitenBilder,
+        hatText: woerter.length > 0,
+        hatBilder: seitenBilder.length > 0,
+      };
+    });
+
   const inhalt = teile.join("\n").trim();
   const hatTextlayer = inhalt.length > 0;
   const pdfInfo = extrahierePdfSeitenInfo(buf);
+  const istGemischtesPdf = pdfInfo.istGemischtesPdf || (hatTextlayer && pdfInfo.hatBildobjekte);
   const hinweise = [];
+  if (karte.hatAktiveInhalte) {
+    hinweise.push("PDF enthält aktive Inhaltselemente (z. B. Skripte, Aktionen oder Einbettungen), die nicht ausgeführt wurden.");
+  }
   if (unvollstaendigerStream) {
     hinweise.push("PDF-Struktur wirkt unvollständig oder beschädigt (fehlender Stream-Abschluss).");
   }
@@ -557,7 +1247,7 @@ export function extrahierePdfText(bytes) {
   if (gekuerzt) {
     hinweise.push("Großes PDF wurde auf die lokale Extraktionsgrenze begrenzt.");
   }
-  if (pdfInfo.istGemischtesPdf) {
+  if (istGemischtesPdf) {
     hinweise.push("Gemischtes PDF erkannt (Textlayer und eingebettete Bildobjekte). OCR sollte nur auf bildhaltige/textlose Regionen angewendet und gegen Textkoordinaten dedupliziert werden.");
   }
   if (!hatTextlayer && !unvollstaendigerStream) {
@@ -569,9 +1259,14 @@ export function extrahierePdfText(bytes) {
     inhalt,
     hatTextlayer,
     hatBildobjekte: pdfInfo.hatBildobjekte,
-    istGemischtesPdf: pdfInfo.istGemischtesPdf,
+    istGemischtesPdf,
     bildObjektAnzahl: pdfInfo.bildObjektAnzahl,
     gekuerzt,
+    seiten,
+    bildBereiche,
+    unlesbareBereiche,
+    bildDuplikateVermieden,
+    hatAktiveInhalte: karte.hatAktiveInhalte,
     hinweise,
   };
 }
@@ -608,29 +1303,48 @@ function koordinateGueltig(v) {
 }
 
 function xmlAttrZahl(attrs, name) {
-  const m = new RegExp(`\\b${name}="(-?\\d+(?:\\.\\d+)?)"`).exec(attrs);
+  const m = new RegExp(`(?:^|\\s)${name}=(?:"(-?\\d+(?:\\.\\d+)?)"|'(-?\\d+(?:\\.\\d+)?)')`).exec(attrs);
   if (!m) return null;
-  const n = Number(m[1]);
+  const n = Number(m[1] ?? m[2]);
   return Number.isFinite(n) ? n : null;
 }
 
 /**
  * Parst Poppler `pdftotext -bbox-layout`-XML ohne externe Abhängigkeiten und
  * ohne Entity-Expansion (XXE fail-closed). Liefert seitenweise Wörter mit
- * normalisiertem `bbox: [x, y, w, h]` sowie textlose Seiten.
+ * normalisiertem `bbox: [x, y, w, h]`, textlose Seiten sowie unlesbare/ungültige
+ * Bereiche mit exakter Seiten- und Koordinatenreferenz.
  * @param {string} xml
  * @param {{ seitenMax?: number }} [opt]
  */
 export function parsePdfBboxLayout(xml, opt = {}) {
   const seitenMax = Number.isInteger(opt.seitenMax) && opt.seitenMax >= 1 && opt.seitenMax <= 100 ? opt.seitenMax : 50;
-  if (typeof xml !== "string" || !xml.trim() || xml.includes("\0") || PDF_BBOX_XXE_MUSTER.test(xml)) {
-    return { ok: false, seiten: [], gesamtWoerter: 0, textloseSeiten: [], gekuerzt: false };
+  if (typeof xml !== "string" || !xml.trim() || xml.includes("\0")) {
+    return {
+      ok: false,
+      seiten: [],
+      gesamtWoerter: 0,
+      textloseSeiten: [],
+      gekuerzt: false,
+      unlesbareBereiche: [{ grund: "XML_UNGUELTIG", seite: null, bbox: null }],
+    };
+  }
+  if (PDF_BBOX_XXE_MUSTER.test(xml)) {
+    return {
+      ok: false,
+      seiten: [],
+      gesamtWoerter: 0,
+      textloseSeiten: [],
+      gekuerzt: false,
+      unlesbareBereiche: [{ grund: "XML_XXE_ABGEWIESEN", seite: null, bbox: null }],
+    };
   }
   const seiten = [];
   const textloseSeiten = [];
+  const unlesbareBereiche = [];
   let gesamtWoerter = 0;
   let gekuerzt = false;
-  const pageRe = /<page\b([^>]*)>([\s\S]*?)<\/page>/g;
+  const pageRe = /<page\b([^>]*)(?:\/>|>([\s\S]*?)<\/page>)/g;
   const wordRe = /<word\b([^>]*)>([\s\S]*?)<\/word>/g;
   let pm;
   while ((pm = pageRe.exec(xml)) !== null) {
@@ -639,12 +1353,17 @@ export function parsePdfBboxLayout(xml, opt = {}) {
       break;
     }
     const seite = seiten.length + 1;
-    const breite = xmlAttrZahl(pm[1], "width") ?? 0;
-    const hoehe = xmlAttrZahl(pm[1], "height") ?? 0;
+    const breiteRoh = xmlAttrZahl(pm[1], "width") ?? 0;
+    const hoeheRoh = xmlAttrZahl(pm[1], "height") ?? 0;
+    const breite = koordinateGueltig(breiteRoh) ? breiteRoh : 0;
+    const hoehe = koordinateGueltig(hoeheRoh) ? hoeheRoh : 0;
+    const seitenInhalt = pm[2] ?? "";
     const woerter = [];
     wordRe.lastIndex = 0;
     let wm;
-    while ((wm = wordRe.exec(pm[2])) !== null) {
+    let wortIndex = 0;
+    while ((wm = wordRe.exec(seitenInhalt)) !== null) {
+      wortIndex += 1;
       if (gesamtWoerter >= PDF_BBOX_MAX_WOERTER) {
         gekuerzt = true;
         break;
@@ -654,12 +1373,52 @@ export function parsePdfBboxLayout(xml, opt = {}) {
       const xMax = xmlAttrZahl(wm[1], "xMax");
       const yMax = xmlAttrZahl(wm[1], "yMax");
       const text = xmlEntitaetenAufloesen(wm[2]).trim();
-      if (!text || xMin === null || yMin === null || xMax === null || yMax === null) continue;
-      if (!koordinateGueltig(xMin) || !koordinateGueltig(yMin) || !koordinateGueltig(xMax) || !koordinateGueltig(yMax)) continue;
-      const w = Math.max(0, Math.round((xMax - xMin) * 100) / 100);
-      const h = Math.max(0, Math.round((yMax - yMin) * 100) / 100);
-      const x = Math.round(xMin * 100) / 100;
-      const y = Math.round(yMin * 100) / 100;
+      if (!text) continue;
+      if (xMin === null || yMin === null || xMax === null || yMax === null) {
+        fuegeUnlesbarHinzu(unlesbareBereiche, { grund: "KOORDINATE_FEHLT", seite, index: wortIndex, bbox: null });
+        continue;
+      }
+      if (!koordinateGueltig(xMin) || !koordinateGueltig(yMin) || !koordinateGueltig(xMax) || !koordinateGueltig(yMax)) {
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "KOORDINATE_UNGUELTIG",
+          seite,
+          index: wortIndex,
+          rohKoord: [xMin, yMin, xMax, yMax],
+          bbox: null,
+        });
+        continue;
+      }
+      if (xMax < xMin || yMax < yMin) {
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "BBOX_INVERTIERT",
+          seite,
+          index: wortIndex,
+          rohKoord: [xMin, yMin, xMax, yMax],
+          bbox: null,
+        });
+        continue;
+      }
+      const w = runde2(xMax - xMin);
+      const h = runde2(yMax - yMin);
+      const x = runde2(xMin);
+      const y = runde2(yMin);
+      if (w <= 0 || h <= 0) {
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "BBOX_FLAECHE_LEER",
+          seite,
+          index: wortIndex,
+          bbox: [x, y, w, h],
+        });
+        continue;
+      }
+      if ((breite > 0 && x + w > breite + 2) || (hoehe > 0 && y + h > hoehe + 2)) {
+        fuegeUnlesbarHinzu(unlesbareBereiche, {
+          grund: "KOORDINATE_AUSSERHALB_SEITE",
+          seite,
+          index: wortIndex,
+          bbox: [x, y, w, h],
+        });
+      }
       woerter.push({ seite, text, bbox: [x, y, w, h], quelle: "pdftotext_bbox" });
       gesamtWoerter += 1;
     }
@@ -667,13 +1426,13 @@ export function parsePdfBboxLayout(xml, opt = {}) {
     if (!hatText) textloseSeiten.push(seite);
     seiten.push({
       seite,
-      breite: koordinateGueltig(breite) ? breite : 0,
-      hoehe: koordinateGueltig(hoehe) ? hoehe : 0,
+      breite,
+      hoehe,
       woerter,
       hatText,
     });
   }
-  return { ok: seiten.length > 0, seiten, gesamtWoerter, textloseSeiten, gekuerzt };
+  return { ok: seiten.length > 0, seiten, gesamtWoerter, textloseSeiten, gekuerzt, unlesbareBereiche };
 }
 
 /**
@@ -707,27 +1466,44 @@ export function berechneBboxUeberlappung(a, b) {
 }
 
 /**
- * Dedupliziert OCR-Wörter gegen digitale PDF-Textwörter auf derselben Seite.
- * Digitale Textregionen haben Vorrang, sodass Tabellen in gemischten PDFs
- * niemals doppelt gezählt werden.
+ * Dedupliziert OCR-Wörter gegen digitale PDF-Textwörter und optionale digitale
+ * Tabellenregionen derselben Seite. Digitale Textregionen haben Vorrang, sodass
+ * Tabellen in gemischten PDFs niemals doppelt gezählt werden. Ungültige OCR-
+ * oder Text-Bounding-Boxes werden getrennt als unlesbar gemeldet statt still
+ * als Duplikate gezählt.
  * @param {readonly { seite?: number, text: string, bbox: number[], quelle?: string }[]} textWoerter
  * @param {readonly { seite?: number, text: string, bbox: number[], conf?: number, quelle?: string }[]} ocrWoerter
- * @param {{ iouSchwelle?: number, abdeckungSchwelle?: number, skalaX?: number, skalaY?: number }} [opt]
+ * @param {{ iouSchwelle?: number, abdeckungSchwelle?: number, skalaX?: number, skalaY?: number, textRegionen?: readonly { seite?: number, bbox: number[] }[] }} [opt]
  */
 export function dedupliziereRegionen(textWoerter, ocrWoerter, opt = {}) {
   const primaer = Array.isArray(textWoerter) ? textWoerter : [];
   const sekundaer = Array.isArray(ocrWoerter) ? ocrWoerter : [];
+  const textRegionen = Array.isArray(opt.textRegionen) ? opt.textRegionen : [];
   const iouSchwelle = Number.isFinite(opt.iouSchwelle) ? opt.iouSchwelle : 0.4;
   const abdeckungSchwelle = Number.isFinite(opt.abdeckungSchwelle) ? opt.abdeckungSchwelle : 0.65;
   const skalaX = Number.isFinite(opt.skalaX) && opt.skalaX > 0 ? opt.skalaX : 1;
   const skalaY = Number.isFinite(opt.skalaY) && opt.skalaY > 0 ? opt.skalaY : 1;
 
+  const unlesbareBereiche = [];
+  const gueltigePrimaer = [];
+  for (const tw of primaer) {
+    if (!tw || !istGueltigeBbox(tw.bbox)) {
+      fuegeUnlesbarHinzu(unlesbareBereiche, { grund: "TEXT_BBOX_UNGUELTIG", seite: tw?.seite ?? null, bbox: null });
+      continue;
+    }
+    gueltigePrimaer.push(tw);
+  }
+  const gueltigeRegionen = textRegionen.filter((tr) => tr && istGueltigeBbox(tr.bbox));
+
   const behaltenOcr = [];
   let duplikateEntfernt = 0;
+  let regionenDuplikateEntfernt = 0;
+  let ungueltigeAnzahl = 0;
 
   for (const ow of sekundaer) {
-    if (!ow || !Array.isArray(ow.bbox) || ow.bbox.length !== 4) {
-      duplikateEntfernt += 1;
+    if (!ow || !istGueltigeBbox(ow.bbox)) {
+      ungueltigeAnzahl += 1;
+      fuegeUnlesbarHinzu(unlesbareBereiche, { grund: "OCR_BBOX_UNGUELTIG", seite: ow?.seite ?? null, bbox: null });
       continue;
     }
     const seite = ow.seite ?? 1;
@@ -737,33 +1513,56 @@ export function dedupliziereRegionen(textWoerter, ocrWoerter, opt = {}) {
       ow.bbox[2] * skalaX,
       ow.bbox[3] * skalaY,
     ];
+    if (!istGueltigeBbox(skaliert)) {
+      ungueltigeAnzahl += 1;
+      fuegeUnlesbarHinzu(unlesbareBereiche, { grund: "OCR_BBOX_UNGUELTIG", seite, bbox: null });
+      continue;
+    }
     let ueberlappt = false;
-    for (const tw of primaer) {
-      if (!tw || !Array.isArray(tw.bbox) || (tw.seite ?? 1) !== seite) continue;
-      const u = berechneBboxUeberlappung(tw.bbox, skaliert);
+    let durchRegion = false;
+    for (const tr of gueltigeRegionen) {
+      if ((tr.seite ?? 1) !== seite) continue;
+      const u = berechneBboxUeberlappung(tr.bbox, skaliert);
       if (u.iou >= iouSchwelle || u.abdeckung >= abdeckungSchwelle) {
         ueberlappt = true;
+        durchRegion = true;
         break;
       }
-      // Textidentische Wiederholung im selben engen Zeilenband verhindern
-      if (String(tw.text || "").trim().toLowerCase() === String(ow.text || "").trim().toLowerCase()
-        && Math.abs(tw.bbox[1] - skaliert[1]) <= Math.max(tw.bbox[3], skaliert[3], 4)
-        && Math.abs(tw.bbox[0] - skaliert[0]) <= Math.max(tw.bbox[2], skaliert[2], 8)) {
-        ueberlappt = true;
-        break;
+    }
+    if (!ueberlappt) {
+      for (const tw of gueltigePrimaer) {
+        if ((tw.seite ?? 1) !== seite) continue;
+        const u = berechneBboxUeberlappung(tw.bbox, skaliert);
+        if (u.iou >= iouSchwelle || u.abdeckung >= abdeckungSchwelle) {
+          ueberlappt = true;
+          break;
+        }
+        // Textidentische Wiederholung im selben engen Zeilenband verhindern
+        if (String(tw.text || "").trim().toLowerCase() === String(ow.text || "").trim().toLowerCase()
+          && Math.abs(tw.bbox[1] - skaliert[1]) <= Math.max(tw.bbox[3], skaliert[3], 4)
+          && Math.abs(tw.bbox[0] - skaliert[0]) <= Math.max(tw.bbox[2], skaliert[2], 8)) {
+          ueberlappt = true;
+          break;
+        }
       }
     }
     if (ueberlappt) {
       duplikateEntfernt += 1;
+      if (durchRegion) regionenDuplikateEntfernt += 1;
     } else {
-      behaltenOcr.push({ ...ow, bbox: skaliert.map((n) => Math.round(n * 100) / 100), quelle: ow.quelle || "tesseract" });
+      behaltenOcr.push({ ...ow, bbox: skaliert.map(runde2), quelle: ow.quelle || "tesseract" });
     }
   }
   return {
+    // Digitale Primärwörter bleiben vollständig erhalten (kein stiller Textverlust);
+    // ungültige Koordinaten werden nur aus dem Geometrievergleich herausgenommen und oben gemeldet.
     woerter: [...primaer, ...behaltenOcr],
     primaerAnzahl: primaer.length,
     ocrBehaltenAnzahl: behaltenOcr.length,
     duplikateEntfernt,
+    regionenDuplikateEntfernt,
+    ungueltigeAnzahl,
+    unlesbareBereiche,
   };
 }
 

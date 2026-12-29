@@ -71,7 +71,7 @@ const MUSTER = {
   datum: ["datum", "dienstdatum", "kalendertag", "tag", "date"],
   dienst: ["dienst", "dienstart", "schicht", "kuerzel", "kurz", "code"],
 };
-const vergleich = (s) => String(s ?? "").trim().toLowerCase();
+const vergleich = (s) => String(s ?? "").normalize("NFC").replace(/\u00a0/g, " ").trim().toLowerCase();
 const TAG_MS = 86400000;
 const tagNr = (iso) => Math.round(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / TAG_MS);
 const tagIso = (n) => new Date(n * TAG_MS).toISOString().slice(0, 10);
@@ -347,8 +347,11 @@ export function planhistorieTage({ zeilen, zuordnung, mandant, heute, von, bis }
   for (const zeile of t.daten) {
     const pnr = vergleich(zellText(t.hol("personalnummer", zeile)));
     const d = datumAusZelle(t.hol("datum", zeile));
-    const dienst = zellText(t.hol("dienst", zeile));
-    if (!pnr || d.leer || d.ungueltig || !dienst) continue;
+    const dienstRoh = t.hol("dienst", zeile);
+    if (zellObjStatus(dienstRoh) !== null) continue;
+    const dienst = zellText(dienstRoh);
+    if (!pnr || pnr.length > MUSTER_GRENZEN.personalnummerLaenge || d.leer || d.ungueltig || !dienst || dienst.length > MUSTER_GRENZEN.dienstLaenge) continue;
+    if (NICHT_SICHTBAR_RE.test(dienst) || NICHT_LESBAR_RE.test(dienst)) continue;
     if (d.wert >= heute || d.wert < von || d.wert > bis) continue;
     const p = nachNummer.get(pnr);
     if (!p || p.anonym === true) { ohnePerson.add(pnr); continue; }

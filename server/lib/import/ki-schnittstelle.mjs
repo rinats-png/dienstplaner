@@ -547,9 +547,15 @@ export function erzeugeGeminiImportPort(o = {}) {
         }
         const tag = new Date(jetzt()).toISOString().slice(0, 10);
         const effZeitraum = a.zeitraum || standardZeitraum || { von: tag, bis: tag };
-        const maskiertText = typeof a.maskiertesPaket === "string" && a.maskiertesPaket.length >= 2 && a.maskiertesPaket.length <= KI_GRENZEN.paketBytes
-          ? a.maskiertesPaket
-          : platzhalterF7aPaket(min.paket);
+        let maskiertText;
+        if (typeof a.maskiertesPaket === "string" && a.maskiertesPaket.length >= 2 && a.maskiertesPaket.length <= KI_GRENZEN.paketBytes) {
+          let geparst;
+          try { geparst = JSON.parse(a.maskiertesPaket); } catch { return nein("KI_LECK"); }
+          if (!leckPruefen(geparst, a.sperrliste).ok) return nein("KI_LECK");
+          maskiertText = a.maskiertesPaket;
+        } else {
+          maskiertText = platzhalterF7aPaket(min.paket);
+        }
         if (!maskiertText) return nein("KI_EINGABE");
         if (aufrufe >= aufrufeMax) return nein("KI_LIMIT");
         aufrufe++;

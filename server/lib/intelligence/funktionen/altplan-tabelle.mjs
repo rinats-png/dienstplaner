@@ -34,50 +34,197 @@ const PERSONENFELDER = ["personalnummer", "vorname", "nachname", "name"];
 const TAG_OHNE_JAHR = /^(\d{1,2})\.(\d{1,2})\.$/;
 const nichtErkannt = (grund) => ({ status: "nicht_erkannt", grund });
 
+const UNSICHTBAR_RE = /(?:\uFEFF|\u200B|\u200C|\u200D|\u2060|\u00AD)/g;
+const SONDER_LEER_RE = /[\u00A0\u2007\u202F]/g;
+const zellBereinigen = (roh) => String(roh ?? "")
+  .replace(UNSICHTBAR_RE, "")
+  .replace(SONDER_LEER_RE, " ")
+  .replace(/\r\n?/g, "\n")
+  .split("\n")
+  .map((zeile) => zeile.replace(/[ \t]+/g, " ").trim())
+  .join("\n")
+  .trim();
+const bereinigterZellText = (zelle) => zellBereinigen(zellText(zelle));
+
+const WIN1252_UNGUELTIG = new Set([0x81, 0x8d, 0x8f, 0x90, 0x9d]);
+function csvZeilenParsen(text, trenner, maxZeilen) {
+  const zeilen = [];
+  let zeile = [], feld = "", inQuote = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuote) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { feld += '"'; i++; }
+        else inQuote = false;
+      } else {
+        feld += ch;
+      }
+      continue;
+    }
+    if (ch === '"' && feld.length === 0) {
+      inQuote = true;
+    } else if (ch === trenner) {
+      zeile.push(zellBereinigen(feld));
+      feld = "";
+    } else if (ch === "\n") {
+      zeile.push(zellBereinigen(feld));
+      feld = "";
+      zeilen.push(zeile);
+      zeile = [];
+      if (zeilen.length > maxZeilen) return { ok: false, grund: "zu_gross" };
+    } else {
+      feld += ch;
+    }
+  }
+  if (inQuote) return { ok: false, grund: "csv_anfuehrungszeichen" };
+  if (feld.length > 0 || zeile.length > 0) {
+    zeile.push(zellBereinigen(feld));
+    zeilen.push(zeile);
+    if (zeilen.length > maxZeilen) return { ok: false, grund: "zu_gross" };
+  }
+  return { ok: true, zeilen };
+}
+
+function waehleTextTrenner(text, bevorzugt) {
+  if (["\t", ";", ",", "|"].includes(bevorzugt)) return bevorzugt;
+  const kandidaten = ["\t", ";", ","];
+  let best = ";", bestScore = -1;
+  const stichprobe = text.split("\n").filter((z) => z.trim()).slice(0, 30);
+  for (const t of kandidaten) {
+    const zaehler = [];
+    for (const z of stichprobe) {
+      let n = 0, inQ = false;
+      for (let i = 0; i < z.length; i++) {
+        const c = z[i];
+        if (c === '"') { if (inQ && z[i + 1] === '"') i++; else inQ = !inQ; }
+        else if (!inQ && c === t) n++;
+      }
+      if (n > 0) zaehler.push(n);
+    }
+    if (!zaehler.length) continue;
+    const freq = new Map();
+    for (const n of zaehler) freq.set(n, (freq.get(n) || 0) + 1);
+    const maxKonsistenz = Math.max(...freq.values());
+    const score = maxKonsistenz * 1000 + zaehler.length * 10 + (t === "\t" ? 2 : t === ";" ? 1 : 0);
+    if (score > bestScore) { bestScore = score; best = t; }
+  }
+  return best;
+}
+
+/**
+ * Reiner Dekoder für CSV-/TSV-/Copy-Paste-Altpläne (UTF-8, UTF-8-BOM, Windows-1252).
+ * Kein I/O, keine Uhrzeit, fail-closed bei ungeschlossenen Anführungszeichen oder Übergröße.
+ * @param {string|Uint8Array} eingabe
+ * @param {{ trenner?: string, maxZeilen?: number }} [o]
+ */
+export function tabelleAusText(eingabe, o = {}) {
+  const maxZeilen = Number.isInteger(o.maxZeilen) && o.maxZeilen > 0 ? o.maxZeilen : STRUKTUR_GRENZEN.maxZeilen;
+  const hinweise = [];
+  let text = "", kodierung = "utf-8";
+  if (eingabe instanceof Uint8Array) {
+    if (eingabe.length === 0) return nichtErkannt("leer");
+    const hatBom = eingabe.length >= 3 && eingabe[0] === 0xef && eingabe[1] === 0xbb && eingabe[2] === 0xbf;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(eingabe);
+      kodierung = hatBom ? "utf-8-bom" : "utf-8";
+    } catch {
+      for (const byte of eingabe) {
+        if (WIN1252_UNGUELTIG.has(byte)) return nichtErkannt("zeichensatz_ungueltig");
+      }
+      text = new TextDecoder("windows-1252").decode(eingabe);
+      kodierung = "windows-1252";
+      hinweise.push({
+        code: "ZEICHENSATZ_ERSATZ",
+        hinweis: "Die Eingabe ist nicht UTF-8-kodiert und wurde als Windows-1252 gelesen. Bitte Umlaute und Sonderzeichen prüfen.",
+      });
+    }
+  } else if (typeof eingabe === "string") {
+    if (!eingabe.length) return nichtErkannt("leer");
+    if (eingabe.charCodeAt(0) === 0xfeff) { kodierung = "utf-8-bom"; text = eingabe.slice(1); }
+    else text = eingabe;
+  } else {
+    return nichtErkannt("eingabe");
+  }
+  const normText = text.replace(/\r\n?/g, "\n");
+  if (!normText.trim()) return nichtErkannt("leer");
+  const trenner = waehleTextTrenner(normText, o.trenner);
+  const parsed = csvZeilenParsen(normText, trenner, maxZeilen);
+  if (!parsed.ok) return nichtErkannt(parsed.grund);
+  return { status: "ok", kodierung, trenner, zeilen: parsed.zeilen, hinweise };
+}
+
+const KOMBI_WT_VORNE_RE = /^(mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?,?\s+(.+)$/i;
+const KOMBI_WT_HINTEN_RE = /^(.+?)\s*\(?\s*(mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\s*\)?$/i;
+function kombiDatumUndWochentag(roh) {
+  const t = zellBereinigen(roh);
+  if (!t) return { datumText: "", wtTxt: null };
+  const vorne = KOMBI_WT_VORNE_RE.exec(t);
+  if (vorne) return { datumText: vorne[2].trim(), wtTxt: vorne[1] };
+  const hinten = KOMBI_WT_HINTEN_RE.exec(t);
+  if (hinten) return { datumText: hinten[1].trim(), wtTxt: hinten[2] };
+  return { datumText: t, wtTxt: null };
+}
+
 const feldVon = (zelle) => {
-  const k = kopfNormalisieren(zellText(zelle));
+  const k = kopfNormalisieren(bereinigterZellText(zelle));
   return k ? Object.keys(SYN).find((f) => SYN[f].includes(k)) || null : null;
 };
 
-/** Spaltenkopf als Tag: `{ datum }`, `{ ohneJahr: true }` (Jahr fehlt und wurde nicht genannt) oder null. */
+/** Spaltenkopf als Tag: `{ datum, wtTxt? }`, `{ ohneJahr: true, wtTxt? }` (Jahr fehlt und wurde nicht genannt) oder null. */
 function tagVon(zelle, jahr) {
-  const d = datumAusZelle(zelle);
-  if (d.wert) return { datum: d.wert };
-  const m = TAG_OHNE_JAHR.exec(zellText(zelle));
+  if (istObjekt(zelle) && zelle.typ === "datum") {
+    const dObj = datumAusZelle(zelle);
+    return dObj.wert ? { datum: dObj.wert, wtTxt: null } : null;
+  }
+  const roh = bereinigterZellText(zelle);
+  if (!roh) return null;
+  const { datumText, wtTxt } = kombiDatumUndWochentag(roh);
+  const d = datumAusZelle(datumText);
+  if (d.wert) return { datum: d.wert, wtTxt };
+  const m = TAG_OHNE_JAHR.exec(datumText);
   if (!m) return null;
-  if (!jahr) return { ohneJahr: true };
+  if (!jahr) return { ohneJahr: true, wtTxt };
   const w = datumAusZelle(`${m[1]}.${m[2]}.${jahr}`);
-  return w.wert ? { datum: w.wert } : null;
+  return w.wert ? { datum: w.wert, wtTxt } : null;
 }
 
 /** Kopfzeile prüfen: `{ aufbau, felder, tage }`, `{ grund }` (erkannt, aber nicht eindeutig) oder null (kein Kopf). */
 function kopfLesen(zeile, jahr) {
   const felder = {}, tage = [];
-  let doppelt = false, ohneJahr = false;
+  let doppelt = false, ohneJahr = false, wtKonflikt = false;
   zeile.forEach((zelle, i) => {
     const f = feldVon(zelle);
     if (f) { if (f in felder) doppelt = true; else felder[f] = i; return; }
     const t = tagVon(zelle, jahr);
-    if (t && t.ohneJahr) ohneJahr = true; else if (t) tage.push({ spalte: i, datum: t.datum });
+    if (t && t.ohneJahr) ohneJahr = true;
+    else if (t) {
+      if (t.wtTxt) {
+        const pr = wochentagAbgleichen(t.datum, t.wtTxt);
+        if (pr && !pr.ok) wtKonflikt = true;
+      }
+      tage.push({ spalte: i, datum: t.datum, wtTxt: t.wtTxt || null });
+    }
   });
   if (!PERSONENFELDER.some((f) => f in felder)) return null;
   const liste = "datum" in felder && "kuerzel" in felder;
   const matrix = !("datum" in felder) && !("kuerzel" in felder) && (tage.length > 0 || ohneJahr);
   if (!liste && !matrix) return null;
   if (matrix && ohneJahr) return { grund: "jahr_fehlt" };
+  if (matrix && wtKonflikt) return { grund: "wochentag_konflikt" };
   if (doppelt || (matrix && new Set(tage.map((t) => t.datum)).size !== tage.length)) return { grund: "spalten_mehrdeutig" };
-  return { aufbau: liste ? "liste" : "matrix", felder, tage: liste ? [] : tage };
+  const wtSp = liste ? zeile.findIndex((c) => ["wochentag", "wt", "tagname"].includes(kopfNormalisieren(bereinigterZellText(c)))) : -1;
+  return { aufbau: liste ? "liste" : "matrix", felder, tage: liste ? [] : tage, wtSp };
 }
 
 /** Personenangaben einer Zeile; „Nachname, Vorname“ in der Namensspalte wird getrennt. */
 function personVon(zeile, felder) {
   const p = {};
-  for (const f of PERSONENFELDER) if (f in felder) { const t = zellText(zeile[felder[f]]); if (t) p[f] = t; }
+  for (const f of PERSONENFELDER) if (f in felder) { const t = bereinigterZellText(zeile[felder[f]]); if (t) p[f] = t; }
   const teile = p.name ? p.name.split(",").map((s) => s.trim()) : [];
   if (teile.length === 2 && teile[0] && teile[1] && !p.nachname && !p.vorname) { delete p.name; p.nachname = teile[0]; p.vorname = teile[1]; }
   return p;
 }
-const zeit = (zelle) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/.exec(zellText(zelle)); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null; };
+const zeit = (zelle) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/.exec(bereinigterZellText(zelle)); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null; };
 
 /**
  * @param {unknown} tabelle Zeilen mit Zellen (erste gefundene Kopfzeile zählt)
@@ -86,7 +233,7 @@ const zeit = (zelle) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/.exec(ze
 export function altplanZeilenAusTabelle(tabelle, o = {}) {
   if (!Array.isArray(tabelle)) return nichtErkannt("kopf");
   const jahr = Number.isInteger(o.jahr) && o.jahr >= 2000 && o.jahr <= 2199 ? o.jahr : null;
-  const zeileLeer = (z) => !Array.isArray(z) || z.every((c) => !zellText(c));
+  const zeileLeer = (z) => !Array.isArray(z) || z.every((c) => !bereinigterZellText(c));
   const naechsteNichtLeer = (tab, startIdx) => {
     for (let j = startIdx; j < tab.length; j += 1) {
       if (!zeileLeer(tab[j])) return tab[j];
@@ -105,6 +252,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
       const z = tabelle[i];
       if (!Array.isArray(z) || z.length < 2) continue;
       const dSp = z.findIndex((c) => feldVon(c) === "datum");
+      const wtSp = z.findIndex((c) => ["wochentag", "wt", "tagname"].includes(kopfNormalisieren(bereinigterZellText(c))));
       const hatP = z.some((c) => PERSONENFELDER.includes(feldVon(c)));
       const hatK = z.some((c) => feldVon(c) === "kuerzel");
       const naechste = naechsteNichtLeer(tabelle, i + 1);
@@ -115,7 +263,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
           const pSeen = new Set();
           let pDup = false;
           for (let s = dSp + 1; s < z.length; s++) {
-            const raw = zellText(z[s]);
+            const raw = bereinigterZellText(z[s]);
             if (!raw) continue;
             const k = kopfNormalisieren(raw);
             if (["wochentag", "wt", "tagname"].includes(k)) continue;
@@ -125,20 +273,20 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
           }
           if (personenSpalten.length) {
             if (pDup) return nichtErkannt("spalten_mehrdeutig");
-            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: dSp, personenSpalten, ab: i + 1, kopfIdx: i };
+            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: dSp, wochentagSpalte: wtSp, personenSpalten, ab: i + 1, kopfIdx: i };
             break;
           }
         }
       } else if (!hatP && !hatK && dSp < 0) {
         const candDSp = Array.isArray(naechste)
-          ? naechste.findIndex((c, s) => s < z.length - 1 && tagVon(c, jahr)?.datum && !zellText(z[s]))
+          ? naechste.findIndex((c, s) => s < z.length - 1 && tagVon(c, jahr)?.datum && !bereinigterZellText(z[s]))
           : -1;
         if (candDSp >= 0) {
           const personenSpalten = [];
           const pSeen = new Set();
           let pDup = false;
           for (let s = candDSp + 1; s < z.length; s++) {
-            const raw = zellText(z[s]);
+            const raw = bereinigterZellText(z[s]);
             if (!raw) continue;
             const k = kopfNormalisieren(raw);
             if (["wochentag", "wt", "tagname"].includes(k)) continue;
@@ -148,7 +296,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
           }
           if (personenSpalten.length) {
             if (pDup) return nichtErkannt("spalten_mehrdeutig");
-            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: candDSp, personenSpalten, ab: i + 1, kopfIdx: i };
+            tKopf = { aufbau: "matrix", transponiert: true, datumSpalte: candDSp, wochentagSpalte: wtSp, personenSpalten, ab: i + 1, kopfIdx: i };
             break;
           }
         }
@@ -160,6 +308,23 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     kopfIdx = tKopf.kopfIdx;
   }
   if (kopf.grund) return nichtErkannt(kopf.grund);
+
+  if (kopf.aufbau === "matrix" && !kopf.transponiert && kopfIdx >= 0) {
+    const wtUnter = Array.isArray(tabelle[kopfIdx + 1]) ? tabelle[kopfIdx + 1] : null;
+    const wtUeber = kopfIdx > 0 && Array.isArray(tabelle[kopfIdx - 1]) ? tabelle[kopfIdx - 1] : null;
+    const istWtZeile = (z) => Boolean(z && kopf.tage.filter((t) => wochentagNummer(bereinigterZellText(z[t.spalte])) !== null).length >= 2);
+    const hatUnter = istWtZeile(wtUnter);
+    const wtZeile = hatUnter ? wtUnter : (istWtZeile(wtUeber) ? wtUeber : null);
+    if (wtZeile) {
+      for (const t of kopf.tage) {
+        const wtTxt = bereinigterZellText(wtZeile[t.spalte]);
+        if (!wtTxt) continue;
+        const pr = wochentagAbgleichen(t.datum, wtTxt);
+        if (pr && !pr.ok) return nichtErkannt("wochentag_konflikt");
+      }
+      if (hatUnter) ab = kopfIdx + 2;
+    }
+  }
 
   const hinweise = [];
   if (kopf.aufbau === "matrix" && kopfIdx >= 0 && Array.isArray(tabelle[kopfIdx])) {
@@ -195,7 +360,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
   const zeilen = [], herkunft = [], uebersprungen = [];
   const zuLang = (w) => Object.values(w).some((v) => v.length > ALTPLAN_GRENZEN.feldLaenge);
   const kuerzelTeile = (roh) => {
-    const t = String(roh ?? "").trim();
+    const t = zellBereinigen(roh);
     if (!t) return [];
     if (abwesend(bezNorm(t))) return [t];
     const teile = t.split(/[\r\n/;+]+/).map((s) => s.trim()).filter(Boolean);
@@ -205,14 +370,25 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     const seenDaten = new Set();
     for (let i = ab; i < tabelle.length; i++) {
       const z = tabelle[i], nr = i + 1;
-      if (!Array.isArray(z) || z.every((c) => !zellText(c))) continue;
+      if (!Array.isArray(z) || z.every((c) => !bereinigterZellText(c))) continue;
       const t = tagVon(z[kopf.datumSpalte], jahr);
       if (t && t.ohneJahr) return nichtErkannt("jahr_fehlt");
       if (!t || !t.datum) { uebersprungen.push({ zeile: nr, grund: "datum" }); continue; }
+      if (t.wtTxt) {
+        const pr = wochentagAbgleichen(t.datum, t.wtTxt);
+        if (pr && !pr.ok) return nichtErkannt("wochentag_konflikt");
+      }
+      if (kopf.wochentagSpalte >= 0) {
+        const wtTxt = bereinigterZellText(z[kopf.wochentagSpalte]);
+        if (wtTxt) {
+          const pr = wochentagAbgleichen(t.datum, wtTxt);
+          if (pr && !pr.ok) return nichtErkannt("wochentag_konflikt");
+        }
+      }
       if (seenDaten.has(t.datum)) return nichtErkannt("spalten_mehrdeutig");
       seenDaten.add(t.datum);
       for (const ps of kopf.personenSpalten) {
-        const roh = zellText(z[ps.spalte]);
+        const roh = bereinigterZellText(z[ps.spalte]);
         if (!roh) continue;
         for (const kuerzel of kuerzelTeile(roh)) {
           const zl = { ...ps.person, datum: t.datum, kuerzel };
@@ -226,19 +402,32 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
   }
   for (let i = ab; i < tabelle.length; i++) {
     const z = tabelle[i], nr = i + 1;
-    if (!Array.isArray(z) || z.every((c) => !zellText(c))) continue;
+    if (!Array.isArray(z) || z.every((c) => !bereinigterZellText(c))) continue;
     const person = personVon(z, kopf.felder);
     if (!Object.keys(person).length) { uebersprungen.push({ zeile: nr, grund: "person" }); continue; }
     if (kopf.aufbau === "liste") {
-      const d = datumAusZelle(z[kopf.felder.datum]);
+      const td = tagVon(z[kopf.felder.datum], jahr);
+      if (td && td.ohneJahr) return nichtErkannt("jahr_fehlt");
+      const d = td?.datum ? { wert: td.datum } : datumAusZelle(z[kopf.felder.datum]);
       if (!d.wert) { uebersprungen.push({ zeile: nr, grund: "datum" }); continue; }
-      const zl = { ...person, datum: d.wert, kuerzel: zellText(z[kopf.felder.kuerzel]) };
+      if (td?.wtTxt) {
+        const pr = wochentagAbgleichen(d.wert, td.wtTxt);
+        if (pr && !pr.ok) return nichtErkannt("wochentag_konflikt");
+      }
+      if (kopf.wtSp >= 0) {
+        const wtTxt = bereinigterZellText(z[kopf.wtSp]);
+        if (wtTxt) {
+          const pr = wochentagAbgleichen(d.wert, wtTxt);
+          if (pr && !pr.ok) return nichtErkannt("wochentag_konflikt");
+        }
+      }
+      const zl = { ...person, datum: d.wert, kuerzel: bereinigterZellText(z[kopf.felder.kuerzel]) };
       if (zuLang(zl)) { uebersprungen.push({ zeile: nr, grund: "zu_lang" }); continue; }
       for (const f of ["beginn", "ende"]) { const w = f in kopf.felder ? zeit(z[kopf.felder[f]]) : null; if (w) zl[f] = w; }
       zeilen.push(zl); herkunft.push({ zeile: nr });
     } else {
       for (const t of kopf.tage) {
-        const roh = zellText(z[t.spalte]);
+        const roh = bereinigterZellText(z[t.spalte]);
         if (!roh) continue;
         for (const kuerzel of kuerzelTeile(roh)) {
           const zl = { ...person, datum: t.datum, kuerzel };
@@ -295,7 +484,7 @@ const MONAT_MAP = Object.freeze({
 });
 const FREI_MARKER = DIENSTFREI_MARKER;
 const NICHT_SICHTBAR_TEXT = /^(#{3,}|\.{3}|…|\[ausgeblendet\]|\[versteckt\]|versteckt|ausgeblendet|hidden)$/i;
-const NICHT_LESBAR_TEXT = /^(#(ref|n\/a|value|name|div\/0|num|null)!?|\?{2,}|\uFFFD+|\[unlesbar\]|unlesbar|□+)$/i;
+const NICHT_LESBAR_TEXT = /^(#(ref|n\/a|nv|value|wert|name|div\/0|num|zahl|null|bezug|ueberlauf|überlauf|kalk)[!?]?|\?+|\uFFFD+|\[unlesbar\]|unlesbar|□+)$/i;
 const LEGENDE_TITEL = /^(legende|abkuerzungen|abkürzungen|zeichenerklaerung|zeichenerklärung|kuerzel|kürzel|farblegende)(\b|:)/i;
 const BLOCK_FELD_SYN = Object.freeze({
   standort: ["standort", "haus", "filiale", "betriebsstaette", "niederlassung"],
@@ -305,9 +494,9 @@ const BLOCK_FELD_SYN = Object.freeze({
 const ZEITBEREICH_RE = /([01]?\d|2[0-3]):([0-5]\d)(?::00)?\s*[-–—]\s*([01]?\d|2[0-3]):([0-5]\d)(?::00)?/;
 const NUR_TAG_RE = /^(\d{1,2})\.?$/;
 const KW_RE = /\bkw\s*0?([1-9]|[1-4]\d|5[0-3])(?:\s*[/-]\s*(\d{4}))?\b/i;
-const JAHR_RE = /\b(20\d{2}|21\d{2})\b/g;
-const ISO_MONAT_RE = /\b(20\d{2}|21\d{2})-(0[1-9]|1[0-2])\b/;
-const DE_MONAT_RE = /\b(0?[1-9]|1[0-2])[./](20\d{2}|21\d{2})\b/;
+const ISO_MONAT_RE = /(?:^|[^0-9])(20\d{2}|21\d{2})-(0[1-9]|1[0-2])(?=[^0-9]|$)/;
+const DE_MONAT_RE = /(?:^|[^0-9])(0?[1-9]|1[0-2])[./](20\d{2}|21\d{2})(?=[^0-9]|$)/;
+const JAHR_RE = /(?:^|[^0-9])(20\d{2}|21\d{2})(?=[^0-9]|$)/g;
 const FARBE_RE = /^(#[0-9a-f]{3,8}|rgb\([^)]+\)|[a-zäöü]{3,20})$/i;
 
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -364,10 +553,10 @@ function rohZellInfo(z) {
   if (istObjekt(z)) {
     const versteckt = z.versteckt === true || z.ausgeblendet === true || z.sichtbar === false || z.hidden === true;
     const unlesbar = z.unlesbar === true || z.lesbar === false || z.typ === "fehler";
-    const text = typeof z.text === "string" ? z.text.trim() : typeof z.wert === "string" ? z.wert.trim() : typeof z.wert === "number" && Number.isFinite(z.wert) ? String(z.wert) : "";
+    const text = typeof z.text === "string" ? zellBereinigen(z.text) : typeof z.wert === "string" ? zellBereinigen(z.wert) : typeof z.wert === "number" && Number.isFinite(z.wert) ? String(z.wert) : "";
     return { text, farbe: farbeVonObjekt(z), bbox: bboxVonObjekt(z), versteckt, unlesbar, datumObj: null };
   }
-  return { text: zellText(z), farbe: null, bbox: null, versteckt: false, unlesbar: false, datumObj: null };
+  return { text: bereinigterZellText(z), farbe: null, bbox: null, versteckt: false, unlesbar: false, datumObj: null };
 }
 
 function farbeVonObjekt(o) {
@@ -461,7 +650,7 @@ export function zeitraumAusKontext(texte = [], o = {}) {
 
 /** Einzelne Schichtzeit/-kombination in Segmente zerlegen (Nacht über Mitternacht, Teildienste, Mehrfachschichten). */
 export function schichtEintraegeAusText(rohText) {
-  const text = String(rohText ?? "").trim();
+  const text = zellBereinigen(rohText);
   if (!text) return [];
   if (abwesend(bezNorm(text)) || istAbwesenheitsHinweis(text)) return [];
   /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, &, Komma — aber keine Uhrzeitbereiche (06:00-14:00) oder Daten (01.11.2026). */
@@ -533,7 +722,7 @@ export function zelleAnalysieren(rohZelle, o = {}) {
   }
   const n = bezNorm(t);
   /* Explizite Abwesenheit: strikt ohne Rohwert, ohne Diagnose, ohne Grund! */
-  if (abwesend(n)) {
+  if (abwesend(n) || istAbwesenheitsHinweis(t)) {
     return { zellZustand: "abwesenheit", hinweis: ABW_TEXT, grund: "abwesenheit", farbHinweis, bbox: info.bbox, schichten: [] };
   }
   if (FREI_MARKER.has(t.toLowerCase()) || FREI_MARKER.has(n)) {
@@ -800,26 +989,65 @@ function blockBannerLesen(zeileInfos) {
   return { meta, rohText: gesamt };
 }
 
-function spaltenDatumKandidat(info, kontext, tagHint = null) {
-  if (info.datumObj) return { typ: "datum", datum: info.datumObj };
-  const t = info.text;
-  if (!t) return null;
-  const d = datumAusZelle(t);
-  if (d.wert) return { typ: "datum", datum: d.wert };
-  const dm = TAG_OHNE_JAHR.exec(t);
-  if (dm) {
-    if (!kontext.jahr || kontext.jahrKonflikt) return { typ: "jahr_fehlt", tag: Number(dm[1]), monat: Number(dm[2]) };
-    const iso = istGueltigesDatum(kontext.jahr, Number(dm[2]), Number(dm[1]));
-    return iso ? { typ: "datum", datum: iso } : { typ: "ungueltig" };
+function ocrMehrdeutigGrund(rawCode, dIdx) {
+  const raw = zellBereinigen(rawCode);
+  if (!raw || raw.length > 24) return null;
+  if (!ZEITBEREICH_RE.test(raw)) {
+    const zeitFix = raw
+      .replace(/([0-9:])[Oo](?=[0-9:])/g, "$10")
+      .replace(/(^|[\s\-–—])[Oo](?=[0-9]:|[0-9]{1}:)/g, "$10")
+      .replace(/([0-9:])[Il](?=[0-9:])/g, "$11")
+      .replace(/(^|[\s\-–—])[Il](?=[0-9]:)/g, "$11");
+    if (zeitFix !== raw && ZEITBEREICH_RE.test(zeitFix)) return "zeit_ocr_mehrdeutig";
   }
-  const nt = NUR_TAG_RE.exec(t);
+  const token = bezNorm(raw);
+  if (!token || token.length > 12 || !/[o0il1]/.test(token)) return null;
+  if (dIdx.has(token) || abwesend(token)) return null;
+  const swapO0 = (s) => s.replace(/0/g, "o");
+  const swap0O = (s) => s.replace(/o/g, "0");
+  const swapI1 = (s) => s.replace(/[il]/g, "1");
+  const swap1I = (s) => s.replace(/1/g, "i");
+  const swap1L = (s) => s.replace(/1/g, "l");
+  const kandidaten = new Set([
+    swapO0(token),
+    swap0O(token),
+    swapI1(token),
+    swap1I(token),
+    swap1L(token),
+    swapI1(swapO0(token)),
+    swap1I(swap0O(token)),
+    swapI1(swap0O(token)),
+    swap1L(swap0O(token)),
+  ]);
+  kandidaten.delete(token);
+  for (const k of kandidaten) {
+    if (dIdx.has(k) && !abwesend(k)) return "kuerzel_ocr_mehrdeutig";
+  }
+  return null;
+}
+
+function spaltenDatumKandidat(info, kontext, tagHint = null) {
+  if (info.datumObj) return { typ: "datum", datum: info.datumObj, ...(tagHint ? { wtTxt: tagHint } : {}) };
+  const t = zellBereinigen(info.text);
+  if (!t) return null;
+  const { datumText, wtTxt: inlineWt } = kombiDatumUndWochentag(t);
+  const wtEff = tagHint || inlineWt || null;
+  const d = datumAusZelle(datumText);
+  if (d.wert) return { typ: "datum", datum: d.wert, ...(wtEff ? { wtTxt: wtEff } : {}) };
+  const dm = TAG_OHNE_JAHR.exec(datumText);
+  if (dm) {
+    if (!kontext.jahr || kontext.jahrKonflikt) return { typ: "jahr_fehlt", tag: Number(dm[1]), monat: Number(dm[2]), ...(wtEff ? { wtTxt: wtEff } : {}) };
+    const iso = istGueltigesDatum(kontext.jahr, Number(dm[2]), Number(dm[1]));
+    return iso ? { typ: "datum", datum: iso, ...(wtEff ? { wtTxt: wtEff } : {}) } : { typ: "ungueltig" };
+  }
+  const nt = NUR_TAG_RE.exec(datumText);
   if (nt) {
     const tagNr = Number(nt[1]);
     if (tagNr >= 1 && tagNr <= 31) {
-      if (!kontext.jahr || kontext.jahrKonflikt) return { typ: "tag_ohne_jahr", tag: tagNr };
-      if (!kontext.monat || kontext.monatKonflikt) return { typ: "tag_ohne_monat", tag: tagNr };
+      if (!kontext.jahr || kontext.jahrKonflikt) return { typ: "tag_ohne_jahr", tag: tagNr, ...(wtEff ? { wtTxt: wtEff } : {}) };
+      if (!kontext.monat || kontext.monatKonflikt) return { typ: "tag_ohne_monat", tag: tagNr, ...(wtEff ? { wtTxt: wtEff } : {}) };
       const iso = istGueltigesDatum(kontext.jahr, kontext.monat, tagNr);
-      return iso ? { typ: "tag", datum: iso, tag: tagNr } : { typ: "ungueltig", tag: tagNr };
+      return iso ? { typ: "tag", datum: iso, tag: tagNr, ...(wtEff ? { wtTxt: wtEff } : {}) } : { typ: "ungueltig", tag: tagNr };
     }
   }
   const wt = wochentagNummer(t);
@@ -959,6 +1187,30 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   }
 
   const dIdx = dienstartenIndex(o.dienstarten);
+  const daById = new Map();
+  for (const da of Array.isArray(o.dienstarten) ? o.dienstarten : []) {
+    if (da && typeof da === "object" && da.id !== undefined && da.id !== null) daById.set(String(da.id), da);
+  }
+  const zeitenMitDienstart = (dienstId, shBeginn, shEnde, shUeber, shOffset) => {
+    let beginn = shBeginn ?? null;
+    let ende = shEnde ?? null;
+    let ueberMitternacht = Boolean(shUeber);
+    let endTagOffset = shOffset ?? 0;
+    if (!beginn && !ende && dienstId && daById.has(dienstId)) {
+      const da = daById.get(dienstId);
+      const b = zeit(da.start);
+      const e = zeit(da.ende);
+      if (b && e) {
+        beginn = b;
+        ende = e;
+        const [bh, bm] = b.split(":").map(Number);
+        const [eh, em] = e.split(":").map(Number);
+        ueberMitternacht = eh * 60 + em <= bh * 60 + bm;
+        endTagOffset = ueberMitternacht ? 1 : 0;
+      }
+    }
+    return { beginn, ende, ueberMitternacht, endTagOffset };
+  };
   const personenListe = Array.isArray(o.personen) ? o.personen : [];
   const basisKontext = zeitraumAusKontext([o.dateiname || "", o.blatt || ""], o);
   const maxKopf = Math.min(o.maxKopfSuche ?? STRUKTUR_GRENZEN.maxKopfSuche, tabelle.length);
@@ -1057,6 +1309,10 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
     }
     if (seg && seg.beginn && seg.ende) {
       return { status: "pruefen", zuordnungsgrund: "zeitbereich_ohne_dienstart", dienstId: null };
+    }
+    const ocrGrund = ocrMehrdeutigGrund(seg ? seg.kuerzel : analysiert.rohKuerzel, dIdx);
+    if (ocrGrund) {
+      return { status: "klaeren", zuordnungsgrund: ocrGrund, dienstId: null };
     }
     return { status: "klaeren", zuordnungsgrund: "kuerzel_unbekannt", dienstId: null, unbekanntCode: codeNorm };
   };
@@ -1192,7 +1448,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         for (let s = minTagSpalte; s < infos.length; s++) {
           const wtTxt = wtZeile?.[s]?.text || "";
           const k = spaltenDatumKandidat(infos[s], kontext, wtTxt || null);
-          if (k) spaltenKand.push({ spalte: s, ...k, wtTxt });
+          if (k) spaltenKand.push({ spalte: s, ...k, wtTxt: k.wtTxt || wtTxt });
         }
         if (spaltenKand.length > 0) {
           /* Optionale Banner-Zeile direkt über dem Kopf (horizontale Blöcke / Gruppen / Monate). */
@@ -1250,7 +1506,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
 
     return segmente.map((cols, idx) => {
       const blockId = `b${blockBasisNr + idx}`;
-      /* Horizontale Banner-Beschriftung (falls vorhanden). */
+      /* Horizontale Banner-Beschriftung (falls vorhanden) überschreibt Monat/Jahr/KW des Elternkopfs ohne Scheinkonflikt. */
       const bannerTexte = [];
       if (kopf.gruppeBanner) {
         for (let s = cols[0].spalte; s <= cols[cols.length - 1].spalte; s++) {
@@ -1258,8 +1514,16 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           if (t && !bannerTexte.includes(t)) bannerTexte.push(t);
         }
       }
-      const segKontext = bannerTexte.length
-        ? zeitraumAusKontext(bannerTexte, { jahr: kopf.kontext.jahr ?? undefined, monat: kopf.kontext.monat ?? undefined, kw: kopf.kontext.kw ?? undefined })
+      const bannerEigen = bannerTexte.length ? zeitraumAusKontext(bannerTexte) : null;
+      const segKontext = bannerEigen
+        ? {
+          jahr: bannerEigen.jahrKonflikt ? null : (bannerEigen.jahr ?? kopf.kontext.jahr ?? null),
+          monat: bannerEigen.monatKonflikt ? null : (bannerEigen.monat ?? kopf.kontext.monat ?? null),
+          kw: bannerEigen.kwKonflikt ? null : (bannerEigen.kw ?? kopf.kontext.kw ?? null),
+          jahrKonflikt: bannerEigen.jahrKonflikt || (!bannerEigen.jahr && kopf.kontext.jahrKonflikt),
+          monatKonflikt: bannerEigen.monatKonflikt || (!bannerEigen.monat && kopf.kontext.monatKonflikt),
+          kwKonflikt: bannerEigen.kwKonflikt || (!bannerEigen.kw && kopf.kontext.kwKonflikt),
+        }
         : { ...kopf.kontext };
       const bannerMeta = bannerTexte.length ? (blockBannerLesen(bannerTexte.map((text) => ({ text })))?.meta || {}) : {};
       const blockMeta = {
@@ -1275,8 +1539,21 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         schutzGruende: [],
       };
       if (kopf.doppelt) { blockMeta.blockGeschuetzt = true; blockMeta.schutzGruende.push("spalten_mehrdeutig"); }
-      if (segKontext.jahrKonflikt || kopf.kontext.jahrKonflikt) { blockMeta.blockGeschuetzt = true; blockMeta.schutzGruende.push("jahr_konflikt"); }
-      if (segKontext.monatKonflikt || kopf.kontext.monatKonflikt) { blockMeta.blockGeschuetzt = true; blockMeta.schutzGruende.push("monat_konflikt"); }
+      if (segKontext.jahrKonflikt) { blockMeta.blockGeschuetzt = true; blockMeta.schutzGruende.push("jahr_konflikt"); }
+      if (segKontext.monatKonflikt) { blockMeta.blockGeschuetzt = true; blockMeta.schutzGruende.push("monat_konflikt"); }
+      const vorCols = idx > 0 ? segmente[idx - 1] : null;
+      const vorLetzterTag = vorCols ? vorCols[vorCols.length - 1]?.tag : null;
+      const ersterTag = cols[0]?.tag;
+      if (vorLetzterTag >= 28 && ersterTag === 1 && !(bannerEigen && (bannerEigen.monat || bannerEigen.monatKonflikt))) {
+        blockMeta.blockGeschuetzt = true;
+        blockMeta.schutzGruende.push("monat_wechsel_unklar");
+        merkeFrage({
+          id: `rf-${blockId}-monat-wechsel`,
+          typ: "monat_wechsel_unklar",
+          blockId,
+          frage: `In Block ${blockId} beginnt die Tagesfolge nach Tag ${vorLetzterTag} erneut bei 1 ohne eindeutigen Monatskopf. Bitte Monat bestätigen.`,
+        });
+      }
 
       /* Datumsauflösung (inkl. Wochenplan KW + Jahr). */
       const tage = [];
@@ -1383,6 +1660,8 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       blockSeq += segs.length;
       for (const s of segs) bloecke.push(s.block);
 
+      const matrixZeilen = [];
+      const pKeyCount = new Map();
       let r = kopf.datenAb;
       for (; r < tabelle.length; r++) {
         if (legende.zeilenGenutzt.has(r)) continue;
@@ -1399,35 +1678,54 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         }
         const pKey = personAnSchluessel(person);
         const pAbgl = personenListe.length ? personAbgleichen(person, personenListe) : null;
-        const personGeschuetzt = Boolean(pAbgl && !pAbgl.sicher && pAbgl.art !== "unbekannt");
+        const effPKey = pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey;
+        if (effPKey) pKeyCount.set(effPKey, (pKeyCount.get(effPKey) || 0) + 1);
+        matrixZeilen.push({ r, pKey, pAbgl, effPKey });
+      }
+      const hatDupPersonZeile = [...pKeyCount.values()].some((n) => n > 1);
+      if (hatDupPersonZeile) {
+        merkeFrage({
+          id: `rf-${segs[0].block.id}-person-doppelt`,
+          typ: "person_doppelt",
+          blockId: segs[0].block.id,
+          frage: `In Block ${segs[0].block.id} kommen Personen-Zeilen mehrfach vor (möglicher Doppelname oder geteilte Darstellung). Keine Einträge wurden verworfen — bitte prüfen.`,
+        });
+      }
+      for (const mz of matrixZeilen) {
+        const { r: rz, pAbgl, effPKey } = mz;
+        const personZeileDoppelt = Boolean(effPKey && pKeyCount.get(effPKey) > 1);
+        const personGeschuetzt = Boolean(personZeileDoppelt || (pAbgl && !pAbgl.sicher && pAbgl.art !== "unbekannt"));
 
         for (const seg of segs) {
           for (const t of seg.tage) {
-            const zRoh = tabelle[r]?.[t.spalte];
+            const zRoh = tabelle[rz]?.[t.spalte];
             const zAna = zelleAnalysieren(zRoh, { maxLaenge: ALTPLAN_GRENZEN.feldLaenge });
             if (zAna.zellZustand === "dienst") {
               for (const sh of zAna.schichten) {
                 const bew = schichtBewerten(zAna, sh, (seg.block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
                 const zustand = bew.zellZustandOverride || zAna.zellZustand;
                 const q = quelleBauen({
-                  format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: t.spalte + 1, bbox: zAna.bbox,
+                  format, blatt: o.blatt, seite: o.seite, zeile: rz + 1, spalte: t.spalte + 1, bbox: zAna.bbox,
                   erkannteRolle: zustand,
-                  zuordnungsgrund: personGeschuetzt && !seg.block.blockGeschuetzt ? `person_${pAbgl.art}` : bew.zuordnungsgrund,
+                  zuordnungsgrund: personZeileDoppelt && !seg.block.blockGeschuetzt
+                    ? "person_zeile_doppelt"
+                    : personGeschuetzt && !seg.block.blockGeschuetzt ? `person_${pAbgl.art}` : bew.zuordnungsgrund,
                   status: bew.status,
                 });
                 if (bew.unbekanntCode) merkeUnbekannt(bew.unbekanntCode, q);
+                const zt = zeitenMitDienstart(bew.dienstId, sh.beginn, sh.ende, sh.ueberMitternacht, sh.endTagOffset);
                 fuegeEintragHinzu({
                   blockId: seg.block.id,
                   datum: t.datum,
-                  personSchluessel: pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey,
+                  personSchluessel: effPKey,
                   personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher, ...(pAbgl.personId ? { personId: pAbgl.personId } : {}), ...(pAbgl.personIds ? { personIds: pAbgl.personIds } : {}) } : null,
                   zellZustand: zustand,
                   ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
                     dienstId: bew.dienstId,
-                    beginn: sh.beginn,
-                    ende: sh.ende,
-                    ueberMitternacht: sh.ueberMitternacht,
-                    endTagOffset: sh.endTagOffset,
+                    beginn: zt.beginn,
+                    ende: zt.ende,
+                    ueberMitternacht: zt.ueberMitternacht,
+                    endTagOffset: zt.endTagOffset,
                     geteilt: sh.geteilt,
                   }),
                   ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
@@ -1438,13 +1736,15 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               const bew = schichtBewerten(zAna, null, (seg.block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
               if (zAna.zellZustand !== "leer" || zAna.farbHinweis) {
                 const q = quelleBauen({
-                  format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: t.spalte + 1, bbox: zAna.bbox,
-                  erkannteRolle: zAna.zellZustand, zuordnungsgrund: bew.zuordnungsgrund, status: bew.status,
+                  format, blatt: o.blatt, seite: o.seite, zeile: rz + 1, spalte: t.spalte + 1, bbox: zAna.bbox,
+                  erkannteRolle: zAna.zellZustand,
+                  zuordnungsgrund: personZeileDoppelt && !seg.block.blockGeschuetzt && bew.status === "klaeren" ? "person_zeile_doppelt" : bew.zuordnungsgrund,
+                  status: bew.status,
                 });
                 fuegeEintragHinzu({
                   blockId: seg.block.id,
                   datum: t.datum,
-                  personSchluessel: pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey,
+                  personSchluessel: effPKey,
                   personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher, ...(pAbgl.personId ? { personId: pAbgl.personId } : {}), ...(pAbgl.personIds ? { personIds: pAbgl.personIds } : {}) } : null,
                   zellZustand: zAna.zellZustand,
                   ...(zAna.zellZustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {}),
@@ -1517,6 +1817,8 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       bloecke.push(block);
 
       const wtKonflikte = [];
+      const seenDaten = new Set();
+      let dupDatum = false;
       const blockEintraegeStart = eintraege.length;
       let r = kopf.datenAb;
       for (; r < tabelle.length; r++) {
@@ -1535,10 +1837,18 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           continue;
         }
         const datum = dk.datum || null;
+        if (datum) {
+          if (seenDaten.has(datum)) dupDatum = true;
+          seenDaten.add(datum);
+        }
         if (!datum && (dk.typ === "jahr_fehlt" || dk.typ === "tag_ohne_jahr" || dk.typ === "tag_ohne_monat")) {
           block.blockGeschuetzt = true;
           if (!block.schutzGruende.includes(dk.typ)) block.schutzGruende.push(dk.typ);
           blockEintraegeHerabstufen(blockEintraegeStart);
+        }
+        if (datum && dk.wtTxt) {
+          const pr = wochentagAbgleichen(datum, dk.wtTxt);
+          if (pr && !pr.ok) wtKonflikte.push(pr);
         }
         if (datum && kopf.wochentagSpalte >= 0 && infos[kopf.wochentagSpalte]?.text) {
           const pr = wochentagAbgleichen(datum, infos[kopf.wochentagSpalte].text);
@@ -1548,7 +1858,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           const zAna = zelleAnalysieren(tabelle[r]?.[pm.spalte], { maxLaenge: ALTPLAN_GRENZEN.feldLaenge });
           if (zAna.zellZustand === "dienst") {
             for (const sh of zAna.schichten) {
-              const bew = schichtBewerten(zAna, sh, (block.blockGeschuetzt || pm.geschuetzt) ? "klaeren" : null);
+              const bew = schichtBewerten(zAna, sh, (block.blockGeschuetzt || pm.geschuetzt || dupDatum) ? "klaeren" : null);
               const zustand = bew.zellZustandOverride || zAna.zellZustand;
               const q = quelleBauen({
                 format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: pm.spalte + 1, bbox: zAna.bbox,
@@ -1557,6 +1867,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                 status: bew.status,
               });
               if (bew.unbekanntCode) merkeUnbekannt(bew.unbekanntCode, q);
+              const zt = zeitenMitDienstart(bew.dienstId, sh.beginn, sh.ende, sh.ueberMitternacht, sh.endTagOffset);
               fuegeEintragHinzu({
                 blockId,
                 datum,
@@ -1564,17 +1875,18 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                 personAbgleich: pm.pAbgl ? { art: pm.pAbgl.art, sicher: pm.pAbgl.sicher } : null,
                 zellZustand: zustand,
                 ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
-                  dienstId: bew.dienstId, beginn: sh.beginn, ende: sh.ende, ueberMitternacht: sh.ueberMitternacht, endTagOffset: sh.endTagOffset, geteilt: sh.geteilt,
+                  dienstId: bew.dienstId, beginn: zt.beginn, ende: zt.ende, ueberMitternacht: zt.ueberMitternacht, endTagOffset: zt.endTagOffset, geteilt: sh.geteilt,
                 }),
                 ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
                 quelle: q,
               });
             }
           } else if (zAna.zellZustand !== "leer" || zAna.farbHinweis) {
-            const bew = schichtBewerten(zAna, null, (block.blockGeschuetzt || pm.geschuetzt) ? "klaeren" : null);
+            const bew = schichtBewerten(zAna, null, (block.blockGeschuetzt || pm.geschuetzt || dupDatum) ? "klaeren" : null);
             fuegeEintragHinzu({
               blockId, datum,
               personSchluessel: pm.pAbgl?.sicher ? `id:${pm.pAbgl.personId}` : pm.pk,
+              personAbgleich: pm.pAbgl ? { art: pm.pAbgl.art, sicher: pm.pAbgl.sicher } : null,
               zellZustand: zAna.zellZustand,
               ...(zAna.zellZustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {}),
               ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
@@ -1582,6 +1894,15 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
             });
           }
         }
+      }
+      if (dupDatum) {
+        block.blockGeschuetzt = true;
+        block.schutzGruende.push("datum_doppelt");
+        blockEintraegeHerabstufen(blockEintraegeStart);
+        merkeFrage({
+          id: `rf-${blockId}-datum-doppelt`, typ: "datum_doppelt", blockId,
+          frage: `In Block ${blockId} kommen Datumszeilen mehrfach vor. Bitte klären.`,
+        });
       }
       if (wtKonflikte.length) {
         block.blockGeschuetzt = true;
@@ -1603,9 +1924,12 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         gruppe: kopf.bannerMeta.gruppe ?? null,
         schichtblock: kopf.bannerMeta.schichtblock ?? null,
         jahr: kopf.kontext.jahr ?? null, monat: kopf.kontext.monat ?? null, kw: kopf.kontext.kw ?? null,
-        blockGeschuetzt: Boolean(kopf.doppelt),
-        schutzGruende: kopf.doppelt ? ["spalten_mehrdeutig"] : [],
+        blockGeschuetzt: Boolean(kopf.doppelt || kopf.kontext.jahrKonflikt || kopf.kontext.monatKonflikt),
+        schutzGruende: [],
       };
+      if (kopf.doppelt) block.schutzGruende.push("spalten_mehrdeutig");
+      if (kopf.kontext.jahrKonflikt) block.schutzGruende.push("jahr_konflikt");
+      if (kopf.kontext.monatKonflikt) block.schutzGruende.push("monat_konflikt");
       bloecke.push(block);
       const wtKonflikte = [];
       const blockEintraegeStart = eintraege.length;
@@ -1620,8 +1944,12 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           if (erkenneKopfAb(r, laufenderKontext)?.kopfZeile === r) break;
           continue;
         }
-        const dRes = datumAusZelle(tabelle[r]?.[kopf.felder.datum]);
-        const datum = dRes.wert || null;
+        const dk = infos[kopf.felder.datum] ? spaltenDatumKandidat(infos[kopf.felder.datum], kopf.kontext) : null;
+        const datum = dk?.datum || datumAusZelle(tabelle[r]?.[kopf.felder.datum]).wert || null;
+        if (datum && dk?.wtTxt) {
+          const pr = wochentagAbgleichen(datum, dk.wtTxt);
+          if (pr && !pr.ok) wtKonflikte.push(pr);
+        }
         if (datum && kopf.extraSpalten.wtSp >= 0 && infos[kopf.extraSpalten.wtSp]?.text) {
           const pr = wochentagAbgleichen(datum, infos[kopf.extraSpalten.wtSp].text);
           if (pr && !pr.ok) wtKonflikte.push(pr);
@@ -1658,13 +1986,14 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               status: bew.status,
             });
             if (bew.unbekanntCode) merkeUnbekannt(bew.unbekanntCode, q);
+            const zt = zeitenMitDienstart(bew.dienstId, beginn, ende, ueberMitternacht, endTagOffset);
             fuegeEintragHinzu({
               blockId, datum, standort: rowStandort, gruppe: rowGruppe, schichtblock: rowBlock,
               personSchluessel: pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey,
               personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher } : null,
               zellZustand: zustand,
               ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
-                dienstId: bew.dienstId, beginn, ende, ueberMitternacht, endTagOffset, geteilt: sh.geteilt,
+                dienstId: bew.dienstId, beginn: zt.beginn, ende: zt.ende, ueberMitternacht: zt.ueberMitternacht, endTagOffset: zt.endTagOffset, geteilt: sh.geteilt,
               }),
               ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
               quelle: q,
@@ -1675,6 +2004,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           fuegeEintragHinzu({
             blockId, datum, standort: rowStandort, gruppe: rowGruppe, schichtblock: rowBlock,
             personSchluessel: pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey,
+            personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher } : null,
             zellZustand: zAna.zellZustand,
             ...(zAna.zellZustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {}),
             ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),

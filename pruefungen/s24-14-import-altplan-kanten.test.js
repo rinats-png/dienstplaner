@@ -529,3 +529,95 @@ describe("S24-14 — Altplan-Vorschau (/api/altplan-vorschau) & kanonische abwei
     expect(m2.abweichungen).toEqual({ "x1|2099-03-10": "F" });
   });
 });
+
+describe("Import- und Zuordnungsspeicher-Härtung (fail-closed)", () => {
+  it("weist leere/whitespace planRevision mit 400 und fehlenden dateiHash / stand-null mit 409 ab", async () => {
+    const { raum, t } = await neuerRaum();
+    const datei = csvBomCrlf([KOPF, ["3101", "Test", "Alpha", "a@example.invalid", "Fachkraft", "Team Nord", "2026-03-01", "32"]]);
+    const up = await hochladen(t.LT1, datei);
+    expect(up.status).toBe(201);
+    expect((await impSchritt(t.LT1, "vorschau", { vorgang: up.vorgang, planRevision: "   " })).code).toBe("RUMPF_UNGUELTIG");
+    expect((await impSchritt(t.LT1, "vorschau", { vorgang: up.vorgang, planRevision: "null" })).code).toBe("VORSCHAU_VERALTET");
+
+    const { uebernehmen } = await import("../server/lib/import/uebernahme.mjs");
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const rOhneHash = await uebernehmen({
+      store,
+      sitzung: { rolle: "leitung", person: "l1", bestand: raum, mandantId: "m1" },
+      vorgang: { besitz: { raum, mandantId: "m1" } },
+      bestaetigung: "h1",
+      momentaufnahme: { dateiHash: "", zeilen: [], zuordnung: {}, entscheidungen: {}, bestaetigungen: {}, einheitenAnlegen: false },
+      heute: "2026-03-01",
+      orgEdit: true,
+      protokolliere: async () => {},
+    });
+    expect(rOhneHash).toMatchObject({ ok: false, status: 409, code: "VORSCHAU_VERALTET" });
+  });
+
+  it("erkennt korrupte Mapping-Einträge (Scope-Fälschung, Status/Widerruf-Widerspruch, Hash/dienstId) fail-closed und widerruft idempotent", async () => {
+    const {
+      altplanMappingsSchluessel,
+      altplanMappingsLaden,
+      altplanMappingSpeichern,
+      altplanMappingWiderrufen,
+    } = await import("../server/lib/import/altplan-mappings-store.mjs");
+
+    const mem = new Map();
+    let setzt = 0;
+    const store = {
+      async get(k) { return mem.has(k) ? structuredClone(mem.get(k)) : null; },
+      async setJSON(k, v) { setzt += 1; mem.set(k, structuredClone(v)); },
+    };
+    const basisOpt = { storeHolen: () => store, raum: "raum-m1", mandantId: "m1", standortId: "s1", vorlageId: "v1" };
+    const hashA = "a".repeat(64);
+    const gespeichert = await altplanMappingSpeichern({
+      ...basisOpt,
+      typ: "kuerzel",
+      rohCode: "FR",
+      ziel: { rolle: "dienst", dienstId: "F" },
+      legendeHash: hashA,
+      akteurId: "lt1",
+      zeitpunkt: "2026-03-01T10:00:00Z",
+    });
+    expect(gespeichert.neuAngelegt).toBe(true);
+    const id = gespeichert.eintrag.id;
+
+    // Zweiter Widerruf bleibt idempotent (originaler Zeitstempel & Version bleiben erhalten, kein Schreibvorgang)
+    const rev1 = await altplanMappingWiderrufen({ ...basisOpt, id, akteurId: "lt1", zeitpunkt: "2026-03-01T11:00:00Z" });
+    const setztNachRev1 = setzt;
+    const rev2 = await altplanMappingWiderrufen({ ...basisOpt, id, akteurId: "lt2", zeitpunkt: "2026-03-02T12:00:00Z" });
+    expect(rev2).toMatchObject({ bereitsWiderrufen: true });
+    expect(rev2.eintrag.version).toBe(rev1.eintrag.version);
+    expect(rev2.eintrag.widerrufenAm).toBe("2026-03-01T11:00:00Z");
+    expect(setzt).toBe(setztNachRev1);
+
+    const key = altplanMappingsSchluessel("raum-m1", "m1");
+    const gueltig = structuredClone(mem.get(key));
+
+    // 1. Widersprüchlicher Status/Widerruf
+    const bad1 = structuredClone(gueltig);
+    bad1.eintraege[0].status = "aktiv";
+    bad1.eintraege[0].widerrufen = true;
+    mem.set(key, bad1);
+    await expect(altplanMappingsLaden(basisOpt)).rejects.toMatchObject({ code: "SPEICHER_KORRUPT" });
+
+    // 2. Manipulierter Scope
+    const bad2 = structuredClone(gueltig);
+    bad2.eintraege[0].scope = JSON.stringify(["m2", "s1", "v1"]);
+    mem.set(key, bad2);
+    await expect(altplanMappingsLaden(basisOpt)).rejects.toMatchObject({ code: "SPEICHER_KORRUPT" });
+
+    // 3. Ungültiger legendeHash
+    const bad3 = structuredClone(gueltig);
+    bad3.eintraege[0].legendeHash = "nicht-hex";
+    mem.set(key, bad3);
+    await expect(altplanMappingsLaden(basisOpt)).rejects.toMatchObject({ code: "SPEICHER_KORRUPT" });
+
+    // 4. Dienst ohne dienstId
+    const bad4 = structuredClone(gueltig);
+    bad4.eintraege[0].ziel = { rolle: "dienst", dienstId: "   " };
+    mem.set(key, bad4);
+    await expect(altplanMappingsLaden(basisOpt)).rejects.toMatchObject({ code: "SPEICHER_KORRUPT" });
+  });
+});

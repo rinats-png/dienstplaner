@@ -36,6 +36,8 @@ const ZU_GROSS = { ok: false, status: 413, code: "DATEI_ZU_GROSS", fehler: "Die 
 export const IMPORT_AUS_TEXT = "Der Dateiimport ist für diese Installation noch nicht freigeschaltet. Es wurde nichts übernommen. Die Tabelle lässt sich weiter als Text einfügen.";
 const IMPORT_AUS = { ok: false, status: 404, code: "IMPORT_AUS", fehler: IMPORT_AUS_TEXT };
 const NETZFEHLER = { ok: false, status: 0, code: "NETZ", fehler: "Keine Verbindung zum Server. Es wurde nichts übernommen." };
+const UEBERNAHME_TIMEOUT = { ok: false, status: 0, code: "NETZ",
+  fehler: "Zeitüberschreitung bei der Übernahme. Der Ausgang ist offen — bitte den Stand neu laden und prüfen, bevor du es noch einmal versuchst." };
 
 const OHNE_INHALT = { code: "OHNE_INHALT", fehler: "Unvollständige Antwort des Servers. Bitte noch einmal versuchen." };
 /** Während der Übernahme lässt sich das Blatt nicht schließen: Ohne Zeitgrenze hielte eine hängende Antwort es für immer offen. */
@@ -46,7 +48,7 @@ async function antwortLesen(r) {
   try { d = await r.json(); } catch { d = null; }
   /* 2xx ohne Inhalt (Proxy, Fangportal) ist keine Bestätigung. */
   if (r.ok) return d && typeof d === "object" ? { ok: true, daten: d } : { ok: false, status: r.status, ...OHNE_INHALT };
-  const satz = satzBei503(r.status, d) || (r.status === 409 ? grundUndHinweis(d) : null);
+  const satz = satzBei503(r.status, d) || (r.status === 409 || r.status === 422 ? grundUndHinweis(d) : null);
   return { ok: false, status: r.status, code: (d && d.code) || "FEHLER",
     fehler: satz || (d && d.fehler) || "Der Import ist fehlgeschlagen.", mehr: d || {} };
 }
@@ -88,8 +90,9 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
       const abbruch = new AbortController();
       const uhr = setTimeout(() => abbruch.abort(), UEBERNAHME_ZEITGRENZE);
       try {
-        return await senden(IMPORT_PFADE.uebernahme, { headers: { "content-type": "application/json" },
+        const r = await senden(IMPORT_PFADE.uebernahme, { headers: { "content-type": "application/json" },
           body: JSON.stringify({ vorgang, bestaetigung }), signal: abbruch.signal });
+        return !r.ok && r.code === "NETZ" && abbruch.signal.aborted ? UEBERNAHME_TIMEOUT : r;
       } finally { clearTimeout(uhr); }
     },
     verwerfen: ({ vorgang }) => json(IMPORT_PFADE.verwerfen, { vorgang }),
