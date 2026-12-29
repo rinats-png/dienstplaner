@@ -1,6 +1,6 @@
-// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 19 Jobs:
+// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 20 Jobs:
 //   - Fast-Fail: `gruppe-a-fastfail` (lint, typen, verdrahtung, ci-abdeckung, sammelpruefung, actions-pins, build + dist/)
-//   - 8 balancierte Vitest-Shards: `vitest-1` .. `vitest-8`
+//   - 9 balancierte Vitest-Shards: `vitest-1` .. `vitest-9`
 //   - Performance-Isolation: `vitest-perf` (zeit-/jitter-sensitive Performance-Suites, einzeln wiederholbar, fail-closed in `pruefen-c`)
 //   - Container-Lane: `pruefen-c-container` (needs gruppe-a-fastfail, lädt dist/, Docker-Bild + 26× container-neu.sh + HTTP)
 //   - Browser-Shards: `browser-shards` (Matrix 1..8, werkzeug/ci/playwright-shards.mjs, Chromium-Cache)
@@ -10,7 +10,7 @@
 //     (`if: ${{ always() && <PR750-Draft-Guard> }}`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
 //
 // Diese Prüfung hält fest:
-//  1. Exakte Jobliste (19 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
+//  1. Exakte Jobliste (20 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
 //  2. Jeder Worker-Job hat denselben Einstieg (checkout ohne Token, setup-node 22 mit npm-Cache, npm ci) und den engen Draft-Guard `liefer/folge -> main`;
 //  3. Jeder Ausführungs-Prüfschritt steht in genau einem Worker-Job (kein Duplikat, alle PFLICHT_AUSSERHALB_KETTE genau 1×);
 //  4. Reihenfolge und gemeinsamer Zustand der Container-Lane (`pruefen-c-container` + `dist-build` aus `gruppe-a-fastfail`);
@@ -32,11 +32,11 @@ export const TEILE = ["pruefen-a", "pruefen-b", "pruefen-c"];
 export const AGGREGATOREN = {
   "pruefen-a": ["gruppe-a-fastfail", "vitest-1", "vitest-2", "vitest-3"],
   "pruefen-b": ["vitest-4", "vitest-5", "vitest-6"],
-  "pruefen-c": ["vitest-7", "vitest-8", "vitest-perf", "pruefen-c-container"],
+  "pruefen-c": ["vitest-7", "vitest-8", "vitest-9", "vitest-perf", "pruefen-c-container"],
   "browser-abnahme": ["browser-shards"],
   "wcag-matrix": ["wcag-matrix-lauf"],
 };
-export const VITEST_SHARDS = ["vitest-1", "vitest-2", "vitest-3", "vitest-4", "vitest-5", "vitest-6", "vitest-7", "vitest-8"];
+export const VITEST_SHARDS = ["vitest-1", "vitest-2", "vitest-3", "vitest-4", "vitest-5", "vitest-6", "vitest-7", "vitest-8", "vitest-9"];
 export const EXEC_JOBS = ["gruppe-a-fastfail", ...VITEST_SHARDS, "vitest-perf", "pruefen-c-container"];
 export const WORKER_JOBS = [...EXEC_JOBS, "browser-shards", "wcag-matrix-lauf", "einzelconfigs-e2e"];
 export const PR750_DRAFT_GUARD = "!(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main')";
@@ -48,8 +48,9 @@ const ERWARTETE_ZEITLIMITS = {
   /* Wave 8: 15 → 25 Min. Puffer (gemessen: vitest-1 824s, vitest-3 821s, vitest-7/8 788s, wcag install-deps-Stall 837s). */
   "vitest-1": 25, "vitest-2": 25, "vitest-3": 25, "vitest-4": 25,
   "vitest-5": 25, "vitest-6": 25, "vitest-7": 25,
-  /* PR #809: 15 → 25 Min. Puffer für pruefung:pr809-abschnittsplanung (~5 Min. lokal, 1.000-MA-Stresstest). */
+  /* Wave 8: vitest-9 übernimmt F34-Nachweis (W191) + pr809-abschnittsplanung; 25 Min. Puffer. */
   "vitest-8": 25,
+  "vitest-9": 25,
   "vitest-perf": 10,
   "pruefen-c-container": 20,
   "browser-shards": 20,
@@ -184,7 +185,7 @@ export function aufteilungPruefen(wf) {
 
 const WF = lesen("pruefung.yml");
 
-describe("Aufteilung der Prüfung (CI-Phase-2: 19 Jobs mit Aggregatoren)", () => {
+describe("Aufteilung der Prüfung (CI-Phase-2: 20 Jobs mit Aggregatoren)", () => {
   it("Jobs, Aggregatoren (if: always() + Draft-Guard liefer/folge->main, fail-closed), Einstieg, Eindeutigkeit und Container-Lane", () => {
     expect(aufteilungPruefen(WF)).toEqual([]);
   });

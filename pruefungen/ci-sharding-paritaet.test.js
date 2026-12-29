@@ -363,12 +363,12 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
   describe("W73 Shard-Balance-Prüfer (werkzeug/ci/shard-balance-pruefen.mjs)", () => {
     const BALANCE_CLI = path.join(WURZEL, "werkzeug", "ci", "shard-balance-pruefen.mjs");
 
-    it("parst reale CI-v2-Workflow-Struktur (8 Vitest- & 8 Playwright-Shards)", () => {
+    it("parst reale CI-v2-Workflow-Struktur (9 Vitest- & 8 Playwright-Shards)", () => {
       const yml = readFileSync(path.join(WURZEL, ".github", "workflows", "pruefung.yml"), "utf8");
       const parsed = parseWorkflowShards(yml);
       expect(parsed.vitestJobs.map((j) => j.name)).toEqual([
         "vitest-1", "vitest-2", "vitest-3", "vitest-4",
-        "vitest-5", "vitest-6", "vitest-7", "vitest-8",
+        "vitest-5", "vitest-6", "vitest-7", "vitest-8", "vitest-9",
       ]);
       expect(parsed.playwrightShardCount).toBe(8);
     });
@@ -448,7 +448,7 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
         encoding: "utf8",
       });
       const json = JSON.parse(out);
-      expect(json.vitest.median.shardCount).toBe(8);
+      expect(json.vitest.median.shardCount).toBe(9);
       expect(json.playwright.shardCount).toBe(8);
       expect(json.playwright.warnung).toBe(false);
     });

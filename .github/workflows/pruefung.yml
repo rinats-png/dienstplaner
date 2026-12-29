@@ -1,9 +1,9 @@
 # Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Aufbau (19 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
+# Aufbau (20 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
 #     actions-pins, build (+ dist/-Artefakt)
-#   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
+#   - 9 global balancierte Vitest-Shards (vitest-1..9, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
 #   - 1 isolierte Performance-Lane (vitest-perf: zeit-/jitter-sensitive Performance-Suites, einzeln in <1 Min. wiederholbar)
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
@@ -433,9 +433,9 @@ jobs:
       - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:w71-gesamt
-      - name: Querschnitt, F34-Nachweis (W191)
+      - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-f34-nachweis
+        run: npm run pruefung:modulpruefung
       - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt
@@ -574,9 +574,6 @@ jobs:
       - name: Zeiterfassung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:zeiterfassung
-      - name: Faktorpflicht je Konto (OPT-4)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:konto-faktor-pflicht
       - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:zugaenge-faktor
@@ -799,9 +796,6 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:modulpruefung
       - name: Modulprüfung, Kandidat-Wächter (W236)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:modulpruefung-kandidat
@@ -964,9 +958,9 @@ jobs:
       - name: Regelwerk
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:regeln
-      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+      - name: Faktorpflicht je Konto (OPT-4)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:pr809-abschnittsplanung
+        run: npm run pruefung:konto-faktor-pflicht
       - name: W68 QA-Testausgang-Karte
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:w68-qa-testausgang-karte
@@ -1033,6 +1027,27 @@ jobs:
       - name: Wiederherstellungscodes neu erzeugen (WR-2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wiederherstellung-neu
+  vitest-9:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Querschnitt, F34-Nachweis (W191)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-f34-nachweis
+      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:pr809-abschnittsplanung
   vitest-perf:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -1669,6 +1684,7 @@ jobs:
     needs:
       - vitest-7
       - vitest-8
+      - vitest-9
       - vitest-perf
       - pruefen-c-container
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
@@ -1681,6 +1697,7 @@ jobs:
           fehl=0
           echo "  vitest-7: ${{ needs.vitest-7.result }}"; [ "${{ needs.vitest-7.result }}" = "success" ] || fehl=1
           echo "  vitest-8: ${{ needs.vitest-8.result }}"; [ "${{ needs.vitest-8.result }}" = "success" ] || fehl=1
+          echo "  vitest-9: ${{ needs.vitest-9.result }}"; [ "${{ needs.vitest-9.result }}" = "success" ] || fehl=1
           echo "  vitest-perf: ${{ needs.vitest-perf.result }}"; [ "${{ needs.vitest-perf.result }}" = "success" ] || fehl=1
           echo "  pruefen-c-container: ${{ needs.pruefen-c-container.result }}"; [ "${{ needs.pruefen-c-container.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
