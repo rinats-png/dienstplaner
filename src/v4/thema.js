@@ -87,6 +87,16 @@ export function v4ThemaAufloesen(wahl, systemIstDunkel) {
 /** Das für den Einstieg gültige Erscheinungsbild dieses Geräts. */
 export const v4ThemaEinstieg = () => v4ThemaAufloesen(v4ThemaGemerkt(), systemDunkel());
 
+/** Setzt theme-color-Metas ohne im Auto-Modus das Gegen-Schema zu überschreiben. */
+export function v4ThemeColorMetasSetzen(dunkel, { folgtSystem = false } = {}) {
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    const media = String(meta.getAttribute("media") || "").toLowerCase();
+    if (folgtSystem && media.includes("dark")) meta.setAttribute("content", V4_FARBEN.dunkel.bg);
+    else if (folgtSystem && media.includes("light")) meta.setAttribute("content", V4_FARBEN.hell.bg);
+    else meta.setAttribute("content", dunkel ? V4_FARBEN.dunkel.bg : V4_FARBEN.hell.bg);
+  });
+}
+
 /**
  * Den Einstieg in dieses Erscheinungsbild setzen: Stil einhängen, Attribute am
  * Wurzelelement, Grundfarbe, theme-color, und die gemeinsame Palette C auf V4
@@ -110,8 +120,8 @@ export function v4EinstiegAnwenden() {
     document.body.style.backgroundColor = V4_FARBEN[thema].bg;
     document.body.style.backgroundImage = "";
     document.body.style.margin = "0";
-    document.querySelectorAll('meta[name="theme-color"]')
-      .forEach((meta) => meta.setAttribute("content", V4_FARBEN[thema].bg));
+    const gemerkt = v4ThemaGemerkt();
+    v4ThemeColorMetasSetzen(thema === "dunkel", { folgtSystem: gemerkt === null || gemerkt === "auto" });
   } catch { /* ohne DOM: nur die Palette */ }
   return thema;
 }

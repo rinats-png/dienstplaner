@@ -14,7 +14,7 @@ import { addDays } from "./regelwerk.js";
 
 
 import { csvFeld, csvText, csvDatei } from "./csvfeld.js";
-import { v4ThemaMerken, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
+import { v4ThemaMerken, v4ThemaGemerkt, v4SystemthemaBeobachten, v4ThemeColorMetasSetzen } from "./v4/thema.js";
 import { v4AppStil } from "./v4/app-stil.js";
 import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
 import { V4_SCHATTEN, V4_SEITENLEISTE } from "./v4/tokens.js";
@@ -344,7 +344,7 @@ import { offeneGesuche } from "./lib/tauschgesuche.js";
    Datumsauswahl des Browsers. Zweitens wechselt das Thema damit ohne
    Neuaufbau der Oberfläche; eine memoisierte Komponente behält sonst die
    Farben des alten Themas. */
-function themaSetzen(dunkel) {
+function themaSetzen(dunkel, folgtSystem = false) {
   dunkelSetzen(dunkel);
   Object.assign(C, dunkel ? C_DUNKEL : C_HELL);
   if (typeof document !== "undefined") {
@@ -353,8 +353,7 @@ function themaSetzen(dunkel) {
     wurzel.style.colorScheme = dunkel ? "dark" : "light";
     if (wurzel.getAttribute("data-thema") !== zielThema) wurzel.setAttribute("data-thema", zielThema);
     wurzel.setAttribute("data-v4-app", "");
-    document.querySelectorAll('meta[name="theme-color"]')
-      .forEach((meta) => meta.setAttribute("content", dunkel ? C_DUNKEL.bg : C_HELL.bg));
+    v4ThemeColorMetasSetzen(dunkel, { folgtSystem });
     /* Der Einstieg setzt den Körper inline (v4/thema.js); nach der Anmeldung muss er dem
        gewählten Erscheinungsbild folgen, sonst bleibt hinter der Anwendung die Farbe des Einstiegs. */
     if (document.body) document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;
@@ -1700,9 +1699,9 @@ function AppInnen() {
       setThemaZaehler((n) => n + 1);
       return undefined;
     }
-    themaSetzen(themaVomSystem());
+    themaSetzen(themaVomSystem(), true);
     setThemaZaehler((n) => n + 1);
-    return v4SystemthemaBeobachten((e) => { themaSetzen(e.matches); setThemaZaehler((n) => n + 1); });
+    return v4SystemthemaBeobachten((e) => { themaSetzen(e.matches, true); setThemaZaehler((n) => n + 1); });
   }, [sitz && sitz.person && sitz.person.thema, sitz && !sitz.person ? betreiberThema : null]);
 
   /* sys-theme-sync-webgl: Wird data-thema direkt am Wurzelelement geändert (etwa per Skript),
