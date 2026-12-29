@@ -62,10 +62,12 @@ const SECRET_MUSTER = [
   { name: "see-webp", re: /see-[a-z0-9_-]*\.webp/i },
   { name: "lokaler-pfad-unix", re: /\/home\/[^\s"'<>]+/ },
   { name: "lokaler-pfad-win", re: /[A-Za-z]:\\\\[^\s"'<>]+/ },
-  { name: "github-token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
-  { name: "api-key", re: /\bsk-[A-Za-z0-9]{20,}\b/ },
-  { name: "aws-key", re: /\bAKIA[0-9A-Z]{16}\b/ },
-  { name: "private-key", re: /BEGIN [A-Z ]*PRIVATE KEY/ },
+  { name: "github-token", re: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/ },
+  { name: "api-key", re: /\bsk-[A-Za-z0-9_-]{16,}\b/ },
+  { name: "google-api-key", re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
+  { name: "aws-key", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+  { name: "bearer-token", re: /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/i },
+  { name: "private-key", re: /BEGIN [A-Z0-9 ]*PRIVATE KEY/ },
 ];
 
 const istEchteZahl = (v) => typeof v === "number" && Number.isFinite(v);

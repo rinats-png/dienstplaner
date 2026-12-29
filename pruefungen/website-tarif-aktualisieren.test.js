@@ -9,6 +9,7 @@ import { pythonFinden } from "../e2e/website.mjs";
 import {
   BESTAETIGT_KERN,
   OFFENE_DRIVE_FELDER,
+  pruefeDistSauber,
   validiereTarifUebergabe,
 } from "../werkzeug/website-tarif-aktualisieren.mjs";
 
@@ -237,6 +238,32 @@ describe("website-tarif-aktualisieren: CLI, Dry-Run und build.py --tarifvorschau
       });
       expect(rBad.status).not.toBe(0);
       expect(rBad.stderr).toContain("buchungAktiv muss false sein");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("pruefeDistSauber erkennt sk-[_-], AIza, github_pat_, AKIA/ASIA, Bearer und PRIVATE KEY", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "tarif-secret-"));
+    try {
+      const muster = [
+        ["sk-proj", "-", "FakeKey0123456789abcdef"].join(""),
+        ["sk-ant", "-", "FakeKey0123456789abcdef"].join(""),
+        ["AIza", "SyFakeTestKey0123456789abcdef"].join(""),
+        ["ghp", "_", "FakeToken0123456789abcdef"].join(""),
+        ["github_pat", "_", "FakeToken0123456789abcdef"].join(""),
+        ["AK", "IA", "0123456789ABCDEF"].join(""),
+        ["AS", "IA", "0123456789ABCDEF"].join(""),
+        ["Bearer", " ", "abc123def456ghi+/="].join(""),
+        ["-----BEGIN ", "PRIVATE KEY-----"].join(""),
+      ];
+      writeFileSync(join(tmp, "ok.html"), "<p>ticket-2026-1234</p>", "utf8");
+      expect(pruefeDistSauber(tmp).funde).toEqual([]);
+      for (let i = 0; i < muster.length; i += 1) {
+        const d = mkdtempSync(join(tmp, `case-${i}-`));
+        writeFileSync(join(d, "test.txt"), `wert ${muster[i]} ende`, "utf8");
+        expect(pruefeDistSauber(d).funde.length, `case-${i}`).toBeGreaterThan(0);
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

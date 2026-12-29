@@ -149,6 +149,20 @@ describe("CRYSTAL-R7 V3-Prüfstand (ohne Chromium)", () => {
     expect(PFLICHT_ORDNER_15).toHaveLength(15);
     expect(() => pruefeSicherheit("Pfad " + ["/home", "user"].join("/"), "t")).toThrow(/lokaler Pfad/);
     expect(() => pruefeSicherheit(["passwort", "GeheimWert123"].join("="), "t")).toThrow(/Geheimnismuster/);
+    for (const s of [
+      ["sk-proj", "-", "FakeKey0123456789abcdef"].join(""),
+      ["sk-ant", "-", "FakeKey0123456789abcdef"].join(""),
+      ["AIza", "SyFakeTestKey0123456789abcdef"].join(""),
+      ["ghp", "_", "FakeToken0123456789abcdef"].join(""),
+      ["github_pat", "_", "FakeToken0123456789abcdef"].join(""),
+      ["AK", "IA", "0123456789ABCDEF"].join(""),
+      ["AS", "IA", "0123456789ABCDEF"].join(""),
+      ["Bearer", " ", "abc123def456ghi+/="].join(""),
+      ["-----BEGIN ", "PRIVATE KEY-----"].join(""),
+    ]) {
+      expect(() => pruefeSicherheit(`text ${s} ende`, "t"), "pruefeSicherheit").toThrow(/Geheimnismuster/);
+    }
+    expect(pruefeSicherheit("sauberer Bericht ticket-2026-1234", "t")).toBe(true);
 
     const tmp = mkdtempSync(path.join(tmpdir(), "cr15-v3-test-"));
     try {
