@@ -128,6 +128,7 @@ export function BetreiberAbrechnungHub({
           standardMonat={standardMonat}
           apiBase={apiBase}
           initialDaten={initialLaeufeDaten}
+          onDatenGeaendert={onDatenGeaendert}
         />
       );
     }
@@ -163,6 +164,7 @@ export function BetreiberAbrechnungHub({
             standardMonat={standardMonat}
             apiBase={apiBase}
             initialDaten={initialLaeufeDaten}
+            onDatenGeaendert={onDatenGeaendert}
           />
           <OffenePostenExportPanel
             bereich="export"

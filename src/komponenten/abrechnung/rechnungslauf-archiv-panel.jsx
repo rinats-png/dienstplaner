@@ -236,6 +236,7 @@ export function RechnungslaufArchivPanel({
   mandantId = "",
   apiBase = "/api/abrechnung",
   bereich = "alle",
+  onDatenGeaendert = null,
 }) {
   const basisId = useId();
   const basisPfad = sichererApiBasisPfad(apiBase);
@@ -384,9 +385,9 @@ export function RechnungslaufArchivPanel({
     if (!istDemo && !hatInitialDaten) laden();
   }, [istDemo, hatInitialDaten, laden]);
 
-  const vorschauStarten = async (ev) => {
-    ev.preventDefault();
-    if (istDemo) return;
+  const rechnungslaufStarten = async (zielModus) => {
+    if (istDemo || laeuft) return;
+    const istTestLauf = zielModus === "test";
     const tagNum = Number(abrechnungstag);
     if (!Number.isInteger(tagNum) || tagNum < 1 || tagNum > 28) {
       setFehler("Bitte einen Abrechnungstag zwischen 1 und 28 wählen.");
@@ -396,31 +397,72 @@ export function RechnungslaufArchivPanel({
     setFehler(null);
     setMeldung(null);
     try {
+      const nutzlast = istTestLauf
+        ? {
+            aktion: "testlauf",
+            monat: laufMonat || undefined,
+            abrechnungstag: tagNum,
+            modus: "test",
+            vorschau: false,
+            zweifaktorCode: zweifaktorCode.trim() || undefined,
+          }
+        : {
+            aktion: "vorschau",
+            monat: laufMonat || undefined,
+            abrechnungstag: tagNum,
+            modus: "vorschau",
+            zweifaktorCode: zweifaktorCode.trim() || undefined,
+          };
       const res = await fetch(`${basisPfad}/rechnungslauf`, {
         method: "POST",
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
-        body: JSON.stringify({
-          aktion: "vorschau",
-          monat: laufMonat || undefined,
-          abrechnungstag: tagNum,
-          modus: "vorschau",
-          zweifaktorCode: zweifaktorCode.trim() || undefined,
-        }),
+        body: JSON.stringify(nutzlast),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.ok === false) {
-        throw new Error((json && json.fehler) || "Vorschau-Rechnungslauf konnte nicht gestartet werden.");
+      if (!res.ok || !json || json.ok === false || (json.daten && json.daten.ok === false)) {
+        throw new Error(
+          (json && json.daten && json.daten.fehler)
+          || (json && json.fehler)
+          || (istTestLauf
+            ? "Test-Rechnungslauf konnte nicht gestartet werden."
+            : "Vorschau-Rechnungslauf konnte nicht gestartet werden."),
+        );
       }
       const erg = json.daten && typeof json.daten === "object" ? json.daten : json;
+      const laufKennung = erg.ausfuehrungsId || erg.lauf?.id || json.vorgangId || "";
       setZweifaktorCode("");
-      setMeldung(`Trockenlauf ${erg.ausfuehrungsId || erg.lauf?.id || json.vorgangId || ""} erstellt (keine Live-Erstellung, kein Versand).`);
+      if (istTestLauf) {
+        const erstellt = Number.isFinite(Number(erg.erstellt)) ? Number(erg.erstellt) : null;
+        const fehlerAnz = Number.isFinite(Number(erg.fehler)) ? Number(erg.fehler) : null;
+        const zusammenfassung = erstellt !== null
+          ? ` (${erstellt} TEST-Rechnung(en) erstellt${fehlerAnz ? `, ${fehlerAnz} Fehler` : ""}, kein Live-Versand)`
+          : " erstellt (TEST-*, kein Live-Versand)";
+        setMeldung(`Test-Rechnungslauf ${laufKennung}${zusammenfassung}.`);
+        if (typeof onDatenGeaendert === "function") onDatenGeaendert();
+      } else {
+        setMeldung(`Trockenlauf ${laufKennung} erstellt (keine Live-Erstellung, kein Versand).`);
+      }
       await laden();
     } catch (e) {
-      setFehler(e.message || "Vorschau-Rechnungslauf konnte nicht gestartet werden.");
+      setFehler(
+        e.message
+        || (istTestLauf
+          ? "Test-Rechnungslauf konnte nicht gestartet werden."
+          : "Vorschau-Rechnungslauf konnte nicht gestartet werden."),
+      );
     } finally {
       setLaeuft(false);
     }
+  };
+
+  const vorschauStarten = async (ev) => {
+    ev.preventDefault();
+    await rechnungslaufStarten("vorschau");
+  };
+
+  const testlaufStarten = async () => {
+    await rechnungslaufStarten("test");
   };
 
   const kundenRetry = async (laufId, kundenId, raum = "") => {
@@ -832,8 +874,18 @@ export function RechnungslaufArchivPanel({
                 )}
               </div>
               <div className="c15-abr-aktionen">
-                <Btn type="submit" size="sm" disabled={istDemo || laeuft}>
+                <Btn type="submit" size="sm" disabled={istDemo || laeuft} aria-busy={laeuft ? "true" : undefined}>
                   Vorschau / Trockenlauf starten
+                </Btn>
+                <Btn
+                  type="button"
+                  size="sm"
+                  kind="primary"
+                  disabled={istDemo || laeuft}
+                  aria-busy={laeuft ? "true" : undefined}
+                  onClick={testlaufStarten}
+                >
+                  Test-Rechnungslauf starten (TEST-*)
                 </Btn>
                 <Btn type="button" size="sm" kind="quiet" disabled>
                   Live-Rechnungslauf gesperrt (LIVE_GESPERRT)
