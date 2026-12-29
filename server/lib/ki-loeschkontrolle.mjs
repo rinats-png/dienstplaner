@@ -133,6 +133,7 @@ const SCOPE_HASH_RE = /^[0-9a-f]{64}$/;
 const ROLLE_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
 const NULL_HASH = "0".repeat(64);
+const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{12,})/;
 
 const LOG_EXPORT_FELDER = Object.freeze([
   "version",
@@ -499,11 +500,12 @@ export function pruefeProtokollKette(eintraege) {
   return { ok: true, fehlerIndex: null };
 }
 
-/** CSV-Zelle mit Formelinjektionsschutz (OWASP). */
+/** CSV-Zelle mit Formelinjektionsschutz (OWASP) und Geheimnis-Maskierung (Parität zu ki-kosten). */
 function csvZelle(wert) {
   if (typeof wert === "number") return Number.isFinite(wert) ? String(wert) : "";
   const roh = wert === null || wert === undefined ? "" : String(wert);
-  const sicher = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(roh) ? `'${roh}` : roh; // eslint-disable-line no-control-regex
+  const bereinigt = GEHEIM_TEXT_RE.test(roh) ? "[ENTFERNT]" : roh;
+  const sicher = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(bereinigt) ? `'${bereinigt}` : bereinigt; // eslint-disable-line no-control-regex
   if (/[",;\t\r\n]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
   return sicher;
 }

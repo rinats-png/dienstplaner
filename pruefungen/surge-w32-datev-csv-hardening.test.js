@@ -277,6 +277,113 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
     expect(parseCsvZellen(exp.daten, ",")).toContain("-5");
   });
 
+  it("ki-loeschkontrolle CSV-Export maskiert synthetische Geheimnismuster als [ENTFERNT] und erhält legitime nachweisRef-Werte", async () => {
+    const m = new Map();
+    const store = {
+      get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : null),
+      setJSON: async (k, v) => { m.set(k, structuredClone(v)); },
+      list: async ({ prefix = "" } = {}) => ({
+        blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })),
+      }),
+    };
+    let tick = Date.UTC(2026, 11, 29, 10, 0, 0);
+    const dienst = erzeugeKiLoeschkontrolle({
+      store,
+      unterSperre: async (_r, fn) => fn(),
+      jetzt: () => tick,
+    });
+    const synthGoogleKey = "AIza" + "SySyntheticTestOnly0123456789abc";
+    const synthSkKey = "sk-" + "SyntheticTest0123456789";
+    const synthPem = "-----BEGIN " + "SYNTHETIC PRIVATE KEY-----";
+    const synthBearer = "Bearer " + "syntheticTokenValue12345";
+
+    const v1 = await dienst.erfasseUebermittlung({
+      id: "lk-pr970-0001",
+      anbieter: "extern-a",
+      modell: "modell-1",
+      betriebHash: "b".repeat(64),
+      raumRef: "raum-pr970",
+      vorgangsRef: "vg-pr970-1",
+      enthaeltKlarnamen: true,
+      uebermitteltAm: tick,
+      fristTage: 7,
+      rolle: "system",
+    });
+    tick += 1000;
+    await dienst.nachweisPruefen({
+      vorgangId: v1.id,
+      erwarteteNr: v1.nr,
+      ergebnis: "geprueft_ok",
+      nachweisRef: synthGoogleKey,
+      notizCode: "nachweis_geprueft_ok",
+      rolle: "betreiber",
+    });
+    tick += 1000;
+    const v2 = await dienst.erfasseUebermittlung({
+      id: "lk-pr970-0002",
+      anbieter: "extern-a",
+      modell: "modell-1",
+      betriebHash: "b".repeat(64),
+      raumRef: "raum-pr970",
+      vorgangsRef: "vg-pr970-2",
+      enthaeltKlarnamen: true,
+      uebermitteltAm: tick,
+      fristTage: 7,
+      rolle: "system",
+    });
+    tick += 1000;
+    await dienst.nachweisPruefen({
+      vorgangId: v2.id,
+      erwarteteNr: v2.nr,
+      ergebnis: "geprueft_ok",
+      nachweisRef: "ticket-2026-1234",
+      notizCode: "nachweis_geprueft_ok",
+      rolle: "betreiber",
+    });
+    tick += 1000;
+    const v3 = await dienst.erfasseUebermittlung({
+      id: "lk-pr970-0003",
+      anbieter: "extern-a",
+      modell: "modell-1",
+      betriebHash: "b".repeat(64),
+      raumRef: "raum-pr970",
+      vorgangsRef: "vg-pr970-3",
+      enthaeltKlarnamen: true,
+      uebermitteltAm: tick,
+      fristTage: 7,
+      rolle: "system",
+    });
+    tick += 1000;
+    await dienst.nachweisPruefen({
+      vorgangId: v3.id,
+      erwarteteNr: v3.nr,
+      ergebnis: "geprueft_ok",
+      nachweisRef: "-2345-ref",
+      notizCode: "nachweis_geprueft_ok",
+      rolle: "betreiber",
+    });
+
+    /* Zusätzliche gespeicherte Geheimnismuster direkt in Protokolleintrag (sk-, PEM, Bearer). */
+    const logKeys = [...m.keys()].filter((k) => k.startsWith(LOESCH_PRAEFIX_LOG)).sort();
+    const k0 = logKeys[0];
+    m.set(k0, {
+      ...m.get(k0),
+      nachweisRef: synthSkKey,
+      notizCode: synthPem,
+      rolle: synthBearer,
+    });
+
+    const exp = await dienst.exportiereProtokoll({ format: "csv" });
+    expect(exp.daten).not.toContain(synthGoogleKey);
+    expect(exp.daten).not.toContain(synthSkKey);
+    expect(exp.daten).not.toContain(synthPem);
+    expect(exp.daten).not.toContain(synthBearer);
+    const zellen = parseCsvZellen(exp.daten, ",");
+    expect(zellen.filter((z) => z === "[ENTFERNT]").length).toBe(4);
+    expect(zellen).toContain("ticket-2026-1234");
+    expect(zellen).toContain("'-2345-ref");
+  });
+
   it("objektberichtCsv entschärft Formelpräfixe auch in Zeitraum (von/bis) und bewahrt typisierte negative Zahlen", () => {
     const csv = objektberichtCsv({
       objekt: " =Objekt Nord",
