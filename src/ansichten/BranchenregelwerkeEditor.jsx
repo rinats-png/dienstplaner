@@ -1022,10 +1022,20 @@ export function BranchenregelwerkeEditor({
             </Pill>
             {geltungStatus.status === "abgelaufen" && <Pill size="sm" tone="danger">abgelaufen</Pill>}
             {geltungStatus.status === "noch_nicht_gueltig" && <Pill size="sm" tone="warn">noch nicht gültig</Pill>}
+            {istDemo && <Pill size="sm" tone="accent">Demo · schreibgeschützt</Pill>}
             <Pill size="sm" tone="accent">Stichtag: {effektiverStichtag}</Pill>
             {istGeaendert && <Pill size="sm" tone="accent">ungespeicherte Änderungen</Pill>}
           </div>
         </div>
+
+        {istDemo && (
+          <div role="note" className="p0-auto-bestaetigung">
+            <b>Vorführbetrieb (schreibgeschützt)</b>
+            <p className="p0-hinweis">
+              Im Demo-Modus können Branchenregelwerke eingesehen und lokal verglichen, aber nicht gespeichert oder aktiviert werden.
+            </p>
+          </div>
+        )}
 
         {(istGrundgeruest || offene.anzahl > 0 || !wirkung.regelregisterWirksam) && (
           <div role="note" className="p0-auto-bestaetigung">
