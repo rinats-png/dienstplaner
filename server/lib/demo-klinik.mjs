@@ -541,7 +541,7 @@ export function demoKlinikMandant({ stichtag = DEMO_KLINIK_STICHTAG } = {}) {
       [`pk-bk-01|${tag}`]: "F",
       [`pk-pf-01|${folgetag}`]: "F",
       [`pk-pf-02|${folgetag}`]: "F",
-      [`pk-pf-03|${folgetag}`]: "N",
+      [`pk-pf-03|${folgetag}`]: "S",
     },
     anfragen: [],
     nachrichten: [],
@@ -621,7 +621,7 @@ export function demoKlinikMandant({ stichtag = DEMO_KLINIK_STICHTAG } = {}) {
       },
       [`pk-pf-03|${folgetag}`]: {
         stufe: "st-rb-1",
-        beginn: "20:00",
+        beginn: "22:00",
         ende: "06:00",
         inanspruchnahmen: [{ von: "23:00", bis: "00:30" }],
       },

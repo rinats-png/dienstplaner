@@ -39,6 +39,7 @@ import { DEMO_KENNUNGEN, demoGestaltPruefen } from "../server/lib/erstbefuellung
 import { demoKennungFehler } from "../server/lib/raumkennung.mjs";
 import { istTestOderDemoraum } from "../server/lib/testraum.mjs";
 import { pruefeGestalt, mandantStatusFehler, dienstartenFehler } from "../server/lib/gestalt.mjs";
+import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
 import {
   BRANCHENMODULE,
   bestandGrenzenFehler,
@@ -258,11 +259,49 @@ describe("P30-W02 (3): Fachlogik — Pflegequalifikation, Bereitschaft, Geteilte
       status: "ok",
     });
     expect(bereitschaftAnrechnung(m.bereitschaft[`pk-pf-03|${FOLGETAG}`], rbStufe)).toEqual({
-      dauerMinuten: 600,
+      dauerMinuten: 480,
       arbeitszeitMinuten: 90,
       verguetungsMinuten: null,
       status: "ungeklaert",
     });
+  });
+
+  it("vermeidet Ruhezeit-REGEL_SPERRE (1->4->1) und S-Überlappung bei pk-pf-03 am Folgetag", () => {
+    const m = demoKlinikMandant();
+    const sDienst = m.dienstarten.find((d) => d.id === "S");
+    const rb = m.bereitschaft[`pk-pf-03|${FOLGETAG}`];
+    expect(m.abweichungen[`pk-pf-03|${FOLGETAG}`]).toBe("S");
+    expect(sDienst?.ende).toBe("22:00");
+    expect(rb.beginn).toBe("22:00");
+    expect(rb.beginn >= sDienst.ende).toBe(true);
+
+    // 1 -> 4 -> 1 Zykluswechsel (Wiederholung der Wochenfolge, keine Sperre).
+    const m4 = structuredClone(m);
+    m4.zyklus = {
+      ...m4.zyklus,
+      wochen: 4,
+      tage: [...m.zyklus.tage, ...m.zyklus.tage, ...m.zyklus.tage, ...m.zyklus.tage],
+    };
+    const vor = fachpruefungUebermittlung(m, m4, TAG);
+    const zurueck = fachpruefungUebermittlung(m4, m, TAG);
+    expect(vor?.code ?? null).not.toBe("REGEL_SPERRE");
+    expect(zurueck?.code ?? null).not.toBe("REGEL_SPERRE");
+
+    // Ruhezeit-Übergang FOLGETAG -> 2026-12-27 (S 14-22, 2026-12-28 frei): mit S (14-22) = 16 h (ok),
+    // mit altem N (22-06) wären es nur 8 h (< 11 h REGEL_SPERRE).
+    const folgePlus1 = "2026-12-27";
+    const folgePlus2 = "2026-12-28";
+    const mMitFolgeS = structuredClone(m);
+    mMitFolgeS.abweichungen[`pk-pf-03|${folgePlus1}`] = "S";
+    mMitFolgeS.abweichungen[`pk-pf-03|${folgePlus2}`] = "-";
+    expect(fachpruefungUebermittlung(m, mMitFolgeS, TAG)?.code ?? null).not.toBe("REGEL_SPERRE");
+
+    const mAltMitN = structuredClone(m);
+    mAltMitN.abweichungen[`pk-pf-03|${FOLGETAG}`] = "N";
+    const mAltMitFolgeS = structuredClone(mAltMitN);
+    mAltMitFolgeS.abweichungen[`pk-pf-03|${folgePlus1}`] = "S";
+    mAltMitFolgeS.abweichungen[`pk-pf-03|${folgePlus2}`] = "-";
+    expect(fachpruefungUebermittlung(mAltMitN, mAltMitFolgeS, TAG)?.code).toBe("REGEL_SPERRE");
   });
 
   it("rechnet geteilten Dienst (Lücke keine Arbeitszeit, Spanne 13 h) und Rotation überschneidungsfrei", () => {
