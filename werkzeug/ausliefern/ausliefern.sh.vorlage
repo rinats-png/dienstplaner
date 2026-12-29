@@ -414,6 +414,30 @@ sich_env_setzen() { # $1 Referenz
   awk -v r="$1" '/^CENTRIC_PROD_IMAGE=/{print "CENTRIC_PROD_IMAGE=" r; next}{print}' "$SICH_ENV" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$SICH_ENV"
   [[ "$(grep -c "^CENTRIC_PROD_IMAGE=$1$" "$SICH_ENV")" == 1 && "$(grep -c '^CENTRIC_PROD_IMAGE=' "$SICH_ENV")" == 1 ]]
 }
+# IMAGE_DIGEST in .env (sofern genau einmal vorhanden) atomar und fail-closed auf $1 setzen; Backup 600, nie Werte ausgeben.
+app_env_digest_setzen() { # $1 Digest (sha256:<64 hex>)
+  local d="$1" f="$APP/.env" n bak tmp
+  [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  [[ -f "$f" && ! -L "$f" ]] || return 1
+  n=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?IMAGE_DIGEST=' "$f" || true)
+  [[ "$n" == 0 ]] && return 0
+  [[ "$n" == 1 ]] || return 1
+  [[ "$(grep -c "^IMAGE_DIGEST=$d$" "$f" || true)" == 1 ]] && return 0
+  bak="$APP/.env.vor-imagedigest-$(date -u +%Y%m%dT%H%M%SZ)"
+  [[ ! -e "$bak" && ! -L "$bak" ]] || bak="${bak}.$$"
+  [[ ! -e "$bak" && ! -L "$bak" ]] || return 1
+  cp -p "$f" "$bak" && chmod 600 "$bak" || { rm -f "$bak"; return 1; }
+  tmp=$(mktemp "$APP/.env.imagedigest.XXXXXX") || return 1
+  if ! awk -v d="$d" '/^[[:space:]]*(export[[:space:]]+)?IMAGE_DIGEST=/{print "IMAGE_DIGEST=" d; next}{print}' "$f" >"$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! chmod 600 "$tmp" || ! mv -f "$tmp" "$f"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  [[ "$(grep -c "^IMAGE_DIGEST=$d$" "$f")" == 1 && "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?IMAGE_DIGEST=' "$f")" == 1 ]]
+}
 gesund_warten() { # 150 s
   local i h="-"
   for ((i = 0; i < 75; i++)); do
@@ -511,6 +535,7 @@ r0_nach_wechsel() { # Phase wechsel: das neue Abbild hat gestartet und kann gesc
   meld "Rückwegsätze und Sicherungen von vor dem Wechsel NICHT zurückspielen (das neue Abbild hat gestartet): $(ls -d "$APP"/.vor-* "$APP"/.rueck-* 2>/dev/null | tr '\n' ' ')"
   # Die Sicherungskonfiguration zeigt auf NEU: Der Stand in data/ und zustand/ stammt nicht mehr vom bisherigen Abbild.
   sich_env_setzen "$REF_NEU" || meld "Hinweis: CENTRIC_PROD_IMAGE nicht auf NEU umstellbar (von Hand abgleichen)"
+  app_env_digest_setzen "$D_NEU" || meld "Hinweis: IMAGE_DIGEST in .env nicht auf NEU umstellbar (von Hand abgleichen)"
   if r0_anhalten; then
     meld "R0 erreicht: Dienst aus."
     return 0
@@ -615,6 +640,7 @@ lauf_ausliefern() {
 
   phase nachher
   sich_env_setzen "$REF_NEU" || stopp "CENTRIC_PROD_IMAGE nicht auf NEU umstellbar"
+  app_env_digest_setzen "$D_NEU" || stopp "IMAGE_DIGEST in .env nicht auf NEU umstellbar"
   sicherung_pruefen "$D_NEU" || stopp "Sicherung nachher nicht ok"
   probe_pruefen "$D_NEU" "$SNAP" || stopp "Wiederherstellungsprobe nachher nicht ok"
   [[ "$PROBE_ZUGAENGE" == "$(json_text_feld "$Z_VORHER" zugaenge)" ]] || meld "Hinweis: Probe nachher zugaenge=$PROBE_ZUGAENGE, vor dem Wechsel $(json_text_feld "$Z_VORHER" zugaenge)"
