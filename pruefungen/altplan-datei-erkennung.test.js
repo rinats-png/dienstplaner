@@ -180,6 +180,55 @@ describe("inhaltTypErkennen: Magic Bytes für Tabellen, Dokumente, Bilder & Sper
       typ: "zu_gross", unterstuetzt: false, grund: "datei_zu_gross", bytes: 2048, maxBytes: 1024,
     });
   });
+
+  it("blockiert Fake-EOCD im Kommentar, fehlende EOCD nach Data-Descriptor, 4097-Einträge-Cap, ZIP64 und weitere Makropfade", () => {
+    // (a) Data-Descriptor an Eintrag 0 + Fake-EOCD im Kommentar + echtes xl/vbaProject.bin im CD
+    const echteZip = baueZip([
+      ["xl/workbook.xml", "<workbook/>"],
+      ["xl/vbaProject.bin", "macro"],
+    ]);
+    const ddZip = Buffer.from(echteZip);
+    ddZip.writeUInt16LE(0x08, 6);
+    ddZip.writeUInt32LE(0, 18);
+    const fakeEocd = Buffer.alloc(22);
+    fakeEocd.writeUInt32LE(0x06054b50, 0);
+    fakeEocd.writeUInt32LE(0x00ffffff, 16); // ungültiges cdOffset
+    const mitKommentar = Buffer.concat([ddZip, fakeEocd]);
+    // Setze Kommentar-Länge der echten EOCD auf fakeEocd.length
+    mitKommentar.writeUInt16LE(fakeEocd.length, ddZip.length - 2);
+    expect(inhaltTypErkennen(new Uint8Array(mitKommentar), { name: "fake-eocd.xlsx" })).toMatchObject({
+      typ: "xlsm_mit_makros", unterstuetzt: false, grund: "makros_gesperrt",
+    });
+
+    // (b) Fehlende/abgeschnittene EOCD nach Data-Descriptor -> archiv_unvollstaendig
+    const ohneEocd = ddZip.subarray(0, ddZip.length - 22);
+    expect(inhaltTypErkennen(new Uint8Array(ohneEocd), { name: "trunc.xlsx" })).toMatchObject({
+      typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_unvollstaendig",
+    });
+
+    // (c) 4097 Einträge mit Makro am Ende -> archiv_zu_viele_eintraege
+    const viele = [["xl/workbook.xml", "<workbook/>"]];
+    for (let i = 1; i < 4096; i++) viele.push([`xl/worksheets/s${i}.xml`, ""]);
+    viele.push(["xl/vbaProject.bin", "macro"]);
+    expect(inhaltTypErkennen(baueZip(viele), { name: "cap.xlsx" })).toMatchObject({
+      typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_zu_viele_eintraege",
+    });
+
+    // (d) ZIP64-Marker in EOCD -> zip64_nicht_unterstuetzt
+    const z64 = Buffer.from(baueZip([["xl/workbook.xml", "<workbook/>"]]));
+    z64.writeUInt32LE(0xffffffff, z64.length - 6);
+    expect(inhaltTypErkennen(new Uint8Array(z64), { name: "z64.xlsx" })).toMatchObject({
+      typ: "zip_unbekannt", unterstuetzt: false, grund: "zip64_nicht_unterstuetzt",
+    });
+
+    // (e) Zusätzliche Makro-/Dialog-/ActiveX-Pfade
+    for (const pfad of ["xl/intlmacrosheets/m1.xml", "xl/dialogsheets/d1.xml", "word/activeX/activeX1.xml"]) {
+      const basis = pfad.startsWith("word/") ? ["word/document.xml", "<w:document/>"] : ["xl/workbook.xml", "<workbook/>"];
+      expect(inhaltTypErkennen(baueZip([basis, [pfad, "<x/>"]]), { name: "x.xlsx" }), pfad).toMatchObject({
+        unterstuetzt: false, grund: "makros_gesperrt",
+      });
+    }
+  });
 });
 
 describe("Client/Server-Parität: altplanDateiPruefen & altplanDekodieren", () => {

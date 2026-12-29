@@ -38,14 +38,18 @@ export const ALTPLAN_FORMAT_MATRIX = Object.freeze({
 
 const HEIC_MARKEN = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
 const BMP_DIB_GROESSEN = new Set([12, 40, 52, 56, 108, 124]);
-const MAKRO_PFAD_RE = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|scripts\/|basic\/|xl\/macrosheets\/)/i;
+const MAKRO_PFAD_RE = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|scripts\/|basic\/|xl\/macrosheets\/|xl\/intlmacrosheets\/|xl\/dialogsheets\/|activex\/)/i;
 const ZIP_SCAN_MAX_EINTRAEGE = 4096;
 const CFB_SCAN_MAX_BYTES = 4 * 1024 * 1024;
 const ENDUNG_ALIAS = Object.freeze({ jpg: "jpeg", tif: "tiff", heif: "heic" });
 const TEXT_DEKLARATIONEN = new Set(["csv", "tsv", "txt"]);
 const TEXT_DEKODIERUNG_UTF8 = new TextDecoder("utf-8", { fatal: true });
+const UTF8_DEKODER = new TextDecoder("utf-8");
 const ASCII_DEKODER = new TextDecoder("ascii");
 const WIN1252_DEKODER = new TextDecoder("windows-1252");
+
+// ZIP-Dateinamen: UTF-8 bei GPBF-Bit 11 (0x0800), sonst ASCII-Fallback (APPNOTE 6.3.2).
+const zipNameDekodieren = (bytes, flags) => ((flags & 0x0800) !== 0 ? UTF8_DEKODER : ASCII_DEKODER).decode(bytes).replace(/\\/g, "/");
 
 const bytesGleich = (b, offset, sig) => {
   if (offset < 0 || offset + sig.length > b.length) return false;
@@ -113,6 +117,7 @@ function zipInhaltPruefen(b) {
 
   // 1) Lokale Dateiköpfe (PK\x03\x04) inkl. unkomprimiertem `mimetype`-Wert für ODS/ODT.
   let pos = 0;
+  let lokalAbgebrochen = false;
   while (pos + 30 <= b.length && anzahl < ZIP_SCAN_MAX_EINTRAEGE) {
     if (!bytesGleich(b, pos, [0x50, 0x4b, 0x03, 0x04])) break;
     const flags = readU16LE(b, pos + 6);
@@ -122,39 +127,68 @@ function zipInhaltPruefen(b) {
     const extraLen = readU16LE(b, pos + 28);
     const nameStart = pos + 30;
     const datenStart = nameStart + nameLen + extraLen;
-    if (datenStart > b.length) break;
-    const name = ASCII_DEKODER.decode(b.subarray(nameStart, nameStart + nameLen)).replace(/\\/g, "/");
+    if (datenStart > b.length) { lokalAbgebrochen = true; break; }
+    const name = zipNameDekodieren(b.subarray(nameStart, nameStart + nameLen), flags);
     namen.add(name.toLowerCase());
     anzahl++;
     if (name === "mimetype" && method === 0 && compSize > 0 && compSize <= 128 && datenStart + compSize <= b.length) {
       odfMime = ASCII_DEKODER.decode(b.subarray(datenStart, datenStart + compSize)).trim().toLowerCase();
     }
-    if ((flags & 0x08) !== 0 && compSize === 0) break;
+    if ((flags & 0x08) !== 0 && compSize === 0) { lokalAbgebrochen = true; break; }
     pos = datenStart + compSize;
   }
+  if (!lokalAbgebrochen && anzahl >= ZIP_SCAN_MAX_EINTRAEGE && bytesGleich(b, pos, [0x50, 0x4b, 0x03, 0x04])) {
+    return { typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_zu_viele_eintraege" };
+  }
 
-  // 2) Central Directory über EOCD (PK\x05\x06) gegen Data-Descriptor- oder CD-only-Tricks.
+  // 2) Central Directory über echte EOCD (PK\x05\x06) gegen Data-Descriptor-, Fake-EOCD- und CD-only-Tricks.
   const suchStart = Math.max(0, b.length - 65557);
+  let cdGelesen = false;
+  let zip64Erkannt = false;
   for (let i = b.length - 22; i >= suchStart; i--) {
     if (!bytesGleich(b, i, [0x50, 0x4b, 0x05, 0x06])) continue;
+    const kommentarLen = readU16LE(b, i + 20);
+    if (i + 22 + kommentarLen !== b.length) continue;
+    const totalDisk = readU16LE(b, i + 8);
+    const totalAll = readU16LE(b, i + 10);
     const cdSize = readU32LE(b, i + 12);
     const cdOffset = readU32LE(b, i + 16);
-    if (cdOffset + cdSize > b.length) break;
+    if (totalDisk === 0xffff || totalAll === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+      zip64Erkannt = true;
+      break;
+    }
+    if (cdOffset + cdSize > i || cdOffset + cdSize > b.length) continue;
+    if (totalAll > ZIP_SCAN_MAX_EINTRAEGE) {
+      return { typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_zu_viele_eintraege" };
+    }
     let cPos = cdOffset;
     let cCount = 0;
+    let cdVollstaendig = true;
     while (cPos + 46 <= cdOffset + cdSize && cCount < ZIP_SCAN_MAX_EINTRAEGE) {
-      if (!bytesGleich(b, cPos, [0x50, 0x4b, 0x01, 0x02])) break;
+      if (!bytesGleich(b, cPos, [0x50, 0x4b, 0x01, 0x02])) { cdVollstaendig = false; break; }
+      const cFlags = readU16LE(b, cPos + 8);
       const nameLen = readU16LE(b, cPos + 28);
       const extraLen = readU16LE(b, cPos + 30);
       const commentLen = readU16LE(b, cPos + 32);
       const nameStart = cPos + 46;
-      if (nameStart + nameLen > b.length) break;
-      namen.add(ASCII_DEKODER.decode(b.subarray(nameStart, nameStart + nameLen)).replace(/\\/g, "/").toLowerCase());
+      if (nameStart + nameLen > b.length || nameStart + nameLen + extraLen + commentLen > cdOffset + cdSize) {
+        cdVollstaendig = false;
+        break;
+      }
+      namen.add(zipNameDekodieren(b.subarray(nameStart, nameStart + nameLen), cFlags).toLowerCase());
       cPos = nameStart + nameLen + extraLen + commentLen;
       cCount++;
     }
-    break;
+    if (cPos < cdOffset + cdSize && cCount >= ZIP_SCAN_MAX_EINTRAEGE) {
+      return { typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_zu_viele_eintraege" };
+    }
+    if (cdVollstaendig && cCount === totalAll) {
+      cdGelesen = true;
+      break;
+    }
   }
+  if (zip64Erkannt) return { typ: "zip_unbekannt", unterstuetzt: false, grund: "zip64_nicht_unterstuetzt" };
+  if (!cdGelesen) return { typ: "zip_unbekannt", unterstuetzt: false, grund: "archiv_unvollstaendig" };
 
   let hatMakro = false;
   for (const n of namen) {
