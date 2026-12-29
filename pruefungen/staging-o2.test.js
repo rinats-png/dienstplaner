@@ -77,6 +77,8 @@ describe("O2: compose.yml", () => {
     expect(a.user).toBe("1000:1000");
     expect(a.cap_drop).toEqual(["ALL"]);
     expect(a.security_opt).toContain("no-new-privileges:true");
+    expect(a.deploy?.resources?.limits?.pids).toBe(2048);
+    expect(a.pids_limit).toBeUndefined();
     expect(a.environment.NODE_ENV).toBe("production");
     expect(a.healthcheck).toBeTruthy();
     expect(a.volumes.join(" ")).toContain("./zustand:/zustand");
