@@ -28,7 +28,7 @@ import {
   oeffentlichenSnapshotLesen,
   z04Filtern as z04FilternServer,
 } from "../server/lib/preisverwaltung.mjs";
-import { preisverwaltungBehandeln } from "../server/funktionen/preisverwaltung.mjs";
+import { preisverwaltungBehandeln, snapshotPaketeOhneBuchung } from "../server/funktionen/preisverwaltung.mjs";
 import { tarifDurchsetzungModus } from "../server/lib/tarifzugriff.mjs";
 import { BUCHUNG_AKTIV, LIVE_ZAHLUNG_FREIGEGEBEN } from "../server/lib/zahlungsadapter.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
@@ -205,7 +205,7 @@ describe("P02: Z04-Parität in /api/preisverwaltung/snapshot (07.03, 08.03, 59)"
     expect(fbRes.snapshot.pakete.map((p) => p.id).sort()).toEqual(AKTIV_ZEHN_IDS);
   });
 
-  it.each(["protokoll", "strikt"])("GET /api/preisverwaltung/snapshot liefert unter CENTRIC_TARIFDURCHSETZUNG=%s exakt 10 buchbare Pakete ohne Shadow-Header und mit geschlossenen Gates", async (modus) => {
+  it.each(["protokoll", "strikt"])("GET /api/preisverwaltung/snapshot liefert unter CENTRIC_TARIFDURCHSETZUNG=%s exakt 10 nicht-buchbare Pakete (R-6: alsPreis=false) ohne Shadow-Header und mit geschlossenen Gates", async (modus) => {
     process.env.CENTRIC_TARIFDURCHSETZUNG = modus;
     expect(tarifDurchsetzungModus()).toBe(modus);
     expect(BUCHUNG_AKTIV).toBe(false);
@@ -226,12 +226,54 @@ describe("P02: Z04-Parität in /api/preisverwaltung/snapshot (07.03, 08.03, 59)"
     expect(body.buchungAktiv).toBe(false);
     expect(body.snapshot.buchungAktiv).toBe(false);
     expect(body.snapshot.pakete.liste).toHaveLength(10);
-    expect(body.snapshot.pakete.liste.filter((p) => p.stufe === "buchbar")).toHaveLength(10);
+    expect(body.snapshot.pakete.liste.filter((p) => p.stufe === "technisch verfügbar" && p.alsPreis === false && /nicht buchbar/i.test(p.hinweis || ""))).toHaveLength(10);
+    expect(body.snapshot.pakete.liste.filter((p) => p.stufe === "buchbar" || p.alsPreis === true)).toHaveLength(0);
     expect(body.snapshot.pakete.liste.filter((p) => p.stufe === "geplant")).toHaveLength(0);
     const ids = new Set(body.snapshot.pakete.liste.map((p) => p.id));
     for (const z04Id of Z04_ERWARTET) {
       expect(ids.has(z04Id), `Z04 unter ${modus}: ${z04Id}`).toBe(false);
     }
+  });
+
+  it("R-6: snapshotPaketeOhneBuchung und public-Snapshot lassen bei buchungAktiv=false weder stufe='buchbar' noch alsPreis=true zu und erhöhen geplant nicht", async () => {
+    const roh = preisversion(PREISVERSION_BE02);
+    const basisSnap = oeffentlichenSnapshotErstellen(roh);
+    const pubStore = memStore({
+      [PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY]: {
+        ...basisSnap,
+        pakete: basisSnap.pakete.map((p, i) => ({
+          ...p,
+          stufe: i === 0 ? "geplant" : "buchbar",
+          alsPreis: i !== 0,
+        })),
+      },
+    });
+    const res = await preisverwaltungBehandeln(reqGet("/api/preisverwaltung/snapshot"), {
+      store: pubStore,
+      bremseFn: async () => ({ frei: true, wartet: 0 }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.quelle).toBe("public");
+    expect(body.buchungAktiv).toBe(false);
+    expect(body.snapshot.pakete).toHaveLength(10);
+    for (const p of body.snapshot.pakete) {
+      expect(p.stufe).not.toBe("buchbar");
+      expect(p.alsPreis).not.toBe(true);
+    }
+
+    const bereinigtArray = snapshotPaketeOhneBuchung({
+      pakete: [
+        { id: "a", preis: 49, stufe: "geplant", alsPreis: false },
+        { id: "b", preis: 99, stufe: "buchbar", alsPreis: true },
+        { id: "c", preis: 149, stufe: "freigegeben", alsPreis: true },
+      ],
+    });
+    expect(bereinigtArray.pakete[0]).toEqual({ id: "a", preis: 49, stufe: "geplant", alsPreis: false });
+    expect(bereinigtArray.pakete[1]).toMatchObject({ id: "b", preis: 99, stufe: "technisch verfügbar", alsPreis: false });
+    expect(bereinigtArray.pakete[1].hinweis).toMatch(/nicht buchbar/i);
+    expect(bereinigtArray.pakete[2]).toMatchObject({ id: "c", preis: 149, stufe: "technisch verfügbar", alsPreis: false });
+    expect(bereinigtArray.pakete[2].hinweis).toMatch(/nicht buchbar/i);
   });
 
   it("schützt Z04_ZURUECKGESTELLT gegen direkte und Set.prototype-Mutationen", () => {
