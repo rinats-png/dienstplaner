@@ -1212,7 +1212,12 @@ function benutzerBezeichner(s) {
 }
 
 export async function rabatteBehandeln(req, optionen = {}) {
-  const url = new URL(req.url);
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return antwort({ fehler: "Ungültige Anfrageadresse." }, 400);
+  }
   const pfad = url.pathname;
   const store = optionen.store || storeStandard();
   const jetztIso = optionen.jetztIso || jetztIsoStandard();
@@ -1691,9 +1696,18 @@ export async function rabatteBehandeln(req, optionen = {}) {
         store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Rabatt Ablauf prüfen",
       });
       if (faktorFehler) return faktorFehler;
-      const pruefIso = typeof r.daten.jetztIso === "string" && datumGueltig(r.daten.jetztIso.slice(0, 10))
-        ? r.daten.jetztIso
-        : jetztIso;
+      let pruefIso = jetztIso;
+      if (r.daten.jetztIso !== undefined && r.daten.jetztIso !== null && r.daten.jetztIso !== "") {
+        const rohIso = typeof r.daten.jetztIso === "string" ? r.daten.jetztIso.trim() : "";
+        const gueltigesDatum = /^\d{4}-\d{2}-\d{2}$/.test(rohIso) && datumGueltig(rohIso);
+        const gueltigerZeitstempel = /^\d{4}-\d{2}-\d{2}T/.test(rohIso)
+          && datumGueltig(rohIso.slice(0, 10))
+          && Number.isFinite(Date.parse(rohIso));
+        if (!gueltigesDatum && !gueltigerZeitstempel) {
+          return antwort({ fehler: "jetztIso muss ein gültiges Datum (JJJJ-MM-TT) oder ISO-Zeitstempel sein." }, 422);
+        }
+        pruefIso = rohIso;
+      }
       const erg = await ablaufBenachrichtigungenPruefen(pruefIso, {
         store,
         urheber,

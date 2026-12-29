@@ -1593,7 +1593,12 @@ function betreiberZugriffPruefen(vorgang) {
 /* =============================== HANDLER ================================ */
 
 export default async function handler(req) {
-  const url = new URL(req.url);
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return fehlerAntwort(400, "UNGUELTIGE_URL", "Anfrageadresse ist ungültig.");
+  }
   const pfad = url.pathname;
   const store = storeLaden();
 

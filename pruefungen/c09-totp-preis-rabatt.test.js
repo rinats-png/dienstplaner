@@ -298,6 +298,8 @@ describe("Rabatte: alle Betreiber-Schreibrouten fail-closed mit frischem TOTP", 
     expect((await aufruf(rabatteBehandeln, "/api/rabatte/ablauf-pruefen", { token: bt.token, body: {} })).status).toBe(401);
     expect((await aufruf(rabatteBehandeln, "/api/rabatte/ablauf-pruefen", { token: bt.token, body: { zweifaktor: bt.expiredCode() } })).status).toBe(401);
     expect((await aufruf(rabatteBehandeln, "/api/rabatte/ablauf-pruefen", { token: bt.token, body: { zweifaktor: bt.freshCode() } })).status).toBe(200);
+    expect((await aufruf(rabatteBehandeln, "/api/rabatte/ablauf-pruefen", { token: bt.token, body: { zweifaktor: bt.freshCode(), jetztIso: "2027-01-15notadate" } })).status).toBe(422);
+    expect((await aufruf(rabatteBehandeln, "/api/rabatte/ablauf-pruefen", { token: bt.token, body: { zweifaktor: bt.freshCode(), jetztIso: "2027-01-15" } })).status).toBe(200);
 
     // POST /api/rabatte/beenden
     expect((await aufruf(rabatteBehandeln, "/api/rabatte/beenden", { token: leitungToken, body: { id: rabattId } })).status).toBe(403);
