@@ -632,4 +632,39 @@ describe("WR-02 — Angebote & idempotente Vertragsübernahme (W-R19)", () => {
     expect(sum.nettoMonatCent).toBe(20820); // 19900 - 3980 + 4900
     expect(sum.einrichtungsgebuehrCent).toBe(75000); // Einrichtungsgebühr bleibt unrabattiert separat
   });
+
+  it("erkennt manipulierte Hashkette (vorherHash) und manipulierte Altfelder fail-closed (W-R03)", () => {
+    const start = vertragsLebenszyklusAnlegen({
+      raum: "raum-hash",
+      mandantId: "m-hash",
+      erstelltAm: "2026-12-01",
+      gueltigAb: "2026-12-01",
+      durch: "betreiber-1",
+      tarifId: "pro",
+      preisversion: AKTUELLE_PREISVERSION,
+      standorte: 1,
+      planer: 2,
+      positionen: BASIS_POSITIONEN,
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    const mitV2 = vertragsAenderungPlanen(start.lebenszyklus, {
+      heute: "2026-12-28",
+      gueltigAb: "2027-02-01",
+      durch: "betreiber-1",
+      grund: "tarifwechsel",
+      tarifId: "enterprise",
+      standorte: 2,
+      planer: 4,
+    });
+    expect(mitV2.ok).toBe(true);
+    expect(lebenszyklusPruefen(mitV2.lebenszyklus).ok).toBe(true);
+
+    const ketteKaputt = structuredClone(mitV2.lebenszyklus);
+    ketteKaputt.versionen[1].vorherHash = "0".repeat(64);
+    expect(lebenszyklusPruefen(ketteKaputt)).toMatchObject({ ok: false, code: "HASHKETTE_GEBROCHEN", status: 503 });
+
+    const feldKaputt = structuredClone(mitV2.lebenszyklus);
+    feldKaputt.versionen[0].planer = 99;
+    expect(lebenszyklusPruefen(feldKaputt)).toMatchObject({ ok: false, code: "HASH_ABWEICHUNG", status: 503 });
+  });
 });

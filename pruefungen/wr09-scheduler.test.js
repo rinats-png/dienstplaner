@@ -23,6 +23,7 @@ import {
   RECHNUNGSLAUF_TEST_TAKT_KEY,
   RECHNUNGSLAUF_ZUSTAND_KEY,
   faelligerMonat,
+  rechnungslaufAusfuehren,
   rechnungslaufTaktEinmalig,
   rechnungslaufTaktStarten,
   rechnungslaufTaktStatus,
@@ -527,5 +528,65 @@ describe("W-R09 Scheduler: Isolierter Automatiklauf (modus: test)", () => {
     // Live-Schlüssel blieb komplett unberührt
     expect(await store.get(RECHNUNGSLAUF_ZUSTAND_KEY, { type: "json" })).toBeNull();
     expect(await store.get(RECHNUNGSLAUF_TAKT_KEY, { type: "json" })).toBeNull();
+  });
+
+  it("behandelt Jahreswechsel 2026-12-31 -> 2027-01-01 (Europe/Berlin) und schließt Zeigerlücke nach vorgezogenem Folgemonat", async () => {
+    expect(faelligerMonat("2026-12-31T22:59:59.000Z", 1)).toEqual({
+      stichtag: "2026-12-31",
+      monat: "2026-12",
+      tag: 31,
+      abrechnungstag: 1,
+    });
+    expect(faelligerMonat("2026-12-31T23:00:00.000Z", 1)).toEqual({
+      stichtag: "2027-01-01",
+      monat: "2027-01",
+      tag: 1,
+      abrechnungstag: 1,
+    });
+
+    const store = memoryStore({
+      [RECHNUNGSLAUF_TEST_KEY]: {
+        version: 1,
+        letzterAbgeschlossenerMonat: null,
+        laeufe: {
+          "2026-12": {
+            monat: "2026-12",
+            modus: "test",
+            ausfuehrungsId: "rl-dec",
+            status: "teilweise_fehlerhaft",
+            gestartetAm: "2026-12-01T08:00:00.000Z",
+            abgeschlossenAm: null,
+            lease: null,
+            kunden: {
+              "raum-a::m-alpha": { raum: "raum-a", mandantId: "m-alpha", status: "fehler", versuche: 1, fehlerCode: "TEMP", wiederholbar: true },
+            },
+          },
+          "2027-01": {
+            monat: "2027-01",
+            modus: "test",
+            ausfuehrungsId: "rl-jan",
+            status: "abgeschlossen",
+            gestartetAm: "2027-01-01T08:00:00.000Z",
+            abgeschlossenAm: "2027-01-01T08:01:00.000Z",
+            lease: null,
+            kunden: {
+              "raum-a::m-alpha": { raum: "raum-a", mandantId: "m-alpha", status: "erstellt", rechnungsNr: "TEST-2027-1", versuche: 1 },
+            },
+          },
+        },
+      },
+    });
+
+    const nachhol = await rechnungslaufAusfuehren(store, {
+      modus: "test",
+      monat: "2026-12",
+      jetzt: "2027-01-02T09:00:00.000Z",
+      kunden: [{ raum: "raum-a", mandantId: "m-alpha" }],
+      rechnungErstellenFn: async (k, ctx) => ({ ok: true, rechnungsNr: `TEST-${ctx.monat}-${k.mandantId}` }),
+    });
+    expect(nachhol.ok).toBe(true);
+    const gespeichert = await store.get(RECHNUNGSLAUF_TEST_KEY, { type: "json" });
+    expect(gespeichert.letzterAbgeschlossenerMonat).toBe("2027-01");
+    expect(gespeichert.laeufe["2026-12"].status).toBe("abgeschlossen");
   });
 });
