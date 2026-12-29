@@ -120,7 +120,8 @@ export function v4EinstiegAnwenden() {
     document.body.style.backgroundColor = V4_FARBEN[thema].bg;
     document.body.style.backgroundImage = "";
     document.body.style.margin = "0";
-    v4ThemeColorMetasSetzen(thema === "dunkel", { folgtSystem: v4ThemaGemerkt() === null });
+    const gemerkt = v4ThemaGemerkt();
+    v4ThemeColorMetasSetzen(thema === "dunkel", { folgtSystem: gemerkt === null || gemerkt === "auto" });
   } catch { /* ohne DOM: nur die Palette */ }
   return thema;
 }

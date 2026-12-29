@@ -78,8 +78,8 @@ import { ohneW4VisPolish } from "./w4-vis-polish-nachtrag.mjs";   // W4-VIS-POLI
 import { ohneB01Pb3605App, B01_APP_ZEILEN } from "./b01-pb36-05-app-nachtrag.mjs";   // W-B01 (PB-36-05): merkmal-Selektor Qualifikationen
 import { ohneCrystalIconsLandscape } from "./crystal-icons-landscape-nachtrag.mjs";   // Tabler Icon-System & Landscape-Fix
 import { ohneC16W03 } from "./c16-w03-telefonschale-nachtrag.mjs";   // Crystal 1.6 W-C03/D-06/D-07
-import { ohneW2910D06 } from "./w29-10-d06-nachtrag.mjs";
-import { ohneWave8ThemeColor } from "./wave8-theme-color-nachtrag.mjs";   // Wave-8 (ID 77): theme-color-Parität in App.jsx (-1 Z.)   // W29-10 / D-06: zugang={SP.zugangsdaten()} in App.jsx
+import { ohneW2910D06 } from "./w29-10-d06-nachtrag.mjs";   // W29-10 / D-06: zugang={SP.zugangsdaten()} in App.jsx
+import { ohneWave8ThemeColor } from "./wave8-theme-color-nachtrag.mjs";   // Wave-8 (ID 77): theme-color-Parität in App.jsx (-1 Z.)
 import { ohneP0aReifeNachtrag } from "./p0a-reife-nachtrag.mjs";   // P0-A: Anker + gehZu in App.jsx
 import { ohneW209 } from "./w209-nachtrag.mjs";
 import { ohneW214 } from "./w214-nachtrag.mjs";
