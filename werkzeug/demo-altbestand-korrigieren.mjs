@@ -35,7 +35,7 @@
 
    Ausgang: 0 = erledigt / nichts zu tun (auch Trockenlauf), 1 = Fehler, 2 = Aufruffehler.
    ========================================================================== */
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -214,11 +214,11 @@ export function argumente(argv) {
   return a;
 }
 
-/** Zugangscodes aus einer Datei: nur für den Eigentümer lesbar (chmod 600), eine Zeile je Code. */
+/** Zugangscodes aus einer Datei: nur für den Eigentümer lesbar (chmod 600), keine Symlinks, eine Zeile je Code. */
 export function codesAusDatei(datei) {
   let st;
-  try { st = statSync(datei); } catch { throw new Aufruffehler("Die Codedatei ist nicht lesbar."); }
-  if (!st.isFile()) throw new Aufruffehler("Die Codedatei ist keine Datei.");
+  try { st = lstatSync(datei); } catch { throw new Aufruffehler("Die Codedatei ist nicht lesbar."); }
+  if (!st.isFile() || st.isSymbolicLink()) throw new Aufruffehler("Die Codedatei ist keine reguläre Datei.");
   if ((st.mode & 0o077) !== 0) throw new Aufruffehler("Die Codedatei ist für andere lesbar. Bitte „chmod 600“ und noch einmal.");
   const codes = readFileSync(datei, "utf8").split(/\r?\n/).map((z) => z.replace(/#.*$/, "").trim()).filter(Boolean);
   if (!codes.length) throw new Aufruffehler("Die Codedatei enthält keinen Code.");
@@ -305,8 +305,9 @@ export async function laufen(o, h = {}) {
   let backups = 0;
   let puts = 0;
   let nr = 0;
+  let rateLimited = false;
 
-  /** @type {{ name: string, raum: (string|null), oeffnen: () => Promise<{ token: string, name: string, raum: (string|null) } | { fehler: string }> }[]} */
+  /** @type {{ name: string, raum: (string|null), oeffnen: () => Promise<{ token: string, name: string, raum: (string|null) } | { fehler: string, rateLimited?: boolean }> }[]} */
   const zugaenge = [];
   if (o.codes) {
     o.codes.forEach((code, i) => zugaenge.push({
@@ -314,7 +315,7 @@ export async function laufen(o, h = {}) {
       raum: o.raum,
       oeffnen: async () => {
         const r = await senden(f, o.basis, "POST", "/api/anmelden", { zugangscode: code });
-        if (r.status === 429) return { fehler: "HTTP 429 — Abbruch fail-closed (keine Wiederholung)." };
+        if (r.status === 429) return { fehler: "HTTP 429 — Gesamtabbruch fail-closed (keine Wiederholung).", rateLimited: true };
         if (r.status !== 200 || !r.daten.token) {
           return { fehler: r.daten.zweifaktor ? "Zweiter Faktor erforderlich — abgelehnt." : `Anmeldung abgewiesen (${grundText(r)})` };
         }
@@ -352,9 +353,9 @@ export async function laufen(o, h = {}) {
         raum: d.bestand,
         oeffnen: async () => {
           const r = await senden(f, o.basis, "POST", "/api/demo", { id: d.id });
-          if (r.status === 429) return { fehler: "HTTP 429 — Abbruch fail-closed (keine Wiederholung)." };
+          if (r.status === 429) return { fehler: "HTTP 429 — Gesamtabbruch fail-closed (keine Wiederholung).", rateLimited: true };
           if (r.status !== 200 || !r.daten.token) return { fehler: `Demozugang nicht zu öffnen (${grundText(r)})` };
-          if (r.daten.demo === false) return { fehler: "Der Zugang meldet demo=false — nichts geändert." };
+          if (r.daten.demo !== true) return { fehler: "Der Zugang meldet kein demo=true — nichts geändert." };
           return { token: r.daten.token, name: String(r.daten.name || d.name || d.id), raum: d.bestand };
         },
       });
@@ -364,9 +365,15 @@ export async function laufen(o, h = {}) {
   aus(`${o.ausfuehren ? "AUSFÜHREN" : "TROCKENLAUF (nichts wird geschrieben)"} — ${zugaenge.length} Zugang/Zugänge, Räume ${zielRaeume.join(", ")}, Server ${new URL(o.basis).host}`);
 
   for (const z of zugaenge) {
+    if (rateLimited) break;
     nr += 1;
     const s = await z.oeffnen().catch((e) => ({ fehler: e.message }));
-    if ("fehler" in s) { aus(`✗ ${z.name}: ${s.fehler}`); fehler += 1; continue; }
+    if ("fehler" in s) {
+      aus(`✗ ${z.name}: ${s.fehler}`);
+      fehler += 1;
+      if (s.rateLimited === true) { rateLimited = true; break; }
+      continue;
+    }
     const token = s.token;
     try {
       if (!s.raum || !ERLAUBTE_RAEUME.includes(s.raum) || !zielRaeume.includes(s.raum)) {
@@ -377,7 +384,7 @@ export async function laufen(o, h = {}) {
       const raum = s.raum;
       for (let versuch = 1; versuch <= 2; versuch += 1) {
         const g = await senden(f, o.basis, "GET", "/api/bestand", undefined, token);
-        if (g.status === 429) { aus(`✗ ${s.name}: HTTP 429 beim Lesen — Abbruch fail-closed.`); fehler += 1; break; }
+        if (g.status === 429) { aus(`✗ ${s.name}: HTTP 429 beim Lesen — Gesamtabbruch fail-closed.`); fehler += 1; rateLimited = true; break; }
         if (g.status !== 200 || !istObjekt(g.daten.bestand) || !Array.isArray(g.daten.bestand.mandanten)) {
           aus(`✗ ${s.name}: Bestand nicht lesbar (${grundText(g)})`); fehler += 1; break;
         }
@@ -417,12 +424,12 @@ export async function laufen(o, h = {}) {
         };
         puts += 1;
         const p = await senden(f, o.basis, "PUT", "/api/bestand", { bestand: neu, etag: g.daten.etag }, token);
-        if (p.status === 429) { aus(`✗ ${s.name}: HTTP 429 beim Schreiben — Abbruch fail-closed.`); fehler += 1; break; }
+        if (p.status === 429) { aus(`✗ ${s.name}: HTTP 429 beim Schreiben — Gesamtabbruch fail-closed.`); fehler += 1; rateLimited = true; break; }
         if (p.status === 409 && versuch === 1) { aus("  ETag-Konflikt (409) — ein frischer Neuversuch."); continue; }
         if (p.status !== 200 || p.daten.ok === false) { aus(`✗ ${s.name}: Schreiben abgewiesen (${grundText(p)})`); fehler += 1; break; }
 
         const k = await senden(f, o.basis, "GET", "/api/bestand", undefined, token);
-        if (k.status === 429) { aus(`✗ ${s.name}: HTTP 429 beim Zurücklesen — Abbruch fail-closed.`); fehler += 1; break; }
+        if (k.status === 429) { aus(`✗ ${s.name}: HTTP 429 beim Zurücklesen — Gesamtabbruch fail-closed.`); fehler += 1; rateLimited = true; break; }
         const pruef = k.status === 200 && istObjekt(k.daten.bestand) && Array.isArray(k.daten.bestand.mandanten)
           ? bestandAltbestandPlan(raum, k.daten.bestand.mandanten)
           : { ok: false, gesamt: -1 };
@@ -439,8 +446,11 @@ export async function laufen(o, h = {}) {
       aus(`✗ ${s.name}: ${e && e.message ? String(e.message).slice(0, 200) : "Fehler"}`);
       fehler += 1;
     } finally {
-      await senden(f, o.basis, "POST", "/api/abmelden", {}, token).catch(() => {});
+      if (!rateLimited) {
+        await senden(f, o.basis, "POST", "/api/abmelden", {}, token).catch(() => {});
+      }
     }
+    if (rateLimited) break;
   }
 
   aus(o.ausfuehren

@@ -7,7 +7,7 @@
    Erhalt aller Nachbarfelder (insb. zyklus.wochen, § 34a Nordwacht, km-demo-klinik-01).
    ========================================================================== */
 import { describe, it, expect, afterEach } from "vitest";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -185,7 +185,7 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: Aufruf & Allowlist", () => {
     expect(() => argumente(["--basis", "https://app.example.org", "--code", "geheim"])).toThrow(/Unbekannte Angabe/);
   });
 
-  it("liest Zugangscodes nur aus chmod-600-Dateien", () => {
+  it("liest Zugangscodes nur aus regulären chmod-600-Dateien (keine Symlinks)", () => {
     const dir = makeTmp("demo-altbestand-codes-");
     const f = path.join(dir, "codes.txt");
     writeFileSync(f, "# synth\nDEMO-TEST-1\n");
@@ -193,6 +193,9 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: Aufruf & Allowlist", () => {
     expect(() => codesAusDatei(f)).toThrow(/lesbar/);
     chmodSync(f, 0o600);
     expect(codesAusDatei(f)).toEqual(["DEMO-TEST-1"]);
+    const link = path.join(dir, "codes-link.txt");
+    symlinkSync(f, link);
+    expect(() => codesAusDatei(link)).toThrow(/reguläre Datei/);
   });
 });
 
@@ -402,11 +405,17 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: End-to-End-Lauf (gemocktes H
     );
     expect(r409).toMatchObject({ ausgang: 0, geaendert: 1, puts: 2, fehler: 0 });
 
-    // 2) HTTP 429 beim PUT → sofortiger Abbruch, 0 Retries
-    const state429 = { "demo-klinik": { etag: 5, bestand: demoKlinikBestand() } };
+    // 2) HTTP 429 beim PUT auf Raum 1 → sofortiger Gesamtabbruch: 0 Retries, Raum 2 nie angefragt, 0 /api/abmelden
+    const state429 = {
+      "demo-schau": { etag: 5, bestand: demoSchauBestand() },
+      "demo-klinik": { etag: 5, bestand: demoKlinikBestand() },
+    };
     let put429 = 0;
     const s429 = createFakeServer({
-      demos: [{ id: "d-kl-ol", bestand: "demo-klinik", rolle: "leitung", name: "Demo Klinik OL" }],
+      demos: [
+        { id: "d-sb", bestand: "demo-schau", rolle: "leitung", name: "Demo Steinbach" },
+        { id: "d-kl-ol", bestand: "demo-klinik", rolle: "leitung", name: "Demo Klinik OL" },
+      ],
       stateByRoom: state429,
       putHook: () => {
         put429 += 1;
@@ -414,10 +423,13 @@ describe("werkzeug/demo-altbestand-korrigieren.mjs: End-to-End-Lauf (gemocktes H
       },
     });
     const r429 = await laufen(
-      { basis: "http://127.0.0.1:3000", raum: "demo-klinik", ausfuehren: true, sicherung: backupDir, codes: null },
+      { basis: "http://127.0.0.1:3000", raum: null, ausfuehren: true, sicherung: backupDir, codes: null },
       { fetch: s429.fakeFetch, aus: () => {}, jetzt: () => new Date("2026-12-29T17:04:00Z") },
     );
     expect(r429).toMatchObject({ ausgang: 1, geaendert: 0, puts: 1, fehler: 1 });
     expect(put429).toBe(1);
+    expect(s429.log).toEqual(["GET /api/demos", "POST /api/demo", "GET /api/bestand", "PUT /api/bestand"]);
+    expect(s429.log).not.toContain("POST /api/abmelden");
+    expect(state429["demo-klinik"].bestand.mandanten[0].abweichungen[DEMO_KLINIK_SCHLUESSEL]).toBe("N");
   });
 });
