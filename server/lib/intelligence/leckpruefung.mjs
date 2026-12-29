@@ -616,6 +616,6 @@ export function schemaFelderNeutralisieren(text, erlaubteFelder) {
   }
   if (!kandidaten.size) return text;
   const sortiert = [...kandidaten].sort((a, b) => b.length - a.length);
-  const muster = new RegExp(`(?<![\\p{L}\\p{N}_.-])(?:${sortiert.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_.-])`, "gu");
+  const muster = new RegExp(`(?<![\\p{L}\\p{N}_.-])(?:${sortiert.map(escapeRegExp).join("|")})(?!(?:[\\p{L}\\p{N}_-]|\\.(?=[\\p{L}\\p{N}_])))`, "gu");
   return text.replace(muster, " ");
 }

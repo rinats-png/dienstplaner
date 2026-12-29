@@ -196,8 +196,8 @@ function hinweisFuerStand(gesperrt, warnstufe) {
   if (warnstufe === 90) {
     return "Mehr als 90 % des monatlichen Credit-Kontingents sind verbraucht. Zusatzpakete können nur aktiv gebucht werden.";
   }
-  if (warnstufe === 75) {
-    return "Mehr als 75 % des monatlichen Credit-Kontingents sind verbraucht.";
+  if (warnstufe === 75 || warnstufe === 70) {
+    return `Mehr als ${warnstufe} % des monatlichen Credit-Kontingents sind verbraucht.`;
   }
   return null;
 }

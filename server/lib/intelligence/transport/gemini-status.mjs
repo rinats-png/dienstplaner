@@ -267,6 +267,20 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
       effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, abrundenCentEuro(restMikro));
     } else if (entwicklungsReserveEuro > 0) {
       const restMikro = zuMikro(monatsbudgetGesamtEuro) - zuMikro(entwicklungsReserveEuro);
+      if (monatsbudgetGesamtEuro > 0 && restMikro <= 0) {
+        return Object.freeze({
+          monatsbudgetGesamtEuro,
+          verfuegbaresGuthabenEuro,
+          entwicklungsReserveEuro,
+          tagesbudgetGesamtEuro,
+          projektObergrenzeEuro,
+          fensterBudgetEuro: 0,
+          effektivesMonatsBudgetEuro: 0,
+          effektivesTagesBudgetEuro: 0,
+          budgetFehler: true,
+          ...guthabenMeta,
+        });
+      }
       effektivesMonatsBudgetEuro = abrundenCentEuro(restMikro);
     } else {
       effektivesMonatsBudgetEuro = monatsbudgetGesamtEuro;

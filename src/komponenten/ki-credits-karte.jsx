@@ -90,7 +90,7 @@ export function KiCreditsKarte({ credits = null }) {
     : 0;
   const ton = credits.gesperrt || credits.warnstufe === 100
     ? "danger"
-    : credits.warnstufe === 90 || credits.warnstufe === 75
+    : credits.warnstufe === 90 || credits.warnstufe === 75 || credits.warnstufe === 70
       ? "warn"
       : "ok";
   const fuellKlasse = ton === "danger"
@@ -133,7 +133,9 @@ export function KiCreditsKarte({ credits = null }) {
       ? "Warnung (90 %): "
       : credits.warnstufe === 75
         ? "Hinweis (75 %): "
-        : "";
+        : credits.warnstufe === 70
+          ? "Hinweis (70 %): "
+          : "";
   const hatZukaeufe = zusatz.anzahl > 0 || nachbuchungen.length > 0;
 
   return (
