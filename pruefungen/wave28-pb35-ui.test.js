@@ -376,4 +376,34 @@ describe("W28-PB35-UI — Gap #14: pebemEingabe.versorgungsform Re-Sync & Crysta
     expect(html).toContain('value="ambulant"');
     expect(html).not.toMatch(/\b(?:PB-35|W12|P31|Crystal\s+1\.\d|Version\s+\d|v\d+\.\d+)\b/i);
   });
+
+  it("zeigt im Demo-Modus ein dauerhaftes schreibgeschütztes Hinweisfeld und blendet es sonst aus", () => {
+    const f26 = regelwerkFuerJahr("sicherheit", 2026);
+    const demoHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      sitz: {
+        demo: true,
+        rolle: "leitung",
+        person: { id: "l1", rolle: "leitung" },
+        mandant: { id: "m-si", branche: "sicherheit", pakete: ["sicherheit"], einstellungen: { ruhezeit: 11 } },
+      },
+      initialRegelwerk: f26,
+      eingebettet: true,
+    }));
+    expect(demoHtml).toContain("Demo · schreibgeschützt");
+    expect(demoHtml).toContain("Vorführbetrieb (schreibgeschützt)");
+    expect(demoHtml).toContain("nicht gespeichert oder aktiviert werden.");
+
+    const normalHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      sitz: {
+        demo: false,
+        rolle: "leitung",
+        person: { id: "l1", rolle: "leitung" },
+        mandant: { id: "m-si", branche: "sicherheit", pakete: ["sicherheit"], einstellungen: { ruhezeit: 11 } },
+      },
+      initialRegelwerk: f26,
+      eingebettet: true,
+    }));
+    expect(normalHtml).not.toContain("Vorführbetrieb (schreibgeschützt)");
+    expect(normalHtml).not.toContain("Demo · schreibgeschützt");
+  });
 });
