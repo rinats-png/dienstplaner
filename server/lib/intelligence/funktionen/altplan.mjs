@@ -239,8 +239,34 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
       kiZeitfensterAbgeschnitten: gekappt,
     };
   } catch {
-    return { ki: null, kiZeitfensterAbgeschnitten: false };
+    return { ki: null, kiZeitfensterAbgeschnitten: gekappt };
   }
+}
+
+const zuMinuten = (hhmm) => (typeof hhmm === "string" && ZEIT.test(hhmm)
+  ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
+  : null);
+function schichtZeitfenster(zl, daById) {
+  if (zl.ziel === "-") return null;
+  const da = daById.get(String(zl.ziel));
+  const start = zuMinuten(zl.beginn || (da && da.start) || null);
+  const endeRoh = zuMinuten(zl.ende || (da && da.ende) || null);
+  if (start === null || endeRoh === null || start === endeRoh) return null;
+  return { start, ende: endeRoh > start ? endeRoh : endeRoh + 1440 };
+}
+/** Legitime, echt getrennte Mehrfachschichten am selben Tag (z. B. geteilter Dienst 06:00–10:00 + 16:00–20:00): bleiben erhalten. */
+function istGetrennteMehrfachschicht(gruppe, daById) {
+  const fenster = [];
+  for (const zl of gruppe) {
+    const f = schichtZeitfenster(zl, daById);
+    if (!f) return false;
+    fenster.push(f);
+  }
+  fenster.sort((a, b) => a.start - b.start || a.ende - b.ende);
+  for (let i = 1; i < fenster.length; i++) {
+    if (!(fenster[i - 1].ende < fenster[i].start)) return false;
+  }
+  return true;
 }
 
 /**
@@ -310,7 +336,8 @@ export async function altplanVorschau(o) {
     }
   }
 
-  /* 2) Doppel-/Mehrfachbelegung im Altplan global über alle Blöcke hinweg (keine stille Überschreibung). */
+  /* 2) Doppel-/Mehrfachbelegung global über alle Blöcke: echt getrennte Mehrfachschichten bleiben als Array erhalten,
+        identische/überlappende/nahtlose oder widersprüchliche Mehrfachzeilen werden als `doppelt` abgewiesen. */
   const nachSchluessel = new Map();
   for (const zl of zugeordnet) {
     const s = `${zl.personId}|${zl.datum}`;
@@ -318,8 +345,18 @@ export async function altplanVorschau(o) {
     nachSchluessel.get(s).push(zl);
   }
   const brauchbar = [];
-  for (const g of nachSchluessel.values()) {
-    if (g.length > 1) { z.doppelt += g.length; for (const x of g) { verworfen.add(x.nr); merke(bericht.zeilenDoppelt, x.nr); } } else brauchbar.push(g[0]);
+  const mehrfachTage = new Map();
+  for (const [schluessel, g] of nachSchluessel.entries()) {
+    if (g.length > 1) {
+      if (istGetrennteMehrfachschicht(g, daById)) {
+        const sortiert = [...g].sort((a, b) => (schichtZeitfenster(a, daById)?.start ?? 0) - (schichtZeitfenster(b, daById)?.start ?? 0));
+        mehrfachTage.set(schluessel, sortiert);
+        for (const x of sortiert) brauchbar.push(x);
+      } else {
+        z.doppelt += g.length;
+        for (const x of g) { verworfen.add(x.nr); merke(bericht.zeilenDoppelt, x.nr); }
+      }
+    } else brauchbar.push(g[0]);
   }
   brauchbar.sort((a, b) => a.nr - b.nr);
   z.zugeordnet = brauchbar.length;
@@ -352,8 +389,11 @@ export async function altplanVorschau(o) {
       else if (neu === null) status = "entfaellt";
       else status = "geaendert";
       summe[status]++;
-      /* Immer gesetzt: an Tagen mit Abwesenheit (oder ohne Planung) gilt in der Engine die Abwesenheit vor der Abweichung; der Test pinnt das. */
-      abw[`${p.id}|${zl.datum}`] = zl.ziel;
+      /* Immer gesetzt: an Tagen mit Abwesenheit (oder ohne Planung) gilt in der Engine die Abwesenheit vor der Abweichung; der Test pinnt das.
+         Bei legitimen getrennten Mehrfachschichten bleibt der erste Abschnitt im gedachten Plan, beide Zeilen in `diff`. */
+      const tagSchl = `${p.id}|${zl.datum}`;
+      const gruppe = mehrfachTage.get(tagSchl);
+      abw[tagSchl] = gruppe ? gruppe[0].ziel : zl.ziel;
       diff.push({ zeile: zl.nr, personId: String(p.id), datum: zl.datum, status, heute: vergleichbar ? heutig : null, vorschlag: neu });
     }
     const gedacht = { ...r, abweichungen: abw };

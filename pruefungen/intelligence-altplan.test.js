@@ -522,4 +522,41 @@ describe("ALT-05: Chunked Scaling, Grenzregeln, Vollständigkeit & KI-Sicherheit
       geprueftDurchEngine: false,
     }]);
   });
+
+  it("ALT-04/W29-19: erhält getrennte Mehrfachschichten am selben Tag, lehnt überlappende ab und meldet kiZeitfensterAbgeschnitten auch im Fehlerpfad", async () => {
+    const b = betrieb();
+    const geteilt = await mitZeilen([
+      Z({ personalnummer: "100002", datum: T1, kuerzel: "F", beginn: "06:00", ende: "10:00" }),
+      Z({ personalnummer: "100002", datum: T1, kuerzel: "S", beginn: "16:00", ende: "20:00" }),
+    ], { ladeBestand: async () => bestand(b) }).ruf();
+    expect(geteilt.zahlen).toMatchObject({ gesamt: 2, zugeordnet: 2, doppelt: 0 });
+    expect(geteilt.nichtZugeordnet.zeilenDoppelt).toEqual([]);
+    expect(geteilt.unterschied.zeilen.map((x) => [x.zeile, x.vorschlag])).toEqual([[1, "F"], [2, "S"]]);
+    expect(geteilt.vollstaendigkeit).toMatchObject({ verarbeitet: 2, gesamt: 2, komplett: true, abgeschnitten: false });
+
+    const ueberlappend = await mitZeilen([
+      Z({ personalnummer: "100002", datum: T1, kuerzel: "F", beginn: "06:00", ende: "14:00" }),
+      Z({ personalnummer: "100002", datum: T1, kuerzel: "S", beginn: "13:00", ende: "20:00" }),
+    ], { ladeBestand: async () => bestand(b) }).ruf();
+    expect(ueberlappend.zahlen).toMatchObject({ gesamt: 2, zugeordnet: 0, doppelt: 2 });
+    expect(ueberlappend.nichtZugeordnet.zeilenDoppelt).toEqual([1, 2]);
+
+    const sperrliste = sperrlisteBilden(b, { raum: S.leitung.bestand });
+    const maskiert = altplanTabelleMaskieren({
+      tabelle: [["Personalnummer", "Datum", "Dienst"], ["100001", "01.11.2026", "F"]],
+      sperrliste,
+      proben: 0,
+    });
+    const fehlerDispatcher = {
+      status: () => ({ bereit: true }),
+      ausfuehren: vi.fn(async () => { throw new Error("timeout"); }),
+    };
+    const errRes = await mitZeilen(
+      [Z({ personalnummer: "100002", datum: "2026-11-01" }), Z({ personalnummer: "100002", datum: "2027-01-15" })],
+      { ladeBestand: async () => bestand(b), dispatcher: fehlerDispatcher, maskiertesPaket: JSON.stringify(maskiert.paket), sperrliste },
+    ).ruf();
+    expect(fehlerDispatcher.ausfuehren).toHaveBeenCalledTimes(1);
+    expect(errRes.zusammenfassung).toEqual({ verfuegbar: false, text: F7A_TEXT });
+    expect(errRes.vollstaendigkeit.kiZeitfensterAbgeschnitten).toBe(true);
+  });
 });
