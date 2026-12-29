@@ -5,6 +5,8 @@
 
 /* --- 1. Verschachtelte Doppelkanten & Doppel-Blur in Arbeitskarten auflösen --- */
 :root[data-v4-app] .karte .karte-still,
+:root[data-v4-app] .c15-glas .karte-still,
+:root[data-v4-app] .c15f-karte .karte-still,
 :root[data-v4-app] .wunsch-kalender .karte-still,
 :root[data-v4-app] .uv-ueb-felder .karte-still,
 :root[data-v4-app] [data-lohn-dateiformat] .karte-still,
@@ -317,7 +319,7 @@
 }
 
 :root[data-v4-app] .menue-punkt {
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: none;
 }
 
 :root[data-v4-app] .menue-punkt:hover:not(:disabled),
@@ -442,7 +444,6 @@
   padding: 10px 4px;
   border-radius: var(--v4-r-klein);
   color: var(--v4-text);
-  transition: background-color 140ms ease;
 }
 
 :root[data-v4-app] details > summary:hover {
@@ -659,10 +660,10 @@
 
 :root[data-v4-app] .c15-planer-liste {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 :root[data-v4-app] .c15-planer-modus-zeile {
@@ -686,7 +687,7 @@
 
 :root[data-v4-app] .c15-planer-werte {
   list-style: none;
-  margin: 10px 0 12px;
+  margin: 8px 0 10px;
   padding: 0;
   display: flex;
   flex-wrap: wrap;

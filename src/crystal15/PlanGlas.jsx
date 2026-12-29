@@ -69,7 +69,7 @@ export const planGlasStil = () => `
 .c15-stufe{display:block; margin:0 0 12px;}
 .c15-stufe-inhalt{min-width:0; padding:calc(var(--pad-y, 12px) + 4px) var(--pad-x, 16px); border-radius:var(--v4-r-gross);
   background:var(--c15-kopf, var(--v4-flaeche)); border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line)); color:var(--v4-text);}
-.c15-stufe-inhalt .filterleiste{margin:0; padding:0; flex-wrap:wrap; gap:8px 10px; align-items:center;}
+.c15-stufe-inhalt .filterleiste{margin:0; padding:0; flex-wrap:wrap; gap:8px 12px; align-items:center;}
 .c15-stufe-inhalt .filterleiste .suchfeld{flex:1 1 160px; max-width:240px; min-width:0;}
 .c15-stufe-inhalt .filterleiste .suchfeld .inp, .c15-stufe-inhalt .filterleiste .sel{min-height:36px; height:auto; font-size:13px;}
 .c15-stufe-inhalt .filterleiste .sel{width:auto; max-width:100%; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
@@ -91,7 +91,9 @@ ${absatzBreit("c15kompakt", 420)}
       background-color:var(--v4-flaeche);
       border-color:var(--c15-licht);
       background-image:var(--c15-glas-stark);
-      box-shadow:var(--c15-kante), var(--c15-tiefe); -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+      box-shadow:var(--c15-kante); -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+    html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte{
+      box-shadow:var(--c15-kante), var(--c15-tiefe);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte:nth-child(even){
       background-color:var(--v4-flaeche);
       background-image:var(--c15-glas-stark);}
@@ -99,7 +101,8 @@ ${absatzBreit("c15kompakt", 420)}
     .c15-plan .scrollbereich{overscroll-behavior-x:contain;}
     /* Hell-Modus: opaker Datenuntergrund (var(--v4-flaeche)) für dichte Monatsplan-Tabellen ohne Shader-Durchscheinen (14,17:1). */
     html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-stufe{ background-color:var(--v4-flaeche); background-image:none;}
-    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte){ background-color:var(--v4-flaeche); background-image:none; border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);}
+    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte){ background-color:var(--v4-flaeche); background-image:none; border-color:var(--c15-licht); box-shadow:var(--c15-kante);}
+    html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-plan > .karte{ box-shadow:var(--c15-kante), var(--c15-tiefe);}
     html[data-v4-app][data-thema="hell"] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{
       background:var(--c15-plan-flaeche, var(--v4-flaeche)); border:var(--c15-kantenbreite, 1px) solid var(--c15-licht);
       border-radius:var(--v4-r-mittel); overscroll-behavior-x:contain;}

@@ -64,6 +64,23 @@
   }
 }
 
+/* Verschachtelte Formkarten beruhigen (W-C09): kein zweiter Weichzeichner, Lichtring oder Schlagschatten. */
+@media screen and (forced-colors: none) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html[data-v4-app] .sw-root:not(.feldmodus) :is(.karte, .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15f-karte {
+      background-color: var(--v4-flaeche-still);
+      background-image: none;
+      border-color: var(--v4-line-soft);
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    html[data-v4-app] .sw-root:not(.feldmodus) :is(.karte, .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15f-karte::before {
+      display: none;
+    }
+  }
+}
+
 /* Squircle-Fallback für Browser ohne corner-shape (syncSquircleFallback) */
 @supports not (corner-shape: squircle) {
   .c15f-shaped {
@@ -131,7 +148,7 @@
   padding: 12px 22px;
 }
 .c15f-stufe-koerper {
-  padding: 18px 22px 22px;
+  padding: 16px 22px 20px;
 }
 @media screen and (forced-colors: none) {
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -287,14 +304,14 @@ button.c15f-einlass {
       box-shadow: var(--c15-kante);
     }
     html[data-v4-app] .sw-root:not(.feldmodus) button.c15f-einlass:hover {
-      background-image: linear-gradient(135deg, var(--c15-glanz-hell), transparent);
+      background-color: var(--v4-flaeche);
       border-color: var(--v4-steuer);
     }
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   button.c15f-einlass {
-    transition: border-color var(--v4-kurz, .16s) var(--v4-kurve), box-shadow var(--v4-kurz, .16s) var(--v4-kurve);
+    transition: border-color var(--v4-kurz, .14s) var(--v4-kurve), background-color var(--v4-kurz, .14s) var(--v4-kurve);
   }
 }
 
@@ -320,7 +337,7 @@ button.c15f-einlass {
   background: var(--c15-akzent-flaeche, var(--v4-accent));
   color: var(--c15-knopf, var(--v4-auf-akzent));
   border-color: var(--c15-licht, var(--v4-accent));
-  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  box-shadow: var(--c15-kante);
 }
 .c15f-pfeil--ausgespart {
   background: var(--c15-klein-flaeche, var(--v4-flaeche-still));
@@ -328,7 +345,7 @@ button.c15f-einlass {
   box-shadow: var(--c15-kante);
 }
 .c15f-pfeil:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.04);
 }
 .c15f-pfeil:focus-visible {
   outline: var(--v4-fokus-breite) solid var(--v4-focus);
@@ -372,10 +389,10 @@ button.c15f-einlass {
 }
 .c15f-standortlage-kopf h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  letter-spacing: .01em;
+  text-transform: none;
   color: var(--st-hero-leise, var(--v4-dim));
 }
 .c15f-standort-liste {
@@ -408,10 +425,10 @@ button.c15f-einlass {
 /* ---- Sekundäre Schnellwege unter dem Hero-Bento ------------------------- */
 .c15f-schnellwege-kopf {
   margin: 4px 0 10px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  letter-spacing: .01em;
+  text-transform: none;
   color: var(--st-dim, var(--v4-dim));
 }
 .c15f-schnellwege {
@@ -421,7 +438,7 @@ button.c15f-einlass {
   margin: 0 0 var(--block);
 }
 .c15f-schnellwege .st-aktion {
-  min-height: 56px;
+  min-height: 52px;
   padding: 10px 14px;
 }
 
@@ -567,9 +584,7 @@ html[data-v4-app] .leiste-zu .seitenleiste .bereiche .c15f-nav-eintrag.bpille .b
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     html[data-v4-app] .sw-root:not(.feldmodus) .seitenleiste .c15f-nav-eintrag.bpille.on,
     html[data-v4-app] .sw-root:not(.feldmodus) .seitenleiste .c15f-nav-eintrag[aria-current="page"] {
-      background-image:
-        radial-gradient(ellipse 96px 46px at 14% 110%, var(--c15-glanz), transparent),
-        var(--c15-akzent-flaeche, var(--sl-an));
+      background-image: var(--c15-akzent-flaeche, var(--sl-an));
       color: var(--c15-knopf, var(--sl-schrift));
       border: 1px solid var(--v4-akzent-auf-dunkel);
       box-shadow: var(--c15-kante);
