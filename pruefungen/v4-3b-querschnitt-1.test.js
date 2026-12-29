@@ -77,6 +77,7 @@ import { ohneW4VisPolish } from "./w4-vis-polish-nachtrag.mjs";   // W4-VIS-POLI
 import { ohneB01Pb3605App, B01_APP_ZEILEN } from "./b01-pb36-05-app-nachtrag.mjs";   // W-B01 (PB-36-05): merkmal-Selektor Qualifikationen
 import { ohneCrystalIconsLandscape } from "./crystal-icons-landscape-nachtrag.mjs";   // Tabler Icon-System & Landscape-Fix
 import { ohneC16W03 } from "./c16-w03-telefonschale-nachtrag.mjs";   // Crystal 1.6 W-C03/D-06/D-07
+import { ohneW2910D06 } from "./w29-10-d06-nachtrag.mjs";   // W29-10 / D-06: zugang={SP.zugangsdaten()} in App.jsx
 import { ohneP0aReifeNachtrag } from "./p0a-reife-nachtrag.mjs";   // P0-A: Anker + gehZu in App.jsx
 import { ohneW209 } from "./w209-nachtrag.mjs";
 import { ohneW214 } from "./w214-nachtrag.mjs";
@@ -354,7 +355,7 @@ const ohneW4P14CtrlK = (datei, text) => (datei !== "src/App.jsx" ? text : text
     "  const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;\n  kmdAktivRef.current = !istBetreiber && !zeigeMobil;\n",
     "  const zeigeMobil = nurMitarbeiter && !rechnerAnsicht;\n",
   ));
-function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = ohneW4P14CtrlK(datei, ohneP28C04InfoTon(datei, ohneW26W11HilfeFrage(datei, ohneCrystalSchale(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneW4VisPolish(datei, ohneB01Pb3605App(datei, ohneCrystalIconsLandscape(datei, ohneC16W03(datei, ohneSurgeW43Stil(datei, ohnePr927App(datei, lies(datei))))))))))))))))))))))) {
+function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = ohneW4P14CtrlK(datei, ohneP28C04InfoTon(datei, ohneW26W11HilfeFrage(datei, ohneCrystalSchale(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneW4VisPolish(datei, ohneB01Pb3605App(datei, ohneCrystalIconsLandscape(datei, ohneC16W03(datei, ohneSurgeW43Stil(datei, ohnePr927App(datei, ohneW2910D06(datei, lies(datei)))))))))))))))))))))))) {
   text = ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text));
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
@@ -473,7 +474,7 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
 
   it("Feld- und ARIA-Attribute in Reihenfolge wie auf der Basis (Teil 1)", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneP0aReifeNachtrag(d, ohneW196Nachtrag(d, ohneUngeprueftKennzeichnung(d, ohneW70Nachtrag(d, ohneTablet(d, ohneTabFix3(d, ohneFb71011(d, ohneWCrystalB(d, ohneWCrystalA(d, ohneB01Pb3605App(d, ohneCrystalIconsLandscape(d, ohnePr927App(d, lies(d))))))))))))));   // CRYSTAL-ICONS-LANDSCAPE/W-CRYSTAL-A/B/FB7-10/11/TAB-FIX-3/Tablet/P0-A/W196/W70/W-B01/PR927: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
+      const a = attributeIn(ohneP0aReifeNachtrag(d, ohneW196Nachtrag(d, ohneUngeprueftKennzeichnung(d, ohneW70Nachtrag(d, ohneTablet(d, ohneTabFix3(d, ohneFb71011(d, ohneWCrystalB(d, ohneWCrystalA(d, ohneB01Pb3605App(d, ohneCrystalIconsLandscape(d, ohnePr927App(d, ohneW2910D06(d, lies(d)))))))))))))));   // CRYSTAL-ICONS-LANDSCAPE/W-CRYSTAL-A/B/FB7-10/11/TAB-FIX-3/Tablet/P0-A/W196/W70/W-B01/PR927: dokumentierte Abweichungen; der Rest bleibt gleich der Basis
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

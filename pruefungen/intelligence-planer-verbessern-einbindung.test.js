@@ -42,8 +42,9 @@ describe("Einbindung im Quelltext", () => {
   /* 54-F13: planer-vorschlag.jsx 419 → 430 Zeilen (+11) — optionale Variantenvergleichs-Schaltfläche, VorgabenMonat und PlanerVariantenVergleich. */
   /* W-B13 (PR #927, F10/F14): planer-vorschlag.jsx 430 → 570 Zeilen (+140) — PlanvorschlagErklaerungBereich & Server-Aktionen. */
   /* W-C05/W-C06 (Crystal 1.6): 463 → 571 Zeilen — synchronisierter Wochenanker, Heute-Reset, bedingte Popovers „Weitere Aktionen“/„Tastaturkürzel“, kompakte Status-Pills. */
-  it("Pins: monatsplan.jsx 571 (vorher 463; davor 340; davor 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 570 (vorher 430; davor 419)", () => {
-    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(571);
+  /* C16-V-01..V-05 (Crystal 1.6 Polish): 571 → 584 Zeilen — Nacharbeiten im Monatsplan. */
+  it("Pins: monatsplan.jsx 584 (vorher 571; davor 463; davor 340; davor 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 570 (vorher 430; davor 419)", () => {
+    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(584);
     expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(570);
   });
   it("die Komponente liegt weiter unter src/komponenten/ und hat keine Inline-Stile und keine Farbwerte", () => {
