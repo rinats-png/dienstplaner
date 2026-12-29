@@ -541,7 +541,7 @@ export function ausgabePruefen(o) {
 }
 
 /* Wörter, die nach einer Zahl stehen dürfen, ohne eine Einheit zu sein. */
-const FUNKTIONSWORT = new Set(["und", "oder", "bis", "sowie", "zu", "von", "am", "im", "um", "nach", "vor", "auf", "ab", "in", "laut", "bei", "ist", "war", "sind", "beträgt", "betraegt"]);
+const FUNKTIONSWORT = new Set(["und", "oder", "bis", "sowie", "zu", "von", "am", "im", "um", "nach", "vor", "auf", "ab", "in", "laut", "bei", "für", "fuer", "ist", "war", "sind", "beträgt", "betraegt"]);
 /* Schwache Richtungswörter (Überstunden, Mehrarbeit, unter/über Soll, fehlen, zu wenig …): nur zusammen mit einer Zahl verdächtig. */
 const RICHTUNGSWORT = /(?<![\p{L}])(?:[üu]e?berstunden|minusstunden|plusstunden|mehrstunden|minderstunden|mehrarbeit|minderarbeit|unterdeckung|[üu]e?berdeckung|(?:[üu]e?ber|unter)\s+(?:dem\s+)?soll|soll\s+(?:unter|über|ueber)\w*|fehl\p{L}*|zu\s+(?:wenig|viel)|rote[nr]?\s+zahlen|unterschritt\p{L}*|[üu]e?berschritt\p{L}*|unterschreit\p{L}*|[üu]e?berschreit\p{L}*|abbau|aufbau|ausgleich\p{L}*|abgebaut|aufgebaut)(?![\p{L}])/iu;
 const VORZEICHENWORT = /(?<![\p{L}])(?:defizit\p{L}*|[üu]e?berschuss\p{L}*|negativ\p{L}*|positiv\p{L}*|guthaben|fehlbetrag|r[üu]e?ckstand|schulden)(?![\p{L}])/iu;

@@ -537,15 +537,32 @@ describe("P32-W02 Fail-closed Ablehnung von Fehler-, Zahlen-, Kennzeichnungs- un
     }
 
     // REV-938 P1-1/P2-3: F17 lässt gar keine Platzhalter zu; F16 sperrt gefälschte/angrenzende sowie {{einheit:e1}}/{{person:ma}}
-    for (const pl of ["Konflikt bei {{dienst:d-f}}.", "Konflikt bei {{dienst:FAKE}}.", "Konflikt bei 10{{dienst:d-f}}0.", "Konflikt in {{einheit:e1}}.", "Konflikt für {{person:ma}}."]) {
+    for (const pl of ["Konflikt bei {{dienst:F}}.", "Konflikt bei {{dienst:FAKE}}.", "Konflikt bei 10{{dienst:F}}0.", "Konflikt in {{einheit:e1}}.", "Konflikt für {{person:ma}}."]) {
       const r17Pl = await anfrage(regelMod.default, PFAD_F17, { token: T.lt, rumpf: {}, dispatcher: baueDispatcher(async () => fertigErgebnis(pl)) });
       expect(r17Pl.status, `F17 ${pl}`).toBe(200);
       expect(r17Pl.json.zusammenfassung, `F17 ${pl}`).toBeUndefined();
     }
-    for (const pl16 of ["Regel für {{dienst:FAKE}}.", "Regel für 10{{dienst:d-f}}0.", "Regel für {{einheit:e1}}.", "Regel für {{person:ma}}."]) {
+    for (const pl16 of ["Regel für {{dienst:FAKE}}.", "Regel für 10{{dienst:F}}0.", "Regel für {{einheit:e1}}.", "Regel für {{person:ma}}."]) {
       const r16Pl = await anfrage(regelMod.default, PFAD_F16, { token: T.lt, rumpf: { satz: "Höchstens 3 Nachtdienste in Folge" }, dispatcher: baueDispatcher(async () => fertigErgebnis(pl16)) });
       expect(r16Pl.status, `F16 ${pl16}`).toBe(200);
       expect(r16Pl.json.zusammenfassung, `F16 ${pl16}`).toBeUndefined();
+    }
+
+    // PR #940 Fix 2 (54-F8 HTTP): Dienstart-Zeiten, 480 min Dauer & gültiger {{dienst:F}} passieren; 11:15, 540 min, FAKE/angrenzend/Person abgelehnt
+    const f8OkText = "Für {{dienst:F}} gilt: dienstart.beginn betraegt 22:00, 14:00, 06:00. dienstart.dauer betraegt 480 min. dienstart.ende betraegt 06:00, 22:00, 14:00.";
+    const r8Ok = await anfrage(f8Mod.default, PFAD_F8, { token: T.lt, rumpf: { stichtag: STICHTAG }, dispatcher: baueDispatcher(async () => fertigErgebnis(f8OkText)) });
+    expect(r8Ok.status).toBe(200);
+    expect(r8Ok.json.erklaerung).toMatchObject({ verfuegbar: true, quelle: "gemini", text: f8OkText });
+    for (const badF8 of [
+      "dienstart.beginn betraegt 11:15.",
+      "dienstart.dauer betraegt 540 min.",
+      "Für {{dienst:FAKE}} gilt: dienstart.dauer betraegt 480 min.",
+      "Für 10{{dienst:F}}0 gilt: dienstart.dauer betraegt 480 min.",
+      "Für {{person:ma}} gilt: dienstart.dauer betraegt 480 min.",
+    ]) {
+      const r8Bad = await anfrage(f8Mod.default, PFAD_F8, { token: T.lt, rumpf: { stichtag: STICHTAG }, dispatcher: baueDispatcher(async () => fertigErgebnis(badF8)) });
+      expect(r8Bad.status, `F8 ${badF8}`).toBe(200);
+      expect(r8Bad.json.erklaerung, `F8 ${badF8}`).toBeUndefined();
     }
   });
 });
