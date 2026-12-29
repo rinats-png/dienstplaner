@@ -47,7 +47,14 @@ export const NICHT_WIEDERHOLBARE_ARTEN = Object.freeze(
 );
 
 export const NICHT_WIEDERHOLBARE_CODES = Object.freeze(
-  new Set(["ZAHLUNG_TIMEOUT", "ZAHLUNGS_TIMEOUT", "ZAHLUNG_UNKLAR", "LASTSCHRIFT_TIMEOUT"]),
+  new Set([
+    "ZAHLUNG_TIMEOUT",
+    "ZAHLUNGS_TIMEOUT",
+    "ZAHLUNG_UNKLAR",
+    "LASTSCHRIFT_TIMEOUT",
+    "VERSAND_UNSICHER",
+    "VERSAND_UNSICHER_GESPERRT",
+  ]),
 );
 
 export const istNichtWiederholbarerCode = (code) => (
