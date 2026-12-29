@@ -140,6 +140,9 @@ const ABRECHNUNG_KUNDEN_KEY = "abrechnung:kunden:zustand";
 const ABRECHNUNG_VERTRAEGE_KEY = "abrechnung:vertraege:zustand";
 const ABRECHNUNG_ANGEBOTE_KEY = "abrechnung:angebote:zustand";
 const ABRECHNUNG_IMPORT_VORSCHAU_KEY = "abrechnung:excel-vorschauen";
+const ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY = "abrechnung:excel-vorschauen:index";
+const ABRECHNUNG_IMPORT_VORSCHAU_EINZEL_PRAEFIX = "abr:vorschau:";
+const IMPORT_VORSCHAU_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
 const EMAIL_EINFACH_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -1663,6 +1666,18 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
   return { ok: true, kunden };
 }
 
+function importVorschauEinzelKey(id) {
+  return `${ABRECHNUNG_IMPORT_VORSCHAU_EINZEL_PRAEFIX}${id}`;
+}
+
+function importVorschauIdGueltig(id) {
+  return typeof id === "string" && IMPORT_VORSCHAU_ID_RE.test(id) && !VERBOTENE_SCHLUESSEL.has(id);
+}
+
+function importVorschauByteGroesse(eintrag) {
+  return Buffer.byteLength(JSON.stringify(eintrag), "utf8");
+}
+
 function importVorschauIstAbgelaufen(eintrag, jetztMs) {
   if (!istObjekt(eintrag) || typeof eintrag.erstelltAm !== "string") return true;
   const erstelltMs = Date.parse(eintrag.erstelltAm);
@@ -1670,48 +1685,140 @@ function importVorschauIstAbgelaufen(eintrag, jetztMs) {
   return (jetztMs - erstelltMs) > IMPORT_VORSCHAU_TTL_MS;
 }
 
-function importVorschauenBereinigen(rohMap, jetztIso, { extra = null, behaltenId = null } = {}) {
+function importVorschauIndexValidieren(roh) {
+  if (roh === null || roh === undefined) return { ok: true, eintraege: [], existierte: false };
+  if (!istObjekt(roh) || !Array.isArray(roh.eintraege)) {
+    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauindex ist beschädigt (fail-closed)." };
+  }
+  const eintraege = [];
+  const gesehen = new Set();
+  for (const e of roh.eintraege) {
+    if (!istObjekt(e) || !importVorschauIdGueltig(e.id) || typeof e.erstelltAm !== "string" || gesehen.has(e.id)) continue;
+    gesehen.add(e.id);
+    const bytes = Number.isSafeInteger(e.bytes) && e.bytes >= 0 ? e.bytes : 0;
+    eintraege.push({ id: e.id, erstelltAm: e.erstelltAm, bytes });
+  }
+  return { ok: true, eintraege, existierte: true };
+}
+
+async function importVorschauSpeicherLaden(store) {
+  const indexRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY, { type: "json" });
+  const indexErg = importVorschauIndexValidieren(indexRoh);
+  if (!indexErg.ok) return indexErg;
+  const legacyRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
+  if (legacyRoh !== null && legacyRoh !== undefined && !istObjekt(legacyRoh)) {
+    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
+  }
+  return {
+    ok: true,
+    indexRoh,
+    indexExistierte: indexErg.existierte,
+    indexEintraege: indexErg.eintraege,
+    legacyRoh,
+    legacyExistierte: legacyRoh !== null && legacyRoh !== undefined,
+    legacyMap: istObjekt(legacyRoh) ? legacyRoh : {},
+  };
+}
+
+async function importVorschauEintragLesen(store, vorschauId) {
+  const speicher = await importVorschauSpeicherLaden(store);
+  if (!speicher.ok) return speicher;
+  if (!importVorschauIdGueltig(vorschauId)) {
+    return { ok: true, eintrag: null, einzelExistierte: false, speicher };
+  }
+  const einzelRoh = await store.get(importVorschauEinzelKey(vorschauId), { type: "json" });
+  if (einzelRoh !== null && einzelRoh !== undefined && !istObjekt(einzelRoh)) {
+    return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
+  }
+  if (istObjekt(einzelRoh)) {
+    return { ok: true, eintrag: einzelRoh, einzelExistierte: true, speicher };
+  }
+  const altEintrag = hasOwn(speicher.legacyMap, vorschauId) ? speicher.legacyMap[vorschauId] : null;
+  return {
+    ok: true,
+    eintrag: istObjekt(altEintrag) ? altEintrag : null,
+    einzelExistierte: false,
+    speicher,
+  };
+}
+
+function importVorschauIndexPlanen(speicher, jetztIso, { extraId, extraEintrag, behaltenId = null }) {
+  const extraBytes = importVorschauByteGroesse(extraEintrag);
+  if (extraBytes > IMPORT_VORSCHAU_MAX_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      code: "ZU_GROSS",
+      fehler: "Import-Vorschau überschreitet das zulässige Speicherbudget.",
+    };
+  }
   const jetztMs = Number.isFinite(Date.parse(jetztIso)) ? Date.parse(jetztIso) : 0;
   const paare = [];
-  if (istObjekt(rohMap)) {
-    for (const [k, v] of Object.entries(rohMap)) {
-      if (VERBOTENE_SCHLUESSEL.has(k)) continue;
-      if (extra && k === extra[0]) continue;
-      if (k !== behaltenId && importVorschauIstAbgelaufen(v, jetztMs)) continue;
-      if (!istObjekt(v)) continue;
-      const ts = typeof v.erstelltAm === "string" && Number.isFinite(Date.parse(v.erstelltAm))
-        ? Date.parse(v.erstelltAm)
-        : 0;
-      paare.push([k, v, ts]);
+  const gesehen = new Set([extraId]);
+  const zuLoeschen = new Set();
+  const migrieren = [];
+
+  for (const e of speicher.indexEintraege) {
+    if (e.id === extraId) continue;
+    if (e.id !== behaltenId && importVorschauIstAbgelaufen(e, jetztMs)) {
+      zuLoeschen.add(e.id);
+      continue;
     }
+    const ts = Number.isFinite(Date.parse(e.erstelltAm)) ? Date.parse(e.erstelltAm) : 0;
+    paare.push({ id: e.id, erstelltAm: e.erstelltAm, bytes: e.bytes, ts, ausIndex: true });
+    gesehen.add(e.id);
   }
-  paare.sort((a, b) => a[2] - b[2]);
-  if (extra) {
-    const extraTs = Number.isFinite(Date.parse(extra[1].erstelltAm)) ? Date.parse(extra[1].erstelltAm) : jetztMs;
-    paare.push([extra[0], extra[1], extraTs]);
+
+  for (const [k, v] of Object.entries(speicher.legacyMap)) {
+    if (!importVorschauIdGueltig(k) || gesehen.has(k)) continue;
+    if (!istObjekt(v)) continue;
+    if (k !== behaltenId && importVorschauIstAbgelaufen(v, jetztMs)) continue;
+    const bytes = importVorschauByteGroesse(v);
+    if (bytes > IMPORT_VORSCHAU_MAX_BYTES) continue;
+    const ts = typeof v.erstelltAm === "string" && Number.isFinite(Date.parse(v.erstelltAm))
+      ? Date.parse(v.erstelltAm)
+      : 0;
+    paare.push({ id: k, erstelltAm: v.erstelltAm, bytes, ts, ausIndex: false, eintrag: v });
+    gesehen.add(k);
   }
-  const objektAusPaaren = (liste) => Object.fromEntries(liste.map(([k, v]) => [k, v]));
-  const verwerfbarerIndex = () => paare.findIndex(([k]) => k !== behaltenId && (!extra || k !== extra[0]));
+
+  paare.sort((a, b) => a.ts - b.ts);
+  const extraTs = typeof extraEintrag.erstelltAm === "string" && Number.isFinite(Date.parse(extraEintrag.erstelltAm))
+    ? Date.parse(extraEintrag.erstelltAm)
+    : jetztMs;
+  paare.push({ id: extraId, erstelltAm: extraEintrag.erstelltAm, bytes: extraBytes, ts: extraTs, ausIndex: false, neu: true });
+
   while (paare.length > MAX_IMPORT_VORSCHAUEN) {
-    const idx = verwerfbarerIndex();
+    const idx = paare.findIndex((x) => x.id !== behaltenId && x.id !== extraId);
     if (idx < 0) break;
-    paare.splice(idx, 1);
+    const [verworfen] = paare.splice(idx, 1);
+    if (verworfen.ausIndex) zuLoeschen.add(verworfen.id);
   }
-  let map = objektAusPaaren(paare);
-  while (Buffer.byteLength(JSON.stringify(map), "utf8") > IMPORT_VORSCHAU_MAX_BYTES) {
-    const idx = verwerfbarerIndex();
-    if (idx < 0) {
-      return {
-        ok: false,
-        status: 413,
-        code: "ZU_GROSS",
-        fehler: "Import-Vorschau überschreitet das zulässige Speicherbudget.",
-      };
+
+  for (const p of paare) {
+    if (!p.neu && !p.ausIndex && p.eintrag) {
+      migrieren.push([p.id, p.eintrag]);
     }
-    paare.splice(idx, 1);
-    map = objektAusPaaren(paare);
   }
-  return { ok: true, map };
+
+  const eintraege = paare.map(({ id, erstelltAm, bytes }) => ({ id, erstelltAm, bytes }));
+  return {
+    ok: true,
+    indexObjekt: { v: 1, eintraege },
+    migrieren,
+    zuLoeschen: [...zuLoeschen],
+    legacyLeeren: speicher.legacyExistierte && Object.keys(speicher.legacyMap).length > 0,
+  };
+}
+
+async function importVorschauenLoeschenNachCommit(store, ids) {
+  if (typeof store.delete !== "function" || !Array.isArray(ids) || ids.length === 0) return;
+  for (const id of ids) {
+    if (!importVorschauIdGueltig(id)) continue;
+    try {
+      await store.delete(importVorschauEinzelKey(id));
+    } catch { /* Best-effort nach erfolgreichem Index-Commit */ }
+  }
 }
 
 async function rechnungInZustandProjizieren(store, r, modus = "test") {
@@ -3482,15 +3589,27 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       };
     }
     const vorschauId = neueId("vor");
-    const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
-    if (altRoh !== null && altRoh !== undefined && !istObjekt(altRoh)) {
-      return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
-    }
-    const bereinigt = importVorschauenBereinigen(altRoh, jetztIso, {
-      extra: [vorschauId, { vorschau, erstelltAm: jetztIso }],
+    const neuerEintrag = { vorschau, erstelltAm: jetztIso };
+    const speicherErg = await unterRaumsperre("@abrechnung-excel-import", async () => {
+      const speicher = await importVorschauSpeicherLaden(store);
+      if (!speicher.ok) return speicher;
+      const plan = importVorschauIndexPlanen(speicher, jetztIso, {
+        extraId: vorschauId,
+        extraEintrag: neuerEintrag,
+      });
+      if (!plan.ok) return plan;
+      for (const [altId, altEintrag] of plan.migrieren) {
+        await store.setJSON(importVorschauEinzelKey(altId), altEintrag);
+      }
+      await store.setJSON(importVorschauEinzelKey(vorschauId), neuerEintrag);
+      await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY, plan.indexObjekt);
+      if (plan.legacyLeeren) {
+        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, {});
+      }
+      await importVorschauenLoeschenNachCommit(store, plan.zuLoeschen);
+      return { ok: true };
     });
-    if (!bereinigt.ok) return bereinigt;
-    await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, bereinigt.map);
+    if (!speicherErg.ok) return speicherErg;
     return { ok: true, daten: { vorschauId, ...vorschau } };
   },
 
@@ -3509,11 +3628,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const bestaetigt = daten.vorschauBestaetigt === true;
 
     if (modus !== "test" || !bestaetigt) {
-      const altRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
-      if (altRoh !== null && altRoh !== undefined && !istObjekt(altRoh)) {
-        return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
-      }
-      const eintrag = istObjekt(altRoh) && hasOwn(altRoh, vorschauId) ? altRoh[vorschauId] : null;
+      const gelesen = await importVorschauEintragLesen(store, vorschauId);
+      if (!gelesen.ok) return gelesen;
+      const eintrag = gelesen.eintrag;
       const jetztMs = Number.isFinite(Date.parse(jetztIso)) ? Date.parse(jetztIso) : 0;
       if (!eintrag || !istObjekt(eintrag.vorschau) || importVorschauIstAbgelaufen(eintrag, jetztMs)) {
         return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
@@ -3543,12 +3660,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     );
 
     return unterRaumsperre("@abrechnung-excel-import", async () => {
-      const vorschauenRoh = await store.get(ABRECHNUNG_IMPORT_VORSCHAU_KEY, { type: "json" });
-      if (vorschauenRoh !== null && vorschauenRoh !== undefined && !istObjekt(vorschauenRoh)) {
-        return { ok: false, status: 503, code: "STORE_BESCHAEDIGT", fehler: "Vorschauspeicher ist beschädigt (fail-closed)." };
-      }
-      const vorschauenAlt = istObjekt(vorschauenRoh) ? { ...vorschauenRoh } : {};
-      const eintrag = hasOwn(vorschauenAlt, vorschauId) ? vorschauenAlt[vorschauId] : null;
+      const gelesen = await importVorschauEintragLesen(store, vorschauId);
+      if (!gelesen.ok) return gelesen;
+      const { eintrag, einzelExistierte, speicher } = gelesen;
       const jetztMs = Number.isFinite(Date.parse(jetztIso)) ? Date.parse(jetztIso) : 0;
       if (!eintrag || !istObjekt(eintrag.vorschau) || importVorschauIstAbgelaufen(eintrag, jetztMs)) {
         return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Import-Vorschau nicht gefunden." };
@@ -4005,14 +4119,19 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           uebersprungeneVertraege,
         },
       };
-      const bereinigtNeu = importVorschauenBereinigen(vorschauenAlt, jetztWert, {
-        extra: [vorschauId, aktualisierterEintrag],
+      const planNeu = importVorschauIndexPlanen(speicher, jetztWert, {
+        extraId: vorschauId,
+        extraEintrag: aktualisierterEintrag,
         behaltenId: vorschauId,
       });
-      if (!bereinigtNeu.ok) return bereinigtNeu;
+      if (!planNeu.ok) return planNeu;
 
       let kundenCommitOk = false;
       let vertraegeCommitOk = false;
+      let einzelCommitOk = false;
+      let indexCommitOk = false;
+      let legacyCommitOk = false;
+      const migrierteKeys = [];
       try {
         if (kundenGeschrieben) {
           await store.setJSON(ABRECHNUNG_KUNDEN_KEY, kundenGesamt);
@@ -4022,9 +4141,49 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, vertraegeGesamt);
           vertraegeCommitOk = true;
         }
-        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, bereinigtNeu.map);
+        for (const [altId, altEintrag] of planNeu.migrieren) {
+          const altKey = importVorschauEinzelKey(altId);
+          await store.setJSON(altKey, altEintrag);
+          migrierteKeys.push(altKey);
+        }
+        await store.setJSON(importVorschauEinzelKey(vorschauId), aktualisierterEintrag);
+        einzelCommitOk = true;
+        await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY, planNeu.indexObjekt);
+        indexCommitOk = true;
+        if (planNeu.legacyLeeren) {
+          await store.setJSON(ABRECHNUNG_IMPORT_VORSCHAU_KEY, {});
+          legacyCommitOk = true;
+        }
       } catch {
         let rollbackOk = true;
+        if (legacyCommitOk) {
+          try {
+            await snapshotZuruecksetzen(store, ABRECHNUNG_IMPORT_VORSCHAU_KEY, speicher.legacyExistierte, speicher.legacyRoh);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        if (indexCommitOk) {
+          try {
+            await snapshotZuruecksetzen(store, ABRECHNUNG_IMPORT_VORSCHAU_INDEX_KEY, speicher.indexExistierte, speicher.indexRoh);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        if (einzelCommitOk) {
+          try {
+            await snapshotZuruecksetzen(store, importVorschauEinzelKey(vorschauId), einzelExistierte, eintrag);
+          } catch {
+            rollbackOk = false;
+          }
+        }
+        for (const altKey of migrierteKeys) {
+          try {
+            await snapshotZuruecksetzen(store, altKey, false, null);
+          } catch {
+            rollbackOk = false;
+          }
+        }
         if (vertraegeCommitOk) {
           try {
             await snapshotZuruecksetzen(store, ABRECHNUNG_VERTRAEGE_KEY, vertraegeExistierte, vertraegeAlt);
@@ -4048,6 +4207,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
             : "Import und automatisches Zurücksetzen sind fehlgeschlagen (manuelle Prüfung erforderlich).",
         };
       }
+      await importVorschauenLoeschenNachCommit(store, planNeu.zuLoeschen);
 
       return {
         ok: true,
