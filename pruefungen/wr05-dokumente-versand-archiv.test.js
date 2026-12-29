@@ -459,7 +459,7 @@ describe("W-R11: Automatisierter Rechnungsversand (fail-closed, Idempotenz, Retr
     const empfangen = [];
 
     // 1. Fall: Retry-Zähler bis VERSUCHE_ERSCHOEPFT (3 Versuche max)
-    const failing = async (msg) => { empfangen.push(msg); return { ok: false, klasse: "temporaer" }; };
+    const failing = async (an, betreff, text, opt) => { empfangen.push({ an, betreff, text, ...(opt || {}) }); return { ok: false, klasse: "temporaer" }; };
     for (let i = 1; i <= RECHNUNG_VERSAND_MAX_VERSUCHE; i += 1) {
       const r = await rechnungVersenden(store, {
         mandantId: "mandant-nord",
@@ -486,7 +486,7 @@ describe("W-R11: Automatisierter Rechnungsversand (fail-closed, Idempotenz, Retr
 
     // 2. Fall: Erfolg beim 1. Versuch inkl. PDF+XML-Anhang, danach Doppelversand gesperrt
     const okMails = [];
-    const sendOk = async (msg) => { okMails.push(msg); return { ok: true, id: "mock-1" }; };
+    const sendOk = async (an, betreff, text, opt) => { okMails.push({ an, betreff, text, ...(opt || {}) }); return { ok: true, id: "mock-1" }; };
     const rOk = await rechnungVersenden(store, {
       mandantId: "mandant-nord",
       empfaenger: "buchhaltung@kunde.example",
