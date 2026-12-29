@@ -29,6 +29,7 @@ import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 
 import { ocrGesundHttpPruefen } from "../server/lib/intelligence/lokal-dokument/sidecar.mjs";
 import {
@@ -36,6 +37,16 @@ import {
   SIDECAR_KONFIG_ENV,
   SIDECAR_CODES,
   SIDECAR_RUECKFALL_HINWEIS,
+  ZELLEN_STATUS,
+  parsePdfBboxLayout,
+  extrahierePdfSeitenInfo,
+  dedupliziereRegionen,
+  analysiereBildFarbhinweise,
+  erzeugeLokaleOcrEngine,
+  erkenneTabellenStruktur,
+  zuordnenDienstplanEntwurf,
+  pruefeAltplanPlausibilitaet,
+  verarbeiteAltplanDokumentLokal,
 } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
 import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
 
@@ -580,5 +591,218 @@ describe("W28-ALTPLAN-OCR: GET /api/altplan-upload/status (HTTP-OCR & dynamische
         hinweis: null,
       },
     });
+  });
+});
+
+function baueRgbPngMitFarbe(breite, hoehe, rgb) {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const chunk = (typ, daten) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(daten.length, 0);
+    return Buffer.concat([len, Buffer.from(typ, "latin1"), daten, Buffer.alloc(4)]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(breite, 0);
+  ihdr.writeUInt32BE(hoehe, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const raw = Buffer.alloc(hoehe * (1 + breite * 3));
+  for (let y = 0; y < hoehe; y += 1) {
+    const rowStart = y * (1 + breite * 3);
+    raw[rowStart] = 0; // filter None
+    for (let x = 0; x < breite; x += 1) {
+      const px = rowStart + 1 + x * 3;
+      raw[px] = rgb[0];
+      raw[px + 1] = rgb[1];
+      raw[px + 2] = rgb[2];
+    }
+  }
+  return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+describe("ALT-03: Misch-PDFs, Farbhinweise, PSM-Retry, Randabschnitt & Quellreferenzen", () => {
+  const TSV_KOPF = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
+  const MANDANT = {
+    personen: [
+      { id: "p1", vorname: "Anna", nachname: "Beispiel" },
+      { id: "p2", vorname: "Berta", nachname: "Muster" },
+    ],
+    dienstarten: [
+      { id: "F", kurz: "F", name: "Früh" },
+      { id: "S", kurz: "S", name: "Spät" },
+    ],
+  };
+
+  it("parst bbox-layout XML (XXE fail-closed), erkennt Misch-PDF und dedupliziert überlappende Regionen", async () => {
+    expect(parsePdfBboxLayout('<!DOCTYPE x [<!ENTITY a "b">]><page width="595" height="842"></page>').ok).toBe(false);
+
+    const xml = [
+      '<page width="595" height="842">',
+      '  <word xMin="10" yMin="20" xMax="60" yMax="34">Name</word>',
+      '  <word xMin="120" yMin="20" xMax="200" yMax="34">2027-01-01</word>',
+      '  <word xMin="10" yMin="50" xMax="60" yMax="64">Anna</word>',
+      '  <word xMin="120" yMin="50" xMax="140" yMax="64">F</word>',
+      "</page>",
+      '<page width="595" height="842"></page>',
+    ].join("\n");
+    const parsed = parsePdfBboxLayout(xml);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.textloseSeiten).toEqual([2]);
+    expect(parsed.seiten[0].woerter[0].bbox).toEqual([10, 20, 50, 14]);
+
+    const gemischtPdf = Buffer.from("%PDF-1.4\n1 0 obj<</Subtype /Image /Filter /DCTDecode>>endobj\nBT (Anna) Tj ET\n%%EOF", "latin1");
+    expect(extrahierePdfSeitenInfo(gemischtPdf)).toMatchObject({ hatBildobjekte: true, istGemischtesPdf: true });
+
+    const dedup = dedupliziereRegionen(
+      [{ seite: 1, text: "Anna", bbox: [10, 50, 50, 14], quelle: "pdftotext_bbox" }],
+      [
+        { seite: 1, text: "Anna", bbox: [11, 51, 48, 13], conf: 88 },
+        { seite: 1, text: "Berta", bbox: [10, 90, 50, 14], conf: 90 },
+      ],
+    );
+    expect(dedup.duplikateEntfernt).toBe(1);
+    expect(dedup.ocrBehaltenAnzahl).toBe(1);
+    expect(dedup.woerter.map((w) => w.text)).toEqual(["Anna", "Berta"]);
+
+    const pngSeite = baueRgbPngMitFarbe(595, 842, [255, 255, 255]);
+    const ocrAufrufe = [];
+    const engine = erzeugeLokaleOcrEngine({
+      regionenModus: true,
+      bildSeiten: [1],
+      ausfuehren: async (bin, args) => {
+        if (bin === "pdftotext") return { code: 0, stdout: xml };
+        if (bin === "pdftoppm") {
+          ocrAufrufe.push(`ppm:${args.join(" ")}`);
+          return { code: 0, stdout: pngSeite };
+        }
+        ocrAufrufe.push(`tess:${args.join(" ")}`);
+        return {
+          code: 0,
+          stdout: [
+            TSV_KOPF,
+            "5\t1\t1\t1\t1\t1\t10\t50\t50\t14\t90\tAnna",
+            "5\t1\t1\t1\t1\t2\t120\t50\t20\t14\t90\tF",
+            "5\t1\t1\t1\t2\t1\t10\t90\t50\t14\t91\tBerta",
+            "5\t1\t1\t1\t2\t2\t120\t90\t20\t14\t92\tS",
+          ].join("\n"),
+        };
+      },
+    });
+    const erg = await engine({ mime: "application/pdf", bytes: gemischtPdf });
+    expect(erg.quelle).toBe("gemischt_pdf");
+    expect(erg.deduplizierteRegionen).toBe(2);
+    expect(ocrAufrufe.filter((x) => x.startsWith("ppm:"))).toHaveLength(2);
+  });
+
+  it("erfasst RGB-Farbhinweise vor Graustufen und führt PSM-Retry bei schwacher Erkennung aus", async () => {
+    const rotesPng = baueRgbPngMitFarbe(8, 8, [220, 40, 40]);
+    const farben = analysiereBildFarbhinweise(rotesPng);
+    expect(farben).toMatchObject({ verfuegbar: true, methode: "png_rgb_scanline", vorGraustufenErforderlich: true });
+    expect(farben.dominierendeFarben).toContain("rot");
+    expect(analysiereBildFarbhinweise(Buffer.from([0xff, 0xd8, 0xff, 0xe0])).methode).toBe("kopf_nur");
+
+    const psmVersuche = [];
+    const engine = erzeugeLokaleOcrEngine({
+      ausfuehren: async (_bin, args) => {
+        const psm = args[args.indexOf("--psm") + 1];
+        psmVersuche.push(psm);
+        if (psm === "6") {
+          return { code: 0, stdout: `${TSV_KOPF}\n5\t1\t1\t1\t1\t1\t10\t10\t30\t12\t40\t???\n` };
+        }
+        return {
+          code: 0,
+          stdout: [
+            TSV_KOPF,
+            "5\t1\t1\t1\t1\t1\t10\t10\t40\t12\t94\tName",
+            "5\t1\t1\t1\t1\t2\t120\t10\t60\t12\t94\t2027-01-01",
+          ].join("\n"),
+        };
+      },
+    });
+    const erg = await engine({ mime: "image/png", bytes: rotesPng });
+    expect(psmVersuche).toEqual(["6", "4"]);
+    expect(erg.psmVerwendet).toBe("4");
+    expect(erg.retryAusgefuehrt).toBe(true);
+    expect(erg.farbhinweise.dominierendeFarben).toContain("rot");
+  });
+
+  it("markiert abgeschnittene OCR-Ränder & unlesbare Randzellen explizit (ALT-08) und trennt Zellstatus", () => {
+    const gekapptTsv = [
+      TSV_KOPF,
+      "5\t1\t1\t1\t1\t1\t10\t10\t40\t12\t95\tName",
+      "5\t1\t1\t1\t1\t2\t120\t10\t60\t12\t95\t2027-01-01",
+      "5\t1\t1\t1\t1\t3\t220\t10\t60\t12\t95\t2027-01-02",
+      "5\t1\t1\t1\t2\t1\t10\t40\t40\t12\t95\tAnna",
+      "5\t1\t1\t1\t2\t2\t120\t40\t20\t12\t95\tF",
+      "5\t1\t1\t1\t2\t3\t220\t40\t20\t12\t42\tS…",
+      "5\t1\t1\t1\t3\t1\t10\t70\t40\t12\t95\tBerta",
+      "5\t1\t1\t1\t3\t2\t120\t70\t20\t12\t95\tS",
+    ].join("\n");
+    const tab = erkenneTabellenStruktur({ format: "tsv", inhalt: gekapptTsv });
+    expect(tab.bildQualitaet.randAbschnittVerdacht).toBe(true);
+    expect(tab.bildQualitaet.fehlendeBereiche.length).toBeGreaterThanOrEqual(2);
+    expect(tab.bildQualitaet.fehlendeBereicheHinweis).toContain("nicht ergänzt");
+    expect(tab.kopfMeta[0].bbox).toEqual([10, 10, 40, 12]);
+
+    const entwurf = zuordnenDienstplanEntwurf(tab, {
+      personen: [
+        { id: "p1", vorname: "Anna", nachname: "" },
+        { id: "p2", vorname: "Berta", nachname: "" },
+      ],
+      dienstarten: MANDANT.dienstarten,
+    }, { monat: "2027-01" });
+    expect(entwurf.zellenStatusZaehler.nicht_lesbar).toBe(1);
+    expect(entwurf.zellenStatusZaehler.nicht_sichtbar).toBe(1);
+    const plaus = pruefeAltplanPlausibilitaet(entwurf, {
+      personen: [{ id: "p1" }, { id: "p2" }],
+      dienstarten: MANDANT.dienstarten,
+    });
+    expect(plaus.warnungen).toEqual(expect.arrayContaining([
+      expect.stringContaining("NICHT_SICHTBARE_ZELLEN"),
+      expect.stringContaining("NICHT_LESBARE_ZELLEN"),
+    ]));
+
+    // Vollständige Statustrennung im gemeinsamen Quellreferenz-Modell
+    const statusTsv = [
+      TSV_KOPF,
+      "5\t1\t1\t1\t1\t1\t10\t10\t40\t12\t95\tName",
+      "5\t1\t1\t1\t1\t2\t100\t10\t60\t12\t95\t2027-01-01",
+      "5\t1\t1\t1\t1\t3\t190\t10\t60\t12\t95\t2027-01-02",
+      "5\t1\t1\t1\t1\t4\t280\t10\t60\t12\t95\t2027-01-03",
+      "5\t1\t1\t1\t1\t5\t370\t10\t60\t12\t95\t2027-01-04",
+      "5\t1\t1\t1\t1\t6\t460\t10\t60\t12\t95\t2027-01-05",
+      "5\t1\t1\t1\t2\t1\t10\t40\t40\t12\t95\tAnna",
+      "5\t1\t1\t1\t2\t2\t100\t40\t20\t12\t95\tF",
+      "5\t1\t1\t1\t2\t3\t190\t40\t20\t12\t95\t-",
+      "5\t1\t1\t1\t2\t4\t280\t40\t35\t12\t95\tUrlaub",
+      "5\t1\t1\t1\t2\t6\t460\t40\t20\t12\t20\t???",
+    ].join("\n");
+    const verarb = verarbeiteAltplanDokumentLokal({
+      mime: "image/png",
+      bytes: baueRgbPngMitFarbe(4, 4, [20, 120, 220]),
+      mandant: { personen: [{ id: "p1", vorname: "Anna", nachname: "" }], dienstarten: MANDANT.dienstarten },
+      monat: "2027-01",
+      ocrErgebnis: { format: "tsv", inhalt: statusTsv },
+    });
+    expect(verarb.farbhinweise.dominierendeFarben).toContain("blau");
+    expect(verarb.zellenStatusZaehler).toMatchObject({
+      zugeordnet: 1,
+      dienstfrei: 1,
+      abwesenheit: 1,
+      leer: 1,
+      nicht_lesbar: 1,
+    });
+    const refZugeordnet = verarb.quellreferenzen.find((r) => r.zeile === 2 && r.spalte === 2);
+    expect(refZugeordnet).toMatchObject({
+      format: "tsv",
+      seite: 1,
+      zeile: 2,
+      spalte: 2,
+      bbox: [100, 40, 20, 12],
+      erkannteRolle: "schicht_code",
+      zuordnungsgrund: "dienstart_exakt",
+      status: ZELLEN_STATUS.ZUGEORDNET,
+    });
+    expect(JSON.stringify(verarb.quellreferenzen)).not.toContain("Anna");
   });
 });
