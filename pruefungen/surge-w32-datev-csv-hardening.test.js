@@ -277,7 +277,7 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
     expect(parseCsvZellen(exp.daten, ",")).toContain("-5");
   });
 
-  it("ki-loeschkontrolle CSV-Export maskiert synthetische Geheimnismuster als [ENTFERNT] und erhält legitime nachweisRef-Werte", async () => {
+  it("ki-loeschkontrolle weist Geheimnismuster in Eingabe ab, maskiert Bestands-CSV als [ENTFERNT] und erhält legitime Refs", async () => {
     const m = new Map();
     const store = {
       get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : null),
@@ -293,9 +293,38 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
       jetzt: () => tick,
     });
     const synthGoogleKey = "AIza" + "SySyntheticTestOnly0123456789abc";
-    const synthSkKey = "sk-" + "SyntheticTest0123456789";
+    const synthSkProjKey = "sk-" + "proj-SyntheticTest_0123456789";
+    const synthSkAntKey = "sk-" + "ant-SyntheticTest_0123456789";
     const synthPem = "-----BEGIN " + "SYNTHETIC PRIVATE KEY-----";
     const synthBearer = "Bearer " + "syntheticTokenValue12345";
+
+    /* Eingabe-Ablehnung (fail closed): Geheimnismuster landen weder in Store noch JSON-Export/Hash-Kette. */
+    await expect(dienst.erfasseUebermittlung({
+      id: "lk-pr970-bad1",
+      anbieter: "extern-a",
+      modell: "modell-1",
+      betriebHash: "b".repeat(64),
+      raumRef: "raum-pr970",
+      vorgangsRef: synthGoogleKey,
+      enthaeltKlarnamen: true,
+      uebermitteltAm: tick,
+      fristTage: 7,
+      rolle: "system",
+    })).rejects.toMatchObject({ code: "KI_LK_EINGABE" });
+
+    await expect(dienst.erfasseUebermittlung({
+      id: "lk-pr970-bad2",
+      anbieter: "extern-a",
+      modell: "modell-1",
+      betriebHash: "b".repeat(64),
+      raumRef: "raum-pr970",
+      vorgangsRef: "vg-pr970-bad2",
+      nachweisRef: synthSkProjKey,
+      enthaeltKlarnamen: true,
+      uebermitteltAm: tick,
+      fristTage: 7,
+      rolle: "system",
+    })).rejects.toMatchObject({ code: "KI_LK_EINGABE" });
 
     const v1 = await dienst.erfasseUebermittlung({
       id: "lk-pr970-0001",
@@ -310,11 +339,37 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
       rolle: "system",
     });
     tick += 1000;
-    await dienst.nachweisPruefen({
+    await expect(dienst.nachweisPruefen({
       vorgangId: v1.id,
       erwarteteNr: v1.nr,
       ergebnis: "geprueft_ok",
       nachweisRef: synthGoogleKey,
+      notizCode: "nachweis_geprueft_ok",
+      rolle: "betreiber",
+    })).rejects.toMatchObject({ code: "KI_LK_EINGABE" });
+    await expect(dienst.nachweisPruefen({
+      vorgangId: v1.id,
+      erwarteteNr: v1.nr,
+      ergebnis: "geprueft_ok",
+      nachweisRef: synthSkProjKey,
+      notizCode: "nachweis_geprueft_ok",
+      rolle: "betreiber",
+    })).rejects.toMatchObject({ code: "KI_LK_EINGABE" });
+    await expect(dienst.wiederfreigabe({
+      raumRef: "raum-pr970",
+      betriebHash: "b".repeat(64),
+      erwarteteNr: 0,
+      nachweisRef: synthSkAntKey,
+      bestaetigt: true,
+      rolle: "betreiber",
+    })).rejects.toMatchObject({ code: "KI_LK_EINGABE" });
+
+    /* Legitime Referenzen bleiben vollständig erlaubt; Hash-Kette bleibt intakt. */
+    await dienst.nachweisPruefen({
+      vorgangId: v1.id,
+      erwarteteNr: v1.nr,
+      ergebnis: "geprueft_ok",
+      nachweisRef: "ticket-2026-1234",
       notizCode: "nachweis_geprueft_ok",
       rolle: "betreiber",
     });
@@ -336,46 +391,34 @@ describe("1. CSV-Formelschutz konsistent über alle Exportpfade", () => {
       vorgangId: v2.id,
       erwarteteNr: v2.nr,
       ergebnis: "geprueft_ok",
-      nachweisRef: "ticket-2026-1234",
-      notizCode: "nachweis_geprueft_ok",
-      rolle: "betreiber",
-    });
-    tick += 1000;
-    const v3 = await dienst.erfasseUebermittlung({
-      id: "lk-pr970-0003",
-      anbieter: "extern-a",
-      modell: "modell-1",
-      betriebHash: "b".repeat(64),
-      raumRef: "raum-pr970",
-      vorgangsRef: "vg-pr970-3",
-      enthaeltKlarnamen: true,
-      uebermitteltAm: tick,
-      fristTage: 7,
-      rolle: "system",
-    });
-    tick += 1000;
-    await dienst.nachweisPruefen({
-      vorgangId: v3.id,
-      erwarteteNr: v3.nr,
-      ergebnis: "geprueft_ok",
       nachweisRef: "-2345-ref",
       notizCode: "nachweis_geprueft_ok",
       rolle: "betreiber",
     });
 
-    /* Zusätzliche gespeicherte Geheimnismuster direkt in Protokolleintrag (sk-, PEM, Bearer). */
+    const jsonExp = await dienst.exportiereProtokoll({ format: "json" });
+    expect(jsonExp.ketteOk).toBe(true);
+    expect(jsonExp.daten).not.toContain(synthGoogleKey);
+    expect(jsonExp.daten).not.toContain(synthSkProjKey);
+    expect(jsonExp.daten).not.toContain(synthSkAntKey);
+    expect(jsonExp.daten).toContain("ticket-2026-1234");
+    const ueb = await dienst.uebersicht();
+    expect(JSON.stringify(ueb)).not.toContain(synthGoogleKey);
+    expect(JSON.stringify(ueb)).not.toContain(synthSkProjKey);
+
+    /* Defense-in-Depth im CSV-Export für vorbestehende/manipulierte Store-Einträge (alle 4 Muster). */
     const logKeys = [...m.keys()].filter((k) => k.startsWith(LOESCH_PRAEFIX_LOG)).sort();
-    const k0 = logKeys[0];
-    m.set(k0, {
-      ...m.get(k0),
-      nachweisRef: synthSkKey,
+    m.set(logKeys[0], {
+      ...m.get(logKeys[0]),
+      vorgangId: synthGoogleKey,
+      nachweisRef: synthSkProjKey,
       notizCode: synthPem,
       rolle: synthBearer,
     });
 
     const exp = await dienst.exportiereProtokoll({ format: "csv" });
     expect(exp.daten).not.toContain(synthGoogleKey);
-    expect(exp.daten).not.toContain(synthSkKey);
+    expect(exp.daten).not.toContain(synthSkProjKey);
     expect(exp.daten).not.toContain(synthPem);
     expect(exp.daten).not.toContain(synthBearer);
     const zellen = parseCsvZellen(exp.daten, ",");

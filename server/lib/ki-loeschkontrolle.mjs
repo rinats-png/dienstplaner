@@ -133,7 +133,7 @@ const SCOPE_HASH_RE = /^[0-9a-f]{64}$/;
 const ROLLE_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
 const NULL_HASH = "0".repeat(64);
-const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{12,})/;
+const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{12,})/;
 
 const LOG_EXPORT_FELDER = Object.freeze([
   "version",
@@ -317,6 +317,9 @@ function zeichenToken(wert, re, feld, { optional = false } = {}) {
   }
   if (typeof wert !== "string" || !re.test(wert)) {
     throw new LoeschkontrolleFehler("KI_LK_EINGABE", `Feld „${feld}“ hat ein unzulässiges Format.`);
+  }
+  if (GEHEIM_TEXT_RE.test(wert)) {
+    throw new LoeschkontrolleFehler("KI_LK_EINGABE", `Feld „${feld}“ darf kein Geheimnismuster enthalten.`);
   }
   return wert;
 }
