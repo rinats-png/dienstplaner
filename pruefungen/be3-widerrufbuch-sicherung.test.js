@@ -1234,4 +1234,28 @@ describe("BE-3: reine Bausteine (feste Uhr)", () => {
     expect(M.ws.fehlendeEintraege(buch(3), buch(3), "konten")).toBe(0);
     expect(M.ws.fehlendeEintraege(buch(4), buch(3), "konten")).toBe(0);
   });
+
+  it("snapshots_zaehlen weist defektes/unerwartetes JSON fail-closed mit CODE_RESTIC (4) ab", async () => {
+    const sh = path.join(WURZEL, "deploy", "sicherung", "widerrufbuch-sicherung.sh");
+    const text = await readFile(sh, "utf8");
+    const m = text.match(/snapshots_zaehlen\(\) \{[\s\S]*?\n\}/);
+    expect(m, "snapshots_zaehlen vorhanden").toBeTruthy();
+    const run = (jsonAusgabe) => spawnSync("bash", ["-c", `
+      set -euo pipefail
+      CODE_RESTIC=4
+      WB_TAG=widerrufbuch
+      log() { echo "$*" >&2; }
+      restic_wb() { printf '%s' "$STUB_JSON"; }
+      ${m[0]}
+      snapshots_zaehlen
+    `], { env: { ...process.env, STUB_JSON: jsonAusgabe }, encoding: "utf8" });
+
+    expect(run('[{"id":"a","short_id":"a"},{"id":"b","short_id":"b"}]').stdout.trim()).toBe("2");
+    expect(run("[]").stdout.trim()).toBe("0");
+    expect(run("null").stdout.trim()).toBe("0");
+    for (const bad of ["", "{", '{"short_id":"fake"}', "[123]", '{"snapshots":[]}']) {
+      const r = run(bad);
+      expect(r.status, `bad=${JSON.stringify(bad)}`).toBe(4);
+    }
+  });
 });

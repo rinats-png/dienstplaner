@@ -358,9 +358,12 @@ repo_kennung() {
 
 # Statusdatei atomar schreiben (Inhalt kommt als Argument, ist kein Geheimnis).
 status_ablegen() {
-  local datei="$1" inhalt="$2"
-  printf '%s\n' "$inhalt" >"$datei.neu"
-  mv -f "$datei.neu" "$datei"
+  local datei="$1" inhalt="$2" tmp
+  tmp="$(mktemp "$(dirname "$datei")/.status.XXXXXX")" || return 1
+  if ! printf '%s\n' "$inhalt" >"$tmp" || ! chmod 600 "$tmp" || ! mv -f -- "$tmp" "$datei"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
 }
 
 # Ausgabe zusätzlich ins Log. Beim Beenden wird tee abgewartet, damit die

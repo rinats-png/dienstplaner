@@ -1324,4 +1324,17 @@ describe("R4: „begrenzt“ im Lagebericht bildet die Reservezone ab und der Le
     expect(voll.text).not.toMatch(/fast erreicht/);
     expect(A.lageberichtPruefen(bericht({ kanaele: { mail: { begrenzt: true, erschoepft: "ja" } } })).bericht.kanaele.mail.erschoepft).toBe(false);
   });
+
+  it("schreibeAtomar schreibt mit Modus 0600, räumt temporäre Dateien auf und nutzt exklusive Tempnamen", async () => {
+    const ziel = path.join(dir, "z", "atomar.json");
+    await A.schreibeAtomar(ziel, '{"ok":true}\n', 0o600);
+    expect(await readFile(ziel, "utf8")).toBe('{"ok":true}\n');
+    expect((await stat(ziel)).mode & 0o777).toBe(0o600);
+    expect((await readdir(path.join(dir, "z"))).filter((f) => f.includes(".neu-"))).toEqual([]);
+    const fehltDir = path.join(dir, "z", "nicht-da", "x.json");
+    await expect(A.schreibeAtomar(fehltDir, "x\n")).rejects.toThrow();
+    expect((await readdir(path.join(dir, "z"))).filter((f) => f.includes(".neu-"))).toEqual([]);
+    const src = await readFile(path.join(import.meta.dirname, "..", "werkzeug", "sicherung-alarm.mjs"), "utf8");
+    expect(src).toMatch(/open\(tmp,\s*"wx",\s*modus\)/);
+  });
 });

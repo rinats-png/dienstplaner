@@ -259,13 +259,13 @@ fi
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------
 SCHRITT="fertig"
-ERGEBNIS="ok"
 WARNUNG_TEXT=""
 [[ "$LOKAL_STAND" == "fehler-verschluesselung" ]] && WARNUNG_TEXT="lokale kopie NICHT verschluesselt — schluessel pruefen, klartext $SICHERUNG_NAME entfernen"
 [[ "$RUECKWEG_STAND" == "fehler" ]] && WARNUNG_TEXT="${WARNUNG_TEXT:+$WARNUNG_TEXT; }rueckwegkopien nicht aufgeraeumt"
 if [[ -n "$WARNUNG_TEXT" ]]; then status_schreiben "warnung"; else status_schreiben "ok"; fi
 status_ablegen "$LETZTE_DATEI" "$(printf '{"zeit":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s"}' \
   "$START_ISO" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID")"
+ERGEBNIS="ok"
 # Optionaler Projektions-Hook (SURGE-W66 / W57 P2-3 / W32) für CENTRIC_SICHERUNG_STATUS im Container (kein dritter Mount).
 # Bleibt innerhalb von SCHRITT="fertig" und fail-soft, damit Exit-Code und bestehender Sicherungsablauf unverändert bleiben.
 # Im Repo-Checkout läuft das Skript direkt per node; standalone auf dem VPS (z. B. ~/centric-sicherung/) via gehärtetem im_bild.
