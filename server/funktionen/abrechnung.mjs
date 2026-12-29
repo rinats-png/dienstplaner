@@ -38,6 +38,9 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV, auditDetailsBereinigen } from "../lib/zahlungsadapter.mjs";
+import { BETREIBER_STAMMDATEN_LEER, betreiberstammdatenNormalisieren } from "../lib/betreiberstammdaten.mjs";
+import { preisversion, preisversionBekannt, tarifVon } from "../lib/preise.mjs";
+import { monatsGrenzen } from "../lib/abrechnung/preis-rabatt-berechnung.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../lib/selbstbuchung.mjs";
 import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
@@ -133,6 +136,8 @@ const ABRECHNUNG_KUNDEN_KEY = "abrechnung:kunden:zustand";
 const ABRECHNUNG_VERTRAEGE_KEY = "abrechnung:vertraege:zustand";
 const ABRECHNUNG_ANGEBOTE_KEY = "abrechnung:angebote:zustand";
 const ABRECHNUNG_IMPORT_VORSCHAU_KEY = "abrechnung:excel-vorschauen";
+const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
+const EMAIL_EINFACH_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const ISO_MONAT_RE = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const ISO_JAHR_RE = /^\d{4}$/;
@@ -811,6 +816,12 @@ function dokumentKonsistenzPruefen(dokRechnung, pdfErg, xmlErg) {
   if (dokRechnung.monat) {
     xmlPflicht.push(`<cbc:Description>${xmlEscape(dokRechnung.zeitraum || dokRechnung.monat)}</cbc:Description>`);
   }
+  const betreiberIban = istObjekt(dokRechnung.betreiber) && typeof dokRechnung.betreiber.iban === "string"
+    ? dokRechnung.betreiber.iban.replace(/\s+/g, "")
+    : "";
+  if (betreiberIban) {
+    xmlPflicht.push("<cac:PayeeFinancialAccount>", `<cbc:ID>${xmlEscape(betreiberIban)}</cbc:ID>`);
+  }
   for (const teil of xmlPflicht) {
     if (!xml.includes(teil)) {
       return { ok: false, grund: "XRechnung-XML stimmt nicht mit Rechnungsdaten überein." };
@@ -828,6 +839,7 @@ function dokumentKonsistenzPruefen(dokRechnung, pdfErg, xmlErg) {
     betragZiffernDe(dokRechnung.nettoCent),
     betragZiffernDe(dokRechnung.steuerCent),
     betragZiffernDe(dokRechnung.bruttoCent),
+    ...(betreiberIban ? [pdfText(`IBAN: ${betreiberIban.slice(0, 34)}`)] : []),
   ].filter(Boolean);
   for (const teil of pdfPflicht) {
     if (!pdfTextRoh.includes(teil)) {
@@ -999,6 +1011,285 @@ function anschriftZuText(wert) {
     .join(", ");
 }
 
+function ersteTextAngabe(...werte) {
+  for (const w of werte) {
+    if (typeof w === "string" && w.trim()) return w.trim();
+  }
+  return "";
+}
+
+function ersteEmailAngabe(...werte) {
+  for (const w of werte) {
+    if (typeof w === "string") {
+      const t = w.trim();
+      if (t && EMAIL_EINFACH_RE.test(t)) return t;
+    }
+  }
+  return "";
+}
+
+async function betreiberStandardAusStoreLaden(store) {
+  const leer = {
+    vorhanden: false,
+    betreiber: null,
+    kleinunternehmer: BETREIBER_STAMMDATEN_LEER.kleinunternehmer === true,
+    steuersatz: BETREIBER_STAMMDATEN_LEER.steuersatz,
+    zahlungsziel: BETREIBER_STAMMDATEN_LEER.zahlungsziel,
+  };
+  if (!store || typeof store.get !== "function") return leer;
+  try {
+    const roh = await store.get(ZAHLUNG_SCHLUESSEL, { type: "json" });
+    if (!istObjekt(roh) || !istObjekt(roh.betreiberdaten)) return leer;
+    const bt = betreiberstammdatenNormalisieren(roh.betreiberdaten);
+    const betreiber = {
+      ...(bt.firma ? { firma: bt.firma } : {}),
+      ...(bt.anschrift ? { anschrift: bt.anschrift } : {}),
+      ...(bt.ustId ? { ustId: bt.ustId } : {}),
+      ...(bt.steuernummer ? { steuernummer: bt.steuernummer } : {}),
+      ...(bt.email ? { email: bt.email } : {}),
+      ...(bt.telefon ? { telefon: bt.telefon } : {}),
+      ...(bt.bankname ? { bankname: bt.bankname } : {}),
+      ...(bt.iban ? { iban: bt.iban } : {}),
+      ...(bt.bic ? { bic: bt.bic } : {}),
+      ...(bt.glaeubigerId ? { glaeubigerId: bt.glaeubigerId } : {}),
+      kleinunternehmer: bt.kleinunternehmer === true,
+    };
+    return {
+      vorhanden: true,
+      betreiber,
+      kleinunternehmer: bt.kleinunternehmer === true,
+      steuersatz: bt.steuersatz,
+      zahlungsziel: bt.zahlungsziel,
+    };
+  } catch {
+    return leer;
+  }
+}
+
+function betreiberZusammenfuehren(storeBetreiber, explizitBetreiber) {
+  if (explizitBetreiber === undefined) {
+    return storeBetreiber || undefined;
+  }
+  if (!istObjekt(explizitBetreiber) || hatVerbotenenSchluessel(explizitBetreiber)) {
+    return explizitBetreiber;
+  }
+  if (!storeBetreiber) return explizitBetreiber;
+  return { ...storeBetreiber, ...explizitBetreiber };
+}
+
+function abrechnungsDatenAusVertrag(v, zielMonat) {
+  if (!istObjekt(v) || typeof zielMonat !== "string" || !ISO_MONAT_RE.test(zielMonat)) {
+    return {
+      ok: false,
+      code: "VERTRAG_PREISDATEN_FEHLEN",
+      fehler: "Kein gültiger Vertrag oder Abrechnungsmonat für die automatische Rechnungserstellung vorhanden.",
+    };
+  }
+  const grenzen = monatsGrenzen(zielMonat);
+
+  if (Array.isArray(v.versionen) && v.versionen.length > 0) {
+    const stand = vertragStandAm(v, grenzen.von);
+    if (!stand.ok || !istObjekt(stand.version)) {
+      return {
+        ok: false,
+        code: "VERTRAG_NICHT_AKTIV",
+        fehler: `Keine aktive Vertragsversion für Abrechnungsmonat ${zielMonat} gefunden.`,
+      };
+    }
+    const ver = stand.version;
+    const teilMonat = Boolean(
+      (stand.effektivGueltigAb && stand.effektivGueltigAb > grenzen.von)
+      || (stand.effektivGueltigBis && stand.effektivGueltigBis < grenzen.bis),
+    );
+
+    if (Array.isArray(ver.positionen) && ver.positionen.length > 0) {
+      const startMonat = typeof ver.gueltigAb === "string" ? ver.gueltigAb.slice(0, 7) : "";
+      const jahresBasis = typeof ver.jahresAb === "string" && ver.jahresAb
+        ? ver.jahresAb
+        : (typeof ver.gueltigAb === "string" ? ver.gueltigAb : "");
+      const jahresMonatNr = jahresBasis.slice(5, 7);
+      const zielMonatNr = zielMonat.slice(5, 7);
+      const faellige = ver.positionen.filter((p) => {
+        if (!istObjekt(p)) return false;
+        if (p.intervall === "einmalig") return startMonat === zielMonat;
+        if (p.intervall === "jaehrlich") return jahresMonatNr === zielMonatNr;
+        return true;
+      });
+      if (faellige.length === 0) {
+        return {
+          ok: false,
+          code: "VERTRAG_KEINE_ABRECHENBAREN_POSITIONEN",
+          fehler: `Vertrag enthält keine im Monat ${zielMonat} fälligen Positionen.`,
+        };
+      }
+      const hatPositionsRabatt = faellige.some((p) => p.art === "rabatt" || (Number.isSafeInteger(p.einzelpreisCent) && p.einzelpreisCent < 0));
+      const hatVertragsRabattAufPos = typeof ver.rabattProzent === "number"
+        && Number.isFinite(ver.rabattProzent)
+        && ver.rabattProzent > 0
+        && faellige.some((p) => p.rabattfaehig === true);
+      if (hatPositionsRabatt || hatVertragsRabattAufPos) {
+        return {
+          ok: false,
+          code: "VERTRAG_RABATT_POSITIONEN_MANUELL",
+          fehler: "Vertrag enthält Rabatte auf Einzelpositionen; automatische Ableitung ohne rechnungVorlage ist gesperrt.",
+        };
+      }
+      const positionen = [];
+      for (const p of faellige) {
+        const text = typeof p.bezeichnung === "string" ? p.bezeichnung.trim() : "";
+        const mengeZahl = p.menge;
+        const einzelCent = p.einzelpreisCent;
+        if (!text || !Number.isSafeInteger(mengeZahl) || mengeZahl <= 0 || !Number.isSafeInteger(einzelCent) || einzelCent < 0) {
+          return {
+            ok: false,
+            code: "VERTRAG_PREISDATEN_UNGUELTIG",
+            fehler: "Vertragspositionen enthalten ungültige Mengen- oder Preisangaben.",
+          };
+        }
+        positionen.push({
+          art: typeof p.art === "string" && p.art ? p.art : "sonderposition",
+          text,
+          mengeZahl,
+          einzelCent,
+          einmalig: p.intervall === "einmalig",
+          rabattfaehig: p.rabattfaehig === true,
+        });
+      }
+      const nurEinmalig = faellige.every((p) => p.intervall === "einmalig");
+      return {
+        ok: true,
+        art: nurEinmalig ? "einmalig" : (teilMonat ? "anteilig" : "monatlich"),
+        positionen,
+      };
+    }
+
+    const pvId = typeof ver.preisversion === "string" ? ver.preisversion : "";
+    const tarifId = typeof ver.tarifId === "string" ? ver.tarifId : "";
+    const tarifObj = pvId && preisversionBekannt(pvId) && tarifId
+      ? tarifVon(preisversion(pvId), tarifId)
+      : null;
+    if (!tarifObj || tarifObj.abPreis === true || tarifObj.aufAnfrage === true) {
+      return {
+        ok: false,
+        code: "VERTRAG_PREISDATEN_FEHLEN",
+        fehler: `Vertrag (${tarifId || "ohne Tarif"}) enthält weder abrechenbare Positionen noch einen festen Katalogtarif.`,
+      };
+    }
+    if (!Number.isSafeInteger(ver.standorte) || ver.standorte < 1 || !Number.isSafeInteger(ver.planer) || ver.planer < 1) {
+      return {
+        ok: false,
+        code: "VERTRAG_PREISDATEN_UNGUELTIG",
+        fehler: "Vertragsangaben zu standorte oder planer fehlen oder sind ungültig.",
+      };
+    }
+    const zahlweise = ver.zahlweise === "jahr" ? "jahr" : "monat";
+    const segVon = stand.effektivGueltigAb && stand.effektivGueltigAb > grenzen.von ? stand.effektivGueltigAb : grenzen.von;
+    const segBis = stand.effektivGueltigBis && stand.effektivGueltigBis < grenzen.bis ? stand.effektivGueltigBis : grenzen.bis;
+    const vertragRef = ersteTextAngabe(v.vertragsId, v.vertragId, v.mandantId) || "vertrag";
+    const rabatte = typeof ver.rabattProzent === "number" && Number.isFinite(ver.rabattProzent) && ver.rabattProzent > 0
+      ? [{
+          id: `vertrag:${vertragRef}:rabatt`,
+          grund: `Vertragsrabatt (${ver.rabattProzent} %)`,
+          art: "prozent",
+          kategorie: "individuell",
+          dauer: "dauerhaft",
+          ziel: "rabattfaehig",
+          prozent: ver.rabattProzent,
+        }]
+      : [];
+    return {
+      ok: true,
+      art: teilMonat ? "anteilig" : "monatlich",
+      preisEingabe: {
+        abrechnungsMonat: zielMonat,
+        preisversion: pvId,
+        tarif: tarifId,
+        standorte: ver.standorte,
+        planer: ver.planer,
+        zahlweise,
+        ...(teilMonat ? {
+          segmente: [{
+            von: segVon,
+            bis: segBis,
+            preisversion: pvId,
+            tarif: tarifId,
+            standorte: ver.standorte,
+            planer: ver.planer,
+            zahlweise,
+          }],
+        } : {}),
+        ...(rabatte.length > 0 ? { rabatte } : {}),
+      },
+    };
+  }
+
+  if (Array.isArray(v.positionen) && v.positionen.length > 0) {
+    const positionen = [];
+    for (const p of v.positionen) {
+      if (!istObjekt(p)) {
+        return { ok: false, code: "VERTRAG_PREISDATEN_UNGUELTIG", fehler: "Ungültige Vertragsposition." };
+      }
+      const text = ersteTextAngabe(p.bezeichnung, p.text);
+      const mengeZahl = p.menge !== undefined ? p.menge : (p.mengeZahl !== undefined ? p.mengeZahl : 1);
+      const einzelCent = p.einzelpreisCent !== undefined ? p.einzelpreisCent : p.einzelCent;
+      if (!text || !Number.isSafeInteger(mengeZahl) || mengeZahl <= 0 || !Number.isSafeInteger(einzelCent) || einzelCent < 0) {
+        return {
+          ok: false,
+          code: "VERTRAG_PREISDATEN_UNGUELTIG",
+          fehler: "Vertragspositionen enthalten ungültige Mengen- oder Preisangaben.",
+        };
+      }
+      positionen.push({
+        art: typeof p.art === "string" && p.art ? p.art : "sonderposition",
+        text,
+        mengeZahl,
+        einzelCent,
+        einmalig: p.intervall === "einmalig" || p.einmalig === true,
+        rabattfaehig: p.rabattfaehig === true,
+      });
+    }
+    return {
+      ok: true,
+      art: v.zahlweise === "einmalig" ? "einmalig" : "monatlich",
+      positionen,
+    };
+  }
+
+  const pvId = typeof v.preisversion === "string" ? v.preisversion : "";
+  const tarifId = ersteTextAngabe(v.tarifId, v.tarif);
+  const flachTarifObj = pvId && preisversionBekannt(pvId) && tarifId
+    ? tarifVon(preisversion(pvId), tarifId)
+    : null;
+  if (
+    flachTarifObj
+    && flachTarifObj.abPreis !== true
+    && flachTarifObj.aufAnfrage !== true
+    && Number.isSafeInteger(v.standorte)
+    && v.standorte >= 1
+    && Number.isSafeInteger(v.planer)
+    && v.planer >= 1
+  ) {
+    return {
+      ok: true,
+      art: "monatlich",
+      preisEingabe: {
+        abrechnungsMonat: zielMonat,
+        preisversion: pvId,
+        tarif: tarifId,
+        standorte: v.standorte,
+        planer: v.planer,
+        zahlweise: v.zahlweise === "jahr" ? "jahr" : "monat",
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    code: "VERTRAG_PREISDATEN_FEHLEN",
+    fehler: "Vertrag enthält keine vollständigen Preis- oder Positionsdaten für die automatische Abrechnung.",
+  };
+}
+
 async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMandanten = null, stichtag = "" } = {}) {
   const aktiverQaRaum = typeof qaRaum === "string" && qaRaum.trim() ? qaRaum.trim() : null;
   if (aktiverQaRaum && !(qaMandanten instanceof Set)) {
@@ -1010,6 +1301,7 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
   if (!vErg.ok) return vErg;
 
   const kundenNachMandant = new Map();
+  const kundenNachKundeId = new Map();
   for (const k of kErg.eintraege) {
     if (!istObjekt(k) || typeof k.mandantId !== "string" || !k.mandantId.trim()) continue;
     const mid = k.mandantId.trim();
@@ -1018,6 +1310,12 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
     const raumSchluessel = kRaum || "standard";
     const key = `${raumSchluessel}::${mid}`;
     if (!kundenNachMandant.has(key)) kundenNachMandant.set(key, k);
+    for (const kid of [k.kundeId, k.kundenNummer]) {
+      if (typeof kid === "string" && kid.trim()) {
+        const kKey = `${raumSchluessel}::${mid}::${kid.trim()}`;
+        if (!kundenNachKundeId.has(kKey)) kundenNachKundeId.set(kKey, k);
+      }
+    }
   }
 
   const monatStart = typeof zielMonat === "string" && ISO_MONAT_RE.test(zielMonat)
@@ -1056,20 +1354,58 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
     if (gesehen.has(schluessel)) continue;
     gesehen.add(schluessel);
 
-    const stamm = kundenNachMandant.get(schluessel) || null;
+    const vKundeId = ersteTextAngabe(v.kundenId, v.kundeId, v.kundenNummer);
+    const stamm = (vKundeId && kundenNachKundeId.get(`${raumRoh}::${mandantId}::${vKundeId}`))
+      || kundenNachMandant.get(schluessel)
+      || (!aktiverQaRaum && vKundeId ? kundenNachKundeId.get(`standard::${mandantId}::${vKundeId}`) : null)
+      || (!aktiverQaRaum ? kundenNachMandant.get(`standard::${mandantId}`) : null)
+      || null;
     const vertragId = typeof v.vertragsId === "string" && v.vertragsId.trim()
       ? v.vertragsId.trim()
       : (typeof v.vertragId === "string" && v.vertragId.trim() ? v.vertragId.trim() : "");
     const mandantName = stamm
       ? (stamm.unternehmensname || stamm.firma || stamm.name || "")
       : "";
-    const mandantAnschrift = stamm ? anschriftZuText(stamm.rechnungsAnschrift || stamm.anschrift) : "";
+    const anschriftQuelle = stamm
+      ? (stamm.abweichendeRechnungsAnschrift || stamm.rechnungsAnschrift || stamm.anschrift || null)
+      : null;
+    const mandantAnschrift = anschriftQuelle ? anschriftZuText(anschriftQuelle) : "";
+    const strasse = istObjekt(anschriftQuelle) && typeof anschriftQuelle.strasse === "string" ? anschriftQuelle.strasse.trim() : "";
+    const plz = istObjekt(anschriftQuelle) && typeof anschriftQuelle.plz === "string" ? anschriftQuelle.plz.trim() : "";
+    const ort = istObjekt(anschriftQuelle) && typeof anschriftQuelle.ort === "string" ? anschriftQuelle.ort.trim() : "";
+    const land = istObjekt(anschriftQuelle) && typeof anschriftQuelle.land === "string" ? anschriftQuelle.land.trim().toUpperCase() : "";
+    const empfaengerEmail = stamm
+      ? ersteEmailAngabe(stamm.empfaengerEmail, stamm.rechnungsempfaenger, stamm.email)
+      : "";
+    const zahlungszielTage = stamm && istObjekt(stamm.zahlungsbedingungen)
+      && Number.isSafeInteger(stamm.zahlungsbedingungen.zahlungszielTage)
+      && stamm.zahlungsbedingungen.zahlungszielTage >= 0
+      && stamm.zahlungsbedingungen.zahlungszielTage <= 365
+      ? stamm.zahlungsbedingungen.zahlungszielTage
+      : null;
+    const mandatsRef = ersteTextAngabe(v.mandatsRef, v.mandatReferenz, stamm && stamm.mandatsRef, stamm && stamm.mandatReferenz);
+    const sepaEinzug = v.sepaEinzug === true
+      || Boolean(stamm && (stamm.sepaEinzug === true || stamm.zahlungsart === "sepa_lastschrift"));
+    const endToEndId = ersteTextAngabe(v.endToEndId, stamm && stamm.endToEndId);
+    const leitwegId = ersteTextAngabe(v.leitwegId, stamm && stamm.leitwegId);
+
     kunden.push({
       raum: raumRoh,
       mandantId,
       ...(vertragId ? { vertragId } : {}),
       ...(mandantName ? { mandantName: String(mandantName) } : {}),
       ...(mandantAnschrift ? { mandantAnschrift } : {}),
+      ...(strasse ? { strasse } : {}),
+      ...(plz ? { plz } : {}),
+      ...(ort ? { ort } : {}),
+      ...(land ? { land } : {}),
+      ...(empfaengerEmail ? { empfaengerEmail } : {}),
+      ...(zahlungszielTage !== null ? { zahlungszielTage } : {}),
+      ...(mandatsRef ? { mandatsRef } : {}),
+      ...(sepaEinzug ? { sepaEinzug: true } : {}),
+      ...(endToEndId ? { endToEndId } : {}),
+      ...(leitwegId ? { leitwegId } : {}),
+      vertragDaten: v,
     });
   }
   return { ok: true, kunden };
@@ -1174,9 +1510,61 @@ async function rechnungInZustandProjizieren(store, r, modus = "test") {
 function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso }) {
   const { modus: _ignoriertModus, vertragId: _ignoriertVertragId, ...vorlageSauber } = istObjekt(vorlage) ? vorlage : {};
   let projektionKette = Promise.resolve();
+  let betreiberStdVersprechen = null;
+  const hatExplizitePreisQuelle = vorlageSauber.preisBerechnung !== undefined
+    || vorlageSauber.preisEingabe !== undefined
+    || vorlageSauber.positionen !== undefined;
+
   return async (kunde, ctx) => {
+    if (!betreiberStdVersprechen) {
+      betreiberStdVersprechen = betreiberStandardAusStoreLaden(store);
+    }
+    const betreiberStd = await betreiberStdVersprechen;
+    const betreiberEff = betreiberZusammenfuehren(betreiberStd.betreiber, vorlageSauber.betreiber);
+    const kleinunternehmerEff = istObjekt(betreiberEff)
+      ? betreiberEff.kleinunternehmer === true
+      : betreiberStd.kleinunternehmer === true;
+
+    let abgeleitet = null;
+    if (!hatExplizitePreisQuelle) {
+      abgeleitet = abrechnungsDatenAusVertrag(kunde.vertragDaten, ctx.monat);
+      if (!abgeleitet.ok) {
+        return {
+          ok: false,
+          code: abgeleitet.code,
+          fehler: abgeleitet.fehler,
+          wiederholbar: false,
+        };
+      }
+    }
+
+    const ausstellungsDatumAbgeleitet = typeof ctx.stichtag === "string" && istIsoDatum(ctx.stichtag)
+      ? ctx.stichtag
+      : heuteAusIso(jetztIso);
+    const artAbgeleitet = (abgeleitet && abgeleitet.art) || "monatlich";
+    const ustSatzAbgeleitet = kleinunternehmerEff ? 0 : betreiberStd.steuersatz;
+    const zahlungszielAbgeleitet = Number.isSafeInteger(kunde.zahlungszielTage)
+      ? kunde.zahlungszielTage
+      : betreiberStd.zahlungsziel;
+
     const rErg = await rechnungErstellen(store, {
+      art: artAbgeleitet,
+      ausstellungsDatum: ausstellungsDatumAbgeleitet,
+      ustSatz: ustSatzAbgeleitet,
+      ...(Number.isSafeInteger(zahlungszielAbgeleitet) ? { zahlungszielTage: zahlungszielAbgeleitet } : {}),
+      ...(typeof kunde.strasse === "string" && kunde.strasse ? { strasse: kunde.strasse } : {}),
+      ...(typeof kunde.plz === "string" && kunde.plz ? { plz: kunde.plz } : {}),
+      ...(typeof kunde.ort === "string" && kunde.ort ? { ort: kunde.ort } : {}),
+      ...(typeof kunde.land === "string" && kunde.land ? { land: kunde.land } : {}),
+      ...(typeof kunde.empfaengerEmail === "string" && kunde.empfaengerEmail ? { empfaengerEmail: kunde.empfaengerEmail } : {}),
+      ...(typeof kunde.leitwegId === "string" && kunde.leitwegId ? { leitwegId: kunde.leitwegId } : {}),
+      ...(typeof kunde.mandatsRef === "string" && kunde.mandatsRef ? { mandatsRef: kunde.mandatsRef } : {}),
+      ...(kunde.sepaEinzug === true ? { sepaEinzug: true } : {}),
+      ...(typeof kunde.endToEndId === "string" && kunde.endToEndId ? { endToEndId: kunde.endToEndId } : {}),
+      ...(abgeleitet && abgeleitet.positionen ? { positionen: abgeleitet.positionen } : {}),
+      ...(abgeleitet && abgeleitet.preisEingabe ? { preisEingabe: abgeleitet.preisEingabe } : {}),
       ...vorlageSauber,
+      ...(betreiberEff !== undefined ? { betreiber: betreiberEff } : {}),
       ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
       ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),
       ...(typeof kunde.mandantAnschrift === "string" && kunde.mandantAnschrift ? { mandantAnschrift: kunde.mandantAnschrift } : {}),
@@ -1185,7 +1573,14 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
       abrechnungsMonat: ctx.monat,
       jetztIso,
     });
-    if (!rErg.ok || !rErg.rechnung) return rErg;
+    if (!rErg.ok || !rErg.rechnung) {
+      return {
+        ...rErg,
+        ok: false,
+        code: (rErg && rErg.code) || "RECHNUNG_FEHLER",
+        fehler: (rErg && (rErg.nachricht || rErg.fehler)) || "Rechnungserzeugung fehlgeschlagen.",
+      };
+    }
     const r = rErg.rechnung;
     let dokMeta = rErg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
     if (!dokMeta) {
@@ -1745,8 +2140,12 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Produktive Rechnungserstellung ist gesperrt." };
     }
     const modus = modusRoh === "test" ? "test" : "entwurf";
+    const basisEingabe = istObjekt(daten.rechnung) ? daten.rechnung : daten;
+    const betreiberStd = await betreiberStandardAusStoreLaden(store);
+    const betreiberEff = betreiberZusammenfuehren(betreiberStd.betreiber, basisEingabe.betreiber);
     const erg = await rechnungErstellen(store, {
-      ...(istObjekt(daten.rechnung) ? daten.rechnung : daten),
+      ...basisEingabe,
+      ...(betreiberEff !== undefined ? { betreiber: betreiberEff } : {}),
       modus,
       jetztIso,
     });
@@ -1848,10 +2247,30 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", fehler: "Zugriff außerhalb des zugewiesenen QA-Raums ist gesperrt." };
         }
       }
+      let einzelKunde = daten.kunde;
+      if (
+        istObjekt(einzelKunde)
+        && !einzelKunde.vertragDaten
+        && vorlage.preisBerechnung === undefined
+        && vorlage.preisEingabe === undefined
+        && vorlage.positionen === undefined
+      ) {
+        const autoErg = await laufKundenAusStoreLaden(store, daten.monat, {
+          qaRaum,
+          qaMandanten,
+          stichtag: heuteAusIso(jetztIso),
+        });
+        if (autoErg.ok) {
+          const treffer = autoErg.kunden.find((k) => k.mandantId === einzelKunde.mandantId && k.raum === einzelKunde.raum);
+          if (treffer) {
+            einzelKunde = { ...treffer, ...einzelKunde };
+          }
+        }
+      }
       const erg = await einzelKundeWiederholen(store, {
         modus: "test",
         monat: daten.monat,
-        kunde: daten.kunde,
+        kunde: einzelKunde,
         jetzt: jetztIso,
         ausfuehrungsId: vorgangId,
         rechnungErstellenFn: erstellenUndArchivieren,

@@ -32,6 +32,11 @@ import {
   USTG_AUFBEWAHRUNG_JAHRE,
   ustg14PflichtfelderPruefen,
 } from "../rechnungsausgang.mjs";
+import {
+  bicNormalisieren,
+  glaeubigerIdNormalisieren,
+  ibanNormalisieren,
+} from "../zahlungsadapter.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
 import {
   AbrechnungPreisFehler,
@@ -388,6 +393,36 @@ function optionaleSepaRef(wert, regex, feldName) {
   return ref;
 }
 
+function optionaleIban(wert, feldName = "betreiber.iban") {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 60)) throw eingabeFehler(`${feldName} ist ungültig.`);
+  const norm = ibanNormalisieren(wert);
+  if (!norm) throw eingabeFehler(`${feldName} ist keine gültige IBAN (Format oder ISO-13616-MOD-97-Prüfziffer).`);
+  return norm;
+}
+
+function optionaleBic(wert, feldName = "betreiber.bic") {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 20)) throw eingabeFehler(`${feldName} ist ungültig.`);
+  const norm = bicNormalisieren(wert);
+  if (!norm) throw eingabeFehler(`${feldName} ist keine gültige BIC (ISO 9362, 8 oder 11 Zeichen).`);
+  return norm;
+}
+
+function optionalerBankname(wert, feldName = "betreiber.bankname") {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 160)) throw eingabeFehler(`${feldName} ist ungültig (max. 160 Zeichen, keine Steuerzeichen).`);
+  return wert.trim();
+}
+
+function optionaleGlaeubigerId(wert, feldName = "betreiber.glaeubigerId") {
+  if (!wertGesetzt(wert)) return null;
+  if (!saubererText(wert, 40)) throw eingabeFehler(`${feldName} ist ungültig.`);
+  const norm = glaeubigerIdNormalisieren(wert);
+  if (!norm) throw eingabeFehler(`${feldName} ist keine gültige SEPA-Gläubiger-ID (Format oder MOD-97-Prüfziffer).`);
+  return norm;
+}
+
 function betreiberNormalisieren(roh) {
   if (roh === undefined || roh === null) return {};
   if (!istObjekt(roh) || hatProtokey(roh)) {
@@ -397,6 +432,10 @@ function betreiberNormalisieren(roh) {
   const email = optionaleEmail(roh.email, "betreiber.email");
   const telefon = optionalesTelefon(roh.telefon, "betreiber.telefon");
   const { endpointId, endpointScheme } = optionalerEndpoint(roh.endpointId, roh.endpointScheme, "betreiber.");
+  const iban = optionaleIban(roh.iban, "betreiber.iban");
+  const bic = optionaleBic(roh.bic, "betreiber.bic");
+  const bankname = optionalerBankname(roh.bankname, "betreiber.bankname");
+  const glaeubigerId = optionaleGlaeubigerId(roh.glaeubigerId, "betreiber.glaeubigerId");
   return {
     ...(saubererText(roh.firma, 160) ? { firma: roh.firma.trim() } : {}),
     ...(saubererText(roh.anschrift, 300) ? { anschrift: roh.anschrift.trim() } : {}),
@@ -411,6 +450,10 @@ function betreiberNormalisieren(roh) {
     ...(endpointScheme ? { endpointScheme } : {}),
     ...(saubererText(roh.steuernummer, 60) ? { steuernummer: roh.steuernummer.trim() } : {}),
     ...(saubererText(roh.ustId, 60) ? { ustId: roh.ustId.trim() } : {}),
+    ...(iban ? { iban } : {}),
+    ...(bic ? { bic } : {}),
+    ...(bankname ? { bankname } : {}),
+    ...(glaeubigerId ? { glaeubigerId } : {}),
     kleinunternehmer: roh.kleinunternehmer === true,
   };
 }
@@ -597,7 +640,7 @@ function positionenAusPreisSnapshot(snapshot) {
  *   leistungszeitraumBis?: string,
  *   zahlungszielTage?: number,
  *   ustSatz: 0|7|19,
- *   betreiber?: { firma?: string, anschrift?: string, steuernummer?: string, ustId?: string, kleinunternehmer?: boolean },
+ *   betreiber?: { firma?: string, anschrift?: string, steuernummer?: string, ustId?: string, iban?: string, bic?: string, bankname?: string, glaeubigerId?: string, kleinunternehmer?: boolean },
  *   mandantName?: string,
  *   mandantAnschrift?: string,
  *   preisBerechnung?: Record<string, any>,
