@@ -268,6 +268,7 @@ r0_erreicht() { # R0 nach dem Start des neuen Abbilds
   pruefe "VOR nie gestartet" '! grep -qx "$VORID" "$T/mock/up-images"'
   pruefe "Bildzeile bleibt NEU, nicht VOR" 'grep -qx "    image: centric-dp:$KN" "$T/app/compose.override.yml"'
   pruefe "CENTRIC_PROD_IMAGE zeigt nicht auf VOR" '! grep -q "^CENTRIC_PROD_IMAGE=centric-dp@$VORID" "$T/sich-env"'
+  pruefe "IMAGE_DIGEST in .env auf NEU, Backup 600" 'grep -qx "IMAGE_DIGEST=$DN" "$T/app/.env" && [[ "$(stat -c %a "$T/app/.env")" == 600 ]] && b=$(ls "$T"/app/.env.vor-imagedigest-* 2>/dev/null | head -n 1) && [[ -n "$b" && "$(stat -c %a "$b")" == 600 ]]'
   pruefe "Marke neu-gestartet gesetzt" '[[ -s "$T/app/.neu-gestartet" ]]'
   pruefe "Rückwegsatz als verbraucht umbenannt, nicht mehr als .vor-* vorhanden" 'ls -d "$T"/app/.vor-*.verbraucht >/dev/null 2>&1 && [[ -s $(ls -d "$T"/app/.vor-*.verbraucht)/VERBRAUCHT.txt ]] && ! ls -d "$T"/app/.vor-[0-9]*[0-9]Z >/dev/null 2>&1'
   pruefe "kein Rückkopieren in data/ oder zustand/ durch das Skript" '! grep -q -- "-v $T/app:/ziel" "$T/mock/aufrufe"'
@@ -279,6 +280,7 @@ if fall "Erfolg (echte Prüfung, VOR ohne Schutz, saubere Ablage)" echt; then
   aufruf env >/dev/null; warten
   pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
   pruefe "Bildzeile NEU, Sicherungs-env NEU, NEU läuft" 'grep -qx "    image: centric-dp:$KN" "$T/app/compose.override.yml" && grep -qx "CENTRIC_PROD_IMAGE=centric-dp@$DN" "$T/sich-env" && [[ "$(cat "$T/mock/laufend")" == "$DN" ]]'
+  pruefe "IMAGE_DIGEST in .env atomar auf NEU (Modus 600) mit Backup 600" 'grep -qx "IMAGE_DIGEST=$DN" "$T/app/.env" && [[ "$(grep -c "^IMAGE_DIGEST=" "$T/app/.env")" == 1 && "$(stat -c %a "$T/app/.env")" == 600 ]] && b=$(ls "$T"/app/.env.vor-imagedigest-* 2>/dev/null | head -n 1) && [[ -n "$b" && "$(stat -c %a "$b")" == 600 ]] && grep -qx "IMAGE_DIGEST=sha256:0" "$b" && grep -qx "CENTRIC_PFEFFER=geheim" "$T/app/.env"'
   pruefe "Marke neu-gestartet gesetzt (vor dem ersten up)" '[[ -s "$T/app/.neu-gestartet" ]]'
   pruefe "Rückwegsatz mit Nachweis vorhanden, aber als verbraucht umbenannt (F1)" 'd=$(ls -d "$T"/app/.vor-*.verbraucht); [[ -f $d/NACHWEIS.txt && -f $d/data/raum1/a && -f $d/zustand/epoche && -s $d/VERBRAUCHT.txt ]] && ! ls -d "$T"/app/.vor-[0-9]*[0-9]Z >/dev/null 2>&1'
   pruefe "Probe an der lokalen Bild-ID in der Form centric-dp@<ID> (kein Registry-Name)" '[[ -s "$T/mock/probe-aufrufe" ]] && ! grep -qv "^centric-dp@sha256:" "$T/mock/probe-aufrufe" && grep -qx "centric-dp@$DN" "$T/mock/probe-aufrufe"'
@@ -659,9 +661,10 @@ fi
 
 
 # ---- Kompatibilitätsnachweis der Löschschalter (Kreuzprobe VOR/NEU) und gesammelte Vorprüfung
-if fall "Löschschalter gesetzt, Kompatibilität nachgewiesen: Vorprüfung ok, Lieferung ohne Abschaltung (ERFOLG), .env unverändert" echt; then
+if fall "Löschschalter gesetzt, Kompatibilität nachgewiesen: Vorprüfung ok, Lieferung ohne Abschaltung (ERFOLG), .env-Schalter unverändert" echt; then
   schalter_setzen CENTRIC_LOESCHBUCH CENTRIC_LOESCHWEG_KONTROLLIERT
-  env_hash=$(sha256sum "$T/app/.env")
+  env_hash=$(sha256sum "$T/app/.env" | awk '{print $1}')
+  env_rest_hash=$(grep -v '^IMAGE_DIGEST=' "$T/app/.env" | sha256sum)
   ARGS=(vorpruefen); out=$(aufruf env)
   pruefe "VORPRUEFUNG OK" '[[ "$(tail -1 <<<"$out")" == "VORPRUEFUNG OK" ]]'
   pruefe "beide Schalter: zulässig, Kompatibilität nachgewiesen (nicht: nicht gesetzt)" 'grep -q "Schalter CENTRIC_LOESCHBUCH: GESETZT in:.*zulässig, Kompatibilität VOR/NEU nachgewiesen" <<<"$out" && grep -q "Schalter CENTRIC_LOESCHWEG_KONTROLLIERT: GESETZT in:.*zulässig, Kompatibilität VOR/NEU nachgewiesen" <<<"$out" && ! grep -q "MUSS AUS" <<<"$out"'
@@ -671,7 +674,7 @@ if fall "Löschschalter gesetzt, Kompatibilität nachgewiesen: Vorprüfung ok, L
   pruefe "Vorprüfung rein lesend (kein stop/up)" '! grep -qE "compose.* (stop|up) " "$T/mock/aufrufe"'
   ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
   pruefe "ENDE ERFOLG ohne vorherige Abschaltung" '[[ "$(ende)" == ERFOLG ]]'
-  pruefe ".env nicht verändert, beide Schalter weiter gesetzt" '[[ "$(sha256sum "$T/app/.env")" == "$env_hash" ]] && grep -qx "CENTRIC_LOESCHBUCH=true" "$T/app/.env" && grep -qx "CENTRIC_LOESCHWEG_KONTROLLIERT=true" "$T/app/.env"'
+  pruefe ".env außer IMAGE_DIGEST unverändert, Backup entspricht Ursprung (600), beide Schalter weiter gesetzt" '[[ "$(grep -v "^IMAGE_DIGEST=" "$T/app/.env" | sha256sum)" == "$env_rest_hash" ]] && grep -qx "IMAGE_DIGEST=$DN" "$T/app/.env" && [[ "$(stat -c %a "$T/app/.env")" == 600 ]] && b=$(ls "$T"/app/.env.vor-imagedigest-* 2>/dev/null | head -n 1) && [[ -n "$b" && "$(stat -c %a "$b")" == 600 && "$(sha256sum "$b" | awk "{print \$1}")" == "$env_hash" ]] && grep -qx "CENTRIC_LOESCHBUCH=true" "$T/app/.env" && grep -qx "CENTRIC_LOESCHWEG_KONTROLLIERT=true" "$T/app/.env"'
   pruefe "Nachweis steht im Protokoll, kein Geheimnis" 'grep -q "Kompatibilitätsnachweis VOR/NEU (Löschbuch): vollständig" "$T"/rel/lauf-*.log && ! grep -rq geheim "$T/rel"'
   pruefe "Sicherung, Probe, Marke, Rückwegsatz wie sonst" 'grep -q "Sicherung: rc=0" "$T"/rel/lauf-*.log && grep -q "Probe: rc=0" "$T"/rel/lauf-*.log && [[ -s "$T/app/.neu-gestartet" ]] && ls -d "$T"/app/.vor-*.verbraucht >/dev/null 2>&1'
   abschluss
@@ -751,6 +754,25 @@ if fall "Härtung nur im Trockenlauf des bisherigen Stands mit unbekanntem Namen
   ARGS=(ausliefern "$DN"); aufruf env FEHL_HAERTUNG_TROCKEN=vor >/dev/null; warten
   pruefe "Vorprüfung nennt den Namen, kein Eingriff" 'grep -q "ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_vor" "$T"/rel/lauf-*.log'
   abbruch_vorher
+  abschluss
+fi
+
+# ---- IMAGE_DIGEST in .env: kein Schlüssel = no-op, doppelt = fail-closed
+if fall "IMAGE_DIGEST fehlt in .env: kein neues Feld, kein Backup (ERFOLG)" echt; then
+  printf 'CENTRIC_PFEFFER=geheim\n' >"$T/app/.env"; chmod 600 "$T/app/.env"
+  env_hash=$(sha256sum "$T/app/.env" | awk '{print $1}')
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe ".env unverändert, kein Backup, kein IMAGE_DIGEST ergänzt" '[[ "$(sha256sum "$T/app/.env" | awk "{print \$1}")" == "$env_hash" ]] && ! grep -q "IMAGE_DIGEST=" "$T/app/.env" && ! ls "$T"/app/.env.vor-imagedigest-* >/dev/null 2>&1'
+  abschluss
+fi
+
+if fall "IMAGE_DIGEST doppelt in .env: fail-closed in phase nachher, .env unverändert, kein Geheimnis" echt; then
+  printf 'CENTRIC_PFEFFER=geheim\nIMAGE_DIGEST=sha256:0\nIMAGE_DIGEST=sha256:1\n' >"$T/app/.env"; chmod 600 "$T/app/.env"
+  env_hash=$(sha256sum "$T/app/.env" | awk '{print $1}')
+  ARGS=(ausliefern "$DN"); aufruf env >/dev/null; warten
+  pruefe "ENDE HANDLUNG_NOETIG (IMAGE_DIGEST nicht umstellbar)" '[[ "$(ende)" == HANDLUNG_NOETIG ]] && grep -q "IMAGE_DIGEST in .env nicht auf NEU umstellbar" "$T/rel/status.txt"'
+  pruefe ".env unverändert, kein Backup, kein Geheimnis im Protokoll" '[[ "$(sha256sum "$T/app/.env" | awk "{print \$1}")" == "$env_hash" ]] && ! ls "$T"/app/.env.vor-imagedigest-* >/dev/null 2>&1 && ! grep -rq geheim "$T/rel"'
   abschluss
 fi
 
