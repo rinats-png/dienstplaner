@@ -14,9 +14,9 @@
    ein Teil-Ergebnis. Dieses Modul öffnet keine Netzverbindung und schreibt keine Dateien.
    ========================================================================== */
 import { STANDARD_GRENZEN } from "./parser-kern.mjs";
-import { fuehreKindAus } from "./parser-prozess.mjs";
+import { fuehreKindAus, PARSER_GLEICHZEITIG_MAX, _parserAktiv, mitParserPlatz } from "./parser-prozess.mjs";
 
-export { STANDARD_GRENZEN };
+export { STANDARD_GRENZEN, PARSER_GLEICHZEITIG_MAX, _parserAktiv };
 
 const MB = 1024 * 1024;
 const KIND_SKRIPT = new URL("./parser-worker.mjs", import.meta.url);
@@ -58,18 +58,8 @@ function pruefeAltplanErgebnis(w) {
  * @param {{ skript?: URL|string, ausgabeMax?: number, beiStart?: (pid: number) => void }} [intern]
  *   nur für Prüfungen (Testdouble des Kindskripts, kleinere Ergebnisgrenze, Prozessnummer); der Server übergibt nichts.
  */
-/* Globale Grenze gleichzeitiger Parser-Kindprozesse (IMP-3-Auflage 3). Überzählige Aufrufe warten nicht, sondern werden
-   sofort mit ZU_VIEL_GLEICHZEITIG abgewiesen (Endpunkt antwortet 503). Der Kindprozess bleibt (IMP-2, Befund H1). */
-export const PARSER_GLEICHZEITIG_MAX = 2;
-let aktiv = 0;
-export const _parserAktiv = () => aktiv;
-
 export async function parseDatei(eingabe = {}, intern = {}) {
-  if (aktiv >= PARSER_GLEICHZEITIG_MAX) {
-    return fehler("ZU_VIEL_GLEICHZEITIG", "Gerade werden zu viele Dateien gleichzeitig gelesen. Bitte in einigen Sekunden noch einmal versuchen.");
-  }
-  aktiv += 1;
-  try { return await parseDateiKind(eingabe, intern); } finally { aktiv -= 1; }
+  return mitParserPlatz(() => parseDateiKind(eingabe, intern));
 }
 
 /**
@@ -77,11 +67,7 @@ export async function parseDatei(eingabe = {}, intern = {}) {
  * `xlsb` und makro-behaftete Dateien werden fail-closed mit `NICHT_UNTERSTUETZT` abgewiesen.
  */
 export async function parseAltplanDatei(eingabe = {}, intern = {}) {
-  if (aktiv >= PARSER_GLEICHZEITIG_MAX) {
-    return fehler("ZU_VIEL_GLEICHZEITIG", "Gerade werden zu viele Dateien gleichzeitig gelesen. Bitte in einigen Sekunden noch einmal versuchen.");
-  }
-  aktiv += 1;
-  try { return await parseDateiKind(eingabe, intern, "datei"); } finally { aktiv -= 1; }
+  return mitParserPlatz(() => parseDateiKind(eingabe, intern, "datei"));
 }
 
 /**
@@ -90,11 +76,7 @@ export async function parseAltplanDatei(eingabe = {}, intern = {}) {
 export async function parseAltplanTextDatei({ text, name = "", grenzen } = {}, intern = {}) {
   if (typeof text !== "string") return fehler("EINGABE_UNGUELTIG", "Es wurde kein Text übergeben.");
   const buffer = Buffer.from(text, "utf8");
-  if (aktiv >= PARSER_GLEICHZEITIG_MAX) {
-    return fehler("ZU_VIEL_GLEICHZEITIG", "Gerade werden zu viele Dateien gleichzeitig gelesen. Bitte in einigen Sekunden noch einmal versuchen.");
-  }
-  aktiv += 1;
-  try { return await parseDateiKind({ buffer, name, grenzen }, intern, "text"); } finally { aktiv -= 1; }
+  return mitParserPlatz(() => parseDateiKind({ buffer, name, grenzen }, intern, "text"));
 }
 
 async function parseDateiKind({ buffer, name, grenzen } = {}, intern = {}, altplanModus = null) {

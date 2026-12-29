@@ -22,8 +22,11 @@
 import { pathToFileURL } from "node:url";
 import fc from "fast-check";
 import { mappe } from "../import-parser-hilfen.mjs";
-import { parseKern } from "../../server/lib/import/parser-kern.mjs";
-import { altplanZeilenAusTabelle } from "../../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { parseKern, parseAltplanKern } from "../../server/lib/import/parser-kern.mjs";
+import { parseAltplanDatei } from "../../server/lib/import/parser.mjs";
+import { parseDokumentDatei } from "../../server/lib/import/parser-prozess.mjs";
+import { altplanZeilenAusTabelle, altplanStrukturAusTabelle } from "../../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { altplanVorschau } from "../../server/lib/intelligence/funktionen/altplan.mjs";
 import { extrahiereLokalDokument } from "../../server/lib/intelligence/lokal-dokument/tabellen.mjs";
 import { erkenneTabellenStruktur, zuordnenDienstplanEntwurf } from "../../server/lib/intelligence/lokal-dokument/pipeline.mjs";
 import {
@@ -596,9 +599,295 @@ export function fuehreGenauigkeitsMatrixAus({ seed = STANDARD_SEED, heldOutSeed 
   };
 }
 
+/** Integrierter Negativtest über die neuen Kindprozess-Einstiegspunkte (`parseAltplanDatei` / `parseDokumentDatei`). */
+async function pruefeNegativIntegriert(szenario, format) {
+  const buf = bufferFuerFormat(szenario, format);
+  const name = dateinameFuerFormat(szenario.id, format);
+  const parsed = format === "doc"
+    ? await parseDokumentDatei({ buffer: buf, name })
+    : await parseAltplanDatei({ buffer: buf, name });
+  const ablehnungKorrekt = parsed.ok === false;
+  return {
+    ...berechneRaten({
+      testplaene: 1,
+      sollDienste: 0,
+      autoRichtig: 0,
+      autoFalsch: ablehnungKorrekt ? 0 : 1,
+      ungeklaert: 0,
+      stillFehlend: 0,
+      doppeltOderZusatz: ablehnungKorrekt ? 0 : 1,
+      manuelleKorrekturen: ablehnungKorrekt ? 0 : 1,
+    }),
+    detail: {
+      pfad: format === "doc" ? "dokument-negativ" : "altplan-negativ",
+      erwarteteAblehnung: true,
+      ablehnungKorrekt,
+      parserStatus: parsed.ok ? "akzeptiert_fehler" : "fehler",
+      code: parsed.ok ? null : parsed.code,
+    },
+  };
+}
+
+function kandidatenAusStruktur(struktur, szenario) {
+  const kandidaten = [];
+  const pIdx = bauePersonenIndex(szenario.personen);
+  const pById = new Set(szenario.personen.map((p) => p.id));
+  const gesehenUnklar = new Set();
+  for (const e of struktur.eintraege || []) {
+    if (e.zellZustand !== "dienst") continue;
+    let personId = e.personAbgleich && e.personAbgleich.sicher === true && e.personAbgleich.personId
+      ? e.personAbgleich.personId
+      : null;
+    if (!personId && e.personAbgleich && Array.isArray(e.personAbgleich.personIds) && e.personAbgleich.personIds.length > 0 && e.datum) {
+      for (const pid of e.personAbgleich.personIds) {
+        const uk = `${pid}|${e.datum}`;
+        if (pById.has(pid) && !gesehenUnklar.has(uk)) {
+          gesehenUnklar.add(uk);
+          kandidaten.push({ personId: pid, datum: e.datum, dienst: null, beginn: null, ende: null, status: "ungeklaert" });
+        }
+      }
+      continue;
+    }
+    if (!personId && e.personSchluessel) {
+      const schl = String(e.personSchluessel);
+      if (schl.startsWith("id:") && pById.has(schl.slice(3))) {
+        personId = schl.slice(3);
+      } else if (schl.startsWith("pnr:")) {
+        const res = personAufloesen({ personalnummer: schl.slice(4) }, pIdx);
+        if (res.art === "ok") personId = res.id;
+      } else if (schl.startsWith("name:")) {
+        const nameRoh = schl.slice(5).replace(/\|/g, ", ");
+        const res = personAufloesen({ name: nameRoh }, pIdx);
+        if (res.art === "ok") personId = res.id;
+        else if (res.art === "mehrdeutig" && e.datum) {
+          for (const p of szenario.personen) {
+            if (norm(p.name) === norm(nameRoh) || norm(`${p.vorname} ${p.nachname}`) === norm(nameRoh) || norm(`${p.nachname}, ${p.vorname}`) === norm(nameRoh)) {
+              kandidaten.push({ personId: p.id, datum: e.datum, dienst: null, beginn: null, ende: null, status: "ungeklaert" });
+            }
+          }
+          continue;
+        }
+      }
+    }
+    const istAuto = !!personId
+      && !!e.dienstId
+      && e.quelle?.status === "sicher"
+      && (!e.personAbgleich || e.personAbgleich.sicher === true);
+    kandidaten.push({
+      personId,
+      datum: e.datum,
+      dienst: e.dienstId || null,
+      beginn: e.beginn || null,
+      ende: e.ende || null,
+      status: istAuto ? "auto" : "ungeklaert",
+    });
+  }
+  return kandidaten;
+}
+
+/**
+ * Integrierte Messung über die neuen PR-#944-Einstiegspunkte:
+ *   - `parseAltplanDatei` (xlsx, xls, ods, makrofreies xlsm, csv, tsv, unicode-txt)
+ *   - `parseDokumentDatei` (docx, odt, Abweisung von .doc)
+ *   - `altplanStrukturAusTabelle` (transponiert, Mehrfachschichten, versteckte Blätter, Legenden)
+ *   - chunked `altplanVorschau` für `skala_250x5000` (5.429 Dienste)
+ */
+async function pruefeIntegriert(szenario, format) {
+  if (format === "lokal-text" || format === "lokal-tsv" || format === "pdf-gemischt") {
+    return pruefeLokalDokument(szenario, format);
+  }
+  const buf = bufferFuerFormat(szenario, format);
+  const name = dateinameFuerFormat(szenario.id, format);
+  const mandant = baueMandant(szenario.personen);
+  const monat = szenario.monat || (szenario.soll[0]?.datum ? szenario.soll[0].datum.slice(0, 7) : undefined);
+
+  if (format === "docx" || format === "odt") {
+    const dok = await parseDokumentDatei({ buffer: buf, name });
+    if (!dok.ok) {
+      return {
+        ...bewerteKandidaten(szenario.soll, [], { gesamtUngeklaert: true }),
+        detail: { pfad: "dokument-integriert", parserStatus: "fehler", code: dok.code },
+      };
+    }
+    let beste = null;
+    for (const tab of dok.tabellen) {
+      const s = altplanStrukturAusTabelle(tab.zeilen, {
+        format,
+        mandantId: mandant.id,
+        personen: mandant.personen,
+        dienstarten: mandant.dienstarten,
+        monat,
+      });
+      if (!beste || (s.eintraege?.length || 0) > (beste.eintraege?.length || 0)) beste = s;
+    }
+    if (!beste || beste.status !== "ok") {
+      return {
+        ...bewerteKandidaten(szenario.soll, [], { gesamtUngeklaert: true }),
+        detail: { pfad: "dokument-integriert", parserStatus: beste?.status || "leer", tabellen: dok.tabellen.length },
+      };
+    }
+    return {
+      ...bewerteKandidaten(szenario.soll.map((s) => ({ ...s })), kandidatenAusStruktur(beste, szenario)),
+      detail: { pfad: "dokument-integriert", parserStatus: "ok", tabellen: dok.tabellen.length, eintraege: beste.eintraege.length },
+    };
+  }
+
+  const parsed = await parseAltplanDatei({ buffer: buf, name });
+  if (!parsed.ok) {
+    return {
+      ...bewerteKandidaten(szenario.soll, [], { gesamtUngeklaert: true }),
+      detail: { pfad: "altplan-integriert", parserStatus: "fehler", code: parsed.code },
+    };
+  }
+
+  // Bei Skala (>= 250 Personen / > 1500 Dienste) direkt über den chunked F7A-Pfad `altplanVorschau` messen!
+  if (szenario.id === "skala_250x5000") {
+    const erstBlatt = parsed.blaetter[0]?.zeilen || [];
+    const extraktKopf = altplanStrukturAusTabelle(erstBlatt, {
+      format,
+      mandantId: mandant.id,
+      personen: mandant.personen,
+      dienstarten: mandant.dienstarten,
+      monat,
+    });
+    if (extraktKopf.status === "ok" && extraktKopf.eintraege.length > 0) {
+      const pnrVonId = new Map(mandant.personen.map((p) => [p.id, p.personalnummer]));
+      const vorschauZeilen = extraktKopf.eintraege
+        .filter((e) => e.zellZustand === "dienst")
+        .map((e) => {
+          const pId = e.personAbgleich?.personId || (e.personSchluessel?.startsWith("id:") ? e.personSchluessel.slice(3) : null);
+          const pnr = (pId && pnrVonId.get(pId)) || (e.personSchluessel?.startsWith("pnr:") ? e.personSchluessel.slice(4) : null);
+          return pnr ? { personalnummer: pnr, datum: e.datum, kuerzel: e.dienstId || "?" } : null;
+        })
+        .filter(Boolean);
+      const bestand = {
+        version: 9,
+        mandanten: [{
+          ...mandant,
+          einstellungen: { ruhezeit: 11, maxFolge: 6 },
+          einheiten: [{ id: "e1", name: "Station" }],
+          personen: [
+            { id: "lt-ref", vorname: "Lena", nachname: "Leitung", rolle: "leitung", bereich: "e1", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+            ...mandant.personen.map((p) => ({ ...p, rolle: "mitarbeiter", bereich: "e1", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] })),
+          ],
+          abweichungen: {},
+          abwesenheiten: [],
+        }],
+      };
+      const v = await altplanVorschau({
+        sitzung: { rolle: "leitung", person: "lt-ref", bestand: "ref", betrieb: 0 },
+        anfrage: { zeilen: vorschauZeilen },
+        heute: "2027-01-01",
+        ladeBestand: async () => bestand,
+        schalter: { prozess: () => "an", laufzeit: () => "an" },
+        funktionenFreigegeben: ["F7A"],
+      });
+      const kandidaten = [];
+      for (const z of v.unterschied.zeilen) {
+        if (z.vorschlag) {
+          kandidaten.push({ personId: z.personId, datum: z.datum, dienst: z.vorschlag, beginn: null, ende: null, status: "auto" });
+        }
+      }
+      return {
+        ...bewerteKandidaten(szenario.soll.map((s) => ({ ...s })), kandidaten),
+        detail: { pfad: "f7a-chunked-vorschau", parserStatus: "ok", vollstaendigkeit: v.vollstaendigkeit, konflikteStatus: v.konflikteStatus },
+      };
+    }
+  }
+
+  let beste = null;
+  let bestesBlatt = null;
+  for (const blatt of parsed.blaetter) {
+    if (blatt.sichtbar === false || blatt.state === "hidden" || blatt.state === "veryHidden") continue;
+    const s = altplanStrukturAusTabelle(blatt.zeilen, {
+      format,
+      mandantId: mandant.id,
+      personen: mandant.personen,
+      dienstarten: mandant.dienstarten,
+      monat,
+    });
+    if (!beste || (s.eintraege?.length || 0) > (beste.eintraege?.length || 0)) {
+      beste = s;
+      bestesBlatt = blatt.name;
+    }
+  }
+  if (!beste || beste.status !== "ok") {
+    return {
+      ...bewerteKandidaten(szenario.soll, [], { gesamtUngeklaert: true }),
+      detail: { pfad: "altplan-integriert", parserStatus: beste?.status || "leer", grund: beste?.grund || null, blaetterAnzahl: parsed.blaetter.length },
+    };
+  }
+  return {
+    ...bewerteKandidaten(szenario.soll.map((s) => ({ ...s })), kandidatenAusStruktur(beste, szenario)),
+    detail: { pfad: "altplan-integriert", parserStatus: "ok", blatt: bestesBlatt, blaetterAnzahl: parsed.blaetter.length, eintraege: beste.eintraege.length },
+  };
+}
+
+/** Führt die integrierte PR-#944-Genauigkeitsmatrix über alle neuen Einstiegspunkte aus. */
+export async function fuehreIntegrierteMatrixAus({ seed = STANDARD_SEED, heldOutSeed = HELD_OUT_SEED } = {}) {
+  const startMs = Date.now();
+  const { szenarien } = erzeugeAlleReferenzSzenarien({ seed, heldOutSeed });
+  const einzelergebnisse = [];
+  const negativPruefungen = [];
+  const nachFormat = new Map();
+  const nachKategorie = new Map();
+
+  for (const sz of szenarien) {
+    for (const fmt of sz.formate) {
+      const res = sz.erwarteteAblehnung
+        ? await pruefeNegativIntegriert(sz, fmt)
+        : await pruefeIntegriert(sz, fmt);
+
+      const eintrag = {
+        szenarioId: sz.id,
+        kategorie: sz.kategorie,
+        layout: sz.layout,
+        format: fmt,
+        ...res,
+      };
+      if (sz.erwarteteAblehnung) {
+        negativPruefungen.push(eintrag);
+      } else {
+        einzelergebnisse.push(eintrag);
+        if (!nachFormat.has(fmt)) nachFormat.set(fmt, []);
+        nachFormat.get(fmt).push(eintrag);
+        if (!nachKategorie.has(sz.kategorie)) nachKategorie.set(sz.kategorie, []);
+        nachKategorie.get(sz.kategorie).push(eintrag);
+      }
+    }
+  }
+
+  const proFormat = {};
+  for (const [fmt, liste] of [...nachFormat.entries()].sort()) proFormat[fmt] = summiereMetriken(liste);
+  const proKategorie = {};
+  for (const [kat, liste] of [...nachKategorie.entries()].sort()) proKategorie[kat] = summiereMetriken(liste);
+
+  return {
+    schema: "centric-alt08-integriert-matrix/v1",
+    seed,
+    heldOutSeed,
+    laufzeitMs: Date.now() - startMs,
+    szenarienAnzahl: szenarien.length,
+    gesamt: summiereMetriken(einzelergebnisse),
+    proFormat,
+    proKategorie,
+    negativPruefungen,
+    einzelergebnisse,
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const bericht = fuehreGenauigkeitsMatrixAus();
-  if (process.argv.includes("--json")) {
+  if (process.argv.includes("--integriert")) {
+    const integriert = await fuehreIntegrierteMatrixAus();
+    const ausgabe = { baseline: bericht, integriert };
+    if (process.argv.includes("--json")) console.log(JSON.stringify(ausgabe, null, 2));
+    else {
+      const b = bericht.gesamt, n = integriert.gesamt;
+      console.log(`Baseline:   Soll=${b.sollDienste} Richtig=${b.autoRichtig} Falsch=${b.autoFalsch} Unklar=${b.ungeklaert} Still=${b.stillFehlend} Doppelt=${b.doppeltOderZusatz} P=${b.praezision} Abdeckung=${b.automatischeAbdeckung}`);
+      console.log(`Integriert: Soll=${n.sollDienste} Richtig=${n.autoRichtig} Falsch=${n.autoFalsch} Unklar=${n.ungeklaert} Still=${n.stillFehlend} Doppelt=${n.doppeltOderZusatz} P=${n.praezision} Abdeckung=${n.automatischeAbdeckung}`);
+    }
+  } else if (process.argv.includes("--json")) {
     console.log(JSON.stringify(bericht, null, 2));
   } else {
     console.log(`ALT-08 Matrix: ${bericht.szenarienAnzahl} Szenarien, ${bericht.gesamt.testplaene} Prüfläufe, ${bericht.laufzeitMs} ms`);

@@ -26,6 +26,8 @@
    ========================================================================== */
 import zlib from "node:zlib";
 import { pathToFileURL } from "node:url";
+import { BILD_PIXEL_GRENZEN, DATEITYPEN } from "../intelligence/upload/grenzen.mjs";
+import { markiereAusgelassenenBereich } from "./altplan-modell.mjs";
 
 const MB = 1024 * 1024;
 
@@ -601,6 +603,17 @@ function pruefeBildDatei(pfad, daten, g, format, idx) {
   if (/<svg[\s/>]|<script[\s/>]|<!doctype\s+html\b|<[a-z][^>\x00-\x08]{0,120}\s+on[a-z]{3,20}\s*=/i.test(bildText)) {
     throw unsicher("eingebettetes Bild enthält verdächtigen Skript- oder Markup-Inhalt");
   }
+  /* OCR-Übergabe-Schranke (W29-05C): angleichen an upload/grenzen.mjs (max. 12.000 px / 64 MP, nur PNG/JPEG). */
+  const formatErlaubt = Object.hasOwn(DATEITYPEN, mimeTyp);
+  const pixelZuGross = masse.breite > BILD_PIXEL_GRENZEN.maxSeitePx
+    || masse.hoehe > BILD_PIXEL_GRENZEN.maxSeitePx
+    || (masse.breite * masse.hoehe) > BILD_PIXEL_GRENZEN.maxPixel;
+  const ocrGegatetGrund = !formatErlaubt
+    ? "FORMAT_DECODER_FEHLT"
+    : pixelZuGross
+      ? "BILD_PIXEL_ZU_GROSS"
+      : null;
+  const ocrHandoff = ocrGegatetGrund === null;
   return {
     id: `img_${idx}`,
     format,
@@ -609,8 +622,9 @@ function pruefeBildDatei(pfad, daten, g, format, idx) {
     bytes: daten.length,
     breite: masse ? masse.breite : null,
     hoehe: masse ? masse.hoehe : null,
-    ocrHandoff: true,
-    status: "ocr_ausstehend",
+    ocrHandoff,
+    status: ocrHandoff ? "ocr_ausstehend" : "ocr_gesperrt",
+    ocrGegatetGrund,
     referenzen: [],
   };
 }
@@ -1467,6 +1481,25 @@ export function erkenneDokumentFormat(buf, name = "") {
   return null;
 }
 
+function fuegeBilderHinweiseHinzu(bilder, format, hinweise) {
+  const bereit = bilder.filter((b) => b.ocrHandoff === true);
+  if (bereit.length > 0) {
+    hinweise.push(hinweis("BILDER_FUER_OCR", `${bereit.length} eingebettete(s) Bild(er) erkannt und für die OCR-Übergabe vorgemerkt.`, { anzahl: bereit.length }));
+  }
+  for (const b of bilder) {
+    if (b.ocrHandoff === true) continue;
+    const beschreibung = b.ocrGegatetGrund === "FORMAT_DECODER_FEHLT"
+      ? `Eingebettetes Bild (${b.mimeTyp}) wird vom lokalen OCR-Dekoder nicht unterstützt (nur PNG/JPEG).`
+      : `Eingebettetes Bild überschreitet die OCR-Pixelgrenze (${BILD_PIXEL_GRENZEN.maxSeitePx} px / ${BILD_PIXEL_GRENZEN.maxPixel} Pixel).`;
+    const bereich = markiereAusgelassenenBereich({
+      grund: b.ocrGegatetGrund,
+      beschreibung,
+      quelle: { format, erkannteRolle: "ausgelassen", zuordnungsgrund: b.ocrGegatetGrund, status: "ausgelassen" },
+    });
+    hinweise.push(hinweis("BILD_OCR_GEGATET", beschreibung, { id: b.id, mimeTyp: b.mimeTyp, grund: b.ocrGegatetGrund, ausgelassenerBereich: bereich }));
+  }
+}
+
 /* ---------------------------------- Haupt --------------------------------- */
 export function parseDokumentTabellen({ buffer, name = "", grenzen } = {}) {
   const g = grenzenZusammen(grenzen);
@@ -1512,9 +1545,7 @@ export function parseDokumentTabellen({ buffer, name = "", grenzen } = {}) {
       if (!content) throw kaputt("content.xml fehlt im ODT-Paket");
       const { bilder, nachPfad } = extrahiereBilder(inhalte, "pictures/", "odt", g);
       const tabellen = leseOdtTabellen(liesUtf8Xml(content.daten), nachPfad, g, hinweise);
-      if (bilder.length > 0) {
-        hinweise.push(hinweis("BILDER_FUER_OCR", `${bilder.length} eingebettete(s) Bild(er) erkannt und für die OCR-Übergabe vorgemerkt.`, { anzahl: bilder.length }));
-      }
+      fuegeBilderHinweiseHinzu(bilder, "odt", hinweise);
       pruefeTextBudget(tabellen, hinweise, g);
       return { ok: true, format: "odt", tabellen, bilder, hinweise };
     }
@@ -1533,9 +1564,7 @@ export function parseDokumentTabellen({ buffer, name = "", grenzen } = {}) {
     if (!docEintrag) throw kaputt("word/document.xml fehlt im DOCX-Paket");
     const { bilder, nachPfad } = extrahiereBilder(inhalte, "word/media/", "docx", g);
     const tabellen = leseDocxTabellen(liesUtf8Xml(docEintrag.daten), docRels, nachPfad, g, hinweise);
-    if (bilder.length > 0) {
-      hinweise.push(hinweis("BILDER_FUER_OCR", `${bilder.length} eingebettete(s) Bild(er) erkannt und für die OCR-Übergabe vorgemerkt.`, { anzahl: bilder.length }));
-    }
+    fuegeBilderHinweiseHinzu(bilder, "docx", hinweise);
     pruefeTextBudget(tabellen, hinweise, g);
     return { ok: true, format: "docx", tabellen, bilder, hinweise };
   } catch (x) {
