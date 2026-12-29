@@ -92,30 +92,37 @@ describe("P29-W03: Alle 19 Betreiberkonsole-Tabs sind null-/undefined-/empty-/40
   });
 
   it("Tab 1-19 rendern ohne Absturz gegen undefined, null, {}, leere Arrays und fehlende Verschachtelungsfelder", () => {
-    for (const db of KAPUTTE_DBS) {
-      expect(() => render(BetreiberMandanten, { db, akt: AKT_NOOP, oeffne: () => {} })).not.toThrow();
-      expect(() => render(BetreiberDetail, { db, akt: AKT_NOOP, mandantId: "m-min", zurueck: () => {} })).not.toThrow();
-      expect(() => render(Selbststarts, { db, akt: AKT_NOOP })).not.toThrow();
-      expect(() => render(Demozugaenge)).not.toThrow();
-      expect(() => render(MandantNeuAnlegen, { db, akt: AKT_NOOP, onFertig: () => {} })).not.toThrow();
-      expect(() => render(Einrichtungszugriff, { modus: "betreiber", db })).not.toThrow();
-      expect(() => render(Adressaenderungen, { db })).not.toThrow();
-      if (!(Array.isArray(db?.rechnungen) && db.rechnungen.some((x) => x === null))) {
-        expect(() => render(BetreiberRechnungen, { db, akt: AKT_NOOP })).not.toThrow();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const db of KAPUTTE_DBS) {
+        expect(() => render(BetreiberMandanten, { db, akt: AKT_NOOP, oeffne: () => {} })).not.toThrow();
+        expect(() => render(BetreiberDetail, { db, akt: AKT_NOOP, mandantId: "m-min", zurueck: () => {} })).not.toThrow();
+        expect(() => render(Selbststarts, { db, akt: AKT_NOOP })).not.toThrow();
+        expect(() => render(Demozugaenge)).not.toThrow();
+        expect(() => render(MandantNeuAnlegen, { db, akt: AKT_NOOP, onFertig: () => {} })).not.toThrow();
+        expect(() => render(Einrichtungszugriff, { modus: "betreiber", db })).not.toThrow();
+        expect(() => render(Adressaenderungen, { db })).not.toThrow();
+        if (!(Array.isArray(db?.rechnungen) && db.rechnungen.some((x) => x === null))) {
+          expect(() => render(BetreiberRechnungen, { db, akt: AKT_NOOP })).not.toThrow();
+        }
+        expect(() => render(BetreiberKiKosten, { db, sitz: SITZ_BETREIBER })).not.toThrow();
+        expect(() => render(BetreiberRabatte, { db })).not.toThrow();
+        expect(() => render(BetreiberTarife, { db })).not.toThrow();
+        expect(() => render(Mandantenrechner, { db })).not.toThrow();
+        expect(() => render(BetreiberGrosskunden)).not.toThrow();
+        expect(() => render(Pakete, { db, akt: AKT_NOOP })).not.toThrow();
+        expect(() => render(BetreiberMeldungen)).not.toThrow();
+        expect(() => render(BetreiberSicherungen, { sitz: SITZ_BETREIBER, vorgabeDaten: null, vorgabeProtokoll: null })).not.toThrow();
+        expect(() => render(BetreiberDatenschutz, { sitz: SITZ_BETREIBER, vorgabeDaten: null })).not.toThrow();
+        expect(() => render(BetreiberLoeschbuch, { sitz: SITZ_BETREIBER, vorgabeDaten: null, vorgabeProtokoll: null })).not.toThrow();
+        expect(() => render(BetreiberRueckmeldungen)).not.toThrow();
+        expect(() => render(BetreiberDienstmodelle, { db, sitz: SITZ_BETREIBER })).not.toThrow();
+        expect(() => render(BetreiberZweifaktor, { ui: UI_2FA })).not.toThrow();
       }
-      expect(() => render(BetreiberKiKosten, { db, sitz: SITZ_BETREIBER })).not.toThrow();
-      expect(() => render(BetreiberRabatte, { db })).not.toThrow();
-      expect(() => render(BetreiberTarife, { db })).not.toThrow();
-      expect(() => render(Mandantenrechner, { db })).not.toThrow();
-      expect(() => render(BetreiberGrosskunden)).not.toThrow();
-      expect(() => render(Pakete, { db, akt: AKT_NOOP })).not.toThrow();
-      expect(() => render(BetreiberMeldungen)).not.toThrow();
-      expect(() => render(BetreiberSicherungen, { sitz: SITZ_BETREIBER, vorgabeDaten: null, vorgabeProtokoll: null })).not.toThrow();
-      expect(() => render(BetreiberDatenschutz, { sitz: SITZ_BETREIBER, vorgabeDaten: null })).not.toThrow();
-      expect(() => render(BetreiberLoeschbuch, { sitz: SITZ_BETREIBER, vorgabeDaten: null, vorgabeProtokoll: null })).not.toThrow();
-      expect(() => render(BetreiberRueckmeldungen)).not.toThrow();
-      expect(() => render(BetreiberDienstmodelle, { db, sitz: SITZ_BETREIBER })).not.toThrow();
-      expect(() => render(BetreiberZweifaktor, { ui: UI_2FA })).not.toThrow();
+      const keyWarnungen = consoleError.mock.calls.filter((args) => args.some((a) => typeof a === "string" && a.includes('unique "key" prop')));
+      expect(keyWarnungen).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
     }
   });
 

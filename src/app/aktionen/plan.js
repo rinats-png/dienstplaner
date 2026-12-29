@@ -15,6 +15,7 @@ import { genehmigungVeraltet, abwesenheitHinweis, eintragHinweis, bewusstBestaet
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
+import { planMitteilungFehlertext } from "../../ansichten/nachrichten.jsx";
 import { austrittWertFehler, austrittWeitZurueck } from "../../../server/lib/austritt.mjs";
 import { aktuellerBeginn } from "../../../server/lib/beschaeftigung.mjs";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
@@ -637,8 +638,7 @@ export function aktionenPlan(k) {
               : "Mitteilung verworfen. Die Planänderung selbst bleibt; bitte ggf. im Plan korrigieren.");
             if (typeof serverstandNachladen === "function") await serverstandNachladen((s2) => s2);
           } else {
-            melde(daten.meldung || (status === 409 ? "Diese Aufgabe ist schon erledigt." : status === 403 ? "Nur Leitung und Planung bestätigen Planänderungen."
-              : "Die Aufgabe ließ sich nicht erledigen."));
+            melde(planMitteilungFehlertext(status, daten));
           }
         } catch (e) {
           melde((e && e.message) || "Die Aufgabe ließ sich nicht erledigen.");

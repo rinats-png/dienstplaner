@@ -263,5 +263,21 @@ describe("Oberfläche: Postfach der Planung", () => {
     const pl = readFileSync(path.join(WURZEL, "src/app/aktionen/plan.js"), "utf8");
     expect(pl).toMatch(/planMitteilungEntscheiden: async \(id, entscheidung\) => \{[\s\S]{0,200}SP\.planMitteilungEntscheiden\(id, entscheidung\)/);
     expect(pl).toContain("await serverstandNachladen((s2) => s2)");
+    expect(pl).toContain("planMitteilungFehlertext(status, daten)");
+  });
+  it("Fehlertext: 409 monat-abgeschlossen, monat-nicht-freigegeben und konflikt liefern klare UI-Meldungen", async () => {
+    const ui = await import("../src/ansichten/nachrichten.jsx");
+    expect(ui.planMitteilungFehlertext(409, { code: "monat-abgeschlossen", meldung: "Server-Meldung Monat zu." }))
+      .toBe("Server-Meldung Monat zu.");
+    expect(ui.planMitteilungFehlertext(409, { code: "monat-abgeschlossen" }))
+      .toBe("Dieser Monat ist abgeschlossen. Die Mitteilung kann nicht mehr geändert werden.");
+    expect(ui.planMitteilungFehlertext(409, { code: "monat-nicht-freigegeben" }))
+      .toContain("noch nicht freigegeben");
+    expect(ui.planMitteilungFehlertext(409, { code: "konflikt" }))
+      .toContain("Gleichzeitig geändert");
+    expect(ui.planMitteilungFehlertext(409, { code: "erledigt" }))
+      .toBe("Diese Aufgabe ist schon erledigt.");
+    expect(ui.planMitteilungFehlertext(403, {})).toContain("Nur Leitung und Planung");
+    expect(ui.planMitteilungFehlertext(500, null)).toBe("Die Aufgabe ließ sich nicht erledigen.");
   });
 });
