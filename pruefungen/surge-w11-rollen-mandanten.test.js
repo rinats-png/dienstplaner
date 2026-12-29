@@ -220,7 +220,6 @@ let laden, routen = [];
 let konten, codes, B, rechte, erstbefuellung, sitzungenMod, ZF, BZ, AC, PW;
 let anfrageZaehler = 0;
 let codeZaehler = 0;
-let totpSchrittOffset = 0;
 
 const envSicherung = new Map();
 const GESETZTE_ENV = [
@@ -325,12 +324,14 @@ async function betreiberMitTotp({ raum = null, demo = false, mitFaktor = true } 
     ...(demo ? { demo: true } : {}),
   });
   let geheimBytes = null;
+  let eigSchritt = -1;
   if (mitFaktor) {
     const zfId = BZ.betreiberZweifaktorId(kontoHash);
     const start = await ZF.zweifaktorBeginnen(laden(), zfId, { name: "W11-Betreiber" });
     geheimBytes = ZF.base32Dekodieren(start.geheimnis);
     const vorSchrittMs = Date.now() - 30_000; // zeit-ok: Bestätigung im vorherigen Zeitschritt, aktueller Schritt bleibt frei
-    await ZF.zweifaktorBestaetigen(laden(), zfId, ZF.hotp(geheimBytes, ZF.schrittZu(vorSchrittMs)), vorSchrittMs);
+    eigSchritt = ZF.schrittZu(vorSchrittMs);
+    await ZF.zweifaktorBestaetigen(laden(), zfId, ZF.hotp(geheimBytes, eigSchritt), vorSchrittMs);
   }
   const sitz = await sitzungenMod.sitzungAnlegen(
     {
@@ -349,9 +350,9 @@ async function betreiberMitTotp({ raum = null, demo = false, mitFaktor = true } 
   );
   const frischerTotp = () => {
     if (!geheimBytes) return "000000";
-    const aktSchritt = ZF.schrittZu(Date.now()) + totpSchrittOffset; // zeit-ok: echter TOTP-Zeitschritt (+0 oder +1 innerhalb Toleranz)
-    totpSchrittOffset = (totpSchrittOffset + 1) % 2;
-    return ZF.hotp(geheimBytes, aktSchritt);
+    const minSchritt = ZF.schrittZu(Date.now()) - 1; // zeit-ok: monoton steigender TOTP-Schritt gegen 30s-Randtakt/Replay
+    eigSchritt = Math.max(eigSchritt + 1, minSchritt);
+    return ZF.hotp(geheimBytes, eigSchritt);
   };
   return { token: sitz.token, konto: kontoHash, totp: frischerTotp };
 }

@@ -231,7 +231,8 @@ async function kundenSitzungAnlegen({
     await ZF.zweifaktorBestaetigen(store, fid, ZF.hotp(geheim, ZF.schrittZu(startMs)), startMs);
     let eigSchritt = ZF.schrittZu(Date.now()) - 2; // zeit-ok: monoton steigende Schritte innerhalb des +/-1 TOTP-Fensters
     frischerCode = () => {
-      eigSchritt += 1;
+      const minSchritt = ZF.schrittZu(Date.now()) - 1; // zeit-ok: verhindert 401-Randfehler bei 30s-Taktwechsel
+      eigSchritt = Math.max(eigSchritt + 1, minSchritt);
       return ZF.hotp(geheim, eigSchritt);
     };
   }
