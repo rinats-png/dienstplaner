@@ -440,11 +440,15 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
     const verz = zustandsVerzeichnis();
     for (const [art, n] of Object.entries(BUECHER)) {
       let jetzt = null;
-      try { jetzt = await LESER[art](verz); } catch { jetzt = null; }
+      try { jetzt = await LESER[art](verz); } catch { return { fehlend: 0, buecher: [], fehler: `Buch ${n} nicht prüfbar` }; }
       let f = 0;
       let alt = null;
       let da = true;
-      try { await stat(path.join(kopie, n)); } catch { da = false; }
+      try { await stat(path.join(kopie, n)); }
+      catch (e) {
+        if (/** @type {any} */ (e)?.code === "ENOENT") da = false;
+        else return { fehlend: 0, buecher: [], fehler: `Kopie ${n} nicht prüfbar` };
+      }
       if (da) {
         try { alt = await LESER[art](kopie); } catch { return { fehlend: 0, buecher: [], fehler: `Kopie ${n} nicht prüfbar` }; }
         if (alt) {
@@ -461,10 +465,16 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
     }
     for (const z of Object.values(ZUSATZ_BUECHER)) {
       let vorRoh = null;
-      try { vorRoh = await readFile(path.join(kopie, z)); } catch { vorRoh = null; }
+      try { vorRoh = await readFile(path.join(kopie, z)); }
+      catch (e) {
+        if (/** @type {any} */ (e)?.code !== "ENOENT") return { fehlend: 0, buecher: [], fehler: `Kopie ${z} nicht prüfbar` };
+      }
       if (!vorRoh || vorRoh.length === 0) continue;
       let aktRoh = null;
-      try { aktRoh = await readFile(path.join(verz, z)); } catch { aktRoh = null; }
+      try { aktRoh = await readFile(path.join(verz, z)); }
+      catch (e) {
+        if (/** @type {any} */ (e)?.code !== "ENOENT") return { fehlend: 0, buecher: [], fehler: `Buch ${z} nicht prüfbar` };
+      }
       const zf = appendOnlyFehlend(aktRoh, vorRoh);
       if (zf > 0) { fehlend += zf; buecher.push(z); }
     }

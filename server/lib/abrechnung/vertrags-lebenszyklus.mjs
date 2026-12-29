@@ -870,11 +870,26 @@ export function vertragsAenderungPlanen(lz, aenderung) {
   let vertragsendeAm = letzte.vertragsendeAm;
   let phase = letzte.phase;
 
+  if (aenderung.phase !== undefined) {
+    return absage(
+      "PHASE_NICHT_AENDERBAR",
+      "Die Laufzeit einer Test- oder Pilotphase wird über diesen Änderungsweg nicht stillschweigend verändert.",
+      422,
+    );
+  }
+
   if (aenderung.grund === "pilot_umwandlung") {
     if (vertragBasis.status !== "testbetrieb") {
       return absage(
         "UEBERGANG",
         `Pilotumwandlung erfordert Status „testbetrieb“ (aktuell: „${vertragBasis.status}“).`,
+        409,
+      );
+    }
+    if (letzte.phase?.beendetDurchUmwandlungAm || letzte.geplanterStatus === "aktiv") {
+      return absage(
+        "UEBERGANG",
+        "Eine Pilotumwandlung wurde bereits ausgeführt oder vorgemerkt.",
         409,
       );
     }
@@ -1029,7 +1044,7 @@ export function vertragStandAm(lz, datum) {
     summen,
     fristen,
     abrechnungErlaubt: phaseStatus.hatPhase && phaseStatus.abgelaufen
-      ? !!v.vertraglicheGrundlage
+      ? (abrechnungPruefen(v.vertragBasis).ok || (v.geplanterStatus === "aktiv" && !!v.vertraglicheGrundlage))
       : (v.geplanterStatus === "aktiv" ? !!v.vertraglicheGrundlage : abrechnungPruefen(v.vertragBasis).ok),
     loeschung: LOESCHUNG_DURCH_VERTRAGSENDE,
     hinweis: FRIST_S9_HINWEIS,

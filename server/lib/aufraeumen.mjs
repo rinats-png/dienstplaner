@@ -109,7 +109,8 @@ const testAblauf = (m) => (m && typeof m === "object" && !Array.isArray(m)
  * @param {Array<{ raum: string, kern: any }>} kerne  Raumname und Kerninhalt
  * @param {Date|number} jetzt
  * @param {{ aufbewahrungTage?: number, konten?: Array<any>,
- *   begonnen?: Iterable<string>, kontenUnvollstaendig?: boolean }} [o]
+ *   begonnen?: Iterable<string>, kontenUnvollstaendig?: boolean,
+ *   vertragsraeume?: Iterable<string>, vertraegeUnvollstaendig?: boolean }} [o]
  *   konten: alle Zugangskonten (Inhalt der konto:*-Einträge). Sie sind die
  *   erste serverseitige Bestätigung.
  *   begonnen: Räume, für die der Server eine Löschung bereits begonnen hat
@@ -119,14 +120,18 @@ const testAblauf = (m) => (m && typeof m === "object" && !Array.isArray(m)
  *   wartet lieber.
  * @returns {string[]} Raumnamen, für die alle Bedingungen erfüllt sind
  */
-export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEWAHRUNG_TAGE, konten = [], begonnen = [], kontenUnvollstaendig = false } = {}) {
+export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEWAHRUNG_TAGE, konten = [], begonnen = [], kontenUnvollstaendig = false, vertragsraeume = [], vertraegeUnvollstaendig = false } = {}) {
   const angefangen = new Set(begonnen || []);
+  const mitVertrag = new Set(vertragsraeume || []);
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
   const fristTage = Number(aufbewahrungTage);
-  if (!Number.isFinite(t) || !Number.isFinite(fristTage) || fristTage < 0) return [];
+  if (!Number.isFinite(t) || !Number.isFinite(fristTage) || fristTage < 0 || vertraegeUnvollstaendig === true) return [];
   const aus = [];
   for (const { raum, kern } of kerne || []) {
     if (typeof raum !== "string" || !raum.startsWith("t-")) continue;
+    /* S-9 (04.04): Ein Raum mit hinterlegtem Vertragsdatensatz wird nie automatisch gelöscht —
+       Vertragsende, Abwicklung oder Aufbewahrungsprüfung erfordern eine bewusste Betreiberprüfung. */
+    if (mitVertrag.has(raum)) continue;
     /* Der Kern: JEDER Betrieb darin muss ein selbst angelegter Testbetrieb mit
        Ablaufdatum sein. Ein Betrieb ohne Status, mit anderem Status oder in
        unbekannter Form hält den Raum fest — auch ein eingeschleuster. */
@@ -204,6 +209,27 @@ async function kontenLesen(store, fehler) {
 }
 
 /**
+ * Alle Räume, für die unter `vertrag:<raum>:<mandantId>` ein Vertragsdatensatz existiert (S-9, fail-closed).
+ * @returns {Promise<{ vertragsraeume: Set<string>, unvollstaendig: boolean }>}
+ */
+async function vertragsraeumeLesen(store, fehler) {
+  const vertragsraeume = new Set();
+  try {
+    const { blobs } = await store.list({ prefix: "vertrag:" });
+    for (const b of blobs || []) {
+      const key = b && typeof b.key === "string" ? b.key : "";
+      if (!key.startsWith("vertrag:")) continue;
+      const raum = key.slice("vertrag:".length).split(":")[0];
+      if (raum) vertragsraeume.add(raum);
+    }
+    return { vertragsraeume, unvollstaendig: false };
+  } catch (e) {
+    fehler.push({ raum: null, grund: `Vertragsliste nicht lesbar: ${String(e && e.message || e).slice(0, 120)}` });
+    return { vertragsraeume, unvollstaendig: true };
+  }
+}
+
+/**
  * Ein Lauf. Wirft nie — jedes Ergebnis steht im Rückgabewert und im Vermerk.
  *
  * @param {object} store      Store „centric"
@@ -274,11 +300,12 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       if (kern) kerne.push({ raum, kern });
     }
     const { konten, unvollstaendig } = await kontenLesen(store, vermerk.fehler);
+    const { vertragsraeume, unvollstaendig: vertraegeUnvollstaendig } = await vertragsraeumeLesen(store, vermerk.fehler);
     const begonnen = (await store.list({ prefix: "loeschung:" })).blobs
       .map((b) => b.key.slice("loeschung:".length));
 
     for (const raum of zuLoeschendeTestraeume(kerne, t, { aufbewahrungTage, konten, begonnen,
-      kontenUnvollstaendig: unvollstaendig })) {
+      kontenUnvollstaendig: unvollstaendig, vertragsraeume, vertraegeUnvollstaendig })) {
       if (abbruch()) { vermerk.abgebrochen = true; break; }
       let ergebnis;
       try {

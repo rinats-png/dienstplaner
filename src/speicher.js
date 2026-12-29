@@ -538,6 +538,16 @@ async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
 }
 
 /**
+ * Rein lesender Aktivierungs- und Integritätsstatus der WR-4-Zweitfreigabe (ID 68).
+ * Gibt keine Geheimnisse, Kennungen oder Token zurück.
+ */
+export async function wr4StatusLesen() {
+  return betreiberSenden("/api/betreiber/wr4/status", { method: "GET" },
+    { gueltig: (d) => typeof d.stand === "string" && typeof d.schalterAn === "boolean" && typeof d.aktiv === "boolean",
+      vorgabe: "WR-4-Status ließ sich nicht laden.", offen: "WR-4-Status ließ sich nicht prüfen (fail-closed)." });
+}
+
+/**
  * Was die Löschung eines Datenraums mitnähme (W14): Art (demo | test | kunde), Umfang, die verlangte Eingabe und
  * `stand`, an den die Löschung gebunden ist. Liest nur.
  */

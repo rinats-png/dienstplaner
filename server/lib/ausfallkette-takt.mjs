@@ -15,7 +15,7 @@
    ========================================================================== */
 
 import { randomBytes } from "node:crypto";
-import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
+import { bestandLesenStreng, bestandSchreiben, unterRaumsperre, journalSchluessel } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
@@ -658,7 +658,17 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
   try {
     erg = await bestandSchreiben(store, raum, neuBestand, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
   } catch (e) {
-    await rueckrollen();
+    /* Wurde das Schreibjournal (WAL) bereits angelegt oder ist es nicht prüfbar, darf der
+       Zustands-/Warte-/Zustell-Sidecar NICHT zurückgerollt werden: Der nächste Zugriff spielt
+       das Journal vorwärts ein (sonst Split-Brain: verwaiste Angebote ohne Kette/Timer). */
+    let journalOffen = true;
+    try {
+      const j = await store.get(journalSchluessel(raum), { type: "json" });
+      journalOffen = j !== null && j !== undefined;
+    } catch {
+      journalOffen = true;
+    }
+    if (!journalOffen) await rueckrollen();
     throw e;
   }
   if (!erg.ok) {

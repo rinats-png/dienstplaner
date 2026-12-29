@@ -156,8 +156,17 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
 }
 
 /* ---- W215: Vertragsdaten und Aufbewahrungsregister ---- */
-const FOLGE = { testbetrieb: ["aktiv", "abwicklung"], aktiv: ["gekuendigt"], gekuendigt: ["vertragsende", "aktiv"], vertragsende: ["abwicklung"],
-  abwicklung: ["pruefung"], pruefung: ["abgeschlossen"], abgeschlossen: [] };
+const FOLGE = {
+  entwurf: ["testbetrieb", "aktiv", "abwicklung"],
+  testbetrieb: ["aktiv", "pausiert", "abwicklung"],
+  aktiv: ["pausiert", "gekuendigt"],
+  pausiert: ["aktiv", "gekuendigt", "abwicklung"],
+  gekuendigt: ["vertragsende", "aktiv"],
+  vertragsende: ["abwicklung"],
+  abwicklung: ["pruefung"],
+  pruefung: ["abgeschlossen"],
+  abgeschlossen: [],
+};
 const STATUS_TEXT = { entwurf: "Entwurf", testbetrieb: "Testbetrieb", aktiv: "Aktiv", pausiert: "Pausiert", gekuendigt: "Gekündigt", vertragsende: "Vertragsende", abwicklung: "Abwicklung",
   pruefung: "Prüfung", abgeschlossen: "Abgeschlossen" };
 const S9 = "Das Vertragsende löst keine Löschung aus. Welche Frist danach gilt (S-9), ist eine rechtliche Prüfung und wird hier nicht festgelegt.";
@@ -586,9 +595,9 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const vertraege = Array.isArray(daten.vertraege) ? daten.vertraege : [];
   const fehler = m.fehler || fehlerVorgabe || null;
   const detailZusammen = (d) => d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, buchungen: d.buchungen, zahlung: d.zahlung, fristen: d.fristen };
-  const detailNachladen = async (v) => {
+  const detailNachladen = async (v, fristenFallback = undefined) => {
     try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d ? detailZusammen(d) : v); }
-    catch { setDetail(v); }
+    catch { setDetail(fristenFallback !== undefined ? { ...v, fristen: fristenFallback } : v); }
   };
   const oeffnen = async (v) => {
     m.setFehler(null);
@@ -604,7 +613,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
     const r = await SP.vertragAendern({ aktion: "wechseln", raum: detail.raum, mandantId: detail.mandantId, nach: wechsel.nach, am: wechsel.am,
       vermerk: wechsel.vermerk.trim(), ...(wechsel.nach === "aktiv" && detail.status === "testbetrieb" ? { vertragsbeginn: wechsel.beginn } : {}),
       ...(wechsel.nach === "gekuendigt" ? { vertragsendeAm: wechsel.ende } : {}), zweifaktor: c });
-    await detailNachladen(r.vertrag); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); m.setHinweis(`Status: ${STATUS_TEXT[r.vertrag.status]}.`); await laden();
+    await detailNachladen(r.vertrag, r.fristen); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); m.setHinweis(`Status: ${STATUS_TEXT[r.vertrag.status]}.`); await laden();
   });
   const moeglich = detail ? FOLGE[detail.status] || [] : [];
   return (
@@ -642,7 +651,9 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
             <Erklaerungen liste={detail.erklaerungen} />
             <Buchungen liste={detail.buchungen} label="Buchungen und Anfragen der Leitung" />
             <Fristen f={detail.fristen} />
-            {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>Abgeschlossen; kein weiterer Übergang.</div> : (
+            {["vertragsende", "abwicklung", "pruefung"].includes(detail.status) && (
+              <div role="note" data-s9-hinweis="">{S9} Vor dem Abschluss den Datenexport über die Betriebsleitung sichern (kein automatischer Löschlauf).</div>)}
+            {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>{detail.status === "abgeschlossen" ? "Abgeschlossen; kein weiterer Übergang." : "Kein weiterer Übergang verfügbar."}</div> : (
               <div style={{ display: "grid", gap: 10 }}>
                 <Field label="Nächster Status"><Sel value={wechsel.nach} onChange={(e) => setWechsel({ ...wechsel, nach: e.target.value })}>
                   <option value="">bitte wählen</option>

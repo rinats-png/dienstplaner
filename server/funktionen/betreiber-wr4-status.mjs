@@ -160,7 +160,10 @@ export default async (req) => {
 
   /** @type {{gebunden: false} | {gebunden: true, epoche: string | null}} */
   let ep = { gebunden: false };
-  if (faelleRoh.some((f) => f.epocheGebunden === true)) {
+  const hatGebundeneFaelle = faelleRoh.some((f) => f.epocheGebunden === true);
+  const umgebung = String(process.env.NODE_ENV || "").trim().toLowerCase();
+  const epochePflicht = umgebung !== "development" && umgebung !== "test";
+  if (faelleRoh.length > 0 && (hatGebundeneFaelle || epochePflicht)) {
     try {
       const gelesen = await epocheDateiLesen(zustandsVerzeichnis());
       ep = gelesen && typeof gelesen.epoche === "string" && gelesen.epoche

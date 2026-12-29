@@ -2228,7 +2228,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       });
       if (!aendErg.ok) {
         const code = typeof aendErg.code === "string" ? aendErg.code : "VERTRAG_AENDERUNG_UNGUELTIG";
-        return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: aendErg.fehler || "Vertragsänderung abgewiesen." };
+        return { ok: false, status: fehlerStatusFuerCode(code, aendErg.status || 422), code, fehler: aendErg.fehler || aendErg.grund || "Vertragsänderung abgewiesen." };
       }
       const neu = [...erg.eintraege];
       neu[idx] = aendErg.lebenszyklus;
@@ -2271,11 +2271,33 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     });
     if (!angelegt.ok) {
       const code = typeof angelegt.code === "string" ? angelegt.code : "VERTRAG_UNGUELTIG";
-      return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: angelegt.fehler || "Vertragsdaten ungültig." };
+      return { ok: false, status: fehlerStatusFuerCode(code, angelegt.status || 422), code, fehler: angelegt.fehler || angelegt.grund || "Vertragsdaten ungültig." };
     }
-    const rest = erg.eintraege.filter((e) => !istObjekt(e) || !angelegt.lebenszyklus.vertragsId || e.vertragsId !== angelegt.lebenszyklus.vertragsId);
-    await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...rest, angelegt.lebenszyklus]);
-    return { ok: true, status: 201, daten: { eintrag: angelegt.lebenszyklus } };
+    const neuVertrag = angelegt.lebenszyklus;
+    if (neuVertrag.vertragsId && erg.eintraege.some((e) => istObjekt(e) && e.vertragsId === neuVertrag.vertragsId)) {
+      return {
+        ok: false,
+        status: 409,
+        code: "VERTRAG_VORHANDEN",
+        fehler: "Ein Vertrag mit dieser vertragsId existiert bereits (kein Überschreiben).",
+      };
+    }
+    if (neuVertrag.versionen?.[0]?.phase?.modus === "pilot" && erg.eintraege.some((e) => (
+      istObjekt(e)
+      && e.raum === neuVertrag.raum
+      && e.mandantId === neuVertrag.mandantId
+      && Array.isArray(e.versionen)
+      && e.versionen.some((v) => istObjekt(v) && istObjekt(v.phase) && v.phase.modus === "pilot")
+    ))) {
+      return {
+        ok: false,
+        status: 409,
+        code: "PILOT_BEREITS_AKTIVIERT",
+        fehler: "Für diesen Betrieb existiert bereits eine aktive oder beanspruchte 60-Tage-Pilotphase.",
+      };
+    }
+    await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...erg.eintraege, neuVertrag]);
+    return { ok: true, status: 201, daten: { eintrag: neuVertrag } };
   },
 
   async angeboteLesenFn({ store, query, qaRaum, qaMandanten }) {

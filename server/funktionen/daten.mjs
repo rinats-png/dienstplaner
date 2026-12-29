@@ -121,7 +121,7 @@ import { nachgeben, inHaeppchen, jsonStrom } from "../lib/nachgeben.mjs";
 import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, erlaubteEintragFelder, ANHANG_FELDER, ANHANG_ROLLEN, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
-import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, jsonBytes, jsonBytesFestSchritte, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
+import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, jsonBytes, jsonBytesFestSchritte, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben, journalSchluessel,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler, einsatzortAmAngleichen } from "../lib/geo.mjs";
 import { bestandFachkraftquoteFehler } from "../lib/fachkraftquote.mjs";
@@ -6843,6 +6843,25 @@ async function behandeln(req, context, ctx) {
           { ...gS.bestand, mandanten: gS.bestand.mandanten.map((x) => (x === mS ? neuS : x)) },
           { erwarteterStand: gS.stand, durch: s.name || "Selbstbuchung" }).catch((e) => { schreibFehlerS = e; return { ok: false }; });
         if (!ergS.ok) {
+          if (schreibFehlerS !== null) {
+            /* Wurde das Schreibjournal (WAL) bereits angelegt oder ist es nicht prüfbar, darf die
+               Buchungshistorie NICHT zurückgerollt werden: Der nächste Lese-/Schreibzugriff spielt
+               das Journal vorwärts ein und schließt den Bestandseintrag ab (sonst Split-Brain:
+               „Nichts gebucht“ + fehlender Prüfspur-Eintrag trotz wirksamer Buchung). */
+            let journalOffenS = true;
+            try {
+              const jS = await store.get(journalSchluessel(s.bestand), { type: "json" });
+              journalOffenS = jS !== null && jS !== undefined;
+            } catch {
+              journalOffenS = true;
+            }
+            if (journalOffenS) {
+              const ursprungS = /** @type {any} */ (schreibFehlerS).name || "Error";
+              console.error(`Selbstbuchung: Offenes Schreibjournal nach bestandSchreiben-Fehler (${s.bestand}, bereich=${bereichS}, ursprung=${ursprungS}) — Historie bewusst beibehalten.`);
+              await protokoll("schreiben", kS, "fehler", "Selbstbuchung: Journal offen", wer);
+              return antwort({ fehler: "Der Speichervorgang konnte nicht bestätigt werden. Bitte neu laden und den Buchungsstand prüfen.", code: "SPEICHER_UNKLAR" }, 503);
+            }
+          }
           try {
             await historieSchreiben(store, s.bestand, betriebS, hS.kette);
           } catch (rollbackFehlerS) {
@@ -7013,7 +7032,7 @@ async function behandeln(req, context, ctx) {
             ? `Vertragsdaten gruendung · aktiv=${ergV.vertrag.gruendungInVorbereitung === true}`
             : `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`;
         await protokoll("schreiben", kV, "erfolg", spurV, wer);
-        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag) });
+        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag), fristen: vertragsendeFristen(ergV.vertrag.vertragsendeAm, heuteV) });
       });
     }
 
@@ -8724,11 +8743,23 @@ async function behandeln(req, context, ctx) {
             { erwarteterStand: mitP.stand, durch: s.name || "Sicherungsschlüssel" });
           return !!ergP.ok;
         }).catch(async () => {
-          /* Ausgang unklar: Steht die Mitteilung im gespeicherten Stand, gilt sie als geschrieben. */
+          /* Ausgang unklar: Steht die Mitteilung im gespeicherten Stand (oder ausdrücklich in einem
+             offenen, lesbaren WAL-Journal, das beim nächsten Zugriff vorwärts eingespielt wird), gilt
+             sie als geschrieben — sonst fail-closed Schlüssel widerrufen. */
+          const marke = `n-pexport-${skNr}-`;
           const nachP = await bestandLesenStreng(store, s.bestand).catch(() => null);
-          const mN = nachP ? eigenerBetrieb(nachP.bestand, s) : null;
-          return !!(mN && Array.isArray(mN.betrieb.nachrichten)
-            && mN.betrieb.nachrichten.some((n) => n && String(n.id).startsWith(`n-pexport-${skNr}-`)));
+          if (nachP) {
+            const mN = eigenerBetrieb(nachP.bestand, s);
+            return !!(mN && Array.isArray(mN.betrieb.nachrichten)
+              && mN.betrieb.nachrichten.some((n) => n && String(n.id).startsWith(marke)));
+          }
+          try {
+            const jP = await store.get(journalSchluessel(s.bestand), { type: "json" });
+            return !!(jP && typeof jP === "object" && Array.isArray(jP.schritte)
+              && jP.schritte.some((st) => st && st.art === "setzen" && st.wert && JSON.stringify(st.wert).includes(marke)));
+          } catch {
+            return false;
+          }
         });
         if (!skMeldung) {
           if (!(await sitzungen().delete(`sk:${hash(roh)}`).then(() => true, () => false)))
