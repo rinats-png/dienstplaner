@@ -52,6 +52,7 @@ www.centric-dienstplanung.de {
 		Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=(), usb=()"
 		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 		-Server
+		-Via
 	}
 }
 
