@@ -347,6 +347,27 @@ describe("Fehler je Person, Abbrechen, Neustart, Anhalten", () => {
     mailAntwort = () => ({ ok: true });
   });
 
+  it("unsicherer Versandausgang nach DATA: kein Auto-Retry, Fehler versand-unsicher", async () => {
+    await neuePersonen(["q1"]);
+    let aufrufe = 0;
+    mailAntwort = (an) => {
+      if (an.startsWith("q1")) {
+        aufrufe += 1;
+        return { ok: false, klasse: "temporaer", unsicher: true };
+      }
+      return { ok: true };
+    };
+    post = [];
+    expect((await starten({ personIds: ["q1"] })).status).toBe(200);
+    vor(601);
+    await lauf();
+    for (let i = 0; i < 4; i += 1) { vor(95); await lauf(); }
+    const s = await api(T.leitung, { aktion: "status" });
+    expect(s.stapel.posten.find((p) => p.person.id === "q1")).toMatchObject({ stand: "fehler", grund: "versand-unsicher" });
+    expect(aufrufe).toBe(1);
+    mailAntwort = () => ({ ok: true });
+  });
+
   it("nach Neustart (Arbeitsspeicher leer, Eintrag in der Ablage) geht die Arbeit weiter; liegengebliebene Posten kommen zurück", async () => {
     await neuePersonen(["r1", "r2", "r3"]);
     post = [];

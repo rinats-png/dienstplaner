@@ -528,7 +528,17 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   };
   await schreiben("offen");
   const status = (s, extra) => endgueltig(s, extra);
+  const istUnsicher = (x) => !!x && (
+    x.unsicher === true
+    || x.klasse === "unsicher"
+    || x.code === "VERSAND_UNSICHER"
+    || x.code === "VERSAND_UNSICHER_GESPERRT"
+  );
   const fehlschlag = async (r, code) => {
+    if (istUnsicher(r)) {
+      zustellEreignis(kanal, "endgueltig");
+      return endgueltig("gescheitert", { grund: "unsicher", code: "unsicher", klasse: "unsicher" });
+    }
     const klasse = r && (r.klasse === "dauerhaft" || r.klasse === "konfiguration") ? r.klasse : "temporaer";
     if (klasse === "dauerhaft") {
       zustellEreignis(kanal, "endgueltig");
@@ -625,7 +635,7 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
       idempotenz: opt,
       dringend: istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend,
     })
-      .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer" })));
+      .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer", ...(istUnsicher(e) ? { unsicher: true } : {}) })));
     if (r.ok) {
       if (!r.trocken) zustellEreignis("mail", "zugestellt");
       return status("gesendet", r.trocken ? { trocken: true } : {});

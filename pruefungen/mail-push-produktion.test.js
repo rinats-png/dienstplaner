@@ -111,6 +111,19 @@ describe("Warteschlange: Wiederholung, Backoff, Abbruchgrenze", () => {
     expect(await status(m, "n1", "mail")).toMatchObject({ status: "gesendet", versuche: 2 });
   });
 
+  it("Abbruch nach DATA (unsicher: true): kein blinder Auto-Retry und kein Doppelversand", async () => {
+    process.env.CENTRIC_ZUSTELL_BACKOFF = "10,20";
+    const m = betrieb({ nachrichten: [mitteilung("n-unsicher", "l1")] });
+    post.mailAntworten.push({ ok: false, klasse: "temporaer", unsicher: true });
+    let t = JETZT;
+    for (let i = 0; i < 4; i++) { await stelleZu(m, ["n-unsicher"], { jetzt: t }); t += 3600_000; }
+    expect(post.mails).toHaveLength(1);
+    const st = await status(m, "n-unsicher", "mail");
+    expect(st).toMatchObject({ status: "gescheitert", grund: "unsicher", code: "unsicher", klasse: "unsicher", versuche: 1 });
+    expect((await laden_warte()).length).toBe(0);
+    expect(Z.zustellZaehlung().mail.endgueltig).toBe(1);
+  });
+
   it("Abbruchgrenze: nach Plan+1 Versuchen endgültig fehlgeschlagen, danach nie wieder", async () => {
     process.env.CENTRIC_ZUSTELL_BACKOFF = "10,20";                        // höchstens 3 Versuche
     const m = betrieb({ nachrichten: [mitteilung("n2", "l1")] });

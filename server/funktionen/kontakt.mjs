@@ -216,6 +216,12 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
       return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": String(wartet) });
     }
 
+    const istUnsicher = (x) => !!x && (
+      x.unsicher === true
+      || x.klasse === "unsicher"
+      || x.code === "VERSAND_UNSICHER"
+      || x.code === "VERSAND_UNSICHER_GESPERRT"
+    );
     const intern = nachrichtBauen(p.daten);
     const replyTo = intern.replyTo && adresseGueltig(intern.replyTo) ? intern.replyTo : null;
     let r = null;
@@ -224,9 +230,12 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
         r = await senden(postfach, intern.betreff, intern.text, {
           html: intern.html,
           inlineBilder: intern.inlineBilder,
+          idempotenz: `intern-${bestaetigungIdempotenz(d.marke)}`,
           ...(replyTo ? { replyTo } : {}),
         });
-      } catch { r = { ok: false, klasse: "temporaer" }; }
+      } catch (err) {
+        r = { ok: false, klasse: "temporaer", ...(istUnsicher(err) ? { unsicher: true } : {}) };
+      }
     }
     /* Kein Postfach oder kein Mailweg (Trockenlauf): nichts geht hinaus. Statt die Anfrage zu verlieren, liegt sie in der
        internen Ablage; die Person erfährt ehrlich, dass keine E-Mail-Zustellung eingerichtet ist. Ein Fehler beim
@@ -250,8 +259,9 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
       }, 200, origin);
     }
     if (!r || !r.ok) {
-      markeFreigeben(d.marke);
-      await protokoll("kontakt", k, "fehler", `Versand: ${String((r && r.klasse) || "unbekannt").slice(0, 40)}`);
+      const unsicher = istUnsicher(r);
+      if (!unsicher) markeFreigeben(d.marke);
+      await protokoll("kontakt", k, "fehler", `Versand: ${unsicher ? "unsicher" : String((r && r.klasse) || "unbekannt").slice(0, 40)}`);
       return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
     }
     const quittung = quittungAusstellen(p.daten.anliegen, "zugestellt");
