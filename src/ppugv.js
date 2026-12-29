@@ -113,6 +113,7 @@ const WERTE_2024_01 = {
   neurochirurgie: { tag: 9, nacht: 18, hilfskraftTag: 0.10, hilfskraftNacht: 0.05 },
 };
 
+/* Hinweis: Für 2021-Stichtage nutzt BEREICHE bereits die konsolidierte Nummerierung (Nr. 2–18) aus § 6 Abs. 1 PpUGV. */
 const SAETZE = [
   {
     ab: "2021-02-01", bis: "2021-12-31",
@@ -217,7 +218,7 @@ export function pruefeSchicht(lage) {
 
   /* Der anrechenbare Hilfskraftanteil ist ein Anteil am Gesamtpersonal.
      Was darüber liegt, zählt für die Untergrenze nicht mit. */
-  const hilfskraefteAnrechenbar = Math.min(hk, Math.floor(gesamt * g.hilfskraftAnteil));
+  const hilfskraefteAnrechenbar = Math.min(hk, Math.floor((gesamt * Math.round(g.hilfskraftAnteil * 100)) / 100));
   const angerechnet = fk + hilfskraefteAnrechenbar;
 
   const erfuellt = angerechnet >= noetig;
