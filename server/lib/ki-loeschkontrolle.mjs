@@ -133,7 +133,7 @@ const SCOPE_HASH_RE = /^[0-9a-f]{64}$/;
 const ROLLE_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
 const NULL_HASH = "0".repeat(64);
-const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{12,})/;
+const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|(?<![A-Za-z0-9])sk-[0-9A-Za-z_-]{16,}|(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+/=-]{12,})/;
 
 const LOG_EXPORT_FELDER = Object.freeze([
   "version",
@@ -513,10 +513,21 @@ function csvZelle(wert) {
   return sicher;
 }
 
+const geheimnisWertMaskieren = (wert) => (typeof wert === "string" && GEHEIM_TEXT_RE.test(wert) ? "[ENTFERNT]" : wert);
+
+function objektGeheimnisMaskieren(obj) {
+  const aus = {};
+  for (const [k, w] of Object.entries(obj)) {
+    if (w && typeof w === "object" && !Array.isArray(w)) aus[k] = objektGeheimnisMaskieren(w);
+    else aus[k] = geheimnisWertMaskieren(w);
+  }
+  return aus;
+}
+
 function logExportZeile(e) {
   const aus = {};
   for (const k of LOG_EXPORT_FELDER) {
-    if (Object.hasOwn(e, k)) aus[k] = e[k];
+    if (Object.hasOwn(e, k)) aus[k] = geheimnisWertMaskieren(e[k]);
   }
   return aus;
 }
@@ -1419,12 +1430,12 @@ export function erzeugeKiLoeschkontrolle(o) {
       ausnahmeHinweis: MISSBRAUCHS_AUSNAHME_HINWEIS,
       zusammenfassung,
       sperren: sperren
-        .map((s) => ({
+        .map((s) => objektGeheimnisMaskieren({
           ...s,
           offeneUeberfaellig: angereichert.filter((v) => v.scopeHash === s.scopeHash && v.tag7Ueberfaellig).length,
         }))
         .sort((a, b) => a.scopeHash.localeCompare(b.scopeHash)),
-      vorgaenge: gefiltert,
+      vorgaenge: gefiltert.map(objektGeheimnisMaskieren),
     });
   }
 
