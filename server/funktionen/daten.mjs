@@ -2917,7 +2917,7 @@ async function behandeln(req, context, ctx) {
          unvollständige oder ungültige Angabe ist ein Fehler, nie ein stiller Vollabruf. */
       const fensterG = bestandFensterAn() && pfad === "bestand" ? fensterAusAnfrage(url.searchParams) : null;
       if (fensterG && "fehler" in fensterG) return antwort({ fehler: "Ungültiges Fenster.", text: fensterG.fehler, code: "FENSTER_UNGUELTIG" }, 422);
-      if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
+      if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung && s.demo !== true
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       /* Offene Antworten begrenzen: vor dem Lesen fragen, ob noch Platz ist (503 LESEN_BELEGT mit Retry-After). */
       const groesseG = (await raumGroesseAblage(store, String(s.bestand))) ?? 0;
