@@ -329,7 +329,7 @@ export function BranchenregelwerkeEditor({
   const fetcher = apiFetch || (typeof fetch === "function" ? fetch : null);
 
   useEffect(() => {
-    if (!fetcher || !sitz || !rolleDarfLesen || istDemo || Array.isArray(initialRegelwerke)) return undefined;
+    if (!fetcher || !sitz || !rolleDarfLesen || Array.isArray(initialRegelwerke)) return undefined;
     let abgebrochen = false;
     setVersionsKetteServer(null);
     setVersionsAuswahlServer(null);
@@ -398,7 +398,7 @@ export function BranchenregelwerkeEditor({
         }
       });
     return () => { abgebrochen = true; };
-  }, [fetcher, sitz, rolleDarfLesen, istDemo, initialRegelwerke, effektiverStichtag]);
+  }, [fetcher, sitz, rolleDarfLesen, initialRegelwerke, effektiverStichtag]);
 
   const validierung = useMemo(() => validiereBranchenregelwerk(regelwerk), [regelwerk]);
   const konflikte = useMemo(

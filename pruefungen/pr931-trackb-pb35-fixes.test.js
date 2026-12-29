@@ -744,6 +744,63 @@ describe("PR #931 PB-35-F1 & PB-35-F2: Branchenregelwerke Editor & Backend", () 
     expect(textInhalt(baum)).toContain("Sicherheitsgewerbe-Länderregister: 16 Länder");
   });
 
+  it("PB-35 (Demo auto-GET): lädt GET /api/branchenregelwerke im Demobetrieb lesend und hält alle Schreibaktionen gesperrt", async () => {
+    const treiber = erstelleHooksTreiber();
+    vi.resetModules();
+    vi.doMock("react", () => ({ default: treiber.reactMock, ...treiber.reactMock }));
+    const { BranchenregelwerkeEditor } = await import("../src/ansichten/BranchenregelwerkeEditor.jsx");
+
+    const apiDemo = vi.fn(async (_url, opt = {}) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        regelwerke: [],
+        // Defense-in-depth: selbst ein fehlerhaftes darfSchreiben=true darf im Demomodus nichts öffnen.
+        darfSchreiben: opt.method === "GET",
+        tarifdatenKatalog: {
+          pruefstatus: "vorlaeufig",
+          sperrt: false,
+          pakete: { pflege: {} },
+          bdsw: { laenderGesamt: 16 },
+        },
+      }),
+    }));
+
+    const demoSitz = { demo: true, rolle: "leitung", person: { rolle: "leitung" } };
+    treiber.render(BranchenregelwerkeEditor, {
+      sitz: demoSitz,
+      apiFetch: apiDemo,
+      stichtag: "2026-12-29",
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const baum = treiber.render(BranchenregelwerkeEditor, {
+      sitz: demoSitz,
+      apiFetch: apiDemo,
+      stichtag: "2026-12-29",
+    });
+
+    expect(apiDemo).toHaveBeenCalledTimes(1);
+    expect(apiDemo.mock.calls[0][0]).toBe("/api/branchenregelwerke?stichtag=2026-12-29");
+    expect(apiDemo.mock.calls[0][1]?.method).toBe("GET");
+
+    const txt = textInhalt(baum);
+    expect(txt).toContain("Tarifdaten-Referenzregister (nur lesend)");
+    expect(txt).toContain("Sicherheitsgewerbe-Länderregister: 16 Länder");
+    expect(txt).toContain("Nur-Lesen-Ansicht:");
+
+    const speichernBtn = findeAlle(baum, (el) => el?.props && textInhalt(el.props.children).trim() === "Speichern")[0];
+    const pruefenBtn = findeAlle(baum, (el) => el?.props && textInhalt(el.props.children).trim() === "Gegen Server prüfen")[0];
+    expect(speichernBtn?.props?.disabled).toBe(true);
+    expect(pruefenBtn?.props?.disabled).toBe(true);
+    expect(txt).not.toContain("Nachfolgefassung anlegen");
+    expect(txt).not.toContain("Auf Grundgerüst zurücksetzen");
+    expect(txt).not.toContain("Regelwerk löschen");
+
+    await speichernBtn.props.onClick();
+    expect(apiDemo).toHaveBeenCalledTimes(1);
+  });
+
   it("PB-35-F2: liefert versionsKette/versionsAuswahl auf speichern, importieren und loeschen (inkl. Stichtag-Prüfung)", async () => {
     const rw = vorlageKlonen("bdsw-wach-sicherheit");
     rw.gueltigAb = "2026-01-01";

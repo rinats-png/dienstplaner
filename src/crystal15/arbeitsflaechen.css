@@ -280,6 +280,33 @@
   box-shadow: var(--c15-kante), var(--c15-tiefe);
 }
 
+/* Fenster-Dialoge bleiben auch am Rechner im Viewport scrollbar; Plan-Nachtrag hält die Aktionsleiste erreichbar. */
+[role="dialog"][aria-modal="true"]:has(> .blatt) {
+  overflow-y: auto;
+}
+
+[role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt {
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[role="dialog"][aria-modal="true"][aria-label="Plan-Nachtrag"] > .blatt > div:last-child {
+  padding-bottom: 0 !important;
+}
+
+[role="dialog"][aria-modal="true"][aria-label="Plan-Nachtrag"] > .blatt > div:last-child > div:last-child:has(> .btn) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 12px;
+  padding: 12px 0 20px;
+  background: var(--v4-flaeche, var(--c-flaeche));
+  border-top: 1px solid var(--v4-line-soft, var(--c-line-soft));
+}
+
 :root[data-v4-app] [role="dialog"] .karte,
 :root[data-v4-app] [role="dialog"] .karte-still,
 :root[data-v4-app] .blatt .karte,

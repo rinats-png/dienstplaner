@@ -76,6 +76,18 @@ describe("W196: src/lib/plan-nachtrag.js", () => {
   });
 });
 
+/* ------------------------------ Dialog-Überlauf (Desktop + Plan-Nachtrag) ------------------------------ */
+describe("Plan-Nachtrag: Desktop-Überlaufschutz in src/crystal15/arbeitsflaechen.css", () => {
+  it("begrenzt Fenster-Dialoge auf den Viewport und hält die Plan-Nachtrag-Aktionsleiste erreichbar", () => {
+    const css = quelle("../src/crystal15/arbeitsflaechen.css");
+    expect(css).toContain('[role="dialog"][aria-modal="true"]:has(> .blatt) {\n  overflow-y: auto;\n}');
+    expect(css).toMatch(/\[role="dialog"\]\[aria-modal="true"\]:has\(> \.blatt\) > \.blatt\s*\{[^}]*max-height:\s*calc\(100vh - 40px\);[^}]*max-height:\s*calc\(100dvh - 40px\);[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/);
+    expect(css).toMatch(/\[role="dialog"\]\[aria-modal="true"\]\[aria-label="Plan-Nachtrag"\] > \.blatt > div:last-child > div:last-child:has\(> \.btn\)\s*\{[^}]*position:\s*sticky;\s*bottom:\s*0;/);
+    expect(css).toContain("background: var(--v4-flaeche, var(--c-flaeche));");
+    expect(css).toContain("border-top: 1px solid var(--v4-line-soft, var(--c-line-soft));");
+  });
+});
+
 /* ------------------------------ Teilweg (rein) ------------------------------ */
 describe("W196: src/app/teilkonflikt.js", () => {
   const zustand = () => ({ phase: "bereit", konflikte: [], mischen: [], unklar: [], epoche: "e1", basis: {}, versionen: {}, unterwegs: null });
