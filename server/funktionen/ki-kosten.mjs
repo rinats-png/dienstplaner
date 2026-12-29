@@ -121,7 +121,7 @@ const SENSIBLE_AUSGABE_SCHLUESSEL = new Set([
   "serviceaccount", "projektid", "projekt_id", "zweifaktor", "totp",
   "centric_ki_anbieter_schluessel", "centric_gemini_projekt", "csvroh", "rohdaten",
 ]);
-const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{12,})/;
+const GEHEIM_TEXT_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._-]{12,})/;
 
 const MONITORING_MODULE = Object.freeze({
   verbrauchSpeicher: "verbrauch-speicher.mjs",

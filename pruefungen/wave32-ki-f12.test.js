@@ -497,15 +497,27 @@ describe("W02a 54-F12 · Mandantenisolation, gültiges Ergebnis, Leer-/Fehlerzus
       expect((await getApi(`/api/leitstand-hinweise?einheit=${einheit}`, tokens.ltA1)).status, `einheit-${idx}`).toBe(404);
     }
 
-    // Auch direkter Aufruf von ablage.speichern weist AIza-Schlüssel fail-closed ab
-    await expect(speichereErgebnis({
-      bestand: "raum-a",
-      betrieb: 0,
-      mandant: mA1,
-      tag: TAG_NEU,
-      funktion: "F12",
-      antwort: { text: "Schluessel AIzaSyDummyTestKey1234567890abcdef darf nicht gespeichert werden." },
-    })).rejects.toThrow("Leck-Prüfung");
+    // Auch direkter Aufruf von ablage.speichern weist alle Geheimnismuster fail-closed ab
+    const geheimBeispiele = [
+      ["AIza", "SyDummyTestKey1234567890abcdef"].join(""),
+      ["sk-proj", "-", "DummyKey1234567890abcdef"].join(""),
+      ["sk-ant", "-", "DummyKey1234567890abcdef"].join(""),
+      ["ghp", "_", "DummyToken1234567890abcdef"].join(""),
+      ["github_pat", "_", "DummyToken1234567890abcdef"].join(""),
+      ["AK", "IA", "0123456789ABCDEF"].join(""),
+      ["Bearer", " ", "abc123def456ghi+/="].join(""),
+      ["-----BEGIN ", "PRIVATE KEY-----\nMIIFAKE\n-----END ", "PRIVATE KEY-----"].join(""),
+    ];
+    for (const muster of geheimBeispiele) {
+      await expect(speichereErgebnis({
+        bestand: "raum-a",
+        betrieb: 0,
+        mandant: mA1,
+        tag: TAG_NEU,
+        funktion: "F12",
+        antwort: { text: `Wert ${muster} darf nicht gespeichert werden.` },
+      })).rejects.toThrow("Leck-Prüfung");
+    }
 
     // Auch direkter Aufruf von nachtlaufErgebnisLesen ohne Sperrliste schlägt fail-closed fehl
     const rOhne = await nachtlaufErgebnisLesen({

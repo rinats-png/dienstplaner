@@ -516,17 +516,20 @@ function ibanFingerabdruck(normIban, hmacSchluessel) {
   return createHmac("sha256", hmacSchluessel).update(normIban).digest("hex");
 }
 
+const GEHEIM_TEXT_LOG_RE = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]{0,8192}?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+/=-]{12,})/g;
+
 function textBereinigenFuerLog(s) {
-  const treffer = ibanTrefferFinden(s);
-  let ergebnis = s;
+  const ohneGeheim = s.replace(GEHEIM_TEXT_LOG_RE, "[ENTFERNT]");
+  const treffer = ibanTrefferFinden(ohneGeheim);
+  let ergebnis = ohneGeheim;
   if (treffer.length) {
     let teile = [];
     let cursor = 0;
     for (const t of treffer) {
-      teile.push(s.slice(cursor, t.start), t.maskiert);
+      teile.push(ohneGeheim.slice(cursor, t.start), t.maskiert);
       cursor = t.ende;
     }
-    teile.push(s.slice(cursor));
+    teile.push(ohneGeheim.slice(cursor));
     ergebnis = teile.join("");
   }
   return ergebnis.replace(/[\u0000-\u001F\u007F]+/g, " ").trim(); // eslint-disable-line no-control-regex

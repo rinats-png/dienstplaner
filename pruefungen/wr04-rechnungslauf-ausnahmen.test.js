@@ -438,6 +438,31 @@ describe("WR-04 / W-R21: Ausnahme-Warteschlange (Backoff, Timeout-Sperre, Kapazi
     expect(eing.eintrag.meldung).not.toContain("sk_test_12345");
     expect(eing.eintrag.meldung).not.toContain("geheim!");
 
+    /* 1b. Freistehende Geheimnismuster (AIza, sk-[_-], ghp_, github_pat_, AKIA, PEM, Bearer) */
+    const freistehend = [
+      ["AIza", "SyFakeTestKey0123456789abcdef"].join(""),
+      ["sk-proj", "-", "FakeKey0123456789abcdef"].join(""),
+      ["sk-ant", "-", "FakeKey0123456789abcdef"].join(""),
+      ["ghp", "_", "FakeToken0123456789abcdef"].join(""),
+      ["github_pat", "_", "FakeToken0123456789abcdef"].join(""),
+      ["AK", "IA", "0123456789ABCDEF"].join(""),
+      ["Bearer", " ", "abc123def456ghi+/="].join(""),
+    ];
+    const pemBlock = ["-----BEGIN ", "PRIVATE KEY-----\nMIIFAKEBODY123456\n-----END ", "PRIVATE KEY-----"].join("");
+    for (const s of [...freistehend, pemBlock]) {
+      const e = await ausnahmeEintragen(secStore, {
+        raum: "raum-a",
+        mandantId: "m1",
+        art: "versand",
+        meldung: `Fehlerwert ${s} ref-42`,
+      }, { jetzt: "2027-04-01T08:00:00.000Z" });
+      expect(e.ok).toBe(true);
+      expect(e.eintrag.meldung).not.toContain(s);
+      expect(e.eintrag.meldung).not.toContain("MIIFAKEBODY123456");
+      expect(e.eintrag.meldung).toContain("[ENTFERNT]");
+      expect(e.eintrag.meldung).toContain("ref-42");
+    }
+
     /* 2. NICHT_WIEDERHOLBARE_CODES greifen auch bei art: "sonstige" (Eintragen, Rückgabe, geworfene Exception) */
     const codeEing = await ausnahmeEintragen(secStore, {
       raum: "raum-a",
