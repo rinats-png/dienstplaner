@@ -94,7 +94,7 @@ export function aktionenBegleitung(k) {
           einheitId: waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz) }, ...((m.notizen || {})[k] || [])] } }), "Notiz gespeichert"),
       loescheNotiz: (k, id) => mUpd((m) => {
         const notizen = { ...(m.notizen || {}) };
-        const rest = (notizen[k] || []).filter((x) => x.id !== id);
+        const rest = (Object.hasOwn(notizen, k) && Array.isArray(notizen[k]) ? notizen[k] : []).filter((x) => x.id !== id);
         if (rest.length) notizen[k] = rest;
         else delete notizen[k];
         return { ...m, notizen };

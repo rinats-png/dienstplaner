@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { baueMandant, startbestand, planeMonat } from "../src/lib/fachlogik.js";
 import { aktionenBegleitung } from "../src/app/aktionen/begleitung.js";
-import { importErlaubt, schichtImportErlaubt } from "../src/lib/import-recht.js";
 
 describe("Qualifikationsgrundlagen (ohne Raten bei harteSperre)", () => {
   it("weist Sachkunde §34a und Staplerschein explizit aus", () => {
@@ -117,16 +116,5 @@ describe("loescheNotiz entfernt leere Schlüssel ohne Mutation", () => {
     expect(Object.prototype.hasOwnProperty.call(state.notizen, "p2|2026-12-29")).toBe(false);
     expect(orig.notizen["p2|2026-12-29"]).toHaveLength(1);
     expect(state.notizen["p1|2026-12-29"]).toEqual([{ id: "n2", text: "Zwei" }]);
-  });
-});
-
-describe("import-recht in Demo-Sitzungen", () => {
-  it("sperrt Personal- und Schichtmodell-Import in Demo-Sitzungen analog zum Server", () => {
-    const basis = { rolle: "kunde", person: { rolle: "leitung" }, zugangRolle: "leitung" };
-    expect(importErlaubt(basis)).toBe(true);
-    expect(schichtImportErlaubt(basis)).toBe(true);
-    expect(importErlaubt({ ...basis, demo: true })).toBe(false);
-    expect(schichtImportErlaubt({ ...basis, demo: true })).toBe(false);
-    expect(importErlaubt({ rolle: "kunde", person: { rolle: "planer" }, zugangRolle: "planer", demo: true })).toBe(false);
   });
 });

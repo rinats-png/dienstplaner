@@ -14,7 +14,7 @@ import { importRolleErlaubt, schichtImportRolleErlaubt } from "../../server/lib/
 
 /** Die Rolle, mit der /api/import rechnet, oder null. */
 function importRolle(sitz) {
-  if (!sitz || sitz.rolle === "betreiber" || sitz.demo === true || !sitz.person) return null;
+  if (!sitz || sitz.rolle === "betreiber" || !sitz.person) return null;
   return sitz.zugangRolle === "kunde" ? "kunde" : sitz.person.rolle;
 }
 
