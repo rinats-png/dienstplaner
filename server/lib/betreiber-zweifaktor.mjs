@@ -34,7 +34,7 @@ import { istProduktion, betreiberZweifaktorPflicht } from "./umgebung.mjs";
 import { ablageSchluessel, altHash, pfeffrig } from "./codes.mjs";
 import { kontoLesen, kontoLesenStreng, kontoAendern } from "./konten.mjs";
 import { sitzungenBeendenWenn } from "./sitzungen.mjs";
-import { bremse, entlasten, notentlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
+import { bremse, entlasten, notentlasten, eigeneVermerkeZuruecknehmen, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
 import { zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorBestaetigenVorpruefen,
   zweifaktorPruefen, wiederherstellungNeu,
   zweifaktorAbschalten, zweifaktorEinrichtungVerwerfen, zweifaktorMoeglich } from "./zweifaktor.mjs";
@@ -641,7 +641,7 @@ export async function betreiberFaktorFrisch({ store, k, sitzung, code }) {
   try {
     let akt = konto;
     for (let i = 0; i < 4; i++) {
-      const e = await kontoLesen(store, akt);
+      const e = await kontoLesenStreng(store, akt);
       if (!e || typeof e.ersetztDurch !== "string" || !e.ersetztDurch || kette.includes(e.ersetztDurch)) break;
       akt = e.ersetztDurch; kette.push(akt);
     }
@@ -672,10 +672,20 @@ export async function betreiberFaktorFrisch({ store, k, sitzung, code }) {
   /* Eigener Zähler (`bf:`), nicht der der Anmeldung (`b:`): Wer nur eine abgegriffene Sitzung hat, kann sonst durch
      falsche Codes die Anmeldung des echten Betreibers sperren. */
   const kennungen = [`bf:${id.slice(0, 16)}`, k];
+  const gezaehlt = [];
   for (const kk of kennungen) {
     const b = await bremse("zweifaktor", kk);
-    if (!b.frei) { await protokoll("zweifaktor", k, "gebremst", b.grund); return { antwort: zuVielAntwort(b.wartet) }; }
-    if (b.fehler && GRENZEN.zweifaktor.failClosed) return { antwort: nichtPruefbar() };
+    if (b.fehler && GRENZEN.zweifaktor.failClosed) {
+      for (const prev of gezaehlt) await eigeneVermerkeZuruecknehmen(prev);
+      await eigeneVermerkeZuruecknehmen(b);
+      return { antwort: nichtPruefbar() };
+    }
+    if (!b.frei) {
+      for (const prev of gezaehlt) await eigeneVermerkeZuruecknehmen(prev);
+      await protokoll("zweifaktor", k, "gebremst", b.grund);
+      return { antwort: zuVielAntwort(b.wartet) };
+    }
+    gezaehlt.push(b);
   }
   const p = await zweifaktorPruefen(store, id, { code: eingabe, nachweisErlaubt: false });
   if (!p.ok && p.grund === "buch") return { antwort: nichtPruefbar() };
@@ -756,10 +766,19 @@ export async function rollenFaktorFrisch({ store, k, sitzung, code }) {
   if (!id) return nein(403, "Für diesen Zugang ist kein zweiter Faktor eingerichtet. Bitte zuerst einrichten.", "kein faktor");
   const eingabe = typeof code === "string" ? code.trim() : "";
   if (!eingabe) return nein(403, "Bitte den aktuellen Code aus der App eingeben.", "faktor fehlt");
+  const gezaehlt = [];
   for (const kk of [`rf:${id.slice(0, 16)}`, k]) {
     const b = await bremse("zweifaktor", kk);
-    if (!b.frei) return { ...nein(429, "Zu viele Versuche. Bitte später erneut versuchen.", "gebremst"), wartet: b.wartet };
-    if (b.fehler && GRENZEN.zweifaktor.failClosed) return nein(503, nichtPruefbarT, "bremse nicht lesbar");
+    if (b.fehler && GRENZEN.zweifaktor.failClosed) {
+      for (const prev of gezaehlt) await eigeneVermerkeZuruecknehmen(prev);
+      await eigeneVermerkeZuruecknehmen(b);
+      return nein(503, nichtPruefbarT, "bremse nicht lesbar");
+    }
+    if (!b.frei) {
+      for (const prev of gezaehlt) await eigeneVermerkeZuruecknehmen(prev);
+      return { ...nein(429, "Zu viele Versuche. Bitte später erneut versuchen.", "gebremst"), wartet: b.wartet };
+    }
+    gezaehlt.push(b);
   }
   const p = await zweifaktorPruefen(store, id, { code: eingabe, nachweisErlaubt: false });
   if (!p.ok && p.grund === "buch") return nein(503, nichtPruefbarT, "ablösebuch nicht prüfbar");

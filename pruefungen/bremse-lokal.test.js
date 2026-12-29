@@ -545,4 +545,42 @@ describe("GLEICHZEITIG_DICHT: Ziel-, Gesamt- und Herkunftsgrenzen unter Nebenlä
       expect(Number.isInteger(ra) && ra >= 1, String(wert)).toBe(true);
     }
   });
+
+  it("beschädigter stufe-Eintrag erzeugt keine NaN-Sperrdauer (fail-closed mindestens Grundsperre)", async () => {
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const takt = getStore({ name: "centric-takt" });
+    const g = GRENZEN.anmelden;
+    for (const [nr, kaputt] of [
+      ["obj", { n: "abc", ende: "bad" }],
+      ["str", "kaputt"],
+      ["neg", { n: -5 }],
+      ["ende-bad", { n: 2, ende: "bad" }],
+    ]) {
+      const k = `a:stufe-kaputt-${nr}`;
+      await takt.setJSON(`stufe:anmelden:${k}`, kaputt);
+      let b;
+      for (let i = 0; i <= g.versuche; i++) b = await bremse("anmelden", k);
+      expect(b.frei, nr).toBe(false);
+      expect(Number.isFinite(b.wartet), nr).toBe(true);
+      expect(b.wartet, nr).toBeGreaterThanOrEqual(nr === "ende-bad" ? g.sperre * 4 : g.sperre);
+      const gespeichert = await takt.get(`sperre:anmelden:${k}`, { type: "json" });
+      expect(Number.isFinite(gespeichert?.bis), nr).toBe(true);
+      expect(Number.isInteger(gespeichert?.stufe) && gespeichert.stufe >= 0, nr).toBe(true);
+      await entlasten("anmelden", k);
+    }
+  });
+
+  it("überlange Kennung (> NAME_MAX in ablage.mjs) sperrt fail-closed ohne Absturz", async () => {
+    const k = `a:${"x".repeat(400)}`;
+    const r = await bremse("anmelden", k);
+    expect(r.frei).toBe(false);
+    expect(r.wartet).toBe(GRENZEN.anmelden.sperre);
+    /* Gegenprobe: lange, aber zulässige Kennung lässt die volle Grenze durch und entlastet sauber. */
+    const kOk = `a:${"y".repeat(120)}`;
+    const g = GRENZEN.anmelden;
+    for (let i = 0; i < g.versuche; i++) expect((await bremse("anmelden", kOk)).frei).toBe(true);
+    expect((await bremse("anmelden", kOk)).frei).toBe(false);
+    await entlasten("anmelden", kOk);
+    expect((await bremse("anmelden", kOk)).frei).toBe(true);
+  });
 });

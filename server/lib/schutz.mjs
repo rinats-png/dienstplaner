@@ -286,14 +286,15 @@ const schwebend = new Map();
 const lokalGesperrt = new Map();
 
 function lokalSperreLesen(basis, jetzt) {
-  const e = lokalGesperrt.get(basis);
+  const k = schluesselKappen(basis);
+  const e = lokalGesperrt.get(k);
   if (!e) return null;
-  if (e.bis <= jetzt) { lokalGesperrt.delete(basis); return null; }
+  if (e.bis <= jetzt) { lokalGesperrt.delete(k); return null; }
   return e;
 }
 
 function lokalSperreSetzen(basis, eintrag) {
-  lokalGesperrt.set(basis, eintrag);
+  lokalGesperrt.set(schluesselKappen(basis), eintrag);
   if (lokalGesperrt.size > 500) {
     const jetzt = Math.floor(Date.now() / 1000);
     for (const [k, v] of lokalGesperrt) if (v.bis <= jetzt) lokalGesperrt.delete(k);
@@ -1407,16 +1408,20 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
          so lange. Für einen ehrlichen Nutzer, der sich einmal vertippt,
          ändert sich nichts — für einen Angreifer wird jeder weitere Anlauf
          teurer als der vorige. */
-      const bisher = (await s.get(`stufe:${artSchluessel}:${kennung}`, { type: "json" })) || { n: 0 };
+      const bisher = await s.get(`stufe:${artSchluessel}:${kennung}`, { type: "json" });
+      const bisherObj = bisher && typeof bisher === "object" && !Array.isArray(bisher) ? bisher : { n: 0 };
+      const bisherN = typeof bisherObj.n === "number" && Number.isFinite(bisherObj.n) && bisherObj.n >= 0
+        ? Math.min(12, Math.floor(bisherObj.n)) : 0;
       /* Die Stufe verfällt (SI-P7): Eine Stufe je `stufeVerfall` Sekunden seit dem ENDE der letzten Sperre. Ohne das stiege
          sie hinter einem Stations-NAT mit gelegentlichen Tippfehlern über Tage auf die längste Sperre, weil gelungene
          Anmeldungen sie nicht mehr zurücksetzen. Ein Angreifer, der ohne Pause weiter anrennt, steigt weiter bis `max`.
          Gemessen wird ab dem Ende (`ende`), nicht ab dem Setzen (`zuletzt`, Review SI-P7): Sonst verfiel eine Sperre von
          4800 s schon während sie lief um eine Stufe, und die Höchstdauer wurde nie erreicht. Alte Einträge ohne `ende`
          rechnen wie bisher ab `zuletzt`. */
-      const seitEnde = bisher.ende ?? bisher.zuletzt;
-      const abgebaut = g.stufeVerfall && seitEnde ? Math.max(0, Math.floor((jetzt - seitEnde) / g.stufeVerfall)) : 0;
-      const stufe = g.steigend ? Math.max(0, bisher.n - abgebaut) : 0;
+      const seitEnde = bisherObj.ende ?? bisherObj.zuletzt;
+      const abgebaut = g.stufeVerfall && typeof seitEnde === "number" && Number.isFinite(seitEnde) && seitEnde > 0
+        ? Math.max(0, Math.floor((jetzt - seitEnde) / g.stufeVerfall)) : 0;
+      const stufe = g.steigend ? Math.max(0, bisherN - abgebaut) : 0;
       const dauer = g.steigend
         ? Math.min(g.max || 86400, g.sperre * Math.pow(2, stufe))
         : g.sperre;
@@ -1444,7 +1449,8 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
     return { frei: true, uebrig: Math.max(0, Math.floor(g.versuche - stand.n)), zurueck,
       eigen: { herkunft: eigenerVermerk, lokal: schluessel, zeit: eigeneZeit } };
   } catch (e) {
-    if (vorlaeufigeSperre && lokalGesperrt.get(basis) === vorlaeufigeSperre) lokalGesperrt.delete(basis);
+    const basisGekappt = schluesselKappen(basis);
+    if (vorlaeufigeSperre && lokalGesperrt.get(basisGekappt) === vorlaeufigeSperre) lokalGesperrt.delete(basisGekappt);
     /* Fällt die Ablage aus, wird NICHT durchgelassen, sondern im
        Prozessspeicher weitergezählt. Vorher hieß es hier „Verfügbarkeit vor
        Schutz“ und `{frei: true}` — damit öffnete schon ein beschädigter
@@ -1565,7 +1571,7 @@ export async function entlasten(art, kennung, b) {
      die richtigen. Das vorige Fenster zählt gleitend mit, also wird es mit
      entlastet. */
   await zaehlerLeeren(takt(), art, kennung, fenster);
-  lokalGesperrt.delete(`${art}:${kennung}`);
+  lokalGesperrt.delete(schluesselKappen(`${art}:${kennung}`));
   try {
     await takt().delete(`sperre:${art}:${kennung}`);
     /* Auch die Steigerungsstufe zurücksetzen — wer sich erfolgreich
