@@ -440,6 +440,20 @@ describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () =
       await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "ok" }, kennzeichnung: { kiGestuetzt: false, entwurf: true } })).rejects.toThrow();
       await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "ok" }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: true } })).rejects.toThrow();
       await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "Bericht für Haus m1" }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      const asiaDummy = ["AS", "IA", "A".repeat(16)].join("");
+      const ghoDummy = ["gh", "o_", "a".repeat(24)].join("");
+      const lowerPemDummy = ["-----be", "gin rsa pri", "vate key-----"].join("");
+      const skDummy = ["sk", "-", "a".repeat(24)].join("");
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: asiaDummy }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: ghoDummy }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: lowerPemDummy }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: skDummy }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      expect(await sp.listen({ bestand: "raum-a", betrieb: 0 })).toHaveLength(0);
+
+      /* Wortbestandteile mit "sk-" dürfen keine Falsch-Positive in der Ablage auslösen. */
+      await sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "Siehe risk-assessment-matrix und task-beschreibung-neu." }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false } });
+      expect(await sp.listen({ bestand: "raum-a", betrieb: 0 })).toHaveLength(1);
+      await store.delete(`${NACHTLAUF_SPEICHER_PRAEFIX}erg:${key}:${einheit}`);
       expect(await sp.listen({ bestand: "raum-a", betrieb: 0 })).toHaveLength(0);
 
       /* Beschädigtes Hauptbuch wirft: der Nachtlauf setzt versuche nicht zurück und ruft kein Gateway. */

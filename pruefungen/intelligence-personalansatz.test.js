@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { personalansatz, szenarioVergleich, szenarioParameter } from "../server/lib/personalansatz.mjs";
-import { personalansatzFaktenquelle, personalansatzGegenrechnung } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { personalansatzFaktenquelle, personalansatzGegenrechnung, ausgabeZahlenInMenge } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
@@ -132,6 +132,15 @@ describe("F10 und F14 gegen die Attrappe", () => {
   it("Sperrwort im Text: verworfen; Schalter aus: kein Aufruf", async () => {
     const prueft = (text) => personalansatzGegenrechnung({ ausgabe: { text }, paket: { funktion: "F14" } }).ok;
     expect([prueft("Zwei Stellen weniger."), prueft("Das lässt sich einsparen."), prueft("Die Variante erstellen.")]).toEqual([false, false, true]);
+    expect(prueft("Personalab\u034fbau ist nötig.")).toBe(false);
+    expect(prueft("Spart eu\u0307ro.")).toBe(false);
+    expect(prueft("U\u034f\u0308berflüssig im Bereich.")).toBe(false);
+    expect(prueft("Prüfung für Änderungen läuft.")).toBe(true);
+    expect(ausgabeZahlenInMenge({ text: "Es sind 9\u034f9 Stunden." }, new Set([9]))).toBe(false);
+    expect(ausgabeZahlenInMenge({ text: "Es sind 9\u03079 Stunden." }, new Set([9]))).toBe(false);
+    expect(ausgabeZahlenInMenge({ text: "Es sind 9\u0307\u0308 Stunden." }, new Set([9]))).toBe(false);
+    expect(ausgabeZahlenInMenge({ text: "İstanbul: 9 Stunden.".toLocaleLowerCase("tr-TR") }, new Set([9]))).toBe(true);
+    expect(ausgabeZahlenInMenge({ text: "İzmir: 9 Stunden.".toLowerCase() }, new Set([9]))).toBe(true);
     const t = bauen("an", { imTarif: true }, { modus: "skript", skript: () => ({ text: "Hier lässt sich Personal abbauen." }) });
     expect((await t.fragen("F10")).status).not.toBe("fertig");
     const aus = bauen("aus", { imTarif: true });

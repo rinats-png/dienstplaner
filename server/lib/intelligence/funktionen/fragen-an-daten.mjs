@@ -61,6 +61,7 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 /* Nur für die Vorprüfung vor dem Modell: Planungsdaten (ohne Jahr oder ab 2020) hält die Leck-Prüfung sonst für eine Kontaktangabe.
    Ältere Jahre (Geburtsdaten) bleiben stehen und sperren weiter. */
 const ohnePlanungsdatum = (t) => t.replace(/(?<![\d.])\d{1,2}\.\d{1,2}\.(20[2-9]\d(?!\d)|(?!\d))|(?<![\d-])20[2-9]\d-\d{2}-\d{2}(?![\d-])/g, " ");
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
@@ -318,6 +319,7 @@ export async function frageAnDaten(o) {
   const sitzung = o.sitzung;
   if (!istObj(sitzung) || typeof sitzung.rolle !== "string" || typeof sitzung.person !== "string" || typeof sitzung.bestand !== "string"
     || !sitzung.person || !sitzung.bestand) throw new KiFehler("KI_NICHT_ANGEMELDET", "Nicht angemeldet.");
+  if (fremdeSitzung(sitzung)) throw new KiFehler("KI_ROLLE", "Diese Rolle darf die Funktion nicht auslösen.");
   if (!F6_ROLLEN.includes(sitzung.rolle) || !rolleDarf(funktionEintrag("F6"), sitzung.rolle)) throw new KiFehler("KI_ROLLE", "Diese Rolle darf die Funktion nicht auslösen.");
   if (!new Set(o.funktionenFreigegeben || []).has("F6")) throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
   if (typeof o.frage !== "string" || [...o.frage].length > FRAGEN_GRENZEN.frage) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");

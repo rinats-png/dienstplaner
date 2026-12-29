@@ -446,9 +446,14 @@ export const planvorschlagFaktenquelle = (kontextFuer) => (a) => {
  */
 export function planvorschlagTextZulaessig(text) {
   if (typeof text !== "string") return false;
-  const s = text.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
+  const nfkc = text.normalize("NFKC");
+  if (/(?![\t\n\r])\p{Cc}/u.test(nfkc) || /[\u034f\u180e]/u.test(nfkc)) return false;
+  const ohneCf = nfkc.replace(/\p{Cf}/gu, "");
+  const s = ohneCf.normalize("NFC").trim();
   if (!s || [...s].length > F13_GEMINI_TEXT_MAX) return false;
-  return !SPERRWOERTER_F13.test(s);
+  const ohneKombinierend = ohneCf.replace(/\p{Mn}/gu, "").normalize("NFC");
+  const nfdBasis = ohneCf.normalize("NFD").replace(/\p{Mn}/gu, "");
+  return !SPERRWOERTER_F13.test(s) && !SPERRWOERTER_F13.test(ohneKombinierend) && !SPERRWOERTER_F13.test(nfdBasis);
 }
 
 /**

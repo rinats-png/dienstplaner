@@ -475,9 +475,14 @@ const istIsoTag = (s) => typeof s === "string" && TAG_RE.test(s) && !Number.isNa
  */
 export function gutachtenTextZulaessig(text) {
   if (typeof text !== "string") return false;
-  const s = text.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
+  const nfkc = text.normalize("NFKC");
+  if (/(?![\t\n\r])\p{Cc}/u.test(nfkc) || /[\u034f\u180e]/u.test(nfkc)) return false;
+  const ohneCf = nfkc.replace(/\p{Cf}/gu, "");
+  const s = ohneCf.normalize("NFC").trim();
   if (!s || [...s].length > F18_GEMINI_TEXT_MAX) return false;
-  return !SPERRWOERTER_F18.test(s);
+  const ohneKombinierend = ohneCf.replace(/\p{Mn}/gu, "").normalize("NFC");
+  const nfdBasis = ohneCf.normalize("NFD").replace(/\p{Mn}/gu, "");
+  return !SPERRWOERTER_F18.test(s) && !SPERRWOERTER_F18.test(ohneKombinierend) && !SPERRWOERTER_F18.test(nfdBasis);
 }
 
 /** Extrahiert die unpersönlichen `kennzahl.wert`-Fakten aus einem bereits gerechneten Gutachten. */

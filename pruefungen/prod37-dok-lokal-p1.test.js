@@ -31,6 +31,7 @@ import {
   leseSidecarKonfig,
 } from "../server/lib/intelligence/lokal-dokument/pipeline.mjs";
 import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
+import { crc32 } from "../server/lib/intelligence/upload/metadaten.mjs";
 import {
   OCR_FEHLER_CODES,
   OCR_STANDARD_GRENZEN,
@@ -41,10 +42,23 @@ import {
 const WIRT = "127.0.0.1:3000";
 const FESTE_ZEIT_MS = Date.parse("2026-12-26T22:00:00.000Z");
 const SAUBER_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n", "latin1");
-const SAUBER_PNG = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  Buffer.from("harmlos-png", "latin1"),
-]);
+const SAUBER_PNG = (() => {
+  const chunk = (typ, daten) => {
+    const t = Buffer.from(typ, "ascii");
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(daten.length, 0);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc32(Buffer.concat([t, daten])), 0);
+    return Buffer.concat([l, t, daten, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const idat = Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", idat), chunk("IEND", Buffer.alloc(0))]);
+})();
 
 const ENV_SCHLUESSEL = Object.freeze([
   "CENTRIC_ALTPLAN_UPLOAD_LOKAL",

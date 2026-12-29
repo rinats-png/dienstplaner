@@ -53,7 +53,7 @@ export default async function mitbestimmung(req) {
     let rumpf = null;
     if (req.method === "POST") {
       const roh = await req.text();
-      try { rumpf = roh.length <= RUMPF_MAX ? JSON.parse(roh) : null; } catch { /* ungültig */ }
+      try { rumpf = Buffer.byteLength(roh, "utf8") <= RUMPF_MAX ? JSON.parse(roh) : null; } catch { /* ungültig */ }
       if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return antwort({ fehler: "Ungültig." }, 400);
       if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     }

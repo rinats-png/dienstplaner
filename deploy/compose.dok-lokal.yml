@@ -67,6 +67,8 @@ services:
       CLAMD_CONF_StreamMaxLength: "10M"
       CLAMD_CONF_MaxRecursion: "16"
       CLAMD_CONF_MaxFiles: "512"
+      CLAMD_CONF_MaxScanTime: "25000"
+      CLAMD_CONF_AlertExceedsMax: "yes"
       CLAMD_CONF_ReadTimeout: "30"
       CLAMD_CONF_CommandReadTimeout: "5"
     volumes:
@@ -121,6 +123,9 @@ services:
       OCR_TIMEOUT_MS: "30000"
       OCR_MAX_BYTES: "10485760"
       OCR_MAX_ANTWORT_BYTES: "2097152"
+      OCR_MAX_RENDER_BYTES: "67108864"
+      OCR_MAX_SEITE_PX: "12000"
+      OCR_MAX_PIXEL: "64000000"
       OCR_ERLAUBTE_MIMES: "application/pdf,image/png,image/jpeg"
     networks:
       - dok-isoliert

@@ -601,7 +601,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     const tor = await sitzungsRaumTor(store, s);
     if (tor) return { fehlerAntwort: tor };
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle)
-      || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true
+      || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true
       || (typeof s.person !== "string" && typeof s.person !== "number")) {
       return { fehlerAntwort: antwort({ fehler: "Keine Berechtigung.", code: "UPLOAD_ROLLE" }, 403) };
     }

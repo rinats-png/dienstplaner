@@ -195,4 +195,31 @@ describe("W-KI-04 — Deterministische Personenzuordnung & adversariale Härtung
     expect(rProto.ok).toBe(false);
     expect(rProto.fehler[0].code).toBe("ZUORDNUNG_UNGUELTIG");
   });
+
+  it("rechnet Schichtdatum ohne s.datum in Europe/Berlin (Silvester 2026-12-31 → 2027-01-01) und weist ungültige Kalenderdaten ab", () => {
+    const personen = [
+      { id: "EMP-NY1", klarname: "Anna Beispiel", raum: K.raum, betriebId: K.betriebId, qualifikationen: ["PFK"], maxNachtfolgen: 1 },
+    ];
+    const schichten = [
+      { id: "SH-OLD", raum: K.raum, betriebId: K.betriebId, start: "2026-12-30T22:00:00+01:00", ende: "2026-12-31T06:00:00+01:00", datum: "2026-12-31", istNacht: true, pflichtQualifikationen: ["PFK"], zugewiesenePersonId: "EMP-NY1" },
+      { id: "SH-NEW", raum: K.raum, betriebId: K.betriebId, start: "2027-01-01T00:00:00+01:00", ende: "2027-01-01T06:00:00+01:00", istNacht: true, pflichtQualifikationen: ["PFK"], offen: true },
+    ];
+    const r = personenzuordnungPruefen({
+      kontext: K,
+      personen,
+      schichten,
+      zuordnungen: [{ shiftId: "SH-NEW", personId: "EMP-NY1" }],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.fehler.some((f) => f.code === "NACHTFOLGE_VERSTOSS")).toBe(true);
+
+    const rInvalidDate = personenzuordnungPruefen({
+      kontext: K,
+      personen,
+      schichten: [{ ...schichten[1], datum: "2027-02-31" }],
+      zuordnungen: [{ shiftId: "SH-NEW", personId: "EMP-NY1" }],
+    });
+    expect(rInvalidDate.ok).toBe(false);
+    expect(rInvalidDate.fehler[0].code).toBe("SCHICHTLISTE_UNGUELTIG");
+  });
 });

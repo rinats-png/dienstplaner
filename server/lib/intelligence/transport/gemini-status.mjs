@@ -598,10 +598,11 @@ export function geminiBetreiberUebersicht(opt = {}) {
   );
   return Object.freeze({
     status,
+    zdrClaim: false,
     euHinweis: status.euDatenresidenz
       ? `Vertex AI EU-Datenresidenz (${status.region}, Faktor ${GEMINI_PREISFAKTOREN.datenresidenzEu.faktor}).`
       : status.globalPseudonymisiertFreigegeben
-        ? "Gemini Developer API (Paid Tier, global, EU-US DPF/SCCs, Zero Training): strikt nur pseudonymisierte Fakten (0 Klarnamen); API-Call-Logging in Google AI Studio deaktivieren."
+        ? "Gemini Developer API (Paid Tier, global, EU-US DPF/SCCs, Zero Training, 55 Tage Missbrauchsüberwachung, kein ZDR): strikt nur pseudonymisierte Fakten (0 Klarnamen); API-Call-Logging in Google AI Studio deaktivieren."
         : "Globaler Endpunkt aktiv — vor Produktivbetrieb Vertex AI (europe-west3) mit CDPA/AVV prüfen oder explizit CENTRIC_GEMINI_GLOBAL_FREIGABE=ja (nur pseudonymisiert) setzen.",
     budgetSchutz: status.budgetSchutz,
     modellAnzahl: Object.keys(geminiKatalogFuerProfil(status.profil)).length,

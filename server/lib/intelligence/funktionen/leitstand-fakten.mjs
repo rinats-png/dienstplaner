@@ -36,7 +36,10 @@ const ERFUNDENE_BEWERTUNG = /\b(?:vollst[äa]ndig|korrekt|fehlerfrei|unauff[äa]
  */
 export function enthaeltErfundeneBewertung(text, nichtBewertet) {
   if (typeof text !== "string" || !Array.isArray(nichtBewertet) || !nichtBewertet.length) return false;
-  const norm = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  const nfkc = text.normalize("NFKC");
+  if (/(?![\t\n\r])\p{Cc}/u.test(nfkc) || /[\u034f\u180e]/u.test(nfkc)) return true;
+  const ohneCf = nfkc.replace(/\p{Cf}/gu, "");
+  const norm = `${ohneCf.normalize("NFC")}\n${ohneCf.normalize("NFD").replace(/\p{Mn}/gu, "")}`;
   const klauseln = norm.split(/[.!?;:\n]+/).map((s) => s.trim()).filter(Boolean);
   for (const feld of nichtBewertet) {
     const muster = Object.hasOwn(NICHT_BEWERTET_THEMEN, feld) ? NICHT_BEWERTET_THEMEN[feld] : null;

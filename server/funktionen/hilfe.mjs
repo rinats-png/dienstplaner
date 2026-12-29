@@ -30,11 +30,12 @@ import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
    ========================================================================== */
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
+const RUMPF_MAX = 4096;
 const istFremdSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const f9DarfRolle = (r) => { const e = funktionEintrag("F9"); return !!e && rolleDarf(e, r); };
 const nurDeterministisch = (r) => r === "mitarbeiter" || r === "kunde";
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
 export default async (req) => {
   const url = new URL(req.url);
@@ -88,13 +89,18 @@ export default async (req) => {
     const bz = await bremse("hilfe", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
-    const rumpf = await req.json().catch(() => null);
+    const roh = await req.text().catch(() => null);
+    if (roh === null) return antwort({ fehler: "Ungültig.", text: "Bitte nur eine Frage senden." }, 400);
+    if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
+    let rumpf = null;
+    try { rumpf = JSON.parse(roh); } catch { rumpf = null; }
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "frage"))
       return antwort({ fehler: "Ungültig.", text: "Bitte nur eine Frage senden." }, 400);
 
-    const darfF9 = f9DarfRolle(rolleWirksam);
-    const reinSuche = nurDeterministisch(rolleWirksam);
+    const fremdSitzung = istFremdSitzung(s);
+    const darfF9 = !fremdSitzung && f9DarfRolle(rolleWirksam);
+    const reinSuche = fremdSitzung || nurDeterministisch(rolleWirksam);
     const mandantH = bestand ? eigenerMandant(bestand, s) : null;
     let tarifH = null;
     if (modus === "an" && darfF9 && !notschalter(bestand) && hilfeGateway() && mandantH) {
@@ -143,4 +149,4 @@ export function kiDispatcherHolen(optionen) {
   return erzeugeProduktivenGeminiDispatcher(optionen);
 }
 
-export const config = { path: ["/api/hilfe/status", "/api/hilfe/frage"], rumpfMax: 4096, lesegrenze: true };
+export const config = { path: ["/api/hilfe/status", "/api/hilfe/frage"], rumpfMax: RUMPF_MAX, lesegrenze: true };

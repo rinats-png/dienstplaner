@@ -44,6 +44,8 @@ MaxScanSize 20M
 StreamMaxLength 10M
 MaxRecursion 16
 MaxFiles 512
+MaxScanTime 25000
+AlertExceedsMax yes
 ReadTimeout 30
 CommandReadTimeout 5
 LogTime yes
@@ -99,11 +101,31 @@ setze_wert() {
   mv "${LAUFZEIT_KONFIG}.neu" "$LAUFZEIT_KONFIG"
 }
 
+setze_bool() {
+  schluessel="$1"
+  wert="$2"
+  if [ -z "$wert" ]; then
+    return 0
+  fi
+  case "$wert" in
+    yes|no) ;;
+    *)
+      echo "FEHLER: Ungueltiger Bool-Wert fuer $schluessel." >&2
+      exit 1
+      ;;
+  esac
+  grep -v "^${schluessel} " "$LAUFZEIT_KONFIG" > "${LAUFZEIT_KONFIG}.neu"
+  printf '%s %s\n' "$schluessel" "$wert" >> "${LAUFZEIT_KONFIG}.neu"
+  mv "${LAUFZEIT_KONFIG}.neu" "$LAUFZEIT_KONFIG"
+}
+
 setze_wert "MaxFileSize" "${CLAMD_CONF_MaxFileSize:-}"
 setze_wert "MaxScanSize" "${CLAMD_CONF_MaxScanSize:-}"
 setze_wert "StreamMaxLength" "${CLAMD_CONF_StreamMaxLength:-}"
 setze_wert "MaxRecursion" "${CLAMD_CONF_MaxRecursion:-}"
 setze_wert "MaxFiles" "${CLAMD_CONF_MaxFiles:-}"
+setze_wert "MaxScanTime" "${CLAMD_CONF_MaxScanTime:-}"
+setze_bool "AlertExceedsMax" "${CLAMD_CONF_AlertExceedsMax:-}"
 setze_wert "ReadTimeout" "${CLAMD_CONF_ReadTimeout:-}"
 setze_wert "CommandReadTimeout" "${CLAMD_CONF_CommandReadTimeout:-}"
 
@@ -121,6 +143,8 @@ ENV CLAMAV_NO_FRESHCLAM="true" \
     CLAMD_CONF_StreamMaxLength="10M" \
     CLAMD_CONF_MaxRecursion="16" \
     CLAMD_CONF_MaxFiles="512" \
+    CLAMD_CONF_MaxScanTime="25000" \
+    CLAMD_CONF_AlertExceedsMax="yes" \
     CLAMD_CONF_ReadTimeout="30" \
     CLAMD_CONF_CommandReadTimeout="5"
 

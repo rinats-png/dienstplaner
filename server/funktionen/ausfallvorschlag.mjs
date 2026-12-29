@@ -43,9 +43,10 @@ import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligen
     und antwortet auch beim direkten Aufruf 404. */
 export const AUSFALL_AN = true;
 
+const RUMPF_MAX = 4096;
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
 const PLANUNG = new Set(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
@@ -141,7 +142,11 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen =
     const bz = await bremse("ausfallvorschlag", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
-    const rumpf = await req.json().catch(() => null);
+    const roh = await req.text().catch(() => null);
+    if (roh === null) return antwort({ fehler: "Ungültig." }, 400);
+    if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
+    let rumpf = null;
+    try { rumpf = JSON.parse(roh); } catch { rumpf = null; }
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)
       || Object.getOwnPropertySymbols(rumpf).length > 0
@@ -191,7 +196,7 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen =
 
 export const config = {
   path: ["/api/ausfallvorschlag", "/api/ausfallvorschlag/status"],
-  rumpfMax: 4096,   // 30 Ausfälle mit Kennung bis 64 Zeichen und zwei Tagen
+  rumpfMax: RUMPF_MAX,   // 30 Ausfälle mit Kennung bis 64 Zeichen und zwei Tagen
   aktiv: () => AUSFALL_AN === true,
   lesegrenze: true,
   kiDispatcher: true,

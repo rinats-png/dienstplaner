@@ -40,10 +40,11 @@ const ERLAUBTE_ROLLEN = new Set(["leitung"]);
 const SPEICHERN_FELDER = new Set(["id", "mandantId", "standortId", "vorlageId", "typ", "rohCode", "ziel", "legendeHash"]);
 const WIDERRUF_FELDER = new Set(["mandantId", "standortId", "vorlageId"]);
 
+const RUMPF_MAX = 16 * 1024;
 const standardStore = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
 });
 
 function fehlerStatus(code) {
@@ -149,7 +150,15 @@ export function erzeugeAltplanZuordnungenHandler(o = {}) {
         return antwort({ fehler: "Bitte JSON senden.", code: "MEDIENTYP_UNGUELTIG" }, 415);
       }
 
-      const rumpf = await req.json().catch(() => null);
+      const roh = await req.text().catch(() => null);
+      if (roh === null) {
+        return antwort({ fehler: "Ungültige Anfrage.", code: "EINGABE_UNGUELTIG" }, 400);
+      }
+      if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) {
+        return antwort({ fehler: "Anfrage zu groß.", code: "EINGABE_ZU_GROSS" }, 413);
+      }
+      let rumpf = null;
+      try { rumpf = JSON.parse(roh); } catch { rumpf = null; }
       if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
       if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || hatVerbotenenSchluessel(rumpf)) {
         return antwort({ fehler: "Ungültige Anfrage.", code: "EINGABE_UNGUELTIG" }, 400);
@@ -226,7 +235,7 @@ export default erzeugeAltplanZuordnungenHandler();
 
 export const config = {
   path: [BASIS_PFAD, `${BASIS_PFAD}/*`],
-  rumpfMax: 16 * 1024,
+  rumpfMax: RUMPF_MAX,
   lesegrenze: true,
   aktiv: () => altplanVorschauAn() || istAltplanUploadLokalAktiv(),
 };

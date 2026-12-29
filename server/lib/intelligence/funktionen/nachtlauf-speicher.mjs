@@ -18,7 +18,7 @@ const NACHTLAUF_STATUS = new Set(["fertig", "offen", "aufgegeben"]);
 const HB_FELDER = ["v", "einheit", "betriebKey", "tag", "funktion", "status", "versuche", "aktualisiert", "ablauf"];
 const ERG_FELDER = ["v", "einheit", "betriebKey", "tag", "funktion", "antwort", "kennzeichnung", "gespeichert", "ablauf"];
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const ANBIETER_SCHLUESSEL_MUSTER = /(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+/=-]{12,})/;
+const ANBIETER_SCHLUESSEL_MUSTER = /(?:AIza[0-9A-Za-z_-]{20,}|(?<![A-Za-z0-9])sk-[0-9A-Za-z_-]{16,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|-----[Bb][Ee][Gg][Ii][Nn] [A-Za-z0-9 ]{0,40}[Pp][Rr][Ii][Vv][Aa][Tt][Ee] [Kk][Ee][Yy]-----|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+/=-]{12,})/;
 export const EINHEIT_MUSTER = /^n(\d{4}-\d{2}-\d{2})-(F4|F11|F12)-([0-9a-f]{12})$/;
 const hash = (w) => createHash("sha256").update(JSON.stringify(w)).digest("hex");
 

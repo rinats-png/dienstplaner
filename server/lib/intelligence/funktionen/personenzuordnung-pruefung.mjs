@@ -40,6 +40,25 @@ const hatVerboteneSchluessel = (obj) => {
   return false;
 };
 
+const BERLIN_TAG_FORMAT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const berlinKalenderTag = (ms) => {
+  const teile = BERLIN_TAG_FORMAT.formatToParts(new Date(ms));
+  const y = teile.find((t) => t.type === "year")?.value;
+  const m = teile.find((t) => t.type === "month")?.value;
+  const d = teile.find((t) => t.type === "day")?.value;
+  return y && m && d ? `${y}-${m}-${d}` : new Date(ms).toISOString().slice(0, 10);
+};
+
+const istKalenderTag = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s)
+  && Number.isFinite(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
 const parseZeitMs = (w) => {
   if (typeof w === "number" && Number.isFinite(w)) return w;
   if (typeof w !== "string" || !w.trim()) return null;
@@ -214,9 +233,10 @@ export function personenzuordnungPruefen(eingabe) {
     if (schichtenIndex.has(s.id)) return ablehnen("SCHICHT_ID_DOPPELT", "Schicht-ID doppelt.", { shiftId: s.id });
     const requiredQuals = strListe(s.pflichtQualifikationen);
     if (requiredQuals === null) return ablehnen("SCHICHTLISTE_UNGUELTIG", "Pflichtqualifikationen ungültig.", { shiftId: s.id });
-    const datum = typeof s.datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.datum)
-      ? s.datum
-      : new Date(zf.startMs).toISOString().slice(0, 10);
+    if (s.datum !== undefined && s.datum !== null && !istKalenderTag(s.datum)) {
+      return ablehnen("SCHICHTLISTE_UNGUELTIG", "Schichtdatum ungültig.", { shiftId: s.id });
+    }
+    const datum = typeof s.datum === "string" ? s.datum : berlinKalenderTag(zf.startMs);
     const rec = {
       id: s.id,
       raum: typeof s.raum === "string" ? s.raum : kontext.raum,

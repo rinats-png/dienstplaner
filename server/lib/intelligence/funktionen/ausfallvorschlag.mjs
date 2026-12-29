@@ -82,6 +82,7 @@ export const WEGE_ARTEN = Object.freeze(["tauschkette", "bereitschaft", "standor
 export const VERSCHIEBUNG_GRENZEN = Object.freeze({ standardMaxMin: 60, absolutMaxMin: 180, schrittMin: 30 });
 export const TEILUNG_GRENZEN = Object.freeze({ dienstMin: 240, haelfteMin: 120 });
 
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
@@ -712,7 +713,7 @@ export async function ausfallVorschlag(o) {
     }
   }
   let zusammenfassung = { verfuegbar: false, text: F3_TEXT };
-  if (reihe.length && ergebnisse.some((e) => e.status === "ok") && dispatcherBereit(o.dispatcher)) {
+  if (reihe.length && ergebnisse.some((e) => e.status === "ok") && !fremdeSitzung(sitzung) && dispatcherBereit(o.dispatcher)) {
     const von = reihe[0].d;
     const bis = reihe[reihe.length - 1].d;
     const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && sicht.id === undefined) || gleich(o.rohMandant.id, sicht.id))

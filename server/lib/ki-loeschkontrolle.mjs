@@ -377,7 +377,7 @@ export function istVorgangAbgeschlossen(v) {
     && NACHWEIS_REF_RE.test(v.nachweisRef);
   if (!nachweisOk) return false;
   if (v.loeschStatus === "bestaetigt") return true;
-  if (v.loeschStatus === "zdr_vertraglich" && v.fristTage === 0) return true;
+  if (v.loeschStatus === "zdr_vertraglich" && v.fristTage === 0 && !(v.missbrauchsUeberwachungTage > 0)) return true;
   return false;
 }
 
@@ -455,6 +455,7 @@ export function vorgangGueltig(v) {
     if (typeof v.missbrauchsUeberwachungTage !== "number" || !Number.isInteger(v.missbrauchsUeberwachungTage)
       || v.missbrauchsUeberwachungTage < 0 || v.missbrauchsUeberwachungTage > MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE) return false;
     if (v.missbrauchsUeberwachungTage > MAX_LOESCHFRIST_TAGE && !istGoogleMissbrauchsAusnahmeAktiv(v)) return false;
+    if (v.loeschStatus === "zdr_vertraglich" && v.missbrauchsUeberwachungTage > 0) return false;
   }
   return true;
 }
@@ -1072,7 +1073,7 @@ export function erzeugeKiLoeschkontrolle(o) {
               eskalationStatus: aktualisiert.eskalationStatus,
             });
           }
-        } else if (now >= ablaufAm - TAG_MS && v.erinnerungStatus !== "gesendet") {
+        } else if (now >= ablaufAm - TAG_MS && v.erinnerungStatus === "ausstehend") {
           const notizCode = v.manuelleNachverfolgung.notizCode === "keine"
             ? "anbieter_bearbeitung_offen"
             : v.manuelleNachverfolgung.notizCode;
@@ -1398,7 +1399,7 @@ export function erzeugeKiLoeschkontrolle(o) {
       switch (filter) {
         case "offen": return v.loeschStatus === "offen" || v.loeschStatus === "fehlgeschlagen";
         case "angefragt": return v.loeschStatus === "angefragt";
-        case "tag6": return v.tag6Warnung || v.eskalationStatus === "warnung_tag6";
+        case "tag6": return v.tag6Warnung || (!v.abgeschlossen && !v.tag7Ueberfaellig && v.eskalationStatus === "warnung_tag6");
         case "tag7_ueberfaellig": return v.tag7Ueberfaellig;
         case "bestaetigt": return v.abgeschlossen;
         default: return true;

@@ -35,7 +35,7 @@ export const GOVERNANCE_AN = true;
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const kiLaufStore = () => getStore({ name: "centric-ki-lauf", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
 const ROLLUP_KEY = "ki:zaehler:roll";
 const EVENT_PRAEFIX = "ki:zaehler:ev:";

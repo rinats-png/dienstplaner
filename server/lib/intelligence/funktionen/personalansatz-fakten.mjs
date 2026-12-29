@@ -51,6 +51,7 @@ const SPERRWOERTER = /zu viel|überflüssig|überbesetz|einspar|abbau|\bstellen\
 const WERT_BETRAG_MAX = 1_000_000;
 const STEUER_OHNE_WS = /(?![\t\n\r])\p{Cc}/u;
 const FORMATZEICHEN = /\p{Cf}/u;
+const UNSICHTBAR_ZAHL_UMGEBUNG = /[\u034f\u180e]|[\d.,+\-\u2212\p{Pd}]\p{Mn}|\p{Mn}[\d.,]/u;
 const NICHT_ASCII_ZIFFER = /(?![0-9])\p{Nd}/u;
 const ZAHL_NOTATION = /\d[eExXbBoO][+-]?\d|\b0[xX][0-9A-Fa-f]+\b/;
 const TAUSENDER_TRENNER = /\d[ \u00A0\u202F'’_]\d{3}(?!\d)/;
@@ -77,7 +78,10 @@ const nurSchluessel = (obj, erlaubt) => {
 };
 const normNull = (n) => (Object.is(n, -0) ? 0 : n);
 const runden = (x) => normNull(Math.round(x * 10) / 10);
-const normSperrtext = (s) => s.normalize("NFKC").replace(/\p{Cf}/gu, "").normalize("NFC");
+const normSperrtext = (s) => {
+  const ohneCf = s.normalize("NFKC").replace(/[\p{Cf}\u034f\u180e]/gu, "");
+  return `${ohneCf.normalize("NFC")}\n${ohneCf.replace(/\p{Mn}/gu, "").normalize("NFC")}\n${ohneCf.normalize("NFD").replace(/\p{Mn}/gu, "")}`;
+};
 const istIsoDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -107,8 +111,8 @@ const MONAT_MUSTER = /^\d{4}-(?:0[1-9]|1[0-2])$/;
  */
 function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindestensEineZahl = false, erlaubteZeiten = [], erlaubteRefs = [], erlaubteMonate = []) {
   if (typeof text !== "string") return false;
-  const s = text.normalize("NFKC");
-  if (FORMATZEICHEN.test(s) || STEUER_OHNE_WS.test(s) || NICHT_ASCII_ZIFFER.test(s)) return false;
+  const s = text.normalize("NFKC").normalize("NFC");
+  if (FORMATZEICHEN.test(s) || STEUER_OHNE_WS.test(s) || UNSICHTBAR_ZAHL_UMGEBUNG.test(s) || NICHT_ASCII_ZIFFER.test(s)) return false;
   let bereinigt = s;
   for (const d of erlaubteDaten) {
     if (!istIsoDatum(d)) continue;

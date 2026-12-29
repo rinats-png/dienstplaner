@@ -37,6 +37,7 @@ import {
   erzeugeKiLoeschkontrolle,
   erzeugeKlarnamenGateAdapter,
   istGoogleMissbrauchsAusnahmeAktiv,
+  istVorgangAbgeschlossen,
   effektiverFristAblauf,
   vorgangGueltig,
   sperreGueltig,
@@ -914,6 +915,15 @@ describe("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung (Betreiber
     expect(vorgangGueltig({ ...vOk, optionaleLogsAus: false })).toBe(false);
     expect(vorgangGueltig({ ...vOk, optionaleFristTage: 8 })).toBe(false);
     expect(vorgangGueltig({ ...vOk, missbrauchsUeberwachungTage: 56 })).toBe(false);
+    expect(vorgangGueltig({ ...vOk, loeschStatus: "zdr_vertraglich", fristTage: 0, fristAblaufAm: vOk.uebermitteltAm })).toBe(false);
+    expect(istVorgangAbgeschlossen({
+      ...vOk,
+      loeschStatus: "zdr_vertraglich",
+      fristTage: 0,
+      fristAblaufAm: vOk.uebermitteltAm,
+      nachweisStatus: "geprueft_ok",
+      nachweisRef: "zdr-avv-check",
+    })).toBe(false);
     await s.store.setJSON(`ki:lk:v:${vOk.id}`, { ...vOk, optionaleLogsAus: false });
     expect(await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
       .toMatchObject({ erlaubt: false, klarnamenPausiert: true, grund: "vorgang_lesefehler", lesefehler: true });
@@ -927,5 +937,47 @@ describe("§ 1.3 Enge 55-Tage-Ausnahme Google-Missbrauchsüberwachung (Betreiber
     s.setNow(T0 + 7 * TAG_MS);
     expect(await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
       .toMatchObject({ erlaubt: false, klarnamenPausiert: true, grund: "tag7_ueberfaellig" });
+  });
+
+  it("Edge-Cases: fristTage 0 (nicht_erforderlich) feuert keine Tag-6-Erinnerung; abgeschlossener Vorgang bleibt aus tag6-Filter; negative Zähler degradiert", async () => {
+    const s = setup();
+    const zukunft = await s.dienst.erfasseUebermittlung(basisUebermittlung({
+      id: "v-zdr-fut01",
+      loeschStatus: "zdr_vertraglich",
+      fristTage: 0,
+      uebermitteltAm: T0 + 2 * TAG_MS,
+    }));
+    expect(zukunft.erinnerungStatus).toBe("nicht_erforderlich");
+    s.setNow(T0 + 2 * TAG_MS - 3_600_000);
+    const fr = await s.dienst.pruefeFristen();
+    expect(fr.tag6Warnungen).toBe(0);
+
+    const v = await s.dienst.erfasseUebermittlung(basisUebermittlung({ id: "v-tag6-done1", fristTage: 7, uebermitteltAm: T0 }));
+    await s.store.setJSON(`ki:lk:v:${v.id}`, {
+      ...v,
+      loeschStatus: "bestaetigt",
+      nachweisStatus: "geprueft_ok",
+      nachweisRef: "nachweis-done-1",
+      eskalationStatus: "warnung_tag6",
+    });
+    const ov = await s.dienst.uebersicht({ filter: "tag6" });
+    expect(ov.vorgaenge.some((e) => e.id === v.id)).toBe(false);
+
+    const { zaehlerStandAusStore } = await import("../server/funktionen/ki-loeschkontrolle.mjs");
+    const zStore = {
+      async get() {
+        return {
+          betriebe: {
+            "0123456789abcdef": { monat: "2026-12", credits: -3, aufrufe: 2 },
+            "fedcba9876543210": { monat: "2026-12", credits: 4, aufrufe: -1 },
+          },
+        };
+      },
+    };
+    const zs = await zaehlerStandAusStore(zStore, "2026-12", "2026-12-28");
+    expect(zs.zaehlerStatus.status).toBe("degradiert");
+    expect(zs.zaehlerStatus.uebersprungen).toBe(1);
+    expect(zs.stand.betriebe["0123456789abcdef"]).toBeUndefined();
+    expect(zs.stand.betriebe["fedcba9876543210"].aufrufe).toBe(0);
   });
 });
