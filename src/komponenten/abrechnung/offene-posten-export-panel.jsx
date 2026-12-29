@@ -8,6 +8,7 @@ import { Card, CardHead, Btn, Pill, Inp, Sel, Field } from "../../ui/bausteine.j
 import { euroFormat } from "../../lib/testrechnung-html.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { CODEFELD } from "../../lib/eingabefelder.js";
+import { heute } from "../../lib/datum.js";
 
 export const ABRECHNUNG_SCHALTER_STANDARD = Object.freeze({
   LIVE_ZAHLUNG_FREIGEGEBEN: false,
@@ -132,7 +133,7 @@ function exportJahrStandard(daten) {
   const stichtag = daten && typeof daten.stichtag === "string" ? daten.stichtag.trim() : "";
   const m = /^(\d{4})-\d{2}-\d{2}$/.exec(stichtag);
   if (m) return m[1];
-  return String(new Date().getFullYear());
+  return heute().slice(0, 4);
 }
 
 export function sichererApiBasisPfad(apiBase) {
