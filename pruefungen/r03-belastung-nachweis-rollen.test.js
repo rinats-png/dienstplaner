@@ -17,7 +17,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { branchenbestand, SITZUNGEN } from "./hilfen/branchenbetrieb.mjs";
 import { NAV_KUNDE, ansichtErlaubt } from "../src/app/navigation.js";
-import { belastungsBildFuerSitz } from "../src/lib/belastung.js";
+import { readFileSync } from "node:fs";
+import { belastungsBildFuerSitz, ermuedung } from "../src/lib/belastung.js";
+import { kontoPrognose } from "../src/lib/fachlogik.js";
+import { ISTDATEN_TEXT } from "../src/istdaten.js";
 import { Belastung } from "../src/ansichten/belastung.jsx";
 import { Auftraggeberbericht } from "../src/ansichten/auftraggeberbericht.jsx";
 import { addDays } from "../src/regelwerk.js";
@@ -166,5 +169,70 @@ describe("R-03: Leistungsnachweis — Einheitsauswahl für SV", () => {
     const html = renderToStaticMarkup(h(Auftraggeberbericht, { sitz, akt }));
     expect(html).toContain("Leistungsnachweis");
     expect(html).not.toContain('<option value="e2"');
+  });
+});
+
+describe("Stundenkonto-Ausgleichsgrenze (ausgleichGrenze) und fehlendes Konto in ermuedung", () => {
+  function mandantMitKonto(sollKonto, ausgleichGrenze, extraEinst = {}, extraMandant = {}) {
+    const gBasis = testBestand();
+    const mBasis = gBasis.mandanten[0];
+    const pBasis = mBasis.personen.find((x) => x.id === "a1");
+    const aktuellesKonto = kontoPrognose(mBasis, pBasis, HEUTE.slice(0, 7));
+    expect(aktuellesKonto).not.toBeNull();
+    /* Frischen Mandanten nach Berechnung bauen, damit der Memo-Cache von kontoPrognose nicht den alten Stand hält. */
+    const g = testBestand();
+    const m = g.mandanten[0];
+    m.einstellungen = { ...m.einstellungen, ...extraEinst };
+    if (ausgleichGrenze !== undefined) m.einstellungen.ausgleichGrenze = ausgleichGrenze;
+    Object.assign(m, extraMandant);
+    const p = m.personen.find((x) => x.id === "a1");
+    p.stundenuebertrag = (p.stundenuebertrag || 0) + (sollKonto - aktuellesKonto);
+    return { m, p };
+  }
+
+  it("wertet ausgleichGrenze: 20 vs. 60 korrekt aus (fällt nicht still auf 40 zurück)", () => {
+    const { m: m20, p: p20 } = mandantMitKonto(25, 20, { ausgleichsgrenze: 999 });
+    const { m: m60, p: p60 } = mandantMitKonto(25, 60, { ausgleichsgrenze: 10 });
+    const { m: mStd, p: pStd } = mandantMitKonto(25, undefined);
+
+    const e20 = ermuedung(m20, p20.id, 28);
+    const e60 = ermuedung(m60, p60.id, 28);
+    const eStd = ermuedung(mStd, pStd.id, 28);
+
+    // 25 / 20 = 1.25 -> volle 15 Punkte; 25 / 60 = 0.42 -> 0 Punkte; Fallback 40 -> 25 / 40 = 0.625 -> 4 Punkte.
+    expect(e20.gruende.find((x) => x.was === "Stundenkonto im Plus")?.punkte).toBe(15);
+    expect(e60.gruende.find((x) => x.was === "Stundenkonto im Plus")).toBeUndefined();
+    expect(eStd.gruende.find((x) => x.was === "Stundenkonto im Plus")?.punkte).toBe(4);
+    expect(e20.punkte).toBeGreaterThan(eStd.punkte);
+    expect(eStd.punkte).toBeGreaterThan(e60.punkte);
+  });
+
+  it("behandelt konto === null in belastung.js ohne Absturz und nennt fehlende Ist-Daten", () => {
+    const g = testBestand();
+    const m = g.mandanten[0];
+    m.einstellungen = { ...m.einstellungen, ausgleichGrenze: 20 };
+    m.sichtIstDaten = { umfang: "eigene", person: "z1" };
+    const eNull = ermuedung(m, "a1", 28);
+    expect(eNull.konto).toBe("–");
+    expect(eNull.gruende).toContainEqual({
+      was: "Stundenkonto nicht berücksichtigt",
+      wert: ISTDATEN_TEXT,
+      punkte: 0,
+    });
+    expect(eNull.gruende.find((x) => x.was === "Stundenkonto im Plus")).toBeUndefined();
+  });
+
+  it("hält ermuedung in src/pruefung.jsx bei kontoGrenzen(m).warn und konto === null paritätisch", () => {
+    const pruef = readFileSync(new URL("../src/pruefung.jsx", import.meta.url), "utf8");
+    const start = pruef.indexOf("function ermuedung(m, personId, tage)");
+    const ende = pruef.indexOf("function ermuedungsBild(m, tage)", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(ende).toBeGreaterThan(start);
+    const block = pruef.slice(start, ende);
+    expect(block).toContain("const grenze = kontoGrenzen(m).warn;");
+    expect(block).not.toContain("ausgleichsgrenze");
+    expect(block).toContain("konto === null ? 0 : Math.max(0, konto) / grenze");
+    expect(block).toContain('was: "Stundenkonto nicht berücksichtigt"');
+    expect(block).toContain("konto: n1Ist(konto)");
   });
 });

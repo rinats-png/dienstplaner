@@ -137,9 +137,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Dreiundzwanzigste bewusste Abweichung (PR #911, W02-A5 + W13-HYGIENE, 27.12.2026): imDienstImMonat für P05/A-5 Variante A
  *  sowie Farbabgleich #017070 → #1D4ED8 in leererMandant (0 neue Zeilen, 7873, zeilenMehr 100 bleibt, 77 Hex-Literale unverändert);
  *  Prüfsumme 689cafd2… → a8012f71….
+ *  Vierundzwanzigste bewusste Abweichung (PR #968, W29-04B/pr967, 29.12.2026): ermuedung() in src/pruefung.jsx liest
+ *  ausgleichGrenze über kontoGrenzen(m).warn (statt Tippfehler ausgleichsgrenze), sichert konto === null ab (ISTDATEN_TEXT / n1Ist)
+ *  und ergänzt die Selbsttest-Zusicherung „Ermuedung nutzt ausgleichGrenze (20 h vs 60 h)“ (+20 Zeilen, 7873 → 7893,
+ *  zeilenMehr 100 → 120, 0 neue Farb-/Formliterale, 77 Hex-Literale unverändert); Prüfsumme a8012f71… → 14236e1f….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "a8012f71eff25b07297c0692f67a83c081a0641a6c771bafb54ab66c704919ec", zeilenMehr: 100 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "14236e1fc05d5796f2b40cb0d13bf797bc6cfb588d496975423c3b6f96a2a90a", zeilenMehr: 120 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
