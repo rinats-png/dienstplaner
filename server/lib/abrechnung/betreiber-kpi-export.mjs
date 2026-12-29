@@ -45,8 +45,7 @@ export const EXPORT_ARTEN = Object.freeze([
 export const EXPORT_FORMATE = Object.freeze(["csv", "datev_extf", "xlsx", "zip"]);
 export const DATEV_HINWEIS = "DATEV-kompatibles EXTF-CSV-Format (nicht DATEV-zertifiziert; vor Import durch Steuerberatung prüfen).";
 
-const FORMEL_ROH_RE = /^[=+\-@\t\r\n]/;
-const FORMEL_GETRIMMT_RE = /^[=+\-@]/;
+const FORMEL_ROH_RE = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r\n])/u; // eslint-disable-line no-control-regex
 const ZIP_NAME_ERLAUBT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const DATEV_AGGREGAT_ARTEN = new Set(["monatsauswertung", "jahresauswertung"]);
 const ZIP32_MAX_EINTRAEGE = 0xffff;
@@ -105,7 +104,7 @@ function xmlEscapen(wert) {
  */
 export function csvFormelNeutralisieren(wert) {
   const roh = String(wert ?? "").replace(/^\uFEFF+/, "");
-  const gefaehrlich = FORMEL_ROH_RE.test(roh) || FORMEL_GETRIMMT_RE.test(roh.trimStart());
+  const gefaehrlich = FORMEL_ROH_RE.test(roh);
   const text = roh.replace(/\r\n/g, " ").replace(/[\r\n]/g, " ");
   return gefaehrlich ? `'${text}` : text;
 }
@@ -113,7 +112,7 @@ export function csvFormelNeutralisieren(wert) {
 function csvZelle(wert) {
   if (typeof wert === "number" && Number.isFinite(wert)) return String(wert);
   const sicher = csvFormelNeutralisieren(wert);
-  if (/[;"\n\r]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
+  if (/[;,"\t\n\r]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
   return sicher;
 }
 

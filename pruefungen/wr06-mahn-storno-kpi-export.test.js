@@ -389,4 +389,38 @@ describe("WR-06: Betreiber-KPIs & Buchhaltungsexporte (CSV, DATEV EXTF, XLSX, ZI
     expect(piiCsv.daten).not.toContain(SYNTH_IBAN);
     expect(piiCsv.daten).not.toContain("ops@example.invalid");
   });
+
+  it("härtet CSV/DATEV-Exporte gegen Komma-/Tab-Splitting sowie führende Format-/Steuerzeichen (CWE-1236, W-R20)", () => {
+    expect(csvFormelNeutralisieren("\u200B=CMD|calc")).toBe("'\u200B=CMD|calc");
+    expect(csvFormelNeutralisieren("\x01=CMD|calc")).toBe("'\x01=CMD|calc");
+    expect(csvFormelNeutralisieren('"=CMD|calc')).toBe(`'"=CMD|calc`);
+    expect(csvFormelNeutralisieren("\t=TAB()")).toBe("'\t=TAB()");
+    expect(csvFormelNeutralisieren("\r=CR()")).toBe("' =CR()");
+    expect(csvFormelNeutralisieren("\n=LF()")).toBe("' =LF()");
+    expect(csvFormelNeutralisieren("RE-2027-001")).toBe("RE-2027-001");
+
+    let z = zustandErstellen({
+      rechnungen: [{
+        id: "re-cwe", mandantId: "m-cwe", rechnungsNummer: "RE-2027-777",
+        ausgestelltAm: "2027-01-01", nettoCent: 1000, bruttoCent: 1190, waehrung: "EUR",
+      }],
+    });
+    z = zahlungVerbuchen(z, {
+      ereignisId: "cwe-1", rechnungId: "re-cwe", betragCent: 500,
+      datum: "2027-01-05", referenz: "a,=CMD|x", urheber: "ops",
+    }).zustand;
+    z = zahlungVerbuchen(z, {
+      ereignisId: "cwe-2", rechnungId: "re-cwe", betragCent: 690,
+      datum: "2027-01-06", referenz: "\u200B=CMD|calc", urheber: "ops",
+    }).zustand;
+
+    const csv = exportErzeugen({
+      art: "zahlungsjournal", format: "csv", zustand: z,
+      zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31",
+    });
+    expect(csv.daten).toContain('"a,=CMD|x"');
+    expect(csv.daten).toContain("'\u200B=CMD|calc");
+    expect(csv.daten).not.toMatch(/;a,=CMD\|x(\r?\n|$)/);
+    expect(csv.daten).not.toMatch(/;\u200B=CMD\|calc(\r?\n|$)/);
+  });
 });
