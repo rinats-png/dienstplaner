@@ -14,7 +14,7 @@ import { leererMandant } from "../src/lib/mandant-anlage.js";
 import { sollStunden, istStunden, pruefen, urlaubskonto } from "../src/lib/fachlogik.js";
 import { istEinfrieren } from "../server/lib/isteinfrieren.mjs";
 import { istTag, gutschriftStunden } from "../server/lib/engine/plan.mjs";
-import { azvWertFehler, arbeitszeitverteilungWertFehler, azvTag, gutschriftGrundlage, AZV_UNGUELTIG_CODE, azvWochensumme }
+import { azvWertFehler, arbeitszeitverteilungWertFehler, azvTag, azvStunden, urlaubsReferenz, gutschriftGrundlage, AZV_UNGUELTIG_CODE, azvWochensumme }
   from "../server/lib/arbeitszeitverteilung.mjs";
 import { zusammenfuehren, bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { projektionFuerFaden } from "../server/lib/planer-auftrag.mjs";
@@ -290,5 +290,15 @@ describe("Verteilung bei nur freier Folge: freie Tage, Planer-Projektion", () =>
     expect(dateien.length).toBeGreaterThan(20);
     for (const f of dateien)
       expect(readFileSync(new URL(String(f), wurzel), "utf8"), String(f)).not.toMatch(/arbeitszeitverteilung|planer-auftrag|planer-uebernahme|PLANER_PERSONENFELDER/);
+  });
+
+  it("weisen Booleans, Arrays und leere Strings bei Wochenstunden und Urlaubsreferenz ab", () => {
+    const eintrag = { ab: "2026-01-01", tage: [0, 2, 4] };
+    for (const falsch of [true, false, [30], {}, "", "   ", NaN, Infinity, -5, 0]) {
+      expect(azvStunden(eintrag, falsch, 0), String(falsch)).toBeNull();
+      expect(urlaubsReferenz({ einstellungen: { urlaubsanspruch: falsch } }), String(falsch)).toBe(30);
+    }
+    expect(azvStunden(eintrag, "24", 0)).toBe(8);
+    expect(urlaubsReferenz({ einstellungen: { urlaubsanspruch: "28" } })).toBe(28);
   });
 });

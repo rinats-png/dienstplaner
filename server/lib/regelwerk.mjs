@@ -650,6 +650,15 @@ export function werktage(von, bis) {
   return n;
 }
 
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+
 /**
  * Prüft § 3 ArbZG über einen gleitenden Zeitraum.
  *
@@ -678,8 +687,8 @@ export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
   for (let d = von; d <= bis; d = addDays(d, 1)) {
     const roh = stundenAmTag(d);
     if (roh === undefined || roh === null) continue;
-    const v = Number(roh);
-    if (!Number.isFinite(v) || v < 0) { ungueltig = true; continue; }
+    const v = alsZahl(roh);
+    if (v === null || v < 0) { ungueltig = true; continue; }
     stunden += v;
   }
 
@@ -708,8 +717,8 @@ export function ausgleichszeitraum(stundenAmTag, bis, opt = {}) {
 export function tagesgrenzeVerletzt(stunden, grenze = HOECHST_TAG) {
   if (typeof grenze !== "number" || !Number.isFinite(grenze) || grenze <= 0) return true;
   if (stunden === undefined || stunden === null || stunden === "") return true;
-  const s = typeof stunden === "number" ? stunden : Number(stunden);
-  if (!Number.isFinite(s) || s < 0) return true;
+  const s = alsZahl(stunden);
+  if (s === null || s < 0) return true;
   return s > grenze + 0.001;   // Rundungsschlupf
 }
 

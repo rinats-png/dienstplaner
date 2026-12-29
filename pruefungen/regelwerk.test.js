@@ -853,4 +853,15 @@ describe("Fachtestfälle FACH-01 bis FACH-05 und FACH-10", () => {
     expect(r.hoechsteStufe).toBe("hinweis");
     expect(r.fundstelle).toBe("§ 6 Abs. 2");
   });
+
+  it("weist Booleans, Arrays und Leerstrings in ausgleichszeitraum und tagesgrenzeVerletzt fail-closed ab", () => {
+    for (const falsch of [true, false, [], [5], {}, "", "   ", NaN, Infinity, -1]) {
+      expect(tagesgrenzeVerletzt(falsch), String(falsch)).toBe(true);
+      const erg = ausgleichszeitraum((d) => (d === "2026-08-10" ? falsch : 0), "2026-08-30", { wochen: 4 });
+      expect(erg.ungueltig, String(falsch)).toBe(true);
+      expect(erg.eingehalten, String(falsch)).toBe(false);
+    }
+    expect(tagesgrenzeVerletzt("8")).toBe(false);
+    expect(ausgleichszeitraum((d) => (dow(d) < 6 ? "8" : 0), "2026-08-30", { wochen: 4 }).eingehalten).toBe(true);
+  });
 });

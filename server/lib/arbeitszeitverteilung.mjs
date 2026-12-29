@@ -40,6 +40,14 @@ export const AZV_FELD = "arbeitszeitverteilung";
 export const AZV_UNGUELTIG_CODE = "ARBEITSZEITVERTEILUNG_UNGUELTIG";
 export const AZV_MAX_EINTRAEGE = 60;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
 
 /** Fehlertext für einen Eintrag, sonst null. @param {any} e @returns {string | null} */
 export function azvEintragFehler(e) {
@@ -108,8 +116,8 @@ export function azvAm(p, d) {
 export function azvStunden(e, wochenstunden, wt) {
   if (!e || !e.tage.includes(wt)) return 0;
   if (istObjekt(e.stunden)) return e.stunden[String(wt)];
-  const w = Number(wochenstunden);
-  return Number.isFinite(w) && w > 0 ? Math.round((w / e.tage.length) * 100) / 100 : null;
+  const w = alsZahl(wochenstunden);
+  return w !== null && w > 0 ? Math.round((w / e.tage.length) * 100) / 100 : null;
 }
 
 /**
@@ -175,8 +183,8 @@ export function azvWochensumme(e, wochenstunden) {
    -------------------------------------------------------------------------- */
 /** Referenzwert der Fünftagewoche. @param {any} m */
 export function urlaubsReferenz(m) {
-  const r = Number(m && m.einstellungen ? m.einstellungen.urlaubsanspruch : NaN);
-  return Number.isFinite(r) && r > 0 ? r : 30;
+  const r = alsZahl(m && m.einstellungen ? m.einstellungen.urlaubsanspruch : undefined);
+  return r !== null && r > 0 ? r : 30;
 }
 /** Anspruch nach Zahl der Arbeitstage (1–7), sonst null. @param {any} m @param {number} n */
 export function anspruchNachArbeitstagen(m, n) {
