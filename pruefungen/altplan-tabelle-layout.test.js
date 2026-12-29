@@ -1,5 +1,5 @@
 /* ==========================================================================
-   W9-E2 — Altplanimport: CSV/TSV/Copy-Paste, Zeichensätze, Layout-Achsen,
+   Altplanimport: CSV/TSV/Copy-Paste, Zeichensätze, Layout-Achsen,
    Wochentags-Gegenprüfung, Zellzustände & Personen-/Kürzel-Unklarheiten.
 
    Rein deterministisch: kein Modell, kein Netz, keine Datei-I/O, feste Daten.
@@ -267,5 +267,35 @@ describe("Legitime Mehrfacheinsätze, doppelte Namen, O/0 / I/1 OCR-Mehrdeutigke
     const leg = legendeAusTabelle([["Legende"], ["K\u200B1", "Krankheit (Migräne)"]]);
     expect(leg.eintraege[0]).toMatchObject({ kuerzel: null, normCode: null, rolle: "abwesenheit", bedeutung: ABWESENHEIT_HINWEIS });
     expect(JSON.stringify(leg.eintraege)).not.toContain("Migräne");
+  });
+
+  it("zelleAnalysieren gleicht istAbwesenheitsHinweis an; reines Kürzel 'N' übernimmt Zeiten aus eindeutiger Dienstart", () => {
+    expect(zelleAnalysieren("Abwesenheit (Art nicht übernommen)")).toMatchObject({ zellZustand: "abwesenheit", hinweis: ABWESENHEIT_HINWEIS });
+    expect(zelleAnalysieren("F (U)")).toMatchObject({ zellZustand: "abwesenheit", hinweis: ABWESENHEIT_HINWEIS });
+
+    const sMatrix = altplanStrukturAusTabelle(
+      [["Personalnummer", "04.11.2026"], ["100001", "N"]],
+      { dienstarten, personen },
+    );
+    expect(sMatrix.eintraege[0]).toMatchObject({
+      dienstId: "N", beginn: "22:00", ende: "06:00", ueberMitternacht: true, endTagOffset: 1,
+    });
+
+    const sListe = altplanStrukturAusTabelle(
+      [["Personalnummer", "Datum", "Dienst"], ["100001", "04.11.2026", "N"]],
+      { dienstarten, personen },
+    );
+    expect(sListe.eintraege[0]).toMatchObject({
+      dienstId: "N", beginn: "22:00", ende: "06:00", ueberMitternacht: true, endTagOffset: 1,
+    });
+
+    // Inline-Farblegende bleibt sicher als prüfpflichtiger Hinweis (keine automatische Schichtzuweisung)
+    const sFarbe = altplanStrukturAusTabelle(
+      [["Legende"], [{ text: "N", farbe: "#dbeafe" }, "Nachtdienst 22:00-06:00"], [], ["Personalnummer", "04.11.2026"], ["100001", { text: "", farbe: "#dbeafe" }]],
+      { dienstarten, personen },
+    );
+    expect(sFarbe.eintraege[0]).toMatchObject({
+      zellZustand: "leer", farbHinweis: "#dbeafe", quelle: { status: "pruefen", zuordnungsgrund: "farbe_aus_legende_hinweis" },
+    });
   });
 });

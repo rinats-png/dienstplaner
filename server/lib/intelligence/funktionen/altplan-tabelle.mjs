@@ -722,7 +722,7 @@ export function zelleAnalysieren(rohZelle, o = {}) {
   }
   const n = bezNorm(t);
   /* Explizite Abwesenheit: strikt ohne Rohwert, ohne Diagnose, ohne Grund! */
-  if (abwesend(n)) {
+  if (abwesend(n) || istAbwesenheitsHinweis(t)) {
     return { zellZustand: "abwesenheit", hinweis: ABW_TEXT, grund: "abwesenheit", farbHinweis, bbox: info.bbox, schichten: [] };
   }
   if (FREI_MARKER.has(t.toLowerCase()) || FREI_MARKER.has(n)) {
@@ -1187,6 +1187,30 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   }
 
   const dIdx = dienstartenIndex(o.dienstarten);
+  const daById = new Map();
+  for (const da of Array.isArray(o.dienstarten) ? o.dienstarten : []) {
+    if (da && typeof da === "object" && da.id !== undefined && da.id !== null) daById.set(String(da.id), da);
+  }
+  const zeitenMitDienstart = (dienstId, shBeginn, shEnde, shUeber, shOffset) => {
+    let beginn = shBeginn ?? null;
+    let ende = shEnde ?? null;
+    let ueberMitternacht = Boolean(shUeber);
+    let endTagOffset = shOffset ?? 0;
+    if (!beginn && !ende && dienstId && daById.has(dienstId)) {
+      const da = daById.get(dienstId);
+      const b = zeit(da.start);
+      const e = zeit(da.ende);
+      if (b && e) {
+        beginn = b;
+        ende = e;
+        const [bh, bm] = b.split(":").map(Number);
+        const [eh, em] = e.split(":").map(Number);
+        ueberMitternacht = eh * 60 + em <= bh * 60 + bm;
+        endTagOffset = ueberMitternacht ? 1 : 0;
+      }
+    }
+    return { beginn, ende, ueberMitternacht, endTagOffset };
+  };
   const personenListe = Array.isArray(o.personen) ? o.personen : [];
   const basisKontext = zeitraumAusKontext([o.dateiname || "", o.blatt || ""], o);
   const maxKopf = Math.min(o.maxKopfSuche ?? STRUKTUR_GRENZEN.maxKopfSuche, tabelle.length);
@@ -1689,6 +1713,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                   status: bew.status,
                 });
                 if (bew.unbekanntCode) merkeUnbekannt(bew.unbekanntCode, q);
+                const zt = zeitenMitDienstart(bew.dienstId, sh.beginn, sh.ende, sh.ueberMitternacht, sh.endTagOffset);
                 fuegeEintragHinzu({
                   blockId: seg.block.id,
                   datum: t.datum,
@@ -1697,10 +1722,10 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                   zellZustand: zustand,
                   ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
                     dienstId: bew.dienstId,
-                    beginn: sh.beginn,
-                    ende: sh.ende,
-                    ueberMitternacht: sh.ueberMitternacht,
-                    endTagOffset: sh.endTagOffset,
+                    beginn: zt.beginn,
+                    ende: zt.ende,
+                    ueberMitternacht: zt.ueberMitternacht,
+                    endTagOffset: zt.endTagOffset,
                     geteilt: sh.geteilt,
                   }),
                   ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
@@ -1842,6 +1867,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                 status: bew.status,
               });
               if (bew.unbekanntCode) merkeUnbekannt(bew.unbekanntCode, q);
+              const zt = zeitenMitDienstart(bew.dienstId, sh.beginn, sh.ende, sh.ueberMitternacht, sh.endTagOffset);
               fuegeEintragHinzu({
                 blockId,
                 datum,
@@ -1849,7 +1875,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                 personAbgleich: pm.pAbgl ? { art: pm.pAbgl.art, sicher: pm.pAbgl.sicher } : null,
                 zellZustand: zustand,
                 ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
-                  dienstId: bew.dienstId, beginn: sh.beginn, ende: sh.ende, ueberMitternacht: sh.ueberMitternacht, endTagOffset: sh.endTagOffset, geteilt: sh.geteilt,
+                  dienstId: bew.dienstId, beginn: zt.beginn, ende: zt.ende, ueberMitternacht: zt.ueberMitternacht, endTagOffset: zt.endTagOffset, geteilt: sh.geteilt,
                 }),
                 ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
                 quelle: q,
@@ -1960,13 +1986,14 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               status: bew.status,
             });
             if (bew.unbekanntCode) merkeUnbekannt(bew.unbekanntCode, q);
+            const zt = zeitenMitDienstart(bew.dienstId, beginn, ende, ueberMitternacht, endTagOffset);
             fuegeEintragHinzu({
               blockId, datum, standort: rowStandort, gruppe: rowGruppe, schichtblock: rowBlock,
               personSchluessel: pAbgl?.sicher ? `id:${pAbgl.personId}` : pKey,
               personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher } : null,
               zellZustand: zustand,
               ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
-                dienstId: bew.dienstId, beginn, ende, ueberMitternacht, endTagOffset, geteilt: sh.geteilt,
+                dienstId: bew.dienstId, beginn: zt.beginn, ende: zt.ende, ueberMitternacht: zt.ueberMitternacht, endTagOffset: zt.endTagOffset, geteilt: sh.geteilt,
               }),
               ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
               quelle: q,
