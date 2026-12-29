@@ -191,7 +191,7 @@ describe("W-C06: Grid-Priorität, kompakte Kennzahlen & ruhige Werkzeugleisten",
     expect(sekundaer).toContain('aria-label="Änderungen im Monat"');
   });
 
-  it("Monatsplan zeigt Freigabestatus, Planungsassistent, Tastaturkürzel & Standortwahl direkt; seltene Aktionen in „Weitere Aktionen“", () => {
+  it("Monatsplan zeigt Freigabestatus, Planungsassistent, Tastaturkürzel & Standortwahl direkt; seltene Aktionen in „Weitere Aktionen“", async () => {
     const m = lindenhof();
     const html = renderToStaticMarkup(h(MP.Monatsplan, {
       sitz: sitzVon(m),
@@ -205,16 +205,19 @@ describe("W-C06: Grid-Priorität, kompakte Kennzahlen & ruhige Werkzeugleisten",
     expect(html).toContain("Kennzahlen, Freigabe &amp; Standorte");
     expect(html).toContain("Planungsassistent");
     expect(html).toContain("Tastaturkürzel");
-    expect(html).toContain("Pfeiltasten:");
     expect(html).toContain("Weitere Aktionen");
-    expect(html).toContain("Aushang");
-    expect(html).toContain("Plan als CSV");
-    expect(html).toContain("Mehrfach ändern");
-    expect(html).toContain("Einrichtung");
-    // Seltene Aktionen liegen innerhalb <details class="mp-aktionen">
-    const aktIdx = html.indexOf('<details class="mp-aktionen"');
-    const aktEnde = html.indexOf("</details>", aktIdx);
-    const aktBlock = html.slice(aktIdx, aktEnde);
+    expect(html).not.toContain("Pfeiltasten:");
+    // Seltene Aktionen und Tastaturkürzel liegen in bedingt gerenderten Panels (nicht in geschlossenen <details>)
+    const aktIdx = html.indexOf('class="mp-aktionen"');
+    expect(aktIdx).toBeGreaterThan(-1);
+    expect(html).toContain('aria-expanded="false" aria-haspopup="true"');
+    expect(html).not.toContain('role="group" aria-label="Weitere Aktionen"');
+    const mp = (await import("node:fs")).readFileSync(new URL("../src/ansichten/monatsplan.jsx", import.meta.url), "utf8");
+    expect(mp).toContain('aria-label="Tastaturkürzel im Monatsplan"');
+    expect(mp).toContain("Pfeiltasten:");
+    const grpIdx = mp.indexOf('aria-label="Weitere Aktionen"');
+    const grpEnde = mp.indexOf("</div>", grpIdx);
+    const aktBlock = mp.slice(grpIdx, grpEnde);
     expect(aktBlock).toContain("Aushang");
     expect(aktBlock).toContain("Plan als CSV");
     expect(aktBlock).toContain("Mehrfach ändern");

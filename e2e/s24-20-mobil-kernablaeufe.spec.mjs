@@ -571,8 +571,8 @@ test.describe("S24-20 Mobile Kernablaeufe (Chromium-Touch-Emulation)", () => {
 
     await geheZuTab(page, "Monatsplan");
     await expect(page.getByRole("main", { name: "Ansicht Monatsplan" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "davor", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "danach", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Vorige Woche", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Nächste Woche", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: "Frühschicht 06:00–14:00" }).first()).toBeVisible();
     await pruefeKeinUeberlauf(page, `${vp} / Leitung Monatsplan`);
     await pruefeTouchZiele(page, `${vp} / Leitung Monatsplan`);

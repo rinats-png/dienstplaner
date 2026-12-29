@@ -525,6 +525,25 @@ button.c15f-einlass {
   line-height: 1.45;
   color: var(--v4-dim);
 }
+.c15f-hinweis-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--v4-accent);
+}
+.c15f-groesse-zeile {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.c15f-groesse-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--v4-warn);
+}
+.c15f-groesse-icon.kritisch {
+  color: var(--v4-danger);
+}
 @media (max-width: 768px) {
   .c15f-hinweis-kompakt {
     padding: 4px 10px;

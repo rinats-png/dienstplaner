@@ -1439,8 +1439,8 @@ describe("V4-3b Einstieg: Messung", () => {
     /* CR15-B (20.12.2026): 335 → 334, −1 in src/main.jsx (ein einzelnes <MarkenLockup> statt Marke + Wortmarke mit margin). */
     /* FB5-18 (20.12.2026): 334 → 335, +1 in src/betreiber-2fa.jsx (Fehler-/Bestätigungsfarbe und Schriftstil an der bestehenden Meldung, nur bestehende V4-Tokens). */
     /* PROD-18 (26.12.2026): 335 → 328, −7 in src/main.jsx (Demo-Karten-Stile in Crystal-1.5-CSS .c15-demo-* verschoben). */
-    /* Crystal 1.6 W-C01 (29.12.2026): 328 → 317, −11 in src/main.jsx (Einstieg-Layout-Stile in Crystal-1.5-CSS .c16-* verschoben). */
-    expect(e.inlineStil).toBe(317);
+    /* Crystal 1.6 W-C01 (29.12.2026): 328 → 318, −10 in src/main.jsx (Einstieg-Layout-Stile in Crystal-1.5-CSS .c16-* verschoben; Betreiberkonsole-Knopf behält Inline-Stil wegen w4-ab-zugang.test.js + 44px Touch-Ziel). */
+    expect(e.inlineStil).toBe(318);
     /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
        sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
     expect(e.dialog).toBe(7);

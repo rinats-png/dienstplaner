@@ -32,7 +32,6 @@ export const startStil = () => `
   font:inherit; font-size:13.5px; font-weight:600; cursor:pointer; box-shadow:var(--c15-kante), var(--c15-tiefe); margin-left:auto; white-space:nowrap;}
 .st-planlink:hover{filter:brightness(1.06);}
 .st-planlink:focus-visible{outline:var(--v4-fokus-breite, 3px) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand, 2px); box-shadow:0 0 0 var(--v4-fokus-abstand, 2px) var(--v4-focus-innen);}
-@media (pointer: coarse), (max-width: 1199px){ .st-planlink{min-height:var(--v4-ziel, 44px);} }
 @media (max-width: 640px){ .st-leitbar{align-items:stretch;} .st-planlink{margin-left:0; justify-content:center;} }
 /* W36 (Referenz 00): Bereichsumschalter oben rechts im Seitenkopf als eine Pille wie der Umschalter .seg — gewählter
    Bereich graue Pille, halbfett, mit Innenrand in steuer (die Wahl hängt nicht nur am Flächenton). */
@@ -244,8 +243,20 @@ button.st-wname-fehlt:hover{filter:brightness(0.96);}
 .st-wz-muster.offen{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger)); border:1px solid var(--v4-danger, var(--c-danger));}
 .st-wz-muster.leer{border:1px solid var(--v4-line-soft); color:var(--st-dim);}
 .st-legende{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12.5px; color:var(--st-dim);}
+.st-wz-tag{display:none; font-size:10px; font-weight:600; color:var(--st-dim); white-space:nowrap;}
 .st-legende span{display:inline-flex; align-items:center; gap:6px;}
-@media (pointer: coarse), (max-width: 1199px){ .st-woche-mehr, .st-mehr-zeile, button.st-wname-fehlt, .st-wz-btn{min-height:var(--v4-ziel, 44px);} }
+@media (max-width: 599px){
+  .st-woche-scroll{overflow-x:visible;}
+  .st-wgrid.st-wgrid-8{grid-template-columns:repeat(7, minmax(0, 1fr)); min-width:0; gap:4px;}
+  .st-wgrid.st-wgrid-8 .kopf-name, .st-wgrid.st-wgrid-8 .kopf, .st-wgrid.st-wgrid-8 .tag-leer, .st-wgrid.st-wgrid-8 .tag{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; border:0;}
+  .st-wgrid.st-wgrid-8 .st-wname{grid-column:1 / -1; flex-direction:row; align-items:center; justify-content:space-between; padding:6px 0 2px; border-top:1px solid var(--v4-line-soft);}
+  .st-wgrid.st-wgrid-8 .st-wz{min-width:0; padding:4px 2px; font-size:11px;}
+  .st-wgrid.st-wgrid-8 .st-wz-tag{display:block;}
+}
+@media (max-width: 419px){
+  .st-wgrid.st-wgrid-8{grid-template-columns:repeat(4, minmax(44px, 1fr));}
+  .st-wgrid.st-wgrid-8 .st-wz-btn{min-width:44px;}
+}
 
 /* ------------------- Crystal 1.5: Kacheln der Startseite als Glas -------------------
    Nur Variablen (--c15-…, --v4-…). Glas mit Kantenring und je Kachel unregelmäßig gesetzten Reflexen (nth-child, keine
@@ -642,6 +653,7 @@ button.th-k{cursor:pointer;}
 @media (pointer: coarse), (max-width: 1199px){
   html[data-v4-app] .mp-kompakt > div:first-child .seg button,
   html[data-v4-app] .plan-kompakt > div:first-child .seg button{min-height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px); height:auto; box-sizing:border-box;}
+  .st-planlink, .st-woche-mehr, .st-mehr-zeile, button.st-wname-fehlt, .st-wz-btn{min-height:var(--v4-ziel, 44px);}
 }
 
 /* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */

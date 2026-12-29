@@ -555,7 +555,7 @@ export function DieseWoche({ sitz, d0, gehZu, oeffneTag = null, einheit = null, 
                     darfTagOeffnen && ersteLueckeIdx >= 0 ? (
                       <button type="button" className="st-wname-fehlt"
                         onClick={() => oeffneTag(tage[ersteLueckeIdx])}
-                        aria-label={`${da.name}: ${fehltGesamt} ${fehltGesamt === 1 ? "Platz" : "Plätze"} offen, ersten offenen Tag ${fKurz(tage[ersteLueckeIdx])} öffnen`}>
+                        aria-label={`${fehltGesamt} offen · ${da.name}, ersten offenen Tag ${fKurz(tage[ersteLueckeIdx])} öffnen`}>
                         <span aria-hidden="true">▲</span> {fehltGesamt} offen
                       </button>
                     ) : ziel && gehZu ? (
@@ -570,21 +570,29 @@ export function DieseWoche({ sitz, d0, gehZu, oeffneTag = null, einheit = null, 
                   const e = b[da.id];
                   const zustand = !e || !(e.soll > 0) ? "leer" : e.diff < 0 ? "offen" : "voll";
                   const fehltTag = zustand === "offen" ? Math.abs(e.diff) : 0;
+                  const tagKurz = `${DOW[i]} ${Number(tage[i].slice(8))}.`;
                   const cellLabel = zustand === "leer"
-                    ? `${da.name} ${DOW[i]} (${fKurz(tage[i])}): kein Bedarf`
+                    ? `${tagKurz} · ${da.name} (${fKurz(tage[i])}): kein Bedarf`
                     : zustand === "offen"
-                      ? `${da.name} ${DOW[i]} (${fKurz(tage[i])}): ${e.anzahl} von ${e.soll}, ${fehltTag} offen`
-                      : `${da.name} ${DOW[i]} (${fKurz(tage[i])}): ${e.anzahl} von ${e.soll} besetzt`;
+                      ? `${tagKurz} ${e.anzahl}/${e.soll} -${fehltTag} · ${da.name} (${fKurz(tage[i])}) offen`
+                      : `${tagKurz} ${e.anzahl}/${e.soll} · ${da.name} (${fKurz(tage[i])}) besetzt`;
                   const stil = zustand === "voll" ? { borderBottomColor: da.farbe } : undefined;
                   const inhalt = zustand === "leer" ? (
-                    <span aria-hidden="true">–</span>
+                    <>
+                      <span className="st-wz-tag" aria-hidden="true">{tagKurz}</span>
+                      <span aria-hidden="true">–</span>
+                    </>
                   ) : zustand === "offen" ? (
                     <>
+                      <span className="st-wz-tag" aria-hidden="true">{tagKurz}</span>
                       <span className="st-wz-wert"><span aria-hidden="true">▲</span> {e.anzahl}/{e.soll}</span>
                       <span className="st-wz-fehlt" aria-hidden="true">-{fehltTag}</span>
                     </>
                   ) : (
-                    <span className="st-wz-wert">{e.anzahl}/{e.soll}</span>
+                    <>
+                      <span className="st-wz-tag" aria-hidden="true">{tagKurz}</span>
+                      <span className="st-wz-wert">{e.anzahl}/{e.soll}</span>
+                    </>
                   );
                   return (
                     <span key={i} role="cell" className="st-wz-zelle">

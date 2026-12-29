@@ -53,6 +53,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const [personen, setPersonen] = useState(() => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(min-width: 1440px)").matches);
   const [filterQual, setFilterQual] = useState("");
   const [filterTeam, setFilterTeam] = useState("");
+  const [aktionenOffen, setAktionenOffen] = useState(false);
+  const [hilfeOffen, setHilfeOffen] = useState(false);
   const [tabletDichte, setTabletDichte] = useState("kompakt");
   const planBuchRef = useRef(null);
   const m = sitz.mandant;
@@ -276,30 +278,29 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           {!schmal && <div className="mk-umschalter"><Seg value={woche ? "woche" : "monat"} onChange={(v) => setWoche(v === "woche")} options={[{ id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} /></div>}
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
           {hatNebenAktionen && (
-            <details className="mp-aktionen" style={{ position: "relative" }}>
-              <summary className="btn btn-plain" style={{ listStyle: "none", display: "inline-flex", alignItems: "center", cursor: "pointer", whiteSpace: "nowrap" }}>
+            <div className="mp-aktionen" style={{ position: "relative" }}
+              onKeyDown={(e) => { if (e.key === "Escape" && aktionenOffen) { e.stopPropagation(); setAktionenOffen(false); } }}>
+              <button type="button" className="btn btn-plain" aria-expanded={aktionenOffen} aria-haspopup="true"
+                style={{ display: "inline-flex", alignItems: "center", cursor: "pointer", whiteSpace: "nowrap" }}
+                onClick={() => setAktionenOffen((v) => !v)}>
                 Weitere Aktionen
-              </summary>
-              <div role="group" aria-label="Weitere Aktionen" className="karte" style={{
-                position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
-                display: "flex", flexDirection: "column", gap: 4, padding: 6, minWidth: 172,
-              }}>
-                {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(ym, sitz.person.bereich !== "ALLE"
-                  ? sitz.person.bereich : (einheiten.find((x) => !x.pool) || {}).id)}>Aushang</Btn>}
-                {/* ANW-T03-9: derselbe Export wie unter Betrieb → „Monatsplan als CSV“, mit demselben Recht (org.edit). */}
-                {darf(sitz, "org.edit") && <Btn onClick={akt.exportCSV}>Plan als CSV</Btn>}
-                {darf(sitz, "plan.edit.unit") && <Btn onClick={akt.oeffneMehrfach}>Mehrfach ändern</Btn>}
-                {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
-              </div>
-            </details>
+              </button>
+              {aktionenOffen && (
+                <div role="group" aria-label="Weitere Aktionen" className="karte" style={{
+                  position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
+                  display: "flex", flexDirection: "column", gap: 4, padding: 6, minWidth: 172,
+                }}>
+                  {darf(sitz, "plan.view.unit") && <Btn onClick={() => { setAktionenOffen(false); akt.aushangPDF(ym, sitz.person.bereich !== "ALLE"
+                    ? sitz.person.bereich : (einheiten.find((x) => !x.pool) || {}).id); }}>Aushang</Btn>}
+                  {/* ANW-T03-9: derselbe Export wie unter Betrieb → „Monatsplan als CSV“, mit demselben Recht (org.edit). */}
+                  {darf(sitz, "org.edit") && <Btn onClick={() => { setAktionenOffen(false); akt.exportCSV(); }}>Plan als CSV</Btn>}
+                  {darf(sitz, "plan.edit.unit") && <Btn onClick={() => { setAktionenOffen(false); akt.oeffneMehrfach(); }}>Mehrfach ändern</Btn>}
+                  {darf(sitz, "pattern.edit") && <Btn onClick={() => { setAktionenOffen(false); akt.oeffneWizard(); }}>Einrichtung</Btn>}
+                </div>
+              )}
+            </div>
           )}
-          <Zeitwahl
-            onZurueck={() => (wochenAnsichtAktiv ? wocheVerschieben(-1) : shift(-1))}
-            onHeute={geheZuHeute}
-            onWeiter={() => (wochenAnsichtAktiv ? wocheVerschieben(1) : shift(1))}
-            zurueck={wochenAnsichtAktiv ? "Vorige Woche" : "Zurück"}
-            weiter={wochenAnsichtAktiv ? "Nächste Woche" : "Weiter"}
-          />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
+          <Zeitwahl onZurueck={() => shift(-1)} onHeute={geheZuHeute} onWeiter={() => shift(1)} />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
       <RegelsperreHinweis m={m} oeffneTag={oeffneTag} />
       <div className="mp-status-zeile" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -328,20 +329,24 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             </div>
           </details>
         </div>
-        <details className="mp-kurzhilfe noprint" style={{ flexShrink: 0, position: "relative" }}>
-          <summary className="mp-details-kopf" style={{ whiteSpace: "nowrap" }}>
+        <div className="mp-kurzhilfe noprint" style={{ flexShrink: 0, position: "relative" }}
+          onKeyDown={(e) => { if (e.key === "Escape" && hilfeOffen) { e.stopPropagation(); setHilfeOffen(false); } }}>
+          <button type="button" className="mp-details-kopf" aria-expanded={hilfeOffen}
+            style={{ whiteSpace: "nowrap" }} onClick={() => setHilfeOffen((v) => !v)}>
             Tastaturkürzel
-          </summary>
-          <div role="region" aria-label="Tastaturkürzel im Monatsplan" className="karte" style={{
-            position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
-            padding: "8px 12px", minWidth: 260, fontSize: 12.5, color: C.dim,
-          }}>
-            <div><strong>Pfeiltasten:</strong> Zelle wechseln</div>
-            <div><strong>Pos1 / Ende:</strong> Zeilenanfang / -ende</div>
-            <div><strong>Bild auf / ab:</strong> Spaltenanfang / -ende</div>
-            <div><strong>Eingabe / Leertaste:</strong> Tag öffnen</div>
-          </div>
-        </details>
+          </button>
+          {hilfeOffen && (
+            <div role="region" aria-label="Tastaturkürzel im Monatsplan" className="karte" style={{
+              position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
+              padding: "8px 12px", minWidth: 260, fontSize: 12.5, color: C.dim,
+            }}>
+              <div><strong>Pfeiltasten:</strong> Zelle wechseln</div>
+              <div><strong>Pos1 / Ende:</strong> Zeilenanfang / -ende</div>
+              <div><strong>Bild auf / ab:</strong> Spaltenanfang / -ende</div>
+              <div><strong>Eingabe / Leertaste:</strong> Tag öffnen</div>
+            </div>
+          )}
+        </div>
       </div>
       {/* Referenz 08: das Planraster steht direkt unter Kennzahlen und Freigabestand, über der Falz; Tagesfazit und die
           Planer-Flächen (W4) folgen darunter. Auf dem Telefon tritt die Liste an die Stelle des Rasters — eine eigene Form,

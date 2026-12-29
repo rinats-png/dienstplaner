@@ -18,7 +18,7 @@ export function ResturlaubBand({ anzahl, onVerschicken }) {
   if (!anzahl) return null;
   return (
     <Card className="c15f-hinweis-kompakt noprint" role="status" style={{ padding: "6px 12px", marginBottom: 10, background: C.accentLight, display: "flex", gap: 8, alignItems: "center" }}>
-      <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0, color: C.accent }}><Icon n="warnung" size={15} /></span>
+      <span aria-hidden="true" className="c15f-hinweis-icon"><Icon n="warnung" size={15} /></span>
       <div className="c15f-hinweis-titel" style={{ flex: "1 1 0", minWidth: 0, fontSize: 12.5, lineHeight: 1.3 }}>
         <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>
         <details className="c15f-hinweis-details">
@@ -37,8 +37,8 @@ export function BestandGroesseHinweis({ groesse }) {
   const kritisch = groesse.prozent >= 100;
   return (
     <Card className="noprint" style={{ padding: "12px 16px", marginBottom: 14, background: kritisch ? C.dangerLight : C.warnLight, fontSize: 13.5, lineHeight: 1.5 }}>
-      <div role={kritisch ? "alert" : "status"} style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-        <span aria-hidden="true" style={{ display: "inline-flex", flexShrink: 0, marginTop: 2, color: kritisch ? C.danger : C.warn }}><Icon n="warnung" size={16} /></span>
+      <div role={kritisch ? "alert" : "status"} className="c15f-groesse-zeile">
+        <span aria-hidden="true" className={`c15f-groesse-icon${kritisch ? " kritisch" : ""}`}><Icon n="warnung" size={16} /></span>
         <div>
           <strong>{kritisch ? "Der Datenbestand hat die Speichergrenze erreicht."
             : `Der Datenbestand nähert sich der Speichergrenze (${groesse.prozent} %).`}</strong>{" "}

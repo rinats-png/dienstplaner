@@ -69,7 +69,7 @@ const KARTE = { background: "var(--v4-flaeche)", border: "1px solid var(--v4-lin
 const GLAS_KARTE = { borderStyle: "solid", borderWidth: 1, borderRadius: KARTE.borderRadius };
 const Markenzeile = () => (
   <div className="c16-marke">
-    <MarkenLockup dunkel={dunkelAktiv()} hoehe={36} data-marke-ziel="" />
+    <MarkenLockup dunkel={dunkelAktiv()} hoehe={38} data-marke-ziel="" />
     <div style={{ fontSize: 13, color: C.dim }}>Dienstplanung im Schichtbetrieb</div>
   </div>);
 const ruhig = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
@@ -108,7 +108,6 @@ html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{to
 .c16-preise-wrap{max-width:430px;margin:8px auto 0;text-align:center;}
 .c16-preise-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--v4-ziel);padding:8px 10px;box-sizing:border-box;border:none;background:transparent;color:var(--v4-accent);font-family:inherit;font-size:13.5px;font-weight:600;cursor:pointer;border-radius:var(--v4-r-klein);}
 .c16-betreiber-wrap{max-width:430px;margin:6px auto 0;text-align:center;}
-.c16-betreiber-link{border:none;background:transparent;color:var(--v4-dim);font-family:inherit;font-size:12.5px;cursor:pointer;padding:6px 8px;min-height:36px;border-radius:var(--v4-r-klein);}
 .c16-fuss-wrap{max-width:430px;margin:0 auto;}
 @media (max-width: 480px){
   .c16-einstieg-karte{padding:20px 18px;}
@@ -967,12 +966,14 @@ function Einstieg() {
   const [enthuellung, setEnthuellung] = useState(null);
   const [code, setCode] = useState("");
   const [fehler, setFehler] = useState(null);
-  const [fehlerBereich, setFehlerBereich] = useState("login");
+  const [demoFehler, setDemoFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const [aktiverDemoId, setAktiverDemoId] = useState(null);
   const [begruessung, setBegruessung] = useState(null);
   const [demos, setDemos] = useState(null);
   const [demosOffen, setDemosOffen] = useState(false);
+  /* B-L4: nach dem Sitzungsende (src/app/sitzungsende.js) gleich die Anmeldung mit Code und dem Hinweis. */
+  const [mitCode, setMitCode] = useState(!!SITZUNGSENDE_BEIM_START);
   /* Konto-Nutzer sehen nach dem Sitzungsende zuerst ihren Anmeldeweg, nicht das Codefeld. */
   const [kontoZuerst, setKontoZuerst] = useState(SITZUNGSENDE_KONTO);
   const [betreiber, setBetreiber] = useState(false);
@@ -1052,7 +1053,7 @@ function Einstieg() {
       if (demosOffen && !laeuft) { e.preventDefault(); setDemosOffen(false); fokusZurueck("[data-demo-summary]"); return; }
       if (betreiber && !laeuft && !verlustSperre) {
         e.preventDefault();
-        setBetreiber(false); setFehler(null); setFehlerBereich("login");
+        setBetreiber(false); setMitCode(false); setFehler(null);
         fokusZurueck("[data-betreiber-ausloeser]");
       }
     };
@@ -1062,13 +1063,16 @@ function Einstieg() {
 
   const oeffne = (versprechen, demoId = null) => {
     appVorladen();
-    setLaeuft(true); setAktiverDemoId(demoId); setFehler(null); setFehlerBereich(demoId ? "demo" : "login");
+    setLaeuft(true); setAktiverDemoId(demoId);
+    if (demoId) setDemoFehler(null); else setFehler(null);
     versprechen
       .then((d) => { verlustHalter.leeren(); setAktiverDemoId(null); setBegruessung(d); setTimeout(() => setAn(true), 800); })
       .catch((e) => {
         /* W3: Pflicht ohne eingerichteten Faktor — Einrichtung aufklappen statt eines Codefelds ohne Code (anmeldeFaktorLage). */
         const lage = anmeldeFaktorLage(e);
-        setFehler(demoFehlerMeldung(lage.text || e)); setLaeuft(false); setAktiverDemoId(null);
+        if (demoId) setDemoFehler(demoFehlerMeldung(lage.text || e));
+        else setFehler(demoFehlerMeldung(lage.text || e));
+        setLaeuft(false); setAktiverDemoId(null);
         /* Der Knopf war während der Prüfung gesperrt und verliert dabei den Fokus: nach einer Abweisung zurück ins Codefeld oder auf die geklickte Demo-Karte (Wiederholen ohne Maus). */
         if (!lage.codeFeld) setTimeout(() => {
           const feld = (demoId ? document.querySelector(`button[data-demo-id="${demoId}"]`) : null)
@@ -1081,7 +1085,7 @@ function Einstieg() {
   /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */
   const zurAnmeldung = (neu) => {
     appVorladen();
-    setKontoZuerst(false); setBetreiber(false); setFehler(null); setFehlerBereich("login"); setCode(String(neu).toUpperCase());
+    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());
     setTimeout(() => { const feld = document.getElementById("code"); if (feld) feld.focus(); }, 0);
   };
   const senden = () => { if (code.trim() && !laeuft)
@@ -1184,7 +1188,7 @@ function Einstieg() {
                   fontSize: 13.5, fontWeight: 600, cursor: "pointer", marginTop: 6, padding: "8px 0", minHeight: 44, display: "block",
                   textAlign: "left" }}>
                 Gerät oder Wiederherstellungscodes verloren?</button>)}
-            {fehler && fehlerBereich === "login" && (
+            {fehler && (
               <div role="alert" style={{ display: "flex", gap: 8, marginTop: 10, fontSize: 13,
                 color: C.danger, lineHeight: 1.45 }}>
                 <span style={{ display: "flex", flexShrink: 0, marginTop: 1 }}><Icon n="warnung" size={16} /></span><span>{fehler}</span></div>)}
@@ -1215,7 +1219,7 @@ function Einstieg() {
             </label>
 
             {betreiber && (
-              <button type="button" onClick={() => { setBetreiber(false); setFehler(null); setFehlerBereich("login"); fokusZurueck("[data-betreiber-ausloeser]"); }}
+              <button type="button" onClick={() => { setBetreiber(false); setMitCode(false); setFehler(null); fokusZurueck("[data-betreiber-ausloeser]"); }}
                 style={{ border: "none", background: "transparent", color: C.accent,
                   fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer",
                   marginTop: 6, padding: "8px 0", minHeight: 44, display: "block" }}>
@@ -1229,7 +1233,7 @@ function Einstieg() {
               {zfVerwalten ? (verlustSperre ? "Schließen erst nach dem Sichern des angezeigten Werts" : "Zwei-Faktor-Einrichtung schließen")
                 : "Zweiten Faktor einrichten oder verwalten"}</button>
             {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber}
-              onEingerichtet={() => { setFehlerBereich("login"); setFehler(fehlerNachEinrichtung); }} />}
+              onEingerichtet={() => setFehler(fehlerNachEinrichtung)} />}
           </div>
 
           {/* 1. Weiteres bestehendes Anmeldeverfahren: E-Mail und Passwort */}
@@ -1262,7 +1266,7 @@ function Einstieg() {
             </div>
           </div>)}
 
-        {!begruessung && !verifizieren && demos && demos.length > 0 && (
+        {!begruessung && !verifizieren && demos && demos.length > 0 && !mitCode && (
           <details className="c16-demo-panel" open={demosOffen} data-demo-panel=""
             onToggle={(e) => setDemosOffen(e.currentTarget.open)}>
             <summary className="c16-demo-summary" data-demo-summary="">
@@ -1283,7 +1287,7 @@ function Einstieg() {
               </p>
 
               {/* Sonst bliebe ein abgewiesener Demozugang (429, kein Netz) ohne jede Meldung. */}
-              <Fehler text={fehlerBereich === "demo" ? fehler : null} F={C} />
+              <Fehler text={demoFehler} F={C} />
 
               {gruppenListe.map(([gruppe, liste], gi) => {
                 const gruppenId = `demo-gruppe-${gi}`;
@@ -1330,7 +1334,7 @@ function Einstieg() {
                 Zugang auf diesem Gerät merken
               </label>
 
-              <button type="button" onClick={(e) => { merkeAusloeser(e); appVorladen(); setDemosOffen(false); setBetreiber(false); setFehler(null); setFehlerBereich("login"); setTimeout(() => { const feld = typeof document !== "undefined" ? document.getElementById("code") : null; if (feld && typeof feld.focus === "function") feld.focus(); }, 0); }} data-code-ausloeser=""
+              <button type="button" onClick={(e) => { merkeAusloeser(e); appVorladen(); setMitCode(true); setDemosOffen(false); setBetreiber(false); setFehler(null); setDemoFehler(null); setTimeout(() => { const feld = typeof document !== "undefined" ? document.getElementById("code") : null; if (feld && typeof feld.focus === "function") feld.focus(); }, 0); }} data-code-ausloeser=""
                 style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
                   fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0", minHeight: 44 }}>
                 Ich habe einen Zugangscode
@@ -1382,8 +1386,8 @@ function Einstieg() {
             geht nichts. */}
         {!begruessung && !verifizieren && !betreiber && (
           <div className="c16-betreiber-wrap">
-            <button type="button" onClick={(e) => { merkeAusloeser(e); setKontoZuerst(false); setBetreiber(true); setFehler(null); setFehlerBereich("login"); }}
-              className="c16-betreiber-link" data-betreiber-ausloeser="">
+            <button type="button" onClick={(e) => { merkeAusloeser(e); setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}
+              style={{ border: "none", background: "transparent", color: C.dim, fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: "10px 8px", minHeight: 44 }} data-betreiber-ausloeser="">
               Betreiberkonsole
             </button>
           </div>)}

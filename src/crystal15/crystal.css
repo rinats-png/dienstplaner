@@ -194,12 +194,13 @@ html[data-v4-aktiv] body {
 }
 
 /* Verschachtelte Glasflächen beruhigen (W-C09): Karten, Panels und Statushinweise innerhalb einer Glasfläche oder
-   eines Dialogs treten zurück — kein doppelter Weichzeichner, keine gestapelten Schatten oder doppelten Kantenringe. */
+   eines Dialogs treten zurück — kein doppelter Weichzeichner, keine gestapelten Schatten oder doppelten Kantenringe.
+   .karte-hover (z. B. Betreiber-Mandantenkarte mit Monatspreis- und Rollen-Glaskacheln) bleibt bewusst ausgenommen. */
 @media screen and (forced-colors: none) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte, .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) :is(.karte:not(.c15-glas), .kachel-karte:not(.c15-glas), .planer-panel:not(.c15-glas)),
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) :is(.karte:not(.c15-glas), .kachel-karte:not(.c15-glas), .planer-panel:not(.c15-glas)),
     :root .v4-karte .v4-karte:not(.c15-glas),
-    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte, .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15-glas {
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15-glas {
       background-color: var(--v4-flaeche-still);
       background-image: none;
       border-color: var(--v4-line-soft);
@@ -207,10 +208,10 @@ html[data-v4-aktiv] body {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
-    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte, .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15-glas::before {
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .c15-glas::before {
       display: none;
     }
-    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte, .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .karte:not(.c15-glas)[style*="background"] {
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) .karte:not(.c15-glas)[style*="background"] {
       background-color: var(--v4-flaeche-still) !important;
       background-image: none !important;
       border-color: var(--v4-line-soft);
@@ -218,7 +219,7 @@ html[data-v4-aktiv] body {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
-    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte, .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) [role="status"][style*="background"] {
+    :root[data-v4-app] .sw-root:not(.feldmodus) :is(.karte:not(.karte-hover), .kachel-karte, .planer-panel, .c15-glas, .c15f-karte, .blatt, .v4-dialog) [role="status"][style*="background"] {
       background-color: var(--v4-flaeche-still) !important;
       background-image: none !important;
       border-color: var(--v4-warn);
