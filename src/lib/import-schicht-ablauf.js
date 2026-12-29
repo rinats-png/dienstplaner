@@ -15,6 +15,7 @@
    ========================================================================== */
 
 import { uebernahmeOffen, fehlerText } from "./import-ablauf.js";
+import { heute as heuteBerlin } from "../../server/lib/engine/zeit.mjs";
 
 export const SCHICHT_AKTIONEN = Object.freeze(["uebernehmen", "ueberspringen", "klaeren"]);
 export const SCHICHT_AKTION_TEXT = Object.freeze({
@@ -58,8 +59,6 @@ export function befundeText(befunde, gesamt) {
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const gueltig = (s) => typeof s === "string" && ISO.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const plusTage = (s, n) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-/** Heute im Kalender des Browsers (nur Vorbelegung; maßgeblich ist der Server). */
-const heuteLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 export function zeitraumFehler(von, bis) {
   if (!gueltig(von) || !gueltig(bis)) return "Bitte Beginn und Ende des Prüfzeitraums als Datum angeben.";
@@ -71,7 +70,7 @@ export function zeitraumFehler(von, bis) {
  * @param {any} s Schnittstelle (erzeugeImportSchnittstelle oder Testdouble)
  * @param {{ heute?: () => string }} [opt]
  */
-export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
+export function erzeugeSchichtAblauf(s, { heute = heuteBerlin } = {}) {
   const start = () => { const von = plusTage(heute(), 1); return { schritt: "wahl", laeuft: false, fehler: null, vorgang: null, analyse: null,
     von, bis: plusTage(von, 27), modelle: {}, entscheidungen: {}, vorschau: null, bestaetigt: false, ergebnis: null,
     uebernimmt: false, ausgangOffen: false }; };

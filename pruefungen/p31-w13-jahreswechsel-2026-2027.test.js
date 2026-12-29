@@ -6,6 +6,7 @@
    mitTagesdatum / explizite heute-/jetzt-Argumente). Keine Änderung der
    Systemuhr, kein Netz, keine Produktionsdaten.
    ========================================================================== */
+import { readFileSync } from "node:fs";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   stundenkonto,
@@ -16,7 +17,9 @@ import {
   personTag,
   besetzung,
 } from "../server/lib/engine/plan.mjs";
-import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
+import { heute, mitTagesdatum } from "../server/lib/engine/zeit.mjs";
+import { wirkungHinweis } from "../src/ansichten/schichtmodelle.jsx";
+import { erzeugeSchichtAblauf } from "../src/lib/import-schicht-ablauf.js";
 import {
   istEinfrieren,
   datevAusFreeze,
@@ -77,6 +80,7 @@ import {
   imWirkungsRaum,
   wirkungsbeginnServer,
   wirkungsbeginnFestschreiben,
+  wirkungsbeginnHeuteSetzen,
   WIRKUNG_AB_FELD,
 } from "../server/lib/schichtmodell-sperre.mjs";
 import { schichtmodellWirkungVerbinden } from "../server/lib/schichtmodell-wirkung.mjs";
@@ -632,6 +636,72 @@ describe("§ 10.5 Schichtmodellwirkung (Stichtag 2027-01-01, keine Rückwirkung)
     );
     expect(geschrieben.mandanten[0][WIRKUNG_AB_FELD]).toBe("2027-01-01");
     expect(geschrieben.mandanten[0].schichtmodellWirkungNachweis.grundlage.wirkungsbeginn).toBe("2027-01-01");
+  });
+
+  it("wechselt 12.03/12.04 exakt um 2026-12-31T23:00:00Z (00:00 Europe/Berlin) und isoliert Pilotbetriebe und Demo-Räume", () => {
+    const mPilot = { id: "m1", monatsabschluss: { "2026-12": { abgeschlossen: true } } };
+    const mAnderer = { id: "m2", monatsabschluss: { "2026-12": { abgeschlossen: true } } };
+    const mDemo = { id: "m1", monatsabschluss: { "2026-12": { abgeschlossen: true } } };
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = "raum-a/m1=2027-01-01";
+    const dummySchnittstelle = { schichtVorschau: async () => ({ ok: true, daten: {} }) };
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    wirkungsbeginnHeuteSetzen(null);
+    try {
+      /* 1 s vor Neujahr in Europe/Berlin (23:59:59 MEZ, 22:59:59Z) */
+      vi.setSystemTime(new Date("2026-12-31T22:59:59.000Z"));
+      expect(betriebstag(new Date())).toBe("2026-12-31");
+      expect(heute()).toBe("2026-12-31");
+      const vorNeujahr = wirkungsbeginnFestschreiben(
+        { mandanten: [mPilot, mAnderer] },
+        { mandanten: [mPilot, mAnderer] },
+        { wirksam: true, stichtag: "2027-01-01", raum: "raum-a", durch: "FakeClock-Vor" },
+      );
+      expect(vorNeujahr.mandanten[0][WIRKUNG_AB_FELD]).toBe("2027-01-01");
+      expect(vorNeujahr.mandanten[1][WIRKUNG_AB_FELD]).toBeUndefined();
+      imWirkungsRaum("raum-a", () => {
+        expect(wirkungHinweis(vorNeujahr.mandanten[0], heute()).titel).toBe("Wirkt auf den Dienstplan ab 01.01.2027");
+        expect(wirkungHinweis(vorNeujahr.mandanten[1], heute()).titel).toBe("Noch ohne Wirkung auf den Dienstplan");
+      });
+      imWirkungsRaum("raum-b", () => {
+        expect(wirkungHinweis(vorNeujahr.mandanten[0], heute()).titel).toBe("Noch ohne Wirkung auf den Dienstplan");
+      });
+      imWirkungsRaum("demo-klinik", () => {
+        expect(wirkungHinweis({ ...mDemo, [WIRKUNG_AB_FELD]: "2027-01-01" }, heute()).titel).toBe("Noch ohne Wirkung auf den Dienstplan");
+      });
+      expect(erzeugeSchichtAblauf(dummySchnittstelle).zustand().von).toBe("2027-01-01");
+
+      /* Exakt Neujahr in Europe/Berlin (00:00:00 MEZ, 23:00:00Z am 31.12. UTC) */
+      vi.setSystemTime(new Date("2026-12-31T23:00:00.000Z"));
+      expect(betriebstag(new Date())).toBe("2027-01-01");
+      expect(heute()).toBe("2027-01-01");
+      imWirkungsRaum("raum-a", () => {
+        expect(wirkungHinweis(vorNeujahr.mandanten[0], heute()).titel).toBe("Wirkt auf den Dienstplan seit 01.01.2027");
+      });
+      /* Erstbeobachtung erst ab 2027-01-01 00:00 MEZ → verschiebt fail-closed auf 2027-02-01 */
+      const abNeujahr = wirkungsbeginnFestschreiben(
+        { mandanten: [mPilot] },
+        { mandanten: [mPilot] },
+        { wirksam: true, stichtag: "2027-01-01", raum: "raum-a", durch: "FakeClock-Ab" },
+      );
+      expect(abNeujahr.mandanten[0][WIRKUNG_AB_FELD]).toBe("2027-02-01");
+      expect(abNeujahr.mandanten[0].schichtmodellWirkungNachweis.grundlage.beobachtungstag).toBe("2027-01-01");
+      /* 12.04: „frühestens morgen“ in Europe/Berlin (nicht UTC!) → 2027-01-02 */
+      expect(erzeugeSchichtAblauf(dummySchnittstelle).zustand().von).toBe("2027-01-02");
+      /* Demo-Raum bleibt auch bei Beobachtung ab Neujahr unberührt */
+      const nachDemo = wirkungsbeginnFestschreiben(
+        { mandanten: [mDemo] },
+        { mandanten: [mDemo] },
+        { wirksam: true, stichtag: "2027-01-01", raum: "demo-klinik", durch: "FakeClock-Demo" },
+      );
+      expect(nachDemo.mandanten[0][WIRKUNG_AB_FELD]).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const datenSrc = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(datenSrc).toContain("if (schichtmodellWirkungWirksam() && s.rolle !== \"betreiber\" && !s.nurSicherung && s.demo !== true");
   });
 });
 
