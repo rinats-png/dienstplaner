@@ -329,6 +329,7 @@ function pruefeEintraege(buf, verzeichnis, g, { sammleAltplanTeile = false } = {
   const inhalte = new Map();
   const teile = [];
   const ausgelassen = [];
+  const xmlEintraege = [];
   let entpackt = 0;
   let zeilenMax = 0;
   let inhaltsFehler = null, ctFehler = null;
@@ -416,9 +417,12 @@ function pruefeEintraege(buf, verzeichnis, g, { sammleAltplanTeile = false } = {
     )) {
       inhalte.set(klein, aus.toString("utf8"));
     }
+    if (sammleAltplanTeile && klein.endsWith(".xml")) {
+      xmlEintraege.push({ name: e.name, klein, text: aus.toString("utf8") });
+    }
     teile.push({ nameBytes: e.normBytes, daten: aus, crc: e.crc });
   }
-  return { inhalte, teile, entpackt, zeilenMax, ausgelassen, inhaltsFehler, ctFehler };
+  return { inhalte, teile, entpackt, zeilenMax, ausgelassen, inhaltsFehler, ctFehler, xmlEintraege };
 }
 
 /** Baut aus geprüften Einträgen ein neues, minimales Archiv (unkomprimiert). */
@@ -465,7 +469,7 @@ export function pruefeZip(buf, grenzen, optionen = {}) {
   return {
     namen, klein: new Set(namen.map((n) => n.toLowerCase())), inhalte: geprueft.inhalte, sauber,
     entpackt: geprueft.entpackt, zeilenMax: geprueft.zeilenMax, ausgelassen: geprueft.ausgelassen,
-    inhaltsFehler: geprueft.inhaltsFehler, ctFehler: geprueft.ctFehler,
+    inhaltsFehler: geprueft.inhaltsFehler, ctFehler: geprueft.ctFehler, xmlEintraege: geprueft.xmlEintraege,
   };
 }
 
@@ -1284,7 +1288,22 @@ const ALTPLAN_EINTRAEGE_MAX = 50_000;
 const ALTPLAN_STIL_MAX = 50_000;
 const ODS_TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const ODS_XML_GEFAHR_RE = /<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b/i;
+const ODS_PI_GEFAHR_RE = /<\?(?!xml(?:\s|\?>))/i;
+const ODS_AKTIVE_TAGS = new Set([
+  "scripts",
+  "script",
+  "table-source",
+  "dde-links",
+  "dde-connection-decls",
+  "event-listeners",
+  "event-listener",
+  "plugin",
+  "applet",
+  "floating-frame",
+]);
 const ODS_VERSCHLUESSELT_RE = /<\s*(?:[A-Za-z0-9_-]+:)?encryption-data\b/i;
+const ODS_MAX_ROWS_ABSOLUTE = 1_048_576;
+const ODS_MAX_COLS_ABSOLUTE = 16_384;
 const MAKRO_EINTRAG_RE = /(?:^|\/)vbaProject\.bin$/i;
 const MAKRO_ORDNER_RE = /^(?:Scripts|Basic)\//i;
 const MAKRO_CT_RE = /ContentType\s*=\s*["']application\/vnd\.ms-office\.vbaProject["']/i;
@@ -1325,8 +1344,139 @@ function hatMakroBestandteile(p) {
 }
 
 /**
+ * Linearer O(n) XML-Tag-Scanner ohne verschachtelte Quantifier (ReDoS-frei).
+ * Liefert `{ start, ende, roh, schliessend, selbstSchliessend, name, lokal, attrs }`.
+ */
+function scanneOdsXmlTags(xml, beiTag, beiText) {
+  const n = xml.length;
+  let pos = 0;
+  while (pos < n) {
+    const lt = xml.indexOf("<", pos);
+    if (lt < 0) {
+      if (beiText && pos < n) beiText(xml.slice(pos));
+      break;
+    }
+    if (beiText && lt > pos) beiText(xml.slice(pos, lt));
+    /* XML-Kommentar oder CDATA linear überspringen */
+    if (xml.startsWith("<!--", lt)) {
+      const cEnde = xml.indexOf("-->", lt + 4);
+      if (cEnde < 0) throw kaputt("ODS-XML enthält ungeschlossenen Kommentar");
+      pos = cEnde + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", lt)) {
+      const dEnde = xml.indexOf("]]>", lt + 9);
+      if (dEnde < 0) throw kaputt("ODS-XML enthält ungeschlossenes CDATA");
+      if (beiText) beiText(xml.slice(lt + 9, dEnde));
+      pos = dEnde + 3;
+      continue;
+    }
+    if (xml.startsWith("<?", lt)) {
+      const pEnde = xml.indexOf("?>", lt + 2);
+      if (pEnde < 0) throw kaputt("ODS-XML enthält ungeschlossene Verarbeitungsanweisung");
+      const pi = xml.slice(lt, pEnde + 2);
+      if (ODS_PI_GEFAHR_RE.test(pi)) throw kaputt("ODS-XML enthält unzulässige Verarbeitungsanweisung");
+      pos = pEnde + 2;
+      continue;
+    }
+    if (xml.startsWith("<!", lt)) {
+      throw kaputt("ODS-XML enthält unzulässige Deklaration");
+    }
+    /* Tag-Ende unter Beachtung quotierter Attribute finden (linear). */
+    let gt = lt + 1;
+    let quote = "";
+    while (gt < n) {
+      const ch = xml[gt];
+      if (quote) {
+        if (ch === quote) quote = "";
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
+        break;
+      }
+      gt += 1;
+    }
+    if (gt >= n) throw kaputt("ODS-XML enthält ungeschlossenes Element");
+    const roh = xml.slice(lt, gt + 1);
+    const innen = roh.slice(1, -1).trim();
+    const schliessend = innen.startsWith("/");
+    const selbstSchliessend = !schliessend && innen.endsWith("/");
+    const kernInnen = (schliessend ? innen.slice(1) : (selbstSchliessend ? innen.slice(0, -1) : innen)).trim();
+    let sp = 0;
+    while (sp < kernInnen.length && !/[\s/]/.test(kernInnen[sp])) sp += 1;
+    const name = kernInnen.slice(0, sp);
+    const attrs = kernInnen.slice(sp);
+    const dopp = name.indexOf(":");
+    const lokal = (dopp >= 0 ? name.slice(dopp + 1) : name).toLowerCase();
+    beiTag({ start: lt, ende: gt + 1, roh, schliessend, selbstSchliessend, name, lokal, attrs });
+    pos = gt + 1;
+  }
+}
+
+function odsAttrWert(attrs, gesuchtLokal) {
+  if (!attrs) return null;
+  ATTR_RE.lastIndex = 0;
+  let m;
+  while ((m = ATTR_RE.exec(attrs))) {
+    const raw = m[0].slice(1);
+    const eq = raw.indexOf("=");
+    const q = raw.slice(0, eq).trim();
+    const dopp = q.indexOf(":");
+    const lokal = (dopp >= 0 ? q.slice(dopp + 1) : q).toLowerCase();
+    if (lokal === gesuchtLokal) {
+      return m[3] ?? m[4] ?? m[5] ?? "";
+    }
+  }
+  return null;
+}
+
+function pruefeOdsStileLinear(xml, hiddenTableStyles, zellStilFarben) {
+  if (!xml) return;
+  let aktivStyle = null;
+  scanneOdsXmlTags(xml, (tag) => {
+    if (ODS_AKTIVE_TAGS.has(tag.lokal)) {
+      throw abbruch("NICHT_UNTERSTUETZT", `ODS enthält ein unzulässiges aktives Element (<${tag.name}>). Bitte als .xlsx speichern.`);
+    }
+    if (tag.lokal === "style") {
+      if (tag.schliessend) { aktivStyle = null; return; }
+      const name = odsAttrWert(tag.attrs, "name");
+      aktivStyle = tag.selbstSchliessend ? null : (name || null);
+      return;
+    }
+    if (!aktivStyle) return;
+    if (tag.lokal === "table-properties" && !tag.schliessend) {
+      const disp = odsAttrWert(tag.attrs, "display");
+      if (disp && disp.toLowerCase() === "false") hiddenTableStyles.add(aktivStyle);
+    }
+    if (tag.lokal === "table-cell-properties" && !tag.schliessend) {
+      const bg = odsAttrWert(tag.attrs, "background-color");
+      if (bg && /^#[0-9A-Fa-f]{6}$/.test(bg)) {
+        const rgb = bg.slice(1).toUpperCase();
+        if (rgb !== "FFFFFF") zellStilFarben.set(aktivStyle, { rgb, patternType: "solid" });
+      }
+    }
+  });
+}
+
+function pruefeOdsXmlEintrag(name, text) {
+  if (ODS_XML_GEFAHR_RE.test(text)) {
+    throw kaputt(`ODS-XML-Teil (${name}) enthält unzulässige XML-Deklaration`);
+  }
+  if (ODS_PI_GEFAHR_RE.test(text)) {
+    throw kaputt(`ODS-XML-Teil (${name}) enthält unzulässige Verarbeitungsanweisung`);
+  }
+  scanneOdsXmlTags(text, (tag) => {
+    if (ODS_AKTIVE_TAGS.has(tag.lokal)) {
+      throw abbruch("NICHT_UNTERSTUETZT", `ODS enthält ein unzulässiges aktives Element (<${tag.name}>). Bitte als .xlsx speichern.`);
+    }
+  });
+}
+
+/**
  * Strenge Vorprüfung für OpenDocument-Tabellen (ODS) vor SheetJS.
- * Liefert `{ date1904, hiddenSheets, zellFarben }`.
+ * Prüft JEDEN `.xml`-Eintrag im Archiv, nutzt einen linearen O(n)-Scanner,
+ * prüft `number-rows-repeated` / `number-columns-repeated` unbedingt (auch bei
+ * verschachteltem `<text:span>`) und blockt aktive Elemente sowie Verschlüsselung.
  */
 function pruefeOdsPaket(p, g, lesegrenze) {
   const hat = (n) => p.klein.has(n.toLowerCase());
@@ -1340,20 +1490,20 @@ function pruefeOdsPaket(p, g, lesegrenze) {
   if (hat("objectdata.xml") || p.namen.some((n) => /^Objects\//i.test(n) || n.toLowerCase().endsWith(".bin"))) {
     throw abbruch("NICHT_UNTERSTUETZT", "ODS-Dateien mit eingebetteten Objekten oder Binärteilen werden nicht unterstützt. Bitte als .xlsx speichern.");
   }
+
+  /* P1-Fix #1: JEDEN .xml-Eintrag im ODS-Archiv prüfen (inkl. meta.xml, settings.xml, sonstige .xml). */
+  const alleXml = Array.isArray(p.xmlEintraege) ? p.xmlEintraege : [];
+  for (const x of alleXml) {
+    pruefeOdsXmlEintrag(x.name, x.text);
+  }
+
   const manifest = p.inhalte.get("meta-inf/manifest.xml");
-  if (manifest !== undefined) {
-    if (ODS_XML_GEFAHR_RE.test(manifest)) throw kaputt("ODS-Manifest enthält unzulässige XML-Deklaration");
-    if (ODS_VERSCHLUESSELT_RE.test(manifest)) {
-      throw abbruch("PASSWORTGESCHUETZT", "Die ODS-Datei ist passwortgeschützt (verschlüsselt). Bitte ohne Passwort speichern.");
-    }
+  if (manifest !== undefined && ODS_VERSCHLUESSELT_RE.test(manifest)) {
+    throw abbruch("PASSWORTGESCHUETZT", "Die ODS-Datei ist passwortgeschützt (verschlüsselt). Bitte ohne Passwort speichern.");
   }
   const stylesXml = p.inhalte.get("styles.xml") || "";
-  if (stylesXml && ODS_XML_GEFAHR_RE.test(stylesXml)) {
-    throw kaputt("ODS-Stile enthalten unzulässige XML-Deklaration");
-  }
   const content = p.inhalte.get("content.xml");
   if (!content) throw kaputt("ODS-Inhalt (content.xml) fehlt");
-  if (ODS_XML_GEFAHR_RE.test(content)) throw kaputt("ODS-Inhalt enthält unzulässige XML-Deklaration");
 
   const tablePrefixes = new Set();
   for (const m of content.matchAll(/xmlns:([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*["']([^"']*)["']/g)) {
@@ -1370,119 +1520,165 @@ function pruefeOdsPaket(p, g, lesegrenze) {
     throw abbruch("NICHT_UNTERSTUETZT", "ODS-Tabellen mit abweichendem Tabellen-Präfix werden aus Sicherheitsgründen nicht unterstützt. Bitte als .xlsx speichern.");
   }
 
-  /* Prüfung null-date: ausschließlich 1899-12-30 (1900) oder 1904-01-01 (1904). */
-  let date1904 = false;
-  let nullDateGesehen = null;
-  for (const m of content.matchAll(/<(?:[A-Za-z0-9_-]+:)?null-date\b([^>]*)>/g)) {
-    const dv = /\b(?:[A-Za-z0-9_-]+:)?date-value\s*=\s*["']([^"']+)["']/.exec(m[1]);
-    if (!dv) throw kaputt("ODS null-date ohne date-value");
-    const val = dv[1].trim();
-    if (val !== "1899-12-30" && val !== "1904-01-01") {
-      throw abbruch("NICHT_UNTERSTUETZT", `ODS-Datumssystem (${val}) wird nicht unterstützt. Bitte als .xlsx speichern.`);
-    }
-    if (nullDateGesehen !== null && nullDateGesehen !== val) {
-      throw kaputt("ODS enthält widersprüchliche null-date-Angaben");
-    }
-    nullDateGesehen = val;
-    date1904 = val === "1904-01-01";
-  }
-
-  /* Verborgene Tabellen & Hintergrundfarben (optionale Hinweise) aus styles.xml + content.xml */
+  /* Stile & ausgeblendete Tabellen linear einsammeln */
   const hiddenTableStyles = new Set();
   const zellStilFarben = new Map();
-  for (const src of [stylesXml, content]) {
-    if (!src) continue;
-    for (const m of src.matchAll(/<style:style\b([^>]*)>([\s\S]*?)<\/style:style>/g)) {
-      const nameM = /\bstyle:name\s*=\s*["']([^"']+)["']/.exec(m[1]);
-      if (!nameM) continue;
-      const stName = nameM[1];
-      if (/<style:table-properties\b[^>]*\btable:display\s*=\s*["']false["']/i.test(m[2])) {
-        hiddenTableStyles.add(stName);
-      }
-      const bgM = /<style:table-cell-properties\b[^>]*\bfo:background-color\s*=\s*["']#([0-9A-Fa-f]{6})["']/i.exec(m[2]);
-      if (bgM) {
-        const rgb = bgM[1].toUpperCase();
-        if (rgb !== "FFFFFF") zellStilFarben.set(stName, { rgb, patternType: "solid" });
-      }
-    }
-  }
+  pruefeOdsStileLinear(stylesXml, hiddenTableStyles, zellStilFarben);
+  pruefeOdsStileLinear(content, hiddenTableStyles, zellStilFarben);
 
-  /* Strenge Tabellen-, Zeilen-, Spalten- und Repeat-Prüfung (DoS-/OOM-Schutz). */
+  /* P1-Fix #2: Linearer O(n)-Scan über content.xml mit unbedingter Repeat-Prüfung (inkl. verschachteltem <text:span>). */
+  let date1904 = false;
+  let nullDateGesehen = null;
   const hiddenSheets = new Set();
   const zellFarben = new Map();
-  const tableRe = /<table:table\b([^>]*)>([\s\S]*?)<\/table:table>/g;
   let tableCount = 0;
-  let tm;
-  while ((tm = tableRe.exec(content))) {
-    tableCount += 1;
-    if (tableCount > g.blaetter) {
-      throw abbruch("ZU_VIELE_BLAETTER", `Die Datei hat zu viele Tabellenblätter (erlaubt sind höchstens ${g.blaetter} Blätter).`);
-    }
-    const tAttrs = tm[1];
-    const tBody = tm[2];
-    const tNameM = /\btable:name\s*=\s*["']([^"']*)["']/.exec(tAttrs);
-    const tName = tNameM ? odsXmlUnescape(tNameM[1]) : `Tabelle${tableCount}`;
-    if (tName.length > ALTPLAN_BLATTNAME_MAX) {
-      throw abbruch("BESCHAEDIGT", `Die Datei ist beschädigt: ein Tabellenblatt hat einen ungültigen Namen (mehr als ${ALTPLAN_BLATTNAME_MAX} Zeichen).`);
-    }
-    const tStyleM = /\btable:style-name\s*=\s*["']([^"']+)["']/.exec(tAttrs);
-    if (tStyleM && hiddenTableStyles.has(tStyleM[1])) hiddenSheets.add(tName);
+  let inTable = false;
+  let tName = "";
+  let rIdx = 0;
+  let inRow = false;
+  let rowRpt = 1;
+  let rowHatInhalt = false;
+  let rowZellen = [];
+  let inCell = false;
+  let cIdx = 0;
+  let colRpt = 1;
+  let cellHatInhalt = false;
+  let cellStyle = null;
+  let cellStartCol = 0;
 
-    let rIdx = 0;
-    const rowRe = /<table:table-row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:table-row>)/g;
-    let rm;
-    while ((rm = rowRe.exec(tBody))) {
-      const rAttrs = rm[1];
-      const rBody = rm[2] || "";
-      const rptM = /\btable:number-rows-repeated\s*=\s*["']([^"']+)["']/.exec(rAttrs);
-      let rowRpt = 1;
-      if (rptM) {
-        if (!/^[0-9]+$/.test(rptM[1])) throw kaputt("ODS number-rows-repeated ungültig");
-        rowRpt = parseInt(rptM[1], 10);
-        if (!Number.isSafeInteger(rowRpt) || rowRpt < 1) throw kaputt("ODS number-rows-repeated außerhalb des zulässigen Bereichs");
+  const parseRepeat = (val, feld) => {
+    if (val === null || val === undefined) return 1;
+    if (!/^[0-9]+$/.test(val)) throw kaputt(`ODS ${feld} ungültig`);
+    const n = parseInt(val, 10);
+    if (!Number.isSafeInteger(n) || n < 1) throw kaputt(`ODS ${feld} außerhalb des zulässigen Bereichs`);
+    return n;
+  };
+
+  const zelleAbschliessen = () => {
+    if (!inCell) return;
+    if (cellHatInhalt) {
+      rowHatInhalt = true;
+      if (colRpt > g.spalten) {
+        throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${tName}“ hat zu viele wiederholte Datenspalten (erlaubt sind höchstens ${g.spalten}).`);
       }
-      const hatInhalt = /\boffice:(?:value-type|string-value|date-value|value|boolean-value)\s*=|<text:p\b[^>]*>[^<]*\S/.test(rBody);
-      if (hatInhalt) {
-        if (rowRpt > g.zeilen) {
-          throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ hat zu viele wiederholte Datenzeilen (erlaubt sind höchstens ${g.zeilen}).`);
-        }
-        if (rIdx + rowRpt > lesegrenze) {
-          throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
-        }
-        let cIdx = 0;
-        const cellRe = /<table:(?:table-cell|covered-table-cell)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:(?:table-cell|covered-table-cell)>)/g;
-        let cm;
-        while ((cm = cellRe.exec(rBody))) {
-          const cAttrs = cm[1];
-          const cBody = cm[2] || "";
-          const cRptM = /\btable:number-columns-repeated\s*=\s*["']([^"']+)["']/.exec(cAttrs);
-          let colRpt = 1;
-          if (cRptM) {
-            if (!/^[0-9]+$/.test(cRptM[1])) throw kaputt("ODS number-columns-repeated ungültig");
-            colRpt = parseInt(cRptM[1], 10);
-            if (!Number.isSafeInteger(colRpt) || colRpt < 1) throw kaputt("ODS number-columns-repeated außerhalb des zulässigen Bereichs");
-          }
-          const cHatInhalt = /\boffice:(?:value-type|string-value|date-value|value|boolean-value)\s*=|<text:p\b[^>]*>[^<]*\S/.test(cBody);
-          if (cHatInhalt && colRpt > g.spalten) {
-            throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${tName}“ hat zu viele wiederholte Datenspalten (erlaubt sind höchstens ${g.spalten}).`);
-          }
-          const cStyleM = /\btable:style-name\s*=\s*["']([^"']+)["']/.exec(cAttrs);
-          if (cStyleM && zellStilFarben.has(cStyleM[1]) && zellFarben.size < ALTPLAN_STIL_MAX) {
-            if (colRpt <= g.spalten && rowRpt <= g.zeilen) {
-              for (let dr = 0; dr < rowRpt && zellFarben.size < ALTPLAN_STIL_MAX; dr++) {
-                for (let dc = 0; dc < colRpt && zellFarben.size < ALTPLAN_STIL_MAX; dc++) {
-                  const addr = XLSX.utils.encode_cell({ r: rIdx + dr, c: cIdx + dc });
-                  zellFarben.set(`${tName}\0${addr}`, zellStilFarben.get(cStyleM[1]));
-                }
-              }
-            }
-          }
-          cIdx += colRpt;
-        }
+      if (cellStartCol + colRpt > ODS_MAX_COLS_ABSOLUTE) {
+        throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${tName}“ überschreitet die maximale Spaltenanzahl.`);
       }
-      rIdx += rowRpt;
+    } else if (colRpt > ODS_MAX_COLS_ABSOLUTE) {
+      throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${tName}“ enthält eine unzulässig hohe Spaltenwiederholung.`);
     }
-  }
+    if (cellStyle && zellStilFarben.has(cellStyle) && colRpt <= g.spalten) {
+      rowZellen.push({ cStart: cellStartCol, colRpt, stil: zellStilFarben.get(cellStyle) });
+    }
+    inCell = false;
+  };
+
+  const zeileAbschliessen = () => {
+    if (!inRow) return;
+    if (inCell) zelleAbschliessen();
+    if (rowHatInhalt) {
+      if (rowRpt > g.zeilen) {
+        throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ hat zu viele wiederholte Datenzeilen (erlaubt sind höchstens ${g.zeilen}).`);
+      }
+      if (rIdx + rowRpt > lesegrenze) {
+        throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+      }
+    } else if (rowRpt > ODS_MAX_ROWS_ABSOLUTE) {
+      throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ enthält eine unzulässig hohe Zeilenwiederholung.`);
+    }
+    if (rowZellen.length > 0 && rowRpt <= g.zeilen) {
+      for (const rz of rowZellen) {
+        for (let dr = 0; dr < rowRpt && zellFarben.size < ALTPLAN_STIL_MAX; dr++) {
+          for (let dc = 0; dc < rz.colRpt && zellFarben.size < ALTPLAN_STIL_MAX; dc++) {
+            const addr = XLSX.utils.encode_cell({ r: rIdx + dr, c: rz.cStart + dc });
+            zellFarben.set(`${tName}\0${addr}`, rz.stil);
+          }
+        }
+      }
+    }
+    rIdx += rowRpt;
+    inRow = false;
+    rowZellen = [];
+  };
+
+  scanneOdsXmlTags(
+    content,
+    (tag) => {
+      if (ODS_AKTIVE_TAGS.has(tag.lokal)) {
+        throw abbruch("NICHT_UNTERSTUETZT", `ODS enthält ein unzulässiges aktives Element (<${tag.name}>). Bitte als .xlsx speichern.`);
+      }
+      if (tag.lokal === "null-date" && !tag.schliessend) {
+        const dv = odsAttrWert(tag.attrs, "date-value");
+        if (!dv) throw kaputt("ODS null-date ohne date-value");
+        const val = dv.trim();
+        if (val !== "1899-12-30" && val !== "1904-01-01") {
+          throw abbruch("NICHT_UNTERSTUETZT", `ODS-Datumssystem (${val}) wird nicht unterstützt. Bitte als .xlsx speichern.`);
+        }
+        if (nullDateGesehen !== null && nullDateGesehen !== val) {
+          throw kaputt("ODS enthält widersprüchliche null-date-Angaben");
+        }
+        nullDateGesehen = val;
+        date1904 = val === "1904-01-01";
+        return;
+      }
+      if (tag.lokal === "table") {
+        if (tag.schliessend) {
+          if (inRow) zeileAbschliessen();
+          inTable = false;
+          return;
+        }
+        tableCount += 1;
+        if (tableCount > g.blaetter) {
+          throw abbruch("ZU_VIELE_BLAETTER", `Die Datei hat zu viele Tabellenblätter (erlaubt sind höchstens ${g.blaetter} Blätter).`);
+        }
+        const rohName = odsAttrWert(tag.attrs, "name");
+        tName = rohName !== null ? odsXmlUnescape(rohName) : `Tabelle${tableCount}`;
+        if (tName.length > ALTPLAN_BLATTNAME_MAX) {
+          throw abbruch("BESCHAEDIGT", `Die Datei ist beschädigt: ein Tabellenblatt hat einen ungültigen Namen (mehr als ${ALTPLAN_BLATTNAME_MAX} Zeichen).`);
+        }
+        const tStyle = odsAttrWert(tag.attrs, "style-name");
+        if (tStyle && hiddenTableStyles.has(tStyle)) hiddenSheets.add(tName);
+        rIdx = 0;
+        inTable = !tag.selbstSchliessend;
+        return;
+      }
+      if (!inTable) return;
+      if (tag.lokal === "table-row") {
+        if (tag.schliessend) { zeileAbschliessen(); return; }
+        rowRpt = parseRepeat(odsAttrWert(tag.attrs, "number-rows-repeated"), "number-rows-repeated");
+        rowHatInhalt = false;
+        rowZellen = [];
+        cIdx = 0;
+        inRow = true;
+        if (tag.selbstSchliessend) zeileAbschliessen();
+        return;
+      }
+      if (!inRow) return;
+      if (tag.lokal === "table-cell" || tag.lokal === "covered-table-cell") {
+        if (tag.schliessend) { zelleAbschliessen(); return; }
+        colRpt = parseRepeat(odsAttrWert(tag.attrs, "number-columns-repeated"), "number-columns-repeated");
+        cellStartCol = cIdx;
+        cIdx += colRpt;
+        cellStyle = odsAttrWert(tag.attrs, "style-name");
+        const vt = odsAttrWert(tag.attrs, "value-type");
+        const sv = odsAttrWert(tag.attrs, "string-value");
+        const dv = odsAttrWert(tag.attrs, "date-value");
+        const nv = odsAttrWert(tag.attrs, "value");
+        const bv = odsAttrWert(tag.attrs, "boolean-value");
+        const fml = odsAttrWert(tag.attrs, "formula");
+        cellHatInhalt = Boolean(vt || sv || dv || nv || bv || fml);
+        inCell = true;
+        if (tag.selbstSchliessend) zelleAbschliessen();
+      }
+    },
+    (text) => {
+      if (inCell && text.trim().length > 0) {
+        cellHatInhalt = true;
+        rowHatInhalt = true;
+      }
+    },
+  );
+  if (inRow) zeileAbschliessen();
   if (tableCount === 0) throw kaputt("ODS enthält keine Tabellen");
   return { date1904, hiddenSheets, zellFarben };
 }

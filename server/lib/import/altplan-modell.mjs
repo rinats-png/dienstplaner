@@ -121,16 +121,61 @@ function bboxPruefen(bbox) {
 
 /* ------------------ Konservative Zustands-Klassifikatoren ------------------
    Ausschließlich rein deterministische Marker ohne Diagnose-Speicherung.
-   Spezielle/besondere Kategorien (z. B. AU, Krank, Schwanger, Mutterschutz,
-   Reha, Kur, Urlaub, Elternzeit) werden sofort als `abwesenheit` mit dem
-   neutralen Fixtext `ABWESENHEIT_TEXT` klassifiziert; der Originaltext wird
-   verworfen.                                                                 */
+   Gesundheits- und Schutzbegriffe sind vollständig an
+   `server/lib/intelligence/leckpruefung.mjs` (GESUNDHEIT_WORT / GESUNDHEIT_STAMM)
+   ausgerichtet (plus häufige Altplan-Begriffe wie grippe, migraene, diabetes,
+   infekt, psych). Spezielle/besondere Kategorien werden sofort als
+   `abwesenheit` mit dem neutralen Fixtext `ABWESENHEIT_TEXT` klassifiziert;
+   Originaltext, Grund und Diagnose werden verworfen.                        */
 const DIENSTFREI_RE = /^(?:frei|dienstfrei|df|ruhet(?:ag)?|rt|fza|glz|ausgleich|off|wo|we|feiertag|ft)$/i;
-const ABWESENHEIT_EXAKT_RE = /^(?:k|kr|au|krk|krank|krankheit|u|ur|url|urlaub|su|sonderurlaub|bu|bildungsurlaub|ez|elz|elternzeit|ms|mushu|mutterschutz|reha|kur|fb|fortbildung|schulung|pflegezeit|bv|beschaeftigungsverbot|beschäftigungsverbot|abw|abwesend|entschuldigt|unentschuldigt|streik|kindkrank|kk)$/i;
-const ABWESENHEIT_WORT_RE = /\b(?:krank(?:heit|meldung|geschrieben)?|arbeitsunf(?:ä|ae)hig|schwanger(?:schaft)?|mutterschutz|elternzeit|besch(?:ä|ae)ftigungsverbot|reha|kuraufenthalt|urlaub|sonderurlaub|bildungsurlaub|abwesend|abwesenheit|schwerbehind|pflegezeit|attest|diagnose|au-bescheinigung|kind\s*krank)\b/i;
+const ABWESENHEIT_EXAKT_RE = /^(?:k|kr|au|aub|krk|krank|krankheit|u|ur|url|urlaub|su|sonderurlaub|bu|bildungsurlaub|ez|elz|elternzeit|ms|mushu|mutterschutz|reha|kur|fb|fortbildung|schulung|pflegezeit|bv|beschaeftigungsverbot|abw|abwesend|entschuldigt|unentschuldigt|streik|kindkrank|kk|bem|gdb|chemo|hiv|aids|dement)$/i;
+const BERUF_AUSNAHME_RE = /(?:kinder)?krankenpfleg(?:er|erin|erinnen|ehelfer|ehelferin|ehilfe|e)?/g;
+const GESUNDHEIT_UND_ABW_WORT = new Set([
+  "krank", "kranke", "kranker", "krankheit", "krankheiten", "krankmeldung", "krankgemeldet",
+  "krankgeschrieben", "au", "aub", "erkrankt", "erkrankung", "diagnose", "diagnosen",
+  "arzt", "aerztin", "aerztlich", "arzttermin", "arztbesuch", "attest", "kur", "bem",
+  "schwanger", "schwangere", "schwangerschaft", "mutterschutz", "muschg",
+  "beschaeftigungsverbot", "stillzeit", "stillend", "entbindung", "elternzeit",
+  "pflegezeit", "familienpflegezeit", "schwerbehindert", "schwerbehinderte",
+  "schwerbehinderung", "gdb", "behinderung", "behindert", "minderjaehrig", "minderjaehrige",
+  "jugendlich", "jugendliche", "jarbschg", "einwilligung", "einwilligungen",
+  "gesundheitlich", "gesundheitszustand", "gesundheitsdaten", "psychisch", "depression",
+  "burnout", "infektion", "infekt", "covid", "corona", "impfung", "impfstatus", "masern",
+  "masernschutz", "ifsg", "operation", "unfall", "verletzung", "sucht", "allergie",
+  "wiedereingliederung", "arbeitsunfaehig", "arbeitsunfaehigkeit",
+  "reha", "chemo", "hiv", "aids", "dement",
+  "grippe", "migraene", "diabetes", "krebs", "urlaub", "sonderurlaub", "bildungsurlaub",
+  "abwesend", "abwesenheit", "kindkrank",
+]);
+const GESUNDHEIT_UND_ABW_STAMM = [
+  "krankmeld", "krankgeschrieb", "krankgemeld", "krankheit", "arbeitsunfaehig", "erkrank",
+  "diagnos", "schwanger", "mutterschutz", "muschg", "beschaeftigungsverbot", "schwerbehind",
+  "wiedereingliederung", "minderjaehrig", "jarbschg", "sgbix", "einwilligung",
+  "gesundheitszustand", "gesundheitsdaten", "gesundheitlich", "arztbesuch", "arzttermin",
+  "aerztlich", "attest", "entbindung", "stillzeit", "elternzeit", "pflegezeit",
+  "depression", "burnout", "impfstatus", "masernschutz", "hamburgermodell",
+  "kranken", "krebs", "rehabilit", "klinik", "insulin", "chemotherap", "dialys",
+  "demenz", "onkolog", "psychiatr", "psychotherap", "medikament", "tumor", "fehlgeburt",
+  "grippe", "migraen", "diabet", "infekt", "psych", "covid", "corona",
+  "sonderurlaub", "bildungsurlaub", "abwesenheit",
+];
+
+function normalisiereFuerAbwesenheit(text) {
+  return String(text || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
 
 /**
- * Prüft konservativ, ob ein Zelltext auf eine Abwesenheit hindeutet.
+ * Prüft konservativ, ob ein Zelltext auf eine Abwesenheit oder Art.-9-Angabe hindeutet.
  * Liefert ausschließlich Boolean — niemals Art oder Grund.
  * @param {unknown} text
  * @returns {boolean}
@@ -138,7 +183,15 @@ const ABWESENHEIT_WORT_RE = /\b(?:krank(?:heit|meldung|geschrieben)?|arbeitsunf(
 export function istAbwesenheitsHinweis(text) {
   const s = sauberText(typeof text === "string" ? text : "", 240);
   if (!s) return false;
-  return ABWESENHEIT_EXAKT_RE.test(s) || ABWESENHEIT_WORT_RE.test(s);
+  const norm = normalisiereFuerAbwesenheit(s);
+  if (!norm) return false;
+  if (ABWESENHEIT_EXAKT_RE.test(norm)) return true;
+  if (/\bsgb\s+ix\b/.test(norm)) return true;
+  const bereinigt = norm.replace(BERUF_AUSNAHME_RE, " ");
+  const woerter = bereinigt.split(/\s+/).filter(Boolean);
+  if (woerter.some((w) => GESUNDHEIT_UND_ABW_WORT.has(w))) return true;
+  const kompakt = bereinigt.replace(/\s+/g, "");
+  return GESUNDHEIT_UND_ABW_STAMM.some((st) => kompakt.includes(st));
 }
 
 /**

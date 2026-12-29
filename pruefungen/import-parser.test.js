@@ -1764,8 +1764,55 @@ describe("ALT-01: Gemeinsames Datenmodell & Altplan-Parser (Excel/XLSM/XLSB/ODS)
     const rptBomb = umbau(odsBuf, (e) => setze(e, "content.xml", textVon(e, "content.xml").replace("<table:table-row>", '<table:table-row table:number-rows-repeated="50000">')));
     expect(kern.parseAltplanKern({ buffer: rptBomb, name: "x.ods" })).toMatchObject({ ok: false, code: "ZU_VIELE_ZEILEN" });
 
+    // REV-938 P1 #1: feindliche DTD/ENTITY/PI in meta.xml, settings.xml oder sonstigen .xml-Teilen
+    const metaDtd = umbau(odsBuf, (e) => setze(e, "meta.xml", '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE m [<!ENTITY x "y">]><office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>'));
+    expect(kern.parseAltplanKern({ buffer: metaDtd, name: "meta-dtd.ods" })).toMatchObject({ ok: false, code: "BESCHAEDIGT" });
+
+    const settingsPi = umbau(odsBuf, (e) => setze(e, "settings.xml", '<?xml version="1.0" encoding="UTF-8"?><?xml-stylesheet type="text/xsl" href="https://example.invalid/x.xsl"?><office:document-settings/>'));
+    expect(kern.parseAltplanKern({ buffer: settingsPi, name: "settings-pi.ods" })).toMatchObject({ ok: false, code: "BESCHAEDIGT" });
+
+    const extraXmlEntity = umbau(odsBuf, (e) => setze(e, "extra/custom.xml", '<?xml version="1.0"?><!ENTITY bad "1"><root/>'));
+    expect(kern.parseAltplanKern({ buffer: extraXmlEntity, name: "extra.ods" })).toMatchObject({ ok: false, code: "BESCHAEDIGT" });
+
+    // REV-938 P1 #2: verschachteltes <text:span> in repeat-Bombe (Zeile & Spalte) + aktive ODS-Elemente
+    const spanRowBomb = umbau(odsBuf, (e) => setze(e, "content.xml",
+      textVon(e, "content.xml").replace("</table:table>", '<table:table-row table:number-rows-repeated="50000"><table:table-cell><text:p><text:span>X</text:span></text:p></table:table-cell></table:table-row></table:table>')));
+    expect(kern.parseAltplanKern({ buffer: spanRowBomb, name: "span-row.ods" })).toMatchObject({ ok: false, code: "ZU_VIELE_ZEILEN" });
+
+    const spanColBomb = umbau(odsBuf, (e) => setze(e, "content.xml",
+      textVon(e, "content.xml").replace("</table:table>", '<table:table-row><table:table-cell table:number-columns-repeated="500"><text:p><text:span>X</text:span></text:p></table:table-cell></table:table-row></table:table>')));
+    expect(kern.parseAltplanKern({ buffer: spanColBomb, name: "span-col.ods" })).toMatchObject({ ok: false, code: "ZU_VIELE_SPALTEN" });
+
+    for (const aktivTag of ["<office:scripts/>", '<table:table-source xlink:href="https://example.invalid"/>', "<table:dde-links/>", "<office:event-listeners/>"]) {
+      const aktivOds = umbau(odsBuf, (e) => setze(e, "content.xml", textVon(e, "content.xml").replace("</table:table>", `${aktivTag}</table:table>`)));
+      expect(kern.parseAltplanKern({ buffer: aktivOds, name: "aktiv.ods" }), aktivTag).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+    }
+
     const alias = umbau(odsBuf, (e) => setze(e, "content.xml", textVon(e, "content.xml").replace('xmlns:table="', 'xmlns:t="').replace(/<table:/g, "<t:").replace(/<\/table:/g, "</t:")));
     expect(kern.parseAltplanKern({ buffer: alias, name: "x.ods" })).toMatchObject({ ok: false, code: "NICHT_UNTERSTUETZT" });
+  });
+
+  it("REV-938 P2: eigenständige Art.-9-Gesundheitsbegriffe (Grippe, COVID, Corona, Krebs, Depression, Burnout, Migräne, Diabetes, Arzt, Infekt, psychisch) werden strikt neutralisiert", async () => {
+    const m = await import("../server/lib/import/altplan-modell.mjs");
+    const begriffe = ["Grippe", "COVID", "Corona", "Krebs", "Depression", "Burnout", "Migräne", "Diabetes", "Arzt", "Infekt", "psychisch"];
+    for (const wort of begriffe) {
+      expect(m.istAbwesenheitsHinweis(wort), wort).toBe(true);
+    }
+    // Berufsbezeichnung „Krankenpfleger“ bleibt zulässig (wie in leckpruefung.mjs)
+    expect(m.istAbwesenheitsHinweis("Krankenpfleger")).toBe(false);
+    expect(m.istAbwesenheitsHinweis("F")).toBe(false);
+
+    const r = kern.parseAltplanText({ text: "Name|01.12|02.12\nAnna|Grippe|Migräne\nBen|Burnout|Diabetes\n" });
+    expect(r.ok).toBe(true);
+    for (const zeile of [2, 3]) {
+      for (const spalte of [2, 3]) {
+        const z = r.eintraege.find((e) => e.quelle.zeile === zeile && e.quelle.spalte === spalte);
+        expect(z.zustand).toBe("abwesenheit");
+        expect(z.anzeigeText).toBe("Abwesenheit (Art nicht übernommen)");
+        expect(z.quelle.originalText).toBeUndefined();
+      }
+    }
+    expect(JSON.stringify(r)).not.toMatch(/Grippe|Migräne|Burnout|Diabetes/i);
   });
 
   it("parseAltplanDatei & parseAltplanTextDatei laufen isoliert im Kindprozess und liefern das gemeinsame Modell", async () => {
