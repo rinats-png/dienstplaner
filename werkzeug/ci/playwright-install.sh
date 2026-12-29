@@ -23,7 +23,7 @@ PROBE_RANGE="${PROBE_RANGE:-0-524287}"                     # 512 KiB probe paylo
 FONTS_PROBE_SPEED_LIMIT="${FONTS_PROBE_SPEED_LIMIT:-150000}" # bytes/s for real fonts-*/.deb probe
 FONTS_PROBE_SPEED_TIME="${FONTS_PROBE_SPEED_TIME:-4}"      # seconds below limit before failing
 FONTS_PROBE_MAX_TIME="${FONTS_PROBE_MAX_TIME:-10}"         # hard cap for package URI probe
-FONTS_PROBE_RANGE="${FONTS_PROBE_RANGE:-0-262143}"         # 256 KiB package probe payload
+FONTS_PROBE_RANGE="${FONTS_PROBE_RANGE:-0-1048575}"         # 1 MiB package probe payload
 APT_UPDATE_TIMEOUT_S="${APT_UPDATE_TIMEOUT_S:-45}"         # hard cap for bounded apt-get update
 APT_PREFETCH_TIMEOUT_S="${APT_PREFETCH_TIMEOUT_S:-120}"    # hard cap for attempt-1 --download-only
 MIRRORS=("azure.archive.ubuntu.com" "archive.ubuntu.com" "de.archive.ubuntu.com")
@@ -194,7 +194,7 @@ repair_dpkg_state() {
 }
 
 discover_missing_apt_packages() {
-  local out rc=0 line pkg
+  local out rc=0 line pkg in_block=0 found=0
   out="$(npx --no-install playwright install-deps --dry-run chromium 2>&1)" || rc=$?
   if [ "$rc" -eq 0 ]; then
     return 0
@@ -204,61 +204,89 @@ discover_missing_apt_packages() {
     return 1
   fi
   while IFS= read -r line; do
+    line="${line%$'\r'}"
+    if [ "$in_block" -eq 0 ]; then
+      if [[ "$line" =~ ^Missing\ system\ dependencies\ \([0-9]+\):[[:space:]]*$ ]]; then
+        in_block=1
+      fi
+      continue
+    fi
     if [[ "$line" =~ ^[[:space:]]+([a-z0-9][a-z0-9+.:-]*)[[:space:]]*$ ]]; then
       pkg="${BASH_REMATCH[1]}"
       printf '%s\n' "$pkg"
+      found=$((found + 1))
     fi
   done <<< "$out"
+  if [ "$found" -eq 0 ]; then
+    echo "::warning::playwright install-deps --dry-run exited 1 but no missing APT packages were parsed" >&2
+    return 1
+  fi
 }
 
 select_package_probe_uri() {
-  local uris_out line uri first_ubuntu=""
-  uris_out="$(apt-get -qq --print-uris install -y --no-install-recommends "$@" 2>/dev/null || true)"
+  local uris_out line uri host
+  local current_font="" any_font="" current_any="" first_ubuntu=""
+  uris_out="$(apt-get -o Debug::NoLocking=true -qq --print-uris install -y --no-install-recommends -- "$@" 2>/dev/null || true)"
   while IFS= read -r line; do
-    if [[ "$line" =~ ^\'(https?://[a-zA-Z0-9.-]+/[^[:space:]\']+\.deb)\' ]]; then
+    line="${line%$'\r'}"
+    if [[ "$line" =~ ^\'(https?://(([a-z0-9-]+\.)*archive\.ubuntu\.com)/[^[:space:]\']+\.deb)\' ]]; then
       uri="${BASH_REMATCH[1]}"
+      host="${BASH_REMATCH[2]}"
       case "$uri" in
         *fonts-*.deb)
-          printf '%s\n' "$uri"
-          return 0
+          if [ -n "$CURRENT_MIRROR" ] && [ "$host" = "$CURRENT_MIRROR" ]; then
+            current_font="$uri"
+            break
+          fi
+          [ -z "$any_font" ] && any_font="$uri"
+          ;;
+        *)
+          if [ -z "$current_any" ] && [ -n "$CURRENT_MIRROR" ] && [ "$host" = "$CURRENT_MIRROR" ]; then
+            current_any="$uri"
+          fi
+          [ -z "$first_ubuntu" ] && first_ubuntu="$uri"
           ;;
       esac
-      if [ -z "$first_ubuntu" ] && [[ "$uri" =~ ^https?://[a-z0-9.-]*archive\.ubuntu\.com/ ]]; then
-        first_ubuntu="$uri"
-      fi
     fi
   done <<< "$uris_out"
-  if [ -n "$first_ubuntu" ]; then
-    printf '%s\n' "$first_ubuntu"
-    return 0
-  fi
+  for uri in "$current_font" "$any_font" "$current_any" "$first_ubuntu"; do
+    if [ -n "$uri" ]; then
+      printf '%s\n' "$uri"
+      return 0
+    fi
+  done
   return 1
 }
 
 probe_package_uri() {
   local uri="$1"
   local http_code rc=0
-  if ! [[ "$uri" =~ ^https?://[a-zA-Z0-9.-]+/[^[:space:]]+\.deb$ ]]; then
+  if ! [[ "$uri" =~ ^https?://([a-z0-9-]+\.)*archive\.ubuntu\.com/[^[:space:]\']+\.deb$ ]]; then
     echo "::warning::Skipping unexpected APT probe URI format" >&2
     return 1
   fi
   http_code="$(curl -sSL --ipv4 \
     --proto '=http,https' \
-    --max-redirs 3 \
+    --max-redirs 0 \
     --range "$FONTS_PROBE_RANGE" \
     --max-time "$FONTS_PROBE_MAX_TIME" \
     --speed-limit "$FONTS_PROBE_SPEED_LIMIT" \
     --speed-time "$FONTS_PROBE_SPEED_TIME" \
     -o /dev/null \
     -w '%{http_code}' \
-    "$uri")" || rc=$?
+    -- "$uri")" || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "::warning::APT package probe failed/slow (<${FONTS_PROBE_SPEED_LIMIT} B/s, curl exit=${rc}, http=${http_code:-none}): ${uri}" >&2
     return 1
   fi
   case "$http_code" in
-    200|206|416)
+    200|206)
       return 0
+      ;;
+    416)
+      echo "::notice::APT package probe returned HTTP 416 (Range unsupported) — retrying headers-only reachability check: ${uri}" >&2
+      curl -sSIL --ipv4 --proto '=http,https' --max-redirs 0 --max-time "$FONTS_PROBE_MAX_TIME" -o /dev/null -- "$uri"
+      return $?
       ;;
     *)
       echo "::warning::APT package probe returned unexpected HTTP ${http_code}: ${uri}" >&2
@@ -298,7 +326,7 @@ prefetch_apt_deps_with_mirror_fallback() {
       else
         rc=0
         sudo env DEBIAN_FRONTEND=noninteractive timeout --signal=TERM --kill-after=10 "$APT_PREFETCH_TIMEOUT_S" \
-          apt-get install -y --download-only --no-install-recommends "${pkgs[@]}" || rc=$?
+          apt-get install -y --download-only --no-install-recommends -- "${pkgs[@]}" || rc=$?
         save_apt_cache
         if [ "$rc" -eq 0 ]; then
           echo "::notice::APT dependencies prefetched cleanly from ${CURRENT_MIRROR} (${#pkgs[@]} packages)"
@@ -330,7 +358,9 @@ prefetch_apt_deps_with_mirror_fallback() {
       done
     fi
     [ -n "$fallback" ] || break
-    switch_mirror "$CURRENT_MIRROR" "$fallback"
+    local prev="$CURRENT_MIRROR"
+    switch_mirror "$CURRENT_MIRROR" "$fallback" || break
+    [ "$CURRENT_MIRROR" = "$prev" ] && break
   done
 
   echo "::warning::APT prefetch did not complete across tried mirrors (${tried[*]}) — continuing to install_pw"

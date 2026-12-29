@@ -554,28 +554,75 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
       const out = execFileSync("bash", ["-c", `
         set -euo pipefail
         source "$1"
+        LOGF="$(mktemp)"
+        trap 'rm -f "$LOGF"' EXIT
+        CURRENT_MIRROR="azure.archive.ubuntu.com"
         npx() {
-          printf 'Missing system dependencies (3):\n  fonts-noto-color-emoji\n  bad;pkg\n  libnspr4\n'
+          printf 'Warning header\n  should-ignore-before-header\nMissing system dependencies (3):\r\n  fonts-noto-color-emoji\r\n  bad;pkg\r\n  libnspr4\r\n'
           return 1
         }
         echo "PKGS=$(discover_missing_apt_packages | tr '\n' ',')"
+        npx() { printf 'Some unrelated failure\n'; return 1; }
+        if discover_missing_apt_packages >/dev/null 2>&1; then
+          echo "EMPTY_FAIL=ACCEPTED"
+        else
+          echo "EMPTY_FAIL=REJECTED"
+        fi
         npx() { printf 'All system dependencies are installed.\n'; return 0; }
         echo "EMPTY=$(discover_missing_apt_packages | wc -l | tr -d ' ')"
-        if probe_package_uri "file:///etc/passwd.deb" 2>/dev/null; then
-          echo "BAD_URI=ACCEPTED"
-        else
-          echo "BAD_URI=REJECTED"
+        for bad in "file:///etc/passwd.deb" "http://evilarchive.ubuntu.com/ubuntu/pool/f.deb" "http://example.com/fonts-x.deb"; do
+          if probe_package_uri "$bad" 2>/dev/null; then
+            echo "BAD_URI=ACCEPTED:$bad"
+          else
+            echo "BAD_URI=REJECTED"
+          fi
+        done
+        curl() {
+          printf 'CURL_ARGS:%s\n' "$*" >> "$LOGF"
+          if [[ "$*" == *"--range"* ]]; then printf '416'; else printf ''; fi
+          return 0
+        }
+        if probe_package_uri "http://azure.archive.ubuntu.com/ubuntu/pool/main/f/fonts-small_1.deb" 2>/dev/null; then
+          echo "HTTP416=OK"
         fi
         apt-get() {
-          printf "'http://archive.ubuntu.com/ubuntu/pool/main/a/a_1.deb' a.deb 10 SHA256:11\n"
-          printf "'http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-test/fonts-test_1.deb' f.deb 20 SHA256:22\n"
+          printf 'APT_ARGS:%s\n' "$*" >> "$LOGF"
+          printf "'http://evilarchive.ubuntu.com/ubuntu/pool/main/f/fonts-evil_1.deb' e.deb 10 SHA256:00\n"
+          printf "'http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-other_1.deb' o.deb 10 SHA256:11\n"
+          printf "'http://azure.archive.ubuntu.com/ubuntu/pool/main/f/fonts-cur_1.deb' c.deb 20 SHA256:22\n"
         }
         echo "URI=$(select_package_probe_uri a fonts-test)"
+        cat "$LOGF"
       `, "--", INSTALL_SH], { encoding: "utf8" });
       expect(out).toContain("PKGS=fonts-noto-color-emoji,libnspr4,");
+      expect(out).not.toContain("should-ignore-before-header");
+      expect(out).toContain("EMPTY_FAIL=REJECTED");
       expect(out).toContain("EMPTY=0");
-      expect(out).toContain("BAD_URI=REJECTED");
-      expect(out).toContain("URI=http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-test/fonts-test_1.deb");
+      expect((out.match(/BAD_URI=REJECTED/g) || []).length).toBe(3);
+      expect(out).toContain("HTTP416=OK");
+      expect(out).toContain("-sSIL");
+      expect(out).toContain("--max-redirs 0");
+      expect(out).toContain("APT_ARGS:-o Debug::NoLocking=true -qq --print-uris install -y --no-install-recommends -- a fonts-test");
+      expect(out).toContain("URI=http://azure.archive.ubuntu.com/ubuntu/pool/main/f/fonts-cur_1.deb");
+    });
+
+    it("bricht Fallback-Schleife ab, wenn switch_mirror den Spiegel nicht ändert", () => {
+      const out = execFileSync("bash", ["-c", `
+        set -euo pipefail
+        source "$1"
+        COUNT=0
+        CURRENT_MIRROR="azure.archive.ubuntu.com"
+        sudo() { return 124; }
+        switch_mirror() { COUNT=$((COUNT + 1)); return 0; }
+        if prefetch_apt_deps_with_mirror_fallback >/dev/null 2>&1; then
+          echo "RC=0"
+        else
+          echo "RC=1"
+        fi
+        echo "SWAPS=$COUNT"
+      `, "--", INSTALL_SH], { encoding: "utf8" });
+      expect(out).toContain("RC=1");
+      expect(out).toContain("SWAPS=1");
     });
   });
 });
