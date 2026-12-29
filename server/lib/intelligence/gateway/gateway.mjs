@@ -167,7 +167,7 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   rueckbuchungBeiTechnischemFehler?: boolean,
  *   namenspolitik?: unknown,                 // G18: ohne gültige Politik keine Freitext-Funktion
  *   klarnamenPolitik?: unknown,              // opt-in Duale Klarnamen-ID-Politik (`np-kn-1`); Standard bleibt `pseudonym`
- *   klarnamenGate?: (info: { funktion: string, betriebHash: string, raumRef: string, enthaeltKlarnamen: true }) => boolean | { erlaubt: boolean } | Promise<boolean | { erlaubt: boolean }>, // opt-in Pause-Gate (z. B. 7-Tage-Löschkontrolle)
+ *   klarnamenGate?: (info: { funktion: string, betriebHash: string, raumRef: string, enthaeltKlarnamen: true }) => boolean | { erlaubt: boolean } | Promise<boolean | { erlaubt: boolean }>, // opt-in Pause-Gate (z. B. 7-Tage-Regelfrist / 55-Tage-Ausnahme der KI-Löschkontrolle)
  *   zeiten?: Partial<typeof ZEITEN_VORGABE>,
  *   jetzt?: () => number,
  *   schlafen?: (ms: number) => Promise<void>,

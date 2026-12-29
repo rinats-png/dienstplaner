@@ -62,7 +62,7 @@ export function namenspolitikPruefen(p) {
      - Mandantentrennung strikt über `(raum, betriebId)`
      - Gesundheits-/Diagnosedaten strikt gesperrt
      - Training beim Anbieter strikt verboten
-     - Maximale Löschfrist 7 Tage (ZDR 0 Tage bevorzugt)
+     - Maximale Regelfrist 7 Tage (kein ZDR zugesagt; Ausnahme <= 55 Tage nur für dokumentierte Google-Missbrauchsüberwachung gem. Betreiberentscheidung 28.12.2026)
    ========================================================================== */
 
 export const KLARNAMEN_ID_POLITIK_WERTE = Object.freeze({
