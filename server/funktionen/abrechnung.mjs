@@ -3211,7 +3211,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const stichtag = typeof query.stichtag === "string" && istIsoDatum(query.stichtag)
       ? query.stichtag
       : heuteAusIso(jetztIso);
-    const op = offenePostenBerechnen(zustand, { stichtag });
+    // Testrechnungen bleiben im Mahnwesen-Überblick (mit stoppGrund: "testrechnung") sichtbar; KPIs & Exporte klammern sie weiter aus.
+    const op = offenePostenBerechnen(zustand, { stichtag, inklusiveTestrechnungen: true });
     const rechnungenAuswahl = zustand.rechnungen.map((r) => {
       const saldo = rechnungSaldoBerechnen(zustand, r.id, { stichtag });
       return {
