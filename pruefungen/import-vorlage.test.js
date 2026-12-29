@@ -8,6 +8,7 @@
    (pruefungen/import-schalter.test.js, pruefungen/au3-rollen-matrix.test.js).
    ========================================================================== */
 import { describe, it, expect } from "vitest";
+import fc from "fast-check";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -15,6 +16,18 @@ import { parseKern } from "../server/lib/import/parser-kern.mjs";
 import { analysieren, spaltenVorschlag, FELDER, PFLICHT_SPALTEN } from "../server/lib/import/personen.mjs";
 import { importVorlage, VORLAGE_DATEINAME, VORLAGE_MIME, VORLAGE_REIHENFOLGE } from "../src/lib/import-vorlage.js";
 import { ImportVorlage } from "../src/komponenten/import-vorlage.jsx";
+import {
+  HELD_OUT_SEED,
+  STANDARD_SEED,
+  baueListenTabelle,
+  baueMatrixTabelle,
+  baueTransponierteTabelle,
+  erzeugeAlleReferenzSzenarien,
+  erzeugeReferenzAusProbe,
+  kanonisiereSoll,
+  referenzPlanArbitrary,
+} from "./import-fixtures/referenz-generator.mjs";
+import { fuehreGenauigkeitsMatrixAus } from "./import-fixtures/genauigkeit-matrix.mjs";
 
 const lies = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
 
@@ -69,5 +82,89 @@ describe("Importvorlage: Oberfläche", () => {
   it("die Vorlage braucht keinen Server und keine Daten des Betriebs", () => {
     const q = lies("src/komponenten/import-vorlage.jsx") + lies("src/lib/import-vorlage.js");
     expect(q).not.toMatch(/fetch\(|speicher\.js|mandant/);
+  });
+});
+
+describe("ALT-08: Synthetische Referenzpläne & Genauigkeitsmatrix", () => {
+  it("erzeugt deterministische fast-check-Layoutvarianten mit identischer Ground Truth", () => {
+    fc.assert(
+      fc.property(referenzPlanArbitrary, (probe) => {
+        const ref = erzeugeReferenzAusProbe(probe);
+        const liste = baueListenTabelle(ref.personen, ref.soll, {
+          mitStandort: probe.mehrereStandorte,
+          titelZeilen: 1,
+          leerzeilenZwischen: 2,
+          vorSpalten: 1,
+        });
+        const matrix = baueMatrixTabelle(ref.personen, ref.tage, ref.soll, {
+          titelZeilen: 2,
+          leerzeilenZwischen: 2,
+          vorSpalten: 1,
+        });
+        const transponiert = baueTransponierteTabelle(ref.personen, ref.tage, ref.soll);
+        // Die Struktur bewahrt jede Zielzuordnung ohne Verlust (Kopfzeile + Personen/Tage).
+        expect(liste.length).toBeGreaterThanOrEqual(ref.soll.length + 1);
+        expect(matrix.length).toBeGreaterThanOrEqual(ref.personen.length + 1);
+        expect(transponiert.length).toBe(ref.tage.length + 1);
+        expect(kanonisiereSoll(ref.soll)).toEqual(ref.soll);
+      }),
+      { seed: STANDARD_SEED, numRuns: 30 },
+    );
+  });
+
+  it("deckt alle Pflichtszenarien inkl. Sonntag-Monatswechsel, Held-out & Skala 250 × ≥ 5.000 Dienste ab", () => {
+    const { szenarien } = erzeugeAlleReferenzSzenarien({ seed: STANDARD_SEED, heldOutSeed: HELD_OUT_SEED });
+    const ids = new Set(szenarien.map((s) => s.id));
+    for (const pflicht of [
+      "basis_matrix",
+      "basis_liste",
+      "transponiert_tage_x_personen",
+      "sonntag_monatswechsel",
+      "nachtschicht_mitternacht",
+      "mehrere_standorte",
+      "namensdubletten_ohne_pnr",
+      "namensdubletten_mit_pnr",
+      "farblegende",
+      "leerzeilen_trenner",
+      "geaenderte_kuerzel",
+      "verschobene_spalten",
+      "mehrere_blaetter_versteckt",
+      "pdf_text_bild_gemischt",
+      "ocr_bildfehler_meta",
+      "skala_250x5000",
+    ]) {
+      expect(ids.has(pflicht), pflicht).toBe(true);
+    }
+    expect(szenarien.filter((s) => s.kategorie === "held_out").length).toBeGreaterThanOrEqual(1);
+    const skala = szenarien.find((s) => s.id === "skala_250x5000");
+    expect(skala.personen).toHaveLength(250);
+    expect(skala.soll.length).toBeGreaterThanOrEqual(5000);
+    const sonntag = szenarien.find((s) => s.id === "sonntag_monatswechsel");
+    expect(new Date(`${sonntag.tage[2]}T00:00:00Z`).getUTCDay()).toBe(0);
+    expect(sonntag.tage[3]).toBe("2027-02-01");
+  });
+
+  it("misst die Genauigkeitsmatrix je Format mit exakten Erhaltungs- und Formel-Invarianten (reproduzierbar)", () => {
+    const laufA = fuehreGenauigkeitsMatrixAus({ seed: STANDARD_SEED, heldOutSeed: HELD_OUT_SEED });
+    const laufB = fuehreGenauigkeitsMatrixAus({ seed: STANDARD_SEED, heldOutSeed: HELD_OUT_SEED });
+
+    expect(laufA.gesamt).toEqual(laufB.gesamt);
+    expect(laufA.proFormat).toEqual(laufB.proFormat);
+    expect(Object.keys(laufA.proFormat)).toEqual(
+      expect.arrayContaining(["csv", "lokal-text", "lokal-tsv", "pdf-gemischt", "tsv", "unicode-txt", "xls", "xlsx"]),
+    );
+
+    const pruefeMetrik = (m, kontext) => {
+      expect(m.autoRichtig + m.autoFalsch + m.ungeklaert + m.stillFehlend, kontext).toBe(m.sollDienste);
+      const nenner = m.autoRichtig + m.autoFalsch;
+      if (nenner === 0) expect(m.praezision, kontext).toBe("nicht messbar");
+      else expect(m.praezision, kontext).toBe(Number((m.autoRichtig / nenner).toFixed(4)));
+      if (m.sollDienste === 0) expect(m.automatischeAbdeckung, kontext).toBe("nicht messbar");
+      else expect(m.automatischeAbdeckung, kontext).toBe(Number((m.autoRichtig / m.sollDienste).toFixed(4)));
+    };
+
+    for (const e of laufA.einzelergebnisse) pruefeMetrik(e, `${e.szenarioId}:${e.format}`);
+    for (const [fmt, m] of Object.entries(laufA.proFormat)) pruefeMetrik(m, `format:${fmt}`);
+    pruefeMetrik(laufA.gesamt, "gesamt");
   });
 });

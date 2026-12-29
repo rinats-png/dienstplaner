@@ -1,0 +1,485 @@
+/* ==========================================================================
+   ALT-08: DETERMINISTISCHE GENAUIGKEITSMATRIX (BASELINE & REGRESSION)
+
+   Misst die aktuellen Importer der Codebasis ohne Workarounds gegen die
+   synthetische Ground Truth aus `referenz-generator.mjs`:
+     - Path F7A:           parseKern + altplanZeilenAusTabelle
+     - Path Lokal-Text:    erkenneTabellenStruktur + zuordnenDienstplanEntwurf
+     - Path Lokal-TSV:     erkenneTabellenStruktur(tsv) + zuordnenDienstplanEntwurf
+     - Path PDF-Gemischt:  extrahiereLokalDokument -> erkenneTabellenStruktur -> zuordnenDienstplanEntwurf
+
+   Kennzahlen (§ 2 14 / § 8):
+     testplaene, sollDienste, autoRichtig, autoFalsch (bleibt Fehler auch
+     nach Korrektur!), ungeklaert, stillFehlend, doppeltOderZusatz,
+     manuelleKorrekturen,
+     praezision = autoRichtig / (autoRichtig + autoFalsch) | "nicht messbar",
+     automatischeAbdeckung = autoRichtig / sollDienste | "nicht messbar".
+
+   Invariante je Plan:
+     sollDienste === autoRichtig + autoFalsch + ungeklaert + stillFehlend
+   ========================================================================== */
+
+import { pathToFileURL } from "node:url";
+import { mappe } from "../import-parser-hilfen.mjs";
+import { parseKern } from "../../server/lib/import/parser-kern.mjs";
+import { altplanZeilenAusTabelle } from "../../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { extrahiereLokalDokument } from "../../server/lib/intelligence/lokal-dokument/tabellen.mjs";
+import { erkenneTabellenStruktur, zuordnenDienstplanEntwurf } from "../../server/lib/intelligence/lokal-dokument/pipeline.mjs";
+import {
+  HELD_OUT_SEED,
+  REFERENZ_DIENSTARTEN,
+  STANDARD_SEED,
+  erzeugeAlleReferenzSzenarien,
+  tabelleZuText,
+} from "./referenz-generator.mjs";
+
+const DIENST_MAP = new Map(REFERENZ_DIENSTARTEN.map((d) => [d.id, d]));
+
+const norm = (s) => String(s ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+
+function baueMandant(personen) {
+  return {
+    id: "m-alt08-ref",
+    personen: personen.map((p) => ({
+      id: p.id,
+      personalnummer: p.personalnummer,
+      vorname: p.vorname,
+      nachname: p.nachname,
+      name: p.name,
+    })),
+    dienstarten: REFERENZ_DIENSTARTEN.map((d) => ({ ...d })),
+  };
+}
+
+function bauePersonenIndex(personen) {
+  const byPnr = new Map();
+  const byName = new Map();
+  const add = (map, k, id) => {
+    const n = norm(k);
+    if (!n) return;
+    if (!map.has(n)) map.set(n, new Set());
+    map.get(n).add(id);
+  };
+  for (const p of personen) {
+    add(byPnr, p.personalnummer, p.id);
+    add(byName, p.id, p.id);
+    add(byName, `${p.vorname} ${p.nachname}`, p.id);
+    add(byName, `${p.nachname}, ${p.vorname}`, p.id);
+    add(byName, `${p.nachname} ${p.vorname}`, p.id);
+  }
+  return { byPnr, byName };
+}
+
+function personAufloesen(row, idx) {
+  if (row.personalnummer) {
+    const s = idx.byPnr.get(norm(row.personalnummer));
+    if (s && s.size === 1) return { art: "ok", id: [...s][0] };
+    if (s && s.size > 1) return { art: "mehrdeutig" };
+    return { art: "unbekannt" };
+  }
+  const kandidat = row.name
+    || ((row.nachname || row.vorname) ? `${row.nachname || ""}, ${row.vorname || ""}` : "");
+  const s = idx.byName.get(norm(kandidat));
+  if (s && s.size === 1) return { art: "ok", id: [...s][0] };
+  if (s && s.size > 1) return { art: "mehrdeutig" };
+  return { art: "unbekannt" };
+}
+
+function berechneRaten(m) {
+  const nenner = m.autoRichtig + m.autoFalsch;
+  const praezision = nenner > 0 ? Number((m.autoRichtig / nenner).toFixed(4)) : "nicht messbar";
+  const automatischeAbdeckung = m.sollDienste > 0 ? Number((m.autoRichtig / m.sollDienste).toFixed(4)) : "nicht messbar";
+  return { ...m, praezision, automatischeAbdeckung };
+}
+
+function leereMetrik(testplaene = 0) {
+  return {
+    testplaene,
+    sollDienste: 0,
+    autoRichtig: 0,
+    autoFalsch: 0,
+    ungeklaert: 0,
+    stillFehlend: 0,
+    doppeltOderZusatz: 0,
+    manuelleKorrekturen: 0,
+  };
+}
+
+function summiereMetriken(liste) {
+  const sum = leereMetrik(0);
+  for (const x of liste) {
+    sum.testplaene += x.testplaene ?? 1;
+    sum.sollDienste += x.sollDienste;
+    sum.autoRichtig += x.autoRichtig;
+    sum.autoFalsch += x.autoFalsch;
+    sum.ungeklaert += x.ungeklaert;
+    sum.stillFehlend += x.stillFehlend;
+    sum.doppeltOderZusatz += x.doppeltOderZusatz;
+    sum.manuelleKorrekturen += x.manuelleKorrekturen;
+  }
+  return berechneRaten(sum);
+}
+
+/**
+ * Vergleicht aufgelöste Ist-Einträge (jeweils mit Status `"auto"` oder `"ungeklaert"`)
+ * gegen die kanonische Ground Truth. Zählt Mehrfachschichten einzeln!
+ */
+function bewerteKandidaten(soll, kandidaten, { gesamtUngeklaert = false } = {}) {
+  if (gesamtUngeklaert) {
+    const n = soll.length;
+    return berechneRaten({
+      testplaene: 1,
+      sollDienste: n,
+      autoRichtig: 0,
+      autoFalsch: 0,
+      ungeklaert: n,
+      stillFehlend: 0,
+      doppeltOderZusatz: 0,
+      manuelleKorrekturen: n,
+    });
+  }
+
+  /** @type {Map<string, any[]>} */
+  const sollGruppen = new Map();
+  for (const s of soll) {
+    const k = `${s.personId}|${s.datum}`;
+    if (!sollGruppen.has(k)) sollGruppen.set(k, []);
+    sollGruppen.get(k).push(s);
+  }
+
+  /** @type {Map<string, any[]>} */
+  const istGruppen = new Map();
+  let doppeltOderZusatz = 0;
+  let ungeklaertOhneSoll = 0;
+  for (const c of kandidaten) {
+    if (!c.personId || !c.datum) {
+      if (c.status === "auto") doppeltOderZusatz += 1;
+      else ungeklaertOhneSoll += 1;
+      continue;
+    }
+    const k = `${c.personId}|${c.datum}`;
+    if (!istGruppen.has(k)) istGruppen.set(k, []);
+    istGruppen.get(k).push(c);
+  }
+
+  let autoRichtig = 0;
+  let autoFalsch = 0;
+  let ungeklaert = 0;
+  let stillFehlend = 0;
+
+  for (const [key, sollListe] of sollGruppen.entries()) {
+    const istListe = [...(istGruppen.get(key) || [])];
+    istGruppen.delete(key);
+    const genutzt = new Set();
+
+    // 1. Exakte automatische Treffer paaren (inkl. Zeiten, sofern angegeben).
+    for (const s of sollListe) {
+      const idx = istListe.findIndex((c, i) => !genutzt.has(i)
+        && c.status === "auto"
+        && c.dienst === s.dienst
+        && (!c.beginn || c.beginn === s.beginn)
+        && (!c.ende || c.ende === s.ende));
+      if (idx >= 0) {
+        genutzt.add(idx);
+        autoRichtig += 1;
+      } else {
+        s._offen = true;
+      }
+    }
+
+    // 2. Übrige Soll-Einträge gegen verbleibende auto-Fehlzuordnungen oder ungeklaerte Hinweise paaren.
+    for (const s of sollListe) {
+      if (!s._offen) continue;
+      const falschIdx = istListe.findIndex((c, i) => !genutzt.has(i) && c.status === "auto");
+      if (falschIdx >= 0) {
+        genutzt.add(falschIdx);
+        autoFalsch += 1;
+        continue;
+      }
+      const unklarIdx = istListe.findIndex((c, i) => !genutzt.has(i) && c.status === "ungeklaert");
+      if (unklarIdx >= 0) {
+        genutzt.add(unklarIdx);
+        ungeklaert += 1;
+        continue;
+      }
+      stillFehlend += 1;
+    }
+
+    // 3. Überschüssige Ist-Einträge am selben (personId, datum).
+    for (let i = 0; i < istListe.length; i += 1) {
+      if (!genutzt.has(i)) doppeltOderZusatz += 1;
+    }
+
+    for (const s of sollListe) delete s._offen;
+  }
+
+  // Überschüssige Ist-Einträge ohne Soll-Gegenstück.
+  for (const rest of istGruppen.values()) {
+    for (const c of rest) {
+      if (c.status === "auto") doppeltOderZusatz += 1;
+      else doppeltOderZusatz += 1;
+    }
+  }
+  if (ungeklaertOhneSoll > 0) doppeltOderZusatz += ungeklaertOhneSoll;
+
+  const manuelleKorrekturen = autoFalsch + ungeklaert + stillFehlend + doppeltOderZusatz;
+  return berechneRaten({
+    testplaene: 1,
+    sollDienste: soll.length,
+    autoRichtig,
+    autoFalsch,
+    ungeklaert,
+    stillFehlend,
+    doppeltOderZusatz,
+    manuelleKorrekturen,
+  });
+}
+
+function bufferFuerFormat(szenario, format) {
+  if (szenario.customBuffers && szenario.customBuffers[format]) {
+    return szenario.customBuffers[format];
+  }
+  const tab = (format === "lokal-text" && szenario.lokalTabelle) ? szenario.lokalTabelle : szenario.tabelle;
+  switch (format) {
+    case "xlsx":
+      return mappe({ Plan: tab }, "xlsx");
+    case "xls":
+      return mappe({ Plan: tab }, "xls");
+    case "csv":
+      return Buffer.from(tabelleZuText(tab, ";", true), "utf8");
+    case "tsv":
+      return Buffer.from(tabelleZuText(tab, "\t", false), "utf8");
+    case "unicode-txt":
+      return Buffer.from(`\uFEFF${tabelleZuText(tab, "\t", false)}`, "utf16le");
+    case "lokal-text":
+      return Buffer.from(tabelleZuText(tab, ";", false), "utf8");
+    default:
+      throw new Error(`Unbekanntes Format: ${format}`);
+  }
+}
+
+function dateinameFuerFormat(id, format) {
+  const ext = {
+    xlsx: "xlsx",
+    xls: "xls",
+    csv: "csv",
+    tsv: "tsv",
+    "unicode-txt": "txt",
+    "lokal-text": "txt",
+    "lokal-tsv": "tsv",
+    "pdf-gemischt": "pdf",
+  }[format] || "bin";
+  return `${id}.${ext}`;
+}
+
+/** Prüft ein Szenario über Path F7A (`parseKern` + `altplanZeilenAusTabelle`). */
+function pruefeF7a(szenario, format) {
+  const buf = bufferFuerFormat(szenario, format);
+  const name = dateinameFuerFormat(szenario.id, format);
+  const parsed = parseKern({ buffer: buf, name });
+  if (!parsed.ok) {
+    return {
+      ...bewerteKandidaten(szenario.soll, [], { gesamtUngeklaert: true }),
+      detail: { pfad: "f7a", parserStatus: "fehler", code: parsed.code },
+    };
+  }
+  const ersteZeilen = parsed.blaetter[0] ? parsed.blaetter[0].zeilen : [];
+  const extrakt = altplanZeilenAusTabelle(ersteZeilen);
+  if (extrakt.status !== "ok") {
+    return {
+      ...bewerteKandidaten(szenario.soll, [], { gesamtUngeklaert: true }),
+      detail: {
+        pfad: "f7a",
+        parserStatus: extrakt.status,
+        grund: extrakt.grund,
+        blaetterAnzahl: parsed.blaetter.length,
+        erstesBlatt: parsed.blaetter[0]?.name || null,
+      },
+    };
+  }
+
+  const pIdx = bauePersonenIndex(szenario.personen);
+  const kandidaten = [];
+  for (const row of extrakt.zeilen) {
+    const p = personAufloesen(row, pIdx);
+    const da = DIENST_MAP.get(String(row.kuerzel || "").trim().toUpperCase()) || null;
+    if (p.art !== "ok") {
+      // Unbekannte/mehrdeutige Person: kein automatisches Raten — wird über fehlende Soll-Zeilen bzw. ungeklaert gezählt.
+      continue;
+    }
+    kandidaten.push({
+      personId: p.id,
+      datum: row.datum,
+      dienst: da ? da.id : null,
+      beginn: row.beginn || null,
+      ende: row.ende || null,
+      status: da ? "auto" : "ungeklaert",
+    });
+  }
+
+  // Bei Namensdubletten / nicht auflösbaren Personen die entsprechenden Soll-Zeilen als ungeklaert
+  // kennzeichnen (nicht still fehlend), weil altplanZeilenAusTabelle die Zeile im Vorschauweg hält.
+  const sollKopie = szenario.soll.map((s) => ({ ...s }));
+  const sollKeyOffen = new Set(sollKopie.map((s) => `${s.personId}|${s.datum}`));
+  for (const c of kandidaten) sollKeyOffen.delete(`${c.personId}|${c.datum}`);
+  for (const row of extrakt.zeilen) {
+    const p = personAufloesen(row, pIdx);
+    if (p.art === "mehrdeutig") {
+      for (const person of szenario.personen) {
+        const key = `${person.id}|${row.datum}`;
+        if (sollKeyOffen.has(key) && norm(person.name) === norm(row.name || `${row.nachname || ""}, ${row.vorname || ""}`)) {
+          kandidaten.push({ personId: person.id, datum: row.datum, dienst: null, status: "ungeklaert" });
+          sollKeyOffen.delete(key);
+        }
+      }
+    }
+  }
+
+  return {
+    ...bewerteKandidaten(sollKopie, kandidaten),
+    detail: {
+      pfad: "f7a",
+      parserStatus: "ok",
+      aufbau: extrakt.aufbau,
+      blaetterAnzahl: parsed.blaetter.length,
+      erstesBlatt: parsed.blaetter[0]?.name || null,
+      emittierteZeilen: extrakt.zeilen.length,
+      uebersprungen: extrakt.uebersprungen.length,
+    },
+  };
+}
+
+/** Prüft ein Szenario über Path Lokal-Dokument (`erkenneTabellenStruktur` + `zuordnenDienstplanEntwurf`). */
+function pruefeLokalDokument(szenario, format) {
+  const buf = bufferFuerFormat(szenario, format);
+  let struktur;
+  let pdfMeta = null;
+
+  if (format === "pdf-gemischt") {
+    const dok = extrahiereLokalDokument({ mime: "application/pdf", bytes: buf });
+    pdfMeta = {
+      art: dok.art,
+      quelle: dok.ergebnis?.quelle || null,
+      hatTextlayer: dok.ergebnis?.hatTextlayer ?? null,
+    };
+    struktur = erkenneTabellenStruktur({ format: "text", inhalt: dok.ergebnis?.inhalt || "" });
+  } else if (format === "lokal-tsv") {
+    struktur = erkenneTabellenStruktur({ format: "tsv", inhalt: buf.toString("utf8") });
+  } else {
+    struktur = erkenneTabellenStruktur({ format: "text", inhalt: buf.toString("utf8") });
+  }
+
+  const mandant = baueMandant(szenario.personen);
+  const entwurf = zuordnenDienstplanEntwurf(struktur, mandant, {
+    monat: szenario.monat,
+    konfidenzSchwelle: 70,
+  });
+
+  // Mehrdeutige/unbekannte Personen aus dem Entwurf ehrlich als ungeklaert statt still fehlend zuweisen.
+  const kandidaten = entwurf.zuordnungen.map((z) => ({
+    personId: z.personId,
+    datum: z.datum,
+    dienst: z.dienstId,
+    beginn: null,
+    ende: null,
+    status: z.pruefungErforderlich ? "ungeklaert" : "auto",
+  }));
+
+  if (entwurf.mehrdeutigePersonen.length > 0 && entwurf.spalten.length > 0) {
+    const mehrdNorm = new Set(entwurf.mehrdeutigePersonen.map(norm));
+    const gesehen = new Set();
+    for (const p of szenario.personen) {
+      const trifft = mehrdNorm.has(norm(p.name)) || mehrdNorm.has(norm(`${p.vorname} ${p.nachname}`));
+      if (!trifft) continue;
+      for (const datum of entwurf.spalten) {
+        const k = `${p.id}|${datum}`;
+        if (gesehen.has(k)) continue;
+        gesehen.add(k);
+        kandidaten.push({ personId: p.id, datum, dienst: null, status: "ungeklaert" });
+      }
+    }
+  }
+
+  // Wenn das gesamte Blatt/Datum-Kopf gar nicht als gültiges Datum erkannt wurde -> explizit ungeklaert.
+  const gesamtUngeklaert = entwurf.spalten.length === 0 && szenario.soll.length > 0;
+  return {
+    ...bewerteKandidaten(szenario.soll.map((s) => ({ ...s })), kandidaten, { gesamtUngeklaert }),
+    detail: {
+      pfad: format === "pdf-gemischt" ? "lokal-pdf" : (format === "lokal-tsv" ? "lokal-tsv" : "lokal-text"),
+      erkannteSpalten: entwurf.spalten.length,
+      ungueltigeDaten: entwurf.ungueltigeDaten.length,
+      mehrdeutigePersonen: entwurf.mehrdeutigePersonen.length,
+      unbekanntePersonen: entwurf.unbekanntePersonen.length,
+      unbekannteDienste: entwurf.unbekannteDienste.length,
+      mittlereKonfidenz: struktur.mittlereKonfidenz,
+      ...(pdfMeta ? { pdfMeta } : {}),
+      ...(szenario.meta ? { meta: szenario.meta } : {}),
+    },
+  };
+}
+
+/** Führt die vollständige ALT-08-Genauigkeitsmatrix deterministisch aus. */
+export function fuehreGenauigkeitsMatrixAus({ seed = STANDARD_SEED, heldOutSeed = HELD_OUT_SEED } = {}) {
+  const startMs = Date.now();
+  const { szenarien } = erzeugeAlleReferenzSzenarien({ seed, heldOutSeed });
+  const einzelergebnisse = [];
+  const nachFormat = new Map();
+  const nachKategorie = new Map();
+
+  for (const sz of szenarien) {
+    for (const fmt of sz.formate) {
+      const res = (fmt === "lokal-text" || fmt === "lokal-tsv" || fmt === "pdf-gemischt")
+        ? pruefeLokalDokument(sz, fmt)
+        : pruefeF7a(sz, fmt);
+
+      const eintrag = {
+        szenarioId: sz.id,
+        kategorie: sz.kategorie,
+        layout: sz.layout,
+        format: fmt,
+        ...res,
+      };
+      einzelergebnisse.push(eintrag);
+      if (!nachFormat.has(fmt)) nachFormat.set(fmt, []);
+      nachFormat.get(fmt).push(eintrag);
+      if (!nachKategorie.has(sz.kategorie)) nachKategorie.set(sz.kategorie, []);
+      nachKategorie.get(sz.kategorie).push(eintrag);
+    }
+  }
+
+  const proFormat = {};
+  for (const [fmt, liste] of [...nachFormat.entries()].sort()) {
+    proFormat[fmt] = summiereMetriken(liste);
+  }
+  const proKategorie = {};
+  for (const [kat, liste] of [...nachKategorie.entries()].sort()) {
+    proKategorie[kat] = summiereMetriken(liste);
+  }
+
+  return {
+    schema: "centric-alt08-genauigkeitsmatrix/v1",
+    seed,
+    heldOutSeed,
+    laufzeitMs: Date.now() - startMs,
+    szenarienAnzahl: szenarien.length,
+    gesamt: summiereMetriken(einzelergebnisse),
+    proFormat,
+    proKategorie,
+    einzelergebnisse,
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const bericht = fuehreGenauigkeitsMatrixAus();
+  if (process.argv.includes("--json")) {
+    console.log(JSON.stringify(bericht, null, 2));
+  } else {
+    console.log(`ALT-08 Matrix: ${bericht.szenarienAnzahl} Szenarien, ${bericht.gesamt.testplaene} Prüfläufe, ${bericht.laufzeitMs} ms`);
+    console.log("Format       | Pläne |   Soll | Richtig | Falsch | Unklar | Still | Doppelt | Präzision | Abdeckung");
+    for (const [fmt, m] of Object.entries(bericht.proFormat)) {
+      console.log(`${fmt.padEnd(12)} | ${String(m.testplaene).padStart(5)} | ${String(m.sollDienste).padStart(6)} | ${String(m.autoRichtig).padStart(7)} | ${String(m.autoFalsch).padStart(6)} | ${String(m.ungeklaert).padStart(6)} | ${String(m.stillFehlend).padStart(5)} | ${String(m.doppeltOderZusatz).padStart(7)} | ${String(m.praezision).padStart(9)} | ${String(m.automatischeAbdeckung).padStart(9)}`);
+    }
+    const g = bericht.gesamt;
+    console.log(`${"GESAMT".padEnd(12)} | ${String(g.testplaene).padStart(5)} | ${String(g.sollDienste).padStart(6)} | ${String(g.autoRichtig).padStart(7)} | ${String(g.autoFalsch).padStart(6)} | ${String(g.ungeklaert).padStart(6)} | ${String(g.stillFehlend).padStart(5)} | ${String(g.doppeltOderZusatz).padStart(7)} | ${String(g.praezision).padStart(9)} | ${String(g.automatischeAbdeckung).padStart(9)}`);
+  }
+}
