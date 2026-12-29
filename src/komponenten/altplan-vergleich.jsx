@@ -24,41 +24,52 @@ import { Icon } from "../gestalt/icons.jsx";
 import { altplanQuelleFormatieren } from "../lib/altplan-datei.js";
 
 const ALTPLAN_VERGLEICH_STIL = `
-:root[data-v4-app] .apv-wurzel{display:flex; flex-direction:column; gap:var(--v4-abstand-3); min-width:0;}
-:root[data-v4-app] .apv-kpis{display:grid; grid-template-columns:repeat(auto-fit, minmax(128px, 1fr)); gap:var(--v4-abstand-2);}
-:root[data-v4-app] .apv-kpi{padding:var(--v4-abstand-2) var(--v4-abstand-3); border-radius:var(--v4-r-mittel); border:1px solid var(--v4-line-soft); background:var(--v4-flaeche-still); display:flex; flex-direction:column; gap:2px; min-width:0;}
+:root[data-v4-app] .apv-wurzel{display:flex; flex-direction:column; gap:var(--v4-abstand-3); min-width:0; max-width:100%;}
+:root[data-v4-app] .apv-kpis{display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:var(--v4-abstand-2); min-width:0;}
+:root[data-v4-app] .apv-kpi{padding:var(--v4-abstand-2) var(--v4-abstand-3); border-radius:var(--v4-r-mittel); border:1px solid var(--v4-line-soft); background:var(--v4-flaeche-still); display:flex; flex-direction:column; gap:2px; min-width:0; box-sizing:border-box;}
 :root[data-v4-app] .apv-kpi-zahl{font-size:20px; font-weight:640; font-variant-numeric:tabular-nums; color:var(--v4-text); line-height:1.15;}
-:root[data-v4-app] .apv-kpi-label{font-size:12px; color:var(--v4-dim);}
+:root[data-v4-app] .apv-kpi-label{font-size:12px; color:var(--v4-dim); overflow-wrap:anywhere;}
 :root[data-v4-app] .apv-kpi.ok{border-color:var(--v4-ok);}
 :root[data-v4-app] .apv-kpi.warn{border-color:var(--v4-warn);}
 :root[data-v4-app] .apv-kpi.danger{border-color:var(--v4-danger);}
-:root[data-v4-app] .apv-bereich-leiste{display:flex; flex-wrap:wrap; align-items:center; gap:var(--v4-abstand-2);}
-:root[data-v4-app] .apv-bereich-knopf{display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 12px; border-radius:var(--v4-r-pille); border:1px solid var(--v4-steuer); background:var(--v4-flaeche); color:var(--v4-text); font:inherit; font-size:12.5px; cursor:pointer;}
+:root[data-v4-app] .apv-bereich-leiste{display:flex; flex-wrap:wrap; align-items:center; gap:var(--v4-abstand-2); min-width:0;}
+:root[data-v4-app] .apv-bereich-knopf{display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; min-height:36px; max-width:100%; padding:6px 12px; border-radius:var(--v4-r-pille); border:1px solid var(--v4-steuer); background:var(--v4-flaeche); color:var(--v4-text); font:inherit; font-size:12.5px; cursor:pointer; overflow-wrap:anywhere; box-sizing:border-box;}
 :root[data-v4-app] .apv-bereich-knopf[aria-pressed="true"]{border-color:var(--v4-accent); background:var(--v4-accent-light); color:var(--v4-text); font-weight:620;}
 :root[data-v4-app] .apv-mobil-schalter{display:none;}
 :root[data-v4-app] .apv-zeile-fokus{outline:2px solid var(--v4-accent); outline-offset:-2px; background:var(--v4-accent-light);}
-:root[data-v4-app] .apv-quelle-zeile{display:flex; flex-direction:column; gap:2px; min-width:0;}
+:root[data-v4-app] .apv-quelle-zeile{display:flex; flex-direction:column; gap:2px; min-width:0; overflow-wrap:anywhere;}
 :root[data-v4-app] .apv-original-zelle{font-size:12.5px; color:var(--v4-dim); overflow-wrap:anywhere;}
 :root[data-v4-app] .apv-erkannt-zelle{font-size:13px; color:var(--v4-text); font-weight:560; overflow-wrap:anywhere;}
-:root[data-v4-app] .apv-sammel{display:flex; flex-direction:column; gap:var(--v4-abstand-3); padding:var(--v4-abstand-3); border-radius:var(--v4-r-mittel); border:1px solid var(--v4-line); background:var(--v4-flaeche-still);}
-:root[data-v4-app] .apv-sammel-zeile{display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--v4-abstand-2);}
-:root[data-v4-app] .apv-sammel-feld{display:flex; flex-direction:column; gap:4px; min-width:180px; flex:1 1 200px;}
-:root[data-v4-app] .apv-sammel-vorschau{display:flex; flex-direction:column; gap:var(--v4-abstand-2); padding:var(--v4-abstand-3); border-radius:var(--v4-r-klein); border:1px solid var(--v4-warn); background:var(--v4-flaeche);}
-:root[data-v4-app] .apv-aktion-zeile{display:flex; flex-wrap:wrap; gap:var(--v4-abstand-2);}
-:root[data-v4-app] .apv-liste{margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px; font-size:13px;}
-:root[data-v4-app] .apv-hinweis{margin:0; padding:var(--v4-abstand-2) var(--v4-abstand-3); border-radius:var(--v4-r-klein); border:1px solid var(--v4-warn); background:var(--v4-flaeche-still); color:var(--v4-text); font-size:13px; line-height:1.45; display:flex; align-items:flex-start; gap:8px;}
+:root[data-v4-app] .apv-sammel{display:flex; flex-direction:column; gap:var(--v4-abstand-3); padding:var(--v4-abstand-3); border-radius:var(--v4-r-mittel); border:1px solid var(--v4-line); background:var(--v4-flaeche-still); min-width:0; max-width:100%; box-sizing:border-box;}
+:root[data-v4-app] .apv-sammel-zeile{display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--v4-abstand-2); min-width:0;}
+:root[data-v4-app] .apv-sammel-feld{display:flex; flex-direction:column; gap:4px; min-width:0; flex:1 1 180px; max-width:100%;}
+:root[data-v4-app] .apv-sammel-vorschau{display:flex; flex-direction:column; gap:var(--v4-abstand-2); padding:var(--v4-abstand-3); border-radius:var(--v4-r-klein); border:1px solid var(--v4-warn); background:var(--v4-flaeche); min-width:0; box-sizing:border-box; overflow-wrap:anywhere;}
+:root[data-v4-app] .apv-vorgemerkt-zeile{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--v4-abstand-2); padding:6px 0; border-bottom:1px solid var(--v4-line-soft); min-width:0;}
+:root[data-v4-app] .apv-vorgemerkt-zeile:last-child{border-bottom:0; padding-bottom:0;}
+:root[data-v4-app] .apv-aktionswahl{display:flex; flex-direction:column; gap:var(--v4-abstand-3); padding:var(--v4-abstand-3); border-radius:var(--v4-r-mittel); border:1px solid var(--v4-line); background:var(--v4-flaeche-still); min-width:0; max-width:100%; box-sizing:border-box;}
+:root[data-v4-app] .apv-modus-liste{display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:var(--v4-abstand-2); min-width:0;}
+:root[data-v4-app] .apv-modus-option{display:flex; align-items:flex-start; gap:8px; padding:var(--v4-abstand-2) var(--v4-abstand-3); border-radius:var(--v4-r-klein); border:1px solid var(--v4-steuer); background:var(--v4-flaeche); color:var(--v4-text); cursor:pointer; min-width:0; box-sizing:border-box; font-size:13px; line-height:1.4;}
+:root[data-v4-app] .apv-modus-option[data-aktiv="true"]{border-color:var(--v4-accent); background:var(--v4-accent-light);}
+:root[data-v4-app] .apv-modus-option[data-gesperrt="true"]{color:var(--v4-dim); background:var(--v4-flaeche-still); cursor:not-allowed;}
+:root[data-v4-app] .apv-modus-option input{margin:2px 0 0 0; flex:0 0 auto;}
+:root[data-v4-app] .apv-aktion-zeile{display:flex; flex-wrap:wrap; gap:var(--v4-abstand-2); min-width:0;}
+:root[data-v4-app] .apv-liste{margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px; font-size:13px; overflow-wrap:anywhere;}
+:root[data-v4-app] .apv-hinweis{margin:0; padding:var(--v4-abstand-2) var(--v4-abstand-3); border-radius:var(--v4-r-klein); border:1px solid var(--v4-warn); background:var(--v4-flaeche-still); color:var(--v4-text); font-size:13px; line-height:1.45; display:flex; align-items:flex-start; gap:8px; min-width:0; max-width:100%; box-sizing:border-box; overflow-wrap:anywhere;}
 :root[data-v4-app] .apv-hinweis.ok{border-color:var(--v4-ok);}
 :root[data-v4-app] .apv-hinweis.danger{border-color:var(--v4-danger);}
 :root[data-v4-app] .apv-sprung{min-height:34px; white-space:nowrap;}
 @media (pointer: coarse){
-  :root[data-v4-app] .apv-bereich-knopf, :root[data-v4-app] .apv-sprung{min-height:44px;}
+  :root[data-v4-app] .apv-bereich-knopf, :root[data-v4-app] .apv-sprung, :root[data-v4-app] .apv-modus-option{min-height:44px;}
 }
 @media (max-width: 599px){
-  :root[data-v4-app] .apv-mobil-schalter{display:flex; align-items:center; justify-content:flex-start;}
+  :root[data-v4-app] .apv-mobil-schalter{display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; min-width:0; max-width:100%;}
   :root[data-v4-app] .apv-wurzel[data-ansicht="original"] .apv-sp-erkannt{display:none;}
   :root[data-v4-app] .apv-wurzel[data-ansicht="erkannt"] .apv-sp-original{display:none;}
+  :root[data-v4-app] .apv-sammel-feld{flex:1 1 100%;}
+  :root[data-v4-app] .apv-modus-liste{grid-template-columns:1fr;}
+  :root[data-v4-app] .apv-sprung{white-space:normal;}
   :root[data-v4-app] .apv-tabelle thead{display:none;}
-  :root[data-v4-app] .apv-tabelle, :root[data-v4-app] .apv-tabelle tbody, :root[data-v4-app] .apv-tabelle tr, :root[data-v4-app] .apv-tabelle th, :root[data-v4-app] .apv-tabelle td{display:block; width:100%; box-sizing:border-box;}
+  :root[data-v4-app] .apv-tabelle, :root[data-v4-app] .apv-tabelle tbody, :root[data-v4-app] .apv-tabelle tr, :root[data-v4-app] .apv-tabelle th, :root[data-v4-app] .apv-tabelle td{display:block; width:100%; max-width:100%; box-sizing:border-box; overflow-wrap:anywhere;}
   :root[data-v4-app] .apv-tabelle tr{border:1px solid var(--v4-line-soft); border-radius:var(--v4-r-klein); padding:var(--v4-abstand-2); margin-bottom:var(--v4-abstand-2); background:var(--v4-flaeche);}
   :root[data-v4-app] .apv-tabelle th, :root[data-v4-app] .apv-tabelle td{border-bottom:0; padding:4px 0;}
   :root[data-v4-app] .apv-tabelle td::before{content:attr(data-label) ": "; font-weight:620; color:var(--v4-dim);}
@@ -242,6 +253,24 @@ function VergleichTabelle({ titel, zeilen, leer, aktiverId, onSprung, zeilenRefs
 /**
  * Wiederverwendbare Crystal-1.5-Vergleichskomponente für Altpläne (ALT-07, § 6).
  */
+const FOLGE_AKTIONEN = Object.freeze([
+  {
+    id: "analysieren",
+    label: "Nur analysieren",
+    beschreibung: "Vergleicht den Altplan ohne Änderung am gespeicherten Dienstplan.",
+  },
+  {
+    id: "entwurf",
+    label: "In Entwurf übernehmen",
+    beschreibung: "Übernimmt erst nach ausdrücklicher Bestätigung in einen getrennten Entwurf.",
+  },
+  {
+    id: "optimierung",
+    label: "Optimierung separat berechnen",
+    beschreibung: "Startet einen eigenen Optimierungslauf (nie automatisch beim Einlesen).",
+  },
+]);
+
 export function AltplanVergleich({
   eintraege = [],
   bereiche = [],
@@ -249,14 +278,21 @@ export function AltplanVergleich({
   vollstaendigkeit = null,
   zusammenfassung = null,
   korrekturOptionen = [],
+  sammelZuordnung = null,
   onSprungZurQuelle = null,
   onSammelkorrektur = null,
+  onSammelZuruecksetzen = null,
+  onAnalysieren = null,
+  onUebernahmeEntwurf = null,
+  onOptimierungBerechnen = null,
+  aktionswahlAnzeigen = false,
   statusHinweis = "",
   zeigeEinzelnGruppen = true,
 }) {
   const bereichGruppeId = useId();
   const sammelGruppeId = useId();
   const sammelZielId = useId();
+  const aktionsGruppeId = useId();
   const zeilenRefs = useRef(new Map());
 
   const [mobilAnsicht, setMobilAnsicht] = useState("erkannt");
@@ -267,15 +303,22 @@ export function AltplanVergleich({
   const [sammelZiel, setSammelZiel] = useState("");
   const [sammelVorschau, setSammelVorschau] = useState(null);
   const [sammelBestaetigt, setSammelBestaetigt] = useState("");
+  const [folgeAktion, setFolgeAktion] = useState("analysieren");
+  const [aktionHinweis, setAktionHinweis] = useState("");
 
   const sichereEintraege = useMemo(() => (Array.isArray(eintraege) ? eintraege : []), [eintraege]);
-  const sichereBereiche = Array.isArray(bereiche) ? bereiche : [];
-  const sichereUebersprungen = Array.isArray(uebersprungen) ? uebersprungen : [];
+  const sichereBereiche = useMemo(() => (Array.isArray(bereiche) ? bereiche : []), [bereiche]);
+  const sichereUebersprungen = useMemo(() => (Array.isArray(uebersprungen) ? uebersprungen : []), [uebersprungen]);
   const sichereOptionen = Array.isArray(korrekturOptionen) ? korrekturOptionen : [];
+  const aktiveVormerkungen = sammelZuordnung && typeof sammelZuordnung === "object" ? Object.entries(sammelZuordnung) : [];
 
   const gefiltert = useMemo(
     () => sichereEintraege.filter((e) => passtBereich(e, aktiverBereich)),
     [sichereEintraege, aktiverBereich],
+  );
+  const gefilterteUebersprungen = useMemo(
+    () => sichereUebersprungen.filter((u) => aktiverBereich === "ALLE" || !u.bereichId || String(u.bereichId) === String(aktiverBereich)),
+    [sichereUebersprungen, aktiverBereich],
   );
 
   const gruppen = useMemo(() => {
@@ -288,6 +331,16 @@ export function AltplanVergleich({
     }
     return { konflikt, unklar, sicher, abwesend };
   }, [gefiltert]);
+
+  const bereichStatistik = useMemo(() => {
+    let verarbeitet = 0, teilweise = 0, uebersprungenAnzahl = 0;
+    for (const b of sichereBereiche) {
+      if (b.status === "uebersprungen") uebersprungenAnzahl += 1;
+      else if (b.status === "teilweise") teilweise += 1;
+      else verarbeitet += 1;
+    }
+    return { gesamt: sichereBereiche.length, verarbeitet, teilweise, uebersprungen: uebersprungenAnzahl };
+  }, [sichereBereiche]);
 
   const summen = useMemo(() => {
     if (zusammenfassung && typeof zusammenfassung === "object" && aktiverBereich === "ALLE") {
@@ -304,14 +357,25 @@ export function AltplanVergleich({
       unklar: gruppen.unklar.length,
       konflikt: gruppen.konflikt.length,
       abwesend: gruppen.abwesend.length,
-      uebersprungen: sichereUebersprungen.length,
+      uebersprungen: gefilterteUebersprungen.length,
     };
-  }, [zusammenfassung, aktiverBereich, gruppen, sichereUebersprungen.length]);
+  }, [zusammenfassung, aktiverBereich, gruppen, sichereUebersprungen.length, gefilterteUebersprungen.length]);
 
   const sammelGruppen = useMemo(() => sammleKorrekturGruppen(gefiltert), [gefiltert]);
   const unvollstaendig = !!(vollstaendigkeit && (vollstaendigkeit.abgeschnitten === true || vollstaendigkeit.vollstaendig === false));
   const aktivBereichObj = sichereBereiche.find((b) => String(b.id) === String(aktiverBereich)) || null;
   const sprungAktiv = typeof onSprungZurQuelle === "function" || gefiltert.length > 0;
+  const optionLabel = (id) => {
+    const t = sichereOptionen.find((o) => String(o.id) === String(id));
+    return t ? t.label : String(id);
+  };
+  const gruppenLabelZu = (schluessel) => {
+    const t = sammleKorrekturGruppen(sichereEintraege).find((g) => g.schluessel === schluessel);
+    return t ? t.label : schluessel;
+  };
+  const entwurfAktiv = typeof onUebernahmeEntwurf === "function";
+  const optimierungAktiv = typeof onOptimierungBerechnen === "function";
+  const zeigeAktionswahl = aktionswahlAnzeigen || entwurfAktiv || optimierungAktiv || typeof onAnalysieren === "function";
 
   const zurQuelle = (eintrag) => {
     const id = String(eintrag.id);
@@ -320,7 +384,35 @@ export function AltplanVergleich({
     setSprungMeldung(`Quelle markiert: ${qLabel}`);
     const el = zeilenRefs.current.get(id);
     if (el && typeof el.focus === "function") el.focus();
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
     if (typeof onSprungZurQuelle === "function") onSprungZurQuelle(eintrag);
+  };
+
+  const aktionAusfuehren = () => {
+    if (folgeAktion === "analysieren") {
+      if (typeof onAnalysieren === "function") {
+        onAnalysieren({ bereich: aktiverBereich, sammelZuordnung: sammelZuordnung || {} });
+      }
+      setAktionHinweis("Analyse-Vorschau aktiv — am gespeicherten Plan wurde nichts geändert.");
+      return;
+    }
+    if (folgeAktion === "entwurf") {
+      if (!entwurfAktiv) {
+        setAktionHinweis("In Entwurf übernehmen ist hier noch nicht freigeschaltet.");
+        return;
+      }
+      onUebernahmeEntwurf({ bereich: aktiverBereich, sammelZuordnung: sammelZuordnung || {} });
+      setAktionHinweis("Entwurfsübernahme wurde ausdrücklich angefordert.");
+      return;
+    }
+    if (folgeAktion === "optimierung") {
+      if (!optimierungAktiv) {
+        setAktionHinweis("Separate Optimierung ist hier noch nicht freigeschaltet.");
+        return;
+      }
+      onOptimierungBerechnen({ bereich: aktiverBereich, sammelZuordnung: sammelZuordnung || {} });
+      setAktionHinweis("Separate Optimierungsberechnung wurde ausdrücklich angefordert.");
+    }
   };
 
   const sammelPruefen = () => {
@@ -387,7 +479,9 @@ export function AltplanVergleich({
 
       {sichereBereiche.length > 0 && (
         <section aria-labelledby={bereichGruppeId} data-altplan-bereiche>
-          <div id={bereichGruppeId} className="rubrik">Verarbeitete Blätter, Seiten und Bereiche</div>
+          <div id={bereichGruppeId} className="rubrik">
+            {`Verarbeitete Blätter, Seiten und Bereiche (${bereichStatistik.gesamt}: ${bereichStatistik.verarbeitet} verarbeitet, ${bereichStatistik.teilweise} teilweise, ${bereichStatistik.uebersprungen} übersprungen)`}
+          </div>
           <div className="apv-bereich-leiste" role="group" aria-label="Blatt oder Bereich auswählen">
             {sichereBereiche.length > 1 && (
               <button
@@ -422,13 +516,13 @@ export function AltplanVergleich({
         </section>
       )}
 
-      {sichereUebersprungen.length > 0 && (
+      {gefilterteUebersprungen.length > 0 && (
         <section className="apv-hinweis" aria-label="Bewusst übersprungene oder ausgeschlossene Bereiche" data-altplan-uebersprungen>
           <Icon n="info" size={18} />
           <div>
-            <strong>Übersprungene oder ausgeschlossene Bereiche ({sichereUebersprungen.length}):</strong>
+            <strong>Übersprungene oder ausgeschlossene Bereiche ({gefilterteUebersprungen.length}):</strong>
             <ul className="apv-liste">
-              {sichereUebersprungen.map((u) => (
+              {gefilterteUebersprungen.map((u) => (
                 <li key={u.id}>
                   <strong>{u.quelleLabel}</strong>: {u.grund}
                 </li>
@@ -576,6 +670,92 @@ export function AltplanVergleich({
             <p role="status" aria-live="polite" className="apv-hinweis ok" data-altplan-sammel-status>
               <Icon n="kreis-haken" size={16} />
               <span>{sammelBestaetigt}</span>
+            </p>
+          )}
+
+          {aktiveVormerkungen.length > 0 && (
+            <div data-altplan-sammel-vormerkungen>
+              <div className="rubrik">Vorgemerkte Sammelkorrekturen</div>
+              {aktiveVormerkungen.map(([schluessel, ziel]) => (
+                <div key={schluessel} className="apv-vorgemerkt-zeile">
+                  <span className="apv-erkannt-zelle">{`${gruppenLabelZu(schluessel)}: ${optionLabel(ziel)}`}</span>
+                  {typeof onSammelZuruecksetzen === "function" && (
+                    <Btn
+                      kind="quiet"
+                      size="sm"
+                      className="apv-sprung"
+                      aria-label={`Sammelkorrektur zurücksetzen: ${gruppenLabelZu(schluessel)}`}
+                      onClick={() => {
+                        onSammelZuruecksetzen(schluessel);
+                        setSammelBestaetigt(`Vormerkung zurückgesetzt: ${gruppenLabelZu(schluessel)}`);
+                      }}
+                    >
+                      <span>Zurücksetzen</span>
+                    </Btn>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {zeigeAktionswahl && (
+        <Card className="apv-aktionswahl" role="region" aria-labelledby={aktionsGruppeId} data-altplan-aktionswahl>
+          <div className="apv-quelle-zeile">
+            <strong id={aktionsGruppeId}>Nächsten Schritt ausdrücklich wählen</strong>
+            <span className="apv-original-zelle">
+              Analyse, Entwurfsübernahme und Optimierung bleiben strikt getrennt. Nichts läuft automatisch.
+            </span>
+          </div>
+          <div className="apv-modus-liste" role="radiogroup" aria-labelledby={aktionsGruppeId}>
+            {FOLGE_AKTIONEN.map((opt) => {
+              const gesperrt = (opt.id === "entwurf" && !entwurfAktiv) || (opt.id === "optimierung" && !optimierungAktiv);
+              const aktiv = folgeAktion === opt.id;
+              return (
+                <label
+                  key={opt.id}
+                  className="apv-modus-option"
+                  data-aktiv={aktiv ? "true" : "false"}
+                  data-gesperrt={gesperrt ? "true" : "false"}
+                >
+                  <input
+                    type="radio"
+                    name={aktionsGruppeId}
+                    value={opt.id}
+                    checked={aktiv}
+                    disabled={gesperrt}
+                    onChange={() => { setFolgeAktion(opt.id); setAktionHinweis(""); }}
+                  />
+                  <span className="apv-quelle-zeile">
+                    <strong>{opt.label}</strong>
+                    <span className="apv-original-zelle">
+                      {gesperrt ? `${opt.beschreibung} (derzeit nicht freigeschaltet)` : opt.beschreibung}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="apv-aktion-zeile">
+            <Btn
+              kind={folgeAktion === "analysieren" ? "plain" : "primary"}
+              disabled={(folgeAktion === "entwurf" && !entwurfAktiv) || (folgeAktion === "optimierung" && !optimierungAktiv)}
+              onClick={aktionAusfuehren}
+            >
+              <span>
+                {folgeAktion === "entwurf"
+                  ? "Auswahl in Entwurf übernehmen"
+                  : folgeAktion === "optimierung"
+                    ? "Optimierung separat berechnen"
+                    : "Bei Analyse-Vorschau bleiben"}
+              </span>
+            </Btn>
+          </div>
+          {aktionHinweis && (
+            <p role="status" aria-live="polite" className="apv-hinweis ok" data-altplan-aktionsstatus>
+              <Icon n="info" size={16} />
+              <span>{aktionHinweis}</span>
             </p>
           )}
         </Card>

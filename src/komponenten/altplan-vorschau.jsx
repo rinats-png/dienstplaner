@@ -119,6 +119,8 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
       (u.zeilen || []).map((nr) => [nr, u.index]),
     ),
   );
+  const kuerzelMehrSet = new Set((v.nichtZugeordnet && v.nichtZugeordnet.kuerzelMehrdeutig) || []);
+  const zeitAbwSet = new Set((v.nichtZugeordnet && v.nichtZugeordnet.zeitAbweichung) || []);
   const gekappt = v.konflikte.length >= 200 || (antwort.uebersprungen || []).length >= 200
     || Object.values(v.nichtZugeordnet).some((l) => l.length >= 200);
   const quelleVon = (z) => ({
@@ -132,10 +134,22 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
     const quelle = quelleVon(z);
     const maskiert = altplanMaskierterAusschnitt(tabelle, quelle, { istAbwesenheit, istUebersprungen });
     const unbekanntIdx = unbekanntMap.get(z.nr);
-    const sammelSchluessel = !istAbwesenheit && !istUebersprungen && unbekanntIdx !== undefined
-      ? `kuerzel-unbekannt-${unbekanntIdx}`
-      : undefined;
-    const sammelLabel = sammelSchluessel ? `unbekanntes Schichtkürzel Nr. ${unbekanntIdx}` : undefined;
+    // Sammelauflösung bewusst nur für sachlich gleichartige Code-/Zeit-Unklarheiten,
+    // niemals pauschal über verschiedene Personen (ohnePerson / personMehrdeutig)!
+    let sammelSchluessel;
+    let sammelLabel;
+    if (!istAbwesenheit && !istUebersprungen) {
+      if (unbekanntIdx !== undefined) {
+        sammelSchluessel = `kuerzel-unbekannt-${unbekanntIdx}`;
+        sammelLabel = `unbekanntes Schichtkürzel Nr. ${unbekanntIdx}`;
+      } else if (kuerzelMehrSet.has(z.nr)) {
+        sammelSchluessel = "kuerzel-mehrdeutig";
+        sammelLabel = "Schichtkürzel nicht eindeutig";
+      } else if (zeitAbwSet.has(z.nr)) {
+        sammelSchluessel = "zeitabweichung";
+        sammelLabel = "Uhrzeiten weichen von der Dienstart ab";
+      }
+    }
     const vormerkung = sammelSchluessel && sammelZuordnung && sammelZuordnung[sammelSchluessel];
     const erkannterBasis = istAbwesenheit
       ? "Abwesenheit (Art nicht übernommen)"
@@ -178,6 +192,7 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
 
   const uebersprungen = (antwort.uebersprungen || []).map((u, idx) => ({
     id: `ub-${u.zeile}-${idx}`,
+    bereichId: u.blatt || u.bereich || (u.seite ? `seite-${u.seite}` : "tabelle"),
     quelleLabel: altplanQuelleFormatieren({
       ...(typeof u.blatt === "string" && u.blatt ? { blatt: u.blatt } : {}),
       ...(Number.isInteger(u.seite) && u.seite > 0 ? { seite: u.seite } : {}),
@@ -234,7 +249,7 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
   };
 }
 
-function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektur, onSprungZurQuelle }) {
+function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektur, onSammelZuruecksetzen, onSprungZurQuelle, sprungHinweis }) {
   if (antwort.status !== "ok") return <p role="alert">{NICHT_ERKANNT[antwort.grund] || "Der Altplan wurde nicht erkannt."}</p>;
   const v = antwort.vorschau, g = altplanGruppen(antwort, tabelle), name = namen(mandant);
   const korrekturOptionen = [
@@ -260,8 +275,12 @@ function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektu
         vollstaendigkeit={daten.vollstaendigkeit}
         zusammenfassung={daten.zusammenfassung}
         korrekturOptionen={korrekturOptionen}
+        sammelZuordnung={sammelZuordnung}
         onSprungZurQuelle={onSprungZurQuelle}
         onSammelkorrektur={onSammelkorrektur}
+        onSammelZuruecksetzen={onSammelZuruecksetzen}
+        aktionswahlAnzeigen
+        statusHinweis={sprungHinweis}
       />
       {v.konflikte.length > 0 && (
         <details>
@@ -305,6 +324,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
   const [laeuft, setLaeuft] = useState(false);
   const [abgelaufen, setAbgelaufen] = useState(false);
   const [sammelZuordnung, setSammelZuordnung] = useState({});
+  const [sprungHinweis, setSprungHinweis] = useState("");
   const [merkenAktiv, setMerkenAktiv] = useState(false);
   const [standortId, setStandortId] = useState("standard");
   const [vorlageId, setVorlageId] = useState("altplan");
@@ -312,7 +332,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
   const [merkeCode, setMerkeCode] = useState("");
   const [merkeZiel, setMerkeZiel] = useState("");
   const [merkeHinweis, setMerkeHinweis] = useState(null);
-  const verwerfen = () => { setStand(null); setFehler(null); setSammelZuordnung({}); };
+  const verwerfen = () => { setStand(null); setFehler(null); setSammelZuordnung({}); setSprungHinweis(""); };
 
   useEffect(() => {
     if (letzterSchluesselRef.current !== zugangsSchluessel) {
@@ -376,11 +396,21 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
     for (let i = 0; i < idx; i++) startPos += zeilen[i].length + 1;
     const endPos = startPos + (zeilen[idx] ? zeilen[idx].length : 0);
     if (typeof el.setSelectionRange === "function") el.setSelectionRange(startPos, endPos);
+    setSprungHinweis(`Quelle im Eingabetext ausgewählt: Zeile ${eintrag.zeile}`);
   };
 
   const aufSammelkorrektur = ({ schluessel, zielId }) => {
     if (!schluessel || !zielId) return;
     setSammelZuordnung((alt) => ({ ...alt, [schluessel]: String(zielId) }));
+  };
+
+  const aufSammelZuruecksetzen = (schluessel) => {
+    if (!schluessel) return;
+    setSammelZuordnung((alt) => {
+      const neu = { ...alt };
+      delete neu[schluessel];
+      return neu;
+    });
   };
 
   if (abgelaufen) {
@@ -547,7 +577,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
         )}
       </details>
       {laeuft && <p role="status">Wird geprüft …</p>}
-      {stand && <Ergebnis antwort={stand.antwort} tabelle={stand.tabelle} mandant={mandant} sammelZuordnung={sammelZuordnung} onSammelkorrektur={aufSammelkorrektur} onSprungZurQuelle={springeZurQuelle} />}
+      {stand && <Ergebnis antwort={stand.antwort} tabelle={stand.tabelle} mandant={mandant} sammelZuordnung={sammelZuordnung} onSammelkorrektur={aufSammelkorrektur} onSammelZuruecksetzen={aufSammelZuruecksetzen} onSprungZurQuelle={springeZurQuelle} sprungHinweis={sprungHinweis} />}
       {fehler && <p role="alert">{fehler}</p>}
     </Card>);
 }

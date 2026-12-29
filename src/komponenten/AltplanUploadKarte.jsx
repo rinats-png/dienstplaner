@@ -347,6 +347,10 @@ export function AltplanUploadKarte({
           gap: "var(--v4-abstand-4, 16px)",
           color: "var(--v4-text)",
           borderRadius: "var(--v4-r-kachel, 24px)",
+          minWidth: 0,
+          maxWidth: "100%",
+          boxSizing: "border-box",
+          overflowWrap: "anywhere",
         }}
       >
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--v4-abstand-3, 12px)" }}>
@@ -440,6 +444,9 @@ export function AltplanUploadKarte({
             background: gesperrt ? "var(--v4-flaeche-still)" : "var(--v4-flaeche)",
             color: gesperrt ? "var(--v4-dim)" : "var(--v4-text)",
             cursor: gesperrt ? "not-allowed" : "default",
+            minWidth: 0,
+            maxWidth: "100%",
+            boxSizing: "border-box",
             transitionProperty: "border-color, background-color",
             transitionDuration: "var(--v4-kurz, 120ms)",
           }}
@@ -457,6 +464,7 @@ export function AltplanUploadKarte({
               disabled={gesperrt}
               aria-describedby={hinweisId}
               aria-invalid={fehler ? "true" : undefined}
+              style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
               onChange={aufAuswahl}
             />
           </Field>
