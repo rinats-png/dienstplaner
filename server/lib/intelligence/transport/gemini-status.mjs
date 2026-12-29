@@ -464,7 +464,7 @@ export const GEMINI_FUNKTIONS_KATALOG_19 = tief([
   { id: "54-F11", code: "F11", titel: "Frühwarnungen", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/leitstand-hinweise.mjs", modus: "deterministisch_plus_llm" },
   { id: "54-F12", code: "F12", titel: "Abschluss-Assistent", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/leitstand-hinweise.mjs", modus: "deterministisch_plus_llm" },
   { id: "54-F13", code: "F13", titel: "Planvorschlag-Erklärung", stufe: 2, modell: "gemini-4-hydrogen", modul: "server/lib/engine/erfuellungsbericht.mjs", modus: "deterministisch_plus_llm" },
-  { id: "54-F14", code: "F14", titel: "Was-wäre-wenn", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/vorgaben-probelauf.mjs", modus: "deterministisch_plus_llm" },
+  { id: "54-F14", code: "F14", titel: "Was-wäre-wenn", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/personalansatz.mjs", modus: "deterministisch_plus_llm" },
   { id: "54-F15", code: "F15", titel: "Änderungsübersicht", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/intelligence/funktionen/aenderungsuebersicht.mjs", modus: "deterministisch_plus_llm" },
   { id: "54-F16", code: "F16", titel: "Regel-Übersetzer", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/regel-satz.mjs", modus: "deterministisch_plus_llm" },
   { id: "54-F17", code: "F17", titel: "Regel-Konflikte erklären", stufe: 1, modell: "gemini-3.5-flash-lite", modul: "server/lib/vorgaben-konflikte.mjs", modus: "deterministisch_plus_llm" },

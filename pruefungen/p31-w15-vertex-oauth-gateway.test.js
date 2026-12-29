@@ -643,6 +643,8 @@ describe("gemini-status.mjs: SA-JSON-Prüfung, 19 Katalog-Pfade & F5-Einstufung"
     const f5 = GEMINI_FUNKTIONS_KATALOG_19.find((e) => e.id === "54-F5");
     expect(f5.modul).toBe("server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs");
     expect(f5.modus).toBe("deterministisch_plus_llm");
+    const f14 = GEMINI_FUNKTIONS_KATALOG_19.find((e) => e.id === "54-F14");
+    expect(f14.modul).toBe("server/lib/personalansatz.mjs");
   });
 });
 
