@@ -13,7 +13,7 @@ import { abmeldenMitHinweis } from "../app/abmelden.js";
 /* ==========================================================================
    ANMELDUNG — bestimmt die Zugriffstiefe
    ========================================================================== */
-export function Anmeldung({ db, onLogin }) {
+export function Anmeldung({ db, onLogin, zugang = null }) {
   /* Die gewählte Kennung wird einmal beim ersten Rendern festgelegt. Ändert
      sich der Bestand danach — weil der Server einen gefilterten Ausschnitt
      nachliefert oder ein frisch angelegter Raum noch keine Betriebe hat —,
@@ -31,9 +31,19 @@ export function Anmeldung({ db, onLogin }) {
      sein — „ständig verfügbar" nach § 5 DDG heißt: auch für jemanden, der
      noch gar keinen Zugang hat. */
   const [recht, setRecht] = useState(null);
+  const zugangsRolle = zugang && typeof zugang.rolle === "string" ? zugang.rolle : null;
+  const sitzungsPersonId = zugang && zugang.person !== null && zugang.person !== undefined && String(zugang.person) !== ""
+    ? String(zugang.person)
+    : null;
   const proRolle = m && Array.isArray(m.personen)
     ? ROLLEN.filter((r) => r.id !== "betreiber").map((r) => ({
-      r, person: m.personen.find((p) => p.rolle === r.id && p.status === "aktiv") }))
+      r,
+      /* D-06: Ist die Sitzung an eine Person gebunden (z. B. demo-klinik-ma -> pk-pf-02),
+         für deren Rolle strikt diese Person wählen — nie still auf eine andere ausweichen. */
+      person: sitzungsPersonId && r.id === zugangsRolle
+        ? m.personen.find((p) => p && String(p.id) === sitzungsPersonId && p.rolle === r.id && p.status === "aktiv")
+        : m.personen.find((p) => p && p.rolle === r.id && p.status === "aktiv"),
+    }))
     : [];
 
   /* Ohne Betrieb gibt es keine Rollenauswahl. Das trifft einen Zugang, der

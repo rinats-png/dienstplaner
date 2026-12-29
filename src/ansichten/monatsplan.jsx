@@ -55,6 +55,19 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const [filterTeam, setFilterTeam] = useState("");
   const [aktionenOffen, setAktionenOffen] = useState(false);
   const [hilfeOffen, setHilfeOffen] = useState(false);
+  const aktionenRef = useRef(null);
+  const aktionenKnopfRef = useRef(null);
+  const hilfeRef = useRef(null);
+  const hilfeKnopfRef = useRef(null);
+  useEffect(() => {
+    if (!aktionenOffen && !hilfeOffen) return undefined;
+    const aufAussenKlick = (e) => {
+      if (aktionenOffen && aktionenRef.current && !aktionenRef.current.contains(e.target)) setAktionenOffen(false);
+      if (hilfeOffen && hilfeRef.current && !hilfeRef.current.contains(e.target)) setHilfeOffen(false);
+    };
+    document.addEventListener("pointerdown", aufAussenKlick);
+    return () => document.removeEventListener("pointerdown", aufAussenKlick);
+  }, [aktionenOffen, hilfeOffen]);
   const [tabletDichte, setTabletDichte] = useState("kompakt");
   const planBuchRef = useRef(null);
   const m = sitz.mandant;
@@ -278,15 +291,15 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           {!schmal && <div className="mk-umschalter"><Seg value={woche ? "woche" : "monat"} onChange={(v) => setWoche(v === "woche")} options={[{ id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} /></div>}
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
           {hatNebenAktionen && (
-            <div className="mp-aktionen" style={{ position: "relative" }}
-              onKeyDown={(e) => { if (e.key === "Escape" && aktionenOffen) { e.stopPropagation(); setAktionenOffen(false); } }}>
-              <button type="button" className="btn btn-plain" aria-expanded={aktionenOffen} aria-haspopup="true"
+            <div ref={aktionenRef} className="mp-aktionen" style={{ position: "relative" }}
+              onKeyDown={(e) => { if (e.key === "Escape" && aktionenOffen) { e.stopPropagation(); setAktionenOffen(false); aktionenKnopfRef.current?.focus(); } }}>
+              <button ref={aktionenKnopfRef} type="button" className="btn btn-plain" aria-expanded={aktionenOffen} aria-controls="mp-aktionen-panel"
                 style={{ display: "inline-flex", alignItems: "center", cursor: "pointer", whiteSpace: "nowrap" }}
                 onClick={() => setAktionenOffen((v) => !v)}>
                 Weitere Aktionen
               </button>
               {aktionenOffen && (
-                <div role="group" aria-label="Weitere Aktionen" className="karte" style={{
+                <div id="mp-aktionen-panel" role="group" aria-label="Weitere Aktionen" className="karte" style={{
                   position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
                   display: "flex", flexDirection: "column", gap: 4, padding: 6, minWidth: 172,
                 }}>
@@ -302,7 +315,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           )}
           <Zeitwahl onZurueck={() => shift(-1)} onHeute={geheZuHeute} onWeiter={() => shift(1)} />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
       <RegelsperreHinweis m={m} oeffneTag={oeffneTag} />
-      <div className="mp-status-zeile" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+      <div className="mp-status-zeile" style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <details className="mp-details" open={entwurfAktiv(m)}>
             <summary className="mp-details-kopf noprint">
@@ -329,14 +342,14 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             </div>
           </details>
         </div>
-        <div className="mp-kurzhilfe noprint" style={{ flexShrink: 0, position: "relative" }}
-          onKeyDown={(e) => { if (e.key === "Escape" && hilfeOffen) { e.stopPropagation(); setHilfeOffen(false); } }}>
-          <button type="button" className="mp-details-kopf" aria-expanded={hilfeOffen}
+        <div ref={hilfeRef} className="mp-kurzhilfe noprint" style={{ flexShrink: 0, position: "relative" }}
+          onKeyDown={(e) => { if (e.key === "Escape" && hilfeOffen) { e.stopPropagation(); setHilfeOffen(false); hilfeKnopfRef.current?.focus(); } }}>
+          <button ref={hilfeKnopfRef} type="button" className="mp-details-kopf" aria-expanded={hilfeOffen} aria-controls="mp-kurzhilfe-panel"
             style={{ whiteSpace: "nowrap" }} onClick={() => setHilfeOffen((v) => !v)}>
             Tastaturkürzel
           </button>
           {hilfeOffen && (
-            <div role="region" aria-label="Tastaturkürzel im Monatsplan" className="karte" style={{
+            <div id="mp-kurzhilfe-panel" role="region" aria-label="Tastaturkürzel im Monatsplan" className="karte" style={{
               position: "absolute", right: 0, top: "100%", marginTop: 4, zIndex: 25,
               padding: "8px 12px", minWidth: 260, fontSize: 12.5, color: C.dim,
             }}>

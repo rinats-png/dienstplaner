@@ -279,7 +279,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
         <section aria-label="Deine Prioritäten" data-mobil-prioritaet="mitarbeiter">
           <MKarte style={{ padding: "2px 14px" }}>
             <MZeile links="Eigene Anträge"
-              unten={eigeneAntraege === 1 ? "1 eigener Antrag offen" : eigeneAntraege > 1 ? `${eigeneAntraege} eigene Anträge offen` : "Keine offenen Anträge"}
+              unten={eigeneAntraege > 0 ? "Status & Verlauf ansehen" : "Keine offenen Anträge"}
               rechts={eigeneAntraege > 0 ? <Pill size="sm" tone="warn">{eigeneAntraege}</Pill> : undefined}
               onClick={() => setTab("anliegen")} />
             <MZeile links="Diensttausch"

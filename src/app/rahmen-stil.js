@@ -355,7 +355,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .kopfleiste .kopf-betrieb{display:none;}
 
   /* Kompakte Arbeitsfläche + schlanke Hinweisbänder (damit Gruß/Tageslage nicht verdrängt werden) */
-  .sw-root main.bereich{padding:8px 12px calc(92px + env(safe-area-inset-bottom));}
+  .sw-root main.bereich{padding:18px 12px calc(92px + env(safe-area-inset-bottom));}
   html:has(.kopfblock){scroll-padding-top:calc(60px + env(safe-area-inset-top));}
   main.bereich > [role="status"][style*="background"],
   main.bereich > .karte[style*="margin-bottom: 20px"],
@@ -473,7 +473,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .kopfleiste{height:50px; padding:0 6px; gap:4px;}
   .kopf-rechts{gap:4px;}
   .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf){width:var(--v4-ziel, 44px); height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px); min-height:var(--v4-ziel, 44px);}
-  .sw-root main.bereich{padding:6px 10px calc(86px + env(safe-area-inset-bottom));}
+  .sw-root main.bereich{padding:16px 10px calc(86px + env(safe-area-inset-bottom));}
   .st-gruss h1{font-size:20px;}
   .st-bereich{border-radius:var(--v4-r-gross); flex-wrap:wrap; width:100%; max-width:100%;}
   .st-bereich-knopf{padding:5px 9px; font-size:11.5px; min-height:var(--v4-ziel, 44px); overflow-wrap:anywhere;}
