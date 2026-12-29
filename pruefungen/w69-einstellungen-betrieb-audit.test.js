@@ -63,4 +63,19 @@ describe("W69 Einstellungen & Betrieb: Doppel-Submit, Fehler, A11y & 320px-Umbru
     const html = renderToStaticMarkup(h(Regelwerk, { m, akt }));
     expect(html).toContain("Regelwerk");
   });
+
+  it("einstellungen.jsx: zeigt emailGeaendert am Jahreswechsel nach Europe/Berlin-Kalendertag", () => {
+    const m = demobestand().mandanten[0];
+    const basis = m.personen.find((p) => p.rolle === "leitung" && p.status === "aktiv");
+    const html2027 = renderToStaticMarkup(h(Einstellungen, {
+      sitz: { rolle: "leitung", mandant: m, person: { ...basis, emailGeaendert: "2026-12-31T23:00:00.000Z" } },
+      akt,
+    }));
+    const html2026 = renderToStaticMarkup(h(Einstellungen, {
+      sitz: { rolle: "leitung", mandant: m, person: { ...basis, emailGeaendert: "2026-12-31T22:59:59.000Z" } },
+      akt,
+    }));
+    expect(html2027).toContain("Am Fr, 1. Januar 2027");
+    expect(html2026).toContain("Am Do, 31. Dezember 2026");
+  });
 });

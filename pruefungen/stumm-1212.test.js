@@ -124,4 +124,20 @@ describe("Vermerk zu „Neuer Mandant“", () => {
     expect(liste({ mandanten: [], tarife: [], protokoll: [{ id: "l1", text: "Sonstiges" }] }))
       .not.toContain("eigenen Datenräumen");
   });
+
+  it("stempelt den Protokollvermerk nach Europe/Berlin (Jahreswechsel)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let db = { protokoll: [] };
+      vi.setSystemTime(new Date("2026-12-31T22:59:59.000Z"));
+      aktionenPlanung({ upd: (fn) => { db = fn(db); } }).mandantVermerken(EINTRAG);
+      expect(db.protokoll[0].zeit).toContain("31.12.2026");
+
+      vi.setSystemTime(new Date("2026-12-31T23:00:00.000Z"));
+      aktionenPlanung({ upd: (fn) => { db = fn(db); } }).mandantVermerken(EINTRAG);
+      expect(db.protokoll[0].zeit).toContain("1.1.2027");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

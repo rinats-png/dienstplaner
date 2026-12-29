@@ -95,7 +95,7 @@ export async function qaTestausgangLeeren({ fetchImpl = fetch, headers = authKop
 function zeitAnzeige(iso) {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "medium" });
+    return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "medium", timeZone: "Europe/Berlin" });
   } catch {
     return String(iso);
   }

@@ -63,7 +63,7 @@ function Formular({ m, a, setzen, rumpf }) {
           Selbstplanung kennt die Ausnahme nicht.
         </div>
         {a && a.am && (
-          <div style={NUM}>Eingetragen am {new Date(a.am).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })}
+          <div style={NUM}>Eingetragen am {new Date(a.am).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin" })}
             {name ? ` von ${name}` : " (Person nicht in der Personalliste)"}.</div>)}
         {offen && <div role="status">Wer und wann eingetragen hat, ergänzt der Server; die Angabe erscheint nach dem nächsten Laden.</div>}
         {a && !offen && !h.gueltig && <div role="status">Die gespeicherte Eintragung wirkt nicht: {h.grund}.</div>}

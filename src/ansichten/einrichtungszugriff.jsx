@@ -106,7 +106,7 @@ function schrittStand(v) {
 function zeitAnzeige(iso) {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+    return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
   } catch {
     return String(iso);
   }
