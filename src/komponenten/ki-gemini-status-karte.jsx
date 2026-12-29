@@ -35,10 +35,22 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
   const eff = budgetSchutz && budgetSchutz.effektiv && typeof budgetSchutz.effektiv === "object"
     ? budgetSchutz.effektiv
     : budgetSchutz;
-  const budgetMonat = eff ? ersteZahl(eff.monatEuro, eff.monat, eff.monatLimitEuro, budgetSchutz.monatEuro) : null;
-  const budgetTag = eff ? ersteZahl(eff.tagEuro, eff.tag, eff.tagLimitEuro, budgetSchutz.tagEuro) : null;
-  const budget10Min = eff ? ersteZahl(eff.zehnMinEuro, eff.zehnMin, eff.zehnMinutenEuro, eff.fenster10MinEuro, budgetSchutz.zehnMinEuro) : null;
-  const budgetProjekt = eff ? ersteZahl(eff.projektEuro, eff.projekt, eff.projektLimitEuro, budgetSchutz.projektEuro) : null;
+  const budgetMonat = eff
+    ? ersteZahl(eff.effektivesMonatsBudgetEuro, eff.monatEuro, eff.monat, eff.monatLimitEuro, budgetSchutz.effektivesMonatsBudgetEuro, budgetSchutz.monatEuro)
+    : null;
+  const budgetTag = eff
+    ? ersteZahl(eff.effektivesTagesBudgetEuro, eff.tagEuro, eff.tag, eff.tagLimitEuro, budgetSchutz.effektivesTagesBudgetEuro, budgetSchutz.tagEuro)
+    : null;
+  const budget10Min = eff
+    ? ersteZahl(eff.fensterBudgetEuro, eff.zehnMinEuro, eff.zehnMin, eff.zehnMinutenEuro, eff.fenster10MinEuro, budgetSchutz.fensterBudgetEuro, budgetSchutz.zehnMinEuro)
+    : null;
+  const budgetProjekt = eff
+    ? ersteZahl(eff.projektObergrenzeEuro, eff.projektEuro, eff.projekt, eff.projektLimitEuro, budgetSchutz.projektObergrenzeEuro, budgetSchutz.projektEuro)
+    : null;
+  const monatsDeckelGesamt = eff ? ersteZahl(eff.monatsbudgetGesamtEuro, budgetSchutz.monatsbudgetGesamtEuro) : null;
+  const verfuegbaresGuthaben = eff ? ersteZahl(eff.verfuegbaresGuthabenEuro, budgetSchutz.verfuegbaresGuthabenEuro) : null;
+  const entwicklungsReserve = eff ? ersteZahl(eff.entwicklungsReserveEuro, budgetSchutz.entwicklungsReserveEuro) : null;
+  const zeigeAufschluesselung = monatsDeckelGesamt !== null || verfuegbaresGuthaben !== null || entwicklungsReserve !== null;
 
   return (
     <Card data-testid="ki-gemini-status-karte">
@@ -79,6 +91,12 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
             <span>Effektiver Budgetschutz (Monat / Tag / 10-Min / Projekt)</span>
             <strong>{`${euro(budgetMonat)} / ${euro(budgetTag)} / ${euro(budget10Min)} / ${euro(budgetProjekt)}`}</strong>
           </div>
+          {zeigeAufschluesselung && (
+            <div className="c15-gem-zeile" data-testid="ki-gemini-budgetaufschluesselung">
+              <span>Basis (Monatsdeckel / Guthaben / Reserve — getrennt, keine Summe)</span>
+              <strong>{`${euro(monatsDeckelGesamt)} / ${euro(verfuegbaresGuthaben)} / ${euro(entwicklungsReserve)}`}</strong>
+            </div>
+          )}
         </div>
       )}
 

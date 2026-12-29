@@ -406,7 +406,26 @@ describe("W-KIM-04: Integration & Rückwärtskompatibilität", () => {
     }));
     expect(mitHtml).toContain('data-testid="ki-gemini-budgetschutz"');
     expect(mitHtml).toContain("150,00 € / 20,00 € / 5,00 € / 300,00 €");
+    expect(mitHtml).not.toContain('data-testid="ki-gemini-budgetaufschluesselung"');
     expect(mitHtml).toContain("KI-Kosten &amp; Verbrauch öffnen");
+
+    const realHtml = renderToStaticMarkup(h(KiGeminiStatusKarte, {
+      uebersicht: {
+        ...base,
+        budgetSchutz: {
+          monatsbudgetGesamtEuro: 70,
+          verfuegbaresGuthabenEuro: 120.5,
+          entwicklungsReserveEuro: 10,
+          projektObergrenzeEuro: 70,
+          fensterBudgetEuro: 0.5,
+          effektivesMonatsBudgetEuro: 67.5,
+          effektivesTagesBudgetEuro: 2,
+        },
+      },
+    }));
+    expect(realHtml).toContain("67,50 € / 2,00 € / 0,50 € / 70,00 €");
+    expect(realHtml).toContain('data-testid="ki-gemini-budgetaufschluesselung"');
+    expect(realHtml).toContain("70,00 € / 120,50 € / 10,00 €");
   });
 
   it("BetreiberDetail zeigt den Button nur bei übergebenem oeffneKiKosten-Callback", () => {
@@ -1042,6 +1061,17 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
     expect(detail.kunde.kalkulierteKostenEuro).toBeCloseTo(0.0009, 6);
     expect(detail.kunde.kostenEuro).toBeCloseTo(0.0009, 6);
     expect(detail.kunde.letzteNutzung).toBe(zeitIso);
+  });
+
+  it("wirtschaftlichkeitBerechnen liefert bei 0 Aufrufen keine 0-Euro-Monatsendprognose", async () => {
+    const dienst = erzeugeKiKostenDienst();
+    const erg = await dienst.wirtschaftlichkeit.wirtschaftlichkeitBerechnen({
+      uebersicht: { monat: "2026-12", aufrufeGesamt: 0, kostenIstMikro: 0, creditsGesamt: 0 },
+      kunden: null,
+      budgetStatus: { effektivesMonatsBudgetEuro: 10 },
+      jetzt: () => Date.parse("2026-12-28T12:00:00.000Z"),
+    });
+    expect(erg.diagramme.prognoseMonatsende).toEqual([]);
   });
 });
 

@@ -1481,7 +1481,7 @@ function erzeugeAdapter(standardOpts = {}) {
       const tagNr = Number(berlinTagAusMs(ms).slice(8, 10)) || 1;
       const tageImMon = new Date(Date.UTC(Number(berlinTagAusMs(ms).slice(0, 4)), Number(berlinTagAusMs(ms).slice(5, 7)), 0)).getUTCDate();
       const istLaufenderMonat = !uebersicht?.monat || uebersicht.monat === berlinMonatAusMs(ms);
-      const monatsendPrognoseEuro = istLaufenderMonat && kalkulierteApiKostenEuro !== null && tagNr > 0
+      const monatsendPrognoseEuro = istLaufenderMonat && aufrufe > 0 && kalkulierteApiKostenEuro !== null && tagNr > 0
         ? Math.round(((kalkulierteApiKostenEuro / tagNr) * tageImMon) * 100) / 100
         : null;
 

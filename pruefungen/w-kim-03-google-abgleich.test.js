@@ -790,8 +790,23 @@ describe("Guthaben- & Prepaid-Status (keine Doppelzählung, keine Fantasiezahlen
       { jetzt: JETZT },
     );
     expect(teilweise.verfuegbarGesichertEuro).toBe(20); // 10 + 15 - 5
+    expect(teilweise.potentiellGesamtEuro).toBe(20); // verworfener GCP-Anteil (35 EUR) nicht mitzählen
     expect(teilweise.veraltet).toBe(true);
     expect(teilweise.status).toBe("veraltet");
+
+    const teilweiseOhneGesamt = berechneGuthabenStatus(
+      {
+        prepaidEuro: 10,
+        gcpGuthabenEuro: null,
+        gcpGuthabenAnrechenbarEuro: 15,
+        anrechenbarkeitStatus: "teilweise",
+        quelle: "Rechnungskonto",
+        stichtagIso: "2026-12-28T08:00:00Z",
+      },
+      { jetzt: JETZT },
+    );
+    expect(teilweiseOhneGesamt.status).toBe("fehler");
+    expect(teilweiseOhneGesamt.fehler.some((f) => f.includes("gcpGuthabenEuro"))).toBe(true);
 
     const abgelaufen = berechneGuthabenStatus(
       {
