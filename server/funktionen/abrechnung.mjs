@@ -1385,8 +1385,9 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
     };
   }
 
-  const flachSegVon = typeof v.gueltigAb === "string" && istIsoDatum(v.gueltigAb) && v.gueltigAb > grenzen.von
-    ? v.gueltigAb
+  const flachStart = ersteTextAngabe(v.gueltigAb, v.beginnAm);
+  const flachSegVon = flachStart && istIsoDatum(flachStart) && flachStart > grenzen.von
+    ? flachStart
     : grenzen.von;
   const flachSegBis = typeof v.gueltigBis === "string" && istIsoDatum(v.gueltigBis) && v.gueltigBis < grenzen.bis
     ? v.gueltigBis
