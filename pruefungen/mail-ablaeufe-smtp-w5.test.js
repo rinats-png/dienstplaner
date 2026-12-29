@@ -115,7 +115,7 @@ function qp(text) {
   return Buffer.from(bytes).toString("utf8").replace(/\r\n/g, "\n");
 }
 
-/** Eine empfangene Nachricht zerlegen: Kopf (entfaltet), Rumpf dekodiert, Punkte entpolstert. */
+/** Eine empfangene Nachricht zerlegen: Kopf (entfaltet), Rumpf dekodiert (inkl. multipart/alternative), Punkte entpolstert. */
 function zerlege(n) {
   const roh = n.roh.replace(/(^|\r\n)\.\./g, "$1.");
   const trenn = roh.indexOf("\r\n\r\n");
@@ -123,7 +123,26 @@ function zerlege(n) {
   /** @type {Record<string, string>} */
   const kopf = {};
   for (const z of kopfRoh.split("\r\n")) { const d = z.indexOf(":"); kopf[z.slice(0, d).toLowerCase()] = z.slice(d + 1).trim(); }
-  return { ...n, kopf, betreff: kopfText(kopf.subject || ""), text: qp(roh.slice(trenn + 4).replace(/\r\n$/, "")) };
+  const rumpf = roh.slice(trenn + 4).replace(/\r\n$/, "");
+  const ct = kopf["content-type"] || "";
+  let text = qp(rumpf);
+  const bMatch = /multipart\/[^;]+;[^]*?boundary="([^"]+)"/i.exec(ct) || /multipart\/[^;]+;[^]*?boundary=([^\s;]+)/i.exec(ct);
+  if (bMatch) {
+    const teile = rumpf.split(`--${bMatch[1]}`);
+    for (const teil of teile) {
+      const tp = teil.indexOf("\r\n\r\n");
+      if (tp < 0) continue;
+      const tKopf = teil.slice(0, tp).replace(/\r\n[ \t]+/g, " ");
+      if (/^content-type:\s*text\/plain\b/im.test(tKopf)) {
+        const tRumpf = teil.slice(tp + 4).replace(/\r\n$/, "");
+        text = /content-transfer-encoding:\s*base64/im.test(tKopf)
+          ? Buffer.from(tRumpf.replace(/\s+/g, ""), "base64").toString("utf8").replace(/\r\n/g, "\n")
+          : qp(tRumpf);
+        break;
+      }
+    }
+  }
+  return { ...n, kopf, betreff: kopfText(kopf.subject || ""), text };
 }
 
 /** Wartet, bis eine Mail an `an` angekommen ist (Versand läuft nach der Antwort). */
@@ -137,7 +156,7 @@ async function mailAn(an, { nach = 0 } = {}) {
 }
 
 /** Die gemeinsamen Anforderungen an jede Mail. */
-function gemeinsam(m, an, { links = 0, idempotent = false } = {}) {
+function gemeinsam(m, an, { links = 0, idempotent = false, multipart = false } = {}) {
   expect(m.auth, "Anmeldung am SMTP-Server").toBe(true);
   expect(m.von, "Umschlag MAIL FROM").toBe(ABSENDER_ADRESSE);
   expect(m.an, "Umschlag RCPT TO: genau der Empfänger").toEqual([an]);
@@ -147,7 +166,8 @@ function gemeinsam(m, an, { links = 0, idempotent = false } = {}) {
   expect(m.kopf["message-id"]).toMatch(idempotent
     ? /^<[0-9a-f]{64}@centric-dienstplanung\.de>$/
     : /^<[0-9a-f-]{36}@centric-dienstplanung\.de>$/);
-  expect(m.kopf["content-type"]).toBe("text/plain; charset=UTF-8");
+  if (multipart) expect(m.kopf["content-type"]).toMatch(/^multipart\/(?:alternative|related|mixed);\s*boundary=/i);
+  else expect(m.kopf["content-type"]).toBe("text/plain; charset=UTF-8");
   expect(m.kopf["mime-version"]).toBe("1.0");
   /* Mangel W5 (Live-Vorbereitung): Ohne Kennzeichnung antworten Abwesenheitsassistenten der Empfänger auf jede
      Systemmail an info@ — das Betreiberpostfach liefe mit automatischen Antworten voll (RFC 3834, 5). */
@@ -321,8 +341,8 @@ describe("Registrierung, Passwort vergessen, Passwort geändert", () => {
       nachname: "Mustermann", betriebsname: "W5 Probebetrieb" } });
     expect(r.status, r.roh).toBe(200);
     const m = await mailAn(AN.registrierung);
-    gemeinsam(m, AN.registrierung, { links: 1 });
-    expect(m.betreff).toBe("CENTRIC: Bitte bestätige deine E-Mail-Adresse");
+    gemeinsam(m, AN.registrierung, { links: 1, multipart: true });
+    expect(m.betreff).toBe("CENTRIC: Bitte bestätigen Sie Ihre E-Mail-Adresse");
     const token = tokenAus(m, "/verifizieren");
     expect(token, m.text).toBeTruthy();
     const v = await anfrage("/api/registrierung/verifizieren", { rumpf: { token } });
@@ -339,7 +359,7 @@ describe("Registrierung, Passwort vergessen, Passwort geändert", () => {
     const r = await anfrage("/api/account/passwort-vergessen", { rumpf: { email: AN.registrierung } });
     expect(r.status, r.roh).toBe(200);
     const m = await mailAn(AN.registrierung, { nach: vorher });
-    gemeinsam(m, AN.registrierung, { links: 1 });
+    gemeinsam(m, AN.registrierung, { links: 1, multipart: true });
     expect(m.betreff).toBe("CENTRIC: Passwort zurücksetzen");
     const token = tokenAus(m, "/zuruecksetzen");
     expect(token, m.text).toBeTruthy();
@@ -349,8 +369,8 @@ describe("Registrierung, Passwort vergessen, Passwort geändert", () => {
     const nochmal = await anfrage("/api/account/passwort-zuruecksetzen", { rumpf: { token, passwort: "Ganz anderes Passwort 0815" } });
     expect(nochmal.status, nochmal.roh).toBeGreaterThanOrEqual(400);
     const g = await mailAn(AN.registrierung, { nach: bisher });
-    gemeinsam(g, AN.registrierung, { links: 0 });
-    expect(g.betreff).toBe("CENTRIC: Dein Passwort wurde geändert");
+    gemeinsam(g, AN.registrierung, { links: 0, multipart: true });
+    expect(g.betreff).toBe("CENTRIC: Ihr Passwort wurde geändert");
     expect(g.text).not.toMatch(/token|#/i);
     /* Das neue Passwort gilt, das alte nicht. */
     const neu = await anfrage("/api/account/anmelden", { rumpf: { email: AN.registrierung, passwort: "Abendstern im Nebel 4711" } });
@@ -376,7 +396,7 @@ describe("Kontowiederherstellung (Verlustfall, nur lokal eingeschaltet)", () => 
     const fall = await anmelden({ zugangscode: ZUGANG.T1, zweifaktorAktion: "verlust-melden" });
     expect(fall.status, fall.roh).toBe(200);
     const m = await mailAn(AN.verlust, { nach: vorher });
-    gemeinsam(m, AN.verlust, { links: 0 });
+    gemeinsam(m, AN.verlust, { links: 0, multipart: true });
     expect(m.betreff).toBe("CENTRIC: Verlust des zweiten Faktors gemeldet");
     expect(m.text).toContain(fall.fall);
     for (const g of [F.T1, ZUGANG.T1, "otpauth"]) expect(m.text).not.toContain(g);
@@ -400,8 +420,8 @@ describe("Kontowiederherstellung (Verlustfall, nur lokal eingeschaltet)", () => 
     const e = await anmelden({ zugangscode: ZUGANG.T1, zweifaktorAktion: "verlust-einloesen", freigabe: b.freigabe });
     expect(e.status, e.roh).toBe(200);
     const m2 = await mailAn(AN.verlust, { nach: bisher });
-    gemeinsam(m2, AN.verlust, { links: 0 });
-    expect(m2.betreff).toBe("CENTRIC: Zweiter Faktor deines Zugangs wurde ersetzt");
+    gemeinsam(m2, AN.verlust, { links: 0, multipart: true });
+    expect(m2.betreff).toBe("CENTRIC: Zweiter Faktor Ihres Zugangs wurde ersetzt");
     for (const g of [e.geheimnis, b.freigabe, ZUGANG.T1, "otpauth"]) expect(m2.text).not.toContain(g);
   }, LIMIT);
 });
@@ -415,7 +435,7 @@ describe("Mailbestätigung und Benachrichtigung", () => {
     expect(r.status, r.roh).toBe(200);
     expect(r.roh).not.toMatch(/\d{3}-?\d{3}/);          // der Code steht nie in der Antwort
     const m = await mailAn(AN.mailbest, { nach: vorher });
-    gemeinsam(m, AN.mailbest, { links: 0, idempotent: true });
+    gemeinsam(m, AN.mailbest, { links: 0, idempotent: true, multipart: true });
     expect(m.betreff).toMatch(/E-Mail-Adresse bestätigen/);
     const code = (/Bestätigungscode: ([A-Z0-9-]+)/.exec(m.text) || [])[1];
     expect(code, m.text).toBeTruthy();

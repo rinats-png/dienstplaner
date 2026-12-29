@@ -598,7 +598,8 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
     expect([...kfCode.matchAll(/const an = ([^;]+);/g)].map((x) => x[1])).toEqual(["await bestaetigteAdresse(store, accountId)"]);
     expect(kfCode).toMatch(/k\.status !== "aktiv" \|\| !k\.emailVerifiziertAm/);
     /* Betreff und Text fest im Modul (keine Eingabe in einer Kopfzeile), ohne Link, Code oder Namen. */
-    expect([...kfCode.matchAll(/await mail\(([^)]*)\)/g)].map((x) => x[1])).toEqual(["an, n.titel, n.text"]);
+    expect([...kfCode.matchAll(/await mail\(([^)]*)\)/g)].map((x) => x[1]))
+      .toEqual(["an, n.titel, n.text, { html: n.html, inlineBilder: n.inlineBilder }"]);
     const { kontofaktorNachricht } = await import("../server/lib/kontofaktor-benachrichtigung.mjs");
     for (const art of ["code", "eingerichtet", "gewechselt"]) {
       const n = kontofaktorNachricht(/** @type {any} */ (art));
@@ -656,7 +657,8 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
     const kt = await readFile(path.join(WURZEL, "server/funktionen/kontakt.mjs"), "utf8");
     const ktCode = kt.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(ktCode).not.toMatch(/\bsendeMail\(/);                          // nur über den Parameter `senden`
-    expect([...ktCode.matchAll(/\bsenden\(\s*([^,]+),/g)].map((x) => x[1])).toEqual(["postfach"]);
+    expect([...ktCode.matchAll(/\bsenden\(\s*([^,]+),/g)].map((x) => x[1])).toEqual(["postfach", "p.daten.mail"]);
+    expect(ktCode).toMatch(/if\s*\(kontaktBestaetigungAn\(\)\s*&&\s*r\.trocken\s*!==\s*true\)/);
     expect([...ktCode.matchAll(/const postfach = ([^;]+);/g)].map((x) => x[1]))
       .toEqual(['String(process.env.CENTRIC_KONTAKT_POSTFACH || "").trim()']);
     expect(ktCode).not.toMatch(/\bpersonen\b|\bbestand\b|\bzugangscode\b|\btoken\b|\bgeheimnis\b|\bpfeffer\b/i);

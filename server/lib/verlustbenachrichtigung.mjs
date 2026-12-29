@@ -51,6 +51,7 @@ import { betriebsbindungPruefer } from "./betriebsbindung-pruefer.mjs";
 import { sendeMail } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
 import { imHintergrund } from "./passwortzuruecksetzen.mjs";
+import { sicherheitVerlustMail } from "./email-design/vorlagen-konto.mjs";
 
 /**
  * Die Kanäle des Trägers. Wirft, wenn die Push-Anmeldung oder die Betriebsbindung nicht prüfbar ist.
@@ -151,61 +152,17 @@ export async function vertragsKanal(store, t, adresse) {
 export const kanalNamen = (k) => [...(k.mail.length ? ["mail"] : []), ...(k.push ? ["push"] : [])];
 
 /**
- * Betreff/Titel und Text. Keine Wirkung, kein Link.
+ * Betreff/Titel, Text, HTML, Inline-Bilder und Push-Text. Keine Wirkung, kein Link.
  * @param {"eroeffnet"|"eingeloest"|"vertretungsfall"} ereignis @param {string} fall
  */
 export function verlustNachricht(ereignis, fall) {
-  if (ereignis === "vertretungsfall") {
-    return {
-      titel: "CENTRIC: Vertretungsfall in Ihrem Betrieb eröffnet",
-      text: [
-        `In Ihrem Betrieb wurde für einen Zugang der Leitung der Verlust des zweiten Faktors gemeldet (Fall ${fall}).`,
-        "Weil es weniger als zwei weitere Leitungen gibt, gibt eine hinterlegte Vertretung mit frei — frühestens",
-        "24 Stunden nach der Eröffnung. Sie erhalten diese Nachricht als Vertragsadresse des Betriebs.",
-        "",
-        "Ist Ihnen dieser Fall nicht bekannt? Wenden Sie sich an Ihre Organisationsleitung oder an den Betreiber,",
-        `damit der Fall ${fall} abgelehnt wird.`,
-        "",
-        "Diese Nachricht enthält bewusst keinen Link und keinen Code.",
-      ].join("\n"),
-      push: "In Ihrem Betrieb wurde ein Vertretungsfall eröffnet.",
-    };
-  }
-  if (ereignis === "eingeloest") {
-    return {
-      titel: "CENTRIC: Zweiter Faktor deines Zugangs wurde ersetzt",
-      text: [
-        `Für deinen Zugangscode wurde der Verlustfall ${fall} abgeschlossen: Der bisherige zweite Faktor`,
-        "(Authenticator-App) gilt nicht mehr, ein neuer wird gerade eingerichtet.",
-        "",
-        "Warst du das? Dann bestätige die Einrichtung mit dem ersten Code aus deiner neuen App.",
-        "",
-        "Warst du es nicht? Wende dich sofort an deine Organisationsleitung: Sie sperrt diesen",
-        "Zugangscode und gibt dir einen neuen. Bis dahin gilt dein Zugang als gefährdet.",
-        "",
-        "Diese Nachricht enthält bewusst keinen Link und keinen Code.",
-      ].join("\n"),
-      push: "Der zweite Faktor deines Zugangs wurde ersetzt. Warst du es nicht: sofort die Organisationsleitung informieren.",
-    };
-  }
-  return {
-    titel: "CENTRIC: Verlust des zweiten Faktors gemeldet",
-    text: [
-      `Für deinen Zugangscode wurde eben der Verlust des zweiten Faktors gemeldet (Fall ${fall}).`,
-      "Alle Sitzungen dieses Zugangs wurden beendet. Zwei Leitungen deines Betriebs müssen den Fall",
-      "nach einer Identitätsprüfung freigeben, bevor ein neuer Faktor eingerichtet werden kann.",
-      "",
-      "Warst du das? Dann ist nichts weiter zu tun — melde dich zur Identitätsprüfung bei deiner Leitung.",
-      "",
-      "Warst du es nicht?",
-      "1. Melde dich mit deinem Zugangscode und dem Code aus deiner App an — das zieht den Fall sofort zurück.",
-      `2. Informiere deine Organisationsleitung, damit sie den Fall ${fall} ablehnt und deinen`,
-      "   Zugangscode ersetzt — jemand kennt ihn.",
-      "",
-      "Diese Nachricht enthält bewusst keinen Link und keinen Code.",
-    ].join("\n"),
-    push: "Für deinen Zugang wurde der Verlust des zweiten Faktors gemeldet. Warst du es nicht: mit Code aus der App anmelden und die Organisationsleitung informieren.",
-  };
+  const pushText = ereignis === "vertretungsfall"
+    ? "In Ihrem Betrieb wurde ein Vertretungsfall eröffnet."
+    : ereignis === "eingeloest"
+      ? "Der zweite Faktor deines Zugangs wurde ersetzt. Warst du es nicht: sofort die Organisationsleitung informieren."
+      : "Für deinen Zugang wurde der Verlust des zweiten Faktors gemeldet. Warst du es nicht: mit Code aus der App anmelden und die Organisationsleitung informieren.";
+  const m = sicherheitVerlustMail({ ereignis, fall });
+  return { titel: m.betreff, betreff: m.betreff, text: m.text, html: m.html, inlineBilder: m.inlineBilder, push: pushText };
 }
 
 /**
@@ -224,6 +181,6 @@ export function verlustBenachrichtigen(kanaele, ereignis, fall, { mail = sendeMa
     if (echt(r) && typeof zugestellt === "function") await zugestellt([kanal]);
     return r;
   }));
-  for (const an of kanaele.mail) versand("mail", () => mail(an, n.titel, n.text));
+  for (const an of kanaele.mail) versand("mail", () => mail(an, n.titel, n.text, { html: n.html, inlineBilder: n.inlineBilder }));
   if (kanaele.push) versand("push", () => push(kanaele.push, n.titel, n.push, null, { dringend: true }));
 }

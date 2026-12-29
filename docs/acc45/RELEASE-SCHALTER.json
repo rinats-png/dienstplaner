@@ -27,6 +27,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/funktionen/kontakt.mjs (E-10; persönliche Betreiberprüfung/-freigabe der Datenschutzerklärung offen, 0 externe Kanzleien, docs/acc45/E10-KONTAKTFORMULAR.md)"
     },
+    "CENTRIC_KONTAKT_BESTAETIGUNG_AN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/funktionen/kontakt.mjs (optionale externe Eingangsbestätigung ohne Freitext-Echo, nur bei exakt true, nach echter interner Zustellung und HMAC-Deduplizierung)"
+    },
     "CENTRIC_KONTAKT_POSTFACH": {
       "klasse": "konfiguration",
       "quelle": "server/funktionen/kontakt.mjs (Empfangspostfach des Kontaktformulars; ohne gültigen Wert landet die Anfrage in der internen Ablage des Betreibers, B2)"

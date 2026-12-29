@@ -15,10 +15,7 @@
 import { accountLesenPerId } from "./accounts.mjs";
 import { sendeMail } from "./post.mjs";
 import { imHintergrund } from "./passwortzuruecksetzen.mjs";
-
-const SCHLUSS = ["", "Warst du es nicht? Ändere sofort dein Passwort und informiere deine Organisationsleitung",
-  "(bzw. den Betreiber, wenn du selbst die Leitung bist).", "",
-  "Diese Nachricht enthält bewusst keinen Link und keinen Code."];
+import { sicherheit2faMail } from "./email-design/vorlagen-konto.mjs";
 
 /** Versandweg; nur Prüfungen ersetzen ihn (kontofaktorMailWeg). @type {Function} */
 let mailWeg = sendeMail;
@@ -27,15 +24,8 @@ export function kontofaktorMailWeg(f) { mailWeg = typeof f === "function" ? f : 
 
 /** @param {"code"|"eingerichtet"|"gewechselt"} ereignis */
 export function kontofaktorNachricht(ereignis) {
-  if (ereignis === "code") return { titel: "CENTRIC: Code zur Einrichtung des zweiten Faktors ausgestellt",
-    text: ["Für dein Konto wurde eben ein Code zur Einrichtung des zweiten Faktors (Authenticator-App) ausgestellt.",
-      "Er gilt 72 Stunden und nur zusammen mit deiner Adresse und deinem Passwort.", ...SCHLUSS].join("\n") };
-  if (ereignis === "gewechselt") return { titel: "CENTRIC: Gerät für den zweiten Faktor gewechselt",
-    text: ["Für dein Konto wurde eben das Gerät des zweiten Faktors gewechselt. Das bisherige Gerät und die",
-      "bisherigen Wiederherstellungscodes gelten nicht mehr; alle Sitzungen wurden beendet.", ...SCHLUSS].join("\n") };
-  return { titel: "CENTRIC: Zweiter Faktor eingerichtet",
-    text: ["Für dein Konto wurde eben der zweite Faktor (Authenticator-App) eingerichtet. Ab jetzt gehört zu jeder",
-      "Anmeldung der Code aus der App; alle Sitzungen wurden beendet.", ...SCHLUSS].join("\n") };
+  const m = sicherheit2faMail({ ereignis });
+  return { titel: m.betreff, betreff: m.betreff, text: m.text, html: m.html, inlineBilder: m.inlineBilder };
 }
 
 /**
@@ -60,6 +50,6 @@ export function kontofaktorBenachrichtigen(store, accountId, ereignis, { mail = 
     const an = await bestaetigteAdresse(store, accountId);
     if (!an) return;
     const n = kontofaktorNachricht(ereignis);
-    await mail(an, n.titel, n.text);
+    await mail(an, n.titel, n.text, { html: n.html, inlineBilder: n.inlineBilder });
   })());
 }

@@ -38,7 +38,7 @@ beforeAll(async () => {
   ({ getStore } = await import("../server/lib/ablage.mjs"));
   K = await import("../server/lib/kontakt.mjs");
   const F = await import("../server/funktionen/kontakt.mjs");
-  handler = F.kontaktHandler({ senden: async (an, betreff, text) => { gesendet.push({ an, betreff, text }); return versandErgebnis; } });
+  handler = F.kontaktHandler({ senden: async (an, betreff, text, opt) => { gesendet.push({ an, betreff, text, opt }); return versandErgebnis; } });
 });
 
 afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
@@ -297,7 +297,8 @@ describe("E-10 Kontakt: Prüfung der Eingaben", () => {
     expect(gesendet[1].text).toContain("Telefon: +49 170 0000000");
     expect(gesendet[1].text).toContain("Standorte: 3");
     expect(gesendet[1].text).toContain("Terminwunsch: Dienstags vormittags");
-    expect(gesendet[0].text).toContain("Antwort an: rina@example.org");
+    expect(gesendet[0].text).toContain("Antwortadresse: rina@example.org");
+    expect(gesendet[0].opt?.replyTo).toBe("rina@example.org");
   });
 
   it("§9 Pflichtfelder: Name, E-Mail und Anliegen genügen für beide Arten; alles Weitere ist freiwillig", async () => {

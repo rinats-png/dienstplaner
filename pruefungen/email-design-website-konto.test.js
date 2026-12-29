@@ -1,12 +1,6 @@
 /* ==========================================================================
    Crystal E-Mail-Design: Website & Konto (Unit-Tests)
 
-   HINWEIS ZUR PARALLELENTWICKLUNG:
-   Bis `server/lib/email-design/{konfig,layout}.mjs` im Hauptzweig liegen,
-   ersetzt der lokal begrenzte Vitest-Mock unten exakt den vereinbarten
-   Layout-Vertrag (kein Fake-Produktionscode im Repo). Nach dem Merge der
-   Basismodule wird der Mock-Block durch die echten Module ersetzt und
-   derselbe Testlauf nochmals gegen das reale Layout geprüft.
 
    Prüft u. a.:
      - Alle 7 Website-Vorlagen & alle 9 Konto-Vorlagen (Registry + ID-Prüfung)
@@ -29,125 +23,17 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 const erfassteLayoutAufrufe = [];
 let layoutSollWerfen = false;
 
-/* TEMPORÄRER BASISMODUL-MOCK (bis server/lib/email-design/{konfig,layout}.mjs gemergt sind). */
-vi.mock("../server/lib/email-design/konfig.mjs", () => ({
-  emailKonfig: () => ({
-    marke: "CENTRIC",
-    produktName: "CENTRIC",
-    kontaktMail: "info@centric-dienstplanung.de",
-    websiteUrl: "https://centric-dienstplanung.de",
-    appUrl: "https://app.centric-dienstplanung.de",
-    datenschutzUrl: "https://centric-dienstplanung.de/datenschutz",
-    impressumUrl: "https://centric-dienstplanung.de/impressum",
-    kontaktUrl: "https://centric-dienstplanung.de/kontakt",
-    betreiberAngabe: "",
-    pflichtAngaben: "",
-  }),
-}));
-
-vi.mock("../server/lib/email-design/layout.mjs", () => {
-  const escapeHtml = (s) => String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
-  const sichereUrl = (u) => {
-    const roh = String(u ?? "").trim();
-    if (!roh || /[\r\n\0]/.test(roh)) return "";
-    try {
-      const parsed = new URL(roh);
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
-      if (parsed.username || parsed.password) return "";
-      return parsed.toString();
-    } catch {
-      return "";
-    }
+/* Durchreich-Spy auf das reale layout.mjs, damit sowohl Parameter als auch echtes Crystal-1.5-Rendering geprüft werden. */
+vi.mock("../server/lib/email-design/layout.mjs", async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    baueEmailLayout: (params) => {
+      erfassteLayoutAufrufe.push(params);
+      if (layoutSollWerfen) throw new Error("Layout-Render-Fehler (Test)");
+      return real.baueEmailLayout(params);
+    },
   };
-
-  const anredeZeile = ({ stil = "sie", name = "", anrede = "" } = {}) => {
-    const n = String(name ?? "").trim();
-    const a = String(anrede ?? "").trim();
-    if (stil === "du") return n ? `Hallo ${n},` : "Hallo,";
-    if (a && n) return `Guten Tag ${a} ${n},`;
-    if (n) return `Guten Tag ${n},`;
-    return "Guten Tag,";
-  };
-
-  const baueEmailLayout = (params) => {
-    erfassteLayoutAufrufe.push(params);
-    if (layoutSollWerfen) throw new Error("Layout-Render-Fehler (Test)");
-    const {
-      vorlageId,
-      typ,
-      preheader = "",
-      anlass = "",
-      anrede = "",
-      ueberschrift = "",
-      absaetze = [],
-      infoFelder = [],
-      aktion = null,
-      hinweis = "",
-      interneLoeschNotiz = "",
-      gruss = "",
-      konfig = {},
-    } = params;
-
-    const aktionUrl = aktion && aktion.url ? sichereUrl(aktion.url) : "";
-    const felderHtml = infoFelder
-      .map((f) => `<tr><td>${escapeHtml(f.label)}</td><td>${escapeHtml(f.wert)}</td></tr>`)
-      .join("");
-    const absaetzeHtml = absaetze
-      .map((p) => `<p style="font-size:16px;color:#302721;">${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
-      .join("");
-    const aktionHtml = aktionUrl
-      ? `<a href="${escapeHtml(aktionUrl)}" style="display:inline-block;min-height:44px;background:#8F412B;color:#FFFBF5;">${escapeHtml(aktion.label)}</a>`
-      : "";
-    const loeschHtml = interneLoeschNotiz
-      ? `<div data-interne-loesch-notiz="1">${escapeHtml(interneLoeschNotiz)}</div>`
-      : "";
-
-    const html = [
-      "<!doctype html>",
-      '<html lang="de"><body style="background:#F0ECE5;color:#302721;">',
-      `<span style="display:none;">${escapeHtml(preheader)}</span>`,
-      `<table role="presentation" data-vorlage-id="${escapeHtml(vorlageId)}" data-typ="${escapeHtml(typ)}" style="max-width:600px;background:#FFFBF5;">`,
-      `<tr><td><img src="cid:centric-logo@centric-dienstplanung.de" alt="${escapeHtml(konfig.marke || "CENTRIC")}"></td></tr>`,
-      `<tr><td>${escapeHtml(anlass)}<h1>${escapeHtml(ueberschrift)}</h1><p>${escapeHtml(anrede)}</p>${absaetzeHtml}<table>${felderHtml}</table>${aktionHtml}${hinweis ? `<p>${escapeHtml(hinweis)}</p>` : ""}${loeschHtml}<p>${escapeHtml(gruss).replace(/\n/g, "<br>")}</p></td></tr>`,
-      `<tr style="background:#321C16;"><td><a href="${escapeHtml(sichereUrl(konfig.datenschutzUrl))}" style="color:#FFCDAB;">Datenschutz</a></td></tr>`,
-      "</table></body></html>",
-    ].join("");
-
-    const textZeilen = [
-      ueberschrift,
-      "",
-      anrede,
-      "",
-      ...absaetze.flatMap((p) => [p, ""]),
-      ...infoFelder.map((f) => `${f.label}: ${f.wert}`),
-      ...(infoFelder.length ? [""] : []),
-      ...(aktionUrl ? [`${aktion.label}: ${aktionUrl}`, ""] : []),
-      ...(hinweis ? [hinweis, ""] : []),
-      ...(interneLoeschNotiz ? [interneLoeschNotiz, ""] : []),
-      gruss,
-    ];
-    return {
-      html,
-      text: textZeilen.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
-      inlineBilder: [{ cid: "centric-logo@centric-dienstplanung.de", filename: "logo.png" }],
-    };
-  };
-
-  const sicherRendern = (fn, fallbackText) => {
-    try {
-      return fn();
-    } catch {
-      return { html: null, text: fallbackText, inlineBilder: [] };
-    }
-  };
-
-  return { escapeHtml, sichereUrl, anredeZeile, baueEmailLayout, sicherRendern };
 });
 
 import * as W from "../server/lib/email-design/vorlagen-website.mjs";
