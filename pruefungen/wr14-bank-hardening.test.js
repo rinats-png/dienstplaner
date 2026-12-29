@@ -3,7 +3,7 @@
 
    Prüft gezielt Edge-Cases in `server/lib/bank/*`:
    - `iso20022-leser.mjs`: AC13/BE04-Parität, `<Rsn><Prtry>`, XXE/Namespace
-   - `csv-kontoauszug-leser.mjs`: negative Gebührenerstattungen (CRDT),
+   - `csv-kontoauszug-leser.mjs`: negative Gebührenbeträge (DBIT-Vorzeichenkonvention),
      Währungskonflikt in Gebührenspalte, Kleinschreibung bei R-Codes im Text,
      CWE-1236 & striktes UTF-8
    - `bank-abgleich.mjs`: Safe-Integer-Überlaufschutz bei Gutschriften,
@@ -295,6 +295,78 @@ describe("W-R14 Deep Hardening: Abgleich, Sammler, Überlauf & Konfig-Sperren", 
     expect(bz.klaerungsfaelle.filter((k) => k.grund === "gebuehren_zuordnung_unklar" && k.gebuehrenCent === 700)).toHaveLength(1);
     const status = await abgleichStatusLesen({ store, mandantId: "m-1" });
     expect(status.rechnungen.find((r) => r.id === "r-1").status).toBe("bezahlt");
+  });
+
+  it("setzt alleVerarbeitet: false bei CRDT-Fehler im camt.054-Sammler und isoliert hatRtrInf je TxDtls", async () => {
+    const store = memStore();
+    const rechnungen = [
+      { id: "r-ok", mandantId: "m-1", rechnungsNummer: "RE-2026-201", endToEndId: "E2E-201", betragCent: 5000, status: "offen", waehrung: "EUR" },
+      {
+        id: "r-ovf",
+        mandantId: "m-1",
+        rechnungsNummer: "RE-2026-202",
+        endToEndId: "E2E-202",
+        betragCent: Number.MAX_SAFE_INTEGER,
+        bezahltCent: Number.MAX_SAFE_INTEGER - 10,
+        status: "teilbezahlt",
+        waehrung: "EUR",
+      },
+      { id: "r-rl", mandantId: "m-1", rechnungsNummer: "RE-2026-203", endToEndId: "E2E-203", betragCent: 8000, status: "bezahlt", bezahltCent: 8000, waehrung: "EUR" },
+      { id: "r-reg", mandantId: "m-1", rechnungsNummer: "RE-2026-204", endToEndId: "E2E-204", betragCent: 7000, status: "offen", waehrung: "EUR" },
+    ];
+
+    const xml053 = camt053Wrap(`
+      <Ntry>
+        <AcctSvcrRef>REF-OVF-B1</AcctSvcrRef>
+        <Amt Ccy="EUR">100.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-29</Dt></BookgDt>
+        <NtryDtls><Btch><NbOfTxs>2</NbOfTxs><PmtInfId>PMT-OVF</PmtInfId></Btch></NtryDtls>
+      </Ntry>`, { msgId: "MSG-BANK-OVF-053" });
+    await bankImportVerarbeiten({ store, xml: xml053, rechnungen, jetzt: ZEIT, mandantId: "m-1" });
+
+    const xml054 = camt054Wrap(`
+      <Ntry>
+        <AcctSvcrRef>REF-OVF-B1</AcctSvcrRef>
+        <Amt Ccy="EUR">100.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-29</Dt></BookgDt>
+        <NtryDtls>
+          <Btch><NbOfTxs>2</NbOfTxs><PmtInfId>PMT-OVF</PmtInfId></Btch>
+          <TxDtls><Refs><EndToEndId>E2E-201</EndToEndId></Refs><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd></TxDtls>
+          <TxDtls><Refs><EndToEndId>E2E-202</EndToEndId></Refs><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd></TxDtls>
+        </NtryDtls>
+      </Ntry>
+      <Ntry>
+        <AcctSvcrRef>REF-MIX-DBIT</AcctSvcrRef>
+        <Amt Ccy="EUR">150.00</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-12-29</Dt></BookgDt>
+        <NtryDtls>
+          <Btch><NbOfTxs>2</NbOfTxs><PmtInfId>PMT-MIX</PmtInfId></Btch>
+          <TxDtls><Refs><EndToEndId>E2E-203</EndToEndId></Refs><Amt Ccy="EUR">80.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RtrInf><Rsn><Prtry>X998</Prtry></Rsn></RtrInf></TxDtls>
+          <TxDtls><Refs><EndToEndId>E2E-204</EndToEndId></Refs><Amt Ccy="EUR">70.00</Amt><CdtDbtInd>DBIT</CdtDbtInd></TxDtls>
+        </NtryDtls>
+      </Ntry>`, { msgId: "MSG-BANK-MIX-054" });
+
+    const parsedMix = iso20022XmlParsen(xml054);
+    const mixEntry = parsedMix.eintraege[1];
+    expect(mixEntry.istRuecklast).toBe(false);
+    expect(mixEntry.txDetails[0].hatRtrInf).toBe(true);
+    expect(mixEntry.txDetails[1].hatRtrInf).toBe(false);
+
+    await bankImportVerarbeiten({ store, xml: xml054, jetzt: ZEIT, mandantId: "m-1" });
+    const bz = await store.get(BANK_ABGLEICH_SPEICHER_KEY);
+    const sammlerAudit = bz.audit.find((a) => a.aktion === "sammler_durch_camt054_aufgeloest");
+    expect(sammlerAudit).toMatchObject({ alleVerarbeitet: false });
+    expect(bz.rechnungen.find((r) => r.id === "r-ok").status).toBe("bezahlt");
+    expect(bz.rechnungen.find((r) => r.id === "r-ovf").bezahltCent).toBe(Number.MAX_SAFE_INTEGER - 10);
+    expect(bz.rechnungen.find((r) => r.id === "r-rl").status).toBe("ruecklastschrift");
+    expect(bz.rechnungen.find((r) => r.id === "r-reg").status).toBe("offen");
+    expect(bz.rechnungen.find((r) => r.id === "r-reg").ruecklastschriften).toHaveLength(0);
   });
 
   it("erhält einheitliche EBICS/FinTS-Konfigurationsprüfung, GRENKE unbestaetigt: true und geschlossene Sperren", () => {

@@ -400,6 +400,9 @@ function ruecklastAnwenden(zustand, r, {
   if (!txCcy || !rechnungCcy || txCcy !== rechnungCcy) {
     return { ok: false, grund: "waehrung_konflikt" };
   }
+  if (!Number.isSafeInteger(betragCent) || betragCent < 0) {
+    return { ok: false, grund: "betrag_ungueltig" };
+  }
   const vorStatus = r.status;
   const normCode = rCodeNormalisieren(rsnCd);
   const mandatPruefenEmpfohlen = MANDAT_PRUEFEN_CODES.has(normCode.rCode);
@@ -770,7 +773,8 @@ function postenVerarbeiten(zustand, posten, meta) {
       continue;
     }
 
-    const istRuecklast = ntry.istRuecklast || (tx.cdtDbtInd === "DBIT" && Boolean(tx.rsnCd));
+    const istRuecklast = ntry.istRuecklast
+      || (tx.cdtDbtInd === "DBIT" && (Boolean(tx.rsnCd) || Boolean(tx.hatRtrInf)));
     if (istRuecklast) {
       const normCode = rCodeNormalisieren(tx.rsnCd);
       const treffer = rechnungSuchen(zustand, tx, { mandantId, nurOffene: false });
@@ -880,6 +884,7 @@ function postenVerarbeiten(zustand, posten, meta) {
           }, zeit);
           zusammenfassung.klaerungen += 1;
           neueKlaerungen.push(kl.id);
+          alleVerarbeitet = false;
         } else {
           zusammenfassung[erg.nachStatus] += 1;
         }

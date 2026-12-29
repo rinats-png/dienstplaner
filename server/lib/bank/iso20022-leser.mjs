@@ -626,6 +626,7 @@ function camtTxDetailParsen(tx, fallbackWaehrung, fallbackCdtDbt, fallbackAcctSv
     ustrd,
     rsnCd,
     addtlInf,
+    hatRtrInf: kind(tx, "RtrInf") !== null,
     contraIban,
     contraName,
     gebuehrenCent: chrgs.gebuehrenCent,
@@ -674,7 +675,7 @@ function camtParsen(nachricht, typ) {
       let btchNbOfTxs = null;
       let btchMsgId = null;
       let btchPmtInfId = null;
-      let hatRtrInf = kind(ntry, "RtrInf") !== null;
+      const ntryHatRtrInf = kind(ntry, "RtrInf") !== null;
       const txDetails = [];
       for (const nd of kinder(ntry, "NtryDtls")) {
         const btch = kind(nd, "Btch");
@@ -693,7 +694,6 @@ function camtParsen(nachricht, typ) {
           if (!btchPmtInfId) btchPmtInfId = textVon(btch, ["PmtInfId"]);
         }
         for (const tx of kinder(nd, "TxDtls")) {
-          if (kind(tx, "RtrInf") !== null) hatRtrInf = true;
           txDetails.push(camtTxDetailParsen(tx, waehrung || kontoWaehrung, cdtDbtInd, acctSvcrRef));
         }
       }
@@ -754,8 +754,8 @@ function camtParsen(nachricht, typ) {
       }
       const istRuecklast = cdtDbtInd === "DBIT" && (
         rvslInd
-        || (rsnCd !== null && (RUECKLAST_VERMERK_MUSTER.test(rsnCd) || hatRtrInf))
-        || (hatRtrInf && txDetails.some((t) => Boolean(t.rsnCd)))
+        || (ntryRsnCd !== null && (RUECKLAST_VERMERK_MUSTER.test(ntryRsnCd) || ntryHatRtrInf))
+        || (allein !== null && allein.rsnCd !== null && (RUECKLAST_VERMERK_MUSTER.test(allein.rsnCd) || allein.hatRtrInf || ntryHatRtrInf))
         || (bkTxCd !== null && (bkTxCd.family === "RRCT" || bkTxCd.subFamily === "RTRN" || bkTxCd.subFamily === "UPDD"))
       );
 
