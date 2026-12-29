@@ -310,7 +310,9 @@ export function AltplanVergleich({
   const sichereBereiche = useMemo(() => (Array.isArray(bereiche) ? bereiche : []), [bereiche]);
   const sichereUebersprungen = useMemo(() => (Array.isArray(uebersprungen) ? uebersprungen : []), [uebersprungen]);
   const sichereOptionen = Array.isArray(korrekturOptionen) ? korrekturOptionen : [];
-  const aktiveVormerkungen = sammelZuordnung && typeof sammelZuordnung === "object" ? Object.entries(sammelZuordnung) : [];
+  const aktiveVormerkungen = sammelZuordnung && typeof sammelZuordnung === "object" && !Array.isArray(sammelZuordnung)
+    ? Object.entries(sammelZuordnung)
+    : [];
 
   const gefiltert = useMemo(
     () => sichereEintraege.filter((e) => passtBereich(e, aktiverBereich)),
@@ -375,6 +377,9 @@ export function AltplanVergleich({
   };
   const entwurfAktiv = typeof onUebernahmeEntwurf === "function";
   const optimierungAktiv = typeof onOptimierungBerechnen === "function";
+  const effektiveFolgeAktion = (folgeAktion === "entwurf" && !entwurfAktiv) || (folgeAktion === "optimierung" && !optimierungAktiv)
+    ? "analysieren"
+    : folgeAktion;
   const zeigeAktionswahl = aktionswahlAnzeigen || entwurfAktiv || optimierungAktiv || typeof onAnalysieren === "function";
 
   const zurQuelle = (eintrag) => {
@@ -389,28 +394,23 @@ export function AltplanVergleich({
   };
 
   const aktionAusfuehren = () => {
-    if (folgeAktion === "analysieren") {
+    const sichereZuordnung = sammelZuordnung && typeof sammelZuordnung === "object" && !Array.isArray(sammelZuordnung)
+      ? sammelZuordnung
+      : {};
+    if (effektiveFolgeAktion === "analysieren") {
       if (typeof onAnalysieren === "function") {
-        onAnalysieren({ bereich: aktiverBereich, sammelZuordnung: sammelZuordnung || {} });
+        onAnalysieren({ bereich: aktiverBereich, sammelZuordnung: sichereZuordnung });
       }
       setAktionHinweis("Analyse-Vorschau aktiv — am gespeicherten Plan wurde nichts geändert.");
       return;
     }
-    if (folgeAktion === "entwurf") {
-      if (!entwurfAktiv) {
-        setAktionHinweis("In Entwurf übernehmen ist hier noch nicht freigeschaltet.");
-        return;
-      }
-      onUebernahmeEntwurf({ bereich: aktiverBereich, sammelZuordnung: sammelZuordnung || {} });
+    if (effektiveFolgeAktion === "entwurf") {
+      onUebernahmeEntwurf({ bereich: aktiverBereich, sammelZuordnung: sichereZuordnung });
       setAktionHinweis("Entwurfsübernahme wurde ausdrücklich angefordert.");
       return;
     }
-    if (folgeAktion === "optimierung") {
-      if (!optimierungAktiv) {
-        setAktionHinweis("Separate Optimierung ist hier noch nicht freigeschaltet.");
-        return;
-      }
-      onOptimierungBerechnen({ bereich: aktiverBereich, sammelZuordnung: sammelZuordnung || {} });
+    if (effektiveFolgeAktion === "optimierung") {
+      onOptimierungBerechnen({ bereich: aktiverBereich, sammelZuordnung: sichereZuordnung });
       setAktionHinweis("Separate Optimierungsberechnung wurde ausdrücklich angefordert.");
     }
   };
@@ -427,6 +427,7 @@ export function AltplanVergleich({
       onSammelkorrektur({
         schluessel: sammelVorschau.schluessel,
         zielId: sammelVorschau.zielId,
+        bereich: aktiverBereich,
         eintraegeIds: sammelVorschau.eintraegeIds,
         betroffene: sammelVorschau.betroffene,
       });
@@ -672,31 +673,43 @@ export function AltplanVergleich({
               <span>{sammelBestaetigt}</span>
             </p>
           )}
+        </Card>
+      )}
 
-          {aktiveVormerkungen.length > 0 && (
-            <div data-altplan-sammel-vormerkungen>
-              <div className="rubrik">Vorgemerkte Sammelkorrekturen</div>
-              {aktiveVormerkungen.map(([schluessel, ziel]) => (
-                <div key={schluessel} className="apv-vorgemerkt-zeile">
-                  <span className="apv-erkannt-zelle">{`${gruppenLabelZu(schluessel)}: ${optionLabel(ziel)}`}</span>
-                  {typeof onSammelZuruecksetzen === "function" && (
-                    <Btn
-                      kind="quiet"
-                      size="sm"
-                      className="apv-sprung"
-                      aria-label={`Sammelkorrektur zurücksetzen: ${gruppenLabelZu(schluessel)}`}
-                      onClick={() => {
-                        onSammelZuruecksetzen(schluessel);
-                        setSammelBestaetigt(`Vormerkung zurückgesetzt: ${gruppenLabelZu(schluessel)}`);
-                      }}
-                    >
-                      <span>Zurücksetzen</span>
-                    </Btn>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+      {aktiveVormerkungen.length > 0 && (
+        <Card className="apv-sammel" role="region" aria-label="Vorgemerkte Sammelkorrekturen" data-altplan-sammel-vormerkungen>
+          <div className="rubrik">Vorgemerkte Sammelkorrekturen</div>
+          {aktiveVormerkungen.map(([schluessel, wert]) => {
+            const zielId = typeof wert === "string"
+              ? wert
+              : (wert && typeof wert === "object" && typeof wert.zielId === "string" ? wert.zielId : "");
+            const anzahl = wert && typeof wert === "object" && Array.isArray(wert.eintraegeIds) && wert.eintraegeIds.length > 0
+              ? ` (${wert.eintraegeIds.length} ${wert.eintraegeIds.length === 1 ? "Eintrag" : "Einträge"})`
+              : "";
+            const bereichText = wert && typeof wert === "object" && typeof wert.bereich === "string" && wert.bereich && wert.bereich !== "ALLE"
+              ? ` [${wert.bereich}]`
+              : "";
+            if (!zielId) return null;
+            return (
+              <div key={schluessel} className="apv-vorgemerkt-zeile">
+                <span className="apv-erkannt-zelle">{`${gruppenLabelZu(schluessel)}${bereichText}: ${optionLabel(zielId)}${anzahl}`}</span>
+                {typeof onSammelZuruecksetzen === "function" && (
+                  <Btn
+                    kind="quiet"
+                    size="sm"
+                    className="apv-sprung"
+                    aria-label={`Sammelkorrektur zurücksetzen: ${gruppenLabelZu(schluessel)}`}
+                    onClick={() => {
+                      onSammelZuruecksetzen(schluessel);
+                      setSammelBestaetigt(`Vormerkung zurückgesetzt: ${gruppenLabelZu(schluessel)}`);
+                    }}
+                  >
+                    <span>Zurücksetzen</span>
+                  </Btn>
+                )}
+              </div>
+            );
+          })}
         </Card>
       )}
 
@@ -711,7 +724,7 @@ export function AltplanVergleich({
           <div className="apv-modus-liste" role="radiogroup" aria-labelledby={aktionsGruppeId}>
             {FOLGE_AKTIONEN.map((opt) => {
               const gesperrt = (opt.id === "entwurf" && !entwurfAktiv) || (opt.id === "optimierung" && !optimierungAktiv);
-              const aktiv = folgeAktion === opt.id;
+              const aktiv = effektiveFolgeAktion === opt.id;
               return (
                 <label
                   key={opt.id}
@@ -739,14 +752,13 @@ export function AltplanVergleich({
           </div>
           <div className="apv-aktion-zeile">
             <Btn
-              kind={folgeAktion === "analysieren" ? "plain" : "primary"}
-              disabled={(folgeAktion === "entwurf" && !entwurfAktiv) || (folgeAktion === "optimierung" && !optimierungAktiv)}
+              kind={effektiveFolgeAktion === "analysieren" ? "plain" : "primary"}
               onClick={aktionAusfuehren}
             >
               <span>
-                {folgeAktion === "entwurf"
+                {effektiveFolgeAktion === "entwurf"
                   ? "Auswahl in Entwurf übernehmen"
-                  : folgeAktion === "optimierung"
+                  : effektiveFolgeAktion === "optimierung"
                     ? "Optimierung separat berechnen"
                     : "Bei Analyse-Vorschau bleiben"}
               </span>

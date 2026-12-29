@@ -119,8 +119,6 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
       (u.zeilen || []).map((nr) => [nr, u.index]),
     ),
   );
-  const kuerzelMehrSet = new Set((v.nichtZugeordnet && v.nichtZugeordnet.kuerzelMehrdeutig) || []);
-  const zeitAbwSet = new Set((v.nichtZugeordnet && v.nichtZugeordnet.zeitAbweichung) || []);
   const gekappt = v.konflikte.length >= 200 || (antwort.uebersprungen || []).length >= 200
     || Object.values(v.nichtZugeordnet).some((l) => l.length >= 200);
   const quelleVon = (z) => ({
@@ -131,26 +129,25 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
     ...(Number.isInteger(z.spalte) && z.spalte > 0 ? { spalte: z.spalte } : {}),
   });
   const machEintrag = (z, gruppe, statusText, { istAbwesenheit = false, istUebersprungen = false } = {}) => {
+    const entryId = `${gruppe}-${z.nr}`;
     const quelle = quelleVon(z);
     const maskiert = altplanMaskierterAusschnitt(tabelle, quelle, { istAbwesenheit, istUebersprungen });
     const unbekanntIdx = unbekanntMap.get(z.nr);
-    // Sammelauflösung bewusst nur für sachlich gleichartige Code-/Zeit-Unklarheiten,
-    // niemals pauschal über verschiedene Personen (ohnePerson / personMehrdeutig)!
-    let sammelSchluessel;
-    let sammelLabel;
-    if (!istAbwesenheit && !istUebersprungen) {
-      if (unbekanntIdx !== undefined) {
-        sammelSchluessel = `kuerzel-unbekannt-${unbekanntIdx}`;
-        sammelLabel = `unbekanntes Schichtkürzel Nr. ${unbekanntIdx}`;
-      } else if (kuerzelMehrSet.has(z.nr)) {
-        sammelSchluessel = "kuerzel-mehrdeutig";
-        sammelLabel = "Schichtkürzel nicht eindeutig";
-      } else if (zeitAbwSet.has(z.nr)) {
-        sammelSchluessel = "zeitabweichung";
-        sammelLabel = "Uhrzeiten weichen von der Dienstart ab";
-      }
-    }
-    const vormerkung = sammelSchluessel && sammelZuordnung && sammelZuordnung[sammelSchluessel];
+    // Sammelauflösung ausschließlich bei eindeutigem serverseitigem Gruppen-Index (`kuerzelUnbekannt[].index`).
+    // Unterschiedliche mehrdeutige Kürzel oder Uhrzeitabweichungen werden niemals pauschal zusammengefasst.
+    const sammelSchluessel = !istAbwesenheit && !istUebersprungen && unbekanntIdx !== undefined
+      ? `kuerzel-unbekannt-${unbekanntIdx}`
+      : undefined;
+    const sammelLabel = sammelSchluessel ? `unbekanntes Schichtkürzel Nr. ${unbekanntIdx}` : undefined;
+    const rohVormerkung = sammelSchluessel && sammelZuordnung && typeof sammelZuordnung === "object" && !Array.isArray(sammelZuordnung)
+      ? sammelZuordnung[sammelSchluessel]
+      : null;
+    const vormerkungZiel = typeof rohVormerkung === "string"
+      ? rohVormerkung
+      : (rohVormerkung && typeof rohVormerkung === "object" && typeof rohVormerkung.zielId === "string"
+        && (!Array.isArray(rohVormerkung.eintraegeIds) || rohVormerkung.eintraegeIds.includes(entryId))
+        ? rohVormerkung.zielId
+        : null);
     const erkannterBasis = istAbwesenheit
       ? "Abwesenheit (Art nicht übernommen)"
       : z.diff
@@ -158,12 +155,12 @@ function baueVergleichDaten(antwort, tabelle, mandant, g, name, sammelZuordnung,
           ? `Altplan: ${name.dienst(z.diff.vorschlag)}`
           : `Heute: ${name.dienst(z.diff.heute)} / Altplan: ${name.dienst(z.diff.vorschlag)}`)
         : "nicht erkannt";
-    const erkannterWert = vormerkung
-      ? `${erkannterBasis} (Vormerkung: ${korrekturLabelVon(vormerkung, optionen)})`
+    const erkannterWert = vormerkungZiel
+      ? `${erkannterBasis} (Vormerkung: ${korrekturLabelVon(vormerkungZiel, optionen)})`
       : erkannterBasis;
     const grund = [z.diff ? STAND[z.diff.status] : null, ...(z.gruende || [])].filter(Boolean).join("; ") || "–";
     return {
-      id: `${gruppe}-${z.nr}`,
+      id: entryId,
       zeile: z.zeile,
       spalte: z.spalte || null,
       bereichId: quelle.blatt || quelle.bereich || (quelle.seite ? `seite-${quelle.seite}` : "tabelle"),
@@ -399,9 +396,17 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
     setSprungHinweis(`Quelle im Eingabetext ausgewählt: Zeile ${eintrag.zeile}`);
   };
 
-  const aufSammelkorrektur = ({ schluessel, zielId }) => {
+  const aufSammelkorrektur = ({ schluessel, zielId, eintraegeIds, bereich }) => {
     if (!schluessel || !zielId) return;
-    setSammelZuordnung((alt) => ({ ...alt, [schluessel]: String(zielId) }));
+    const ids = Array.isArray(eintraegeIds) ? eintraegeIds.map((x) => String(x)).filter(Boolean) : [];
+    setSammelZuordnung((alt) => ({
+      ...alt,
+      [schluessel]: {
+        zielId: String(zielId),
+        eintraegeIds: ids,
+        ...(typeof bereich === "string" && bereich ? { bereich } : {}),
+      },
+    }));
   };
 
   const aufSammelZuruecksetzen = (schluessel) => {

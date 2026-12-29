@@ -425,7 +425,7 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(src).toContain('ohne erkannte Legenden-Prüfsumme');
   });
 
-  it("W9-E7: explizite Folgeaktionswahl (analysieren aktiv, Entwurf/Optimierung fail-closed), Bereichsstatistik & Vormerkung zurücksetzen", () => {
+  it("ALT-07: explizite Folgeaktionswahl (analysieren aktiv, Entwurf/Optimierung fail-closed), Bereichsstatistik & Vormerkungen auch ohne offene Sammelgruppen", () => {
     auswertungSchalterSetzen({ altplanVorschau: true });
     const html = renderToStaticMarkup(h(AltplanVergleich, {
       eintraege: [
@@ -433,24 +433,16 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
           id: "u1", zeile: 2, spalte: 3, bereichId: "blatt-1", gruppe: "unklar",
           personText: "Beispiel, A.", datumText: "01.11.2026", quelle: { blatt: "Blatt 1", zeile: 2, spalte: 3 },
           originalText: "Blatt 1, Zeile 2, Spalte 3 · Wert geschwärzt", erkannterWert: "nicht erkannt",
-          statusText: "Unklar", grund: "Schichtkürzel nicht eindeutig",
-          sammelSchluessel: "kuerzel-mehrdeutig", sammelLabel: "Schichtkürzel nicht eindeutig",
-        },
-        {
-          id: "u2", zeile: 3, spalte: 3, bereichId: "blatt-1", gruppe: "unklar",
-          personText: "Beispiel, B.", datumText: "02.11.2026", quelle: { blatt: "Blatt 1", zeile: 3, spalte: 3 },
-          originalText: "Blatt 1, Zeile 3, Spalte 3 · Wert geschwärzt", erkannterWert: "nicht erkannt",
-          statusText: "Unklar", grund: "Uhrzeiten weichen von der Dienstart ab",
-          sammelSchluessel: "zeitabweichung", sammelLabel: "Uhrzeiten weichen von der Dienstart ab",
+          statusText: "Unklar", grund: "unbekanntes Schichtkürzel Nr. 1",
         },
       ],
       bereiche: [
-        { id: "blatt-1", label: "Blatt 1", typ: "blatt", status: "teilweise", anzahl: 2 },
+        { id: "blatt-1", label: "Blatt 1", typ: "blatt", status: "teilweise", anzahl: 1 },
         { id: "blatt-2", label: "Blatt 2", typ: "blatt", status: "uebersprungen", grund: "Legende", anzahl: 0 },
       ],
       uebersprungen: [{ id: "ub-1", bereichId: "blatt-2", quelleLabel: "Blatt 2", grund: "Legende" }],
       korrekturOptionen: [{ id: "F", label: "Frühdienst" }],
-      sammelZuordnung: { "kuerzel-mehrdeutig": "F" },
+      sammelZuordnung: { "kuerzel-unbekannt-1": { zielId: "F", eintraegeIds: ["unklar-1"], bereich: "Blatt 1" } },
       onSammelZuruecksetzen: () => {},
       aktionswahlAnzeigen: true,
     }));
@@ -463,12 +455,21 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(html).toMatch(/<input[^>]*disabled=""[^>]*value="entwurf"/);
     expect(html).toMatch(/<input[^>]*disabled=""[^>]*value="optimierung"/);
     expect(html).toContain("2: 0 verarbeitet, 1 teilweise, 1 übersprungen");
+    // P3: Vormerkungen werden auch dann gerendert, wenn sammelGruppen.length === 0!
+    expect(html).not.toContain("data-altplan-sammelkorrektur");
     expect(html).toContain("data-altplan-sammel-vormerkungen");
     expect(html).toContain("Zurücksetzen");
-    expect(html).toContain("Schichtkürzel nicht eindeutig: Frühdienst");
+    expect(html).toContain("kuerzel-unbekannt-1 [Blatt 1]: Frühdienst (1 Eintrag)");
+
+    // P3: Array als sammelZuordnung wird fail-closed ignoriert
+    const htmlArray = renderToStaticMarkup(h(AltplanVergleich, {
+      eintraege: [],
+      sammelZuordnung: /** @type {any} */ ([["x", "F"]]),
+    }));
+    expect(htmlArray).not.toContain("data-altplan-sammel-vormerkungen");
   });
 
-  it("W9-E7: Sammelgruppen umfassen mehrdeutige Kürzel & Zeitabweichung, aber niemals Personen-Unklarheiten; mitarbeiter/planung gesperrt", () => {
+  it("ALT-07: Sammelgruppen nur bei eindeutigem serverseitigem Gruppen-Index (nie pauschal mehrdeutig/Zeitabweichung/Person); mitarbeiter/planung gesperrt", () => {
     auswertungSchalterSetzen({ altplanVorschau: true });
     expect(zeig({ sitz: sitz("mitarbeiter") })).toBe("");
     expect(zeig({ sitz: sitz("planung") })).toBe("");
@@ -477,19 +478,19 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
       sitz: { gueltig: true, mandant: { id: "m1", dienstarten: [{ id: "F", kurz: "F", name: "Früh" }], personen: [] }, person: { id: "lt", rolle: "leitung" } },
       api: { altplanVorschau: async () => ({}) },
       start: {
-        tabelle: [["PNR", "Datum", "Schicht"], ["101", "01.11.2026", "X1"], ["102", "02.11.2026", "X2"], ["999", "03.11.2026", "F"]],
+        tabelle: [["PNR", "Datum", "Schicht"], ["101", "01.11.2026", "X1"], ["102", "02.11.2026", "X2"], ["999", "03.11.2026", "F"], ["103", "04.11.2026", "ZZ"]],
         antwort: {
           status: "ok",
           aufbau: "liste",
-          herkunft: [{ zeile: 2, spalte: 3 }, { zeile: 3, spalte: 3 }, { zeile: 4, spalte: 3 }],
+          herkunft: [{ zeile: 2, spalte: 3 }, { zeile: 3, spalte: 3 }, { zeile: 4, spalte: 3 }, { zeile: 5, spalte: 3 }],
           uebersprungen: [],
           vorschau: {
-            zeitraum: { von: "2026-11-01", bis: "2026-11-03" },
+            zeitraum: { von: "2026-11-01", bis: "2026-11-04" },
             zahlen: { abwesenheit: 0, ausMapping: 0 },
-            einstufung: { sicher: [], bittePruefen: [2], nichtErkannt: [1, 3] },
+            einstufung: { sicher: [], bittePruefen: [2], nichtErkannt: [1, 3, 4] },
             unterschied: { summe: {}, zeilen: [] },
             nichtZugeordnet: {
-              kuerzelUnbekannt: [],
+              kuerzelUnbekannt: [{ index: 1, anzahl: 1, zeilen: [4] }],
               kuerzelMehrdeutig: [1],
               zeitAbweichung: [2],
               zeilenOhnePerson: [3],
@@ -500,22 +501,28 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
         },
       },
     }));
-    expect(html).toContain("Schichtkürzel nicht eindeutig (1)");
-    expect(html).toContain("Uhrzeiten weichen von der Dienstart ab (1)");
+    expect(html).toContain("unbekanntes Schichtkürzel Nr. 1 (1)");
+    expect(html).not.toContain("Schichtkürzel nicht eindeutig (1)");
+    expect(html).not.toContain("Uhrzeiten weichen von der Dienstart ab (1)");
     expect(html).not.toContain("Person nicht gefunden (1)");
     expect(html).toContain("data-altplan-aktionswahl");
     expect(html).not.toContain("X1");
     expect(html).not.toContain("X2");
+    expect(html).not.toContain("ZZ");
   });
 
-  it("W9-E7: Mobile 390px Reflow- & Crystal-1.5-Regeln in altplan-vergleich.jsx und AltplanUploadKarte.jsx", () => {
+  it("ALT-07: Mobile 390px Reflow- & Crystal-1.5-Regeln sowie handler-wegfall-sichere Aktionsnormalisierung", () => {
     const vergleichSrc = readFileSync(path.join(wurzel, "src/komponenten/altplan-vergleich.jsx"), "utf8");
     const uploadSrc = readFileSync(path.join(wurzel, "src/komponenten/AltplanUploadKarte.jsx"), "utf8");
+    const vorschauSrc = readFileSync(path.join(wurzel, "src/komponenten/altplan-vorschau.jsx"), "utf8");
     expect(vergleichSrc).toContain("@media (max-width: 599px)");
     expect(vergleichSrc).toContain(".apv-sammel-feld{flex:1 1 100%;}");
     expect(vergleichSrc).toContain(".apv-modus-liste{grid-template-columns:1fr;}");
     expect(vergleichSrc).toContain("overflow-wrap:anywhere");
     expect(vergleichSrc).toContain("min-width:0");
+    expect(vergleichSrc).toContain("effektiveFolgeAktion");
+    expect(vergleichSrc).toContain("!Array.isArray(sammelZuordnung)");
+    expect(vorschauSrc).toContain("rohVormerkung.eintraegeIds.includes(entryId)");
     expect(uploadSrc).toContain('width: "100%", maxWidth: "100%"');
   });
 });
