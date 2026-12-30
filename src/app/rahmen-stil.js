@@ -652,6 +652,6 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 @media (min-width: 1024px){
   .m-schale{max-width:720px; margin-left:auto; margin-right:auto;}
   .m-tabs{max-width:720px; left:0; right:0; margin-left:auto; margin-right:auto;}
-  .m-blatt{max-width:720px; left:0; right:0; margin-left:auto; margin-right:auto;}
+  .m-blatt{max-width:720px; margin-left:auto; margin-right:auto;}
 }
 `;
