@@ -71,9 +71,10 @@ function belastung(m, folge, arten) {
   const zeiten = Object.fromEntries(dienste.map((d) => [d, arten.get(d)]));
   const einheitenAktiv = liste(m.einheiten).filter((e) => e && !e.pool);
   const gruppen = Math.max(1, einheitenAktiv.length);
-  const versatzTage = einheitenAktiv.length > 1
-    ? Math.max(0, versatzTageVon(einheitenAktiv[1]) - versatzTageVon(einheitenAktiv[0]) || 0)
+  const versatzDiff = einheitenAktiv.length > 1
+    ? versatzTageVon(einheitenAktiv[1]) - versatzTageVon(einheitenAktiv[0])
     : 0;
+  const versatzTage = Number.isFinite(versatzDiff) ? Math.abs(versatzDiff) : 0;
   const k = kontiKennzahlen({ tage: folge.map((t) => (istFrei(t) ? "-" : t)), gruppen, versatzTage, dienste }, zeiten);
   return { nachtserie: k.maxNacht, dienstserie: k.maxSerie, rueckwaertswechsel: k.rueckwaerts, einzeldienste: k.einzel, gruppen, versatzTage };
 }

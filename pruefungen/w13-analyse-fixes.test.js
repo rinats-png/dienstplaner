@@ -118,6 +118,28 @@ describe("Wave 13B — Dienstplananalyse Regressionsprüfungen", () => {
       expect(res.status, `datum=${datum}`).toBe(400);
     }
 
+    for (const datum of ["2026-02-29"]) {
+      await expect(erklaeren({
+        sitzung,
+        anfrage: { art: "zelle", personId: "p1", datum },
+        heute: "2026-12-01",
+        ladeBestand: async () => bestand,
+        schalter: { prozess: () => "an", laufzeit: () => "an" },
+        funktionenFreigegeben: ["F1", "F2"],
+      })).rejects.toMatchObject({ code: "KI_EINGABE" });
+    }
+    for (const datum of ["2024-02-29", "2026-12-31"]) {
+      const okRes = await erklaeren({
+        sitzung,
+        anfrage: { art: "zelle", personId: "p1", datum },
+        heute: "2026-12-01",
+        ladeBestand: async () => bestand,
+        schalter: { prozess: () => "an", laufzeit: () => "an" },
+        funktionenFreigegeben: ["F1", "F2"],
+      });
+      expect(okRes.datum).toBe(datum);
+    }
+
     await expect(erklaeren({
       sitzung,
       anfrage: { art: "zelle", personId: "p1", datum: "2026-12-01" },
@@ -128,10 +150,19 @@ describe("Wave 13B — Dienstplananalyse Regressionsprüfungen", () => {
     })).rejects.toMatchObject({ code: "KI_EINGABE" });
   });
 
-  it("F8: versatzTage nutzt versatzTageVon (Tage direkt und Wochen × 7)", () => {
+  it("F8: versatzTage nutzt versatzTageVon (Tage direkt, Wochen × 7, absteigende Reihenfolge, Infinity/NaN)", () => {
     const rTage = schichtmodellAnalyse(basisBetrieb(), { stichtag: "2026-12-01" });
     expect(rTage.ok).toBe(true);
     expect(rTage.ebenen.wechselbelastung.versatzTage).toBe(2);
+
+    const rTageAbsteigend = schichtmodellAnalyse(basisBetrieb({
+      einheiten: [
+        { id: "e1", name: "Gruppe A", versatzTage: 2 },
+        { id: "e2", name: "Gruppe B", versatzTage: 0 },
+      ],
+    }), { stichtag: "2026-12-01" });
+    expect(rTageAbsteigend.ok).toBe(true);
+    expect(rTageAbsteigend.ebenen.wechselbelastung.versatzTage).toBe(2);
 
     const rWochen = schichtmodellAnalyse(basisBetrieb({
       einheiten: [
@@ -141,6 +172,26 @@ describe("Wave 13B — Dienstplananalyse Regressionsprüfungen", () => {
     }), { stichtag: "2026-12-01" });
     expect(rWochen.ok).toBe(true);
     expect(rWochen.ebenen.wechselbelastung.versatzTage).toBe(7);
+
+    const rWochenAbsteigend = schichtmodellAnalyse(basisBetrieb({
+      einheiten: [
+        { id: "e1", name: "Gruppe A", versatz: 1 },
+        { id: "e2", name: "Gruppe B", versatz: 0 },
+      ],
+    }), { stichtag: "2026-12-01" });
+    expect(rWochenAbsteigend.ok).toBe(true);
+    expect(rWochenAbsteigend.ebenen.wechselbelastung.versatzTage).toBe(7);
+
+    for (const schlecht of [Infinity, -Infinity, NaN]) {
+      const rSchlecht = schichtmodellAnalyse(basisBetrieb({
+        einheiten: [
+          { id: "e1", name: "Gruppe A", versatzTage: 0 },
+          { id: "e2", name: "Gruppe B", versatzTage: schlecht },
+        ],
+      }), { stichtag: "2026-12-01" });
+      expect(rSchlecht.ok).toBe(true);
+      expect(rSchlecht.ebenen.wechselbelastung.versatzTage).toBe(0);
+    }
   });
 
   it("F8: leeres oder ungültiges m.anker liefert kein-zyklus", () => {
@@ -170,14 +221,28 @@ describe("Wave 13B — Dienstplananalyse Regressionsprüfungen", () => {
       expect(r2.vorgabe.parameter.richtung).toBe("hoechstens");
       expect(r2.vorgabe.parameter.grenze).toBe(1);
     }
+    const r3 = satzUebersetzen("Mindestens 2 freien Tagen pro Monat", m, "vg-w13-3");
+    expect(r3.status).toBe("vorschlag");
+    if (r3.status === "vorschlag") {
+      expect(r3.vorgabe.parameter.ereignis).toBe("frei");
+      expect(r3.vorgabe.parameter.grenze).toBe(2);
+    }
+    const rUngramm1 = satzUebersetzen("Mindestens 1 freie Tag im Monat", m, "vg-w13-4");
+    expect(rUngramm1.status).toBe("rueckfrage");
+    const rUngramm2 = satzUebersetzen("Mindestens 2 freien Tage im Monat", m, "vg-w13-5");
+    expect(rUngramm2.status).toBe("rueckfrage");
+    const rFalsch = satzUebersetzen("Mindestens 1 freien Tagessatz im Monat", m, "vg-w13-6");
+    expect(rFalsch.status).toBe("rueckfrage");
   });
 
   it("F10/F14: zeitraum() lehnt ungültige Kalenderdaten im Direktaufruf ab", () => {
     const m = basisBetrieb();
-    for (const von of ["2026-99-99", "2026-02-30", "2026-13-01", "2026-00-10"]) {
+    for (const von of ["2026-99-99", "2026-02-30", "2026-02-29", "2026-13-01", "2026-00-10"]) {
       expect(personalansatz(m, { von, tage: 28 }), `F10 von=${von}`).toEqual({ ok: false, grund: "eingabe" });
       expect(szenarioVergleich(m, { mindestbesetzung: 1 }, { von, tage: 28 }), `F14 von=${von}`).toEqual({ ok: false, grund: "eingabe" });
     }
-    expect(personalansatz(m, { von: "2026-12-01", tage: 28 }).ok).toBe(true);
+    for (const von of ["2024-02-29", "2026-12-31"]) {
+      expect(personalansatz(m, { von, tage: 28 }).ok, `F10 von=${von}`).toBe(true);
+    }
   });
 });
