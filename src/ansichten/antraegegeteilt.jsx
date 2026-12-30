@@ -22,9 +22,9 @@ import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
 import { Antragsglas } from "../crystal15/Antragsglas.jsx";
 
 
-export function AntraegeGeteilt({ sitz, akt }) {
+export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
   const m = sitz.mandant;
-  const [filter, setFilter] = useState("offen");
+  const [filter, setFilter] = useState(startFilter);
   const [gewaehlt, setGewaehlt] = useState([]);          // Kennungen für Sammelaktionen
   const [zeiger, setZeiger] = useState(0);               // Tastaturzeiger
   const [reiter, setReiter] = useState("einzeln");
@@ -213,7 +213,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                         borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                         background: amZeiger ? C.accentLight : anGewaehlt ? C.bg : "transparent",
                         borderLeft: amZeiger ? `3px solid ${C.accent}` : "3px solid transparent" }}>
-                      {!darfWaehlen ? <span style={{ width: 15, flexShrink: 0 }} aria-hidden="true" /> : <input type="checkbox" checked={anGewaehlt} aria-label={`Antrag von ${p ? `${p.nachname}, ${p.vorname}` : "unbekannt"} für Sammelentscheidung auswählen`} onClick={(ev) => ev.stopPropagation()}
+                      {!darfWaehlen ? <span style={{ width: 15, flexShrink: 0 }} aria-hidden="true" /> : <input type="checkbox" checked={anGewaehlt} aria-label={`${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} am ${fKurz(a.von)} von ${p ? `${p.nachname}, ${p.vorname}` : "unbekannt"} für Sammelentscheidung auswählen`} onClick={(ev) => ev.stopPropagation()}
                         onChange={(ev) => setGewaehlt(ev.target.checked
                           ? [...gewaehlt, a.id] : gewaehlt.filter((x) => x !== a.id))}
                         className="ziel-haken" style={{ width: 15, height: 15, flexShrink: 0, accentColor: C.accent }} />}
@@ -274,7 +274,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                         <div className="hinweisfeld warn" role="alert" style={{ flex: "1 1 100%", marginTop: 2 }}><Icon n="warnung" size={16} />
                           <span>Der Tausch ist nicht möglich: {konflikte.sperre}.</span></div>)}
                       {konflikte && konflikte.hinweise.map((h) => (
-                        <div key={h.wer} className="hinweisfeld warn" style={{ flex: "1 1 100%", marginTop: 2 }}><Icon n="warnung" size={16} />
+                        <div key={h.personId ?? h.wer} className="hinweisfeld warn" style={{ flex: "1 1 100%", marginTop: 2 }}><Icon n="warnung" size={16} />
                           <span>{h.wer} übernähme {h.dienst}: {h.texte.join(" · ")}</span></div>))}
                       {a.status !== "offen" && (a.antwort || a.durch) && (
                         <div style={{ flex: "1 1 100%", fontSize: 12, color: C.dim, lineHeight: 1.5 }}>

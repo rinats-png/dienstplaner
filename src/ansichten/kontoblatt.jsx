@@ -91,13 +91,15 @@ export function Kontoblatt({ m, p, verlauf: roh }) {
         <span>{verlauf[verlauf.length - 1].label}</span>
       </div>
 
-      {ueber && (
+      {(ueber || hartUeber) && (
         <div style={{ marginTop: 20, paddingTop: 18, borderTop: `1px solid ${C.line}`,
           fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
           {/* W29-B1: Die Grenze gilt in beide Richtungen; Freizeitausgleich baut nur Plusstunden ab. */}
-          {jetzt > 0
-            ? `Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich.${hartUeber ? " Es liegt außerdem über der harten Grenze." : ""}`
-            : "Dein Konto liegt unter der vereinbarten Grenze (Minusstunden). Sprich mit der Planung darüber, wie du sie ausgleichst."}
+          {hartUeber && !ueber
+            ? "Dein Konto liegt über der harten Grenze. Sprich mit der Planung über Freizeitausgleich."
+            : jetzt > 0
+              ? `Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich.${hartUeber ? " Es liegt außerdem über der harten Grenze." : ""}`
+              : "Dein Konto liegt unter der vereinbarten Grenze (Minusstunden). Sprich mit der Planung darüber, wie du sie ausgleichst."}
         </div>)}
     </div>);
 }

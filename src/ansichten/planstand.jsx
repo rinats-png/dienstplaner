@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardHead, Lab, Leer, Avatar, Pill, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { Kennzahlen, Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
@@ -21,6 +21,7 @@ export function Planstand({ sitz, ym, akt }) {
   const v = useMemo(() => planVergleich(m, ym), [m, ym]);
   const fg = freigabeStand(m, ym);
   const [alleZeigen, setAlleZeigen] = useState(false);
+  useEffect(() => { setAlleZeigen(false); }, [ym]);
 
   if (!v.hatStand) return (
     <Card style={{ padding: 26 }}>
@@ -35,7 +36,7 @@ export function Planstand({ sitz, ym, akt }) {
   const kurz = v.zeilen.filter((z) => z.vorlauf < 14).length;
   const gezeigte = alleZeigen ? v.zeilen : v.zeilen.slice(0, 80);
   const zeitText = freigabeZeit(v.zeit);
-  const durchText = fg && typeof fg.durch === "string" && fg.durch ? fg.durch : "—";
+  const durchText = fg && typeof fg.durch === "string" && fg.durch.trim() ? fg.durch.trim() : "—";
   return (
     <div className="ps-kompakt">
       <Kennzahlen min={165} kacheln={[

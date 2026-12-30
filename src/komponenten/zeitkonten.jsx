@@ -13,7 +13,7 @@ import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { kontoSichtbar } from "../lib/fachlogik.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon, grenzenVon, grenzenText } from "../lib/zeitkonten.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
-import { n1, n2, sgn } from "../lib/format.js";
+import { n2, sgn } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 
@@ -52,13 +52,15 @@ export function KontoVerlaufTabelle({ sitz, m, p, ym, akt, start = false }) {
                 <td data-label="Ist" style={rechts}>{stundenZelle(z.ist, n2)}</td>
                 <td data-label="Veränderung" style={rechts}>{stundenZelle(z.veraenderung, sgn)}</td>
                 <td data-label="Konto" style={{ ...rechts, fontWeight: 600, color: z.konto !== null && hart !== null && z.konto > hart ? C.danger : z.konto !== null && Math.abs(z.konto) > grenze ? C.warn : C.text }}>
-                  {stundenZelle(z.konto, sgn)}</td>
+                  {stundenZelle(z.konto, sgn)}
+                  {z.konto !== null && hart !== null && z.konto > hart ? <span className="nurLeser"> (über der harten Grenze)</span>
+                    : z.konto !== null && Math.abs(z.konto) > grenze ? <span className="nurLeser"> ({z.konto > 0 ? "über der Grenze" : "unter der Grenze"})</span> : null}</td>
               </tr>))}</tbody>
           </table>
         </Scrollbereich>
         <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.5 }}>
           Soll und Ist auf 0,01 h, Konto auf 0,1 h gerundet. Die Veränderung gilt gegenüber dem Vormonat im selben Jahr und
-          enthält auch Buchungen von Hand (Korrektur, Auszahlung). Grenze ± {n1(grenze)} h.
+          enthält auch Buchungen von Hand (Korrektur, Auszahlung). {grenzenText(m)}.
         </div>
       </>)}
     </div>);
