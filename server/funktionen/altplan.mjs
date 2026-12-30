@@ -230,6 +230,13 @@ function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau, uebers
       grund: "abwesenheitskuerzel werden im altplan ohne art nicht uebernommen",
     });
   }
+  if (vorschau.vollstaendigkeit?.abgeschnitten === true) {
+    nichtBeurteilbar.push({
+      bereich: "vollstaendigkeit",
+      status: "nicht beurteilbar",
+      grund: "die vorschau wurde wegen mengen- oder zeitgrenzen abgeschnitten und ist nicht vollstaendig",
+    });
+  }
 
   let altplanKonflikte = [];
   let altplanKonflikteStatus = "ok";
