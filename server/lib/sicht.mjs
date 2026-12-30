@@ -932,6 +932,7 @@ const EINSTELLUNGEN_ERLAUBT_BASIS = Object.freeze([
   "vertretungArt", "kleingruppeK",
   "branchenmodule", "regelwerte", "modulprotokoll", "kiSteuerung", "ausfallkette",
 ]);
+const EINSTELLUNGEN_ERLAUBT_SET = new Set(EINSTELLUNGEN_ERLAUBT_BASIS);
 const MITBESTIMMUNGSNACHWEIS_BR_FELDER = Object.freeze(["stand", "vertretung", "keineVertretungGrund", "am"]);
 const MITBESTIMMUNGSNACHWEIS_VEREINBARUNG_FELDER = Object.freeze(["art", "bezeichnung", "abgeschlossenAm", "gegenstand", "fundstelle"]);
 const MITBESTIMMUNGSNACHWEIS_VERLAUF_FELDER = Object.freeze(["stand", "am", "vertretung", "vereinbarungenHash"]);
@@ -949,15 +950,14 @@ function mitbestimmungsnachweisBR(mn) {
 function einstellungenPositiv(w, rolle) {
   if (!istObj(w)) return w;
   const aus = {};
-  for (const k of EINSTELLUNGEN_ERLAUBT_BASIS) {
-    if (Object.prototype.hasOwnProperty.call(w, k)) aus[k] = w[k];
-  }
-  if (Object.prototype.hasOwnProperty.call(w, "mitbestimmungsnachweis")) {
-    const mn = w.mitbestimmungsnachweis;
-    if (rolle === "betriebsrat") {
-      const proj = mitbestimmungsnachweisBR(mn);
-      if (proj !== undefined) aus.mitbestimmungsnachweis = proj;
-    } else if (istObj(mn) && typeof mn.vertretung === "string") aus.mitbestimmungsnachweis = { vertretung: mn.vertretung };
+  for (const [k, v] of Object.entries(w)) {
+    if (EINSTELLUNGEN_ERLAUBT_SET.has(k)) { aus[k] = v; continue; }
+    if (k === "mitbestimmungsnachweis") {
+      if (rolle === "betriebsrat") {
+        const proj = mitbestimmungsnachweisBR(v);
+        if (proj !== undefined) aus.mitbestimmungsnachweis = proj;
+      } else if (istObj(v) && typeof v.vertretung === "string") aus.mitbestimmungsnachweis = { vertretung: v.vertretung };
+    }
   }
   return aus;
 }
