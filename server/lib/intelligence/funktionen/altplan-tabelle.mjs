@@ -493,8 +493,9 @@ const BLOCK_FELD_SYN = Object.freeze({
 });
 const QUALIFIKATION_SYN = Object.freeze(["qualifikation", "qualifikationen", "quali", "funktion", "rolle", "befaehigung", "nachweis", "eignung"]);
 const BANNER_KEY_VAL_RE = /([A-Za-zÄÖÜäöüß]+)\s*[:=-]\s*([^|;,]+)/g;
-const TRAILING_TAG_RE = /^(.*?)\s*[([]([^()[\]]+)[)\]]$/;
+const KLAMMER_TAG_RE = /([([]([^()[\]]+)[)\]])/g;
 const bannerKeyNorm = (s) => String(s ?? "")
+  .normalize("NFC")
   .toLowerCase()
   .replace(/ä/g, "ae")
   .replace(/ö/g, "oe")
@@ -508,7 +509,7 @@ function findeEinzelSpalte(infos, synListe) {
   for (let s = 0; s < infos.length; s++) {
     if (synListe.includes(kopfNormalisieren(infos[s].text))) treffer.push(s);
   }
-  return { idx: treffer.length ? treffer[0] : -1, doppelt: treffer.length > 1 };
+  return { idx: treffer.length === 1 ? treffer[0] : -1, doppelt: treffer.length > 1 };
 }
 
 function qualifikationHinweisAusAnalyse(res) {
@@ -540,23 +541,49 @@ function qualifikationHinweisZusammenfuehren(a, b) {
   return qualifikationHinweisAusAnalyse({ marker, abwesenheitOderSchutzEntfernt, unbekanntAnzahl });
 }
 
+function istGeschuetztesToken(text) {
+  const s = String(text ?? "").trim();
+  if (!s) return false;
+  return istAbwesenheitsHinweis(s) || abwesend(bezNorm(s));
+}
+
 function personUndQualifikationAusPerson(personRoh) {
   const person = { ...personRoh };
   let qual = null;
   for (const feld of ["name", "vorname", "nachname"]) {
     if (typeof person[feld] !== "string" || !person[feld]) continue;
-    let aktuell = person[feld].trim();
-    while (aktuell) {
-      const m = TRAILING_TAG_RE.exec(aktuell);
-      if (!m) break;
-      const vor = m[1].trim();
-      const tag = m[2].trim();
-      const res = erkenneQualifikationsMarker(tag);
-      if (!res.marker.length && !res.abwesenheitOderSchutzEntfernt) break;
-      qual = qualifikationHinweisZusammenfuehren(qual, qualifikationHinweisAusAnalyse(res));
-      aktuell = vor;
-    }
-    if (aktuell) person[feld] = aktuell;
+    const bereinigt = person[feld].replace(KLAMMER_TAG_RE, (gesamt, _voll, innen) => {
+      const oeffn = gesamt[0];
+      const schliess = gesamt[gesamt.length - 1];
+      const teile = innen.split(/[,;/+|&]+/).map((t) => t.trim()).filter(Boolean);
+      const behalten = [];
+      let entfernt = false;
+      for (const teil of teile) {
+        if (istGeschuetztesToken(teil)) {
+          qual = qualifikationHinweisZusammenfuehren(qual, qualifikationHinweisAusAnalyse({
+            marker: [],
+            abwesenheitOderSchutzEntfernt: true,
+            unbekanntAnzahl: 0,
+          }));
+          entfernt = true;
+          continue;
+        }
+        const res = erkenneQualifikationsMarker(teil);
+        if (res.marker.length || res.abwesenheitOderSchutzEntfernt) {
+          qual = qualifikationHinweisZusammenfuehren(qual, qualifikationHinweisAusAnalyse({
+            marker: res.marker,
+            abwesenheitOderSchutzEntfernt: res.abwesenheitOderSchutzEntfernt,
+            unbekanntAnzahl: 0,
+          }));
+          entfernt = true;
+          continue;
+        }
+        behalten.push(teil);
+      }
+      if (!entfernt) return gesamt;
+      return behalten.length ? `${oeffn}${behalten.join(", ")}${schliess}` : " ";
+    }).replace(/[ \t]+/g, " ").trim();
+    if (bereinigt) person[feld] = bereinigt;
     else delete person[feld];
   }
   return { person, qualifikationHinweis: qual };
@@ -1038,7 +1065,7 @@ export function mappingAufloesen(sammlung, abfrage = {}) {
 function blockBannerLesen(zeileInfos) {
   const texte = zeileInfos.map((x) => x.text).filter(Boolean);
   if (!texte.length) return null;
-  const gesamt = texte.join(" | ");
+  const gesamt = texte.join(" | ").normalize("NFC");
   const meta = {};
   const zr = zeitraumAusKontext([gesamt]);
   if (zr.jahr) meta.jahr = zr.jahr;
@@ -1396,6 +1423,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   const erkenneKopfAb = (startIdx, laufenderKontext) => {
     const kontext = { ...laufenderKontext };
     let bannerMeta = {};
+    const bannerZeilen = [];
     for (let i = startIdx; i < Math.min(tabelle.length, startIdx === 0 ? maxKopf : startIdx + 5); i++) {
       if (legende.zeilenGenutzt.has(i)) continue;
       const infos = zeilenInfos[i];
@@ -1461,7 +1489,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
 
       /* 2) Transponierte Matrix ohne „Datum“-Wort (erste Datenzeilen starten direkt mit Datumszelle + Namen in Kopfzeile, ggf. leere Eckzelle). */
       const hatPersonenFeld = PERSONENFELDER.some((f) => f in felder);
-      if (!hatPersonenFeld && !("kuerzel" in felder) && infos.length >= 2) {
+      if (!hatPersonenFeld && !("kuerzel" in felder) && infos.length >= 2 && !blockBannerLesen(infos)) {
         const naechste = zeilenInfos[i + 1];
         const candDSp = Array.isArray(naechste)
           ? naechste.findIndex((c, s) => s < infos.length - 1 && spaltenDatumKandidat(c, kontext)?.typ === "datum" && !infos[s].text)
@@ -1542,6 +1570,12 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           /* Optionale Banner-Zeile direkt über dem Kopf (horizontale Blöcke / Gruppen / Monate). */
           const bannerZeileIdx = hatWtUeber ? i - 2 : i - 1;
           const gruppeBanner = bannerZeileIdx >= 0 && !legende.zeilenGenutzt.has(bannerZeileIdx) ? zeilenInfos[bannerZeileIdx] : null;
+          const elternBannerMeta = {};
+          for (const bz of bannerZeilen) {
+            if (bz.zeile < bannerZeileIdx || (bz.zeile === bannerZeileIdx && bz.anzahlZellen <= 1)) {
+              Object.assign(elternBannerMeta, bz.meta);
+            }
+          }
           return {
             aufbau: "matrix",
             kopfZeile: i,
@@ -1558,6 +1592,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
             wtZeileIdx: hatWtUnter ? i + 1 : hatWtUeber ? i - 1 : null,
             gruppeBanner,
             bannerMeta,
+            elternBannerMeta,
             kontext,
             doppelt,
           };
@@ -1567,6 +1602,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       /* Banner-Zeile (Monat/Jahr/KW/Standort/Gruppe/Schichtblock) sammeln und weiter suchen. */
       const b = blockBannerLesen(infos);
       if (b) {
+        bannerZeilen.push({ zeile: i, meta: b.meta, anzahlZellen: infos.filter((x) => x.text).length });
         bannerMeta = { ...bannerMeta, ...b.meta };
         if (b.meta.jahr !== undefined && !b.meta.jahrKonflikt) kontext.jahr = b.meta.jahr;
         if (b.meta.monat !== undefined && !b.meta.monatKonflikt) kontext.monat = b.meta.monat;
@@ -1588,16 +1624,24 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       aktuell = [];
     };
     let vorTag = null;
+    let vorDatum = null;
     for (const k of kopf.spaltenKand) {
       const kTag = k.tag ?? null;
-      if (vorTag !== null && kTag !== null && kTag <= vorTag) {
+      const kDatum = kTag === null ? (k.datum ?? null) : null;
+      const hatBannerHier = Boolean(kopf.gruppeBanner?.[k.spalte]?.text);
+      if (
+        (vorTag !== null && kTag !== null && kTag <= vorTag)
+        || (vorDatum !== null && kDatum !== null && (kDatum < vorDatum || (kDatum === vorDatum && hatBannerHier)))
+      ) {
         schliesseSegment();
       }
       aktuell.push(k);
       if (kTag !== null) vorTag = kTag;
+      if (kDatum !== null) vorDatum = kDatum;
     }
     schliesseSegment();
 
+    const fallbackBannerMeta = segmente.length > 1 ? (kopf.elternBannerMeta || {}) : kopf.bannerMeta;
     return segmente.map((cols, idx) => {
       const blockId = `b${blockBasisNr + idx}`;
       /* Horizontale Banner-Beschriftung (falls vorhanden) überschreibt Monat/Jahr/KW des Elternkopfs ohne Scheinkonflikt. */
@@ -1623,9 +1667,9 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       const blockMeta = {
         id: blockId,
         aufbau: "matrix",
-        standort: bannerMeta.standort ?? kopf.bannerMeta.standort ?? null,
-        gruppe: bannerMeta.gruppe ?? kopf.bannerMeta.gruppe ?? null,
-        schichtblock: bannerMeta.schichtblock ?? kopf.bannerMeta.schichtblock ?? null,
+        standort: bannerMeta.standort ?? fallbackBannerMeta.standort ?? null,
+        gruppe: bannerMeta.gruppe ?? fallbackBannerMeta.gruppe ?? null,
+        schichtblock: bannerMeta.schichtblock ?? fallbackBannerMeta.schichtblock ?? null,
         jahr: segKontext.jahr ?? kopf.kontext.jahr ?? null,
         monat: segKontext.monat ?? kopf.kontext.monat ?? null,
         kw: segKontext.kw ?? kopf.kontext.kw ?? null,
@@ -1741,6 +1785,13 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
     }
   };
 
+  const istBannerTrenner = (infos, hatDatumsZelle = false) => {
+    const b = blockBannerLesen(infos);
+    if (!b) return false;
+    if (b.meta.standort || b.meta.gruppe || b.meta.schichtblock) return !hatDatumsZelle;
+    return infos.filter((x) => x.text).length <= 2;
+  };
+
   let cursor = 0;
   let blockSeq = 1;
   let laufenderKontext = { ...basisKontext };
@@ -1762,8 +1813,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         const infos = zeilenInfos[r];
         if (!infos || infos.every((x) => !x.text && !x.farbe)) continue;
         /* Neuer Block-Banner oder neuer Kopf beendet den aktuellen Block. */
-        const banner = blockBannerLesen(infos);
-        if (banner && infos.filter((x) => x.text).length <= 2) break;
+        if (istBannerTrenner(infos)) break;
         const personRoh = personAusZeilenFeldern(infos, kopf.felder);
         if (!Object.keys(personRoh).length) {
           /* Vielleicht beginnt eine neue Kopfzeile? */
@@ -1942,12 +1992,12 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         if (!infos || infos.every((x) => !x.text && !x.farbe)) continue;
         const dCell = infos[kopf.datumSpalte];
         if (!dCell || !dCell.text) {
-          if (blockBannerLesen(infos) && infos.filter((x) => x.text).length <= 2) break;
+          if (istBannerTrenner(infos)) break;
           continue;
         }
         const dk = spaltenDatumKandidat(dCell, kopf.kontext);
         if (!dk || (!dk.datum && dk.typ !== "jahr_fehlt" && dk.typ !== "tag_ohne_monat" && dk.typ !== "tag_ohne_jahr")) {
-          if (blockBannerLesen(infos) && infos.filter((x) => x.text).length <= 2) break;
+          if (istBannerTrenner(infos)) break;
           if (erkenneKopfAb(r, laufenderKontext)?.kopfZeile === r) break;
           continue;
         }
@@ -2061,7 +2111,11 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         if (legende.zeilenGenutzt.has(r)) continue;
         const infos = zeilenInfos[r];
         if (!infos || infos.every((x) => !x.text && !x.farbe)) continue;
-        if (blockBannerLesen(infos) && infos.filter((x) => x.text).length <= 2) break;
+        const zeileHatDatum = Boolean(
+          infos[kopf.felder.datum]?.text
+          && (spaltenDatumKandidat(infos[kopf.felder.datum], kopf.kontext)?.datum || datumAusZelle(tabelle[r]?.[kopf.felder.datum]).wert),
+        );
+        if (istBannerTrenner(infos, zeileHatDatum)) break;
         const personRoh = personAusZeilenFeldern(infos, kopf.felder);
         if (!Object.keys(personRoh).length) {
           if (erkenneKopfAb(r, laufenderKontext)?.kopfZeile === r) break;

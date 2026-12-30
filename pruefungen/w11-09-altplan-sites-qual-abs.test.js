@@ -89,7 +89,7 @@ describe("W11-09: Abwesenheits- und Dienstfrei-Codes (U, K, AU, FZA, FB, EZ, MS,
     expect(li.eintraege[0]).toMatchObject({ zellZustand: "dienstfrei" });
   });
 
-  it("klassifiziert alle 7 Abwesenheitscodes (U, K, AU, FB, EZ, MS, BV) neutral ohne Rohwert-/Art.-9-Leak", () => {
+  it("klassifiziert alle 7 Abwesenheitscodes (U, K, AU, FB, EZ, MS, BV) sowie angeglichene ABW_WORTE-Kurzcodes neutral ohne Leak", () => {
     const abwCodes = ["U", "K", "AU", "FB", "EZ", "MS", "BV"];
     for (const code of abwCodes) {
       expect(istAbwesenheitsHinweis(code), `modell ${code}`).toBe(true);
@@ -98,6 +98,21 @@ describe("W11-09: Abwesenheits- und Dienstfrei-Codes (U, K, AU, FZA, FB, EZ, MS,
       expect(z.hinweis).toBe(ABWESENHEIT_TEXT);
       expect(z.rohKuerzel).toBeUndefined();
       expect(z.schichten).toEqual([]);
+    }
+    // In altplanStrukturAusTabelle werden alle 7 Codes als abwesenheit ohne Rohcode ausgegeben
+    const tAbw = [
+      ["Personalnummer", "04.11.2026", "05.11.2026", "06.11.2026", "07.11.2026", "08.11.2026", "09.11.2026", "10.11.2026"],
+      ["100001", ...abwCodes],
+    ];
+    const sAbw = altplanStrukturAusTabelle(tAbw, { dienstarten, personen });
+    expect(sAbw.eintraege).toHaveLength(7);
+    expect(sAbw.eintraege.every((e) => e.zellZustand === "abwesenheit" && e.hinweis === ABWESENHEIT_TEXT)).toBe(true);
+    for (const code of abwCodes) {
+      expect(JSON.stringify(sAbw.eintraege), `leak ${code}`).not.toContain(`"${code}"`);
+    }
+    // Fehlende ABW_WORTE-Kurzcodes in altplan-modell.mjs angeglichen
+    for (const kurz of ["op", "kh", "gk", "uk", "ue", "ku", "mu", "bsch", "kvk", "ak", "sv"]) {
+      expect(istAbwesenheitsHinweis(kurz), `ABW_WORTE ${kurz}`).toBe(true);
     }
     const leg = legendeAusTabelle([["Legende"], ["M1", "Mutterschutz"], ["B1", "BV"]]);
     expect(leg.eintraege).toHaveLength(2);
@@ -128,6 +143,44 @@ describe("W11-09: Multi-Standort- & Gruppen-Erkennung", () => {
     expect(s.eintraege.find((e) => e.blockId === "b1")).toMatchObject({ standort: "Süd", gruppe: "Pflege" });
     expect(s.eintraege.find((e) => e.blockId === "b2")).toMatchObject({ standort: "Werk 2", gruppe: "Ost" });
     expect(s.eintraege.find((e) => e.blockId === "b3")).toMatchObject({ standort: "Halle A", gruppe: "Tor 1" });
+
+    // NFD-Umlaut im Bannerkey ("Betriebssta\u0308tte") und 3-Zellen-Banner trennen vertikal sauber
+    const nfdUnd3Zellen = [
+      ["Betriebssta\u0308tte: Su\u0308d | Bereich: Pflege"],
+      ["Personalnummer", "04.11.2026"],
+      ["100001", "F"],
+      ["Standort: Nord", "Gruppe: A", "Schichtblock: Tag"],
+      ["Personalnummer", "04.11.2026"],
+      ["100002", "N"],
+    ];
+    const sNfd = altplanStrukturAusTabelle(nfdUnd3Zellen, { dienstarten, personen });
+    expect(sNfd.bloecke).toHaveLength(2);
+    expect(sNfd.bloecke[0]).toMatchObject({ standort: "Süd", gruppe: "Pflege" });
+    expect(sNfd.bloecke[1]).toMatchObject({ standort: "Nord", gruppe: "A", schichtblock: "Tag" });
+    expect(sNfd.eintraege.find((e) => e.blockId === "b2")).toMatchObject({ standort: "Nord", gruppe: "A", schichtblock: "Tag" });
+
+    // 3-Zellen-Banner trennt auch in transponierter Matrix und Liste
+    const sTr3 = altplanStrukturAusTabelle([
+      ["Standort: Nord", "Gruppe: A", "Schichtblock: Tag"],
+      ["Datum", "100001"],
+      ["04.11.2026", "F"],
+      ["Standort: Süd", "Gruppe: B", "Schichtblock: Nacht"],
+      ["Datum", "100002"],
+      ["04.11.2026", "N"],
+    ], { dienstarten, personen });
+    expect(sTr3.bloecke).toHaveLength(2);
+    expect(sTr3.bloecke[1]).toMatchObject({ standort: "Süd", gruppe: "B", schichtblock: "Nacht" });
+
+    const sLi3 = altplanStrukturAusTabelle([
+      ["Standort: Nord", "Gruppe: A", "Schichtblock: Tag"],
+      ["Personalnummer", "Datum", "Dienst"],
+      ["100001", "04.11.2026", "F"],
+      ["Standort: Süd", "Gruppe: B", "Schichtblock: Nacht"],
+      ["Personalnummer", "Datum", "Dienst"],
+      ["100002", "04.11.2026", "N"],
+    ], { dienstarten, personen });
+    expect(sLi3.bloecke).toHaveLength(2);
+    expect(sLi3.bloecke[1]).toMatchObject({ standort: "Süd", gruppe: "B", schichtblock: "Nacht" });
   });
 
   it("lässt Standort zwischen vertikalen Blöcken ohne eigenes Standort-Banner fail-closed auf null", () => {
@@ -146,7 +199,7 @@ describe("W11-09: Multi-Standort- & Gruppen-Erkennung", () => {
     expect(s.eintraege.find((e) => e.blockId === "b2").standort).toBeUndefined();
   });
 
-  it("schützt Block bei doppelten Standort-/Gruppen-Spalten in Liste (spalten_mehrdeutig)", () => {
+  it("schützt Block bei doppelten Standort-/Gruppen-Spalten in Liste & Matrix ohne Spalte 1 zu übernehmen", () => {
     const t = [
       ["Personalnummer", "Datum", "Dienst", "Standort", "Haus"],
       ["100001", "04.11.2026", "F", "Nord", "Süd"],
@@ -156,17 +209,53 @@ describe("W11-09: Multi-Standort- & Gruppen-Erkennung", () => {
     expect(s.bloecke[0].blockGeschuetzt).toBe(true);
     expect(s.bloecke[0].schutzGruende).toContain("spalten_mehrdeutig");
     expect(s.eintraege[0].quelle.status).toBe("klaeren");
+    expect(s.eintraege[0].standort).toBeNull();
+
+    const mx = altplanStrukturAusTabelle([
+      ["Personalnummer", "Standort", "Haus", "04.11.2026"],
+      ["100001", "Nord", "Süd", "F"],
+    ], { dienstarten, personen });
+    expect(mx.status).toBe("klaeren");
+    expect(mx.bloecke[0].blockGeschuetzt).toBe(true);
+    expect(mx.bloecke[0].schutzGruende).toContain("spalten_mehrdeutig");
+    expect(mx.eintraege[0].standort).toBeUndefined();
   });
 
-  it("übernimmt horizontale Segment-Standorte auf einzelne Matrix-Einträge", () => {
+  it("übernimmt horizontale Segment-Standorte sauber ohne Kreuzkontamination und trennt wiederholte Voll-Daten", () => {
     const t = [
       ["", "Standort: Nord", "", "Standort: Süd", ""],
       ["Personalnummer", "04.11.2026", "05.11.2026", "04.11.2026", "05.11.2026"],
       ["100001", "F", "N", "F", "N"],
     ];
     const s = altplanStrukturAusTabelle(t, { dienstarten, personen });
-    // Segment-Trennung erfolgt bei <= vorTag (04.11. hat tag=null, daher prüft Segment-Test mit Tagesnummern 1..2)
-    expect(s.bloecke.length).toBeGreaterThanOrEqual(1);
+    expect(s.bloecke).toHaveLength(2);
+    expect(s.bloecke[0]).toMatchObject({ standort: "Nord", gruppe: null });
+    expect(s.bloecke[1]).toMatchObject({ standort: "Süd", gruppe: null });
+    expect(s.eintraege.filter((e) => e.blockId === "b1").every((e) => e.standort === "Nord" && e.gruppe === undefined)).toBe(true);
+    expect(s.eintraege.filter((e) => e.blockId === "b2").every((e) => e.standort === "Süd" && e.gruppe === undefined)).toBe(true);
+
+    // Keine Kreuzkontamination zwischen Geschwistersegmenten (Standort links, Gruppe rechts)
+    const tKreuz = [
+      ["", "Standort: Nord", "", "Gruppe: B", ""],
+      ["Personalnummer", "04.11.2026", "05.11.2026", "04.11.2026", "05.11.2026"],
+      ["100001", "F", "N", "F", "N"],
+    ];
+    const sKreuz = altplanStrukturAusTabelle(tKreuz, { dienstarten, personen });
+    expect(sKreuz.bloecke).toHaveLength(2);
+    expect(sKreuz.bloecke[0]).toMatchObject({ standort: "Nord", gruppe: null });
+    expect(sKreuz.bloecke[1]).toMatchObject({ standort: null, gruppe: "B" });
+
+    // Übergeordnetes Elternbanner oberhalb von gruppeBanner wird sauber vererbt
+    const tElternDirekt = [
+      ["Standort: Haus X | November 2026"],
+      ["", "Gruppe: A", "", "Gruppe: B", ""],
+      ["Personalnummer", 1, 2, 1, 2],
+      ["100001", "F", "N", "F", "N"],
+    ];
+    const sElternDirekt = altplanStrukturAusTabelle(tElternDirekt, { dienstarten, personen });
+    expect(sElternDirekt.bloecke).toHaveLength(2);
+    expect(sElternDirekt.bloecke[0]).toMatchObject({ standort: "Haus X", gruppe: "A" });
+    expect(sElternDirekt.bloecke[1]).toMatchObject({ standort: "Haus X", gruppe: "B" });
 
     const tSeg = [
       ["November 2026"],
@@ -178,6 +267,15 @@ describe("W11-09: Multi-Standort- & Gruppen-Erkennung", () => {
     expect(sSeg.bloecke).toHaveLength(2);
     expect(sSeg.eintraege.filter((e) => e.blockId === "b1").every((e) => e.standort === "Nord" && e.gruppe === "A")).toBe(true);
     expect(sSeg.eintraege.filter((e) => e.blockId === "b2").every((e) => e.standort === "Süd" && e.gruppe === "B")).toBe(true);
+
+    // Direkt benachbartes identisches Voll-Datum ohne Segmentbanner bleibt geschützt (datum_doppelt)
+    const tDup = [
+      ["Personalnummer", "04.11.2026", "04.11.2026"],
+      ["100001", "F", "N"],
+    ];
+    const sDup = altplanStrukturAusTabelle(tDup, { dienstarten, personen });
+    expect(sDup.bloecke).toHaveLength(1);
+    expect(sDup.bloecke[0].schutzGruende).toContain("datum_doppelt");
   });
 });
 
@@ -317,7 +415,52 @@ describe("W11-09: Qualifikationsmarker (FK, PPK, § 34a, SL) fail-closed & ohne 
     expect(sc.eintraege[1].quelle).toMatchObject({ status: "klaeren", zuordnungsgrund: "kuerzel_unbekannt" });
   });
 
-  it("schützt Block bei doppelter Qualifikationsspalte", () => {
+  it("entfernt mittige Art.-9-Tags vor legitimen Zusätzen, Kurz-Codes (OP/KH/BSch) und bewahrt Disambiguatoren (FK, Nord/Süd)", () => {
+    const mx = altplanStrukturAusTabelle([
+      ["Name", "04.11.2026"],
+      ["Claus, Carla (Migräne) (Team A)", "F"],
+      ["Alt, Anna (schwanger) [West]", "F"],
+      ["Alt, Anna (OP)", "F"],
+      ["Bunt, Berta (KH)", "F"],
+      ["Dorn, Dirk (BSch)", "F"],
+    ], { dienstarten, personen });
+    expect(mx.eintraege[0].personSchluessel).toContain("team a");
+    expect(mx.eintraege[0].personSchluessel).not.toContain("migr");
+    expect(mx.eintraege[0].qualifikationHinweis).toEqual({
+      marker: [],
+      status: "ausgeschlossen",
+      bestaetigt: false,
+      geschuetzterZusatzEntfernt: true,
+    });
+    expect(mx.eintraege[1].personSchluessel).toContain("west");
+    expect(mx.eintraege[1].personSchluessel).not.toContain("schwanger");
+    expect(mx.eintraege[2].qualifikationHinweis).toMatchObject({ status: "ausgeschlossen", geschuetzterZusatzEntfernt: true });
+    expect(mx.eintraege[3].qualifikationHinweis).toMatchObject({ status: "ausgeschlossen", geschuetzterZusatzEntfernt: true });
+    expect(mx.eintraege[4].qualifikationHinweis).toMatchObject({ status: "ausgeschlossen", geschuetzterZusatzEntfernt: true });
+    const raw = JSON.stringify(mx);
+    for (const verboten of ["Migräne", "migrane", "schwanger", "(OP)", "(KH)", "(BSch)"]) {
+      expect(raw, verboten).not.toContain(verboten);
+    }
+
+    // Disambiguator-Erhalt: (FK, Nord) vs (FK, Süd) kollidieren nicht
+    const dis = altplanStrukturAusTabelle([
+      ["Name", "04.11.2026"],
+      ["Alt, Anna (FK, Nord)", "F"],
+      ["Alt, Anna (FK, Süd)", "N"],
+      ["Claus, Carla (FK, Migräne, Nord)", "F"],
+    ], { dienstarten, personen });
+    expect(dis.eintraege[0].personSchluessel).not.toBe(dis.eintraege[1].personSchluessel);
+    expect(dis.eintraege[0].personSchluessel).toContain("nord");
+    expect(dis.eintraege[1].personSchluessel).toContain("sud");
+    expect(dis.rueckfragen.some((f) => f.typ === "person_doppelt")).toBe(false);
+    expect(dis.eintraege[0].qualifikationHinweis).toMatchObject({ marker: [{ code: "FK" }], bestaetigt: false });
+    expect(dis.eintraege[1].qualifikationHinweis).toMatchObject({ marker: [{ code: "FK" }], bestaetigt: false });
+    expect(dis.eintraege[2].personSchluessel).toContain("nord");
+    expect(dis.eintraege[2].qualifikationHinweis).toMatchObject({ marker: [{ code: "FK" }], geschuetzterZusatzEntfernt: true, bestaetigt: false });
+    expect(JSON.stringify(dis)).not.toContain("Migräne");
+  });
+
+  it("schützt Block bei doppelter Qualifikationsspalte in Liste & Matrix ohne Spalte 1 zu übernehmen", () => {
     const t = [
       ["Personalnummer", "Datum", "Dienst", "Qualifikation", "Funktion"],
       ["100001", "04.11.2026", "F", "FK", "SL"],
@@ -326,5 +469,15 @@ describe("W11-09: Qualifikationsmarker (FK, PPK, § 34a, SL) fail-closed & ohne 
     expect(s.status).toBe("klaeren");
     expect(s.bloecke[0].blockGeschuetzt).toBe(true);
     expect(s.bloecke[0].schutzGruende).toContain("spalten_mehrdeutig");
+    expect(s.eintraege[0].qualifikationHinweis).toBeUndefined();
+
+    const mx = altplanStrukturAusTabelle([
+      ["Personalnummer", "Qualifikation", "Funktion", "04.11.2026"],
+      ["100001", "FK", "SL", "F"],
+    ], { dienstarten, personen });
+    expect(mx.status).toBe("klaeren");
+    expect(mx.bloecke[0].blockGeschuetzt).toBe(true);
+    expect(mx.bloecke[0].schutzGruende).toContain("spalten_mehrdeutig");
+    expect(mx.eintraege[0].qualifikationHinweis).toBeUndefined();
   });
 });
