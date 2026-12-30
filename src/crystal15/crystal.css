@@ -600,6 +600,15 @@ html[data-v4-aktiv] body {
 .c15-betrieb-links .inp {
   min-width: 0;
 }
+/* W12c (F-03): Qualifikationen-Zeile auf Desktop einzeilig halten; flex-wrap bleibt für schmale Ansichten erhalten. */
+#betrieb-qualifikationen .sel {
+  width: auto;
+  flex: 0 1 auto;
+  max-width: 240px;
+}
+#betrieb-qualifikationen .inp[aria-label="Name der Qualifikation"] {
+  min-width: 160px;
+}
 .c15-bd-plus {
   width: 24px;
   height: 24px;

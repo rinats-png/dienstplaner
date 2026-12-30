@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Btn, Card, CardHead, Leer, Pill } from "../ui/bausteine.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
+import { KontobeginnHinweis } from "./kontobeginn-hinweis.jsx";
 import { kontoSichtbar } from "../lib/fachlogik.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon, grenzenVon, grenzenText } from "../lib/zeitkonten.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
@@ -84,6 +85,7 @@ export function ZeitkontenUebersicht({ sitz, ym, akt }) {
         { label: "Über der Grenze", wert: s.ueber, ton: s.hart ? "danger" : s.ueber ? "warn" : "ok", sub: `${grenzenText(m)}${s.hart ? ` · ${s.hart} über der harten Grenze` : ""}` },
         { label: "Unter der Grenze", wert: s.unter, ton: s.unter ? "warn" : "ok", sub: "Minusstunden" },
         { label: "Ohne Konto", wert: s.ohneKonto, sub: "nicht verfügbar oder vor Kontobeginn" }]} />
+      <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} style={{ marginTop: 14, marginBottom: 0 }} />
       <Card style={{ marginTop: 18 }}>
         <CardHead right={kannAusgeben && <Btn size="sm" kind="primary" disabled={!zeilen.length} onClick={() => akt.exportZeitkonten(ym)}>Zeitkonten als CSV ausgeben</Btn>}>
           Arbeitszeitkonten {monatText(ym)}</CardHead>
