@@ -1157,16 +1157,69 @@ describe("W-R11 + W-R16: Gemeinsamer fail-closed Mail-Transport-Adapter & Mahnun
     expect(smtp.protokoll.nachrichten).toHaveLength(1);
     const rohMahn = smtp.protokoll.nachrichten[0].rawData;
     expect(decodeEncodedWords(rohMahn)).toContain("1. Mahnung");
+    expect(rohMahn).toContain("Content-ID: <centric-logo@centric-dienstplanung.de>");
+    expect(rohMahn).toMatch(/Content-Type:\s*image\/png/i);
+    expect(rohMahn).toMatch(/Content-Disposition:\s*inline/i);
     expect(rohMahn).not.toContain("DATENSCHUTZ-ENTWURF.md");
 
-    // 7. Doppelversand idempotent blockiert
+    // 6b. Fortgeschriebener Mahnstatus im ABRECHNUNG_ZUSTAND_KEY (ohne Klartext-E-Mail)
+    const zustandNach = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+    expect(JSON.stringify(zustandNach)).not.toContain(EMPFAENGER);
+    expect(zustandNach.mahnverlauf).toHaveLength(1);
+    expect(zustandNach.mahnverlauf[0]).toMatchObject({
+      rechnungId: "re-wr16-1",
+      mandantId: "m-wr16-ok",
+      stufe: 1,
+      schluessel: "erinnerung_1",
+      mahngebuehrCent: 0,
+      offenerSaldoCent: 47362,
+      status: "gesendet",
+      versendet: true,
+      idempotenzKey: "m-wr16-ok:RE-2026-1601:mahnung-s1",
+      testTransport: true,
+    });
+    expect(zustandNach.audit.some((a) => a.aktion === "mahnung_versendet" && a.rechnungId === "re-wr16-1" && a.stufe === 1 && a.versendet === true)).toBe(true);
+    expect(zustandNach.historie.some((h) => h.aktion === "mahnung_versendet" && h.rechnungId === "re-wr16-1" && h.stufe === 1 && h.versendet === true)).toBe(true);
+
+    // 7. Doppelversand idempotent blockiert (auch bei abweichendem Caller-idempotenzKey über HTTP und direkt!)
     const rDup = await handler(baueReq("/api/abrechnung/mahnwesen", {
       methode: "POST",
       body: { aktion: "versenden", rechnungId: "re-wr16-1", stufe: 1 },
     }));
     expect(rDup.status).toBe(409);
     expect((await rDup.json()).code).toBe("DOPPELVERSAND_BLOCKIERT");
+
+    const rDupKey = await handler(baueReq("/api/abrechnung/mahnwesen", {
+      methode: "POST",
+      body: { aktion: "versenden", rechnungId: "re-wr16-1", stufe: 1, idempotenzKey: "anderer-key-bypass-versuch" },
+    }));
+    expect(rDupKey.status).toBe(409);
+    expect((await rDupKey.json()).code).toBe("DOPPELVERSAND_BLOCKIERT");
+
+    const rDupDirect = await mahnungVersenden(store, {
+      mandantId: "m-wr16-ok",
+      empfaenger: EMPFAENGER,
+      rechnungNummer: "RE-2026-1601",
+      stufe: 1,
+      idempotenzKey: "direkter-bypass-versuch",
+      offenerSaldoCent: 47362,
+    }, { testTransport: true, sendeMail: transport });
+    expect(rDupDirect).toMatchObject({
+      ok: false,
+      code: "DOPPELVERSAND_BLOCKIERT",
+      idempotenzKey: "m-wr16-ok:RE-2026-1601:mahnung-s1",
+    });
     expect(smtp.protokoll.nachrichten).toHaveLength(1);
+
+    // 7b. Abweichendes gültiges daten.empfaenger überschreibt niemals die Store-Rechnungsadresse
+    const rEmpf = await handler(baueReq("/api/abrechnung/mahnwesen", {
+      methode: "POST",
+      body: { aktion: "versenden", rechnungId: "re-wr16-1", stufe: 0, empfaenger: "fremd@beispiel.invalid" },
+    }));
+    expect(rEmpf.status).toBe(200);
+    expect(smtp.protokoll.nachrichten).toHaveLength(2);
+    expect(smtp.protokoll.nachrichten[1].rcptTo).toEqual([`<${EMPFAENGER}>`]);
+    expect(smtp.protokoll.nachrichten[1].rawData).not.toContain("fremd@beispiel.invalid");
 
     // 8. Direktaufruf mahnungVersenden mit optionalem PDF + XML über Loopback-SMTP
     const rPdf = await mahnungVersenden(store, {
@@ -1181,8 +1234,8 @@ describe("W-R11 + W-R16: Gemeinsamer fail-closed Mail-Transport-Adapter & Mahnun
       zeit: FEST_ISO,
     }, { testTransport: true, sendeMail: transport });
     expect(rPdf).toMatchObject({ ok: true, status: "gesendet", stufe: 2, versuche: 1 });
-    expect(smtp.protokoll.nachrichten).toHaveLength(2);
-    const parsedMahn = parseMimeNachricht(smtp.protokoll.nachrichten[1].rawData);
+    expect(smtp.protokoll.nachrichten).toHaveLength(3);
+    const parsedMahn = parseMimeNachricht(smtp.protokoll.nachrichten[2].rawData);
     expect(parsedMahn.teile).toHaveLength(3);
     expect(sha256Hex(parsedMahn.teile[1].decoded)).toBe(setup.pdfSha256);
     expect(sha256Hex(parsedMahn.teile[2].decoded)).toBe(setup.xmlSha256);

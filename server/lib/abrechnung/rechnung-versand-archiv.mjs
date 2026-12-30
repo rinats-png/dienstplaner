@@ -994,9 +994,11 @@ async function nachrichtIdempotentVersenden(store, auftrag, opt, meta) {
     return { ok: false, code, fehler: msg.slice(0, 160) };
   }
 
-  const idempotenzKey = typeof a.idempotenzKey === "string" && a.idempotenzKey.trim()
-    ? a.idempotenzKey.trim()
-    : meta.defaultIdempotenzKey;
+  const idempotenzKey = meta.idempotenzKeyFest === true
+    ? meta.defaultIdempotenzKey
+    : (typeof a.idempotenzKey === "string" && a.idempotenzKey.trim()
+        ? a.idempotenzKey.trim()
+        : meta.defaultIdempotenzKey);
 
   const nutzeTestTransport = o.testTransport === true && typeof o.sendeMail === "function";
   if (!nutzeTestTransport && meta.liveSperreOffen !== true) {
@@ -1051,7 +1053,7 @@ async function nachrichtIdempotentVersenden(store, auftrag, opt, meta) {
     }
   }
 
-  const textWert = typeof a.text === "string" && a.text.length > 0 ? a.text : meta.standardText;
+  const textWert = typeof a.text === "string" && a.text.trim().length > 0 ? a.text : meta.standardText;
   const htmlSha256 = htmlText !== null ? sha256Hex(Buffer.from(htmlText, "utf8")) : null;
   const inlineMeta = inlineGeprueft.map((p) => ({
     dateiname: p.ascii,
@@ -1398,6 +1400,7 @@ export async function mahnungVersenden(store, auftrag, opt = {}) {
       ? "Freundliche Zahlungserinnerung zu Ihrer offenen Rechnung."
       : `${stufe}. Mahnung zu Ihrer offenen Rechnung.`,
     defaultIdempotenzKey: `${mandantId}:${rechnungNummer}:mahnung-s${stufe}`,
+    idempotenzKeyFest: true,
     anhangBasis: `${rechnungNummer}_mahnung_s${stufe}`,
     extraErgebnis: { stufe },
   });

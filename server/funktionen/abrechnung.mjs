@@ -104,6 +104,7 @@ import {
 } from "../lib/abrechnung/rechnung-pdf-erechnung.mjs";
 import { pdfText } from "../lib/angebot-pdf.mjs";
 import {
+  STANDARD_MAHNSTUFEN,
   zustandErstellen,
   stornoErstellen,
   teilkorrekturErstellen,
@@ -817,7 +818,7 @@ async function kundenEmpfaengerAusStore(store, mandantId, kundeIdRoh) {
   }
   const kunde = kandidaten.find((e) => typeof e.rechnungsempfaenger === "string" && e.rechnungsempfaenger.trim()) || kandidaten[0];
   const empfaenger = typeof kunde.rechnungsempfaenger === "string" ? kunde.rechnungsempfaenger : "";
-  if (!empfaenger) {
+  if (!empfaenger.trim()) {
     return { ok: false, status: 422, code: "EMPFAENGER_FEHLT", fehler: "Im Kundenstamm ist kein Rechnungsempfänger hinterlegt." };
   }
   return { ok: true, empfaenger };
@@ -3545,10 +3546,19 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
               : "Rechnung ist ausgeglichen, storniert, gestoppt oder in Klärung.",
           };
         }
+        if (zuErg.zustand.mahnverlauf.some((m) => m.rechnungId === zielRechnung.id && m.stufe === stufe)) {
+          return {
+            ok: false,
+            status: 409,
+            code: "DOPPELVERSAND_BLOCKIERT",
+            fehler: "Diese Mahnstufe wurde für die Rechnung bereits versendet.",
+          };
+        }
         const empfErg = await kundenEmpfaengerAusStore(store, zielRechnung.mandantId, daten.kundeId);
         if (!empfErg.ok) return empfErg;
         // Ohne versandTestTransport nutzt mahnungVersenden() denselben post.mjs/post-smtp.mjs-Adapter
         // hinter AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false.
+        // Kanonischer Idempotenzschlüssel wird serverseitig in mahnungVersenden() erzwungen (nie aus daten.idempotenzKey).
         const versandErg = await mahnungVersenden(store, {
           mandantId: zielRechnung.mandantId,
           empfaenger: empfErg.empfaenger,
@@ -3560,7 +3570,6 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           faelligAm: zielRechnung.faelligAm,
           offenerSaldoCent: saldo.offenerSaldoCent,
           mahngebuehrCent: 0,
-          idempotenzKey: typeof daten.idempotenzKey === "string" ? daten.idempotenzKey : undefined,
           zeit: jetztIso,
         }, nutzeTestTransport ? { testTransport: true, sendeMail: versandTestTransport } : {});
         if (!versandErg.ok) {
@@ -3576,11 +3585,60 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
             details: versandFehlerDetails(versandErg),
           };
         }
+        const stufeMeta = STANDARD_MAHNSTUFEN.find((s) => s.stufe === stufe);
+        const mahnEintrag = {
+          id: `wr06-mh-${zuErg.zustand.mahnverlauf.length + 1}`,
+          rechnungId: zielRechnung.id,
+          mandantId: zielRechnung.mandantId,
+          stufe,
+          schluessel: stufeMeta ? stufeMeta.schluessel : `stufe_${stufe}`,
+          datum: stichtag,
+          mahngebuehrCent: 0,
+          offenerSaldoCent: saldo.offenerSaldoCent,
+          urheber: sitzung.akteur,
+          status: "gesendet",
+          versendet: true,
+          idempotenzKey: versandErg.idempotenzKey,
+          ...(nutzeTestTransport ? { testTransport: true } : {}),
+        };
+        const auditObj = auditDetailsBereinigen({
+          id: `wr06-aud-${zuErg.zustand.audit.length + 1}`,
+          zeit: stichtag,
+          aktion: "mahnung_versendet",
+          mandantId: zielRechnung.mandantId,
+          rechnungId: zielRechnung.id,
+          stufe,
+          versendet: true,
+          idempotenzKey: versandErg.idempotenzKey,
+          ...(nutzeTestTransport ? { testTransport: true } : {}),
+          urheber: sitzung.akteur,
+        });
+        const altHistorie = Array.isArray(zuErg.zustand.historie) ? zuErg.zustand.historie : [];
+        const hisObj = auditDetailsBereinigen({
+          id: `wr06-his-${altHistorie.length + 1}`,
+          datum: stichtag,
+          aktion: "mahnung_versendet",
+          mandantId: zielRechnung.mandantId,
+          rechnungId: zielRechnung.id,
+          stufe,
+          versendet: true,
+          idempotenzKey: versandErg.idempotenzKey,
+          ...(nutzeTestTransport ? { testTransport: true } : {}),
+          urheber: sitzung.akteur,
+        });
+        const neuZustand = zustandErstellen({
+          ...zuErg.zustand,
+          mahnverlauf: [...zuErg.zustand.mahnverlauf, mahnEintrag],
+          audit: [...zuErg.zustand.audit, auditObj],
+          historie: [...altHistorie, hisObj],
+        });
+        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
         return {
           ok: true,
           status: 200,
           daten: {
             ...versandErg,
+            mahnung: mahnEintrag,
             rechnungId: zielRechnung.id,
             rechnungNummer: zielRechnung.rechnungsNummer,
             testTransport: nutzeTestTransport,
