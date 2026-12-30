@@ -131,8 +131,9 @@ export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte
   const senden = async (e) => {
     if (e) e.preventDefault();
     if (!voll || laeuft || !freigegeben || !standPasst) return;
+    if (!/^[^\s@]+@[^\s@]+$/.test(w.email.trim())) { setFehler("Bitte gib eine vollständige E-Mail-Adresse an."); return; }
     /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
-    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
+    if (!angenommen) { setFehler(null); setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
     try {
       const d = await api.registrieren({ ...w, email: w.email.trim(),

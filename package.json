@@ -156,7 +156,7 @@
     "pruefung:demo": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/demozugang.mjs",
     "pruefung:betreiber": "vitest run pruefungen/rechte-betreiber.test.js pruefungen/raum-zugaenge-konsole.test.js pruefungen/fb609-eigene-datenraeume.test.js pruefungen/fb610-preisversion-lohnstandard.test.js pruefungen/w9b-interaktions-korrekturen.test.js pruefungen/w62-grosskunden-angebot.test.js pruefungen/s24-12-grosskunden-angebot.test.js pruefungen/w1-bugs-c-fb219-fb316-fb619.test.js pruefungen/w25-ui-betreiberrechnungen.test.js pruefungen/p27-w10-tarif-diagnose.test.js pruefungen/p28-c05-be02-preise-sync.test.js pruefungen/p28-c06-be02-ui-audit.test.js",
     "pruefung:rollen": "vitest run pruefungen/rollenvergabe.test.js pruefungen/rang-austritt-leitung.test.js pruefungen/rollen-ui-sitz.test.js",
-    "pruefung:standorte": "vitest run pruefungen/standorte.test.js",
+    "pruefung:standorte": "vitest run pruefungen/standorte.test.js pruefungen/w11-ux-onboarding-stammdaten.test.js",
     "pruefung:adressen": "vitest run pruefungen/adressen.test.js",
     "pruefung:accounts": "vitest run pruefungen/accounts.test.js",
     "pruefung:account-isolation": "vitest run pruefungen/account-isolation.test.js",

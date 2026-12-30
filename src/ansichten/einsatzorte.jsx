@@ -74,11 +74,17 @@ export function Einsatzorte({ sitz, akt }) {
               </div>
             </div>);
         })}
-        <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-          <Field label="Neuer Einsatzort" style={{ flex: "1 1 220px" }}>
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          const n = name.trim();
+          if (n.length < 2) return;
+          akt.einsatzortAnlegen(n);
+          setName("");
+        }} style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+          <Field label="Neuer Einsatzort" hint={name.trim().length === 1 ? "Mindestens 2 Zeichen." : undefined} style={{ flex: "1 1 220px" }}>
             <Inp value={name} placeholder="Baustelle Hafenstraße" onChange={(e) => setName(e.target.value)} /></Field>
-          <Btn kind="primary" disabled={name.trim().length < 2} onClick={() => { akt.einsatzortAnlegen(name.trim()); setName(""); }}>Anlegen</Btn>
-        </div>
+          <Btn type="submit" kind="primary" disabled={name.trim().length < 2}>Anlegen</Btn>
+        </form>
       </div>
     </Card>);
 }

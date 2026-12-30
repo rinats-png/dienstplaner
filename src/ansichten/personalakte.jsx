@@ -245,13 +245,16 @@ function verfuegbarkeitZusammenfassung(v) {
 
 /** Steht in einem Feld mit eigenem Knopf etwas noch nicht Gespeichertes? Gespeichert ist, was im Bestand steht — auch
     nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */
-export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw = null }, d0) {
+export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw = null, wochenstundenEntwurf = null }, d0) {
   const abwesenheit = (form.art !== "urlaub" || form.von !== d0 || form.bis !== d0)
     && !(m.abwesenheiten || []).some((a) => a.personId === p.id && a.art === form.art && a.von === form.von && a.bis === form.bis);
   const ab = vers.ab || stichtag(p, d0);
   const versetzung = (vers.einheitId !== "" || (ab !== stichtag(p, d0) && ab !== d0))
     && !(p.zugehoerigkeit || []).some((z) => z.einheitId === vers.einheitId && z.ab === ab);
+  const wsRoh = wochenstundenEntwurf !== null ? String(wochenstundenEntwurf).trim() : null;
+  const wochenstundenOffen = wsRoh !== null && (wsRoh === "" || !Number.isFinite(Number(wsRoh)) || Number(wsRoh) < 0 || Number(wsRoh) !== Number(p.wochenstunden));
   return abwesenheit || versetzung || (eintrittRoh !== "" && eintrittRoh !== p.eintritt)
+    || wochenstundenOffen
     || (!!p.mutterschutz && einwilligungenOffen(p, einw));
 }
 
@@ -264,6 +267,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const [versFehler, setVersFehler] = useState(null);
   const [eintrittRoh, setEintrittRoh] = useState((p && p.eintritt) || "");
   const [eintrittFehler, setEintrittFehler] = useState(null);
+  const [wochenstundenEntwurf, setWochenstundenEntwurf] = useState(/** @type {string | null} */ (null));
   const [einw, setEinw] = useState(null);
   const [urlaubOffen, setUrlaubOffen] = useState(false);
   const [fristenOffen, setFristenOffen] = useState(false);
@@ -322,9 +326,15 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
     akt.setzeAustritt(p.id, datum);
   };
 
+  const wsRoh = wochenstundenEntwurf !== null ? wochenstundenEntwurf.trim() : null;
+  const wochenstundenFehler = wsRoh !== null && (wsRoh === "" || !Number.isFinite(Number(wsRoh)) || Number(wsRoh) < 0)
+    ? "Bitte gültige Wochenstunden (ab 0) angeben."
+    : null;
+  const andereEinheiten = m.einheiten.filter((x) => x.id !== einheitAm(p, st));
+  const keineWeitereEinheit = andereEinheiten.length === 0;
   return (<>
     <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort
-      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen && !fristenOffen && !stammOffen && !verfOffen}>
+      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw, wochenstundenEntwurf }, d0) && !urlaubOffen && !fristenOffen && !stammOffen && !verfOffen}>
       <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
@@ -424,9 +434,16 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         <div className="karte" style={{ padding: 16, marginBottom: 22 }}>
           <div style={{ display: "grid", gap: 13 }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <Field label="Wochenstunden" hint={`Vollzeit sind ${n1(m.einstellungen.sollWochenstunden)} h.`}>
-                <Inp type="number" step="0.5" value={p.wochenstunden}
-                  onChange={(e) => akt.setzePerson(p.id, "wochenstunden", Number(e.target.value))} /></Field>
+              <Field label="Wochenstunden" hint={`Vollzeit sind ${n1(m.einstellungen.sollWochenstunden)} h.`} fehler={wochenstundenFehler}>
+                <Inp type="number" min={0} step="0.5" value={wochenstundenEntwurf !== null ? wochenstundenEntwurf : p.wochenstunden}
+                  onChange={(e) => {
+                    const roh = e.target.value;
+                    setWochenstundenEntwurf(roh);
+                    if (roh.trim() === "") return;
+                    const wert = Number(roh);
+                    if (Number.isFinite(wert) && wert >= 0) akt.setzePerson(p.id, "wochenstunden", wert);
+                  }}
+                  onBlur={() => { if (!wochenstundenFehler) setWochenstundenEntwurf(null); }} /></Field>
               <Field label="Verteilung">
                 <Sel value={p.springer ? "springer" : (p.teilzeit && p.teilzeit.aktiv ? p.teilzeit.modus : "voll")}
                   onChange={(e) => akt.setzeBeschaeftigung(p.id, e.target.value)}>
@@ -689,14 +706,20 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         <div style={{ paddingTop: 20, marginTop: 20, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 13 }}>Versetzung und Austritt</Lab>
           <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 11, alignItems: "end", marginBottom: 12 }}>
-            <Field label={`Neue ${m.einheitLabel}`}><Sel value={vers.einheitId} onChange={(e2) => setVers({ ...vers, einheitId: e2.target.value })}>
+            <Field label={`Neue ${m.einheitLabel}`}
+              hint={keineWeitereEinheit
+                ? "Keine weitere Einheit vorhanden. Weitere Einheiten werden unter Betrieb angelegt."
+                : undefined}>
+              <Sel value={vers.einheitId} disabled={keineWeitereEinheit} onChange={(e2) => { setVers({ ...vers, einheitId: e2.target.value }); setVersFehler(null); }}>
               <option value="">— wählen —</option>
-              {m.einheiten.filter((x) => x.id !== einheitAm(p, st)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>
-            <Field label="Wirksam ab"><Inp type="date" value={ab} min={st !== d0 ? st : undefined} onChange={(e2) => setVers({ ...vers, ab: e2.target.value })} /></Field>
-            <Btn onClick={() => {
-              if (!vers.einheitId) return;
+              {andereEinheiten.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>
+            <Field label="Wirksam ab"><Inp type="date" value={ab} min={st !== d0 ? st : undefined} disabled={keineWeitereEinheit} onChange={(e2) => { setVers({ ...vers, ab: e2.target.value }); setVersFehler(null); }} /></Field>
+            <Btn disabled={keineWeitereEinheit} onClick={() => {
+              if (!vers.einheitId) return setVersFehler(`Bitte eine neue ${m.einheitLabel || "Einheit"} wählen.`);
               if (st !== d0 && ab < st) return setVersFehler(`Vor dem Eintritt am ${fDatum(st)} wirkt eine Versetzung nicht.`);
-              setVersFehler(null); akt.versetze(p.id, vers.einheitId, ab);
+              setVersFehler(null);
+              akt.versetze(p.id, vers.einheitId, ab);
+              setVers({ einheitId: "", ab: "" });
             }}>Versetzen</Btn>
           </div>
           {versFehler && <Fehlerband style={{ marginBottom: 11 }}>{versFehler}</Fehlerband>}
