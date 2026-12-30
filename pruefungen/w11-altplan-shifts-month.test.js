@@ -240,6 +240,59 @@ describe("W11-08: Abweichende Schichtcodes, Zeitbereiche & Nacht-/12h-Übergang"
     expect(res.zuordnungenVorschau[0]).not.toHaveProperty("quellCode");
     expect(JSON.stringify(res.zuordnungenVorschau)).not.toContain("1001");
   });
+
+  it("weist Zeitbereichs-Grenzfälle (00:00-00:00, 08-10, 24:00-06:00) und Nachsatz nach Code+Zeit fail-closed ab; akzeptiert 08-11 (180 Min)", () => {
+    const m = basisMandant([
+      ...STANDARD_DIENSTE,
+      { id: "k2", kurz: "K2", name: "Kurz 2h", start: "08:00", ende: "10:00" },
+      { id: "k3", kurz: "K3", name: "Kurz 3h", start: "08:00", ende: "11:00" },
+    ]);
+    const tab = erkenneTabellenStruktur(
+      "Personalnummer;2027-01-10;2027-01-11;2027-01-12;2027-01-13;2027-01-14;2027-01-15\n"
+      + "1001;00:00-00:00;08-10;08-11;24:00-06:00;F (06:00-14:00) Zusatz;F (06:00-14:00)?\n",
+    );
+    const e = zuordnenDienstplanEntwurf(tab, m, { monat: "2027-01" });
+    // 00:00-00:00 abgewiesen
+    expect(e.zuordnungen[0]).toMatchObject({ dienstId: null, status: ZELLEN_STATUS.UNBEKANNTER_CODE, pruefungErforderlich: true });
+    expect(e.zuordnungen[0]).not.toHaveProperty("beginn");
+    // 08-10 (< 180 Min ohne Minutenangabe) abgewiesen
+    expect(e.zuordnungen[1]).toMatchObject({ dienstId: null, status: ZELLEN_STATUS.UNBEKANNTER_CODE, pruefungErforderlich: true });
+    expect(e.zuordnungen[1]).not.toHaveProperty("beginn");
+    // 08-11 (genau 180 Min) angenommen
+    expect(e.zuordnungen[2]).toMatchObject({
+      dienstId: "k3",
+      beginn: "08:00",
+      ende: "11:00",
+      dauerMinuten: 180,
+      pruefungErforderlich: false,
+    });
+    // 24:00-06:00 abgewiesen
+    expect(e.zuordnungen[3]).toMatchObject({ dienstId: null, status: ZELLEN_STATUS.UNBEKANNTER_CODE, pruefungErforderlich: true });
+    expect(e.zuordnungen[3]).not.toHaveProperty("beginn");
+    // Nachsatz nach geklammertem Zeitbereich darf nie still verworfen werden
+    expect(e.zuordnungen[4]).toMatchObject({ dienstId: null, status: ZELLEN_STATUS.UNBEKANNTER_CODE, pruefungErforderlich: true });
+    expect(e.zuordnungen[5]).toMatchObject({ dienstId: null, status: ZELLEN_STATUS.UNBEKANNTER_CODE, pruefungErforderlich: true });
+    expect(e.unbekannteDienste).toHaveLength(5);
+  });
+
+  it("bindet mehrdeutigeDienste und doppelteDaten in den TOCTOU-Hash von uebernehmeAltplanVorschau ein", () => {
+    const m = basisMandant(STANDARD_DIENSTE);
+    const sauber = zuordnenDienstplanEntwurf(
+      { kopfzeile: ["Personalnummer", "2027-03-01"], zeilen: [["1001", "F"]] },
+      m,
+      { monat: "2027-03" },
+    );
+    expect(uebernehmeAltplanVorschau(
+      { ...sauber, mehrdeutigeDienste: [{ personId: "p1", datum: "2027-03-01", quellCode: "F" }] },
+      m,
+      { bestaetigt: true, vorschauHash: sauber.vorschauHash, rolle: "leitung" },
+    )).toMatchObject({ ok: false, code: LOKAL_CODES.HASH_ABWEICHUNG });
+    expect(uebernehmeAltplanVorschau(
+      { ...sauber, doppelteDaten: ["2027-03-01"] },
+      m,
+      { bestaetigt: true, vorschauHash: sauber.vorschauHash, rolle: "leitung" },
+    )).toMatchObject({ ok: false, code: LOKAL_CODES.HASH_ABWEICHUNG });
+  });
 });
 
 describe("W11-08: Monatsgrenzen (28/29/30/31), Schaltjahr, Überlappungsspalten & Wochentagsschutz", () => {
@@ -317,6 +370,27 @@ describe("W11-08: Monatsgrenzen (28/29/30/31), Schaltjahr, Überlappungsspalten 
 
     const eJan = zuordnenDienstplanEntwurf(t, m, { monat: "2027-01" });
     expect(eJan.spalten).toEqual(["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
+
+    // 3-Monats-Span {12, 1, 2} und falscher Basis-Monat (2026-11) müssen fail-closed abgewiesen werden
+    const span3 = zuordnenDienstplanEntwurf(
+      { kopfzeile: ["Personalnummer", "31.12.", "01.01.", "01.02."], zeilen: [["1001", "F", "S", "N"]] },
+      m,
+      { monat: "2026-12" },
+    );
+    expect(span3.spalten).toEqual([]);
+    expect(span3.ungueltigeDaten).toEqual(["31.12.", "01.01.", "01.02."]);
+    expect(span3.quellreferenzen.filter((r) => r.erkannteRolle === "kopf_datum").every((r) => r.zuordnungsgrund === "jahr_mehrdeutig")).toBe(true);
+    expect(pruefeAltplanPlausibilitaet(span3, m).plausibel).toBe(false);
+
+    const falschMon = zuordnenDienstplanEntwurf(
+      { kopfzeile: ["Personalnummer", "31.12.", "01.01."], zeilen: [["1001", "F", "S"]] },
+      m,
+      { monat: "2026-11" },
+    );
+    expect(falschMon.spalten).toEqual([]);
+    expect(falschMon.ungueltigeDaten).toEqual(["31.12.", "01.01."]);
+    expect(falschMon.quellreferenzen.filter((r) => r.erkannteRolle === "kopf_datum").every((r) => r.zuordnungsgrund === "jahr_mehrdeutig")).toBe(true);
+    expect(pruefeAltplanPlausibilitaet(falschMon, m).plausibel).toBe(false);
   });
 
   it("erkennt mehrdeutige 31-vs-31-Überlappungen ohne Wochentag, doppelte Datumsspalten und Wochentags-Widersprüche fail-closed", () => {

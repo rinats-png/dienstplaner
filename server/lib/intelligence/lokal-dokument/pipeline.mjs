@@ -102,7 +102,7 @@ const WOCHENTAG_SUFFIX_MUSTER = /^(.+?)(?:\s*\((so|sonntag|mo|montag|di|dienstag
 const MAX_UEBERLAPP_TAGE = 14;
 const ZEIT_EXAKT_MUSTER = /^([0-9]{1,2}):([0-5][0-9])$/;
 const ZEIT_BEREICH_EXAKT_MUSTER = /^([0-9]{1,2})(?::([0-5][0-9]))?\s*(?:[-–—]|\bbis\b)\s*([0-9]{1,2})(?::([0-5][0-9]))?(?:\s*uhr)?$/i;
-const ZEIT_BEREICH_EINGEBETTET_MUSTER = /\(\s*([0-9]{1,2}(?::[0-5][0-9])?\s*(?:[-–—]|\bbis\b)\s*[0-9]{1,2}(?::[0-5][0-9])?(?:\s*uhr)?)\s*\)|\s+([0-9]{1,2}(?::[0-5][0-9])?\s*(?:[-–—]|\bbis\b)\s*[0-9]{1,2}(?::[0-5][0-9])?(?:\s*uhr)?)$/i;
+const ZEIT_BEREICH_EINGEBETTET_MUSTER = /(?:\(\s*([0-9]{1,2}(?::[0-5][0-9])?\s*(?:[-–—]|\bbis\b)\s*[0-9]{1,2}(?::[0-5][0-9])?(?:\s*uhr)?)\s*\)|\s+([0-9]{1,2}(?::[0-5][0-9])?\s*(?:[-–—]|\bbis\b)\s*[0-9]{1,2}(?::[0-5][0-9])?(?:\s*uhr)?))\s*$/i;
 const SHIFT_ALIAS_HINWEIS = Object.freeze({
   f: "fd",
   fd: "f",
@@ -1926,7 +1926,7 @@ function loeseEinzelDienstTeil(teilRoh, dienstIndex, zeitIndex, dienstMeta) {
     return { art: "unbekannt", teilCode: teil, zeitMeta: zr };
   }
   const em = ZEIT_BEREICH_EINGEBETTET_MUSTER.exec(teil);
-  if (em) {
+  if (em && em.index + em[0].length === teil.length) {
     const zeitText = em[1] || em[2];
     const zrTeil = parseSchichtZeitbereich(zeitText);
     const codeTeil = teil.slice(0, em.index).trim();
@@ -2116,6 +2116,13 @@ function loeseDatumsfolgeAuf(koepfe, monat) {
           else if (pm === 1 && cm === 12) dezJanKonflikt = true;
         }
         dezJanWrapOk = !dezJanKonflikt && wraps === 1;
+      } else {
+        for (let i = 1; i < kurzEintraege.length; i += 1) {
+          if (kurzEintraege[i].parsed.m < kurzEintraege[i - 1].parsed.m) {
+            dezJanKonflikt = true;
+            break;
+          }
+        }
       }
       for (const e of kurzEintraege) {
         if (dezJanKonflikt) {
