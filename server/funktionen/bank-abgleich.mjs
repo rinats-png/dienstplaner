@@ -105,6 +105,17 @@ const LISTE_AUSGABE_MAX = 100;
 
 const PFAD_MENGE = new Set(BANK_ABGLEICH_PFADE);
 const FORMAT_MENGE = new Set(BANK_FORMATE);
+const UNGKLAERT_ARTEN = new Set([
+  "crdt_eur_gebucht",
+  "pain002_rjct",
+  "nicht_gebucht",
+  "waehrung_konflikt",
+  "gebuehr",
+  "ruecklastschrift",
+  "sammel_unvollstaendig",
+]);
+const WAEHRUNG_ISO_RE = /^[A-Z]{3}$/;
+const CDT_DBT_WERTE = new Set(["CRDT", "DBIT"]);
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const MONAT_RE = /^(\d{4})-(\d{2})$/;
@@ -200,6 +211,30 @@ function rechnungsNummerSicher(wert, rueckfall = "") {
   return fb || "";
 }
 
+function referenzKurzSauber(primaer, sekundaer = "", max = 140) {
+  const rein = (wert) => {
+    if (typeof wert !== "string") return "";
+    const ohneSteuer = wert.replace(STEUERZEICHEN_RE, " ");
+    const maskiert = ibanTextMaskieren(ohneSteuer).trim();
+    if (!maskiert) return "";
+    const ber = auditDetailsBereinigen(maskiert);
+    return typeof ber === "string" ? ber.trim() : "";
+  };
+  const p = rein(primaer);
+  const s = rein(sekundaer);
+  const kombiniert = p && s && !p.includes(s) && p.length + 1 + s.length <= max
+    ? `${p} ${s}`
+    : (p || s);
+  if (kombiniert.length <= max) return kombiniert;
+  let gekuerzt = kombiniert.slice(0, max);
+  gekuerzt = gekuerzt.replace(/\s*\[(?:IBAN|IBA|IB|I)?$/i, "");
+  const letzterIbanRest = /(?:^|[\s,;:])[A-Z]{2}\d{2}[0-9A-Z \t-]{6,}$/i.exec(gekuerzt);
+  if (letzterIbanRest && letzterIbanRest.index >= 0) {
+    gekuerzt = gekuerzt.slice(0, letzterIbanRest.index);
+  }
+  return gekuerzt.trimEnd();
+}
+
 function deterministischeId(praefix, teile) {
   const hash = createHash("sha256").update(JSON.stringify(teile)).digest("hex").slice(0, 16);
   return `${praefix}_${hash}`;
@@ -279,7 +314,12 @@ function csvParserAntwortZuNormal(erg, sha256 = "") {
     const betragCent = Number.isSafeInteger(e.betragCent) ? Math.abs(e.betragCent) : 0;
     const betragEuro = runde2(betragCent / 100);
     const sollHaben = String(e.sollHaben || "").trim().toUpperCase();
-    const ref = textBereinigen(ibanTextMaskieren(String(e.endToEndId || e.verwendungszweck || e.id || `csv-${e.rohZeileNr || i + 1}`)), 140) || "";
+    const ref = referenzKurzSauber(String(e.endToEndId || e.verwendungszweck || e.id || `csv-${e.rohZeileNr || i + 1}`), "", 140);
+    const rlRef = referenzKurzSauber(
+      String(e.verwendungszweck || ""),
+      String(e.endToEndId || ""),
+      140,
+    ) || referenzKurzSauber(String(e.id || `csv-${e.rohZeileNr || i + 1}`), "", 140);
     const gebInfo = gebuehrenInfoAus(e, ccy);
     const istRl = e.istRuecklastschrift === true || (sollHaben === "DBIT" && Boolean(e.rsnCd));
 
@@ -291,6 +331,10 @@ function csvParserAntwortZuNormal(erg, sha256 = "") {
           betragEuro,
           referenz: ref,
           grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+          art: "waehrung_konflikt",
+          waehrung: ccy || null,
+          cdtDbtInd: CDT_DBT_WERTE.has(sollHaben) ? sollHaben : null,
+          gebucht: true,
         });
       } else {
         const normCode = rCodeNormalisieren(e.rsnCd);
@@ -298,6 +342,7 @@ function csvParserAntwortZuNormal(erg, sha256 = "") {
           id: deterministischeId("rl", ["csv", basisHash, ref, normCode.rCode, normCode.rohCode || "", betragEuro, i]),
           datum,
           betragEuro,
+          referenz: rlRef,
           grundcode: normCode.rCode,
           rCode: normCode.rCode,
           rCodeKategorie: normCode.rCodeKategorie,
@@ -319,6 +364,10 @@ function csvParserAntwortZuNormal(erg, sha256 = "") {
           betragEuro,
           referenz: ref,
           grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+          art: "waehrung_konflikt",
+          waehrung: ccy || null,
+          cdtDbtInd: "CRDT",
+          gebucht: true,
         });
       } else {
         zahlungseingaenge.push({
@@ -340,6 +389,10 @@ function csvParserAntwortZuNormal(erg, sha256 = "") {
         betragEuro,
         referenz: ref,
         grund: "CSV-Zeile ohne eindeutige Zahlungszuordnung",
+        art: "nicht_gebucht",
+        waehrung: ccy || null,
+        cdtDbtInd: CDT_DBT_WERTE.has(sollHaben) ? sollHaben : null,
+        gebucht: false,
       });
     }
   }
@@ -434,12 +487,19 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
       const ref = m.origEndToEndId || m.origPmtInfId || m.origMsgId || m.msgId || "";
       const datum = datumKurz(m.reqdColltnDt || parsed.creDtTm || "");
       if (m.status === "RJCT") {
+        const mWaehrung = typeof m.waehrung === "string" && WAEHRUNG_ISO_RE.test(m.waehrung.trim().toUpperCase())
+          ? m.waehrung.trim().toUpperCase()
+          : null;
         ungeklaerte.push({
           id: deterministischeId("uk", [format, basisHash, "rjct", m.ebene, ref, m.rsnCd || "", i]),
           datum,
           betragEuro,
           referenz: ref,
           grund: `pain.002 Ablehnung (RJCT${m.rsnCd ? `: ${m.rsnCd}` : ""})`,
+          art: "pain002_rjct",
+          waehrung: mWaehrung,
+          cdtDbtInd: null,
+          gebucht: false,
         });
       } else {
         einzuege.push({
@@ -467,6 +527,10 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
         betragEuro: ntryEuro,
         referenz: ntryRef,
         grund: `Nicht gebucht (${ntry.status || "unbekannt"})`,
+        art: "nicht_gebucht",
+        waehrung: ntry.waehrung || null,
+        cdtDbtInd: CDT_DBT_WERTE.has(ntry.cdtDbtInd) ? ntry.cdtDbtInd : null,
+        gebucht: false,
       });
       continue;
     }
@@ -481,6 +545,10 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
         betragEuro: ntryEuro,
         referenz: ntryRef,
         grund,
+        art: ntry.waehrungsKonflikt ? "waehrung_konflikt" : "sammel_unvollstaendig",
+        waehrung: ntry.waehrung || null,
+        cdtDbtInd: CDT_DBT_WERTE.has(ntry.cdtDbtInd) ? ntry.cdtDbtInd : null,
+        gebucht: true,
       });
       continue;
     }
@@ -492,6 +560,10 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
         betragEuro: ntryEuro,
         referenz: ntryRef,
         grund: ntry.waehrungsKonflikt || !ntry.waehrung ? "Währungskonflikt" : "Betrags- oder Richtungskonflikt",
+        art: ntry.waehrungsKonflikt || !ntry.waehrung ? "waehrung_konflikt" : "nicht_gebucht",
+        waehrung: ntry.waehrung || null,
+        cdtDbtInd: CDT_DBT_WERTE.has(ntry.cdtDbtInd) ? ntry.cdtDbtInd : null,
+        gebucht: true,
       });
       continue;
     }
@@ -521,6 +593,10 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
       const txCent = Number.isSafeInteger(tx.betragCent) ? tx.betragCent : ntry.betragCent;
       const txEuro = Number.isSafeInteger(txCent) ? runde2(txCent / 100) : 0;
       const ref = tx.endToEndId || tx.ustrd || tx.acctSvcrRef || ntryRef;
+      const rlText = tx.ustrd || ntry.ustrd || "";
+      const rlE2e = tx.endToEndId && tx.endToEndId.toUpperCase() !== "NOTPROVIDED" ? tx.endToEndId : "";
+      const rlRef = referenzKurzSauber(rlText, rlE2e, 140)
+        || referenzKurzSauber(String(tx.acctSvcrRef || ntryRef || ""), "", 140);
       const rsn = tx.rsnCd || ntry.rsnCd || null;
       const nutzeNtryGeb = txListe.length === 1 && !hatEigeneGebuehren(tx);
       const gebInfo = gebuehrenInfoAus(
@@ -546,8 +622,12 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
             id: deterministischeId("uk", [format, basisHash, "ccy-rl", ccy, ref, txEuro, nIdx, tIdx]),
             datum,
             betragEuro: txEuro,
-            referenz: ref,
+            referenz: rlRef || referenzKurzSauber(String(ref), "", 140),
             grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+            art: "waehrung_konflikt",
+            waehrung: ccy || null,
+            cdtDbtInd: CDT_DBT_WERTE.has(cdtDbt) ? cdtDbt : null,
+            gebucht: true,
           });
         } else {
           const normCode = rCodeNormalisieren(rsn);
@@ -555,6 +635,7 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
             id: deterministischeId("rl", [format, basisHash, ref, normCode.rCode, normCode.rohCode || "", txEuro, nIdx, tIdx]),
             datum,
             betragEuro: txEuro,
+            referenz: rlRef || referenzKurzSauber(String(ref), "", 140),
             grundcode: normCode.rCode,
             rCode: normCode.rCode,
             rCodeKategorie: normCode.rCodeKategorie,
@@ -575,6 +656,10 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
             betragEuro: txEuro,
             referenz: ref,
             grund: `Währungskonflikt (${ccy || "unbekannt"})`,
+            art: "waehrung_konflikt",
+            waehrung: ccy || null,
+            cdtDbtInd: "CRDT",
+            gebucht: true,
           });
         } else {
           zahlungseingaenge.push({
@@ -600,6 +685,10 @@ function standardXmlParser({ xml, format, sha256 = "" }) {
         betragEuro: runde2(ntryGeb.gebuehrenCent / 100),
         referenz: ntryRef,
         grund: "Gebühren auf Buchungsebene nicht eindeutig auf mehrere Einzeltransaktionen aufteilbar",
+        art: "gebuehr",
+        waehrung: ntryGeb.gebuehrenWaehrung || ntry.waehrung || null,
+        cdtDbtInd: CDT_DBT_WERTE.has(ntry.cdtDbtInd) ? ntry.cdtDbtInd : null,
+        gebucht: true,
         gebuehrCent: ntryGeb.gebuehrCent,
         gebuehrenCent: ntryGeb.gebuehrenCent,
         gebuehrenWaehrung: ntryGeb.gebuehrenWaehrung,
@@ -830,6 +919,7 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag, abrZustand = null)
   const bezahlt = [];
   const ueberfaellig = [];
   const ruecklastRechnungen = [];
+  const rlEreignisIdSet = new Set();
   const naechsteFaelligkeiten = [];
   const monatsMap = new Map();
 
@@ -905,6 +995,11 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag, abrZustand = null)
       const rlRohGrund = (istObjekt(roh.letzteRuecklastschrift) && textBereinigen(String(roh.letzteRuecklastschrift.grundcode || ""), 40)) || "unbekannt";
       const normCode = rCodeNormalisieren(rlRohGrund === "unbekannt" ? null : rlRohGrund);
       const rlGeb = gebuehrenInfoAus(roh.letzteRuecklastschrift, "EUR");
+      if (Array.isArray(roh.rlEreignisIds)) {
+        for (const eid of roh.rlEreignisIds) {
+          if (typeof eid === "string" && eid) rlEreignisIdSet.add(eid);
+        }
+      }
       ruecklastRechnungen.push({
         id: `rl_re_${r.id}`,
         rechnungId: r.id,
@@ -949,12 +1044,53 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag, abrZustand = null)
   }
 
   const rlSchluessel = new Set(ruecklastRechnungen.map((x) => `${x.rechnungId}:${x.datum}:${x.grundcode}`));
+  const rlNrSchluessel = new Set(
+    ruecklastRechnungen
+      .filter((x) => x.rechnungsNummer)
+      .map((x) => `${x.rechnungsNummer}:${x.datum}:${x.grundcode}`),
+  );
+  const rechnungsNummerImText = (text, nummer) => {
+    if (!text || !nummer) return false;
+    const esc = nummer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const muster = /^\d{1,3}$/.test(nummer)
+      ? new RegExp(`(?<![A-Za-z0-9-])${esc}(?![A-Za-z0-9-])`, "i")
+      : new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, "i");
+    return muster.test(text);
+  };
   const ruecklastschriften = [...ruecklastRechnungen];
   for (const rl of bankDepot.ruecklastschriften) {
     const normCode = rCodeNormalisieren(rl.rohCode || rl.rCode || rl.grundcode);
-    const k = `${String(rl.rechnungId || "")}:${datumKurz(rl.datum)}:${normCode.rCode}`;
-    if (!rlSchluessel.has(k)) {
-      rlSchluessel.add(k);
+    const rlDatum = datumKurz(rl.datum);
+    const rlNr = rechnungsNummerSicher(rl.rechnungsNummer, "");
+    const k = rl.rechnungId ? `${String(rl.rechnungId)}:${rlDatum}:${normCode.rCode}` : "";
+    const kNr = rlNr ? `${rlNr}:${rlDatum}:${normCode.rCode}` : "";
+    const ereignisMatch = (typeof rl.ereignisId === "string" && rlEreignisIdSet.has(rl.ereignisId))
+      || (typeof rl.id === "string" && rlEreignisIdSet.has(`bank-rl:${rl.id}`));
+    let kRefTreffer = false;
+    if (!ereignisMatch && !rl.rechnungId && !rlNr) {
+      const suchKandidaten = [rl.referenz, rl.hinweis]
+        .filter((s) => typeof s === "string" && s.trim().length > 0)
+        .map((s) => s.trim());
+      for (const suchText of suchKandidaten) {
+        const treffer = ruecklastRechnungen.filter((x) => (
+          x.datum === rlDatum
+          && x.grundcode === normCode.rCode
+          && x.rechnungsNummer
+          && rechnungsNummerImText(suchText, x.rechnungsNummer)
+        ));
+        if (treffer.length === 1) {
+          kRefTreffer = true;
+          break;
+        }
+        if (treffer.length > 1) {
+          kRefTreffer = false;
+          break;
+        }
+      }
+    }
+    if (!ereignisMatch && !(k && rlSchluessel.has(k)) && !(kNr && rlNrSchluessel.has(kNr)) && !kRefTreffer) {
+      if (k) rlSchluessel.add(k);
+      if (kNr) rlNrSchluessel.add(kNr);
       const msInfo = rl.rechnungId && mahnstoppNachId.has(String(rl.rechnungId))
         ? mahnstoppNachId.get(String(rl.rechnungId))
         : { mahnstopp: rl.mahnstopp === true, mahnstoppGrund: rl.mahnstoppGrund || null };
@@ -1126,6 +1262,7 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
       const gebInfo = gebuehrenInfoAus(x, "EUR");
       const rechnungId = ID_RE.test(String(x.rechnungId || "")) ? String(x.rechnungId) : null;
       const rechnungsNummer = rechnungsNummerSicher(x.rechnungsNummer, "");
+      const referenz = referenzKurzSauber(String(x.referenz || ""), "", 140);
       const hinweis = textBereinigen(String(x.hinweis || ""), 240) || "";
       const id = ID_RE.test(String(x.id || ""))
         ? String(x.id)
@@ -1134,6 +1271,7 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
         id,
         datum,
         betragEuro,
+        ...(referenz ? { referenz } : {}),
         grundcode: normCode.rCode,
         rCode: normCode.rCode,
         rCodeKategorie: normCode.rCodeKategorie,
@@ -1161,7 +1299,14 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
       const betragEuro = betragWert(x.betragEuro);
       const referenz = textBereinigen(String(x.referenz || ""), 140) || "";
       const grund = textBereinigen(String(x.grund || "Keine eindeutige Rechnungszuordnung"), 200) || "Ungeklärt";
-      const gebInfo = gebuehrenInfoAus(x, "EUR");
+      const artRoh = typeof x.art === "string" ? x.art.trim() : "";
+      const art = UNGKLAERT_ARTEN.has(artRoh) ? artRoh : "nicht_gebucht";
+      const waehrungRoh = typeof x.waehrung === "string" ? x.waehrung.trim().toUpperCase() : "";
+      const waehrung = WAEHRUNG_ISO_RE.test(waehrungRoh) ? waehrungRoh : null;
+      const cdtDbtRoh = typeof x.cdtDbtInd === "string" ? x.cdtDbtInd.trim().toUpperCase() : "";
+      const cdtDbtInd = CDT_DBT_WERTE.has(cdtDbtRoh) ? cdtDbtRoh : null;
+      const gebucht = x.gebucht === true;
+      const gebInfo = gebuehrenInfoAus(x, waehrung || "EUR");
       const id = ID_RE.test(String(x.id || ""))
         ? String(x.id)
         : deterministischeId("uk", [format, "uk", datum, betragEuro, referenz, grund, i]);
@@ -1171,6 +1316,10 @@ function parserErgebnisNormalisieren(erg, format, jetzt, importId) {
         betragEuro,
         referenz,
         grund,
+        art,
+        waehrung,
+        cdtDbtInd,
+        gebucht,
         quelle: format,
         importId,
         status: "offen",
@@ -1234,6 +1383,54 @@ function abrechnungRechnungZuBankShape(r, abrZustand, stichtag, legacy = null) {
   const raum = typeof r.raum === "string" && r.raum.trim()
     ? r.raum.trim()
     : (legacyPassend && typeof legacyPassend.raum === "string" && legacyPassend.raum.trim() ? legacyPassend.raum.trim() : "");
+  let letzteRuecklastschrift = legacyPassend && istObjekt(legacyPassend.letzteRuecklastschrift)
+    ? legacyPassend.letzteRuecklastschrift
+    : null;
+  const rlEreignisIds = [];
+  if (status === "ruecklastschrift") {
+    const rlBuchungen = Array.isArray(abrZustand.buchungen)
+      ? abrZustand.buchungen.filter((b) => istObjekt(b) && String(b.rechnungId) === String(r.id) && b.art === "ruecklastschrift")
+      : [];
+    const gebBuchungen = Array.isArray(abrZustand.buchungen)
+      ? abrZustand.buchungen.filter((b) => istObjekt(b) && String(b.rechnungId) === String(r.id) && b.art === "gebuehren")
+      : [];
+    const rlHistorie = Array.isArray(abrZustand.historie)
+      ? abrZustand.historie.filter((h) => istObjekt(h) && String(h.rechnungId) === String(r.id) && h.aktion === "ruecklastschrift")
+      : [];
+    for (const b of rlBuchungen) if (typeof b.ereignisId === "string" && b.ereignisId) rlEreignisIds.push(b.ereignisId);
+    for (const h of rlHistorie) if (typeof h.ereignisId === "string" && h.ereignisId) rlEreignisIds.push(h.ereignisId);
+    if (!letzteRuecklastschrift) {
+      const lastBuch = rlBuchungen.length > 0 ? rlBuchungen[rlBuchungen.length - 1] : null;
+      const lastHist = rlHistorie.length > 0 ? rlHistorie[rlHistorie.length - 1] : null;
+      const letzteRl = lastHist && (!lastBuch || String(lastHist.datum || "") >= String(lastBuch.datum || ""))
+        ? lastHist
+        : (lastBuch || lastHist);
+      const letzteGeb = gebBuchungen.length > 0 ? gebBuchungen[gebBuchungen.length - 1] : null;
+      if (letzteRl || letzteGeb) {
+        const quelle = letzteRl || letzteGeb;
+        const gebQuelle = letzteRl && Number.isSafeInteger(letzteRl.gebuehrenCent) && letzteRl.gebuehrenCent > 0
+          ? letzteRl
+          : (letzteGeb ? {
+            gebuehrenCent: letzteGeb.betragCent,
+            gebuehrenWaehrung: letzteGeb.waehrung || "EUR",
+            gebuehrenDetails: letzteGeb.gebuehrenDetails,
+          } : quelle);
+        const gebInfo = gebuehrenInfoAus(gebQuelle, quelle.waehrung || "EUR");
+        letzteRuecklastschrift = {
+          datum: datumKurz(quelle.datum),
+          grundcode: quelle.rohCode || quelle.rCode || "sonstige",
+          rCode: quelle.rCode || "sonstige",
+          rCodeKategorie: quelle.rCodeKategorie || "sonstige",
+          rohCode: quelle.rohCode || null,
+          gebuehrCent: gebInfo.gebuehrCent,
+          gebuehrenCent: gebInfo.gebuehrenCent,
+          gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+          gebuehrenDetails: gebInfo.gebuehrenDetails,
+          hinweis: textBereinigen(String(quelle.addtlInf || quelle.notiz || ""), 240) || "",
+        };
+      }
+    }
+  }
   return {
     id: String(r.id),
     rechnungsNummer,
@@ -1255,7 +1452,8 @@ function abrechnungRechnungZuBankShape(r, abrZustand, stichtag, legacy = null) {
     mahnstoppGrund: textBereinigen(String(r.mahnstoppGrund || ""), 240) || null,
     istTestrechnung: r.istTestrechnung === true,
     anbieter: legacyPassend && typeof legacyPassend.anbieter === "string" && legacyPassend.anbieter ? legacyPassend.anbieter : "rechnung",
-    letzteRuecklastschrift: legacyPassend && istObjekt(legacyPassend.letzteRuecklastschrift) ? legacyPassend.letzteRuecklastschrift : null,
+    letzteRuecklastschrift,
+    ...(rlEreignisIds.length > 0 ? { rlEreignisIds } : {}),
     quelle: ABRECHNUNG_ZUSTAND_KEY,
   };
 }
@@ -1777,9 +1975,55 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             if (!syncErg.ok) {
               return fehler(503, syncErg.code || "STORE_BESCHAEDIGT", syncErg.fehler || "Abrechnungsabgleich fehlgeschlagen.");
             }
+            const ungeklaerteRuecklastschriftenAnzahl = Array.isArray(syncErg.ungeklaerteRuecklastschriften)
+              ? syncErg.ungeklaerteRuecklastschriften.length
+              : 0;
+            if (ungeklaerteRuecklastschriftenAnzahl > 0) {
+              const neueUkRl = syncErg.ungeklaerteRuecklastschriften.map((u) => {
+                const gebInfo = gebuehrenInfoAus(u, u.waehrung || "EUR");
+                return auditDetailsBereinigen({
+                  id: ID_RE.test(String(u.id || "")) ? String(u.id) : deterministischeId("uk", ["rl-unmatched", format, u.referenz || "", u.betragCent]),
+                  datum: datumKurz(u.datum) || heuteTag,
+                  betragEuro: Number.isSafeInteger(u.betragCent) ? runde2(u.betragCent / 100) : 0,
+                  referenz: referenzKurzSauber(String(u.referenz || ""), "", 140),
+                  grund: "Rücklastschrift ohne eindeutige Rechnungszuordnung",
+                  art: "ruecklastschrift",
+                  waehrung: typeof u.waehrung === "string" && WAEHRUNG_ISO_RE.test(u.waehrung) ? u.waehrung : "EUR",
+                  cdtDbtInd: "DBIT",
+                  gebucht: true,
+                  quelle: format,
+                  importId,
+                  status: "offen",
+                  zuordnung: null,
+                  ...(gebInfo.gebuehrenCent !== 0 || gebInfo.gebuehrenDetails.length > 0 ? {
+                    gebuehrCent: gebInfo.gebuehrCent,
+                    gebuehrenCent: gebInfo.gebuehrenCent,
+                    gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+                    gebuehrenDetails: gebInfo.gebuehrenDetails,
+                  } : {}),
+                });
+              });
+              const ukErg = await bankAbgleichAendern(store, (depot) => {
+                const bekannt = new Set(depot.ungeklaerte.map((x) => String(x.id)));
+                const hinz = neueUkRl.filter((x) => !bekannt.has(String(x.id)));
+                if (hinz.length === 0) return { status: 200, ok: true };
+                const cap = kapazitaetPruefen(depot, { ungeklaerte: hinz.length });
+                if (cap) return cap;
+                for (const item of hinz) depot.ungeklaerte.push(item);
+                return { status: 200, ok: true };
+              });
+              if (!ukErg || ukErg.status !== 200) {
+                return fehler(
+                  ukErg && Number.isInteger(ukErg.status) ? ukErg.status : 503,
+                  (ukErg && ukErg.code) || "KAPAZITAETSGRENZE_ERREICHT",
+                  (ukErg && ukErg.fehler) || "Ungeklärte Rücklastschriften konnten nicht gespeichert werden.",
+                );
+              }
+            }
             abrechnungSync = {
               anzahlSynchronisiert: syncErg.anzahlSynchronisiert,
               uebersprungenDuplikate: syncErg.uebersprungenDuplikate,
+              ungeklaerteRuecklastschriftenAnzahl,
               fehlerAnzahl: syncErg.fehlerListe.length,
               autoMahnungLiveFreigegeben: syncErg.autoMahnungLiveFreigegeben,
             };
@@ -1833,6 +2077,18 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           if (!vorgang) return { status: 404, code: "VORGANG_NICHT_GEFUNDEN", fehler: "Ungeklärter Vorgang nicht gefunden." };
           if (vorgang.status === "zugeordnet") {
             return { status: 409, code: "BEREITS_ZUGEORDNET", fehler: "Dieser Vorgang ist bereits zugeordnet." };
+          }
+          if (
+            vorgang.art !== "crdt_eur_gebucht"
+            || vorgang.waehrung !== "EUR"
+            || vorgang.cdtDbtInd !== "CRDT"
+            || vorgang.gebucht !== true
+          ) {
+            return {
+              status: 409,
+              code: "VORGANG_NICHT_BUCHBAR",
+              fehler: "Dieser Klärungsvorgang ist keine gebuchte EUR-Gutschrift und kann nicht als Zahlungseingang zugeordnet werden.",
+            };
           }
           const cap = kapazitaetPruefen(depot, { audit: 1 });
           if (cap) return cap;
