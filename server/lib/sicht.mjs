@@ -928,7 +928,7 @@ const EINSTELLUNGEN_ERLAUBT_BASIS = Object.freeze([
   "pausen", "nachtVon", "nachtBis", "nachtschichtAbStunden", "zusatzurlaub",
   "quote", "pakete", "reihenfolge", "kontobeginn",
   "stundenkontoUebertrag", "feiertagsregel", "kontoGrenzeHart",
-  "jugendschutz", "s34a", "tarifbindung",
+  "jugendschutz", "s34a",
   "vertretungArt", "kleingruppeK",
   "branchenmodule", "regelwerte", "modulprotokoll", "kiSteuerung", "ausfallkette",
 ]);
