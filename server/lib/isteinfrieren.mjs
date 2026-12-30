@@ -1001,11 +1001,11 @@ export function* istEinfrierenSchritte(m, monat) {
     /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
        Vorjahressaldo ist nicht rechenbar — dann auch das Konto nicht (Prüffall kontoFehlt), nie geschätzt. */
-    const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : neustart ? { anfang: 0, art: "neustart" }
+    const ja = vorBeginn ? { anfang: Number.isFinite(Number(p.stundenuebertrag)) ? Number(p.stundenuebertrag) : 0, art: "start" } : neustart ? { anfang: 0, art: "neustart" }
       : yield* mitSchalterSchritte(schalterSnap, jahresAnfangSchritte(m, p, jahr, merk, ctx));
     /* E-KONTO-2 B: Wirkt ein Startsaldo (ja.startsaldo), ist er der Anfang (ue) und bleibt mit Tag und Stunden festgehalten (sa);
-       ohne ihn bleibt der Eintrag byte-gleich wie bisher. */
-    const ue = ja ? (ja.art === "start" && !ja.startsaldoAngerechnet && !ja.startsaldo ? p.stundenuebertrag || 0 : ja.anfang) : null;
+       ohne ihn bleibt der Eintrag byte-gleich wie bisher (numerisches ja.anfang, damit String-Überträge in datevHinweise greifen). */
+    const ue = ja ? ja.anfang : null;
     if (ja && ja.art === "uebertrag") uebertragen = true;
     const konto = vorBeginn || !ja ? null : yield* mitSchalterSchritte(schalterSnap, kontoBisSchritte(m, p, monat, dieser, merk, ctx, ja.anfang, kb, vormon));
     pm.g = t.g; pm.gg = t.gg; pm.ig = t.ig; pm.br = t.br; pm.ue = ue; pm.k = konto;

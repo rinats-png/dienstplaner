@@ -12,7 +12,7 @@
    { code, text }.
    ========================================================================== */
 
-import { brutto, bruttoAm, dauerAm, fenster, pausePflicht, pausenAnwesenheit, pausenLuecke, ruhezeitStunden, ruhezeitLage, toMin, uhrversatz, HOECHST_TAG } from "./regelwerk.mjs";
+import { brutto, bruttoAm, dauerAm, fenster, pausePflicht, pausenAnwesenheit, pausenAnwesenheitAm, pausenLuecke, ruhezeitStunden, ruhezeitLage, toMin, uhrversatz, HOECHST_TAG } from "./regelwerk.mjs";
 import { alterAm, zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { giltAlsIst } from "./pruefstand.mjs";
@@ -132,13 +132,17 @@ export function regelHinweise(m, personId, datum, ist) {
     anwesend = bruttoAm(datum, dienst);
   }
   const netto = geteilt ? dauerAm(datum, dienst) : anwesend - pause / 60;
+  /* Unrundete Minuten für Schwellen (sonst z. B. 580/60 = 9,67 h → +12 s Fehlalarm an 4,5/6/9 h). */
+  const anwesendExakt = pausenAnwesenheitAm(datum, dienst);
+  const pruefNetto = (Math.round(anwesendExakt * 60) - pause) / 60;
   const luecke = geteilt ? pausenLuecke(dienst) : 0;
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(personId));
   const alter = p ? alterAm(p.geburtstag || p.geburtsdatum, datum) : null;
   const jugendlich = alter !== null && alter < 18;
 
-  /* C4: Pause (§ 4 ArbZG; Jugendliche § 11 JArbSchG, WP-16) — gegen die Anwesenheit gerechnet. */
-  const noetig = pausePflicht(netto, jugendlich);
+  /* C4: Pause (§ 4 ArbZG; Jugendliche § 11 JArbSchG, WP-16) — gegen die Anwesenheit gerechnet (wie pauseGenuegt:
+     eine Lücke unter 15 min zählt als Anwesenheit, W13 L-1). */
+  const noetig = pausePflicht(pruefNetto, jugendlich);
   const norm = jugendlich ? "§ 11 JArbSchG" : "§ 4 ArbZG";
   if (pause + luecke < noetig)
     aus.push({ code: "PAUSE", text: pause

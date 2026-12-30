@@ -268,7 +268,7 @@ export function pruefen(m, von, bis) {
         /* W205 (A-7, § 13 JArbSchG, dunkel: CENTRIC_JARBSCHG13_HINWEIS): Jugendliche brauchen 12 h Freizeit. Nur ein
            Hinweis (info) — hart oder Hinweis ist nicht entschieden. Unter der Ruhezeitgrenze meldet schon der Befund oben. */
         else if (ruhe < JUGEND_FREIZEIT_STUNDEN && reihe[i].d >= von && reihe[i].d <= bis && jugendfreizeitAn()) {
-          const alter = alterAm(p.geburtstag || p.geburtsdatum, reihe[i].d);
+          const alter = alterAm(p.geburtstag || p.geburtsdatum, reihe[i - 1].d);
           if (alter !== null && alter < 18)
             push({ art: "schutz", schwere: "info", datum: reihe[i].d, ref: `${p.id}|jarbschg13`, personId: p.id,
               titel: `Freizeit unter 12 h (Jugendliche, § 13 JArbSchG) — ${p.nachname}`,

@@ -835,7 +835,7 @@ export function istStunden(m, p, ym, opt) {
                 } else {
                   const rawStart = erf.start || da.start;
                   const rawEnde = erf.ende || da.ende;
-                  const rawPause = erf.pause !== undefined && erf.pause !== null && Number.isFinite(Number(erf.pause)) ? Number(erf.pause) : (da.pause || 0);
+                  const rawPause = erf.pause !== undefined && erf.pause !== null && (typeof erf.pause !== "string" || erf.pause.trim() !== "") && Number.isFinite(Number(erf.pause)) ? Number(erf.pause) : (da.pause || 0);
                   const hasZweiter = !!(erf.zweiterAbschnitt && typeof erf.zweiterAbschnitt === "object") || (!erf.start && !erf.ende && !!da.zweiterAbschnitt);
                   if (!hasZweiter && nonDst && nonDst[i] === 1 && typeof rawStart === "string" && typeof rawEnde === "string" && typeof rawPause === "number") {
                     if (lastErfS !== rawStart || lastErfE !== rawEnde || lastErfP !== rawPause) {
