@@ -247,7 +247,8 @@ const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-27 (W12-TOUCH-44PX): Schließen-Knopf in RechtFenster und Links in RechtLeiste auf max(44px, var(--v4-ziel, 44px)) Touch-Zielgröße (WCAG 2.5.8 / Crystal 1.5 Mobile & Tablet); keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-28 (W-KI-02B, PR #930): src/rechtstexte.jsx übernimmt KI_DATENSCHUTZ_HINWEIS (Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsprüfung, kein ZDR/EU-Only); keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-30 (W11-20, PR #1049): KI_AVV_ZEILE ohne interne apiBudget-Werte und oeffentlicherRechtstext() strippt internen BE-02-apiBudget-Halbsatz in datenschutz; keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
-  "src/rechtstexte.jsx": "86fd59aa2103943061891131c420bd0cf3b5c55e5bfcf6ec804c83a533efcbf1",
+  /* Pin-Neubasierung 2026-12-30 (W13, F-02 / 01.04): oeffentlicherRechtstext() entfernt interne Repo-Dateiverweise (rechtsquellen.md, website/build.py) aus der öffentlichen Impressum-Anzeige; Rohdatei und Status: ENTWURF unverändert, keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
+  "src/rechtstexte.jsx": "6ea8f45d5d7db7d383dc8f496f5054bbd0662871f4a5303c7b1248b9c8f5c4cf",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)

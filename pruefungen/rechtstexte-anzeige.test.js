@@ -104,6 +104,27 @@ describe("Rechtstexte: Anzeigeliste", () => {
     expect(hatPlatzhalter(synthese)).toBe(true);
   });
 
+  it("öffentliches Impressum entfernt interne Repo-Dateiverweise (rechtsquellen.md, website/build.py) idempotent ohne Entwurf-Status zu verbergen", () => {
+    const impressumMd = ALLE_RECHTSTEXTE.find((t) => t.id === "impressum").text;
+    const einmal = oeffentlicherRechtstext(impressumMd, "impressum");
+    const zweimal = oeffentlicherRechtstext(einmal, "impressum");
+    expect(einmal).not.toContain("rechtsquellen.md");
+    expect(einmal).not.toContain("website/build.py");
+    expect(einmal).toContain("gegengeprüft).");
+    expect(einmal).toContain("entsprechen dem Website-Impressum.");
+    expect(einmal).toContain("Status: ENTWURF");
+    expect(zweimal).toBe(einmal);
+    expect(oeffentlicherRechtstext(impressumMd)).toBe(einmal);
+    expect(hatPlatzhalter(impressumMd)).toBe(true);
+    expect(impressumMd).toContain("rechtsquellen.md");
+    expect(impressumMd).toContain("website/build.py");
+
+    const html = renderToStaticMarkup(h(Rechtstext, { id: "impressum" }));
+    expect(html).not.toContain("rechtsquellen.md");
+    expect(html).not.toContain("website/build.py");
+    expect(html).toContain("Status: ENTWURF");
+  });
+
   it("KI-Datenschutzhinweis (Gemini Developer API, Paid Services) ist tief eingefroren, konsistent und wird in datenschutz/agb/avv idempotent angeglichen", () => {
     expect(KI_DATENSCHUTZ_HINWEIS_VERSION).toBe("2026-12-28-gemini-v1");
     expect(Object.isFrozen(KI_DATENSCHUTZ_HINWEIS)).toBe(true);
