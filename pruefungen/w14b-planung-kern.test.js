@@ -157,12 +157,17 @@ describe("W14-B Planentwurf & Veröffentlichung", () => {
    2. Jahresansicht & Schichtfolge
    ========================================================================== */
 describe("W14-B Jahresansicht & Schichtfolge", () => {
-  it("Jahresansicht rendert 200 Personen und verträgt leere Einheiten ohne Absturz", () => {
+  it("Jahresansicht paginiert 200 Personen ab 60 Einträgen und verträgt leere Einheiten ohne Absturz", () => {
     const personen = Array.from({ length: 200 }, (_, i) => person(`p${i}`, "mitarbeiter", { vorname: `Vor${i}`, nachname: `Nach${i}` }));
     const m200 = basisBetrieb({ personen });
     const html200 = renderToStaticMarkup(h(Jahresansicht, { sitz: { mandant: m200, person: { ...personen[0], bereich: "e1" }, rolle: "leitung" }, ym: "2026-06", oeffnePerson: () => {} }));
     expect(html200).toContain("Nach0");
-    expect(html200).toContain("Nach199");
+    expect(html200).toContain("Nach59");
+    expect(html200).not.toContain("Nach60");
+    expect(html200).not.toContain("Nach199");
+    expect(html200).toContain("60 von 200 Personen angezeigt");
+    expect(html200).toContain("Weitere 60 anzeigen");
+    expect(html200).toContain("Alle 200 anzeigen");
 
     const leer = basisBetrieb({ einheiten: [], personen: [person("l1", "leitung", { bereich: "ALLE" })] });
     const htmlLeer = renderToStaticMarkup(h(Jahresansicht, { sitz: { mandant: leer, person: leer.personen[0], rolle: "leitung" }, ym: "2026-06", oeffnePerson: () => {} }));
