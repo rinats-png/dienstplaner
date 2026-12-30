@@ -1510,7 +1510,7 @@ export function rechnungPDF(rg) {
   T.push({ x: 20, y, text: `Verwendungszweck ${rg.nummer}`, size: 9.5, farbe: "#302721" }); y += 10;
   if (rg.betreiber.kleinunternehmer === true) {
     T.push({ x: 20, y, text: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", size: 8.5, farbe: "#625950" }); y += 4.5;
-  } else {
+  } else if (rg.betreiber.ustId) {
     T.push({ x: 20, y, text: `Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}`, size: 8.5, farbe: "#625950" }); y += 4.5;
   }
   const zusatzPdf = [
@@ -1573,7 +1573,7 @@ ${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">${escHtml(rg.rabattText ? `R
 <tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${escHtml(eur(rg.brutto))}</b></td></tr></table>
 <p style="margin-top:20pt;font-size:10pt;color:#302721">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
 IBAN ${escHtml(rg.betreiber.iban)}${rg.betreiber.bic ? `<br>BIC ${escHtml(rg.betreiber.bic)}` : ""}${rg.betreiber.bankname ? `<br>Bank ${escHtml(rg.betreiber.bankname)}` : ""}${rg.betreiber.glaeubigerId ? `<br>Gläubiger-ID ${escHtml(rg.betreiber.glaeubigerId)}` : ""}<br>Verwendungszweck ${escHtml(rg.nummer)}</p>
-<p style="font-size:8.5pt;color:#625950">${rg.betreiber.kleinunternehmer === true ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : `Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}`}${rg.betreiber.steuernummer ? `<br>Steuernummer ${escHtml(rg.betreiber.steuernummer)}` : ""}${rg.betreiber.wirtschaftsIdNr ? `<br>Wirtschafts-IdNr. ${escHtml(rg.betreiber.wirtschaftsIdNr)}` : ""}${rg.betreiber.registergericht || rg.betreiber.registernummer ? `<br>Register ${escHtml([rg.betreiber.registergericht, rg.betreiber.registernummer].filter(Boolean).join(" "))}` : ""}${rg.betreiber.geschaeftsfuehrung ? `<br>Geschäftsführung ${escHtml(rg.betreiber.geschaeftsfuehrung)}` : ""}${rg.betreiber.email || rg.betreiber.telefon ? `<br>${escHtml([rg.betreiber.email, rg.betreiber.telefon].filter(Boolean).join(" · "))}` : ""}<br>
+<p style="font-size:8.5pt;color:#625950">${rg.betreiber.kleinunternehmer === true ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : (rg.betreiber.ustId ? `Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}` : "")}${rg.betreiber.steuernummer ? `<br>Steuernummer ${escHtml(rg.betreiber.steuernummer)}` : ""}${rg.betreiber.wirtschaftsIdNr ? `<br>Wirtschafts-IdNr. ${escHtml(rg.betreiber.wirtschaftsIdNr)}` : ""}${rg.betreiber.registergericht || rg.betreiber.registernummer ? `<br>Register ${escHtml([rg.betreiber.registergericht, rg.betreiber.registernummer].filter(Boolean).join(" "))}` : ""}${rg.betreiber.geschaeftsfuehrung ? `<br>Geschäftsführung ${escHtml(rg.betreiber.geschaeftsfuehrung)}` : ""}${rg.betreiber.email || rg.betreiber.telefon ? `<br>${escHtml([rg.betreiber.email, rg.betreiber.telefon].filter(Boolean).join(" · "))}` : ""}<br>
 Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.</p>
 </body></html>`;
 }
@@ -5258,7 +5258,8 @@ export function vollExport(m0) {
   tabellen.personen = m.personen.map((p) => ({
     id: p.id, personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname,
     funktion: p.funktion, email: p.email || "", eintritt: p.eintritt, austritt: p.austritt || "",
-    wochenstunden: p.wochenstunden, urlaubsanspruch: p.urlaubsanspruch,
+    wochenstunden: typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden) ? String(p.wochenstunden).replace(".", ",") : p.wochenstunden,
+    urlaubsanspruch: typeof p.urlaubsanspruch === "number" && Number.isFinite(p.urlaubsanspruch) ? String(p.urlaubsanspruch).replace(".", ",") : p.urlaubsanspruch,
     einheit: (m.einheiten.find((e) => e.id === einheitAm(p, heute())) || {}).name || "",
     rolle: p.rolle, springer: p.springer ? "ja" : "nein",
     qualifikationen: p.qualifikationen.map((q) =>
@@ -5346,8 +5347,8 @@ export function tabelleCSV(zeilen) {
   const spalten = Object.keys(zeilen[0]);
   /* Text gegen Formel-Injection (csvText, SI-02), Zahlen unverändert. */
   const feld = (v) => (typeof v === "number" ? csvFeld(v) : csvText(v));
-  return "\uFEFF" + [spalten.map(csvText).join(";"),
-    ...zeilen.map((z) => spalten.map((s) => feld(z[s])).join(";"))].join("\r\n");
+  return ("\uFEFF" + [spalten.map(csvText).join(";"),
+    ...zeilen.map((z) => spalten.map((s) => feld(z[s])).join(";"))].join("\r\n")).normalize("NFC");
 }
 /* --------------------------------------------------------------------------
    STANDORTWAHL

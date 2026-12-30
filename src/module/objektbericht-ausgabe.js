@@ -68,7 +68,7 @@ export function objektberichtDatei(k, { objektId, von, bis }) {
   const dienstzeit = typeof k.dienstzeit === "function" ? k.dienstzeit : () => null;
   const b = objektberichtDaten(k.m, { objektId, von, bis, zugriff: k.berichtZugriff, dienstzeit });
   if (b.grund) return { grund: b.grund };
-  return { name: `objektbericht_${dateiteil(objektId)}_${von}_${bis}.csv`, inhalt: objektberichtCsv(b), typ: "text/csv;charset=utf-8" };
+  return { name: `objektbericht_${dateiteil(objektId)}_${von}_${bis}.csv`, inhalt: "\uFEFF" + objektberichtCsv(b), typ: "text/csv;charset=utf-8" };
 }
 
 /**

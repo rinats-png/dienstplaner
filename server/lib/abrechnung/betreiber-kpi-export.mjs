@@ -45,7 +45,7 @@ export const EXPORT_ARTEN = Object.freeze([
 export const EXPORT_FORMATE = Object.freeze(["csv", "datev_extf", "xlsx", "zip"]);
 export const DATEV_HINWEIS = "DATEV-kompatibles EXTF-CSV-Format (nicht DATEV-zertifiziert; vor Import durch Steuerberatung prüfen).";
 
-const FORMEL_ROH_RE = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r\n])/u; // eslint-disable-line no-control-regex
+const FORMEL_ROH_RE = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r\n])/u; // eslint-disable-line no-control-regex
 const ZIP_NAME_ERLAUBT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const DATEV_AGGREGAT_ARTEN = new Set(["monatsauswertung", "jahresauswertung"]);
 const ZIP32_MAX_EINTRAEGE = 0xffff;

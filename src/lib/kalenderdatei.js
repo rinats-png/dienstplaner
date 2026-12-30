@@ -68,8 +68,10 @@ export function berlinZeit(datum, min) {
  */
 export function kalenderDatei(m, p, tage, { stempel = new Date() } = {}) {
   const utc = (dt) => dt.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  const personName = [p.vorname, p.nachname].filter(Boolean).join(" ");
+  const betriebName = m.name || "";
   const z = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CENTRIC//DE", "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH", `X-WR-CALNAME:${icsText(`Dienstplan ${p.vorname} ${p.nachname}`)}`,
+    "METHOD:PUBLISH", `X-WR-CALNAME:${icsText(personName ? `Dienstplan ${personName}` : "Dienstplan")}`,
     "X-PUBLISHED-TTL:PT6H", "REFRESH-INTERVAL;VALUE=DURATION:PT6H"];
   for (const d of tage) {
     const t = personTag(m, p, d);
@@ -81,7 +83,7 @@ export function kalenderDatei(m, p, tage, { stempel = new Date() } = {}) {
       z.push("BEGIN:VEVENT", `UID:${uidTeil(p.id)}-${d}@centric`, `DTSTAMP:${utc(stempel)}`,
         `DTSTART;VALUE=DATE:${d.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${addDays(d, 1).replace(/-/g, "")}`,
         `SUMMARY:${icsText(`${da.name} (ohne Uhrzeit)`)}`, ...(da.ort ? [`LOCATION:${icsText(da.ort)}`] : []),
-        `DESCRIPTION:${icsText(`${m.name} · ohne Uhrzeit`)}`, "END:VEVENT");
+        `DESCRIPTION:${icsText([betriebName, "ohne Uhrzeit"].filter(Boolean).join(" · "))}`, "END:VEVENT");
       continue;
     }
     /* Wie der Serverfeed: Ende ≤ Beginn heißt Ende am Folgetag; „24:00“ ist Mitternacht des Folgetags. */
@@ -91,7 +93,7 @@ export function kalenderDatei(m, p, tage, { stempel = new Date() } = {}) {
     const termin = (uid, von, bis) => z.push("BEGIN:VEVENT", `UID:${uidTeil(uid)}@centric`, `DTSTAMP:${utc(stempel)}`,
       `DTSTART:${um(von)}`, `DTEND:${um(bis)}`, `SUMMARY:${icsText(da.name)}`,
       ...(da.ort ? [`LOCATION:${icsText(da.ort)}`] : []),
-      `DESCRIPTION:${icsText(`${m.name} · ${n1(dauer(da))} h`)}`, "END:VEVENT");
+      `DESCRIPTION:${icsText([betriebName, `${n1(dauer(da))} h`].filter(Boolean).join(" · "))}`, "END:VEVENT");
     termin(`${p.id}-${d}`, ms, me);
     /* Geteilter Dienst: der zweite Abschnitt als eigener Termin mit eigener Kennung; die des ersten bleibt. */
     const zweiter = zweiterAbschnittLage(da);

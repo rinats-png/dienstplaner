@@ -51,7 +51,7 @@ describe("Datei: Inhalt genau objektberichtCsv, nur Planung und Leitung", () => 
       const d = objektberichtDatei(k, WAHL);
       const erwartet = objektberichtCsv(objektberichtDaten(k.m, { ...WAHL, zugriff: "voll", dienstzeit }));
       expect(erwartet).toContain("Pforte");
-      expect(d).toEqual({ name: `objektbericht_o1_${TAG}_${TAG}.csv`, inhalt: erwartet, typ: "text/csv;charset=utf-8" });
+      expect(d).toEqual({ name: `objektbericht_o1_${TAG}_${TAG}.csv`, inhalt: "\uFEFF" + erwartet, typ: "text/csv;charset=utf-8" });
       /* O1 a: keine Personenkennung, kein Name im Bericht */
       expect(d.inhalt).not.toMatch(/pers-anna|Lea|Leitung/);
     });

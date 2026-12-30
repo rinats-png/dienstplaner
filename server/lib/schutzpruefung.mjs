@@ -141,6 +141,7 @@ export const ZEITEN_FEHLEN_TEXT = "Bei dieser Dienstart fehlen Beginn oder Ende.
   + "vollständig prüfen — bitte die Uhrzeiten bei der Dienstart eintragen.";
 
 const UHRZEIT_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UHRZEIT_ENDE_HHMM = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 
 /**
  * Die EINE Gültigkeitsregel eines geteilten Dienstes (Branchenmodul geteilterdienst, Feld
@@ -157,8 +158,9 @@ export function geteilteAbschnitte(d) {
   if (!d || typeof d !== "object" || !d.zweiterAbschnitt) return null;
   const z = d.zweiterAbschnitt;
   if (typeof z !== "object" || Array.isArray(z) || Object.keys(z).some((k) => k !== "start" && k !== "ende")) return { fehler: "form" };
-  const ok = (s) => typeof s === "string" && UHRZEIT_HHMM.test(s);
-  if (![d.start, d.ende, z.start, z.ende].every(ok)) return { fehler: "zeit" };
+  const okStart = (s) => typeof s === "string" && UHRZEIT_HHMM.test(s);
+  const okEnde = (s) => typeof s === "string" && UHRZEIT_ENDE_HHMM.test(s);
+  if (!okStart(d.start) || !okEnde(d.ende) || !okStart(z.start) || !okEnde(z.ende)) return { fehler: "zeit" };
   const s1 = toMin(d.start); let e1 = toMin(d.ende); if (e1 <= s1) e1 += 1440;
   let s2 = toMin(z.start); if (s2 < s1) s2 += 1440;
   let e2 = toMin(z.ende); if (e2 <= s2) e2 += 1440;
