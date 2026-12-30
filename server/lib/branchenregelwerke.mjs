@@ -148,10 +148,14 @@ const hatSteuerzeichen = (s) => {
   return false;
 };
 const SKRIPT_RE = /<\s*script\b|javascript\s*:|vbscript\s*:|\bon[a-z]+\s*=/i;
-const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
+const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin|arbeitsunf/i;
+const PERSONENMERKMAL_CS_RE = /\bAU\b/;
 const ZULAESSIGE_FACHBEGRIFFE_RE = /\b(?:krankenh(?:a|ä)us(?:er|ern)?|krankenpflege(?:kraft|kräfte|kraefte|einrichtung|einrichtungen|dienst|dienste|heim|heime|schule|schulen|r|rin|rinnen)?|(?:sicherheits|pflege|betreuungs|service|objekt|wach)?dienstleistung(?:en)?|pflegeleistung(?:en)?)\b/gi;
-export const enthaeltPersonenmerkmal = (text) => typeof text === "string"
-  && PERSONENMERKMAL_RE.test(text.replace(ZULAESSIGE_FACHBEGRIFFE_RE, ""));
+export const enthaeltPersonenmerkmal = (text) => {
+  if (typeof text !== "string") return false;
+  const bereinigt = text.replace(ZULAESSIGE_FACHBEGRIFFE_RE, " ");
+  return PERSONENMERKMAL_RE.test(bereinigt) || PERSONENMERKMAL_CS_RE.test(bereinigt);
+};
 const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -2957,8 +2961,8 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
   const rw = istObjekt(regelwerk) ? regelwerk : {};
   const pb = istObjekt(rw.pflegePersonalbemessungS113c) ? rw.pflegePersonalbemessungS113c : null;
   const branchen = Array.isArray(rw.branchen) ? rw.branchen : [];
-  const istAmbulantPaket = branchen.includes("ambulante_pflege") || pb?.versorgungsform === "ambulant" || pb?.anwendbar === false;
-  const istPflegeKontext = rw.familie === "avr-diakonie" || pb !== null || branchen.some((b) => PEBEM_PFLEGE_BRANCHEN.has(b));
+  const istAmbulantPaket = branchen.some((b) => normPaketId(b) === "ambulante_pflege") || pb?.versorgungsform === "ambulant" || pb?.anwendbar === false;
+  const istPflegeKontext = rw.familie === "avr-diakonie" || pb !== null || branchen.some((b) => PEBEM_PFLEGE_BRANCHEN.has(normPaketId(b)));
 
   const einheitBasis = istObjekt(k.einheit) ? { ...k.einheit } : {};
   const einheitForm = einheitBasis.versorgungsform;

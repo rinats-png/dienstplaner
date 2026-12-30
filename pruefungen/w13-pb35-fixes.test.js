@@ -82,12 +82,23 @@ describe("W13B-1: Personenmerkmal-Prüfung erlaubt Branchenbegriffe, sperrt Art.
       "Verhalten im Dienst",
       "Zuverlässigkeit-Score",
       "Krankenpflege-Verhalten",
+      "AU-Quote",
+      "Arbeitsunfähigkeit",
+      "verKrankenhaushalten",
     ]) {
       const rw = vorlageFuerBranchenpaket("sicherheit");
       rw.name = schlecht;
       const val = validiereBranchenregelwerk(rw);
       expect(val.ok, schlecht).toBe(false);
     }
+
+    // Kleingeschriebenes "au" im normalen Wort (z. B. "Aufbau"/"Ausgleich") darf nicht blockiert werden
+    const harmlosAu = vorlageFuerBranchenpaket("sicherheit");
+    harmlosAu.name = "Ausgleich und Aufbau Sicherheit";
+    expect(validiereBranchenregelwerk(harmlosAu).ok).toBe(true);
+    const harmlosAu2 = vorlageFuerBranchenpaket("sicherheit");
+    harmlosAu2.name = "Sicherheit auf Dauer";
+    expect(validiereBranchenregelwerk(harmlosAu2).ok).toBe(true);
 
     const mitSchlechtemName = vorlageFuerBranchenpaket("klinik");
     mitSchlechtemName.name = "Krankenhaus Krankenstand";
@@ -134,6 +145,19 @@ describe("W13B-2: FN-12-Schutz gegen Vollstationär-Bypass bei ambulante_pflege 
     expect(ergAus.zustand).toBe("nicht_anwendbar");
     expect(ergAus.anwendbar).toBe(false);
     expect(ergAus.sperrt).toBe(false);
+
+    // Auch bei nicht-normalisierter branchen-Schreibweise (Großschreibung / Leerzeichen)
+    const ambUnnorm = vorlageFuerBranchenpaket("pflege");
+    ambUnnorm.branchen = [" Ambulante_Pflege "];
+    ambUnnorm.pflegePersonalbemessungS113c.versorgungsform = null;
+    ambUnnorm.pflegePersonalbemessungS113c.anwendbar = null;
+    const ergUnnorm = pruefePflegePersonalquoteS113c(ambUnnorm, {
+      einheit: { versorgungsform: "vollstationaer", fachkraefte: 3, pflegekraefte: 5 },
+      stichtag: "2026-12-31",
+    });
+    expect(ergUnnorm.zustand).toBe("nicht_anwendbar");
+    expect(ergUnnorm.anwendbar).toBe(false);
+    expect(ergUnnorm.sperrt).toBe(false);
   });
 });
 
@@ -219,6 +243,33 @@ describe("W13B-3: /api/branchenregelwerke validates kontext.stichtag & aligns st
     expect(erg.status).toBe(422);
     expect(erg.daten.ok).toBe(false);
     expect(erg.daten.code).toBe("STICHTAG_UNGUELTIG");
+
+    const ergHeute = await post({
+      aktion: "pruefen",
+      regelwerk: vorlageFuerBranchenpaket("pflege"),
+      kontext: { heute: "2026-02-29", ruhezeitStunden: 11, schichtStunden: 8, pausenMinuten: 30 },
+    });
+    expect(ergHeute.status).toBe(422);
+    expect(ergHeute.daten.ok).toBe(false);
+    expect(ergHeute.daten.code).toBe("STICHTAG_UNGUELTIG");
+  });
+
+  it("liefert 422 PLAN_VERLETZT auch bei pebemFehler (planpruefung.ok === false)", async () => {
+    const erg = await post({
+      aktion: "pruefen",
+      regelwerk: vorlageFuerBranchenpaket("pflege"),
+      kontext: {
+        stichtag: "2026-12-30",
+        ruhezeitStunden: 11,
+        schichtStunden: 8,
+        pausenMinuten: 30,
+        pflegeEinheit: { versorgungsform: "vollstationaer", fachkraefte: 10, pflegekraefte: 5 },
+      },
+    });
+    expect(erg.status).toBe(422);
+    expect(erg.daten.ok).toBe(false);
+    expect(erg.daten.code).toBe("PLAN_VERLETZT");
+    expect(erg.daten.planpruefung.ok).toBe(false);
   });
 
   it("liefert bei Planverletzung keinen widersprüchlichen HTTP 200 / code OK Zustand", async () => {

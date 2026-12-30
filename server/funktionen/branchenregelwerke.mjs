@@ -306,6 +306,9 @@ export default async function branchenregelwerke(req) {
         if (kontextObj && kontextObj.stichtag !== undefined && kontextObj.stichtag !== null && !tagGueltig(kontextObj.stichtag)) {
           return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
         }
+        if (kontextObj && kontextObj.heute !== undefined && kontextObj.heute !== null && !tagGueltig(kontextObj.heute)) {
+          return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+        }
         const stichtagRoh = typeof rumpf.stichtag === "string"
           ? rumpf.stichtag
           : (kontextObj && typeof kontextObj.stichtag === "string" ? kontextObj.stichtag : null);
@@ -315,7 +318,7 @@ export default async function branchenregelwerke(req) {
         const planpruefung = rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext)
           ? pruefePlanMitBranchenregelwerk(rumpf.regelwerk, { ...rumpf.kontext, mandant, ...(stichtagRoh && !rumpf.kontext.stichtag ? { stichtag: stichtagRoh } : {}) })
           : null;
-        const planVerletzt = Boolean(planpruefung && planpruefung.status === "verletzt");
+        const planVerletzt = Boolean(planpruefung && (planpruefung.status === "verletzt" || planpruefung.ok === false));
         const status = val.arbzgVerstoesse.length > 0 || !val.ok || planVerletzt ? 422 : 200;
         const code = val.arbzgVerstoesse.length > 0
           ? "ARBZG_VERLETZUNG"
