@@ -94,6 +94,12 @@ export function oeffentlicherRechtstext(quelle, id) {
     }
   }
   let text = aus.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  /* Interne Dateiverweise im Impressum entfernen (Rohdatei und Entwurf-Status bleiben für hatPlatzhalter unverändert). */
+  if (!id || id === "impressum") {
+    text = text
+      .replace(/,\s*siehe `rechtsquellen\.md`(?!\s+und\b)/g, "")
+      .replace(/ \(`website\/build\.py`\)/g, "");
+  }
   /* Idempotente Angleichung überholter KI-Entwurfssätze (7 Tage / ZDR / Anthropic-Laufzeit) an den verifizierten Gemini-Stand. */
   if (!id || id === "datenschutz") {
     text = text.replace(
