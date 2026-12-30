@@ -478,7 +478,7 @@
   top: max(var(--tc-safe-top), 10px);
   bottom: max(var(--tc-safe-bottom), 10px);
   left: max(var(--tc-safe-left), 10px);
-  width: min(300px, calc(100vw - 44px));
+  width: min(300px, calc(100vw - 24px - var(--tc-safe-left) - var(--tc-safe-right)));
   z-index: 61;
   display: flex;
   flex-direction: column;
@@ -649,7 +649,7 @@ html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste{
 html[data-v4-app] .sw-root .tc-shell .tc-nav-rail.seitenleiste[data-offen="ja"]{width:var(--tc-rail-breit);}
 html[data-v4-app] .sw-root .tc-shell .tc-nav-schublade.seitenleiste{
   position:fixed; top:max(var(--tc-safe-top), 10px); bottom:max(var(--tc-safe-bottom), 10px); left:max(var(--tc-safe-left), 10px);
-  width:min(300px, calc(100vw - 44px)); display:flex; flex-direction:column;
+  width:min(300px, calc(100vw - 24px - var(--tc-safe-left) - var(--tc-safe-right))); display:flex; flex-direction:column;
   padding:14px 12px; overflow-y:auto; overflow-x:hidden;
   transform:none; visibility:visible; z-index:61;
   background-color:var(--tc-glas-bg); background-image:none;
