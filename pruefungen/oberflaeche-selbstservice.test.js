@@ -91,12 +91,14 @@ describe("Krankmeldung: Beschäftigte melden, die Planung plant Ersatz", () => {
 });
 
 describe("Ansichten mit gekürzten Daten", () => {
-  it("8. OffeneSchichten: Meldungen, Zähler und Eignung nur für wer vergibt", () => {
+  it("8. OffeneSchichten: Meldungen, Zähler und Eignung nur für wer die Ausschreibung verantwortet", () => {
     const q = funktion("OffeneSchichten");
     expect(q).toContain('const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");');
-    expect(q).toContain("{!darfVergeben ? null : lage.anzahl === 0 ? (");
-    expect(q).toMatch(/!darfVergeben \? \(l\.dringend \? "offen · dringend" : "offen"\)/);
-    expect(q).toContain("{darfVergeben && <span>{zahl(lage.moeglich)} kämen infrage</span>}");
+    expect(q).toContain('const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));');
+    expect(q).toContain("const verwaltetAktuelle = !!a && kannVerwalten(a);");
+    expect(q).toContain("{!verwaltetAktuelle ? null : lage.anzahl === 0 ? (");
+    expect(q).toMatch(/!verwaltet \? \(l\.dringend \? "offen · dringend" : "offen"\)/);
+    expect(q).toContain("{verwaltetAktuelle && <span>{zahl(lage.moeglich)} kämen infrage</span>}");
   });
   it("9. Lenkzeiten: ohne Pflegerecht nur die eigene Person", () => {
     const q = funktion("Lenkzeiten");
