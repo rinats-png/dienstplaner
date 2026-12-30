@@ -32,6 +32,8 @@ export const KI_PFADE = Object.freeze({ anfrage: `${KI_BASIS}/anfrage`, auftrag:
 } });
 export const ABFRAGE_FRIST_MS = 130_000;
 export const ABFRAGE_TAKT_MS = 1_500;
+const FEHLERCODE_MUSTER = /^KI_[A-Z_]{1,40}$/;
+const fehlercodeAus = (body) => (body && typeof body.code === "string" && FEHLERCODE_MUSTER.test(body.code) ? body.code : null);
 
 /** Ist das eine Antwort, die als fertiger Entwurf gezeigt werden darf? (C2) */
 export function antwortLesen(json) {
@@ -71,19 +73,55 @@ export function kiClient({ fetchFn, kopf = () => ({}), schlafen = (ms) => new Pr
     /** @returns {Promise<{ zustand: string, antwort?: any, fehlercode?: string|null }>} — wirft nie */
     async anfragen(anfrage) {
       try {
-        const res = await rufen(KI_PFADE.anfrage, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(anfrage) });
-        let body = await lesen(res);
-        if (res.status >= 400) return { zustand: "fehler", fehlercode: body && typeof body.code === "string" ? body.code : null };
         const ende = jetzt() + ABFRAGE_FRIST_MS;
+        const mitFrist = async (pfad, init) => {
+          const rest = ende - jetzt();
+          if (rest <= 0) return { abgelaufen: true };
+          const ac = typeof AbortController === "function" ? new AbortController() : null;
+          let timer = null;
+          try {
+            const frist = new Promise((resolve) => {
+              timer = setTimeout(() => {
+                if (ac) ac.abort();
+                resolve({ abgelaufen: true });
+              }, rest);
+            });
+            const anfrageInit = ac ? { ...init, signal: ac.signal } : init;
+            return await Promise.race([
+              (async () => {
+                const res = await rufen(pfad, anfrageInit);
+                const body = await lesen(res);
+                return { abgelaufen: false, res, body };
+              })().catch(() => ({ abgelaufen: false, fehler: true })),
+              frist,
+            ]);
+          } finally {
+            if (timer !== null) clearTimeout(timer);
+          }
+        };
+
+        let ergebnis = await mitFrist(KI_PFADE.anfrage, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(anfrage) });
+        if (ergebnis.abgelaufen || ergebnis.fehler || !ergebnis.res || typeof ergebnis.res !== "object") return { zustand: "fehler", fehlercode: null };
+        let { res, body } = ergebnis;
+        if (res.status >= 400) return { zustand: "fehler", fehlercode: fehlercodeAus(body) };
+        if (res.status < 200 || res.status >= 300) return { zustand: "fehler", fehlercode: null };
+        let ersteId = null;
         for (;;) {
           const l = antwortLesen(body);
           if (l.zustand !== "laedt") return l;
           const id = body && body.auftragId;
-          if (typeof id !== "string" || jetzt() >= ende) return { zustand: "fehler", fehlercode: null };
-          await schlafen(ABFRAGE_TAKT_MS);
-          const r2 = await rufen(KI_PFADE.auftrag(id), { method: "GET" });
-          body = await lesen(r2);
-          if (r2.status >= 400) return { zustand: "fehler", fehlercode: body && typeof body.code === "string" ? body.code : null };
+          if (typeof id !== "string") return { zustand: "fehler", fehlercode: null };
+          if (ersteId === null) ersteId = id;
+          else if (id !== ersteId) return { zustand: "fehler", fehlercode: null };
+          const rest = ende - jetzt();
+          if (rest <= 0) return { zustand: "fehler", fehlercode: null };
+          await schlafen(Math.min(ABFRAGE_TAKT_MS, rest));
+          if (jetzt() >= ende) return { zustand: "fehler", fehlercode: null };
+          ergebnis = await mitFrist(KI_PFADE.auftrag(id), { method: "GET" });
+          if (ergebnis.abgelaufen || ergebnis.fehler || !ergebnis.res || typeof ergebnis.res !== "object") return { zustand: "fehler", fehlercode: null };
+          ({ res, body } = ergebnis);
+          if (res.status >= 400) return { zustand: "fehler", fehlercode: fehlercodeAus(body) };
+          if (res.status < 200 || res.status >= 300) return { zustand: "fehler", fehlercode: null };
         }
       } catch {
         return { zustand: "fehler", fehlercode: null };

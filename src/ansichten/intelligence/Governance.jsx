@@ -65,7 +65,7 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
         <details style={{ marginTop: 14 }}>
           <summary style={{ cursor: "pointer", minHeight: 24, color: C.text }}>{T.funktionen}</summary>
           <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-            {liste(e.funktionen).map((f) => (
+            {liste(e.funktionen).filter((f) => f && typeof f === "object").map((f) => (
               <li key={f.id} style={{ marginBottom: 8 }}>
                 <strong style={{ color: C.text }}>{f.id} {f.name}: {f.gesperrt ? T.gesperrt : f.an ? T.an : T.aus}</strong>
                 <div>{f.zweck}</div>
@@ -75,10 +75,10 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
           </ul>
         </details>
         <h2 style={kopf}>{T.aenderungen}</h2>
-        {liste(blaetter.aenderungsblatt).length === 0 ? <p style={{ margin: 0 }}>{T.keine}</p> : (
+        {liste(blaetter.aenderungsblatt).filter((a) => a && typeof a === "object").length === 0 ? <p style={{ margin: 0 }}>{T.keine}</p> : (
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            {blaetter.aenderungsblatt.map((a, i) => (
-              <li key={i}>{vertretungText([a.am ? fDatum(a.am) : "", rolle(a.vonRolle),
+            {liste(blaetter.aenderungsblatt).filter((a) => a && typeof a === "object").map((a, i) => (
+              <li key={i}>{vertretungText([typeof a.am === "string" && /^\d{4}-\d{2}-\d{2}/.test(a.am) ? fDatum(a.am.slice(0, 10)) : "", rolle(a.vonRolle),
                 [a.text, a.funktion, a.wert].filter(Boolean).join(": ")].filter(Boolean).join(" · "), mandant)}</li>))}
           </ul>)}
       </div>
@@ -92,14 +92,25 @@ export function Governance({ sitz, laden = governanceLaden, demo = false }) {
   const istDemo = demo === true || !!(sitz && sitz.demo === true)
     || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const r = sitz && sitz.person && sitz.person.rolle ? sitz.person.rolle : sitz && sitz.rolle;
-  const [blaetter, setBlaetter] = useState(null);
+  const mandantId = sitz && sitz.mandant ? sitz.mandant.id ?? null : null;
+  const [ergebnis, setErgebnis] = useState({ mandantId: null, daten: null });
   const stand = sitz && sitz.mandant && sitz.mandant.einstellungen ? sitz.mandant.einstellungen.kiSteuerung : null;
   useEffect(() => {
-    if (istDemo) { setBlaetter(null); return undefined; }
+    if (istDemo || !GOVERNANCE_ROLLEN.includes(r)) {
+      setErgebnis({ mandantId: null, daten: null });
+      return undefined;
+    }
     let aktiv = true;
-    if (GOVERNANCE_ROLLEN.includes(r)) laden().then((b) => { if (aktiv) setBlaetter(b); }).catch(() => {});
+    try {
+      Promise.resolve(laden())
+        .then((b) => { if (aktiv) setErgebnis({ mandantId, daten: b }); })
+        .catch(() => { if (aktiv) setErgebnis({ mandantId, daten: null }); });
+    } catch {
+      if (aktiv) setErgebnis({ mandantId, daten: null });
+    }
     return () => { aktiv = false; };
-  }, [laden, r, stand, istDemo]);
+  }, [laden, r, mandantId, stand, istDemo]);
   if (istDemo) return null;
+  const blaetter = ergebnis.mandantId === mandantId ? ergebnis.daten : null;
   return GOVERNANCE_ROLLEN.includes(r) ? <GovernanceBlaetter blaetter={blaetter} mandant={sitz.mandant} /> : null;
 }
