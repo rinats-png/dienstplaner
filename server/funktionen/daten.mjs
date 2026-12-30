@@ -120,7 +120,7 @@ import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom } from "../lib/nachgeben.mjs";
 import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
-import { TEILWEG_FORMAT, erlaubteEintragFelder, ANHANG_FELDER, ANHANG_ROLLEN, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
+import { TEILWEG_FORMAT, erlaubteEintragFelder, ANHANG_FELDER, ANHANG_ROLLEN, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen, version as teilVersion } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, jsonBytes, jsonBytesFestSchritte, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben, journalSchluessel,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler, einsatzortAmAngleichen } from "../lib/geo.mjs";
@@ -3206,8 +3206,8 @@ async function behandeln(req, context, ctx) {
       let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschGewaehlt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0;
       /* W248: nur aus der Rechnung des Servers (Löschlauf; W248b: Speicherweg, unten), nie aus der Übermittlung. */
       let serverAnonym = null;
-      /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb und die Epoche. */
-      let teilBeruehrt = null, teilMandant = null, teilEpoche = null;
+      /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb, die Epoche und serverseitig bereinigte Zuordnungen. */
+      let teilBeruehrt = null, teilMandant = null, teilEpoche = null, teilEBSichtVorher = null, teilBereinigt = null;
       /* Wiederholschutz je Sitzung (teilweg.mjs): Kennung der Sitzung und Abdruck des Rumpfs. */
       const teilSitzung = teilweg ? lese.sitzungsKennung || null : null;
       const teilAbdruck = teilweg && rumpf && typeof rumpf === "object" && !teileFormFehler(rumpf, s) ? rumpfAbdruck(rumpf) : null;
@@ -3350,6 +3350,8 @@ async function behandeln(req, context, ctx) {
           etag = jetzt.stand;
           teilBeruehrt = a.beruehrt;
           teilEpoche = jetzt.epoche;
+          const ebSichtV = sichtBetrieb(sichtT, teilMandant)?.einsatzbereiche;
+          teilEBSichtVorher = ebSichtV && typeof ebSichtV === "object" && !Array.isArray(ebSichtV) ? ebSichtV : null;
           const vorab = await gestaltVorab(bestand);
           if (vorab) return vorab;
         }
@@ -3920,7 +3922,22 @@ async function behandeln(req, context, ctx) {
         /* Tageszuordnung Einsatzort (Geo P2, ISSUE:12): fehlt das Feld ganz, bleibt der gespeicherte Stand. */
         einsatzortAmAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
         /* Entfällt der Dienst einer Person an einem Tag in diesem Schreiben, entfällt ihre Tageszuordnung mit (kein verwaister Eintrag). */
+        const ebVorB = teilweg && teilMandant && Array.isArray(zuSchreiben.mandanten)
+          ? (zuSchreiben.mandanten.find((x) => x && x.id === teilMandant)?.einsatzbereiche || null)
+          : null;
         bestandZuordnungenBereinigen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        if (teilweg && teilMandant && teilBeruehrt && ebVorB && typeof ebVorB === "object" && !Array.isArray(ebVorB)) {
+          const ebNachB = Array.isArray(zuSchreiben.mandanten)
+            ? (zuSchreiben.mandanten.find((x) => x && x.id === teilMandant)?.einsatzbereiche || null)
+            : null;
+          if (ebNachB !== ebVorB) {
+            if (!teilBeruehrt.kern.includes("einsatzbereiche")) teilBeruehrt.kern.push("einsatzbereiche");
+            const entferntEB = Object.keys(ebVorB).filter((k) => (!ebNachB || !Object.prototype.hasOwnProperty.call(ebNachB, k))
+              && !!teilEBSichtVorher && Object.prototype.hasOwnProperty.call(teilEBSichtVorher, k));
+            if (entferntEB.length) teilBereinigt = { einsatzbereiche: entferntEB, vorherVersion: teilVersion(teilEBSichtVorher) };
+            if (c) return { stufe1: "einsatzbereiche-bereinigt" };
+          }
+        }
         const ebS = einheitenBedarfFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
         if (ebS) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${ebS.grund}`, wer);
@@ -4435,6 +4452,7 @@ async function behandeln(req, context, ctx) {
           const sichtN = bestandFuerAntwort(personenAngleichen(zuSchreiben), s);
           teilAntwort = { ok: true, etag: erg.stand, epoche: erg.epoche || teilEpoche,
             versionen: await inHaeppchen(beruehrteVersionenSchritte(sichtN, teilMandant, teilBeruehrt)), zusammengefuehrt: false,
+            ...(teilBereinigt ? { bereinigt: teilBereinigt } : {}),
             /* E-K1: die Einträge so, wie sie nach der Kette gespeichert sind (die Kette normalisiert, z. B. leere Felder). Die Oberfläche
                setzt ihre Basis auf diese Fassung — sonst träfe die nächste Änderung desselben Antrags auf einen scheinbaren Konflikt. */
             ...(rumpf.eintraege ? { eintraege: Object.fromEntries(Object.entries(rumpf.eintraege).map(([feld, liste]) => {
@@ -4455,7 +4473,7 @@ async function behandeln(req, context, ctx) {
         const r = await kette(c);
         if (!(r && typeof r === "object" && "stufe1" in r)) { await cFreigeben(c); return r; }
         rueckfallZaehlen(String(r.stufe1));
-        bestand = null; etag = null; teilBeruehrt = null; teilMandant = null; teilEpoche = null; serverAnonym = null;
+        bestand = null; etag = null; teilBeruehrt = null; teilMandant = null; teilEpoche = null; teilEBSichtVorher = null; teilBereinigt = null; serverAnonym = null;
         return kette(null);
       });
       const gesperrt = s.rolle === "betreiber" && !teilweg && !loeschweg && bestandHatPilotNr(bestand)

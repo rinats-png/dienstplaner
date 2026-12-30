@@ -2376,6 +2376,31 @@ function teilplanVorbereiten(m, reife) {
   const ausPersonen = new Set();
   const ausAbwesenheiten = new Set();
   const ausVorgaben = new Set();
+  const personVon = new Map((Array.isArray(m.personen) ? m.personen : []).filter((p) => p && p.id !== undefined && p.id !== null).map((p) => [String(p.id), p]));
+  const nachIdListe = (arr) => {
+    const map = new Map();
+    for (let i = 0; i < arr.length; i++) {
+      const e = arr[i];
+      const key = String(e && e.id !== undefined ? e.id : `#${i}`);
+      const bucket = map.get(key);
+      if (bucket) bucket.push(e);
+      else map.set(key, [e]);
+    }
+    return map;
+  };
+  const abwListe = Array.isArray(m.abwesenheiten) ? m.abwesenheiten : [];
+  const abwVonId = nachIdListe(abwListe);
+  const vorgListe = Array.isArray(m.vorgaben) ? m.vorgaben : [];
+  const vorgVonId = nachIdListe(vorgListe);
+  const qualKatalog = new Set((Array.isArray(m.qualifikationen) ? m.qualifikationen : []).filter((q) => q && typeof q.id === "string" && q.id.trim()).map((q) => q.id));
+  const verlangtQual = (Array.isArray(m.dienstarten) ? m.dienstarten : []).some((d) => d && d.mindestQual && typeof d.mindestQual === "object" && Object.values(d.mindestQual).some((n) => Number(n) > 0));
+  const personQualKaputt = (p) => {
+    if (!p) return false;
+    const pq = p.qualifikationen;
+    if (pq === undefined || pq === null) return verlangtQual;
+    if (!Array.isArray(pq)) return true;
+    return pq.some((q) => typeof q !== "string" || !q.trim() || !qualKatalog.has(q));
+  };
   for (const l of fehlt) {
     const ids = Array.isArray(l.ids) ? l.ids : [];
     if (l.punkt === "zeitraum" || l.punkt === "dienstarten" || l.punkt === "bedarf" || l.punkt === "schichtsystem" || l.punkt === "regeln") return null;
@@ -2385,28 +2410,58 @@ function teilplanVorbereiten(m, reife) {
       continue;
     }
     if (l.punkt === "qualifikationen") {
-      if (!ids.length || l.ziel?.ansicht === "qualifikationen") return null;
+      if (!ids.length || l.ziel?.ansicht !== "personal") return null;
+      if (typeof l.text === "string" && l.text.startsWith("Für ")) return null;
+      if (!ids.every((id) => personQualKaputt(personVon.get(String(id))))) return null;
+      for (const id of ids) ausPersonen.add(String(id));
       continue;
     }
     if (l.punkt === "abwesenheiten") {
       if (!ids.length) return null;
-      for (const id of ids) ausAbwesenheiten.add(String(id));
+      for (const id of ids) {
+        const treffer = abwVonId.get(String(id));
+        if (!treffer || treffer.length !== 1) return null;
+        const a = treffer[0];
+        if (!a || typeof a !== "object" || a.personId === undefined || a.personId === null || !personVon.has(String(a.personId))) return null;
+        ausPersonen.add(String(a.personId));
+        ausAbwesenheiten.add(String(id));
+      }
       continue;
     }
     if (l.punkt === "vorgaben") {
       if (!ids.length) return null;
-      for (const id of ids) ausVorgaben.add(String(id));
+      for (const id of ids) {
+        const treffer = vorgVonId.get(String(id));
+        if (!treffer || treffer.length !== 1) return null;
+        const v = treffer[0];
+        if (!v || typeof v !== "object" || (v.staerke !== "wunsch" && v.staerke !== "soll")) return null;
+        ausVorgaben.add(String(id));
+      }
       continue;
     }
     return null;
   }
   const restPersonen = m.personen.filter((p) => p && !ausPersonen.has(String(p.id)));
   if (!restPersonen.length) return null;
+  const zVon = reife && reife.zeitraum ? reife.zeitraum.von : null;
+  const zBis = reife && reife.zeitraum ? reife.zeitraum.bis : null;
+  const planbareRest = restPersonen.filter((p) => p.status !== "gesperrt" && p.imSchichtdienst !== false && p.eintritt !== null && p.eintritt !== ""
+    && (!zVon || !p.austritt || p.austritt >= zVon) && (!zBis || !p.eintritt || p.eintritt <= zBis));
+  for (const da of Array.isArray(m.dienstarten) ? m.dienstarten : []) {
+    if (!da || !da.mindestQual || typeof da.mindestQual !== "object") continue;
+    for (const [qid, k] of Object.entries(da.mindestQual)) {
+      const bedarf = Number(k);
+      if (!(bedarf > 0)) continue;
+      if (!qualKatalog.has(qid)) return null;
+      const traegerRest = planbareRest.filter((p) => Array.isArray(p.qualifikationen) && p.qualifikationen.includes(qid)).length;
+      if (traegerRest < bedarf) return null;
+    }
+  }
   const mTeil = {
     ...m,
     personen: restPersonen,
-    abwesenheiten: Array.isArray(m.abwesenheiten) ? m.abwesenheiten.filter((a, i) => a && !ausAbwesenheiten.has(String(a.id !== undefined ? a.id : `#${i}`))) : [],
-    vorgaben: Array.isArray(m.vorgaben) ? m.vorgaben.filter((v, i) => v && !ausVorgaben.has(String(v.id !== undefined ? v.id : `#${i}`))) : m.vorgaben,
+    abwesenheiten: abwListe.filter((a, i) => a && !ausAbwesenheiten.has(String(a.id !== undefined ? a.id : `#${i}`))),
+    vorgaben: Array.isArray(m.vorgaben) ? vorgListe.filter((v, i) => v && !ausVorgaben.has(String(v.id !== undefined ? v.id : `#${i}`))) : m.vorgaben,
   };
   return {
     mTeil,

@@ -74,7 +74,7 @@ const NIE_VERGLEICHEN = new Set(["session", "stand"]);
 export function vollVorbereiten(z, lokal, antwort) {
   if (z.phase === "neuLaden") return { ergebnis: "neuLaden", zustand: z, lokal };
   if (z.konflikte.length) return { ergebnis: "gesperrt", zustand: z, lokal };
-  const frisch = T.teilwegStart(antwort, z.mandantId);
+  const frisch = T.teilwegStart(antwort, z.mandantId, z.rolle);
   if (!frisch) return { ergebnis: "aus", zustand: null, lokal };
   if (frisch.epoche !== z.epoche)
     return { ergebnis: "neuLaden", lokal, zustand: { ...frisch, phase: "neuLaden", unklar: [...z.unklar], ausstehendBeiNeuLaden: { voll: "epoche" } } };
@@ -277,10 +277,13 @@ export async function teilSpeichern(teil, o) {
       hinweisen(e.verworfen.map(T.eintragHinweisText));
       if (e.ergebnis === "verworfen") continue;
     }
-    if (e.ergebnis === "gespeichert" && Array.isArray(e.aufgenommen) && e.aufgenommen.length) {
+    if (e.ergebnis === "gespeichert" && ((Array.isArray(e.aufgenommen) && e.aufgenommen.length) || (Array.isArray(e.bereinigt) && e.bereinigt.length))) {
       const jetzt = neuester();
-      const lokalNeu = T.eintraegeNachSpeichern(T.mandantAus(jetzt, z.mandantId), e.aufgenommen);
-      if (lokalNeu !== T.mandantAus(jetzt, z.mandantId)) annehmen(jetzt, lokalNeu, undefined);
+      const lokalStart = T.mandantAus(jetzt, z.mandantId);
+      let lokalNeu = lokalStart;
+      if (Array.isArray(e.aufgenommen) && e.aufgenommen.length) lokalNeu = T.eintraegeNachSpeichern(lokalNeu, e.aufgenommen);
+      if (Array.isArray(e.bereinigt) && e.bereinigt.length) lokalNeu = T.bereinigtNachSpeichern(lokalNeu, e.bereinigt);
+      if (lokalNeu !== lokalStart) annehmen(jetzt, lokalNeu, undefined);
     }
     if (e.ergebnis === "mischen") {
       /* B-TW1: 409 auf ein zusammenführbares Kernfeld. Auf den JÜNGSTEN lokalen Stand anwenden (Eingaben während des

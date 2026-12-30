@@ -589,7 +589,11 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
     if (!bestaetigt) {
       const p = /** @type {any} */ (ersetzenRueckgaengigPruefen(mr, satz.ym, satz, kontext));
       if (!p.ok) return nein(p.grund, abgelehntAus(p));
-      const probe = patchAnwenden(mr, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
+      const probeZu = p.eintraege.filter((e) => hat(e, "einsatz")).map((e) => [e.schluessel, e.einsatz]);
+      const probe = patchAnwenden(mr, {
+        abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])),
+        ...(probeZu.length ? { einsatzbereiche: Object.fromEntries(probeZu) } : {}),
+      });
       return { status: 200, ausgang: "erfolg", spur: `Verbessern Rücknahme geprüft: ${p.eintraege.length / 2} Änderungen`,
         daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length / 2, ziel: zielName(rz.ziel),
           warnung: probe.ok ? gemessen(raum, () => warnungNach(mr, probe.mandant, p.eintraege, heute)) : WARNUNG_UNBEWERTBAR } };
