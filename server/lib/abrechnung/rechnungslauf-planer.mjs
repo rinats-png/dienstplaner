@@ -153,7 +153,7 @@ function kundenDeduplizieren(liste) {
  * @returns {Promise<KundenAufloesung>}
  */
 async function kundenFuerMonatAufloesen(optionen, monat, ctx) {
-  if (optionen.kunden !== undefined) {
+  if (optionen.kunden !== undefined && optionen.kunden !== null) {
     return { ok: true, ...kundenDeduplizieren(optionen.kunden) };
   }
   if (typeof optionen.kundenLadenFn !== "function") {
@@ -392,7 +392,9 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
     return { ok: false, status: 422, code: "RECHNUNG_FN_FEHLT", fehler: "rechnungErstellenFn ist außerhalb der Vorschau Pflicht." };
   }
 
-  const statischeKunden = optionen.kunden !== undefined ? kundenDeduplizieren(optionen.kunden) : null;
+  const statischeKunden = optionen.kunden !== undefined && optionen.kunden !== null
+    ? kundenDeduplizieren(optionen.kunden)
+    : null;
   const stateKey = zustandKeyFuerModus(modus);
   const abbruch = typeof optionen.abbruch === "function" ? optionen.abbruch : () => false;
   const leaseTtlMs = Number.isInteger(optionen.leaseTtlMs) && optionen.leaseTtlMs >= 0
@@ -1325,13 +1327,33 @@ export async function rechnungslaufTaktEinmalig(store, opt = {}) {
 
     const ausfuehrungsModus = istTestModus
       ? RECHNUNGSLAUF_MODUS.TEST
-      : RECHNUNGSLAUF_MODUS.PRODUKTIV;
+      : ((opt.modus === undefined || opt.modus === null || opt.modus === RECHNUNGSLAUF_MODUS.PRODUKTIV)
+          ? RECHNUNGSLAUF_MODUS.PRODUKTIV
+          : null);
+    if (!ausfuehrungsModus) {
+      const fehlerDoc = {
+        status: "fehler",
+        modus: typeof opt.modus === "string" ? sauberText(opt.modus, 40) : String(opt.modus).slice(0, 40),
+        liveFreigegeben,
+        letzterTaktIso: jetztIso,
+        stichtag: erm.faellig.stichtag,
+        zone,
+        abrechnungstag: tagPr.tag,
+        naechsterFaelligerMonat: erm.naechsterFaelligerMonat,
+        letzterAbgeschlossenerMonat: erm.letzterAbgeschlossenerMonat,
+        fehlerCode: "MODUS_UNGUELTIG",
+        fehler: `Ungültiger Takt-Modus: ${sauberText(String(opt.modus), 40)}. Erlaubt sind "test" oder "produktiv".`,
+      };
+      await taktStatusSpeichern(store, taktKey, fehlerDoc);
+      TAKT_LETZTER_STATUS = { ...fehlerDoc };
+      return { ok: false, uebersprungen: true, code: "MODUS_UNGUELTIG", ...fehlerDoc };
+    }
     const erg = await rechnungslaufAusfuehren(store, {
       modus: ausfuehrungsModus,
       jetzt: jetztMs,
       abrechnungstag: tagPr.tag,
       zone,
-      ...(opt.kunden !== undefined ? { kunden: opt.kunden } : {}),
+      ...(opt.kunden !== undefined && opt.kunden !== null ? { kunden: opt.kunden } : {}),
       ...(typeof opt.kundenLadenFn === "function" ? { kundenLadenFn: opt.kundenLadenFn } : {}),
       rechnungErstellenFn: opt.rechnungErstellenFn,
       ausnahmeFn: opt.ausnahmeFn,

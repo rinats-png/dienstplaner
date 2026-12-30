@@ -1949,6 +1949,15 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
     || vorlageSauber.positionen !== undefined;
 
   return async (kunde, ctx = {}) => {
+    if (ctx.modus === "produktiv" && (zielModusMax !== "produktiv" || AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true)) {
+      return {
+        ok: false,
+        status: 403,
+        code: "LIVE_GESPERRT",
+        fehler: "Produktiver Rechnungslauf (RE-...) ist gesperrt.",
+        wiederholbar: false,
+      };
+    }
     const laufJetztIso = typeof ctx.jetztIso === "string" && ctx.jetztIso
       ? ctx.jetztIso
       : (jetztIso || jetztIsoStandard());
@@ -1957,6 +1966,7 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
     }
     const betreiberStd = await betreiberStdVersprechen;
     if (!betreiberStd.ok) {
+      betreiberStdVersprechen = null;
       return {
         ok: false,
         status: betreiberStd.status,

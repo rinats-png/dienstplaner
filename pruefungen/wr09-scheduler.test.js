@@ -656,24 +656,35 @@ describe("W-R09 Scheduler-Adapter (T1): echte Kunden-/Vertragsauflösung & Rechn
       expect(geleseneKeys).not.toContain("zahlung:zustand");
       expect(setCalls).toBe(1); // nur RECHNUNGSLAUF_TAKT_KEY
 
-      // Direkter Aufruf mit modus: "produktiv" prallt zusätzlich in rechnungErstellen fail-closed ab
-      const direktErg = await adapter.rechnungErstellenFn(
-        {
-          raum: "raum-a",
+      // Direkter Aufruf mit modus: "produktiv" prallt vor jedem Store-Read fail-closed ab
+      const produktivKunde = {
+        raum: "raum-a",
+        mandantId: "m-prod",
+        vertragId: "vt-prod",
+        vertragDaten: {
+          vertragsId: "vt-prod",
           mandantId: "m-prod",
-          vertragId: "vt-prod",
-          vertragDaten: {
-            vertragsId: "vt-prod",
-            mandantId: "m-prod",
-            status: "aktiv",
-            gueltigAb: "2027-01-01",
-            positionen: [{ id: "p1", art: "grundtarif", bezeichnung: "Lizenz", menge: 1, einzelpreisCent: 10000, intervall: "monatlich" }],
-          },
+          status: "aktiv",
+          gueltigAb: "2027-01-01",
+          positionen: [{ id: "p1", art: "grundtarif", bezeichnung: "Lizenz", menge: 1, einzelpreisCent: 10000, intervall: "monatlich" }],
         },
-        { modus: "produktiv", monat: "2027-04", stichtag: "2027-04-01", jetztIso: "2027-04-01T08:00:00.000Z" },
-      );
+      };
+      const produktivCtx = { modus: "produktiv", monat: "2027-04", stichtag: "2027-04-01", jetztIso: "2027-04-01T08:00:00.000Z" };
+      const direktErg = await adapter.rechnungErstellenFn(produktivKunde, produktivCtx);
       expect(direktErg.ok).toBe(false);
+      expect(direktErg.status).toBe(403);
       expect(direktErg.code).toBe("LIVE_GESPERRT");
+      expect(direktErg.wiederholbar).toBe(false);
+      expect(geleseneKeys).not.toContain("zahlung:zustand");
+
+      // Auch erlaubterModus: "test" stuft modus: "produktiv" nicht still auf "test" herab
+      const testAdapter = rechnungslaufAdapterErzeugen(beobachterStore, { erlaubterModus: "test" });
+      const testAdapterProd = await testAdapter.rechnungErstellenFn(produktivKunde, produktivCtx);
+      expect(testAdapterProd.ok).toBe(false);
+      expect(testAdapterProd.status).toBe(403);
+      expect(testAdapterProd.code).toBe("LIVE_GESPERRT");
+      expect(testAdapterProd.wiederholbar).toBe(false);
+      expect(geleseneKeys).not.toContain("zahlung:zustand");
 
       // Fehlender Adapter in modus: "test" bleibt fail-closed RECHNUNG_FN_FEHLT
       const ohneFn = await rechnungslaufTaktEinmalig(beobachterStore, {
@@ -915,10 +926,12 @@ describe("W-R09 Scheduler-Adapter (T1): echte Kunden-/Vertragsauflösung & Rechn
       const abrZustandNach = await neustartStore.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
       expect(abrZustandNach.rechnungen.filter((r) => r.rechnungsNummer === "TEST-2027-000006")).toHaveLength(1);
 
-      // 6. Beschädigter Kundenstore -> fail-closed STORE_BESCHAEDIGT ohne hängendes Lease
+      // 7. Beschädigter Kundenstore -> fail-closed STORE_BESCHAEDIGT ohne hängendes Lease;
+      //    auch mit kunden: null fällt der Planer sauber auf kundenLadenFn zurück
       await neustartStore.setJSON("abrechnung:kunden:zustand", "korrupt");
       const kaputtErg = await rechnungslaufTaktEinmalig(neustartStore, {
         ...rechnungslaufAdapterHaken(neustartStore),
+        kunden: null,
         modus: "test",
         clock: () => "2027-07-01T08:00:00.000Z",
       });
@@ -928,6 +941,47 @@ describe("W-R09 Scheduler-Adapter (T1): echte Kunden-/Vertragsauflösung & Rechn
       const standNachFehler = await neustartStore.get(RECHNUNGSLAUF_TEST_KEY, { type: "json" });
       expect(standNachFehler.laeufe["2027-07"]).toBeUndefined();
       expect(standNachFehler.letzterAbgeschlossenerMonat).toBe("2027-06");
+
+      // 8. Transienter Lesefehler in zahlung:zustand klebt nicht innerhalb derselben ausfuehrungsId
+      let zahlungVersuch = 0;
+      const basisAdapterStore = getStore({ name: "centric", consistency: "strong" });
+      const flakyStore = {
+        async get(key, opts) {
+          if (key === "zahlung:zustand") {
+            zahlungVersuch += 1;
+            if (zahlungVersuch === 1) throw new Error("temporärer Lesefehler");
+          }
+          return basisAdapterStore.get(key, opts);
+        },
+        setJSON: (...args) => basisAdapterStore.setJSON(...args),
+        setJSONWennNeu: (...args) => basisAdapterStore.setJSONWennNeu(...args),
+        list: (...args) => basisAdapterStore.list(...args),
+        delete: (...args) => basisAdapterStore.delete(...args),
+      };
+      await basisAdapterStore.setJSON("abrechnung:kunden:zustand", [
+        { raum: "raum-a", mandantId: "m-ok-1", kundeId: "kd-ok-1", unternehmensname: "Pflegehaus Alpha GmbH" },
+      ]);
+      const flakyAdapter = rechnungslaufAdapterErzeugen(flakyStore, { erlaubterModus: "test" });
+      const flakyKunden = await flakyAdapter.kundenLadenFn("2027-07", { stichtag: "2027-07-01" });
+      expect(flakyKunden.ok).toBe(true);
+      const flakyFail = await flakyAdapter.rechnungErstellenFn(flakyKunden.kunden[0], {
+        modus: "test",
+        monat: "2027-07",
+        stichtag: "2027-07-01",
+        jetztIso: "2027-07-01T08:00:00.000Z",
+        ausfuehrungsId: "rl_flaky_retry",
+      });
+      expect(flakyFail.ok).toBe(false);
+      expect(flakyFail.code).toBe("ABLAGE_LESEFEHLER");
+      const flakyOk = await flakyAdapter.rechnungErstellenFn(flakyKunden.kunden[0], {
+        modus: "test",
+        monat: "2027-07",
+        stichtag: "2027-07-01",
+        jetztIso: "2027-07-01T08:00:00.000Z",
+        ausfuehrungsId: "rl_flaky_retry",
+      });
+      expect(flakyOk.ok).toBe(true);
+      expect(zahlungVersuch).toBe(2);
     } finally {
       if (altDaten === undefined) delete process.env.CENTRIC_DATEN;
       else process.env.CENTRIC_DATEN = altDaten;
