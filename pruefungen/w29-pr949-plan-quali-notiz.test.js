@@ -136,3 +136,17 @@ describe("PB-36-11: explizite Qualifikationsgrundlagen ohne §-34a-Fallback", ()
     expect(src).toContain('["Staplerschein", "STA", 12, true, false, true, "betrieb", "taetigkeit", "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Beauftragung durch den Betrieb, Unterweisung jährlich"]');
   });
 });
+
+describe("Europe/Berlin-Jahreswechsel in startbestand/baueMandant", () => {
+  it("nutzt um 2026-12-31T23:00:00Z (00:00 Europe/Berlin) bereits Jahr 2027", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T22:59:59.000Z"));
+      expect(startbestand().mandanten[0].seit).toBe("2026-02-01");
+      vi.setSystemTime(new Date("2026-12-31T23:00:00.000Z"));
+      expect(startbestand().mandanten[0].seit).toBe("2027-02-01");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

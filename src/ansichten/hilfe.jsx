@@ -45,11 +45,10 @@ export function Hilfe({ sitz, gehZu }) {
         Hilfe</H1>
 
       {KONTAKT_UNGESETZT && (
-        <Hinweisband ton="warn">
-          <strong style={{ fontWeight: 640, color: C.text }}>Kontaktadresse noch nicht gesetzt.</strong>{" "}
-          Die Anwendung zeigt den Platzhalter aus den Rechtstexten. Die richtige
-          Adresse kommt aus der Umgebungsvariablen VITE_KONTAKT_MAIL — siehe
-          rechtliches/PLATZHALTER.md.
+        <Hinweisband ton="warn" role="status">
+          <strong style={{ fontWeight: 640, color: C.text }}>Kontaktadresse noch nicht hinterlegt.</strong>{" "}
+          Für diese Installation ist noch keine gültige Kontaktadresse eingerichtet.
+          Bitte wende dich an die zuständige Betreiberstelle deines Betriebs.
         </Hinweisband>)}
 
       {/* Drei Kopfkarten nach der Designreferenz 03 (src/komponenten/uebersichten-3.jsx) statt „Selbst nachsehen“ */}

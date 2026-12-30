@@ -1278,6 +1278,12 @@ async function stempelPufferMelden() {
 
 async function ereignisSenden(ev) {
   if (!token) return { status: 401, daten: null };
+  /* Mandanten-/Sitzungswechsel im selben Reiter: Niemals ein Ereignis eines
+     früheren Inhabers (inkl. Zeit/Koordinaten) unter fremder Sitzung absenden. */
+  const aktuell = stempelInhaber();
+  if (!aktuell || (ev && ev.inhaber && ev.inhaber !== aktuell)) {
+    return { status: 409, daten: { code: "STEMPEL_FREMDE_SITZUNG" } };
+  }
   const gesendet = token;
   /* Höchstens 20 Sekunden je Versuch: In einem schwachen Netz hängt eine
      Anfrage sonst minutenlang, und die Reihe dahinter wartet mit. Ein
@@ -1339,11 +1345,13 @@ export function stempelSenden({ sofort = false } = {}) {
     const liste = await stempelPufferMelden();
     /* Abgemeldet ohne dauerhaften Puffer: kein Zeitgeber (sonst 401 im Sekundentakt); nach der Anmeldung sendet lies(). */
     if (sp.dauerhaft || erg.angehalten !== "abgemeldet") pufferPlanen(liste);
-    if (quittungen.length && quittungsAbnehmer) { try { quittungsAbnehmer(quittungen); } catch { /* Anzeige */ } }
+    if (quittungen.length && quittungsAbnehmer && stempelInhaber() === inhaber) { try { quittungsAbnehmer(quittungen); } catch { /* Anzeige */ } }
     /* Von einem anderen Reiter bestätigt: keine eigene Quittung, der eigene Bestand kennt den Stempel womöglich nicht.
        Gemeldet im Vordergrund/bei Netz (sofort) oder wenn er hier eben noch wartete — nie aus dem Lauf nach lies(),
        sonst könnten sich Nachladen und Senden im Kreis rufen. */
-    const fremd = liste.filter((e) => e.zustand === "bestaetigt" && !selbstBestaetigt.has(e.id) && (sofort || wartetHier.has(e.id)));
+    const fremd = stempelInhaber() === inhaber
+      ? liste.filter((e) => e.zustand === "bestaetigt" && !selbstBestaetigt.has(e.id) && (sofort || wartetHier.has(e.id)))
+      : [];
     if (fremd.length && fremdAbnehmer) { try { fremdAbnehmer(fremd); } catch { /* Anzeige */ } }
     return erg;
   });
@@ -2489,12 +2497,15 @@ export async function hilfeFrage(frage) {
   return { status: r.status, daten: r.daten };
 }
 
-/* Rückmeldungen und Supportanfragen (Beschlüsse 106/107). Ohne Pilot oder bei jedem Fehler: nicht verfügbar. */
+/* Rückmeldungen und Supportanfragen (Beschlüsse 106/107). Ohne Pilot, 403/404 oder bei verfuegbar=false: nicht verfügbar;
+   Netz-, Zeitüberschreitungs- und Serverfehler (z. B. 5xx, 429, ungültiges 200-JSON) werden geworfen. */
 export async function rueckmeldungenHolen() {
-  try {
-    const r = await ruf("rueckmeldungen");
-    return r.status === 200 && r.daten && r.daten.verfuegbar === true ? r.daten : { verfuegbar: false };
-  } catch { return { verfuegbar: false }; }
+  const r = await ruf("rueckmeldungen");
+  if (r.status === 403 || r.status === 404) return { verfuegbar: false };
+  if (r.status === 200 && r.daten && typeof r.daten === "object") {
+    return r.daten.verfuegbar === true ? r.daten : { verfuegbar: false };
+  }
+  throw new Error(`rueckmeldungen-ladefehler-${r.status}`);
 }
 export async function rueckmeldungSenden(rumpf) {
   const r = await ruf("rueckmeldungen", { method: "POST", body: JSON.stringify(rumpf) });

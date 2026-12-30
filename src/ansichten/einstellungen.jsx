@@ -5,6 +5,14 @@ import { C } from "../farben.js";
 import { Card, CardHead, Lab, Schalter, Btn, Inp, Sel, Seg, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { fLang, fKurz, heute } from "../lib/datum.js";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+
+const berlinTag = (iso) => {
+  const s = String(iso || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? s.slice(0, 10) : betriebstag(d);
+};
 import { Icon } from "../gestalt/icons.jsx";
 import { darfSicherungenSehen } from "../sicherungen-ui.js";
 import { SicherungenVerwalten } from "./sicherungenverwalten.jsx";
@@ -209,7 +217,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         </Zeile>
         {p.emailGeaendert && (
           <Zeile titel="Zuletzt geändert"
-            text={`Am ${fLang(String(p.emailGeaendert).slice(0, 10))} — der Betreiber wurde unterrichtet.`}>
+            text={`Am ${fLang(berlinTag(p.emailGeaendert))} — der Betreiber wurde unterrichtet.`}>
             <Pill size="sm" tone="accent">vermerkt</Pill>
           </Zeile>)}
         </>)}

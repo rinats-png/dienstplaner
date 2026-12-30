@@ -38,9 +38,24 @@ const istDemo = () => { try { return !!(zugangsdaten() || {}).demo; } catch { re
 /** Lädt, sobald `aktiv`; `neu` lädt noch einmal. */
 function useRueckmeldungen(holen, aktiv) {
   const [daten, setDaten] = useState(null);
-  const neu = useCallback(() => holen().then(setDaten).catch(() => {}), [holen]);
+  const [fehler, setFehler] = useState(false);
+  const neu = useCallback(() => {
+    setFehler(false);
+    return Promise.resolve().then(holen).then(
+      (erg) => { setDaten(erg); setFehler(false); },
+      () => { setFehler(true); },
+    );
+  }, [holen]);
   useEffect(() => { if (aktiv) neu(); }, [aktiv, neu]);
-  return [daten, neu];
+  return [daten, neu, fehler];
+}
+
+export function RueckmeldungenLadefehler({ neu }) {
+  return (
+    <Hinweisband ton="warn" role="alert"
+      aktion={<Btn size="sm" type="button" onClick={neu}>Erneut laden</Btn>}>
+      Die Rückmeldungen konnten gerade nicht geladen werden.
+    </Hinweisband>);
 }
 
 /** Erinnerung auf der Startseite: nur, wenn eine Rückmeldung fällig ist. */
@@ -82,9 +97,14 @@ function Eintrag({ e, children }) {
 
 /** Die Karte in der Ansicht „Hilfe“. */
 export function Rueckmeldungen({ sitz, holen = rueckmeldungenHolen, senden = rueckmeldungSenden }) {
-  const [d, neu] = useRueckmeldungen(holen, !!(sitz && sitz.person) && !istDemo());
+  const [d, neu, fehler] = useRueckmeldungen(holen, !!(sitz && sitz.person) && !istDemo());
+  if (fehler && !d) return <RueckmeldungenLadefehler neu={neu} />;
   if (!d) return null;
-  return <RueckmeldungenKarte d={d} neu={neu} senden={senden} />;
+  return (
+    <>
+      {fehler && <RueckmeldungenLadefehler neu={neu} />}
+      <RueckmeldungenKarte d={d} neu={neu} senden={senden} />
+    </>);
 }
 
 export function RueckmeldungenKarte({ d, neu, senden }) {
@@ -206,11 +226,12 @@ function Bearbeiten({ b, e, senden, neu }) {
 }
 
 export function BetreiberRueckmeldungen({ holen = rueckmeldungenHolen, senden = rueckmeldungSenden }) {
-  const [d, neu] = useRueckmeldungen(holen, true);
+  const [d, neu, fehler] = useRueckmeldungen(holen, true);
   return (
     <div>
       <H1 rubrik="Betreiber" sub="Rückmeldungen und Supportanfragen der Pilotbetriebe.">Rückmeldungen</H1>
-      {d && <div className="c15-stack-18"><BetreiberListe d={d} senden={senden} neu={neu} /><KontaktEingang kontakt={d.kontakt} senden={senden} neu={neu} /></div>}
+      {fehler && !d && <RueckmeldungenLadefehler neu={neu} />}
+      {d && <div className="c15-stack-18">{fehler && <RueckmeldungenLadefehler neu={neu} />}<BetreiberListe d={d} senden={senden} neu={neu} /><KontaktEingang kontakt={d.kontakt} senden={senden} neu={neu} /></div>}
     </div>);
 }
 

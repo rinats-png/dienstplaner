@@ -9,7 +9,7 @@
    3. Credit-/Budget-Tracking (8 / 20 / 35 € und +4 € Zusatzpaket, 2027 fail-closed
       auf null) sowie strikte Demo-/2FA-Abgrenzung.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -244,5 +244,33 @@ describe("W13: Demo- & Datenraum-Abgrenzung", () => {
     });
     expect(auswahl.find((x) => x.id === "m1").eigenerDatenraum).toBe(false);
     expect(auswahl.find((x) => x.id === "m2").eigenerDatenraum).toBe(true);
+  });
+
+  it("wertet Adressänderungen am Jahreswechsel nach Europe/Berlin-Kalendertag aus (nicht UTC)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T23:00:00.000Z"));
+      const html = renderToStaticMarkup(h(Adressaenderungen, {
+        db: {
+          mandanten: [{
+            id: "m1",
+            name: "Klinik Nord",
+            personen: [{ id: "p1", rolle: "leitung" }],
+            adressAenderungen: [
+              { personId: "p1", zeit: "2026-12-31T23:00:00.000Z", von: "alt1@x.de", nach: "neu1@x.de" },
+              { personId: "p1", zeit: "2026-12-31T22:59:59.000Z", von: "alt2@x.de", nach: "neu2@x.de" },
+              { personId: "p1", zeit: "2026-10-02T22:00:00.000Z", von: "alt3@x.de", nach: "drin@x.de" },
+              { personId: "p1", zeit: "2026-10-02T21:59:59.000Z", von: "alt4@x.de", nach: "raus@x.de" },
+            ],
+          }],
+        },
+      }));
+      expect(html).toContain("Fr, 1. Januar 2027");
+      expect(html).toContain("Do, 31. Dezember 2026");
+      expect(html).toContain("drin@x.de");
+      expect(html).not.toContain("raus@x.de");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

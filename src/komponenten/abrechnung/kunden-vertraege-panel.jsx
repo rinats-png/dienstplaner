@@ -1103,7 +1103,7 @@ export function KundenVertraegePanel({
                 text="Nach einer erfolgreichen Trockenlauf-Prüfung erscheinen erkannte Zeilen, Zieltarife und Duplikatwarnungen hier."
               />
             ) : (
-              <div className="c15-kv-scroll">
+              <div className="c15-kv-scroll" role="region" tabIndex={0} aria-label="Vorschau Excel-V4-Import">
                 <table className="c15-kv-tabelle">
                   <thead>
                     <tr>

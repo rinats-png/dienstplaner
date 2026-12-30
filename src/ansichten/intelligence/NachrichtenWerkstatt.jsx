@@ -309,23 +309,28 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
   const [kopiert, setKopiert] = useState(false);
   const [kopierFehler, setKopierFehler] = useState(false);
   const aktiv = useRef(true);
+  const laufIdRef = useRef(0);
   useEffect(() => {
     aktiv.current = true;
-    if (istDemoWerkstatt()) return () => { aktiv.current = false; };
+    if (istDemoWerkstatt()) return () => { aktiv.current = false; laufIdRef.current += 1; };
     /* Andere Rollen fragen den Server gar nicht erst. */
     if (WERKSTATT_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && werkstattFrei(s)) setKatalog(s); }).catch(() => {});
-    return () => { aktiv.current = false; };
+    return () => { aktiv.current = false; laufIdRef.current += 1; };
   }, [status, rolle]);
   const los = useCallback(async () => {
     const vorlage = katalog && katalog.vorlagen.find((v) => v && v.id === eingaben.vorlage);
     const a = werkstattAnfrage(vorlage, katalog && katalog.stichworte, eingaben);
+    const id = laufIdRef.current + 1;
+    laufIdRef.current = id;
     setBusy(true); setMeldung(""); setAntwort(null); setBearbeitet(null); setKopiert(false); setKopierFehler(false);
     const r = await werkstattAusfuehren(a, laden);
-    if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
+    if (aktiv.current && laufIdRef.current === id) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
   }, [katalog, eingaben, laden]);
   const eingabeAendern = useCallback((k, w) => {
     setEingaben((x) => ({ ...x, [k]: w }));
     if (k === "sprache" || k === "vorlage") {
+      laufIdRef.current += 1;
+      setBusy(false);
       setAntwort(null);
       setBearbeitet(null);
       setKopiert(false);

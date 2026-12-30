@@ -63,7 +63,7 @@ const EREIGNIS_LABEL = {
 function zeitFormat(iso) {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+    return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
   } catch {
     return String(iso);
   }

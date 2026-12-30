@@ -155,11 +155,14 @@ export function ZweiterAbschnittOffen({ sitz, akt, start = [] }) {
   useEffect(() => {
     if (!darfKorrigieren) return undefined;
     let da = true;
-    SP.zweiterAbschnittOffen().then((f) => { if (da) setFaelle(f); }).catch(() => {});
+    SP.zweiterAbschnittOffen()
+      .then((f) => { if (da) setFaelle(Array.isArray(f) ? f.filter((x) => x && typeof x === "object") : []); })
+      .catch(() => { if (da) setFaelle([]); });
     return () => { da = false; };
   }, [darfKorrigieren, m.id]);
   /* Was inzwischen hier korrigiert wurde, fällt sofort weg (der Stand des Servers folgt mit dem Speichern). */
-  const zeigen = !darfKorrigieren ? [] : faelle.filter((f) => {
+  const zeigen = !darfKorrigieren || !Array.isArray(faelle) ? [] : faelle.filter((f) => {
+    if (!f || typeof f !== "object") return false;
     const e = (m.erfassung || {})[`${f.personId}|${f.datum}`];
     return !!e && e.korrigiert !== true && !e.zweiterAbschnitt;
   });

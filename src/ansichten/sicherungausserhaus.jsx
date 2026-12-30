@@ -3,6 +3,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { darf } from "../lib/berechtigung.js";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Lab, Btn, Field, Inp, Sel, Pill } from "../ui/bausteine.jsx";
+import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { Fenster } from "./fenster.jsx";
 import { C } from "../farben.js";
 import { fDatum } from "../lib/datum.js";
@@ -96,20 +97,32 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
   const [anmerkung, setAnmerkung] = useState("");
   const [code, setCode] = useState("");
   const [fehler, setFehler] = useState(null);
+  const [ladeFehler, setLadeFehler] = useState(null);
   const [widerrufZiel, setWiderrufZiel] = useState(null);
   const [widerruft, setWiderruft] = useState(false);
   const widerruftRef = useRef(false);
+  const aktivRef = useRef(true);
   const darfEs = darf(sitz, "org.edit");
 
   const laden = useCallback(() => {
     if (!darfEs || istDemo) return;
+    setLadeFehler(null);
     SP.schluesselUebersicht().then((u) => {
-      setSchluessel(u.schluessel); setWiderrufen(u.widerrufen);
-      setInfo({ aktiv: u.aktiv, grenze: u.grenze, standardTage: u.standardTage, warnung: u.warnung,
-        zwecke: u.zwecke });
-    }).catch(() => {});
+      if (!aktivRef.current || !u || typeof u !== "object") return;
+      setLadeFehler(null);
+      setSchluessel(Array.isArray(u.schluessel) ? u.schluessel.filter((k) => k && typeof k === "object") : []);
+      setWiderrufen(Array.isArray(u.widerrufen) ? u.widerrufen.filter((k) => k && typeof k === "object") : []);
+      setInfo({ aktiv: u.aktiv ?? 0, grenze: u.grenze ?? 5, standardTage: u.standardTage ?? 90, warnung: u.warnung || "",
+        zwecke: Array.isArray(u.zwecke) ? u.zwecke.filter((z) => z && typeof z === "object") : [] });
+    }).catch((e) => {
+      if (aktivRef.current) setLadeFehler(String((e && e.message) || "Abruf fehlgeschlagen."));
+    });
   }, [darfEs, istDemo]);
-  useEffect(() => { laden(); }, [laden]);
+  useEffect(() => {
+    aktivRef.current = true;
+    laden();
+    return () => { aktivRef.current = false; };
+  }, [laden]);
 
   if (!darfEs) return null;
   const zweckText = (id) => { const z = (info.zwecke || []).find((x) => x.id === id); return z ? ` · ${z.text}` : ""; };
@@ -155,9 +168,14 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
 
   return (
     <Card>
-      <CardHead right={<Lab>{info.aktiv} von {info.grenze} aktiv</Lab>}>
+      <CardHead right={<Lab>{ladeFehler ? "Stand nicht geladen" : `${info.aktiv} von ${info.grenze} aktiv`}</Lab>}>
         Sicherung außer Haus</CardHead>
       <div style={{ padding: 22 }}>
+        {ladeFehler && (
+          <Hinweisband ton="warn" role="alert" style={{ marginBottom: 16 }}
+            aktion={<Btn size="sm" type="button" onClick={laden}>Erneut laden</Btn>}>
+            <span data-sk-ladefehler="">Sicherungsschlüssel konnten nicht geladen werden: {ladeFehler}</span>
+          </Hinweisband>)}
         <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 16px", maxWidth: "72ch" }}>
           Eine Sicherung, die im selben Haus liegt wie das Original, ist keine.
           Die Vollausgabe fasst den Betrieb in einer Datei zusammen. Der Download
@@ -247,8 +265,8 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
             <div role="alert" style={{ marginBottom: 12 }}>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                 Widerrufene Schlüssel — Sicherungen mit diesen Schlüsseln laufen nicht mehr. Lege einen neuen Schlüssel an und trage ihn in der Sicherung ein.</div>
-              {widerrufen.map((k) => (
-                <div key={k.kennung} className="karte-still" style={{ display: "flex", gap: 12, alignItems: "center",
+              {widerrufen.map((k, i) => (
+                <div key={k.kennung || `wid-${i}`} className="karte-still" style={{ display: "flex", gap: 12, alignItems: "center",
                   padding: "8px 13px", marginBottom: 6, flexWrap: "wrap", borderRadius: "var(--r)" }}>
                   <code style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }}>{k.kennung}…</code>
                   <span style={{ fontSize: 12.5, color: C.dim, flex: 1, minWidth: 160 }}>{k.text}</span>
@@ -257,8 +275,8 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
             </div>)}
 
           {schluessel.length > 0 && (<div>
-            {schluessel.map((k) => (
-              <div key={k.kennung} className="karte-still" style={{ display: "flex", gap: 12,
+            {schluessel.map((k, i) => (
+              <div key={k.kennung || `schl-${i}`} className="karte-still" style={{ display: "flex", gap: 12,
                 alignItems: "center", padding: "10px 13px", marginBottom: 7, flexWrap: "wrap", borderRadius: "var(--r)" }}>
                 <code style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }}>
                   {k.kennung}…</code>

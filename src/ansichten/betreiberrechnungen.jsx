@@ -474,8 +474,8 @@ export function BetreiberRechnungen({ db, akt }) {
               <thead><tr>{["Nummer", "Mandant", "Zeitraum", "Zugänge", "Netto", "USt", "Brutto", "Fällig", ""].map((h, i) => (
                 <th key={i} scope="col" style={{ textAlign: i > 2 ? "right" : "left", padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
                   <Lab>{h}</Lab></th>))}</tr></thead>
-              <tbody>{rechnungen.map((r) => (
-                <tr key={r.nummer} className="row">
+              <tbody>{rechnungen.map((r, i) => (
+                <tr key={r?.nummer || `${r?.mandantId || ""}-${r?.monat || ""}-${i}`} className="row">
                   <td data-label="Nummer" style={{ padding: "12px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, ...NUM }}>{r.nummer}</td>
                   <td data-label="Mandant" style={{ padding: "12px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13.5 }}>{r.mandant}</td>
                   <td data-label="Zeitraum" style={{ padding: "12px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, color: C.dim }}>{r.zeitraum}</td>

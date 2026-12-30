@@ -145,8 +145,20 @@ export async function idbSchluesselLaden(idb, dbName = SCHLUESSEL_DB, c = global
   const vorhanden = alle.find((x) => x && x.id === SCHLUESSEL_ID && x.key);
   if (vorhanden) return vorhanden.key;
   const neu = await schluesselErzeugen(c);
-  await tx("readwrite", (s) => s.put({ id: SCHLUESSEL_ID, key: neu }));
-  return neu;
+  try {
+    await tx("readwrite", (s) => (typeof s.add === "function"
+      ? s.add({ id: SCHLUESSEL_ID, key: neu })
+      : s.put({ id: SCHLUESSEL_ID, key: neu })));
+    return neu;
+  } catch (fehler) {
+    /* Zwei Reiter haben gleichzeitig erstmals geöffnet: Der Gewinner-Schlüssel bleibt erhalten, kein Überschreiben. */
+    if (fehler && fehler.name === "ConstraintError") {
+      const nachher = (await tx("readonly", (s) => s.getAll())) || [];
+      const gewinner = nachher.find((x) => x && x.id === SCHLUESSEL_ID && x.key);
+      if (gewinner) return gewinner.key;
+    }
+    throw fehler;
+  }
 }
 
 /** Umhüllt einen Speicheradapter mit AES-256-GCM. Klartext-Altbestand bleibt lesbar (Null-Datenverlust). */

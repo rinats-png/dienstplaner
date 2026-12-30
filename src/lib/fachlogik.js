@@ -245,7 +245,7 @@ export function dienstartPause(start, ende) {
 export function baueMandant(cfg, seed) {
   const r = rnd(seed);
   const v = VORLAGEN.find((x) => x.id === cfg.vorlage) || VORLAGEN[0];
-  const jahr = new Date().getFullYear();
+  const jahr = Number(heute().slice(0, 4));
   const standorte = (cfg.standorte || [{ name: cfg.ort || "Hauptstandort", land: cfg.land, lat: 50.11, lon: 8.68 }])
     .map((x, i) => ({ id: `st${i + 1}`, name: x.name, bundesland: x.land,
       lat: x.lat === undefined ? 50.11 + i * 1.3 : x.lat,
@@ -532,7 +532,7 @@ function demoBewachung(m) {
 }
 
 export function startbestand() {
-  const j = new Date().getFullYear();
+  const j = Number(heute().slice(0, 4));
   const mandanten = [
     baueMandant({ name: "Nordwacht Sicherheitsdienste GmbH", branche: "sicherheit", einheitLabel: "Schichtgruppe",
       land: "HE", tarif: "pro", status: "aktiv", seit: `${j}-02-01`, kontakt: "leitung@nordwacht.de",

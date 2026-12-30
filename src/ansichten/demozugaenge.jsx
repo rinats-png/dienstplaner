@@ -74,7 +74,9 @@ export function Demozugaenge() {
       if (!r?.gesperrt) { setFehler("Kein Zugang gesperrt — vielleicht war er schon zurückgezogen."); return; }
       setListe((l) => (l || []).filter((x) => x.id !== d.id));
       /* Die Kontenliste kennt keinen Zwischenspeicher — sie darf neu laden. */
-      SP.zugaengeUebersicht().then(setKonten).catch(() => {});
+      SP.zugaengeUebersicht()
+        .then((k) => { setKonten(k && typeof k === "object" ? k : { zugaenge: [] }); setKontenFehler(null); })
+        .catch((e) => { setKontenFehler(e?.message || "Konten konnten nicht aktualisiert werden."); });
       setHinweis(`${d.name} (${d.id}) zurückgezogen · ${r.sitzungenBeendet || 0} Sitzungen beendet. `
         + "Die Startseite zeigt es innerhalb einer Minute.");
     } catch (e) { await laden(); setFehler(e.message); }
@@ -167,7 +169,7 @@ export function Demozugaenge() {
           bist, lässt sich hier nicht sperren.
         </div>
         {kontenFehler && (
-          <div style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}
+          <div role="alert" style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}
         {konten === null ? (
           <Laden zeilen={3} text="Konten werden geladen …" />
         ) : kontenListe.length === 0 ? (!kontenFehler &&

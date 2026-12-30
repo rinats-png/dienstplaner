@@ -500,8 +500,8 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffne
             <CardHead right={<Pill size="sm">{rgs.length}</Pill>}>Rechnungen</CardHead>
             <div>
               {rgs.length === 0 && <div style={{ padding: 22, fontSize: 13.5, color: C.dimmer }}>Noch keine Rechnung erzeugt.</div>}
-              {rgs.map((r) => (
-                <div key={r.nummer} className="row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 22px",
+              {rgs.map((r, i) => (
+                <div key={r.nummer || `${r.mandantId || m.id}-${r.monat || ""}-${i}`} className="row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 22px",
                   borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{r.nummer}</div>

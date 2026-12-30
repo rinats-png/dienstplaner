@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RueckmeldungenKarte, BetreiberListe, auswertung, diagnoseAngaben } from "../src/ansichten/rueckmeldungen.jsx";
+import { RueckmeldungenKarte, RueckmeldungenLadefehler, BetreiberListe, auswertung, diagnoseAngaben } from "../src/ansichten/rueckmeldungen.jsx";
 
 const WIRT = "127.0.0.1:3000";
 let wurzel, laden, H, weg, daten, B, sitzungAnlegen, raumNr = 0, nr = 0;
@@ -245,6 +245,16 @@ describe("Oberfläche", () => {
     expect(diagnoseAngaben({ navigator: { userAgent: "Mozilla/5.0 Gecko Firefox/140.0" }, innerWidth: 390, innerHeight: 844 }))
       .toEqual({ browser: "Firefox", fenster: "390x844" });
   });
+  it("Ladefehler zeigt ehrlichen Alert-Hinweis mit Retry und verschluckt Fehler nicht stumm", async () => {
+    const html = bild(React.createElement(RueckmeldungenLadefehler, { neu: () => {} }));
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("konnten gerade nicht geladen werden");
+    expect(html).toContain("Erneut laden");
+    const { readFile } = await import("node:fs/promises");
+    const src = await readFile(new URL("../src/ansichten/rueckmeldungen.jsx", import.meta.url), "utf8");
+    expect(src).not.toMatch(/holen\(\)\.then\(setDaten\)\.catch\(\(\) => \{\}\)/);
+    expect(src).toMatch(/setFehler\(true\)/);
+  });
 });
 
 describe("FB6-03: qaBetreiberRaum-Isolation im QA-Modus", () => {
@@ -328,5 +338,46 @@ describe("FB6-03: qaBetreiberRaum-Isolation im QA-Modus", () => {
     expect(sichtOhneQa.http).toBe(200);
     expect(new Set(sichtOhneQa.betriebe.map((b) => b.raum)).has(raumFremd)).toBe(true);
     expect(sichtOhneQa.kontakt.eintraege.some((e) => e.id === kontaktId)).toBe(true);
+  });
+});
+
+describe("rueckmeldungenHolen Fehlerunterscheidung", () => {
+  it("liefert bei 200 verfuegbar=false, 403 und 404 { verfuegbar: false }, wirft bei 5xx/429/defektem JSON/Netzfehler", async () => {
+    const { rueckmeldungenHolen } = await import("../src/speicher.js");
+    const jsonAntwort = (status, body) => new Response(JSON.stringify(body), {
+      status, headers: { "content-type": "application/json" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      fetchMock.mockResolvedValueOnce(jsonAntwort(200, { verfuegbar: true, eintraege: [{ id: "e1" }] }));
+      expect(await rueckmeldungenHolen()).toEqual({ verfuegbar: true, eintraege: [{ id: "e1" }] });
+
+      fetchMock.mockResolvedValueOnce(jsonAntwort(200, { verfuegbar: false }));
+      expect(await rueckmeldungenHolen()).toEqual({ verfuegbar: false });
+
+      fetchMock.mockResolvedValueOnce(jsonAntwort(403, { fehler: "Demo" }));
+      expect(await rueckmeldungenHolen()).toEqual({ verfuegbar: false });
+
+      fetchMock.mockResolvedValueOnce(jsonAntwort(404, { fehler: "Nicht gefunden" }));
+      expect(await rueckmeldungenHolen()).toEqual({ verfuegbar: false });
+
+      fetchMock.mockResolvedValueOnce(jsonAntwort(500, { fehler: "Intern" }));
+      await expect(rueckmeldungenHolen()).rejects.toThrow("rueckmeldungen-ladefehler-500");
+
+      fetchMock.mockResolvedValueOnce(jsonAntwort(503, { fehler: "Belegt" }));
+      await expect(rueckmeldungenHolen()).rejects.toThrow("rueckmeldungen-ladefehler-503");
+
+      fetchMock.mockResolvedValueOnce(jsonAntwort(429, { fehler: "Limit" }));
+      await expect(rueckmeldungenHolen()).rejects.toThrow("rueckmeldungen-ladefehler-429");
+
+      fetchMock.mockResolvedValueOnce(new Response("{kaputt", { status: 200 }));
+      await expect(rueckmeldungenHolen()).rejects.toThrow("rueckmeldungen-ladefehler-200");
+
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await expect(rueckmeldungenHolen()).rejects.toThrow("Failed to fetch");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

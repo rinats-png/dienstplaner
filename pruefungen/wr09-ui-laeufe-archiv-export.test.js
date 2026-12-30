@@ -492,4 +492,18 @@ describe("WR-09 BetreiberAbrechnungHub & Barrierefreiheit", () => {
     }));
     expect(htmlFertig).not.toContain("Nächste 50 prüfen");
   });
+
+  it("nutzt im OffenePostenExportPanel ohne stichtag um 2026-12-31T23:00:00Z (00:00 Europe/Berlin) das Jahr 2027", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T22:59:59.000Z"));
+      const htmlVor = renderToStaticMarkup(h(OffenePostenExportPanel, { demo: true, initialDaten: null }));
+      expect(htmlVor).toContain('value="2026"');
+      vi.setSystemTime(new Date("2026-12-31T23:00:00.000Z"));
+      const htmlAb = renderToStaticMarkup(h(OffenePostenExportPanel, { demo: true, initialDaten: null }));
+      expect(htmlAb).toContain('value="2027"');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

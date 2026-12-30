@@ -458,12 +458,12 @@ function DiagrammFallbackTabelle({ spalten, zeilen }) {
   return (
     <details className="c15-kik-details">
       <summary>Datentabelle anzeigen ({zeilen.length})</summary>
-      <div className="c15-kik-tabellen-wrap">
+      <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Datentabelle zum Diagramm">
         <table className="c15-kik-tabelle">
           <thead>
             <tr>
               {spalten.map((sp, i) => (
-                <th key={sp} className={i > 0 ? "c15-kik-zahl" : ""}>{sp}</th>
+                <th key={sp} scope="col" className={i > 0 ? "c15-kik-zahl" : ""}>{sp}</th>
               ))}
             </tr>
           </thead>
@@ -754,9 +754,9 @@ function EinzelkundenAnalyse({ detail, laedt, fehler, onSchliessen }) {
             {historie.length === 0 ? (
               <div className="c15-kik-leer"><span>Keine Historie hinterlegt.</span></div>
             ) : (
-              <div className="c15-kik-tabellen-wrap">
+              <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Vertrags- und Tarifhistorie">
                 <table className="c15-kik-tabelle">
-                  <thead><tr><th>Gültig ab</th><th>Tarif</th><th>Vertrag</th><th className="c15-kik-zahl">Netto</th></tr></thead>
+                  <thead><tr><th scope="col">Gültig ab</th><th scope="col">Tarif</th><th scope="col">Vertrag</th><th scope="col" className="c15-kik-zahl">Netto</th></tr></thead>
                   <tbody>
                     {historie.map((h, i) => (
                       <tr key={h.id || i}>
@@ -777,9 +777,9 @@ function EinzelkundenAnalyse({ detail, laedt, fehler, onSchliessen }) {
             {addOns.length === 0 ? (
               <div className="c15-kik-leer"><span>Keine Zusatzpakete gebucht.</span></div>
             ) : (
-              <div className="c15-kik-tabellen-wrap">
+              <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Gebuchte Add-ons">
                 <table className="c15-kik-tabelle">
-                  <thead><tr><th>Paket</th><th className="c15-kik-zahl">Credits</th><th className="c15-kik-zahl">Netto</th></tr></thead>
+                  <thead><tr><th scope="col">Paket</th><th scope="col" className="c15-kik-zahl">Credits</th><th scope="col" className="c15-kik-zahl">Netto</th></tr></thead>
                   <tbody>
                     {addOns.map((a, i) => (
                       <tr key={a.id || i}>
@@ -826,9 +826,9 @@ function EinzelkundenAnalyse({ detail, laedt, fehler, onSchliessen }) {
             {funktionen.length === 0 ? (
               <div className="c15-kik-leer"><span>Keine Funktionsaufschlüsselung im Zeitraum.</span></div>
             ) : (
-              <div className="c15-kik-tabellen-wrap">
+              <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Kosten und Credits je KI-Funktion">
                 <table className="c15-kik-tabelle">
-                  <thead><tr><th>KI-Funktion</th><th className="c15-kik-zahl">Aufrufe</th><th className="c15-kik-zahl">Credits</th><th className="c15-kik-zahl">Kosten</th></tr></thead>
+                  <thead><tr><th scope="col">KI-Funktion</th><th scope="col" className="c15-kik-zahl">Aufrufe</th><th scope="col" className="c15-kik-zahl">Credits</th><th scope="col" className="c15-kik-zahl">Kosten</th></tr></thead>
                   <tbody>
                     {funktionen.map((f, i) => (
                       <tr key={f.id || f.funktion || i}>
@@ -849,9 +849,9 @@ function EinzelkundenAnalyse({ detail, laedt, fehler, onSchliessen }) {
             {modelle.length === 0 ? (
               <div className="c15-kik-leer"><span>Keine Modellaufschlüsselung im Zeitraum.</span></div>
             ) : (
-              <div className="c15-kik-tabellen-wrap">
+              <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Kosten und Tokens je Gemini-Modell">
                 <table className="c15-kik-tabelle">
-                  <thead><tr><th>Modell</th><th className="c15-kik-zahl">Input-Tokens</th><th className="c15-kik-zahl">Output-Tokens</th><th className="c15-kik-zahl">Kosten</th></tr></thead>
+                  <thead><tr><th scope="col">Modell</th><th scope="col" className="c15-kik-zahl">Input-Tokens</th><th scope="col" className="c15-kik-zahl">Output-Tokens</th><th scope="col" className="c15-kik-zahl">Kosten</th></tr></thead>
                   <tbody>
                     {modelle.map((m, i) => (
                       <tr key={m.modell || i}>
@@ -1172,19 +1172,19 @@ export function BetreiberKiKostenAnsicht({
                 <Icon n="uhr" size={13} /> {KI_KOSTEN_TZ_GOOGLE}
               </span>
             </div>
-            <div className="c15-kik-tabellen-wrap">
+            <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Datenwahrheit nach Eimer">
               <table className="c15-kik-tabelle c15-kik-tabelle--datenwahrheit c15-kik-tabelle--stapel" data-testid="ki-datenwahrheit-tabelle">
                 <thead>
                   <tr>
-                    <th>Eimer</th>
-                    <th>Bereich</th>
-                    <th>Quelle</th>
-                    <th>Letzte Sync</th>
-                    <th>Zeitraum</th>
-                    <th>Sync-Status</th>
-                    <th>Qualität</th>
-                    <th>Fehlende Daten</th>
-                    <th>Zeitzone</th>
+                    <th scope="col">Eimer</th>
+                    <th scope="col">Bereich</th>
+                    <th scope="col">Quelle</th>
+                    <th scope="col">Letzte Sync</th>
+                    <th scope="col">Zeitraum</th>
+                    <th scope="col">Sync-Status</th>
+                    <th scope="col">Qualität</th>
+                    <th scope="col">Fehlende Daten</th>
+                    <th scope="col">Zeitzone</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1294,7 +1294,7 @@ export function BetreiberKiKostenAnsicht({
                 </div>
               </div>
             ) : (
-              <div className="c15-kik-tabellen-wrap">
+              <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Kundenübersicht Intelligence-Kosten">
                 <table className="c15-kik-tabelle c15-kik-tabelle--breit c15-kik-tabelle--stapel" data-testid="ki-kunden-tabelle">
                   <thead>
                     <tr>
@@ -1302,7 +1302,7 @@ export function BetreiberKiKostenAnsicht({
                         const aktiv = kundenFilter.sort === sp.id;
                         const ariaSort = aktiv ? (kundenFilter.richtung === "asc" ? "ascending" : "descending") : "none";
                         return (
-                          <th key={sp.id} className={sp.numeric ? "c15-kik-zahl" : ""} aria-sort={ariaSort}>
+                          <th key={sp.id} scope="col" className={sp.numeric ? "c15-kik-zahl" : ""} aria-sort={ariaSort}>
                             <button type="button" className="c15-kik-sort-btn" onClick={() => handleSort(sp.id)}>
                               <span>{sp.label}</span>
                               {aktiv && <Icon n={kundenFilter.richtung === "asc" ? "chevron-oben" : "chevron-unten"} size={12} />}
@@ -2060,17 +2060,17 @@ export function BetreiberKiKostenAnsicht({
                 </div>
               </div>
             ) : (
-              <div className="c15-kik-tabellen-wrap">
+              <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Import-Historie">
                 <table className="c15-kik-tabelle c15-kik-tabelle--stapel" data-testid="ki-import-historie">
                   <thead>
                     <tr>
-                      <th>Zeitpunkt</th>
-                      <th>Dateiname</th>
-                      <th>Format</th>
-                      <th>Zeitraum</th>
-                      <th className="c15-kik-zahl">Zeilen</th>
-                      <th className="c15-kik-zahl">Summe (EUR)</th>
-                      <th>Status</th>
+                      <th scope="col">Zeitpunkt</th>
+                      <th scope="col">Dateiname</th>
+                      <th scope="col">Format</th>
+                      <th scope="col">Zeitraum</th>
+                      <th scope="col" className="c15-kik-zahl">Zeilen</th>
+                      <th scope="col" className="c15-kik-zahl">Summe (EUR)</th>
+                      <th scope="col">Status</th>
                     </tr>
                   </thead>
                   <tbody>

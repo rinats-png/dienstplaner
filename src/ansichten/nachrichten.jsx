@@ -29,6 +29,21 @@ export function bestaetigungsInhalt(n, m) {
   return { an, titel: q.titel || "Dienstplan geändert", text: q.text || "" };
 }
 
+/** E-13: Verständliche Fehlermeldung für POST /api/plan-mitteilung-bestaetigen ohne verschluckte 409-Gründe. */
+export function planMitteilungFehlertext(status, daten) {
+  const d = daten && typeof daten === "object" ? daten : {};
+  if (typeof d.meldung === "string" && d.meldung.trim()) return d.meldung;
+  if (typeof d.fehler === "string" && d.fehler.trim()) return d.fehler;
+  if (status === 409) {
+    if (d.code === "monat-abgeschlossen") return "Dieser Monat ist abgeschlossen. Die Mitteilung kann nicht mehr geändert werden.";
+    if (d.code === "monat-nicht-freigegeben") return "Der Monat ist noch nicht freigegeben. Verbindlich informiert die Freigabe; die Aufgabe erledigt sich dann von selbst.";
+    if (d.code === "konflikt") return "Gleichzeitig geändert — bitte neu laden und erneut versuchen.";
+    return "Diese Aufgabe ist schon erledigt.";
+  }
+  if (status === 403) return "Nur Leitung und Planung bestätigen Planänderungen.";
+  return "Die Aufgabe ließ sich nicht erledigen.";
+}
+
 /* ============================== NACHRICHTEN ============================== */
 export function Nachrichten({ sitz, akt, onClose }) {
   const m = sitz.mandant;

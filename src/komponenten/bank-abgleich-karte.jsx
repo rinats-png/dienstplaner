@@ -413,7 +413,7 @@ export function BankAbgleichKarte({
             </span>
           </div>
         </div>
-        <div className="c15-bank-sperren" aria-label="Harte Zahlungssperren">
+        <div className="c15-bank-sperren" role="group" aria-label="Harte Zahlungssperren">
           {Object.entries(sperren).map(([name, aktiv]) => (
             <Pill key={name} tone={aktiv ? "danger" : "ok"}>
               {`${name}: ${aktiv ? "offen" : "geschlossen"}`}
@@ -574,7 +574,7 @@ export function BankAbgleichKarte({
         {ruecklasten.length === 0 ? (
           <p className="c15-bank-hinweis">Keine Rücklastschriften erfasst.</p>
         ) : (
-          <div className="c15-bank-scroll">
+          <div className="c15-bank-scroll" role="region" tabIndex={0} aria-label="Rücklastschriften">
             <table className="c15-bank-tabelle">
               <thead>
                 <tr>
@@ -725,7 +725,7 @@ export function BankAbgleichKarte({
         {monate.length === 0 ? (
           <p className="c15-bank-hinweis">Noch keine monatlichen Zahlungssummen verfügbar.</p>
         ) : (
-          <div className="c15-bank-scroll">
+          <div className="c15-bank-scroll" role="region" tabIndex={0} aria-label="Monatliche Zahlungssummen">
             <table className="c15-bank-tabelle">
               <thead>
                 <tr>

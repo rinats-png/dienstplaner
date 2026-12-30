@@ -79,8 +79,8 @@ export function StempelHinweis() {
   const [reif, setReif] = useState(false);
   useEffect(() => {
     let lebt = true;
-    Promise.resolve(SP.stempelEreignisse()).then((l) => { if (lebt) setListe(Array.isArray(l) ? l : []); }).catch(() => {});
-    const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(Array.isArray(l) ? l : []); });
+    Promise.resolve(SP.stempelEreignisse()).then((l) => { if (lebt) setListe(Array.isArray(l) ? l.filter((e) => e && typeof e === "object") : []); }).catch(() => {});
+    const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(Array.isArray(l) ? l.filter((e) => e && typeof e === "object") : []); });
     return () => { lebt = false; ab(); };
   }, []);
   const wartet = liste.some((e) => e.zustand === "wartet");

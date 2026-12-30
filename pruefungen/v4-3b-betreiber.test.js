@@ -324,6 +324,8 @@ const NACHTRAG_P29_W03 = {
     ['        <CardHead right={konten && !kontenFehler && <Lab>{zahl(kontenListe.length)} Konten', '        <CardHead right={konten && !kontenFehler && <Lab>{zahl((konten.zugaenge || []).length)} Konten'],
     ['        ) : kontenListe.length === 0 ? (!kontenFehler &&', '        ) : (konten.zugaenge || []).length === 0 ? (!kontenFehler &&'],
     ['        ) : kontenListe.map((z, i, alle) => {', '        ) : (konten.zugaenge || []).map((z, i, alle) => {'],
+    ['      SP.zugaengeUebersicht()\n        .then((k) => { setKonten(k && typeof k === "object" ? k : { zugaenge: [] }); setKontenFehler(null); })\n        .catch((e) => { setKontenFehler(e?.message || "Konten konnten nicht aktualisiert werden."); });', '      SP.zugaengeUebersicht().then(setKonten).catch(() => {});'],
+    ['        {kontenFehler && (\n          <div role="alert" style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}', '        {kontenFehler && (\n          <div style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}'],
   ],
   "src/ansichten/mandantneuanlegen.jsx": [
     ['            tarife: db?.tarife, betreiber: db?.betreiber || BETREIBER_LEER, stand: 1 } };', '            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };'],
@@ -358,7 +360,7 @@ const NACHTRAG_W25_UI_RECHNUNGEN = {
     ['        <Kpi label="Erzeugte Rechnungen" value={rechnungen.length} />',
      '        <Kpi label="Erzeugte Rechnungen" value={db.rechnungen.length} />'],
     ['        {rechnungen.length === 0', '        {db.rechnungen.length === 0'],
-    ['              <tbody>{rechnungen.map((r) => (', '              <tbody>{db.rechnungen.map((r) => ('],
+    ['              <tbody>{rechnungen.map((r, i) => (\n                <tr key={r?.nummer || `${r?.mandantId || ""}-${r?.monat || ""}-${i}`} className="row">', '              <tbody>{db.rechnungen.map((r) => (\n                <tr key={r.nummer} className="row">'],
     ['          <Field label="Firma"><Inp value={(db?.betreiber || BETREIBER_LEER).firma}', '          <Field label="Firma"><Inp value={(db.betreiber || BETREIBER_LEER).firma}'],
     ['          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db?.betreiber || BETREIBER_LEER).ustId}', '          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db.betreiber || BETREIBER_LEER).ustId}'],
     ['          <Field label="IBAN"><Inp value={(db?.betreiber || BETREIBER_LEER).iban}', '          <Field label="IBAN"><Inp value={(db.betreiber || BETREIBER_LEER).iban}'],
@@ -372,6 +374,11 @@ const NACHTRAG_W25_UI_RECHNUNGEN = {
 /* W26-W13 (25.12.2026): Defensive Array.isArray/?.-Guards in Betreiber-Tabs (kein Radius, keine Farbe). */
 const NACHTRAG_W26_W13 = {
   "src/ansichten/adressaenderungen.jsx": [
+    ['import { fLang, heute } from "../lib/datum.js";\nimport { betriebstag } from "../../server/lib/betriebszeit.mjs";\nimport { addDays } from "../regelwerk.js";\nimport { ROLLEN } from "../lib/rollen.js";\n\nconst berlinTag = (iso) => {\n  const s = String(iso || "");\n  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) return s;\n  const d = new Date(s);\n  return Number.isNaN(d.getTime()) ? s.slice(0, 10) : betriebstag(d);\n};',
+     'import { fLang, heute } from "../lib/datum.js";\nimport { addDays } from "../regelwerk.js";\nimport { ROLLEN } from "../lib/rollen.js";'],
+    ['      if (berlinTag(a.zeit) < grenze) continue;', '      if (a.zeit.slice(0, 10) < grenze) continue;'],
+    ['              {a.rolle} · {/^\\d{4}-\\d{2}-\\d{2}/.test(a.zeit) ? fLang(berlinTag(a.zeit)) : "—"}</div>',
+     '              {a.rolle} · {/^\\d{4}-\\d{2}-\\d{2}/.test(a.zeit) ? fLang(a.zeit.slice(0, 10)) : "—"}</div>'],
     ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  for (const m of mandanten) {\n    if (!m || typeof m !== "object") continue;\n    const personen = Array.isArray(m.personen) ? m.personen : [];\n    for (const a of (Array.isArray(m.adressAenderungen) ? m.adressAenderungen : [])) {\n      if (!a || typeof a.zeit !== "string") continue;',
      '  for (const m of db.mandanten)\n    for (const a of (m.adressAenderungen || [])) {'],
     ['      const p = personen.find((x) => x && x.id === a.personId);',
@@ -380,6 +387,7 @@ const NACHTRAG_W26_W13 = {
      '  return out.sort((a, b) => b.zeit.localeCompare(a.zeit));'],
   ],
   "src/ansichten/betreiberdetail.jsx": [
+    ['              {rgs.map((r, i) => (\n                <div key={r.nummer || `${r.mandantId || m.id}-${r.monat || ""}-${i}`} className="row"', '              {rgs.map((r) => (\n                <div key={r.nummer} className="row"'],
     ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];\n  const m = mandanten.find((x) => x?.id === mandantId);',
      '  const m = db.mandanten.find((x) => x.id === mandantId);'],
     ['  const pPakete = Array.isArray(p?.pakete) ? p.pakete : [];\n  const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])\n    .filter((id) => id !== "kern" && !pPakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))',
