@@ -360,7 +360,7 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect((htmlPl.match(/>Einteilen</g) || []).length).toBe(3);
     expect(htmlPl).not.toContain("Vergabe über Planung");
 
-    // Fremde Einheit an der Ausschreibung: auch eigene Bewerbung nicht durch SV vergebbar
+    // Fremde Einheit an der Ausschreibung: #1098 verbirgt die Verwaltungsliste für SV (Selbstservice-Ansicht), auch eigene Bewerbung nicht vergebbar
     const mFremd = {
       ...m,
       ausschreibungen: [{ ...m.ausschreibungen[0], einheitId: "E2", bewerbungen: [{ personId: "sv1", zeit: `${HEUTE}T07:00:00.000Z`, text: "self" }] }],
@@ -370,7 +370,8 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
       akt, gehZu: () => {},
     }));
     expect((htmlSvFremd.match(/>Einteilen</g) || []).length).toBe(0);
-    expect(htmlSvFremd).toContain("Vergabe über Planung");
+    expect(htmlSvFremd).toContain("Deine Meldung ist eingegangen. Die Planung entscheidet.");
+    expect(htmlSvFremd).not.toContain("noch niemand");
 
     const sichtQuelle = readFileSync(path.join(WURZEL, "server/lib/sicht.mjs"), "utf8");
     expect(sichtQuelle).toContain("Pool- und fremde\n   Personen vergibt die Planung");
