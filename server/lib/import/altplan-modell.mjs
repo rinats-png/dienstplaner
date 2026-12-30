@@ -214,15 +214,89 @@ export function istAbwesenheitsHinweis(text) {
   return teile.length > 1 && teile.some((t) => istEinzelAbwesenheitsHinweis(t));
 }
 
+export const QUALIFIKATION_MARKER = Object.freeze({
+  FK: Object.freeze({ code: "FK", label: "Fachkraft", status: "pruefen", mehrdeutig: false, bestaetigt: false }),
+  PPK: Object.freeze({ code: "PPK", label: "PPK", status: "pruefen", mehrdeutig: true, bestaetigt: false }),
+  S34A: Object.freeze({ code: "S34A", label: "§ 34a", status: "pruefen", mehrdeutig: false, bestaetigt: false }),
+  SL: Object.freeze({ code: "SL", label: "SL", status: "klaeren", mehrdeutig: true, bestaetigt: false }),
+});
+
+const UNSICHTBAR_MODELL_RE = /(?:\uFEFF|\u200B|\u200C|\u200D|\u2060|\u00AD)/g;
+const SONDER_LEER_MODELL_RE = /[\u00A0\u2007\u202F]/g;
+
 /**
  * Prüft konservativ, ob ein Zelltext auf einen dienstfreien Tag hindeutet.
+ * `FZA` (Freizeitausgleich) gilt ausdrücklich als `dienstfrei`, nie als Schicht oder Abwesenheit.
  * @param {unknown} text
  * @returns {boolean}
  */
 export function istDienstfreiHinweis(text) {
-  const s = sauberText(typeof text === "string" ? text : "", 80);
-  if (!s) return false;
-  return DIENSTFREI_MARKER.has(s.toLowerCase());
+  if (typeof text !== "string") return false;
+  const bereinigt = sauberText(
+    text.replace(UNSICHTBAR_MODELL_RE, "").replace(SONDER_LEER_MODELL_RE, " "),
+    80,
+  ).toLowerCase();
+  if (!bereinigt) return false;
+  if (DIENSTFREI_MARKER.has(bereinigt)) return true;
+  if (/[a-zäöü]/i.test(bereinigt)) {
+    const ohneSatzzeichen = bereinigt.replace(/[.,;:!?]+$/g, "").trim();
+    return Boolean(ohneSatzzeichen && DIENSTFREI_MARKER.has(ohneSatzzeichen));
+  }
+  return false;
+}
+
+const QUAL_S34A_RE = /^(?:§\s*34\s*a(?:\s+gewo)?|34\s*a(?:\s+gewo)?)$/i;
+const QUAL_FK_RE = /^fk\.?$/i;
+const QUAL_PPK_RE = /^ppk\.?$/i;
+const QUAL_SL_RE = /^sl\.?$/i;
+
+/**
+ * Erkennt bekannte Qualifikationsmarker (`FK`, `PPK`, `§ 34a`, `SL`) strikt fail-closed.
+ * Erfindet niemals Qualifikationen (`bestaetigt` ist immer `false`), verwirft Abwesenheits-
+ * und Art.-9-Zusätze spurlos und gibt unbekannte Rohwerte niemals zurück.
+ * @param {unknown} text
+ */
+export function erkenneQualifikationsMarker(text) {
+  if (typeof text !== "string") {
+    return Object.freeze({ marker: Object.freeze([]), abwesenheitOderSchutzEntfernt: false, unbekanntAnzahl: 0 });
+  }
+  const bereinigt = sauberText(
+    text.replace(UNSICHTBAR_MODELL_RE, "").replace(SONDER_LEER_MODELL_RE, " "),
+    240,
+  );
+  if (!bereinigt) {
+    return Object.freeze({ marker: Object.freeze([]), abwesenheitOderSchutzEntfernt: false, unbekanntAnzahl: 0 });
+  }
+  const teile = bereinigt.split(/[\r\n,;/+|&()[\]]+/).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const gesehen = new Set();
+  const marker = [];
+  let abwesenheitOderSchutzEntfernt = false;
+  let unbekanntAnzahl = 0;
+
+  for (const teil of teile) {
+    if (istAbwesenheitsHinweis(teil)) {
+      abwesenheitOderSchutzEntfernt = true;
+      continue;
+    }
+    let eintrag = null;
+    if (QUAL_S34A_RE.test(teil)) eintrag = QUALIFIKATION_MARKER.S34A;
+    else if (QUAL_FK_RE.test(teil)) eintrag = QUALIFIKATION_MARKER.FK;
+    else if (QUAL_PPK_RE.test(teil)) eintrag = QUALIFIKATION_MARKER.PPK;
+    else if (QUAL_SL_RE.test(teil)) eintrag = QUALIFIKATION_MARKER.SL;
+    if (eintrag) {
+      if (!gesehen.has(eintrag.code)) {
+        gesehen.add(eintrag.code);
+        marker.push(eintrag);
+      }
+    } else {
+      unbekanntAnzahl += 1;
+    }
+  }
+  return Object.freeze({
+    marker: Object.freeze(marker),
+    abwesenheitOderSchutzEntfernt,
+    unbekanntAnzahl,
+  });
 }
 
 /**
