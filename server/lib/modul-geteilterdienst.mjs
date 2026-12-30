@@ -28,6 +28,7 @@ import { between, fenster, ruhezeitAusgenommen, uhrversatz } from "./regelwerk.m
 import { addDays, geteilteAbschnitte } from "./schutzpruefung.mjs";
 
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UHRZEIT_ENDE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 const min = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
 const r2 = (x) => Math.round(x * 100) / 100;
 const N1_FMT = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -102,7 +103,7 @@ export function istJeAbschnitt(da, paare) {
   const ist = [0, 0];
   let ausserhalb = false, durchgehend = false;
   for (const p of Array.isArray(paare) ? paare : []) {
-    if (!p || !UHRZEIT.test(p.start || "") || !UHRZEIT.test(p.ende || "") || p.start === p.ende) { ausserhalb = true; continue; }
+    if (!p || !UHRZEIT.test(p.start || "") || !UHRZEIT_ENDE.test(p.ende || "") || p.start === p.ende) { ausserhalb = true; continue; }
     let s = min(p.start); if (s < z.abschnitte[0].von - 720) s += 1440;
     let e = min(p.ende); if (e <= s) e += 1440;
     let treffer = z.abschnitte.map((ab) => Math.max(0, Math.min(e, ab.bis) - Math.max(s, ab.von)));
@@ -206,7 +207,7 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
   if (spanne) aus.push(spanne);
 
   /* Ruhezeit (T1 a): ab Ende des zweiten Abschnitts, die Lücke zählt nicht. Dienstarten einmalig indizieren. */
-  if (typeof dienstAm === "function" && UHRZEIT.test(da.start || "") && UHRZEIT.test(da.ende || "") && !rufbereitschaft(da)) {
+  if (typeof dienstAm === "function" && UHRZEIT.test(da.start || "") && UHRZEIT_ENDE.test(da.ende || "") && !rufbereitschaft(da)) {
     const nachId = new Map();
     let hatGeteilt = eigenGeteilt;
     for (const x of dienstarten) {
