@@ -35,6 +35,7 @@ const GANZZAHL_RE = /^(\d+)$/;
 const RCODE_CODES = "MD01|MD02|MD06|MD07|AC01|AC04|AC06|AC13|AG01|AG02|AM04|AM05|BE04|BE05|CNOR|DNOR|FF01|FOCR|MS02|MS03|RC01|RR01|RR02|RR03|RR04|SL01|TM01";
 const RCODE_EXAKT_RE = new RegExp(`^(?:${RCODE_CODES})$`);
 const RCODE_TEXT_RE = new RegExp(`\\b(${RCODE_CODES})\\b`);
+const RCODE_PLATZHALTER_RE = /^(?:-|–|—|none|keine?|n\/a|0|null)$/i;
 const RUECKLAST_SCHLUESSEL_RE = /r(?:ü|ue)cklastschrift|return[\s_-]*debit/i;
 
 const SOLL_WERTE = new Set(["S", "D", "DBIT", "SOLL", "DEBIT"]);
@@ -704,7 +705,7 @@ export function csvKontoauszugParsen(eingabe, opt = {}) {
     const rCodeSauber = rCodeRohSauber.toUpperCase();
     let rsnCd = null;
     let hatExplizitenRCode = false;
-    if (rCodeSauber) {
+    if (rCodeSauber && !RCODE_PLATZHALTER_RE.test(rCodeSauber)) {
       const exakt = RCODE_EXAKT_RE.exec(rCodeSauber);
       const imRCode = exakt ? exakt[0] : (RCODE_TEXT_RE.exec(rCodeSauber)?.[1] ?? null);
       if (imRCode) {

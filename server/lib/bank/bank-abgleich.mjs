@@ -1287,6 +1287,10 @@ export async function manuellZuordnen(o) {
 
   for (const item of aufgeloest) {
     if (kl.cdtDbtInd === "DBIT") {
+      const istEinzelZuordnung = aufgeloest.length === 1;
+      const gebInfo = istEinzelZuordnung
+        ? gebuehrenNormalisieren(kl, klWaehrung)
+        : { gebuehrCent: null, gebuehrenCent: 0, gebuehrenWaehrung: null, gebuehrenDetails: [] };
       const rlErg = ruecklastAnwenden(zustand, item.rechnung, {
         betragCent: item.betragCent,
         waehrung: klWaehrung,
@@ -1296,6 +1300,10 @@ export async function manuellZuordnen(o) {
         msgId: kl.msgId,
         rsnCd: kl.rsnCd,
         addtlInf: grund,
+        gebuehrCent: gebInfo.gebuehrCent,
+        gebuehrenCent: gebInfo.gebuehrenCent,
+        gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
+        gebuehrenDetails: gebInfo.gebuehrenDetails,
         weg: "manuell",
         zeit,
       });
@@ -1569,15 +1577,27 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
 
   /* 3. Rücklastschriften + Chrgs-Gebühren */
   const rlListe = [];
+  const ungeklaerteRuecklastschriften = [];
   if (Array.isArray(quelle.ruecklastschriften)) {
     for (const rl of quelle.ruecklastschriften) {
       if (!rl || typeof rl !== "object") continue;
       let zielRechnungId = rl.rechnungId || null;
-      if (!zielRechnungId && (rl.rechnungsNummer || rl.referenz)) {
-        const suchText = String(rl.rechnungsNummer || rl.referenz);
-        const treffer = zustand.rechnungen.filter((r) => (!filterMandant || r.mandantId === filterMandant)
-          && enthaeltRechnungsNummer(suchText, r.rechnungsNummer));
-        if (treffer.length === 1) zielRechnungId = treffer[0].id;
+      if (!zielRechnungId) {
+        const suchKandidaten = [rl.rechnungsNummer, rl.referenz, rl.hinweis]
+          .filter((s) => typeof s === "string" && s.trim().length > 0)
+          .map((s) => s.trim());
+        for (const suchText of suchKandidaten) {
+          const treffer = zustand.rechnungen.filter((r) => (!filterMandant || r.mandantId === filterMandant)
+            && enthaeltRechnungsNummer(suchText, r.rechnungsNummer));
+          if (treffer.length === 1) {
+            zielRechnungId = treffer[0].id;
+            break;
+          }
+          if (treffer.length > 1) {
+            zielRechnungId = null;
+            break;
+          }
+        }
       }
       rlListe.push({
         ...rl,
@@ -1614,13 +1634,39 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     }
   }
   for (const rl of rlListe) {
-    if (!rl.rechnungId) continue;
     if (filterMandant && (!rl.mandantId || String(rl.mandantId) !== filterMandant)) continue;
     const scopedMandantId = filterMandant ? (rl.mandantId || filterMandant) : rl.mandantId;
     const betragCent = Number.isSafeInteger(rl.betragCent)
       ? rl.betragCent
       : (Number.isFinite(Number(rl.betragEuro)) ? Math.round(Number(rl.betragEuro) * 100) : null);
     if (!betragCent || betragCent <= 0) continue;
+    if (!rl.rechnungId) {
+      const gebCent = Number.isSafeInteger(rl.gebuehrenCent)
+        ? rl.gebuehrenCent
+        : (Number.isSafeInteger(rl.gebuehrCent) ? rl.gebuehrCent : 0);
+      const refText = rl.referenz || rl.hinweis || rl.ereignisId || null;
+      const datum = isoTagAus(rl.datum || rl.buchungsDatum, stichtag);
+      const eid = rl.ereignisId ? `bank-kl:${rl.ereignisId}` : `bank-kl:rl:${kurzHash(`${datum}|${betragCent}|${refText || ""}`)}`;
+      ungeklaerteRuecklastschriften.push({
+        id: `uk-rl-${kurzHash(eid)}`,
+        ereignisId: eid,
+        mandantId: scopedMandantId || null,
+        datum,
+        betragCent,
+        waehrung: waehrungNorm(rl.waehrung) || "EUR",
+        referenz: refText,
+        grund: "ruecklastschrift_ohne_zuordnung",
+        art: "ruecklastschrift",
+        cdtDbtInd: "DBIT",
+        gebucht: true,
+        rsnCd: rl.rohCode || rl.rsnCd || rl.rCode || rl.grundcode || null,
+        gebuehrenCent: gebCent,
+        gebuehrenWaehrung: rl.gebuehrenWaehrung || waehrungNorm(rl.waehrung) || "EUR",
+        gebuehrenDetails: Array.isArray(rl.gebuehrenDetails) ? rl.gebuehrenDetails : [],
+        urheber: rl.urheber || urheber,
+      });
+      continue;
+    }
     const erg = ruecklastschriftVerbuchen(zustand, {
       ereignisId: rl.ereignisId,
       rechnungId: rl.rechnungId,
@@ -1638,7 +1684,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
       gebuehrenDetails: rl.gebuehrenDetails,
       mahnstoppSetzen: rl.mahnstoppSetzen !== false,
       klaerungBeiFehlendemEingang: true,
-      quelle: rl.quelle || "auto",
+      quelle: rl.quelle === "manuell" ? "manuell" : "auto",
       urheber: rl.urheber || urheber,
     });
     verarbeiteErgebnis(erg, rl.rechnungId, rl.ereignisId, "ruecklastschrift");
@@ -1646,6 +1692,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
 
   /* 4. Ungeklärte Vorgänge (auditierbarer Verlauf; mit rechnungId zusätzlich Mahnstopp) */
   const klListe = [
+    ...ungeklaerteRuecklastschriften,
     ...(Array.isArray(quelle.klaerungsfaelle) ? quelle.klaerungsfaelle : []),
     ...(Array.isArray(quelle.klaerungen) ? quelle.klaerungen : []),
     ...(Array.isArray(quelle.ungeklaerte) ? quelle.ungeklaerte.filter((u) => u && u.status !== "zugeordnet") : []),
@@ -1759,6 +1806,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     autoMahnungLiveFreigegeben: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
     anzahlSynchronisiert,
     uebersprungenDuplikate,
+    ungeklaerteRuecklastschriften,
     fehlerListe,
     salden,
     offenePosten,

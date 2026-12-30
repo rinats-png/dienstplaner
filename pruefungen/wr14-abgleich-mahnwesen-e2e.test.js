@@ -887,7 +887,7 @@ describe("REV-925 Regressionen (P1 #1-#6 & P2 #7-#9)", () => {
         einzuege: [],
         zahlungseingaenge: [],
         ruecklastschriften: [],
-        ungeklaerte: [{ id: "uk-sb-1", datum: T_TAG, betragEuro: 50, referenz: "OFFEN-1", status: "offen", grund: "kein_treffer" }],
+        ungeklaerte: [{ id: "uk-sb-1", datum: T_TAG, betragEuro: 50, referenz: "OFFEN-1", status: "offen", grund: "kein_treffer", art: "crdt_eur_gebucht", waehrung: "EUR", cdtDbtInd: "CRDT", gebucht: true }],
         importHistorie: [],
         importHashes: [],
         letzterBankabruf: null,
