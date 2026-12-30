@@ -26,11 +26,11 @@ import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
 export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
-  const darfVergebenAll = darf(sitz, "plan.edit.all");
-  const darfVergeben = darf(sitz, "plan.edit.unit") || darfVergebenAll;
+  const darfAlle = darf(sitz, "plan.edit.all");
+  const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
   const poolIds = useMemo(() => new Set((m.einheiten || []).filter((e) => e && e.pool).map((e) => String(e.id))), [m.einheiten]);
   const darfPersonVergeben = (b, ausschreibung) => {
-    if (darfVergebenAll) return true;
+    if (darfAlle) return true;
     if (!sitz.person || !b || !b.person || !ausschreibung) return false;
     const eigenE = eigeneEinheitVon(sitz);
     if (!eigenE || poolIds.has(String(eigenE))) return false;
@@ -51,7 +51,6 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
     .sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, 20);
   const a = offen.find((x) => x.id === gewaehlt) || offen[0] || null;
   const lage = a ? ausschreibungLage(m, a) : null;
-  const darfAlle = darf(sitz, "plan.edit.all");
   const eigeneEinheit = darfAlle ? null : eigeneEinheitVon(sitz);
   const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));
   const verwaltetAktuelle = !!a && kannVerwalten(a);
