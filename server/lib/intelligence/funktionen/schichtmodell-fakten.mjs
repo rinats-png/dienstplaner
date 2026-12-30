@@ -21,7 +21,7 @@ export const F8_ERKLAERUNG_NICHT_VERFUEGBAR = "Eine ausformulierte Schichtmodell
 const F8_GEMINI_TEXT_MAX = 4000;
 const ZEIT_HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const VERGLEICH_EBENEN = Object.freeze(["legalitaet", "machbarkeit", "robustheit", "wechselbelastung"]);
-const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const ebeneAn = (lies) => { try { return typeof lies === "function" && lies() === "an"; } catch { return false; } };
 const zweiEbenenAn = (sch) => !!sch && ebeneAn(sch.prozess) && ebeneAn(sch.laufzeit);
 const runden1 = (x) => Math.round(x * 10) / 10;

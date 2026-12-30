@@ -26,6 +26,9 @@ export const FRAGEN_TEXTE = Object.freeze({
   frage: "Deine Frage", knopf: "Frage stellen", wartet: "Wird berechnet …", beispiele: "Das kannst du fragen",
   eingabe: "Bitte eine Frage von 3 bis 300 Zeichen eingeben.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
+  nichtBerechtigt: "Für diese Rolle ist diese Abfrage nicht freigegeben.",
+  nichtFreigeschaltet: "Diese Funktion ist derzeit nicht freigeschaltet.",
+  geradeNichtVerfuegbar: "Die Abfrage ist gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   fehler: "Die Frage konnte nicht beantwortet werden. Bitte noch einmal versuchen.",
   keineZeilen: "Keine Einträge.", gekuerzt: "Die Liste ist gekürzt.", nichtVerfuegbar: "nicht verfügbar", entwurf: "noch nicht veröffentlicht",
   laeuftAb: "läuft ab", abgelaufen: "abgelaufen",
@@ -46,7 +49,7 @@ const TABELLEN = Object.freeze({
   urlaub_uebersicht: { zeilen: "eintraege", spalten: [["Person", (z) => text(z.name)], ["Von", (z) => datumDe(z.von)], ["Bis", (z) => datumDe(z.bis)]] },
   eigene_dienste: { zeilen: "dienste", spalten: [["Tag", (z) => datumDe(z.datum)], ["Dienst", (z) => text(z.dienst)], ["Zeit", zeiten], ["", (z) => (z.entwurf === true ? FRAGEN_TEXTE.entwurf : "")]] },
   qualifikation_ablauf: { zeilen: "eintraege", spalten: [["Person", (z) => text(z.name)], ["Nachweis", (z) => text(z.qualifikation)], ["Ablauf", (z) => datumDe(z.ablauf)],
-    ["Stand", (z) => (z.stand === "abgelaufen" ? FRAGEN_TEXTE.abgelaufen : FRAGEN_TEXTE.laeuftAb)]] },
+    ["Stand", (z) => (z.stand === "abgelaufen" ? FRAGEN_TEXTE.abgelaufen : z.stand === "laeuft_ab" ? FRAGEN_TEXTE.laeuftAb : "")]] },
 });
 
 /** Wohlgeformte Anfrage aus der Eingabe, sonst null (der Server prüft ohnehin alles noch einmal). */
@@ -66,7 +69,12 @@ export async function fragenAusfuehren(anfrage, laden) {
   try {
     const r = await laden(anfrage);
     if (r && r.status === 200 && r.daten && typeof r.daten === "object" && typeof r.daten.status === "string") return { ergebnis: r.daten, meldung: "" };
-    return { ergebnis: null, meldung: r && r.status === 429 ? FRAGEN_TEXTE.zuViele : r && r.status === 400 ? FRAGEN_TEXTE.eingabe : FRAGEN_TEXTE.fehler };
+    if (r && r.status === 429) return { ergebnis: null, meldung: FRAGEN_TEXTE.zuViele };
+    if (r && r.status === 400) return { ergebnis: null, meldung: FRAGEN_TEXTE.eingabe };
+    if (r && r.status === 403) return { ergebnis: null, meldung: FRAGEN_TEXTE.nichtBerechtigt };
+    if (r && r.status === 404) return { ergebnis: null, meldung: FRAGEN_TEXTE.nichtFreigeschaltet };
+    if (r && r.status === 503) return { ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar };
+    return { ergebnis: null, meldung: FRAGEN_TEXTE.fehler };
   } catch { return { ergebnis: null, meldung: FRAGEN_TEXTE.fehler }; }
 }
 
@@ -139,18 +147,27 @@ export function FragenKarte({ rolle, status = fragenStatus, laden = fragenLaden 
   const [antwort, setAntwort] = useState(null);
   const [meldung, setMeldung] = useState("");
   const aktiv = useRef(true);
+  const ladenSeq = useRef(0);
+  const vorherRef = useRef({ rolle, status });
   useEffect(() => {
     aktiv.current = true;
-    if (istDemoFragen()) return () => { aktiv.current = false; };
+    let abgebrochen = false;
+    if (vorherRef.current.rolle !== rolle || vorherRef.current.status !== status) {
+      vorherRef.current = { rolle, status };
+      ladenSeq.current += 1;
+      setKatalog(null); setAntwort(null); setMeldung(""); setBusy(false);
+    }
+    if (istDemoFragen()) return () => { abgebrochen = true; aktiv.current = false; ladenSeq.current += 1; };
     /* Andere Rollen fragen den Server gar nicht erst. */
-    if (FRAGEN_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && fragenFrei(s)) setKatalog(s.katalog); }).catch(() => {});
-    return () => { aktiv.current = false; };
+    if (FRAGEN_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && !abgebrochen && fragenFrei(s)) setKatalog(s.katalog); }).catch(() => {});
+    return () => { abgebrochen = true; aktiv.current = false; ladenSeq.current += 1; };
   }, [status, rolle]);
   const los = useCallback(async () => {
+    const seq = ++ladenSeq.current;
     const a = fragenAnfrage(frage);
     setBusy(true); setMeldung(""); setAntwort(null);
     const r = await fragenAusfuehren(a, laden);
-    if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
+    if (aktiv.current && seq === ladenSeq.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
   }, [frage, laden]);
   if (!katalog || !FRAGEN_ROLLEN.includes(rolle)) return null;
   return (

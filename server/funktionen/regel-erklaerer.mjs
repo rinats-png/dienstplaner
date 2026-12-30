@@ -8,6 +8,7 @@ import { faktenquelleErzeugen } from "../lib/engine/rechenkern.mjs";
 import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -219,6 +220,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
   if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
 
   try {
+    const sitzungsToken = merkmalAus(req);
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
@@ -260,7 +262,8 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
 
     const laenge = Number(req.headers.get("content-length") || 0);
     if (Number.isFinite(laenge) && laenge > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
-    const roh = await req.text();
+    const roh = await req.text().catch(() => null);
+    if (roh === null) return antwort({ fehler: "Ungültig." }, 400);
     if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
 
     /** @type {any} */
@@ -280,6 +283,23 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
     }
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
 
+    /* Nach asynchronen Schritten (Tarif, Bremse, req.text) Raumtor, Bestand, Pflicht-2FA, Rolle, Notschalter und Betriebssteuerung erneut prüfen (fail-closed). */
+    const vor = await kiFrischFrei({
+      store: store(),
+      s,
+      sitzungsToken,
+      rollen: new Set(funktionEintrag(funktion).rollen),
+      funktionen: [funktion],
+      pfad,
+      art: "lesen",
+      tarifPruefen: false,
+      antwort,
+    });
+    if (!vor.ok) return vor.response;
+    const vorBestand = vor.bestand;
+    const vorMandant = vor.mandant;
+    const vorRolle = vor.rolleWirksam;
+
     if (funktion === "F16") {
       if (Object.keys(rumpf).some((k) => k !== "satz" && k !== "id")) {
         return antwort({ fehler: "Ungültig.", text: "Bitte nur satz und optional id senden." }, 400);
@@ -295,12 +315,12 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
         return antwort({ fehler: "Ungültig.", text: "Bitte eine gültige Kennung senden." }, 400);
       }
       const id = hatId ? rumpf.id : DEFAULT_VORGABEN_ID;
-      const ergebnis = satzUebersetzen(rumpf.satz, mandant, id);
-      const dispatcher = waehleDispatcher(optionen, mandant);
+      const ergebnis = satzUebersetzen(rumpf.satz, vorMandant, id);
+      const dispatcher = waehleDispatcher(optionen, vorMandant);
       const satzBereinigt = rumpf.satz.trim();
       let zusammenfassung = null;
       if (dispatcher && ergebnis.status !== "abgelehnt" && satzBereinigt.length > 0) {
-        const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
+        const sperrliste = sperrlisteBilden(vorMandant, { raum: s.bestand });
         if (textPruefen(satzBereinigt, sperrliste).ok) {
           /** @type {Set<number>} */
           const erlaubteWerte = new Set();
@@ -320,12 +340,12 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
               erlaubteDatenF16.push(iso);
             }
           }
-          const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+          const sitzung = { ...s, rolle: vorRolle, person: String(s.person) };
           let sichtF16 = null;
           try {
-            const idxF16 = betriebIndexAusSitzung(sitzung, bestand);
+            const idxF16 = betriebIndexAusSitzung(sitzung, vorBestand);
             if (idxF16 !== null) {
-              const sbF16 = bestandFuerRolle(bestand, { ...sitzung, betrieb: idxF16 });
+              const sbF16 = bestandFuerRolle(vorBestand, { ...sitzung, betrieb: idxF16 });
               const cand = sbF16 && Array.isArray(sbF16.mandanten) ? sbF16.mandanten[0] : null;
               if (cand && typeof cand === "object" && !Array.isArray(cand)) sichtF16 = cand;
             }
@@ -365,18 +385,18 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
     if (Object.keys(rumpf).length > 0) {
       return antwort({ fehler: "Ungültig.", text: "Bitte keine Felder senden." }, 400);
     }
-    const konflikte = vorgabenKonflikte(mandant);
-    const dispatcher = waehleDispatcher(optionen, mandant);
+    const konflikte = vorgabenKonflikte(vorMandant);
+    const dispatcher = waehleDispatcher(optionen, vorMandant);
     let zusammenfassung = null;
     if (dispatcher && konflikte.length > 0) {
-      const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
+      const sperrliste = sperrlisteBilden(vorMandant, { raum: s.bestand });
       const heuteTag = betriebstag(new Date());
-      const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+      const sitzung = { ...s, rolle: vorRolle, person: String(s.person) };
       let kernFaktenF17 = [];
       try {
-        const idxF17 = betriebIndexAusSitzung(sitzung, bestand);
+        const idxF17 = betriebIndexAusSitzung(sitzung, vorBestand);
         if (idxF17 !== null) {
-          const sbF17 = bestandFuerRolle(bestand, { ...sitzung, betrieb: idxF17 });
+          const sbF17 = bestandFuerRolle(vorBestand, { ...sitzung, betrieb: idxF17 });
           const sichtF17 = sbF17 && Array.isArray(sbF17.mandanten) ? sbF17.mandanten[0] : null;
           if (sichtF17 && typeof sichtF17 === "object" && !Array.isArray(sichtF17)) {
             kernFaktenF17 = faktenquelleErzeugen({ heute: () => heuteTag })({
@@ -390,7 +410,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
       } catch {
         kernFaktenF17 = [];
       }
-      const f17Fakten = [...kernFaktenF17, ...regelKonflikteFakten(mandant, { von: heuteTag, bis: heuteTag })];
+      const f17Fakten = [...kernFaktenF17, ...regelKonflikteFakten(vorMandant, { von: heuteTag, bis: heuteTag })];
       const erlaubteWerteF17 = konfliktZahlenMenge(konflikte);
       /** @type {string[]} */
       const erlaubteRefsF17 = [];

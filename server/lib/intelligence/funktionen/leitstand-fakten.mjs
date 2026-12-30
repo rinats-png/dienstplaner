@@ -17,7 +17,7 @@ const LEITSTAND_GEMINI_TEXT_MAX = 4000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istIsoDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
-const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
 const NICHT_BEWERTET_THEMEN = Object.freeze({
   zuschlagszuordnung: /zuschlags?zuordnung|zuschlaeg|zuschläg/i,
