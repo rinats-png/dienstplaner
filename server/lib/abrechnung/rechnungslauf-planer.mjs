@@ -142,6 +142,48 @@ function kundenDeduplizieren(liste) {
   return { kunden: sauber, ungueltig };
 }
 
+/**
+ * @typedef {{ ok: boolean, kunden?: any[], ungueltig?: number, status?: number, code?: string, fehler?: string }} KundenAufloesung
+ */
+
+/**
+ * @param {any} optionen
+ * @param {string} monat
+ * @param {any} ctx
+ * @returns {Promise<KundenAufloesung>}
+ */
+async function kundenFuerMonatAufloesen(optionen, monat, ctx) {
+  if (optionen.kunden !== undefined) {
+    return { ok: true, ...kundenDeduplizieren(optionen.kunden) };
+  }
+  if (typeof optionen.kundenLadenFn !== "function") {
+    return { ok: true, kunden: [], ungueltig: 0 };
+  }
+  let geladen;
+  try {
+    geladen = await optionen.kundenLadenFn(monat, ctx);
+  } catch (e) {
+    return {
+      ok: false,
+      status: 503,
+      code: "KUNDEN_LADEN_FEHLGESCHLAGEN",
+      fehler: sauberText(e && e.message ? e.message : String(e), 400),
+    };
+  }
+  if (Array.isArray(geladen)) {
+    return { ok: true, ...kundenDeduplizieren(geladen) };
+  }
+  if (istObjekt(geladen) && geladen.ok === true && Array.isArray(geladen.kunden)) {
+    return { ok: true, ...kundenDeduplizieren(geladen.kunden) };
+  }
+  return {
+    ok: false,
+    status: istObjekt(geladen) && Number.isInteger(geladen.status) ? geladen.status : 503,
+    code: sauberText((geladen && geladen.code) || "KUNDEN_LADEN_FEHLGESCHLAGEN", 80),
+    fehler: sauberText((geladen && (geladen.fehler || geladen.meldung)) || "Kundenliste konnte nicht geladen werden.", 400),
+  };
+}
+
 function laufIstAbgeschlossen(lauf) {
   if (!lauf || !istObjekt(lauf.kunden)) return false;
   const werte = Object.values(lauf.kunden);
@@ -301,6 +343,7 @@ async function fehlerInWarteschlange(store, ausnahmeFn, { raum, mandantId, monat
  *   zone?: string,
  *   monat?: string,
  *   kunden?: Array<{ raum: string, mandantId: string, [k: string]: any }>,
+ *   kundenLadenFn?: (monat: string, ctx: any) => Promise<any>|any,
  *   rechnungErstellenFn?: (kunde: any, ctx: any) => Promise<any>|any,
  *   ausnahmeFn?: (daten: any) => Promise<any>|any,
  *   maxNachholMonate?: number,
@@ -349,7 +392,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
     return { ok: false, status: 422, code: "RECHNUNG_FN_FEHLT", fehler: "rechnungErstellenFn ist außerhalb der Vorschau Pflicht." };
   }
 
-  const { kunden, ungueltig } = kundenDeduplizieren(optionen.kunden);
+  const statischeKunden = optionen.kunden !== undefined ? kundenDeduplizieren(optionen.kunden) : null;
   const stateKey = zustandKeyFuerModus(modus);
   const abbruch = typeof optionen.abbruch === "function" ? optionen.abbruch : () => false;
   const leaseTtlMs = Number.isInteger(optionen.leaseTtlMs) && optionen.leaseTtlMs >= 0
@@ -374,10 +417,32 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
   /* Vorschau: keinerlei Schreibzugriffe, kein Verbrauch von Live-Zählern oder Ausnahmen. */
   if (istVorschau) {
     const monatsErgebnisse = [];
+    let gesamtUngueltig = 0;
     for (const monat of nachhol.monate) {
+      /** @type {KundenAufloesung} */
+      const kundenErg = statischeKunden
+        ? { ok: true, ...statischeKunden }
+        : await kundenFuerMonatAufloesen(optionen, monat, {
+            monat,
+            modus,
+            stichtag: faellig.stichtag,
+            jetztIso,
+            ausfuehrungsId: null,
+          });
+      if (!kundenErg.ok) {
+        return {
+          ok: false,
+          status: kundenErg.status,
+          code: kundenErg.code,
+          fehler: kundenErg.fehler,
+          monat,
+          monate: monatsErgebnisse,
+        };
+      }
+      gesamtUngueltig += kundenErg.ungueltig;
       const altLauf = pr.doc.laeufe[monat] || null;
       const eintraege = [];
-      for (const k of kunden) {
+      for (const k of kundenErg.kunden) {
         const key = kundenKey(k.raum, k.mandantId);
         const stand = altLauf && istObjekt(altLauf.kunden) ? altLauf.kunden[key] : null;
         if (stand && ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
@@ -390,6 +455,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
             modus,
             vorschau: true,
             stichtag: faellig.stichtag,
+            jetztIso,
             ausfuehrungsId: null,
           });
           eintraege.push({
@@ -411,7 +477,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
       stichtag: faellig.stichtag,
       zielMonat: faellig.monat,
       liveZaehlerVerbraucht: false,
-      ungueltigeKunden: ungueltig,
+      ungueltigeKunden: statischeKunden ? statischeKunden.ungueltig : gesamtUngueltig,
       begrenzt: nachhol.begrenzt,
       verbleibend: nachhol.verbleibend,
       monate: monatsErgebnisse,
@@ -428,12 +494,36 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
   let gesamtUebersprungen = 0;
   let gesamtBereitsErledigt = 0;
   let gesamtFehler = 0;
+  let gesamtUngueltig = 0;
 
   for (const monat of nachhol.monate) {
     if (abbruch()) {
       abgebrochen = true;
       break;
     }
+
+    /** @type {KundenAufloesung} */
+    const kundenErg = statischeKunden
+      ? { ok: true, ...statischeKunden }
+      : await kundenFuerMonatAufloesen(optionen, monat, {
+          monat,
+          modus,
+          stichtag: faellig.stichtag,
+          jetztIso,
+          ausfuehrungsId,
+        });
+    if (!kundenErg.ok) {
+      return {
+        ok: false,
+        status: kundenErg.status,
+        code: kundenErg.code,
+        fehler: kundenErg.fehler,
+        monat,
+        monate: monatsErgebnisse,
+      };
+    }
+    const { kunden, ungueltig } = kundenErg;
+    gesamtUngueltig += ungueltig;
 
     /* Lease-Übernahme und Kunden-Initialisierung atomar unter RECHNUNGSLAUF_SPERRE. */
     const startErg = await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
@@ -570,6 +660,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
             modus,
             vorschau: false,
             stichtag: faellig.stichtag,
+            jetztIso,
             ausfuehrungsId: checkpointVor.kundenAusfId,
             wiederaufnahme: checkpointVor.wiederaufnahme,
           }));
@@ -712,7 +803,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
     zielMonat: faellig.monat,
     abgebrochen,
     liveZaehlerVerbraucht: false,
-    ungueltigeKunden: ungueltig,
+    ungueltigeKunden: statischeKunden ? statischeKunden.ungueltig : gesamtUngueltig,
     begrenzt: nachhol.begrenzt,
     verbleibend: nachhol.verbleibend,
     erstellt: gesamtErstellt,
@@ -1120,6 +1211,7 @@ export function rechnungslaufTaktStatus() {
  *   abrechnungstag?: number,
  *   zone?: string,
  *   kunden?: Array<{ raum: string, mandantId: string, [k: string]: any }>,
+ *   kundenLadenFn?: (monat: string, ctx: any) => Promise<any>|any,
  *   rechnungErstellenFn?: (kunde: any, ctx: any) => Promise<any>|any,
  *   ausnahmeFn?: (daten: any) => Promise<any>|any,
  *   maxNachholMonate?: number,
@@ -1231,12 +1323,16 @@ export async function rechnungslaufTaktEinmalig(store, opt = {}) {
       };
     }
 
+    const ausfuehrungsModus = istTestModus
+      ? RECHNUNGSLAUF_MODUS.TEST
+      : RECHNUNGSLAUF_MODUS.PRODUKTIV;
     const erg = await rechnungslaufAusfuehren(store, {
-      modus: RECHNUNGSLAUF_MODUS.TEST,
+      modus: ausfuehrungsModus,
       jetzt: jetztMs,
       abrechnungstag: tagPr.tag,
       zone,
-      kunden: opt.kunden,
+      ...(opt.kunden !== undefined ? { kunden: opt.kunden } : {}),
+      ...(typeof opt.kundenLadenFn === "function" ? { kundenLadenFn: opt.kundenLadenFn } : {}),
       rechnungErstellenFn: opt.rechnungErstellenFn,
       ausnahmeFn: opt.ausnahmeFn,
       maxNachholMonate: opt.maxNachholMonate,
@@ -1250,7 +1346,7 @@ export async function rechnungslaufTaktEinmalig(store, opt = {}) {
       const istGesperrt = erg.code === "LAUF_GESPERRT";
       const statusDoc = {
         status: istGesperrt ? "gesperrt_lauf_aktiv" : "fehler",
-        modus: RECHNUNGSLAUF_MODUS.TEST,
+        modus: ausfuehrungsModus,
         liveFreigegeben,
         letzterTaktIso: jetztIso,
         stichtag: erm.faellig.stichtag,
@@ -1280,7 +1376,7 @@ export async function rechnungslaufTaktEinmalig(store, opt = {}) {
           : (erg.fehler > 0 ? "teilweise_fehlerhaft" : "abgeschlossen"));
     const statusDoc = {
       status,
-      modus: RECHNUNGSLAUF_MODUS.TEST,
+      modus: ausfuehrungsModus,
       liveFreigegeben,
       letzterTaktIso: jetztIso,
       stichtag: erg.stichtag,
@@ -1327,6 +1423,7 @@ export async function rechnungslaufTaktEinmalig(store, opt = {}) {
  *   abrechnungstag?: number,
  *   zone?: string,
  *   kunden?: Array<{ raum: string, mandantId: string, [k: string]: any }>,
+ *   kundenLadenFn?: (monat: string, ctx: any) => Promise<any>|any,
  *   rechnungErstellenFn?: (kunde: any, ctx: any) => Promise<any>|any,
  *   ausnahmeFn?: (daten: any) => Promise<any>|any,
  *   maxNachholMonate?: number,

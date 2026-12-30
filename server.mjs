@@ -183,6 +183,8 @@ let kiBereinigenQuelle = null;
 let kiLoeschungNachholenQuelle = null;
 /** @type {null | ((opt?: { abbruch?: () => boolean }) => Promise<{ aufraeumen: { modus: string, geprueft: number, faellig: number, geloescht: number, fehler: number }, nachholen: { geprueft: number, vollstaendig: number, offen: number, fehler: number } }>)} */
 let kiDatenschutzlaufQuelle = null;
+/** @type {null | ((store: any) => { kundenLadenFn: (monat: string, ctx: any) => Promise<any>|any, rechnungErstellenFn: (kunde: any, ctx: any) => Promise<any>|any })} */
+let rechnungslaufAdapterQuelle = null;
 
 /** @returns {Promise<Route[]>} */
 async function funktionenLaden() {
@@ -194,6 +196,7 @@ async function funktionenLaden() {
     if (typeof modul.kiRaumBereinigenHaken === "function") kiBereinigenQuelle = modul.kiRaumBereinigenHaken;
     if (typeof modul.kiLoeschungNachholenHaken === "function") kiLoeschungNachholenQuelle = modul.kiLoeschungNachholenHaken;
     if (typeof modul.kiDatenschutzlaufHaken === "function") kiDatenschutzlaufQuelle = modul.kiDatenschutzlaufHaken;
+    if (typeof modul.rechnungslaufAdapterHaken === "function") rechnungslaufAdapterQuelle = modul.rechnungslaufAdapterHaken;
     const pfade = [].concat(modul.config && modul.config.path ? modul.config.path : []);
     if (typeof modul.default !== "function" || !pfade.length) {
       console.warn(`Funktion ${datei}: kein Handler oder kein Pfad — übersprungen`);
@@ -1215,12 +1218,14 @@ tarifRabattTaktStarten(getStore({ name: "centric", consistency: "strong" }));
 
 /* ---------------------------------------------------------------------------
    Rechnungslauf-Takt (W-R09, lib/abrechnung/rechnungslauf-planer.mjs):
-   Idempotenter, stoppbarer Stundentakt. Fail-closed hinter der harten
-   Livesperre AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false (protokolliert nur
-   den Sperrzustand, erzeugt keine Live-Rechnungen). Gekoppelt an
+   Idempotenter, stoppbarer Stundentakt mit produktionsgleichem Kunden-/
+   Rechnungs-Adapter (aus `server/funktionen/abrechnung.mjs` via Hook).
+   Fail-closed hinter der harten Livesperre
+   AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false (protokolliert nur den
+   Sperrzustand, erzeugt keine Live-Rechnungen). Gekoppelt an
    CENTRIC_AUFRAEUMEN.
    --------------------------------------------------------------------------- */
-rechnungslaufTaktStarten(getStore({ name: "centric", consistency: "strong" }));
+rechnungslaufTaktStarten(getStore({ name: "centric", consistency: "strong" }), rechnungslaufAdapterQuelle ? rechnungslaufAdapterQuelle(getStore({ name: "centric", consistency: "strong" })) : {});
 
 /* ---------------------------------------------------------------------------
    Preisversions-Scheduler (P27-5 / L-P1-03): täglicher, idempotenter Lauf zum

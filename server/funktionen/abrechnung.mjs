@@ -1933,15 +1933,25 @@ async function rechnungAusZustandZuruecknehmen(store, nummer) {
   }
 }
 
-function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso, betreiberStd: betreiberStdVorab = null }) {
+function rechnungFuerLaufErstellenUndArchivieren(store, {
+  vorlage = {},
+  archivierte = new Map(),
+  jetztIso,
+  betreiberStd: betreiberStdVorab = null,
+  erlaubterModus = "test",
+}) {
   const { modus: _ignoriertModus, vertragId: _ignoriertVertragId, ...vorlageSauber } = istObjekt(vorlage) ? vorlage : {};
+  const zielModusMax = erlaubterModus === "produktiv" ? "produktiv" : "test";
   let projektionKette = Promise.resolve();
   let betreiberStdVersprechen = betreiberStdVorab ? Promise.resolve(betreiberStdVorab) : null;
   const hatExplizitePreisQuelle = vorlageSauber.preisBerechnung !== undefined
     || vorlageSauber.preisEingabe !== undefined
     || vorlageSauber.positionen !== undefined;
 
-  return async (kunde, ctx) => {
+  return async (kunde, ctx = {}) => {
+    const laufJetztIso = typeof ctx.jetztIso === "string" && ctx.jetztIso
+      ? ctx.jetztIso
+      : (jetztIso || jetztIsoStandard());
     if (!betreiberStdVersprechen) {
       betreiberStdVersprechen = betreiberStandardAusStoreLaden(store);
     }
@@ -1973,9 +1983,22 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
       }
     }
 
+    if (ctx.vorschau === true) {
+      return {
+        ok: true,
+        vorschau: true,
+        art: (abgeleitet && abgeleitet.art) || "monatlich",
+        ...(abgeleitet && abgeleitet.leistungszeitraumVon ? { leistungszeitraumVon: abgeleitet.leistungszeitraumVon } : {}),
+        ...(abgeleitet && abgeleitet.leistungszeitraumBis ? { leistungszeitraumBis: abgeleitet.leistungszeitraumBis } : {}),
+      };
+    }
+
+    const zielModus = zielModusMax === "produktiv" && ctx.modus === "produktiv"
+      ? "produktiv"
+      : "test";
     const ausstellungsDatumAbgeleitet = typeof ctx.stichtag === "string" && istIsoDatum(ctx.stichtag)
       ? ctx.stichtag
-      : heuteAusIso(jetztIso);
+      : heuteAusIso(laufJetztIso);
     const artAbgeleitet = (abgeleitet && abgeleitet.art) || "monatlich";
     const ustSatzAbgeleitet = kleinunternehmerEff ? 0 : betreiberStd.steuersatz;
     const zahlungszielAbgeleitet = Number.isSafeInteger(kunde.zahlungszielTage)
@@ -2005,10 +2028,10 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
       ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
       ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),
       ...(typeof kunde.mandantAnschrift === "string" && kunde.mandantAnschrift ? { mandantAnschrift: kunde.mandantAnschrift } : {}),
-      modus: "test",
+      modus: zielModus,
       mandantId: kunde.mandantId,
       abrechnungsMonat: ctx.monat,
-      jetztIso,
+      jetztIso: laufJetztIso,
     });
     if (!rErg.ok || !rErg.rechnung) {
       return {
@@ -2022,8 +2045,8 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
     let dokMeta = rErg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
     if (!dokMeta) {
       const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, r, {
-        zeit: jetztIso,
-        istTestrechnung: true,
+        zeit: laufJetztIso,
+        istTestrechnung: zielModus !== "produktiv",
       });
       if (!dokErg.ok) {
         return { ok: false, code: dokErg.code, fehler: dokErg.fehler };
@@ -2032,17 +2055,60 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
     }
     let projErg = { ok: true };
     const aufgabe = projektionKette.then(async () => {
-      projErg = await rechnungInZustandProjizieren(store, r, "test");
+      projErg = await rechnungInZustandProjizieren(store, r, zielModus);
     });
     projektionKette = aufgabe.catch(() => {});
     await aufgabe;
     if (!projErg.ok) {
       return { ok: false, code: projErg.code, fehler: projErg.fehler };
     }
-    archivierte.set(r.nummer, dokMeta);
-    archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
+    if (archivierte instanceof Map) {
+      archivierte.set(r.nummer, dokMeta);
+      archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
+    }
     return { ...rErg, rechnungsNr: r.nummer, dokumente: dokMeta };
   };
+}
+
+/**
+ * Erzeugt den produktionsgleichen Kunden-/Rechnungs-Adapter für den
+ * Hintergrund-Scheduler (`W-R09`). Öffnet keine Compile-Time-Sperren:
+ * `rechnungErstellen` weist `modus: "produktiv"` weiterhin fail-closed mit
+ * `LIVE_GESPERRT` ab, solange `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN` `false` ist.
+ * @param {any} store
+ * @param {{ vorlage?: Record<string, any>, erlaubterModus?: "test"|"produktiv" }} [opt]
+ */
+export function rechnungslaufAdapterErzeugen(store, { vorlage = {}, erlaubterModus = "test" } = {}) {
+  const zielModusMax = erlaubterModus === "produktiv" ? "produktiv" : "test";
+  let letzterCacheKey = null;
+  let cachedFn = null;
+  const kundenLadenFn = (monat, ctx = {}) => laufKundenAusStoreLaden(store, monat, {
+    stichtag: ctx && typeof ctx.stichtag === "string" ? ctx.stichtag : "",
+  });
+  const rechnungErstellenFn = (kunde, ctx = {}) => {
+    const cacheKey = typeof ctx.ausfuehrungsId === "string" && ctx.ausfuehrungsId
+      ? ctx.ausfuehrungsId
+      : null;
+    if (!cacheKey || cacheKey !== letzterCacheKey || !cachedFn) {
+      letzterCacheKey = cacheKey;
+      cachedFn = rechnungFuerLaufErstellenUndArchivieren(store, {
+        vorlage,
+        archivierte: null,
+        erlaubterModus: zielModusMax,
+      });
+    }
+    return cachedFn(kunde, ctx);
+  };
+  return { kundenLadenFn, rechnungErstellenFn };
+}
+
+/**
+ * Hook für `server.mjs` (`funktionenLaden()`): bindet den produktionsgleichen
+ * Rechnungslauf-Adapter an den Hintergrund-Takt, ohne Livesperren zu öffnen.
+ * @param {any} store
+ */
+export function rechnungslaufAdapterHaken(store) {
+  return rechnungslaufAdapterErzeugen(store, { erlaubterModus: "produktiv" });
 }
 
 async function archivAlleMandantenSuchen(store, filter = {}) {
