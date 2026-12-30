@@ -399,7 +399,7 @@ export function istZeitFuer(m, p, d, da) {
 
 export function istGleichDa(e, da) {
   return (!e.start || e.start === da.start) && (!e.ende || e.ende === da.ende)
-    && (e.pause === undefined || e.pause === null || !Number.isFinite(Number(e.pause)) || Number(e.pause) === (da.pause || 0))
+    && (e.pause === undefined || e.pause === null || (typeof e.pause === "string" && e.pause.trim() === "") || !Number.isFinite(Number(e.pause)) || Number(e.pause) === (da.pause || 0))
     && !(e.zweiterAbschnitt && typeof e.zweiterAbschnitt === "object")
     && !(da && da.zweiterAbschnitt);
 }
@@ -434,7 +434,7 @@ export function pruefZeitFuer(m, p, d, da) {
  */
 function istZeiten(e, da) {
   const roh = { start: e.start || da.start, ende: e.ende || da.ende,
-    pause: e.pause !== undefined && e.pause !== null && Number.isFinite(Number(e.pause)) ? Number(e.pause) : (da.pause || 0) };
+    pause: e.pause !== undefined && e.pause !== null && (typeof e.pause !== "string" || e.pause.trim() !== "") && Number.isFinite(Number(e.pause)) ? Number(e.pause) : (da.pause || 0) };
   if (e.zweiterAbschnitt && typeof e.zweiterAbschnitt === "object") roh.zweiterAbschnitt = { start: e.zweiterAbschnitt.start, ende: e.zweiterAbschnitt.ende };
   else if (!e.start && !e.ende && da.zweiterAbschnitt) roh.zweiterAbschnitt = da.zweiterAbschnitt;
   return roh;
