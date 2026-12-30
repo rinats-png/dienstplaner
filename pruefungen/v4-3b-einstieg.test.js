@@ -55,10 +55,11 @@ import { ohneP29W10Dialogfokus } from "./p29-w10-dialogfokus-nachtrag.mjs";   //
 import { ohneProd18 } from "./prod18-einstieg-nachtrag.mjs";   // PROD-18: Demo-Selector, Fokus, klare Fehlermeldungen, Startbild-Timeout
 import { ohneC16W01 } from "./c16-w01-einstieg-nachtrag.mjs";   // Crystal 1.6 W-C01: Anmeldung über dem Falz, eingeklapptes Demo-<details>
 import { ohneW2910D06 } from "./w29-10-d06-nachtrag.mjs";   // W29-10 / D-06: sitzung.person in Anmeldung strikt wählen
+import { ohneW13Betreiber2fa } from "./w13-betreiber-sitz-nachtrag.mjs";   // Wave 13B (P2): betreiber-2fa.jsx übergibt art={art} an FaktorEinfuehrung
 import { ohneW12DesktopUx } from "./w12-desktop-ux-nachtrag.mjs";   // W12-FIX-DESKTOP-UX / F-04: Betriebsauswahl min(420px, 100%)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
+const lies = (d) => ohneW13Betreiber2fa(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Plan bis Telefonschale, #459). */
 const BASIS = "b9ab081a";
