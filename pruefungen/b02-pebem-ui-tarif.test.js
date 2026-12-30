@@ -134,7 +134,7 @@ describe("W-B02: BranchenregelwerkeEditor § 113c-Eingabefelder (Crystal 1.5, fa
 });
 
 describe("W-B02: BDSW Bayern Sonntagszuschlag — wahrhaftiger Quellenabgleich", () => {
-  it("hält tarifvorlagen.mjs (bdsw-by-2025) konservativ null und verweist wechselseitig auf bdsw-quellen-2026-2027.mjs", () => {
+  it("hält tarifvorlagen.mjs (bdsw-by-2025) konservativ null und verweist auf das BDSW-Tarifregister ohne Dateinamen-Leak", () => {
     const byVorlage = TARIFVORLAGEN_REGIONAL_ENTWUERFE.find((v) => v.id === "bdsw-by-2025");
     expect(byVorlage).toBeDefined();
     for (const id of ["sonntag-tag", "sonntag-nacht"]) {
@@ -142,7 +142,8 @@ describe("W-B02: BDSW Bayern Sonntagszuschlag — wahrhaftiger Quellenabgleich",
       expect(z?.wert).toBeNull();
       expect(z?.aktiv).toBe(false);
       expect(z?.pruefstatus).toBe("vorlaeufig");
-      expect(z?.bedingung).toMatch(/bdsw-quellen-2026-2027\.mjs/);
+      expect(z?.bedingung).toMatch(/BDSW-Tarifregister/);
+      expect(z?.bedingung).not.toMatch(/bdsw-quellen-2026-2027\.mjs/);
       expect(z?.bedingung).toMatch(/bdsw\.de\/tarifuebersichten/);
       expect(z?.bedingung).toMatch(/ohne direkten PDF-Link/);
     }

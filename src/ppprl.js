@@ -93,10 +93,17 @@ const SAETZE = [
    Mindesterfüllung; darunter greifen Vergütungsabschläge. */
 export const MINDESTERFUELLUNG = 0.90;
 
+const ISO_TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const isoTagGueltig = (datum) => {
+  if (typeof datum !== "string" || !ISO_TAG_RE.test(datum)) return false;
+  const parsed = new Date(`${datum}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === datum;
+};
+
 /** Der Regelsatz, der an diesem Tag galt. */
 export function satzAm(datum) {
-  const d = String(datum || "");
-  return SAETZE.find((s) => s.ab <= d && (!s.bis || s.bis >= d)) || null;
+  if (!isoTagGueltig(datum)) return null;
+  return SAETZE.find((s) => s.ab <= datum && (!s.bis || s.bis >= datum)) || null;
 }
 
 /**
@@ -182,26 +189,34 @@ export function pruefeWoche(lage) {
 
   const urteil = unterMindest.length
     ? "rot"
-    : unbestimmteRichtwerte.length
+    : unbestimmteRichtwerte.length || bewertet.length === 0
       ? "grau"
       : unterSoll.length
         ? "gelb"
         : "gruen";
   return {
     urteil,
-    ...(urteil === "grau" ? { grund: "unvollstaendigeRichtwerte" } : {}),
+    ...(urteil === "grau"
+      ? { grund: unbestimmteRichtwerte.length ? "unvollstaendigeRichtwerte" : "nichtBewertbar" }
+      : {}),
     bereich: b, art, richtwerte: rw, patienten: pat, zeilen,
     luecken: luecken.map((z) => z.gruppe.name),
     text: urteil === "rot"
       ? `${b.name}: ${unterMindest.map((z) => z.gruppe.name).join(", ")} unter der `
         + `Mindesterfüllung von ${Math.round(MINDESTERFUELLUNG * 100)} Prozent — hier drohen Abschläge.`
+        + (luecken.length ? ` ${luecken.length} Gruppe(n) ohne erfasste Minuten (${luecken.map((z) => z.gruppe.name).join(", ")}).` : "")
       : urteil === "grau"
-        ? `${b.name}: Richtwert für ${unbestimmteRichtwerte.map((z) => z.gruppe.name).join(", ")} `
-          + "fehlt oder ist ungültig — nicht bewertbar."
+        ? (unbestimmteRichtwerte.length
+          ? `${b.name}: Richtwert für ${unbestimmteRichtwerte.map((z) => z.gruppe.name).join(", ")} `
+            + "fehlt oder ist ungültig — nicht bewertbar."
+          : `${b.name}: Keine bewertbaren Berufsgruppen (z. B. Patientenzahl 0) — Vorgabe nicht bewertbar.`)
         : urteil === "gelb"
           ? `${b.name}: ${unterSoll.map((z) => z.gruppe.name).join(", ")} unter der Vorgabe, `
             + "aber über der Mindesterfüllung."
-          : `${b.name}: alle Berufsgruppen erfüllen die Vorgabe.`,
+            + (luecken.length ? ` ${luecken.length} Gruppe(n) ohne erfasste Minuten (${luecken.map((z) => z.gruppe.name).join(", ")}).` : "")
+          : (luecken.length
+            ? `${b.name}: alle erfassten Berufsgruppen erfüllen die Vorgabe; ${luecken.length} Gruppe(n) ohne erfasste Minuten (${luecken.map((z) => z.gruppe.name).join(", ")}).`
+            : `${b.name}: alle Berufsgruppen erfüllen die Vorgabe.`),
     quelle: rw.fassung,
   };
 }

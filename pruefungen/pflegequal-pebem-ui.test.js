@@ -69,8 +69,8 @@ describe("W-OP-73 PebemHinweis (§ 113c SGB XI) & optionale Einbindung in Pflege
     expect(html).toContain("2026-12-01");
     expect(html).toContain("vorläufig");
     expect(html).toContain("rein hinweisgebend — keine gesetzliche Konformitätszusicherung");
-    expect(html).toContain("Keine Anhaltswerte hinterlegt (null)");
-    expect(html).toContain("Kein Fachkraft-Zielanteil hinterlegt (null)");
+    expect(html).toContain("Keine Anhaltswerte hinterlegt (noch zu pflegen)");
+    expect(html).toContain("Kein Fachkraft-Zielanteil hinterlegt (noch zu pflegen)");
     expect(html).not.toMatch(/style="/);
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });

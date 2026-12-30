@@ -148,8 +148,8 @@ describe("W-B11: 09.04 PebemHinweis an echtem Modulschlüssel pflegequal", () =>
     expect(htmlVoll).toContain('data-modul="pebem-113c"');
     expect(htmlVoll).toContain("113c-vorlaeufig-1");
     expect(htmlVoll).toContain("vorläufig");
-    expect(htmlVoll).toContain("Keine Anhaltswerte hinterlegt (null)");
-    expect(htmlVoll).toContain("Kein Fachkraft-Zielanteil hinterlegt (null)");
+    expect(htmlVoll).toContain("Keine Anhaltswerte hinterlegt (noch zu pflegen)");
+    expect(htmlVoll).toContain("Kein Fachkraft-Zielanteil hinterlegt (noch zu pflegen)");
     expect(htmlVoll).toContain("rein hinweisgebend — keine gesetzliche Konformitätszusicherung");
 
     for (const eid of ["e-amb", "e-leer"]) {

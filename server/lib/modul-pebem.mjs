@@ -238,7 +238,7 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
   if (!voll(fassung.quelle)) warnungen.push("Rechtsquelle (quelle) fehlt — Herkunft extern belegen.");
   if (!voll(fassung.fundstelle)) warnungen.push("Fundstelle fehlt — konkrete Rechtsgrundlage extern belegen.");
   if (fassung.quellenUrl === null || fassung.quellenUrl === undefined) {
-    warnungen.push("Keine Quellen-URL (quellenUrl: null) hinterlegt — Primärquelle extern prüfen.");
+    warnungen.push("Keine Quellen-URL (quellenUrl) hinterlegt — Primärquelle extern prüfen.");
   }
   const geprueftIso = zeitpunktIso(fassung.geprueftAm);
   const geprueftTag = geprueftIso ? geprueftIso.slice(0, 10) : null;
@@ -264,12 +264,12 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
   }
 
   if (fassung.anhaltswerte === null || fassung.anhaltswerte === undefined) {
-    warnungen.push("Keine Anhaltswerte hinterlegt (null) — es werden keine gesetzlichen Richtwerte unterstellt.");
+    warnungen.push("Keine Anhaltswerte hinterlegt (noch zu pflegen) — es werden keine gesetzlichen Richtwerte unterstellt.");
   } else if (istObjekt(fassung.anhaltswerte) && Object.keys(fassung.anhaltswerte).length === 0) {
     warnungen.push("anhaltswerte ist leer — es werden keine gesetzlichen Richtwerte unterstellt.");
   }
   if (fassung.fachkraftAnteilZiel === null || fassung.fachkraftAnteilZiel === undefined) {
-    warnungen.push("Kein Fachkraft-Zielanteil hinterlegt (null) — kein Soll-Abgleich möglich.");
+    warnungen.push("Kein Fachkraft-Zielanteil hinterlegt (noch zu pflegen) — kein Soll-Abgleich möglich.");
   }
 
   return { ok: fehler.length === 0, fehler, warnungen, pruefstatus, wirkung, veraltet, nochNichtGueltig };
@@ -467,7 +467,8 @@ export function bewertePebemEinheit(einheit, {
       : form === "gemischt" || form === "beides"
         ? "Gemischte Versorgungsformen dürfen nicht vermischt werden — bitte vollstationär und ambulant getrennt erfassen (Landesrahmenvertrag FN-12)."
         : "Versorgungsform fehlt oder ist unbekannt — keine Vermischung mit vollstationärer Bemessung (Landesrahmenvertrag FN-12).";
-    warnungen.push(grund);
+    const gefiltert = warnungen.filter((w) => !/Anhaltswerte|Fachkraft-Zielanteil/.test(w));
+    gefiltert.push(grund);
     return {
       ...meta,
       ok: fPr.ok,
@@ -476,7 +477,7 @@ export function bewertePebemEinheit(einheit, {
       versorgungsform: typeof form === "string" ? form : null,
       grund,
       fehler: fPr.ok ? [] : [...fPr.fehler],
-      warnungen,
+      warnungen: gefiltert,
       kennzahlen: null,
     };
   }

@@ -60,42 +60,42 @@ export const Z5_BRANCHENPAKET_PROFILE = tiefFrieren({
     label: "Sicherheitsdienst",
     vorlageId: "bdsw-wach-sicherheit",
     familie: "bdsw",
-    hinweis: "BDSW-Grundgerüst mit 16 Bundesländern und § 34a GewO-Verknüpfung; alle Tarifwerte bleiben null (betrieblich zu pflegen).",
+    hinweis: "BDSW-Grundgerüst mit 16 Bundesländern und § 34a GewO-Verknüpfung; alle Tarifwerte bleiben offen (betrieblich zu pflegen).",
   },
   werk_objektschutz: {
     id: "werk_objektschutz",
     label: "Werk- und Objektschutz",
     vorlageId: "bdsw-wach-sicherheit",
     familie: "bdsw",
-    hinweis: "BDSW-Grundgerüst für Werk- und Objektschutz inkl. § 34a GewO; alle Tarifwerte bleiben null (betrieblich zu pflegen).",
+    hinweis: "BDSW-Grundgerüst für Werk- und Objektschutz inkl. § 34a GewO; alle Tarifwerte bleiben offen (betrieblich zu pflegen).",
   },
   pflege: {
     id: "pflege",
     label: "Pflege",
     vorlageId: "avr-diakonie-rahmen",
     familie: "avr-diakonie",
-    hinweis: "AVR-Diakonie-Grundgerüst mit Anlagen, Bereitschaftsdienststufen I–III und Rufbereitschaft; alle Tarifwerte bleiben null.",
+    hinweis: "AVR-Diakonie-Grundgerüst mit Anlagen, Bereitschaftsdienststufen I–III und Rufbereitschaft; alle Tarifwerte bleiben offen (noch zu pflegen).",
   },
   klinik: {
     id: "klinik",
     label: "Klinik",
     vorlageId: "avr-diakonie-rahmen",
     familie: "avr-diakonie",
-    hinweis: "AVR-Diakonie-Grundgerüst für Kliniken inkl. Bereitschaftsdienst- und Rufbereitschaftsschablonen; alle Tarifwerte bleiben null.",
+    hinweis: "AVR-Diakonie-Grundgerüst für Kliniken inkl. Bereitschaftsdienst- und Rufbereitschaftsschablonen; alle Tarifwerte bleiben offen (noch zu pflegen).",
   },
   ambulante_pflege: {
     id: "ambulante_pflege",
     label: "Ambulante Pflege",
     vorlageId: "avr-diakonie-rahmen",
     familie: "avr-diakonie",
-    hinweis: "AVR-Diakonie-Grundgerüst für ambulante Pflegedienste; alle regionalen Tarifwerte bleiben null (betrieblich zu pflegen).",
+    hinweis: "AVR-Diakonie-Grundgerüst für ambulante Pflegedienste; alle regionalen Tarifwerte bleiben offen (betrieblich zu pflegen).",
   },
   industrie: {
     id: "industrie",
     label: "Industrie, Technik und Anlagen",
     vorlageId: null,
     familie: "gesetzlich",
-    hinweis: "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst; alle tariflichen und betrieblichen Werte bleiben null.",
+    hinweis: "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst; alle tariflichen und betrieblichen Werte bleiben offen (noch zu pflegen).",
   },
   logistik: {
     id: "logistik",
@@ -109,7 +109,7 @@ export const Z5_BRANCHENPAKET_PROFILE = tiefFrieren({
     label: "Komplexe Wechselschicht",
     vorlageId: null,
     familie: "gesetzlich",
-    hinweis: "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst für Wechselschichtmodelle; alle Tarifwerte bleiben null.",
+    hinweis: "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst für Wechselschichtmodelle; alle Tarifwerte bleiben offen (noch zu pflegen).",
   },
 });
 
@@ -149,8 +149,9 @@ const hatSteuerzeichen = (s) => {
 };
 const SKRIPT_RE = /<\s*script\b|javascript\s*:|vbscript\s*:|\bon[a-z]+\s*=/i;
 const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
-const enthaeltPersonenmerkmal = (text) => typeof text === "string"
-  && PERSONENMERKMAL_RE.test(text.replace(/\bkrankenh(?:a|ä)us(?:er|ern)?\b/gi, ""));
+const ZULAESSIGE_FACHBEGRIFFE_RE = /\b(?:krankenh(?:a|ä)us(?:er|ern)?|krankenpflege(?:kraft|kräfte|kraefte|einrichtung|einrichtungen|dienst|dienste|heim|heime|schule|schulen|r|rin|rinnen)?|(?:sicherheits|pflege|betreuungs|service|objekt|wach)?dienstleistung(?:en)?|pflegeleistung(?:en)?)\b/gi;
+export const enthaeltPersonenmerkmal = (text) => typeof text === "string"
+  && PERSONENMERKMAL_RE.test(text.replace(ZULAESSIGE_FACHBEGRIFFE_RE, ""));
 const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -832,7 +833,7 @@ export const BRANCHENREGELWERK_VORLAGEN = tiefFrieren([
       geprueftAm: null,
       pruefstatus: "vorlaeufig",
       sperrt: false,
-      hinweis: "§ 113c SGB XI (PeBeM) gilt ausschließlich für vollstationäre Pflegeeinrichtungen; Anhaltswerte und Fachkraft-Zielanteil bleiben strikt null (extern aus Landesrahmenvertrag zu prüfen, niemals eine Besetzungssperre).",
+      hinweis: "§ 113c SGB XI (PeBeM) gilt ausschließlich für vollstationäre Pflegeeinrichtungen; Anhaltswerte und Fachkraft-Zielanteil bleiben strikt offen (noch zu pflegen, extern aus Landesrahmenvertrag zu prüfen, niemals eine Besetzungssperre).",
     },
     hinweise: [
       "Alle AVR-Diakonie-Tarifwerte, Bereitschaftsstufen-Faktoren, Rufbereitschafts- und Überstunden-Faktoren stehen bewusst auf null (betrieblich zu pflegen).",
@@ -1138,7 +1139,7 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   if (feld.bezeichnung !== undefined && feld.bezeichnung !== null) {
     if (typeof feld.bezeichnung !== "string" || feld.bezeichnung.length > 120) {
       fehler.push(`${pfad}.bezeichnung muss Text bis 120 Zeichen sein.`);
-    } else if (PERSONENMERKMAL_RE.test(feld.bezeichnung)) {
+    } else if (enthaeltPersonenmerkmal(feld.bezeichnung)) {
       fehler.push(`${pfad}.bezeichnung nennt ein unzulässiges Personenmerkmal.`);
     }
   }
@@ -1148,7 +1149,7 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   if (feld.fundstelle !== null && feld.fundstelle !== undefined) {
     if (typeof feld.fundstelle !== "string" || feld.fundstelle.length > MAX_FUNDSTELLE_LAENGE) {
       fehler.push(`${pfad}.fundstelle muss Text bis ${MAX_FUNDSTELLE_LAENGE} Zeichen oder null sein.`);
-    } else if (PERSONENMERKMAL_RE.test(feld.fundstelle)) {
+    } else if (enthaeltPersonenmerkmal(feld.fundstelle)) {
       fehler.push(`${pfad}.fundstelle darf kein Personenmerkmal nennen.`);
     }
   }
@@ -1260,7 +1261,7 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (regelwerk.version !== undefined && regelwerk.version !== null) {
     if (!vollText(regelwerk.version) || regelwerk.version.trim().length > 64) {
       fehler.push("version muss eine nicht-leere Zeichenkette bis 64 Zeichen oder null sein.");
-    } else if (PERSONENMERKMAL_RE.test(regelwerk.version)) {
+    } else if (enthaeltPersonenmerkmal(regelwerk.version)) {
       fehler.push("version darf kein Personenmerkmal nennen.");
     }
   }
@@ -1308,7 +1309,7 @@ export function validiereBranchenregelwerk(regelwerk) {
       const nb = b.trim();
       if (nb.length > 64) {
         fehler.push(`branchen: Eintrag „${nb.slice(0, 32)}“ ist länger als 64 Zeichen.`);
-      } else if (PERSONENMERKMAL_RE.test(nb)) {
+      } else if (enthaeltPersonenmerkmal(nb)) {
         fehler.push("branchen darf kein Personenmerkmal nennen.");
       }
       if (gesehenBranche.has(nb)) {
@@ -1318,7 +1319,7 @@ export function validiereBranchenregelwerk(regelwerk) {
     }
   }
 
-  if (vollText(regelwerk.name) && PERSONENMERKMAL_RE.test(regelwerk.name)) {
+  if (vollText(regelwerk.name) && enthaeltPersonenmerkmal(regelwerk.name)) {
     fehler.push("name darf kein Personenmerkmal (Gesundheit, Leistung, Fehlzeit, Verhalten) nennen.");
   }
 
@@ -1335,7 +1336,7 @@ export function validiereBranchenregelwerk(regelwerk) {
       if (gv === null || gv === undefined) continue;
       if (typeof gv !== "string" || gv.trim().length > MAX_TEXT_KURZ) {
         fehler.push(`geltung.${k} muss Text bis ${MAX_TEXT_KURZ} Zeichen oder null sein.`);
-      } else if (PERSONENMERKMAL_RE.test(gv)) {
+      } else if (enthaeltPersonenmerkmal(gv)) {
         fehler.push(`geltung.${k} darf kein Personenmerkmal nennen.`);
       }
     }
@@ -1447,7 +1448,7 @@ export function validiereBranchenregelwerk(regelwerk) {
       if (istObjekt(z) && z.quelle === QUELLE_GESETZ) {
         fehler.push(`zuschlaege.${k}: Tarifzuschläge dürfen nicht als „${QUELLE_GESETZ}“ gekennzeichnet werden.`);
       }
-      if (istObjekt(z) && typeof z.bezeichnung === "string" && PERSONENMERKMAL_RE.test(z.bezeichnung)) {
+      if (istObjekt(z) && typeof z.bezeichnung === "string" && enthaeltPersonenmerkmal(z.bezeichnung)) {
         fehler.push(`zuschlaege.${k}.bezeichnung nennt ein unzulässiges Personenmerkmal.`);
       }
       if (istObjekt(z)) {
@@ -1551,7 +1552,7 @@ export function validiereBranchenregelwerk(regelwerk) {
         continue;
       }
       pruefeErlaubteSchluessel(s, ERLAUBTE_BEREITSCHAFT_KEYS, `bereitschaftsdienstStufen[${i}]`, fehler);
-      if (s.stufe.trim().length > 40 || PERSONENMERKMAL_RE.test(s.stufe)) {
+      if (s.stufe.trim().length > 40 || enthaeltPersonenmerkmal(s.stufe)) {
         fehler.push(`bereitschaftsdienstStufen[${i}].stufe ist ungültig oder nennt ein Personenmerkmal.`);
       }
       if (gesehen.has(s.stufe)) fehler.push(`bereitschaftsdienstStufen: doppelte Stufe „${s.stufe}“.`);
@@ -1559,7 +1560,7 @@ export function validiereBranchenregelwerk(regelwerk) {
       if (s.bezeichnung !== undefined) {
         if (typeof s.bezeichnung !== "string" || s.bezeichnung.length > 120) {
           fehler.push(`bereitschaftsdienstStufen.${s.stufe}.bezeichnung muss Text bis 120 Zeichen sein.`);
-        } else if (PERSONENMERKMAL_RE.test(s.bezeichnung)) {
+        } else if (enthaeltPersonenmerkmal(s.bezeichnung)) {
           fehler.push(`bereitschaftsdienstStufen.${s.stufe}.bezeichnung nennt ein unzulässiges Personenmerkmal.`);
         }
       }
@@ -1673,7 +1674,7 @@ export function validiereBranchenregelwerk(regelwerk) {
       fehler.push("pflegePersonalbemessungS113c muss ein Objekt oder null sein.");
     } else {
       pruefeErlaubteSchluessel(pb, ERLAUBTE_PEBEM_KEYS, "pflegePersonalbemessungS113c", fehler);
-      if (typeof pb.fundstelle === "string" && PERSONENMERKMAL_RE.test(pb.fundstelle)) {
+      if (typeof pb.fundstelle === "string" && enthaeltPersonenmerkmal(pb.fundstelle)) {
         fehler.push("pflegePersonalbemessungS113c.fundstelle darf kein Personenmerkmal nennen.");
       }
       if (pb.sperrt !== false) {
@@ -1711,11 +1712,6 @@ export function validiereBranchenregelwerk(regelwerk) {
           pruefeErlaubteSchluessel(pb.anhaltswerte, ERLAUBTE_PEBEM_ANHALTSWERTE_SCHLUESSEL, "pflegePersonalbemessungS113c.anhaltswerte", fehler);
         }
       }
-      if (pb.fachkraftAnteilZiel !== null && pb.fachkraftAnteilZiel !== undefined) {
-        if (typeof pb.fachkraftAnteilZiel !== "number" || !Number.isFinite(pb.fachkraftAnteilZiel) || pb.fachkraftAnteilZiel < 0 || pb.fachkraftAnteilZiel > 1) {
-          fehler.push("pflegePersonalbemessungS113c.fachkraftAnteilZiel muss eine Zahl zwischen 0 und 1 oder null sein.");
-        }
-      }
       if (pb.pruefstatus === "geprueft" && (pebemAnhaltswerteOffen(pb.anhaltswerte) || pb.fachkraftAnteilZiel === null)) {
         fehler.push("pflegePersonalbemessungS113c darf nicht „geprueft“ sein, solange anhaltswerte oder fachkraftAnteilZiel null oder leer sind.");
       }
@@ -1743,14 +1739,14 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (regelwerk.hinweise !== undefined) {
     if (!Array.isArray(regelwerk.hinweise) || regelwerk.hinweise.some((t) => typeof t !== "string")) {
       fehler.push("hinweise muss eine Liste von Texten sein.");
-    } else if (regelwerk.hinweise.some((t) => PERSONENMERKMAL_RE.test(t))) {
+    } else if (regelwerk.hinweise.some((t) => enthaeltPersonenmerkmal(t))) {
       fehler.push("hinweise darf kein Personenmerkmal (Gesundheit, Leistung, Fehlzeit, Verhalten) nennen.");
     }
   }
   if (regelwerk.offeneFreigaben !== undefined) {
     if (!Array.isArray(regelwerk.offeneFreigaben) || regelwerk.offeneFreigaben.some((t) => typeof t !== "string")) {
       fehler.push("offeneFreigaben muss eine Liste von Texten sein.");
-    } else if (regelwerk.offeneFreigaben.some((t) => PERSONENMERKMAL_RE.test(t))) {
+    } else if (regelwerk.offeneFreigaben.some((t) => enthaeltPersonenmerkmal(t))) {
       fehler.push("offeneFreigaben darf kein Personenmerkmal (Gesundheit, Leistung, Fehlzeit, Verhalten) nennen.");
     }
   }
@@ -2965,7 +2961,12 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
   const istPflegeKontext = rw.familie === "avr-diakonie" || pb !== null || branchen.some((b) => PEBEM_PFLEGE_BRANCHEN.has(b));
 
   const einheitBasis = istObjekt(k.einheit) ? { ...k.einheit } : {};
-  if ((einheitBasis.versorgungsform === undefined || einheitBasis.versorgungsform === null) && istAmbulantPaket) {
+  const einheitForm = einheitBasis.versorgungsform;
+  const versorgungsMismatch = istAmbulantPaket
+    && einheitForm !== undefined
+    && einheitForm !== null
+    && einheitForm !== "ambulant";
+  if ((einheitForm === undefined || einheitForm === null) && istAmbulantPaket) {
     einheitBasis.versorgungsform = "ambulant";
   }
 
@@ -2998,12 +2999,41 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
     : (Array.isArray(mandant.pflegeNiveaus) ? mandant.pflegeNiveaus : []);
   const heute = typeof k.stichtag === "string" ? k.stichtag : (typeof k.heute === "string" ? k.heute : undefined);
 
-  const bewertung = bewertePebemEinheit(einheitBasis, {
-    fassung,
-    qualifikationen,
-    pflegeNiveaus,
-    heute,
-  });
+  const bewertung = versorgungsMismatch
+    ? (() => {
+      const fPr = pruefePebemFassung(fassung, { heute });
+      const grund = "FN-12: Dieses Regelwerk gilt für ambulante bzw. nicht § 113c-fähige Versorgung — eine vollstationäre oder gemischte Einheit darf nicht gegen dieses Regelwerk bewertet werden.";
+      const warnungen = fPr.warnungen.filter((w) => !/Anhaltswerte|Fachkraft-Zielanteil/.test(w));
+      warnungen.push(grund);
+      return {
+        pebemVersion: istObjekt(fassung) && vollText(fassung.version) ? fassung.version.trim() : null,
+        stand: istObjekt(fassung) && tagGueltig(fassung.stand) ? fassung.stand : null,
+        quelle: istObjekt(fassung) && vollText(fassung.quelle) ? fassung.quelle.trim() : null,
+        fundstelle: istObjekt(fassung) && vollText(fassung.fundstelle) ? fassung.fundstelle.trim() : null,
+        quellenUrl: istObjekt(fassung) && typeof fassung.quellenUrl === "string" && httpsUrlGueltig(fassung.quellenUrl) ? fassung.quellenUrl : null,
+        gueltigVon: istObjekt(fassung) && tagGueltig(fassung.gueltigVon) ? fassung.gueltigVon : null,
+        gueltigBis: istObjekt(fassung) && tagGueltig(fassung.gueltigBis) ? fassung.gueltigBis : null,
+        geprueftAm: istObjekt(fassung) && isoZeitGueltig(fassung.geprueftAm) ? fassung.geprueftAm : null,
+        veraltet: fPr.veraltet,
+        pruefstatus: fPr.pruefstatus,
+        wirkung: fPr.wirkung,
+        sperrt: false,
+        ok: fPr.ok,
+        zustand: "nicht_anwendbar",
+        stufe: "hinweis",
+        versorgungsform: typeof einheitForm === "string" ? einheitForm : null,
+        grund,
+        fehler: fPr.ok ? [] : [...fPr.fehler],
+        warnungen,
+        kennzahlen: null,
+      };
+    })()
+    : bewertePebemEinheit(einheitBasis, {
+      fassung,
+      qualifikationen,
+      pflegeNiveaus,
+      heute,
+    });
   const rohLand = typeof fassung?.bundesland === "string" ? fassung.bundesland.trim().toUpperCase() : null;
   const bundesland = rohLand && Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, rohLand)
     ? rohLand
