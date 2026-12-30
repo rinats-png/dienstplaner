@@ -16,7 +16,7 @@ import { kontoVerlauf, kontoZeitraum, sollStunden, istStunden, stundenkonto, kon
 import { pruefHinweis } from "../istdaten.js";
 import { csvText, csvFeld, csvDatei } from "../csvfeld.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
-import { heute } from "./datum.js";
+import { heute, fDatum } from "./datum.js";
 import { dateiTeil } from "./dateiname.js";
 import { dim_ } from "../regelwerk.js";
 import { n1 } from "../../server/lib/engine/textformat.mjs";
@@ -48,6 +48,10 @@ const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Kurze Kennzeichnung dessen, was die Zahlen eines Monats einschränkt (leer, wenn nichts). */
 function monatsHinweise(m, p, ym, konto, zeitraum, pruef, ungeprueft) {
   const t = [];
+  if (p && p.imSchichtdienst === false) t.push("kein Schichtdienst");
+  if (zeitraum && typeof zeitraum.kontobeginn === "string" && zeitraum.kontobeginn.startsWith(`${ym}-`) && zeitraum.kontobeginn !== `${ym}-01`) {
+    t.push(`Kontobeginn im Monat: ab ${fDatum(zeitraum.kontobeginn)}`);
+  }
   if (konto === null) t.push(zeitraum && zeitraum.begonnen === false ? "vor Kontobeginn oder Eintritt, kein Konto" : "Konto nicht verfügbar");
   const laufend = !(zeitraum && zeitraum.abgeschlossen) && ym >= heute().slice(0, 7);
   if (laufend && konto !== null) t.push(zeitraum.zukunft ? "Monat liegt nach heute, Stand von heute" : "laufender Monat, Konto bis heute, Soll und Ist mit Planzeit");
@@ -107,9 +111,10 @@ export function zeitkontenZeilen(sitz, m, ym) {
     const soll = fin(sollStunden(mk, p, ym)), istG = istStunden(mk, p, ym), ist = istG ? fin(istG.gesamt) : null;
     const k = fin(stundenkonto(mk, p, ym));
     const konto = k === null ? null : rund1(k);
+    const status = p.imSchichtdienst === false ? "kein Schichtdienst" : grenzeUrteil(konto, grenze);
     return { id: p.id, nachname: p.nachname, vorname: p.vorname, personalnummer: p.personalnummer || "",
       soll: soll === null ? null : rund2(soll), ist: ist === null ? null : rund2(ist),
-      differenz: soll !== null && ist !== null ? rund2(ist - soll) : null, konto, status: grenzeUrteil(konto, grenze),
+      differenz: soll !== null && ist !== null ? rund2(ist - soll) : null, konto, status,
       hinweis: monatsHinweise(mk, p, ym, konto, kontoZeitraum(mk, p, ym), pruef.get(String(p.id)) || 0, ungeprueft.get(String(p.id)) || 0) };
   });
 }

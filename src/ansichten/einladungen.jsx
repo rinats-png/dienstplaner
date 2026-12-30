@@ -3,7 +3,7 @@ import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp, Lab, Sel } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { C } from "../farben.js";
-import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
+import { ROLLENBEZEICHNUNG, zweifaktorRolle } from "../lib/rollen.js";
 import { vergebbareRollen } from "../../server/lib/rollenvergabe.mjs";
 import { EinladungenStapel } from "./einladungen-stapel.jsx";
 
@@ -290,6 +290,8 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   if (!personen.length) return null;
 
   const zweitFehlt = !!zweit && !zweitVollstaendig(zweit);
+  const gewaehltePerson = wahl ? personen.find((p) => String(p.id) === String(wahl)) || null : null;
+  const faktorcodeErlaubt = !!(gewaehltePerson && zweifaktorRolle(gewaehltePerson.rolle));
 
   /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
   const ausstellen = async (art = "einladung") => {
@@ -368,12 +370,13 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
         <Btn kind="primary" size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim()) || zweitFehlt}
           onClick={() => ausstellen()}>
           {laeuft ? "Wird ausgestellt …" : "Einladung ausstellen"}</Btn>
-        <Btn size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim())} onClick={() => ausstellen("faktor")}
+        <Btn size="sm" disabled={!wahl || laeuft || !faktorcodeErlaubt || (frage && !antwort.trim())} onClick={() => ausstellen("faktor")}
           data-faktorcode-ausstellen="">Code für den zweiten Faktor ausstellen</Btn>
       </div>
       <div style={{ marginTop: 8, fontSize: 12.5, color: C.dim, maxWidth: "70ch" }}>
-        Der Code für den zweiten Faktor ist für Personen, die schon ein Konto in diesem Betrieb haben: Damit richten sie
-        die Authenticator-App am Konto ein. Deinen eigenen Code stellt der Betreiber aus.</div>
+        Der Code für den zweiten Faktor ist für Personen mit erweitertem Zugang (Leitung, Planung, Schichtverantwortung), die
+        schon ein Konto in diesem Betrieb haben: Damit richten sie die Authenticator-App am Konto ein. Für Beschäftigte und
+        Betriebsrat ist kein zweiter Faktor vorgesehen. Deinen eigenen Code stellt der Betreiber aus.</div>
       {frage && <div style={{ marginTop: 8, fontSize: 12.5, color: C.dim }}>{BESTAETIGUNG[frage].hinweis}</div>}
       {zweit && <ZweiteLeitung werte={zweit} onAendern={setZweit} eigenerCodeNoetig={frage === "zweifaktor"}
         fuer={personen.filter((p) => String(p.id) === String(wahl)).map(personName)[0]} />}

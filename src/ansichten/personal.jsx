@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { kuenftigerBeginn } from "../../server/lib/beschaeftigung.mjs";
-import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage } from "../lib/fachlogik.js";
+import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage, preis } from "../lib/fachlogik.js";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
@@ -33,6 +33,38 @@ export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion:
   wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: urlaubsReferenz(m), eintritt: "", rolle: "mitarbeiter", personalnummer: "",
   /* Entscheidung 2026-12-12 Nr. 2: Arbeitstage (optional) bestimmen die Vorbelegung des Urlaubsanspruchs, nicht die Wochenstunden. */
   arbeitstage: [], anspruchGeaendert: false });
+
+const rollenPostenSumme = (r) => ((r && r.rechnung && Array.isArray(r.rechnung.posten))
+  ? r.rechnung.posten.filter((x) => x.art === "planer" || x.art === "betriebsleiter")
+    .reduce((summe, x) => summe + (Number(x.betrag) || 0), 0)
+  : 0);
+
+/**
+ * Unverbindliche monatliche Netto-Mehrkosten beim Hinzufügen einer weiteren Person mit `rollenId`
+ * (rechnet über dieselbe Preisquelle `preis()` / `preisRechnen()` wie die Abrechnung).
+ * `null` = Tarifauskunft derzeit nicht bestimmbar (z. B. Individual / auf Anfrage).
+ */
+export function rollenAufpreisVorschau(m, rollenId, ym, d0) {
+  if (!rolle(rollenId).berechnet || rollenId === "mitarbeiter") return 0;
+  try {
+    const basis = preis(null, m, ym);
+    if (!basis || !basis.rechnung || basis.kontaktEmpfohlen || basis.t?.aufAnfrage) return null;
+    const probe = {
+      id: "__vorschau_rolle__",
+      rolle: rollenId,
+      status: "aktiv",
+      eintritt: d0,
+      austritt: null,
+      bereich: "ALLE",
+      imSchichtdienst: rollenId === "subplaner",
+    };
+    const neu = preis(null, { ...m, personen: [...(m.personen || []), probe] }, ym);
+    if (!neu || !neu.rechnung || neu.kontaktEmpfohlen || neu.t?.aufAnfrage) return null;
+    return Math.round((rollenPostenSumme(neu) - rollenPostenSumme(basis)) * 100) / 100;
+  } catch {
+    return null;
+  }
+}
 
 /* ================================ PERSONAL =============================== */
 export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDORTE, setStandortId = () => {}, istTablet = false, initialNeu = false }) {
@@ -134,13 +166,37 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     return { mitKonto: mitKonto.length, soll, plus, plusSumme, abw: abw.length, arten, bald, ab };
   }, [m, ym, standortId, zeigt, sitz, d0]);
 
-  /* Zugangsarten wirken nicht auf den Preis: bezahlt wird, wer plant, nicht je
-     Kopf (P-1). Nur Planer-Zugänge über dem Kontingent des Tarifs kosten
-     zusätzlich (P-5) — das rechnet preis() in fachlogik.js, nicht diese Ansicht. */
-  const preisWirkung = () => 0;
+  /* Tarifstand des Betriebs für ehrliche Rollen-Kostenhinweise (keine pauschale „ohne Zusatzkosten“-Behauptung über Kontingent). */
+  const tarifLage = useMemo(() => {
+    try {
+      const p = preis(null, m, ym);
+      if (!p || !p.rechnung || p.kontaktEmpfohlen || p.t?.aufAnfrage) return null;
+      const zusatzBL = p.rechnung.posten.some((x) => x.art === "betriebsleiter" && (Number(x.menge) || 0) > 0);
+      return { zusatzPlaner: p.zusatzPlaner || 0, zusatzBL };
+    } catch {
+      return null;
+    }
+  }, [m, ym]);
+  const aufpreisWahl = useMemo(
+    () => (gewaehlteRolle ? rollenAufpreisVorschau(m, gewaehlteRolle, ym, d0) : 0),
+    [m, gewaehlteRolle, ym, d0],
+  );
   const rolleHinweis = gewaehlteRolle
-    ? `${rolle(gewaehlteRolle).text} — ${rolle(gewaehlteRolle).berechnet && preisWirkung(gewaehlteRolle) > 0 ? `kostet ${eur(preisWirkung(gewaehlteRolle))} je Monat` : "ohne Zusatzkosten"}.`
+    ? (!rolle(gewaehlteRolle).berechnet || gewaehlteRolle === "mitarbeiter"
+      ? `${rolle(gewaehlteRolle).text} — ohne Zusatzkosten.`
+      : aufpreisWahl === null
+        ? `${rolle(gewaehlteRolle).text} — Abrechnung gemäß Tarifvertrag.`
+        : aufpreisWahl > 0
+          ? `${rolle(gewaehlteRolle).text} — zusätzlich ${eur(aufpreisWahl)} netto je Monat über dem Tarifkontingent.`
+          : `${rolle(gewaehlteRolle).text} — ohne Zusatzkosten im aktuellen Tarifkontingent.`)
     : "Keine vergebbare Zugangsart verfügbar.";
+  const zeilenPreisText = (rollenId) => {
+    if (!rolle(rollenId).berechnet) return "kostenfrei";
+    if (rollenId === "mitarbeiter") return "im Tarif enthalten";
+    if (!tarifLage) return "gemäß Tarif";
+    if (rollenId === "leitung") return tarifLage.zusatzBL ? "gemäß Tarifkontingent" : "im Tarif enthalten";
+    return tarifLage.zusatzPlaner > 0 ? "gemäß Tarifkontingent" : "im Tarif enthalten";
+  };
 
   return (
     <div>
@@ -258,7 +314,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div>
                 {konto && (
                   <div className="kachel-karte-werte">
-                    <div><Lab>Resturlaub</Lab><div style={{ fontSize: 15, fontWeight: 600, ...NUM }}>{url.beiLeitung ? url.vermerk : `${url.rest} / ${url.anspruch}`}</div></div>
+                    <div><Lab>Resturlaub</Lab><div style={{ fontSize: 15, fontWeight: 600, ...NUM }}>{url.beiLeitung ? url.vermerk : url.anspruch === null || url.rest === null ? "–" : `${url.rest} / ${url.anspruch}`}</div></div>
                     <div><Lab>Stundenkonto</Lab><div style={{ fontSize: 15, fontWeight: 600, color: kto === null || Math.abs(kto) < 12 ? C.text : kto > 0 ? C.warn : C.accent, ...NUM }}>{sgnIst(kto)} h</div></div>
                   </div>)}
               </div>);
@@ -273,7 +329,6 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             <th key={i} scope="col" style={{ textAlign: i > 3 ? "right" : "left", padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h || <span className="nurLeser">Aktionen</span>}</Lab></th>))}</tr></thead>
           <tbody>{zeilen.map(({ p, url, kto, nacht }) => {
             const e = einheitMap.get(einheitAm(p, stichtag(p)));
-            const r = rolle(p.rolle);
             return (<tr key={p.id} className="row">
               {/* WP-40 (WCAG 2.5.3): kein eigener Name; die Zelle heißt, was sichtbar in ihr steht (Name, Funktion). */}
               <td {...klickbar(() => oeffnePerson(p.id))}
@@ -308,15 +363,15 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   </>);
                 })()}
                 <div style={{ fontSize: 11, color: C.dimmer, marginTop: 4, ...NUM }}>
-                  {r.berechnet ? (preisWirkung(p.rolle) === 0 ? "im Tarif enthalten" : `${eur(preisWirkung(p.rolle))} je Monat`) : "kostenfrei"}</div></td>
+                  {zeilenPreisText(p.rolle)}</div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {(p.qualifikationen || []).map((qid) => { const qq = qualiMap.get(qid);
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div></td>
               {zeigt && kontoSichtbar(sitz, p) ? (<>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
-                  <div style={{ fontSize: 14, color: !url.beiLeitung && url.rest < 5 ? C.warn : C.text, ...NUM }}>{url.beiLeitung ? "–" : url.rest}</div>
-                  <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{url.beiLeitung ? url.vermerk : `von ${url.anspruch}`}</div></td>
+                  <div style={{ fontSize: 14, color: !url.beiLeitung && url.rest !== null && url.rest < 5 ? C.warn : C.text, ...NUM }}>{url.beiLeitung || url.rest === null ? "–" : url.rest}</div>
+                  <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{url.beiLeitung ? url.vermerk : url.anspruch === null ? "nicht hinterlegt" : `von ${url.anspruch}`}</div></td>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 14,
                   color: kto === null || Math.abs(kto) < 12 ? C.dim : kto > 0 ? C.warn : C.accent, ...NUM }}>{sgnIst(kto)} h</td>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
