@@ -109,6 +109,29 @@ describe("W13B Fix 1 (P1): regelHinweise bei geteiltem Dienst mit Lücke < 15 mi
     expect(dauerAm("2026-12-15", istLang)).toBeCloseTo(9.92, 2);
     expect(regelHinweise(m, "p1", "2026-12-15", istLang).some((h) => h.code === "TAGESGRENZE")).toBe(false);
   });
+
+  it("Exakte Schwellen ohne Rundungs-Fehlalarm (+12 s): 580/40 (9 h Erw.), 400/40 (6 h Jug.), 370/10 (6 h Erw.)", () => {
+    const m = basisMandant({
+      personen: [
+        { id: "p1", vorname: "Anna", nachname: "Adult", geburtstag: "1990-05-10", eintritt: "2026-01-01", wochenstunden: 40, zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-by" }] },
+        { id: "p-min", vorname: "Mina", nachname: "Minor", geburtstag: "2010-05-01", eintritt: "2026-01-01", wochenstunden: 35, zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-by" }] },
+      ],
+    });
+    // 580 min inkl. 10-min-Lücke, pause 40 → exakt 540 min = 9,00 h (keine 45-min-Pause nötig)
+    const erw9 = { start: "06:00", ende: "10:30", pause: 40, zweiterAbschnitt: { start: "10:40", ende: "15:40" } };
+    expect(pauseGenuegt(erw9, false, "2026-12-15")).toBe(true);
+    expect(regelHinweise(m, "p1", "2026-12-15", erw9).some((h) => h.code === "PAUSE")).toBe(false);
+
+    // 400 min inkl. 10-min-Lücke, pause 40 → exakt 360 min = 6,00 h (Jugendliche: 30 min reichen, keine 60 min nötig)
+    const jug6 = { start: "06:00", ende: "09:00", pause: 40, zweiterAbschnitt: { start: "09:10", ende: "12:40" } };
+    expect(pauseGenuegt(jug6, true, "2027-01-05")).toBe(true);
+    expect(regelHinweise(m, "p-min", "2027-01-05", jug6).some((h) => h.code === "PAUSE")).toBe(false);
+
+    // 370 min inkl. 10-min-Lücke, pause 10 → exakt 360 min = 6,00 h (Erwachsene: keine 30-min-Pause nötig)
+    const erw6 = { start: "06:00", ende: "09:00", pause: 10, zweiterAbschnitt: { start: "09:10", ende: "12:10" } };
+    expect(pauseGenuegt(erw6, false, "2026-12-15")).toBe(true);
+    expect(regelHinweise(m, "p1", "2026-12-15", erw6).some((h) => h.code === "PAUSE")).toBe(false);
+  });
 });
 
 describe("W13B Fix 2 (P2): leere Pause ('') in bestätigter Alt-Erfassung fällt auf Dienstart-Pause zurück", () => {
@@ -153,7 +176,7 @@ describe("W13B Fix 2 (P2): leere Pause ('') in bestätigter Alt-Erfassung fällt
     });
   });
 
-  it("explizite Pause 0 bleibt 0 min (8,5 h)", () => {
+  it("explizite Pause 0 und '0' überschreiben da.pause (8,5 h)", () => {
     const p = { id: "p1", vorname: "Anna", nachname: "Null", eintritt: "2026-01-01", austritt: null, wochenstunden: 40, zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-by" }], stundenuebertrag: 0 };
     const m = basisMandant({
       zyklus: { tage: ["-", "-", "-", "-", "-", "-", "-"] },
@@ -163,6 +186,11 @@ describe("W13B Fix 2 (P2): leere Pause ('') in bestätigter Alt-Erfassung fällt
     });
     expect(istZeitFuer(m, p, "2026-12-10", m.dienstarten[0]).std).toBe(8.5);
     expect(istStunden(m, p, "2026-12").gesamt).toBe(8.5);
+
+    const mStr0 = { ...m, erfassung: { "p1|2026-12-10": { start: "06:00", ende: "14:30", pause: "0", bestaetigt: true } } };
+    expect(istZeitFuer(mStr0, p, "2026-12-10", mStr0.dienstarten[0]).std).toBe(8.5);
+    expect(pruefZeitFuer(mStr0, p, "2026-12-10", mStr0.dienstarten[0]).pause).toBe(0);
+    expect(istStunden(mStr0, p, "2026-12").gesamt).toBe(8.5);
   });
 });
 
