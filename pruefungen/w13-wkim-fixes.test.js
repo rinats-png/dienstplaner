@@ -149,6 +149,38 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     expect(wirt.kpis.apiKostenQuoteProzent).toBeNull();
     expect(wirt.kpis.kostenProAufrufEuro).toBeNull();
     expect(wirt.kpis.globalBudgetRestEuro).toBeNull();
+    expect(wirt.kpis.monatsendPrognoseEuro).toBeNull();
+    expect(wirt.diagramme.prognoseMonatsende).toEqual([]);
+    expect(wirt.diagramme.umsatzVsApi[0].apiKostenEuro).toBeNull();
+
+    const wirtGoogle = await dienst.wirtschaftlichkeit.wirtschaftlichkeitBerechnen({
+      uebersicht: ueb,
+      kunden: { kunden: [], gesamt: { erwarteterNettoUmsatzMikro: 89_000_000, fakturierterNettoUmsatzMikro: null, creditsGebucht: 5000 } },
+      budgetStatus: { effektivesMonatsBudgetEuro: 100 },
+      googleAbgleich: { googleSynchronisiert: true, googleKostenMikro: 1_000_000 },
+      jetzt: () => NOW_MS,
+    });
+    expect(wirtGoogle.diagramme.centricVsGoogle).toEqual([]);
+
+    // Unzugeordnete Ledger-Zeile + Detail mit ausschließlich unbekannten Kosten -> null statt 0,00 €
+    const kListeUnk = await dienst.kundenZuordnung.kundenKostenListe({
+      store: kiStore, verbrauch: ueb, zeitraum: "monat", jetzt: () => NOW_MS,
+    });
+    const unkRow = kListeUnk.kunden.find((k) => k.mandantId === "m-dev");
+    expect(unkRow?.kostenUnbekanntAnzahl).toBe(1);
+    expect(unkRow?.kostenReserviertBeiUnbekanntMikro).toBe(500_000);
+    expect(unkRow?.kostenUnvollstaendig).toBe(true);
+    expect(unkRow?.kalkulierteKostenEuro).toBeNull();
+    expect(unkRow?.kostenEuro).toBeNull();
+
+    const kDetUnk = await dienst.kundenZuordnung.kundenKostenDetail({
+      store: kiStore, mandantId: "m-dev", verbrauch: mandantUeb, zeitraum: "monat", jetzt: () => NOW_MS,
+    });
+    expect(kDetUnk?.kunde?.kostenUnbekanntAnzahl).toBe(1);
+    expect(kDetUnk?.kunde?.kostenReserviertBeiUnbekanntMikro).toBe(500_000);
+    expect(kDetUnk?.kunde?.kostenUnvollstaendig).toBe(true);
+    expect(kDetUnk?.kunde?.kalkulierteKostenEuro).toBeNull();
+    expect(kDetUnk?.kunde?.kostenEuro).toBeNull();
 
     // JSON & CSV Export: null bzw. leere Zelle statt 0
     const exp = await dienst.verbrauchSpeicher.verbrauchsExportLesen({
@@ -209,6 +241,8 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     expect(wirtMix.kpis.kostenProAufrufEuro).toBeNull();
     expect(wirtMix.kpis.kostenProKundeEuro).toBeNull();
     expect(wirtMix.kpis.globalBudgetRestEuro).toBeNull();
+    expect(wirtMix.kpis.monatsendPrognoseEuro).toBeNull();
+    expect(wirtMix.diagramme.prognoseMonatsende).toEqual([]);
 
     // UI-Hinweis bei unbekannten Kosten
     const html = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
@@ -289,7 +323,21 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     expect(sim0.zusatzApiBudgetEuro).toBe(0);
     expect(sim0.zusatzUmsatzNettoEuro).toBe(0);
     expect(sim0.zusatzDeckungsbeitragEuro).toBe(0);
+    expect(sim0.gedeckt).toBeNull();
+    expect(sim0.deckungStatus).toBe("Kein Zusatzbedarf");
     expect(sim0.stufen).toEqual([]);
+
+    const sim0Verified = await dienst.wirtschaftlichkeit.simulationBerechnen({
+      eingabe: { zusatzKunden: 0, mix: { intelligence: 50, plus: 35, max: 15 } },
+      basisDaten: {
+        effektivesMonatsBudgetEuro: 100,
+        projektObergrenzeEuro: 100,
+        guthaben: { verfuegbarGesichertMikro: 10_000_000 },
+        kundenListe: [],
+      },
+    });
+    expect(sim0Verified.gedeckt).toBe(true);
+    expect(sim0Verified.deckungStatus).toBe("Kein Zusatzbedarf");
 
     const sim1 = await dienst.wirtschaftlichkeit.simulationBerechnen({
       eingabe: { zusatzKunden: 1, mix: { intelligence: 50, plus: 35, max: 15 } },
@@ -298,6 +346,27 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     expect(sim1.zusatzKunden).toBe(1);
     expect(sim1.zusatzApiBudgetEuro).toBeGreaterThan(0);
     expect(sim1.zusatzUmsatzNettoEuro).toBeGreaterThan(0);
+
+    // Ungültige / negative zusatzKunden werden strikt mit 400 abgelehnt (nicht zu 0 geclampt)
+    const kiStore = memStore();
+    const deps = makeDeps(kiStore, dienst);
+    for (const badBody of [
+      { zusatzKunden: -1 },
+      { zusatzKunden: 1.5 },
+      { zusatzKunden: "5" },
+      { zusatzKunden: 10_001 },
+      {},
+    ]) {
+      const badRes = await kiKostenBehandeln(
+        new Request("http://localhost/api/betreiber/ki-kosten/simulation", {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: "http://localhost" },
+          body: JSON.stringify(badBody),
+        }),
+        deps,
+      );
+      expect(badRes.status).toBe(400);
+    }
   });
 
   it("P2: /api/betreiber/ki-kosten/kunden filtert strikt nach kategorie (Server + UI-Query)", async () => {

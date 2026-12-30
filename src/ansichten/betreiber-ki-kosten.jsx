@@ -339,11 +339,13 @@ function normalisiereKpis(uebersicht) {
       id: "kalkulierteApiKostenEuro",
       label: "Kalkulierte API-Kosten",
       wert: formatEuro(ersterZahlWert(k.kalkulierteApiKostenEuro)),
-      ...(k.kostenUnbekanntAnzahl > 0
+      ...(k.kostenUnbekanntAnzahl > 0 || k.kostenUnvollstaendig
         ? {
           ton: "warn",
-          sub: `${formatZahl(k.kostenUnbekanntAnzahl)} Aufruf(e) mit unbekannten Kosten`
-            + (istZahl(k.kostenReserviertBeiUnbekanntEuro) ? ` (${formatEuro(k.kostenReserviertBeiUnbekanntEuro)} reserviert)` : ""),
+          sub: k.kostenUnbekanntAnzahl > 0
+            ? `${formatZahl(k.kostenUnbekanntAnzahl)} Aufruf(e) mit unbekannten Kosten`
+              + (istZahl(k.kostenReserviertBeiUnbekanntEuro) ? ` (${formatEuro(k.kostenReserviertBeiUnbekanntEuro)} reserviert)` : "")
+            : "Unvollständig: unbekannte Kosten vorhanden",
         }
         : {}),
     },
@@ -1997,7 +1999,7 @@ export function BetreiberKiKostenAnsicht({
                         type="number"
                         step="0.01"
                         min="0"
-                        value={guthabenForm.gcpGuthabenAnrechenbarEuro}
+                        value={guthabenForm.gcpGuthabenAnrechenbarEuro ?? ""}
                         onChange={(e) => onGuthabenFeldWechsel("gcpGuthabenAnrechenbarEuro", e.target.value)}
                       />
                     </Field>

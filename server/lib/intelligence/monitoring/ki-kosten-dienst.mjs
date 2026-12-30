@@ -1298,6 +1298,15 @@ function erzeugeAdapter(standardOpts = {}) {
       // Auch Ledger-Einträge ohne passenden Mandanten-Stamm transparent ausweisen (nicht im QA-Raum!)
       if (!qaRaum) for (const [mid, extra] of Object.entries(aufrufeJeMandant)) {
         if (bekannte.has(mid)) continue;
+        const extraUnbekannt = Number.isInteger(extra.kostenUnbekanntAnzahl) && extra.kostenUnbekanntAnzahl > 0
+          ? extra.kostenUnbekanntAnzahl
+          : 0;
+        const extraReserviertUnbekannt = Number.isInteger(extra.kostenReserviertBeiUnbekanntMikro) && extra.kostenReserviertBeiUnbekanntMikro > 0
+          ? extra.kostenReserviertBeiUnbekanntMikro
+          : 0;
+        const extraUnvollstaendig = extraUnbekannt > 0;
+        const extraKostenMikro = Number.isFinite(extra.kostenIstMikro) ? extra.kostenIstMikro : 0;
+        const extraKostenEuro = extraUnvollstaendig && extraKostenMikro === 0 ? null : mikroZuEuro(extraKostenMikro);
         kunden.push({
           mandantId: mid,
           name: mid,
@@ -1313,8 +1322,11 @@ function erzeugeAdapter(standardOpts = {}) {
           creditsRest: null,
           creditsProzent: null,
           apiBudgetEuro: null,
-          kalkulierteKostenEuro: mikroZuEuro(extra.kostenIstMikro ?? 0),
-          kostenEuro: mikroZuEuro(extra.kostenIstMikro ?? 0),
+          kalkulierteKostenEuro: extraKostenEuro,
+          kostenEuro: extraKostenEuro,
+          kostenUnbekanntAnzahl: extraUnbekannt,
+          kostenReserviertBeiUnbekanntMikro: extraReserviertUnbekannt,
+          kostenUnvollstaendig: extraUnvollstaendig,
           reserviertEuro: null,
           budgetRestEuro: null,
           budgetProzent: null,
@@ -1380,6 +1392,15 @@ function erzeugeAdapter(standardOpts = {}) {
           (max, e) => (istObjekt(e) && typeof e.letzteNutzung === "string" && (!max || e.letzteNutzung > max) ? e.letzteNutzung : max),
           null,
         );
+      const detUnbekannt = Number.isInteger(verbrauch?.kostenUnbekanntAnzahl) && verbrauch.kostenUnbekanntAnzahl > 0
+        ? verbrauch.kostenUnbekanntAnzahl
+        : 0;
+      const detReserviertUnbekannt = Number.isInteger(verbrauch?.kostenReserviertBeiUnbekanntMikro) && verbrauch.kostenReserviertBeiUnbekanntMikro > 0
+        ? verbrauch.kostenReserviertBeiUnbekanntMikro
+        : 0;
+      const detUnvollstaendig = Boolean(verbrauch?.kostenUnvollstaendig) || detUnbekannt > 0;
+      const detKostenMikro = Number.isFinite(verbrauch?.kostenIstMikro) ? verbrauch.kostenIstMikro : 0;
+      const detKostenEuro = detUnvollstaendig && detKostenMikro === 0 ? null : mikroZuEuro(detKostenMikro);
       const liste = await kundenZuordnung.kundenKostenListe({
         store,
         verbrauch: {
@@ -1389,7 +1410,9 @@ function erzeugeAdapter(standardOpts = {}) {
               [mandantId]: {
                 aufrufe: verbrauch?.aufrufe || 0,
                 creditsVerbraucht: verbrauch?.creditsVerbraucht || 0,
-                kostenIstMikro: verbrauch?.kostenIstMikro || 0,
+                kostenIstMikro: detKostenMikro,
+                kostenUnbekanntAnzahl: detUnbekannt,
+                kostenReserviertBeiUnbekanntMikro: detReserviertUnbekannt,
                 letzteNutzung,
               },
             },
@@ -1440,8 +1463,11 @@ function erzeugeAdapter(standardOpts = {}) {
           warnstatus: "hinweis",
           aufrufe: verbrauch?.aufrufe ?? 0,
           creditsVerbraucht: verbrauch?.creditsVerbraucht ?? 0,
-          kalkulierteKostenEuro: mikroZuEuro(verbrauch?.kostenIstMikro ?? 0),
-          kostenEuro: mikroZuEuro(verbrauch?.kostenIstMikro ?? 0),
+          kalkulierteKostenEuro: detKostenEuro,
+          kostenEuro: detKostenEuro,
+          kostenUnbekanntAnzahl: detUnbekannt,
+          kostenReserviertBeiUnbekanntMikro: detReserviertUnbekannt,
+          kostenUnvollstaendig: detUnvollstaendig,
           letzteNutzung: letzteNutzung || null,
         },
         vertragHistorie: [],
@@ -1545,7 +1571,7 @@ function erzeugeAdapter(standardOpts = {}) {
       const tagNr = Number(berlinTagAusMs(ms).slice(8, 10)) || 1;
       const tageImMon = new Date(Date.UTC(Number(berlinTagAusMs(ms).slice(0, 4)), Number(berlinTagAusMs(ms).slice(5, 7)), 0)).getUTCDate();
       const istLaufenderMonat = !uebersicht?.monat || uebersicht.monat === berlinMonatAusMs(ms);
-      const monatsendPrognoseEuro = istLaufenderMonat && aufrufe > 0 && kalkulierteApiKostenEuro !== null && tagNr > 0
+      const monatsendPrognoseEuro = !kostenUnvollstaendig && istLaufenderMonat && aufrufe > 0 && kalkulierteApiKostenEuro !== null && tagNr > 0
         ? Math.round(((kalkulierteApiKostenEuro / tagNr) * tageImMon) * 100) / 100
         : null;
 
@@ -1562,7 +1588,7 @@ function erzeugeAdapter(standardOpts = {}) {
 
       const diagramme = {
         umsatzVsApi: erwarteterMonatsumsatzNettoEuro !== null || kalkulierteApiKostenEuro !== null
-          ? [{ label: uebersicht?.monat || berlinMonatAusMs(ms), umsatzEuro: erwarteterMonatsumsatzNettoEuro ?? 0, apiKostenEuro: kalkulierteApiKostenEuro ?? 0 }]
+          ? [{ label: uebersicht?.monat || berlinMonatAusMs(ms), umsatzEuro: erwarteterMonatsumsatzNettoEuro, apiKostenEuro: kalkulierteApiKostenEuro }]
           : [],
         taeglicheKosten: (uebersicht?.nachTag || []).map((t) => ({ label: t.datum.slice(5), datum: t.datum, kostenEuro: mikroZuEuro(t.kostenMikro) })),
         monatlicheKosten: (uebersicht?.nachMonat || []).map((m) => ({ label: m.monat, monat: m.monat, kostenEuro: mikroZuEuro(m.kostenMikro) })),
@@ -1586,8 +1612,8 @@ function erzeugeAdapter(standardOpts = {}) {
           kategorie: kat,
           kostenEuro: mikroZuEuro(mikro),
         })),
-        centricVsGoogle: googleSync && bestaetigteGoogleKostenEuro !== null
-          ? [{ label: uebersicht?.monat || berlinMonatAusMs(ms), centricEuro: kalkulierteApiKostenEuro ?? 0, googleEuro: bestaetigteGoogleKostenEuro }]
+        centricVsGoogle: googleSync && bestaetigteGoogleKostenEuro !== null && kalkulierteApiKostenEuro !== null
+          ? [{ label: uebersicht?.monat || berlinMonatAusMs(ms), centricEuro: kalkulierteApiKostenEuro, googleEuro: bestaetigteGoogleKostenEuro }]
           : [],
       };
 
@@ -1634,27 +1660,34 @@ function erzeugeAdapter(standardOpts = {}) {
     },
 
     async simulationBerechnen({ eingabe, basisDaten }) {
-      const zusatzKunden = Math.max(0, Math.min(10_000, Math.round(Number(eingabe?.zusatzKunden) || 0)));
+      const zusatzKunden = eingabe?.zusatzKunden;
+      if (typeof zusatzKunden !== "number" || !Number.isInteger(zusatzKunden) || zusatzKunden < 0 || zusatzKunden > 10_000) {
+        const err = new Error("zusatzKunden muss eine ganze Zahl zwischen 0 und 10000 sein.");
+        err.status = 400;
+        err.code = "KI_KOSTEN_EINGABE";
+        throw err;
+      }
       const mix = istObjekt(eingabe?.mix) ? eingabe.mix : { intelligence: 50, plus: 35, max: 15 };
+      const g = basisDaten?.guthaben;
+      const guthabenMikro = g && Number.isSafeInteger(g.verfuegbarGesichertMikro) && g.verfuegbarGesichertMikro >= 0
+        ? g.verfuegbarGesichertMikro
+        : null;
       if (zusatzKunden === 0) {
+        const guthabenVerified = guthabenMikro !== null;
         return {
           zusatzKunden: 0,
           mix,
           zusatzApiBudgetEuro: 0,
           zusatzUmsatzNettoEuro: 0,
           zusatzDeckungsbeitragEuro: 0,
-          gedeckt: true,
-          deckungStatus: "Gedeckt",
+          gedeckt: guthabenVerified ? true : null,
+          deckungStatus: "Kein Zusatzbedarf",
           deckungWarnung: null,
           deckungPruefung: null,
           stufen: [],
         };
       }
       const bs = budgetSchutzAus(basisDaten);
-      const g = basisDaten?.guthaben;
-      const guthabenMikro = g && Number.isSafeInteger(g.verfuegbarGesichertMikro) && g.verfuegbarGesichertMikro >= 0
-        ? g.verfuegbarGesichertMikro
-        : null;
       const reserveQuelle = g ? g.entwicklungsReserveEuro : basisDaten?.entwicklungsReserveEuro;
       const basisEingabe = {
         globalesMonatsbudgetMikroEuro: euroZuMikro(bs.effektivesMonatsBudgetEuro),

@@ -807,6 +807,10 @@ export async function kiKostenSimulationHandler(req, deps = {}) {
       return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_EINGABE" }, 400);
     }
   }
+  if (!Object.hasOwn(eingabe, "zusatzKunden") || typeof eingabe.zusatzKunden !== "number"
+    || !Number.isInteger(eingabe.zusatzKunden) || eingabe.zusatzKunden < 0 || eingabe.zusatzKunden > 10_000) {
+    return jsonAntwort({ fehler: "zusatzKunden muss eine ganze Zahl zwischen 0 und 10000 sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
   try {
     const kiStore = await kiStoreAus(deps);
     const wirtschaftMod = await monitoringModulLaden("wirtschaftlichkeit", deps);
