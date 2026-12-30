@@ -648,6 +648,12 @@ describe("W02a 54-F12 · Crystal-1.5-UI & Client-Helper", () => {
           if (!(i in slots)) slots[i] = typeof init === "function" ? init() : init;
           return [slots[i], (v) => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }];
         },
+        useRef: (init) => {
+          const i = idx++;
+          if (!(i in slots)) slots[i] = { current: init };
+          return slots[i];
+        },
+        useEffect: () => {},
       };
     });
     const erweitere = (n) => {
