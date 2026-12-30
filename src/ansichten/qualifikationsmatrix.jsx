@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useMemo } from "react";
 import { qualMatrix, nachweisVerlauf } from "../lib/fachlogik.js";
-import { H1, Card, CardHead, Pill } from "../ui/bausteine.jsx";
+import { H1, Card, CardHead, Pill, Leer } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 
@@ -33,6 +33,10 @@ export function Qualifikationsmatrix({ sitz, akt }) {
       {/* W3-Abgleich (Referenz 23): Abdeckung je Qualifikation als eigene Karte im Zweierraster (schmal einspaltig);
           Kopf mit Symbol, Zahl der Personen, Bedarf und Stand (gedeckt / Engpass / kritisch), darunter die Einheiten. */}
       <div className="qa-kopf"><b>Abdeckung</b><small>gültige Nachweise je {m.einheitLabel}</small></div>
+      {qm.spalten.length === 0 ? (
+        <Card><Leer titel="Noch keine Qualifikationen hinterlegt"
+          text="Qualifikationen werden unter Einstellungen angelegt und den Personen in der Personalakte zugeordnet." /></Card>
+      ) : (
       <div className="qa-raster">
           {qm.spalten.map((s) => (
             <section key={s.qual.id} className="karte qa-karte" aria-label={s.qual.name}>
@@ -69,7 +73,7 @@ export function Qualifikationsmatrix({ sitz, akt }) {
                 })}
               </div>
             </section>))}
-      </div>
+      </div>)}
 
       <Card style={{ marginTop: 16 }}>
         <CardHead>Wann laufen Nachweise ab</CardHead>

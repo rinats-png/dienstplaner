@@ -8,6 +8,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { darf } from "../lib/berechtigung.js";
+import { letzteNachweisErinnerung, ERINNERUNG_SPERRE_TAGE } from "../lib/nachweiserinnerung.js";
 import { s34aAktiv, s34aBranche } from "../../server/lib/s34a.mjs";
 import { Bewachung34a } from "./s34a.jsx";
 
@@ -58,6 +59,8 @@ export function Nachweise({ sitz, akt }) {
             <tbody>{gezeigt.slice(0, 60).map((x, i) => {
               const tone = x.stand === "abgelaufen" ? "danger" : x.stand === "laeuft_ab" ? "warn"
                 : x.stand === "fehlt" ? "warn" : "ok";
+              const letzte = darf(sitz, "staff.edit") && x.stand !== "gueltig"
+                ? letzteNachweisErinnerung(m, x.person.id, x.qual.id) : null;
               return (
                 <tr key={i} className="row">
                   <td>
@@ -78,11 +81,14 @@ export function Nachweise({ sitz, akt }) {
                           : x.unbefristet ? "unbefristet" : `bis ${fDatum(x.ablauf)}`}</Pill>
                       {x.datei && <Pill size="sm">Datei hinterlegt</Pill>}
                       {x.nurStatus && <Pill size="sm">nur Status</Pill>}
+                      {letzte && <Pill size="sm">erinnert {fDatum(letzte.datum)}</Pill>}
                     </span></td>
                   <td style={{ textAlign: "right" }}>
                     {/* Warnweg zur Person: Mitteilung im Postfach (src/lib/nachweiserinnerung.js), höchstens einmal je Woche. */}
                     {darf(sitz, "staff.edit") && x.stand !== "gueltig" && !(sitz.person && x.person.id === sitz.person.id) && (
                       <Btn size="sm" kind="quiet" style={{ marginRight: 6 }}
+                        disabled={!!(letzte && letzte.gesperrt)}
+                        title={letzte && letzte.gesperrt ? `Erinnerung am ${fDatum(letzte.datum)} gesendet — nächste nach ${ERINNERUNG_SPERRE_TAGE} Tagen` : undefined}
                         aria-label={`${x.person.vorname} ${x.person.nachname} an ${x.qual.name} erinnern`}
                         onClick={() => akt.erinnereNachweis(x.person.id, x.qual.id)}>Erinnern</Btn>)}
                     {darf(sitz, "staff.edit") && (!x.qual.s34a || !s34aAktiv(m) || darf(sitz, "org.edit")) && (
