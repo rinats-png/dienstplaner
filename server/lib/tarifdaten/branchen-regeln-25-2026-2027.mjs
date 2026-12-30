@@ -148,7 +148,7 @@ export const NICHT_OEFFENTLICHE_DOKUMENTE_6FELD = tiefFrieren([
     dokumentName: "G-BA PPP-RL Nachweisverfahren-Spezifikation & klinikbezogene Anlagen",
     herausgeber: "Gemeinsamer Bundesausschuss (G-BA) / IQTIG / InEK",
     zugriffsart: "gba_spezifikation",
-    benoetigteFassung: "Umstellung Nachweisverfahren ab 2026-01-01 sowie Fortschreibung 2027 inkl. Behandlungsarten-Minutenwerte",
+    benoetigteFassung: "Umstellung Nachweisverfahren ab 2026-01-01 sowie Fortschreibung 2027 inkl. Behandlungsarten-Minutenwerte; IQTIG-Spezifikation Strukturabfrage EJ 2026 V07 (17.12.2026) & EJ 2027 V01 (Sept. 2026); G-BA-Fristbeschluss 17.12.2026 (§ 16 Abs. 4 PPP-RL, BMG nicht beanstandet, BAnz-Veröffentlichung offen)",
     betroffeneFelder: ["klinik.ppprl_minutenwerte", "klinik.ppprl_nachweis_2026_2027"],
     verantwortlicheRolle: "Interne Prüfung / Betreiber-Abnahme (0 €)",
   },
@@ -939,7 +939,7 @@ export const GESETZLICHE_BASISWERTE_2026_2027 = tiefFrieren([
     pakete: Object.freeze(["klinik"]),
     einheit: "faktor",
     stufen: [
-      { gueltigAb: "2026-01-01", gueltigBis: null, wert: null, hinweis: "7. PpUGVÄndV (BGBl. 2026 I Nr. 334, in Kraft 2026-11-10) ist separat als PPUGV-2026-7AENDV verifiziert. Berechnungslogik liegt in src/ppugv.js (Rechtsstand 2023) und src/ppprl.js (spezifikationsbasierte Nachweisumstellung ab 2026-01-01; G-BA-Beschluss 17.12.2026 zu Übergangsfristen 2027). Interne Volltextprüfung der IQTIG-Spezifikation + persönliche Betreiber-Abnahme offen (0 €)." },
+      { gueltigAb: "2026-01-01", gueltigBis: null, wert: null, hinweis: "7. PpUGVÄndV (BGBl. 2026 I Nr. 334, in Kraft 2026-11-10) ist separat als PPUGV-2026-7AENDV verifiziert. Berechnungslogik liegt in src/ppugv.js (Rechtsstand 2023) und src/ppprl.js (spezifikationsbasierte Nachweisumstellung ab 2026-01-01). Öffentlicher Stand G-BA-Beschluss 17.12.2026 (§ 16 Abs. 4 PPP-RL, BMG nicht beanstandet, BAnz-Veröffentlichung offen): Q4/2026 unverändert 11.02.2027, Jahresnachweis EJ 2026 15.04.2027, Korrekturen 15.05.2027, IQTIG-Bericht 15.07.2027, Nichterfüllung Q1+Q2/2027 11.08.2027; IQTIG Strukturabfrage EJ 2026 V07 (17.12.2026, Q-Meldung 2026 weiter G-BA-Servicedokument) & EJ 2027 V01 (Sept. 2026). Interne Volltextprüfung der IQTIG-Spezifikation + persönliche Betreiber-Abnahme offen (0 €)." },
     ],
     quelle: "PpUGV / G-BA PPP-RL",
     fundstelle: "PpUGV (7. ÄndV BGBl. 2026 I Nr. 334) & G-BA RL 113",
@@ -949,7 +949,7 @@ export const GESETZLICHE_BASISWERTE_2026_2027 = tiefFrieren([
     epistemischerMarker: EPISTEMISCHE_MARKER.UNBESTAETIGT_NULL,
     pruefstatus: "vorlaeufig",
     sperrt: false,
-    rollover2027: "PPP-RL-Fristverlängerungen 2027 (15.04./15.05./11.08.2027) gegen G-BA/IQTIG-PDF-Spezifikation abgleichen.",
+    rollover2027: "PPP-RL-Fristverlängerungen 2027 (Q4/2026: 11.02.2027; EJ 2026: 15.04./15.05./15.07.2027; Q1+Q2/2027: 11.08.2027) sowie BAnz-Veröffentlichung des G-BA-Beschlusses 17.12.2026 gegen IQTIG-Spezifikation EJ 2026 V07 / EJ 2027 V01 abgleichen.",
     dokumentMetaIds: ["DOK-GBA-PPPRL-SPEZ-2026"],
   },
 
