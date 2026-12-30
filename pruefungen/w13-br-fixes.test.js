@@ -36,7 +36,7 @@ describe("Wave 13B — BR Mitbestimmung, RBAC, Privacy & Mobile Tour Fixes", () 
     const speicherJs = lies("src/speicher.js");
     const appJsx = lies("src/App.jsx");
     expect(speicherJs).toContain('typeof daten.einheit === "string" && daten.einheit.trim() ? { einheit: daten.einheit } : {}');
-    expect(appJsx).toContain('typeof zd.einheit === "string" && zd.einheit.trim() ? { einheit: zd.einheit } : {}');
+    expect(appJsx).toContain('typeof (SP.zugangsdaten() || {}).einheit === "string" && (SP.zugangsdaten() || {}).einheit.trim() ? { einheit: (SP.zugangsdaten() || {}).einheit } : {}');
 
     const snapshot = { monat: "2027-01" };
     const created = vorgangErstellen({
