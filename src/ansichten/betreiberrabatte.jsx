@@ -598,9 +598,14 @@ export function BetreiberRabatte({ db }) {
 
       {/* Ablaufbenachrichtigungen */}
       <Card className="c15-glas" data-c15-reflex="3">
-        <CardHead right={<Btn size="sm" disabled={laeuft || !codeAblauf.trim()} onClick={ablaufPruefen}>Jetzt prüfen</Btn>}>
+        <CardHead>
           Ablaufbenachrichtigungen (14 / 7 / 1 Tag &amp; Ablauf)
         </CardHead>
+        {!codeAblauf.trim() && (
+          <div className="c15-rab-leer">
+            Für die manuelle Ablaufprüfung („Jetzt prüfen“) oben den aktuellen 6-stelligen 2FA-Code eingeben.
+          </div>
+        )}
         {meldungen.length === 0 ? (
           <div className="c15-rab-leer">Keine Ablaufbenachrichtigungen vorhanden.</div>
         ) : (
