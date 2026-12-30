@@ -79,8 +79,8 @@ describe("W12-F04: Tourleiste Escape-Schliessen und kompakte Checkbox mit >= 44 
   it("tourleiste.jsx schliesst per Escape nur sichtbar und ohne offenes Modal/Menue/Seitenleiste", () => {
     const q = lies("src/ansichten/tourleiste.jsx");
     expect(q).toContain('const sichtbar = !!(tour && punkt && t && !(ohnePersonenbezug(sitz) && !(p.tour || {}).offen) && !dialogOffen);');
-    expect(q).toContain('if (e.key !== "Escape" || e.defaultPrevented) return;');
-    expect(q).toContain("document.querySelector('[aria-modal=\"true\"], .seitenleiste.offen, .menue')");
+    expect(q).toContain('if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;');
+    expect(q).toContain("typeof document !== \"undefined\" && document.querySelector('[aria-modal=\"true\"], .seitenleiste.offen, .menue')");
     expect(q).toContain("schliessenRef.current(false);");
     expect(q).toContain('window.removeEventListener("keydown", beiTaste);');
     expect(q.indexOf("useEffect(")).toBeLessThan(q.indexOf("if (!tour || !punkt || !t) return null;"));
@@ -200,7 +200,9 @@ describe("W12-F07: Ladefehlerseite Auto-Reload bei online-Event", () => {
     cleanup();
   });
 
-  it("arbeitet fail-safe weiter, wenn sessionStorage blockiert ist", () => {
+  it("arbeitet fail-safe mit Modul-Fallback weiter, wenn sessionStorage blockiert ist, und verkraftet Uhr-Ruecksprung", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-30T12:05:00Z"));
     const win = baueMockFenster({ storageWirft: true });
     const onNeuLaden = vi.fn();
     const cleanup = testeEffectDurchlauf({
@@ -211,6 +213,13 @@ describe("W12-F07: Ladefehlerseite Auto-Reload bei online-Event", () => {
     win.dispatch("online");
     win.dispatch("online");
     expect(onNeuLaden).toHaveBeenCalledTimes(1);
+    /* Modul-Fallback sperrt schnelles Flackern auch ohne sessionStorage */
+    vi.advanceTimersByTime(3000);
+    win.dispatch("offline");
+    win.dispatch("online");
+    expect(onNeuLaden).toHaveBeenCalledTimes(1);
+    /* Uhr-Rücksprung sperrt Auto-Reload nicht dauerhaft */
+    vi.setSystemTime(new Date("2026-12-30T12:00:00Z"));
     win.dispatch("offline");
     win.dispatch("online");
     expect(onNeuLaden).toHaveBeenCalledTimes(2);

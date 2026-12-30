@@ -7,6 +7,7 @@ import { Card, Btn } from "../ui/bausteine.jsx";
 
 const AUTO_RELOAD_SCHLUESSEL = "centric.ladefehler.autoReload";
 const AUTO_RELOAD_SPERRE_MS = 10_000;
+let letzterAutoReloadMs = 0;
 
 /** Bildschirm für einen Ladefehler: Text (string) oder { titel, text, neuladen?, demoAnlegen? }. */
 export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmelden }) {
@@ -30,12 +31,15 @@ export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmel
     const beiOffline = () => { automatischGeladen.current = false; };
     const beiOnline = () => {
       if (automatischGeladen.current) return;
+      const jetzt = Date.now();
+      let zuletzt = letzterAutoReloadMs;
       try {
-        const zuletzt = Number(window.sessionStorage.getItem(AUTO_RELOAD_SCHLUESSEL) || 0);
-        const jetzt = Date.now();
-        if (zuletzt > 0 && jetzt - zuletzt < AUTO_RELOAD_SPERRE_MS) return;
-        window.sessionStorage.setItem(AUTO_RELOAD_SCHLUESSEL, String(jetzt));
+        const gespeichert = Number(window.sessionStorage.getItem(AUTO_RELOAD_SCHLUESSEL) || 0);
+        if (gespeichert > zuletzt) zuletzt = gespeichert;
       } catch { /* sessionStorage optional */ }
+      if (zuletzt > 0 && jetzt >= zuletzt && jetzt - zuletzt < AUTO_RELOAD_SPERRE_MS) return;
+      letzterAutoReloadMs = jetzt;
+      try { window.sessionStorage.setItem(AUTO_RELOAD_SCHLUESSEL, String(jetzt)); } catch { /* sessionStorage optional */ }
       automatischGeladen.current = true;
       if (typeof neuLadenRef.current === "function") neuLadenRef.current();
     };

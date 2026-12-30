@@ -70,8 +70,8 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   useEffect(() => {
     if (!sichtbar || typeof window === "undefined") return undefined;
     const beiTaste = (e) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector('[aria-modal="true"], .seitenleiste.offen, .menue')) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (typeof document !== "undefined" && document.querySelector('[aria-modal="true"], .seitenleiste.offen, .menue')) return;
       if (typeof schliessenRef.current === "function") schliessenRef.current(false);
     };
     window.addEventListener("keydown", beiTaste);
