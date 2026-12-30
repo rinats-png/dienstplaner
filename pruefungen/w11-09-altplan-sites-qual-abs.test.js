@@ -346,7 +346,7 @@ describe("W11-09: Qualifikationsmarker (FK, PPK, § 34a, SL) fail-closed & ohne 
       geschuetzterZusatzEntfernt: true,
     });
     expect(JSON.stringify(li)).not.toContain("schwanger");
-    expect(JSON.stringify(li)).not.toContain("GdB");
+    expect(JSON.stringify(li)).not.toContain("GdB"); // kollision-ok: prueft explizit fehlendes Art.-9-Kuerzel GdB im Altplan-JSON
 
     // 2) Matrix mit Klammerzusatz im Personennamen (inkl. Abgleich auf p1/p2 und Art.-9-Streichung)
     const mx = altplanStrukturAusTabelle([
