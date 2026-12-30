@@ -2754,7 +2754,8 @@ export async function pushEinschalten(personId) {
     throw new Error("Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen.");
   const { vapid, pushAnmeldung } = await zustellwerte();
   if (!vapid) throw new Error("Mitteilungen sind für diesen Betrieb noch nicht eingerichtet.");
-  /* PUSH-1: Sind neue Anmeldungen serverseitig gesperrt, gar nicht erst nach der Erlaubnis des Browsers fragen. */
+  /* PUSH-1: Sind neue Anmeldungen serverseitig gesperrt (oder kein VAPID eingerichtet), haben die Servermeldungen
+     bewusst Vorrang vor dem Browserstatus „denied“ — die Person soll nicht unnötig Browsereinstellungen ändern. */
   if (pushAnmeldung === false) throw new Error(PUSH_ANMELDUNG_GESPERRT_TEXT);
   if (pushBlockiert())
     throw new Error("Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten.");
@@ -2869,7 +2870,8 @@ function swUpdateUeberwachen(reg) {
     }
     const pruefeUpdate = () => {
       const jetzt = Date.now();
-      if (jetzt - swLetztePruefung < SW_UPDATE_ABSTAND_MS) return;
+      /* Uhr-Rücksprung-Schutz: fällt jetzt unter swLetztePruefung, wird erneut geprüft statt dauerhaft zu drosseln. */
+      if (jetzt >= swLetztePruefung && jetzt - swLetztePruefung < SW_UPDATE_ABSTAND_MS) return;
       swLetztePruefung = jetzt;
       if (typeof reg.update === "function") reg.update().catch(() => {});
     };
@@ -2927,7 +2929,8 @@ export async function offlineCacheLeeren() {
 }
 
 export const pushMoeglich = () =>
-  typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window
+  typeof window !== "undefined" && typeof navigator !== "undefined"
+  && "serviceWorker" in navigator && "PushManager" in window
   && typeof Notification !== "undefined" && typeof Notification.requestPermission === "function";
 export const pushBlockiert = () =>
   typeof Notification !== "undefined" && Notification.permission === "denied";
