@@ -17,15 +17,32 @@ export function MailBestaetigung({ email }) {
   const [istFehler, setIstFehler] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
   const laeuftRef = useRef(false);
+  const prevEmailRef = useRef(email);
 
-  /* Neu lesen, wenn sich die Adresse ändert (eine neue Adresse ist unbestätigt). */
+  /* Neu lesen, wenn sich die Adresse ändert (eine neue Adresse ist unbestätigt).
+     Nach einem Macrotask auf den Abschluss eines ausstehenden oder laufenden Autosaves
+     warten, damit App-Effekte (SP.schreib mit WARTE = 1200 ms) zuerst laufen und der
+     abgefragte Serverstand zur angezeigten Adresse passt. */
   useEffect(() => {
     let aktiv = true;
+    const geaendert = prevEmailRef.current !== email;
+    prevEmailRef.current = email;
+    if (geaendert) {
+      setStand((s) => (s ? { ...s, adresse: false, bestaetigt: false, ausstehend: false } : null));
+      setCode("");
+      setMeldung("");
+      setIstFehler(false);
+    }
     const t = setTimeout(() => {
-      Promise.resolve(SP.mailBestaetigungStand())
-        .then((s) => { if (aktiv) setStand(s); })
+      Promise.resolve(SP.speicherFertig())
+        .then(() => {
+          if (!aktiv) return undefined;
+          if (geaendert && (SP.ausstehend() || SP.schreibenAusstehend())) return undefined;
+          return SP.mailBestaetigungStand();
+        })
+        .then((s) => { if (aktiv && s !== undefined) setStand(s); })
         .catch(() => { /* Netzwerk-/Lesefehler ignorieren; keine unbehandelte Ablehnung. */ });
-    }, 800);
+    }, 0);
     return () => { aktiv = false; clearTimeout(t); };
   }, [email]);
 
