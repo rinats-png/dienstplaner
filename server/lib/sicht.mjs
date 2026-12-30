@@ -913,6 +913,66 @@ export function rotationSchichtGekuerzt(gespeichert, geschickt, ctx) {
   return aus;
 }
 
+/* Positivliste für m.einstellungen (MA, Schichtverantwortung, Betriebsrat — fail-closed): nur Felder, die
+   Oberfläche und gemeinsame Prüfregeln lesen; unbekannte Schlüssel, Entgelt-/Lohnfelder und *Von/*Am-Vermerke
+   gehen nicht hinaus. branchenmodule/regelwerte/modulprotokoll, kiSteuerung und ausfallkette filtern ihre
+   eigenen Teil-Sichten anschließend weiter. */
+const EINSTELLUNGEN_ERLAUBT_BASIS = Object.freeze([
+  "geoPruefung", "geoModus",
+  "planFreigabePflicht", "brEntwurfVerbergen", "entwurfsmodell",
+  "wochenstunden", "sollWochenstunden",
+  "maxUrlaubJeEinheit", "urlaubsanspruch", "urlaubsfristen", "resturlaubHinweise",
+  "ausgleichGrenze", "ausgleichFristMonate", "ausgleichWochen",
+  "ruhezeit", "ruhezeitAusnahmeAbs2",
+  "maxFolge", "maxNachtFolge", "maxTagesstunden", "maxVerschiebungMin",
+  "pausen", "nachtVon", "nachtBis", "nachtschichtAbStunden", "zusatzurlaub",
+  "quote", "pakete", "reihenfolge", "kontobeginn",
+  "stundenkontoUebertrag", "feiertagsregel", "kontoGrenzeHart",
+  "jugendschutz", "s34a", "tarifbindung",
+  "vertretungArt", "kleingruppeK",
+  "branchenmodule", "regelwerte", "modulprotokoll", "kiSteuerung", "ausfallkette",
+]);
+const EINSTELLUNGEN_ERLAUBT_SET = new Set(EINSTELLUNGEN_ERLAUBT_BASIS);
+const MITBESTIMMUNGSNACHWEIS_BR_FELDER = Object.freeze(["stand", "vertretung", "keineVertretungGrund", "am"]);
+const MITBESTIMMUNGSNACHWEIS_VEREINBARUNG_FELDER = Object.freeze(["art", "bezeichnung", "abgeschlossenAm", "gegenstand", "fundstelle"]);
+const MITBESTIMMUNGSNACHWEIS_VERLAUF_FELDER = Object.freeze(["stand", "am", "vertretung", "vereinbarungenHash"]);
+function mitbestimmungsnachweisBR(mn) {
+  if (!istObj(mn)) return undefined;
+  const aus = nimm(mn, MITBESTIMMUNGSNACHWEIS_BR_FELDER);
+  if (Array.isArray(mn.vereinbarungen)) {
+    aus.vereinbarungen = mn.vereinbarungen.filter(istObj).map((v) => nimm(v, MITBESTIMMUNGSNACHWEIS_VEREINBARUNG_FELDER));
+  }
+  if (Array.isArray(mn.verlauf)) {
+    aus.verlauf = mn.verlauf.filter(istObj).map((e) => nimm(e, MITBESTIMMUNGSNACHWEIS_VERLAUF_FELDER));
+  }
+  return aus;
+}
+function einstellungenPositiv(w, rolle) {
+  if (!istObj(w)) return w;
+  const aus = {};
+  for (const [k, v] of Object.entries(w)) {
+    if (EINSTELLUNGEN_ERLAUBT_SET.has(k)) { aus[k] = v; continue; }
+    if (k === "mitbestimmungsnachweis") {
+      if (rolle === "betriebsrat") {
+        const proj = mitbestimmungsnachweisBR(v);
+        if (proj !== undefined) aus.mitbestimmungsnachweis = proj;
+      } else if (istObj(v) && typeof v.vertretung === "string") aus.mitbestimmungsnachweis = { vertretung: v.vertretung };
+    }
+  }
+  return aus;
+}
+function einstellungenSicht(w, ctx) {
+  const gefiltert = einstellungenPositiv(w, ctx.rolle);
+  return ausfallketteSicht(
+    kiSteuerungSicht(
+      moduleinstellungenSicht(gefiltert, ctx.rolle, ctx.vorgabenBetriebsrat),
+      ctx.rolle,
+      { brPauseWirkt: kiBetriebsratPauseAn() },
+    ),
+    ctx.rolle,
+  );
+}
+
 export const BETRIEB = {
   /* Stammdaten und Regelwerk — ohne sie rechnet kein Plan. */
   id: [VOLL, VOLL], name: [VOLL, VOLL], branche: [VOLL, VOLL],
@@ -923,11 +983,9 @@ export const BETRIEB = {
   dienstarten: [VOLL, VOLL], zyklus: [VOLL, VOLL], anker: [VOLL, VOLL],
   zyklusLaenge: [VOLL, VOLL], gruppen: [VOLL, VOLL], versatzTageVon: [VOLL, VOLL],
   zuschlaege: [VOLL, VOLL], rollennamen: [VOLL, VOLL],
-  /* Einstellungen: alles wie bisher; nur die Branchenmodule (WP-19.0) gekürzt — Beschäftigte und
-     Schichtverantwortung ohne Wer, Mitbestimmungsgrundlage und Modulprotokoll, der Betriebsrat ganz
-     (moduleinstellungenSicht, server/lib/branchenmodule.mjs; RECHTEMATRIX ²⁹). */
-  einstellungen: [R((w, ctx) => ausfallketteSicht(kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }), ctx.rolle)),
-    R((w, ctx) => ausfallketteSicht(kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }), ctx.rolle))],
+  /* Einstellungen: Positivliste (fail-closed) für Beschäftigte, Schichtverantwortung und Betriebsrat;
+     zusätzlich Teil-Sichten für Branchenmodule (WP-19.0, RECHTEMATRIX ²⁹), kiSteuerung und ausfallkette. */
+  einstellungen: [R(einstellungenSicht), R(einstellungenSicht)],
   /* Die Oberfläche richtet Navigation und Knöpfe danach (darf → m.matrix). */
   matrix: [VOLL, VOLL],
   briefing: [VOLL, VOLL], aufgaben: [VOLL, VOLL], qualifikationen: [VOLL, VOLL],

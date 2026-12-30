@@ -281,6 +281,8 @@ button.uv-zelle{cursor:pointer;}
 .uv-pw-tag .datum{width:36px; text-align:center;} .uv-pw-tag .datum small{display:block; font-size:12px; color:var(--st-dim);}
 .uv-pw-tag .datum b{display:block; font-size:19px; font-weight:650; font-variant-numeric:tabular-nums;}
 .uv-pw-tag.heute{outline:2px solid var(--st-text); outline-offset:-2px;}
+.uv-pw-tag .uv-pill.fest{background:var(--st-still); color:var(--st-text); white-space:normal; max-width:100%; width:auto; line-height:1.35;}
+.uv-pw-tag .uv-pill.fest::before{display:none;}
 /* Deckender Rückfall ohne color-mix() (z. B. Safari < 16.2): hebt die Dienstpille auf der Tageskarte ab. */
 .uv-pw-dienst{padding:6px 12px; border-radius:var(--v4-r-pille); font-size:13px; font-weight:650;
   background:var(--st-still);}

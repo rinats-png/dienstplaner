@@ -198,7 +198,7 @@
   },
   "schichtverantwortung/get": {
    "status": 200,
-   "antwort": "a27c4cc446a6b449",
+   "antwort": "ca64621605c23397",
    "versionen": [
     "kern:abwesenheiten",
     "kern:aenderungen",
@@ -294,7 +294,7 @@
   },
   "mitarbeiter/get": {
    "status": 200,
-   "antwort": "f7d6436a5d757131",
+   "antwort": "e7af11eb28622385",
    "versionen": [
     "kern:abwesenheiten",
     "kern:aenderungen",
@@ -384,7 +384,7 @@
   },
   "br-code/get": {
    "status": 200,
-   "antwort": "b8328d2b32f6f0b9",
+   "antwort": "7011e5949423c9c1",
    "versionen": null,
    "gespeichert": "9cd71da3021a6ee1"
   },
@@ -417,7 +417,7 @@
   },
   "br-person/get": {
    "status": 200,
-   "antwort": "fb7f15743716722c",
+   "antwort": "2ee16b80a9207b18",
    "versionen": null,
    "gespeichert": "9cd71da3021a6ee1"
   },
@@ -450,7 +450,7 @@
   },
   "br-einheit/get": {
    "status": 200,
-   "antwort": "01f474e65f7c1f8e",
+   "antwort": "20ef5402c813d8c8",
    "versionen": null,
    "gespeichert": "9cd71da3021a6ee1"
   },
@@ -483,7 +483,7 @@
   },
   "br-alle/get": {
    "status": 200,
-   "antwort": "07d24f1cc9f03239",
+   "antwort": "de85475c1c52190a",
    "versionen": null,
    "gespeichert": "9cd71da3021a6ee1"
   },
@@ -516,7 +516,7 @@
   },
   "br-code+f32/get": {
    "status": 200,
-   "antwort": "913f819a19790f40",
+   "antwort": "e110009d9d67c042",
    "versionen": null,
    "gespeichert": "9cd71da3021a6ee1"
   },
@@ -546,7 +546,7 @@
   },
   "br-einheit+f32/get": {
    "status": 200,
-   "antwort": "c093a03f01fd7d70",
+   "antwort": "073a19819917bc9d",
    "versionen": null,
    "gespeichert": "9cd71da3021a6ee1"
   },
@@ -576,7 +576,7 @@
   },
   "br-alle+f32/get": {
    "status": 200,
-   "antwort": "07d24f1cc9f03239",
+   "antwort": "de85475c1c52190a",
    "versionen": null,
    "gespeichert": "9cd71da3021a6ee1"
   },
