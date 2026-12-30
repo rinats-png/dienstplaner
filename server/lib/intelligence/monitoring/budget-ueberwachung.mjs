@@ -967,9 +967,22 @@ export function betreiberWarnungenBerechnen(eingabe = {}) {
       const reserveVerbraucht = istGanzNichtNegativ(gd.entwicklungsReserveVerbrauchtMikroEuro)
         ? gd.entwicklungsReserveVerbrauchtMikroEuro
         : 0;
-      const verfuegbarFuerKunden = gd.verfuegbarMikroEuro - reserve;
+      const verfuegbarFuerKunden = gd.guthabenBereitsNachReserve === true
+        ? gd.verfuegbarMikroEuro
+        : gd.verfuegbarMikroEuro - reserve;
 
-      if (gd.verfuegbarMikroEuro < gd.maxRestRisikoMikroEuro) {
+      if (gd.deckungUnterReserve === true) {
+        warnungen.push(warnungErstellen({
+          code: "GUTHABENDECKUNG_UNZUREICHEND",
+          stufe: "kritisch",
+          titel: "Guthaben liegt unter der Entwicklungsreserve",
+          beschreibung: `Bestätigtes Guthaben deckt die Entwicklungsreserve (${reserve} Mikroeuro) nicht; für Kunden stehen 0 Mikroeuro zur Verfügung.`,
+          wert: 0,
+          schwelle: reserve,
+          betroffeneMandanten: gd.betroffeneMandanten,
+          empfehlung: "Prepaid-Guthaben prüfen bzw. manuell ergänzen (keine automatische Aufladung); keine neuen Kundenbudgets aktivieren.",
+        }));
+      } else if (gd.verfuegbarMikroEuro < gd.maxRestRisikoMikroEuro) {
         warnungen.push(warnungErstellen({
           code: "GUTHABENDECKUNG_UNZUREICHEND",
           stufe: "kritisch",
@@ -979,6 +992,17 @@ export function betreiberWarnungenBerechnen(eingabe = {}) {
           schwelle: gd.maxRestRisikoMikroEuro,
           betroffeneMandanten: gd.betroffeneMandanten,
           empfehlung: "Keine neuen Pakete freischalten; Guthabenstand manuell prüfen (keine automatische Aufladung).",
+        }));
+      } else if (gd.verfuegbarMikroEuro === 0 && gd.maxRestRisikoMikroEuro === 0) {
+        warnungen.push(warnungErstellen({
+          code: "GUTHABENDECKUNG_UNZUREICHEND",
+          stufe: "kritisch",
+          titel: "Verfügbares Guthaben erschöpft",
+          beschreibung: "Bestätigtes Guthaben beträgt 0 Mikroeuro. Keine kostenpflichtigen Aufrufe oder neuen Buchungen ohne manuelle Aufladung.",
+          wert: 0,
+          schwelle: 0,
+          betroffeneMandanten: gd.betroffeneMandanten,
+          empfehlung: "Guthaben manuell prüfen und bei Bedarf ergänzen (keine automatische Aufladung).",
         }));
       } else if (reserve > 0 && verfuegbarFuerKunden < gd.maxRestRisikoMikroEuro) {
         warnungen.push(warnungErstellen({
@@ -1055,10 +1079,11 @@ export function kapazitaetsAnalyse(eingabe = {}) {
   const googleEffektiv = googleRoh !== null ? Math.max(0, googleRoh - fenster) : null;
   const guthabenOk = src.guthabenBestaetigt !== false && istGanzNichtNegativ(src.verfuegbaresGuthabenMikroEuro);
   const guthabenRoh = guthabenOk ? src.verfuegbaresGuthabenMikroEuro : null;
+  const guthabenIstNetto = src.guthabenBereitsNachReserve === true;
   const reserveGesetzt = istGanzNichtNegativ(src.entwicklungsReserveMikroEuro);
   const reserve = reserveGesetzt ? src.entwicklungsReserveMikroEuro : null;
   const guthabenNachReserve = guthabenRoh !== null && reserveGesetzt
-    ? Math.max(0, guthabenRoh - reserve)
+    ? (guthabenIstNetto ? guthabenRoh : Math.max(0, guthabenRoh - reserve))
     : null;
   const offeneReservierungen = istGanzNichtNegativ(src.offeneReservierungenMikroEuro)
     ? src.offeneReservierungenMikroEuro
