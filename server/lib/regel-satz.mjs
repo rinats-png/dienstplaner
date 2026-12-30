@@ -123,7 +123,7 @@ const MUSTER = [
       parameter: { anforderungen: [{ art: "anzahlMit", merkmal: String(quali.id), min: zahl(n) }] }, bezug: "rotation" };
   } },
   /* „höchstens 6 Nachtdienste im Monat“, „mindestens 8 freie Tage pro Monat“ */
-  { re: new RegExp(`^(höchstens|maximal|nicht mehr als|mindestens) ${ZAHL} (freien? tagen?|\\S+) ${ZEITRAUM}$`), bau: ([, r, n, w, z1, z2], m) => {
+  { re: new RegExp(`^(höchstens|maximal|nicht mehr als|mindestens) ${ZAHL} (freien? tag(?:en?)?|\\S+) ${ZEITRAUM}$`), bau: ([, r, n, w, z1, z2], m) => {
     const z = z1 || z2;
     let ereignis = "frei", was = "freie Tage";
     if (!w.startsWith("freie")) {

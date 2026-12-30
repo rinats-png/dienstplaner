@@ -8,6 +8,7 @@
    Die Rechnung gilt auf der Sicht der aufrufenden Rolle; die Auswahl dessen, was sie sieht, trifft der Server (sicht.mjs).
    ========================================================================== */
 import { addDays, toMin, dauerAm } from "./regelwerk.mjs";
+import { kalendertagEcht } from "./betriebszeit.mjs";
 import { ohneZeiten, zweiterAbschnittLage, dauer } from "./schutzpruefung.mjs";
 import { imDienst } from "./fachpruefung.mjs";
 import { KLEINGRUPPE_K } from "./kleingruppe.mjs";
@@ -111,7 +112,7 @@ function rechnen(m, von, tage) {
 const zeitraum = (opt) => {
   const von = opt.von || heute();
   const tage = opt.tage ?? TAGE_GRENZEN.vorgabe;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(von) || !Number.isInteger(tage) || tage < TAGE_GRENZEN.min || tage > TAGE_GRENZEN.max) return null;
+  if (!kalendertagEcht(von) || !Number.isInteger(tage) || tage < TAGE_GRENZEN.min || tage > TAGE_GRENZEN.max) return null;
   return { von, tage, bis: addDays(von, tage - 1) };
 };
 const betriebOk = (m) => !!m && Array.isArray(m.personen) && Array.isArray(m.dienstarten) && !!m.einstellungen;
