@@ -11,7 +11,8 @@ import { darf } from "../lib/berechtigung.js";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { NUM } from "../ui/thema.js";
+import { NUM, lesbar } from "../ui/thema.js";
+import { schichtFlaeche } from "../lib/abdunkeln.js";
 import { rolle } from "../lib/rollen.js";
 import { Zelle } from "../ui/leisten.jsx";
 import { WARNSTUFEN, befundText } from "../warnstufen.js";
@@ -106,8 +107,8 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
           <Lab>Abweichung eintragen als</Lab>
           {waehlbareDienstarten(m.dienstarten).map((d) => (
             <button key={d.id} type="button" onClick={() => setPinsel(d.id)} className="chip" aria-pressed={pinsel === d.id}
-              style={{ background: pinsel === d.id ? `${d.farbe}22` : C.flaeche, color: pinsel === d.id ? d.farbe : C.dim,
-                borderColor: pinsel === d.id ? d.farbe : undefined, fontWeight: 600 }}>
+              style={{ background: pinsel === d.id ? schichtFlaeche(d.farbe, "22") : C.flaeche, color: pinsel === d.id ? C.text : C.dim,
+                borderColor: pinsel === d.id ? lesbar(d.farbe, 3) : undefined, fontWeight: 600 }}>
               {d.kurz}</button>))}
         </div>)}
 

@@ -656,6 +656,14 @@ button.th-k{cursor:pointer;}
   .st-planlink, .st-woche-mehr, .st-mehr-zeile, button.st-wname-fehlt, .st-wz-btn{min-height:var(--v4-ziel, 44px);}
 }
 
+/* W12-F01 (PB-49/79/81): Personaleinsatz-Raster auf Tablet/Touch (>= 561 px, <= 1199 px oder pointer: coarse) >= 44×44 px;
+   Desktop (>= 1200 px, feiner Zeiger) behält kompakte Dichte, Telefon (<= 560 px) behält 7-Spalten-Kalenderkarten. */
+@media (pointer: coarse) and (min-width: 561px), (min-width: 561px) and (max-width: 1199px){
+  html[data-v4-app] .ep-kompakt .einsatz-stapel thead th:not(:first-child):not(:last-child),
+  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-tag{min-width:44px !important; height:44px; box-sizing:border-box;}
+  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-name{height:44px; box-sizing:border-box;}
+}
+
 /* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */
 .m-tabs button{position:relative;}
 .m-tabs .m-zahl{top:4px; right:calc(50% - 26px);}
