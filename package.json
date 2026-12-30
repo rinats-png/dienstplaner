@@ -282,7 +282,7 @@
     "pruefung:wp48-loeschlauf": "vitest run pruefungen/wp48-loeschlauf.test.js pruefungen/wp48-5-loeschlauf-knopf.test.js pruefungen/w149-loeschlauf-vorschau.test.js pruefungen/f-loeschlauf-kategorien.test.js pruefungen/f-datenschutz-zusatz.test.js --testTimeout=300000 --hookTimeout=120000",
     "pruefung:wp48-abschluss": "vitest run pruefungen/wp48-7-abschluss-segmentweise.test.js pruefungen/wp48-7-abschluss-vorjahr.test.js pruefungen/wp48-7-stufe-b.test.js pruefungen/wp48-fruehwarnung.test.js pruefungen/wp48-groesse-hinweis.test.js pruefungen/w139-abschluss-haeppchen.test.js pruefungen/w152-abschluss-503.test.js --testTimeout=600000 --hookTimeout=120000",
     "pruefung:rb1-plan-publish": "vitest run pruefungen/rb1-plan-publish.test.js pruefungen/wave33-planer-fixes.test.js --testTimeout=120000",
-    "pruefung:rb2-krankmeldung": "vitest run pruefungen/rb2-krankmeldung.test.js --testTimeout=120000",
+    "pruefung:rb2-krankmeldung": "vitest run pruefungen/rb2-krankmeldung.test.js pruefungen/w11-14-ux-urlaub-abwesenheit-konten.test.js --testTimeout=120000",
     "pruefung:rb3-kunde-ohne-publish": "vitest run pruefungen/rb3-kunde-ohne-publish.test.js --testTimeout=120000",
     "pruefung:rb4-krankmeldung-benachrichtigung": "vitest run pruefungen/rb4-krankmeldung-benachrichtigung.test.js --testTimeout=120000",
     "pruefung:rb5-klaerung": "vitest run pruefungen/rb5-klaerung.test.js --testTimeout=120000",
