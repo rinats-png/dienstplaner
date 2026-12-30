@@ -7,6 +7,7 @@ import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../../ui/baust
 import { euroFormat } from "../../lib/testrechnung-html.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { CODEFELD } from "../../lib/eingabefelder.js";
+import { euroZuCent } from "./offene-posten-export-panel.jsx";
 
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
 export const AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false;
@@ -133,6 +134,7 @@ export function laeufeAusApiNormalisieren(laufDaten) {
         if (k.status === "fehler" || k.fehlerCode) {
           gesammelt.push({
             laufId: lauf.id,
+            monat: lauf.monat || "",
             kundenId: k.mandantId || k.kundenId || "",
             kunde: k.kunde || k.mandantId || k.kundenId || "",
             raum: k.raum || "",
@@ -158,17 +160,6 @@ export function laeufeAusApiNormalisieren(laufDaten) {
     : null);
 
   return { aktiverLauf, laeufe, kundenfehler };
-}
-
-function euroEingabeZuCent(roh) {
-  const sauber = String(roh || "").trim().replace(/\s+/g, "");
-  const m = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(sauber);
-  if (!m) return null;
-  const euro = Number(m[1]);
-  const cent = Number((m[2] || "").padEnd(2, "0"));
-  if (!Number.isSafeInteger(euro) || !Number.isSafeInteger(cent)) return null;
-  const gesamt = euro * 100 + cent;
-  return Number.isSafeInteger(gesamt) && gesamt > 0 ? gesamt : null;
 }
 
 export function sichererApiBasisPfad(apiBase) {
@@ -479,7 +470,7 @@ export function RechnungslaufArchivPanel({
     await rechnungslaufStarten("test");
   };
 
-  const kundenRetry = async (laufId, kundenId, raum = "") => {
+  const kundenRetry = async (laufId, kundenId, raum = "", fehlerMonat = "") => {
     if (istDemo) return;
     setLaeuft(true);
     setFehler(null);
@@ -492,7 +483,7 @@ export function RechnungslaufArchivPanel({
         body: JSON.stringify({
           aktion: "einzelkunde",
           modus: "test",
-          monat: laufMonat || undefined,
+          monat: fehlerMonat || laufMonat || undefined,
           laufId,
           kunde: { raum, mandantId: kundenId },
           zweifaktorCode: zweifaktorCode.trim() || undefined,
@@ -717,7 +708,10 @@ export function RechnungslaufArchivPanel({
       }
       const versandDaten = json.daten && typeof json.daten === "object" ? json.daten : json;
       setDaten((alt) => ({ ...alt, versand: versandDaten }));
-      setMeldung("Versandstatus aktualisiert (Live-Versand bleibt gesperrt).");
+      const einzelHinweis = effNummer && !effMandant
+        ? " Hinweis: Für den Status einer einzelnen Rechnung zusätzlich „Mandant filtern“ angeben."
+        : "";
+      setMeldung(`Versandstatus aktualisiert (Live-Versand bleibt gesperrt).${einzelHinweis}`);
     } catch (e) {
       setFehler(e.message || "Versandstatus konnte nicht geladen werden.");
     } finally {
@@ -728,7 +722,7 @@ export function RechnungslaufArchivPanel({
   const testZahlungErfassen = async (ev) => {
     ev.preventDefault();
     if (istDemo || laeuft) return;
-    const betragCent = euroEingabeZuCent(zahlungBetragEuro);
+    const betragCent = euroZuCent(zahlungBetragEuro);
     if (!zahlungRechnungId.trim() || !zahlungReferenz.trim() || !betragCent) {
       setFehler("Bitte Rechnungs-ID, positiven Betrag (EUR) und Referenz angeben.");
       return;
@@ -763,6 +757,7 @@ export function RechnungslaufArchivPanel({
       setZahlungReferenz("");
       setZahlungEreignisId("");
       setMeldung(`Testzahlung erfasst (Beleg ${erg.buchung?.id || "gespeichert"}, Status: ${erg.saldo?.status || "aktualisiert"}).`);
+      if (typeof onDatenGeaendert === "function") onDatenGeaendert();
     } catch (e) {
       setFehler(e.message || "Testzahlung konnte nicht verbucht werden.");
     } finally {
@@ -798,7 +793,7 @@ export function RechnungslaufArchivPanel({
 
   const zipAuftrag = {
     aktion: "zip",
-    ...(filterMandant.trim() ? { mandantId: filterMandant.trim() } : (filterKunde.trim() ? { mandantId: filterKunde.trim() } : {})),
+    ...(filterMandant.trim() ? { mandantId: filterMandant.trim() } : (mandantId.trim() ? { mandantId: mandantId.trim() } : {})),
     ...(filterVertrag.trim() ? { vertragId: filterVertrag.trim() } : {}),
     ...(jahrNorm ? { jahr: jahrNorm } : {}),
     ...(filterMonat ? { monat: filterMonat } : {}),
@@ -963,7 +958,7 @@ export function RechnungslaufArchivPanel({
             ) : (
               <div className="c15-abr-liste">
                 {kundenfehler.map((kf) => (
-                  <div key={`${kf.laufId}-${kf.kundenId}`} className="c15-abr-zeile">
+                  <div key={`${kf.raum}-${kf.laufId}-${kf.kundenId}`} className="c15-abr-zeile">
                     <div className="c15-abr-zeile-info">
                       <strong>{kf.kunde || kf.kundenId}</strong>
                       <span className="c15-abr-zeile-meta">
@@ -976,7 +971,7 @@ export function RechnungslaufArchivPanel({
                         type="button"
                         size="sm"
                         disabled={istDemo || laeuft}
-                        onClick={() => kundenRetry(kf.laufId, kf.kundenId, kf.raum)}
+                        onClick={() => kundenRetry(kf.laufId, kf.kundenId, kf.raum, kf.monat)}
                       >
                         Erneut versuchen
                       </Btn>
@@ -1224,7 +1219,7 @@ export function RechnungslaufArchivPanel({
                       kind="quiet"
                       disabled={istDemo || laeuft}
                       onClick={() => pdfVorschauOeffnen(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || filterKunde.trim() || "")}&format=pdf`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || "")}&format=pdf`,
                         `PDF-Vorschau ${doc.rechnungsNummer || doc.id}`,
                       )}
                     >
@@ -1235,7 +1230,7 @@ export function RechnungslaufArchivPanel({
                       size="sm"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || filterKunde.trim() || "")}&format=pdf`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || "")}&format=pdf`,
                         `${doc.rechnungsNummer || doc.id}.pdf`,
                       )}
                     >
@@ -1247,7 +1242,7 @@ export function RechnungslaufArchivPanel({
                       kind="quiet"
                       disabled={istDemo || laeuft}
                       onClick={() => dokumentLaden(
-                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || filterKunde.trim() || "")}&format=xrechnung`,
+                        `/dokumente?archId=${encodeURIComponent(doc.id)}&mandantId=${encodeURIComponent(doc.mandantId || filterMandant.trim() || mandantId || "")}&format=xrechnung`,
                         `${doc.rechnungsNummer || doc.id}.xml`,
                       )}
                     >

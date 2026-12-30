@@ -340,7 +340,7 @@ Ermittelt mit `git grep CENTRIC_` in `server/`, `server.mjs` und `src/` beider S
 | `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG` | `schalter-aus` | **aus** | hinterlegte Vertretung (E7-W, AL §1.2), nur mit der Kontowiederherstellung | `/api/vertretung/*` 404 |
 | `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` | `schalter-aus` | **aus** | Planwirkung der Schichtmodelle je `<raum>/<betrieb>=JJJJ-MM-01` (W71 P6 (1)) | Planwirkung in keinem Betrieb (fail-closed) |
 | `CENTRIC_KALENDER_UMSTELLUNG` | `schalter-aus` | **aus** | Umstellung der Kalender-Altfeeds, `GET /kalender/umstellung` (W80 F6) | Altfeeds liefern wie bisher |
-| `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` | `schalter-aus` | **aus** | Stichtag der Altfeed-Sperre je Betrieb, frühestens 01.02.2027 (W80 F6) | kein Stichtag, nichts gesperrt |
+| `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` | `schalter-aus` | **aus** | Stichtag der Altfeed-Sperre je Betrieb, frühestens `2026-12-25` (`NEU-3B`, historisch `01.02.2027`, W80 F6) | kein Stichtag, nichts gesperrt |
 | `CENTRIC_BERICHTIGUNG_NACHTRAG` | `schalter-aus` | **aus** | Berichtigung nach Art. 16 als Nachtrag, `POST /api/modul-berichtigung` (W81/W86 F9) | Route 404, Ausnahmeweg überschreibt wie bisher |
 | `CENTRIC_TARIFWECHSEL_ZUSTIMMUNG` | `schalter-aus` | **aus** | Tarifwechsel nur mit Zustimmung ab Folgemonat, `POST /api/tarifwechsel` (W85/W89 F2) | Route 404, Betreiber ändert den Tarif wie bisher |
 
@@ -427,7 +427,7 @@ hier nicht ausführen: in der Site von `app.centric-dienstplanung.de` (`/opt/pro
 dann Caddy neu laden (Konfiguration vorher mit `caddy validate` prüfen). Das sperrt während des Rückwegs auch die neuen Feeds;
 nach dem erneuten Deploy von NEU die beiden Zeilen entfernen und Caddy neu laden. Alternative: ab dem ersten wirksamen Stichtag
 kein Rückweg auf `5a1dca7b`. Größe heute: **null**. Die Kalender-Umstellung ist live aus, `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE`
-nennt keinen Betrieb, und ein Stichtag kann frühestens am 01.02.2027 liegen (`KALENDER_UMSTELLUNG_FRUEHESTENS`). Also ist kein
+nennt keinen Betrieb, und ein Stichtag kann im Code frühestens am `2026-12-25` liegen (`KALENDER_UMSTELLUNG_FRUEHESTENS`, `NEU-3B` `24.12.2026`; historisch `01.02.2027`). Also ist kein
 Altlink gesperrt, und das Sperrbuch ist leer.
 
 | Nr | Änderung | Daten nach Rollback | Lücke |

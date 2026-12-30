@@ -18,6 +18,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  ERKLAERER_TEXTE,
+  Erklaerung,
+  erklaerungHolen,
+} from "../src/ansichten/intelligence/Erklaerer.jsx";
+import {
+  GUTACHTEN_UI,
+  gutachtenHolen,
+} from "../src/ansichten/intelligence/Gutachten.jsx";
+import {
   AUSFALL_SPRACHVORSCHLAG_CREDITS,
   AUSFALL_TEXTE,
   AusfallFormular,
@@ -497,5 +506,91 @@ describe("F-19 (55-F7B): EXIF-/Metadaten-Bereinigung fail-closed vor OCR-Sidecar
     } finally {
       await new Promise((resolve) => srv.close(resolve));
     }
+  });
+});
+
+describe("KI-Funktionen UX: Fehlercodes, Leerzustand & Rückfall-Hinweis bei Credit-Freigabe", () => {
+  const gueltigerEntwurf = {
+    verfuegbar: true,
+    text: "Kurze geprüfte Zusammenfassung.",
+    kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false },
+  };
+
+  it("F1/F2 Erklaerer: differenziert 400/403/404/429/503 und zeigt Leerzustand bei leeren Befunden/Sätzen", async () => {
+    expect(await erklaerungHolen({}, async () => ({ status: 400 }))).toEqual({ ergebnis: null, meldung: ERKLAERER_TEXTE.ungueltig });
+    expect(await erklaerungHolen({}, async () => ({ status: 403 }))).toEqual({ ergebnis: null, meldung: ERKLAERER_TEXTE.verboten });
+    expect(await erklaerungHolen({}, async () => ({ status: 404 }))).toEqual({ ergebnis: null, meldung: ERKLAERER_TEXTE.aus });
+    expect(await erklaerungHolen({}, async () => ({ status: 429 }))).toEqual({ ergebnis: null, meldung: ERKLAERER_TEXTE.zuViele });
+    expect(await erklaerungHolen({}, async () => ({ status: 503 }))).toEqual({ ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend });
+    const leerHtml = renderToStaticMarkup(h(Erklaerung, { ergebnis: { saetze: [], befunde: [] } }));
+    expect(leerHtml).toContain(ERKLAERER_TEXTE.leer);
+  });
+
+  it("F3 AusfallVorschlag: differenziert 403/503 (404 bleibt generisch), meldet Rückfall bei 8 Credits ohne KI-Texte", async () => {
+    const anfrage = { ausfaelle: [{ personId: "p1", von: "2026-11-04" }] };
+    expect(await ausfallAusfuehren(anfrage, async () => ({ status: 403 }))).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.verboten });
+    expect(await ausfallAusfuehren(anfrage, async () => ({ status: 404 }))).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.fehler });
+    expect(await ausfallAusfuehren(anfrage, async () => ({ status: 503 }))).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend });
+
+    const rueckfall = await ausfallAusfuehren(
+      anfrage,
+      async () => ({ status: 200, daten: { ergebnisse: [], zusammenfassung: { verfuegbar: false, text: "Nicht verfügbar." } } }),
+      { creditsFreigabe: AUSFALL_SPRACHVORSCHLAG_CREDITS },
+    );
+    expect(rueckfall.meldung).toBe(AUSFALL_TEXTE.sprachRueckfall);
+    expect(rueckfall.ergebnis).not.toBeNull();
+
+    const okKi = await ausfallAusfuehren(
+      anfrage,
+      async () => ({ status: 200, daten: { ergebnisse: [], zusammenfassung: gueltigerEntwurf } }),
+      { creditsFreigabe: AUSFALL_SPRACHVORSCHLAG_CREDITS },
+    );
+    expect(okKi.meldung).toBe("");
+    for (const [k, w] of Object.entries(AUSFALL_TEXTE)) expect(w, k).not.toMatch(/\bKI\b|künstlich|Intelligence|Sprachmodell/i);
+  });
+
+  it("F18 Gutachten: differenziert 403/404/429/503 und meldet Rückfall bei 8 Credits ohne Zusammenfassung", async () => {
+    expect(await gutachtenHolen("2026-12", async () => ({ status: 403 }))).toEqual({ ergebnis: null, meldung: GUTACHTEN_UI.verboten });
+    expect(await gutachtenHolen("2026-12", async () => ({ status: 404 }))).toEqual({ ergebnis: null, meldung: GUTACHTEN_UI.aus });
+    expect(await gutachtenHolen("2026-12", async () => ({ status: 429 }))).toEqual({ ergebnis: null, meldung: GUTACHTEN_UI.zuViele });
+    expect(await gutachtenHolen("2026-12", async () => ({ status: 503 }))).toEqual({ ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend });
+
+    const rueckfall = await gutachtenHolen("2026-12", async () => ({ status: 200, daten: { konflikte: [] } }), { creditsFreigabe: 8 });
+    expect(rueckfall.meldung).toBe(GUTACHTEN_UI.kiRueckfall);
+    expect(rueckfall.ergebnis).toEqual({ konflikte: [] });
+
+    const okKi = await gutachtenHolen("2026-12", async () => ({ status: 200, daten: { konflikte: [], zusammenfassung: gueltigerEntwurf } }), { creditsFreigabe: 8 });
+    expect(okKi.meldung).toBe("");
+  });
+
+  it("F13 Planvorschlag-Erklärung: differenziert 400/503 und meldet Rückfall bei 8 Credits ohne KI-Entwurf", async () => {
+    const bericht = { ok: true, ym: "2026-11", kategorien: [] };
+    expect(await planvorschlagErklaerungHolen({ bericht }, async () => ({ status: 400 }))).toEqual({ ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungUngueltig });
+    expect(await planvorschlagErklaerungHolen({ bericht }, async () => ({ status: 503 }))).toEqual({ ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend });
+
+    const rueckfall = await planvorschlagErklaerungHolen({ bericht }, async () => ({ status: 200, daten: { ok: true, erklaerung: ["A"], zusammenfassung: null } }), { creditsFreigabe: PLANVORSCHLAG_KI_CREDITS });
+    expect(rueckfall.meldung).toBe(VORSCHLAG_TEXTE.erklaerungKiRueckfall);
+
+    const okKi = await planvorschlagErklaerungHolen({ bericht }, async () => ({ status: 200, daten: { ok: true, erklaerung: ["A"], zusammenfassung: gueltigerEntwurf } }), { creditsFreigabe: PLANVORSCHLAG_KI_CREDITS });
+    expect(okKi.meldung).toBe(VORSCHLAG_TEXTE.erklaerungOk);
+  });
+
+  it("F10/F14 Personalansatz: meldet 503 als vorübergehend nicht verfügbar", async () => {
+    expect(await personalansatzVomServer({ funktion: "F10" }, async () => ({ status: 503 }))).toEqual({ ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.voruebergehend });
+  });
+
+  it("F3/F18 Laufzeit-Schutz: Eingabewechsel setzt busy zurück und 8-Credit-Aufruf behält verbessert/ohneZahlen", () => {
+    const wurzelDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const ausfallSrc = readFileSync(path.join(wurzelDir, "src/ansichten/intelligence/AusfallVorschlag.jsx"), "utf8");
+    for (const name of ["waehlePerson", "waehleVon", "waehleBis", "waehleWeitere"]) {
+      const m = new RegExp(`const ${name} = useCallback\\(([\\s\\S]*?)\\}, \\[\\]\\);`).exec(ausfallSrc);
+      expect(m, name).not.toBeNull();
+      expect(m[1], `${name} setzt laufNr`).toContain("laufNr.current += 1;");
+      expect(m[1], `${name} setzt busy zurück`).toContain("setBusy(false);");
+    }
+
+    const gutachtenSrc = readFileSync(path.join(wurzelDir, "src/ansichten/intelligence/Gutachten.jsx"), "utf8");
+    expect(gutachtenSrc).toMatch(/busy:\s*true[\s\S]{0,180}istKi \? \{ verbessert: prev\.verbessert, ohneZahlen: prev\.ohneZahlen \} : \{\}/);
+    expect(gutachtenSrc).toMatch(/r\.ergebnis === null && istKi \? \{ verbessert: prev\.verbessert, ohneZahlen: prev\.ohneZahlen \} : \{\}/);
   });
 });

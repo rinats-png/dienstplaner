@@ -316,6 +316,15 @@ function normalisiereKpis(uebersicht) {
   const googleKosten = istZahl(k.bestaetigteGoogleKostenEuro) ? k.bestaetigteGoogleKostenEuro : null;
   const guthabenQuelle = k.guthabenQuelle || uebersicht?.guthaben?.quelle || null;
   const guthabenBetrag = ersterZahlWert(k.verfuegbaresGuthabenEuro, uebersicht?.guthaben?.verfuegbarEuro);
+  const guthabenReserveEuro = ersterZahlWert(k.entwicklungsReserveEuro, uebersicht?.guthaben?.entwicklungsReserveEuro);
+  const guthabenUnterReserve = uebersicht?.guthaben?.deckungUnterReserve === true;
+  const guthabenSub = guthabenUnterReserve
+    ? `Unter Entwicklungsreserve — für Kunden 0,00 € verfügbar${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
+    : (guthabenBetrag === 0
+      ? `${guthabenReserveEuro !== null && guthabenReserveEuro > 0
+        ? "Für Kunden 0,00 € verfügbar (Entwicklungsreserve unangetastet)"
+        : "Aufgebraucht (0,00 €)"} — keine automatische Aufladung${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
+      : (guthabenQuelle ? `Quelle: ${guthabenQuelle}` : "Kein verifizierter Snapshot vorhanden"));
 
   return [
     { id: "aktiveKiKunden", label: "Aktive KI-Kunden", wert: formatZahl(ersterZahlWert(k.aktiveKiKunden)) },
@@ -356,7 +365,8 @@ function normalisiereKpis(uebersicht) {
       label: "Verfügbares Guthaben",
       wert: guthabenBetrag !== null ? formatEuro(guthabenBetrag) : KI_KOSTEN_UNSYNC_TEXT,
       unsync: guthabenBetrag === null,
-      sub: guthabenQuelle ? `Quelle: ${guthabenQuelle}` : "Kein verifizierter Snapshot vorhanden",
+      ton: guthabenUnterReserve || guthabenBetrag === 0 ? "danger" : null,
+      sub: guthabenSub,
     },
     { id: "entwicklungsReserveEuro", label: "Entwicklungsreserve", wert: formatEuro(ersterZahlWert(k.entwicklungsReserveEuro, uebersicht?.guthaben?.entwicklungsReserveEuro)) },
     { id: "buchungskapazitaetRest", label: "Verbleibende Buchungskapazität", wert: formatZahl(ersterZahlWert(k.buchungskapazitaetRest, uebersicht?.kapazitaet?.restKunden)) },

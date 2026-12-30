@@ -35,9 +35,28 @@ export const HILFE_TEXTE = Object.freeze({
   entwurf: "KI-Entwurf, nur aus den Hilfetexten unten formuliert — bitte dort nachlesen.",
   fehlerLeer: "Bitte eine Frage eintragen.",
   fehlerLang: `Die Frage ist zu lang (höchstens ${HILFE_FRAGE_MAX} Zeichen).`,
+  fehlerNichtVerfuegbar: "Die Hilfesuche ist derzeit nicht verfügbar. Bitte schau ins Handbuch oder wende dich an „Uns fragen“.",
+  fehlerKeineBerechtigung: "Für diese Funktion liegt keine Berechtigung vor.",
+  fehlerNichtVerarbeitbar: "Die Frage konnte nicht verarbeitet werden. Bitte prüfe deine Eingabe ohne Namen, Kontaktdaten oder Gesundheitsangaben.",
+  fehlerKontingent: "Eine formulierte Antwort ist gerade nicht verfügbar. Bitte nutze die Hilfesuche oder das Handbuch.",
+  fehlerZeitueberschreitung: "Die Hilfesuche ist gerade nicht verfügbar oder hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen.",
   fehlerAllgemein: "Das hat nicht geklappt. Versuch es noch einmal.",
   fehlerZuViele: "Zu viele Fragen in kurzer Zeit. Bitte kurz warten.",
 });
+
+/** Ordnet HTTP-Status oder Zeitüberschreitung einer verständlichen deutschen Meldung zu (keine Rohcodes). */
+export function hilfeFehlerText(r, err = null) {
+  if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return HILFE_TEXTE.fehlerZeitueberschreitung;
+  const status = r && r.status;
+  if (status === 400 && r.daten && typeof r.daten.text === "string" && r.daten.text.trim()) return r.daten.text;
+  if (status === 402) return HILFE_TEXTE.fehlerKontingent;
+  if (status === 403) return HILFE_TEXTE.fehlerKeineBerechtigung;
+  if (status === 404) return HILFE_TEXTE.fehlerNichtVerfuegbar;
+  if (status === 422) return HILFE_TEXTE.fehlerNichtVerarbeitbar;
+  if (status === 429) return HILFE_TEXTE.fehlerZuViele;
+  if (status === 503 || status === 504) return HILFE_TEXTE.fehlerZeitueberschreitung;
+  return HILFE_TEXTE.fehlerAllgemein;
+}
 
 /** @param {{ modus: string, modell?: boolean, frage: string, setFrage: (s: string) => void, zustand: "leer"|"laedt"|"fertig"|"fehler",
  *   ergebnis?: any, fehler?: string|null, onSenden: () => void }} p */
@@ -84,7 +103,7 @@ export function HilfeFrageAnsicht({ modus, modell = false, frage, setFrage, zust
               <Lab style={{ marginBottom: 4 }}>{HILFE_TEXTE.entwurf}</Lab>
               <div style={{ fontSize: 14, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{m.text}</div>
             </div>)}
-          {m && m.status === "nicht_verfuegbar" && <div style={{ fontSize: 13, color: C.dim, marginBottom: 8 }}>{HILFE_TEXTE.modellNichtVerfuegbar}</div>}
+          {m && m.status === "nicht_verfuegbar" && !ergebnis.keinTreffer && <div style={{ fontSize: 13, color: C.dim, marginBottom: 8 }}>{HILFE_TEXTE.modellNichtVerfuegbar}</div>}
           {ergebnis.keinTreffer
             ? (<div>
                 <div style={{ fontSize: 14.5, fontWeight: 600 }}>{ergebnis.hinweis || HILFE_TEXTE.keinTreffer}</div>
@@ -126,11 +145,11 @@ export function HilfeFrage({ status = hilfeStatus, fragen = hilfeFrage, gehZu = 
     try {
       const r = await fragen(t);
       if (!aktiv.current) return;
-      if (r.status === 200 && r.daten && r.daten.ok) { setErgebnis(r.daten); setZustand("fertig"); return; }
+      if (r && r.status === 200 && r.daten && r.daten.ok) { setErgebnis(r.daten); setZustand("fertig"); return; }
       setZustand("leer");
-      setFehler(r.status === 429 ? HILFE_TEXTE.fehlerZuViele : (r.daten && typeof r.daten.text === "string" && r.status === 400 ? r.daten.text : HILFE_TEXTE.fehlerAllgemein));
-    } catch {
-      if (aktiv.current) { setZustand("leer"); setFehler(HILFE_TEXTE.fehlerAllgemein); }
+      setFehler(hilfeFehlerText(r));
+    } catch (err) {
+      if (aktiv.current) { setZustand("leer"); setFehler(hilfeFehlerText(null, err)); }
     }
   };
   return <HilfeFrageAnsicht modus={modus} modell={modell} gehZu={gehZu} sitz={sitz} frage={frage} setFrage={setFrage} zustand={zustand} ergebnis={ergebnis} fehler={fehler} onSenden={senden} />;
