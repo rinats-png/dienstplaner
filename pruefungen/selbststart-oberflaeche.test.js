@@ -246,7 +246,7 @@ describe("Selbststart-Maske (src/main.jsx)", () => {
 
   it("Registrieren: ohne Zustimmung geht nichts hinaus, der Hinweis steht am Feld; der Text gleicht dem des Servers", async () => {
     const q = quelle("../src/konto.jsx");
-    expect(q).toMatch(/if \(!angenommen\) \{ setEinwFehler\(EINWILLIGUNG_FEHLT\); return; \}\s*setLaeuft\(true\)/);
+    expect(q).toMatch(/if \(!angenommen\) \{ setFehler\(null\); setEinwFehler\(EINWILLIGUNG_FEHLT\); return; \}\s*setLaeuft\(true\)/);
     expect(q).toMatch(/fehler=\{einwFehler\}/);
     const h = html(React.createElement(EinwilligungFeld, { id: "t", angenommen: false, onAendern() {}, onLesen() {}, fehler: EINWILLIGUNG_FEHLT }));
     expect(h).toContain('role="alert"');

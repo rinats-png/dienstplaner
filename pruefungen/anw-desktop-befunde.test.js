@@ -48,7 +48,8 @@ describe("Personalliste (ANW-T03-2, T04-4, T03-7)", () => {
   it("Zähler: Angezeigte nie größer als die Gesamtzahl", () => {
     const q = quelle("../src/ansichten/personal.jsx");
     expect(q).toContain("const gelistetePersonen = useMemo(() => m.personen.filter(gelistet)");
-    expect(q).toContain("{zeilen.length} von {gelistetePersonen.length} angezeigt");
+    expect(q).toContain("`${zeilen.length} von ${gelistetePersonen.length} angezeigt`");
+    expect(q).toContain("`${zeilen.length} von ${gefiltert.length} Treffern (${gelistetePersonen.length} im Bestand) angezeigt`");
     const leitungHtml = text(h(Personal, { sitz: { mandant: m, person: { ...m.personen[0], rolle: "leitung" }, rolle: "kunde", db: { mandanten: [m] } },
       ym: "2026-12", akt: {}, oeffnePerson() {} }));
     expect(leitungHtml).toContain("3 von 3 angezeigt");
