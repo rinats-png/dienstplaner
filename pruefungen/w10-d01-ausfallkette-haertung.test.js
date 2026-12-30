@@ -94,6 +94,8 @@ async function neuerRaum(mandant) {
 }
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(JETZT);
   envAlt = {
     CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
     CENTRIC_DATEN: process.env.CENTRIC_DATEN,
@@ -131,6 +133,7 @@ afterAll(async () => {
     else process.env[k] = v;
   }
   await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  vi.useRealTimers();
 });
 
 describe("W10-03B D-01 Ausfallkette Härtung", () => {
