@@ -251,6 +251,14 @@ describe("W13 Fix 2 (P2): Offene Schichten trennt eigene und fremde Einheit", ()
     // SV (e1) darf für denselben Tag/Dienst ausschreiben, obwohl e2 bereits offen ist
     const kSv = erstelleKontext("subplaner", "s1");
     aktionenAusschreibung(kSv).schreibeAus(tag, "F", "Eigene Lücke");
+    const offenAmTag = kSv.getStand().ausschreibungen.filter((a) => a.datum === tag && a.dienstId === "F" && a.status === "offen");
+    expect(offenAmTag).toHaveLength(2);
+    expect(offenAmTag.find((a) => a.hinweis === "Eigene Lücke")?.einheitId).toBe("e1");
+
+    // Zweiter Aufruf auf kSv gegen die soeben neu angelegte Ausschreibung wird blockiert
+    meldungen.length = 0;
+    aktionenAusschreibung(kSv).schreibeAus(tag, "F", "Zweimal");
+    expect(meldungen.some((t) => t.includes("bereits ausgeschrieben"))).toBe(true);
     expect(kSv.getStand().ausschreibungen.filter((a) => a.datum === tag && a.dienstId === "F" && a.status === "offen")).toHaveLength(2);
 
     // Ein zweites Mal in e1 (selbe Einheit) wird blockiert

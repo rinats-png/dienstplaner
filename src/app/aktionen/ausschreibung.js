@@ -24,7 +24,9 @@ export function aktionenAusschreibung(k) {
           melde("Diese Schicht ist bereits ausgeschrieben."); return m;
         }
         const da = m.dienstarten.find((x) => x.id === dienstId);
-        const a = { id: uid("as"), datum, dienstId, hinweis: hinweis || "", status: "offen",
+        const a = { id: uid("as"), datum, dienstId,
+          ...(eigene !== null && eigene !== undefined ? { einheitId: eigene } : {}),
+          hinweis: hinweis || "", status: "offen",
           erstellt: new Date().toISOString(),
           durch: [sitz.person.vorname, sitz.person.nachname].filter(Boolean).join(" "),
           bewerbungen: [], vergebenAn: null };
@@ -32,7 +34,8 @@ export function aktionenAusschreibung(k) {
            eine Mitteilung über einen Dienst, den man nicht nehmen kann,
            ist Lärm. */
         /* Die Schichtverantwortung unterrichtet nur ihren Bereich (Commit C1);
-           die verantwortende Einheit setzt der Server. */
+           `einheitId` wird optimistisch für die sofortige Anzeige gesetzt, maßgeblich
+           überschreibt der Server sie mit der eigenen Einheit der Sitzung. */
         const mNeu = { ...m, ausschreibungen: [...(m.ausschreibungen || []), a] };
         const nachr = m.personen
           .filter((p) => bewerbbarOhneHinweis(mNeu, p.id, a) && anBereichErlaubt(sitz, p))
