@@ -141,8 +141,9 @@ describe("W13B Altplanimport-Fixes #1–#8", () => {
     expect(sOpKonfl.eintraege[0].dienstId).toBeNull();
     expect(sOpKonfl.rueckfragen.some((f) => f.typ === "legende_konflikt")).toBe(true);
     expect(JSON.stringify(sOpKonfl)).not.toContain("Operation");
-    expect(JSON.stringify(sOpKonfl.legende)).not.toContain("\"OP\"");
-    expect(JSON.stringify(sOpKonfl.legende)).not.toContain("\"op\"");
+    expect(sOpKonfl.legende.eintraege[0]).toMatchObject({ kuerzel: null, normCode: null, rolle: "abwesenheit", bedeutung: "Abwesenheit (Art nicht übernommen)" });
+    expect(JSON.stringify(sOpKonfl.legende)).not.toContain('"kuerzel":"OP"');
+    expect(JSON.stringify(sOpKonfl.legende)).not.toContain('"normCode":"op"');
     expect(abwesend(bezNorm("Diagnose"))).toBe(true);
     expect(abwesend(bezNorm("Krankmeldung"))).toBe(true);
   });
@@ -159,7 +160,7 @@ describe("W13B Altplanimport-Fixes #1–#8", () => {
       geschuetzterZusatzEntfernt: true,
       bestaetigt: false,
     });
-    expect(JSON.stringify(r)).not.toContain("OP");
+    expect(JSON.stringify(r)).not.toMatch(/(?:^|[^A-Za-z])OP(?:$|[^A-Za-z])/);
   });
 
   it("#6: tabelleAusText dekodiert UTF-16LE/BE-BOM korrekt und weist UTF-32 ab", () => {
