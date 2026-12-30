@@ -4,7 +4,7 @@
    Nur lesend: POST /api/leitstand-hinweise, auf Anforderung. Sichtbar nur, wenn der Server `leitstandHinweise` meldet.
    Das Wochenbriefing (F4) ist der Leitung vorbehalten. Die Sätze kommen vom Server; was er nicht bewertet, wird genannt. `start`: ein schon geladener Stand (Prüfung).
    ========================================================================== */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { heute, fKurz } from "../lib/datum.js";
@@ -78,6 +78,14 @@ function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
   const [zustand, setZustand] = useState(initialZustand);
   const [aktivFunktion, setAktivFunktion] = useState(startFunktion || funktionen[0] || "F12");
   const [laeuft, setLaeuft] = useState(false);
+  const aktivRef = useRef(true);
+  const seqRef = useRef(0);
+  const funktionenRef = useRef(funktionen);
+  funktionenRef.current = funktionen;
+  useEffect(() => {
+    aktivRef.current = true;
+    return () => { aktivRef.current = false; seqRef.current += 1; };
+  }, []);
   const effektivFunktion = funktionen.includes(aktivFunktion) && Object.hasOwn(NACHTLAUF_META, aktivFunktion)
     ? aktivFunktion
     : (funktionen[0] || "F12");
@@ -85,18 +93,23 @@ function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
 
   const laden = async (funktion) => {
     if (!funktionen.includes(funktion) || !Object.hasOwn(NACHTLAUF_META, funktion)) return;
+    const seq = ++seqRef.current;
     setAktivFunktion(funktion);
     setLaeuft(true);
     try {
       const daten = await api.leitstandNachtlauf({ funktion });
-      setZustand({ status: "geladen", ergebnis: daten && daten.ergebnis ? daten.ergebnis : null });
+      if (!aktivRef.current || seq !== seqRef.current || !funktionenRef.current.includes(funktion)) return;
+      const roh = daten && daten.ergebnis && typeof daten.ergebnis === "object" ? daten.ergebnis : null;
+      const passend = roh && (roh.funktion === undefined || roh.funktion === funktion) ? roh : null;
+      setZustand({ status: "geladen", ergebnis: passend });
     } catch (e) {
+      if (!aktivRef.current || seq !== seqRef.current) return;
       const nachricht = e && e.status === 503
         ? "Der Speicher für KI-Entwürfe ist derzeit nicht erreichbar."
         : "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar.";
       setZustand({ status: "fehler", fehler: nachricht });
     } finally {
-      setLaeuft(false);
+      if (aktivRef.current && seq === seqRef.current) setLaeuft(false);
     }
   };
 
@@ -127,11 +140,14 @@ function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
 }
 
 function Ergebnis({ e }) {
+  if (!e || typeof e !== "object" || !Object.hasOwn(HINWEIS_ARTEN, e.art)) {
+    return <p role="alert">Die Hinweise sind gerade nicht verfügbar.</p>;
+  }
   const punkte = (e.art === "fruehwarnungen" ? e.ereignisse : e.punkte) || [];
   const offen = Array.isArray(e.nichtBewertet) ? e.nichtBewertet : [];
   return (
     <div role="status" data-hinweise={e.art}>
-      <strong>{`${HINWEIS_ARTEN[e.art]}${e.von ? ` ${fKurz(e.von)} bis ${fKurz(e.bis)}` : ""}`}</strong>
+      <strong>{`${HINWEIS_ARTEN[e.art]}${e.von && e.bis ? ` ${fKurz(e.von)} bis ${fKurz(e.bis)}` : ""}`}</strong>
       {punkte.length ? <ul>{punkte.map((p) => <li key={p.id}>{p.satz}</li>)}</ul> : <p>Keine Hinweise.</p>}
       {e.abgeschnitten && <p>Es werden nur die ersten Hinweise gezeigt.</p>}
       {offen.length > 0 && <p>{`Nicht bewertet: ${offen.map((x) => NICHT_BEWERTET[x] || x).join(", ")}.`}</p>}
@@ -155,13 +171,34 @@ function Karte({ api, start, nachtlaufStart, leitung }) {
   const [ergebnis, setErgebnis] = useState(start);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const aktivRef = useRef(true);
+  const seqRef = useRef(0);
+  const leitungRef = useRef(leitung);
+  leitungRef.current = leitung;
+  useEffect(() => {
+    aktivRef.current = true;
+    return () => { aktivRef.current = false; seqRef.current += 1; };
+  }, []);
 
   const laden = async (art) => {
+    if (art === "briefing" && !leitungRef.current) return;
+    const seq = ++seqRef.current;
     setLaeuft(true); setFehler(null); setErgebnis(null);
-    try { setErgebnis(await api.leitstandHinweise(art === "abschluss" ? { art, ym } : { art })); }
-    catch (e) { setFehler(e && e.code === "aufwand" ? "Der Betrieb ist für diese Auswertung in einem Zug zu groß." : "Die Hinweise sind gerade nicht verfügbar."); }
-    finally { setLaeuft(false); }
+    try {
+      const daten = await api.leitstandHinweise(art === "abschluss" ? { art, ym } : { art });
+      if (!aktivRef.current || seq !== seqRef.current) return;
+      if (art === "briefing" && !leitungRef.current) return;
+      setErgebnis(daten && typeof daten === "object" ? daten : null);
+      if (!daten || typeof daten !== "object") setFehler("Die Hinweise sind gerade nicht verfügbar.");
+    }
+    catch (e) {
+      if (!aktivRef.current || seq !== seqRef.current) return;
+      setFehler(e && e.code === "aufwand" ? "Der Betrieb ist für diese Auswertung in einem Zug zu groß." : "Die Hinweise sind gerade nicht verfügbar.");
+    }
+    finally { if (aktivRef.current && seq === seqRef.current) setLaeuft(false); }
   };
+
+  const sichtbaresErgebnis = ergebnis && (leitung || ergebnis.art !== "briefing") ? ergebnis : null;
 
   const nachtlaufFunktionen = [
     ...(auswertungAn("leitstandNachtlauf") ? ["F12"] : []),
@@ -181,7 +218,7 @@ function Karte({ api, start, nachtlaufStart, leitung }) {
         <Btn disabled={laeuft || !ym} onClick={() => laden("abschluss")}>{HINWEIS_ARTEN.abschluss}</Btn>
       </div>
       {laeuft && <p role="status">Wird berechnet …</p>}
-      {ergebnis && <Ergebnis e={ergebnis} />}
+      {sichtbaresErgebnis && <Ergebnis e={sichtbaresErgebnis} />}
       {fehler && <p role="alert">{fehler}</p>}
       {nachtlaufFunktionen.length > 0 && <NachtlaufEntwurf api={api} start={nachtlaufStart} funktionen={nachtlaufFunktionen} />}
     </Card>);

@@ -136,8 +136,8 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   const z = zugangsdaten();
   const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
   const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
-  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
-    || !!(z && (z.intelligence === true || z.platzhalter === true));
+  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true || sitz.support === true))
+    || !!(z && (z.intelligence === true || z.platzhalter === true || z.support === true));
   const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
     || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
     || (sitz && sitz.person && sitz.person.rolle) || null;

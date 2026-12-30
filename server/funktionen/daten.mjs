@@ -3015,10 +3015,11 @@ async function behandeln(req, context, ctx) {
         ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),
         /* Auswertungskarten der Oberfläche: nur Kennzeichen (Leitung; Hinweise auch Planung); Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
-        ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
+        ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true && s.support !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
         /* 54-F12/F11/F4: Nur Kennzeichen für die Anzeige gespeicherter KI-Nachtlauf-Entwürfe; Rechte und Gates prüft GET /api/leitstand-hinweise selbst. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
-          && s.intelligence !== true && s.platzhalter !== true
+          && s.intelligence !== true && s.platzhalter !== true && s.support !== true
           && leitstandHinweiseAn() && process.env.CENTRIC_KI_MODUS === "an"
           && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
           ? {
