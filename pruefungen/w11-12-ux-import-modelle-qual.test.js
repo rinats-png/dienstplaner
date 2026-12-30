@@ -34,15 +34,16 @@ describe("W11-12 Import-UX", () => {
     expect(konfliktText({ art: "geschuetzt-abwesenheit" })).toBe("berührt eine aktive oder genehmigte Abwesenheit");
   });
 
-  it("ImportSchicht: fehlgeschlagene Analyse verwirft den frischen Vorgang und lässt vorgang null", async () => {
+  it("ImportSchicht: fehlgeschlagene Analyse verwirft den frischen Vorgang und lässt vorgang null (auch bei verwerfen-Fehler)", async () => {
     const verworfen = [];
     const s = {
       upload: async () => ({ ok: true, daten: { vorgang: "v-neu" } }),
       analyse: async () => ({ ok: false, status: 422, code: "ANALYSE_FEHLER", fehler: "Datei unlesbar." }),
-      verwerfen: async (arg) => { verworfen.push(arg); return { ok: true }; },
+      verwerfen: async (arg) => { verworfen.push(arg); throw new Error("Netz weg"); },
     };
     const a = erzeugeSchichtAblauf(s, { heute: () => "2026-12-01" });
     await a.hochladen({ name: "kaputt.xlsx" });
+    await Promise.resolve();
     expect(a.zustand()).toMatchObject({ schritt: "wahl", vorgang: null, fehler: "Datei unlesbar." });
     expect(verworfen).toEqual([{ vorgang: "v-neu" }]);
   });
@@ -64,15 +65,18 @@ describe("W11-12 Import-UX", () => {
     expect(a.zustand().fehler).toMatch(/abgelaufen/);
   });
 
-  it("ImportDateiAnsicht: „Andere Datei wählen“, Ladehinweis und Hinweis statt Anlegen-Haken ohne org.edit", async () => {
+  it("ImportDateiAnsicht: „Andere Datei wählen“, Ladehinweis und fail-closed Anlegen-Haken", async () => {
     const s = erzeugeAttrappe();
     const a = erzeugeAblauf(s);
     await a.hochladen({ name: "personal.csv" });
-    const htmlPlaner = renderToStaticMarkup(h(ImportDateiAnsicht, { z: { ...a.zustand(), laeuft: true }, a, onClose() {}, darfAnlegen: false }));
-    expect(htmlPlaner).toContain("Andere Datei wählen");
-    expect(htmlPlaner).toContain("Wird geprüft …");
-    expect(htmlPlaner).not.toContain('checked=""');
-    expect(htmlPlaner).toContain("legt nur die Leitung an");
+    const htmlDefault = renderToStaticMarkup(h(ImportDateiAnsicht, { z: { ...a.zustand(), laeuft: true }, a, onClose() {} }));
+    expect(htmlDefault).toContain("Andere Datei wählen");
+    expect(htmlDefault).toContain("Wird geprüft …");
+    expect(htmlDefault).not.toContain('type="checkbox" checked=""');
+    expect(htmlDefault).toContain("legt nur die Leitung an");
+    const htmlLeitung = renderToStaticMarkup(h(ImportDateiAnsicht, { z: a.zustand(), a, onClose() {}, darfAnlegen: true }));
+    expect(htmlLeitung).toContain("Fehlende Einheiten, Standorte und Qualifikationen mit anlegen (nur Leitung)");
+    expect(htmlLeitung).not.toContain("legt nur die Leitung an");
   });
 
   it("ImportSchichtAnsicht: Zeitraum zeigt „Andere Datei wählen“, sperrt bei fehlenden Pflichtspalten, kürzt >20 Zeilen ehrlich und nutzt deutsches Datum", () => {
@@ -114,6 +118,7 @@ describe("W11-12 Import-UX", () => {
 describe("W11-12 Schichtmodelle-UX", () => {
   it("folgeLesen akzeptiert eindeutige Kürzel zusätzlich zu IDs, löst mehrdeutige Kürzel nicht still auf", () => {
     const dienstarten = [
+      null,
       { id: "F9", kurz: "F" },
       { id: "da-123", kurz: "TD" },
       { id: "da-a", kurz: "DOP" },

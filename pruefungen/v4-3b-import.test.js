@@ -155,7 +155,7 @@ const W11_12_IMPORT_DATEI_UX = { datei: "src/ansichten/import-datei.jsx", zeilen
 ersetzt: [
   ['onChange={(e) => { const d = e.target.files && e.target.files[0]; e.target.value = ""; if (d) a.hochladen(d); }}',
     'onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }}'],
-  ["function Pruefen({ z, a, darfAnlegen = true }) {", "function Pruefen({ z, a }) {"],
+  ["function Pruefen({ z, a, darfAnlegen = false }) {", "function Pruefen({ z, a }) {"],
   [[
     "        {darfAnlegen ? (",
     '          <label style={{ display: "flex", alignItems: "center", gap: 11, cursor: "pointer" }}>',
@@ -169,11 +169,11 @@ ersetzt: [
       '          <input type="checkbox" checked={z.einheitenAnlegen} disabled={z.laeuft} onChange={(e) => a.einheitenAnlegen(e.target.checked)} />',
       '          <span style={{ fontSize: 13.5 }}>Fehlende Einheiten, Standorte und Qualifikationen mit anlegen (nur Leitung)</span>',
       "        </label>"].join("\n")],
-  ["export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme, darfAnlegen = true }) {",
+  ["export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme, darfAnlegen = false }) {",
     "export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme }) {"],
   ["    {z.schritt === \"pruefen\" && <Pruefen z={z} a={a} darfAnlegen={darfAnlegen} />}",
     "    {z.schritt === \"pruefen\" && <Pruefen z={z} a={a} />}"],
-  ["export function ImportDatei({ schnittstelle, onClose, nachUebernahme, darfAnlegen = true }) {",
+  ["export function ImportDatei({ schnittstelle, onClose, nachUebernahme, darfAnlegen = false }) {",
     "export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {"],
   ["      <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} darfAnlegen={darfAnlegen} />",
     "      <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />"]] };

@@ -97,7 +97,7 @@ export function erzeugeSchichtAblauf(s, { heute = heuteBerlin } = {}) {
       if (!up.ok) { setze({ fehler: fehlerText(up) }); return; }
       const an = await s.analyse({ vorgang: up.daten.vorgang });
       if (!an.ok) {
-        if (an.code !== "NICHT_GEFUNDEN" && typeof s.verwerfen === "function") void s.verwerfen({ vorgang: up.daten.vorgang });
+        if (an.code !== "NICHT_GEFUNDEN" && typeof s.verwerfen === "function") Promise.resolve(s.verwerfen({ vorgang: up.daten.vorgang })).catch(() => {});
         setze({ fehler: fehlerText(an), vorgang: null });
         return;
       }

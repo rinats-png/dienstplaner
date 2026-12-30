@@ -125,7 +125,7 @@ function Datensatz({ d, z, a }) {
     </tr>);
 }
 
-function Pruefen({ z, a, darfAnlegen = true }) {
+function Pruefen({ z, a, darfAnlegen = false }) {
   const offen = unbestaetigteAktualisierungen(z.entscheidungen, z.bestaetigungen);
   const klaeren = Object.values(z.entscheidungen).filter((x) => x === "klaeren").length;
   const mehrEinheiten = z.datensaetze.some((d) => (d.konflikte || []).some((k) => k.art === "einheit-unbekannt" || k.art === "standort-unbekannt" || k.art === "qualifikation-unbekannt"));
@@ -233,7 +233,7 @@ function Fertig({ z, nachUebernahme, onClose }) {
 }
 
 /** Reine Anzeige zu einem Zustand des Ablaufs (auch ohne React-Zustand renderbar). */
-export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme, darfAnlegen = true }) {
+export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme, darfAnlegen = false }) {
   return (<>
     {z.schritt === "wahl" && <Wahl z={z} a={a} />}
     {z.schritt === "pruefen" && <Pruefen z={z} a={a} darfAnlegen={darfAnlegen} />}
@@ -253,7 +253,7 @@ export function ImportFuss({ z, onSchliessen }) {
 }
 
 /** Blatt mit Ablauf. `schnittstelle` kommt aus erzeugeImportSchnittstelle() (im Test: Testdouble). */
-export function ImportDatei({ schnittstelle, onClose, nachUebernahme, darfAnlegen = true }) {
+export function ImportDatei({ schnittstelle, onClose, nachUebernahme, darfAnlegen = false }) {
   const a = useMemo(() => erzeugeAblauf(schnittstelle), [schnittstelle]);
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);

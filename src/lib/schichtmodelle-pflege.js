@@ -50,7 +50,7 @@ export const FREI = "-";
 export function folgeLesen(text, dienstarten) {
   const teile = String(text || "").split(/[\s,;]+/).filter(Boolean).map((t) => (t.toLowerCase() === "frei" ? FREI : t));
   if (!Array.isArray(dienstarten) || !dienstarten.length) return teile;
-  const ids = new Set(dienstarten.map((d) => String(d.id)));
+  const ids = new Set(dienstarten.filter(Boolean).map((d) => String(d.id)));
   const nachKurz = new Map();
   for (const d of dienstarten) {
     if (!d || typeof d.kurz !== "string" || !d.kurz.trim()) continue;
