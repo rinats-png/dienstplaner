@@ -342,7 +342,10 @@ describe("W7 Grenzen", () => {
       expect((await anfrage(behandeln, `${pfad}/status`, { methode: "POST", token: T.lt, rumpf: {} })).http, mod).toBe(405);
       expect((await haupt(T.lt, undefined, { herkunft: "http://boese.example" })).http, mod).toBe(403);
       expect((await anfrage(behandeln, `${pfad}/anderes`, { token: T.lt })).http, mod).toBe(404);
-      expect((await haupt(T.lt, "[".repeat(5000) + "]".repeat(5000))).http, mod).toBe(400);
+      const tiefAntwort = await haupt(T.lt, "[".repeat(70) + "]".repeat(70));
+      expect(tiefAntwort.http, mod).toBe(400);
+      expect(tiefAntwort.fehler, mod).toMatch(/zu tief verschachtelt/);
+      expect((await haupt(T.lt, "[".repeat(5000) + "]".repeat(5000))).http, mod).toBe(413);
     }
   });
   it("Rumpfform: Nicht-Objekt, Liste, kaputtes JSON, falsche Typen, zu lange Frage: 400, ohne den Inhalt zu nennen", async () => {
