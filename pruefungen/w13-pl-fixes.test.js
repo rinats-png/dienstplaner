@@ -255,7 +255,7 @@ describe("W13B P2 — UI-Überlauf, Grammatik, Doppelpunkt & Self-Loop", () => {
     const list = pruefen(m, "2026-12-28", "2026-12-28");
     const jarb = list.filter((b) => String(b.text || "").includes("Eingeteilt ist"));
     expect(jarb.length).toBeGreaterThan(0);
-    for (const b of jarb) expect(b.text).not.toContain("..");
+    for (const b of jarb) expect(b.text).not.toContain(".."); // kollision-ok: prüft explizit auf fehlenden Doppel-Punkt ("..") im Hinweistext
   });
 
   it("SelbstplanRunde Pill erlaubt Umbruch gegen Überlauf", () => {
