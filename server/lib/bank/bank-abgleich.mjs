@@ -1334,6 +1334,44 @@ export async function manuellZuordnen(o) {
     });
   }
 
+  let gebuehrenKlaerungId = null;
+  if (kl.cdtDbtInd === "DBIT" && aufgeloest.length > 1 && kl.grund !== "gebuehren_zuordnung_unklar") {
+    const klGebInfo = gebuehrenNormalisieren(kl, klWaehrung);
+    if (hatEigeneGebuehren(klGebInfo)) {
+      const gebKl = klaerungAnlegen(zustand, {
+        grund: "gebuehren_zuordnung_unklar",
+        mandantId: kl.mandantId || null,
+        quelleTyp: kl.quelleTyp || null,
+        msgId: kl.msgId || null,
+        referenz: kl.referenz || kl.id,
+        ...(kl.batchKey ? { batchKey: kl.batchKey } : {}),
+        ursprungsKlaerungId: kl.id,
+        betragCent: klGebInfo.gebuehrenCent,
+        gesamtBuchungBetragCent: kl.betragCent,
+        waehrung: klGebInfo.gebuehrenWaehrung || klWaehrung,
+        cdtDbtInd: kl.cdtDbtInd,
+        gebuehrCent: klGebInfo.gebuehrCent,
+        gebuehrenCent: klGebInfo.gebuehrenCent,
+        gebuehrenWaehrung: klGebInfo.gebuehrenWaehrung,
+        gebuehrenDetails: klGebInfo.gebuehrenDetails,
+        buchungsDatum: kl.buchungsDatum || null,
+        ustrd: kl.ustrd || null,
+        hinweis: "Gebühr aus aufgeteilter Rücklastschrift konnte nicht eindeutig auf mehrere Rechnungen verteilt werden.",
+      }, zeit);
+      gebuehrenKlaerungId = gebKl.id;
+      auditAnhaengen(zustand, {
+        zeit,
+        aktion: "gebuehren_zur_klaerung",
+        urheber,
+        grund,
+        klaerungId: gebKl.id,
+        ursprungsKlaerungId: kl.id,
+        mandantId: kl.mandantId || null,
+        betragCent: klGebInfo.gebuehrenCent,
+      });
+    }
+  }
+
   kl.status = "geloest";
   kl.geloestAm = zeit;
   kl.geloestVon = urheber;
@@ -1355,6 +1393,7 @@ export async function manuellZuordnen(o) {
   return {
     ok: true,
     klaerungId: kl.id,
+    ...(gebuehrenKlaerungId ? { gebuehrenKlaerungId } : {}),
     zuordnungen: aufgeloest.map((a) => ({
       rechnungId: a.rechnung.id,
       betragCent: a.betragCent,

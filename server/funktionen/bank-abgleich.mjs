@@ -121,6 +121,7 @@ const ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const MONAT_RE = /^(\d{4})-(\d{2})$/;
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const STEUERZEICHEN_GLOBAL_RE = new RegExp(`${STEUERZEICHEN_RE.source}+`, "g");
 const XML_VERBOTEN_RE = /<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b/i;
 const XML_START_RE = /^[\uFEFF\s]*<(?:[?]xml\b|[A-Za-z_][A-Za-z0-9_.:-]*[\s>/])/;
 const DATEINAME_ERLAUBT_RE = /[^A-Za-z0-9._-]/g;
@@ -214,7 +215,7 @@ function rechnungsNummerSicher(wert, rueckfall = "") {
 function referenzKurzSauber(primaer, sekundaer = "", max = 140) {
   const rein = (wert) => {
     if (typeof wert !== "string") return "";
-    const ohneSteuer = wert.replace(STEUERZEICHEN_RE, " ");
+    const ohneSteuer = wert.replace(STEUERZEICHEN_GLOBAL_RE, " ");
     const maskiert = ibanTextMaskieren(ohneSteuer).trim();
     if (!maskiert) return "";
     const ber = auditDetailsBereinigen(maskiert);
@@ -228,7 +229,7 @@ function referenzKurzSauber(primaer, sekundaer = "", max = 140) {
   if (kombiniert.length <= max) return kombiniert;
   let gekuerzt = kombiniert.slice(0, max);
   gekuerzt = gekuerzt.replace(/\s*\[(?:IBAN|IBA|IB|I)?$/i, "");
-  const letzterIbanRest = /(?:^|[\s,;:])[A-Z]{2}\d{2}[0-9A-Z \t-]{6,}$/i.exec(gekuerzt);
+  const letzterIbanRest = /(?:^|[\s,;:])[A-Z]{2}\d{2}(?:(?:[ \t-][A-Z0-9]{4}){2,}(?:[ \t-][A-Z0-9]{1,4})?|[A-Z0-9]{10,})$/i.exec(gekuerzt);
   if (letzterIbanRest && letzterIbanRest.index >= 0) {
     gekuerzt = gekuerzt.slice(0, letzterIbanRest.index);
   }
@@ -1053,7 +1054,7 @@ function uebersichtAuswerten(rechnungen, bankDepot, heuteTag, abrZustand = null)
     if (!text || !nummer) return false;
     const esc = nummer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const muster = /^\d{1,3}$/.test(nummer)
-      ? new RegExp(`(?<![A-Za-z0-9-])${esc}(?![A-Za-z0-9-])`, "i")
+      ? new RegExp(`(?<![A-Za-z0-9/-])(?<!\\d\\.)${esc}(?![A-Za-z0-9/-])(?!\\.\\d)`, "i")
       : new RegExp(`(?<![A-Za-z0-9])${esc}(?![A-Za-z0-9])`, "i");
     return muster.test(text);
   };
