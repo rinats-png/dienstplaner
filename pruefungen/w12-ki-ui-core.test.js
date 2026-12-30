@@ -207,6 +207,12 @@ describe("kiClient", () => {
       fetchFn: async () => ({ status: 302, json: async () => validFertig }),
     }).anfragen({ funktion: "F2", eingabe: {} })).toEqual({ zustand: "fehler", fehlercode: null });
 
+    for (const status of [NaN, undefined, "200"]) {
+      expect(await kiClient({
+        fetchFn: async () => ({ status, json: async () => validFertig }),
+      }).anfragen({ funktion: "F2", eingabe: {} }), String(status)).toEqual({ zustand: "fehler", fehlercode: null });
+    }
+
     for (const status of [404, 403, 429, 503]) {
       expect(await kiClient({
         fetchFn: async () => ({ status, json: async () => ({ code: "Anna Weberknecht" }) }),
@@ -316,17 +322,20 @@ describe("KiSteuerung", () => {
 describe("KiGrundlagen", () => {
   it("sperrt Doppelklicks im selben Render-Tick synchron und behandelt ungültiges Aktionsergebnis fail-closed", async () => {
     let resolve;
-    const akt = { setzeKiGrundsteuerung: vi.fn(() => new Promise((r) => { resolve = r; })) };
     const sitz = { rolle: "kunde", zugangRolle: "leitung", person: { rolle: "leitung" }, mandant: { id: "m1", einstellungen: {}, personen: [] } };
-    const baum = renderHook(() => KiGrundlagen({ sitz, akt }));
-    runEffects();
-    const p1 = baum.props.onFrage("ja");
-    const p2 = baum.props.onFrage("ja");
-    expect(akt.setzeKiGrundsteuerung).toHaveBeenCalledTimes(1);
-    resolve(undefined);
-    await Promise.all([p1, p2]);
-    expect(hooks.states[0]).toEqual({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." });
-    expect(hooks.states[1]).toBe(false);
+    for (const schlecht of [undefined, {}, [], { ok: false }, { ok: true, text: 123 }]) {
+      hooks.resetAll();
+      const akt = { setzeKiGrundsteuerung: vi.fn(() => new Promise((r) => { resolve = r; })) };
+      const baum = renderHook(() => KiGrundlagen({ sitz, akt }));
+      runEffects();
+      const p1 = baum.props.onFrage("ja");
+      const p2 = baum.props.onFrage("ja");
+      expect(akt.setzeKiGrundsteuerung).toHaveBeenCalledTimes(1);
+      resolve(schlecht);
+      await Promise.all([p1, p2]);
+      expect(hooks.states[0], JSON.stringify(schlecht)).toEqual({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." });
+      expect(hooks.states[1]).toBe(false);
+    }
     expect(KI_GRUNDLAGEN_TEXTE.ja).toBe("Ja");
   });
 });
@@ -348,5 +357,17 @@ describe("KiGeminiStatusKarte", () => {
     expect(html).not.toContain("NaN");
     expect(html).toContain("basis (individuell)");
     expect(html).toContain("F1 · F1 Erklärer");
+
+    const htmlArr = renderToStaticMarkup(h(KiGeminiStatusKarte, {
+      uebersicht: {
+        status: { bereit: false, protokoll: "vertex_gemini", euDatenresidenz: true, region: "europe-west3", fehlend: [], modelle: [] },
+        auslastung: [],
+        tarifDeckel: [],
+        budgetSchutz: [],
+        funktionen19: [],
+      },
+    }));
+    expect(htmlArr).not.toContain('data-testid="ki-gemini-budgetschutz"');
+    expect(htmlArr).not.toContain("Tarifdeckel");
   });
 });

@@ -103,6 +103,7 @@ export function kiClient({ fetchFn, kopf = () => ({}), schlafen = (ms) => new Pr
         let ergebnis = await mitFrist(KI_PFADE.anfrage, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(anfrage) });
         if (ergebnis.abgelaufen || ergebnis.fehler || !ergebnis.res || typeof ergebnis.res !== "object") return { zustand: "fehler", fehlercode: null };
         let { res, body } = ergebnis;
+        if (!Number.isFinite(res.status)) return { zustand: "fehler", fehlercode: null };
         if (res.status >= 400) return { zustand: "fehler", fehlercode: fehlercodeAus(body) };
         if (res.status < 200 || res.status >= 300) return { zustand: "fehler", fehlercode: null };
         let ersteId = null;
@@ -120,6 +121,7 @@ export function kiClient({ fetchFn, kopf = () => ({}), schlafen = (ms) => new Pr
           ergebnis = await mitFrist(KI_PFADE.auftrag(id), { method: "GET" });
           if (ergebnis.abgelaufen || ergebnis.fehler || !ergebnis.res || typeof ergebnis.res !== "object") return { zustand: "fehler", fehlercode: null };
           ({ res, body } = ergebnis);
+          if (!Number.isFinite(res.status)) return { zustand: "fehler", fehlercode: null };
           if (res.status >= 400) return { zustand: "fehler", fehlercode: fehlercodeAus(body) };
           if (res.status < 200 || res.status >= 300) return { zustand: "fehler", fehlercode: null };
         }

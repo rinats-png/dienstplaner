@@ -341,7 +341,8 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
     try {
       const ergebnis = await akt.setzeKiGrundsteuerung(senden);
       if (aktivRef.current && seq === seqRef.current && mandantRef.current === reqMandant) {
-        setStatus(ergebnis && typeof ergebnis === "object"
+        setStatus(ergebnis && typeof ergebnis === "object" && !Array.isArray(ergebnis)
+          && typeof ergebnis.ok === "boolean" && typeof ergebnis.text === "string"
           ? ergebnis
           : { ok: false, text: "Die Änderung konnte nicht gespeichert werden." });
       }

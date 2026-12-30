@@ -24,15 +24,15 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
   const st = uebersicht.status;
   const fehlend = Array.isArray(st.fehlend) ? st.fehlend : [];
   const funktionen = Array.isArray(uebersicht.funktionen19) ? uebersicht.funktionen19.filter((f) => f && typeof f === "object") : [];
-  const deckel = uebersicht.tarifDeckel && typeof uebersicht.tarifDeckel === "object"
-    ? Object.entries(uebersicht.tarifDeckel).filter(([, t]) => t && typeof t === "object")
+  const deckel = uebersicht.tarifDeckel && typeof uebersicht.tarifDeckel === "object" && !Array.isArray(uebersicht.tarifDeckel)
+    ? Object.entries(uebersicht.tarifDeckel).filter(([, t]) => t && typeof t === "object" && !Array.isArray(t))
     : [];
-  const auslastung = uebersicht.auslastung && typeof uebersicht.auslastung === "object" ? uebersicht.auslastung : {};
-  const modelle = st.modelle && typeof st.modelle === "object" ? st.modelle : {};
-  const budgetSchutz = uebersicht.budgetSchutz && typeof uebersicht.budgetSchutz === "object"
+  const auslastung = uebersicht.auslastung && typeof uebersicht.auslastung === "object" && !Array.isArray(uebersicht.auslastung) ? uebersicht.auslastung : {};
+  const modelle = st.modelle && typeof st.modelle === "object" && !Array.isArray(st.modelle) ? st.modelle : {};
+  const budgetSchutz = uebersicht.budgetSchutz && typeof uebersicht.budgetSchutz === "object" && !Array.isArray(uebersicht.budgetSchutz)
     ? uebersicht.budgetSchutz
     : null;
-  const eff = budgetSchutz && budgetSchutz.effektiv && typeof budgetSchutz.effektiv === "object"
+  const eff = budgetSchutz && budgetSchutz.effektiv && typeof budgetSchutz.effektiv === "object" && !Array.isArray(budgetSchutz.effektiv)
     ? budgetSchutz.effektiv
     : budgetSchutz;
   const budgetMonat = eff
