@@ -23,29 +23,57 @@ export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmel
     }
     : ladefehler;
   const automatischGeladen = useRef(false);
+  const sperreTimerRef = useRef(null);
+  const aktivRef = useRef(false);
   const neuLadenRef = useRef(onNeuLaden);
   neuLadenRef.current = onNeuLaden;
   const autoReloadAktiv = istNetzFehler && !!f.neuladen && typeof onNeuLaden === "function";
   useEffect(() => {
     if (!autoReloadAktiv || typeof window === "undefined") return undefined;
-    const beiOffline = () => { automatischGeladen.current = false; };
-    const beiOnline = () => {
-      if (automatischGeladen.current) return;
+    aktivRef.current = true;
+    const timerLoeschen = () => {
+      if (sperreTimerRef.current !== null) {
+        clearTimeout(sperreTimerRef.current);
+        sperreTimerRef.current = null;
+      }
+    };
+    const reloadAusfuehren = () => {
+      timerLoeschen();
+      if (!aktivRef.current || automatischGeladen.current) return;
       const jetzt = Date.now();
       let zuletzt = letzterAutoReloadMs;
       try {
         const gespeichert = Number(window.sessionStorage.getItem(AUTO_RELOAD_SCHLUESSEL) || 0);
         if (gespeichert > zuletzt) zuletzt = gespeichert;
       } catch { /* sessionStorage optional */ }
-      if (zuletzt > 0 && jetzt >= zuletzt && jetzt - zuletzt < AUTO_RELOAD_SPERRE_MS) return;
+      if (zuletzt > 0 && jetzt >= zuletzt && jetzt - zuletzt < AUTO_RELOAD_SPERRE_MS) {
+        const restMs = AUTO_RELOAD_SPERRE_MS - (jetzt - zuletzt);
+        sperreTimerRef.current = setTimeout(() => {
+          sperreTimerRef.current = null;
+          if (!aktivRef.current || automatischGeladen.current) return;
+          if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+          reloadAusfuehren();
+        }, restMs);
+        return;
+      }
       letzterAutoReloadMs = jetzt;
       try { window.sessionStorage.setItem(AUTO_RELOAD_SCHLUESSEL, String(jetzt)); } catch { /* sessionStorage optional */ }
       automatischGeladen.current = true;
       if (typeof neuLadenRef.current === "function") neuLadenRef.current();
     };
+    const beiOffline = () => {
+      timerLoeschen();
+      automatischGeladen.current = false;
+    };
+    const beiOnline = () => {
+      if (automatischGeladen.current) return;
+      reloadAusfuehren();
+    };
     window.addEventListener("online", beiOnline);
     window.addEventListener("offline", beiOffline);
     return () => {
+      aktivRef.current = false;
+      timerLoeschen();
       window.removeEventListener("online", beiOnline);
       window.removeEventListener("offline", beiOffline);
     };

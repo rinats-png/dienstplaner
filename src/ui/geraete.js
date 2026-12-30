@@ -161,9 +161,9 @@ export function geraeteStil() {
   table.einsatz-stapel thead{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);}
   table.einsatz-stapel tr{display:flex; flex-wrap:wrap; padding:6px 4px 10px; border-bottom:1px solid ${C.line};}
   table.einsatz-stapel td{display:block; border-bottom:0 !important; border-left:0 !important;}
-  table.einsatz-stapel td.einsatz-name{position:static !important; flex:0 0 100%; padding:8px 10px 6px !important;}
+  table.einsatz-stapel td.einsatz-name{position:static !important; flex:0 0 100%; min-height:44px; box-sizing:border-box; padding:8px 10px 6px !important;}
   table.einsatz-stapel td.einsatz-tag:nth-child(2){margin-left:calc(14.2857% * var(--einsatz-versatz, 0));}
-  table.einsatz-stapel td.einsatz-tag{flex:0 0 14.2857%; box-sizing:border-box; min-height:52px; padding:2px 0 !important; text-align:center;}
+  table.einsatz-stapel td.einsatz-tag{flex:0 0 14.2857%; box-sizing:border-box; min-width:44px; min-height:52px; padding:2px 0 !important; text-align:center;}
   table.einsatz-stapel td.einsatz-tag::before{content:attr(data-tag); display:block; white-space:pre-line; font-size:11px; line-height:1.15; color:${C.dim}; margin-bottom:3px;}
   table.einsatz-stapel td.einsatz-summe{flex:0 0 100%; padding:8px 10px 0 !important; white-space:normal !important;}
 }
