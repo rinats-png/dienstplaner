@@ -534,6 +534,7 @@ const ausschreibungOffen = (a) => (a && a.status !== undefined && a.status !== n
 
 /** Zulässige Felder einer Bewerbung auf eine offene Schicht (wie SV-Pfad; Beschäftigte optional mit begrenzten Hinweisen). */
 function bewerbungBereinigen(b, mitHinweise = false) {
+  /** @type {{ personId: any, zeit?: string, text: string, hinweise?: string[] }} */
   const sauber = {
     personId: b.personId,
     ...(typeof b.zeit === "string" && b.zeit.length <= 40 ? { zeit: b.zeit } : {}),
