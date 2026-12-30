@@ -398,8 +398,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                     `Aufmerksamkeit · ${fLang(d)}${t ? ` · ${t.text}` : " · unauffällig"}`, d === tage[0])}
                   style={{ padding: "10px 0 4px", cursor: "pointer", verticalAlign: "bottom" }}>
                   <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-end", height: 18 }}>
-                    <span className="c15-aufm-balken" data-stufe={t ? String(t.stufe) : "0"}
-                      style={{ width: "58%", borderRadius: 2,
+                    <span className="c15-aufm-balken" data-stufe={t ? String(t.stufe) : "0"} style={{ width: "58%", borderRadius: 2,
                       height: t ? (t.stufe === 2 ? 16 : 9) : 3,
                       background: t ? (t.stufe === 2 ? C.danger : C.warn) : C.line,
                       opacity: t ? 1 : .55 }} /></div></th>); })}

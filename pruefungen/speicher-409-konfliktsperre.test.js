@@ -112,9 +112,9 @@ const opt = (r, mehr = {}) => ({ durch: "Pruefung", onKonflikt: (d) => r.konflik
 const aendere = (r, fn) => { r.db = { ...r.db, mandanten: r.db.mandanten.map((m) => (m.id === "m1" ? fn(m) : m)) }; return r.db; };
 const ruhezeit = (r, h) => aendere(r, (m) => ({ ...m, einstellungen: { ...m.einstellungen, ruhezeit: h } }));
 /** Die fremde Änderung X der Planung (eigener Reiter, Stammdaten). */
-async function fremdX(name = "Haus Planung") {
+async function fremdX(einheitName = "WB Planung") {
   const pl = await reiter("PL");
-  aendere(pl, (m) => ({ ...m, name }));
+  aendere(pl, (m) => ({ ...m, einheiten: m.einheiten.map((e, i) => (i === 0 ? { ...e, name: einheitName } : e)) }));
   await pl.SP.schreib(pl.db, { ...opt(pl), sofort: true });
   expect(pl.gespeichert, "X gespeichert").toHaveLength(1);
   return pl;
@@ -147,14 +147,14 @@ describe("S Server: Abgleich nur bei veraltetem ETag", { timeout: 120000 }, () =
     await lt.SP.schreib(lt.db, { ...opt(lt), sofort: true });
     expect(lt.konflikt).toEqual([]);
     let s = await gespeichert();
-    expect([s.name, s.abweichungen["a1|2026-03-02"]]).toEqual(["Haus Planung", "F"]);
+    expect([s.einheiten[0].name, s.abweichungen["a1|2026-03-02"]]).toEqual(["WB Planung", "F"]);
     /* Direkt am Handler: der alte Stand (ohne X) mit dem AKTUELLEN ETag wird ohne Abgleich geschrieben. */
     const aktuell = (await B.bestandLesenStreng(laden(), RAUM)).stand;
     const alt = { ...bestand(), mandanten: bestand().mandanten.map((m) => ({ ...m, einstellungen: { ...m.einstellungen, ruhezeit: 12 } })) };
     const w = await B.bestandSchreiben(laden(), RAUM, alt, { durch: "Pruefung", erwarteterStand: aktuell });
     expect(w.ok, JSON.stringify(w).slice(0, 200)).toBe(true);
     s = await gespeichert();
-    expect(s.name, "mit aktuellem ETag: X still überschrieben").toBe("Haus");
+    expect(s.einheiten[0].name, "mit aktuellem ETag: X still überschrieben").toBe("WB 1");
   });
 });
 
@@ -170,7 +170,7 @@ describe("V Varianten: nach dem 409 geht nichts hinaus, X bleibt", { timeout: 12
     await lt.SP.schreibenAbschliessen();         // wie der Zeitgeber: das Wartende jetzt
     expect(lt.puts.map((p) => String(p.etag)), "nur der abgewiesene PUT").toEqual([lt.etag0]);
     const s = await gespeichert();
-    expect([s.name, s.einstellungen.ruhezeit]).toEqual(["Haus Planung", 11]);
+    expect([s.einheiten[0].name, s.einstellungen.ruhezeit]).toEqual(["WB Planung", 11]);
     expect(lt.SP.ausstehend()).toMatchObject({ art: "konfliktOffen", status: 409 });
     expect(lt.SP.ausstehenderBestand().mandanten[0].einstellungen.ruhezeit, "jüngste Eingabe nicht verworfen").toBe(13);
     expect(lt.SP.schreibenAusstehend(), "nichts gilt als gespeichert").toBe(true);
@@ -186,7 +186,7 @@ describe("V Varianten: nach dem 409 geht nichts hinaus, X bleibt", { timeout: 12
     await Promise.all([p1, p2]);
     expect(lt.konflikt).toHaveLength(1);
     expect(lt.puts).toHaveLength(1);
-    expect((await gespeichert()).name).toBe("Haus Planung");
+    expect((await gespeichert()).einheiten[0].name).toBe("WB Planung");
     expect(lt.SP.ausstehenderBestand().mandanten[0].einstellungen.ruhezeit).toBe(14);
   });
 
@@ -203,7 +203,7 @@ describe("V Varianten: nach dem 409 geht nichts hinaus, X bleibt", { timeout: 12
     expect(lt.SP.ausstehend()).toMatchObject({ art: "konfliktOffen" });
     await lt.SP.schreib(ruhezeit(lt, 13), { ...opt(lt), sofort: true });
     expect(lt.puts.map((p) => String(p.etag))).toEqual([lt.etag0]);
-    expect((await gespeichert()).name).toBe("Haus Planung");
+    expect((await gespeichert()).einheiten[0].name).toBe("WB Planung");
   });
 
   it("V4 Dialog offen bzw. „Später entscheiden“, weitere Eingaben: nichts geht hinaus, Leiste „konfliktOffen“", async () => {
@@ -216,7 +216,7 @@ describe("V Varianten: nach dem 409 geht nichts hinaus, X bleibt", { timeout: 12
     for (const h of [13, 14]) await lt.SP.schreib(ruhezeit(lt, h), { ...opt(lt), sofort: true });
     expect(lt.puts).toHaveLength(1);
     expect(lt.fehler.map((f) => f.art)).toEqual(["konfliktOffen", "konfliktOffen"]);
-    expect((await gespeichert()).name).toBe("Haus Planung");
+    expect((await gespeichert()).einheiten[0].name).toBe("WB Planung");
     const r = await lt.SP.wiederherstellen("egal");
     expect(r.status, "Zurückspielen wartet auf die Entscheidung").toBe(0);
     expect(lt.puts).toHaveLength(1);
@@ -241,7 +241,7 @@ describe("V Varianten: nach dem 409 geht nichts hinaus, X bleibt", { timeout: 12
     await lt.SP.schreibenAbschliessen();
     expect(lt.puts, "nur der abgewiesene PUT").toHaveLength(1);
     expect(lt.SP.ausstehenderBestand().mandanten[0].einstellungen.ruhezeit).toBe(14);
-    expect((await gespeichert()).name).toBe("Haus Planung");
+    expect((await gespeichert()).einheiten[0].name).toBe("WB Planung");
     /* Als Datei gesichert: keine Nachfrage mehr (wie nach einem Löschlauf). */
     lt.SP.ausstehendGesichert();
     expect(lt.schliessen().verhindert).toBe(false);
@@ -259,7 +259,7 @@ describe("V Varianten: nach dem 409 geht nichts hinaus, X bleibt", { timeout: 12
     await b.SP.schreib(ruhezeit(b, 16), { ...opt(b), sofort: true });
     expect(a.puts.map((p) => p.bestand.mandanten[0].einstellungen.ruhezeit), "je Reiter nur der abgewiesene PUT").toEqual([12, 15]);
     const s = await gespeichert();
-    expect([s.name, s.einstellungen.ruhezeit]).toEqual(["Haus Planung", 11]);
+    expect([s.einheiten[0].name, s.einstellungen.ruhezeit]).toEqual(["WB Planung", 11]);
   });
 });
 
@@ -280,7 +280,7 @@ describe("E Entscheidungen", { timeout: 120000 }, () => {
     expect(String(lt.puts[1].etag)).toBe(String(etagAbsage));
     expect(lt.puts[1].bestand.mandanten[0].einstellungen.ruhezeit).toBe(13);
     const s = await gespeichert();
-    expect([s.name, s.einstellungen.ruhezeit], "ausdrücklich gewählt: der eigene Stand ersetzt X").toEqual(["Haus", 13]);
+    expect([s.einheiten[0].name, s.einstellungen.ruhezeit], "ausdrücklich gewählt: der eigene Stand ersetzt X").toEqual(["WB 1", 13]);
     expect(lt.SP.konfliktLoesen("meins"), "nichts mehr offen").toBe(false);
     expect(lt.SP.schreibenAusstehend()).toBe(false);
     /* Danach wieder gewöhnlich: die nächste Eingabe geht mit dem neuen ETag hinaus. */
@@ -294,12 +294,12 @@ describe("E Entscheidungen", { timeout: 120000 }, () => {
     const lt = await reiter("LT");
     await fremdX();
     await lt.SP.schreib(ruhezeit(lt, 12), { ...opt(lt), sofort: true });
-    await fremdX("Haus Planung 2");
+    await fremdX("WB Planung 2");
     lt.SP.konfliktLoesen("meins");
     await lt.SP.schreib(lt.db, { durch: "Übernahme nach Konflikt", sofort: true, onFehler: (l) => lt.fehler.push(l) });
     expect(lt.fehler.at(-1).art, "ohne onKonflikt: die Leiste").toBe("konfliktOffen");
     expect(lt.SP.konfliktLage()).toBeTruthy();
-    expect((await gespeichert()).name).toBe("Haus Planung 2");
+    expect((await gespeichert()).einheiten[0].name).toBe("WB Planung 2");
   });
 
   it("„server“ (automatische Lösung, WP-48-GB): kein PUT; die nächste Eingabe auf dem Serverstand bewahrt X", async () => {
@@ -319,7 +319,7 @@ describe("E Entscheidungen", { timeout: 120000 }, () => {
     await lt.SP.schreib(ruhezeit(lt, 18), { ...opt(lt), sofort: true });
     expect(lt.puts.map((p) => String(p.etag))).toEqual([lt.etag0, String(geloest.etag)]);
     const s = await gespeichert();
-    expect([s.name, s.einstellungen.ruhezeit]).toEqual(["Haus Planung", 18]);
+    expect([s.einheiten[0].name, s.einstellungen.ruhezeit]).toEqual(["WB Planung", 18]);
   });
 
   it("verwerfen (Neu laden): wartender und gehaltener Auftrag weg, nichts gesendet", async () => {
@@ -332,7 +332,7 @@ describe("E Entscheidungen", { timeout: 120000 }, () => {
     expect(lt.SP.ausstehend()).toBeNull();
     await lt.SP.schreibenAbschliessen();
     expect(lt.puts).toHaveLength(1);
-    expect((await gespeichert()).name).toBe("Haus Planung");
+    expect((await gespeichert()).einheiten[0].name).toBe("WB Planung");
   });
 });
 
@@ -368,7 +368,7 @@ describe("P P2-20 Restrisiko (belegt, Entscheidung offen)", { timeout: 120000 },
     await neuerRaum();
     const lt = await reiter("LT");
     const pl = await reiter("PL");
-    aendere(pl, (m) => ({ ...m, name: "Haus Planung", abweichungen: { "a1|2026-03-02": "F" } }));
+    aendere(pl, (m) => ({ ...m, einheiten: m.einheiten.map((e, i) => (i === 0 ? { ...e, name: "WB Planung" } : e)), abweichungen: { "a1|2026-03-02": "F" } }));
     await pl.SP.schreib(pl.db, { ...opt(pl), sofort: true });
     await lt.SP.schreib(ruhezeit(lt, 12), { ...opt(lt), sofort: true });
     expect(lt.konflikt[0].monate, "der Dialog nennt nur die Stammdaten").toEqual([]);

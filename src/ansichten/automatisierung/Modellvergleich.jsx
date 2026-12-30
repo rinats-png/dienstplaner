@@ -251,7 +251,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
 
   const modelle = useMemo(() => {
     if (!m || !Array.isArray(serverRangfolge)) return [];
-    return serverRangfolge.slice(0, 6).map((k) => modellAusServerEintrag(k, m));
+    return serverRangfolge.map((k) => modellAusServerEintrag(k, m));
   }, [m, serverRangfolge]);
 
   if (!m) return null;

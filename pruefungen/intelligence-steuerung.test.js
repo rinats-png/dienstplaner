@@ -345,10 +345,10 @@ describe("Betriebsrat-Pause", () => {
     const b = bereit();
     const alt = kopie(b);
     const aus = schreibe("leitung", setze({ funktionen: { F3: { an: false } } }), b);
-    const neu = kopie(alt); neu.mandanten[0].name = "Anderer Name";
+    const neu = kopie(alt); neu.mandanten[0].abweichungen["a1|2026-12-09"] = "F";
     const e = zusammenfuehren(aus.bestand, neu, SITZ.planer);
     expect(e && e.verweigert, e && e.verweigert).toBeFalsy();
-    expect(e.mandanten[0].name).toBe("Anderer Name");
+    expect(e.mandanten[0].abweichungen["a1|2026-12-09"]).toBe("F");
     expect(e.mandanten[0].einstellungen.kiSteuerung.funktionen.F3.an).toBe(false);
   });
   it("veraltete Kopie: die Pause des Betriebsrats gelingt trotz anderer veralteter Felder", () => {

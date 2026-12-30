@@ -117,7 +117,7 @@ describe("normaler Speichervorgang der Leitung bei unlesbarem Stand", () => {
   });
   it("Planung, Kundenrolle und Demo-Leitung speichern ebenso, ohne den Stand zu berühren", () => {
     for (const [name, k] of GANZ_UNLESBAR) for (const s of ["planer", "kunde", "leitungDemo"]) {
-      const r = schreibe(s, bestandMit(k), umbenennen);
+      const r = schreibe(s, bestandMit(k), s === "planer" ? (m) => { m.abweichungen["a1|2026-12-09"] = "F"; } : umbenennen);
       expect(r.abgewiesen, `${name}/${s}: ${r.grund}`).toBe(false);
       expect(KI(r.bestand), `${name}/${s}`).toEqual(k);
     }
