@@ -15,7 +15,7 @@
         `CENTRIC_KI_PROJEKT_OBERGRENZE_EURO` / `CENTRIC_KI_FENSTER_BUDGET_EURO`
         (strikte Dezimalsyntax, fail-closed), Bestandsverhalten unverändert.
      4. Laufzeit: Kostenfenster sitzt vor jedem Gemini-Transport; Nutzlast
-        `gemini_generate` mit `store: false`, Systemanweisung und JSON-Antwort;
+        `gemini_generate` ohne `store`-Feld (natives `:generateContent` lehnt `store` ab), Systemanweisung und JSON-Antwort;
         Schlüssel nur im Header.
      5. `konfig/developer-api.mjs`: netzfreie Bereitschaftsprüfung mit
         Statuswerten PASS/FAIL/WARNING/NOT_RUN, ehrliche Datenschutzfakten,
@@ -57,6 +57,7 @@ import { geminiRegistryAusKatalog } from "../server/lib/intelligence/transport/g
 import { startstufe, STARTSTUFE } from "../server/lib/intelligence/gateway/router.mjs";
 import { erzeugeSchluesselbund } from "../server/lib/intelligence/gateway/schluessel.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
+import { erzeugeLiveAnbieter } from "../server/lib/intelligence/gateway/anbieter-live.mjs";
 import { MIKRO_JE_EURO } from "../server/lib/intelligence/credits-vorgaben.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
@@ -538,13 +539,13 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
         return geminiAntwort("ok", { promptTokenCount: 1, candidatesTokenCount: 1 });
       },
     });
-    const rufen = (fremdtext) => tr({
+    const rufen = (fremdtext, fakten = []) => tr({
       modell: "gemini-3.5-flash-lite",
       maxAusgabeTokens: 100,
       funktion: "F9",
       stufe: 1,
       schemaVersion: 1,
-      paket: { funktion: "F9", fakten: [], fremdtext },
+      paket: { funktion: "F9", fakten, fremdtext },
       schluessel: TEST_KEY,
     });
     // Gültig: fortlaufende kapselId k0, k1, k2 sowie reine String-Liste
@@ -554,7 +555,7 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
       { kapselId: "k2", text: "Hilfetext h2: Dann auf Kommen." },
     ]);
     await rufen(["Frage: Wie stemple ich ein?", "Hilfetext h1: Im Bereich Heute."]);
-    // Ungültig: Duplikat k0, Lücke k0->k2, falsche ID, fehlende ID, gemischt String/Objekt
+    // Ungültig: Duplikat k0, Lücke k0->k2, falsche ID, fehlende ID, gemischt Objekt/String & String/Objekt, nicht-leere/Nicht-Array fakten
     await rufen([
       { kapselId: "k0", text: "Frage: Wie?" },
       { kapselId: "k0", text: "Hilfetext h1: Duplikat." },
@@ -575,6 +576,18 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
       { kapselId: "k0", text: "Frage: Wie?" },
       "Hilfetext h1: Gemischt.",
     ]);
+    await rufen([
+      "Frage: Wie?",
+      { kapselId: "k1", text: "Hilfetext h1: Gemischt." },
+    ]);
+    await rufen(
+      ["Frage: Wie?", "Hilfetext h1: Im Bereich Heute."],
+      [{ id: "f.0" }],
+    );
+    await rufen(
+      ["Frage: Wie?", "Hilfetext h1: Im Bereich Heute."],
+      "kein-array",
+    );
     expect(systemTexte[0]).toBe(GEMINI_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG);
     expect(systemTexte[1]).toBe(GEMINI_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG);
     for (let i = 2; i < systemTexte.length; i += 1) {
@@ -636,6 +649,46 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
     await tr400({});
     expect(f400.stand().belegtMikroEuro).toBe(0);
 
+    // 3b. BLOCK_REASON_UNSPECIFIED oder fehlender promptBlockReason erstattet NICHT auf 0 (hält Worst-Case)
+    for (const blockReason of ["BLOCK_REASON_UNSPECIFIED", "", undefined]) {
+      const fSpec = macheFenster();
+      const trSpec = kostenfensterTransport(async () => {
+        const r = { status: 422 };
+        Object.defineProperty(r, metaSym, {
+          value: { httpStatus: 200, promptBlockReason: blockReason, kostenQuelle: "nicht_abgerechnet_prompt_block", tokens: { eingabeToken: 0, ausgabeToken: 0 } },
+          enumerable: false,
+        });
+        return r;
+      }, { fenster: fSpec, kostenMax: () => 50_000, kostenIst: () => 1 });
+      await trSpec({});
+      expect(fSpec.stand().belegtMikroEuro, String(blockReason)).toBe(50_000);
+    }
+
+    // 3c. HTTP 200 mit unvollständiger usageMetadata (nur promptTokenCount) & BLOCK_REASON_UNSPECIFIED → kostenQuelle unbekannt, Worst-Case
+    const trHttp = erzeugeHttpTransport({
+      protokoll: "gemini_generate",
+      basisUrl: "https://generativelanguage.googleapis.com/v1beta",
+      fetchFn: async () => new Response(JSON.stringify({
+        modelVersion: "gemini-3.5-flash-lite",
+        promptFeedback: { blockReason: "BLOCK_REASON_UNSPECIFIED" },
+        candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "{\"text\":\"abgeschnitten" }] } }],
+        usageMetadata: { promptTokenCount: 1000 },
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    const resUnvollst = await trHttp({
+      modell: "gemini-3.5-flash-lite",
+      maxAusgabeTokens: 100,
+      funktion: "F9",
+      stufe: 1,
+      schemaVersion: 1,
+      paket: { funktion: "F9", fakten: [] },
+      schluessel: TEST_KEY,
+    });
+    expect(resUnvollst.status).toBe(422);
+    expect(resUnvollst[metaSym].promptBlockReason).toBeNull();
+    expect(resUnvollst[metaSym].kostenQuelle).toBe("unbekannt");
+    expect(resUnvollst[metaSym].tokens.ausgabeGesamt).toBeUndefined();
+
     // 4. Durchstich HTTP 200 MAX_TOKENS (abgeschnittenes JSON) → Gateway meldet KI_GROESSE auf Deutsch & hält kostenUnbekannt: true
     const auditEvents = [];
     const env = w112Env({ ["CENTRIC" + "_KI_MODUS"]: "an" });
@@ -670,6 +723,30 @@ describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
     expect(produkt.kostenfenster.stand().belegtMikroEuro).toBe(5955);
     const endeEv = auditEvents.find((e) => e.art === "ki.ende");
     expect(endeEv?.kostenUnbekannt).toBe(true);
+    expect(endeEv?.kostenMaxMikroEuro).toBeGreaterThan(0);
     expect(endeEv?.ergebnis).toBe("KI_GROESSE");
+
+    // 5. Direkter Adapter-Check: 422 + finishReason MAX_TOKENS + promptBlockReason SAFETY darf NICHT zu_gross / KI_GROESSE sein
+    const kombiAdapter = erzeugeLiveAnbieter({
+      env,
+      jetzt: () => FESTE_ZEIT_MS,
+      konfig: { freigabe: true, monatsbudget: 70, avv: { status: "bestaetigt", datum: "2026-12-24" } },
+      transport: async () => {
+        const r = { status: 422 };
+        Object.defineProperty(r, metaSym, {
+          value: { httpStatus: 200, finishReason: "MAX_TOKENS", promptBlockReason: "SAFETY", kostenQuelle: "nicht_abgerechnet_prompt_block" },
+          enumerable: false,
+        });
+        return r;
+      },
+    });
+    await expect(kombiAdapter.erzeuge({
+      modellKennung: "gemini-3.5-flash-lite",
+      maxAusgabeTokens: 200,
+      funktion: "F9",
+      stufe: 1,
+      schemaVersion: 1,
+      paket: { funktion: "F9", fakten: [] },
+    })).rejects.toMatchObject({ klasse: "ungueltig" });
   });
 });

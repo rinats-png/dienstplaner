@@ -78,8 +78,10 @@ export const GEMINI_F9_HILFE_ANWEISUNG =
 function istF9HilfeEingabe(eingabe) {
   if (!eingabe || eingabe.funktion !== "F9") return false;
   const paket = eingabe.paket;
-  if (!paket || typeof paket !== "object" || !Array.isArray(paket.fremdtext) || paket.fremdtext.length < 2) return false;
-  if (Array.isArray(paket.fakten) && paket.fakten.length > 0) return false;
+  if (Array.isArray(paket.fremdtext) === false || paket.fremdtext.length < 2) return false;
+  if (paket.fakten !== undefined && paket.fakten !== null && (!Array.isArray(paket.fakten) || paket.fakten.length > 0)) {
+    return false;
+  }
   const [frageBlock, ...hilfeBloecke] = paket.fremdtext;
   if (typeof frageBlock === "string") {
     if (!frageBlock.startsWith("Frage: ")) return false;
@@ -339,8 +341,22 @@ function geminiTokensLesen(u) {
   const ausgabeGesamt = ausgabeKandidaten !== null
     ? ausgabeKandidaten + thinking
     : (thinking > 0 ? thinking : undefined);
-  const ausGesamtZahl = ausgabeGesamt ?? 0;
-  const gesamt = totalRoh ?? (eingabeGesamt + ausGesamtZahl);
+  if (ausgabeGesamt === undefined) {
+    /* Fehlende Output-/Thinking-Felder dürfen nicht als 0 abgerechnet werden (fail-closed). */
+    return {
+      eingabeToken: eingabeGesamt,
+      ausgabeToken: undefined,
+      eingabeUncached,
+      cache: cached,
+      toolUse,
+      eingabeGesamt,
+      ausgabeKandidaten: undefined,
+      thinking: undefined,
+      ausgabeGesamt: undefined,
+      gesamt: totalRoh ?? eingabeGesamt,
+    };
+  }
+  const gesamt = totalRoh ?? (eingabeGesamt + ausgabeGesamt);
   return {
     eingabeToken: eingabeGesamt,
     ausgabeToken: ausgabeGesamt,
@@ -350,7 +366,7 @@ function geminiTokensLesen(u) {
     eingabeGesamt,
     ausgabeKandidaten: ausKand,
     thinking,
-    ausgabeGesamt: ausGesamtZahl,
+    ausgabeGesamt,
     gesamt,
   };
 }
@@ -569,14 +585,15 @@ function antwortAuswerten(protokoll, daten, { erzwingeJson = false } = {}) {
     const promptBlockRoh = daten.promptFeedback && typeof daten.promptFeedback === "object"
       ? daten.promptFeedback.blockReason
       : null;
-    if (promptBlockRoh) {
-      /* Google-Abrechnungsregel: Prompt-Block = 0 abrechenbar. */
+    const promptBlockText = typeof promptBlockRoh === "string" ? promptBlockRoh.trim() : "";
+    if (promptBlockText && promptBlockText !== "BLOCK_REASON_UNSPECIFIED") {
+      /* Google-Abrechnungsregel: expliziter Prompt-Block = 0 abrechenbar. */
       return {
         normiert: null,
         meta: {
           modellVersion,
           finishReason: null,
-          promptBlockReason: metaText(String(promptBlockRoh), ENUM_CODE_RE, 64) || "BLOCKED",
+          promptBlockReason: metaText(promptBlockText, ENUM_CODE_RE, 64) || "BLOCKED",
           kostenQuelle: "nicht_abgerechnet_prompt_block",
           tokens: nullTokens(),
         },
@@ -584,7 +601,7 @@ function antwortAuswerten(protokoll, daten, { erzwingeJson = false } = {}) {
     }
     const tokens = geminiTokensLesen(daten.usageMetadata);
     const tokensMeta = tokens || nullTokens();
-    const kostenQuelle = tokens ? "anbieter_usage" : "unbekannt";
+    const kostenQuelle = tokens && tokens.ausgabeGesamt !== undefined ? "anbieter_usage" : "unbekannt";
     const cand = Array.isArray(daten.candidates) ? daten.candidates[0] : null;
     if (!cand || typeof cand !== "object") {
       return {

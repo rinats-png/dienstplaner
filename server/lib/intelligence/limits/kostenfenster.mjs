@@ -222,7 +222,12 @@ export function kostenfensterTransport(innen, opt) {
         /* Synthetisches 422 aus HTTP 2xx (z. B. MAX_TOKENS-Abbruch, SAFETY-Block, defektes JSON):
            nur ein nicht abgerechneter Prompt-Block darf auf 0 erstattet werden; belegte Nutzung
            wird abgerechnet, unbekannte Kosten behalten fail-closed den Worst-Case. */
-        if (rawMeta.kostenQuelle === "nicht_abgerechnet_prompt_block") {
+        if (
+          rawMeta.kostenQuelle === "nicht_abgerechnet_prompt_block"
+          && typeof rawMeta.promptBlockReason === "string"
+          && rawMeta.promptBlockReason.trim() !== ""
+          && rawMeta.promptBlockReason.trim() !== "BLOCK_REASON_UNSPECIFIED"
+        ) {
           fenster.abschliessen(beleg, 0);
         } else if (rawMeta.kostenQuelle === "anbieter_usage" && rawMeta.tokens && typeof rawMeta.tokens === "object") {
           let istMikro = null;

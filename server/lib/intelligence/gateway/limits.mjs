@@ -98,7 +98,7 @@ export const FUNKTIONS_TOKEN_LIMITS = Object.freeze({
   F16: LIMIT_LEICHT,
   F17: LIMIT_LEICHT,
   /* W11-05 Live-Messung auf gemini-4-neon (thinkingLevel: "low"): 1367 Thinking + 195 Output = 1562/2000 (78,1 %);
-     Stufe 2 (wie F3/F13) braucht 4000 Output-Tokens (Worst-Case global 0,24 € / EU 0,264 € ≤ 0,50 € Fenster). */
+     Stufe 2 (wie F3 mittel / F13 groß mit Deckel 4000) braucht 4000 Output-Tokens (Worst-Case global 0,24 € / EU 0,264 € ≤ 0,50 € Fenster). */
   F18: LIMIT_MITTEL,
 });
 
