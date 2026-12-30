@@ -504,6 +504,11 @@ describe("NNM · ID 68 (WR-4): CLI + API + UI + Epochen-Invalidierung + Fail-Clo
       vorgabeWr4: sAus.json,
     }));
     expect(uiHtml).toContain("data-wr4-status");
+    expect(uiHtml).toContain("Optionaler zusätzlicher Schutz");
+    expect(uiHtml).toContain("keine zweite Person erforderlich");
+    expect(uiHtml).toContain("werkzeug/betreiber-wr4.mjs");
+    expect(uiHtml).toContain("werkzeug/betreiber-2fa-zuruecksetzen.mjs");
+    expect(uiHtml).toContain("kein Solo-Reset");
     expect(uiHtml).toContain("Schalter: AUS");
     expect(uiHtml).toContain("inaktiv");
     expect(uiHtml).not.toContain(PFEFFER);

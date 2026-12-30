@@ -42,7 +42,7 @@ function Wahl({ z, a }) {
       <label style={{ display: "grid", gap: 6 }}>
         <Lab>Datei</Lab>
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft} aria-label="Datei für den Personalimport"
-          onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
+          onChange={(e) => { const d = e.target.files && e.target.files[0]; e.target.value = ""; if (d) a.hochladen(d); }} />
       </label>
       {z.laeuft && <div style={{ fontSize: 13, color: C.dim }}>Datei wird gelesen …</div>}
       <ImportVorlage />
@@ -125,7 +125,7 @@ function Datensatz({ d, z, a }) {
     </tr>);
 }
 
-function Pruefen({ z, a }) {
+function Pruefen({ z, a, darfAnlegen = false }) {
   const offen = unbestaetigteAktualisierungen(z.entscheidungen, z.bestaetigungen);
   const klaeren = Object.values(z.entscheidungen).filter((x) => x === "klaeren").length;
   const mehrEinheiten = z.datensaetze.some((d) => (d.konflikte || []).some((k) => k.art === "einheit-unbekannt" || k.art === "standort-unbekannt" || k.art === "qualifikation-unbekannt"));
@@ -133,6 +133,7 @@ function Pruefen({ z, a }) {
   const dateiHinweise = dateiHinweiseText(z.dateiHinweise, z.format);
   return (<>
     <Meldung z={z} />
+    {z.laeuft && <p role="status">Wird geprüft …</p>}
     {dateiHinweise.length > 0 && <ul aria-label="Hinweise zur Datei" style={{ margin: "0 0 14px", paddingLeft: 18, fontSize: 13, color: C.warn, lineHeight: 1.55 }}>
       {dateiHinweise.map((t) => <li key={t}>{t}</li>)}</ul>}
     <Spalten z={z} a={a} />
@@ -145,10 +146,13 @@ function Pruefen({ z, a }) {
     </KpiRow>}
     {mehrEinheiten && (
       <div className="karte" style={{ padding: 16, marginTop: 18 }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 11, cursor: "pointer" }}>
-          <input type="checkbox" checked={z.einheitenAnlegen} disabled={z.laeuft} onChange={(e) => a.einheitenAnlegen(e.target.checked)} />
-          <span style={{ fontSize: 13.5 }}>Fehlende Einheiten, Standorte und Qualifikationen mit anlegen (nur Leitung)</span>
-        </label>
+        {darfAnlegen ? (
+          <label style={{ display: "flex", alignItems: "center", gap: 11, cursor: "pointer" }}>
+            <input type="checkbox" checked={z.einheitenAnlegen} disabled={z.laeuft} onChange={(e) => a.einheitenAnlegen(e.target.checked)} />
+            <span style={{ fontSize: 13.5 }}>Fehlende Einheiten, Standorte und Qualifikationen mit anlegen (nur Leitung)</span>
+          </label>) : (
+          <div style={{ fontSize: 13.5 }}>
+            Fehlende Einheiten, Standorte und Qualifikationen legt nur die Leitung an. Bitte vorher anlegen lassen oder die Zeile überspringen.</div>)}
       </div>)}
     <Card style={{ marginTop: 18, overflowX: "auto", maxHeight: 420, overflowY: "auto" }}>
       <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 760 }}>
@@ -161,6 +165,7 @@ function Pruefen({ z, a }) {
     {klaeren > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 10 }}>
       {klaeren} Datensätze stehen auf „Noch klären“ und werden nicht übernommen.</div>}
     <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
+      <Btn kind="quiet" disabled={z.laeuft} onClick={() => a.verwerfen()}>Andere Datei wählen</Btn>
       <Btn kind="primary" disabled={z.laeuft || pflichtFehlt || offen.length > 0} onClick={() => a.vorschauErstellen()}>Vorschau erstellen</Btn>
     </div>
     {offen.length > 0 && <div style={{ fontSize: 12.5, color: C.warn, textAlign: "right", marginTop: 8 }}>
@@ -228,10 +233,10 @@ function Fertig({ z, nachUebernahme, onClose }) {
 }
 
 /** Reine Anzeige zu einem Zustand des Ablaufs (auch ohne React-Zustand renderbar). */
-export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme }) {
+export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme, darfAnlegen = false }) {
   return (<>
     {z.schritt === "wahl" && <Wahl z={z} a={a} />}
-    {z.schritt === "pruefen" && <Pruefen z={z} a={a} />}
+    {z.schritt === "pruefen" && <Pruefen z={z} a={a} darfAnlegen={darfAnlegen} />}
     {z.schritt === "vorschau" && <Vorschau z={z} a={a} />}
     {z.schritt === "fertig" && <Fertig z={z} nachUebernahme={nachUebernahme} onClose={onClose} />}
   </>);
@@ -248,7 +253,7 @@ export function ImportFuss({ z, onSchliessen }) {
 }
 
 /** Blatt mit Ablauf. `schnittstelle` kommt aus erzeugeImportSchnittstelle() (im Test: Testdouble). */
-export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {
+export function ImportDatei({ schnittstelle, onClose, nachUebernahme, darfAnlegen = false }) {
   const a = useMemo(() => erzeugeAblauf(schnittstelle), [schnittstelle]);
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);
@@ -260,7 +265,7 @@ export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {
     </Sheet>;
   return (
     <Sheet open onClose={schliessen} titel="Personal aus Datei importieren" width={900} erledigt={z.schritt === "fertig"}>
-      <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
+      <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} darfAnlegen={darfAnlegen} />
       <ImportFuss z={z} onSchliessen={schliessen} />
     </Sheet>);
 }

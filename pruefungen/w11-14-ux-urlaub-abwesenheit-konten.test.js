@@ -163,11 +163,11 @@ describe("W11-14 Zeitkonten & Kontoblatt: harte Grenze und fehlende Werte", () =
     const sitz = { mandant: m, person: m.personen[2], rolle: "kunde", zugangRolle: "leitung" };
     const html = renderToStaticMarkup(h(ZeitkontenUebersicht, { sitz, ym: "2026-11", akt }));
     expect(html).toContain("über der harten Grenze");
-    expect(html).not.toContain("– h");
+    expect(html).not.toContain("– h"); // kollision-ok: Platzhalter "– h" fuer fehlende Stundenangabe
     expect(html).toMatch(/pill[^"]*danger[^>]*>über der harten Grenze/i);
 
     const verlauf = renderToStaticMarkup(h(KontoVerlaufTabelle, { sitz, m, p: m.personen[1], ym: "2026-12", akt, start: true }));
-    expect(verlauf).not.toContain("– h");
+    expect(verlauf).not.toContain("– h"); // kollision-ok: Platzhalter "– h" fuer fehlende Stundenangabe
     expect(verlauf).toContain(">–</td>");
     expect(verlauf).toContain("harte Grenze 60,0 h");
   }));

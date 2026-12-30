@@ -591,6 +591,47 @@ function rueckgerechnetMobil() {
     throw new Error("Nachtrag Berlin-Uhrzeit nicht genau einmal");
   }
   heutig = heutig.replace(NACHTRAG_BERLIN_UHRZEIT[0], () => NACHTRAG_BERLIN_UHRZEIT[1]);
+  /* W11-18 (PB-39): iOS-Home-Screen-Anleitung und Push-Blockiert-Zustand in mobil.jsx (1:1-Rückrechnung, SHA-256-Sperre bleibt aktiv). */
+  const NACHTRAG_W11_PUSH_UX = [
+    '                {!SP.pushMoeglich()\n'
+    + '                  ? "Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen."\n'
+    + '                  : SP.pushAktiv()\n'
+    + '                    ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."\n'
+    + '                    : pushBereit === false\n'
+    + '                      ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."\n'
+    + '                      : SP.pushBlockiert()\n'
+    + '                        ? "Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten."\n'
+    + '                        : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}\n'
+    + '              </div>\n'
+    + '              {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (\n'
+    + '                <button disabled={!SP.pushAktiv() && SP.pushBlockiert()} onClick={() => akt.pushUmschalten(!SP.pushAktiv())}\n'
+    + '                  style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",\n'
+    + '                    background: SP.pushAktiv() ? C.flaecheStill : C.accent,\n'
+    + '                    color: SP.pushAktiv() ? C.text : C.aufAkzent, fontFamily: "inherit",\n'
+    + '                    fontSize: 14.5, fontWeight: 600,\n'
+    + '                    cursor: !SP.pushAktiv() && SP.pushBlockiert() ? "not-allowed" : "pointer",\n'
+    + '                    opacity: !SP.pushAktiv() && SP.pushBlockiert() ? 0.55 : 1, minHeight: 48 }}>\n'
+    + '                  {SP.pushAktiv() ? "Ausschalten" : "Einschalten"}</button>)}',
+    '                {!SP.pushMoeglich()\n'
+    + '                  ? "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."\n'
+    + '                  : SP.pushAktiv()\n'
+    + '                    ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."\n'
+    + '                    : pushBereit === false\n'
+    + '                      ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."\n'
+    + '                      : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}\n'
+    + '              </div>\n'
+    + '              {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (\n'
+    + '                <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}\n'
+    + '                  style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",\n'
+    + '                    background: SP.pushAktiv() ? C.flaecheStill : C.accent,\n'
+    + '                    color: SP.pushAktiv() ? C.text : C.aufAkzent, fontFamily: "inherit",\n'
+    + '                    fontSize: 14.5, fontWeight: 600, cursor: "pointer", minHeight: 48 }}>\n'
+    + '                  {SP.pushAktiv() ? "Ausschalten" : "Einschalten"}</button>)}',
+  ];
+  if (heutig.split(NACHTRAG_W11_PUSH_UX[0]).length !== 2) {
+    throw new Error("Nachtrag W11-18 Push-UX nicht genau einmal");
+  }
+  heutig = heutig.replace(NACHTRAG_W11_PUSH_UX[0], () => NACHTRAG_W11_PUSH_UX[1]);
   for (const [neu, alt] of NACHTRAG_BEDIENUNG) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
