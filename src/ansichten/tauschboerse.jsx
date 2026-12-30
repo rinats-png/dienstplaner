@@ -165,6 +165,8 @@ export function Tauschboerse({ sitz, akt }) {
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [neu, setNeu] = useState(false);
   const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
+  const [sendet, setSendet] = useState(false);
+  const [fehler, setFehler] = useState(null);
   const boerse = offeneGesuche(m.anfragen, heute());
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
      Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Der Server
@@ -182,6 +184,24 @@ export function Tauschboerse({ sitz, akt }) {
   const fremde = meine.some((a) => String(a.personId) !== String(ich.id));
   const eigeneDienste = Array.from({ length: 45 }, (_, i) => addDays(heute(), i))
     .filter((d) => personTag(m, ich, d).dienstId);
+  const partnerKandidaten = tauschPartnerKandidaten(m, ich, f.datum || heute());
+  const schliessen = () => { setFehler(null); setNeu(false); };
+  const einstellen = async () => {
+    if (!f.datum || sendet) return;
+    setFehler(null);
+    const partnerId = partnerKandidaten.some((p) => String(p.id) === String(f.partnerId)) ? f.partnerId : null;
+    setSendet(true);
+    try {
+      const r = await akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
+        partnerId, text: f.text, interessenten: [] });
+      if (r && r.fehler) { setFehler(r.fehler); return; }
+      leeren(); setNeu(false);
+    } catch (e) {
+      setFehler((e && e.message) || "Das Tauschgesuch konnte nicht eingestellt werden.");
+    } finally {
+      setSendet(false);
+    }
+  };
 
   return (
     <div style={{ minWidth: 0, maxWidth: "100%" }}>
@@ -232,6 +252,7 @@ export function Tauschboerse({ sitz, akt }) {
                         return (
                           <Btn key={iid} size="sm" kind={konflikt ? "danger" : "ok"}
                             title={konflikt ? "Einteilung würde Vorgaben verletzen" : "Tausch mit dieser Person bestätigen"}
+                            aria-label={`Tausch mit ${ip.vorname} ${ip.nachname} bestätigen${konflikt ? " (Vorgabenkonflikt)" : ""}`}
                             onClick={() => akt.mitWarnung(m, { titel: "Tausch bestätigen",
                               eintraege: [...(t && t.dienstId ? [{ personId: iid, datum: a.von, dienstId: t.dienstId }] : []),
                                 ...(() => { const t2 = personTag(m, ip, a.von);
@@ -239,7 +260,7 @@ export function Tauschboerse({ sitz, akt }) {
                                     ? [{ personId: a.personId, datum: a.von, dienstId: t2.dienstId }] : []; })()],
                               knopf: "Tausch bestätigen", immerZeigen: false,
                               ausfuehren: (best) => akt.tauschZuteilen(a.id, iid, best) })}>
-                            {konflikt ? <Icon n="warnung" size={14} /> : <Icon n="haken" size={14} />}{ip.nachname}
+                            {konflikt ? <Icon n="warnung" size={14} /> : <Icon n="haken" size={14} />}{ip.vorname} {ip.nachname}
                           </Btn>);
                       })}
                     </div>)}
@@ -295,32 +316,36 @@ export function Tauschboerse({ sitz, akt }) {
 
         </>} />
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}
-        onVerwerfen={() => { leeren(); setNeu(false); }}>
+      <Sheet open={neu} onClose={schliessen} titel="Tauschgesuch einstellen" width={560}
+        onVerwerfen={() => { leeren(); setFehler(null); setNeu(false); }}>
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Dienst, den du abgeben möchtest">
-            <Sel value={f.datum} onChange={(e) => setF({ ...f, datum: e.target.value })}>
+            <Sel value={f.datum} onChange={(e) => {
+              const neuesDatum = e.target.value;
+              const gueltig = f.partnerId && tauschPartnerKandidaten(m, ich, neuesDatum || heute())
+                .some((p) => String(p.id) === String(f.partnerId));
+              setFehler(null);
+              setF({ ...f, datum: neuesDatum, partnerId: gueltig ? f.partnerId : "" });
+            }}>
               <option value="">— wählen —</option>
               {eigeneDienste.map((d) => {
                 const da = map[personTag(m, ich, d).dienstId];
                 return <option key={d} value={d}>{fLang(d)} — {da ? da.name : ""}</option>; })}
             </Sel></Field>
           <Field label="Tauschpartner" hint="Ohne Auswahl wird das Gesuch für alle sichtbar eingestellt.">
-            <Sel value={f.partnerId} onChange={(e) => setF({ ...f, partnerId: e.target.value })}>
+            <Sel value={partnerKandidaten.some((p) => String(p.id) === String(f.partnerId)) ? f.partnerId : ""}
+              onChange={(e) => { setFehler(null); setF({ ...f, partnerId: e.target.value }); }}>
               <option value="">— offenes Gesuch für alle —</option>
-              {m.personen.filter((p) => String(p.id) !== String(ich.id) && imDienst(p, f.datum || heute()) && p.imSchichtdienst !== false)
-                .map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}
+              {partnerKandidaten.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}
             </Sel></Field>
-          {f.datum && hatId(f.partnerId) && (
+          {f.datum && hatId(f.partnerId) && partnerKandidaten.some((p) => String(p.id) === String(f.partnerId)) && (
             <TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId: f.partnerId, von: f.datum }} />)}
           <Field label="Anmerkung"><Inp value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })}
             placeholder="z. B. Familienfeier, tausche gern gegen einen Spätdienst" /></Field>
+          {fehler && <div role="alert" style={{ fontSize: 13, color: C.danger }}>{fehler}</div>}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={!f.datum} onClick={() => {
-              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
-                partnerId: f.partnerId || null, text: f.text, interessenten: [] });
-              setF({ datum: "", partnerId: "", text: "" }); setNeu(false); }}>Einstellen</Btn>
+            <Btn kind="quiet" disabled={sendet} onClick={schliessen}>Abbrechen</Btn>
+            <Btn kind="primary" disabled={!f.datum || sendet} onClick={einstellen}>{sendet ? "Wird eingestellt …" : "Einstellen"}</Btn>
           </div>
         </div>
       </Sheet>

@@ -1,15 +1,19 @@
 /* Lohnausgabe: Dateiformat wählen, Datei vor dem Download prüfen und ansehen (Formatprüfung, Vorschau, Fehlerhinweise).
    Rechnet nichts selbst: Zeilen und Prüfungen kommen aus src/lib/lohn-layouts.js, derselbe Bestand im Sichtumfang wie die
    Datei. Entgelte werden nicht berechnet; keine Anordnung ist ein herstellerzertifiziertes Importformat. */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Card, CardHead, Sel } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { C } from "../farben.js";
+import { monatUnvollendet } from "../lib/fachlogik.js";
 import { LOHN_LAYOUTS, layoutVon, lohnDateiPruefung } from "../lib/lohn-layouts.js";
 
 export function LohnDateiformat({ mk, ym, layout, setLayout, mitPlan = false }) {
+  const unvollendet = monatUnvollendet(mk, ym);
+  const [planVorschau, setPlanVorschau] = useState(mitPlan);
+  const mitPlanAktiv = unvollendet && (mitPlan || planVorschau);
   const l = layoutVon(layout);
-  const p = useMemo(() => lohnDateiPruefung(mk, ym, l.id, { mitPlan }), [mk, ym, l.id, mitPlan]);
+  const p = useMemo(() => lohnDateiPruefung(mk, ym, l.id, { mitPlan: mitPlanAktiv }), [mk, ym, l.id, mitPlanAktiv]);
   const fehler = p.befunde.filter((b) => b.stufe === "fehler");
   const hinweise = p.befunde.filter((b) => b.stufe === "hinweis");
   return (
@@ -22,6 +26,11 @@ export function LohnDateiformat({ mk, ym, layout, setLayout, mitPlan = false }) 
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
         {l.beschreibung} Dateiname: <span style={{ overflowWrap: "anywhere" }}>{p.datei.dateiname}</span>
       </div>
+      {unvollendet && !mitPlan && (
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 20px 0", fontSize: 12.5, color: C.text, cursor: "pointer" }}>
+          <input type="checkbox" checked={planVorschau} onChange={(e) => setPlanVorschau(e.target.checked)} />
+          <span>Vorläufig mit Planzeiten prüfen</span>
+        </label>)}
       <div style={{ padding: "10px 20px 0", fontSize: 13, lineHeight: 1.55 }} role="status" data-lohn-pruefung>
         {fehler.length === 0 && hinweise.length === 0 && <div>Formatprüfung: keine Auffälligkeiten ({p.datei.zeilen} {p.datei.zeilen === 1 ? "Zeile" : "Zeilen"}).</div>}
         {fehler.length > 0 && <div style={{ color: C.warn, fontWeight: 600 }}>
@@ -30,7 +39,7 @@ export function LohnDateiformat({ mk, ym, layout, setLayout, mitPlan = false }) 
         {hinweise.map((b) => <div key={b.code} style={{ color: C.dim }}>{b.text}</div>)}
       </div>
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim }}>
-        Vorschau (Kopfzeile und erste Zeilen, so wie die Datei sie enthält)</div>
+        Vorschau{unvollendet ? (mitPlanAktiv ? " (vorläufig mit Planzeiten)" : " (Zwischenstand)") : ""} (Kopfzeile und erste Zeilen, so wie die Datei sie enthält)</div>
       <Scrollbereich label="Vorschau der Lohnausgabe">
         <pre data-lohn-vorschau style={{ margin: 0, padding: "8px 20px 4px", fontSize: 12, lineHeight: 1.5, whiteSpace: "pre", fontFamily: "ui-monospace, Menlo, Consolas, monospace" }}>
           {p.vorschau.zeilen.join("\n")}</pre>

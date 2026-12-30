@@ -29,7 +29,7 @@ export function aktionenAssistenz(k) {
         const html = aushangHtml({ m, e, ym2, einheitId, fg: freigabeStand(m, ym2) });
         const w = window.open("", "_blank");
         if (w) { w.document.write(html); w.document.close(); setTimeout(() => { try { w.print(); } catch { /* still */ } }, 400); melde("Aushangplan erstellt."); }
-        else setAusgabe({ titel: "Aushangplan", inhalt: html });
+        else { melde("Der Browser hat das Druckfenster blockiert. Bitte Pop-ups erlauben und erneut drucken."); setAusgabe({ titel: "Aushangplan (Druckfenster blockiert)", inhalt: html }); }
       },
 
       oeffneSchnellbesetzung: (d, dienstId) => setSchnell({ datum: d, dienstId }),

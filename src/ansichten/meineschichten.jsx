@@ -32,6 +32,7 @@ import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
 import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
+import { tauschPartnerKandidaten, TauschVorwarnung } from "./tauschboerse.jsx";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -319,10 +320,12 @@ export function MeineSchichten({ sitz, akt, ym }) {
                   const da = map[personTag(m, ich, d).dienstId];
                   return <option key={d} value={d}>{fLang(d)} — {da.name}</option>; })}</Sel></Field>
             <Field label="Tauschpartner">
-              <Sel value={tausch.partnerId} onChange={(e) => setTausch({ ...tausch, partnerId: e.target.value })}>
+              <Sel value={tausch.partnerId} onChange={(e) => { setFehler(null); setTausch({ ...tausch, partnerId: e.target.value }); }}>
                 <option value="">— wählen —</option>
-                {m.personen.filter((p) => p.id !== ich.id && p.imSchichtdienst !== false && imDienst(p, tausch.datum || heute()))
+                {tauschPartnerKandidaten(m, ich, tausch.datum || heute())
                   .map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel></Field>
+            {tausch.datum && tausch.partnerId && (
+              <TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId: tausch.partnerId, von: tausch.datum }} />)}
             <Field label="Anmerkung"><Inp value={tausch.text} onChange={(e) => setTausch({ ...tausch, text: e.target.value })} /></Field>
             {fehler && <Fehlerband>{fehler}</Fehlerband>}
             <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>

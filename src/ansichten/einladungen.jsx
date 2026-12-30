@@ -237,6 +237,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
+  const [kopierStand, setKopierStand] = useState("");
   const [frage, setFrage] = useState(null);          // B1: welche Bestätigung der Server verlangt
   const [antwort, setAntwort] = useState("");
   const [liste, setListe] = useState(null);
@@ -278,7 +279,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
     if (letzterKey.current !== sitzKey) {
       letzterKey.current = sitzKey;
       setWahl(einzeln ? String(personId) : "");
-      setZugaenge(null); setFehler(null); setErgebnis(null); setFrage(null); setAntwort("");
+      setZugaenge(null); setFehler(null); setErgebnis(null); setKopierStand(""); setFrage(null); setAntwort("");
       setListe(null); setListeFehler(null); setHinweis(null); setFaktorcode(null); setZweit(null);
     }
     if (personen.length) laden();
@@ -300,7 +301,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
       if (art === "faktor") setFaktorcode({ ...await api.faktorcodeAusstellen(wahl, best), fuer: wahl });
       else {
         const zweite = zweit && !zweitFehlt ? zweitRumpf(zweit) : undefined;
-        setErgebnis({ ...await api.einladungAusstellen(wahl, best, zweite), fuer: wahl }); setZweit(null); laden();
+        setErgebnis({ ...await api.einladungAusstellen(wahl, best, zweite), fuer: wahl }); setKopierStand(""); setZweit(null); laden();
       }
       setFrage(null); setAntwort("");
     } catch (e) {
@@ -341,6 +342,10 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   };
 
   const link = ergebnis && typeof window !== "undefined" ? einladungsLink(window.location.origin, ergebnis.einladung) : null;
+  const kopiere = async (wert, was) => {
+    try { await navigator.clipboard.writeText(wert); setKopierStand(`${was} kopiert.`); }
+    catch { setKopierStand(`Kopieren ging nicht. Bitte ${was} markieren oder abschreiben.`); }
+  };
 
   return (<>
     <Card style={{ marginTop: 16 }} data-einladung-person={einzeln ? String(personId) : undefined}>
@@ -384,6 +389,11 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
             <code data-link style={{ display: "block", marginTop: 6, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13, WebkitUserSelect: "all", userSelect: "all" }}>{link}</code>
           </>)}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+            <Btn size="sm" kind="quiet" onClick={() => kopiere(ergebnis.einladung, "Einladung")}>Einladung kopieren</Btn>
+            {link && <Btn size="sm" kind="quiet" onClick={() => kopiere(link, "Link")}>Link kopieren</Btn>}
+            {kopierStand && <span role="status" style={{ fontSize: 12.5, color: C.dim }}>{kopierStand}</span>}
+          </div>
           <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
             Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
@@ -650,7 +660,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
     <div style={{ marginTop: 14 }}>
       <label htmlFor="einladung" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
         color: F.dim, marginBottom: 7 }}>Einladung</label>
-      <input id="einladung" value={einladung} onChange={(e) => setEinladung(e.target.value)}
+      <input id="einladung" value={einladung} onChange={(e) => { setFehler(null); setEinladung(e.target.value); }}
         onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && annehmen()} autoComplete="off" spellCheck={false}
         placeholder="Einladung einfügen" aria-invalid={!!fehler} aria-describedby={fehler ? "einladung-fehler" : undefined}
         style={{ width: "100%", padding: "11px 13px", fontSize: 14, borderRadius: "var(--v4-r-mittel)", boxSizing: "border-box",
