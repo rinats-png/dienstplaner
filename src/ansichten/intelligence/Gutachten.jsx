@@ -24,17 +24,40 @@ export const GUTACHTEN_UI = Object.freeze({
   kiBestaetigung: `Die KI-Zusammenfassung verbraucht bis zu ${GUTACHTEN_KI_CREDITS} Credits. Bitte ausdrücklich freigeben, um fortzufahren.`,
   kiFreigeben: `Mit ${GUTACHTEN_KI_CREDITS} Credits freigeben`,
   kiAbbrechen: "Abbrechen",
+  kiRueckfall: "Die KI-Zusammenfassung ist derzeit nicht verfügbar. Das berechnete Gutachten bleibt unverändert.",
   kiTransparenz: "KI-gestützter Entwurf · nicht veröffentlicht · rechtlich nicht geprüft · keine Personenbewertung.",
   verbessern: "Weg zum verbesserten Plan", verbessernLaeuft: "Verbesserungen werden berechnet …",
   verbessernFehlt: "Die Verbesserungen konnten nicht berechnet werden.", ansehen: "Optimierten Vorschlag ansehen",
+  aus: "Das Plan-Gutachten ist derzeit nicht freigeschaltet.",
+  verboten: "Das Plan-Gutachten steht für diese Rolle oder diesen Tarif derzeit nicht zur Verfügung.",
+  voruebergehend: "Das Plan-Gutachten ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.", fehler: "Das Gutachten konnte nicht erstellt werden. Bitte noch einmal versuchen.",
 });
 
 export async function gutachtenHolen(ym, laden = gutachtenLaden, opt = null) {
   try {
+    const freigabe = opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe)
+      && opt.creditsFreigabe >= 0 && opt.creditsFreigabe <= 40
+      ? opt.creditsFreigabe
+      : undefined;
     const r = opt && typeof opt === "object" ? await laden(ym, opt) : await laden(ym);
-    if (r && r.status === 200 && r.daten && Array.isArray(r.daten.konflikte)) return { ergebnis: r.daten, meldung: "" };
-    return { ergebnis: null, meldung: r && r.status === 429 ? GUTACHTEN_UI.zuViele : GUTACHTEN_UI.fehler };
+    if (r && r.status === 200 && r.daten && Array.isArray(r.daten.konflikte)) {
+      const z = r.daten.zusammenfassung;
+      const hatKi = Boolean(
+        z && z.verfuegbar === true && typeof z.text === "string" && z.text.trim()
+        && z.kennzeichnung && z.kennzeichnung.kiGestuetzt === true
+        && z.kennzeichnung.entwurf === true && z.kennzeichnung.veroeffentlicht === false,
+      );
+      return {
+        ergebnis: r.daten,
+        meldung: freigabe !== undefined && freigabe > 0 && !hatKi ? GUTACHTEN_UI.kiRueckfall : "",
+      };
+    }
+    if (r && r.status === 429) return { ergebnis: null, meldung: GUTACHTEN_UI.zuViele };
+    if (r && r.status === 404) return { ergebnis: null, meldung: GUTACHTEN_UI.aus };
+    if (r && r.status === 403) return { ergebnis: null, meldung: GUTACHTEN_UI.verboten };
+    if (r && r.status === 503) return { ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend };
+    return { ergebnis: null, meldung: GUTACHTEN_UI.fehler };
   } catch { return { ergebnis: null, meldung: GUTACHTEN_UI.fehler }; }
 }
 
@@ -133,15 +156,23 @@ export function PlanGutachten({ ym, sitz, oeffneTag = null, zeigeVerbessern = ()
   if (!frei || !GUTACHTEN_ROLLEN.includes(rolle)) return null;
   const holen = async (opt = null) => {
     const meins = ++nr.current;
+    const istKi = Boolean(opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe) && opt.creditsFreigabe > 0);
     setKiBestaetigungOffen(false);
-    setS({ busy: true, ergebnis: null, meldung: "" });
+    setS((prev) => ({ busy: true, ergebnis: istKi ? prev.ergebnis : null, meldung: "" }));
     const r = opt ? await gutachtenHolen(ym, laden, opt) : await gutachtenHolen(ym, laden);
     if (nr.current !== meins) return;
     const id = r.ergebnis && r.ergebnis.verbesserung && r.ergebnis.verbesserung.auftragId;
-    setS({ busy: false, ...r, rechnet: !!id });
+    const behalten = (prev) => (r.ergebnis !== null || !istKi ? r.ergebnis : prev.ergebnis);
+    setS((prev) => ({
+      busy: false,
+      ergebnis: behalten(prev),
+      meldung: r.meldung,
+      rechnet: !!id,
+      ...(r.ergebnis === null && istKi ? { verbessert: prev.verbessert, ohneZahlen: prev.ohneZahlen } : {}),
+    }));
     if (!id) return;
     const v = await verbesserungHolen(id, { gilt: () => nr.current === meins });
-    if (nr.current === meins) setS({ busy: false, ...r, rechnet: false, verbessert: v, ohneZahlen: !v });
+    if (nr.current === meins) setS((prev) => ({ busy: false, ergebnis: behalten(prev), meldung: r.meldung, rechnet: false, verbessert: v, ohneZahlen: !v }));
   };
   const kannKiAnfordern = Boolean(
     s.ergebnis

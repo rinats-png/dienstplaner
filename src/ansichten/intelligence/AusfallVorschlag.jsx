@@ -50,6 +50,9 @@ export const AUSFALL_TEXTE = Object.freeze({
   sprachBestaetigung: `Der Sprachvorschlag verbraucht bis zu ${AUSFALL_SPRACHVORSCHLAG_CREDITS} Credits. Bitte ausdrücklich freigeben, um fortzufahren.`,
   sprachFreigeben: `Mit ${AUSFALL_SPRACHVORSCHLAG_CREDITS} Credits freigeben`,
   sprachAbbrechen: "Abbrechen",
+  sprachRueckfall: "Der Sprachvorschlag ist derzeit nicht verfügbar. Die berechneten Kandidaten bleiben gültig.",
+  verboten: "Diese Funktion steht für deine Rolle oder deinen Tarif derzeit nicht zur Verfügung.",
+  voruebergehend: "Die Berechnung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Kandidaten konnten nicht berechnet werden. Bitte noch einmal versuchen.",
 });
@@ -158,8 +161,23 @@ export async function ausfallAusfuehren(anfrage, laden, opt = null) {
       ? opt.creditsFreigabe
       : undefined;
     const r = freigabe !== undefined ? await laden(anfrage, { creditsFreigabe: freigabe }) : await laden(anfrage);
-    if (r && r.status === 200 && r.daten && Array.isArray(r.daten.ergebnisse)) return { ergebnis: r.daten, meldung: "" };
-    return { ergebnis: null, meldung: r && r.status === 429 ? AUSFALL_TEXTE.zuViele : r && r.status === 400 ? AUSFALL_TEXTE.eingabe : AUSFALL_TEXTE.fehler };
+    if (r && r.status === 200 && r.daten && Array.isArray(r.daten.ergebnisse)) {
+      const z = r.daten.zusammenfassung;
+      const hatEntwurf = Boolean(
+        z && z.verfuegbar === true && typeof z.text === "string" && z.text.trim()
+        && z.kennzeichnung && z.kennzeichnung.kiGestuetzt === true
+        && z.kennzeichnung.entwurf === true && z.kennzeichnung.veroeffentlicht === false,
+      );
+      return {
+        ergebnis: r.daten,
+        meldung: freigabe !== undefined && freigabe > 0 && !hatEntwurf ? AUSFALL_TEXTE.sprachRueckfall : "",
+      };
+    }
+    if (r && r.status === 429) return { ergebnis: null, meldung: AUSFALL_TEXTE.zuViele };
+    if (r && r.status === 400) return { ergebnis: null, meldung: AUSFALL_TEXTE.eingabe };
+    if (r && r.status === 403) return { ergebnis: null, meldung: AUSFALL_TEXTE.verboten };
+    if (r && r.status === 503) return { ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend };
+    return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler };
   } catch { return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler }; }
 }
 
@@ -246,6 +264,7 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
   const [meldung, setMeldung] = useState("");
   const [sprachBestaetigungOffen, setSprachBestaetigungOffen] = useState(false);
   const aktiv = useRef(true);
+  const laufNr = useRef(0);
   useEffect(() => {
     aktiv.current = true;
     /* Demo-Sitzungen weist der Server auf /api/ausfallvorschlag/status bewusst mit 403 ab (FREMD(s)); andere Rollen fragen ebenfalls nicht. */
@@ -254,19 +273,27 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
     return () => { aktiv.current = false; };
   }, [status, rolle]);
   const waehlePerson = useCallback((id) => {
+    laufNr.current += 1;
     setPersonId(id);
     setWeitere((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev));
     setSprachBestaetigungOffen(false);
   }, []);
-  const waehleVon = useCallback((v) => { setVon(v); setSprachBestaetigungOffen(false); }, []);
-  const waehleBis = useCallback((b) => { setBis(b); setSprachBestaetigungOffen(false); }, []);
-  const waehleWeitere = useCallback((w) => { setWeitere(w); setSprachBestaetigungOffen(false); }, []);
+  const waehleVon = useCallback((v) => { laufNr.current += 1; setVon(v); setSprachBestaetigungOffen(false); }, []);
+  const waehleBis = useCallback((b) => { laufNr.current += 1; setBis(b); setSprachBestaetigungOffen(false); }, []);
+  const waehleWeitere = useCallback((w) => { laufNr.current += 1; setWeitere(w); setSprachBestaetigungOffen(false); }, []);
   const los = useCallback(async (opt = null) => {
+    const meins = ++laufNr.current;
+    const istCreditFreigabe = Boolean(opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe) && opt.creditsFreigabe > 0);
     const a = ausfallAnfrage(personId, von, bis, weitere);
     setSprachBestaetigungOffen(false);
-    setBusy(true); setMeldung(""); setAntwort(null);
+    setBusy(true); setMeldung("");
+    if (!istCreditFreigabe) setAntwort(null);
     const r = opt ? await ausfallAusfuehren(a, laden, opt) : await ausfallAusfuehren(a, laden);
-    if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
+    if (aktiv.current && laufNr.current === meins) {
+      if (r.ergebnis !== null || !istCreditFreigabe) setAntwort(r.ergebnis);
+      setMeldung(r.meldung);
+      setBusy(false);
+    }
   }, [personId, von, bis, weitere, laden]);
   const sprachFreigeben = useCallback(() => los({ creditsFreigabe: AUSFALL_SPRACHVORSCHLAG_CREDITS }), [los]);
   if (!frei || !AUSFALL_ROLLEN.includes(rolle)) return null;
