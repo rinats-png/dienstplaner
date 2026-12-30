@@ -118,7 +118,7 @@ function qualAusFrage(t, m) {
   for (const q of liste(m.qualifikationen).filter((x) => !x.nurStatus && x.id !== undefined).sort(nachKennung)) {
     const namen = [q.id, q.name, q.kurz].filter((s) => typeof s === "string" || typeof s === "number")
       .map((s) => falt(s).replace(/[.\-\s]+/g, " ").trim()).filter((s) => s.length >= 2);
-    if (namen.some((n) => wort(t, n.replace(/ /g, "\\s"))))
+    if (namen.some((n) => wort(t, n.replace(/ /g, "[.\\-\\s]+"))))
       return { id: String(q.id), name: typeof q.name === "string" ? q.name : String(q.id) };
   }
   return null;
@@ -128,7 +128,7 @@ function dienstAusFrage(t, m) {
   for (const da of liste(m.dienstarten).sort(nachKennung)) {
     const namen = [da.name, da.kurz].filter((s) => typeof s === "string")
       .map((s) => falt(s).replace(/[.\-\s]+/g, " ").trim()).filter((s) => s.length >= 2);
-    if (namen.some((n) => new RegExp(`(^|[^a-z0-9])${n.replace(/ /g, "\\s")}(dienst|schicht)?([^a-z0-9]|$)`).test(t))) return String(da.id);
+    if (namen.some((n) => new RegExp(`(^|[^a-z0-9])${n.replace(/ /g, "[.\\-\\s]+")}(dienst|schicht)?([^a-z0-9]|$)`).test(t))) return String(da.id);
   }
   return null;
 }

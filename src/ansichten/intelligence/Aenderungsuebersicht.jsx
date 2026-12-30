@@ -191,7 +191,7 @@ export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = 
             {gefiltert.map((e, i) => {
               const vonZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.vorher) : "";
               const nachZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.nachher) : "";
-              const artText = Object.hasOwn(AENDERUNG_TEXTE, e.art) ? AENDERUNG_TEXTE[e.art] : "";
+              const artText = ARTEN.includes(e.art) ? AENDERUNG_TEXTE[e.art] : "";
               return (
               <li key={`${e.personId}|${e.datum}|${i}`} className="c15a-zeile">
                 <div className="c15a-zeile-kopf">
@@ -281,7 +281,7 @@ export function MeineAenderungen({ rolle, uebersicht, initialFilter, fuss = null
             {gefiltert.map((e, i) => {
               const vonZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.vorher) : "";
               const nachZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.nachher) : "";
-              const artText = Object.hasOwn(AENDERUNG_TEXTE, e.art) ? AENDERUNG_TEXTE[e.art] : "";
+              const artText = ARTEN.includes(e.art) ? AENDERUNG_TEXTE[e.art] : "";
               return (
               <li key={`${e.datum}|${i}`} className="c15a-zeile">
                 <div className="c15a-zeile-kopf">

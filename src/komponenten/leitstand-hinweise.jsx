@@ -143,7 +143,8 @@ function Ergebnis({ e }) {
   if (!e || typeof e !== "object" || !Object.hasOwn(HINWEIS_ARTEN, e.art)) {
     return <p role="alert">Die Hinweise sind gerade nicht verfügbar.</p>;
   }
-  const punkte = (e.art === "fruehwarnungen" ? e.ereignisse : e.punkte) || [];
+  const rohPunkte = e.art === "fruehwarnungen" ? e.ereignisse : e.punkte;
+  const punkte = Array.isArray(rohPunkte) ? rohPunkte : [];
   const offen = Array.isArray(e.nichtBewertet) ? e.nichtBewertet : [];
   return (
     <div role="status" data-hinweise={e.art}>

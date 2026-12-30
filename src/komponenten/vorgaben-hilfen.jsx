@@ -55,7 +55,7 @@ export async function regelUebersetzenVomServer(satz, id, laden = regelUebersetz
       const d = r.daten;
       const gueltig = d.status === "abgelehnt"
         || (d.status === "rueckfrage" && Array.isArray(d.fragen))
-        || (d.status === "vorschlag" && !!d.vorgabe && typeof d.vorgabe === "object" && !!d.test && typeof d.test === "object");
+        || (d.status === "vorschlag" && !!d.vorgabe && typeof d.vorgabe === "object" && !Array.isArray(d.vorgabe) && !!d.test && typeof d.test === "object" && !Array.isArray(d.test));
       return gueltig ? { ergebnis: d, meldung: "" } : { ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler };
     }
     if (r && r.status === 404) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.aus };
@@ -136,7 +136,7 @@ export function RegelSatz({ sitz, neueId, onUebernehmen, start = "", laden = reg
         {!srv.busy && srv.meldung && <div>{srv.meldung}</div>}
         {r && r.status === "abgelehnt" && <div>{r.grund}</div>}
         {r && r.status === "rueckfrage" && Array.isArray(r.fragen) && r.fragen.map((f) => <div key={f}>{f}</div>)}
-        {r && r.status === "vorschlag" && r.vorgabe && typeof r.vorgabe === "object" && r.test && typeof r.test === "object" && <>
+        {r && r.status === "vorschlag" && r.vorgabe && typeof r.vorgabe === "object" && !Array.isArray(r.vorgabe) && r.test && typeof r.test === "object" && !Array.isArray(r.test) && <>
           <div>Vorschlag: <strong>{r.vorgabe.name}</strong>. {r.test.ok ? "Test mit Beispielfällen bestanden." : "Test mit Beispielfällen nicht bestanden."} Es ist noch nichts gespeichert.</div>
           <div><Btn size="sm" kind="primary" onClick={() => { seqRef.current += 1; onUebernehmen(r.vorgabe); setSatz(""); setR(null); setSrv({ busy: false, ergebnis: null, meldung: "" }); }}>In das Formular übernehmen</Btn></div>
         </>}

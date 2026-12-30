@@ -90,6 +90,8 @@ describe("W12 UI-Guards (F6, F15, F4/F11/F12, F16/F17, F8)", () => {
   it("vorgaben-hilfen: verwirft unvollständige F16-Serverantworten und verträgt sitz=null", async () => {
     expect(await regelUebersetzenVomServer("Nach N kein F", "vg-1", async () => ({ status: 200, daten: { ok: true, status: "rueckfrage" } }))).toEqual({ ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler });
     expect(await regelUebersetzenVomServer("Nach N kein F", "vg-1", async () => ({ status: 200, daten: { ok: true, status: "vorschlag", vorgabe: null, test: null } }))).toEqual({ ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler });
+    expect(await regelUebersetzenVomServer("Nach N kein F", "vg-1", async () => ({ status: 200, daten: { ok: true, status: "vorschlag", vorgabe: [], test: {} } }))).toEqual({ ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler });
+    expect(await regelUebersetzenVomServer("Nach N kein F", "vg-1", async () => ({ status: 200, daten: { ok: true, status: "vorschlag", vorgabe: {}, test: [] } }))).toEqual({ ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler });
     expect(renderToStaticMarkup(h(RegelSatz, { sitz: null, neueId: () => "vg-1", onUebernehmen() {} }))).toBe("");
     expect(renderToStaticMarkup(h(RegelKonflikte, { sitz: null }))).toBe("");
   });
@@ -174,10 +176,19 @@ describe("W12 Server-Guards (Support, Platzhalter, Rollen, Satzzeichen)", () => 
     expect(d.ausfuehren).not.toHaveBeenCalled();
   });
 
-  it("fragen-an-daten: Qualifikation oder Dienstart aus reinen Satzzeichen ('..') trifft nicht jede Frage", async () => {
+  it("fragen-an-daten: Qualifikation/Dienstart aus Satzzeichen ('..', '--') matcht nie, gültige Namen mit '-' / '.' ('P-FK', 'Erste-Hilfe', 'St. 1') matchen weiter", async () => {
     const b = betrieb();
-    b.qualifikationen = [...b.qualifikationen, { id: "dots", name: "..", kurz: "--" }];
-    b.dienstarten = [...b.dienstarten, { id: "dx", name: "..", kurz: "--" }];
+    b.qualifikationen = [
+      ...b.qualifikationen,
+      { id: "dots", name: "..", kurz: "--" },
+      { id: "pfk-sep", name: "P-FK", kurz: "P-FK" },
+      { id: "eh-sep", name: "Erste-Hilfe", kurz: "E-H" },
+    ];
+    b.dienstarten = [
+      ...b.dienstarten,
+      { id: "dx", name: "..", kurz: "--" },
+      { id: "st1", name: "St. 1", kurz: "St. 1", start: "07:00", ende: "15:00" },
+    ];
     const r = await frageAnDaten({
       sitzung: S.leitung,
       frage: "Wer ist am Montag frei?",
@@ -189,5 +200,41 @@ describe("W12 Server-Guards (Support, Platzhalter, Rollen, Satzzeichen)", () => 
     });
     expect(r.status).toBe("ok");
     expect(r.parameter.qualifikation).toBeNull();
+
+    const rPfk = await frageAnDaten({
+      sitzung: S.leitung,
+      frage: "Wer ist am Montag frei mit P-FK?",
+      heute: HEUTE,
+      ladeBestand: async () => bestand(b),
+      schalter: AN,
+      funktionenFreigegeben: ["F6"],
+      ausgeschlossenAm: offenePersonenAm,
+    });
+    expect(rPfk.status).toBe("ok");
+    expect(rPfk.parameter.qualifikation).toEqual({ id: "pfk-sep", name: "P-FK" });
+
+    const rEh = await frageAnDaten({
+      sitzung: S.leitung,
+      frage: "Wer ist am Montag frei mit Erste-Hilfe?",
+      heute: HEUTE,
+      ladeBestand: async () => bestand(b),
+      schalter: AN,
+      funktionenFreigegeben: ["F6"],
+      ausgeschlossenAm: offenePersonenAm,
+    });
+    expect(rEh.status).toBe("ok");
+    expect(rEh.parameter.qualifikation).toEqual({ id: "eh-sep", name: "Erste-Hilfe" });
+
+    const rSt = await frageAnDaten({
+      sitzung: S.leitung,
+      frage: "Wie ist die Besetzung am Montag für St. 1?",
+      heute: HEUTE,
+      ladeBestand: async () => bestand(b),
+      schalter: AN,
+      funktionenFreigegeben: ["F6"],
+      ausgeschlossenAm: offenePersonenAm,
+    });
+    expect(rSt.status).toBe("ok");
+    expect(rSt.parameter.dienstId).toBe("st1");
   });
 });
