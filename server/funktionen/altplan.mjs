@@ -61,15 +61,16 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
       }
     }
     const ausschnitt = naechsteIdx >= 0 ? [tabelle[i], tabelle[naechsteIdx]] : [tabelle[i]];
-    const probe = altplanZeilenAusTabelle(ausschnitt, { jahr });
+    const probe = altplanZeilenAusTabelle(ausschnitt, { jahr, mitKopfIdx: true });
     if (probe.status === "ok") {
-      kopfIdx = i;
+      const lokalerIdx = Number.isInteger(probe.kopfIdx) ? probe.kopfIdx : 0;
+      kopfIdx = lokalerIdx === 0 ? i : (naechsteIdx >= 0 ? naechsteIdx : i);
       aufbau = probe.aufbau;
       transponiert = probe.aufbau === "matrix" && ausschnitt.length === 2
-        && altplanZeilenAusTabelle([tabelle[i]], { jahr }).status !== "ok";
+        && altplanZeilenAusTabelle([tabelle[kopfIdx]], { jahr }).status !== "ok";
       break;
     }
-    if (probe.grund === "jahr_fehlt" || probe.grund === "spalten_mehrdeutig") return probe;
+    if (probe.grund === "jahr_fehlt" || probe.grund === "spalten_mehrdeutig" || probe.grund === "wochentag_konflikt") return probe;
   }
   if (kopfIdx < 0) return { status: "nicht_erkannt", grund: "kopf" };
   const kopf = tabelle[kopfIdx];
@@ -78,12 +79,29 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
   const chunkZeilen = aufbau === "matrix"
     ? Math.max(1, Math.floor(ALTPLAN_GRENZEN.chunkZeilen / maxSpalten))
     : ALTPLAN_GRENZEN.chunkZeilen;
-  const zeilen = [], herkunft = [], uebersprungen = [];
+  const zeilen = [], herkunft = [], uebersprungen = [], hinweise = [], hinweiseKeys = new Set();
   const seenDaten = transponiert ? new Set() : null;
-  for (let offset = datenStart; offset < tabelle.length; offset += chunkZeilen) {
-    const ende = Math.min(offset + chunkZeilen, tabelle.length);
+  let offset = datenStart;
+  let aktChunk = chunkZeilen;
+  while (offset < tabelle.length) {
+    const ende = Math.min(offset + aktChunk, tabelle.length);
     const teil = altplanZeilenAusTabelle([kopf, ...tabelle.slice(offset, ende)], { jahr });
-    if (teil.status !== "ok") return teil;
+    if (teil.status !== "ok") {
+      if (teil.grund === "zu_gross" && ende - offset > 1) {
+        aktChunk = Math.max(1, Math.floor((ende - offset) / 2));
+        continue;
+      }
+      return teil;
+    }
+    if (Array.isArray(teil.hinweise)) {
+      for (const h of teil.hinweise) {
+        const hk = JSON.stringify([h.code, h.spalte ?? null]);
+        if (!hinweiseKeys.has(hk) && hinweise.length < ALTPLAN_GRENZEN.bericht) {
+          hinweiseKeys.add(hk);
+          hinweise.push(h);
+        }
+      }
+    }
     if (seenDaten) {
       const chunkDaten = new Set();
       for (const zl of teil.zeilen) {
@@ -103,8 +121,10 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
       uebersprungen.push({ ...u, zeile: offset + (u.zeile - 1) });
     }
     if (zeilen.length > ALTPLAN_GRENZEN.gesamtZeilen) return { status: "nicht_erkannt", grund: "zu_gross" };
+    offset = ende;
+    aktChunk = chunkZeilen;
   }
-  return { status: "ok", aufbau, zeilen, herkunft, uebersprungen };
+  return { status: "ok", aufbau, zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
 }
 const MASKIERUNG_TEXT = Object.freeze({
   KI_GROESSE: "Die maskierte Tabellenbeschreibung ist zu groß und wird nicht weitergegeben.",
@@ -504,6 +524,7 @@ export async function altplanBehandeln(req, optionen = {}) {
       aufbau: t.aufbau,
       herkunft: t.herkunft,
       uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht),
+      ...(Array.isArray(t.hinweise) && t.hinweise.length ? { hinweise: t.hinweise } : {}),
       maskierung,
       ...(scopeAktiv ? { legendeHash, zuordnungsScope: { standortId, vorlageId } } : {}),
       vorschau,

@@ -1,0 +1,367 @@
+/* ==========================================================================
+   W13B — Regressionsschutz für Altplanimport-Defekte #1–#8 (Wave 13 Audit)
+   Rein synthetische Daten, kein Netz, keine echten KI-Aufrufe, ALTPLAN_UPLOAD_AN bleibt false.
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { altplanTabelleMaskieren, f7aPaketPruefen } from "../server/lib/intelligence/funktionen/altplan-maskierung.mjs";
+import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
+import {
+  altplanZeilenAusTabelle,
+  altplanStrukturAusTabelle,
+  tabelleAusText,
+  zelleAnalysieren,
+} from "../server/lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { altplanVorschau } from "../server/lib/intelligence/funktionen/altplan.mjs";
+import { datumAusZelle } from "../server/lib/import/personen.mjs";
+import { parseAltplanText } from "../server/lib/import/parser-kern.mjs";
+import { norm as bezNorm, abwesend } from "../server/lib/bezeichnungen.mjs";
+import { altplanTabelleAusText, altplanStelle } from "../src/lib/altplan-datei.js";
+import { ALTPLAN_UPLOAD_AN } from "../server/funktionen/altplan-upload.mjs";
+
+const mandantBasis = {
+  id: "m-w13",
+  name: "Klinik Test",
+  einheiten: [{ id: "e1", name: "Station A" }],
+  dienstarten: [
+    { id: "dF", kurz: "F", name: "Frühdienst", start: "06:00", ende: "14:00", pause: 30, nacht: false },
+    { id: "dS", kurz: "S", name: "Spätdienst", start: "14:00", ende: "22:00", pause: 30, nacht: false },
+    { id: "dOP", kurz: "OP", name: "OP-Dienst", start: "07:00", ende: "15:00", pause: 30, nacht: false },
+  ],
+  personen: [
+    { id: "p1", vorname: "Anna", nachname: "Müller", personalnummer: "1001", rolle: "leitung", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+    { id: "p2", vorname: "Eva", nachname: "Schäfer", personalnummer: "1002", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+  ],
+  abwesenheiten: [],
+  abweichungen: {},
+  einspruenge: [],
+  qualifikationen: [],
+  einstellungen: { maxFolge: 6, maxNachtFolge: 3 },
+};
+
+describe("W13B Altplanimport-Fixes #1–#8", () => {
+  it("#1: altplanTabelleMaskieren verarbeitet ≥ 48 Spalten (50–93 Tage & transponiert) ohne 4000-Zeichen-Abbruch", () => {
+    const sperrliste = sperrlisteBilden(mandantBasis, { raum: "w13-raum" });
+    const tage93 = ["Personalnummer", ...Array.from({ length: 93 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 9, 1 + i));
+      return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`;
+    })];
+    const m93 = altplanTabelleMaskieren({
+      tabelle: [tage93, ["1001", ...Array.from({ length: 93 }, () => "F")]],
+      sperrliste,
+      proben: 0,
+    });
+    expect(m93.ok).toBe(true);
+    expect(m93.aufbau).toBe("matrix");
+    expect(m93.fremdtextBloecke.length).toBeGreaterThan(1);
+    expect(m93.fremdtextBloecke.every((b) => b && typeof b.text === "string" && b.text.length <= 4000)).toBe(true);
+    expect(m93.fremdtextBloecke.map((b) => b.text).join("")).toBe(JSON.stringify(m93.paket));
+    expect(JSON.parse(m93.fremdtextBloecke.map((b) => b.text).join(""))).toEqual(m93.paket);
+    expect(f7aPaketPruefen(JSON.stringify(m93.paket))).toBe(true);
+    expect(m93.freischaltungGesperrt).toBe(true);
+
+    // Grenze knapp über 4000 Zeichen (mit "Tag 12" Leerzeichen-Integrität im Round-Trip)
+    const tage49 = ["Personalnummer", ...Array.from({ length: 49 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 9, 1 + i));
+      return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`;
+    })];
+    const m49 = altplanTabelleMaskieren({
+      tabelle: [tage49, ["1001", ...Array.from({ length: 49 }, () => "F")]],
+      sperrliste,
+      proben: 0,
+    });
+    expect(m49.ok).toBe(true);
+    expect(JSON.stringify(m49.paket).length).toBeGreaterThan(4000);
+    expect(m49.fremdtextBloecke.map((b) => b.text).join("")).toBe(JSON.stringify(m49.paket));
+    expect(JSON.parse(m49.fremdtextBloecke.map((b) => b.text).join("")).spalten.some((s) => s.ueberschrift === "Tag 12")).toBe(true);
+
+    const tr60 = altplanTabelleMaskieren({
+      tabelle: [["Datum", ...Array.from({ length: 60 }, (_, i) => `P${i}`)], ["01.11.2026", ...Array.from({ length: 60 }, () => "F")]],
+      sperrliste,
+      proben: 0,
+    });
+    expect(tr60.ok).toBe(true);
+    expect(tr60.fremdtextBloecke.length).toBeGreaterThan(1);
+  });
+
+  it("#3: Konfiguriertes Schichtkürzel OP hat Vorrang vor abwesend(); Krankenpfleger ausgenommen; (OP)-Personentag bleibt Art.-9-geschützt", async () => {
+    expect(abwesend(bezNorm("Krankenpfleger"))).toBe(false);
+    expect(abwesend(bezNorm("Gesundheits- und Krankenpflegerin"))).toBe(false);
+    expect(abwesend(bezNorm("Krankenpfleger (krank)"))).toBe(true);
+    expect(abwesend(bezNorm("OP"))).toBe(true);
+    expect(abwesend(bezNorm("AU"))).toBe(true);
+    expect(zelleAnalysieren("Krankenpfleger").zellZustand).toBe("dienst");
+    expect(zelleAnalysieren("OP").zellZustand).toBe("abwesenheit");
+
+    const sConf = altplanStrukturAusTabelle(
+      [["Personalnummer", "01.11.2026", "02.11.2026"], ["1001", "OP", "OP/K"]],
+      { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen },
+    );
+    expect(sConf.eintraege[0]).toMatchObject({ zellZustand: "dienst", dienstId: "dOP" });
+    expect(sConf.eintraege[1]).toMatchObject({ zellZustand: "abwesenheit", hinweis: "Abwesenheit (Art nicht übernommen)" });
+
+    const sUnconf = altplanStrukturAusTabelle(
+      [["Personalnummer", "01.11.2026"], ["1001", "OP"]],
+      { dienstarten: mandantBasis.dienstarten.filter((d) => d.kurz !== "OP"), personen: mandantBasis.personen },
+    );
+    expect(sUnconf.eintraege[0]).toMatchObject({ zellZustand: "abwesenheit" });
+
+    const sTag = altplanStrukturAusTabelle(
+      [["Name", "01.11.2026"], ["Müller, Anna (OP)", "F"]],
+      { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen },
+    );
+    expect(sTag.eintraege[0].qualifikationHinweis).toMatchObject({ status: "ausgeschlossen", geschuetzterZusatzEntfernt: true });
+    expect(JSON.stringify(sTag)).not.toContain("(OP)");
+
+    const vConf = await altplanVorschau({
+      sitzung: { rolle: "leitung", person: "p1", bestand: "r-w13", betrieb: 0 },
+      anfrage: { zeilen: [{ personalnummer: "1001", datum: "2026-11-01", kuerzel: "OP" }] },
+      heute: "2026-10-25",
+      ladeBestand: async () => ({ mandanten: [mandantBasis] }),
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
+      funktionenFreigegeben: ["F7A"],
+    });
+    expect(vConf.zahlen.zugeordnet).toBe(1);
+    expect(vConf.unterschied.zeilen[0].vorschlag).toBe("dOP");
+
+    // Widersprüchliche Legende "OP = Operation" bei konfigurierter Dienstart OP → klaeren / legende_konflikt ohne Klartextleck
+    const sOpKonfl = altplanStrukturAusTabelle(
+      [
+        ["Legende"],
+        ["OP", "Operation"],
+        ["Personalnummer", "01.11.2026"],
+        ["1001", "OP"],
+      ],
+      { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen },
+    );
+    expect(sOpKonfl.status).toBe("klaeren");
+    expect(sOpKonfl.eintraege[0].quelle).toMatchObject({ status: "klaeren", zuordnungsgrund: "legende_konflikt" });
+    expect(sOpKonfl.eintraege[0].dienstId).toBeNull();
+    expect(sOpKonfl.rueckfragen.some((f) => f.typ === "legende_konflikt")).toBe(true);
+    expect(JSON.stringify(sOpKonfl)).not.toContain("Operation");
+    expect(sOpKonfl.legende.eintraege[0]).toMatchObject({ kuerzel: null, normCode: null, rolle: "abwesenheit", bedeutung: "Abwesenheit (Art nicht übernommen)" });
+    expect(JSON.stringify(sOpKonfl.legende)).not.toContain('"kuerzel":"OP"');
+    expect(JSON.stringify(sOpKonfl.legende)).not.toContain('"normCode":"op"');
+    expect(abwesend(bezNorm("Diagnose"))).toBe(true);
+    expect(abwesend(bezNorm("Krankmeldung"))).toBe(true);
+  });
+
+  it("#4: \"Müller, Anna (FK, OP)\" wird nach Entfernen des Klammer-Tags sauber auf Nachname/Vorname gesplittet & abgeglichen", () => {
+    const r = altplanStrukturAusTabelle(
+      [["Name", "01.11.2026"], ["Müller, Anna (FK, OP)", "F"]],
+      { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen },
+    );
+    expect(r.eintraege[0].personSchluessel).toBe("name:muller|anna");
+    expect(r.eintraege[0].personAbgleich).toMatchObject({ art: "name", personId: "p1" });
+    expect(r.eintraege[0].qualifikationHinweis).toMatchObject({
+      marker: [{ code: "FK" }],
+      geschuetzterZusatzEntfernt: true,
+      bestaetigt: false,
+    });
+    expect(JSON.stringify(r)).not.toMatch(/(?:^|[^A-Za-z])OP(?:$|[^A-Za-z])/);
+  });
+
+  it("#6: tabelleAusText dekodiert UTF-16LE/BE-BOM korrekt und weist UTF-32 ab", () => {
+    const le = Buffer.from("\uFEFFName\t01.11.2026\r\nMüller, Anna\tF\r\n", "utf16le");
+    const rLe = tabelleAusText(le);
+    expect(rLe).toMatchObject({ status: "ok", kodierung: "utf-16le", trenner: "\t" });
+    expect(rLe.zeilen).toEqual([["Name", "01.11.2026"], ["Müller, Anna", "F"]]);
+
+    const be = Buffer.alloc(le.length);
+    for (let i = 0; i < le.length; i += 2) { be[i] = le[i + 1]; be[i + 1] = le[i]; }
+    const rBe = tabelleAusText(be);
+    expect(rBe).toMatchObject({ status: "ok", kodierung: "utf-16be", trenner: "\t" });
+    expect(rBe.zeilen).toEqual([["Name", "01.11.2026"], ["Müller, Anna", "F"]]);
+
+    const utf32 = Buffer.from([0xff, 0xfe, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00]);
+    expect(tabelleAusText(utf32)).toEqual({ status: "nicht_erkannt", grund: "zeichensatz_ungueltig" });
+  });
+
+  it("#7: Pipe-Trenner, Gesamt-Summenzeile, Kommasplit in Matrix, Wochentags-Unterzeile und altplanStelle-Kopfsuche 40", () => {
+    const pipe = "Name|01.11.2026|02.11.2026\nMüller, Anna|F|S\n";
+    expect(tabelleAusText(pipe)).toMatchObject({ status: "ok", trenner: "|", zeilen: [["Name", "01.11.2026", "02.11.2026"], ["Müller, Anna", "F", "S"]] });
+    expect(altplanTabelleAusText(pipe)).toEqual({ tabelle: [["Name", "01.11.2026", "02.11.2026"], ["Müller, Anna", "F", "S"]] });
+
+    const mitSumme = [["Name", "01.11.2026", "02.11.2026"], ["Anna Müller", "F", "S"], ["Gesamtbach", "F", "S"], ["Gesamt", "1", "1"]];
+    const zSum = altplanZeilenAusTabelle(mitSumme);
+    expect(zSum.zeilen.map((z) => z.name)).toEqual(["Anna Müller", "Anna Müller", "Gesamtbach", "Gesamtbach"]);
+    expect(zSum.uebersprungen).toEqual([{ zeile: 4, grund: "summenzeile" }]);
+    const sSum = altplanStrukturAusTabelle(mitSumme, { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen });
+    expect(sSum.eintraege.some((e) => e.personSchluessel === "name:gesamtbach")).toBe(true);
+    expect(sSum.eintraege.every((e) => e.personSchluessel !== "name:gesamt")).toBe(true);
+
+    const zKomma = altplanZeilenAusTabelle([
+      ["Personalnummer", "01.11.2026", "02.11.2026", "03.11.2026", "04.11.2026", "05.11.2026"],
+      ["1001", "F, S", "7,5", "7,5h", "-7,5", "F, 7,5"],
+    ]);
+    expect(zKomma.zeilen).toEqual([
+      { personalnummer: "1001", datum: "2026-11-01", kuerzel: "F" },
+      { personalnummer: "1001", datum: "2026-11-01", kuerzel: "S" },
+      { personalnummer: "1001", datum: "2026-11-02", kuerzel: "7,5" },
+      { personalnummer: "1001", datum: "2026-11-03", kuerzel: "7,5h" },
+      { personalnummer: "1001", datum: "2026-11-04", kuerzel: "-7,5" },
+      { personalnummer: "1001", datum: "2026-11-05", kuerzel: "F" },
+      { personalnummer: "1001", datum: "2026-11-05", kuerzel: "7,5" },
+    ]);
+    const sDez = altplanStrukturAusTabelle([["Personalnummer", "01.11.2026", "02.11.2026"], ["1001", "7,5", "7,5 Std"]], { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen });
+    expect(sDez.eintraege).toHaveLength(2);
+
+    const wtText = parseAltplanText({ text: "Dienstplan\nName;01.11.2026;02.11.2026;03.11.2026\n;So;Mo;Di\nAnna;F;S;F\n" });
+    expect(wtText.blaetter[0].zeilenRollen[2]).toBe("kopfzeile");
+    expect(wtText.eintraege.some((e) => e.kuerzel === "So" || e.kuerzel === "Mo")).toBe(false);
+
+    const nach12Leer = [...Array.from({ length: 12 }, () => []), ["Name", "01.11.2026"], ["Anna Müller", "F"]];
+    expect(altplanStelle(nach12Leer, { zeile: 14, spalte: 2 })).toEqual({ person: "Anna Müller", datum: "01.11.2026" });
+  });
+
+  it("#8: Deutsche Monatsnamen mit 4-stelliger Jahreszahl in datumAusZelle & Tabellen; DD.MM.YY bleibt abgelehnt (E-2)", () => {
+    expect(datumAusZelle("1. Nov. 2026")).toEqual({ wert: "2026-11-01" });
+    expect(datumAusZelle("01. November 2026")).toEqual({ wert: "2026-11-01" });
+    expect(datumAusZelle("1. Dez 2026")).toEqual({ wert: "2026-12-01" });
+    expect(datumAusZelle("15. März 2026")).toEqual({ wert: "2026-03-15" });
+    expect(datumAusZelle("15. Sept. 2026")).toEqual({ wert: "2026-09-15" });
+    expect(datumAusZelle("31. Februar 2026").ungueltig).toBe(true);
+    expect(datumAusZelle("01.11.26")).toEqual({ ungueltig: true, grund: "jahr-zweistellig" });
+    expect(datumAusZelle("1. Nov. 26").ungueltig).toBe(true);
+
+    const r = altplanZeilenAusTabelle([["Name", "1. Nov. 2026", "2. November 2026"], ["Anna Müller", "F", "S"]]);
+    expect(r.status).toBe("ok");
+    expect(r.zeilen.map((z) => z.datum)).toEqual(["2026-11-01", "2026-11-02"]);
+  });
+});
+
+describe("W13B HTTP-Endpunkt /api/altplan-vorschau (#1, #2, #5) & ALTPLAN_UPLOAD_AN=false", () => {
+  let wurzel, tok, altplanHandler, prevEnv;
+  const WIRT = "127.0.0.1:43105";
+  let nr = 1;
+
+  const post = async (handler, pfad, body, token) => {
+    nr += 1;
+    const h = {
+      host: WIRT,
+      origin: `http://${WIRT}`,
+      "content-type": "application/json",
+      "x-forwarded-for": `10.13.99.${nr}`,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    };
+    const res = await handler(new Request(`http://${WIRT}${pfad}`, { method: "POST", headers: h, body: JSON.stringify(body) }), {});
+    return { status: res.status, json: await res.json() };
+  };
+
+  beforeAll(async () => {
+    prevEnv = {
+      CENTRIC_DATEN: process.env.CENTRIC_DATEN,
+      CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
+      CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
+      CENTRIC_ALTPLAN_VORSCHAU: process.env.CENTRIC_ALTPLAN_VORSCHAU,
+      CENTRIC_TARIF_SPERREN: process.env.CENTRIC_TARIF_SPERREN,
+      CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT,
+    };
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-w13b-"));
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "w13b-test-pfeffer-0123456789abcdef";
+    process.env.CENTRIC_ALTPLAN_VORSCHAU = "true";
+    process.env.CENTRIC_TARIF_SPERREN = "aus";
+    process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT = "aus";
+
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const B = await import("../server/lib/bestand.mjs");
+    const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    const daten = (await import("../server/funktionen/daten.mjs")).default;
+    altplanHandler = (await import("../server/funktionen/altplan.mjs")).default;
+
+    const st = getStore({ name: "centric", consistency: "strong" });
+    await B.bestandSchreiben(st, "w13b", { version: 9, mandanten: [mandantBasis] }, { durch: "W13B" });
+    await kontoSchreiben(st, ablageSchluessel("W13B-LT-0001-TEST"), {
+      name: "Anna", bestand: "w13b", rolle: "leitung", person: "p1", betrieb: 0, mandantId: mandantBasis.id,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    tok = (await post(daten, "/api/anmelden", { zugangscode: "W13B-LT-0001-TEST" })).json.token;
+  });
+
+  afterAll(async () => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  });
+
+  it("ALTPLAN_UPLOAD_AN bleibt fest false", () => {
+    expect(ALTPLAN_UPLOAD_AN).toBe(false);
+  });
+
+  it("#1: 50-Tage-Matrix & 48-MA transponiert liefern HTTP 200 statt 400", async () => {
+    const days50 = ["Personalnummer", ...Array.from({ length: 50 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 9, 1 + i));
+      return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`;
+    })];
+    const r50 = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: [days50, ["1001", ...Array.from({ length: 50 }, () => "F")]] }, tok);
+    expect(r50.status).toBe(200);
+    expect(r50.json.status).toBe("ok");
+    expect(r50.json.vorschau.zahlen.gesamt).toBe(50);
+
+    const tr48 = [["Datum", ...Array.from({ length: 48 }, (_, i) => `P${i}`)], ["01.11.2026", ...Array.from({ length: 48 }, () => "F")]];
+    const rTr = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: tr48 }, tok);
+    expect(rTr.status).toBe(200);
+    expect(rTr.json.status).toBe("ok");
+    expect(rTr.json.vorschau.zahlen.gesamt).toBe(48);
+  });
+
+  it("#2: 1-Zellen-Titelzeile vor Matrix (1600 Einträge) & Liste (1600 Zeilen) wird sauber gechunkt", async () => {
+    const mat = [
+      ["Dienstplan"],
+      ["Personalnummer", "01.11.2026", "02.11.2026", "03.11.2026", "04.11.2026"],
+      ...Array.from({ length: 400 }, () => ["1001", "F", "S", "-", "F"]),
+    ];
+    const rMat = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: mat }, tok);
+    expect(rMat.status).toBe(200);
+    expect(rMat.json.status).toBe("ok");
+    expect(rMat.json.vorschau.zahlen.gesamt).toBe(1600);
+    expect(rMat.json.herkunft[0]).toEqual({ zeile: 3, spalte: 2 });
+
+    const liste = [
+      ["Dienstplan"],
+      ["Personalnummer", "Datum", "Kürzel"],
+      ...Array.from({ length: 1600 }, (_, i) => ["1001", `${String((i % 28) + 1).padStart(2, "0")}.11.2026`, "F"]),
+    ];
+    const rList = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: liste }, tok);
+    expect(rList.status).toBe(200);
+    expect(rList.json.status).toBe("ok");
+    expect(rList.json.vorschau.zahlen.gesamt).toBe(1600);
+    expect(rList.json.herkunft[0]).toEqual({ zeile: 3 });
+
+    // Multi-Shift-Matrix ("F, S"): Chunk von floor(1500/31)=48 Zeilen würde 48*31*2=2976 Einträge liefern → adaptiv halbiert
+    const days31 = ["Personalnummer", ...Array.from({ length: 31 }, (_, i) => `${String(i + 1).padStart(2, "0")}.10.2026`)];
+    const multiMat = [days31, ...Array.from({ length: 30 }, () => ["1001", ...Array.from({ length: 31 }, () => "F, S")])];
+    const rMulti = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: multiMat }, tok);
+    expect(rMulti.status).toBe(200);
+    expect(rMulti.json.status).toBe("ok");
+    expect(rMulti.json.vorschau.zahlen.gesamt).toBe(30 * 31 * 2);
+    expect(rMulti.json.herkunft[rMulti.json.herkunft.length - 1]).toEqual({ zeile: 31, spalte: 32 });
+  });
+
+  it("#5: wochentag_konflikt wird sofort gemeldet und hinweise (LEERE_SPALTENUEBERSCHRIFT) werden weitergereicht", async () => {
+    const badWt = [["Name", "01.11.2026", "02.11.2026"], ["", "Mo", "Di"], ["Anna Müller", "F", "S"]];
+    const rWt = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: badWt }, tok);
+    expect(rWt.status).toBe(200);
+    expect(rWt.json.status).toBe("nicht_erkannt");
+    expect(rWt.json.grund).toBe("wochentag_konflikt");
+
+    const merged = [
+      ["Personalnummer", "01.11.2026", null, "02.11.2026", null],
+      [null, "Früh", "Spät", "Früh", "Spät"],
+      ["1001", "F", "", "", "S"],
+    ];
+    const rM = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: merged }, tok);
+    expect(rM.status).toBe(200);
+    expect(rM.json.hinweise).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "LEERE_SPALTENUEBERSCHRIFT", spalte: 3 }),
+      expect.objectContaining({ code: "LEERE_SPALTENUEBERSCHRIFT", spalte: 5 }),
+    ]));
+  });
+});

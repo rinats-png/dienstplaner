@@ -30,10 +30,10 @@ export function altplanDekodieren(puffer) {
   return new TextDecoder("utf-8", { fatal: true }).decode(b);
 }
 
-/** Trennzeichen: Tabulator (aus einer Tabelle kopiert) vor Semikolon vor Komma. */
+/** Trennzeichen: Tabulator (aus einer Tabelle kopiert) vor Semikolon vor Pipe vor Komma. */
 function trennerVon(text) {
   const probe = text.slice(0, 20000).split("\n").slice(0, 10).join("\n").replace(/"[^"]*"/g, "");
-  return probe.includes("\t") ? "\t" : probe.includes(";") ? ";" : ",";
+  return probe.includes("\t") ? "\t" : probe.includes(";") ? ";" : probe.includes("|") ? "|" : ",";
 }
 
 /**
@@ -73,7 +73,7 @@ export function altplanTabelleAusText(text) {
 }
 
 const TAG = /^\s*(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(\d{2}|\d{4})?)\s*$/;
-const KOPF_SUCHE_ZEILEN = 10;
+const KOPF_SUCHE_ZEILEN = 40;
 const PERSON_KOPF_SYNONYME = new Set([
   "personalnummer", "personalnr", "persnr", "pnr", "manr", "mitarbeiternr", "mitarbeiternummer",
   "vorname", "vorn", "nachname", "nachn", "familienname", "name",
