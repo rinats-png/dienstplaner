@@ -49,11 +49,12 @@ export function rollenAufpreisVorschau(m, rollenId, ym, d0) {
   try {
     const basis = preis(null, m, ym);
     if (!basis || !basis.rechnung || basis.kontaktEmpfohlen || basis.t?.aufAnfrage) return null;
+    const eintritt = ym && d0 && ym < d0.slice(0, 7) ? `${ym}-01` : d0;
     const probe = {
       id: "__vorschau_rolle__",
       rolle: rollenId,
       status: "aktiv",
-      eintritt: d0,
+      eintritt,
       austritt: null,
       bereich: "ALLE",
       imSchichtdienst: rollenId === "subplaner",
