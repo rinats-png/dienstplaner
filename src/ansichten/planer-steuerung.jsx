@@ -42,7 +42,7 @@ export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo =
 
       <section aria-label={T.schalter}>
         <p><strong>{T.schalter}: {wirksamer ? (z.schalterAn ? "an" : "aus") : (z.schalterAn ? T.schalterAn : T.schalterAus)}</strong>
-          {steuern && <>{" "}<Schalter an={z.schalterAn} label={T.schalter} onChange={(v) => onSchalter(v)} /></>}</p>
+          {steuern && <>{" "}<Schalter an={z.schalterAn} label={T.schalter} disabled={beschaeftigt} onChange={(v) => onSchalter(v)} /></>}</p>
         {z.schalterUnlesbar && <p role="alert">{T.schalterUnlesbar}</p>}
       </section>
 

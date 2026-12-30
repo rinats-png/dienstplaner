@@ -424,7 +424,8 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   /* Übernehmen und Zurücknehmen dürfen dieselben Rollen wie Anheften (Leitung, Planung, nie Demo; die Prüfung vergleicht beide Listen). */
   const zeigen = !!m && rechte.sehen && rechte.anheften && !!akt && typeof akt.planerVorschlagErzeugen === "function";
 
-  const alleZurueck = () => { erklaerungNr.current += 1; setErklaerungState({ busy: false, kiOffen: false, ergebnis: null, meldung: "" }); setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setErgebnis(null); setRueckErgebnis(null); setRueck(null); setStatus(null); setAnsageArt(null);
+  const erklaerungZurueck = () => { erklaerungNr.current += 1; setErklaerungState({ busy: false, kiOffen: false, ergebnis: null, meldung: "" }); };
+  const alleZurueck = () => { erklaerungZurueck(); setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setErgebnis(null); setRueckErgebnis(null); setRueck(null); setStatus(null); setAnsageArt(null);
     setListe({ zustand: "laden", eintraege: [], text: "" }); };
   useEffect(() => { epoche.current += 1; alleZurueck(); return abbrechenHier; }, [ym]);   // ein Vorschlag gilt für genau einen Monat; Monatswechsel und Verlassen beenden die eigene Berechnung
   useEffect(() => { if (ergebnis && ergebnisKopf.current) ergebnisKopf.current.focus(); }, [ergebnis]);
@@ -485,7 +486,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   const planerAktion = () => aktRef.current;
 
   const erstellen = (mitVarianten = false) => ausfuehren(async (monat, gilt) => {
-    setErgebnis(null); setRueckErgebnis(null); setGeprueft(null); setAbgelehnt([]); setRueck(null);
+    erklaerungZurueck(); setErgebnis(null); setRueckErgebnis(null); setGeprueft(null); setAbgelehnt([]); setRueck(null);
     rechnetHier.current = true;
     let r;
     try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); }, ...(mitVarianten === true ? { varianten: true } : {}) }); }
@@ -565,6 +566,6 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     onErklaerungKiOffen={(offenNeu) => setErklaerungState((st) => ({ ...st, kiOffen: offenNeu === true }))}
     onErklaerungKiFreigeben={() => holeErklaerung({ creditsFreigabe: PLANVORSCHLAG_KI_CREDITS })}
     onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
-    onBestaetigen={bestaetigen} onVerwerfen={() => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); }}
+    onBestaetigen={bestaetigen} onVerwerfen={() => { erklaerungZurueck(); setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); }}
     onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)} />;
 }

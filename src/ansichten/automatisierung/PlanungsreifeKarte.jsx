@@ -9,6 +9,7 @@ import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
 import { planerWegFehler, VORSCHLAG_NEU_LADEN } from "../../lib/planer-oberflaeche.js";
+import { BERICHT_STELLE_GRUND_TEXT } from "../../lib/planer-bericht.js";
 import { PLANER_AN, planerModusWirksam } from "../../../server/lib/engine/planer.mjs";
 import "../../crystal15/automatisierung-ui.css";
 
@@ -27,6 +28,11 @@ const PRIO_PILL = {
 const AUTO_FEHLER_TEXT = {
   "entwurf-unbekannt": "Für diesen Monat liegt kein gespeicherter Auto-Entwurf vor. Es wurde nichts verändert.",
   "nicht-automatisch": "Die automatische Planung ist für diesen Betrieb nicht aktiviert. Es wurde nichts übernommen.",
+};
+
+const AUTO_ZUSTAND_TEXT = {
+  wartet_debounce: "wartet kurz auf weitere Änderungen",
+  laeuft: "Berechnung läuft bereits",
 };
 
 const MAX_NAMEN = 6;
@@ -120,7 +126,10 @@ function entwurfWarnungen(entwurf, diensteMap) {
       if (!o || typeof o !== "object") return "";
       const tag = formatDatumKurz(o.datum);
       const dienst = diensteMap.get(String(o.dienstId)) || String(o.dienstId || "Dienst");
-      const grund = o.grund ? ` (${o.grund})` : "";
+      const grundText = typeof o.grund === "string" && Object.hasOwn(BERICHT_STELLE_GRUND_TEXT, o.grund)
+        ? BERICHT_STELLE_GRUND_TEXT[o.grund]
+        : (o.grund ? String(o.grund) : "");
+      const grund = grundText ? ` (${grundText})` : "";
       return [tag, dienst].filter(Boolean).join(" ") + grund;
     }).filter(Boolean);
     const rest = offen.length - beispiele.length;
@@ -403,6 +412,9 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const statusNeuLaden = () => setLadeZaehler((n) => n + 1);
 
   const ausloesen = async () => {
+    if (autoLaeuft) return;
+    setAutoLaeuft(true);
+    setAutoMeldung("");
     try {
       const r = await fetch("/api/planer-auto-ausloesen", {
         method: "POST",
@@ -411,10 +423,19 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         body: JSON.stringify({ ym: monat }),
       });
       const d = await r.json().catch(() => ({}));
-      setAutoMeldung(r.ok ? `Auto-Lauf vorgemerkt (${d.zustand || "wartet_debounce"}).` : autoWegFehler(r.status, d).text);
-      if (r.ok) statusNeuLaden();
+      if (r.ok && d.ok !== false) {
+        const zText = typeof d.zustand === "string" && Object.hasOwn(AUTO_ZUSTAND_TEXT, d.zustand)
+          ? AUTO_ZUSTAND_TEXT[d.zustand]
+          : "";
+        setAutoMeldung(zText ? `Auto-Lauf vorgemerkt (${zText}).` : "Auto-Lauf vorgemerkt.");
+        statusNeuLaden();
+      } else {
+        setAutoMeldung(autoWegFehler(r.status, d).text);
+      }
     } catch {
-      setAutoMeldung("Server derzeit nicht erreichbar.");
+      setAutoMeldung("Server derzeit nicht erreichbar. Es wurde nichts verändert.");
+    } finally {
+      setAutoLaeuft(false);
     }
   };
 
@@ -619,7 +640,9 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
 
       {modus === "automatisch" && urteil !== "nicht_bereit" && darfAutoStatus && (
         <div className="p0-aktionen">
-          <Btn size="sm" kind="quiet" onClick={ausloesen}>Auto-Entwurf anstoßen</Btn>
+          <Btn size="sm" kind="quiet" disabled={autoLaeuft} onClick={ausloesen}>
+            {autoLaeuft ? "Wird vorgemerkt …" : "Auto-Entwurf anstoßen"}
+          </Btn>
         </div>
       )}
       {autoMeldung && <p className="p0-hinweis" role="status" aria-live="polite">{autoMeldung}</p>}

@@ -200,13 +200,17 @@ export function Warndialog({ sitz, vorgang, onClose }) {
               <Lab style={{ marginBottom: 6 }}>{`Begründung (Pflicht, mindestens ${BEGRUENDUNG_MIN} Zeichen)`}</Lab>
               <Inp value={begruendung} maxLength={200} onChange={(e) => setBegruendung(e.target.value)}
                 aria-label="Begründung für die Überschreitung der Höchstzahl" />
+              {!begruendet && begruendung.trim().length > 0 && (
+                <div role="status" style={{ fontSize: 12, color: C.danger, marginTop: 5 }}>
+                  Noch {BEGRUENDUNG_MIN - begruendung.trim().length} Zeichen nötig (mindestens {BEGRUENDUNG_MIN}).
+                </div>)}
             </div>}
         </div>)}
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
         <Btn kind="quiet" onClick={onClose}>Ändern</Btn>
         <Btn kind={recht ? "danger" : stufe === "achtung" ? "warn" : "primary"} disabled={!kann} onClick={ausfuehren}>
-          {mehrere ? `${knopf} (${gewaehlt.length})` : knopf}</Btn>
+          {allesBelegt ? "Schließen" : mehrere ? `${knopf} (${gewaehlt.length})` : knopf}</Btn>
       </div>
       {vorgang.fussnote && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>{vorgang.fussnote}</div>}
     </Sheet>);

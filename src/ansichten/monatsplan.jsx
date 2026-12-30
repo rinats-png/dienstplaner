@@ -271,6 +271,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const unveroeffentlichteAnzahl = freigabe ? 0 : Math.max(1, aenderungenImMonat);
 
   const hatNebenAktionen = darf(sitz, "plan.view.unit") || darf(sitz, "org.edit") || darf(sitz, "plan.edit.unit") || darf(sitz, "pattern.edit");
+  const zeigeStunden = personen && stundenSichtbar(sitz);
   const { mb, mitPruefung, verstoesse, vorgabenOffen } = kennzahlDaten;
   const unterbesetzText = mb.mitBedarf > 0
     ? (mb.luecken > 0 ? `${mb.luecken} ${mb.luecken === 1 ? "offener Platz" : "offene Plätze"}` : "voll besetzt")
@@ -401,6 +402,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                       height: t ? (t.stufe === 2 ? 16 : 9) : 3,
                       background: t ? (t.stufe === 2 ? C.danger : C.warn) : C.line,
                       opacity: t ? 1 : .55 }} /></div></th>); })}
+              {zeigeStunden && <th aria-hidden="true" style={{ padding: "10px 14px 4px" }} />}
             </tr>
             <tr>
             <th style={{ position: "sticky", left: 0, zIndex: 2, background: "var(--c15-plan-fix, var(--v4-flaeche))", textAlign: "left",
@@ -422,11 +424,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                 {/* WP-40: unsichtbares Leerzeichen, damit der Kopf „So 01“ liest und nicht „So01“ (WCAG 2.5.3). */}
                 {" "}<div style={{ fontSize: 13, color: d === d0 ? C.accent : C.text, fontWeight: d === d0 ? 700 : 500, ...NUM }}>{pad(pISO(d).getDate())}</div>
               </th>); })}
-            {personen && stundenSichtbar(sitz) && <th scope="col" style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}><Lab>Std.</Lab></th>}
+            {zeigeStunden && <th scope="col" style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}><Lab>Std.</Lab></th>}
           </tr></thead>
           <tbody>
             {gefilterteEinheiten.length === 0 && sichtbareDienstarten.length === 0 && (
-              <tr><td colSpan={tage.length + 1 + (personen && stundenSichtbar(sitz) ? 1 : 0)}>
+              <tr><td colSpan={tage.length + 1 + (zeigeStunden ? 1 : 0)}>
                 <Leer titel="Keine Einträge" text="Mit diesem Filter wurden keine Einträge gefunden." />
               </td></tr>)}
             {gerenderteEinheiten.map(({ e, leute }) => (<Fragment key={e.id}>
@@ -466,9 +468,10 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                         Besetzungszeilen weiter unten. */}
                     <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />
                   </td>); })}
+                {zeigeStunden && <td aria-hidden="true" style={{ borderBottom: `1px solid ${C.lineSoft}` }} />}
               </tr>
               <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}
-                stunden={personen && stundenSichtbar(sitz)} /></Fragment>))}
+                stunden={zeigeStunden} /></Fragment>))}
             {sichtbareDienstarten.map((da, i) => (
               <tr key={da.id}>
                 <td style={{ position: "sticky", left: 0, zIndex: 1, background: "var(--c15-plan-fix, var(--v4-flaeche))", padding: "9px 20px",
@@ -504,6 +507,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                       {b.qualFehlt && <div title="Fachkraftquote nicht erfüllt"
                         style={{ width: 5, height: 5, borderRadius: "var(--v4-r-pille)", background: C.danger }} />}
                     </div></td>); })}
+                {zeigeStunden && <td aria-hidden="true" style={{ borderTop: i === 0 ? `2px solid ${C.line}` : `1px solid ${C.lineSoft}` }} />}
               </tr>))}
           </tbody>
         </table>
