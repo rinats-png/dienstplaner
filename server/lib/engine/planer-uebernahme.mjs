@@ -655,9 +655,11 @@ const BENUTZER = /^[A-Za-z0-9_.-]{1,64}$/;
 /** Ist `x` eine stabile Benutzerkennung? (Kennung der bestätigenden Person, kein Klarname.) */
 export const benutzerkennungOk = (x) => typeof x === "string" && BENUTZER.test(x);
 
-/** Zustandsnachweis eines Ersetzen-Datensatzes (Monat, Schlüssel, Vor- und Nachwerte in fester Reihenfolge). */
+/** Zustandsnachweis eines Ersetzen-Datensatzes (Monat, Schlüssel, Vor- und Nachwerte in fester Reihenfolge; `einsatz` nur wenn vorhanden, rückwärtskompatibel). */
 export function ersetzenZustand(ym, eintraege) {
-  return `sha256:${sha256Hex(stabil({ v: 1, art: ERSETZEN_ART, ym, eintraege: eintraege.map((e) => [e.schluessel, e.vorher, e.nachher]) }))}`;
+  const mitEinsatz = eintraege.some((e) => hat(e, "einsatz"));
+  return `sha256:${sha256Hex(stabil({ v: 1, art: ERSETZEN_ART, ym,
+    eintraege: eintraege.map((e) => (mitEinsatz ? [e.schluessel, e.vorher, e.nachher, hat(e, "einsatz") ? e.einsatz : null] : [e.schluessel, e.vorher, e.nachher])) }))}`;
 }
 
 /** Vorwert eines Ersetzen-Eintrags: null (fehlte), „-“ (frei) oder eine Dienstkennung. */
@@ -706,9 +708,14 @@ export function ersetzenAnwenden(m, ym, liste, kontext, o) {
       if (tausch ? !hat(ab, kn) || ab[kn] !== x.gegenDienstId : hat(ab, kn) && ab[kn] !== "-") return nein("seit-vorschlag-geaendert");
       const vorN = hat(ab, kn) ? ab[kn] : null;
       const nachV = tausch ? x.gegenDienstId : "-";
+      const einsatzVorher = !tausch && istObjekt(m.einsatzbereiche) && hat(m.einsatzbereiche, kv) && einheitKennungOk(m.einsatzbereiche[kv])
+        ? m.einsatzbereiche[kv]
+        : null;
       patch.abweichungen[kv] = nachV;
       patch.abweichungen[kn] = x.dienstId;
-      eintraege.push({ schluessel: kv, vorher: x.dienstId, nachher: nachV }, { schluessel: kn, vorher: vorN, nachher: x.dienstId });
+      eintraege.push(
+        { schluessel: kv, vorher: x.dienstId, nachher: nachV, ...(einsatzVorher !== null ? { einsatz: einsatzVorher } : {}) },
+        { schluessel: kn, vorher: vorN, nachher: x.dienstId });
       const prov = { quelle: "planer-verbessern", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer };
       aenderungen.push(
         { id: kennung("c-vu-", o.basis, kontext.jetzt, kv), personId: x.vonPersonId, datum: x.datum, von: x.dienstId, nach: nachV, zeit: zeitText(t), vorlauf: between(heute, x.datum), ...prov },
@@ -740,6 +747,7 @@ function ersetzenRueckLesen(ym, r) {
     const v = r.eintraege[i], n = r.eintraege[i + 1];
     for (const e of [v, n]) {
       if (!istObjekt(e) || !schluesselOk(e.schluessel, ym) || schl.has(e.schluessel) || !vorwertOk(e.vorher) || !(e.nachher === "-" || kennungOk(e.nachher))) return null;
+      if (hat(e, "einsatz") && (!einheitKennungOk(e.einsatz) || e.nachher !== "-")) return null;
       schl.add(e.schluessel);
     }
     /* Drei Formen, je mit n: → Dienst des von-Schlüssels. Ersetzen (derselbe Tag): von Dienst → „-“, n fehlt/„-“. Verschieben (dieselbe
@@ -772,14 +780,17 @@ export function ersetzenRueckgaengigPruefen(m, ym, satz, kontext) {
     const ab = m.abweichungen;
     const jetzt = (k) => (hat(ab, k) ? ab[k] : null);
     if (eintraege.every((e) => jetzt(e.schluessel) === e.vorher)) return nein("bereits-rueckgaengig");
+    const zu = istObjekt(m.einsatzbereiche) ? m.einsatzbereiche : {};
+    const gueltigeEinheiten = new Set((Array.isArray(m.einheiten) ? m.einheiten : []).filter((x) => istObjekt(x) && x.pool !== true).map((x) => x.id));
     const abgelehnt = [];
     eintraege.forEach((e, index) => {
       if (vergangen(e.schluessel.slice(-10), kontext) || e.schluessel.slice(-10) <= betriebstag(/** @type {Date} */ (zeitAus(kontext)))) abgelehnt.push({ index, grund: "vergangen" });
       else if (!hat(ab, e.schluessel) || ab[e.schluessel] !== e.nachher) abgelehnt.push({ index, grund: "seit-uebernahme-geaendert" });
+      else if (hat(e, "einsatz") && ((hat(zu, e.schluessel) && zu[e.schluessel] !== e.einsatz) || !gueltigeEinheiten.has(e.einsatz))) abgelehnt.push({ index, grund: "seit-uebernahme-geaendert" });
       else if (anh.aktiv.has(e.schluessel)) abgelehnt.push({ index, grund: "angeheftet" });
     });
     if (abgelehnt.length) return nein("eintrag-abgelehnt", { abgelehnt });
-    return { ok: true, eintraege: eintraege.map((e) => ({ schluessel: e.schluessel, vorher: e.vorher, nachher: e.nachher })) };
+    return { ok: true, eintraege: eintraege.map((e) => ({ schluessel: e.schluessel, vorher: e.vorher, nachher: e.nachher, ...(hat(e, "einsatz") ? { einsatz: e.einsatz } : {}) })) };
   } catch {
     return nein("pruefung-fehlgeschlagen");
   }
@@ -800,10 +811,14 @@ export function ersetzenRueckgaengigAnwenden(m, ym, satz, kontext, o) {
     if (!p.ok) return p;
     const t = /** @type {Date} */ (zeitAus(kontext));
     const heute = betriebstag(t);
+    /** @type {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} */
     const patch = { abweichungen: {} };
+    /** @type {Record<string, any>} */
+    const zuordnung = {};
     const aenderungen = [];
     for (const e of p.eintraege) {
       patch.abweichungen[e.schluessel] = e.vorher;
+      if (hat(e, "einsatz")) zuordnung[e.schluessel] = e.einsatz;
       const i = e.schluessel.lastIndexOf("|");
       const datum = e.schluessel.slice(i + 1);
       const roh = e.schluessel.slice(0, i);
@@ -811,6 +826,7 @@ export function ersetzenRueckgaengigAnwenden(m, ym, satz, kontext, o) {
       aenderungen.push({ id: kennung("c-vr-", satz.zustand, kontext.jetzt, e.schluessel), personId: person, datum, von: e.nachher, nach: e.vorher === null ? "-" : e.vorher,
         zeit: zeitText(t), vorlauf: between(heute, datum), quelle: "planer-verbessern-rueckgaengig", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer });
     }
+    if (Object.keys(zuordnung).length) patch.einsatzbereiche = zuordnung;
     const tage = p.eintraege.map((e) => e.schluessel.slice(-10)).sort();
     return { ok: true, patch,
       protokoll: { modul: "planer", art: ERSETZEN_PROTOKOLL.rueckgaengig, am: kontext.jetzt, von: o.benutzer, rolle: kontext.rolle, variante: o.variante,

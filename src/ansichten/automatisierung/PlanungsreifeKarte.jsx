@@ -114,15 +114,22 @@ function entwurfWarnungen(entwurf, diensteMap) {
       detail: `Gesetz: ${Number(entwurf.rang.gesetz) || 0}, Pflichtvorgaben: ${Number(entwurf.rang.muss) || 0}. Bitte vor einer Übernahme prüfen.`,
     });
   }
-  const ausgeschl = entwurf.ausgeschlosseneIds && Array.isArray(entwurf.ausgeschlosseneIds.personen)
-    ? entwurf.ausgeschlosseneIds.personen.length : 0;
+  const ausgeschlObj = entwurf.ausgeschlosseneIds && typeof entwurf.ausgeschlosseneIds === "object" ? entwurf.ausgeschlosseneIds : null;
+  const ausgeschl = ausgeschlObj && Array.isArray(ausgeschlObj.personen) ? ausgeschlObj.personen.length : 0;
+  const ausgeschlAbw = ausgeschlObj && Array.isArray(ausgeschlObj.abwesenheiten) ? ausgeschlObj.abwesenheiten.length : 0;
+  const ausgeschlVorg = ausgeschlObj && Array.isArray(ausgeschlObj.vorgaben) ? ausgeschlObj.vorgaben.length : 0;
   const voraussetzungen = Array.isArray(entwurf.voraussetzungen) ? entwurf.voraussetzungen : [];
-  if (entwurf.status === "teilplan" || entwurf.teilplan === true || ausgeschl > 0) {
+  if (entwurf.status === "teilplan" || entwurf.teilplan === true || ausgeschl > 0 || ausgeschlAbw > 0 || ausgeschlVorg > 0) {
     const gruende = voraussetzungen.map((v) => (v && v.text ? String(v.text) : "")).filter(Boolean).slice(0, 3);
+    const teile = [
+      ...(ausgeschl > 0 ? [`${ausgeschl} Person${ausgeschl === 1 ? "" : "en"}`] : []),
+      ...(ausgeschlAbw > 0 ? [`${ausgeschlAbw} Abwesenheit${ausgeschlAbw === 1 ? "" : "en"}`] : []),
+      ...(ausgeschlVorg > 0 ? [`${ausgeschlVorg} Vorgabe${ausgeschlVorg === 1 ? "" : "n"}`] : []),
+    ];
     warnungen.push({
       id: "teilplan",
       prioritaet: "hoch",
-      titel: ausgeschl > 0 ? `Teilplan: ${ausgeschl} Person${ausgeschl === 1 ? "" : "en"} vorerst ausgeklammert` : "Teilplan mit offenen Voraussetzungen",
+      titel: teile.length > 0 ? `Teilplan: ${teile.join(", ")} vorerst ausgeklammert` : "Teilplan mit offenen Voraussetzungen",
       detail: gruende.length ? gruende.join(" · ") : "Einige Voraussetzungen fehlten bei der Berechnung.",
     });
   }

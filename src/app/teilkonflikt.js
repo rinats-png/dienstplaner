@@ -702,6 +702,45 @@ export function eintraegeSetzen(lokal, fassung) {
 /* ------------------------------------------------------------------------ */
 /* Antwort des Servers                                                      */
 
+/** Serverseitig beim Speichern entfernte Einträge (z. B. verwaiste `einsatzbereiche` nach Dienst-Entfernung) in der Basis mitführen. */
+function basisMitBereinigt(basis, bereinigtListe) {
+  if (!bereinigtListe.length) return basis;
+  const neu = { ...basis };
+  for (const b of bereinigtListe) {
+    if (!objekt(neu[b.feld])) continue;
+    const kopie = { ...neu[b.feld] };
+    for (const k of b.keys) delete kopie[k];
+    neu[b.feld] = kopie;
+  }
+  return neu;
+}
+
+/**
+ * Nach dem Speichern: serverseitig bereinigte Schlüssel auch lokal entfernen, aber nur wenn sie noch dem vorherigen
+ * Basiswert entsprechen (eine parallele Eingabe während des Sendens bleibt erhalten).
+ * @param {any} lokal
+ * @param {Array<{feld: string, keys: string[], vorher: Record<string, any>}>} bereinigtListe
+ */
+export function bereinigtNachSpeichern(lokal, bereinigtListe) {
+  if (!objekt(lokal) || !Array.isArray(bereinigtListe) || !bereinigtListe.length) return lokal;
+  let neu = lokal;
+  for (const b of bereinigtListe) {
+    if (!objekt(neu[b.feld])) continue;
+    let kopie = null;
+    for (const k of b.keys) {
+      if (!hat(neu[b.feld], k)) continue;
+      if (!gleich(neu[b.feld][k], b.vorher[k])) continue;
+      if (!kopie) kopie = { ...neu[b.feld] };
+      delete kopie[k];
+    }
+    if (kopie) {
+      if (neu === lokal) neu = { ...lokal };
+      neu[b.feld] = kopie;
+    }
+  }
+  return neu;
+}
+
 /**
  * Antwort auf einen gesendeten Rumpf verarbeiten.
  * @param {any} zustand
@@ -725,10 +764,26 @@ export function antwortVerarbeiten(zustand, antwort) {
       const x = z.neu === null ? null : liste.find((y) => y && y.id === z.id);
       if (x && x.wert !== undefined && x.wert !== null) aufgenommen.push({ feld: z.feld, id: z.id, gesendet: z.neu, wert: x.wert });
     }
-    return { ergebnis: "gespeichert", aufgenommen,
-      zustand: { ...ohne, basis: basisMitFassung(basisMit(zustand.basis, u.delta), aufgenommen),
-      /* Nur die Versionen der eben geschriebenen Kernfelder: Deren Basiswert ist jetzt der gesendete. */
-      versionen: versionenMit(zustand.versionen, d.versionen, new Set(Object.keys(u.delta.kern || {}))),
+    const bereinigtListe = [];
+    const kernMitWert = new Set(Object.keys(u.delta.kern || {}));
+    const basisNachDelta = basisMit(zustand.basis, u.delta);
+    if (objekt(d.bereinigt) && Array.isArray(d.bereinigt.einsatzbereiche) && d.bereinigt.einsatzbereiche.length && objekt(basisNachDelta.einsatzbereiche)) {
+      const vorher = {};
+      const keys = [];
+      for (const k of d.bereinigt.einsatzbereiche) {
+        if (typeof k !== "string" || !hat(basisNachDelta.einsatzbereiche, k)) continue;
+        vorher[k] = basisNachDelta.einsatzbereiche[k];
+        keys.push(k);
+      }
+      if (keys.length) {
+        bereinigtListe.push({ feld: "einsatzbereiche", keys, vorher });
+        kernMitWert.add("einsatzbereiche");
+      }
+    }
+    return { ergebnis: "gespeichert", aufgenommen, ...(bereinigtListe.length ? { bereinigt: bereinigtListe } : {}),
+      zustand: { ...ohne, basis: basisMitBereinigt(basisMitFassung(basisNachDelta, aufgenommen), bereinigtListe),
+      /* Versionen der geschriebenen Kernfelder und serverseitig bereinigter Zuordnungen (`einsatzbereiche`). */
+      versionen: versionenMit(zustand.versionen, d.versionen, kernMitWert),
       epoche: typeof d.epoche === "string" && d.epoche ? d.epoche : zustand.epoche,
       unklar: zustand.unklar.filter((x) => !ids.has(x)) } };
   }
@@ -904,7 +959,7 @@ export function neuAufsetzen(zustand, antwort, lokal) {
   if (zustand.phase === "neuLaden") return { ergebnis: "neuLaden", zustand, lokal };
   /* Eine vorgemerkte Zusammenführung zuerst anwenden (sonst bildete deltaRoh das Delta aus ungemischtem Stand). */
   if (Array.isArray(zustand.mischen) && zustand.mischen.length) ({ zustand, lokal } = mischungAnwenden(zustand, lokal));
-  const frisch = teilwegStart(antwort, zustand.mandantId);
+  const frisch = teilwegStart(antwort, zustand.mandantId, zustand.rolle);
   if (!frisch) return { ergebnis: "aus", zustand: null, lokal };
   /* Nicht nur unklare Segmente, auch jede noch nicht aufgelöste Konfliktfrage: Ihre Basis trägt schon den
      fremden Wert. Ohne das würde aus einer offenen Frage nach dem Neuladen still „meins". */
