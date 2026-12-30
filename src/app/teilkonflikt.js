@@ -767,7 +767,10 @@ export function antwortVerarbeiten(zustand, antwort) {
     const bereinigtListe = [];
     const kernMitWert = new Set(Object.keys(u.delta.kern || {}));
     const basisNachDelta = basisMit(zustand.basis, u.delta);
-    if (objekt(d.bereinigt) && Array.isArray(d.bereinigt.einsatzbereiche) && d.bereinigt.einsatzbereiche.length && objekt(basisNachDelta.einsatzbereiche)) {
+    const ebBasisStimmt = hat(u.delta.kern || {}, "einsatzbereiche")
+      || (objekt(d.bereinigt) && typeof d.bereinigt.vorherVersion === "string"
+        && d.bereinigt.vorherVersion === zustand.versionen["kern:einsatzbereiche"]);
+    if (ebBasisStimmt && objekt(d.bereinigt) && Array.isArray(d.bereinigt.einsatzbereiche) && d.bereinigt.einsatzbereiche.length && objekt(basisNachDelta.einsatzbereiche)) {
       const vorher = {};
       const keys = [];
       for (const k of d.bereinigt.einsatzbereiche) {

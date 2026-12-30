@@ -120,7 +120,7 @@ import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom } from "../lib/nachgeben.mjs";
 import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
-import { TEILWEG_FORMAT, erlaubteEintragFelder, ANHANG_FELDER, ANHANG_ROLLEN, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
+import { TEILWEG_FORMAT, erlaubteEintragFelder, ANHANG_FELDER, ANHANG_ROLLEN, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen, version as teilVersion } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, jsonBytes, jsonBytesFestSchritte, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben, journalSchluessel,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler, bestandEinsatzortAmFehler, einsatzortAmAngleichen } from "../lib/geo.mjs";
@@ -3934,7 +3934,7 @@ async function behandeln(req, context, ctx) {
             if (!teilBeruehrt.kern.includes("einsatzbereiche")) teilBeruehrt.kern.push("einsatzbereiche");
             const entferntEB = Object.keys(ebVorB).filter((k) => (!ebNachB || !Object.prototype.hasOwnProperty.call(ebNachB, k))
               && !!teilEBSichtVorher && Object.prototype.hasOwnProperty.call(teilEBSichtVorher, k));
-            if (entferntEB.length) teilBereinigt = { einsatzbereiche: entferntEB };
+            if (entferntEB.length) teilBereinigt = { einsatzbereiche: entferntEB, vorherVersion: teilVersion(teilEBSichtVorher) };
             if (c) return { stufe1: "einsatzbereiche-bereinigt" };
           }
         }

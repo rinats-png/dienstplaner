@@ -160,7 +160,36 @@ describe("Fix 1 (P1): teilplanVorbereiten fail-closed bei Abwesenheiten, Vorgabe
       rumpf: { ym: "2027-01", aufgabeId: entwurf.aufgabeId, basis: entwurf.basis, entwurfHash: entwurf.entwurfHash, auswahl: entwurf.gesetzt.map((_, i) => i), bestaetigt: true },
     });
     expect(uRes.status).toBe(200);
-    expect(st.daten.entwurf.gesetzt.some((g) => g.personId === "p1")).toBe(false);
+    const { bestandLesenStreng } = await import("../server/lib/bestand.mjs");
+    const gespeichert = (await bestandLesenStreng(store, "r-auto-1")).bestand.mandanten[0];
+    expect(Object.keys(gespeichert.abweichungen || {}).some((k) => k.startsWith("p1|"))).toBe(false);
+    expect(Object.keys(gespeichert.abweichungen || {}).length).toBeGreaterThan(0);
+  });
+
+  it("weist doppelte und null-IDs in abwesenheiten und vorgaben fail-closed ab", () => {
+    const mDupAbw = basisBetrieb({
+      abwesenheiten: [
+        { id: "ab1", personId: "p1", art: "krank", von: "2027-01-10", bis: "2027-01-12" },
+        { id: "ab1", personId: "p2", art: "krank", von: "2027-01-15", bis: null },
+      ],
+    });
+    expect(mitTagesdatum(HEUTE, () => planerEinstieg(mDupAbw, "2027-01", { knopf: false, heute: HEUTE, teilplan: true }).status)).toBe("nicht_planungsreif");
+
+    const mNullAbw = basisBetrieb({
+      abwesenheiten: [
+        { id: null, personId: "p1", art: "krank", von: "2027-01-10", bis: null },
+        { id: null, personId: "p2", art: "krank", von: "2027-01-15", bis: null },
+      ],
+    });
+    expect(mitTagesdatum(HEUTE, () => planerEinstieg(mNullAbw, "2027-01", { knopf: false, heute: HEUTE, teilplan: true }).status)).toBe("nicht_planungsreif");
+
+    const mDupVorg = basisBetrieb({
+      vorgaben: [
+        { id: "v1", titel: "Muss gültig", status: "aktiv", staerke: "muss", regelart: "zaehlregel", parameter: { max: 5 } },
+        { id: "v1", titel: "Wunsch kaputt", status: "aktiv", staerke: "wunsch", regelart: "ungueltig", parameter: {} },
+      ],
+    });
+    expect(mitTagesdatum(HEUTE, () => planerEinstieg(mDupVorg, "2027-01", { knopf: false, heute: HEUTE, teilplan: true }).status)).toBe("nicht_planungsreif");
   });
 
   it("klammert bei vertauschtem von/bis die betroffene Person aus und lehnt unbekannte personId fail-closed ab", () => {
@@ -211,6 +240,20 @@ describe("Fix 1 (P1): teilplanVorbereiten fail-closed bei Abwesenheiten, Vorgabe
     mKurz.dienstarten[0] = { ...mKurz.dienstarten[0], mindestQual: { pfk: 3 } };
     const rKurz = mitTagesdatum(HEUTE, () => planerEinstieg(mKurz, "2027-01", { knopf: false, heute: HEUTE, teilplan: true }));
     expect(rKurz.status).toBe("nicht_planungsreif");
+
+    // Person mit gültiger Haupt- und unbekannter Zusatzqualifikation: Ausschluss reißt mindestQual: { pfk: 2 } -> fail-closed
+    const mZusatz = basisBetrieb();
+    mZusatz.dienstarten[0] = { ...mZusatz.dienstarten[0], mindestQual: { pfk: 2 } };
+    mZusatz.personen[0] = { ...mZusatz.personen[0], qualifikationen: ["pfk", "unbekannt-zusatz"] };
+    const rZusatz = mitTagesdatum(HEUTE, () => planerEinstieg(mZusatz, "2027-01", { knopf: false, heute: HEUTE, teilplan: true }));
+    expect(rZusatz.status).toBe("nicht_planungsreif");
+
+    // Globaler Mangel (traeger.length < k) bleibt auch dann fail-closed, wenn ein Träger eine unbekannte Zusatzqualifikation hat
+    const mTraegerKurz = basisBetrieb();
+    mTraegerKurz.dienstarten[0] = { ...mTraegerKurz.dienstarten[0], mindestQual: { pfk: 3 } };
+    mTraegerKurz.personen[0] = { ...mTraegerKurz.personen[0], qualifikationen: ["pfk", "unbekannt-zusatz"] };
+    const rTraegerKurz = mitTagesdatum(HEUTE, () => planerEinstieg(mTraegerKurz, "2027-01", { knopf: false, heute: HEUTE, teilplan: true }));
+    expect(rTraegerKurz.status).toBe("nicht_planungsreif");
   });
 
   it("zeigt ausgeklammerte Personen, Abwesenheiten und Vorgaben in AutoEntwurfBereich an", () => {
@@ -307,7 +350,8 @@ describe("Fix 2 (P1): WP-48 POST /api/bestand/teile synchronisiert bereinigte ei
       uebernehmen: (neuB) => { bestand = neuB; },
     });
     expect(r1.ergebnis).toBe("gespeichert");
-    expect(r1.antwort.daten.bereinigt).toEqual({ einsatzbereiche: ["p1|2027-01-10"] });
+    expect(r1.antwort.daten.bereinigt.einsatzbereiche).toEqual(["p1|2027-01-10"]);
+    expect(typeof r1.antwort.daten.bereinigt.vorherVersion).toBe("string");
     expect(typeof r1.antwort.daten.versionen["kern:einsatzbereiche"]).toBe("string");
     expect(r1.teil.basis.einsatzbereiche).toEqual({});
     expect(bestand.mandanten[0].einsatzbereiche).toEqual({});
@@ -335,17 +379,142 @@ describe("Fix 2 (P1): WP-48 POST /api/bestand/teile synchronisiert bereinigte ei
     expect(bereinigtNachSpeichern(lokalParallel, [{ feld: "einsatzbereiche", keys: ["p1|2027-01-10"], vorher: { "p1|2027-01-10": "e1" } }])).toBe(lokalParallel);
     const lokalUnveraendert = { id: "m1", einsatzbereiche: { "p1|2027-01-10": "e1" } };
     expect(bereinigtNachSpeichern(lokalUnveraendert, [{ feld: "einsatzbereiche", keys: ["p1|2027-01-10"], vorher: { "p1|2027-01-10": "e1" } }]).einsatzbereiche).toEqual({});
-    // antwortVerarbeiten nimmt bereinigt auch für leeres Basis-Objekt sauber auf
+    // antwortVerarbeiten nimmt bereinigt nur bei passender vorherVersion an (sonst kein Hash-Vorschub!)
     const zTest = teilwegStart({
       bestand: { mandanten: [{ id: "m1", abweichungen: { "p1|2027-01-10": "F" }, einsatzbereiche: { "p1|2027-01-10": "e1" } }] },
       teile: { format: 1, epoche: "abcdef0123456789", versionen: { "kern:einsatzbereiche": "0".repeat(32) } },
     }, "m1", "leitung");
     const av = antwortVerarbeiten(
       { ...zTest, phase: "unterwegs", unterwegs: { delta: { kern: {}, zellen: [{ feld: "abweichungen", k: "p1|2027-01-10", alt: "F", neu: "-" }] }, anfrage: "req_12345678", sitzung: "s1" } },
-      { status: 200, daten: { ok: true, etag: "2", epoche: "abcdef0123456789", versionen: { "kern:einsatzbereiche": "1".repeat(32) }, bereinigt: { einsatzbereiche: ["p1|2027-01-10"] } } },
+      { status: 200, daten: { ok: true, etag: "2", epoche: "abcdef0123456789", versionen: { "kern:einsatzbereiche": "1".repeat(32) }, bereinigt: { einsatzbereiche: ["p1|2027-01-10"], vorherVersion: "0".repeat(32) } } },
     );
     expect(av.zustand.versionen["kern:einsatzbereiche"]).toBe("1".repeat(32));
     expect(av.zustand.basis.einsatzbereiche).toEqual({});
+
+    const avAbgelehnt = antwortVerarbeiten(
+      { ...zTest, phase: "unterwegs", unterwegs: { delta: { kern: {}, zellen: [{ feld: "abweichungen", k: "p1|2027-01-10", alt: "F", neu: "-" }] }, anfrage: "req_12345679", sitzung: "s1" } },
+      { status: 200, daten: { ok: true, etag: "2", epoche: "abcdef0123456789", versionen: { "kern:einsatzbereiche": "1".repeat(32) }, bereinigt: { einsatzbereiche: ["p1|2027-01-10"], vorherVersion: "9".repeat(32) } } },
+    );
+    expect(avAbgelehnt.zustand.versionen["kern:einsatzbereiche"]).toBe("0".repeat(32));
+    expect(avAbgelehnt.zustand.basis.einsatzbereiche).toEqual({ "p1|2027-01-10": "e1" });
+    expect(avAbgelehnt.bereinigt).toBeUndefined();
+  });
+
+  it("verhindert stilles Überschreiben paralleler einsatzbereiche-Änderungen von Nutzer B (409 TEILE_KONFLIKT)", async () => {
+    const store = laden();
+    const raum = "raum-w13b-race";
+    const tenant = basisBetrieb({
+      abweichungen: { "p1|2027-01-10": "F", "p2|2027-01-10": "F", "p3|2027-01-20": "F", "p2|2027-01-15": "F" },
+      einsatzbereiche: { "p1|2027-01-10": "e1" },
+    });
+    await B.bestandSchreiben(store, raum, { version: 1, mandanten: [tenant] }, { erwarteterStand: null, durch: "seed" });
+    const sA = await sitzungAnlegen({ bestand: raum, betrieb: 0, mandantId: "m1", rolle: "leitung", person: "p2", name: "Leitung A", demo: false });
+    const sB = await sitzungAnlegen({ bestand: raum, betrieb: 0, mandantId: "m1", rolle: "planer", person: "p3", name: "Planer B", demo: false });
+
+    const gA0 = await req("/api/bestand", { token: sA.token });
+    const gB0 = await req("/api/bestand", { token: sB.token });
+    let teilA = teilwegStart(gA0.daten, "m1", "leitung");
+    let bestandA = gA0.daten.bestand;
+    const epoche = gA0.daten.teile.epoche;
+
+    // Nutzer B ergänzt parallel einsatzbereiche["p3|2027-01-20"] = "e1" (V0 -> V1)
+    const rB = await req("/api/bestand/teile", {
+      method: "POST", token: sB.token,
+      body: {
+        format: 1, epoche, anfrage: "req_w13b_b_0001", durch: "Planer B",
+        kern: { einsatzbereiche: { basis: gB0.daten.teile.versionen["kern:einsatzbereiche"], wert: { "p1|2027-01-10": "e1", "p3|2027-01-20": "e1" } } },
+      },
+    });
+    expect(rB.status).toBe(200);
+
+    // Nutzer A (noch auf V0) entfernt p1|2027-01-10 -> Server bereinigt p1|2027-01-10 und sendet vorherVersion V1 != V0
+    const bA1 = structuredClone(bestandA);
+    bA1.mandanten[0].abweichungen["p1|2027-01-10"] = "-";
+    const rA1 = await teilSpeichern(teilA, {
+      bestand: bA1, neuester: () => bA1, durch: "Leitung A", sitzung: "s-a",
+      neueKennung: () => `req_w13b_a1_${createHash("sha256").update("a1").digest("hex").slice(0, 8)}`,
+      senden: (rumpf) => req("/api/bestand/teile", { method: "POST", body: rumpf, token: sA.token }),
+      holen: () => req("/api/bestand", { token: sA.token }).then((x) => ({ ...x, ausSpeicher: false })),
+      uebernehmen: (neuB) => { bestandA = neuB; },
+    });
+    expect(rA1.ergebnis).toBe("gespeichert");
+    expect(rA1.teil.versionen["kern:einsatzbereiche"]).toBe(gA0.daten.teile.versionen["kern:einsatzbereiche"]);
+
+    // Nutzer A versucht nun, einsatzbereiche mit seiner alten Basis V0 zu speichern -> muss 409 TEILE_KONFLIKT liefern
+    const rA2 = await req("/api/bestand/teile", {
+      method: "POST", token: sA.token,
+      body: {
+        format: 1, epoche, anfrage: "req_w13b_a2_0001", durch: "Leitung A",
+        kern: { einsatzbereiche: { basis: rA1.teil.versionen["kern:einsatzbereiche"], wert: { "p2|2027-01-15": "e1" } } },
+      },
+    });
+    expect(rA2.status).toBe(409);
+    expect(rA2.daten.code).toBe("TEILE_KONFLIKT");
+    expect(rA2.daten.konflikt.kern[0].aktuell).toEqual({ "p3|2027-01-20": "e1" });
+
+    // Eintrag von Nutzer B blieb unangetastet erhalten
+    const gCheck = await req("/api/bestand", { token: sA.token });
+    expect(gCheck.daten.bestand.mandanten[0].einsatzbereiche).toEqual({ "p3|2027-01-20": "e1" });
+  });
+
+  it("filtert bereinigt.einsatzbereiche für subplaner und fällt bei Variante C sauber auf Stufe 1 zurück", async () => {
+    const store = laden();
+    const raum = "raum-w13b-sub-varc";
+    const tenant = basisBetrieb({
+      einheiten: [
+        { id: "e1", name: "Station 1" },
+        { id: "e2", name: "Station 2" },
+        { id: "pool", name: "Springerpool", pool: true },
+      ],
+      personen: [
+        { id: "p1", vorname: "Anna", nachname: "A", geburtsdatum: "1990-05-01", bereich: "e1", zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e1" }], eintritt: "2025-01-01", wochenstunden: 40, imSchichtdienst: true, qualifikationen: [] },
+        { id: "p2", vorname: "Bernd", nachname: "B", geburtsdatum: "1990-05-01", bereich: "e1", zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e1" }], eintritt: "2025-01-01", wochenstunden: 40, imSchichtdienst: true, qualifikationen: [] },
+        { id: "p3", vorname: "Clara", nachname: "C", geburtsdatum: "1990-05-01", bereich: "e2", zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "e2" }], eintritt: "2025-01-01", wochenstunden: 40, imSchichtdienst: true, qualifikationen: [] },
+      ],
+      abweichungen: { "p1|2027-01-10": "F", "p2|2027-01-10": "F", "p3|2027-01-10": "F" },
+      einsatzbereiche: { "p1|2027-01-10": "e1", "p3|2027-01-10": "e2" },
+    });
+    await B.bestandSchreiben(store, raum, { version: 1, mandanten: [tenant] }, { erwarteterStand: null, durch: "seed" });
+    const sSub = await sitzungAnlegen({ bestand: raum, betrieb: 0, mandantId: "m1", rolle: "subplaner", einheit: "e1", person: "p2", name: "Sub e1", demo: false });
+    const sLtg = await sitzungAnlegen({ bestand: raum, betrieb: 0, mandantId: "m1", rolle: "leitung", person: "p2", name: "Leitung", demo: false });
+
+    const gSub = await req("/api/bestand", { token: sSub.token });
+    expect(gSub.status).toBe(200);
+    // subplaner darf p3|2027-01-10 (Einheit e2) nicht sehen; beim Entfernen von p1|2027-01-10 erscheint nie ein fremder Schlüssel
+    const rSub = await req("/api/bestand/teile", {
+      method: "POST", token: sSub.token,
+      body: {
+        format: 1, epoche: gSub.daten.teile.epoche, anfrage: "req_w13b_sub_001", durch: "Sub e1",
+        zellen: [{ feld: "abweichungen", k: "p1|2027-01-10", alt: "F", neu: "-" }],
+      },
+    });
+    expect(rSub.status).toBe(200);
+    expect(rSub.daten.bereinigt).toEqual(expect.objectContaining({ einsatzbereiche: ["p1|2027-01-10"] }));
+    expect(rSub.daten.bereinigt.einsatzbereiche).not.toContain("p3|2027-01-10");
+    // p3|2027-01-10 (Einheit e2) darf auch durch den Schreibvorgang der subplaner nicht entfernt worden sein
+    const gLtgNachSub = await req("/api/bestand", { token: sLtg.token });
+    expect(gLtgNachSub.daten.bestand.mandanten[0].einsatzbereiche).toEqual({ "p3|2027-01-10": "e2" });
+
+    // Variante C Rückfall auf Stufe 1 bei bereinigten einsatzbereiche
+    const prevVarC = process.env.CENTRIC_TEILPUT_INKREMENTELL;
+    process.env.CENTRIC_TEILPUT_INKREMENTELL = "true";
+    try {
+      const gL = await req("/api/bestand", { token: sLtg.token });
+      const rVarC = await req("/api/bestand/teile", {
+        method: "POST", token: sLtg.token,
+        body: {
+          format: 1, epoche: gL.daten.teile.epoche, anfrage: "req_w13b_varc_01", durch: "Leitung",
+          zellen: [{ feld: "abweichungen", k: "p3|2027-01-10", alt: "F", neu: "-" }],
+        },
+      });
+      expect(rVarC.status).toBe(200);
+      expect(rVarC.daten.bereinigt.einsatzbereiche).toEqual(["p3|2027-01-10"]);
+      expect(typeof rVarC.daten.bereinigt.vorherVersion).toBe("string");
+      expect(typeof rVarC.daten.versionen["kern:einsatzbereiche"]).toBe("string");
+    } finally {
+      if (prevVarC === undefined) delete process.env.CENTRIC_TEILPUT_INKREMENTELL;
+      else process.env.CENTRIC_TEILPUT_INKREMENTELL = prevVarC;
+    }
   });
 });
 
@@ -420,6 +589,47 @@ describe("Fix 3 (P1/P2): 20.01 Verbessern sichert und restauriert Springer-einsa
     ];
     const altSatz = { ...ap.rueckgaengig, eintraege: altEintraege, zustand: ersetzenZustand("2027-01", altEintraege) };
     expect(ersetzenRueckgaengigPruefen(nachApply, "2027-01", altSatz, ctx).ok).toBe(true);
+  });
+
+  it("durchläuft verbessernVorschlag -> verbessernUebernahme -> verbessernRueckgaengig und stellt einsatzbereiche wieder her", async () => {
+    const store = memoryStore();
+    const { bestandSchreiben, bestandLesenStreng } = await import("../server/lib/bestand.mjs");
+    const { verbessernVorschlag, verbessernUebernahme, verbessernRueckgaengig } = await import("../server/lib/planer-verbessern-aktion.mjs");
+    const { auftragAbrufen } = await import("../server/lib/planer-auftrag.mjs");
+    const raum = "r-w13b-verb-aktion";
+    const m = basisBetrieb({
+      abweichungen: { "p1|2027-01-11": "N", "p1|2027-01-12": "F" },
+      einsatzbereiche: { "p1|2027-01-12": "e1" },
+    });
+    await bestandSchreiben(store, raum, { version: 1, mandanten: [m] }, { erwarteterStand: null, durch: "seed" });
+    const s = { bestand: raum, betrieb: 0, mandantId: "m1", rolle: "leitung", person: "p2", name: "Leitung", demo: false };
+    const jetzt = new Date("2026-12-20T10:00:00.000Z");
+
+    const v0 = await verbessernVorschlag({ store, sitzung: s, rumpf: { ym: "2027-01" }, jetzt });
+    expect(v0.status).toBe(202);
+    let fertig = null;
+    for (let i = 0; i < 80; i++) {
+      const a = await auftragAbrufen(v0.daten.auftragId, s, store);
+      if (a.daten && a.daten.zustand && !["wartet", "laeuft", "eingereiht"].includes(a.daten.zustand)) { fertig = a.daten; break; }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    expect(fertig?.zustand).toBe("fertig");
+    const vid = fertig.ergebnis.vorschlag;
+    expect(vid).toMatch(/^vv-/);
+
+    const ap = await verbessernUebernahme({ store, sitzung: s, rumpf: { vorschlag: vid, auswahl: [0], bestaetigt: true, nichtBewertetBestaetigt: true }, jetzt });
+    expect(ap.status).toBe(200);
+    const midM = (await bestandLesenStreng(store, raum)).bestand.mandanten[0];
+    expect(midM.einsatzbereiche).toEqual({});
+    expect(midM.abweichungen["p1|2027-01-12"]).toBe("-");
+
+    const pr = await verbessernRueckgaengig({ store, sitzung: s, rumpf: { uebernahme: ap.daten.uebernahme, bestaetigt: false }, jetzt });
+    expect(pr.status).toBe(200);
+    const un = await verbessernRueckgaengig({ store, sitzung: s, rumpf: { uebernahme: ap.daten.uebernahme, bestaetigt: true }, jetzt });
+    expect(un.status).toBe(200);
+    const endM = (await bestandLesenStreng(store, raum)).bestand.mandanten[0];
+    expect(endM.abweichungen["p1|2027-01-12"]).toBe("F");
+    expect(endM.einsatzbereiche).toEqual({ "p1|2027-01-12": "e1" });
   });
 });
 
