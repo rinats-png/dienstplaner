@@ -135,7 +135,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
         { label: "Stundenkonto", wert: sgnIst(kto), einheit: "h", ton: kto === null ? undefined : Math.abs(kto) < 18 ? "ok" : "warn",
           /* ANW-T01-1: ab wann und bis wann gerechnet wird; vor dem Kontobeginn gibt es kein Konto (nicht: keine Ist-Daten). */
           sub: kto === null && kontoZeitraum(m, ich, ym).begonnen ? ISTDATEN_TEXT : kontoStandText(m, ich, ym) },
-        { label: "Resturlaub", wert: url.rest, einheit: "Tage", ton: url.rest < 5 ? "warn" : "ok", sub: `von ${url.anspruch} Tagen` },
+        { label: "Resturlaub", wert: url.beiLeitung || url.rest === null ? "–" : url.rest, einheit: url.beiLeitung || url.rest === null ? "" : "Tage", ton: url.beiLeitung || url.rest === null ? undefined : url.rest < 5 ? "warn" : "ok", sub: url.beiLeitung ? url.vermerk : url.anspruch === null ? "nicht hinterlegt" : `von ${url.anspruch} Tagen` },
         { label: "Nachtstunden", wert: n1Ist(ist.nacht), einheit: "h",
           sub: ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${ist.naechte} Nachtdienste im Monat` }]} />
       {kto !== null && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={ym} />}

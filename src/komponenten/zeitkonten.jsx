@@ -15,6 +15,7 @@ import { kontoSichtbar } from "../lib/fachlogik.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon, grenzenVon, grenzenText } from "../lib/zeitkonten.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { n2, sgn } from "../lib/format.js";
+import { fDatum } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 
@@ -67,7 +68,7 @@ export function KontoVerlaufTabelle({ sitz, m, p, ym, akt, start = false }) {
     </div>);
 }
 
-const STATUS_TON = { "über der harten Grenze": "danger", "über der Grenze": "warn", "unter der Grenze": "warn", "im Rahmen": "ok", "nicht verfügbar": "neutral" };
+const STATUS_TON = { "über der harten Grenze": "danger", "über der Grenze": "warn", "unter der Grenze": "warn", "im Rahmen": "ok", "kein Schichtdienst": "neutral", "nicht verfügbar": "neutral" };
 
 /**
  * Alle Arbeitszeitkonten des Monats für die Abrechnungsdaten (Reiter „Zeitkonten“): Soll, Ist, Differenz, Konto, Stand zur
@@ -78,6 +79,8 @@ export function ZeitkontenUebersicht({ sitz, ym, akt }) {
   const zeilen = useMemo(() => zeitkontenZeilen(sitz, m, ym), [sitz, m, ym]);
   const s = zeitkontenSumme(zeilen);
   const kannAusgeben = !!(akt && typeof akt.exportZeitkonten === "function");
+  const kb = m.einstellungen && typeof m.einstellungen.kontobeginn === "string" ? m.einstellungen.kontobeginn : "";
+  const kbImMonat = kb.startsWith(`${ym}-`) && kb !== `${ym}-01` ? kb : "";
   return (
     <div data-zeitkonten>
       <Kennzahlen min={170} kacheln={[
@@ -86,6 +89,10 @@ export function ZeitkontenUebersicht({ sitz, ym, akt }) {
         { label: "Unter der Grenze", wert: s.unter, ton: s.unter ? "warn" : "ok", sub: "Minusstunden" },
         { label: "Ohne Konto", wert: s.ohneKonto, sub: "nicht verfügbar oder vor Kontobeginn" }]} />
       <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} style={{ marginTop: 14, marginBottom: 0 }} />
+      {kbImMonat && (
+        <div data-vermerk="kontobeginn-im-monat" role="note" style={{ marginTop: 12, padding: "10px 12px", border: `1px solid ${C.lineSoft}`, borderRadius: "var(--v4-r-klein)", color: C.text, fontSize: 13, lineHeight: 1.5 }}>
+          <b>Kontobeginn im Monat: ab {fDatum(kbImMonat)}.</b> Soll, Ist und Ist − Soll zeigen den gesamten Monat; das Stundenkonto rechnet erst ab diesem Tag.
+        </div>)}
       <Card style={{ marginTop: 18 }}>
         <CardHead right={kannAusgeben && <Btn size="sm" kind="primary" disabled={!zeilen.length} onClick={() => akt.exportZeitkonten(ym)}>Zeitkonten als CSV ausgeben</Btn>}>
           Arbeitszeitkonten {monatText(ym)}</CardHead>

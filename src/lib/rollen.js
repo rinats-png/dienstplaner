@@ -18,6 +18,11 @@ export const ROLLEN = [
 ];
 export const rolle = (id) => ROLLEN.find((r) => r.id === id) || ROLLEN[4];
 
+/** Browser-sichere Spiegelung von ZWEIFAKTOR_ROLLEN (server/lib/betreiber-zweifaktor.mjs). */
+export const ZWEIFAKTOR_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "kunde"]);
+/** @param {unknown} rollenId */
+export const zweifaktorRolle = (rollenId) => typeof rollenId === "string" && ZWEIFAKTOR_ROLLEN.includes(rollenId);
+
 /**
  * Mehrzahl der Einheitsbezeichnung.
  *
