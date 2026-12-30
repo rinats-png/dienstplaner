@@ -109,6 +109,26 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     expect((await vorschau(undefined)).http).toBe(401);
   });
 
+  it("H2b Support- und Fremdsitzungen (auch mit Rolle leitung) bleiben strikt gesperrt", async () => {
+    an();
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const fremde = [
+      ["support", { support: true }, 403],
+      ["demo", { demo: true }, 403],
+      /* arbeitssitzungLesen weist nurSicherung ohne sicherungsschluessel schon mit 401 ab (fail-closed). */
+      ["nurSicherung", { nurSicherung: true }, 401],
+      ["intelligence", { intelligence: true }, 403],
+      ["platzhalter", { platzhalter: true }, 403],
+    ];
+    for (const [name, flag, sollHttp] of fremde) {
+      const { token } = await sitzungAnlegen(
+        { bestand: "alt", name, rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m-a", ...flag },
+        2 * 3600 * 1000,
+      );
+      expect((await vorschau(token)).http, name).toBe(sollHttp);
+    }
+  });
+
   it("H3 Mandantentrennung: jede Leitung trifft nur die Personen ihres Betriebs", async () => {
     an();
     const a = await vorschau(T.lt), b = await vorschau(T.lt2);

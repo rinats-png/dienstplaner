@@ -31,6 +31,7 @@ function Wahl({ z, a }) {
       <p>Excel-Datei (.xlsx, .xls) oder CSV/TSV-Datei mit einer Modelltabelle (Modell, Tag, Dienst; eine Zeile je Zyklustag, „-“ für frei)
         und optional einem zweiten Blatt mit Zuordnungen (Personalnummer, Modell, Beginn, Versatz). Die Datei wird nur zum Lesen an den Server
         gesendet und nicht gespeichert. Nichts wird übernommen, bevor du die geprüfte Vorschau ausdrücklich bestätigt hast.</p>
+      <p><strong>Datenschutz (Art. 9 DSGVO):</strong> Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten.</p>
       <Field label="Datei mit Schichtmodellen">
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
           onChange={(e) => { const d = e.target.files && e.target.files[0]; e.target.value = ""; if (d) a.hochladen(d); }} />
@@ -164,6 +165,7 @@ function HistorieWahl({ z, a }) {
         Ausgewertet werden nur vergangene Tage. {auswertungAn("planhistorieArchiv") && auswertungAn("planmusterImport")
           ? "Gespeichert wird nur, wenn du es ausdrücklich wählst; kein vorhandener Plan wird verändert."
           : "Nichts wird gespeichert und kein vorhandener Plan verändert."}</p>
+      <p><strong>Datenschutz (Art. 9 DSGVO):</strong> Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten.</p>
       <Field label="Datei mit alten Dienstplänen">
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
           onChange={(e) => { const d = e.target.files && e.target.files[0]; e.target.value = ""; if (d) a.hochladen(d); }} />

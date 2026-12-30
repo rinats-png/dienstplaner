@@ -579,6 +579,7 @@ describe("Crystal-1.5-Frontend-Komponente AltplanUploadKarte.jsx", () => {
     expect(html).toContain("keine Zero-Data-Retention-Zusage");
     expect(html).not.toContain("(AVV, Zero-Data-Retention, Budget)");
     expect(html).toContain("Datenschutz");
+    expect(html).toContain("Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten.");
     expect(html).toContain("höchstens 7 Tage");
     expect(html).toContain('aria-disabled="true"');
     expect(html).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
