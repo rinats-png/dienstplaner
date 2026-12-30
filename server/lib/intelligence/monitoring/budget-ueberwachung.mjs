@@ -1060,6 +1060,7 @@ function tarifBudgetMikro(tarifId, zusatzpakete = 0, explizitesBudget = undefine
  *   googleProjektobergrenzeMikroEuro?: number | null,
  *   fensterBudgetMikroEuro?: number | null,
  *   verfuegbaresGuthabenMikroEuro?: number | null,
+ *   guthabenBereitsNachReserve?: boolean,
  *   guthabenBestaetigt?: boolean,
  *   entwicklungsReserveMikroEuro?: number | null,
  *   offeneReservierungenMikroEuro?: number | null,

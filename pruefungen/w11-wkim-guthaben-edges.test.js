@@ -1,5 +1,5 @@
 /* ==========================================================================
-   W11-03 — W-KIM Guthaben-Grenzfälle, Reserve-Doppelabzug, de-DE & 0-Call-Pfad
+   W-KIM Guthaben-Grenzfälle, Reserve-Doppelabzug, de-DE & 0-Call-Pfad
 
    Deckt alle 5 geforderten Guthaben-Szenarien (§ 5) ohne Live-Calls ab:
    1. 0,00 € Prepaid (erschöpft / Hard Stop, mit & ohne Entwicklungsreserve)
@@ -96,7 +96,7 @@ afterAll(() => {
   vi.useRealTimers();
 });
 
-describe("W11-03 W-KIM Guthaben-Grenzfälle & Reserve-Trennung", () => {
+describe("W-KIM Guthaben-Grenzfälle & Reserve-Trennung", () => {
   it("Szenarien 1–5 in geminiProduktivBudgetAusEnv (inkl. 5€/1,50€ -> 3,50€, 20€/1,50€ -> 10€, 70€ Projekt)", () => {
     const s0 = geminiProduktivBudgetAusEnv({
       CENTRIC_KI_MONATSBUDGET_GESAMT: "10",
@@ -195,6 +195,19 @@ describe("W11-03 W-KIM Guthaben-Grenzfälle & Reserve-Trennung", () => {
       basisDaten: { budgetSchutz: bs, guthaben: g5, kundenListe: [] },
     });
     expect(simK.deckungPruefung.verfuegbarerSpielraumMikroEuro).toBe(EUR(3.5));
+
+    // Keine Mischquellen: guthaben.entwicklungsReserveEuro === null darf nicht auf basisDaten.entwicklungsReserveEuro zurückfallen.
+    const simMisch = await dienst.wirtschaftlichkeit.simulationBerechnen({
+      eingabe: { zusatzKunden: 1, mix: { intelligence: 100, plus: 0, max: 0 } },
+      basisDaten: {
+        budgetSchutz: bs,
+        entwicklungsReserveEuro: 1.5,
+        guthaben: { ...g5, entwicklungsReserveEuro: null },
+        kundenListe: [],
+      },
+    });
+    expect(simMisch.deckungPruefung.status).toBe("deckung_unklar");
+    expect(simMisch.deckungPruefung.verfuegbarerSpielraumMikroEuro).toBeNull();
   });
 
   it("0,50 € Prepaid vs. 1,50 € Reserve & 0,00 € Prepaid: ehrliche kritische Warnung, 0,00 € (nie negativ!)", async () => {
@@ -390,5 +403,28 @@ describe("W11-03 W-KIM Guthaben-Grenzfälle & Reserve-Trennung", () => {
     }));
     expect(htmlLeer).toContain("Aufgebraucht (0,00 €)");
     expect(htmlLeer).toContain("c15-kik-kpi--danger");
+
+    // Exaktgrenze 1,50 € Prepaid / 1,50 € Reserve (deckungUnterReserve: false, verfügbar: 0,00 €)
+    const gExakt = snap(1.5, 1.5, 70);
+    expect(gExakt.verfuegbarGesichertEuro).toBe(0);
+    expect(gExakt.deckungUnterReserve).toBe(false);
+    const htmlExakt = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "uebersicht",
+      uebersicht: {
+        guthaben: {
+          verfuegbarEuro: 0,
+          entwicklungsReserveEuro: 1.5,
+          deckungUnterReserve: false,
+          quelle: "Google Billing",
+        },
+        kpis: {
+          verfuegbaresGuthabenEuro: 0,
+          entwicklungsReserveEuro: 1.5,
+          guthabenQuelle: "Google Billing",
+        },
+      },
+    }));
+    expect(htmlExakt).toContain("Für Kunden 0,00 € verfügbar (Entwicklungsreserve unangetastet) — keine automatische Aufladung");
+    expect(htmlExakt).toContain("c15-kik-kpi--danger");
   });
 });

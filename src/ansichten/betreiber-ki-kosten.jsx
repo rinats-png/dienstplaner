@@ -316,11 +316,14 @@ function normalisiereKpis(uebersicht) {
   const googleKosten = istZahl(k.bestaetigteGoogleKostenEuro) ? k.bestaetigteGoogleKostenEuro : null;
   const guthabenQuelle = k.guthabenQuelle || uebersicht?.guthaben?.quelle || null;
   const guthabenBetrag = ersterZahlWert(k.verfuegbaresGuthabenEuro, uebersicht?.guthaben?.verfuegbarEuro);
+  const guthabenReserveEuro = ersterZahlWert(k.entwicklungsReserveEuro, uebersicht?.guthaben?.entwicklungsReserveEuro);
   const guthabenUnterReserve = uebersicht?.guthaben?.deckungUnterReserve === true;
   const guthabenSub = guthabenUnterReserve
     ? `Unter Entwicklungsreserve — für Kunden 0,00 € verfügbar${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
     : (guthabenBetrag === 0
-      ? `Aufgebraucht (0,00 €) — keine automatische Aufladung${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
+      ? `${guthabenReserveEuro !== null && guthabenReserveEuro > 0
+        ? "Für Kunden 0,00 € verfügbar (Entwicklungsreserve unangetastet)"
+        : "Aufgebraucht (0,00 €)"} — keine automatische Aufladung${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
       : (guthabenQuelle ? `Quelle: ${guthabenQuelle}` : "Kein verifizierter Snapshot vorhanden"));
 
   return [
