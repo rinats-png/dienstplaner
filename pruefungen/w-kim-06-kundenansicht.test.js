@@ -450,6 +450,38 @@ describe("W-KIM-06: KiCreditsKarte Darstellung, Warnstufen, Barrierefreiheit & C
     expect(html100).toContain("Kontingent erschöpft");
     expect(html100).toContain("c15-gem-gefahr");
     expect(html100).toContain("keine automatische kostenpflichtige Nachbuchung");
+
+    const html100OhneHinweis = renderToStaticMarkup(h(KiCreditsKarte, {
+      credits: {
+        tarifId: "intelligence",
+        tarifName: "Intelligence",
+        creditsGesamt: 1000,
+        creditsVerbraucht: 1000,
+        creditsRest: 0,
+        warnstufe: 100,
+        gesperrt: true,
+        verlaufTage: [],
+      },
+    }));
+    expect(html100OhneHinweis).toContain("c15-gem-gefahr");
+    expect(html100OhneHinweis).toContain("Kontingent erschöpft: Das monatliche Credit-Kontingent ist ausgeschöpft. Es erfolgt keine automatische kostenpflichtige Nachbuchung.");
+    expect(html100OhneHinweis).toContain('value="100"');
+
+    const html90OhneHinweis = renderToStaticMarkup(h(KiCreditsKarte, {
+      credits: {
+        tarifId: "intelligence",
+        tarifName: "Intelligence",
+        creditsGesamt: 1000,
+        creditsVerbraucht: 910,
+        creditsRest: 90,
+        warnstufe: 90,
+        gesperrt: false,
+        verlaufTage: [],
+      },
+    }));
+    expect(html90OhneHinweis).toContain("c15-gem-warn");
+    expect(html90OhneHinweis).toContain("Warnung (90 %): Mehr als 90 % des monatlichen Credit-Kontingents sind verbraucht. Zusatzpakete können nur aktiv gebucht werden.");
+    expect(html90OhneHinweis).toContain('value="91"');
   });
 
   it("formatiert zusatz_500, nach_500..nach_10000 und generische Credit-Paket-IDs lesbar ohne Rohschlüssel", () => {
