@@ -84,6 +84,26 @@ export const WARUM = Object.freeze([
   + "Mitarbeiter-Zugänge brauchen keine zusätzliche App.",
 ]);
 
+export const WARUM_NACH_ART = Object.freeze({
+  betreiber: Object.freeze([
+    "Mit dem Betreibercode verwaltest du Mandanten, Abrechnung, Tarife, Konfiguration und die Betriebssteuerung — ohne Zugriff auf "
+    + "Dienstpläne, Abwesenheiten oder Personaldaten der Betriebe. Ein Zugangscode kann erraten, abgefangen oder auf einer gefälschten "
+    + "Seite abgegriffen werden. Der zweite Faktor schließt das aus: Ohne den Code von deinem Smartphone kommt niemand in die Betreiberkonsole.",
+    WARUM[1],
+    "Für den Betreiberzugang ist der zweite Faktor Pflicht. Gewöhnliche Mitarbeiter-Zugänge brauchen keine zusätzliche App.",
+  ]),
+  verwalter: Object.freeze([
+    "Mit dem Verwalterschlüssel führst du Verwaltungsaufrufe über /einrichten aus (Konten anlegen, sperren und Betrieben zuordnen) — "
+    + "ohne Zugriff auf Dienstpläne, Abwesenheiten oder Personaldaten der Betriebe. Ein abgegriffener Schlüssel allein reicht mit dem "
+    + "zweiten Faktor nicht aus.",
+    WARUM[1],
+    "Für alle Verwalterschlüssel ist der zweite Faktor Pflicht. Gewöhnliche Mitarbeiter-Zugänge brauchen keine zusätzliche App.",
+  ]),
+});
+
+/** Passende Begründungstexte für „Warum ein zweiter Faktor?“ je Zugangsart (Rückfall: allgemeine Fassung). */
+export const warumTexte = (art) => (art && Object.hasOwn(WARUM_NACH_ART, art) ? WARUM_NACH_ART[art] : WARUM);
+
 export const APP_ALLGEMEIN = "Jede andere App für zeitbasierte Einmalcodes (TOTP, RFC 6238) geht ebenfalls. Lade Apps nur aus dem offiziellen "
   + "Store deines Smartphones (Google Play oder Apple App Store) oder über die Seite des Herstellers, nie über Links aus E-Mails oder Nachrichten.";
 

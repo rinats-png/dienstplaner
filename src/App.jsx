@@ -1602,7 +1602,18 @@ function AppInnen() {
 
   const sitz = useMemo(() => {
     if (!db || !db.session) return null;
-    if (db.session.rolle === "betreiber") return { rolle: "betreiber", db };
+    if (db.session.rolle === "betreiber") {
+      const zg = SP.zugangsdaten() || {};
+      return {
+        rolle: "betreiber",
+        db,
+        ...(typeof zg.zweifaktor === "boolean" ? { zweifaktor: zg.zweifaktor } : {}),
+        ...(zg.demo === true ? { demo: true } : {}),
+        ...(zg.nurSicherung === true ? { nurSicherung: true } : {}),
+        ...(zg.intelligence === true ? { intelligence: true } : {}),
+        ...(zg.platzhalter === true ? { platzhalter: true } : {}),
+      };
+    }
     const m = db.mandanten.find((x) => x.id === db.session.mandantId);
     if (!m) return null;
     const p = m.personen.find((x) => x.id === db.session.personId);
