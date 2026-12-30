@@ -24,10 +24,11 @@ function betrieb() {
 describe("Tempo Zelle 1212: gleiche Ergebnisse", () => {
   it.each([
     /* Nach W5-A (ff0f248e1) setzt werkzeug/wp48-messung.mjs "-" statt "frei" (10 abwesend + 3 folge Fehlalarme im
-       November entfernt; Dezember/Januar unverändert 256, keine Änderung an der Prüfengine). */
-    ["2026-11-01", "2026-11-30", 365, "6c624ccb723bada4"],
-    ["2026-11-03", "2026-11-16", 279, "231a986db5e778b1"],
-    ["2026-12-28", "2027-01-10", 256, "fb45ff2cbec28197"],
+       November entfernt; Dezember/Januar unverändert 256).
+       Nach W13B (#1099) entfernt befunde.mjs:647 den doppelten Satzpunkt nach fKurz(d) (75/62/67 Texte „..“ → „.“, sonst byte-gleich). */
+    ["2026-11-01", "2026-11-30", 365, "c2e6fb370b2c56df"],
+    ["2026-11-03", "2026-11-16", 279, "2a44685435ea4b07"],
+    ["2026-12-28", "2027-01-10", 256, "27e3ae2f14a30d98"],
   ])("Planprüfung %s bis %s unverändert", (von, bis, anzahl, pruefsumme) => {
     /* Sollwerte vor der Arbeitszeitverteilung (12.12.2026): deren neue Befunde gehören nicht zum Vergleich. */
     const b = mitTagesdatum("2026-11-03", () => pruefen(betrieb(), von, bis)).filter((x) => x.art !== "arbeitszeitverteilung");

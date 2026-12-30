@@ -44,8 +44,9 @@ describe("Tempo 1212: gleiche Ergebnisse", () => {
   it("Planprüfung eines Monats unverändert (Befundtexte mit Zahlen)", () => {
     /* Sollwerte vor der Arbeitszeitverteilung (12.12.2026): deren neue Befunde gehören nicht zum Vergleich.
        Nach W5-A (ff0f248e1) setzt werkzeug/wp48-messung.mjs den Freistellungscode "-" statt "frei", wodurch 10
-       fehlpositive `abwesend`- und 3 `folge`-Befunde entfallen (keine Änderung an der Prüfengine). */
+       fehlpositive `abwesend`- und 3 `folge`-Befunde entfallen.
+       Nach W13B (#1099) entfernt befunde.mjs:647 den doppelten Satzpunkt nach fKurz(d) (60 Texte „..“ → „.“, sonst byte-gleich). */
     const b = pruefen(betrieb(true), "2026-11-01", "2026-11-30").filter((x) => x.art !== "arbeitszeitverteilung");
-    expect([b.length, summe(b)]).toEqual([847, "8b95dc9b74b9b0a6"]);
+    expect([b.length, summe(b)]).toEqual([847, "80663a2a505757f1"]);
   });
 });
