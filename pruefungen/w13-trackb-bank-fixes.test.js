@@ -452,4 +452,178 @@ describe("W13 Track B Bank P0/P1 Fixes (#1-#4)", () => {
     const fees = splitStand.rechnungen.flatMap((r) => r.ruecklastschriften.map((x) => x.gebuehrenCent));
     expect(fees).toEqual([0, 0]);
   });
+
+  it("P2 #1/#2/#3/#4: uebersicht gebuehrenEuro ohne Doppelzählung (camt.053, csv, hinweis, kurze Nr '12', mehrdeutig), lange Ustrd+E2E>140Z, NaN/neg. Gebühr & Kapazitätsfehler", async () => {
+    // 1. camt.053 RL import+sync -> GET /api/bank-abgleich/uebersicht yields gebuehrenEuro: 3.5 (not 7)
+    const storeCamt = speicherMock({
+      [ABRECHNUNG_ZUSTAND_KEY]: seedAbrechnung(),
+      "zahlung:zustand": { version: 1, rechnungen: [] },
+    });
+    const handlerCamt = erzeugeBankAbgleichHandler(basisDeps(storeCamt));
+    const longUstrd = `Ruecklastschrift TEST-2026-000001 DE89370400440532013000 ${"A".repeat(95)}`;
+    const camtLong = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt><GrpHdr><MsgId>MSG-RL-LONG</MsgId><CreDtTm>2026-12-29T12:00:00Z</CreDtTm></GrpHdr>
+    <Stmt><Id>S1</Id><Acct><Id><IBAN>${SYNTH_IBAN}</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Ntry><AcctSvcrRef>REF-RL-LONG</AcctSvcrRef><Amt Ccy="EUR">119.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RvslInd>true</RvslInd>
+        <Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>2026-12-29</Dt></BookgDt>
+        <Chrgs><TtlChrgsAndTaxAmt Ccy="EUR">3.50</TtlChrgsAndTaxAmt><Rcrd><Amt Ccy="EUR">3.50</Amt><CdtDbtInd>DBIT</CdtDbtInd></Rcrd></Chrgs>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>OPAQUE-LONG-E2E-1234567890</EndToEndId></Refs>
+          <RtrInf><Rsn><Cd>MD01</Cd></Rsn></RtrInf>
+          <RmtInf><Ustrd>${longUstrd}</Ustrd></RmtInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>`;
+    const impLong = await handlerCamt(httpReq("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "camt.053", mandantId: "m-100", xml: camtLong, synchronisieren: true, zweifaktorCode: "123456" },
+    }));
+    expect(impLong.status).toBe(200);
+    const impLongJson = await impLong.json();
+    expect(impLongJson.abrechnungSync.ungeklaerteRuecklastschriftenAnzahl).toBe(0);
+    const rlLong = storeCamt.daten()[BANK_ABGLEICH_SCHLUESSEL].ruecklastschriften[0];
+    expect(rlLong.referenz.length).toBeGreaterThan(0);
+    expect(rlLong.referenz.length).toBeLessThanOrEqual(140);
+    expect(rlLong.referenz).toContain("TEST-2026-000001");
+    expect(rlLong.referenz).not.toContain(SYNTH_IBAN);
+    expect(rlLong.referenz).toContain("[IBAN]");
+
+    const uebCamt = await (await handlerCamt(httpReq("/api/bank-abgleich/uebersicht"))).json();
+    expect(uebCamt.rechnungen.zusammenfassung.gebuehrenEuro).toBe(3.5);
+
+    // 2. CSV RL import+sync -> GET /api/bank-abgleich/uebersicht yields gebuehrenEuro: 3.5 (not 7) & preserves long ref
+    const storeCsv = speicherMock({
+      [ABRECHNUNG_ZUSTAND_KEY]: seedAbrechnung(),
+      "zahlung:zustand": { version: 1, rechnungen: [] },
+    });
+    const handlerCsv = erzeugeBankAbgleichHandler(basisDeps(storeCsv));
+    const csvLong = [
+      "Buchungstag;Betrag;Soll/Haben;Waehrung;Verwendungszweck;EndToEndId;Ruecklastschriftcode;Gebuehren",
+      `2026-12-29;-119,00;S;EUR;${longUstrd};E2E-LONG-CSV-1234567890;MD01;3,50`,
+    ].join("\n");
+    const impCsv = await handlerCsv(httpReq("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "csv", mandantId: "m-100", csv: csvLong, synchronisieren: true, zweifaktorCode: "123456" },
+    }));
+    expect(impCsv.status).toBe(200);
+    const uebCsv = await (await handlerCsv(httpReq("/api/bank-abgleich/uebersicht"))).json();
+    expect(uebCsv.rechnungen.zusammenfassung.gebuehrenEuro).toBe(3.5);
+    expect(storeCsv.daten()[BANK_ABGLEICH_SCHLUESSEL].ruecklastschriften[0].referenz).toContain("TEST-2026-000001");
+
+    // 3. Dedup edge cases in uebersicht: hinweis-Treffer deduped, short rechnungsNummer "12" vs "2026-12" NOT suppressed, ambiguous NOT suppressed
+    const zShort = zustandErstellen({
+      rechnungen: [
+        { id: "re-12", mandantId: "m-100", rechnungsNummer: "12", ausgestelltAm: "2026-12-01", faelligAm: "2026-12-15", nettoCent: 1000, bruttoCent: 1000, waehrung: "EUR", ruecklastschriftOffen: true },
+        { id: "re-amb-a", mandantId: "m-100", rechnungsNummer: "RE-AMB-1", ausgestelltAm: "2026-12-01", faelligAm: "2026-12-15", nettoCent: 1000, bruttoCent: 1000, waehrung: "EUR", ruecklastschriftOffen: true },
+        { id: "re-amb-b", mandantId: "m-100", rechnungsNummer: "RE-AMB-2", ausgestelltAm: "2026-12-01", faelligAm: "2026-12-15", nettoCent: 1000, bruttoCent: 1000, waehrung: "EUR", ruecklastschriftOffen: true },
+      ],
+      historie: [
+        { datum: T_TAG, ereignisId: "bank-rl:rl-hinw", aktion: "ruecklastschrift", rechnungId: "re-12", rCode: "MD01", rCodeKategorie: "MD01", rohCode: "MD01", gebuehrenCent: 200 },
+        { datum: T_TAG, ereignisId: "ev-amb-a", aktion: "ruecklastschrift", rechnungId: "re-amb-a", rCode: "MD01", rCodeKategorie: "MD01", rohCode: "MD01", gebuehrenCent: 100 },
+        { datum: T_TAG, ereignisId: "ev-amb-b", aktion: "ruecklastschrift", rechnungId: "re-amb-b", rCode: "MD01", rCodeKategorie: "MD01", rohCode: "MD01", gebuehrenCent: 100 },
+      ],
+    });
+    const edgeStore = speicherMock({
+      [ABRECHNUNG_ZUSTAND_KEY]: zShort,
+      "zahlung:zustand": { version: 1, rechnungen: [] },
+      [BANK_ABGLEICH_SCHLUESSEL]: {
+        version: 1,
+        zahlungslaeufe: [],
+        einzuege: [],
+        zahlungseingaenge: [],
+        ruecklastschriften: [
+          // Matching by ereignisId ("bank-rl:rl-hinw") + hinweis -> deduped (200 Cent counted once)
+          { id: "rl-hinw", datum: T_TAG, betragEuro: 10, grundcode: "MD01", rCode: "MD01", referenz: "", hinweis: "Betrifft 12", gebuehrenCent: 200, gebuehrenWaehrung: "EUR" },
+          // Unrelated RL mentioning "2026-12" must NOT be suppressed by short rechnungsNummer "12" (+300 Cent)
+          { id: "rl-2026-12", datum: T_TAG, betragEuro: 10, grundcode: "MD01", rCode: "MD01", referenz: "Bezug 2026-12", hinweis: "", gebuehrenCent: 300, gebuehrenWaehrung: "EUR" },
+          // Ambiguous RL mentioning both RE-AMB-1 and RE-AMB-2 must NOT be suppressed (+400 Cent)
+          { id: "rl-amb", datum: T_TAG, betragEuro: 20, grundcode: "MD01", rCode: "MD01", referenz: "RE-AMB-1 und RE-AMB-2", hinweis: "", gebuehrenCent: 400, gebuehrenWaehrung: "EUR" },
+        ],
+        ungeklaerte: [],
+        importHistorie: [],
+        importHashes: [],
+        letzterBankabruf: null,
+        audit: [],
+      },
+    });
+    const edgeHandler = erzeugeBankAbgleichHandler(basisDeps(edgeStore));
+    const uebEdge = await (await edgeHandler(httpReq("/api/bank-abgleich/uebersicht"))).json();
+    // Total expected: 200 (re-12, deduped!) + 100 (re-amb-a) + 100 (re-amb-b) + 300 (rl-2026-12) + 400 (rl-amb) = 1100 Cent = 11.00 €
+    expect(uebEdge.rechnungen.zusammenfassung.gebuehrenEuro).toBe(11);
+
+    // 4. manuellZuordnen with NaN fee (sanitized to 0) and negative fee (-50 refund preserved)
+    const feeStore = speicherMock({
+      "bank:abgleich:konto": {
+        version: 1,
+        rechnungen: [{
+          id: "r-f1",
+          mandantId: "m-100",
+          rechnungsNummer: "RE-F1",
+          betragCent: 10000,
+          bezahltCent: 10000,
+          restbetragCent: 0,
+          ueberzahlungCent: 0,
+          status: "bezahlt",
+          waehrung: "EUR",
+          bankRueckmeldungen: [],
+          ablehnungen: [],
+          ruecklastschriften: [],
+          zahlungen: [],
+        }],
+        importierteDateien: {},
+        importierteMsgIds: {},
+        gebuchteReferenzen: {},
+        offeneSammler: {},
+        aufgeloesteSammler: {},
+        klaerungsfaelle: [
+          { id: "kl-nan", status: "offen", mandantId: "m-100", betragCent: 10000, waehrung: "EUR", cdtDbtInd: "DBIT", rsnCd: "MD01", referenz: "REF-NAN", gebuehrenCent: Number.NaN, gebuehrCent: Number.NaN },
+          { id: "kl-neg", status: "offen", mandantId: "m-100", betragCent: 10000, waehrung: "EUR", cdtDbtInd: "DBIT", rsnCd: "MD01", referenz: "REF-NEG", gebuehrenCent: -50, gebuehrenWaehrung: "EUR" },
+        ],
+        offeneLaeufe: {},
+        audit: [],
+        zaehler: { klaerung: 2, audit: 0, lauf: 0 },
+      },
+    });
+    expect((await manuellZuordnen({ store: feeStore, klaerungId: "kl-nan", rechnungId: "r-f1", mandantId: "m-100", urheber: "t", grund: "Test NaN Gebuehr", jetzt: FESTE_ZEIT })).ok).toBe(true);
+    expect((await manuellZuordnen({ store: feeStore, klaerungId: "kl-neg", rechnungId: "r-f1", mandantId: "m-100", urheber: "t", grund: "Test Negativ Erstattung", jetzt: FESTE_ZEIT })).ok).toBe(true);
+    const feeStand = await abgleichStatusLesen({ store: feeStore, mandantId: "m-100" });
+    expect(feeStand.rechnungen[0].ruecklastschriften[0]).toMatchObject({ gebuehrenCent: 0, gebuehrCent: null });
+    expect(feeStand.rechnungen[0].ruecklastschriften[1]).toMatchObject({ gebuehrenCent: -50, gebuehrCent: -50 });
+
+    // 5. Capacity failure when persisting unmatched chargebacks must return non-200 instead of swallowing
+    const vollUk = Array.from({ length: 5000 }, (_, i) => ({ id: `uk-cap-${i}`, status: "offen", betragEuro: 1, datum: T_TAG }));
+    const capStore = speicherMock({
+      [ABRECHNUNG_ZUSTAND_KEY]: seedAbrechnung(),
+      "zahlung:zustand": { version: 1, rechnungen: [] },
+      [BANK_ABGLEICH_SCHLUESSEL]: {
+        version: 1,
+        zahlungslaeufe: [],
+        einzuege: [],
+        zahlungseingaenge: [],
+        ruecklastschriften: [],
+        ungeklaerte: vollUk,
+        importHistorie: [],
+        importHashes: [],
+        letzterBankabruf: null,
+        audit: [],
+      },
+    });
+    const capHandler = erzeugeBankAbgleichHandler(basisDeps(capStore));
+    const capRes = await capHandler(httpReq("/api/bank-abgleich/import", {
+      method: "POST",
+      body: {
+        format: "csv",
+        mandantId: "m-100",
+        csv: "Buchungstag;Betrag;Soll/Haben;Waehrung;Verwendungszweck;Ruecklastschriftcode;Gebuehren\n2026-12-29;-42,00;S;EUR;Ohne Nr CAP;AC04;3,50\n",
+        synchronisieren: true,
+        zweifaktorCode: "123456",
+      },
+    }));
+    expect(capRes.status).toBe(409);
+    const capBody = await capRes.json();
+    expect(capBody.code).toBe("KAPAZITAETSGRENZE_ERREICHT");
+  });
 });
