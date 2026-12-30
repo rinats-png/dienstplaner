@@ -202,6 +202,17 @@ export const gestaltStil = () => `
   .tourleiste{bottom:calc(76px + env(safe-area-inset-bottom)) !important;
     max-height:calc(100dvh - 76px - 72px - env(safe-area-inset-bottom)); overflow-y:auto !important;}
 }
+/* W12-F04 (PB-49/79/81): Checkbox „Nächstes Mal nicht mehr anzeigen“ bleibt kompakt (18 px),
+   das umschließende <label> trägt das >= 44 px Klickziel (übersteuert tablet-monatsplan.css & crystal.css). */
+@media (max-width: 1199px), (pointer: coarse){
+  :root[data-v4-app] .sw-root .tourleiste label:has(> input[type="checkbox"]){
+    min-height:var(--v4-ziel, 44px) !important; box-sizing:border-box;
+  }
+  :root[data-v4-app] .sw-root .tourleiste label > input[type="checkbox"]{
+    width:18px !important; height:18px !important; min-width:18px !important; min-height:18px !important;
+    flex:0 0 18px; margin:0;
+  }
+}
 /* D-06: Im niedrigen Querformat (z. B. 844×390) endet das offene .menue sauber über .tabbar und bleibt
    deckend gegen Durchscheinen — Crystal-Kante und -Lichtbrechung bleiben über arbeitsflaechen.css erhalten. */
 @media (max-width: 1024px) and (max-height: 500px) and (orientation: landscape){

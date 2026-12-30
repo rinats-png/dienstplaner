@@ -1,8 +1,13 @@
 /* Aus src/App.jsx herausgelöst (Abnahme V4, A-3), damit der Bildschirm ohne Browser gerendert geprüft werden kann.
    Text und Aufbau unverändert. Ein Ladefehler bietet nie einen Rollenwechsel an — nur Neu laden, (Betreiber:) Demo
    anlegen und Abmelden. */
+import { useEffect, useRef } from "react";
 import { C } from "../farben.js";
 import { Card, Btn } from "../ui/bausteine.jsx";
+
+const AUTO_RELOAD_SCHLUESSEL = "centric.ladefehler.autoReload";
+const AUTO_RELOAD_SPERRE_MS = 10_000;
+let letzterAutoReloadMs = 0;
 
 /** Bildschirm für einen Ladefehler: Text (string) oder { titel, text, neuladen?, demoAnlegen? }. */
 export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmelden }) {
@@ -17,6 +22,34 @@ export function Ladefehlerseite({ ladefehler, onNeuLaden, onDemoAnlegen, onAbmel
       neuladen: true,
     }
     : ladefehler;
+  const automatischGeladen = useRef(false);
+  const neuLadenRef = useRef(onNeuLaden);
+  neuLadenRef.current = onNeuLaden;
+  const autoReloadAktiv = istNetzFehler && !!f.neuladen && typeof onNeuLaden === "function";
+  useEffect(() => {
+    if (!autoReloadAktiv || typeof window === "undefined") return undefined;
+    const beiOffline = () => { automatischGeladen.current = false; };
+    const beiOnline = () => {
+      if (automatischGeladen.current) return;
+      const jetzt = Date.now();
+      let zuletzt = letzterAutoReloadMs;
+      try {
+        const gespeichert = Number(window.sessionStorage.getItem(AUTO_RELOAD_SCHLUESSEL) || 0);
+        if (gespeichert > zuletzt) zuletzt = gespeichert;
+      } catch { /* sessionStorage optional */ }
+      if (zuletzt > 0 && jetzt >= zuletzt && jetzt - zuletzt < AUTO_RELOAD_SPERRE_MS) return;
+      letzterAutoReloadMs = jetzt;
+      try { window.sessionStorage.setItem(AUTO_RELOAD_SCHLUESSEL, String(jetzt)); } catch { /* sessionStorage optional */ }
+      automatischGeladen.current = true;
+      if (typeof neuLadenRef.current === "function") neuLadenRef.current();
+    };
+    window.addEventListener("online", beiOnline);
+    window.addEventListener("offline", beiOffline);
+    return () => {
+      window.removeEventListener("online", beiOnline);
+      window.removeEventListener("offline", beiOffline);
+    };
+  }, [autoReloadAktiv]);
   return (
     <div className="sw-root"><main aria-label="Ladefehler" style={{ minHeight: "100vh", display: "flex",
       alignItems: "center", justifyContent: "center", padding: "5vh 20px" }}>

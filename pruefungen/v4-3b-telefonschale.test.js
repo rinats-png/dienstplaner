@@ -32,6 +32,7 @@ import { ohneStempelhinweis } from "./stempelhinweis-1213-nachtrag.mjs";   // 13
 import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: Abwesenheitshinweis beim Tausch, Kommentar dort
 import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
+import { ohneW12MobileA11y } from "./w12-mobile-a11y-nachtrag.mjs";   // W12-FIX-MOBILE-A11Y: stil.js +11 Z.
 import { ohneW136Lasttext } from "./w136-nachtrag.mjs";   // W136 c′ (Koordinator 05.12.): mobil.jsx Lasttext, 3 Stellen, Kommentar dort
 import { ohneWCrystalB } from "./w-crystal-b-nachtrag.mjs";   // W-CRYSTAL-B: CR12-148 (mobil.jsx C.violet -> var(--v4-nacht))
 import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05.12., zu W160 B2): mobil.jsx Monatskachel „noch nicht veröffentlicht“, 1 Stelle, Kommentar dort
@@ -695,7 +696,7 @@ const ohneD01MenueScroll = (datei, text) => {
   return text.split(neu).length === 2 ? text.replace(neu, alt) : text;
 };
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneD01MenueScroll(STIL, ohneSurgeW43Stil(STIL, ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, ohneC16W03(STIL, lies(STIL)))))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST + SURGE-W43 + D-01 + C16-W03, danach wie bisher
+  let t = ohneD01MenueScroll(STIL, ohneSurgeW43Stil(STIL, ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, ohneC16W03(STIL, ohneW12MobileA11y(STIL, lies(STIL))))))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST + SURGE-W43 + D-01 + C16-W03, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }

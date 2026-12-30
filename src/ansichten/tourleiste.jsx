@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
@@ -64,6 +64,19 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   const st = tourStand(p, rolleId, tour);
   const punkt = st.alle[st.idx];
   const t = (tour || {})[rolleId] || (tour || {}).mitarbeiter;
+  const sichtbar = !!(tour && punkt && t && !(ohnePersonenbezug(sitz) && !(p.tour || {}).offen) && !dialogOffen);
+  const schliessenRef = useRef(akt && akt.tourSchliessen);
+  schliessenRef.current = akt && akt.tourSchliessen;
+  useEffect(() => {
+    if (!sichtbar || typeof window === "undefined") return undefined;
+    const beiTaste = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (typeof document !== "undefined" && document.querySelector('[aria-modal="true"], .seitenleiste.offen, .menue')) return;
+      if (typeof schliessenRef.current === "function") schliessenRef.current(false);
+    };
+    window.addEventListener("keydown", beiTaste);
+    return () => window.removeEventListener("keydown", beiTaste);
+  }, [sichtbar]);
   if (!tour || !punkt || !t) return null;
   /* W197 (B4): ohne Personenbezug kein Selbststart; nur ausdrücklich gestartet (Einstellungen, offen in dieser Sitzung). */
   if (ohnePersonenbezug(sitz) && !(p.tour || {}).offen) return null;
