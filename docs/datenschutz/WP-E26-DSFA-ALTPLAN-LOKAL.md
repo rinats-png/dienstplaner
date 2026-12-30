@@ -11,7 +11,7 @@
 |---|---|
 | Arbeitspaket / Funktions-IDs | `WP:E-26` · `55-F7B` / Funktion `58` (Lokaler Altplan-Dokumentenimport mit Quarantäne-, Malware- und OCR-Sidecars) |
 | Dokumentstatus | **ENTWURF — NICHT FREIGEGEBEN** (Freigabezeile in Abschnitt 7 unausgefüllt) |
-| Technischer Referenzstand | Branch `ag/w30-dok-ocr` (Basis `f294c4509`, inkl. `PROD-37` / Wave 27–30; `ALTPLAN_UPLOAD_AN = false`, `CENTRIC_DOK_FAIL_CLOSED_SCANNER = false`, `CENTRIC_DOK_ERZWINGE_DSFA = false`) |
+| Technischer Referenzstand | Branch `origin/liefer/folge` (Basis `2c2a1dcf8`, inkl. `PROD-37` / Wave 27–30, PR `#1038` / `8780b9a88`, `b5737805b`, PR `#1087` / `d3f1e0e24`; `ALTPLAN_UPLOAD_AN = false`, `CENTRIC_DOK_FAIL_CLOSED_SCANNER = false`, `CENTRIC_DOK_ERZWINGE_DSFA = false`) |
 | Externe KI- / Cloud-Anbieter (`E-25`) | **Ausgeschlossen** (`keineExterneUebertragung: true`, `monatsbudget: 0 €`, `dok-isoliert` mit `internal: true`) |
 | Verwandte Unterlagen | [`../acc45/extern/DSFA-GLIEDERUNG.md`](../acc45/extern/DSFA-GLIEDERUNG.md), [`../../rechtliches/dsfa-screening.md`](../../rechtliches/dsfa-screening.md), [`../../rechtliches/loeschkonzept.md`](../../rechtliches/loeschkonzept.md), [`../legal/DATENFLUSSBERICHT.md`](../legal/DATENFLUSSBERICHT.md), [`../../deploy/dok-lokal/README.md`](../../deploy/dok-lokal/README.md) |
 

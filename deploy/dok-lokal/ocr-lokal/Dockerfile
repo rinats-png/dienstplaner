@@ -5,7 +5,7 @@
 #  Vertrag passend zu deploy/compose.dok-lokal.yml und sidecar.mjs:
 #    - Gepinntes Node-22-Alpine-Basisbild per SHA-256-Digest
 #    - Lizenz- & Prozessisolation: Tesseract (Apache-2.0, Paket deu) +
-#      Poppler (GPL-2.0: pdfinfo, pdftoppm, pdftotext) als reine
+#      Poppler (GPL-2.0: pdfinfo, pdftoppm) als reine
 #      Kindprozesse per execFile ohne Shell und ohne GPL-Linking
 #    - Non-Root-Laufzeit als UID:GID 1000:1000 (node:node)
 #    - read_only: true: Quellcode root-eigen und unveraenderlich,
@@ -15,7 +15,7 @@
 
 FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 
-RUN apk upgrade --no-cache && apk add --no-cache tesseract-ocr tesseract-ocr-data-deu poppler-utils && id -u node | grep -qx 1000 && id -g node | grep -qx 1000 && tesseract --list-langs | grep -qx deu && pdftoppm -v >/dev/null 2>&1 && pdfinfo -v >/dev/null 2>&1 && pdftotext -v >/dev/null 2>&1
+RUN apk upgrade --no-cache && apk add --no-cache tesseract-ocr tesseract-ocr-data-deu poppler-utils && id -u node | grep -qx 1000 && id -g node | grep -qx 1000 && tesseract --list-langs | grep -qx deu && pdftoppm -v >/dev/null 2>&1 && pdfinfo -v >/dev/null 2>&1
 
 WORKDIR /app
 
