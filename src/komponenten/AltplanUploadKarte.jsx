@@ -64,9 +64,18 @@ export function uploadBewertungsHinweis(eintrag) {
     (schwaerzung && schwaerzung.gekuerzt === true)
     || ausw.zuordnungenGekuerzt === true
     || ausw.gekuerzt === true
+    || ausw.quellreferenzenGekuerzt === true
   );
-  const fehlerAnzahl = Math.max(fehlerCodes.length, sichereAnzahl(plaus && plaus.fehlerAnzahl));
-  const warnungenAnzahl = Math.max(warnungCodes.length, sichereAnzahl(plaus && plaus.warnungenAnzahl));
+  const fehlerAnzahl = Math.max(
+    fehlerCodes.length,
+    sichereAnzahl(plaus && plaus.fehlerAnzahl),
+    sichereAnzahl(ausw.fehlerAnzahl),
+  );
+  const warnungenAnzahl = Math.max(
+    warnungCodes.length,
+    sichereAnzahl(plaus && plaus.warnungenAnzahl),
+    sichereAnzahl(ausw.warnungenAnzahl),
+  );
   const plausibelOk = ausw.plausibel === true && (!plaus || plaus.plausibel !== false);
   const hatFehler = !plausibelOk || fehlerAnzahl > 0 || unbekanntePersonen > 0 || unbekannteDienste > 0;
   const hatWarnung = warnungenAnzahl > 0 || unsichereZellen > 0 || gekappt;
@@ -532,8 +541,6 @@ export function AltplanUploadKarte({
           const bewertung = uploadBewertungsHinweis(sichtbarerEintrag);
           return (
             <div
-              role="status"
-              aria-live="polite"
               style={{
                 display: "grid",
                 gap: "var(--v4-abstand-2, 8px)",
@@ -545,6 +552,8 @@ export function AltplanUploadKarte({
               }}
             >
               <div
+                role="status"
+                aria-live="polite"
                 style={{
                   display: "flex",
                   flexWrap: "wrap",

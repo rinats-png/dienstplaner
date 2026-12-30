@@ -292,14 +292,26 @@ const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzung, fehl
   const unsichereZellen = sichereAnzahl(
     (plausibilitaet && plausibilitaet.unsichereZellen) ?? (auswertung && auswertung.unsichereZellen),
   );
-  const fehlerAnzahl = Math.max(fehlerCodes.length, sichereAnzahl(plausibilitaet && plausibilitaet.fehlerAnzahl));
-  const warnungenAnzahl = Math.max(warnungCodes.length, sichereAnzahl(plausibilitaet && plausibilitaet.warnungenAnzahl));
+  const fehlerAnzahl = Math.max(
+    fehlerCodes.length,
+    sichereAnzahl(plausibilitaet && plausibilitaet.fehlerAnzahl),
+    sichereAnzahl(auswertung && auswertung.fehlerAnzahl),
+  );
+  const warnungenAnzahl = Math.max(
+    warnungCodes.length,
+    sichereAnzahl(plausibilitaet && plausibilitaet.warnungenAnzahl),
+    sichereAnzahl(auswertung && auswertung.warnungenAnzahl),
+  );
   const plausibelOk = !!auswertung
     && auswertung.plausibel === true
     && (!plausibilitaet || plausibilitaet.plausibel !== false);
   const gekappt = !!(
     (schwaerzung && schwaerzung.gekuerzt === true)
-    || (auswertung && (auswertung.zuordnungenGekuerzt === true || auswertung.gekuerzt === true))
+    || (auswertung && (
+      auswertung.zuordnungenGekuerzt === true
+      || auswertung.gekuerzt === true
+      || auswertung.quellreferenzenGekuerzt === true
+    ))
   );
   const hatFehler = !plausibelOk || fehlerAnzahl > 0 || unbekanntePersonen > 0 || unbekannteDienste > 0;
   const hatWarnung = warnungenAnzahl > 0 || unsichereZellen > 0;
