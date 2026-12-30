@@ -29,7 +29,7 @@ export const KI_DATENSCHUTZ_HINWEIS = tief({
   abuseMonitoringDays: 55,
   abuseMonitoringNote:
     "55 Tage Aufbewahrung ausschließlich zur dokumentierten Missbrauchs- und Richtlinienprüfung durch Google (durch Betreiberentscheidung vom 28.12.2026 akzeptiert).",
-  optionalLogging: "ausgeschaltet (optionale Aufbewahrung 7 Tage)",
+  optionalLogging: "ausgeschaltet (bei Aktivierung 7/14/28/55 Tage wählbar)",
   zeroTraining: true,
   zdrClaim: false,
   euOnlyClaim: false,
@@ -61,7 +61,7 @@ export const KI_DATENSCHUTZ_HINWEIS = tief({
   zustimmungText:
     "Ich habe den KI-Datenschutzhinweis (Version 2026-12-28-gemini-v1) zur Kenntnis genommen: " +
     "Optionale Verarbeitung über Google Gemini Developer API (Paid Services, Google Ireland Limited / Google LLC) " +
-    "mit 55 Tagen Missbrauchs- und Richtlinienprüfung, ausgeschaltetem optionalen API-Logging (optionale Aufbewahrung 7 Tage), " +
+    "mit 55 Tagen Missbrauchs- und Richtlinienprüfung, ausgeschaltetem optionalen API-Logging (bei Aktivierung 7/14/28/55 Tage wählbar), " +
     "ohne Modelltraining, ohne Zero-Data-Retention- oder reine EU-Datenresidenz-Zusage (internationale Verarbeitung möglich), " +
     "standardmäßiger Pseudonymisierung und Ausschluss von Gesundheits-, Diagnose-, Patienten- und Bankdaten.",
   volltextPunkte: [

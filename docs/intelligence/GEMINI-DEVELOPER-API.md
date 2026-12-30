@@ -1,10 +1,10 @@
 # CENTRIC Intelligence — Gemini Developer API (`gemini_generate`)
 
-Stand: 2026-12-30 · Paket: BE-02 / P39 / SURGE-W112 / W-KI-02A / W11-02 · Status: produktiv vorbereitet, Google Business **Paid Tier 1** eingerichtet (`01A435-5A6ECE-5C498E` / `evident-post-447907-d9`, optionales Logging AUS), Live-Gate im Auslieferungszustand fail-closed geschlossen (`CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_AVV_DATUM` **nicht befüllt**)
+Stand: 2026-12-30 · Paket: BE-02 / P39 / SURGE-W112 / W-KI-02A / W11-02 · Status: produktiv vorbereitet, Google Business **Paid Tier 1** eingerichtet (geschäftliches Rechnungskonto / dediziertes CENTRIC-Projekt, Kennungen in internen Betreiberunterlagen; optionales Logging AUS), Live-Gate im Auslieferungszustand fail-closed geschlossen (`CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_AVV_DATUM` **nicht befüllt**)
 
 ## 1. Übersicht & Architektur
 
-Die reguläre **Google Gemini Developer API** (`CENTRIC_GEMINI_ENDPUNKT=gemini_generate`, Basis-URL `https://generativelanguage.googleapis.com/v1beta`, **Paid Tier 1 über Geschäftskonto `01A435-5A6ECE-5C498E`, Projekt `evident-post-447907-d9` / `My Project 20828`**, eingerichtet am `30.12.2026` mit 5,00 € Vorauszahlung, deaktivierter Auto-Aufladung und 70,00 € Projektdeckel; Ländertabelle für deutsche Rechnungsadressen: **Google Cloud EMEA Limited**, sofern keine abweichende Vereinbarung gilt; ältere Entwurfsverweise nennen auch Google Ireland Limited / Google LLC) ist für das zentrale Gateway (`53`) und alle 18 fachlichen KI-Funktionen (`54-F1` bis `54-F6`, `54-F8` bis `54-F18`, `55-F7A` — insgesamt **19 BE-02-Funktionen**) angebunden. Lokale 0-€-Wege (`55-F7B` Dokument-Pipeline und `58` Schwärzung) bleiben **strikt lokal ohne externe KI**.
+Die reguläre **Google Gemini Developer API** (`CENTRIC_GEMINI_ENDPUNKT=gemini_generate`, Basis-URL `https://generativelanguage.googleapis.com/v1beta`, **Paid Tier 1 über geschäftliches Google-Cloud-Rechnungskonto / dediziertes CENTRIC-Projekt** (Kennungen in internen Betreiberunterlagen), eingerichtet am `30.12.2026` mit 5,00 € Vorauszahlung, deaktivierter Auto-Aufladung und 70,00 € Projektdeckel; Ländertabelle für deutsche Rechnungsadressen: **Google Cloud EMEA Limited**, sofern keine abweichende Vereinbarung gilt; ältere Entwurfsverweise nennen auch Google Ireland Limited / Google LLC) ist für das zentrale Gateway (`53`) und alle 18 fachlichen KI-Funktionen (`54-F1` bis `54-F6`, `54-F8` bis `54-F18`, `55-F7A` — insgesamt **19 BE-02-Funktionen**) angebunden. Lokale 0-€-Wege (`55-F7B` Dokument-Pipeline und `58` Schwärzung) bleiben **strikt lokal ohne externe KI**.
 
 Die frühere Planungsoption **Anthropic / Claude API** ist für den Produktivbetrieb abgelöst. Entwicklungswerkzeuge (**Claude Code / Anthropic**, **Google Antigravity / Google**) sind strikt von der produktiven Verarbeitung von Kundendaten getrennt (`rechtliches/tom-register.md`, Maßnahme T-24 offen).
 
@@ -43,7 +43,7 @@ Geprüfte Primärquellen (Abgleich `2026-12-30`; siehe auch `rechtliches/rechtsq
 - Missbrauchsmonitoring / Logs / Interactions: `https://aistudio.google.com/docs/usage-policies`, `https://aistudio.google.com/docs/logs-policy`, `https://aistudio.google.com/docs/interactions-overview#data-storage-retention`
 - Transfer Frameworks: `https://policies.google.com/privacy/frameworks` · DSGVO: `https://eur-lex.europa.eu/eli/reg/2016/679/oj`
 
-| Merkmal | Gemini Developer API (`gemini_generate`, Paid Tier 1, `01A435-5A6ECE-5C498E` / `evident-post-447907-d9`) | Vertex AI / Google Cloud EU (optional, eigener Pfad) |
+| Merkmal | Gemini Developer API (`gemini_generate`, Paid Tier 1, geschäftliches Rechnungskonto / dediziertes Projekt) | Vertex AI / Google Cloud EU (optional, eigener Pfad) |
 |---|---|---|
 | **Vertragspartner (DE-Rechnungsadresse)** | **Google Cloud EMEA Limited** lt. Ländertabelle (sofern keine abweichende Vereinbarung gilt); Rechnungsbeleg und Annahmedatum **nicht** eingesehen | Eigener Vertragspfad (separates Google-Cloud-Angebot) |
 | **Auftragsverarbeitung (DPA)** | **Processor DPA v10 (`07.05.2026`)** + **Diensteliste (`27.04.2026`, Gemini API Paid Services ausdrücklich aufgeführt)** + Gemini-Zusatzbedingungen (`23.03.2026`) | Separates Cloud DPA / EU-Endpunkt |
@@ -78,13 +78,13 @@ Mehrstufiger, rein anwendungsseitiger Kostenschutz in ganzzahligen Mikroeuro (Ce
 `geminiDeveloperApiBereitschaft(env, jetzt)` in `server/lib/intelligence/konfig/developer-api.mjs` prüft alle Voraussetzungen ohne Netzaufruf und ohne Geheimnisausgabe (`PASS`, `FAIL`, `WARNING`, `NOT_RUN`, `BLOCKED`, `NOT_APPLICABLE`). Dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €** (interne Betreiberprüfung in eigener Verantwortung).
 
 **Bereits am `30.12.2026` bestätigt (OP-11 / Google Business):**
-- Geschäftskonto `01A435-5A6ECE-5C498E` (DE/EUR), Projekt `evident-post-447907-d9` (`My Project 20828`), **Paid Tier 1** nach Vorauszahlung (`5,00 €` Prepaid-Guthaben, Auto-Aufladung aus, Projektdeckel `70,00 €`),
+- Geschäftliches Google-Cloud-Rechnungskonto (DE/EUR) / dediziertes CENTRIC-Projekt (Kennungen in internen Betreiberunterlagen), **Paid Tier 1** nach Vorauszahlung (`5,00 €` Prepaid-Guthaben, Auto-Aufladung aus, Projektdeckel `70,00 €`),
 - **Optionales Projektlogging in AI Studio: AUS** (auch nach dem Wechsel auf das Geschäftskonto),
 - **Öffentliche Vertragsfassungen belegt:** Gemini-Zusatzbedingungen (`23.03.2026`), **Processor DPA v10 (`07.05.2026`)**, **Diensteliste (`27.04.2026`, Gemini API Paid Services ausdrücklich aufgeführt)**,
 - **Code-Stand:** W-KI-01A (`store: false` aus nativem `:generateContent` entfernt, `thinkingLevel: "low"` für `gemini-4-neon`) und BE-10A (`F9.rollen` in `positivliste.mjs` auf `["leitung", "planer"]` beschränkt) sind im Zweig integriert.
 
 **Vor Live-Schaltung für produktive Kundendaten noch offen:**
-- `CENTRIC_KI_AVV_DATUM` (**nicht befüllt, niemals erfinden** — Rechnungsbeleg und ursprüngliches Annahmedatum wurden nicht eingesehen; eine spätere Ankerung auf das Bestätigungsdatum `2026-12-30` darf nur ausdrücklich als Einrichtungsbestätigung dokumentiert werden, nicht als unterstelltes früheres Vertragsdatum!),
+- `CENTRIC_KI_AVV_DATUM` (**nicht befüllt, niemals erfinden** — Rechnungsbeleg und ursprüngliches Annahmedatum wurden nicht eingesehen; `CENTRIC_KI_AVV_DATUM` darf ausschließlich ein belegtes DPA-Annahmedatum tragen — nicht bloß ein Einrichtungsdatum des Geschäftskontos wie `2026-12-30`!),
 - **DPA § 11 Unterauftragnehmerlücke:** Die verlinkte Liste vom `12.12.2025` (`https://business.safety.google/subprocessors/`) enthält **keine** dienstspezifische Zuordnung für Gemini Developer API (nur Workspace/Voice und RCS); konkrete Empfänger, Länder und Fernzugriffe bleiben offen (Vertex-/Cloud-Liste nicht übertragbar!),
 - **Transferbelegung (DPA Anlage 3A § 7) & TIA-Abzeichnung** für konkrete Empfänger und Verarbeitungspfade,
 - **Schalter & Vorab-Nachweise:** `CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_MODUS=aus`, `CENTRIC_GEMINI_GLOBAL_FREIGABE` offen; synthetischer Live-Test (`NOT_RUN`), Live-Nachweis über alle Funktionen (`W-KI-05`) und Vorab-Kundeninformation je Betrieb.
