@@ -19,6 +19,7 @@ import {
   RECHNUNGSLAUF_TEST_KEY,
   RECHNUNGSLAUF_STATUS,
   rechnungslaufAusfuehren,
+  einzelKundeWiederholen,
 } from "../server/lib/abrechnung/rechnungslauf-planer.mjs";
 import {
   XRechnungValidierungsFehler,
@@ -290,6 +291,64 @@ describe("Wave 13B #5–#6: Rechnungslauf-Planer (Stale Worker & Empty Month)", 
     const standUng = await storeUngueltig.get(RECHNUNGSLAUF_TEST_KEY);
     expect(standUng.laeufe["2027-07"].status).toBe(RECHNUNGSLAUF_STATUS.OFFEN);
   });
+
+  it("Review-Follow-up P1: einzelKundeWiederholen überschreibt bei Lease-Verlust oder abgeschlossenem Kunden weder Zustand noch Warteschlange", async () => {
+    const store = memoryStore({
+      [RECHNUNGSLAUF_TEST_KEY]: {
+        version: 1,
+        letzterAbgeschlossenerMonat: null,
+        laeufe: {
+          "2027-08": {
+            monat: "2027-08",
+            modus: "test",
+            ausfuehrungsId: "rl_init",
+            status: "teilweise_fehlerhaft",
+            gestartetAm: "2027-08-01T08:00:00.000Z",
+            abgeschlossenAm: null,
+            lease: null,
+            kunden: {
+              "raum-a::m1": {
+                raum: "raum-a",
+                mandantId: "m1",
+                status: RECHNUNGSLAUF_STATUS.FEHLER,
+                ausfuehrungsId: "rl_init",
+                rechnungsNr: null,
+                fehlerCode: "NETZ",
+                fehler: "Temp",
+                wiederholbar: true,
+                versuche: 1,
+                aktualisiertAm: "2027-08-01T08:00:00.000Z",
+              },
+            },
+          },
+        },
+      },
+    });
+    let ausnahmen = 0;
+    const ergLease = await einzelKundeWiederholen(store, {
+      modus: "test",
+      monat: "2027-08",
+      jetzt: "2027-08-01T08:05:00.000Z",
+      kunde: { raum: "raum-a", mandantId: "m1" },
+      ausfuehrungsId: "rl_old_retry",
+      ausnahmeFn: async () => { ausnahmen += 1; },
+      rechnungErstellenFn: async () => {
+        const doc = await store.get(RECHNUNGSLAUF_TEST_KEY);
+        doc.laeufe["2027-08"].lease = { ausfuehrungsId: "rl_new_owner", gehaltenSeit: "2027-08-01T08:06:00.000Z" };
+        doc.laeufe["2027-08"].status = RECHNUNGSLAUF_STATUS.IN_ARBEIT;
+        doc.laeufe["2027-08"].kunden["raum-a::m1"].status = RECHNUNGSLAUF_STATUS.ERSTELLT;
+        doc.laeufe["2027-08"].kunden["raum-a::m1"].rechnungsNr = "RE-NEW-1";
+        await store.setJSON(RECHNUNGSLAUF_TEST_KEY, doc);
+        return { ok: false, code: "STALE_ERR", fehler: "Spät" };
+      },
+    });
+    expect(ergLease).toMatchObject({ ok: false, status: 409, code: "LEASE_VERLOREN" });
+    expect(ausnahmen).toBe(0);
+    const nachLease = await store.get(RECHNUNGSLAUF_TEST_KEY);
+    expect(nachLease.laeufe["2027-08"].lease.ausfuehrungsId).toBe("rl_new_owner");
+    expect(nachLease.laeufe["2027-08"].status).toBe(RECHNUNGSLAUF_STATUS.IN_ARBEIT);
+    expect(nachLease.laeufe["2027-08"].kunden["raum-a::m1"].rechnungsNr).toBe("RE-NEW-1");
+  });
 });
 
 describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
@@ -372,12 +431,50 @@ describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
     expect(erg.xml).toContain("<cbc:TaxAmount currencyID=\"EUR\">14.25</cbc:TaxAmount>");
     expect(erg.xml).toContain("<cbc:PayableAmount currencyID=\"EUR\">89.25</cbc:PayableAmount>");
 
-    // Unmöglicher Fall: negativer Einzelpreis + negative Menge -> positiver Gesamtbetrag -> fail-closed Fehler
+    // Unmöglicher Fall: negativer Einzelpreis + negative Menge -> positiver Gesamtbetrag -> fail-closed XRechnungValidierungsFehler
     expect(() => xrechnungXmlErzeugen(vollRechnung({
       positionen: [
         { text: "Ungültige Zeile", menge: "-1", einzelCent: -1000, steuersatz: 19 },
       ],
-    }), { modus: "produktiv" })).toThrow(/BR-27|Negativer Einzelpreis/i);
+    }), { modus: "produktiv" })).toThrow(XRechnungValidierungsFehler);
+
+    // Negativ-only-Rechnung (0 verbleibende Zeilen) -> fail-closed XRechnungValidierungsFehler (BR-16)
+    expect(() => xrechnungXmlErzeugen(vollRechnung({
+      positionen: [
+        { text: "Nur Abzug", menge: "1", einzelCent: -1000, steuersatz: 19 },
+      ],
+    }), { modus: "produktiv" })).toThrow(XRechnungValidierungsFehler);
+
+    // Negativ-only-CreditNote im strikten Modus -> ebenfalls fail-closed XRechnungValidierungsFehler
+    expect(() => xrechnungXmlErzeugen(vollRechnung({
+      art: "storno",
+      bezug: "RE-2026-1300",
+      positionen: [
+        { text: "Nur Abzug", menge: "1", einzelCent: -1000, steuersatz: 19 },
+      ],
+    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
+
+    // Whitespace-rabattText fällt sauber auf "Rabatt" zurück
+    const leerGrund = xrechnungXmlErzeugen(vollRechnung({
+      rabattCent: 500,
+      rabattText: "   ",
+    }), { modus: "produktiv" });
+    expect(leerGrund.xml).toContain("<cbc:AllowanceChargeReason>Rabatt</cbc:AllowanceChargeReason>");
+
+    // Leere Positionen + rabattCent > 0: Rabatt wird auf 0.00 gekappt (kein BR-CO-13-Bruch)
+    const leerPos = xrechnungXmlErzeugen(vollRechnung({
+      positionen: [],
+      rabattCent: 500,
+    }), { modus: "produktiv" });
+    expect(leerPos.summen).toEqual({
+      zeilenSumme: "0.00",
+      rabatt: "0.00",
+      netto: "0.00",
+      steuer: "0.00",
+      brutto: "0.00",
+    });
+    expect(leerPos.xml).not.toContain("<cac:AllowanceCharge>");
+    expect(leerPos.xml).not.toContain("<cbc:AllowanceTotalAmount");
   });
 });
 
@@ -408,6 +505,11 @@ describe("Wave 13B #11: Excel-Seriendatum (1900-Epoche inkl. Schaltjahr-Bug)", (
     expect(excelSerienDatumZuIso(0)).toBeNull();
     expect(excelSerienDatumZuIso(-5)).toBeNull();
     expect(excelSerienDatumZuIso(44561, { date1904: true })).toBe("2026-01-01");
+    expect(excelSerienDatumZuIso(2026, { plausibel: true })).toBeNull();
+    expect(excelSerienDatumZuIso("2026", { plausibel: true })).toBeNull();
+    expect(excelSerienDatumZuIso(25569, { plausibel: true })).toBe("1970-01-01");
+    expect(excelSerienDatumZuIso(73415, { plausibel: true })).toBe("2100-12-31");
+    expect(excelSerienDatumZuIso(73416, { plausibel: true })).toBeNull();
   });
 
   it("konvertiert numerische Excel-Daten in V4-Vorschau (mit und ohne styles.xml) sowie in abrechnung.mjs", async () => {
@@ -438,6 +540,20 @@ describe("Wave 13B #11: Excel-Seriendatum (1900-Epoche inkl. Schaltjahr-Bug)", (
     expect(vorschau.ok).toBe(true);
     expect(vorschau.blaetter.Vertraege.eintraege[0].Beginn).toBe("2026-01-01");
     expect(vorschau.blaetter.Vertraege.eintraege[1].Beginn).toBe("2026-01-02");
+
+    // Explizit datumsformatierte Zelle mit Seriennummer 1 bleibt 1900-01-01; ungestylte Jahreszahl 2026 bleibt roh.
+    const bufEdge = baueXlsx({
+      Vertraege: {
+        kopf: ["Vertrags-ID", "Kunden-ID", "CENTRIC Betriebs-ID", "Tarif", "Status", "Beginn", "Raum"],
+        zeilen: [
+          ["V-1303", "K-1301", "m-1301", "team", "aktiv", { v: 1, s: 1 }, "r-1301"],
+          ["V-1304", "K-1301", "m-1301", "team", "aktiv", 2026, "r-1301"],
+        ],
+      },
+    }, { stylesXml });
+    const vorschauEdge = excelV4ImportVorschau(bufEdge);
+    expect(vorschauEdge.blaetter.Vertraege.eintraege[0].Beginn).toBe("1900-01-01");
+    expect(vorschauEdge.blaetter.Vertraege.eintraege[1].Beginn).toBe(2026);
 
     // End-to-End über server/funktionen/abrechnung.mjs inkl. Seriennummer in gespeicherter Vorschau
     vi.resetModules();
@@ -543,5 +659,35 @@ describe("Wave 13B #11: Excel-Seriendatum (1900-Epoche inkl. Schaltjahr-Bug)", (
       vorschauBestaetigt: true,
     }));
     expect(rBad.status).toBe(422);
+
+    // Ungestylte Jahreszahl "2026" in Legacy-Vorschau wird ebenfalls fail-closed mit 422 abgewiesen.
+    const badYearId = "vor_w13b_bad2026";
+    await store.setJSON(`abr:vorschau:${badYearId}`, {
+      id: badYearId,
+      erstelltAm: FEST_ISO,
+      uebernommen: false,
+      vorschau: {
+        ok: true,
+        quelleHash: "c".repeat(64),
+        fehler: [],
+        dubletten: [],
+        blaetter: {
+          Kunden: { eintraege: [{ "Kunden-ID": "K-1397", Firma: "Year GmbH", PLZ: "10115", "CENTRIC Betriebs-ID": "m-1397", Raum: "r-1397" }] },
+          Vertraege: { eintraege: [{ "Vertrags-ID": "V-1397", "Kunden-ID": "K-1397", "CENTRIC Betriebs-ID": "m-1397", Tarif: "basis", Status: "aktiv", beginnAm: "2026", Raum: "r-1397" }] },
+        },
+      },
+    });
+    const indexVorYear = await store.get("abrechnung:excel-vorschauen:index", { type: "json" });
+    await store.setJSON("abrechnung:excel-vorschauen:index", {
+      ...indexVorYear,
+      eintraege: [...(indexVorYear?.eintraege || []), { id: badYearId, erstelltAm: FEST_ISO, bytes: 500 }],
+    });
+    const rBadYear = await handler(req({
+      aktion: "uebernehmen",
+      modus: "test",
+      vorschauId: badYearId,
+      vorschauBestaetigt: true,
+    }));
+    expect(rBadYear.status).toBe(422);
   });
 });

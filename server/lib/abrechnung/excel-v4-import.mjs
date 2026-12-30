@@ -488,15 +488,20 @@ function istDatumSpalte(name) {
   return DATUM_SPALTEN_NORM.has(norm);
 }
 
+const EXCEL_SERIE_PLAUSIBEL_MIN = 25569; // 1970-01-01
+const EXCEL_SERIE_PLAUSIBEL_MAX = 73415; // 2100-12-31
+
 /**
  * Wandelt eine numerische Excel-Datumsseriennummer (1900-Epoche inkl. 1900-Schaltjahrfehler
  * oder optional 1904-Epoche) in ein ISO-Datum `JJJJ-MM-TT` um.
  * Beispiel: `46023` -> `"2026-01-01"`. Ungültige Werte (inkl. Seriennummer `60` = 1900-02-29) liefern `null`.
+ * Mit `plausibel: true` (ungestylter Spaltennamen-/Legacy-Fallback) werden nur Werte im Bereich
+ * `1970-01-01`..`2100-12-31` akzeptiert, damit z. B. `"2026"` nicht still zu `"1905-07-18"` wird.
  * @param {unknown} wert
- * @param {{ date1904?: boolean }} [opt]
+ * @param {{ date1904?: boolean, plausibel?: boolean }} [opt]
  * @returns {string | null}
  */
-export function excelSerienDatumZuIso(wert, { date1904 = false } = {}) {
+export function excelSerienDatumZuIso(wert, { date1904 = false, plausibel = false } = {}) {
   let n;
   if (typeof wert === "number") {
     n = wert;
@@ -509,6 +514,7 @@ export function excelSerienDatumZuIso(wert, { date1904 = false } = {}) {
   if (date1904) {
     if (n < 0 || n >= 2957004) return null;
     const tag1900 = Math.floor(n) + 1462;
+    if (plausibel && (tag1900 < EXCEL_SERIE_PLAUSIBEL_MIN || tag1900 > EXCEL_SERIE_PLAUSIBEL_MAX)) return null;
     const d = new Date((tag1900 - 25569) * 86_400_000);
     if (!Number.isFinite(d.getTime())) return null;
     return `${String(d.getUTCFullYear()).padStart(4, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
@@ -516,6 +522,7 @@ export function excelSerienDatumZuIso(wert, { date1904 = false } = {}) {
   if (n < 1 || n >= 2958466) return null;
   const tag = Math.floor(n);
   if (tag === 60) return null; // Excel-1900-Schaltjahrfehler (1900-02-29 existiert nicht)
+  if (plausibel && (tag < EXCEL_SERIE_PLAUSIBEL_MIN || tag > EXCEL_SERIE_PLAUSIBEL_MAX)) return null;
   const korrigiert = tag < 60 ? tag - 25568 : tag - 25569;
   const d = new Date(korrigiert * 86_400_000);
   if (!Number.isFinite(d.getTime())) return null;
@@ -797,7 +804,7 @@ export function excelV4ImportVorschau(buffer, {
           if (val !== null && val !== undefined && val !== "") hatWert = true;
           const schluessel = kopfzeilen[ci];
           if (typeof val === "number" && istDatumSpalte(schluessel)) {
-            const iso = excelSerienDatumZuIso(val, { date1904 });
+            const iso = excelSerienDatumZuIso(val, { date1904, plausibel: true });
             if (iso) val = iso;
           }
           if (schluessel.toLowerCase() !== "_zeile" && !VERBOTENE_SCHLUESSEL.has(schluessel.toLowerCase())) {

@@ -370,7 +370,10 @@ function berechneSummen(rechnung, positionen) {
 
   let rabattCent = rohRabattCent;
   // Rechnungsrabatt proportional über alle positiven Steuergruppen verteilen; keine Gruppe darf negativ werden.
-  if (rohRabattCent > 0n && steuerGruppen.size > 0) {
+  // Ohne Positionen/Steuergruppen wird rabattCent auf 0 gekappt (verhindert BR-CO-13-Bruch).
+  if (rohRabattCent > 0n && steuerGruppen.size === 0) {
+    rabattCent = 0n;
+  } else if (rohRabattCent > 0n && steuerGruppen.size > 0) {
     const sortiert = [...steuerGruppen.values()].sort((a, b) => (
       b.basisCent > a.basisCent ? 1 : b.basisCent < a.basisCent ? -1 : 0
     ));
@@ -882,7 +885,10 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   for (const p of positionen) {
     if (p.einzelCent < 0n) {
       if (p.gesamtCent > 0n) {
-        throw new Error("Negativer Einzelpreis (einzelCent < 0) mit positivem Gesamtbetrag ist unzulässig (EN 16931 BR-27).");
+        throw new XRechnungValidierungsFehler(
+          ["BT-146 / BR-27 (negativer Einzelpreis mit positivem Gesamtbetrag)"],
+          { en16931, ustg14 },
+        );
       }
       if (p.gesamtCent < 0n) {
         xmlRabattPositionen.push(p);
@@ -891,9 +897,15 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     }
     xmlPositionen.push(p);
   }
+  if (positionen.length > 0 && xmlPositionen.length === 0 && (!istStorno || strikt)) {
+    throw new XRechnungValidierungsFehler(
+      ["BG-25 / BR-16 (mindestens eine Position mit nicht-negativem Einzelpreis)"],
+      { en16931, ustg14 },
+    );
+  }
   const xmlZeilenSummeCent = xmlPositionen.reduce((s, p) => s + p.gesamtCent, 0n);
 
-  const rabattGrund = sauberText(r.rabattText || "Rabatt", 100);
+  const rabattGrund = sauberText(r.rabattText, 100) || "Rabatt";
   const allowanceCharges = [
     ...summen.gruppen
       .filter((g) => g.rabattCent > 0n)
@@ -904,7 +916,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
         satzProzent: g.satzProzent,
       })),
     ...xmlRabattPositionen.map((p) => ({
-      grund: sauberText(p.beschreibung || "Rabatt", 100),
+      grund: sauberText(p.beschreibung, 100) || "Rabatt",
       betragCent: -p.gesamtCent,
       kategorie: p.steuerKategorie,
       satzProzent: p.steuersatzProzent,

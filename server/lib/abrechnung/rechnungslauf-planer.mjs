@@ -857,6 +857,10 @@ export async function einzelKundeWiederholen(store, optionen) {
   if (!vor.ok || vor.idempotent) return vor;
 
   let ergebnis;
+  let leaseVerloren = false;
+  let bereitsAbgeschlossen = false;
+  let vorhandenStatus = null;
+  let vorhandenNr = null;
   try {
     const rohErg = await unterRaumsperre(kunde.raum, () => optionen.rechnungErstellenFn(kunde, {
       monat,
@@ -898,12 +902,22 @@ export async function einzelKundeWiederholen(store, optionen) {
       if (!aktPr.ok) return;
       const doc = aktPr.doc;
       const lauf = doc.laeufe[monat];
-      if (!lauf) return;
-      if (lauf.lease && lauf.lease.ausfuehrungsId === ausfuehrungsId) {
-        lauf.lease = null;
+      if (!lauf || lauf.lease?.ausfuehrungsId !== ausfuehrungsId) {
+        leaseVerloren = true;
+        return;
       }
+      lauf.lease = null;
       if (ergebnis) {
-        const stand = lauf.kunden[key];
+        const stand = lauf.kunden?.[key];
+        if (!stand || ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
+          bereitsAbgeschlossen = true;
+          if (stand) {
+            vorhandenStatus = stand.status;
+            vorhandenNr = stand.rechnungsNr || null;
+          }
+          await store.setJSON(stateKey, doc);
+          return;
+        }
         stand.aktualisiertAm = jetztIso;
         if (ergebnis.ok) {
           stand.status = ergebnis.status;
@@ -926,6 +940,29 @@ export async function einzelKundeWiederholen(store, optionen) {
       }
       await store.setJSON(stateKey, doc);
     });
+  }
+
+  if (leaseVerloren) {
+    return {
+      ok: false,
+      status: 409,
+      code: "LEASE_VERLOREN",
+      fehler: "Wiederholung wurde durch einen neueren Lauf abgelöst.",
+      monat,
+      raum: kunde.raum,
+      mandantId: kunde.mandantId,
+    };
+  }
+  if (bereitsAbgeschlossen) {
+    return {
+      ok: true,
+      idempotent: true,
+      status: vorhandenStatus,
+      rechnungsNr: vorhandenNr,
+      monat,
+      raum: kunde.raum,
+      mandantId: kunde.mandantId,
+    };
   }
 
   if (!ergebnis.ok) {

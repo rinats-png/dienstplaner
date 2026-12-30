@@ -4168,7 +4168,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         }
         const beginnAmRoh = spaltenWert(row, ["Beginn", "Vertragsbeginn", "beginnAm", "gueltigAb"]);
         const beginnAm = beginnAmRoh && !istIsoDatum(beginnAmRoh) && /^\d{1,7}(?:\.\d+)?$/.test(beginnAmRoh)
-          ? (excelSerienDatumZuIso(beginnAmRoh) || beginnAmRoh)
+          ? (excelSerienDatumZuIso(beginnAmRoh, { plausibel: true }) || beginnAmRoh)
           : beginnAmRoh;
         if (beginnAm && !istIsoDatum(beginnAm)) {
           return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: beginnAm muss JJJJ-MM-TT sein.` };
