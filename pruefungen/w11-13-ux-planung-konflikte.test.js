@@ -10,6 +10,7 @@ import { Monatsplan } from "../src/ansichten/monatsplan.jsx";
 import { Tagesdetail } from "../src/ansichten/tagesdetail.jsx";
 import { AutoEntwurfBereich } from "../src/ansichten/automatisierung/PlanungsreifeKarte.jsx";
 import { PlanerSteuerungAnsicht } from "../src/ansichten/planer-steuerung.jsx";
+import { PlanvorschlagErklaerungBereich, VORSCHLAG_TEXTE } from "../src/ansichten/planer-vorschlag.jsx";
 import { Mehrfach } from "../src/ansichten/mehrfach.jsx";
 import { Pruefung } from "../src/ansichten/pruefung.jsx";
 import { Schnellbesetzung } from "../src/ansichten/schnellbesetzung.jsx";
@@ -56,6 +57,7 @@ describe("W11-13 UX Planung, Raster & Konflikte", () => {
         const zellen = (tr.match(/<(td|th)\b/g) || []).length;
         expect(zellen).toBe(32); // 1 sticky + 30 Tage + 1 Std.
       }
+      expect(html).not.toMatch(/<(th|td)\b[^>]*aria-hidden="true"/);
     } finally {
       globalThis.window = altWindow;
     }
@@ -82,7 +84,7 @@ describe("W11-13 UX Planung, Raster & Konflikte", () => {
     expect(leerHtml).toContain("kein Bedarf");
   });
 
-  it("AutoEntwurfBereich & PlanungsreifeKarte: übersetzt bekannte Planer-Gründe und vermeidet rohes wartet_debounce", () => {
+  it("AutoEntwurfBereich & PlanungsreifeKarte: übersetzt Planer-Gründe ohne Rohcode-Leaks, prüft d.ok strikt und sperrt Races", () => {
     const { m } = basisSitz("leitung");
     const da = m.dienstarten[0];
     const html = renderToStaticMarkup(h(AutoEntwurfBereich, {
@@ -92,16 +94,26 @@ describe("W11-13 UX Planung, Raster & Konflikte", () => {
         gesetzt: [], offen: [
           { datum: "2027-02-03", dienstId: da.id, grund: "fachkraftquote" },
           { datum: "2027-02-04", dienstId: da.id, grund: "ruhezeit" },
+          { datum: "2027-02-05", dienstId: da.id, grund: "interner_rohcode" },
+          { datum: "2027-02-06", dienstId: da.id, grund: { roh: 1 } },
         ],
       },
       darfUebernehmen: false,
     }));
     expect(html).toContain("Die Fachkraftquote ist nicht erreichbar");
     expect(html).not.toContain("(fachkraftquote)");
-    expect(html).toContain("(ruhezeit)");
+    expect(html).toContain("(Ruhezeit unterschritten)");
+    expect(html).not.toContain("(ruhezeit)");
+    expect(html).toContain("(Grund nicht näher bezeichnet)");
+    expect(html).not.toContain("interner_rohcode");
+    expect(html).not.toContain("[object Object]");
     const quelle = lies("src/ansichten/automatisierung/PlanungsreifeKarte.jsx");
     expect(quelle).toContain("wartet_debounce: \"wartet kurz auf weitere Änderungen\"");
     expect(quelle).not.toContain("d.zustand || \"wartet_debounce\"");
+    expect(quelle).toContain("if (r.ok && d.ok === true)");
+    expect(quelle).not.toContain("d.ok !== false");
+    expect(quelle).toContain("sperreRef.current = true;");
+    expect(quelle).toContain("epocheRef.current += 1;");
   });
 
   it("PlanerSteuerungAnsicht: Schalter ist während beschaeftigt deaktiviert", () => {
@@ -150,7 +162,7 @@ describe("W11-13 UX Planung, Raster & Konflikte", () => {
     expect(vollHtml).toMatch(/Alle \d+ zeigen/);
   });
 
-  it("Warndialog: allesBelegt zeigt Schließen statt Übernehmen (0); BEGRUENDUNG_MIN-Restzähler vorhanden", () => {
+  it("Warndialog: allesBelegt nur bei nicht-leerer Liste; aria-describedby/-invalid für Restzeichen-Hinweis", () => {
     const { m, sitz } = basisSitz("leitung");
     const da = m.dienstarten[0];
     const p1 = m.personen[0];
@@ -170,13 +182,35 @@ describe("W11-13 UX Planung, Raster & Konflikte", () => {
     }));
     expect(html).toContain(">Schließen<");
     expect(html).not.toContain("Übernehmen (0)");
-    expect(lies("src/ansichten/warndialog.jsx")).toContain("BEGRUENDUNG_MIN - begruendung.trim().length");
+    const leerHtml = renderToStaticMarkup(h(Warndialog, {
+      sitz,
+      onClose: () => {},
+      vorgang: { titel: "Selbstplanung", knopf: "Übernehmen", ausfuehren: () => {}, geprueft: [] },
+    }));
+    expect(leerHtml).not.toContain(">Schließen<");
+    expect(leerHtml).toMatch(/<button[^>]*disabled[^>]*>Übernehmen<\/button>/);
+    const quelle = lies("src/ansichten/warndialog.jsx");
+    expect(quelle).toContain("eintraege.length > 0 && eintraege.every((e) => e.belegt)");
+    expect(quelle).toContain("aria-invalid={!begruendet && begruendung.trim().length > 0 ? true : undefined}");
+    expect(quelle).toContain("aria-describedby={!begruendet && begruendung.trim().length > 0 ? \"warndialog-begruendung-hint\" : undefined}");
   });
 
-  it("PlanerVorschlag: setzt erklaerungState bei neuem Vorschlag und Verwerfen zurück", () => {
+  it("PlanvorschlagErklaerungBereich & PlanerVorschlag: deaktiviert während beschaeftigt ohne falschen Lade-Text & räumt Erklärung bei jedem Abschluss auf", () => {
+    const html = renderToStaticMarkup(h(PlanvorschlagErklaerungBereich, {
+      state: { busy: false, kiOffen: false, ergebnis: null, meldung: "" },
+      disabled: true,
+      onLaden: () => {},
+      onKiOffen: () => {},
+      onKiFreigeben: () => {},
+    }));
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-testid="planvorschlag-erklaerung-laden"/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-testid="planvorschlag-ki-anfordern"/);
+    expect(html).not.toContain(VORSCHLAG_TEXTE.erklaerungLaeuft);
     const quelle = lies("src/ansichten/planer-vorschlag.jsx");
-    const treffer = quelle.match(/erklaerungZurueck\(\)/g) || [];
-    expect(treffer.length).toBeGreaterThanOrEqual(3);
+    const aufrufe = quelle.match(/(?<!const )erklaerungZurueck\(\)/g) || [];
+    expect(aufrufe.length).toBeGreaterThanOrEqual(7); // alleZurueck, erstellen (vor+nach await), pruefen verbraucht, bestaetigen Erfolg+verbraucht, onVerwerfen
+    expect(quelle).toContain("disabled={beschaeftigt}");
+    expect(quelle).toContain("if (sperre.current || !berichtRoh || !berichtRoh.bericht || demo) return;");
   });
 });
 

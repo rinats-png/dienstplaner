@@ -402,7 +402,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                       height: t ? (t.stufe === 2 ? 16 : 9) : 3,
                       background: t ? (t.stufe === 2 ? C.danger : C.warn) : C.line,
                       opacity: t ? 1 : .55 }} /></div></th>); })}
-              {zeigeStunden && <th aria-hidden="true" style={{ padding: "10px 14px 4px" }} />}
+              {zeigeStunden && <th style={{ padding: "10px 14px 4px" }} />}
             </tr>
             <tr>
             <th style={{ position: "sticky", left: 0, zIndex: 2, background: "var(--c15-plan-fix, var(--v4-flaeche))", textAlign: "left",
@@ -468,7 +468,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                         Besetzungszeilen weiter unten. */}
                     <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />
                   </td>); })}
-                {zeigeStunden && <td aria-hidden="true" style={{ borderBottom: `1px solid ${C.lineSoft}` }} />}
+                {zeigeStunden && <td style={{ borderBottom: `1px solid ${C.lineSoft}` }} />}
               </tr>
               <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}
                 stunden={zeigeStunden} /></Fragment>))}
@@ -507,7 +507,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                       {b.qualFehlt && <div title="Fachkraftquote nicht erfüllt"
                         style={{ width: 5, height: 5, borderRadius: "var(--v4-r-pille)", background: C.danger }} />}
                     </div></td>); })}
-                {zeigeStunden && <td aria-hidden="true" style={{ borderTop: i === 0 ? `2px solid ${C.line}` : `1px solid ${C.lineSoft}` }} />}
+                {zeigeStunden && <td style={{ borderTop: i === 0 ? `2px solid ${C.line}` : `1px solid ${C.lineSoft}` }} />}
               </tr>))}
           </tbody>
         </table>

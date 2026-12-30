@@ -141,10 +141,11 @@ function variantenFuerErklaerung(variantenRoh) {
   return aus;
 }
 
-export function PlanvorschlagErklaerungBereich({ state = null, onLaden = null, onKiOffen = null, onKiFreigeben = null }) {
+export function PlanvorschlagErklaerungBereich({ state = null, disabled = false, onLaden = null, onKiOffen = null, onKiFreigeben = null }) {
   if (typeof onLaden !== "function") return null;
   const T = VORSCHLAG_TEXTE;
-  const busy = Boolean(state && state.busy);
+  const ladenLaeuft = Boolean(state && state.busy);
+  const busy = Boolean(disabled || ladenLaeuft);
   const kiOffen = Boolean(state && state.kiOffen);
   const ergebnis = state && state.ergebnis;
   const meldung = (state && state.meldung) || "";
@@ -180,7 +181,7 @@ export function PlanvorschlagErklaerungBereich({ state = null, onLaden = null, o
         </div>
       )}
       <div role="status" aria-live="polite">
-        {busy ? <p>{T.erklaerungLaeuft}</p> : (meldung ? <p>{meldung}</p> : null)}
+        {ladenLaeuft ? <p>{T.erklaerungLaeuft}</p> : (meldung ? <p>{meldung}</p> : null)}
         {ergebnis && Array.isArray(ergebnis.erklaerung) && ergebnis.erklaerung.length > 0 && (
           <ul>{ergebnis.erklaerung.map((s, i) => <li key={i}>{String(s)}</li>)}</ul>
         )}
@@ -305,6 +306,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
         {bericht && bericht.verfuegbar && (
           <PlanvorschlagErklaerungBereich
             state={erklaerungState}
+            disabled={beschaeftigt}
             onLaden={onErklaerungLaden}
             onKiOffen={onErklaerungKiOffen}
             onKiFreigeben={onErklaerungKiFreigeben}
@@ -447,7 +449,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   const zeilen = useMemo(() => (vorschlag ? vorschlagZeilen(m, vorschlag.eintraege) : []), [vorschlag, m]);
   const berichtRoh = vorschlag ? vorschlag.bericht : (status && status.bericht) || null;   // Bericht und Vorschlag haben dieselbe Lebensdauer
   const holeErklaerung = async (opt = null) => {
-    if (!berichtRoh || !berichtRoh.bericht || demo) return;
+    if (sperre.current || !berichtRoh || !berichtRoh.bericht || demo) return;
     const meins = ++erklaerungNr.current;
     const monat = ym, ep = epoche.current, gilt = () => ymRef.current === monat && epoche.current === ep && erklaerungNr.current === meins;
     const variantenPayload = variantenFuerErklaerung(berichtRoh.varianten);
@@ -492,6 +494,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); }, ...(mitVarianten === true ? { varianten: true } : {}) }); }
     finally { rechnetHier.current = false; setLauf(null); }
     if (!gilt()) return;   // anderer Monat: am Plan hat sich nichts geändert, der Vorschlag verfällt am Server
+    erklaerungZurueck();
     if (!r.ok) { setVorschlag(null); setAuswahl([]); setStatus(statusAus(r)); return; }
     const d = r.daten;
     const n = Array.isArray(d.eintraege) ? d.eintraege.length : 0;
@@ -515,7 +518,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     setGeprueft(null);
     setAbgelehnt(ablehnungen(r.daten && r.daten.abgelehnt, sortiert));
     setStatus(statusAus(r));
-    if (r.verbraucht) { setVorschlag(null); setAuswahl([]); }
+    if (r.verbraucht) { erklaerungZurueck(); setVorschlag(null); setAuswahl([]); }
   });
   const bestaetigen = () => ausfuehren(async (monat, gilt) => {
     if (!vorschlag || !geprueft || geprueft.schluessel !== schluessel) return;   // nur genau die geprüfte Auswahl
@@ -525,12 +528,12 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
       const d = r.daten, mt = d.mitteilungen && typeof d.mitteilungen === "object" ? d.mitteilungen : {};
       setErgebnis({ anzahl: Number.isInteger(d.anzahl) ? d.anzahl : sortiert.length, zeitraum: d.zeitraum, rueckgaengigBis: typeof d.rueckgaengigBis === "string" ? d.rueckgaengigBis : null,
         verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true, fortsetzung: !!(vorschlag.abschnitt && vorschlag.abschnitt.fortsetzungMoeglich) });
-      setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setRueckErgebnis(null); setAnsageArt("ergebnis");
+      erklaerungZurueck(); setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setRueckErgebnis(null); setAnsageArt("ergebnis");
     } else {
       if (r.code !== "schreiben-fehlgeschlagen") setGeprueft(null);   // nur nach „nichts geschrieben, später noch einmal“ bleibt die Prüfung stehen
       setAbgelehnt(ablehnungen(r.daten && r.daten.abgelehnt, sortiert));
       setStatus(statusAus(r));
-      if (r.verbraucht) { setVorschlag(null); setAuswahl([]); }
+      if (r.verbraucht) { erklaerungZurueck(); setVorschlag(null); setAuswahl([]); }
     }
     await ladeListe(monat);   // auch bei unklarem Ausgang: die Liste zeigt, ob der Datensatz entstanden ist
   });

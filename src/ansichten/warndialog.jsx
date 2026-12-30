@@ -45,7 +45,7 @@ export function Warndialog({ sitz, vorgang, onClose }) {
     ? { ...e, befunde: [...e.befunde, { regel: HOECHSTZAHL_BETRIEB, stufe: "achtung", art: "regel",
       text: `${befundText(HOECHSTZAHL_BETRIEB)}: ${zusammen[i]}`, quelle: "Höchstzahl des Betriebs für diese Person" }] } : e));
   /* Ist alles belegt, lässt sich der Vorgang trotzdem abschließen — sonst bliebe er für immer offen. */
-  const allesBelegt = eintraege.every((e) => e.belegt);
+  const allesBelegt = eintraege.length > 0 && eintraege.every((e) => e.belegt);
   const alleBefunde = gewaehlt.flatMap((e) => e.befunde);
   const stufe = hoechsteStufe(alleBefunde);
   const technisch = gewaehlt.filter((e) => e.technisch || e.befunde.some((b) => b.art === "bestand"));
@@ -199,9 +199,11 @@ export function Warndialog({ sitz, vorgang, onClose }) {
             : <div style={{ marginTop: 10 }}>
               <Lab style={{ marginBottom: 6 }}>{`Begründung (Pflicht, mindestens ${BEGRUENDUNG_MIN} Zeichen)`}</Lab>
               <Inp value={begruendung} maxLength={200} onChange={(e) => setBegruendung(e.target.value)}
-                aria-label="Begründung für die Überschreitung der Höchstzahl" />
+                aria-label="Begründung für die Überschreitung der Höchstzahl"
+                aria-invalid={!begruendet && begruendung.trim().length > 0 ? true : undefined}
+                aria-describedby={!begruendet && begruendung.trim().length > 0 ? "warndialog-begruendung-hint" : undefined} />
               {!begruendet && begruendung.trim().length > 0 && (
-                <div role="status" style={{ fontSize: 12, color: C.danger, marginTop: 5 }}>
+                <div id="warndialog-begruendung-hint" role="status" style={{ fontSize: 12, color: C.danger, marginTop: 5 }}>
                   Noch {BEGRUENDUNG_MIN - begruendung.trim().length} Zeichen nötig (mindestens {BEGRUENDUNG_MIN}).
                 </div>)}
             </div>}
