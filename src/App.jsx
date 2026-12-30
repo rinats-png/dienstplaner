@@ -936,21 +936,27 @@ function Betrieb({ sitz, akt }) {
           <Card>
             <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
             <div style={{ padding: 22 }}>
-              {m.einheiten.map((e) => (
+              {m.einheiten.map((e) => {
+                const standortGueltig = !!e.standortId && Array.isArray(m.standorte) && m.standorte.some((st) => st && st.id === e.standortId);
+                return (
                 <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", flexWrap: "wrap", marginBottom: 11 }}>
                   <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
                     titel={`Farbe von ${e.name}`} />
                   <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: "1 1 140px", minWidth: 0 }} />
-                  {(m.standorte || []).length > 1 && (
-                    <Sel value={e.standortId || m.standorte[0].id}
+                  {(m.standorte || []).length > 1 && (<>
+                    <Sel value={standortGueltig ? e.standortId : ""}
                       aria-label={`Standort von ${e.name || m.einheitLabel}`}
-                      onChange={(ev) => akt.setzeEinheit(e.id, "standortId", ev.target.value)}>
+                      style={{ width: "auto", flex: "0 1 180px", minWidth: 140 }}
+                      onChange={(ev) => { if (ev.target.value) akt.setzeEinheit(e.id, "standortId", ev.target.value); }}>
+                      {!standortGueltig && <option value="" disabled>— Standort wählen —</option>}
                       {m.standorte.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
-                    </Sel>)}
+                    </Sel>
+                    {!standortGueltig && <Pill size="sm" tone="warn">Standort fehlt</Pill>}
+                  </>)}
                   <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
                     {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
                   <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
-                </div>))}
+                </div>); })}
             </div>
           </Card>
 

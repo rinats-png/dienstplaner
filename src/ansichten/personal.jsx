@@ -220,17 +220,24 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           { id: "aus", label: "Ausgetreten" }]} /></div>
       </Filterleiste>
 
-      {gefiltert.length === 0 ? (
-        <Card>
-          <Leer titel="Keine Personen gefunden"
-            text={such.trim() || filter !== "alle"
-              ? "Mit dieser Suche oder Auswahl wurde niemand gefunden."
-              : "An diesem Standort sind derzeit keine Personen zugeordnet."}
-            aktion={(q || filter !== "alle")
-              ? <Btn size="sm" onClick={() => { setQ(""); setSuch(""); setFilter("alle"); }}>Filter zurücksetzen</Btn>
-              : undefined} />
-        </Card>
-      ) : ansicht === "karten" ? (<>
+      {gefiltert.length === 0 ? (() => {
+        const hatStandortFilter = standortId !== ALLE_STANDORTE;
+        const hatSuchOderEinheit = !!such.trim() || filter !== "alle";
+        const hatFilter = !!q.trim() || hatSuchOderEinheit || hatStandortFilter;
+        return (
+          <Card>
+            <Leer titel="Keine Personen gefunden"
+              text={hatSuchOderEinheit
+                ? "Mit dieser Suche oder Auswahl wurde niemand gefunden."
+                : hatStandortFilter
+                  ? "An diesem Standort sind derzeit keine Personen zugeordnet."
+                  : "Im Bestand sind derzeit keine Personen vorhanden."}
+              aktion={hatFilter
+                ? <Btn size="sm" onClick={() => { setQ(""); setSuch(""); setFilter("alle"); setStandortId(ALLE_STANDORTE); }}>Filter zurücksetzen</Btn>
+                : undefined} />
+          </Card>
+        );
+      })() : ansicht === "karten" ? (<>
         <div className="personenraster">
           {zeilen.map(({ p, url, kto }) => {
             const e = einheitMap.get(einheitAm(p, stichtag(p)));
@@ -390,11 +397,11 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 if (feld) feld.focus();
                 return;
               }
-              if (f.wochenstunden === "" || !Number.isFinite(Number(f.wochenstunden)) || Number(f.wochenstunden) < 0) {
+              if (f.wochenstunden === "" || f.wochenstunden === null || f.wochenstunden === undefined || !Number.isFinite(Number(f.wochenstunden)) || Number(f.wochenstunden) < 0) {
                 setNeuFehler("Bitte gültige Wochenstunden (ab 0) angeben.");
                 return;
               }
-              if (f.urlaubsanspruch === "" || !Number.isFinite(Number(f.urlaubsanspruch)) || Number(f.urlaubsanspruch) < 0) {
+              if (f.urlaubsanspruch === "" || f.urlaubsanspruch === null || f.urlaubsanspruch === undefined || !Number.isFinite(Number(f.urlaubsanspruch)) || Number(f.urlaubsanspruch) < 0) {
                 setNeuFehler("Bitte einen gültigen Urlaubsanspruch (ab 0) angeben.");
                 return;
               }
