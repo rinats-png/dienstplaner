@@ -39,8 +39,8 @@ describe("W13-D1: Personaleinsatz Touch-Ziele >= 44 px auf Smartphones", () => {
     expect(start).toBeGreaterThan(-1);
     const block = css.slice(start, css.indexOf("/* Telefon: Zahl ungelesener", start));
     expect(block).toContain("@media (max-width: 560px){");
-    expect(block).toContain("tbody td.einsatz-name{min-height:var(--v4-ziel, 44px); padding:8px 10px 6px !important; box-sizing:border-box;}");
-    expect(block).toContain("tbody td.einsatz-tag{min-width:var(--v4-ziel, 44px); box-sizing:border-box;}");
+    expect(block).toContain("tbody td.einsatz-name{min-height:44px; padding:8px 10px 6px !important; box-sizing:border-box;}");
+    expect(block).toContain("tbody td.einsatz-tag{min-width:44px; box-sizing:border-box;}");
     expect(block).toContain("@media (max-width: 360px){");
     expect(block).toContain("main.bereich:has(.ep-kompakt){padding-left:max(4px, env(safe-area-inset-left)); padding-right:max(4px, env(safe-area-inset-right));}");
     expect(block).toContain(".ep-kompakt .einsatz-stapel tr{padding-left:0; padding-right:0;}");

@@ -132,6 +132,10 @@ describe("Fix 2 [P1]: BetriebUeberblick Tarifwerk-Layout", () => {
     const css = readFileSync(path.join(WURZEL, "src/app/start-stil.js"), "utf8");
     expect(css).toContain(".bt-tarif-kurz");
     expect(css).toContain(".bt-tarifwerk");
+    const m420 = css.match(/@media \(max-width: 420px\)\{\s*\.bt-tarif-kurz \.bt-werte\{grid-template-columns:minmax\(0,1fr\);\}[\s\S]*?\}\s*\}/);
+    expect(m420, "420px-Regel für Tarifwerk-Zusammenfassung").not.toBeNull();
+    expect(m420[0]).toContain(".bt-tarif-link{min-height:44px; display:inline-flex; align-items:center;}");
+    expect(m420[0]).not.toMatch(/color-mix\(|#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/i);
   });
 });
 

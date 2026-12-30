@@ -192,6 +192,10 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
 .bt-tarif-link{text-decoration:none;}
 .bt-tarifwerk{min-width:0; margin-bottom:28px; scroll-margin-top:96px;}
 .bt-tarifwerk .tarif-zeile > div:first-child{min-width:0 !important;}
+@media (max-width: 420px){
+  .bt-tarif-kurz .bt-werte{grid-template-columns:minmax(0,1fr);}
+  html[data-v4-app] .bt-tarif-aktionen .bt-tarif-link, .bt-tarif-link{min-height:44px; display:inline-flex; align-items:center;}
+}
 .st-chip.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
 .st-chip.violett{background:var(--v4-nacht-flaeche, var(--st-still)); color:var(--v4-nacht, var(--c-violet));}
 /* Monatsknopf im Seitenkopf (Referenz 34, src/komponenten/monatsknopf.jsx) */
@@ -675,8 +679,8 @@ button.th-k{cursor:pointer;}
 }
 /* W13-D1 (PB-49): Personaleinsatz-Karten auf Telefonen (<= 560 px): Name >= 44 px hoch, 7 Tageszellen >= 44 px breit (auch bei 320 px ohne docOverflowX). */
 @media (max-width: 560px){
-  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-name{min-height:var(--v4-ziel, 44px); padding:8px 10px 6px !important; box-sizing:border-box;}
-  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-tag{min-width:var(--v4-ziel, 44px); box-sizing:border-box;}
+  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-name{min-height:44px; padding:8px 10px 6px !important; box-sizing:border-box;}
+  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-tag{min-width:44px; box-sizing:border-box;}
 }
 @media (max-width: 360px){
   html[data-v4-app] .sw-root main.bereich:has(.ep-kompakt){padding-left:max(4px, env(safe-area-inset-left)); padding-right:max(4px, env(safe-area-inset-right));}
