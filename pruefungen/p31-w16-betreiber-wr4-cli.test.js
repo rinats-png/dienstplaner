@@ -656,4 +656,101 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
     expect(dryOpenNachVpRollback.status).toBe(1);
     expect(dryOpenNachVpRollback.stderr).toContain("Keine aktive Vertrauensperson");
   });
+
+  it("status und --dry-run lesen schluessel-epoche.json in NODE_ENV=production strikt lesend und erzeugen niemals eine Epoche", async () => {
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const C = await import("../server/lib/codes.mjs");
+    const K = await import("../server/lib/konten.mjs");
+    const SE = await import("../server/lib/schluesselepoche.mjs");
+
+    await mkdir(datenDir, { recursive: true, mode: 0o700 });
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const betrCode = synth("W10", "BETR", "EPRO", "0001");
+    const schluessel = C.ablageSchluessel(betrCode);
+    await K.kontoSchreiben(store, schluessel, {
+      name: "Betreiber Epoche RO",
+      bestand: "raum-w10-epro",
+      rolle: "betreiber",
+      person: "op-epro",
+      betrieb: 0,
+      mandantId: null,
+      angelegt: "2026-12-30T06:00:00.000Z",
+    });
+
+    const vpZ = synth("vp", "epro", "z");
+    const vpF = synth("vp", "epro", "f");
+    const setVp = runCli([
+      "vertrauensperson-setzen",
+      "--stdin",
+      "--person", "vp-epro-1",
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "admin-epro",
+    ], { input: `${vpZ}\n${vpF}\n` });
+    expect(setVp.status, setVp.stderr).toBe(0);
+    const vpId = /VP-ID:\s*(vp-[0-9a-f]{16})/.exec(setVp.stdout)?.[1];
+    expect(vpId).toBeTruthy();
+
+    /* Fall unter NODE_ENV=test anlegen -> danach NODE_ENV=production ohne schluessel-epoche.json testen */
+    const openRes = runCli(["fall-eroeffnen", "--stdin"], { input: `${betrCode}\n` });
+    expect(openRes.status, openRes.stderr).toBe(0);
+    const fallId = /Fall-ID:\s*(W-[A-Z0-9]+)/.exec(openRes.stdout)?.[1];
+    expect(fallId).toBeTruthy();
+
+    const epochePfad = path.join(zustandDir, SE.EPOCHE_DATEI);
+    expect(existsSync(epochePfad)).toBe(false);
+
+    /* A) Fehlende Epoche in production: status darf KEINE Datei erzeugen und wertet fail-closed als abgelaufen */
+    const stFehlt = runCli(["status"], { env: { NODE_ENV: "production" } });
+    expect(stFehlt.status, stFehlt.stderr).toBe(0);
+    expect(existsSync(epochePfad)).toBe(false);
+    expect(stFehlt.stdout).toContain("epoche_fehlt");
+    expect(stFehlt.stdout).toContain("stand=abgelaufen");
+    expect(stFehlt.stdout).toContain("offen=0");
+
+    /* B) --dry-run (fall-eroeffnen & fall-freigeben) in production ohne Epoche: fail-closed ohne Dateianlage */
+    const dryOpen = runCli(["fall-eroeffnen", "--dry-run", "--stdin"], {
+      input: `${betrCode}\n`,
+      env: { NODE_ENV: "production" },
+    });
+    expect(dryOpen.status).toBe(1);
+    expect(dryOpen.stderr).toContain("Schlüsselepoche");
+    expect(existsSync(epochePfad)).toBe(false);
+
+    const dryFrei = runCli([
+      "fall-freigeben", "--dry-run", "--stdin",
+      "--fall", String(fallId), "--vp", String(vpId), "--verfahren", "persoenlich", "--aktenzeichen", "AZ-EPRO-1",
+    ], {
+      input: `${vpZ}\n${vpF}\n`,
+      env: { NODE_ENV: "production" },
+    });
+    expect(dryFrei.status).toBe(1);
+    expect(dryFrei.stderr).toContain("Schlüsselepoche");
+    expect(existsSync(epochePfad)).toBe(false);
+
+    /* C) Kaputte Epochendatei in production: status überschreibt nichts und wertet fail-closed als abgelaufen */
+    await writeFile(epochePfad, "{kaputt", { mode: 0o600 });
+    const stKaputt = runCli(["status"], { env: { NODE_ENV: "production" } });
+    expect(stKaputt.status, stKaputt.stderr).toBe(0);
+    expect(await readFile(epochePfad, "utf8")).toBe("{kaputt");
+    expect(stKaputt.stdout).toContain("epoche_fehlt");
+    expect(stKaputt.stdout).toContain("stand=abgelaufen");
+    expect(stKaputt.stdout).toContain("offen=0");
+
+    /* D) Gültige passende Epoche in production: gebundener Fall wird lesend als offen erkannt */
+    const gueltigeEpoche = "c".repeat(32);
+    const epocheInhalt = JSON.stringify({ fassung: 1, epoche: gueltigeEpoche, bindung: "d".repeat(32) });
+    await writeFile(epochePfad, epocheInhalt, { mode: 0o600 });
+    const fallObj = await store.get(`betreiber-wr4:fall:${fallId}`, { type: "json" });
+    await store.setJSON(`betreiber-wr4:fall:${fallId}`, {
+      ...fallObj,
+      epoche: gueltigeEpoche,
+      epocheGebunden: true,
+    });
+    const stOk = runCli(["status", "--fall", String(fallId)], { env: { NODE_ENV: "production" } });
+    expect(stOk.status, stOk.stderr).toBe(0);
+    expect(await readFile(epochePfad, "utf8")).toBe(epocheInhalt);
+    expect(stOk.stdout).not.toContain("epoche_fehlt");
+    expect(stOk.stdout).toContain("stand=offen");
+    expect(stOk.stdout).toContain("offen=1");
+  });
 });
