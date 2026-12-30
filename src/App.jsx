@@ -1612,7 +1612,7 @@ function AppInnen() {
        entscheidet aber, wie auf dem Server, die Rolle des Zugangs (berechtigung.js). */
     const zweifaktor = (SP.zugangsdaten() || {}).zweifaktor;
     return { rolle: "kunde", db, mandant: m, person: p, zugangRolle: (SP.zugangsdaten() || {}).rolle || null,
-      ...(typeof zweifaktor === "boolean" ? { zweifaktor } : {}), ...((SP.zugangsdaten() || {}).demo === true ? { demo: true } : {}) };
+      ...(typeof zweifaktor === "boolean" ? { zweifaktor } : {}), ...((SP.zugangsdaten() || {}).demo === true ? { demo: true } : {}), ...(typeof (SP.zugangsdaten() || {}).einheit === "string" && (SP.zugangsdaten() || {}).einheit.trim() ? { einheit: (SP.zugangsdaten() || {}).einheit } : {}) };
   }, [db]);
 
   /* Dichte: Die Einstellung der Person ist die Quelle — in den Einstellungen wie im Kopfmenü.

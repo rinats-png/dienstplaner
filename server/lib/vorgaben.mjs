@@ -245,12 +245,17 @@ export function pruefeVorgabe(v) {
 export function vorgabenBetriebsratSicht(liste, offen = VORGABEN_BETRIEBSRAT_LESEN) {
   if (offen !== true || !Array.isArray(liste)) return [];
   const nimm = (o, felder) => Object.fromEntries(felder.filter((f) => o && Object.prototype.hasOwnProperty.call(o, f)).map((f) => [f, o[f]]));
-  return liste.filter(istObjekt).map((v) => ({
-    ...nimm(v, ["id", "name", "beschreibung", "regelart", "parameter", "bezug", "staerke", "prioritaet", "status", "gueltigAb", "gueltigBis", "version", "geaendertAm", "aktiviertAm"]),
-    ...(istObjekt(v.geltung) ? { geltung: nimm(v.geltung, ["art", "einheiten", "gruppen"]) } : {}),
-    ...(istObjekt(v.grundlage) ? { grundlage: nimm(v.grundlage, ["art", "fundstelle"]) } : {}),
-    ...(istObjekt(v.ausnahmen) ? { ausnahmen: nimm(v.ausnahmen, ["zeitraeume", "teilzeitAnteilig"]) } : {}),
-  }));
+  return liste.filter(istObjekt).map((v) => {
+    const personenBezogen = istObjekt(v.geltung) && v.geltung.art === "personen";
+    return {
+      ...nimm(v, personenBezogen
+        ? ["id", "name", "regelart", "parameter", "bezug", "staerke", "prioritaet", "status", "gueltigAb", "gueltigBis", "version", "geaendertAm", "aktiviertAm"]
+        : ["id", "name", "beschreibung", "regelart", "parameter", "bezug", "staerke", "prioritaet", "status", "gueltigAb", "gueltigBis", "version", "geaendertAm", "aktiviertAm"]),
+      ...(istObjekt(v.geltung) ? { geltung: nimm(v.geltung, ["art", "einheiten", "gruppen"]) } : {}),
+      ...(istObjekt(v.grundlage) ? { grundlage: nimm(v.grundlage, ["art", "fundstelle"]) } : {}),
+      ...(istObjekt(v.ausnahmen) ? { ausnahmen: nimm(v.ausnahmen, ["zeitraeume", "teilzeitAnteilig"]) } : {}),
+    };
+  });
 }
 
 /** Aktive Vorgaben. */

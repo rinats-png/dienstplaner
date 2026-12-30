@@ -872,6 +872,7 @@ export async function lies() {
   }
   if (ueberFenster && !ausSpeicher) await offlineStandAuffrischen(daten, gelesenFuer);
   zugang = { rolle: daten.rolle, person: daten.person, betrieb: daten.betrieb,
+    ...(typeof daten.einheit === "string" && daten.einheit.trim() ? { einheit: daten.einheit } : {}),
     name: daten.name, demo: daten.demo === true, schreiben: daten.schreiben || "voll",
     ...(typeof daten.zweifaktor === "boolean" ? { zweifaktor: daten.zweifaktor } : {}),
     /* WP-07: wem die Offline-Warteschlange gehört (Raum, Betrieb, Person der

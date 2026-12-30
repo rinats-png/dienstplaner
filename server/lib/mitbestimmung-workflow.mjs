@@ -307,6 +307,9 @@ export function pruefeWorkflowVerlauf(vorgang) {
         if (e.vonStatus !== "mit_auflagen" || e.nachStatus !== "mit_auflagen") {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt nur im Status „mit_auflagen“ zulässig.` };
         }
+        if (!voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt verlangt eine nicht-vertretende Rolle.` };
+        }
         if (e.auflagenHash === prev.auflagenHash) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt hat keine Auflage verändert.` };
         }
@@ -455,8 +458,8 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
   if (!istObjekt(angaben) || !voll(angaben.auflageId) || !voll(angaben.nachweis) || !voll(angaben.am)) {
     return absage("ANGABEN", "auflageId, nachweis und am sind Pflicht.");
   }
-  if (!istVorlageBerechtigt(angaben.akteur) && !istVertretungsAkteur(angaben.akteur)) {
-    return absage("ROLLENTRENNUNG", "Akteur darf keinen Erfüllungsvermerk setzen.");
+  if (!istVorlageBerechtigt(angaben.akteur)) {
+    return absage("ROLLENTRENNUNG", "Nur die vorlageberechtigte Stelle (Leitung) darf einen Erfüllungsvermerk setzen.");
   }
   const gPr = geltungsbereichPruefen(vorgang, angaben.akteur);
   if (!gPr.ok) return gPr;
