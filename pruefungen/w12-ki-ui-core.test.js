@@ -354,7 +354,7 @@ describe("KiGeminiStatusKarte", () => {
     }));
     expect(html).toContain(">EU<");
     expect(html).not.toContain("undefined");
-    expect(html).not.toContain("NaN");
+    expect(html).not.toContain("NaN"); // kollision-ok: prueft explizit fehlenden JS-Fehlerwert NaN in gerenderter Statuskarte
     expect(html).toContain("basis (individuell)");
     expect(html).toContain("F1 · F1 Erklärer");
 
