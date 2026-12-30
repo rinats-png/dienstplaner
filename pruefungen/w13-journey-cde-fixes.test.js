@@ -131,5 +131,14 @@ describe("Wave 13B — kiSteuerungSicht & BR-Hinweis bei unkonfiguriertem Betrie
     expect(konfigAn).toContain(T.pauseHinweisBetriebsrat);
     expect(konfigAn).not.toContain(T.brUnkonfiguriertHinweis);
     expect(knoepfe(konfigAn)).toEqual([T.pauseSetzen, T.verlangen]);
+
+    for (const defekt of [{ kiSteuerung: null }, "kaputt"]) {
+      const html = rendereBR(defekt);
+      expect(html).not.toContain(T.brUnkonfiguriertHinweis);
+      expect(html).toContain(T.systemSperre);
+      expect(html).toContain(T.verlangenGesperrtHinweis);
+      expect(html).toContain(T.verlangenNurLeitung);
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Pausierung bei der Leitung verlangen<\/button>/);
+    }
   });
 });

@@ -169,7 +169,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS, notscha
           {lp && t.pause.aktiv && <div>{vertretungText(T.pauseBeideAktiv, m)}</div>}
           {t.pause.aktiv && <div>{vertretungText(brUnlesbar ? T.pauseBetriebsratUnlesbarHinweis : T.pauseBetriebsratAktivHinweis, m)}</div>}
           {lp && !t.pause.aktiv && <div>{lpUnlesbar ? T.pauseLeitungUnlesbarHinweis : T.pauseLeitungAktivHinweis}</div>}
-          <div>{vertretungText(br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : (!kiRoh ? T.brUnkonfiguriertHinweis : T.verlangenNurLeitung)) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere, m)}</div>
+          <div>{vertretungText(br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : (!gesperrt && !kiRoh ? T.brUnkonfiguriertHinweis : T.verlangenNurLeitung)) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere, m)}</div>
           {br && brPauseWirkt && !t.pause.aktiv && (
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} disabled={unlesbar} onClick={() => setzePause(true)}>{T.pauseSetzen}</Btn>

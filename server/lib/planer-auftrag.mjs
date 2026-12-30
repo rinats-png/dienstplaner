@@ -271,7 +271,7 @@ const TEXT = Object.freeze({
 /** Genauere Meldungen für terminale Fach-/Zustandsfehler statt generischem Wiederholungs-Hinweis. */
 const FEHLER_TEXT_NACH_CODE = Object.freeze({
   "nicht-planungsreif": "Dieser Monat ist noch nicht planungsreif; es entsteht kein Vorschlag. Bitte die offenen Voraussetzungen prüfen.",
-  "planer-im-betrieb-aus": "Der automatische Planer ist in diesem Betrieb ausgeschaltet. Bitte zuerst in den Einstellungen aktivieren.",
+  "planer-im-betrieb-aus": "Der Planer ist in diesem Betrieb ausgeschaltet, oder eine Voraussetzung fehlt (siehe Einstellungen). Es wurde nichts verändert.",
 });
 
 /* C4: nur der Zähler terminateFrist an /gesund (Betreiber), nie der Zustand des Pools. */
