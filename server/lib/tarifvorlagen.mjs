@@ -433,9 +433,9 @@ const OFFENE_PROVENIENZ = Object.freeze({
  * Nicht enthaltene / ausdrücklich offen (`wert: null`) gelassene Bereiche:
  *   - BDSW Bayern Sonntagszuschlag (Tag/Nacht): kein direkter Primärtext-/PDF-Link vorhanden
  *     (`bdsw-quellen-2026-2027.mjs` nennt 26 % / 3 % mit Verweis auf die Übersichtsseite `bdsw.de/tarifuebersichten`,
- *     ohne direkten Volltext-Link zu LTV Nr. 39 Bayern § 6) → hier konservativ `wert: null` bis zur Volltextprüfung
+ *     ohne direkten Volltext-Link zu LTV Nr. 39 Bayern, Paragrafenverweis § 6 vs. § 5/MTV offen) → hier konservativ `wert: null` bis zur Volltextprüfung
  *   - BDSW Samstagszuschläge (alle 4 Regionen): nicht belegt → strikt `wert: null`
- *   - 36 BDSW- und 9 AVR-DD-Arbeitszeit-/Urlaubs-/Pausenfelder: strikt `null`
+ *   - 36 BDSW- (4 × 9) und 9 AVR-DD-Arbeitszeit-/Urlaubs-/Pausenfelder in diesen Vorlagen (separat von bdswOffeneDokumente() = 35): strikt `null`
  *   - 11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) sowie Sparten-Tarifverträge
  */
 export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
@@ -962,7 +962,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: false,
         zeitraumVon: "06:00",
         zeitraumBis: "20:00",
-        bedingung: "Offen bis Volltextprüfung LTV Nr. 39 Bayern (AVE BAnz AT 25.07.2025 B8): bdsw-quellen-2026-2027.mjs nennt 26 % nur über Übersichtsseite bdsw.de/tarifuebersichten ohne direkten PDF-Link; Paragrafenverweis (§ 6 vs. MTV) unbestätigt",
+        bedingung: "Offen bis Volltextprüfung LTV Nr. 39 Bayern (AVE BAnz AT 25.07.2025 B8): bdsw-quellen-2026-2027.mjs nennt 26 % nur über Übersichtsseite bdsw.de/tarifuebersichten ohne direkten PDF-Link; Paragrafenverweis (§ 6 vs. § 5/MTV) unbestätigt",
         bezugsbasis: "unbekannt",
         kumulativMitNacht: null,
         ...OFFENE_PROVENIENZ,
@@ -976,7 +976,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
         aktiv: false,
         zeitraumVon: "20:00",
         zeitraumBis: "06:00",
-        bedingung: "Offen bis Volltextprüfung LTV Nr. 39 Bayern (AVE BAnz AT 25.07.2025 B8): bdsw-quellen-2026-2027.mjs nennt 3 % nur über Übersichtsseite bdsw.de/tarifuebersichten ohne direkten PDF-Link; Paragrafenverweis (§ 6 vs. MTV) unbestätigt",
+        bedingung: "Offen bis Volltextprüfung LTV Nr. 39 Bayern (AVE BAnz AT 25.07.2025 B8): bdsw-quellen-2026-2027.mjs nennt 3 % nur über Übersichtsseite bdsw.de/tarifuebersichten ohne direkten PDF-Link; Paragrafenverweis (§ 6 vs. § 5/MTV) unbestätigt",
         bezugsbasis: "unbekannt",
         kumulativMitNacht: null,
         ...OFFENE_PROVENIENZ,
