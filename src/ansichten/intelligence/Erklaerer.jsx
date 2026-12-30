@@ -16,6 +16,11 @@ export const ERKLAERER_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const ERKLAERER_TEXTE = Object.freeze({
   befund: "Erklären", befundZu: "Erklärung ausblenden", zelle: "Warum steht das so?", person: "Person", wahl: "Bitte wählen",
   knopf: "Erklärung anzeigen", wartet: "Wird berechnet …", ist: "Stand", soll: "Vorgabe", schritt: "Möglicher Schritt",
+  leer: "Dazu liegen derzeit keine weiteren Befunde oder Erklärungen vor.",
+  aus: "Diese Erklärung ist derzeit nicht freigeschaltet.",
+  verboten: "Diese Erklärung steht für deine Rolle oder deinen Tarif derzeit nicht zur Verfügung.",
+  ungueltig: "Diese Anfrage konnte nicht erklärt werden. Bitte die Auswahl prüfen.",
+  voruebergehend: "Die Erklärung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Das konnte nicht erklärt werden. Bitte noch einmal versuchen.",
 });
@@ -37,15 +42,25 @@ export async function erklaerungHolen(anfrage, laden = erklaererLaden) {
   try {
     const r = await laden(anfrage);
     if (r && r.status === 200 && r.daten && Array.isArray(r.daten.befunde)) return { ergebnis: r.daten, meldung: "" };
-    return { ergebnis: null, meldung: r && r.status === 429 ? ERKLAERER_TEXTE.zuViele : ERKLAERER_TEXTE.fehler };
+    if (r && r.status === 429) return { ergebnis: null, meldung: ERKLAERER_TEXTE.zuViele };
+    if (r && r.status === 404) return { ergebnis: null, meldung: ERKLAERER_TEXTE.aus };
+    if (r && r.status === 403) return { ergebnis: null, meldung: ERKLAERER_TEXTE.verboten };
+    if (r && r.status === 400) return { ergebnis: null, meldung: ERKLAERER_TEXTE.ungueltig };
+    if (r && r.status === 503) return { ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend };
+    return { ergebnis: null, meldung: ERKLAERER_TEXTE.fehler };
   } catch { return { ergebnis: null, meldung: ERKLAERER_TEXTE.fehler }; }
 }
 
 export function Erklaerung({ ergebnis }) {
   if (!ergebnis || !Array.isArray(ergebnis.befunde)) return null;
+  const saetze = Array.isArray(ergebnis.saetze) ? ergebnis.saetze : [];
+  const hatZusammenfassung = Boolean(ergebnis.zusammenfassung && text(ergebnis.zusammenfassung.text).trim());
+  if (!saetze.length && !ergebnis.befunde.length && !hatZusammenfassung) {
+    return <p style={{ fontSize: 13, margin: "4px 0" }}>{ERKLAERER_TEXTE.leer}</p>;
+  }
   return (
     <div style={{ fontSize: 13, lineHeight: 1.55, overflowWrap: "anywhere", maxWidth: "80ch" }}>
-      {(Array.isArray(ergebnis.saetze) ? ergebnis.saetze : []).map((s, i) => <p key={i} style={{ margin: "4px 0" }}>{text(s)}</p>)}
+      {saetze.map((s, i) => <p key={i} style={{ margin: "4px 0" }}>{text(s)}</p>)}
       {ergebnis.befunde.map((b, i) => (
         <div key={i} style={{ margin: "8px 0" }}>
           <p style={{ margin: "2px 0" }}><strong>{text(b.stufe)}:</strong> {text(b.was)}</p>

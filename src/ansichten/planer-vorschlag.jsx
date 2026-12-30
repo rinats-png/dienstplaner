@@ -93,10 +93,13 @@ export const VORSCHLAG_TEXTE = Object.freeze({
   erklaerungKiBestaetigung: `Die KI-Erklärung verbraucht bis zu ${PLANVORSCHLAG_KI_CREDITS} Credits. Bitte ausdrücklich freigeben, um fortzufahren.`,
   erklaerungKiFreigeben: `Mit ${PLANVORSCHLAG_KI_CREDITS} Credits freigeben`,
   erklaerungKiAbbrechen: "Abbrechen",
+  erklaerungKiRueckfall: "Die KI-Erklärung ist derzeit nicht verfügbar. Es wird die deterministische Server-Erklärung angezeigt.",
   erklaerungTransparenz: "KI-gestützter Entwurf · nicht veröffentlicht · rechtlich nicht geprüft · keine Personenbewertung.",
   erklaerungOk: "Server-Erklärung geladen.",
   erklaerungAus: "Die Planvorschlag-Erklärung ist derzeit nicht freigeschaltet.",
   erklaerungVerboten: "Die Planvorschlag-Erklärung ist für diese Rolle oder diesen Tarif nicht freigeschaltet.",
+  erklaerungUngueltig: "Der Bericht konnte vom Server nicht geprüft werden. Bitte den Vorschlag neu erstellen.",
+  erklaerungVoruebergehend: "Die Erklärung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   erklaerungZuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   erklaerungFehler: "Die Erklärung konnte nicht geladen werden. Bitte später noch einmal versuchen.",
 });
@@ -113,11 +116,22 @@ export async function planvorschlagErklaerungHolen(anfrage, laden = SP.planvorsc
       : undefined;
     const r = freigabe !== undefined ? await laden(anfrage, { creditsFreigabe: freigabe }) : await laden(anfrage);
     if (r && r.status === 200 && r.daten && r.daten.ok === true) {
-      return { ergebnis: r.daten, meldung: VORSCHLAG_TEXTE.erklaerungOk };
+      const z = r.daten.zusammenfassung;
+      const hatKi = Boolean(
+        z && z.verfuegbar === true && typeof z.text === "string" && z.text.trim()
+        && z.kennzeichnung && z.kennzeichnung.kiGestuetzt === true
+        && z.kennzeichnung.entwurf === true && z.kennzeichnung.veroeffentlicht === false,
+      );
+      return {
+        ergebnis: r.daten,
+        meldung: freigabe !== undefined && freigabe > 0 && !hatKi ? VORSCHLAG_TEXTE.erklaerungKiRueckfall : VORSCHLAG_TEXTE.erklaerungOk,
+      };
     }
     if (r && r.status === 404) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungAus };
     if (r && r.status === 403) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVerboten };
+    if (r && r.status === 400) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungUngueltig };
     if (r && r.status === 429) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungZuViele };
+    if (r && r.status === 503) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend };
     return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungFehler };
   } catch {
     return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungFehler };
@@ -455,9 +469,10 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
       ...(variantenPayload.length ? { varianten: variantenPayload } : {}),
       ym: monat,
     };
-    setErklaerungState({ busy: true, kiOffen: false, ergebnis: null, meldung: "" });
+    const istKi = Boolean(opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe) && opt.creditsFreigabe > 0);
+    setErklaerungState((prev) => ({ busy: true, kiOffen: false, ergebnis: istKi ? prev.ergebnis : null, meldung: "" }));
     const r = await planvorschlagErklaerungHolen(anfrage, SP.planvorschlagErklaerungLaden, opt);
-    if (gilt()) setErklaerungState({ busy: false, kiOffen: false, ...r });
+    if (gilt()) setErklaerungState((prev) => ({ busy: false, kiOffen: false, ergebnis: r.ergebnis !== null || !istKi ? r.ergebnis : prev.ergebnis, meldung: r.meldung }));
   };
   const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym, vorschlag ? vorschlag.eintraege : null) : null), [berichtRoh, m, ym, vorschlag]);
   /* 54-F13: Erfüllung je Vorgabe und Monat sowie der Variantenvergleich — nur aus dem Bericht dieses Vorschlags (und seiner Varianten), nur Zählwerte. */
