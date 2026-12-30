@@ -55,9 +55,9 @@ import { ablageSchluessel, altHash } from "../server/lib/codes.mjs";
 import { alleKontenStreng, kontoLesenStreng } from "../server/lib/konten.mjs";
 import { pfefferGegenpruefen, NICHT_PRUEFBAR } from "../server/lib/pfeffer-pruefen.mjs";
 import { ablageBelegen } from "../server/lib/prozesssperre.mjs";
-import { EpochenFehler, zustandsVerzeichnis } from "../server/lib/schluesselepoche.mjs";
+import { epocheDateiLesen, EpochenFehler, zustandsVerzeichnis } from "../server/lib/schluesselepoche.mjs";
 import { istWiderrufenLesend } from "../server/lib/widerrufbuch.mjs";
-import { faktorEpoche, zweifaktorStand } from "../server/lib/zweifaktor.mjs";
+import { zweifaktorStand } from "../server/lib/zweifaktor.mjs";
 import { ueberschreiben, verdecktLesen } from "./verdeckte-eingabe.mjs";
 
 const VP_ID_MUSTER = /^vp-[0-9a-f]{16}$/;
@@ -299,6 +299,25 @@ function verfahrenPruefen(roh) {
     return null;
   }
   return v;
+}
+
+/**
+ * Liest die Schlüsselepoche strikt ohne Schreibzugriff (analog betreiber-wr4-status.mjs).
+ * Erzeugt niemals eine neue schluessel-epoche.json; fehlende/defekte Epoche → fail-closed.
+ * @returns {Promise<{gebunden: false} | {gebunden: true, epoche: string | null}>}
+ */
+async function faktorEpocheLesend(env, { erzwingePruefung = false } = {}) {
+  const umgebung = String((env && env.NODE_ENV !== undefined ? env.NODE_ENV : process.env.NODE_ENV) || "").trim().toLowerCase();
+  const epochePflicht = umgebung !== "development" && umgebung !== "test";
+  if (!erzwingePruefung && !epochePflicht) return { gebunden: false };
+  try {
+    const gelesen = await epocheDateiLesen(zustandsVerzeichnis());
+    return gelesen && typeof gelesen.epoche === "string" && gelesen.epoche
+      ? { gebunden: true, epoche: gelesen.epoche }
+      : { gebunden: true, epoche: null };
+  } catch {
+    return { gebunden: true, epoche: null };
+  }
 }
 
 /** Prüft Pflichtumgebung und Zustandsverzeichnis (fail-closed ohne Pfad-/Geheimnisleak). */
@@ -671,7 +690,7 @@ async function cmdFallEroeffnen(parsed, env, io) {
       if (!buch.ok) return fehler(buch.grund);
       const pruef = await wr4VierAugenPruefen({ store, traeger, buchEintraege: buch.eintraege });
       if (!pruef.ok) return fehler(pruef.grund);
-      const ep = await faktorEpoche();
+      const ep = await faktorEpocheLesend(env);
       if (ep.gebunden && !ep.epoche) {
         return fehler("Schlüsselepoche nicht feststellbar — fail-closed Abbruch.");
       }
@@ -762,7 +781,7 @@ async function cmdFallFreigeben(parsed, env, io) {
       if (!fall || fall.fallId !== fallId || !fall.traeger) {
         return fehler("Fall nicht gefunden.");
       }
-      const ep = await faktorEpoche();
+      const ep = await faktorEpocheLesend(env, { erzwingePruefung: fall.epocheGebunden === true });
       if (ep.gebunden && !ep.epoche) {
         return fehler("Schlüsselepoche nicht feststellbar — fail-closed Abbruch.");
       }
@@ -958,7 +977,11 @@ async function cmdStatus(parsed, env) {
   } catch {
     return fehler("WR-4-Register oder -Fälle sind nicht lesbar — fail-closed Abbruch.");
   }
-  const ep = faelleRoh.length > 0 ? await faktorEpoche() : { gebunden: false };
+  const hatGebundeneFaelle = faelleRoh.some((f) => f.epocheGebunden === true);
+  const ep = faelleRoh.length > 0
+    ? await faktorEpocheLesend(env, { erzwingePruefung: hatGebundeneFaelle })
+    : { gebunden: false };
+  const epocheFehlt = faelleRoh.length > 0 && ep.gebunden && !ep.epoche;
   const jetztMs = Date.now();
 
   const widerrufen = new Set();
@@ -1014,6 +1037,7 @@ async function cmdStatus(parsed, env) {
   const zeilen = [
     `WR-4-Schalter (CENTRIC_BETREIBER_WR4_FREIGABE): ${wr4SchalterAn(env) ? "AN (1)" : "AUS"}`,
     `Vorgangsbuch: integritätsgeprüft (${buch.eintraege.length} Einträge${letztesEreignis ? `, letztes Ereignis: ${letztesEreignis.ereignis} @ ${letztesEreignis.zeit}` : ""})`,
+    ...(epocheFehlt ? ["Schlüsselepoche: epoche_fehlt (lesend, fail-closed — keine neue Epoche erzeugt)"] : []),
     `Vertrauenspersonen: ${vpListe.length} gesamt, ${aktiveVp} aktiv`,
     ...vpListe.map((v) => `  - ${v.id} | person=${v.personId} | verfahren=${v.verifikationsArt} | status=${vpStatusText(v)}`),
     `Fälle${filterFall ? ` (Filter ${filterFall})` : ""}: ${faelle.length} (offen=${offeneFaelle}, freigegeben=${freigegebeneFaelle})`,
