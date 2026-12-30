@@ -82,17 +82,18 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-27 (W11 Website #45): Z04 (13 zurückgestellte Branchen vollständig entfernt aus PAKETE, branchen.html, preise.html, faq.html, index.html), K01/K02 (laufendes Zusatzpaket getrennt von dynamischen Einmal-Nachbuchungen), B05 (agb.html § 5 Laufzeit/Kündigung mit erhaltenem Entwurfshinweis).
    Pin-Nachzug 2026-12-28 (W-KI-02B): Google Gemini Developer API (Paid Services) ehrlich in datenschutz.html (#ki), sicherheit.html (#av/EU-Karte/FAQ), agb.html (§§ 2, 9), preise.html & faq.html (55 Tage Missbrauchsprüfung, optionales API-Logging aus, kein Modelltraining, keine ZDR-/EU-only-Zusage, DPF/SCCs/Google DPA, Pseudonymisierung, Trennung Entwicklungswerkzeuge) sowie durchgängige Bezeichnung „Credits“ statt „KI-Einheiten“/„Einh.“.
    Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): 8 rohe Env-Bezeichner in datenschutz.html sowie Muster-/Vorlagen-Hinweis in agb.html kundengerecht formuliert (keine behauptete Anwaltsfreigabe).
-   Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): seitenweiter Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 11 Seiten, Kontakt-Anschriftkarte (kontakt.html) sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1). */
+   Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): seitenweiter Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 11 Seiten, Kontakt-Anschriftkarte (kontakt.html) sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1).
+   Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), preise.html (Vor-Ort-Schulung nach Angebot), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI). */
 const Z5_TEXT_SHA = {
   "impressum.html": "d245fca0a686319891bbe6d2877d7ad5a995b19696db3232ddcf48fa6a851acc",
-  "datenschutz.html": "a7d791b9a1ab73d2c92d6bece327344aa8837c6a3ce89170713bfa9a75baabad",
-  "agb.html": "c43fe1b2cd022146acd8faec0dde4a00822281efe3de61a99b0337a9e65a0fec",
+  "datenschutz.html": "27070bd78d875f3503d30a242cc8e51a5e64f850fbd8cf4238b036f4bb1316d7",
+  "agb.html": "7c641657501d0d2020d53c52b805b867852ca62dabaf217cc04ab8c5644a60df",
   "barrierefreiheit.html": "f0e7861727848b2b0afd723d2d77f94d935185ce607342430067b590602747be",
   "kontakt.html": "9b86979b259a10df577aba9a97e10a3c6cb088a7d13967c3b5ef5568c7603364",
   "sicherheit.html": "e8f0e1c5aad0520a3dd2a8c4fd4e21ed0d8b6db8b5596104d17e9541c8facc50",
   "wissen.html": "eea4cc0d2cf052d24c0d11ebe5232e534b55566dbdda76fe6c026b41d722cb2f",
   /* PR #963 (R-6): Paket-Kennzeichnung bei BUCHUNG_FREIGABE=0 sichtbar. */
-  "preise.html": "68a99122127ae131dd1d5153fe16423f994dd178bbaf669cff22b945f6d827f3",
+  "preise.html": "d2097482284dccb0042dc4b81310e6c77602e8ebc3a7853bd5e04deba76ecf0a",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
   "branchen.html": "57916c28887379c86c2e103ddd3ec91a0ce55dd640bbe2022efbcd0ac426882b",
   "faq.html": "5d1778d8fe3c34d4625ef02469ac9cfe0b24fc55afd9cda4e25c2547add08206",
@@ -127,11 +128,12 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-27 (W11 Website #45): agb.html § 5 an B05 angeglichen (Monatsvertrag zum Monatsende; Jahresvorauszahlung 12 Monate, danach monatliche Fortsetzung; Entwurfshinweis erhalten).
    Pin-Nachzug 2026-12-28 (W-KI-02B): datenschutz.html (#ki) und agb.html (§§ 2, 9) an Google Gemini Developer API (Paid Services) angeglichen.
    Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): Env-Bezeichner in datenschutz.html und Vorlagen-Hinweis in agb.html kundengerecht formuliert.
-   Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 4 Rechtsseiten sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1). */
+   Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 4 Rechtsseiten sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1).
+   Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "d8a0a9ec8769ebf031bfa700a15bb1c48042a550d95a53483e25b8405d55c422",
-  "datenschutz.html": "4caf0487411a8288de4d6cb9ba24ef1d372429b3743eb82b30272d181f4e68ef",
-  "agb.html": "079181cabfe4599286064f56a15d3aa4fcb4e1426e1ac8d34407e4236b5eec08",
+  "datenschutz.html": "4f4319659cf71cddb65a903392432a14280371cd9a9449851ffe380b25b66bb0",
+  "agb.html": "1592c33d7e566d85d923af141d1416d42b5fff8c4b4bbe03486fe6e4207fc023",
   "barrierefreiheit.html": "0ae6bd0012499a164dc5999aff689a65235ac4d617baf2a79cdf170f79b3b23e",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
@@ -309,7 +311,14 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
       }
       expect(preise).toContain("Zwei Branchenpakete nach Wahl inklusive");
       expect(preise).toContain("Drei Branchenpakete nach Wahl inklusive");
+      expect(preise).toContain("Vor-Ort-Schulung");
+      expect(preise).toContain("nach Angebot (zzgl. Reisekosten)");
       expect(preise).toContain("?anliegen=angebot");
+      expect(sichtbarText(lesen(w, "agb.html")).replace(/\s+/g, " ")).toContain("Zusatz-Planer 29 € und Pakete getrennt (Technisch verfügbar – noch nicht buchbar).");
+      const dsText = sichtbarText(lesen(w, "datenschutz.html")).replace(/\s+/g, " ");
+      expect(dsText).toContain("laut geprüfter Serverkonfiguration (11.12.2026)");
+      expect(dsText).not.toContain("laut Vorlage");
+      expect(dsText).toContain("Hessischer Beauftragter für Datenschutz und Informationsfreiheit, Wiesbaden.");
       expect(lesen(w, "branchen.html")).toContain("Geplantes Angebot");
       expect(lesen(w, "branchen.html")).toContain("Modulstatus: vorläufig — fachliche Abnahme offen");
       expect(seitenInventar(lesen(w, "index.html")).description[0].length).toBeLessThanOrEqual(160);

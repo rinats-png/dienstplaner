@@ -458,9 +458,13 @@ def konditionen_zeilen():
             continue
         sp = zahl(sv.get("preis"))
         if sp is None:
-            continue
-        eh = sv.get("einheit", "")
-        wt = ("ab " if sv.get("abPreis") else "") + euro_de(sp) + (f" je {eh}" if eh and eh != "pauschal" else "")
+            if not sv.get("nachAngebot"):
+                continue
+            zusatz = sv.get("zusatz")
+            wt = "nach Angebot" + (f" ({zusatz})" if isinstance(zusatz, str) and zusatz.strip() else "")
+        else:
+            eh = sv.get("einheit", "")
+            wt = ("ab " if sv.get("abPreis") else "") + euro_de(sp) + (f" je {eh}" if eh and eh != "pauschal" else "")
         z.append((SERVICES_BLOCK, sv.get("name", sv.get("id", "")), wt))
     t = block("testbetrieb")
     tt, tk = zahl(t.get("tage")), zahl(t.get("kosten"))
@@ -2771,7 +2775,7 @@ Berliner Straße 49, 64839 Münster, Deutschland,
 (IP-Adresse, Zeitpunkt, aufgerufene Adresse, Statuscode, Datenmenge, übermittelter Verweis,
 Browser- und Betriebssystemkennung). Die Verarbeitung erfolgt zur Auslieferung der Seite und
 zur Abwehr von Angriffen auf Grundlage von Artikel 6 Absatz 1 Buchstabe f DSGVO. Der
-Reverse-Proxy (Caddy) führt laut Vorlage kein eigenes Zugriffsprotokoll für die Website,
+Reverse-Proxy (Caddy) führt laut geprüfter Serverkonfiguration (11.12.2026) kein eigenes Zugriffsprotokoll für die Website,
 sondern allenfalls ein Betriebsprotokoll (Fehlerprotokolle auf drei Dateien zu je 10 MB
 begrenzt, ohne feste Zeitfrist); etwaige Zugriffs- oder Fehlerprotokolle der Server- bzw.
 Hosting-Infrastruktur unterliegen der Konfiguration des Hosters (eine feste Löschdauer
@@ -2954,7 +2958,7 @@ prüfen und abzuschließen.</p>
 <p>Sie haben das Recht auf Auskunft (Artikel 15), Berichtigung (Artikel 16), Löschung
 (Artikel 17), Einschränkung der Verarbeitung (Artikel 18), Datenübertragbarkeit
 (Artikel 20) und Widerspruch (Artikel 21) sowie das Recht, sich bei einer
-Aufsichtsbehörde zu beschweren.</p>
+Aufsichtsbehörde zu beschweren. Aufsicht: Hessischer Beauftragter für Datenschutz und Informationsfreiheit, Wiesbaden.</p>
 
 <h2>10. Änderungen</h2>
 <p>Wir passen diese Erklärung an, wenn sich die Verarbeitung ändert. Stand: Dezember 2026.</p>
@@ -2997,8 +3001,8 @@ Anfrage). Standortübergreifende Planung ab Basis; jeder weitere Standort
 {euro_de(ZUSATZ_STANDORT) + " netto/Monat" if ZUSATZ_STANDORT is not None else "nach Preisliste"}.</p>
 <p>Der erste aktive, planungsberechtigte Betriebsleiter ist zusätzlich inklusive. Weitere
 Betriebsleiter {euro_de(ZUSATZ_BL) if ZUSATZ_BL is not None else "nach Preisliste"},
-Zusatz-Planer {euro_de(ZUSATZ_PLANER) + (f" · {kennzeichnung(PLANER_BLOCK)}" if kennzeichnung(PLANER_BLOCK) else "") if ZUSATZ_PLANER is not None else "nach Preisliste"}
-und Pakete getrennt. Enterprise: 2, Corporate: 3 Pakete inklusive (Specialized: Anrechnung
+Zusatz-Planer {euro_de(ZUSATZ_PLANER) if ZUSATZ_PLANER is not None else "nach Preisliste"}
+und Pakete getrennt{f" ({kennzeichnung(PLANER_BLOCK)})" if kennzeichnung(PLANER_BLOCK) else ""}. Enterprise: 2, Corporate: 3 Pakete inklusive (Specialized: Anrechnung
 bis {euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else "Preisliste"} je Platz;
 Klinik enthält Pflege).</p>
 <p>Wachstumsschutz: {int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69} Tage rollierend
