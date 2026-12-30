@@ -40,6 +40,7 @@ const ROLLEN_OPTIONEN = [
   ["mitarbeiter", "Mitarbeiter"],
   ["betriebsrat", "Betriebsrat"],
 ];
+const ROLLEN_LABEL = Object.fromEntries(ROLLEN_OPTIONEN);
 
 const SCHRITTE = [
   "Anfrage",
@@ -750,7 +751,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
                               ))}
                             </Sel>
                           ) : (
-                            <Pill size="sm">{p.rolle}</Pill>
+                            <Pill size="sm">{ROLLEN_LABEL[p.rolle] || p.rolle}</Pill>
                           )}
                         </td>
                         {!istBetreiber && detail.status !== "uebernommen" && (

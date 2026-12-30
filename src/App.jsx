@@ -937,10 +937,16 @@ function Betrieb({ sitz, akt }) {
             <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
             <div style={{ padding: 22 }}>
               {m.einheiten.map((e) => (
-                <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", flexWrap: "wrap", marginBottom: 11 }}>
                   <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
                     titel={`Farbe von ${e.name}`} />
-                  <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: 1 }} />
+                  <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: "1 1 140px", minWidth: 0 }} />
+                  {(m.standorte || []).length > 1 && (
+                    <Sel value={e.standortId || m.standorte[0].id}
+                      aria-label={`Standort von ${e.name || m.einheitLabel}`}
+                      onChange={(ev) => akt.setzeEinheit(e.id, "standortId", ev.target.value)}>
+                      {m.standorte.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+                    </Sel>)}
                   <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
                     {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
                   <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
@@ -1063,6 +1069,7 @@ function Betrieb({ sitz, akt }) {
                           Rechtetabelle der teuerste Lesefehler. */}
                       <button onClick={() => !fest && akt.toggleRecht(r.id, id)}
                         aria-pressed={an}
+                        aria-disabled={fest ? "true" : undefined}
                         aria-label={`${label} — ${rollenName(m, r.id)}: ${an ? "erlaubt" : "nicht erlaubt"}`}
                         title={festesRecht ? "Verbindlich freigeben dürfen nur Leitung und Planung — nicht änderbar."
                           : fest ? "Die Organisationsleitung hat immer alle Rechte."

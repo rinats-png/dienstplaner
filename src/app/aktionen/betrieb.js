@@ -143,6 +143,7 @@ export function aktionenBetrieb(k) {
       setzeEinheit: (id, k, v) => mUpd((m) => ({ ...m, einheiten: m.einheiten.map((e) => e.id === id ? { ...e, [k]: v } : e) }), null),
       neueEinheit: () => mUpd((m) => ({ ...m, einheiten: [...m.einheiten, { id: uid("e"),
         name: `${m.einheitLabel} ${m.einheiten.length + 1}`, versatz: m.einheiten.length % ((m.zyklus && m.zyklus.wochen) || 1),
+        ...(Array.isArray(m.standorte) && m.standorte[0] && m.standorte[0].id ? { standortId: m.standorte[0].id } : {}),
         farbe: PALETTE[m.einheiten.length % PALETTE.length] }] }), "Einheit angelegt"),
       loescheEinheit: (id) => mUpd((m) => {
         /* Mindestens eine Einheit; kein Objekt und kein Posten darf auf sie zeigen (wie der Server: Löschschutz der Einheiten). */

@@ -99,7 +99,8 @@ export function DemoRegistrieren({ F = C, api = K, onAnmelden, angebot = null })
   const senden = async (e) => {
     if (e) e.preventDefault();
     if (!voll || laeuft || !standPasst || !mailweg) return;
-    if (!angenommen) { setEinwFehler("Bitte bestätige, dass du die vorläufigen Demo-Nutzungsbedingungen und den Datenschutzhinweis zur Demo gelesen hast und annimmst."); return; }
+    if (!/^[^\s@]+@[^\s@]+$/.test(w.email.trim())) { setFehler("Bitte gib eine vollständige E-Mail-Adresse an."); return; }
+    if (!angenommen) { setFehler(null); setEinwFehler("Bitte bestätige, dass du die vorläufigen Demo-Nutzungsbedingungen und den Datenschutzhinweis zur Demo gelesen hast und annimmst."); return; }
     setLaeuft(true); setFehler(null);
     try {
       const m = marke || (await holeMarke());

@@ -23,7 +23,7 @@ import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/
 
 import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
 import { PRUEFSTAND } from "../../../server/lib/pruefstand.mjs";
-import { rolle } from "../../lib/rollen.js";
+import { rollenName } from "../../lib/rollen.js";
 import { krankSchrittErlaubt } from "../../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../../lib/berechtigung.js";
 import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
@@ -721,7 +721,7 @@ export function aktionenPlan(k) {
         bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv",
         /* Entscheidung 2026-12-12: gewählte Arbeitstage als Arbeitszeitverteilung ab Eintritt (ohne Eintritt ab heute). */
         ...(Array.isArray(f.arbeitstage) && f.arbeitstage.length ? { arbeitszeitverteilung: [{ ab: e.wert || heute(), tage: [...f.arbeitstage] }] } : {}) }] }),
-        `${f.vorname} ${f.nachname} angelegt als ${rolle(f.rolle).label}`);
+        `${f.vorname} ${f.nachname} angelegt als ${rollenName(sitz && sitz.mandant, f.rolle)}`);
         /* ANW-T03-2: sichtbare Bestätigung, mit der Folge für die Planung. */
         melde(`${f.vorname} ${f.nachname} wurde angelegt.${e.wert === null ? " Eintritt fehlt: noch nicht planbar."
           : e.wert > heute() ? ` Planbar ab ${e.wert.split("-").reverse().join(".")}.` : ""}`);
@@ -774,7 +774,7 @@ export function aktionenPlan(k) {
         const leitungen = (m.personen || []).filter(aktivL);
         if (aktivL(p) && r !== "leitung" && leitungen.length <= 1) {
           melde("Der letzte Zugang mit Organisationsleitung kann nicht umgestellt werden."); return m; }
-        melde(`${p.vorname} ${p.nachname}: ${rolle(r).label}. Die Kosten wurden angepasst.`);
+        melde(`${p.vorname} ${p.nachname}: ${rollenName(m, r)}.`);
         return { ...m, personen: m.personen.map((x) => x.id === pid ? { ...x, rolle: r, rolleSeit: heute(),
           rolleVerlauf: [...(x.rolleVerlauf || [{ ab: x.rolleSeit || x.eintritt, rolle: x.rolle }]), { ab: heute(), rolle: r }],
           bereich: ["leitung", "planer", "betriebsrat"].includes(r) ? "ALLE" : (x.bereich === "ALLE" ? einheitAm(x, heute()) : x.bereich) } : x) };
