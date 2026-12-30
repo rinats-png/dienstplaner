@@ -1,8 +1,9 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid, zeitText } from "../../lib/format.js";
-import { bewerbbarOhneHinweis, darfSichBewerben } from "../../lib/offene-schichten.js";
-import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf } from "../../lib/fachlogik.js";
+import { ausschreibungDerEinheit, bewerbbarOhneHinweis, darfSichBewerben } from "../../lib/offene-schichten.js";
+import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf, eigeneEinheitVon } from "../../lib/fachlogik.js";
+import { darf } from "../../lib/berechtigung.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz } from "../../lib/datum.js";
 import { REGELSTAND } from "../../regelwerk.js";
@@ -16,8 +17,10 @@ export function aktionenAusschreibung(k) {
   const akt = {
       /* --- Offene Schichten --- */
       schreibeAus: (datum, dienstId, hinweis) => mUpd((m) => {
+        const eigene = darf(sitz, "plan.edit.all") ? null : eigeneEinheitVon(sitz);
         if ((m.ausschreibungen || []).some((a) => a.datum === datum
-          && a.dienstId === dienstId && a.status === "offen")) {
+          && a.dienstId === dienstId && a.status === "offen"
+          && (eigene === null || ausschreibungDerEinheit(a, eigene)))) {
           melde("Diese Schicht ist bereits ausgeschrieben."); return m;
         }
         const da = m.dienstarten.find((x) => x.id === dienstId);

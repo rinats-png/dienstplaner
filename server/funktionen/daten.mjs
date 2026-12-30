@@ -7096,20 +7096,15 @@ async function behandeln(req, context, ctx) {
       }
       const bK = await bremse("bestandlesen", kK);
       if (!bK.frei) return zuVielAntwort(bK.wartet);
-      const paramK = new URL(req.url).searchParams;
-      const monatK = paramK.get("monat") || "";
-      const abdruckK = paramK.get("abdruck");
-      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monatK) || (abdruckK !== null && !/^[0-9a-f]{8,64}$/.test(abdruckK))) {
-        return antwort({ fehler: "Angabe monat (JJJJ-MM) fehlt oder ist ungültig." }, 400);
-      }
-      /* Review W212 (2): Ohne die Klärungsfrist kennzeichnet der Server Fälle in eigener Sache nicht — der Bericht wäre unvollständig
-         und könnte „0 offen“ zeigen. Dann kein Bericht. */
-      if (!klaerungsfristAn()) {
-        return antwort({ fehler: "Der Klärungsbericht braucht die Klärungsfrist (Korrektur-Klärungsfrist); sie ist nicht eingeschaltet.", code: "KLAERUNGSFRIST_AUS" }, 409);
-      }
       /* Review W212 (1): berechtigt ist, wer den Lohnexport mit seiner SITZUNGS-Rolle bestätigen darf (org.edit), oder wer als
-         Planer ein wirksames Einzelrecht Lohnfreigabe hat — wie die Wege des Monatsabschlusses; zusätzlich muss die Person gelten. */
+         Planer ein wirksames Einzelrecht Lohnfreigabe hat — wie die Wege des Monatsabschlusses; zusätzlich muss die Person gelten.
+         Berechtigungsprüfung bewusst VOR Eingabeprüfung (400) und Schalterprüfung (409), damit Unbefugte immer 403 erhalten. */
       const personAnK = lohnfreigabePersonAn();
+      if (!(abschlussRecht(s.rolle, "lohnexport")
+        || (personAnK && s0.zweifaktor === true && EINZELRECHT_ROLLEN.includes(s.rolle)))) {
+        await protokoll("lohnfreigabe", kK, "abgewiesen", `Klärungsbericht · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Den Klärungsbericht sieht nur, wer den Lohnexport freigeben darf.", text: absageText(s.rolle) }, 403);
+      }
       if (personAnK) {
         await widerrufbuchLaden();
         if (!buchStand()) return antwort({ fehler: "Das Widerrufbuch ist gerade nicht prüfbar. Bitte später erneut laden.", code: "EINZELRECHT_BUCH" }, 503);
@@ -7124,6 +7119,17 @@ async function behandeln(req, context, ctx) {
       if (!berechtigtK) {
         await protokoll("lohnfreigabe", kK, "abgewiesen", `Klärungsbericht · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Den Klärungsbericht sieht nur, wer den Lohnexport freigeben darf.", text: absageText(s.rolle) }, 403);
+      }
+      const paramK = new URL(req.url).searchParams;
+      const monatK = paramK.get("monat") || "";
+      const abdruckK = paramK.get("abdruck");
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monatK) || (abdruckK !== null && !/^[0-9a-f]{8,64}$/.test(abdruckK))) {
+        return antwort({ fehler: "Angabe monat (JJJJ-MM) fehlt oder ist ungültig." }, 400);
+      }
+      /* Review W212 (2): Ohne die Klärungsfrist kennzeichnet der Server Fälle in eigener Sache nicht — der Bericht wäre unvollständig
+         und könnte „0 offen“ zeigen. Dann kein Bericht. */
+      if (!klaerungsfristAn()) {
+        return antwort({ fehler: "Der Klärungsbericht braucht die Klärungsfrist (Korrektur-Klärungsfrist); sie ist nicht eingeschaltet.", code: "KLAERUNGSFRIST_AUS" }, 409);
       }
       const berichtK = klaerungsbericht(mK, monatK, { klaerungsfrist: true });
       /* Review W212 (3): Der Bericht gilt für den Exportstand des Monats. Wurden die Ist-Daten nach dem Abschluss verändert, ist

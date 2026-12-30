@@ -18,6 +18,10 @@ import { hindertVorschlag } from "../../server/lib/engine/einsatz.mjs";
    sind vorher geprüft. Wer sich meldet, kann auch eingeteilt werden.
    ========================================================================== */
 
+/** Wie `ausschreibungDerEinheit` in `server/lib/sicht.mjs`: gehört die Ausschreibung zur Einheit `eigene`? */
+export const ausschreibungDerEinheit = (a, eigene) => !!a && eigene !== null && eigene !== undefined
+  && a.einheitId !== undefined && a.einheitId !== null && String(a.einheitId) === String(eigene);
+
 /** Eine Ausschreibung ist eine Lücke, die zur Bewerbung freigegeben wurde. */
 export const OFFEN_STATUS = {
   offen: { label: "offen", ton: "accent" },
