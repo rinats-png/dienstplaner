@@ -25,6 +25,7 @@ export const KOSTENFENSTER_STANDARD = Object.freeze({
 
 const VOR_TRANSPORT_SYMBOL = Symbol.for("centric.ki.vorTransport");
 const NICHT_WIEDERHOLBAR_SYMBOL = Symbol.for("centric.ki.nichtWiederholbar");
+const AUFRUF_META_SYMBOL = Symbol.for("centric.ki.aufrufMeta");
 const KOSTENFENSTER_STOPPS = new WeakSet();
 
 function markiereKostenfensterStopp(res) {
@@ -204,6 +205,10 @@ export function kostenfensterTransport(innen, opt) {
       throw err;
     }
     const status = res && typeof res === "object" ? res.status : undefined;
+    const rawMeta = res && typeof res === "object" ? res[AUFRUF_META_SYMBOL] : null;
+    const ursprungHttp2xx = Boolean(
+      rawMeta && Number.isInteger(rawMeta.httpStatus) && rawMeta.httpStatus >= 200 && rawMeta.httpStatus <= 299,
+    );
     if (Number.isInteger(status) && status >= 200 && status <= 299) {
       let istMikro = null;
       try {
@@ -213,7 +218,26 @@ export function kostenfensterTransport(innen, opt) {
       }
       fenster.abschliessen(beleg, istMikro);
     } else if (Number.isInteger(status) && status >= 400 && status <= 499 && status !== 408) {
-      fenster.abschliessen(beleg, 0);
+      if (ursprungHttp2xx) {
+        /* Synthetisches 422 aus HTTP 2xx (z. B. MAX_TOKENS-Abbruch, SAFETY-Block, defektes JSON):
+           nur ein nicht abgerechneter Prompt-Block darf auf 0 erstattet werden; belegte Nutzung
+           wird abgerechnet, unbekannte Kosten behalten fail-closed den Worst-Case. */
+        if (rawMeta.kostenQuelle === "nicht_abgerechnet_prompt_block") {
+          fenster.abschliessen(beleg, 0);
+        } else if (rawMeta.kostenQuelle === "anbieter_usage" && rawMeta.tokens && typeof rawMeta.tokens === "object") {
+          let istMikro = null;
+          try {
+            istMikro = kostenIst(eingabe, { ...res, daten: { nutzung: rawMeta.tokens } });
+          } catch {
+            istMikro = null;
+          }
+          fenster.abschliessen(beleg, istMikro);
+        } else {
+          fenster.abschliessen(beleg, null);
+        }
+      } else {
+        fenster.abschliessen(beleg, 0);
+      }
     } else {
       fenster.abschliessen(beleg, null);
     }
