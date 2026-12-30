@@ -426,6 +426,27 @@ describe("W-KIM-04: Integration & Rückwärtskompatibilität", () => {
     expect(realHtml).toContain("67,50 € / 2,00 € / 0,50 € / 70,00 €");
     expect(realHtml).toContain('data-testid="ki-gemini-budgetaufschluesselung"');
     expect(realHtml).toContain("70,00 € / 120,50 € / 10,00 €");
+
+    // EU_RESIDENZ_FEHLT bleibt unverändert sichtbar; Zusatzhinweis nur bei gemini_generate (nie falsche EU-Zusage).
+    const devFehlendHtml = renderToStaticMarkup(h(KiGeminiStatusKarte, {
+      uebersicht: {
+        ...base,
+        status: { ...base.status, protokoll: "gemini_generate", region: "global", euDatenresidenz: false, fehlend: ["EU_RESIDENZ_FEHLT"] },
+      },
+    }));
+    expect(devFehlendHtml).toContain("EU_RESIDENZ_FEHLT");
+    expect(devFehlendHtml).toContain('data-testid="ki-gemini-eu-residenz-hinweis"');
+    expect(devFehlendHtml).toContain("keine EU-Datenresidenz");
+    expect(devFehlendHtml).toContain("CENTRIC_GEMINI_GLOBAL_FREIGABE=ja");
+
+    const vertexFehlendHtml = renderToStaticMarkup(h(KiGeminiStatusKarte, {
+      uebersicht: {
+        ...base,
+        status: { ...base.status, protokoll: "vertex_gemini", region: "us-central1", euDatenresidenz: false, fehlend: ["EU_RESIDENZ_FEHLT"] },
+      },
+    }));
+    expect(vertexFehlendHtml).toContain("EU_RESIDENZ_FEHLT");
+    expect(vertexFehlendHtml).not.toContain('data-testid="ki-gemini-eu-residenz-hinweis"');
   });
 
   it("BetreiberDetail zeigt den Button nur bei übergebenem oeffneKiKosten-Callback", () => {

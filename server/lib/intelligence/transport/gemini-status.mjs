@@ -238,6 +238,12 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
 
   let effektivesMonatsBudgetEuro;
   if (verfuegbaresGuthabenEuro !== null && projektObergrenzeEuro !== null) {
+    /* Env-Pfad kennt weder getrennte Prepaid-/GCP-Felder noch einen Auto-Aufladungs-Schalter:
+       - `prepaidEuro: 0` bündelt das Gesamtguthaben konservativ unter `gcpGuthabenEuro`
+         (strikte Trennung erfolgt in `monitoring/guthaben-status.mjs`, OP-11/12).
+       - `automatischeAufladungAktiv: false` darf nicht auf `null` geändert werden, ohne dass
+         `geminiGuthabenPlan()` mit `AUTOMATISCHE_AUFLADUNG_UNGEKLAERT` (`bereit: false`)
+         alle bestehenden Env-Kombinationen sperrt; der echte Kontostatus bleibt im Billing-Portal zu prüfen. */
     const plan = geminiGuthabenPlan({
       gcpGuthabenEuro: verfuegbaresGuthabenEuro,
       prepaidEuro: 0,
