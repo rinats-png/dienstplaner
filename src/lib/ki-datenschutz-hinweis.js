@@ -34,27 +34,30 @@ export const KI_DATENSCHUTZ_HINWEIS = tief({
   zdrClaim: false,
   euOnlyClaim: false,
   transferBasis:
-    "Google Data Processing Addendum (business.safety.google/processorterms/), EU-US Data Privacy Framework (DPF) / EU-Standardvertragsklauseln (SCCs) sowie technische Schutzmaßnahmen (standardmäßige Pseudonymisierung, Eingabe-Positivliste und Leckprüfung).",
+    "Gemini-Zusatzbedingungen (23.03.2026), Google Processor DPA v10 (07.05.2026, business.safety.google/processorterms/) und Diensteliste (27.04.2026, business.safety.google/services/; Paid Tier 1, Ländertabelle DE: Google Cloud EMEA Limited); Anlage 3A § 7: DPF für zertifizierte US-Empfänger / SCCs soweit einschlägig. Offene DPA-§-11-Lücke: Die verlinkte Liste (12.12.2025, business.safety.google/subprocessors/) enthält noch keine dienstspezifische Zuordnung für Gemini Developer API (keine Vertex-/Cloud-Liste unterstellt); technische Schutzmaßnahmen (standardmäßige Pseudonymisierung, Eingabe-Positivliste und Leckprüfung).",
   pseudonymizationDefault: true,
   forbiddenData: ["Gesundheitsdaten", "Diagnosen", "Patientendaten", "Bankdaten"],
   humanOversight:
     "KI-Ausgaben sind unverbindliche Vorschläge und Hinweise ohne automatische Personalentscheidungen. Fachliche Prüfung und Bestätigung bleiben stets Aufgabe berechtigter Personen.",
   avvStatus:
-    "Es wird kein unterzeichnetes AVV-Abschlussdatum unterstellt; vor produktiver Aktivierung mit Echtdaten sind die erforderlichen Vereinbarungen zu prüfen und abzuschließen.",
+    "Es wird kein unterzeichnetes AVV-Abschlussdatum und kein Rechnungsbeleg unterstellt (Paid Tier 1 eingerichtet, optionales Projektlogging am 30.12.2026 als AUS bestätigt); die DPA-§-11-Unterauftragnehmerliste für Gemini Developer API sowie die konkrete Transferbelegung bleiben vor Einsatz mit echten Kundendaten offen.",
   links: {
     googleDpa: "https://business.safety.google/processorterms/",
+    googleServices: "https://business.safety.google/services/",
+    googleSubprocessors: "https://business.safety.google/subprocessors/",
     geminiTerms: "https://ai.google.dev/gemini-api/terms",
     geminiLogsPolicy: "https://ai.google.dev/gemini-api/docs/logs-policy",
     datenschutz: "/datenschutz.html#ki",
     sicherheitAv: "/sicherheit.html#av",
   },
   kurztext:
-    "Optionale KI (CENTRIC Intelligence) nutzt die Google Gemini Developer API (Paid Services, Google Ireland Limited / Google LLC). " +
-    "55 Tage Aufbewahrung ausschließlich zur Missbrauchs- und Richtlinienprüfung (Betreiberentscheidung 28.12.2026); " +
-    "optionales API-Logging ist ausgeschaltet (optionale Aufbewahrung 7 Tage); kein Modelltraining; " +
+    "Optionale KI (CENTRIC Intelligence) nutzt die Google Gemini Developer API (Paid Tier 1, Ländertabelle DE: Google Cloud EMEA Limited; DPA-Verweis Google Ireland Limited / Google LLC). " +
+    "55 Tage Aufbewahrung im Regelfall zur Missbrauchs- und Richtlinienprüfung (mögliche menschliche Prüfung); " +
+    "optionales Projektlogging ist ausgeschaltet (bei Aktivierung 7/14/28/55 Tage wählbar); kein Modelltraining auf Paid Services; " +
     "keine Zero-Data-Retention- oder reine EU-Datenresidenz-Zusage (internationale Verarbeitung möglich). " +
-    "Grundlage: Google DPA (business.safety.google/processorterms/), EU-US DPF / SCCs, standardmäßige Pseudonymisierung; " +
-    "keine Gesundheits-, Diagnose-, Patienten- oder Bankdaten. Menschliche Prüfung bleibt Pflicht; kein unterzeichnetes AVV-Datum unterstellt.",
+    "Grundlage: Processor DPA v10 (07.05.2026), Diensteliste (27.04.2026), Anlage 3A § 7 (DPF/SCCs), standardmäßige Pseudonymisierung; " +
+    "keine Gesundheits-, Diagnose-, Patienten- oder Bankdaten. Offene DPA-§-11-Lücke: Liste vom 12.12.2025 ohne dienstspezifische Gemini-Developer-API-Zuordnung; " +
+    "kein unterzeichnetes AVV-Annahmedatum unterstellt.",
   zustimmungText:
     "Ich habe den KI-Datenschutzhinweis (Version 2026-12-28-gemini-v1) zur Kenntnis genommen: " +
     "Optionale Verarbeitung über Google Gemini Developer API (Paid Services, Google Ireland Limited / Google LLC) " +
@@ -66,11 +69,12 @@ export const KI_DATENSCHUTZ_HINWEIS = tief({
     "Trennung der Entwicklungswerkzeuge: Claude Code (Anthropic) und Google Antigravity (Google) sind strikt von der produktiven Kundendatenverarbeitung getrennt.",
     "Verarbeitungsort: Internationale Verarbeitung außerhalb der EU (u. a. USA) ist möglich; keine ausschließliche EU-Datenresidenz-Zusage.",
     "Aufbewahrung und Missbrauchsprüfung: 55 Tage ausschließlich zur dokumentierten Missbrauchs- und Richtlinienprüfung durch Google (akzeptiert durch Betreiberentscheidung vom 28.12.2026).",
-    "Optionales API-Logging: ausgeschaltet (optionale Aufbewahrung 7 Tage, sofern projektseitig aktiviert).",
-    "Modelltraining und ZDR: Kein Modelltraining mit Eingaben oder Ausgaben unter Paid Services; keine Zero-Data-Retention-Zusage (keine 0-Tage-Löschzusage).",
-    "Übermittlungsgrundlage: Google DPA (business.safety.google/processorterms/), EU-US Data Privacy Framework (DPF) / EU-Standardvertragsklauseln (SCCs) sowie technische Schutzmaßnahmen.",
+    "Optionales API-Logging: ausgeschaltet (am 30.12.2026 für das Geschäftskonto bestätigt; bei Aktivierung stehen 7, 14, 28 oder 55 Tage zur Wahl).",
+    "Modelltraining und ZDR: Kein Modelltraining mit Eingaben oder Ausgaben unter Paid Services (Nutzungs-/Abrechnungsmetadaten gesondert geregelt); keine Zero-Data-Retention-Zusage (keine 0-Tage-Löschzusage).",
+    "Übermittlungsgrundlage: Gemini-Zusatzbedingungen (23.03.2026), Processor DPA v10 (07.05.2026), Diensteliste (27.04.2026, Paid Tier 1, DE-Ländertabelle: Google Cloud EMEA Limited), Anlage 3A § 7 (DPF für zertifizierte US-Empfänger / SCCs soweit einschlägig) sowie technische Schutzmaßnahmen.",
+    "Unterauftragsverarbeitung (DPA § 11): Die verlinkte öffentliche Liste vom 12.12.2025 (business.safety.google/subprocessors/) nennt Workspace/Voice und RCS und liefert derzeit keine dienstspezifische Zuordnung für Gemini Developer API; eine Vertex-/Cloud-Liste wird nicht unterstellt. Konkrete Empfänger, Länder und Fernzugriffe bleiben offen.",
     "Datensparsamkeit und Ausschlüsse: Standardmäßige Pseudonymisierung (keine Klarnamen im Standardpfad); Gesundheitsdaten, Diagnosen, Patientendaten und Bankdaten dürfen nicht übermittelt werden.",
     "Menschliche Aufsicht: KI-Ergebnisse sind unverbindliche Vorschläge ohne automatische Personalentscheidungen; Prüfung und Bestätigung erfolgen stets durch berechtigte Personen.",
-    "AVV-Vorbehalt: Es wird kein unterzeichnetes Google-AVV-Abschlussdatum unterstellt; vor Einsatz mit Echtdaten sind die erforderlichen Vereinbarungen abzuschließen.",
+    "AVV-Vorbehalt: Rechnungsbeleg und ursprüngliches Annahmedatum wurden nicht eingesehen; es wird kein unterzeichnetes Google-AVV-Abschlussdatum unterstellt.",
   ],
 });
