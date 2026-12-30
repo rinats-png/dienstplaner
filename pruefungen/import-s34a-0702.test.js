@@ -232,6 +232,7 @@ describe("07.02 nurGeplant Fail-Closed für nachrichten", () => {
       ["Empfänger anonyme Leitung", [s34aMsg("l-anon"), ALT_MSG]],
       ["Person nicht in neueIds", [s34aMsg("l1", heute, "ma1"), ALT_MSG]],
       ["ungültiges Datum", [s34aMsg("l1", "2026-02-30"), ALT_MSG]],
+      ["ungültiges erstellt", [s34aMsg("l1", heute, neuePersonId, { erstellt: "2026-02-30T00:00:00.000Z" }), ALT_MSG]],
       ["doppelte ID", [s34aMsg("l1"), s34aMsg("l1"), ALT_MSG]],
       ["falsche ID", [s34aMsg("l1", heute, neuePersonId, { id: "n-s34a-falsch" }), ALT_MSG]],
     ];

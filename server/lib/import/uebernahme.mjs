@@ -132,7 +132,8 @@ function nurS34aKonfliktNachrichten(altM, neuM, neueIds, optionen = {}) {
     if (msg.text !== sollText) return false;
     if (msg.ziel !== "pruef" || msg.gelesen !== false || msg.dringend !== true) return false;
     if (typeof msg.zeit !== "string" || !msg.zeit.length || msg.zeit.length > 64) return false;
-    if (typeof msg.erstellt !== "string" || !ISO_Z_MUSTER.test(msg.erstellt) || Number.isNaN(Date.parse(msg.erstellt))) return false;
+    const erstelltMs = typeof msg.erstellt === "string" && ISO_Z_MUSTER.test(msg.erstellt) ? Date.parse(msg.erstellt) : NaN;
+    if (Number.isNaN(erstelltMs) || new Date(erstelltMs).toISOString() !== msg.erstellt) return false;
 
     if (!istObjekt(msg.quelle) || !gleicherSchluesselSatz(msg.quelle, S34A_QUELLE_KEYS)) return false;
     if (msg.quelle.art !== "schutzkonflikt") return false;
