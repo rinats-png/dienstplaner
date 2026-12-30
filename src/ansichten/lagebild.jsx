@@ -80,7 +80,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const aktiv = aktive(m, d0);
   const abwesend = aktiv.filter((p) => abwesenheitAm(m, p.id, d0)).length;
   const kritisch = kommend.filter((b) => b.schwere === "danger").length;
-  const offen = m.anfragen.filter((a) => a.status === "offen").length;
+  const offen = (Array.isArray(m.anfragen) ? m.anfragen : []).filter((a) => a.status === "offen").length;
   /* Ohne Ist-Daten (Rollenschutz, src/istdaten.js) gibt es keine Konten — „0 über der Grenze" wäre falsch.
      Gezählt wird weiterhin nur, wessen Konto die Rolle sehen darf (kontoSichtbar). */
   /* WP-43 (N1): Konten, die für den Kontozeitraum nicht verfügbar sind (etwa nach

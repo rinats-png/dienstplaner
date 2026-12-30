@@ -111,6 +111,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS, notscha
   }
   const leitung = rolle === "leitung";
   const br = rolle === "betriebsrat";
+  const istDemo = !!(sitz && sitz.demo === true);
   const frage = t.betriebsratFrage ? t.betriebsratFrage.antwort : null;
   const lp = t.leitungPause && t.leitungPause.aktiv ? t.leitungPause : null, eigen = t.pause.aktiv || !!lp; // Leitung-Pause, auch „ja“
   const gelesen = kiSteuerungLesen(m.einstellungen), unlesbar = kiSteuerungUnlesbar(m.einstellungen), gesperrt = unlesbar || (!!gelesen && (gelesen.systemSperreUngueltig === true || gelesen.systemSperre?.aktiv === true)), pausiert = eigen || gesperrt; // #716-C4
@@ -170,7 +171,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS, notscha
           {t.pause.aktiv && <div>{vertretungText(brUnlesbar ? T.pauseBetriebsratUnlesbarHinweis : T.pauseBetriebsratAktivHinweis, m)}</div>}
           {lp && !t.pause.aktiv && <div>{lpUnlesbar ? T.pauseLeitungUnlesbarHinweis : T.pauseLeitungAktivHinweis}</div>}
           <div>{vertretungText(br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : (!gesperrt && !kiRoh ? T.brUnkonfiguriertHinweis : T.verlangenNurLeitung)) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere, m)}</div>
-          {br && brPauseWirkt && !t.pause.aktiv && (
+          {br && !istDemo && brPauseWirkt && !t.pause.aktiv && (
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} disabled={unlesbar} onClick={() => setzePause(true)}>{T.pauseSetzen}</Btn>
             </div>)}
@@ -183,7 +184,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS, notscha
           {/* A-6: Verlangen der Vertretung — Status als Text; die Leitung entscheidet selbst, nichts pausiert von allein. */}
           {pvText && <div role="status" aria-live="polite" style={{ marginTop: 8 }}>{pvText}<span style={NUM}>{" · "}{wer(pv, m)}</span></div>}
           {br && <div style={{ marginTop: 8 }}>{T.verlangenHinweis}</div>}
-          {br && !pvOffen && !eigen && (
+          {br && !istDemo && !pvOffen && !eigen && (
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} disabled={gesperrt} aria-describedby={gesperrt ? "ki-verlangen-sperre" : undefined}
                 onClick={() => verlangePause(pv ? pv.nr ?? 0 : 0)}>{T.verlangen}</Btn>
