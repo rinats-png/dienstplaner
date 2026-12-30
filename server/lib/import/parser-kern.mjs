@@ -1952,6 +1952,12 @@ function zellTextAusWert(v) {
   return "";
 }
 
+const WOCHENTAG_KOPF_TOKENS = new Set([
+  "mo", "mon", "montag", "di", "die", "dienstag", "mi", "mit", "mittwoch",
+  "do", "don", "donnerstag", "fr", "fre", "freitag", "sa", "sam", "samstag",
+  "so", "son", "sonntag",
+]);
+
 function zeilenRollenErkennen(zeilen) {
   const rollen = [];
   let kopfTokens = null;
@@ -1985,6 +1991,10 @@ function zeilenRollenErkennen(zeilen) {
       continue;
     }
     if (!kopfErkannt) {
+      rollen.push("kopfzeile");
+      continue;
+    }
+    if (kopfErkannt && normTokens.length >= 2 && normTokens.every((t) => WOCHENTAG_KOPF_TOKENS.has(t.replace(/\.$/, "")))) {
       rollen.push("kopfzeile");
       continue;
     }

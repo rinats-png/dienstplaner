@@ -87,7 +87,7 @@ function csvZeilenParsen(text, trenner, maxZeilen) {
 
 function waehleTextTrenner(text, bevorzugt) {
   if (["\t", ";", ",", "|"].includes(bevorzugt)) return bevorzugt;
-  const kandidaten = ["\t", ";", ","];
+  const kandidaten = ["\t", ";", "|", ","];
   let best = ";", bestScore = -1;
   const stichprobe = text.split("\n").filter((z) => z.trim()).slice(0, 30);
   for (const t of kandidaten) {
@@ -105,14 +105,14 @@ function waehleTextTrenner(text, bevorzugt) {
     const freq = new Map();
     for (const n of zaehler) freq.set(n, (freq.get(n) || 0) + 1);
     const maxKonsistenz = Math.max(...freq.values());
-    const score = maxKonsistenz * 1000 + zaehler.length * 10 + (t === "\t" ? 2 : t === ";" ? 1 : 0);
+    const score = maxKonsistenz * 1000 + zaehler.length * 10 + (t === "\t" ? 3 : t === ";" ? 2 : t === "|" ? 1 : 0);
     if (score > bestScore) { bestScore = score; best = t; }
   }
   return best;
 }
 
 /**
- * Reiner Dekoder für CSV-/TSV-/Copy-Paste-Altpläne (UTF-8, UTF-8-BOM, Windows-1252).
+ * Reiner Dekoder für CSV-/TSV-/Copy-Paste-Altpläne (UTF-8, UTF-8-BOM, UTF-16LE/BE-BOM, Windows-1252).
  * Kein I/O, keine Uhrzeit, fail-closed bei ungeschlossenen Anführungszeichen oder Übergröße.
  * @param {string|Uint8Array} eingabe
  * @param {{ trenner?: string, maxZeilen?: number }} [o]
@@ -123,20 +123,39 @@ export function tabelleAusText(eingabe, o = {}) {
   let text = "", kodierung = "utf-8";
   if (eingabe instanceof Uint8Array) {
     if (eingabe.length === 0) return nichtErkannt("leer");
-    const hatBom = eingabe.length >= 3 && eingabe[0] === 0xef && eingabe[1] === 0xbb && eingabe[2] === 0xbf;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(eingabe);
-      kodierung = hatBom ? "utf-8-bom" : "utf-8";
-    } catch {
-      for (const byte of eingabe) {
-        if (WIN1252_UNGUELTIG.has(byte)) return nichtErkannt("zeichensatz_ungueltig");
+    const istUtf32 = eingabe.length >= 4 && (
+      (eingabe[0] === 0xff && eingabe[1] === 0xfe && eingabe[2] === 0x00 && eingabe[3] === 0x00)
+      || (eingabe[0] === 0x00 && eingabe[1] === 0x00 && eingabe[2] === 0xfe && eingabe[3] === 0xff)
+    );
+    if (istUtf32) return nichtErkannt("zeichensatz_ungueltig");
+    const istUtf16Le = eingabe.length >= 2 && eingabe[0] === 0xff && eingabe[1] === 0xfe;
+    const istUtf16Be = eingabe.length >= 2 && eingabe[0] === 0xfe && eingabe[1] === 0xff;
+    if (istUtf16Le || istUtf16Be) {
+      if (eingabe.length % 2 !== 0) return nichtErkannt("zeichensatz_ungueltig");
+      const enc = istUtf16Le ? "utf-16le" : "utf-16be";
+      try {
+        text = new TextDecoder(enc, { fatal: true }).decode(eingabe);
+        kodierung = enc;
+      } catch {
+        return nichtErkannt("zeichensatz_ungueltig");
       }
-      text = new TextDecoder("windows-1252").decode(eingabe);
-      kodierung = "windows-1252";
-      hinweise.push({
-        code: "ZEICHENSATZ_ERSATZ",
-        hinweis: "Die Eingabe ist nicht UTF-8-kodiert und wurde als Windows-1252 gelesen. Bitte Umlaute und Sonderzeichen prüfen.",
-      });
+      if (text.includes("\u0000")) return nichtErkannt("zeichensatz_ungueltig");
+    } else {
+      const hatBom = eingabe.length >= 3 && eingabe[0] === 0xef && eingabe[1] === 0xbb && eingabe[2] === 0xbf;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(eingabe);
+        kodierung = hatBom ? "utf-8-bom" : "utf-8";
+      } catch {
+        for (const byte of eingabe) {
+          if (WIN1252_UNGUELTIG.has(byte)) return nichtErkannt("zeichensatz_ungueltig");
+        }
+        text = new TextDecoder("windows-1252").decode(eingabe);
+        kodierung = "windows-1252";
+        hinweise.push({
+          code: "ZEICHENSATZ_ERSATZ",
+          hinweis: "Die Eingabe ist nicht UTF-8-kodiert und wurde als Windows-1252 gelesen. Bitte Umlaute und Sonderzeichen prüfen.",
+        });
+      }
     }
   } else if (typeof eingabe === "string") {
     if (!eingabe.length) return nichtErkannt("leer");
@@ -357,13 +376,17 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     }
   }
 
+  const SUMMENZEILE_PERSON_RE = /^(?:summe|gesamt(?:stunden|besetzung|zeit)?|total|zwischensumme|kontrollsumme|übertrag|uebertrag|besetzung)$/i;
+  const istSummenzeilenLabel = (p) => Boolean(p && !p.personalnummer && !p.vorname && SUMMENZEILE_PERSON_RE.test(String(p.nachname || p.name || "").trim()));
   const zeilen = [], herkunft = [], uebersprungen = [];
+  const kopfIdxFeld = o.mitKopfIdx === true && kopfIdx >= 0 ? { kopfIdx } : {};
   const zuLang = (w) => Object.values(w).some((v) => v.length > ALTPLAN_GRENZEN.feldLaenge);
   const kuerzelTeile = (roh) => {
     const t = zellBereinigen(roh);
     if (!t) return [];
     if (abwesend(bezNorm(t))) return [t];
-    const teile = t.split(/[\r\n/;+]+/).map((s) => s.trim()).filter(Boolean);
+    if (/^\d+,\d+$/.test(t)) return [t];
+    const teile = t.split(/[\r\n/;+,]+/).map((s) => s.trim()).filter(Boolean);
     return teile.length > 1 && teile.every((s) => s.length <= 24) ? teile : [t];
   };
   if (kopf.transponiert) {
@@ -398,13 +421,14 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
       }
       if (zeilen.length > ALTPLAN_GRENZEN.zeilen) return nichtErkannt("zu_gross");
     }
-    return { status: "ok", aufbau: "matrix", zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
+    return { status: "ok", aufbau: "matrix", ...kopfIdxFeld, zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
   }
   for (let i = ab; i < tabelle.length; i++) {
     const z = tabelle[i], nr = i + 1;
     if (!Array.isArray(z) || z.every((c) => !bereinigterZellText(c))) continue;
     const person = personVon(z, kopf.felder);
     if (!Object.keys(person).length) { uebersprungen.push({ zeile: nr, grund: "person" }); continue; }
+    if (istSummenzeilenLabel(person)) { uebersprungen.push({ zeile: nr, grund: "summenzeile" }); continue; }
     if (kopf.aufbau === "liste") {
       const td = tagVon(z[kopf.felder.datum], jahr);
       if (td && td.ohneJahr) return nichtErkannt("jahr_fehlt");
@@ -438,7 +462,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     }
     if (zeilen.length > ALTPLAN_GRENZEN.zeilen) return nichtErkannt("zu_gross");
   }
-  return { status: "ok", aufbau: kopf.aufbau, zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
+  return { status: "ok", aufbau: kopf.aufbau, ...kopfIdxFeld, zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
 }
 
 /* ==========================================================================
@@ -585,6 +609,14 @@ function personUndQualifikationAusPerson(personRoh) {
     }).replace(/[ \t]+/g, " ").trim();
     if (bereinigt) person[feld] = bereinigt;
     else delete person[feld];
+  }
+  if (!person.nachname && !person.vorname && person.name) {
+    const teile = person.name.split(",").map((s) => s.trim());
+    if (teile.length === 2 && teile[0] && teile[1]) {
+      delete person.name;
+      person.nachname = teile[0];
+      person.vorname = teile[1];
+    }
   }
   return { person, qualifikationHinweis: qual };
 }
@@ -746,10 +778,12 @@ export function zeitraumAusKontext(texte = [], o = {}) {
 }
 
 /** Einzelne Schichtzeit/-kombination in Segmente zerlegen (Nacht über Mitternacht, Teildienste, Mehrfachschichten). */
-export function schichtEintraegeAusText(rohText) {
+export function schichtEintraegeAusText(rohText, o = {}) {
   const text = zellBereinigen(rohText);
   if (!text) return [];
-  if (abwesend(bezNorm(text)) || istAbwesenheitsHinweis(text)) return [];
+  const normText = bezNorm(text);
+  const bekannterDienst = Boolean(o.dIdx instanceof Map && normText && o.dIdx.has(normText));
+  if (!bekannterDienst && (abwesend(normText) || istAbwesenheitsHinweis(text))) return [];
   /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, &, Komma — aber keine Uhrzeitbereiche (06:00-14:00) oder Daten (01.11.2026). */
   const rohTeile = text.split(/[\r\n/;+,&]+/).map((s) => s.trim()).filter(Boolean);
   let feiertagsMarker = false;
@@ -818,14 +852,15 @@ export function zelleAnalysieren(rohZelle, o = {}) {
     return { zellZustand: "nicht_lesbar", grund: "fehlertext", farbHinweis, bbox: info.bbox, schichten: [] };
   }
   const n = bezNorm(t);
-  /* Explizite Abwesenheit: strikt ohne Rohwert, ohne Diagnose, ohne Grund! */
-  if (abwesend(n) || istAbwesenheitsHinweis(t)) {
+  const bekannterDienst = Boolean(o.dIdx instanceof Map && n && o.dIdx.has(n));
+  /* Explizite Abwesenheit: strikt ohne Rohwert, ohne Diagnose, ohne Grund! Konfigurierte Dienstarten des Betriebs (z. B. OP) haben Vorrang wie in altplan.mjs. */
+  if (!bekannterDienst && (abwesend(n) || istAbwesenheitsHinweis(t))) {
     return { zellZustand: "abwesenheit", hinweis: ABW_TEXT, grund: "abwesenheit", farbHinweis, bbox: info.bbox, schichten: [] };
   }
   if (FREI_MARKER.has(t.toLowerCase()) || FREI_MARKER.has(n)) {
     return { zellZustand: "dienstfrei", grund: "frei_markierung", farbHinweis, bbox: info.bbox, schichten: [] };
   }
-  const schichten = schichtEintraegeAusText(t);
+  const schichten = schichtEintraegeAusText(t, { dIdx: o.dIdx });
   if (!schichten.length) {
     return { zellZustand: "nicht_lesbar", grund: "leer_nach_zerlegung", farbHinweis, bbox: info.bbox, schichten: [] };
   }
@@ -1820,6 +1855,10 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           if (erkenneKopfAb(r, laufenderKontext)?.kopfZeile === r) break;
           continue;
         }
+        if (!personRoh.personalnummer && !personRoh.vorname
+          && /^(?:summe|gesamt(?:stunden|besetzung|zeit)?|total|zwischensumme|kontrollsumme|übertrag|uebertrag|besetzung)$/i.test(String(personRoh.nachname || personRoh.name || "").trim())) {
+          continue;
+        }
         const { person, qualifikationHinweis: pQual } = personUndQualifikationAusPerson(personRoh);
         const spQual = kopf.extraSpalten?.qualSp >= 0 && infos[kopf.extraSpalten.qualSp]?.text
           ? qualifikationHinweisAusAnalyse(erkenneQualifikationsMarker(infos[kopf.extraSpalten.qualSp].text))
@@ -1860,7 +1899,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           };
           for (const t of seg.tage) {
             const zRoh = tabelle[rz]?.[t.spalte];
-            const zAna = zelleAnalysieren(zRoh, { maxLaenge: ALTPLAN_GRENZEN.feldLaenge });
+            const zAna = zelleAnalysieren(zRoh, { maxLaenge: ALTPLAN_GRENZEN.feldLaenge, dIdx });
             if (zAna.zellZustand === "dienst") {
               for (const sh of zAna.schichten) {
                 const bew = schichtBewerten(zAna, sh, (seg.block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
@@ -2026,7 +2065,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
             ...(block.schichtblock ? { schichtblock: block.schichtblock } : {}),
             ...(pm.qualifikationHinweis ? { qualifikationHinweis: pm.qualifikationHinweis } : {}),
           };
-          const zAna = zelleAnalysieren(tabelle[r]?.[pm.spalte], { maxLaenge: ALTPLAN_GRENZEN.feldLaenge });
+          const zAna = zelleAnalysieren(tabelle[r]?.[pm.spalte], { maxLaenge: ALTPLAN_GRENZEN.feldLaenge, dIdx });
           if (zAna.zellZustand === "dienst") {
             for (const sh of zAna.schichten) {
               const bew = schichtBewerten(zAna, sh, (block.blockGeschuetzt || pm.geschuetzt || dupDatum) ? "klaeren" : null);
@@ -2140,7 +2179,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         const pAbgl = personenListe.length ? personAbgleichen(person, personenListe) : null;
         const personGeschuetzt = Boolean(pAbgl && !pAbgl.sicher && pAbgl.art !== "unbekannt");
         const kRoh = tabelle[r]?.[kopf.felder.kuerzel];
-        const zAna = zelleAnalysieren(kRoh, { maxLaenge: ALTPLAN_GRENZEN.feldLaenge });
+        const zAna = zelleAnalysieren(kRoh, { maxLaenge: ALTPLAN_GRENZEN.feldLaenge, dIdx });
         const begSp = "beginn" in kopf.felder ? zeit(tabelle[r]?.[kopf.felder.beginn]) : null;
         const endSp = "ende" in kopf.felder ? zeit(tabelle[r]?.[kopf.felder.ende]) : null;
         const rowStandort = kopf.extraSpalten.standortSp >= 0 ? infos[kopf.extraSpalten.standortSp]?.text || block.standort : block.standort;

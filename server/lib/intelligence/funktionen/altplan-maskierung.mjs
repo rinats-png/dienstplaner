@@ -34,7 +34,7 @@
    ========================================================================== */
 import { zellText, datumAusZelle, kopfNormalisieren } from "../../import/personen.mjs";
 import { ALTPLAN_SYN, KOPF_SUCHE } from "./altplan-tabelle.mjs";
-import { fremdtextBloecke } from "../kapsel.mjs";
+import { fremdtextBloecke, FREMDTEXT_GRENZEN } from "../kapsel.mjs";
 import { leckPruefen } from "../leckpruefung.mjs";
 
 export const F7A_MASKIERUNG_VERSION = "1";
@@ -304,7 +304,13 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
     if (!leckPruefen(paket, o.sperrliste).ok) return nein("KI_LECK");
     const json = JSON.stringify(paket);
     if (new TextEncoder().encode(json).length > F7A_MASKIERUNG_GRENZEN.paketBytes) return nein("KI_GROESSE");
-    const bloecke = fremdtextBloecke([json]);
+    const zeichen = [...json];
+    const blockTeile = [];
+    for (let i = 0; i < zeichen.length; i += FREMDTEXT_GRENZEN.zeichen) {
+      blockTeile.push(zeichen.slice(i, i + FREMDTEXT_GRENZEN.zeichen).join(""));
+    }
+    if (blockTeile.length > FREMDTEXT_GRENZEN.bloecke) return nein("KI_GROESSE");
+    const bloecke = fremdtextBloecke(blockTeile);
     if (!leckPruefen(bloecke, o.sperrliste).ok) return nein("KI_LECK");
     return tief({
       ok: true,
@@ -316,7 +322,8 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
       maskiert: true,
       freischaltungGesperrt: true,
     });
-  } catch {
+  } catch (e) {
+    if (e && e.code === "KI_GROESSE") return nein("KI_GROESSE");
     return nein("KI_EINGABE");
   }
 }

@@ -200,9 +200,21 @@ export function datumAusZelle(z) {
   if (!t) return { leer: true };
   const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const de = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  const deMonat = !iso && !de ? t.match(/^(\d{1,2})\.\s*(jan(?:uar|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*(\d{4})$/i) : null;
+  const MONATE_DE = {
+    jan: 1, januar: 1, feb: 2, februar: 2, mar: 3, maer: 3, marz: 3, maerz: 3,
+    apr: 4, april: 4, mai: 5, jun: 6, juni: 6, jul: 7, juli: 7,
+    aug: 8, august: 8, sep: 9, sept: 9, september: 9, okt: 10, oktober: 10,
+    nov: 11, november: 11, dez: 12, dezember: 12,
+  };
   let w = null;
   if (iso) w = kalenderGueltig(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   else if (de) w = kalenderGueltig(Number(de[3]), Number(de[2]), Number(de[1]));
+  else if (deMonat) {
+    const mKey = deMonat[2].toLowerCase().replace(/\.$/, "").replace(/ä/g, "ae");
+    const mo = MONATE_DE[mKey];
+    if (mo) w = kalenderGueltig(Number(deMonat[3]), mo, Number(deMonat[1]));
+  }
   if (w) return { wert: w };
   if (/^\d{1,2}\.\d{1,2}\.\d{2}$/.test(t)) return { ungueltig: true, grund: "jahr-zweistellig" };
   if (/^\d{1,7}([.,]\d+)?$/.test(t)) return { ungueltig: true, grund: "zahl" };
