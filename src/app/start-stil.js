@@ -589,7 +589,9 @@ button.th-k{cursor:pointer;}
 .ep-kompakt .einsatz-stapel thead{position:sticky; top:0; z-index:3; background:var(--v4-flaeche);}
 .ep-kompakt .einsatz-stapel thead th{padding-top:5px !important; padding-bottom:5px !important;}
 .ep-kompakt .einsatz-stapel thead th:first-child{position:sticky; left:0; z-index:4; background:var(--v4-flaeche);}
-.ep-kompakt .einsatz-stapel tbody td{padding-top:4px !important; padding-bottom:4px !important;}
+@media (min-width: 561px){
+  .ep-kompakt .einsatz-stapel tbody td{padding-top:4px !important; padding-bottom:4px !important;}
+}
 .ja-kompakt [data-jahresuebersicht] .raster thead th{position:sticky; top:0; z-index:2; background:var(--v4-flaeche); padding:7px 10px;}
 .ja-kompakt [data-jahresuebersicht] .raster tbody td{padding:6px 10px;}
 .ja-kompakt [data-jahresuebersicht] .karte{margin-top:10px !important;}
@@ -662,6 +664,15 @@ button.th-k{cursor:pointer;}
   html[data-v4-app] .ep-kompakt .einsatz-stapel thead th:not(:first-child):not(:last-child),
   html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-tag{min-width:44px !important; height:44px; box-sizing:border-box;}
   html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-name{height:44px; box-sizing:border-box;}
+}
+/* W13-D1 (PB-49): Personaleinsatz-Karten auf Telefonen (<= 560 px): Name >= 44 px hoch, 7 Tageszellen >= 44 px breit (auch bei 320 px ohne docOverflowX). */
+@media (max-width: 560px){
+  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-name{min-height:var(--v4-ziel, 44px); padding:8px 10px 6px !important; box-sizing:border-box;}
+  html[data-v4-app] .ep-kompakt .einsatz-stapel tbody td.einsatz-tag{min-width:var(--v4-ziel, 44px); box-sizing:border-box;}
+}
+@media (max-width: 360px){
+  html[data-v4-app] .sw-root main.bereich:has(.ep-kompakt){padding-left:max(4px, env(safe-area-inset-left)); padding-right:max(4px, env(safe-area-inset-right));}
+  html[data-v4-app] .ep-kompakt .einsatz-stapel tr{padding-left:0; padding-right:0;}
 }
 
 /* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */
