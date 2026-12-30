@@ -165,17 +165,22 @@ erscheinen nur in den oben genannten Momenten.
 
 **Betreibercode:**
 
-1. Zuerst einen Wiederherstellungscode probieren. Das Skript nimmt ihn statt des 6-stelligen Codes an.
-2. Sonst den Faktor offline zurücksetzen. Dabei ist die Anwendung kurz nicht erreichbar.
-   Seit WR-4 (`server/lib/betreiber-wiederherstellung.mjs`) ist dafür zusätzlich eine
-   **bestätigte Vier-Augen-Zweitfreigabe** durch eine vorab ausdrücklich hinterlegte,
-   aktive Vertrauensperson Pflicht (`CENTRIC_BETREIBER_WR4_FREIGABE=1`, `--fall W-…`,
-   Einmal-Token auf Zeile 2 der Standardeingabe). Die Vertrauensperson (vormals BE-06) ist benannt
-   (technische Freigabe und Einrichtung stehen noch aus); ohne aktivierten WR-4-Schalter
-   und ohne im Register hinterlegte Vertrauensperson bricht das Werkzeug **absichtlich fail-closed** ab — es gibt
-   keinen Mastercode, keinen E-Mail-only-Reset und keinen Ein-Personen-Rückweg.
+1. Zuerst einen der `10` einmaligen Wiederherstellungscodes (`WIEDERHERSTELLUNG_ANZAHL=10`)
+   probieren und nach erfolgreicher Anmeldung über `WR-2` mit frischem TOTP erneuern. Das Skript
+   nimmt einen Wiederherstellungscode statt des 6-stelligen Codes an.
+2. **Doppelverlust-Grenze (Betreiberentscheidung `OP-04`, `2026-12-30 11:49 CET`, Einzelunternehmen):**
+   Es besteht **keine** verpflichtende Ehepartner- oder Vertrauensperson; die frühere Pflichtbenennung
+   (vormals `BE-06`) entfällt. `WR-4` (`server/lib/betreiber-wiederherstellung.mjs`) ist **absichtlich
+   inaktiv** (`CENTRIC_BETREIBER_WR4_FREIGABE=AUS`, `0` Vertrauenspersonen, `0` Fälle).
+   `werkzeug/betreiber-2fa-zuruecksetzen.mjs` bleibt auf `WR-4` **absichtlich fail-closed**:
+   Nur bei vorher aktivierter optionaler Vier-Augen-Zweitfreigabe (`CENTRIC_BETREIBER_WR4_FREIGABE=1`,
+   `--fall W-…`, Einmal-Token auf Zeile 2 der Standardeingabe) durch eine vorab ausdrücklich
+   hinterlegte, aktive Vertrauensperson ist der Offline-Reset möglich. Im aktuellen
+   Einzelunternehmen-Betrieb gibt es bei gleichzeitigem Verlust von Authenticator und allen `10`
+   Wiederherstellungscodes **keinen** Solo-Offline-Reset, keinen Mastercode, keinen E-Mail-only-Reset
+   und keinen Ein-Personen-Rückweg.
 
-   **Vorbereitung (einmalig, Vertrauensperson hinterlegen):** Mit gestopptem Dienst über
+   **Optionale Vorbereitung (derzeit nicht aktiv; nur falls `WR-4` später ausdrücklich aktiviert wird):** Mit gestopptem Dienst über
    `werkzeug/betreiber-wr4.mjs vertrauensperson-setzen --stdin` (Zugangskennung auf Zeile 1,
    Faktor-ID auf Zeile 2 — niemals als CLI-Flag). Weitere Offline-Befehle:
    `fall-eroeffnen`, `fall-freigeben`, `vertrauensperson-widerrufen`,
@@ -208,7 +213,7 @@ erscheinen nur in den oben genannten Momenten.
      werkzeug/betreiber-wr4.mjs fall-zurueckziehen --fall W-XXXXXXXXXXXXXXXX --von betreiber-admin --grund "abgebrochen"
    ```
 
-   **Notfall-Reset (nach `fall-eroeffnen` und `fall-freigeben` durch die Vertrauensperson):**
+   **Optionaler Notfall-Reset (nur bei aktiviertem `WR-4`, nach `fall-eroeffnen` und `fall-freigeben` durch die Vertrauensperson):**
 
    ```
    cd /opt/apps/centric-dienstplanung
