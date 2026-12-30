@@ -640,8 +640,8 @@ function echoOhne(absicht, gespeichert, unlesbar) {
  * @returns {null | { verweigert: string } | { mandant: any }}
  */
 export function kiPauseDurchBetriebsrat(gespeicherterBetrieb, geschickterBetrieb, sitzung, o = {}) {
-  /* Betreiberschalter CENTRIC_KI_BR_PAUSE (Vorgabe an; nur genau „aus“ schaltet ab, siehe schalter.mjs): nur genau true erlaubt
-     dem Betriebsrat das Setzen der Pause. Aus: zählt aus der Anfrage allein das Verlangen (A-6). */
+  /* Betreiberschalter CENTRIC_KI_BR_PAUSE (Vorgabe an; nur genau „aus“ schaltet ab, siehe schalter.mjs:176):
+     `o.schalter === true` (aus `kiBetriebsratPauseAn()`) erlaubt dem Betriebsrat das Setzen der Pause. Aus: zählt allein das Verlangen (A-6). */
   const mitSchalter = !!o && o.schalter === true;
   if (!sitzung || sitzung.rolle !== "betriebsrat" || sitzung.demo === true) return null;
   if (!istObjekt(gespeicherterBetrieb) || !istObjekt(geschickterBetrieb)) return null;
@@ -702,8 +702,9 @@ export function kiSteuerungVerwerfen(m) {
  */
 export function kiSteuerungSicht(e, rolle, o = {}) {
   /* Koordinator 03.12.2026 (A-6): Der Betriebsrat bekommt genau EINEN Wahrheitswert `brPauseWirkt` — ob seine eigene Pause wirkt
-     (Aufrufer reicht CENTRIC_KI_BR_PAUSE genau „true“ durch) —, damit die Oberfläche keinen Knopf zeigt, der immer mit 403 endet. Nichts
-     sonst über die Konfiguration; nie gespeichert (standFuerAblage kennt das Feld nicht). Die Prüfung bleibt in kiPauseDurchBetriebsrat. */
+     (Aufrufer reicht `kiBetriebsratPauseAn()` durch; Vorgabe an, nur genau „aus“ schaltet ab, siehe schalter.mjs:176) —, damit die Oberfläche
+     keinen Knopf zeigt, der mit 403 endet. Nichts sonst über die Konfiguration; nie gespeichert (standFuerAblage kennt das Feld nicht).
+     Die Prüfung bleibt in kiPauseDurchBetriebsrat. */
   const mitMerkmal = istObjekt(o) && hat(o, "brPauseWirkt");   // nur wenn der Aufrufer (sicht.mjs) den Schalter durchreicht
   const merkmal = mitMerkmal ? { brPauseWirkt: o.brPauseWirkt === true } : {};
   /* Ohne gespeicherte Steuerung bleibt die Sicht unverändert (Golden-Hash der Rollensichten); die Oberfläche liest ein fehlendes Merkmal

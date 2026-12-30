@@ -268,6 +268,11 @@ const TEXT = Object.freeze({
   veraltet: "Der Plan hat sich während der Berechnung geändert. Es wurde nichts gehalten. Bitte neu starten.",
   abgebrochen: "Die Berechnung wurde abgebrochen. Es wurde nichts verändert.",
 });
+/** Genauere Meldungen für terminale Fach-/Zustandsfehler statt generischem Wiederholungs-Hinweis. */
+const FEHLER_TEXT_NACH_CODE = Object.freeze({
+  "nicht-planungsreif": "Dieser Monat ist noch nicht planungsreif; es entsteht kein Vorschlag. Bitte die offenen Voraussetzungen prüfen.",
+  "planer-im-betrieb-aus": "Der automatische Planer ist in diesem Betrieb ausgeschaltet. Bitte zuerst in den Einstellungen aktivieren.",
+});
 
 /* C4: nur der Zähler terminateFrist an /gesund (Betreiber), nie der Zustand des Pools. */
 planerLageAnmelden(() => (POOL ? { terminateFrist: POOL.status().zaehler.terminateFrist } : null));
@@ -420,7 +425,9 @@ export async function auftragAbrufen(id, sitzung, store) {
   if (!a || !(await gehoert(a, sitzung, store))) return { status: 404, daten: { ok: false, code: C.unbekannt, fehler: C.unbekannt } };
   const z = zustandVon(a);
   if (a.endeMs !== null && a.abgeholtMs === null) a.abgeholtMs = Date.now();   // danach noch nachAbrufMs abrufbar (Wiederholung des Clients)
-  const text = TEXT[z.zustand];
+  const text = a.endeMs !== null && Object.hasOwn(FEHLER_TEXT_NACH_CODE, a.code)
+    ? FEHLER_TEXT_NACH_CODE[a.code]
+    : TEXT[z.zustand];
   return { status: 200, daten: { ok: true, auftragId: a.id, art: a.art, ym: a.ym, zustand: z.zustand, position: z.position, fortschritt: z.fortschritt,
     code: a.endeMs !== null ? a.code : null, ...(text ? { fehler: text } : {}),
     ergebnis: a.endeMs !== null ? a.ergebnis : null, ergebnisStatus: a.endeMs !== null ? a.ergebnisStatus : null } };
