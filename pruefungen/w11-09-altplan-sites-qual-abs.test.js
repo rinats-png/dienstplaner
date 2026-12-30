@@ -110,8 +110,8 @@ describe("W11-09: Abwesenheits- und Dienstfrei-Codes (U, K, AU, FZA, FB, EZ, MS,
     for (const code of abwCodes) {
       expect(JSON.stringify(sAbw.eintraege), `leak ${code}`).not.toContain(`"${code}"`);
     }
-    // Fehlende ABW_WORTE-Kurzcodes in altplan-modell.mjs angeglichen
-    for (const kurz of ["op", "kh", "gk", "uk", "ue", "ku", "mu", "bsch", "kvk", "ak", "sv"]) {
+    // Fehlende ABW_WORTE-Kurzcodes in altplan-modell.mjs angeglichen (ohne "op": OP bleibt Schicht-/Bereichskürzel per import-datei-hinweise.test.js:371, in Personenzusätzen weiter via abwesend() geschützt)
+    for (const kurz of ["kh", "gk", "uk", "ue", "ku", "mu", "bsch", "kvk", "ak", "sv"]) {
       expect(istAbwesenheitsHinweis(kurz), `ABW_WORTE ${kurz}`).toBe(true);
     }
     const leg = legendeAusTabelle([["Legende"], ["M1", "Mutterschutz"], ["B1", "BV"]]);

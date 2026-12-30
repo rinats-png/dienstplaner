@@ -137,7 +137,7 @@ export const DIENSTFREI_MARKER = Object.freeze(new Set([
   "f-tag", "ftag", "x-frei",
 ]));
 export const FEIERTAG_MARKER = Object.freeze(new Set(["ft", "feiertag"]));
-const ABWESENHEIT_EXAKT_RE = /^(?:k|kr|au|aub|krk|krank|krankheit|u|ur|url|urlaub|su|sonderurlaub|bu|bildungsurlaub|ez|elz|elternzeit|ms|mu|mushu|mutterschutz|reha|kur|ku|kh|op|gk|uk|ue|sv|bsch|kvk|ak|fb|fortbildung|schulung|pflegezeit|bv|beschaeftigungsverbot|abw|abwesend|entschuldigt|unentschuldigt|streik|kindkrank|kk|bem|gdb|chemo|hiv|aids|dement)$/i;
+const ABWESENHEIT_EXAKT_RE = /^(?:k|kr|au|aub|krk|krank|krankheit|u|ur|url|urlaub|su|sonderurlaub|bu|bildungsurlaub|ez|elz|elternzeit|ms|mu|mushu|mutterschutz|reha|kur|ku|kh|gk|uk|ue|sv|bsch|kvk|ak|fb|fortbildung|schulung|pflegezeit|bv|beschaeftigungsverbot|abw|abwesend|entschuldigt|unentschuldigt|streik|kindkrank|kk|bem|gdb|chemo|hiv|aids|dement)$/i;
 const BERUF_AUSNAHME_RE = /(?:kinder)?krankenpfleg(?:er|erin|erinnen|ehelfer|ehelferin|ehilfe|e)?/g;
 const GESUNDHEIT_UND_ABW_WORT = new Set([
   "krank", "kranke", "kranker", "krankheit", "krankheiten", "krankmeldung", "krankgemeldet",
