@@ -118,7 +118,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
           <div style={{ fontSize: 28, fontWeight: 650, color: e.bedarfOffen ? C.dim : e.diff < 0 ? C.danger : C.ok, ...NUM }}>
             {e.anzahl}<span style={{ fontSize: 15, color: C.dimmer, fontWeight: 500 }}>/{sollAnzeige(e)}</span></div>
           <div style={{ fontSize: 12, color: C.dimmer }}>{e.bedarfOffen ? BEDARF_OFFEN_TEXT
-            : e.diff < 0 ? `${Math.abs(e.diff)} fehlen`
+            : e.diff < 0 ? (Math.abs(e.diff) === 1 ? "1 fehlt" : `${Math.abs(e.diff)} fehlen`)
               : e.diff === 0 ? (!(e.soll > 0) && !e.anzahl ? "kein Bedarf" : "voll besetzt")
                 : `${e.diff} über Soll`}</div>
           {sperrPid && e.personen.some((p) => String(p.id) === sperrPid) && (

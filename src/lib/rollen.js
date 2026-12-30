@@ -142,10 +142,17 @@ export const ALLE_RECHTE = RECHTE_GRUPPEN.flatMap(([, i]) => i.map((x) => x[0]))
    Sonst bliebe „Plan freigeben" in jedem Betrieb mit gespeicherter Tabelle unsichtbar, und eine
    angekreuzte Zelle böte es Rollen an, denen der Server es verweigert. */
 export const FESTE_RECHTE = Object.freeze(["plan.publish"]);
-/** Die Rechte einer Rolle, wie sie wirken: betriebseigene Tabelle, feste Rechte aus MATRIX_STD (RB-1). */
+/* W13B: Rechte, die eine gespeicherte Betriebsmatrix (m.matrix) niemals an Rollen ohne Standardrecht
+   eskalieren darf. Entzug für die Leitung bleibt in der Anzeige möglich (p0b-dienstmodelle.test.js),
+   FESTE_RECHTE bleibt exakt ["plan.publish"] (rb1-plan-publish.test.js). */
+export const NICHT_ESKALIERBARE_RECHTE = Object.freeze(["org.edit", "roles.assign", "billing.view"]);
+/** Die Rechte einer Rolle, wie sie wirken: betriebseigene Tabelle ohne Eskalation, feste Rechte aus MATRIX_STD (RB-1). */
 export function rechteDerRolle(matrix, rolleId) {
-  const eigen = ((matrix || MATRIX_STD)[rolleId] || []).filter((r) => !FESTE_RECHTE.includes(r));
-  return [...eigen, ...(MATRIX_STD[rolleId] || []).filter((r) => FESTE_RECHTE.includes(r))];
+  const std = MATRIX_STD[rolleId] || [];
+  const eigen = ((matrix || MATRIX_STD)[rolleId] || [])
+    .filter((r) => !FESTE_RECHTE.includes(r))
+    .filter((r) => !NICHT_ESKALIERBARE_RECHTE.includes(r) || std.includes(r));
+  return [...eigen, ...std.filter((r) => FESTE_RECHTE.includes(r))];
 }
 export const MATRIX_STD = {
   leitung: [...ALLE_RECHTE],

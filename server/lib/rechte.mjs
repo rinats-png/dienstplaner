@@ -1093,10 +1093,30 @@ const setzeEigen = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerab
    Dienstarten (orgFelderGeaendert; die Oberfläche folgt einer Betriebsmatrix, der Server der statischen — still zurückstellen
    hieße „gespeichert“ ohne Wirkung); fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
 const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
-/** Grund der Absage, wenn die Übermittlung Zuschlagsregeln, Qualifikationskatalog oder die Einstufung einer Einheit ändert; sonst null.
+/* W13B: Betriebs- und Organisationsfelder, die ausschließlich mit org.edit geändert werden dürfen (nie über PL).
+   Hinweis: `ruhezeit` bleibt aus Kompatibilität zu pruefungen/w71-zuschlagsregeln.test.js:206 bewusst außen vor. */
+const EINSTELLUNGEN_ORGFELDER = Object.freeze([
+  "aufbewahrung", "ausfallkette", "sollWochenstunden", "nachtVon", "nachtBis",
+  "maxFolge", "maxNachtFolge", "ausgleichGrenze", "ausgleichWochen",
+  "kleingruppeK", "urlaubsregeln", "regelwerte", "s34a",
+]);
+/** Grund der Absage, wenn die Übermittlung org.edit-geschützte Betriebsfelder ändert; sonst null.
  *  @param {any} altM @param {any} neuM @returns {string | null} */
 export function orgFelderGeaendert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return null;
+  if (hat(neuM, "matrix") && !gleichJson(neuM.matrix, altM && hat(altM, "matrix") ? altM.matrix : undefined))
+    return "Die Rechtetabelle ändert nur die Leitung (org.edit).";
+  if (hat(neuM, "name") && !gleichJson(neuM.name, altM && hat(altM, "name") ? altM.name : undefined))
+    return "Den Betriebsnamen ändert nur die Leitung (org.edit).";
+  if (hat(neuM, "bundesland") && !gleichJson(neuM.bundesland, altM && hat(altM, "bundesland") ? altM.bundesland : undefined))
+    return "Das Bundesland des Betriebs ändert nur die Leitung (org.edit).";
+  if (istObjekt(neuM.einstellungen)) {
+    const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+    for (const f of EINSTELLUNGEN_ORGFELDER) {
+      if (hat(neuM.einstellungen, f) && !gleichJson(neuM.einstellungen[f], hat(altE, f) ? altE[f] : undefined))
+        return "Diese Betriebseinstellung ändert nur die Leitung (org.edit).";
+    }
+  }
   if (hat(neuM, "zuschlaege") && !gleichJson(neuM.zuschlaege, altM && hat(altM, "zuschlaege") ? altM.zuschlaege : undefined))
     return "Zuschlagsregeln ändert nur die Leitung (org.edit).";
   if (hat(neuM, "qualifikationen") && !gleichJson(neuM.qualifikationen, altM && hat(altM, "qualifikationen") ? altM.qualifikationen : undefined))
@@ -1223,8 +1243,17 @@ export function zuschlagsbasisAusGespeichert(altM, neuM) {
 export function orgFelderAusGespeichert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return neuM;
   const aus = { ...neuM };
-  if (altM && hat(altM, "zuschlaege")) aus.zuschlaege = altM.zuschlaege; else delete aus.zuschlaege;
-  if (altM && hat(altM, "qualifikationen")) aus.qualifikationen = altM.qualifikationen; else delete aus.qualifikationen;
+  for (const f of ["matrix", "name", "bundesland", "zuschlaege", "qualifikationen"]) {
+    if (altM && hat(altM, f)) aus[f] = altM[f]; else delete aus[f];
+  }
+  if (istObjekt(neuM.einstellungen)) {
+    const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+    const e = { ...neuM.einstellungen };
+    for (const f of EINSTELLUNGEN_ORGFELDER) {
+      if (hat(altE, f)) e[f] = altE[f]; else delete e[f];
+    }
+    aus.einstellungen = e;
+  }
   if (Array.isArray(neuM.einheiten)) {
     const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter((e) => e && typeof e === "object").map((e) => [String(e.id), e]));
     aus.einheiten = neuM.einheiten.map((e) => {

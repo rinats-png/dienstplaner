@@ -346,7 +346,7 @@ export function SelbstplanRunde({ m, r, f, darfFuehren, akt }) {
           <Ring groesse={168} staerke={14} anteil={f.gesamt ? f.belegt / f.gesamt : 0} gross={`${f.belegt}/${f.gesamt}`}
             klein="Dienste belegt" label={`${f.belegt} von ${f.gesamt} Diensten belegt`} />
         </div>
-        <span className="uv-pill still" style={{ width: "auto", padding: "12px 16px", fontSize: 14 }}>
+        <span className="uv-pill still" style={{ width: "auto", maxWidth: "100%", padding: "12px 16px", fontSize: 14, whiteSpace: "normal", textAlign: "center", lineHeight: 1.35, boxSizing: "border-box" }}>
           {`${f.beteiligt} von ${f.moeglich} haben sich eingetragen`}</span>
         {darfFuehren && r.status === "offen" && akt && akt.rundeSchliessen && (
           <button type="button" className="uv-knopf" onClick={() => akt.rundeSchliessen(r.id)}>Runde schließen</button>)}
