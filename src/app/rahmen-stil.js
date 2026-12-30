@@ -494,6 +494,14 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .th-tag{min-width:var(--v4-ziel, 44px); min-height:52px;}
 }
 
+/* W12B (ID 78/81): Rechtsseitige Edge-Fade-Maske + Endabstand nur <= 355 px (bei 356..359 px bleiben alle 7 Tage ohne Fade sichtbar). */
+@media (max-width: 355px){
+  .th-woche{padding-inline-end:24px; scroll-padding-inline:4px 24px; scroll-snap-type:x proximity;
+    -webkit-mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 22px), transparent);
+    mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 22px), transparent);}
+  .th-tag{scroll-snap-align:start;}
+}
+
 /* S24-20: Mobile Touch-Ziele (>= 44 px) fuer Steuerelemente mit grobem Zeiger */
 @media (pointer: coarse){
   .chip, .st-bereich-knopf, .mehr, .menue-punkt, .sprung,

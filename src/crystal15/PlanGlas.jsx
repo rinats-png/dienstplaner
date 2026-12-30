@@ -83,6 +83,21 @@ export const planGlasStil = () => `
    .c15-plan ab 970 px, .c15-kompakt (Startkarte) ab 420 px. Die Karte darunter nimmt oben links eine eckige Ecke an. */
 ${absatzBreit("c15plan", 970)}
 ${absatzBreit("c15kompakt", 420)}
+/* W12B (ID 79): Zwischen 970 px und 1119 px Containerbreite (z. B. Tablet 1180×820 mit >= 44 px Touch-Zielen und 16 px Eingaben)
+   ruhige volle Filterleiste ohne über zwei Zeilen gestreckte S-Kurven-Aussparung; Desktop (>= 1120 px) bleibt unverändert. */
+@container c15plan (min-width: 970px) and (max-width: 1119px){
+  .c15-plan:not(.c15-kompakt) .c15-stufe{width:auto; margin:0 0 10px;
+    border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line));
+    border-radius:var(--v4-r-gross); -webkit-mask:none; mask:none;}
+  .c15-plan:not(.c15-kompakt) .c15-stufe > .c15-stufe-inhalt{margin-right:0; padding:8px 12px;}
+  .c15-plan:not(.c15-kompakt) .c15-stufe > svg{display:none;}
+  .c15-plan:not(.c15-kompakt) .c15-stufe + .karte,
+  .c15-plan:not(.c15-kompakt) .c15-stufe + .karte-still,
+  .c15-plan:not(.c15-kompakt) .c15-stufe + .c15-wochen > .karte:first-of-type{border-top-left-radius:var(--c15-radius, var(--v4-r-kachel));}
+  @media (forced-colors:active){
+    .c15-plan:not(.c15-kompakt) .c15-stufe{background:Canvas; border-color:CanvasText;}
+  }
+}
 
 /* Plankarte als Glas (viel Text und Zahlen: ruhige, stark deckende Fläche ohne weiße Glanzschlieren über den Kalenderdaten). */
 @media screen and (forced-colors:none){
