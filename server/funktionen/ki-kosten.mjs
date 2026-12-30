@@ -308,7 +308,7 @@ function zeitraumParameterPruefen(searchParams, { mitKategorie = false } = {}) {
 }
 
 function kundenFilterPruefen(searchParams) {
-  const zr = zeitraumParameterPruefen(searchParams);
+  const zr = zeitraumParameterPruefen(searchParams, { mitKategorie: true });
   if (zr.fehler) return zr;
   const sucheRoh = searchParams.get("suche");
   let suche = "";
@@ -675,7 +675,7 @@ export async function kiKostenKundenHandler(req, deps = {}) {
       zeitraum: filter.zeitraum,
       von: filter.von,
       bis: filter.bis,
-      kategorie: null,
+      kategorie: filter.kategorie,
       jetzt: () => jetztMs,
       ...(qa ? { qaRaum: qa.raum, hauptStore: auth.sitzungStore } : {}),
     });
@@ -685,6 +685,7 @@ export async function kiKostenKundenHandler(req, deps = {}) {
       zeitraum: filter.zeitraum,
       von: filter.von,
       bis: filter.bis,
+      kategorie: filter.kategorie,
       suche: filter.suche,
       tarif: filter.tarif,
       warnstatus: filter.warnstatus,
@@ -805,6 +806,10 @@ export async function kiKostenSimulationHandler(req, deps = {}) {
     if (typeof eingabe.mandantId !== "string" || !MANDANT_ID_RE.test(eingabe.mandantId)) {
       return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_EINGABE" }, 400);
     }
+  }
+  if (!Object.hasOwn(eingabe, "zusatzKunden") || typeof eingabe.zusatzKunden !== "number"
+    || !Number.isInteger(eingabe.zusatzKunden) || eingabe.zusatzKunden < 0 || eingabe.zusatzKunden > 10_000) {
+    return jsonAntwort({ fehler: "zusatzKunden muss eine ganze Zahl zwischen 0 und 10000 sein.", code: "KI_KOSTEN_EINGABE" }, 400);
   }
   try {
     const kiStore = await kiStoreAus(deps);

@@ -335,7 +335,20 @@ function normalisiereKpis(uebersicht) {
     { id: "zusatzpaketeAnzahl", label: "Zusatzpakete (Add-ons)", wert: formatZahl(ersterZahlWert(k.zusatzpaketeAnzahl, k.addOnsAnzahl)) },
     { id: "erwarteterMonatsumsatzNettoEuro", label: "Erwarteter Monatsumsatz netto", wert: formatEuro(ersterZahlWert(k.erwarteterMonatsumsatzNettoEuro)), akzent: true },
     { id: "fakturierterUmsatzNettoEuro", label: "Fakturierter Umsatz", wert: formatEuro(ersterZahlWert(k.fakturierterUmsatzNettoEuro)) },
-    { id: "kalkulierteApiKostenEuro", label: "Kalkulierte API-Kosten", wert: formatEuro(ersterZahlWert(k.kalkulierteApiKostenEuro)) },
+    {
+      id: "kalkulierteApiKostenEuro",
+      label: "Kalkulierte API-Kosten",
+      wert: formatEuro(ersterZahlWert(k.kalkulierteApiKostenEuro)),
+      ...(k.kostenUnbekanntAnzahl > 0 || k.kostenUnvollstaendig
+        ? {
+          ton: "warn",
+          sub: k.kostenUnbekanntAnzahl > 0
+            ? `${formatZahl(k.kostenUnbekanntAnzahl)} Aufruf(e) mit unbekannten Kosten`
+              + (istZahl(k.kostenReserviertBeiUnbekanntEuro) ? ` (${formatEuro(k.kostenReserviertBeiUnbekanntEuro)} reserviert)` : "")
+            : "Unvollständig: unbekannte Kosten vorhanden",
+        }
+        : {}),
+    },
     {
       id: "bestaetigteGoogleKostenEuro",
       label: "Bestätigte Google-Kosten",
@@ -357,7 +370,8 @@ function normalisiereKpis(uebersicht) {
       id: "deckungsbeitragEuro",
       label: "Deckungsbeitrag",
       wert: formatEuro(ersterZahlWert(k.deckungsbeitragEuro)),
-      ton: istZahl(k.deckungsbeitragEuro) ? (k.deckungsbeitragEuro < 0 ? "danger" : "ok") : null,
+      ton: istZahl(k.deckungsbeitragEuro) ? (k.deckungsbeitragEuro < 0 ? "danger" : "ok") : (k.kostenUnvollstaendig ? "warn" : null),
+      ...(k.kostenUnvollstaendig && !istZahl(k.deckungsbeitragEuro) ? { sub: "Unvollständig: unbekannte Kosten vorhanden" } : {}),
     },
     { id: "apiKostenQuoteProzent", label: "API-Kostenquote", wert: formatProzent(ersterZahlWert(k.apiKostenQuoteProzent)) },
     {
@@ -937,6 +951,7 @@ export function BetreiberKiKostenAnsicht({
   guthabenForm = {
     prepaidEuro: "",
     gcpGuthabenEuro: "",
+    gcpGuthabenAnrechenbarEuro: "",
     anrechenbarkeitStatus: "ungeprueft",
     ablaufDatum: "",
     entwicklungsReserveEuro: "",
@@ -1974,6 +1989,21 @@ export function BetreiberKiKostenAnsicht({
                       ))}
                     </Sel>
                   </Field>
+                  {guthabenForm.anrechenbarkeitStatus === "eingeschraenkt" && (
+                    <Field
+                      label="Anrechenbares GCP-Guthaben (EUR)"
+                      hint="Pflichtfeld bei eingeschränkt anrechenbarem GCP-Guthaben."
+                    >
+                      <Inp
+                        id="kik-gcp-guthaben-anrechenbar"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={guthabenForm.gcpGuthabenAnrechenbarEuro ?? ""}
+                        onChange={(e) => onGuthabenFeldWechsel("gcpGuthabenAnrechenbarEuro", e.target.value)}
+                      />
+                    </Field>
+                  )}
                   <Field label="Ablaufdatum Guthaben">
                     <Inp
                       type="date"
@@ -2227,6 +2257,7 @@ export function BetreiberKiKosten({
   const [guthabenForm, setGuthabenForm] = useState({
     prepaidEuro: "",
     gcpGuthabenEuro: "",
+    gcpGuthabenAnrechenbarEuro: "",
     anrechenbarkeitStatus: "ungeprueft",
     ablaufDatum: "",
     entwicklungsReserveEuro: "",
@@ -2246,6 +2277,7 @@ export function BetreiberKiKosten({
       zeitraum,
       von: zeitraum === "individuell" ? von : "",
       bis: zeitraum === "individuell" ? bis : "",
+      kategorie,
       suche: kundenFilter.suche,
       tarif: kundenFilter.tarif,
       warnstatus: kundenFilter.warnstatus,
@@ -2426,18 +2458,33 @@ export function BetreiberKiKosten({
     setGuthabenFehler(null);
     setMeldung(null);
     const prepaid = optionalZahl(guthabenForm.prepaidEuro);
+    const gcpGuthaben = optionalZahl(guthabenForm.gcpGuthabenEuro);
+    const gcpAnrechenbar = optionalZahl(guthabenForm.gcpGuthabenAnrechenbarEuro);
     const quelleText = guthabenForm.quelle.trim();
     if (prepaid === null || !quelleText) {
       setGuthabenFehler("Bitte Prepaid-Guthaben (EUR) und Quelle / Nachweisreferenz angeben.");
       setGuthabenLaeuft(false);
       return;
     }
+    if (guthabenForm.anrechenbarkeitStatus === "eingeschraenkt") {
+      if (gcpGuthaben === null || gcpAnrechenbar === null) {
+        setGuthabenFehler("Bei eingeschränkt anrechenbarem Guthaben müssen GCP-Guthaben (EUR) und anrechenbares GCP-Guthaben (EUR) angegeben werden.");
+        setGuthabenLaeuft(false);
+        return;
+      }
+      if (gcpAnrechenbar < 0 || gcpAnrechenbar > gcpGuthaben) {
+        setGuthabenFehler("Anrechenbares GCP-Guthaben darf nicht negativ sein und das GCP-Guthaben nicht überschreiten.");
+        setGuthabenLaeuft(false);
+        return;
+      }
+    }
     try {
       await jsonAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
         method: "POST",
         body: JSON.stringify({
           prepaidEuro: prepaid,
-          gcpGuthabenEuro: optionalZahl(guthabenForm.gcpGuthabenEuro),
+          gcpGuthabenEuro: gcpGuthaben,
+          ...(guthabenForm.anrechenbarkeitStatus === "eingeschraenkt" ? { gcpGuthabenAnrechenbarEuro: gcpAnrechenbar } : {}),
           anrechenbarkeitStatus: guthabenForm.anrechenbarkeitStatus,
           ablaufDatum: guthabenForm.ablaufDatum || null,
           entwicklungsReserveEuro: optionalZahl(guthabenForm.entwicklungsReserveEuro),
