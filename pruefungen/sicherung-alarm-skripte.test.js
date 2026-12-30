@@ -134,6 +134,18 @@ describe("server-lauf.sh", () => {
     expect(env).not.toMatch(/PFEFFER/);
   });
 
+  it("OP-05/14: zwei kommagetrennte Empfänger werden nur über Umgebung übergeben, nie in Befehlszeile oder Protokoll", async () => {
+    const { docker } = await serverAufbau({ ALARM_SENDEN: "ja", ALARM_AN: "prim@beispiel.test, sek@beispiel.test", ALARM_SCHLUESSEL: "nein" });
+    const r = sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "b".repeat(64) });
+    expect(r.status, r.stderr).toBe(0);
+    const v = await argv();
+    expect(v.join("\n")).not.toContain("prim@beispiel.test");
+    expect(v.join("\n")).not.toContain("sek@beispiel.test");
+    expect(r.stdout + r.stderr).not.toContain("prim@beispiel.test");
+    expect(r.stdout + r.stderr).not.toContain("sek@beispiel.test");
+    expect(v[v.indexOf("ALARM_AN") - 1]).toBe("-e");
+  });
+
   it("Probe: --probe und --senden; ohne Empfänger Rückgabe 2 und kein Behälter", async () => {
     const { docker } = await serverAufbau({ ALARM_SENDEN: "nein", ALARM_AN: "betreiber@beispiel.test" });
     expect(sLauf(docker, ["probe"], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64) }).status).toBe(0);
@@ -229,6 +241,12 @@ describe("server-lauf.sh", () => {
     };
     await f({ ALARM_SENDEN: "vielleicht" });
     await f({ ALARM_SENDEN: "ja", ALARM_AN: "kein-at" });
+    await f({ ALARM_SENDEN: "ja", ALARM_AN: "betreiber@beispiel.test," });
+    await f({ ALARM_SENDEN: "ja", ALARM_AN: ",betreiber@beispiel.test" });
+    await f({ ALARM_SENDEN: "ja", ALARM_AN: "betreiber@beispiel.test,,info@beispiel.test" });
+    await f({ ALARM_SENDEN: "ja", ALARM_AN: "betreiber@beispiel.test, ,info@beispiel.test" });
+    await f({ ALARM_SENDEN: "ja", ALARM_AN: "betreiber@beispiel.test,kein-at" });
+    await f({ ALARM_SENDEN: "ja", ALARM_AN: "a@b.test,b@b.test,c@b.test,d@b.test,e@b.test,f@b.test" });
     await f({ ALARM_SENDEN: "ja" });
     await f({ ALARM_IMAGE: "ubuntu:latest" });
     await f({ ALARM_STATUS_VERZ: "../relativ" });
@@ -790,5 +808,17 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toMatch(/Trockenlauf/);
     expect(r.stderr).not.toContain("unbekannter Name");
+  });
+
+  it("OP-05/14: akzeptiert zwei kommagetrennte Empfänger und gibt keine Adressen oder Passwörter aus", async () => {
+    const docker = await aufbau({ ALARM_SENDEN: "ja", ALARM_AN: "prim@beispiel.test, sek@beispiel.test" });
+    const r = sLauf(docker, [], {});
+    expect(r.status, r.stderr + r.stdout).toBe(3);
+    expect(r.stdout).toMatch(/NICHT zugestellt/);
+    let alles = r.stdout + r.stderr + (await lesen("repo", "lagebericht.json"));
+    for (const n of await readdir(path.join(dir, "alarm", "sicherung-zustand"))) alles += await lesen("alarm", "sicherung-zustand", n);
+    expect(alles).not.toContain(PW);
+    expect(alles).not.toContain("prim@beispiel.test");
+    expect(alles).not.toContain("sek@beispiel.test");
   });
 });

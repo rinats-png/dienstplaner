@@ -59,13 +59,29 @@ konfig_lesen() {
   done <"$KONFIG"
 }
 
+pruefe_empfaenger() {
+  local roh="$1" mail='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$' teil n=0
+  [[ -n "$roh" && "$roh" != *$'\n'* && "$roh" != *$'\r'* ]] || return 1
+  [[ "$roh" != ,* && "$roh" != *, && "$roh" != *",,"* ]] || return 1
+  local IFS=','
+  local -a teile=()
+  read -r -a teile <<<"$roh"
+  for teil in "${teile[@]}"; do
+    teil="${teil#"${teil%%[![:space:]]*}"}"
+    teil="${teil%"${teil##*[![:space:]]}"}"
+    [[ -n "$teil" && ${#teil} -le 254 && "$teil" =~ $mail ]] || return 1
+    n=$((n + 1))
+  done
+  ((n >= 1 && n <= 5))
+}
+
 pruefe_werte() {
-  local mail='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$' pfad='^/[A-Za-z0-9._/-]+$'
+  local pfad='^/[A-Za-z0-9._/-]+$'
   [[ "$ALARM_SENDEN" == ja || "$ALARM_SENDEN" == nein ]] || { meldung_log "ALARM_SENDEN: ja oder nein"; return 1; }
   [[ "$ALARM_LAGEBERICHT_VEROEFFENTLICHEN" == ja || "$ALARM_LAGEBERICHT_VEROEFFENTLICHEN" == nein ]] || { meldung_log "ALARM_LAGEBERICHT_VEROEFFENTLICHEN: ja oder nein"; return 1; }
   [[ "$ALARM_SCHLUESSEL" == ja || "$ALARM_SCHLUESSEL" == nein ]] || { meldung_log "ALARM_SCHLUESSEL: ja oder nein"; return 1; }
   if [[ "$ALARM_SENDEN" == ja || "${1:-}" == probe ]]; then
-    [[ "$ALARM_AN" =~ $mail ]] || { meldung_log "ALARM_AN fehlt oder ist ungültig"; return 1; }
+    pruefe_empfaenger "$ALARM_AN" || { meldung_log "ALARM_AN fehlt oder ist ungültig"; return 1; }
   fi
   local v
   for v in ALARM_STATUS_VERZ ALARM_PROD_ENV ALARM_REPO ALARM_DATEN ALARM_ZUSTAND_APP ALARM_SCHLUESSEL_MODUL; do

@@ -49,6 +49,7 @@ Betriebsverweis (Hash, kein Klartext). **Nie** Geheimnisse, Adressen, Pfade, Bet
 - Mails je Tag höchstens 24; die letzten vier Plätze sind neuen oder verschärften kritischen Meldungen vorbehalten. In der Reservezone (ab dem 21. Mail) meldet der Arbeitsplatzlauf „Tagesgrenze fast erreicht“, bei erschöpftem Kontingent „Tagesgrenze erreicht“; was nicht hinausgeht, bleibt ungemeldet.
 - Verschärfung (zum Beispiel Schlüssel läuft in 7 statt 30 Tagen ab) meldet sofort.
 - Schlägt der Versand fehl, gilt nichts als gemeldet; der nächste Lauf versucht es erneut.
+- `ALARM_AN` akzeptiert 1 bis 5 kommagetrennte Adressen (Reihenfolge bleibt erhalten, Dubletten werden ignoriert). Jede Adresse wird einzeln über `sendeSmtp` zugestellt (keine Weitergabe fremder Adressen im `To:`-Header). Bei Teilausfall merkt sich `zustand.json` nur Hash-Werte der bereits erreichten Empfänger für denselben Meldungssatz, damit beim Wiederholungsversuch keine Dubletten entstehen; `mails.n` zählt jede tatsächlich angenommene Einzelmail.
 
 ## 4. Einrichtung (nur mit Freigabe)
 

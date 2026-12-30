@@ -1338,3 +1338,145 @@ describe("R4: „begrenzt“ im Lagebericht bildet die Reservezone ab und der Le
     expect(src).toMatch(/open\(tmp,\s*"wx",\s*modus\)/);
   });
 });
+
+describe("Dual-/Mehrfachempfänger (OP-05/14)", () => {
+  it("empfaengerListe: Reihenfolge, Dedup ohne Groß-/Kleinschreibung und fail-closed bei ungültigen Listen", () => {
+    expect(A.empfaengerListe("primaer@beispiel.test")).toEqual(["primaer@beispiel.test"]);
+    expect(A.empfaengerListe("primaer@beispiel.test, sekundaer@beispiel.test")).toEqual(["primaer@beispiel.test", "sekundaer@beispiel.test"]);
+    expect(A.empfaengerListe("primaer@beispiel.test, PRIMAER@BEISPIEL.TEST, sekundaer@beispiel.test")).toEqual(["primaer@beispiel.test", "sekundaer@beispiel.test"]);
+    expect(A.empfaengerListe(["a@beispiel.test", "b@beispiel.test", "A@beispiel.test"])).toEqual(["a@beispiel.test", "b@beispiel.test"]);
+    for (const schlecht of [
+      "",
+      "   ",
+      ",a@beispiel.test",
+      "a@beispiel.test,",
+      "a@beispiel.test,,b@beispiel.test",
+      "a@beispiel.test, ,b@beispiel.test",
+      "a@beispiel.test,kein-at",
+      "a@beispiel.test\nb@beispiel.test",
+      "a@beispiel.test\rb@beispiel.test",
+      "a@beispiel.test,b@beispiel.test,c@beispiel.test,d@beispiel.test,e@beispiel.test,f@beispiel.test",
+      `${"a".repeat(250)}@b.test`,
+      null,
+    ]) {
+      expect(A.empfaengerListe(schlecht), String(schlecht)).toBeNull();
+    }
+  });
+
+  it("mailKanal sendet getrennt je dedupliziertem Empfänger und zählt reale Einzelmails", async () => {
+    const ziele = [];
+    const k = A.mailKanal({
+      an: "prim@beispiel.test, sek@beispiel.test, PRIM@beispiel.test",
+      vorlagenModul: path.join(dir, "fehlt.mjs"),
+      sende: async (an, b, t) => { ziele.push({ an, b, t }); return { ok: true }; },
+    });
+    const r = await k.senden({ betreff: "Alarm", text: "Details", kritisch: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.gesendet).toBe(2);
+    expect(r.zugestelltHashes).toHaveLength(2);
+    expect(ziele.map((x) => x.an)).toEqual(["prim@beispiel.test", "sek@beispiel.test"]);
+    expect(await A.mailKanal({ an: "prim@beispiel.test," }).senden({ betreff: "b", text: "t" })).toEqual({ ok: false, klasse: "konfiguration" });
+  });
+
+  it("serverLauf: Teilausfall beim Zweitempfänger vermeidet Dublette beim Primärempfänger und legt keine Klartextadressen ab", async () => {
+    await statusSchreiben({ sicherung: sicherung({ zeit: vor(10 * MIN), ergebnis: "fehler", schritt: "restic-backup" }) });
+    const gesendet = [];
+    let sekOk = false;
+    const k = A.mailKanal({
+      an: "prim@beispiel.test,sek@beispiel.test",
+      vorlagenModul: path.join(dir, "fehlt.mjs"),
+      sende: async (an) => {
+        gesendet.push(an);
+        if (an === "sek@beispiel.test" && !sekOk) return { ok: false, klasse: "temporaer" };
+        return { ok: true };
+      },
+    });
+    // Lauf 1: prim ok, sek temporaer fehlgeschlagen
+    const r1 = await sLauf({ kanaele: [k], senden: true });
+    expect(r1.rc).toBe(3);
+    expect(gesendet).toEqual(["prim@beispiel.test", "sek@beispiel.test"]);
+    const z1 = await lesen("zustand.json");
+    expect(z1.mails.n).toBe(1);
+    expect(z1.kanaele.mail.fehlerFolge).toBe(1);
+    expect(z1.mailTeil?.hashes).toHaveLength(1);
+    expect(JSON.stringify(z1)).not.toContain("prim@beispiel.test");
+    expect(JSON.stringify(z1)).not.toContain("sek@beispiel.test");
+    const lb1 = await lesen("lagebericht.json");
+    expect(lb1).not.toHaveProperty("mailTeil");
+    expect(JSON.stringify(lb1)).not.toContain("prim@beispiel.test");
+    expect(JSON.stringify(lb1)).not.toContain("sek@beispiel.test");
+
+    // Lauf 2: derselbe Satz -> prim wird übersprungen, sek erhält einmalig
+    sekOk = true;
+    const r2 = await sLauf({ kanaele: [k], senden: true, jetzt: T + 15 * MIN });
+    expect(r2.rc).toBe(0);
+    expect(gesendet).toEqual(["prim@beispiel.test", "sek@beispiel.test", "sek@beispiel.test"]);
+    const z2 = await lesen("zustand.json");
+    expect(z2.mails.n).toBe(2);
+    expect(z2.kanaele.mail.fehlerFolge).toBe(0);
+    expect(z2.mailTeil).toBeNull();
+    expect(z2.befunde["sicherung:fehlgeschlagen"].gemeldetAm).toBeGreaterThan(0);
+
+    // Probe nutzt mailTeil nicht und sendet immer an beide
+    gesendet.length = 0;
+    const r3 = await sLauf({ kanaele: [k], senden: true, probe: true, jetzt: T + 30 * MIN });
+    expect(r3.rc).toBe(0);
+    expect(gesendet).toEqual(["prim@beispiel.test", "sek@beispiel.test"]);
+  });
+
+  it("serverLauf: geänderter Meldungssatz verwirft veraltetes mailTeil und benachrichtigt beide Empfänger", async () => {
+    await statusSchreiben({ sicherung: sicherung({ zeit: vor(10 * MIN), ergebnis: "fehler", schritt: "restic-backup" }) });
+    const gesendet = [];
+    let sekOk = false;
+    const k = A.mailKanal({
+      an: "prim@beispiel.test,sek@beispiel.test",
+      vorlagenModul: path.join(dir, "fehlt.mjs"),
+      sende: async (an) => {
+        gesendet.push(an);
+        if (an === "sek@beispiel.test" && !sekOk) return { ok: false, klasse: "temporaer" };
+        return { ok: true };
+      },
+    });
+    expect((await sLauf({ kanaele: [k], senden: true })).rc).toBe(3);
+    expect((await lesen("zustand.json")).mailTeil?.hashes).toHaveLength(1);
+    // Neue kritische Störung kommt hinzu -> anderer Batch-Schlüssel -> beide erhalten die neue Sammelmail
+    await statusSchreiben({
+      sicherung: sicherung({ zeit: vor(10 * MIN), ergebnis: "fehler", schritt: "restic-backup" }),
+      widerrufbuch: widerrufbuch({ zeit: vor(5 * MIN), ergebnis: "fehler", schritt: "wb", letzte_erfolgreiche: vor(10 * MIN) }),
+    });
+    sekOk = true;
+    gesendet.length = 0;
+    expect((await sLauf({ kanaele: [k], senden: true, jetzt: T + 15 * MIN })).rc).toBe(0);
+    expect(gesendet).toEqual(["prim@beispiel.test", "sek@beispiel.test"]);
+    expect((await lesen("zustand.json")).mailTeil).toBeNull();
+  });
+
+  it("zustandNormalisieren prüft mailTeil streng und CLI akzeptiert/blockiert Mehrfachempfänger", async () => {
+    const zOk = A.zustandNormalisieren({ version: 1, mailTeil: { schluessel: "a".repeat(16), hashes: ["r" + "1".repeat(12), "ungueltig"] } });
+    expect(zOk.verworfen).toBe(false);
+    expect(zOk.zustand.mailTeil).toEqual({ schluessel: "a".repeat(16), hashes: ["r" + "1".repeat(12)] });
+    const zBad = A.zustandNormalisieren({ version: 1, mailTeil: { schluessel: "falsch", hashes: ["r" + "1".repeat(12)] } });
+    expect(zBad.verworfen).toBe(false);
+    expect(zBad.zustand.mailTeil).toBeNull();
+
+    await statusSchreiben();
+    let empfangen = "";
+    const out = [];
+    const rcOk = await A.haupt(
+      ["server", "--status-verz", path.join(dir, "status"), "--zustand-verz", path.join(dir, "z-cli"), "--an", "prim@beispiel.test, sek@beispiel.test", "--senden", "--jetzt", iso(T)],
+      {
+        ausgabe: (z) => out.push(z),
+        kanalfabrik: { server: (an) => { empfangen = an; return [kanal("mail")]; } },
+      },
+    );
+    expect(rcOk).toBe(0);
+    expect(empfangen).toBe("prim@beispiel.test,sek@beispiel.test");
+    for (const schlecht of ["prim@beispiel.test,", "prim@beispiel.test,kein-at", "a@b.test,b@b.test,c@b.test,d@b.test,e@b.test,f@b.test"]) {
+      const rcBad = await A.haupt(
+        ["server", "--status-verz", path.join(dir, "status"), "--zustand-verz", path.join(dir, "z-cli"), "--an", schlecht, "--senden"],
+        { ausgabe: () => {} },
+      );
+      expect(rcBad, schlecht).toBe(2);
+    }
+  });
+});
