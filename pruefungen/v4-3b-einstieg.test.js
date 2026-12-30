@@ -55,6 +55,7 @@ import { ohneP29W10Dialogfokus } from "./p29-w10-dialogfokus-nachtrag.mjs";   //
 import { ohneProd18 } from "./prod18-einstieg-nachtrag.mjs";   // PROD-18: Demo-Selector, Fokus, klare Fehlermeldungen, Startbild-Timeout
 import { ohneC16W01 } from "./c16-w01-einstieg-nachtrag.mjs";   // Crystal 1.6 W-C01: Anmeldung über dem Falz, eingeklapptes Demo-<details>
 import { ohneW2910D06 } from "./w29-10-d06-nachtrag.mjs";   // W29-10 / D-06: sitzung.person in Anmeldung strikt wählen
+import { ohneW12DesktopUx } from "./w12-desktop-ux-nachtrag.mjs";   // W12-FIX-DESKTOP-UX / F-04: Betriebsauswahl min(420px, 100%)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -1383,7 +1384,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneD02Ladefehler(datei, ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, lies(datei))))))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneD02Ladefehler(datei, ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, ohneW12DesktopUx(datei, lies(datei)))))))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -1465,7 +1466,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const [datei, stellen] of Object.entries(EINSTIEG_ZUORDNUNG)) {
       expect(dateien, datei).toContain(datei);
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(ohneWCrystalB(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, lies(datei)))))))), datei)).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, ohneW12DesktopUx(datei, lies(datei))))))))), datei)).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
     /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
@@ -1480,7 +1481,7 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
     /* W107: konto.jsx steht nicht in der Fixture (keine Basis). */
     expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(ohneNeuW107(SCHNITT, [...HAUPTANSICHT_DATEIEN.Einstieg]).sort());
-    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, lies(d))))))))).toEqual([]);
+    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, ohneW12DesktopUx(d, lies(d)))))))))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf übersprungen", (ctx) => {
@@ -1507,7 +1508,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneWOp53Wp40A11y(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, lies(d))))))))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19-, W20B-, W-OP-53-, SURGE-W45-, SURGE-W85-, PROD-18- und C16-W01-Nachtrag genau einmal zurück
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneWOp53Wp40A11y(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, ohneW12DesktopUx(d, lies(d)))))))))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19-, W20B-, W-OP-53-, SURGE-W45-, SURGE-W85-, PROD-18- und C16-W01-Nachtrag genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -1516,11 +1517,11 @@ describe("V4-3b Einstieg: Messung", () => {
   it("Mutation der Tabelle (alt, kante, Stufe, Farbe) fällt ohne Git auf; Kreise und Ausnahmen bleiben", () => {
     const fx = ladeBasisFixture(WURZEL);
     const mit = (datei, i, x) => ({ ...EINSTIEG_ZUORDNUNG, [datei]: EINSTIEG_ZUORDNUNG[datei].map((s, j) => (j === i ? { ...s, ...x } : s)) });
-    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, lies(d)))))))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, ohneW12DesktopUx(d, lies(d))))))))))
       .toEqual([`${MAIN}: Preise: Standortzuschlag: Basis 14, Tabelle alt 12`]);
-    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, lies(d)))))))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, ohneW12DesktopUx(d, lies(d))))))))))
       .toEqual([`${ANMELDUNG}: Betreiberkonsole: Kürzel 46×46: kante 48 nicht im Stilobjekt der Basis`]);
-    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, lies(d))))))))[0])
+    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, ohneC16W01(d, ohneW2910D06(d, ohneW12DesktopUx(d, lies(d)))))))))[0])
       .toBe(`${ZF}: Anzahl: Basis 4, Tabelle 3`);
     /* Eine falsche Stufe in der Tabelle ergibt nicht die Basis. */
     const falsch = mit(VERLUST, 0, { stufe: "klein" });

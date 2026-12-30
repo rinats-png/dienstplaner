@@ -20,6 +20,7 @@ import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { ppugvZeilen, ppugvBrancheAktiv } from "../lib/planhilfen.js";
+import { besetzungEinheit } from "../../server/lib/engine/bereich.mjs";
 import { StartGruss, StartAktionen, StartBento, StartBereich, StartPlanZugang, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
 import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
 import { CrystalKarte } from "../crystal15/CrystalFormen.jsx";
@@ -170,13 +171,22 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
 
   const rest = aufgaben.filter((a) => !oben.some((o) => o.id === a.art || o.id === a.ziel));
   const ohneBereich = !!(auswahl && auswahl.ohneBereich);
+  const sichtbareLuecken = useMemo(() => {
+    if (ohneBereich || !darf(sitz, "plan.view.unit")) return 0;
+    const bes = bereich ? besetzungEinheit(m, bereich, d0) : besetzung(m, d0);
+    return Object.values(bes).reduce((a, b) => a + (b && !b.bedarfOffen && b.soll > 0 && b.diff < 0 ? Math.abs(b.diff) : 0), 0);
+  }, [m, d0, sitz, bereich, ohneBereich]);
 
   return (
     <div className="st-seite">
       {/* W-C02 Reihenfolge: Begrüßung + Datum -> Bereichsauswahl + direkter Dienstplanzugang -> Besetzung/Aufgaben/Woche ->
           organisatorische Hinweise -> sekundäre Schnellaktionen. Alle Zahlen stammen aus bestehenden Fachfunktionen. */}
       <StartGruss anrede={anrede} text={`${fLang(d0)} · ${oben.length === 0
-        ? "Nichts braucht heute deine Aufmerksamkeit. Der Plan trägt."
+        ? sichtbareLuecken > 0
+          ? sichtbareLuecken === 1
+            ? "Heute ist 1 Platz unbesetzt."
+            : `Heute sind ${sichtbareLuecken} Plätze unbesetzt.`
+          : "Nichts braucht heute deine Aufmerksamkeit. Der Plan trägt."
         : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`} />
       <div className="st-leitbar">
         <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />

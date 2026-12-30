@@ -406,18 +406,22 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
 const TON_PILL = { danger: ["rot", "dringend"], warn: ["gelb", "offen"], accent: ["", "Schritt"] };
 
 /** „Heute zu erledigen“: die priorisierten Aufgaben aus Prioritaeten (höchstens drei) + Anträge-Zusammenfassung, falls verdrängt. */
-export function HeuteErledigen({ oben, antraegeStand = null }) {
+export function HeuteErledigen({ oben, antraegeStand = null, offeneLuecken = 0 }) {
   const dringend = oben.filter((x) => x.ton === "danger").length;
   const zeigeAntraegeZeile = antraegeStand && !antraegeStand.inOben && antraegeStand.anzahl > 0;
   const zeigeKeineAntraege = antraegeStand && !antraegeStand.inOben && antraegeStand.anzahl === 0 && oben.length > 0;
   return (
     <section className="st-k st-erledigen" aria-label="Heute zu erledigen">
       <Kopf icon="haken" ton="rot" titel="Heute zu erledigen"
-        sub={oben.length === 0 ? "nichts offen" : dringend ? `${dringend} dringend` : "nach Dringlichkeit"} />
+        sub={oben.length === 0 ? (offeneLuecken > 0 ? "nur zur Kenntnis" : "nichts offen") : dringend ? `${dringend} dringend` : "nach Dringlichkeit"} />
       {oben.length === 0 ? (
         <div className="c15f-einlass c15f-leer-mulde">
-          <div className="st-mittel">Alles im Lauf</div>
-          <p className="st-leise" style={{ margin: "8px 0 0" }}>Keine offenen Entscheidungen, keine Lücken, keine abgelaufenen Nachweise.</p>
+          <div className="st-mittel">{offeneLuecken > 0 ? "Nichts direkt zu bearbeiten" : "Alles im Lauf"}</div>
+          <p className="st-leise" style={{ margin: "8px 0 0" }}>{offeneLuecken > 0
+            ? (offeneLuecken === 1
+              ? "Heute ist 1 Platz unbesetzt. Details stehen in „Heute im Dienst“."
+              : `Heute sind ${offeneLuecken} Plätze unbesetzt. Details stehen in „Heute im Dienst“.`)
+            : "Keine offenen Entscheidungen, keine Lücken, keine abgelaufenen Nachweise."}</p>
         </div>
       ) : (<>
         <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
@@ -894,7 +898,7 @@ export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null, o
   return (
     <div className={`st-bento${lageRecht ? "" : " ohne-held"}${intelligence ? " mit-intelligence" : ""}`}>
       {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} einheit={einheit} />}
-      <HeuteErledigen oben={oben} antraegeStand={antraegeStand} />
+      <HeuteErledigen oben={oben} antraegeStand={antraegeStand} offeneLuecken={lage && lage.offen ? lage.offen : 0} />
       {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={einheit} belastbar={belastbar} />}
       {intelligence && <IntelligenceKachel sitz={sitz} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} bereich={einheit} />}
       {lageRecht && <PruefungKachel sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} />}

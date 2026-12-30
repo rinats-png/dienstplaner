@@ -143,7 +143,10 @@ export function modulArbeitBeschriftung(sitz) {
 export function ansichtErlaubt(sitz, recht) {
   /* WP-27: „BR:recht" nur für den Betriebsrat mit dem Recht; „OHNE_BR:recht"
      nicht für ihn — dort fehlen ihm die Daten, die Ansicht wäre falsch oder leer. */
-  if (recht && recht.startsWith("BR:")) return sitz.person.rolle === "betriebsrat" && darf(sitz, recht.slice(3));
+  if (recht && recht.startsWith("BR:")) {
+    const zugang = typeof sitz.zugangRolle === "string" && sitz.zugangRolle ? sitz.zugangRolle : null;
+    return sitz.person.rolle === "betriebsrat" && (!zugang || zugang === "betriebsrat") && darf(sitz, recht.slice(3));
+  }
   if (recht && recht.startsWith("OHNE_BR:")) return sitz.person.rolle !== "betriebsrat" && darf(sitz, recht.slice(8));
   /* P1 (2026-11-29): zusätzlich nicht für einen Zugang der Altrolle „kunde" — auch nicht mit gewählter Leitungsperson. */
   if (recht && recht.startsWith("OHNE_BR_KUNDE:"))

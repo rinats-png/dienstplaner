@@ -128,7 +128,7 @@ export function Anmeldung({ db, onLogin, zugang = null }) {
           <Card style={{ padding: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
               <div style={{ fontSize: 15.5, fontWeight: 600 }}>Sicht einer Rolle im Betrieb</div>
-              <Sel aria-label="Betrieb auswählen" value={m.id} onChange={(e) => setMid(e.target.value)} style={{ width: "min(280px, 100%)", maxWidth: "100%" }}>
+              <Sel aria-label="Betrieb auswählen" value={m.id} onChange={(e) => setMid(e.target.value)} style={{ width: "min(420px, 100%)", maxWidth: "100%" }}>
                 {betriebe.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </Sel>
             </div>
