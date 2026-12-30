@@ -1738,8 +1738,9 @@ export function BetreiberKiKostenAnsicht({
                     type="number"
                     min={0}
                     max={10000}
+                    step={1}
                     value={simZusatzKunden}
-                    onChange={(e) => onSimZusatzWechsel(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={(e) => onSimZusatzWechsel(Math.max(0, Math.min(10000, Math.trunc(Number(e.target.value) || 0))))}
                   />
                 </Field>
                 <Field label={`Mix: ${tarifBezeichnung("intelligence")} Basis (%)`}>

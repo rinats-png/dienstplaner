@@ -559,8 +559,10 @@ function ausschreibungenZusammen(alt, neu, ich) {
     /* Auf eine nicht mehr offene oder vergangene Ausschreibung kommt keine Bewerbung hinzu und keine ändert sich
        (Review #361, W13-B); zurückziehen bleibt möglich wie in der Oberfläche. Still übergangen. */
     if (gleich(altMeine, meineRoh)) return a;
-    const vergangen = typeof a.datum === "string" && DATUM.test(a.datum) && a.datum < heute;
-    if ((!ausschreibungOffen(a) || vergangen) && meineB.length) return a;
+    const datumGesetzt = a.datum !== undefined && a.datum !== null && a.datum !== "";
+    const datumGueltig = typeof a.datum === "string" && DATUM.test(a.datum);
+    const datumGesperrt = datumGesetzt && (!datumGueltig || a.datum < heute);
+    if ((!ausschreibungOffen(a) || datumGesperrt) && meineB.length) return a;
     return { ...a, bewerbungen: [...fremdeB, ...meineB] };
   });
 }
@@ -1087,7 +1089,36 @@ export function personenRueckfuellen(altM, neuM, sitzung) {
    und mitgeschickte verborgene bleiben, wie sie kamen — darüber urteilt
    einheitZusammen. Listen ohne Kennung am Eintrag werden als Ganzes
    verglichen. */
-const gleichJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** Schlüsselreihenfolge-unabhängige JSON-Serialisierung mit identischer Semantik zu `JSON.stringify`
+ *  (lässt `undefined`/Funktionen/Symbole in Objekten weg, bildet sie in Arrays auf `null` ab, behandelt
+ *  `NaN`/`Infinity`/`-0` und `.toJSON()` wie `JSON.stringify`). */
+function kanonischJson(wert, gesehen = new Set()) {
+  let v = wert;
+  if (v && typeof v === "object" && typeof v.toJSON === "function") v = v.toJSON();
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (v instanceof Number || v instanceof String || v instanceof Boolean) return JSON.stringify(v);
+  if (gesehen.has(v)) throw new TypeError("Zyklische Struktur in gleichJson.");
+  gesehen.add(v);
+  try {
+    if (Array.isArray(v)) {
+      const teile = new Array(v.length);
+      for (let i = 0; i < v.length; i++) {
+        const s = kanonischJson(v[i], gesehen);
+        teile[i] = s === undefined ? "null" : s;
+      }
+      return `[${teile.join(",")}]`;
+    }
+    const teile = [];
+    for (const k of Object.keys(v).sort()) {
+      const s = kanonischJson(v[k], gesehen);
+      if (s !== undefined) teile.push(`${JSON.stringify(k)}:${s}`);
+    }
+    return `{${teile.join(",")}}`;
+  } finally {
+    gesehen.delete(v);
+  }
+}
+const gleichJson = (a, b) => kanonischJson(a) === kanonischJson(b);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /** W14-C: Löschschutz für Standorte — kein letzter Standort, kein Standort mit Einheiten (ohne standortId zählt der erste Standort). */
 function standortLoeschSchutz(neuM, altM) {

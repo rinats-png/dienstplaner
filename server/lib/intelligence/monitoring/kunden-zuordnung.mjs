@@ -680,6 +680,8 @@ function rollupEintragLesen(eintrag, zielMonat, containerMonat) {
 
   const kostenIstMikro = leseGanz(["kostenIstMikro", "kostenMikroEuro", "kMonat", "istMikroEuro", "gesamtKostenMikroEuro"]) ?? 0;
   const kostenReserviertMikro = leseGanz(["kostenReserviertMikro", "reserviertMikroEuro"]) ?? 0;
+  const kostenUnbekanntAnzahl = leseGanz(["kostenUnbekanntAnzahl", "unbekannteKostenAnzahl"], true) ?? 0;
+  const kostenReserviertBeiUnbekanntMikro = leseGanz(["kostenReserviertBeiUnbekanntMikro"], true) ?? 0;
   const creditsVerbraucht = leseGanz(["creditsVerbraucht", "creditsMonat", "crMonat", "credits"]) ?? 0;
   const aufrufe = leseGanz(["aufrufe", "einzelaufrufe", "anzahlAufrufe"], true);
   const gleichzeitigeNutzer = leseGanz(["gleichzeitigeNutzer", "aktiveNutzer", "maxGleichzeitigeNutzer"], true);
@@ -704,6 +706,8 @@ function rollupEintragLesen(eintrag, zielMonat, containerMonat) {
     andererMonat: null,
     kostenIstMikro,
     kostenReserviertMikro,
+    kostenUnbekanntAnzahl,
+    kostenReserviertBeiUnbekanntMikro,
     creditsVerbraucht,
     aufrufe: aufrufe ?? 0,
     hatExpliziteAufrufe: aufrufe !== null,
@@ -942,6 +946,8 @@ function aggregiereZeilen(zeilen, extras = {}) {
   let betriebeMitBudget = 0;
   let kostenIstMikro = 0;
   let kostenReserviertMikro = 0;
+  let kostenUnbekanntAnzahl = 0;
+  let kostenReserviertBeiUnbekanntMikro = 0;
   let prognoseSumme = 0;
   let betriebeMitPrognose = 0;
   let gleichzeitigeNutzerGesamt = 0;
@@ -970,6 +976,8 @@ function aggregiereZeilen(zeilen, extras = {}) {
     }
     kostenIstMikro += z.kostenIstMikro;
     kostenReserviertMikro += z.kostenReserviertMikro;
+    kostenUnbekanntAnzahl += z.kostenUnbekanntAnzahl ?? 0;
+    kostenReserviertBeiUnbekanntMikro += z.kostenReserviertBeiUnbekanntMikro ?? 0;
     if (typeof z.prognoseMonatsendeMikro === "number") {
       prognoseSumme += z.prognoseMonatsendeMikro;
       betriebeMitPrognose += 1;
@@ -1010,6 +1018,9 @@ function aggregiereZeilen(zeilen, extras = {}) {
     apiBudgetMikro: betriebeMitBudget > 0 ? apiBudgetMikro : null,
     kostenIstMikro,
     kostenReserviertMikro,
+    kostenUnbekanntAnzahl,
+    kostenReserviertBeiUnbekanntMikro,
+    kostenUnvollstaendig: kostenUnbekanntAnzahl > 0,
     budgetBelegtMikro,
     budgetRestMikro: betriebeMitBudget > 0 ? Math.max(0, apiBudgetMikro - budgetBelegtMikro) : null,
     budgetAuslastungProzent: betriebeMitBudget > 0 ? prozentZwei(budgetBelegtMikro, apiBudgetMikro) : null,
@@ -1146,6 +1157,9 @@ export function zuordnungErstellen(eingabe = {}) {
     let creditsVerbraucht = 0;
     let kostenIstMikro = 0;
     const kostenReserviertMikro = rollup ? rollup.kostenReserviertMikro : 0;
+    const kostenUnbekanntAnzahl = rollup ? rollup.kostenUnbekanntAnzahl : 0;
+    const kostenReserviertBeiUnbekanntMikro = rollup ? rollup.kostenReserviertBeiUnbekanntMikro : 0;
+    const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0;
     let quelleVerbrauch = "keine";
     let abweichungZaehlerZuRollup = null;
 
@@ -1375,6 +1389,9 @@ export function zuordnungErstellen(eingabe = {}) {
       apiBudgetMikro,
       kostenIstMikro,
       kostenReserviertMikro,
+      kostenUnbekanntAnzahl,
+      kostenReserviertBeiUnbekanntMikro,
+      kostenUnvollstaendig,
       budgetBelegtMikro,
       budgetRestMikro,
       budgetAuslastungProzent,

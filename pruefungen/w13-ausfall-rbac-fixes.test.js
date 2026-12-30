@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { zusammenfuehren, einheitZusammen } from "../server/lib/rechte.mjs";
 import { tauschZustimmungFehler, partnerFeldFuerEigenen } from "../server/lib/tausch-gegenseite.mjs";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
+import { einheitAm } from "../server/lib/fachpruefung.mjs";
 import { ketteAnlegen } from "../server/lib/ausfallkette.mjs";
 import { ketteSchluessel, ketteSteuernAktion } from "../server/lib/ausfallkette-takt.mjs";
 import { OffeneSchichten } from "../src/ansichten/offeneschichten.jsx";
@@ -470,5 +471,70 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect(noUnitIds).not.toContain("svNoUnit");
     expect(noUnitIds).toContain("pl");
     expect(noUnitIds).toContain("lt");
+  });
+
+  it("P3 (#1090): einheitAm wählt chronologisch letzten gültigen Eintrag unabhängig von der Array-Reihenfolge (ohne p.bereich-Fallback)", () => {
+    expect(einheitAm({
+      zugehoerigkeit: [
+        { ab: "2025-06-01", einheitId: "E2" },
+        { ab: "2025-01-01", einheitId: "E1" },
+      ],
+    }, "2025-07-01")).toBe("E2");
+    expect(einheitAm({
+      zugehoerigkeit: [
+        { ab: "2025-01-01", einheitId: "E1" },
+        { ab: "", einheitId: "E0" },
+      ],
+    }, "2025-07-01")).toBe("E1");
+    expect(einheitAm({
+      zugehoerigkeit: [
+        { ab: "2025-01-01", einheitId: "E1" },
+        { ab: "2025-01-01", einheitId: "E2" },
+      ],
+    }, "2025-07-01")).toBe("E2");
+    expect(einheitAm({
+      zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "E2" }],
+    }, "2025-07-01")).toBeNull();
+    expect(einheitAm({
+      zugehoerigkeit: [{ ab: "2025-01-01", einheitId: "E1" }],
+    }, undefined)).toBeNull();
+    expect(einheitAm({ bereich: "E1" }, "2025-07-01")).toBeNull();
+  });
+
+  it("P3 (#1090): ausschreibungenZusammen schließt ungültiges gesetztes a.datum fail-closed (Rückzug erlaubt, leer/undefined weiter offen)", () => {
+    const m = basisMandant();
+    m.ausschreibungen = [
+      { id: "as-bad", datum: "kaputt", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
+      { id: "as-bad-ws", datum: "   ", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
+      { id: "as-bad-num", datum: 20270101, dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T07:00:00.000Z`, text: "alt" }], vergebenAn: null },
+      { id: "as-empty", datum: "", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
+      { id: "as-undef", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
+    ];
+    const alt = { version: BESTAND_VERSION, mandanten: [m] };
+    const neu = structuredClone(alt);
+    neu.mandanten[0].ausschreibungen = [
+      { ...m.ausschreibungen[0], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "neu" }] },
+      { ...m.ausschreibungen[1], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "neu" }] },
+      { ...m.ausschreibungen[2], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "geaendert" }] },
+      { ...m.ausschreibungen[3], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "leer-ok" }] },
+      { ...m.ausschreibungen[4], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "undef-ok" }] },
+    ];
+    const erg = zusammenfuehren(alt, neu, { rolle: "mitarbeiter", person: "ma1", betrieb: 0 });
+    expect(erg.verweigert).toBeUndefined();
+    const liste = erg.mandanten[0].ausschreibungen;
+    expect(liste.find((a) => a.id === "as-bad").bewerbungen).toEqual([]);
+    expect(liste.find((a) => a.id === "as-bad-ws").bewerbungen).toEqual([]);
+    expect(liste.find((a) => a.id === "as-bad-num").bewerbungen[0].text).toBe("alt");
+    expect(liste.find((a) => a.id === "as-empty").bewerbungen).toHaveLength(1);
+    expect(liste.find((a) => a.id === "as-undef").bewerbungen).toHaveLength(1);
+
+    // Rückzug auf Ausschreibung mit ungültigem Datum bleibt zulässig
+    const rueckzug = structuredClone(alt);
+    rueckzug.mandanten[0].ausschreibungen = rueckzug.mandanten[0].ausschreibungen.map((a) => (
+      a.id === "as-bad-num" ? { ...a, bewerbungen: [] } : a
+    ));
+    const ergRueck = zusammenfuehren(alt, rueckzug, { rolle: "mitarbeiter", person: "ma1", betrieb: 0 });
+    expect(ergRueck.verweigert).toBeUndefined();
+    expect(ergRueck.mandanten[0].ausschreibungen.find((a) => a.id === "as-bad-num").bewerbungen).toEqual([]);
   });
 });

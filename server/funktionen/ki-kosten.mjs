@@ -579,6 +579,7 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
       zeitraum: param.zeitraum,
       von: param.von,
       bis: param.bis,
+      kategorie: param.kategorie,
       suche: "",
       tarif: "",
       warnstatus: "",

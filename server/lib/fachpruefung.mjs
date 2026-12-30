@@ -170,7 +170,15 @@ export function sperreWirkt(m, q, land) {
 /** Welcher Einheit gehört die Person an diesem Tag an? */
 export function einheitAm(p, d) {
   let t = null;
-  if (Array.isArray(p.zugehoerigkeit)) for (const z of p.zugehoerigkeit) if (z && typeof z === "object" && (!z.ab || z.ab <= d)) t = z;   // ab leer: von Anfang an (Eintritt unbekannt)
+  let bestAb = "";
+  if (Array.isArray(p.zugehoerigkeit)) {
+    for (const z of p.zugehoerigkeit) {
+      if (!z || typeof z !== "object") continue;
+      const ab = z.ab ? String(z.ab) : "";
+      if (ab && !(ab <= d)) continue;   // ab leer: von Anfang an (Eintritt unbekannt)
+      if (!t || ab >= bestAb) { t = z; bestAb = ab; }
+    }
+  }
   return t ? t.einheitId : null;
 }
 /** Bundesland einer Einheit — Betriebe mit mehreren Standorten rechnen sonst falsch. */
