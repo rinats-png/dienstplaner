@@ -721,9 +721,31 @@ async function zustandFuerQaFiltern(store, zustand, qaRaum, qaMandanten, einzelR
 function exportFehlerCode(err) {
   const msg = String((err && err.message) || "");
   if (msg === "DATEV_AGGREGAT_NICHT_ERLAUBT") return "DATEV_AGGREGAT_NICHT_ERLAUBT";
+  if (msg === "DATEV_NUR_EUR_UNTERSTUETZT") return "DATEV_NUR_EUR_UNTERSTUETZT";
+  if (msg === "DATEV_WAEHRUNG_SPALTE_FEHLT") return "DATEV_WAEHRUNG_SPALTE_FEHLT";
   if (msg === "GEMISCHTE_WAEHRUNGEN") return "GEMISCHTE_WAEHRUNGEN";
   if (msg === "WAEHRUNG_UNGUELTIG") return "WAEHRUNG_UNGUELTIG";
   return "EXPORT_FEHLGESCHLAGEN";
+}
+
+export function exportFehlerText(err, standard = "Export fehlgeschlagen.") {
+  const code = exportFehlerCode(err);
+  if (code === "DATEV_AGGREGAT_NICHT_ERLAUBT") {
+    return "DATEV EXTF ist für Monats- und Jahresauswertungen nicht zulässig. Bitte CSV, XLSX oder ZIP wählen.";
+  }
+  if (code === "DATEV_NUR_EUR_UNTERSTUETZT") {
+    return "DATEV EXTF unterstützt ausschließlich Buchungen in EUR.";
+  }
+  if (code === "DATEV_WAEHRUNG_SPALTE_FEHLT") {
+    return "DATEV EXTF kann nicht erstellt werden, weil die Währungsspalte fehlt.";
+  }
+  if (code === "GEMISCHTE_WAEHRUNGEN") {
+    return "Gemischte Währungen erkannt. Bitte nach einer einzelnen Währung filtern (z. B. EUR).";
+  }
+  if (code === "WAEHRUNG_UNGUELTIG") {
+    return "Ungültiger Währungscode (3-stelliger ISO-Code erwartet, z. B. EUR).";
+  }
+  return err && err.message ? err.message : standard;
 }
 
 export function fehlerStatusFuerCode(code, standard = 422) {
@@ -2130,11 +2152,12 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       });
       return { ok: true, daten: kpis };
     } catch (e) {
+      const code = exportFehlerCode(e);
       return {
         ok: false,
         status: 422,
-        code: "KPI_BERECHNUNG_FEHLGESCHLAGEN",
-        fehler: e && e.message ? e.message : "KPI-Berechnung fehlgeschlagen.",
+        code: code === "EXPORT_FEHLGESCHLAGEN" ? "KPI_BERECHNUNG_FEHLGESCHLAGEN" : code,
+        fehler: exportFehlerText(e, "KPI-Berechnung fehlgeschlagen."),
       };
     }
   },
@@ -4450,7 +4473,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         ok: false,
         status: 422,
         code: exportFehlerCode(e),
-        fehler: e && e.message ? e.message : "Export fehlgeschlagen.",
+        fehler: exportFehlerText(e, "Export fehlgeschlagen."),
       };
     }
   },
