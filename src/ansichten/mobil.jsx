@@ -722,12 +722,11 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                   <Btn size="sm" kind="quiet" className="th-zurueck" aria-label={`Zurücknehmen: ${a.typ === "tausch" ? "Tauschgesuch" : abwArt(a.art).label} ${fKurz(a.von)}`}
                     onClick={() => akt.zieheAntragZurueck(a.id)}>Zurücknehmen</Btn>)}</span>} />))}
           {(antraege.length > zeilen.length || (alleAntraege && antraege.length > Math.max(8, offene.length))) && (
-            <div style={{ padding: "10px 4px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12.5, color: C.dim }}>
-              <span>{alleAntraege ? `Alle ${antraege.length} Anträge angezeigt.` : `${zeilen.length} von ${antraege.length} Anträgen angezeigt.`}</span>
-              <Btn size="sm" kind="quiet" onClick={() => setAlleAntraege((x) => !x)}>
+            <MZeile
+              unten={alleAntraege ? `Alle ${antraege.length} Anträge angezeigt.` : `${zeilen.length} von ${antraege.length} Anträgen angezeigt.`}
+              rechts={<Btn size="sm" kind="quiet" onClick={() => setAlleAntraege((x) => !x)}>
                 {alleAntraege ? "Weniger anzeigen" : `Alle ${antraege.length} anzeigen`}
-              </Btn>
-            </div>)}
+              </Btn>} />)}
         </MKarte>
       </>)}
     </div>);
