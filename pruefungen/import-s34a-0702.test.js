@@ -14,12 +14,11 @@
 
    Aufruf: TZ=UTC npx vitest run pruefungen/import-s34a-0702.test.js --maxWorkers=1
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { betriebstag } from "../server/lib/betriebszeit.mjs";
 import { TITEL_MAX, TEXT_MAX } from "../server/lib/mitteilungen.mjs";
 import { nurGeplant } from "../server/lib/import/uebernahme.mjs";
 
@@ -92,6 +91,8 @@ async function anfrage(token, weg, { body, contentType = "application/json" } = 
 }
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-30T10:00:00.000Z"));
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-imp-s34a-"));
   process.env.CENTRIC_IMPORT_AKTIV = "true";
   process.env.CENTRIC_DATEN = wurzel;
@@ -107,6 +108,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.useRealTimers();
   delete process.env.CENTRIC_IMPORT_AKTIV;
   if (wurzel) await rm(wurzel, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
@@ -165,7 +167,7 @@ describe("07.02 Personalimport § 34a GewO (anker + zyklus)", () => {
 });
 
 describe("07.02 nurGeplant Fail-Closed für nachrichten", () => {
-  const heute = betriebstag();
+  const heute = "2026-12-30";
   const baseAlt = () => ({
     id: "m1",
     personen: [
