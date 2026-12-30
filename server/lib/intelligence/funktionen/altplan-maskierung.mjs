@@ -304,13 +304,32 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
     if (!leckPruefen(paket, o.sperrliste).ok) return nein("KI_LECK");
     const json = JSON.stringify(paket);
     if (new TextEncoder().encode(json).length > F7A_MASKIERUNG_GRENZEN.paketBytes) return nein("KI_GROESSE");
-    const zeichen = [...json];
+    /* Objektgrenzen-sauberes Splitting zwischen `spalten`-Einträgen, damit fremdtextBereinigen().trim()
+       keine Leerzeichen (z. B. "Tag 12") abschneidet. Hinweis: Der optionale Gemini-Zusammenfassungsweg
+       (altplan.mjs / faktenpaket.mjs) prüft weiterhin ein einzelnes Paket <= 4000 Zeichen; Tabellen mit
+       >= 48 Spalten bleiben dadurch ohne Öffnung von KI-/Schalter-Gates auf dem deterministischen Weg. */
     const blockTeile = [];
-    for (let i = 0; i < zeichen.length; i += FREMDTEXT_GRENZEN.zeichen) {
-      blockTeile.push(zeichen.slice(i, i + FREMDTEXT_GRENZEN.zeichen).join(""));
+    if ([...json].length <= FREMDTEXT_GRENZEN.zeichen) {
+      blockTeile.push(json);
+    } else {
+      const marker = '"spalten":[';
+      const kopfEnde = json.indexOf(marker) + marker.length;
+      let aktuell = json.slice(0, kopfEnde);
+      for (let i = 0; i < spalten.length; i += 1) {
+        const stueck = (i === 0 ? "" : ",") + JSON.stringify(spalten[i]) + (i === spalten.length - 1 ? "]}" : "");
+        if ([...stueck].length > FREMDTEXT_GRENZEN.zeichen) return nein("KI_GROESSE");
+        if ([...aktuell].length + [...stueck].length > FREMDTEXT_GRENZEN.zeichen) {
+          blockTeile.push(aktuell);
+          aktuell = stueck;
+        } else {
+          aktuell += stueck;
+        }
+      }
+      if (aktuell) blockTeile.push(aktuell);
     }
     if (blockTeile.length > FREMDTEXT_GRENZEN.bloecke) return nein("KI_GROESSE");
     const bloecke = fremdtextBloecke(blockTeile);
+    if (bloecke.map((b) => b.text).join("") !== json) return nein("KI_GROESSE");
     if (!leckPruefen(bloecke, o.sperrliste).ok) return nein("KI_LECK");
     return tief({
       ok: true,

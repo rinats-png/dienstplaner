@@ -57,8 +57,25 @@ describe("W13B Altplanimport-Fixes #1–#8", () => {
     expect(m93.aufbau).toBe("matrix");
     expect(m93.fremdtextBloecke.length).toBeGreaterThan(1);
     expect(m93.fremdtextBloecke.every((b) => b && typeof b.text === "string" && b.text.length <= 4000)).toBe(true);
+    expect(m93.fremdtextBloecke.map((b) => b.text).join("")).toBe(JSON.stringify(m93.paket));
+    expect(JSON.parse(m93.fremdtextBloecke.map((b) => b.text).join(""))).toEqual(m93.paket);
     expect(f7aPaketPruefen(JSON.stringify(m93.paket))).toBe(true);
     expect(m93.freischaltungGesperrt).toBe(true);
+
+    // Grenze knapp über 4000 Zeichen (mit "Tag 12" Leerzeichen-Integrität im Round-Trip)
+    const tage49 = ["Personalnummer", ...Array.from({ length: 49 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 9, 1 + i));
+      return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`;
+    })];
+    const m49 = altplanTabelleMaskieren({
+      tabelle: [tage49, ["1001", ...Array.from({ length: 49 }, () => "F")]],
+      sperrliste,
+      proben: 0,
+    });
+    expect(m49.ok).toBe(true);
+    expect(JSON.stringify(m49.paket).length).toBeGreaterThan(4000);
+    expect(m49.fremdtextBloecke.map((b) => b.text).join("")).toBe(JSON.stringify(m49.paket));
+    expect(JSON.parse(m49.fremdtextBloecke.map((b) => b.text).join("")).spalten.some((s) => s.ueberschrift === "Tag 12")).toBe(true);
 
     const tr60 = altplanTabelleMaskieren({
       tabelle: [["Datum", ...Array.from({ length: 60 }, (_, i) => `P${i}`)], ["01.11.2026", ...Array.from({ length: 60 }, () => "F")]],
@@ -108,6 +125,26 @@ describe("W13B Altplanimport-Fixes #1–#8", () => {
     });
     expect(vConf.zahlen.zugeordnet).toBe(1);
     expect(vConf.unterschied.zeilen[0].vorschlag).toBe("dOP");
+
+    // Widersprüchliche Legende "OP = Operation" bei konfigurierter Dienstart OP → klaeren / legende_konflikt ohne Klartextleck
+    const sOpKonfl = altplanStrukturAusTabelle(
+      [
+        ["Legende"],
+        ["OP", "Operation"],
+        ["Personalnummer", "01.11.2026"],
+        ["1001", "OP"],
+      ],
+      { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen },
+    );
+    expect(sOpKonfl.status).toBe("klaeren");
+    expect(sOpKonfl.eintraege[0].quelle).toMatchObject({ status: "klaeren", zuordnungsgrund: "legende_konflikt" });
+    expect(sOpKonfl.eintraege[0].dienstId).toBeNull();
+    expect(sOpKonfl.rueckfragen.some((f) => f.typ === "legende_konflikt")).toBe(true);
+    expect(JSON.stringify(sOpKonfl)).not.toContain("Operation");
+    expect(JSON.stringify(sOpKonfl.legende)).not.toContain("\"OP\"");
+    expect(JSON.stringify(sOpKonfl.legende)).not.toContain("\"op\"");
+    expect(abwesend(bezNorm("Diagnose"))).toBe(true);
+    expect(abwesend(bezNorm("Krankmeldung"))).toBe(true);
   });
 
   it("#4: \"Müller, Anna (FK, OP)\" wird nach Entfernen des Klammer-Tags sauber auf Nachname/Vorname gesplittet & abgeglichen", () => {
@@ -146,19 +183,29 @@ describe("W13B Altplanimport-Fixes #1–#8", () => {
     expect(tabelleAusText(pipe)).toMatchObject({ status: "ok", trenner: "|", zeilen: [["Name", "01.11.2026", "02.11.2026"], ["Müller, Anna", "F", "S"]] });
     expect(altplanTabelleAusText(pipe)).toEqual({ tabelle: [["Name", "01.11.2026", "02.11.2026"], ["Müller, Anna", "F", "S"]] });
 
-    const mitSumme = [["Name", "01.11.2026", "02.11.2026"], ["Anna Müller", "F", "S"], ["Gesamt", "1", "1"]];
+    const mitSumme = [["Name", "01.11.2026", "02.11.2026"], ["Anna Müller", "F", "S"], ["Gesamtbach", "F", "S"], ["Gesamt", "1", "1"]];
     const zSum = altplanZeilenAusTabelle(mitSumme);
-    expect(zSum.zeilen.map((z) => z.name)).toEqual(["Anna Müller", "Anna Müller"]);
-    expect(zSum.uebersprungen).toEqual([{ zeile: 3, grund: "summenzeile" }]);
+    expect(zSum.zeilen.map((z) => z.name)).toEqual(["Anna Müller", "Anna Müller", "Gesamtbach", "Gesamtbach"]);
+    expect(zSum.uebersprungen).toEqual([{ zeile: 4, grund: "summenzeile" }]);
     const sSum = altplanStrukturAusTabelle(mitSumme, { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen });
+    expect(sSum.eintraege.some((e) => e.personSchluessel === "name:gesamtbach")).toBe(true);
     expect(sSum.eintraege.every((e) => e.personSchluessel !== "name:gesamt")).toBe(true);
 
-    const zKomma = altplanZeilenAusTabelle([["Personalnummer", "01.11.2026", "02.11.2026"], ["1001", "F, S", "7,5"]]);
+    const zKomma = altplanZeilenAusTabelle([
+      ["Personalnummer", "01.11.2026", "02.11.2026", "03.11.2026", "04.11.2026", "05.11.2026"],
+      ["1001", "F, S", "7,5", "7,5h", "-7,5", "F, 7,5"],
+    ]);
     expect(zKomma.zeilen).toEqual([
       { personalnummer: "1001", datum: "2026-11-01", kuerzel: "F" },
       { personalnummer: "1001", datum: "2026-11-01", kuerzel: "S" },
       { personalnummer: "1001", datum: "2026-11-02", kuerzel: "7,5" },
+      { personalnummer: "1001", datum: "2026-11-03", kuerzel: "7,5h" },
+      { personalnummer: "1001", datum: "2026-11-04", kuerzel: "-7,5" },
+      { personalnummer: "1001", datum: "2026-11-05", kuerzel: "F" },
+      { personalnummer: "1001", datum: "2026-11-05", kuerzel: "7,5" },
     ]);
+    const sDez = altplanStrukturAusTabelle([["Personalnummer", "01.11.2026", "02.11.2026"], ["1001", "7,5", "7,5 Std"]], { dienstarten: mandantBasis.dienstarten, personen: mandantBasis.personen });
+    expect(sDez.eintraege).toHaveLength(2);
 
     const wtText = parseAltplanText({ text: "Dienstplan\nName;01.11.2026;02.11.2026;03.11.2026\n;So;Mo;Di\nAnna;F;S;F\n" });
     expect(wtText.blaetter[0].zeilenRollen[2]).toBe("kopfzeile");
@@ -173,8 +220,10 @@ describe("W13B Altplanimport-Fixes #1–#8", () => {
     expect(datumAusZelle("01. November 2026")).toEqual({ wert: "2026-11-01" });
     expect(datumAusZelle("1. Dez 2026")).toEqual({ wert: "2026-12-01" });
     expect(datumAusZelle("15. März 2026")).toEqual({ wert: "2026-03-15" });
+    expect(datumAusZelle("15. Sept. 2026")).toEqual({ wert: "2026-09-15" });
     expect(datumAusZelle("31. Februar 2026").ungueltig).toBe(true);
     expect(datumAusZelle("01.11.26")).toEqual({ ungueltig: true, grund: "jahr-zweistellig" });
+    expect(datumAusZelle("1. Nov. 26").ungueltig).toBe(true);
 
     const r = altplanZeilenAusTabelle([["Name", "1. Nov. 2026", "2. November 2026"], ["Anna Müller", "F", "S"]]);
     expect(r.status).toBe("ok");
@@ -284,6 +333,15 @@ describe("W13B HTTP-Endpunkt /api/altplan-vorschau (#1, #2, #5) & ALTPLAN_UPLOAD
     expect(rList.json.status).toBe("ok");
     expect(rList.json.vorschau.zahlen.gesamt).toBe(1600);
     expect(rList.json.herkunft[0]).toEqual({ zeile: 3 });
+
+    // Multi-Shift-Matrix ("F, S"): Chunk von floor(1500/31)=48 Zeilen würde 48*31*2=2976 Einträge liefern → adaptiv halbiert
+    const days31 = ["Personalnummer", ...Array.from({ length: 31 }, (_, i) => `${String(i + 1).padStart(2, "0")}.10.2026`)];
+    const multiMat = [days31, ...Array.from({ length: 30 }, () => ["1001", ...Array.from({ length: 31 }, () => "F, S")])];
+    const rMulti = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: multiMat }, tok);
+    expect(rMulti.status).toBe(200);
+    expect(rMulti.json.status).toBe("ok");
+    expect(rMulti.json.vorschau.zahlen.gesamt).toBe(30 * 31 * 2);
+    expect(rMulti.json.herkunft[rMulti.json.herkunft.length - 1]).toEqual({ zeile: 31, spalte: 32 });
   });
 
   it("#5: wochentag_konflikt wird sofort gemeldet und hinweise (LEERE_SPALTENUEBERSCHRIFT) werden weitergereicht", async () => {

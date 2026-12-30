@@ -81,10 +81,18 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
     : ALTPLAN_GRENZEN.chunkZeilen;
   const zeilen = [], herkunft = [], uebersprungen = [], hinweise = [], hinweiseKeys = new Set();
   const seenDaten = transponiert ? new Set() : null;
-  for (let offset = datenStart; offset < tabelle.length; offset += chunkZeilen) {
-    const ende = Math.min(offset + chunkZeilen, tabelle.length);
+  let offset = datenStart;
+  let aktChunk = chunkZeilen;
+  while (offset < tabelle.length) {
+    const ende = Math.min(offset + aktChunk, tabelle.length);
     const teil = altplanZeilenAusTabelle([kopf, ...tabelle.slice(offset, ende)], { jahr });
-    if (teil.status !== "ok") return teil;
+    if (teil.status !== "ok") {
+      if (teil.grund === "zu_gross" && ende - offset > 1) {
+        aktChunk = Math.max(1, Math.floor((ende - offset) / 2));
+        continue;
+      }
+      return teil;
+    }
     if (Array.isArray(teil.hinweise)) {
       for (const h of teil.hinweise) {
         const hk = JSON.stringify([h.code, h.spalte ?? null]);
@@ -113,6 +121,8 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
       uebersprungen.push({ ...u, zeile: offset + (u.zeile - 1) });
     }
     if (zeilen.length > ALTPLAN_GRENZEN.gesamtZeilen) return { status: "nicht_erkannt", grund: "zu_gross" };
+    offset = ende;
+    aktChunk = chunkZeilen;
   }
   return { status: "ok", aufbau, zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
 }

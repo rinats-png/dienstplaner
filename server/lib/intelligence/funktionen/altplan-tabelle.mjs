@@ -385,8 +385,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     const t = zellBereinigen(roh);
     if (!t) return [];
     if (abwesend(bezNorm(t))) return [t];
-    if (/^\d+,\d+$/.test(t)) return [t];
-    const teile = t.split(/[\r\n/;+,]+/).map((s) => s.trim()).filter(Boolean);
+    const teile = t.split(/(?:[\r\n/;+]+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
     return teile.length > 1 && teile.every((s) => s.length <= 24) ? teile : [t];
   };
   if (kopf.transponiert) {
@@ -784,8 +783,8 @@ export function schichtEintraegeAusText(rohText, o = {}) {
   const normText = bezNorm(text);
   const bekannterDienst = Boolean(o.dIdx instanceof Map && normText && o.dIdx.has(normText));
   if (!bekannterDienst && (abwesend(normText) || istAbwesenheitsHinweis(text))) return [];
-  /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, &, Komma — aber keine Uhrzeitbereiche (06:00-14:00) oder Daten (01.11.2026). */
-  const rohTeile = text.split(/[\r\n/;+,&]+/).map((s) => s.trim()).filter(Boolean);
+  /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, &, Komma (kein Dezimalkomma zwischen Ziffern) — keine Uhrzeitbereiche (06:00-14:00) oder Daten (01.11.2026). */
+  const rohTeile = text.split(/(?:[\r\n/;+&]+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
   let feiertagsMarker = false;
   const teile = [];
   for (const rt of rohTeile) {
@@ -889,6 +888,7 @@ export function legendeAusTabelle(tabelle, o = {}) {
 
   /* Konflikterkennung intern über den Rohschlüssel; in der Ausgabe werden Abwesenheitskürzel vollständig maskiert. */
   const rollenJeCode = new Map();
+  const abwesenheitCodeHashes = new Set();
   const hashTeile = [];
   let inLegende = false;
   for (let i = 0; i < tabelle.length; i++) {
@@ -931,6 +931,9 @@ export function legendeAusTabelle(tabelle, o = {}) {
     if (normCode) {
       if (!rollenJeCode.has(normCode)) rollenJeCode.set(normCode, new Set());
       rollenJeCode.get(normCode).add(rolle);
+      if (rolle === "abwesenheit") {
+        abwesenheitCodeHashes.add(createHash("sha256").update(normCode).digest("hex").slice(0, 12));
+      }
     }
     hashTeile.push(JSON.stringify([
       normCode,
@@ -960,7 +963,9 @@ export function legendeAusTabelle(tabelle, o = {}) {
 
   const hashQuelle = hashTeile.sort().join("\n");
   const legendeHash = eintraege.length ? createHash("sha256").update(hashQuelle).digest("hex") : null;
-  return { eintraege, konflikte, legendeHash, zeilenGenutzt };
+  const ergebnis = { eintraege, konflikte, legendeHash, zeilenGenutzt };
+  Object.defineProperty(ergebnis, "abwesenheitCodeHashes", { value: abwesenheitCodeHashes, enumerable: false });
+  return ergebnis;
 }
 
 /* ---------- Mandanten-/Standort-/Vorlagen-spezifische bestätigte Mappings ---------- */
@@ -1310,6 +1315,8 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   tabelle = tabelleMitZellFarben(tabelle, o.zellFarben, { zeilenOffset: o.zeilenOffset, spaltenOffset: o.spaltenOffset });
 
   const legende = legendeAusTabelle(tabelle, o);
+  const abwLegendeHashes = legende.abwesenheitCodeHashes instanceof Set ? legende.abwesenheitCodeHashes : new Set();
+  const gemerkteLegKonflikte = new Set(legende.konflikte.map((lk) => lk.codeHash));
   const legendeNachCode = new Map();
   for (const e of legende.eintraege) {
     if (!e.normCode) continue;
@@ -1402,16 +1409,32 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
     }
 
     const codeNorm = bezNorm(seg ? seg.kuerzel : analysiert.rohKuerzel);
+    const codeHash = codeNorm ? createHash("sha256").update(codeNorm).digest("hex").slice(0, 12) : null;
     const legTreffer = legendeNachCode.get(codeNorm) || [];
     const legRollen = [...new Set(legTreffer.map((x) => x.rolle).filter((r) => r !== "unbekannt"))];
     const daIds = dIdx.has(codeNorm) ? [...dIdx.get(codeNorm)] : [];
+    const abwLegendeKonflikt = Boolean(codeHash && abwLegendeHashes.has(codeHash) && daIds.length >= 1);
+    const konfliktRollen = abwLegendeKonflikt ? [...new Set([...legRollen, "abwesenheit"])] : legRollen;
     const mapRes = mappingAufloesen(o.mappings, {
       mandantId: o.mandantId, standortId: o.standortId, vorlageId: o.vorlageId,
       typ: "kuerzel", rohCode: seg ? seg.kuerzel : analysiert.rohKuerzel, aktLegendeHash: legende.legendeHash,
-      konfliktRollen: legRollen,
+      konfliktRollen,
     });
     if (mapRes.status === "neu_bestaetigen") {
       return { status: "klaeren", zuordnungsgrund: mapRes.grund, dienstId: null, mappingId: mapRes.eintragId };
+    }
+    if (abwLegendeKonflikt) {
+      if (!gemerkteLegKonflikte.has(codeHash)) {
+        gemerkteLegKonflikte.add(codeHash);
+        merkeFrage({
+          id: `rf-legende-${codeHash}`,
+          typ: "legende_konflikt",
+          blockId: null,
+          rollen: ["abwesenheit", "dienst"],
+          frage: "Ein Kürzel widerspricht der Legende und den Dienstarten. Bitte klären.",
+        });
+      }
+      return { status: "klaeren", zuordnungsgrund: "legende_konflikt", dienstId: null };
     }
     if (legRollen.length > 1) {
       return { status: "klaeren", zuordnungsgrund: "legende_konflikt", dienstId: null };
