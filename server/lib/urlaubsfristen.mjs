@@ -632,8 +632,14 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     const ende = standNach.get(`${j}-12-31`), vorher = standNach.get(`${j - 1}-12-31`);
     const summe = (s, f) => r2([...P.values()].filter(f).reduce((a, p) => a + (s && s.has(p.schluessel) ? s.get(p.schluessel) : 0), 0));
     const anspruch = r2([...P.values()].filter((p) => p.jahr === j).reduce((a, p) => a + p.anspruch, 0));
+    const postenStand = ende
+      ? [...P.values()].filter((p) => ende.has(p.schluessel))
+        .sort((a, b) => a.jahr - b.jahr || ANSPRUCHSARTEN.indexOf(a.art) - ANSPRUCHSARTEN.indexOf(b.art))
+        .map((p) => ({ jahr: p.jahr, art: p.art, rest: ende.get(p.schluessel) }))
+      : [];
     jahre[j] = { uebertrag: summe(vorher, (p) => p.jahr < j) || r2([...P.values()].filter((p) => p.jahr < ab && j === ab).reduce((a, p) => a + p.uebernommen, 0)),
       anspruch, rest: summe(ende, () => true), nachtraege: eigen.get(`${j}-12-31`) || 0,
+      posten: postenStand,
       ...(halbJeJahr[j] ? { halbeTage: halbJeJahr[j] } : {}) };
   }
   /* Festgehaltene Jahresstände mit der Rechnung vergleichen (Historie, keine Wirkung). */
