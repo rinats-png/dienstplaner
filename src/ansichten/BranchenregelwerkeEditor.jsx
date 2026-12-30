@@ -43,6 +43,7 @@ import {
   setzeGueltigAbNormalisiert,
 } from "../lib/branchenregelwerk-ui-hilfen.js";
 import { heute } from "../lib/datum.js";
+import { brancheVon } from "../../server/lib/branchen.mjs";
 import "../crystal15/automatisierung-ui.css";
 
 const ENDPOINT = "/api/branchenregelwerke";
@@ -247,6 +248,20 @@ function RegelFeldZeile({
 }
 
 /** Branchenregelwerke-Editor für alle 8 aktiven Z5-Pakete (Crystal 1.5, BR-Ansicht strikt personenfrei). */
+function neutralesArbzgRegelwerk(brancheInfo) {
+  const basis = vorlageFuerBranchenpaket("industrie");
+  const label = brancheInfo && brancheInfo.name ? brancheInfo.name : "Allgemein";
+  return {
+    ...basis,
+    id: "gesetzlich-arbzg-rahmen",
+    name: `${label} (ArbZG-Grundgerüst)`,
+    branchen: brancheInfo && brancheInfo.id ? [brancheInfo.id] : [],
+    hinweise: [
+      "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst; alle tariflichen und betrieblichen Werte bleiben null.",
+    ],
+  };
+}
+
 export function BranchenregelwerkeEditor({
   sitz = null,
   apiFetch = null,
@@ -268,10 +283,14 @@ export function BranchenregelwerkeEditor({
     ? !!darfSchreibenOverride
     : (darfSchreibenServer !== null ? (darfSchreibenServer && !istDemo) : (rolle === "leitung" && !istDemo));
 
+  const mandantBranche = sitz && sitz.mandant && sitz.mandant.branche ? brancheVon(sitz.mandant.branche) : null;
+  const mandantGruppe = mandantBranche ? mandantBranche.gruppe : null;
+  const istSicherheitsMandant = !mandantGruppe || mandantGruppe === "sicherheit";
+  const istPflegeMandant = !mandantGruppe || mandantGruppe === "pflege";
   const mandantPaket = mandantBranchenpaket(sitz && sitz.mandant ? sitz.mandant : null);
   const effektiveStartId = initialVorlageId !== undefined
     ? initialVorlageId
-    : (mandantPaket || "bdsw-wach-sicherheit");
+    : (mandantPaket || (mandantBranche ? "gesetzlich" : "bdsw-wach-sicherheit"));
 
   const [vorlagen, setVorlagen] = useState(BRANCHENREGELWERK_VORLAGEN);
   const [gespeicherte, setGespeicherte] = useState(Array.isArray(initialRegelwerke) ? initialRegelwerke : []);
@@ -286,11 +305,11 @@ export function BranchenregelwerkeEditor({
   const effektiverStichtag = (typeof stichtag === "string" && TAG_RE.test(stichtag)) ? stichtag : heute();
   const effektivePaketProfile = paketProfile || Z5_BRANCHENPAKET_PROFILE;
   const effektiveArbzgGrenzen = arbzgGrenzen || ARBZG_HARTE_GRENZEN;
-  const startRegelwerk = () => (
-    initialRegelwerk
-      ? kloneRegelwerk(initialRegelwerk)
-      : (vorlageKlonen(effektiveStartId) || vorlageFuerBranchenpaket(effektiveStartId) || vorlageKlonen("bdsw-wach-sicherheit"))
-  );
+  const startRegelwerk = () => {
+    if (initialRegelwerk) return kloneRegelwerk(initialRegelwerk);
+    if (effektiveStartId === "gesetzlich") return neutralesArbzgRegelwerk(mandantBranche);
+    return vorlageKlonen(effektiveStartId) || vorlageFuerBranchenpaket(effektiveStartId) || neutralesArbzgRegelwerk(mandantBranche);
+  };
   const [basisRegelwerk, setBasisRegelwerk] = useState(startRegelwerk);
   const [regelwerk, setRegelwerk] = useState(startRegelwerk);
   const [roheingaben, setRoheingaben] = useState({});
@@ -548,7 +567,11 @@ export function BranchenregelwerkeEditor({
       : null;
     const ziel = (paketId && regelwerk.id === `paket-${paketId.replace(/_/g, "-")}` && vorlageFuerBranchenpaket(paketId))
       || vorlageKlonen(regelwerk.id)
-      || (regelwerk.familie === "avr-diakonie" ? vorlageKlonen("avr-diakonie-rahmen") : vorlageKlonen("bdsw-wach-sicherheit"));
+      || (regelwerk.familie === "avr-diakonie"
+        ? vorlageKlonen("avr-diakonie-rahmen")
+        : regelwerk.familie === "gesetzlich"
+          ? neutralesArbzgRegelwerk(mandantBranche)
+          : vorlageKlonen("bdsw-wach-sicherheit"));
     if (!ziel) return;
     mitVerwerfenSchutz(
       `Regelwerk auf das leere Grundgerüst „${ziel.name}“ zurücksetzen? Alle eingetragenen Werte gehen dabei verloren.`,
@@ -556,16 +579,33 @@ export function BranchenregelwerkeEditor({
     );
   };
 
+  const sichtbareVorlagen = useMemo(
+    () => vorlagen.filter((v) => {
+      if (v.familie === "bdsw") return istSicherheitsMandant;
+      if (v.familie === "avr-diakonie") return istPflegeMandant;
+      return true;
+    }),
+    [vorlagen, istSicherheitsMandant, istPflegeMandant],
+  );
+  const sichtbarePakete = useMemo(
+    () => AKTIVE_Z5_BRANCHENPAKETE.filter((pid) => {
+      const fam = (effektivePaketProfile[pid] || {}).familie;
+      if (fam === "bdsw") return istSicherheitsMandant;
+      if (fam === "avr-diakonie") return istPflegeMandant;
+      return true;
+    }),
+    [effektivePaketProfile, istSicherheitsMandant, istPflegeMandant],
+  );
   const tabTaste = (e, idx) => {
-    if (!vorlagen.length) return;
+    if (!sichtbareVorlagen.length) return;
     let ziel = null;
-    if (e.key === "ArrowRight") ziel = (idx + 1) % vorlagen.length;
-    else if (e.key === "ArrowLeft") ziel = (idx - 1 + vorlagen.length) % vorlagen.length;
+    if (e.key === "ArrowRight") ziel = (idx + 1) % sichtbareVorlagen.length;
+    else if (e.key === "ArrowLeft") ziel = (idx - 1 + sichtbareVorlagen.length) % sichtbareVorlagen.length;
     else if (e.key === "Home") ziel = 0;
-    else if (e.key === "End") ziel = vorlagen.length - 1;
+    else if (e.key === "End") ziel = sichtbareVorlagen.length - 1;
     if (ziel === null) return;
     e.preventDefault();
-    const zielVorlage = vorlagen[ziel];
+    const zielVorlage = sichtbareVorlagen[ziel];
     if (zielVorlage) waehleVorlage(zielVorlage.id);
     if (!istGeaendert) {
       const tabs = e.currentTarget.parentElement?.querySelectorAll('[role="tab"]');
@@ -989,8 +1029,16 @@ export function BranchenregelwerkeEditor({
   const pausenEintraege = Object.entries(regelwerk.pausenUndRuhezeit || {});
   const schichtEintraege = Object.entries(regelwerk.schichtKorridore || {});
   const ausgleichEintraege = Object.entries(regelwerk.ausgleich || {});
-  const aktiverTabId = vorlagen.some((v) => v.id === regelwerk.id) ? `${uid}-tab-${regelwerk.id}` : undefined;
-  const aktuellesPaketProfil = effektivePaketProfile[paketAuswahl] || null;
+  const aktiverTabId = sichtbareVorlagen.some((v) => v.id === regelwerk.id) ? `${uid}-tab-${regelwerk.id}` : undefined;
+  const untertitel = istSicherheitsMandant && istPflegeMandant
+    ? "Branchenbezogene Regelwerke für BDSW und AVR Diakonie mit zwingenden ArbZG-Grenzen und ehrlicher Pflegekennzeichnung."
+    : istSicherheitsMandant
+      ? "Branchenbezogene Regelwerke für das Wach- und Sicherheitsgewerbe (BDSW) mit zwingenden ArbZG-Grenzen und ehrlicher Pflegekennzeichnung."
+      : istPflegeMandant
+        ? "Branchenbezogene Regelwerke für Pflege und Klinik (AVR Diakonie) mit zwingenden ArbZG-Grenzen und ehrlicher Pflegekennzeichnung."
+        : "Gesetzliche ArbZG-Grenzen und betriebliche Regelwerke mit ehrlicher Pflegekennzeichnung (ohne vorgegebene Tarifwerte).";
+  const aktivesPaket = sichtbarePakete.includes(paketAuswahl) ? paketAuswahl : (sichtbarePakete[0] || "");
+  const aktuellesPaketProfil = effektivePaketProfile[aktivesPaket] || null;
   const aktuellGespeichert = gespeicherte.some((e) => e && e.id === regelwerk.id);
 
   if (!rolleDarfLesen) return null;
@@ -1002,17 +1050,12 @@ export function BranchenregelwerkeEditor({
           <div className="p0-kopf">
             <div className="p0-titelgruppe">
               <h2 className="p0-titel">Branchenregelwerke</h2>
-              <p className="p0-unter">
-                Branchenbezogene Regelwerke für BDSW und AVR Diakonie mit zwingenden ArbZG-Grenzen und ehrlicher Pflegekennzeichnung.
-              </p>
+              <p className="p0-unter">{untertitel}</p>
             </div>
           </div>
         </CrystalKarte>
       ) : (
-        <H1
-          rubrik="Betrieb"
-          sub="Branchenbezogene Regelwerke für BDSW und AVR Diakonie mit zwingenden ArbZG-Grenzen und ehrlicher Pflegekennzeichnung."
-        >
+        <H1 rubrik="Betrieb" sub={untertitel}>
           Branchenregelwerke
         </H1>
       )}
@@ -1065,28 +1108,30 @@ export function BranchenregelwerkeEditor({
           </div>
         )}
 
-        <div className="p0-aktionen" role="tablist" aria-label="Branchenvorlage wählen">
-          {vorlagen.map((v, idx) => {
-            const ausgewaehlt = regelwerk.id === v.id;
-            const hatAuswahl = vorlagen.some((x) => x.id === regelwerk.id);
-            return (
-              <Btn
-                key={v.id}
-                id={`${uid}-tab-${v.id}`}
-                role="tab"
-                aria-selected={ausgewaehlt}
-                aria-controls={panelId}
-                tabIndex={ausgewaehlt || (!hatAuswahl && idx === 0) ? 0 : -1}
-                kind={ausgewaehlt ? "primary" : "plain"}
-                disabled={laeuft}
-                onKeyDown={(e) => tabTaste(e, idx)}
-                onClick={() => waehleVorlage(v.id)}
-              >
-                {v.name}
-              </Btn>
-            );
-          })}
-        </div>
+        {sichtbareVorlagen.length > 0 && (
+          <div className="p0-aktionen" role="tablist" aria-label="Branchenvorlage wählen">
+            {sichtbareVorlagen.map((v, idx) => {
+              const ausgewaehlt = regelwerk.id === v.id;
+              const hatAuswahl = sichtbareVorlagen.some((x) => x.id === regelwerk.id);
+              return (
+                <Btn
+                  key={v.id}
+                  id={`${uid}-tab-${v.id}`}
+                  role="tab"
+                  aria-selected={ausgewaehlt}
+                  aria-controls={panelId}
+                  tabIndex={ausgewaehlt || (!hatAuswahl && idx === 0) ? 0 : -1}
+                  kind={ausgewaehlt ? "primary" : "plain"}
+                  disabled={laeuft}
+                  onKeyDown={(e) => tabTaste(e, idx)}
+                  onClick={() => waehleVorlage(v.id)}
+                >
+                  {v.name}
+                </Btn>
+              );
+            })}
+          </div>
+        )}
 
         <CrystalEinlass className="p0-einlass">
           <div className="p0-raster">
@@ -1095,18 +1140,18 @@ export function BranchenregelwerkeEditor({
               hint={aktuellesPaketProfil ? aktuellesPaketProfil.hinweis : "Wählen Sie ein Branchenpaket, um ein ehrliches Grundgerüst ohne erfundene Tarifwerte zu laden."}
             >
               <Sel
-                value={paketAuswahl}
+                value={sichtbarePakete.includes(paketAuswahl) ? paketAuswahl : (sichtbarePakete[0] || "")}
                 disabled={laeuft}
                 onChange={(e) => setPaketAuswahl(e.target.value)}
               >
-                {AKTIVE_Z5_BRANCHENPAKETE.map((pid) => {
+                {sichtbarePakete.map((pid) => {
                   const p = effektivePaketProfile[pid];
                   return <option key={pid} value={pid}>{p ? p.label : pid}</option>;
                 })}
               </Sel>
             </Field>
             <div className="p0-aktionen">
-              <Btn kind="plain" disabled={laeuft} onClick={() => ladeBranchenpaket(paketAuswahl)}>
+              <Btn kind="plain" disabled={laeuft} onClick={() => ladeBranchenpaket(sichtbarePakete.includes(paketAuswahl) ? paketAuswahl : sichtbarePakete[0])}>
                 Paket-Grundgerüst laden
               </Btn>
             </div>
@@ -1190,13 +1235,13 @@ export function BranchenregelwerkeEditor({
             </div>
             <p className="p0-hinweis">
               {`Erfasste Branchenpakete: ${tarifdatenKatalogServer.pakete && typeof tarifdatenKatalogServer.pakete === "object" ? Object.keys(tarifdatenKatalogServer.pakete).length : 0}`}
-              {tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.laenderGesamt))
+              {istSicherheitsMandant && tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.laenderGesamt))
                 ? ` · Sicherheitsgewerbe-Länderregister: ${tarifdatenKatalogServer.bdsw.laenderGesamt} Länder`
                 : ""}
-              {tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt))
+              {istSicherheitsMandant && tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt))
                 ? ` (${tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt} offen)`
                 : ""}
-              {tarifdatenKatalogServer.avr && Number.isFinite(Number(tarifdatenKatalogServer.avr.regionenGesamt))
+              {istPflegeMandant && tarifdatenKatalogServer.avr && Number.isFinite(Number(tarifdatenKatalogServer.avr.regionenGesamt))
                 ? ` · AVR-Regionenregister: ${tarifdatenKatalogServer.avr.regionenGesamt} Regionen`
                 : ""}
               {". Referenzdaten sind schreibgeschützt und ersetzen keine betriebliche Tarifprüfung."}
@@ -1948,7 +1993,7 @@ export function BranchenregelwerkeEditor({
         </CrystalKarte>
       )}
 
-      {istBdsw && regelwerk.qualifikationS34a && (
+      {istBdsw && istSicherheitsMandant && regelwerk.qualifikationS34a && (
         <CrystalKarte className="p0-karte">
           <div className="p0-kopf">
             <div className="p0-titelgruppe">

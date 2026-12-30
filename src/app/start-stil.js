@@ -170,8 +170,8 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
 /* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); ausgewogen mit Prüfung darunter. */
 .st-intelligence{grid-column:span 6;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 6;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
-/* Betrieb (Referenz 37, src/komponenten/betrieb-ueberblick.jsx): links dunkle Betriebskarte und Einheiten, rechts Tarifwerk. */
-.bt-raster{display:grid; grid-template-columns:minmax(0,560px) minmax(0,1fr); gap:16px; align-items:start; margin-bottom:28px;}
+/* Betrieb (Referenz 37, src/komponenten/betrieb-ueberblick.jsx): links dunkle Betriebskarte und Einheiten, rechts kompakte Tarifwerk-Zusammenfassung; voller Editor darunter. */
+.bt-raster{display:grid; grid-template-columns:minmax(0,560px) minmax(0,1fr); gap:16px; align-items:start; margin-bottom:20px;}
 @media (max-width: 1200px){ .bt-raster{grid-template-columns:minmax(0,1fr);} }
 .bt-links{display:flex; flex-direction:column; gap:16px; min-width:0;}
 .bt-held{grid-column:auto; grid-row:auto;}
@@ -183,7 +183,15 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
   box-shadow:var(--schatten); color:var(--st-text);}
 .bt-einheit b{display:block; font-weight:600;} .bt-einheit small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
 .bt-rechts{min-width:0;}
-.bt-rechts .tarif-zeile > div:first-child{min-width:0 !important;}
+.bt-tarif-kurz{display:flex; flex-direction:column; gap:14px;}
+.bt-tarif-kurz .st-kk b{display:block; font-size:16px; font-weight:600; color:var(--st-text);}
+.bt-tarif-kurz .st-kk small{display:block; color:var(--st-dim); font-size:13px; margin-top:2px; overflow-wrap:anywhere;}
+.bt-tarif-kurz .st-wert small{color:var(--st-dim);}
+.bt-tarif-kurz .st-wert b{color:var(--st-text);}
+.bt-tarif-aktionen{display:flex; flex-wrap:wrap; gap:8px;}
+.bt-tarif-link{text-decoration:none;}
+.bt-tarifwerk{min-width:0; margin-bottom:28px; scroll-margin-top:96px;}
+.bt-tarifwerk .tarif-zeile > div:first-child{min-width:0 !important;}
 .st-chip.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
 .st-chip.violett{background:var(--v4-nacht-flaeche, var(--st-still)); color:var(--v4-nacht, var(--c-violet));}
 /* Monatsknopf im Seitenkopf (Referenz 34, src/komponenten/monatsknopf.jsx) */

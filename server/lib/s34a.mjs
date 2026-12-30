@@ -66,7 +66,7 @@ export function s34aNachweise(m, p, gueltig) {
   for (const q of liste(m && m.qualifikationen)) {
     if (!S34A_MARKEN.includes(q.s34a) || !gueltig(q.id)) continue;
     if (S34A_MIT_FUNDSTELLE.includes(q.s34a)
-      && !liste(p.qualNachweise).some((n) => n.qualId === q.id && (n.vorhanden === true || (typeof n.datei === "string" && n.datei.trim())))) continue;
+      && !liste(p.qualNachweise).some((n) => n.qualId === q.id && typeof n.datei === "string" && n.datei.trim().length > 0)) continue;
     aus[q.s34a] = true;
   }
   return aus;
@@ -101,6 +101,14 @@ function markeAmNamen(q) {
   return null;
 }
 
+const S34A_FARBEN = Object.freeze({
+  zuverlaessigkeit: "#2C6B63",
+  unterrichtung: "#2C5A8A",
+  sachkunde: "#1D4ED8",
+  gleichUnterrichtung: "#5B4A87",
+  gleichSachkunde: "#7C3AED",
+});
+
 /** Nur die Nachweisarten anlegen (ohne Aktivierung): vorhandene am Namen erkennen, fehlende aus dem Katalog ergänzen. */
 export function s34aArten(m) {
   const basis = m && typeof m === "object" ? m : {};
@@ -116,7 +124,7 @@ export function s34aArten(m) {
     if (!vorlage.s34a || hat.has(vorlage.s34a)) continue;
     while (ids.has(`q${n}`)) n++;
     ids.add(`q${n}`);
-    quals.push({ ...vorlage, id: `q${n}` });
+    quals.push({ ...vorlage, id: `q${n}`, farbe: vorlage.farbe || S34A_FARBEN[vorlage.s34a] || "#4B5563" });
   }
   return { ...basis, qualifikationen: quals };
 }
