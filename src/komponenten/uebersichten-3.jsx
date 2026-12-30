@@ -198,7 +198,7 @@ export function PlanWoche({ m, woche, heuteD, blaettern, waehle, fest }) {
               <span className="uv-leise">{zeitText(da)}{da.ort ? ` · ${da.ort}` : ""}</span>
             </>) : <span className="uv-leise">{x.abwesenheit ? abwArt(x.abwesenheit.art).label
               : x.t && x.t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</span>}
-            {da && fest(x.datum) && <span className="uv-pill still">{FEST_EINGEPLANT_TEXT}</span>}
+            {da && fest(x.datum) && <span className="uv-pill fest" data-fest-eingeplant="">{FEST_EINGEPLANT_TEXT}</span>}
           </button>);
       })}
     </div>);
