@@ -10,7 +10,7 @@
    ========================================================================== */
 import { addDays, arbeitsEnde, dauerAm, fenster, ruhezeitAusgenommen, ruhezeitWirksam } from "./regelwerk.mjs";
 import { dauer, ohneZeiten } from "./schutzpruefung.mjs";
-import { einheitAm, einheitDienst, imDienst, qualGueltig } from "./fachpruefung.mjs";
+import { einheitAm, einheitDienst, imDienst, qualGueltig, versatzTageVon } from "./fachpruefung.mjs";
 import { mindestFuer } from "./isteinfrieren.mjs";
 import { kontiKennzahlen, KONTI_RICHTWERTE } from "./modul-kontimodelle.mjs";
 import { branchenmodulAnalyse } from "./modul-analyse.mjs";
@@ -71,9 +71,10 @@ function belastung(m, folge, arten) {
   const zeiten = Object.fromEntries(dienste.map((d) => [d, arten.get(d)]));
   const einheitenAktiv = liste(m.einheiten).filter((e) => e && !e.pool);
   const gruppen = Math.max(1, einheitenAktiv.length);
-  const versatzTage = einheitenAktiv.length > 1
-    ? Math.max(0, Number(einheitenAktiv[1].versatz) - Number(einheitenAktiv[0].versatz) || 0)
+  const versatzDiff = einheitenAktiv.length > 1
+    ? versatzTageVon(einheitenAktiv[1]) - versatzTageVon(einheitenAktiv[0])
     : 0;
+  const versatzTage = Number.isFinite(versatzDiff) ? Math.abs(versatzDiff) : 0;
   const k = kontiKennzahlen({ tage: folge.map((t) => (istFrei(t) ? "-" : t)), gruppen, versatzTage, dienste }, zeiten);
   return { nachtserie: k.maxNacht, dienstserie: k.maxSerie, rueckwaertswechsel: k.rueckwaerts, einzeldienste: k.einzel, gruppen, versatzTage };
 }
@@ -182,7 +183,7 @@ function texte(a, b, c, w) {
 export function schichtmodellAnalyse(m, { stichtag }) {
   const folge = m && m.zyklus && m.zyklus.tage;
   if (!Array.isArray(folge) || !folge.length || folge.length > TAGE_MAX || folge.every(istFrei)
-    || typeof m.anker !== "string" || !kalendertagEcht(stichtag)) return { ok: false, grund: "kein-zyklus" };
+    || !kalendertagEcht(m.anker) || !kalendertagEcht(stichtag)) return { ok: false, grund: "kein-zyklus" };
   const arten = new Map(liste(m.dienstarten).map((d) => [d.id, d]));
   const tage = Math.min((folge.length * 7) / ggt(folge.length, 7), TAGE_MAX);
   const a = legalitaet(m, folge, arten);

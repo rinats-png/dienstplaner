@@ -115,7 +115,11 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
-const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const tagGueltig = (s) => {
+  if (typeof s !== "string" || !TAG.test(s)) return false;
+  const ts = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(ts) && new Date(ts).toISOString().slice(0, 10) === s;
+};
 const kennung = (s, max) => typeof s === "string" && s.length > 0 && s.length <= max;
 const EINGABE = () => new KiFehler("KI_EINGABE", "Anfrage ungültig.");
 const NICHT_DA = () => new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
