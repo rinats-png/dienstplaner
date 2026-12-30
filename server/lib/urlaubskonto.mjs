@@ -175,6 +175,7 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen,
       const r = fristen(m, p, `${jahr}-12-31`);
       if (!r || !r.jahre[jahr]) continue;
       const standPosten = Array.isArray(r.jahre[jahr].posten) ? r.jahre[jahr].posten : r.posten;
+      if (!Array.isArray(standPosten)) continue;
       const ev = { id: neueId(), typ: "jahresstand", am, von, jahr,
         posten: standPosten.map((x) => ({ jahr: x.jahr, art: x.art, rest: x.rest })), rest: r.jahre[jahr].rest };
       neu[p.id] = { ...k, ereignisse: [...liste, ev] };

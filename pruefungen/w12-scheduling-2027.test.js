@@ -55,7 +55,7 @@ afterEach(() => {
   }
 });
 
-describe("W12 1. Schichtmodell-Planwirkung (12.03) — Jahreswechsel 2026-12-31 → 2027-01-01", () => {
+describe("1. Schichtmodell-Planwirkung (12.03) — Jahreswechsel 2026-12-31 → 2027-01-01", () => {
   it("Vorgabe an, _AB=2027-01-01: Beobachtung 2026-12-31 (Berlin) sperrt auf 2027-01-01, 2027-01-01 (Berlin) schiebt auf 2027-02-01", () => {
     delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
     process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
@@ -99,7 +99,7 @@ describe("W12 1. Schichtmodell-Planwirkung (12.03) — Jahreswechsel 2026-12-31 
   });
 });
 
-describe("W12 2. Kalender-/ICS-Export & Umstellung (PB-41) — Silvester → Neujahr 2027", () => {
+describe("2. Kalender-/ICS-Export & Umstellung (PB-41) — Silvester → Neujahr 2027", () => {
   it("erzwingt KALENDER_UMSTELLUNG_FRUEHESTENS='2026-12-25', Vorgabe an und 90-Tage-Frist im Nicht-Schaltjahr 2027", () => {
     delete process.env.CENTRIC_KALENDER_UMSTELLUNG;
     process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = "raum1/m0=2026-12-24,raum1/m1=2026-12-25,raum1/m2=2027-01-01";
@@ -161,7 +161,7 @@ describe("W12 2. Kalender-/ICS-Export & Umstellung (PB-41) — Silvester → Neu
   });
 });
 
-describe("W12 3. Urlaubs-/Resturlaubs-Jahreswechsel (2026 → 2027)", () => {
+describe("3. Urlaubs-/Resturlaubs-Jahreswechsel (2026 → 2027)", () => {
   function baueFristen(m, p, stichtag) {
     return urlaubsfristenRechnen({
       einstellung: m.einstellungen.urlaubsfristen,
@@ -272,7 +272,7 @@ describe("W12 3. Urlaubs-/Resturlaubs-Jahreswechsel (2026 → 2027)", () => {
   });
 });
 
-describe("W12 4. Zeitkonten & Silvester-/Neujahrsnachtschicht (2026-12 → 2027-01)", () => {
+describe("4. Zeitkonten & Silvester-/Neujahrsnachtschicht (2026-12 → 2027-01)", () => {
   it("ordnet vergessenes Einstempeln und zweiten Abschnitt nach Mitternacht dem Schichttag 2026-12-31 zu", () => {
     const m = {
       bundesland: "BY",
@@ -337,7 +337,7 @@ describe("W12 4. Zeitkonten & Silvester-/Neujahrsnachtschicht (2026-12 → 2027-
   });
 });
 
-describe("W12 5. Feiertage 2027 — alle 16 Bundesländer inkl. Neujahr & DST-Umstellung", () => {
+describe("5. Feiertage 2027 — alle 16 Bundesländer inkl. Neujahr & DST-Umstellung", () => {
   const LAENDER = ["BW", "BY", "BE", "BB", "HB", "HH", "HE", "MV", "NI", "NW", "RP", "SL", "SN", "ST", "SH", "TH"];
   const ERWARTET_ANZAHL_2027 = {
     BW: 12, BY: 12, BE: 10, BB: 12, HB: 10, HH: 10, HE: 10, MV: 11,
@@ -360,7 +360,7 @@ describe("W12 5. Feiertage 2027 — alle 16 Bundesländer inkl. Neujahr & DST-Um
   });
 });
 
-describe("W12 6. Lohnfreigabe-Standard (08.04) — LOHN_FREIGABE_STANDARD_FRUEHESTENS='2027-01'", () => {
+describe("6. Lohnfreigabe-Standard (08.04) — LOHN_FREIGABE_STANDARD_FRUEHESTENS='2027-01'", () => {
   it("prüft Schwellenwert, Berlin-Mitternacht, Vorankündigung und Rücknahme ohne Rückwirkung", () => {
     expect(LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
     process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2026-12";
