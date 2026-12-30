@@ -21,6 +21,7 @@ export const PARTNER_ANTWORTEN = Object.freeze(["offen", "zugestimmt", "abgelehn
 export const TAUSCH_ZUSTIMMUNG_CODE = "tausch-zustimmung";
 
 const gleichId = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
+const gleichWert = (a, b) => ((a === null || a === undefined || a === "") && (b === null || b === undefined || b === "")) || gleichId(a, b);
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /** Ist das ein Tauschantrag mit festem Partner? */
@@ -50,16 +51,19 @@ export function tauschPlanungEmpfaenger(m, antrag, ich, heute = laufenderTag()) 
     && aktivePerson(m, p.id, heute));
 }
 
+const tauschKernGleich = (vorher, x) => !!vorher && gleichId(vorher.partnerId, x.partnerId)
+  && gleichWert(vorher.von, x.von) && gleichWert(vorher.bis, x.bis) && gleichWert(vorher.dienstId, x.dienstId);
+
 /**
  * Setzt das Feld eines eigenen Antrags nach dem Zusammenführen: ein neuer Antrag beginnt „offen“, ein bestehender behält den
- * gespeicherten Stand; ändert sich der Partner, beginnt die Anfrage neu.
+ * gespeicherten Stand; ändern sich Partner, Tag oder Dienst, beginnt die Anfrage neu (W13-B).
  */
 export function partnerFeldFuerEigenen(vorher, x) {
   const basis = ohneFeld(x);
   if (!hatPartner(x)) return basis;
-  if (vorher && gleichId(vorher.partnerId, x.partnerId) && PARTNER_ANTWORTEN.includes(vorher.partnerAntwort))
+  if (tauschKernGleich(vorher, x) && PARTNER_ANTWORTEN.includes(vorher.partnerAntwort))
     return { ...basis, partnerAntwort: vorher.partnerAntwort, ...(vorher.partnerAntwortZeit ? { partnerAntwortZeit: vorher.partnerAntwortZeit } : {}) };
-  if (vorher && gleichId(vorher.partnerId, x.partnerId) && vorher.partnerAntwort === undefined) return basis;   // Altbestand bleibt wie er war
+  if (tauschKernGleich(vorher, x) && vorher.partnerAntwort === undefined) return basis;   // Altbestand bleibt wie er war
   return { ...basis, partnerAntwort: "offen" };
 }
 
@@ -93,8 +97,16 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
   const personen = new Set((Array.isArray(neuM.personen) ? neuM.personen : (objekt(altM) && Array.isArray(altM.personen) ? altM.personen : []))
     .filter(objekt).map((p) => String(p.id)));
   for (const x of neuM.anfragen) {
-    if (!objekt(x) || x.typ !== "tausch") continue;
+    if (!objekt(x)) continue;
     const vorher = alt.get(String(x.id));
+    if (vorher && vorher.typ === "tausch" && vorher.status === "genehmigt") {
+      if (!gleichWert(vorher.typ, x.typ) || !gleichWert(vorher.personId, x.personId)
+        || !gleichWert(vorher.partnerId, x.partnerId) || !gleichWert(vorher.dienstId, x.dienstId)
+        || !gleichWert(vorher.von, x.von) || !gleichWert(vorher.bis, x.bis)
+        || x.status === "offen")
+        return "Ein bereits genehmigter Tausch lässt sich nicht mehr ändern.";
+    }
+    if (x.typ !== "tausch") continue;
     const altInteressenten = new Set((vorher && Array.isArray(vorher.interessenten) ? vorher.interessenten : []).map(String));
     if ((Array.isArray(x.interessenten) ? x.interessenten : []).some((p) => !altInteressenten.has(String(p)) && !gleichId(p, ich)))
       return "Eine Meldung auf ein Tauschgesuch gibt nur die Person selbst.";

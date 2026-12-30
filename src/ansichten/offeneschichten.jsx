@@ -8,6 +8,7 @@ import { zahl, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { besetzung, eigeneEinheitVon, hindernisse } from "../lib/fachlogik.js";
+import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
@@ -25,7 +26,20 @@ import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
 export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
+  const darfAlle = darf(sitz, "plan.edit.all");
   const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
+  const poolIds = useMemo(() => new Set((m.einheiten || []).filter((e) => e && e.pool).map((e) => String(e.id))), [m.einheiten]);
+  const darfPersonVergeben = (b, ausschreibung) => {
+    if (darfAlle) return true;
+    if (!sitz.person || !b || !b.person || !ausschreibung) return false;
+    const eigenE = eigeneEinheitVon(sitz);
+    if (!eigenE || poolIds.has(String(eigenE))) return false;
+    if (ausschreibung.einheitId === null || ausschreibung.einheitId === undefined
+      || String(ausschreibung.einheitId) !== String(eigenE)) return false;
+    if (String(b.personId) === String(sitz.person.id)) return true;
+    const zielE = einheitAm(b.person, ausschreibung.datum);
+    return !!zielE && !poolIds.has(String(zielE)) && String(zielE) === String(eigenE);
+  };
   const [gewaehlt, setGewaehlt] = useState(null);
   const [neu, setNeu] = useState(null);
   const [hinweis, setHinweis] = useState("");
@@ -37,7 +51,6 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
     .sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, 20);
   const a = offen.find((x) => x.id === gewaehlt) || offen[0] || null;
   const lage = a ? ausschreibungLage(m, a) : null;
-  const darfAlle = darf(sitz, "plan.edit.all");
   const eigeneEinheit = darfAlle ? null : eigeneEinheitVon(sitz);
   const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));
   const verwaltetAktuelle = !!a && kannVerwalten(a);
@@ -223,11 +236,15 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                                   <span><span className="nurLeser">{g.art === "plus" ? "Für: " : g.art === "minus" ? "Gegen: " : ""}</span>{g.text}</span>
                                 </div>))}
                             </div>)}
-                          <Btn kind={i === 0 ? "primary" : "plain"} style={{ width: "100%" }}
-                            onClick={() => akt.mitWarnung(m, { titel: "Offene Schicht vergeben",
-                              eintraege: [{ personId: b.personId, datum: a.datum, dienstId: a.dienstId }],
-                              knopf: "Einteilen",
-                              ausfuehren: (best) => akt.vergibSchicht(a.id, b.personId, best) })}>Einteilen</Btn>
+                          {darfPersonVergeben(b, a) ? (
+                            <Btn kind={i === 0 ? "primary" : "plain"} style={{ width: "100%" }}
+                              onClick={() => akt.mitWarnung(m, { titel: "Offene Schicht vergeben",
+                                eintraege: [{ personId: b.personId, datum: a.datum, dienstId: a.dienstId }],
+                                knopf: "Einteilen",
+                                ausfuehren: (best) => akt.vergibSchicht(a.id, b.personId, best) })}>Einteilen</Btn>
+                          ) : (
+                            <div style={{ fontSize: 12.5, color: C.dim }}>Vergabe über Planung</div>
+                          )}
                         </div>);
                     })}
                   </div>)}

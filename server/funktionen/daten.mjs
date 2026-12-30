@@ -5623,42 +5623,47 @@ async function behandeln(req, context, ctx) {
             const danach = await bestandLesen(store, s.bestand);
             const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
             if (mD) {
-              const spanne = Math.max(1, Math.min(366, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${x.fallK.von}T00:00:00Z`)) / 86_400_000) + 1));
-              const funde = erkenneUnterbesetzungen(mD, {
-                heute: x.fallK.von,
-                tage: spanne,
-                ausloeser: "krankmeldung_endgueltig",
-                personId: x.fallK.personId,
-              });
-              if (funde.length > MAX_KETTEN_PRO_SPEICHERN) {
-                await protokoll("schreiben", kK, "ausfallkette",
-                  `Ausfallkette gedeckelt (${funde.length} > ${MAX_KETTEN_PRO_SPEICHERN} je Speicheraktion)`, wer).catch(() => {});
-              }
-              for (const fund of funde.slice(0, MAX_KETTEN_PRO_SPEICHERN)) {
-                await ketteStartenOderAktualisieren({
-                  store,
-                  raum: s.bestand,
-                  mandantId: mD.id,
-                  datum: fund.datum,
-                  dienstId: fund.dienstId,
-                  einheitId: fund.einheitId,
+              const jetztAK = new Date();
+              const heuteAK = betriebstag(jetztAK);
+              if (x.fallK.bis >= heuteAK) {
+                const startAK = x.fallK.von < heuteAK ? heuteAK : x.fallK.von;
+                const spanne = Math.max(1, Math.min(366, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${startAK}T00:00:00Z`)) / 86_400_000) + 1));
+                const funde = erkenneUnterbesetzungen(mD, {
+                  heute: startAK,
+                  tage: spanne,
                   ausloeser: "krankmeldung_endgueltig",
-                  ausfallPersonId: x.fallK.personId,
-                  jetzt: new Date(),
-                  opt: {
-                    notfallParallel: rumpf && rumpf.notfallParallel === true,
-                    versandAktiv: AUSFALLKETTE_AN === true,
-                    beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
-                      raum: s.bestand,
-                      mandantId: mD.id,
-                      kette,
-                      jetzt: new Date(),
-                      masterAn: AUSFALLKETTE_AN,
-                      versandAktiv: AUSFALLKETTE_AN === true,
-                    }),
-                    protokoll: (zeile) => protokoll("schreiben", kK, "ausfallkette", zeile, wer),
-                  },
+                  personId: x.fallK.personId,
                 });
+                if (funde.length > MAX_KETTEN_PRO_SPEICHERN) {
+                  await protokoll("schreiben", kK, "ausfallkette",
+                    `Ausfallkette gedeckelt (${funde.length} > ${MAX_KETTEN_PRO_SPEICHERN} je Speicheraktion)`, wer).catch(() => {});
+                }
+                for (const fund of funde.slice(0, MAX_KETTEN_PRO_SPEICHERN)) {
+                  await ketteStartenOderAktualisieren({
+                    store,
+                    raum: s.bestand,
+                    mandantId: mD.id,
+                    datum: fund.datum,
+                    dienstId: fund.dienstId,
+                    einheitId: fund.einheitId,
+                    ausloeser: "krankmeldung_endgueltig",
+                    ausfallPersonId: x.fallK.personId,
+                    jetzt: jetztAK,
+                    opt: {
+                      notfallParallel: rumpf && rumpf.notfallParallel === true,
+                      versandAktiv: AUSFALLKETTE_AN === true,
+                      beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+                        raum: s.bestand,
+                        mandantId: mD.id,
+                        kette,
+                        jetzt: jetztAK,
+                        masterAn: AUSFALLKETTE_AN,
+                        versandAktiv: AUSFALLKETTE_AN === true,
+                      }),
+                      protokoll: (zeile) => protokoll("schreiben", kK, "ausfallkette", zeile, wer),
+                    },
+                  });
+                }
               }
             }
           } catch {

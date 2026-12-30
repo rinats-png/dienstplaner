@@ -376,8 +376,14 @@ describe("J — Selbstservice der Schichtverantwortung", () => {
     expect(m.selbstplanung[0].eintraege).toEqual([{ personId: "s1", datum: "2026-11-03", dienstId: "F" }]);
   });
   it("17. eigene Bewerbung", () => {
-    const m = ok(schreibe(bestand(), SUB, (m) => { m.ausschreibungen[0].bewerbungen.push({ personId: "s1", text: "gern" }); }));
-    expect(m.ausschreibungen[0].bewerbungen).toEqual([{ personId: "s1", text: "gern" }]);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-20T12:00:00Z"));
+    try {
+      const m = ok(schreibe(bestand(), SUB, (m) => { m.ausschreibungen[0].bewerbungen.push({ personId: "s1", text: "gern" }); }));
+      expect(m.ausschreibungen[0].bewerbungen).toEqual([{ personId: "s1", text: "gern" }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("eigener Tauschantrag und eigene Kontaktdaten", () => {
     const m = ok(schreibe(bestand(), SUB, (m) => {

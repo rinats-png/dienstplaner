@@ -48,7 +48,7 @@ const bestand = () => ({
     { id: "t-b", personId: 1, typ: "tausch", status: "offen", partnerId: null,
       von: "2026-10-30", bis: "2026-10-30", text: "Feier", interessenten: [] }],
     wuensche: [{ id: "w-b", personId: 1, datum: "2026-11-01", art: "moechte" }],
-    ausschreibungen: [{ id: "as1", datum: "2026-10-25", dienstId: "F", status: "offen",
+    ausschreibungen: [{ id: "as1", datum: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10), dienstId: "F", status: "offen",
       bewerbungen: [{ personId: 1, text: "gern" }] }],
     erfassung: { "1|2026-10-01": { start: "06:00", ende: "14:00", bestaetigt: true, grund: "x" } },
     einstempeln: { "1|2026-10-01": { start: "05:58", ortStart: "Am Einsatzort (20 m)" } },

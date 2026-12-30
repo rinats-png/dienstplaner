@@ -473,13 +473,17 @@ function anfragenZusammen(alt, neu, ich, personen = []) {
          andere unzulässige Änderungen; dieselbe Antwort wie für eine Kennung, die es nicht gibt. Kein neuer Antrag
          unter anderer Kennung (ein zweiter, nicht bestellter Vorgang); so halten es Krankmeldung und Notruf schon. */
       if (vorher) uebergangen.add(a.id);   // gleiche Schreibung: unten zurückgelegt; sonst bleibt er ohnehin
+    } else if (!vorher && eigeneK.has(String(a.id))) {
+      /* W13-B: eigene Kennung in anderer Schreibung ("5" vs 5) still übergehen — keine Duplikat-Kollision. */
+      continue;
     } else if (eigenerEintrag(a, ich) && (a.typ === "einsatz" || (vorher && vorher.typ === "einsatz"))) {
       /* Review W10 H-3: Einsatzanfragen legt die Planung an; Beschäftigte legen keine an, machen keinen Antrag dazu und
          ändern ein Angebot nicht (Zusage über POST /api/einsatz-zusagen). Still übergangen wie andere unzulässige
          Änderungen. */
       if (vorher) aus.push(vorher);
     } else if (eigenerEintrag(a, ich)) {
-      /* Eigener Antrag: anlegen, ändern, zurückziehen — aber nicht entscheiden. */
+      /* Eigener Antrag: anlegen, ändern, zurückziehen — nur solange er noch offen ist (W13-B). */
+      if (vorher && vorher.status !== undefined && vorher.status !== "offen") { aus.push(vorher); continue; }
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
       /* Tausch mit festem Partner: die Antwort der Gegenseite setzt nur sie selbst (tausch-gegenseite.mjs). */
@@ -506,10 +510,11 @@ function anfragenZusammen(alt, neu, ich, personen = []) {
     }
     /* Neuer fremder Antrag: verworfen. */
   }
-  /* Fremde Anträge, die nicht mehr mitgeschickt wurden, bleiben — ebenso eigene Einsatzanfragen: ein Angebot der Planung
-     löschen Beschäftigte nicht durch Weglassen (Review W10 Info 3). */
+  /* Fremde Anträge, die nicht mehr mitgeschickt wurden, bleiben — ebenso eigene Einsatzanfragen (Review W10 Info 3)
+     und bereits entschiedene oder zurückgezogene eigene Anträge (kein Löschen des Prüfpfads, W13-B). */
   for (const v of alteNachId.values())
-    if ((!neueNachId.has(v.id) || uebergangen.has(v.id)) && (!eigenerEintrag(v, ich) || v.typ === "einsatz")) aus.push(v);
+    if ((!neueNachId.has(v.id) || uebergangen.has(v.id))
+      && (!eigenerEintrag(v, ich) || v.typ === "einsatz" || (v.status !== undefined && v.status !== "offen"))) aus.push(v);
   return aus;
 }
 
@@ -527,16 +532,35 @@ function nachrichtenZusammen(alt, neu, ich) {
 /** Offen ist eine Ausschreibung mit Status „offen" (Altbestand ohne Status ebenfalls, wie beim Anlegen). */
 const ausschreibungOffen = (a) => (a && a.status !== undefined && a.status !== null ? a.status : "offen") === "offen";
 
+/** Zulässige Felder einer Bewerbung auf eine offene Schicht (wie SV-Pfad; Beschäftigte optional mit begrenzten Hinweisen). */
+function bewerbungBereinigen(b, mitHinweise = false) {
+  /** @type {{ personId: any, zeit?: string, text: string, hinweise?: string[] }} */
+  const sauber = {
+    personId: b.personId,
+    ...(typeof b.zeit === "string" && b.zeit.length <= 40 ? { zeit: b.zeit } : {}),
+    text: typeof b.text === "string" ? b.text.slice(0, TEXT_MAX) : "",
+  };
+  if (mitHinweise && Array.isArray(b.hinweise) && b.hinweise.length && b.hinweise.length <= HINWEISE_MAX
+    && b.hinweise.every((h) => typeof h === "string" && h.length > 0 && h.length <= HINWEIS_LAENGE))
+    sauber.hinweise = [...b.hinweise];
+  return sauber;
+}
+
 function ausschreibungenZusammen(alt, neu, ich) {
+  const heute = heuteBerlin();
   const neueNachId = new Map((Array.isArray(neu) ? neu : []).filter(Boolean).map((a) => [a.id, a]));
   return (Array.isArray(alt) ? alt : []).map((a) => {
     const g = a && neueNachId.get(a.id);
     if (!g) return a;
+    const altMeine = (a.bewerbungen || []).filter((b) => eigenerEintrag(b, ich));
     const fremdeB = (a.bewerbungen || []).filter((b) => !eigenerEintrag(b, ich));
-    const meineB = (g.bewerbungen || []).filter((b) => eigenerEintrag(b, ich));
-    /* Auf eine nicht mehr offene Ausschreibung (vergeben, zurückgezogen) kommt keine Bewerbung hinzu und keine
-       ändert sich (Review #361, Folgepaket); zurückziehen bleibt möglich wie in der Oberfläche. Still übergangen. */
-    if (!ausschreibungOffen(a) && meineB.length && !gleich((a.bewerbungen || []).filter((b) => eigenerEintrag(b, ich)), meineB)) return a;
+    const meineRoh = (Array.isArray(g.bewerbungen) ? g.bewerbungen : []).filter((b) => b && eigenerEintrag(b, ich));
+    const meineB = meineRoh.slice(0, 1).map((b) => bewerbungBereinigen(b, true));
+    /* Auf eine nicht mehr offene oder vergangene Ausschreibung kommt keine Bewerbung hinzu und keine ändert sich
+       (Review #361, W13-B); zurückziehen bleibt möglich wie in der Oberfläche. Still übergangen. */
+    if (gleich(altMeine, meineRoh)) return a;
+    const vergangen = typeof a.datum === "string" && DATUM.test(a.datum) && a.datum < heute;
+    if ((!ausschreibungOffen(a) || vergangen) && meineB.length) return a;
     return { ...a, bewerbungen: [...fremdeB, ...meineB] };
   });
 }
@@ -4467,6 +4491,9 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
             if (!gleich(vorher[f], x[f]) && !(eigen(vorher.personId) && f !== "personId" && f !== "typ"))
               return nein("Ein bestehender Antrag lässt sich nicht auf eine andere Person, Art oder Zeit umschreiben.");
           if (eigen(vorher.personId)) {
+            /* Bereits entschiedene oder zurückgezogene eigene Anträge sind unveränderbar (W13-B). */
+            if (vorher.status !== undefined && vorher.status !== "offen")
+              return nein("Ein bereits entschiedener oder zurückgezogener Antrag lässt sich nicht mehr ändern.");
             /* Den eigenen Antrag entscheidet jemand anderes. */
             if (!ANTRAGSTATUS_SELBST.includes(x.status) && x.status !== vorher.status)
               return nein("Den eigenen Antrag entscheidet die Leitung oder eine andere zuständige Person.");
@@ -4509,6 +4536,8 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
         for (const v of altL) {
           if (gesehen.has(String(v.id))) continue;
           if (!eigen(v.personId)) return nein("Fremde Anträge lassen sich nicht löschen.");
+          if (v.status !== undefined && v.status !== "offen")
+            return nein("Ein bereits entschiedener oder zurückgezogener Antrag lässt sich nicht löschen.");
         }
         aus.anfragen = ergebnis;
         break;
@@ -4655,16 +4684,16 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
         const altNachId = new Map(altL.filter((x) => kennungGueltig(x.id)).map((x) => [String(x.id), x]));
         const dienste = new Set((altM.dienstarten || []).filter(Boolean).map((d) => String(d.id)));
         const meineB = (x) => (Array.isArray(x && x.bewerbungen) ? x.bewerbungen : []).filter((b) => b && eigen(b.personId))
-          .slice(0, 1).map((b) => ({ personId: b.personId, ...(typeof b.zeit === "string" && b.zeit.length <= 40 ? { zeit: b.zeit } : {}),
-            text: typeof b.text === "string" ? b.text.slice(0, TEXT_MAX) : "" }));
+          .slice(0, 1).map((b) => bewerbungBereinigen(b, false));
         const bewerbungenZusammen = (vorher, x) => {
           const alt = Array.isArray(vorher.bewerbungen) ? vorher.bewerbungen : [];
           const istMeine = (b) => b && eigen(b.personId);
           const neu = Array.isArray(x.bewerbungen) ? x.bewerbungen : [];
           if (gleich(alt.filter(istMeine), neu.filter(istMeine))) return alt;     // eigene unverändert
-          /* Nicht mehr offen (vergeben, zurückgezogen): keine neue oder geänderte eigene Bewerbung, zurückziehen bleibt
-             (wie bei Beschäftigten, ausschreibungenZusammen). Still übergangen. */
-          if (!ausschreibungOffen(vorher) && meineB(x).length) return alt;
+          /* Nicht mehr offen oder vergangen: keine neue oder geänderte eigene Bewerbung, zurückziehen bleibt
+             (wie bei Beschäftigten, ausschreibungenZusammen, W13-B). Still übergangen. */
+          const vergangen = typeof vorher.datum === "string" && DATUM.test(vorher.datum) && vorher.datum < heute;
+          if ((!ausschreibungOffen(vorher) || vergangen) && meineB(x).length) return alt;
           return [...alt.filter((b) => !istMeine(b)), ...meineB(x)];
         };
         const ersetzt = new Map();

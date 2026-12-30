@@ -1320,7 +1320,7 @@ export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetz
       const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: neuKette, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
       if (r.konflikt) return { status: 409, daten: { ok: false, code: "konflikt" } };
       protokollZeilen.push(protokollKurz("steuern", r.kette, aktion));
-      return { status: 200, daten: { ok: true }, ...r };
+      return { status: 200, daten: { ok: true, status: r.kette.status }, ...r };
     } else if (aktion === "notfall_oeffnen" && neuKette.status === Z.WARTET_ANTWORT && neuKette.fristBis) {
       await warteSetzen(store, neuKette, neuKette.fristBis, "frist");
     }
