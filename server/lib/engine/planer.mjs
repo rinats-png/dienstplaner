@@ -2410,8 +2410,7 @@ function teilplanVorbereiten(m, reife) {
       continue;
     }
     if (l.punkt === "qualifikationen") {
-      if (!ids.length || l.ziel?.ansicht !== "personal") return null;
-      if (typeof l.text === "string" && l.text.startsWith("Für ")) return null;
+      if (!ids.length || l.ziel?.ansicht !== "personal" || l.personenbezogen !== true) return null;
       if (!ids.every((id) => personQualKaputt(personVon.get(String(id))))) return null;
       for (const id of ids) ausPersonen.add(String(id));
       continue;

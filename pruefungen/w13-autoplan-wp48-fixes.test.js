@@ -23,6 +23,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { planerEinstieg } from "../server/lib/engine/planer.mjs";
+import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
 import { planVerbessern } from "../server/lib/engine/planer-verbessern.mjs";
 import {
   vorschlagBasis,
@@ -49,6 +50,7 @@ import {
 } from "../src/app/teilkonflikt.js";
 import { vollVorbereiten, teilSpeichern } from "../src/app/teilweg-steuerung.js";
 import { teileVersionen } from "../server/lib/teilweg.mjs";
+import { rueckfaelle } from "../server/lib/teilweg-auswahl.mjs";
 
 const HEUTE = "2026-12-20";
 const WIRT = "127.0.0.1:3000";
@@ -252,6 +254,9 @@ describe("Fix 1 (P1): teilplanVorbereiten fail-closed bei Abwesenheiten, Vorgabe
     const mTraegerKurz = basisBetrieb();
     mTraegerKurz.dienstarten[0] = { ...mTraegerKurz.dienstarten[0], mindestQual: { pfk: 3 } };
     mTraegerKurz.personen[0] = { ...mTraegerKurz.personen[0], qualifikationen: ["pfk", "unbekannt-zusatz"] };
+    const reifeTraegerKurz = planungsreife(mTraegerKurz, { von: "2027-01-01", bis: "2027-01-31", heute: HEUTE });
+    expect(reifeTraegerKurz.luecken.find((l) => l.punkt === "qualifikationen" && l.ids.includes("p1"))?.personenbezogen).toBe(true);
+    expect(reifeTraegerKurz.luecken.find((l) => l.punkt === "qualifikationen" && l.ids.includes("p2"))?.personenbezogen).toBeUndefined();
     const rTraegerKurz = mitTagesdatum(HEUTE, () => planerEinstieg(mTraegerKurz, "2027-01", { knopf: false, heute: HEUTE, teilplan: true }));
     expect(rTraegerKurz.status).toBe("nicht_planungsreif");
   });
@@ -500,6 +505,7 @@ describe("Fix 2 (P1): WP-48 POST /api/bestand/teile synchronisiert bereinigte ei
     process.env.CENTRIC_TEILPUT_INKREMENTELL = "true";
     try {
       const gL = await req("/api/bestand", { token: sLtg.token });
+      const rfVor = rueckfaelle()["einsatzbereiche-bereinigt"] || 0;
       const rVarC = await req("/api/bestand/teile", {
         method: "POST", token: sLtg.token,
         body: {
@@ -508,6 +514,7 @@ describe("Fix 2 (P1): WP-48 POST /api/bestand/teile synchronisiert bereinigte ei
         },
       });
       expect(rVarC.status).toBe(200);
+      expect(rueckfaelle()["einsatzbereiche-bereinigt"]).toBe(rfVor + 1);
       expect(rVarC.daten.bereinigt.einsatzbereiche).toEqual(["p3|2027-01-10"]);
       expect(typeof rVarC.daten.bereinigt.vorherVersion).toBe("string");
       expect(typeof rVarC.daten.versionen["kern:einsatzbereiche"]).toBe("string");
