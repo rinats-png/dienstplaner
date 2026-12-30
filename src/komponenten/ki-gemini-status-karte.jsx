@@ -113,6 +113,11 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
       {fehlend.length > 0 && (
         <div className="c15-gem-warn" role="note">
           <strong>Aktivierungs-Voraussetzungen offen:</strong> {fehlend.join(", ")}
+          {fehlend.includes("EU_RESIDENZ_FEHLT") && st.protokoll === "gemini_generate" && (
+            <div data-testid="ki-gemini-eu-residenz-hinweis">
+              Hinweis: Auf gemini_generate besteht keine EU-Datenresidenz; neben Vertex-EU-Residenz ist eine Aktivierung nur mit explizitem CENTRIC_GEMINI_GLOBAL_FREIGABE=ja nach erfüllten Datenschutzvoraussetzungen möglich.
+            </div>
+          )}
         </div>
       )}
 
