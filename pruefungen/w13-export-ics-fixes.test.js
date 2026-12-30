@@ -26,7 +26,7 @@ import { kalenderDatei } from "../src/lib/kalenderdatei.js";
 import { feedTermine } from "../server/lib/kalenderfeed.mjs";
 import { baueICS, terminFehler } from "../server/funktionen/kalender.mjs";
 import { geteilteAbschnitte, dauer } from "../server/lib/schutzpruefung.mjs";
-import { pruefeGeteiltenDienst, istJeAbschnitt } from "../server/lib/modul-geteilterdienst.mjs";
+import { pruefeGeteiltenDienst, istJeAbschnitt, geteilterdienstBefunde } from "../server/lib/modul-geteilterdienst.mjs";
 
 const basisBetrieb = (extra = {}) => ({
   id: "m1",
@@ -169,6 +169,23 @@ describe("W13 P2-Fixes: Datenexport & Kalender", () => {
     expect(dauer(da2)).toBe(6);
     expect(istJeAbschnitt(da2, [{ start: "16:00", ende: "20:00" }, { start: "22:00", ende: "24:00" }])?.abschnitte).toEqual([{ istH: 4 }, { istH: 2 }]);
     expect(geteilteAbschnitte({ ...da1, zweiterAbschnitt: { start: "24:00", ende: "04:00" } })).toEqual({ fehler: "zeit" });
+    expect(geteilteAbschnitte({ ...da1, start: "24:00", ende: "02:00" })).toEqual({ fehler: "zeit" });
+
+    const mRuhe = basisBetrieb({
+      pakete: ["klinik"],
+      einstellungen: {
+        branchenmodule: {
+          geteilterdienst: { an: true, mitbestimmung: { grundlage: "BV 1/2026", bestaetigtAm: "2026-11-01T10:00:00Z" } },
+        },
+      },
+      dienstarten: [da1, { id: "F8", name: "Früh 8", start: "08:00", ende: "16:00", pause: 30 }],
+    });
+    const befunde = geteilterdienstBefunde(mRuhe, da1, "2026-12-01", {
+      person: mRuhe.personen[0],
+      dienstAm: (_p, tag) => (tag === "2026-12-01" ? "S1" : tag === "2026-12-02" ? "F8" : null),
+      auswerten: (_r, { wert }) => ({ status: wert < 11 ? "verletzt" : "ok" }),
+    });
+    expect(befunde.some((b) => b.regelId === "GETEILT-RUHE-01" && b.text.includes("Ruhezeit 4,0 h"))).toBe(true);
 
     const m = basisBetrieb({
       dienstarten: [da1, da2],
@@ -214,6 +231,14 @@ describe("W13 P2-Fixes: Datenexport & Kalender", () => {
     expect(pdfStr).not.toContain("Umsatzsteuer-Identifikationsnummer");
     expect(htmlStr).not.toContain("undefined");
     expect(htmlStr).not.toContain("Umsatzsteuer-Identifikationsnummer");
+    expect(htmlStr).not.toMatch(/<p[^>]*><br>/);
+
+    const rgLeer = { ...rgOhne, betreiber: { ...rgOhne.betreiber, ustId: "   ", steuernummer: "12/345/67890" } };
+    expect(Buffer.from(rechnungPDF(rgLeer)).toString("latin1")).not.toContain("Umsatzsteuer-Identifikationsnummer");
+    const htmlLeer = rechnungHTML(rgLeer);
+    expect(htmlLeer).not.toContain("Umsatzsteuer-Identifikationsnummer");
+    expect(htmlLeer).not.toMatch(/<p[^>]*><br>/);
+    expect(htmlLeer).toContain(">Steuernummer 12/345/67890<br>");
 
     const rgMit = { ...rgOhne, betreiber: { ...rgOhne.betreiber, ustId: "DE123456789" } };
     expect(Buffer.from(rechnungPDF(rgMit)).toString("latin1")).toContain("Umsatzsteuer-Identifikationsnummer DE123456789");

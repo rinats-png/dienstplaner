@@ -207,7 +207,7 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
   if (spanne) aus.push(spanne);
 
   /* Ruhezeit (T1 a): ab Ende des zweiten Abschnitts, die Lücke zählt nicht. Dienstarten einmalig indizieren. */
-  if (typeof dienstAm === "function" && UHRZEIT.test(da.start || "") && UHRZEIT.test(da.ende || "") && !rufbereitschaft(da)) {
+  if (typeof dienstAm === "function" && UHRZEIT.test(da.start || "") && UHRZEIT_ENDE.test(da.ende || "") && !rufbereitschaft(da)) {
     const nachId = new Map();
     let hatGeteilt = eigenGeteilt;
     for (const x of dienstarten) {
