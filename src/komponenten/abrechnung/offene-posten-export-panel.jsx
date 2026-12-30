@@ -27,6 +27,8 @@ export const EXPORT_ARTEN = Object.freeze([
   { id: "jahresauswertung", label: "Jahresauswertung" },
 ]);
 
+const DATEV_AGGREGAT_ARTEN = new Set(["monatsauswertung", "jahresauswertung"]);
+
 export const EXPORT_FORMATE = Object.freeze([
   { id: "csv", label: "UTF-8-BOM CSV", endung: "csv" },
   { id: "datev_extf", label: "DATEV EXTF CSV", endung: "csv" },
@@ -536,6 +538,10 @@ export function OffenePostenExportPanel({
       }
     }
     if (monatText) {
+      if (art === "jahresauswertung") {
+        setFehler("Für die Jahresauswertung das Feld „Export-Monat“ leer lassen.");
+        return;
+      }
       if (!jahrText) {
         setFehler("Für einen Monatsexport bitte auch das Export-Jahr (2020–2099) angeben.");
         return;
@@ -707,6 +713,7 @@ export function OffenePostenExportPanel({
                       </div>
                       <div className="c15-abr-aktionen">
                         {istMahnstopp && <Pill tone="warn">Mahnstopp aktiv</Pill>}
+                        {op.inKlaerung === true && <Pill tone="warn">In Klärung</Pill>}
                         <Pill tone={op.mahnstufe && op.mahnstufe !== "keine" ? "warn" : "neutral"}>
                           {MAHN_LABEL[op.mahnstufe] || op.mahnstufe || "Keine Mahnung"}
                         </Pill>
@@ -877,18 +884,22 @@ export function OffenePostenExportPanel({
                   <strong>{art.label}</strong>
                 </div>
                 <div className="c15-abr-aktionen">
-                  {EXPORT_FORMATE.map((fmt) => (
-                    <Btn
-                      key={`${art.id}-${fmt.id}`}
-                      type="button"
-                      size="sm"
-                      kind={fmt.id === "zip" ? "quiet" : undefined}
-                      disabled={istDemo || laeuft}
-                      onClick={() => exportStarten(art.id, fmt)}
-                    >
-                      {fmt.label}
-                    </Btn>
-                  ))}
+                  {EXPORT_FORMATE.map((fmt) => {
+                    const datevGesperrt = fmt.id === "datev_extf" && DATEV_AGGREGAT_ARTEN.has(art.id);
+                    return (
+                      <Btn
+                        key={`${art.id}-${fmt.id}`}
+                        type="button"
+                        size="sm"
+                        kind={fmt.id === "zip" ? "quiet" : undefined}
+                        disabled={istDemo || laeuft || datevGesperrt}
+                        title={datevGesperrt ? "DATEV EXTF ist für aggregierte Monats- und Jahresauswertungen nicht zulässig." : undefined}
+                        onClick={() => exportStarten(art.id, fmt)}
+                      >
+                        {fmt.label}
+                      </Btn>
+                    );
+                  })}
                 </div>
               </div>
             ))}
