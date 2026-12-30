@@ -1094,10 +1094,12 @@ const setzeEigen = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerab
    hieße „gespeichert“ ohne Wirkung); fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
 const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
 /* W13B: Betriebs- und Organisationsfelder, die ausschließlich mit org.edit geändert werden dürfen (nie über PL).
-   Hinweis: `ruhezeit` bleibt aus Kompatibilität zu pruefungen/w71-zuschlagsregeln.test.js:206 bewusst außen vor. */
+   Hinweis: `ruhezeit` bleibt aus Kompatibilität zu pruefungen/w71-zuschlagsregeln.test.js:206 bewusst außen vor;
+   `branche`/`einheitLabel` nutzt der PL-Einrichtungsassistent (src/ansichten/assistent2.jsx), `rollennamen` nennt src/App.jsx:841. */
 const EINSTELLUNGEN_ORGFELDER = Object.freeze([
   "aufbewahrung", "ausfallkette", "sollWochenstunden", "nachtVon", "nachtBis",
   "maxFolge", "maxNachtFolge", "ausgleichGrenze", "ausgleichWochen",
+  "kontoGrenzeHart", "feiertagsregel", "maxUrlaubJeEinheit",
   "kleingruppeK", "urlaubsregeln", "regelwerte", "s34a",
 ]);
 /** Grund der Absage, wenn die Übermittlung org.edit-geschützte Betriebsfelder ändert; sonst null.
@@ -1110,6 +1112,9 @@ export function orgFelderGeaendert(altM, neuM) {
     return "Den Betriebsnamen ändert nur die Leitung (org.edit).";
   if (hat(neuM, "bundesland") && !gleichJson(neuM.bundesland, altM && hat(altM, "bundesland") ? altM.bundesland : undefined))
     return "Das Bundesland des Betriebs ändert nur die Leitung (org.edit).";
+  if (hat(neuM, "einstellungen") && neuM.einstellungen !== undefined && !istObjekt(neuM.einstellungen)) {
+    return "Diese Betriebseinstellung ändert nur die Leitung (org.edit).";
+  }
   if (istObjekt(neuM.einstellungen)) {
     const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
     for (const f of EINSTELLUNGEN_ORGFELDER) {
@@ -1246,13 +1251,15 @@ export function orgFelderAusGespeichert(altM, neuM) {
   for (const f of ["matrix", "name", "bundesland", "zuschlaege", "qualifikationen"]) {
     if (altM && hat(altM, f)) aus[f] = altM[f]; else delete aus[f];
   }
+  const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
   if (istObjekt(neuM.einstellungen)) {
-    const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
     const e = { ...neuM.einstellungen };
     for (const f of EINSTELLUNGEN_ORGFELDER) {
       if (hat(altE, f)) e[f] = altE[f]; else delete e[f];
     }
     aus.einstellungen = e;
+  } else if (hat(neuM, "einstellungen") && neuM.einstellungen !== undefined) {
+    aus.einstellungen = { ...altE };
   }
   if (Array.isArray(neuM.einheiten)) {
     const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter((e) => e && typeof e === "object").map((e) => [String(e.id), e]));
@@ -2380,11 +2387,11 @@ export function vertretungArtProtokollZeilen(altB, neuB) {
 const PLANFREIGABE_ZEIT = ["planFreigabePflichtGeaendertAm", "planFreigabePflichtGeaendertVon"];
 function planFreigabeZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object") return { mandant: neuM };
-  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
-  /* Fehlt `einstellungen` oder ist es kein Objekt (null, Text, Zahl), gilt wie bei einem fehlenden Feld der
-     gespeicherte Stand — sonst schaltete die Planung den Entwurfsschutz mit einem Federstrich ab (Delta-Review WP-23b). */
-  if (!neuM.einstellungen || typeof neuM.einstellungen !== "object") {
-    if (!altM || !altM.einstellungen || typeof altM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+  /* Fehlt `einstellungen` oder ist es kein echtes Objekt (Array, null, Text, Zahl), gilt wie bei einem fehlenden Feld der
+     gespeicherte Stand — sonst schaltete die Planung den Entwurfsschutz über `{ ...[] } -> {}` ab (Delta-Review WP-23b / W13B). */
+  if (!istObjekt(neuM.einstellungen)) {
+    if (!altM || !istObjekt(altM.einstellungen)) return { mandant: neuM };
     return { mandant: { ...neuM, einstellungen: { ...altE } } };
   }
   const e = { ...neuM.einstellungen };

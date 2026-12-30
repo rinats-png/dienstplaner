@@ -1750,18 +1750,23 @@ html[data-v4-aktiv] input[type="checkbox"],
   }
 }
 
-/* W13B: Monatsplan Midnight Amber — kräftigere Aufmerksamkeit-Balken statt Pastell-Schrifttönen
-   sowie subtile Zellkante auf .planzelle (ohne globale Tokens in src/v4/tokens.js zu ändern). */
+/* W13B: Monatsplan Midnight Amber — kräftigere Aufmerksamkeit-Balken statt Pastell-Flächen
+   sowie subtile Zellkante auf .planzelle (ohne color-mix()/Farbliterale, ohne Tokens in src/v4/tokens.js zu ändern). */
 :root[data-v4-app][data-thema="dunkel"] .c15-plan .c15-aufm-balken[data-stufe="2"] {
-  background: color-mix(in srgb, var(--v4-danger) 65%, var(--v4-danger-light)) !important;
+  background: var(--v4-danger-light) !important;
+  border: 2px solid var(--v4-danger);
+  box-sizing: border-box;
 }
 :root[data-v4-app][data-thema="dunkel"] .c15-plan .c15-aufm-balken[data-stufe="1"] {
-  background: color-mix(in srgb, var(--v4-warn) 65%, var(--v4-warn-light)) !important;
+  background: var(--v4-warn-light) !important;
+  border: 2px solid var(--v4-warn);
+  box-sizing: border-box;
 }
 :root[data-v4-app][data-thema="dunkel"] .c15-plan .c15-aufm-balken[data-stufe="0"] {
   background: var(--v4-line-stark) !important;
   opacity: 0.45 !important;
 }
 :root[data-v4-app][data-thema="dunkel"] .c15-plan .planzelle {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v4-line-stark) 55%, transparent);
+  border: 1px solid var(--v4-line);
+  box-sizing: border-box;
 }

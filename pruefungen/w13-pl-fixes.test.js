@@ -144,6 +144,18 @@ describe("W13B P1 — RBAC server-side PUT /api/bestand (m.matrix, m.name, m.bun
         (n) => expect(n.einstellungen.sollWochenstunden).toBe(38)],
       ["m.einstellungen.urlaubsregeln", (m) => { m.einstellungen.urlaubsregeln = { uebertrag: 99 }; },
         (n) => expect(n.einstellungen.urlaubsregeln).toBeUndefined()],
+      ["m.einstellungen.kontoGrenzeHart", (m) => { m.einstellungen.kontoGrenzeHart = 120; },
+        (n) => expect(n.einstellungen.kontoGrenzeHart).toBeUndefined()],
+      ["m.einstellungen.feiertagsregel", (m) => { m.einstellungen.feiertagsregel = "bund"; },
+        (n) => expect(n.einstellungen.feiertagsregel).toBeUndefined()],
+      ["m.einstellungen.maxUrlaubJeEinheit", (m) => { m.einstellungen.maxUrlaubJeEinheit = 5; },
+        (n) => expect(n.einstellungen.maxUrlaubJeEinheit).toBeUndefined()],
+      ["m.einstellungen als Array []", (m) => { m.einstellungen = []; },
+        (n) => expect(n.einstellungen.planFreigabePflicht).toBe(true)],
+      ["m.einstellungen als null", (m) => { m.einstellungen = null; },
+        (n) => expect(n.einstellungen.planFreigabePflicht).toBe(true)],
+      ["m.einstellungen als String", (m) => { m.einstellungen = "ungueltig"; },
+        (n) => expect(n.einstellungen.planFreigabePflicht).toBe(true)],
       ["m.einstellungen.ausfallkette", (m) => { m.einstellungen.ausfallkette = { an: true }; },
         (n) => expect(n.einstellungen.ausfallkette).toBeUndefined()],
     ];
@@ -173,7 +185,7 @@ describe("W13B P1 — RBAC server-side PUT /api/bestand (m.matrix, m.name, m.bun
     expect(nachOl.einstellungen.aufbewahrung).toEqual({ lohnunterlagen: 10 });
   });
 
-  it("orgFelderGeaendert und orgFelderAusGespeichert schützen alle neuen org.edit-Felder konsistent", () => {
+  it("orgFelderGeaendert und orgFelderAusGespeichert schützen alle neuen org.edit-Felder konsistent inkl. m.einstellungen=[]", () => {
     const alt = betrieb();
     const manip = kopie(alt);
     manip.matrix.planer.push("org.edit");
@@ -186,6 +198,9 @@ describe("W13B P1 — RBAC server-side PUT /api/bestand (m.matrix, m.name, m.bun
     expect(zurueck.name).toBe(alt.name);
     expect(zurueck.bundesland).toBe(alt.bundesland);
     expect(zurueck.einstellungen.aufbewahrung).toBeUndefined();
+    const arrayVersuch = { ...kopie(alt), einstellungen: [] };
+    expect(orgFelderGeaendert(alt, arrayVersuch)).toMatch(/Betriebseinstellung/);
+    expect(orgFelderAusGespeichert(alt, arrayVersuch).einstellungen).toEqual(alt.einstellungen);
   });
 });
 
@@ -257,11 +272,17 @@ describe("W13B P2 — UI-Überlauf, Grammatik, Doppelpunkt & Self-Loop", () => {
     expect(html).toContain("max-width:100%");
   });
 
-  it("PlanungsreifeKarte unterdrückt Self-Loop 'Monatsplan öffnen' bei aktuelleAnsicht='plan'", () => {
+  it("PlanungsreifeKarte unterdrückt Self-Loop 'Monatsplan öffnen' bei aktuelleAnsicht='plan' (mit Positiv-Gegenprobe)", () => {
     const m = betrieb({ freigaben: { "2026-12": { stand: 1, zeit: "2026-12-01" } } });
     const sitz = { rolle: "kunde", mandant: m, person: m.personen[1], zugangRolle: "planer" };
     const mitPlan = renderToStaticMarkup(h(PlanungsreifeKarte, { sitz, ym: "2026-12", gehZu: () => {}, aktuelleAnsicht: "plan" }));
     expect(mitPlan).not.toContain("Monatsplan öffnen");
+    const ohnePlan = renderToStaticMarkup(h(PlanungsreifeKarte, { sitz, ym: "2026-12", gehZu: () => {} }));
+    expect(ohnePlan).toContain("Monatsplan öffnen");
+    const mOffen = betrieb({ freigaben: {} });
+    const sitzOffen = { rolle: "kunde", mandant: mOffen, person: mOffen.personen[1], zugangRolle: "planer" };
+    expect(renderToStaticMarkup(h(PlanungsreifeKarte, { sitz: sitzOffen, ym: "2026-12", gehZu: () => {}, aktuelleAnsicht: "plan" })))
+      .not.toContain("Monatsplan öffnen");
   });
 
   it("tagesdetail.jsx, selbstplanung.jsx, monatsplan.jsx & crystal.css enthalten die gezielten Korrekturen", () => {
