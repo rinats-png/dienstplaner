@@ -55,7 +55,7 @@ const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 
-export const FORMEL_GEFAHR_MUSTER = /^[\s\p{Cf}\p{Cc}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$))/u;
+export const FORMEL_GEFAHR_MUSTER = /^(?:[\t\r]|[\s\p{Cf}\p{Cc}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)))/u;
 
 function sichereBytes(bytes, maxBytes = LOKAL_BYTES_MAX) {
   if (!(bytes instanceof Uint8Array)) return null;
@@ -239,18 +239,18 @@ function bewerteKopfZeile(reihe) {
   let datenAlleWt = true;
   let hatPersonKopf = false;
   let hatDatumKopf = -1;
-  const eindeutigeDaten = new Set();
+  const alleEindeutig = new Set();
 
   for (let c = 0; c < reihe.length; c += 1) {
     const s = String(reihe[c] ?? "").trim();
     if (!s) continue;
     nichtLeer += 1;
+    alleEindeutig.add(s.toLowerCase());
     if (PERSON_KOPF_EXAKT_MUSTER.test(s)) hatPersonKopf = true;
     if (hatDatumKopf < 0 && DATUM_KOPF_EXAKT_MUSTER.test(s)) hatDatumKopf = c;
     if (istDatumZelle(s)) datumTreffer += 1;
     if (c >= 1) {
       datenSpaltenNichtLeer += 1;
-      eindeutigeDaten.add(s.toLowerCase());
       const istWt = WOCHENTAG_MUSTER.test(s);
       const istGrp = GRUPPEN_KOPF_MUSTER.test(s);
       if (istWt) wochentagTreffer += 1;
@@ -260,8 +260,9 @@ function bewerteKopfZeile(reihe) {
       if (!istWt && !istGrp) datenAlleGruppeOderWt = false;
     }
   }
-  const einheitlichesBanner = nichtLeer >= 2 && datenSpaltenNichtLeer >= 1 && eindeutigeDaten.size === 1
-    && !hatPersonKopf && hatDatumKopf < 0 && datumTreffer === 0 && wochentagTreffer === 0 && gruppenTreffer === 0;
+  const sp0NichtLeer = Boolean(String(reihe[0] ?? "").trim());
+  const einheitlichesBanner = sp0NichtLeer && nichtLeer >= 2 && datenSpaltenNichtLeer >= 1 && alleEindeutig.size === 1
+    && !hatPersonKopf && hatDatumKopf < 0 && datumTreffer === 0 && wochentagTreffer === 0;
 
   return {
     nichtLeer,
@@ -392,6 +393,8 @@ function normalisiereTabellenKopf(rohReihen) {
     if (teile.length === 1) return teile[0];
     const datumTeil = teile.find((v) => istDatumZelle(v));
     if (datumTeil) return datumTeil;
+    const schluesselTeil = teile.find((v) => PERSON_KOPF_EXAKT_MUSTER.test(v) || DATUM_KOPF_EXAKT_MUSTER.test(v));
+    if (schluesselTeil) return schluesselTeil;
     if (istTransponiertVorab && c !== kopfDatumCol) {
       return teile[teile.length - 1];
     }
@@ -2146,6 +2149,8 @@ function leseArbeitsmappenBlaetter(archiv) {
     const relMuster = /<(?:[A-Za-z_][\w.-]*:)?Relationship\b([^>]*?)\/?>/g;
     let rm;
     while ((rm = relMuster.exec(relsXml)) !== null) {
+      const targetMode = (leseXmlAttr(rm[1], "TargetMode") || "").toLowerCase();
+      if (targetMode === "external") continue;
       const id = leseXmlAttr(rm[1], "Id");
       const target = leseXmlAttr(rm[1], "Target");
       if (!id || !target) continue;
@@ -2198,7 +2203,9 @@ function parseMergeBereich(ref) {
   const c1 = Math.min(c1Roh, c2Roh);
   const c2 = Math.max(c1Roh, c2Roh);
   if (r2 >= XLSX_MAX_ROW_NUM) return null;
-  return { r1, c1, r2, c2, bereich: `${m[1].toUpperCase()}${r1 + 1}:${m[3].toUpperCase()}${r2 + 1}` };
+  const colName1 = c1Roh <= c2Roh ? m[1] : m[3];
+  const colName2 = c1Roh <= c2Roh ? m[3] : m[1];
+  return { r1, c1, r2, c2, bereich: `${colName1.toUpperCase()}${r1 + 1}:${colName2.toUpperCase()}${r2 + 1}` };
 }
 
 function parseXlsxBlatt(sheetXml, sharedStrings) {
@@ -2315,7 +2322,13 @@ function parseXlsxBlatt(sheetXml, sharedStrings) {
         else if (ziel[c] !== ankerWert) mergeKonflikt = true;
         rowMap.set(r, ziel);
       }
-      if (mergeZellenGesamt >= XLSX_MAX_MERGE_ZELLEN) break;
+      if (mergeZellenGesamt >= XLSX_MAX_MERGE_ZELLEN) {
+        if (r < rEnde) {
+          mergesGekuerzt = true;
+          gekuerzt = true;
+        }
+        break;
+      }
     }
   }
 
@@ -2542,7 +2555,10 @@ export function extrahiereLokalDokument(eingabe) {
   }
   const { mime } = eingabe;
   if (mime === MIME_CSV) return { art: "tabelle", ergebnis: extrahiereCsvTabelle(buf) };
-  if (mime === MIME_XLSX) return { art: "tabelle", ergebnis: extrahiereXlsxHinweise(buf) };
+  if (mime === MIME_XLSX) {
+    const ergebnis = extrahiereXlsxHinweise(buf);
+    return { art: ergebnis.code === "ODS_NICHT_UNTERSTUETZT" ? "unbekannt" : "tabelle", ergebnis };
+  }
   if (mime === MIME_ODS) {
     return {
       art: "unbekannt",

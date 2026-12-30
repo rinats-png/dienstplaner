@@ -15,6 +15,7 @@ import { deflateRawSync } from "node:zlib";
 
 import { MIME_CSV, MIME_XLSX } from "../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs";
 import {
+  neutralisiereFormel,
   extrahiereCsvTabelle,
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
@@ -285,7 +286,7 @@ describe("W11-07 — XLSX: verbundene Zellen, Namespace x:, Mehrblatt & ODS", ()
       ["content.xml", "<office:document-content/>"],
     ]);
     const alsXlsx = extrahiereLokalDokument({ mime: MIME_XLSX, bytes: odsZip });
-    expect(alsXlsx.art).toBe("tabelle");
+    expect(alsXlsx.art).toBe("unbekannt");
     expect(alsXlsx.ergebnis).toMatchObject({
       format: "ods",
       quelle: "ods_nicht_unterstuetzt",
@@ -304,5 +305,90 @@ describe("W11-07 — XLSX: verbundene Zellen, Namespace x:, Mehrblatt & ODS", ()
 
     const csvOk = extrahiereLokalDokument({ mime: MIME_CSV, bytes: Buffer.from("Name;01.01.2027\nAnna;F\n", "utf8") });
     expect(csvOk.ergebnis.tabellenLayout).toBe("matrix");
+  });
+
+  it("überspringt vollbreit verbundene Gruppen-Banner (Team A, Januar 2027, KW 01) ohne kopfzeile/transponiert zu brechen", () => {
+    const matrixXml = '<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData>'
+      + `<row r="1">${zelle("A1", "Januar 2027")}</row>`
+      + `<row r="2">${zelle("A2", "Name")}${zelle("B2", "01.01.2027")}${zelle("C2", "02.01.2027")}${zelle("D2", "03.01.2027")}</row>`
+      + `<row r="3">${zelle("A3", "Anna")}${zelle("B3", "F")}${zelle("C3", "S")}${zelle("D3", "N")}</row>`
+      + '</sheetData><mergeCells><mergeCell ref="A1:D1"/></mergeCells></worksheet>';
+    const mErg = extrahiereXlsxHinweise(baueXlsx({ sheets: [{ name: "Jan", xml: matrixXml }] }));
+    expect(mErg.uebersprungeneTitelZeilen).toBe(1);
+    expect(mErg.kopfzeile).toEqual(["Name", "01.01.2027", "02.01.2027", "03.01.2027"]);
+    expect(zuordnenDienstplanEntwurf(mErg, MANDANT, { monat: "2027-01" }).ungueltigeDaten).toEqual([]);
+
+    for (const banner of ["Team A", "Bereich Nord", "Objekt Süd", "KW 01"]) {
+      const transXml = '<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData>'
+        + `<row r="1">${zelle("A1", banner)}</row>`
+        + `<row r="2">${zelle("A2", "Datum")}${zelle("B2", "Anna")}${zelle("C2", "Ben")}${zelle("D2", "Clara")}</row>`
+        + `<row r="3">${zelle("A3", "01.01.2027")}${zelle("B3", "F")}${zelle("C3", "S")}${zelle("D3", "N")}</row>`
+        + `<row r="4">${zelle("A4", "02.01.2027")}${zelle("B4", "S")}${zelle("C4", "N")}${zelle("D4", "F")}</row>`
+        + '</sheetData><mergeCells><mergeCell ref="A1:D1"/></mergeCells></worksheet>';
+      const tErg = extrahiereXlsxHinweise(baueXlsx({ sheets: [{ name: "Trans", xml: transXml }] }));
+      expect(tErg.uebersprungeneTitelZeilen, banner).toBe(1);
+      expect(tErg.transponiert, banner).toBe(true);
+      expect(tErg.kopfzeile, banner).toEqual(["Datum", "Anna", "Ben", "Clara"]);
+      expect(zuordnenDienstplanEntwurf(tErg, MANDANT, { monat: "2027-01" }).zuordnungen, banner).toHaveLength(6);
+    }
+  });
+
+  it("begrenzt XLSX_MAX_MERGES (500) und XLSX_MAX_MERGE_ZELLEN (50000), behandelt A1:A1, getauschte Refs und kaputtes XML", () => {
+    const vieleMerges = Array.from({ length: 505 }, (_, i) => `<mergeCell ref="A${(i % 400) + 1}:B${(i % 400) + 1}"/>`).join("");
+    const xml505 = `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1">${zelle("A1", "Name")}${zelle("B1", "01.01.2027")}</row></sheetData><mergeCells>${vieleMerges}</mergeCells></worksheet>`;
+    const erg505 = extrahiereXlsxHinweise(baueXlsx({ sheets: [{ name: "M", xml: xml505 }] }));
+    expect(erg505.gekuerzt).toBe(true);
+    expect(erg505.xlsxHinweise.verbundeneZellen.gekuerzt).toBe(true);
+    expect(erg505.xlsxHinweise.verbundeneZellen.anzahl).toBe(505);
+
+    const xmlGross = `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1">${zelle("A1", "X")}</row><row r="2">${zelle("A2", "Y")}</row></sheetData>`
+      + '<mergeCells><mergeCell ref="A1:CV500"/><mergeCell ref="A1:B2"/></mergeCells></worksheet>';
+    const ergGross = extrahiereXlsxHinweise(baueXlsx({ sheets: [{ name: "G", xml: xmlGross }] }));
+    expect(ergGross.gekuerzt).toBe(true);
+    expect(ergGross.xlsxHinweise.verbundeneZellen.gekuerzt).toBe(true);
+
+    const xmlKlein = `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1">${zelle("A1", "Name")}${zelle("B1", "01.01.2027")}</row><row r="2">${zelle("A2", "Anna")}</row></sheetData>`
+      + '<mergeCells><mergeCell ref="A1:A1"/><mergeCell ref="B2:A2"/></mergeCells></worksheet>';
+    const ergKlein = extrahiereXlsxHinweise(baueXlsx({ sheets: [{ name: "K", xml: xmlKlein }] }));
+    expect(ergKlein.xlsxHinweise.verbundeneZellen.bereiche).toEqual(["A1:A1", "A2:B2"]);
+    expect(ergKlein.zeilen[0]).toEqual(["Anna", "Anna"]);
+
+    expect(extrahiereXlsxHinweise(baueXlsx({ sheets: [{ name: "Leer", xml: "" }] })).xlsxHinweise.nurHinweise).toBe(true);
+    expect(extrahiereXlsxHinweise(baueXlsx({ sheets: [{ name: "Kaputt", xml: "<worksheet><row><c" }] })).xlsxHinweise.nurHinweise).toBe(true);
+  });
+
+  it("blockiert alle gefährlichen Rel-Targets (Backslash, file://, https://, fehlend, External)", () => {
+    const plan = `<worksheet><sheetData><row r="1">${zelle("A1", "Name")}${zelle("B1", "01.01.2027")}</row></sheetData></worksheet>`;
+    for (const [target, extra] of [
+      ["worksheets\\sheet1.xml", ""],
+      ["file:///etc/passwd", ""],
+      ["https://example.invalid/s.xml", ""],
+      ["worksheets/missing.xml", ""],
+      ["worksheets/sheet1.xml", ' TargetMode="External"'],
+    ]) {
+      const buf = baueXlsx({
+        sheets: [{ name: "T", xml: plan }],
+        relsXml: `<Relationships><Relationship Id="rId1" Target="${target}"${extra}/></Relationships>`,
+      });
+      const erg = extrahiereXlsxHinweise(buf);
+      expect(erg.kopfzeile, target + extra).toEqual([]);
+      expect(erg.xlsxHinweise.nurHinweise, target + extra).toBe(true);
+    }
+  });
+
+  it("neutralisiert alleinstehendes führendes Tab/CR sowie klassische Formelpräfixe und schont -12,5", () => {
+    for (const danger of ["+cmd", "-cmd", "@SUM(1)", "\t=cmd", "\r=cmd", "\tfoo", "\rfoo", "\u200B=cmd"]) {
+      const erg = neutralisiereFormel(danger);
+      expect(erg.neutralisiert, JSON.stringify(danger)).toBe(true);
+      expect(erg.wert.startsWith("'"), JSON.stringify(danger)).toBe(true);
+    }
+    for (const safe of ["-12,5", "-", "Anna", "06:00-14:00"]) {
+      expect(neutralisiereFormel(safe), safe).toEqual({ wert: safe, neutralisiert: false });
+    }
+
+    const csvMulti = Buffer.from('Name;Notiz;01.01.2027\r\n"Müller; Anna";"Zeile 1\nZeile 2";F\r\n', "utf8");
+    const erg = extrahiereCsvTabelle(csvMulti);
+    expect(erg.trennzeichen).toBe(";");
+    expect(erg.zeilen).toEqual([["Müller; Anna", "Zeile 1\nZeile 2", "F"]]);
   });
 });
