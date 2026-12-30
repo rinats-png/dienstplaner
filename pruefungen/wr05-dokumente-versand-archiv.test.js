@@ -341,6 +341,7 @@ describe("W-R10: Mehrseitiges PDF & XRechnung 3.0 XML", () => {
         ...musterRechnung().betreiber,
         endpointId: "DE123456789",
         endpointScheme: "9930",
+        kontaktName: "Buchhaltung & Team",
         telefon: "+49 30 000000",
       },
     }), { strict: true });

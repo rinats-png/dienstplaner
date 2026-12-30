@@ -499,6 +499,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
     let fehler = 0;
     const eintraege = [];
 
+    let monatAbgeschlossen = false;
     try {
       for (const k of kunden) {
         if (abbruch()) {
@@ -512,6 +513,9 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
           if (!aktPr.ok) return { ok: false, code: "ZUSTAND_BESCHAEDIGT" };
           const doc = aktPr.doc;
           const lauf = doc.laeufe[monat];
+          if (!lauf || lauf.lease?.ausfuehrungsId !== ausfuehrungsId) {
+            return { ok: true, leaseVerloren: true };
+          }
           const stand = lauf.kunden[key];
           if (ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
             return { ok: true, skip: true, stand: { ...stand } };
@@ -534,6 +538,10 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
 
         if (!checkpointVor.ok) {
           return { ok: false, status: 500, code: checkpointVor.code, monat, monate: monatsErgebnisse };
+        }
+        if (checkpointVor.leaseVerloren) {
+          abgebrochen = true;
+          break;
         }
         if (checkpointVor.skip) {
           if (checkpointVor.nichtWiederholbar) {
@@ -592,11 +600,24 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
           };
         }
 
+        let checkpointNachStatus = "ok";
         await unterRaumsperre(RECHNUNGSLAUF_SPERRE, async () => {
           const aktPr = zustandPruefen(await store.get(stateKey, { type: "json" }));
-          if (!aktPr.ok) return;
+          if (!aktPr.ok) {
+            checkpointNachStatus = "zustand";
+            return;
+          }
           const doc = aktPr.doc;
-          const stand = doc.laeufe[monat].kunden[key];
+          const lauf = doc.laeufe[monat];
+          if (!lauf || lauf.lease?.ausfuehrungsId !== ausfuehrungsId) {
+            checkpointNachStatus = "lease_verloren";
+            return;
+          }
+          const stand = lauf.kunden?.[key];
+          if (!stand || ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
+            checkpointNachStatus = "bereits_abgeschlossen";
+            return;
+          }
           stand.aktualisiertAm = jetztIso;
           if (ergebnis.ok) {
             stand.status = ergebnis.status;
@@ -612,6 +633,13 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
           }
           await store.setJSON(stateKey, doc);
         });
+        if (checkpointNachStatus === "lease_verloren") {
+          abgebrochen = true;
+          break;
+        }
+        if (checkpointNachStatus !== "ok") {
+          continue;
+        }
 
         if (ergebnis.ok) {
           if (ergebnis.status === RECHNUNGSLAUF_STATUS.ERSTELLT) erstellt += 1;
@@ -644,11 +672,10 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
         if (!aktPr.ok) return;
         const doc = aktPr.doc;
         const lauf = doc.laeufe[monat];
-        if (!lauf) return;
-        if (lauf.lease && lauf.lease.ausfuehrungsId === ausfuehrungsId) {
-          lauf.lease = null;
-        }
-        if (!abgebrochen && laufIstAbgeschlossen(lauf)) {
+        if (!lauf || lauf.lease?.ausfuehrungsId !== ausfuehrungsId) return;
+        lauf.lease = null;
+        const leerOhneFehler = Object.keys(lauf.kunden).length === 0 && ungueltig === 0 && !abgebrochen && fehler === 0;
+        if (!abgebrochen && (leerOhneFehler || laufIstAbgeschlossen(lauf))) {
           lauf.status = "abgeschlossen";
           lauf.abgeschlossenAm = jetztIso;
           letzterMonatFortschreiben(doc, monat);
@@ -657,6 +684,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
         } else {
           lauf.status = RECHNUNGSLAUF_STATUS.OFFEN;
         }
+        monatAbgeschlossen = lauf.status === "abgeschlossen";
         await store.setJSON(stateKey, doc);
       });
     }
@@ -671,7 +699,7 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
       uebersprungen,
       bereitsErledigt,
       fehler,
-      abgeschlossen: !abgebrochen && fehler === 0,
+      abgeschlossen: monatAbgeschlossen,
       eintraege,
     });
   }
