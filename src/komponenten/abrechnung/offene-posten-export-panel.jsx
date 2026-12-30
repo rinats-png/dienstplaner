@@ -361,7 +361,7 @@ export function OffenePostenExportPanel({
   const zeigeEinstellungen = bereich === "alle" || bereich === "einstellungen";
 
   const laden = useCallback(async () => {
-    if (istDemo || hatInitialDaten) return;
+    if (istDemo || hatInitialDaten) return true;
     setLadeStatus("laedt");
     setFehler(null);
     try {
@@ -376,10 +376,12 @@ export function OffenePostenExportPanel({
       const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
       setDaten(postenAusApiNormalisieren(payload, json.sperren));
       setLadeStatus("geladen");
+      return true;
     } catch (e) {
       setLadeStatus("fehler");
       setMeldung(null);
       setFehler(e.message || "Offene Posten konnten nicht geladen werden.");
+      return false;
     }
   }, [basisPfad, istDemo, hatInitialDaten]);
 
@@ -420,12 +422,14 @@ export function OffenePostenExportPanel({
         delete neu[rechnungId];
         return neu;
       });
-      setMeldung(
-        aktion === "mahnstopp"
-          ? `Mahnstopp für Rechnung ${rechnungId} gesetzt.`
-          : `Mahnstopp für Rechnung ${rechnungId} aufgehoben.`,
-      );
-      await laden();
+      const geladenOk = await laden();
+      if (geladenOk !== false) {
+        setMeldung(
+          aktion === "mahnstopp"
+            ? `Mahnstopp für Rechnung ${rechnungId} gesetzt.`
+            : `Mahnstopp für Rechnung ${rechnungId} aufgehoben.`,
+        );
+      }
     } catch (e) {
       setFehler(e.message || "Mahnstopp konnte nicht aktualisiert werden.");
     } finally {
@@ -454,8 +458,10 @@ export function OffenePostenExportPanel({
         throw new Error((json && json.fehler) || "Mahnentwurf konnte nicht angelegt werden.");
       }
       setMahnstoppZweifaktorCode("");
-      setMeldung(`Mahnentwurf für Rechnung ${rechnungId} angelegt (kein Versand; Live-Mahnversand bleibt gesperrt).`);
-      await laden();
+      const geladenOk = await laden();
+      if (geladenOk !== false) {
+        setMeldung(`Mahnentwurf für Rechnung ${rechnungId} angelegt (kein Versand; Live-Mahnversand bleibt gesperrt).`);
+      }
     } catch (e) {
       setFehler(e.message || "Mahnentwurf konnte nicht angelegt werden.");
     } finally {
@@ -519,8 +525,10 @@ export function OffenePostenExportPanel({
       setKorrekturGrund("");
       setKorrekturBetrag("");
       setKorrekturUstSatz("");
-      setMeldung(`Korrektur (${korrekturArt}) zur Rechnung ${korrekturRechnungId} als Entwurf protokolliert.`);
-      await laden();
+      const geladenOk = await laden();
+      if (geladenOk !== false) {
+        setMeldung(`Korrektur (${korrekturArt}) zur Rechnung ${korrekturRechnungId} als Entwurf protokolliert.`);
+      }
     } catch (e) {
       setFehler(e.message || "Korrekturbeleg konnte nicht erstellt werden.");
     } finally {
