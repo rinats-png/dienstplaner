@@ -1,11 +1,11 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { heute, fKurz, fLang, DOW } from "../lib/datum.js";
 import { istStunden, sollStunden, urlaubskonto, stundenkonto, kontoZeitraum, offeneErfassung, freigabeStand, abwArt, kontoVerlauf, personTag, pauseAnwesenheitFaelle, ABW } from "../lib/fachlogik.js";
 import { kontoStandText } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { addDays, dauer, dow } from "../regelwerk.js";
-import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf, darfKrankMelden, nurPruefzugang } from "../lib/berechtigung.js";
@@ -56,11 +56,13 @@ export function MeineSchichten({ sitz, akt, ym }) {
   const einheit = m.einheiten.find((e) => e.id === einheitAm(ich, heute()));
 
   const [sendet, setSendet] = useState(false);
+  const sendetRef = useRef(false);
   const sendeUrlaub = async () => {
-    if (sendet) return;
+    if (sendetRef.current || sendet) return;
     setFehler(null);
     const fe = urlaubAntragFehler(m, ich.id, form);
     if (fe) return setFehler(fe);
+    sendetRef.current = true;
     setSendet(true);
     try {
       const r = await akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
@@ -69,13 +71,20 @@ export function MeineSchichten({ sitz, akt, ym }) {
     } catch (e) {
       setFehler((e && e.message) || "Der Antrag konnte nicht gesendet werden.");
     } finally {
+      sendetRef.current = false;
       setSendet(false);
     }
   };
   const sendeTausch = async () => {
-    if (sendet) return;
+    if (sendetRef.current || sendet) return;
     setFehler(null);
-    if (!tausch.datum || !tausch.partnerId) return setFehler("Datum und Tauschpartner werden benötigt.");
+    const kandidaten = tausch.datum ? tauschPartnerKandidaten(m, ich, tausch.datum) : [];
+    const partnerGueltig = kandidaten.some((p) => String(p.id) === String(tausch.partnerId));
+    if (!tausch.datum || !partnerGueltig) {
+      if (tausch.partnerId && !partnerGueltig) setTausch((alt) => ({ ...alt, partnerId: "" }));
+      return setFehler("Datum und gültiger Tauschpartner werden benötigt.");
+    }
+    sendetRef.current = true;
     setSendet(true);
     try {
       const meinDienstId = personTag(m, ich, tausch.datum).dienstId || "";
@@ -92,6 +101,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
     } catch (e) {
       setFehler((e && e.message) || "Die Tauschanfrage konnte nicht gesendet werden.");
     } finally {
+      sendetRef.current = false;
       setSendet(false);
     }
   };
@@ -311,8 +321,9 @@ export function MeineSchichten({ sitz, akt, ym }) {
             <Field label="Dienst am" hint="Nur Tage, an denen du eingeteilt bist.">
               <Sel value={tausch.datum} onChange={(e) => {
                 const neuesDatum = e.target.value;
-                const partnerGueltig = tausch.partnerId && m.personen.some((p) => p.id === tausch.partnerId
-                  && p.id !== ich.id && p.imSchichtdienst !== false && imDienst(p, neuesDatum || heute()));
+                const partnerGueltig = tausch.partnerId && tauschPartnerKandidaten(m, ich, neuesDatum || heute())
+                  .some((p) => String(p.id) === String(tausch.partnerId));
+                setFehler(null);
                 setTausch({ ...tausch, datum: neuesDatum, partnerId: partnerGueltig ? tausch.partnerId : "" });
               }}>
                 <option value="">— wählen —</option>

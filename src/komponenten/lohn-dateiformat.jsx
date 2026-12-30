@@ -31,15 +31,15 @@ export function LohnDateiformat({ mk, ym, layout, setLayout, mitPlan = false }) 
           <input type="checkbox" checked={planVorschau} onChange={(e) => setPlanVorschau(e.target.checked)} />
           <span>Vorläufig mit Planzeiten prüfen</span>
         </label>)}
-      <div style={{ padding: "10px 20px 0", fontSize: 13, lineHeight: 1.55 }} role="status" data-lohn-pruefung>
-        {fehler.length === 0 && hinweise.length === 0 && <div>Formatprüfung: keine Auffälligkeiten ({p.datei.zeilen} {p.datei.zeilen === 1 ? "Zeile" : "Zeilen"}).</div>}
-        {fehler.length > 0 && <div style={{ color: C.warn, fontWeight: 600 }}>
+      <div style={{ padding: "10px 20px 0", fontSize: 13, lineHeight: 1.55 }} data-lohn-pruefung>
+        {fehler.length === 0 && hinweise.length === 0 && <div role="status">Formatprüfung: keine Auffälligkeiten ({p.datei.zeilen} {p.datei.zeilen === 1 ? "Zeile" : "Zeilen"}).</div>}
+        {fehler.length > 0 && <div role="status" style={{ color: C.warn, fontWeight: 600 }}>
           Formatprüfung: {fehler.length === 1 ? "1 Fehler" : `${fehler.length} Fehler`} — bitte vor der Übergabe klären.</div>}
         {fehler.map((b) => <div key={b.code} role="alert" style={{ color: C.warn }}>{b.text}</div>)}
         {hinweise.map((b) => <div key={b.code} style={{ color: C.dim }}>{b.text}</div>)}
       </div>
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim }}>
-        Vorschau{unvollendet ? (mitPlanAktiv ? " (vorläufig mit Planzeiten)" : " (Zwischenstand)") : ""} (Kopfzeile und erste Zeilen, so wie die Datei sie enthält)</div>
+        Vorschau{unvollendet ? (mitPlanAktiv ? " · vorläufig mit Planzeiten (Knopf „Vorläufig mit Planzeiten ausgeben“)" : " · Zwischenstand (Knopf „Zwischenstand als CSV“)") : ""} — Kopfzeile und erste Zeilen, so wie die Datei sie enthält</div>
       <Scrollbereich label="Vorschau der Lohnausgabe">
         <pre data-lohn-vorschau style={{ margin: 0, padding: "8px 20px 4px", fontSize: 12, lineHeight: 1.5, whiteSpace: "pre", fontFamily: "ui-monospace, Menlo, Consolas, monospace" }}>
           {p.vorschau.zeilen.join("\n")}</pre>

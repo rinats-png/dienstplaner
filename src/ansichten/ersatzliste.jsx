@@ -69,7 +69,9 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
             Einteilen</Btn>
           <button type="button" aria-expanded={begruendung === x.person.id}
             onClick={() => setBegruendung(begruendung === x.person.id ? null : x.person.id)}
-            aria-label={`Begründung für ${x.person.vorname} ${x.person.nachname} ${begruendung === x.person.id ? "ausblenden" : "anzeigen"}`}
+            aria-label={begruendung === x.person.id
+              ? `Begründung für ${x.person.vorname} ${x.person.nachname} ausblenden`
+              : `warum? Begründung für ${x.person.vorname} ${x.person.nachname} anzeigen`}
             style={{ border: "none", background: "transparent", color: C.dim, cursor: "pointer",
               fontSize: 13, minWidth: 24, minHeight: 24, padding: "0 6px", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{begruendung === x.person.id ? <Icon n="chevron-oben" size={14} /> : "warum?"}</button>
         </div>

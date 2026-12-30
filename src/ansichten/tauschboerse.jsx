@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { zeitText } from "../lib/format.js";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { abwArt, darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays } from "../regelwerk.js";
@@ -166,6 +166,7 @@ export function Tauschboerse({ sitz, akt }) {
   const [neu, setNeu] = useState(false);
   const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
   const [sendet, setSendet] = useState(false);
+  const sendetRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const boerse = offeneGesuche(m.anfragen, heute());
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
@@ -185,11 +186,12 @@ export function Tauschboerse({ sitz, akt }) {
   const eigeneDienste = Array.from({ length: 45 }, (_, i) => addDays(heute(), i))
     .filter((d) => personTag(m, ich, d).dienstId);
   const partnerKandidaten = tauschPartnerKandidaten(m, ich, f.datum || heute());
-  const schliessen = () => { setFehler(null); setNeu(false); };
+  const schliessen = () => { if (sendetRef.current || sendet) return; setFehler(null); setNeu(false); };
   const einstellen = async () => {
-    if (!f.datum || sendet) return;
+    if (!f.datum || sendetRef.current || sendet) return;
     setFehler(null);
     const partnerId = partnerKandidaten.some((p) => String(p.id) === String(f.partnerId)) ? f.partnerId : null;
+    sendetRef.current = true;
     setSendet(true);
     try {
       const r = await akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
@@ -199,6 +201,7 @@ export function Tauschboerse({ sitz, akt }) {
     } catch (e) {
       setFehler((e && e.message) || "Das Tauschgesuch konnte nicht eingestellt werden.");
     } finally {
+      sendetRef.current = false;
       setSendet(false);
     }
   };
