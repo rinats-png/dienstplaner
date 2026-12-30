@@ -263,7 +263,7 @@ export const WECHSEL = Object.freeze({
     + "einen aktuellen Code vom alten Gerät; bis der Wechsel bestätigt ist, gilt das alte weiter.",
   zugang: "Sonst bittest du die Leitung oder den Betreiber um einen neuen Zugangscode (den Zugang einer Leitung vergibt nur der Betreiber); "
     + "der alte gilt dann nicht mehr, und du richtest den Faktor am neuen Gerät neu ein.",
-  betreiber: "Mit einem persönlichen Wiederherstellungscode kommst du bei Geräteverlust weiter; ohne App und Codes hilft nur das Offline-Zurücksetzen auf dem Server (mit optionaler WR-4-Zweitfreigabe, falls aktiviert); danach richtest du den Faktor neu ein.",
+  betreiber: "Mit einem persönlichen Wiederherstellungscode kommst du bei Geräteverlust weiter; ohne App und Codes ist das Offline-Zurücksetzen auf dem Server nur mit vorher aktivierter optionaler WR-4-Zweitfreigabe und hinterlegter Vertrauensperson möglich (bei deaktiviertem Schalter gesperrt, kein Solo-Reset); danach richtest du den Faktor neu ein.",
   verwalter: "Mit einem persönlichen Wiederherstellungscode arbeitest du weiter; sind App und Codes weg, erneuert der technische Betrieb den Verwalterschlüssel offline; danach richtest du den zweiten Faktor neu ein.",
 });
 
@@ -285,7 +285,7 @@ export const VERLUST = Object.freeze({
   ],
   betreiber: [
     "Hast du noch Wiederherstellungscodes? Dann melde dich mit Betreibercode und einem persönlichen Wiederherstellungscode anstelle des App-Codes an (ohne zweite Person). Jeder Code gilt einmal.",
-    "Bei Verlust von Gerät und Codes setzt der Serverbetreiber den Faktor offline zurück (Betriebshandbuch, erfordert die optionale WR-4-Zweitfreigabe bei aktiviertem Schalter). Eine Wiederherstellung über das Netz gibt es dafür nicht.",
+    "Bei Verlust von Gerät und Codes ist das Zurücksetzen offline (Betriebshandbuch) nur mit vorher aktivierter optionaler WR-4-Zweitfreigabe und hinterlegter Vertrauensperson möglich; bei deaktiviertem Schalter ist das Zurücksetzen gesperrt (kein Solo-Reset). Eine Wiederherstellung über das Netz gibt es dafür nicht.",
   ],
   verwalter: [
     "Hast du noch Wiederherstellungscodes? Dann arbeite mit einem persönlichen Wiederherstellungscode anstelle des App-Codes weiter (ohne zweite Person). Jeder Code gilt einmal.",

@@ -179,10 +179,10 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
           {art === "betreiber"
             ? "Gerätewechsel oder Verlust des Authenticators: Fehlt nur das Smartphone, kannst du dich weiterhin mit einem persönlichen Wiederherstellungscode anmelden (einzeln nutzbar, ohne zweite Person). "
               + "Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. Nur wenn Gerät und alle Wiederherstellungscodes verloren sind, setzt der Serverbetreiber den Faktor offline zurück "
-              + "(Werkzeug betreiber-2fa-zuruecksetzen, erfordert die optionale WR-4-Zweitfreigabe bei aktiviertem Schalter CENTRIC_BETREIBER_WR4_FREIGABE=1); danach richtest du ihn hier oder an der Anmeldemaske neu ein. "
+              + "(Werkzeug betreiber-2fa-zuruecksetzen — nur mit vorher aktivierter optionaler WR-4-Zweitfreigabe bei CENTRIC_BETREIBER_WR4_FREIGABE=1 und hinterlegter Vertrauensperson; bei deaktiviertem Schalter gesperrt, kein Solo-Reset); danach richtest du ihn hier oder an der Anmeldemaske neu ein. "
             : art === "verwalter"
               ? "Gerätewechsel oder Verlust des Authenticators: Fehlt nur das Smartphone, arbeite mit einem persönlichen Wiederherstellungscode weiter (einzeln nutzbar, ohne zweite Person). "
-                + "Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. Sind Gerät und alle Wiederherstellungscodes verloren, muss der Verwalterschlüssel offline über den technischen Betrieb erneuert werden "
+                + "Über das Netz lässt sich der zweite Faktor hier nur mit Verwalterschlüssel und frischem Code abschalten. Sind Gerät und alle Wiederherstellungscodes verloren, muss der Verwalterschlüssel offline über den technischen Betrieb erneuert werden "
                 + "(kein Netz-Reset, nicht über betreiber-2fa-zuruecksetzen); danach richtest du den Faktor hier neu ein. "
               : "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "
                 + "Nutze bei Verlust den Weg „Zugang verloren“ unten oder bitte die Leitung bzw. den Betreiber um einen neuen Zugangscode. "}
