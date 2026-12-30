@@ -509,7 +509,7 @@ describe("F-19 (55-F7B): EXIF-/Metadaten-Bereinigung fail-closed vor OCR-Sidecar
   });
 });
 
-describe("W11-04: KI-Funktionen UX (Fehlercodes, Leerzustand & Rückfall-Hinweis bei creditsFreigabe)", () => {
+describe("KI-Funktionen UX: Fehlercodes, Leerzustand & Rückfall-Hinweis bei Credit-Freigabe", () => {
   const gueltigerEntwurf = {
     verfuegbar: true,
     text: "Kurze geprüfte Zusammenfassung.",
@@ -577,5 +577,20 @@ describe("W11-04: KI-Funktionen UX (Fehlercodes, Leerzustand & Rückfall-Hinweis
 
   it("F10/F14 Personalansatz: meldet 503 als vorübergehend nicht verfügbar", async () => {
     expect(await personalansatzVomServer({ funktion: "F10" }, async () => ({ status: 503 }))).toEqual({ ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.voruebergehend });
+  });
+
+  it("F3/F18 Laufzeit-Schutz: Eingabewechsel setzt busy zurück und 8-Credit-Aufruf behält verbessert/ohneZahlen", () => {
+    const wurzelDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const ausfallSrc = readFileSync(path.join(wurzelDir, "src/ansichten/intelligence/AusfallVorschlag.jsx"), "utf8");
+    for (const name of ["waehlePerson", "waehleVon", "waehleBis", "waehleWeitere"]) {
+      const m = new RegExp(`const ${name} = useCallback\\(([\\s\\S]*?)\\}, \\[\\]\\);`).exec(ausfallSrc);
+      expect(m, name).not.toBeNull();
+      expect(m[1], `${name} setzt laufNr`).toContain("laufNr.current += 1;");
+      expect(m[1], `${name} setzt busy zurück`).toContain("setBusy(false);");
+    }
+
+    const gutachtenSrc = readFileSync(path.join(wurzelDir, "src/ansichten/intelligence/Gutachten.jsx"), "utf8");
+    expect(gutachtenSrc).toMatch(/busy:\s*true[\s\S]{0,180}istKi \? \{ verbessert: prev\.verbessert, ohneZahlen: prev\.ohneZahlen \} : \{\}/);
+    expect(gutachtenSrc).toMatch(/r\.ergebnis === null && istKi \? \{ verbessert: prev\.verbessert, ohneZahlen: prev\.ohneZahlen \} : \{\}/);
   });
 });

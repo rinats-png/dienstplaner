@@ -158,7 +158,12 @@ export function PlanGutachten({ ym, sitz, oeffneTag = null, zeigeVerbessern = ()
     const meins = ++nr.current;
     const istKi = Boolean(opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe) && opt.creditsFreigabe > 0);
     setKiBestaetigungOffen(false);
-    setS((prev) => ({ busy: true, ergebnis: istKi ? prev.ergebnis : null, meldung: "" }));
+    setS((prev) => ({
+      busy: true,
+      ergebnis: istKi ? prev.ergebnis : null,
+      meldung: "",
+      ...(istKi ? { verbessert: prev.verbessert, ohneZahlen: prev.ohneZahlen } : {}),
+    }));
     const r = opt ? await gutachtenHolen(ym, laden, opt) : await gutachtenHolen(ym, laden);
     if (nr.current !== meins) return;
     const id = r.ergebnis && r.ergebnis.verbesserung && r.ergebnis.verbesserung.auftragId;

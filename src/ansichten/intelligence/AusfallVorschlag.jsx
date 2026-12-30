@@ -274,13 +274,14 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
   }, [status, rolle]);
   const waehlePerson = useCallback((id) => {
     laufNr.current += 1;
+    setBusy(false);
     setPersonId(id);
     setWeitere((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev));
     setSprachBestaetigungOffen(false);
   }, []);
-  const waehleVon = useCallback((v) => { laufNr.current += 1; setVon(v); setSprachBestaetigungOffen(false); }, []);
-  const waehleBis = useCallback((b) => { laufNr.current += 1; setBis(b); setSprachBestaetigungOffen(false); }, []);
-  const waehleWeitere = useCallback((w) => { laufNr.current += 1; setWeitere(w); setSprachBestaetigungOffen(false); }, []);
+  const waehleVon = useCallback((v) => { laufNr.current += 1; setBusy(false); setVon(v); setSprachBestaetigungOffen(false); }, []);
+  const waehleBis = useCallback((b) => { laufNr.current += 1; setBusy(false); setBis(b); setSprachBestaetigungOffen(false); }, []);
+  const waehleWeitere = useCallback((w) => { laufNr.current += 1; setBusy(false); setWeitere(w); setSprachBestaetigungOffen(false); }, []);
   const los = useCallback(async (opt = null) => {
     const meins = ++laufNr.current;
     const istCreditFreigabe = Boolean(opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe) && opt.creditsFreigabe > 0);
