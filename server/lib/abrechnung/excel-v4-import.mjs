@@ -467,7 +467,108 @@ function sharedStringsLesen(dateien) {
   return liste;
 }
 
-function worksheetZeilenLesen(xmlBuf, sharedStrings, warnungen, blattName) {
+const EXCEL_BUILTIN_DATE_NUM_FMT_IDS = new Set([
+  14, 15, 16, 17, 22,
+  27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+  50, 51, 52, 53, 54, 55, 56, 57, 58,
+]);
+
+const DATUM_SPALTEN_NORM = new Set([
+  "beginn", "vertragsbeginn", "beginnam", "gueltigab", "gueltigbis",
+  "start", "startdatum", "ende", "vertragsende", "enddatum",
+  "datum", "rechnungsdatum", "angebotdatum", "angebotsdatum", "stichtag",
+  "faellig", "faelligam", "kuendigung", "kuendigungam", "kuendigungsdatum",
+  "ablauf", "ablaufam", "ablaufdatum", "erstelltam", "gezahltam",
+  "bezahltam", "eingangam", "gebuchtam", "laufzeitbis", "laufzeitab",
+  "startdate", "enddate", "validfrom", "validto", "date",
+]);
+
+function istDatumSpalte(name) {
+  const norm = String(name || "").toLowerCase().replace(/[\s_-]+/g, "");
+  return DATUM_SPALTEN_NORM.has(norm);
+}
+
+const EXCEL_SERIE_PLAUSIBEL_MIN = 25569; // 1970-01-01
+const EXCEL_SERIE_PLAUSIBEL_MAX = 73415; // 2100-12-31
+
+/**
+ * Wandelt eine numerische Excel-Datumsseriennummer (1900-Epoche inkl. 1900-Schaltjahrfehler
+ * oder optional 1904-Epoche) in ein ISO-Datum `JJJJ-MM-TT` um.
+ * Beispiel: `46023` -> `"2026-01-01"`. Ungültige Werte (inkl. Seriennummer `60` = 1900-02-29) liefern `null`.
+ * Mit `plausibel: true` (ungestylter Spaltennamen-/Legacy-Fallback) werden nur Werte im Bereich
+ * `1970-01-01`..`2100-12-31` akzeptiert, damit z. B. `"2026"` nicht still zu `"1905-07-18"` wird.
+ * @param {unknown} wert
+ * @param {{ date1904?: boolean, plausibel?: boolean }} [opt]
+ * @returns {string | null}
+ */
+export function excelSerienDatumZuIso(wert, { date1904 = false, plausibel = false } = {}) {
+  let n;
+  if (typeof wert === "number") {
+    n = wert;
+  } else if (typeof wert === "string" && /^\d{1,7}(?:\.\d+)?$/.test(wert.trim())) {
+    n = Number(wert.trim());
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(n)) return null;
+  if (date1904) {
+    if (n < 0 || n >= 2957004) return null;
+    const tag1900 = Math.floor(n) + 1462;
+    if (plausibel && (tag1900 < EXCEL_SERIE_PLAUSIBEL_MIN || tag1900 > EXCEL_SERIE_PLAUSIBEL_MAX)) return null;
+    const d = new Date((tag1900 - 25569) * 86_400_000);
+    if (!Number.isFinite(d.getTime())) return null;
+    return `${String(d.getUTCFullYear()).padStart(4, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  }
+  if (n < 1 || n >= 2958466) return null;
+  const tag = Math.floor(n);
+  if (tag === 60) return null; // Excel-1900-Schaltjahrfehler (1900-02-29 existiert nicht)
+  if (plausibel && (tag < EXCEL_SERIE_PLAUSIBEL_MIN || tag > EXCEL_SERIE_PLAUSIBEL_MAX)) return null;
+  const korrigiert = tag < 60 ? tag - 25568 : tag - 25569;
+  const d = new Date(korrigiert * 86_400_000);
+  if (!Number.isFinite(d.getTime())) return null;
+  return `${String(d.getUTCFullYear()).padStart(4, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+function istDatumsNumFmtCode(code) {
+  const bereinigt = String(code || "")
+    .replace(/"[^"]*"/g, "")
+    .replace(/\\./g, "")
+    .replace(/\[[^\]]*\]/g, "");
+  return /[yYdD]/.test(bereinigt);
+}
+
+function datumsStylesAusXml(dateien) {
+  const stylesBuf = dateien.get("xl/styles.xml");
+  const datumsStyles = new Set();
+  if (!stylesBuf) return datumsStyles;
+  const root = xmlParsen(stylesBuf);
+  const customDatumsIds = new Set();
+  const numFmts = root.kinder.find((k) => k.name === "numFmts");
+  if (numFmts) {
+    for (const nf of numFmts.kinder) {
+      if (nf.name !== "numFmt") continue;
+      const id = Number.parseInt(nf.attrs.numFmtId || "", 10);
+      if (Number.isInteger(id) && istDatumsNumFmtCode(nf.attrs.formatCode)) {
+        customDatumsIds.add(id);
+      }
+    }
+  }
+  const cellXfs = root.kinder.find((k) => k.name === "cellXfs");
+  if (cellXfs) {
+    let idx = 0;
+    for (const xf of cellXfs.kinder) {
+      if (xf.name !== "xf") continue;
+      const id = Number.parseInt(xf.attrs.numFmtId || "0", 10);
+      if (EXCEL_BUILTIN_DATE_NUM_FMT_IDS.has(id) || customDatumsIds.has(id)) {
+        datumsStyles.add(idx);
+      }
+      idx += 1;
+    }
+  }
+  return datumsStyles;
+}
+
+function worksheetZeilenLesen(xmlBuf, sharedStrings, warnungen, blattName, { datumsStyles = null, date1904 = false } = {}) {
   const root = xmlParsen(xmlBuf);
   const sheetData = root.kinder.find((k) => k.name === "sheetData");
   if (!sheetData) return [];
@@ -503,7 +604,13 @@ function worksheetZeilenLesen(xmlBuf, sharedStrings, warnungen, blattName) {
         const rohNum = vEl.text.trim();
         const num = Number(rohNum);
         const unsichereGanzzahl = /^-?\d+$/.test(rohNum) && !Number.isSafeInteger(num);
-        wert = Number.isFinite(num) && !unsichereGanzzahl ? num : rohNum;
+        const styleIdx = c.attrs.s !== undefined ? Number.parseInt(c.attrs.s, 10) : -1;
+        if (Number.isFinite(num) && !unsichereGanzzahl && datumsStyles && Number.isInteger(styleIdx) && datumsStyles.has(styleIdx)) {
+          const iso = excelSerienDatumZuIso(num, { date1904 });
+          wert = iso || num;
+        } else {
+          wert = Number.isFinite(num) && !unsichereGanzzahl ? num : rohNum;
+        }
       } else if (fEl) {
         wert = null;
       }
@@ -653,6 +760,9 @@ export function excelV4ImportVorschau(buffer, {
     const wbRoot = xmlParsen(wbBuf);
     const relsRoot = xmlParsen(relsBuf);
     const sharedStrings = sharedStringsLesen(dateien);
+    const datumsStyles = datumsStylesAusXml(dateien);
+    const wbPr = wbRoot.kinder.find((k) => k.name === "workbookPr");
+    const date1904 = wbPr ? (wbPr.attrs.date1904 === "1" || wbPr.attrs.date1904 === "true") : false;
 
     const relMap = new Map();
     for (const rel of relsRoot.kinder) {
@@ -679,7 +789,7 @@ export function excelV4ImportVorschau(buffer, {
         continue;
       }
       const def = V4_BLAETTER_MAP[blattName];
-      const zeilen = worksheetZeilenLesen(dateien.get(target), sharedStrings, warnungen, blattName);
+      const zeilen = worksheetZeilenLesen(dateien.get(target), sharedStrings, warnungen, blattName, { datumsStyles, date1904 });
       const kopfObj = zeilen.find((z) => z.zeilenNr === def.kopfZeile)
         || zeilen.find((z) => z.zellen.filter((x) => x !== null && x !== undefined && x !== "").length >= 2)
         || null;
@@ -690,9 +800,13 @@ export function excelV4ImportVorschau(buffer, {
         const obj = { _zeile: z.zeilenNr };
         let hatWert = false;
         for (let ci = 0; ci < kopfzeilen.length; ci += 1) {
-          const val = ci < z.zellen.length ? z.zellen[ci] : null;
+          let val = ci < z.zellen.length ? z.zellen[ci] : null;
           if (val !== null && val !== undefined && val !== "") hatWert = true;
           const schluessel = kopfzeilen[ci];
+          if (typeof val === "number" && istDatumSpalte(schluessel)) {
+            const iso = excelSerienDatumZuIso(val, { date1904, plausibel: true });
+            if (iso) val = iso;
+          }
           if (schluessel.toLowerCase() !== "_zeile" && !VERBOTENE_SCHLUESSEL.has(schluessel.toLowerCase())) {
             obj[schluessel] = val ?? null;
           }

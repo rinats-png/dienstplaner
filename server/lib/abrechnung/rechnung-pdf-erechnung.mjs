@@ -355,7 +355,7 @@ function berechneSummen(rechnung, positionen) {
   for (const p of positionen) {
     zeilenSummeCent += p.gesamtCent;
     const key = `${p.steuerKategorie}:${p.steuersatzHundertstel.toString()}`;
-    const gruppe = steuerGruppen.get(key) || { satzH: p.steuersatzHundertstel, basisCent: 0n, kategorie: p.steuerKategorie };
+    const gruppe = steuerGruppen.get(key) || { satzH: p.steuersatzHundertstel, basisCent: 0n, rabattCent: 0n, kategorie: p.steuerKategorie };
     gruppe.basisCent += p.gesamtCent;
     steuerGruppen.set(key, gruppe);
   }
@@ -370,7 +370,10 @@ function berechneSummen(rechnung, positionen) {
 
   let rabattCent = rohRabattCent;
   // Rechnungsrabatt proportional über alle positiven Steuergruppen verteilen; keine Gruppe darf negativ werden.
-  if (rohRabattCent > 0n && steuerGruppen.size > 0) {
+  // Ohne Positionen/Steuergruppen wird rabattCent auf 0 gekappt (verhindert BR-CO-13-Bruch).
+  if (rohRabattCent > 0n && steuerGruppen.size === 0) {
+    rabattCent = 0n;
+  } else if (rohRabattCent > 0n && steuerGruppen.size > 0) {
     const sortiert = [...steuerGruppen.values()].sort((a, b) => (
       b.basisCent > a.basisCent ? 1 : b.basisCent < a.basisCent ? -1 : 0
     ));
@@ -383,6 +386,7 @@ function berechneSummen(rechnung, positionen) {
         const anteil = (rabattCent * g.basisCent) / gesamtBasis;
         const abzug = anteil > g.basisCent ? g.basisCent : anteil;
         g.basisCent -= abzug;
+        g.rabattCent += abzug;
         verteilt += abzug;
       }
       let rest = rabattCent - verteilt;
@@ -391,6 +395,7 @@ function berechneSummen(rechnung, positionen) {
         if (g.basisCent <= 0n) continue;
         const abzug = rest > g.basisCent ? g.basisCent : rest;
         g.basisCent -= abzug;
+        g.rabattCent += abzug;
         rest -= abzug;
       }
     }
@@ -407,6 +412,7 @@ function berechneSummen(rechnung, positionen) {
       satzHundertstel: g.satzH,
       satzProzent: dezimalProzent(g.satzH),
       basisCent: g.basisCent,
+      rabattCent: g.rabattCent,
       steuerCent,
     };
   });
@@ -419,6 +425,7 @@ function berechneSummen(rechnung, positionen) {
       satzHundertstel: satzH,
       satzProzent: dezimalProzent(satzH),
       basisCent: nettoCent,
+      rabattCent: 0n,
       steuerCent: berechneSteuerCentBigInt(nettoCent, satzH),
     });
   }
@@ -807,6 +814,10 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const sellerEmail = RE_EMAIL_EINFACH.test(sellerEmailRoh) ? sellerEmailRoh : "";
   const sellerTelefon = telefonBereinigen(bt.telefon ?? bt.phone ?? bt.tel);
   const sellerKontaktName = sauberText(bt.kontaktName ?? bt.ansprechpartner ?? bt.contactName, 120);
+  const sellerSteuernummer = sauberText(bt.steuernummer, 60);
+  const sellerIban = sauberText(bt.iban, 60).replace(/\s+/g, "").toUpperCase();
+  const sellerBic = sauberText(bt.bic, 30).replace(/\s+/g, "").toUpperCase();
+  const mandatsRefXml = sauberText(r.mandatsRef, 35);
   const sellerEndpoint = endpointAufloesen({
     endpointId: opt.sellerEndpointId ?? bt.endpointId,
     endpointScheme: opt.sellerEndpointScheme ?? bt.endpointScheme,
@@ -824,7 +835,10 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   if (sellerAdr.landUngueltig) en16931Fehlend.push("BT-40 (betreiber.land / CountryCode)");
   if (sellerEndpoint.fehler) en16931Fehlend.push("BT-34 (betreiber.endpointScheme / EndpointID)");
   else if (!sellerEndpoint.id) en16931Fehlend.push("BT-34 (betreiber.endpointId|email / EndpointID)");
+  if (!sellerKontaktName) en16931Fehlend.push("BT-41 / BR-DE-5 (betreiber.kontaktName / Contact/Name)");
   if (!sellerTelefon) en16931Fehlend.push("BT-42 / BR-DE-6 (betreiber.telefon / Contact/Telephone)");
+  if (!sellerEmail) en16931Fehlend.push("BT-43 / BR-DE-7 (betreiber.email / Contact/ElectronicMail)");
+  if (!mandatsRefXml && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
   if (!buyerAdr.ort) en16931Fehlend.push("BT-52 (ort / CityName)");
   if (!buyerAdr.plz) en16931Fehlend.push("BT-53 (plz / PostalZone)");
   if (buyerAdr.landUngueltig) en16931Fehlend.push("BT-55 (land / CountryCode)");
@@ -864,7 +878,65 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     "    </cac:TaxSubtotal>",
   ].join("\n")).join("\n");
 
-  const zeilenXml = positionen.map((p) => [
+  // Negative Einzelpreise (EN 16931 BR-27) dürfen nicht als <cbc:PriceAmount> erscheinen:
+  // Rabatt-/Abzugszeilen (gesamtCent < 0) werden auf Dokumentenebene als <cac:AllowanceCharge> (BG-20) abgebildet.
+  const xmlPositionen = [];
+  const xmlRabattPositionen = [];
+  for (const p of positionen) {
+    if (p.einzelCent < 0n) {
+      if (p.gesamtCent > 0n) {
+        throw new XRechnungValidierungsFehler(
+          ["BT-146 / BR-27 (negativer Einzelpreis mit positivem Gesamtbetrag)"],
+          { en16931, ustg14 },
+        );
+      }
+      if (p.gesamtCent < 0n) {
+        xmlRabattPositionen.push(p);
+      }
+      continue;
+    }
+    xmlPositionen.push(p);
+  }
+  if (positionen.length > 0 && xmlPositionen.length === 0 && (!istStorno || strikt)) {
+    throw new XRechnungValidierungsFehler(
+      ["BG-25 / BR-16 (mindestens eine Position mit nicht-negativem Einzelpreis)"],
+      { en16931, ustg14 },
+    );
+  }
+  const xmlZeilenSummeCent = xmlPositionen.reduce((s, p) => s + p.gesamtCent, 0n);
+
+  const rabattGrund = sauberText(r.rabattText, 100) || "Rabatt";
+  const allowanceCharges = [
+    ...summen.gruppen
+      .filter((g) => g.rabattCent > 0n)
+      .map((g) => ({
+        grund: rabattGrund,
+        betragCent: g.rabattCent,
+        kategorie: g.kategorie,
+        satzProzent: g.satzProzent,
+      })),
+    ...xmlRabattPositionen.map((p) => ({
+      grund: sauberText(p.beschreibung, 100) || "Rabatt",
+      betragCent: -p.gesamtCent,
+      kategorie: p.steuerKategorie,
+      satzProzent: p.steuersatzProzent,
+    })),
+  ];
+  const xmlAllowanceTotalCent = allowanceCharges.reduce((s, a) => s + a.betragCent, 0n);
+  const allowanceXml = allowanceCharges.map((a) => [
+    "  <cac:AllowanceCharge>",
+    "    <cbc:ChargeIndicator>false</cbc:ChargeIndicator>",
+    `    <cbc:AllowanceChargeReason>${xmlEscape(a.grund)}</cbc:AllowanceChargeReason>`,
+    `    <cbc:Amount currencyID="${waehrung}">${centZuDezimal(a.betragCent)}</cbc:Amount>`,
+    "    <cac:TaxCategory>",
+    `      <cbc:ID>${xmlEscape(a.kategorie)}</cbc:ID>`,
+    `      <cbc:Percent>${xmlEscape(a.satzProzent)}</cbc:Percent>`,
+    "      <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
+    "    </cac:TaxCategory>",
+    "  </cac:AllowanceCharge>",
+  ].join("\n")).join("\n");
+
+  const zeilenXml = xmlPositionen.map((p) => [
     `  <cac:${lineTag}>`,
     `    <cbc:ID>${xmlEscape(p.posNr)}</cbc:ID>`,
     `    <cbc:${qtyTag} unitCode="${xmlEscape(p.einheitCode)}">${xmlEscape(p.menge)}</cbc:${qtyTag}>`,
@@ -890,7 +962,6 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   ];
 
   const paymentId = sauberText(r.endToEndId, 35) || sauberText(r.nummer, 80);
-  const mandatsRefXml = sauberText(r.mandatsRef, 35);
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<${rootTag} xmlns="${ns}" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">`,
@@ -932,6 +1003,12 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
       "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
       "      </cac:PartyTaxScheme>",
     ] : []),
+    ...(sellerSteuernummer ? [
+      "      <cac:PartyTaxScheme>",
+      `        <cbc:CompanyID>${xmlEscape(sellerSteuernummer)}</cbc:CompanyID>`,
+      "        <cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>",
+      "      </cac:PartyTaxScheme>",
+    ] : []),
     "      <cac:PartyLegalEntity>",
     `        <cbc:RegistrationName>${xmlEscape(bt.firma || "CENTRIC")}</cbc:RegistrationName>`,
     "      </cac:PartyLegalEntity>",
@@ -963,10 +1040,10 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     "  <cac:PaymentMeans>",
     `    <cbc:PaymentMeansCode>${mandatsRefXml ? "59" : "58"}</cbc:PaymentMeansCode>`,
     ...(paymentId ? [`    <cbc:PaymentID>${xmlEscape(paymentId)}</cbc:PaymentID>`] : []),
-    ...(bt.iban ? [
+    ...(sellerIban ? [
       "    <cac:PayeeFinancialAccount>",
-      `      <cbc:ID>${xmlEscape(String(bt.iban).replace(/\s+/g, "").toUpperCase())}</cbc:ID>`,
-      ...(bt.bic ? [`      <cac:FinancialInstitutionBranch><cbc:ID>${xmlEscape(String(bt.bic).replace(/\s+/g, "").toUpperCase())}</cbc:ID></cac:FinancialInstitutionBranch>`] : []),
+      `      <cbc:ID>${xmlEscape(sellerIban)}</cbc:ID>`,
+      ...(sellerBic ? [`      <cac:FinancialInstitutionBranch><cbc:ID>${xmlEscape(sellerBic)}</cbc:ID></cac:FinancialInstitutionBranch>`] : []),
       "    </cac:PayeeFinancialAccount>",
     ] : []),
     ...(mandatsRefXml ? [
@@ -980,18 +1057,19 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
       `    <cbc:Note>Zahlbar bis ${xmlEscape(r.faellig)}</cbc:Note>`,
       "  </cac:PaymentTerms>",
     ] : []),
+    ...(allowanceXml ? [allowanceXml] : []),
     "  <cac:TaxTotal>",
     `    <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(summen.steuerCent)}</cbc:TaxAmount>`,
     steuerSubtotals,
     "  </cac:TaxTotal>",
     "  <cac:LegalMonetaryTotal>",
-    `    <cbc:LineExtensionAmount currencyID="${waehrung}">${centZuDezimal(summen.zeilenSummeCent)}</cbc:LineExtensionAmount>`,
+    `    <cbc:LineExtensionAmount currencyID="${waehrung}">${centZuDezimal(xmlZeilenSummeCent)}</cbc:LineExtensionAmount>`,
     `    <cbc:TaxExclusiveAmount currencyID="${waehrung}">${centZuDezimal(summen.nettoCent)}</cbc:TaxExclusiveAmount>`,
     `    <cbc:TaxInclusiveAmount currencyID="${waehrung}">${centZuDezimal(summen.bruttoCent)}</cbc:TaxInclusiveAmount>`,
-    ...(summen.rabattCent !== 0n ? [`    <cbc:AllowanceTotalAmount currencyID="${waehrung}">${centZuDezimal(summen.rabattCent)}</cbc:AllowanceTotalAmount>`] : []),
+    ...(xmlAllowanceTotalCent !== 0n ? [`    <cbc:AllowanceTotalAmount currencyID="${waehrung}">${centZuDezimal(xmlAllowanceTotalCent)}</cbc:AllowanceTotalAmount>`] : []),
     `    <cbc:PayableAmount currencyID="${waehrung}">${centZuDezimal(summen.bruttoCent)}</cbc:PayableAmount>`,
     "  </cac:LegalMonetaryTotal>",
-    zeilenXml,
+    ...(zeilenXml ? [zeilenXml] : []),
     `</${rootTag}>`,
   ].join("\n");
 

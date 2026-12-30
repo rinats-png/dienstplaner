@@ -124,6 +124,7 @@ import {
 import {
   excelV4ImportVorschau,
   excelV4ImportUebernehmen,
+  excelSerienDatumZuIso,
 } from "../lib/abrechnung/excel-v4-import.mjs";
 import {
   EXPORT_ARTEN,
@@ -4165,7 +4166,10 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         if (statusRoh && !status) {
           return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: ungültiger Status.` };
         }
-        const beginnAm = spaltenWert(row, ["Beginn", "Vertragsbeginn", "beginnAm", "gueltigAb"]);
+        const beginnAmRoh = spaltenWert(row, ["Beginn", "Vertragsbeginn", "beginnAm", "gueltigAb"]);
+        const beginnAm = beginnAmRoh && !istIsoDatum(beginnAmRoh) && /^\d{1,7}(?:\.\d+)?$/.test(beginnAmRoh)
+          ? (excelSerienDatumZuIso(beginnAmRoh, { plausibel: true }) || beginnAmRoh)
+          : beginnAmRoh;
         if (beginnAm && !istIsoDatum(beginnAm)) {
           return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: beginnAm muss JJJJ-MM-TT sein.` };
         }
