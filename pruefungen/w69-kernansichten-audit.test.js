@@ -37,8 +37,8 @@ describe("W69 Kernansichten: A11y, Doppel-Submit & Fehlerwiederherstellung", () 
 
   it("meineschichten.jsx: try/finally-Fehlerwiederherstellung, if(sendet)-Sperre & 320px-Umbruch", () => {
     const q = lies("src/ansichten/meineschichten.jsx");
-    expect(q.match(/if \(sendet\) return;/g)).toHaveLength(2);
-    expect(q.match(/finally \{\s*setSendet\(false\);\s*\}/g)).toHaveLength(2);
+    expect(q.match(/if \(sendetRef\.current \|\| sendet\) return;/g)).toHaveLength(2);
+    expect(q.match(/finally \{\s*sendetRef\.current = false;\s*setSendet\(false\);\s*\}/g)).toHaveLength(2);
     expect(q).toContain("Der Antrag konnte nicht gesendet werden.");
     expect(q).toContain("Die Tauschanfrage konnte nicht gesendet werden.");
     expect(q).toContain('flexWrap: "wrap", padding: "13px 22px"');

@@ -259,7 +259,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
       })()}
       <Kennzahlen kacheln={[
         { label: "Befunde", wert: befunde.length, ton: befunde.length ? "warn" : "ok" },
-        { label: "Kritisch", wert: krit, ton: krit ? "danger" : "ok", hervor: krit ? "danger" : undefined, sub: "sofort klären" },
+        { label: "Kritisch", wert: krit, ton: krit ? "danger" : "ok", hervor: krit ? "danger" : undefined, sub: krit ? "sofort klären" : "keine kritischen Befunde" },
         { label: "Betroffene Tage", wert: betroffeneTage, sub: `von ${dim_(y, mo - 1)}` }]} />
       <Leitraster seiteBreite={340}
         haupt={<>

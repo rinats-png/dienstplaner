@@ -152,7 +152,7 @@ const randtageFuerPruefung = (e) => {
  * 1. `lesefehler`, 2. `altplanKonflikte` (bestehende UND neue!), 3. `abweichungen` (inkl. Schutz & Auslassungen),
  * 4. `nichtBeurteilbar`, 5. `schutz`. Keine Zellinhalte, Namen oder Personalnummern.
  */
-function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau, uebersprungen, heute }) {
+export function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau, uebersprungen, heute }) {
   const basis = {
     ...mandant,
     personen: objektListe(mandant?.personen).sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0)),
@@ -228,6 +228,20 @@ function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau, uebers
       bereich: "abwesenheitsarten",
       status: "nicht beurteilbar",
       grund: "abwesenheitskuerzel werden im altplan ohne art nicht uebernommen",
+    });
+  }
+  if (vorschau.vollstaendigkeit?.abgeschnitten === true) {
+    nichtBeurteilbar.push({
+      bereich: "vollstaendigkeit",
+      status: "nicht beurteilbar",
+      grund: "die vorschau wurde wegen mengen- oder zeitgrenzen abgeschnitten und ist nicht vollstaendig",
+    });
+  }
+  if (vorschau.vollstaendigkeit?.kiZeitfensterAbgeschnitten === true) {
+    nichtBeurteilbar.push({
+      bereich: "kiZeitfenster",
+      status: "nicht beurteilbar",
+      grund: "das ki-zusammenfassungsfenster wurde wegen zeitgrenzen abgeschnitten",
     });
   }
 

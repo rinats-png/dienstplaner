@@ -18,7 +18,7 @@ import { NUM } from "../ui/thema.js";
 
 const zelle = (v, f) => (v === null || v === undefined ? "–" : f(v));
 const rechts = { textAlign: "right", ...NUM };
-const STATUS_TON = { "über der Grenze": "warn", "unter der Grenze": "warn", "im Rahmen": "ok", "nicht verfügbar": "neutral" };
+const STATUS_TON = { "über der harten Grenze": "danger", "über der Grenze": "warn", "unter der Grenze": "warn", "im Rahmen": "ok", "nicht verfügbar": "neutral" };
 /** Urlaubstage: ganze ohne Nachkommastelle, halbe mit Komma. */
 const tage = (v) => (Number.isInteger(v) ? String(v) : n1(v));
 

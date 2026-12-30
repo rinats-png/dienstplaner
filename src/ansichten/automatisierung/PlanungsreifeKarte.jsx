@@ -1,6 +1,6 @@
 /* Crystal 1.5 — PlanungsreifeKarte (P0-A § 4.1, § 4.7)
    Eingebunden in heute -> start und planung -> plan; kein neuer Navigationspunkt. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CrystalKarte, CrystalEinlass, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
@@ -9,6 +9,7 @@ import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
 import { planerWegFehler, VORSCHLAG_NEU_LADEN } from "../../lib/planer-oberflaeche.js";
+import { BERICHT_STELLE_GRUND_TEXT } from "../../lib/planer-bericht.js";
 import { PLANER_AN, planerModusWirksam } from "../../../server/lib/engine/planer.mjs";
 import "../../crystal15/automatisierung-ui.css";
 
@@ -28,6 +29,17 @@ const AUTO_FEHLER_TEXT = {
   "entwurf-unbekannt": "Für diesen Monat liegt kein gespeicherter Auto-Entwurf vor. Es wurde nichts verändert.",
   "nicht-automatisch": "Die automatische Planung ist für diesen Betrieb nicht aktiviert. Es wurde nichts übernommen.",
 };
+
+const AUTO_ZUSTAND_TEXT = {
+  wartet_debounce: "wartet kurz auf weitere Änderungen",
+  laeuft: "Berechnung läuft bereits",
+};
+
+const OFFEN_GRUND_TEXT = Object.freeze({
+  ...BERICHT_STELLE_GRUND_TEXT,
+  ruhezeit: "Ruhezeit unterschritten",
+});
+const OFFEN_GRUND_UNBEKANNT = "Grund nicht näher bezeichnet";
 
 const MAX_NAMEN = 6;
 const MAX_ZEILEN = 8;
@@ -120,7 +132,10 @@ function entwurfWarnungen(entwurf, diensteMap) {
       if (!o || typeof o !== "object") return "";
       const tag = formatDatumKurz(o.datum);
       const dienst = diensteMap.get(String(o.dienstId)) || String(o.dienstId || "Dienst");
-      const grund = o.grund ? ` (${o.grund})` : "";
+      const grundText = typeof o.grund === "string" && o.grund.trim()
+        ? (Object.hasOwn(OFFEN_GRUND_TEXT, o.grund) ? OFFEN_GRUND_TEXT[o.grund] : OFFEN_GRUND_UNBEKANNT)
+        : "";
+      const grund = grundText ? ` (${grundText})` : "";
       return [tag, dienst].filter(Boolean).join(" ") + grund;
     }).filter(Boolean);
     const rest = offen.length - beispiele.length;
@@ -382,8 +397,13 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const [pruefStand, setPruefStand] = useState(null);
   const [autoLaeuft, setAutoLaeuft] = useState(false);
   const [ladeZaehler, setLadeZaehler] = useState(0);
+  const sperreRef = useRef(false);
+  const epocheRef = useRef(0);
 
   useEffect(() => {
+    epocheRef.current += 1;
+    sperreRef.current = false;
+    setAutoLaeuft(false);
     setAutoStatus(null);
     setAutoMeldung("");
     setEntwurfMeldung("");
@@ -393,9 +413,10 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   useEffect(() => {
     if (!mId || !darfAutoStatus || typeof fetch !== "function") return;
     let aktiv = true;
+    const ep = epocheRef.current;
     fetch(`/api/planer-auto-status?ym=${encodeURIComponent(monat)}`, { method: "GET", credentials: "same-origin", headers: sitzungsKopf() })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (aktiv && d && d.ok === true) setAutoStatus(d); })
+      .then((d) => { if (aktiv && epocheRef.current === ep && d && d.ok === true) setAutoStatus(d); })
       .catch(() => {});
     return () => { aktiv = false; };
   }, [mId, monat, darfAutoStatus, ladeZaehler]);
@@ -403,6 +424,12 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
   const statusNeuLaden = () => setLadeZaehler((n) => n + 1);
 
   const ausloesen = async () => {
+    if (sperreRef.current || autoLaeuft) return;
+    sperreRef.current = true;
+    const ep = epocheRef.current;
+    const gilt = () => epocheRef.current === ep;
+    setAutoLaeuft(true);
+    setAutoMeldung("");
     try {
       const r = await fetch("/api/planer-auto-ausloesen", {
         method: "POST",
@@ -411,16 +438,32 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         body: JSON.stringify({ ym: monat }),
       });
       const d = await r.json().catch(() => ({}));
-      setAutoMeldung(r.ok ? `Auto-Lauf vorgemerkt (${d.zustand || "wartet_debounce"}).` : autoWegFehler(r.status, d).text);
-      if (r.ok) statusNeuLaden();
+      if (!gilt()) return;
+      if (r.ok && d.ok === true) {
+        const zText = typeof d.zustand === "string" && Object.hasOwn(AUTO_ZUSTAND_TEXT, d.zustand)
+          ? AUTO_ZUSTAND_TEXT[d.zustand]
+          : "";
+        setAutoMeldung(zText ? `Auto-Lauf vorgemerkt (${zText}).` : "Auto-Lauf vorgemerkt.");
+        statusNeuLaden();
+      } else {
+        setAutoMeldung(autoWegFehler(r.status, d).text);
+      }
     } catch {
-      setAutoMeldung("Server derzeit nicht erreichbar.");
+      if (gilt()) setAutoMeldung("Server derzeit nicht erreichbar. Es wurde nichts verändert.");
+    } finally {
+      if (gilt()) {
+        sperreRef.current = false;
+        setAutoLaeuft(false);
+      }
     }
   };
 
   const entwurfPruefen = async () => {
     const entwurf = autoStatus && autoStatus.entwurf;
-    if (!entwurf || autoLaeuft) return;
+    if (!entwurf || sperreRef.current || autoLaeuft) return;
+    sperreRef.current = true;
+    const ep = epocheRef.current;
+    const gilt = () => epocheRef.current === ep;
     setAutoLaeuft(true);
     setEntwurfMeldung("");
     try {
@@ -437,6 +480,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         }),
       });
       const d = await r.json().catch(() => ({}));
+      if (!gilt()) return;
       if (!r.ok || d.ok !== true) {
         const f = autoWegFehler(r.status, d, false);
         setPruefStand(null);
@@ -452,21 +496,29 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         ziel: d.ziel || (autoStatus && autoStatus.entwurfZiel) || "plan",
       });
     } catch {
-      setPruefStand(null);
-      setEntwurfMeldung("Server derzeit nicht erreichbar. Es wurde nichts verändert.");
+      if (gilt()) {
+        setPruefStand(null);
+        setEntwurfMeldung("Server derzeit nicht erreichbar. Es wurde nichts verändert.");
+      }
     } finally {
-      setAutoLaeuft(false);
+      if (gilt()) {
+        sperreRef.current = false;
+        setAutoLaeuft(false);
+      }
     }
   };
 
   const entwurfUebernehmen = async () => {
     const entwurf = autoStatus && autoStatus.entwurf;
-    if (!entwurf || !pruefStand || autoLaeuft) return;
+    if (!entwurf || !pruefStand || sperreRef.current || autoLaeuft) return;
     if (pruefStand.aufgabeId !== entwurf.aufgabeId || pruefStand.basis !== entwurf.basis) {
       setPruefStand(null);
       setEntwurfMeldung("Der Entwurf hat sich geändert. Bitte erneut prüfen.");
       return;
     }
+    sperreRef.current = true;
+    const ep = epocheRef.current;
+    const gilt = () => epocheRef.current === ep;
     setAutoLaeuft(true);
     setEntwurfMeldung("");
     try {
@@ -483,6 +535,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
         }),
       });
       const d = await r.json().catch(() => ({}));
+      if (!gilt()) return;
       if (!r.ok || d.ok !== true) {
         const f = autoWegFehler(r.status, d, true);
         setPruefStand(null);
@@ -503,10 +556,15 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
       setEntwurfMeldung(`${d.anzahl} Einteilung${d.anzahl === 1 ? "" : "en"} wurden übernommen. Bitte die Ansicht neu laden, um den aktualisierten Plan zu sehen.`);
       statusNeuLaden();
     } catch {
-      setPruefStand(null);
-      setEntwurfMeldung(autoWegFehler(0, null, true).text);
+      if (gilt()) {
+        setPruefStand(null);
+        setEntwurfMeldung(autoWegFehler(0, null, true).text);
+      }
     } finally {
-      setAutoLaeuft(false);
+      if (gilt()) {
+        sperreRef.current = false;
+        setAutoLaeuft(false);
+      }
     }
   };
 
@@ -619,7 +677,9 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
 
       {modus === "automatisch" && urteil !== "nicht_bereit" && darfAutoStatus && (
         <div className="p0-aktionen">
-          <Btn size="sm" kind="quiet" onClick={ausloesen}>Auto-Entwurf anstoßen</Btn>
+          <Btn size="sm" kind="quiet" disabled={autoLaeuft} onClick={ausloesen}>
+            {autoLaeuft ? "Wird vorgemerkt …" : "Auto-Entwurf anstoßen"}
+          </Btn>
         </div>
       )}
       {autoMeldung && <p className="p0-hinweis" role="status" aria-live="polite">{autoMeldung}</p>}

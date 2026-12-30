@@ -37,7 +37,7 @@ const eintrag = (personId, idx, extra = {}) => ({ personId, datum: "2027-01-04",
 const dialog = (geprueft) => renderToStaticMarkup(h(Warndialog, { sitz: { mandant: m, rolle: "leitung" }, onClose: () => {},
   vorgang: { geprueft, knopf: "Übernehmen", ausfuehren: () => {} } }));
 const kaesten = (html) => html.match(/<input type="checkbox"[^>]*>/g) || [];
-const knopf = (html) => /<button[^>]*>(?:(?!<\/button>).)*Übernehmen \(\d+\)/.exec(html)[0];
+const knopf = (html) => /<button[^>]*>(?:(?!<\/button>).)*(?:Übernehmen \(\d+\)|Schließen)/.exec(html)[0];
 
 describe("Selbstplanung übernehmen: belegter Tag", () => {
   it("belegtDurch nennt nur eine andere, bekannte Dienstart", () => {
@@ -59,7 +59,7 @@ describe("Selbstplanung übernehmen: belegter Tag", () => {
   });
   it("alles belegt: die Runde lässt sich trotzdem abschließen (ohne Übernahme)", () => {
     const html = dialog([eintrag("a", 0, { belegt: "Frühdienst" }), eintrag("b", 1, { belegt: "Frühdienst" })]);
-    expect(knopf(html)).toContain("Übernehmen (0)");
+    expect(knopf(html)).toContain("Schließen");
     expect(knopf(html)).not.toContain("disabled");
   });
   it("die Ansicht reicht den Konflikt an den Dialog und öffnet ihn auch ohne sonstigen Befund", () => {

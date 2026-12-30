@@ -433,6 +433,14 @@ export function erzeugeLiveAnbieter(o = {}) {
       if (status === 413) throw fehlerMitMeta("zu_gross", "Eingabegrenze", {}, baueMeta("zu_gross"));
       if (status === 429) throw fehlerMitMeta("begrenzt", "Ratenbegrenzung", { vorTransport, nichtWiederholbar, retryAfterMs }, baueMeta("begrenzt"));
       if (Number.isInteger(status) && status >= 400 && status < 500) {
+        if (
+          status === 422
+          && rawMeta
+          && !rawMeta.promptBlockReason
+          && rawMeta.finishReason === "MAX_TOKENS"
+        ) {
+          throw fehlerMitMeta("zu_gross", "Ausgabegrenze", {}, baueMeta("zu_gross"));
+        }
         const metaGrund = rawMeta && rawMeta.promptBlockReason
           ? "prompt_block"
           : (rawMeta && rawMeta.finishReason && BLOCK_FINISH_GRUENDE.has(rawMeta.finishReason)

@@ -389,7 +389,7 @@ describe("FB1-10 — AutoEntwurfBereich zeigt Status, Zeitraum, Besetzung, Konfl
     expect(teilplanHtml).toContain("1 Person vorerst ausgeklammert");
     expect(teilplanHtml).toContain("Vertragsstunden fehlen");
     expect(teilplanHtml).toContain("1 offene Stelle unbesetzt");
-    expect(teilplanHtml).toContain("03.02.2027 Früh (ruhezeit)");
+    expect(teilplanHtml).toContain("03.02.2027 Früh (Ruhezeit unterschritten)");
     expect(teilplanHtml).toContain("Ursachenanalyse für 1 Stelle unvollständig");
     expect(teilplanHtml).toContain("wunsch");
     expect(teilplanHtml).not.toContain("Auto-Entwurf prüfen");

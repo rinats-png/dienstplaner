@@ -20,7 +20,7 @@
   "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n"
  ],
  [
-  "              </th>); })}\n            {personen && stundenSichtbar(sitz) && <th scope=\"col\" style={{ padding: \"9px 14px\", borderBottom: `1px solid ${C.lineSoft}`, textAlign: \"right\" }}><Lab>Std.</Lab></th>}\n          </tr></thead>",
+  "              </th>); })}\n            {zeigeStunden && <th scope=\"col\" style={{ padding: \"9px 14px\", borderBottom: `1px solid ${C.lineSoft}`, textAlign: \"right\" }}><Lab>Std.</Lab></th>}\n          </tr></thead>",
   "              </th>); })}\n          </tr></thead>"
  ],
  [
@@ -28,7 +28,7 @@
   "  const sichtbareEinheiten = einheiten.filter((e) => !suchbegriff\n    || e.name.toLowerCase().includes(suchbegriff));"
  ],
  [
-  "                    <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />\n                  </td>); })}\n              </tr>\n              <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}\n                stunden={personen && stundenSichtbar(sitz)} /></Fragment>))}",
+  "                    <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />\n                  </td>); })}\n                {zeigeStunden && <td style={{ borderBottom: `1px solid ${C.lineSoft}` }} />}\n              </tr>\n              <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}\n                stunden={zeigeStunden} /></Fragment>))}",
   "                    <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />\n                  </td>); })}\n              </tr>))}"
  ]
 ]

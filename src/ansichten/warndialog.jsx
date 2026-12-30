@@ -45,7 +45,7 @@ export function Warndialog({ sitz, vorgang, onClose }) {
     ? { ...e, befunde: [...e.befunde, { regel: HOECHSTZAHL_BETRIEB, stufe: "achtung", art: "regel",
       text: `${befundText(HOECHSTZAHL_BETRIEB)}: ${zusammen[i]}`, quelle: "Höchstzahl des Betriebs für diese Person" }] } : e));
   /* Ist alles belegt, lässt sich der Vorgang trotzdem abschließen — sonst bliebe er für immer offen. */
-  const allesBelegt = eintraege.every((e) => e.belegt);
+  const allesBelegt = eintraege.length > 0 && eintraege.every((e) => e.belegt);
   const alleBefunde = gewaehlt.flatMap((e) => e.befunde);
   const stufe = hoechsteStufe(alleBefunde);
   const technisch = gewaehlt.filter((e) => e.technisch || e.befunde.some((b) => b.art === "bestand"));
@@ -199,14 +199,20 @@ export function Warndialog({ sitz, vorgang, onClose }) {
             : <div style={{ marginTop: 10 }}>
               <Lab style={{ marginBottom: 6 }}>{`Begründung (Pflicht, mindestens ${BEGRUENDUNG_MIN} Zeichen)`}</Lab>
               <Inp value={begruendung} maxLength={200} onChange={(e) => setBegruendung(e.target.value)}
-                aria-label="Begründung für die Überschreitung der Höchstzahl" />
+                aria-label="Begründung für die Überschreitung der Höchstzahl"
+                aria-invalid={!begruendet && begruendung.trim().length > 0 ? true : undefined}
+                aria-describedby={!begruendet && begruendung.trim().length > 0 ? "warndialog-begruendung-hint" : undefined} />
+              {!begruendet && begruendung.trim().length > 0 && (
+                <div id="warndialog-begruendung-hint" role="status" style={{ fontSize: 12, color: C.danger, marginTop: 5 }}>
+                  Noch {BEGRUENDUNG_MIN - begruendung.trim().length} Zeichen nötig (mindestens {BEGRUENDUNG_MIN}).
+                </div>)}
             </div>}
         </div>)}
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
         <Btn kind="quiet" onClick={onClose}>Ändern</Btn>
         <Btn kind={recht ? "danger" : stufe === "achtung" ? "warn" : "primary"} disabled={!kann} onClick={ausfuehren}>
-          {mehrere ? `${knopf} (${gewaehlt.length})` : knopf}</Btn>
+          {allesBelegt ? "Schließen" : mehrere ? `${knopf} (${gewaehlt.length})` : knopf}</Btn>
       </div>
       {vorgang.fussnote && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>{vorgang.fussnote}</div>}
     </Sheet>);
