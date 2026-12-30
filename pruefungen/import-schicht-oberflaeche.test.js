@@ -89,6 +89,7 @@ describe("A2 Oberfläche gegen den echten Handler", { timeout: 120000 }, () => {
     const a = erzeugeSchichtAblauf(erzeugeImportSchnittstelle({ fetchFn }), { heute: () => plus(beginn, -1) });
     expect(a.zustand()).toMatchObject({ schritt: "wahl", von: beginn, bis: plus(beginn, 27) });
     expect(html(a)).toContain("Datei mit Schichtmodellen");
+    expect(html(a)).toContain("Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten.");
     await a.hochladen(datei(beginn));
     expect(a.zustand().schritt, a.zustand().fehler).toBe("zeitraum");
     expect(aufrufe[0].pfad).toBe(`${IMPORT_PFADE.upload}?art=schichtzyklus`);

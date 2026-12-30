@@ -364,7 +364,7 @@ export async function altplanBehandeln(req, optionen = {}) {
     const tor = await sitzungsRaumTor(store(), s);
     if (tor) return tor;
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true
-      || s.platzhalter === true || (typeof s.person !== "string" && typeof s.person !== "number"))
+      || s.platzhalter === true || s.support === true || (typeof s.person !== "string" && typeof s.person !== "number"))
       return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     const gelesen = await bestandLesenStreng(store(), s.bestand);

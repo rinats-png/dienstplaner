@@ -822,7 +822,7 @@ export function AltplanUploadPanel({
           </div>
           <div>
             <strong style={{ color: "var(--v4-text)" }}>Formate &amp; Limit:</strong>{" "}
-            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Quarantäne im Arbeitsspeicher höchstens 24 Stunden (Obergrenze 7 Tage), sofortige Löschung bei Abbruch, Befund oder Übernahme. Keine Dokumente mit Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) hochladen; entsprechende Spalten vor dem Upload abdecken.
+            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Persistierte, mandantenisolierte Quarantäne (Vorgabe höchstens 24 Stunden, Obergrenze 7 Tage), sofortige Löschung der Dateidaten bei Abbruch, Befund oder Übernahme. Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten (keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) hochladen).
             Prüfart: <strong>{formatierePruefart(status && status.pruefart, status && status.clamavAktiv)}</strong>.
           </div>
           <div>

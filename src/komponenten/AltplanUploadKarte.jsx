@@ -421,10 +421,12 @@ export function AltplanUploadKarte({
           }}
         >
           <strong>Datenschutz &amp; Sicherheit (DSGVO):</strong>{" "}
-          Zulässig sind ausschließlich PDF, PNG oder JPEG bis 10 MB ohne aktive PDF-Inhalte.
-          Dateinamen werden weder übernommen noch gespeichert. Hochgeladene Dokumente verbleiben in
-          Quarantäne (höchstens 7 Tage) und werden ohne Schadsoftware-Prüfung, DSFA E-26 sowie
-          BE-02-Freigabe (AVV, 55-Tage-Missbrauchskontrolle / keine Zero-Data-Retention-Zusage, Budget) nicht extern verarbeitet.
+          Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die
+          Schichtzuordnung entbehrlichen Spalten. Zulässig sind ausschließlich PDF, PNG oder JPEG bis
+          10 MB ohne aktive PDF-Inhalte. Dateinamen werden weder übernommen noch gespeichert.
+          Hochgeladene Dokumente verbleiben in Quarantäne (höchstens 7 Tage) und werden ohne
+          Schadsoftware-Prüfung, DSFA E-26 sowie BE-02-Freigabe (AVV, 55-Tage-Missbrauchskontrolle /
+          keine Zero-Data-Retention-Zusage, Budget) nicht extern verarbeitet.
         </div>
 
         <div
