@@ -71,6 +71,10 @@ function zahlOderNull(wert) {
   return Number.isFinite(n) ? n : null;
 }
 
+const DE_BETRAG_KOMMA_RE = /^(\d{1,3}(?:\.\d{3})*|\d+),(\d{1,2})$/;
+const EN_BETRAG_PUNKT_RE = /^(\d{1,3}(?:,\d{3})*|\d+)\.(\d{1,2})$/;
+const GANZZAHL_BETRAG_RE = /^(\d+)$/;
+
 export function euroZuCent(wert) {
   if (typeof wert === "number") {
     if (!Number.isFinite(wert) || wert <= 0) return null;
@@ -79,23 +83,21 @@ export function euroZuCent(wert) {
   if (typeof wert !== "string") return null;
   const sauber = wert.trim().replace(/\s+/g, "");
   if (!sauber) return null;
-  let norm;
-  if (sauber.includes(",") && sauber.includes(".")) {
-    if (sauber.lastIndexOf(",") > sauber.lastIndexOf(".")) {
-      norm = sauber.replace(/\./g, "").replace(",", ".");
-    } else {
-      norm = sauber.replace(/,/g, "");
-    }
-  } else if (sauber.includes(",")) {
-    norm = sauber.replace(",", ".");
+  let ganz = "";
+  let bruch = "";
+  let m = DE_BETRAG_KOMMA_RE.exec(sauber);
+  if (m) {
+    ganz = m[1].replace(/\./g, "");
+    bruch = m[2];
+  } else if ((m = EN_BETRAG_PUNKT_RE.exec(sauber))) {
+    ganz = m[1].replace(/,/g, "");
+    bruch = m[2];
+  } else if ((m = GANZZAHL_BETRAG_RE.exec(sauber))) {
+    ganz = m[1];
   } else {
-    norm = sauber;
+    return null;
   }
-  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(norm);
-  if (!m) return null;
-  const euro = BigInt(m[1]);
-  const cent = BigInt((m[2] || "").padEnd(2, "0"));
-  const gesamt = euro * 100n + cent;
+  const gesamt = BigInt(ganz) * 100n + BigInt(bruch.padEnd(2, "0"));
   if (gesamt <= 0n || gesamt > BigInt(Number.MAX_SAFE_INTEGER)) return null;
   return Number(gesamt);
 }
@@ -904,6 +906,9 @@ export function OffenePostenExportPanel({
               </div>
             ))}
           </div>
+          <p className="c15-abr-hinweis">
+            Hinweis: DATEV EXTF CSV ist für aggregierte Monats- und Jahresauswertungen nicht zulässig (CSV, XLSX oder ZIP verwenden).
+          </p>
         </section>
       )}
 

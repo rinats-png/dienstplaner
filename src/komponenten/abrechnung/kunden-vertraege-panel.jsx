@@ -398,11 +398,12 @@ export function excelImportAntwortMeldung(payload) {
       ton: "warn",
     };
   }
+  const anzahlVon = (w) => (Array.isArray(w) ? w.length : (Number.isSafeInteger(w) && w > 0 ? w : 0));
   const kundenAnz = Number.isFinite(Number(p.kundenAnzahl)) ? Number(p.kundenAnzahl) : 0;
   const vertraegeAnz = Number.isFinite(Number(p.vertraegeAnzahl)) ? Number(p.vertraegeAnzahl) : 0;
-  const uebersprungeneKundenAnz = Array.isArray(p.uebersprungeneKunden) ? p.uebersprungeneKunden.length : 0;
-  const uebersprungeneVertraegeAnz = Array.isArray(p.uebersprungeneVertraege) ? p.uebersprungeneVertraege.length : 0;
-  const duplikateAnz = Array.isArray(p.duplikate) ? p.duplikate.length : 0;
+  const uebersprungeneKundenAnz = anzahlVon(p.uebersprungeneKunden);
+  const uebersprungeneVertraegeAnz = anzahlVon(p.uebersprungeneVertraege);
+  const duplikateAnz = anzahlVon(p.duplikate);
   const hinweise = [];
   if (uebersprungeneKundenAnz > 0) hinweise.push(`${uebersprungeneKundenAnz} Kunden übersprungen`);
   if (uebersprungeneVertraegeAnz > 0) hinweise.push(`${uebersprungeneVertraegeAnz} Verträge übersprungen`);
@@ -650,7 +651,14 @@ export function KundenVertraegePanel({
     }
   };
 
-  const testImportBestaetigen = async () => {
+  const importBestaetigen = async (ev) => {
+    ev.preventDefault();
+    if (istDemo || liveGesperrt) return;
+    await testImportBestaetigen();
+  };
+
+  const testImportBestaetigen = async (ev) => {
+    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
     if (istDemo) return;
     if (!uebernahmeEingabePruefen()) return;
     setLaeuft(true);
@@ -674,36 +682,6 @@ export function KundenVertraegePanel({
     } catch (e) {
       setZweifaktorCode("");
       setFehler((e && e.message) || "Test-Übernahme konnte nicht bestätigt werden.");
-    } finally {
-      setLaeuft(false);
-    }
-  };
-
-  const importBestaetigen = async (ev) => {
-    ev.preventDefault();
-    if (istDemo || liveGesperrt) return;
-    if (!uebernahmeEingabePruefen()) return;
-    setLaeuft(true);
-    setFehler(null);
-    setMeldung(null);
-    try {
-      const res = await fetch(`${effApiBase}/excel-import`, {
-        method: "POST",
-        headers: sitzungsKopf(headersRef.current),
-        credentials: "same-origin",
-        body: JSON.stringify({
-          aktion: "uebernehmen",
-          modus: "test",
-          ...(dateiName ? { dateiname: dateiName } : {}),
-          vorschauId,
-          vorschauBestaetigt: true,
-          zweifaktorCode: zweifaktorCode.trim(),
-        }),
-      });
-      await importAntwortVerarbeiten(res);
-    } catch (e) {
-      setZweifaktorCode("");
-      setFehler((e && e.message) || "Excel-V4-Import konnte nicht bestätigt werden.");
     } finally {
       setLaeuft(false);
     }
@@ -1162,20 +1140,20 @@ export function KundenVertraegePanel({
                   <Btn
                     type="button"
                     size="sm"
+                    kind="primary"
                     disabled={istDemo || laeuft || vorschau.length === 0 || !vorschauId || !zweifaktorCode.trim()}
                     onClick={testImportBestaetigen}
                   >
                     Test-Import mit 2FA bestätigen
                   </Btn>
-                  <Btn
-                    type="submit"
-                    size="sm"
-                    kind="primary"
-                    disabled={istDemo || liveGesperrt || laeuft || vorschau.length === 0 || !vorschauId || !zweifaktorCode.trim()}
-                  >
-                    {liveGesperrt ? "Import gesperrt (LIVE_GESPERRT)" : "Test-Import mit 2FA bestätigen"}
-                  </Btn>
-                  {liveGesperrt && <Pill size="sm" tone="warn">LIVE_GESPERRT</Pill>}
+                  {liveGesperrt && (
+                    <>
+                      <Btn type="button" size="sm" kind="quiet" disabled>
+                        Import gesperrt (LIVE_GESPERRT)
+                      </Btn>
+                      <Pill size="sm" tone="warn">LIVE_GESPERRT</Pill>
+                    </>
+                  )}
                 </div>
               </div>
               {vorschau.length > 0 && !zweifaktorCode.trim() && (

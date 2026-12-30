@@ -728,7 +728,7 @@ function exportFehlerCode(err) {
   return "EXPORT_FEHLGESCHLAGEN";
 }
 
-function exportFehlerText(err, standard = "Export fehlgeschlagen.") {
+export function exportFehlerText(err, standard = "Export fehlgeschlagen.") {
   const code = exportFehlerCode(err);
   if (code === "DATEV_AGGREGAT_NICHT_ERLAUBT") {
     return "DATEV EXTF ist für Monats- und Jahresauswertungen nicht zulässig. Bitte CSV, XLSX oder ZIP wählen.";

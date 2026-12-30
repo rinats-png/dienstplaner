@@ -7,6 +7,7 @@ import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../../ui/baust
 import { euroFormat } from "../../lib/testrechnung-html.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { CODEFELD } from "../../lib/eingabefelder.js";
+import { euroZuCent } from "./offene-posten-export-panel.jsx";
 
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
 export const AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false;
@@ -159,28 +160,6 @@ export function laeufeAusApiNormalisieren(laufDaten) {
     : null);
 
   return { aktiverLauf, laeufe, kundenfehler };
-}
-
-function euroEingabeZuCent(roh) {
-  const sauber = String(roh || "").trim().replace(/\s+/g, "");
-  if (!sauber) return null;
-  let norm;
-  if (sauber.includes(",") && sauber.includes(".")) {
-    norm = sauber.lastIndexOf(",") > sauber.lastIndexOf(".")
-      ? sauber.replace(/\./g, "").replace(",", ".")
-      : sauber.replace(/,/g, "");
-  } else if (sauber.includes(",")) {
-    norm = sauber.replace(",", ".");
-  } else {
-    norm = sauber;
-  }
-  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(norm);
-  if (!m) return null;
-  const euro = BigInt(m[1]);
-  const cent = BigInt((m[2] || "").padEnd(2, "0"));
-  const gesamt = euro * 100n + cent;
-  if (gesamt <= 0n || gesamt > BigInt(Number.MAX_SAFE_INTEGER)) return null;
-  return Number(gesamt);
 }
 
 export function sichererApiBasisPfad(apiBase) {
@@ -743,7 +722,7 @@ export function RechnungslaufArchivPanel({
   const testZahlungErfassen = async (ev) => {
     ev.preventDefault();
     if (istDemo || laeuft) return;
-    const betragCent = euroEingabeZuCent(zahlungBetragEuro);
+    const betragCent = euroZuCent(zahlungBetragEuro);
     if (!zahlungRechnungId.trim() || !zahlungReferenz.trim() || !betragCent) {
       setFehler("Bitte Rechnungs-ID, positiven Betrag (EUR) und Referenz angeben.");
       return;
@@ -979,7 +958,7 @@ export function RechnungslaufArchivPanel({
             ) : (
               <div className="c15-abr-liste">
                 {kundenfehler.map((kf) => (
-                  <div key={`${kf.laufId}-${kf.kundenId}`} className="c15-abr-zeile">
+                  <div key={`${kf.raum}-${kf.laufId}-${kf.kundenId}`} className="c15-abr-zeile">
                     <div className="c15-abr-zeile-info">
                       <strong>{kf.kunde || kf.kundenId}</strong>
                       <span className="c15-abr-zeile-meta">
