@@ -1201,9 +1201,9 @@ export function neuLadenPflichtSetzen() {
   neuLadenPflicht = true;
   if (uhr) { clearTimeout(uhr); uhr = null; }
   const a = offen; offen = null;
-  speicherRuhePruefen();
   if (a || gescheitert) pflichtAufnehmen(a);
   else pflichtMelden();
+  speicherRuhePruefen();
 }
 /** Ist die Seite nach einem Löschlauf neu zu laden? */
 export const neuLadenNoetig = () => neuLadenPflicht;
@@ -1598,6 +1598,7 @@ export function allesAusstehendeVerwerfen() {
   offen = null;
   if (uhr) { clearTimeout(uhr); uhr = null; }
   regelMelden();
+  speicherRuhePruefen();
 }
 
 /* Konfliktsperre (Folgepaket aus dem Review von #365, docs/acc45/WP-48-GB-ANALYSE.md §6 Restrisiko 2). Vorher übernahm
@@ -1762,9 +1763,11 @@ function regelMelden() {
 
 /* Der laufende Schreibvorgang und passive Warter auf das Ende ausstehender Autosaves (speicherFertig). */
 let laufend = null;
+let schliessenLaeuft = 0;
 const speicherWarter = new Set();
+const speicherRuhig = () => !offen && !uhr && !laufend && !schliessenLaeuft;
 function speicherRuhePruefen() {
-  if (!offen && !uhr && !laufend && speicherWarter.size) {
+  if (speicherRuhig() && speicherWarter.size) {
     const warter = [...speicherWarter];
     speicherWarter.clear();
     for (const fn of warter) { try { fn(); } catch { /* egal */ } }
@@ -1785,8 +1788,16 @@ function jetztSchreiben(beimSchliessen) {
      Request — der Seitentod käme vor dessen Antwort. Es geht sofort hinaus (keepalive); eine Ausnahmeangabe,
      die schon unterwegs ist, hängt dank angabenUnterwegs/angenommeneAngaben nicht doppelt an. */
   if (beimSchliessen && vorher) {
-    const sofort = ausfuehren(true);
-    sofort.catch(() => {});
+    schliessenLaeuft += 1;
+    let sofort;
+    try {
+      sofort = ausfuehren(true);
+    } catch (e) {
+      schliessenLaeuft -= 1;
+      speicherRuhePruefen();
+      throw e;
+    }
+    sofort.finally(() => { schliessenLaeuft -= 1; speicherRuhePruefen(); }).catch(() => {});
     return sofort;
   }
   const lauf = vorher ? vorher.catch(() => {}).then(() => ausfuehren(beimSchliessen)) : ausfuehren(beimSchliessen);
@@ -1796,11 +1807,12 @@ function jetztSchreiben(beimSchliessen) {
 }
 
 /**
- * Wartet passiv, bis kein ausstehender oder laufender Autosave mehr offen ist (Timer, Warteschlange, Request).
+ * Wartet passiv, bis kein ausstehender oder laufender Autosave mehr offen ist (Timer, Warteschlange, Request,
+ * inklusive parallelem keepalive-Schreibvorgang beim Schließen).
  * Erzwingt keinen vorzeitigen PUT, wirft nie und löst auch bei Fehler oder Konfliktsperre sauber auf.
  */
 export function speicherFertig() {
-  if (!offen && !uhr && !laufend) return Promise.resolve();
+  if (speicherRuhig()) return Promise.resolve();
   return new Promise((ok) => { speicherWarter.add(ok); });
 }
 
@@ -2044,6 +2056,7 @@ function vorgaengerVerwerfen() {
   letzterBestand = null;
   vorgaengerVerworfen = true;
   fremdSperre = true;
+  speicherRuhePruefen();
 }
 
 /** B-L4c: Steht die Prüfung für das jetzige Merkmal aus? (Ohne Merkmal: bisheriger Weg, die 401 hält den Auftrag.) */

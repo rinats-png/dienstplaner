@@ -552,6 +552,22 @@
       "werteform": "nur genau ja aktiviert externen Live-KI-Anbieter (Vorgabe aus)",
       "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
     },
+    "CENTRIC_KI_ANBIETER_SCHLUESSEL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/gateway/anbieter-live.mjs (WP-I18, dynamisch zusammengesetzter Variablenname: API-Schlüssel des Live-KI-Anbieters, ≥ 20 Zeichen ohne Leerraum, getrennt von Alias- und MAC-Schlüsseln; nur Server-.env, nie im Repo)"
+    },
+    "CENTRIC_KI_ALIAS_SCHLUESSEL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/gateway/schluessel.mjs (WP-I13, dynamisch zusammengesetzter Variablenname: Hex-Pflichtschlüssel ≥ 32 Byte für Alias-Karten, getrennt von Anbieter- und MAC-Schlüsseln; nur Server-.env, nie im Repo)"
+    },
+    "CENTRIC_KI_MAC_SCHLUESSEL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/gateway/schluessel.mjs (WP-I13, dynamisch zusammengesetzter Variablenname: aktiver Hex-Pflichtschlüssel ≥ 32 Byte für HMAC-Signaturen, getrennt von Anbieter- und Alias-Schlüsseln; nur Server-.env, nie im Repo)"
+    },
+    "CENTRIC_KI_MAC_SCHLUESSEL_VORHER": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/gateway/schluessel.mjs (WP-I13, dynamisch zusammengesetzter Variablenname: optionaler vorheriger Hex-MAC-Schlüssel ≥ 32 Byte nur zur Prüfung während einer Rotation, nie zum Signieren; nur Server-.env, nie im Repo)"
+    },
     "CENTRIC_GEMINI_ENDPUNKT": {
       "klasse": "konfiguration",
       "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: vertex_gemini [EU-Standard] | gemini_generate)"

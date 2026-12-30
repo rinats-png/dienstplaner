@@ -4549,14 +4549,15 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           /* Freigaben: höchstens die eigene kommt hinzu, Bestehendes bleibt.
              Reine Zeitstempel-Drift der Client-Kopie (der Server stempelt `zeit` beim Speichern)
              darf Folgespeicherungen nicht blockieren — gespeichert bleibt immer `fV`. */
+          const DE_ZEITSTEMPEL = /^(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])\.\d{4},?[ \u00a0](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
           const freigabeUnveraendert = (altE, neuE) => {
             if (gleich(altE, neuE)) return true;
             if (!altE || typeof altE !== "object" || Array.isArray(altE)
               || !neuE || typeof neuE !== "object" || Array.isArray(neuE)) return false;
             if (!gleich(ohne(altE, ["zeit"]), ohne(neuE, ["zeit"]))) return false;
             return typeof altE.zeit === "string" && typeof neuE.zeit === "string"
-              && /^\d{1,2}\.\d{1,2}\.\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(altE.zeit)
-              && /^\d{1,2}\.\d{1,2}\.\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(neuE.zeit);
+              && DE_ZEITSTEMPEL.test(altE.zeit)
+              && DE_ZEITSTEMPEL.test(neuE.zeit);
           };
           const fV = Array.isArray(vorher.freigaben) ? vorher.freigaben : [];
           const fN = Array.isArray(x.freigaben) ? x.freigaben : [];

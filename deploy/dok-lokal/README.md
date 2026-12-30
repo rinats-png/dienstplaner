@@ -12,7 +12,7 @@ Dieses Verzeichnis enthält die produktionsharten, minimalistischen und strikt p
 | Dienst | Quelle | Lizenz & Kopplung | Laufzeit-Benutzer | Interner Endpunkt (`dok-isoliert`) | Dateisystem & Egress |
 |---|---|---|---|---|---|
 | `clamav` (`centric-dok-clamav`) | [`clamav-lokal/Dockerfile`](clamav-lokal/Dockerfile) | ClamAV (`GPL-2.0`), reiner TCP-Sidecar (`zINSTREAM` / `zPING`), kein Linking in Node.js | `100:101` (`clamav`) | TCP `clamav:3310` (0 Host-Ports) | `read_only: true`, `/tmp` + `/run/clamav` als `tmpfs` (`noexec,nosuid,nodev`), `/var/lib/clamav:ro`, `CLAMAV_NO_FRESHCLAM=true`, `freshclam` entfernt, **0 Egress** |
-| `ocr-lokal` (`centric-dok-ocr-lokal`) | [`ocr-lokal/Dockerfile`](ocr-lokal/Dockerfile), [`ocr-lokal/server.mjs`](ocr-lokal/server.mjs) | Node 22 (`MIT`) ruft Poppler (`GPL-2.0`: `pdfinfo`, `pdftoppm`, `pdftotext`) und Tesseract (`Apache-2.0`, Sprachpaket `deu`) strikt per `execFile` (`shell: false`) auf | `1000:1000` (`node`) | HTTP `http://ocr-lokal:8080/ocr` & `GET /health` (0 Host-Ports) | `read_only: true`, `/tmp` als `tmpfs` (`noexec,nosuid,nodev`) mit garantierter `finally`-Löschung, **0 Egress**, **0 Inhalts-/PII-Logs** |
+| `ocr-lokal` (`centric-dok-ocr-lokal`) | [`ocr-lokal/Dockerfile`](ocr-lokal/Dockerfile), [`ocr-lokal/server.mjs`](ocr-lokal/server.mjs) | Node 22 (`MIT`) ruft Poppler (`GPL-2.0`: `pdfinfo`, `pdftoppm`) und Tesseract (`Apache-2.0`, Sprachpaket `deu`) strikt per `execFile` (`shell: false`) auf | `1000:1000` (`node`) | HTTP `http://ocr-lokal:8080/ocr` & `GET /health` (0 Host-Ports) | `read_only: true`, `/tmp` als `tmpfs` (`noexec,nosuid,nodev`) mit garantierter `finally`-Löschung, **0 Egress**, **0 Inhalts-/PII-Logs** |
 
 Beide Sidecars hängen ausschließlich am internen Docker-Netz `dok-isoliert` (`internal: true`) ohne Internetzugang und veröffentlichen keinen Port auf dem Host.
 
@@ -150,7 +150,7 @@ docker inspect --format '{{.Name}} ro={{.HostConfig.ReadonlyRootfs}} caps={{.Hos
 ```
 
 Erwartetes Ergebnis:
-- `ro=true`, `caps=[ALL]`, `ports=map[]`, `health=healthy` für beide Container (`clamdscan --ping 1:1` bzw. `tesseract --list-langs` mit `deu`, `pdftotext` und `http://127.0.0.1:8080/health`).
+- `ro=true`, `caps=[ALL]`, `ports=map[]`, `health=healthy` für beide Container (`clamdscan --ping 1:1` bzw. `pdfinfo`, `pdftoppm`, `tesseract --list-langs` mit `deu` und `http://127.0.0.1:8080/health`).
 - `ALTPLAN_UPLOAD_AN` bleibt `false`; ohne explizite Freigabe liefert `POST /api/altplan-upload` weiterhin `404 UPLOAD_AUS`.
 
 ---

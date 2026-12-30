@@ -183,10 +183,27 @@ describe("W13 Fix 1 (P1): freigaben-Zeitstempel-Drift blockiert Folgesaves der S
     expect(ok2.ok).toBe(true);
     expect(ok2.mandant.anfragen[0].freigaben[0]).toEqual({ von: "Sven Schicht", zeit: serverZeit });
 
-    // Manipulationsfälle → alle abgewiesen
+    // NBSP, einstellige Felder und fehlendes Komma bleiben als gültige de-DE-Zeitstempel zulässig
+    for (const z of ["30.12.2026,\u00a017:20:40", "1.1.2027, 9:05:00", "30.12.2026 00:00", "31.12.2026, 23:59:59"]) {
+      const rOk = einheitZusammen(altM, mitFreigaben([{ von: "Sven Schicht", zeit: z }]), sitz);
+      expect(rOk.ok, z).toBe(true);
+      expect(rOk.mandant.anfragen[0].freigaben[0]).toEqual({ von: "Sven Schicht", zeit: serverZeit });
+    }
+
+    // Manipulationsfälle inkl. Whitespace- und Feldgrenzen-Verletzungen (W14-12) → alle abgewiesen
     const faelle = [
       [{ von: "Andere Person", zeit: serverZeit }],
       [{ von: "Sven Schicht", zeit: "gefälscht" }],
+      [{ von: "Sven Schicht", zeit: "30.12.2026,\n17:20:46" }],
+      [{ von: "Sven Schicht", zeit: "30.12.2026,\t17:20:46" }],
+      [{ von: "Sven Schicht", zeit: "30.12.2026,  17:20:46" }],
+      [{ von: "Sven Schicht", zeit: "00.12.2026, 17:20:46" }],
+      [{ von: "Sven Schicht", zeit: "32.12.2026, 17:20:46" }],
+      [{ von: "Sven Schicht", zeit: "30.00.2026, 17:20:46" }],
+      [{ von: "Sven Schicht", zeit: "30.13.2026, 17:20:46" }],
+      [{ von: "Sven Schicht", zeit: "30.12.2026, 24:00:00" }],
+      [{ von: "Sven Schicht", zeit: "30.12.2026, 17:60:00" }],
+      [{ von: "Sven Schicht", zeit: "30.12.2026, 17:20:60" }],
       [{ von: "Sven Schicht", zeit: serverZeit, extra: true }],
       [],
       [{ von: "Sven Schicht", zeit: serverZeit }, { von: "Sven Schicht", zeit: serverZeit }, { von: "Sven Schicht", zeit: serverZeit }],
