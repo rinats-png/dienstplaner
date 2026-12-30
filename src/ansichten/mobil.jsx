@@ -1209,19 +1209,23 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               <div style={{ fontSize: 15.5, fontWeight: 620 }}>Mitteilungen auf diesem Gerät</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 5, lineHeight: 1.5 }}>
                 {!SP.pushMoeglich()
-                  ? "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."
+                  ? "Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen."
                   : SP.pushAktiv()
                     ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."
-                    : pushBereit === false
-                      ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."
-                      : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
+                    : SP.pushBlockiert()
+                      ? "Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten."
+                      : pushBereit === false
+                        ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."
+                        : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
               </div>
               {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (
-                <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}
+                <button disabled={!SP.pushAktiv() && SP.pushBlockiert()} onClick={() => akt.pushUmschalten(!SP.pushAktiv())}
                   style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",
                     background: SP.pushAktiv() ? C.flaecheStill : C.accent,
                     color: SP.pushAktiv() ? C.text : C.aufAkzent, fontFamily: "inherit",
-                    fontSize: 14.5, fontWeight: 600, cursor: "pointer", minHeight: 48 }}>
+                    fontSize: 14.5, fontWeight: 600,
+                    cursor: !SP.pushAktiv() && SP.pushBlockiert() ? "not-allowed" : "pointer",
+                    opacity: !SP.pushAktiv() && SP.pushBlockiert() ? 0.55 : 1, minHeight: 48 }}>
                   {SP.pushAktiv() ? "Ausschalten" : "Einschalten"}</button>)}
             </div>
           </div>

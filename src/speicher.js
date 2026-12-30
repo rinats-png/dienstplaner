@@ -2750,12 +2750,14 @@ const PUSH_ANMELDUNG_GESPERRT_TEXT = "Mitteilungen auf dem Gerät lassen sich de
  * Nutzerhandlung heraus geschehen, sonst lehnen die Browser ab.
  */
 export async function pushEinschalten(personId) {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window))
-    throw new Error("Dieses Gerät unterstützt keine Mitteilungen.");
+  if (!pushMoeglich())
+    throw new Error("Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen.");
   const { vapid, pushAnmeldung } = await zustellwerte();
   if (!vapid) throw new Error("Mitteilungen sind für diesen Betrieb noch nicht eingerichtet.");
   /* PUSH-1: Sind neue Anmeldungen serverseitig gesperrt, gar nicht erst nach der Erlaubnis des Browsers fragen. */
   if (pushAnmeldung === false) throw new Error(PUSH_ANMELDUNG_GESPERRT_TEXT);
+  if (pushBlockiert())
+    throw new Error("Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten.");
 
   const erlaubnis = await Notification.requestPermission();
   if (erlaubnis !== "granted") throw new Error("Du hast Mitteilungen abgelehnt. "
@@ -2865,14 +2867,20 @@ function swUpdateUeberwachen(reg) {
         });
       });
     }
+    const pruefeUpdate = () => {
+      const jetzt = Date.now();
+      if (jetzt - swLetztePruefung < SW_UPDATE_ABSTAND_MS) return;
+      swLetztePruefung = jetzt;
+      if (typeof reg.update === "function") reg.update().catch(() => {});
+    };
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState !== "visible") return;
-        const jetzt = Date.now();
-        if (jetzt - swLetztePruefung < SW_UPDATE_ABSTAND_MS) return;
-        swLetztePruefung = jetzt;
-        if (typeof reg.update === "function") reg.update().catch(() => {});
+        pruefeUpdate();
       });
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("online", pruefeUpdate);
     }
   } catch { /* Updates dürfen die App nie stören */ }
 }
@@ -2919,7 +2927,10 @@ export async function offlineCacheLeeren() {
 }
 
 export const pushMoeglich = () =>
-  typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
+  typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window
+  && typeof Notification !== "undefined" && typeof Notification.requestPermission === "function";
+export const pushBlockiert = () =>
+  typeof Notification !== "undefined" && Notification.permission === "denied";
 export const pushErlaubt = () =>
   typeof Notification !== "undefined" && Notification.permission === "granted";
 /** W5 P-2: Ist DIESES Gerät angemeldet? Erlaubnis allein reicht nicht (sie bleibt nach dem Ausschalten bestehen und
