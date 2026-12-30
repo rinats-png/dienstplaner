@@ -116,8 +116,9 @@ const ende = (ym) => addDays(addDays(`${ym}-01`, 32).slice(0, 7) + "-01", -1);
 /** Qualifikation: nur ganze Wörter gegen Kennung und Name; „nurStatus“-Nachweise (Gesundheitsnähe) werden nie abgefragt. */
 function qualAusFrage(t, m) {
   for (const q of liste(m.qualifikationen).filter((x) => !x.nurStatus && x.id !== undefined).sort(nachKennung)) {
-    const namen = [q.id, q.name, q.kurz].filter((s) => typeof s === "string" || typeof s === "number").map((s) => falt(s)).filter((s) => s.length >= 2);
-    if (namen.some((n) => wort(t, n.replace(/[.\-\s]+/g, " ").trim().replace(/ /g, "\\s"))))
+    const namen = [q.id, q.name, q.kurz].filter((s) => typeof s === "string" || typeof s === "number")
+      .map((s) => falt(s).replace(/[.\-\s]+/g, " ").trim()).filter((s) => s.length >= 2);
+    if (namen.some((n) => wort(t, n.replace(/ /g, "[.\\-\\s]+"))))
       return { id: String(q.id), name: typeof q.name === "string" ? q.name : String(q.id) };
   }
   return null;
@@ -125,8 +126,9 @@ function qualAusFrage(t, m) {
 /** Dienst: nur ganze Wörter gegen den Namen (oder ein Kürzel ab zwei Zeichen) — „Frühdienst“ trifft „Früh“. */
 function dienstAusFrage(t, m) {
   for (const da of liste(m.dienstarten).sort(nachKennung)) {
-    const namen = [da.name, da.kurz].filter((s) => typeof s === "string").map(falt).filter((s) => s.length >= 2);
-    if (namen.some((n) => new RegExp(`(^|[^a-z0-9])${n.replace(/[.\-\s]+/g, "\\s")}(dienst|schicht)?([^a-z0-9]|$)`).test(t))) return String(da.id);
+    const namen = [da.name, da.kurz].filter((s) => typeof s === "string")
+      .map((s) => falt(s).replace(/[.\-\s]+/g, " ").trim()).filter((s) => s.length >= 2);
+    if (namen.some((n) => new RegExp(`(^|[^a-z0-9])${n.replace(/ /g, "[.\\-\\s]+")}(dienst|schicht)?([^a-z0-9]|$)`).test(t))) return String(da.id);
   }
   return null;
 }

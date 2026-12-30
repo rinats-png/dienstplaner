@@ -330,8 +330,9 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
       expect(eintrag.maxAusgabeTokens, id).toBeGreaterThan(0);
       expect(eintrag.maxAusgabeTokens, id).toBeLessThanOrEqual(8000);
     }
-    const leicht = ["F4", "F5", "F6", "F9", "F11", "F12", "F15", "F16", "F17", "F18"];
-    const mittel = ["F3", "F7A", "F7B", "F8", "F10", "F14"];
+    /* W11-01/W11-05: F18 (Plan-Gutachten, Stufe 2 gemini-4-neon) nach Live-Messung 1562/2000 (78,1 %) auf mittel (4000 Out). */
+    const leicht = ["F4", "F5", "F6", "F9", "F11", "F12", "F15", "F16", "F17"];
+    const mittel = ["F3", "F7A", "F7B", "F8", "F10", "F14", "F18"];
     const gross = ["F1", "F2", "F13"];
     const alleGruppen = [...leicht, ...mittel, ...gross];
     expect(new Set(alleGruppen).size).toBe(alleGruppen.length);

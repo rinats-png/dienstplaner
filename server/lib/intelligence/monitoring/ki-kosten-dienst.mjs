@@ -1571,13 +1571,19 @@ function erzeugeAdapter(standardOpts = {}) {
       const zusatzKunden = Math.max(0, Math.min(10_000, Math.round(Number(eingabe?.zusatzKunden) || 0)));
       const mix = istObjekt(eingabe?.mix) ? eingabe.mix : { intelligence: 50, plus: 35, max: 15 };
       const bs = budgetSchutzAus(basisDaten);
+      const g = basisDaten?.guthaben;
+      const guthabenMikro = g && Number.isSafeInteger(g.verfuegbarGesichertMikro) && g.verfuegbarGesichertMikro >= 0
+        ? g.verfuegbarGesichertMikro
+        : null;
+      const reserveQuelle = g ? g.entwicklungsReserveEuro : basisDaten?.entwicklungsReserveEuro;
       const basisEingabe = {
         globalesMonatsbudgetMikroEuro: euroZuMikro(bs.effektivesMonatsBudgetEuro),
         googleProjektobergrenzeMikroEuro: euroZuMikro(bs.projektObergrenzeEuro),
         fensterBudgetMikroEuro: euroZuMikro(bs.fensterBudgetEuro) ?? 0,
-        verfuegbaresGuthabenMikroEuro: euroZuMikro(basisDaten?.guthaben?.verfuegbarGesichertEuro ?? basisDaten?.verfuegbaresGuthabenEuro),
-        guthabenBestaetigt: Boolean(basisDaten?.guthaben && typeof basisDaten.guthaben.verfuegbarGesichertMikro === "number"),
-        entwicklungsReserveMikroEuro: euroZuMikro(basisDaten?.guthaben?.entwicklungsReserveEuro ?? basisDaten?.entwicklungsReserveEuro),
+        verfuegbaresGuthabenMikroEuro: guthabenMikro,
+        guthabenBereitsNachReserve: guthabenMikro !== null,
+        guthabenBestaetigt: guthabenMikro !== null,
+        entwicklungsReserveMikroEuro: euroZuMikro(reserveQuelle),
         kunden: Array.isArray(basisDaten?.kundenListe) ? basisDaten.kundenListe : [],
       };
       const sim = kapazitaetsSimulation(basisEingabe, [{
@@ -1932,6 +1938,7 @@ function erzeugeAdapter(standardOpts = {}) {
         googleProjektobergrenzeMikroEuro: projektLimitMikro,
         fensterBudgetMikroEuro: fensterLimitMikro ?? 0,
         verfuegbaresGuthabenMikroEuro: guthabenMikro,
+        guthabenBereitsNachReserve: guthabenMikro !== null,
         guthabenBestaetigt: guthabenMikro !== null,
         entwicklungsReserveMikroEuro: reserveLimitMikro,
         offeneReservierungenMikroEuro: typeof verbrauch?.kostenReserviertMikro === "number" ? verbrauch.kostenReserviertMikro : 0,
@@ -1980,6 +1987,8 @@ function erzeugeAdapter(standardOpts = {}) {
           ? {
             bestaetigt: true,
             verfuegbarMikroEuro: guthabenMikro,
+            guthabenBereitsNachReserve: true,
+            deckungUnterReserve: Boolean(guthaben?.deckungUnterReserve),
             maxRestRisikoMikroEuro,
             entwicklungsReserveMikroEuro: reserveLimitMikro ?? 0,
             entwicklungsReserveVerbrauchtMikroEuro: reserveVerbrauchtMikro ?? 0,

@@ -127,22 +127,22 @@ export function Standorte({ sitz, akt }) {
             </div>);
         })}
 
-        <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 6 }}>
+        <form onSubmit={(e) => { e.preventDefault(); anlegen(); }} style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 6 }}>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <Field label="Neuer Standort" style={{ flex: "1 1 220px" }}>
+            <Field label="Neuer Standort" hint={name.trim().length === 1 ? "Mindestens 2 Zeichen." : undefined} style={{ flex: "1 1 220px" }}>
               <Inp value={name} placeholder="Niederlassung Hannover"
                 onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Bundesland" style={{ flex: "0 1 190px" }}>
               <Sel value={land} onChange={(e) => setLand(e.target.value)}>
                 {LAENDER.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel></Field>
-            <Btn kind="primary" disabled={name.trim().length < 2} onClick={anlegen}>Anlegen</Btn>
+            <Btn type="submit" kind="primary" disabled={name.trim().length < 2}>Anlegen</Btn>
           </div>
           {preiseSichtbar && (<div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
             Ein neuer Standort ist leer und kostet nichts. Erst wenn Personal
             zugeordnet wird und er über die Schwelle wächst, entsteht ein
             Zuschlag — sichtbar oben an der jeweiligen Karte.
           </div>)}
-        </div>
+        </form>
       </div>
     </Card>);
 }

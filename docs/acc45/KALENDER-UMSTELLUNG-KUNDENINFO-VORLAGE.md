@@ -2,16 +2,16 @@
 
 **Status:** Vorlage (nicht versendet, kein Stichtag aktiviert).  
 **Bezug:** `docs/acc45/W80-F6-KALENDER-UMSTELLUNG.md` (`CENTRIC_KALENDER_UMSTELLUNG`, `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE`).  
-**Frühester zulässiger Stichtag im Code:** `2027-02-01` (`KALENDER_UMSTELLUNG_FRUEHESTENS` in `server/lib/schalter.mjs`).
+**Frühester zulässiger Stichtag im Code:** `2026-12-25` (`KALENDER_UMSTELLUNG_FRUEHESTENS` in `server/lib/schalter.mjs`, vorgezogen durch `NEU-3B` am `24.12.2026`; Altfeeds bleiben bis zum je Betrieb eingetragenen Stichtag aktiv; historisch `2027-02-01`).
 
 > [!IMPORTANT]
-> Diese Vorlage aktiviert weder einen Schalter noch einen Betriebsstichtag. Vor dem Versand trägt der Betreiber den abgestimmten Stichtag je Betrieb ein (`<STICHTAG>`, mindestens `2027-02-01`) und prüft den Rückkanal.
+> Diese Vorlage aktiviert weder einen Schalter noch einen Betriebsstichtag. Vor dem Versand trägt der Betreiber den abgestimmten Stichtag je Betrieb ein (`<STICHTAG>`, mindestens `2026-12-25`) und prüft den Rückkanal.
 
 ---
 
 ## 1. Betreiber-Checkliste vor Versand
 
-1. Betroffenen Betrieb und Stichtag festlegen (`<RAUM>/<BETRIEB>=<JJJJ-MM-TT>`, `>= 2027-02-01`).
+1. Betroffenen Betrieb und Stichtag festlegen (`<RAUM>/<BETRIEB>=<JJJJ-MM-TT>`, `>= 2026-12-25`).
 2. Vorlaufzeit für Beschäftigte einhalten (Empfehlung: mindestens 4 Wochen vor dem Stichtag).
 3. Vorab prüfen, ob `CENTRIC_KALENDER_UMSTELLUNG=true` geplant ist (ohne `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` erscheint der Hinweis „Stichtag steht noch nicht fest“, Altfeeds laufen weiter).
 4. Erst nach Versand der Kundeninformation den Eintrag in `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` setzen und den Container neu erzeugen.
@@ -27,7 +27,7 @@ Guten Tag `<ANREDE_LEITUNG>`,
 
 für Ihren Betrieb `<BETRIEBSNAME>` stellen wir ältere Kalender-Abo-Links (sogenannte Altfeeds ohne gebundene Herkunft) auf das aktuelle, kontogebundene Format um.
 
-- **Was ändert sich?** Ab dem **`<STICHTAG>`** (frühestens `2027-02-01`) beantworten ältere Kalender-Links Ihres Betriebs keine Abrufe mehr (`404`). Bereits neu erzeugte Kalender-Links sind **nicht** betroffen und funktionieren unverändert weiter.
+- **Was ändert sich?** Ab dem **`<STICHTAG>`** (frühestens `2026-12-25`) beantworten ältere Kalender-Links Ihres Betriebs keine Abrufe mehr (`404`). Bereits neu erzeugte Kalender-Links sind **nicht** betroffen und funktionieren unverändert weiter.
 - **Wer ist betroffen?** Nur Personen, die ihren Kalender-Link vor der Umstellung auf kontogebundene Feeds eingerichtet haben.
 - **Wie sehen Sie den Stand?** Sobald der Umstellungshinweis aktiviert ist, zeigt Ihnen die Anwendung unter **Einstellungen → Kalender und Weckzeiten** (bzw. `GET /kalender/umstellung`) die Zahl der noch offenen Altlinks Ihres Betriebs sowie den Stichtag — **ohne** Namen oder geheime Linkwerte.
 - **Was passiert mit Daten?** Es werden keine Dienstpläne oder Termine gelöscht. Ein abgelaufener Altlink kann jederzeit durch einen neuen Link ersetzt werden.

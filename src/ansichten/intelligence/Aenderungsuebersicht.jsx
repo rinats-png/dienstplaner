@@ -29,6 +29,7 @@ export const AENDERUNG_TEXTE = Object.freeze({
   gekuerzt: "Die Liste ist gekürzt, weil sie sehr lang ist.",
   seit: "Verglichen mit dem Stand, den du zuletzt als gesehen markiert hast",
   teil: "Verglichen wurde nur der Zeitraum",
+  laedt: "Wird geladen …",
   fehler: "Die Änderungen konnten nicht angezeigt werden.",
 });
 export const AENDERUNG_FILTER_TEXTE = Object.freeze({
@@ -113,8 +114,8 @@ function Vergleichshinweis({ u }) {
   );
 }
 
-/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string, entwurf?: string, suche?: string }, fuss?: any }} props */
-export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = null }) {
+/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string, entwurf?: string, suche?: string }, fuss?: any, laedt?: boolean }} props */
+export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = null, laedt = false }) {
   const [artFilter, setArtFilter] = useState(initialFilter && ARTEN.includes(initialFilter.art) ? initialFilter.art : "alle");
   const [entwurfFilter, setEntwurfFilter] = useState(
     initialFilter && (initialFilter.entwurf === "entwurf" || initialFilter.entwurf === "veroeffentlicht") ? initialFilter.entwurf : "alle",
@@ -133,6 +134,7 @@ export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = 
   const filterAktiv = artFilter !== "alle" || entwurfFilter !== "alle" || suche.trim() !== "";
   const resetFilter = () => { setArtFilter("alle"); setEntwurfFilter("alle"); setSuche(""); };
   const rumpf = (() => {
+    if (laedt) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.laedt}</p>;
     if (!gueltig) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.fehler}</p>;
     if (u.status === "kein_vergleich") return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.keinVergleich}</p>;
     if (!ereignisse.length) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.leer}</p>;
@@ -186,20 +188,25 @@ export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = 
           <p role="status" className="c15a-status">{AENDERUNG_FILTER_TEXTE.keineTreffer}</p>
         ) : (
           <ul className="c15a-liste">
-            {gefiltert.map((e, i) => (
+            {gefiltert.map((e, i) => {
+              const vonZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.vorher) : "";
+              const nachZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.nachher) : "";
+              const artText = ARTEN.includes(e.art) ? AENDERUNG_TEXTE[e.art] : "";
+              return (
               <li key={`${e.personId}|${e.datum}|${i}`} className="c15a-zeile">
                 <div className="c15a-zeile-kopf">
                   <strong>{datumDe(e.datum)}</strong>
                   {typeof e.name === "string" && e.name ? <span>{e.name}</span> : null}
-                  <span className={diffArtKlasse(e.art)}>{AENDERUNG_TEXTE[e.art] || ""}</span>
+                  <span className={diffArtKlasse(e.art)}>{artText}</span>
                   {e.entwurf ? <span className="c15a-pille c15a-pille--entwurf">{AENDERUNG_TEXTE.entwurf}</span> : null}
                 </div>
                 <div className="c15a-diff">
                   {dienst(e.von)}{" → "}{dienst(e.nach)}
-                  {e.zeiten ? `, ${zeit(e.zeiten.vorher)} → ${zeit(e.zeiten.nachher)}` : ""}
+                  {vonZeit && nachZeit ? `, ${vonZeit} → ${nachZeit}` : ""}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
         {u.gekuerzt ? <p role="status" className="c15a-meta">{AENDERUNG_TEXTE.gekuerzt}</p> : null}
@@ -236,8 +243,8 @@ export const MEINE_AENDERUNG_TEXTE = Object.freeze({
   fehler: "Die Änderungen konnten nicht angezeigt werden.",
 });
 
-/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string }, fuss?: any }} props */
-export function MeineAenderungen({ rolle, uebersicht, initialFilter, fuss = null }) {
+/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string }, fuss?: any, laedt?: boolean }} props */
+export function MeineAenderungen({ rolle, uebersicht, initialFilter, fuss = null, laedt = false }) {
   const [artFilter, setArtFilter] = useState(initialFilter && ARTEN.includes(initialFilter.art) ? initialFilter.art : "alle");
   const gueltig = !!uebersicht && typeof uebersicht === "object" && Array.isArray(uebersicht.ereignisse) && (uebersicht.status === "ok" || uebersicht.status === "kein_vergleich");
   const ereignisse = useMemo(() => (gueltig ? uebersicht.ereignisse : []), [gueltig, uebersicht]);
@@ -247,6 +254,7 @@ export function MeineAenderungen({ rolle, uebersicht, initialFilter, fuss = null
   const u = uebersicht;
   const artenVorhanden = ARTEN.filter((a) => zaehler[a] > 0);
   const rumpf = (() => {
+    if (laedt) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.laedt}</p>;
     if (!gueltig) return <p role="status" className="c15a-status">{MEINE_AENDERUNG_TEXTE.fehler}</p>;
     if (u.status === "kein_vergleich") return <p role="status" className="c15a-status">{MEINE_AENDERUNG_TEXTE.keinVergleich}</p>;
     if (!ereignisse.length) return <p role="status" className="c15a-status">{MEINE_AENDERUNG_TEXTE.leer}</p>;
@@ -270,18 +278,23 @@ export function MeineAenderungen({ rolle, uebersicht, initialFilter, fuss = null
           <p role="status" className="c15a-status">{AENDERUNG_FILTER_TEXTE.keineTreffer}</p>
         ) : (
           <ul className="c15a-liste">
-            {gefiltert.map((e, i) => (
+            {gefiltert.map((e, i) => {
+              const vonZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.vorher) : "";
+              const nachZeit = e.zeiten && typeof e.zeiten === "object" ? zeit(e.zeiten.nachher) : "";
+              const artText = ARTEN.includes(e.art) ? AENDERUNG_TEXTE[e.art] : "";
+              return (
               <li key={`${e.datum}|${i}`} className="c15a-zeile">
                 <div className="c15a-zeile-kopf">
                   <strong>{datumDe(e.datum)}</strong>
-                  <span className={diffArtKlasse(e.art)}>{AENDERUNG_TEXTE[e.art] || ""}</span>
+                  <span className={diffArtKlasse(e.art)}>{artText}</span>
                 </div>
                 <div className="c15a-diff">
                   {dienst(e.von)}{" → "}{dienst(e.nach)}
-                  {e.zeiten ? `, ${zeit(e.zeiten.vorher)} → ${zeit(e.zeiten.nachher)}` : ""}
+                  {vonZeit && nachZeit ? `, ${vonZeit} → ${nachZeit}` : ""}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </>
@@ -336,39 +349,52 @@ export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = ae
   const [busy, setBusy] = useState(false);
   const [meldung, setMeldung] = useState("");
   const aktiv = useRef(true);
+  const seqRef = useRef(0);
+  const epochRef = useRef(0);
+  const vorherRef = useRef({ rolle, status });
   const zeitraum = useCallback(() => { const von = heute(); return { von, bis: addDays(von, AENDERUNGEN_TAGE - 1) }; }, []);
   const lesen = useCallback(async () => {
+    const seq = ++seqRef.current;
     try {
       const r = await laden(zeitraum());
-      if (aktiv.current) setU(r.status === 200 && r.daten ? r.daten : { fehler: true });
-    } catch { if (aktiv.current) setU({ fehler: true }); }
+      if (aktiv.current && seq === seqRef.current) setU(r && r.status === 200 && r.daten ? r.daten : { fehler: true });
+    } catch { if (aktiv.current && seq === seqRef.current) setU({ fehler: true }); }
   }, [laden, zeitraum]);
   useEffect(() => {
     aktiv.current = true;
-    if (!aenderungenAbfragen(rolle)) return () => { aktiv.current = false; };
-    if (istDemoAenderungen()) return () => { aktiv.current = false; };
+    let abgebrochen = false;
+    if (vorherRef.current.rolle !== rolle || vorherRef.current.status !== status) {
+      vorherRef.current = { rolle, status };
+      epochRef.current += 1;
+      seqRef.current += 1;
+      setArt(null); setU(null); setMeldung(""); setBusy(false);
+    }
+    if (!aenderungenAbfragen(rolle)) return () => { abgebrochen = true; aktiv.current = false; epochRef.current += 1; seqRef.current += 1; };
+    if (istDemoAenderungen()) return () => { abgebrochen = true; aktiv.current = false; epochRef.current += 1; seqRef.current += 1; };
     status().then((s) => {
-      if (aktiv.current && s && s.verfuegbar === true && (s.art === "planung" || s.art === "eigene")) { setArt(s.art); lesen(); }
+      if (aktiv.current && !abgebrochen && s && s.verfuegbar === true && (s.art === "planung" || s.art === "eigene")) { setArt(s.art); lesen(); }
     }).catch(() => {});
-    return () => { aktiv.current = false; };
+    return () => { abgebrochen = true; aktiv.current = false; epochRef.current += 1; seqRef.current += 1; };
   }, [status, lesen, rolle]);
   if (!art) return null;
   if (art === "planung" && !AENDERUNG_ROLLEN.includes(rolle)) return null;
   if (art === "eigene" && rolle !== "mitarbeiter") return null;
   const gesehen = async () => {
+    const epoch = epochRef.current;
     setBusy(true); setMeldung("");
     const text = await gesehenAusfuehren(u, zeitraum(), merken, lesen);
-    if (aktiv.current) { setMeldung(text); setBusy(false); }
+    if (aktiv.current && epoch === epochRef.current) { setMeldung(text); setBusy(false); }
   };
+  const kannGesehen = !busy && !!u && typeof u.stand === "string";
   const fuss = (
     <div className="c15a-fuss">
-      <Btn kind="primary" onClick={gesehen} disabled={busy}>{AENDERUNGEN_KNOPF}</Btn>
+      <Btn kind="primary" onClick={gesehen} disabled={!kannGesehen}>{AENDERUNGEN_KNOPF}</Btn>
       <p role="status" aria-live="polite">{meldung}</p>
     </div>
   );
   return (
     <div className="abschnitt">
-      {art === "planung" ? <Aenderungsuebersicht rolle={rolle} uebersicht={u} fuss={fuss} /> : <MeineAenderungen rolle={rolle} uebersicht={u} fuss={fuss} />}
+      {art === "planung" ? <Aenderungsuebersicht rolle={rolle} uebersicht={u} fuss={fuss} laedt={u === null} /> : <MeineAenderungen rolle={rolle} uebersicht={u} fuss={fuss} laedt={u === null} />}
     </div>
   );
 }

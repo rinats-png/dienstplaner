@@ -131,7 +131,7 @@ describe("A2 Oberfläche gegen den echten Handler", { timeout: 120000 }, () => {
     expect(a.zustand().schritt, a.zustand().fehler).toBe("fertig");
     s = html(a);
     expect(s).toContain("role=\"status\"");
-    expect(s).toContain("2 Schichtmodelle neu, 1 Zuordnungen für 1 Personen");
+    expect(s).toContain("2 Schichtmodelle neu, 1 Zuordnung für 1 Person");
     const m = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
     expect(m.schichtmodelle.map((x) => x.name)).toEqual(["Woche-Geheim", "Nacht-Geheim"]);
     expect(m.personen.find((p) => p.id === "x1").schichtmodellZuordnungen).toHaveLength(2);

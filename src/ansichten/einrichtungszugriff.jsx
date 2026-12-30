@@ -40,6 +40,11 @@ const ROLLEN_OPTIONEN = [
   ["mitarbeiter", "Mitarbeiter"],
   ["betriebsrat", "Betriebsrat"],
 ];
+const ROLLEN_LABEL = Object.freeze({
+  ...Object.fromEntries(ROLLEN_OPTIONEN),
+  betreiber: "Betreiber",
+});
+export const rolleAnzeige = (id) => (typeof id === "string" && Object.hasOwn(ROLLEN_LABEL, id) ? ROLLEN_LABEL[id] : (id || "—"));
 
 const SCHRITTE = [
   "Anfrage",
@@ -750,7 +755,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
                               ))}
                             </Sel>
                           ) : (
-                            <Pill size="sm">{p.rolle}</Pill>
+                            <Pill size="sm">{rolleAnzeige(p.rolle)}</Pill>
                           )}
                         </td>
                         {!istBetreiber && detail.status !== "uebernommen" && (
@@ -959,7 +964,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
                       <tr key={a.nr} style={{ borderBottom: `1px solid ${C.lineSoft}` }}>
                         <td style={{ padding: "10px 16px", ...NUM }}>{a.nr}</td>
                         <td style={{ padding: "10px 12px", ...NUM }}>{zeitAnzeige(a.zeitpunkt)}</td>
-                        <td style={{ padding: "10px 12px" }}>{a.wer && a.wer.name} ({a.wer && a.wer.rolle})</td>
+                        <td style={{ padding: "10px 12px" }}>{a.wer && a.wer.name} ({a.wer && rolleAnzeige(a.wer.rolle)})</td>
                         <td style={{ padding: "10px 12px", fontWeight: 550 }}>{a.aktion}</td>
                         <td style={{ padding: "10px 12px", ...NUM }}>{a.anzahl}</td>
                         <td style={{ padding: "10px 16px", color: C.dim }}>{a.hinweis}</td>

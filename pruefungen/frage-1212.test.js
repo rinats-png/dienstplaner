@@ -36,7 +36,7 @@ describe("Rückfrage „Eingaben verwerfen?“: nur bei Ungespeichertem, und Ver
     /* Ein gespeicherter Bereich verdeckt den Entwurf in einem anderen nicht. */
     expect(offen({ form, vers }, { abwesenheiten: [{ personId: "p1", ...form }] })).toBe(true);
 
-    expect(SRC("personalakte.jsx")).toContain("erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen && !fristenOffen && !stammOffen && !verfOffen}");
+    expect(SRC("personalakte.jsx")).toContain("erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw, wochenstundenEntwurf }, d0) && !urlaubOffen && !fristenOffen && !stammOffen && !verfOffen}");
   });
 
   it("Dateiimport: nach abgeschlossenem Import wird nicht gefragt", () => {
@@ -49,7 +49,7 @@ describe("Rückfrage „Eingaben verwerfen?“: nur bei Ungespeichertem, und Ver
       "einarbeitung.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
       "betriebsmittel.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
       "schwarzesbrett.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
-      "tauschboerse.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
+      "tauschboerse.jsx": "onVerwerfen={() => { leeren(); setFehler(null); setNeu(false); }}",
       "selbstplanung.jsx": "onVerwerfen={() => { leereMonat(); leereTage(); setNeu(false); }}",
     };
     for (const [datei, verdrahtung] of Object.entries(BLAETTER)) {

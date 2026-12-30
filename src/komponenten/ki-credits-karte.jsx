@@ -87,7 +87,7 @@ export function KiCreditsKarte({ credits = null }) {
   const rest = Number.isFinite(credits.creditsRest) ? credits.creditsRest : 0;
   const prozent = Number.isFinite(credits.auslastungProzent)
     ? Math.max(0, Math.min(100, Math.round(credits.auslastungProzent)))
-    : 0;
+    : (gesamt > 0 ? Math.max(0, Math.min(100, Math.round((verbraucht / gesamt) * 100))) : 0);
   const ton = credits.gesperrt || credits.warnstufe === 100
     ? "danger"
     : credits.warnstufe === 90 || credits.warnstufe === 75 || credits.warnstufe === 70
@@ -136,6 +136,16 @@ export function KiCreditsKarte({ credits = null }) {
         : credits.warnstufe === 70
           ? "Hinweis (70 %): "
           : "";
+  const ersatzHinweis = credits.gesperrt || credits.warnstufe === 100
+    ? "Das monatliche Credit-Kontingent ist ausgeschöpft. Es erfolgt keine automatische kostenpflichtige Nachbuchung."
+    : credits.warnstufe === 90
+      ? "Mehr als 90 % des monatlichen Credit-Kontingents sind verbraucht. Zusatzpakete können nur aktiv gebucht werden."
+      : credits.warnstufe === 75 || credits.warnstufe === 70
+        ? `Mehr als ${credits.warnstufe} % des monatlichen Credit-Kontingents sind verbraucht.`
+        : "";
+  const hinweisText = typeof credits.nachbuchungHinweis === "string" && credits.nachbuchungHinweis.trim()
+    ? credits.nachbuchungHinweis.trim()
+    : ersatzHinweis;
   const hatZukaeufe = zusatz.anzahl > 0 || nachbuchungen.length > 0;
 
   return (
@@ -180,9 +190,9 @@ export function KiCreditsKarte({ credits = null }) {
         {prozent} %
       </progress>
 
-      {credits.nachbuchungHinweis ? (
+      {hinweisText ? (
         <div className={ton === "danger" ? "c15-gem-gefahr" : "c15-gem-warn"} role="note">
-          {warnKopf}{credits.nachbuchungHinweis}
+          {warnKopf}{hinweisText}
         </div>
       ) : (
         <div className="c15-gem-hinweis" role="note">

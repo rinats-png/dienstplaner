@@ -10,6 +10,10 @@ vi.mock("react", async (echt) => ({ ...(await echt()), useState: (start) => {
   const i = haken.stelle++;
   if (!(i in haken.werte)) haken.werte[i] = typeof start === "function" ? start() : start;
   return [haken.werte[i], (x) => { haken.werte[i] = typeof x === "function" ? x(haken.werte[i]) : x; }];
+}, useRef: (start) => {
+  const i = haken.stelle++;
+  if (!(i in haken.werte)) haken.werte[i] = { current: start };
+  return haken.werte[i];
 } }));
 
 import * as SP from "../src/speicher.js";

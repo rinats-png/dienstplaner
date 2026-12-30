@@ -172,7 +172,8 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
 
     const laenge = Number(req.headers.get("content-length") || 0);
     if (Number.isFinite(laenge) && laenge > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
-    const roh = await req.text();
+    const roh = await req.text().catch(() => null);
+    if (roh === null) return antwort({ fehler: "Ungültig." }, 400);
     if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
     if (roh.trim().length === 0) return antwort({ fehler: "Ungültiges JSON." }, 400);
 

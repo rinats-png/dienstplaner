@@ -299,6 +299,7 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
   const [bestaetigen, setBestaetigen] = useState(null);
   const [protokollOffen, setProtokollOffen] = useState(false);
   const aktivRef = useRef(true);
+  const laeuftRef = useRef(false);
   const mandantRef = useRef(mId);
   const vorherMandantRef = useRef(mId);
   const seqRef = useRef(0);
@@ -308,6 +309,7 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
     aktivRef.current = true;
     return () => {
       aktivRef.current = false;
+      laeuftRef.current = false;
       seqRef.current += 1;
     };
   }, []);
@@ -315,6 +317,7 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
   useEffect(() => {
     if (vorherMandantRef.current === mId) return;
     vorherMandantRef.current = mId;
+    laeuftRef.current = false;
     seqRef.current += 1;
     setStatus(null);
     setBeschaeftigt(false);
@@ -327,21 +330,28 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
   const z = kiGrundlagenZustand(sitz.mandant ? sitz.mandant.einstellungen : null);
   const steuern = rechte.steuern && !!akt && typeof akt.setzeKiGrundsteuerung === "function";
   const schritt = async (was) => {
-    if (beschaeftigt || !steuern || z.unlesbar) return;
+    if (laeuftRef.current || beschaeftigt || !steuern || z.unlesbar) return;
     const { senden, bestaetigen: offen } = kiGrundlagenSchritt(was, z);
     setStatus(null); setBestaetigen(offen);
     if (!senden) return;
     const seq = ++seqRef.current;
     const reqMandant = mId;
+    laeuftRef.current = true;
     setBeschaeftigt(true);
     try {
       const ergebnis = await akt.setzeKiGrundsteuerung(senden);
-      if (aktivRef.current && seq === seqRef.current && mandantRef.current === reqMandant) setStatus(ergebnis);
+      if (aktivRef.current && seq === seqRef.current && mandantRef.current === reqMandant) {
+        setStatus(ergebnis && typeof ergebnis === "object" && !Array.isArray(ergebnis)
+          && typeof ergebnis.ok === "boolean" && typeof ergebnis.text === "string"
+          ? ergebnis
+          : { ok: false, text: "Die Änderung konnte nicht gespeichert werden." });
+      }
     } catch {
       if (aktivRef.current && seq === seqRef.current && mandantRef.current === reqMandant) {
         setStatus({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." });
       }
     } finally {
+      if (seq === seqRef.current) laeuftRef.current = false;
       if (aktivRef.current && seq === seqRef.current) setBeschaeftigt(false);
     }
   };

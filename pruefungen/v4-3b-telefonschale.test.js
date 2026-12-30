@@ -495,10 +495,33 @@ const NACHTRAG_WAVE25Z_BERLIN = [
    '["Urlaub übrig", (() => { const r = urlaubskonto(m, p, new Date().getFullYear()).rest; return r == null ? "–" : `${r} Tage`; })()]'],
 ];
 
+const NACHTRAG_W11_14_MOBIL = [
+  ['  const [alleAntraege, setAlleAntraege] = useState(false);\n  const konto = useRef(null);',
+   '  const konto = useRef(null);'],
+  ['  const zeilen = alleAntraege ? [...offene, ...antraege.filter((a) => a.status !== "offen")]\n'
+    + '    : [...offene, ...antraege.filter((a) => a.status !== "offen")].slice(0, Math.max(8, offene.length));',
+   '  const zeilen = [...offene, ...antraege.filter((a) => a.status !== "offen")].slice(0, Math.max(8, offene.length));'],
+  ['        <Kontoblatt m={m} p={ich} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />',
+   '        <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />'],
+  ['                  || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || (a.partnerAntwort === "offen" ? "dem Partner" : "der Partner"))].filter(Boolean).join(" · ") || null}',
+   '                  || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || "der Partner")].filter(Boolean).join(" · ") || null}'],
+  ['\n          {(antraege.length > zeilen.length || (alleAntraege && antraege.length > Math.max(8, offene.length))) && (\n'
+    + '            <MZeile\n'
+    + '              unten={alleAntraege ? `Alle ${antraege.length} Anträge angezeigt.` : `${zeilen.length} von ${antraege.length} Anträgen angezeigt.`}\n'
+    + '              rechts={<Btn size="sm" kind="quiet" onClick={() => setAlleAntraege((x) => !x)}>\n'
+    + '                {alleAntraege ? "Weniger anzeigen" : `Alle ${antraege.length} anzeigen`}\n'
+    + '              </Btn>} />)}',
+   ''],
+];
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let rohAktuell = ohneW4VisPolish(MOBIL, ohneW12VisB7B9(MOBIL, ohneC16W03(MOBIL, lies(MOBIL))));
+  for (const [neu, alt] of NACHTRAG_W11_14_MOBIL) {
+    if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag W11-14 Mobil nicht genau einmal: " + neu.slice(0, 60));
+    rohAktuell = rohAktuell.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_WAVE25Z_BERLIN) {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag Wave-25Z Berlin-Jahr nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);
@@ -569,6 +592,47 @@ function rueckgerechnetMobil() {
     throw new Error("Nachtrag Berlin-Uhrzeit nicht genau einmal");
   }
   heutig = heutig.replace(NACHTRAG_BERLIN_UHRZEIT[0], () => NACHTRAG_BERLIN_UHRZEIT[1]);
+  /* W11-18 (PB-39): iOS-Home-Screen-Anleitung und Push-Blockiert-Zustand in mobil.jsx (1:1-Rückrechnung, SHA-256-Sperre bleibt aktiv). */
+  const NACHTRAG_W11_PUSH_UX = [
+    '                {!SP.pushMoeglich()\n'
+    + '                  ? "Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen."\n'
+    + '                  : SP.pushAktiv()\n'
+    + '                    ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."\n'
+    + '                    : pushBereit === false\n'
+    + '                      ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."\n'
+    + '                      : SP.pushBlockiert()\n'
+    + '                        ? "Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten."\n'
+    + '                        : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}\n'
+    + '              </div>\n'
+    + '              {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (\n'
+    + '                <button disabled={!SP.pushAktiv() && SP.pushBlockiert()} onClick={() => akt.pushUmschalten(!SP.pushAktiv())}\n'
+    + '                  style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",\n'
+    + '                    background: SP.pushAktiv() ? C.flaecheStill : C.accent,\n'
+    + '                    color: SP.pushAktiv() ? C.text : C.aufAkzent, fontFamily: "inherit",\n'
+    + '                    fontSize: 14.5, fontWeight: 600,\n'
+    + '                    cursor: !SP.pushAktiv() && SP.pushBlockiert() ? "not-allowed" : "pointer",\n'
+    + '                    opacity: !SP.pushAktiv() && SP.pushBlockiert() ? 0.55 : 1, minHeight: 48 }}>\n'
+    + '                  {SP.pushAktiv() ? "Ausschalten" : "Einschalten"}</button>)}',
+    '                {!SP.pushMoeglich()\n'
+    + '                  ? "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."\n'
+    + '                  : SP.pushAktiv()\n'
+    + '                    ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."\n'
+    + '                    : pushBereit === false\n'
+    + '                      ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."\n'
+    + '                      : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}\n'
+    + '              </div>\n'
+    + '              {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (\n'
+    + '                <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}\n'
+    + '                  style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",\n'
+    + '                    background: SP.pushAktiv() ? C.flaecheStill : C.accent,\n'
+    + '                    color: SP.pushAktiv() ? C.text : C.aufAkzent, fontFamily: "inherit",\n'
+    + '                    fontSize: 14.5, fontWeight: 600, cursor: "pointer", minHeight: 48 }}>\n'
+    + '                  {SP.pushAktiv() ? "Ausschalten" : "Einschalten"}</button>)}',
+  ];
+  if (heutig.split(NACHTRAG_W11_PUSH_UX[0]).length !== 2) {
+    throw new Error("Nachtrag W11-18 Push-UX nicht genau einmal");
+  }
+  heutig = heutig.replace(NACHTRAG_W11_PUSH_UX[0], () => NACHTRAG_W11_PUSH_UX[1]);
   for (const [neu, alt] of NACHTRAG_BEDIENUNG) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

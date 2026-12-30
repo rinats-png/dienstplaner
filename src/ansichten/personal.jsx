@@ -11,7 +11,7 @@ import { darf, krankRolle } from "../lib/berechtigung.js";
 import { importErlaubt } from "../lib/import-recht.js";
 import { rolle, ROLLEN, rollenName } from "../lib/rollen.js";
 import { imDienst, einheitAm, eintrittFehlt } from "../../server/lib/fachpruefung.mjs";
-import { H1, Btn, Card, Rubrik, klickbar, Filterleiste, Seg, Lab, Avatar, Sel, Pill, Fussleiste, Field, Inp } from "../ui/bausteine.jsx";
+import { H1, Btn, Card, Rubrik, klickbar, Filterleiste, Seg, Lab, Avatar, Sel, Pill, Fussleiste, Field, Inp, Leer } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { zahl, eur, sgnIst, n1Ist, n1 } from "../lib/format.js";
 import { Standortwahl, Standortleiste, Sheet } from "../ui/leisten.jsx";
@@ -81,9 +81,18 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     ? f.rolle
     : (neuRollen[0] ? neuRollen[0].id : "");
   const oeffneNeu = () => {
+    const patch = {};
     if (neuRollen.length && !neuRollen.some((x) => x.id === f.rolle)) {
-      setF({ ...f, rolle: neuRollen[0].id });
+      patch.rolle = neuRollen[0].id;
     }
+    const gefilterteEinheit = filter !== "alle" && filter !== "aus" && einheiten.some((e) => e.id === filter) ? filter : "";
+    const zielEinheit = gefilterteEinheit || (einheiten[0] && einheiten[0].id) || "";
+    const entwurfLeer = !String(f.vorname || "").trim() && !String(f.nachname || "").trim();
+    if (zielEinheit && (entwurfLeer || !einheiten.some((e) => e.id === f.einheitId))) {
+      patch.einheitId = zielEinheit;
+    }
+    if (Object.keys(patch).length) setF({ ...f, ...patch });
+    setNeuFehler(null);
     setNeu(true);
   };
 
@@ -211,7 +220,24 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           { id: "aus", label: "Ausgetreten" }]} /></div>
       </Filterleiste>
 
-      {ansicht === "karten" ? (<>
+      {gefiltert.length === 0 ? (() => {
+        const hatStandortFilter = standortId !== ALLE_STANDORTE;
+        const hatSuchOderEinheit = !!such.trim() || filter !== "alle";
+        const hatFilter = !!q.trim() || hatSuchOderEinheit || hatStandortFilter;
+        return (
+          <Card>
+            <Leer titel="Keine Personen gefunden"
+              text={hatSuchOderEinheit
+                ? "Mit dieser Suche oder Auswahl wurde niemand gefunden."
+                : hatStandortFilter
+                  ? "An diesem Standort sind derzeit keine Personen zugeordnet."
+                  : "Im Bestand sind derzeit keine Personen vorhanden."}
+              aktion={hatFilter
+                ? <Btn size="sm" onClick={() => { setQ(""); setSuch(""); setFilter("alle"); setStandortId(ALLE_STANDORTE); }}>Filter zurücksetzen</Btn>
+                : undefined} />
+          </Card>
+        );
+      })() : ansicht === "karten" ? (<>
         <div className="personenraster">
           {zeilen.map(({ p, url, kto }) => {
             const e = einheitMap.get(einheitAm(p, stichtag(p)));
@@ -310,7 +336,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
       {darfStaffEdit && (
         <Fussleiste>
           <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 130 }}>
-            {zeilen.length} von {gelistetePersonen.length} angezeigt</span>
+            {gefiltert.length !== gelistetePersonen.length
+              ? `${zeilen.length} von ${gefiltert.length} Treffern (${gelistetePersonen.length} im Bestand) angezeigt`
+              : `${zeilen.length} von ${gelistetePersonen.length} angezeigt`}</span>
           {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
           <Btn kind="primary" onClick={oeffneNeu}>Person hinzufügen</Btn>
         </Fussleiste>)}
@@ -331,10 +359,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
               {m.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Sel></Field>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 12 }}>
-            <Field label="Wochenstunden" hint="Vorgabe des Betriebs — bitte prüfen."><Inp type="number" step="0.5" value={f.wochenstunden} onChange={(e) => setF({ ...f, wochenstunden: Number(e.target.value) })} /></Field>
+            <Field label="Wochenstunden" hint="Vorgabe des Betriebs — bitte prüfen."><Inp type="number" min={0} step="0.5" value={f.wochenstunden} onChange={(e) => { setF({ ...f, wochenstunden: e.target.value === "" ? "" : Number(e.target.value) }); setNeuFehler(null); }} /></Field>
             <Field label="Urlaubsanspruch" hint={f.arbeitstage.length
               ? `Nach ${f.arbeitstage.length} Arbeitstagen: ${n1(anspruchNachArbeitstagen(m, f.arbeitstage.length))} Tage (Referenz ${n1(urlaubsReferenz(m))} bei fünf Tagen) — bitte prüfen.`
-              : `Referenz ${n1(urlaubsReferenz(m))} Tage bei fünf Arbeitstagen — bitte prüfen.`}><Inp type="number" value={f.urlaubsanspruch} onChange={(e) => setF({ ...f, urlaubsanspruch: Number(e.target.value), anspruchGeaendert: true })} /></Field>
+              : `Referenz ${n1(urlaubsReferenz(m))} Tage bei fünf Arbeitstagen — bitte prüfen.`}><Inp type="number" min={0} value={f.urlaubsanspruch} onChange={(e) => { setF({ ...f, urlaubsanspruch: e.target.value === "" ? "" : Number(e.target.value), anspruchGeaendert: true }); setNeuFehler(null); }} /></Field>
             <Field label="Eintritt" hint="Leer lassen, wenn noch offen: Geplant und abgerechnet wird erst ab dem Eintrittsdatum."><Inp type="date" value={f.eintritt} onChange={(e) => setF({ ...f, eintritt: e.target.value })} /></Field>
           </div>
           <Field label="Personalnummer" hint="Optional. Je Betrieb einmalig; die Lohnausgabe führt die Person damit. Später unter Stammdaten der Person zu ergänzen.">
@@ -369,12 +397,20 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 if (feld) feld.focus();
                 return;
               }
+              if (f.wochenstunden === "" || f.wochenstunden === null || f.wochenstunden === undefined || !Number.isFinite(Number(f.wochenstunden)) || Number(f.wochenstunden) < 0) {
+                setNeuFehler("Bitte gültige Wochenstunden (ab 0) angeben.");
+                return;
+              }
+              if (f.urlaubsanspruch === "" || f.urlaubsanspruch === null || f.urlaubsanspruch === undefined || !Number.isFinite(Number(f.urlaubsanspruch)) || Number(f.urlaubsanspruch) < 0) {
+                setNeuFehler("Bitte einen gültigen Urlaubsanspruch (ab 0) angeben.");
+                return;
+              }
               if (!gewaehlteRolle) {
                 setNeuFehler("Keine vergebbare Zugangsart verfügbar.");
                 return;
               }
               /* Bei einer Absage (Eintritt, Personalnummer) bleibt das Blatt mit den Eingaben offen, statt sie zu verwerfen. */
-              const r = akt.neuePerson({ ...f, rolle: gewaehlteRolle });
+              const r = akt.neuePerson({ ...f, wochenstunden: Number(f.wochenstunden), urlaubsanspruch: Number(f.urlaubsanspruch), rolle: gewaehlteRolle });
               if (r && r.fehler) { setNeuFehler(r.fehler); return; }
               setNeu(false); setNeuFehler(null); setF({ ...f, rolle: gewaehlteRolle, vorname: "", nachname: "", funktion: "", eintritt: "", personalnummer: "", arbeitstage: [], anspruchGeaendert: false, urlaubsanspruch: urlaubsReferenz(m) });
             }}>Hinzufügen</Btn>

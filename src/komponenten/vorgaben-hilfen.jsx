@@ -9,7 +9,7 @@
    ändert nichts, erst „In das Formular übernehmen“ und dann „Speichern“
    (Recht prüft der Server).
    ========================================================================== */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { C } from "../farben.js";
 import { Btn, Field, Inp } from "../ui/bausteine.jsx";
 import { kiBetriebsEntscheidung } from "../../server/lib/ki-steuerung.mjs";
@@ -52,7 +52,11 @@ export async function regelUebersetzenVomServer(satz, id, laden = regelUebersetz
     const anfrage = typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,29}$/.test(id) ? { satz, id } : { satz };
     const r = await laden(anfrage);
     if (r && r.status === 200 && r.daten && r.daten.ok === true && typeof r.daten.status === "string") {
-      return { ergebnis: r.daten, meldung: "" };
+      const d = r.daten;
+      const gueltig = d.status === "abgelehnt"
+        || (d.status === "rueckfrage" && Array.isArray(d.fragen))
+        || (d.status === "vorschlag" && !!d.vorgabe && typeof d.vorgabe === "object" && !Array.isArray(d.vorgabe) && !!d.test && typeof d.test === "object" && !Array.isArray(d.test));
+      return gueltig ? { ergebnis: d, meldung: "" } : { ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler };
     }
     if (r && r.status === 404) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.aus };
     if (r && r.status === 403) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.verboten };
@@ -96,15 +100,25 @@ function ServerEntwurf({ daten }) {
 
 /** @param {{ sitz: any, neueId: () => string, onUebernehmen: (v: any) => void, start?: string, laden?: Function }} p start nur für Prüfungen */
 export function RegelSatz({ sitz, neueId, onUebernehmen, start = "", laden = regelUebersetzenLaden }) {
-  const m = sitz.mandant;
+  const m = sitz && sitz.mandant;
   const [satz, setSatz] = useState(start);
   const [r, setR] = useState(() => (start ? satzUebersetzen(start, m, neueId()) : null));
   const [srv, setSrv] = useState({ busy: false, ergebnis: null, meldung: "" });
-  if (!sitz.person || sitz.person.rolle !== "leitung" || !an(m, "F16")) return null;
-  const pruefen = () => { setSrv({ busy: false, ergebnis: null, meldung: "" }); setR(satzUebersetzen(satz, m, neueId())); };
+  const aktivRef = useRef(true);
+  const seqRef = useRef(0);
+  useEffect(() => {
+    aktivRef.current = true;
+    return () => { aktivRef.current = false; seqRef.current += 1; };
+  }, []);
+  if (!sitz || !sitz.person || sitz.person.rolle !== "leitung" || !an(m, "F16")) return null;
+  const pruefen = () => { seqRef.current += 1; setSrv({ busy: false, ergebnis: null, meldung: "" }); setR(satzUebersetzen(satz, m, neueId())); };
   const serverPruefen = async () => {
+    if (sitz.demo === true) { setSrv({ busy: false, ergebnis: null, meldung: REGEL_SERVER_TEXTE.demo }); return; }
+    if (sitz.support === true) { setSrv({ busy: false, ergebnis: null, meldung: REGEL_SERVER_TEXTE.verboten }); return; }
+    const seq = ++seqRef.current;
     setSrv({ busy: true, ergebnis: null, meldung: "" });
     const erg = await regelUebersetzenVomServer(satz, neueId(), laden);
+    if (!aktivRef.current || seq !== seqRef.current) return;
     setSrv({ busy: false, ...erg });
     if (erg.ergebnis) setR(erg.ergebnis);
   };
@@ -112,7 +126,7 @@ export function RegelSatz({ sitz, neueId, onUebernehmen, start = "", laden = reg
     <div className="karte-still" data-funktion="F16" style={KASTEN}>
       <Field label="Regel als Satz" hint="Ohne Namen und ohne Gründe. Regelbasiert erkannt, ohne KI; der Satz wird nur mit der Vorgabe gespeichert.">
         <Inp value={satz} maxLength={SATZ_MAX} placeholder="höchstens 3 Nachtdienste in Folge, danach 2 Tage frei"
-          onChange={(e) => { setSatz(e.target.value); setR(null); setSrv({ busy: false, ergebnis: null, meldung: "" }); }} onKeyDown={(e) => { if (e.key === "Enter") pruefen(); }} /></Field>
+          onChange={(e) => { seqRef.current += 1; setSatz(e.target.value); setR(null); setSrv({ busy: false, ergebnis: null, meldung: "" }); }} onKeyDown={(e) => { if (e.key === "Enter") pruefen(); }} /></Field>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Btn size="sm" disabled={!satz.trim()} onClick={pruefen}>Vorschlag erzeugen</Btn>
         <Btn size="sm" kind="quiet" disabled={!satz.trim() || srv.busy} data-testid="regel-f16-server" onClick={serverPruefen}>{REGEL_SERVER_TEXTE.pruefenF16}</Btn>
@@ -121,10 +135,10 @@ export function RegelSatz({ sitz, neueId, onUebernehmen, start = "", laden = reg
         {srv.busy && <div>{REGEL_SERVER_TEXTE.laeuft}</div>}
         {!srv.busy && srv.meldung && <div>{srv.meldung}</div>}
         {r && r.status === "abgelehnt" && <div>{r.grund}</div>}
-        {r && r.status === "rueckfrage" && r.fragen.map((f) => <div key={f}>{f}</div>)}
-        {r && r.status === "vorschlag" && <>
+        {r && r.status === "rueckfrage" && Array.isArray(r.fragen) && r.fragen.map((f) => <div key={f}>{f}</div>)}
+        {r && r.status === "vorschlag" && r.vorgabe && typeof r.vorgabe === "object" && !Array.isArray(r.vorgabe) && r.test && typeof r.test === "object" && !Array.isArray(r.test) && <>
           <div>Vorschlag: <strong>{r.vorgabe.name}</strong>. {r.test.ok ? "Test mit Beispielfällen bestanden." : "Test mit Beispielfällen nicht bestanden."} Es ist noch nichts gespeichert.</div>
-          <div><Btn size="sm" kind="primary" onClick={() => { onUebernehmen(r.vorgabe); setSatz(""); setR(null); setSrv({ busy: false, ergebnis: null, meldung: "" }); }}>In das Formular übernehmen</Btn></div>
+          <div><Btn size="sm" kind="primary" onClick={() => { seqRef.current += 1; onUebernehmen(r.vorgabe); setSatz(""); setR(null); setSrv({ busy: false, ergebnis: null, meldung: "" }); }}>In das Formular übernehmen</Btn></div>
         </>}
         <ServerEntwurf daten={srv.ergebnis} />
       </div>
@@ -133,14 +147,31 @@ export function RegelSatz({ sitz, neueId, onUebernehmen, start = "", laden = reg
 
 /** @param {{ sitz: any, laden?: Function }} p */
 export function RegelKonflikte({ sitz, laden = regelKonflikteLaden }) {
-  const m = sitz.mandant;
+  const m = sitz && sitz.mandant;
+  const mId = m && m.id;
   const [srv, setSrv] = useState({ busy: false, ergebnis: null, meldung: "" });
-  if (!sitz.person || !["leitung", "planer"].includes(sitz.person.rolle) || !an(m, "F17")) return null;
+  const aktivRef = useRef(true);
+  const seqRef = useRef(0);
+  const vorherMandantRef = useRef(mId);
+  useEffect(() => {
+    aktivRef.current = true;
+    if (vorherMandantRef.current !== mId) {
+      vorherMandantRef.current = mId;
+      seqRef.current += 1;
+      setSrv({ busy: false, ergebnis: null, meldung: "" });
+    }
+    return () => { aktivRef.current = false; seqRef.current += 1; };
+  }, [mId]);
+  if (!sitz || !sitz.person || !["leitung", "planer"].includes(sitz.person.rolle) || !an(m, "F17")) return null;
   const liste = vorgabenKonflikte(m);
   if (!liste.length) return null;
   const serverPruefen = async () => {
+    if (sitz.demo === true) { setSrv({ busy: false, ergebnis: null, meldung: REGEL_SERVER_TEXTE.demo }); return; }
+    if (sitz.support === true) { setSrv({ busy: false, ergebnis: null, meldung: REGEL_SERVER_TEXTE.verboten }); return; }
+    const seq = ++seqRef.current;
     setSrv({ busy: true, ergebnis: null, meldung: "" });
     const erg = await regelKonflikteVomServer(laden);
+    if (!aktivRef.current || seq !== seqRef.current) return;
     setSrv({ busy: false, ...erg });
   };
   return (

@@ -91,7 +91,7 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 
 /* Hintergrund: der feste Crystal-Grund hinter dem Glas ersetzt den Verlauf der Titelzone. Die Regeln stehen hier, weil
    .sw-root (App.jsx) background als Kurzschreibweise setzt und die Klasse allein es nicht überstimmt. */
-.sw-root.c15-hintergrund{min-height:100vh; background-color:var(--v4-bg); background-image:var(--c15-grund);
+.sw-root.c15-hintergrund{min-height:100vh; min-height:100dvh; background-color:var(--v4-bg); background-image:var(--c15-grund);
   background-attachment:scroll; background-position:center top; background-repeat:no-repeat; background-size:cover;}
 .c15-hintergrund .inhalt::before, .c15-hintergrund .m-schale::before{display:none;}
 /* Erhöhter Kontrast, reduzierte Transparenz, Windows-Kontrastfarben, Druck: ruhiger Grund ohne Bild. */
@@ -265,8 +265,10 @@ ${startStil()}
 .m-tabs button{flex:1 0 auto; min-width:56px; min-height:48px; padding:5px 8px; gap:3px; border-radius:var(--v4-r-pille);
   border:var(--c15-kantenbreite) solid transparent; font-size:11px; line-height:1.15; font-weight:520; white-space:nowrap;}
 .m-tabs button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); box-shadow:none; font-weight:650;}
-.m-schale{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
-html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
+.m-schale{min-height:100vh; min-height:100dvh; padding-bottom:calc(88px + env(safe-area-inset-bottom, 0px));}
+.m-blatt{max-height:calc(92vh - env(safe-area-inset-top, 0px)); max-height:calc(92dvh - env(safe-area-inset-top, 0px)); overscroll-behavior:contain;
+  padding-left:max(20px, env(safe-area-inset-left, 0px)); padding-right:max(20px, env(safe-area-inset-right, 0px));}
+html:has(.m-tabs){scroll-padding-top:calc(76px + env(safe-area-inset-top, 0px)); scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px));}
 
 /* Geführte Tour: Abstand am Seitenende, damit Bedienelemente ganz unten nicht unter der schwebenden Karte verschwinden. */
 html:has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:380px;}
@@ -275,7 +277,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 .sw-root:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:104px;}
 
 @media (max-width: 1024px){
-  .tabbar{left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); padding:5px; gap:3px;
+  .tabbar{left:max(10px, env(safe-area-inset-left, 0px)); right:max(10px, env(safe-area-inset-right, 0px)); bottom:calc(10px + env(safe-area-inset-bottom, 0px)); padding:5px; gap:3px;
     overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
     border:var(--c15-kantenbreite) solid var(--c15-licht); border-radius:var(--v4-r-pille);
     box-shadow:var(--c15-kante), var(--c15-tiefe);}
@@ -369,7 +371,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   main.bereich > .karte[style*="margin-bottom: 20px"] strong,
   main.bereich > [role="status"][style*="background"] > span:first-child,
   .m-schale main#m-inhalt > [role="status"][style*="background"] > span:first-child{color:var(--v4-text) !important;}
-  main.bereich > .karte[style*="margin-bottom: 20px"] .btn{min-height:36px; padding:5px 12px; font-size:12px; align-self:flex-start;}
+  main.bereich > .karte[style*="margin-bottom: 20px"] .btn{min-height:max(44px, var(--v4-ziel, 44px)); padding:5px 12px; font-size:12px; align-self:flex-start;}
 
   /* Reihenfolge auf Mobil: Begrüßung + Bereichsauswahl → Tagesbesetzung (Soll/Ist, Schichten) → Schnellaktionen,
      damit auch bei 320×568 sofort die betriebliche Lage sichtbar ist. */
@@ -430,6 +432,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 
   /* Mitarbeiter-Telefonschale (MHeute): kompakt & Crystal-Tiefe */
   .m-schale main#m-inhalt{padding:12px 12px 10px !important;}
+  .m-schale main#m-inhalt{padding-top:calc(12px + env(safe-area-inset-top, 0px)) !important; padding-left:max(12px, env(safe-area-inset-left, 0px)) !important; padding-right:max(12px, env(safe-area-inset-right, 0px)) !important;}
   .th-kopf{margin:0 0 10px; padding-inline:2px; align-items:center;}
   .th-kopf small{font-size:12.5px;}
   .th-kopf h1{font-size:22px; margin-top:2px;}
@@ -439,8 +442,8 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .th-woche{gap:3px; margin:0 0 10px;}
   .th-tag{min-height:52px; padding:6px 0 7px;}
   .th-k{padding:14px;}
-  .m-tabs{left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); padding:4px;}
-  .tabbar{left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); padding:4px; gap:2px;}
+  .m-tabs{left:max(8px, env(safe-area-inset-left, 0px)); right:max(8px, env(safe-area-inset-right, 0px)); bottom:calc(8px + env(safe-area-inset-bottom, 0px)); padding:4px;}
+  .tabbar{left:max(8px, env(safe-area-inset-left, 0px)); right:max(8px, env(safe-area-inset-right, 0px)); bottom:calc(8px + env(safe-area-inset-bottom, 0px)); padding:4px; gap:2px;}
   .m-schale{padding-bottom:calc(82px + env(safe-area-inset-bottom));}
   .sw-root .bereich{padding-bottom:calc(82px + env(safe-area-inset-bottom));}
 }
@@ -491,6 +494,14 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .th-tag{min-width:var(--v4-ziel, 44px); min-height:52px;}
 }
 
+/* W12B (ID 78/81): Rechtsseitige Edge-Fade-Maske + Endabstand nur <= 355 px (bei 356..359 px bleiben alle 7 Tage ohne Fade sichtbar). */
+@media (max-width: 355px){
+  .th-woche{padding-inline-end:24px; scroll-padding-inline:4px 24px; scroll-snap-type:x proximity;
+    -webkit-mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 22px), transparent);
+    mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 22px), transparent);}
+  .th-tag{scroll-snap-align:start;}
+}
+
 /* S24-20: Mobile Touch-Ziele (>= 44 px) fuer Steuerelemente mit grobem Zeiger */
 @media (pointer: coarse){
   .chip, .st-bereich-knopf, .mehr, .menue-punkt, .sprung,
@@ -533,16 +544,20 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .leiste-zu .seitenleiste .snav{padding:4px 11px;}
   .leiste-zu .seitenleiste .bereiche{gap:2px;}
   .leiste-zu .seitenleiste .sfuss{padding:5px 0;}
-  .m-tabs, .tabbar{bottom:calc(4px + env(safe-area-inset-bottom)); padding:3px 6px;}
-  .m-kopf{padding-top:calc(4px + env(safe-area-inset-top)); padding-bottom:4px;}
+  .m-tabs, .tabbar{bottom:calc(4px + env(safe-area-inset-bottom, 0px)); left:max(8px, env(safe-area-inset-left, 0px)); right:max(8px, env(safe-area-inset-right, 0px)); padding:3px 6px;}
+  .m-tabs{height:auto; min-height:50px;}
+  .m-blatt{max-height:calc(100vh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); max-height:calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));}
+  .m-schale main#m-inhalt{padding:calc(10px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 10px max(12px, env(safe-area-inset-left, 0px)) !important;}
+  .m-schale:has(.m-kopf) main#m-inhalt{padding-top:10px !important;}
+  .m-kopf{padding-top:calc(4px + env(safe-area-inset-top, 0px)); padding-bottom:4px; padding-left:max(12px, env(safe-area-inset-left, 0px)); padding-right:max(12px, env(safe-area-inset-right, 0px));}
   .th-held{padding:8px 14px; margin-bottom:6px;}
   .th-held .th-zeit{font-size:21px; line-height:1.15; margin:2px 0;}
   .th-held .th-ort{font-size:12px; line-height:1.3;}
   .th-held .th-stempel{margin-top:6px;}
   .th-held .th-stempel:not(:has(> .btn-primary:only-child)){padding:8px 10px;}
   .toast-hinweis, .toast{top:calc(8px + env(safe-area-inset-top)) !important; bottom:auto !important; left:auto !important;
-    right:max(10px, env(safe-area-inset-right)) !important; transform:none !important;
-    max-width:min(320px, calc(100vw - 24px)) !important; padding:6px 12px; font-size:12px; z-index:95;}
+    right:max(10px, env(safe-area-inset-right, 0px)) !important; transform:none !important;
+    max-width:min(320px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important; padding:6px 12px; font-size:12px; z-index:95;}
   html:has(.kopfblock) .toast-hinweis, html:has(.kopfblock) .toast{top:auto !important; bottom:calc(12px + env(safe-area-inset-bottom)) !important; right:max(14px, env(safe-area-inset-right)) !important;}
   html:has(.kopfblock):has(.tourleiste) .toast-hinweis, html:has(.kopfblock):has(.tourleiste) .toast{bottom:calc(64px + env(safe-area-inset-bottom)) !important;}
   .m-tabs button, .tabbar button{min-height:44px; flex-direction:row; gap:6px; font-size:11.5px; padding:4px 10px;}
@@ -627,4 +642,9 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 .notweg-form > *{width:100%; max-width:640px; min-width:0;}
 .notweg-form > .btn{width:auto;}
 .inp.notweg-code{width:100%; max-width:220px;}
+
+/* W11-17 (ID 78/79): iOS-Safari-Auto-Zoom verhindern (font-size >= 16 px auf Eingabefeldern auch im Querformat, ohne .inp und auf Touch-Tablets <= 1199 px; Desktop mit feinem Zeiger bleibt unveraendert). */
+@media (max-width: 560px), (max-height: 500px) and (orientation: landscape), (pointer: coarse) and (max-width: 1199px){
+  :is(.inp:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .sel, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="color"]):not([type="hidden"]):not([type="file"])){font-size:16px !important;}
+}
 `;

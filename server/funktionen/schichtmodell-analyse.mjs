@@ -7,6 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle }
 import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { betriebstag, kalendertagEcht, zeitpunktAusWanduhr } from "../lib/betriebszeit.mjs";
@@ -191,6 +192,7 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
   if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
 
   try {
+    const sitzungsToken = merkmalAus(req);
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
@@ -219,7 +221,8 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
 
     const laenge = Number(req.headers.get("content-length") || 0);
     if (Number.isFinite(laenge) && laenge > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
-    const roh = await req.text();
+    const roh = await req.text().catch(() => null);
+    if (roh === null) return antwort({ fehler: "Ungültig." }, 400);
     if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
     /** @type {any} */
     let rumpf = {};
@@ -251,14 +254,30 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
         return antwort({ fehler: "Ungültig.", text: "Bitte einen Stichtag innerhalb von ±5 Jahren senden." }, 400);
       }
     }
-    if (!f8ImTarif(mandant, betriebstag(heute))) return tarifAbweisung();
+    /* Nach asynchronen Schritten (Bremse, req.text) Raumtor, Bestand, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung und Tarif erneut prüfen (fail-closed). */
+    const vor = await kiFrischFrei({
+      store: store(),
+      s,
+      sitzungsToken,
+      rollen: F8_ROLLEN_SET,
+      funktionen: ["F8"],
+      pfad: PFAD,
+      art: "lesen",
+      tarifPruefen: false,
+      antwort,
+    });
+    if (!vor.ok) return vor.response;
+    const vorBestand = vor.bestand;
+    const vorMandant = vor.mandant;
+    const vorRolle = vor.rolleWirksam;
+    if (!f8ImTarif(vorMandant, betriebstag(heute))) return tarifAbweisung();
 
     const jetzt = hatStichtag ? new Date(zeitpunktAusWanduhr(rumpf.stichtag, 12 * 60)) : heute;
     if (!Number.isFinite(jetzt.getTime())) {
       return antwort({ fehler: "Ungültig.", text: "Bitte einen gültigen Stichtag (JJJJ-MM-TT) senden." }, 400);
     }
-    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
-    const ergebnis = schichtmodellAnalyseFuer({ m: mandant, sitzung, jetzt });
+    const sitzung = { ...s, rolle: vorRolle, person: String(s.person) };
+    const ergebnis = schichtmodellAnalyseFuer({ m: vorMandant, sitzung, jetzt });
     if (!ergebnis || ergebnis.ok !== true) {
       const grund = ergebnis && ergebnis.grund;
       if (grund === "keine-berechtigung") return antwort({ fehler: "Keine Berechtigung." }, 403);
@@ -268,8 +287,8 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
       }
       return antwort({ fehler: "Die Schichtmodell-Analyse konnte nicht berechnet werden." }, 400);
     }
-    const dispatcher = waehleDispatcher(optionen, mandant);
-    const erklaerung = await f8ErklaerungHolen(dispatcher, sitzung, bestand, mandant, s.bestand, ergebnis);
+    const dispatcher = waehleDispatcher(optionen, vorMandant);
+    const erklaerung = await f8ErklaerungHolen(dispatcher, sitzung, vorBestand, vorMandant, s.bestand, ergebnis);
     if (erklaerung) {
       const nachTor = await sitzungsRaumTor(store(), s);
       if (nachTor) return nachTor;

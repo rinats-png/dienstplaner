@@ -666,6 +666,7 @@ export function demoKlinikMandant({ stichtag = DEMO_KLINIK_STICHTAG } = {}) {
     },
     einstellungen: {
       geoPruefung: false,
+      kontobeginn: tag,
       planFreigabePflicht: true,
       wochenstunden: 38.5,
       sollWochenstunden: 38.5,

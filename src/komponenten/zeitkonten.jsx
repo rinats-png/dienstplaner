@@ -11,14 +11,14 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Btn, Card, CardHead, Leer, Pill } from "../ui/bausteine.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { kontoSichtbar } from "../lib/fachlogik.js";
-import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon, grenzenText } from "../lib/zeitkonten.js";
+import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon, grenzenVon, grenzenText } from "../lib/zeitkonten.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
-import { n1, n2, sgn } from "../lib/format.js";
+import { n2, sgn } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 
-/** Zelle mit Zahl oder „–“ (nicht verfügbar, nie 0). */
-const zelle = (v, f) => (v === null || v === undefined ? "–" : f(v));
+/** Zelle mit Zahl und Einheit oder „–“ (nicht verfügbar, nie 0). */
+const stundenZelle = (v, f) => (v === null || v === undefined ? "–" : `${f(v)} h`);
 const rechts = { textAlign: "right", ...NUM };
 
 /**
@@ -31,6 +31,7 @@ export function KontoVerlaufTabelle({ sitz, m, p, ym, akt, start = false }) {
   const zeilen = useMemo(() => (p && kontoSichtbar(sitz, p) ? kontoVerlaufZeilen(m, p, ym, 12) : []), [sitz, m, p, ym]);
   if (!zeilen.some((z) => z.konto !== null || z.soll !== null)) return null;
   const grenze = grenzeVon(m);
+  const { hart } = grenzenVon(m);
   const kannAusgeben = !!(akt && typeof akt.exportKontoVerlauf === "function");
   return (
     <div data-konto-verlauf style={{ marginTop: 16 }}>
@@ -47,23 +48,25 @@ export function KontoVerlaufTabelle({ sitz, m, p, ym, akt, start = false }) {
             <tbody>{zeilen.map((z) => (
               <tr key={z.ym} data-monat={z.ym}>
                 <td data-label="Monat">{z.monat}{z.hinweis && <div style={{ fontSize: 12, color: C.dim }}>{z.hinweis}</div>}</td>
-                <td data-label="Soll" style={rechts}>{zelle(z.soll, n2)} h</td>
-                <td data-label="Ist" style={rechts}>{zelle(z.ist, n2)} h</td>
-                <td data-label="Veränderung" style={rechts}>{zelle(z.veraenderung, sgn)} h</td>
-                <td data-label="Konto" style={{ ...rechts, fontWeight: 600, color: z.konto !== null && Math.abs(z.konto) > grenze ? C.warn : C.text }}>
-                  {zelle(z.konto, sgn)} h</td>
+                <td data-label="Soll" style={rechts}>{stundenZelle(z.soll, n2)}</td>
+                <td data-label="Ist" style={rechts}>{stundenZelle(z.ist, n2)}</td>
+                <td data-label="Veränderung" style={rechts}>{stundenZelle(z.veraenderung, sgn)}</td>
+                <td data-label="Konto" style={{ ...rechts, fontWeight: 600, color: z.konto !== null && hart !== null && z.konto > hart ? C.danger : z.konto !== null && Math.abs(z.konto) > grenze ? C.warn : C.text }}>
+                  {stundenZelle(z.konto, sgn)}
+                  {z.konto !== null && hart !== null && z.konto > hart ? <span className="nurLeser"> (über der harten Grenze)</span>
+                    : z.konto !== null && Math.abs(z.konto) > grenze ? <span className="nurLeser"> ({z.konto > 0 ? "über der Grenze" : "unter der Grenze"})</span> : null}</td>
               </tr>))}</tbody>
           </table>
         </Scrollbereich>
         <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.5 }}>
           Soll und Ist auf 0,01 h, Konto auf 0,1 h gerundet. Die Veränderung gilt gegenüber dem Vormonat im selben Jahr und
-          enthält auch Buchungen von Hand (Korrektur, Auszahlung). Grenze ± {n1(grenze)} h.
+          enthält auch Buchungen von Hand (Korrektur, Auszahlung). {grenzenText(m)}.
         </div>
       </>)}
     </div>);
 }
 
-const STATUS_TON = { "über der Grenze": "warn", "unter der Grenze": "warn", "im Rahmen": "ok", "nicht verfügbar": "neutral" };
+const STATUS_TON = { "über der harten Grenze": "danger", "über der Grenze": "warn", "unter der Grenze": "warn", "im Rahmen": "ok", "nicht verfügbar": "neutral" };
 
 /**
  * Alle Arbeitszeitkonten des Monats für die Abrechnungsdaten (Reiter „Zeitkonten“): Soll, Ist, Differenz, Konto, Stand zur
@@ -94,10 +97,10 @@ export function ZeitkontenUebersicht({ sitz, ym, akt }) {
                 <tr key={z.id}>
                   <td style={{ fontSize: 13.5, fontWeight: 600 }}>{z.nachname}, {z.vorname}
                     {z.hinweis && <div style={{ fontSize: 11.5, fontWeight: 400, color: C.dim, marginTop: 3 }}>{z.hinweis}</div>}</td>
-                  <td data-label="Soll" style={rechts}>{zelle(z.soll, n2)} h</td>
-                  <td data-label="Ist" style={rechts}>{zelle(z.ist, n2)} h</td>
-                  <td data-label="Ist − Soll" style={rechts}>{zelle(z.differenz, sgn)} h</td>
-                  <td data-label="Konto" style={{ ...rechts, fontWeight: 600 }}>{zelle(z.konto, sgn)} h</td>
+                  <td data-label="Soll" style={rechts}>{stundenZelle(z.soll, n2)}</td>
+                  <td data-label="Ist" style={rechts}>{stundenZelle(z.ist, n2)}</td>
+                  <td data-label="Ist − Soll" style={rechts}>{stundenZelle(z.differenz, sgn)}</td>
+                  <td data-label="Konto" style={{ ...rechts, fontWeight: 600 }}>{stundenZelle(z.konto, sgn)}</td>
                   <td data-label="Stand zur Grenze"><Pill tone={STATUS_TON[z.status] || "neutral"}>{z.status}</Pill></td>
                 </tr>))}</tbody>
             </table>

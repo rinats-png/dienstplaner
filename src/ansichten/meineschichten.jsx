@@ -1,11 +1,11 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
-import { heute, fKurz, fLang, DOW } from "../lib/datum.js";
+import { useRef, useState } from "react";
+import { heute, fKurz, fLang, fDatum, DOW } from "../lib/datum.js";
 import { istStunden, sollStunden, urlaubskonto, stundenkonto, kontoZeitraum, offeneErfassung, freigabeStand, abwArt, kontoVerlauf, personTag, pauseAnwesenheitFaelle, ABW } from "../lib/fachlogik.js";
 import { kontoStandText } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { addDays, dauer, dow } from "../regelwerk.js";
-import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf, darfKrankMelden, nurPruefzugang } from "../lib/berechtigung.js";
@@ -32,6 +32,8 @@ import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
 import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
+import { gegenseiteStand } from "../lib/tauschgesuche.js";
+import { tauschPartnerKandidaten, TauschVorwarnung } from "./tauschboerse.jsx";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -39,6 +41,7 @@ import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
 export function MeineSchichten({ sitz, akt, ym }) {
   const { mandant: m, person: ich } = sitz;
   const [antrag, setAntrag] = useState(null);
+  const [alleAntraege, setAlleAntraege] = useState(false);
   const [form, setForm] = useState({ art: "urlaub", von: heute(), bis: heute(), text: "" });
   const [tausch, setTausch] = useState({ datum: "", partnerId: "", text: "" });
   const [fehler, setFehler] = useState(null);
@@ -47,7 +50,9 @@ export function MeineSchichten({ sitz, akt, ym }) {
   const url = urlaubskonto(m, ich, Number(ym.slice(0, 4)));
   const kto = stundenkonto(m, ich, ym);
   const tage = Array.from({ length: 28 }, (_, i) => addDays(heute(), i));
-  const meine = m.anfragen.filter((a) => a.personId === ich.id).sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
+  const meine = m.anfragen.filter((a) => a.personId === ich.id && !(a.typ === "einsatz" && a.status === "offen")).sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
+  const offeneAntraege = meine.filter((a) => a.status === "offen");
+  const gezeigteAntraege = alleAntraege ? meine : [...offeneAntraege, ...meine.filter((a) => a.status !== "offen")].slice(0, Math.max(6, offeneAntraege.length));
   const offen = nurPruefzugang(sitz) ? [] : offeneErfassung(m, ich, addDays(heute(), -1));
   const einsatz = m.anfragen.filter((a) => a.personId === ich.id && a.typ === "einsatz" && a.status === "offen");
   const [korrektur, setKorrektur] = useState(null);
@@ -55,11 +60,13 @@ export function MeineSchichten({ sitz, akt, ym }) {
   const einheit = m.einheiten.find((e) => e.id === einheitAm(ich, heute()));
 
   const [sendet, setSendet] = useState(false);
+  const sendetRef = useRef(false);
   const sendeUrlaub = async () => {
-    if (sendet) return;
+    if (sendetRef.current || sendet) return;
     setFehler(null);
     const fe = urlaubAntragFehler(m, ich.id, form);
     if (fe) return setFehler(fe);
+    sendetRef.current = true;
     setSendet(true);
     try {
       const r = await akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
@@ -68,13 +75,20 @@ export function MeineSchichten({ sitz, akt, ym }) {
     } catch (e) {
       setFehler((e && e.message) || "Der Antrag konnte nicht gesendet werden.");
     } finally {
+      sendetRef.current = false;
       setSendet(false);
     }
   };
   const sendeTausch = async () => {
-    if (sendet) return;
+    if (sendetRef.current || sendet) return;
     setFehler(null);
-    if (!tausch.datum || !tausch.partnerId) return setFehler("Datum und Tauschpartner werden benötigt.");
+    const kandidaten = tausch.datum ? tauschPartnerKandidaten(m, ich, tausch.datum) : [];
+    const partnerGueltig = kandidaten.some((p) => String(p.id) === String(tausch.partnerId));
+    if (!tausch.datum || !partnerGueltig) {
+      if (tausch.partnerId && !partnerGueltig) setTausch((alt) => ({ ...alt, partnerId: "" }));
+      return setFehler("Datum und gültiger Tauschpartner werden benötigt.");
+    }
+    sendetRef.current = true;
     setSendet(true);
     try {
       const meinDienstId = personTag(m, ich, tausch.datum).dienstId || "";
@@ -91,6 +105,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
     } catch (e) {
       setFehler((e && e.message) || "Die Tauschanfrage konnte nicht gesendet werden.");
     } finally {
+      sendetRef.current = false;
       setSendet(false);
     }
   };
@@ -105,8 +120,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
           {darfKrankMelden(sitz) &&
             <Btn className="m-neutral" onClick={() => akt.oeffneKrankmeldung(ich.id)}><Icon n="krank" size={15} />Krank melden</Btn>}
           {darf(sitz, "req.create") && <>
-            <Btn kind="primary" onClick={() => setAntrag("abwesenheit")}>Antrag stellen</Btn>
-            <Btn onClick={() => setAntrag("tausch")}>Tausch anfragen</Btn></>}
+            <Btn kind="primary" onClick={() => { setFehler(null); setAntrag("abwesenheit"); }}>Antrag stellen</Btn>
+            <Btn onClick={() => { setFehler(null); setAntrag("tausch"); }}>Tausch anfragen</Btn></>}
           <Btn kind="quiet" onClick={() => akt.kalenderAbo(ich.id)}>Kalender</Btn>
         </div>}>Meine Schichten</H1>
       {/* RB-2: Status der eigenen Krankmeldung (eingegangen / vorläufig bestätigt). */}
@@ -140,10 +155,9 @@ export function MeineSchichten({ sitz, akt, ym }) {
                     {da ? `${dienstartAnzeige(da)} · ${ohneUhrzeit(da) ? "ohne Uhrzeit" : `${zeitText(da)} · ${n1(dauer(da))} h`}` : a.dienstId}
                     {(a.fristBis || a.frist) ? (() => {
                       const f = a.fristBis || a.frist;
-                      const ms = Date.parse(f);
-                      const txt = Number.isFinite(ms)
-                        ? `${new Date(ms).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} Uhr`
-                        : f;
+                      const txt = typeof f === "string" && /^\d{4}-\d{2}-\d{2}T/.test(f) && Number.isFinite(Date.parse(f))
+                        ? `${new Date(Date.parse(f)).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} Uhr`
+                        : typeof f === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f) ? fDatum(f) : f;
                       return ` · Antwort bis ${txt}`;
                     })() : ""}
                   </div>
@@ -209,20 +223,36 @@ export function MeineSchichten({ sitz, akt, ym }) {
       {meine.length > 0 && (
         <Card style={{ marginBottom: 16 }}>
           <CardHead>Meine Anträge</CardHead>
-          <div>{meine.slice(0, 6).map((a) => (
-            <div key={a.id} className="row" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "13px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
-              <Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
-                {a.status === "offen" ? "offen" : a.status === "genehmigt" ? "genehmigt" : "abgelehnt"}</Pill>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5 }}>
-                  {a.typ === "tausch" ? "Tauschanfrage" : abwArt(a.art).label}
-                  <span style={{ color: C.dimmer, ...NUM }}> · {fKurz(a.von)}{a.bis !== a.von ? ` – ${fKurz(a.bis)}` : ""}</span>
+          <div>{gezeigteAntraege.map((a) => {
+            const einsatzEintrag = a.typ === "einsatz";
+            const edienst = einsatzEintrag ? map[a.dienstId] : null;
+            const partner = a.typ === "tausch" && a.partnerId ? m.personen.find((x) => String(x.id) === String(a.partnerId)) : null;
+            const gegen = a.typ === "tausch" ? gegenseiteStand(a, partner ? partner.nachname : (a.partnerAntwort === "offen" ? "der Gegenseite" : "die Gegenseite")) : null;
+            return (
+              <div key={a.id} className="row" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "13px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
+                <Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
+                  {einsatzEintrag ? (a.status === "genehmigt" ? "zugesagt" : "nicht zugesagt") : (a.status === "offen" ? "offen" : a.status === "genehmigt" ? "genehmigt" : "abgelehnt")}</Pill>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5 }}>
+                    {einsatzEintrag ? "Einspringen" : a.typ === "tausch" ? "Tauschanfrage" : abwArt(a.art).label}
+                    <span style={{ color: C.dimmer, ...NUM }}> · {fKurz(a.von)}{a.bis !== a.von ? ` – ${fKurz(a.bis)}` : ""}</span>
+                    {edienst && <span style={{ color: C.dimmer }}> · {dienstartAnzeige(edienst)}</span>}
+                    {partner && <span style={{ color: C.dimmer }}> · mit {partner.vorname} {partner.nachname}</span>}
+                  </div>
+                  {gegen && <div style={{ fontSize: 12, color: C.dim, marginTop: 2 }}>{gegen}</div>}
+                  {a.text && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 2 }}>{a.text}</div>}
+                  {a.antwort && <div style={{ fontSize: 12, color: C.dim, marginTop: 2 }}>Antwort: {a.antwort}</div>}
                 </div>
-                {a.text && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 2 }}>{a.text}</div>}
-                {a.antwort && <div style={{ fontSize: 12, color: C.dim, marginTop: 2 }}>Antwort: {a.antwort}</div>}
-              </div>
-              {a.status === "offen" && <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>}
-            </div>))}</div>
+                {a.status === "offen" && <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>}
+              </div>);
+          })}</div>
+          {(meine.length > gezeigteAntraege.length || (alleAntraege && meine.length > Math.max(6, offeneAntraege.length))) && (
+            <div style={{ padding: "10px 22px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12.5, color: C.dim }}>
+              <span>{alleAntraege ? `Alle ${meine.length} Anträge angezeigt.` : `${gezeigteAntraege.length} von ${meine.length} Anträgen angezeigt (alle offenen).`}</span>
+              <Btn size="sm" kind="quiet" onClick={() => setAlleAntraege((x) => !x)}>
+                {alleAntraege ? "Weniger anzeigen" : `Alle ${meine.length} anzeigen`}
+              </Btn>
+            </div>)}
         </Card>)}
 
       {akt && <EigenerUrlaub sitz={sitz} akt={akt} />}
@@ -287,11 +317,11 @@ export function MeineSchichten({ sitz, akt, ym }) {
         onVerwerfen={() => { setAntrag(null); setFehler(null); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" }); setTausch({ datum: "", partnerId: "", text: "" }); }}>
         {antrag === "abwesenheit" ? (
           <div style={{ display: "grid", gap: 15 }}>
-            <Field label="Art"><Sel value={form.art} onChange={(e) => setForm({ ...form, art: e.target.value })}>
+            <Field label="Art"><Sel value={form.art} onChange={(e) => { setFehler(null); setForm({ ...form, art: e.target.value }); }}>
               {ABW.filter((a) => a.id !== "krank" && a.selbst !== false).map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Sel></Field>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))", gap: 13 }}>
-              <Field label="Von"><Inp type="date" value={form.von} onChange={(e) => setForm({ ...form, von: e.target.value })} /></Field>
-              <Field label="Bis"><Inp type="date" value={form.bis} onChange={(e) => setForm({ ...form, bis: e.target.value })} /></Field>
+              <Field label="Von"><Inp type="date" value={form.von} onChange={(e) => { setFehler(null); setForm({ ...form, von: e.target.value }); }} /></Field>
+              <Field label="Bis"><Inp type="date" value={form.bis} onChange={(e) => { setFehler(null); setForm({ ...form, bis: e.target.value }); }} /></Field>
             </div>
             <Field label="Anmerkung"><Inp value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} placeholder="freiwillig" /></Field>
             {fehler && <Fehlerband>{fehler}</Fehlerband>}
@@ -303,15 +333,17 @@ export function MeineSchichten({ sitz, akt, ym }) {
               Der Antrag geht an die Planung der eigenen Einheit.
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
+              <Btn kind="quiet" onClick={() => { setAntrag(null); setFehler(null); }}>Abbrechen</Btn>
               <Btn kind="primary" disabled={sendet} onClick={sendeUrlaub}>Absenden</Btn></div>
           </div>) : (
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Dienst am" hint="Nur Tage, an denen du eingeteilt bist.">
               <Sel value={tausch.datum} onChange={(e) => {
+                setFehler(null);
                 const neuesDatum = e.target.value;
-                const partnerGueltig = tausch.partnerId && m.personen.some((p) => p.id === tausch.partnerId
-                  && p.id !== ich.id && p.imSchichtdienst !== false && imDienst(p, neuesDatum || heute()));
+                const partnerGueltig = tausch.partnerId && tauschPartnerKandidaten(m, ich, neuesDatum || heute())
+                  .some((p) => String(p.id) === String(tausch.partnerId));
+                setFehler(null);
                 setTausch({ ...tausch, datum: neuesDatum, partnerId: partnerGueltig ? tausch.partnerId : "" });
               }}>
                 <option value="">— wählen —</option>
@@ -319,17 +351,19 @@ export function MeineSchichten({ sitz, akt, ym }) {
                   const da = map[personTag(m, ich, d).dienstId];
                   return <option key={d} value={d}>{fLang(d)} — {da.name}</option>; })}</Sel></Field>
             <Field label="Tauschpartner">
-              <Sel value={tausch.partnerId} onChange={(e) => setTausch({ ...tausch, partnerId: e.target.value })}>
+              <Sel value={tausch.partnerId} onChange={(e) => { setFehler(null); setTausch({ ...tausch, partnerId: e.target.value }); }}>
                 <option value="">— wählen —</option>
-                {m.personen.filter((p) => p.id !== ich.id && p.imSchichtdienst !== false && imDienst(p, tausch.datum || heute()))
+                {tauschPartnerKandidaten(m, ich, tausch.datum || heute())
                   .map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel></Field>
+            {tausch.datum && tausch.partnerId && (
+              <TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId: tausch.partnerId, von: tausch.datum }} />)}
             <Field label="Anmerkung"><Inp value={tausch.text} onChange={(e) => setTausch({ ...tausch, text: e.target.value })} /></Field>
             {fehler && <Fehlerband>{fehler}</Fehlerband>}
             <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>
               Bei Genehmigung werden beide Dienste getauscht. Ruhezeit und Besetzung werden dabei geprüft.
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
+              <Btn kind="quiet" onClick={() => { setAntrag(null); setFehler(null); }}>Abbrechen</Btn>
               <Btn kind="primary" disabled={sendet} onClick={sendeTausch}>Absenden</Btn></div>
           </div>)}
       </Sheet>

@@ -70,8 +70,8 @@ function sichtVon(bestand, sitzung, idx) {
   return m;
 }
 
-/** Sitzungen, die nie Intelligence-Funktionen auslösen (Demo, Sicherungsschlüssel, Dienstzugang der Intelligence, Platzhalter). */
-const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+/** Sitzungen, die nie Intelligence-Funktionen auslösen (Demo, Sicherungsschlüssel, Dienstzugang der Intelligence, Platzhalter, Support). */
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
 /**
  * Stufen 1–6: alles, was vor dem Rechnen verweigert. Gibt die Bausteine der Rechnung zurück.
@@ -208,7 +208,8 @@ async function zusammenfassungHolen(gateway, b, vorher, zr) {
     const k = istObj(r) ? r.kennzeichnung : null;
     if (t && [...t].length <= F15_GEMINI_TEXT_MAX && istObj(k) && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
       const sperrliste = sperrlisteBilden(b.roh, { raum: b.sitzung.bestand });
-      if (leckPruefen({ text: bekannteAliasPlatzhalterEntfernen(t, b.jetzt) }, sperrliste).ok === true) {
+      const pruefText = bekannteAliasPlatzhalterEntfernen(t, b.jetzt);
+      if (!/[{}]/.test(pruefText) && leckPruefen({ text: pruefText }, sperrliste).ok === true) {
         return { verfuegbar: true, text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
       }
     }

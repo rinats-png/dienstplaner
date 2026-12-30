@@ -7,6 +7,7 @@
 import { personalansatz, szenarioVergleich, PERSONALANSATZ_KENNZAHLEN, SZENARIO_KENNZAHLEN, TAGE_GRENZEN } from "../../personalansatz.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { between } from "../../regelwerk.mjs";
+import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 
 const fakt = (ref, wert) => ({ feld: "kennzahl.wert", ref, wert });
@@ -312,7 +313,7 @@ export const personalansatzGegenrechnung = (eingabe) => {
  * }} o
  */
 const PERSONALANSATZ_GEMINI_TEXT_MAX = 4000;
-const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
 export async function personalansatzMitDispatcher(o) {
   if (!istObj(o) || (o.funktion !== "F10" && o.funktion !== "F14") || !istObj(o.zeitraum)
@@ -329,7 +330,12 @@ export async function personalansatzMitDispatcher(o) {
   )));
   if (!basis || basis.ok !== true) return { ...basis, zusammenfassung: null };
   const d = o.dispatcher;
-  if (o.imTarif !== true || (o.sitzung && fremdeSitzung(o.sitzung)) || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
+  if (o.sitzung !== undefined && o.sitzung !== null) {
+    if (!istObj(o.sitzung) || fremdeSitzung(o.sitzung) || !rolleDarf(funktionEintrag(o.funktion), o.sitzung.rolle)) {
+      return { ...basis, zusammenfassung: null };
+    }
+  }
+  if (o.imTarif !== true || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
     return { ...basis, zusammenfassung: null };
   }
   try {

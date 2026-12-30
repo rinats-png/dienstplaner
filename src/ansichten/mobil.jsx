@@ -609,6 +609,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
   const ktoV = useMemo(() => kontoVerlauf(m, ich, heute().slice(0, 7), 6), [m, ich.id]);
   const ktoJetzt = ktoV.length ? ktoV[ktoV.length - 1].kto : 0;
   const ktoTrend = ktoV.length > 1 ? ktoJetzt - ktoV[0].kto : 0;
+  const [alleAntraege, setAlleAntraege] = useState(false);
   const konto = useRef(null);
   useEffect(() => {
     if (!zumKonto || !konto.current) return;
@@ -619,7 +620,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
   /* Offene Anträge stehen immer in der Liste, sonst ließe sich ein älteres Gesuch nicht zurücknehmen. */
   const antraege = meine.filter((a) => a.typ !== "einsatz");
   const offene = antraege.filter((a) => a.status === "offen");
-  const zeilen = [...offene, ...antraege.filter((a) => a.status !== "offen")].slice(0, Math.max(8, offene.length));
+  const zeilen = alleAntraege ? [...offene, ...antraege.filter((a) => a.status !== "offen")]
+    : [...offene, ...antraege.filter((a) => a.status !== "offen")].slice(0, Math.max(8, offene.length));
 
   return (
     <div>
@@ -700,7 +702,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
       <section ref={konto} tabIndex={-1} aria-label="Mein Stundenkonto" className="th-sprungziel">
         <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
         {Number.isFinite(ktoJetzt) && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={heute().slice(0, 7)} />}
-        <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
+        <Kontoblatt m={m} p={ich} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
         <KontoVerlaufTabelle sitz={sitz} m={m} p={ich} ym={heute().slice(0, 7)} akt={akt} />
         <ZeitnachweisKarte sitz={sitz} m={m} p={ich} ym={heute().slice(0, 7)} akt={akt} />
       </section>
@@ -713,12 +715,18 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
               links={`${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`}
               unten={a.typ === "tausch" && a.status === "offen" && gesuchVorbei(a, heute()) ? "Tag vorbei — wird nicht mehr angeboten"
                 : [a.bis !== a.von ? `bis ${fKurz(a.bis)}` : "", a.antwort
-                  || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || "der Partner")].filter(Boolean).join(" · ") || null}
+                  || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || (a.partnerAntwort === "offen" ? "dem Partner" : "der Partner"))].filter(Boolean).join(" · ") || null}
               rechts={<span className="th-zeilenende"><Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
                 {a.status}</Pill>
                 {(a.typ === "tausch" || a.typ === "abwesenheit") && a.status === "offen" && (
                   <Btn size="sm" kind="quiet" className="th-zurueck" aria-label={`Zurücknehmen: ${a.typ === "tausch" ? "Tauschgesuch" : abwArt(a.art).label} ${fKurz(a.von)}`}
                     onClick={() => akt.zieheAntragZurueck(a.id)}>Zurücknehmen</Btn>)}</span>} />))}
+          {(antraege.length > zeilen.length || (alleAntraege && antraege.length > Math.max(8, offene.length))) && (
+            <MZeile
+              unten={alleAntraege ? `Alle ${antraege.length} Anträge angezeigt.` : `${zeilen.length} von ${antraege.length} Anträgen angezeigt.`}
+              rechts={<Btn size="sm" kind="quiet" onClick={() => setAlleAntraege((x) => !x)}>
+                {alleAntraege ? "Weniger anzeigen" : `Alle ${antraege.length} anzeigen`}
+              </Btn>} />)}
         </MKarte>
       </>)}
     </div>);
@@ -1209,19 +1217,23 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               <div style={{ fontSize: 15.5, fontWeight: 620 }}>Mitteilungen auf diesem Gerät</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 5, lineHeight: 1.5 }}>
                 {!SP.pushMoeglich()
-                  ? "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."
+                  ? "Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen."
                   : SP.pushAktiv()
                     ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."
                     : pushBereit === false
                       ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."
-                      : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
+                      : SP.pushBlockiert()
+                        ? "Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten."
+                        : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
               </div>
               {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (
-                <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}
+                <button disabled={!SP.pushAktiv() && SP.pushBlockiert()} onClick={() => akt.pushUmschalten(!SP.pushAktiv())}
                   style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",
                     background: SP.pushAktiv() ? C.flaecheStill : C.accent,
                     color: SP.pushAktiv() ? C.text : C.aufAkzent, fontFamily: "inherit",
-                    fontSize: 14.5, fontWeight: 600, cursor: "pointer", minHeight: 48 }}>
+                    fontSize: 14.5, fontWeight: 600,
+                    cursor: !SP.pushAktiv() && SP.pushBlockiert() ? "not-allowed" : "pointer",
+                    opacity: !SP.pushAktiv() && SP.pushBlockiert() ? 0.55 : 1, minHeight: 48 }}>
                   {SP.pushAktiv() ? "Ausschalten" : "Einschalten"}</button>)}
             </div>
           </div>

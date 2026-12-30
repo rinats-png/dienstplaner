@@ -6,7 +6,7 @@
    Zugeklappt nur ein Knopf; aufgeklappt eine gestapelte Tabelle (raster-stapel, data-label), kein Querscrollen bei 390 px.
    `start`: Vorgabe nur für die Prüfung (aufgeklappt).
    ========================================================================== */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Btn, Pill } from "../ui/bausteine.jsx";
 import { zeitnachweisZeilen, zeitnachweisSumme, zeitnachweisSichtbar, nachweisMonatText, TAGES_GRENZE_STUNDEN } from "../lib/zeitnachweis.js";
@@ -27,6 +27,8 @@ const STATUS_TON = { "bestätigt": "ok", "zur Prüfung": "warn", "geplant, nicht
 export function ZeitnachweisKarte({ sitz, m, p, ym, akt, start = false }) {
   const [offen, setOffen] = useState(start === true);
   const [monat, setMonat] = useState(ym);
+  const pid = p ? p.id : null;
+  useEffect(() => { setMonat(ym); }, [ym, pid]);
   const sichtbar = zeitnachweisSichtbar(sitz, p);
   const { zeilen, ruhe } = useMemo(() => (sichtbar && offen ? zeitnachweisZeilen(m, p, monat) : { zeilen: [], ruhe: [] }), [sichtbar, offen, m, p, monat]);
   const summe = useMemo(() => (sichtbar && offen ? zeitnachweisSumme(m, p, monat) : null), [sichtbar, offen, m, p, monat]);
