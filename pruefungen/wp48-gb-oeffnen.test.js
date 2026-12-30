@@ -232,13 +232,13 @@ describe("WP-48-GB: Öffnen schreibt nicht", { timeout: 120000 }, () => {
   it("D echte gleichzeitige Änderungen bleiben ein Konflikt (Dialog)", async () => {
     await neuerRaum();
     const pl = await oeffne("PL"), lt = await oeffne("LT");
-    pl.db = { ...pl.db, mandanten: pl.db.mandanten.map((m) => ({ ...m, name: "Haus Planung" })) };
+    pl.db = { ...pl.db, mandanten: pl.db.mandanten.map((m) => ({ ...m, einheiten: m.einheiten.map((e, i) => (i === 0 ? { ...e, name: "WB Planung" } : e)) })) };
     lt.db = { ...lt.db, mandanten: lt.db.mandanten.map((m) => ({ ...m, name: "Haus Leitung" })) };
     await speichern(pl);
     await speichern(lt);
     expect(pl.dialog).toBeNull();
     expect(lt.dialog && lt.dialog.status, "echter Konflikt wird gemeldet").toBe(409);
-    expect((await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0].name).toBe("Haus Planung");
+    expect((await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0].einheiten[0].name).toBe("WB Planung");
   });
 
   it("D2 automatischer Lauf + danach eine eigene Änderung: Konflikt bleibt ein Dialog", async () => {
