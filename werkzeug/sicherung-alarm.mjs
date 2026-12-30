@@ -68,6 +68,42 @@ const TAG = 86400000;
 const RANG = { hinweis: 0, warnung: 1, kritisch: 2 };
 const STUFEN = Object.keys(RANG);
 export const ID_MUSTER = /^[a-z0-9][a-z0-9:_./-]{0,119}$/;
+const ADRESSE_MUSTER = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
+export const MAX_EMPFAENGER = 5;
+const empfaengerHash = (adr) => "r" + createHash("sha256").update(adr.toLowerCase()).digest("hex").slice(0, 12);
+
+/**
+ * Zerlegt und prüft 1 bis MAX_EMPFAENGER kommagetrennte Empfängeradressen (fail-closed, dedupliziert ohne
+ * Groß-/Kleinschreibung, Reihenfolge bleibt erhalten: primär zuerst).
+ * @param {string|string[]} roh
+ * @returns {string[]|null}
+ */
+export function empfaengerListe(roh) {
+  let teile;
+  if (typeof roh === "string") {
+    if (/[\r\n\0]/.test(roh)) return null;
+    teile = roh.split(",").map((t) => t.trim());
+  } else if (Array.isArray(roh)) {
+    teile = [];
+    for (const x of roh) {
+      if (typeof x !== "string" || /[\r\n\0]/.test(x)) return null;
+      teile.push(x.trim());
+    }
+  } else {
+    return null;
+  }
+  if (!teile.length || teile.length > MAX_EMPFAENGER) return null;
+  const gesehen = new Set();
+  const aus = [];
+  for (const a of teile) {
+    if (!a || a.length > 254 || !ADRESSE_MUSTER.test(a)) return null;
+    const k = a.toLowerCase();
+    if (gesehen.has(k)) continue;
+    gesehen.add(k);
+    aus.push(a);
+  }
+  return aus.length && aus.length <= MAX_EMPFAENGER ? aus : null;
+}
 
 /* ------------------------------------------------------------ Hilfen */
 
@@ -381,7 +417,7 @@ export function lageberichtPruefen(roh) {
 
 /* ------------------------------------------------------------ Zustand und Entprellung */
 
-export const leererZustand = () => ({ version: VERSION, lauf: 0, befunde: {}, abgeschlossen: {}, kanaele: {}, mails: { tag: "", n: 0 }, tagesbericht: { letzter: 0 }, schluesselModulGesehen: false, zuletzt: 0 });
+export const leererZustand = () => ({ version: VERSION, lauf: 0, befunde: {}, abgeschlossen: {}, kanaele: {}, mails: { tag: "", n: 0 }, mailTeil: null, tagesbericht: { letzter: 0 }, schluesselModulGesehen: false, zuletzt: 0 });
 
 /** Zustand aus der Datei streng prüfen; Unbrauchbares wird verworfen (lieber doppelt melden als gar nicht). */
 export function zustandNormalisieren(roh) {
@@ -406,6 +442,10 @@ export function zustandNormalisieren(roh) {
       klasse: typeof k.klasse === "string" && /^[a-z]{2,20}$/.test(k.klasse) ? k.klasse : null };
   }
   if (istObjekt(roh.mails)) z.mails = { tag: typeof roh.mails.tag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(roh.mails.tag) ? roh.mails.tag : "", n: Math.floor(nat(roh.mails.n)) };
+  if (istObjekt(roh.mailTeil) && typeof roh.mailTeil.schluessel === "string" && /^[0-9a-f]{16}$/.test(roh.mailTeil.schluessel) && Array.isArray(roh.mailTeil.hashes)) {
+    const hashes = [...new Set(roh.mailTeil.hashes.filter((h) => typeof h === "string" && /^r[0-9a-f]{12}$/.test(h)))].slice(0, MAX_EMPFAENGER);
+    if (hashes.length) z.mailTeil = { schluessel: roh.mailTeil.schluessel, hashes };
+  }
   if (istObjekt(roh.tagesbericht)) z.tagesbericht = { letzter: nat(roh.tagesbericht.letzter) };
   z.schluesselModulGesehen = roh.schluesselModulGesehen === true;
   return { zustand: z, verworfen };
@@ -601,12 +641,15 @@ export async function alarmCrystalRendern(n, vorlagenModul) {
 /**
  * Mailkanal über den vorhandenen Versandweg (server/lib/post-smtp.mjs: sendeSmtp). Nie sendeMail: ohne SMTP-Konfiguration
  * würde das als „Trockenlauf“ gelingen, und ein nie zugestellter Alarm sähe erfolgreich aus.
- * @param {{an: string, sende?: (an:string, betreff:string, text:string, opt?:any) => Promise<{ok:boolean, klasse?:string}>, modul?: string, vorlagenModul?: string}} o
+ * Unterstützt 1 bis MAX_EMPFAENGER getrennte Empfänger (einzeln versendet, ohne Adress-Weitergabe im To-Header).
+ * @param {{an: string|string[], sende?: (an:string, betreff:string, text:string, opt?:any) => Promise<{ok:boolean, klasse?:string}>, modul?: string, vorlagenModul?: string}} o
  */
 export function mailKanal({ an, sende, modul, vorlagenModul }) {
+  const empfaenger = empfaengerListe(an);
   return {
     name: "mail",
-    async senden(/** @type {{betreff:string, text:string, kritisch?:number}} */ n) {
+    async senden(/** @type {{betreff:string, text:string, kritisch?:number, bereitsZugestellt?:Set<string>|string[]}} */ n) {
+      if (!empfaenger) return { ok: false, klasse: "konfiguration" };
       try {
         let f = sende;
         if (!f) {
@@ -614,10 +657,34 @@ export function mailKanal({ an, sende, modul, vorlagenModul }) {
           f = (a, b, t, opt) => m.sendeSmtp(a, b, t, { dringend: true, ...(opt || {}) });
         }
         const crystal = await alarmCrystalRendern(n, vorlagenModul);
-        const r = crystal
-          ? await f(an, n.betreff, n.text, { html: crystal.html, inlineBilder: crystal.inlineBilder })
-          : await f(an, n.betreff, n.text);
-        return r && r.ok === true ? { ok: true } : { ok: false, klasse: r && /^[a-z]{2,20}$/.test(r.klasse || "") ? r.klasse : "fehler" };
+        const opt = crystal ? { html: crystal.html, inlineBilder: crystal.inlineBilder } : undefined;
+        const schon = n && n.bereitsZugestellt ? new Set(n.bereitsZugestellt) : null;
+        const hashes = [];
+        let gesendet = 0;
+        let ersteFehlerKlasse = null;
+        for (const adr of empfaenger) {
+          const h = empfaengerHash(adr);
+          if (schon && schon.has(h)) { hashes.push(h); continue; }
+          let r;
+          try {
+            r = opt ? await f(adr, n.betreff, n.text, opt) : await f(adr, n.betreff, n.text);
+          } catch {
+            r = { ok: false, klasse: "fehler" };
+          }
+          if (r && r.ok === true) {
+            gesendet += 1;
+            hashes.push(h);
+          } else if (!ersteFehlerKlasse) {
+            ersteFehlerKlasse = r && /^[a-z]{2,20}$/.test(r.klasse || "") ? r.klasse : "fehler";
+          }
+        }
+        const alleOk = hashes.length === empfaenger.length;
+        if (empfaenger.length === 1) {
+          return alleOk ? { ok: true } : { ok: false, klasse: ersteFehlerKlasse || "fehler" };
+        }
+        return alleOk
+          ? { ok: true, gesendet, zugestelltHashes: hashes }
+          : { ok: false, klasse: ersteFehlerKlasse || "fehler", gesendet, zugestelltHashes: hashes };
       } catch { return { ok: false, klasse: "fehler" }; }
     },
   };
@@ -703,15 +770,21 @@ function ausfuehrenStandard(prog, args, env) {
 export async function zustellen(kanaele, nachricht, zustandIn, jetzt) {
   let z = zustandIn;
   let irgendeiner = false;
+  let gesendet = 0;
+  let teilHashes = [];
   const ergebnisse = [];
   for (const k of kanaele) {
     let r;
     try { r = await k.senden(nachricht, jetzt); } catch { r = { ok: false, klasse: "fehler" }; }
-    z = kanalVermerken(z, k.name, r.ok === true, jetzt, r.klasse);
-    ergebnisse.push({ kanal: k.name, ok: r.ok === true });
-    if (r.ok === true) irgendeiner = true;
+    const ok = r.ok === true;
+    z = kanalVermerken(z, k.name, ok, jetzt, r.klasse);
+    if (Number.isInteger(r.gesendet) && r.gesendet > 0) gesendet += r.gesendet;
+    else if (ok) gesendet += 1;
+    if (k.name === "mail" && Array.isArray(r.zugestelltHashes)) teilHashes = r.zugestelltHashes;
+    ergebnisse.push({ kanal: k.name, ok });
+    if (ok) irgendeiner = true;
   }
-  return { zustand: z, ok: irgendeiner, ergebnisse };
+  return { zustand: z, ok: irgendeiner, ergebnisse, gesendet, teilHashes };
 }
 
 /* ------------------------------------------------------------ Dateien */
@@ -751,6 +824,10 @@ function mailPlatz(z, jetzt, g) {
   const reserve = Math.min(g.mailReserve ?? 0, Math.max(0, g.mailsProTag - 1));
   return { frei: n < g.mailsProTag, normalFrei: n < g.mailsProTag - reserve, tag, n };
 }
+
+const batchSchluessel = (tages, faellig) => createHash("sha256")
+  .update(JSON.stringify([tages === true, faellig.map((f) => [f.id, f.art, f.stufe]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))]))
+  .digest("hex").slice(0, 16);
 
 /* ------------------------------------------------------------ Lauf: Server */
 
@@ -797,17 +874,26 @@ export async function serverLauf({ statusVerz, zustandVerz, jetzt = Date.now(), 
       zugestelltOk = false; // Mailweg dauerhaft gestört: nicht alle 15 Minuten anmelden (Postfachsperre), nur stündlich neu versuchen
       rc = 3;
     } else {
-      const n = nachrichtBauen({ faellig: faelligkeit, offen: e.offen, kanaele: z.kanaele, jetzt, quelle: "server", tagesbericht: tagesFaellig, probe });
+      const schluessel = !probe ? batchSchluessel(tagesFaellig, faelligkeit) : null;
+      const bereitsZugestellt = schluessel && z.mailTeil && z.mailTeil.schluessel === schluessel ? z.mailTeil.hashes : undefined;
+      const n = { ...nachrichtBauen({ faellig: faelligkeit, offen: e.offen, kanaele: z.kanaele, jetzt, quelle: "server", tagesbericht: tagesFaellig, probe }), ...(bereitsZugestellt ? { bereitsZugestellt } : {}) };
       const r = await zustellen(zielKanaele, n, z, jetzt);
       z = r.zustand;
       zugestelltOk = r.ok;
-      if (r.ok) {
+      if (r.gesendet > 0) {
         const m = mailPlatz(z, jetzt, g);
-        z.mails = { tag: m.tag, n: m.n + 1 };
-        if (!probe) z = zugestellt(z, faelligkeit, jetzt);
+        z.mails = { tag: m.tag, n: m.n + r.gesendet };
+      }
+      if (r.ok) {
+        if (!probe) { z = zugestellt(z, faelligkeit, jetzt); z.mailTeil = null; }
         if (tagesFaellig) z.tagesbericht.letzter = jetzt;
-      } else rc = 3;
+      } else {
+        if (!probe) z.mailTeil = r.teilHashes.length > 0 && schluessel ? { schluessel, hashes: r.teilHashes } : null;
+        rc = 3;
+      }
     }
+  } else if (!probe && !faelligkeit.length && !tagesFaellig) {
+    z.mailTeil = null;
   }
 
   // Ungemeldete: fällig, aber nicht zugestellt (oder Trockenlauf)
@@ -1052,8 +1138,9 @@ export async function haupt(argv, { env = process.env, ausgabe = (z) => console.
     const an = a.an || env.ALARM_AN || "";
     let kanaele = [];
     if (senden) {
-      if (!an || !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(an) || an.length > 254) { ausgabe("Aufruf: Zum Senden ist eine gültige Empfängeradresse nötig (--an oder ALARM_AN)."); return 2; }
-      kanaele = kanalfabrik.server ? kanalfabrik.server(an) : [mailKanal({ an, modul: a["post-modul"] || env.ALARM_POST_MODUL })];
+      const empfaenger = empfaengerListe(an);
+      if (!empfaenger) { ausgabe(`Aufruf: Zum Senden sind 1 bis ${MAX_EMPFAENGER} gültige, kommagetrennte Empfängeradressen nötig (--an oder ALARM_AN).`); return 2; }
+      kanaele = kanalfabrik.server ? kanalfabrik.server(empfaenger.join(",")) : [mailKanal({ an: empfaenger, modul: a["post-modul"] || env.ALARM_POST_MODUL })];
     }
     const r = await serverLauf({ statusVerz: a["status-verz"], zustandVerz: a["zustand-verz"], jetzt, kanaele, senden: a.senden === true, probe: a.probe === true,
       schluesselModul: a["schluessel-modul"] || null, schluesselPflicht: a["schluessel-pflicht"] === true, lageberichtDatei: a["lagebericht-ausgabe"] });
