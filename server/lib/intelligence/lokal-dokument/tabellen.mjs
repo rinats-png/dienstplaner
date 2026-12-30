@@ -24,6 +24,20 @@ const CSV_MAX_SPALTEN = 200;
 const XLSX_MAX_ZEILEN = 500;
 const XLSX_MAX_SPALTEN = 100;
 const XLSX_MAX_STRINGS = 50_000;
+const XLSX_MAX_MERGES = 500;
+const XLSX_MAX_MERGE_ZELLEN = 50_000;
+const XLSX_MAX_MERGE_BEREICHE_HINWEIS = 50;
+const XLSX_MAX_BLATT_SCAN = 25;
+const XLSX_MAX_ROW_NUM = 1_048_576;
+const MIME_ODS = "application/vnd.oasis.opendocument.spreadsheet";
+const KOPF_SUCH_GRENZE = 10;
+const MAX_KOPFZEILEN = 3;
+const WOCHENTAG_MUSTER = /^(?:mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\.?$/i;
+const PERSON_KOPF_EXAKT_MUSTER = /^(?:name|mitarbeiter(?:in|ende)?|person|vollname|nachname(?:[,\s]+vorname)?|personal(?:nr|nummer|-nr|\.nr)?|pers\.?\s*nr\.?|pnr|ma-nr|manr)$/i;
+const DATUM_KOPF_EXAKT_MUSTER = /^(?:datum|tag|date)$/i;
+const KOPF_LABEL_MUSTER = /^(?:name|mitarbeiter(?:in|ende)?|person|vollname|nachname(?:[,\s]+vorname)?|personal(?:nr|nummer|-nr|\.nr)?|pers\.?\s*nr\.?|pnr|ma-nr|manr|datum|tag|date|wochentag|kw|kal\.?\s*woche|bereich|team|abteilung|objekt|station|schicht|dienst|nr\.?|lfd\.?\s*nr\.?)$/i;
+const GRUPPEN_KOPF_MUSTER = /^(?:kw\s*\d{1,2}(?:\/\d{2,4})?|woche\s*\d{1,2}|(?:jan(?:uar)?|feb(?:ruar)?|mär(?:z)?|maerz|apr(?:il)?|mai|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dez(?:ember)?)(?:\s+\d{2,4})?|team(?:\s+|$).*|objekt(?:\s+|$).*|bereich(?:\s+|$).*|abteilung(?:\s+|$).*|station(?:\s+|$).*|schichtgruppe(?:\s+|$).*|gruppe(?:\s+|$).*)$/i;
+const TAG_ZAHL_MUSTER = /^(?:0?[1-9]|[12]\d|3[01])$/;
 const PDF_MAX_STREAMS = 200;
 const PDF_MAX_STREAM_ENTPACKT = 2 * 1024 * 1024;
 const PDF_MAX_GESAMT_ENTPACKT = 5 * 1024 * 1024;
@@ -41,7 +55,7 @@ const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 
-export const FORMEL_GEFAHR_MUSTER = /^[\s\p{Cf}\p{Cc}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$))/u;
+export const FORMEL_GEFAHR_MUSTER = /^(?:[\t\r]|[\s\p{Cf}\p{Cc}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)))/u;
 
 function sichereBytes(bytes, maxBytes = LOKAL_BYTES_MAX) {
   if (!(bytes instanceof Uint8Array)) return null;
@@ -134,24 +148,294 @@ function spaltenIndexAusRef(ref) {
 
 function erkenneCsvTrennzeichen(text) {
   let inQuotes = false;
-  const zaehler = { ";": 0, "\t": 0, ",": 0 };
-  for (let i = 0; i < text.length; i += 1) {
+  const maxZeilen = 15;
+  const stat = {
+    ";": { zeilenMit: 0, gesamt: 0, aktuell: 0 },
+    "\t": { zeilenMit: 0, gesamt: 0, aktuell: 0 },
+    ",": { zeilenMit: 0, gesamt: 0, aktuell: 0 },
+  };
+  let zeilenGezaehlt = 0;
+  let hatZeichenInZeile = false;
+  const zeileBeenden = () => {
+    if (!hatZeichenInZeile) return;
+    for (const k of [";", "\t", ","]) {
+      if (stat[k].aktuell > 0) {
+        stat[k].zeilenMit += 1;
+        stat[k].gesamt += stat[k].aktuell;
+      }
+      stat[k].aktuell = 0;
+    }
+    hatZeichenInZeile = false;
+    zeilenGezaehlt += 1;
+  };
+  for (let i = 0; i < text.length && zeilenGezaehlt < maxZeilen; i += 1) {
     const ch = text[i];
     if (ch === '"') {
+      hatZeichenInZeile = true;
       if (inQuotes && text[i + 1] === '"') { i += 1; continue; }
       inQuotes = !inQuotes;
       continue;
     }
     if (!inQuotes && (ch === "\n" || ch === "\r")) {
-      if (zaehler[";"] > 0 || zaehler["\t"] > 0 || zaehler[","] > 0) break;
+      if (ch === "\r" && text[i + 1] === "\n") i += 1;
+      zeileBeenden();
       continue;
     }
-    if (!inQuotes && Object.hasOwn(zaehler, ch)) zaehler[ch] += 1;
+    if (ch !== " " && ch !== "\t") hatZeichenInZeile = true;
+    if (!inQuotes && Object.hasOwn(stat, ch)) {
+      hatZeichenInZeile = true;
+      stat[ch].aktuell += 1;
+    }
   }
-  if (zaehler[";"] >= zaehler["\t"] && zaehler[";"] >= zaehler[","] && zaehler[";"] > 0) return ";";
-  if (zaehler["\t"] >= zaehler[","] && zaehler["\t"] > 0) return "\t";
-  if (zaehler[","] > 0) return ",";
-  return ";";
+  if (zeilenGezaehlt < maxZeilen) zeileBeenden();
+  let beste = ";";
+  for (const k of [";", "\t", ","]) {
+    const s = stat[k];
+    const b = stat[beste];
+    if (s.zeilenMit > b.zeilenMit || (s.zeilenMit === b.zeilenMit && s.gesamt > b.gesamt)) {
+      beste = k;
+    }
+  }
+  return stat[beste].zeilenMit > 0 ? beste : ";";
+}
+
+function istGueltigerIsoTag(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const j = Number(m[1]);
+  const mo = Number(m[2]);
+  const t = Number(m[3]);
+  if (mo < 1 || mo > 12 || t < 1 || t > 31) return false;
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+}
+
+function istDatumZelle(wert) {
+  const s = String(wert ?? "").trim();
+  if (!s) return false;
+  if (istGueltigerIsoTag(s)) return true;
+  const de = /^(\d{1,2})\.(\d{1,2})\.(?:(\d{4}|\d{2}))?$/.exec(s);
+  if (!de) return false;
+  const t = Number(de[1]);
+  const mo = Number(de[2]);
+  if (mo < 1 || mo > 12 || t < 1 || t > 31) return false;
+  if (de[3]) {
+    const j = de[3].length === 2 ? Number(`20${de[3]}`) : Number(de[3]);
+    const d = new Date(Date.UTC(j, mo - 1, t));
+    return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+  }
+  const maxTag = new Date(Date.UTC(2024, mo, 0)).getUTCDate();
+  return t >= 1 && t <= maxTag;
+}
+
+function bewerteKopfZeile(reihe) {
+  let nichtLeer = 0;
+  let datumTreffer = 0;
+  let tagZahlTreffer = 0;
+  let wochentagTreffer = 0;
+  let gruppenTreffer = 0;
+  let datenSpaltenNichtLeer = 0;
+  let datenAlleGruppeOderWt = true;
+  let datenAlleWt = true;
+  let hatPersonKopf = false;
+  let hatDatumKopf = -1;
+  const alleEindeutig = new Set();
+
+  for (let c = 0; c < reihe.length; c += 1) {
+    const s = String(reihe[c] ?? "").trim();
+    if (!s) continue;
+    nichtLeer += 1;
+    alleEindeutig.add(s.toLowerCase());
+    if (PERSON_KOPF_EXAKT_MUSTER.test(s)) hatPersonKopf = true;
+    if (hatDatumKopf < 0 && DATUM_KOPF_EXAKT_MUSTER.test(s)) hatDatumKopf = c;
+    if (istDatumZelle(s)) datumTreffer += 1;
+    if (c >= 1) {
+      datenSpaltenNichtLeer += 1;
+      const istWt = WOCHENTAG_MUSTER.test(s);
+      const istGrp = GRUPPEN_KOPF_MUSTER.test(s);
+      if (istWt) wochentagTreffer += 1;
+      if (istGrp) gruppenTreffer += 1;
+      if (TAG_ZAHL_MUSTER.test(s)) tagZahlTreffer += 1;
+      if (!istWt) datenAlleWt = false;
+      if (!istWt && !istGrp) datenAlleGruppeOderWt = false;
+    }
+  }
+  const sp0NichtLeer = Boolean(String(reihe[0] ?? "").trim());
+  const einheitlichesBanner = sp0NichtLeer && nichtLeer >= 2 && datenSpaltenNichtLeer >= 1 && alleEindeutig.size === 1
+    && !hatPersonKopf && hatDatumKopf < 0 && datumTreffer === 0 && wochentagTreffer === 0;
+
+  return {
+    nichtLeer,
+    datumTreffer,
+    tagZahlTreffer,
+    wochentagTreffer,
+    gruppenTreffer,
+    datenSpaltenNichtLeer,
+    datenAlleGruppeOderWt: datenSpaltenNichtLeer >= 2 && datenAlleGruppeOderWt,
+    datenAlleWt: datenSpaltenNichtLeer >= 2 && datenAlleWt,
+    hatPersonKopf,
+    hatDatumKopf,
+    einheitlichesBanner,
+  };
+}
+
+function normalisiereTabellenKopf(rohReihen) {
+  const spaltenAnzahl = rohReihen.reduce((m, r) => Math.max(m, r.length), 0);
+  const auffuellen = (r) => [...r, ...Array(Math.max(0, spaltenAnzahl - r.length)).fill("")];
+  if (rohReihen.length === 0) {
+    return {
+      kopfzeile: [],
+      kopfzeilen: [],
+      zeilen: [],
+      spaltenAnzahl: 0,
+      uebersprungeneTitelZeilen: 0,
+      mehrzeiligerKopf: false,
+      tabellenLayout: "tabelle",
+      transponiert: false,
+      datumSpalte: -1,
+    };
+  }
+  const alle = rohReihen.map(auffuellen);
+  const evals = alle.slice(0, Math.min(alle.length, KOPF_SUCH_GRENZE + MAX_KOPFZEILEN)).map(bewerteKopfZeile);
+
+  const istTransponiertAn = (idx, datumColOverride = -1) => {
+    const e = evals[idx];
+    if (!e) return false;
+    const datumCol = datumColOverride >= 0 ? datumColOverride : e.hatDatumKopf;
+    if (datumCol < 0 || e.datumTreffer > 0 || e.nichtLeer < 2) return false;
+    const verfuegbar = alle.length - idx - 1;
+    if (verfuegbar < 1) return false;
+    const pruefEnde = Math.min(alle.length, idx + 1 + 6);
+    let treffer = 0;
+    for (let r = idx + 1; r < pruefEnde; r += 1) {
+      if (istDatumZelle(alle[r][datumCol])) treffer += 1;
+    }
+    return treffer >= Math.min(2, verfuegbar);
+  };
+
+  const istKopfPaar = (i, j) => {
+    const o = evals[i];
+    const u = evals[j];
+    if (!o || !u || o.einheitlichesBanner) return false;
+    // Fall 1: Gruppen-/KW-/Monats-/Wochentagszeile über Datums-/Tageszahlenzeile
+    if (o.datumTreffer === 0 && o.datenAlleGruppeOderWt && (u.datumTreffer >= 2 || (u.tagZahlTreffer >= 2 && u.tagZahlTreffer === u.datenSpaltenNichtLeer))) {
+      return true;
+    }
+    // Fall 2: Datumszeile über Wochentags-Unterzeile (Spalte 0 leer oder Kopfbezeichnung)
+    const uSp0 = String(alle[j][0] ?? "").trim();
+    const uSp0Kopf = !uSp0 || KOPF_LABEL_MUSTER.test(uSp0);
+    if ((o.datumTreffer >= 2 || (o.tagZahlTreffer >= 2 && o.tagZahlTreffer === o.datenSpaltenNichtLeer)) && u.datenAlleWt && uSp0Kopf) {
+      return true;
+    }
+    // Fall 3: Gruppen-/Teamzeile über transponierter Personen-Kopfzeile
+    if (o.datumTreffer === 0 && o.gruppenTreffer >= 2 && o.datenAlleGruppeOderWt && u.datumTreffer === 0 && u.nichtLeer >= 2) {
+      const datumCol = u.hatDatumKopf >= 0 ? u.hatDatumKopf : o.hatDatumKopf;
+      if (datumCol >= 0 && istTransponiertAn(j, datumCol)) return true;
+    }
+    return false;
+  };
+
+  const istStarkerKopf = (i) => {
+    const e = evals[i];
+    if (!e || e.einheitlichesBanner) return false;
+    if (e.datumTreffer >= 2) return true;
+    if (e.datumTreffer >= 1 && e.hatPersonKopf) return true;
+    if (istTransponiertAn(i)) return true;
+    if (i + 1 < evals.length && istKopfPaar(i, i + 1)) return true;
+    return false;
+  };
+
+  // Schritt A: führende Titel-/Metadatenzeilen vor einem eindeutigen Tabellenkopf überspringen
+  let kopfIdx = 0;
+  if (!istStarkerKopf(0)) {
+    const suchEnde = Math.min(alle.length - 1, KOPF_SUCH_GRENZE);
+    for (let i = 1; i <= suchEnde; i += 1) {
+      if (istStarkerKopf(i)) {
+        kopfIdx = i;
+        break;
+      }
+    }
+  }
+
+  // Schritt B: bis zu MAX_KOPFZEILEN zusammenhängende Kopfzeilen erkennen
+  let kopfEnde = kopfIdx;
+  while (kopfEnde - kopfIdx + 1 < MAX_KOPFZEILEN && kopfEnde + 1 < alle.length) {
+    if (!istKopfPaar(kopfEnde, kopfEnde + 1)) break;
+    kopfEnde += 1;
+  }
+  const kopfzeilen = alle.slice(kopfIdx, kopfEnde + 1);
+  const zeilen = alle.slice(kopfEnde + 1);
+
+  // Prüfe, ob ein transponierter Tabellenkopf (ggf. mehrzeilig) vorliegt
+  let kopfDatumCol = -1;
+  let kopfHatDatumInKopf = false;
+  for (const kz of kopfzeilen) {
+    for (let c = 0; c < kz.length; c += 1) {
+      const s = String(kz[c] ?? "").trim();
+      if (kopfDatumCol < 0 && DATUM_KOPF_EXAKT_MUSTER.test(s)) kopfDatumCol = c;
+      if (istDatumZelle(s)) kopfHatDatumInKopf = true;
+    }
+  }
+  const transTrefferVorab = (!kopfHatDatumInKopf && kopfDatumCol >= 0)
+    ? zeilen.filter((z) => istDatumZelle(z[kopfDatumCol])).length
+    : 0;
+  const istTransponiertVorab = !kopfHatDatumInKopf && kopfDatumCol >= 0 && zeilen.length > 0
+    && transTrefferVorab >= Math.min(2, zeilen.length);
+
+  // Kopfzellen zusammenführen, ohne Datumstoken oder Personennamen (transponiert) für Downstream-Parser zu zerstören
+  const kopfzeile = Array.from({ length: spaltenAnzahl }, (_, c) => {
+    const teile = [];
+    for (const kz of kopfzeilen) {
+      const v = String(kz[c] ?? "").trim();
+      if (v) teile.push(v);
+    }
+    if (teile.length === 0) return "";
+    if (teile.length === 1) return teile[0];
+    const datumTeil = teile.find((v) => istDatumZelle(v));
+    if (datumTeil) return datumTeil;
+    const schluesselTeil = teile.find((v) => PERSON_KOPF_EXAKT_MUSTER.test(v) || DATUM_KOPF_EXAKT_MUSTER.test(v));
+    if (schluesselTeil) return schluesselTeil;
+    if (istTransponiertVorab && c !== kopfDatumCol) {
+      return teile[teile.length - 1];
+    }
+    if (c >= 1) {
+      const tagTeil = teile.find((v) => TAG_ZAHL_MUSTER.test(v));
+      if (tagTeil && teile.every((v) => v === tagTeil || GRUPPEN_KOPF_MUSTER.test(v) || WOCHENTAG_MUSTER.test(v))) {
+        return tagTeil;
+      }
+    }
+    const einzig = [];
+    const gesehen = new Set();
+    for (const v of teile) {
+      const k = v.toLowerCase();
+      if (gesehen.has(k)) continue;
+      gesehen.add(k);
+      einzig.push(v);
+    }
+    return einzig.join(" — ");
+  });
+
+  const kopfEval = bewerteKopfZeile(kopfzeile);
+  const istMatrix = kopfEval.datumTreffer >= 2 || (kopfEval.datumTreffer >= 1 && kopfEval.hatPersonKopf);
+  const datumSpalte = istMatrix ? -1 : kopfEval.hatDatumKopf;
+  const transTreffer = (!istMatrix && datumSpalte >= 0)
+    ? zeilen.filter((z) => istDatumZelle(z[datumSpalte])).length
+    : 0;
+  const transponiert = !istMatrix && datumSpalte >= 0 && zeilen.length > 0
+    && transTreffer >= Math.min(2, zeilen.length);
+  const tabellenLayout = istMatrix ? "matrix" : (transponiert ? "transponiert" : "tabelle");
+
+  return {
+    kopfzeile,
+    kopfzeilen,
+    zeilen,
+    spaltenAnzahl,
+    uebersprungeneTitelZeilen: kopfIdx,
+    mehrzeiligerKopf: kopfzeilen.length > 1,
+    tabellenLayout,
+    transponiert,
+    datumSpalte: transponiert ? datumSpalte : -1,
+  };
 }
 
 /**
@@ -248,10 +532,8 @@ export function extrahiereCsvTabelle(bytes) {
     zeileAbschliessen();
   }
 
-  const spaltenAnzahl = zeilenRoh.reduce((m, r) => Math.max(m, r.length), 0);
-  const auffuellen = (r) => [...r, ...Array(Math.max(0, spaltenAnzahl - r.length)).fill("")];
-  const kopfzeile = zeilenRoh.length > 0 ? auffuellen(zeilenRoh[0]) : [];
-  const zeilen = zeilenRoh.slice(1).map(auffuellen);
+  const norm = normalisiereTabellenKopf(zeilenRoh);
+  const { kopfzeile, zeilen, spaltenAnzahl } = norm;
   const hinweise = [];
   if (zeichensatzErsatz) {
     hinweise.push("ZEICHENSATZ_ERSATZ: Die CSV-Datei ist nicht UTF-8-kodiert; sie wurde als Windows-1252 gelesen. Bitte Umlaute und Sonderzeichen prüfen.");
@@ -261,6 +543,15 @@ export function extrahiereCsvTabelle(bytes) {
   }
   if (neutralisierteFormeln > 0) {
     hinweise.push(`${neutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);
+  }
+  if (norm.uebersprungeneTitelZeilen > 0) {
+    hinweise.push(`${norm.uebersprungeneTitelZeilen} führende Titel-/Metadatenzeile(n) vor der Kopfzeile übersprungen.`);
+  }
+  if (norm.mehrzeiligerKopf) {
+    hinweise.push(`Mehrzeilige Kopfzeile (${norm.kopfzeilen.length} Zeilen) erkannt und zusammengeführt.`);
+  }
+  if (norm.transponiert) {
+    hinweise.push("Transponiertes Tabellenlayout erkannt (Tage in Zeilen, Personen in Spalten).");
   }
   if (gekuerzt) {
     hinweise.push(`Große Tabelle wurde auf die lokale Vorschaugrenze begrenzt (${CSV_MAX_ZEILEN} Zeilen, ${CSV_MAX_SPALTEN} Spalten).`);
@@ -274,8 +565,14 @@ export function extrahiereCsvTabelle(bytes) {
     quelle: "csv_lokal",
     trennzeichen: trenner === "\t" ? "tab" : trenner,
     kopfzeile,
+    kopfzeilen: norm.kopfzeilen,
     zeilen,
     spaltenAnzahl,
+    uebersprungeneTitelZeilen: norm.uebersprungeneTitelZeilen,
+    mehrzeiligerKopf: norm.mehrzeiligerKopf,
+    tabellenLayout: norm.tabellenLayout,
+    transponiert: norm.transponiert,
+    ...(norm.transponiert ? { datumSpalte: norm.datumSpalte } : {}),
     mittlereKonfidenz: kopfzeile.length > 0 ? 100 : 0,
     zellenKonfidenz: zeilen.map((r) => r.map(() => 100)),
     neutralisierteFormeln,
@@ -1808,10 +2105,15 @@ function leseUtf8Streng(buf) {
   return UTF8_STRENG.decode(buf);
 }
 
+function leseXmlAttr(attrs, name) {
+  const m = new RegExp(`(?:^|\\s)${name}=(?:"([^"]*)"|'([^']*)')`).exec(attrs);
+  return m ? xmlEntitaetenAufloesen(m[1] ?? m[2] ?? "") : null;
+}
+
 function leseSharedStrings(xml) {
   const ergebnis = [];
   let gekuerzt = false;
-  const siMuster = /<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g;
+  const siMuster = /<(?:[A-Za-z_][\w.-]*:)?si(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?si>/g;
   let m;
   while ((m = siMuster.exec(xml)) !== null) {
     if (ergebnis.length >= XLSX_MAX_STRINGS) {
@@ -1819,7 +2121,7 @@ function leseSharedStrings(xml) {
       break;
     }
     let text = "";
-    const tMuster = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
+    const tMuster = /<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t>/g;
     let tm;
     while ((tm = tMuster.exec(m[1])) !== null) {
       text += xmlEntitaetenAufloesen(tm[1]);
@@ -1829,47 +2131,231 @@ function leseSharedStrings(xml) {
   return { werte: ergebnis, gekuerzt };
 }
 
-function leseBlattNamen(wbXml) {
-  const namen = [];
-  const m = /<sheet\b([^>]*?)\/?>/g;
-  let hit;
-  while ((hit = m.exec(wbXml)) !== null) {
-    const nm = /\bname="([^"]*)"/.exec(hit[1]);
-    if (nm) namen.push(xmlEntitaetenAufloesen(nm[1]));
-  }
-  return namen;
+function normalisiereWorkbookRelPfad(targetRoh) {
+  const sauber = String(targetRoh ?? "").trim();
+  if (!sauber || /\\/.test(sauber) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(sauber)) return null;
+  const ohneSlash = sauber.replace(/^\/+/, "");
+  const segmente = ohneSlash.split("/");
+  if (segmente.some((s) => !s || s === "." || s === "..")) return null;
+  const pfad = segmente[0] === "xl" ? segmente.join("/") : `xl/${segmente.join("/")}`;
+  return /^xl\/worksheets\/[^/]+\.xml$/i.test(pfad) ? pfad : null;
 }
 
-function findeErstesBlattPfad(archiv) {
-  if (archiv.eintraege.has("xl/_rels/workbook.xml.rels") && archiv.eintraege.has("xl/workbook.xml")) {
-    try {
-      const wbXml = leseUtf8Streng(archiv.eintraege.get("xl/workbook.xml")());
-      const firstSheet = /<sheet\b[^>]*?r:id="([^"]+)"/.exec(wbXml);
-      if (firstSheet) {
-        const relsXml = leseUtf8Streng(archiv.eintraege.get("xl/_rels/workbook.xml.rels")());
-        const relsMuster = /<Relationship\b([^>]*?)\/?>/g;
-        let rm;
-        while ((rm = relsMuster.exec(relsXml)) !== null) {
-          const idM = /\bId="([^"]+)"/.exec(rm[1]);
-          const tM = /\bTarget="([^"]+)"/.exec(rm[1]);
-          if (idM && tM && idM[1] === firstSheet[1]) {
-            const ziel = tM[1].replace(/^\/+/, "");
-            const pfad = ziel.startsWith("xl/") ? ziel : `xl/${ziel}`;
-            if (archiv.eintraege.has(pfad)) return pfad;
+function leseArbeitsmappenBlaetter(archiv) {
+  const hatRels = archiv.eintraege.has("xl/_rels/workbook.xml.rels");
+  const relMap = new Map();
+  if (hatRels) {
+    const relsXml = leseUtf8Streng(archiv.eintraege.get("xl/_rels/workbook.xml.rels")());
+    const relMuster = /<(?:[A-Za-z_][\w.-]*:)?Relationship\b([^>]*?)\/?>/g;
+    let rm;
+    while ((rm = relMuster.exec(relsXml)) !== null) {
+      const targetMode = (leseXmlAttr(rm[1], "TargetMode") || "").toLowerCase();
+      if (targetMode === "external") continue;
+      const id = leseXmlAttr(rm[1], "Id");
+      const target = leseXmlAttr(rm[1], "Target");
+      if (!id || !target) continue;
+      const pfad = normalisiereWorkbookRelPfad(target);
+      if (pfad && archiv.eintraege.has(pfad)) relMap.set(id, pfad);
+    }
+  }
+  const liste = [];
+  if (archiv.eintraege.has("xl/workbook.xml")) {
+    const wbXml = leseUtf8Streng(archiv.eintraege.get("xl/workbook.xml")());
+    const sheetMuster = /<(?:[A-Za-z_][\w.-]*:)?sheet\b([^>]*?)\/?>/g;
+    let sm;
+    while ((sm = sheetMuster.exec(wbXml)) !== null) {
+      const attrs = sm[1];
+      const name = leseXmlAttr(attrs, "name");
+      if (name === null) continue;
+      const rId = leseXmlAttr(attrs, "(?:[A-Za-z_][\\w.-]*:)?id");
+      const stateRoh = (leseXmlAttr(attrs, "state") || "visible").toLowerCase();
+      const sichtbarkeit = stateRoh === "hidden" || stateRoh === "veryhidden" ? stateRoh : "visible";
+      const pfad = rId && relMap.has(rId) ? relMap.get(rId) : null;
+      liste.push({ name, sichtbarkeit, pfad });
+    }
+  }
+  if (liste.length === 0) {
+    if (!hatRels) {
+      const fallbackPfad = archiv.eintraege.has("xl/worksheets/sheet1.xml")
+        ? "xl/worksheets/sheet1.xml"
+        : (archiv.namen.find((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)) || null);
+      if (fallbackPfad) liste.push({ name: "Tabelle1", sichtbarkeit: "visible", pfad: fallbackPfad });
+    }
+  } else if (!hatRels && !liste.some((b) => b.pfad)) {
+    const fallbackPfad = archiv.eintraege.has("xl/worksheets/sheet1.xml")
+      ? "xl/worksheets/sheet1.xml"
+      : (archiv.namen.find((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)) || null);
+    if (fallbackPfad) liste[0].pfad = fallbackPfad;
+  }
+  return liste;
+}
+
+function parseMergeBereich(ref) {
+  const m = /^([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)$/i.exec(String(ref ?? "").trim());
+  if (!m) return null;
+  const c1Roh = spaltenIndexAusRef(`${m[1]}1`);
+  const c2Roh = spaltenIndexAusRef(`${m[3]}1`);
+  const r1Roh = Number(m[2]) - 1;
+  const r2Roh = Number(m[4]) - 1;
+  if (![c1Roh, c2Roh, r1Roh, r2Roh].every((v) => Number.isInteger(v) && v >= 0)) return null;
+  const r1 = Math.min(r1Roh, r2Roh);
+  const r2 = Math.max(r1Roh, r2Roh);
+  const c1 = Math.min(c1Roh, c2Roh);
+  const c2 = Math.max(c1Roh, c2Roh);
+  if (r2 >= XLSX_MAX_ROW_NUM) return null;
+  const colName1 = c1Roh <= c2Roh ? m[1] : m[3];
+  const colName2 = c1Roh <= c2Roh ? m[3] : m[1];
+  return { r1, c1, r2, c2, bereich: `${colName1.toUpperCase()}${r1 + 1}:${colName2.toUpperCase()}${r2 + 1}` };
+}
+
+function parseXlsxBlatt(sheetXml, sharedStrings) {
+  const rowMap = new Map();
+  let formelAnzahl = 0;
+  let neutralisierteFormeln = 0;
+  let gekuerzt = false;
+  let zeilenGesamt = 0;
+  let nextRowIdx = 0;
+
+  const rowMuster = /<(?:[A-Za-z_][\w.-]*:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?row>)/g;
+  const cellMuster = /<(?:[A-Za-z_][\w.-]*:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?c>)/g;
+  let rm;
+  while ((rm = rowMuster.exec(sheetXml)) !== null) {
+    const rowAttrs = rm[1] || "";
+    const rowBody = rm[2];
+    const rowRefRoh = leseXmlAttr(rowAttrs, "r");
+    let rowIdx = nextRowIdx;
+    if (rowRefRoh && /^\d+$/.test(rowRefRoh)) {
+      const parsed = Number(rowRefRoh);
+      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= XLSX_MAX_ROW_NUM) {
+        rowIdx = parsed - 1;
+      }
+    }
+    nextRowIdx = rowIdx + 1;
+    if (rowBody === undefined) continue;
+    zeilenGesamt += 1;
+    if (rowIdx >= XLSX_MAX_ZEILEN) { gekuerzt = true; continue; }
+
+    const zellen = rowMap.get(rowIdx) || [];
+    cellMuster.lastIndex = 0;
+    let cm;
+    let fallbackIdx = 0;
+    while ((cm = cellMuster.exec(rowBody)) !== null) {
+      const attrs = cm[1] || "";
+      const body = cm[2] || "";
+      const ref = leseXmlAttr(attrs, "r");
+      const colIdx = ref ? spaltenIndexAusRef(ref) : fallbackIdx;
+      fallbackIdx = colIdx + 1;
+      if (colIdx < 0 || colIdx >= XLSX_MAX_SPALTEN) { gekuerzt = true; continue; }
+      const typ = leseXmlAttr(attrs, "t") || "";
+      if (/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>|\/)/.test(body)) formelAnzahl += 1;
+      let wert = "";
+      if (typ === "inlineStr") {
+        const tParts = [];
+        const tm = /<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t>/g;
+        let th;
+        while ((th = tm.exec(body)) !== null) tParts.push(xmlEntitaetenAufloesen(th[1]));
+        wert = tParts.join("");
+      } else {
+        const vM = /<(?:[A-Za-z_][\w.-]*:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?v>/.exec(body);
+        if (vM) {
+          const rawV = xmlEntitaetenAufloesen(vM[1]);
+          if (typ === "s") {
+            const sIdx = Number(rawV);
+            wert = Number.isInteger(sIdx) && sIdx >= 0 && sIdx < sharedStrings.length ? sharedStrings[sIdx] : "";
+          } else {
+            wert = rawV;
           }
         }
       }
-    } catch {
-      /* Fallback unten */
+      const ber = neutralisiereFormel(wert.trim());
+      if (ber.neutralisiert) neutralisierteFormeln += 1;
+      while (zellen.length <= colIdx) zellen.push("");
+      zellen[colIdx] = ber.wert;
+    }
+    if (zellen.some((z) => z.length > 0)) rowMap.set(rowIdx, zellen);
+  }
+
+  // Verbundene Zellen (<mergeCells>): begrenzt auslesen und leere verdeckte Zellen aus dem Ursprungswert ergänzen
+  let mergeAnzahl = 0;
+  let mergeZellenGesamt = 0;
+  let mergesGekuerzt = false;
+  let mergeKonflikt = false;
+  const mergeBereiche = [];
+  const mergeMuster = /<(?:[A-Za-z_][\w.-]*:)?mergeCell\b([^>]*?)\/?>/g;
+  let mm;
+  while ((mm = mergeMuster.exec(sheetXml)) !== null) {
+    const ref = leseXmlAttr(mm[1] || "", "ref");
+    const b = parseMergeBereich(ref);
+    if (!b) continue;
+    mergeAnzahl += 1;
+    if (mergeAnzahl > XLSX_MAX_MERGES) {
+      mergesGekuerzt = true;
+      gekuerzt = true;
+      continue;
+    }
+    if (mergeBereiche.length < XLSX_MAX_MERGE_BEREICHE_HINWEIS) mergeBereiche.push(b.bereich);
+    if (b.r1 >= XLSX_MAX_ZEILEN || b.c1 >= XLSX_MAX_SPALTEN) {
+      mergesGekuerzt = true;
+      gekuerzt = true;
+      continue;
+    }
+    const rEnde = Math.min(b.r2, XLSX_MAX_ZEILEN - 1);
+    const cEnde = Math.min(b.c2, XLSX_MAX_SPALTEN - 1);
+    if (rEnde < b.r2 || cEnde < b.c2) {
+      mergesGekuerzt = true;
+      gekuerzt = true;
+    }
+    const ankerWert = (rowMap.get(b.r1) || [])[b.c1] || "";
+    if (!ankerWert) continue;
+    for (let r = b.r1; r <= rEnde; r += 1) {
+      for (let c = b.c1; c <= cEnde; c += 1) {
+        if (r === b.r1 && c === b.c1) continue;
+        if (mergeZellenGesamt >= XLSX_MAX_MERGE_ZELLEN) {
+          mergesGekuerzt = true;
+          gekuerzt = true;
+          break;
+        }
+        mergeZellenGesamt += 1;
+        const ziel = rowMap.get(r) || [];
+        while (ziel.length <= c) ziel.push("");
+        if (!ziel[c]) ziel[c] = ankerWert;
+        else if (ziel[c] !== ankerWert) mergeKonflikt = true;
+        rowMap.set(r, ziel);
+      }
+      if (mergeZellenGesamt >= XLSX_MAX_MERGE_ZELLEN) {
+        if (r < rEnde) {
+          mergesGekuerzt = true;
+          gekuerzt = true;
+        }
+        break;
+      }
     }
   }
-  if (archiv.eintraege.has("xl/worksheets/sheet1.xml")) return "xl/worksheets/sheet1.xml";
-  return archiv.namen.find((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)) || null;
+
+  const rohReihen = [...rowMap.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, z]) => z)
+    .filter((z) => z.some((v) => v.length > 0));
+
+  return {
+    rohReihen,
+    formelAnzahl,
+    neutralisierteFormeln,
+    gekuerzt,
+    zeilenGesamt,
+    verbundeneZellen: {
+      anzahl: mergeAnzahl,
+      bereiche: mergeBereiche,
+      gekuerzt: mergesGekuerzt,
+      konflikt: mergeKonflikt,
+    },
+  };
 }
 
 /**
- * Lokale XLSX-Extraktion mit Blatt-, Zeilen- und Formelhinweisen (ohne Makro- oder
- * Formelausführung).
+ * Lokale XLSX-Extraktion mit Mehrblatt-Erkennung, verbundenen Zellen,
+ * mehrzeiligen Köpfen sowie Blatt-, Zeilen- und Formelhinweisen (ohne Makro-
+ * oder Formelausführung).
  * @param {Buffer | Uint8Array} bytes
  */
 export function extrahiereXlsxHinweise(bytes) {
@@ -1881,15 +2367,32 @@ export function extrahiereXlsxHinweise(bytes) {
   if (!archiv.ok) {
     return leereXlsxAntwort("XLSX-Archiv konnte lokal nicht gelesen werden.");
   }
-  let blaetter;
+  // OpenDocument-Tabellen (ODS) im lokalen Upload-Pfad ehrlich & fail-closed erkennen
+  if (archiv.eintraege.has("mimetype") && !archiv.eintraege.has("xl/workbook.xml")) {
+    try {
+      const mt = leseUtf8Streng(archiv.eintraege.get("mimetype")()).trim();
+      if (mt === MIME_ODS) {
+        return {
+          ...leereXlsxAntwort("OpenDocument-Tabelle (ODS) erkannt — im lokalen Upload-Pfad derzeit nicht unterstützt (bitte als XLSX oder CSV speichern)."),
+          format: "ods",
+          quelle: "ods_nicht_unterstuetzt",
+          code: "ODS_NICHT_UNTERSTUETZT",
+        };
+      }
+    } catch {
+      /* regulär weiter als ungültiges XLSX behandeln */
+    }
+  }
+
+  let blattListe;
   let sharedStrings;
   let sharedStringsGekuerzt = false;
-  let blattPfad;
-  let sheetXml = null;
+  let ausgewaehlt = null;
+  let ausgewaehltErg = null;
+  const blattZeilen = new Map();
+
   try {
-    blaetter = archiv.eintraege.has("xl/workbook.xml")
-      ? leseBlattNamen(leseUtf8Streng(archiv.eintraege.get("xl/workbook.xml")()))
-      : [];
+    blattListe = leseArbeitsmappenBlaetter(archiv);
     if (archiv.eintraege.has("xl/sharedStrings.xml")) {
       const ss = leseSharedStrings(leseUtf8Streng(archiv.eintraege.get("xl/sharedStrings.xml")()));
       sharedStrings = ss.werte;
@@ -1897,9 +2400,41 @@ export function extrahiereXlsxHinweise(bytes) {
     } else {
       sharedStrings = [];
     }
-    blattPfad = findeErstesBlattPfad(archiv);
-    if (blattPfad) {
-      sheetXml = leseUtf8Streng(archiv.eintraege.get(blattPfad)());
+
+    const sichtbare = blattListe.filter((b) => b.sichtbarkeit === "visible" && b.pfad);
+    const kandidaten = sichtbare.length > 0 ? sichtbare : blattListe.filter((b) => b.pfad);
+
+    if (kandidaten.length > 0) {
+      const erst = kandidaten[0];
+      const erstErg = parseXlsxBlatt(leseUtf8Streng(archiv.eintraege.get(erst.pfad)()), sharedStrings);
+      const erstNorm = normalisiereTabellenKopf(erstErg.rohReihen);
+      blattZeilen.set(erst, erstErg.zeilenGesamt);
+      ausgewaehlt = erst;
+      ausgewaehltErg = { ...erstErg, norm: erstNorm };
+
+      // Wenn das erste sichtbare Blatt kein echtes Tabellenraster enthält, automatisch das nächste geeignete Blatt wählen
+      const hatRaster = (norm) => norm.spaltenAnzahl >= 2 && (norm.zeilen.length >= 1 || norm.kopfzeilen.length >= 2);
+      if (kandidaten.length > 1 && !hatRaster(erstNorm)) {
+        const scanEnde = Math.min(kandidaten.length, XLSX_MAX_BLATT_SCAN);
+        let bester = null;
+        for (let i = 1; i < scanEnde; i += 1) {
+          const b = kandidaten[i];
+          const bErg = parseXlsxBlatt(leseUtf8Streng(archiv.eintraege.get(b.pfad)()), sharedStrings);
+          const bNorm = normalisiereTabellenKopf(bErg.rohReihen);
+          blattZeilen.set(b, bErg.zeilenGesamt);
+          if (!hatRaster(bNorm)) continue;
+          const stark = bNorm.tabellenLayout === "matrix" || bNorm.tabellenLayout === "transponiert";
+          if (stark) {
+            bester = { blatt: b, erg: { ...bErg, norm: bNorm } };
+            break;
+          }
+          if (!bester) bester = { blatt: b, erg: { ...bErg, norm: bNorm } };
+        }
+        if (bester) {
+          ausgewaehlt = bester.blatt;
+          ausgewaehltErg = bester.erg;
+        }
+      }
     }
   } catch (err) {
     if (err instanceof TypeError) {
@@ -1907,67 +2442,47 @@ export function extrahiereXlsxHinweise(bytes) {
     }
     return leereXlsxAntwort("XLSX-Archiv konnte lokal nicht gelesen werden.");
   }
-  const rohReihen = [];
-  let formelAnzahl = 0;
-  let neutralisierteFormeln = 0;
-  let gekuerzt = sharedStringsGekuerzt;
-  let zeilenGesamt = 0;
 
-  if (sheetXml !== null) {
-    const rowMuster = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
-    let rm;
-    while ((rm = rowMuster.exec(sheetXml)) !== null) {
-      zeilenGesamt += 1;
-      if (rohReihen.length >= XLSX_MAX_ZEILEN) { gekuerzt = true; continue; }
-      const zellen = [];
-      const cellMuster = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
-      let cm;
-      let fallbackIdx = 0;
-      while ((cm = cellMuster.exec(rm[1])) !== null) {
-        const attrs = cm[1];
-        const body = cm[2] || "";
-        const refM = /\br="([A-Z]{1,3}\d+)"/i.exec(attrs);
-        const colIdx = refM ? spaltenIndexAusRef(refM[1]) : fallbackIdx;
-        fallbackIdx = colIdx + 1;
-        if (colIdx < 0 || colIdx >= XLSX_MAX_SPALTEN) { gekuerzt = true; continue; }
-        const tM = /\bt="([^"]+)"/.exec(attrs);
-        const typ = tM ? tM[1] : "";
-        if (/<f(?:\s|>|\/)/.test(body)) formelAnzahl += 1;
-        let wert = "";
-        if (typ === "inlineStr") {
-          const tParts = [];
-          const tm = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
-          let th;
-          while ((th = tm.exec(body)) !== null) tParts.push(xmlEntitaetenAufloesen(th[1]));
-          wert = tParts.join("");
-        } else {
-          const vM = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(body);
-          if (vM) {
-            const rawV = xmlEntitaetenAufloesen(vM[1]);
-            if (typ === "s") {
-              const sIdx = Number(rawV);
-              wert = Number.isInteger(sIdx) && sIdx >= 0 && sIdx < sharedStrings.length ? sharedStrings[sIdx] : "";
-            } else {
-              wert = rawV;
-            }
-          }
-        }
-        const ber = neutralisiereFormel(wert.trim());
-        if (ber.neutralisiert) neutralisierteFormeln += 1;
-        while (zellen.length <= colIdx) zellen.push("");
-        zellen[colIdx] = ber.wert;
-      }
-      if (zellen.some((z) => z.length > 0)) rohReihen.push(zellen);
-    }
-  }
+  const blaetter = blattListe.map((b) => b.name);
+  const ausgeblendeteBlaetter = blattListe.filter((b) => b.sichtbarkeit !== "visible").map((b) => b.name);
+  const norm = ausgewaehltErg ? ausgewaehltErg.norm : normalisiereTabellenKopf([]);
+  const { kopfzeile, zeilen, spaltenAnzahl } = norm;
+  const formelAnzahl = ausgewaehltErg ? ausgewaehltErg.formelAnzahl : 0;
+  const neutralisierteFormeln = ausgewaehltErg ? ausgewaehltErg.neutralisierteFormeln : 0;
+  const zeilenGesamt = ausgewaehltErg ? ausgewaehltErg.zeilenGesamt : 0;
+  const gekuerzt = Boolean(sharedStringsGekuerzt || (ausgewaehltErg && ausgewaehltErg.gekuerzt));
+  const verbundeneZellen = ausgewaehltErg
+    ? ausgewaehltErg.verbundeneZellen
+    : { anzahl: 0, bereiche: [], gekuerzt: false, konflikt: false };
 
-  const spaltenAnzahl = rohReihen.reduce((m, r) => Math.max(m, r.length), 0);
-  const auffuellen = (r) => [...r, ...Array(Math.max(0, spaltenAnzahl - r.length)).fill("")];
-  const kopfzeile = rohReihen.length > 0 ? auffuellen(rohReihen[0]) : [];
-  const zeilen = rohReihen.slice(1).map(auffuellen);
   const hinweise = [];
   if (blaetter.length > 1) {
-    hinweise.push(`Arbeitsmappe enthält ${blaetter.length} Blätter; Vorschau liest das erste Blatt.`);
+    if (ausgewaehlt && ausgewaehlt === blattListe[0]) {
+      hinweise.push(`Arbeitsmappe enthält ${blaetter.length} Blätter; Vorschau liest das erste Blatt.`);
+    } else if (ausgewaehlt) {
+      hinweise.push(`Arbeitsmappe enthält ${blaetter.length} Blätter; Vorschau liest Blatt "${ausgewaehlt.name}".`);
+    }
+  }
+  if (ausgeblendeteBlaetter.length > 0) {
+    hinweise.push(ausgeblendeteBlaetter.length === blaetter.length
+      ? "Alle Blätter der Arbeitsmappe sind ausgeblendet; Vorschau liest das erste Blatt."
+      : `${ausgeblendeteBlaetter.length} ausgeblendete(s) Blatt/Blätter wurden übersprungen.`);
+  }
+  if (verbundeneZellen.anzahl > 0) {
+    const beispiel = verbundeneZellen.bereiche.slice(0, 5).join(", ");
+    hinweise.push(`${verbundeneZellen.anzahl} verbundene(r) Zellbereich(e) erkannt${beispiel ? ` (z. B. ${beispiel})` : ""} — leere verdeckte Zellen wurden aus dem Ursprungswert ergänzt; bitte Zuordnung prüfen.`);
+    if (verbundeneZellen.konflikt) {
+      hinweise.push("Überlappende verbundene Zellen mit abweichendem Inhalt erkannt; vorhandene Zellwerte wurden nicht überschrieben.");
+    }
+  }
+  if (norm.uebersprungeneTitelZeilen > 0) {
+    hinweise.push(`${norm.uebersprungeneTitelZeilen} führende Titel-/Metadatenzeile(n) vor der Kopfzeile übersprungen.`);
+  }
+  if (norm.mehrzeiligerKopf) {
+    hinweise.push(`Mehrzeilige Kopfzeile (${norm.kopfzeilen.length} Zeilen) erkannt und zusammengeführt.`);
+  }
+  if (norm.transponiert) {
+    hinweise.push("Transponiertes Tabellenlayout erkannt (Tage in Zeilen, Personen in Spalten).");
   }
   if (formelAnzahl > 0) {
     hinweise.push(`${formelAnzahl} Formelzelle(n) erkannt — Formeln werden lokal nicht ausgeführt.`);
@@ -1989,8 +2504,14 @@ export function extrahiereXlsxHinweise(bytes) {
     format: "xlsx",
     quelle: "xlsx_lokal",
     kopfzeile,
+    kopfzeilen: norm.kopfzeilen,
     zeilen,
     spaltenAnzahl,
+    uebersprungeneTitelZeilen: norm.uebersprungeneTitelZeilen,
+    mehrzeiligerKopf: norm.mehrzeiligerKopf,
+    tabellenLayout: norm.tabellenLayout,
+    transponiert: norm.transponiert,
+    ...(norm.transponiert ? { datumSpalte: norm.datumSpalte } : {}),
     mittlereKonfidenz: kopfzeile.length > 0 ? 100 : 0,
     zellenKonfidenz: zeilen.map((r) => r.map(() => 100)),
     neutralisierteFormeln,
@@ -1998,6 +2519,20 @@ export function extrahiereXlsxHinweise(bytes) {
     xlsxHinweise: {
       blaetter,
       blattAnzahl: blaetter.length,
+      ausgewaehltesBlatt: ausgewaehlt ? ausgewaehlt.name : null,
+      ausgeblendeteBlaetter,
+      blattUebersicht: blattListe.slice(0, 50).map((b) => ({
+        name: b.name,
+        sichtbarkeit: b.sichtbarkeit,
+        ausgewaehlt: b === ausgewaehlt,
+        zeilen: blattZeilen.has(b) ? blattZeilen.get(b) : null,
+      })),
+      verbundeneZellen: {
+        anzahl: verbundeneZellen.anzahl,
+        bereiche: verbundeneZellen.bereiche,
+        gekuerzt: verbundeneZellen.gekuerzt,
+        ...(verbundeneZellen.konflikt ? { konflikt: true } : {}),
+      },
       zeilenGesamt,
       formelAnzahl,
       nurHinweise: kopfzeile.length === 0,
@@ -2020,7 +2555,21 @@ export function extrahiereLokalDokument(eingabe) {
   }
   const { mime } = eingabe;
   if (mime === MIME_CSV) return { art: "tabelle", ergebnis: extrahiereCsvTabelle(buf) };
-  if (mime === MIME_XLSX) return { art: "tabelle", ergebnis: extrahiereXlsxHinweise(buf) };
+  if (mime === MIME_XLSX) {
+    const ergebnis = extrahiereXlsxHinweise(buf);
+    return { art: ergebnis.code === "ODS_NICHT_UNTERSTUETZT" ? "unbekannt" : "tabelle", ergebnis };
+  }
+  if (mime === MIME_ODS) {
+    return {
+      art: "unbekannt",
+      ergebnis: {
+        format: "ods",
+        quelle: null,
+        code: "ODS_NICHT_UNTERSTUETZT",
+        hinweise: ["OpenDocument-Tabelle (ODS) ist im lokalen Upload-Pfad derzeit nicht unterstützt (bitte als XLSX oder CSV speichern)."],
+      },
+    };
+  }
   if (mime === "application/pdf") return { art: "text", ergebnis: extrahierePdfText(buf) };
   if (mime === "image/png" || mime === "image/jpeg") {
     const farbhinweise = analysiereBildFarbhinweise(buf);

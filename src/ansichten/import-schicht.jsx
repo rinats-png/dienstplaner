@@ -20,6 +20,9 @@ import { planhistorie } from "../speicher.js";
 import { erzeugePlanhistorieAblauf, modelltabelle, PLAN_FELD_TEXT } from "../lib/import-planhistorie-ablauf.js";
 import { erzeugeSchichtAblauf, SCHICHT_AKTION_TEXT, konfliktText, befundeText, zeitraumFehler } from "../lib/import-schicht-ablauf.js";
 
+const datum = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join(".");
+const anzahl = (n, ez, mz) => `${n} ${n === 1 ? ez : mz}`;
+
 function Meldung({ z }) {
   return z.fehler ? <p role="alert">{z.fehler}</p> : null;
 }
@@ -43,25 +46,29 @@ function Wahl({ z, a }) {
 function Struktur({ an }) {
   const zy = (an && an.zyklen) || [];
   const zu = an && an.zuordnungen;
+  const unbekanntZeilen = an && an.unbekannteBezeichnungen ? an.unbekannteBezeichnungen.flatMap((u) => u.zeilen) : [];
   return (
     <Card role="region" aria-label="Erkannte Schichtmodelle">
-      <CardHead right={<Pill tone={zy.some((x) => !x.pruefbar) ? "warn" : "ok"}>{an ? an.zyklenGesamt : 0} Modelle</Pill>}>Erkannte Schichtmodelle</CardHead>
+      <CardHead right={<Pill tone={zy.some((x) => !x.pruefbar) ? "warn" : "ok"}>{anzahl(an ? an.zyklenGesamt : 0, "Modell", "Modelle")}</Pill>}>Erkannte Schichtmodelle</CardHead>
       {(an && an.fehlendePflicht && an.fehlendePflicht.length > 0) && <p role="alert">Es fehlen Spalten der Modelltabelle: {an.fehlendePflicht.join(", ")}.</p>}
       <ul>{zy.map((m) => (
-        <li key={m.nr}>Modell #{m.nr}: {m.laenge} Tage, {m.dienste} Dienste{m.pruefbar ? "" : " — fehlerhaft, wird nicht übernommen"}</li>))}</ul>
-      {zu ? <p>Zuordnungstabelle: {zu.gesamt} Zeilen, davon {zu.uebernehmbar ?? 0} ohne Fehler und Konflikt, {zu.personen ?? 0} Personen.</p>
+        <li key={m.nr}>Modell #{m.nr}: {anzahl(m.laenge, "Tag", "Tage")}, {anzahl(m.dienste, "Dienst", "Dienste")}{m.pruefbar ? "" : " — fehlerhaft, wird nicht übernommen"}</li>))}</ul>
+      {zu ? <p>Zuordnungstabelle: {anzahl(zu.gesamt, "Zeile", "Zeilen")}, davon {zu.uebernehmbar ?? 0} ohne Fehler und Konflikt, {anzahl(zu.personen ?? 0, "Person", "Personen")}.</p>
         : <p>Keine Zuordnungstabelle: Es werden nur Modelle angelegt.</p>}
       {an && an.unbekannteBezeichnungen && an.unbekannteBezeichnungen.length > 0
-        && <p>Unbekannte Dienstbezeichnungen: {an.unbekannteBezeichnungen.length} (Zeilen {an.unbekannteBezeichnungen.flatMap((u) => u.zeilen).slice(0, 20).join(", ")}).</p>}
+        && <p>Unbekannte Dienstbezeichnungen: {an.unbekannteBezeichnungen.length} (Zeilen {unbekanntZeilen.slice(0, 20).join(", ")}{unbekanntZeilen.length > 20 ? ` und ${unbekanntZeilen.length - 20} weitere` : ""}).</p>}
     </Card>);
 }
 
 function Zeitraum({ z, a }) {
   const f = zeitraumFehler(z.von, z.bis);
+  const an = z.analyse;
+  const pflichtFehlt = !!(an && an.fehlendePflicht && an.fehlendePflicht.length > 0);
+  const keinPruefbares = !!(an && Array.isArray(an.zyklen) && !an.zyklen.some((m) => m.pruefbar));
   return (
     <section aria-label="Prüfzeitraum">
       <Meldung z={z} />
-      <Struktur an={z.analyse} />
+      <Struktur an={an} />
       <p>Die Modelle und Zuordnungen werden für den Prüfzeitraum mit den Regeln des Betriebs geprüft (Ruhezeit, Dienste und Nachtdienste
         in Folge, Pause, Tagesgrenze, Ersatzruhetag, freie Sonntage, Schutzvorschriften). Ein Beginn außerhalb des Zeitraums wird nicht übernommen.</p>
       <Field label="Prüfzeitraum von">
@@ -71,7 +78,10 @@ function Zeitraum({ z, a }) {
         <Inp type="date" value={z.bis} disabled={z.laeuft} onChange={(e) => a.zeitraumSetzen(z.von, e.target.value)} />
       </Field>
       {f && <p role="alert">{f}</p>}
-      <p><Btn kind="primary" disabled={z.laeuft || !!f} onClick={() => a.pruefen()}>Prüfen und Vorschau erstellen</Btn></p>
+      <p>
+        <Btn kind="quiet" disabled={z.laeuft} onClick={() => a.verwerfen()}>Andere Datei wählen</Btn>{" "}
+        <Btn kind="primary" disabled={z.laeuft || !!f || pflichtFehlt || keinPruefbares} onClick={() => a.pruefen()}>Prüfen und Vorschau erstellen</Btn>
+      </p>
       {z.laeuft && <p role="status">Prüfung läuft …</p>}
     </section>);
 }
@@ -90,7 +100,7 @@ function Vorschau({ z, a }) {
   return (
     <section aria-label="Geprüfte Vorschau">
       <Meldung z={z} />
-      <p>Geprüft für {d.vorschau && d.vorschau.zeitraum ? `${d.vorschau.zeitraum.von} bis ${d.vorschau.zeitraum.bis}` : "—"}. {d.hinweis}</p>
+      <p>Geprüft für {d.vorschau && d.vorschau.zeitraum ? `${datum(d.vorschau.zeitraum.von)} bis ${datum(d.vorschau.zeitraum.bis)}` : "—"}. {d.hinweis}</p>
       <KpiRow min={150}>
         <Kpi label="Modelle neu" value={zl.modelleNeu ?? 0} tone="ok" />
         <Kpi label="Modelle vorhanden" value={zl.modelleVorhanden ?? 0} />
@@ -101,7 +111,7 @@ function Vorschau({ z, a }) {
         <CardHead>Schichtmodelle</CardHead>
         <ul>{(p.modelle || []).map((m) => (
           <li key={m.nr}>
-            <strong>Modell #{m.nr}</strong> ({m.laenge} Tage{m.vorhanden ? ", im Betrieb schon vorhanden" : ""}) — Befunde: {befundeText(m.befunde, m.befundeGesamt)}
+            <strong>Modell #{m.nr}</strong> ({anzahl(m.laenge, "Tag", "Tage")}{m.vorhanden ? ", im Betrieb schon vorhanden" : ""}) — Befunde: {befundeText(m.befunde, m.befundeGesamt)}
             {(m.konflikte || []).length > 0 && <> — {m.konflikte.map(konfliktText).join(", ")}</>}{" "}
             <WahlFeld label={`Wahl für Modell ${m.nr}`} eintrag={m} z={z} onWahl={(w) => a.modellWaehlen(m.nr, w)} />
           </li>))}</ul>
@@ -136,8 +146,8 @@ function Fertig({ z, nachUebernahme, onClose }) {
   const e = z.ergebnis || {};
   return (
     <section aria-label="Ergebnis">
-      <p role="status">Übernommen: {e.modelleNeu || 0} Schichtmodelle neu, {e.zuordnungenNeu || 0} Zuordnungen für {e.personen || 0} Personen;
-        {" "}{e.zuordnungenKlaeren || 0} Zeilen noch zu klären, {e.zuordnungenUebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${e.planFristNichtUebernommen} Einträge vor dem Beginn der Aufbewahrungsfrist wurden wegen der Plandatenfrist nicht übernommen.` : ""}</p>
+      <p role="status">Übernommen: {anzahl(e.modelleNeu || 0, "Schichtmodell", "Schichtmodelle")} neu, {anzahl(e.zuordnungenNeu || 0, "Zuordnung", "Zuordnungen")} für {anzahl(e.personen || 0, "Person", "Personen")};
+        {" "}{anzahl(e.zuordnungenKlaeren || 0, "Zeile", "Zeilen")} noch zu klären, {e.zuordnungenUebersprungen || 0} übersprungen.{e.planFristNichtUebernommen ? ` ${anzahl(e.planFristNichtUebernommen, "Eintrag", "Einträge")} vor dem Beginn der Aufbewahrungsfrist ${e.planFristNichtUebernommen === 1 ? "wurde" : "wurden"} wegen der Plandatenfrist nicht übernommen.` : ""}</p>
       <p><Btn kind="primary" onClick={() => { if (nachUebernahme) nachUebernahme(e); if (onClose) onClose(); }}>Fertig</Btn></p>
     </section>);
 }
@@ -201,21 +211,21 @@ function Muster({ e, personen }) {
       <Kpi label="Ohne Muster" value={(za.keinMuster ?? 0) + (za.zuWenigDaten ?? 0)} tone={(za.keinMuster ?? 0) + (za.zuWenigDaten ?? 0) ? "warn" : "ok"} />
       <Kpi label="Ausgewertete Tage" value={za.tageAusgewertet ?? 0} />
     </KpiRow>
-    <p>Nicht ausgewertet: {za.fehlerhaft ?? 0} fehlerhafte Zeilen, {za.zukunft ?? 0} Zeilen ab heute, {za.ausserhalbZeitraum ?? 0} außerhalb des Zeitraums,
-      {" "}{za.widerspruch ?? 0} widersprüchliche Tage. Unbekannte Dienstkürzel: {e.unbekannteDienste ?? 0}.</p>
+    <p>Nicht ausgewertet: {za.fehlerhaft ?? 0} fehlerhafte {za.fehlerhaft === 1 ? "Zeile" : "Zeilen"}, {anzahl(za.zukunft ?? 0, "Zeile", "Zeilen")} ab heute, {za.ausserhalbZeitraum ?? 0} außerhalb des Zeitraums,
+      {" "}{za.widerspruch ?? 0} widersprüchliche {za.widerspruch === 1 ? "Tag" : "Tage"}. Unbekannte Dienstkürzel: {e.unbekannteDienste ?? 0}.</p>
     <Card role="region" aria-label="Erkannte Muster">
       <CardHead right={<Pill tone={gruppen.length ? "ok" : "warn"}>{za.gruppen ?? gruppen.length} Muster</Pill>}>Erkannte Muster</CardHead>
       {!gruppen.length && <p>Kein wiederkehrendes Muster erkannt.</p>}
       <ul>{gruppen.map((g) => (
-        <li key={g.nr}><strong>Muster {g.nr}</strong> ({g.laenge} Tage, {g.personen} Personen): {(g.kuerzel || []).map((k) => (k === "-" ? "frei" : k)).join(" · ")}
-          {g.mitAbweichungen ? ` — ${g.abweichungenGesamt} abweichende Tage` : ""}{g.modellFaehig ? "" : " — enthält unbekannte Kürzel, nicht übernehmbar"}</li>))}</ul>
+        <li key={g.nr}><strong>Muster {g.nr}</strong> ({anzahl(g.laenge, "Tag", "Tage")}, {anzahl(g.personen, "Person", "Personen")}): {(g.kuerzel || []).map((k) => (k === "-" ? "frei" : k)).join(" · ")}
+          {g.mitAbweichungen ? ` — ${g.abweichungenGesamt} abweichende ${g.abweichungenGesamt === 1 ? "Tag" : "Tage"}` : ""}{g.modellFaehig ? "" : " — enthält unbekannte Kürzel, nicht übernehmbar"}</li>))}</ul>
     </Card>
     <Card role="region" aria-label="Ergebnis je Person">
       <CardHead>Ergebnis je Person</CardHead>
       <ul>{ePersonen.map((p) => (
         <li key={p.nr}><strong>{wer(p)}</strong>: {p.ergebnis === "muster" ? `Muster ${p.gruppe}, ${Math.round(p.uebereinstimmung * 100)} % Übereinstimmung` : ERGEBNIS_TEXT[p.ergebnis]}
-          {p.von ? `, ${p.von} bis ${p.bis}` : ""}{p.luecken ? `, ${p.luecken} unbekannte Tage` : ""}
-          {p.abweichungen ? ` — abweichend u. a. ${(p.abweichungstage || []).join(", ")}` : ""}</li>))}</ul>
+          {p.von ? `, ${datum(p.von)} bis ${datum(p.bis)}` : ""}{p.luecken ? `, ${p.luecken} unbekannte ${p.luecken === 1 ? "Tag" : "Tage"}` : ""}
+          {p.abweichungen ? ` — abweichend u. a. ${(p.abweichungstage || []).map(datum).join(", ")}` : ""}</li>))}</ul>
       {e.personenGesamt > ePersonen.length && <p>Angezeigt werden {ePersonen.length} von {e.personenGesamt} Personen.</p>}
     </Card>
   </>);
@@ -237,7 +247,7 @@ export function ImportPlanhistorieAnsicht({ z, a, personen, onModelle }) {
           <Field label="Von"><Inp type="date" value={z.von} disabled={z.laeuft} onChange={(e) => a.zeitraumSetzen(e.target.value, z.bis)} /></Field>
           <Field label="Bis"><Inp type="date" value={z.bis} disabled={z.laeuft} onChange={(e) => a.zeitraumSetzen(z.von, e.target.value)} /></Field>
           <p><Btn disabled={z.laeuft} onClick={() => a.zeitraumAuswerten()}>Zeitraum auswerten</Btn></p>
-          {z.zeitraum && <p role="status">Ausgewertet: {z.zeitraum.von} bis {z.zeitraum.bis}.</p>}
+          {z.zeitraum && <p role="status">Ausgewertet: {datum(z.zeitraum.von)} bis {datum(z.zeitraum.bis)}.</p>}
         </Card>
         <Muster e={z.ergebnis} personen={personen} />
         {tabelle && onModelle && <p><Btn kind="primary" disabled={z.laeuft}
@@ -249,7 +259,6 @@ export function ImportPlanhistorieAnsicht({ z, a, personen, onModelle }) {
 }
 
 /* ---------------- 1B: gespeicherte historische Dienstpläne, nur lesend (Speichern und Löschen über /api/planhistorie) ---------------- */
-const datum = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join(".");
 export const dienstText = (k) => (k === "-" ? "frei" : k === "?" ? "nicht übernommen" : k);
 
 /** Löschen erst nach der zweiten Bestätigung. */
@@ -274,7 +283,7 @@ export function PlanhistorieListe({ eintraege, personen, onLoeschen, laeuft }) {
       <ul>{(e.personen || []).map((p) => (
         <li key={p.personId}>
           <details>
-            <summary>{namen.get(p.personId) || "Person ohne Namen im Bestand"} ({(p.tage || []).length} Tage)</summary>
+            <summary>{namen.get(p.personId) || "Person ohne Namen im Bestand"} ({anzahl((p.tage || []).length, "Tag", "Tage")})</summary>
             <ul>{(p.tage || []).map(([d, k]) => <li key={d}>{datum(d)}: {dienstText(k)}</li>)}</ul>
             {onLoeschen && <Loeschen text="Tage dieser Person löschen" disabled={laeuft} onJa={() => onLoeschen({ id: e.id, personId: p.personId })} />}
           </details>
@@ -335,11 +344,11 @@ export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie })
       {eintraege === null && !meldung && <p role="status">Wird geladen …</p>}
       {auftrag && (auswertungAn("planmusterImport")
         ? <p><Btn disabled={laeuft} onClick={() => senden({ aktion: "speichern", ...auftrag },
-          (d) => `Gespeichert: ${d.zaehler.tage} Tage von ${d.zaehler.personen} Personen. Nicht gespeichert, weil nicht eindeutig zugeordnet: ${d.zaehler.ohneZuordnung}.`)}>
+          (d) => `Gespeichert: ${anzahl(d.zaehler.tage, "Tag", "Tage")} von ${anzahl(d.zaehler.personen, "Person", "Personen")}. Nicht gespeichert, weil nicht eindeutig zugeordnet: ${d.zaehler.ohneZuordnung}.`)}>
           {datum(auftrag.von)} bis {datum(auftrag.bis)} getrennt speichern</Btn></p>
         : <p role="status">Das Speichern historischer Pläne ist derzeit nicht freigeschaltet (Dateiimport und Musteranalyse erforderlich). Lesen und Löschen bleiben möglich.</p>)}
       {eintraege && <PlanhistorieListe eintraege={eintraege} personen={personen} laeuft={laeuft}
-        onLoeschen={(was) => senden({ aktion: "loeschen", ...was }, (d) => `Gelöscht: ${d.entfernt} Tage.`)} />}
+        onLoeschen={(was) => senden({ aktion: "loeschen", ...was }, (d) => `Gelöscht: ${anzahl(d.entfernt, "Tag", "Tage")}.`)} />}
     </Card>);
 }
 

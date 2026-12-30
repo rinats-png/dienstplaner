@@ -50,7 +50,11 @@ export function dublettenText(d) {
   const a = d && d.dublette && d.dublette.art;
   if (a === "personalnummer") return "Diese Personalnummer gibt es im Betrieb bereits. Die Nummer ist im Betrieb eindeutig.";
   if (a === "personalnummer-datei") return "Diese Personalnummer steht in der Datei mehrfach.";
+  if (a === "personalnummer-mehrdeutig") return "Diese Personalnummer ist im Betrieb mehrfach vergeben. Bitte zuerst im Personalbestand klären.";
+  if (a === "personalnummer-aehnlich") return "Diese Personalnummer ähnelt einer vorhandenen Nummer (z. B. führende Nullen oder Trennzeichen). Bitte prüfen.";
+  if (a === "personalnummer-ocr") return "Diese Personalnummer ähnelt einer anderen Nummer (mögliche Verwechslung O/0 oder I/1). Bitte prüfen.";
   if (a === "name") return "Vorschlag: Eine Person mit gleichem Vor- und Nachnamen gibt es schon. Ohne Personalnummer wird nichts zusammengeführt; bitte selbst prüfen.";
+  if (a === "name-mehrdeutig") return "Vorschlag: Mehrere Personen im Betrieb tragen denselben Vor- und Nachnamen. Ohne eindeutige Personalnummer wird nichts zusammengeführt; bitte selbst prüfen.";
   if (a === "name-datei") return "Vorschlag: Gleicher Vor- und Nachname steht in der Datei mehrfach. Bitte selbst prüfen.";
   return "";
 }

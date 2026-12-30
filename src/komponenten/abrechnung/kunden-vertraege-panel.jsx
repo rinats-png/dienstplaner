@@ -135,7 +135,7 @@ export function excelVorschauAusApiNormalisieren(payload) {
       for (const [blattName, blatt] of Object.entries(p.blaetter)) {
         if (istObjekt(blatt) && Number(blatt.zeilenAnzahl) > 0) {
           vorschau.push({
-            zeile: Number(blatt.zeilenAnzahl),
+            zeile: "—",
             kundeName: `${blattName} (${Number(blatt.zeilenAnzahl)} Zeilen)`,
             tarif: "Blatt erkannt",
             preisversion: "V4",
@@ -398,17 +398,26 @@ export function excelImportAntwortMeldung(payload) {
       ton: "warn",
     };
   }
+  const anzahlVon = (w) => (Array.isArray(w) ? w.length : (Number.isSafeInteger(w) && w > 0 ? w : 0));
   const kundenAnz = Number.isFinite(Number(p.kundenAnzahl)) ? Number(p.kundenAnzahl) : 0;
   const vertraegeAnz = Number.isFinite(Number(p.vertraegeAnzahl)) ? Number(p.vertraegeAnzahl) : 0;
+  const uebersprungeneKundenAnz = anzahlVon(p.uebersprungeneKunden);
+  const uebersprungeneVertraegeAnz = anzahlVon(p.uebersprungeneVertraege);
+  const duplikateAnz = anzahlVon(p.duplikate);
+  const hinweise = [];
+  if (uebersprungeneKundenAnz > 0) hinweise.push(`${uebersprungeneKundenAnz} Kunden übersprungen`);
+  if (uebersprungeneVertraegeAnz > 0) hinweise.push(`${uebersprungeneVertraegeAnz} Verträge übersprungen`);
+  if (duplikateAnz > 0) hinweise.push(`${duplikateAnz} Duplikat${duplikateAnz === 1 ? "" : "e"} erkannt`);
+  const hinweisZusatz = hinweise.length > 0 ? ` (${hinweise.join(", ")})` : "";
   if (p.persistiert === true) {
     return {
-      text: `Test-Import gespeichert: ${kundenAnz} Kunden, ${vertraegeAnz} Verträge.`,
+      text: `Test-Import gespeichert: ${kundenAnz} Kunden, ${vertraegeAnz} Verträge${hinweisZusatz}.`,
       persistiert: true,
-      ton: "ok",
+      ton: hinweise.length > 0 ? "warn" : "ok",
     };
   }
   return {
-    text: `Testlauf geprüft (nicht dauerhaft gespeichert): ${kundenAnz} Kunden, ${vertraegeAnz} Verträge.`,
+    text: `Testlauf geprüft (nicht dauerhaft gespeichert): ${kundenAnz} Kunden, ${vertraegeAnz} Verträge${hinweisZusatz}.`,
     persistiert: false,
     ton: "warn",
   };
@@ -591,7 +600,10 @@ export function KundenVertraegePanel({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || json.ok === false) {
-        if (res.status !== 401) dateiStatusLeeren();
+        const istFaktorOderRatenFehler = res.status === 401
+          || res.status === 429
+          || (res.status === 403 && Boolean(json && json.zweifaktor));
+        if (!istFaktorOderRatenFehler) dateiStatusLeeren();
         throw new Error((json && json.fehler) || "Trockenlauf-Vorschau fehlgeschlagen.");
       }
       const payload = istObjekt(json.daten) ? json.daten : json;
@@ -639,7 +651,14 @@ export function KundenVertraegePanel({
     }
   };
 
-  const testImportBestaetigen = async () => {
+  const importBestaetigen = async (ev) => {
+    ev.preventDefault();
+    if (istDemo || liveGesperrt) return;
+    await testImportBestaetigen();
+  };
+
+  const testImportBestaetigen = async (ev) => {
+    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
     if (istDemo) return;
     if (!uebernahmeEingabePruefen()) return;
     setLaeuft(true);
@@ -663,36 +682,6 @@ export function KundenVertraegePanel({
     } catch (e) {
       setZweifaktorCode("");
       setFehler((e && e.message) || "Test-Übernahme konnte nicht bestätigt werden.");
-    } finally {
-      setLaeuft(false);
-    }
-  };
-
-  const importBestaetigen = async (ev) => {
-    ev.preventDefault();
-    if (istDemo || liveGesperrt) return;
-    if (!uebernahmeEingabePruefen()) return;
-    setLaeuft(true);
-    setFehler(null);
-    setMeldung(null);
-    try {
-      const res = await fetch(`${effApiBase}/excel-import`, {
-        method: "POST",
-        headers: sitzungsKopf(headersRef.current),
-        credentials: "same-origin",
-        body: JSON.stringify({
-          aktion: "uebernehmen",
-          modus: "test",
-          ...(dateiName ? { dateiname: dateiName } : {}),
-          vorschauId,
-          vorschauBestaetigt: true,
-          zweifaktorCode: zweifaktorCode.trim(),
-        }),
-      });
-      await importAntwortVerarbeiten(res);
-    } catch (e) {
-      setZweifaktorCode("");
-      setFehler((e && e.message) || "Excel-V4-Import konnte nicht bestätigt werden.");
     } finally {
       setLaeuft(false);
     }
@@ -1076,6 +1065,16 @@ export function KundenVertraegePanel({
                     onChange={dateiAuswaehlen}
                   />
                 </Field>
+                <Field label="2FA-Bestätigungscode (Vorschau & Übernahme)">
+                  <Inp
+                    {...CODEFELD}
+                    value={zweifaktorCode}
+                    maxLength={16}
+                    placeholder="6-stelliger Code"
+                    disabled={istDemo || laeuft}
+                    onChange={(e) => setZweifaktorCode(e.target.value)}
+                  />
+                </Field>
                 <div className="c15-kv-aktionen">
                   <Btn type="submit" size="sm" disabled={istDemo || laeuft || !dateiObj}>
                     Trockenlauf-Vorschau laden
@@ -1137,36 +1136,31 @@ export function KundenVertraegePanel({
 
             <form className="c15-kv-form" onSubmit={importBestaetigen}>
               <div className="c15-kv-form-reihe">
-                <Field label="2FA-Bestätigungscode (Vorschau & Übernahme)">
-                  <Inp
-                    {...CODEFELD}
-                    value={zweifaktorCode}
-                    maxLength={16}
-                    placeholder="6-stelliger Code"
-                    disabled={istDemo || laeuft}
-                    onChange={(e) => setZweifaktorCode(e.target.value)}
-                  />
-                </Field>
                 <div className="c15-kv-aktionen">
                   <Btn
                     type="button"
                     size="sm"
+                    kind="primary"
                     disabled={istDemo || laeuft || vorschau.length === 0 || !vorschauId || !zweifaktorCode.trim()}
                     onClick={testImportBestaetigen}
                   >
                     Test-Import mit 2FA bestätigen
                   </Btn>
-                  <Btn
-                    type="submit"
-                    size="sm"
-                    kind="primary"
-                    disabled={istDemo || liveGesperrt || laeuft || vorschau.length === 0 || !vorschauId || !zweifaktorCode.trim()}
-                  >
-                    {liveGesperrt ? "Import gesperrt (LIVE_GESPERRT)" : "Import mit 2FA bestätigen"}
-                  </Btn>
-                  {liveGesperrt && <Pill size="sm" tone="warn">LIVE_GESPERRT</Pill>}
+                  {liveGesperrt && (
+                    <>
+                      <Btn type="button" size="sm" kind="quiet" disabled>
+                        Import gesperrt (LIVE_GESPERRT)
+                      </Btn>
+                      <Pill size="sm" tone="warn">LIVE_GESPERRT</Pill>
+                    </>
+                  )}
                 </div>
               </div>
+              {vorschau.length > 0 && !zweifaktorCode.trim() && (
+                <p className="c15-kv-hinweis">
+                  Hinweis: Für die Übernahme bitte oben einen frischen 2FA-Bestätigungscode eingeben.
+                </p>
+              )}
               {vorschau.length > 0 && !vorschauId && (
                 <p className="c15-kv-hinweis">
                   Hinweis: Eine Test-Übernahme setzt eine vom Server erzeugte Vorschau-ID voraus.

@@ -358,12 +358,12 @@ test.describe.serial("Nutzerabläufe 2: weitere produktive Funktionen je Rolle",
       const spalten = alt.getByRole("region", { name: "Spalten zuordnen" });
       await expect(spalten).toBeVisible({ timeout: 20000 });
       await spalten.getByLabel("Dienst").selectOption({ label: "Schicht" }).catch(() => {});
-      await expect(alt.getByRole("region", { name: "Erkannte Muster" })).toContainText("Muster 1 (7 Tage, 1 Personen)", { timeout: 20000 });
+      await expect(alt.getByRole("region", { name: "Erkannte Muster" })).toContainText("Muster 1 (7 Tage, 1 Person)", { timeout: 20000 });
       await expect(alt.getByRole("region", { name: "Ergebnis je Person" })).toContainText("Cem Voßkuhle");
       await ohneQuerscrollen(p.s, "Erkannte Muster");
       await alt.getByLabel("Bis").fill("2026-09-20");
       await alt.getByRole("button", { name: "Zeitraum auswerten" }).click();
-      await expect(alt.getByRole("status").filter({ hasText: "Ausgewertet" })).toContainText("2026-09-20");
+      await expect(alt.getByRole("status").filter({ hasText: "Ausgewertet" })).toContainText("20.09.2026");
       /* Zurück und Schließen übernehmen nichts. */
       await alt.getByRole("button", { name: "Zurück" }).click();
       await p.s.keyboard.press("Escape");

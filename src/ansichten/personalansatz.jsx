@@ -25,6 +25,7 @@ export const PERSONALANSATZ_SERVER_TEXTE = Object.freeze({
   aus: "Die Server-Auswertung ist derzeit nicht freigeschaltet.",
   verboten: "Diese Server-Auswertung ist im aktuellen Tarif oder für diese Rolle nicht freigeschaltet.",
   nichtBildbar: "Diese Variante ist mit dem aktuellen Betrieb nicht bildbar.",
+  voruebergehend: "Die Server-Auswertung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Server-Auswertung konnte nicht geladen werden. Bitte später noch einmal versuchen.",
   transparenz: "Entwurf · nicht veröffentlicht · keine Empfehlung zu Personalmaßnahmen.",
@@ -56,6 +57,7 @@ export async function personalansatzVomServer(anfrage, laden = personalansatzLad
     if (r && r.status === 403) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.verboten };
     if (r && r.status === 422) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.nichtBildbar };
     if (r && r.status === 429) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.zuViele };
+    if (r && r.status === 503) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.fehler };
   } catch {
     return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.fehler };
