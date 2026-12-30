@@ -138,6 +138,24 @@ describe("Meldungsarten: Wiederherstellungsprüfung", () => {
     }
   });
 
+  it("Widerrufbuch-Probe mit mehreren Snapshots: gültige Gegenprobe wird akzeptiert, widersprüchliche Kombinationen bleiben kritisch", () => {
+    for (const m of [
+      { vergleich: HEX("8"), gegenprobe: "erkannt", gegenprobe_fehlend: 20 },
+      { vergleich: HEX("8"), gegenprobe: "nicht-aussagekraeftig", gegenprobe_fehlend: 0 },
+    ]) {
+      expect(A.serverBefunde({ ...gesund(), widerrufbuchProbe: wbProbe(m) }, T), JSON.stringify(m)).toEqual([]);
+    }
+    for (const m of [
+      { vergleich: HEX("8"), gegenprobe: "erkannt", gegenprobe_fehlend: 0 },
+      { vergleich: HEX("8"), gegenprobe: "nicht-aussagekraeftig", gegenprobe_fehlend: 1 },
+      { vergleich: HEX("8"), gegenprobe: "unbekannt", gegenprobe_fehlend: 0 },
+      { vergleich: "" },
+      { gegenprobe: "erkannt", gegenprobe_fehlend: 1 },
+    ]) {
+      expect(ids(A.serverBefunde({ ...gesund(), widerrufbuchProbe: wbProbe(m) }, T)), JSON.stringify(m)).toEqual(["widerrufbuch-probe:integritaet"]);
+    }
+  });
+
   it("monatliche Proben: überfällig erst nach 35 Tagen (Warnung); fehlende Datei nur Warnung", () => {
     expect(A.serverBefunde({ ...gesund(), probe: probe({ zeit: vor(34 * TAG) }) }, T)).toEqual([]);
     const b = A.serverBefunde({ ...gesund(), probe: probe({ zeit: vor(36 * TAG) }), widerrufbuchProbe: wbProbe({ zeit: vor(36 * TAG) }) }, T);

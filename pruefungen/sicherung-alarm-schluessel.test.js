@@ -62,7 +62,7 @@ async function lauf(t, kanal, mehr = {}) {
   await writeFile(path.join(statusDir, "letzte-erfolgreiche.json"), JSON.stringify({ zeit: frisch(3 * 3600000) }));
   await writeFile(path.join(statusDir, "widerrufbuch-status.json"), JSON.stringify({ zeit: frisch(10 * MIN), ergebnis: "ok", schritt: "fertig", letzte_erfolgreiche: frisch(10 * MIN), snapshot_id: "7".repeat(64), buecher: 2, fehlend: 0, nachweis: "check+liste+rueckholung+siegel" }));
   await writeFile(path.join(statusDir, "probe-status.json"), JSON.stringify({ zeit: frisch(2 * TAG), ergebnis: "ok", schritt: "fertig", manifest: 5, gleich: 5, abweichend: 0, fehlend: 0, ueberzaehlig: 0, bestaende_erwartet: 6, bestaende_lesbar: 6, healthy: "ja" }));
-  await writeFile(path.join(statusDir, "widerrufbuch-probe-status.json"), JSON.stringify({ zeit: frisch(2 * TAG), ergebnis: "ok", schritt: "fertig", neuester: "9".repeat(64), vergleich: "9".repeat(64), live_fehlend: 0, gegenprobe_fehlend: 0 }));
+  await writeFile(path.join(statusDir, "widerrufbuch-probe-status.json"), JSON.stringify({ zeit: frisch(2 * TAG), ergebnis: "ok", schritt: "fertig", neuester: "9".repeat(64), vergleich: "9".repeat(64), live_fehlend: 0, gegenprobe: "nicht-moeglich", gegenprobe_fehlend: 0 }));
   return A.serverLauf({ statusVerz: statusDir, zustandVerz: path.join(statusDir, "z"), jetzt: t, kanaele: [kanal], senden: true, schluesselModul: MODUL,
     g: { ...A.GRENZEN, tagesberichtStundeUtc: 23 }, ...mehr });
 }
