@@ -489,8 +489,8 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     await uebernehmen(blatt).click();
     const status = blatt.getByRole("status").filter({ hasText: "Übernommen" });
     await expect(status).toBeVisible({ timeout: 30000 });
-    await expect(status).toContainText("1 Schichtmodelle neu, 0 Zuordnungen für 0 Personen");
-    await expect(status).toContainText("1 Zeilen noch zu klären");
+    await expect(status).toContainText("1 Schichtmodell neu, 0 Zuordnungen für 0 Personen");
+    await expect(status).toContainText("1 Zeile noch zu klären");
     expect((await mandant(C.lT)).schichtmodelle.some((m) => m.name === modell), "Modell übernommen").toBe(true);
     expect(await zuordnungen(C), "Zuordnung nicht übernommen").toBe(zuVorher);
     await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
@@ -810,7 +810,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     await uebernehmen(blatt).click();
     const status = blatt.getByRole("status").filter({ hasText: "Übernommen" });
     await expect(status).toBeVisible({ timeout: 30000 });
-    await expect(status).toContainText("1 Schichtmodelle neu, 1 Zuordnungen für 1 Personen");
+    await expect(status).toContainText("1 Schichtmodell neu, 1 Zuordnung für 1 Person");
     const m = await mandant(C.lT);
     expect(m.schichtmodelle.some((x) => x.name === modell), "Modell übernommen").toBe(true);
     expect(m.personen.find((p) => p.id === "sf2").schichtmodellZuordnungen.at(-1)).toMatchObject({ gueltigAb: VON });

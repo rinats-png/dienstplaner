@@ -65,7 +65,7 @@ export function Import({ sitz, akt, onClose }) {
   /* W5: Der Server hat übernommen; neu laden — und wieder bei „Personal“ landen, nicht auf „Start“ (Verknüpfung, src/verknuepfung.js). */
   const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));
   if (datei && schnittstelle && importErlaubt(sitz))
-    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;
+    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} darfAnlegen={darfAnlegen} />;
   if (schicht && schnittstelle && schichtImportErlaubt(sitz)) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;
 
   return (

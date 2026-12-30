@@ -90,7 +90,7 @@ const LANDEPUNKT_W5 = { datei: "src/ansichten/import.jsx", zeilen: [
   "  /* W5: Der Server hat übernommen; neu laden — und wieder bei „Personal“ landen, nicht auf „Start“ (Verknüpfung, src/verknuepfung.js). */",
   '  const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));'],
 ersetzt: [[
-  "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;",
+  "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} darfAnlegen={darfAnlegen} />;",
   "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;"]] };
 /** Dokumentierte Abweichung von der Basis (W188 X2, Opus-Prüfung 2026-12-05, Auftrag des Koordinators): das Ergebnis des
     Personenimports nennt, wie viele Einträge wegen der Plandatenfrist nicht übernommen wurden (Zähler planFristNichtUebernommen,
@@ -147,7 +147,37 @@ const W9_IMPORT_ERLAUBT = { datei: "src/ansichten/import.jsx", zeilen: [], erset
   ["  if (datei && schnittstelle && importErlaubt(sitz))", "  if (datei && schnittstelle)"],
   ['              {schnittstelle && importErlaubt(sitz) && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}',
     '              {schnittstelle && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}']] };
-const ABWEICHUNGEN = [EINHAENGUNG, W9_IMPORT_ERLAUBT, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212, W_INC_SCHALTER_IMPORT, W8_FB1_11_IMPORT_DATEI];
+/* W11-12 UX-Audit: Datei-Auswahl zurücksetzen (gleiche korrigierte Datei erneut wählbar), Ladehinweis und „Andere Datei wählen“
+   im Schritt „Prüfen“ sowie `darfAnlegen`-Abgleich mit dem Textimport (ohne neue Radius- oder Farbliterale). */
+const W11_12_IMPORT_DATEI_UX = { datei: "src/ansichten/import-datei.jsx", zeilen: [
+  '    {z.laeuft && <p role="status">Wird geprüft …</p>}',
+  '      <Btn kind="quiet" disabled={z.laeuft} onClick={() => a.verwerfen()}>Andere Datei wählen</Btn>'],
+ersetzt: [
+  ['onChange={(e) => { const d = e.target.files && e.target.files[0]; e.target.value = ""; if (d) a.hochladen(d); }}',
+    'onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }}'],
+  ["function Pruefen({ z, a, darfAnlegen = true }) {", "function Pruefen({ z, a }) {"],
+  [[
+    "        {darfAnlegen ? (",
+    '          <label style={{ display: "flex", alignItems: "center", gap: 11, cursor: "pointer" }}>',
+    '            <input type="checkbox" checked={z.einheitenAnlegen} disabled={z.laeuft} onChange={(e) => a.einheitenAnlegen(e.target.checked)} />',
+    '            <span style={{ fontSize: 13.5 }}>Fehlende Einheiten, Standorte und Qualifikationen mit anlegen (nur Leitung)</span>',
+    "          </label>) : (",
+    '          <div style={{ fontSize: 13.5 }}>',
+    "            Fehlende Einheiten, Standorte und Qualifikationen legt nur die Leitung an. Bitte vorher anlegen lassen oder die Zeile überspringen.</div>)}"].join("\n"),
+    [
+      '        <label style={{ display: "flex", alignItems: "center", gap: 11, cursor: "pointer" }}>',
+      '          <input type="checkbox" checked={z.einheitenAnlegen} disabled={z.laeuft} onChange={(e) => a.einheitenAnlegen(e.target.checked)} />',
+      '          <span style={{ fontSize: 13.5 }}>Fehlende Einheiten, Standorte und Qualifikationen mit anlegen (nur Leitung)</span>',
+      "        </label>"].join("\n")],
+  ["export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme, darfAnlegen = true }) {",
+    "export function ImportDateiAnsicht({ z, a, onClose, nachUebernahme }) {"],
+  ["    {z.schritt === \"pruefen\" && <Pruefen z={z} a={a} darfAnlegen={darfAnlegen} />}",
+    "    {z.schritt === \"pruefen\" && <Pruefen z={z} a={a} />}"],
+  ["export function ImportDatei({ schnittstelle, onClose, nachUebernahme, darfAnlegen = true }) {",
+    "export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {"],
+  ["      <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} darfAnlegen={darfAnlegen} />",
+    "      <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />"]] };
+const ABWEICHUNGEN = [EINHAENGUNG, W9_IMPORT_ERLAUBT, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212, W_INC_SCHALTER_IMPORT, W8_FB1_11_IMPORT_DATEI, W11_12_IMPORT_DATEI_UX];
 
 /** Begründete Ausnahmen (V4-3d): CR-12-APP-FIX hat beide roten rgba-Literale auf C.dangerLight umgestellt (0 Restliterale). */
 const AUSNAHMEN = [];

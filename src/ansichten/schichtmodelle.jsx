@@ -70,7 +70,7 @@ export function FassungenPflege({ m, modellId, heute, akt, onSchliessen }) {
   const [folge, setFolge] = useState(folgeText(tageAm(monate[0] || "")));
   const [fehler, setFehler] = useState(/** @type {{ titel: string, text: string } | null} */ (null));
   if (!modell) return null;
-  const tage = folgeLesen(folge);
+  const tage = folgeLesen(folge, m.dienstarten);
   const unbekannt = unbekannteKennungen(tage, m.dienstarten);
   const text = (t) => (Array.isArray(t) ? t.map((x) => (x === FREI ? "frei" : map[x] ? map[x].kurz : x)).join(" ") : "");
   const setAb = (d) => { setAbRoh(d); setFolge(folgeText(tageAm(d))); setFehler(null); };
@@ -133,7 +133,7 @@ function ModellEditor({ m, start, heute, onUebernehmen, onAbbrechen }) {
   const [name, setName] = useState(start.name || "");
   const [folge, setFolge] = useState(folgeText(start.tage));
   const [fehler, setFehler] = useState(null);
-  const tage = folgeLesen(folge);
+  const tage = folgeLesen(folge, m.dienstarten);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const unbekannt = unbekannteKennungen(tage, m.dienstarten);
   const zuLang = tage.length > SCHICHTMODELL_GRENZEN.tage;
@@ -189,7 +189,7 @@ function ModellListe({ m, heute, akt }) {
   const [fassungenFuer, setFassungenFuer] = useState(/** @type {string | null} */ (null));
   const modelle = modelleVon(m);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const neu = () => setBearbeitet({ id: neueKennung("sm", modelle.map((x) => x.id)), name: "", tage: [] });
+  const neu = () => { setFassungenFuer(null); setBearbeitet({ id: neueKennung("sm", modelle.map((x) => x.id)), name: "", tage: [] }); };
   const entfernen = (x) => {
     const liste = modelle.filter((y) => y.id !== x.id);
     const f = entwurfPruefen(m, mitModellen(m, liste), heute);
@@ -220,7 +220,7 @@ function ModellListe({ m, heute, akt }) {
                     {geplant > 0 && ` · ${geplant === 1 ? "1 Fassung geplant" : `${geplant} Fassungen geplant`}`}</div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Btn size="sm" disabled={!!bearbeitet} onClick={() => { setFehler(null); setBearbeitet(kopie(x)); }}
+                  <Btn size="sm" disabled={!!bearbeitet} onClick={() => { setFehler(null); setFassungenFuer(null); setBearbeitet(kopie(x)); }}
                     aria-label={`Schichtmodell ${x.name} bearbeiten`}>Bearbeiten</Btn>
                   <Btn size="sm" disabled={!!bearbeitet} aria-expanded={fassungenFuer === x.id}
                     onClick={() => setFassungenFuer(fassungenFuer === x.id ? null : x.id)}
@@ -361,7 +361,7 @@ function ZuordnungenJePerson({ m, heute, akt }) {
         </div>
         <p style={{ fontSize: 12.5, color: C.dim, margin: "14px 0 0", lineHeight: 1.5 }}>
           Für jeden Tag gilt höchstens ein Schichtmodell; Überschneidungen werden nicht still aufgelöst. Lücken sind
-          zulässig (an diesen Tagen gilt kein Schichtmodell). Änderungen gelten frühestens ab morgen ({morgen}).</p>
+          zulässig (an diesen Tagen gilt kein Schichtmodell). Änderungen gelten frühestens ab morgen ({fDatum(morgen)}).</p>
       </div>
     </Card>);
 }
