@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { pdfText, WINANSI } from "../angebot-pdf.mjs";
 import { htmlEscape, euroFormat } from "../testrechnung-html.mjs";
 import { ustg14PflichtfelderPruefen, USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
+import { ibanNormalisieren } from "../zahlungsadapter.mjs";
 
 export const KONFORMITAETS_HINWEIS = "Technisch vorbereitet — keine externe Zertifizierungs-/Validierungsbehauptung";
 
@@ -787,6 +788,25 @@ export function rechnungPdfErzeugen(rechnung, opt = {}) {
  * Erhebt ausdrücklich KEINE unbelegte Zertifizierungs-/Validierungsbehauptung.
  * @param {Record<string, any>} rechnung
  * @param {{ istTestrechnung?: boolean, modus?: string, leitwegId?: string, strict?: boolean, sellerEndpointId?: string, sellerEndpointScheme?: string, buyerEmail?: string, buyerEndpointId?: string, buyerEndpointScheme?: string }} [opt]
+ * @returns {{
+ *   xml: string,
+ *   bytes: number,
+ *   sha256: string,
+ *   ustg14: any,
+ *   en16931: { ok: boolean, fehlend: string[] },
+ *   summen: { zeilenSumme: string, rabatt: string, netto: string, steuer: string, brutto: string },
+ *   istTestrechnung: boolean,
+ *   profil: string,
+ *   aufbewahrungJahre: number,
+ *   konformitaetsHinweis: string,
+ * }}
+ * Hinweis zu `summen` vs. XML: `summen.zeilenSumme` ist die Roh-Positionssumme inkl. eventueller
+ * negativer Abzugszeilen, und `summen.rabatt` ist nur der auf die positive Positionsbasis gedeckelte
+ * Dokumentenrabatt (`rabattCent`). Im XML werden Zeilen mit `einzelCent < 0` nach BR-27 als
+ * `<cac:AllowanceCharge>` (BG-20) abgebildet, sodass `<cbc:LineExtensionAmount>` und
+ * `<cbc:AllowanceTotalAmount>` diese Umgliederung widerspiegeln; `summen.netto`, `summen.steuer`
+ * und `summen.brutto` entsprechen immer `<cbc:TaxExclusiveAmount>`, `<cbc:TaxAmount>` bzw.
+ * `<cbc:TaxInclusiveAmount>` / `<cbc:PayableAmount>`.
  */
 export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const r = istObj(rechnung) ? rechnung : {};
@@ -814,10 +834,14 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const sellerEmail = RE_EMAIL_EINFACH.test(sellerEmailRoh) ? sellerEmailRoh : "";
   const sellerTelefon = telefonBereinigen(bt.telefon ?? bt.phone ?? bt.tel);
   const sellerKontaktName = sauberText(bt.kontaktName ?? bt.ansprechpartner ?? bt.contactName, 120);
+  const sellerUstId = sauberText(bt.ustId, 60);
   const sellerSteuernummer = sauberText(bt.steuernummer, 60);
-  const sellerIban = sauberText(bt.iban, 60).replace(/\s+/g, "").toUpperCase();
+  const sellerIbanRoh = sauberText(bt.iban, 60);
+  const sellerIban = sellerIbanRoh ? (ibanNormalisieren(sellerIbanRoh) || "") : "";
+  const sellerIbanUngueltig = Boolean(sellerIbanRoh && !sellerIban);
   const sellerBic = sauberText(bt.bic, 30).replace(/\s+/g, "").toUpperCase();
   const mandatsRefXml = sauberText(r.mandatsRef, 35);
+  const brauchtSteuerId = summen.gruppen.some((g) => ["S", "Z", "E", "AE", "K", "G", "L", "M"].includes(g.kategorie));
   const sellerEndpoint = endpointAufloesen({
     endpointId: opt.sellerEndpointId ?? bt.endpointId,
     endpointScheme: opt.sellerEndpointScheme ?? bt.endpointScheme,
@@ -835,10 +859,12 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   if (sellerAdr.landUngueltig) en16931Fehlend.push("BT-40 (betreiber.land / CountryCode)");
   if (sellerEndpoint.fehler) en16931Fehlend.push("BT-34 (betreiber.endpointScheme / EndpointID)");
   else if (!sellerEndpoint.id) en16931Fehlend.push("BT-34 (betreiber.endpointId|email / EndpointID)");
+  if (brauchtSteuerId && !sellerUstId && !sellerSteuernummer) en16931Fehlend.push("BT-31 / BT-32 / BR-DE-16 (betreiber.ustId|steuernummer)");
   if (!sellerKontaktName) en16931Fehlend.push("BT-41 / BR-DE-5 (betreiber.kontaktName / Contact/Name)");
   if (!sellerTelefon) en16931Fehlend.push("BT-42 / BR-DE-6 (betreiber.telefon / Contact/Telephone)");
   if (!sellerEmail) en16931Fehlend.push("BT-43 / BR-DE-7 (betreiber.email / Contact/ElectronicMail)");
-  if (!mandatsRefXml && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
+  if (sellerIbanUngueltig) en16931Fehlend.push("BT-84 / IBAN-Syntax (betreiber.iban / PayeeFinancialAccount/ID)");
+  else if (!mandatsRefXml && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
   if (!buyerAdr.ort) en16931Fehlend.push("BT-52 (ort / CityName)");
   if (!buyerAdr.plz) en16931Fehlend.push("BT-53 (plz / PostalZone)");
   if (buyerAdr.landUngueltig) en16931Fehlend.push("BT-55 (land / CountryCode)");
@@ -997,9 +1023,9 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(sellerAdr.plz ? [`        <cbc:PostalZone>${xmlEscape(sellerAdr.plz)}</cbc:PostalZone>`] : []),
     ...(sellerAdr.land ? [`        <cac:Country><cbc:IdentificationCode>${xmlEscape(sellerAdr.land)}</cbc:IdentificationCode></cac:Country>`] : []),
     "      </cac:PostalAddress>",
-    ...(bt.ustId ? [
+    ...(sellerUstId ? [
       "      <cac:PartyTaxScheme>",
-      `        <cbc:CompanyID>${xmlEscape(bt.ustId)}</cbc:CompanyID>`,
+      `        <cbc:CompanyID>${xmlEscape(sellerUstId)}</cbc:CompanyID>`,
       "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
       "      </cac:PartyTaxScheme>",
     ] : []),

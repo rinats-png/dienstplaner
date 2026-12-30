@@ -858,6 +858,7 @@ export async function einzelKundeWiederholen(store, optionen) {
 
   let ergebnis;
   let leaseVerloren = false;
+  let kundeFehlt = false;
   let bereitsAbgeschlossen = false;
   let vorhandenStatus = null;
   let vorhandenNr = null;
@@ -909,12 +910,15 @@ export async function einzelKundeWiederholen(store, optionen) {
       lauf.lease = null;
       if (ergebnis) {
         const stand = lauf.kunden?.[key];
-        if (!stand || ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
+        if (!stand) {
+          kundeFehlt = true;
+          await store.setJSON(stateKey, doc);
+          return;
+        }
+        if (ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
           bereitsAbgeschlossen = true;
-          if (stand) {
-            vorhandenStatus = stand.status;
-            vorhandenNr = stand.rechnungsNr || null;
-          }
+          vorhandenStatus = stand.status;
+          vorhandenNr = stand.rechnungsNr || null;
           await store.setJSON(stateKey, doc);
           return;
         }
@@ -948,6 +952,17 @@ export async function einzelKundeWiederholen(store, optionen) {
       status: 409,
       code: "LEASE_VERLOREN",
       fehler: "Wiederholung wurde durch einen neueren Lauf abgelöst.",
+      monat,
+      raum: kunde.raum,
+      mandantId: kunde.mandantId,
+    };
+  }
+  if (kundeFehlt) {
+    return {
+      ok: false,
+      status: 409,
+      code: "KUNDE_FEHLT",
+      fehler: "Kundeneintrag wurde während der Wiederholung entfernt.",
       monat,
       raum: kunde.raum,
       mandantId: kunde.mandantId,
