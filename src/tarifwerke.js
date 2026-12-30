@@ -235,10 +235,15 @@ export const TARIFWERKE = [
 /** Eine Vorlage anhand ihrer Kennung. */
 export const tarifwerk = (id) => TARIFWERKE.find((t) => t.id === id) || null;
 
-/** Welche Vorlagen passen zu einer Branche? Der Rest folgt darunter. */
+/** Welche Vorlagen passen zu einer Branche? Ohne Treffer steht „gesetzlich“ vorn, der Rest folgt darunter. */
 export function vorlagenFuer(branche) {
   const passend = TARIFWERKE.filter((t) => t.branchen.includes(branche));
   const rest = TARIFWERKE.filter((t) => !t.branchen.includes(branche));
+  if (passend.length === 0) {
+    const gesetzlich = rest.filter((t) => t.id === "gesetzlich");
+    const andere = rest.filter((t) => t.id !== "gesetzlich");
+    return [...gesetzlich, ...andere];
+  }
   return [...passend, ...rest];
 }
 

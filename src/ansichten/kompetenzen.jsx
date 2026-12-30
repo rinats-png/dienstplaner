@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
+import { brancheVon } from "../../server/lib/branchen.mjs";
 import { kompetenzStand, kompetenzGilt, kompetenzMaengel, KOMPETENZ_VORLAUF } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
@@ -29,9 +30,21 @@ export const KOMPETENZ_ARTEN = [
   ["taetigkeit", "Tätigkeit", "Freigabe für eine Verrichtung ohne festes Gerät, etwa Behandlungspflege"],
 ];
 
+const KOMPETENZ_ARTEN_NEUTRAL = [
+  ["geraet", "Gerät", "Einweisung auf ein bestimmtes Arbeits- oder Betriebsmittel — § 12 BetrSichV"],
+  ["anlage", "Anlage", "Freigabe für eine Anlage oder einen Bereich, etwa Schaltberechtigung oder Leitstellenplatz"],
+  ["taetigkeit", "Tätigkeit", "Freigabe für eine bestimmte Tätigkeit, etwa Objekteinweisung, Unterweisung oder Hygieneablauf"],
+];
+
+/** Branchenpassende Beschreibungen für Kompetenzarten (Pflege vs. übrige Branchen). */
+export const kompetenzArtenFuer = (branche) =>
+  (brancheVon(branche).gruppe === "pflege" ? KOMPETENZ_ARTEN : KOMPETENZ_ARTEN_NEUTRAL);
+
 /** @param {{ sitz: any, akt: any, liste?: readonly any[], startOffen?: string | null }} props  liste, startOffen: nur für Prüfungen (Registry-Kopie, aufgeklappte Karte) */
 export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, startOffen = null }) {
   const m = sitz.mandant;
+  const istPflege = brancheVon(m.branche).gruppe === "pflege";
+  const arten = kompetenzArtenFuer(m.branche);
   const darfPflegen = darf(sitz, "staff.edit");
   const [neu, setNeu] = useState(null);
   const [offen, setOffen] = useState(startOffen);
@@ -69,9 +82,11 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
               <span className="symbolfeld a1" aria-hidden="true"><Icon n="stern" size={20} /></span>
               <h2 style={{ fontSize: 17, fontWeight: 660, margin: 0 }}>Noch keine Kompetenz angelegt</h2>
               <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
-                Typische Fälle: die Einweisung auf ein Beatmungsgerät, die Schaltberechtigung für eine Anlage, die Freigabe für eine Tour. Wer eine Kompetenz an eine Dienstart hängt, verhindert die Einteilung ohne sie.</div>
+                {istPflege
+                  ? "Typische Fälle: die Einweisung auf ein Beatmungsgerät, die Schaltberechtigung für eine Anlage, die Freigabe für eine Tour. Wer eine Kompetenz an eine Dienstart hängt, verhindert die Einteilung ohne sie."
+                  : "Typische Fälle: die Einweisung auf eine Maschine oder ein Fahrzeug, die Schaltberechtigung für eine Anlage, die Freigabe für einen Einsatzbereich. Wer eine Kompetenz an eine Dienstart hängt, verhindert die Einteilung ohne sie."}</div>
             </div>)}
-          {darfPflegen && KOMPETENZ_ARTEN.map(([art, name, text], i) => (
+          {darfPflegen && arten.map(([art, name, text], i) => (
             <div key={art} className="karte kachel-karte">
               <span className={`symbolfeld a${[2, 4, 3][i] || 1}`} aria-hidden="true"><Icon n={["zahnrad", "schluessel", "pruefliste"][i] || "stern"} size={18} /></span>
               <h2 style={{ fontSize: 16, fontWeight: 660, margin: 0 }}>{name}</h2>
@@ -170,7 +185,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
           Kompetenz — wer darf was —, nur eine Ebene höher: nicht an einem
           Gerät, sondern kraft Berufserlaubnis. */}
       <Card style={{ marginTop: 16 }}>
-        <CardHead right={darfPflegen && !(m.aufgaben || []).length
+        <CardHead right={istPflege && darfPflegen && !(m.aufgaben || []).length
           ? <Btn size="sm" onClick={akt.legeAufgabenVor}>Die drei aus § 4 PflBG anlegen</Btn>
           : <Lab>{zahl((m.aufgaben || []).length)} angelegt</Lab>}>
           Vorbehaltene Aufgaben</CardHead>
@@ -179,7 +194,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
           Anders als die Fachkraftquote — ein Anteil — ist das eine Anwesenheit:
           mindestens eine Person im Dienst, die es darf. Eine Schicht kann jede Quote
           erfüllen und trotzdem rechtswidrig sein, weil niemand da ist, der die
-          Pflegeplanung verantworten darf.
+          {" "}{istPflege ? "Pflegeplanung" : "vorgeschriebene Aufgabe"} verantworten darf.
         </div>
         {!(m.aufgaben || []).length ? (
           <div style={{ padding: "14px 22px 22px", fontSize: 13, color: C.dimmer }}>

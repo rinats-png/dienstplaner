@@ -359,7 +359,11 @@ describe("Betrieb (Referenz 37) und Planstand-Monatsknopf (Referenz 34)", () => 
     expect(t).toMatch(new RegExp(`Personen ${k.personen}\\b`));
     if (k.woche !== null) expect(t).toContain(`Wochenarbeitszeit ${n1(k.woche)} h`);
     for (const e of m.einheiten) expect(t).toContain(e.name);
-    expect(html).toContain('<div class="bt-rechts"><div id="tw">Tarifwerk</div></div>');
+    expect(html).toContain('class="st-k bt-tarif-kurz"');
+    expect(html).toContain('href="#betrieb-tarifwerk"');
+    expect(html).toContain('<div id="betrieb-tarifwerk" class="bt-tarifwerk"><div id="tw">Tarifwerk</div></div>');
+    expect(html).toBeTruthy();
+    expect(html.indexOf('class="bt-rechts"')).toBeLessThan(html.indexOf('id="betrieb-tarifwerk"'));
     expect(html).not.toMatch(/<(input|select|textarea)\b/);
   });
   it("Monatsknopf: Monat zurück, laufender Monat, Monat vor; Jahreswechsel", async () => {
