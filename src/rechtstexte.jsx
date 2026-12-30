@@ -97,6 +97,10 @@ export function oeffentlicherRechtstext(quelle, id) {
   /* Idempotente Angleichung überholter KI-Entwurfssätze (7 Tage / ZDR / Anthropic-Laufzeit) an den verifizierten Gemini-Stand. */
   if (!id || id === "datenschutz") {
     text = text.replace(
+      /;\s*interne Kalkulation BE-02 `2026-12-24`: `apiBudget: 8 \/ 20 \/ 35 €` sowie `\+4 €` Zusatzpaket, historische Altversion `2026-12-21`: `apiBudget: null`/g,
+      "",
+    );
+    text = text.replace(
       /Für eine künftige Produktivschaltung sind eine anbieterseitige Höchstspeicherfrist von 7 Tagen \(bevorzugt Zero Data Retention mit 0 Tagen\), eine Tag-6-Erinnerung und Tag-7-Auto-Pause sowie eine Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten vorgesehen; Anbieter, Region, Vertrag \(AVV\/ZDR\), Drittlandgrundlage und Rechtsfreigabe sind vorher abzuschließen und diese Erklärung wird entsprechend aktualisiert\./g,
       KI_DATENSCHUTZ_ABSATZ,
     );
