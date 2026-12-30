@@ -349,6 +349,67 @@ describe("Wave 13B #5–#6: Rechnungslauf-Planer (Stale Worker & Empty Month)", 
     expect(nachLease.laeufe["2027-08"].status).toBe(RECHNUNGSLAUF_STATUS.IN_ARBEIT);
     expect(nachLease.laeufe["2027-08"].kunden["raum-a::m1"].rechnungsNr).toBe("RE-NEW-1");
   });
+
+  it("Wave 14 Follow-up P3: einzelKundeWiederholen liefert 409 KUNDE_FEHLT bei fehlendem Kundenstand trotz aktiver Lease", async () => {
+    const store = memoryStore({
+      [RECHNUNGSLAUF_TEST_KEY]: {
+        version: 1,
+        letzterAbgeschlossenerMonat: null,
+        laeufe: {
+          "2027-09": {
+            monat: "2027-09",
+            modus: "test",
+            ausfuehrungsId: "rl_init",
+            status: "teilweise_fehlerhaft",
+            gestartetAm: "2027-09-01T08:00:00.000Z",
+            abgeschlossenAm: null,
+            lease: null,
+            kunden: {
+              "raum-a::m1": {
+                raum: "raum-a",
+                mandantId: "m1",
+                status: RECHNUNGSLAUF_STATUS.FEHLER,
+                ausfuehrungsId: "rl_init",
+                rechnungsNr: null,
+                fehlerCode: "NETZ",
+                fehler: "Temp",
+                wiederholbar: true,
+                versuche: 1,
+                aktualisiertAm: "2027-09-01T08:00:00.000Z",
+              },
+            },
+          },
+        },
+      },
+    });
+    let ausnahmen = 0;
+    const erg = await einzelKundeWiederholen(store, {
+      modus: "test",
+      monat: "2027-09",
+      jetzt: "2027-09-01T08:05:00.000Z",
+      kunde: { raum: "raum-a", mandantId: "m1" },
+      ausfuehrungsId: "rl_missing_stand",
+      ausnahmeFn: async () => { ausnahmen += 1; },
+      rechnungErstellenFn: async () => {
+        const doc = await store.get(RECHNUNGSLAUF_TEST_KEY);
+        delete doc.laeufe["2027-09"].kunden["raum-a::m1"];
+        await store.setJSON(RECHNUNGSLAUF_TEST_KEY, doc);
+        return { ok: true, rechnungsNr: "RE-GHOST-1" };
+      },
+    });
+    expect(erg).toMatchObject({
+      ok: false,
+      status: 409,
+      code: "KUNDE_FEHLT",
+      monat: "2027-09",
+      raum: "raum-a",
+      mandantId: "m1",
+    });
+    expect(ausnahmen).toBe(0);
+    const nach = await store.get(RECHNUNGSLAUF_TEST_KEY);
+    expect(nach.laeufe["2027-09"].lease).toBeNull();
+    expect(nach.laeufe["2027-09"].kunden["raum-a::m1"]).toBeUndefined();
+  });
 });
 
 describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
@@ -475,6 +536,59 @@ describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
     });
     expect(leerPos.xml).not.toContain("<cac:AllowanceCharge>");
     expect(leerPos.xml).not.toContain("<cbc:AllowanceTotalAmount");
+  });
+
+  it("Wave 14 Follow-up P3: dokumentiertes summen-vs-XML-Verhalten, BR-DE-16 und IBAN-Syntax (ohne neue Pflichtfelder für gültige Altdaten)", () => {
+    // summen.zeilenSumme/rabatt bleiben Rohwerte; XML gliedert negative Zeilen nach BR-27 in AllowanceCharge um
+    const erg = xrechnungXmlErzeugen(vollRechnung({
+      rabattCent: 500,
+      positionen: [
+        { text: "Hauptpaket", menge: "1", einzelCent: 10000, steuersatz: 19 },
+        { text: "Aktionsabzug", menge: "1", einzelCent: -2000, steuersatz: 19 },
+      ],
+    }), { modus: "produktiv" });
+    expect(erg.summen).toEqual({
+      zeilenSumme: "80.00",
+      rabatt: "5.00",
+      netto: "75.00",
+      steuer: "14.25",
+      brutto: "89.25",
+    });
+    expect(erg.xml).toContain("<cbc:LineExtensionAmount currencyID=\"EUR\">100.00</cbc:LineExtensionAmount>");
+    expect(erg.xml).toContain("<cbc:AllowanceTotalAmount currencyID=\"EUR\">25.00</cbc:AllowanceTotalAmount>");
+
+    // BR-DE-16: weder ustId noch steuernummer -> fail-closed im strikten Modus (auch bei Whitespace-ustId)
+    let errSteuer = null;
+    try {
+      xrechnungXmlErzeugen(vollRechnung({ betreiber: { ustId: "   ", steuernummer: "" } }), { strict: true });
+    } catch (e) {
+      errSteuer = e;
+    }
+    expect(errSteuer).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(errSteuer.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("BR-DE-16")]));
+
+    // Nur Steuernummer (ohne USt-IdNr.) bleibt für gültige Altdaten/Kleinunternehmer zulässig
+    const nurSteuernr = xrechnungXmlErzeugen(vollRechnung({ betreiber: { ustId: "", steuernummer: "30/123/45678" } }), { strict: true });
+    expect(nurSteuernr.en16931).toEqual({ ok: true, fehlend: [] });
+
+    // IBAN-Syntax (MOD-97): ungültige IBAN wird im strikten Modus abgewiesen (auch mit Mandat) und im Entwurf nicht emittiert
+    let errIban = null;
+    try {
+      xrechnungXmlErzeugen(vollRechnung({ mandatsRef: "MANDAT-2026-01", betreiber: { iban: "DE00370400440532013000" } }), { strict: true });
+    } catch (e) {
+      errIban = e;
+    }
+    expect(errIban).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(errIban.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("IBAN-Syntax")]));
+
+    const entwurfBadIban = xrechnungXmlErzeugen(vollRechnung({ betreiber: { iban: "DE00370400440532013000" } }));
+    expect(entwurfBadIban.en16931.ok).toBe(false);
+    expect(entwurfBadIban.en16931.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("IBAN-Syntax")]));
+    expect(entwurfBadIban.xml).not.toContain("<cac:PayeeFinancialAccount>");
+
+    // Gültige IBAN mit Leerzeichen/Kleinbuchstaben wird normalisiert übernommen
+    const normIban = xrechnungXmlErzeugen(vollRechnung({ betreiber: { iban: "de89 3704 0044 0532 0130 00" } }), { strict: true });
+    expect(normIban.xml).toContain("<cbc:ID>DE89370400440532013000</cbc:ID>");
   });
 });
 
@@ -689,5 +803,82 @@ describe("Wave 13B #11: Excel-Seriendatum (1900-Epoche inkl. Schaltjahr-Bug)", (
       vorschauBestaetigt: true,
     }));
     expect(rBadYear.status).toBe(422);
+  });
+
+  it("Wave 14 Follow-up P3: persistiert date1904 in Excel-Vorschau/Übernahme und erkennt Umlaut-Datumsspalten", async () => {
+    const buf1904 = baueXlsx({
+      Kunden: {
+        kopf: ["Kunden-ID", "Firma", "PLZ", "CENTRIC Betriebs-ID", "Raum"],
+        zeilen: [["K-1404", "Mac Excel GmbH", "10115", "m-1404", "r-1404"]],
+      },
+      Vertraege: {
+        kopf: ["Vertrags-ID", "Kunden-ID", "CENTRIC Betriebs-ID", "Tarif", "Status", "Beginn", "Gültig ab", "Gültig bis", "Fällig am", "Kündigungsdatum", "Gu\u0308ltig ab", "Raum"],
+        zeilen: [["V-1404", "K-1404", "m-1404", "basis", "aktiv", "44561", 44561, 44562, 44563, 44564, 44565, "r-1404"]],
+      },
+    }, { date1904: true });
+
+    const v1904 = excelV4ImportVorschau(buf1904);
+    expect(v1904.ok).toBe(true);
+    expect(v1904.date1904).toBe(true);
+    const z1904 = v1904.blaetter.Vertraege.eintraege[0];
+    expect(z1904["Gültig ab"]).toBe("2026-01-01");
+    expect(z1904["Gültig bis"]).toBe("2026-01-02");
+    expect(z1904["Fällig am"]).toBe("2026-01-03");
+    expect(z1904["Kündigungsdatum"]).toBe("2026-01-04");
+    expect(z1904["Gu\u0308ltig ab"]).toBe("2026-01-05");
+
+    const buf1900 = baueXlsx({
+      Vertraege: {
+        kopf: ["Vertrags-ID", "Kunden-ID", "CENTRIC Betriebs-ID", "Tarif", "Status", "Gültig ab", "Fällig am", "Kündigungsdatum", "Raum"],
+        zeilen: [["V-1400", "K-1400", "m-1400", "basis", "aktiv", 46023, 46024, 46025, "r-1400"]],
+      },
+    });
+    const v1900 = excelV4ImportVorschau(buf1900);
+    expect(v1900.date1904).toBe(false);
+    expect(v1900.blaetter.Vertraege.eintraege[0]["Gültig ab"]).toBe("2026-01-01");
+    expect(v1900.blaetter.Vertraege.eintraege[0]["Fällig am"]).toBe("2026-01-02");
+    expect(v1900.blaetter.Vertraege.eintraege[0]["Kündigungsdatum"]).toBe("2026-01-03");
+
+    // End-to-End: gespeicherte date1904-Vorschau mit Text-Seriennummer "44561" -> "2026-01-01" (nicht 1900-Epoche "2021-12-31")
+    vi.resetModules();
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = SYNTH_SECRET;
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const { erzeugeAbrechnungHandler } = await import("../server/funktionen/abrechnung.mjs");
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const handler = erzeugeAbrechnungHandler({
+      store,
+      jetztIso: FEST_ISO,
+      sitzungLesenFn: async () => ({ sitzung: { rolle: "betreiber", konto: "k-betr", zweifaktor: true } }),
+      sitzungBeendenFn: async () => {},
+      merkmalAusFn: () => "merkmal-w14-1095",
+      betreiberPflichtFn: () => true,
+      faktorPruefFn: async () => ({ aktiv: true }),
+      bremseFn: async () => ({ frei: true, wartet: 0 }),
+      herkunftFn: (req) => req.headers.get("origin") === `http://${WIRT}`,
+      protokollFn: async () => {},
+    });
+    const req = (body) => new Request(`http://${WIRT}/api/abrechnung/excel-import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: `http://${WIRT}`, host: WIRT },
+      body: JSON.stringify(body),
+    });
+
+    const rVor = await handler(req({ aktion: "vorschau", modus: "vorschau", xlsxBase64: buf1904.toString("base64") }));
+    const jVor = await rVor.json();
+    expect(rVor.status).toBe(200);
+    const gespeichert = await store.get(`abr:vorschau:${jVor.daten.vorschauId}`, { type: "json" });
+    expect(gespeichert.vorschau.date1904).toBe(true);
+
+    const rImp = await handler(req({
+      aktion: "uebernehmen",
+      modus: "test",
+      vorschauId: jVor.daten.vorschauId,
+      vorschauBestaetigt: true,
+    }));
+    expect(rImp.status).toBe(200);
+    const vertraegeDoc = await store.get("abrechnung:vertraege:zustand", { type: "json" });
+    expect(vertraegeDoc.find((v) => v.vertragId === "V-1404").beginnAm).toBe("2026-01-01");
   });
 });

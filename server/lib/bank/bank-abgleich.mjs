@@ -178,6 +178,7 @@ function rechnungNormieren(r) {
     ablehnungen: Array.isArray(r.ablehnungen) ? r.ablehnungen.map((x) => ({ ...x })) : [],
     ruecklastschriften: Array.isArray(r.ruecklastschriften) ? r.ruecklastschriften.map((x) => ({ ...x })) : [],
     zahlungen: Array.isArray(r.zahlungen) ? r.zahlungen.map((x) => ({ ...x })) : [],
+    ...(Array.isArray(r.bankGebuehren) ? { bankGebuehren: r.bankGebuehren.map((x) => ({ ...x })) } : {}),
   };
 }
 
@@ -392,6 +393,7 @@ function ruecklastAnwenden(zustand, r, {
   gebuehrenCent = 0,
   gebuehrenWaehrung = null,
   gebuehrenDetails = [],
+  klaerungId = null,
   weg,
   zeit,
 }) {
@@ -429,6 +431,7 @@ function ruecklastAnwenden(zustand, r, {
     msgId,
     abgleichWeg: weg,
     erfasstAm: zeit,
+    ...(klaerungId ? { klaerungId } : {}),
   });
   auditAnhaengen(zustand, {
     zeit,
@@ -1285,7 +1288,89 @@ export async function manuellZuordnen(o) {
     return { ok: false, fehler: "SUMMEN_ABWEICHUNG" };
   }
 
+  const istGebuehrenKlaerung = kl.grund === "gebuehren_zuordnung_unklar";
+  const klGebInfoAll = istGebuehrenKlaerung ? gebuehrenNormalisieren(kl, klWaehrung) : null;
+  const gebWaehrung = istGebuehrenKlaerung
+    ? (waehrungNorm(klGebInfoAll.gebuehrenWaehrung) || klWaehrung)
+    : null;
+  if (istGebuehrenKlaerung && (!gebWaehrung || gebWaehrung !== klWaehrung)) {
+    return { ok: false, fehler: "WAEHRUNG_KONFLIKT" };
+  }
+
+  const findeZielRuecklast = (rechnung) => {
+    const liste = Array.isArray(rechnung.ruecklastschriften) ? rechnung.ruecklastschriften : [];
+    for (let i = liste.length - 1; i >= 0; i -= 1) {
+      if (kl.ursprungsKlaerungId && liste[i].klaerungId === kl.ursprungsKlaerungId) return liste[i];
+    }
+    if (kl.referenz) {
+      for (let i = liste.length - 1; i >= 0; i -= 1) {
+        if (liste[i].referenz === kl.referenz && (!kl.msgId || liste[i].msgId === kl.msgId)) return liste[i];
+      }
+    }
+    if (kl.msgId) {
+      for (let i = liste.length - 1; i >= 0; i -= 1) {
+        if (liste[i].msgId === kl.msgId) return liste[i];
+      }
+    }
+    return null;
+  };
+
   for (const item of aufgeloest) {
+    if (istGebuehrenKlaerung) {
+      const istEinzelZuordnung = aufgeloest.length === 1;
+      const zielRl = findeZielRuecklast(item.rechnung);
+      if (zielRl) {
+        const altGeb = Number.isSafeInteger(zielRl.gebuehrenCent) ? zielRl.gebuehrenCent : 0;
+        const altWaehrung = waehrungNorm(zielRl.gebuehrenWaehrung);
+        if (altGeb !== 0 && altWaehrung && altWaehrung !== gebWaehrung) {
+          return { ok: false, fehler: "WAEHRUNG_KONFLIKT" };
+        }
+        const neuGeb = altGeb + item.betragCent;
+        if (!Number.isSafeInteger(neuGeb)) {
+          return { ok: false, fehler: "BETRAG_UNGUELTIG" };
+        }
+        zielRl.gebuehrenCent = neuGeb;
+        zielRl.gebuehrCent = neuGeb;
+        zielRl.gebuehrenWaehrung = gebWaehrung;
+        if (istEinzelZuordnung && klGebInfoAll.gebuehrenDetails.length > 0
+          && (!Array.isArray(zielRl.gebuehrenDetails) || zielRl.gebuehrenDetails.length === 0)) {
+          zielRl.gebuehrenDetails = klGebInfoAll.gebuehrenDetails;
+        }
+      } else {
+        if (!Array.isArray(item.rechnung.bankGebuehren)) item.rechnung.bankGebuehren = [];
+        item.rechnung.bankGebuehren.push({
+          referenz: kl.referenz || kl.id,
+          klaerungId: kl.id,
+          ursprungsKlaerungId: kl.ursprungsKlaerungId || null,
+          betragCent: item.betragCent,
+          gebuehrCent: item.betragCent,
+          gebuehrenCent: item.betragCent,
+          waehrung: gebWaehrung,
+          gebuehrenWaehrung: gebWaehrung,
+          gebuehrenDetails: istEinzelZuordnung ? klGebInfoAll.gebuehrenDetails : [],
+          buchungsDatum: kl.buchungsDatum || null,
+          quelleTyp: kl.quelleTyp || null,
+          msgId: kl.msgId || null,
+          abgleichWeg: "manuell",
+          erfasstAm: zeit,
+        });
+      }
+      auditAnhaengen(zustand, {
+        zeit,
+        aktion: "gebuehr_manuell_zugeordnet",
+        urheber,
+        grund,
+        klaerungId: kl.id,
+        ...(kl.ursprungsKlaerungId ? { ursprungsKlaerungId: kl.ursprungsKlaerungId } : {}),
+        mandantId: item.rechnung.mandantId,
+        rechnungId: item.rechnung.id,
+        betragCent: item.betragCent,
+        gebuehrenCent: item.betragCent,
+        waehrung: gebWaehrung,
+      });
+      continue;
+    }
+
     if (kl.cdtDbtInd === "DBIT") {
       const istEinzelZuordnung = aufgeloest.length === 1;
       const gebInfo = istEinzelZuordnung
@@ -1304,6 +1389,7 @@ export async function manuellZuordnen(o) {
         gebuehrenCent: gebInfo.gebuehrenCent,
         gebuehrenWaehrung: gebInfo.gebuehrenWaehrung,
         gebuehrenDetails: gebInfo.gebuehrenDetails,
+        klaerungId: kl.id,
         weg: "manuell",
         zeit,
       });
@@ -1334,6 +1420,43 @@ export async function manuellZuordnen(o) {
     });
   }
 
+  let gebuehrenKlaerungId = null;
+  if (kl.cdtDbtInd === "DBIT" && aufgeloest.length > 1 && !istGebuehrenKlaerung) {
+    const klGebInfo = gebuehrenNormalisieren(kl, klWaehrung);
+    if (klGebInfo.gebuehrenCent > 0) {
+      const gebKl = klaerungAnlegen(zustand, {
+        grund: "gebuehren_zuordnung_unklar",
+        mandantId: kl.mandantId || null,
+        quelleTyp: kl.quelleTyp || null,
+        msgId: kl.msgId || null,
+        referenz: kl.referenz || kl.id,
+        ursprungsKlaerungId: kl.id,
+        betragCent: klGebInfo.gebuehrenCent,
+        gesamtBuchungBetragCent: kl.betragCent,
+        waehrung: klGebInfo.gebuehrenWaehrung || klWaehrung,
+        cdtDbtInd: kl.cdtDbtInd,
+        gebuehrCent: klGebInfo.gebuehrCent,
+        gebuehrenCent: klGebInfo.gebuehrenCent,
+        gebuehrenWaehrung: klGebInfo.gebuehrenWaehrung,
+        gebuehrenDetails: klGebInfo.gebuehrenDetails,
+        buchungsDatum: kl.buchungsDatum || null,
+        ustrd: kl.ustrd || null,
+        hinweis: "Gebühr aus aufgeteilter Rücklastschrift konnte nicht eindeutig auf mehrere Rechnungen verteilt werden.",
+      }, zeit);
+      gebuehrenKlaerungId = gebKl.id;
+      auditAnhaengen(zustand, {
+        zeit,
+        aktion: "gebuehren_zur_klaerung",
+        urheber,
+        grund,
+        klaerungId: gebKl.id,
+        ursprungsKlaerungId: kl.id,
+        mandantId: kl.mandantId || null,
+        betragCent: klGebInfo.gebuehrenCent,
+      });
+    }
+  }
+
   kl.status = "geloest";
   kl.geloestAm = zeit;
   kl.geloestVon = urheber;
@@ -1355,6 +1478,7 @@ export async function manuellZuordnen(o) {
   return {
     ok: true,
     klaerungId: kl.id,
+    ...(gebuehrenKlaerungId ? { gebuehrenKlaerungId } : {}),
     zuordnungen: aufgeloest.map((a) => ({
       rechnungId: a.rechnung.id,
       betragCent: a.betragCent,

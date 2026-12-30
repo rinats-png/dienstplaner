@@ -626,4 +626,320 @@ describe("W13 Track B Bank P0/P1 Fixes (#1-#4)", () => {
     const capBody = await capRes.json();
     expect(capBody.code).toBe("KAPAZITAETSGRENZE_ERREICHT");
   });
+
+  it("P3 Follow-ups (#1093): mehrere Steuerzeichen vor IBAN, letzterIbanRest vs RE2026-000001, '12/2026' in uebersicht & Split-gebuehren_zuordnung_unklar", async () => {
+    // 1. Multiple control chars in Ustrd must ALL be replaced before IBAN masking (no cleartext IBAN leak, including consecutive control chars / non-mod97 IBAN)
+    const ctrlStore = speicherMock({
+      [ABRECHNUNG_ZUSTAND_KEY]: seedAbrechnung(),
+      "zahlung:zustand": { version: 1, rechnungen: [] },
+    });
+    const ctrlUstrd = "RE-1\u0007DE89\u00003704\u00000044\u00000532\u00000130\u000000";
+    // Use injected csvParser because XML 1.0 forbids \u0000/\u0007
+    const ctrlCsvHandler = erzeugeBankAbgleichHandler(basisDeps(ctrlStore, {
+      csvParser: () => ({
+        ok: true,
+        sha256: "ctrl-sha-0001",
+        eintraege: [
+          {
+            id: "csv-ctrl-1",
+            rohZeileNr: 2,
+            buchungstag: T_TAG,
+            betragCent: -11900,
+            sollHaben: "DBIT",
+            waehrung: "EUR",
+            verwendungszweck: ctrlUstrd,
+            endToEndId: "",
+            istRuecklastschrift: true,
+            rsnCd: "MD01",
+          },
+          {
+            id: "csv-ctrl-2",
+            rohZeileNr: 3,
+            buchungstag: T_TAG,
+            betragCent: -11900,
+            sollHaben: "DBIT",
+            waehrung: "EUR",
+            verwendungszweck: "RE-2 DE89\u0000\u00003704 0044 0532 0130 00",
+            endToEndId: "",
+            istRuecklastschrift: true,
+            rsnCd: "MD01",
+          },
+          {
+            id: "csv-ctrl-3",
+            rohZeileNr: 4,
+            buchungstag: T_TAG,
+            betragCent: -11900,
+            sollHaben: "DBIT",
+            waehrung: "EUR",
+            verwendungszweck: "RE-3 DE11\u0000\u00003704 0044 0532 0130 00",
+            endToEndId: "",
+            istRuecklastschrift: true,
+            rsnCd: "MD01",
+          },
+        ],
+      }),
+    }));
+    expect((await ctrlCsvHandler(httpReq("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "csv", mandantId: "m-100", csv: "dummy", synchronisieren: false, zweifaktorCode: "123456" },
+    }))).status).toBe(200);
+    const ctrlRls = ctrlStore.daten()[BANK_ABGLEICH_SCHLUESSEL].ruecklastschriften;
+    expect(ctrlRls[0].referenz).toBe("RE-1 [IBAN]");
+    expect(ctrlRls[1].referenz).toBe("RE-2 [IBAN]");
+    expect(ctrlRls[2].referenz).toBe("RE-3 [IBAN]");
+
+    // 2. letzterIbanRest must preserve RE2026-000001 at the 140-char truncation boundary, while still stripping partial IBAN fragments
+    let zRe = zustandErstellen({
+      rechnungen: [
+        {
+          id: "re-2026",
+          mandantId: "m-100",
+          rechnungsNummer: "RE2026-000001",
+          ausgestelltAm: "2026-12-01",
+          faelligAm: "2026-12-15",
+          nettoCent: 10000,
+          bruttoCent: 11900,
+          waehrung: "EUR",
+        },
+      ],
+    });
+    zRe = zahlungVerbuchen(zRe, {
+      ereignisId: "seed-pay-re2026",
+      rechnungId: "re-2026",
+      mandantId: "m-100",
+      art: "zahlung",
+      quelle: "auto",
+      betragCent: 11900,
+      waehrung: "EUR",
+      datum: "2026-12-20",
+      referenz: "RE2026-000001",
+      urheber: "seed",
+    }).zustand;
+    const truncStore = speicherMock({
+      [ABRECHNUNG_ZUSTAND_KEY]: zRe,
+      "zahlung:zustand": { version: 1, rechnungen: [] },
+    });
+    const truncHandler = erzeugeBankAbgleichHandler(basisDeps(truncStore));
+    const ustrdReAt140 = `${"A".repeat(126)} RE2026-000001 weiter`;
+    const ustrdPartialIban = `${"B".repeat(122)} DE89 3704 0044 05 extra`;
+    const truncCsv = [
+      "Buchungstag;Betrag;Soll/Haben;Waehrung;Verwendungszweck;EndToEndId;Ruecklastschriftcode;Gebuehren",
+      `2026-12-29;-119,00;S;EUR;${ustrdReAt140};E2E-RE-TRUNC;MD01;4,00`,
+      `2026-12-29;-10,00;S;EUR;${ustrdPartialIban};E2E-IBAN-TRUNC;AC04;0,00`,
+    ].join("\n");
+    const truncRes = await truncHandler(httpReq("/api/bank-abgleich/import", {
+      method: "POST",
+      body: { format: "csv", mandantId: "m-100", csv: truncCsv, synchronisieren: true, zweifaktorCode: "123456" },
+    }));
+    expect(truncRes.status).toBe(200);
+    const truncRls = truncStore.daten()[BANK_ABGLEICH_SCHLUESSEL].ruecklastschriften;
+    expect(truncRls[0].referenz).toContain("RE2026-000001");
+    expect(truncRls[0].referenz.length).toBeLessThanOrEqual(140);
+    expect(rechnungSaldoBerechnen(truncStore.daten()[ABRECHNUNG_ZUSTAND_KEY], "re-2026", { stichtag: T_TAG }).status).toBe("ruecklastschrift");
+    expect(truncRls[1].referenz).not.toContain("DE89");
+    expect(truncRls[1].referenz).not.toContain("3704");
+
+    // 3. uebersicht dedup must NOT match short invoice number "12" inside "12/2026", "2026/12", or "01.12.2026"
+    const zDateEdge = zustandErstellen({
+      rechnungen: [
+        { id: "re-12", mandantId: "m-100", rechnungsNummer: "12", ausgestelltAm: "2026-12-01", faelligAm: "2026-12-15", nettoCent: 1000, bruttoCent: 1000, waehrung: "EUR", ruecklastschriftOffen: true },
+      ],
+      historie: [
+        { datum: T_TAG, ereignisId: "bank-rl:rl-12-echt", aktion: "ruecklastschrift", rechnungId: "re-12", rCode: "MD01", rCodeKategorie: "MD01", rohCode: "MD01", gebuehrenCent: 200 },
+      ],
+    });
+    const dateEdgeStore = speicherMock({
+      [ABRECHNUNG_ZUSTAND_KEY]: zDateEdge,
+      "zahlung:zustand": { version: 1, rechnungen: [] },
+      [BANK_ABGLEICH_SCHLUESSEL]: {
+        version: 1,
+        zahlungslaeufe: [],
+        einzuege: [],
+        zahlungseingaenge: [],
+        ruecklastschriften: [
+          { id: "rl-12-echt", datum: T_TAG, betragEuro: 10, grundcode: "MD01", rCode: "MD01", referenz: "Rechnung 12.", hinweis: "", gebuehrenCent: 200, gebuehrenWaehrung: "EUR" },
+          { id: "rl-12-slash-a", datum: T_TAG, betragEuro: 10, grundcode: "MD01", rCode: "MD01", referenz: "Bezug 12/2026", hinweis: "", gebuehrenCent: 300, gebuehrenWaehrung: "EUR" },
+          { id: "rl-12-slash-b", datum: T_TAG, betragEuro: 10, grundcode: "MD01", rCode: "MD01", referenz: "Bezug 2026/12", hinweis: "", gebuehrenCent: 150, gebuehrenWaehrung: "EUR" },
+          { id: "rl-12-dot", datum: T_TAG, betragEuro: 10, grundcode: "MD01", rCode: "MD01", referenz: "Datum 01.12.2026", hinweis: "", gebuehrenCent: 250, gebuehrenWaehrung: "EUR" },
+        ],
+        ungeklaerte: [],
+        importHistorie: [],
+        importHashes: [],
+        letzterBankabruf: null,
+        audit: [],
+      },
+    });
+    const dateEdgeHandler = erzeugeBankAbgleichHandler(basisDeps(dateEdgeStore));
+    const uebDateEdge = await (await dateEdgeHandler(httpReq("/api/bank-abgleich/uebersicht"))).json();
+    // 200 (deduped) + 300 + 150 + 250 = 900 Cent = 9.00 €
+    expect(uebDateEdge.rechnungen.zusammenfassung.gebuehrenEuro).toBe(9);
+
+    // 4. Split manuellZuordnen on DBIT with fee must emit one open gebuehren_zuordnung_unklar follow-up (no silent fee loss, no batchKey copy, no loop)
+    const splitFeeStore = speicherMock();
+    const rlFeeXml = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt><GrpHdr><MsgId>MSG-RL-SPLIT-FEE</MsgId><CreDtTm>2026-12-29T10:00:00Z</CreDtTm></GrpHdr>
+    <Stmt><Id>S1</Id><Acct><Id><IBAN>${SYNTH_IBAN}</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Ntry><AcctSvcrRef>REF-RL-SPLIT-FEE</AcctSvcrRef><Amt Ccy="EUR">119.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RvslInd>true</RvslInd>
+        <Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>2026-12-29</Dt></BookgDt>
+        <Chrgs><TtlChrgsAndTaxAmt Ccy="EUR">5.00</TtlChrgsAndTaxAmt><Rcrd><Amt Ccy="EUR">5.00</Amt><CdtDbtInd>DBIT</CdtDbtInd></Rcrd></Chrgs>
+        <NtryDtls><TxDtls><RtrInf><Rsn><Cd>MD01</Cd></Rsn></RtrInf><RmtInf><Ustrd>Unbekannte Split-RL</Ustrd></RmtInf></TxDtls></NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>`;
+    const impSplitFee = await bankImportVerarbeiten({
+      store: splitFeeStore,
+      xml: rlFeeXml,
+      mandantId: "m-100",
+      jetzt: "2026-12-29T10:00:00Z",
+      rechnungen: [
+        { id: "r-sf-a", mandantId: "m-100", rechnungsNummer: "RE-SF-A", betragCent: 8000, bezahltCent: 8000, status: "bezahlt", waehrung: "EUR" },
+        { id: "r-sf-b", mandantId: "m-100", rechnungsNummer: "RE-SF-B", betragCent: 9000, bezahltCent: 9000, status: "bezahlt", waehrung: "EUR" },
+      ],
+    });
+    const origKlId = impSplitFee.neueKlaerungen[0];
+    const manSplitFee = await manuellZuordnen({
+      store: splitFeeStore,
+      klaerungId: origKlId,
+      zuordnungen: [
+        { rechnungId: "r-sf-a", betragCent: 5000 },
+        { rechnungId: "r-sf-b", betragCent: 6900 },
+      ],
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Aufgeteilte Ruecklast mit Folge-Klaerung",
+      jetzt: "2026-12-29T11:00:00Z",
+    });
+    expect(manSplitFee.ok).toBe(true);
+    expect(manSplitFee.gebuehrenKlaerungId).toBeTruthy();
+    const sfStand = await abgleichStatusLesen({ store: splitFeeStore, mandantId: "m-100" });
+    expect(sfStand.rechnungen.flatMap((r) => r.ruecklastschriften.map((x) => x.gebuehrenCent))).toEqual([0, 0]);
+    const gebFolge = sfStand.klaerungsfaelle.filter((k) => k.grund === "gebuehren_zuordnung_unklar");
+    expect(gebFolge).toHaveLength(1);
+    expect(gebFolge[0]).toMatchObject({
+      id: manSplitFee.gebuehrenKlaerungId,
+      status: "offen",
+      ursprungsKlaerungId: origKlId,
+      betragCent: 500,
+      gebuehrenCent: 500,
+      gebuehrenWaehrung: "EUR",
+      cdtDbtInd: "DBIT",
+    });
+    expect(Object.hasOwn(gebFolge[0], "batchKey")).toBe(false);
+    expect(gebFolge[0].gebuehrenDetails).toHaveLength(1);
+
+    // Splitting gebuehren_zuordnung_unklar must book PURE fees (bezahltCent unchanged, no 2nd chargeback, no loop)
+    const resolveGebSplit = await manuellZuordnen({
+      store: splitFeeStore,
+      klaerungId: manSplitFee.gebuehrenKlaerungId,
+      zuordnungen: [
+        { rechnungId: "r-sf-a", betragCent: 200 },
+        { rechnungId: "r-sf-b", betragCent: 300 },
+      ],
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Gebuehren manuell aufgeteilt",
+      jetzt: "2026-12-29T12:00:00Z",
+    });
+    expect(resolveGebSplit.ok).toBe(true);
+    expect(resolveGebSplit.gebuehrenKlaerungId).toBeUndefined();
+    const sfStandAfter = await abgleichStatusLesen({ store: splitFeeStore, mandantId: "m-100" });
+    const rSfA = sfStandAfter.rechnungen.find((r) => r.id === "r-sf-a");
+    const rSfB = sfStandAfter.rechnungen.find((r) => r.id === "r-sf-b");
+    expect(rSfA.bezahltCent).toBe(3000);
+    expect(rSfB.bezahltCent).toBe(2100);
+    expect(rSfA.ruecklastschriften).toHaveLength(1);
+    expect(rSfB.ruecklastschriften).toHaveLength(1);
+    expect(rSfA.ruecklastschriften[0]).toMatchObject({ betragCent: 5000, gebuehrenCent: 200, gebuehrCent: 200, gebuehrenWaehrung: "EUR" });
+    expect(rSfB.ruecklastschriften[0]).toMatchObject({ betragCent: 6900, gebuehrenCent: 300, gebuehrCent: 300, gebuehrenWaehrung: "EUR" });
+    expect(rSfA.ruecklastschriften[0].gebuehrenCent + rSfB.ruecklastschriften[0].gebuehrenCent).toBe(500);
+    expect(sfStandAfter.audit.filter((a) => a.aktion === "gebuehr_manuell_zugeordnet")).toHaveLength(2);
+    expect(sfStandAfter.klaerungsfaelle.filter((k) => k.grund === "gebuehren_zuordnung_unklar")).toHaveLength(1);
+    expect(sfStandAfter.klaerungsfaelle.find((k) => k.id === manSplitFee.gebuehrenKlaerungId).status).toBe("geloest");
+
+    // 1:1 resolution of gebuehren_zuordnung_unklar must NOT double-deduct principal or add a 2nd chargeback
+    const singleFeeStore = speicherMock();
+    const impSingleFee = await bankImportVerarbeiten({
+      store: singleFeeStore,
+      xml: rlFeeXml,
+      mandantId: "m-100",
+      jetzt: "2026-12-29T10:00:00Z",
+      rechnungen: [
+        { id: "r-1f-a", mandantId: "m-100", rechnungsNummer: "RE-1F-A", betragCent: 8000, bezahltCent: 8000, status: "bezahlt", waehrung: "EUR" },
+        { id: "r-1f-b", mandantId: "m-100", rechnungsNummer: "RE-1F-B", betragCent: 9000, bezahltCent: 9000, status: "bezahlt", waehrung: "EUR" },
+      ],
+    });
+    const manSingleSplit = await manuellZuordnen({
+      store: singleFeeStore,
+      klaerungId: impSingleFee.neueKlaerungen[0],
+      zuordnungen: [
+        { rechnungId: "r-1f-a", betragCent: 5000 },
+        { rechnungId: "r-1f-b", betragCent: 6900 },
+      ],
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Split RL vor 1:1 Gebuehrenzuordnung",
+      jetzt: "2026-12-29T11:00:00Z",
+    });
+    const resolveGebSingle = await manuellZuordnen({
+      store: singleFeeStore,
+      klaerungId: manSingleSplit.gebuehrenKlaerungId,
+      rechnungId: "r-1f-a",
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Gesamte Gebuehr auf r-1f-a",
+      jetzt: "2026-12-29T12:00:00Z",
+    });
+    expect(resolveGebSingle.ok).toBe(true);
+    const singleStand = await abgleichStatusLesen({ store: singleFeeStore, mandantId: "m-100" });
+    const r1fA = singleStand.rechnungen.find((r) => r.id === "r-1f-a");
+    const r1fB = singleStand.rechnungen.find((r) => r.id === "r-1f-b");
+    expect(r1fA.bezahltCent).toBe(3000);
+    expect(r1fB.bezahltCent).toBe(2100);
+    expect(r1fA.ruecklastschriften).toHaveLength(1);
+    expect(r1fB.ruecklastschriften).toHaveLength(1);
+    expect(r1fA.ruecklastschriften[0]).toMatchObject({ betragCent: 5000, gebuehrenCent: 500, gebuehrCent: 500, gebuehrenWaehrung: "EUR" });
+    expect(r1fA.ruecklastschriften[0].gebuehrenDetails).toHaveLength(1);
+    expect(r1fB.ruecklastschriften[0].gebuehrenCent).toBe(0);
+    expect(singleStand.audit.filter((a) => a.aktion === "gebuehr_manuell_zugeordnet")).toHaveLength(1);
+
+    // P2: split DBIT with gebuehrenCent === 0 and non-empty gebuehrenDetails must NOT create an unresolvable 0-cent follow-up
+    const zeroFeeStore = speicherMock({
+      "bank:abgleich:konto": {
+        version: 1,
+        rechnungen: [
+          { id: "r-z1", mandantId: "m-100", rechnungsNummer: "RE-Z1", betragCent: 5000, bezahltCent: 5000, restbetragCent: 0, ueberzahlungCent: 0, status: "bezahlt", waehrung: "EUR", bankRueckmeldungen: [], ablehnungen: [], ruecklastschriften: [], zahlungen: [] },
+          { id: "r-z2", mandantId: "m-100", rechnungsNummer: "RE-Z2", betragCent: 5000, bezahltCent: 5000, restbetragCent: 0, ueberzahlungCent: 0, status: "bezahlt", waehrung: "EUR", bankRueckmeldungen: [], ablehnungen: [], ruecklastschriften: [], zahlungen: [] },
+        ],
+        importierteDateien: {},
+        importierteMsgIds: {},
+        gebuchteReferenzen: {},
+        offeneSammler: {},
+        aufgeloesteSammler: {},
+        klaerungsfaelle: [
+          { id: "kl-zero-fee", status: "offen", mandantId: "m-100", betragCent: 10000, waehrung: "EUR", cdtDbtInd: "DBIT", rsnCd: "MD01", referenz: "REF-ZF", batchKey: "m-100|ref:ZF", gebuehrenCent: 0, gebuehrenDetails: [{ hinweis: "0-EUR" }] },
+        ],
+        offeneLaeufe: {},
+        audit: [],
+        zaehler: { klaerung: 1, audit: 0, lauf: 0 },
+      },
+    });
+    const zeroFeeRes = await manuellZuordnen({
+      store: zeroFeeStore,
+      klaerungId: "kl-zero-fee",
+      zuordnungen: [
+        { rechnungId: "r-z1", betragCent: 5000 },
+        { rechnungId: "r-z2", betragCent: 5000 },
+      ],
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Split ohne Gebuehrenbetrag",
+      jetzt: "2026-12-29T12:00:00Z",
+    });
+    expect(zeroFeeRes.ok).toBe(true);
+    expect(zeroFeeRes.gebuehrenKlaerungId).toBeUndefined();
+    const zeroStand = await abgleichStatusLesen({ store: zeroFeeStore, mandantId: "m-100" });
+    expect(zeroStand.klaerungsfaelle.filter((k) => k.grund === "gebuehren_zuordnung_unklar")).toHaveLength(0);
+  });
 });

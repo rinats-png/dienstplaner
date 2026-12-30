@@ -86,6 +86,7 @@ import {
 import {
   archivAblegen,
   empfaengerAdressePruefen,
+  mahnungVersenden,
   rechnungVersenden,
   versandStatusLesen,
   versandKonfigVoraussetzungen,
@@ -103,6 +104,7 @@ import {
 } from "../lib/abrechnung/rechnung-pdf-erechnung.mjs";
 import { pdfText } from "../lib/angebot-pdf.mjs";
 import {
+  STANDARD_MAHNSTUFEN,
   zustandErstellen,
   stornoErstellen,
   teilkorrekturErstellen,
@@ -572,10 +574,10 @@ function livePruefungFuerEingabe(daten, route, opt = {}) {
     if (!AKTION_RE.test(aktionNorm)) {
       return { fehlerAntwort: fehler(400, "AKTION_UNGUELTIG", "Ungültige Aktion.") };
     }
-    const dokumentTestVersand = route.bereich === "dokumente"
+    const testVersandErlaubt = (route.bereich === "dokumente" || route.bereich === "mahnwesen")
       && aktionNorm === "versenden"
       && opt.versandTestTransportAktiv === true;
-    if (route.liveAktionen.includes(aktionNorm) && !dokumentTestVersand) {
+    if (route.liveAktionen.includes(aktionNorm) && !testVersandErlaubt) {
       const sperreName = route.liveSperre;
       const offen = sperreName ? sperrenStand()[sperreName] === true : false;
       if (!offen) {
@@ -780,6 +782,7 @@ export function fehlerStatusFuerCode(code, standard = 422) {
     code === "SPEICHER_UNGUELTIG"
     || code === "ABLAGE_LESEFEHLER"
     || code === "MAILWEG_NICHT_KONFIGURIERT"
+    || code === "TRANSPORT_FEHLT"
     || code === "VERSAND_FEHLGESCHLAGEN"
   ) return 503;
   return standard;
@@ -799,6 +802,26 @@ export function versandFehlerDetails(versandErg) {
     ...(e.inhaltsKonflikt === true ? { inhaltsKonflikt: true } : {}),
     ...(e.empfaengerHash ? { empfaengerHash: e.empfaengerHash } : {}),
   };
+}
+
+async function kundenEmpfaengerAusStore(store, mandantId, kundeIdRoh) {
+  const kundenErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+  if (!kundenErg.ok) return kundenErg;
+  const kundeId = typeof kundeIdRoh === "string" && kundeIdRoh.trim() ? kundeIdRoh.trim() : "";
+  const kandidaten = kundenErg.eintraege.filter((e) => (
+    istObjekt(e)
+    && e.mandantId === mandantId
+    && (!kundeId || e.kundeId === kundeId)
+  ));
+  if (!kandidaten.length) {
+    return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein passender Kundenstammsatz für diesen Mandanten gefunden." };
+  }
+  const kunde = kandidaten.find((e) => typeof e.rechnungsempfaenger === "string" && e.rechnungsempfaenger.trim()) || kandidaten[0];
+  const empfaenger = typeof kunde.rechnungsempfaenger === "string" ? kunde.rechnungsempfaenger : "";
+  if (!empfaenger.trim()) {
+    return { ok: false, status: 422, code: "EMPFAENGER_FEHLT", fehler: "Im Kundenstamm ist kein Rechnungsempfänger hinterlegt." };
+  }
+  return { ok: true, empfaenger };
 }
 
 function antwortBereinigenOhneBinaer(wert) {
@@ -1933,20 +1956,40 @@ async function rechnungAusZustandZuruecknehmen(store, nummer) {
   }
 }
 
-function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivierte = new Map(), jetztIso, betreiberStd: betreiberStdVorab = null }) {
+function rechnungFuerLaufErstellenUndArchivieren(store, {
+  vorlage = {},
+  archivierte = new Map(),
+  jetztIso,
+  betreiberStd: betreiberStdVorab = null,
+  erlaubterModus = "test",
+}) {
   const { modus: _ignoriertModus, vertragId: _ignoriertVertragId, ...vorlageSauber } = istObjekt(vorlage) ? vorlage : {};
+  const zielModusMax = erlaubterModus === "produktiv" ? "produktiv" : "test";
   let projektionKette = Promise.resolve();
   let betreiberStdVersprechen = betreiberStdVorab ? Promise.resolve(betreiberStdVorab) : null;
   const hatExplizitePreisQuelle = vorlageSauber.preisBerechnung !== undefined
     || vorlageSauber.preisEingabe !== undefined
     || vorlageSauber.positionen !== undefined;
 
-  return async (kunde, ctx) => {
+  return async (kunde, ctx = {}) => {
+    if (ctx.modus === "produktiv" && (zielModusMax !== "produktiv" || AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true)) {
+      return {
+        ok: false,
+        status: 403,
+        code: "LIVE_GESPERRT",
+        fehler: "Produktiver Rechnungslauf (RE-...) ist gesperrt.",
+        wiederholbar: false,
+      };
+    }
+    const laufJetztIso = typeof ctx.jetztIso === "string" && ctx.jetztIso
+      ? ctx.jetztIso
+      : (jetztIso || jetztIsoStandard());
     if (!betreiberStdVersprechen) {
       betreiberStdVersprechen = betreiberStandardAusStoreLaden(store);
     }
     const betreiberStd = await betreiberStdVersprechen;
     if (!betreiberStd.ok) {
+      betreiberStdVersprechen = null;
       return {
         ok: false,
         status: betreiberStd.status,
@@ -1973,9 +2016,22 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
       }
     }
 
+    if (ctx.vorschau === true) {
+      return {
+        ok: true,
+        vorschau: true,
+        art: (abgeleitet && abgeleitet.art) || "monatlich",
+        ...(abgeleitet && abgeleitet.leistungszeitraumVon ? { leistungszeitraumVon: abgeleitet.leistungszeitraumVon } : {}),
+        ...(abgeleitet && abgeleitet.leistungszeitraumBis ? { leistungszeitraumBis: abgeleitet.leistungszeitraumBis } : {}),
+      };
+    }
+
+    const zielModus = zielModusMax === "produktiv" && ctx.modus === "produktiv"
+      ? "produktiv"
+      : "test";
     const ausstellungsDatumAbgeleitet = typeof ctx.stichtag === "string" && istIsoDatum(ctx.stichtag)
       ? ctx.stichtag
-      : heuteAusIso(jetztIso);
+      : heuteAusIso(laufJetztIso);
     const artAbgeleitet = (abgeleitet && abgeleitet.art) || "monatlich";
     const ustSatzAbgeleitet = kleinunternehmerEff ? 0 : betreiberStd.steuersatz;
     const zahlungszielAbgeleitet = Number.isSafeInteger(kunde.zahlungszielTage)
@@ -2005,10 +2061,10 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
       ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
       ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),
       ...(typeof kunde.mandantAnschrift === "string" && kunde.mandantAnschrift ? { mandantAnschrift: kunde.mandantAnschrift } : {}),
-      modus: "test",
+      modus: zielModus,
       mandantId: kunde.mandantId,
       abrechnungsMonat: ctx.monat,
-      jetztIso,
+      jetztIso: laufJetztIso,
     });
     if (!rErg.ok || !rErg.rechnung) {
       return {
@@ -2022,8 +2078,8 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
     let dokMeta = rErg.idempotent === true ? await bestehendesArchivKurzMeta(store, r) : null;
     if (!dokMeta) {
       const dokErg = await rechnungDokumenteErzeugenUndArchivieren(store, r, {
-        zeit: jetztIso,
-        istTestrechnung: true,
+        zeit: laufJetztIso,
+        istTestrechnung: zielModus !== "produktiv",
       });
       if (!dokErg.ok) {
         return { ok: false, code: dokErg.code, fehler: dokErg.fehler };
@@ -2032,17 +2088,60 @@ function rechnungFuerLaufErstellenUndArchivieren(store, { vorlage = {}, archivie
     }
     let projErg = { ok: true };
     const aufgabe = projektionKette.then(async () => {
-      projErg = await rechnungInZustandProjizieren(store, r, "test");
+      projErg = await rechnungInZustandProjizieren(store, r, zielModus);
     });
     projektionKette = aufgabe.catch(() => {});
     await aufgabe;
     if (!projErg.ok) {
       return { ok: false, code: projErg.code, fehler: projErg.fehler };
     }
-    archivierte.set(r.nummer, dokMeta);
-    archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
+    if (archivierte instanceof Map) {
+      archivierte.set(r.nummer, dokMeta);
+      archivierte.set(`${ctx.monat}::${kunde.raum}::${kunde.mandantId}`, dokMeta);
+    }
     return { ...rErg, rechnungsNr: r.nummer, dokumente: dokMeta };
   };
+}
+
+/**
+ * Erzeugt den produktionsgleichen Kunden-/Rechnungs-Adapter für den
+ * Hintergrund-Scheduler (`W-R09`). Öffnet keine Compile-Time-Sperren:
+ * `rechnungErstellen` weist `modus: "produktiv"` weiterhin fail-closed mit
+ * `LIVE_GESPERRT` ab, solange `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN` `false` ist.
+ * @param {any} store
+ * @param {{ vorlage?: Record<string, any>, erlaubterModus?: "test"|"produktiv" }} [opt]
+ */
+export function rechnungslaufAdapterErzeugen(store, { vorlage = {}, erlaubterModus = "test" } = {}) {
+  const zielModusMax = erlaubterModus === "produktiv" ? "produktiv" : "test";
+  let letzterCacheKey = null;
+  let cachedFn = null;
+  const kundenLadenFn = (monat, ctx = {}) => laufKundenAusStoreLaden(store, monat, {
+    stichtag: ctx && typeof ctx.stichtag === "string" ? ctx.stichtag : "",
+  });
+  const rechnungErstellenFn = (kunde, ctx = {}) => {
+    const cacheKey = typeof ctx.ausfuehrungsId === "string" && ctx.ausfuehrungsId
+      ? ctx.ausfuehrungsId
+      : null;
+    if (!cacheKey || cacheKey !== letzterCacheKey || !cachedFn) {
+      letzterCacheKey = cacheKey;
+      cachedFn = rechnungFuerLaufErstellenUndArchivieren(store, {
+        vorlage,
+        archivierte: null,
+        erlaubterModus: zielModusMax,
+      });
+    }
+    return cachedFn(kunde, ctx);
+  };
+  return { kundenLadenFn, rechnungErstellenFn };
+}
+
+/**
+ * Hook für `server.mjs` (`funktionenLaden()`): bindet den produktionsgleichen
+ * Rechnungslauf-Adapter an den Hintergrund-Takt, ohne Livesperren zu öffnen.
+ * @param {any} store
+ */
+export function rechnungslaufAdapterHaken(store) {
+  return rechnungslaufAdapterErzeugen(store, { erlaubterModus: "produktiv" });
 }
 
 async function archivAlleMandantenSuchen(store, filter = {}) {
@@ -3122,22 +3221,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           return { ok: false, status: 422, code: empfCheck.grund, fehler: "Empfängeradresse abgewiesen." };
         }
       }
-      const kundenErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
-      if (!kundenErg.ok) return kundenErg;
-      const kundeId = typeof daten.kundeId === "string" && daten.kundeId.trim() ? daten.kundeId.trim() : "";
-      const kandidaten = kundenErg.eintraege.filter((e) => (
-        istObjekt(e)
-        && e.mandantId === mandantId
-        && (!kundeId || e.kundeId === kundeId)
-      ));
-      if (!kandidaten.length) {
-        return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein passender Kundenstammsatz für diesen Mandanten gefunden." };
-      }
-      const kunde = kandidaten.find((e) => typeof e.rechnungsempfaenger === "string" && e.rechnungsempfaenger.trim()) || kandidaten[0];
-      const empfaenger = typeof kunde.rechnungsempfaenger === "string" ? kunde.rechnungsempfaenger : "";
-      if (!empfaenger) {
-        return { ok: false, status: 422, code: "EMPFAENGER_FEHLT", fehler: "Im Kundenstamm ist kein Rechnungsempfänger hinterlegt." };
-      }
+      const empfErg = await kundenEmpfaengerAusStore(store, mandantId, daten.kundeId);
+      if (!empfErg.ok) return empfErg;
+      const empfaenger = empfErg.empfaenger;
 
       let archId = typeof daten.archId === "string" && daten.archId.trim() ? daten.archId.trim() : "";
       if (!archId) {
@@ -3181,6 +3267,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         ? daten.text
         : `Anbei erhalten Sie Ihre Rechnung ${geladen.metadaten.rechnungNummer} (Version ${geladen.metadaten.version}) im PDF-Format${geladen.xml !== null ? " sowie als XRechnung-XML" : ""}.`;
       const nutzeTestTransport = typeof versandTestTransport === "function" && !istProduktion();
+      // Ohne versandTestTransport nutzt rechnungVersenden() den gemeinsamen post.mjs/post-smtp.mjs-Adapter
+      // hinter AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false.
       const versandErg = await rechnungVersenden(store, {
         mandantId,
         empfaenger,
@@ -3281,7 +3369,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, daten: { ...op, rechnungenAuswahl } };
   },
 
-  async mahnFn({ store, aktion, daten, sitzung, vorgangId, jetztIso }) {
+  async mahnFn({ store, aktion, daten, sitzung, vorgangId, jetztIso, versandTestTransport }) {
     return unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
       const zuErg = await zustandAusStore(store);
       if (!zuErg.ok) return zuErg;
@@ -3414,6 +3502,148 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         });
         await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
         return { ok: true, status: 200, daten: { entwurf, versendet: false, liveFreigegeben: false } };
+      }
+
+      if (aktionEff === "versenden" || aktionEff === "mahnung_versenden") {
+        if (daten.empfaenger !== undefined && daten.empfaenger !== null && daten.empfaenger !== "") {
+          const empfCheck = empfaengerAdressePruefen(daten.empfaenger);
+          if (!empfCheck.ok) {
+            return { ok: false, status: 422, code: empfCheck.grund, fehler: "Empfängeradresse abgewiesen." };
+          }
+        }
+        const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+        if (!zielRechnung) {
+          return { ok: false, status: 404, code: "RECHNUNG_NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+        }
+        if (daten.mandantId !== undefined && daten.mandantId !== null && String(daten.mandantId) !== String(zielRechnung.mandantId)) {
+          return { ok: false, status: 403, code: "MANDANT_ABWEICHUNG", fehler: "Mandant stimmt nicht mit der Rechnung überein." };
+        }
+        if (!istIsoDatum(stichtag)) {
+          return { ok: false, status: 422, code: "DATUM_UNGUELTIG", fehler: "stichtag/datum muss JJJJ-MM-TT sein." };
+        }
+        const stufe = daten.stufe === undefined || daten.stufe === null ? 1 : daten.stufe;
+        if (!Number.isInteger(stufe) || stufe < 0 || stufe > 3) {
+          return { ok: false, status: 422, code: "MAHNSTUFE_UNGUELTIG", fehler: "Unbekannte Mahnstufe (erlaubt: 0, 1, 2, 3)." };
+        }
+        const saldo = rechnungSaldoBerechnen(zuErg.zustand, zielRechnung.id, { stichtag });
+        const nutzeTestTransport = typeof versandTestTransport === "function" && !istProduktion();
+        if (
+          zielRechnung.istEntwurf === true
+          || zielRechnung.inKlaerung === true
+          || zielRechnung.mahnstopp === true
+          || (!nutzeTestTransport && zielRechnung.istTestrechnung === true)
+          || saldo.offenerSaldoCent <= 0
+          || saldo.status === "bezahlt"
+          || saldo.status === "storniert"
+          || saldo.status === "erstattet"
+        ) {
+          return {
+            ok: false,
+            status: 409,
+            code: zielRechnung.istEntwurf === true ? "RECHNUNG_IST_ENTWURF" : "MAHNUNG_GESTOPPT",
+            fehler: zielRechnung.istEntwurf === true
+              ? "Für eine Entwurfsrechnung kann keine Mahnung versendet werden."
+              : "Rechnung ist ausgeglichen, storniert, gestoppt oder in Klärung.",
+          };
+        }
+        if (zuErg.zustand.mahnverlauf.some((m) => m.rechnungId === zielRechnung.id && m.stufe === stufe)) {
+          return {
+            ok: false,
+            status: 409,
+            code: "DOPPELVERSAND_BLOCKIERT",
+            fehler: "Diese Mahnstufe wurde für die Rechnung bereits versendet.",
+          };
+        }
+        const empfErg = await kundenEmpfaengerAusStore(store, zielRechnung.mandantId, daten.kundeId);
+        if (!empfErg.ok) return empfErg;
+        // Ohne versandTestTransport nutzt mahnungVersenden() denselben post.mjs/post-smtp.mjs-Adapter
+        // hinter AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false.
+        // Kanonischer Idempotenzschlüssel wird serverseitig in mahnungVersenden() erzwungen (nie aus daten.idempotenzKey).
+        const versandErg = await mahnungVersenden(store, {
+          mandantId: zielRechnung.mandantId,
+          empfaenger: empfErg.empfaenger,
+          rechnungNummer: zielRechnung.rechnungsNummer,
+          stufe,
+          ...(typeof daten.betreff === "string" && daten.betreff.length > 0 ? { betreff: daten.betreff } : {}),
+          ...(typeof daten.text === "string" && daten.text.length > 0 ? { text: daten.text } : {}),
+          rechnungsDatum: zielRechnung.ausgestelltAm,
+          faelligAm: zielRechnung.faelligAm,
+          offenerSaldoCent: saldo.offenerSaldoCent,
+          mahngebuehrCent: 0,
+          zeit: jetztIso,
+        }, nutzeTestTransport ? { testTransport: true, sendeMail: versandTestTransport } : {});
+        if (!versandErg.ok) {
+          const code = typeof versandErg.code === "string" ? versandErg.code : "VERSAND_FEHLGESCHLAGEN";
+          const status = code === "VERSAND_FEHLGESCHLAGEN" && versandErg.klasse === "dauerhaft"
+            ? 422
+            : fehlerStatusFuerCode(code);
+          return {
+            ok: false,
+            status,
+            code,
+            fehler: versandErg.fehler || "Mahnungsversand wurde abgewiesen.",
+            details: versandFehlerDetails(versandErg),
+          };
+        }
+        const stufeMeta = STANDARD_MAHNSTUFEN.find((s) => s.stufe === stufe);
+        const mahnEintrag = {
+          id: `wr06-mh-${zuErg.zustand.mahnverlauf.length + 1}`,
+          rechnungId: zielRechnung.id,
+          mandantId: zielRechnung.mandantId,
+          stufe,
+          schluessel: stufeMeta ? stufeMeta.schluessel : `stufe_${stufe}`,
+          datum: stichtag,
+          mahngebuehrCent: 0,
+          offenerSaldoCent: saldo.offenerSaldoCent,
+          urheber: sitzung.akteur,
+          status: "gesendet",
+          versendet: true,
+          idempotenzKey: versandErg.idempotenzKey,
+          ...(nutzeTestTransport ? { testTransport: true } : {}),
+        };
+        const auditObj = auditDetailsBereinigen({
+          id: `wr06-aud-${zuErg.zustand.audit.length + 1}`,
+          zeit: stichtag,
+          aktion: "mahnung_versendet",
+          mandantId: zielRechnung.mandantId,
+          rechnungId: zielRechnung.id,
+          stufe,
+          versendet: true,
+          idempotenzKey: versandErg.idempotenzKey,
+          ...(nutzeTestTransport ? { testTransport: true } : {}),
+          urheber: sitzung.akteur,
+        });
+        const altHistorie = Array.isArray(zuErg.zustand.historie) ? zuErg.zustand.historie : [];
+        const hisObj = auditDetailsBereinigen({
+          id: `wr06-his-${altHistorie.length + 1}`,
+          datum: stichtag,
+          aktion: "mahnung_versendet",
+          mandantId: zielRechnung.mandantId,
+          rechnungId: zielRechnung.id,
+          stufe,
+          versendet: true,
+          idempotenzKey: versandErg.idempotenzKey,
+          ...(nutzeTestTransport ? { testTransport: true } : {}),
+          urheber: sitzung.akteur,
+        });
+        const neuZustand = zustandErstellen({
+          ...zuErg.zustand,
+          mahnverlauf: [...zuErg.zustand.mahnverlauf, mahnEintrag],
+          audit: [...zuErg.zustand.audit, auditObj],
+          historie: [...altHistorie, hisObj],
+        });
+        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
+        return {
+          ok: true,
+          status: 200,
+          daten: {
+            ...versandErg,
+            mahnung: mahnEintrag,
+            rechnungId: zielRechnung.id,
+            rechnungNummer: zielRechnung.rechnungsNummer,
+            testTransport: nutzeTestTransport,
+          },
+        };
       }
 
       const erg = mahnungAusloesen(zuErg.zustand, {
@@ -4168,7 +4398,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         }
         const beginnAmRoh = spaltenWert(row, ["Beginn", "Vertragsbeginn", "beginnAm", "gueltigAb"]);
         const beginnAm = beginnAmRoh && !istIsoDatum(beginnAmRoh) && /^\d{1,7}(?:\.\d+)?$/.test(beginnAmRoh)
-          ? (excelSerienDatumZuIso(beginnAmRoh, { plausibel: true }) || beginnAmRoh)
+          ? (excelSerienDatumZuIso(beginnAmRoh, { date1904: eintrag.vorschau.date1904 === true, plausibel: true }) || beginnAmRoh)
           : beginnAmRoh;
         if (beginnAm && !istIsoDatum(beginnAm)) {
           return { ok: false, status: 422, code: "EXCEL_IMPORT_UNGUELTIG", fehler: `Vertragszeile${zeile ? ` ${zeile}` : ""}: beginnAm muss JJJJ-MM-TT sein.` };
@@ -4832,7 +5062,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         vorgangId,
         jetztIso: jetzt,
         sperren: sperrenStand(),
-        ...(route.bereich === "dokumente" && versandTestTransport ? { versandTestTransport } : {}),
+        ...((route.bereich === "dokumente" || route.bereich === "mahnwesen") && versandTestTransport ? { versandTestTransport } : {}),
       }));
 
       if (rawErg && rawErg.ok === false) return depErgebnisFehlerAntwort(rawErg);

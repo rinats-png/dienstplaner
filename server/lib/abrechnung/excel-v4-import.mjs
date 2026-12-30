@@ -484,7 +484,14 @@ const DATUM_SPALTEN_NORM = new Set([
 ]);
 
 function istDatumSpalte(name) {
-  const norm = String(name || "").toLowerCase().replace(/[\s_-]+/g, "");
+  const norm = String(name || "")
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/[\s_-]+/g, "");
   return DATUM_SPALTEN_NORM.has(norm);
 }
 
@@ -749,6 +756,7 @@ export function excelV4ImportVorschau(buffer, {
     };
   }
   const unbekannteBlaetter = [];
+  let date1904 = false;
 
   try {
     const dateien = zipEntpacken(buf);
@@ -762,7 +770,7 @@ export function excelV4ImportVorschau(buffer, {
     const sharedStrings = sharedStringsLesen(dateien);
     const datumsStyles = datumsStylesAusXml(dateien);
     const wbPr = wbRoot.kinder.find((k) => k.name === "workbookPr");
-    const date1904 = wbPr ? (wbPr.attrs.date1904 === "1" || wbPr.attrs.date1904 === "true") : false;
+    date1904 = wbPr ? (wbPr.attrs.date1904 === "1" || wbPr.attrs.date1904 === "true") : false;
 
     const relMap = new Map();
     for (const rel of relsRoot.kinder) {
@@ -922,6 +930,7 @@ export function excelV4ImportVorschau(buffer, {
     ok: fehler.length === 0,
     quelleHash,
     format: "xlsx",
+    date1904,
     blaetter,
     fehlendeBlaetter,
     unbekannteBlaetter,
