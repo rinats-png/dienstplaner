@@ -86,6 +86,7 @@ import {
 import {
   archivAblegen,
   empfaengerAdressePruefen,
+  mahnungVersenden,
   rechnungVersenden,
   versandStatusLesen,
   versandKonfigVoraussetzungen,
@@ -572,10 +573,10 @@ function livePruefungFuerEingabe(daten, route, opt = {}) {
     if (!AKTION_RE.test(aktionNorm)) {
       return { fehlerAntwort: fehler(400, "AKTION_UNGUELTIG", "Ungültige Aktion.") };
     }
-    const dokumentTestVersand = route.bereich === "dokumente"
+    const testVersandErlaubt = (route.bereich === "dokumente" || route.bereich === "mahnwesen")
       && aktionNorm === "versenden"
       && opt.versandTestTransportAktiv === true;
-    if (route.liveAktionen.includes(aktionNorm) && !dokumentTestVersand) {
+    if (route.liveAktionen.includes(aktionNorm) && !testVersandErlaubt) {
       const sperreName = route.liveSperre;
       const offen = sperreName ? sperrenStand()[sperreName] === true : false;
       if (!offen) {
@@ -780,6 +781,7 @@ export function fehlerStatusFuerCode(code, standard = 422) {
     code === "SPEICHER_UNGUELTIG"
     || code === "ABLAGE_LESEFEHLER"
     || code === "MAILWEG_NICHT_KONFIGURIERT"
+    || code === "TRANSPORT_FEHLT"
     || code === "VERSAND_FEHLGESCHLAGEN"
   ) return 503;
   return standard;
@@ -799,6 +801,26 @@ export function versandFehlerDetails(versandErg) {
     ...(e.inhaltsKonflikt === true ? { inhaltsKonflikt: true } : {}),
     ...(e.empfaengerHash ? { empfaengerHash: e.empfaengerHash } : {}),
   };
+}
+
+async function kundenEmpfaengerAusStore(store, mandantId, kundeIdRoh) {
+  const kundenErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
+  if (!kundenErg.ok) return kundenErg;
+  const kundeId = typeof kundeIdRoh === "string" && kundeIdRoh.trim() ? kundeIdRoh.trim() : "";
+  const kandidaten = kundenErg.eintraege.filter((e) => (
+    istObjekt(e)
+    && e.mandantId === mandantId
+    && (!kundeId || e.kundeId === kundeId)
+  ));
+  if (!kandidaten.length) {
+    return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein passender Kundenstammsatz für diesen Mandanten gefunden." };
+  }
+  const kunde = kandidaten.find((e) => typeof e.rechnungsempfaenger === "string" && e.rechnungsempfaenger.trim()) || kandidaten[0];
+  const empfaenger = typeof kunde.rechnungsempfaenger === "string" ? kunde.rechnungsempfaenger : "";
+  if (!empfaenger) {
+    return { ok: false, status: 422, code: "EMPFAENGER_FEHLT", fehler: "Im Kundenstamm ist kein Rechnungsempfänger hinterlegt." };
+  }
+  return { ok: true, empfaenger };
 }
 
 function antwortBereinigenOhneBinaer(wert) {
@@ -3198,22 +3220,9 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           return { ok: false, status: 422, code: empfCheck.grund, fehler: "Empfängeradresse abgewiesen." };
         }
       }
-      const kundenErg = await listeAusStore(store, ABRECHNUNG_KUNDEN_KEY);
-      if (!kundenErg.ok) return kundenErg;
-      const kundeId = typeof daten.kundeId === "string" && daten.kundeId.trim() ? daten.kundeId.trim() : "";
-      const kandidaten = kundenErg.eintraege.filter((e) => (
-        istObjekt(e)
-        && e.mandantId === mandantId
-        && (!kundeId || e.kundeId === kundeId)
-      ));
-      if (!kandidaten.length) {
-        return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Kein passender Kundenstammsatz für diesen Mandanten gefunden." };
-      }
-      const kunde = kandidaten.find((e) => typeof e.rechnungsempfaenger === "string" && e.rechnungsempfaenger.trim()) || kandidaten[0];
-      const empfaenger = typeof kunde.rechnungsempfaenger === "string" ? kunde.rechnungsempfaenger : "";
-      if (!empfaenger) {
-        return { ok: false, status: 422, code: "EMPFAENGER_FEHLT", fehler: "Im Kundenstamm ist kein Rechnungsempfänger hinterlegt." };
-      }
+      const empfErg = await kundenEmpfaengerAusStore(store, mandantId, daten.kundeId);
+      if (!empfErg.ok) return empfErg;
+      const empfaenger = empfErg.empfaenger;
 
       let archId = typeof daten.archId === "string" && daten.archId.trim() ? daten.archId.trim() : "";
       if (!archId) {
@@ -3257,6 +3266,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         ? daten.text
         : `Anbei erhalten Sie Ihre Rechnung ${geladen.metadaten.rechnungNummer} (Version ${geladen.metadaten.version}) im PDF-Format${geladen.xml !== null ? " sowie als XRechnung-XML" : ""}.`;
       const nutzeTestTransport = typeof versandTestTransport === "function" && !istProduktion();
+      // Ohne versandTestTransport nutzt rechnungVersenden() den gemeinsamen post.mjs/post-smtp.mjs-Adapter
+      // hinter AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false.
       const versandErg = await rechnungVersenden(store, {
         mandantId,
         empfaenger,
@@ -3357,7 +3368,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, daten: { ...op, rechnungenAuswahl } };
   },
 
-  async mahnFn({ store, aktion, daten, sitzung, vorgangId, jetztIso }) {
+  async mahnFn({ store, aktion, daten, sitzung, vorgangId, jetztIso, versandTestTransport }) {
     return unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
       const zuErg = await zustandAusStore(store);
       if (!zuErg.ok) return zuErg;
@@ -3490,6 +3501,91 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         });
         await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
         return { ok: true, status: 200, daten: { entwurf, versendet: false, liveFreigegeben: false } };
+      }
+
+      if (aktionEff === "versenden" || aktionEff === "mahnung_versenden") {
+        if (daten.empfaenger !== undefined && daten.empfaenger !== null && daten.empfaenger !== "") {
+          const empfCheck = empfaengerAdressePruefen(daten.empfaenger);
+          if (!empfCheck.ok) {
+            return { ok: false, status: 422, code: empfCheck.grund, fehler: "Empfängeradresse abgewiesen." };
+          }
+        }
+        const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+        if (!zielRechnung) {
+          return { ok: false, status: 404, code: "RECHNUNG_NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+        }
+        if (daten.mandantId !== undefined && daten.mandantId !== null && String(daten.mandantId) !== String(zielRechnung.mandantId)) {
+          return { ok: false, status: 403, code: "MANDANT_ABWEICHUNG", fehler: "Mandant stimmt nicht mit der Rechnung überein." };
+        }
+        if (!istIsoDatum(stichtag)) {
+          return { ok: false, status: 422, code: "DATUM_UNGUELTIG", fehler: "stichtag/datum muss JJJJ-MM-TT sein." };
+        }
+        const stufe = daten.stufe === undefined || daten.stufe === null ? 1 : daten.stufe;
+        if (!Number.isInteger(stufe) || stufe < 0 || stufe > 3) {
+          return { ok: false, status: 422, code: "MAHNSTUFE_UNGUELTIG", fehler: "Unbekannte Mahnstufe (erlaubt: 0, 1, 2, 3)." };
+        }
+        const saldo = rechnungSaldoBerechnen(zuErg.zustand, zielRechnung.id, { stichtag });
+        const nutzeTestTransport = typeof versandTestTransport === "function" && !istProduktion();
+        if (
+          zielRechnung.istEntwurf === true
+          || zielRechnung.inKlaerung === true
+          || zielRechnung.mahnstopp === true
+          || (!nutzeTestTransport && zielRechnung.istTestrechnung === true)
+          || saldo.offenerSaldoCent <= 0
+          || saldo.status === "bezahlt"
+          || saldo.status === "storniert"
+          || saldo.status === "erstattet"
+        ) {
+          return {
+            ok: false,
+            status: 409,
+            code: zielRechnung.istEntwurf === true ? "RECHNUNG_IST_ENTWURF" : "MAHNUNG_GESTOPPT",
+            fehler: zielRechnung.istEntwurf === true
+              ? "Für eine Entwurfsrechnung kann keine Mahnung versendet werden."
+              : "Rechnung ist ausgeglichen, storniert, gestoppt oder in Klärung.",
+          };
+        }
+        const empfErg = await kundenEmpfaengerAusStore(store, zielRechnung.mandantId, daten.kundeId);
+        if (!empfErg.ok) return empfErg;
+        // Ohne versandTestTransport nutzt mahnungVersenden() denselben post.mjs/post-smtp.mjs-Adapter
+        // hinter AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false.
+        const versandErg = await mahnungVersenden(store, {
+          mandantId: zielRechnung.mandantId,
+          empfaenger: empfErg.empfaenger,
+          rechnungNummer: zielRechnung.rechnungsNummer,
+          stufe,
+          ...(typeof daten.betreff === "string" && daten.betreff.length > 0 ? { betreff: daten.betreff } : {}),
+          ...(typeof daten.text === "string" && daten.text.length > 0 ? { text: daten.text } : {}),
+          rechnungsDatum: zielRechnung.ausgestelltAm,
+          faelligAm: zielRechnung.faelligAm,
+          offenerSaldoCent: saldo.offenerSaldoCent,
+          mahngebuehrCent: 0,
+          idempotenzKey: typeof daten.idempotenzKey === "string" ? daten.idempotenzKey : undefined,
+          zeit: jetztIso,
+        }, nutzeTestTransport ? { testTransport: true, sendeMail: versandTestTransport } : {});
+        if (!versandErg.ok) {
+          const code = typeof versandErg.code === "string" ? versandErg.code : "VERSAND_FEHLGESCHLAGEN";
+          const status = code === "VERSAND_FEHLGESCHLAGEN" && versandErg.klasse === "dauerhaft"
+            ? 422
+            : fehlerStatusFuerCode(code);
+          return {
+            ok: false,
+            status,
+            code,
+            fehler: versandErg.fehler || "Mahnungsversand wurde abgewiesen.",
+            details: versandFehlerDetails(versandErg),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          daten: {
+            ...versandErg,
+            rechnungId: zielRechnung.id,
+            rechnungNummer: zielRechnung.rechnungsNummer,
+            testTransport: nutzeTestTransport,
+          },
+        };
       }
 
       const erg = mahnungAusloesen(zuErg.zustand, {
@@ -4908,7 +5004,7 @@ export function erzeugeAbrechnungHandler(deps = {}) {
         vorgangId,
         jetztIso: jetzt,
         sperren: sperrenStand(),
-        ...(route.bereich === "dokumente" && versandTestTransport ? { versandTestTransport } : {}),
+        ...((route.bereich === "dokumente" || route.bereich === "mahnwesen") && versandTestTransport ? { versandTestTransport } : {}),
       }));
 
       if (rawErg && rawErg.ok === false) return depErgebnisFehlerAntwort(rawErg);

@@ -1126,6 +1126,8 @@ export function offenePostenBerechnen(zustand, opt = {}) {
  * Löst eine Mahnstufe streng fail-closed aus (solange
  * `AUTO_MAHNUNG_LIVE_FREIGEGEBEN !== true` bzw. `liveFreigegeben !== true`,
  * erfolgt keinerlei Versand oder Eskalation).
+ * Der Mailversand läuft über `mahnungVersenden()` in `./rechnung-versand-archiv.mjs`
+ * (gemeinsamer fail-closed `post.mjs`/`post-smtp.mjs`-Transportadapter).
  */
 export function mahnungAusloesen(zustand, eingabe) {
   if (!eingabe || typeof eingabe !== "object") return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "Mahndaten fehlen." };

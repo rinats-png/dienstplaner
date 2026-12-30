@@ -19,8 +19,27 @@
 import { createHash } from "node:crypto";
 import net from "node:net";
 import { deflateRawSync } from "node:zlib";
-import { mailwegKonfiguriert, resendAbsenderGueltig } from "../post.mjs";
-import { baueNachricht, punktPolsterung, smtpStatus, ZEILE_MAX, PUFFER_MAX } from "../post-smtp.mjs";
+import {
+  AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
+} from "./korrektur-mahnwesen.mjs";
+import {
+  rendereAbrechnungVorlage,
+} from "../email-design/vorlagen-abrechnung.mjs";
+import {
+  MAIL_FRIST_MS,
+  mailwegKonfiguriert,
+  resendAbsenderGueltig,
+  sendeMail as postSendeMail,
+} from "../post.mjs";
+import {
+  baueNachricht,
+  punktPolsterung,
+  sendeSmtp,
+  smtpKonfig,
+  smtpStatus,
+  ZEILE_MAX,
+  PUFFER_MAX,
+} from "../post-smtp.mjs";
 import { USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
 
@@ -825,43 +844,100 @@ export function versandKonfigVoraussetzungen(env = process.env) {
 }
 
 /**
- * Automatischer Rechnungsversand (fail-closed solange AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=false).
- * Im Testbetrieb mit explizitem `testTransport: true` und injiziertem `sendeMail` werden
- * Empfängerprüfung, Anhänge (PDF + optionales XRechnung-XML), Idempotenzschutz und Retry-Zähler durchlaufen.
+ * Gemeinsamer fail-closed Mail-Transport-Adapter für Rechnungs- und Mahnungsversand.
+ * - Respektiert ein explizit übergebenes `opt.sendeMail` (Tests / DI bleiben 100 % kompatibel).
+ * - Nutzt ohne Stub den bestehenden Produktionspfad (`post.mjs` / `post-smtp.mjs`).
+ * - Liefert bei fehlender oder widersprüchlicher Konfiguration fail-closed `TRANSPORT_FEHLT`
+ *   und weist einen Trockenlauf (`trocken: true`) stets als Fehler ab (kein Fake-OK).
  *
- * @param {any} store
  * @param {{
- *   mandantId: string,
- *   empfaenger: string,
- *   rechnungNummer: string,
- *   version?: number,
- *   betreff: string,
- *   text?: string,
- *   html?: string | null,
- *   inlineAnhaenge?: Array<{ dateiname: string, contentType: string, contentId?: string, cid?: string, datenBase64?: string, daten?: Uint8Array | Buffer }>,
- *   datum?: Date | string,
- *   pdf: Uint8Array | Buffer,
- *   xml?: string | Uint8Array | Buffer | null,
- *   idempotenzKey?: string,
- *   zeit?: string,
- * }} auftrag
- * @param {{
- *   sendeMail?: (nachricht: any) => Promise<{ ok: boolean, id?: string, klasse?: string, fehler?: string }>,
+ *   sendeMail?: (an: string, betreff: string, text: string, mailOpt?: any) => Promise<any>,
  *   env?: Record<string, string | undefined>,
- *   maxVersuche?: number,
- *   testTransport?: boolean,
  * }} [opt]
  */
-export async function rechnungVersenden(store, auftrag, opt = {}) {
+export function abrechnungMailTransportAufloesen(opt = {}) {
+  const o = istObj(opt) ? opt : {};
+  if (typeof o.sendeMail === "function") {
+    return { ok: true, sendeMail: o.sendeMail, quelle: "stub" };
+  }
+  const env = istObj(o.env) ? o.env : process.env;
+  const smtp = smtpKonfig(env);
+  if (smtp.zustand === "fehler") {
+    return {
+      ok: false,
+      code: "TRANSPORT_FEHLT",
+      klasse: "konfiguration",
+      fehler: smtp.fehler,
+    };
+  }
+  if (!mailwegKonfiguriert(env)) {
+    return {
+      ok: false,
+      code: "TRANSPORT_FEHLT",
+      klasse: "konfiguration",
+      fehler: "Kein widerspruchsfreier Mailtransport konfiguriert (SMTP/Resend fehlt oder ist unvollständig).",
+    };
+  }
+  if (env !== process.env && smtp.zustand !== "smtp") {
+    return {
+      ok: false,
+      code: "TRANSPORT_FEHLT",
+      klasse: "konfiguration",
+      fehler: "Kein Mailtransport für die übergebene Umgebung verfügbar.",
+    };
+  }
+  const sendeUeberPost = async (an, betreff, text, mailOpt = {}) => {
+    const antwort = smtp.zustand === "smtp"
+      ? await sendeSmtp(an, betreff, text, mailOpt, { konfig: smtp, frist: MAIL_FRIST_MS })
+      : await postSendeMail(an, betreff, text, mailOpt);
+    if (!istObj(antwort)) {
+      return {
+        ok: false,
+        code: "TRANSPORT_FEHLT",
+        klasse: "temporaer",
+        fehler: "Ungültige Antwort des Mailtransports.",
+      };
+    }
+    if (antwort.trocken === true) {
+      return {
+        ok: false,
+        code: "TRANSPORT_FEHLT",
+        klasse: "konfiguration",
+        fehler: "Kein aktiver Mailtransport (Trockenlauf im Abrechnungsversand gesperrt).",
+      };
+    }
+    return antwort;
+  };
+  return { ok: true, sendeMail: sendeUeberPost, quelle: "post" };
+}
+
+/**
+ * Gemeinsamer, idempotenter, fail-closed Versandkern für Rechnungen und Mahnungen.
+ * @param {any} store
+ * @param {Record<string, any>} auftrag
+ * @param {Record<string, any>} opt
+ * @param {{
+ *   liveSperreOffen: boolean,
+ *   sperreCode: string,
+ *   sperreFehler: string,
+ *   pdfPflicht: boolean,
+ *   standardText: string,
+ *   defaultIdempotenzKey: string,
+ *   anhangBasis: string,
+ *   extraErgebnis?: Record<string, any>,
+ * }} meta
+ */
+async function nachrichtIdempotentVersenden(store, auftrag, opt, meta) {
   const a = istObj(auftrag) ? auftrag : {};
+  const o = istObj(opt) ? opt : {};
   const mandantId = typeof a.mandantId === "string" ? a.mandantId.trim() : "";
   const rechnungNummer = typeof a.rechnungNummer === "string" ? a.rechnungNummer.trim() : "";
   if (a.version !== undefined && a.version !== null && (!Number.isInteger(a.version) || a.version < 1)) {
     return { ok: false, code: "VERSION_UNGUELTIG", fehler: "Version muss eine positive Ganzzahl sein." };
   }
   const version = a.version === undefined || a.version === null ? 1 : a.version;
-  const maxVersuche = Number.isInteger(opt.maxVersuche) && opt.maxVersuche >= 1
-    ? Math.min(opt.maxVersuche, 10)
+  const maxVersuche = Number.isInteger(o.maxVersuche) && o.maxVersuche >= 1
+    ? Math.min(o.maxVersuche, 10)
     : RECHNUNG_VERSAND_MAX_VERSUCHE;
 
   if (!store || !mandantId || !rechnungNummer) {
@@ -875,8 +951,12 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
   if (typeof a.betreff !== "string" || !a.betreff.trim() || STEUERZEICHEN_RE.test(a.betreff) || /[\r\n\0]/.test(a.betreff)) {
     return { ok: false, code: "BETREFF_UNGUELTIG", fehler: "Betreff enthält unzulässige Zeichen." };
   }
-  if (!(a.pdf instanceof Uint8Array) || a.pdf.byteLength === 0) {
-    return { ok: false, code: "PDF_FEHLT", fehler: "PDF-Anhang fehlt." };
+  if (meta.pdfPflicht) {
+    if (!(a.pdf instanceof Uint8Array) || a.pdf.byteLength === 0) {
+      return { ok: false, code: "PDF_FEHLT", fehler: "PDF-Anhang fehlt." };
+    }
+  } else if (a.pdf !== undefined && a.pdf !== null && (!(a.pdf instanceof Uint8Array) || a.pdf.byteLength === 0)) {
+    return { ok: false, code: "PDF_UNGUELTIG", fehler: "Optionaler PDF-Anhang ist leer oder ungültig." };
   }
   if (a.html !== undefined && a.html !== null && typeof a.html !== "string") {
     return { ok: false, code: "HTML_UNGUELTIG", fehler: "HTML-Inhalt muss eine Zeichenkette sein." };
@@ -916,52 +996,49 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
 
   const idempotenzKey = typeof a.idempotenzKey === "string" && a.idempotenzKey.trim()
     ? a.idempotenzKey.trim()
-    : `${mandantId}:${rechnungNummer}:v${version}`;
+    : meta.defaultIdempotenzKey;
 
-  const nutzeTestTransport = opt.testTransport === true && typeof opt.sendeMail === "function";
-  if (!nutzeTestTransport) {
-    if (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN !== true) {
-      return {
-        ok: false,
-        code: "VERSAND_GESPERRT",
-        liveFreigegeben: false,
-        idempotenzKey,
-        fehler: "Automatisierter Rechnungsversand ist gesperrt (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false).",
-      };
-    }
-    if (!mailwegKonfiguriert(opt.env || process.env)) {
-      return {
-        ok: false,
-        code: "MAILWEG_NICHT_KONFIGURIERT",
-        liveFreigegeben: true,
-        idempotenzKey,
-        fehler: "Kein widerspruchsfreier Mailweg eingerichtet.",
-      };
-    }
-    if (typeof opt.sendeMail !== "function") {
-      return { ok: false, code: "TRANSPORT_FEHLT", fehler: "Kein Mailtransport übergeben." };
-    }
+  const nutzeTestTransport = o.testTransport === true && typeof o.sendeMail === "function";
+  if (!nutzeTestTransport && meta.liveSperreOffen !== true) {
+    return {
+      ok: false,
+      code: meta.sperreCode,
+      liveFreigegeben: false,
+      idempotenzKey,
+      fehler: meta.sperreFehler,
+    };
+  }
+  const transport = abrechnungMailTransportAufloesen(o);
+  if (!transport.ok) {
+    return {
+      ok: false,
+      code: transport.code,
+      klasse: transport.klasse,
+      idempotenzKey,
+      fehler: transport.fehler,
+    };
   }
 
-  const pdfAnhangName = sichereAnhangDateiname(`${rechnungNummer}_v${version}`, "pdf");
-  if (!pdfAnhangName.ok) {
-    return { ok: false, code: "ZIP_PFAD_UNGUELTIG", fehler: pdfAnhangName.fehler };
-  }
-  const pdfBuf = Buffer.from(a.pdf);
-  const anhaenge = [
-    {
+  const anhaenge = [];
+  if (a.pdf instanceof Uint8Array && a.pdf.byteLength > 0) {
+    const pdfAnhangName = sichereAnhangDateiname(meta.anhangBasis, "pdf");
+    if (!pdfAnhangName.ok) {
+      return { ok: false, code: "ZIP_PFAD_UNGUELTIG", fehler: pdfAnhangName.fehler };
+    }
+    const pdfBuf = Buffer.from(a.pdf);
+    anhaenge.push({
       dateiname: pdfAnhangName.name,
       contentType: "application/pdf",
       datenBase64: pdfBuf.toString("base64"),
       sha256: sha256Hex(pdfBuf),
-    },
-  ];
+    });
+  }
   if (a.xml !== undefined && a.xml !== null) {
     const xmlBuf = Buffer.isBuffer(a.xml)
       ? a.xml
       : (a.xml instanceof Uint8Array ? Buffer.from(a.xml) : Buffer.from(String(a.xml), "utf8"));
     if (xmlBuf.byteLength > 0) {
-      const xmlAnhangName = sichereAnhangDateiname(`${rechnungNummer}_v${version}`, "xml");
+      const xmlAnhangName = sichereAnhangDateiname(meta.anhangBasis, "xml");
       if (!xmlAnhangName.ok) {
         return { ok: false, code: "ZIP_PFAD_UNGUELTIG", fehler: xmlAnhangName.fehler };
       }
@@ -974,7 +1051,7 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
     }
   }
 
-  const textWert = typeof a.text === "string" ? a.text : "Anbei erhalten Sie Ihre Rechnung im PDF-Format.";
+  const textWert = typeof a.text === "string" && a.text.length > 0 ? a.text : meta.standardText;
   const htmlSha256 = htmlText !== null ? sha256Hex(Buffer.from(htmlText, "utf8")) : null;
   const inlineMeta = inlineGeprueft.map((p) => ({
     dateiname: p.ascii,
@@ -1094,15 +1171,19 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
           }
         : {}),
       ...(datumWert !== undefined ? { jetzt: datumWert instanceof Date ? datumWert : new Date(datumWert) } : {}),
-      anhaenge: anhaenge.map((x) => ({
-        dateiname: x.dateiname,
-        contentType: x.contentType,
-        inhaltBase64: x.datenBase64,
-      })),
+      ...(anhaenge.length > 0
+        ? {
+            anhaenge: anhaenge.map((x) => ({
+              dateiname: x.dateiname,
+              contentType: x.contentType,
+              inhaltBase64: x.datenBase64,
+            })),
+          }
+        : {}),
     };
     let antwort;
     try {
-      antwort = await opt.sendeMail(adrCheck.adresse, a.betreff.trim(), textWert, mailOpt);
+      antwort = await transport.sendeMail(adrCheck.adresse, a.betreff.trim(), textWert, mailOpt);
     } catch (err) {
       const eObj = istObj(err) ? err : null;
       const geworfenUnsicher = !!eObj && (
@@ -1116,9 +1197,17 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         ? { ok: false, klasse: "unsicher", unsicher: true, fehler: "TRANSPORT_FEHLER_UNSICHER" }
         : { ok: false, klasse: "temporaer", fehler: "TRANSPORT_FEHLER" };
     }
+    if (!istObj(antwort) || antwort.trocken === true) {
+      antwort = {
+        ok: false,
+        code: "TRANSPORT_FEHLT",
+        klasse: "konfiguration",
+        fehler: "Kein aktiver Mailtransport (Trockenlauf im Abrechnungsversand gesperrt).",
+      };
+    }
 
-    const erfolg = !!antwort && antwort.ok === true;
-    const istUnsicher = !erfolg && !!antwort && (
+    const erfolg = antwort.ok === true;
+    const istUnsicher = !erfolg && (
       antwort.klasse === "unsicher"
       || antwort.unsicher === true
       || antwort.status === "unsicher"
@@ -1134,7 +1223,7 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       versuche: versuch,
       maxVersuche,
       zeit,
-      letzteKlasse: erfolg ? null : (istUnsicher ? "unsicher" : String((antwort && antwort.klasse) || "temporaer")),
+      letzteKlasse: erfolg ? null : (istUnsicher ? "unsicher" : String(antwort.klasse || "temporaer")),
       ...(istUnsicher ? { unsicher: true } : {}),
       anhaenge: anhaenge.map((x) => ({ dateiname: x.dateiname, contentType: x.contentType, sha256: x.sha256 })),
       ...(htmlSha256 !== null ? { htmlSha256 } : {}),
@@ -1152,6 +1241,7 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
         anhaenge: eintrag.anhaenge,
         ...(htmlSha256 !== null ? { htmlSha256 } : {}),
         ...(inlineMeta.length > 0 ? { inlineAnhaenge: inlineMeta } : {}),
+        ...(meta.extraErgebnis || {}),
       };
     }
     if (istUnsicher) {
@@ -1170,7 +1260,7 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
     }
     return {
       ok: false,
-      code: "VERSAND_FEHLGESCHLAGEN",
+      code: antwort.code === "TRANSPORT_FEHLT" ? "TRANSPORT_FEHLT" : "VERSAND_FEHLGESCHLAGEN",
       status: "fehler",
       klasse: eintrag.letzteKlasse,
       dauerhaftAbgebrochen: eintrag.letzteKlasse === "dauerhaft",
@@ -1178,7 +1268,138 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
       empfaengerHash: eintrag.empfaengerHash,
       versuche: versuch,
       maxVersuche,
+      ...(antwort.code === "TRANSPORT_FEHLT" && typeof antwort.fehler === "string" ? { fehler: antwort.fehler } : {}),
     };
+  });
+}
+
+/**
+ * Automatischer Rechnungsversand (fail-closed solange AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=false).
+ * Nutzt ohne `opt.sendeMail` den gemeinsamen `post.mjs`/`post-smtp.mjs`-Adapter (`abrechnungMailTransportAufloesen`).
+ * Im Testbetrieb mit explizitem `testTransport: true` und injiziertem `sendeMail` werden
+ * Empfängerprüfung, Anhänge (PDF + optionales XRechnung-XML), Idempotenzschutz und Retry-Zähler durchlaufen.
+ *
+ * @param {any} store
+ * @param {{
+ *   mandantId: string,
+ *   empfaenger: string,
+ *   rechnungNummer: string,
+ *   version?: number,
+ *   betreff: string,
+ *   text?: string,
+ *   html?: string | null,
+ *   inlineAnhaenge?: Array<{ dateiname: string, contentType: string, contentId?: string, cid?: string, datenBase64?: string, daten?: Uint8Array | Buffer }>,
+ *   datum?: Date | string,
+ *   pdf: Uint8Array | Buffer,
+ *   xml?: string | Uint8Array | Buffer | null,
+ *   idempotenzKey?: string,
+ *   zeit?: string,
+ * }} auftrag
+ * @param {{
+ *   sendeMail?: (an: string, betreff: string, text: string, mailOpt?: any) => Promise<{ ok: boolean, id?: string, klasse?: string, fehler?: string }>,
+ *   env?: Record<string, string | undefined>,
+ *   maxVersuche?: number,
+ *   testTransport?: boolean,
+ * }} [opt]
+ */
+export async function rechnungVersenden(store, auftrag, opt = {}) {
+  const a = istObj(auftrag) ? auftrag : {};
+  const mandantId = typeof a.mandantId === "string" ? a.mandantId.trim() : "";
+  const rechnungNummer = typeof a.rechnungNummer === "string" ? a.rechnungNummer.trim() : "";
+  const version = a.version === undefined || a.version === null ? 1 : a.version;
+  return nachrichtIdempotentVersenden(store, a, opt, {
+    liveSperreOffen: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN === true,
+    sperreCode: "VERSAND_GESPERRT",
+    sperreFehler: "Automatisierter Rechnungsversand ist gesperrt (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false).",
+    pdfPflicht: true,
+    standardText: "Anbei erhalten Sie Ihre Rechnung im PDF-Format.",
+    defaultIdempotenzKey: `${mandantId}:${rechnungNummer}:v${version}`,
+    anhangBasis: `${rechnungNummer}_v${version}`,
+  });
+}
+
+/**
+ * Mahnungsversand (fail-closed solange AUTO_MAHNUNG_LIVE_FREIGEGEBEN=false).
+ * Teilt exakt denselben Transport-Adapter (`abrechnungMailTransportAufloesen`) und
+ * denselben Idempotenz-/Retry-Kern wie `rechnungVersenden()`.
+ *
+ * @param {any} store
+ * @param {{
+ *   mandantId: string,
+ *   empfaenger: string,
+ *   rechnungNummer: string,
+ *   stufe?: number,
+ *   betreff?: string,
+ *   text?: string,
+ *   html?: string | null,
+ *   inlineAnhaenge?: Array<{ dateiname: string, contentType: string, contentId?: string, cid?: string, datenBase64?: string, daten?: Uint8Array | Buffer }>,
+ *   datum?: Date | string,
+ *   rechnungsDatum?: string,
+ *   faelligAm?: string,
+ *   neueFrist?: string,
+ *   offenerSaldoCent?: number,
+ *   betragCent?: number,
+ *   mahngebuehrCent?: number,
+ *   pdf?: Uint8Array | Buffer | null,
+ *   xml?: string | Uint8Array | Buffer | null,
+ *   idempotenzKey?: string,
+ *   zeit?: string,
+ * }} auftrag
+ * @param {{
+ *   sendeMail?: (an: string, betreff: string, text: string, mailOpt?: any) => Promise<{ ok: boolean, id?: string, klasse?: string, fehler?: string }>,
+ *   env?: Record<string, string | undefined>,
+ *   maxVersuche?: number,
+ *   testTransport?: boolean,
+ * }} [opt]
+ */
+export async function mahnungVersenden(store, auftrag, opt = {}) {
+  const a = istObj(auftrag) ? auftrag : {};
+  const mandantId = typeof a.mandantId === "string" ? a.mandantId.trim() : "";
+  const rechnungNummer = typeof a.rechnungNummer === "string" ? a.rechnungNummer.trim() : "";
+  const stufe = a.stufe === undefined || a.stufe === null ? 1 : a.stufe;
+  if (!Number.isInteger(stufe) || stufe < 0 || stufe > 3) {
+    return { ok: false, code: "MAHNSTUFE_UNGUELTIG", fehler: "Mahnstufe muss eine ganze Zahl zwischen 0 und 3 sein." };
+  }
+
+  let auftragEff = a;
+  const betreffFehlt = typeof a.betreff !== "string" || !a.betreff.trim();
+  const textFehlt = typeof a.text !== "string" || !a.text.trim();
+  if (betreffFehlt || textFehlt) {
+    const betragCent = Number.isInteger(a.offenerSaldoCent) ? a.offenerSaldoCent : a.betragCent;
+    const vorlageId = stufe === 0 ? "zahlungserinnerung" : "mahnung";
+    const vorlage = rendereAbrechnungVorlage(vorlageId, {
+      rechnungNr: rechnungNummer,
+      ...(stufe >= 1 ? { mahnstufe: stufe } : {}),
+      ...(typeof a.rechnungsDatum === "string" ? { rechnungsDatum: a.rechnungsDatum } : {}),
+      ...(typeof a.faelligAm === "string" ? { faelligAm: a.faelligAm } : {}),
+      ...(typeof a.neueFrist === "string" ? { neueFrist: a.neueFrist } : {}),
+      ...(Number.isInteger(betragCent) ? { betragCent } : {}),
+      mahngebuehrCent: Number.isInteger(a.mahngebuehrCent) ? a.mahngebuehrCent : 0,
+    });
+    auftragEff = {
+      ...a,
+      betreff: betreffFehlt ? vorlage.betreff : a.betreff,
+      text: textFehlt ? vorlage.text : a.text,
+      ...(a.html === undefined && a.inlineAnhaenge === undefined && typeof vorlage.html === "string"
+        ? {
+            html: vorlage.html,
+            inlineAnhaenge: vorlage.inlineBilder,
+          }
+        : {}),
+    };
+  }
+
+  return nachrichtIdempotentVersenden(store, auftragEff, opt, {
+    liveSperreOffen: AUTO_MAHNUNG_LIVE_FREIGEGEBEN === true,
+    sperreCode: "AUTO_MAHNUNG_GESPERRT",
+    sperreFehler: "Automatisches Mahnwesen ist gesperrt (AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false).",
+    pdfPflicht: false,
+    standardText: stufe === 0
+      ? "Freundliche Zahlungserinnerung zu Ihrer offenen Rechnung."
+      : `${stufe}. Mahnung zu Ihrer offenen Rechnung.`,
+    defaultIdempotenzKey: `${mandantId}:${rechnungNummer}:mahnung-s${stufe}`,
+    anhangBasis: `${rechnungNummer}_mahnung_s${stufe}`,
+    extraErgebnis: { stufe },
   });
 }
 
