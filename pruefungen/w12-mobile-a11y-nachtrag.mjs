@@ -8,7 +8,7 @@
      (Tablet/Touch). +11 Zeilen, keine Farbliterale.
    - src/ansichten/ladefehler.jsx: bei Netzwerkfehler automatisches Neuladen
      beim online-Event (max. 1× pro offline->online-Übergang, 10-s-Sperre via
-     sessionStorage gegen Reload-Schleife, Listener-Cleanup). +29 Zeilen,
+     sessionStorage gegen Reload-Schleife, Listener-Cleanup). +61 Zeilen,
      kein Stil, keine Farb-/Formliterale.
 
    Nimmt exakt diese Stellen wörtlich zurück (jeweils genau einmal, sonst Fehler).

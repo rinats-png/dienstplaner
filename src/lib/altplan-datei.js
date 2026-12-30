@@ -30,10 +30,34 @@ export function altplanDekodieren(puffer) {
   return new TextDecoder("utf-8", { fatal: true }).decode(b);
 }
 
-/** Trennzeichen: Tabulator (aus einer Tabelle kopiert) vor Semikolon vor Pipe vor Komma. */
+/** Trennzeichen per quotierungsbewusster Zeilenkonsistenz (wie server/lib/intelligence/funktionen/altplan-tabelle.mjs). */
 function trennerVon(text) {
-  const probe = text.slice(0, 20000).split("\n").slice(0, 10).join("\n").replace(/"[^"]*"/g, "");
-  return probe.includes("\t") ? "\t" : probe.includes(";") ? ";" : probe.includes("|") ? "|" : ",";
+  const kandidaten = ["\t", ";", "|", ","];
+  const stichprobe = text.split(/\r\n?|\n/).filter((z) => z.trim()).slice(0, 30);
+  let best = ";";
+  let bestScore = -1;
+  for (const t of kandidaten) {
+    const zaehler = [];
+    for (const z of stichprobe) {
+      let n = 0;
+      let inQ = false;
+      for (let i = 0; i < z.length; i++) {
+        const c = z[i];
+        if (c === '"') {
+          if (inQ && z[i + 1] === '"') i++;
+          else inQ = !inQ;
+        } else if (!inQ && c === t) n++;
+      }
+      if (n > 0) zaehler.push(n);
+    }
+    if (!zaehler.length) continue;
+    const freq = new Map();
+    for (const n of zaehler) freq.set(n, (freq.get(n) || 0) + 1);
+    const maxKonsistenz = Math.max(...freq.values());
+    const score = maxKonsistenz * 1000 + zaehler.length * 10 + (t === "\t" ? 3 : t === ";" ? 2 : t === "|" ? 1 : 0);
+    if (score > bestScore) { bestScore = score; best = t; }
+  }
+  return best;
 }
 
 /**
@@ -72,7 +96,7 @@ export function altplanTabelleAusText(text) {
   return { tabelle: zeilen };
 }
 
-const TAG = /^\s*(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(\d{2}|\d{4})?)\s*$/;
+const TAG = /^\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})?|\d{1,2}\.\s*(?:jan(?:uar|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*\d{4})\s*$/i;
 const KOPF_SUCHE_ZEILEN = 40;
 const PERSON_KOPF_SYNONYME = new Set([
   "personalnummer", "personalnr", "persnr", "pnr", "manr", "mitarbeiternr", "mitarbeiternummer",

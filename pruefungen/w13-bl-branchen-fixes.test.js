@@ -12,7 +12,7 @@
      6. [P2] s34aArten: fehlende `farbe` auf § 34a-Qualifikationen mit Palette belegt.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
-import { createElement as h } from "react";
+import React, { createElement as h, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { BranchenregelwerkeEditor } from "../src/ansichten/BranchenregelwerkeEditor.jsx";
 import { BetriebUeberblick, betriebKennzahlen } from "../src/komponenten/betrieb-ueberblick.jsx";
 import { Kompetenzen, kompetenzArtenFuer } from "../src/ansichten/kompetenzen.jsx";
+import { Sheet } from "../src/ui/leisten.jsx";
 import { s34aArten, s34aEinrichten, s34aFehlt, s34aNachweise } from "../server/lib/s34a.mjs";
 import { validiereBranchenregelwerk, vorlageKlonen } from "../server/lib/branchenregelwerke.mjs";
 import { vorlagenFuer, TARIFWERKE } from "../src/tarifwerke.js";
@@ -131,6 +132,10 @@ describe("Fix 2 [P1]: BetriebUeberblick Tarifwerk-Layout", () => {
     const css = readFileSync(path.join(WURZEL, "src/app/start-stil.js"), "utf8");
     expect(css).toContain(".bt-tarif-kurz");
     expect(css).toContain(".bt-tarifwerk");
+    const m420 = css.match(/@media \(max-width: 420px\)\{\s*\.bt-tarif-kurz \.bt-werte\{grid-template-columns:minmax\(0,1fr\);\}[\s\S]*?\}\s*\}/);
+    expect(m420, "420px-Regel für Tarifwerk-Zusammenfassung").not.toBeNull();
+    expect(m420[0]).toContain(".bt-tarif-link{min-height:44px; display:inline-flex; align-items:center;}");
+    expect(m420[0]).not.toMatch(/color-mix\(|#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/i);
   });
 });
 
@@ -158,6 +163,81 @@ describe("Fix 3 [P1]: Kompetenzen ohne Pflege-Leck außerhalb von gruppe === pfl
       expect(html).toContain("MPBetreibV");
       expect(html).toContain("Behandlungspflege");
       expect(html).toContain("Beatmungsgerät");
+    }
+  });
+
+  function renderKompetenzenSheet(branche, oeffne) {
+    const interna = /** @type {any} */ (React).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+    const hooks = [];
+    const depsGleich = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+    const durch = () => {
+      let hi = 0;
+      const vorher = interna.H;
+      interna.H = {
+        useState(init) {
+          const i = hi++;
+          if (!(i in hooks)) hooks[i] = typeof init === "function" ? init() : init;
+          return [hooks[i], (w) => { hooks[i] = typeof w === "function" ? w(hooks[i]) : w; }];
+        },
+        useMemo(calc, deps) {
+          const i = hi++;
+          if (!hooks[i] || !depsGleich(hooks[i].deps, deps)) hooks[i] = { wert: calc(), deps };
+          return hooks[i].wert;
+        },
+      };
+      try { return Kompetenzen({ sitz: sitzMit(branche), akt: aktStub }); } finally { interna.H = vorher; }
+    };
+    const suche = (knoten, treffer) => {
+      if (!knoten || typeof knoten !== "object") return null;
+      if (Array.isArray(knoten)) {
+        for (const k of knoten) { const f = suche(k, treffer); if (f) return f; }
+        return null;
+      }
+      if (!isValidElement(knoten)) return null;
+      if (treffer(knoten)) return knoten;
+      const p = /** @type {any} */ (knoten.props);
+      return suche(p.right, treffer) || suche(p.children, treffer);
+    };
+    const erster = durch();
+    const knopf = suche(erster, oeffne);
+    expect(knopf, `${branche}: Auslöser für Sheet gefunden`).toBeTruthy();
+    /** @type {any} */ (knopf.props).onClick();
+    const zweiter = durch();
+    const sheet = suche(zweiter, (el) => el.type === Sheet && /** @type {any} */ (el.props).titel === "Kompetenz anlegen");
+    expect(sheet, `${branche}: Sheet „Kompetenz anlegen“ geöffnet`).toBeTruthy();
+    return renderToStaticMarkup(sheet);
+  }
+
+  it("im „Kompetenz anlegen“-Sheet nutzt Nicht-Pflege arten und branchenneutrale Platzhalter", () => {
+    const mitArt = (name) => (el) => /** @type {any} */ (el.props)["aria-label"] === `Kompetenz der Art ${name} anlegen`;
+    const hauptKnopf = (el) => /** @type {any} */ (el.props).children === "Kompetenz anlegen";
+    for (const br of ["sicherheit", "produktion", "gastronomie", "logistik", "handel", "reinigung", "werk_objektschutz", "leitstelle"]) {
+      const sheetHtml = renderKompetenzenSheet(br, hauptKnopf);
+      expect(sheetHtml, `${br}: kein Beatmung`).not.toMatch(/Beatmung|Servo-u|MPBetreibV|Behandlungspflege|Medizintechnik/);
+      expect(sheetHtml, `${br}: neutraler Bezeichnung-Hinweis`).toContain("Gabelstapler Halle 2");
+      expect(sheetHtml, `${br}: neutrale freigebende Stelle`).toContain("Sicherheitsfachkraft, Anlagenbetreiber");
+      expect(sheetHtml, `${br}: neutrale Grundlage`).toContain("§ 12 BetrSichV — Einweisung je Arbeitsmittel");
+      for (const [, name, text] of kompetenzArtenFuer(br)) {
+        const html = renderKompetenzenSheet(br, mitArt(name));
+        expect(html, `${br}/${name}: Beschreibung aus arten`).toContain(text);
+        expect(html, `${br}/${name}: kein Pflege-Leck`).not.toMatch(/Beatmung|Servo-u|MPBetreibV|Behandlungspflege|Medizintechnik/);
+      }
+    }
+  });
+
+  it("im „Kompetenz anlegen“-Sheet behält Pflege ihre Hinweise, Platzhalter und KOMPETENZ_ARTEN", () => {
+    const mitArt = (name) => (el) => /** @type {any} */ (el.props)["aria-label"] === `Kompetenz der Art ${name} anlegen`;
+    const hauptKnopf = (el) => /** @type {any} */ (el.props).children === "Kompetenz anlegen";
+    for (const br of ["pflege", "klinik", "ambulante_pflege"]) {
+      const sheetHtml = renderKompetenzenSheet(br, hauptKnopf);
+      expect(sheetHtml, `${br}: Beatmung Servo-u`).toContain("Beatmung Servo-u");
+      expect(sheetHtml, `${br}: Beatmungsgerät Servo-u`).toContain("Beatmungsgerät Servo-u");
+      expect(sheetHtml, `${br}: Medizintechnik`).toContain("Medizintechnik, Anlagenbetreiber");
+      expect(sheetHtml, `${br}: § 4 MPBetreibV`).toContain("§ 4 MPBetreibV — Einweisung je Gerät");
+      for (const [, name, text] of kompetenzArtenFuer(br)) {
+        const html = renderKompetenzenSheet(br, mitArt(name));
+        expect(html, `${br}/${name}: Beschreibung aus KOMPETENZ_ARTEN`).toContain(text);
+      }
     }
   });
 });

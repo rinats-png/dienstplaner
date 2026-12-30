@@ -135,7 +135,7 @@ describe("W13B Fix 1 (P1): regelHinweise bei geteiltem Dienst mit Lücke < 15 mi
 });
 
 describe("W13B Fix 2 (P2): leere Pause ('') in bestätigter Alt-Erfassung fällt auf Dienstart-Pause zurück", () => {
-  it("istZeitFuer, pruefZeitFuer, istStunden (Schnellpfad + Langpfad) und zeitnachweisZeilen stimmen überein", () => {
+  it("istZeitFuer, pruefZeitFuer, istStunden (Schnellpfad inkl. springer) und zeitnachweisZeilen stimmen überein", () => {
     const p = { id: "p1", vorname: "Anna", nachname: "Legacy", personalnummer: "10", eintritt: "2026-01-01", austritt: null, wochenstunden: 40, zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e-by" }], stundenuebertrag: 0 };
     const pSpringer = { ...p, springer: true };
     const mFast = basisMandant({
@@ -164,7 +164,7 @@ describe("W13B Fix 2 (P2): leere Pause ('') in bestätigter Alt-Erfassung fällt
       });
       // Schnellpfad in plan.mjs istStunden
       expect(istStunden(mNurEinTag, p, "2026-12").gesamt).toBe(8);
-      // Langpfad (springer) in plan.mjs istStunden
+      // Springer (ohne Zyklus) läuft in plan.mjs istStunden ebenfalls durch den Schnellpfad (nutztFast)
       const mLang = { ...mNurEinTag, personen: [pSpringer] };
       expect(istStunden(mLang, pSpringer, "2026-12").gesamt).toBe(8);
 

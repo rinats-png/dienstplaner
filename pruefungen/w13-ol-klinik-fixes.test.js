@@ -77,6 +77,15 @@ describe("W13 Fix 2 [P1]: Ehrliche Rollen-Preisauskunft nach Tarifkontingent", (
     expect(rollenAufpreisVorschau(ind, "planer", "2026-12", "2026-12-30")).toBeNull();
     expect(lies("src/ansichten/personal.jsx")).not.toContain("const preisWirkung = () => 0;");
   });
+
+  it("rechnet auch im Vergangenheitsmonat ab Monatsbeginn statt 0 €", () => {
+    mitTagesdatum("2026-12-30", () => {
+      expect(rollenAufpreisVorschau(basisMandant(1), "planer", "2026-11", "2026-12-30")).toBe(0);
+      expect(rollenAufpreisVorschau(basisMandant(2), "planer", "2026-11", "2026-12-30")).toBe(29);
+      expect(rollenAufpreisVorschau(basisMandant(1), "leitung", "2026-11", "2026-12-30")).toBe(39);
+      expect(rollenAufpreisVorschau(basisMandant(2), "planer", "2027-01", "2026-12-30")).toBe(29);
+    });
+  });
 });
 
 describe("W13 Fix 3 [P2]: ZeitkontenUebersicht (kein Schichtdienst & untermonatiger Kontobeginn)", () => {
@@ -110,6 +119,27 @@ describe("W13 Fix 3 [P2]: ZeitkontenUebersicht (kein Schichtdienst & untermonati
       expect(html).toContain('data-vermerk="kontobeginn-im-monat"');
       expect(html).toContain("Kontobeginn im Monat: ab 25.12.2026");
       expect(html).toContain("kein Schichtdienst");
+
+      const html01 = renderToStaticMarkup(h(ZeitkontenUebersicht, { sitz: { ...sitz, mandant: m01 }, ym: "2026-12" }));
+      expect(html01).not.toContain('data-vermerk="kontobeginn-im-monat"');
+    });
+  });
+
+  it("nutzt kontoZeitraum(m, null, ym).kontobeginn fail-safe statt rohem m.einstellungen.kontobeginn", () => {
+    mitTagesdatum("2026-12-30", () => {
+      const m = demoKlinikMandant({ stichtag: DEMO_KLINIK_STICHTAG });
+      const ol = m.personen.find((p) => p.rolle === "leitung");
+      const basisSitz = { rolle: "kunde", zugangRolle: "leitung", person: ol, mandant: m };
+
+      for (const wert of ["2026-12-32", "2026-02-30", null, undefined]) {
+        const mTest = { ...m, einstellungen: { ...m.einstellungen, kontobeginn: wert } };
+        const html = renderToStaticMarkup(h(ZeitkontenUebersicht, { sitz: { ...basisSitz, mandant: mTest }, ym: "2026-12" }));
+        expect(html, String(wert)).not.toContain('data-vermerk="kontobeginn-im-monat"');
+      }
+
+      const src = lies("src/komponenten/zeitkonten.jsx");
+      expect(src).toContain("kontoZeitraum(m, null, ym)");
+      expect(src).not.toContain("m.einstellungen.kontobeginn");
     });
   });
 });

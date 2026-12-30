@@ -50,7 +50,7 @@ describe("W13B MA-Fixes", () => {
         kontobeginnGeaendertVon: "p-leit",
         kontobeginnGeaendertAm: "2026-01-02T00:00:00.000Z",
         stundenkontoUebertrag: { "2027": { art: "grenzen", plus: 20, minus: 10 } },
-        feiertagsregel: { art: "soll-bleibt" },
+        feiertagsregel: { diensttag: "soll-bleibt", freierTag: "minderung" },
         kontoGrenzeHart: 40,
         resturlaubHinweise: "aus",
         resturlaubHinweiseVon: "p-leit",
@@ -64,10 +64,27 @@ describe("W13B MA-Fixes", () => {
         sonntagszuschlagPct: 50,
         lohnbuchhaltungEmail: "CANARY_PAYROLL@example.invalid",
         canarySetting: "CANARY_SECRET_991",
+        entwurfsmodell: {
+          aktiv: true,
+          am: "2026-12-01T10:00:00.000Z",
+          von: "p-leit",
+          nachweisStand: 2,
+          rechtsgrundlage: "CANARY_EM_RG",
+          verlauf: [{ aktion: "aktiviert", am: "2026-12-01T10:00:00.000Z", von: "p-leit", nachweisStand: 2, rechtsgrundlage: "CANARY_EM_VL" }],
+          migration: { zurueckgenommen: { am: "2026-12-02T10:00:00.000Z", von: "p-leit" } },
+          uebergangGemeldet: { am: "2026-12-03T10:00:00.000Z", fuer: "2026-12-01T10:00:00.000Z" },
+          extra: "CANARY_EM_EXTRA",
+        },
+        ruhezeitAusnahmeAbs2: {
+          bereich: "krankenhaus",
+          nachweis: "Versorgungsvertrag Nr. 1",
+          am: "2026-12-01T10:00:00.000Z",
+          von: "p-leit",
+        },
         mitbestimmungsnachweis: {
           stand: 2,
           vertretung: "mav",
-          vereinbarungen: [{ art: "bv", bezeichnung: "BV Schicht", abgeschlossenAm: "2026-06-01", gegenstand: "Entwurf", fundstelle: "Ordner 1", geheim: "CANARY_MN_V" }],
+          vereinbarungen: [{ art: "betriebsvereinbarung", bezeichnung: "BV Schicht", abgeschlossenAm: "2026-06-01", gegenstand: "Entwurf", fundstelle: "Ordner 1", geheim: "CANARY_MN_V" }],
           keineVertretungGrund: "",
           am: "2026-12-01T10:00:00.000Z",
           von: "p-leit",
@@ -86,9 +103,16 @@ describe("W13B MA-Fixes", () => {
     expect(ma.einstellungen.urlaubsfristen).toEqual({ ab: 2026 });
     expect(ma.einstellungen.kontobeginn).toBe("2026-01-01");
     expect(ma.einstellungen.stundenkontoUebertrag).toEqual({ "2027": { art: "grenzen", plus: 20, minus: 10 } });
-    expect(ma.einstellungen.feiertagsregel).toEqual({ art: "soll-bleibt" });
+    expect(ma.einstellungen.feiertagsregel).toEqual({ diensttag: "soll-bleibt", freierTag: "minderung" });
     expect(ma.einstellungen.kontoGrenzeHart).toBe(40);
     expect(ma.einstellungen.resturlaubHinweise).toBe("aus");
+    expect(ma.einstellungen.entwurfsmodell).toEqual({ aktiv: true });
+    expect(ma.einstellungen.ruhezeitAusnahmeAbs2).toEqual({
+      bereich: "krankenhaus",
+      nachweis: "Versorgungsvertrag Nr. 1",
+      am: "2026-12-01T10:00:00.000Z",
+      von: "p-leit",
+    });
     expect(ma.einstellungen.mitbestimmungsnachweis).toEqual({ vertretung: "mav" });
     for (const verboten of [
       "lohnFreigabeStandard", "aufbewahrungMonate", "stundenlohn", "nachtzuschlagPct",
@@ -105,12 +129,19 @@ describe("W13B MA-Fixes", () => {
 
     const br = betriebSicht(m, { rolle: "betriebsrat", ich: "p1" });
     expect(br.einstellungen.stundenkontoUebertrag).toEqual({ "2027": { art: "grenzen", plus: 20, minus: 10 } });
-    expect(br.einstellungen.feiertagsregel).toEqual({ art: "soll-bleibt" });
+    expect(br.einstellungen.feiertagsregel).toEqual({ diensttag: "soll-bleibt", freierTag: "minderung" });
     expect(br.einstellungen.kontoGrenzeHart).toBe(40);
+    expect(br.einstellungen.entwurfsmodell).toEqual({ aktiv: true });
+    expect(br.einstellungen.ruhezeitAusnahmeAbs2).toEqual({
+      bereich: "krankenhaus",
+      nachweis: "Versorgungsvertrag Nr. 1",
+      am: "2026-12-01T10:00:00.000Z",
+      von: "p-leit",
+    });
     expect(br.einstellungen.mitbestimmungsnachweis).toEqual({
       stand: 2,
       vertretung: "mav",
-      vereinbarungen: [{ art: "bv", bezeichnung: "BV Schicht", abgeschlossenAm: "2026-06-01", gegenstand: "Entwurf", fundstelle: "Ordner 1" }],
+      vereinbarungen: [{ art: "betriebsvereinbarung", bezeichnung: "BV Schicht", abgeschlossenAm: "2026-06-01", gegenstand: "Entwurf", fundstelle: "Ordner 1" }],
       keineVertretungGrund: "",
       am: "2026-12-01T10:00:00.000Z",
       verlauf: [{ stand: 2, am: "2026-12-01T10:00:00.000Z", vertretung: "mav", vereinbarungenHash: "abc123" }],
@@ -125,8 +156,15 @@ describe("W13B MA-Fixes", () => {
 
     const sv = betriebSichtSchicht(m, { rolle: "subplaner", ich: "p1", eigene: new Set(["e1"]), pool: new Set(), heute: "2026-12-30" });
     expect(sv.einstellungen.stundenkontoUebertrag).toEqual({ "2027": { art: "grenzen", plus: 20, minus: 10 } });
-    expect(sv.einstellungen.feiertagsregel).toEqual({ art: "soll-bleibt" });
+    expect(sv.einstellungen.feiertagsregel).toEqual({ diensttag: "soll-bleibt", freierTag: "minderung" });
     expect(sv.einstellungen.kontoGrenzeHart).toBe(40);
+    expect(sv.einstellungen.entwurfsmodell).toEqual({ aktiv: true });
+    expect(sv.einstellungen.ruhezeitAusnahmeAbs2).toEqual({
+      bereich: "krankenhaus",
+      nachweis: "Versorgungsvertrag Nr. 1",
+      am: "2026-12-01T10:00:00.000Z",
+      von: "p-leit",
+    });
     expect(sv.einstellungen.mitbestimmungsnachweis).toEqual({ vertretung: "mav" });
     expect(sv.einstellungen.ausfallkette).toEqual({ an: true, notfallParallel: false });
     expect(sv.einstellungen.stundenlohn).toBeUndefined();

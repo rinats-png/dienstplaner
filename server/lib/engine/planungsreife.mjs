@@ -81,6 +81,7 @@ function luecke(p, text, ids = [], hinweis = false, behebung = null, extra = nul
   const prioritaet = (extra && extra.prioritaet) || (hinweis ? "hinweis" : "kritisch");
   const ziel = extra && extra.ziel ? extra.ziel : null;
   const eintrag = { text, ids: sortIds, hinweis, prioritaet };
+  if (extra && extra.personenbezogen === true) eintrag.personenbezogen = true;
   if (behebung) eintrag.behebung = behebung;
   if (ziel) eintrag.ziel = ziel;
   p.luecken.push(eintrag);
@@ -140,6 +141,7 @@ export function planungsreife(daten, optionen = {}) {
     const luecken = punkte
       .flatMap((x) => x.luecken.map((l) => {
         const eintrag = { punkt: x.id, text: l.text, ids: l.ids, hinweis: l.hinweis, prioritaet: l.prioritaet || (l.hinweis ? "hinweis" : "kritisch") };
+        if (l.personenbezogen === true) eintrag.personenbezogen = true;
         if (l.behebung) eintrag.behebung = l.behebung;
         if (l.ziel) eintrag.ziel = l.ziel;
         return eintrag;
@@ -391,7 +393,7 @@ export function planungsreife(daten, optionen = {}) {
     `Bei ${n(ungueltigePersonQual.length, "Person", "Personen")} sind die Qualifikationen ungültig erfasst.`,
     ungueltigePersonQual, false,
     "In der Personalakte nur gültige Qualifikationskennungen (Liste von Textkennungen) hinterlegen.",
-    { prioritaet: "kritisch", ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...ungueltigePersonQual].sort() } });
+    { prioritaet: "kritisch", personenbezogen: true, ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...ungueltigePersonQual].sort() } });
   if (qualRoh) {
     const unbekanntePersonQual = idsOhne((x) => Array.isArray(x.qualifikationen)
       && x.qualifikationen.some((q) => istNichtLeererText(q) && !quals.has(q)));
@@ -399,13 +401,13 @@ export function planungsreife(daten, optionen = {}) {
       `Bei ${n(unbekanntePersonQual.length, "Person", "Personen")} verweist mindestens eine Qualifikation auf einen unbekannten Eintrag.`,
       unbekanntePersonQual, false,
       "In der Personalakte nur im Katalog angelegte Qualifikationen zuordnen oder fehlende Qualifikationen anlegen.",
-      { prioritaet: "kritisch", ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...unbekanntePersonQual].sort() } });
+      { prioritaet: "kritisch", personenbezogen: true, ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...unbekanntePersonQual].sort() } });
   }
   const ohneQualAngabe = idsOhne((x) => x.qualifikationen === undefined || x.qualifikationen === null);
   if (ohneQualAngabe.length) {
     const text = `Bei ${n(ohneQualAngabe.length, "Person", "Personen")} sind die Qualifikationen nicht erfasst.`;
     luecke(p.qualifikationen, text, ohneQualAngabe, !verlangt.size, null,
-      { prioritaet: verlangt.size ? "kritisch" : "hinweis", ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...ohneQualAngabe].sort() } }); // Pflicht nur, wenn Dienste Qualifikationen verlangen
+      { prioritaet: verlangt.size ? "kritisch" : "hinweis", personenbezogen: true, ziel: { ansicht: "personal", bereich: "qualifikationen", ids: [...ohneQualAngabe].sort() } }); // Pflicht nur, wenn Dienste Qualifikationen verlangen
   }
   for (const [qid, k] of [...verlangt.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))) {
     const traeger = planbar.filter((x) => Array.isArray(x.qualifikationen) && x.qualifikationen.includes(qid)).map((x) => String(x.id ?? "?"));

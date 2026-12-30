@@ -11,7 +11,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Btn, Card, CardHead, Leer, Pill } from "../ui/bausteine.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { KontobeginnHinweis } from "./kontobeginn-hinweis.jsx";
-import { kontoSichtbar } from "../lib/fachlogik.js";
+import { kontoSichtbar, kontoZeitraum } from "../lib/fachlogik.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon, grenzenVon, grenzenText } from "../lib/zeitkonten.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { n2, sgn } from "../lib/format.js";
@@ -79,7 +79,8 @@ export function ZeitkontenUebersicht({ sitz, ym, akt }) {
   const zeilen = useMemo(() => zeitkontenZeilen(sitz, m, ym), [sitz, m, ym]);
   const s = zeitkontenSumme(zeilen);
   const kannAusgeben = !!(akt && typeof akt.exportZeitkonten === "function");
-  const kb = m.einstellungen && typeof m.einstellungen.kontobeginn === "string" ? m.einstellungen.kontobeginn : "";
+  const kbRaw = m && typeof ym === "string" ? kontoZeitraum(m, null, ym)?.kontobeginn : null;
+  const kb = typeof kbRaw === "string" ? kbRaw : "";
   const kbImMonat = kb.startsWith(`${ym}-`) && kb !== `${ym}-01` ? kb : "";
   return (
     <div data-zeitkonten>
