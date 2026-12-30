@@ -248,22 +248,28 @@ keinen Weg über das Netz, keinen zweiten Betreiberzugang „für den Notfall“
 
 - **Erkennen:** Die Betreiberkonsole verlangt den zweiten Faktor, der Betreiber hat weder Authenticator noch
   Wiederherstellungscode. Kein Systemalarm — die Meldung kommt vom Betreiber selbst.
-- **Sofortmaßnahme:** Erst einen Wiederherstellungscode versuchen (das Erneuerungsskript nimmt ihn statt des
-  6-stelligen Codes an). Ist der Verlust nicht erklärbar (Gerät gestohlen, Code weitergegeben), zuerst §10 prüfen. Wer
+- **Sofortmaßnahme:** Erst einen der `10` einmaligen Wiederherstellungscodes (`WIEDERHERSTELLUNG_ANZAHL=10`)
+  versuchen (das Erneuerungsskript nimmt ihn statt des 6-stelligen Codes an) und danach über `WR-2` mit frischem
+  TOTP erneuern. Ist der Verlust nicht erklärbar (Gerät gestohlen, Code weitergegeben), zuerst §10 prüfen. Wer
   den Faktor zurücksetzt, braucht beides: Bedienung des Servers **und** den Betreibercode.
 - **Diagnose (lesend):** Wie viele Betreibercodes sind aktiv? Prüfung mit `deploy/betreiber/zugaenge-kontrolle.mjs`
   (Aufruf in [BETREIBER-ZUGAENGE-ERNEUERN.md](BETREIBER-ZUGAENGE-ERNEUERN.md) bzw. `docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md`
   Abschnitt D). Erwartet: `Betreibercodes aktiv 1`. Zeigt die Kontrolle mehr als einen aktiven Betreibercode (größer als 1),
   nicht weitermachen: erst klären, woher der zusätzliche Code stammt (Raum, Kennung, Anlagezeit).
 - **Behebung:** Offline-Rücksetzung mit `werkzeug/betreiber-2fa-zuruecksetzen.mjs`, Ablauf
-  [BETREIBER-ZUGAENGE-ERNEUERN.md](BETREIBER-ZUGAENGE-ERNEUERN.md) „Notfall: Authenticator verloren“: Server stoppen,
-  Betreibercode verdeckt eingeben (`read -rs C`, Zeile 1) sowie WR-4-Einmal-Token verdeckt eingeben (`read -rs T`,
-  Zeile 2) und beides per Pipe an das Werkzeug mit `--ja --fall W-…` und `CENTRIC_BETREIBER_WR4_FREIGABE=1` übergeben
-  (nie als Argument), Server starten, das neue Geheimnis in der App eintragen und mit dem ersten Code bestätigen.
-  **Fail-Closed-Regel (WR-4):** Ohne aktivierten Schalter und ohne vorab hinterlegte, aktive zweite Vertrauensperson
-  (Vertrauensperson benannt, vormals BE-06; technische Freigabe und Einrichtung stehen noch aus) bricht das Werkzeug ab; es gibt keinen Mastercode, keinen E-Mail-only-Reset
-  und keinen Ein-Personen-Rückweg. Alle Sitzungen des Codes enden; neue Wiederherstellungscodes erscheinen bei der
-  Bestätigung. Die Anwendung ist während der Rücksetzung kurz nicht erreichbar.
+  [BETREIBER-ZUGAENGE-ERNEUERN.md](BETREIBER-ZUGAENGE-ERNEUERN.md) „Notfall: Authenticator verloren“ (nur bei
+  späterer ausdrücklicher Aktivierung von `WR-4`): Server stoppen, Betreibercode verdeckt eingeben (`read -rs C`,
+  Zeile 1) sowie WR-4-Einmal-Token verdeckt eingeben (`read -rs T`, Zeile 2) und beides per Pipe an das Werkzeug mit
+  `--ja --fall W-…` und `CENTRIC_BETREIBER_WR4_FREIGABE=1` übergeben (nie als Argument), Server starten, das neue
+  Geheimnis in der App eintragen und mit dem ersten Code bestätigen.
+  **Fail-Closed-Regel & Doppelverlust-Grenze (`WR-4`, `OP-04` vom `2026-12-30 11:49 CET`):** Im Einzelunternehmen
+  besteht keine verpflichtende Ehepartner- oder Vertrauensperson (die frühere Pflichtbenennung, vormals `BE-06`,
+  entfällt). `WR-4` ist absichtlich inaktiv (`CENTRIC_BETREIBER_WR4_FREIGABE=AUS`, `0` Vertrauenspersonen, `0` Fälle).
+  `werkzeug/betreiber-2fa-zuruecksetzen.mjs` bleibt auf `WR-4` fail-closed: Ohne aktivierten Schalter und vorab
+  hinterlegte, aktive Vertrauensperson bricht das Werkzeug ab — es gibt keinen Solo-Offline-Reset, keinen Mastercode,
+  keinen E-Mail-only-Reset und keinen Ein-Personen-Rückweg. Bei einem künftig freigegebenen Reset enden alle
+  Sitzungen des Codes; neue Wiederherstellungscodes erscheinen bei der Bestätigung, und die Anwendung ist während
+  der Rücksetzung kurz nicht erreichbar.
   Fehlt auch der Betreibercode selbst, gilt der Ablauf der Zugangserneuerung (E-8), nicht dieser Weg.
 - **Nachbereitung:** Kontrolle erneut ausführen (`Betreibercodes aktiv 1`, mit Faktor 1), `/gesund` ohne „kritisch“.
   Vorgang festhalten (Datum, Anlass, wer den Server bedient hat); keine Codes, Geheimnisse oder Wiederherstellungscodes

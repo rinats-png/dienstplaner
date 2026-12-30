@@ -45,11 +45,11 @@
 - **Nachkontrolle:** `GET /zustellung/schluessel` (`vapid` gesetzt), `GET /zustellung/status` (`zugestellt`), `/gesund?detail=1` (`0` Push-`401/403`-Fehler).
 - **Dauer:** ca. `7 min`.
 
-### Schritt 6 — Persönliche Betreiber-2FA, Recovery & Wiederherstellung (`E-10`, `FN:Z9`, `FN:Z11`, `WR-5`, `WR-4`)
-- **Was tun:** Betreiberanmeldung mit TOTP prüfen; aktuelle `10` Recovery-Codes von Verwalter + Betreiber im Passwortmanager verifizieren (Alt-Codes entfernen); Quittung `WP:WR-5` (`docs/acc45/KONTO-WIEDERHERSTELLUNG.md`) prüfen/zeichnen; zweite Vertrauensperson (`WR-4`, bereits benannt; technische Freigabe und Einrichtung stehen noch aus) mit Minimalrechten anlegen und 2FA testen.
-- **Warum:** Persönliche 2FA-Apps, Tresore und formale Quittungen sind personengebunden.
+### Schritt 6 — Persönliche Betreiber-2FA, Recovery & Wiederherstellung (`E-10`, `FN:Z9`, `FN:Z11`, `WR-5`, `WR-4`, `OP-04`)
+- **Was tun:** Betreiberanmeldung mit TOTP prüfen; aktuelle `10` einmalige Recovery-Codes (`WIEDERHERSTELLUNG_ANZAHL=10`) von Verwalter + Betreiber im Passwortmanager verifizieren (Alt-Codes entfernen) sowie Erneuerungsweg über `WR-2` mit frischem TOTP bestätigen; Quittung `WP:WR-5` (`docs/acc45/KONTO-WIEDERHERSTELLUNG.md`) prüfen/zeichnen. Nach Betreiberentscheidung `OP-04` (`2026-12-30 11:49 CET`, Einzelunternehmen) ist **keine** Ehepartner- oder Vertrauensperson verpflichtend; `WR-4` bleibt absichtlich inaktiv (`CENTRIC_BETREIBER_WR4_FREIGABE=AUS`, `0` Vertrauenspersonen, `0` Fälle).
+- **Warum:** Persönliche 2FA-Apps, Tresore und formale Quittungen sind personengebunden. Bei Doppelverlust (Authenticator und alle `10` Recovery-Codes) bleibt `werkzeug/betreiber-2fa-zuruecksetzen.mjs` auf `WR-4` absichtlich fail-closed (kein Solo-Offline-Reset, kein Mastercode, kein E-Mail-only-Reset).
 - **Wo genau:** Authenticator-App, Passwortmanager, Betreiberkonsole `https://<APP_HOST>`.
-- **Erwartetes Ergebnis:** 2FA aktiv & verifiziert; `0` Alt-Codes im Tresor; `WR-5` quittiert; `WR-4` (sobald freigegeben) im Trockenlauf bestätigt.
+- **Erwartetes Ergebnis:** 2FA aktiv & verifiziert; `10` aktuelle Recovery-Codes (`WIEDERHERSTELLUNG_ANZAHL=10`), `0` Alt-Codes im Tresor; `WR-2`-Erneuerung mit frischem TOTP bekannt; `WR-5` quittiert; `WR-4` bewusst inaktiv (`CENTRIC_BETREIBER_WR4_FREIGABE=AUS`, `0` VPs, `0` Fälle).
 - **Nachkontrolle:** Audit-Protokoll (ohne Secrets) und `zugaenge-kontrolle.mjs` (`mit Faktor 1`).
 - **Dauer:** ca. `12 min`.
 
@@ -96,5 +96,5 @@
 
 - [ ] Durchführung der Sitzung (ca. `60–75 min` netto) auf dem Zielsystem und mit physischen Endgeräten.
 - [ ] Reale SMTP-Testmail (M-3..M-5) & reale WebPush-Zustellung (P-2..P-5) auf Android/iOS.
-- [ ] Quittierung `WP:WR-5` sowie technische Freigabe, Einrichtung und 2FA-Test `WR-4` (Vertrauensperson benannt).
+- [ ] Quittierung `WP:WR-5` (kein `WR-4`-Pflichtsetup nach `OP-04` vom `2026-12-30 11:49 CET`, Einzelunternehmen; `CENTRIC_BETREIBER_WR4_FREIGABE=AUS`, `0` Vertrauenspersonen, `0` Fälle; Doppelverlust über `werkzeug/betreiber-2fa-zuruecksetzen.mjs` bleibt fail-closed).
 - [ ] Prüfung der VPS-`.env`-Schalter, Caddy-Konfiguration, GitHub-Rulesets und `E-14` / `FN:S3,S5,Z10,T11` bei `0` echten Kundendaten.
