@@ -64,13 +64,22 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
     const probe = altplanZeilenAusTabelle(ausschnitt, { jahr, mitKopfIdx: true });
     if (probe.status === "ok") {
       const lokalerIdx = Number.isInteger(probe.kopfIdx) ? probe.kopfIdx : 0;
-      kopfIdx = lokalerIdx === 0 ? i : (naechsteIdx >= 0 ? naechsteIdx : i);
+      const kandidatIdx = lokalerIdx === 0 ? i : (naechsteIdx >= 0 ? naechsteIdx : i);
+      if (kandidatIdx >= kopfSuche) continue;
+      kopfIdx = kandidatIdx;
       aufbau = probe.aufbau;
       transponiert = probe.aufbau === "matrix" && ausschnitt.length === 2
         && altplanZeilenAusTabelle([tabelle[kopfIdx]], { jahr }).status !== "ok";
       break;
     }
-    if (probe.grund === "jahr_fehlt" || probe.grund === "spalten_mehrdeutig" || probe.grund === "wochentag_konflikt") return probe;
+    if (probe.grund === "jahr_fehlt" || probe.grund === "spalten_mehrdeutig" || probe.grund === "wochentag_konflikt") {
+      if (naechsteIdx >= kopfSuche) {
+        const allein = altplanZeilenAusTabelle([tabelle[i]], { jahr });
+        const alleinNaechste = altplanZeilenAusTabelle([tabelle[naechsteIdx]], { jahr });
+        if (allein.grund !== probe.grund && alleinNaechste.grund === probe.grund) continue;
+      }
+      return probe;
+    }
   }
   if (kopfIdx < 0) return { status: "nicht_erkannt", grund: "kopf" };
   const kopf = tabelle[kopfIdx];

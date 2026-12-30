@@ -1316,7 +1316,7 @@ const ALTPLAN_MAKRO_ABGEWIESEN = "Dateien mit Makros (xlsm/VBA) werden nicht gel
 
 const BLATT_HISTORISCH_RE = /(?:^|[\s_-])(?:archiv|alt|backup|bak|histor(?:ie|isch)?|vorjahr|old|ehemalig)(?:[\s_-]|$|\d)/i;
 const BLATT_ALTERNATIV_RE = /(?:^|[\s_-])(?:v\d+|entwurf|draft|variante|kopie|copy|test|probe|alternativ|neu\d*)(?:[\s_-]|$|\d)/i;
-const ZEILE_SUMME_RE = /^(?:summe|gesamt(?:stunden|besetzung|zeit)?|total|zwischensumme|uebertrag|übertrag|soll(?:\s*stunden|\s*zeit)?|ist(?:\s*stunden|\s*zeit)?|anzahl|köpfe|koepfe|besetzung)\b/i;
+const ZEILE_SUMME_RE = /^(?:summe|gesamt(?:stunden|besetzung|zeit)?|total|zwischensumme|uebertrag|übertrag|soll(?:\s*stunden|\s*zeit)?|ist(?:\s*stunden|\s*zeit)?|anzahl|köpfe|koepfe|besetzung)(?![A-Za-zÄÖÜäöüß0-9_])/i;
 const ZEILE_KONTROLLE_RE = /^(?:kontrolle|prüfung|pruefung|diff(?:erenz)?|soll\s*[/\\-]\s*ist|abweichung|check|saldo|kontrollsumme)\b/i;
 const ZEILE_FUSSNOTE_RE = /^(?:\*+|†|‡|hinweis\s*:|anm(?:\.|erkung)\s*:|stand\s*:|\d+\)|[a-z]\)\s)/i;
 const ZEILE_LEGENDE_RE = /^(?:legende|abkürzungen|abkuerzungen|kürzel|kuerzel|bedeutung)\b/i;
@@ -1962,50 +1962,62 @@ function zeilenRollenErkennen(zeilen) {
   const rollen = [];
   let kopfTokens = null;
   let kopfErkannt = false;
+  let kopfErsteSpalte = -1;
   let ersteNichtLeereIdx = -1;
+  let letzteRolle = null;
+  const merkeRolle = (rolle) => { rollen.push(rolle); letzteRolle = rolle; };
   for (let r = 0; r < zeilen.length; r++) {
     const z = zeilen[r];
     const texte = z.map(zellTextAusWert).map((s) => s.trim()).filter(Boolean);
     if (texte.length === 0) { rollen.push("leer"); continue; }
     const erstes = texte[0];
+    const ersteSpalte = z.findIndex((c) => zellTextAusWert(c).trim() !== "");
     if (ZEILE_LEGENDE_RE.test(erstes) || (texte.length >= 2 && texte.filter((t) => LEGENDE_PAAR_RE.test(t)).length >= Math.min(2, texte.length))) {
-      rollen.push("legende");
+      merkeRolle("legende");
       continue;
     }
-    if (ZEILE_KONTROLLE_RE.test(erstes)) { rollen.push("kontrollzeile"); continue; }
-    if (ZEILE_SUMME_RE.test(erstes)) { rollen.push("summenzeile"); continue; }
-    if (ZEILE_FUSSNOTE_RE.test(erstes) && texte.length <= 2) { rollen.push("fussnote"); continue; }
+    if (ZEILE_KONTROLLE_RE.test(erstes)) { merkeRolle("kontrollzeile"); continue; }
+    if (ZEILE_SUMME_RE.test(erstes)) { merkeRolle("summenzeile"); continue; }
+    if (ZEILE_FUSSNOTE_RE.test(erstes) && texte.length <= 2) { merkeRolle("fussnote"); continue; }
     const normTokens = texte.map((t) => t.toLowerCase().replace(/\s+/g, " "));
     if (!kopfTokens && normTokens.length >= 2) {
       kopfTokens = new Set(normTokens);
       kopfErkannt = true;
+      kopfErsteSpalte = ersteSpalte;
       ersteNichtLeereIdx = r;
-      rollen.push("kopfzeile");
+      merkeRolle("kopfzeile");
       continue;
     }
     /* Titel-Banner (<= 2 Zellen) direkt vor einer breiteren echten Kopfzeile (>= 4 Zellen):
        echte Kopfzeile übernimmt kopfTokens, damit wiederholte Kopfzeilen erkannt werden. */
     if (kopfErkannt && r === ersteNichtLeereIdx + 1 && kopfTokens.size <= 2 && normTokens.length >= 4) {
       kopfTokens = new Set(normTokens);
-      rollen.push("kopfzeile");
+      kopfErsteSpalte = ersteSpalte;
+      merkeRolle("kopfzeile");
       continue;
     }
     if (!kopfErkannt) {
-      rollen.push("kopfzeile");
+      merkeRolle("kopfzeile");
       continue;
     }
-    if (kopfErkannt && normTokens.length >= 2 && normTokens.every((t) => WOCHENTAG_KOPF_TOKENS.has(t.replace(/\.$/, "")))) {
-      rollen.push("kopfzeile");
+    if (
+      kopfErkannt
+      && (letzteRolle === "kopfzeile" || letzteRolle === "wiederholte_kopfzeile")
+      && ersteSpalte > kopfErsteSpalte
+      && normTokens.length >= 2
+      && normTokens.every((t) => WOCHENTAG_KOPF_TOKENS.has(t.replace(/\.$/, "")))
+    ) {
+      merkeRolle("kopfzeile");
       continue;
     }
     if (kopfTokens && normTokens.length >= 2) {
       const treffer = normTokens.filter((t) => kopfTokens.has(t)).length;
       if (treffer / normTokens.length >= 0.75) {
-        rollen.push("wiederholte_kopfzeile");
+        merkeRolle("wiederholte_kopfzeile");
         continue;
       }
     }
-    rollen.push("daten");
+    merkeRolle("daten");
   }
   return rollen;
 }

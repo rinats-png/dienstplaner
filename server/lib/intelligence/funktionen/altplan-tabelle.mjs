@@ -235,13 +235,11 @@ function kopfLesen(zeile, jahr) {
   return { aufbau: liste ? "liste" : "matrix", felder, tage: liste ? [] : tage, wtSp };
 }
 
-/** Personenangaben einer Zeile; „Nachname, Vorname“ in der Namensspalte wird getrennt. */
+/** Personenangaben einer Zeile; Klammer-Marker (Qualifikation/Schutz) entfernen und „Nachname, Vorname“ trennen. */
 function personVon(zeile, felder) {
   const p = {};
   for (const f of PERSONENFELDER) if (f in felder) { const t = bereinigterZellText(zeile[felder[f]]); if (t) p[f] = t; }
-  const teile = p.name ? p.name.split(",").map((s) => s.trim()) : [];
-  if (teile.length === 2 && teile[0] && teile[1] && !p.nachname && !p.vorname) { delete p.name; p.nachname = teile[0]; p.vorname = teile[1]; }
-  return p;
+  return personUndQualifikationAusPerson(p).person;
 }
 const zeit = (zelle) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/.exec(bereinigterZellText(zelle)); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null; };
 
@@ -288,7 +286,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
             if (["wochentag", "wt", "tagname"].includes(k)) continue;
             if (pSeen.has(k)) pDup = true;
             pSeen.add(k);
-            personenSpalten.push({ spalte: s, person: personAusText(raw) });
+            personenSpalten.push({ spalte: s, person: personUndQualifikationAusPerson(personAusText(raw)).person });
           }
           if (personenSpalten.length) {
             if (pDup) return nichtErkannt("spalten_mehrdeutig");
@@ -311,7 +309,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
             if (["wochentag", "wt", "tagname"].includes(k)) continue;
             if (pSeen.has(k)) pDup = true;
             pSeen.add(k);
-            personenSpalten.push({ spalte: s, person: personAusText(raw) });
+            personenSpalten.push({ spalte: s, person: personUndQualifikationAusPerson(personAusText(raw)).person });
           }
           if (personenSpalten.length) {
             if (pDup) return nichtErkannt("spalten_mehrdeutig");

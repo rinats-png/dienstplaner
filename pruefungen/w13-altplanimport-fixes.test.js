@@ -230,6 +230,95 @@ describe("W13B Altplanimport-Fixes #1–#8", () => {
     expect(r.status).toBe("ok");
     expect(r.zeilen.map((z) => z.datum)).toEqual(["2026-11-01", "2026-11-02"]);
   });
+
+  it("W14 Follow-up #1/#3/#4: personVon (FK, OP), Umlaut-Wortgrenzen/Wochentags-Datenzeile, CSV-Trenner & deutsche Monatsnamen in altplanStelle", () => {
+    // #1: altplanZeilenAusTabelle (normal & transponiert) entfernt (FK, OP) und trennt Nachname/Vorname
+    const zNorm = altplanZeilenAusTabelle([["Name", "01.11.2026"], ["Müller, Anna (FK, OP)", "F"]]);
+    expect(zNorm.status).toBe("ok");
+    expect(zNorm.zeilen).toEqual([{ nachname: "Müller", vorname: "Anna", datum: "2026-11-01", kuerzel: "F" }]);
+    expect(JSON.stringify(zNorm)).not.toMatch(/(?:^|[^A-Za-z])OP(?:$|[^A-Za-z])/);
+
+    const zTrans = altplanZeilenAusTabelle([["Datum", "Müller, Anna (FK, OP)"], ["01.11.2026", "F"]]);
+    expect(zTrans.status).toBe("ok");
+    expect(zTrans.zeilen).toEqual([{ nachname: "Müller", vorname: "Anna", datum: "2026-11-01", kuerzel: "F" }]);
+    expect(JSON.stringify(zTrans)).not.toMatch(/(?:^|[^A-Za-z])OP(?:$|[^A-Za-z])/);
+
+    // #3a: ZEILE_SUMME_RE behandelt Umlaute als Wortzeichen, Summenzeilen bleiben erkannt
+    const sumUml = parseAltplanText({
+      text: "Name;01.11.2026;02.11.2026\nGesamtüber;F;S\nSollöhr;F;S\nIstärzte;F;S\nKöpfeö;F;S\nGesamtstunden;1;2\nGesamt;1;2\nGesamt-Std.;1;2\nÜbertrag;1;2\nSumme;2;2\n",
+    });
+    expect(sumUml.blaetter[0].zeilenRollen).toEqual([
+      "kopfzeile",
+      "daten",
+      "daten",
+      "daten",
+      "daten",
+      "summenzeile",
+      "summenzeile",
+      "summenzeile",
+      "summenzeile",
+      "summenzeile",
+    ]);
+
+    // #3b: Datenzeilen wie "Do;Fr;Fr;Sa" werden nicht als Wochentags-Kopfzeile verworfen; echte Unterzeilen (auch nach wiederholtem Kopf) bleiben kopfzeile
+    const wtDo = parseAltplanText({
+      text: "Name;01.11.2026;02.11.2026;03.11.2026\n;So;Mo;Di\nDo;Fr;Fr;Sa\nAnna;F;S;F\nDo;Fr;Fr;Fr\nName;01.11.2026;02.11.2026;03.11.2026\n;So;Mo;Di\nBen;S;F;S\n",
+    });
+    expect(wtDo.blaetter[0].zeilenRollen).toEqual([
+      "kopfzeile",
+      "kopfzeile",
+      "daten",
+      "daten",
+      "daten",
+      "wiederholte_kopfzeile",
+      "kopfzeile",
+      "daten",
+    ]);
+    const wtDoDirekt = parseAltplanText({
+      text: "Name;01.11.2026;02.11.2026\nDo;Fr;Fr\n",
+    });
+    expect(wtDoDirekt.blaetter[0].zeilenRollen).toEqual(["kopfzeile", "daten"]);
+
+    // #4a: Ein einzelnes '|' oder '\t' in einer Titelzeile darf Komma-CSV nicht kippen; Konsistenz wie Server
+    expect(altplanTabelleAusText("Dienstplan | Station A\nName,01.11.2026,02.11.2026\nAnna,F,S")).toEqual({
+      tabelle: [
+        ["Dienstplan | Station A"],
+        ["Name", "01.11.2026", "02.11.2026"],
+        ["Anna", "F", "S"],
+      ],
+    });
+    expect(altplanTabelleAusText("Dienstplan\tStand 2026\nName,01.11.2026\nAnna,F")).toEqual({
+      tabelle: [
+        ["Dienstplan\tStand 2026"],
+        ["Name", "01.11.2026"],
+        ["Anna", "F"],
+      ],
+    });
+    expect(altplanTabelleAusText('Name,Info,01.11.2026\nAnna,"A ""|"" B",F')).toEqual({
+      tabelle: [
+        ["Name", "Info", "01.11.2026"],
+        ["Anna", 'A "|" B', "F"],
+      ],
+    });
+
+    // #4b: altplanStelle erkennt deutsche Monatsnamen mit 4-stelligem Jahr
+    expect(altplanStelle([["Name", "1. Nov. 2026"], ["Anna Müller", "F"]], { zeile: 2, spalte: 2 })).toEqual({
+      person: "Anna Müller",
+      datum: "1. Nov. 2026",
+    });
+    expect(altplanStelle([["Name", "2. November 2026"], ["Anna Müller", "F"]], { zeile: 2, spalte: 2 })).toEqual({
+      person: "Anna Müller",
+      datum: "2. November 2026",
+    });
+    expect(altplanStelle([["Name", "15. März 2026"], ["Anna Müller", "F"]], { zeile: 2, spalte: 2 })).toEqual({
+      person: "Anna Müller",
+      datum: "15. März 2026",
+    });
+    expect(altplanStelle([["Name", "Datum", "Kürzel"], ["Anna Müller", "15. Sept. 2026", "F"]], { zeile: 2 })).toEqual({
+      person: "Anna Müller",
+      datum: "15. Sept. 2026",
+    });
+  });
 });
 
 describe("W13B HTTP-Endpunkt /api/altplan-vorschau (#1, #2, #5) & ALTPLAN_UPLOAD_AN=false", () => {
@@ -363,5 +452,83 @@ describe("W13B HTTP-Endpunkt /api/altplan-vorschau (#1, #2, #5) & ALTPLAN_UPLOAD
       expect.objectContaining({ code: "LEERE_SPALTENUEBERSCHRIFT", spalte: 3 }),
       expect.objectContaining({ code: "LEERE_SPALTENUEBERSCHRIFT", spalte: 5 }),
     ]));
+  });
+
+  it("W14 Follow-up #1: /api/altplan-vorschau ordnet \"Müller, Anna (FK, OP)\" Anna Müller zu (ohne OP-Leck)", async () => {
+    const res = await post(altplanHandler, "/api/altplan-vorschau", {
+      tabelle: [["Name", "01.11.2026"], ["Müller, Anna (FK, OP)", "F"]],
+    }, tok);
+    expect(res.status).toBe(200);
+    expect(res.json.status).toBe("ok");
+    expect(res.json.vorschau.zahlen.zugeordnet).toBe(1);
+    expect(res.json.vorschau.zahlen.unbekanntePerson).toBe(0);
+    expect(res.json.vorschau.unterschied.zeilen[0]).toMatchObject({ personId: "p1", vorschlag: "dF" });
+    expect(JSON.stringify(res.json)).not.toMatch(/(?:^|[^A-Za-z])OP(?:$|[^A-Za-z])/);
+  });
+
+  it("W14 Follow-up #2: /api/altplan-vorschau respektiert KOPF_SUCHE=40 konsistent (Zeile 40 ok, Zeile 41 nicht_erkannt)", async () => {
+    const t39 = [
+      ...Array.from({ length: 39 }, (_, i) => [`Titel ${i + 1}`]),
+      ["Personalnummer", "01.11.2026"],
+      ["1001", "F"],
+    ];
+    const r39 = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: t39 }, tok);
+    expect(r39.status).toBe(200);
+    expect(r39.json.status).toBe("ok");
+    expect(r39.json.vorschau.zahlen.gesamt).toBe(1);
+    expect(r39.json.herkunft[0]).toEqual({ zeile: 41, spalte: 2 });
+
+    const t39Trans = [
+      ...Array.from({ length: 39 }, (_, i) => [`Titel ${i + 1}`]),
+      ["Datum", "1001"],
+      ["01.11.2026", "F"],
+    ];
+    const r39Trans = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: t39Trans }, tok);
+    expect(r39Trans.status).toBe(200);
+    expect(r39Trans.json.status).toBe("ok");
+    expect(r39Trans.json.vorschau.zahlen.gesamt).toBe(1);
+    expect(r39Trans.json.herkunft[0]).toEqual({ zeile: 41, spalte: 2 });
+
+    const t39BadWt = [
+      ...Array.from({ length: 39 }, (_, i) => [`Titel ${i + 1}`]),
+      ["Personalnummer", "01.11.2026", "02.11.2026"],
+      ["", "Mo", "Di"],
+      ["1001", "F", "S"],
+    ];
+    const r39BadWt = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: t39BadWt }, tok);
+    expect(r39BadWt.status).toBe(200);
+    expect(r39BadWt.json.status).toBe("nicht_erkannt");
+    expect(r39BadWt.json.grund).toBe("wochentag_konflikt");
+
+    const t40 = [
+      ...Array.from({ length: 40 }, (_, i) => [`Titel ${i + 1}`]),
+      ["Personalnummer", "01.11.2026"],
+      ["1001", "F"],
+    ];
+    const r40 = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: t40 }, tok);
+    expect(r40.status).toBe(200);
+    expect(r40.json.status).toBe("nicht_erkannt");
+    expect(r40.json.grund).toBe("kopf");
+
+    const t40NoYear = [
+      ...Array.from({ length: 40 }, (_, i) => [`Titel ${i + 1}`]),
+      ["Personalnummer", "01.11."],
+      ["1001", "F"],
+    ];
+    const r40NoYear = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: t40NoYear }, tok);
+    expect(r40NoYear.status).toBe(200);
+    expect(r40NoYear.json.status).toBe("nicht_erkannt");
+    expect(r40NoYear.json.grund).toBe("kopf");
+
+    const tLeer40 = [
+      ["Titel 1"],
+      ...Array.from({ length: 39 }, () => []),
+      ["Personalnummer", "01.11.2026"],
+      ["1001", "F"],
+    ];
+    const rLeer40 = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: tLeer40 }, tok);
+    expect(rLeer40.status).toBe(200);
+    expect(rLeer40.json.status).toBe("nicht_erkannt");
+    expect(rLeer40.json.grund).toBe("kopf");
   });
 });
