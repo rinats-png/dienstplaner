@@ -172,6 +172,8 @@ describe("W13 / ID 82: Strikte Paritäts-, Diakritika-, Terminologie- & XSS-/BiD
     expect(uebersetzteVorlage("en", "dienstbeginn_erinnerung").text).not.toContain("in case you are scheduled");
 
     expect(uebersetzteVorlage("pl", "schichtwechsel").betreff).toBe("Aktualizacja grafiku pracy: {Datum}");
+    expect(uebersetzteVorlage("pl", "schichtwechsel").text).toContain("zaktualizowano grafik pracy. Data: {Datum}.");
+    expect(uebersetzteVorlage("pl", "schichtwechsel").text).not.toContain("na dzień {Datum}");
     expect(uebersetzteVorlage("pl", "planaenderung").betreff).toBe("Zmiana w grafiku pracy: {Datum}");
     expect(uebersetzteVorlage("pl", "dienstplan_veroeffentlicht").betreff).toBe("Opublikowano grafik pracy: {Monat}");
     expect(uebersetzteVorlage("pl", "dienstplan_veroeffentlicht").text).toContain("Prosimy o sprawdzenie swoich zmian w CENTRIC.");

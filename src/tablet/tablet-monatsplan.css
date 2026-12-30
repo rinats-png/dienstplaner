@@ -765,6 +765,7 @@ table.tmp-raster {
     right: 0;
     bottom: 0;
     width: 100%;
+    max-height: 62vh;
     max-height: 62dvh;
     border-bottom: 0;
     border-radius: 24px 24px 0 0;
@@ -772,6 +773,7 @@ table.tmp-raster {
   }
 
   .tmp-panel[data-sheet-zustand="voll"] {
+    max-height: 90vh;
     max-height: 90dvh;
   }
 
@@ -804,6 +806,7 @@ table.tmp-raster {
   bottom: 12px;
   left: auto;
   width: min(410px, 92vw);
+  max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
   border-radius: var(--v4-r-kachel, 24px);
 }
@@ -814,8 +817,10 @@ table.tmp-raster {
   right: 0;
   bottom: 0;
   width: 100%;
+  max-height: 62vh;
   max-height: 62dvh;
   border-radius: 24px 24px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .tmp-panel[data-ausrichtung="unten"] .tmp-panel-griff {
@@ -858,6 +863,7 @@ table.tmp-raster {
 .tmp-panel-inhalt {
   flex: 1 1 auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px 18px;
   display: flex;
   flex-direction: column;

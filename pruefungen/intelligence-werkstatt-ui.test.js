@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WerkstattEntwurf, WerkstattFormular, NachrichtenWerkstattKarte, WERKSTATT_TEXTE, WERKSTATT_ROLLEN, werkstattAnfrage, werkstattFrei, werkstattAusfuehren } from "../src/ansichten/intelligence/NachrichtenWerkstatt.jsx";
+import { WerkstattEntwurf, WerkstattFormular, NachrichtenWerkstattKarte, WERKSTATT_TEXTE, WERKSTATT_ROLLEN, werkstattAnfrage, werkstattFrei, werkstattAusfuehren, werkstattFehlerText } from "../src/ansichten/intelligence/NachrichtenWerkstatt.jsx";
 import { FragenAntwort, FragenFormular, FragenKarte, FRAGEN_TEXTE, FRAGEN_ROLLEN, fragenAnfrage, fragenFrei, fragenAusfuehren } from "../src/ansichten/intelligence/FragenAnDaten.jsx";
 import { nachrichtenEntwurf } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { frageAnDaten } from "../server/lib/intelligence/funktionen/fragen-an-daten.mjs";
@@ -102,9 +102,24 @@ describe("werkstattAnfrage / werkstattAusfuehren / Karte", () => {
     const ok = vi.fn(async () => ({ status: 200, daten: { status: "ok", entwurf: {} } }));
     expect(await werkstattAusfuehren(A, ok)).toEqual({ ergebnis: { status: "ok", entwurf: {} }, meldung: "" });
     expect((await werkstattAusfuehren(A, async () => ({ status: 200, daten: { status: "abgelehnt", text: "x" } }))).ergebnis).toMatchObject({ status: "abgelehnt" });
-    for (const [antwort, erwartet] of [[{ status: 400 }, WERKSTATT_TEXTE.eingabe], [{ status: 429 }, WERKSTATT_TEXTE.zuViele], [{ status: 500 }, WERKSTATT_TEXTE.fehler],
-      [{ status: 404 }, WERKSTATT_TEXTE.fehler], [{ status: 200, daten: { status: "kaputt" } }, WERKSTATT_TEXTE.fehler], [{ status: 200 }, WERKSTATT_TEXTE.fehler], [undefined, WERKSTATT_TEXTE.fehler]])
+    for (const [antwort, erwartet] of [
+      [{ status: 400 }, WERKSTATT_TEXTE.eingabe],
+      [{ status: 402 }, WERKSTATT_TEXTE.kontingent],
+      [{ status: 403 }, WERKSTATT_TEXTE.keineBerechtigung],
+      [{ status: 404 }, WERKSTATT_TEXTE.nichtVerfuegbar],
+      [{ status: 422 }, WERKSTATT_TEXTE.nichtVerarbeitbar],
+      [{ status: 429 }, WERKSTATT_TEXTE.zuViele],
+      [{ status: 503 }, WERKSTATT_TEXTE.zeitueberschreitung],
+      [{ status: 504 }, WERKSTATT_TEXTE.zeitueberschreitung],
+      [{ status: 500 }, WERKSTATT_TEXTE.fehler],
+      [{ status: 200, daten: { status: "kaputt" } }, WERKSTATT_TEXTE.fehler],
+      [{ status: 200 }, WERKSTATT_TEXTE.fehler],
+      [undefined, WERKSTATT_TEXTE.fehler],
+    ])
       expect(await werkstattAusfuehren(A, async () => antwort), JSON.stringify(antwort)).toEqual({ ergebnis: null, meldung: erwartet });
+    expect(await werkstattAusfuehren(A, async () => { throw Object.assign(new Error("aborted"), { name: "AbortError" }); })).toEqual({ ergebnis: null, meldung: WERKSTATT_TEXTE.zeitueberschreitung });
+    expect(await werkstattAusfuehren(A, async () => { throw Object.assign(new Error("timeout"), { name: "TimeoutError" }); })).toEqual({ ergebnis: null, meldung: WERKSTATT_TEXTE.zeitueberschreitung });
+    expect(werkstattFehlerText({ status: 402 })).not.toMatch(/API|Budget|Euro|€|\b402\b/i);
     expect(await werkstattAusfuehren(A, async () => { throw new Error("Netz"); })).toEqual({ ergebnis: null, meldung: WERKSTATT_TEXTE.fehler });
     const nie = vi.fn();
     expect(await werkstattAusfuehren(null, nie)).toEqual({ ergebnis: null, meldung: WERKSTATT_TEXTE.eingabe });

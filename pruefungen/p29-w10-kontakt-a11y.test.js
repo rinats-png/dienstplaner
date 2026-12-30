@@ -31,7 +31,7 @@ vi.mock("react", async (original) => ({
 }));
 
 const { V4Dialog } = await import("../src/v4/komponenten.jsx");
-const { RechtFenster } = await import("../src/rechtstexte.jsx");
+const { RechtFenster, oeffentlicherRechtstext } = await import("../src/rechtstexte.jsx");
 const { Teilkonfliktfenster } = await import("../src/ansichten/teilkonflikt.jsx");
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
@@ -720,7 +720,7 @@ describe("P29-W10 Abgleich: rechtliches/datenschutz.md vs. website/build.py § 3
     const build = await readFile(path.join(WURZEL, "website/build.py"), "utf8");
 
     expect(RECHTSTEXT_STAND).toBe(`${RECHTSTEXT_REVISION}-${RECHTSTEXT_PRUEFSUMME}`);
-    expect(RECHTSTEXT_PRUEFSUMME).toBe("502f7a26");
+    expect(RECHTSTEXT_PRUEFSUMME).toBe("5ecd5d9d");
 
     // website/build.py § 3 nennt Google Ads (deaktiviert, opt-in) sowie die 4 Browserspeicher-Schlüssel.
     expect(build).toContain('<h2 id="cookies">3. Cookies, lokaler Speicher und optionale Erfolgsmessung</h2>');
@@ -734,5 +734,12 @@ describe("P29-W10 Abgleich: rechtliches/datenschutz.md vs. website/build.py § 3
     for (const schluessel of ["centric.thema", "centric_anfrage_quittung", "centric_ads_fired", "centric_consent_v1", "googletagmanager.com"]) {
       expect(ds, schluessel).toContain(schluessel);
     }
+
+    // K01–K04: öffentliche Datenschutzerklärung darf keine internen apiBudget-Kalkulationswerte leaken.
+    const dsOeff = oeffentlicherRechtstext(ds, "datenschutz");
+    expect(dsOeff).not.toContain("apiBudget");
+    expect(dsOeff).not.toContain("8 / 20 / 35");
+    expect(dsOeff).not.toContain("+4 €");
+    expect(oeffentlicherRechtstext(dsOeff, "datenschutz")).toBe(dsOeff);
   });
 });

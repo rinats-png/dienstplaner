@@ -99,7 +99,7 @@ const POLNISCH = spracheEinfrieren({
   freitextBetreff: "Informacja z działu planowania",
   texte: {
     schichtwechsel: { betreff: "Aktualizacja grafiku pracy: {Datum}",
-      text: "Dzień dobry, zaktualizowano grafik pracy na dzień {Datum}. Zmiana: {Dienstart} ({Uhrzeit}). Obszar: {Einheit}. Prosimy o sprawdzenie grafiku w CENTRIC. Dziękujemy." },
+      text: "Dzień dobry, zaktualizowano grafik pracy. Data: {Datum}. Zmiana: {Dienstart} ({Uhrzeit}). Obszar: {Einheit}. Prosimy o sprawdzenie grafiku w CENTRIC. Dziękujemy." },
     planaenderung: { betreff: "Zmiana w grafiku pracy: {Datum}",
       text: "Dzień dobry, w grafiku pracy dla obszaru {Einheit} nastąpiła zmiana. Data: {Datum}. Prosimy o sprawdzenie grafiku w CENTRIC. Dziękujemy." },
     dienstplan_veroeffentlicht: { betreff: "Opublikowano grafik pracy: {Monat}",
