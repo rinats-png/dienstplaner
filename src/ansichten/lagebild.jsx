@@ -80,7 +80,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const aktiv = aktive(m, d0);
   const abwesend = aktiv.filter((p) => abwesenheitAm(m, p.id, d0)).length;
   const kritisch = kommend.filter((b) => b.schwere === "danger").length;
-  const offen = (Array.isArray(m.anfragen) ? m.anfragen : []).filter((a) => a.status === "offen").length;
+  const offen = Array.isArray(m.anfragen) ? m.anfragen.filter((a) => a.status === "offen").length : null;
   /* Ohne Ist-Daten (Rollenschutz, src/istdaten.js) gibt es keine Konten — „0 über der Grenze" wäre falsch.
      Gezählt wird weiterhin nur, wessen Konto die Rolle sehen darf (kontoSichtbar). */
   /* WP-43 (N1): Konten, die für den Kontozeitraum nicht verfügbar sind (etwa nach
@@ -287,7 +287,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
         { label: "Wochenarbeitszeit", wert: n2(sim.wochenstunden), einheit: "h", sub: "aus dem Modell" },
         /* Beide Zahlen rechnen mit fremden Anträgen bzw. Stundenkonten — die
            liefert der Server nur Rollen, die sie bearbeiten (sicht.mjs). */
-        darf(sitz, "req.approve.unit") && { label: "Offene Anträge", wert: offen, ton: offen ? "warn" : "ok" },
+        darf(sitz, "req.approve.unit") && { label: "Offene Anträge", wert: offen === null ? "–" : offen, ton: offen === null ? undefined : offen ? "warn" : "ok" },
         darf(sitz, "account.view.all") && { label: "Konten über Grenze", wert: kontenHoch === null ? "–" : kontenHoch,
           ton: kontenHoch === null ? undefined : kontenHart ? "danger" : kontenHoch ? "warn" : "ok",
           sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich${kontenHart ? ` · ${kontenHart} über der harten Grenze (${n1(hartGrenze)} h)` : ""}`

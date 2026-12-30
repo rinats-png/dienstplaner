@@ -150,18 +150,19 @@ function rechteListeOk(akteur) {
 }
 
 const normRecht = (r) => r.trim().toLowerCase();
+const normRolle = (r) => (typeof r === "string" ? r.trim().toLowerCase() : "");
 
 /** Hat der Akteur Leitungs-/Freigaberechte (org.edit / plan.publish)? */
 function hatVorlageRecht(akteur) {
   if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
   if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => VORLAGE_RECHTE.includes(normRecht(r)))) return true;
-  return LEITUNGS_ROLLEN.includes(akteur.rolle);
+  return LEITUNGS_ROLLEN.includes(normRolle(akteur.rolle));
 }
 
 /** Darf der Akteur als Arbeitnehmer-/Mitarbeitervertretung handeln? Fail-closed bei Mischrollen/Leitungsrechten/ungültigen Rechten! */
 export function istVertretungsAkteur(akteur) {
   if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
-  if (!VERTRETUNGS_ROLLEN.includes(akteur.rolle)) return false;
+  if (!VERTRETUNGS_ROLLEN.includes(normRolle(akteur.rolle))) return false;
   if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => LEITUNGS_RECHTE.includes(normRecht(r)))) return false;
   return true;
 }
@@ -169,7 +170,7 @@ export function istVertretungsAkteur(akteur) {
 /** Darf der Akteur eine Vorlage einbringen / Erfüllung dokumentieren (Leitung/Planung, keine Vertretung)? */
 export function istVorlageBerechtigt(akteur) {
   if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
-  if (VERTRETUNGS_ROLLEN.includes(akteur.rolle)) return false;
+  if (VERTRETUNGS_ROLLEN.includes(normRolle(akteur.rolle))) return false;
   return hatVorlageRecht(akteur);
 }
 
@@ -239,9 +240,11 @@ export function fristStatusPruefen(vorgang, { heute } = {}) {
 
 const auflagenHashVon = (auflagen) => sha256Hex(kanonisch(auflagen));
 const LEERE_AUFLAGEN_HASH = auflagenHashVon([]);
+const auflageErfuellungGueltig = (a) => istObjekt(a) && a.erfuellt === true && istObjekt(a.erfuellung)
+  && voll(a.erfuellung.nachweis) && voll(a.erfuellung.am) && voll(a.erfuellung.durch)
+  && voll(a.erfuellung.rolle) && !VERTRETUNGS_ROLLEN.includes(normRolle(a.erfuellung.rolle));
 const auflagenAlleErfuellt = (auflagen) => Array.isArray(auflagen) && auflagen.length > 0
-  && auflagen.every((a) => istObjekt(a) && a.erfuellt === true && istObjekt(a.erfuellung)
-    && voll(a.erfuellung.nachweis) && voll(a.erfuellung.am) && voll(a.erfuellung.durch));
+  && auflagen.every(auflageErfuellungGueltig);
 
 /**
  * Prüft die Hash-Kette des append-only `verlauf[]` und dessen vollständige Bindung an den Vorgang
@@ -296,7 +299,7 @@ export function pruefeWorkflowVerlauf(vorgang) {
       return { ok: false, grund: `Verlaufseintrag ${i + 1}: geltungsbereich weicht vom Vorgang ab.` };
     }
     if (i === 0) {
-      if (e.art !== "erstellt" || e.vonStatus !== null || e.nachStatus !== "entwurf" || !voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+      if (e.art !== "erstellt" || e.vonStatus !== null || e.nachStatus !== "entwurf" || !voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(normRolle(e.rolle))) {
         return { ok: false, grund: "Verlaufseintrag 1 muss Erstellung im Status „entwurf“ durch eine nicht-vertretende Rolle sein." };
       }
     } else {
@@ -307,7 +310,7 @@ export function pruefeWorkflowVerlauf(vorgang) {
         if (e.vonStatus !== "mit_auflagen" || e.nachStatus !== "mit_auflagen") {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt nur im Status „mit_auflagen“ zulässig.` };
         }
-        if (!voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+        if (!voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(normRolle(e.rolle))) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt verlangt eine nicht-vertretende Rolle.` };
         }
         if (e.auflagenHash === prev.auflagenHash) {
@@ -318,13 +321,13 @@ export function pruefeWorkflowVerlauf(vorgang) {
         if (!erlaubt.includes(e.nachStatus)) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: unzulässiger Übergang (${String(e.vonStatus)} → ${String(e.nachStatus)}).` };
         }
-        if (e.nachStatus === "vorgelegt" && (!voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(e.rolle))) {
+        if (e.nachStatus === "vorgelegt" && (!voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(normRolle(e.rolle)))) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: Vorlage verlangt eine nicht-vertretende Rolle.` };
         }
-        if (VERTRETUNG_PFLICHT_ZIELE.includes(e.nachStatus) && !VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+        if (VERTRETUNG_PFLICHT_ZIELE.includes(e.nachStatus) && !VERTRETUNGS_ROLLEN.includes(normRolle(e.rolle))) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: Status „${e.nachStatus}“ verlangt eine Vertretungsrolle.` };
         }
-        if (e.nachStatus === "wirksam" && e.vonStatus === "mit_auflagen" && !VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+        if (e.nachStatus === "wirksam" && e.vonStatus === "mit_auflagen" && !VERTRETUNGS_ROLLEN.includes(normRolle(e.rolle))) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: Wirksamkeit nach „mit_auflagen“ verlangt eine Vertretungsrolle.` };
         }
         if (e.nachStatus === "mit_auflagen" && e.auflagenHash === LEERE_AUFLAGEN_HASH) {
@@ -362,6 +365,9 @@ export function pruefeWorkflowVerlauf(vorgang) {
   }
   if (vorgang.status === "mit_auflagen" && vorgang.auflagen.length === 0) {
     return { ok: false, grund: "Status „mit_auflagen“ erfordert mindestens eine Auflage." };
+  }
+  if (vorgang.auflagen.some((a) => istObjekt(a) && a.erfuellt === true && !auflageErfuellungGueltig(a))) {
+    return { ok: false, grund: "Erfüllungsvermerk einer Auflage ist unvollständig oder stammt von einer Vertretungsrolle." };
   }
   const kamVonMitAuflagen = vorgang.verlauf.some((e) => e.art === "status" && e.vonStatus === "mit_auflagen" && e.nachStatus === "wirksam");
   if (kamVonMitAuflagen && !auflagenAlleErfuellt(vorgang.auflagen)) {
@@ -406,7 +412,8 @@ export function vorgangErstellen(angaben, { aktiviert = mitbestimmungWorkflowAkt
   const auflagen = Object.freeze([]);
   const fristBis = angaben.fristBis ?? null;
   const vorgangId = angaben.id.trim();
-  const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : String(angaben.akteur.rolle);
+  const rolle = normRolle(angaben.akteur.rolle);
+  const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : rolle;
   const e0 = {
     nr: 1,
     art: "erstellt",
@@ -417,7 +424,7 @@ export function vorgangErstellen(angaben, { aktiviert = mitbestimmungWorkflowAkt
     nachStatus: "entwurf",
     am: angaben.am.trim(),
     durch,
-    rolle: angaben.akteur.rolle,
+    rolle,
     geltungsbereich: vg.kanonisch,
     snapshotHash,
     auflagenHash: auflagenHashVon(auflagen),
@@ -476,7 +483,8 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
   if (vorgang.auflagen[idx].erfuellt === true) {
     return absage("AUFLAGE_BEREITS_ERFUELLT", `Auflage „${angaben.auflageId.trim()}“ ist bereits dokumentiert erfüllt.`);
   }
-  const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : String(angaben.akteur.rolle);
+  const rolle = normRolle(angaben.akteur.rolle);
+  const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : rolle;
   const neueAuflagen = Object.freeze(vorgang.auflagen.map((a, i) => (i === idx
     ? Object.freeze({
       ...a,
@@ -485,7 +493,7 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
         nachweis: angaben.nachweis.trim().slice(0, 500),
         am: angaben.am.trim(),
         durch,
-        rolle: angaben.akteur.rolle,
+        rolle,
       }),
     })
     : a)));
@@ -501,7 +509,7 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
     nachStatus: vorgang.status,
     am: angaben.am.trim(),
     durch,
-    rolle: angaben.akteur.rolle,
+    rolle,
     geltungsbereich: vorgang.geltungsbereich,
     snapshotHash: vorgang.snapshotHash,
     auflagenHash: auflagenHashVon(neueAuflagen),
@@ -587,7 +595,7 @@ export function workflowUebergang(vorgang, angaben, { aktiviert = mitbestimmungW
     auflagen = ap.auflagen;
   }
   if (ziel === "wirksam" && vorgang.status === "mit_auflagen") {
-    const offen = auflagen.filter((a) => !istObjekt(a) || !a.erfuellt || !istObjekt(a.erfuellung) || !voll(a.erfuellung.nachweis) || !voll(a.erfuellung.am) || !voll(a.erfuellung.durch));
+    const offen = auflagen.filter((a) => !auflageErfuellungGueltig(a));
     if (auflagen.length === 0 || offen.length > 0) {
       return absage("AUFLAGEN_OFFEN", `Alle Auflagen müssen vor „wirksam“ dokumentiert erfüllt sein (${offen.length} offen).`, { offeneAuflagen: offen.map((a) => (istObjekt(a) ? a.id : "?")) });
     }
@@ -598,7 +606,8 @@ export function workflowUebergang(vorgang, angaben, { aktiviert = mitbestimmungW
     ? angaben.aktuellerSnapshotHash
     : vorgang.snapshotHash;
 
-  const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : String(angaben.akteur.rolle);
+  const rolle = normRolle(angaben.akteur.rolle);
+  const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : rolle;
   const vorher = vorgang.verlauf[vorgang.verlauf.length - 1].hash;
   const e0 = {
     nr: vorgang.verlauf.length + 1,
@@ -610,7 +619,7 @@ export function workflowUebergang(vorgang, angaben, { aktiviert = mitbestimmungW
     nachStatus: ziel,
     am: angaben.am.trim(),
     durch,
-    rolle: angaben.akteur.rolle,
+    rolle,
     geltungsbereich: vorgang.geltungsbereich,
     snapshotHash,
     auflagenHash: auflagenHashVon(auflagen),

@@ -203,7 +203,7 @@ export function erlaubteWorkflowAktionen(vorgang, sitz) {
   if (rolle === "betriebsrat" && (typeof rohEinheit !== "string" || !rohEinheit.trim())) {
     return { anlegen: false, uebergaenge: [], auflagenErfuellen: false };
   }
-  const einheit = rolle === "leitung" ? "ALLE" : rohEinheit;
+  const einheit = rolle === "leitung" ? "ALLE" : rohEinheit.trim();
   const akteur = { rolle, einheit };
   const istLeitung = istVorlageBerechtigt(akteur);
   const istVertretung = istVertretungsAkteur(akteur);
