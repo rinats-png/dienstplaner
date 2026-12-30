@@ -272,13 +272,13 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
         <Sheet open onClose={() => setNeu(null)} width={620}
           titel={neu.bearbeiten ? "Kompetenz bearbeiten" : "Kompetenz anlegen"}>
           <div style={{ display: "grid", gap: 16 }}>
-            <Field label="Bezeichnung" hint="Woran genau — nicht „Einweisung“, sondern „Beatmung Servo-u“.">
+            <Field label="Bezeichnung" hint={istPflege ? "Woran genau — nicht „Einweisung“, sondern „Beatmung Servo-u“." : "Woran genau — nicht „Einweisung“, sondern „Gabelstapler Halle 2“."}>
               <Inp value={neu.name} onChange={(e) => setNeu({ ...neu, name: e.target.value })}
-                placeholder="z. B. Beatmungsgerät Servo-u" autoFocus /></Field>
+                placeholder={istPflege ? "z. B. Beatmungsgerät Servo-u" : "z. B. Gabelstapler Halle 2"} autoFocus /></Field>
 
-            <Field label="Art" hint={(KOMPETENZ_ARTEN.find((a) => a[0] === neu.art) || [])[2]}>
+            <Field label="Art" hint={(arten.find((a) => a[0] === neu.art) || [])[2]}>
               <Sel value={neu.art} onChange={(e) => setNeu({ ...neu, art: e.target.value, betriebsmittelId: e.target.value === "geraet" ? neu.betriebsmittelId : "" })}>
-                {KOMPETENZ_ARTEN.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Sel>
+                {arten.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Sel>
             </Field>
 
             {neu.art === "geraet" && (
@@ -296,7 +296,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
               <Field label="Freigebende Stelle" hint="Wer darf sie erteilen?">
                 <Inp value={neu.freigabeStelle || ""}
                   onChange={(e) => setNeu({ ...neu, freigabeStelle: e.target.value })}
-                  placeholder="z. B. Medizintechnik, Anlagenbetreiber" /></Field>
+                  placeholder={istPflege ? "z. B. Medizintechnik, Anlagenbetreiber" : "z. B. Sicherheitsfachkraft, Anlagenbetreiber"} /></Field>
               <Field label="Wiederholung" hint="Leer heißt: gilt bis zur Rücknahme.">
                 <Sel value={neu.wiederholungMonate === null ? "" : (neu.wiederholungMonate || "")}
                   onChange={(e) => setNeu({ ...neu,
@@ -309,7 +309,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
             <Field label="Grundlage"
               hint="Woraus folgt sie? Ohne Grundlage sperrt sie zwar, lässt sich aber nicht begründen.">
               <Inp value={neu.grundlage || ""} onChange={(e) => setNeu({ ...neu, grundlage: e.target.value })}
-                placeholder="z. B. § 4 MPBetreibV — Einweisung je Gerät" /></Field>
+                placeholder={istPflege ? "z. B. § 4 MPBetreibV — Einweisung je Gerät" : "z. B. § 12 BetrSichV — Einweisung je Arbeitsmittel"} /></Field>
 
             <div>
               <Lab style={{ marginBottom: 9 }}>Voraussetzung für diese Dienste</Lab>
