@@ -1,8 +1,9 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid, zeitText } from "../../lib/format.js";
-import { bewerbbarOhneHinweis, darfSichBewerben } from "../../lib/offene-schichten.js";
-import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf } from "../../lib/fachlogik.js";
+import { ausschreibungDerEinheit, bewerbbarOhneHinweis, darfSichBewerben } from "../../lib/offene-schichten.js";
+import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf, eigeneEinheitVon } from "../../lib/fachlogik.js";
+import { darf } from "../../lib/berechtigung.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz } from "../../lib/datum.js";
 import { REGELSTAND } from "../../regelwerk.js";
@@ -16,12 +17,16 @@ export function aktionenAusschreibung(k) {
   const akt = {
       /* --- Offene Schichten --- */
       schreibeAus: (datum, dienstId, hinweis) => mUpd((m) => {
+        const eigene = darf(sitz, "plan.edit.all") ? null : eigeneEinheitVon(sitz);
         if ((m.ausschreibungen || []).some((a) => a.datum === datum
-          && a.dienstId === dienstId && a.status === "offen")) {
+          && a.dienstId === dienstId && a.status === "offen"
+          && (eigene === null || ausschreibungDerEinheit(a, eigene)))) {
           melde("Diese Schicht ist bereits ausgeschrieben."); return m;
         }
         const da = m.dienstarten.find((x) => x.id === dienstId);
-        const a = { id: uid("as"), datum, dienstId, hinweis: hinweis || "", status: "offen",
+        const a = { id: uid("as"), datum, dienstId,
+          ...(eigene !== null && eigene !== undefined ? { einheitId: eigene } : {}),
+          hinweis: hinweis || "", status: "offen",
           erstellt: new Date().toISOString(),
           durch: [sitz.person.vorname, sitz.person.nachname].filter(Boolean).join(" "),
           bewerbungen: [], vergebenAn: null };
@@ -29,7 +34,8 @@ export function aktionenAusschreibung(k) {
            eine Mitteilung über einen Dienst, den man nicht nehmen kann,
            ist Lärm. */
         /* Die Schichtverantwortung unterrichtet nur ihren Bereich (Commit C1);
-           die verantwortende Einheit setzt der Server. */
+           `einheitId` wird optimistisch für die sofortige Anzeige gesetzt, maßgeblich
+           überschreibt der Server sie mit der eigenen Einheit der Sitzung. */
         const mNeu = { ...m, ausschreibungen: [...(m.ausschreibungen || []), a] };
         const nachr = m.personen
           .filter((p) => bewerbbarOhneHinweis(mNeu, p.id, a) && anBereichErlaubt(sitz, p))

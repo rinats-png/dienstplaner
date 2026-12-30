@@ -7,11 +7,11 @@ import { heute, fLang, fKurz } from "../lib/datum.js";
 import { zahl, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Sheet } from "../ui/leisten.jsx";
-import { besetzung, hindernisse } from "../lib/fachlogik.js";
+import { besetzung, eigeneEinheitVon, hindernisse } from "../lib/fachlogik.js";
 import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
-import { OFFEN_STATUS, ausschreibungKandidaten, ausschreibungLage, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
+import { OFFEN_STATUS, ausschreibungDerEinheit, ausschreibungKandidaten, ausschreibungLage, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
 import "../crystal15/crystal-formen.css";
 import { EinsatzangeboteKarte } from "./automatisierung/EinsatzangeboteKarte.jsx";
 import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
@@ -37,6 +37,10 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
     .sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, 20);
   const a = offen.find((x) => x.id === gewaehlt) || offen[0] || null;
   const lage = a ? ausschreibungLage(m, a) : null;
+  const darfAlle = darf(sitz, "plan.edit.all");
+  const eigeneEinheit = darfAlle ? null : eigeneEinheitVon(sitz);
+  const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));
+  const verwaltetAktuelle = !!a && kannVerwalten(a);
 
   /* Lücken der nächsten vierzehn Tage, die noch nicht ausgeschrieben sind */
   const luecken = useMemo(() => {
@@ -46,12 +50,13 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
       const bes = besetzung(m, d);
       for (const [dienstId, b] of Object.entries(bes)) {
         if (b.soll > 0 && b.diff < 0 && !alle.some((x) => x.datum === d
-          && x.dienstId === dienstId && x.status === "offen"))
+          && x.dienstId === dienstId && x.status === "offen"
+          && (darfAlle || ausschreibungDerEinheit(x, eigeneEinheit))))
           out.push({ datum: d, dienstId, fehlt: Math.abs(b.diff) });
       }
     }
     return out;
-  }, [m, alle]);
+  }, [m, alle, darfAlle, eigeneEinheit]);
 
   return (
     <div>
@@ -115,6 +120,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
               const da = m.dienstarten.find((y) => y.id === x.dienstId);
               const l = ausschreibungLage(m, x);
               const an = a && x.id === a.id;
+              const verwaltet = kannVerwalten(x);
               return (
                 <button key={x.id} type="button" onClick={() => setGewaehlt(x.id)} aria-pressed={!!an}
                   className={`karte kachel-karte c15f-karte auswahlkarte${an ? " an" : ""}`}>
@@ -123,11 +129,11 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                       background: da ? lesbar(da.farbe) : C.line, flexShrink: 0 }} />
                     <span style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 640 }}>
                       {fKurz(x.datum)} · {da ? da.name : x.dienstId}</span>
-                    {/* Zähler der Meldungen nur für wer vergibt; alle anderen sehen nur den Status (Selbstservice-Zusage 8). */}
-                    <Pill size="sm" tone={!darfVergeben ? (l.dringend ? "danger" : "neutral") : l.anzahl > 0 ? "accent" : "neutral"}>
-                      {!darfVergeben ? (l.dringend ? "offen · dringend" : "offen")
+                    {/* Zähler der Meldungen nur für die verantwortliche Planung/Schichtverantwortung (Selbstservice-Zusage 8, C1). */}
+                    <Pill size="sm" tone={!verwaltet ? (l.dringend ? "danger" : "neutral") : l.anzahl > 0 ? "accent" : "neutral"}>
+                      {!verwaltet ? (l.dringend ? "offen · dringend" : "offen")
                         : l.anzahl === 0 ? "noch niemand" : `${zahl(l.anzahl)} ${l.anzahl === 1 ? "Meldung" : "Meldungen"}`}</Pill>
-                    {darfVergeben && l.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
+                    {verwaltet && l.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
                   </span>
                   <span style={{ display: "block", fontSize: 12.5, color: C.dim }}>
                     {da ? zeitText(da) : ""}</span>
@@ -147,17 +153,17 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                       {da ? da.name : a.dienstId} · {fLang(a.datum)}</h2>
                     <div className="punktreihe" style={{ fontSize: 13, color: C.dim, marginTop: 4, display: "flex", flexWrap: "wrap", gap: "0 8px" }}>
                       {da && <span>{zeitText(da)}</span>}
-                      {darfVergeben && <span>{zahl(lage.moeglich)} kämen infrage</span>}
-                      {darfVergeben && <span>{zahl(lage.anzahl)} {lage.anzahl === 1 ? "Meldung" : "Meldungen"}</span>}
+                      {verwaltetAktuelle && <span>{zahl(lage.moeglich)} kämen infrage</span>}
+                      {verwaltetAktuelle && <span>{zahl(lage.anzahl)} {lage.anzahl === 1 ? "Meldung" : "Meldungen"}</span>}
                       <span>{lage.tage <= 0 ? "heute" : `in ${zahl(lage.tage)} Tagen`}</span></div>
                     {a.hinweis && <p style={{ fontSize: 14, margin: "10px 0 0", lineHeight: 1.55 }}>{a.hinweis}</p>}
                   </div>
                   {lage.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
-                  {darfVergeben && <Btn size="sm" kind="plain" onClick={() => akt.ziehAusschreibungZurueck(a.id)}>Zurückziehen</Btn>}
+                  {verwaltetAktuelle && <Btn size="sm" kind="plain" onClick={() => akt.ziehAusschreibungZurueck(a.id)}>Zurückziehen</Btn>}
                 </div>
 
                 {/* Sich melden wie am Telefon (mobil.jsx), sonst wäre die Ausschreibung in der Rechneransicht eine Sackgasse. */}
-                {!darfVergeben && darf(sitz, "req.create") && sitz.person.imSchichtdienst !== false && (() => {
+                {!verwaltetAktuelle && darf(sitz, "req.create") && sitz.person.imSchichtdienst !== false && (() => {
                   if ((a.bewerbungen || []).some((b) => b.personId === sitz.person.id))
                     return (
                       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
@@ -173,9 +179,9 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                     </div>);
                 })()}
 
-                {/* Wer sich gemeldet hat und in welcher Rangfolge, sieht nur, wer vergibt.
-                    Beschäftigte bekommen fremde Meldungen vom Server nicht (sicht.mjs). */}
-                {!darfVergeben ? null : lage.anzahl === 0 ? (
+                {/* Wer sich gemeldet hat und in welcher Rangfolge, sieht nur, wer die Ausschreibung verantwortet.
+                    Beschäftigte und fremde Schichtverantwortung bekommen fremde Meldungen vom Server nicht (sicht.mjs). */}
+                {!verwaltetAktuelle ? null : lage.anzahl === 0 ? (
                   <div>
                     <Leer titel="Noch niemand hat sich gemeldet"
                       text={lage.moeglich === 0

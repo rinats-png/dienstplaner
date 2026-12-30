@@ -4481,10 +4481,22 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           if (!imBereich(vorher.personId, vorher.von))
             return nein(`${fremdText(vorher.personId, vorher.von)} Der Antrag ist Sache der Leitung.`);
           if (!ANTRAG_STATUS.includes(x.status)) return nein("anfragen: unbekannter Status.");
-          /* Freigaben: höchstens die eigene kommt hinzu, Bestehendes bleibt. */
+          /* Freigaben: höchstens die eigene kommt hinzu, Bestehendes bleibt.
+             Reine Zeitstempel-Drift der Client-Kopie (der Server stempelt `zeit` beim Speichern)
+             darf Folgespeicherungen nicht blockieren — gespeichert bleibt immer `fV`. */
+          const freigabeUnveraendert = (altE, neuE) => {
+            if (gleich(altE, neuE)) return true;
+            if (!altE || typeof altE !== "object" || Array.isArray(altE)
+              || !neuE || typeof neuE !== "object" || Array.isArray(neuE)) return false;
+            if (!gleich(ohne(altE, ["zeit"]), ohne(neuE, ["zeit"]))) return false;
+            return typeof altE.zeit === "string" && typeof neuE.zeit === "string"
+              && /^\d{1,2}\.\d{1,2}\.\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(altE.zeit)
+              && /^\d{1,2}\.\d{1,2}\.\d{4},?\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(neuE.zeit);
+          };
           const fV = Array.isArray(vorher.freigaben) ? vorher.freigaben : [];
           const fN = Array.isArray(x.freigaben) ? x.freigaben : [];
-          if (!gleich(fN.slice(0, fV.length), fV) || fN.length > fV.length + 1)
+          if (fN.length < fV.length || fN.length > fV.length + 1
+            || !fV.every((altE, i) => freigabeUnveraendert(altE, fN[i])))
             return nein("Bestehende Freigaben eines Antrags sind nicht änderbar.");
           const freigaben = fN.length > fV.length ? [...fV, { von: meinName, zeit: jetztText() }] : fV;
           const entschieden = x.status !== vorher.status && x.status !== "offen";
