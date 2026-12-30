@@ -1,16 +1,16 @@
 # Rechtstexte R3.2: Prüfpunkte für die persönliche Betreiber-Abschlussprüfung (ohne externe Beauftragung)
 
-Stand 2026-12-28 (Erststand 2026-12-11). KI-gestützte Zusammenstellung, keine Rechtsberatung, keine Rechtsfreigabe. Dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €** — sämtliche Prüfpunkte werden intern in persönlicher Betreiberverantwortung nachgehalten (gesetzliche Pflichten wie Art. 37 DSGVO / § 38 BDSG oder Art. 35 DSGVO beim Kundenbetrieb bleiben unberührt). Grundlage: Betreiberentscheidung 11.12.2026 (REGEL-1 Option B; A1-G Option B) und **28.12.2026 (Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsüberwachung, kein ZDR, AI-Studio-Logs AUS / 7 Tage, kein Training)**.
+Stand 2026-12-30 (Erststand 2026-12-11). KI-gestützte Zusammenstellung, keine Rechtsberatung, keine Rechtsfreigabe. Dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €** — sämtliche Prüfpunkte werden intern in persönlicher Betreiberverantwortung nachgehalten (gesetzliche Pflichten wie Art. 37 DSGVO / § 38 BDSG oder Art. 35 DSGVO beim Kundenbetrieb bleiben unberührt). Grundlage: Betreiberentscheidung 11.12.2026 (REGEL-1 Option B; A1-G Option B) und **28.12.2026 (Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsüberwachung, kein ZDR, AI-Studio-Logs AUS / 7 Tage, kein Training)**.
 
 Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `auftragsverarbeitung.md` und `verarbeitungsverzeichnis.md` stehen die Marken „ZU_KLAEREN“ nur noch für Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn, `rechtliches/PLATZHALTER.md`). Rechtsfragen, die früher als Marke im Text standen, stehen hier gesammelt. Sie sind **nicht geklärt**; ihr Wegfall als Marke bedeutet keine rechtliche Freigabe. Alle fünf Texte tragen weiter den Status ENTWURF und damit den Warnhinweis in der Anwendung.
 
-## Gründungsstand (alle Texte, Website)
+## Rechtsform Einzelunternehmen (alle Texte, Website)
 
 | Nr. | Prüfpunkt | Betrifft |
 |---|---|---|
-| P-01 | Anbieter ist die natürliche Person, die Gründung der Unternehmergesellschaft ist „in Vorbereitung“. Prüfen, ob diese Formulierung (beabsichtigte Firma „CENTRIC UG (haftungsbeschränkt)“) vor Beurkundung zulässig und nicht irreführend ist (§ 5a, § 11 GmbHG, Firmen- und Wettbewerbsrecht). | Impressum, Datenschutz, AGB, AVV, VVT, Website |
-| P-02 | Rechtsfolgen des Handelns im eigenen Namen vor Errichtung und Eintragung (unbeschränkte persönliche Haftung); Wechsel auf die Gesellschaft später (Vertragsübernahme mit Zustimmung des Kunden, Neuabschluss, Mitteilung); Verhältnis zu einer möglichen Vorgründungs- oder Vorgesellschaft nach Beurkundung. | AGB § 1, AVV, Impressum |
-| P-03 | Anbieter als natürliche Person: Pflichtangaben nach § 5 DDG (Wirtschafts-Identifikationsnummer, Gewerbeanmeldung), Wegfall des Abschnitts „Aufsichtsbehörde“ (keine zulassungspflichtige Tätigkeit angenommen), Wegfall von „Vertretungsberechtigte“. | Impressum |
+| P-01 | *(erledigt durch Betreiberentscheidung 30.12.2026, OP-08/D-13):* **Einzelunternehmen** unter der Geschäftsbezeichnung **CENTRIC Dienstplanung** (Inhaber: Rinat Schmidt, handelnd im eigenen Namen) — **keine UG** (weder gegründet noch in Vorbereitung). | Impressum, Datenschutz, AGB, AVV, VVT, Website |
+| P-02 | Rechtsfolgen des Handelns als Einzelunternehmer (persönliche Haftung; etwaiger künftiger Rechtsformwechsel bedürfte einer gesonderten Vertragsübernahme mit Zustimmung des Kunden). | AGB § 1, AVV, Impressum |
+| P-03 | Anbieter als Einzelunternehmen (natürliche Person): Pflichtangaben nach § 5 DDG (aktueller Stand Handelsregister/USt-IdNr., Wirtschafts-Identifikationsnummer § 5 Abs. 1 Nr. 6 DDG, Gewerbeanmeldung § 14 GewO intern), ausdrückliche Bestätigung zum Wegfall von „Aufsichtsbehörde“ / reglementiertem Beruf (§ 5 Abs. 1 Nr. 3, 5 DDG), Wegfall von „Vertretungsberechtigte“. | Impressum |
 
 ## Impressum
 
@@ -50,7 +50,7 @@ Zweck: In den Texten `rechtliches/impressum.md`, `datenschutz.md`, `agb.md`, `au
 |---|---|
 | P-21 | Vollständigkeit nach Art. 28 Abs. 3 DSGVO; Auditrecht mit Anlassausnahme; Meldefrist als Ziel (24 Stunden nur, wenn belegt, B-11); Genehmigung der Unterauftragsverarbeiter (konkret, Anlage 2). |
 | P-22 | Haftungsregelung im Verhältnis zu AGB § 8 und Art. 82 DSGVO. |
-| P-23 | Natürliche Person als Auftragsverarbeiter im Gründungsstadium; Folgen eines späteren Wechsels auf die Gesellschaft. |
+| P-23 | Natürliche Person (Einzelunternehmen) als Auftragsverarbeiter; ein etwaiger künftiger Rechtsformwechsel bedarf einer Vertragsübernahme. |
 | P-24 | Drittland- und Vertragsfragen des Hosters (Support- und Konzernzugriffe), soweit die IONOS-Unterlagen sie nicht beantworten (B-12). Öffentlicher Abruf 28.12.2026: AVV Ziff. 4.3 erlaubt Drittstaatentransfers „sofern … erforderlich“; Besondere Server-AGB Ziff. 3.3.4.1 (VPS) und 3.4.4.1 (Cloud Backup) verweisen auf ausnahmsweise Fernzugriffe technischer Anbieter zur Störungsbehebung; AVV-Ziff. 12.6 (Anonymisierung zur Produktverbesserung), AVV-Ziff. 10.4 (14 Tage Einspruch / mind. 14 Tage Leistungseinstellung vs. Kunden-AVV), Unterauftragskette, Replikatstandorte, endgültige Löschung (inkl. etwaiger unveränderlicher Sperren) und besondere Datenkategorien bleiben bis zur schriftlichen IONOS-Antwort **offen**. |
 | P-25 | Cloud-Anforderungen im Gesundheitswesen (§ 393 SGB V, noch nicht gegengeprüft) vor produktiver Nutzung durch Leistungserbringer im SGB-V-Kontext (Klinik/Pflege) prüfen; **strikt keine Übermittlung von Gesundheits-, Patienten-, Diagnose- oder Art.-9-Daten an Google Gemini Developer API**. |
 | P-26 | **Google Gemini Developer API (Paid Services, `nicht live`):** Vor Aktivierung prüfen und abzeichnen: (1) echtes `CENTRIC_KI_AVV_DATUM` (nicht befüllt — niemals erfinden!), (2) `business.safety.google/services/` + aktive Subprozessoren (`business.safety.google/subprocessors/`, `cloud.google.com/terms/subprocessors`), (3) Google LLC EU-U.S. DPF-Abrufprotokoll + EU-SCCs + TIA, (4) AI-Studio-Logging AUS / max. 7 Tage (`GenerateContent`, `Interactions`), (5) ehrliche Offenlegung der 55-Tage-Missbrauchsüberwachung (kein ZDR, keine pauschale 7-Tage-Löschzusage; Betreiberentscheidung 28.12.2026), (6) Code-Stand umgesetzt: W-KI-01A (`store: false` aus `:generateContent` entfernt) und BE-10A (F9 KI nur `leitung`/`planer`; BE-10B Variante A: keine autonome Entscheidung), (7) Vorab-Kundeninformation und Mitbestimmung (§ 87 Abs. 1 Nr. 6 BetrVG). |
@@ -61,7 +61,7 @@ Diese Punkte stehen nicht mehr als Marke im angezeigten Text; sie sind intern na
 
 | Nr. | Prüfpunkt |
 |---|---|
-| I-01 | B-02: Testanruf der Telefonnummer und Eingang der Testnachricht vom 11.12.2026 im Postfach persönlich bestätigen (belegt ist nur die Annahme durch den Mailserver). |
+| I-01 | B-02: Testanruf der Telefonnummer `+49 176 63872955` persönlich bestätigen (E-Mail-Empfang am 29.12.2026 real belegt). |
 | I-02 | B-03: Wirtschafts-Identifikationsnummer beim Betreiber abfragen; ist eine erteilt, im Impressum ergänzen (§ 5 Abs. 1 Nr. 6 DDG). Keine Steuer-, USt- oder W-ID annehmen. |
 | I-03 | B-08: Automatische Löschung individuell erzeugter Demodaten nach 14 Tagen (Betreiberbeschluss) ist nicht umgesetzt; Text nach Umsetzung anpassen. Betriebszustand des Bereinigungslaufs für Testbetriebe (`CENTRIC_AUFRAEUMEN`) in der Produktion belegen. |
 | I-04 | B-10: Maßnahme T-24 (Entwicklungszugriffe vor echten Beschäftigtendaten unterbinden oder regeln) umsetzen und Text anpassen. |

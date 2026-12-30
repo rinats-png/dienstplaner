@@ -81,21 +81,22 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-27 (W30): Scope-/Entwurfshinweis-Abgleich in agb.html (§ 5 Entwurfshinweis ohne interne Kennung B-17), branchen.html und preise.html (ambulante_pflege: Schicht-/Tourenrahmenplanung ohne Patienten-Klardaten, Fachkraftquote betrieblich konfigurierbar; logistik: Tachograf-Prüfung im Kern ohne automatische > 2,5 t-Geltungsbereichsprüfung).
    Pin-Nachzug 2026-12-27 (W11 Website #45): Z04 (13 zurückgestellte Branchen vollständig entfernt aus PAKETE, branchen.html, preise.html, faq.html, index.html), K01/K02 (laufendes Zusatzpaket getrennt von dynamischen Einmal-Nachbuchungen), B05 (agb.html § 5 Laufzeit/Kündigung mit erhaltenem Entwurfshinweis).
    Pin-Nachzug 2026-12-28 (W-KI-02B): Google Gemini Developer API (Paid Services) ehrlich in datenschutz.html (#ki), sicherheit.html (#av/EU-Karte/FAQ), agb.html (§§ 2, 9), preise.html & faq.html (55 Tage Missbrauchsprüfung, optionales API-Logging aus, kein Modelltraining, keine ZDR-/EU-only-Zusage, DPF/SCCs/Google DPA, Pseudonymisierung, Trennung Entwicklungswerkzeuge) sowie durchgängige Bezeichnung „Credits“ statt „KI-Einheiten“/„Einh.“.
-   Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): 8 rohe Env-Bezeichner in datenschutz.html sowie Muster-/Vorlagen-Hinweis in agb.html kundengerecht formuliert (keine behauptete Anwaltsfreigabe). */
+   Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): 8 rohe Env-Bezeichner in datenschutz.html sowie Muster-/Vorlagen-Hinweis in agb.html kundengerecht formuliert (keine behauptete Anwaltsfreigabe).
+   Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): seitenweiter Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 11 Seiten, Kontakt-Anschriftkarte (kontakt.html) sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1). */
 const Z5_TEXT_SHA = {
-  "impressum.html": "aabde578f9b48ecb701c581eafa7639cbebf0e3d24a3f20dfefb10747e28cd8a",
-  "datenschutz.html": "53c235481772b8db1fb1e30efd97452bffa92a18f195d533eebb258b2e4f4b4c",
-  "agb.html": "8470692a43e84369091b24880d7a1a02ec73fa2bdc6aad33f9037b6225908bc7",
-  "barrierefreiheit.html": "6a9e2cdc388b76d9768ed4779b862746f4d5294be72d741382d3c1cd2b82b426",
-  "kontakt.html": "3bfad8200611beea499770a3197fee2130b81b364da98a7dc52497ec3e411df4",
-  "sicherheit.html": "21a16ca3e7420af1afdb3b963300c9113ae5d00842fcb652a40dbcb6fa10bfe4",
-  "wissen.html": "31cde91553e5f66dae5b4dd53ea18f9612beff5128174bd61418b8e906192418",
+  "impressum.html": "d245fca0a686319891bbe6d2877d7ad5a995b19696db3232ddcf48fa6a851acc",
+  "datenschutz.html": "a7d791b9a1ab73d2c92d6bece327344aa8837c6a3ce89170713bfa9a75baabad",
+  "agb.html": "c43fe1b2cd022146acd8faec0dde4a00822281efe3de61a99b0337a9e65a0fec",
+  "barrierefreiheit.html": "f0e7861727848b2b0afd723d2d77f94d935185ce607342430067b590602747be",
+  "kontakt.html": "9b86979b259a10df577aba9a97e10a3c6cb088a7d13967c3b5ef5568c7603364",
+  "sicherheit.html": "e8f0e1c5aad0520a3dd2a8c4fd4e21ed0d8b6db8b5596104d17e9541c8facc50",
+  "wissen.html": "eea4cc0d2cf052d24c0d11ebe5232e534b55566dbdda76fe6c026b41d722cb2f",
   /* PR #963 (R-6): Paket-Kennzeichnung bei BUCHUNG_FREIGABE=0 sichtbar. */
-  "preise.html": "08d18ee9a4afe65caf1070089477718a479201f52bd28acd9c27f9df354022ee",
+  "preise.html": "68a99122127ae131dd1d5153fe16423f994dd178bbaf669cff22b945f6d827f3",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
-  "branchen.html": "9d5f33d3562a59bc49fbc6e43c3ec6d31549de0010b46fb36afe5c0d69fb75bd",
-  "faq.html": "256a3eb8b8e018b09124dd3d178b802d7e2d0927ce15ac27cf2e29e8881e068d",
-  "404.html": "5127dfe60df6587e477da90277364f7a90520f2328562bed423b234d5e84facc",
+  "branchen.html": "57916c28887379c86c2e103ddd3ec91a0ce55dd640bbe2022efbcd0ac426882b",
+  "faq.html": "5d1778d8fe3c34d4625ef02469ac9cfe0b24fc55afd9cda4e25c2547add08206",
+  "404.html": "8e6e728abda66d4684c495974eb2d3cf3b1c722db3f54b11d4230b3c8e38909e",
 };
 const RECHNER = {
   anzahl: 144000,
@@ -125,12 +126,13 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-27 (W30): agb.html § 5 ergänzt um Entwurfshinweis zu Laufzeit/Kündigungsfrist (ohne interne Kennung B-17).
    Pin-Nachzug 2026-12-27 (W11 Website #45): agb.html § 5 an B05 angeglichen (Monatsvertrag zum Monatsende; Jahresvorauszahlung 12 Monate, danach monatliche Fortsetzung; Entwurfshinweis erhalten).
    Pin-Nachzug 2026-12-28 (W-KI-02B): datenschutz.html (#ki) und agb.html (§§ 2, 9) an Google Gemini Developer API (Paid Services) angeglichen.
-   Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): Env-Bezeichner in datenschutz.html und Vorlagen-Hinweis in agb.html kundengerecht formuliert. */
+   Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): Env-Bezeichner in datenschutz.html und Vorlagen-Hinweis in agb.html kundengerecht formuliert.
+   Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 4 Rechtsseiten sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
-  "impressum.html": "11b4f57161a0c41bb1cd46e442702b331cefa9f179b1a2628d3c7505e2dc8ce3",
-  "datenschutz.html": "9d3b7f8f92aef4312de07e0c55294e19eb867272ccb2040ddfc904d996e2e537",
-  "agb.html": "b930a43bfb3f0d397b0f08136693fbdbbee4ef6a0fa07548ffe8b1c359f271b3",
-  "barrierefreiheit.html": "4baad4b2f3b901c159b2c511925bcec4b6a2d40402be42f754ea233bc0509324",
+  "impressum.html": "d8a0a9ec8769ebf031bfa700a15bb1c48042a550d95a53483e25b8405d55c422",
+  "datenschutz.html": "4caf0487411a8288de4d6cb9ba24ef1d372429b3743eb82b30272d181f4e68ef",
+  "agb.html": "079181cabfe4599286064f56a15d3aa4fcb4e1426e1ac8d34407e4236b5eec08",
+  "barrierefreiheit.html": "0ae6bd0012499a164dc5999aff689a65235ac4d617baf2a79cdf170f79b3b23e",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
 /* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten

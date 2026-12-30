@@ -1,6 +1,6 @@
 # Offene Betreiberangaben in den Rechtstexten
 
-**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.5, Stand 2026-12-28 (R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €).
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.6, Stand 2026-12-30 (R3.5: 2026-12-28, R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereitet. Keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €).
 
 Alle Dateien in diesem Ordner sind Arbeitsentwürfe. Seit Revision R2 gilt: Offene Punkte stehen als `[ZU_KLAEREN: …]` (früher `[BEISPIEL-…]`). Ein Platzhalter heißt: Die Tatsache ist nicht belegt; sie wird nicht erfunden und nicht aus dem Quelltext geraten. Suchen mit:
 
@@ -37,9 +37,9 @@ Bisherige Einzelplatzhalter (`[BEISPIEL-FIRMA]`, `-STRASSE`, `-PLZ-ORT`, `-VERTR
 
 | Nr. | Stand |
 |---|---|
-| O-01 | erledigt im Entwurf (Betreiberentscheidung 11.12.2026, Variante B): Anbieter ist die natürliche Person, die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung; Wechsel auf die Gesellschaft erst nach Errichtung und Eintragung (Rechtsfolgen: `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`) |
-| O-02 | erledigt im Entwurf: Anschrift, E-Mail, Telefon wie Website-Impressum; Postfach nur bei IONOS ohne Weiterleitung; Erreichbarkeitstest offen |
-| O-03 | teilweise: keine Handelsregistereintragung, keine USt-IdNr.; offen: W-IdNr. (B-03), Kleinunternehmerstatus (B-04) |
+| O-01 | erledigt (Betreiberentscheidung 30.12.2026, OP-08/D-13): **Einzelunternehmen** unter der Geschäftsbezeichnung **CENTRIC Dienstplanung** (Inhaber: Rinat Schmidt, handelnd im eigenen Namen) — **KEINE UG** (weder gegründet noch in Vorbereitung) |
+| O-02 | erledigt im Entwurf: Anschrift, E-Mail, Telefon wie Website-Impressum; Postfach nur bei IONOS ohne Weiterleitung; E-Mail-Empfang am 29.12.2026 real bestätigt; Telefon-Test offen (B-02) |
+| O-03 | teilweise: keine Handelsregistereintragung und keine USt-IdNr. (Stand 09.12.2026); offen: Bestätigung aktueller Stand HR/USt-IdNr., W-IdNr. (B-03), Umsatzsteuerstatus/Kleinunternehmer (B-04), Aufsicht/Berufsrecht |
 | O-04 | in der Datenschutzerklärung erledigt (Betreiberangabe 11.12.2026): keine Datenschutzbeauftragte Person bestellt, Ansprechpartner der Verantwortliche (B-06); Geschäftssitz Münster (Hessen), Aufsicht Hessischer Beauftragter für Datenschutz und Informationsfreiheit (B-07); rechtliche Prüfung der Benennungspflicht bleibt (P-08); VVT noch nicht angeglichen |
 | O-06 | teilweise: IONOS-Vertrag zur Auftragsverarbeitung V1.4 (10/2026) nach Betreiberangabe am 09.12.2026 geschlossen; öffentlicher Abruf 28.12.2026 bestätigte AVV V1.4, Anhang 1 (§ 2 Mail Basic/Business, § 7 Server/Cloud Backup), Anhang 2 V4.6 (11/2026: 1&1 Mail & Media/Montabaur, Open-Xchange/Olpe, Arsys/Logroño, Acronis Germany/München) und TOM v1.0 (`Last-Modified: 11.07.2022`, laut AVV-Ziff. 8.2 ausdrücklich nicht Vertragsbestandteil). Produktionsserver Spanien (Betreiberangabe). Offen bis zur schriftlichen IONOS-Antwort: verbindliche TOM/ISO-27001-Nachweise, Datenträgerverschlüsselung, Unterauftragskette, Drittland-/Supportzugriffe, Replikatstandorte, endgültige Löschung (inkl. etwaiger unveränderlicher Sperren), AVV-Ziff. 12.6, besondere Datenkategorien, AVV-Ziff.-10.4-Kompatibilität |
 | O-07 | teilweise: Mailweg SMTP/IONOS, Resend nicht eingesetzt, Push-Schlüssel gesetzt (Betriebsunterlagen 03./04.12.); offen: aktueller Schalterstand nach REL-APP-2 |
@@ -100,10 +100,10 @@ Die Marken in den fünf angezeigten Texten tragen eine Kennung. Sie bezeichnen n
 
 | Kennung | Angabe | Betrifft |
 |---|---|---|
-| B-02 | Erreichbarkeit von E-Mail und Telefon (Test) | Impressum |
+| B-02 | Telefon-Erreichbarkeitstest (E-Mail-Empfang am 29.12.2026 real bestätigt) | Impressum |
 | B-03 | Wirtschafts-Identifikationsnummer | Impressum |
 | B-04 | Umsatzsteuerstatus (Kleinunternehmer ja/nein) | AGB § 4 |
-| B-05 | Steuerberatung oder Rechnungsdienstleister | Datenschutz § 7, § 10, VVT A5, A6 |
+| B-05 | Aktueller Stand Steuerberatung oder Rechnungsdienstleister | Datenschutz § 7, § 10, VVT A5, A6 |
 | B-06 | Datenschutzbeauftragte Person | Datenschutz § 1, VVT |
 | B-07 | Bestätigung der Niederlassung (zuständige Aufsichtsbehörde) | Datenschutz § 1 |
 | B-08 | Speicherdauer von Demo- und Testbetrieb-Eingaben | Datenschutz § 6, VVT A4, Löschkonzept |

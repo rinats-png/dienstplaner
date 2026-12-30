@@ -1,6 +1,6 @@
 # Verzeichnis von Verarbeitungstätigkeiten
 
-**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.5, Stand 2026-12-28 (R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen 0,00 €). Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die persönliche Betreiber-Abschlussprüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
+**Status: ENTWURF — interner Entwurf, derzeit nicht in der Anwendung angezeigt (`src/rechtstexte-anzeige.js`), keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.6, Stand 2026-12-30 (R3.5: 2026-12-28, R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen 0,00 €). Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters und wird nicht in der Anwendung angezeigt. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die persönliche Betreiber-Abschlussprüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Der Anbieter tritt in zwei Rollen auf:
 
@@ -11,10 +11,11 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
 
 ## Verantwortlicher und Auftragsverarbeiter
 
-    Rinat Schmidt, Berliner Straße 49, 64839 Münster (die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung)
+    CENTRIC Dienstplanung — Rinat Schmidt (Einzelunternehmen)
+    Berliner Straße 49, 64839 Münster, Deutschland
     E-Mail: info@centric-dienstplanung.de
     Datenschutzbeauftragte Person: nicht bestellt; Ansprechpartner ist der Verantwortliche (Betreiberangabe 11.12.2026; rechtliche Prüfung der Benennungspflicht offen, P-08)
-    Die Gesellschaft besteht noch nicht und ist nicht Verantwortliche (`impressum.md`).
+    Verantwortlich bzw. Auftragsverarbeiter ist Rinat Schmidt als Einzelunternehmer (natürliche Person), handelnd im eigenen Namen unter der Geschäftsbezeichnung „CENTRIC Dienstplanung“ (`impressum.md`).
 
 **Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: B-12 Abgleich mit den IONOS-Vertragsunterlagen.]
 
@@ -32,8 +33,8 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Betroffene** | Besucher, Nutzer |
 | **Daten** | aufgerufene Adresse, Zeitpunkt, Statuscode, Datenmenge, Browserkennung, IP-Adresse |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f DSGVO (Interessenabwägung zu dokumentieren) |
-| **Empfänger** | IONOS SE (Hosting, Produktionsserver in Spanien, EU); Unterauftragnehmer von IONOS nach AVV Anlage 2 (u. a. Arsys Internet S.L.U., Acronis Germany GmbH für Cloud Backup). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
-| **Drittland** | keines belegt [ZU_KLAEREN: B-12 Support- und Konzernzugriffe von IONOS; B-13 Speicherregion der Acronis-Sicherung nicht bestätigt] |
+| **Empfänger** | IONOS SE (Hosting, Produktionsserver in Spanien, EU laut Betreiberangabe); Unterauftragnehmer von IONOS nach AVV Anlage 2 (Arsys Internet S.L.U., Spanien; Acronis Germany GmbH, München, Anhang 2 Nr. 25, für Cloud Backup). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
+| **Drittland** | keines belegt [ZU_KLAEREN: B-12 Support- und Konzernzugriffe von IONOS; B-13 Speicherstandorte einschließlich Replikaten der Acronis-Sicherung nicht bestätigt] |
 | **Löschfrist** | je Protokollart: Anwendungsprotokoll mit Hash der Herkunft 30 Tage als vorläufige Regel (`AUFB-SPUR-01`, `server/lib/loeschregeln.mjs`; auch im Löschmodus „an“ noch keine automatische Bereinigung); Container-Protokoll nach der Betriebsvorlage (`deploy/compose.yml`) größenbegrenzt auf drei Dateien zu je 10 MB, keine Zeitfrist; Proxy und Hoster [ZU_KLAEREN: B-13 Felder und Fristen] |
 | **Maßnahmen** | `tom-register.md` |
 
@@ -56,7 +57,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Betroffene** | Anfragende |
 | **Daten** | Name, E-Mail, Inhalt |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b (vorvertraglich/Vertrag) oder lit. f |
-| **Empfänger** | IONOS SE als E-Mail-Anbieter (Kontaktpostfach nur bei IONOS, keine Weiterleitung; Unterauftragnehmer 1&1 Mail & Media GmbH, ggf. Open-Xchange GmbH für Webmail); kein Supportdienstleister |
+| **Empfänger** | IONOS SE als E-Mail-Anbieter (Kontaktpostfach nur bei IONOS, keine Weiterleitung; Unterauftragnehmer laut Anhang 2: 1&1 Mail & Media GmbH, Montabaur, Nr. 13; Open-Xchange GmbH, Olpe, Nr. 14, nur soweit genutzt [ZU_KLAEREN: B-12 Wird Webmail genutzt?]); kein Supportdienstleister |
 | **Löschfrist** | nach Abschluss der Bearbeitung der Anfrage, soweit keine Aufbewahrungspflicht entgegensteht (der Altbestand nannte 24 Monate ohne Begründung; nicht übernommen) |
 
 ## A4 Testzugang, Selbststart, Demo, Registrierung
@@ -122,7 +123,7 @@ Verantwortliche: die jeweiligen Kunden. Derzeit gibt es keine Kunden (kein Kunde
 
 | | |
 |---|---|
-| **Kategorien der Verarbeitung** | Speichern, Auslesen, Verändern, Auswerten, Exportieren, Löschen; optional kundengenehmigter Einrichtungszugriff (`server/funktionen/einrichtungszugriff.mjs`: Entwurfs-Upload CSV/JSON max. 2 MB / 5.000 Zeilen, Rollenentwurf, Konflikt-/Dublettenprüfung, max. 4 Stunden ab Genehmigung, atomares Ende bei Übergabe oder Widerruf, unveränderliches Audit-Protokoll); zeitlich begrenzter Support-Lesezugriff (`server/funktionen/supportzugriff.mjs`, `server/lib/supportzugriff.mjs`, im Quellstand umgesetzt und geroutet, fail-closed max. 24 h mit Kundenfreigabe und HMAC-verkettetem Audit-Protokoll ohne automatischen Löschlauf); erweiterter Mitbestimmungs-Workflow als Bibliothek (`server/lib/mitbestimmung-workflow.mjs`, Vorgabe aus) ohne HTTP-Routenverdrahtung; Änderungsübersicht (`server/lib/aenderungsstand.mjs`, 60 Tage) |
+| **Kategorien der Verarbeitung** | Speichern, Auslesen, Verändern, Auswerten, Exportieren, Löschen; optional kundengenehmigter Einrichtungszugriff (`server/funktionen/einrichtungszugriff.mjs`: Entwurfs-Upload CSV/JSON max. 2 MB / 5.000 Zeilen, Rollenentwurf, Konflikt-/Dublettenprüfung, max. 4 Stunden ab Genehmigung, atomares Ende bei Übergabe oder Widerruf, unveränderliches Audit-Protokoll); zeitlich begrenzter Support-Lesezugriff (`server/funktionen/supportzugriff.mjs`, `server/lib/supportzugriff.mjs`, im Quellstand umgesetzt und geroutet, fail-closed max. 24 h mit Kundenfreigabe und HMAC-verkettetem Audit-Protokoll ohne automatischen Löschlauf); Mitbestimmungs-Workflow (`server/funktionen/mitbestimmung.mjs`, `server/lib/mitbestimmung-weg.mjs`, `server/lib/mitbestimmung-workflow.mjs`) als `GET`/`POST /api/mitbestimmung` geroutet (Schalter `CENTRIC_MITBESTIMMUNG_WORKFLOW`, Vorgabe `AUS` → `404`, `planer` nur lesend, Demo-Zugänge gesperrt (`403`), hash-verketteter Verlauf mit Akteur-ID, `fristBis` und Snapshot); Änderungsübersicht (`server/lib/aenderungsstand.mjs`, 60 Tage) |
 | **Datenkategorien** | Stamm-, Vertrags-, Planungs-, Qualifikations- und Schutzdaten laut AVV § 2 |
 | **Besondere Kategorien** | möglich (Abwesenheitsgründe, Schutzangaben), je Kunde zu klären |
 | **Unterauftrag, Drittland** | IONOS SE und Arsys Internet S.L.U. laut Anlage 2 des AVV; Drittland keines belegt (Support- und Konzernzugriffe von IONOS: siehe A1) |

@@ -1,6 +1,6 @@
 # Rechtstexte CENTRIC — Index
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3.5, Stand 2026-12-28 (R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €): keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet die Marke nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Aktuelle Entwurfs-Preisversion ist `2026-12-24` (BE-02 auf Basis PREISARCHITEKTUR 2027); historische Preisversionen (`2026-12-21`, `2026-12-19` und älter) bleiben unverändert unter Bestandsschutz.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3.6, Stand 2026-12-30 (R3.5: 2026-12-28, R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €): keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet die Marke nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Aktuelle Entwurfs-Preisversion ist `2026-12-24` (BE-02 auf Basis PREISARCHITEKTUR 2027); historische Preisversionen (`2026-12-21`, `2026-12-19` und älter) bleiben unverändert unter Bestandsschutz.
 
 Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFLUSSBERICHT.md` mit dem Abgleich vom 09.12.2026).
 
@@ -8,20 +8,26 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 
 | Datei | Inhalt | In der Anwendung ausgespielt | Revision |
 |---|---|---|---|
-| `impressum.md` | Anbieterkennzeichnung, ohne ODR-Link | ja | R3 |
-| `datenschutz.md` | Datenschutzerklärung, Rechtsgrundlagen je Prozess | ja | R3 |
-| `agb.md` | AGB für Unternehmer; Haftung und Änderungsklausel als „zu prüfen“ | ja | R3 |
-| `auftragsverarbeitung.md` | AVV mit Anlagen 1 (TOM), 2 (Unterauftragnehmer), 3 (Module) | ja | R3 |
-| `verarbeitungsverzeichnis.md` | Art. 30 Abs. 1 (eigenes Verzeichnis) und Abs. 2, Kundenmuster | ja | R3 |
-| `einzelvertrag.md` | Bestellformular und Anlage S (Service, Support, keine Verfügbarkeitszusage) | nein | R3 (neu) |
-| `PLATZHALTER.md` | offene Betreiberangaben O-01 bis O-18, Stand 09.12.2026, Umgebungsvariablen | nein | R3 |
-| `tom-register.md` | Maßnahmen: Ist, Soll, Nachweis | nein | R3 |
+| `impressum.md` | Anbieterkennzeichnung, ohne ODR-Link | ja | R3.6 |
+| `datenschutz.md` | Datenschutzerklärung, Rechtsgrundlagen je Prozess | ja | R3.6 |
+| `agb.md` | AGB für Unternehmer; Haftung und Änderungsklausel als „zu prüfen“ | nein (`src/rechtstexte-anzeige.js`) | R3.6 |
+| `auftragsverarbeitung.md` | AVV mit Anlagen 1 (TOM), 2 (Unterauftragnehmer), 3 (Module) | nein (`src/rechtstexte-anzeige.js`) | R3.6 |
+| `verarbeitungsverzeichnis.md` | Art. 30 Abs. 1 (eigenes Verzeichnis) und Abs. 2, Kundenmuster | nein (`src/rechtstexte-anzeige.js`) | R3.6 |
+| `einzelvertrag.md` | Bestellformular und Anlage S (Service, Support, keine Verfügbarkeitszusage) | nein | R3.6 |
+| `PLATZHALTER.md` | offene Betreiberangaben O-01 bis O-18, Stand 30.12.2026, Umgebungsvariablen | nein | R3.6 |
+| `tom-register.md` | Maßnahmen: Ist, Soll, Nachweis | nein | R3.6 |
 | `loeschkonzept.md` | Aufbewahrung und Löschung, Matrix als Vorschlag | nein | R3 |
 | `dsfa-screening.md` | Schwellenprüfung nach Art. 35 | nein | R1 (neu) |
 | `ki-verordnung-intelligence.md` | KI-Einordnung, Freigabestufen | nein | R1 (neu) |
 | `branchen-arbeitszeitrecht.md` | Arbeitszeit- und Branchenmatrix, Fachtests | nein | R1 (neu) |
 | `data-act-wechsel-export.md` | Exportfunktionen, Lücken | nein | R1 (neu) |
-| `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R3 (Ergänzung GmbHG) |
+| `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R3.6 (GmbHG entfallen) |
+
+## Revision R3.6 (2026-12-30): OP-08 / D-13 Einzelunternehmen (KEINE UG) & OP-09-Textabgleich
+
+- **Verbindliche Rechtsform:** **Einzelunternehmen** unter der Geschäftsbezeichnung **CENTRIC Dienstplanung** (Inhaber: Rinat Schmidt, handelnd im eigenen Namen) — **keine UG** (weder gegründet noch in Vorbereitung). Alle veralteten UG-/GmbHG-Hinweise in `rechtliches/*.md`, `website/build.py`, `docs/legal/` und dem UI-Platzhalter (`src/komponenten/betreiber-stammdaten-karte.jsx:145`) wurden bereinigt.
+- **Status-/OP-09-Korrekturen:** `agb.md`, `auftragsverarbeitung.md` und `verarbeitungsverzeichnis.md` als **nicht in der Anwendung angezeigt** (`src/rechtstexte-anzeige.js`) gekennzeichnet; faktische OP-09-Präzisierungen (`auftragsverarbeitung.md` § 7/Anlagen 1 & 2, `datenschutz.md` §§ 8 & 10, `verarbeitungsverzeichnis.md` A1/A3/B1, `tom-register.md` T-12/T-23/T-26) ohne ungeprüfte AI-Studio-Log-Zusage und unter Beibehaltung der 55-Tage-Gemini-Entscheidung (28.12.2026) nachgezogen.
+- **Offen & Freigaben unverändert:** HR/USt-IdNr.-Aktualitätsstand, W-IdNr. (B-03), Umsatzsteuerstatus (B-04), Aufsicht/Berufsrecht, Telefon-Test (B-02), MStV/VSBG (P-04/P-06), Kaufmannseigenschaft/Gerichtsstand (B-21) und Steuerberatung (B-05) bleiben offen; `FREIGEGEBENER_STAND = null`, `FREIGEGEBENE_UNTERLAGEN = null`, sämtliche Texte behalten `Status: ENTWURF`.
 
 ## Revision R3.5 (2026-12-28): Google Gemini Developer API, 55-Tage-Missbrauchsüberwachung & 0,00 € Externbudget
 
@@ -47,7 +53,7 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 
 ## Revision R3.2 (2026-12-11): Betreiberentscheidung REGEL-1 B und A1-G B
 
-- Alle fünf angezeigten Texte bleiben; Gründungsstand Variante B: Anbieter ist die natürliche Person, die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung, die Gesellschaft besteht noch nicht (Impressum, Datenschutz, AGB, AVV, VVT, Einzelvertrag, Website-Quelle).
+- *(historisch, abgelöst durch R3.6 vom 30.12.2026 — Einzelunternehmen, keine UG):* Alle fünf angezeigten Texte bleiben; Gründungsstand Variante B (ehemalige UG-Planung).
 - `[ZU_KLAEREN`-Marken nur noch für Angaben des Betreibers (Kennungen B-nn, siehe `PLATZHALTER.md`); technische Aussagen als Quelltext-Aussage oder „nicht belegt“ formuliert; Rechtsfragen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`; Kundenfelder als `[vom Kunden auszufüllen: …]`.
 - Begleitdateien (`einzelvertrag.md`, `tom-register.md`, `loeschkonzept.md`) an R3.1 angeglichen: restic liegt auf dem Produktionsserver, nicht außer Haus; Schalterstand 10.12.2026; Entwurfskennzeichnung.
 - Aufbewahrungsfristen nach § 147 AO und § 257 HGB am 2026-12-11 abgerufen (`rechtsquellen.md`).
@@ -55,7 +61,7 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 
 ## Revision R3 (2026-12-09): Betreiberangaben übernommen
 
-- Anbieter: natürliche Person (Gründung der CENTRIC UG (haftungsbeschränkt) in Vorbereitung), keine Registereintragung, keine USt-IdNr.; Übergang auf die Gesellschaft gekennzeichnet.
+- *(historisch, abgelöst durch R3.6 vom 30.12.2026 — Einzelunternehmen, keine UG):* Anbieter: natürliche Person (damalige Planung einer UG), keine Registereintragung, keine USt-IdNr.
 - IONOS-Vertrag zur Auftragsverarbeitung (V1.4, 10/2026) vom 09.12.2026 mit Unterauftragnehmern nach Anhang 2 (V4.6) in AVV Anlage 2, VVT und Datenschutzerklärung; Serverstandort Spanien; Backup-Speicherregion nicht bestätigt; keine Zusage vollständiger Wiederherstellbarkeit.
 - Mailweg: SMTP über IONOS laut Betriebsunterlagen eingerichtet; Resend nur konfigurierbar, nicht eingesetzt.
 - Zustand: nur synthetische Demo- und Testdaten, kein Kundenvertrag; keine Analyse-, Zahlungs-, CRM- oder Newsletterdienste.
@@ -76,5 +82,5 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 1. Alle `[ZU_KLAEREN`-Platzhalter beseitigen oder belegen.
 2. Texte gegen den tatsächlichen Produktivstand prüfen, nicht gegen den Quelltext allein.
 3. Persönliche Betreiber-Abschlussprüfung (ohne externe Beauftragung), besonders AGB, AVV, Arbeitnehmerdatenschutz, KI.
-4. Die Anwendung zeigt die fünf ausgespielten Dateien an; der Warnhinweis erkennt `[BEISPIEL-`, `[ZU_KLAEREN` und den Entwurfsstatus (siehe `PLATZHALTER.md`).
+4. Die Anwendung zeigt die in `src/rechtstexte-anzeige.js` freigegebenen Dateien an (derzeit Impressum und Datenschutz); der Warnhinweis erkennt `[BEISPIEL-`, `[ZU_KLAEREN` und den Entwurfsstatus (siehe `PLATZHALTER.md`).
 5. Öffentliche Website-Texte (`website/build.py`) werden nur mit Auslieferungsfreigabe angepasst; die nötigen Stellen nennt `docs/legal/DATENFLUSSBERICHT.md` (Abgleich 09.12.2026).

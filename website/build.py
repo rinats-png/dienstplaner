@@ -1079,13 +1079,13 @@ def fuss_markup(cols):
         {marke(32)}
         <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
            nicht ausgerollt: vorwärts wie rückwärts, ohne Jahresgrenze.</p>
-        <address class="fuss-adr">Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>
+        <address class="fuss-adr">CENTRIC Dienstplanung<br>Rinat Schmidt (Einzelunternehmen)<br>Berliner Straße 49<br>64839 Münster<br>
            <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></address>
       </div>
       <div class="fuss-spalten">{cols}</div>
     </div>
     <div class="fuss-unten">
-      <p>© 2026 Rinat Schmidt</p>
+      <p>© 2026 CENTRIC Dienstplanung — Rinat Schmidt</p>
       <p>App ohne Tracker, Website derzeit ohne Werbe-Cookies (optional nur nach Einwilligung), Server in der EU.</p>
       <a class="fuss-einstellungen" href="datenschutz.html#cookies" data-consent-open>Datenschutzeinstellungen</a>
     </div>
@@ -2725,7 +2725,7 @@ seiten["kontakt.html"] = dict(
     </div>
     <div class="karte karte-still">
       <h3>Anschrift</h3>
-      <p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+      <p>CENTRIC Dienstplanung<br>Rinat Schmidt (Einzelunternehmen)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
       <p class="klein">Post erreicht uns hier; für alles Dringende nutzen Sie bitte
          Telefon oder E-Mail.</p>
     </div>
@@ -2739,8 +2739,8 @@ seiten["impressum.html"] = dict(
     desc="Anbieterkennzeichnung nach § 5 DDG.",
     body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>Angaben nach § 5 DDG</h2>
-<p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
-<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht; die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung. Eine Umsatzsteuer-Identifikationsnummer besteht nicht.</p>
+<p>CENTRIC Dienstplanung<br>Einzelunternehmen — Inhaber: Rinat Schmidt (handelnd im eigenen Namen)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht (Stand 09.12.2026). Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Stand 09.12.2026).</p>
 <h2>Kontakt</h2>
 <p>Telefon: <a href="tel:+4917663872955">0176 63872955</a><br>
 E-Mail: <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
@@ -2753,8 +2753,8 @@ Verbraucherschlichtungsstelle teilzunehmen.</p>
 <p>Als Diensteanbieter sind wir für eigene Inhalte auf diesen Seiten nach den allgemeinen
 Gesetzen verantwortlich. Für Inhalte externer Links ist der jeweilige Anbieter
 verantwortlich; zum Zeitpunkt der Verlinkung waren keine Rechtsverstöße erkennbar.</p>
-<p class="klein muster">Hinweis: Dieser Text ist vorläufig und vor der Veröffentlichung
-rechtlich zu prüfen; die Angaben zur Gesellschaft ändern sich mit der Gründung.</p>
+<p class="klein muster">Hinweis: Dieser Text ist vorläufig und vor der endgültigen Veröffentlichung
+noch gegen den aktuellen Register- und Steuerstatus abzugleichen.</p>
 </div>''', "sect-titel"))
 
 seiten["datenschutz.html"] = dict(
@@ -2762,8 +2762,8 @@ seiten["datenschutz.html"] = dict(
     desc="Wie wir mit personenbezogenen Daten auf dieser Website und in der Anwendung umgehen.",
     body=sect('<div class="sect-kopf"><h1>Datenschutzerklärung</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>1. Verantwortlicher</h2>
-<p>Rinat Schmidt (Gründung der CENTRIC UG (haftungsbeschränkt) in Vorbereitung; besteht noch
-nicht), Berliner Straße 49, 64839 Münster, Deutschland,
+<p>CENTRIC Dienstplanung — Rinat Schmidt (Einzelunternehmen, handelnd im eigenen Namen),
+Berliner Straße 49, 64839 Münster, Deutschland,
 <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p>
 
 <h2>2. Diese Website</h2>
@@ -2969,8 +2969,8 @@ seiten["agb.html"] = dict(
 <p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong> In der Vorveröffentlichung gelten keine Zusagen;
 Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.</p>
 <h2>§ 1 Geltungsbereich und Vertragspartner</h2>
-<p>Gilt für CENTRIC (SaaS) von Rinat Schmidt, Berliner Straße 49, 64839 Münster (Gründung
-der CENTRIC UG (haftungsbeschränkt) in Vorbereitung; besteht noch nicht) gegenüber
+<p>Gilt für CENTRIC (SaaS) von CENTRIC Dienstplanung — Rinat Schmidt (Einzelunternehmen,
+handelnd im eigenen Namen), Berliner Straße 49, 64839 Münster, Deutschland, gegenüber
 Unternehmern (§ 14 BGB). Abweichende Bedingungen nur bei schriftlicher Zustimmung.</p>
 
 <h2>§ 2 Gegenstand des Vertrags</h2>
