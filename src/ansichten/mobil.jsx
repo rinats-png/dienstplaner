@@ -1212,10 +1212,10 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                   ? "Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen."
                   : SP.pushAktiv()
                     ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."
-                    : SP.pushBlockiert()
-                      ? "Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten."
-                      : pushBereit === false
-                        ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."
+                    : pushBereit === false
+                      ? "Derzeit nicht verfügbar: nicht eingerichtet oder keine Verbindung. Frag bei Planung oder Leitung nach."
+                      : SP.pushBlockiert()
+                        ? "Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten."
                         : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
               </div>
               {SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (
