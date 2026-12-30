@@ -23,7 +23,7 @@ import { qrSvgPfad } from "../lib/qr.js";
 import { lade } from "../lib/download.js";
 import { HILFE_MAIL } from "../kontakt.js";
 import {
-  APPS, APPS_GEPRUEFT_AM, APP_ALLGEMEIN, WARUM, GLEICHES_GERAET, QR_ANLEITUNG, CODE_HILFEN, FEHLER_KOPF, UHR_HILFE, VERWAHRUNG,
+  APPS, APPS_GEPRUEFT_AM, APP_ALLGEMEIN, warumTexte, GLEICHES_GERAET, QR_ANLEITUNG, CODE_HILFEN, FEHLER_KOPF, UHR_HILFE, VERWAHRUNG,
   ANMELDUNG, WECHSEL, VERLUST, schrittText, fehlerArt, uhrPruefen, uhrText, codesDatei, codesDateiname, geheimnisGruppen,
   einrichtungsAdresseGueltig,
 } from "../lib/faktor-assistent.js";
@@ -78,12 +78,12 @@ export function FaktorApps({ F = C }) {
 }
 
 /** Einführung: warum, welche App. Aufklappbar, damit sie geübte Personen nicht aufhält. */
-export function FaktorEinfuehrung({ F = C, offen = true }) {
+export function FaktorEinfuehrung({ F = C, offen = true, art = undefined }) {
   return (
     <div data-faktor-einfuehrung="" style={kastenStil(F)}>
       <details open={offen}>
         <summary style={kopfStil()}>Warum ein zweiter Faktor?</summary>
-        {WARUM.map((t) => <p key={t} style={absatzStil(F)}>{t}</p>)}
+        {warumTexte(art).map((t) => <p key={t} style={absatzStil(F)}>{t}</p>)}
       </details>
       <details open={offen} style={{ marginTop: 8 }}>
         <summary style={kopfStil()}>Welche App brauche ich?</summary>

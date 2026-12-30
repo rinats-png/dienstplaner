@@ -148,7 +148,7 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
     <ui.Card>
       <ui.CardHead>{titel}</ui.CardHead>
       <div style={{ padding: "20px var(--pad-x, 20px)", display: "grid", gap: 13, maxWidth: 560, minWidth: 0 }}>
-        {!(stand && stand.aktiv) && !einrichtung && !wiederherstellung && <FaktorEinfuehrung F={F} offen={!!stand} />}
+        {!(stand && stand.aktiv) && !einrichtung && !wiederherstellung && <FaktorEinfuehrung F={F} offen={!!stand} art={art} />}
         {schrittNr && <FaktorSchrittleiste F={F} schritt={schrittNr} />}
         <ui.Field label={feld} hint={feldHinweis}>
           <ui.Inp {...AUSWEISFELD} value={ausweis} onChange={(e) => setAusweis(e.target.value)} /></ui.Field>
