@@ -27,6 +27,7 @@ const MODELL = `Woche-${MK}`;
     sicher in der Zukunft (nie Rückwirkung, auch bei versetzter Uhr des Testservers) und genug freie Sonntage in der Jahresbilanz
     (§ 11 ArbZG: vor Mitte April meldet die Planprüfung sonst immer „knapp“). Beginn am Montag passt zum Wochenmodell (Tag 1 = Montag). */
 const plusTage = (s, n) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const deDatum = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join(".");
 const montagAb = (d) => { let x = d; while (new Date(`${x}T00:00:00Z`).getUTCDay() !== 1) x = plusTage(x, 1); return x; };
 const VON = montagAb(`${Number(abnahmeHeute().slice(0, 4)) + 1}-06-01`), BIS = plusTage(VON, 27);
 
@@ -210,7 +211,7 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
     await axePruefen(page, testInfo, "import-planhistorie");
     await alt.getByLabel("Bis").fill(plusTage(beginn, 13));
     await alt.getByRole("button", { name: "Zeitraum auswerten" }).click();
-    await expect(alt.getByRole("status")).toContainText(plusTage(beginn, 13));
+    await expect(alt.getByRole("status")).toContainText(deDatum(plusTage(beginn, 13)));
     await alt.getByRole("button", { name: "Muster als Schichtmodelle prüfen" }).click();
     await expect(page.getByRole("dialog", { name: "Schichtmodelle aus Datei importieren" }).getByRole("region", { name: "Erkannte Schichtmodelle" })).toBeVisible();
     expect(JSON.stringify(await mandant(C.lT)), "nichts übernommen").toBe(vorher);

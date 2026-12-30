@@ -363,7 +363,7 @@ test.describe.serial("Nutzerabläufe 2: weitere produktive Funktionen je Rolle",
       await ohneQuerscrollen(p.s, "Erkannte Muster");
       await alt.getByLabel("Bis").fill("2026-09-20");
       await alt.getByRole("button", { name: "Zeitraum auswerten" }).click();
-      await expect(alt.getByRole("status").filter({ hasText: "Ausgewertet" })).toContainText("2026-09-20");
+      await expect(alt.getByRole("status").filter({ hasText: "Ausgewertet" })).toContainText("20.09.2026");
       /* Zurück und Schließen übernehmen nichts. */
       await alt.getByRole("button", { name: "Zurück" }).click();
       await p.s.keyboard.press("Escape");
