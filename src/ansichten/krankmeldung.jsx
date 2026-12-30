@@ -66,12 +66,12 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
       {schritt <= 2 && (
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Person">
-            <Sel value={f.personId} onChange={(e) => setF({ ...f, personId: e.target.value })}>
+            <Sel value={f.personId} onChange={(e) => { setFehler(null); setF({ ...f, personId: e.target.value }); }}>
               <option value="">— wählen —</option>
               {kandidaten.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel></Field>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))", gap: 13 }}>
-            <Field label="Von"><Inp type="date" value={f.von} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => setF({ ...f, von: e.target.value })} /></Field>
-            <Field label="Voraussichtlich bis"><Inp type="date" value={f.bis} aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => setF({ ...f, bis: e.target.value })} /></Field>
+            <Field label="Von"><Inp type="date" value={f.von} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => { setFehler(null); setF({ ...f, von: e.target.value }); }} /></Field>
+            <Field label="Voraussichtlich bis"><Inp type="date" value={f.bis} aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => { setFehler(null); setF({ ...f, bis: e.target.value }); }} /></Field>
           </div>
           {(() => { const h = beschaeftigungHinweis(m.personen.find((x) => x.id === f.personId), f.von, f.bis);
             return h && <div role="status" style={{ fontSize: 13, color: C.warn, lineHeight: 1.5 }}>Hinweis: {h}</div>; })()}

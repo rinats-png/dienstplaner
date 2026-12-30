@@ -27,6 +27,69 @@ const TOR_TEXTE = Object.freeze({
   "BE-02": "BE-02 (Vision-AVV/ZDR/Budget) ausstehend",
 });
 
+const FEHLERCODE_TEXTE = Object.freeze({
+  UNBEKANNTE_PERSON: "Unbekannte Person(en)",
+  MEHRDEUTIGE_PERSON: "Mehrdeutige Namenszuordnung(en)",
+  UNBEKANNTER_DIENST: "Unbekannte(r) Dienstcode(s)",
+  UNGUELTIGES_DATUM: "Ungültige Datumsangabe(n)",
+  DOPPELT: "Doppelte Zellen",
+  ENTWURF_UNGUELTIG: "Entwurf konnte nicht geprüft werden",
+});
+
+const WARNUNGSCODE_TEXTE = Object.freeze({
+  NIEDRIGE_KONFIDENZ: "Niedrige Erkennungssicherheit",
+  TAG_OHNE_BESETZUNG: "Tagesspalte(n) ohne erkannte Besetzung",
+  NICHT_SICHTBARE_ZELLEN: "Nicht sichtbare Zelle(n)",
+  NICHT_LESBARE_ZELLEN: "Nicht lesbare Zelle(n)",
+  OCR_VERWECHSLUNG_PERSONALNUMMER: "Mögliche OCR-Verwechslung in Personalnummer",
+  OCR_VERWECHSLUNG_UHRZEIT: "Mögliche OCR-Verwechslung in Uhrzeit",
+  OCR_VERWECHSLUNG_KUERZEL: "Mögliche OCR-Verwechslung in Schichtkürzel",
+});
+
+const istObjekt = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const sichereAnzahl = (wert) => (typeof wert === "number" && Number.isInteger(wert) && wert >= 0 ? wert : 0);
+const sichereCodes = (wert) => (Array.isArray(wert) ? wert.filter((e) => typeof e === "string" && e.trim().length > 0) : []);
+
+export function uploadBewertungsHinweis(eintrag) {
+  const ausw = eintrag && istObjekt(eintrag.lokaleAuswertung) ? eintrag.lokaleAuswertung : null;
+  if (!ausw) return null;
+  const plaus = istObjekt(ausw.plausibilitaet) ? ausw.plausibilitaet : null;
+  const schwaerzung = istObjekt(ausw.schwaerzung) ? ausw.schwaerzung : null;
+  const fehlerCodes = sichereCodes(plaus && plaus.fehlerCodes);
+  const warnungCodes = sichereCodes(plaus && plaus.warnungCodes);
+  const unbekanntePersonen = sichereAnzahl(ausw.unbekanntePersonenAnzahl);
+  const unbekannteDienste = sichereAnzahl(ausw.unbekannteDiensteAnzahl);
+  const unsichereZellen = sichereAnzahl((plaus && plaus.unsichereZellen) ?? ausw.unsichereZellen);
+  const gekappt = !!(
+    (schwaerzung && schwaerzung.gekuerzt === true)
+    || ausw.zuordnungenGekuerzt === true
+    || ausw.gekuerzt === true
+    || ausw.quellreferenzenGekuerzt === true
+  );
+  const fehlerAnzahl = Math.max(
+    fehlerCodes.length,
+    sichereAnzahl(plaus && plaus.fehlerAnzahl),
+    sichereAnzahl(ausw.fehlerAnzahl),
+  );
+  const warnungenAnzahl = Math.max(
+    warnungCodes.length,
+    sichereAnzahl(plaus && plaus.warnungenAnzahl),
+    sichereAnzahl(ausw.warnungenAnzahl),
+  );
+  const plausibelOk = ausw.plausibel === true && (!plaus || plaus.plausibel !== false);
+  const hatFehler = !plausibelOk || fehlerAnzahl > 0 || unbekanntePersonen > 0 || unbekannteDienste > 0;
+  const hatWarnung = warnungenAnzahl > 0 || unsichereZellen > 0 || gekappt;
+  if (!hatFehler && !hatWarnung) return null;
+  const texte = hatFehler
+    ? fehlerCodes.map((c) => (Object.hasOwn(FEHLERCODE_TEXTE, c) ? FEHLERCODE_TEXTE[c] : c))
+    : warnungCodes.map((c) => (Object.hasOwn(WARNUNGSCODE_TEXTE, c) ? WARNUNGSCODE_TEXTE[c] : c));
+  if (hatFehler && unbekanntePersonen > 0 && !fehlerCodes.includes("UNBEKANNTE_PERSON")) texte.push(`${unbekanntePersonen} unbekannte Person(en)`);
+  if (hatFehler && unbekannteDienste > 0 && !fehlerCodes.includes("UNBEKANNTER_DIENST")) texte.push(`${unbekannteDienste} unbekannte(r) Dienstcode(s)`);
+  if (!hatFehler && unsichereZellen > 0) texte.push(`${unsichereZellen} unsichere Zelle(n)`);
+  if (!hatFehler && gekappt) texte.push("Vorschau unvollständig (abgeschnitten)");
+  return { hatFehler, texte };
+}
+
 const STANDARD_STATUS = Object.freeze({
   aktiviert: false,
   bereit: false,
@@ -474,31 +537,74 @@ export function AltplanUploadKarte({
 
         {fehler && <Feldfehler id={fehlerId} text={fehler} />}
 
-        {sichtbarerEintrag && sichtbarerEintrag.id && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "var(--v4-abstand-3, 12px)",
-              padding: "var(--v4-abstand-3, 12px)",
-              borderRadius: "var(--v4-r-mittel, 12px)",
-              border: "1px solid var(--v4-line)",
-              background: "var(--v4-flaeche)",
-              fontSize: 13,
-            }}
-          >
-            <span>
-              In Quarantäne abgelegt (Zustand: <strong>{sichtbarerEintrag.zustand || "neu"}</strong>).
-            </span>
-            <Btn kind="quiet" size="sm" disabled={laeuft} onClick={verwerfen}>
-              Verwerfen
-            </Btn>
-          </div>
-        )}
+        {sichtbarerEintrag && sichtbarerEintrag.id && (() => {
+          const bewertung = uploadBewertungsHinweis(sichtbarerEintrag);
+          return (
+            <div
+              style={{
+                display: "grid",
+                gap: "var(--v4-abstand-2, 8px)",
+                padding: "var(--v4-abstand-3, 12px)",
+                borderRadius: "var(--v4-r-mittel, 12px)",
+                border: `1px solid ${bewertung ? (bewertung.hatFehler ? "var(--v4-danger)" : "var(--v4-warn)") : "var(--v4-line)"}`,
+                background: "var(--v4-flaeche)",
+                fontSize: 13,
+              }}
+            >
+              <div
+                role="status"
+                aria-live="polite"
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "var(--v4-abstand-3, 12px)",
+                }}
+              >
+                <span>
+                  In Quarantäne abgelegt (Zustand: <strong>{sichtbarerEintrag.zustand || "neu"}</strong>).{" "}
+                  Es erfolgt keine automatische Übernahme in den Dienstplan.
+                </span>
+                <Btn kind="quiet" size="sm" disabled={laeuft} onClick={verwerfen}>
+                  Verwerfen
+                </Btn>
+              </div>
+              {bewertung && (
+                <div
+                  role={bewertung.hatFehler ? "alert" : "note"}
+                  data-altplan-karte-befund={bewertung.hatFehler ? "fehler" : "warnung"}
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "var(--v4-abstand-2, 8px)",
+                    padding: "var(--v4-abstand-2, 8px) var(--v4-abstand-3, 12px)",
+                    borderRadius: "var(--v4-r-klein, 8px)",
+                    border: `1px solid ${bewertung.hatFehler ? "var(--v4-danger)" : "var(--v4-warn)"}`,
+                    background: "var(--v4-flaeche-still)",
+                    color: "var(--v4-text)",
+                    fontSize: 12.5,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <Icon n="warnung" size={16} />
+                  <span>
+                    <strong>
+                      {bewertung.hatFehler
+                        ? "Prüfung erforderlich — Plausibilitätsfehler oder Mehrdeutigkeiten:"
+                        : "Manuelle Prüfung erforderlich — Hinweise/niedrige Erkennungssicherheit:"}
+                    </strong>{" "}
+                    {bewertung.texte.length > 0
+                      ? bewertung.texte.join("; ")
+                      : bewertung.hatFehler
+                        ? "Bitte Ausgangsdatei korrigieren oder Entwurf verwerfen."
+                        : "Bitte alle markierten Angaben manuell gegenprüfen."}
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </Card>
     </section>
   );

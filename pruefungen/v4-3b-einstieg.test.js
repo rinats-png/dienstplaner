@@ -246,7 +246,8 @@ const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-27 (W32-RECHT-P0, PR #905): oeffentlicherRechtstext() erweitert die interne Strip-Regex um "persönliche Betreiber-Abschlussprüfung" (P0 § 2); keine Form-/Farbwerte, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-27 (W12-TOUCH-44PX): Schließen-Knopf in RechtFenster und Links in RechtLeiste auf max(44px, var(--v4-ziel, 44px)) Touch-Zielgröße (WCAG 2.5.8 / Crystal 1.5 Mobile & Tablet); keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-28 (W-KI-02B, PR #930): src/rechtstexte.jsx übernimmt KI_DATENSCHUTZ_HINWEIS (Google Gemini Developer API Paid Services, 55-Tage-Missbrauchsprüfung, kein ZDR/EU-Only); keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
-  "src/rechtstexte.jsx": "0a8ac3edf4dd7d23b791dd7b5aec57eb8971311dd30f2dd646d8bf130199704e",
+  /* Pin-Neubasierung 2026-12-30 (W11-20, PR #1049): KI_AVV_ZEILE ohne interne apiBudget-Werte und oeffentlicherRechtstext() strippt internen BE-02-apiBudget-Halbsatz in datenschutz; keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
+  "src/rechtstexte.jsx": "86fd59aa2103943061891131c420bd0cf3b5c55e5bfcf6ec804c83a533efcbf1",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)
@@ -453,13 +454,13 @@ const FB518_ZF = [
   ],
   [
     '          {art === "betreiber"\n'
-      + '            ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "\n'
-      + '              + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen, Ablauf in der Betreiberanleitung); danach richtest du "\n'
-      + '              + "ihn hier oder an der Anmeldemaske neu ein. "\n'
+      + '            ? "Gerätewechsel oder Verlust des Authenticators: Fehlt nur das Smartphone, kannst du dich weiterhin mit einem persönlichen Wiederherstellungscode anmelden (einzeln nutzbar, ohne zweite Person). "\n'
+      + '              + "Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. Nur wenn Gerät und alle Wiederherstellungscodes verloren sind, setzt der Serverbetreiber den Faktor offline zurück "\n'
+      + '              + "(Werkzeug betreiber-2fa-zuruecksetzen — nur mit vorher aktivierter optionaler WR-4-Zweitfreigabe bei CENTRIC_BETREIBER_WR4_FREIGABE=1 und hinterlegter Vertrauensperson; bei deaktiviertem Schalter gesperrt, kein Solo-Reset); danach richtest du ihn hier oder an der Anmeldemaske neu ein. "\n'
       + '            : art === "verwalter"\n'
-      + '              ? "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "\n'
-      + '                + "Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen) oder erneuert den Verwalterschlüssel; danach richtest du "\n'
-      + '                + "ihn hier neu ein. "\n'
+      + '              ? "Gerätewechsel oder Verlust des Authenticators: Fehlt nur das Smartphone, arbeite mit einem persönlichen Wiederherstellungscode weiter (einzeln nutzbar, ohne zweite Person). "\n'
+      + '                + "Über das Netz lässt sich der zweite Faktor hier nur mit Verwalterschlüssel und frischem Code abschalten. Sind Gerät und alle Wiederherstellungscodes verloren, muss der Verwalterschlüssel offline über den technischen Betrieb erneuert werden "\n'
+      + '                + "(kein Netz-Reset, nicht über betreiber-2fa-zuruecksetzen); danach richtest du den Faktor hier neu ein. "\n'
       + '              : "Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten. "\n'
       + '                + "Nutze bei Verlust den Weg „Zugang verloren“ unten oder bitte die Leitung bzw. den Betreiber um einen neuen Zugangscode. "}\n'
       + '          Mit dem aktuellen sechsstelligen Code aus der App (kein Wiederherstellungscode) kannst du hier neue Wiederherstellungscodes erzeugen;\n'

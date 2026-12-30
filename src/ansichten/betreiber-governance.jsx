@@ -93,8 +93,10 @@ export function Wr4StatusKarte({
         </div>
       ) : null}
       <div className="c15-bgov-hinweis">
-        Die Wiederherstellung der Betreiber-2FA erfolgt ausschließlich offline über das Serverwerkzeug (werkzeug/betreiber-wr4.mjs),
-        nur mit aktiviertem Schalter (CENTRIC_BETREIBER_WR4_FREIGABE=1) und unabhängiger Zweitfreigabe (keine E-Mail- oder Netz-Umgehung).
+        Optionaler zusätzlicher Schutz für den Totalverlust (Authenticator-App und alle Wiederherstellungscodes verloren).
+        Für den laufenden Betrieb und die Anmeldung mit persönlichen Wiederherstellungscodes ist keine zweite Person erforderlich.
+        Die WR-4-Wiederherstellung erfolgt ausschließlich offline (Einrichtung/Freigabe: werkzeug/betreiber-wr4.mjs; Reset: werkzeug/betreiber-2fa-zuruecksetzen.mjs),
+        nur mit aktiviertem Schalter (CENTRIC_BETREIBER_WR4_FREIGABE=1) und unabhängiger Zweitfreigabe (bei deaktiviertem Schalter gesperrt, kein Solo-Reset; keine E-Mail- oder Netz-Umgehung).
       </div>
     </Card>
   );

@@ -263,8 +263,8 @@ export const WECHSEL = Object.freeze({
     + "einen aktuellen Code vom alten Gerät; bis der Wechsel bestätigt ist, gilt das alte weiter.",
   zugang: "Sonst bittest du die Leitung oder den Betreiber um einen neuen Zugangscode (den Zugang einer Leitung vergibt nur der Betreiber); "
     + "der alte gilt dann nicht mehr, und du richtest den Faktor am neuen Gerät neu ein.",
-  betreiber: "Den zweiten Faktor für den Betreibercode setzt der Serverbetreiber offline zurück; danach richtest du ihn neu ein.",
-  verwalter: "Den Verwalterschlüssel erneuert der Betreiber; danach richtest du den zweiten Faktor neu ein.",
+  betreiber: "Mit einem persönlichen Wiederherstellungscode kommst du bei Geräteverlust weiter; ohne App und Codes ist das Offline-Zurücksetzen auf dem Server nur mit vorher aktivierter optionaler WR-4-Zweitfreigabe und hinterlegter Vertrauensperson möglich (bei deaktiviertem Schalter gesperrt, kein Solo-Reset); danach richtest du den Faktor neu ein.",
+  verwalter: "Mit einem persönlichen Wiederherstellungscode arbeitest du weiter; sind App und Codes weg, erneuert der technische Betrieb den Verwalterschlüssel offline; danach richtest du den zweiten Faktor neu ein.",
 });
 
 /** Geräteverlust und Kontowiederherstellung je Art. Es werden nur vorhandene Wege genannt; nichts davon schaltet etwas ein. */
@@ -283,7 +283,13 @@ export const VERLUST = Object.freeze({
     + "wo der Betreiber ihn freigeschaltet hat) oder bitte die Leitung oder den Betreiber um einen neuen Zugangscode. Den Zugang einer "
     + "Leitung vergibt nur der Betreiber.",
   ],
-  betreiber: ["Bei Verlust von Gerät und Codes setzt der Serverbetreiber den Faktor offline zurück (Betriebshandbuch). Eine Wiederherstellung über das Netz gibt es dafür nicht."],
-  verwalter: ["Bei Verlust von Gerät und Codes wendest du dich an den Betreiber; er setzt den Faktor offline zurück. Eine Wiederherstellung über das Netz gibt es dafür nicht."],
+  betreiber: [
+    "Hast du noch Wiederherstellungscodes? Dann melde dich mit Betreibercode und einem persönlichen Wiederherstellungscode anstelle des App-Codes an (ohne zweite Person). Jeder Code gilt einmal.",
+    "Bei Verlust von Gerät und Codes ist das Zurücksetzen offline (Betriebshandbuch) nur mit vorher aktivierter optionaler WR-4-Zweitfreigabe und hinterlegter Vertrauensperson möglich; bei deaktiviertem Schalter ist das Zurücksetzen gesperrt (kein Solo-Reset). Eine Wiederherstellung über das Netz gibt es dafür nicht.",
+  ],
+  verwalter: [
+    "Hast du noch Wiederherstellungscodes? Dann arbeite mit einem persönlichen Wiederherstellungscode anstelle des App-Codes weiter (ohne zweite Person). Jeder Code gilt einmal.",
+    "Bei Verlust von Gerät und Codes wendest du dich an den technischen Betrieb, um den Verwalterschlüssel offline zu erneuern. Eine Wiederherstellung über das Netz gibt es dafür nicht.",
+  ],
   schluss: "Wichtig: Wiederherstellungscodes und Schlüssel gibst du nie per E-Mail oder Telefon weiter, auch nicht dem Betreiber.",
 });

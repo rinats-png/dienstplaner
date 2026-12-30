@@ -237,6 +237,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
+  const [kopierStand, setKopierStand] = useState("");
   const [frage, setFrage] = useState(null);          // B1: welche Bestätigung der Server verlangt
   const [antwort, setAntwort] = useState("");
   const [liste, setListe] = useState(null);
@@ -278,7 +279,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
     if (letzterKey.current !== sitzKey) {
       letzterKey.current = sitzKey;
       setWahl(einzeln ? String(personId) : "");
-      setZugaenge(null); setFehler(null); setErgebnis(null); setFrage(null); setAntwort("");
+      setZugaenge(null); setFehler(null); setErgebnis(null); setKopierStand(""); setFrage(null); setAntwort("");
       setListe(null); setListeFehler(null); setHinweis(null); setFaktorcode(null); setZweit(null);
     }
     if (personen.length) laden();
@@ -300,7 +301,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
       if (art === "faktor") setFaktorcode({ ...await api.faktorcodeAusstellen(wahl, best), fuer: wahl });
       else {
         const zweite = zweit && !zweitFehlt ? zweitRumpf(zweit) : undefined;
-        setErgebnis({ ...await api.einladungAusstellen(wahl, best, zweite), fuer: wahl }); setZweit(null); laden();
+        setErgebnis({ ...await api.einladungAusstellen(wahl, best, zweite), fuer: wahl }); setKopierStand(""); setZweit(null); laden();
       }
       setFrage(null); setAntwort("");
     } catch (e) {
@@ -341,6 +342,10 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   };
 
   const link = ergebnis && typeof window !== "undefined" ? einladungsLink(window.location.origin, ergebnis.einladung) : null;
+  const kopiere = async (wert, was) => {
+    try { await navigator.clipboard.writeText(wert); setKopierStand(`${was} kopiert.`); }
+    catch { setKopierStand(`Kopieren ging nicht. Bitte ${was} markieren oder abschreiben.`); }
+  };
 
   return (<>
     <Card style={{ marginTop: 16 }} data-einladung-person={einzeln ? String(personId) : undefined}>
@@ -374,25 +379,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
         fuer={personen.filter((p) => String(p.id) === String(wahl)).map(personName)[0]} />}
       {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
       {ergebnis && (
-        <div role="status" style={{ marginTop: 14 }}>
-          <Lab>Einladung für {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
-          <code data-einladung style={{ display: "block", marginTop: 6, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)",
-            border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13.5, WebkitUserSelect: "all", userSelect: "all" }}>
-            {ergebnis.einladung}</code>
-          {link && (<>
-            <Lab style={{ marginTop: 10 }}>Oder als Link</Lab>
-            <code data-link style={{ display: "block", marginTop: 6, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)",
-              border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13, WebkitUserSelect: "all", userSelect: "all" }}>{link}</code>
-          </>)}
-          <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
-            Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
-            Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
-          {ergebnis.ohneZweiteLeitung && (
-            <div data-ohne-zweite-leitung="" style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
-              Diese Person hatte schon einen Zugang mit zweitem Faktor. Ausgestellt ohne Zustimmung einer weiteren Leitung:
-              {" "}{ergebnis.ohneZweiteLeitungGrund || "Keine weitere Leitung, die zustimmen könnte."} Das steht an der
-              Einladung in der Liste und im Protokoll.</div>)}
-        </div>)}
+        <EinladungsErgebnis ergebnis={ergebnis} link={link} kopierStand={kopierStand} onKopiere={kopiere} />)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {hinweis && <p role="status" className="leise">{hinweis}</p>}
       {listeFehler && <div role="alert">{listeFehler}</div>}
@@ -513,11 +500,44 @@ export function Zugangsliste({ api = SP }) {
     </Card>);
 }
 
+/** Einmalig angezeigte Einladung: nur der kurze Kopf liegt in `role="status"`, nie Token oder Link. */
+export function EinladungsErgebnis({ ergebnis, link = null, kopierStand = "", onKopiere = () => {} }) {
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div role="status">
+        <Lab>Einladung für {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
+      </div>
+      <code data-einladung style={{ display: "block", marginTop: 6, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)",
+        border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13.5, WebkitUserSelect: "all", userSelect: "all" }}>
+        {ergebnis.einladung}</code>
+      {link && (<>
+        <Lab style={{ marginTop: 10 }}>Oder als Link</Lab>
+        <code data-link style={{ display: "block", marginTop: 6, padding: "10px 12px", borderRadius: "var(--v4-r-mittel)",
+          border: `1px solid ${C.line}`, wordBreak: "break-all", fontSize: 13, WebkitUserSelect: "all", userSelect: "all" }}>{link}</code>
+      </>)}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+        <Btn size="sm" kind="quiet" onClick={() => onKopiere(ergebnis.einladung, "Einladung")}>Einladung kopieren</Btn>
+        {link && <Btn size="sm" kind="quiet" onClick={() => onKopiere(link, "Link")}>Link kopieren</Btn>}
+        {kopierStand && <span role="status" style={{ fontSize: 12.5, color: C.dim }}>{kopierStand}</span>}
+      </div>
+      <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
+        Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
+        Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
+      {ergebnis.ohneZweiteLeitung && (
+        <div data-ohne-zweite-leitung="" style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
+          Diese Person hatte schon einen Zugang mit zweitem Faktor. Ausgestellt ohne Zustimmung einer weiteren Leitung:
+          {" "}{ergebnis.ohneZweiteLeitungGrund || "Keine weitere Leitung, die zustimmen könnte."} Das steht an der
+          Einladung in der Liste und im Protokoll.</div>)}
+    </div>);
+}
+
 /** E-16: der ausgestellte Ersteinrichtungscode — genau jetzt, danach nie wieder. Ohne eigene Form (kein Radius). */
 export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
   return (
-    <div role="status" data-faktorcode="" style={{ marginTop: 14 }}>
-      <Lab>Code für den zweiten Faktor · {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
+    <div data-faktorcode="" style={{ marginTop: 14 }}>
+      <div role="status">
+        <Lab>Code für den zweiten Faktor · {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
+      </div>
       <div style={{ marginTop: 6, fontSize: 16, fontWeight: 600, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
         WebkitUserSelect: "all", userSelect: "all", wordBreak: "break-all" }}>{ergebnis.code}</div>
       <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
@@ -617,6 +637,21 @@ export function CodeAktionen({ code, F = C, onAnmelden = null }) {
     </div>);
 }
 
+/** Einmalig angezeigter Zugangscode nach dem Einlösen: nur der kurze Kopfsatz liegt in `role="status"`. */
+export function ZugangscodeErgebnis({ ergebnis, F = C, onAnmelden = null }) {
+  return (
+    <div style={{ marginTop: 14, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
+      <div role="status" style={{ fontWeight: 600 }}>Dein persönlicher Zugangscode
+        ({ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}, {ergebnis.name})</div>
+      <code data-zugangscode style={{ display: "block", margin: "8px 0", padding: "12px 14px", borderRadius: "var(--v4-r-mittel)",
+        border: `1px solid ${F.line}`, fontSize: 18, letterSpacing: ".08em", WebkitUserSelect: "all", userSelect: "all" }}>
+        {ergebnis.zugangscode}</code>
+      <div style={{ color: F.dim }}>Er wird nur dieses eine Mal angezeigt. Bitte jetzt notieren und damit
+        oben anmelden. Gib ihn an niemanden weiter — er gehört nur dir.</div>
+      <CodeAktionen code={ergebnis.zugangscode} F={F} onAnmelden={onAnmelden} />
+    </div>);
+}
+
 export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {}, onAnmelden = null }) {
   const [einladung, setEinladung] = useState(vorgabe);
   const [laeuft, setLaeuft] = useState(false);
@@ -634,23 +669,13 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
     finally { laeuftRef.current = false; setLaeuft(false); }
   };
 
-  if (ergebnis) return (
-    <div role="status" style={{ marginTop: 14, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
-      <div style={{ fontWeight: 600 }}>Dein persönlicher Zugangscode
-        ({ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}, {ergebnis.name})</div>
-      <code data-zugangscode style={{ display: "block", margin: "8px 0", padding: "12px 14px", borderRadius: "var(--v4-r-mittel)",
-        border: `1px solid ${F.line}`, fontSize: 18, letterSpacing: ".08em", WebkitUserSelect: "all", userSelect: "all" }}>
-        {ergebnis.zugangscode}</code>
-      <div style={{ color: F.dim }}>Er wird nur dieses eine Mal angezeigt. Bitte jetzt notieren und damit
-        oben anmelden. Gib ihn an niemanden weiter — er gehört nur dir.</div>
-      <CodeAktionen code={ergebnis.zugangscode} F={F} onAnmelden={onAnmelden} />
-    </div>);
+  if (ergebnis) return <ZugangscodeErgebnis ergebnis={ergebnis} F={F} onAnmelden={onAnmelden} />;
 
   return (
     <div style={{ marginTop: 14 }}>
       <label htmlFor="einladung" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
         color: F.dim, marginBottom: 7 }}>Einladung</label>
-      <input id="einladung" value={einladung} onChange={(e) => setEinladung(e.target.value)}
+      <input id="einladung" value={einladung} onChange={(e) => { setFehler(null); setEinladung(e.target.value); }}
         onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && annehmen()} autoComplete="off" spellCheck={false}
         placeholder="Einladung einfügen" aria-invalid={!!fehler} aria-describedby={fehler ? "einladung-fehler" : undefined}
         style={{ width: "100%", padding: "11px 13px", fontSize: 14, borderRadius: "var(--v4-r-mittel)", boxSizing: "border-box",

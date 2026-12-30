@@ -37,7 +37,7 @@
 
 ### Kalender-Umstellung
 - Technisch vollständig umgesetzt hinter `CENTRIC_KALENDER_UMSTELLUNG` und `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` (`server/lib/schalter.mjs:497-545`, `server/funktionen/kalender.mjs:185-225,532`, `server/lib/kalender-altlinks.mjs`).
-- Frühester zulässiger Stichtag im Code: `KALENDER_UMSTELLUNG_FRUEHESTENS = "2027-02-01"`. Frühere, ungültige oder widersprüchliche Einträge werden verworfen (fail-closed) und unter `/einrichten/umgebung` gemeldet.
+- Frühester zulässiger Stichtag im Code: `KALENDER_UMSTELLUNG_FRUEHESTENS = "2026-12-25"` (seit `NEU-3B`, `24.12.2026`; historisch `"2027-02-01"`). Frühere, ungültige oder widersprüchliche Einträge werden verworfen (fail-closed) und unter `/einrichten/umgebung` gemeldet.
 - Keine pauschale Abschaltung: Nur im Betrieb eingetragene Altfeeds ohne `herkunft` liefern ab dem Betriebsstichtag `404`.
 - Ergänzt in W22-B: `docs/acc45/KALENDER-UMSTELLUNG-KUNDENINFO-VORLAGE.md` (Vorlage für Leitung + Beschäftigte, ohne Aktivierung).
 
