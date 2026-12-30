@@ -492,7 +492,10 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .th-woche{grid-template-columns:repeat(7, minmax(var(--v4-ziel, 44px), 1fr)); gap:4px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; padding:4px 4px 6px; margin:-4px -4px 6px; scroll-padding-inline:4px;}
   .th-woche::-webkit-scrollbar{display:none;}
   .th-tag{min-width:var(--v4-ziel, 44px); min-height:52px;}
-  /* W12B (ID 78/81): Rechtsseitige Edge-Fade-Maske + Endabstand als Scroll-Hinweis ohne hartes Clipping von "So 3". */
+}
+
+/* W12B (ID 78/81): Rechtsseitige Edge-Fade-Maske + Endabstand nur <= 355 px (bei 356..359 px bleiben alle 7 Tage ohne Fade sichtbar). */
+@media (max-width: 355px){
   .th-woche{padding-inline-end:24px; scroll-padding-inline:4px 24px; scroll-snap-type:x proximity;
     -webkit-mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 22px), transparent);
     mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 22px), transparent);}

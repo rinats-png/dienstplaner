@@ -85,7 +85,7 @@ ${absatzBreit("c15plan", 970)}
 ${absatzBreit("c15kompakt", 420)}
 /* W12B (ID 79): Zwischen 970 px und 1119 px Containerbreite (z. B. Tablet 1180×820 mit >= 44 px Touch-Zielen und 16 px Eingaben)
    ruhige volle Filterleiste ohne über zwei Zeilen gestreckte S-Kurven-Aussparung; Desktop (>= 1120 px) bleibt unverändert. */
-@container c15plan (max-width: 1119px){
+@container c15plan (min-width: 970px) and (max-width: 1119px){
   .c15-plan:not(.c15-kompakt) .c15-stufe{width:auto; margin:0 0 10px;
     border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line));
     border-radius:var(--v4-r-gross); -webkit-mask:none; mask:none;}
@@ -93,7 +93,7 @@ ${absatzBreit("c15kompakt", 420)}
   .c15-plan:not(.c15-kompakt) .c15-stufe > svg{display:none;}
   .c15-plan:not(.c15-kompakt) .c15-stufe + .karte,
   .c15-plan:not(.c15-kompakt) .c15-stufe + .karte-still,
-  .c15-plan:not(.c15-kompakt) .c15-stufe + .c15-wochen > .karte:first-of-type{border-top-left-radius:var(--v4-r-gross);}
+  .c15-plan:not(.c15-kompakt) .c15-stufe + .c15-wochen > .karte:first-of-type{border-top-left-radius:var(--c15-radius, var(--v4-r-kachel));}
   @media (forced-colors:active){
     .c15-plan:not(.c15-kompakt) .c15-stufe{background:Canvas; border-color:CanvasText;}
   }
