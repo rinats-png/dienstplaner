@@ -20,19 +20,19 @@ function ersteZahl(...werte) {
 }
 
 export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null }) {
-  if (!uebersicht || typeof uebersicht !== "object" || !uebersicht.status) return null;
+  if (!uebersicht || typeof uebersicht !== "object" || !uebersicht.status || typeof uebersicht.status !== "object" || Array.isArray(uebersicht.status)) return null;
   const st = uebersicht.status;
   const fehlend = Array.isArray(st.fehlend) ? st.fehlend : [];
-  const funktionen = Array.isArray(uebersicht.funktionen19) ? uebersicht.funktionen19 : [];
-  const deckel = uebersicht.tarifDeckel && typeof uebersicht.tarifDeckel === "object"
-    ? Object.entries(uebersicht.tarifDeckel)
+  const funktionen = Array.isArray(uebersicht.funktionen19) ? uebersicht.funktionen19.filter((f) => f && typeof f === "object") : [];
+  const deckel = uebersicht.tarifDeckel && typeof uebersicht.tarifDeckel === "object" && !Array.isArray(uebersicht.tarifDeckel)
+    ? Object.entries(uebersicht.tarifDeckel).filter(([, t]) => t && typeof t === "object" && !Array.isArray(t))
     : [];
-  const auslastung = uebersicht.auslastung || {};
-  const modelle = st.modelle || {};
-  const budgetSchutz = uebersicht.budgetSchutz && typeof uebersicht.budgetSchutz === "object"
+  const auslastung = uebersicht.auslastung && typeof uebersicht.auslastung === "object" && !Array.isArray(uebersicht.auslastung) ? uebersicht.auslastung : {};
+  const modelle = st.modelle && typeof st.modelle === "object" && !Array.isArray(st.modelle) ? st.modelle : {};
+  const budgetSchutz = uebersicht.budgetSchutz && typeof uebersicht.budgetSchutz === "object" && !Array.isArray(uebersicht.budgetSchutz)
     ? uebersicht.budgetSchutz
     : null;
-  const eff = budgetSchutz && budgetSchutz.effektiv && typeof budgetSchutz.effektiv === "object"
+  const eff = budgetSchutz && budgetSchutz.effektiv && typeof budgetSchutz.effektiv === "object" && !Array.isArray(budgetSchutz.effektiv)
     ? budgetSchutz.effektiv
     : budgetSchutz;
   const budgetMonat = eff
@@ -72,7 +72,7 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
         <div className="c15-gem-kachel">
           <span className="c15-gem-label">Datenresidenz</span>
           <span className="c15-gem-wert">
-            {st.euDatenresidenz ? `EU (${st.region})` : st.region || "global"}
+            {st.euDatenresidenz ? (st.region ? `EU (${st.region})` : "EU") : st.region || "global"}
           </span>
         </div>
         <div className="c15-gem-kachel">
@@ -81,7 +81,7 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
         </div>
         <div className="c15-gem-kachel">
           <span className="c15-gem-label">Aufrufe gesamt</span>
-          <span className="c15-gem-wert">{auslastung.aufrufeGesamt ?? 0}</span>
+          <span className="c15-gem-wert">{typeof auslastung.aufrufeGesamt === "number" && Number.isFinite(auslastung.aufrufeGesamt) ? auslastung.aufrufeGesamt : 0}</span>
         </div>
       </div>
 
@@ -108,7 +108,7 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
         </div>
       )}
 
-      {uebersicht.euHinweis && <div className="c15-gem-hinweis">{uebersicht.euHinweis}</div>}
+      {typeof uebersicht.euHinweis === "string" && uebersicht.euHinweis.trim() && <div className="c15-gem-hinweis">{uebersicht.euHinweis}</div>}
 
       {fehlend.length > 0 && (
         <div className="c15-gem-warn" role="note">
@@ -142,7 +142,7 @@ export function KiGeminiStatusKarte({ uebersicht = null, onOeffneKiKosten = null
           <ul className="c15-gem-liste">
             {deckel.map(([id, t]) => (
               <li key={id} className="c15-gem-zeile">
-                <span>{id} ({typeof t.credits === "number" ? `${t.credits} Credits` : "individuell"})</span>
+                <span>{id} ({typeof t.credits === "number" && Number.isFinite(t.credits) ? `${t.credits} Credits` : "individuell"})</span>
                 <strong>{euro(t.preisNettoEuro)} / Budget {euro(t.apiBudgetEuro)}</strong>
               </li>
             ))}
