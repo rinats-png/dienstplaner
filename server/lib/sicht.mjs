@@ -927,10 +927,25 @@ const EINSTELLUNGEN_ERLAUBT_BASIS = Object.freeze([
   "maxFolge", "maxNachtFolge", "maxTagesstunden", "maxVerschiebungMin",
   "pausen", "nachtVon", "nachtBis", "nachtschichtAbStunden", "zusatzurlaub",
   "quote", "pakete", "reihenfolge", "kontobeginn",
+  "stundenkontoUebertrag", "feiertagsregel", "kontoGrenzeHart",
   "jugendschutz", "s34a", "tarifbindung",
   "vertretungArt", "kleingruppeK",
   "branchenmodule", "regelwerte", "modulprotokoll", "kiSteuerung", "ausfallkette",
 ]);
+const MITBESTIMMUNGSNACHWEIS_BR_FELDER = Object.freeze(["stand", "vertretung", "keineVertretungGrund", "am"]);
+const MITBESTIMMUNGSNACHWEIS_VEREINBARUNG_FELDER = Object.freeze(["art", "bezeichnung", "abgeschlossenAm", "gegenstand", "fundstelle"]);
+const MITBESTIMMUNGSNACHWEIS_VERLAUF_FELDER = Object.freeze(["stand", "am", "vertretung", "vereinbarungenHash"]);
+function mitbestimmungsnachweisBR(mn) {
+  if (!istObj(mn)) return undefined;
+  const aus = nimm(mn, MITBESTIMMUNGSNACHWEIS_BR_FELDER);
+  if (Array.isArray(mn.vereinbarungen)) {
+    aus.vereinbarungen = mn.vereinbarungen.filter(istObj).map((v) => nimm(v, MITBESTIMMUNGSNACHWEIS_VEREINBARUNG_FELDER));
+  }
+  if (Array.isArray(mn.verlauf)) {
+    aus.verlauf = mn.verlauf.filter(istObj).map((e) => nimm(e, MITBESTIMMUNGSNACHWEIS_VERLAUF_FELDER));
+  }
+  return aus;
+}
 function einstellungenPositiv(w, rolle) {
   if (!istObj(w)) return w;
   const aus = {};
@@ -939,8 +954,10 @@ function einstellungenPositiv(w, rolle) {
   }
   if (Object.prototype.hasOwnProperty.call(w, "mitbestimmungsnachweis")) {
     const mn = w.mitbestimmungsnachweis;
-    if (rolle === "betriebsrat") aus.mitbestimmungsnachweis = mn;
-    else if (istObj(mn) && typeof mn.vertretung === "string") aus.mitbestimmungsnachweis = { vertretung: mn.vertretung };
+    if (rolle === "betriebsrat") {
+      const proj = mitbestimmungsnachweisBR(mn);
+      if (proj !== undefined) aus.mitbestimmungsnachweis = proj;
+    } else if (istObj(mn) && typeof mn.vertretung === "string") aus.mitbestimmungsnachweis = { vertretung: mn.vertretung };
   }
   return aus;
 }

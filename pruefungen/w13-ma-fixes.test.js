@@ -49,6 +49,9 @@ describe("W13B MA-Fixes", () => {
         kontobeginn: "2026-01-01",
         kontobeginnGeaendertVon: "p-leit",
         kontobeginnGeaendertAm: "2026-01-02T00:00:00.000Z",
+        stundenkontoUebertrag: { "2027": { art: "grenzen", plus: 20, minus: 10 } },
+        feiertagsregel: { art: "soll-bleibt" },
+        kontoGrenzeHart: 40,
         resturlaubHinweise: "aus",
         resturlaubHinweiseVon: "p-leit",
         resturlaubHinweiseAm: "2026-01-02T00:00:00.000Z",
@@ -61,7 +64,16 @@ describe("W13B MA-Fixes", () => {
         sonntagszuschlagPct: 50,
         lohnbuchhaltungEmail: "CANARY_PAYROLL@example.invalid",
         canarySetting: "CANARY_SECRET_991",
-        mitbestimmungsnachweis: { vertretung: "mav", von: "p-leit", notiz: "CANARY_MN" },
+        mitbestimmungsnachweis: {
+          stand: 2,
+          vertretung: "mav",
+          vereinbarungen: [{ art: "bv", bezeichnung: "BV Schicht", abgeschlossenAm: "2026-06-01", gegenstand: "Entwurf", fundstelle: "Ordner 1", geheim: "CANARY_MN_V" }],
+          keineVertretungGrund: "",
+          am: "2026-12-01T10:00:00.000Z",
+          von: "p-leit",
+          notiz: "CANARY_MN",
+          verlauf: [{ stand: 2, am: "2026-12-01T10:00:00.000Z", von: "p-leit", vertretung: "mav", vereinbarungenHash: "abc123", extra: "CANARY_MN_VL" }],
+        },
         ausfallkette: { an: true, notfallParallel: false, freigabeRef: "CANARY_AK" },
         moduldatenLoeschvermerke: [{ h: "CANARY_LV" }],
       },
@@ -73,6 +85,9 @@ describe("W13B MA-Fixes", () => {
     expect(ma.einstellungen.pausen).toEqual({ ab6h: 30, ab9h: 45 });
     expect(ma.einstellungen.urlaubsfristen).toEqual({ ab: 2026 });
     expect(ma.einstellungen.kontobeginn).toBe("2026-01-01");
+    expect(ma.einstellungen.stundenkontoUebertrag).toEqual({ "2027": { art: "grenzen", plus: 20, minus: 10 } });
+    expect(ma.einstellungen.feiertagsregel).toEqual({ art: "soll-bleibt" });
+    expect(ma.einstellungen.kontoGrenzeHart).toBe(40);
     expect(ma.einstellungen.resturlaubHinweise).toBe("aus");
     expect(ma.einstellungen.mitbestimmungsnachweis).toEqual({ vertretung: "mav" });
     for (const verboten of [
@@ -89,18 +104,35 @@ describe("W13B MA-Fixes", () => {
     expect(maText).not.toMatch(/CANARY_/);
 
     const br = betriebSicht(m, { rolle: "betriebsrat", ich: "p1" });
-    expect(br.einstellungen.mitbestimmungsnachweis).toEqual({ vertretung: "mav", von: "p-leit", notiz: "CANARY_MN" });
+    expect(br.einstellungen.stundenkontoUebertrag).toEqual({ "2027": { art: "grenzen", plus: 20, minus: 10 } });
+    expect(br.einstellungen.feiertagsregel).toEqual({ art: "soll-bleibt" });
+    expect(br.einstellungen.kontoGrenzeHart).toBe(40);
+    expect(br.einstellungen.mitbestimmungsnachweis).toEqual({
+      stand: 2,
+      vertretung: "mav",
+      vereinbarungen: [{ art: "bv", bezeichnung: "BV Schicht", abgeschlossenAm: "2026-06-01", gegenstand: "Entwurf", fundstelle: "Ordner 1" }],
+      keineVertretungGrund: "",
+      am: "2026-12-01T10:00:00.000Z",
+      verlauf: [{ stand: 2, am: "2026-12-01T10:00:00.000Z", vertretung: "mav", vereinbarungenHash: "abc123" }],
+    });
+    expect(JSON.stringify(br.einstellungen)).not.toMatch(/CANARY_/);
+    expect(br.einstellungen.mitbestimmungsnachweis.von).toBeUndefined();
+    expect(br.einstellungen.mitbestimmungsnachweis.verlauf[0].von).toBeUndefined();
     expect(br.einstellungen.stundenlohn).toBeUndefined();
     expect(br.einstellungen.lohnFreigabeStandard).toBeUndefined();
     expect(br.einstellungen.canarySetting).toBeUndefined();
     expect(br.einstellungen.ausfallkette).toBeUndefined();
 
     const sv = betriebSichtSchicht(m, { rolle: "subplaner", ich: "p1", eigene: new Set(["e1"]), pool: new Set(), heute: "2026-12-30" });
+    expect(sv.einstellungen.stundenkontoUebertrag).toEqual({ "2027": { art: "grenzen", plus: 20, minus: 10 } });
+    expect(sv.einstellungen.feiertagsregel).toEqual({ art: "soll-bleibt" });
+    expect(sv.einstellungen.kontoGrenzeHart).toBe(40);
     expect(sv.einstellungen.mitbestimmungsnachweis).toEqual({ vertretung: "mav" });
     expect(sv.einstellungen.ausfallkette).toEqual({ an: true, notfallParallel: false });
     expect(sv.einstellungen.stundenlohn).toBeUndefined();
     expect(sv.einstellungen.lohnFreigabeStandard).toBeUndefined();
     expect(sv.einstellungen.canarySetting).toBeUndefined();
+    expect(JSON.stringify(sv.einstellungen)).not.toMatch(/CANARY_/);
   });
 
   it("P2: urlaubAntragFehler beendet Überschneidungshinweise mit genau einem Punkt", () => {
