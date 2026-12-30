@@ -103,6 +103,9 @@ import { ohneKennungEindeutig } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
 import { personenFeedsWiderrufen } from "./feedwiderruf.mjs";
+import { ausfallketteMasterAn } from "./ausfallkette.mjs";
+
+export const istAusfallketteNid = (nid) => typeof nid === "string" && nid.startsWith("n-ausfall-");
 
 export const KANAELE = ["mail", "push"];
 const ENDGUELTIG = ["gesendet", "uebersprungen", "gescheitert"];
@@ -463,7 +466,7 @@ async function kontingentPruefen(store, { raum, m, n, p, kanal, jetzt }) {
  * Ein Kanal einer Mitteilung. Gibt "erledigt" (endgültig) oder "offen"
  * (später erneut anstoßen) zurück. Wirft nicht für Versandfehler.
  */
-async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr }) {
+async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr, ausfallketteAn = ausfallketteMasterAn() }) {
   /* Nachtrag 2 (F3): `jetzt` gilt für die Entscheidungen (Frist, Backoff,
      Kontingenttag); Claim und Status tragen die Zeit, zu der sie geschrieben
      werden (uhr()), und die Übernahme eines Claims misst gegen uhr(). Sonst
@@ -478,6 +481,17 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   if (st && ENDGUELTIG.includes(st.status)) {
     await store.delete(wk).catch(() => {});              // B3: ein liegengebliebener Wartesatz wird geräumt
     return "erledigt";
+  }
+  /* D-01 / L2 (Rollback-Kante): Bei abgeschaltetem Master-Schalter oder deaktiviertem Betriebs-Opt-in
+     keine `n-ausfall-*`-Mitteilungen weiter zustellen — VOR Claim/Status/Versuchszähler sicher zurückstellen
+     (es sei denn, die Mitteilung ist älter als ALTER_MAX_MS — dann normal endgültig als "alt" schließen). */
+  const erstelltPruef = Date.parse(n.erstellt || "");
+  if (istAusfallketteNid(n.id) && Number.isFinite(erstelltPruef) && jetzt - erstelltPruef <= ALTER_MAX_MS
+    && (ausfallketteAn !== true || !istObjekt(m.einstellungen)
+      || !istObjekt(m.einstellungen.ausfallkette) || m.einstellungen.ausfallkette.an !== true)) {
+    const naechster = new Date(uhr() + OFFEN_FRIST_MS).toISOString();
+    await store.setJSON(wk, { raum, mandantId: m.id, nid: String(n.id), kanal, naechster }).catch(() => {});
+    return "offen";
   }
   const bisher = st && Number.isInteger(st.versuche) ? st.versuche : 0;
   if (st && st.status === "offen" && jetzt - Date.parse(st.zeit || "") < OFFEN_FRIST_MS) return "offen";
@@ -675,15 +689,16 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
  * Antwort verrät nicht, ob es eine Mitteilung, eine Adresse oder eine
  * Push-Anmeldung gibt.
  * @param {any} store
- * @param {{raum: string, bestand: any, m: any, ids: string[], erlaubt?: (n: any, p: any) => boolean, jetzt?: number}} auftrag
+ * @param {{raum: string, bestand: any, m: any, ids: string[], erlaubt?: (n: any, p: any) => boolean, jetzt?: number, ausfallketteMaster?: boolean}} auftrag
  * @returns {Promise<Map<string, "erledigt"|"offen">>}
  */
-export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => true, jetzt = Date.now() }) {
+export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => true, jetzt = Date.now(), ausfallketteMaster = undefined }) {
   /* Nachtrag 2 (F3): `jetzt` ist der Bezug der Entscheidungen; was danach
      vergeht (langsame Anbieter), läuft in uhr() mit — Claim und Status
      tragen die fortgeschriebene Zeit. Ohne Vorgabe ist das Date.now(). */
   const anfang = Date.now();
   const uhr = () => jetzt + (Date.now() - anfang);
+  const ausfallketteAn = ausfallketteMaster !== undefined ? ausfallketteMaster === true : ausfallketteMasterAn();
   const ergebnis = new Map();
   if (!istObjekt(m)) return ergebnis;
   const nachId = new Map((Array.isArray(m.nachrichten) ? m.nachrichten : [])
@@ -698,7 +713,7 @@ export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => 
     if (!n || !p || !erlaubt(n, p)) { ergebnis.set(sid, "erledigt"); continue; }
     let offen = false;
     for (const kanal of KANAELE) {
-      const r = await kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr }).catch(() => "offen");
+      const r = await kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr, ausfallketteAn }).catch(() => "offen");
       if (r === "offen") offen = true;
     }
     ergebnis.set(sid, offen ? "offen" : "erledigt");
@@ -721,16 +736,27 @@ export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => 
  * Zusammen mit den Fristen bei Mail und Push (post.mjs, webpush.mjs) endet
  * jeder Durchgang.
  * @param {any} store
- * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number, abbruch?: () => boolean}} [opt]
+ * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number, abbruch?: () => boolean, ausfallketteMaster?: boolean}} [opt]
  * @returns {Promise<{geprueft: number, angestossen: number, entfallen: number, fehler: number}>}
  */
-export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined, abbruch = () => false } = {}) {
+export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined, abbruch = () => false, ausfallketteMaster = undefined } = {}) {
   const anfang = Date.now();
   const uhr = () => jetzt + (Date.now() - anfang);
   const stoppen = () => abbruch() || (Number.isFinite(bis) && Date.now() >= bis);
+  const ausfallketteAn = ausfallketteMaster !== undefined ? ausfallketteMaster === true : ausfallketteMasterAn();
   const aus = { geprueft: 0, angestossen: 0, entfallen: 0, fehler: 0 };
   if (stoppen()) return aus;
   const { blobs } = await store.list({ prefix: "zustellwarte:" });
+  /* Was dieser Durchgang nicht erledigen konnte (Raum nicht lesbar, Versuch
+     eines anderen Anstoßes noch unterwegs, oder Ausfallkette abgeschaltet),
+     rückt um OFFEN_FRIST nach hinten — sonst belegte ein hängender Satz jeden
+     Takt einen der Plätze. */
+  const zurueckstellen = async (w) => {
+    const t = uhr();
+    const jetztSatz = await store.get(w.key, { type: "json" }).catch(() => null);
+    if (istObjekt(jetztSatz) && Date.parse(jetztSatz.naechster || "") <= t)
+      await store.setJSON(w.key, { ...jetztSatz, naechster: new Date(t + OFFEN_FRIST_MS).toISOString() }).catch(() => {});
+  };
   const faellig = [];
   for (const b of blobs.slice(0, durchsicht)) {
     if (stoppen()) break;
@@ -743,19 +769,17 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
     }
     aus.geprueft += 1;
     const z = Date.parse(w.naechster || "");
-    if (Number.isFinite(z) && z <= jetzt) faellig.push({ key: b.key, z, ...w });
+    if (!Number.isFinite(z) || z > jetzt) continue;
+    /* D-01 / L2: `n-ausfall-*` bei ausgeschaltetem Master außerhalb von `faellig` zurückstellen,
+       damit reguläre Mitteilungen niemals durch geparkte Ausfallketten-Einträge verdrängt werden. */
+    if (istAusfallketteNid(w.nid) && ausfallketteAn !== true) {
+      await zurueckstellen({ key: b.key, ...w });
+      continue;
+    }
+    faellig.push({ key: b.key, z, ...w });
   }
   /* B3: fair — das am längsten Fällige zuerst, nicht in Schlüsselordnung. */
   faellig.sort((a, b) => a.z - b.z || (a.key < b.key ? -1 : 1));
-  /* Was dieser Durchgang nicht erledigen konnte (Raum nicht lesbar, Versuch
-     eines anderen Anstoßes noch unterwegs), rückt um OFFEN_FRIST nach hinten
-     — sonst belegte ein hängender Satz jeden Takt einen der Plätze. */
-  const zurueckstellen = async (w) => {
-    const t = uhr();
-    const jetztSatz = await store.get(w.key, { type: "json" }).catch(() => null);
-    if (istObjekt(jetztSatz) && Date.parse(jetztSatz.naechster || "") <= t)
-      await store.setJSON(w.key, { ...jetztSatz, naechster: new Date(t + OFFEN_FRIST_MS).toISOString() }).catch(() => {});
-  };
   const staende = new Map();
   for (const w of faellig.slice(0, max)) {
     if (stoppen()) break;
@@ -786,7 +810,7 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
         aus.entfallen += 1;
         continue;
       }
-      await zustellen(store, { raum: w.raum, bestand, m, ids: [String(w.nid)], jetzt: uhr() });
+      await zustellen(store, { raum: w.raum, bestand, m, ids: [String(w.nid)], jetzt: uhr(), ausfallketteMaster: ausfallketteAn });
       await zurueckstellen(w);
       aus.angestossen += 1;
     } catch { aus.fehler += 1; }
@@ -795,6 +819,57 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
 }
 
 /* ------------------------------------------------- Anzeige und Auskunft */
+
+/**
+ * D-01 / L1: Prüft serverseitig, ob für genau diesen Raum und Betrieb echte,
+ * nicht-trockene `status === "gesendet"`-Belege für BEIDE Kanäle (`mail` und `push`)
+ * mit gültigem, nicht in der Zukunft liegendem Zeitstempel vorliegen (fail-closed).
+ * @param {any} store
+ * @param {string} raum
+ * @param {string|number} mandantId
+ * @param {{ durchsicht?: number, jetzt?: number }} [opt]
+ * @returns {Promise<{ ok: boolean, mailOk: boolean, pushOk: boolean, fehler?: boolean }>}
+ */
+export async function zustellpruefungImStoreBelegt(store, raum, mandantId, { durchsicht = 5000, jetzt = Date.now() } = {}) {
+  if (!store || typeof store.list !== "function" || typeof store.get !== "function"
+    || typeof raum !== "string" || !raum || mandantId === undefined || mandantId === null || String(mandantId) === "") {
+    return { ok: false, mailOk: false, pushOk: false, fehler: true };
+  }
+  const praefix = `zustellung:${raum}:${String(mandantId)}:`;
+  let liste;
+  try {
+    liste = await store.list({ prefix: praefix });
+  } catch {
+    return { ok: false, mailOk: false, pushOk: false, fehler: true };
+  }
+  const blobs = Array.isArray(liste && liste.blobs) ? liste.blobs : [];
+  let mailOk = false;
+  let pushOk = false;
+  let lesefehler = false;
+  const maxZeit = jetzt + 60_000;
+  for (const b of blobs.slice(0, durchsicht)) {
+    if (mailOk && pushOk) break;
+    const key = b && typeof b.key === "string" ? b.key : "";
+    const istMail = key.endsWith(":mail");
+    const istPush = key.endsWith(":push");
+    if (!istMail && !istPush) continue;
+    if ((istMail && mailOk) || (istPush && pushOk)) continue;
+    let st;
+    try {
+      st = await store.get(key, { type: "json" });
+    } catch {
+      lesefehler = true;
+      continue;
+    }
+    if (!istObjekt(st) || st.status !== "gesendet" || st.trocken === true) continue;
+    const z = typeof st.zeit === "string" ? Date.parse(st.zeit) : NaN;
+    if (!Number.isFinite(z) || z > maxZeit) continue;
+    if (istMail) mailOk = true;
+    else pushOk = true;
+  }
+  const ok = mailOk && pushOk;
+  return ok ? { ok: true, mailOk: true, pushOk: true } : { ok: false, mailOk, pushOk, ...(lesefehler ? { fehler: true } : {}) };
+}
 
 /** Der Zustellstatus in Wörtern der Oberfläche. Ohne Inhalt, ohne Adresse. */
 export function anzeigeStatus(st) {

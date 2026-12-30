@@ -39,6 +39,7 @@ import {
   AUSFALLKETTE_ZUSTAENDE as Z,
   ENDZUSTAENDE,
   ERLAUBTE_UEBERGAENGE,
+  MAX_OFFENE_KETTEN_MANDANT,
   SYSTEM_AKTEUR_VON,
   ausfallketteKonfig,
   istAusfallketteAktiv,
@@ -226,6 +227,7 @@ export async function ausfallStatusPlanungBenachrichtigen(store, {
   if (ergebnis.ids.length && ergebnis.nutzeVersand) {
     await zustellen(store, {
       raum: String(raum), bestand: ergebnis.bestand, m: ergebnis.m, ids: ergebnis.ids, jetzt: jetzt.getTime(),
+      ausfallketteMaster: masterAn === true,
     }).catch(() => {});
   }
   return { ids: ergebnis.ids };
@@ -401,7 +403,10 @@ export async function ausfallUeberVersandZustellen(store, { raum, mandantId, anf
   const m = (mit.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
   if (!m || !istAusfallketteAktiv(m, masterAn)) return { ok: true, uebersprungen: true };
   const nid = `n-ausfall-${anfrageId}`;
-  await zustellen(store, { raum: String(raum), bestand: mit.bestand, m, ids: [nid], jetzt: jetzt.getTime() });
+  await zustellen(store, {
+    raum: String(raum), bestand: mit.bestand, m, ids: [nid], jetzt: jetzt.getTime(),
+    ausfallketteMaster: masterAn === true,
+  });
   const pSt = await liesJSON(store, zustellStatusSchluessel(raum, m.id, nid, "push"));
   const mSt = await liesJSON(store, zustellStatusSchluessel(raum, m.id, nid, "mail"));
   const ENDGUELTIGE_UEBERSPRUNGEN_GRUENDE = new Set([
@@ -746,14 +751,26 @@ export async function ketteStartenOderAktualisieren({
       ? String(einheitId)
       : ((ausfallPerson && (einheitAm(ausfallPerson, datum) || (!Array.isArray(ausfallPerson.zugehoerigkeit) && ausfallPerson.bereich ? String(ausfallPerson.bereich) : null))) || "ALLE");
     const schluessel = lueckeSchluessel(datum, dienstId, zielEinheit);
-    const bestehend = (await ladeBetriebsketten(store, raum, mandantId))
-      .find((k) => k.schluessel === schluessel && !ENDZUSTAENDE.has(k.status));
+    const alleKetten = await ladeBetriebsketten(store, raum, mandantId);
+    const bestehend = alleKetten.find((k) => k.schluessel === schluessel && !ENDZUSTAENDE.has(k.status));
     if (bestehend) {
       const bes = besetzung(m, datum)[dienstId];
       const aktualisiert = { ...bestehend, soll: bes.soll, fehlt: Math.abs(bes.diff), aktualisiertAm: jetzt.toISOString() };
       await schreibJSON(store, ketteSchluessel(raum, mandantId, aktualisiert.id), aktualisiert);
       protokollZeilen.push(protokollKurz("aktualisiert", aktualisiert, "bestehend"));
       return { kette: aktualisiert, neu: false };
+    }
+    const maxOffene = Number.isInteger(opt.maxOffeneKetten) && opt.maxOffeneKetten > 0
+      ? opt.maxOffeneKetten
+      : MAX_OFFENE_KETTEN_MANDANT;
+    const offeneAnzahl = alleKetten.filter((k) => !ENDZUSTAENDE.has(k.status)).length;
+    if (offeneAnzahl >= maxOffene) {
+      protokollZeilen.push(protokollKurz(
+        "gedeckelt",
+        { id: "-", status: "UEBERSPRUNGEN", datum, dienstId, einheitId: zielEinheit },
+        `offene_ketten_${offeneAnzahl}_limit_${maxOffene}`,
+      ));
+      return null;
     }
 
     const bes = besetzung(m, datum)[dienstId];

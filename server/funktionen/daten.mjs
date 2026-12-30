@@ -171,7 +171,7 @@ import { plausibilitaetFuerStempel, geraeteZeiten, vorherigerStempelAm, brauchtM
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm } from "../lib/mailbestaetigung.mjs";
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
-import { zustellen, pushSchluessel, pushDerGesperrtenEntfernen, geraetAbmelden, geraetAusRumpf, personBereinigen, personAnonymisiertBereinigen, zustellStatusEigene, offeneFallZustellungenBeenden } from "../lib/versand.mjs";
+import { zustellen, pushSchluessel, pushDerGesperrtenEntfernen, geraetAbmelden, geraetAusRumpf, personBereinigen, personAnonymisiertBereinigen, zustellStatusEigene, offeneFallZustellungenBeenden, zustellpruefungImStoreBelegt } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { planhistorieLesen, planhistorieSicht, planhistorieNachfuehren, PLANHISTORIE_FREIGEGEBEN } from "../lib/planhistorie.mjs";
 import { rueckmeldungenLesen, rueckmeldungenFuerPerson, rueckmeldungenNachfuehren } from "../lib/rueckmeldung.mjs";
@@ -200,7 +200,7 @@ import { istAnlage } from "../lib/modul-anlagen.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion, sitzungKannZusagen } from "../lib/einsatz-zusagen.mjs";
-import { AUSFALLKETTE_AN, erkenneUnterbesetzungen, ausfallketteAusloeserAusSpeichern, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
+import { AUSFALLKETTE_AN, MAX_KETTEN_PRO_SPEICHERN, erkenneUnterbesetzungen, ausfallketteAusloeserAusSpeichern, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
 import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette, ausfallStatusPlanungBenachrichtigen } from "../lib/ausfallkette-takt.mjs";
 import { istSystemAngebot } from "../lib/einsatzangebot.mjs";
 import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
@@ -4241,6 +4241,43 @@ async function behandeln(req, context, ctx) {
               + "und versuch es erneut.", feld: form.feld || null }, 422);
         }
 
+        /* D-01 / L1: Aktivierung oder geänderte Zustellprüf-Angaben der automatischen Ausfallkette
+           werden fail-closed gegen echte, nicht-trockene Mail- UND Push-Belege im Store geprüft. */
+        const altMandantenMapAK = new Map((jetzt && Array.isArray(jetzt.bestand && jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [])
+          .filter((m) => m && m.id !== undefined).map((m) => [String(m.id), m]));
+        for (const mNeuZp of (Array.isArray(zuSchreiben && zuSchreiben.mandanten) ? zuSchreiben.mandanten : [])) {
+          const akNeuZp = mNeuZp && mNeuZp.einstellungen && mNeuZp.einstellungen.ausfallkette;
+          if (!akNeuZp || akNeuZp.an !== true) continue;
+          const mAltZp = altMandantenMapAK.get(String(mNeuZp.id));
+          const akAltZp = mAltZp && mAltZp.einstellungen && mAltZp.einstellungen.ausfallkette;
+          const warAnZp = !!akAltZp && akAltZp.an === true;
+          const zpGeaendert = !akAltZp
+            || akAltZp.zustellpruefungOk !== akNeuZp.zustellpruefungOk
+            || akAltZp.zustellpruefungAm !== akNeuZp.zustellpruefungAm
+            || akAltZp.zustellpruefungRef !== akNeuZp.zustellpruefungRef;
+          if (warAnZp && !zpGeaendert) continue;
+          const zpBeleg = await zustellpruefungImStoreBelegt(store, s.bestand, mNeuZp.id);
+          if (zpBeleg.fehler) {
+            await protokoll("fehler", ks, "ausfallkette", "Zustellprüfung nicht lesbar", wer);
+            return antwort({
+              fehler: "Die Zustellprüfung für E-Mail und Push lässt sich gerade nicht überprüfen.",
+              text: "Es wurde nichts gespeichert. Bitte später erneut versuchen.",
+              code: "AUSFALLKETTE_ZUSTELLPRUEFUNG_UNPRUEFBAR",
+            }, 503);
+          }
+          if (!zpBeleg.ok) {
+            const fehlende = [!zpBeleg.mailOk ? "E-Mail" : null, !zpBeleg.pushOk ? "Push" : null].filter(Boolean).join(" und ");
+            await protokoll("schreiben", ks, "abgewiesen", `Ausfallkette: echter Zustellbeleg fehlt (${fehlende})`, wer);
+            return antwort({
+              fehler: "Ausfallkette: Echter Zustellnachweis fehlt.",
+              text: `Vor dem Einschalten der automatischen Ausfallkette muss eine reale, nicht-trockene Zustellung für ${fehlende} nachgewiesen sein. Es wurde nichts geändert.`,
+              code: "AUSFALLKETTE_ZUSTELLPRUEFUNG_FEHLT",
+              mailOk: zpBeleg.mailOk,
+              pushOk: zpBeleg.pushOk,
+            }, 422);
+          }
+        }
+
         /* Delta-Review f69fd931, F1 (lib/erstleitung.mjs, Regime-Marke): Ein Betrieb, den dieser Schreibvorgang NEU in
            den Raum bringt (heute nur der Betreiber-PUT, Konsole „neuerMandant“; rechte.mjs übernimmt ihn ganz), ist ein
            neuer Betrieb — für ihn gilt das strenge Regime ab der Anlage, wie bei /api/bestand-anlegen. Die Marke steht
@@ -4550,7 +4587,11 @@ async function behandeln(req, context, ctx) {
           const fundeAK = mAltAK && mNeuAK
             ? ausfallketteAusloeserAusSpeichern(mAltAK, mNeuAK, { heute: betriebstag(new Date()), masterAn: AUSFALLKETTE_AN })
             : [];
-          for (const fund of fundeAK) {
+          if (fundeAK.length > MAX_KETTEN_PRO_SPEICHERN) {
+            await protokoll("schreiben", ks, "ausfallkette",
+              `Ausfallkette gedeckelt (${fundeAK.length} > ${MAX_KETTEN_PRO_SPEICHERN} je Speicheraktion)`, wer).catch(() => {});
+          }
+          for (const fund of fundeAK.slice(0, MAX_KETTEN_PRO_SPEICHERN)) {
             await ketteStartenOderAktualisieren({
               store,
               raum: s.bestand,
@@ -5570,7 +5611,11 @@ async function behandeln(req, context, ctx) {
                 ausloeser: "krankmeldung_endgueltig",
                 personId: x.fallK.personId,
               });
-              for (const fund of funde) {
+              if (funde.length > MAX_KETTEN_PRO_SPEICHERN) {
+                await protokoll("schreiben", kK, "ausfallkette",
+                  `Ausfallkette gedeckelt (${funde.length} > ${MAX_KETTEN_PRO_SPEICHERN} je Speicheraktion)`, wer).catch(() => {});
+              }
+              for (const fund of funde.slice(0, MAX_KETTEN_PRO_SPEICHERN)) {
                 await ketteStartenOderAktualisieren({
                   store,
                   raum: s.bestand,
