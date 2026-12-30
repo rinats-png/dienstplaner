@@ -74,14 +74,14 @@ export function Kontoblatt({ m, p, verlauf: roh }) {
         {min < 0 && max > 0 && (
           <line x1="0" y1={y(0)} x2={W} y2={y(0)} stroke={C.line} strokeWidth=".8"
             vectorEffect="non-scaling-stroke" />)}
-        <path d={linie} fill="none" stroke={ueber ? C.warn : C.accentHi} strokeWidth="1.8"
+        <path d={linie} fill="none" stroke={hartUeber ? C.danger : ueber ? C.warn : C.accentHi} strokeWidth="1.8"
           strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       </svg>
       {/* Endpunkt als HTML-Punkt (im gestreckten SVG würde er zur Ellipse) */}
       <span aria-hidden="true" style={{ position: "absolute", left: `${(letzterX / W) * 100}%`,
         top: (letzterY / (H + 14)) * 104, width: 10, height: 10, boxSizing: "border-box",
         transform: "translate(-50%, -50%)", borderRadius: "var(--v4-r-pille)", background: C.flaeche,
-        border: `2px solid ${ueber ? C.warn : C.accentHi}` }} />
+        border: `2px solid ${hartUeber ? C.danger : ueber ? C.warn : C.accentHi}` }} />
       </div>
 
       {/* Monatsnamen nur an den Enden — der Rest ist selbsterklärend */}
@@ -96,7 +96,7 @@ export function Kontoblatt({ m, p, verlauf: roh }) {
           fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
           {/* W29-B1: Die Grenze gilt in beide Richtungen; Freizeitausgleich baut nur Plusstunden ab. */}
           {jetzt > 0
-            ? "Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich."
+            ? `Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich.${hartUeber ? " Es liegt außerdem über der harten Grenze." : ""}`
             : "Dein Konto liegt unter der vereinbarten Grenze (Minusstunden). Sprich mit der Planung darüber, wie du sie ausgleichst."}
         </div>)}
     </div>);

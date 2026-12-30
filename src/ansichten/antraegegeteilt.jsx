@@ -15,6 +15,8 @@ import { Icon } from "../gestalt/icons.jsx";
 import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.js";
 import { gegenseiteStand } from "../lib/tauschgesuche.js";
 import { zeitText } from "../lib/format.js";
+import { tauschKonflikte } from "../lib/tausch-konflikte.js";
+import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { einsatzanfrageStand } from "./antraege.jsx";
 import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
 import { Antragsglas } from "../crystal15/Antragsglas.jsx";
@@ -65,6 +67,21 @@ export function AntraegeGeteilt({ sitz, akt }) {
 
   const tauschGesperrt = (a) => !!a && a.typ === "tausch"
     && ((!a.partnerId) || (a.partnerAntwort !== undefined && a.partnerAntwort !== "zugestimmt"));
+  const konflikteMap = useMemo(() => {
+    const vorgabenBudget = neuesVorgabenBudget();
+    const map = new Map();
+    for (const a of alle) {
+      if (a && a.status === "offen" && a.typ === "tausch" && !!a.partnerId
+        && a.partnerAntwort !== "offen" && a.partnerAntwort !== "abgelehnt") {
+        const k = tauschKonflikte(m, a, { vorgabenBudget });
+        if (k) map.set(a.id, k);
+      }
+    }
+    return map;
+  }, [m, alle]);
+  const konfliktSperre = (a) => !!(a && konflikteMap.get(a.id) && konflikteMap.get(a.id).sperre);
+  const waehlbar = (a) => !!a && a.status === "offen" && a.typ !== "einsatz"
+    && darfStufe(sitz, a, genehmigungsStand(m, a));
 
   /* --- Tastatur: J/K blättern, G genehmigen, A ablehnen, Leertaste wählt --- */
   useEffect(() => {
@@ -77,18 +94,18 @@ export function AntraegeGeteilt({ sitz, akt }) {
       if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(Math.max(0, alle.length - 1), z + 1)); }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }
       else if (k === "g" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz"
-        && !tauschGesperrt(aktueller)
+        && !tauschGesperrt(aktueller) && !konfliktSperre(aktueller)
         && darfStufe(sitz, aktueller, genehmigungsStand(m, aktueller))) { e.preventDefault();
-        if (notizRef.current[aktueller.id]) entscheideRef.current(aktueller.id, true); else akt.entscheideAntrag(aktueller.id, true); }
+        entscheideRef.current(aktueller.id, true); }
       else if (k === "a" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz"
         && darfStufe(sitz, aktueller, genehmigungsStand(m, aktueller))) { e.preventDefault(); entscheideRef.current(aktueller.id, false); }
-      else if (e.key === " " && aktueller && aktueller.typ !== "einsatz"
+      else if (e.key === " " && waehlbar(aktueller)
         && !(e.target && e.target.closest && e.target.closest("button, a[href]"))) { e.preventDefault();
         setGewaehlt((g) => g.includes(aktueller.id) ? g.filter((x) => x !== aktueller.id) : [...g, aktueller.id]); }
     };
     window.addEventListener("keydown", taste);
     return () => window.removeEventListener("keydown", taste);
-  }, [alle, zeiger, aktueller, akt, m, sitz]);
+  }, [alle, zeiger, aktueller, akt, m, sitz, konflikteMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setZeiger(0); setGewaehlt([]); }, [filter]);
   useEffect(() => {
@@ -143,9 +160,23 @@ export function AntraegeGeteilt({ sitz, akt }) {
               {gewaehlt.length > 0 ? (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <span role="status" style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{gewaehlt.length} gewählt</span>
-                  <Btn size="sm" kind="ok" onClick={() => { gewaehlt.forEach((id) => entscheide(id, true)); setGewaehlt([]); }}>
+                  <Btn size="sm" kind="ok" onClick={() => {
+                    let uebersprungen = 0;
+                    for (const id of gewaehlt) {
+                      const a = alle.find((x) => x.id === id);
+                      if (!waehlbar(a) || tauschGesperrt(a) || konfliktSperre(a)) { uebersprungen += 1; continue; }
+                      entscheide(id, true);
+                    }
+                    if (uebersprungen > 0 && akt && typeof akt.melde === "function") {
+                      akt.melde(`${uebersprungen} ${uebersprungen === 1 ? "Antrag wurde" : "Anträge wurden"} übersprungen (Tausch gesperrt, nicht zuständig oder bereits entschieden).`);
+                    }
+                    setGewaehlt([]);
+                  }}>
                     Alle genehmigen</Btn>
-                  <Btn size="sm" kind="danger" onClick={() => { gewaehlt.forEach((id) => entscheide(id, false)); setGewaehlt([]); }}>
+                  <Btn size="sm" kind="danger" onClick={() => {
+                    gewaehlt.filter((id) => waehlbar(alle.find((x) => x.id === id))).forEach((id) => entscheide(id, false));
+                    setGewaehlt([]);
+                  }}>
                     Alle ablehnen</Btn>
                   <Btn size="sm" kind="quiet" onClick={() => setGewaehlt([])}>Auswahl leeren</Btn>
                 </div>
@@ -173,13 +204,16 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   /* Ein Tausch mit benannter Gegenseite wird erst nach deren Zustimmung entschieden (Server und akt.entscheideAntrag sperren sonst). */
                   const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && a.partnerAntwort !== undefined && a.partnerAntwort !== "zugestimmt";
                   const ohnePartner = a.typ === "tausch" && !a.partnerId;
+                  const konflikte = konflikteMap.get(a.id) || null;
+                  const gesperrtDurchKonflikt = !!(konflikte && konflikte.sperre);
+                  const darfWaehlen = waehlbar(a);
                   return (
                     <div key={a.id} className="c15-antrag" data-c15-aktuell={amZeiger ? "ja" : "nein"} onClick={() => setZeiger(i)}
                       style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", flexWrap: "wrap",
                         borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                         background: amZeiger ? C.accentLight : anGewaehlt ? C.bg : "transparent",
                         borderLeft: amZeiger ? `3px solid ${C.accent}` : "3px solid transparent" }}>
-                      {a.typ === "einsatz" ? <span style={{ width: 15, flexShrink: 0 }} aria-hidden="true" /> : <input type="checkbox" checked={anGewaehlt} aria-label={`Antrag von ${p ? `${p.nachname}, ${p.vorname}` : "unbekannt"} für Sammelentscheidung auswählen`} onClick={(ev) => ev.stopPropagation()}
+                      {!darfWaehlen ? <span style={{ width: 15, flexShrink: 0 }} aria-hidden="true" /> : <input type="checkbox" checked={anGewaehlt} aria-label={`Antrag von ${p ? `${p.nachname}, ${p.vorname}` : "unbekannt"} für Sammelentscheidung auswählen`} onClick={(ev) => ev.stopPropagation()}
                         onChange={(ev) => setGewaehlt(ev.target.checked
                           ? [...gewaehlt, a.id] : gewaehlt.filter((x) => x !== a.id))}
                         className="ziel-haken" style={{ width: 15, height: 15, flexShrink: 0, accentColor: C.accent }} />}
@@ -217,8 +251,8 @@ export function AntraegeGeteilt({ sitz, akt }) {
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
                                 {!st.erteilt && <span aria-hidden="true" style={{ marginRight: 4 }}>◆</span>}Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
                             {darfIch ? (<>
-                              <Btn size="sm" kind="ok" disabled={wartetAufGegenseite || ohnePartner}
-                                title={ohnePartner ? "Erst in der Tauschbörse einen Tauschpartner zuteilen" : wartetAufGegenseite ? "Erst nach der Zustimmung der Gegenseite" : undefined} onClick={(ev) => einmal(ev, a.id, true)}>
+                              <Btn size="sm" kind="ok" disabled={wartetAufGegenseite || ohnePartner || gesperrtDurchKonflikt}
+                                title={ohnePartner ? "Erst in der Tauschbörse einen Tauschpartner zuteilen" : wartetAufGegenseite ? "Erst nach der Zustimmung der Gegenseite" : gesperrtDurchKonflikt ? "Ein harter Schutzbefund sperrt den Tausch" : undefined} onClick={(ev) => einmal(ev, a.id, true)}>
                                 {st.noetig > 1 && st.offen > 1 ? "Mitzeichnen" : "Genehmigen"}</Btn>
                               <Btn size="sm" onClick={(ev) => einmal(ev, a.id, false)}>Ablehnen</Btn>
                             </>) : (
@@ -236,6 +270,12 @@ export function AntraegeGeteilt({ sitz, akt }) {
                         </>);
                       })() : <Pill size="sm" tone={a.status === "genehmigt" ? "ok" : "danger"}>
                         {a.typ === "einsatz" ? (a.status === "genehmigt" ? "zugesagt" : "nicht zugesagt") : a.status}</Pill>}
+                      {konflikte && konflikte.sperre && (
+                        <div className="hinweisfeld warn" role="alert" style={{ flex: "1 1 100%", marginTop: 2 }}><Icon n="warnung" size={16} />
+                          <span>Der Tausch ist nicht möglich: {konflikte.sperre}.</span></div>)}
+                      {konflikte && konflikte.hinweise.map((h) => (
+                        <div key={h.wer} className="hinweisfeld warn" style={{ flex: "1 1 100%", marginTop: 2 }}><Icon n="warnung" size={16} />
+                          <span>{h.wer} übernähme {h.dienst}: {h.texte.join(" · ")}</span></div>))}
                       {a.status !== "offen" && (a.antwort || a.durch) && (
                         <div style={{ flex: "1 1 100%", fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
                           {a.durch ? `Entschieden von ${a.durch}${a.entschieden ? ` am ${a.entschieden}` : ""}.` : ""}

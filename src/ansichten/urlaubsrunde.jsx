@@ -64,8 +64,8 @@ export function Urlaubsrunde({ sitz, akt }) {
         <Card style={{ marginBottom: 20 }}>
           <CardHead right={<Lab>{meine.length} eigene Wünsche</Lab>}>Wunsch eintragen</CardHead>
           <div style={{ padding: 22, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, alignItems: "end" }}>
-            <Field label="Von"><Inp type="date" value={w.von} onChange={(e) => setW({ ...w, von: e.target.value })} /></Field>
-            <Field label="Bis"><Inp type="date" value={w.bis} onChange={(e) => setW({ ...w, bis: e.target.value })} /></Field>
+            <Field label="Von"><Inp type="date" value={w.von} onChange={(e) => { setFehler(null); setW({ ...w, von: e.target.value }); }} /></Field>
+            <Field label="Bis"><Inp type="date" value={w.bis} onChange={(e) => { setFehler(null); setW({ ...w, bis: e.target.value }); }} /></Field>
             <Field label="Priorität" hint="1 ist der wichtigste Wunsch.">
               <Sel value={w.prio} onChange={(e) => setW({ ...w, prio: Number(e.target.value) })} style={{ width: 96 }}>
                 {[1, 2, 3].map((x) => <option key={x} value={x}>{x}</option>)}</Sel></Field>
@@ -98,6 +98,10 @@ export function Urlaubsrunde({ sitz, akt }) {
                 <span style={{ fontSize: 12.5, color: C.dimmer, flex: 1 }}>
                   {[...new Set(k.wuensche.map((x) => x.personId))].map((id) => (personMap.get(id) || {}).nachname).join(", ")}</span>
               </div>); })}
+            {konflikte.length > 30 && (
+              <div style={{ padding: "10px 22px", fontSize: 12.5, color: C.dim }}>
+                Gezeigt werden die ersten 30 von {konflikte.length} Überschneidungstagen.
+              </div>)}
           </div>
         </Card>)}
 
@@ -108,7 +112,9 @@ export function Urlaubsrunde({ sitz, akt }) {
             Vorrang hat, wer im Vorjahr zurückstecken musste. Danach die selbst vergebene Priorität, danach der Eingang.
           </div>
           <div style={{ maxHeight: 420, overflowY: "auto", marginTop: 12 }}>
-            {sortiert.map((x) => {
+            {sortiert.length === 0
+              ? <Leer titel="Noch keine Wünsche" text="Sobald Urlaubswünsche eingetragen werden, erscheinen sie hier nach Vorrangregel sortiert." />
+              : sortiert.map((x) => {
               const p = personMap.get(x.personId);
               const e = p ? einheitMap.get(einheitAm(p, x.von)) : null;
               const strittig = strittigIds.has(x.id);

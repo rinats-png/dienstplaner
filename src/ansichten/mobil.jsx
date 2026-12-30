@@ -609,6 +609,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
   const ktoV = useMemo(() => kontoVerlauf(m, ich, heute().slice(0, 7), 6), [m, ich.id]);
   const ktoJetzt = ktoV.length ? ktoV[ktoV.length - 1].kto : 0;
   const ktoTrend = ktoV.length > 1 ? ktoJetzt - ktoV[0].kto : 0;
+  const [alleAntraege, setAlleAntraege] = useState(false);
   const konto = useRef(null);
   useEffect(() => {
     if (!zumKonto || !konto.current) return;
@@ -619,7 +620,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
   /* Offene Anträge stehen immer in der Liste, sonst ließe sich ein älteres Gesuch nicht zurücknehmen. */
   const antraege = meine.filter((a) => a.typ !== "einsatz");
   const offene = antraege.filter((a) => a.status === "offen");
-  const zeilen = [...offene, ...antraege.filter((a) => a.status !== "offen")].slice(0, Math.max(8, offene.length));
+  const zeilen = alleAntraege ? [...offene, ...antraege.filter((a) => a.status !== "offen")]
+    : [...offene, ...antraege.filter((a) => a.status !== "offen")].slice(0, Math.max(8, offene.length));
 
   return (
     <div>
@@ -700,7 +702,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
       <section ref={konto} tabIndex={-1} aria-label="Mein Stundenkonto" className="th-sprungziel">
         <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
         {Number.isFinite(ktoJetzt) && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={heute().slice(0, 7)} />}
-        <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
+        <Kontoblatt m={m} p={ich} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
         <KontoVerlaufTabelle sitz={sitz} m={m} p={ich} ym={heute().slice(0, 7)} akt={akt} />
         <ZeitnachweisKarte sitz={sitz} m={m} p={ich} ym={heute().slice(0, 7)} akt={akt} />
       </section>
@@ -719,6 +721,13 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                 {(a.typ === "tausch" || a.typ === "abwesenheit") && a.status === "offen" && (
                   <Btn size="sm" kind="quiet" className="th-zurueck" aria-label={`Zurücknehmen: ${a.typ === "tausch" ? "Tauschgesuch" : abwArt(a.art).label} ${fKurz(a.von)}`}
                     onClick={() => akt.zieheAntragZurueck(a.id)}>Zurücknehmen</Btn>)}</span>} />))}
+          {(antraege.length > zeilen.length || (alleAntraege && antraege.length > Math.max(8, offene.length))) && (
+            <div style={{ padding: "10px 4px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12.5, color: C.dim }}>
+              <span>{alleAntraege ? `Alle ${antraege.length} Anträge angezeigt.` : `${zeilen.length} von ${antraege.length} Anträgen angezeigt.`}</span>
+              <Btn size="sm" kind="quiet" onClick={() => setAlleAntraege((x) => !x)}>
+                {alleAntraege ? "Weniger anzeigen" : `Alle ${antraege.length} anzeigen`}
+              </Btn>
+            </div>)}
         </MKarte>
       </>)}
     </div>);

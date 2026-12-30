@@ -32,6 +32,7 @@ import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
 import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
+import { gegenseiteStand } from "../lib/tauschgesuche.js";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -39,6 +40,7 @@ import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
 export function MeineSchichten({ sitz, akt, ym }) {
   const { mandant: m, person: ich } = sitz;
   const [antrag, setAntrag] = useState(null);
+  const [alleAntraege, setAlleAntraege] = useState(false);
   const [form, setForm] = useState({ art: "urlaub", von: heute(), bis: heute(), text: "" });
   const [tausch, setTausch] = useState({ datum: "", partnerId: "", text: "" });
   const [fehler, setFehler] = useState(null);
@@ -47,7 +49,9 @@ export function MeineSchichten({ sitz, akt, ym }) {
   const url = urlaubskonto(m, ich, Number(ym.slice(0, 4)));
   const kto = stundenkonto(m, ich, ym);
   const tage = Array.from({ length: 28 }, (_, i) => addDays(heute(), i));
-  const meine = m.anfragen.filter((a) => a.personId === ich.id).sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
+  const meine = m.anfragen.filter((a) => a.personId === ich.id && a.typ !== "einsatz").sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
+  const offeneAntraege = meine.filter((a) => a.status === "offen");
+  const gezeigteAntraege = alleAntraege ? meine : [...offeneAntraege, ...meine.filter((a) => a.status !== "offen")].slice(0, Math.max(6, offeneAntraege.length));
   const offen = nurPruefzugang(sitz) ? [] : offeneErfassung(m, ich, addDays(heute(), -1));
   const einsatz = m.anfragen.filter((a) => a.personId === ich.id && a.typ === "einsatz" && a.status === "offen");
   const [korrektur, setKorrektur] = useState(null);
@@ -209,20 +213,33 @@ export function MeineSchichten({ sitz, akt, ym }) {
       {meine.length > 0 && (
         <Card style={{ marginBottom: 16 }}>
           <CardHead>Meine Anträge</CardHead>
-          <div>{meine.slice(0, 6).map((a) => (
-            <div key={a.id} className="row" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "13px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
-              <Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
-                {a.status === "offen" ? "offen" : a.status === "genehmigt" ? "genehmigt" : "abgelehnt"}</Pill>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5 }}>
-                  {a.typ === "tausch" ? "Tauschanfrage" : abwArt(a.art).label}
-                  <span style={{ color: C.dimmer, ...NUM }}> · {fKurz(a.von)}{a.bis !== a.von ? ` – ${fKurz(a.bis)}` : ""}</span>
+          <div>{gezeigteAntraege.map((a) => {
+            const partner = a.typ === "tausch" && a.partnerId ? m.personen.find((x) => String(x.id) === String(a.partnerId)) : null;
+            const gegen = a.typ === "tausch" ? gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite") : null;
+            return (
+              <div key={a.id} className="row" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "13px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
+                <Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
+                  {a.status === "offen" ? "offen" : a.status === "genehmigt" ? "genehmigt" : "abgelehnt"}</Pill>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5 }}>
+                    {a.typ === "tausch" ? "Tauschanfrage" : abwArt(a.art).label}
+                    <span style={{ color: C.dimmer, ...NUM }}> · {fKurz(a.von)}{a.bis !== a.von ? ` – ${fKurz(a.bis)}` : ""}</span>
+                    {partner && <span style={{ color: C.dimmer }}> · mit {partner.vorname} {partner.nachname}</span>}
+                  </div>
+                  {gegen && <div style={{ fontSize: 12, color: C.dim, marginTop: 2 }}>{gegen}</div>}
+                  {a.text && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 2 }}>{a.text}</div>}
+                  {a.antwort && <div style={{ fontSize: 12, color: C.dim, marginTop: 2 }}>Antwort: {a.antwort}</div>}
                 </div>
-                {a.text && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 2 }}>{a.text}</div>}
-                {a.antwort && <div style={{ fontSize: 12, color: C.dim, marginTop: 2 }}>Antwort: {a.antwort}</div>}
-              </div>
-              {a.status === "offen" && <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>}
-            </div>))}</div>
+                {a.status === "offen" && <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>}
+              </div>);
+          })}</div>
+          {(meine.length > gezeigteAntraege.length || (alleAntraege && meine.length > Math.max(6, offeneAntraege.length))) && (
+            <div style={{ padding: "10px 22px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12.5, color: C.dim }}>
+              <span>{alleAntraege ? `Alle ${meine.length} Anträge angezeigt.` : `${gezeigteAntraege.length} von ${meine.length} Anträgen angezeigt (alle offenen).`}</span>
+              <Btn size="sm" kind="quiet" onClick={() => setAlleAntraege((x) => !x)}>
+                {alleAntraege ? "Weniger anzeigen" : `Alle ${meine.length} anzeigen`}
+              </Btn>
+            </div>)}
         </Card>)}
 
       {akt && <EigenerUrlaub sitz={sitz} akt={akt} />}
@@ -303,7 +320,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
               Der Antrag geht an die Planung der eigenen Einheit.
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
+              <Btn kind="quiet" onClick={() => { setAntrag(null); setFehler(null); }}>Abbrechen</Btn>
               <Btn kind="primary" disabled={sendet} onClick={sendeUrlaub}>Absenden</Btn></div>
           </div>) : (
           <div style={{ display: "grid", gap: 15 }}>
@@ -329,7 +346,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
               Bei Genehmigung werden beide Dienste getauscht. Ruhezeit und Besetzung werden dabei geprüft.
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-              <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
+              <Btn kind="quiet" onClick={() => { setAntrag(null); setFehler(null); }}>Abbrechen</Btn>
               <Btn kind="primary" disabled={sendet} onClick={sendeTausch}>Absenden</Btn></div>
           </div>)}
       </Sheet>
