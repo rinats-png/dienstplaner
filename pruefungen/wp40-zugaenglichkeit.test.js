@@ -121,7 +121,7 @@ describe("Fokus und Meldungen", () => {
     const sperre = q.indexOf("if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;");
     expect(sperre).toBeGreaterThan(0);
     expect(q.indexOf(`if (document.querySelector('[aria-modal="true"]')) return;`)).toBeGreaterThan(sperre);
-    expect(q.indexOf("akt.entscheideAntrag(aktueller.id, true)")).toBeGreaterThan(sperre);
+    expect(q.indexOf("entscheideRef.current(aktueller.id, true)")).toBeGreaterThan(sperre);
   });
 
   it("Schnellsuche gibt den Fokus zurück; die Meldungsregion steht immer im Dokument", () => {
