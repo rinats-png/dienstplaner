@@ -429,9 +429,10 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
         zustellpruefungRef: "ZP-1", notfallParallel: true, notfallParallelMax: 3, fristNormalMin: 60, fristDringendMin: 30, fristKritischMin: 15,
       };
       const raum = "r-w13b";
+      const jetzt = new Date(`${HEUTE}T10:00:00.000Z`);
       await bestandSchreiben(store, raum, { version: BESTAND_VERSION, mandanten: [m] }, { durch: "test" });
       const kette = {
-        ...ketteAnlegen({ id: "ak-esk", raum, mandantId: m.id, datum: D1, dienstId: "F", einheitId: "E1", soll: 2, fehlt: 2, ausloeser: "abwesenheit", dringlichkeit: "normal", freigabeRef: "FG-1", jetzt: new Date(), ausfallPersonId: "ma1" }),
+        ...ketteAnlegen({ id: "ak-esk", raum, mandantId: m.id, datum: D1, dienstId: "F", einheitId: "E1", soll: 2, fehlt: 2, ausloeser: "abwesenheit", dringlichkeit: "normal", freigabeRef: "FG-1", jetzt, ausfallPersonId: "ma1" }),
         status: "ESKALIERT",
         rangliste: [{ personId: "ma2", punkte: 50, letzteAnfrageAm: null }],
       };
@@ -441,7 +442,7 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
         sitzung: { bestand: raum, rolle: "planer", person: "pl", betrieb: 0, mandantId: m.id },
         ketteId: kette.id,
         aktion: "notfall_oeffnen",
-        jetzt: new Date(),
+        jetzt,
       });
       expect(erg.status).toBe(200);
       expect(erg.daten).toEqual({ ok: true, status: "WARTET_ANTWORT" });
@@ -457,8 +458,8 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect(ids).toContain("sv1b");
     expect(ids).toContain("pl");
     expect(ids).toContain("lt");
-    expect(ids).not.toContain("sv1");
-    expect(ids).not.toContain("sv2");
+    expect(ids).not.toContain("sv1"); // kollision-ok: feste Personen-ID im ID-Array (exakter Elementvergleich)
+    expect(ids).not.toContain("sv2"); // kollision-ok: feste Personen-ID im ID-Array (exakter Elementvergleich)
 
     // Zwei Personen ohne Einheit (einheitAm === null) dürfen sich nicht über null === null treffen
     m.personen.push(
