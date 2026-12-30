@@ -98,6 +98,11 @@ const FEHLERCODE_TEXTE = Object.freeze({
 const WARNUNGSCODE_TEXTE = Object.freeze({
   NIEDRIGE_KONFIDENZ: "Zellen mit niedriger Erkennungssicherheit prüfen",
   TAG_OHNE_BESETZUNG: "Tagesspalte(n) ohne erkannte Besetzung",
+  NICHT_SICHTBARE_ZELLEN: "Nicht sichtbare Zelle(n) gefunden — Inhalt manuell prüfen",
+  NICHT_LESBARE_ZELLEN: "Nicht lesbare Zelle(n) gefunden — Inhalt manuell prüfen",
+  OCR_VERWECHSLUNG_PERSONALNUMMER: "Mögliche OCR-Verwechslung in Personalnummer (z. B. O/0, I/1, S/5) prüfen",
+  OCR_VERWECHSLUNG_UHRZEIT: "Mögliche OCR-Verwechslung in Uhrzeit (z. B. O/0, I/1, S/5) prüfen",
+  OCR_VERWECHSLUNG_KUERZEL: "Mögliche OCR-Verwechslung in Schichtkürzel (z. B. O/0, I/1, S/5) prüfen",
 });
 
 const istObjekt = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -257,10 +262,95 @@ const WERKZEUG_LISTE_STYLE = Object.freeze({
   margin: "var(--v4-abstand-2, 8px) 0 0", paddingLeft: "var(--v4-abstand-5, 20px)",
 });
 const WARN_HINWEIS_STYLE = Object.freeze({ margin: 0, fontSize: 12.5, color: "var(--v4-warn)" });
-const WARN_LISTE_STYLE = Object.freeze({
-  margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-warn)",
+const BEFUND_BOX_STYLE = Object.freeze({
+  display: "grid",
+  gap: "var(--v4-abstand-2, 8px)",
+  padding: "var(--v4-abstand-3, 12px)",
+  borderRadius: "var(--v4-r-klein, 8px)",
+  background: "var(--v4-flaeche)",
+  color: "var(--v4-text)",
+  fontSize: 12.5,
+  lineHeight: 1.5,
 });
-const DIM_LISTE_STYLE = Object.freeze({ margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-dim)" });
+const BEFUND_KOPF_STYLE = Object.freeze({
+  display: "flex",
+  alignItems: "center",
+  gap: "var(--v4-abstand-2, 8px)",
+  fontSize: 13,
+  fontWeight: 620,
+});
+const BEFUND_LISTE_STYLE = Object.freeze({
+  margin: 0,
+  paddingLeft: 20,
+  fontSize: 12.5,
+  color: "var(--v4-text)",
+});
+
+const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzung, fehlerCodes, warnungCodes) => {
+  const unbekanntePersonen = sichereAnzahl(auswertung && auswertung.unbekanntePersonenAnzahl);
+  const unbekannteDienste = sichereAnzahl(auswertung && auswertung.unbekannteDiensteAnzahl);
+  const unsichereZellen = sichereAnzahl(
+    (plausibilitaet && plausibilitaet.unsichereZellen) ?? (auswertung && auswertung.unsichereZellen),
+  );
+  const fehlerAnzahl = Math.max(
+    fehlerCodes.length,
+    sichereAnzahl(plausibilitaet && plausibilitaet.fehlerAnzahl),
+    sichereAnzahl(auswertung && auswertung.fehlerAnzahl),
+  );
+  const warnungenAnzahl = Math.max(
+    warnungCodes.length,
+    sichereAnzahl(plausibilitaet && plausibilitaet.warnungenAnzahl),
+    sichereAnzahl(auswertung && auswertung.warnungenAnzahl),
+  );
+  const plausibelOk = !!auswertung
+    && auswertung.plausibel === true
+    && (!plausibilitaet || plausibilitaet.plausibel !== false);
+  const gekappt = !!(
+    (schwaerzung && schwaerzung.gekuerzt === true)
+    || (auswertung && (
+      auswertung.zuordnungenGekuerzt === true
+      || auswertung.gekuerzt === true
+      || auswertung.quellreferenzenGekuerzt === true
+    ))
+  );
+  const hatFehler = !plausibelOk || fehlerAnzahl > 0 || unbekanntePersonen > 0 || unbekannteDienste > 0;
+  const hatWarnung = warnungenAnzahl > 0 || unsichereZellen > 0;
+  const hatWarnungsPruefbedarf = !hatFehler && (hatWarnung || gekappt);
+
+  const fehlerTexte = fehlerCodes.map((c) => (Object.hasOwn(FEHLERCODE_TEXTE, c) ? FEHLERCODE_TEXTE[c] : c));
+  if (unbekanntePersonen > 0 && !fehlerCodes.includes("UNBEKANNTE_PERSON")) {
+    fehlerTexte.push(`${unbekanntePersonen} unbekannte Person(en)`);
+  }
+  if (unbekannteDienste > 0 && !fehlerCodes.includes("UNBEKANNTER_DIENST")) {
+    fehlerTexte.push(`${unbekannteDienste} unbekannte(r) Dienstcode(s)`);
+  }
+  if (hatFehler && !fehlerTexte.length) {
+    fehlerTexte.push("Plausibilitätsprüfung nicht bestanden");
+  }
+
+  const warnungTexte = warnungCodes.map((c) => (Object.hasOwn(WARNUNGSCODE_TEXTE, c) ? WARNUNGSCODE_TEXTE[c] : c));
+  if (unsichereZellen > 0) {
+    warnungTexte.push(`${unsichereZellen} unsichere Zelle(n) zur manuellen Prüfung`);
+  }
+  if (hatWarnung && !warnungTexte.length) {
+    warnungTexte.push("Hinweise aus der Plausibilitätsprüfung bitte manuell prüfen");
+  }
+
+  return {
+    unbekanntePersonen,
+    unbekannteDienste,
+    unsichereZellen,
+    fehlerAnzahl,
+    warnungenAnzahl,
+    plausibelOk,
+    gekappt,
+    hatFehler,
+    hatWarnung,
+    hatWarnungsPruefbedarf,
+    fehlerTexte,
+    warnungTexte,
+  };
+};
 
 const parseAblaufMs = (wert) => {
   if (typeof wert === "number" && Number.isFinite(wert) && wert > 0) return wert;
@@ -271,55 +361,67 @@ const parseAblaufMs = (wert) => {
   return null;
 };
 
-const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung, vorschauZeilen, fehlerCodes, warnungCodes, sammelZuordnung, optionen) => {
+const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung, vorschauZeilen, pruefstatus) => {
   if (!auswertung) return { eintraege: [], bereiche: [], uebersprungen: [], vollstaendigkeit: null };
+  const typId = typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ : "dokument";
+  const typLabel = typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ.toUpperCase() : "Dokument";
+  const fehlerGrund = pruefstatus.fehlerTexte.join("; ");
+  const warnungGrund = pruefstatus.warnungTexte.join("; ");
   const eintraege = vorschauZeilen.map((zeileText, idx) => {
     const istAbwesenheit = abwesend(norm(zeileText));
-    const hatFehler = idx === 0 && fehlerCodes.length > 0 && !istAbwesenheit;
-    const hatWarnung = !hatFehler && idx === 0 && warnungCodes.length > 0 && !istAbwesenheit;
+    const hatFehler = !istAbwesenheit && pruefstatus.hatFehler;
+    const hatWarnung = !istAbwesenheit && !hatFehler && pruefstatus.hatWarnung;
     const gruppe = istAbwesenheit ? "abwesend" : hatFehler ? "konflikt" : hatWarnung ? "unklar" : "sicher";
-    const statusText = istAbwesenheit ? "Abwesenheit" : hatFehler ? "Konflikt" : hatWarnung ? "Unklar" : "Geprüft";
-    const sammelSchluessel = hatWarnung && warnungCodes.includes("NIEDRIGE_KONFIDENZ") ? "upload-niedrige-konfidenz" : undefined;
-    const sammelLabel = sammelSchluessel ? "Niedrige Erkennungssicherheit" : undefined;
-    const vormerkung = sammelSchluessel && sammelZuordnung && sammelZuordnung[sammelSchluessel];
-    const optLabel = vormerkung ? (optionen.find((o) => String(o.id) === String(vormerkung))?.label || String(vormerkung)) : "";
+    const statusText = istAbwesenheit ? "Abwesenheit" : hatFehler ? "Prüfung nötig" : hatWarnung ? "Unklar" : "Geprüft";
     const basisErkannt = istAbwesenheit
       ? "Abwesenheit (Art nicht übernommen)"
-      : auswertung.plausibel === true
-        ? "Geschwärzte Zeile plausibel"
-        : "Prüfung erforderlich";
+      : hatFehler
+        ? "Nicht zeilengenau zugeordnet — Prüfung erforderlich"
+        : hatWarnung
+          ? "Nicht zeilengenau zugeordnet — bitte prüfen"
+          : "Geschwärzte Zeile plausibel";
     return {
       id: `up-z-${idx + 1}`,
       zeile: idx + 1,
-      bereichId: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ : "dokument",
+      bereichId: typId,
       gruppe,
       personText: "",
       datumText: "",
       quelle: {
         zeile: idx + 1,
-        bereich: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ.toUpperCase() : "Dokument",
+        bereich: typLabel,
       },
       originalText: istAbwesenheit ? "Abwesenheit (Art nicht übernommen)" : zeileText,
-      erkannterWert: optLabel ? `${basisErkannt} (Vormerkung: ${optLabel})` : basisErkannt,
+      erkannterWert: basisErkannt,
       statusText,
       grund: istAbwesenheit
         ? "Abwesenheitsart wird aus Datenschutzgründen nicht übernommen"
         : hatFehler
-          ? fehlerCodes.map((c) => (Object.hasOwn(FEHLERCODE_TEXTE, c) ? FEHLERCODE_TEXTE[c] : c)).join("; ")
+          ? `Dokumentweite Prüfung (nicht zeilengenau zugeordnet): ${fehlerGrund}`
           : hatWarnung
-            ? warnungCodes.map((c) => (Object.hasOwn(WARNUNGSCODE_TEXTE, c) ? WARNUNGSCODE_TEXTE[c] : c)).join("; ")
+            ? `Dokumentweite Hinweise (nicht zeilengenau zugeordnet): ${warnungGrund}`
             : "Lokal strukturgeprüft (geschwärzt)",
-      sammelSchluessel,
-      sammelLabel,
     };
   });
 
+  if ((pruefstatus.hatFehler || pruefstatus.hatWarnung) && eintraege.every((e) => e.gruppe === "abwesend")) {
+    eintraege.push({
+      id: "up-befund-1",
+      zeile: 0,
+      bereichId: typId,
+      gruppe: pruefstatus.hatFehler ? "konflikt" : "unklar",
+      personText: "",
+      datumText: "",
+      quelle: { bereich: `${typLabel} (Gesamtprüfung)` },
+      originalText: "Dokumentweite Prüfung (keine zeilengenaue Vorschauzeile)",
+      erkannterWert: pruefstatus.hatFehler ? "Freigabe gesperrt — Prüfung erforderlich" : "Manuelle Prüfung erforderlich",
+      statusText: pruefstatus.hatFehler ? "Konflikt" : "Unklar",
+      grund: pruefstatus.hatFehler ? fehlerGrund : warnungGrund,
+    });
+  }
+
   const xlsxHinweise = istObjekt(auswertung.xlsxHinweise) ? auswertung.xlsxHinweise : null;
-  const gekappt = !!(
-    (schwaerzung && schwaerzung.gekuerzt === true)
-    || auswertung.zuordnungenGekuerzt === true
-    || auswertung.gekuerzt === true
-  );
+  const gekappt = pruefstatus.gekappt;
   const bereiche = [];
   if (xlsxHinweise) {
     const anzahlBlaetter = sichereAnzahl(xlsxHinweise.blattAnzahl);
@@ -335,8 +437,8 @@ const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung
     }
   } else {
     bereiche.push({
-      id: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ : "dokument",
-      label: typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ.toUpperCase() : "Dokument",
+      id: typId,
+      label: typLabel,
       typ: "seite",
       status: gekappt ? "teilweise" : "verarbeitet",
       anzahl: vorschauZeilen.length,
@@ -419,6 +521,7 @@ export function AltplanUploadPanel({
   const fehlerId = useId();
   const monatId = useId();
   const bestaetigId = useId();
+  const hinweisBestaetigId = useId();
 
   const [status, setStatus] = useState(istObjekt(initialStatus) ? initialStatus : STANDARD_STATUS);
   const [statusFehler, setStatusFehler] = useState(false);
@@ -429,6 +532,7 @@ export function AltplanUploadPanel({
   const [fehler, setFehler] = useState("");
   const [ergebnis, setErgebnis] = useState(istObjekt(initialErgebnis) ? initialErgebnis : null);
   const [zuordnungGeprueft, setZuordnungGeprueft] = useState(false);
+  const [hinweiseGeprueft, setHinweiseGeprueft] = useState(false);
   const [bestaetigt, setBestaetigt] = useState(false);
   const [uebernommenHinweis, setUebernommenHinweis] = useState("");
   const [sitzungAbgelaufen, setSitzungAbgelaufen] = useState(false);
@@ -508,6 +612,7 @@ export function AltplanUploadPanel({
     statusGenRef.current += 1;
     setErgebnis(null);
     setZuordnungGeprueft(false);
+    setHinweiseGeprueft(false);
     setBestaetigt(false);
     setUebernommenHinweis("");
     setFehler("");
@@ -536,6 +641,7 @@ export function AltplanUploadPanel({
       setSitzungAbgelaufen(true);
       setErgebnis(null);
       setZuordnungGeprueft(false);
+      setHinweiseGeprueft(false);
       setBestaetigt(false);
       setLaeuft(false);
       setSammelZuordnung({});
@@ -560,6 +666,7 @@ export function AltplanUploadPanel({
       setUploadAbgelaufen(true);
       setErgebnis(null);
       setZuordnungGeprueft(false);
+      setHinweiseGeprueft(false);
       setBestaetigt(false);
       setLaeuft(false);
       setSammelZuordnung({});
@@ -583,12 +690,32 @@ export function AltplanUploadPanel({
   const gesperrt = !lokalBereit || laeuft;
   const ergebnisObj = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !uploadAbgelaufen && !ergebnisAbgelaufen
     && istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
-  const kannFreigeben = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "geprueft" && zuordnungGeprueft && !laeuft;
-  const kannUebernommen = lokalBereit && !!ergebnisObj && ergebnisObj.zustand === "freigegeben" && !laeuft;
   const auswertung = ergebnisObj && istObjekt(ergebnisObj.lokaleAuswertung) ? ergebnisObj.lokaleAuswertung : null;
   const schwaerzung = auswertung && istObjekt(auswertung.schwaerzung) ? auswertung.schwaerzung : null;
   const plausibilitaet = auswertung && istObjekt(auswertung.plausibilitaet) ? auswertung.plausibilitaet : null;
   const xlsxHinweise = auswertung && istObjekt(auswertung.xlsxHinweise) ? auswertung.xlsxHinweise : null;
+  const fehlerCodes = useMemo(() => (
+    plausibilitaet ? sichereTextListe(plausibilitaet.fehlerCodes) : []
+  ), [plausibilitaet]);
+  const warnungCodes = useMemo(() => (
+    plausibilitaet ? sichereTextListe(plausibilitaet.warnungCodes) : []
+  ), [plausibilitaet]);
+  const pruefstatus = useMemo(() => (
+    berechneUploadPruefstatus(auswertung, plausibilitaet, schwaerzung, fehlerCodes, warnungCodes)
+  ), [auswertung, plausibilitaet, schwaerzung, fehlerCodes, warnungCodes]);
+  const kannFreigeben = lokalBereit
+    && !!ergebnisObj
+    && ergebnisObj.zustand === "geprueft"
+    && !!auswertung
+    && !pruefstatus.hatFehler
+    && zuordnungGeprueft
+    && (!pruefstatus.hatWarnungsPruefbedarf || hinweiseGeprueft)
+    && !laeuft;
+  const kannUebernommen = lokalBereit
+    && !!ergebnisObj
+    && ergebnisObj.zustand === "freigegeben"
+    && !pruefstatus.hatFehler
+    && !laeuft;
   const werkzeugMeldungen = istObjekt(status) && istObjekt(status.lokaleWerkzeuge)
     ? sichereTextListe(status.lokaleWerkzeuge.meldungen)
     : [];
@@ -608,7 +735,10 @@ export function AltplanUploadPanel({
     setUebernommenHinweis("");
     setUploadAbgelaufen(false);
     setZuordnungGeprueft(false);
+    setHinweiseGeprueft(false);
     setBestaetigt(false);
+    setSammelZuordnung({});
+    setMarkierteZeile(null);
     const mime = mimeFuerDatei(datei);
     if (!mime) {
       setFehler(`Erlaubt sind ausschließlich ${DATEITYP_LABEL}.`);
@@ -666,7 +796,10 @@ export function AltplanUploadPanel({
       const verworfeneId = ergebnisObj.id;
       setErgebnis(null);
       setZuordnungGeprueft(false);
+      setHinweiseGeprueft(false);
       setBestaetigt(false);
+      setSammelZuordnung({});
+      setMarkierteZeile(null);
       if (typeof onVerworfen === "function") onVerworfen(verworfeneId);
     } catch {
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
@@ -716,7 +849,10 @@ export function AltplanUploadPanel({
         const uebernommeneId = ergebnisObj.id;
         setErgebnis(null);
         setZuordnungGeprueft(false);
+        setHinweiseGeprueft(false);
         setBestaetigt(false);
+        setSammelZuordnung({});
+        setMarkierteZeile(null);
         setUebernommenHinweis("Übernahme bestätigt — Originaldatei wurde gelöscht.");
         if (typeof onVerworfen === "function") onVerworfen(uebernommeneId);
       } else {
@@ -733,7 +869,7 @@ export function AltplanUploadPanel({
   };
 
   const aufZuordnungBestaetigen = () => {
-    if (!ergebnisObj || !zuordnungGeprueft || laeuft) return;
+    if (!ergebnisObj || !auswertung || pruefstatus.hatFehler || !zuordnungGeprueft || (pruefstatus.hatWarnungsPruefbedarf && !hinweiseGeprueft) || laeuft) return;
     const hash = auswertung && typeof auswertung.vorschauHash === "string" && /^[0-9a-f]{64}$/.test(auswertung.vorschauHash)
       ? auswertung.vorschauHash
       : null;
@@ -758,12 +894,6 @@ export function AltplanUploadPanel({
       ? schwaerzung.vorschauZeilen.filter((z) => typeof z === "string")
       : []
   ), [schwaerzung]);
-  const fehlerCodes = useMemo(() => (
-    plausibilitaet ? sichereTextListe(plausibilitaet.fehlerCodes) : []
-  ), [plausibilitaet]);
-  const warnungCodes = useMemo(() => (
-    plausibilitaet ? sichereTextListe(plausibilitaet.warnungCodes) : []
-  ), [plausibilitaet]);
   const effektiveKorrekturOptionen = useMemo(() => (
     Array.isArray(korrekturOptionen) && korrekturOptionen.length > 0
       ? korrekturOptionen
@@ -779,13 +909,10 @@ export function AltplanUploadPanel({
         auswertung,
         schwaerzung,
         vorschauZeilen,
-        fehlerCodes,
-        warnungCodes,
-        sammelZuordnung,
-        effektiveKorrekturOptionen,
+        pruefstatus,
       )
       : null
-  ), [ergebnisObj, auswertung, schwaerzung, vorschauZeilen, fehlerCodes, warnungCodes, sammelZuordnung, effektiveKorrekturOptionen]);
+  ), [ergebnisObj, auswertung, schwaerzung, vorschauZeilen, pruefstatus]);
 
   return (
     <section aria-labelledby={titelId} data-altplan-upload-panel>
@@ -1114,14 +1241,28 @@ export function AltplanUploadPanel({
                 uebersprungen={vergleichDaten.uebersprungen}
                 vollstaendigkeit={vergleichDaten.vollstaendigkeit}
                 korrekturOptionen={effektiveKorrekturOptionen}
+                sammelZuordnung={sammelZuordnung}
                 onSprungZurQuelle={(eintrag) => {
-                  if (eintrag && Number.isInteger(eintrag.zeile)) setMarkierteZeile(eintrag.zeile);
+                  if (eintrag && Number.isInteger(eintrag.zeile) && eintrag.zeile > 0) setMarkierteZeile(eintrag.zeile);
                 }}
                 onSammelkorrektur={(payload) => {
                   if (payload && payload.schluessel && payload.zielId) {
                     setSammelZuordnung((alt) => ({ ...alt, [payload.schluessel]: String(payload.zielId) }));
+                    setZuordnungGeprueft(false);
+                    setHinweiseGeprueft(false);
+                    setBestaetigt(false);
                   }
                   if (typeof onSammelkorrektur === "function") onSammelkorrektur(payload);
+                }}
+                onSammelZuruecksetzen={(schluessel) => {
+                  setSammelZuordnung((alt) => {
+                    const neu = { ...alt };
+                    delete neu[schluessel];
+                    return neu;
+                  });
+                  setZuordnungGeprueft(false);
+                  setHinweiseGeprueft(false);
+                  setBestaetigt(false);
                 }}
               />
             )}
@@ -1137,24 +1278,29 @@ export function AltplanUploadPanel({
                   gap: "var(--v4-abstand-3, 12px)",
                   padding: "var(--v4-abstand-3, 12px)",
                   borderRadius: "var(--v4-r-klein, 8px)",
-                  border: `1px solid ${auswertung.plausibel === true ? "var(--v4-ok)" : "var(--v4-warn)"}`,
+                  border: `1px solid ${pruefstatus.hatFehler ? "var(--v4-danger)" : pruefstatus.hatWarnungsPruefbedarf ? "var(--v4-warn)" : "var(--v4-ok)"}`,
                   background: "var(--v4-flaeche-still)",
                 }}
               >
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-3, 12px)", fontSize: 13 }}>
                   <span>
                     Plausibilität:{" "}
-                    <strong>{auswertung.plausibel === true ? "Keine Fehler" : "Prüfung erforderlich"}</strong>
+                    <strong>{pruefstatus.hatFehler ? "Fehler — Freigabe gesperrt" : pruefstatus.hatWarnungsPruefbedarf ? "Hinweise prüfen" : "Keine Fehler"}</strong>
                   </span>
                   <span>
                     Zuordnungen: <strong>{sichereAnzahl(auswertung.zuordnungenAnzahl)}</strong>
                   </span>
                   <span>
-                    Unbekannte Personen: <strong>{sichereAnzahl(auswertung.unbekanntePersonenAnzahl)}</strong>
+                    Unbekannte Personen: <strong>{pruefstatus.unbekanntePersonen}</strong>
                   </span>
                   <span>
-                    Unbekannte Dienste: <strong>{sichereAnzahl(auswertung.unbekannteDiensteAnzahl)}</strong>
+                    Unbekannte Dienste: <strong>{pruefstatus.unbekannteDienste}</strong>
                   </span>
+                  {pruefstatus.unsichereZellen > 0 && (
+                    <span>
+                      Unsichere Zellen: <strong>{pruefstatus.unsichereZellen}</strong>
+                    </span>
+                  )}
                   {typeof auswertung.vorschauHash === "string" && auswertung.vorschauHash && (
                     <span style={{ color: "var(--v4-dim)", fontSize: 12 }}>
                       Prüfsumme: <code>{String(auswertung.vorschauHash).slice(0, 12)}</code>
@@ -1162,26 +1308,49 @@ export function AltplanUploadPanel({
                   )}
                 </div>
 
-                {(auswertung.zuordnungenGekuerzt === true || auswertung.gekuerzt === true) && (
+                {pruefstatus.gekappt && (
                   <p role="note" style={WARN_HINWEIS_STYLE}>
                     Hinweis: Große Datei — die Vorschau zeigt nur einen begrenzten Ausschnitt der Zeilen oder Zuordnungen.
                   </p>
                 )}
 
-                {fehlerCodes.length > 0 && (
-                  <ul style={WARN_LISTE_STYLE}>
-                    {fehlerCodes.map((code) => (
-                      <li key={code}>{Object.hasOwn(FEHLERCODE_TEXTE, code) ? FEHLERCODE_TEXTE[code] : code}</li>
-                    ))}
-                  </ul>
+                {pruefstatus.hatFehler && (
+                  <div
+                    role="alert"
+                    data-altplan-fehler-hinweis
+                    style={{ ...BEFUND_BOX_STYLE, border: "1px solid var(--v4-danger)" }}
+                  >
+                    <div style={{ ...BEFUND_KOPF_STYLE, color: "var(--v4-danger)" }}>
+                      <Icon n="warnung" size={16} />
+                      <span>Plausibilitätsfehler / Mehrdeutigkeiten — Freigabe gesperrt</span>
+                    </div>
+                    <ul style={BEFUND_LISTE_STYLE}>
+                      {pruefstatus.fehlerTexte.map((text, idx) => (
+                        <li key={`${idx}-${text}`}>{text}</li>
+                      ))}
+                    </ul>
+                    <p style={{ margin: 0, fontSize: 12.5, color: "var(--v4-dim)" }}>
+                      Bitte korrigieren Sie die Ausgangsdatei und laden Sie sie erneut hoch — oder verwerfen Sie diesen Entwurf.
+                    </p>
+                  </div>
                 )}
 
-                {warnungCodes.length > 0 && (
-                  <ul style={DIM_LISTE_STYLE}>
-                    {warnungCodes.map((code) => (
-                      <li key={code}>{Object.hasOwn(WARNUNGSCODE_TEXTE, code) ? WARNUNGSCODE_TEXTE[code] : code}</li>
-                    ))}
-                  </ul>
+                {pruefstatus.hatWarnung && (
+                  <div
+                    role="note"
+                    data-altplan-warnung-hinweis
+                    style={{ ...BEFUND_BOX_STYLE, border: "1px solid var(--v4-warn)" }}
+                  >
+                    <div style={{ ...BEFUND_KOPF_STYLE, color: "var(--v4-warn)" }}>
+                      <Icon n="warnung" size={16} />
+                      <span>Hinweise mit niedriger Erkennungssicherheit — bitte manuell prüfen</span>
+                    </div>
+                    <ul style={BEFUND_LISTE_STYLE}>
+                      {pruefstatus.warnungTexte.map((text, idx) => (
+                        <li key={`${idx}-${text}`}>{text}</li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
 
                 <label
@@ -1191,16 +1360,16 @@ export function AltplanUploadPanel({
                     alignItems: "center",
                     gap: "var(--v4-abstand-2, 8px)",
                     minHeight: 44,
-                    cursor: "pointer",
+                    cursor: pruefstatus.hatFehler || laeuft || bestaetigt || ergebnisObj.zustand === "freigegeben" ? "not-allowed" : "pointer",
                     fontSize: 13,
-                    color: "var(--v4-text)",
+                    color: pruefstatus.hatFehler ? "var(--v4-dim)" : "var(--v4-text)",
                   }}
                 >
                   <input
                     id={bestaetigId}
                     type="checkbox"
                     checked={zuordnungGeprueft}
-                    disabled={laeuft || bestaetigt || ergebnisObj.zustand === "freigegeben"}
+                    disabled={laeuft || bestaetigt || pruefstatus.hatFehler || ergebnisObj.zustand === "freigegeben"}
                     onChange={(ev) => setZuordnungGeprueft(ev.target.checked)}
                     style={{ width: 20, height: 20, flexShrink: 0 }}
                   />
@@ -1210,12 +1379,41 @@ export function AltplanUploadPanel({
                   </span>
                 </label>
 
+                {pruefstatus.hatWarnungsPruefbedarf && ergebnisObj.zustand === "geprueft" && (
+                  <label
+                    htmlFor={hinweisBestaetigId}
+                    data-altplan-hinweise-bestaetigung
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "var(--v4-abstand-2, 8px)",
+                      minHeight: 44,
+                      cursor: laeuft || bestaetigt ? "not-allowed" : "pointer",
+                      fontSize: 13,
+                      color: "var(--v4-text)",
+                    }}
+                  >
+                    <input
+                      id={hinweisBestaetigId}
+                      type="checkbox"
+                      checked={hinweiseGeprueft}
+                      disabled={laeuft || bestaetigt}
+                      onChange={(ev) => setHinweiseGeprueft(ev.target.checked)}
+                      style={{ width: 20, height: 20, flexShrink: 0 }}
+                    />
+                    <span>
+                      Ich habe alle Warnhinweise (z. B. niedrige Erkennungssicherheit, unvollständige Vorschau
+                      oder OCR-Verwechslungen) manuell geprüft und übernehme keinen ungeprüften Eintrag.
+                    </span>
+                  </label>
+                )}
+
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-2, 8px)" }}>
                   {ergebnisObj.zustand === "geprueft" && (
                     <>
                       <Btn
                         kind="primary"
-                        disabled={!zuordnungGeprueft || laeuft || bestaetigt}
+                        disabled={!zuordnungGeprueft || pruefstatus.hatFehler || (pruefstatus.hatWarnungsPruefbedarf && !hinweiseGeprueft) || laeuft || bestaetigt}
                         style={TOUCH_STYLE}
                         aria-label="Zuordnungsvorschau ausdrücklich bestätigen"
                         onClick={aufZuordnungBestaetigen}
