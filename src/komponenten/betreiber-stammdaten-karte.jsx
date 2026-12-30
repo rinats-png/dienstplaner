@@ -142,7 +142,7 @@ export function BetreiberStammdatenKarte({ daten = null, headers = null, onGespe
               <Inp aria-label="Betreiber Firma" value={form.firma} onChange={(e) => setz("firma", e.target.value)} />
             </Field>
             <Field label="Rechtsform (optional)">
-              <Inp aria-label="Betreiber Rechtsform" placeholder="z. B. UG (haftungsbeschränkt) oder offen"
+              <Inp aria-label="Betreiber Rechtsform" placeholder="z. B. Einzelunternehmen oder offen"
                 value={form.rechtsform} onChange={(e) => setz("rechtsform", e.target.value)} />
             </Field>
             <Field label="Gründungsstatus">

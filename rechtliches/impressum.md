@@ -1,30 +1,31 @@
 # Impressum
 
-**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.2, Stand 2026-12-11 (R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die persönliche Betreiber-Abschlussprüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
+**Status: ENTWURF — in der Anwendung öffentlich abrufbar, keine abschließende Fassung.** Funktion: Anbieterkennzeichnung nach § 5 DDG für die Anwendung; kein Vertragsbestandteil. Revision R3.6, Stand 2026-12-30 (R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Offene Rechtsfragen für die persönliche Betreiber-Abschlussprüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 
-Anschrift und Kontaktwege sind so übernommen, wie sie im Website-Impressum stehen (`website/build.py`). Gründungsstand (Betreiberentscheidung 11.12.2026): Anbieter ist die natürliche Person; die Gründung einer Unternehmergesellschaft ist in Vorbereitung, eine Gesellschaft besteht noch nicht.
+Anschrift und Kontaktwege entsprechen dem Website-Impressum (`website/build.py`). Rechtsform (verbindliche Betreiberentscheidung 30.12.2026): **Einzelunternehmen** unter der Geschäftsbezeichnung **CENTRIC Dienstplanung**.
 
 ## Diensteanbieter
 
-    Rinat Schmidt
+    CENTRIC Dienstplanung
+    Einzelunternehmen — Inhaber: Rinat Schmidt (handelnd im eigenen Namen)
     Berliner Straße 49
     64839 Münster
     Deutschland
 
-**Anbieter.** Anbieter dieses Dienstes und Vertragspartner ist die oben genannte natürliche Person; sie handelt im eigenen Namen. Die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung. Diese Gesellschaft besteht noch nicht, ist nicht im Handelsregister eingetragen und ist derzeit nicht Anbieterin. Ein Wechsel des Anbieters wird in diesem Impressum angegeben.
+**Anbieter.** Anbieter dieses Dienstes und Vertragspartner ist Rinat Schmidt als Einzelunternehmer (natürliche Person), handelnd im eigenen Namen unter der Geschäftsbezeichnung „CENTRIC Dienstplanung“.
 
 ## Vertretungsberechtigte
 
-Entfällt: Anbieter ist eine natürliche Person.
+Entfällt: Anbieter ist ein Einzelunternehmen (natürliche Person).
 
 ## Kontakt
 
     E-Mail: info@centric-dienstplanung.de
-    Telefon: 0176 63872955
+    Telefon: +49 176 63872955
 
-Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet. Am 11.12.2026 wurde über den Mailweg der Anwendung eine technische Testnachricht an diese Adresse versendet und vom Mailserver angenommen. Die Adresse muss mit der in der Anwendung angezeigten Kontaktadresse (Umgebungsvariable `VITE_KONTAKT_MAIL`, siehe `PLATZHALTER.md`) übereinstimmen.
+Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet.
 
 ## Register und Steuer
 
@@ -46,18 +47,14 @@ Dieses Angebot richtet sich nach dem AGB-Entwurf ausschließlich an Unternehmer.
 
 Der Anbieter ist nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen (so auch im Website-Impressum).
 
-## Haftung für Inhalte und Links, Urheberrecht
-
-Als Diensteanbieter sind wir für eigene Inhalte nach den allgemeinen Gesetzen verantwortlich. Für übermittelte oder gespeicherte fremde Informationen gelten die Haftungsregeln der §§ 7 bis 10 DDG. Verpflichtungen zur Entfernung oder Sperrung nach den allgemeinen Gesetzen bleiben unberührt; bei Kenntnis einer konkreten Rechtsverletzung entfernen wir die Inhalte umgehend.
-
-Unser Angebot kann Links auf externe Seiten Dritter enthalten, auf deren Inhalte wir keinen Einfluss haben. Für diese Inhalte ist der jeweilige Anbieter verantwortlich.
+## Urheberrecht
 
 Die von uns erstellten Inhalte und Werke unterliegen dem deutschen Urheberrecht. Vervielfältigung, Bearbeitung und Verbreitung außerhalb der gesetzlichen Grenzen bedürfen der Zustimmung des jeweiligen Urhebers.
 
 ## Prüfliste vor Veröffentlichung
 
-- Name und Anschrift des Anbieters gegen die tatsächlichen Verhältnisse abgleichen; nach Errichtung und Eintragung der Gesellschaft Anbieter, Vertretung, Registergericht und Registernummer auf die Gesellschaft umstellen.
-- Erreichbarkeit von E-Mail und Telefon tatsächlich testen (B-02).
-- Alle Marken „ZU_KLAEREN“ durch belegte Angaben des Betreibers ersetzen.
-- Rechtliche Prüfung: Anbieterangabe im Gründungsstadium, Standardabschnitte zur Haftung für Inhalte, Entfallen des Abschnitts „Aufsichtsbehörde“, Verbraucherstreitbeilegung (`docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`).
+- Name, Geschäftsbezeichnung (`CENTRIC Dienstplanung`) und Anschrift des Einzelunternehmens gegen die tatsächlichen Verhältnisse abgleichen.
+- Erreichbarkeit von Telefon (E-Mail-Empfang am 29.12.2026 real bestätigt) tatsächlich testen (B-02).
+- Aktuellen Stand von Handelsregister, USt-IdNr., Wirtschafts-Identifikationsnummer (§ 5 Abs. 1 Nr. 6 DDG, B-03) und etwaiger Aufsichtsbehörde/berufsrechtlicher Pflichtangaben (§ 5 Abs. 1 Nr. 3, 5 DDG) bestätigen; keine Finanzamt-Steuernummer, IBAN/BIC oder pauschale Kleinunternehmerangabe ins Impressum.
+- Rechtliche Prüfung: Pflichtangaben Einzelunternehmen nach § 5 DDG, Entfallen des Abschnitts „Aufsichtsbehörde“, Verbraucherstreitbeilegung (P-04) und § 18 Abs. 2 MStV (P-06) (`docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`).
 - Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar. Das Website-Impressum und dieser Text müssen denselben Anbieter ausweisen.

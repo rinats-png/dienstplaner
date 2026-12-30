@@ -79,7 +79,7 @@ Browser/PWA ──TLS──> Caddy (VPS, Anbieter betreibt) ──Docker-Netz "p
 
 ### 4.2 Widersprüche zwischen Texten und Betreiberangaben
 
-1. **Firma und Gründungsstand:** Website (Impressum, Datenschutz, Fußzeile, Kontaktseite) nennt „Centric UG (haftungsbeschränkt)“ ohne „in Gründung“; Betreiber: UG in Gründung, nicht eingetragen. Schreibweise „Centric“ (Website) vs. „CENTRIC“ (Betreiber) offen. **[BEHOBEN in `website/build.py:1082,1088,2743,2765,2973` — Fußzeile nennt den Betreiber; Impressum, Datenschutz und AGB weisen „Gründung der CENTRIC UG (haftungsbeschränkt) … in Vorbereitung“ aus.]**
+1. **Firma und Rechtsform:** *(historisch 09.12.2026, abgelöst durch Betreiberentscheidung 30.12.2026: **Einzelunternehmen**, Geschäftsbezeichnung **CENTRIC Dienstplanung**, **KEINE UG**):* Die Website nannte früher „Centric UG (haftungsbeschränkt)“ bzw. vorübergehend „Gründung … in Vorbereitung“. **[BEREINIGT am 30.12.2026 in `website/build.py:1082,1088,2728,2742,2743,2756,2765,2972` sowie `rechtliches/*.md` — durchgängig `CENTRIC Dienstplanung`, Einzelunternehmen, keine UG.]**
 2. **AVV mit IONOS:** Website-Datenschutz (Abschnitt 8) „Liste der Unterauftragsverarbeiter … liegt derzeit im Entwurf vor“ und „ob der E-Mail-Dienst vom AVV erfasst ist, ist noch nicht abschließend geklärt“ — seit 09.12. liegt Anhang 2 (V4.6) vor und nennt 1&1 Mail & Media für E-Mail; die Abdeckung des konkreten E-Mail-Produkts nach Anhang 1 (Abschnitt 7: VPS, Cloud Server, Cloud Backup) bleibt zu bestätigen.
 3. **Rechtsentwürfe (R2) zum Mailweg:** „Resend einziger Versandweg, SMTP nicht implementiert“ — widerlegt durch `post-smtp.mjs` und Produktionsstand; in R3 korrigiert.
 4. **Sicherung:** R2-Texte „Einrichtung nicht belegt“ — überholt (restic läuft, Acronis läuft). Gegenrichtung: Website „Sicherungen“ und VVT-Altstand nennen die Acronis-Sicherung nicht; Speicherregion unbestätigt.
@@ -91,7 +91,7 @@ Browser/PWA ──TLS──> Caddy (VPS, Anbieter betreibt) ──Docker-Netz "p
 
 | Fundstelle `website/build.py` | Inhalt heute | Anpassung |
 |---|---|---|
-| Fußzeile (Adressblock und Copyright, um Zeile 650–656) | „Centric UG (haftungsbeschränkt)“ | Zusatz „in Gründung“, Schreibweise klären **[BEHOBEN in `website/build.py:1082,1088` — Betreiber, kein UG-Zusatz]** |
+| Fußzeile (Adressblock und Copyright, um Zeile 650–656) | „Centric UG (haftungsbeschränkt)“ | **[BEREINIGT 30.12.2026 in `website/build.py:1082,1088` — `CENTRIC Dienstplanung`, Einzelunternehmen, kein UG-Zusatz]** |
 | Kontaktseite „Anschrift“ (um Zeile 1862) | wie oben | wie oben |
 | Impressum (um Zeile 1871–1890) | Firma ohne Gründungsstand; kein Hinweis auf fehlende Registereintragung | „in Gründung“, Satz „keine Handelsregistereintragung“, Vertretung im Gründungsstadium nach Rechtsklärung |
 | Datenschutz Abschnitt 1 (um Zeile 1901) | Verantwortlicher ohne Gründungsstand | wie oben |
