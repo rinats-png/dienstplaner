@@ -51,12 +51,20 @@ const bestand = (email) => ({
   mandanten: [{ id: "m1", name: "Haus", personen: [{ id: "p1", email }] }],
 });
 
-function umgebung(fetchImpl) {
+function umgebung(fetchImpl, lauscher = {}) {
   globalThis.localStorage = lokalerSpeicher();
   globalThis.sessionStorage = lokalerSpeicher();
   Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: {} });
-  globalThis.window = { addEventListener: () => {}, removeEventListener: () => {}, location: { reload: () => {} } };
-  globalThis.document = { addEventListener: () => {}, removeEventListener: () => {}, visibilityState: "visible" };
+  globalThis.window = {
+    addEventListener: (art, fn) => { lauscher[art] = fn; },
+    removeEventListener: (art) => { delete lauscher[art]; },
+    location: { reload: () => {} },
+  };
+  globalThis.document = {
+    addEventListener: (art, fn) => { lauscher[`doc:${art}`] = fn; },
+    removeEventListener: (art) => { delete lauscher[`doc:${art}`]; },
+    visibilityState: "visible",
+  };
   globalThis.fetch = fetchImpl;
 }
 
@@ -202,6 +210,146 @@ describe("W13 SP.speicherFertig() gegen MailBestaetigung-Autosave-Race", () => {
     await vi.advanceTimersByTimeAsync(1250);
     await expect(p).resolves.toBeUndefined();
     expect(SP.schreibenAusstehend()).toBe(true);
+  });
+
+  it("löst bei allesAusstehendeVerwerfen() sofort auf, ohne einen PUT zu senden", async () => {
+    const puts = [];
+    umgebung((url, opt = {}) => {
+      const key = `${opt.method || "GET"} ${url}`;
+      if (url === "/api/anmelden") return Promise.resolve(antwortVon(200, { token: "t-w13", name: "M", rolle: "mitarbeiter" }));
+      if (key === "PUT /api/bestand") puts.push(opt);
+      return Promise.resolve(antwortVon(404, {}));
+    });
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-w13-test", false);
+    SP.schreib(bestand("verwerfen@example.org"), {});
+
+    let fertig = false;
+    const p = SP.speicherFertig().then(() => { fertig = true; });
+    await Promise.resolve();
+    expect(fertig).toBe(false);
+
+    SP.allesAusstehendeVerwerfen();
+    await Promise.resolve();
+    expect(fertig).toBe(true);
+    await expect(p).resolves.toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(puts).toEqual([]);
+    expect(SP.schreibenAusstehend()).toBe(false);
+    expect(SP.ausstehend()).toBeNull();
+  });
+
+  it("löst bei vorgaengerVerwerfen() (fremder Inhaber nach Sitzungsende) sofort auf, ohne PUT", async () => {
+    const puts = [];
+    umgebung((url, opt = {}) => {
+      const key = `${opt.method || "GET"} ${url}`;
+      const auth = opt.headers?.authorization || opt.headers?.Authorization || "";
+      if (url === "/api/anmelden") {
+        const body = JSON.parse(opt.body || "{}");
+        const token = body.zugangscode === "code-w13-b" ? "t-w13-b" : "t-w13-a";
+        return Promise.resolve(antwortVon(200, { token, name: "M", rolle: "mitarbeiter" }));
+      }
+      if (key === "GET /api/bestand") {
+        if (auth === "Bearer t-w13-a") {
+          return Promise.resolve(antwortVon(200, { bestand: bestand("a@example.org"), etag: '"1"', inhaber: "inh-a", name: "A", rolle: "mitarbeiter" }, { etag: '"1"' }));
+        }
+        return Promise.resolve(antwortVon(200, { bestand: bestand("b@example.org"), etag: '"1"', inhaber: "inh-b", name: "B", rolle: "mitarbeiter" }, { etag: '"1"' }));
+      }
+      if (key === "GET /api/vollausgabe") {
+        return Promise.resolve(antwortVon(401, { fehler: "Sitzung abgelaufen" }));
+      }
+      if (key === "PUT /api/bestand") {
+        puts.push(opt);
+        return Promise.resolve(antwortVon(200, { ok: true }, { etag: '"2"' }));
+      }
+      return Promise.resolve(antwortVon(404, {}));
+    });
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-w13-a", false);
+    await SP.lies();
+    SP.schreib(bestand("alt@example.org"), {});
+
+    let fertig = false;
+    const p = SP.speicherFertig().then(() => { fertig = true; });
+    await SP.vollausgabe().catch(() => {}); // 401 -> sitzungEndet setzt vorSitzungsende (inh-a)
+    expect(fertig).toBe(false);
+
+    const wechsel = await SP.codeSitzungUebernehmen("code-w13-b", false, undefined, () => true);
+    expect(wechsel).toBe("fremd");
+    await Promise.resolve();
+    expect(fertig).toBe(true);
+    await expect(p).resolves.toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(puts).toEqual([]);
+    expect(SP.schreibenAusstehend()).toBe(false);
+  });
+
+  it("löst bei neuLadenPflichtSetzen() erst nach pflichtAufnehmen()/pflichtMelden() auf", async () => {
+    umgebung((url) => {
+      if (url === "/api/anmelden") return Promise.resolve(antwortVon(200, { token: "t-w13", name: "M", rolle: "mitarbeiter" }));
+      return Promise.resolve(antwortVon(404, {}));
+    });
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-w13-test", false);
+    let fehlerLage = null;
+    SP.schreib(bestand("pflicht@example.org"), { onFehler: (l) => { fehlerLage = l; } });
+
+    const p = SP.speicherFertig().then(() => ({ ausstehend: SP.ausstehend(), pflicht: SP.neuLadenNoetig() }));
+    SP.neuLadenPflichtSetzen();
+    const res = await p;
+    expect(fehlerLage?.art).toBe("neuLadenPflicht");
+    expect(res.pflicht).toBe(true);
+    expect(res.ausstehend?.art).toBe("neuLadenPflicht");
+
+    const speicherSrc = readFileSync(path.join(WURZEL, "src/speicher.js"), "utf8");
+    const fnMatch = speicherSrc.match(/export function neuLadenPflichtSetzen\(\)\s*\{([\s\S]*?)\n\}/);
+    expect(fnMatch).not.toBeNull();
+    const body = fnMatch[1];
+    expect(body.indexOf("pflichtAufnehmen(a)")).toBeLessThan(body.indexOf("speicherRuhePruefen()"));
+    expect(body.indexOf("pflichtMelden()")).toBeLessThan(body.indexOf("speicherRuhePruefen()"));
+  });
+
+  it("wartet bei beimSchliessen && vorher auch auf den parallelen keepalive-PUT", async () => {
+    const lauscher = {};
+    const puts = [];
+    const aufloesen = [];
+    umgebung((url, opt = {}) => {
+      const key = `${opt.method || "GET"} ${url}`;
+      if (url === "/api/anmelden") return Promise.resolve(antwortVon(200, { token: "t-w13", name: "M", rolle: "mitarbeiter" }));
+      if (key === "PUT /api/bestand") {
+        puts.push({ keepalive: !!opt.keepalive });
+        return new Promise((res) => {
+          aufloesen.push(() => res(antwortVon(200, { ok: true }, { etag: `"${puts.length + 1}"` })));
+        });
+      }
+      return Promise.resolve(antwortVon(404, {}));
+    }, lauscher);
+
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-w13-test", false);
+    SP.schreib(bestand("eins@example.org"), {});
+
+    let fertig = false;
+    const p = SP.speicherFertig().then(() => { fertig = true; });
+    await vi.advanceTimersByTimeAsync(1250);
+    expect(puts).toHaveLength(1);
+
+    SP.schreib(bestand("zwei@example.org"), {});
+    lauscher.beforeunload({ preventDefault() {}, returnValue: "" });
+    expect(puts).toHaveLength(2);
+    expect(puts[1].keepalive).toBe(true);
+
+    // PUT #1 endet zuerst; PUT #2 (keepalive, außerhalb von laufend) läuft noch.
+    aufloesen[0]();
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    expect(fertig).toBe(false);
+
+    aufloesen[1]();
+    await p;
+    expect(fertig).toBe(true);
+    expect(SP.schreibenAusstehend()).toBe(false);
   });
 });
 
