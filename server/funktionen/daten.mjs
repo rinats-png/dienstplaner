@@ -39,7 +39,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
-  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoEintragProtokollZeilen, kontobuchungProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, STARTSALDO_EINTRAG_UNGUELTIG_CODE, STARTSALDO_ABGEWIESEN_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE, eigeneEinheit, schichtBereich } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben, jugendschutzProtokollZeilen, jugendschutzVerwerfen, kontobeginnProtokollZeilen, uebertragProtokollZeilen, startsaldoProtokollZeilen, startsaldoEintragProtokollZeilen, kontobuchungProtokollZeilen, startsaldoWertFehler, STARTSALDO_UNGUELTIG_CODE, STARTSALDO_EINTRAG_UNGUELTIG_CODE, STARTSALDO_ABGEWIESEN_CODE, vertretungArtProtokollZeilen, vertretungArtVerwerfen, anonymWertFehler, ANONYM_UNGUELTIG_CODE, ORG_FELD_GESCHUETZT_CODE, eigeneEinheit, schichtBereich } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -3610,6 +3610,17 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Rolle ${s.rolle}`, wer);
           return antwort({ fehler: "Keine Schreibberechtigung.",
             text: absageText(s.rolle) }, 403);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === ORG_FELD_GESCHUETZT_CODE && !c
+            && jetzt && jetzt.bestand && etag !== undefined && etag !== null && String(etag) !== String(jetzt.stand)) {
+          /* W13B: Veralteter ETag (z. B. Leitung hat Stammdaten inzwischen geändert) → 409 konflikt (nichts geschrieben),
+             statt einer irreführenden 403-Absage gegen eine unveränderte Kopie im PL-Client. */
+          await protokoll("schreiben", ks, "konflikt", "kern", wer);
+          return antwort({ fehler: "konflikt",
+            text: "Jemand anderes hat inzwischen die Stammdaten geändert.",
+            monate: [], kernBetroffen: true,
+            bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s),
+            etag: jetzt.stand, ...letzteSpeicherung(jetzt, s) }, 409);
         }
         if (zuSchreiben.verweigert && zuSchreiben.status === 409 && Array.isArray(zuSchreiben.fachbefunde)) {
           /* WP-22: Warnende Befunde ohne Bestätigung — 409 mit der Befundliste

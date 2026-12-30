@@ -1093,6 +1093,8 @@ const setzeEigen = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerab
    Dienstarten (orgFelderGeaendert; die Oberfläche folgt einer Betriebsmatrix, der Server der statischen — still zurückstellen
    hieße „gespeichert“ ohne Wirkung); fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
 const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
+/* W13B: stabiler Code, damit daten.mjs bei veraltetem ETag (OL hat Stammdaten parallel geändert) 409 konflikt statt 403 liefert. */
+export const ORG_FELD_GESCHUETZT_CODE = "ORG_FELD_GESCHUETZT";
 /* W13B: Betriebs- und Organisationsfelder, die ausschließlich mit org.edit geändert werden dürfen (nie über PL).
    Hinweis: `ruhezeit` bleibt aus Kompatibilität zu pruefungen/w71-zuschlagsregeln.test.js:206 bewusst außen vor;
    `branche`/`einheitLabel` nutzt der PL-Einrichtungsassistent (src/ansichten/assistent2.jsx), `rollennamen` nennt src/App.jsx:841. */
@@ -3048,7 +3050,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Zuschlagsregeln und Einstufung der Einheiten (PpUG/PPP-RL): nur org.edit, sonst der gespeicherte Stand (orgFelderAusGespeichert). */
     if (!darf(rolle, "org.edit")) {
       const orgGrund = orgFelderGeaendert(ort.betrieb, geschickt);
-      if (orgGrund) return { verweigert: orgGrund };
+      if (orgGrund) return { verweigert: orgGrund, code: ORG_FELD_GESCHUETZT_CODE };
       geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
       /* W14 M-1: Aufbewahrungsfristen nur mit org.edit (aufbewahrungAusGespeichert). */
       geschickt = aufbewahrungAusGespeichert(ort.betrieb, geschickt);
