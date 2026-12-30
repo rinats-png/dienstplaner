@@ -647,4 +647,11 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 @media (max-width: 560px), (max-height: 500px) and (orientation: landscape), (pointer: coarse) and (max-width: 1199px){
   :is(.inp:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .sel, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="color"]):not([type="hidden"]):not([type="file"])){font-size:16px !important;}
 }
+
+/* W12c (F-06): Mitarbeiter-Telefonschale auf Desktop (>= 1024 px) mittig auf 720 px begrenzen; <= 1023 px unverändert. */
+@media (min-width: 1024px){
+  .m-schale{max-width:720px; margin-left:auto; margin-right:auto;}
+  .m-tabs{max-width:720px; left:0; right:0; margin-left:auto; margin-right:auto;}
+  .m-blatt{max-width:720px; margin-left:auto; margin-right:auto;}
+}
 `;

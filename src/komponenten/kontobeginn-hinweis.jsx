@@ -13,6 +13,7 @@ export function KontobeginnHinweis({ sitz, akt, person = null, ym, onWeg, style 
   const z = kontoZeitraum(m, person, ym);
   if (z.kontobeginn || !z.begonnen) return null;
   const setzt = darf(sitz, "org.edit");
+  const kannNavigieren = !!(akt && typeof akt.mitteilungAnsehen === "function");
   const ab = z.eintritt ? `dem Eintritt am ${fDatum(z.eintritt)}` : `dem ${fDatum(z.ab)}`;
   return (
     <div data-vermerk="saldo-ohne-kontobeginn" role="note" style={{ margin: "0 0 16px", padding: "10px 12px",
@@ -24,7 +25,7 @@ export function KontobeginnHinweis({ sitz, akt, person = null, ym, onWeg, style 
       {setzt
         ? "Den Tag legst du unter Betrieb → Standorte und Schalter → „Beginn der Stundenkonten“ fest."
         : "Den Tag trägt die Organisationsleitung ein."}
-      {setzt && betriebAnsichtErlaubt(sitz) && (
+      {setzt && betriebAnsichtErlaubt(sitz) && kannNavigieren && (
         <div style={{ marginTop: 8 }}>
           <Btn size="sm" onClick={() => { if (onWeg) onWeg(); akt.mitteilungAnsehen("betrieb"); }}>Kontobeginn festlegen</Btn>
         </div>)}
