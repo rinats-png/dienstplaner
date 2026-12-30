@@ -47,7 +47,7 @@
      "regelsatz": 1,
      "vorsorge": 76
     },
-    "sha": "324dcefd3fba41b5"
+    "sha": "24f473dbc58c25e9"
    },
    "besetzung": "7672df5e736a3da6",
    "personTag": "d329563e0214c206",
@@ -96,7 +96,7 @@
      "sonntagsfrei": 42,
      "vorsorge": 49
     },
-    "sha": "bdc5a90ff93a50df"
+    "sha": "263805a5780ea9c8"
    },
    "besetzung": "35d8d41af8eae4cd",
    "personTag": "3d10dfd98d7b7b29",
@@ -147,7 +147,7 @@
      "sonntagsfrei": 34,
      "vorsorge": 40
     },
-    "sha": "46d2060cfec04669"
+    "sha": "788ebe282f2d84b0"
    },
    "besetzung": "2c301a7fbf920b3c",
    "personTag": "a9f1d5eedf8497ec",
@@ -188,5 +188,6 @@
  },
  "nachtrag2": "Arbeitszeitverteilung (Betreiberentscheidung 12.12.2026 Nr. 1): bezahlte Abwesenheit ohne Schichtfolge und ohne hinterlegte Verteilung wird gekennzeichnet (istStunden.verteilungOffen) und als Befund arbeitszeitverteilung gemeldet. Demobetriebe: 3, 3 und 2 neue Befunde; ist-Hash nur wegen des Kennzeichens, Stunden und Konten unveraendert.",
  "nachtrag3": "Demo-Pausen (17.12.2026): Die Dienstarten der Vorführbetriebe tragen jetzt die gesetzliche Ruhepause nach § 4 ArbZG (Nordwacht 45 min, Posten und Frühdienste je nach Dauer; Lindenhof und Steinbach 30 min bei 8 h) statt 0 min. Folge in den drei Demobetrieben: keine Pausenbefunde mehr (pruefen.anzahl/arten/sha, kennzahlen.befunde und schwer), kuerzere bezahlte Ist-Zeit (ist, konto, kontoWerte, kennzahlen.stunden, besetzung). Nordwacht: Wochenstunden 41 -> 38 (Nettoarbeitszeit der Vorlage v5 mit 45 min Pause: 37,8 h), damit die Stundenkonten nicht um rund 150 h ins Minus laufen; dadurch auch soll, sollWerte, personTag, nachtTage, verteilung der Nordwacht neu. Der leere Betrieb ist unveraendert. Die Engine selbst ist nicht geaendert.",
- "nachtrag4": "17.12.2026, Betreiberentscheidung 15.12.2026 (Abwesenheitsgutschrift nach dem gemeinsamen Arbeitszeitmodell, server/lib/monatssoll.mjs gutschriftTag): Bezahlte Abwesenheit schreibt in der Schichtfolge das Tagessoll des Tags gut (Wochenstunden durch die Arbeitstage der Folge je Woche) statt pauschal Wochenstunden / 5 je Plantag, am Feiertag ohne Soll nichts. In den drei Demobetrieben aendern sich deshalb genau ist, konto und kontoWerte (z. B. Sicherheit, sechste Person, Teilzeit mit Quote: Konto -39 -> -23,3, weil ein Abwesenheitstag jetzt das volle Tagessoll statt eines Fuenftels der Teilzeit-Wochenstunden gutschreibt); soll, sollWerte, Befunde, Besetzung, personTag, Nachttage, Fachkraft, Verteilung und Kennzahlen sowie der leere Betrieb sind unveraendert."
+ "nachtrag4": "17.12.2026, Betreiberentscheidung 15.12.2026 (Abwesenheitsgutschrift nach dem gemeinsamen Arbeitszeitmodell, server/lib/monatssoll.mjs gutschriftTag): Bezahlte Abwesenheit schreibt in der Schichtfolge das Tagessoll des Tags gut (Wochenstunden durch die Arbeitstage der Folge je Woche) statt pauschal Wochenstunden / 5 je Plantag, am Feiertag ohne Soll nichts. In den drei Demobetrieben aendern sich deshalb genau ist, konto und kontoWerte (z. B. Sicherheit, sechste Person, Teilzeit mit Quote: Konto -39 -> -23,3, weil ein Abwesenheitstag jetzt das volle Tagessoll statt eines Fuenftels der Teilzeit-Wochenstunden gutschreibt); soll, sollWerte, Befunde, Besetzung, personTag, Nachttage, Fachkraft, Verteilung und Kennzahlen sowie der leere Betrieb sind unveraendert.",
+ "nachtrag5": "30.12.2026, W13B (#1099): server/lib/engine/befunde.mjs:650 entfernt den doppelten Satzpunkt nach fKurz(d). Dadurch aendern sich ausschliesslich die drei Demobetriebe in pruefen.sha (demo1-sicherheit: 81 Texte, demo2-pflege: 53 Texte, demo3-produktion: 44 Texte '..' -> '.', sonst byte-gleich); leer und alle uebrigen Messwerte sind unveraendert."
 }

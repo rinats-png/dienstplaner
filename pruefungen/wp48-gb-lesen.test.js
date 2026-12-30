@@ -261,7 +261,7 @@ describe("WP-48-GB Nachtrag: Lesen ändert den Stand nicht", { timeout: 120000 }
     const pl = await oeffne("PL", { alt: true }), lt = await oeffne("LT", { alt: true });
     expect(pl.erg.schritte).toBe(1);
     await migrationSenden(pl, { alt: true });
-    aendere(pl, (m) => ({ ...m, name: "Haus Planung" }));
+    aendere(pl, (m) => ({ ...m, einheiten: m.einheiten.map((e, i) => (i === 0 ? { ...e, name: "WB Planung" } : e)) }));
     expect((await speichern(pl)).status).toBe(200);
     const a = await migrationSenden(lt, { alt: true });
     expect(a.status, "die Migration der Leitung trifft auf den neueren Stand").toBe(409);
@@ -270,7 +270,7 @@ describe("WP-48-GB Nachtrag: Lesen ändert den Stand nicht", { timeout: 120000 }
     expect((await speichern(lt)).status, "mit dem übernommenen ETag geht die Eingabe durch").toBe(200);
     const m = (await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0];
     expect(m.einstellungen.ruhezeit).toBe(12);
-    expect(m.name, "die Änderung der Planung ist still verloren").toBe("Haus");
+    expect(m.einheiten[0].name, "die Änderung der Planung ist still verloren").toBe("WB 1");
   });
 
   it("M2 reine Migration im Konflikt: still übernommen, kein Dialog, keine verlorene Änderung", async () => {
@@ -278,11 +278,11 @@ describe("WP-48-GB Nachtrag: Lesen ändert den Stand nicht", { timeout: 120000 }
     const pl = await oeffne("PL"), lt = await oeffne("LT");
     expect(pl.migration && lt.migration, "beide Sitzungen müssen die Migration zurückschreiben").toBeTruthy();
     expect((await migrationSenden(pl)).status).toBe(200);
-    aendere(pl, (m) => ({ ...m, name: "Haus Planung" }));
+    aendere(pl, (m) => ({ ...m, einheiten: m.einheiten.map((e, i) => (i === 0 ? { ...e, name: "WB Planung" } : e)) }));
     expect((await speichern(pl)).status).toBe(200);
     expect((await migrationSenden(lt)).status).toBe(409);
     expect(lt.dialog, "Leitung: kein „Gleichzeitig bearbeitet“").toBeNull();
-    expect(mandant(lt).name, "Stand des Servers übernommen").toBe("Haus Planung");
+    expect(mandant(lt).einheiten[0].name, "Stand des Servers übernommen").toBe("WB Planung");
     expect(lt.etag).toBe(pl.etag);
     expect(abbildVon(lt.db)).toBe(abbildVon(pl.db));
     expect(await speichern(lt), "nach der Übernahme nichts zu schreiben").toBeNull();
@@ -291,7 +291,7 @@ describe("WP-48-GB Nachtrag: Lesen ändert den Stand nicht", { timeout: 120000 }
     const m = (await B.bestandLesen(laden(), RAUM)).bestand;
     expect(m.version, "Versionsmarke: der Bestand steht auf der aktuellen Fassung").toBe(9);
     expect(m.mandanten[0].branche).toBe("produktion");
-    expect(m.mandanten[0].name, "Änderung der Planung erhalten").toBe("Haus Planung");
+    expect(m.mandanten[0].einheiten[0].name, "Änderung der Planung erhalten").toBe("WB Planung");
     expect(m.mandanten[0].einstellungen.ruhezeit).toBe(12);
     expect(puts).toBe(4);
     /* Ein weiteres Öffnen migriert nicht mehr und schreibt nicht. */
@@ -327,7 +327,7 @@ describe("WP-48-GB Nachtrag: Lesen ändert den Stand nicht", { timeout: 120000 }
     await neuerRaum({ version: 8 });
     const pl = await oeffne("PL"), lt = await oeffne("LT");
     await migrationSenden(pl);
-    aendere(pl, (m) => ({ ...m, name: "Haus Planung" }));
+    aendere(pl, (m) => ({ ...m, einheiten: m.einheiten.map((e, i) => (i === 0 ? { ...e, name: "WB Planung" } : e)) }));
     expect((await speichern(pl)).status).toBe(200);
     aendere(lt, (m) => ({ ...m, name: "Haus Leitung" }));
     expect((await migrationSenden(lt)).status).toBe(409);
@@ -339,11 +339,11 @@ describe("WP-48-GB Nachtrag: Lesen ändert den Stand nicht", { timeout: 120000 }
     await neuerRaum();
     const pl = await oeffne("PL");
     expect(await speichern(pl)).toBeNull();
-    aendere(pl, (m) => ({ ...m, name: "Haus Neu" }));
+    aendere(pl, (m) => ({ ...m, einheiten: m.einheiten.map((e, i) => (i === 0 ? { ...e, name: "WB Neu" } : e)) }));
     const a = await speichern(pl);
     expect(a.status).toBe(200);
     expect(puts).toBe(1);
-    expect((await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0].name).toBe("Haus Neu");
+    expect((await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0].einheiten[0].name).toBe("WB Neu");
     expect(pl.dialog).toBeNull();
   });
 

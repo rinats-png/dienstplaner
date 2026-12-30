@@ -298,7 +298,7 @@ describe("P0-A H2 — Verdrahtung, Crystal-1.5-Tokens (0 harte Farbliterale) & W
     expect(lies("src/App.jsx")).toContain('id="betrieb-qualifikationen"');
     expect(lies("src/App.jsx")).toMatch(/<Monatsplan[^>]*gehZu=\{setView\}/);
     expect(lies("src/App.jsx")).toMatch(/<Assistent[^>]*gehZu=\{setView\}/);
-    expect(lies("src/ansichten/monatsplan.jsx")).toContain("<PlanungsreifeKarte sitz={sitz} ym={ym} gehZu={gehZu} nurBeiLuecken />");
+    expect(lies("src/ansichten/monatsplan.jsx")).toContain('<PlanungsreifeKarte sitz={sitz} ym={ym} gehZu={gehZu} nurBeiLuecken aktuelleAnsicht="plan" />');
     expect(lies("src/ansichten/einstellungen.jsx")).toContain('id="einstellungen-vorgaben"');
     expect(lies("src/ansichten/einstellungen.jsx")).toContain("<PlanerSteuerung sitz={sitz} akt={akt} gehZu={gehZu} />");
     expect(lies("src/ansichten/einstellungen.jsx")).toContain("<AutomatikEinstellungen sitz={sitz} akt={akt} gehZu={gehZu} />");

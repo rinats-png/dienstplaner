@@ -1117,10 +1117,37 @@ const setzeEigen = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerab
    Dienstarten (orgFelderGeaendert; die Oberfläche folgt einer Betriebsmatrix, der Server der statischen — still zurückstellen
    hieße „gespeichert“ ohne Wirkung); fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
 const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
-/** Grund der Absage, wenn die Übermittlung Zuschlagsregeln, Qualifikationskatalog oder die Einstufung einer Einheit ändert; sonst null.
+/* W13B: stabiler Code, damit daten.mjs bei veraltetem ETag (OL hat Stammdaten parallel geändert) 409 konflikt statt 403 liefert. */
+export const ORG_FELD_GESCHUETZT_CODE = "ORG_FELD_GESCHUETZT";
+/* W13B: Betriebs- und Organisationsfelder, die ausschließlich mit org.edit geändert werden dürfen (nie über PL).
+   Hinweis: `ruhezeit` bleibt aus Kompatibilität zu pruefungen/w71-zuschlagsregeln.test.js:206 bewusst außen vor;
+   `branche`/`einheitLabel` nutzt der PL-Einrichtungsassistent (src/ansichten/assistent2.jsx), `rollennamen` nennt src/App.jsx:841. */
+const EINSTELLUNGEN_ORGFELDER = Object.freeze([
+  "aufbewahrung", "ausfallkette", "sollWochenstunden", "nachtVon", "nachtBis",
+  "maxFolge", "maxNachtFolge", "ausgleichGrenze", "ausgleichWochen",
+  "kontoGrenzeHart", "feiertagsregel", "maxUrlaubJeEinheit",
+  "kleingruppeK", "urlaubsregeln", "s34a",
+]);
+/** Grund der Absage, wenn die Übermittlung org.edit-geschützte Betriebsfelder ändert; sonst null.
  *  @param {any} altM @param {any} neuM @returns {string | null} */
 export function orgFelderGeaendert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return null;
+  if (hat(neuM, "matrix") && !gleichJson(neuM.matrix, altM && hat(altM, "matrix") ? altM.matrix : undefined))
+    return "Die Rechtetabelle ändert nur die Leitung (org.edit).";
+  if (hat(neuM, "name") && !gleichJson(neuM.name, altM && hat(altM, "name") ? altM.name : undefined))
+    return "Den Betriebsnamen ändert nur die Leitung (org.edit).";
+  if (hat(neuM, "bundesland") && !gleichJson(neuM.bundesland, altM && hat(altM, "bundesland") ? altM.bundesland : undefined))
+    return "Das Bundesland des Betriebs ändert nur die Leitung (org.edit).";
+  if (hat(neuM, "einstellungen") && neuM.einstellungen !== undefined && !istObjekt(neuM.einstellungen)) {
+    return "Diese Betriebseinstellung ändert nur die Leitung (org.edit).";
+  }
+  if (istObjekt(neuM.einstellungen)) {
+    const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+    for (const f of EINSTELLUNGEN_ORGFELDER) {
+      if (hat(neuM.einstellungen, f) && !gleichJson(neuM.einstellungen[f], hat(altE, f) ? altE[f] : undefined))
+        return "Diese Betriebseinstellung ändert nur die Leitung (org.edit).";
+    }
+  }
   if (hat(neuM, "zuschlaege") && !gleichJson(neuM.zuschlaege, altM && hat(altM, "zuschlaege") ? altM.zuschlaege : undefined))
     return "Zuschlagsregeln ändert nur die Leitung (org.edit).";
   if (hat(neuM, "qualifikationen") && !gleichJson(neuM.qualifikationen, altM && hat(altM, "qualifikationen") ? altM.qualifikationen : undefined))
@@ -1247,8 +1274,19 @@ export function zuschlagsbasisAusGespeichert(altM, neuM) {
 export function orgFelderAusGespeichert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return neuM;
   const aus = { ...neuM };
-  if (altM && hat(altM, "zuschlaege")) aus.zuschlaege = altM.zuschlaege; else delete aus.zuschlaege;
-  if (altM && hat(altM, "qualifikationen")) aus.qualifikationen = altM.qualifikationen; else delete aus.qualifikationen;
+  for (const f of ["matrix", "name", "bundesland", "zuschlaege", "qualifikationen"]) {
+    if (altM && hat(altM, f)) aus[f] = altM[f]; else delete aus[f];
+  }
+  const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+  if (istObjekt(neuM.einstellungen)) {
+    const e = { ...neuM.einstellungen };
+    for (const f of EINSTELLUNGEN_ORGFELDER) {
+      if (hat(altE, f)) e[f] = altE[f]; else delete e[f];
+    }
+    aus.einstellungen = e;
+  } else if (hat(neuM, "einstellungen") && neuM.einstellungen !== undefined) {
+    aus.einstellungen = { ...altE };
+  }
   if (Array.isArray(neuM.einheiten)) {
     const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter((e) => e && typeof e === "object").map((e) => [String(e.id), e]));
     aus.einheiten = neuM.einheiten.map((e) => {
@@ -2375,11 +2413,11 @@ export function vertretungArtProtokollZeilen(altB, neuB) {
 const PLANFREIGABE_ZEIT = ["planFreigabePflichtGeaendertAm", "planFreigabePflichtGeaendertVon"];
 function planFreigabeZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object") return { mandant: neuM };
-  const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
-  /* Fehlt `einstellungen` oder ist es kein Objekt (null, Text, Zahl), gilt wie bei einem fehlenden Feld der
-     gespeicherte Stand — sonst schaltete die Planung den Entwurfsschutz mit einem Federstrich ab (Delta-Review WP-23b). */
-  if (!neuM.einstellungen || typeof neuM.einstellungen !== "object") {
-    if (!altM || !altM.einstellungen || typeof altM.einstellungen !== "object") return { mandant: neuM };
+  const altE = altM && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+  /* Fehlt `einstellungen` oder ist es kein echtes Objekt (Array, null, Text, Zahl), gilt wie bei einem fehlenden Feld der
+     gespeicherte Stand — sonst schaltete die Planung den Entwurfsschutz über `{ ...[] } -> {}` ab (Delta-Review WP-23b / W13B). */
+  if (!istObjekt(neuM.einstellungen)) {
+    if (!altM || !istObjekt(altM.einstellungen)) return { mandant: neuM };
     return { mandant: { ...neuM, einstellungen: { ...altE } } };
   }
   const e = { ...neuM.einstellungen };
@@ -3036,7 +3074,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Zuschlagsregeln und Einstufung der Einheiten (PpUG/PPP-RL): nur org.edit, sonst der gespeicherte Stand (orgFelderAusGespeichert). */
     if (!darf(rolle, "org.edit")) {
       const orgGrund = orgFelderGeaendert(ort.betrieb, geschickt);
-      if (orgGrund) return { verweigert: orgGrund };
+      if (orgGrund) return { verweigert: orgGrund, code: ORG_FELD_GESCHUETZT_CODE };
       geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
       /* W14 M-1: Aufbewahrungsfristen nur mit org.edit (aufbewahrungAusGespeichert). */
       geschickt = aufbewahrungAusGespeichert(ort.betrieb, geschickt);

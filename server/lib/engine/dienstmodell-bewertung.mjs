@@ -160,9 +160,10 @@ export function bewerteKandidat(sim, gewichteWunsch = null, referenz = null) {
     gesamtScore = clamp100(gewichteteSumme);
   }
 
+  const kernBewertbar = kategorien.besetzung.status === "gemessen" && kategorien.belastbarkeit.status === "gemessen";
   const status = harteBlocker.length > 0
     ? "nicht_ohne_ausnahme_zulaessig"
-    : gesamtScore === null
+    : gesamtScore === null || !kernBewertbar
       ? "nicht_bewertbar"
       : "empfohlen";
   return {

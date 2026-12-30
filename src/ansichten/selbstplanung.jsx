@@ -89,7 +89,7 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
                 <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 14 }}>
                   {(SELBSTPLAN_STATUS[r.status] || {}).text}
                   {r.status === "offen" && r.schliesst
-                    ? ` Schließt am ${fKurz(r.schliesst)}.` : ""}
+                    ? ` Schließt am ${fKurz(r.schliesst).replace(/\.$/, "")}.` : ""}
                 </div>
                 <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
                   {r.status === "offen" && (

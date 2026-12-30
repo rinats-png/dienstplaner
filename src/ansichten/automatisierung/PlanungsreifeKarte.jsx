@@ -383,7 +383,7 @@ export function AutoEntwurfBereich({
   );
 }
 
-export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
+export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false, aktuelleAnsicht = null }) {
   const m = sitz && sitz.mandant;
   const mId = m && m.id;
   const z = zugangsdaten();
@@ -635,7 +635,7 @@ export function PlanungsreifeKarte({ sitz, ym, gehZu, nurBeiLuecken = false }) {
                   {eintrag.detail && <small>{eintrag.detail}</small>}
                 </div>
                 <div className="p0-zeile-aktion">
-                  {gehZu && erlaubt ? (
+                  {gehZu && erlaubt && (!aktuelleAnsicht || sprung.view !== aktuelleAnsicht) ? (
                     <Btn
                       size="sm"
                       kind={eintrag.prioritaet === "kritisch" ? "primary" : "quiet"}

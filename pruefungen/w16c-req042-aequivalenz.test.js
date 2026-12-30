@@ -67,11 +67,14 @@ const HEUTE = "2026-12-20";
 const YM = "2027-02";
 const sha256 = (x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 
-/** Goldene SHA-256-Referenzen aus unoptimiertem Commit 559590f15 für simuliereDienstmodell + vergleicheKandidaten. */
+/** Goldene SHA-256-Referenzen aus Basiscommit 559590f15 für simuliereDienstmodell + vergleicheKandidaten.
+ *  Nach W13B (#1099) stuft server/lib/engine/dienstmodell-bewertung.mjs:163-167 (kernBewertbar) Modelle ohne gemessene
+ *  Besetzung und Belastbarkeit auf status "nicht_bewertbar" hinter "empfohlen" ein (geteilter-dienst-flex, tags-mo-fr,
+ *  vier-schicht-10h, fuenf-schicht; sonst byte-gleich inkl. gesamtScore/kategorien/simulation; befunde.mjs:650 hat hier 0 Diff). */
 const GOLDEN_DM = Object.freeze({
-  vollzyklus: "01982262da64d660b20e0ca6ef2997cfabdba95c52cf58aeeb4919228e9cc4c5",
-  monat: "2f207fc8433660cd14e85813b98988e75fd668b255c2c4135a7ffd9ced547cbc",
-  quartal: "10516fb58d99fb62948e03df748c964da959c0433a4222e04ac5556e34ffb378",
+  vollzyklus: "a4d9fd3d955917e5bf0a46a71a139b657042fa78b228f00ed72078dfa0914e48",
+  monat: "d93999e0c685a97d2a07f56a22ae168f62ad3b72fc78ac86fbfa56e76a52f6c6",
+  quartal: "8d49a9d77998385710e814e071e57376e22aa3c2865a1bb234826976103293a6",
 });
 
 /** Goldene SHA-256-Referenzen aus unoptimiertem Commit 559590f15. */

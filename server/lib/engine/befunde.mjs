@@ -647,7 +647,7 @@ export function pruefen(m, von, bis) {
             ref: `${p.id}|${b.regel}`, personId: p.id, neutral: b.neutral,
             titel: b.regel === "pruefungNichtMoeglich" ? `Schutzprüfung nicht möglich — ${p.nachname}`
               : b.neutral ? `Einsatzregel verletzt — ${p.nachname}` : `${b.regel} — ${p.nachname}`,
-            text: `${b.text} Eingeteilt ist ${da.name} am ${fKurz(d)}.` });
+            text: `${b.text} Eingeteilt ist ${da.name} am ${fKurz(d).replace(/\.$/, "")}.` });
         }
       }
     }

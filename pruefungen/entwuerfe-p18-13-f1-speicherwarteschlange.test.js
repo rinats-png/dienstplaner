@@ -139,10 +139,10 @@ describe("F-1 eigener wartender PUT und Entwurfsweg", { timeout: 120000 }, () =>
     expect(Object.keys(m.entwurfAbweichungen)).toEqual([`a1|${seed.TAG_ENTWURF}`]);
     /* Der nachgeladene Stand trägt die Marke des Entwurfs; ein weiterer PUT geht mit dem frischen ETag durch. */
     expect(typeof pl.db.mandanten[0].entwuerfe[seed.ENTWURF_YM].marke).toBe("string");
-    pl.db = { ...pl.db, mandanten: pl.db.mandanten.map((x) => ({ ...x, name: "Testhaus Ahornweg Nord" })) };
+    pl.db = { ...pl.db, mandanten: pl.db.mandanten.map((x) => ({ ...x, einstellungen: { ...(x.einstellungen || {}), reihenfolge: "wunsch" } })) };
     await pl.SP.schreib(pl.db, { ...pl.opt, sofort: true });
     expect(pl.konflikt).toEqual([]);
-    expect((await gespeichert()).name).toBe("Testhaus Ahornweg Nord");
+    expect((await gespeichert()).einstellungen.reihenfolge).toBe("wunsch");
   });
 
   it("mehrere Tage (zellenSetzen) und Entwurfsansicht (verwerfen) mit wartendem PUT: kein 409", async () => {
@@ -158,14 +158,14 @@ describe("F-1 eigener wartender PUT und Entwurfsweg", { timeout: 120000 }, () =>
     expect(m.personen.find((p) => p.id === "pl1").tour).toEqual({ fertig: true });
     expect(Object.keys(m.entwurfAbweichungen).sort()).toEqual([`a1|${seed.TAG_ENTWURF}`, `a2|${seed.TAG_ENTWURF}`]);
     /* Wieder eine eigene Änderung am Kern im Zeitgeber, dann „verwerfen“ über die Entwurfsansicht. */
-    pl.db = { ...pl.db, mandanten: pl.db.mandanten.map((x) => ({ ...x, name: "Testhaus Ahornweg Süd" })) };
+    pl.db = { ...pl.db, mandanten: pl.db.mandanten.map((x) => ({ ...x, einstellungen: { ...(x.einstellungen || {}), reihenfolge: "ausgleich" } })) };
     await pl.SP.schreib(pl.db, pl.opt);
     const A = await import("../src/lib/entwurfsansicht.js");
     expect(await A.entwurfVerwerfen(pl.k, seed.ENTWURF_YM, [`a1|${seed.TAG_ENTWURF}`])).toBe(true);
     await pl.SP.schreibenAbschliessen();
     expect(pl.konflikt).toEqual([]);
     m = await gespeichert();
-    expect(m.name).toBe("Testhaus Ahornweg Süd");
+    expect(m.einstellungen.reihenfolge).toBe("ausgleich");
     expect(Object.keys(m.entwurfAbweichungen)).toEqual([`a2|${seed.TAG_ENTWURF}`]);
   });
 
