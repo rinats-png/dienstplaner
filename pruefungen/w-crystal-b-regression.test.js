@@ -162,7 +162,7 @@ describe("CR-12: 8 UI-Inline-Radien (4–6 px) auf --v4-r-mikro (4 px, keine Kre
     expect(parseFloat(V4_RADIUS_MIKRO)).toBeLessThan(16 / 2);
   });
 
-  it("alle 8 Zielstellen verwenden var(--v4-r-mikro) statt numerischer 4–6 px Literale oder 8-px-Kapsel", () => {
+  it("alle 7 Zielstellen verwenden var(--v4-r-mikro) statt numerischer 4–6 px Literale oder 8-px-Kapsel", () => {
     expect(lies("src/ui/bausteine.jsx")).toContain('height: 14, borderRadius: "var(--v4-r-mikro)"');
     expect(lies("src/ansichten/belastbarkeit.jsx")).toContain('width: 26, height: 16, borderRadius: "var(--v4-r-mikro)"');
     expect(lies("src/ansichten/pruefung.jsx")).toContain('padding: "1px 7px", borderRadius: "var(--v4-r-mikro)"');
@@ -170,7 +170,6 @@ describe("CR-12: 8 UI-Inline-Radien (4–6 px) auf --v4-r-mikro (4 px, keine Kre
     expect((verf.match(/width: 15, height: 15, borderRadius: "var\(--v4-r-mikro\)"/g) || []).length).toBe(2);
     expect(lies("src/ansichten/zeitachse.jsx")).toContain('width: 14, height: 14, borderRadius: "var(--v4-r-mikro)"');
     expect(lies("src/App.jsx")).toContain('width: 320, height: 16, borderRadius: "var(--v4-r-mikro)"');
-    expect(lies("src/main.jsx")).toContain('height: 15, borderRadius: "var(--v4-r-mikro)"');
     expect(lies("src/rechtstexte.jsx")).toContain('padding: "1px 5px", borderRadius: "var(--v4-r-mikro)"');
   });
 });

@@ -816,6 +816,10 @@ describe("W62 Crystal 1.5 CSS", () => {
     expect(html).toContain('aria-label="Zweiter Faktor für Anlage"');
     expect(html).toContain('autoComplete="one-time-code"');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Jetzt prüfen<\/button>/);
+    expect((html.match(/>Jetzt prüfen<\/button>/g) || []).length).toBe(1);
+    expect(html).toContain("oben den aktuellen 6-stelligen 2FA-Code (oder Wiederherstellungscode) eingeben");
+    expect(html).toContain('maxLength="24"');
+    expect(html).not.toContain('maxLength="16"');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Kondition anlegen<\/button>/);
 
     const src = await readFile(path.join(import.meta.dirname, "..", "src/ansichten/betreiberrabatte.jsx"), "utf8");

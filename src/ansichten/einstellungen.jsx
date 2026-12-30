@@ -404,10 +404,13 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {sitz.mandant && !istBetriebsrat && <Card>
         <CardHead>Benachrichtigungen</CardHead>
         <Zeile titel="Mitteilungen auf diesem Gerät"
-          text={SP.pushMoeglich()
-            ? "Bei kurzfristigen Änderungen wirst du sofort unterrichtet."
-            : "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."}>
+          text={!SP.pushMoeglich()
+            ? "Dieses Gerät unterstützt keine Mitteilungen im Browser. Auf dem iPhone oder iPad: Teilen → „Zum Home-Bildschirm“ wählen und CENTRIC von dort öffnen."
+            : SP.pushBlockiert() && !SP.pushAktiv()
+              ? "Mitteilungen sind in den Browser- oder App-Einstellungen blockiert. Erlaube sie dort, um sie hier einzuschalten."
+              : "Bei kurzfristigen Änderungen wirst du sofort unterrichtet."}>
           <Schalter an={SP.pushAktiv()} label="Mitteilungen"
+            disabled={!SP.pushAktiv() && (!SP.pushMoeglich() || SP.pushBlockiert())}
             onChange={(v) => akt.pushUmschalten(v)} />
         </Zeile>
         {/* E-9: Bestätigung der eigenen E-Mail-Adresse (nur wenn der Server den Weg anbietet). */}

@@ -179,4 +179,21 @@ describe("PB-35: Fail-safe-Absicherung gegen stille null-/0-Umwandlung", () => {
     expect(ergBad.bundesland).toBeNull();
     expect(ergBad.landesrahmenvertrag).toBeNull();
   });
+
+  it("W11-19: Editor schützt Bestätigungsfokus/-scroll, Speichern/Export bei ungültiger Roheingabe, Tab-Fokus & paketAuswahl-Sync", async () => {
+    const quelle = await readFile(path.join(WURZEL, "src/ansichten/BranchenregelwerkeEditor.jsx"), "utf8");
+    expect(quelle).toContain("const bestaetigungRef = useRef(null);");
+    expect(quelle).toContain('ref={bestaetigungRef} tabIndex={-1} role="region" aria-label="Aktion bestätigen"');
+    expect(quelle).toContain("bestaetigungRef.current.focus({ preventScroll: true });");
+    expect(quelle).toContain('bestaetigungRef.current.scrollIntoView({ behavior: "auto", block: "center" });');
+    expect(quelle).toContain("disabled={laeuft || !darfSchreiben || !validierung.ok || hatUngueltigeRoheingabe}");
+    expect(quelle.match(/disabled=\{laeuft \|\| !validierung\.ok \|\| hatUngueltigeRoheingabe\}/g) || []).toHaveLength(2);
+    expect(quelle).toContain("if (!istGeaendert) {");
+    expect(quelle).toContain("setPaketAuswahl(klon.branchen[0]);");
+
+    const regeln = await readFile(path.join(WURZEL, "server/lib/tarifdaten/branchen-regeln-25-2026-2027.mjs"), "utf8");
+    expect(regeln).toContain("BMG nicht beanstandet am 22.12.2026");
+    expect(regeln).toContain("EJ 2027 V01 (30.09.2026)");
+    expect(regeln).toContain("aG-DRG-System 2026");
+  });
 });

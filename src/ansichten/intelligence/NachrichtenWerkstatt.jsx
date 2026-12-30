@@ -66,7 +66,12 @@ export const WERKSTATT_TEXTE = Object.freeze({
   freitextUebersetzungVorab: "Eigene Stichworte werden nur automatisch übersetzt, wenn die automatische Übersetzung aktiviert und verfügbar ist; sonst bleibt die deutsche Fassung erhalten.",
   entwurfVeraltet: "Die Sprache wurde geändert. Bitte den Entwurf neu erstellen.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
+  kontingent: "Das monatliche Kontingent ist ausgeschöpft. Bitte die Leitung oder Verwaltung prüfen lassen.",
+  keineBerechtigung: "Keine Berechtigung für diese Funktion. Bitte die Anmeldung oder Rolle prüfen.",
+  nichtVerfuegbar: "Diese Funktion ist für den Betrieb derzeit nicht verfügbar oder pausiert.",
+  nichtVerarbeitbar: "Die Anfrage konnte nicht verarbeitet werden. Bitte die Angaben prüfen und erneut versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
+  zeitueberschreitung: "Der Dienst ist gerade nicht erreichbar oder hat zu lange gebraucht. Bitte gleich noch einmal versuchen.",
   fehler: "Der Entwurf konnte nicht erstellt werden. Bitte noch einmal versuchen.",
   entwurfTag: "Dieser Zeitraum ist im Dienstplan noch nicht veröffentlicht. Eine Nachricht an Beschäftigte dazu ist erst nach der Veröffentlichung möglich.",
   vergangen: "Dieser Tag liegt in der Vergangenheit. Dazu wird keine Nachricht entworfen.",
@@ -99,14 +104,30 @@ export function werkstattAnfrage(vorlage, parameter, e) {
 /** Nur ein ausdrückliches „ja“ des Servers zeigt die Karte; Fehler, Zwischenzustände und alles andere heißen: nichts zeigen. */
 export const werkstattFrei = (s) => !!s && typeof s === "object" && s.verfuegbar === true && Array.isArray(s.vorlagen);
 
+/** Bildet HTTP-Fehlercodes und Zeitüberschreitungen verständlich auf deutsche Meldungen ab (ohne Rohcodes oder Budgets). */
+export function werkstattFehlerText(antwort, fehlerObj = null) {
+  if (fehlerObj && (fehlerObj.name === "TimeoutError" || fehlerObj.name === "AbortError")) {
+    return WERKSTATT_TEXTE.zeitueberschreitung;
+  }
+  const status = antwort && typeof antwort.status === "number" ? antwort.status : 0;
+  if (status === 400) return WERKSTATT_TEXTE.eingabe;
+  if (status === 402) return WERKSTATT_TEXTE.kontingent;
+  if (status === 403) return WERKSTATT_TEXTE.keineBerechtigung;
+  if (status === 404) return WERKSTATT_TEXTE.nichtVerfuegbar;
+  if (status === 422) return WERKSTATT_TEXTE.nichtVerarbeitbar;
+  if (status === 429) return WERKSTATT_TEXTE.zuViele;
+  if (status === 503 || status === 504) return WERKSTATT_TEXTE.zeitueberschreitung;
+  return WERKSTATT_TEXTE.fehler;
+}
+
 /** Fragt den Entwurf ab. Gibt { ergebnis, meldung } zurück: nach 200 mit Entwurf oder Ablehnung das Ergebnis, sonst ein Satz in Worten. */
 export async function werkstattAusfuehren(anfrage, laden) {
   if (!anfrage) return { ergebnis: null, meldung: WERKSTATT_TEXTE.eingabe };
   try {
     const r = await laden(anfrage);
     if (r && r.status === 200 && r.daten && typeof r.daten === "object" && (r.daten.status === "ok" || r.daten.status === "abgelehnt")) return { ergebnis: r.daten, meldung: "" };
-    return { ergebnis: null, meldung: r && r.status === 429 ? WERKSTATT_TEXTE.zuViele : r && r.status === 400 ? WERKSTATT_TEXTE.eingabe : WERKSTATT_TEXTE.fehler };
-  } catch { return { ergebnis: null, meldung: WERKSTATT_TEXTE.fehler }; }
+    return { ergebnis: null, meldung: werkstattFehlerText(r) };
+  } catch (e) { return { ergebnis: null, meldung: werkstattFehlerText(null, e) }; }
 }
 
 /** Prüft fail-closed, ob eine Antwort eine gültige Modell-Kennzeichnung für einen unveröffentlichten Entwurf trägt. */

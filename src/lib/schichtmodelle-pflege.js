@@ -41,12 +41,27 @@ export { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, SCHICHTMODELL_GRENZEN, MO
 export const FREI = "-";
 
 /**
- * Folge aus einem Text lesen: Kennungen durch Leerzeichen, Komma oder Semikolon getrennt; „frei“ und „-“ sind frei.
+ * Folge aus einem Text lesen: Kennungen (oder eindeutige Kürzel der Dienstarten) durch Leerzeichen, Komma oder Semikolon
+ * getrennt; „frei“ und „-“ sind frei.
  * @param {string} text
+ * @param {any[]} [dienstarten]
  * @returns {string[]}
  */
-export function folgeLesen(text) {
-  return String(text || "").split(/[\s,;]+/).filter(Boolean).map((t) => (t.toLowerCase() === "frei" ? FREI : t));
+export function folgeLesen(text, dienstarten) {
+  const teile = String(text || "").split(/[\s,;]+/).filter(Boolean).map((t) => (t.toLowerCase() === "frei" ? FREI : t));
+  if (!Array.isArray(dienstarten) || !dienstarten.length) return teile;
+  const ids = new Set(dienstarten.filter(Boolean).map((d) => String(d.id)));
+  const nachKurz = new Map();
+  for (const d of dienstarten) {
+    if (!d || typeof d.kurz !== "string" || !d.kurz.trim()) continue;
+    const k = d.kurz.trim().toLowerCase();
+    nachKurz.set(k, [...(nachKurz.get(k) || []), String(d.id)]);
+  }
+  return teile.map((t) => {
+    if (t === FREI || ids.has(t)) return t;
+    const treffer = nachKurz.get(t.toLowerCase());
+    return treffer && treffer.length === 1 ? treffer[0] : t;
+  });
 }
 
 /** Folge als Text (Gegenstück zu folgeLesen). @param {string[]} tage */

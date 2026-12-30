@@ -102,7 +102,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                       {k.freigabeStelle ? ` · Freigabe: ${k.freigabeStelle}` : ""}
                     </div>
                   </div>
-                  <Pill size="sm" tone={traeger.length ? "ok" : "warn"}>{zahl(traeger.length)} Personen</Pill>
+                  <Pill size="sm" tone={traeger.length ? "ok" : "warn"}>{zahl(traeger.length)} {traeger.length === 1 ? "Person" : "Personen"}</Pill>
                   {(k.pflichtFuer || []).length > 0 && (
                     <Pill size="sm" tone="danger">
                       Voraussetzung für {k.pflichtFuer.map((id) =>
@@ -134,8 +134,10 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                         if (!darfPflegen) return <Pill key={p.id} size="sm" tone={ton}>{beschriftung}</Pill>;
                         return (
                           <Btn key={p.id} size="sm" kind={ton === "ok" ? "ok" : ton === "danger" ? "danger" : "plain"}
-                            title={st.stand === "fehlt" ? "Kompetenz erteilen"
-                              : st.bis ? `gültig bis ${fDatum(st.bis)}` : "unbefristet gültig"}
+                            aria-pressed={st.stand !== "fehlt"}
+                            title={st.stand === "fehlt"
+                              ? `${p.vorname || ""} ${p.nachname || ""} — Kompetenz erteilen`.trim()
+                              : `${p.vorname || ""} ${p.nachname || ""} — ${st.stand === "abgelaufen" ? `abgelaufen am ${fDatum(st.bis)}` : st.stand === "laeuft_ab" ? `läuft bald ab (${fDatum(st.bis)})` : st.bis ? `gültig bis ${fDatum(st.bis)}` : "unbefristet gültig"} (Klick entfernt sie)`.trim()}
                             onClick={() => akt.setzeKompetenz(p.id, k.id, st.stand === "fehlt")}>
                             {beschriftung}
                             {st.stand === "abgelaufen" ? <><Icon n="x" size={13} strokeWidth={2.2} /><span className="nurLeser"> abgelaufen</span></>
@@ -224,8 +226,8 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                   <option value="">— keine —</option>
                   {(m.qualifikationen || []).map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Sel></Field>
               <Field label="Mindestens" hint="Wie viele müssen im Dienst sein?">
-                <Inp type="number" min={1} value={aufgabe.mindestens || 1}
-                  onChange={(e) => setAufgabe({ ...aufgabe, mindestens: Number(e.target.value) })} /></Field>
+                <Inp type="number" min={1} value={aufgabe.mindestens === "" ? "" : (aufgabe.mindestens || 1)}
+                  onChange={(e) => setAufgabe({ ...aufgabe, mindestens: e.target.value === "" ? "" : Number(e.target.value) })} /></Field>
             </div>
             <div>
               <Lab style={{ marginBottom: 9 }}>Bei diesen Diensten geprüft</Lab>
@@ -245,7 +247,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
               <Btn kind="danger" onClick={() => { akt.loescheAufgabe(aufgabe.id); setAufgabe(null); }}>Löschen</Btn>
               <div style={{ display: "flex", gap: 10 }}>
                 <Btn kind="quiet" onClick={() => setAufgabe(null)}>Abbrechen</Btn>
-                <Btn kind="primary" disabled={!String(aufgabe.name || "").trim()} onClick={() => { akt.speichereAufgabe(aufgabe); setAufgabe(null); }}>Speichern</Btn>
+                <Btn kind="primary" disabled={!String(aufgabe.name || "").trim()} onClick={() => { akt.speichereAufgabe({ ...aufgabe, mindestens: Math.max(1, Math.round(Number(aufgabe.mindestens) || 1)) }); setAufgabe(null); }}>Speichern</Btn>
               </div>
             </div>
           </div>
@@ -260,7 +262,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                 placeholder="z. B. Beatmungsgerät Servo-u" autoFocus /></Field>
 
             <Field label="Art" hint={(KOMPETENZ_ARTEN.find((a) => a[0] === neu.art) || [])[2]}>
-              <Sel value={neu.art} onChange={(e) => setNeu({ ...neu, art: e.target.value })}>
+              <Sel value={neu.art} onChange={(e) => setNeu({ ...neu, art: e.target.value, betriebsmittelId: e.target.value === "geraet" ? neu.betriebsmittelId : "" })}>
                 {KOMPETENZ_ARTEN.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Sel>
             </Field>
 

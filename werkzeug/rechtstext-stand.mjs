@@ -12,6 +12,14 @@ import { FREIGEGEBENER_STAND, istDemoStand } from "../server/lib/einwilligung.mj
 const DATEI = { impressum: "impressum", datenschutz: "datenschutz", agb: "agb", avv: "auftragsverarbeitung", vvz: "verarbeitungsverzeichnis" };
 const REIHENFOLGE = ["impressum", "datenschutz", "agb", "avv", "vvz"];          // wie ALLE_RECHTSTEXTE in src/rechtstexte.jsx
 const MARKE = /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/gi;                    // wie hatPlatzhalter
+const markenAufschluesselung = (inhalt) => {
+  const muster = [
+    ["BEISPIEL", /\[BEISPIEL-/gi],
+    ["ZU_KLAEREN", /\[ZU_KLAEREN/gi],
+    ["Status: ENTWURF", /Status:\s*ENTWURF/gi],
+  ];
+  return muster.map(([name, re]) => `${name}: ${(inhalt.match(re) || []).length}`).join(", ");
+};
 const angezeigt = REIHENFOLGE.filter((id) => RECHTSTEXTE_ANGEZEIGT.includes(id));
 const text = (id) => readFileSync(new URL(`../rechtliches/${DATEI[id]}.md`, import.meta.url), "utf8");
 let offen = 0;
@@ -22,9 +30,10 @@ if (!RECHTSTEXTE_PFLICHT.length) {
 }
 for (const id of RECHTSTEXTE_PFLICHT) {
   const da = angezeigt.includes(id) && Object.hasOwn(DATEI, id);
-  const n = da ? (text(id).match(MARKE) || []).length : null;
+  const inhalt = da ? text(id) : "";
+  const n = da ? (inhalt.match(MARKE) || []).length : null;
   if (!da || n) offen++;
-  console.log(`Pflichttext ${id}: ${da ? `angezeigt, ${n} offene Marken` : "NICHT angezeigt (Kennung in src/rechtstexte-anzeige.js eintragen, sonst bleibt das Formular zu)"}`);
+  console.log(`Pflichttext ${id}: ${da ? `angezeigt, ${n} offene Marken (${markenAufschluesselung(inhalt)})` : "NICHT angezeigt (Kennung in src/rechtstexte-anzeige.js eintragen, sonst bleibt das Formular zu)"}`);
 }
 const h = createHash("sha256");
 for (const id of angezeigt) h.update(text(id));
