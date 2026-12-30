@@ -1,7 +1,7 @@
 # W80 F6 — Umstellung der Kalender-Altfeeds
 
 Betreiberentscheidung 04.12.2026 15:00, F6 (`ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md`): frühester Umstellungsstichtag
-für Altfeeds **01.02.2027**, Betriebe rechtzeitig informieren, verständlicher Wechselweg, keine unbeabsichtigte
+für Altfeeds ursprünglich **01.02.2027** (seit `NEU-3B`, `24.12.2026`, im Code vorgezogen auf **`2026-12-25`**; Altfeeds bleiben bis zum je Betrieb eingetragenen Stichtag aktiv), Betriebe rechtzeitig informieren, verständlicher Wechselweg, keine unbeabsichtigte
 Offenlegung, alte Zugangsinformationen nach erfolgreicher Umstellung wirksam sperren, keine rückwirkenden Änderungen.
 Bisher offen als WP-24b (Altfeeds ohne Herkunft, wartete auf E-21).
 
@@ -29,7 +29,7 @@ Lücke: Ein Altfeed blieb unbegrenzt gültig, solange die Person galt; niemand e
 Schalter (Vorgabe aus, `server/lib/schalter.mjs`):
 
 - `CENTRIC_KALENDER_UMSTELLUNG` — genau `true` schaltet Hinweis, Statusweg und Sperre ein.
-- `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` — `<raum>/<betrieb>=JJJJ-MM-TT`, je Betrieb; nur Tage ab **2027-02-01**;
+- `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` — `<raum>/<betrieb>=JJJJ-MM-TT`, je Betrieb; im Code nur Tage ab **`2026-12-25`** (`NEU-3B`, `24.12.2026`; historisch `2027-02-01`);
   ungültige, frühere und widersprüchliche Einträge zählen nicht (kein Stichtag).
 
 Verhalten mit Schalter an:
@@ -54,12 +54,12 @@ Verhalten mit Schalter an:
 
 Schalter aus: kein Statusweg (404 wie ein unbekannter Pfad), kein Hinweis, Altfeeds wie bisher.
 
-`/einrichten/umgebung` warnt bei ungültigen, zu frühen (vor 2027-02-01) und widersprüchlich doppelt genannten
+`/einrichten/umgebung` warnt bei ungültigen, zu frühen (vor `2026-12-25`, historisch `2027-02-01`) und widersprüchlich doppelt genannten
 Einträgen sowie bei eingeschaltetem Schalter ohne gültigen Stichtag (`kalenderUmstellungWarnungen`, schalter.mjs).
 
 ## 3. Einschalten (Betreiber)
 
-1. Stichtag je Betrieb festlegen (frühestens 01.02.2027) und die Betriebe vorher informieren.
+1. Stichtag je Betrieb festlegen (im Code frühestens `2026-12-25`, historisch `01.02.2027`) und die Betriebe vorher informieren.
 2. `CENTRIC_KALENDER_UMSTELLUNG=true` setzen — **ohne** Stichtag: Hinweis „Stichtag steht noch nicht fest“.
 3. Rechtzeitig vor dem Datum `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE=<raum>/<betrieb>=<Datum>` ergänzen; der Hinweis
    nennt dann das Datum. Container neu erzeugen (Schalter werden je Anfrage gelesen, die `.env` erst beim Neuerzeugen).
