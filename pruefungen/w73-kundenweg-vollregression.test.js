@@ -614,7 +614,7 @@ describe("W73 Teil C: Härtung src/ansichten/anmeldung.jsx", () => {
     expect(html).toContain('<main aria-label="Anmeldung und Rollenwahl"');
     expect(html).toContain('role="note"');
     expect(html).toContain('aria-label="Betrieb auswählen"');
-    expect(html).toContain("min(280px, 100%)");
+    expect(html).toContain("min(420px, 100%)");
     expect(html).toContain("minmax(min(230px,100%),1fr)");
     expect(lies("src/ansichten/anmeldung.jsx")).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
   });
