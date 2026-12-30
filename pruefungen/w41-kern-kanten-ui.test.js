@@ -77,7 +77,8 @@ describe("1. Tauschbörse: ID-Normalisierung, Kommentar und Desktop-Vorwarnung",
 
   it("Quelle: Desktop-Sheet bindet TauschVorwarnung ein, schließt eigene ID über String() aus, Kommentar ist aktuell", () => {
     const src = lies("src/ansichten/tauschboerse.jsx");
-    expect(src).toContain("String(p.id) !== String(ich.id) && imDienst(p, f.datum || heute())");
+    expect(src).toContain("String(p.id) !== String(ich.id) && imDienst(p, tag)");
+    expect(src).toContain("tauschPartnerKandidaten(m, ich, f.datum || heute())");
     expect(src).toContain("f.datum && hatId(f.partnerId)");
     expect(src).toContain('<TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId: f.partnerId, von: f.datum }} />');
     expect(src).not.toContain("vollständig aus (bestandFuerRolle filtert Personen und Abwesenheiten");

@@ -100,11 +100,13 @@ export const VERSCHOBEN_W107 = Object.freeze({
  *  unverändert (basis); der neue Stand ist mit seiner Prüfsumme festgehalten (heute) — jede weitere Änderung braucht einen
  *  neuen Nachtrag. Literale bleiben 0, Stufen [] und Inline-Stile 36 (oben, je für sich geprüft).
  *  Nachtrag Jahreswechsel 2026/2027: der Hinweis oben in der Ansicht nennt bei gemeldeter Planwirkung den Beginn („Wirkt ab/seit“)
- *  statt „Noch ohne Wirkung“ (Text und eine Funktion, kein Stil; neue Prüfsumme in `heute`). */
+ *  statt „Noch ohne Wirkung“ (Text und eine Funktion, kein Stil; neue Prüfsumme in `heute`).
+ *  Nachtrag W11-12: `folgeLesen(folge, m.dienstarten)`, `setFassungenFuer(null)` beim Öffnen des Editors, deutsches Datum `fDatum(morgen)`
+ *  (0 neue Inline-Stile, 0 neue Literale/Radien). */
 export const NACHTRAG_W202 = Object.freeze({
   datei: "src/ansichten/schichtmodelle.jsx",
   basis: "7a5b2baeefc6f9ca954227bb1a112cb6673fce528fce25761d113e56ccabdcbe",
-  heute: "b4c2627d95831ff3f0b678b0ead7bf84b832a511f3f38ef24d34f93717fef970",
+  heute: "065f43b11925492efe8cd7b7027887e3c374ced76f288968b3d334559c3a7330",
 });
 
 /** Alle elf Dateien (für Querschnitt: keine bleibt dort). */

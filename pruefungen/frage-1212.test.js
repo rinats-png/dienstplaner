@@ -49,7 +49,7 @@ describe("Rückfrage „Eingaben verwerfen?“: nur bei Ungespeichertem, und Ver
       "einarbeitung.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
       "betriebsmittel.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
       "schwarzesbrett.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
-      "tauschboerse.jsx": "onVerwerfen={() => { leeren(); setNeu(false); }}",
+      "tauschboerse.jsx": "onVerwerfen={() => { leeren(); setFehler(null); setNeu(false); }}",
       "selbstplanung.jsx": "onVerwerfen={() => { leereMonat(); leereTage(); setNeu(false); }}",
     };
     for (const [datei, verdrahtung] of Object.entries(BLAETTER)) {

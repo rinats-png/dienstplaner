@@ -86,7 +86,31 @@ const normText = (s) => String(s ?? "").normalize("NFC").trim().toLowerCase().re
 
 const TAG_ISO_MUSTER = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TAG_DE_MUSTER = /^(\d{1,2})\.(\d{1,2})\.(?:(\d{4}|\d{2}))?$/;
+const TAG_NUR_MUSTER = /^(\d{1,2})(\.)?$/;
 const MONAT_MUSTER = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const WOCHENTAG_MAP = Object.freeze({
+  so: 0, sonntag: 0,
+  mo: 1, montag: 1,
+  di: 2, dienstag: 2,
+  mi: 3, mittwoch: 3,
+  do: 4, donnerstag: 4,
+  fr: 5, freitag: 5,
+  sa: 6, samstag: 6,
+});
+const WOCHENTAG_PRAEFIX_MUSTER = /^(so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?,?\s+(.+)$/i;
+const WOCHENTAG_SUFFIX_MUSTER = /^(.+?)(?:\s*\((so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?\)|,\s*(so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?|\s+(so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?)$/i;
+const MAX_UEBERLAPP_TAGE = 14;
+const ZEIT_EXAKT_MUSTER = /^([0-9]{1,2}):([0-5][0-9])$/;
+const ZEIT_BEREICH_EXAKT_MUSTER = /^([0-9]{1,2})(?::([0-5][0-9]))?\s*(?:[-–—]|\bbis\b)\s*([0-9]{1,2})(?::([0-5][0-9]))?(?:\s*uhr)?$/i;
+const ZEIT_BEREICH_EINGEBETTET_MUSTER = /(?:\(\s*([0-9]{1,2}(?::[0-5][0-9])?\s*(?:[-–—]|\bbis\b)\s*[0-9]{1,2}(?::[0-5][0-9])?(?:\s*uhr)?)\s*\)|\s+([0-9]{1,2}(?::[0-5][0-9])?\s*(?:[-–—]|\bbis\b)\s*[0-9]{1,2}(?::[0-5][0-9])?(?:\s*uhr)?))\s*$/i;
+const SHIFT_ALIAS_HINWEIS = Object.freeze({
+  f: "fd",
+  fd: "f",
+  s: "sd",
+  sd: "s",
+  n: "nd",
+  nd: "n",
+});
 const HEX64_MUSTER = /^[0-9a-f]{64}$/;
 const BINAER_PFAD_MUSTER = /^\/[A-Za-z0-9_./-]+$/;
 const CLAM_NAMEN = new Set(["clamdscan", "clamscan"]);
@@ -156,6 +180,90 @@ function echterTag(s) {
   if (y < 2000 || y > 2999 || mo < 1 || mo > 12 || d < 1) return false;
   const dt = new Date(Date.UTC(y, mo - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+function tageImMonat(jahr, mon) {
+  if (!Number.isInteger(jahr) || !Number.isInteger(mon) || mon < 1 || mon > 12) return 0;
+  return new Date(Date.UTC(jahr, mon, 0)).getUTCDate();
+}
+
+function nachbarMonat(monat, delta) {
+  const mm = MONAT_MUSTER.exec(String(monat ?? ""));
+  if (!mm) return null;
+  const dt = new Date(Date.UTC(Number(mm[1]), Number(mm[2]) - 1 + delta, 1));
+  const y = dt.getUTCFullYear();
+  const m = dt.getUTCMonth() + 1;
+  if (y < 2000 || y > 2999) return null;
+  return { y, m, text: `${y}-${String(m).padStart(2, "0")}`, tage: tageImMonat(y, m) };
+}
+
+function addiereTageIso(iso, tage) {
+  if (!echterTag(iso) || !Number.isInteger(tage)) return null;
+  const m = TAG_ISO_MUSTER.exec(iso);
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + tage));
+  const res = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+  return echterTag(res) ? res : null;
+}
+
+function isoWochentagUtc(iso) {
+  if (!echterTag(iso)) return null;
+  const m = TAG_ISO_MUSTER.exec(iso);
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+}
+
+function parseEinzelZeit(wert) {
+  const m = ZEIT_EXAKT_MUSTER.exec(String(wert ?? "").trim());
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh > 24 || (hh === 24 && mm > 0)) return null;
+  return {
+    hh,
+    mm,
+    minuten: hh * 60 + mm,
+    norm: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
+  };
+}
+
+function berechneSchichtZeitMeta(startRoh, endeRoh) {
+  const s = parseEinzelZeit(startRoh);
+  const e = parseEinzelZeit(endeRoh);
+  if (!s || !e || s.hh === 24 || (s.minuten === 0 && e.minuten === 0)) return null;
+  const ueberMitternacht = e.minuten <= s.minuten;
+  const endTagOffset = ueberMitternacht ? 1 : 0;
+  const dauerMinuten = ueberMitternacht ? (1440 - s.minuten) + e.minuten : e.minuten - s.minuten;
+  return { beginn: s.norm, ende: e.norm, ueberMitternacht, endTagOffset, dauerMinuten };
+}
+
+function parseSchichtZeitbereich(text) {
+  const m = ZEIT_BEREICH_EXAKT_MUSTER.exec(String(text ?? "").trim());
+  if (!m) return null;
+  const bH = Number(m[1]);
+  const bM = m[2] === undefined ? 0 : Number(m[2]);
+  const eH = Number(m[3]);
+  const eM = m[4] === undefined ? 0 : Number(m[4]);
+  if (bH > 23 || bM > 59 || eH > 24 || eM > 59 || (eH === 24 && eM > 0)) return null;
+  const nurStunden = m[2] === undefined && m[4] === undefined;
+  const meta = berechneSchichtZeitMeta(
+    `${String(bH).padStart(2, "0")}:${String(bM).padStart(2, "0")}`,
+    `${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}`,
+  );
+  if (!meta) return null;
+  if (nurStunden && meta.dauerMinuten < 180) return null;
+  return { ...meta, nurStunden };
+}
+
+function zeitMetaFuerDatum(zeitMeta, datum) {
+  if (!zeitMeta) return {};
+  const endDatum = zeitMeta.endTagOffset === 1 ? addiereTageIso(datum, 1) : null;
+  return {
+    beginn: zeitMeta.beginn,
+    ende: zeitMeta.ende,
+    ueberMitternacht: zeitMeta.ueberMitternacht,
+    endTagOffset: zeitMeta.endTagOffset,
+    ...(endDatum ? { endDatum } : {}),
+    dauerMinuten: zeitMeta.dauerMinuten,
+  };
 }
 
 export const ZELLEN_STATUS = Object.freeze({
@@ -1342,6 +1450,8 @@ export function erzeugeLokalenVerarbeitungsAdapter(o = {}) {
  */
 export function erkenneTabellenStruktur(eingabe) {
   const rohFormat = istObjekt(eingabe) ? eigen(eingabe, "format") : undefined;
+  const rohMonat = istObjekt(eingabe) ? eigen(eingabe, "monat") : undefined;
+  const monatHint = typeof rohMonat === "string" && MONAT_MUSTER.test(rohMonat) ? rohMonat : null;
   const inhalt = typeof eingabe === "string"
     ? eingabe
     : (istObjekt(eingabe) && typeof eigen(eingabe, "inhalt") === "string" ? eigen(eingabe, "inhalt") : "");
@@ -1749,18 +1859,26 @@ export function erkenneTabellenStruktur(eingabe) {
   for (let i = 0; i < suchGrenze; i += 1) {
     const z = alle[i];
     let datumTreffer = 0;
+    let tagNrTreffer = 0;
     let kopfWortTreffer = 0;
     let hatDatumKopf = false;
     for (const c of z) {
-      if (spaltenDatumAufloesen(c, null)) datumTreffer += 1;
+      if (istDatumsKopfToken(c, false)) datumTreffer += 1;
+      else if (monatHint && istDatumsKopfToken(c, true)) tagNrTreffer += 1;
       const kn = normText(c);
       if (PNR_KOPF_SET.has(kn) || NAME_KOPF_SET.has(kn)) kopfWortTreffer += 1;
       if (DATUM_KOPF_SET.has(kn)) hatDatumKopf = true;
     }
     const transponiertKopf = hatDatumKopf && i + 1 < alle.length
       && z.filter((c) => String(c ?? "").trim()).length >= 2
-      && alle[i + 1].some((c) => Boolean(spaltenDatumAufloesen(c, null)));
-    if (datumTreffer >= 2 || (datumTreffer >= 1 && kopfWortTreffer >= 1) || transponiertKopf) {
+      && alle[i + 1].some((c) => istDatumsKopfToken(c, Boolean(monatHint)));
+    if (
+      datumTreffer >= 2
+      || (datumTreffer >= 1 && kopfWortTreffer >= 1)
+      || (tagNrTreffer >= 3 && kopfWortTreffer >= 1)
+      || tagNrTreffer >= 5
+      || transponiertKopf
+    ) {
       kopfIdx = i;
       break;
     }
@@ -1783,19 +1901,82 @@ const NAME_KOPF_SET = new Set(["name", "mitarbeiter", "mitarbeitende", "mitarbei
 const DATUM_KOPF_SET = new Set(["datum", "tag", "date"]);
 const META_KOPF_SET = new Set(["notiz", "notizen", "bemerkung", "bemerkungen", "hinweis", "hinweise", "kommentar", "station", "abteilung", "bereich", "team", "gruppe", "rolle", "funktion", "nr", "lfd", "lfd.nr", "lfd nr"]);
 
-function teileMehrfachDienst(codeRoh, dienstIndex) {
+function lookupEindeutigOderMehrdeutig(index, schluessel) {
+  const set = index.get(schluessel);
+  if (!set || set.size === 0) return { art: "unbekannt" };
+  if (set.size > 1) return { art: "mehrdeutig", kandidaten: [...set] };
+  return { art: "eindeutig", id: [...set][0] };
+}
+
+function loeseEinzelDienstTeil(teilRoh, dienstIndex, zeitIndex, dienstMeta) {
+  const teil = String(teilRoh ?? "").trim();
+  if (!teil) return { art: "unbekannt" };
+  const direkt = lookupEindeutigOderMehrdeutig(dienstIndex, normText(teil));
+  if (direkt.art === "mehrdeutig") return { art: "mehrdeutig", teilCode: teil, grund: "dienstart_mehrdeutig" };
+  if (direkt.art === "eindeutig") {
+    return { art: "eindeutig", dienstId: direkt.id, teilCode: teil, zeitMeta: dienstMeta.get(direkt.id) || null, grund: "dienstart_exakt" };
+  }
+  const zr = parseSchichtZeitbereich(teil);
+  if (zr) {
+    const zTreffer = lookupEindeutigOderMehrdeutig(zeitIndex, `${zr.beginn}-${zr.ende}`);
+    if (zTreffer.art === "mehrdeutig") return { art: "mehrdeutig", teilCode: teil, zeitMeta: zr, grund: "zeitbereich_mehrdeutig" };
+    if (zTreffer.art === "eindeutig") {
+      return { art: "eindeutig", dienstId: zTreffer.id, teilCode: teil, zeitMeta: zr, grund: "zeitbereich_exakt" };
+    }
+    return { art: "unbekannt", teilCode: teil, zeitMeta: zr };
+  }
+  const em = ZEIT_BEREICH_EINGEBETTET_MUSTER.exec(teil);
+  if (em && em.index + em[0].length === teil.length) {
+    const zeitText = em[1] || em[2];
+    const zrTeil = parseSchichtZeitbereich(zeitText);
+    const codeTeil = teil.slice(0, em.index).trim();
+    if (zrTeil && codeTeil) {
+      const cTreffer = lookupEindeutigOderMehrdeutig(dienstIndex, normText(codeTeil));
+      if (cTreffer.art === "mehrdeutig") return { art: "mehrdeutig", teilCode: codeTeil, zeitMeta: zrTeil, grund: "dienstart_mehrdeutig" };
+      if (cTreffer.art === "eindeutig") {
+        const refMeta = dienstMeta.get(cTreffer.id) || null;
+        const zeitAbweichung = Boolean(refMeta && (refMeta.beginn !== zrTeil.beginn || refMeta.ende !== zrTeil.ende));
+        return {
+          art: "eindeutig",
+          dienstId: cTreffer.id,
+          teilCode: codeTeil,
+          zeitMeta: zrTeil,
+          zeitAbweichung,
+          grund: zeitAbweichung ? "dienstart_zeitabweichung" : "dienstart_exakt",
+        };
+      }
+    }
+  }
+  return { art: "unbekannt", teilCode: teil };
+}
+
+function teileMehrfachDienst(codeRoh, dienstIndex, zeitIndex, dienstMeta) {
   const s = String(codeRoh ?? "").trim();
   if (!s || istAbwesenheitOderGesundheit(s)) return null;
   let feiertagsMarker = false;
   const ohneKlammer = s.replace(/\(\s*(?:ft|feiertag)\s*\)/gi, " ").replace(/\s+/g, " ").trim();
   if (ohneKlammer !== s) feiertagsMarker = true;
   if (!ohneKlammer) return null;
-  if (!/[+/]/.test(ohneKlammer)) {
-    if (!feiertagsMarker) return null;
-    const id = dienstIndex.get(normText(ohneKlammer));
-    return id ? [{ dienstId: id, teilCode: ohneKlammer, feiertagsMarker: true }] : null;
+  if (!/[+/&\r\n]/.test(ohneKlammer)) {
+    const einzel = loeseEinzelDienstTeil(ohneKlammer, dienstIndex, zeitIndex, dienstMeta);
+    if (einzel.art === "mehrdeutig" && (feiertagsMarker || einzel.grund === "dienstart_mehrdeutig" || einzel.grund === "zeitbereich_mehrdeutig")) {
+      return { fehler: "mehrdeutig", grund: einzel.grund, zeitMeta: einzel.zeitMeta || null };
+    }
+    if (einzel.art === "eindeutig" && (feiertagsMarker || einzel.zeitMeta)) {
+      return {
+        teile: [{
+          dienstId: einzel.dienstId,
+          teilCode: einzel.teilCode,
+          zeitMeta: einzel.zeitMeta || null,
+          zeitAbweichung: einzel.zeitAbweichung === true,
+          grund: einzel.grund,
+          ...(feiertagsMarker ? { feiertagsMarker: true } : {}),
+        }],
+      };
+    }
+    return null;
   }
-  const rohTeile = ohneKlammer.split(/\s*[+/]\s*/).map((x) => x.trim());
+  const rohTeile = ohneKlammer.split(/\s*(?:[+/&]|[\r\n]+)\s*/).map((x) => x.trim());
   if (rohTeile.length < 2 || rohTeile.length > 4 || rohTeile.some((t) => !t)) return null;
   const shiftTeile = [];
   for (const t of rohTeile) {
@@ -1805,43 +1986,299 @@ function teileMehrfachDienst(codeRoh, dienstIndex) {
   if (shiftTeile.length === 0) return null;
   const out = [];
   for (const t of shiftTeile) {
-    const id = dienstIndex.get(normText(t));
-    if (!id) return null;
-    out.push({ dienstId: id, teilCode: t, ...(feiertagsMarker ? { feiertagsMarker: true } : {}) });
+    const res = loeseEinzelDienstTeil(t, dienstIndex, zeitIndex, dienstMeta);
+    if (res.art === "mehrdeutig") return { fehler: "mehrdeutig", grund: res.grund, zeitMeta: res.zeitMeta || null };
+    if (res.art !== "eindeutig") return null;
+    out.push({
+      dienstId: res.dienstId,
+      teilCode: res.teilCode,
+      zeitMeta: res.zeitMeta || null,
+      zeitAbweichung: res.zeitAbweichung === true,
+      grund: res.grund,
+      ...(feiertagsMarker ? { feiertagsMarker: true } : {}),
+    });
   }
-  return out;
+  return { teile: out };
+}
+
+function zerlegeDatumsKopf(kopf) {
+  const k = String(kopf ?? "").trim();
+  if (!k || k.length > 64) return null;
+  let wt = null;
+  let kern = k;
+  const pm = WOCHENTAG_PRAEFIX_MUSTER.exec(k);
+  const sm = !pm ? WOCHENTAG_SUFFIX_MUSTER.exec(k) : null;
+  if (pm) {
+    wt = WOCHENTAG_MAP[pm[1].toLowerCase()];
+    kern = pm[2].trim();
+  } else if (sm) {
+    const wtToken = (sm[2] || sm[3] || sm[4] || "").toLowerCase();
+    wt = Object.hasOwn(WOCHENTAG_MAP, wtToken) ? WOCHENTAG_MAP[wtToken] : null;
+    kern = sm[1].trim();
+  }
+  if (TAG_ISO_MUSTER.test(kern)) {
+    return { kind: "iso", iso: kern, wt };
+  }
+  const de = TAG_DE_MUSTER.exec(kern);
+  if (de) {
+    const d = Number(de[1]);
+    const m = Number(de[2]);
+    if (de[3]) {
+      const jahr = de[3].length === 2 ? `20${de[3]}` : de[3];
+      return { kind: "de_full", iso: `${jahr}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`, wt };
+    }
+    return { kind: "de_short", d, m, wt };
+  }
+  const nur = TAG_NUR_MUSTER.exec(kern);
+  if (nur) {
+    const d = Number(nur[1]);
+    if (d >= 1 && d <= 31) return { kind: "day", d, mitPunkt: Boolean(nur[2]), wt };
+  }
+  return null;
+}
+
+function validiereIsoMitWochentag(iso, wt) {
+  if (!echterTag(iso)) return { iso: null, grund: "datum_ungueltig" };
+  if (wt !== null && isoWochentagUtc(iso) !== wt) return { iso: null, grund: "wochentag_konflikt" };
+  return { iso, grund: "datum_gueltig" };
+}
+
+function istDatumsKopfToken(kopf, erlaubeTagNr) {
+  const p = zerlegeDatumsKopf(kopf);
+  if (!p) return false;
+  if (p.kind === "iso" || p.kind === "de_full") return echterTag(p.iso);
+  if (p.kind === "de_short") return p.m >= 1 && p.m <= 12 && p.d >= 1 && p.d <= 31;
+  return Boolean(erlaubeTagNr && p.kind === "day" && !p.mitPunkt);
+}
+
+function pruefeLaufAufsteigend(run, von, bis, startBei, endeBei, maxLaenge, striktKonsekutiv) {
+  if (von >= bis) return false;
+  if (maxLaenge !== null && (bis - von) > maxLaenge) return false;
+  if (startBei !== null && run[von].parsed.d !== startBei) return false;
+  if (endeBei !== null && run[bis - 1].parsed.d !== endeBei) return false;
+  for (let i = von + 1; i < bis; i += 1) {
+    const prevD = run[i - 1].parsed.d;
+    const curD = run[i].parsed.d;
+    if (striktKonsekutiv ? curD !== prevD + 1 : curD <= prevD) return false;
+  }
+  return true;
+}
+
+function wochentagePassen(run, segmente) {
+  for (const seg of segmente) {
+    for (let i = seg.von; i < seg.bis; i += 1) {
+      const { parsed } = run[i];
+      const iso = `${seg.monat}-${String(parsed.d).padStart(2, "0")}`;
+      if (!echterTag(iso)) return false;
+      if (parsed.wt !== null && isoWochentagUtc(iso) !== parsed.wt) return false;
+    }
+  }
+  return true;
+}
+
+function loeseDatumsfolgeAuf(koepfe, monat) {
+  const liste = Array.isArray(koepfe) ? koepfe : [];
+  const mm = MONAT_MUSTER.exec(String(monat ?? ""));
+  const ergebnisse = liste.map((roh) => ({
+    roh,
+    parsed: zerlegeDatumsKopf(roh),
+    iso: null,
+    grund: "datum_ungueltig",
+    monatUeberlapp: null,
+  }));
+
+  // 1) ISO- und vollständige DE-Daten sofort auflösen & Wochentag prüfen.
+  for (const e of ergebnisse) {
+    if (!e.parsed) continue;
+    if (e.parsed.kind === "iso" || e.parsed.kind === "de_full") {
+      const val = validiereIsoMitWochentag(e.parsed.iso, e.parsed.wt);
+      e.iso = val.iso;
+      e.grund = val.grund;
+    }
+  }
+
+  // 2) DD.MM. ohne Jahr — inklusive Jahreswechsel Dez <-> Jan bei Überlappungsspalten.
+  if (mm) {
+    const basisJahr = Number(mm[1]);
+    const basisMonat = Number(mm[2]);
+    const kurzEintraege = ergebnisse.filter((e) => e.parsed && e.parsed.kind === "de_short");
+    if (kurzEintraege.length > 0) {
+      const monateSet = new Set(kurzEintraege.map((e) => e.parsed.m));
+      const hatDezJanPaar = monateSet.size === 2 && monateSet.has(12) && monateSet.has(1);
+      let dezJanWrapOk = false;
+      let dezJanKonflikt = false;
+      if (hatDezJanPaar && (basisMonat === 12 || basisMonat === 1)) {
+        let wraps = 0;
+        for (let i = 1; i < kurzEintraege.length; i += 1) {
+          const pm = kurzEintraege[i - 1].parsed.m;
+          const cm = kurzEintraege[i].parsed.m;
+          if (pm === 12 && cm === 1) wraps += 1;
+          else if (pm === 1 && cm === 12) dezJanKonflikt = true;
+        }
+        dezJanWrapOk = !dezJanKonflikt && wraps === 1;
+      } else {
+        for (let i = 1; i < kurzEintraege.length; i += 1) {
+          if (kurzEintraege[i].parsed.m < kurzEintraege[i - 1].parsed.m) {
+            dezJanKonflikt = true;
+            break;
+          }
+        }
+      }
+      for (const e of kurzEintraege) {
+        if (dezJanKonflikt) {
+          e.iso = null;
+          e.grund = "jahr_mehrdeutig";
+          continue;
+        }
+        let jahr = basisJahr;
+        let ueberlapp = null;
+        if (dezJanWrapOk) {
+          if (basisMonat === 12 && e.parsed.m === 1) { jahr = basisJahr + 1; ueberlapp = "folgemonat"; }
+          else if (basisMonat === 1 && e.parsed.m === 12) { jahr = basisJahr - 1; ueberlapp = "vormonat"; }
+        }
+        const kandidat = `${jahr}-${String(e.parsed.m).padStart(2, "0")}-${String(e.parsed.d).padStart(2, "0")}`;
+        const val = validiereIsoMitWochentag(kandidat, e.parsed.wt);
+        e.iso = val.iso;
+        e.grund = val.grund;
+        if (val.iso && ueberlapp) e.monatUeberlapp = ueberlapp;
+      }
+    }
+
+    // 3) Zusammenhängende Läufe nackter Tagesnummern (inkl. 28/29/30/31 & Überlappungsspalten).
+    const cur = { y: basisJahr, m: basisMonat, text: `${basisJahr}-${String(basisMonat).padStart(2, "0")}`, tage: tageImMonat(basisJahr, basisMonat) };
+    const prev = nachbarMonat(cur.text, -1);
+    const next = nachbarMonat(cur.text, 1);
+    let idx = 0;
+    while (idx < ergebnisse.length) {
+      if (!ergebnisse[idx].parsed || ergebnisse[idx].parsed.kind !== "day") {
+        idx += 1;
+        continue;
+      }
+      const start = idx;
+      while (idx < ergebnisse.length && ergebnisse[idx].parsed && ergebnisse[idx].parsed.kind === "day") {
+        idx += 1;
+      }
+      const run = ergebnisse.slice(start, idx);
+      if (run.length === 1 && run[0].parsed.mitPunkt) {
+        run[0].iso = null;
+        run[0].grund = "datum_ungueltig";
+        continue;
+      }
+      const wraps = [];
+      for (let i = 1; i < run.length; i += 1) {
+        if (run[i].parsed.d <= run[i - 1].parsed.d) wraps.push(i);
+      }
+      const wendeSegmenteAn = (segmente) => {
+        for (const seg of segmente) {
+          for (let i = seg.von; i < seg.bis; i += 1) {
+            const e = run[i];
+            const kandidat = `${seg.monat}-${String(e.parsed.d).padStart(2, "0")}`;
+            const val = validiereIsoMitWochentag(kandidat, e.parsed.wt);
+            e.iso = val.iso;
+            e.grund = val.grund;
+            if (val.iso && seg.ueberlapp) e.monatUeberlapp = seg.ueberlapp;
+          }
+        }
+      };
+      if (wraps.length === 2 && prev && next) {
+        const [r1, r2] = wraps;
+        const doppeltOk = run[0].parsed.d > 1
+          && pruefeLaufAufsteigend(run, 0, r1, null, prev.tage, MAX_UEBERLAPP_TAGE, true)
+          && pruefeLaufAufsteigend(run, r1, r2, 1, cur.tage, null, false)
+          && pruefeLaufAufsteigend(run, r2, run.length, 1, null, MAX_UEBERLAPP_TAGE, true);
+        if (doppeltOk) {
+          wendeSegmenteAn([
+            { von: 0, bis: r1, monat: prev.text, ueberlapp: "vormonat" },
+            { von: r1, bis: r2, monat: cur.text, ueberlapp: null },
+            { von: r2, bis: run.length, monat: next.text, ueberlapp: "folgemonat" },
+          ]);
+          continue;
+        }
+      } else if (wraps.length === 1 && prev && next) {
+        const r = wraps[0];
+        const prevSeg = [
+          { von: 0, bis: r, monat: prev.text, ueberlapp: "vormonat" },
+          { von: r, bis: run.length, monat: cur.text, ueberlapp: null },
+        ];
+        const nextSeg = [
+          { von: 0, bis: r, monat: cur.text, ueberlapp: null },
+          { von: r, bis: run.length, monat: next.text, ueberlapp: "folgemonat" },
+        ];
+        let prevOk = run[0].parsed.d > 1
+          && pruefeLaufAufsteigend(run, 0, r, null, prev.tage, MAX_UEBERLAPP_TAGE, true)
+          && pruefeLaufAufsteigend(run, r, run.length, 1, null, null, false)
+          && run.slice(r).every((x) => x.parsed.d <= cur.tage);
+        let nextOk = pruefeLaufAufsteigend(run, 0, r, null, cur.tage, null, false)
+          && run.slice(0, r).every((x) => x.parsed.d <= cur.tage)
+          && pruefeLaufAufsteigend(run, r, run.length, 1, null, MAX_UEBERLAPP_TAGE, true);
+        if (prevOk && nextOk) {
+          const hatWt = run.some((x) => x.parsed.wt !== null);
+          if (hatWt) {
+            const pWt = wochentagePassen(run, prevSeg);
+            const nWt = wochentagePassen(run, nextSeg);
+            if (pWt && !nWt) nextOk = false;
+            else if (nWt && !pWt) prevOk = false;
+          } else if ((run.length - r) >= 15) {
+            nextOk = false;
+          }
+        }
+        if (prevOk && !nextOk) {
+          wendeSegmenteAn(prevSeg);
+          continue;
+        }
+        if (nextOk && !prevOk) {
+          wendeSegmenteAn(nextSeg);
+          continue;
+        }
+        if (prevOk && nextOk) {
+          for (const e of run) {
+            e.iso = null;
+            e.grund = "ueberlapp_mehrdeutig";
+          }
+          continue;
+        }
+      }
+      wendeSegmenteAn([{ von: 0, bis: run.length, monat: cur.text, ueberlapp: null }]);
+    }
+  }
+  return ergebnisse;
 }
 
 function spaltenDatumAufloesen(kopf, monat) {
-  const k = String(kopf ?? "").trim();
-  if (!k) return null;
-  if (echterTag(k)) return k;
-  const mm = MONAT_MUSTER.exec(String(monat ?? ""));
-  const de = TAG_DE_MUSTER.exec(k);
-  if (de) {
-    const d = String(Number(de[1])).padStart(2, "0");
-    const m = String(Number(de[2])).padStart(2, "0");
-    const jahr = de[3] ? (de[3].length === 2 ? `20${de[3]}` : de[3]) : (mm ? mm[1] : null);
-    if (!jahr) return null;
-    const iso = `${jahr}-${m}-${d}`;
-    return echterTag(iso) ? iso : null;
+  const parsed = zerlegeDatumsKopf(kopf);
+  if (!parsed) return null;
+  if (parsed.kind === "iso" || parsed.kind === "de_full") {
+    return validiereIsoMitWochentag(parsed.iso, parsed.wt).iso;
   }
-  if (/^\d{1,2}$/.test(k) && mm) {
-    const iso = `${mm[1]}-${mm[2]}-${k.padStart(2, "0")}`;
-    return echterTag(iso) ? iso : null;
+  const mm = MONAT_MUSTER.exec(String(monat ?? ""));
+  if (!mm) return null;
+  if (parsed.kind === "de_short") {
+    const iso = `${mm[1]}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
+    return validiereIsoMitWochentag(iso, parsed.wt).iso;
+  }
+  if (parsed.kind === "day" && !parsed.mitPunkt) {
+    const iso = `${mm[1]}-${mm[2]}-${String(parsed.d).padStart(2, "0")}`;
+    return validiereIsoMitWochentag(iso, parsed.wt).iso;
   }
   return null;
 }
 
 function entwurfHashBerechnen(nutzlast) {
-  return sha256Hex(JSON.stringify({
+  const basis = {
     monat: nutzlast.monat ?? null,
     zuordnungen: nutzlast.zuordnungen,
     unbekanntePersonen: nutzlast.unbekanntePersonen,
     mehrdeutigePersonen: nutzlast.mehrdeutigePersonen,
     unbekannteDienste: nutzlast.unbekannteDienste,
     ungueltigeDaten: nutzlast.ungueltigeDaten,
-  }));
+  };
+  if (Array.isArray(nutzlast.mehrdeutigeDienste) && nutzlast.mehrdeutigeDienste.length > 0) {
+    basis.mehrdeutigeDienste = nutzlast.mehrdeutigeDienste;
+  }
+  if (Array.isArray(nutzlast.doppelteDaten) && nutzlast.doppelteDaten.length > 0) {
+    basis.doppelteDaten = nutzlast.doppelteDaten;
+  }
+  return sha256Hex(JSON.stringify(basis));
 }
 
 /**
@@ -1889,20 +2326,28 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     }
   }
 
-  /** @type {Map<string, string>} */
+  /** @type {Map<string, Set<string>>} */
   const dienstIndex = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const zeitIndex = new Map();
+  /** @type {Map<string, ReturnType<typeof berechneSchichtZeitMeta>>} */
+  const dienstMeta = new Map();
   /** @type {string[]} */
   const bekannteDienstKuerzel = [];
   for (const da of dienstarten) {
     if (da.id === undefined || da.id === null) continue;
     const id = String(da.id);
     for (const alias of [id, da.kurz, da.name]) {
-      const k = normText(alias);
-      if (k && !dienstIndex.has(k)) dienstIndex.set(k, id);
+      registriereInIndex(dienstIndex, alias, id);
       const aText = String(alias ?? "").trim();
       if (aText && aText.length <= 6 && !bekannteDienstKuerzel.includes(aText)) {
         bekannteDienstKuerzel.push(aText);
       }
+    }
+    const zMeta = berechneSchichtZeitMeta(da.start, da.ende);
+    if (zMeta) {
+      dienstMeta.set(id, zMeta);
+      registriereInIndex(zeitIndex, `${zMeta.beginn}-${zMeta.ende}`, id);
     }
   }
 
@@ -1915,6 +2360,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
 
   const spaltenDaten = [];
   const ungueltigeDaten = [];
+  const doppelteDaten = [];
   const quellreferenzen = [];
   let quellreferenzenGekuerzt = false;
   const zellenStatusZaehler = {
@@ -1934,6 +2380,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const unbekanntePersonen = [];
   const mehrdeutigePersonen = [];
   const unbekannteDienste = [];
+  const mehrdeutigeDienste = [];
   const verwechslungsHinweise = [];
   let verwechslungsHinweiseGekuerzt = false;
   const merkeVerwechslung = (befund, ort) => {
@@ -1962,7 +2409,9 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     if (pnrSpalte < 0 && PNR_KOPF_SET.has(kn)) pnrSpalte = c;
     if (nameSpalte < 0 && NAME_KOPF_SET.has(kn)) nameSpalte = c;
     if (datumKopfSpalte < 0 && DATUM_KOPF_SET.has(kn)) datumKopfSpalte = c;
-    if (ersteDatumSpalte < 0 && spaltenDatumAufloesen(kopfzeile[c], monat)) ersteDatumSpalte = c;
+    if (ersteDatumSpalte < 0 && (spaltenDatumAufloesen(kopfzeile[c], monat) || istDatumsKopfToken(kopfzeile[c], Boolean(monat)))) {
+      ersteDatumSpalte = c;
+    }
   }
   const personAusHeader = pnrSpalte >= 0 || nameSpalte >= 0;
   const nutzePnrSpalte = pnrSpalte;
@@ -1970,19 +2419,102 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const primaerPersonSpalte = nutzePnrSpalte >= 0 ? nutzePnrSpalte : nutzeNameSpalte;
   const istPersonSpalte = (c) => c === nutzePnrSpalte || c === nutzeNameSpalte;
 
-  const verarbeiteDienstZelle = ({ personId, datum, codeRoh, konf, rIdx, cIdx, zm, zelleNr }) => {
-    const direkteDienstId = codeRoh ? (dienstIndex.get(normText(codeRoh)) || null) : null;
-    const mehrfach = (!direkteDienstId && codeRoh) ? teileMehrfachDienst(codeRoh, dienstIndex) : null;
+  const verarbeiteDienstZelle = ({ personId, datum, codeRoh, konf, rIdx, cIdx, zm, zelleNr, datumDoppelt = false }) => {
     const nichtSichtbar = Boolean(zm && zm.nichtSichtbar === true);
     const randUnlesbar = Boolean(zm && zm.randUnlesbar === true);
     const bbox = zm && Array.isArray(zm.bbox) ? zm.bbox : null;
     const seite = zm && Number.isInteger(zm.seite) ? zm.seite : null;
+    const codeNorm = normText(codeRoh);
+    const istStatusOderAbw = Boolean(
+      !codeRoh
+      || nichtSichtbar
+      || randUnlesbar
+      || NICHT_SICHTBAR_MARKER.has(codeNorm)
+      || NICHT_LESBAR_MARKER.has(codeNorm)
+      || DIENSTFREI_MARKER.has(codeNorm)
+      || istAbwesenheitOderGesundheit(codeRoh),
+    );
+    const direktTreffer = codeRoh ? lookupEindeutigOderMehrdeutig(dienstIndex, codeNorm) : { art: "unbekannt" };
+    const direkteDienstId = direktTreffer.art === "eindeutig" ? direktTreffer.id : null;
+    const direktMehrdeutig = direktTreffer.art === "mehrdeutig" && !nichtSichtbar && !randUnlesbar;
+    const zeitBereichRoh = (!direkteDienstId && !direktMehrdeutig && !istStatusOderAbw)
+      ? parseSchichtZeitbereich(codeRoh)
+      : null;
+    const zeitTreffer = zeitBereichRoh ? lookupEindeutigOderMehrdeutig(zeitIndex, `${zeitBereichRoh.beginn}-${zeitBereichRoh.ende}`) : null;
+    const mehrfachRes = (!direkteDienstId && !direktMehrdeutig && !zeitBereichRoh && !istStatusOderAbw)
+      ? teileMehrfachDienst(codeRoh, dienstIndex, zeitIndex, dienstMeta)
+      : null;
+    const mehrfach = mehrfachRes && Array.isArray(mehrfachRes.teile) ? mehrfachRes.teile : null;
+
+    if (direkteDienstId && !nichtSichtbar && !randUnlesbar) {
+      const klass = klassifiziereZellenStatus(codeRoh, { dienstId: direkteDienstId, konfidenz: konf, nichtSichtbar: false });
+      zellenStatusZaehler[klass.status] += 1;
+      const ref = {
+        format: quellFormat,
+        ...(seite !== null ? { seite } : {}),
+        zeile: zelleNr,
+        spalte: cIdx + 1,
+        bbox,
+        erkannteRolle: klass.erkannteRolle,
+        zuordnungsgrund: klass.zuordnungsgrund,
+        status: klass.status,
+      };
+      merkeRef(ref);
+      const codeVerwechslung = erkenneOcrVerwechslungen(codeRoh, {
+        kontext: "kuerzel",
+        bekannteWerte: bekannteDienstKuerzel,
+        exaktBekannt: true,
+      });
+      const verwechslungGefunden = merkeVerwechslung(codeVerwechslung, { seite, zeile: zelleNr, spalte: cIdx + 1, bbox });
+      zuordnungen.push({
+        personId,
+        datum,
+        dienstId: direkteDienstId,
+        quellCode: codeRoh,
+        konfidenz: konf,
+        status: klass.status,
+        ...zeitMetaFuerDatum(dienstMeta.get(direkteDienstId) || null, datum),
+        quellreferenz: ref,
+        ...(verwechslungGefunden ? { ocrVerwechslung: true } : {}),
+        pruefungErforderlich: datumDoppelt || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || verwechslungGefunden,
+      });
+      return;
+    }
+
+    if (zeitBereichRoh && zeitTreffer && zeitTreffer.art === "eindeutig") {
+      const klass = klassifiziereZellenStatus(codeRoh, { dienstId: zeitTreffer.id, konfidenz: konf, nichtSichtbar: false });
+      zellenStatusZaehler[klass.status] += 1;
+      const ref = {
+        format: quellFormat,
+        ...(seite !== null ? { seite } : {}),
+        zeile: zelleNr,
+        spalte: cIdx + 1,
+        bbox,
+        erkannteRolle: klass.erkannteRolle,
+        zuordnungsgrund: klass.status === ZELLEN_STATUS.NICHT_LESBAR ? klass.zuordnungsgrund : "zeitbereich_exakt",
+        status: klass.status,
+      };
+      merkeRef(ref);
+      zuordnungen.push({
+        personId,
+        datum,
+        dienstId: zeitTreffer.id,
+        quellCode: codeRoh,
+        konfidenz: konf,
+        status: klass.status,
+        ...zeitMetaFuerDatum(zeitBereichRoh, datum),
+        quellreferenz: ref,
+        pruefungErforderlich: datumDoppelt || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
+      });
+      return;
+    }
 
     if (mehrfach && !nichtSichtbar && !randUnlesbar) {
       const klass = klassifiziereZellenStatus(codeRoh, { dienstId: mehrfach[0].dienstId, konfidenz: konf, nichtSichtbar: false });
       zellenStatusZaehler[klass.status] += 1;
       const geteilt = mehrfach.length > 1;
       const mitFeiertag = mehrfach.some((p) => p.feiertagsMarker === true);
+      const mitAbweichung = mehrfach.some((p) => p.zeitAbweichung === true);
       const refBasis = {
         format: quellFormat,
         ...(seite !== null ? { seite } : {}),
@@ -1990,7 +2522,9 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         spalte: cIdx + 1,
         bbox,
         erkannteRolle: klass.erkannteRolle,
-        zuordnungsgrund: geteilt ? "mehrfachschicht_geteilt" : (mitFeiertag ? "dienstart_mit_feiertag" : "dienstart_exakt"),
+        zuordnungsgrund: geteilt
+          ? "mehrfachschicht_geteilt"
+          : (mitAbweichung ? "dienstart_zeitabweichung" : (mitFeiertag ? "dienstart_mit_feiertag" : mehrfach[0].grund || "dienstart_exakt")),
         status: klass.status,
       };
       merkeRef(refBasis);
@@ -2004,16 +2538,34 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           status: klass.status,
           geteilt,
           ...(part.feiertagsMarker ? { feiertagsMarker: true } : {}),
+          ...(part.zeitAbweichung ? { zeitAbweichung: true } : {}),
+          ...zeitMetaFuerDatum(part.zeitMeta || dienstMeta.get(part.dienstId) || null, datum),
           quellreferenz: { ...refBasis },
-          pruefungErforderlich: konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
+          pruefungErforderlich: datumDoppelt || part.zeitAbweichung === true || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
         });
       }
       return;
     }
 
+    const istMehrdeutig = Boolean(
+      direktMehrdeutig
+      || (zeitTreffer && zeitTreffer.art === "mehrdeutig")
+      || (mehrfachRes && mehrfachRes.fehler === "mehrdeutig"),
+    );
+    const mehrdeutigGrund = direktMehrdeutig
+      ? "dienstart_mehrdeutig"
+      : ((zeitTreffer && zeitTreffer.art === "mehrdeutig") ? "zeitbereich_mehrdeutig" : (mehrfachRes && mehrfachRes.grund) || "dienstart_mehrdeutig");
+    const aliasKandidat = (!istMehrdeutig && !zeitBereichRoh && !istStatusOderAbw && Object.hasOwn(SHIFT_ALIAS_HINWEIS, codeNorm))
+      ? lookupEindeutigOderMehrdeutig(dienstIndex, SHIFT_ALIAS_HINWEIS[codeNorm])
+      : null;
+
     const klass = randUnlesbar
       ? { status: ZELLEN_STATUS.NICHT_LESBAR, zuordnungsgrund: "rand_unlesbar", erkannteRolle: "status_hinweis" }
-      : klassifiziereZellenStatus(codeRoh, { dienstId: direkteDienstId, konfidenz: konf, nichtSichtbar });
+      : (istMehrdeutig && konf >= NICHT_LESBAR_KONF_SCHWELLE
+        ? { status: ZELLEN_STATUS.UNBEKANNTER_CODE, zuordnungsgrund: mehrdeutigGrund, erkannteRolle: "schicht_code" }
+        : (aliasKandidat && aliasKandidat.art === "eindeutig" && konf >= NICHT_LESBAR_KONF_SCHWELLE
+          ? { status: ZELLEN_STATUS.UNBEKANNTER_CODE, zuordnungsgrund: "code_alias_hinweis", erkannteRolle: "schicht_code" }
+          : klassifiziereZellenStatus(codeRoh, { dienstId: direkteDienstId, konfidenz: konf, nichtSichtbar })));
     zellenStatusZaehler[klass.status] += 1;
     const ref = {
       format: quellFormat,
@@ -2051,15 +2603,15 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       codeVerwechslung = erkenneOcrVerwechslungen(codeRoh, {
         kontext: "kuerzel",
         bekannteWerte: bekannteDienstKuerzel,
-        exaktBekannt: Boolean(direkteDienstId),
+        exaktBekannt: Boolean(direkteDienstId || istMehrdeutig),
       });
-      if (!codeVerwechslung && !direkteDienstId && /[+/]/.test(codeRoh)) {
-        for (const teil of codeRoh.split(/\s*[+/]\s*/).map((x) => x.trim()).filter(Boolean)) {
-          const teilExakt = dienstIndex.has(normText(teil));
+      if (!codeVerwechslung && !direkteDienstId && !istMehrdeutig && /[+/&\r\n]/.test(codeRoh)) {
+        for (const teil of codeRoh.split(/\s*(?:[+/&]|[\r\n]+)\s*/).map((x) => x.trim()).filter(Boolean)) {
+          const teilTreffer = lookupEindeutigOderMehrdeutig(dienstIndex, normText(teil));
           const teilBefund = erkenneOcrVerwechslungen(teil, {
             kontext: "kuerzel",
             bekannteWerte: bekannteDienstKuerzel,
-            exaktBekannt: teilExakt,
+            exaktBekannt: teilTreffer.art !== "unbekannt",
           });
           if (teilBefund) {
             codeVerwechslung = { ...teilBefund, original: codeRoh };
@@ -2074,7 +2626,12 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       && !nichtSichtbar)
       ? merkeVerwechslung(codeVerwechslung, { seite, zeile: zelleNr, spalte: cIdx + 1, bbox })
       : false;
-    if (!direkteDienstId) unbekannteDienste.push({ personId, datum, quellCode: codeRoh });
+    if (istMehrdeutig) {
+      mehrdeutigeDienste.push({ personId, datum, quellCode: codeRoh });
+    } else if (!direkteDienstId) {
+      unbekannteDienste.push({ personId, datum, quellCode: codeRoh });
+    }
+    const restZeitMeta = zeitBereichRoh || (mehrfachRes && mehrfachRes.zeitMeta) || null;
     zuordnungen.push({
       personId,
       datum,
@@ -2082,15 +2639,16 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       quellCode: codeRoh,
       konfidenz: konf,
       status: klass.status,
+      ...zeitMetaFuerDatum(restZeitMeta, datum),
       quellreferenz: ref,
       ...(verwechslungGefunden ? { ocrVerwechslung: true } : {}),
-      pruefungErforderlich: !direkteDienstId || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || verwechslungGefunden,
+      pruefungErforderlich: datumDoppelt || !direkteDienstId || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || verwechslungGefunden,
     });
   };
 
   /* Transponiertes Layout (Tage × Personen): Datumsspalte links, Personen in der Kopfzeile. */
   const zeilenDatumsTreffer = datumKopfSpalte >= 0
-    ? zeilen.filter((z) => Array.isArray(z) && Boolean(spaltenDatumAufloesen(z[datumKopfSpalte], monat))).length
+    ? zeilen.filter((z) => Array.isArray(z) && Boolean(spaltenDatumAufloesen(z[datumKopfSpalte], monat) || istDatumsKopfToken(z[datumKopfSpalte], Boolean(monat)))).length
     : 0;
   const istTransponiert = ersteDatumSpalte < 0 && datumKopfSpalte >= 0 && zeilenDatumsTreffer >= Math.min(2, Math.max(1, zeilen.length));
 
@@ -2168,17 +2726,33 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         status: ZELLEN_STATUS.ZUGEORDNET,
       });
     }
-    const erkannteTage = [];
+    const transZeilenIndizes = [];
+    const transRohDaten = [];
     for (let r = 0; r < zeilen.length; r += 1) {
       const zeile = zeilen[r];
       if (!Array.isArray(zeile) || !zeile.length) continue;
+      transZeilenIndizes.push(r);
+      transRohDaten.push(String(zeile[datumKopfSpalte] ?? "").trim());
+    }
+    const transAufgeloest = loeseDatumsfolgeAuf(transRohDaten, monat);
+    const transZaehler = new Map();
+    for (const td of transAufgeloest) {
+      if (td.iso) transZaehler.set(td.iso, (transZaehler.get(td.iso) || 0) + 1);
+    }
+    const transDoppeltSet = new Set([...transZaehler.entries()].filter(([, n]) => n > 1).map(([iso]) => iso));
+    doppelteDaten.push(...[...transDoppeltSet].sort());
+    const erkannteTage = [];
+    for (let i = 0; i < transZeilenIndizes.length; i += 1) {
+      const r = transZeilenIndizes[i];
+      const zeile = zeilen[r];
       const metaReihe = Array.isArray(zellenMeta[r]) ? zellenMeta[r] : [];
-      const dRoh = String(zeile[datumKopfSpalte] ?? "").trim();
-      const iso = spaltenDatumAufloesen(dRoh, monat);
+      const dRoh = transRohDaten[i];
+      const iso = transAufgeloest[i].iso;
       if (!iso) {
         if (dRoh) ungueltigeDaten.push(dRoh);
         continue;
       }
+      const datumDoppelt = transDoppeltSet.has(iso);
       erkannteTage.push(iso);
       for (const ps of personenSpalten) {
         const codeRoh = String(zeile[ps.spalte] ?? "").trim();
@@ -2187,7 +2761,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           ? 100
           : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
         const zm = istObjekt(metaReihe[ps.spalte]) ? metaReihe[ps.spalte] : null;
-        verarbeiteDienstZelle({ personId: ps.personId, datum: iso, codeRoh, konf, rIdx: r, cIdx: ps.spalte, zm, zelleNr: r + 2 });
+        verarbeiteDienstZelle({ personId: ps.personId, datum: iso, codeRoh, konf, rIdx: r, cIdx: ps.spalte, zm, zelleNr: r + 2, datumDoppelt });
       }
     }
     const entwurfTrans = {
@@ -2197,7 +2771,9 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       unbekanntePersonen,
       mehrdeutigePersonen,
       unbekannteDienste,
+      mehrdeutigeDienste,
       ungueltigeDaten,
+      doppelteDaten,
       quellreferenzen,
       quellreferenzenGekuerzt,
       zellenStatusZaehler,
@@ -2206,6 +2782,26 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     };
     return { ...entwurfTrans, vorschauHash: entwurfHashBerechnen(entwurfTrans) };
   }
+
+  const kopfDatumIndizes = [];
+  const kopfDatumRoh = [];
+  const kopfDatumPos = new Map();
+  for (let c = 0; c < kopfzeile.length; c += 1) {
+    if (istPersonSpalte(c)) continue;
+    const kn = normText(kopfzeile[c]);
+    if (c < ersteDatumSpalte && (!String(kopfzeile[c] ?? "").trim() || META_KOPF_SET.has(kn))) continue;
+    if (personAusHeader && META_KOPF_SET.has(kn)) continue;
+    kopfDatumPos.set(c, kopfDatumIndizes.length);
+    kopfDatumIndizes.push(c);
+    kopfDatumRoh.push(kopfzeile[c]);
+  }
+  const kopfAufgeloest = loeseDatumsfolgeAuf(kopfDatumRoh, monat);
+  const kopfZaehler = new Map();
+  for (const kd of kopfAufgeloest) {
+    if (kd.iso) kopfZaehler.set(kd.iso, (kopfZaehler.get(kd.iso) || 0) + 1);
+  }
+  const kopfDoppeltSet = new Set([...kopfZaehler.entries()].filter(([, n]) => n > 1).map(([iso]) => iso));
+  doppelteDaten.push(...[...kopfDoppeltSet].sort());
 
   for (let c = 0; c < kopfzeile.length; c += 1) {
     const roh = String(kopfzeile[c] ?? "").trim();
@@ -2224,7 +2820,9 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       });
       continue;
     }
-    const iso = spaltenDatumAufloesen(kopfzeile[c], monat);
+    const pos = kopfDatumPos.get(c);
+    const auf = pos !== undefined ? kopfAufgeloest[pos] : null;
+    const iso = auf ? auf.iso : null;
     if (!iso && (c < ersteDatumSpalte || (personAusHeader && META_KOPF_SET.has(kn)))) {
       if (!roh || META_KOPF_SET.has(kn)) {
         merkeRef({
@@ -2240,7 +2838,14 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         continue;
       }
     }
-    spaltenDaten.push({ spalte: c, roh: kopfzeile[c], datum: iso });
+    const datumDoppelt = Boolean(iso && kopfDoppeltSet.has(iso));
+    spaltenDaten.push({
+      spalte: c,
+      roh: kopfzeile[c],
+      datum: iso,
+      datumDoppelt,
+      ...(auf && auf.monatUeberlapp ? { monatUeberlapp: auf.monatUeberlapp } : {}),
+    });
     if (!iso && roh) {
       ungueltigeDaten.push(roh);
     }
@@ -2251,7 +2856,10 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       spalte: c + 1,
       bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
       erkannteRolle: "kopf_datum",
-      zuordnungsgrund: !roh ? "leere_zelle" : (iso ? "datum_gueltig" : "datum_ungueltig"),
+      zuordnungsgrund: !roh
+        ? "leere_zelle"
+        : (iso ? (datumDoppelt ? "datum_doppelt" : "datum_gueltig") : ((auf && auf.grund) || "datum_ungueltig")),
+      ...(auf && auf.monatUeberlapp ? { monatUeberlapp: auf.monatUeberlapp } : {}),
       status: !roh ? ZELLEN_STATUS.LEER : (iso ? ZELLEN_STATUS.ZUGEORDNET : ZELLEN_STATUS.UNBEKANNTER_CODE),
     });
   }
@@ -2352,7 +2960,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         ? 100
         : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
       const zm = istObjekt(metaReihe[sp.spalte]) ? metaReihe[sp.spalte] : null;
-      verarbeiteDienstZelle({ personId, datum: sp.datum, codeRoh, konf, rIdx: r, cIdx: sp.spalte, zm, zelleNr: r + 2 });
+      verarbeiteDienstZelle({ personId, datum: sp.datum, codeRoh, konf, rIdx: r, cIdx: sp.spalte, zm, zelleNr: r + 2, datumDoppelt: sp.datumDoppelt === true });
     }
   }
 
@@ -2363,7 +2971,9 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     unbekanntePersonen,
     mehrdeutigePersonen,
     unbekannteDienste,
+    mehrdeutigeDienste,
     ungueltigeDaten,
+    doppelteDaten,
     quellreferenzen,
     quellreferenzenGekuerzt,
     zellenStatusZaehler,
@@ -2401,6 +3011,7 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
     return { plausibel: false, fehler: ["ENTWURF_UNGUELTIG"], warnungen: [], gepruefteZellen: 0, unsichereZellen: 0 };
   }
   for (const d of (Array.isArray(entwurf.ungueltigeDaten) ? entwurf.ungueltigeDaten : [])) fehler.push(`UNGUELTIGES_DATUM:${d}`);
+  for (const d of (Array.isArray(entwurf.doppelteDaten) ? entwurf.doppelteDaten : [])) fehler.push(`DOPPELTES_DATUM:${d}`);
   for (const p of (Array.isArray(entwurf.unbekanntePersonen) ? entwurf.unbekanntePersonen : [])) fehler.push(`UNBEKANNTE_PERSON:${p}`);
   for (const p of (Array.isArray(entwurf.mehrdeutigePersonen) ? entwurf.mehrdeutigePersonen : [])) fehler.push(`MEHRDEUTIGE_PERSON:${p}`);
 
@@ -2414,7 +3025,12 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
       continue;
     }
     if (!personenIds.has(String(z.personId))) fehler.push(`UNBEKANNTE_PERSON:${z.personId}`);
-    if (!z.dienstId || !dienstIds.has(String(z.dienstId))) fehler.push(`UNBEKANNTER_DIENST:${z.quellCode || z.dienstId}`);
+    const refGrund = istObjekt(z.quellreferenz) ? z.quellreferenz.zuordnungsgrund : null;
+    if (refGrund === "dienstart_mehrdeutig" || refGrund === "zeitbereich_mehrdeutig") {
+      fehler.push(`MEHRDEUTIGER_DIENST:${z.quellCode || z.dienstId}`);
+    } else if (!z.dienstId || !dienstIds.has(String(z.dienstId))) {
+      fehler.push(`UNBEKANNTER_DIENST:${z.quellCode || z.dienstId}`);
+    }
     const k = `${z.personId}|${z.datum}`;
     if (gesehen.has(k)) fehler.push(`DOPPELT:${k}`);
     gesehen.add(k);
@@ -2423,6 +3039,10 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
     if (z.konfidenz !== undefined && (!konfGueltig || z.konfidenz < schwelle)) {
       unsichereZellen += 1;
       warnungen.push(`NIEDRIGE_KONFIDENZ:${k}:${konfGueltig ? z.konfidenz : "UNGUELTIG"}`);
+    }
+    if (z.zeitAbweichung === true) {
+      unsichereZellen += 1;
+      warnungen.push(`ZEITABWEICHUNG:${k}`);
     }
   }
   for (const tag of (Array.isArray(entwurf.spalten) ? entwurf.spalten : [])) {
@@ -2751,7 +3371,9 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
       unbekanntePersonenAnzahl: 0,
       mehrdeutigePersonenAnzahl: 0,
       unbekannteDiensteAnzahl: 0,
+      mehrdeutigeDiensteAnzahl: 0,
       ungueltigeDatenAnzahl: 0,
+      doppelteDatenAnzahl: 0,
       plausibel: false,
       fehlerAnzahl: plausibilitaet.fehlerAnzahl,
       warnungenAnzahl: 0,
@@ -2811,10 +3433,10 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
   } else if (extr.art === "text") {
     rohtext = typeof erg.inhalt === "string" ? erg.inhalt : "";
     if (erg.hatTextlayer && rohtext.trim().length > 0) {
-      tabelle = erkenneTabellenStruktur({ format: "text", inhalt: rohtext });
+      tabelle = erkenneTabellenStruktur({ format: "text", inhalt: rohtext, monat: monatNorm });
     } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig" && ocrGueltig) {
       rohtext = ocrInhalt;
-      tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt });
+      tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt, monat: monatNorm });
       quelle = eigen(ocrErgebnis, "quelle") === "gemischt_pdf"
         ? "gemischt_pdf"
         : (eigen(ocrErgebnis, "quelle") === "pdftotext_bbox" ? "pdftotext_bbox" : "ocr_sidecar");
@@ -2826,7 +3448,7 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     }
   } else if (extr.art === "bild" && ocrGueltig) {
     rohtext = ocrInhalt;
-    tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt });
+    tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt, monat: monatNorm });
     quelle = "ocr_sidecar";
     format = ocrFormat;
     for (let i = hinweise.length - 1; i >= 0; i -= 1) {
@@ -2877,7 +3499,9 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
       unbekanntePersonen: [],
       mehrdeutigePersonen: [],
       unbekannteDienste: [],
+      mehrdeutigeDienste: [],
       ungueltigeDaten: [],
+      doppelteDaten: [],
       quellreferenzen: [],
       quellreferenzenGekuerzt: false,
       zellenStatusZaehler: {
@@ -2987,6 +3611,13 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
         datum: z.datum,
         dienstId: z.dienstId,
         status: z.status,
+        ...(typeof z.beginn === "string" ? { beginn: z.beginn } : {}),
+        ...(typeof z.ende === "string" ? { ende: z.ende } : {}),
+        ...(typeof z.ueberMitternacht === "boolean" ? { ueberMitternacht: z.ueberMitternacht } : {}),
+        ...(Number.isInteger(z.endTagOffset) ? { endTagOffset: z.endTagOffset } : {}),
+        ...(typeof z.endDatum === "string" ? { endDatum: z.endDatum } : {}),
+        ...(Number.isInteger(z.dauerMinuten) ? { dauerMinuten: z.dauerMinuten } : {}),
+        ...(z.zeitAbweichung === true ? { zeitAbweichung: true } : {}),
         ...(z.quellreferenz ? { quellreferenz: Object.freeze(z.quellreferenz) } : {}),
         ...(z.ocrVerwechslung === true ? { ocrVerwechslung: true } : {}),
         pruefungErforderlich: z.pruefungErforderlich === true,
@@ -3006,7 +3637,9 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     unbekanntePersonenAnzahl: entwurf.unbekanntePersonen.length,
     mehrdeutigePersonenAnzahl: entwurf.mehrdeutigePersonen.length,
     unbekannteDiensteAnzahl: entwurf.unbekannteDienste.length,
+    mehrdeutigeDiensteAnzahl: Array.isArray(entwurf.mehrdeutigeDienste) ? entwurf.mehrdeutigeDienste.length : 0,
     ungueltigeDatenAnzahl: entwurf.ungueltigeDaten.length,
+    doppelteDatenAnzahl: Array.isArray(entwurf.doppelteDaten) ? entwurf.doppelteDaten.length : 0,
     plausibel: plausibilitaet.plausibel,
     fehlerAnzahl: plausibilitaet.fehlerAnzahl,
     warnungenAnzahl: plausibilitaet.warnungenAnzahl,

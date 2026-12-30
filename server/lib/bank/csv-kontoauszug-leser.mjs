@@ -119,7 +119,7 @@ const SPALTEN_ALIASE = Object.freeze({
     "e2eid",
     "e2e",
     "kundenreferenz",
-    "erefererenz",
+    "ereferenz",
     "eref",
   ]),
   mandatId: new Set([

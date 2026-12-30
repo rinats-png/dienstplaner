@@ -48,6 +48,7 @@ export function planMitteilungFehlertext(status, daten) {
 export function Nachrichten({ sitz, akt, onClose }) {
   const m = sitz.mandant;
   const meine = meineMitteilungen(m, sitz.person.id);
+  const ungelesen = meine.filter((n) => !n.gelesen).length;
   const [entscheideId, setEntscheideId] = useState(null);
   const entscheideRef = useRef(null);
   const entscheiden = async (id, ausfuehren) => {
@@ -69,7 +70,7 @@ export function Nachrichten({ sitz, akt, onClose }) {
         ? <Leer titel="Nichts Neues" text="Hier erscheinen Entscheidungen zu deinen Anträgen und Änderungen an deinen Diensten." />
         : (<>
           <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
-            <Btn size="sm" kind="quiet" onClick={akt.alleGelesen}>Alle als gelesen markieren</Btn></div>
+            <Btn size="sm" kind="quiet" disabled={ungelesen === 0} onClick={akt.alleGelesen}>Alle als gelesen markieren</Btn></div>
           {meine.map((n) => (
             <div key={n.id} className="karte" style={{ padding: 14, marginBottom: 9,
               borderLeft: `3px solid ${n.gelesen ? "transparent" : n.art === "warn" ? C.warn : C.accent}` }}>

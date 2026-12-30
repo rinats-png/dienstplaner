@@ -306,6 +306,28 @@ describe("Auth, Rollen, Herkunft, Rate-Limit und KI-Notschalter", () => {
     })).http).toBe(201);
   });
 
+  it("Support- und weitere Sondersitzungen (auch mit Rolle leitung) bleiben strikt gesperrt", async () => {
+    const hTest = baueTestHarness();
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const fremde = [
+      ["support", { support: true }, 403],
+      ["intelligence", { intelligence: true }, 403],
+      ["platzhalter", { platzhalter: true }, 403],
+      /* arbeitssitzungLesen weist nurSicherung ohne sicherungsschluessel schon mit 401 ab (fail-closed). */
+      ["nurSicherung", { nurSicherung: true }, 401],
+    ];
+    for (const [name, flag, sollHttp] of fremde) {
+      const { token } = await sitzungAnlegen(
+        { bestand: "f7ba", name, rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m-a", ...flag },
+        2 * 3600 * 1000,
+      );
+      expect((await anfrage(hTest.handler, "/api/altplan-upload/status", { token })).http, `status:${name}`).toBe(sollHttp);
+      expect((await anfrage(hTest.handler, "/api/altplan-upload", {
+        methode: "POST", token, contentType: "application/pdf", body: pdf(),
+      })).http, `post:${name}`).toBe(sollHttp);
+    }
+  });
+
   it("CSRF/Herkunft, Methodenprüfung, Rate-Limit und KI-Notschalter greifen", async () => {
     const hTest = baueTestHarness();
     expect((await anfrage(hTest.handler, "/api/altplan-upload", {

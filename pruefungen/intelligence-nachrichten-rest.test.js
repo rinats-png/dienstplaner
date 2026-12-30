@@ -59,7 +59,7 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
   it("Polnisch und Türkisch: Datum, Monat und Uhrzeit in der Sprache", async () => {
     const pl = await ruf({ ...A.schichtwechsel, sprache: "pl" });
     expect(pl.entwurf.betreff).toBe("Aktualizacja grafiku pracy: środa, 4 listopada 2026");
-    expect(pl.entwurf.text).toContain("zaktualizowano grafik pracy na dzień środa, 4 listopada 2026. Zmiana: Früh (od 06:00 do 14:00). Obszar: Wohnbereich Lindenhof.");
+    expect(pl.entwurf.text).toContain("zaktualizowano grafik pracy. Data: środa, 4 listopada 2026. Zmiana: Früh (od 06:00 do 14:00). Obszar: Wohnbereich Lindenhof.");
     expect(pl.entwurf.text).not.toMatch(/dyżur/i);
     const plVer = await ruf({ ...A.dienstplan_veroeffentlicht, sprache: "pl" });
     expect(plVer.entwurf.betreff).toBe("Opublikowano grafik pracy: listopad 2026");
