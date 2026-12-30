@@ -259,7 +259,7 @@ export function ImportPlanhistorieAnsicht({ z, a, personen, onModelle }) {
 }
 
 /* ---------------- 1B: gespeicherte historische Dienstpläne, nur lesend (Speichern und Löschen über /api/planhistorie) ---------------- */
-const dienstText = (k) => (k === "-" ? "frei" : k === "?" ? "nicht übernommen" : k);
+export const dienstText = (k) => (k === "-" ? "frei" : k === "?" ? "nicht übernommen" : k);
 
 /** Löschen erst nach der zweiten Bestätigung. */
 function Loeschen({ text, onJa, disabled }) {
