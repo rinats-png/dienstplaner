@@ -185,6 +185,15 @@ describe("Verlust, Wechsel, Anmeldung: je Art, nur vorhandene Wege", () => {
     expect(alle).not.toMatch(/CENTRIC_KONTOWIEDERHERSTELLUNG/);
     expect(L.VERLUST.betreiber.join(" ")).toMatch(/offline/);
     expect(L.VERLUST.betreiber.join(" ")).toMatch(/nicht über das Netz|über das Netz gibt es dafür nicht/);
+    expect(L.VERLUST.betreiber.join(" ")).toMatch(/Wiederherstellungscodes/);
+    expect(L.VERLUST.betreiber.join(" ")).toMatch(/ohne zweite Person/);
+    expect(L.VERLUST.betreiber.join(" ")).toMatch(/optional.*WR-4/i);
+    expect(L.VERLUST.betreiber.join(" ")).toMatch(/kein Solo-Reset/);
+    expect(L.VERLUST.betreiber.join(" ")).toMatch(/hinterlegter Vertrauensperson/);
+    expect(L.VERLUST.betreiber.join(" ")).not.toMatch(/CENTRIC_BETREIBER_WR4_FREIGABE/);
+    expect(L.VERLUST.verwalter.join(" ")).toMatch(/Wiederherstellungscodes/);
+    expect(L.VERLUST.verwalter.join(" ")).toMatch(/Verwalterschlüssel offline/);
+    expect(L.VERLUST.verwalter.join(" ")).not.toContain("betreiber-2fa-zuruecksetzen");
     expect(L.VERLUST.konto.join(" ")).toMatch(/außerhalb der Anwendung/);
     expect(L.VERLUST.zugang.join(" ")).toMatch(/freigeschaltet/);
   });

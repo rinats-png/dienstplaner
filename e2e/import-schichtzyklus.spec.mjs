@@ -27,6 +27,7 @@ const MODELL = `Woche-${MK}`;
     sicher in der Zukunft (nie Rückwirkung, auch bei versetzter Uhr des Testservers) und genug freie Sonntage in der Jahresbilanz
     (§ 11 ArbZG: vor Mitte April meldet die Planprüfung sonst immer „knapp“). Beginn am Montag passt zum Wochenmodell (Tag 1 = Montag). */
 const plusTage = (s, n) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const deDatum = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join(".");
 const montagAb = (d) => { let x = d; while (new Date(`${x}T00:00:00Z`).getUTCDay() !== 1) x = plusTage(x, 1); return x; };
 const VON = montagAb(`${Number(abnahmeHeute().slice(0, 4)) + 1}-06-01`), BIS = plusTage(VON, 27);
 
@@ -205,12 +206,12 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
     const zeilen = [...Array(28)].map((_, i) => ["SZ-4711", plusTage(beginn, i), i % 7 < 5 ? C.kurz : "-"]);
     await alt.getByLabel("Datei mit alten Dienstplänen").setInputFiles({ name: `alt-${MK}.xlsx`, mimeType: "application/octet-stream",
       buffer: mappe({ Alt: [["Personalnummer", "Datum", "Dienst"], ...zeilen] }) });
-    await expect(alt.getByRole("region", { name: "Erkannte Muster" })).toContainText("Muster 1 (7 Tage, 1 Personen)");
+    await expect(alt.getByRole("region", { name: "Erkannte Muster" })).toContainText("Muster 1 (7 Tage, 1 Person)");
     await expect(alt.getByRole("region", { name: "Ergebnis je Person" })).toContainText(`Sina Probe-${MK}`);
     await axePruefen(page, testInfo, "import-planhistorie");
     await alt.getByLabel("Bis").fill(plusTage(beginn, 13));
     await alt.getByRole("button", { name: "Zeitraum auswerten" }).click();
-    await expect(alt.getByRole("status")).toContainText(plusTage(beginn, 13));
+    await expect(alt.getByRole("status")).toContainText(deDatum(plusTage(beginn, 13)));
     await alt.getByRole("button", { name: "Muster als Schichtmodelle prüfen" }).click();
     await expect(page.getByRole("dialog", { name: "Schichtmodelle aus Datei importieren" }).getByRole("region", { name: "Erkannte Schichtmodelle" })).toBeVisible();
     expect(JSON.stringify(await mandant(C.lT)), "nichts übernommen").toBe(vorher);
@@ -489,8 +490,8 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     await uebernehmen(blatt).click();
     const status = blatt.getByRole("status").filter({ hasText: "Übernommen" });
     await expect(status).toBeVisible({ timeout: 30000 });
-    await expect(status).toContainText("1 Schichtmodelle neu, 0 Zuordnungen für 0 Personen");
-    await expect(status).toContainText("1 Zeilen noch zu klären");
+    await expect(status).toContainText("1 Schichtmodell neu, 0 Zuordnungen für 0 Personen");
+    await expect(status).toContainText("1 Zeile noch zu klären");
     expect((await mandant(C.lT)).schichtmodelle.some((m) => m.name === modell), "Modell übernommen").toBe(true);
     expect(await zuordnungen(C), "Zuordnung nicht übernommen").toBe(zuVorher);
     await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
@@ -810,7 +811,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     await uebernehmen(blatt).click();
     const status = blatt.getByRole("status").filter({ hasText: "Übernommen" });
     await expect(status).toBeVisible({ timeout: 30000 });
-    await expect(status).toContainText("1 Schichtmodelle neu, 1 Zuordnungen für 1 Personen");
+    await expect(status).toContainText("1 Schichtmodell neu, 1 Zuordnung für 1 Person");
     const m = await mandant(C.lT);
     expect(m.schichtmodelle.some((x) => x.name === modell), "Modell übernommen").toBe(true);
     expect(m.personen.find((p) => p.id === "sf2").schichtmodellZuordnungen.at(-1)).toMatchObject({ gueltigAb: VON });

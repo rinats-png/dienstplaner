@@ -30,7 +30,10 @@ export function erzeugePlanhistorieAblauf(schnittstelle) {
     setze({ laeuft: true, fehler: null });
     try { return await fn(); } finally { setze({ laeuft: false }); }
   };
-  const abgelehnt = (r) => { setze({ fehler: fehlerText(r) }); return false; };
+  const abgelehnt = (r) => {
+    setze(r && r.code === "NICHT_GEFUNDEN" ? { ...anfang(), fehler: fehlerText(r) } : { fehler: fehlerText(r) });
+    return false;
+  };
   const analysieren = async (zuordnung) => {
     const r = await schnittstelle.analyse({ vorgang: z.vorgang, blatt: zuordnung ? z.blatt : undefined, zuordnung });
     if (!r.ok) return abgelehnt(r);

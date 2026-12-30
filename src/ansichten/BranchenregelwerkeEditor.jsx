@@ -322,9 +322,20 @@ export function BranchenregelwerkeEditor({
     };
   });
   const fileRef = useRef(null);
+  const bestaetigungRef = useRef(null);
   const gespeicherteRef = useRef(gespeicherte);
   gespeicherteRef.current = gespeicherte;
   const panelId = `${uid}-tabpanel`;
+
+  useEffect(() => {
+    if (!bestaetigung || !bestaetigungRef.current) return;
+    if (typeof bestaetigungRef.current.focus === "function") {
+      bestaetigungRef.current.focus({ preventScroll: true });
+    }
+    if (typeof bestaetigungRef.current.scrollIntoView === "function") {
+      bestaetigungRef.current.scrollIntoView({ behavior: "auto", block: "center" });
+    }
+  }, [bestaetigung]);
 
   const fetcher = apiFetch || (typeof fetch === "function" ? fetch : null);
 
@@ -461,6 +472,9 @@ export function BranchenregelwerkeEditor({
     setBestaetigung(null);
     setServerPruefErgebnis(serverDiagnose);
     const istAmb = Array.isArray(klon?.branchen) && klon.branchen.includes("ambulante_pflege");
+    if (Array.isArray(klon?.branchen) && klon.branchen.length === 1 && AKTIVE_Z5_BRANCHENPAKETE.includes(klon.branchen[0])) {
+      setPaketAuswahl(klon.branchen[0]);
+    }
     setPebemEingabe((prev) => ({
       ...prev,
       versorgungsform: istAmb ? "ambulant" : (klon?.pflegePersonalbemessungS113c?.versorgungsform || ""),
@@ -553,9 +567,11 @@ export function BranchenregelwerkeEditor({
     e.preventDefault();
     const zielVorlage = vorlagen[ziel];
     if (zielVorlage) waehleVorlage(zielVorlage.id);
-    const tabs = e.currentTarget.parentElement?.querySelectorAll('[role="tab"]');
-    if (tabs && tabs[ziel] && typeof tabs[ziel].focus === "function") {
-      tabs[ziel].focus();
+    if (!istGeaendert) {
+      const tabs = e.currentTarget.parentElement?.querySelectorAll('[role="tab"]');
+      if (tabs && tabs[ziel] && typeof tabs[ziel].focus === "function") {
+        tabs[ziel].focus();
+      }
     }
   };
 
@@ -1367,12 +1383,12 @@ export function BranchenregelwerkeEditor({
 
         {hatUngueltigeRoheingabe && !istBetriebsrat && (
           <p role="alert" className="p0-hinweis">
-            Mindestens eine Eingabe ist keine gültige Zahl. Bitte zuerst korrigieren, bevor gegen den Server geprüft wird.
+            Mindestens eine Eingabe ist keine gültige Zahl. Bitte zuerst korrigieren, bevor geprüft, gespeichert oder exportiert wird.
           </p>
         )}
 
         {bestaetigung && (
-          <div role="region" aria-label="Aktion bestätigen" className="p0-auto-bestaetigung">
+          <div ref={bestaetigungRef} tabIndex={-1} role="region" aria-label="Aktion bestätigen" className="p0-auto-bestaetigung">
             <p className="p0-hinweis">{bestaetigung.label}</p>
             <div className="p0-aktionen">
               <Btn kind="primary" disabled={laeuft} onClick={bestaetigung.ausfuehren}>
@@ -1392,7 +1408,7 @@ export function BranchenregelwerkeEditor({
             </Btn>
           )}
           {!istBetriebsrat && (
-            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk, stichtag: effektiverStichtag })}>
+            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok || hatUngueltigeRoheingabe} onClick={() => serverAktion("speichern", { regelwerk, stichtag: effektiverStichtag })}>
               Speichern
             </Btn>
           )}
@@ -1416,7 +1432,7 @@ export function BranchenregelwerkeEditor({
               Auf Grundgerüst zurücksetzen
             </Btn>
           )}
-          <Btn kind="plain" disabled={laeuft || !validierung.ok} onClick={exportieren}>
+          <Btn kind="plain" disabled={laeuft || !validierung.ok || hatUngueltigeRoheingabe} onClick={exportieren}>
             Als JSON exportieren
           </Btn>
         </div>
@@ -1998,7 +2014,7 @@ export function BranchenregelwerkeEditor({
           </div>
         </div>
         <div className="p0-aktionen">
-          <Btn kind="plain" disabled={laeuft || !validierung.ok} onClick={exportieren}>
+          <Btn kind="plain" disabled={laeuft || !validierung.ok || hatUngueltigeRoheingabe} onClick={exportieren}>
             JSON-Export erstellen
           </Btn>
           {!istBetriebsrat && (

@@ -416,7 +416,7 @@ export function BetreiberRabatte({ db }) {
           </Field>
           <Field label="Code aus der Authenticator-App (2FA)">
             <Inp {...CODEFELD} className="c15-rab-code" aria-label="Zweiter Faktor für Ablaufprüfung"
-              value={codeAblauf} maxLength={16} onChange={(e) => setCodeAblauf(e.target.value)} placeholder="6-stelliger Code" />
+              value={codeAblauf} maxLength={24} onChange={(e) => setCodeAblauf(e.target.value)} placeholder="6-stelliger Code" />
           </Field>
           <Btn size="sm" disabled={laeuft || !codeAblauf.trim()} onClick={ablaufPruefen}>Jetzt prüfen</Btn>
         </div>
@@ -531,7 +531,7 @@ export function BetreiberRabatte({ db }) {
             </Field>
 
             <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
-              <Inp {...CODEFELD} aria-label="Zweiter Faktor für Anlage" maxLength={16}
+              <Inp {...CODEFELD} aria-label="Zweiter Faktor für Anlage" maxLength={24}
                 value={codeAnlegen} onChange={(e) => setCodeAnlegen(e.target.value)} placeholder="6-stelliger Code" required />
             </Field>
 
@@ -598,9 +598,14 @@ export function BetreiberRabatte({ db }) {
 
       {/* Ablaufbenachrichtigungen */}
       <Card className="c15-glas" data-c15-reflex="3">
-        <CardHead right={<Btn size="sm" disabled={laeuft || !codeAblauf.trim()} onClick={ablaufPruefen}>Jetzt prüfen</Btn>}>
+        <CardHead>
           Ablaufbenachrichtigungen (14 / 7 / 1 Tag &amp; Ablauf)
         </CardHead>
+        {!codeAblauf.trim() && (
+          <div className="c15-rab-leer">
+            Für die manuelle Ablaufprüfung („Jetzt prüfen“) oben den aktuellen 6-stelligen 2FA-Code (oder Wiederherstellungscode) eingeben.
+          </div>
+        )}
         {meldungen.length === 0 ? (
           <div className="c15-rab-leer">Keine Ablaufbenachrichtigungen vorhanden.</div>
         ) : (
@@ -678,7 +683,7 @@ export function BetreiberRabatte({ db }) {
                       )}
                     </div>
                     <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
-                      <Inp {...CODEFELD} aria-label="Zweiter Faktor für Änderung" maxLength={16}
+                      <Inp {...CODEFELD} aria-label="Zweiter Faktor für Änderung" maxLength={24}
                         value={codeAktion} onChange={(e) => setCodeAktion(e.target.value)} placeholder="6-stelliger Code" required />
                     </Field>
                     <div className="c15-rab-aktionen">
@@ -695,7 +700,7 @@ export function BetreiberRabatte({ db }) {
                           value={aktionForm.einheiten} onChange={(e) => setAktionForm((f) => ({ ...f, einheiten: e.target.value }))} required />
                       </Field>
                       <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
-                        <Inp {...CODEFELD} aria-label="Zweiter Faktor für KI-Verbrauch" maxLength={16}
+                        <Inp {...CODEFELD} aria-label="Zweiter Faktor für KI-Verbrauch" maxLength={24}
                           value={codeAktion} onChange={(e) => setCodeAktion(e.target.value)} placeholder="6-stelliger Code" required />
                       </Field>
                     </div>
@@ -713,7 +718,7 @@ export function BetreiberRabatte({ db }) {
                           onChange={(e) => setAktionForm((f) => ({ ...f, begruendung: e.target.value }))} />
                       </Field>
                       <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
-                        <Inp {...CODEFELD} aria-label="Zweiter Faktor für Beenden" maxLength={16}
+                        <Inp {...CODEFELD} aria-label="Zweiter Faktor für Beenden" maxLength={24}
                           value={codeAktion} onChange={(e) => setCodeAktion(e.target.value)} placeholder="6-stelliger Code" required />
                       </Field>
                     </div>

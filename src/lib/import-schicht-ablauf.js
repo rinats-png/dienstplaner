@@ -39,6 +39,8 @@ export const KONFLIKT_TEXT = Object.freeze({
   "rueckwirkend": "wirkt auf heute, die Vergangenheit oder einen abgeschlossenen/freigegebenen Monat",
   "zuordnung-ungueltig": "Zuordnungen der Person wären ungültig oder überschneiden sich",
   "person-nicht-im-dienst": "Person ist im Zeitraum nicht beschäftigt",
+  "geschuetzt-tausch": "berührt einen genehmigten Schichttausch",
+  "geschuetzt-abwesenheit": "berührt eine aktive oder genehmigte Abwesenheit",
 });
 /** Deutsche Texte zu den Befundarten der Planprüfung (schichtpruefung.mjs ARBEITSZEIT_ARTEN). */
 export const BEFUND_TEXT = Object.freeze({
@@ -94,7 +96,11 @@ export function erzeugeSchichtAblauf(s, { heute = heuteBerlin } = {}) {
       const up = await s.upload(datei, "schichtzyklus");
       if (!up.ok) { setze({ fehler: fehlerText(up) }); return; }
       const an = await s.analyse({ vorgang: up.daten.vorgang });
-      if (!an.ok) { setze({ fehler: fehlerText(an), vorgang: an.code === "NICHT_GEFUNDEN" ? null : up.daten.vorgang }); return; }
+      if (!an.ok) {
+        if (an.code !== "NICHT_GEFUNDEN" && typeof s.verwerfen === "function") Promise.resolve(s.verwerfen({ vorgang: up.daten.vorgang })).catch(() => {});
+        setze({ fehler: fehlerText(an), vorgang: null });
+        return;
+      }
       setze({ schritt: "zeitraum", vorgang: up.daten.vorgang, analyse: an.daten });
     }),
     zeitraumSetzen: (von, bis) => { if (!z.laeuft) setze({ von, bis, vorschau: null, bestaetigt: false, modelle: {}, entscheidungen: {}, schritt: z.schritt === "vorschau" ? "zeitraum" : z.schritt }); },
