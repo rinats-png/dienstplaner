@@ -229,7 +229,7 @@ function referenzKurzSauber(primaer, sekundaer = "", max = 140) {
   if (kombiniert.length <= max) return kombiniert;
   let gekuerzt = kombiniert.slice(0, max);
   gekuerzt = gekuerzt.replace(/\s*\[(?:IBAN|IBA|IB|I)?$/i, "");
-  const letzterIbanRest = /(?:^|[\s,;:])[A-Z]{2}\d{2}(?:(?:[ \t-][A-Z0-9]{4}){2,}(?:[ \t-][A-Z0-9]{1,4})?|[A-Z0-9]{10,})$/i.exec(gekuerzt);
+  const letzterIbanRest = /(?:^|[\s,;:])[A-Z]{2}\d{2}(?:(?:[ \t-][A-Z0-9]{4})+(?:[ \t-][A-Z0-9]{1,4})?|[A-Z0-9]{10,})$/i.exec(gekuerzt);
   if (letzterIbanRest && letzterIbanRest.index >= 0) {
     gekuerzt = gekuerzt.slice(0, letzterIbanRest.index);
   }

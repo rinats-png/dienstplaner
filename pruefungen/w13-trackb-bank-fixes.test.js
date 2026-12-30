@@ -774,7 +774,7 @@ describe("W13 Track B Bank P0/P1 Fixes (#1-#4)", () => {
     // 200 (deduped) + 300 + 150 + 250 = 900 Cent = 9.00 €
     expect(uebDateEdge.rechnungen.zusammenfassung.gebuehrenEuro).toBe(9);
 
-    // 4. Split manuellZuordnen on DBIT with fee must emit one open gebuehren_zuordnung_unklar follow-up (no silent fee loss, no loop)
+    // 4. Split manuellZuordnen on DBIT with fee must emit one open gebuehren_zuordnung_unklar follow-up (no silent fee loss, no batchKey copy, no loop)
     const splitFeeStore = speicherMock();
     const rlFeeXml = `<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
@@ -794,8 +794,8 @@ describe("W13 Track B Bank P0/P1 Fixes (#1-#4)", () => {
       mandantId: "m-100",
       jetzt: "2026-12-29T10:00:00Z",
       rechnungen: [
-        { id: "r-sf-a", mandantId: "m-100", rechnungsNummer: "RE-SF-A", betragCent: 5000, bezahltCent: 5000, status: "bezahlt", waehrung: "EUR" },
-        { id: "r-sf-b", mandantId: "m-100", rechnungsNummer: "RE-SF-B", betragCent: 6900, bezahltCent: 6900, status: "bezahlt", waehrung: "EUR" },
+        { id: "r-sf-a", mandantId: "m-100", rechnungsNummer: "RE-SF-A", betragCent: 8000, bezahltCent: 8000, status: "bezahlt", waehrung: "EUR" },
+        { id: "r-sf-b", mandantId: "m-100", rechnungsNummer: "RE-SF-B", betragCent: 9000, bezahltCent: 9000, status: "bezahlt", waehrung: "EUR" },
       ],
     });
     const origKlId = impSplitFee.neueKlaerungen[0];
@@ -826,9 +826,10 @@ describe("W13 Track B Bank P0/P1 Fixes (#1-#4)", () => {
       gebuehrenWaehrung: "EUR",
       cdtDbtInd: "DBIT",
     });
+    expect(Object.hasOwn(gebFolge[0], "batchKey")).toBe(false);
     expect(gebFolge[0].gebuehrenDetails).toHaveLength(1);
 
-    // Splitting the gebuehren_zuordnung_unklar itself must NOT spawn another follow-up
+    // Splitting gebuehren_zuordnung_unklar must book PURE fees (bezahltCent unchanged, no 2nd chargeback, no loop)
     const resolveGebSplit = await manuellZuordnen({
       store: splitFeeStore,
       klaerungId: manSplitFee.gebuehrenKlaerungId,
@@ -844,7 +845,101 @@ describe("W13 Track B Bank P0/P1 Fixes (#1-#4)", () => {
     expect(resolveGebSplit.ok).toBe(true);
     expect(resolveGebSplit.gebuehrenKlaerungId).toBeUndefined();
     const sfStandAfter = await abgleichStatusLesen({ store: splitFeeStore, mandantId: "m-100" });
+    const rSfA = sfStandAfter.rechnungen.find((r) => r.id === "r-sf-a");
+    const rSfB = sfStandAfter.rechnungen.find((r) => r.id === "r-sf-b");
+    expect(rSfA.bezahltCent).toBe(3000);
+    expect(rSfB.bezahltCent).toBe(2100);
+    expect(rSfA.ruecklastschriften).toHaveLength(1);
+    expect(rSfB.ruecklastschriften).toHaveLength(1);
+    expect(rSfA.ruecklastschriften[0]).toMatchObject({ betragCent: 5000, gebuehrenCent: 200, gebuehrCent: 200, gebuehrenWaehrung: "EUR" });
+    expect(rSfB.ruecklastschriften[0]).toMatchObject({ betragCent: 6900, gebuehrenCent: 300, gebuehrCent: 300, gebuehrenWaehrung: "EUR" });
+    expect(rSfA.ruecklastschriften[0].gebuehrenCent + rSfB.ruecklastschriften[0].gebuehrenCent).toBe(500);
+    expect(sfStandAfter.audit.filter((a) => a.aktion === "gebuehr_manuell_zugeordnet")).toHaveLength(2);
     expect(sfStandAfter.klaerungsfaelle.filter((k) => k.grund === "gebuehren_zuordnung_unklar")).toHaveLength(1);
     expect(sfStandAfter.klaerungsfaelle.find((k) => k.id === manSplitFee.gebuehrenKlaerungId).status).toBe("geloest");
+
+    // 1:1 resolution of gebuehren_zuordnung_unklar must NOT double-deduct principal or add a 2nd chargeback
+    const singleFeeStore = speicherMock();
+    const impSingleFee = await bankImportVerarbeiten({
+      store: singleFeeStore,
+      xml: rlFeeXml,
+      mandantId: "m-100",
+      jetzt: "2026-12-29T10:00:00Z",
+      rechnungen: [
+        { id: "r-1f-a", mandantId: "m-100", rechnungsNummer: "RE-1F-A", betragCent: 8000, bezahltCent: 8000, status: "bezahlt", waehrung: "EUR" },
+        { id: "r-1f-b", mandantId: "m-100", rechnungsNummer: "RE-1F-B", betragCent: 9000, bezahltCent: 9000, status: "bezahlt", waehrung: "EUR" },
+      ],
+    });
+    const manSingleSplit = await manuellZuordnen({
+      store: singleFeeStore,
+      klaerungId: impSingleFee.neueKlaerungen[0],
+      zuordnungen: [
+        { rechnungId: "r-1f-a", betragCent: 5000 },
+        { rechnungId: "r-1f-b", betragCent: 6900 },
+      ],
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Split RL vor 1:1 Gebuehrenzuordnung",
+      jetzt: "2026-12-29T11:00:00Z",
+    });
+    const resolveGebSingle = await manuellZuordnen({
+      store: singleFeeStore,
+      klaerungId: manSingleSplit.gebuehrenKlaerungId,
+      rechnungId: "r-1f-a",
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Gesamte Gebuehr auf r-1f-a",
+      jetzt: "2026-12-29T12:00:00Z",
+    });
+    expect(resolveGebSingle.ok).toBe(true);
+    const singleStand = await abgleichStatusLesen({ store: singleFeeStore, mandantId: "m-100" });
+    const r1fA = singleStand.rechnungen.find((r) => r.id === "r-1f-a");
+    const r1fB = singleStand.rechnungen.find((r) => r.id === "r-1f-b");
+    expect(r1fA.bezahltCent).toBe(3000);
+    expect(r1fB.bezahltCent).toBe(2100);
+    expect(r1fA.ruecklastschriften).toHaveLength(1);
+    expect(r1fB.ruecklastschriften).toHaveLength(1);
+    expect(r1fA.ruecklastschriften[0]).toMatchObject({ betragCent: 5000, gebuehrenCent: 500, gebuehrCent: 500, gebuehrenWaehrung: "EUR" });
+    expect(r1fA.ruecklastschriften[0].gebuehrenDetails).toHaveLength(1);
+    expect(r1fB.ruecklastschriften[0].gebuehrenCent).toBe(0);
+    expect(singleStand.audit.filter((a) => a.aktion === "gebuehr_manuell_zugeordnet")).toHaveLength(1);
+
+    // P2: split DBIT with gebuehrenCent === 0 and non-empty gebuehrenDetails must NOT create an unresolvable 0-cent follow-up
+    const zeroFeeStore = speicherMock({
+      "bank:abgleich:konto": {
+        version: 1,
+        rechnungen: [
+          { id: "r-z1", mandantId: "m-100", rechnungsNummer: "RE-Z1", betragCent: 5000, bezahltCent: 5000, restbetragCent: 0, ueberzahlungCent: 0, status: "bezahlt", waehrung: "EUR", bankRueckmeldungen: [], ablehnungen: [], ruecklastschriften: [], zahlungen: [] },
+          { id: "r-z2", mandantId: "m-100", rechnungsNummer: "RE-Z2", betragCent: 5000, bezahltCent: 5000, restbetragCent: 0, ueberzahlungCent: 0, status: "bezahlt", waehrung: "EUR", bankRueckmeldungen: [], ablehnungen: [], ruecklastschriften: [], zahlungen: [] },
+        ],
+        importierteDateien: {},
+        importierteMsgIds: {},
+        gebuchteReferenzen: {},
+        offeneSammler: {},
+        aufgeloesteSammler: {},
+        klaerungsfaelle: [
+          { id: "kl-zero-fee", status: "offen", mandantId: "m-100", betragCent: 10000, waehrung: "EUR", cdtDbtInd: "DBIT", rsnCd: "MD01", referenz: "REF-ZF", batchKey: "m-100|ref:ZF", gebuehrenCent: 0, gebuehrenDetails: [{ hinweis: "0-EUR" }] },
+        ],
+        offeneLaeufe: {},
+        audit: [],
+        zaehler: { klaerung: 1, audit: 0, lauf: 0 },
+      },
+    });
+    const zeroFeeRes = await manuellZuordnen({
+      store: zeroFeeStore,
+      klaerungId: "kl-zero-fee",
+      zuordnungen: [
+        { rechnungId: "r-z1", betragCent: 5000 },
+        { rechnungId: "r-z2", betragCent: 5000 },
+      ],
+      mandantId: "m-100",
+      urheber: "tester",
+      grund: "Split ohne Gebuehrenbetrag",
+      jetzt: "2026-12-29T12:00:00Z",
+    });
+    expect(zeroFeeRes.ok).toBe(true);
+    expect(zeroFeeRes.gebuehrenKlaerungId).toBeUndefined();
+    const zeroStand = await abgleichStatusLesen({ store: zeroFeeStore, mandantId: "m-100" });
+    expect(zeroStand.klaerungsfaelle.filter((k) => k.grund === "gebuehren_zuordnung_unklar")).toHaveLength(0);
   });
 });
