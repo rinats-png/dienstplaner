@@ -297,24 +297,34 @@ export default async function branchenregelwerke(req) {
       const jetztIso = new Date().toISOString();
 
       if (aktion === "pruefen") {
-        const stichtagRoh = typeof rumpf.stichtag === "string"
-          ? rumpf.stichtag
-          : (rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext) && typeof rumpf.kontext.stichtag === "string"
-            ? rumpf.kontext.stichtag
-            : null);
+        const kontextObj = rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext)
+          ? rumpf.kontext
+          : null;
         if (rumpf.stichtag !== undefined && rumpf.stichtag !== null && !tagGueltig(rumpf.stichtag)) {
           return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
         }
+        if (kontextObj && kontextObj.stichtag !== undefined && kontextObj.stichtag !== null && !tagGueltig(kontextObj.stichtag)) {
+          return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+        }
+        if (kontextObj && kontextObj.heute !== undefined && kontextObj.heute !== null && !tagGueltig(kontextObj.heute)) {
+          return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+        }
+        const stichtagRoh = typeof rumpf.stichtag === "string"
+          ? rumpf.stichtag
+          : (kontextObj && typeof kontextObj.stichtag === "string" ? kontextObj.stichtag : null);
         const val = validiereBranchenregelwerk(rumpf.regelwerk);
         const konflikte = erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant, { stichtag: stichtagRoh });
         const konfliktErklaerung = erklaereRegelwerkKonflikte(rumpf.regelwerk, mandant, { stichtag: stichtagRoh });
         const planpruefung = rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext)
           ? pruefePlanMitBranchenregelwerk(rumpf.regelwerk, { ...rumpf.kontext, mandant, ...(stichtagRoh && !rumpf.kontext.stichtag ? { stichtag: stichtagRoh } : {}) })
           : null;
-        const status = val.arbzgVerstoesse.length > 0 || !val.ok ? 422 : 200;
-        const code = val.arbzgVerstoesse.length > 0 ? "ARBZG_VERLETZUNG" : val.ok ? "OK" : "SCHEMA_UNGUELTIG";
+        const planVerletzt = Boolean(planpruefung && (planpruefung.status === "verletzt" || planpruefung.ok === false));
+        const status = val.arbzgVerstoesse.length > 0 || !val.ok || planVerletzt ? 422 : 200;
+        const code = val.arbzgVerstoesse.length > 0
+          ? "ARBZG_VERLETZUNG"
+          : (!val.ok ? "SCHEMA_UNGUELTIG" : (planVerletzt ? "PLAN_VERLETZT" : "OK"));
         return antwort({
-          ok: val.ok && (!planpruefung || planpruefung.status !== "verletzt"),
+          ok: val.ok && !planVerletzt,
           code,
           validierung: val,
           konflikte,

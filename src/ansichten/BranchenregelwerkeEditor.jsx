@@ -15,6 +15,7 @@ import {
   QUELLE_BETRIEBLICH,
   Z5_BRANCHENPAKET_PROFILE,
   berechneRegelwerkPruefsumme,
+  enthaeltPersonenmerkmal,
   erkenneRegelwerkKonflikte,
   erklaereRegelwerkKonflikte,
   exportiereBranchenregelwerk,
@@ -118,7 +119,6 @@ function feldEinheitLabel(einheit) {
   }
 }
 
-const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
 const PEBEM_PG_LABELS = Object.freeze([
   ["pg1", "PG 1"],
   ["pg2", "PG 2"],
@@ -471,7 +471,7 @@ export function BranchenregelwerkeEditor({
     const n = String(regelwerk?.name || "").trim();
     if (!n) return "Bitte eine Bezeichnung eingeben.";
     if (n.length > 120) return "Die Bezeichnung darf höchstens 120 Zeichen lang sein.";
-    if (PERSONENMERKMAL_RE.test(n)) return "Die Bezeichnung darf kein Personenmerkmal (Gesundheit, Leistung, Fehlzeit, Verhalten) nennen.";
+    if (enthaeltPersonenmerkmal(n)) return "Die Bezeichnung darf kein Personenmerkmal (Gesundheit, Leistung, Fehlzeit, Verhalten) nennen.";
     return "";
   }, [regelwerk?.name]);
   const idFehler = useMemo(() => {

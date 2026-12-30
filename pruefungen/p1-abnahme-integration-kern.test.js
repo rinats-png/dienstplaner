@@ -982,7 +982,7 @@ describe("W-OP-75 Echtserver-Integration (Instanz A: NODE_ENV=production, AUSFAL
     const htmlVoll = renderToStaticMarkup(h(PebemHinweis, { m: nach.mandant, einheit: vollEinheit, fassung, heute: STICHTAG }));
     expect(htmlVoll).toContain("rein hinweisgebend");
     expect(htmlVoll).toContain("vorläufig");
-    expect(htmlVoll).toContain("Kein Fachkraft-Zielanteil hinterlegt (null)");
+    expect(htmlVoll).toContain("Kein Fachkraft-Zielanteil hinterlegt (noch zu pflegen)");
     expect(htmlVoll).not.toContain("Hinterlegter Zielanteil");
     expect(htmlVoll).toContain("FN-12");
     const htmlAmb = renderToStaticMarkup(h(PebemHinweis, { m: nach.mandant, einheit: ambEinheit, fassung, heute: STICHTAG }));
