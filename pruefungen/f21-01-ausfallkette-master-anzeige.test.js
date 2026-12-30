@@ -145,6 +145,12 @@ describe("Server: GET /api/bestand meldet den Master nur an Leitung und Planung"
           zustellpruefungRef: "ZP-TEST-2101",
         },
       };
+      // D-01 / L1: Echte (nicht-trockene) Mail- und Push-Zustellbelege im isolierten Teststore hinterlegen.
+      const { statusSchluessel: zustellStatusSchluessel } = await import("../server/lib/versand.mjs");
+      const zpStore = Z.laden();
+      const zpZeit = "2026-12-20T09:00:00.000Z";
+      await zpStore.setJSON(zustellStatusSchluessel(base.raum, m.id, "zp-mail-2101", "mail"), { status: "gesendet", versuche: 1, zeit: zpZeit, nid: "zp-mail-2101" });
+      await zpStore.setJSON(zustellStatusSchluessel(base.raum, m.id, "zp-push-2101", "push"), { status: "gesendet", versuche: 1, zeit: zpZeit, nid: "zp-push-2101" });
       const setupPut = await Z.bearer(Z.daten, "/api/bestand", base.token, { methode: "PUT", rumpf: { bestand: b, etag: getRes.daten.etag } });
       expect(setupPut.status, JSON.stringify(setupPut.daten).slice(0, 200)).toBe(200);
 

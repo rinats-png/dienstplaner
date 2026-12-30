@@ -25,6 +25,10 @@ import { ersatzKandidaten, ERSATZ_DIREKT_POOL_INTERN, KANDIDATEN_MAX } from "./e
 
 /** Sicherheitsdeckel für aufwendige Nicht-Domino-Folgeprüfungen je Ranglisten-Berechnung (5.000-MA-Schutz). */
 const FOLGE_PRUEF_MAX = 100;
+/** Obergrenze neu zu startender Ketten pro einzelner Speicheraktion (Schutz vor Ketten-Flut, L3). */
+export const MAX_KETTEN_PRO_SPEICHERN = 25;
+/** Obergrenze gleichzeitig nicht-terminaler Ausfallketten je Betrieb (L3). */
+export const MAX_OFFENE_KETTEN_MANDANT = 100;
 import { folgeHinderung } from "./engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "./vorgabenwirkung.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
