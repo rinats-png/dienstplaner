@@ -81,8 +81,9 @@ describe("82: F5-Sprachvorlagen (en, pl, tr) und A11y-Sprachkennzeichnung", () =
 
   it("hält in allen türkischen Vorlagen durchgängig die Höflichkeitsform", () => {
     const tr = uebersetzteVorlage("tr", "dienstbeginn_erinnerung");
-    expect(tr.text).toContain("çalışma planınıza bakın");
-    expect(tr.text).not.toContain("çalışma planına bakın");
+    expect(tr.text).toContain("vardiyanız varsa lütfen başlangıç saatini CENTRIC üzerinden kontrol edin");
+    expect(tr.text).not.toContain("vardiyaya planlandıysanız");
+    expect(tr.text).not.toMatch(/\bvardiyan varsa\b|\bkontrol et\b/i);
   });
 
   it("kennzeichnet übersetzten Text und deutsches Original per lang-Attribut (WCAG 3.1.2)", () => {
@@ -92,12 +93,12 @@ describe("82: F5-Sprachvorlagen (en, pl, tr) und A11y-Sprachkennzeichnung", () =
         status: "ok",
         sprache: "tr",
         vorlage: { id: "dienstplan_veroeffentlicht", titel: "Dienstplan veröffentlicht" },
-        entwurf: { betreff: "Çalışma planı yayınlandı: Kasım 2026", text: "Merhaba" },
+        entwurf: { betreff: "Çalışma planı yayımlandı: Kasım 2026", text: "Merhaba" },
         original: { betreff: "Dienstplan November 2026 veröffentlicht", text: "Guten Tag" },
         empfaenger: [],
       },
     }));
-    expect(html).toContain('<span lang="tr">Çalışma planı yayınlandı: Kasım 2026</span>');
+    expect(html).toContain('<span lang="tr">Çalışma planı yayımlandı: Kasım 2026</span>');
     expect(html).toMatch(/<textarea[^>]*lang="tr"/);
     expect(html).toContain('<p lang="de">Dienstplan November 2026 veröffentlicht</p>');
     expect(html).toContain('<p lang="de">Guten Tag</p>');

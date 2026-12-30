@@ -35,13 +35,13 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
   it("Englisch: alle fünf Vorlagen exakt (Datum, Monat, Uhrzeit in der Sprache; Namen aus dem Betrieb unverändert)", async () => {
     const erw = {
       schichtwechsel: ["Shift change on Wednesday, 4 November 2026",
-        "Hello, there is a shift change. Date: Wednesday, 4 November 2026. Affected shift: Früh (06:00 to 14:00) in the area Wohnbereich Lindenhof. Please check your schedule in CENTRIC. Thank you."],
+        "Hello, the shift schedule has changed for Wednesday, 4 November 2026. Shift: Früh (06:00 to 14:00). Area: Wohnbereich Lindenhof. Please check your schedule in CENTRIC. Thank you."],
       planaenderung: ["Schedule change on Wednesday, 4 November 2026",
-        "Hello, there is a change in the schedule for the area Wohnbereich Ahornweg. Date: Wednesday, 4 November 2026. Please check your schedule in CENTRIC. Thank you."],
+        "Hello, the schedule has changed for Wednesday, 4 November 2026. Area: Wohnbereich Ahornweg. Please check your schedule in CENTRIC. Thank you."],
       dienstplan_veroeffentlicht: ["Schedule published: November 2026", "Hello, the schedule has been published. Month: November 2026. Please check your shifts in CENTRIC. Thank you."],
       erinnerung_dienstplan: ["Schedule reminder: December 2026", "Hello, a friendly reminder: please check your schedule in CENTRIC. Month: December 2026. Thank you."],
       dienstbeginn_erinnerung: ["Shift reminder: Thursday, 5 November 2026",
-        "Hello, a friendly reminder about the start of your shift, if you are scheduled. Date: Thursday, 5 November 2026. Shift: Nacht (21:15 to 06:15), area: Wohnbereich Ahornweg. Please check the schedule in CENTRIC. Thank you."],
+        "Hello, a friendly reminder about the start of your shift, if you are scheduled. Date: Thursday, 5 November 2026. Shift: Nacht (21:15 to 06:15). Area: Wohnbereich Ahornweg. Please check the schedule in CENTRIC. Thank you."],
     };
     for (const id of Object.keys(erw)) {
       const r = await ruf({ ...A[id], sprache: "en" });
@@ -58,12 +58,20 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
   });
   it("Polnisch und Türkisch: Datum, Monat und Uhrzeit in der Sprache", async () => {
     const pl = await ruf({ ...A.schichtwechsel, sprache: "pl" });
-    expect(pl.entwurf.betreff).toBe("Zmiana dyżuru: środa, 4 listopada 2026");
-    expect(pl.entwurf.text).toContain("Dotyczy dyżuru Früh (od 06:00 do 14:00) w obszarze Wohnbereich Lindenhof.");
-    expect((await ruf({ ...A.dienstplan_veroeffentlicht, sprache: "pl" })).entwurf.betreff).toBe("Opublikowano grafik: listopad 2026");
+    expect(pl.entwurf.betreff).toBe("Aktualizacja grafiku pracy: środa, 4 listopada 2026");
+    expect(pl.entwurf.text).toContain("zaktualizowano grafik pracy na dzień środa, 4 listopada 2026. Zmiana: Früh (od 06:00 do 14:00). Obszar: Wohnbereich Lindenhof.");
+    expect(pl.entwurf.text).not.toMatch(/dyżur/i);
+    const plVer = await ruf({ ...A.dienstplan_veroeffentlicht, sprache: "pl" });
+    expect(plVer.entwurf.betreff).toBe("Opublikowano grafik pracy: listopad 2026");
+    expect(plVer.entwurf.text).toContain("Prosimy o sprawdzenie swoich zmian w CENTRIC.");
     const tr = await ruf({ ...A.schichtwechsel, sprache: "tr" });
     expect(tr.entwurf.betreff).toBe("Vardiya değişikliği: 4 Kasım 2026, Çarşamba");
     expect(tr.entwurf.text).toContain("Etkilenen vardiya: Früh (06:00 - 14:00), bölüm: Wohnbereich Lindenhof.");
+    const trVer = await ruf({ ...A.dienstplan_veroeffentlicht, sprache: "tr" });
+    expect(trVer.entwurf.betreff).toBe("Çalışma planı yayımlandı: Kasım 2026");
+    expect(trVer.entwurf.text).toContain("çalışma planı yayımlandı.");
+    const trBeg = await ruf({ ...A.dienstbeginn_erinnerung, sprache: "tr" });
+    expect(trBeg.entwurf.text).toBe("Merhaba, 5 Kasım 2026, Perşembe tarihinde vardiyanız varsa lütfen başlangıç saatini CENTRIC üzerinden kontrol edin. Vardiya: Nacht (21:15 - 06:15). Bölüm: Wohnbereich Ahornweg. Teşekkürler.");
     expect((await ruf({ ...A.erinnerung_dienstplan, sprache: "tr" })).entwurf.betreff).toBe("Çalışma planı hatırlatması: Aralık 2026");
   });
   it("„de“ ausdrücklich = ohne Angabe (keine zusätzlichen Schlüssel)", async () => {

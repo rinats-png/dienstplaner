@@ -34,12 +34,21 @@ const lies = (rel) => readFileSync(resolve(process.cwd(), rel), "utf8");
 
 describe("Wave-30 / ID 82: FREMDSPRACHEN_HINWEISE KI-Review-Korrekturen & ehrliches geprueft: false", () => {
   it("pl und tr nutzen präzise, idiomatische Formulierungen ohne Fehlübersetzung oder Kalque", () => {
-    // Polnisch: kein „native speakera“, kein „uprawnioną osobę“ (rechtlich befugt statt qualifiziert)
+    // Polnisch: kein „native speakera“, kein „uprawnioną osobę“ (rechtlich befugt), kein „biegle“ (nur fließend statt Muttersprachlichkeit)
     for (const feld of ["hinweis", "modellHinweis"]) {
       const plText = FREMDSPRACHEN_HINWEISE.pl[feld];
       expect(plText, `pl.${feld}`).not.toContain("native speakera");
       expect(plText, `pl.${feld}`).not.toContain("uprawnioną osobę");
-      expect(plText, `pl.${feld}`).toContain("osobę biegle władającą językiem ani przez inną wykwalifikowaną osobę");
+      expect(plText, `pl.${feld}`).not.toContain("biegle");
+      expect(plText, `pl.${feld}`).toContain("osobę, dla której ten język jest ojczysty, ani przez inną wykwalifikowaną osobę");
+    }
+
+    // Englisch: expliziter Entwurfshinweis und Prüfung durch sprachkundige Person
+    for (const feld of ["hinweis", "modellHinweis"]) {
+      const enText = FREMDSPRACHEN_HINWEISE.en[feld];
+      expect(enText, `en.${feld}`).toContain("draft translation");
+      expect(enText, `en.${feld}`).toContain("has not been reviewed by a native speaker");
+      expect(enText, `en.${feld}`).toContain("Please have a qualified speaker review it before sending.");
     }
 
     // Türkisch: kein unvollständiger Lehnausdruck „ve ana dili konuşan“
@@ -137,34 +146,50 @@ describe("W13 / ID 82: Strikte Paritäts-, Diakritika-, Terminologie- & XSS-/BiD
       ...Object.values(trSd.texte).flatMap((v) => [v.betreff, v.text]),
     ].join(" ");
 
-    // Polnisch: alle vorkommenden Diakritika (ą ć ę ł ń ś ź ż) + keine ASCII-Ersatzformen / Mojibake
-    for (const ch of ["ą", "ć", "ę", "ł", "ń", "ś", "ź", "ż"]) {
+    // Polnisch: alle vorkommenden Diakritika (ą ę ł ń ś ź) + keine ASCII-Ersatzformen / Mojibake / „dyżur“
+    for (const ch of ["ą", "ę", "ł", "ń", "ś", "ź"]) {
       expect(plKorpus, `pl:${ch}`).toContain(ch);
     }
-    expect(plKorpus).not.toMatch(/\b(Dzien|sroda|piatek|poniedzialek|dyzur|dyzuru|miesiac|sprawdzic|Dziekujemy|Panstwo|dzialu|nastapila|zostal|pazdziernik|wrzesien|styczen|kwiecien|sierpien|grudzien)\b/i);
+    expect(plKorpus).not.toMatch(/dyżur/i);
+    expect(plKorpus).not.toMatch(/\b(Dzien|sroda|piatek|poniedzialek|dyzur|dyzuru|miesiac|sprawdzic|jesli|poczatku|Dziekujemy|Panstwo|dzialu|nastapila|zostal|pazdziernik|wrzesien|styczen|kwiecien|sierpien|grudzien)\b/i);
 
     // Türkisch: alle vorkommenden Diakritika (ç Ç ğ ı ö ş Ş ü) + keine ASCII-Ersatzformen / Mojibake
     for (const ch of ["ç", "Ç", "ğ", "ı", "ö", "ş", "Ş", "ü"]) {
       expect(trKorpus, `tr:${ch}`).toContain(ch);
     }
-    expect(trKorpus).not.toMatch(/\b(Calisma|calisma|plani|yayinlandi|degisikligi|degisiklik|Lutfen|lutfen|Tesekkurler|bolum|bolumunun|hatirlatma|hatirlatmasi|Carsamba|Persembe|Subat|Agustos|Eylul|Kasim|Aralik|Sali|Mayis|baslangici)\b/);
+    expect(trKorpus).not.toMatch(/\b(Calisma|calisma|plani|yayinlandi|yayimlandi|degisikligi|degisiklik|Lutfen|lutfen|Tesekkurler|bolum|bolumunun|hatirlatma|hatirlatmasi|Carsamba|Persembe|Subat|Agustos|Eylul|Kasim|Aralik|Sali|Mayis|baslangici)\b/);
+    expect(trKorpus).not.toContain("yayınlandı");
+    expect(trKorpus).not.toContain("vardiyaya planlandıysanız");
     expect(plKorpus).not.toMatch(/Ã|Å|Ä|\ufffd/);
     expect(trKorpus).not.toMatch(/Ã|Å|Ä|\ufffd/);
   });
 
   it("idiomatische & arbeitsrechtliche Fachterminologie in en/pl/tr (keine Komma-Betreffe, klares falls/if, TDK-Satzanfang)", () => {
+    expect(uebersetzteVorlage("en", "schichtwechsel").text).not.toContain("there is a shift change");
+    expect(uebersetzteVorlage("en", "schichtwechsel").text).toContain("the shift schedule has changed for {Datum}. Shift: {Dienstart} ({Uhrzeit}). Area: {Einheit}.");
+    expect(uebersetzteVorlage("en", "planaenderung").text).toContain("Area: {Einheit}.");
     expect(uebersetzteVorlage("en", "dienstbeginn_erinnerung").text).toContain("if you are scheduled");
     expect(uebersetzteVorlage("en", "dienstbeginn_erinnerung").text).not.toContain("in case you are scheduled");
 
-    expect(uebersetzteVorlage("pl", "erinnerung_dienstplan").betreff).toBe("Przypomnienie o grafiku: {Monat}");
-    expect(uebersetzteVorlage("pl", "dienstbeginn_erinnerung").betreff).toBe("Przypomnienie o dyżurze: {Datum}");
+    expect(uebersetzteVorlage("pl", "schichtwechsel").betreff).toBe("Aktualizacja grafiku pracy: {Datum}");
+    expect(uebersetzteVorlage("pl", "planaenderung").betreff).toBe("Zmiana w grafiku pracy: {Datum}");
+    expect(uebersetzteVorlage("pl", "dienstplan_veroeffentlicht").betreff).toBe("Opublikowano grafik pracy: {Monat}");
+    expect(uebersetzteVorlage("pl", "dienstplan_veroeffentlicht").text).toContain("Prosimy o sprawdzenie swoich zmian w CENTRIC.");
+    expect(uebersetzteVorlage("pl", "erinnerung_dienstplan").betreff).toBe("Przypomnienie o grafiku pracy: {Monat}");
+    expect(uebersetzteVorlage("pl", "dienstbeginn_erinnerung").betreff).toBe("Przypomnienie o zmianie roboczej: {Datum}");
+    expect(uebersetzteVorlage("pl", "dienstbeginn_erinnerung").text).toContain("jeśli są Państwo wpisani do grafiku pracy");
     for (const [id, v] of Object.entries(sprachdaten("pl").texte)) {
-      expect(v.text, `pl:${id}`).toMatch(/[Pp]rosimy sprawdzić .+ w CENTRIC\./);
+      expect(v.text, `pl:${id}`).toMatch(/[Pp]rosimy o sprawdzenie .+ w CENTRIC\./);
+      expect(v.text, `pl:${id}`).not.toMatch(/dyżur/i);
+      expect(v.betreff, `pl:${id}`).not.toMatch(/dyżur/i);
     }
 
     expect(uebersetzteVorlage("tr", "planaenderung").betreff).toBe("Çalışma planı değişikliği: {Datum}");
+    expect(uebersetzteVorlage("tr", "dienstplan_veroeffentlicht").betreff).toBe("Çalışma planı yayımlandı: {Monat}");
+    expect(uebersetzteVorlage("tr", "dienstplan_veroeffentlicht").text).toContain("çalışma planı yayımlandı.");
     expect(uebersetzteVorlage("tr", "erinnerung_dienstplan").betreff).toBe("Çalışma planı hatırlatması: {Monat}");
     expect(uebersetzteVorlage("tr", "dienstbeginn_erinnerung").betreff).toBe("Vardiya hatırlatması: {Datum}");
+    expect(uebersetzteVorlage("tr", "dienstbeginn_erinnerung").text).toContain("{Datum} tarihinde vardiyanız varsa lütfen başlangıç saatini CENTRIC üzerinden kontrol edin.");
     expect(uebersetzteVorlage("tr", "erinnerung_dienstplan").text).toContain("hatırlatma: Lütfen CENTRIC'teki çalışma planınızı kontrol edin.");
   });
 
