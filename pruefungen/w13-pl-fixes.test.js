@@ -202,6 +202,51 @@ describe("W13B P1 — RBAC server-side PUT /api/bestand (m.matrix, m.name, m.bun
     expect(orgFelderGeaendert(alt, arrayVersuch)).toMatch(/Betriebseinstellung/);
     expect(orgFelderAusGespeichert(alt, arrayVersuch).einstellungen).toEqual(alt.einstellungen);
   });
+
+  it("P3 (#1099): gleichJson vergleicht Objekte schlüsselreihenfolge-unabhängig ohne falsches 403 ORG_FELD_GESCHUETZT", async () => {
+    const alt = betrieb({
+      zuschlaege: { nacht: { prozent: 25, ab: "22:00" }, feiertag: { prozent: 100, ab: "00:00" } },
+      einstellungen: {
+        ...betrieb().einstellungen,
+        urlaubsregeln: { uebertrag: 5, verfall: "03-31", sonder: [undefined, NaN, Infinity, -0] },
+      },
+      qualifikationen: [{ id: "q1", name: "Erste Hilfe", gueltigMonate: 24 }],
+      einheiten: [{ id: "e1", name: "Schichtgruppe 1", versatz: 0, ppugvBereich: { aktiv: true, schluessel: "A" } }],
+    });
+
+    const umgedreht = {
+      ...kopie(alt),
+      matrix: Object.fromEntries(Object.entries(alt.matrix).reverse()),
+      zuschlaege: {
+        feiertag: { ab: "00:00", prozent: 100 },
+        nacht: { ab: "22:00", prozent: 25, ignoriert: undefined },
+      },
+      einstellungen: {
+        ...alt.einstellungen,
+        urlaubsregeln: {
+          sonder: [null, null, null, 0],
+          verfall: "03-31",
+          uebertrag: 5,
+        },
+      },
+      qualifikationen: [{ gueltigMonate: 24, name: "Erste Hilfe", id: "q1" }],
+      einheiten: [{ id: "e1", name: "Schichtgruppe 1", versatz: 0, ppugvBereich: { schluessel: "A", aktiv: true } }],
+    };
+    expect(orgFelderGeaendert(alt, umgedreht)).toBeNull();
+
+    // Array-Reihenfolge bleibt relevant
+    const falscheArrayReihenfolge = kopie(alt);
+    falscheArrayReihenfolge.einstellungen.urlaubsregeln.sonder = [0, null, null, null];
+    expect(orgFelderGeaendert(alt, falscheArrayReihenfolge)).toMatch(/Betriebseinstellung/);
+
+    // E2E via PUT /api/bestand: PL sendet unveränderte matrix mit umgekehrter Schlüsselreihenfolge -> 200
+    const { p, nach } = await plPut((m) => {
+      m.matrix = Object.fromEntries(Object.entries(m.matrix).reverse());
+      m.abweichungen["a1|2027-01-11"] = "F";
+    });
+    expect(p.status, JSON.stringify(p)).toBe(200);
+    expect(nach.abweichungen["a1|2027-01-11"]).toBe("F");
+  });
 });
 
 describe("W13B P1 — Dienstmodell-Bewertung rankt nicht_bewertbar hinter gemessene Modelle", () => {

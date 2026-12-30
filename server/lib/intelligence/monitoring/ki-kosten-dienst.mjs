@@ -718,11 +718,20 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
 function kundenRowZuUi(z) {
   const preisNettoEuro = mikroZuEuro(z.erwarteterNettoUmsatzMikro);
   const apiBudgetEuro = mikroZuEuro(z.apiBudgetMikro);
-  const kalkulierteKostenEuro = mikroZuEuro(z.kostenIstMikro);
+  const kostenUnbekanntAnzahl = Number.isInteger(z.kostenUnbekanntAnzahl) && z.kostenUnbekanntAnzahl > 0
+    ? z.kostenUnbekanntAnzahl
+    : 0;
+  const kostenReserviertBeiUnbekanntMikro = Number.isInteger(z.kostenReserviertBeiUnbekanntMikro) && z.kostenReserviertBeiUnbekanntMikro > 0
+    ? z.kostenReserviertBeiUnbekanntMikro
+    : 0;
+  const kostenUnvollstaendig = Boolean(z.kostenUnvollstaendig) || kostenUnbekanntAnzahl > 0;
+  const kalkulierteKostenEuro = kostenUnvollstaendig && z.kostenIstMikro === 0
+    ? null
+    : mikroZuEuro(z.kostenIstMikro);
   const reserviertEuro = mikroZuEuro(z.kostenReserviertMikro);
   const budgetRestEuro = mikroZuEuro(z.budgetRestMikro);
-  const deckungsbeitragEuro = mikroZuEuro(z.deckungsbeitragMikro);
-  const prognoseEuro = mikroZuEuro(z.prognoseMonatsendeMikro);
+  const deckungsbeitragEuro = kostenUnvollstaendig ? null : mikroZuEuro(z.deckungsbeitragMikro);
+  const prognoseEuro = kostenUnvollstaendig ? null : mikroZuEuro(z.prognoseMonatsendeMikro);
   const trendWert = z.kostenEntwicklung?.vormonat?.richtung || z.kostenEntwicklung?.vortag?.richtung || "—";
   const addOns = [];
   if (z.zusatzpakete > 0) addOns.push(`${z.zusatzpakete}× Zusatzpaket`);
@@ -745,6 +754,9 @@ function kundenRowZuUi(z) {
     apiBudgetEuro,
     kalkulierteKostenEuro,
     kostenEuro: kalkulierteKostenEuro,
+    kostenUnbekanntAnzahl,
+    kostenReserviertBeiUnbekanntMikro,
+    kostenUnvollstaendig,
     reserviertEuro,
     budgetRestEuro,
     budgetProzent: z.budgetAuslastungProzent,
@@ -757,7 +769,7 @@ function kundenRowZuUi(z) {
     kategorie: z.kategorie || "kunde",
     betriebHash: z.betriebHash,
     istNeukunde: z.istNeukunde === true,
-    margeProzent: (typeof z.erwarteterNettoUmsatzMikro === "number" && z.erwarteterNettoUmsatzMikro > 0 && typeof z.deckungsbeitragMikro === "number")
+    margeProzent: (!kostenUnvollstaendig && typeof z.erwarteterNettoUmsatzMikro === "number" && z.erwarteterNettoUmsatzMikro > 0 && typeof z.deckungsbeitragMikro === "number")
       ? Math.round((z.deckungsbeitragMikro / z.erwarteterNettoUmsatzMikro) * 1000) / 10
       : null,
     erschoepfungEta: z.erschoepfungDatumBerlin || null,

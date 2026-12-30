@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { erzeugeVerbrauchSpeicher } from "../server/lib/intelligence/monitoring/verbrauch-speicher.mjs";
 import { erzeugeKiKostenDienst } from "../server/lib/intelligence/monitoring/ki-kosten-dienst.mjs";
+import { zuordnungErstellen, auditBetriebKennungFuer } from "../server/lib/intelligence/monitoring/kunden-zuordnung.mjs";
 import { kiKostenBehandeln } from "../server/funktionen/ki-kosten.mjs";
 import { bestandSchreiben } from "../server/lib/bestand.mjs";
 import { BetreiberKiKostenAnsicht } from "../src/ansichten/betreiber-ki-kosten.jsx";
@@ -407,5 +408,161 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     const uiSrc = readFileSync(join(WURZEL, "src/ansichten/betreiber-ki-kosten.jsx"), "utf8");
     const qKundenBlock = uiSrc.match(/const qKunden = baueQuery\(\{[\s\S]*?\}\);/);
     expect(qKundenBlock?.[0] || "").toContain("kategorie,");
+  });
+
+  it("P3 (#1089): uebersicht leitet kategorie weiter, zuordnungErstellen/kundenKostenListe propagieren unbekannte Kosten für zugeordnete Kunden, UI erzwingt Ganzzahlen", async () => {
+    const kiStore = memStore();
+    const hauptStore = memStore();
+    await bestandSchreiben(hauptStore, "w15-test", {
+      version: 9,
+      mandanten: [
+        {
+          id: "m-kunde-unk",
+          name: "Unbekannt GmbH",
+          status: "aktiv",
+          kategorie: "kunde",
+          preisversion: "2026-12-24",
+          preisgestaltung: { intelligence: { tarif: "max", ab: "2026-12", zustimmung: { von: "Leitung", datum: "2026-12-01" } } },
+          personen: [],
+          einheiten: [],
+          dienstarten: [],
+          qualifikationen: [],
+          abweichungen: {},
+        },
+        {
+          id: "m-dev-w15",
+          name: "Dev Intern",
+          status: "aktiv",
+          kategorie: "entwicklung",
+          tarif: "pro",
+          personen: [],
+          einheiten: [],
+          dienstarten: [],
+          qualifikationen: [],
+          abweichungen: {},
+        },
+      ],
+    }, { durch: "W15 Test" });
+
+    const vs = erzeugeVerbrauchSpeicher({ store: kiStore, unterSperre: noLock, jetzt: () => NOW_MS });
+    const realHash = auditBetriebKennungFuer("w15-test", 0);
+    await vs.erfassen(baseEvent({
+      vorgangId: "m-unk-1",
+      aufrufId: "m-unk-1-1",
+      mandantId: "m-kunde-unk",
+      betriebHash: realHash,
+      tarifId: "max",
+      kategorie: "kunde",
+      funktionId: "54-F2",
+      funktionCode: "F2",
+      funktionTitel: "Regel-Erklärer",
+      tokens: { eingabeUncached: 0, cache: 0, toolUse: 0, eingabeGesamt: 0, ausgabeKandidaten: 0, thinking: 0, ausgabeGesamt: 0, gesamt: 0 },
+      creditsReserviert: 1,
+      creditsVerbraucht: 0,
+      kostenReserviertMikro: 500_000,
+      kostenIstMikro: null,
+      kostenQuelle: "unbekannt",
+      status: "zeit",
+      httpStatus: null,
+      finishReason: null,
+      antwortzeitMs: 30000,
+    }));
+    await vs.zusammenfassen({ monat: MONAT });
+
+    // Direkter Test von zuordnungErstellen
+    const zRes = zuordnungErstellen({
+      monat: MONAT,
+      heuteTagBerlin: TAG,
+      jetztMs: NOW_MS,
+      mandanten: [{
+        id: "m-kunde-unk",
+        raum: "w15-test",
+        kategorie: "kunde",
+        preisversion: "2026-12-24",
+        preisgestaltung: { intelligence: { tarif: "max", ab: "2026-12", zustimmung: { von: "Leitung", datum: "2026-12-01" } } },
+      }],
+      kostenRollup: {
+        monat: MONAT,
+        betriebe: {
+          "m-kunde-unk": {
+            kostenIstMikro: 0,
+            kostenReserviertMikro: 500_000,
+            kostenUnbekanntAnzahl: 1,
+            kostenReserviertBeiUnbekanntMikro: 500_000,
+            creditsVerbraucht: 0,
+            aufrufe: 1,
+          },
+        },
+      },
+    });
+    expect(zRes.betriebe[0].kostenUnbekanntAnzahl).toBe(1);
+    expect(zRes.betriebe[0].kostenReserviertBeiUnbekanntMikro).toBe(500_000);
+    expect(zRes.betriebe[0].kostenUnvollstaendig).toBe(true);
+    expect(zRes.gesamt.kostenUnbekanntAnzahl).toBe(1);
+    expect(zRes.gesamt.kostenReserviertBeiUnbekanntMikro).toBe(500_000);
+    expect(zRes.gesamt.kostenUnvollstaendig).toBe(true);
+    expect(zRes.gesamtAlle.kostenUnbekanntAnzahl).toBe(1);
+
+    // Zugeordneter Kunde über kundenKostenListe & kundenKostenDetail darf nie 0,00 € vollständig erscheinen
+    const dienst = erzeugeKiKostenDienst({ unterSperre: noLock, hauptStore });
+    const ueb = await dienst.verbrauchSpeicher.verbrauchsUebersichtLesen({
+      store: kiStore, zeitraum: "monat", von: null, bis: null, kategorie: null, jetzt: () => NOW_MS,
+    });
+    const kListe = await dienst.kundenZuordnung.kundenKostenListe({
+      store: kiStore, verbrauch: ueb, zeitraum: "monat", jetzt: () => NOW_MS,
+    });
+    const kundeRow = kListe.kunden.find((k) => k.mandantId === "m-kunde-unk");
+    expect(kundeRow).toBeTruthy();
+    expect(kundeRow.kostenUnbekanntAnzahl).toBe(1);
+    expect(kundeRow.kostenReserviertBeiUnbekanntMikro).toBe(500_000);
+    expect(kundeRow.kostenUnvollstaendig).toBe(true);
+    expect(kundeRow.kalkulierteKostenEuro).toBeNull();
+    expect(kundeRow.kostenEuro).toBeNull();
+    expect(kundeRow.deckungsbeitragEuro).toBeNull();
+    expect(kundeRow.margeProzent).toBeNull();
+    expect(kundeRow.prognoseEuro).toBeNull();
+
+    const mUeb = await dienst.verbrauchSpeicher.verbrauchsEintraegeFuerMandant({
+      store: kiStore, mandantId: "m-kunde-unk", zeitraum: "monat", von: null, bis: null, jetzt: () => NOW_MS,
+    });
+    const kDetail = await dienst.kundenZuordnung.kundenKostenDetail({
+      store: kiStore, mandantId: "m-kunde-unk", verbrauch: mUeb, zeitraum: "monat", jetzt: () => NOW_MS,
+    });
+    expect(kDetail?.kunde?.kostenUnbekanntAnzahl).toBe(1);
+    expect(kDetail?.kunde?.kostenReserviertBeiUnbekanntMikro).toBe(500_000);
+    expect(kDetail?.kunde?.kostenUnvollstaendig).toBe(true);
+    expect(kDetail?.kunde?.kalkulierteKostenEuro).toBeNull();
+    expect(kDetail?.kunde?.kostenEuro).toBeNull();
+
+    // GET /api/betreiber/ki-kosten/uebersicht übergibt param.kategorie an kundenKostenListe
+    let gesendeteKategorie = null;
+    const origListe = dienst.kundenZuordnung.kundenKostenListe;
+    const spyDeps = makeDeps(kiStore, {
+      ...dienst,
+      kundenZuordnung: {
+        ...dienst.kundenZuordnung,
+        async kundenKostenListe(args) {
+          gesendeteKategorie = args.kategorie;
+          return origListe(args);
+        },
+      },
+    });
+    const resUeb = await kiKostenBehandeln(
+      new Request("http://localhost/api/betreiber/ki-kosten/uebersicht?zeitraum=monat&kategorie=entwicklung"),
+      spyDeps,
+    );
+    expect(resUeb.status).toBe(200);
+    expect(gesendeteKategorie).toBe("entwicklung");
+    const bodyUeb = await resUeb.json();
+    expect(bodyUeb.kpis?.aktiveBetriebe).toBe(1);
+
+    // UI: Zusätzliche Kunden <Inp type="number"> nutzt step=1 und Ganzzahl-Clamping
+    const uiSrc = readFileSync(join(WURZEL, "src/ansichten/betreiber-ki-kosten.jsx"), "utf8");
+    const htmlSim = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      simZusatzKunden: 5,
+    }));
+    expect(htmlSim).toMatch(/type="number"[^>]*step="1"/);
+    expect(uiSrc).toContain("Math.max(0, Math.min(10000, Math.trunc(Number(e.target.value) || 0)))");
   });
 });
