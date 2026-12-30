@@ -919,7 +919,7 @@ export function rotationSchichtGekuerzt(gespeichert, geschickt, ctx) {
    eigenen Teil-Sichten anschließend weiter. */
 const EINSTELLUNGEN_ERLAUBT_BASIS = Object.freeze([
   "geoPruefung", "geoModus",
-  "planFreigabePflicht", "brEntwurfVerbergen", "entwurfsmodell",
+  "planFreigabePflicht", "brEntwurfVerbergen",
   "wochenstunden", "sollWochenstunden",
   "maxUrlaubJeEinheit", "urlaubsanspruch", "urlaubsfristen", "resturlaubHinweise",
   "ausgleichGrenze", "ausgleichFristMonate", "ausgleichWochen",
@@ -952,6 +952,12 @@ function einstellungenPositiv(w, rolle) {
   const aus = {};
   for (const [k, v] of Object.entries(w)) {
     if (EINSTELLUNGEN_ERLAUBT_SET.has(k)) { aus[k] = v; continue; }
+    if (k === "entwurfsmodell") {
+      /* Nur `aktiv` geht hinaus (betriebMarkiert liest ausschließlich e.aktiv === true);
+         von, am, nachweisStand, rechtsgrundlage, verlauf, migration und uebergangGemeldet bleiben intern. */
+      if (istObj(v)) aus.entwurfsmodell = { aktiv: v.aktiv === true };
+      continue;
+    }
     if (k === "mitbestimmungsnachweis") {
       if (rolle === "betriebsrat") {
         const proj = mitbestimmungsnachweisBR(v);
