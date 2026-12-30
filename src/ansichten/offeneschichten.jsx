@@ -29,13 +29,15 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const darfVergebenAll = darf(sitz, "plan.edit.all");
   const darfVergeben = darf(sitz, "plan.edit.unit") || darfVergebenAll;
   const poolIds = useMemo(() => new Set((m.einheiten || []).filter((e) => e && e.pool).map((e) => String(e.id))), [m.einheiten]);
-  const darfPersonVergeben = (b, tag) => {
+  const darfPersonVergeben = (b, ausschreibung) => {
     if (darfVergebenAll) return true;
-    if (!b || !b.person) return false;
-    if (String(b.personId) === String(sitz.person.id)) return true;
+    if (!sitz.person || !b || !b.person || !ausschreibung) return false;
     const eigenE = eigeneEinheitVon(sitz);
     if (!eigenE || poolIds.has(String(eigenE))) return false;
-    const zielE = einheitAm(b.person, tag);
+    if (ausschreibung.einheitId === null || ausschreibung.einheitId === undefined
+      || String(ausschreibung.einheitId) !== String(eigenE)) return false;
+    if (String(b.personId) === String(sitz.person.id)) return true;
+    const zielE = einheitAm(b.person, ausschreibung.datum);
     return !!zielE && !poolIds.has(String(zielE)) && String(zielE) === String(eigenE);
   };
   const [gewaehlt, setGewaehlt] = useState(null);
@@ -235,7 +237,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                                   <span><span className="nurLeser">{g.art === "plus" ? "Für: " : g.art === "minus" ? "Gegen: " : ""}</span>{g.text}</span>
                                 </div>))}
                             </div>)}
-                          {darfPersonVergeben(b, a.datum) ? (
+                          {darfPersonVergeben(b, a) ? (
                             <Btn kind={i === 0 ? "primary" : "plain"} style={{ width: "100%" }}
                               onClick={() => akt.mitWarnung(m, { titel: "Offene Schicht vergeben",
                                 eintraege: [{ personId: b.personId, datum: a.datum, dienstId: a.dienstId }],

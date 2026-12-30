@@ -5623,7 +5623,8 @@ async function behandeln(req, context, ctx) {
             const danach = await bestandLesen(store, s.bestand);
             const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
             if (mD) {
-              const heuteAK = betriebstag(new Date());
+              const jetztAK = new Date();
+              const heuteAK = betriebstag(jetztAK);
               if (x.fallK.bis >= heuteAK) {
                 const startAK = x.fallK.von < heuteAK ? heuteAK : x.fallK.von;
                 const spanne = Math.max(1, Math.min(366, Math.floor((Date.parse(`${x.fallK.bis}T00:00:00Z`) - Date.parse(`${startAK}T00:00:00Z`)) / 86_400_000) + 1));
@@ -5647,7 +5648,7 @@ async function behandeln(req, context, ctx) {
                     einheitId: fund.einheitId,
                     ausloeser: "krankmeldung_endgueltig",
                     ausfallPersonId: x.fallK.personId,
-                    jetzt: new Date(),
+                    jetzt: jetztAK,
                     opt: {
                       notfallParallel: rumpf && rumpf.notfallParallel === true,
                       versandAktiv: AUSFALLKETTE_AN === true,
@@ -5655,7 +5656,7 @@ async function behandeln(req, context, ctx) {
                         raum: s.bestand,
                         mandantId: mD.id,
                         kette,
-                        jetzt: new Date(),
+                        jetzt: jetztAK,
                         masterAn: AUSFALLKETTE_AN,
                         versandAktiv: AUSFALLKETTE_AN === true,
                       }),

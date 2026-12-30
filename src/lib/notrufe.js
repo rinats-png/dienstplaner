@@ -29,7 +29,11 @@ export function notrufEmpfaenger(m, personId, datum) {
   /* Zuerst die eigene Schichtverantwortung, dann die Planung, dann die
      Leitung. Nicht alle gleichzeitig — sonst fühlt sich niemand zuständig. */
   const stufen = [
-    m.personen.filter((x) => x.rolle === "subplaner" && einheitAm(x, tag) === eid),
+    m.personen.filter((x) => {
+      if (x.rolle !== "subplaner" || eid === null || eid === undefined) return false;
+      const xEid = einheitAm(x, tag);
+      return xEid !== null && xEid !== undefined && String(xEid) === String(eid);
+    }),
     m.personen.filter((x) => x.rolle === "planer"),
     m.personen.filter((x) => x.rolle === "leitung"),
   ];

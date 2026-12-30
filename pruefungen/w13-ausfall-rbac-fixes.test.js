@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import net from "node:net";
 import { spawn } from "node:child_process";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { zusammenfuehren, einheitZusammen } from "../server/lib/rechte.mjs";
-import { tauschZustimmungFehler } from "../server/lib/tausch-gegenseite.mjs";
+import { tauschZustimmungFehler, partnerFeldFuerEigenen } from "../server/lib/tausch-gegenseite.mjs";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 import { ketteAnlegen } from "../server/lib/ausfallkette.mjs";
 import { ketteSchluessel, ketteSteuernAktion } from "../server/lib/ausfallkette-takt.mjs";
@@ -154,11 +155,11 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect(ok.mandant.anfragen.find((a) => a.id === "ma-open").status).toBe("genehmigt");
   });
 
-  it("P1-1c: tauschZustimmungFehler blockiert Änderungen an partnerId/von/bis eines bereits genehmigten Tauschs", () => {
+  it("P1-1c: tauschZustimmungFehler blockiert Änderungen an typ/personId/partnerId/dienstId/von/bis/status eines bereits genehmigten Tauschs", () => {
     const m = basisMandant();
     m.anfragen = [{
       id: "sw-1", typ: "tausch", personId: "ma1", partnerId: "ma2", partnerAntwort: "zugestimmt",
-      von: D1, bis: D1, status: "genehmigt",
+      dienstId: "F", von: D1, bis: D1, status: "genehmigt",
     }];
     expect(tauschZustimmungFehler(m, {
       ...m, anfragen: [{ ...m.anfragen[0], partnerId: "ma3", partnerAntwort: "offen" }],
@@ -169,7 +170,41 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect(tauschZustimmungFehler(m, {
       ...m, anfragen: [{ ...m.anfragen[0], partnerId: null, partnerAntwort: undefined }],
     }, "pl")).toMatch(/genehmigt/);
+    expect(tauschZustimmungFehler(m, {
+      ...m, anfragen: [{ ...m.anfragen[0], typ: "abwesenheit" }],
+    }, "pl")).toMatch(/genehmigt/);
+    expect(tauschZustimmungFehler(m, {
+      ...m, anfragen: [{ ...m.anfragen[0], personId: "ma3" }],
+    }, "pl")).toMatch(/genehmigt/);
+    expect(tauschZustimmungFehler(m, {
+      ...m, anfragen: [{ ...m.anfragen[0], dienstId: "S" }],
+    }, "pl")).toMatch(/genehmigt/);
+    expect(tauschZustimmungFehler(m, {
+      ...m, anfragen: [{ ...m.anfragen[0], status: "offen" }],
+    }, "pl")).toMatch(/genehmigt/);
     expect(tauschZustimmungFehler(m, m, "pl")).toBeNull();
+  });
+
+  it("P1-1d: partnerFeldFuerEigenen setzt partnerAntwort bei Änderung von Tag/Dienst eines offenen Tauschs auf 'offen' zurück", () => {
+    const vorher = { id: "sw-open", typ: "tausch", personId: "ma1", partnerId: "ma2", partnerAntwort: "zugestimmt", partnerAntwortZeit: "30.12.2026", von: D1, bis: D1, dienstId: "F", status: "offen" };
+    expect(partnerFeldFuerEigenen(vorher, { ...vorher }).partnerAntwort).toBe("zugestimmt");
+    expect(partnerFeldFuerEigenen(vorher, { ...vorher, von: D2, bis: D2 }).partnerAntwort).toBe("offen");
+    expect(partnerFeldFuerEigenen(vorher, { ...vorher, bis: D2 }).partnerAntwort).toBe("offen");
+    expect(partnerFeldFuerEigenen(vorher, { ...vorher, dienstId: "S" }).partnerAntwort).toBe("offen");
+    expect(partnerFeldFuerEigenen(vorher, { ...vorher, partnerId: "ma3" }).partnerAntwort).toBe("offen");
+  });
+
+  it("P1-1e: anfragenZusammen vermeidet Duplikat-Kollision bei eigener Kennung in anderer Schreibung (5 vs '5')", () => {
+    const m = basisMandant();
+    m.anfragen = [{ id: 5, typ: "abwesenheit", art: "urlaub", personId: "ma1", von: D1, bis: D1, status: "offen", text: "orig" }];
+    const alt = { version: BESTAND_VERSION, mandanten: [m] };
+    const neu = structuredClone(alt);
+    neu.mandanten[0].anfragen.push({ id: "5", typ: "abwesenheit", art: "urlaub", personId: "ma1", von: D2, bis: D2, status: "offen", text: "dup" });
+    const erg = zusammenfuehren(alt, neu, { rolle: "mitarbeiter", person: "ma1", betrieb: 0 });
+    expect(erg.verweigert).toBeUndefined();
+    expect(erg.mandanten[0].anfragen).toHaveLength(1);
+    expect(erg.mandanten[0].anfragen[0].id).toBe(5);
+    expect(erg.mandanten[0].anfragen[0].text).toBe("orig");
   });
 
   it("P1-2: lange rückwirkende Krankmeldung verbraucht MAX_KETTEN_PRO_SPEICHERN nicht mit vergangenen Tagen und startet Ketten für künftige Tage", async () => {
@@ -227,7 +262,15 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
       if (prevPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = prevPfeffer;
     }
 
-    const port = 43210 + Math.floor(Math.random() * 400);
+    const port = await new Promise((resolve, reject) => {
+      const srv = net.createServer();
+      srv.once("error", reject);
+      srv.listen(0, "127.0.0.1", () => {
+        const addr = srv.address();
+        const p = typeof addr === "object" && addr ? addr.port : 0;
+        srv.close(() => resolve(p));
+      });
+    });
     const basis = `http://127.0.0.1:${port}`;
     const proc = spawn(process.execPath, ["server.mjs"], {
       cwd: WURZEL,
@@ -277,6 +320,14 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
       const zukunftsKetten = (rStat.data.ketten || []).filter((k) => k.datum >= HEUTE && k.datum <= FUTURE_LONG && k.dienstId === "F");
       expect(zukunftsKetten.length).toBe(4);
       expect(zukunftsKetten.every((k) => k.datum >= HEUTE)).toBe(true);
+
+      // Rein vergangene Krankmeldung (bis < heuteAK) startet keine Kette (ma2, keine Überschneidung mit ma1)
+      const rVerg = await api("/api/krankmeldung", { methode: "POST", token: tokPl, body: { aktion: "melden", personId: "ma2", von: addDays(HEUTE, -5), bis: addDays(HEUTE, -3) } });
+      expect(rVerg.status).toBe(200);
+      const rVergFin = await api("/api/krankmeldung", { methode: "POST", token: tokPl, body: { aktion: "endgueltig", id: rVerg.data.fall.id } });
+      expect(rVergFin.status).toBe(200);
+      const rStat2 = await api("/api/ausfallkette-status", { token: tokPl });
+      expect((rStat2.data.ketten || []).filter((k) => k.datum < HEUTE)).toEqual([]);
     } finally {
       proc.kill("SIGTERM");
       await new Promise((r) => proc.once("exit", r));
@@ -309,6 +360,18 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect((htmlPl.match(/>Einteilen</g) || []).length).toBe(3);
     expect(htmlPl).not.toContain("Vergabe über Planung");
 
+    // Fremde Einheit an der Ausschreibung: auch eigene Bewerbung nicht durch SV vergebbar
+    const mFremd = {
+      ...m,
+      ausschreibungen: [{ ...m.ausschreibungen[0], einheitId: "E2", bewerbungen: [{ personId: "sv1", zeit: `${HEUTE}T07:00:00.000Z`, text: "self" }] }],
+    };
+    const htmlSvFremd = renderToStaticMarkup(React.createElement(OffeneSchichten, {
+      sitz: { rolle: "subplaner", mandant: mFremd, person: mFremd.personen.find((p) => p.id === "sv1") },
+      akt, gehZu: () => {},
+    }));
+    expect((htmlSvFremd.match(/>Einteilen</g) || []).length).toBe(0);
+    expect(htmlSvFremd).toContain("Vergabe über Planung");
+
     const sichtQuelle = readFileSync(path.join(WURZEL, "server/lib/sicht.mjs"), "utf8");
     expect(sichtQuelle).toContain("Pool- und fremde\n   Personen vergibt die Planung");
   });
@@ -334,6 +397,17 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect(fut.bewerbungen[0].text.length).toBe(500);
     expect(fut.bewerbungen[0].spoofField).toBeUndefined();
     expect(fut.bewerbungen[0].hinweise).toEqual(["Hinweis 1"]);
+
+    // SV-Pfad (bewerbungenZusammen): vergangene Ausschreibung ignoriert neue eigene Bewerbung
+    const svErg = einheitZusammen(m, {
+      ...m,
+      ausschreibungen: [
+        { ...m.ausschreibungen[0], bewerbungen: [{ personId: "sv1", zeit: `${HEUTE}T08:00:00.000Z`, text: "alt" }] },
+        m.ausschreibungen[1],
+      ],
+    }, { rolle: "subplaner", person: "sv1", betrieb: 0 });
+    expect(svErg.ok).toBe(true);
+    expect(svErg.mandant.ausschreibungen.find((a) => a.id === "as-past").bewerbungen).toEqual([]);
   });
 
   it("P2-5a: notfall_oeffnen aus ESKALIERT liefert daten.status", async () => {
@@ -376,7 +450,7 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     }
   });
 
-  it("P2-5b: notrufEmpfaenger löst fehlendes Datum mit heute() auf und schließt die meldende Person selbst aus", () => {
+  it("P2-5b: notrufEmpfaenger löst fehlendes Datum mit heute() auf, schließt sich selbst aus und vermeidet null===null-Treffer", () => {
     const m = basisMandant();
     const ids = notrufEmpfaenger(m, "sv1", undefined).map((p) => p.id);
     expect(ids).toContain("sv1b");
@@ -384,5 +458,15 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect(ids).toContain("lt");
     expect(ids).not.toContain("sv1");
     expect(ids).not.toContain("sv2");
+
+    // Zwei Personen ohne Einheit (einheitAm === null) dürfen sich nicht über null === null treffen
+    m.personen.push(
+      { id: "maNoUnit", vorname: "N", nachname: "A", rolle: "mitarbeiter", status: "aktiv", eintritt: "2025-01-01", zugehoerigkeit: [], qualifikationen: [] },
+      { id: "svNoUnit", vorname: "N", nachname: "S", rolle: "subplaner", status: "aktiv", eintritt: "2025-01-01", zugehoerigkeit: [], qualifikationen: [] },
+    );
+    const noUnitIds = notrufEmpfaenger(m, "maNoUnit", D1).map((p) => p.id);
+    expect(noUnitIds).not.toContain("svNoUnit");
+    expect(noUnitIds).toContain("pl");
+    expect(noUnitIds).toContain("lt");
   });
 });

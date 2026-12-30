@@ -473,6 +473,9 @@ function anfragenZusammen(alt, neu, ich, personen = []) {
          andere unzulässige Änderungen; dieselbe Antwort wie für eine Kennung, die es nicht gibt. Kein neuer Antrag
          unter anderer Kennung (ein zweiter, nicht bestellter Vorgang); so halten es Krankmeldung und Notruf schon. */
       if (vorher) uebergangen.add(a.id);   // gleiche Schreibung: unten zurückgelegt; sonst bleibt er ohnehin
+    } else if (!vorher && eigeneK.has(String(a.id))) {
+      /* W13-B: eigene Kennung in anderer Schreibung ("5" vs 5) still übergehen — keine Duplikat-Kollision. */
+      continue;
     } else if (eigenerEintrag(a, ich) && (a.typ === "einsatz" || (vorher && vorher.typ === "einsatz"))) {
       /* Review W10 H-3: Einsatzanfragen legt die Planung an; Beschäftigte legen keine an, machen keinen Antrag dazu und
          ändern ein Angebot nicht (Zusage über POST /api/einsatz-zusagen). Still übergangen wie andere unzulässige
@@ -4686,9 +4689,10 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           const istMeine = (b) => b && eigen(b.personId);
           const neu = Array.isArray(x.bewerbungen) ? x.bewerbungen : [];
           if (gleich(alt.filter(istMeine), neu.filter(istMeine))) return alt;     // eigene unverändert
-          /* Nicht mehr offen (vergeben, zurückgezogen): keine neue oder geänderte eigene Bewerbung, zurückziehen bleibt
-             (wie bei Beschäftigten, ausschreibungenZusammen). Still übergangen. */
-          if (!ausschreibungOffen(vorher) && meineB(x).length) return alt;
+          /* Nicht mehr offen oder vergangen: keine neue oder geänderte eigene Bewerbung, zurückziehen bleibt
+             (wie bei Beschäftigten, ausschreibungenZusammen, W13-B). Still übergangen. */
+          const vergangen = typeof vorher.datum === "string" && DATUM.test(vorher.datum) && vorher.datum < heute;
+          if ((!ausschreibungOffen(vorher) || vergangen) && meineB(x).length) return alt;
           return [...alt.filter((b) => !istMeine(b)), ...meineB(x)];
         };
         const ersetzt = new Map();
