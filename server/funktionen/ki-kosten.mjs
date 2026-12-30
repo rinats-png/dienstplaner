@@ -308,7 +308,7 @@ function zeitraumParameterPruefen(searchParams, { mitKategorie = false } = {}) {
 }
 
 function kundenFilterPruefen(searchParams) {
-  const zr = zeitraumParameterPruefen(searchParams);
+  const zr = zeitraumParameterPruefen(searchParams, { mitKategorie: true });
   if (zr.fehler) return zr;
   const sucheRoh = searchParams.get("suche");
   let suche = "";
@@ -675,7 +675,7 @@ export async function kiKostenKundenHandler(req, deps = {}) {
       zeitraum: filter.zeitraum,
       von: filter.von,
       bis: filter.bis,
-      kategorie: null,
+      kategorie: filter.kategorie,
       jetzt: () => jetztMs,
       ...(qa ? { qaRaum: qa.raum, hauptStore: auth.sitzungStore } : {}),
     });
@@ -685,6 +685,7 @@ export async function kiKostenKundenHandler(req, deps = {}) {
       zeitraum: filter.zeitraum,
       von: filter.von,
       bis: filter.bis,
+      kategorie: filter.kategorie,
       suche: filter.suche,
       tarif: filter.tarif,
       warnstatus: filter.warnstatus,

@@ -831,6 +831,8 @@ function summenAusEreignissen(ereignisse) {
   let creditsVerbraucht = 0;
   let kostenIstMikro = 0;
   let kostenReserviertMikro = 0;
+  let kostenUnbekanntAnzahl = 0;
+  let kostenReserviertBeiUnbekanntMikro = 0;
   let latenzSumme = 0;
   let latenzAnzahl = 0;
   const nachFunktion = new Map();
@@ -852,10 +854,15 @@ function summenAusEreignissen(ereignisse) {
     if (ev.status === "ok") erfolgreich += 1;
     else if (ev.status && ev.status !== "vor_transport" && ev.status !== "abgebrochen_vor_anbieter") fehler += 1;
     creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
+    const istKostenBekannt = Number.isFinite(ev.kostenIstMikro) || Number.isFinite(ev.kostenMikro);
     const km = Number.isFinite(ev.kostenIstMikro) ? ev.kostenIstMikro : (Number.isFinite(ev.kostenMikro) ? ev.kostenMikro : 0);
     const kr = Number.isFinite(ev.kostenReserviertMikro) ? ev.kostenReserviertMikro : 0;
     kostenIstMikro += km;
     kostenReserviertMikro += kr;
+    if (!istKostenBekannt) {
+      kostenUnbekanntAnzahl += 1;
+      kostenReserviertBeiUnbekanntMikro += kr;
+    }
     if (Number.isFinite(ev.antwortzeitMs) && ev.antwortzeitMs >= 0) {
       latenzSumme += ev.antwortzeitMs;
       latenzAnzahl += 1;
@@ -909,22 +916,47 @@ function summenAusEreignissen(ereignisse) {
     nachKategorie.set(kat, (nachKategorie.get(kat) || 0) + km);
 
     const mid = ev.mandantId || ev.betriebHash || "unbekannt";
-    const mE = nachMandant.get(mid) || { aufrufe: 0, letzteNutzung: null, creditsVerbraucht: 0, kostenIstMikro: 0, kostenReserviertMikro: 0 };
+    const mE = nachMandant.get(mid) || {
+      aufrufe: 0,
+      letzteNutzung: null,
+      creditsVerbraucht: 0,
+      kostenIstMikro: 0,
+      kostenReserviertMikro: 0,
+      kostenUnbekanntAnzahl: 0,
+      kostenReserviertBeiUnbekanntMikro: 0,
+      kategorie: kat,
+    };
     mE.aufrufe += 1;
     mE.creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
     mE.kostenIstMikro += km;
     mE.kostenReserviertMikro += kr;
+    if (!istKostenBekannt) {
+      mE.kostenUnbekanntAnzahl += 1;
+      mE.kostenReserviertBeiUnbekanntMikro += kr;
+    }
     if (typeof ev.zeitpunktIso === "string" && (!mE.letzteNutzung || ev.zeitpunktIso > mE.letzteNutzung)) {
       mE.letzteNutzung = ev.zeitpunktIso;
     }
     nachMandant.set(mid, mE);
 
     if (typeof ev.betriebHash === "string" && ev.betriebHash) {
-      const bE = nachBetriebHash.get(ev.betriebHash) || { aufrufe: 0, letzteNutzung: null, creditsVerbraucht: 0, kostenIstMikro: 0, kostenReserviertMikro: 0 };
+      const bE = nachBetriebHash.get(ev.betriebHash) || {
+        aufrufe: 0,
+        letzteNutzung: null,
+        creditsVerbraucht: 0,
+        kostenIstMikro: 0,
+        kostenReserviertMikro: 0,
+        kostenUnbekanntAnzahl: 0,
+        kostenReserviertBeiUnbekanntMikro: 0,
+      };
       bE.aufrufe += 1;
       bE.creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
       bE.kostenIstMikro += km;
       bE.kostenReserviertMikro += kr;
+      if (!istKostenBekannt) {
+        bE.kostenUnbekanntAnzahl += 1;
+        bE.kostenReserviertBeiUnbekanntMikro += kr;
+      }
       if (typeof ev.zeitpunktIso === "string" && (!bE.letzteNutzung || ev.zeitpunktIso > bE.letzteNutzung)) {
         bE.letzteNutzung = ev.zeitpunktIso;
       }
@@ -939,6 +971,8 @@ function summenAusEreignissen(ereignisse) {
     creditsVerbraucht,
     kostenIstMikro,
     kostenReserviertMikro,
+    kostenUnbekanntAnzahl,
+    kostenReserviertBeiUnbekanntMikro,
     durchschnittLatenzMs: latenzAnzahl > 0 ? Math.round(latenzSumme / latenzAnzahl) : null,
     tokens: { eingabeToken, ausgabeToken, cacheToken, thinkingToken, toolUseToken, gesamt: eingabeToken + ausgabeToken },
     nachFunktion: [...nachFunktion.values()],
@@ -1087,6 +1121,13 @@ function erzeugeAdapter(standardOpts = {}) {
       const aufrufeGesamt = qaRaum ? detail.aufrufe : Math.max(auswertung.summen?.aufrufe || 0, detail.aufrufe);
       const kostenIstMikro = qaRaum ? detail.kostenIstMikro : Math.max(auswertung.summen?.kostenIstMikro || 0, detail.kostenIstMikro);
       const kostenReserviertMikro = qaRaum ? detail.kostenReserviertMikro : Math.max(auswertung.summen?.kostenReserviertMikro || 0, detail.kostenReserviertMikro);
+      const kostenUnbekanntAnzahl = qaRaum
+        ? detail.kostenUnbekanntAnzahl
+        : Math.max(auswertung.summen?.kostenUnbekanntAnzahl || 0, detail.kostenUnbekanntAnzahl);
+      const kostenReserviertBeiUnbekanntMikro = qaRaum
+        ? detail.kostenReserviertBeiUnbekanntMikro
+        : Math.max(auswertung.summen?.kostenReserviertBeiUnbekanntMikro || 0, detail.kostenReserviertBeiUnbekanntMikro);
+      const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0;
       const creditsGesamt = qaRaum ? detail.creditsVerbraucht : Math.max(auswertung.summen?.creditsVerbraucht || 0, detail.creditsVerbraucht);
 
       return {
@@ -1098,7 +1139,10 @@ function erzeugeAdapter(standardOpts = {}) {
         creditsGesamt,
         kostenIstMikro,
         kostenReserviertMikro,
-        kostenGesamtEuro: mikroZuEuro(kostenIstMikro),
+        kostenUnbekanntAnzahl,
+        kostenReserviertBeiUnbekanntMikro,
+        kostenUnvollstaendig,
+        kostenGesamtEuro: kostenUnvollstaendig && kostenIstMikro === 0 ? null : mikroZuEuro(kostenIstMikro),
         durchschnittLatenzMs: detail.durchschnittLatenzMs,
         tokens: detail.tokens,
         nachMonat: detail.nachMonat,
@@ -1133,7 +1177,10 @@ function erzeugeAdapter(standardOpts = {}) {
         ungeklaerteAufrufe: roh.filter((e) => e.status === "unklar" || e.abgleichStatus === "abweichung").length,
         creditsVerbraucht: summen.creditsVerbraucht,
         kostenIstMikro: summen.kostenIstMikro,
-        kostenEuro: mikroZuEuro(summen.kostenIstMikro),
+        kostenUnbekanntAnzahl: summen.kostenUnbekanntAnzahl,
+        kostenReserviertBeiUnbekanntMikro: summen.kostenReserviertBeiUnbekanntMikro,
+        kostenUnvollstaendig: summen.kostenUnbekanntAnzahl > 0,
+        kostenEuro: summen.kostenUnbekanntAnzahl > 0 && summen.kostenIstMikro === 0 ? null : mikroZuEuro(summen.kostenIstMikro),
         letzteNutzung: summen.nachMandant.get(mandantId)?.letzteNutzung
           || roh.reduce((max, ev) => (typeof ev.zeitpunktIso === "string" && (!max || ev.zeitpunktIso > max) ? ev.zeitpunktIso : max), null),
         nachBetriebHash: Object.fromEntries(summen.nachBetriebHash.entries()),
@@ -1169,7 +1216,9 @@ function erzeugeAdapter(standardOpts = {}) {
           cacheToken: tok.cache ?? ev.cacheToken ?? 0,
           thinkingToken: tok.thinking ?? ev.thinkingToken ?? 0,
           creditsVerbraucht: ev.creditsVerbraucht ?? 0,
-          kostenEuro: mikroZuEuro(ev.kostenIstMikro ?? 0),
+          kostenEuro: ev.kostenIstMikro === null || ev.kostenIstMikro === undefined || !Number.isFinite(ev.kostenIstMikro)
+            ? null
+            : mikroZuEuro(ev.kostenIstMikro),
           abgleichStatus: ev.abgleichStatus || "offen",
         };
       });
@@ -1188,7 +1237,7 @@ function erzeugeAdapter(standardOpts = {}) {
   };
 
   const kundenZuordnung = {
-    async kundenKostenListe({ store, verbrauch, zeitraum, von = null, bis = null, suche = "", tarif = "", warnstatus = "", sort = "kosten", richtung = "desc", jetzt, hauptStore = null, qaRaum = null }) {
+    async kundenKostenListe({ store, verbrauch, zeitraum, von = null, bis = null, kategorie = null, suche = "", tarif = "", warnstatus = "", sort = "kosten", richtung = "desc", jetzt, hauptStore = null, qaRaum = null }) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const { mandanten, rechnungen, zaehlerStand, grosskunden } = await mandantenUndRechnungenLaden({
@@ -1275,7 +1324,7 @@ function erzeugeAdapter(standardOpts = {}) {
           letzteNutzung: extra.letzteNutzung || null,
           prognoseEuro: null,
           warnstatus: "hinweis",
-          kategorie: "kunde",
+          kategorie: extra.kategorie || "kunde",
           betriebHash: mid,
           istNeukunde: false,
           margeProzent: null,
@@ -1294,6 +1343,10 @@ function erzeugeAdapter(standardOpts = {}) {
       }
       if (warnstatus && warnstatus !== "alle") {
         kunden = kunden.filter((k) => warnstatusPasst(k.warnstatus, warnstatus));
+      }
+      const katN = String(kategorie || "").trim().toLowerCase();
+      if (katN && katN !== "alle") {
+        kunden = kunden.filter((k) => String(k.kategorie || "").toLowerCase() === katN);
       }
 
       const faktor = richtung === "asc" ? 1 : -1;
@@ -1442,30 +1495,40 @@ function erzeugeAdapter(standardOpts = {}) {
       const fakturierterUmsatzNettoEuro = kunden?.gesamt && kunden.gesamt.fakturierterNettoUmsatzMikro !== null
         ? mikroZuEuro(kunden.gesamt.fakturierterNettoUmsatzMikro)
         : null;
-      const kalkulierteApiKostenEuro = typeof uebersicht?.kostenGesamtEuro === "number"
-        ? uebersicht.kostenGesamtEuro
-        : mikroZuEuro(uebersicht?.kostenIstMikro ?? 0);
+      const kostenUnbekanntAnzahl = Number.isInteger(uebersicht?.kostenUnbekanntAnzahl) && uebersicht.kostenUnbekanntAnzahl > 0
+        ? uebersicht.kostenUnbekanntAnzahl
+        : 0;
+      const kostenReserviertBeiUnbekanntMikro = Number.isInteger(uebersicht?.kostenReserviertBeiUnbekanntMikro) && uebersicht.kostenReserviertBeiUnbekanntMikro > 0
+        ? uebersicht.kostenReserviertBeiUnbekanntMikro
+        : 0;
+      const kostenUnvollstaendig = Boolean(uebersicht?.kostenUnvollstaendig) || kostenUnbekanntAnzahl > 0;
+      const hatNurUnbekannteKosten = kostenUnvollstaendig && (uebersicht?.kostenIstMikro ?? 0) === 0;
+      const kalkulierteApiKostenEuro = hatNurUnbekannteKosten
+        ? null
+        : (typeof uebersicht?.kostenGesamtEuro === "number"
+          ? uebersicht.kostenGesamtEuro
+          : (typeof uebersicht?.kostenIstMikro === "number" ? mikroZuEuro(uebersicht.kostenIstMikro) : null));
       const aufrufe = uebersicht?.aufrufeGesamt ?? 0;
       const erfolgreich = uebersicht?.erfolgreicheAufrufe ?? 0;
       const fehler = uebersicht?.fehlgeschlageneAufrufe ?? 0;
       const fehlerquoteProzent = aufrufe > 0 ? Math.round((fehler / aufrufe) * 1000) / 10 : null;
-      const kostenProAufrufEuro = aufrufe > 0 && kalkulierteApiKostenEuro !== null
+      const kostenProAufrufEuro = !kostenUnvollstaendig && aufrufe > 0 && kalkulierteApiKostenEuro !== null
         ? Math.round((kalkulierteApiKostenEuro / aufrufe) * 1_000_000) / 1_000_000
         : null;
-      const kostenProKundeEuro = aktiveKunden.length > 0 && kalkulierteApiKostenEuro !== null
+      const kostenProKundeEuro = !kostenUnvollstaendig && aktiveKunden.length > 0 && kalkulierteApiKostenEuro !== null
         ? Math.round((kalkulierteApiKostenEuro / aktiveKunden.length) * 100) / 100
         : null;
       const bs = budgetSchutzAus(budgetStatus);
       const monatsBudget = typeof bs.effektivesMonatsBudgetEuro === "number" && bs.effektivesMonatsBudgetEuro > 0
         ? bs.effektivesMonatsBudgetEuro
         : null;
-      const globalBudgetRestEuro = monatsBudget !== null && kalkulierteApiKostenEuro !== null
+      const globalBudgetRestEuro = !kostenUnvollstaendig && monatsBudget !== null && kalkulierteApiKostenEuro !== null
         ? Math.round((monatsBudget - kalkulierteApiKostenEuro) * 100) / 100
         : null;
-      const deckungsbeitragEuro = erwarteterMonatsumsatzNettoEuro !== null && kalkulierteApiKostenEuro !== null
+      const deckungsbeitragEuro = !kostenUnvollstaendig && erwarteterMonatsumsatzNettoEuro !== null && kalkulierteApiKostenEuro !== null
         ? Math.round((erwarteterMonatsumsatzNettoEuro - kalkulierteApiKostenEuro) * 100) / 100
         : null;
-      const apiKostenQuoteProzent = erwarteterMonatsumsatzNettoEuro !== null && erwarteterMonatsumsatzNettoEuro > 0 && kalkulierteApiKostenEuro !== null
+      const apiKostenQuoteProzent = !kostenUnvollstaendig && erwarteterMonatsumsatzNettoEuro !== null && erwarteterMonatsumsatzNettoEuro > 0 && kalkulierteApiKostenEuro !== null
         ? Math.round((kalkulierteApiKostenEuro / erwarteterMonatsumsatzNettoEuro) * 1000) / 10
         : null;
       const creditsGebuchtGesamt = kunden?.gesamt ? kunden.gesamt.creditsGebucht : null;
@@ -1542,6 +1605,9 @@ function erzeugeAdapter(standardOpts = {}) {
           erwarteterMonatsumsatzNettoEuro,
           fakturierterUmsatzNettoEuro,
           kalkulierteApiKostenEuro,
+          kostenUnbekanntAnzahl,
+          kostenReserviertBeiUnbekanntEuro: mikroZuEuro(kostenReserviertBeiUnbekanntMikro),
+          kostenUnvollstaendig,
           bestaetigteGoogleKostenEuro,
           googleSynchronisiert: googleSync,
           creditsVerbraucht: creditsVerbrauchtGesamt,
@@ -1570,6 +1636,20 @@ function erzeugeAdapter(standardOpts = {}) {
     async simulationBerechnen({ eingabe, basisDaten }) {
       const zusatzKunden = Math.max(0, Math.min(10_000, Math.round(Number(eingabe?.zusatzKunden) || 0)));
       const mix = istObjekt(eingabe?.mix) ? eingabe.mix : { intelligence: 50, plus: 35, max: 15 };
+      if (zusatzKunden === 0) {
+        return {
+          zusatzKunden: 0,
+          mix,
+          zusatzApiBudgetEuro: 0,
+          zusatzUmsatzNettoEuro: 0,
+          zusatzDeckungsbeitragEuro: 0,
+          gedeckt: true,
+          deckungStatus: "Gedeckt",
+          deckungWarnung: null,
+          deckungPruefung: null,
+          stufen: [],
+        };
+      }
       const bs = budgetSchutzAus(basisDaten);
       const g = basisDaten?.guthaben;
       const guthabenMikro = g && Number.isSafeInteger(g.verfuegbarGesichertMikro) && g.verfuegbarGesichertMikro >= 0
@@ -1590,7 +1670,7 @@ function erzeugeAdapter(standardOpts = {}) {
         id: "betreiber_eingabe",
         name: "Betreibersimulation",
         mix,
-        schritte: [zusatzKunden > 0 ? zusatzKunden : 1],
+        schritte: [zusatzKunden],
       }]);
       const sz = Array.isArray(sim?.szenarien) ? sim.szenarien[0] : (Array.isArray(sim) ? sim[0] : null);
       const stufe = sz && sz.gueltig && sz.stufen[0] ? sz.stufen[0] : null;
@@ -1599,7 +1679,7 @@ function erzeugeAdapter(standardOpts = {}) {
       const zusatzDeckungsbeitragEuro = zusatzUmsatzNettoEuro !== null && zusatzApiBudgetEuro !== null
         ? Math.round((zusatzUmsatzNettoEuro - zusatzApiBudgetEuro) * 100) / 100
         : null;
-      const deckung = stufe && zusatzKunden > 0
+      const deckung = stufe
         ? buchungsDeckungPruefen(basisEingabe, {
           budgetMikroEuro: stufe.zusaetzlichesBudgetMikroEuro,
           anzahl: 1,
