@@ -1350,12 +1350,38 @@ const ohneSurgeW85 = (datei, t) => {
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
 const B09_MAILBEST_NEU =
-  '    const t = setTimeout(() => {\n'
-  + '      Promise.resolve(SP.mailBestaetigungStand())\n'
-  + '        .then((s) => { if (aktiv) setStand(s); })\n'
+  '  const laeuftRef = useRef(false);\n'
+  + '  const prevEmailRef = useRef(email);\n\n'
+  + '  /* Neu lesen, wenn sich die Adresse ändert (eine neue Adresse ist unbestätigt).\n'
+  + '     Nach einem Macrotask auf den Abschluss eines ausstehenden oder laufenden Autosaves\n'
+  + '     warten, damit App-Effekte (SP.schreib mit WARTE = 1200 ms) zuerst laufen und der\n'
+  + '     abgefragte Serverstand zur angezeigten Adresse passt. */\n'
+  + '  useEffect(() => {\n'
+  + '    let aktiv = true;\n'
+  + '    const geaendert = prevEmailRef.current !== email;\n'
+  + '    prevEmailRef.current = email;\n'
+  + '    if (geaendert) {\n'
+  + '      setStand((s) => (s ? { ...s, adresse: false, bestaetigt: false, ausstehend: false } : null));\n'
+  + '      setCode("");\n'
+  + '      setMeldung("");\n'
+  + '      setIstFehler(false);\n'
+  + '    }\n'
+  + '    const t = setTimeout(() => {\n'
+  + '      Promise.resolve(SP.speicherFertig())\n'
+  + '        .then(() => {\n'
+  + '          if (!aktiv) return undefined;\n'
+  + '          if (geaendert && (SP.ausstehend() || SP.schreibenAusstehend())) return undefined;\n'
+  + '          return SP.mailBestaetigungStand();\n'
+  + '        })\n'
+  + '        .then((s) => { if (aktiv && s !== undefined) setStand(s); })\n'
   + '        .catch(() => { /* Netzwerk-/Lesefehler ignorieren; keine unbehandelte Ablehnung. */ });\n'
-  + '    }, 800);';
-const B09_MAILBEST_ALT = '    const t = setTimeout(() => { SP.mailBestaetigungStand().then((s) => { if (aktiv) setStand(s); }); }, 800);';
+  + '    }, 0);';
+const B09_MAILBEST_ALT =
+  '  const laeuftRef = useRef(false);\n\n'
+  + '  /* Neu lesen, wenn sich die Adresse ändert (eine neue Adresse ist unbestätigt). */\n'
+  + '  useEffect(() => {\n'
+  + '    let aktiv = true;\n'
+  + '    const t = setTimeout(() => { SP.mailBestaetigungStand().then((s) => { if (aktiv) setStand(s); }); }, 800);';
 const ohneB09MailBestaetigung = (datei, t) => {
   if (datei !== "src/ansichten/mailbestaetigung.jsx") return t;
   if (t.split(B09_MAILBEST_NEU).length !== 2) throw new Error("W-B09-Nachtrag in mailbestaetigung.jsx nicht genau einmal");

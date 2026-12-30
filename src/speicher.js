@@ -1200,6 +1200,7 @@ export function neuLadenPflichtSetzen() {
   neuLadenPflicht = true;
   if (uhr) { clearTimeout(uhr); uhr = null; }
   const a = offen; offen = null;
+  speicherRuhePruefen();
   if (a || gescheitert) pflichtAufnehmen(a);
   else pflichtMelden();
 }
@@ -1214,6 +1215,7 @@ export function teilwegVerwerfen() {
   neuLadenSperre = true;
   teil = null; teilRoh = null; offen = null; gescheitert = null;
   if (uhr) { clearTimeout(uhr); uhr = null; }
+  speicherRuhePruefen();
 }
 
 /* ----------------------- Offline-Stempeln (WP-07) ------------------------
@@ -1757,9 +1759,18 @@ function regelMelden() {
   for (const fn of [...regelBeobachter]) { try { fn(); } catch { /* Anzeige */ } }
 }
 
-/* Der laufende Schreibvorgang, damit man auf ihn warten kann (schreibenAbschliessen). */
+/* Der laufende Schreibvorgang und passive Warter auf das Ende ausstehender Autosaves (speicherFertig). */
 let laufend = null;
+const speicherWarter = new Set();
+function speicherRuhePruefen() {
+  if (!offen && !uhr && !laufend && speicherWarter.size) {
+    const warter = [...speicherWarter];
+    speicherWarter.clear();
+    for (const fn of warter) { try { fn(); } catch { /* egal */ } }
+  }
+}
 function jetztSchreiben(beimSchliessen) {
+  if (!offen && uhr) { clearTimeout(uhr); uhr = null; }
   /* Vierter Review N-2: Schreibvorgänge laufen nacheinander. Ein zweiter, der mit dem alten ETag und
      derselben noch nicht verbrauchten Ausnahmeangabe losginge, bekäme einen 409 und löste einen
      falschen Alarm aus (die eigene Änderung würde verworfen). Er wartet auf den ersten und nimmt
@@ -1779,8 +1790,17 @@ function jetztSchreiben(beimSchliessen) {
   }
   const lauf = vorher ? vorher.catch(() => {}).then(() => ausfuehren(beimSchliessen)) : ausfuehren(beimSchliessen);
   laufend = lauf;
-  lauf.finally(() => { if (laufend === lauf) laufend = null; }).catch(() => {});
+  lauf.finally(() => { if (laufend === lauf) laufend = null; speicherRuhePruefen(); }).catch(() => {});
   return lauf;
+}
+
+/**
+ * Wartet passiv, bis kein ausstehender oder laufender Autosave mehr offen ist (Timer, Warteschlange, Request).
+ * Erzwingt keinen vorzeitigen PUT, wirft nie und löst auch bei Fehler oder Konfliktsperre sauber auf.
+ */
+export function speicherFertig() {
+  if (!offen && !uhr && !laufend) return Promise.resolve();
+  return new Promise((ok) => { speicherWarter.add(ok); });
 }
 
 /**
