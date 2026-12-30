@@ -55,7 +55,7 @@ describe("WerkstattEntwurf (Anzeige der Serverantwort)", () => {
   it("Übersetzung: Hinweis „nicht geprüft“ und die deutsche Fassung daneben", async () => {
     const e = mitHerkunft(await entwurf({ vorlage: "dienstplan_veroeffentlicht", monat: "2026-11", sprache: "pl" }));
     const m = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: e }));
-    for (const w of ["Opublikowano grafik: listopad 2026", e.uebersetzung.hinweis, WERKSTATT_TEXTE.original, "Guten Tag, der Dienstplan ist veröffentlicht."]) expect(m, w).toContain(w);
+    for (const w of ["Opublikowano grafik pracy: listopad 2026", e.uebersetzung.hinweis, WERKSTATT_TEXTE.original, "Guten Tag, der Dienstplan ist veröffentlicht."]) expect(m, w).toContain(w);
   });
   it("Ablehnung wird in Worten gesagt, ohne Entwurf und ohne Empfänger; Schadtext nur als Text", async () => {
     const b = bestand(betrieb()); b.mandanten[0].einstellungen = { planFreigabePflicht: true }; b.mandanten[0].freigaben = {};

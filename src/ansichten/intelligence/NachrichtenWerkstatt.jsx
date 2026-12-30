@@ -35,14 +35,14 @@ export const FREMDSPRACHEN_HINWEISE = Object.freeze({
   en: Object.freeze({
     label: "English",
     entwurfLabel: "Draft (not reviewed)",
-    hinweis: "This translation is pre-formulated and has not been reviewed by a native speaker or qualified person. Please have it checked before sending.",
-    modellHinweis: "This translation was automatically generated and has not been reviewed by a native speaker or qualified person. Please have it checked before sending.",
+    hinweis: "This is a pre-formulated draft translation and has not been reviewed by a native speaker. Please have a qualified speaker review it before sending.",
+    modellHinweis: "This draft translation was automatically generated and has not been reviewed by a native speaker. Please have a qualified speaker review it before sending.",
   }),
   pl: Object.freeze({
     label: "Polski",
     entwurfLabel: "Wersja robocza (niesprawdzona)",
-    hinweis: "To tłumaczenie zostało wstępnie sformułowane i nie zostało sprawdzone przez osobę biegle władającą językiem ani przez inną wykwalifikowaną osobę. Prosimy o weryfikację przed wysłaniem.",
-    modellHinweis: "To tłumaczenie zostało wygenerowane automatycznie i nie zostało sprawdzone przez osobę biegle władającą językiem ani przez inną wykwalifikowaną osobę. Prosimy o weryfikację przed wysłaniem.",
+    hinweis: "To tłumaczenie zostało wstępnie sformułowane i nie zostało sprawdzone przez osobę, dla której ten język jest ojczysty, ani przez inną wykwalifikowaną osobę. Prosimy o weryfikację przed wysłaniem.",
+    modellHinweis: "To tłumaczenie zostało wygenerowane automatycznie i nie zostało sprawdzone przez osobę, dla której ten język jest ojczysty, ani przez inną wykwalifikowaną osobę. Prosimy o weryfikację przed wysłaniem.",
   }),
   tr: Object.freeze({
     label: "Türkçe",
