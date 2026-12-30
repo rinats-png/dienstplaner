@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { koordinateGueltig, EINSATZORT_ARTEN, RADIUS_MIN, RADIUS_MAX, EINSATZORT_RADIUS_VORGABE, radiusGueltig, einsatzortAmVerwendet } from "../../server/lib/geo.mjs";
+import { brancheVon } from "../../server/lib/branchen.mjs";
 import { C } from "../farben.js";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { fDatum, heute } from "../lib/datum.js";
@@ -31,6 +32,7 @@ export function KoordinatenStatus({ ort, onBestaetigen }) {
 export function Einsatzorte({ sitz, akt }) {
   const m = sitz.mandant;
   const liste = m.einsatzorte || [];
+  const pflegeBranche = brancheVon(m.branche).gruppe === "pflege";
   const [name, setName] = useState("");
   return (
     <Card style={{ marginBottom: 20 }}>
@@ -50,7 +52,11 @@ export function Einsatzorte({ sitz, akt }) {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12 }}>
                 <Field label="Bezeichnung"><Inp value={o.name} onChange={(e) => akt.setzeEinsatzort(o.id, { name: e.target.value })} /></Field>
                 <Field label="Art"><Sel value={o.art || "sonstiger"} onChange={(e) => akt.setzeEinsatzort(o.id, { art: e.target.value })}>
-                  {EINSATZORT_ARTEN.map((a) => <option key={a} value={a}>{ART_TEXT[a]}</option>)}</Sel></Field>
+                  {EINSATZORT_ARTEN
+                    .filter((a) => pflegeBranche || a !== "patient" || o.art === "patient")
+                    .map((a) => (
+                      <option key={a} value={a} disabled={a === "patient" && !pflegeBranche}>{ART_TEXT[a]}</option>
+                    ))}</Sel></Field>
                 <GeoZahl label="Breitengrad" wert={o.lat} hinweis="−90 bis 90"
                   gueltig={(x) => koordinateGueltig(x, 0)} onCommit={(x) => akt.setzeEinsatzort(o.id, koordinatenFelder("lat", x))} />
                 <GeoZahl label="Längengrad" wert={o.lon} hinweis="−180 bis 180"

@@ -95,6 +95,36 @@ describe("Einsatzorte verwalten", () => {
     frei[0].props.onClick();
     expect(log).toEqual([["loescheEinsatzort", ["eo2"]]]);
   });
+  it("blendet „patient“ für neue Auswahl außerhalb von Pflege-Branchen aus und erhält bestehende „patient“-Werte lesbar", () => {
+    const optionenJeOrt = (branche, einsatzorte) => {
+      const m = A.leererMandant("Branche-UI", branche === undefined ? "sonstiges" : branche);
+      if (branche === undefined) delete m.branche;
+      else m.branche = branche;
+      m.einsatzorte = einsatzorte;
+      const html = renderToStaticMarkup(h(A.Einsatzorte, { sitz: sitz(m), akt: aufnahme().akt }));
+      return [...html.matchAll(/<select[^>]*>([\s\S]*?)<\/select>/g)].map((x) => x[1]);
+    };
+
+    for (const branche of ["sicherheit", "produktion", "logistik", "sonstiges", undefined]) {
+      const [selectKunde, selectAltPatient] = optionenJeOrt(branche, [
+        { id: "eo-k", name: "Kunde A", art: "kunde" },
+        { id: "eo-p", name: "Bestand B", art: "patient" },
+      ]);
+      expect(selectKunde, String(branche)).not.toContain('value="patient"');
+      expect(selectKunde, String(branche)).not.toContain("Patient/in");
+      expect(selectKunde, String(branche)).toContain('value="kunde"');
+      expect(selectKunde, String(branche)).toContain('value="baustelle"');
+      const patientOption = selectAltPatient.match(/<option[^>]*value="patient"[^>]*>Patient\/in<\/option>/)?.[0] || "";
+      expect(patientOption, String(branche)).toContain("disabled");
+      expect(patientOption, String(branche)).toContain('selected=""');
+    }
+
+    for (const branche of ["pflege", "ambulante_pflege", "klinik", "rettung", "pflegeheim", "krankenhaus"]) {
+      const [selectKunde] = optionenJeOrt(branche, [{ id: "eo-k", name: "Standort A", art: "kunde" }]);
+      expect(selectKunde, branche).toMatch(/<option value="patient">Patient\/in<\/option>/);
+      expect(selectKunde, branche).not.toMatch(/<option[^>]*value="patient"[^>]*disabled/);
+    }
+  });
 });
 
 describe("Anzeige eines gespeicherten Befunds", () => {
