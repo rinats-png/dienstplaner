@@ -13,7 +13,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAnliegen } from "../src/ansichten/mobil.jsx";
 import { TauschFrageTelefon, TauschVorwarnung } from "../src/ansichten/tauschboerse.jsx";
-import { tauschVorwarnung } from "../src/lib/tausch-konflikte.js";
+import { tauschVorwarnung, fremderHinweisText } from "../src/lib/tausch-konflikte.js";
 import { heute } from "../src/lib/datum.js";
 import { addDays } from "../src/regelwerk.js";
 
@@ -133,6 +133,51 @@ describe("tauschVorwarnung (Rechnung)", () => {
       expect(eigen.hinweise[0].eigen, f.label).toBe(true);
       if (f.erwartetSperre) expect(eigen.sperre, f.label).toMatch(/^V Birke: /);
     }
+  });
+  it("Fail-Closed-Allowlist: teilzeit, verfuegbarkeit, vorgabeMuss-Freitext und unbekannte Regeln werden für Fremde neutralisiert", () => {
+    const mitTz = betrieb({ ruheKonflikt: false });
+    mitTz.personen = mitTz.personen.map((p) => (p.id === "p2" ? { ...p, teilzeit: { aktiv: true, modus: "wochentage", wochentage: [] } } : p));
+    const tzFremd = tauschVorwarnung(mitTz, antrag("p2"), "p1").hinweise.flatMap((x) => x.texte);
+    expect(tzFremd).toEqual(["an diesem Tag nicht verfügbar"]);
+    const tzEigen = tauschVorwarnung(mitTz, antrag("p2"), "p2").hinweise.flatMap((x) => x.texte).join(" ");
+    expect(tzEigen).toContain("Wochentag");
+
+    const mitVf = betrieb({ ruheKonflikt: false });
+    mitVf.personen = mitVf.personen.map((p) => (p.id === "p2" ? { ...p, verfuegbarkeit: { aktiv: true, raster: Array(21).fill(false) } } : p));
+    const vfFremd = tauschVorwarnung(mitVf, antrag("p2"), "p1").hinweise.flatMap((x) => x.texte);
+    expect(vfFremd).toEqual(["an diesem Tag nicht verfügbar"]);
+    const vfEigen = tauschVorwarnung(mitVf, antrag("p2"), "p2").hinweise.flatMap((x) => x.texte).join(" ");
+    expect(vfEigen).toContain("nicht verfügbar (");
+
+    const mitVorgabe = betrieb({ ruheKonflikt: false });
+    mitVorgabe.vorgaben = [{
+      id: "v-sensibel",
+      name: "Wegen Reha-Nachsorge kein Frueh",
+      status: "aktiv",
+      regelart: "zaehlregel",
+      parameter: { ereignis: "F", fenster: { art: "kalendermonat" }, richtung: "hoechstens", grenze: 0 },
+      geltung: { art: "betrieb" },
+      staerke: "muss",
+      prioritaet: 1,
+      grundlage: { art: "hausregel" },
+    }];
+    const vgFremd = tauschVorwarnung(mitVorgabe, antrag("p2"), "p1").hinweise.flatMap((x) => x.texte);
+    expect(vgFremd).toEqual(["Einsatzhindernis (nicht näher benannt)"]);
+    expect(vgFremd.join(" ")).not.toMatch(/Reha|Nachsorge|Vorgabe/i);
+    const vgEigen = tauschVorwarnung(mitVorgabe, antrag("p2"), "p2").hinweise.flatMap((x) => x.texte).join(" ");
+    expect(vgEigen).toContain("Reha-Nachsorge");
+
+    // Unbekannte künftige Regel + Groß-/Kleinschreibung bei abwesend + Defense-in-Depth
+    expect(fremderHinweisText({ regel: "kuenftigeRegel", art: "sonst", text: "Sensibler Freitext" }))
+      .toBe("Einsatzhindernis (nicht näher benannt)");
+    expect(fremderHinweisText({ regel: "branche", art: "branche", text: "Branchen-Internum" }))
+      .toBe("Einsatzhindernis (nicht näher benannt)");
+    expect(fremderHinweisText({ regel: "x", text: "Abwesend (Krank)" }))
+      .toBe("an diesem Tag nicht verfügbar");
+    expect(fremderHinweisText({ regel: "ruhezeitGesetz", text: "Ruhezeit unter 11 Stunden" }))
+      .toBe("Ruhezeit unter 11 Stunden");
+    expect(fremderHinweisText({ regel: "ruhezeitGesetz", text: "Ruhezeit wg. Mutterschutz" }))
+      .toBe("Einsatzhindernis (Schutz- oder Einsatzregel)");
   });
 });
 

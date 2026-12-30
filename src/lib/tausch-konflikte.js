@@ -10,6 +10,13 @@ import { hindernisBefunde, schutzSperre, personTag } from "./fachlogik.js";
 import { stufeRang } from "../warnstufen.js";
 
 const FREMDE_SPERRE_TEXT = "Die Gegenseite darf diesen Dienst aus Schutz- oder Einsatzgründen nicht übernehmen";
+const FREMDE_UNBEKANNT_TEXT = "Einsatzhindernis (nicht näher benannt)";
+const FREMD_NICHT_VERFUEGBAR_REGELN = new Set(["abwesend", "verfuegbarkeit", "teilzeit"]);
+const FREMD_OFFENE_REGELN = new Set([
+  "ruhezeitGesetz", "ruhezeitAbs2", "ruhezeitAbs2Ausgleich",
+  "ruhezeitBetrieb", "ruhezeitGeteilt", "ruhezeitGeteiltBetrieb",
+  "tagesgrenze", "folge",
+]);
 const SCHUTZ_REGELN = new Set([
   "bestand", "schutz", "schutzWeich", "schutzOffen", "schutzHinweis",
   "keineNacht", "keinAlleindienst", "maxDiensteWoche", "maxDiensteWocheBetrieb",
@@ -18,18 +25,24 @@ const EIGNUNG_REGELN = new Set(["qualifikationGesetzlich", "qualifikationBetrieb
 const SCHUTZ_TEXT_RE = /MuSchG|Mutterschutz|schwanger|JArbSchG|Jugendlich|SGB\s*IX|Schwerbehind|Einsatzeinschränkung|Schutzvorschrift|Schutz-|nicht im Bestand|darf nicht allein|keine Nacht|Nachteinsatz|Kein Nachtdienst|Einwilligung|Wochenstundengrenze|bereits\s+\d+\s+von\s+\d+\s+Diensten/i;
 const EIGNUNG_TEXT_RE = /Qualifikation|Einweisung am Gerät|Bewachungsaufgabe|§\s*34a|MPBetreibV|BetrSichV/i;
 
-function fremderHinweisText(b) {
+/** Fail-closed-Maskierung eines fremden Regelbefunds (Allowlist). */
+export function fremderHinweisText(b) {
   const t = b && typeof b.text === "string" ? b.text : "";
-  if ((b && (b.regel === "abwesend" || b.art === "abwesend")) || /^abwesend \(/.test(t)) {
+  const regel = b && typeof b.regel === "string" ? b.regel : "";
+  const art = b && typeof b.art === "string" ? b.art : "";
+  if (FREMD_NICHT_VERFUEGBAR_REGELN.has(regel) || art === "abwesend" || /^abwesend \(/i.test(t)) {
     return "an diesem Tag nicht verfügbar";
   }
-  if ((b && (SCHUTZ_REGELN.has(b.regel) || b.art === "schutz" || b.art === "bestand")) || SCHUTZ_TEXT_RE.test(t)) {
+  if (SCHUTZ_REGELN.has(regel) || art === "schutz" || art === "bestand" || SCHUTZ_TEXT_RE.test(t)) {
     return "Einsatzhindernis (Schutz- oder Einsatzregel)";
   }
-  if ((b && (EIGNUNG_REGELN.has(b.regel) || b.art === "kompetenz")) || EIGNUNG_TEXT_RE.test(t)) {
+  if (EIGNUNG_REGELN.has(regel) || art === "kompetenz" || EIGNUNG_TEXT_RE.test(t)) {
     return "Einsatzhindernis (Qualifikation oder Nachweis)";
   }
-  return t;
+  if (FREMD_OFFENE_REGELN.has(regel)) {
+    return t;
+  }
+  return FREMDE_UNBEKANNT_TEXT;
 }
 
 function tauschKonflikteIntern(m, a, opt) {
