@@ -733,31 +733,49 @@ describe("P30-W05: HTTP Fail-Closed (defekte Buchung, BR-/Leitungspause, Notscha
     const d = fakeDispatcher();
     const tab = [["Personalnummer", "Datum", "Kuerzel"], ["920001", "04.03.2099", "F"]];
 
+    let ausgeloest15 = false;
     const r15 = await reqSenden((req) => aenderungenMod.planaenderungenBehandeln(req, true, { dispatcher: d }), "/api/planaenderungen", {
       token: T.ok,
       rumpf: { zeitraum: ZR },
       reqOverrides: (req) => {
-        const orig = req.json.bind(req);
-        req.json = async () => {
+        const origText = req.text.bind(req);
+        const origJson = req.json.bind(req);
+        req.text = async () => {
+          ausgeloest15 = true;
           process.env.CENTRIC_KI_NOTSCHALTER = "true";
-          return orig();
+          return origText();
+        };
+        req.json = async () => {
+          ausgeloest15 = true;
+          process.env.CENTRIC_KI_NOTSCHALTER = "true";
+          return origJson();
         };
       },
     });
+    expect(ausgeloest15).toBe(true);
     expect(r15.status).toBe(404);
     delete process.env.CENTRIC_KI_NOTSCHALTER;
 
+    let ausgeloest7a = false;
     const r7a = await reqSenden((req) => altplanMod.altplanBehandeln(req, { dispatcher: d }), "/api/altplan-vorschau", {
       token: T.ok,
       rumpf: { tabelle: tab },
       reqOverrides: (req) => {
-        const orig = req.json.bind(req);
-        req.json = async () => {
+        const origText = req.text.bind(req);
+        const origJson = req.json.bind(req);
+        req.text = async () => {
+          ausgeloest7a = true;
           process.env.CENTRIC_KI_NOTSCHALTER = "true";
-          return orig();
+          return origText();
+        };
+        req.json = async () => {
+          ausgeloest7a = true;
+          process.env.CENTRIC_KI_NOTSCHALTER = "true";
+          return origJson();
         };
       },
     });
+    expect(ausgeloest7a).toBe(true);
     expect(r7a.status).toBe(404);
     expect(d.ausfuehren).not.toHaveBeenCalled();
   });
