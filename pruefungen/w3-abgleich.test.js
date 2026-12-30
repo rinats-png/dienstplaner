@@ -478,8 +478,8 @@ describe("08 Monatsplan: Personenzeilen unter den Gruppenzeilen (Referenz: Zeile
     expect(paare).toHaveLength(8);
     let t = q;
     for (const [neu, alt] of paare) { expect(t.split(neu).length, neu.slice(0, 60)).toBe(2); t = t.replace(neu, () => alt); }
-    /* P2027-Phase-2: Paar #7 wurde um useMemo + leuteJeEinheit erweitert (+7 Zeilen, fachlicher Schutzzweck unverändert). */
-    expect(t.split("\n").length).toBe(q.split("\n").length - 17);
+    /* P2027-Phase-2: Paar #7 wurde um useMemo + leuteJeEinheit erweitert (+7 Zeilen, fachlicher Schutzzweck unverändert). W11-13: +1 Zeile (Td-Ausgleich für Std.-Spalte). */
+    expect(t.split("\n").length).toBe(q.split("\n").length - 18);
     expect(t).not.toMatch(/\bPersonenzeilen\b/);
     /* Unter 1440 (und ohne Fenster, etwa im Server-Rendern) aus: die Gruppenzeilen wie bisher. */
     const m = lindenhof();

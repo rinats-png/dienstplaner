@@ -20,8 +20,11 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
   const b = besetzung(m, datum)[dienstId];
   const liste = useMemo(() => ersatzVorschlaege(m, datum, dienstId), [m, datum, dienstId]);
   const [mitAbweichung, setMitAbweichung] = useState(false);
+  const [alle, setAlle] = useState(false);
   const moeglich = liste.filter((x) => x.moeglich || mitAbweichung);
   const anzahlAbweichung = liste.filter((x) => !x.moeglich).length;
+  const maxOhneAlle = mitAbweichung ? 30 : 8;
+  const gezeigt = alle ? moeglich : moeglich.slice(0, maxOhneAlle);
   const folgen = gewaehlt ? folgenPruefen(m, gewaehlt, datum, dienstId) : null;
   const nachricht = anfrageText(m, datum, dienstId, Math.max(0, -b.diff));
 
@@ -60,11 +63,11 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
       <Lab style={{ marginBottom: 10 }}>Direkt eintragen · nach Eignung sortiert</Lab>
       {moeglich.length === 0 && (
         <div style={{ padding: 14, borderRadius: "var(--v4-r-mittel)", background: C.dangerLight, color: C.danger, fontSize: 13.5, marginBottom: 16 }}>
-          Niemand einsetzbar, ohne Ruhezeit oder Einschränkungen zu verletzen. Nutze die Anfrage unten,
-          die Eskalation im Tagesdetail oder wähle unten jemanden mit Abweichung.
+          Niemand einsetzbar, ohne Ruhezeit oder Einschränkungen zu verletzen. Nutze die Anfrage unten
+          {anzahlAbweichung > 0 ? ", die Eskalation im Tagesdetail oder wähle unten jemanden mit Abweichung." : " oder die Eskalation im Tagesdetail."}
         </div>)}
-      <div className={moeglich.length > 3 ? "c15-schnellbesetzung-liste" : undefined} style={{ maxHeight: 220, overflowY: "auto", marginBottom: 18 }}>
-        {moeglich.slice(0, mitAbweichung ? 30 : 8).map((x, i) => {
+      <div className={gezeigt.length > 3 ? "c15-schnellbesetzung-liste" : undefined} style={{ maxHeight: 220, overflowY: "auto", marginBottom: 18 }}>
+        {gezeigt.map((x, i) => {
           const an = gewaehlt && gewaehlt.id === x.person.id;
           return (
             <div key={x.person.id} aria-pressed={an}
@@ -111,9 +114,15 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
           </div>
         </div>)}
 
-      {anzahlAbweichung > 0 && (
-        <Btn size="sm" kind="quiet" onClick={() => setMitAbweichung(!mitAbweichung)} style={{ marginTop: -8, marginBottom: 16 }}>
-          {mitAbweichung ? "Nur regelkonforme zeigen" : `Auch ${anzahlAbweichung} mit Abweichung zeigen`}</Btn>)}
+      {(moeglich.length > maxOhneAlle || anzahlAbweichung > 0) && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: -8, marginBottom: 16 }}>
+          {moeglich.length > maxOhneAlle && (
+            <Btn size="sm" kind="quiet" onClick={() => setAlle(!alle)}>
+              {alle ? "Weniger zeigen" : `Alle ${moeglich.length} zeigen`}</Btn>)}
+          {anzahlAbweichung > 0 && (
+            <Btn size="sm" kind="quiet" onClick={() => { setMitAbweichung(!mitAbweichung); setAlle(false); }}>
+              {mitAbweichung ? "Nur regelkonforme zeigen" : `Auch ${anzahlAbweichung} mit Abweichung zeigen`}</Btn>)}
+        </div>)}
 
       {/* Weg 2: offene Anfrage versenden */}
       <div style={{ paddingTop: 18, borderTop: `1px solid ${C.lineSoft}` }}>
