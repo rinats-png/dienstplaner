@@ -84,7 +84,7 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): 8 rohe Env-Bezeichner in datenschutz.html sowie Muster-/Vorlagen-Hinweis in agb.html kundengerecht formuliert (keine behauptete Anwaltsfreigabe).
    Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): seitenweiter Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 11 Seiten, Kontakt-Anschriftkarte (kontakt.html) sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1). */
 const Z5_TEXT_SHA = {
-  "impressum.html": "07643abf0b6cc924fc88137d690160a0f61a35b6838af0947450cf6041146fdc",
+  "impressum.html": "d245fca0a686319891bbe6d2877d7ad5a995b19696db3232ddcf48fa6a851acc",
   "datenschutz.html": "a7d791b9a1ab73d2c92d6bece327344aa8837c6a3ce89170713bfa9a75baabad",
   "agb.html": "c43fe1b2cd022146acd8faec0dde4a00822281efe3de61a99b0337a9e65a0fec",
   "barrierefreiheit.html": "f0e7861727848b2b0afd723d2d77f94d935185ce607342430067b590602747be",
@@ -129,7 +129,7 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): Env-Bezeichner in datenschutz.html und Vorlagen-Hinweis in agb.html kundengerecht formuliert.
    Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 4 Rechtsseiten sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
-  "impressum.html": "cb01ededc3caffc860f73e3293a360746124e4ca42bbd1bdee7a019d6ed6b913",
+  "impressum.html": "d8a0a9ec8769ebf031bfa700a15bb1c48042a550d95a53483e25b8405d55c422",
   "datenschutz.html": "4caf0487411a8288de4d6cb9ba24ef1d372429b3743eb82b30272d181f4e68ef",
   "agb.html": "079181cabfe4599286064f56a15d3aa4fcb4e1426e1ac8d34407e4236b5eec08",
   "barrierefreiheit.html": "0ae6bd0012499a164dc5999aff689a65235ac4d617baf2a79cdf170f79b3b23e",

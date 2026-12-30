@@ -23,7 +23,7 @@ Entfällt: Anbieter ist ein Einzelunternehmen (natürliche Person).
 ## Kontakt
 
     E-Mail: info@centric-dienstplanung.de
-    Telefon: +49 176 63872955
+    Telefon: 0176 63872955
 
 Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet.
 

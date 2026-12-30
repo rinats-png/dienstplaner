@@ -2742,7 +2742,7 @@ seiten["impressum.html"] = dict(
 <p>CENTRIC Dienstplanung<br>Einzelunternehmen — Inhaber: Rinat Schmidt (handelnd im eigenen Namen)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
 <h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht (Stand 09.12.2026). Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Stand 09.12.2026).</p>
 <h2>Kontakt</h2>
-<p>Telefon: <a href="tel:+4917663872955">+49 176 63872955</a><br>
+<p>Telefon: <a href="tel:+4917663872955">0176 63872955</a><br>
 E-Mail: <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
 <h2>Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h2>
 <p>Rinat Schmidt, Anschrift wie oben.</p>
