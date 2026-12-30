@@ -1655,10 +1655,12 @@ const schichtSondereinsaetze = (w, ctx) => liste(w).filter((s) => s && liste(s.z
 /* Ausschreibungen (Commit C1): fachlich betriebsweit, der Kopf ist für alle
    sichtbar wie bei Beschäftigten. `einheitId` ist allein die verantwortende
    Einheit. Nur bei einer Ausschreibung der eigenen Einheit gehen alle
-   Bewerbungen hinaus — auch die von Pool- oder fremden Personen, denn diese
-   Ausschreibung entscheidet die Schichtverantwortung. Sonst (fremde Einheit,
-   null, Altbestand ohne einheitId) nur die eigene Bewerbung; nicht etwa die
-   von Personen des eigenen Bereichs. Der Pool ist kein eigener Bereich. */
+   Bewerbungen hinaus — auch die von Pool- oder fremden Personen, damit die
+   Schichtverantwortung den Bewerbungsstand sieht. Vergeben darf sie jedoch
+   nur an Personen des eigenen Bereichs (oder sich selbst); Pool- und fremde
+   Personen vergibt die Planung (rechte.mjs). Sonst (fremde Einheit, null,
+   Altbestand ohne einheitId) nur die eigene Bewerbung; nicht etwa die von
+   Personen des eigenen Bereichs. Der Pool ist kein eigener Bereich. */
 export const ausschreibungDerEinheit = (a, eigene) => !!a && eigene !== null && eigene !== undefined
   && a.einheitId !== undefined && a.einheitId !== null && String(a.einheitId) === String(eigene);
 const schichtAusschreibungen = (w, ctx) => liste(w).map((a) => {

@@ -21,6 +21,7 @@ export const PARTNER_ANTWORTEN = Object.freeze(["offen", "zugestimmt", "abgelehn
 export const TAUSCH_ZUSTIMMUNG_CODE = "tausch-zustimmung";
 
 const gleichId = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
+const gleichWert = (a, b) => ((a === null || a === undefined || a === "") && (b === null || b === undefined || b === "")) || gleichId(a, b);
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /** Ist das ein Tauschantrag mit festem Partner? */
@@ -106,6 +107,9 @@ export function tauschZustimmungFehler(altM, neuM, ich) {
       continue;
     }
     const partnerAnders = !gleichId(vorher.partnerId, x.partnerId) && hatPartner(x);
+    const datumAnders = !gleichWert(vorher.von, x.von) || !gleichWert(vorher.bis, x.bis);
+    if (vorher.status === "genehmigt" && (!gleichWert(vorher.partnerId, x.partnerId) || datumAnders))
+      return "Ein bereits genehmigter Tausch lässt sich nicht mehr ändern.";
     if (partnerAnders) {
       if (gleichId(x.partnerId, x.personId)) return "Ein Tausch braucht eine andere Person als Gegenseite.";
       if (personen.size && !personen.has(String(x.partnerId))) return "Die Gegenseite des Tauschs gehört nicht zu diesem Betrieb.";

@@ -239,6 +239,8 @@ function altAnfragenZusammen(alt, neu, ich) {
     if (eigenerEintrag(a, ich) && (a.typ === "einsatz" || (vorher && vorher.typ === "einsatz"))) {
       if (vorher) aus.push(vorher);
     } else if (eigenerEintrag(a, ich)) {
+      /* W13-B (bewusste Änderung, nachgezogen): bereits entschiedene oder zurückgezogene eigene Anträge bleiben unverändert. */
+      if (vorher && vorher.status !== undefined && vorher.status !== "offen") { aus.push(vorher); continue; }
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
       aus.push(vorher
@@ -254,7 +256,7 @@ function altAnfragenZusammen(alt, neu, ich) {
     }
   }
   for (const v of alteNachId.values())
-    if (!neueNachId.has(v.id) && (!eigenerEintrag(v, ich) || v.typ === "einsatz")) aus.push(v);   // Review W10 Info 3 (nachgezogen)
+    if (!neueNachId.has(v.id) && (!eigenerEintrag(v, ich) || v.typ === "einsatz" || (v.status !== undefined && v.status !== "offen"))) aus.push(v);   // Review W10 Info 3, W13-B (nachgezogen)
   return aus;
 }
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -289,6 +291,9 @@ function altSchichtAnfragen(a, n, { eigen, imBereich, fremdText, ichId, meinName
       if (!gleich(vorher[f], x[f]) && !(eigen(vorher.personId) && f !== "personId" && f !== "typ"))
         return nein("Ein bestehender Antrag lässt sich nicht auf eine andere Person, Art oder Zeit umschreiben.");
     if (eigen(vorher.personId)) {
+      /* W13-B (bewusste Änderung, nachgezogen): bereits entschiedene oder zurückgezogene eigene Anträge sind unveränderbar. */
+      if (vorher.status !== undefined && vorher.status !== "offen")
+        return nein("Ein bereits entschiedener oder zurückgezogener Antrag lässt sich nicht mehr ändern.");
       if (!ANTRAGSTATUS_SELBST.includes(x.status) && x.status !== vorher.status)
         return nein("Den eigenen Antrag entscheidet die Leitung oder eine andere zuständige Person.");
       ergebnis.push({ ...x, status: ANTRAGSTATUS_SELBST.includes(x.status) ? x.status : vorher.status,
@@ -317,6 +322,8 @@ function altSchichtAnfragen(a, n, { eigen, imBereich, fremdText, ichId, meinName
   for (const v of altL) {
     if (gesehen.has(String(v.id))) continue;
     if (!eigen(v.personId)) return nein("Fremde Anträge lassen sich nicht löschen.");
+    if (v.status !== undefined && v.status !== "offen")
+      return nein("Ein bereits entschiedener oder zurückgezogener Antrag lässt sich nicht löschen.");
   }
   return { ok: true, anfragen: ergebnis };
 }
@@ -379,6 +386,8 @@ function anfragen24242(alt, neu, ich) {
       && !alt.some((e) => e && e.id === a.id && eigenerEintrag(e, ich))) {
       uebergangen.add(a.id);
     } else if (eigenerEintrag(a, ich)) {
+      /* W13-B (bewusste Änderung, nachgezogen): bereits entschiedene oder zurückgezogene eigene Anträge bleiben unverändert. */
+      if (vorher && vorher.status !== undefined && vorher.status !== "offen") { aus.push(vorher); continue; }
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
       aus.push(vorher
@@ -394,7 +403,7 @@ function anfragen24242(alt, neu, ich) {
     }
   }
   for (const v of alteNachId.values())
-    if ((!neueNachId.has(v.id) || uebergangen.has(v.id)) && !eigenerEintrag(v, ich)) aus.push(v);
+    if ((!neueNachId.has(v.id) || uebergangen.has(v.id)) && (!eigenerEintrag(v, ich) || (v.status !== undefined && v.status !== "offen"))) aus.push(v);
   return aus;
 }
 

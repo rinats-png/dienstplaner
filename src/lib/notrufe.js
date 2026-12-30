@@ -24,17 +24,18 @@ export const NOTRUF_ARTEN = {
 export function notrufEmpfaenger(m, personId, datum) {
   const p = m.personen.find((x) => x.id === personId);
   if (!p) return [];
-  const eid = einheitAm(p, datum || heute());
+  const tag = datum || heute();
+  const eid = einheitAm(p, tag);
   /* Zuerst die eigene Schichtverantwortung, dann die Planung, dann die
      Leitung. Nicht alle gleichzeitig — sonst fühlt sich niemand zuständig. */
   const stufen = [
-    m.personen.filter((x) => x.rolle === "subplaner" && einheitAm(x, datum) === eid),
+    m.personen.filter((x) => x.rolle === "subplaner" && einheitAm(x, tag) === eid),
     m.personen.filter((x) => x.rolle === "planer"),
     m.personen.filter((x) => x.rolle === "leitung"),
   ];
   const out = [];
   for (const s of stufen) for (const x of s)
-    if (imDienst(x, datum || heute()) && !out.some((y) => y.id === x.id)) out.push(x);
+    if (String(x.id) !== String(personId) && imDienst(x, tag) && !out.some((y) => y.id === x.id)) out.push(x);
   return out;
 }
 

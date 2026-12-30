@@ -8,6 +8,7 @@ import { zahl, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { besetzung, eigeneEinheitVon, hindernisse } from "../lib/fachlogik.js";
+import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
@@ -25,7 +26,18 @@ import { TabletNachbesetzung } from "../tablet/TabletNachbesetzung.jsx";
 export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
-  const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
+  const darfVergebenAll = darf(sitz, "plan.edit.all");
+  const darfVergeben = darf(sitz, "plan.edit.unit") || darfVergebenAll;
+  const poolIds = useMemo(() => new Set((m.einheiten || []).filter((e) => e && e.pool).map((e) => String(e.id))), [m.einheiten]);
+  const darfPersonVergeben = (b, tag) => {
+    if (darfVergebenAll) return true;
+    if (!b || !b.person) return false;
+    if (String(b.personId) === String(sitz.person.id)) return true;
+    const eigenE = eigeneEinheitVon(sitz);
+    if (!eigenE || poolIds.has(String(eigenE))) return false;
+    const zielE = einheitAm(b.person, tag);
+    return !!zielE && !poolIds.has(String(zielE)) && String(zielE) === String(eigenE);
+  };
   const [gewaehlt, setGewaehlt] = useState(null);
   const [neu, setNeu] = useState(null);
   const [hinweis, setHinweis] = useState("");
@@ -223,11 +235,15 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                                   <span><span className="nurLeser">{g.art === "plus" ? "Für: " : g.art === "minus" ? "Gegen: " : ""}</span>{g.text}</span>
                                 </div>))}
                             </div>)}
-                          <Btn kind={i === 0 ? "primary" : "plain"} style={{ width: "100%" }}
-                            onClick={() => akt.mitWarnung(m, { titel: "Offene Schicht vergeben",
-                              eintraege: [{ personId: b.personId, datum: a.datum, dienstId: a.dienstId }],
-                              knopf: "Einteilen",
-                              ausfuehren: (best) => akt.vergibSchicht(a.id, b.personId, best) })}>Einteilen</Btn>
+                          {darfPersonVergeben(b, a.datum) ? (
+                            <Btn kind={i === 0 ? "primary" : "plain"} style={{ width: "100%" }}
+                              onClick={() => akt.mitWarnung(m, { titel: "Offene Schicht vergeben",
+                                eintraege: [{ personId: b.personId, datum: a.datum, dienstId: a.dienstId }],
+                                knopf: "Einteilen",
+                                ausfuehren: (best) => akt.vergibSchicht(a.id, b.personId, best) })}>Einteilen</Btn>
+                          ) : (
+                            <div style={{ fontSize: 12.5, color: C.dim }}>Vergabe über Planung</div>
+                          )}
                         </div>);
                     })}
                   </div>)}
