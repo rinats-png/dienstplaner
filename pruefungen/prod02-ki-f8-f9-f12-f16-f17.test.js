@@ -364,6 +364,9 @@ describe("PROD-02 §3: 54-F12 Abschluss-Assistent (leitstand-hinweise.mjs, leits
       "Die Zuschlagszuordnung wurde geprüft: ok.",
       "Zuschlagszuordnung ist nicht bewertet und unauffällig.",
       "Vormonatsabweichung: 0.",
+      "Die Zuschlags\u034fzuordnung ist kor\u034frekt.",
+      "Die Zuschlags\u0307zuordnung ist korrekt.",
+      "Die Zuschlags\u0007zuordnung ist korrekt.",
     ]) {
       expect(enthaeltErfundeneBewertung(erfunden, nb), erfunden).toBe(true);
     }

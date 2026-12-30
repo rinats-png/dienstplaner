@@ -415,8 +415,11 @@ describe("H7 Grenzen", () => {
     expect((await gesehen(T.lt, { zeitraum: ZR }, { herkunft: "http://boese.example" })).http).toBe(403);
     expect((await liste(T.lt, { zeitraum: ZR }, { herkunft: false })).http).toBe(200);   // ohne Origin: kein Browserblatt (herkunftErlaubt)
     expect((await anfrage(planaenderungen, "/api/planaenderungen/anderes", { token: T.lt })).http).toBe(404);
-    const tief = "[".repeat(5000) + "]".repeat(5000);
-    expect((await liste(T.lt, tief)).http).toBe(400);
+    const tief = "[".repeat(70) + "]".repeat(70);
+    const tiefAntwort = await liste(T.lt, tief);
+    expect(tiefAntwort.http).toBe(400);
+    expect(tiefAntwort.fehler).toMatch(/zu tief verschachtelt/);
+    expect((await liste(T.lt, "[".repeat(5000) + "]".repeat(5000))).http).toBe(413);
   });
   it("Häufigkeitsgrenze je Person: danach 429, andere Personen bleiben frei", async () => {
     schutz.GRENZEN.planaenderungen = { versuche: 3, fenster: 60, sperre: 60 };

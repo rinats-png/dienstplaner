@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { befundErklaeren, ERKLAERER_TEXT } from "../server/lib/intelligence/funktionen/erklaerer.mjs";
+import { befundErklaeren, erklaeren, ERKLAERER_TEXT } from "../server/lib/intelligence/funktionen/erklaerer.mjs";
 import { pruefen } from "../server/lib/engine/befunde.mjs";
 import { BefundErklaerung, ZellenErklaerung, Erklaerung, erklaerungHolen, ERKLAERER_TEXTE } from "../src/ansichten/intelligence/Erklaerer.jsx";
 
@@ -281,5 +281,34 @@ describe("Begründung einer Unterschreitung", () => {
     const re = new RegExp(muster[1].slice(1, -1));
     expect("2 von 3 — begründet: Frau Muster krank".replace(re, muster[2])).toBe("2 von 3 — Unterschreitung begründet (Wortlaut in der Prüfung)");
     expect("2 von 3 — es fehlen 1".replace(re, muster[2])).toBe("2 von 3 — es fehlen 1");
+  });
+
+  it("fremde Sitzungen (demo, nurSicherung, intelligence, platzhalter, support) rufen den KI-Dispatcher nicht auf", async () => {
+    const ausfuehren = vi.fn(async () => ({ ok: true, modus: "gemini_gateway", ergebnis: { status: "fertig", ergebnis: { text: "Entwurf" }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false } } }));
+    const dispatcher = { status: () => ({ bereit: true }), ausfuehren };
+    const m = {
+      id: "m1",
+      personen: [{ id: "x1", vorname: "Anna", nachname: "Beispiel", rolle: "mitarbeiter", eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }],
+      dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
+      einheiten: [{ id: "e1", name: "Station A" }],
+      abwesenheiten: [],
+      abweichungen: { "x1|2026-11-04": "F" },
+      einspruenge: [],
+      qualifikationen: [],
+      einstellungen: {},
+    };
+    for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+      const r = await erklaeren({
+        sitzung: { rolle: "leitung", person: "x1", bestand: "r1", [flag]: true },
+        anfrage: { art: "zelle", personId: "x1", datum: "2026-11-04" },
+        heute: "2026-11-02",
+        ladeBestand: async () => ({ mandanten: [m] }),
+        schalter: { prozess: () => "an", laufzeit: () => "an" },
+        funktionenFreigegeben: ["F1"],
+        dispatcher,
+      });
+      expect(r.zusammenfassung.verfuegbar, flag).toBe(false);
+    }
+    expect(ausfuehren).not.toHaveBeenCalled();
   });
 });

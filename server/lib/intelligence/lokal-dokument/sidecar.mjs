@@ -471,6 +471,18 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal, bytesMax = 
   });
 }
 
+function werteClamPingAus(rawBuf) {
+  const nullIdx = rawBuf.indexOf(0x00);
+  if (nullIdx !== -1) {
+    const rest = rawBuf.subarray(nullIdx + 1).toString("utf8").trim();
+    if (rest.length > 0) return false;
+  }
+  const nutz = nullIdx !== -1 ? rawBuf.subarray(0, nullIdx) : rawBuf;
+  const antwort = nutz.toString("utf8").trim();
+  if (!antwort || /[\r\n]/.test(antwort)) return false;
+  return /^PONG$/i.test(antwort);
+}
+
 /** Rein lesender TCP-`zPING\0`-Healthcheck für den internen ClamAV-Sidecar. */
 function clamavPingPruefen({ host, port, fristMs, signal }) {
   return new Promise((resolve) => {
@@ -521,13 +533,13 @@ function clamavPingPruefen({ host, port, fristMs, signal }) {
       teile.push(chunk);
       const raw = Buffer.concat(teile);
       if (raw.includes(0x00) || raw.includes(0x0a)) {
-        const sauber = raw.toString("utf8").replace(/\0/g, "").trim();
-        beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.FEHLER);
+        const pongOk = werteClamPingAus(raw);
+        beende(pongOk, pongOk ? null : SIDECAR_CODES.FEHLER);
       }
     });
     socket.on("end", () => {
-      const sauber = Buffer.concat(teile).toString("utf8").replace(/\0/g, "").trim();
-      beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.NICHT_ERREICHBAR);
+      const pongOk = werteClamPingAus(Buffer.concat(teile));
+      beende(pongOk, pongOk ? null : SIDECAR_CODES.NICHT_ERREICHBAR);
     });
   });
 }
@@ -1187,6 +1199,19 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     let metadatenGrund = null;
     let vorGraustufenFarbhinweise = null;
     if (mime === "image/png" || mime === "image/jpeg") {
+      const bildPruefung = erkenneUndPruefeBildformat(schnapp.bytes);
+      if (!bildPruefung.ok || bildPruefung.mime !== mime) {
+        return Object.freeze({
+          verwendet: false,
+          rueckfall: true,
+          code: !bildPruefung.ok ? bildPruefung.code : "UPLOAD_TYP",
+          pruefart: PRUEFART_LOKAL_STRUKTUR,
+          clamavAktiv: false,
+          sidecarCode: SIDECAR_CODES.FEHLER,
+          ergebnis: null,
+          hinweis: SIDECAR_RUECKFALL_HINWEIS,
+        });
+      }
       const sollFormat = mime === "image/png" ? "png" : "jpeg";
       const bereinigt = bildMetadatenBereinigen(schnapp.bytes);
       if (bereinigt.ok && bereinigt.format === sollFormat && bereinigt.bytes instanceof Uint8Array

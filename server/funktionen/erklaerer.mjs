@@ -33,9 +33,10 @@ import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligen
     Mitbestimmungsfrage und die Schalter F1 und F2 der Intelligence-Steuerung maßgeblich. Nur Prüfungen übergeben `an`. */
 export const ERKLAERER_AN = true;
 
+const RUMPF_MAX = 1024;
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
 const PLANUNG = new Set(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
@@ -129,7 +130,11 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN, optionen = {}) 
     const bz = await bremse("erklaerer", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
-    const rumpf = await req.json().catch(() => null);
+    const roh = await req.text().catch(() => null);
+    if (roh === null) return antwort({ fehler: "Ungültig." }, 400);
+    if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
+    let rumpf = null;
+    try { rumpf = JSON.parse(roh); } catch { rumpf = null; }
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     /* Nach asynchronen Schritten (Bremse, req.json) Raumtor, Bestand, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung und Tarif erneut prüfen (fail-closed). */
     const vor = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F1", "F2"], pfad, art: "lesen", tarifPruefen: true, antwort });
@@ -159,7 +164,7 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN, optionen = {}) 
 
 export const config = {
   path: ["/api/erklaerer", "/api/erklaerer/status"],
-  rumpfMax: 1024,
+  rumpfMax: RUMPF_MAX,
   aktiv: () => ERKLAERER_AN === true,
   lesegrenze: true,
   kiDispatcher: true,

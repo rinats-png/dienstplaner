@@ -547,10 +547,11 @@ async function monitoringEreignisseLaden(store, ms, bindung = null) {
   if (!store || typeof store.list !== "function" || typeof store.get !== "function") {
     return { verfuegbar: false, ereignisse: [] };
   }
+  const aktuellerMonat = berlinMonatAusMs(ms);
   const monate = new Set([
-    berlinMonatAusMs(ms),
+    aktuellerMonat,
     berlinMonatAusMs(ms - 10 * 60_000),
-    berlinMonatAusMs(ms - 30 * 86_400_000),
+    vormonatAus(aktuellerMonat),
   ]);
   const gesehen = new Set();
   const ereignisse = [];
@@ -1719,7 +1720,7 @@ function erzeugeAdapter(standardOpts = {}) {
           ausgabe: verbrauch.tokens.ausgabeToken ?? verbrauch.tokens.ausgabe ?? 0,
           thinking: verbrauch.tokens.thinkingToken ?? verbrauch.tokens.thinking ?? 0,
           gecacht: verbrauch.tokens.cacheToken ?? verbrauch.tokens.gecacht ?? 0,
-          gesamt: verbrauch.tokens.gesamt ?? ((verbrauch.tokens.eingabeToken ?? 0) + (verbrauch.tokens.ausgabeToken ?? 0)),
+          gesamt: verbrauch.tokens.gesamt,
         }
         : null;
       const dw = datenWahrheitBerechnen({
@@ -1786,7 +1787,10 @@ function erzeugeAdapter(standardOpts = {}) {
         : (eingabe.restguthabenEuro !== undefined
           ? eingabe.restguthabenEuro
           : (eingabe.gesamtGuthabenEuro !== undefined && eingabe.verbrauchBisherEuro !== undefined
-            ? Math.max(0, Number(eingabe.gesamtGuthabenEuro) - Number(eingabe.verbrauchBisherEuro))
+            ? (typeof eingabe.gesamtGuthabenEuro === "number" && Number.isFinite(eingabe.gesamtGuthabenEuro) && eingabe.gesamtGuthabenEuro >= 0
+              && typeof eingabe.verbrauchBisherEuro === "number" && Number.isFinite(eingabe.verbrauchBisherEuro) && eingabe.verbrauchBisherEuro >= 0
+              ? Math.max(0, eingabe.gesamtGuthabenEuro - eingabe.verbrauchBisherEuro)
+              : NaN)
             : null));
       const stichtagIso = typeof eingabe.stichtagIso === "string" && eingabe.stichtagIso.trim()
         ? eingabe.stichtagIso.trim()

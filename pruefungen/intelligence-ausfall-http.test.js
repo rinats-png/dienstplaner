@@ -322,7 +322,10 @@ describe("A6 Grenzen", () => {
     expect((await ausfall(T.lt, AUSFALL, { herkunft: "http://boese.example" })).http).toBe(403);
     expect((await ausfall(T.lt, AUSFALL, { herkunft: false })).http).toBe(200);   // ohne Origin: kein Browserblatt (herkunftErlaubt)
     expect((await anfrage((r) => modul.ausfallvorschlagBehandeln(r, an), "/api/ausfallvorschlag/anderes", { token: T.lt })).http).toBe(404);
-    expect((await ausfall(T.lt, "[".repeat(5000) + "]".repeat(5000))).http).toBe(400);
+    const tiefAntwort = await ausfall(T.lt, "[".repeat(70) + "]".repeat(70));
+    expect(tiefAntwort.http).toBe(400);
+    expect(tiefAntwort.fehler).toMatch(/zu tief verschachtelt/);
+    expect((await ausfall(T.lt, "[".repeat(5000) + "]".repeat(5000))).http).toBe(413);
   });
   it("Rumpfgrenzen: Form, Anzahl, Tage, Datum, Kennung; kaputte Rümpfe", async () => {
     const e = (a) => ({ ausfaelle: a });

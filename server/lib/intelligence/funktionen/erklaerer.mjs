@@ -39,6 +39,7 @@ export const ERKLAERER_PERSONEN = 400;
 export const ERKLAERER_HINWEIS = "Diese Erklärung ist aus den hinterlegten Planregeln berechnet und rechtlich nicht geprüft.";
 export const ERKLAERER_TEXT = `${ERKLAERER_HINWEIS} Eine ausformulierte Fassung ist derzeit nicht verfügbar.`;
 
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const ROH_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TEXT_MAX = 4000;
 
@@ -222,7 +223,7 @@ export async function erklaeren(o) {
       befunde: pruefen(m, von, bis).filter((x) => x.datum === a.datum && gleich(x.personId, p.id)).map((x) => befundErklaeren(m, x)) };
   }));
 
-  if (!dispatcherBereit(o.dispatcher)) return ergebnis;
+  if (fremdeSitzung(sitzung) || !dispatcherBereit(o.dispatcher)) return ergebnis;
   const bezug = { datum: a.datum };
   if (a.art === "zelle" && ROH_ID.test(a.personId)) bezug.personId = a.personId;
   if (a.art === "befund" && befundPersonId && ROH_ID.test(befundPersonId)) bezug.personId = befundPersonId;

@@ -41,9 +41,10 @@ import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-st
     Die Prüfungen schalten sie über den Parameter `an` von `planaenderungenBehandeln` um. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
 export const AENDERUNGEN_AN = true;
 
+const RUMPF_MAX = 1024;
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
 /** Abdruck der Zellen, die die Person gerade gesehen hat: `gesehen` legt nur ab, was die Liste mit genau diesem Abdruck gezeigt hat. */
 const abdruck = (zellen) => createHash("sha256").update(JSON.stringify(zellen)).digest("hex").slice(0, 32);
@@ -130,7 +131,11 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
     const bz = await bremse("planaenderungen", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
-    const rumpf = await req.json().catch(() => null);
+    const roh = await req.text().catch(() => null);
+    if (roh === null) return antwort({ fehler: "Ungültig." }, 400);
+    if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) return antwort({ fehler: "Anfrage zu groß." }, 413);
+    let rumpf = null;
+    try { rumpf = JSON.parse(roh); } catch { rumpf = null; }
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "zeitraum" && !(istGesehen && k === "stand")))
       return antwort({ fehler: "Ungültig.", text: "Bitte nur einen Zeitraum senden." }, 400);
@@ -201,7 +206,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
 
 export const config = {
   path: ["/api/planaenderungen", "/api/planaenderungen/status", "/api/planaenderungen/gesehen"],
-  rumpfMax: 1024,
+  rumpfMax: RUMPF_MAX,
   aktiv: () => AENDERUNGEN_AN === true,
   lesegrenze: true,
   kiDispatcher: true,

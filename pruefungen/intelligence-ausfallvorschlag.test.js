@@ -430,4 +430,14 @@ describe("Lösungswege: Tauschkette und nicht lösbar ohne Regelabweichung", () 
     const r = (await mitBetrieb(b).ruf()).ergebnisse[0];
     expect(r.wege.length).toBeLessThanOrEqual(WEGE_GRENZEN.wege);
   });
+
+  it("fremde Sitzungen (demo, nurSicherung, intelligence, platzhalter, support) rufen den KI-Dispatcher nicht auf", async () => {
+    const ausfuehren = vi.fn(async () => ({ ok: true, modus: "gemini_gateway", ergebnis: { status: "fertig", ergebnis: { text: "Entwurf" }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false } } }));
+    const dispatcher = { status: () => ({ bereit: true }), ausfuehren };
+    for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+      const r = await lauf({ sitzung: { ...S.leitung, [flag]: true }, dispatcher }).ruf();
+      expect(r.zusammenfassung.verfuegbar, flag).toBe(false);
+    }
+    expect(ausfuehren).not.toHaveBeenCalled();
+  });
 });

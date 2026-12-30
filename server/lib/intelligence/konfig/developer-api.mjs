@@ -44,6 +44,7 @@ export const GEMINI_DEV_API_DATENSCHUTZ = tief({
   missbrauchsUeberwachungTage: 55,
   entwicklerLogsStandardTage: 55,
   zeroDataRetentionVerfuegbar: false,
+  zdrClaim: false,
   trainingMitDatenBeiPaidServices: false,
   kostenloseStufeFuerEwrZulaessig: false,
   anwendungSendetStoreFalse: false,

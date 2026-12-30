@@ -401,4 +401,11 @@ describe("Grenzen, Bremse, Determinismus", () => {
     const b = await frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.stundenkonto, heute: HEUTE, ladeBestand: async () => bestand(umgekehrt), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm });
     expect(b).toEqual(a);
   });
+  it("fremde Sitzungen (demo, nurSicherung, intelligence, platzhalter, support) werden mit KI_ROLLE abgewiesen", async () => {
+    for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+      const l = lauf(FRAGEN.besetzung_tag);
+      expect(await fehlerCode(l.ruf({ sitzung: { ...S.leitung, [flag]: true } })), flag).toBe("KI_ROLLE");
+      expect(l.ladeBestand, flag).not.toHaveBeenCalled();
+    }
+  });
 });

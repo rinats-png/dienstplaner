@@ -184,8 +184,15 @@ async function jsonRumpfPruefen(req) {
     return { antwort: jsonAntwort({ fehler: "Content-Type muss application/json sein." }, 415) };
   }
   const laengeHeader = req.headers.get("content-length");
-  if (laengeHeader !== null && Number.isFinite(Number(laengeHeader)) && Number(laengeHeader) > RUMPF_MAX) {
-    return { antwort: jsonAntwort({ fehler: "Anfrage zu groß." }, 413) };
+  if (laengeHeader !== null && laengeHeader !== "") {
+    const laengeTrim = laengeHeader.trim();
+    if (!/^\d+$/.test(laengeTrim)) {
+      return { antwort: jsonAntwort({ fehler: "Ungültiger Content-Length-Header." }, 400) };
+    }
+    const laenge = Number(laengeTrim);
+    if (!Number.isSafeInteger(laenge) || laenge > RUMPF_MAX) {
+      return { antwort: jsonAntwort({ fehler: "Anfrage zu groß." }, 413) };
+    }
   }
   let text;
   try {
@@ -244,15 +251,15 @@ export async function zaehlerStandAusStore(store, aktuellerMonat, aktuellerTag =
       }
       if (wert.monat !== aktuellerMonat) continue;
       let credits;
-      if (Number.isFinite(wert.credits)) {
+      if (Number.isFinite(wert.credits) && wert.credits >= 0) {
         credits = wert.credits;
-      } else if (Number.isFinite(wert.crMonat)) {
+      } else if (Number.isFinite(wert.crMonat) && wert.crMonat >= 0) {
         credits = wert.crMonat;
       } else {
         uebersprungen += 1;
         continue;
       }
-      const aufrufe = Number.isFinite(wert.aufrufe) ? wert.aufrufe : 0;
+      const aufrufe = Number.isFinite(wert.aufrufe) && wert.aufrufe > 0 ? Math.round(wert.aufrufe) : 0;
       const kostenMonatMikroEuro = Number.isFinite(wert.kMonat)
         ? Math.max(0, Math.round(wert.kMonat))
         : (Number.isFinite(wert.kostenMonatMikroEuro)

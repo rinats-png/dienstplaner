@@ -512,6 +512,12 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
     expect(planvorschlagTextZulaessig("Der Entwurf erreicht 95% Gesamtnote.")).toBe(false);
     expect(planvorschlagTextZulaessig("Score der Variante liegt bei 2.")).toBe(false);
     expect(planvorschlagTextZulaessig("Der Plan ist rechtssicher.")).toBe(false);
+    expect(planvorschlagTextZulaessig("Der Plan ist rechts\u034fsicher.")).toBe(false);
+    expect(planvorschlagTextZulaessig("Deckung pro\u034fzent.")).toBe(false);
+    expect(planvorschlagTextZulaessig("Der Plan ist rechts\u0307sicher.")).toBe(false);
+    expect(planvorschlagTextZulaessig("Guter Plan.\u0007")).toBe(false);
+    expect(planvorschlagTextZulaessig("Guter\u0000Plan.")).toBe(false);
+    expect(planvorschlagTextZulaessig("Überblick für den Plan ist sachlich.")).toBe(true);
     expect(planvorschlagGegenrechnung({ ausgabe: { text: "Es gibt 2 offene Konflikte." }, paket }).ok).toBe(true);
     expect(planvorschlagGegenrechnung({ ausgabe: { text: "Es gibt 999 offene Konflikte." }, paket }).ok).toBe(false);
     expect(planvorschlagGegenrechnung({ ausgabe: { text: "2 Prozent offen." }, paket }).ok).toBe(false);
@@ -692,6 +698,11 @@ describe("PROD-01 §4: 54-F18 Plan-Gutachten Synthese, Prüfbelege, EU-KI-VO & W
 
     // 3. EU-KI-VO-Sperrwörter im Entwurfstext werden auch direkt in begutachten() & gutachtenGegenrechnung() verworfen
     expect(gutachtenTextZulaessig("Dieser Plan hat Score 90 und ist rechtssicher.")).toBe(false);
+    expect(gutachtenTextZulaessig("Der s\u034fcore ist unauffällig.")).toBe(false);
+    expect(gutachtenTextZulaessig("Eine Rang\u034fliste fehlt.")).toBe(false);
+    expect(gutachtenTextZulaessig("Eine Rang\u0307liste fehlt.")).toBe(false);
+    expect(gutachtenTextZulaessig("Sachliches Gutachten.\u0007")).toBe(false);
+    expect(gutachtenTextZulaessig("Überblick für das Gutachten ist sachlich.")).toBe(true);
     const badDisp = {
       status: () => ({ bereit: true }),
       ausfuehren: async () => ({

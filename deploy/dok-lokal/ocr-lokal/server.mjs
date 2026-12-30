@@ -32,8 +32,27 @@ const ERLAUBTE_BINAERE = new Set(["pdfinfo", "pdftoppm", "tesseract"]);
 const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 const MAGIC_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAGIC_JPEG = Buffer.from([0xff, 0xd8, 0xff]);
+const ZIP_LOKAL = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const ZIP_EOCD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+const FREMD_START_SIGNATUREN = Object.freeze([
+  ZIP_LOKAL,
+  ZIP_EOCD,
+  Buffer.from([0x50, 0x4b, 0x07, 0x08]),
+  Buffer.from([0x4d, 0x5a]),
+  Buffer.from([0x7f, 0x45, 0x4c, 0x46]),
+  Buffer.from("GIF87a", "latin1"),
+  Buffer.from("GIF89a", "latin1"),
+  MAGIC_PDF,
+]);
+const SKRIPT_POLYGLOT_MUSTER = /<\s*(?:svg|script|iframe|foreignobject)\b|<\s*!doctype\s+html\b|<\s*html[\s>/]|<\s*(?:object|embed)\s|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\/|<\s*(?:img|body|math|animate|set)\b[^>\n]{0,200}\bon[a-z]+\s*=/i;
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const PDF_AKTIV_MUSTER = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE|ResetForm|Rendition|Sound|Movie|Filespec|GoTo3DView)(?![A-Za-z0-9])/;
+const PDF_RENDER_DPI = 200;
+const POLYGLOT_KOPF_FENSTER = 64 * 1024;
+const MAX_JPEG_SOF_SEGMENTE = 256;
+const HEALTH_CACHE_OK_MS = 5_000;
+const HEALTH_CACHE_FEHLER_MS = 1_000;
+const HEALTH_PROBE_TIMEOUT_MAX_MS = 2_000;
 const SPRACH_MUSTER = /^[a-z]{3}(?:\+[a-z]{3}){0,3}$/;
 const GANZZAHL_MUSTER = /^\d+$/;
 const TSV_KOPF_MUSTER = /^level\tpage_num\t/;
@@ -49,6 +68,8 @@ export const OCR_STANDARD_GRENZEN = Object.freeze({
   maxBytes: 10 * 1024 * 1024,
   maxAntwortBytes: 2 * 1024 * 1024,
   maxRenderBytes: 64 * 1024 * 1024,
+  maxSeitePx: 12_000,
+  maxPixel: 64_000_000,
   maxGleichzeitig: 1,
   erlaubteMimes: Object.freeze(["application/pdf", "image/png", "image/jpeg"]),
 });
@@ -168,6 +189,20 @@ export function leseOcrKonfig(env = process.env) {
     128 * 1024 * 1024,
     "OCR_MAX_RENDER_BYTES",
   );
+  const maxSeitePx = leseGanzzahl(
+    eigen(quelle, "OCR_MAX_SEITE_PX"),
+    OCR_STANDARD_GRENZEN.maxSeitePx,
+    1,
+    32_768,
+    "OCR_MAX_SEITE_PX",
+  );
+  const maxPixel = leseGanzzahl(
+    eigen(quelle, "OCR_MAX_PIXEL"),
+    OCR_STANDARD_GRENZEN.maxPixel,
+    1,
+    256_000_000,
+    "OCR_MAX_PIXEL",
+  );
   const maxGleichzeitig = leseGanzzahl(
     eigen(quelle, "OCR_MAX_GLEICHZEITIG"),
     OCR_STANDARD_GRENZEN.maxGleichzeitig,
@@ -197,6 +232,8 @@ export function leseOcrKonfig(env = process.env) {
     maxBytes,
     maxAntwortBytes,
     maxRenderBytes,
+    maxSeitePx,
+    maxPixel,
     maxGleichzeitig,
     erlaubteMimes: Object.freeze(erlaubteMimes),
   });
@@ -214,6 +251,8 @@ function konfigZusammenfuehren(env, override) {
     OCR_MAX_BYTES: String(eigen(override, "maxBytes") ?? basis.maxBytes),
     OCR_MAX_ANTWORT_BYTES: String(eigen(override, "maxAntwortBytes") ?? basis.maxAntwortBytes),
     OCR_MAX_RENDER_BYTES: String(eigen(override, "maxRenderBytes") ?? basis.maxRenderBytes),
+    OCR_MAX_SEITE_PX: String(eigen(override, "maxSeitePx") ?? basis.maxSeitePx),
+    OCR_MAX_PIXEL: String(eigen(override, "maxPixel") ?? basis.maxPixel),
     OCR_MAX_GLEICHZEITIG: String(eigen(override, "maxGleichzeitig") ?? basis.maxGleichzeitig),
     OCR_ERLAUBTE_MIMES: Array.isArray(eigen(override, "erlaubteMimes"))
       ? eigen(override, "erlaubteMimes").join(",")
@@ -276,7 +315,83 @@ export function tsvSeitenZusammenfuehren(seitenTsvs) {
   return (kopfzeile !== null ? [kopfzeile, ...ausgabe] : ausgabe).join("\n");
 }
 
-function pruefeDateiInhaltVorab(mime, buf) {
+function pixelGrenzenOk(breite, hoehe, maxSeitePx, maxPixel) {
+  return Number.isInteger(breite) && Number.isInteger(hoehe)
+    && breite >= 1 && hoehe >= 1
+    && breite <= maxSeitePx && hoehe <= maxSeitePx
+    && breite * hoehe <= maxPixel;
+}
+
+const hatFremdStart = (rest) => FREMD_START_SIGNATUREN.some((sig) => rest.length >= sig.length && rest.subarray(0, sig.length).equals(sig));
+const hatEingebettetesZip = (buf) => buf.includes(ZIP_LOKAL) && buf.includes(ZIP_EOCD);
+function hatSkriptPolyglot(buf, rohLatin, aufgeloest = null) {
+  if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin)) return true;
+  if (aufgeloest !== null && SKRIPT_POLYGLOT_MUSTER.test(aufgeloest)) return true;
+  const kopf = buf.subarray(0, Math.min(buf.length, POLYGLOT_KOPF_FENSTER)).toString("latin1");
+  return kopf.includes("\0") && SKRIPT_POLYGLOT_MUSTER.test(kopf.replaceAll("\0", ""));
+}
+
+function pruefePngMasse(buf, maxSeitePx, maxPixel) {
+  if (buf.length < 24) {
+    throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+  }
+  const ihdrLen = buf.readUInt32BE(8);
+  const typ = buf.subarray(12, 16).toString("latin1");
+  if (typ !== "IHDR" || ihdrLen !== 13) {
+    throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+  }
+  const breite = buf.readUInt32BE(16);
+  const hoehe = buf.readUInt32BE(20);
+  if (!pixelGrenzenOk(breite, hoehe, maxSeitePx, maxPixel)) {
+    throw new OcrFehler(OCR_FEHLER_CODES.RENDER_LIMIT, 413);
+  }
+}
+
+function pruefeJpegMasse(buf, maxSeitePx, maxPixel) {
+  let pos = 2;
+  let segmente = 0;
+  while (pos + 4 <= buf.length) {
+    if (segmente >= MAX_JPEG_SOF_SEGMENTE) {
+      throw new OcrFehler(OCR_FEHLER_CODES.RENDER_LIMIT, 413);
+    }
+    if (buf[pos] !== 0xff) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
+    while (pos < buf.length && buf[pos] === 0xff) pos += 1;
+    if (pos >= buf.length) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
+    const marker = buf[pos];
+    pos += 1;
+    if (marker === 0xd9 || marker === 0xda) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (pos + 2 > buf.length) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
+    const segLen = buf.readUInt16BE(pos);
+    if (segLen < 2 || pos + segLen > buf.length) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (segLen < 7) {
+        throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+      }
+      const hoehe = buf.readUInt16BE(pos + 3);
+      const breite = buf.readUInt16BE(pos + 5);
+      if (!pixelGrenzenOk(breite, hoehe, maxSeitePx, maxPixel)) {
+        throw new OcrFehler(OCR_FEHLER_CODES.RENDER_LIMIT, 413);
+      }
+      return;
+    }
+    pos += segLen;
+    segmente += 1;
+  }
+  throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+}
+
+function pruefeDateiInhaltVorab(mime, buf, konfig) {
   if (mime === "application/pdf") {
     if (!hatPrefix(buf, MAGIC_PDF)) {
       throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
@@ -285,8 +400,14 @@ function pruefeDateiInhaltVorab(mime, buf) {
     if (!PDF_HEADER_MUSTER.test(rohLatin)) {
       throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
     }
+    const rest = buf.subarray(MAGIC_PDF.length);
+    const kopfM = /^(\d\.\d[\r\n]+)/.exec(rest.subarray(0, 16).toString("latin1"));
+    const nachKopf = kopfM ? rest.subarray(kopfM[1].length) : null;
+    if (hatFremdStart(rest) || (nachKopf && hatFremdStart(nachKopf)) || hatEingebettetesZip(buf)) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
     const aufgeloest = pdfNamenAufloesen(rohLatin);
-    if (PDF_AKTIV_MUSTER.test(aufgeloest)) {
+    if (PDF_AKTIV_MUSTER.test(aufgeloest) || hatSkriptPolyglot(buf, rohLatin, aufgeloest)) {
       throw new OcrFehler(OCR_FEHLER_CODES.AKTIVER_INHALT, 422);
     }
     return ".pdf";
@@ -295,12 +416,28 @@ function pruefeDateiInhaltVorab(mime, buf) {
     if (!hatPrefix(buf, MAGIC_PNG)) {
       throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
     }
+    if (hatFremdStart(buf.subarray(MAGIC_PNG.length)) || hatEingebettetesZip(buf)) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
+    if (hatSkriptPolyglot(buf, buf.toString("latin1"))) {
+      throw new OcrFehler(OCR_FEHLER_CODES.AKTIVER_INHALT, 422);
+    }
+    pruefePngMasse(buf, konfig.maxSeitePx, konfig.maxPixel);
     return ".png";
   }
   if (mime === "image/jpeg") {
     if (!hatPrefix(buf, MAGIC_JPEG)) {
       throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
     }
+    const rest = buf.subarray(MAGIC_JPEG.length);
+    const nachMarker = rest.length > 1 ? rest.subarray(1) : null;
+    if (hatFremdStart(rest) || (nachMarker && hatFremdStart(nachMarker)) || hatEingebettetesZip(buf)) {
+      throw new OcrFehler(OCR_FEHLER_CODES.MAGIC_UNGUELTIG, 415);
+    }
+    if (hatSkriptPolyglot(buf, buf.toString("latin1"))) {
+      throw new OcrFehler(OCR_FEHLER_CODES.AKTIVER_INHALT, 422);
+    }
+    pruefeJpegMasse(buf, konfig.maxSeitePx, konfig.maxPixel);
     return ".jpg";
   }
   throw new OcrFehler(OCR_FEHLER_CODES.TYP_UNZULAESSIG, 415);
@@ -374,17 +511,31 @@ function standardExecFile(binaer, args, { fristMs, maxBytes, tmpVerz, signal } =
   });
 }
 
-function wertePdfInfoAus(stdout, pdfSeitenMax) {
+function wertePdfInfoAus(stdout, pdfSeitenMax, maxSeitePx = OCR_STANDARD_GRENZEN.maxSeitePx, maxPixel = OCR_STANDARD_GRENZEN.maxPixel) {
   const zeilen = String(stdout ?? "").replace(/\r\n/g, "\n").split("\n");
   let seiten = null;
   for (const z of zeilen) {
-    const encMatch = /^Encrypted:\s*(.+)$/i.exec(z.trim());
+    const sauber = z.trim();
+    const encMatch = /^Encrypted:\s*(.+)$/i.exec(sauber);
     if (encMatch && !/^no\b/i.test(encMatch[1].trim())) {
       throw new OcrFehler(OCR_FEHLER_CODES.VERSCHLUESSELT, 422);
     }
-    const seitenMatch = /^Pages:\s*(\d+)$/i.exec(z.trim());
+    const seitenMatch = /^Pages:\s*(\d+)$/i.exec(sauber);
     if (seitenMatch) {
       seiten = Number(seitenMatch[1]);
+    }
+    const sizeMatch = /^Page(?:\s+\d+)?\s+size:\s*(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*pts\b/i.exec(sauber);
+    if (sizeMatch) {
+      const breitePts = Number(sizeMatch[1]);
+      const hoehePts = Number(sizeMatch[2]);
+      if (!Number.isFinite(breitePts) || !Number.isFinite(hoehePts) || breitePts <= 0 || hoehePts <= 0) {
+        throw new OcrFehler(OCR_FEHLER_CODES.PDF_UNGUELTIG, 422);
+      }
+      const breitePx = Math.ceil((breitePts / 72) * PDF_RENDER_DPI);
+      const hoehePx = Math.ceil((hoehePts / 72) * PDF_RENDER_DPI);
+      if (!pixelGrenzenOk(breitePx, hoehePx, maxSeitePx, maxPixel)) {
+        throw new OcrFehler(OCR_FEHLER_CODES.RENDER_LIMIT, 413);
+      }
     }
   }
   if (!Number.isSafeInteger(seiten) || seiten < 1) {
@@ -457,7 +608,7 @@ export function erzeugeOcrVerarbeiter(o = {}) {
       throw new OcrFehler(OCR_FEHLER_CODES.ZU_GROSS, 413);
     }
     const puffer = Buffer.from(bytes);
-    const endung = pruefeDateiInhaltVorab(mime, puffer);
+    const endung = pruefeDateiInhaltVorab(mime, puffer, konfig);
 
     const startMs = performance.now();
     const restFristMs = () => {
@@ -480,7 +631,7 @@ export function erzeugeOcrVerarbeiter(o = {}) {
 
       let inhalt = "";
       if (mime === "application/pdf") {
-        const infoRes = await rufeWerkzeug("pdfinfo", [eingabePfad], {
+        const infoRes = await rufeWerkzeug("pdfinfo", ["-f", "1", "-l", String(konfig.pdfSeitenMax), eingabePfad], {
           fristMs: restFristMs(),
           maxBytes: 65_536,
           tmpVerz: arbeitsVerz,
@@ -489,7 +640,7 @@ export function erzeugeOcrVerarbeiter(o = {}) {
         if (!istObjekt(infoRes) || infoRes.code !== 0) {
           throw new OcrFehler(OCR_FEHLER_CODES.PDF_UNGUELTIG, 422);
         }
-        const seiten = wertePdfInfoAus(infoRes.stdout, konfig.pdfSeitenMax);
+        const seiten = wertePdfInfoAus(infoRes.stdout, konfig.pdfSeitenMax, konfig.maxSeitePx, konfig.maxPixel);
 
         const seitenPraefix = path.join(arbeitsVerz, "seite");
         const ppmRes = await rufeWerkzeug(
@@ -660,6 +811,52 @@ function leseAnfrageKoerper(req, maxBytes, erwartetBytes, fristMs) {
   });
 }
 
+function erzeugeWerkzeugHealthPruefer(konfig, basisTmp) {
+  const pflichtSprachen = konfig.sprache.split("+").filter(Boolean);
+  const fristMs = Math.min(konfig.timeoutMs, HEALTH_PROBE_TIMEOUT_MAX_MS);
+  let zwischenspeicher = null;
+  let laufend = null;
+
+  async function einzelnPruefen() {
+    try {
+      const [infoRes, ppmRes, langRes] = await Promise.all([
+        standardExecFile("pdfinfo", ["-v"], { fristMs, maxBytes: 16_384, tmpVerz: basisTmp }),
+        standardExecFile("pdftoppm", ["-v"], { fristMs, maxBytes: 16_384, tmpVerz: basisTmp }),
+        standardExecFile("tesseract", ["--list-langs"], { fristMs, maxBytes: 16_384, tmpVerz: basisTmp }),
+      ]);
+      if (!infoRes || infoRes.code !== 0 || !ppmRes || ppmRes.code !== 0 || !langRes || langRes.code !== 0) return false;
+      const verfuegbar = new Set(
+        `${langRes.stdout ?? ""}\n${langRes.stderr ?? ""}`
+          .split(/\r?\n/)
+          .map((z) => z.trim())
+          .filter(Boolean),
+      );
+      return pflichtSprachen.every((lang) => verfuegbar.has(lang));
+    } catch {
+      return false;
+    }
+  }
+
+  return async function standardHealthPruefen() {
+    const jetztMs = Date.now();
+    if (zwischenspeicher && jetztMs < zwischenspeicher.bisMs) {
+      return zwischenspeicher.ok;
+    }
+    if (!laufend) {
+      laufend = einzelnPruefen()
+        .then((ok) => {
+          zwischenspeicher = {
+            ok,
+            bisMs: Date.now() + (ok ? HEALTH_CACHE_OK_MS : HEALTH_CACHE_FEHLER_MS),
+          };
+          return ok;
+        })
+        .finally(() => { laufend = null; });
+    }
+    return laufend;
+  };
+}
+
 /**
  * Erzeugt den HTTP-Request-Handler für `GET /health` und `POST /ocr`.
  * Protokolliert ausschließlich feste Statuscodes und Byte-/Laufzeitmetriken
@@ -671,6 +868,10 @@ export function erzeugeOcrHttpHandler(o = {}) {
   const { konfig } = verarbeiter;
   const erlaubteMimeSet = new Set(konfig.erlaubteMimes);
   const logger = typeof eigen(cfg, "logger") === "function" ? eigen(cfg, "logger") : null;
+  const basisTmp = realpathSync(typeof eigen(cfg, "tmpWurzel") === "string" ? eigen(cfg, "tmpWurzel") : "/tmp");
+  const healthPruefer = typeof eigen(cfg, "healthPruefer") === "function"
+    ? eigen(cfg, "healthPruefer")
+    : (typeof eigen(cfg, "ausfuehren") === "function" ? null : erzeugeWerkzeugHealthPruefer(konfig, basisTmp));
   let laufend = 0;
 
   function melde(ereignis, status, code = null, groesseBytes = 0, dauerMs = 0) {
@@ -698,6 +899,19 @@ export function erzeugeOcrHttpHandler(o = {}) {
       if (methode !== "GET") {
         sendeJson(res, 405, { ok: false, code: OCR_FEHLER_CODES.METHODE_NICHT_ERLAUBT }, { allow: "GET" });
         return;
+      }
+      if (healthPruefer) {
+        let gesund = false;
+        try {
+          gesund = (await healthPruefer()) === true;
+        } catch {
+          gesund = false;
+        }
+        if (!gesund) {
+          melde("ocr.health", 503, OCR_FEHLER_CODES.NICHT_BEREIT);
+          sendeJson(res, 503, { ok: false, code: OCR_FEHLER_CODES.NICHT_BEREIT });
+          return;
+        }
       }
       sendeJson(res, 200, { ok: true });
       return;
