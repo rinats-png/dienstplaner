@@ -205,7 +205,7 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
     const zeilen = [...Array(28)].map((_, i) => ["SZ-4711", plusTage(beginn, i), i % 7 < 5 ? C.kurz : "-"]);
     await alt.getByLabel("Datei mit alten Dienstplänen").setInputFiles({ name: `alt-${MK}.xlsx`, mimeType: "application/octet-stream",
       buffer: mappe({ Alt: [["Personalnummer", "Datum", "Dienst"], ...zeilen] }) });
-    await expect(alt.getByRole("region", { name: "Erkannte Muster" })).toContainText("Muster 1 (7 Tage, 1 Personen)");
+    await expect(alt.getByRole("region", { name: "Erkannte Muster" })).toContainText("Muster 1 (7 Tage, 1 Person)");
     await expect(alt.getByRole("region", { name: "Ergebnis je Person" })).toContainText(`Sina Probe-${MK}`);
     await axePruefen(page, testInfo, "import-planhistorie");
     await alt.getByLabel("Bis").fill(plusTage(beginn, 13));
