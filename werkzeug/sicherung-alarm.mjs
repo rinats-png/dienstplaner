@@ -285,7 +285,12 @@ export function serverBefunde(s, jetzt, g = GRENZEN) {
       if (r.d.ergebnis === "ruecksprung") aus.push(befund("widerrufbuch-probe:ruecksprung", "kritisch", "Die Probe der Widerrufbuch-Sicherung hat einen Rücksprung erkannt."));
       if (r.d.ergebnis === "ok") {
         const lf = zahl(r.d.live_fehlend), gf = zahl(r.d.gegenprobe_fehlend);
-        if (lf === null || gf === null || lf > 0 || gf > 0 || !hex64(r.d.neuester) || r.d.neuester !== r.d.vergleich) {
+        const gp = r.d.gegenprobe;
+        const gleich = r.d.neuester === r.d.vergleich;
+        const gegenprobeOk = gleich
+          ? gp === "nicht-moeglich" && gf === 0
+          : (gp === "erkannt" && Number.isInteger(gf) && gf > 0) || (gp === "nicht-aussagekraeftig" && gf === 0);
+        if (lf !== 0 || gf === null || !hex64(r.d.neuester) || !hex64(r.d.vergleich) || !gegenprobeOk) {
           aus.push(befund("widerrufbuch-probe:integritaet", "kritisch", "Die Probe der Widerrufbuch-Sicherung meldet Erfolg, aber mit fehlenden Einträgen oder abweichendem Vergleichsstand."));
         }
         if (jetzt - r.t > g.probeMaxTage * TAG) aus.push(befund("widerrufbuch-probe:ueberfaellig", "warnung", `Die letzte Probe der Widerrufbuch-Sicherung ist ${alterText(jetzt - r.t)} alt (Grenze ${g.probeMaxTage} Tage).`));

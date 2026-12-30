@@ -729,7 +729,7 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     await writeFile(path.join(dir, "sicherung", "letzte-erfolgreiche.json"), JSON.stringify({ zeit: bei(3 * H) }));
     await writeFile(path.join(dir, "sicherung", "widerrufbuch-status.json"), JSON.stringify({ zeit: bei(10 * MIN), ergebnis: "ok", letzte_erfolgreiche: bei(10 * MIN), snapshot_id: "7".repeat(64), buecher: 2, fehlend: 0, nachweis: "check+liste+rueckholung+siegel" }));
     await writeFile(path.join(dir, "sicherung", "probe-status.json"), JSON.stringify({ zeit: bei(H), ergebnis: "ok", manifest: 5, gleich: 5, abweichend: 0, fehlend: 0, ueberzaehlig: 0, bestaende_erwartet: 6, bestaende_lesbar: 6, healthy: "ja" }));
-    await writeFile(path.join(dir, "sicherung", "widerrufbuch-probe-status.json"), JSON.stringify({ zeit: bei(H), ergebnis: "ok", neuester: "9".repeat(64), vergleich: "9".repeat(64), live_fehlend: 0, gegenprobe_fehlend: 0 }));
+    await writeFile(path.join(dir, "sicherung", "widerrufbuch-probe-status.json"), JSON.stringify({ zeit: bei(H), ergebnis: "ok", neuester: "9".repeat(64), vergleich: "9".repeat(64), live_fehlend: 0, gegenprobe: "nicht-moeglich", gegenprobe_fehlend: 0 }));
     const docker = await skript("docker", DOCKER_ECHT(path.resolve(".")));
     const k = { ALARM_STATUS_VERZ: path.join(dir, "sicherung"), ALARM_PROD_ENV: path.join(dir, "prod.env"), ALARM_REPO: path.join(dir, "repo"), ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_SCHLUESSEL: "nein", ...konfig };
     await writeFile(path.join(a, "sicherung-alarm.env"), Object.entries(k).map(([n, w]) => `${n}=${w}`).join("\n") + "\n", { mode: 0o600 });
