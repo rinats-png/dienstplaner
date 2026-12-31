@@ -68,6 +68,9 @@ readonly WB_TAG=widerrufbuch
 readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # S-4: Löschbuch
 # Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND: werden mitgesichert und auf Präfix-Rücksprung geprüft.
 readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.jsonl)
+# JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (Objekt mit fassung, generation, eintraege[]):
+# nicht append-only JSONL — geprüft auf gültige Struktur, unveränderte Generation und Teilmenge.
+readonly JSON_SET_BUECHER=(lohnfreigabe-widerruf.json)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 readonly CODE_VERGLEICH_FEHLT=5
@@ -90,6 +93,8 @@ SNAPSHOTS=0
 BUECHER_N=0
 ZUSATZ_N=0
 ZUSATZ_FEHLEND=0
+JSON_SET_N=0
+JSON_SET_FEHLEND=0
 CODES_N=0
 KONTEN_N=0
 FEHLEND=0
@@ -230,6 +235,123 @@ zusatz_ruecksprung_pruefen() {
   done
 }
 
+# JSON-Mengen-Widerrufbücher (JSON_SET_BUECHER, z. B. lohnfreigabe-widerruf.json):
+# keine Byte-Präfixprüfung (v1->v2-Aufwertung und Umsortierung sind erlaubt),
+# sondern strenge Strukturprüfung (auch ohne Vergleichsstand) sowie
+# Generations- und Teilmengenprüfung gegen den Vergleichsstand.
+json_set_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" j prev curr rc status msg
+  JSON_SET_FEHLEND=0
+  for j in "${JSON_SET_BUECHER[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" -type f -name "$j" | head -n1)"
+    fi
+    curr="$aktuell_verz/$j"
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$prev" "$curr" <<'PY'
+import json, re, sys
+
+GEN_RE = re.compile(r"^g-[0-9a-f]{16}$")
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def load_book(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh, parse_constant=reject_const)
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
+    entries = data.get("eintraege")
+    if not isinstance(entries, list) or not all(isinstance(x, str) for x in entries):
+        raise ValueError("eintraege ist kein String-Array")
+    has_fassung = "fassung" in data
+    fassung = data.get("fassung")
+    is_v1 = (not has_fassung) or (type(fassung) is int and fassung == 1)
+    is_v2 = has_fassung and type(fassung) is int and fassung == 2
+    if not (is_v1 or is_v2):
+        raise ValueError("ungültige fassung")
+    has_gen = "generation" in data
+    gen = data.get("generation")
+    gen_valid = isinstance(gen, str) and GEN_RE.fullmatch(gen) is not None
+    if is_v2 and not gen_valid:
+        raise ValueError("ungültige oder fehlende generation bei fassung 2")
+    if is_v1 and has_gen and not gen_valid:
+        raise ValueError("ungültige generation bei fassung 1")
+    return (gen if gen_valid else None), set(entries)
+
+prev_path, curr_path = sys.argv[1], sys.argv[2]
+
+if prev_path:
+    try:
+        prev_gen, prev_entries = load_book(prev_path)
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+else:
+    prev_gen, prev_entries = None, None
+
+if not curr_path:
+    if prev_entries or prev_gen is not None:
+        print("MISSING")
+        sys.exit(3)
+    print("OK")
+    sys.exit(0)
+
+try:
+    curr_gen, curr_entries = load_book(curr_path)
+except Exception as exc:
+    print(f"INVALID_CURR:{exc}")
+    sys.exit(2)
+
+if prev_path:
+    if prev_gen is not None and curr_gen != prev_gen:
+        print("GEN_CHANGED")
+        sys.exit(3)
+    missing = len(prev_entries - curr_entries)
+    if missing > 0:
+        print(f"DROPPED:{missing}")
+        sys.exit(3)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          MISSING)
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j fehlt aktuell, war aber in der letzten Sicherung enthalten"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          GEN_CHANGED)
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j hat die Generation gewechselt — möglicher Rücksprung/Hostverlust"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          DROPPED:*)
+            msg="${status#DROPPED:}"
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j verliert $msg Eintrag/Einträge gegenüber der letzten Sicherung"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung des JSON-Mengenbuchs $j gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "JSON-Mengenbuch $j beschädigt oder ungültig (${status}) — es wird NICHT gesichert"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $j fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
 konfig_pruefen
 command -v python3 >/dev/null 2>&1 || abbruch_konfig "python3 nicht gefunden"
 : "${CENTRIC_ZUSTAND_PFAD:=$(dirname "$CENTRIC_DATEN_PFAD")/zustand}"
@@ -296,6 +418,14 @@ for z in "${ZUSATZ_BUECHER[@]}"; do
     log "Hinweis: Zusatzbuch $z fehlt noch im Zustandsverzeichnis (noch nicht initialisiert)"
   fi
 done
+for j in "${JSON_SET_BUECHER[@]}"; do
+  if [[ -f "$CENTRIC_ZUSTAND_PFAD/$j" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$j" "$STUFE/$j"
+    JSON_SET_N=$((JSON_SET_N + 1))
+  else
+    log "Hinweis: JSON-Mengenbuch $j fehlt noch im Zustandsverzeichnis (noch nicht initialisiert)"
+  fi
+done
 ((BUECHER_N > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD — läuft der Server mit diesem Zustandsverzeichnis?"; exit 1; }
 
 # --- 3. letzte gesicherte Kopie (Vergleichsstand) ------------------------
@@ -357,14 +487,25 @@ fi
 [[ $RC -eq 0 && -n "$ZEILE" ]] || { log "Prüfung der Widerrufbücher gescheitert (Code $RC) — beschädigt, fremd oder Pfeffer falsch?"; exit "$(( RC == 0 ? 1 : RC ))"; }
 if ((SNAPSHOTS > 0)); then
   zusatz_ruecksprung_pruefen "$VORHER" "$STUFE"
-  if ((ZUSATZ_FEHLEND > 0)); then
-    FEHLEND=$((FEHLEND + ZUSATZ_FEHLEND))
-    ERGEBNIS="ruecksprung"
-    log "RÜCKSPRUNG ERKANNT: $ZUSATZ_FEHLEND Append-Only-Zusatzbücher fehlen, sind kürzer oder weichen im gesicherten Präfix ab. Es wird NICHT gesichert."
-    exit "$CODE_RUECKSPRUNG"
-  fi
 fi
-log "Siegel gültig: $BUECHER_N Bücher (+ $ZUSATZ_N Zusatzbücher), $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
+JS_RC=0
+if ((SNAPSHOTS > 0)); then
+  json_set_ruecksprung_pruefen "$VORHER" "$STUFE" || JS_RC=$?
+else
+  json_set_ruecksprung_pruefen "" "$STUFE" || JS_RC=$?
+fi
+if ((JS_RC != 0)); then
+  log "Prüfung der JSON-Mengenbücher gescheitert (Code $JS_RC) — beschädigt oder ungültig?"
+  exit "$JS_RC"
+fi
+if ((ZUSATZ_FEHLEND > 0 || JSON_SET_FEHLEND > 0)); then
+  FEHLEND=$((FEHLEND + ZUSATZ_FEHLEND + JSON_SET_FEHLEND))
+  ERGEBNIS="ruecksprung"
+  ((ZUSATZ_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $ZUSATZ_FEHLEND Append-Only-Zusatzbücher fehlen, sind kürzer oder weichen im gesicherten Präfix ab. Es wird NICHT gesichert."
+  ((JSON_SET_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $JSON_SET_FEHLEND JSON-Mengenbücher fehlen, haben die Generation gewechselt oder Einträge verloren. Es wird NICHT gesichert."
+  exit "$CODE_RUECKSPRUNG"
+fi
+log "Siegel gültig: $BUECHER_N Bücher (+ $ZUSATZ_N Zusatzbücher, $JSON_SET_N JSON-Mengenbücher), $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
 
 # --- 5. restic backup -----------------------------------------------------
 SCHRITT="restic-backup"
@@ -388,7 +529,7 @@ SNAPSHOTS="$(snapshots_zaehlen --host "$RESTIC_HOST")" || exit "$CODE_RESTIC"
 [[ "$SNAPSHOTS" -ge 1 ]] || { log "Snapshot-Liste leer"; exit 1; }
 SCHRITT="rueckholung"
 restic_wb restore "$SNAPSHOT_ID" --target "$NACHHER" >/dev/null
-for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
   [[ -f "$STUFE/$b" ]] || continue
   ZURUECK="$(find "$NACHHER" -type f -name "$b" | head -n1)"
   if [[ -z "$ZURUECK" ]] || ! cmp -s -- "$STUFE/$b" "$ZURUECK"; then
@@ -411,7 +552,7 @@ LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
 # bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
 # W42: ohne -p (SC2174: -m gälte nur für die tiefste Ebene); STATUS_VERZEICHNIS legt konfig_pruefen an.
 [[ -d "$LETZTE" ]] || mkdir -m 700 -- "$LETZTE"
-for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
   if [[ -f "$STUFE/$b" ]]; then
     install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
     mv -f -T -- "$LETZTE/.$b.neu" "$LETZTE/$b"

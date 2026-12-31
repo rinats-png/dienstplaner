@@ -8,7 +8,7 @@ import { erzeugeKiKostenDienst } from "../server/lib/intelligence/monitoring/ki-
 import { zuordnungErstellen, auditBetriebKennungFuer } from "../server/lib/intelligence/monitoring/kunden-zuordnung.mjs";
 import { kiKostenBehandeln } from "../server/funktionen/ki-kosten.mjs";
 import { bestandSchreiben } from "../server/lib/bestand.mjs";
-import { BetreiberKiKostenAnsicht } from "../src/ansichten/betreiber-ki-kosten.jsx";
+import { BetreiberKiKostenAnsicht, baueGuthabenSnapshotPayload } from "../src/ansichten/betreiber-ki-kosten.jsx";
 
 const h = React.createElement;
 const WURZEL = join(import.meta.dirname, "..");
@@ -337,6 +337,171 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     const autoBody = await trueAuto.json();
     expect(autoBody.guthaben?.automatischeAufladungAktiv).toBe(true);
     expect(autoBody.guthaben?.warnungen).toContain("Automatische Aufladung ist aktiv — Kostenrisiko beachten.");
+  });
+
+  it("W23-06: UI zeigt automatischeAufladungAktiv (true/false), Kostenrisiko-Warnung und sendet exaktes Boolean im POST-Payload", () => {
+    const htmlUnset = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "google",
+      uebersicht: {
+        guthaben: {
+          konfiguriert: false,
+          automatischeAufladungAktiv: false,
+          warnungen: [],
+        },
+      },
+    }));
+    expect(htmlUnset).toContain('id="kik-auto-aufladung"');
+    expect(htmlUnset).toContain("Automatische Aufladung aktiv (Google AI Studio / Billing)");
+    expect(htmlUnset).not.toContain("checked=");
+    expect(htmlUnset).not.toContain('data-testid="ki-auto-aufladung-risiko"');
+    expect(htmlUnset).toContain("Nicht erfasst");
+    expect(htmlUnset).not.toContain('data-testid="ki-guthaben-auto-warnung"');
+
+    const htmlFalse = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "google",
+      uebersicht: {
+        guthaben: {
+          konfiguriert: true,
+          automatischeAufladungAktiv: false,
+          warnungen: [],
+        },
+      },
+      guthabenForm: {
+        prepaidEuro: "100",
+        gcpGuthabenEuro: "",
+        gcpGuthabenAnrechenbarEuro: "",
+        anrechenbarkeitStatus: "ungeprueft",
+        ablaufDatum: "",
+        entwicklungsReserveEuro: "",
+        reserviertAnderweitigEuro: "",
+        quelle: "Beleg False",
+        projektObergrenzeEuro: "",
+        automatischeAufladungAktiv: false,
+        zweifaktor: "123456",
+      },
+    }));
+    expect(htmlFalse).toContain("Deaktiviert");
+    expect(htmlFalse).not.toContain("checked=");
+    expect(htmlFalse).not.toContain('data-testid="ki-guthaben-auto-warnung"');
+    expect(htmlFalse).not.toContain('data-testid="ki-auto-aufladung-risiko"');
+
+    const htmlTrue = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "google",
+      uebersicht: {
+        guthaben: {
+          konfiguriert: true,
+          automatischeAufladungAktiv: true,
+          warnungen: ["Automatische Aufladung ist aktiv — Kostenrisiko beachten."],
+        },
+      },
+      guthabenForm: {
+        prepaidEuro: "100",
+        gcpGuthabenEuro: "",
+        gcpGuthabenAnrechenbarEuro: "",
+        anrechenbarkeitStatus: "ungeprueft",
+        ablaufDatum: "",
+        entwicklungsReserveEuro: "",
+        reserviertAnderweitigEuro: "",
+        quelle: "Beleg True",
+        projektObergrenzeEuro: "",
+        automatischeAufladungAktiv: true,
+        zweifaktor: "123456",
+      },
+    }));
+    expect(htmlTrue).toContain("Aktiv");
+    expect(htmlTrue).toContain("checked=\"\"");
+    expect(htmlTrue).toContain('aria-describedby="kik-auto-aufladung-hinweis"');
+    expect(htmlTrue).toContain('data-testid="ki-guthaben-auto-warnung"');
+    expect(htmlTrue).toContain("Automatische Aufladung ist aktiv — Kostenrisiko beachten.");
+    expect(htmlTrue).toContain('data-testid="ki-auto-aufladung-risiko"');
+    expect(htmlTrue).toContain("Kostenrisiko:");
+
+    // Übersicht-KPI darf bei automatischeAufladungAktiv=true niemals "keine automatische Aufladung" behaupten.
+    const htmlKpiZeroAuto = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "uebersicht",
+      uebersicht: {
+        guthaben: {
+          konfiguriert: true,
+          verfuegbarEuro: 0,
+          entwicklungsReserveEuro: 0,
+          deckungUnterReserve: false,
+          automatischeAufladungAktiv: true,
+          quelle: "Google Billing",
+        },
+        kpis: {
+          verfuegbaresGuthabenEuro: 0,
+          entwicklungsReserveEuro: 0,
+          guthabenQuelle: "Google Billing",
+        },
+      },
+    }));
+    expect(htmlKpiZeroAuto).toContain("Automatische Aufladung aktiv — Kostenrisiko beachten");
+    expect(htmlKpiZeroAuto).not.toContain("keine automatische Aufladung");
+
+    const htmlKpiPosAuto = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "uebersicht",
+      uebersicht: {
+        guthaben: {
+          konfiguriert: true,
+          verfuegbarEuro: 50,
+          automatischeAufladungAktiv: true,
+          quelle: "Google Billing",
+        },
+        kpis: {
+          verfuegbaresGuthabenEuro: 50,
+          guthabenQuelle: "Google Billing",
+        },
+      },
+    }));
+    expect(htmlKpiPosAuto).toContain("Automatische Aufladung aktiv — Kostenrisiko beachten");
+    expect(htmlKpiPosAuto).toContain("c15-kik-kpi--warn");
+
+    // POST-Payload enthält stets ein exaktes Boolean (streng === true, Default false).
+    const payloadTrue = baueGuthabenSnapshotPayload({
+      prepaidEuro: "100",
+      quelle: " Beleg True ",
+      anrechenbarkeitStatus: "ungeprueft",
+      automatischeAufladungAktiv: true,
+      zweifaktor: " 123456 ",
+    });
+    expect(payloadTrue.automatischeAufladungAktiv).toBe(true);
+    expect(typeof payloadTrue.automatischeAufladungAktiv).toBe("boolean");
+
+    const payloadFalse = baueGuthabenSnapshotPayload({
+      prepaidEuro: "100",
+      quelle: "Beleg False",
+      anrechenbarkeitStatus: "ungeprueft",
+      automatischeAufladungAktiv: false,
+      zweifaktor: "123456",
+    });
+    expect(payloadFalse.automatischeAufladungAktiv).toBe(false);
+
+    const payloadDefault = baueGuthabenSnapshotPayload({
+      prepaidEuro: "100",
+      quelle: "Beleg Default",
+    });
+    expect(payloadDefault.automatischeAufladungAktiv).toBe(false);
+
+    const payloadString = baueGuthabenSnapshotPayload({
+      prepaidEuro: "100",
+      quelle: "Beleg String",
+      automatischeAufladungAktiv: "ja",
+    });
+    expect(payloadString.automatischeAufladungAktiv).toBe(false);
+
+    const uiSrc = readFileSync(join(WURZEL, "src/ansichten/betreiber-ki-kosten.jsx"), "utf8");
+    expect(uiSrc).toContain("body: JSON.stringify(baueGuthabenSnapshotPayload(guthabenForm))");
+    expect(uiSrc).toContain("uRes?.guthaben?.automatischeAufladungAktiv === true");
+
+    const htmlLaeuft = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "google",
+      guthabenLaeuft: true,
+    }));
+    const inputIdle = htmlUnset.match(/<input[^>]*id="kik-auto-aufladung"[^>]*>/)?.[0] || "";
+    const inputBusy = htmlLaeuft.match(/<input[^>]*id="kik-auto-aufladung"[^>]*>/)?.[0] || "";
+    expect(inputIdle).toContain('id="kik-auto-aufladung"');
+    expect(inputIdle).not.toContain("disabled=");
+    expect(inputBusy).toContain('disabled=""');
   });
 
   it("P2: simulationBerechnen liefert 0-Werte bei zusatzKunden=0 statt 1-Kunden-Werte", async () => {

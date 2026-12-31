@@ -21,7 +21,8 @@
    Grenzen freigegeben per Betreiberentscheidung E2 am 2026-12-31 (Messung auf Zielhardware, App #132/#137/#147).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
-import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner, rotationenFuerPlaner, einsatzbereicheFuerPlaner } from "./engine/planer-uebernahme.mjs";
+import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner, rotationenFuerPlaner, einsatzbereicheFuerPlaner,
+  vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { TAGESWUNSCH_ARTEN } from "./engine/wunsch.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
@@ -430,6 +431,58 @@ export function auftragStarten(e) {
     }
   }).catch(() => ende(a, "fehlgeschlagen", C.rechenfehler));
   return { ok: true, auftragId: a.id, zustand: "wartet" };
+}
+
+/** Kennungen, bei denen `uebernahmeImPoolRechnen` strikt auf den synchronen Direktaufruf zurückfällt (Pool deaktiviert/ausgelastet/geschlossen
+    oder prozessweites Heap-Limit macht die Fadengrenze unwirksam). Zeit-/Speicher-/Rechenfehler im Faden bleiben fail-closed. */
+const UEBERNAHME_FALLBACK_CODES = new Set([C.ausgelastet, C.geschlossen, C.speicherUnwirksam]);
+
+/**
+ * Rechnet `uebernahmePruefen` oder `uebernahmeAnwenden` im bestehenden Planer-Rechenpool (gleiche Grenzen und Fäden wie Vorschlag/Verbessern,
+ * ohne zusätzlichen Faden oder Speicher) mit bytegleicher Parität zum Direktaufruf. Fällt strikt auf den synchronen Direktaufruf zurück,
+ * wenn der Pool deaktiviert (`poolAktiv: false`), ausgelastet (`planer-ausgelastet`), geschlossen (`planer-geschlossen`) oder durch ein
+ * prozessweites Heap-Limit unwirksam (`planer-speicher-unwirksam`) ist.
+ * @param {{ art: "uebernahme-pruefen" | "uebernahme-anwenden", besitz: any, m: any, ym: string, heute: string,
+ *   vorschlag: any, auswahl: any, kontext: any, poolAktiv?: boolean }} e
+ * @returns {Promise<{ ok: boolean, [k: string]: any }>}
+ */
+export async function uebernahmeImPoolRechnen(e) {
+  const istAnwenden = e.art === "uebernahme-anwenden";
+  const direkt = () => (istAnwenden
+    ? uebernahmeAnwenden(e.m, e.ym, e.vorschlag, e.auswahl, e.kontext)
+    : uebernahmePruefen(e.m, e.ym, e.vorschlag, e.auswahl, e.kontext));
+  const fehl = () => ({ ok: false, grund: istAnwenden ? "anwendung-fehlgeschlagen" : "pruefung-fehlgeschlagen" });
+  if (e.art !== "uebernahme-pruefen" && e.art !== "uebernahme-anwenden") return fehl();
+  if (e.poolAktiv === false) return direkt();
+  const basis = vorschlagBasis(e.m, e.ym);
+  if (!istObjekt(e.m) || basis === null) return direkt();
+  let p;
+  try { p = pool(); } catch { return direkt(); }
+  const r = p.einreihen({
+    art: e.art,
+    besitz: e.besitz,
+    bestand: projektionFuerFaden(e.m),
+    ym: e.ym,
+    heute: e.heute,
+    eingabe: { vorschlag: e.vorschlag, auswahl: e.auswahl, kontext: e.kontext },
+    wirkung: planwirkungFuerFaden(e.m, e.besitz && e.besitz.raum),
+  });
+  if (!r.ok) {
+    if (UEBERNAHME_FALLBACK_CODES.has(r.code)) return direkt();
+    return fehl();
+  }
+  if (r.basis !== basis) {
+    p.abbrechen(r.auftragId, e.besitz);
+    return fehl();
+  }
+  const bild = await p.warten(r.auftragId, e.besitz);
+  if (!bild) return fehl();
+  if (bild.zustand !== "fertig") {
+    if (UEBERNAHME_FALLBACK_CODES.has(bild.code)) return direkt();
+    return fehl();
+  }
+  if (!istObjekt(bild.ergebnis) || !istObjekt(bild.ergebnis.uebernahme)) return fehl();
+  return bild.ergebnis.uebernahme;
 }
 
 /** Zustand nach außen (Hülle ohne Kennungen anderer, ohne Personen). */

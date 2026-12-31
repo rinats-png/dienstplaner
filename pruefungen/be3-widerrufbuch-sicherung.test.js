@@ -977,6 +977,151 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
       vergessen();
     }
   }, LIMIT);
+
+  it("W23-01: JSON-Mengenbuch (lohnfreigabe-widerruf.json) — Fresh-Install, v1→v2, Umsortierung, Rücksprung und Defekt fail-closed", async () => {
+    const JS_ZUSTAND = path.join(T, "js-zustand");
+    const JS_REPO = path.join(T, "js-repo");
+    const JS_STATUS = path.join(T, "js-status");
+    const JS_DATEN = path.join(T, "js-daten");
+    await mkdir(path.join(JS_REPO, "snapshots"), { recursive: true });
+    await mkdir(JS_STATUS, { recursive: true });
+    await mkdir(JS_DATEN, { recursive: true });
+    await copyFile(path.join(REPO, "config"), path.join(JS_REPO, "config"));
+    await buecherNach(JS_ZUSTAND, ALT);
+    const konf = await konfigAbleiten("wb-json-set.env", {
+      CENTRIC_DATEN_PFAD: posix(JS_DATEN),
+      CENTRIC_ZUSTAND_PFAD: posix(JS_ZUSTAND),
+      RESTIC_REPOSITORY: posix(JS_REPO),
+      STATUS_VERZEICHNIS: posix(JS_STATUS),
+    });
+    const lfPfad = path.join(JS_ZUSTAND, "lohnfreigabe-widerruf.json");
+    const stufeLf = path.join(JS_STATUS, "widerrufbuch", "stufe", "lohnfreigabe-widerruf.json");
+    const letzteLf = path.join(JS_STATUS, "widerrufbuch-letzte", "lohnfreigabe-widerruf.json");
+    const jsSnaps = async () => (await readdir(path.join(JS_REPO, "snapshots"))).sort();
+    const jsStatus = async () => JSON.parse(await readFile(path.join(JS_STATUS, "widerrufbuch-status.json"), "utf8"));
+    const gen1 = "g-0123456789abcdef";
+    const gen2 = "g-fedcba9876543210";
+    const e1 = "a".repeat(64);
+    const e2 = "b".repeat(64);
+    const e3 = "c".repeat(64);
+    const lfImSnap = async (snapId) => {
+      const files = [];
+      const walk = async (d) => {
+        for (const ent of await readdir(d, { withFileTypes: true })) {
+          const p = path.join(d, ent.name);
+          if (ent.isDirectory()) await walk(p);
+          else if (ent.name === "lohnfreigabe-widerruf.json") files.push(p);
+        }
+      };
+      await walk(path.join(JS_REPO, "snapshots", snapId));
+      return files;
+    };
+
+    /* 1. Frische Installation ohne lohnfreigabe-widerruf.json -> OK */
+    let j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(0);
+    expect(j.aus).toMatch(/Hinweis: JSON-Mengenbuch lohnfreigabe-widerruf\.json fehlt noch/);
+    expect(existsSync(stufeLf)).toBe(false);
+    expect(existsSync(letzteLf)).toBe(false);
+    expect(await jsSnaps()).toHaveLength(1);
+
+    /* 2. Defektes JSON vor dem ersten Backup der Datei -> Exit 2, nichts gesichert */
+    const snapsVorDefektErst = await jsSnaps();
+    await writeFile(lfPfad, "{defekt");
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(2);
+    expect(await jsStatus()).toMatchObject({ ergebnis: "fehler", schritt: "pruefen", code: 2 });
+    expect(await jsSnaps()).toEqual(snapsVorDefektErst);
+
+    /* 3. Erstes Backup mit v1 (ohne generation, mit Eintrag) -> OK, bytegleich in Stufe und widerrufbuch-letzte */
+    const v1 = JSON.stringify({ fassung: 1, eintraege: [e1] });
+    await writeFile(lfPfad, v1);
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(0);
+    expect(await readFile(stufeLf, "utf8")).toBe(v1);
+    expect(await readFile(letzteLf, "utf8")).toBe(v1);
+    const snapV1 = (await jsSnaps()).at(-1);
+    const lfSnapV1 = await lfImSnap(snapV1);
+    expect(lfSnapV1).toHaveLength(1);
+    expect(await readFile(lfSnapV1[0], "utf8")).toBe(v1);
+
+    /* 4. v1 -> v2 Upgrade (generation neu, eintraege Superset, umsortierte Schlüssel/Array) -> OK */
+    const v2 = JSON.stringify({ eintraege: [e2, e1], generation: gen1, angelegt: "2026-12-31T07:00:00.000Z", fassung: 2 });
+    await writeFile(lfPfad, v2);
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(0);
+    expect(await readFile(stufeLf, "utf8")).toBe(v2);
+    expect(await readFile(letzteLf, "utf8")).toBe(v2);
+
+    /* 5. v2 Wachstum (gleiche generation, Superset, umsortierte Schlüssel und Array) -> OK, bytegleich */
+    const v2Neu = JSON.stringify({ angelegt: "2026-12-31T07:00:00.000Z", fassung: 2, eintraege: [e3, e1, e2], generation: gen1 });
+    await writeFile(lfPfad, v2Neu);
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(0);
+    expect(await readFile(stufeLf, "utf8")).toBe(v2Neu);
+    expect(await readFile(letzteLf, "utf8")).toBe(v2Neu);
+    const snapGut = (await jsSnaps()).at(-1);
+    const lfSnapGut = await lfImSnap(snapGut);
+    expect(lfSnapGut).toHaveLength(1);
+    expect(await readFile(lfSnapGut[0], "utf8")).toBe(v2Neu);
+    const snapsFest = await jsSnaps();
+
+    /* 6. Fehlende Datei nach vorheriger Sicherung -> CODE_RUECKSPRUNG (3), nichts gesichert */
+    await rm(lfPfad);
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(3);
+    expect(j.aus).toMatch(/RÜCKSPRUNG \(JSON-Mengenbuch\): lohnfreigabe-widerruf\.json fehlt aktuell/);
+    expect(await jsStatus()).toMatchObject({ ergebnis: "ruecksprung", code: 3 });
+    expect((await jsStatus()).fehlend).toBeGreaterThanOrEqual(1);
+    expect(await jsSnaps()).toEqual(snapsFest);
+
+    /* 7. Verlorener Eintrag aus eintraege -> CODE_RUECKSPRUNG (3), nichts gesichert */
+    await writeFile(lfPfad, JSON.stringify({ fassung: 2, generation: gen1, angelegt: "2026-12-31T07:00:00.000Z", eintraege: [e3, e1] }));
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(3);
+    expect(j.aus).toMatch(/verliert 1 Eintrag/);
+    expect(await jsStatus()).toMatchObject({ ergebnis: "ruecksprung", code: 3 });
+    expect(await jsSnaps()).toEqual(snapsFest);
+
+    /* 8. Geänderte generation (und Rückfall auf v1 ohne generation) -> CODE_RUECKSPRUNG (3), nichts gesichert */
+    await writeFile(lfPfad, JSON.stringify({ fassung: 2, generation: gen2, angelegt: "2026-12-31T07:00:00.000Z", eintraege: [e1, e2, e3] }));
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(3);
+    expect(j.aus).toMatch(/hat die Generation gewechselt/);
+    expect(await jsStatus()).toMatchObject({ ergebnis: "ruecksprung", code: 3 });
+    expect(await jsSnaps()).toEqual(snapsFest);
+
+    await writeFile(lfPfad, JSON.stringify({ fassung: 1, eintraege: [e1, e2, e3] }));
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(3);
+    expect(j.aus).toMatch(/hat die Generation gewechselt/);
+    expect(await jsSnaps()).toEqual(snapsFest);
+
+    /* 9. Korruptes / schemawidriges JSON nach gültigem Snapshot -> Exit 2 (fail-closed), nie gesichert */
+    for (const defekt of [
+      "",
+      "{kaputt",
+      "[]",
+      JSON.stringify({ fassung: 2, generation: gen1, eintraege: [123] }),
+      JSON.stringify({ fassung: 3, generation: gen1, eintraege: [e1, e2, e3] }),
+      JSON.stringify({ fassung: true, eintraege: [e1, e2, e3] }),
+      JSON.stringify({ fassung: 2, eintraege: [e1, e2, e3] }),
+      JSON.stringify({ fassung: 1, generation: "nicht-gueltig", eintraege: [e1, e2, e3] }),
+      '{"fassung":2,"generation":"' + gen1 + '","eintraege":[],"extra":NaN}',
+    ]) {
+      await writeFile(lfPfad, defekt);
+      j = job({ KONFIG: konf });
+      expect(j.code, `defekt=${JSON.stringify(defekt)}\n${j.aus}`).toBe(2);
+      expect(await jsStatus(), `defekt=${JSON.stringify(defekt)}`).toMatchObject({ ergebnis: "fehler", schritt: "pruefen", code: 2 });
+      expect(await jsSnaps(), `defekt=${JSON.stringify(defekt)}`).toEqual(snapsFest);
+    }
+
+    /* 10. Gültiges v2 wiederhergestellt -> Job läuft wieder sauber durch */
+    await writeFile(lfPfad, v2Neu);
+    j = job({ KONFIG: konf });
+    expect(j.code, j.aus).toBe(0);
+    expect(await readFile(letzteLf, "utf8")).toBe(v2Neu);
+  }, LIMIT);
 });
 
 describe("BE-3: Vereinigung verweigert, was nicht sicher ist — nichts angefasst", () => {

@@ -26,7 +26,7 @@
      dem Raum der Anfrage (planer-auftrag.mjs planwirkungFuerFaden); der Faden liest dafür keinen Schalter (mitPlanwirkung,
      fachpruefung.mjs). Fehlt sie oder ist sie ungültig: wie AUS.
 
-   Nachrichten (Pool → Faden): { typ: "rechnen", id, art, bestand, ym, heute, optionen, umgebung, wirkung, speicherHoechstMb }
+   Nachrichten (Pool → Faden): { typ: "rechnen", id, art, bestand, ym, heute, optionen, eingabe?, umgebung, wirkung, speicherHoechstMb }
    Nachrichten (Faden → Pool): { typ: "fortschritt", id, phase, erledigt, gesamt }
                                { typ: "fertig", id, ergebnis } | { typ: "fehler", id, code }
    ========================================================================== */
@@ -34,6 +34,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { getHeapStatistics } from "node:v8";
 import { planerEinstieg, PLANER_EINTEILUNGEN_HOECHST, ALTERNATIVE_ERGEBNIS, VARIANTEN_SCHLUESSEL } from "./engine/planer.mjs";
 import { planVerbessern } from "./engine/planer-verbessern.mjs";
+import { uebernahmePruefen, uebernahmeAnwenden } from "./engine/planer-uebernahme.mjs";
 import { erfuellungsbericht } from "./engine/erfuellungsbericht.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
 import { mitPlanwirkung } from "./fachpruefung.mjs";
@@ -58,7 +59,7 @@ export function tiefEinfrieren(wert) {
    (und das finally liefe zu früh). Wächter: pruefungen/w71-planer-wirkung.test.js, P8. */
 /**
  * Ein Auftrag, rein und synchron (dieselbe Funktion rechnet im Faden und in Prüfungen direkt). Wirft nie.
- * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any>, wirkung?: any }} a
+ * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any>, eingabe?: { vorschlag?: any, auswahl?: any, kontext?: any }, wirkung?: any }} a
  * @param {(s: { phase: string, erledigt: number, gesamt: number }) => void} [melden]
  * @returns {{ ok: true, ergebnis: any } | { ok: false, code: string }}
  */
@@ -71,7 +72,7 @@ export function rechnen(a, melden = () => {}) {
 }
 
 /**
- * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any> }} a @param {(s: any) => void} melden
+ * @param {{ art: string, bestand: any, ym: string, heute: string, optionen?: Record<string, any>, eingabe?: { vorschlag?: any, auswahl?: any, kontext?: any } }} a @param {(s: any) => void} melden
  * @returns {{ ok: true, ergebnis: any } | { ok: false, code: string }}
  */
 function rechnenOhneRahmen(a, melden) {
@@ -112,6 +113,16 @@ function rechnenOhneRahmen(a, melden) {
       melden({ phase: "verbessern", erledigt: 0, gesamt: 1 });
       return { ok: true, ergebnis: { verbessern: planVerbessern(m, a.ym, { ...opt, heute: a.heute }) } };
     }
+    if (a.art === "uebernahme-pruefen") {
+      melden({ phase: "pruefen", erledigt: 0, gesamt: 1 });
+      const e = a.eingabe && typeof a.eingabe === "object" ? a.eingabe : {};
+      return { ok: true, ergebnis: { uebernahme: uebernahmePruefen(m, a.ym, e.vorschlag, e.auswahl, e.kontext) } };
+    }
+    if (a.art === "uebernahme-anwenden") {
+      melden({ phase: "anwenden", erledigt: 0, gesamt: 1 });
+      const e = a.eingabe && typeof a.eingabe === "object" ? a.eingabe : {};
+      return { ok: true, ergebnis: { uebernahme: uebernahmeAnwenden(m, a.ym, e.vorschlag, e.auswahl, e.kontext) } };
+    }
     return { ok: false, code: "planer-auftrag-ungueltig" };
   } catch {
     return { ok: false, code: "planer-rechenfehler" };
@@ -137,7 +148,7 @@ if (parentPort && workerData && workerData.marke === RECHENWORKER_MARKE) {
       try { port.postMessage({ typ: "fortschritt", id, phase: String(s.phase), erledigt: Number(s.erledigt), gesamt: Number(s.gesamt) }); } catch { /* nur Anzeige */ }
     };
     melden({ phase: "gestartet", erledigt: 0, gesamt: 1 });
-    const r = /** @type {any} */ (rechnen({ ...n, bestand: tiefEinfrieren(n.bestand) }, melden));
+    const r = /** @type {any} */ (rechnen({ ...n, bestand: tiefEinfrieren(n.bestand), ...(n.eingabe !== undefined ? { eingabe: tiefEinfrieren(n.eingabe) } : {}) }, melden));
     /* `r.abweichungen` wird nach dem Erfüllungsbericht (in rechnenOhneRahmen) auf dem Worker-Rückkanal nicht benötigt und sprengt sonst
        bei großen Betrieben die Ergebnisgrenze (`ergebnisMb`). Direkte `rechnen()`-Aufrufe behalten ihr vollständiges Ergebnis. */
     const ergebnis = r.ok && n.art === "vorschlag" && r.ergebnis && r.ergebnis.planer && typeof r.ergebnis.planer === "object"

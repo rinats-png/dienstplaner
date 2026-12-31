@@ -169,7 +169,11 @@ export const speicherHoechstMb = (/** @type {{ speicherMb: number, jungMb: numbe
 export const RECHENARTEN = Object.freeze({
   vorschlag: Object.freeze(["freigabe", "bericht", "berichtWunsch", "startwert", "zuege", "aufwand", "maxProPerson", "sollOrientiert", "vorgabenAufwand", "planbefundAufwand", "aggregate", "bloecke", "knopf", "teilplan", "alternativen", "gewichte"]),
   verbessern: Object.freeze(["startwert", "aufwand", "planbefundAufwand", "vorgabenAufwand"]),
+  "uebernahme-pruefen": Object.freeze([]),
+  "uebernahme-anwenden": Object.freeze([]),
 });
+const UEBERNAHME_ARTEN = new Set(["uebernahme-pruefen", "uebernahme-anwenden"]);
+const UEBERNAHME_EINGABE_KEYS = new Set(["vorschlag", "auswahl", "kontext"]);
 const GEWICHT_KEYS = Object.freeze(["besetzung", "sollTreue", "fairness", "wunsch", "stabilitaet", "mehrarbeitScheu"]);
 
 /** Schalter, die die Engine-Importkette des Fadens liest und die der Faden je Auftrag erhält — sonst nichts (keine Geheimnisse; Drift-Prüfung). */
@@ -487,6 +491,19 @@ function optionenPruefen(art, roh, arten) {
   return o;
 }
 
+/** Eingabe für Übernahme-Aufträge: nur Plain-Object mit { vorschlag, auswahl, kontext }; andere Arten erlauben kein `eingabe`. */
+function eingabePruefen(art, roh) {
+  if (!UEBERNAHME_ARTEN.has(art)) return roh === undefined ? { ok: true, wert: undefined } : { ok: false };
+  if (!istObjekt(roh)) return { ok: false };
+  for (const k of Object.keys(roh)) if (!UEBERNAHME_EINGABE_KEYS.has(k)) return { ok: false };
+  return { ok: true, wert: roh };
+}
+
+/** Stabiler Hash über die Übernahme-Eingabe für die Deduplizierung; null = nicht JSON-serialisierbar (Deduplizierung aus). */
+function eingabeFingerprint(wert) {
+  try { return createHash("sha256").update(stabil(wert)).digest("hex"); } catch { return null; }
+}
+
 /**
  * Pool erzeugen.
  * @param {{ grenzen?: Record<string, any>, workerDatei?: URL | string, uhr?: () => number, arten?: Record<string, readonly string[]>,
@@ -596,6 +613,7 @@ export function rechenpoolErzeugen(einst = {}) {
     a.zustand = zustand; a.code = code; a.ergebnis = ergebnis === undefined ? null : ergebnis; a.endeMs = uhr(); a.groesse = a.ergebnis === null ? 0 : groesse;
     if (a.zeitgeber) { clearTimeout(a.zeitgeber); a.zeitgeber = null; }
     a.bestand = null;
+    a.eingabe = null;
     const i = wartend.indexOf(a);
     if (i >= 0) wartend.splice(i, 1);
     if (aktivNach.get(a.schluessel) === a) aktivNach.delete(a.schluessel);
@@ -687,12 +705,14 @@ export function rechenpoolErzeugen(einst = {}) {
       a.zeitgeber = setTimeout(() => { if (fz.auftrag === a) { fz.auftrag = null; beenden(a, ZUSTAENDE.fehler, C.zeit); fadenWeg(fz); verteilen(); } }, G.laufzeitMs);
       a.zeitgeber.unref();
       try {
-        f.worker.postMessage({ typ: "rechnen", id: a.id, art: a.art, bestand: a.bestand, ym: a.ym, heute: a.heute, optionen: a.optionen, umgebung: a.umgebung, wirkung: a.wirkung,
+        f.worker.postMessage({ typ: "rechnen", id: a.id, art: a.art, bestand: a.bestand, ym: a.ym, heute: a.heute, optionen: a.optionen,
+          ...(a.eingabe !== undefined ? { eingabe: a.eingabe } : {}), umgebung: a.umgebung, wirkung: a.wirkung,
           speicherHoechstMb: speicherHoechstMb(G) });
       } catch {
         f.auftrag = null; beenden(a, ZUSTAENDE.fehler, C.ausfall); fadenWeg(f); continue;
       }
       a.bestand = null;
+      a.eingabe = null;
     }
   }
 
@@ -707,7 +727,7 @@ export function rechenpoolErzeugen(einst = {}) {
     /**
      * Auftrag einreihen. Rechte prüft der Aufrufer vorher. Der Bestand wird sofort kopiert (spätere Änderungen wirken nicht).
      * @param {{ art: string, besitz: { raum: string, mandantId: string, wer: string }, bestand: any, ym: string, heute: string, optionen?: Record<string, any>,
-     *   wirkung?: any, prioritaet?: string }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
+     *   eingabe?: { vorschlag?: any, auswahl?: any, kontext?: any }, wirkung?: any, prioritaet?: string }} e  wirkung: W71, Planwirkung als Daten (planwirkungForm); fehlt sie: AUS
      * @returns {{ ok: true, auftragId: string, basis: string, wiederverwendet: null | "laufend" | "fertig" } | { ok: false, code: string, grund?: string }}
      */
     einreihen(e) {
@@ -718,21 +738,35 @@ export function rechenpoolErzeugen(einst = {}) {
         return { ok: false, code: C.ungueltig };
       const optionen = optionenPruefen(e.art, e.optionen, arten);
       if (!optionen) return { ok: false, code: C.ungueltig, grund: "optionen" };
+      const eingabeCheck = eingabePruefen(e.art, e.eingabe);
+      if (!eingabeCheck.ok) return { ok: false, code: C.ungueltig, grund: "eingabe" };
       const wirkung = planwirkungForm(e.wirkung);
       if (!wirkung) return { ok: false, code: C.ungueltig, grund: "wirkung" };
       aufraeumen();
       /* C1: Größe der Kopie VOR dem Kopieren schätzen (obere Schranke, höchstens O(Grenze)). Ein einzelner Bestand über der ganzen
          Bytegrenze wird sofort vor structuredClone/vorschlagBasis abgewiesen (DoS-/Speicherschutz); kumulatives Überlaufen erst nach
          Wiederverwendung laufender gleicher Aufträge. */
-      const bestandByte = ergebnisGroesse(e.bestand, G.warteschlangeMb * 1048576);
-      if (bestandByte === Infinity) { zaehler.abgelehnt++; zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund: "speicher" }; }
+      const bestandGrenze = G.warteschlangeMb * 1048576;
+      const rohBestandByte = ergebnisGroesse(e.bestand, bestandGrenze);
+      const eingabeByte = eingabeCheck.wert !== undefined ? ergebnisGroesse(eingabeCheck.wert, bestandGrenze) : 0;
+      if (rohBestandByte === Infinity || eingabeByte === Infinity || rohBestandByte + eingabeByte > bestandGrenze) {
+        zaehler.abgelehnt++; zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund: "speicher" };
+      }
+      const bestandByte = rohBestandByte + eingabeByte;
       let kopie;
       try { kopie = structuredClone(e.bestand); } catch { return { ok: false, code: C.ungueltig, grund: "bestand" }; }
+      let eingabeKopie;
+      if (eingabeCheck.wert !== undefined) {
+        try { eingabeKopie = structuredClone(eingabeCheck.wert); } catch { return { ok: false, code: C.ungueltig, grund: "eingabe" }; }
+      }
       const basis = vorschlagBasis(kopie, e.ym);
       if (!basis) return { ok: false, code: C.ungueltig, grund: "basis" };
       const besitz = Object.freeze({ raum: b.raum, mandantId: b.mandantId, wer: b.wer });
       const u = umgebung();
-      const fp = createHash("sha256").update(stabil({ art: e.art, ym: e.ym, heute: e.heute, basis, optionen, umgebung: u, wirkung })).digest("hex");
+      const eFp = eingabeKopie !== undefined ? eingabeFingerprint(eingabeKopie) : undefined;
+      const fp = eFp === null
+        ? randomBytes(16).toString("hex")
+        : createHash("sha256").update(stabil({ art: e.art, ym: e.ym, heute: e.heute, basis, optionen, ...(eFp !== undefined ? { eingabe: eFp } : {}), umgebung: u, wirkung })).digest("hex");
       const schluessel = `${besitzKey(besitz)}\u0000${fp}`;
       const laufend = aktivNach.get(schluessel);
       if (laufend) { zaehler.wiederverwendet++; return { ok: true, auftragId: laufend.id, basis, wiederverwendet: "laufend" }; }
@@ -748,7 +782,7 @@ export function rechenpoolErzeugen(einst = {}) {
       if (grund) { zaehler.abgelehnt++; if (grund === "speicher") zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund }; }
       const prioritaet = e.prioritaet === "auto" ? "auto" : "interaktiv";
       const a = {
-        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u, wirkung, prioritaet,
+        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, eingabe: eingabeKopie, umgebung: u, wirkung, prioritaet,
         basis, bestand: kopie, bestandByte, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
         /** @type {((x: any) => void)[]} */ wartende: [],
       };

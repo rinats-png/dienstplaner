@@ -318,13 +318,19 @@ function normalisiereKpis(uebersicht) {
   const guthabenBetrag = ersterZahlWert(k.verfuegbaresGuthabenEuro, uebersicht?.guthaben?.verfuegbarEuro);
   const guthabenReserveEuro = ersterZahlWert(k.entwicklungsReserveEuro, uebersicht?.guthaben?.entwicklungsReserveEuro);
   const guthabenUnterReserve = uebersicht?.guthaben?.deckungUnterReserve === true;
+  const guthabenAutoAktiv = uebersicht?.guthaben?.automatischeAufladungAktiv === true;
+  const guthabenAutoHinweis = guthabenAutoAktiv
+    ? "Automatische Aufladung aktiv — Kostenrisiko beachten"
+    : "keine automatische Aufladung";
   const guthabenSub = guthabenUnterReserve
-    ? `Unter Entwicklungsreserve — für Kunden 0,00 € verfügbar${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
+    ? `Unter Entwicklungsreserve — für Kunden 0,00 € verfügbar${guthabenAutoAktiv ? ` · ${guthabenAutoHinweis}` : ""}${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
     : (guthabenBetrag === 0
       ? `${guthabenReserveEuro !== null && guthabenReserveEuro > 0
         ? "Für Kunden 0,00 € verfügbar (Entwicklungsreserve unangetastet)"
-        : "Aufgebraucht (0,00 €)"} — keine automatische Aufladung${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
-      : (guthabenQuelle ? `Quelle: ${guthabenQuelle}` : "Kein verifizierter Snapshot vorhanden"));
+        : "Aufgebraucht (0,00 €)"} — ${guthabenAutoHinweis}${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
+      : (guthabenAutoAktiv
+        ? `${guthabenAutoHinweis}${guthabenQuelle ? ` · Quelle: ${guthabenQuelle}` : ""}`
+        : (guthabenQuelle ? `Quelle: ${guthabenQuelle}` : "Kein verifizierter Snapshot vorhanden")));
 
   return [
     { id: "aktiveKiKunden", label: "Aktive KI-Kunden", wert: formatZahl(ersterZahlWert(k.aktiveKiKunden)) },
@@ -379,7 +385,7 @@ function normalisiereKpis(uebersicht) {
       label: "Verfügbares Guthaben",
       wert: guthabenBetrag !== null ? formatEuro(guthabenBetrag) : KI_KOSTEN_UNSYNC_TEXT,
       unsync: guthabenBetrag === null,
-      ton: guthabenUnterReserve || guthabenBetrag === 0 ? "danger" : null,
+      ton: guthabenUnterReserve || guthabenBetrag === 0 ? "danger" : (guthabenAutoAktiv ? "warn" : null),
       sub: guthabenSub,
     },
     { id: "entwicklungsReserveEuro", label: "Entwicklungsreserve", wert: formatEuro(ersterZahlWert(k.entwicklungsReserveEuro, uebersicht?.guthaben?.entwicklungsReserveEuro)) },
@@ -958,6 +964,7 @@ export function BetreiberKiKostenAnsicht({
     reserviertAnderweitigEuro: "",
     quelle: "",
     projektObergrenzeEuro: "",
+    automatischeAufladungAktiv: false,
     zweifaktor: "",
   },
   onGuthabenFeldWechsel = () => {},
@@ -977,6 +984,17 @@ export function BetreiberKiKostenAnsicht({
   );
   const diagramme = (uebersicht && uebersicht.diagramme && typeof uebersicht.diagramme === "object") ? uebersicht.diagramme : {};
   const googleSynchronisiert = Boolean(uebersicht?.googleSynchronisiert || uebersicht?.kpis?.googleSynchronisiert || istZahl(uebersicht?.kpis?.bestaetigteGoogleKostenEuro));
+  const guthabenServer = (uebersicht && uebersicht.guthaben && typeof uebersicht.guthaben === "object") ? uebersicht.guthaben : null;
+  const serverAutoAufladungAktiv = guthabenServer?.automatischeAufladungAktiv === true;
+  const serverAutoWarnung = serverAutoAufladungAktiv
+    ? (sichererArray(guthabenServer?.warnungen).find((w) => typeof w === "string" && /automatische aufladung/i.test(w))
+      || "Automatische Aufladung ist aktiv — Kostenrisiko beachten.")
+    : null;
+  const serverAutoPill = serverAutoAufladungAktiv
+    ? { tone: "warn", label: "Aktiv" }
+    : (!guthabenServer || guthabenServer.konfiguriert === false
+      ? { tone: "neutral", label: "Nicht erfasst" }
+      : { tone: "ok", label: "Deaktiviert" });
   const simMixSumme = (Number(simMix?.intelligence) || 0) + (Number(simMix?.plus) || 0) + (Number(simMix?.max) || 0);
 
   const handleTabKeyDown = (e, idx) => {
@@ -1963,6 +1981,19 @@ export function BetreiberKiKostenAnsicht({
                   onGuthabenSpeichern();
                 }}
               >
+                <div className="c15-kik-guthaben-status" data-testid="ki-guthaben-server-status">
+                  <div className="c15-kik-server-zeile">
+                    <span className="c15-kik-feld-label">Aktueller Serverstand: Automatische Aufladung</span>
+                    <StatusPill tone={serverAutoPill.tone} label={serverAutoPill.label} />
+                  </div>
+                  {serverAutoWarnung && (
+                    <div className="c15-kik-banner c15-kik-banner--warn" role="alert" data-testid="ki-guthaben-auto-warnung">
+                      <Icon n="warnung" size={16} />
+                      <span>{serverAutoWarnung}</span>
+                    </div>
+                  )}
+                </div>
+
                 <div className="c15-kik-form-raster">
                   <Field label="Prepaid-Guthaben (EUR)">
                     <Inp
@@ -2043,6 +2074,35 @@ export function BetreiberKiKostenAnsicht({
                       onChange={(e) => onGuthabenFeldWechsel("projektObergrenzeEuro", e.target.value)}
                     />
                   </Field>
+                </div>
+
+                <div className="c15-kik-check-block">
+                  <label className="c15-kik-check" htmlFor="kik-auto-aufladung">
+                    <input
+                      id="kik-auto-aufladung"
+                      type="checkbox"
+                      checked={guthabenForm.automatischeAufladungAktiv === true}
+                      disabled={guthabenLaeuft}
+                      aria-describedby={guthabenForm.automatischeAufladungAktiv === true ? "kik-auto-aufladung-hinweis" : undefined}
+                      onChange={(e) => onGuthabenFeldWechsel("automatischeAufladungAktiv", e.target.checked === true)}
+                    />
+                    <span className="c15-kik-check-text">
+                      Automatische Aufladung aktiv (Google AI Studio / Billing)
+                    </span>
+                  </label>
+                  {guthabenForm.automatischeAufladungAktiv === true && (
+                    <div
+                      id="kik-auto-aufladung-hinweis"
+                      className="c15-kik-banner c15-kik-banner--warn"
+                      role="note"
+                      data-testid="ki-auto-aufladung-risiko"
+                    >
+                      <Icon n="warnung" size={16} />
+                      <span>
+                        Kostenrisiko: Bei aktiver automatischer Aufladung können unerwartete Nachbelastungen über das geplante Guthaben hinaus entstehen.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <Field label="2FA-Code für Snapshot-Speicherung" hint="Einmalcode aus der Authenticator-App (Pflichtfeld).">
@@ -2190,6 +2250,28 @@ function optionalZahl(wert) {
   return Number.isFinite(n) ? n : null;
 }
 
+export function baueGuthabenSnapshotPayload(guthabenForm) {
+  const f = guthabenForm && typeof guthabenForm === "object" ? guthabenForm : {};
+  const prepaid = optionalZahl(f.prepaidEuro);
+  const gcpGuthaben = optionalZahl(f.gcpGuthabenEuro);
+  const gcpAnrechenbar = optionalZahl(f.gcpGuthabenAnrechenbarEuro);
+  const anrechenbarkeitStatus = f.anrechenbarkeitStatus || "ungeprueft";
+  const quelleText = typeof f.quelle === "string" ? f.quelle.trim() : "";
+  return {
+    prepaidEuro: prepaid,
+    gcpGuthabenEuro: gcpGuthaben,
+    ...(anrechenbarkeitStatus === "eingeschraenkt" ? { gcpGuthabenAnrechenbarEuro: gcpAnrechenbar } : {}),
+    anrechenbarkeitStatus,
+    ablaufDatum: f.ablaufDatum || null,
+    entwicklungsReserveEuro: optionalZahl(f.entwicklungsReserveEuro),
+    reserviertAnderweitigEuro: optionalZahl(f.reserviertAnderweitigEuro),
+    quelle: quelleText,
+    projektObergrenzeEuro: optionalZahl(f.projektObergrenzeEuro),
+    automatischeAufladungAktiv: Boolean(f.automatischeAufladungAktiv === true),
+    zweifaktor: typeof f.zweifaktor === "string" ? f.zweifaktor.trim() : "",
+  };
+}
+
 export async function kiKostenExportLaden({
   format,
   zeitraum,
@@ -2265,8 +2347,10 @@ export function BetreiberKiKosten({
     reserviertAnderweitigEuro: "",
     quelle: "",
     projektObergrenzeEuro: "",
+    automatischeAufladungAktiv: false,
     zweifaktor: "",
   });
+  const guthabenAutoDirtyRef = useRef(false);
   const [guthabenLaeuft, setGuthabenLaeuft] = useState(false);
   const [guthabenFehler, setGuthabenFehler] = useState(null);
 
@@ -2291,6 +2375,14 @@ export function BetreiberKiKosten({
         jsonAnfrage(`/api/betreiber/ki-kosten/kunden${qKunden}`, { signal }),
       ]);
       setUebersicht(uRes);
+      if (!guthabenAutoDirtyRef.current) {
+        const serverAutoAktiv = uRes?.guthaben?.automatischeAufladungAktiv === true;
+        setGuthabenForm((prev) => (
+          prev.automatischeAufladungAktiv === serverAutoAktiv
+            ? prev
+            : { ...prev, automatischeAufladungAktiv: serverAutoAktiv }
+        ));
+      }
       setKunden(sichererArray(kRes?.kunden || kRes?.items || kRes));
     } catch (e) {
       if (e && e.name === "AbortError") return;
@@ -2480,22 +2572,18 @@ export function BetreiberKiKosten({
       }
     }
     try {
-      await jsonAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
+      const res = await jsonAnfrage("/api/betreiber/ki-kosten/guthaben-stand", {
         method: "POST",
-        body: JSON.stringify({
-          prepaidEuro: prepaid,
-          gcpGuthabenEuro: gcpGuthaben,
-          ...(guthabenForm.anrechenbarkeitStatus === "eingeschraenkt" ? { gcpGuthabenAnrechenbarEuro: gcpAnrechenbar } : {}),
-          anrechenbarkeitStatus: guthabenForm.anrechenbarkeitStatus,
-          ablaufDatum: guthabenForm.ablaufDatum || null,
-          entwicklungsReserveEuro: optionalZahl(guthabenForm.entwicklungsReserveEuro),
-          reserviertAnderweitigEuro: optionalZahl(guthabenForm.reserviertAnderweitigEuro),
-          quelle: quelleText,
-          projektObergrenzeEuro: optionalZahl(guthabenForm.projektObergrenzeEuro),
-          zweifaktor: guthabenForm.zweifaktor.trim(),
-        }),
+        body: JSON.stringify(baueGuthabenSnapshotPayload(guthabenForm)),
       });
-      setGuthabenForm((prev) => ({ ...prev, zweifaktor: "" }));
+      guthabenAutoDirtyRef.current = false;
+      setGuthabenForm((prev) => ({
+        ...prev,
+        ...(res?.guthaben && typeof res.guthaben === "object"
+          ? { automatischeAufladungAktiv: res.guthaben.automatischeAufladungAktiv === true }
+          : {}),
+        zweifaktor: "",
+      }));
       setMeldung("Verifizierter Guthaben-Snapshot gespeichert.");
       ladeDaten();
     } catch (e) {
@@ -2555,7 +2643,13 @@ export function BetreiberKiKosten({
       importLaeuft={importLaeuft}
       importFehler={importFehler}
       guthabenForm={guthabenForm}
-      onGuthabenFeldWechsel={(feld, wert) => setGuthabenForm((prev) => ({ ...prev, [feld]: wert }))}
+      onGuthabenFeldWechsel={(feld, wert) => {
+        if (feld === "automatischeAufladungAktiv") guthabenAutoDirtyRef.current = true;
+        setGuthabenForm((prev) => ({
+          ...prev,
+          [feld]: feld === "automatischeAufladungAktiv" ? wert === true : wert,
+        }));
+      }}
       onGuthabenSpeichern={handleGuthabenSpeichern}
       guthabenLaeuft={guthabenLaeuft}
       guthabenFehler={guthabenFehler}

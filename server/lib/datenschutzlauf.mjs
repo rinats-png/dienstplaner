@@ -55,6 +55,7 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
+import { createHash } from "node:crypto";
 import { planhistorieNachfuehren } from "./planhistorie.mjs";
 import { rueckmeldungenNachfuehren } from "./rueckmeldung.mjs";
 import { nachweiseNachfuehren, nachweiseLesen } from "./einsatz-nachweis-ablage.mjs";
@@ -62,7 +63,7 @@ import { vorschau, berichtstext, aufbewahrungFehler, stichtage, kalenderTagGuelt
 /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
 import { raeumen } from "./standortloeschung.mjs";
 import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
-import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
+import { bestandLesenStreng, bestandKernLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
 import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus, regelRegister } from "./loeschregeln.mjs";
@@ -73,6 +74,15 @@ import { personAnonymisiertBereinigen } from "./versand.mjs";
 import { standEntfernen } from "./aenderungsstand.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { raumFreigabe } from "./loeschbuch.mjs";
+import { kontoIdSchluessel, raummitgliedSchluessel } from "./accounts.mjs";
+import { istDemoStand } from "./einwilligung.mjs";
+import {
+  DEMO_AUFBEWAHRUNG_TAGE,
+  demoLoeschungFreigegeben,
+  istGeteilterDemoraum,
+  istIndividuelleDemoRegistrierung,
+} from "./demo-registrierung.mjs";
+export { DEMO_AUFBEWAHRUNG_TAGE };
 
 export const VERMERK = "datenschutzlauf:letzter";
 const TAG_MS = 86400000;
@@ -187,7 +197,9 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
     /* W87 F16: gesperrte Kalender-Altlinks 90 Tage nach dem Stichtag (kalender-altlinks.mjs). */
     kalenderAltlinksBereinigt: 0, kalenderAltlinksFaellig: 0, kalenderAltlinksZurueckgehalten: 0,
     /* W205 (A-8): Anspruchsvermerke der Testbetriebe nach 12 Monaten (provisionierung.mjs). */
-    testanspruchGeloescht: 0, testanspruchFaellig: 0, testanspruchZurueckgehalten: 0 };
+    testanspruchGeloescht: 0, testanspruchFaellig: 0, testanspruchZurueckgehalten: 0,
+    /* W23-08 (B-08 / Beschluss Nr. 83): 14-Tage-Vorschau individuell erzeugter Demodaten (strikt vorschau). */
+    demoAltDaten: null };
   if (modus === "aus") return { ...vermerk, uebersprungen: true };
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
@@ -414,6 +426,19 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln, abbruch = () =
     return vermerk;
   }
 
+  /* 3d. W23-08 (B-08 / Beschluss Nr. 83): 14-Tage-Prüfung individuell erzeugter Demoräume.
+         Bleibt strikt in „vorschau“, solange demoLoeschungFreigegeben() false ist — auch bei
+         CENTRIC_DATENSCHUTZLAUF=an. Geteilte Demoräume (demo-*) und Nicht-Demo-Räume bleiben immer unberührt. */
+  const demoAltDaten = await demoAltDatenPruefen(store, { jetzt, abbruch });
+  vermerk.demoAltDaten = demoAltDaten;
+  if (demoAltDaten.abgebrochen) { vermerk.abgebrochen = true; return vermerk; }
+  if (demoAltDaten.faellig > 0 || demoAltDaten.ausgenommen.unlesbar > 0 || demoAltDaten.ausgenommen.ohneDatum > 0) {
+    await protokoll("loeschlauf", "system", "vorschau",
+      `Demo-Altdaten (${demoAltDaten.tage}d, ${demoAltDaten.modus}): ${demoAltDaten.faellig} fällig, `
+      + `${demoAltDaten.behalten} behalten, ${demoAltDaten.ausgenommen.unlesbar} unlesbar, `
+      + `${demoAltDaten.ausgenommen.ohneDatum} ohne Datum, ${demoAltDaten.geloescht} gelöscht`);
+  }
+
   /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet und ihre Regel bestätigt ist (S-8). */
   if (spur && loeschen && darf("spur")) {
     const sp = await spurAufraeumen({ jetzt, abbruch });
@@ -473,4 +498,310 @@ export async function feeddatenRaeumen(store, { loeschen, vermerk, zurueckhalten
   }
   await protokoll("loeschlauf", "system", "erfolg", `${vermerk.feeddatenGeloescht} alte Kalender-Termine (feeddaten) entfernt`);
   return false;
+}
+
+const ISO_MIT_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * Stabile, nicht rückrechenbare Kurzkennung für Vorschauen und Fehlervermerke —
+ * enthält niemals Raum-Klarnamen, Betriebsnamen, E-Mail-Adressen oder Herkunftskürzel.
+ * @param {string} raum
+ */
+export function demoRaumMaskieren(raum) {
+  const h = createHash("sha256").update(`demo-altdaten-v1:${String(raum ?? "")}`).digest("hex").slice(0, 10);
+  return `t-***${h}`;
+}
+
+/** Parst ein reines Kalendertag-Datum (`JJJJ-MM-TT`) oder einen ISO-Zeitstempel mit Zeitzone nach Europe/Berlin. */
+function demoTagAusWert(wert) {
+  if (typeof wert !== "string") return null;
+  const s = wert.trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return kalenderTagGueltig(s) ? s : null;
+  if (ISO_MIT_ZONE.test(s) && kalenderTagGueltig(s.slice(0, 10))) {
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? heuteBerlin(new Date(ms)) : null;
+  }
+  return null;
+}
+
+/** Prüft ein Ablaufdatum (`laeuftAb`) fail-closed: `{ gueltig, abgelaufen }`. */
+function demoAblaufPruefen(wert, jetztMs, heuteTag) {
+  if (typeof wert !== "string") return { gueltig: false, abgelaufen: false };
+  const s = wert.trim();
+  if (!s) return { gueltig: false, abgelaufen: false };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    return kalenderTagGueltig(s) ? { gueltig: true, abgelaufen: heuteTag > s } : { gueltig: false, abgelaufen: false };
+  }
+  if (ISO_MIT_ZONE.test(s) && kalenderTagGueltig(s.slice(0, 10))) {
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? { gueltig: true, abgelaufen: jetztMs >= ms } : { gueltig: false, abgelaufen: false };
+  }
+  return { gueltig: false, abgelaufen: false };
+}
+
+/**
+ * Prüft die Mitgliedschaften eines `t-`-Raums gegen den Konto-Einwilligungsstand (serverseitige Quelle).
+ * @returns {Promise<"demo"|"keine"|"nichtDemo"|"unlesbar">}
+ */
+async function demoMitgliedschaftenPruefen(store, raum, mitgliederNachRaum) {
+  /** @type {Set<string>} */
+  const accountIds = new Set();
+  try {
+    const { blobs } = await store.list({ prefix: raummitgliedSchluessel(raum, "") });
+    for (const b of blobs || []) {
+      const teile = String(b && b.key).split(":");
+      if (teile.length === 3 && teile[1] === raum && teile[2]) accountIds.add(teile[2]);
+    }
+  } catch { return "unlesbar"; }
+  const ohneIndex = mitgliederNachRaum.get(raum);
+  if (ohneIndex) for (const id of ohneIndex) accountIds.add(id);
+  if (!accountIds.size) return "keine";
+  for (const accountId of accountIds) {
+    let zeiger;
+    try { zeiger = await store.get(kontoIdSchluessel(accountId), { type: "json" }); }
+    catch { return "unlesbar"; }
+    if (zeiger === null || zeiger === undefined) return "nichtDemo";
+    if (typeof zeiger !== "object" || Array.isArray(zeiger) || typeof zeiger.schluessel !== "string" || !zeiger.schluessel) return "unlesbar";
+    let konto;
+    try { konto = await store.get(zeiger.schluessel, { type: "json" }); }
+    catch { return "unlesbar"; }
+    if (!konto || typeof konto !== "object" || Array.isArray(konto) || konto.id !== accountId) return "nichtDemo";
+    if (!konto.einwilligung || typeof konto.einwilligung !== "object" || !istDemoStand(konto.einwilligung.stand)) return "nichtDemo";
+  }
+  return "demo";
+}
+
+/**
+ * Fail-closed 14-Tage-Klassifizierung individuell erzeugter Demoräume (B-08 / Beschluss Nr. 83,
+ * rechtliches/datenschutz.md § 6). Rein lesend (`vorschau`), solange `demoLoeschungFreigegeben()` false ist.
+ *
+ * Geteilte/geseedete Demoräume (`demo-*`), Nicht-`t-`-Räume, reguläre Selbststarts ohne Demo-Nachweis,
+ * Betriebe mit `status !== "test"` oder `selbstAngelegt !== true`, Räume mit Vertragsdatensatz (`vertrag:<raum>:*`)
+ * und gemischte Mitgliedschaften bleiben garantiert unberührt. Ergebnisse enthalten nur Zähler und maskierte Kennungen.
+ *
+ * @param {any} store  Ablage „centric“
+ * @param {{ jetzt?: Date|number, aufbewahrungTage?: number, abbruch?: () => boolean }} [o]
+ */
+export async function demoAltDatenPruefen(store, { jetzt = new Date(), aufbewahrungTage = DEMO_AUFBEWAHRUNG_TAGE, abbruch = () => false } = {}) {
+  const freigegeben = demoLoeschungFreigegeben();
+  const ergebnis = {
+    tage: Number(aufbewahrungTage),
+    /* Auch bei künftiger Freigabe bleibt dieser Prüfhelfer rein lesend („vorschau“). */
+    modus: "vorschau",
+    loeschwirkungFreigegeben: freigegeben,
+    stichtag: "",
+    geprueft: 0,
+    behalten: 0,
+    faellig: 0,
+    geloescht: 0,
+    ausgenommen: {
+      geteilt: 0,
+      nichtDemo: 0,
+      vertrag: 0,
+      statusNichtTest: 0,
+      ohneDatum: 0,
+      ohneKern: 0,
+      unlesbar: 0,
+    },
+    /** @type {Array<{ kennung: string, alterTage: number|null, erstelltAm: string|null, stichtag: string, grund: "alter-14-tage"|"abgelaufen", aktion: "vorschau" }>} */
+    kandidaten: [],
+    /** @type {Array<{ kennung: string|null, grund: string }>} */
+    fehler: [],
+    abgebrochen: false,
+  };
+  if (abbruch()) { ergebnis.abgebrochen = true; return ergebnis; }
+  const fristTage = Number(aufbewahrungTage);
+  if (!Number.isInteger(fristTage) || fristTage < 1) {
+    ergebnis.fehler.push({ kennung: null, grund: "Ungültige Aufbewahrungsfrist für Demo-Altdaten" });
+    return ergebnis;
+  }
+  const jetztMs = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
+  if (!Number.isFinite(jetztMs)) {
+    ergebnis.fehler.push({ kennung: null, grund: "Ungültiger Zeitstempel" });
+    return ergebnis;
+  }
+  const heuteTag = heuteBerlin(new Date(jetztMs));
+  ergebnis.stichtag = heuteTag;
+
+  /* Serverseitige Quellen laden: Nachfassliste `selbststarts`, Verträge (`vertrag:`) und Kerne (`kern:`). */
+  let selbststartsListe = [];
+  try {
+    const roh = await store.get("selbststarts", { type: "json" });
+    if (roh !== null && roh !== undefined) {
+      if (!Array.isArray(roh)) {
+        ergebnis.ausgenommen.unlesbar += 1;
+        ergebnis.fehler.push({ kennung: null, grund: "selbststarts nicht lesbar" });
+        return ergebnis;
+      }
+      selbststartsListe = roh;
+    }
+  } catch {
+    ergebnis.ausgenommen.unlesbar += 1;
+    ergebnis.fehler.push({ kennung: null, grund: "selbststarts nicht lesbar" });
+    return ergebnis;
+  }
+
+  /** @type {Set<string>} */
+  const vertragsraeume = new Set();
+  try {
+    const { blobs } = await store.list({ prefix: "vertrag:" });
+    for (const b of blobs || []) {
+      const key = b && typeof b.key === "string" ? b.key : "";
+      if (!key.startsWith("vertrag:")) continue;
+      const raum = key.slice("vertrag:".length).split(":")[0];
+      if (raum) vertragsraeume.add(raum);
+    }
+  } catch {
+    ergebnis.ausgenommen.unlesbar += 1;
+    ergebnis.fehler.push({ kennung: null, grund: "Vertragsliste nicht lesbar" });
+    return ergebnis;
+  }
+
+  /** @type {string[]} */
+  let kerne = [];
+  try {
+    const { blobs } = await store.list({ prefix: "kern:" });
+    kerne = [...new Set((blobs || []).map((b) => String(b.key).slice("kern:".length)).filter(Boolean))];
+  } catch {
+    ergebnis.ausgenommen.unlesbar += 1;
+    ergebnis.fehler.push({ kennung: null, grund: "Kerne nicht lesbar" });
+    return ergebnis;
+  }
+
+  /** @type {Map<string, any[]>} */
+  const selbstNachRaum = new Map();
+  for (const e of selbststartsListe) {
+    if (!e || typeof e !== "object" || Array.isArray(e) || typeof e.raum !== "string" || !e.raum) continue;
+    const liste = selbstNachRaum.get(e.raum) || [];
+    liste.push(e);
+    selbstNachRaum.set(e.raum, liste);
+  }
+
+  /** @type {Map<string, Set<string>>|null} */
+  let mitgliederNachRaum = null;
+  const ladeMitgliederIndex = async () => {
+    if (mitgliederNachRaum !== null) return true;
+    const map = new Map();
+    try {
+      const { blobs } = await store.list({ prefix: "mitglied:" });
+      for (const b of blobs || []) {
+        const teile = String(b && b.key).split(":");
+        if (teile.length === 3 && teile[0] === "mitglied" && teile[1] && teile[2]) {
+          const s = map.get(teile[2]) || new Set();
+          s.add(teile[1]);
+          map.set(teile[2], s);
+        }
+      }
+      mitgliederNachRaum = map;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const geseheneRaeume = new Set(kerne);
+  const heuteMs = Date.parse(`${heuteTag}T00:00:00Z`);
+
+  for (const raum of kerne) {
+    if (abbruch()) { ergebnis.abgebrochen = true; return ergebnis; }
+    ergebnis.geprueft += 1;
+    if (istGeteilterDemoraum(raum)) { ergebnis.ausgenommen.geteilt += 1; continue; }
+    if (!raum.startsWith("t-")) { ergebnis.ausgenommen.nichtDemo += 1; continue; }
+    if (vertragsraeume.has(raum)) { ergebnis.ausgenommen.vertrag += 1; continue; }
+
+    let kern;
+    try {
+      const gelesen = await bestandKernLesenStreng(store, raum);
+      kern = gelesen && gelesen.bestand;
+    } catch {
+      ergebnis.ausgenommen.unlesbar += 1;
+      ergebnis.fehler.push({ kennung: demoRaumMaskieren(raum), grund: "Kern nicht lesbar" });
+      continue;
+    }
+    const betriebe = kern && Array.isArray(kern.mandanten) ? kern.mandanten : [];
+    const nurTestSelbst = betriebe.length > 0 && betriebe.every((m) =>
+      m && typeof m === "object" && !Array.isArray(m) && m.selbstAngelegt === true && m.status === "test");
+    if (!nurTestSelbst) { ergebnis.ausgenommen.statusNichtTest += 1; continue; }
+
+    const eintraege = selbstNachRaum.get(raum) || [];
+    const selbstAlleDemo = eintraege.length > 0 && eintraege.every(istIndividuelleDemoRegistrierung);
+    if (eintraege.length > 0 && !selbstAlleDemo) { ergebnis.ausgenommen.nichtDemo += 1; continue; }
+
+    if (!(await ladeMitgliederIndex())) {
+      ergebnis.ausgenommen.unlesbar += 1;
+      ergebnis.fehler.push({ kennung: demoRaumMaskieren(raum), grund: "Mitgliedschaftsliste nicht lesbar" });
+      continue;
+    }
+    const mitgliederStatus = await demoMitgliedschaftenPruefen(store, raum, mitgliederNachRaum);
+    if (mitgliederStatus === "unlesbar") {
+      ergebnis.ausgenommen.unlesbar += 1;
+      ergebnis.fehler.push({ kennung: demoRaumMaskieren(raum), grund: "Mitgliedschaft nicht lesbar" });
+      continue;
+    }
+    if (mitgliederStatus === "nichtDemo") { ergebnis.ausgenommen.nichtDemo += 1; continue; }
+    if (mitgliederStatus === "keine" && !selbstAlleDemo) { ergebnis.ausgenommen.nichtDemo += 1; continue; }
+
+    /* Erstellungs- und Ablaufdaten streng prüfen (Europe/Berlin). Jede ungültige Angabe hält den Raum fest. */
+    let datumUngueltig = false;
+    /** @type {string[]} */
+    const erstelltTage = [];
+    let hatAblauf = false;
+    let alleAbgelaufen = true;
+    for (const e of eintraege) {
+      if (e.angelegt !== undefined && e.angelegt !== null && e.angelegt !== "") {
+        const tag = demoTagAusWert(e.angelegt);
+        if (!tag) datumUngueltig = true;
+        else erstelltTage.push(tag);
+      }
+      if (e.laeuftAb !== undefined && e.laeuftAb !== null && e.laeuftAb !== "") {
+        const ab = demoAblaufPruefen(e.laeuftAb, jetztMs, heuteTag);
+        if (!ab.gueltig) datumUngueltig = true;
+        else { hatAblauf = true; if (!ab.abgelaufen) alleAbgelaufen = false; }
+      }
+    }
+    for (const m of betriebe) {
+      if (m.seit !== undefined && m.seit !== null && m.seit !== "") {
+        const tag = demoTagAusWert(m.seit);
+        if (!tag) datumUngueltig = true;
+        else erstelltTage.push(tag);
+      }
+      if (m.laeuftAb !== undefined && m.laeuftAb !== null && m.laeuftAb !== "") {
+        const ab = demoAblaufPruefen(m.laeuftAb, jetztMs, heuteTag);
+        if (!ab.gueltig) datumUngueltig = true;
+        else { hatAblauf = true; if (!ab.abgelaufen) alleAbgelaufen = false; }
+      }
+    }
+    const abgelaufen = hatAblauf && alleAbgelaufen;
+    if (datumUngueltig || (!erstelltTage.length && !abgelaufen)) {
+      ergebnis.ausgenommen.ohneDatum += 1;
+      continue;
+    }
+
+    const erstelltAm = erstelltTage.length ? erstelltTage.sort().at(-1) : null;
+    const alterTage = erstelltAm !== null
+      ? Math.floor((heuteMs - Date.parse(`${erstelltAm}T00:00:00Z`)) / TAG_MS)
+      : null;
+    const faellig = abgelaufen || (alterTage !== null && alterTage >= fristTage);
+    if (!faellig) { ergebnis.behalten += 1; continue; }
+
+    ergebnis.faellig += 1;
+    ergebnis.kandidaten.push({
+      kennung: demoRaumMaskieren(raum),
+      alterTage,
+      erstelltAm,
+      stichtag: heuteTag,
+      grund: abgelaufen ? "abgelaufen" : "alter-14-tage",
+      aktion: "vorschau",
+    });
+  }
+
+  for (const [raum, eintraege] of selbstNachRaum.entries()) {
+    if (geseheneRaeume.has(raum)) continue;
+    if (istGeteilterDemoraum(raum)) { ergebnis.ausgenommen.geteilt += 1; continue; }
+    if (eintraege.some(istIndividuelleDemoRegistrierung)) ergebnis.ausgenommen.ohneKern += 1;
+  }
+
+  ergebnis.kandidaten.sort((a, b) => (a.kennung < b.kennung ? -1 : a.kennung > b.kennung ? 1 : 0));
+  return ergebnis;
 }

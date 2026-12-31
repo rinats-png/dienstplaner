@@ -18,6 +18,11 @@
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { mailwegBereit } from "./registrierung-bereit.mjs";
 import { pruefLinkErlaubt } from "./post.mjs";
+import { istDemoStand } from "./einwilligung.mjs";
+import { LOESCHWIRKUNG_FREIGEGEBEN } from "./regelregister.mjs";
+
+/** Aufbewahrungsfrist individuell erzeugter Demodaten in Tagen (B-08 / Beschluss Nr. 83, rechtliches/datenschutz.md § 6). */
+export const DEMO_AUFBEWAHRUNG_TAGE = 14;
 
 /** Höchstzahl angenommener Demo-Registrierungen je UTC-Tag, insgesamt. */
 export const DEMO_REGISTRIERUNGEN_JE_TAG = 200;
@@ -25,6 +30,33 @@ export const DEMO_REGISTRIERUNGEN_JE_TAG = 200;
 export const DEMO_MARKE_ZWECK = "demo-registrierung-marke";
 const SPERRE = "@demo-registrierung";
 const SCHLUESSEL = "demo-registrierung-tag";
+
+/**
+ * Darf eine automatische Löschung individuell erzeugter Demodaten erfolgen?
+ * Fail-closed streng an LOESCHWIRKUNG_FREIGEGEBEN gekoppelt (Vorgabe: false → nur Vorschau).
+ */
+export const demoLoeschungFreigegeben = () => /** @type {boolean} */ (LOESCHWIRKUNG_FREIGEGEBEN) === true;
+
+/** Ist der Raumname ein geteilter/geseedeter Demoraum (`demo-…`)? Diese dürfen niemals automatisch gelöscht werden. */
+export const istGeteilterDemoraum = (raum) => typeof raum === "string" && /^demo-/i.test(raum);
+
+/**
+ * Prüft streng (fail-closed), ob ein Eintrag der serverseitigen Nachfassliste `selbststarts`
+ * eindeutig einer individuell erzeugten Demo-Registrierung gehört.
+ * Widersprüchliche Angaben (z. B. `demo: true` mit Nicht-Demo-Rechtstextstand) geben `false` zurück.
+ * @param {any} eintrag
+ * @returns {boolean}
+ */
+export function istIndividuelleDemoRegistrierung(eintrag) {
+  if (!eintrag || typeof eintrag !== "object" || Array.isArray(eintrag)) return false;
+  const raum = eintrag.raum;
+  if (typeof raum !== "string" || !raum.startsWith("t-") || istGeteilterDemoraum(raum)) return false;
+  if (eintrag.einwilligung !== undefined && eintrag.einwilligung !== null
+    && (typeof eintrag.einwilligung !== "object" || Array.isArray(eintrag.einwilligung))) return false;
+  const stand = eintrag.einwilligung && typeof eintrag.einwilligung === "object" ? eintrag.einwilligung.stand : undefined;
+  if (typeof stand === "string" && stand !== "" && !istDemoStand(stand)) return false;
+  return eintrag.demo === true || (typeof stand === "string" && istDemoStand(stand));
+}
 
 /** Kann eine Bestätigungsmail wirklich zugestellt werden (Mailweg eingerichtet) — oder ist es ein Prüflauf ohne Produktion? */
 export const demoMailwegBereit = (env = process.env) => mailwegBereit(env) || pruefLinkErlaubt();

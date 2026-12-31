@@ -41,11 +41,11 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { PLANER_AN } from "./engine/planer.mjs";
-import { auftragStarten, bestandZuGrossFuerAuftrag } from "./planer-auftrag.mjs";
+import { auftragStarten, bestandZuGrossFuerAuftrag, uebernahmeImPoolRechnen } from "./planer-auftrag.mjs";
 import { erfuellungsbericht, BERICHT_RANGFOLGE, BERICHT_GRENZE } from "./engine/erfuellungsbericht.mjs";
 import { WEGE_MAX } from "./engine/luckenursache.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "./vorgaben.mjs";
-import { vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden, rueckgaengigPruefen, rueckgaengigAnwenden, patchAnwenden, darfUebernehmen,
+import { vorschlagBasis, rueckgaengigPruefen, rueckgaengigAnwenden, patchAnwenden, darfUebernehmen,
   UEBERNAHME_GRENZE } from "./engine/planer-uebernahme.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
 import { besetzung } from "./engine/plan.mjs";
@@ -80,11 +80,12 @@ export const VORSCHLAG_FRIST = Object.freeze({ hoechstMs: 24 * 60 * 60 * 1000 })
     - gesamtEintraege: Summe aller Einteilungen (100000, etwa 25 MB) — das ist die engere globale Grenze; gesamt (2000 Vorschläge) greift erst bei
       sehr kleinen Vorschlägen (im Mittel höchstens 50 Einteilungen). Bei 10000 je Raum füllen erst zehn Räume mit Höchstlast die globale Grenze. */
 export const VORSCHLAG_HOECHST = Object.freeze({ jeBesitzer: 5, jeRaum: 30, jeRaumEintraege: 10000, gesamt: 2000, gesamtEintraege: 100000 });
-/** Drosselung schwerer synchroner Übernahme-Prüfungen im Hauptprozess (R2, analog VERBESSERN_PAUSE): ab `abMs` Dauer folgt für den Raum eine
-    Pause von `faktor` mal der Dauer. Die Bestätigung einer eben geprüften Auswahl und die bestätigte Rücknahme bleiben frei. `uebernahmePruefen`
-    und `uebernahmeAnwenden` selbst laufen synchron in `engine/planer-uebernahme.mjs`; `uebernahmeAusfuehren` gibt an den Phasengrenzen davor
-    und danach über `nachgeben()` (`setImmediate`) je eine Runde der Ereignisschleife frei — bei vollständig erhaltener Atomizität unter
-    `unterRaumsperre` und `erwarteterStand`. */
+/** Drosselung schwerer Übernahme-Prüfungen (R2, analog VERBESSERN_PAUSE): ab `abMs` Dauer folgt für den Raum eine Pause von `faktor` mal
+    der Dauer. Die Bestätigung einer eben geprüften Auswahl und die bestätigte Rücknahme bleiben frei. `uebernahmePruefen` und
+    `uebernahmeAnwenden` laufen über den bestehenden Rechenpool (`uebernahmeImPoolRechnen`, `planer-auftrag.mjs` / `planer-rechenworker.mjs`)
+    mit synchronem Rückfall bei deaktiviertem/ausgelastetem/geschlossenem Pool oder unwirksamer Speichergrenze; `uebernahmeAusfuehren` gibt an den
+    Phasengrenzen davor und danach über `nachgeben()` (`setImmediate`) je eine Runde der Ereignisschleife frei — bei vollständig erhaltener
+    Atomizität unter `unterRaumsperre` und `erwarteterStand`. */
 export const UEBERNAHME_PAUSE = Object.freeze({ abMs: 250, faktor: 4 });
 /** Räume mit anstehender reiner Übernahme-Prüfung; Ende der Pause je Raum (performance.now). */
 const PRUEFT = new Set(), PAUSE = new Map();
@@ -100,10 +101,10 @@ const pausiert = (raum) => {
   PAUSE.delete(raum);
   return false;
 };
-/** Synchron rechnen und die Pause des Raums nach der Dauer setzen (analog VERBESSERN_PAUSE). */
-function gemessen(raum, f) {
+/** Im Rechenpool (oder Rückfall) rechnen und die Pause des Raums nach der Dauer setzen (analog VERBESSERN_PAUSE). */
+async function gemessen(raum, f) {
   const t = performance.now();
-  try { return f(); } finally {
+  try { return await f(); } finally {
     const ms = haken().dauerMs ?? performance.now() - t;
     if (ms >= UEBERNAHME_PAUSE.abMs) PAUSE.set(raum, performance.now() + UEBERNAHME_PAUSE.faktor * ms);
   }
@@ -680,7 +681,10 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
         if (pausiert(raum) && !bereinigtErlaubt) return nein("pruefung-kurz-warten");
         if (bereinigtErlaubt) v.geprueft = null;
         await nachgeben();
-        const p = /** @type {any} */ (gemessen(raum, () => uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext)));
+        const p = /** @type {any} */ (await gemessen(raum, () => uebernahmeImPoolRechnen({
+          art: "uebernahme-pruefen", besitz: v.besitz, m: mr, ym: v.ym, heute,
+          vorschlag: v.vorschlag, auswahl: a.auswahl, kontext,
+        })));
         let restKey = null;
         if (!p.ok && p.grund === "eintrag-abgelehnt" && Array.isArray(p.abgelehnt) && p.abgelehnt.length > 0) {
           const weg = new Set(p.abgelehnt.map((x) => (Number.isInteger(x?.index) ? rumpf.auswahl[x.index] : undefined)).filter(Number.isInteger));
@@ -701,7 +705,10 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       /* R2: Ereignisschleife vor und nach der synchronen Übernahme-Rechnung freigeben (setImmediate); die Raumsperre (AsyncLocalStorage)
          und der erwartete Stand bleiben vollständig erhalten. */
       await nachgeben();
-      const r = /** @type {any} */ (gemessen(raum, () => uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext)));
+      const r = /** @type {any} */ (await gemessen(raum, () => uebernahmeImPoolRechnen({
+        art: "uebernahme-anwenden", besitz: v.besitz, m: mr, ym: v.ym, heute,
+        vorschlag: v.vorschlag, auswahl: a.auswahl, kontext,
+      })));
       if (!r.ok) {
         /* Der Stand hat sich seit dem Vorschlag geändert: der Vorschlag ist verbraucht, ein neuer muss gerechnet werden. */
         if (r.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);

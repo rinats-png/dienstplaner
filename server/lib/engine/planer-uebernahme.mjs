@@ -49,7 +49,7 @@
    ========================================================================== */
 import { dim_, pad, addDays, between } from "../regelwerk.mjs";
 import { betriebstag } from "../betriebszeit.mjs";
-import { darf } from "../rechte.mjs";
+import { darf } from "../rechtetabelle.mjs";
 import { kiPauseAktiv, kiSteuerungUnlesbar, kiPlanerEntscheidung } from "../ki-steuerung.mjs";
 import { freigegebeneMonate } from "../planfreigabe.mjs";
 import { monatAbgeschlossen, sha256Hex } from "../monatsabschluss.mjs";

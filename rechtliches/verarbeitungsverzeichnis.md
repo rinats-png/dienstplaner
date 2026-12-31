@@ -79,7 +79,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Betroffene** | Ansprechpersonen der Kunden und Interessenten |
 | **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Preisversion (`2026-12-11`, `2026-12-19`, `2026-12-21` oder aktuell `2026-12-24`), Standorte, Vertragsstatus; in internen Betreibermodulen zusätzlich Großkundenstatus/-notizen (ab 501 aktiven Mitarbeitenden im Tarif Individual; unter Altversion `2026-12-19` auch > 4 Standorte), Angebots- und Preislistenversionen, Wiedervorlagen, Sonderkonditionen (Prozentnachlass, Freimonate, Aktionspaket, KI-Guthaben, Erweiterung), interne Ablaufhinweise (14/7/1/0 Tage, kein externer E-Mail-Versand) und Audit-Protokoll |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b oder lit. f |
-| **Empfänger** | keine externe Kundenverwaltungssoftware (Betreiberangabe 09.12.2026; interne Verwaltung ausschließlich in der Anwendung für den Betreiber); [ZU_KLAEREN: B-05 Steuerberatung] `[OFFEN: USt-Status, Steuernummer/W-IdNr. und Steuerberatung nach Gründung/ELSTER]` |
+| **Empfänger** | keine externe Kundenverwaltungssoftware (Betreiberangabe 09.12.2026; interne Verwaltung ausschließlich in der Anwendung für den Betreiber); [ZU_KLAEREN: B-05 Steuerberatung] (B-04 entschieden 31.12.2026: Regelbesteuerung 19 %, keine Kleinunternehmerregelung nach § 19 UStG, Vorsteuerabzug soweit zulässig) `[OFFEN: USt-IdNr. nach amtlicher Zuteilung eintragen; Steuernummer/W-IdNr. und Steuerberatung nach ELSTER]` |
 | **Löschfrist** | Vertragsende plus gesetzliche Fristen; siehe A6 |
 
 ## A6 Rechnungsstellung und Buchführung
@@ -90,7 +90,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Betroffene** | Ansprechpersonen und Vertragspartner |
 | **Daten** | Rechnungsdaten, Zahlungsvorgänge; im internen Modul `server/funktionen/zahlungsstatus.mjs` zusätzlich Zahlungsstatus (`entwurf`, `offen`, `bezahlt`, `ueberfaellig`, `ruecklastschrift`, `storniert`), SEPA-Rücklastschrift-Grundcode (`AC01`/`AC04`/`AM04`/`MD01`/`sonstige`), Datum, Hinweis, Mahnstatus-Entwurf und Testrechnungs-Vorschau (`TESTRECHNUNG`, keine verbindliche Rechnung) |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. c i. V. m. Aufbewahrungsvorschriften der AO und des HGB; daneben lit. b oder f |
-| **Empfänger** | kein externer Zahlungsdienst (Betreiberangabe 09.12.2026); [ZU_KLAEREN: B-05 Steuerberatung]. Derzeit keine entgeltlichen Verträge belegt `[OFFEN: USt-Status, Bank-/SEPA-Anbindung (OP-16) und Steuerberatung]` |
+| **Empfänger** | kein externer Zahlungsdienst (Betreiberangabe 09.12.2026); [ZU_KLAEREN: B-05 Steuerberatung]. Derzeit keine entgeltlichen Verträge belegt (B-04 entschieden 31.12.2026: Regelbesteuerung 19 %, keine Kleinunternehmerregelung nach § 19 UStG, Vorsteuerabzug soweit zulässig) `[OFFEN: USt-IdNr. nach amtlicher Zuteilung eintragen; Bank-/SEPA-Anbindung (OP-16) und Steuerberatung]` |
 | **Löschfrist** | nach § 147 Abs. 3 AO: Bücher, Aufzeichnungen und Jahresabschlüsse 10 Jahre, Buchungsbelege (Rechnungen) 8 Jahre, sonstige Unterlagen (Geschäftsbriefe) 6 Jahre; Beginn mit dem Schluss des Kalenderjahres (§ 147 Abs. 4 AO; § 257 HGB entsprechend, soweit Kaufmann); Fundstellen am 2026-12-11 abgerufen (`rechtsquellen.md`) |
 
 ## A7 Betrieb, Überwachung, Sicherheitsvorfälle

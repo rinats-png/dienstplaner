@@ -44,6 +44,58 @@ const RE_SCHEME_ID = /^[0-9A-Z]{2,4}$/;
 const RE_LAND_ISO2 = /^[A-Z]{2}$/;
 const RE_PLZ_ORT_ZEILE = /^(?:([A-Z]{1,2})\s*-\s*)?(\d{4,10})\s+(\p{L}.*)$/u;
 const RE_LAND_DE = /^(?:DE|Deutschland|Germany)$/i;
+const RE_ISO_DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
+const RE_ZEITRAUM_ISO_SPANNE = /^(\d{4}-\d{2}-\d{2})(?:\s+(?:bis|to|[–-])\s+|\s*\/\s*)(\d{4}-\d{2}-\d{2})$/i;
+
+function gueltigesIsoDatum(wert) {
+  const s = typeof wert === "string" ? wert.trim() : "";
+  const m = RE_ISO_DATUM.exec(s);
+  if (!m) return "";
+  const jahr = Number(m[1]);
+  const monat = Number(m[2]);
+  const tag = Number(m[3]);
+  if (jahr < 1000) return "";
+  const d = new Date(Date.UTC(jahr, monat - 1, tag));
+  if (d.getUTCFullYear() !== jahr || d.getUTCMonth() !== monat - 1 || d.getUTCDate() !== tag) return "";
+  return s;
+}
+
+function periodenGrenzenAufloesen(rechnung) {
+  const startRoh = typeof rechnung.leistungszeitraumVon === "string"
+    ? rechnung.leistungszeitraumVon.trim()
+    : (typeof rechnung.zeitraumVon === "string" ? rechnung.zeitraumVon.trim() : "");
+  const endRoh = typeof rechnung.leistungszeitraumBis === "string"
+    ? rechnung.leistungszeitraumBis.trim()
+    : (typeof rechnung.zeitraumBis === "string" ? rechnung.zeitraumBis.trim() : "");
+  const beschreibung = sauberText(rechnung.zeitraum || rechnung.monat, 200);
+
+  if (startRoh || endRoh) {
+    const startDate = startRoh ? gueltigesIsoDatum(startRoh) : "";
+    const endDate = endRoh ? gueltigesIsoDatum(endRoh) : "";
+    if ((startRoh && !startDate) || (endRoh && !endDate)) {
+      return { startDate: "", endDate: "", beschreibung, fehler: "format" };
+    }
+    if (startDate && endDate && startDate > endDate) {
+      return { startDate: "", endDate: "", beschreibung, fehler: "reihenfolge" };
+    }
+    return { startDate, endDate, beschreibung, fehler: null };
+  }
+
+  const spanne = beschreibung ? RE_ZEITRAUM_ISO_SPANNE.exec(beschreibung) : null;
+  if (spanne) {
+    const startDate = gueltigesIsoDatum(spanne[1]);
+    const endDate = gueltigesIsoDatum(spanne[2]);
+    if (!startDate || !endDate) {
+      return { startDate: "", endDate: "", beschreibung, fehler: "format" };
+    }
+    if (startDate > endDate) {
+      return { startDate: "", endDate: "", beschreibung, fehler: "reihenfolge" };
+    }
+    return { startDate, endDate, beschreibung, fehler: null };
+  }
+
+  return { startDate: "", endDate: "", beschreibung, fehler: null };
+}
 
 /** Strukturierter Fehler bei fehlenden EN-16931-/XRechnung-3.0-BR-DE-Pflichtangaben (ohne Werte-Leak). */
 export class XRechnungValidierungsFehler extends Error {
@@ -809,7 +861,10 @@ export function rechnungPdfErzeugen(rechnung, opt = {}) {
  * `<cac:AllowanceCharge>` (BG-20) abgebildet, sodass `<cbc:LineExtensionAmount>` und
  * `<cbc:AllowanceTotalAmount>` diese Umgliederung widerspiegeln; `summen.netto`, `summen.steuer`
  * und `summen.brutto` entsprechen immer `<cbc:TaxExclusiveAmount>`, `<cbc:TaxAmount>` bzw.
- * `<cbc:TaxInclusiveAmount>` / `<cbc:PayableAmount>`.
+ * `<cbc:TaxInclusiveAmount>` / `<cbc:PayableAmount>`. Rein negative Storno-/Gutschrift-Belege
+ * (`art === "storno"`, TypeCode `381`) werden im XML sowie in `summen` gemäß EN 16931
+ * BR-16/BR-27/BR-CO-* mit positiven Beträgen auf `<cac:CreditNoteLine>`, `<cac:TaxTotal>`
+ * und `<cac:LegalMonetaryTotal>` ausgegeben.
  */
 export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const r = istObj(rechnung) ? rechnung : {};
@@ -861,6 +916,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     endpointScheme: opt.buyerEndpointScheme ?? r.buyerEndpointScheme ?? r.empfaengerEndpointScheme ?? r.endpointScheme ?? empfObj.endpointScheme,
     email: opt.buyerEmail ?? r.empfaengerEmail ?? r.rechnungEmail ?? r.email ?? empfObj.email,
   });
+  const periode = periodenGrenzenAufloesen(r);
 
   const en16931Fehlend = [];
   if (!sellerAdr.ort) en16931Fehlend.push("BT-37 (betreiber.ort / CityName)");
@@ -884,6 +940,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   if (buyerAdr.landUngueltig) en16931Fehlend.push("BT-55 (land / CountryCode)");
   if (buyerEndpoint.fehler) en16931Fehlend.push("BT-49 (endpointScheme / EndpointID)");
   else if (!buyerEndpoint.id) en16931Fehlend.push("BT-49 (empfaengerEmail|endpointId / EndpointID)");
+  if (periode.fehler === "format") {
+    en16931Fehlend.push("BT-73 / BT-74 (Leistungszeitraum StartDate/EndDate ungültiges ISO-Datum)");
+  } else if (periode.fehler === "reihenfolge") {
+    en16931Fehlend.push("BT-73 / BT-74 / BR-CO-19 (Leistungszeitraum StartDate <= EndDate)");
+  }
 
   const en16931 = {
     ok: en16931Fehlend.length === 0,
@@ -905,7 +966,71 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const buyerRef = sauberText(opt.leitwegId || r.leitwegId || r.vertragId || r.mandantId || "OHNE-REFERENZ", 80);
   const waehrung = "EUR";
 
-  const steuerSubtotals = summen.gruppen.map((g) => [
+  // Negative Einzelpreise (EN 16931 BR-27) dürfen nicht als <cbc:PriceAmount> erscheinen:
+  // - Bei regulären Rechnungen (380) werden Abzugszeilen (gesamtCent < 0) als <cac:AllowanceCharge> (BG-20) abgebildet.
+  // - Bei rein negativen Stornos/Gutschriften (381) werden Zeilen und Summen gemäß BR-16/BR-27/BR-CO-* positiv normiert.
+  for (const p of positionen) {
+    if (p.einzelCent < 0n && p.gesamtCent > 0n) {
+      throw new XRechnungValidierungsFehler(
+        ["BT-146 / BR-27 (negativer Einzelpreis mit positivem Gesamtbetrag)"],
+        { en16931, ustg14 },
+      );
+    }
+  }
+  const istStornoNegativ = istStorno
+    && positionen.length > 0
+    && positionen.every((p) => (p.einzelCent <= 0n && p.gesamtCent <= 0n) || (p.einzelCent >= 0n && p.gesamtCent < 0n))
+    && positionen.some((p) => p.gesamtCent < 0n || p.einzelCent < 0n);
+  if (istStornoNegativ && (summen.nettoCent > 0n || summen.steuerCent > 0n || summen.bruttoCent > 0n)) {
+    throw new XRechnungValidierungsFehler(
+      ["BT-109 / BT-112 / BR-CO-13 (Storno mit negativen Positionen und positiven Summen)"],
+      { en16931, ustg14 },
+    );
+  }
+
+  const xmlPositionen = [];
+  const xmlRabattPositionen = [];
+  if (istStornoNegativ) {
+    for (const p of positionen) {
+      xmlPositionen.push({
+        ...p,
+        menge: p.menge.startsWith("-") ? p.menge.slice(1) : p.menge,
+        einzelCent: p.einzelCent < 0n ? -p.einzelCent : p.einzelCent,
+        gesamtCent: p.gesamtCent < 0n ? -p.gesamtCent : p.gesamtCent,
+      });
+    }
+  } else {
+    for (const p of positionen) {
+      if (p.einzelCent < 0n) {
+        if (p.gesamtCent < 0n) {
+          xmlRabattPositionen.push(p);
+        }
+        continue;
+      }
+      xmlPositionen.push(p);
+    }
+  }
+  if (positionen.length > 0 && xmlPositionen.length === 0) {
+    throw new XRechnungValidierungsFehler(
+      ["BG-25 / BR-16 (mindestens eine Position mit nicht-negativem Einzelpreis)"],
+      { en16931, ustg14 },
+    );
+  }
+  const xmlGruppen = istStornoNegativ
+    ? summen.gruppen.map((g) => ({
+      ...g,
+      basisCent: g.basisCent < 0n ? -g.basisCent : g.basisCent,
+      rabattCent: 0n,
+      steuerCent: g.steuerCent < 0n ? -g.steuerCent : g.steuerCent,
+    }))
+    : summen.gruppen;
+  const xmlSummenZeilenCent = istStornoNegativ ? -summen.zeilenSummeCent : summen.zeilenSummeCent;
+  const xmlNettoCent = istStornoNegativ ? -summen.nettoCent : summen.nettoCent;
+  const xmlSteuerCent = istStornoNegativ ? -summen.steuerCent : summen.steuerCent;
+  const xmlBruttoCent = istStornoNegativ ? -summen.bruttoCent : summen.bruttoCent;
+  const xmlZeilenSummeCent = xmlPositionen.reduce((s, p) => s + p.gesamtCent, 0n);
+
+  const steuerSubtotals = xmlGruppen.map((g) => [
     "    <cac:TaxSubtotal>",
     `      <cbc:TaxableAmount currencyID="${waehrung}">${centZuDezimal(g.basisCent)}</cbc:TaxableAmount>`,
     `      <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(g.steuerCent)}</cbc:TaxAmount>`,
@@ -918,36 +1043,9 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     "    </cac:TaxSubtotal>",
   ].join("\n")).join("\n");
 
-  // Negative Einzelpreise (EN 16931 BR-27) dürfen nicht als <cbc:PriceAmount> erscheinen:
-  // Rabatt-/Abzugszeilen (gesamtCent < 0) werden auf Dokumentenebene als <cac:AllowanceCharge> (BG-20) abgebildet.
-  const xmlPositionen = [];
-  const xmlRabattPositionen = [];
-  for (const p of positionen) {
-    if (p.einzelCent < 0n) {
-      if (p.gesamtCent > 0n) {
-        throw new XRechnungValidierungsFehler(
-          ["BT-146 / BR-27 (negativer Einzelpreis mit positivem Gesamtbetrag)"],
-          { en16931, ustg14 },
-        );
-      }
-      if (p.gesamtCent < 0n) {
-        xmlRabattPositionen.push(p);
-      }
-      continue;
-    }
-    xmlPositionen.push(p);
-  }
-  if (positionen.length > 0 && xmlPositionen.length === 0 && (!istStorno || strikt)) {
-    throw new XRechnungValidierungsFehler(
-      ["BG-25 / BR-16 (mindestens eine Position mit nicht-negativem Einzelpreis)"],
-      { en16931, ustg14 },
-    );
-  }
-  const xmlZeilenSummeCent = xmlPositionen.reduce((s, p) => s + p.gesamtCent, 0n);
-
   const rabattGrund = sauberText(r.rabattText, 100) || "Rabatt";
   const allowanceCharges = [
-    ...summen.gruppen
+    ...xmlGruppen
       .filter((g) => g.rabattCent > 0n)
       .map((g) => ({
         grund: rabattGrund,
@@ -1014,9 +1112,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...notizen.map((n) => `  <cbc:Note>${xmlEscape(n)}</cbc:Note>`),
     `  <cbc:DocumentCurrencyCode>${waehrung}</cbc:DocumentCurrencyCode>`,
     `  <cbc:BuyerReference>${xmlEscape(buyerRef)}</cbc:BuyerReference>`,
-    ...(r.monat ? [
+    ...((periode.startDate || periode.endDate || periode.beschreibung) ? [
       "  <cac:InvoicePeriod>",
-      `    <cbc:Description>${xmlEscape(r.zeitraum || r.monat)}</cbc:Description>`,
+      ...(periode.startDate ? [`    <cbc:StartDate>${xmlEscape(periode.startDate)}</cbc:StartDate>`] : []),
+      ...(periode.endDate ? [`    <cbc:EndDate>${xmlEscape(periode.endDate)}</cbc:EndDate>`] : []),
+      ...(periode.beschreibung ? [`    <cbc:Description>${xmlEscape(periode.beschreibung)}</cbc:Description>`] : []),
       "  </cac:InvoicePeriod>",
     ] : []),
     ...(istStorno && r.bezug ? [
@@ -1109,15 +1209,15 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ] : []),
     ...(allowanceXml ? [allowanceXml] : []),
     "  <cac:TaxTotal>",
-    `    <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(summen.steuerCent)}</cbc:TaxAmount>`,
+    `    <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(xmlSteuerCent)}</cbc:TaxAmount>`,
     steuerSubtotals,
     "  </cac:TaxTotal>",
     "  <cac:LegalMonetaryTotal>",
     `    <cbc:LineExtensionAmount currencyID="${waehrung}">${centZuDezimal(xmlZeilenSummeCent)}</cbc:LineExtensionAmount>`,
-    `    <cbc:TaxExclusiveAmount currencyID="${waehrung}">${centZuDezimal(summen.nettoCent)}</cbc:TaxExclusiveAmount>`,
-    `    <cbc:TaxInclusiveAmount currencyID="${waehrung}">${centZuDezimal(summen.bruttoCent)}</cbc:TaxInclusiveAmount>`,
+    `    <cbc:TaxExclusiveAmount currencyID="${waehrung}">${centZuDezimal(xmlNettoCent)}</cbc:TaxExclusiveAmount>`,
+    `    <cbc:TaxInclusiveAmount currencyID="${waehrung}">${centZuDezimal(xmlBruttoCent)}</cbc:TaxInclusiveAmount>`,
     ...(xmlAllowanceTotalCent !== 0n ? [`    <cbc:AllowanceTotalAmount currencyID="${waehrung}">${centZuDezimal(xmlAllowanceTotalCent)}</cbc:AllowanceTotalAmount>`] : []),
-    `    <cbc:PayableAmount currencyID="${waehrung}">${centZuDezimal(summen.bruttoCent)}</cbc:PayableAmount>`,
+    `    <cbc:PayableAmount currencyID="${waehrung}">${centZuDezimal(xmlBruttoCent)}</cbc:PayableAmount>`,
     "  </cac:LegalMonetaryTotal>",
     ...(zeilenXml ? [zeilenXml] : []),
     `</${rootTag}>`,
@@ -1131,11 +1231,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ustg14,
     en16931,
     summen: {
-      zeilenSumme: centZuDezimal(summen.zeilenSummeCent),
+      zeilenSumme: centZuDezimal(xmlSummenZeilenCent),
       rabatt: centZuDezimal(summen.rabattCent),
-      netto: centZuDezimal(summen.nettoCent),
-      steuer: centZuDezimal(summen.steuerCent),
-      brutto: centZuDezimal(summen.bruttoCent),
+      netto: centZuDezimal(xmlNettoCent),
+      steuer: centZuDezimal(xmlSteuerCent),
+      brutto: centZuDezimal(xmlBruttoCent),
     },
     istTestrechnung: wasserzeichen,
     profil: "XRechnung-3.0-UBL",
