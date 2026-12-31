@@ -132,7 +132,8 @@ describe("Rechtstexte: Anzeigeliste", () => {
     expect(Object.isFrozen(KI_DATENSCHUTZ_HINWEIS.links)).toBe(true);
     expect(Object.isFrozen(KI_DATENSCHUTZ_HINWEIS.volltextPunkte)).toBe(true);
     expect(KI_DATENSCHUTZ_HINWEIS.version).toBe(KI_DATENSCHUTZ_HINWEIS_VERSION);
-    expect(KI_DATENSCHUTZ_HINWEIS.provider).toContain("Google Ireland Limited / Google LLC");
+    expect(KI_DATENSCHUTZ_HINWEIS.provider).toContain("Google Cloud EMEA Limited");
+    expect(KI_DATENSCHUTZ_HINWEIS.provider).toContain("Google LLC");
     expect(KI_DATENSCHUTZ_HINWEIS.provider).toContain("Gemini Developer API");
     expect(KI_DATENSCHUTZ_HINWEIS.abuseMonitoringDays).toBe(55);
     expect(KI_DATENSCHUTZ_HINWEIS.optionalLogging).toBe("ausgeschaltet (bei Aktivierung 7/14/28/55 Tage wählbar)");

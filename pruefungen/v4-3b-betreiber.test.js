@@ -202,11 +202,12 @@ const NACHTRAG_PREISQUELLE = {
    Nachtrag L-P2-07 / L-P3-01 / L-P3-04 (22.12.2026): volle preisRechnen("2026-12-21")-Anbindung (BL, Pakete, Add-ons,
    Intelligence, Support, Einrichtung, Zahlweise), neutraler Quellenhinweis (0 Farb-/Formliterale).
    Nachtrag W-OP-52 (23.12.2026): TarifempfehlungKarte eingebunden (0 Farb-/Formliterale, 0 Preislogik-Änderung).
-   Nachtrag BE-02 (25.12.2026): credits-Fallback, AKTUELLE_PREISVERSION-Kommentar & archivierte PREISVERSION_2027 (0 Farb-/Formliterale). */
+   Nachtrag BE-02 (25.12.2026): credits-Fallback, AKTUELLE_PREISVERSION-Kommentar & archivierte PREISVERSION_2027 (0 Farb-/Formliterale).
+   Nachtrag W16 / B-04 (31.12.2026): Steuerhinweis auf „gesetzlicher Umsatzsteuer (19 %, Regelbesteuerung)“ präzisiert (0 Farb-/Formliterale). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "911c1dc83b58a95868f95fdeb76ac84156383f1e62b26b69930008e00d5e1db0",
+  neu: "59254cb710f38380efb439f3832de75eb0ddf0051a3c4bd887205d368cbb4562",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {
