@@ -1241,6 +1241,22 @@ function betreiberZusammenfuehren(storeBetreiber, explizitBetreiber) {
   return { ...storeBetreiber, ...explizitBetreiber };
 }
 
+function flachesKuendigungsDatum(v) {
+  const gueltige = [];
+  for (const feld of ["gekuendigtZum", "kuendigungZum"]) {
+    const roh = v[feld];
+    if (roh === undefined || roh === null) continue;
+    if (typeof roh !== "string") return { ok: false };
+    const t = roh.trim();
+    if (t === "") continue;
+    if (!istIsoDatum(t)) return { ok: false };
+    gueltige.push(t);
+  }
+  if (gueltige.length === 0) return { ok: true, datum: null };
+  gueltige.sort();
+  return { ok: true, datum: gueltige[0] };
+}
+
 function abrechnungsDatenAusVertrag(v, zielMonat) {
   if (!istObjekt(v) || typeof zielMonat !== "string" || !ISO_MONAT_RE.test(zielMonat)) {
     return {
@@ -1446,12 +1462,45 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
       fehler: "Pilotvertrag (istPilot=true) wird ohne ausdrückliche Umwandlung nicht abgerechnet.",
     };
   }
+  if (v.status !== undefined && v.status !== "aktiv") {
+    return {
+      ok: false,
+      code: "VERTRAG_NICHT_AKTIV",
+      fehler: `Vertrag ist nicht aktiv (Status: „${String(v.status).slice(0, 40)}“).`,
+    };
+  }
+  const flachKuend = flachesKuendigungsDatum(v);
+  if (!flachKuend.ok) {
+    return {
+      ok: false,
+      code: "VERTRAG_PREISDATEN_UNGUELTIG",
+      fehler: "Kündigungsdatum (gekuendigtZum/kuendigungZum) ist ungültig.",
+    };
+  }
+  if (flachKuend.datum !== null && flachKuend.datum <= grenzen.von) {
+    return {
+      ok: false,
+      code: "VERTRAG_NICHT_AKTIV",
+      fehler: `Vertrag ist zum ${flachKuend.datum} gekündigt und im Monat ${zielMonat} nicht mehr aktiv.`,
+    };
+  }
   const flachSegVon = flachStart && istIsoDatum(flachStart) && flachStart > grenzen.von
     ? flachStart
     : grenzen.von;
-  const flachSegBis = typeof v.gueltigBis === "string" && istIsoDatum(v.gueltigBis) && v.gueltigBis < grenzen.bis
+  let flachSegBis = typeof v.gueltigBis === "string" && istIsoDatum(v.gueltigBis) && v.gueltigBis < grenzen.bis
     ? v.gueltigBis
     : grenzen.bis;
+  if (flachKuend.datum !== null && flachKuend.datum <= grenzen.bis) {
+    const letzterAktiverTag = tageAddieren(flachKuend.datum, -1);
+    if (letzterAktiverTag < flachSegBis) flachSegBis = letzterAktiverTag;
+  }
+  if (flachSegVon > flachSegBis) {
+    return {
+      ok: false,
+      code: "VERTRAG_NICHT_AKTIV",
+      fehler: `Vertrag hat im Monat ${zielMonat} keinen aktiven Leistungszeitraum.`,
+    };
+  }
   const flachTeilMonat = flachSegVon > grenzen.von || flachSegBis < grenzen.bis;
 
   if (Array.isArray(v.positionen) && v.positionen.length > 0) {
@@ -1682,10 +1731,11 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
       aktiv = v.status === "aktiv";
       const gueltigAb = ersteTextAngabe(v.gueltigAb, v.beginnAm) || null;
       const gueltigBis = typeof v.gueltigBis === "string" ? v.gueltigBis : null;
-      const gekuendigtZum = ersteTextAngabe(v.gekuendigtZum, v.kuendigungZum) || null;
+      const kuendErg = flachesKuendigungsDatum(v);
+      if (!kuendErg.ok) continue;
       if (monatStart && gueltigAb && gueltigAb > monatStart) continue;
       if (monatStart && gueltigBis && gueltigBis < monatStart) continue;
-      if (monatStart && gekuendigtZum && gekuendigtZum <= monatStart) continue;
+      if (monatStart && kuendErg.datum !== null && kuendErg.datum <= monatStart) continue;
     }
     if (!aktiv) continue;
 

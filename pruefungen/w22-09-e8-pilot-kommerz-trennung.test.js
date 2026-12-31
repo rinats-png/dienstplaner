@@ -23,7 +23,7 @@ import { SEPA_AUTO_EINZUG_ERLAUBT } from "../server/lib/sepa-mandat.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { SELBSTSTART_BUCHT_PAKET } from "../server/lib/paketstand.mjs";
 import { FREIGEGEBENE_UNTERLAGEN } from "../server/lib/vertragsannahme.mjs";
-import { FREIGEGEBENER_STAND, standFuerPruefungen } from "../server/lib/einwilligung.mjs";
+import { FREIGEGEBENER_STAND, freigegebenerStand, standFuerPruefungen } from "../server/lib/einwilligung.mjs";
 import { LOESCHWIRKUNG_FREIGEGEBEN, REGELREGISTER_WIRKSAM } from "../server/lib/regelregister.mjs";
 import { ALTPLAN_UPLOAD_AN } from "../server/funktionen/altplan-upload.mjs";
 import {
@@ -104,8 +104,16 @@ async function mitEnv(vars, fn) {
 describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
   let wurzel;
   let einrichtenHandler;
+  let vorherStand;
+  let vorherEnv;
 
   beforeAll(async () => {
+    vorherStand = freigegebenerStand();
+    vorherEnv = {
+      CENTRIC_DATEN: Object.hasOwn(process.env, "CENTRIC_DATEN") ? process.env.CENTRIC_DATEN : undefined,
+      CENTRIC_PFEFFER: Object.hasOwn(process.env, "CENTRIC_PFEFFER") ? process.env.CENTRIC_PFEFFER : undefined,
+      CENTRIC_ADMIN: Object.hasOwn(process.env, "CENTRIC_ADMIN") ? process.env.CENTRIC_ADMIN : undefined,
+    };
     wurzel = await mkdtemp(path.join(tmpdir(), "dp-w22-09-"));
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_PFEFFER = PFEFFER;
@@ -114,7 +122,11 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
   });
 
   afterAll(async () => {
-    standFuerPruefungen("R3-test");
+    standFuerPruefungen(vorherStand);
+    for (const [k, v] of Object.entries(vorherEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
   });
 
@@ -135,8 +147,8 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
   });
 
   it("/einrichten/umgebung warnt bei aktivem Demo-Stand weiterhin ehrlich vor geschlossenem /starten", async () => {
-    const vorher = FREIGEGEBENER_STAND;
-    standFuerPruefungen(vorher);
+    const vorher = freigegebenerStand();
+    standFuerPruefungen(FREIGEGEBENER_STAND);
     try {
       const rDemo = await mitEnv({
         CENTRIC_PUBLIC_REGISTRATION: "true",
@@ -166,7 +178,7 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
       expect(jOhneDemo.warnungen.some((w) => w.includes("Registrierung bleibt geschlossen"))).toBe(true);
       expect(jOhneDemo.warnungen.some((w) => w.includes("/starten bleibt geschlossen"))).toBe(false);
     } finally {
-      standFuerPruefungen("R3-test");
+      standFuerPruefungen(vorher);
     }
   });
 
@@ -186,6 +198,10 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
       "abrechnung:kunden:zustand": [
         { raum: "r-pilot", mandantId: "m-pilot", firma: "Pilot GmbH" },
         { raum: "r-gek", mandantId: "m-gek", firma: "Gekündigt GmbH" },
+        { raum: "r-dual", mandantId: "m-dual", firma: "Dual-Termin GmbH" },
+        { raum: "r-inv", mandantId: "m-inv", firma: "Ungültig-Datum GmbH" },
+        { raum: "r-mid", mandantId: "m-mid", firma: "Untermonatlich GmbH" },
+        { raum: "r-mid-pos", mandantId: "m-mid-pos", firma: "Untermonatlich-Positionen GmbH" },
         { raum: "r-reg", mandantId: "m-reg", firma: "Regulär GmbH" },
       ],
       "abrechnung:vertraege:zustand": [
@@ -213,6 +229,52 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
           tarifId: "basis",
           standorte: 1,
           planer: 1,
+        },
+        {
+          vertragsId: "v-dual",
+          raum: "r-dual",
+          mandantId: "m-dual",
+          status: "aktiv",
+          beginnAm: "2026-10-01",
+          gekuendigtZum: "2027-02-01",
+          kuendigungZum: "2027-01-01",
+          preisversion: AKTUELLE_PREISVERSION,
+          tarifId: "basis",
+          standorte: 1,
+          planer: 1,
+        },
+        {
+          vertragsId: "v-inv",
+          raum: "r-inv",
+          mandantId: "m-inv",
+          status: "aktiv",
+          beginnAm: "2026-10-01",
+          gekuendigtZum: "2027-02-30",
+          preisversion: AKTUELLE_PREISVERSION,
+          tarifId: "basis",
+          standorte: 1,
+          planer: 1,
+        },
+        {
+          vertragsId: "v-mid",
+          raum: "r-mid",
+          mandantId: "m-mid",
+          status: "aktiv",
+          beginnAm: "2026-10-01",
+          gekuendigtZum: "2027-01-16",
+          preisversion: AKTUELLE_PREISVERSION,
+          tarifId: "basis",
+          standorte: 1,
+          planer: 1,
+        },
+        {
+          vertragsId: "v-mid-pos",
+          raum: "r-mid-pos",
+          mandantId: "m-mid-pos",
+          status: "aktiv",
+          beginnAm: "2026-10-01",
+          kuendigungZum: "2027-01-16",
+          positionen: [{ bezeichnung: "Pauschale", menge: 1, einzelpreisCent: 10000, intervall: "monatlich" }],
         },
         {
           vertragsId: "v-reg",
@@ -253,8 +315,8 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
     }), deps);
     expect(rVorschau.status).toBe(200);
     const jVorschau = await rVorschau.json();
-    const idsVorschau = (jVorschau.daten?.monate?.[0]?.eintraege || []).map((e) => e.mandantId);
-    expect(idsVorschau).toEqual(["m-reg"]);
+    const idsVorschau = (jVorschau.daten?.monate?.[0]?.eintraege || []).map((e) => e.mandantId).sort();
+    expect(idsVorschau).toEqual(["m-mid", "m-mid-pos", "m-reg"]);
 
     const rTest = await abrechnungBehandeln(baueAbrReq("/api/abrechnung/rechnungslauf", {
       methode: "POST",
@@ -263,10 +325,16 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
     expect(rTest.status).toBe(200);
     const jTest = await rTest.json();
     const eintraegeTest = jTest.daten?.monate?.[0]?.eintraege || [];
-    expect(eintraegeTest.map((e) => e.mandantId)).toEqual(["m-reg"]);
-    expect(eintraegeTest[0].status).toBe("erstellt");
-    expect(String(eintraegeTest[0].rechnungsNr || "")).toMatch(/^TEST-/);
+    const nachId = Object.fromEntries(eintraegeTest.map((e) => [e.mandantId, e]));
+    expect(Object.keys(nachId).sort()).toEqual(["m-mid", "m-mid-pos", "m-reg"]);
+    expect(nachId["m-reg"].status).toBe("erstellt");
+    expect(String(nachId["m-reg"].rechnungsNr || "")).toMatch(/^TEST-/);
+    expect(nachId["m-mid"].status).toBe("erstellt");
+    expect(String(nachId["m-mid"].rechnungsNr || "")).toMatch(/^TEST-/);
+    expect(nachId["m-mid-pos"].status).toBe("fehler");
+    expect(nachId["m-mid-pos"].fehlerCode).toBe("VERTRAG_TEILMONAT_POSITIONEN_MANUELL");
 
+    // Direkte Einzelkunden-Aufrufe umgehen laufKundenAusStoreLaden -> müssen in abrechnungsDatenAusVertrag fail-closed greifen.
     const rEinzelPilot = await abrechnungBehandeln(baueAbrReq("/api/abrechnung/rechnungslauf", {
       methode: "POST",
       body: {
@@ -293,6 +361,81 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
     const jEinzelPilot = await rEinzelPilot.json();
     expect(jEinzelPilot.ok).toBe(false);
     expect(jEinzelPilot.code).toBe("PILOT_KEINE_ABRECHNUNG");
+
+    const rEinzelGekDual = await abrechnungBehandeln(baueAbrReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        aktion: "einzelkunde",
+        modus: "test",
+        monat: "2027-01",
+        kunde: {
+          raum: "r-dual",
+          mandantId: "m-dual",
+          vertragDaten: {
+            vertragsId: "v-dual",
+            status: "aktiv",
+            beginnAm: "2026-10-01",
+            gekuendigtZum: "2027-02-01",
+            kuendigungZum: "2027-01-01",
+            preisversion: AKTUELLE_PREISVERSION,
+            tarifId: "basis",
+            standorte: 1,
+            planer: 1,
+          },
+        },
+      },
+    }), deps);
+    expect(rEinzelGekDual.status).toBe(422);
+    expect((await rEinzelGekDual.json()).code).toBe("VERTRAG_NICHT_AKTIV");
+
+    const rEinzelInaktiv = await abrechnungBehandeln(baueAbrReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        aktion: "einzelkunde",
+        modus: "test",
+        monat: "2027-01",
+        kunde: {
+          raum: "r-inaktiv",
+          mandantId: "m-inaktiv",
+          vertragDaten: {
+            vertragsId: "v-inaktiv",
+            status: "gekuendigt",
+            beginnAm: "2026-10-01",
+            preisversion: AKTUELLE_PREISVERSION,
+            tarifId: "basis",
+            standorte: 1,
+            planer: 1,
+          },
+        },
+      },
+    }), deps);
+    expect(rEinzelInaktiv.status).toBe(422);
+    expect((await rEinzelInaktiv.json()).code).toBe("VERTRAG_NICHT_AKTIV");
+
+    const rEinzelInv = await abrechnungBehandeln(baueAbrReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: {
+        aktion: "einzelkunde",
+        modus: "test",
+        monat: "2027-01",
+        kunde: {
+          raum: "r-inv",
+          mandantId: "m-inv",
+          vertragDaten: {
+            vertragsId: "v-inv",
+            status: "aktiv",
+            beginnAm: "2026-10-01",
+            gekuendigtZum: "2027-02-30",
+            preisversion: AKTUELLE_PREISVERSION,
+            tarifId: "basis",
+            standorte: 1,
+            planer: 1,
+          },
+        },
+      },
+    }), deps);
+    expect(rEinzelInv.status).toBe(422);
+    expect((await rEinzelInv.json()).code).toBe("VERTRAG_PREISDATEN_UNGUELTIG");
 
     const rProd = await abrechnungBehandeln(baueAbrReq("/api/abrechnung/rechnungslauf", {
       methode: "POST",
