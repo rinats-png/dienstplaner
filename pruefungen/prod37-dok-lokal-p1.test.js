@@ -565,8 +565,11 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
       dsfaHinweis: null,
       uploadBereit: true,
       lokalBereit: true,
+      ocrBereit: false,
       ocrStatus: "nicht_verbunden",
     });
+    expect(stOk.daten.ocrGates.dsfaE26).toBe(false);
+    expect(stOk.daten.lokaleVerarbeitung.gates.dsfaFreigabe).toBe(false);
     expect(stOk.daten.offeneTore).not.toContain("E-26");
     const postOk = await anfrage(hOk, "/api/altplan-upload", {
       methode: "POST",
@@ -711,5 +714,82 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it("W23-02 #7: CENTRIC_DOK_DSFA_FREIGABE-Vertrag (Adapter dsfaFreigabe=false) & DSFA-Vorbehalt-Banner (320px-sicher) auf AltplanUploadKarte & AltplanUploadPanel", async () => {
+    // 1. Nicht-lokaler Handler bei CENTRIC_DOK_DSFA_FREIGABE="true": ALTPLAN_UPLOAD_AN=false, Adapter bleiben dsfaFreigabe=false, POST -> 404
+    process.env.CENTRIC_DOK_DSFA_FREIGABE = "true";
+    delete process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL;
+    const hAus = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      lokalModus: false,
+      speicher: erzeugeSpeicherAttrappe(),
+      werkzeugProbe: null,
+      audit: () => {},
+      jetzt: () => FESTE_ZEIT_MS,
+    });
+    const stAus = await anfrage(hAus, "/api/altplan-upload/status", { token: ltToken });
+    expect(stAus.http).toBe(200);
+    expect(stAus.daten).toMatchObject({
+      aktiviert: false,
+      bereit: false,
+      uploadBereit: false,
+      ocrBereit: false,
+      dsfaFreigabe: true,
+    });
+    expect(stAus.daten.ocrGates.dsfaE26).toBe(false);
+    expect(stAus.daten.lokaleVerarbeitung.gates.dsfaFreigabe).toBe(false);
+    const postAus = await anfrage(hAus, "/api/altplan-upload", {
+      methode: "POST",
+      token: ltToken,
+      contentType: "application/pdf",
+      body: SAUBER_PDF,
+    });
+    expect(postAus.http).toBe(404);
+    expect(postAus.daten.code).toBe("UPLOAD_AUS");
+
+    // 2. DSFA-Vorbehalt-Banner in AltplanUploadKarte & AltplanUploadPanel (SSR + 320px-Umbruchschutz)
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { AltplanUploadKarte } = await import("../src/komponenten/AltplanUploadKarte.jsx");
+    const { AltplanUploadPanel } = await import("../src/ansichten/AltplanUploadPanel.jsx");
+    const statusVorbehalt = {
+      aktiviert: true,
+      bereit: true,
+      uploadBereit: true,
+      lokalBereit: true,
+      dsfaFreigabe: false,
+      dsfaPflichtLokal: false,
+      dsfaLokalVorbehalt: true,
+      dsfaHinweis: uploadMod.DSFA_LOKAL_VORBEHALT_HINWEIS,
+      pruefart: "lokal_struktur",
+      clamavAktiv: false,
+      ocrBereit: false,
+    };
+    const htmlKarte = renderToStaticMarkup(h(AltplanUploadKarte, { initialStatus: statusVorbehalt, rolle: "leitung" }));
+    expect(htmlKarte).toContain("DSFA-Vorbehalt:");
+    expect(htmlKarte).toContain(uploadMod.DSFA_LOKAL_VORBEHALT_HINWEIS);
+    expect(htmlKarte).toContain("overflow-wrap:anywhere");
+    expect(htmlKarte).toContain("max-width:100%");
+    expect(htmlKarte).toContain("box-sizing:border-box");
+
+    const htmlKarteFrei = renderToStaticMarkup(h(AltplanUploadKarte, {
+      initialStatus: { ...statusVorbehalt, dsfaFreigabe: true, dsfaLokalVorbehalt: false, dsfaHinweis: null },
+      rolle: "leitung",
+    }));
+    expect(htmlKarteFrei).not.toContain("DSFA-Vorbehalt:");
+
+    const htmlKarteGesperrt = renderToStaticMarkup(h(AltplanUploadKarte, {
+      initialStatus: { ...statusVorbehalt, bereit: false, uploadBereit: false, lokalBereit: false, offeneTore: ["E-26"] },
+      rolle: "leitung",
+    }));
+    expect(htmlKarteGesperrt).toContain("DSFA E-26 ausstehend");
+    expect(htmlKarteGesperrt).not.toContain("DSFA-Vorbehalt:");
+
+    const htmlPanel = renderToStaticMarkup(h(AltplanUploadPanel, { initialStatus: statusVorbehalt, rolle: "leitung" }));
+    expect(htmlPanel).toContain("DSFA-Vorbehalt:");
+    expect(htmlPanel).toContain("overflow-wrap:anywhere");
+    expect(htmlPanel).toContain("max-width:100%");
+    expect(htmlPanel).toContain("box-sizing:border-box");
   });
 });

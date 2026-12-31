@@ -1038,7 +1038,7 @@ export function AltplanUploadPanel({
             background: gesperrt ? "var(--v4-flaeche-still)" : "var(--v4-flaeche)",
             color: gesperrt ? "var(--v4-dim)" : "var(--v4-text)",
             cursor: gesperrt ? "not-allowed" : "default",
-            transitionProperty: "border-color, background-color",
+            transitionProperty: "border-color, background-color", minWidth: 0, maxWidth: "100%", boxSizing: "border-box",
             transitionDuration: "var(--v4-kurz, 120ms)",
           }}
         >
@@ -1056,7 +1056,7 @@ export function AltplanUploadPanel({
               aria-describedby={hinweisId}
               aria-invalid={fehler ? "true" : undefined}
               onChange={aufAuswahl}
-              style={{ minHeight: 44, width: "100%", maxWidth: "100%", boxSizing: "border-box", paddingTop: 9, paddingBottom: 9 }}
+              style={{ minHeight: 44, paddingTop: 9, paddingBottom: 9, width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
             />
           </Field>
           {laeuft && (
