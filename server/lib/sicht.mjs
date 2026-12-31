@@ -963,6 +963,15 @@ function einstellungenPositiv(w, rolle) {
         const proj = mitbestimmungsnachweisBR(v);
         if (proj !== undefined) aus.mitbestimmungsnachweis = proj;
       } else if (istObj(v) && typeof v.vertretung === "string") aus.mitbestimmungsnachweis = { vertretung: v.vertretung };
+      continue;
+    }
+    if (k === "einsatzAuswertung") {
+      /* Nur `aktiv` (bzw. Betriebsrat zusätzlich `vertretungsModus`); von, am, nachweisStand, dokumentationRef, rechtsgrundlage und verlauf bleiben intern. */
+      if (istObj(v)) {
+        aus.einsatzAuswertung = rolle === "betriebsrat"
+          ? { aktiv: v.aktiv === true, ...(typeof v.vertretungsModus === "string" ? { vertretungsModus: v.vertretungsModus } : {}) }
+          : { aktiv: v.aktiv === true };
+      }
     }
   }
   return aus;

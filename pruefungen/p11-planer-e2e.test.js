@@ -23,6 +23,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 import { RECHENPOOL_FREIGABE, rechenpoolFreigabeBericht } from "../server/lib/planer-rechenpool.mjs";
 import { rechenkernGegenrechnungErzeugen } from "../server/lib/intelligence/funktionen/rechenkern-gegenrechnung.mjs";
 import { leitstandFaktenquelle } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
@@ -86,6 +87,7 @@ function baueP11Bestand() {
     ruhezeit: 11,
     maxFolge: 6,
     maxUrlaubJeEinheit: 2,
+    ...einsatzOptInEinstellungen({ von: "lt1" }),
     kiSteuerung: {
       betrieb: { an: true, am: "2026-12-01T08:00:00.000Z", vonRolle: "leitung" },
       betriebsratFrage: { antwort: "nein", am: "2026-12-01T08:00:00.000Z", vonRolle: "leitung" },

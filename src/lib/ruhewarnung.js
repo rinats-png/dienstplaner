@@ -56,7 +56,7 @@ export function ruheWarnungen(m, zellen, best) {
       const [d1, a, d2, b] = off > 0 ? [z.d, da, dd, other] : [dd, other, z.d, da];
       if (!zweiter(d1, a)) continue;                       // ohne zweiten Abschnitt meldet die Einteilungsprüfung dasselbe
       const ruhe = ruhezeitStunden(d1, a, b, Math.abs(off));
-      const stufe = ruhezeitStufe(ruhe, (neu.einstellungen || {}).ruhezeit);
+      const stufe = ruhezeitStufe(ruhe, (neu.einstellungen || {}).ruhezeit, p, d1);
       if (!stufe || schonGemeldet(z.pid, z.d, stufe)) continue;
       const schluessel = `${z.pid}|${d1}|${d2}`;
       aus.set(schluessel, { schluessel, zellen: [zelle(z.pid, d1), zelle(z.pid, d2)],

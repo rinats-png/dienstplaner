@@ -6,7 +6,7 @@
    Nichts wird gesperrt, gezählt oder verändert. Rechnung wie überall: ruhezeitStunden (ab dem letzten Abschnitt, mit
    Zeitumstellung), Rufbereitschaft ausgenommen, § 5 Abs. 2 ArbZG über abs2Lage. Sichtbar nur, was als Ist-Zeit sichtbar ist.
    ========================================================================== */
-import { addDays, RUHEZEIT_GESETZ, ruhezeitStunden, ruhezeitAusgenommen } from "../../server/lib/regelwerk.mjs";
+import { addDays, ruhezeitLageFuer, ruhezeitStunden, ruhezeitAusgenommen } from "../../server/lib/regelwerk.mjs";
 import { abs2Lage, abs2PersonAusgeschlossen, abs2Heute, istAbs2Verkuerzung } from "../../server/lib/ruhezeit-ausnahme.mjs";
 import { istVerfuegbar } from "../istdaten.js";
 import { giltAlsIst } from "../../server/lib/pruefstand.mjs";
@@ -58,9 +58,10 @@ export function ruheHinweiseIst(m, ym, heute = abs2Heute()) {
       if (!vor) continue;
       if (!vor.ende) break;
       const stunden = ruhezeitStunden(vorTag, vor, nach, abstand);
-      if (!(stunden < RUHEZEIT_GESETZ)) break;
+      const pLage = ruhezeitLageFuer(m.einstellungen && m.einstellungen.ruhezeit, p, vorTag);
+      if (!(stunden < pLage.gesetzlich)) break;
       let abs2 = null;
-      if (istAbs2Verkuerzung(stunden) && !abs2PersonAusgeschlossen(p, tag)) {
+      if (!pLage.jugendlich && istAbs2Verkuerzung(stunden) && !(abs2PersonAusgeschlossen(p, vorTag) || abs2PersonAusgeschlossen(p, tag))) {
         /* Ausgleich: erfasste Zeiten, wo es sie gibt, sonst der Plan. */
         const zeiten = new Map();
         const lage = abs2Lage(m.einstellungen, (d) => {

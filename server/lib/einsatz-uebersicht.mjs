@@ -115,7 +115,7 @@ export function einsatzUebersicht(m, p, ym) {
   });
   return { person: String(p.id), monat: ym, einsaetze, ausgelassen,
     vorschlaege: einsatzVorschlaege(m, p.id).filter((v) => v.beginnTag.slice(0, 7) === ym || v.endeTag.slice(0, 7) === ym),
-    ruhe: ruheFolge([...gerechnet, ...nurRuhe], { einstellung: m.einstellungen && m.einstellungen.ruhezeit }),
+    ruhe: ruheFolge([...gerechnet, ...nurRuhe], { einstellung: m.einstellungen && m.einstellungen.ruhezeit, person: p }),
     /* Abgeschlossene Monate rechnen aus ihrem Freeze: kein Schattenvergleich (einsatz-schatten.mjs, Kopf). */
     schatten: abschlussSperre(m, `${ym}-01`) ? null : schattenMonat(m, p, ym) };
 }

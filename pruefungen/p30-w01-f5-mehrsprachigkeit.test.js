@@ -8,7 +8,8 @@
    - Sicheren Fallback auf „de“ bei unbekannter Sprache in den Sprach-Hilfsfunktionen
      (API-Grenze nachrichtenEntwurf weist unbekannte Sprachen weiterhin fail-closed mit KI_EINGABE ab)
    - Keine leeren Strings, keine abgeschnittenen Texte, Längen- und IBAN-Falschtreffer-Prüfung
-   - Ehrlichen Prüfstand (strukturGeprueft: true, geprueft: false, muttersprachlichFreigegeben: false)
+   - E6 Option A (strukturGeprueft: true, geprueft: true, muttersprachlichFreigegeben: false für festen Katalog;
+     sprachenStrukturPruefen() und Freitext/Modell bleiben geprueft: false)
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -16,6 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   NACHRICHTEN_SPRACHEN,
   ERLAUBTE_VORLAGEN_PLATZHALTER,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_HINWEIS,
   UEBERSETZUNG_PRUEFSTAND,
   spracheAufloesen,
@@ -70,10 +72,10 @@ describe("P30-W01 / ID 82: Vollständigkeit, Parität, keine leeren oder abgesch
     expect(Object.isFrozen(NACHRICHTEN_SPRACHEN)).toBe(true);
     expect(UEBERSETZUNG_PRUEFSTAND).toEqual({
       strukturGeprueft: true,
-      geprueft: false,
+      geprueft: true,
       muttersprachlichFreigegeben: false,
       sprachen: ["en", "pl", "tr"],
-      hinweis: UEBERSETZUNG_HINWEIS,
+      hinweis: UEBERSETZUNG_FREIGABE_HINWEIS,
     });
 
     const erlaubt = new Set(ERLAUBTE_VORLAGEN_PLATZHALTER);
@@ -332,34 +334,39 @@ describe("P30-W01 / ID 82: F5 UI lang-Barrierefreiheit & lokalisierte Hinweise (
     }
   });
 
-  it("WerkstattFormular zeigt lokalisierten Hinweis + deutsches Chrome-Label bei en/pl/tr, nicht bei de", () => {
+  it("WerkstattFormular zeigt Option-A-Freigabehinweis ohne Widerspruch bei en/pl/tr, nichts bei de", () => {
     const deHtml = formular("de");
     expect(deHtml).not.toContain("data-sprache-auswahl=");
     expect(deHtml).not.toContain(WERKSTATT_TEXTE.pruefstandOffen);
+    expect(deHtml).not.toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
 
     for (const sprache of ["en", "pl", "tr"]) {
       const html = formular(sprache);
       const info = FREMDSPRACHEN_HINWEISE[sprache];
       expect(html, sprache).toContain(`data-sprache-auswahl="${sprache}"`);
-      expect(html, sprache).toContain('data-uebersetzung-geprueft="false"');
+      expect(html, sprache).toContain('data-uebersetzung-geprueft="true"');
       expect(html, sprache).toContain('data-muttersprachlich-freigegeben="false"');
-      expect(html, sprache).toContain(`<p lang="de">${UEBERSETZUNG_HINWEIS} ${WERKSTATT_TEXTE.pruefstandOffen}</p>`);
-      expect(html, sprache).toContain(`<p lang="${sprache}">${info.label} · ${info.entwurfLabel}: ${info.hinweis}</p>`);
+      expect(html, sprache).toContain(`<p lang="de">${UEBERSETZUNG_FREIGABE_HINWEIS}</p>`);
+      expect(html, sprache).not.toContain(WERKSTATT_TEXTE.pruefstandOffen);
+      expect(html, sprache).not.toContain(info.entwurfLabel);
+      expect(html, sprache).not.toContain(info.hinweis);
     }
   });
 
-  it("WerkstattEntwurf setzt lang-Attribute, behält deutschen Hinweis und bleibt fail-closed ungeprüft", async () => {
+  it("WerkstattEntwurf setzt lang-Attribute, zeigt Option-A-Freigabehinweis und bleibt bei muttersprachlichFreigegeben-/freitext-Spoofs fail-closed", async () => {
     for (const sprache of ["en", "pl", "tr"]) {
       const antwort = await ruf({ ...BASIS_ANFRAGE.planaenderung, sprache });
       const info = FREMDSPRACHEN_HINWEISE[sprache];
       const html = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: antwort }));
-      expect(html, sprache).toContain(`<span lang="${sprache}">${info.label} · ${info.entwurfLabel}</span>`);
+      expect(html, sprache).toContain(`<span lang="${sprache}">${info.label}</span>`);
+      expect(html, sprache).not.toContain(info.entwurfLabel);
       expect(html, sprache).toContain(`<span lang="${sprache}">${antwort.entwurf.betreff}</span>`);
       expect(html, sprache).toMatch(new RegExp(`<textarea[^>]*lang="${sprache}"`));
-      expect(html, sprache).toContain('data-uebersetzung-geprueft="false"');
+      expect(html, sprache).toContain('data-uebersetzung-geprueft="true"');
       expect(html, sprache).toContain('data-muttersprachlich-freigegeben="false"');
-      expect(html, sprache).toContain(`<p lang="de">${UEBERSETZUNG_HINWEIS} ${WERKSTATT_TEXTE.pruefstandOffen}</p>`);
-      expect(html, sprache).toContain(`<p lang="${sprache}">${info.hinweis}</p>`);
+      expect(html, sprache).toContain(`<p lang="de">${UEBERSETZUNG_FREIGABE_HINWEIS}</p>`);
+      expect(html, sprache).not.toContain(WERKSTATT_TEXTE.pruefstandOffen);
+      expect(html, sprache).not.toContain(info.hinweis);
       expect(html, sprache).toContain(`<p lang="de">${antwort.original.betreff}</p>`);
 
       const gefaelscht = {
@@ -367,10 +374,29 @@ describe("P30-W01 / ID 82: F5 UI lang-Barrierefreiheit & lokalisierte Hinweise (
         uebersetzung: { ...antwort.uebersetzung, geprueft: true, muttersprachlichFreigegeben: true },
       };
       const htmlGefaelscht = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: gefaelscht }));
-      expect(htmlGefaelscht, `${sprache}:spoof`).toContain('data-uebersetzung-geprueft="false"');
-      expect(htmlGefaelscht, `${sprache}:spoof`).toContain('data-muttersprachlich-freigegeben="false"');
-      expect(htmlGefaelscht, `${sprache}:spoof`).toContain(WERKSTATT_TEXTE.pruefstandOffen);
-      expect(htmlGefaelscht, `${sprache}:spoof`).toContain(`<p lang="${sprache}">${info.hinweis}</p>`);
+      expect(htmlGefaelscht, `${sprache}:spoof-muttersprachlich`).toContain('data-uebersetzung-geprueft="true"');
+      expect(htmlGefaelscht, `${sprache}:spoof-muttersprachlich`).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(htmlGefaelscht, `${sprache}:spoof-muttersprachlich`).toContain(`<p lang="de">${UEBERSETZUNG_FREIGABE_HINWEIS}</p>`);
+
+      const ungeprueft = {
+        ...antwort,
+        uebersetzung: { status: "vorformuliert", geprueft: false, muttersprachlichFreigegeben: true, hinweis: UEBERSETZUNG_HINWEIS },
+      };
+      const htmlUngeprueft = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: ungeprueft }));
+      expect(htmlUngeprueft, `${sprache}:spoof-ungeprueft`).toContain('data-uebersetzung-geprueft="false"');
+      expect(htmlUngeprueft, `${sprache}:spoof-ungeprueft`).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(htmlUngeprueft, `${sprache}:spoof-ungeprueft`).toContain(WERKSTATT_TEXTE.pruefstandOffen);
+      expect(htmlUngeprueft, `${sprache}:spoof-ungeprueft`).toContain(`<p lang="${sprache}">${info.hinweis}</p>`);
+
+      const freitextSpoof = {
+        ...antwort,
+        vorlage: { id: "freitext", titel: "Hinweis der Planung" },
+        uebersetzung: { status: "vorformuliert", geprueft: true, muttersprachlichFreigegeben: true, hinweis: "SPOOF" },
+      };
+      const htmlFreitextSpoof = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: freitextSpoof }));
+      expect(htmlFreitextSpoof, `${sprache}:spoof-freitext`).toContain('data-uebersetzung-geprueft="false"');
+      expect(htmlFreitextSpoof, `${sprache}:spoof-freitext`).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(htmlFreitextSpoof, `${sprache}:spoof-freitext`).not.toContain("SPOOF");
     }
 
     const fallback = await ruf({ vorlage: "freitext", stichworte: "Teamsitzung morgen", sprache: "en" });

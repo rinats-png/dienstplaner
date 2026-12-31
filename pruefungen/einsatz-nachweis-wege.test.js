@@ -8,6 +8,7 @@ import { mkdtemp, rm, cp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { nachweisSchluessel, nachweiseRaeumen } from "../server/lib/einsatz-nachweis.mjs";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-10T09:00:00Z";
@@ -19,7 +20,7 @@ const person = (id, rolle, extra = {}) => ({ id, rolle, vorname: `V${id}`, nachn
 const mandant = (id = "m1") => ({ id, name: `Haus ${id}`, branche: "pflege", bundesland: "BE", status: "aktiv",
   einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
   dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
-  zyklus: ["F", "-"], anker: "2026-01-05", einstellungen: { ruhezeit: 11, maxFolge: 6 }, qualifikationen: [],
+  zyklus: ["F", "-"], anker: "2026-01-05", einstellungen: { ruhezeit: 11, maxFolge: 6, ...einsatzOptInEinstellungen() }, qualifikationen: [],
   personen: [person("l1", "leitung"), person("l2", "leitung"), person("a1", "mitarbeiter"), person("a2", "mitarbeiter")],
   abweichungen: {}, abwesenheiten: [], anfragen: [], erfassung: {}, einstempeln: {}, protokoll: [] });
 

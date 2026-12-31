@@ -21,6 +21,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 import {
   PREISVERSION_2027,
   FUNKTIONEN_2027_MINDESTTARIF as PREISE_F2027,
@@ -91,7 +92,7 @@ const basisMandant = (extra = {}) => ({
   qualifikationen: [],
   zyklus: { tage: ["F", "-", "-", "-", "-", "-", "-"] },
   anker: "2026-01-05",
-  einstellungen: { ruhezeit: 11, maxFolge: 6 },
+  einstellungen: { ruhezeit: 11, maxFolge: 6, ...einsatzOptInEinstellungen() },
   personen: [person("l1", "leitung"), person("br1", "betriebsrat")],
   abweichungen: {},
   abwesenheiten: [],
@@ -324,6 +325,7 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
       einstellungen: {
         ruhezeit: 11,
         maxFolge: 6,
+        ...einsatzOptInEinstellungen(),
         kiSteuerung: {
           betrieb: { an: true, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
           betriebsratFrage: { antwort: "nein", am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },

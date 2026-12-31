@@ -1433,11 +1433,20 @@ const ohneW21Ui320px = (datei, t) => {
     return x.replace(neu, () => alt);
   }, t);
 };
+/** W22-10 (31.12.2026): `[OFFEN:` in hatPlatzhalter ergänzt (0 neue Farb-/Formliterale, 0 neue Inline-Stile). */
+const ohneW2210Offen = (datei, t) => {
+  if (datei !== "src/rechtstexte.jsx") return t;
+  const neu = 'export const hatPlatzhalter = (t) => /\\[BEISPIEL-|\\[ZU_KLAEREN|\\[OFFEN:|Status:\\s*ENTWURF/i.test(String(t || ""));';
+  const alt = 'export const hatPlatzhalter = (t) => /\\[BEISPIEL-|\\[ZU_KLAEREN|Status:\\s*ENTWURF/i.test(String(t || ""));';
+  if (t.split(neu).length !== 2) throw new Error("W22-10-Nachtrag in rechtstexte.jsx nicht genau einmal");
+  return t.replace(neu, () => alt);
+};
+
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneD02Ladefehler(datei, ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, ohneW12DesktopUx(datei, ohneW12MobileA11y(datei, ohneW21Ui320px(datei, lies(datei)))))))))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneD02Ladefehler(datei, ohneW2210Offen(datei, ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, ohneW12DesktopUx(datei, ohneW12MobileA11y(datei, ohneW21Ui320px(datei, lies(datei))))))))))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;

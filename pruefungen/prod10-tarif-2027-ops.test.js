@@ -826,17 +826,21 @@ describe("PROD-10 Gruppe 2 (08.04, 05.01, PB-33): Jahreswechsel 2026->2027, Lohn
     mDst.abweichungen[`${jug.id}|2027-03-27`] = "JS";
     mDst.abweichungen[`${jug.id}|2027-03-28`] = "JF7";
 
-    // Schalter aus (Standard): 0 Hinweise
-    expect(pruefen(mDst, "2027-03-27", "2027-03-28").filter((b) => String(b.ref).includes("jarbschg13"))).toEqual([]);
+    // Seit E7.2 (2026-12-31) immer hart gesperrt (art: ruhezeit, schwere: danger) am Sommerzeit-Sonntag 2027-03-28
+    const bOhne = pruefen(mDst, "2027-03-27", "2027-03-28").filter(
+      (b) => b.personId === jug.id && String(b.ref).includes("jarbschg13"),
+    );
+    expect(bOhne).toHaveLength(1);
+    expect(bOhne[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2027-03-28" });
+    expect(bOhne[0].text).toContain("11,0 h");
 
-    // Schalter an: genau 1 info-Hinweis (keine Sperre) am Sommerzeit-Sonntag 2027-03-28
     process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
     const mDstAn = structuredClone(mDst);
     const bFruehjahr = pruefen(mDstAn, "2027-03-27", "2027-03-28").filter(
       (b) => b.personId === jug.id && String(b.ref).includes("jarbschg13"),
     );
     expect(bFruehjahr).toHaveLength(1);
-    expect(bFruehjahr[0]).toMatchObject({ art: "schutz", schwere: "info", datum: "2027-03-28" });
+    expect(bFruehjahr[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2027-03-28" });
     expect(bFruehjahr[0].text).toContain("11,0 h");
 
     // Herbst 2027-10-30 19:00 -> 2027-10-31 06:00: auf der Uhr 11 h, real wegen Winterzeit 12 h -> KEIN Fehlalarm!

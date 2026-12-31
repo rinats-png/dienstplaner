@@ -29,7 +29,7 @@
 import { inLuecke, lueckeUeber } from "./beschaeftigung.mjs";
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil, tagNr, tagAus } from "./schutzpruefung.mjs";
 import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKompetenzen,
-  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
+  HOECHST_TAG, RUHEZEIT_GESETZ, JUGEND_FREIZEIT_STUNDEN, ruhezeitLage, ruhezeitLageFuer, ruhezeitWirksam, ruhezeitWirksamFuer, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
@@ -100,18 +100,18 @@ const RUHE_OFFSETS = [-2, -1, 1, 2];
    ------------------------------------------------------------------------ */
 /* Die gesetzliche Grenze und die wirksame Grenze aus der Einstellung (ruhezeitLage: nie unter 11 h, fehlend oder
    ungültig → 11 h) stehen in server/lib/regelwerk.mjs; hier weitergereicht, damit bisherige Importe gelten. */
-export { RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam };
-/** Stufe einer zu kurzen Ruhezeit: unter dem Gesetz „recht", bis zur wirksamen Grenze (ruhezeitWirksam) „achtung", sonst null. */
+export { RUHEZEIT_GESETZ, JUGEND_FREIZEIT_STUNDEN, ruhezeitLage, ruhezeitLageFuer, ruhezeitWirksam, ruhezeitWirksamFuer };
 /** Befundarten der Ruhezeit, die NUR wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (Betreiberentscheidung
-    12.12.2026, Abschnitt 3): unter 11 h bzw. unter der strengeren Vorgabe des Betriebs. Warnen, nicht sperren. */
+    12.12.2026, Abschnitt 3): unter 11 h bzw. unter der strengeren Vorgabe des Betriebs. Warnen, nicht sperren.
+    Ausnahme E7.2: Für Jugendliche (< 18) sperrt jede Ruhezeit unter 12 h hart über `ruhezeitGesetz`. */
 export const RUHE_GETEILT = "ruhezeitGeteilt";
 export const RUHE_GETEILT_BETRIEB = "ruhezeitGeteiltBetrieb";
-export function ruhezeitStufe(ruheStunden, einstellung) {
+export function ruhezeitStufe(ruheStunden, einstellung, person = null, datum = undefined, jugendlich = false) {
   if (typeof ruheStunden !== "number") return "recht";
-  const grenze = ruhezeitWirksam(einstellung);
-  if (ruheStunden >= grenze) return null;
+  const lage = ruhezeitLageFuer(einstellung, person, datum, jugendlich);
+  if (ruheStunden >= lage.stunden) return null;
   if (!Number.isFinite(ruheStunden)) return "recht";
-  return ruheStunden < RUHEZEIT_GESETZ ? "recht" : "achtung";
+  return ruheStunden < lage.gesetzlich ? "recht" : "achtung";
 }
 
 /* ------------------------------------------------------------------------
@@ -878,20 +878,24 @@ export function einteilungsBefunde(m, p, da, d, k) {
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
     const [tagDavor, davor, danach] = off < 0 ? [dd, other, da] : [d, da, other];
     const ruhe = ruhezeitStunden(tagDavor, davor, danach, Math.abs(off));
-    const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
+    const rs = ruhezeitStufe(ruhe, einst.ruhezeit, p, tagDavor);
     if (!rs) continue;
     if (!ruheGemeldet) ruheGemeldet = new Set();
-    const lage = ruhezeitLage(einst.ruhezeit);
-    const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
+    const lage = ruhezeitLageFuer(einst.ruhezeit, p, tagDavor);
+    const zusatz = lage.hinweis && lage.angehoben !== "jugendschutz" ? ` — ${lage.hinweis}` : "";
+    const jugendVerletzt = lage.jugendlich && rs === "recht";
     const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
-    if (ruhezeitStufe(erster, einst.ruhezeit) === rs) {
+    if (ruhezeitStufe(erster, einst.ruhezeit, p, tagDavor) === rs || jugendVerletzt) {
       let ausgleichFehlt = "";   // § 5 Abs. 2: Sperre nur, weil der Ausgleich fehlt — das sagt der Befund dazu
+      const tagDanach = off < 0 ? d : dd;
+      const abs2Ausgeschlossen = abs2PersonAusgeschlossen(p, tagDavor) || abs2PersonAusgeschlossen(p, tagDanach);
       /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Bei hinterlegter Ausnahme, höchstens einer
          Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
-         die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
-      if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL) && !abs2PersonAusgeschlossen(p, off < 0 ? d : dd)) {
+         die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre.
+         Für Jugendliche (< 18) gilt § 5 Abs. 2 ArbZG nie (E7.2: 12 h bleiben hart). */
+      if (rs === "recht" && !lage.jugendlich && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL) && !abs2Ausgeschlossen) {
         const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => daLookup(id),
-          off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
+          tagDanach, typeof k.heute === "string" ? k.heute : abs2Heute());
         if (a2 && a2.erfuellt) {
           ruheGemeldet.add(ABS2_REGEL);
           g.push({ regel: ABS2_REGEL, stufe: "achtung", art: "ruhezeit", quelle: "§ 5 Abs. 2 ArbZG",
@@ -914,8 +918,11 @@ export function einteilungsBefunde(m, p, da, d, k) {
       const ruheText = Number.isFinite(ruhe)
         ? `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}`
         : `Ruhezeit nicht berechenbar (ungültige Dienstzeit) zum Dienst am ${fKurz(dd)}`;
-      push(regel, `${ruheText}${zusatz}${ausgleichFehlt ? ` — ${ausgleichFehlt}` : ""}`,
-        rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
+      const jugendZusatz = jugendVerletzt
+        ? ` — für Jugendliche (< 18) gelten mindestens ${JUGEND_FREIZEIT_STUNDEN} h ununterbrochene Freizeit`
+        : "";
+      push(regel, `${ruheText}${jugendZusatz}${zusatz}${ausgleichFehlt ? ` — ${ausgleichFehlt}` : ""}`,
+        jugendVerletzt ? "§ 13 JArbSchG" : rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
       if (ausgleichFehlt) Object.assign(g[g.length - 1], { ausgleichFehlt });
       if (regel === "ruhezeitGesetz") break;
       continue;

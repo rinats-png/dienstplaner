@@ -6,8 +6,8 @@
        Einstellungen → Intelligence: Steuerung und Transparenz (`KiSteuerung`),
        inkl. booleschem Server-Feld `kiNotschalterAktiv` in GET /api/bestand.
      - 82 / 54-F5: Nachrichten-Werkstatt `de/en/pl/tr`-Sprachauswahl,
-       `geprueft: false`-Transparenzhinweis (inkl. Fallback ohne `hinweis`)
-       und Pflicht-Entwurfskennzeichnung.
+       Option-A-Freigabehinweis (ohne muttersprachliche Zertifizierung;
+       fail-closed bei `geprueft: false`) und Pflicht-Entwurfskennzeichnung.
      - 54-F1..F6, 54-F8, 54-F9: FE/BE-Anbindung, fail-closed
        Pflicht-Entwurfskennzeichnung und Demo-403-Guards (rein lokal, 0 Netz,
        keine BE-02-Gates geöffnet).
@@ -29,7 +29,7 @@ import { AusfallVorschlag } from "../src/ansichten/intelligence/AusfallVorschlag
 import { WerkstattEntwurf, WerkstattFormular, WERKSTATT_TEXTE } from "../src/ansichten/intelligence/NachrichtenWerkstatt.jsx";
 import { FragenAntwort } from "../src/ansichten/intelligence/FragenAnDaten.jsx";
 import { HilfeFrageAnsicht, HILFE_TEXTE } from "../src/ansichten/hilfe-frage.jsx";
-import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
+import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_FREIGABE_HINWEIS, UEBERSETZUNG_HINWEIS } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
 import { TRANSPARENZ_ROLLEN } from "../server/lib/intelligence/transparenz.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -107,7 +107,7 @@ describe("18.02: Notschalter-Anzeige im Aus- und Aktiv-Zustand (Verwaltung → I
   });
 });
 
-describe("82 / 54-F5: Nachrichten-Werkstatt de/en/pl/tr & geprueft: false-Transparenz", () => {
+describe("82 / 54-F5: Nachrichten-Werkstatt de/en/pl/tr & Option-A-Transparenz", () => {
   const katalog = {
     verfuegbar: true,
     sprachen: [...NACHRICHTEN_SPRACHEN],
@@ -137,7 +137,7 @@ describe("82 / 54-F5: Nachrichten-Werkstatt de/en/pl/tr & geprueft: false-Transp
     }
   });
 
-  it("zeigt den geprueft: false-Transparenzhinweis auch dann, wenn hinweis leer fehlt, plus deutsche Originalfassung", () => {
+  it("zeigt den Option-A-Freigabehinweis auch dann, wenn hinweis leer fehlt, plus deutsche Originalfassung (und fail-closed bei geprueft: false)", () => {
     const mitHinweis = renderToStaticMarkup(h(WerkstattEntwurf, {
       rolle: "leitung",
       ergebnis: {
@@ -147,11 +147,13 @@ describe("82 / 54-F5: Nachrichten-Werkstatt de/en/pl/tr & geprueft: false-Transp
         empfaenger: [],
         herkunft: { herkunft: "systemgestuetzt" },
         sprache: "tr",
-        uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: UEBERSETZUNG_HINWEIS },
+        uebersetzung: { status: "vorformuliert", geprueft: true, muttersprachlichFreigegeben: false, hinweis: UEBERSETZUNG_FREIGABE_HINWEIS },
         original: { betreff: "Planänderung", text: "Guten Tag." },
       },
     }));
-    expect(mitHinweis).toContain(UEBERSETZUNG_HINWEIS);
+    expect(mitHinweis).toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
+    expect(mitHinweis).toContain('data-uebersetzung-geprueft="true"');
+    expect(mitHinweis).toContain('data-muttersprachlich-freigegeben="false"');
     expect(mitHinweis).toContain(WERKSTATT_TEXTE.original);
     expect(mitHinweis).toContain("Guten Tag.");
 
@@ -164,10 +166,27 @@ describe("82 / 54-F5: Nachrichten-Werkstatt de/en/pl/tr & geprueft: false-Transp
         empfaenger: [],
         herkunft: { herkunft: "systemgestuetzt" },
         sprache: "pl",
+        uebersetzung: { status: "vorformuliert", geprueft: true },
+      },
+    }));
+    expect(ohneHinweisText).toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
+    expect(ohneHinweisText).toContain('data-uebersetzung-geprueft="true"');
+    expect(ohneHinweisText).toContain('data-muttersprachlich-freigegeben="false"');
+
+    const ungeprueftOhneHinweis = renderToStaticMarkup(h(WerkstattEntwurf, {
+      rolle: "planer",
+      ergebnis: {
+        status: "ok",
+        vorlage: { id: "planaenderung", titel: "Planänderung" },
+        entwurf: { betreff: "Zmiana w grafiku", text: "Dzień dobry." },
+        empfaenger: [],
+        herkunft: { herkunft: "systemgestuetzt" },
+        sprache: "pl",
         uebersetzung: { status: "vorformuliert", geprueft: false },
       },
     }));
-    expect(ohneHinweisText).toContain(UEBERSETZUNG_HINWEIS);
+    expect(ungeprueftOhneHinweis).toContain(UEBERSETZUNG_HINWEIS);
+    expect(ungeprueftOhneHinweis).toContain('data-uebersetzung-geprueft="false"');
 
     const freitextOhneModell = renderToStaticMarkup(h(WerkstattEntwurf, {
       rolle: "leitung",
@@ -498,7 +517,7 @@ describe("HTTP-End-to-End (lokal, synthetisch): 18.02, 82 & Demo-403", () => {
     delete process.env.CENTRIC_KI_NOTSCHALTER;
   });
 
-  it("82: GET /api/nachrichtenwerkstatt/status liefert de/en/pl/tr; POST liefert geprueft: false + Hinweis", async () => {
+  it("82: GET /api/nachrichtenwerkstatt/status liefert de/en/pl/tr; POST liefert Option-A-Freigabe + Hinweis", async () => {
     const st = await anfrage((req) => werkstattMod.nachrichtenwerkstattBehandeln(req, true), "/api/nachrichtenwerkstatt/status", {
       methode: "GET", token: T.lt,
     });
@@ -514,8 +533,9 @@ describe("HTTP-End-to-End (lokal, synthetisch): 18.02, 82 & Demo-403", () => {
     expect(en.json.sprache).toBe("tr");
     expect(en.json.uebersetzung).toEqual({
       status: "vorformuliert",
-      geprueft: false,
-      hinweis: UEBERSETZUNG_HINWEIS,
+      geprueft: true,
+      muttersprachlichFreigegeben: false,
+      hinweis: UEBERSETZUNG_FREIGABE_HINWEIS,
     });
     expect(en.json.original).toBeTruthy();
     expect(en.json.gesendet).toBe(false);

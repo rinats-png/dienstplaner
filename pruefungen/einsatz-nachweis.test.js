@@ -13,6 +13,7 @@ import { EinsatzNachweisKarte, LoeschlaufNachweise } from "../src/komponenten/ei
 import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
 import { entscheidungsweg } from "../server/lib/einsatz-nachweis.mjs";
 import { ABSCHLUSS_FELD } from "../server/lib/monatsabschluss.mjs";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-10T09:00:00Z";
@@ -30,7 +31,7 @@ function bestand(personen, extra = {}) {
     stichtag: null, laeuftAb: null, pakete: [], matrix: null, einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
     dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
     zyklus: ["F", "-"], anker: "2026-01-05", zyklusLaenge: 2, gruppen: [], versatzTageVon: {}, zuschlaege: [],
-    einstellungen: { ruhezeit: 11, maxFolge: 6 }, rollennamen: {}, briefing: [], aufgaben: [], qualifikationen: [],
+    einstellungen: { ruhezeit: 11, maxFolge: 6, ...einsatzOptInEinstellungen() }, rollennamen: {}, briefing: [], aufgaben: [], qualifikationen: [],
     genehmigungsstufen: [], tarifwerk: null, version: 9, stand: 1, personen,
     abweichungen: {}, planstaende: {}, freigaben: {}, unterschreitungen: [], belegung: {}, therapie: {}, aushang: [],
     monatsabschluss: {}, istEingefroren: {}, standorte: [], abwesenheiten: [], krankmeldungen: [], anfragen: [],

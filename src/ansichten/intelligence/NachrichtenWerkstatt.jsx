@@ -174,17 +174,23 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
     ? fremdSpracheRoh
     : undefined;
   const fremdInfo = fremdSprache ? FREMDSPRACHEN_HINWEISE[fremdSprache] : null;
-  const uebersGeprueft = uebersObj && !uebersModell && !uebersModellRoh
+  const uebersGeprueft = uebersObj && fremdInfo
+    && !!e.vorlage && typeof e.vorlage === "object" && e.vorlage.id !== "freitext"
+    && uebersObj.status === "vorformuliert"
+    && !modellFertig
+    && !uebersModell && !uebersModellRoh && !uebersNichtVerfuegbar
     ? uebersObj.geprueft === true && UEBERSETZUNG_PRUEFSTAND.geprueft === true
     : false;
-  const uebersMuttersprachlich = uebersObj && !uebersModell && !uebersModellRoh
+  const uebersMuttersprachlich = uebersObj && fremdInfo
+    && !modellFertig
+    && !uebersModell && !uebersModellRoh && !uebersNichtVerfuegbar
     ? uebersObj.muttersprachlichFreigegeben === true && UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben === true
     : false;
   const standardHinweis = uebersModell ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS;
   const uebersHinweis = uebersNichtVerfuegbar
     ? WERKSTATT_TEXTE.uebersetzungFehlt
     : (fremdInfo || uebersObj
-      ? (!uebersGeprueft ? standardHinweis : text(uebersObj && uebersObj.hinweis))
+      ? (!uebersGeprueft ? standardHinweis : UEBERSETZUNG_PRUEFSTAND.hinweis)
       : "");
   const fremdHinweisText = fremdInfo ? (uebersModell ? fremdInfo.modellHinweis : fremdInfo.hinweis) : "";
   const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);

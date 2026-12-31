@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { planerRechte } from "../src/lib/planer-oberflaeche.js";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 
 const STICHTAG = "2026-12-26";
 const WIRT = "p37w03.example.test";
@@ -81,6 +82,7 @@ describe("P37-W03 — Nicht-Demo-Flags & BR-Auswertung (08.02, 20.01, 20.03, 22.
     const { ablageSchluessel } = await import("../server/lib/codes.mjs");
 
     basis = demobestand();
+    basis.mandanten[0].einstellungen = { ...(basis.mandanten[0].einstellungen || {}), ...einsatzOptInEinstellungen() };
     await B.bestandSchreiben(laden(), "p37-echt", basis, { durch: "Setup" });
     await B.bestandSchreiben(laden(), "demo-p37", basis, { durch: "Setup" });
 

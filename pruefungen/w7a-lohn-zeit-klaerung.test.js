@@ -20,6 +20,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VERSION } from "../src/migration.js";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
 
@@ -162,7 +163,7 @@ const basisBetrieb = (id = "m1") => {
     mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 },
     mindestQual: {},
   }];
-  m.einstellungen = { ...m.einstellungen, nachtVon: "23:00", nachtBis: "06:00", ruhezeit: 11 };
+  m.einstellungen = { ...m.einstellungen, nachtVon: "23:00", nachtBis: "06:00", ruhezeit: 11, ...einsatzOptInEinstellungen() };
   m.zuschlaege = [{ id: "z-sa", art: "samstag", name: "Samstag", prozent: 10, aktiv: true }];
   const person = (pid, rolle, i, extra = {}) => ({
     ...A.zugangsPerson(rolle, e1, i),

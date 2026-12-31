@@ -9,6 +9,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { einsatzAuswertungAn } from "../lib/schalter.mjs";
+import { einsatzAuswertungFreigegeben, EINSATZ_AUSWERTUNG_NICHT_AKTIVIERT } from "../lib/entwurfsmodell-aktivierung.mjs";
 import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 import { einsatzUebersicht } from "../lib/einsatz-uebersicht.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
@@ -38,6 +39,8 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const gibtEsNicht = () => antwort({ fehler: "Gibt es nicht." }, 404);
 const verboten = () => antwort({ fehler: "Keine Berechtigung." }, 403);
+const nichtAktiviert = () => antwort({ ok: false, code: EINSATZ_AUSWERTUNG_NICHT_AKTIVIERT,
+  fehler: "Die Einsatzauswertung ist für diesen Betrieb nicht freigeschaltet. Bitte zuerst den Mitbestimmungsnachweis erfassen und die Freischaltung mit zweitem Faktor aktivieren." }, 403);
 const RUMPF_MAX = 4000;
 
 const personOk = (x) => (typeof x === "string" && x.trim().length > 0) || (typeof x === "number" && Number.isFinite(x));
@@ -59,6 +62,11 @@ async function nachweise(req, s, rumpf) {
     const m = eigenerMandant(frisch, s);
     const jetzt = new Date();
     if (!m || !aktivePerson(m, wer, betriebstag(jetzt))) return verboten();
+    const spur = { rolle: rolleFrisch, person: s.person, mandantId: m.id };
+    if (!einsatzAuswertungFreigegeben(m)) {
+      await protokoll(rumpf ? "schreiben" : "lesen", kennung(req, s), "abgewiesen", "Einsatzauswertung: nicht freigeschaltet", spur).catch(() => {});
+      return nichtAktiviert();
+    }
     const tarifNW = await tarifWegPruefen({
       store: store(),
       s: { ...s, rolle: rolleFrisch },
@@ -73,7 +81,6 @@ async function nachweise(req, s, rumpf) {
     if (!tarifNW.ok) return tarifNW.response;
     const leitung = rolleFrisch === "leitung";
     const schluessel = nachweisSchluessel(s.bestand, m.id);
-    const spur = { rolle: rolleFrisch, person: s.person, mandantId: m.id };
     let alt;
     try {
       alt = await store().get(schluessel, { type: "json" });
@@ -172,6 +179,11 @@ export default async function einsatzauswertung(req) {
     const m = eigenerMandant(bestand, s);
     const jetzt = new Date();
     if (!m || !aktivePerson(m, String(s.person), betriebstag(jetzt))) return verboten();
+    if (!einsatzAuswertungFreigegeben(m)) {
+      await protokoll("lesen", kennung(req, s), "abgewiesen", "Einsatzauswertung: nicht freigeschaltet",
+        { rolle, person: s.person, mandantId: m.id }).catch(() => {});
+      return nichtAktiviert();
+    }
     const p = Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === person) : null;
     if (!p) return antwort({ fehler: "Person nicht gefunden." }, 404);
     const tarifEA = await tarifWegPruefen({

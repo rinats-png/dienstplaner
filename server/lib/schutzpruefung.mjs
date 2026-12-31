@@ -13,6 +13,8 @@
    aufgerufen werden und alle Verbraucher über schutzEinsatz gehen.
    ========================================================================== */
 
+import { betriebstag, BETRIEBSZONE } from "./betriebszeit.mjs";
+
 export const pad = (n) => String(n).padStart(2, "0");
 export const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const pISO = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -382,6 +384,29 @@ export function alterAm(geburtstag, datum) {
   if (je.size > 2000) je.clear();
   je.set(datum, v);
   return v;
+}
+
+/**
+ * Ist die Person am Schichttag (Kalendertag in Europe/Berlin) minderjährig (< 18 Jahre)?
+ * Prüft zuerst `geburtstag`, dann `geburtsdatum` als Rückfallwert bei fehlendem oder ungültigem
+ * Erstfeld. Fehlt das Geburtsdatum oder ist es ungültig, liefert die Funktion fail-safe `false`,
+ * damit Erwachsene ohne hinterlegtes Geburtsdatum nicht pauschal blockiert werden.
+ * @param {any} person
+ * @param {string | number | Date | undefined} datum Kalendertag JJJJ-MM-TT oder Zeitpunkt
+ * @returns {boolean}
+ */
+export function istMinderjaehrigAm(person, datum) {
+  if (!person || typeof person !== "object") return false;
+  let tag = null;
+  if (typeof datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(datum)) {
+    tag = tagGueltig(datum) ? datum : null;
+  } else if (datum instanceof Date || typeof datum === "number" || (typeof datum === "string" && datum.trim() !== "")) {
+    try { tag = betriebstag(datum, BETRIEBSZONE); } catch { return false; }
+  }
+  if (!tag) return false;
+  let alter = alterAm(person.geburtstag, tag);
+  if (alter === null) alter = alterAm(person.geburtsdatum, tag);
+  return alter !== null && alter < 18;
 }
 
 /**

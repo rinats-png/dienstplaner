@@ -18,7 +18,7 @@
       Einschränkungs-, Vorsorge- und Abwesenheitsbefunde nennen nie Art oder Grund.
    ========================================================================== */
 import { bestandFuerRolle } from "../../rechte.mjs";
-import { ruhezeitLage } from "../../regelwerk.mjs";
+import { ruhezeitLage, JUGEND_FREIZEIT_STUNDEN } from "../../regelwerk.mjs";
 import { personTag } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { pruefen, mitMerkmalen } from "../../engine/befunde.mjs";
@@ -137,7 +137,10 @@ function anfrageLesen(a) {
 export function befundErklaeren(m, b) {
   const [was, schritt] = BAUSTEINE[b.art] || ALLGEMEIN;
   const e = istObj(m.einstellungen) ? m.einstellungen : {};
-  const soll = b.art === "ruhezeit" ? `Verlangt sind mindestens ${ruhezeitLage(e.ruhezeit).stunden} Stunden.`
+  const soll = b.art === "ruhezeit"
+    ? (String(b.ref || "").includes("jarbschg13") || String(b.titel || "").includes("§ 13 JArbSchG")
+      ? `Verlangt sind mindestens ${Math.max(ruhezeitLage(e.ruhezeit).stunden, JUGEND_FREIZEIT_STUNDEN)} Stunden (§ 13 JArbSchG).`
+      : `Verlangt sind mindestens ${ruhezeitLage(e.ruhezeit).stunden} Stunden.`)
     : b.art === "folge" && Number.isFinite(e.maxFolge) ? `Vorgesehen sind höchstens ${e.maxFolge} Dienste in Folge.`
     : b.art === "urlaub" && Number.isFinite(e.maxUrlaubJeEinheit) ? `Vorgesehen sind höchstens ${e.maxUrlaubJeEinheit} Personen gleichzeitig.`
     : null;

@@ -14,7 +14,7 @@ import { kannMerkmal, mandantPaketkosten, paketPositionen } from "./paketlogik.j
    Verbindlichkeit einer Anforderung gehört ausdrücklich nicht dazu: Eine
    zweite, abweichende Auslegung davon, was gesetzlich zwingend ist, wäre
    genau der Fehler, den das Merkmal verhindern soll. */
-import { verbindlichkeit } from "./regelwerk.js";
+import { verbindlichkeit, ruhezeitStunden, ruhezeitWirksamFuer } from "./regelwerk.js";
 /* Die Ortsprüfung beim Stempeln gibt es nur einmal (server/lib/geo.mjs). */
 import { abstandMeter, geoUrteil } from "../server/lib/geo.mjs";
 import { vergebbareRollen, RANG as ROLLEN_RANG } from "../server/lib/rollenvergabe.mjs";
@@ -5333,13 +5333,10 @@ const SELBSTPLAN_STATUS = {
  * Nutzt dasselbe Zeitfenster wie die Prüfung — sonst würden Selbstplanung
  * und Prüfung zu verschiedenen Ergebnissen kommen.
  */
-function ruhezeitVerletzt(m, davor, danach, datumDavor) {
+function ruhezeitVerletzt(m, davor, danach, datumDavor, person = null) {
   const d1 = datumDavor || heute();
-  const d2 = addDays(d1, 1);
-  const [, ende1] = fenster(d1, davor);
-  const [start2] = fenster(d2, danach);
-  const ruhe = (start2 - ende1) / 60;
-  return ruhe < (m.einstellungen.ruhezeit || 11);
+  const ruhe = ruhezeitStunden(d1, davor, danach, 1);
+  return !(ruhe >= ruhezeitWirksamFuer((m.einstellungen || {}).ruhezeit, person, d1));
 }
 
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */
@@ -5411,13 +5408,13 @@ function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
   const vortag = eigene.find((e) => e.datum === addDays(datum, -1));
   if (vortag) {
     const dv = m.dienstarten.find((x) => x.id === vortag.dienstId);
-    if (dv && ruhezeitVerletzt(m, dv, da, addDays(datum, -1)))
+    if (dv && ruhezeitVerletzt(m, dv, da, addDays(datum, -1), p))
       return { darf: false, grund: "zu wenig Ruhezeit nach dem Vortag" };
   }
   const folgetag = eigene.find((e) => e.datum === addDays(datum, 1));
   if (folgetag) {
     const df = m.dienstarten.find((x) => x.id === folgetag.dienstId);
-    if (df && ruhezeitVerletzt(m, da, df, datum))
+    if (df && ruhezeitVerletzt(m, da, df, datum, p))
       return { darf: false, grund: "zu wenig Ruhezeit vor dem Folgetag" };
   }
 

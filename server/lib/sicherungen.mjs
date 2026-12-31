@@ -463,6 +463,8 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "s34a", "entwurfsmodell", "mitbestimmungsnachweis"]) {
       if (hat(altE, f)) z[f] = altE[f]; else delete z[f];
     }
+    /* E7.3: Freischaltung der Einsatzauswertung gilt weiter wie heute — keine alte Sicherung setzt oder löscht sie. */
+    if (hat(altE, "einsatzAuswertung")) z.einsatzAuswertung = altE.einsatzAuswertung; else delete z.einsatzAuswertung;
     /* Review #716 C-2: Sind die heutigen Einstellungen selbst unlesbar (kein Objekt; vorhanden, aber Text, Liste, Zahl, Wahrheitswert), ist der
        frühere Zustand der Steuerung — auch eine Pause des Betriebsrats — nicht bekannt. Dann wird die Steuerung nicht still gelöscht, sondern
        die Sperre durch das System gesetzt (fail closed, mit Vermerk, keine Pause vorgetäuscht, nichts aus der Sicherung eingeschaltet).

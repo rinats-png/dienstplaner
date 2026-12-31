@@ -15,7 +15,8 @@
    - [P1-1] Türkische Datumsreihenfolge (Tag Monat Jahr, Wochentag, 0 IBAN-
             Falschtreffer 2026/2028), englische Erinnerungsbetreffe ohne Komma,
             polnischer freitextBetreff und formelles Polnisch ohne "native speakera";
-            geprueft: false & muttersprachlichFreigegeben: false bleiben ehrlich.
+            E6 Option A (2026-12-31): fester Katalog geprueft: true, muttersprachlichFreigegeben: false;
+            sprachenStrukturPruefen() und status: "modell" bleiben geprueft: false.
    - [P2-2 & P3-2] Korrekter Hinweis bei uebersetzung.status === "modell"
             (nicht "vorformuliert") sowie Stale-Entwurfs-Schutz bei Sprachwechsel
             in NachrichtenWerkstatt.jsx.
@@ -27,6 +28,7 @@ import {
   nachrichtenEntwurf,
   NACHRICHTEN_VORLAGEN,
   NACHRICHTEN_SPRACHEN,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_HINWEIS,
   UEBERSETZUNG_MODELL_HINWEIS,
 } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
@@ -307,7 +309,7 @@ describe("P1-2: Echter F5-Gateway-Pfad (erzeugeGateway + ausgabePruefen + rechen
   });
 });
 
-describe("P1-1, P2-2 & P3-2: Sprachkorrekturen, ehrlicher Prüfstand (geprueft: false) und UI-Hinweise", () => {
+describe("P1-1, P2-2 & P3-2: Sprachkorrekturen, E6 Option A (muttersprachlichFreigegeben: false) und UI-Hinweise", () => {
   it("türkische Datumsreihenfolge (Tag Monat Jahr, Wochentag) besteht 2026/2028 ohne IBAN-Falschtreffer", () => {
     expect(datumInSprache("tr", "2026-11-04")).toBe("4 Kasım 2026, Çarşamba");
     expect(datumInSprache("tr", "2026-01-05")).toBe("5 Ocak 2026, Pazartesi");
@@ -319,8 +321,9 @@ describe("P1-1, P2-2 & P3-2: Sprachkorrekturen, ehrlicher Prüfstand (geprueft: 
       expect(r.geprueft, String(jahr)).toBe(false);
       expect(r.muttersprachlichFreigegeben, String(jahr)).toBe(false);
     }
-    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(true);
     expect(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.hinweis).toBe(UEBERSETZUNG_FREIGABE_HINWEIS);
   });
 
   it("FREMDSPRACHEN_HINWEISE: kein Anglizismus 'native speakera' in pl; korrekte modellHinweis-Texte ohne 'vorformuliert'", () => {
@@ -370,7 +373,7 @@ describe("P1-1, P2-2 & P3-2: Sprachkorrekturen, ehrlicher Prüfstand (geprueft: 
       empfaenger: [],
       herkunft: { herkunft: "systemgestuetzt" },
       sprache: "pl",
-      uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: UEBERSETZUNG_HINWEIS },
+      uebersetzung: { status: "vorformuliert", geprueft: true, muttersprachlichFreigegeben: false, hinweis: UEBERSETZUNG_FREIGABE_HINWEIS },
     };
     const htmlStale = renderToStaticMarkup(h(WerkstattFormular, {
       rolle: "leitung",

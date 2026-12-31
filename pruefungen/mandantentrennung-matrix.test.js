@@ -23,6 +23,7 @@
 // zeit-ok: Der Server stempelt Sitzungen, Einladungen und Sicherungen mit der echten Uhr; alle Tage sind relativ zu heute.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readdir, readFile, stat } from "node:fs/promises";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -53,7 +54,7 @@ const person = (t, id, rolle, einheit) => ({ id, vorname: `${MERK(t)}-V-${id}`, 
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }] });
 
 const betrieb = (t) => ({
-  id: mid(t), name: `${MERK(t)} Betrieb`, status: "aktiv", tarif: "pro", land: "HE", einheitLabel: "Bereich", einstellungen: { planFreigabePflicht: true, kiSteuerung: { betrieb: { an: true, am: "2026-01-01T00:00:00.000Z", vonRolle: "leitung" }, betriebsratFrage: { antwort: "nein", am: "2026-01-01T00:00:00.000Z", vonRolle: "leitung" }, planerSchalter: { an: true, am: "2026-01-01T00:00:00.000Z", vonRolle: "leitung" } } },
+  id: mid(t), name: `${MERK(t)} Betrieb`, status: "aktiv", tarif: "pro", land: "HE", einheitLabel: "Bereich", einstellungen: { planFreigabePflicht: true, ...einsatzOptInEinstellungen({ von: "lt" }), kiSteuerung: { betrieb: { an: true, am: "2026-01-01T00:00:00.000Z", vonRolle: "leitung" }, betriebsratFrage: { antwort: "nein", am: "2026-01-01T00:00:00.000Z", vonRolle: "leitung" }, planerSchalter: { an: true, am: "2026-01-01T00:00:00.000Z", vonRolle: "leitung" } } },
   einheiten: [{ id: "e1", name: `${MERK(t)} E1` }, { id: "e2", name: `${MERK(t)} E2` }], standorte: [],
   dienstarten: [{ id: "F", name: `${MERK(t)} Früh`, kurz: "F", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }],
   personen: [person(t, "lt", "leitung", "ALLE"), person(t, "pl", "planer", "ALLE"), person(t, "sv", "subplaner", "e1"),

@@ -16,6 +16,7 @@ import {
   FAMILIEN,
   MAX_IMPORT_BYTES,
   MAX_REGELWERKE_JE_MANDANT,
+  REGELREGISTER_WIRKSAM_STANDARD,
   Z5_BRANCHENPAKET_PROFILE,
   berechneRegelwerkPruefsumme,
   bereinigeBranchenregelwerkFuerBetriebsrat,
@@ -27,9 +28,11 @@ import {
   importiereBranchenregelwerk,
   pruefePlanMitBranchenregelwerk,
   pruefeVersionsKette,
+  regelwerkFreigabeBereitschaft,
   validiereBranchenregelwerk,
   waehleRegelwerkFuerStichtag,
 } from "../lib/branchenregelwerke.mjs";
+import { REGELREGISTER_WIRKSAM } from "../lib/regelregister.mjs";
 import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
 import { PEBEM_BUNDESANHALTSWERTE_S113C, tarifdatenKatalogReferenz } from "../lib/tarifdaten/index.mjs";
 
@@ -111,11 +114,15 @@ function pruefeEintragIntegritaet(eintrag) {
   return { ok: true, code: "OK", warnung: null };
 }
 
-function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle) {
+function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle, durchId = null) {
   const gueltigAb = typeof regelwerk.gueltigAb === "string"
     ? regelwerk.gueltigAb
     : (typeof regelwerk.gueltigVon === "string" ? regelwerk.gueltigVon : null);
   const gueltigBis = typeof regelwerk.gueltigBis === "string" ? regelwerk.gueltigBis : null;
+  const durchText = (typeof durchId === "string" || (typeof durchId === "number" && Number.isFinite(durchId)))
+    ? String(durchId).trim()
+    : "";
+  const autorId = /^[A-Za-z0-9._:-]{1,64}$/.test(durchText) ? durchText : null;
   return {
     id: regelwerk.id,
     familie: regelwerk.familie,
@@ -127,6 +134,7 @@ function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle) {
     pruefsumme,
     gespeichertAm,
     geaendertDurchRolle: durchRolle,
+    ...(autorId ? { geaendertDurchId: autorId } : {}),
     regelwerk: { ...regelwerk, pruefstatus: "vorlaeufig", grundgeruest: true },
   };
 }
@@ -247,6 +255,12 @@ export default async function branchenregelwerke(req) {
         versionsAuswahl,
         pebem: PEBEM_UEBERSICHT,
         tarifdatenKatalog: tarifdatenKatalogReferenz({ stichtag: stichtagParam }),
+        regelregisterStatus: {
+          wirksam: REGELREGISTER_WIRKSAM,
+          standardSpiegel: REGELREGISTER_WIRKSAM_STANDARD,
+          paritaetOk: REGELREGISTER_WIRKSAM === REGELREGISTER_WIRKSAM_STANDARD,
+          freigabeSperre: REGELREGISTER_WIRKSAM ? null : "compile_time_lock",
+        },
         darfSchreiben: rolle === "leitung" && darf(rolle, "org.edit") && s.demo !== true,
       }, 200);
     }
@@ -330,6 +344,10 @@ export default async function branchenregelwerke(req) {
           konflikte,
           konfliktErklaerung,
           offenePflegefelder: val.offenePflegefelder,
+          freigabeBereitschaft: regelwerkFreigabeBereitschaft(rumpf.regelwerk, {
+            regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            stichtag: stichtagRoh,
+          }),
           planpruefung,
         }, status);
       }
@@ -357,7 +375,7 @@ export default async function branchenregelwerke(req) {
         }
         const bereinigt = bereinigeBranchenregelwerkVorlaeufig(rumpf.regelwerk);
         const pruefsumme = berechneRegelwerkPruefsumme(bereinigt);
-        const eintrag = eintragBereinigen(bereinigt, pruefsumme, jetztIso, rolleFrisch);
+        const eintrag = eintragBereinigen(bereinigt, pruefsumme, jetztIso, rolleFrisch, s.person);
         const idx = bisher.findIndex((e) => e && e.id === bereinigt.id);
         if (idx < 0 && bisher.length >= MAX_REGELWERKE_JE_MANDANT) {
           return antwort({ ok: false, code: "LIMIT", fehler: `Höchstens ${MAX_REGELWERKE_JE_MANDANT} Regelwerke je Betrieb.` }, 422);
@@ -376,6 +394,10 @@ export default async function branchenregelwerke(req) {
           konflikte: erkenneRegelwerkKonflikte(bereinigt, mandant, { stichtag: stichtagOpt }),
           konfliktErklaerung: erklaereRegelwerkKonflikte(bereinigt, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: val.offenePflegefelder,
+          freigabeBereitschaft: regelwerkFreigabeBereitschaft(bereinigt, {
+            regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            stichtag: stichtagOpt,
+          }),
           versionsKette,
           versionsAuswahl,
           ueberlappungen: versionsKette.ueberlappungen,
@@ -392,7 +414,7 @@ export default async function branchenregelwerke(req) {
           await protokoll("schreiben", kennung(req, s), "abgewiesen", `Branchenregelwerk-Import: ${imp.code}`, spur).catch(() => {});
           return antwort({ ok: false, code: imp.code, fehler: imp.fehler[0] || "Import fehlgeschlagen.", fehlerListe: imp.fehler }, 422);
         }
-        const eintrag = eintragBereinigen(imp.regelwerk, imp.pruefsumme, jetztIso, rolleFrisch);
+        const eintrag = eintragBereinigen(imp.regelwerk, imp.pruefsumme, jetztIso, rolleFrisch, s.person);
         const konflikte = erkenneRegelwerkKonflikte(imp.regelwerk, mandant, { stichtag: stichtagOpt });
         const idx = bisher.findIndex((e) => e && e.id === imp.regelwerk.id);
         const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
@@ -417,6 +439,10 @@ export default async function branchenregelwerke(req) {
           konflikte,
           konfliktErklaerung: erklaereRegelwerkKonflikte(imp.regelwerk, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: imp.validierung.offenePflegefelder,
+          freigabeBereitschaft: regelwerkFreigabeBereitschaft(imp.regelwerk, {
+            regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            stichtag: stichtagOpt,
+          }),
           versionsKette,
           versionsAuswahl,
           ueberlappungen: versionsKette.ueberlappungen,

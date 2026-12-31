@@ -19,6 +19,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VERSION } from "../src/migration.js";
 import {
   NACHRICHTEN_SPRACHEN,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_PRUEFSTAND,
   sprachenStrukturPruefen,
 } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
@@ -196,10 +197,11 @@ function testMandant(id, standardAb = "2027-02") {
   return m;
 }
 
-describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028) und geprueft: false UI-Hinweis", () => {
-  it("sprachenStrukturPruefen bestätigt 0 Schlüssel-/Platzhalter-/HTML-/IBAN-Fehler über 2026, 2027 und 2028 bei ehrlichem geprueft: false", () => {
-    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(false);
+describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028) und Option-A / ungeprueft UI-Hinweis", () => {
+  it("sprachenStrukturPruefen bestätigt 0 Schlüssel-/Platzhalter-/HTML-/IBAN-Fehler über 2026, 2027 und 2028 bei Option-A-Prüfstand", () => {
+    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(true);
     expect(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.hinweis).toBe(UEBERSETZUNG_FREIGABE_HINWEIS);
     for (const jahr of [2026, 2027, 2028]) {
       const r = sprachenStrukturPruefen(NACHRICHTEN_VORLAGEN, { jahr });
       expect(r.ok, String(jahr)).toBe(true);
@@ -209,10 +211,25 @@ describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028
     }
   });
 
-  it("WerkstattEntwurf zeigt den ungeprueft/geprueft:false-Hinweis für vorformuliert, modell und fehlendes uebersetzung-Feld in en/pl/tr", () => {
+  it("WerkstattEntwurf zeigt Option-A-Freigabehinweis für vorformuliert (geprueft: true) und fail-closed ungeprueft für modell/geprueft: false/fehlend", () => {
     for (const sprache of NACHRICHTEN_SPRACHEN.filter((s) => s !== "de")) {
       const ui = FREMDSPRACHEN_HINWEISE[sprache];
       expect(Object.keys(ui).sort()).toEqual(["entwurfLabel", "hinweis", "label", "modellHinweis"]);
+      const htmlOptionA = renderToStaticMarkup(h(WerkstattEntwurf, {
+        rolle: "leitung",
+        ergebnis: {
+          status: "ok",
+          sprache,
+          vorlage: { id: "planaenderung", titel: "Planänderung" },
+          entwurf: { betreff: "Betreff", text: "Text." },
+          empfaenger: [],
+          uebersetzung: { status: "vorformuliert", geprueft: true, muttersprachlichFreigegeben: false, hinweis: UEBERSETZUNG_FREIGABE_HINWEIS },
+        },
+      }));
+      expect(htmlOptionA).toContain('data-uebersetzung-geprueft="true"');
+      expect(htmlOptionA).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(htmlOptionA).not.toContain(ui.entwurfLabel);
+      expect(htmlOptionA).toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
       for (const variante of [
         { uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: "Vorformuliert" }, erwarteterHinweis: ui.hinweis },
         {
@@ -244,8 +261,8 @@ describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028
   });
 });
 
-describe("PROD-29 PB-33: § 13 JArbSchG Default-AUS und Hinweis-ohne-Sperre-Verhalten", () => {
-  it("CENTRIC_JARBSCHG13_HINWEIS ist standardmäßig AUS und erzeugt aktiviert nur schwere: info (keine Sperre)", () => {
+describe("PROD-29 PB-33: § 13 JArbSchG harte 12-h-Sperre (E7.2) unabhängig vom Alt-Schalter", () => {
+  it("erzwingt 12 h als harte Sperre für Jugendliche (< 18) unabhängig von CENTRIC_JARBSCHG13_HINWEIS; Erwachsene bleiben bei 11 h", () => {
     expect(JUGEND_FREIZEIT_STUNDEN).toBe(12);
     expect(jugendfreizeitAn({})).toBe(false);
 
@@ -269,14 +286,16 @@ describe("PROD-29 PB-33: § 13 JArbSchG Default-AUS und Hinweis-ohne-Sperre-Verh
     m.abweichungen = { "p-jug|2027-02-02": "S1", "p-jug|2027-02-03": "F1" }; // 11.5 h Freizeit
 
     delete process.env.CENTRIC_JARBSCHG13_HINWEIS;
-    expect(pruefen(m, "2027-02-01", "2027-02-07").some((b) => String(b.ref || "").includes("jarbschg13"))).toBe(false);
+    const h13Aus = pruefen(structuredClone(m), "2027-02-01", "2027-02-07").filter((b) => String(b.ref || "").includes("jarbschg13"));
+    expect(h13Aus).toHaveLength(1);
+    expect(h13Aus[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", ref: "p-jug|jarbschg13" });
 
     process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
     expect(jugendfreizeitAn()).toBe(true);
     const alleBefunde = pruefen(structuredClone(m), "2027-02-01", "2027-02-07");
     const h13 = alleBefunde.filter((b) => String(b.ref || "").includes("jarbschg13"));
     expect(h13, JSON.stringify(alleBefunde.filter((b) => b.personId === "p-jug"))).toHaveLength(1);
-    expect(h13[0]).toMatchObject({ art: "schutz", schwere: "info", ref: "p-jug|jarbschg13" });
+    expect(h13[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", ref: "p-jug|jarbschg13" });
     expect(ruhezeitStufe(11.5, 11)).toBeNull();
     expect(schutzBefunde(m.personen.at(-1), m.dienstarten[1], "2027-02-03", m.einstellungen).some((b) => String(b.regel).includes("13"))).toBe(false);
   });

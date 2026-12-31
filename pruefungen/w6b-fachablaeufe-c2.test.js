@@ -20,7 +20,7 @@ import { NACHRICHTENWERKSTATT_AN } from "../server/funktionen/nachrichtenwerksta
 import { governanceBlaetter } from "../server/lib/intelligence/governance.mjs";
 import { kiSteuerungLesen } from "../server/lib/ki-steuerung.mjs";
 import { RANGFOLGE } from "../server/lib/engine/planer.mjs";
-import { nachrichtenEntwurf, UEBERSETZUNG_HINWEIS } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
+import { nachrichtenEntwurf, UEBERSETZUNG_FREIGABE_HINWEIS, UEBERSETZUNG_HINWEIS } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { herkunftKennzeichnung, herkunftAusAntwort } from "../server/lib/intelligence/herkunft.mjs";
 import { WerkstattEntwurf, WERKSTATT_TEXTE } from "../src/ansichten/intelligence/NachrichtenWerkstatt.jsx";
 import { verbesserungHolen } from "../src/ansichten/intelligence/Gutachten.jsx";
@@ -80,6 +80,7 @@ describe("1. governance-gutachten", () => {
     const htmlFrei = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: freiEn }));
     expect(htmlFrei).toContain(WERKSTATT_TEXTE.uebersetzungFehlt);
     expect(htmlFrei).not.toContain(UEBERSETZUNG_HINWEIS);
+    expect(htmlFrei).not.toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
 
     const vorlageEn = mitHerkunft(await nachrichtenEntwurf({
       sitzung: S.leitung, anfrage: { vorlage: "planaenderung", datum: "2026-11-04", einheit: "e1", sprache: "en" },
@@ -87,7 +88,8 @@ describe("1. governance-gutachten", () => {
     }));
     expect(vorlageEn.uebersetzung.status).toBe("vorformuliert");
     const htmlVorlage = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: vorlageEn }));
-    expect(htmlVorlage).toContain(UEBERSETZUNG_HINWEIS);
+    expect(htmlVorlage).toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
+    expect(htmlVorlage).not.toContain(UEBERSETZUNG_HINWEIS);
     expect(htmlVorlage).not.toContain(WERKSTATT_TEXTE.uebersetzungFehlt);
   });
 });

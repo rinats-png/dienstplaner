@@ -42,7 +42,7 @@
 
    Rein: keine Ablage, keine Uhr außer dem mitgegebenen Tag.
    ========================================================================== */
-import { between, addDays, RUHEZEIT_GESETZ, ruhezeitStunden, ruhezeitAusgenommen, alterAm } from "./regelwerk.mjs";
+import { between, addDays, RUHEZEIT_GESETZ, ruhezeitStunden, ruhezeitAusgenommen, istMinderjaehrigAm } from "./regelwerk.mjs";
 
 /** Die Bereiche des § 5 Abs. 2 ArbZG, wörtlich. Schlüssel → Bezeichnung. */
 export const ABS2_BEREICHE = Object.freeze({
@@ -97,8 +97,7 @@ export function abs2Hinterlegung(einstellungen) {
 export function abs2PersonAusgeschlossen(p, tag) {
   if (!istObjekt(p)) return null;
   if (p.mutterschutz) return "Mutterschutz: § 4 Abs. 2 MuSchG lässt keine Verkürzung der elf Stunden zu";
-  const alter = alterAm(p.geburtstag || p.geburtsdatum, tag);
-  if (alter !== null && alter < 18) return "Jugendliche: § 5 Abs. 2 ArbZG gilt nicht (§ 18 Abs. 2 ArbZG, § 13 JArbSchG)";
+  if (istMinderjaehrigAm(p, tag)) return "Jugendliche: § 5 Abs. 2 ArbZG gilt nicht (§ 18 Abs. 2 ArbZG, § 13 JArbSchG)";
   return null;
 }
 
@@ -246,7 +245,7 @@ export function abs2Entfaellt(einstellungen, p, vorher, nachher, d, heute) {
   const aus = [];
   for (const [i, ausgleich] of zAlt) {
     const v = alt[i];
-    if (!ausgleich || abs2PersonAusgeschlossen(p, v.tag)) continue;
+    if (!ausgleich || abs2PersonAusgeschlossen(p, v.vorTag) || abs2PersonAusgeschlossen(p, v.tag)) continue;
     const j = neu.findIndex((r) => schluessel(r) === schluessel(v));
     if (j < 0 || !zNeu.has(j) || zNeu.get(j)) continue;
     const ruhe = alt.find((r) => r.tag === ausgleich);

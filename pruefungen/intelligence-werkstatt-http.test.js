@@ -21,6 +21,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { UEBERSETZUNG_FREIGABE_HINWEIS } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
 
 /* Fristen: mehrere Anfragen über die echten Handler je Test; die Frist ist eine Lastgrenze der Testumgebung (W48). */
 vi.setConfig({ testTimeout: 30000 });
@@ -259,9 +260,9 @@ describe("W4 Nachrichten-Werkstatt", () => {
       expect(r.text).not.toMatch(/ZEBRA|VAEINS|0421|sonnenhof/);
     }
   });
-  it("Übersetzung: vorformuliert, als ungeprüft gekennzeichnet, mit deutscher Fassung daneben", async () => {
+  it("Übersetzung: vorformuliert, Option-A-Freigabe ohne muttersprachliche Zertifizierung, mit deutscher Fassung daneben", async () => {
     const r = await werk(T.lt, { ...PLANAENDERUNG, sprache: "en" });
-    expect(r).toMatchObject({ status: "ok", sprache: "en", uebersetzung: { status: "vorformuliert", geprueft: false }, entwurf: { betreff: "Schedule change on Wednesday, 4 March 2099" },
+    expect(r).toMatchObject({ status: "ok", sprache: "en", uebersetzung: { status: "vorformuliert", geprueft: true, muttersprachlichFreigegeben: false, hinweis: UEBERSETZUNG_FREIGABE_HINWEIS }, entwurf: { betreff: "Schedule change on Wednesday, 4 March 2099" },
       original: { betreff: "Planänderung am Mittwoch, 4. März 2099" } });
   });
   it("Entwurfsregel: ein Tag in einem nicht freigegebenen Monat wird abgelehnt (ohne Entwurf, ohne Herkunft)", async () => {

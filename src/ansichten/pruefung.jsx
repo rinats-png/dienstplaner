@@ -21,7 +21,7 @@ import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
 import { anlagenPruefFilter } from "../../server/lib/modul-anlagen.mjs";
 import { bereitschaftPruefFilter } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
-import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../../server/lib/jarbschg13.mjs";
+import { JUGEND_FREIZEIT_STUNDEN } from "../../server/lib/jarbschg13.mjs";
 
 /** Befunde des Monats — mit Einheit (E-15) die Bereichsprüfung (Personen nach Einsatzbereich, Bedarf der Einheit);
  *  ohne gültigen eigenen Bereich (W14 L-3) keine. */
@@ -93,7 +93,6 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   /* WP-27: Ohne Ist-Daten (Betriebsrat) ist der Ausgleichszeitraum nicht bewertbar — nie „eingehalten". */
   const ohneIstAusgleich = !!(m.sichtIstDaten && m.sichtIstDaten.umfang === "keine");
   const ausgleichWochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
-  const jugend13 = jugendfreizeitAn();
 
   /* W14 L-3: ohne gültige eigene Einheit keine betriebsweiten Befunde (wie die Startseite, W14 L-1). */
   if (ohneBereich) return (
@@ -106,7 +105,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
     <div className="plan-kompakt pr-kompakt">
       {/* Die Prüfung zeigte einen Monat, ließ ihn aber nicht wechseln — wer
           den nächsten sehen wollte, musste über den Monatsplan gehen. */}
-      <H1 sub={`Geprüft werden Mindestbesetzung, Qualifikationen, Ruhezeit (${ruhezeitWirksam((m.einstellungen || {}).ruhezeit)} h), Dienst- und Nachtfolgen, Dienst trotz Abwesenheit, überlappende Abwesenheiten, gleichzeitige Urlaube und die Schutzvorschriften für Jugendliche, Schwangere und schwerbehinderte Menschen.`}
+      <H1 sub={`Geprüft werden Mindestbesetzung, Qualifikationen, Ruhezeit (${ruhezeitWirksam((m.einstellungen || {}).ruhezeit)} h, unter 18 J.: mind. ${JUGEND_FREIZEIT_STUNDEN} h), Dienst- und Nachtfolgen, Dienst trotz Abwesenheit, überlappende Abwesenheiten, gleichzeitige Urlaube und die Schutzvorschriften für Jugendliche, Schwangere und schwerbehinderte Menschen.`}
         right={setYm ? (<div style={{ display: "flex", gap: 9 }} className="noprint">
           <Btn onClick={() => { const d = new Date(y, mo - 2, 1);
             setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }} aria-label="Monat zurück"><Icon n="chevron-links" size={16} /></Btn>
@@ -328,9 +327,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
               <Pill size="sm">Regelstand {REGELSTAND.version}</Pill>
               <span>Geprüft nach {REGELSTAND.quellen.slice(0, 4).join(" · ")}
                 {REGELSTAND.quellen.length > 4 ? ` und ${REGELSTAND.quellen.length - 4} weiteren` : ""}.
-                {jugend13
-                  ? ` Zusätzlich aktiv: Hinweis zu JArbSchG § 13 (${JUGEND_FREIZEIT_STUNDEN} h ununterbrochene Freizeit nach Schichtende für Jugendliche).`
-                  : ""}
+                {` Verbindlich aktiv (E7.2): JArbSchG § 13 (${JUGEND_FREIZEIT_STUNDEN} h ununterbrochene Freizeit nach Schichtende für Jugendliche < 18 als harte Sperre).`}
                 {" "}Jede Planänderung wird mit diesem Stand festgehalten.</span>
             </div>
           </Erklaerkasten>

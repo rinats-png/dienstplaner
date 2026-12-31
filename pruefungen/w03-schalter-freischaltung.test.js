@@ -5,7 +5,8 @@
    Prüft:
    - nachrichten-sprachen.mjs (82): strukturelle Vollständigkeit (en/pl/tr),
      Platzhalter-Parität, keine IBAN-Falschtreffer (2026 & Schaltjahr 2028),
-     ehrliche Kennzeichnung (strukturGeprueft: true, geprueft: false)
+     E6 Option A (strukturGeprueft: true, geprueft: true, muttersprachlichFreigegeben: false für festen Katalog;
+     sprachenStrukturPruefen() bleibt geprueft: false)
    - tarif-weg.mjs (08.03): Default "protokoll" unverändert + Vorprüfung
      tarifDurchsetzungBereitschaft() fail-closed
    - ausfallkette.mjs (21.01): Default false unverändert + Vorprüfung
@@ -19,7 +20,7 @@ import {
   NACHRICHTEN_SPRACHEN,
   ERLAUBTE_VORLAGEN_PLATZHALTER,
   UEBERSETZUNG_PRUEFSTAND,
-  UEBERSETZUNG_HINWEIS,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   sprachenStrukturPruefen,
 } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
 import { NACHRICHTEN_VORLAGEN } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
@@ -81,15 +82,15 @@ afterEach(() => {
 });
 
 describe("W03 / ID 82: nachrichten-sprachen.mjs Struktur- und IBAN-Prüfung", () => {
-  it("hält ehrliche Prüf-Metadaten (strukturGeprueft: true, geprueft: false)", () => {
+  it("hält Option-A-Prüf-Metadaten (strukturGeprueft: true, geprueft: true, muttersprachlichFreigegeben: false)", () => {
     expect(NACHRICHTEN_SPRACHEN).toEqual(["de", "en", "pl", "tr"]);
     expect(ERLAUBTE_VORLAGEN_PLATZHALTER).toEqual(["Datum", "Monat", "Dienstart", "Uhrzeit", "Einheit"]);
     expect(UEBERSETZUNG_PRUEFSTAND).toEqual({
       strukturGeprueft: true,
-      geprueft: false,
+      geprueft: true,
       muttersprachlichFreigegeben: false,
       sprachen: ["en", "pl", "tr"],
-      hinweis: UEBERSETZUNG_HINWEIS,
+      hinweis: UEBERSETZUNG_FREIGABE_HINWEIS,
     });
     expect(Object.isFrozen(UEBERSETZUNG_PRUEFSTAND)).toBe(true);
   });

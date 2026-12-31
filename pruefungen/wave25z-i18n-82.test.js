@@ -43,6 +43,7 @@ import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
 import {
   nachrichtenEntwurf,
   NACHRICHTEN_SPRACHEN,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_HINWEIS,
   UEBERSETZUNG_MODELL_HINWEIS,
 } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
@@ -418,10 +419,13 @@ describe("ID 82 Fix 3: NachrichtenWerkstatt.jsx Vorab-Hinweis & geteiltes fail-c
     }
   });
 
-  it("lässt geschlossene Katalogvorlagen unverändert bei UEBERSETZUNG_HINWEIS", () => {
+  it("zeigt bei geschlossenen Katalogvorlagen den Option-A-Freigabehinweis ohne Widerspruch", () => {
     const html = renderFormular("planaenderung", "en", null);
-    expect(html).toContain(UEBERSETZUNG_HINWEIS);
-    expect(html).toContain(FREMDSPRACHEN_HINWEISE.en.hinweis);
+    expect(html).toContain('data-uebersetzung-geprueft="true"');
+    expect(html).toContain('data-muttersprachlich-freigegeben="false"');
+    expect(html).toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
+    expect(html).not.toContain(FREMDSPRACHEN_HINWEISE.en.hinweis);
+    expect(html).not.toContain(WERKSTATT_TEXTE.pruefstandOffen);
     expect(html).not.toContain(WERKSTATT_TEXTE.freitextUebersetzungVorab);
     expect(html).not.toContain(UEBERSETZUNG_MODELL_HINWEIS);
   });

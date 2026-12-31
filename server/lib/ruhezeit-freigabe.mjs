@@ -19,7 +19,7 @@
    Gerechnet wird der Plan aus Sicht des Servers (fachpruefung.mjs dienstAm: Abweichung, sonst Schichtfolge; ohne
    Posten). Abgeschlossene Monate werden nicht freigegeben und hier nicht umgeschrieben.
    ========================================================================== */
-import { addDays, RUHEZEIT_GESETZ } from "./regelwerk.mjs";
+import { addDays, ruhezeitLageFuer } from "./regelwerk.mjs";
 import { dienstAm as dienstAmServer } from "./fachpruefung.mjs";
 import { abs2Hinterlegung, abs2Zuordnung, abs2Zustand, abs2Ruhen, abs2Heute, abs2PersonAusgeschlossen } from "./ruhezeit-ausnahme.mjs";
 
@@ -52,8 +52,10 @@ export function ruhezeitUnterschreitungen(m, ym, k = {}) {
     const ruhen = abs2Ruhen((d) => dienst(p, d), (id) => arten.get(String(id)), von, bis);
     const ausgleich = h.gueltig ? abs2Zuordnung(ruhen) : new Map();
     ruhen.forEach((r, i) => {
-      if (r.stunden >= RUHEZEIT_GESETZ || r.tag < anfang || r.tag > ende) return;
-      const aus2 = h.gueltig ? abs2PersonAusgeschlossen(p, r.tag) : null;      // Jugendliche, Mutterschutz: keine Ausnahme
+      if (r.tag < anfang || r.tag > ende) return;
+      const pLage = ruhezeitLageFuer(m.einstellungen && m.einstellungen.ruhezeit, p, r.vorTag);
+      if (r.stunden >= pLage.gesetzlich) return;
+      const aus2 = h.gueltig ? (abs2PersonAusgeschlossen(p, r.vorTag) || abs2PersonAusgeschlossen(p, r.tag)) : null;      // Jugendliche, Mutterschutz: keine Ausnahme
       const abs2 = abs2Zustand(aus2 ? { gueltig: false, grund: aus2 } : h, r.stunden, r.tag, ausgleich.has(i) ? ausgleich.get(i) : null, heute);
       if (abs2.erfuellt) aus.ausnahmenAbs2++; else aus.unterschreitungen++;
       if (abs2.zustand) aus.abs2[abs2.zustand]++;

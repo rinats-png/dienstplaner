@@ -360,20 +360,20 @@ describe("17.02 Planprüfung: ArbZG-Ruhezeit (<11 h) & § 13 JArbSchG-Hinweis (<
     return { m, p };
   };
 
-  it("meldet Ruhezeitverstoß unter 11 h ohne doppelten § 13 JArbSchG-Hinweis", () => {
+  it("meldet Ruhezeitverstoß unter 11 h für Jugendliche genau einmal als harte §-13-JArbSchG-Sperre (keine Doppelung)", () => {
     jugendfreizeitSetzen(true);
     const { m, p } = mitJugend("05:00"); // 10,5 h
-    const befunde = pruefen(m, "2026-12-07", "2026-12-08").filter((b) => b.personId === p.id);
-    expect(befunde.some((b) => b.art === "ruhezeit" && b.datum === "2026-12-08")).toBe(true);
-    expect(befunde.some((b) => String(b.ref).includes("jarbschg13"))).toBe(false);
+    const befunde = pruefen(m, "2026-12-07", "2026-12-08").filter((b) => b.personId === p.id && b.art === "ruhezeit" && b.datum === "2026-12-08");
+    expect(befunde).toHaveLength(1);
+    expect(befunde[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2026-12-08", ref: `${p.id}|jarbschg13` });
   });
 
-  it("meldet § 13 JArbSchG-Hinweis bei 11,5 h Freizeit für Jugendliche, sobald der Schalter aktiv ist", () => {
+  it("meldet harte §-13-JArbSchG-Sperre (E7.2) bei 11,5 h Freizeit für Jugendliche", () => {
     jugendfreizeitSetzen(true);
     const { m, p } = mitJugend("06:00"); // 11,5 h
     const hinweise = pruefen(m, "2026-12-07", "2026-12-08").filter((b) => b.personId === p.id && String(b.ref).includes("jarbschg13"));
     expect(hinweise).toHaveLength(1);
-    expect(hinweise[0]).toMatchObject({ art: "schutz", schwere: "info", datum: "2026-12-08" });
+    expect(hinweise[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2026-12-08" });
     expect(hinweise[0].titel).toContain("§ 13 JArbSchG");
   });
 });

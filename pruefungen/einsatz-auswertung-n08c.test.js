@@ -12,6 +12,7 @@ import { einsatzUebersicht } from "../server/lib/einsatz-uebersicht.mjs";
 import { kennung } from "../server/lib/schutz.mjs";
 import { protokollZurPerson } from "../server/lib/auskunft.mjs";
 import { ABSCHLUSS_FELD } from "../server/lib/monatsabschluss.mjs";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 
 const LIMIT = 180000;
 const SCHALTER = "CENTRIC_EINSATZ_AUSWERTUNG";
@@ -36,10 +37,11 @@ const daten = {
   },
   erfassung: { "p_2|2026-12-03": { start: "06:00", ende: "14:30", pause: 30, bestaetigt: true } },
 };
-const fuellen = async (raum) => {
+const fuellen = async (raum, mitOptIn = true) => {
   const g = await Z.B.bestandLesenStreng(Z.laden(), raum);
   const b = JSON.parse(JSON.stringify(g.bestand));
   Object.assign(b.mandanten[0], JSON.parse(JSON.stringify(daten)));
+  if (mitOptIn) b.mandanten[0].einstellungen = { ...(b.mandanten[0].einstellungen || {}), ...einsatzOptInEinstellungen() };
   const e = await Z.B.bestandSchreiben(Z.laden(), raum, b, { durch: "Pruefung" });
   expect(e.ok, JSON.stringify(e)).toBe(true);
 };
@@ -90,6 +92,11 @@ describe("R Rechte", () => {
     expect((await ruf(l.token, "person=p_9&monat=2026-12")).status).toBe(404);
     expect((await ruf(l.token, "person=p_2&monat=2026-13")).status).toBe(400);
     expect((await ruf(l.token, undefined, { methode: "PUT" })).status).toBe(405);
+    expect((await spur()).length).toBe(1);
+    const ohne = await Z.arbeitsbereich("r-ohne-optin");
+    await fuellen(ohne.raum, false);
+    const gesperrt = await ruf(ohne.token);
+    expect([gesperrt.status, gesperrt.daten.code]).toEqual([403, "EINSATZAUSWERTUNG_NICHT_AKTIVIERT"]);
     expect((await spur()).length).toBe(1);
   }, LIMIT);
 

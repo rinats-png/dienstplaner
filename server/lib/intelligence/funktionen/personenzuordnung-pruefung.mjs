@@ -16,7 +16,10 @@
    - Eigenmächtige Übernahme / Regelübersteuerung durch KI (K04: Mensch entscheidet)
    ========================================================================== */
 
+import { istMinderjaehrigAm } from "../../schutzpruefung.mjs";
+
 export const ARBGZ_MIN_RUHEZEIT_MIN = 660;
+export const JUGEND_MIN_RUHEZEIT_MIN = 720;
 const INTERNE_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const MANDANT_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
 const ALIAS_RE = /^P_[BCDFGHJKLMNPQRSTVWXZ]{8}$/;
@@ -217,6 +220,9 @@ export function personenzuordnungPruefen(eingabe) {
       qualifikationen: new Set(quals),
       ausschluesse: new Set(ausschluesse),
       maxNachtfolgen: Number.isInteger(p.maxNachtfolgen) && p.maxNachtfolgen >= 0 ? p.maxNachtfolgen : null,
+      geburtstag: typeof p.geburtstag === "string" ? p.geburtstag : null,
+      geburtsdatum: typeof p.geburtsdatum === "string" ? p.geburtsdatum : null,
+      jugendlich: p.jugendlich === true,
     });
   }
 
@@ -426,8 +432,19 @@ export function personenzuordnungPruefen(eingabe) {
         fehler.push({ code: "DOPPELSCHICHT", shiftId, personId, detail: `Überschneidung mit Schicht ${exist.shiftId}.` });
       } else {
         const luecke = ruhezeitLueckeMin(schicht, exist);
-        if (luecke < minRuhezeitMin) {
-          fehler.push({ code: "RUHEZEIT_VERSTOSS", shiftId, personId, detail: `Ruhezeit ${Math.round(luecke)} min < ${minRuhezeitMin} min (ArbZG § 5).` });
+        const frueher = schicht.endMs <= exist.startMs ? schicht : exist;
+        const frueherTag = berlinKalenderTag(frueher.startMs);
+        const istJugend = person.jugendlich === true || istMinderjaehrigAm(person, frueherTag);
+        const effektivMin = istJugend ? Math.max(minRuhezeitMin, JUGEND_MIN_RUHEZEIT_MIN) : minRuhezeitMin;
+        if (luecke < effektivMin) {
+          fehler.push({
+            code: "RUHEZEIT_VERSTOSS",
+            shiftId,
+            personId,
+            detail: istJugend
+              ? `Ruhezeit ${Math.round(luecke)} min < ${effektivMin} min (JArbSchG § 13).`
+              : `Ruhezeit ${Math.round(luecke)} min < ${effektivMin} min (ArbZG § 5).`,
+          });
         }
       }
     }

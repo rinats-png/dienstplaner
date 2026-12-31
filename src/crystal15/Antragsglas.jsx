@@ -154,7 +154,11 @@ export function kerbeAnbinden({ wurzel, liste, umwelt } = {}) {
     if (!zeile) return aus();
     if (nachfuehren) {
       const neu = sichtbarMachen({ zeile: rechteck(zeile), sicht: rechteck(liste), scrollTop: liste.scrollTop });
-      if (neu !== null) liste.scrollTop = neu;
+      if (neu !== null) {
+        const vorher = liste.scrollTop;
+        liste.scrollTop = neu;
+        if (liste.scrollTop !== vorher) planen();
+      }
     }
     const w = rechteck(wurzel), nachbar = wurzel.nextElementSibling ? rechteck(wurzel.nextElementSibling) : null;
     const lage = kerbenLage({ zeile: rechteck(zeile), sicht: rechteck(liste), breite: w.breite,
@@ -162,12 +166,16 @@ export function kerbeAnbinden({ wurzel, liste, umwelt } = {}) {
     if (!lage.flaeche) return aus();
     setzeAttrWennNeu(ATTR_FLAECHE, "");
     if (!lage.sichtbar) { loescheAttrWennDa(ATTR_KERBE); loescheAttrWennDa(ATTR_GLEITET); loescheYWennDa(); return; }
+    const yWert = `${Math.round((lage.y - w.oben) * 100) / 100}px`;
     if (gleiten && wurzel.hasAttribute(ATTR_KERBE)) {
       setzeAttrWennNeu(ATTR_GLEITET, "");
       if (timer) fenster.clearTimeout(timer);
-      timer = fenster.setTimeout(() => { timer = 0; loescheAttrWennDa(ATTR_GLEITET); }, KERBE.gleitenMs + 60);
+      timer = fenster.setTimeout(() => { timer = 0; loescheAttrWennDa(ATTR_GLEITET); messen(); }, KERBE.gleitenMs + 60);
+    } else if (!gleiten && wurzel.hasAttribute(ATTR_GLEITET) && yWert !== letztesY) {
+      if (timer) { fenster.clearTimeout(timer); timer = 0; }
+      loescheAttrWennDa(ATTR_GLEITET);
     }
-    setzeYWennNeu(`${Math.round((lage.y - w.oben) * 100) / 100}px`);
+    setzeYWennNeu(yWert);
     setzeAttrWennNeu(ATTR_KERBE, "");
   }
 

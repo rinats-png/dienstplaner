@@ -136,37 +136,32 @@ describe("PB-33: JArbSchG § 13 UI-Klarheit (Hinweis ohne Sperre)", () => {
     return { m, p };
   };
 
-  it("kennzeichnet § 13 JArbSchG als nicht-sperrenden Hinweis mit offenem Rechtsstand", () => {
+  it("kennzeichnet § 13 JArbSchG als harte 12-h-Sperre (E7.2)", () => {
     jugendfreizeitSetzen(true);
     const { m, p } = jugendBetrieb();
     const treffer = pruefen(m, "2026-12-07", "2026-12-08").filter((b) => b.personId === p.id && String(b.ref).includes("jarbschg13"));
     expect(treffer).toHaveLength(1);
-    expect(treffer[0]).toMatchObject({ art: "schutz", schwere: "info" });
-    expect(treffer[0].text).toContain("Hinweis (keine Sperre)");
-    expect(treffer[0].text).toContain("rechtlich noch offen");
+    expect(treffer[0]).toMatchObject({ art: "ruhezeit", schwere: "danger" });
+    expect(treffer[0].text).toContain("harte Sperre");
 
     expect(rechtsquelle(treffer[0])).toMatchObject({
       norm: "JArbSchG § 13",
-      satz: expect.stringContaining("ohne Sperre"),
+      satz: expect.stringContaining("harte Sperre"),
     });
-    expect(rechtsquelle(treffer[0]).satz).toContain("rechtlich noch offen");
   });
 
-  it("rendert schwere=info in Prüfung und Übersicht mit Info-Stil statt Warnstil", () => {
+  it("rendert § 13 JArbSchG als harte Sperre in Prüfung und schwere=info weiterhin mit Info-Stil in Übersicht", () => {
     expect(tonFarbe("info")).toBe("var(--v4-info)");
     jugendfreizeitSetzen(true);
     const { m } = jugendBetrieb();
     const sitz = { mandant: m, person: m.personen[0] };
     const html = renderToStaticMarkup(h(Pruefung, { sitz, ym: "2026-12", setYm: () => {}, oeffneTag: () => {}, akt: {} }));
     expect(html).toContain("JArbSchG § 13");
-    expect(html).toContain("Hinweis (keine Sperre)");
-    expect(html).toContain("background:var(--v4-info)");
-    expect(html).toContain("color:var(--v4-info)");
-    expect(html).toContain("1 Hinweis");
+    expect(html).toContain("harte Sperre");
 
     const uvHtml = renderToStaticMarkup(h(PruefUebersicht, {
       sitz,
-      befunde: [{ id: "s1", art: "schutz", schwere: "info", datum: "2026-12-08", ref: "p1|jarbschg13", personId: "p1", titel: "Freizeit unter 12 h (Jugendliche, § 13 JArbSchG) — Test", text: "Hinweis (keine Sperre)" }],
+      befunde: [{ id: "s1", art: "schutz", schwere: "info", datum: "2026-12-08", ref: "p1|hinweis", personId: "p1", titel: "Hinweis zum Dienstplan — Test", text: "Hinweis (keine Sperre)" }],
       von: "2026-12-01",
       bis: "2026-12-31",
       oeffneTag: () => {},

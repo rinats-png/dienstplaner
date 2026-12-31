@@ -751,17 +751,17 @@ export const GESETZLICHE_BASISWERTE_2026_2027 = tiefFrieren([
     pakete: ALLE_8,
     einheit: "stunden",
     stufen: [
-      { gueltigAb: "1976-05-01", gueltigBis: null, wert: 12, hinweis: "Mindestens 12 h ohne Ausnahme; Hinweisbetrieb im Repo via CENTRIC_JARBSCHG13_HINWEIS (server/lib/jarbschg13.mjs)." },
+      { gueltigAb: "1976-05-01", gueltigBis: null, wert: 12, hinweis: "Mindestens 12 h ohne Ausnahme; seit E7.2 (2026-12-31) verbindlich als harte Sperre auf allen Pfaden durchgesetzt (Alt-/Kompatibilitätsschalter CENTRIC_JARBSCHG13_HINWEIS in server/lib/jarbschg13.mjs)." },
     ],
     quelle: "Jugendarbeitsschutzgesetz (JArbSchG)",
     fundstelle: "§ 13 JArbSchG",
     quellenUrl: "https://www.gesetze-im-internet.de/jarbschg/__13.html",
     herausgeber: "BMJ",
-    fassung: "Aktuelle Fassung (geprüft 2026-12-27)",
+    fassung: "Aktuelle Fassung (geprüft 2026-12-31)",
     epistemischerMarker: EPISTEMISCHE_MARKER.PRIMAERQUELLE,
     pruefstatus: "geprueft",
-    sperrt: false,
-    rollover2027: "Unverändert gültig; Schalteraktivierung (Hinweis vs. Sperre) ist Betreiberentscheidung.",
+    sperrt: true,
+    rollover2027: "Unverändert gültig; E7.2 (2026-12-31) hat die konservative 12-h-Sperre für Minderjährige (< 18) dauerhaft aktiviert.",
   },
   {
     id: "JARBSCHG-14-16-17-RUHEZEITEN",
@@ -870,7 +870,19 @@ export const GESETZLICHE_BASISWERTE_2026_2027 = tiefFrieren([
     pakete: PFLEGE_3,
     einheit: "faktor",
     stufen: [
-      { gueltigAb: "2023-07-01", gueltigBis: null, wert: null, hinweis: "Gilt ausschließlich vollstationär (FN-12); ambulante Pflege strikt getrennt. Bundesrechtliche VZÄ-Obergrenzen (0 null-Felder) sind in pflege-pebem-quellen-2026-2027.mjs (PEBEM_BUNDESANHALTSWERTE_S113C) verifiziert und über tarifdaten/index.mjs abrufbar; verbindliche Mindestpersonalausstattungen/Fachkraftquoten bleiben offen im Landesrahmenvertrag." },
+      {
+        gueltigAb: "2023-07-01",
+        gueltigBis: null,
+        wert: null,
+        hinweis: "Gilt ausschließlich vollstationär (FN-12); ambulante Pflege strikt getrennt. Bundesrechtliche VZÄ-Obergrenzen (0 null-Felder) sind in pflege-pebem-quellen-2026-2027.mjs (PEBEM_BUNDESANHALTSWERTE_S113C) verifiziert und über tarifdaten/index.mjs abrufbar; verbindliche Mindestpersonalausstattungen/Fachkraftquoten bleiben offen im Landesrahmenvertrag.",
+        bundesrechtlicheReferenz: {
+          norm: "§ 113c Abs. 1 Nr. 1–3 SGB XI",
+          bgbl: "GVWG BGBl. 2021 I S. 2754; PUEG BGBl. 2023 I Nr. 155; PflStudStG BGBl. 2023 I Nr. 359",
+          verweisModul: "server/lib/tarifdaten/pflege-pebem-quellen-2026-2027.mjs#PEBEM_BUNDESANHALTSWERTE_S113C",
+          anzahlWerte: 15,
+          rechtscharakter: "obergrenze_vzae_vollstationaer",
+        },
+      },
     ],
     quelle: "SGB XI § 113c (PeBeM)",
     fundstelle: "§ 113c SGB XI",
@@ -939,7 +951,18 @@ export const GESETZLICHE_BASISWERTE_2026_2027 = tiefFrieren([
     pakete: Object.freeze(["klinik"]),
     einheit: "faktor",
     stufen: [
-      { gueltigAb: "2026-01-01", gueltigBis: null, wert: null, hinweis: "7. PpUGVÄndV (BGBl. 2026 I Nr. 334, verkündet 2026-11-09, in Kraft 2026-11-10, aG-DRG-System 2026) ist separat als PPUGV-2026-7AENDV verifiziert. Berechnungslogik liegt in src/ppugv.js (Quoten/Höchstanteile § 6 Abs. 1–2 inkl. Erweiterungen bis 01.01.2024; 6. ÄndV BGBl. 2025 I Nr. 267 & 7. ÄndV BGBl. 2026 I Nr. 334, in Kraft 10.11.2026, schreiben DRG-Anlage § 3 Abs. 1 bzw. § 6 Abs. 4 Satz 2 fort) und src/ppprl.js (spezifikationsbasierte Nachweisumstellung ab 2026-01-01). Öffentlicher Stand G-BA-Beschluss 17.12.2026 (§ 16 Abs. 4 PPP-RL, BMG nicht beanstandet am 22.12.2026, BAnz-Veröffentlichung offen): Q4/2026 unverändert 11.02.2027, Jahresnachweis EJ 2026 15.04.2027, Korrekturen 15.05.2027, IQTIG-Bericht 15.07.2027, Nichterfüllung Q1+Q2/2027 11.08.2027; IQTIG Strukturabfrage EJ 2026 V07 (17.12.2026, Q-Meldung 2026 weiter G-BA-Servicedokument) & EJ 2027 V01 (30.09.2026). Interne Volltextprüfung der IQTIG-Spezifikation + persönliche Betreiber-Abnahme offen (0 €)." },
+      {
+        gueltigAb: "2026-01-01",
+        gueltigBis: null,
+        wert: null,
+        hinweis: "7. PpUGVÄndV (BGBl. 2026 I Nr. 334, verkündet 2026-11-09, in Kraft 2026-11-10, aG-DRG-System 2026) ist separat als PPUGV-2026-7AENDV verifiziert. Berechnungslogik liegt in src/ppugv.js (Quoten/Höchstanteile § 6 Abs. 1–2 inkl. Erweiterungen bis 01.01.2024; 6. ÄndV BGBl. 2025 I Nr. 267 & 7. ÄndV BGBl. 2026 I Nr. 334, in Kraft 10.11.2026, schreiben DRG-Anlage § 3 Abs. 1 bzw. § 6 Abs. 4 Satz 2 fort) und src/ppprl.js (spezifikationsbasierte Nachweisumstellung ab 2026-01-01). Öffentlicher Stand G-BA-Beschluss 17.12.2026 (§ 16 Abs. 4 PPP-RL, BMG nicht beanstandet am 22.12.2026, BAnz-Veröffentlichung offen): Q4/2026 unverändert 11.02.2027, Jahresnachweis EJ 2026 15.04.2027, Korrekturen 15.05.2027, IQTIG-Bericht 15.07.2027, Nichterfüllung Q1+Q2/2027 11.08.2027; IQTIG Strukturabfrage EJ 2026 V07 (17.12.2026, Q-Meldung 2026 weiter G-BA-Servicedokument) & EJ 2027 V01 (30.09.2026). Interne Volltextprüfung der IQTIG-Spezifikation + persönliche Betreiber-Abnahme offen (0 €).",
+        bundesrechtlicheReferenz: {
+          norm: "§ 6 Abs. 1–2, Anlage zu § 3 Abs. 1 PpUGV; § 136a Abs. 2 SGB V (G-BA RL 113)",
+          bgbl: "6. ÄndV BGBl. 2025 I Nr. 267; 7. ÄndV BGBl. 2026 I Nr. 334 (in Kraft 2026-11-10)",
+          verweisModule: ["src/ppugv.js", "src/ppprl.js"],
+          pppRlStand: "G-BA-Beschluss 2026-12-17 (BAnz-Veröffentlichung offen)",
+        },
+      },
     ],
     quelle: "PpUGV / G-BA PPP-RL",
     fundstelle: "PpUGV (7. ÄndV BGBl. 2026 I Nr. 334) & G-BA RL 113",
@@ -1066,7 +1089,18 @@ export const GESETZLICHE_BASISWERTE_2026_2027 = tiefFrieren([
     pakete: SICHERHEIT_2,
     einheit: "stunden",
     stufen: [
-      { gueltigAb: "2019-06-01", gueltigBis: null, wert: null, hinweis: "Einordnung je Dienstart (keine / Unterrichtung / Sachkunde § 34a Abs. 1a Satz 2 GewO) erfolgt betriebsspezifisch im Betrieb (server/lib/s34a.mjs). Aufbewahrung gem. § 21 Abs. 4 BewachV (https://www.gesetze-im-internet.de/bewachv_2019/__21.html): allgemein bis zum Schluss des 3. auf die Entstehung folgenden Kalenderjahres; Bewachungsverträge/Versicherungsvertrag § 14 Abs. 1 (§ 21 Abs. 4 Nr. 1) 3 Jahre nach Schluss des Kalenderjahres, in dem die Verträge endeten; Personal-/§ 16-Nachweise, Dienstanweisung/Verpflichtungserklärung § 17 und Ausweisvordruck § 18 (§ 21 Abs. 4 Nr. 2) 3 Jahre nach Schluss des Kalenderjahres, in dem das Beschäftigungsverhältnis endete (§ 21 Abs. 6 lässt andere Pflichten unberührt). Zuordnung zu FN-01/FN-02 intern prüfen + persönliche Betreiber-Abnahme (0 €)." },
+      {
+        gueltigAb: "2019-06-01",
+        gueltigBis: null,
+        wert: null,
+        hinweis: "Einordnung je Dienstart (keine / Unterrichtung / Sachkunde § 34a Abs. 1a Satz 2 GewO) erfolgt betriebsspezifisch im Betrieb (server/lib/s34a.mjs). Aufbewahrung gem. § 21 Abs. 4 BewachV (https://www.gesetze-im-internet.de/bewachv_2019/__21.html): allgemein bis zum Schluss des 3. auf die Entstehung folgenden Kalenderjahres; Bewachungsverträge/Versicherungsvertrag § 14 Abs. 1 (§ 21 Abs. 4 Nr. 1) 3 Jahre nach Schluss des Kalenderjahres, in dem die Verträge endeten; Personal-/§ 16-Nachweise, Dienstanweisung/Verpflichtungserklärung § 17 und Ausweisvordruck § 18 (§ 21 Abs. 4 Nr. 2) 3 Jahre nach Schluss des Kalenderjahres, in dem das Beschäftigungsverhältnis endete (§ 21 Abs. 6 lässt andere Pflichten unberührt). Zuordnung zu FN-01/FN-02 intern prüfen + persönliche Betreiber-Abnahme (0 €).",
+        bundesrechtlicheReferenz: {
+          norm: "§ 34a Abs. 1a Satz 2 GewO; § 14 Abs. 1 BewachV; § 21 Abs. 4 Nr. 1–2, Abs. 6 BewachV",
+          aufbewahrungJahre: 3,
+          verweisModule: ["server/lib/s34a.mjs", "server/lib/tarifdaten/bdsw-quellen-2026-2027.mjs#BDSW_BUNDESGESETZE"],
+          hinweis: "Kein gesetzlicher pauschaler Stundenwert je Dienstart; betriebliche Dienstart-Zuordnung erfolgt im Betrieb.",
+        },
+      },
     ],
     quelle: "GewO § 34a & Bewachungsverordnung (BewachV)",
     fundstelle: "§ 34a GewO; § 21 Abs. 4, 6 BewachV (gesetze-im-internet.de/bewachv_2019/__21.html)",
@@ -1960,7 +1994,7 @@ export const BETREIBERPAKET_PB35_REST_8FELD = tiefFrieren([
     kategorie: "gesetzgebung",
     prioritaet: "mittel",
     blocker: false,
-    benoetigteAktion: "Technisch umgesetzt (CENTRIC_JARBSCHG13_HINWEIS als Hinweis im Betrieb): Referentenentwurf ArbZG-Wochenarbeitszeit (Juni 2026, bislang nicht beschlossen) quartalsweise prüfen; entscheiden, ob CENTRIC_JARBSCHG13_HINWEIS Hinweis bleibt oder harte Sperre wird.",
+    benoetigteAktion: "JArbSchG § 13 entschieden und hart umgesetzt (E7.2, 2026-12-31: 12 h verbindliche Sperre für < 18 über alle Pfade; CENTRIC_JARBSCHG13_HINWEIS bleibt Kompatibilitätsschalter). Referentenentwurf ArbZG-Wochenarbeitszeit (Juni 2026, bislang nicht beschlossen) quartalsweise prüfen.",
     verantwortlicheRolle: "Betreiber / Interne Prüfung (0 €)",
     abnahmekriterium: "Dokumentierter Quartalsvermerk; Produktivverhalten erst nach BGBl.-Verkündung umstellen.",
   },
@@ -1998,6 +2032,7 @@ export function holeGesetzlichenWertAmStichtag(eintragId, stichtag) {
     quellenUrl: eintrag.quellenUrl,
     epistemischerMarker: stufe.wert === null ? EPISTEMISCHE_MARKER.UNBESTAETIGT_NULL : eintrag.epistemischerMarker,
     pruefstatus: stufe.wert === null ? "vorlaeufig" : eintrag.pruefstatus,
+    ...(stufe.bundesrechtlicheReferenz ? { bundesrechtlicheReferenz: stufe.bundesrechtlicheReferenz } : {}),
   };
 }
 

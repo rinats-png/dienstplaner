@@ -1,6 +1,12 @@
 # Arbeitszeit- und Branchenrechtsmatrix
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Stand 2026-11-07. Keine Rechtsberatung, kein Kanzleigutachten. Die Matrix ist **keine Liste pauschal anwendbarer Regeln**: Branchenrecht gilt nur bei tatsächlichem Einrichtungstyp, Bundesland, gegebenenfalls Tarifbindung und erforderlicher Vereinbarung oder Bewilligung. Normzahlen, die in diesem Lauf nicht über amtliche Seiten gegengeprüft wurden, sind als „aus Dossier“ gekennzeichnet und vor Einsatz als Regel im Produkt zu prüfen. Das Regelregister des Produkts (`docs/REGELWERK-REGISTRY.md`, `src/regelregister.js`) bleibt die einzige Regelmaschine; Regeln ohne geprüfte Quelle dürfen nur als Hinweis, nie als zwingende Sperre erscheinen.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3.8, Stand 2026-12-31 (R2: 2026-11-07). Keine Rechtsberatung, kein Kanzleigutachten (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €). Die Matrix ist **keine Liste pauschal anwendbarer Regeln**: Branchenrecht gilt nur bei tatsächlichem Einrichtungstyp, Bundesland, gegebenenfalls Tarifbindung und erforderlicher Vereinbarung oder Bewilligung. Normzahlen, die in diesem Lauf nicht über amtliche Seiten gegengeprüft wurden, sind als „aus Dossier“ gekennzeichnet und vor Einsatz als Regel im Produkt zu prüfen. Das Regelregister des Produkts (`docs/REGELWERK-REGISTRY.md`, `src/regelregister.js`) bleibt die einzige Regelmaschine; Regeln ohne geprüfte Quelle dürfen nur als Hinweis, nie als zwingende Sperre erscheinen.
+
+## 0. Vorgesehener Paketumfang (D-20)
+
+- **Freigegebene Branchenpakete (8 Pakete, vorgesehener Umfang gemäß `server/lib/paketstand.mjs`):** `industrie`, `pflege`, `sicherheit`, `klinik`, `ambulante_pflege`, `logistik`, `werk_objektschutz`, `komplexe_wechselschicht`.
+- **Zurückgestellte Pakete (13 Pakete):** ausdrücklich vom aktuellen Umfang ausgenommen.
+- **Fachnachweise `FN-01` bis `FN-34`:** für den jeweils betroffenen Einsatz als Entwurfsgrundlage geführt (`[OFFEN: einsatzbezogene Betreiberabnahme betroffener Fachnachweise FN-01 bis FN-34]`). Die rechtliche und organisatorische **Einsatzverantwortung bleibt beim Kunden**.
 
 ## 1. Gemeinsame Kernregeln
 
@@ -34,10 +40,11 @@ Rechtsquellen: § 113c SGB XI (vollstationäre Pflege), Landesrecht, gegebenenfa
 - Pflegeassistenz und Fachkraft sind nicht synonym; landesrechtliche Qualifikation festhalten.
 - Bereitschaft, Inanspruchnahme während Rufbereitschaft und Ruhezeitausgleich nach § 7 ArbZG nur mit echter Tarif- oder Rechtsgrundlage rechnen.
 - Gesundheits- und Schutzdaten rollenrestriktiv und datensparsam.
-- PpUGV und PPP-RL: Geltung je Einrichtung, nicht gegengeprüft. [ZU_KLAEREN]
+- PpUGV und PPP-RL: Geltung je Einrichtung, nicht gegengeprüft (`rechtsquellen.md`: `7. PpUGVÄndV` in Kraft `10.11.2026`, G-BA PPP-RL Beschluss `17.12.2026`, BMG nicht beanstandet `22.12.2026`, **BAnz-Veröffentlichung offen**). [ZU_KLAEREN]
 
 ## 4. Produktion, Logistik, Handel, Gastronomie
 
+- **Industrie `q2` (D-20, konsolidierter Entwurfswortlaut):** „Flurförderzeuge mit Fahrersitz oder Fahrerstand dürfen selbständig nur von geeigneten, ausgebildeten und nachweislich befähigten Personen ab 18 Jahren mit schriftlicher Beauftragung geführt werden. Die betriebs- und gerätebezogene Unterweisung erfolgt vor Einsatz und regelmäßig, mindestens jährlich.“ *(Fachnachweise `FN-01` bis `FN-34` als Entwurfsgrundlage; die Einsatzverantwortung bleibt beim Kunden.)*
 - ArbZG-Grundregeln anwenden; Sonn- und Feiertagsausnahmen und behördliche Bewilligungen nicht aus der Branche ableiten.
 - Betriebsvereinbarungen zu Schicht und Wochenende je Betrieb dokumentieren; Zuschläge sind keine gesetzlichen Mindestwerte.
 - Lenk- und Ruhezeiten für Fahrpersonal nur für tatsächlich erfasste Fahrzeug- und Personengruppen aktivieren; eigene Nachweise und Importe.

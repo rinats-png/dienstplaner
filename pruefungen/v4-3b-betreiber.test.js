@@ -331,6 +331,7 @@ const NACHTRAG_P29_W03 = {
     ['            tarife: db?.tarife, betreiber: db?.betreiber || BETREIBER_LEER, stand: 1 } };', '            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };'],
   ],
   "src/ansichten/pakete.jsx": [
+    ['                    Betreiber auch noch nicht regulär freigegebene Pakete zubuchen. Ab Preisversion\n                    2026-12-21 (D-07) sind im Pilotzeitraum zusätzlich Grundtarif, Intelligence-Paket,\n                    Zusatzplaner, Zusatzbetriebsleiter und Zusatzstandorte auf 0 € gesetzt; Altversionen\n                    bleiben im Bestandsschutz.', '                    Betreiber auch noch nicht regulär freigegebene Pakete zubuchen.'],
     ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];\n  const [gewaehlt, setGewaehlt] = useState(mandanten[0] ? mandanten[0].id : null);\n  const m = mandanten.find((x) => x.id === gewaehlt);', '  const [gewaehlt, setGewaehlt] = useState(db.mandanten[0] ? db.mandanten[0].id : null);\n  const m = db.mandanten.find((x) => x.id === gewaehlt);'],
     ['          {mandanten.map((x) => (', '          {db.mandanten.map((x) => ('],
     ['                {(Array.isArray(x.pakete) ? x.pakete : []).length ? [...new Set((Array.isArray(x.pakete) ? x.pakete : []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}', '                {(x.pakete || []).length ? [...new Set((x.pakete || []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}'],

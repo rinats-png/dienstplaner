@@ -6,7 +6,7 @@
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
 import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheitAm, pausenLuecke, tagesgrenzeVerletzt, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheitAm, pausenLuecke, tagesgrenzeVerletzt, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLageFuer, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
@@ -14,7 +14,7 @@ import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde }
 import { anlagenIndex, anlagenPruefBefunde } from "../modul-anlagen.mjs";
 import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
-import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
+import { JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
 import { imDienst, landFuerEinheit, einheitAm, nachtAnteil, nachtschwelle, sperreWirkt, qualGueltig as qualGueltigAm, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
 import { eingefrorenerTag, feiertagFuer, freezeStatus } from "../isteinfrieren.mjs";
@@ -147,9 +147,6 @@ export function pruefen(m, von, bis) {
       }
     }
     const vor = addDays(von, -10);
-    /* Grenze der Ruhezeit: nie unter 11 h, fehlend oder ungültig 11 h (ruhezeitLage, Betreiberentscheidung 2026-11-29). */
-    const ruheLage = ruhezeitLage((m.einstellungen || {}).ruhezeit);
-    const ruheHinweis = ruheLage.hinweis ? ` — ${ruheLage.hinweis}` : "";
     /* Personen mit Bereitschaftseintrag und einmaliger O(E)-Index (W20, Höchstarbeitszeit & Ruhezeit). */
     const bIndex = bereitschaftIndex(m);
     const bereitschaftPersonen = bIndex.nachPerson;
@@ -249,30 +246,30 @@ export function pruefen(m, von, bis) {
            den die Prüfung nicht sah. */
         const davor = hatEingefroren(p, reihe[i].d) === undefined ? reihe[i - 1].da : { ...reihe[i - 1].da, zweiterAbschnitt: null };
         const ruhe = ruhezeitStunden(reihe[i - 1].d, davor, reihe[i].da, between(reihe[i - 1].d, reihe[i].d));
+        /* E7.2 (§ 13 JArbSchG): Für Jugendliche (< 18 am Schichttag) gelten verbindlich mind. 12 h als harte Sperre;
+           Erwachsene (>= 18) und Personen ohne gültiges Geburtsdatum bleiben bei ruhezeitLage (mind. 11 h). */
+        const pRuheLage = ruhezeitLageFuer((m.einstellungen || {}).ruhezeit, p, reihe[i - 1].d);
+        const pRuheHinweis = pRuheLage.hinweis && pRuheLage.angehoben !== "jugendschutz" ? ` — ${pRuheLage.hinweis}` : "";
         /* Negierter >=-Vergleich: NaN gilt fail-closed als unterschritten, Infinity (ohneZeiten) bleibt ausgenommen. */
-        if (!(ruhe >= ruheLage.stunden) && reihe[i].d >= von && reihe[i].d <= bis)
-          /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter 11 h gesetzlich → „danger" (die Einteilung sperrt,
-             ruhezeitGesetz); ab 11 h unter einer strengeren Betriebsgrenze → „warn" (ruhezeitBetrieb, sperrt nicht). Bis
-             2026-11-29 war erst unter 8 h „danger" — 8 bis unter 11 h erschienen als Warnung, obwohl sie sperrten. */
-        {
+        if (!(ruhe >= pRuheLage.stunden) && reihe[i].d >= von && reihe[i].d <= bis) {
+          /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter gesetzlicher Grenze (11 h, < 18: 12 h) →
+             „danger" (harte Sperre); darunter liegende strengere Betriebsgrenze → „warn" (sperrt nicht). */
+          const abs2Ausgeschlossen = abs2PersonAusgeschlossen(p, reihe[i - 1].d) || abs2PersonAusgeschlossen(p, reihe[i].d);
           /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Zustand des Ausgleichs sichtbar. Trägt die
-             Ausnahme (erfüllt oder geplant) → Warnung; offen oder versäumt bleibt Rechtsverstoß. „geplant“ heißt nie erfüllt. */
-          const lage = ruhe < RUHEZEIT_GESETZ && istAbs2Verkuerzung(ruhe) && !abs2PersonAusgeschlossen(p, reihe[i].d)
+             Ausnahme (erfüllt oder geplant) → Warnung; offen oder versäumt bleibt Rechtsverstoß. Jugendliche sind stets
+             ausgeschlossen (E7.2: 12 h bleiben hart). */
+          const lage = !pRuheLage.jugendlich && ruhe < RUHEZEIT_GESETZ && istAbs2Verkuerzung(ruhe) && !abs2Ausgeschlossen
             ? abs2Lage(m.einstellungen, (t) => tagVon(t).dienstId || null, (id) => daById.get(id), reihe[i].d, abs2Heute()) : null;
           const abs2Text = lage && lage.zustand ? ` — § 5 Abs. 2 ArbZG: Ausgleich ${ABS2_ZUSTAENDE[lage.zustand]}${lage.ausgleich ? ` (Ruhe bis ${fKurz(lage.ausgleich)})` : ` (Frist bis ${fKurz(/** @type {string} */ (lage.fristende))})`}` : "";
-          push({ art: "ruhezeit", schwere: ruhe < RUHEZEIT_GESETZ && !(lage && lage.erfuellt) ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,
-            titel: `Ruhezeit unterschritten — ${p.nachname}`,
-            text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}${ruheHinweis}${abs2Text}`,
+          const jugendVerletzt = pRuheLage.jugendlich && (!Number.isFinite(ruhe) || ruhe < JUGEND_FREIZEIT_STUNDEN);
+          const istDanger = (!Number.isFinite(ruhe) || ruhe < pRuheLage.gesetzlich) && !(lage && lage.erfuellt);
+          push({ art: "ruhezeit", schwere: istDanger ? "danger" : "warn", datum: reihe[i].d,
+            ref: jugendVerletzt ? `${p.id}|jarbschg13` : p.id, personId: p.id,
+            titel: jugendVerletzt ? `Freizeit unter ${JUGEND_FREIZEIT_STUNDEN} h (Jugendliche, § 13 JArbSchG) — ${p.nachname}` : `Ruhezeit unterschritten — ${p.nachname}`,
+            text: jugendVerletzt
+              ? `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz} — Jugendliche (< 18): mindestens ${JUGEND_FREIZEIT_STUNDEN} h ununterbrochene Freizeit (§ 13 JArbSchG, harte Sperre)${pRuheHinweis}.`
+              : `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}${pRuheHinweis}${abs2Text}`,
             ...(lage && lage.zustand ? { abs2: lage.zustand } : {}) });
-        }
-        /* W205 (A-7, § 13 JArbSchG, dunkel: CENTRIC_JARBSCHG13_HINWEIS): Jugendliche brauchen 12 h Freizeit. Nur ein
-           Hinweis (info) — hart oder Hinweis ist nicht entschieden. Unter der Ruhezeitgrenze meldet schon der Befund oben. */
-        else if (ruhe < JUGEND_FREIZEIT_STUNDEN && reihe[i].d >= von && reihe[i].d <= bis && jugendfreizeitAn()) {
-          const alter = alterAm(p.geburtstag || p.geburtsdatum, reihe[i - 1].d);
-          if (alter !== null && alter < 18)
-            push({ art: "schutz", schwere: "info", datum: reihe[i].d, ref: `${p.id}|jarbschg13`, personId: p.id,
-              titel: `Freizeit unter 12 h (Jugendliche, § 13 JArbSchG) — ${p.nachname}`,
-              text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}. Hinweis (keine Sperre): Jugendliche brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit. Ob dies als harte Sperre gilt, ist rechtlich noch offen.` });
         }
       }
       /* Dienste in Folge; Nachtdienste in Folge über nachtfolgeBefunde (gemeinsame Quelle mit dem Planungsassistenten). */
