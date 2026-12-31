@@ -633,6 +633,7 @@ describe("PROD-01 §4: 54-F18 Plan-Gutachten Synthese, Prüfbelege, EU-KI-VO & W
     }
     expect(res.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: `Die Zahl der Befunde im Monat beträgt ${befundeGesamt}.`,
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });
