@@ -410,10 +410,17 @@ describe("8. Speicher-Konfiguration und Zustand des Pools", () => {
     // Reserve ausdrücklich ≥ 20 % des Containers, und zwar zusätzlich zu allen übrigen Posten
     expect(S.AUF.SPEICHER_BUDGET.reserveMb).toBeGreaterThanOrEqual(0.2 * S.AUF.SPEICHER_BUDGET.containerMb);
     expect(k.bedarfMb - S.AUF.SPEICHER_BUDGET.reserveMb).toBeLessThanOrEqual(0.8 * S.AUF.SPEICHER_BUDGET.containerMb);
-    // Import-Kindprozesse im Budget = Werte des Imports (Drift)
+    // Import-Kindprozesse und Schichtprüfungs-Faden im Budget = Werte der Module (Drift, R1)
     const { KIND_HEAP_MB } = await import("../server/lib/import/parser-prozess.mjs");
     const { PARSER_GLEICHZEITIG_MAX } = await import("../server/lib/import/parser.mjs");
+    const { PRUEF_FADEN } = await import("../server/lib/import/schichtpruefung-faden.mjs");
     expect([S.AUF.SPEICHER_BUDGET.importKinder, S.AUF.SPEICHER_BUDGET.importKindMb]).toEqual([PARSER_GLEICHZEITIG_MAX, KIND_HEAP_MB]);
+    expect(S.AUF.SPEICHER_BUDGET.pruefFaeden).toBe(PRUEF_FADEN.gleichzeitig);
+    expect(S.AUF.SPEICHER_BUDGET.pruefFadenMb).toBe(S.POOL.speicherHoechstMb(PRUEF_FADEN) + S.AUF.SPEICHER_BUDGET.fadenGrundlastMb);
+    expect(S.AUF.SPEICHER_BUDGET.pruefFaeden * S.AUF.SPEICHER_BUDGET.pruefFadenMb).toBe(208);
+    // R1: ehrliche Spitzenrechnung inkl. PRUEF_FADEN (1882 + 208 = 2090 > 2048 ⇒ +42 MiB Defizit)
+    expect(S.AUF.speicherBedarfMb(k.grenzen, k.ergebnisseMb, { mitPruefFaden: true })).toBe(2090);
+    expect([k.bedarfMitPruefFadenMb, k.pruefFadenDefizitMb]).toEqual([2090, 42]);
     const zuviel = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_WARTESCHLANGE_MB: "3000", CENTRIC_PLANER_ERGEBNISSE_MB: "1000" });
     expect([zuviel.angepasst, zuviel.grenzen.warteschlangeMb, zuviel.ergebnisseMb]).toEqual([true, 32, 32]);
     const klein = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_WARTESCHLANGE_MB: "4", CENTRIC_PLANER_ERGEBNISSE_MB: "2" });

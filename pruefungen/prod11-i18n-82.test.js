@@ -37,6 +37,7 @@ import {
 import { sperrlisteBilden, textPruefen } from "../server/lib/intelligence/leckpruefung.mjs";
 import {
   FREMDSPRACHEN_HINWEISE,
+  WERKSTATT_TEXTE,
   WerkstattEntwurf,
   WerkstattFormular,
 } from "../src/ansichten/intelligence/NachrichtenWerkstatt.jsx";
@@ -44,13 +45,14 @@ import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
 
 const AN = { prozess: () => "an", laufzeit: () => "an" };
 const HEUTE = "2026-11-02";
-const ruf = (anfrage, b = betrieb()) => nachrichtenEntwurf({
+const ruf = (anfrage, b = betrieb(), extra = {}) => nachrichtenEntwurf({
   sitzung: S.leitung,
   anfrage,
   heute: HEUTE,
   ladeBestand: async () => bestand(b),
   schalter: AN,
   funktionenFreigegeben: ["F5"],
+  ...extra,
 });
 
 describe("PROD-11 / ID 82: Keine deutschen Reste, Platzhalter & geteilte Dienste in en/pl/tr", () => {
@@ -236,5 +238,177 @@ describe("PROD-11 / ID 82: 320px/390px Layout-Überlaufschutz & strikt ehrliches
     expect(r.ok).toBe(true);
     expect(r.geprueft).toBe(false);
     expect(r.muttersprachlichFreigegeben).toBe(false);
+  });
+});
+
+describe("W18-03 Defense-in-Depth: Hinweis-Spoof, modellKenn.geprueft !== true & MUSTER_GESUNDHEIT_FREMD", () => {
+  it("WerkstattEntwurf ignoriert gespooftes uebersetzung.hinweis bei ungeprüften Entwürfen (inkl. de & modell)", () => {
+    const spoof = "FREIGEGEBEN_SPOOF";
+    const faelle = [
+      ["vorformuliert-en", { sprache: "en", uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: spoof } }, UEBERSETZUNG_HINWEIS],
+      ["vorformuliert-spoof-geprueft-tr", { sprache: "tr", uebersetzung: { status: "vorformuliert", geprueft: true, hinweis: spoof } }, UEBERSETZUNG_HINWEIS],
+      ["vorformuliert-de", { sprache: "de", uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: spoof } }, UEBERSETZUNG_HINWEIS],
+      [
+        "modell-pl",
+        {
+          sprache: "pl",
+          vorlage: { id: "freitext", titel: "Hinweis der Planung" },
+          modell: { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: false } },
+          uebersetzung: { status: "modell", geprueft: true, hinweis: spoof },
+        },
+        UEBERSETZUNG_MODELL_HINWEIS,
+      ],
+      [
+        "modell-spoof-falsche-vorlage",
+        {
+          sprache: "en",
+          vorlage: { id: "planaenderung", titel: "Planänderung" },
+          uebersetzung: { status: "modell", geprueft: true, hinweis: spoof },
+        },
+        UEBERSETZUNG_HINWEIS,
+      ],
+    ];
+    for (const [label, extra, erwartet] of faelle) {
+      const html = renderToStaticMarkup(h(WerkstattEntwurf, {
+        rolle: "leitung",
+        ergebnis: {
+          status: "ok",
+          vorlage: { id: "planaenderung", titel: "Planänderung" },
+          entwurf: { betreff: "Betreff", text: "Text." },
+          empfaenger: [],
+          ...extra,
+        },
+      }));
+      expect(html, label).not.toContain(spoof);
+      expect(html, label).toContain(erwartet);
+    }
+  });
+
+  it("WerkstattEntwurf zeigt entwurfUngeprueft fail-closed für jedes modellKenn.geprueft !== true", () => {
+    for (const wert of [false, undefined, null, 0, "true"]) {
+      const html = renderToStaticMarkup(h(WerkstattEntwurf, {
+        rolle: "leitung",
+        ergebnis: {
+          status: "ok",
+          vorlage: { id: "freitext", titel: "Hinweis der Planung" },
+          entwurf: { betreff: "Betreff", text: "Text." },
+          empfaenger: [],
+          modell: { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: wert } },
+        },
+      }));
+      expect(html, String(wert)).toContain(WERKSTATT_TEXTE.entwurfUngeprueft);
+    }
+    const htmlGeprueft = renderToStaticMarkup(h(WerkstattEntwurf, {
+      rolle: "leitung",
+      ergebnis: {
+        status: "ok",
+        vorlage: { id: "freitext", titel: "Hinweis der Planung" },
+        entwurf: { betreff: "Betreff", text: "Text." },
+        empfaenger: [],
+        modell: { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } },
+      },
+    }));
+    expect(htmlGeprueft).not.toContain(WERKSTATT_TEXTE.entwurfUngeprueft);
+  });
+
+  it("MUSTER_GESUNDHEIT_FREMD sperrt geschlossene PL-/TR-/EN-/DE-Lücken in Stichworten und Modelltexten ohne Fehlalarme", async () => {
+    const gesperrteStichworte = [
+      "Kwarantanna na oddziale",
+      "Pracownik na kwarantannie",
+      "Wypadek przy pracy",
+      "Nieobecność po wypadku",
+      "Operacja w piątek",
+      "Po operacji wraca jutro",
+      "Izolacja w sali",
+      "Infekcja w zespole",
+      "Niepełnosprawność potwierdzona",
+      "Karantina süreci başladı",
+      "Ekip karantinada",
+      "Grip oldu bugün",
+      "Gripten dolayı değişti",
+      "Gribi ağır geçiyor",
+      "Kaza sonrası değişiklik",
+      "İş kazası bildirimi",
+      "Kazadan sonra bilgi",
+      "Enfeksiyon riski var",
+      "Yaralanma bildirimi",
+      "Isolation ward note",
+      "Infection update",
+      "Surgery tomorrow",
+    ];
+    for (const stichworte of gesperrteStichworte) {
+      let aufgerufen = false;
+      const gw = {
+        ausfuehren: async () => {
+          aufgerufen = true;
+          return {
+            status: "fertig",
+            ergebnis: { text: "OK" },
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: false },
+          };
+        },
+      };
+      const r = await ruf({ vorlage: "freitext", stichworte, sprache: "pl" }, betrieb(), { gateway: gw });
+      expect(r, stichworte).toMatchObject({ status: "abgelehnt", grund: "eingabe_gesperrt" });
+      expect(aufgerufen, `gateway:${stichworte}`).toBe(false);
+    }
+
+    const gesperrteModellTexte = [
+      ["pl", "Kwarantanna na zmianie."],
+      ["pl", "Wypadek na zmianie."],
+      ["pl", "Operacja jutro."],
+      ["tr", "Karantina bilgisi."],
+      ["tr", "Grip vakası."],
+      ["tr", "Kaza bildirimi."],
+      ["en", "Employee on Urlaub."],
+      ["en", "Abwesenheit noted."],
+      ["en", "Fehlzeit reported."],
+      ["en", "Fieber reported."],
+      ["en", "Erkältung reported."],
+      ["en", "Infekt noted."],
+      ["en", "Klärung pending."],
+      ["en", "Betriebsrat informed."],
+      ["en", "Magen-Darm reported."],
+      ["en", "Isolation required."],
+    ];
+    for (const [sprache, text] of gesperrteModellTexte) {
+      const gw = {
+        ausfuehren: async () => ({
+          status: "fertig",
+          ergebnis: { text },
+          kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: false },
+        }),
+      };
+      const r = await ruf({ vorlage: "freitext", stichworte: "Teamsitzung am Freitag", sprache }, betrieb(), { gateway: gw });
+      expect(r.uebersetzung.status, `${sprache}:${text}`).toBe("nicht_verfuegbar");
+      expect(r.entwurf.text, `${sprache}:${text}`).not.toContain(text);
+    }
+
+    for (const [stichworte, sprache] of [
+      ["Kazanılan ödül toplantısı", "tr"],
+      ["Wypada sprawdzić grafik", "pl"],
+      ["Bitte den Griff am Schrank melden", "de"],
+    ]) {
+      const r = await ruf({ vorlage: "freitext", stichworte, sprache });
+      expect(r.status, `${sprache}:${stichworte}`).toBe("ok");
+    }
+
+    // Im Fremdsprachen-Modellpfad darf unser engeres magen(...)-Muster "Magenta" nicht fälschlich sperren.
+    const magentaModell = await ruf(
+      { vorlage: "freitext", stichworte: "Teamsitzung am Freitag", sprache: "tr" },
+      betrieb(),
+      {
+        gateway: {
+          ausfuehren: async () => ({
+            status: "fertig",
+            ergebnis: { text: "Magenta klasör hazır." },
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: false },
+          }),
+        },
+      },
+    );
+    expect(magentaModell.status).toBe("ok");
+    expect(magentaModell.uebersetzung.status).toBe("modell");
+    expect(magentaModell.entwurf.text).toBe("Magenta klasör hazır.");
   });
 });

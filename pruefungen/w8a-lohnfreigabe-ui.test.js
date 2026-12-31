@@ -453,6 +453,41 @@ describe("W8-A (1+2): Lohnfreigabe-Einzelrecht durchgängig (Server, Aktion, UI,
     expect(html).toContain("verfallen");
     expect(html).toContain("abgelehnt");
   });
+
+  it("W18-05: hatLohnfreigabeEinzelrecht gleicht 14-Tage-Karenz, lohnfreigabe.rolle, personAktiv und betreiberFreigabe ab", () => {
+    lohnSchalterSetzen({ freigabePerson: true });
+    const basisSitz = (p = {}, extra = {}) => ({
+      demo: false,
+      mandant: { id: "m1", demo: false },
+      person: { id: "p1", rolle: "planer", lohnfreigabe: { am: "2027-04-01T09:00:00.000Z", rolle: "planer" }, ...p },
+      ...extra,
+    });
+    // 2-Leitungs-Recht ohne betreiberFreigabe: Karenz 14 Tage ab r.am
+    expect(hatLohnfreigabeEinzelrecht(basisSitz(), "2027-04-01")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz(), "2027-04-14")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz(), "2027-04-15")).toBe(true);
+    // Mit Betreiberfreigabe: Karenz 14 Tage ab betreiberFreigabe.am (nicht ab r.am)
+    const mitBf = (bf) => basisSitz({ lohnfreigabe: { am: "2027-02-01T09:00:00.000Z", rolle: "planer", betreiberFreigabe: bf } });
+    expect(hatLohnfreigabeEinzelrecht(mitBf({ status: "freigegeben", am: "2027-04-01T09:00:00.000Z" }), "2027-04-14")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(mitBf({ status: "freigegeben", am: "2027-04-01T09:00:00.000Z" }), "2027-04-15")).toBe(true);
+    expect(hatLohnfreigabeEinzelrecht(mitBf({ status: "freigegeben" }), "2027-05-01")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(mitBf({ status: "abgelehnt", am: "2027-03-01T09:00:00.000Z" }), "2027-05-01")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(mitBf({ status: "unbekannt", am: "2027-03-01T09:00:00.000Z" }), "2027-05-01")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(mitBf(null), "2027-05-01")).toBe(false);
+    // lohnfreigabe.rolle muss p.rolle entsprechen
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ lohnfreigabe: { am: "2027-03-01T09:00:00.000Z", rolle: "leitung" } }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ lohnfreigabe: { am: "2027-03-01T09:00:00.000Z" } }), "2027-04-15")).toBe(false);
+    // personAktiv & Demo-Ausschluss
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ anonym: true }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ demo: true }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ austritt: "2027-04-14" }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ austritt: "2027-04-15" }), "2027-04-15")).toBe(true);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({}, { demo: true }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({}, { mandant: { id: "m1", demo: true } }), "2027-04-15")).toBe(false);
+    // Ungültiges Datum -> fail-closed
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ lohnfreigabe: { am: "kein-datum", rolle: "planer" } }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz(), "kein-datum")).toBe(false);
+  });
 });
 
 describe("W8-A (3): Datenrettungsauftrag an Antrag & Selbstauskunft", { timeout: 120000 }, () => {

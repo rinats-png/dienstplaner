@@ -342,7 +342,7 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
         {
           id: "m1",
           name: "Klinik W04",
-          tarif: "sonder",
+          tarif: "basis",
           standorte: [{ id: "s1" }],
           personen: [],
           preisgestaltung: { sonderpreis: { bezeichnung: "Vereinbarung", betrag: 8.2 } },

@@ -165,6 +165,9 @@ describe("W30 PB-35 Rest: 8 Z5-Branchenpakete & 25/25 REGELN_BRANCHEN", () => {
     const ppprl = holeGesetzlichenWertAmStichtag("KLINIK-PPUGV-PPPRL-VERWEIS", "2026-12-27");
     expect(ppprl?.wert).toBeNull();
     expect(ppprl?.pruefstatus).toBe("vorlaeufig");
+    expect(ppprl?.hinweis).toContain("6. ÄndV BGBl. 2025 I Nr. 267");
+    expect(ppprl?.hinweis).toContain("7. ÄndV BGBl. 2026 I Nr. 334");
+    expect(ppprl?.hinweis).not.toContain("Rechtsstand 2023");
   });
 
   it("arbeitet fail-closed bei ungültigen Stichtagen, unbekannten Paketen/IDs und null-Feldern", () => {

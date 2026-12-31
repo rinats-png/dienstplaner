@@ -673,6 +673,17 @@ function kalenderFeedWarnung(anlass, ergebnis) {
   }));
 }
 
+/** PB-41 (E-21): Widerruft nach direkter Epochenerhöhung eigene (und herkunftslose) Kalender-Feeds über alle
+ *  Mitgliedschaften des Kontos. Ein Fehler lässt den auslösenden Vorgang nicht scheitern, sondern warnt PII-frei.
+ *  @param {any} store @param {string} accountId @param {string} anlass */
+export async function accountFeedsBeiEpocheWiderrufen(store, accountId, anlass) {
+  const kalenderFeeds = await accountFeedBindungen(store, accountId)
+    .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
+    .catch(() => ({ widerrufen: 0, fehler: 1 }));
+  kalenderFeedWarnung(anlass, kalenderFeeds);
+  return kalenderFeeds;
+}
+
 /** Passwort setzen: Prüfwert ablegen, Zeitpunkt vermerken, Sitzungen der
     anderen Geräte durch eine neue Epoche entwerten. */
 export async function passwortSetzen(store, accountId, prueftext) {

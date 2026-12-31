@@ -36,7 +36,7 @@
 | § 87 BetrVG | https://www.gesetze-im-internet.de/betrvg/__87.html | AGB, VVT, DSFA | nicht gegengeprüft |
 | §§ 3 bis 7, 9 bis 11 ArbZG | https://www.gesetze-im-internet.de/arbzg/ | Arbeitszeitmatrix AZ-01 bis AZ-06 | nicht gegengeprüft (nur § 16 geprüft) |
 | §§ 305 ff. BGB, § 14 BGB, § 536a BGB, § 38 ZPO | https://www.gesetze-im-internet.de/bgb/ | AGB | nicht gegengeprüft |
-| Verordnung (EU) 2023/2854 (Data Act), Kapitel VI | https://eur-lex.europa.eu/eli/reg/2023/2854/oj | AGB § 5 und § 11, Export | nicht gegengeprüft; Anwendbarkeit offen |
+| Verordnung (EU) 2023/2854 (Data Act), Kapitel VI (insb. Art. 25, Art. 29: ab 12.01.2027 0,00 € Wechselentgelt) | https://eur-lex.europa.eu/eli/reg/2023/2854/oj | AGB § 5 und § 11, AVV § 11, Export | nicht gegengeprüft; Anwendbarkeit offen |
 | § 18 Abs. 2 MStV | über die zuständige Landesmedienanstalt | Impressum | nicht gegengeprüft |
 | Verbraucherstreitbeilegungsgesetz | https://www.gesetze-im-internet.de/vsbg/ | Impressum | nicht gegengeprüft |
 | § 34a GewO, BewachV §§ 16 bis 20 | https://www.gesetze-im-internet.de/gewo/__34a.html | Sicherheitsdienst | nicht gegengeprüft |

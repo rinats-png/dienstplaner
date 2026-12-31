@@ -31,6 +31,7 @@ import {
   vorlageKlonen,
   waehleRegelwerkFuerStichtag,
 } from "../../server/lib/branchenregelwerke.mjs";
+import { PEBEM_BUNDESANHALTSWERTE_S113C } from "../../server/lib/modul-pebem.mjs";
 import {
   EBENEN_LABEL,
   VORRANG_LABEL,
@@ -126,6 +127,41 @@ const PEBEM_PG_LABELS = Object.freeze([
   ["pg4", "PG 4"],
   ["pg5", "PG 5"],
 ]);
+const PEBEM_BUNDES_GRUPPEN = Object.freeze([
+  ["hilfskraftOhneAusbildung", "Hilfskraftpersonal ohne Ausbildung (§ 113c Abs. 1 Nr. 1 SGB XI)"],
+  ["assistenzMinEinJahr", "Assistenzpersonal mit mind. 1-jähriger Ausbildung (§ 113c Abs. 1 Nr. 2 SGB XI)"],
+  ["fachkraft", "Fachkraftpersonal (§ 113c Abs. 1 Nr. 3 SGB XI)"],
+]);
+
+function leerePebemEingabe(versorgungsform = "") {
+  return {
+    versorgungsform,
+    fachkraefte: "",
+    pflegekraefte: "",
+    assistenten: "",
+    betreuung: "",
+    pg1: "",
+    pg2: "",
+    pg3: "",
+    pg4: "",
+    pg5: "",
+  };
+}
+
+function formatVzaeWert(wert) {
+  return typeof wert === "number" && Number.isFinite(wert) ? wert.toFixed(4).replace(".", ",") : "offen";
+}
+
+function formatVzaeReihe(eintrag) {
+  return PEBEM_PG_LABELS.map(([pgKey, pgLabel]) => `${pgLabel}: ${formatVzaeWert(eintrag?.[pgKey])}`).join(" · ");
+}
+
+function bereinigePebemHinweis(hinweis) {
+  if (typeof hinweis !== "string") return "";
+  return hinweis
+    .replace(/\(bundesanhaltswerte,\s*0\s+null-Felder\)/gi, "(alle 15 gesetzlichen Obergrenzen vollständig hinterlegt)")
+    .trim();
+}
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 const AUSWAHL_STATUS_LABEL = Object.freeze({
@@ -311,6 +347,7 @@ export function BranchenregelwerkeEditor({
     return vorlageKlonen(effektiveStartId) || vorlageFuerBranchenpaket(effektiveStartId) || neutralesArbzgRegelwerk(mandantBranche);
   };
   const [basisRegelwerk, setBasisRegelwerk] = useState(startRegelwerk);
+  const [basisAusGespeichert, setBasisAusGespeichert] = useState(false);
   const [regelwerk, setRegelwerk] = useState(startRegelwerk);
   const [roheingaben, setRoheingaben] = useState({});
   const [paketAuswahl, setPaketAuswahl] = useState(() => (
@@ -327,18 +364,7 @@ export function BranchenregelwerkeEditor({
   const [pebemEingabe, setPebemEingabe] = useState(() => {
     const start = startRegelwerk();
     const istAmb = Array.isArray(start?.branchen) && start.branchen.includes("ambulante_pflege");
-    return {
-      versorgungsform: istAmb ? "ambulant" : (start?.pflegePersonalbemessungS113c?.versorgungsform || ""),
-      fachkraefte: "",
-      pflegekraefte: "",
-      assistenten: "",
-      betreuung: "",
-      pg1: "",
-      pg2: "",
-      pg3: "",
-      pg4: "",
-      pg5: "",
-    };
+    return leerePebemEingabe(istAmb ? "ambulant" : (start?.pflegePersonalbemessungS113c?.versorgungsform || ""));
   });
   const fileRef = useRef(null);
   const bestaetigungRef = useRef(null);
@@ -357,9 +383,19 @@ export function BranchenregelwerkeEditor({
   }, [bestaetigung]);
 
   const fetcher = apiFetch || (typeof fetch === "function" ? fetch : null);
+  const hatSitz = Boolean(sitz);
+  const sitzMandantId = sitz && sitz.mandant && (typeof sitz.mandant.id === "string" || typeof sitz.mandant.id === "number")
+    ? String(sitz.mandant.id)
+    : "";
+  const sitzPersonId = sitz && sitz.person && (typeof sitz.person.id === "string" || typeof sitz.person.id === "number")
+    ? String(sitz.person.id)
+    : "";
+  const sitzZugangRolle = sitz && typeof sitz.zugangRolle === "string" ? sitz.zugangRolle : "";
+  const sitzDemoFlag = Boolean(sitz && sitz.demo === true);
+  const hatInitialRegelwerke = Array.isArray(initialRegelwerke);
 
   useEffect(() => {
-    if (!fetcher || !sitz || !rolleDarfLesen || Array.isArray(initialRegelwerke)) return undefined;
+    if (!fetcher || !hatSitz || !rolleDarfLesen || hatInitialRegelwerke) return undefined;
     let abgebrochen = false;
     setVersionsKetteServer(null);
     setVersionsAuswahlServer(null);
@@ -428,7 +464,18 @@ export function BranchenregelwerkeEditor({
         }
       });
     return () => { abgebrochen = true; };
-  }, [fetcher, sitz, rolleDarfLesen, initialRegelwerke, effektiverStichtag]);
+  }, [
+    fetcher,
+    hatSitz,
+    sitzMandantId,
+    sitzPersonId,
+    rolle,
+    sitzZugangRolle,
+    sitzDemoFlag,
+    rolleDarfLesen,
+    hatInitialRegelwerke,
+    effektiverStichtag,
+  ]);
 
   const validierung = useMemo(() => validiereBranchenregelwerk(regelwerk), [regelwerk]);
   const konflikte = useMemo(
@@ -483,8 +530,12 @@ export function BranchenregelwerkeEditor({
   const setzeZustand = (neu, text = null, ton = "accent", optionen = {}) => {
     const klon = kloneRegelwerk(neu);
     const { basisBehalten = false, exportSumme: neueSumme = "", serverDiagnose = null } = optionen;
+    const { ausGespeichert = false } = optionen;
     setRegelwerk(klon);
-    if (!basisBehalten) setBasisRegelwerk(klon);
+    if (!basisBehalten) {
+      setBasisRegelwerk(klon);
+      setBasisAusGespeichert(Boolean(ausGespeichert));
+    }
     setRoheingaben({});
     setExportJson("");
     setExportSumme(neueSumme);
@@ -494,11 +545,33 @@ export function BranchenregelwerkeEditor({
     if (Array.isArray(klon?.branchen) && klon.branchen.length === 1 && AKTIVE_Z5_BRANCHENPAKETE.includes(klon.branchen[0])) {
       setPaketAuswahl(klon.branchen[0]);
     }
-    setPebemEingabe((prev) => ({
-      ...prev,
-      versorgungsform: istAmb ? "ambulant" : (klon?.pflegePersonalbemessungS113c?.versorgungsform || ""),
-    }));
+    setPebemEingabe(leerePebemEingabe(istAmb ? "ambulant" : (klon?.pflegePersonalbemessungS113c?.versorgungsform || "")));
     if (text) setMeldung({ ton, text });
+  };
+
+  const leereServerDiagnose = () => {
+    setServerPruefErgebnis((prev) => (prev === null ? prev : null));
+  };
+
+  const aktualisiereRegelwerk = (updater) => {
+    leereServerDiagnose();
+    setRegelwerk(updater);
+  };
+
+  const speichernAnfragen = () => {
+    if (laeuft || !darfSchreiben || !validierung.ok || hatUngueltigeRoheingabe) return;
+    const zielId = String(regelwerk?.id || "").trim();
+    const kollision = gespeicherteRef.current.find((e) => e && e.id === zielId);
+    const fremdeIdKollision = Boolean(kollision && (!basisAusGespeichert || String(basisRegelwerk?.id || "").trim() !== zielId));
+    if (fremdeIdKollision) {
+      setBestaetigung({
+        label: `Ein anderes gespeichertes Regelwerk mit der Kennung „${zielId}“ („${kollision.name || zielId}“) existiert bereits und wird durch das Speichern überschrieben. Möchten Sie es wirklich überschreiben?`,
+        aktionLabel: "Ja, überschreiben und speichern",
+        ausfuehren: () => serverAktion("speichern", { regelwerk, stichtag: effektiverStichtag }),
+      });
+      return;
+    }
+    serverAktion("speichern", { regelwerk, stichtag: effektiverStichtag });
   };
 
   const mitVerwerfenSchutz = (label, ausfuehren, aktionLabel = "Ja, verwerfen") => {
@@ -557,7 +630,7 @@ export function BranchenregelwerkeEditor({
     if (!istGeaendert) return;
     setBestaetigung({
       label: "Alle ungespeicherten Änderungen verwerfen und den letzten Stand wiederherstellen?",
-      ausfuehren: () => setzeZustand(basisRegelwerk, "Ungespeicherte Änderungen verworfen.", "ok"),
+      ausfuehren: () => setzeZustand(basisRegelwerk, "Ungespeicherte Änderungen verworfen.", "ok", { basisBehalten: true }),
     });
   };
 
@@ -616,7 +689,7 @@ export function BranchenregelwerkeEditor({
   };
 
   const aktualisiereGeltung = (schluessel, wert) => {
-    setRegelwerk((prev) => ({
+    aktualisiereRegelwerk((prev) => ({
       ...prev,
       pruefstatus: "vorlaeufig",
       grundgeruest: true,
@@ -625,6 +698,7 @@ export function BranchenregelwerkeEditor({
   };
 
   const merkeRoheingabe = (key, rohWert, wert) => {
+    leereServerDiagnose();
     setRoheingaben((prev) => {
       if (typeof wert === "number" && Number.isNaN(wert)) {
         return { ...prev, [key]: String(rohWert ?? "") };
@@ -643,7 +717,7 @@ export function BranchenregelwerkeEditor({
       const w = eingabeZuWert(rohWert, zielFeld.einheit);
       merkeRoheingabe(rohKey, rohWert, w);
     }
-    setRegelwerk((prev) => {
+    aktualisiereRegelwerk((prev) => {
       const altFeld = prev[gruppe][schluessel];
       const nextFeld = { ...altFeld };
       if (rohWert !== undefined) {
@@ -671,7 +745,7 @@ export function BranchenregelwerkeEditor({
       const w = eingabeZuWert(rohWert, zielFeld.einheit);
       merkeRoheingabe(rohKey, rohWert, w);
     }
-    setRegelwerk((prev) => {
+    aktualisiereRegelwerk((prev) => {
       const stufen = prev.bereitschaftsdienstStufen.map((s, i) => {
         if (i !== idx) return s;
         const altFeld = s[schluessel];
@@ -690,7 +764,7 @@ export function BranchenregelwerkeEditor({
   };
 
   const aktualisiereS34aAktiv = (rohWert, fundstelle = undefined) => {
-    setRegelwerk((prev) => {
+    aktualisiereRegelwerk((prev) => {
       const altFeld = prev.qualifikationS34a.pruefungAktivieren;
       const nextFeld = { ...altFeld };
       if (rohWert !== undefined) nextFeld.wert = eingabeZuWert(rohWert, "boolean");
@@ -713,7 +787,7 @@ export function BranchenregelwerkeEditor({
     const rohKey = "pebem.fachkraftAnteilZiel";
     const w = eingabeZuWert(rohWert, "faktor");
     merkeRoheingabe(rohKey, rohWert, w);
-    setRegelwerk((prev) => {
+    aktualisiereRegelwerk((prev) => {
       if (!prev.pflegePersonalbemessungS113c) return prev;
       return {
         ...prev,
@@ -734,7 +808,7 @@ export function BranchenregelwerkeEditor({
     const rohKey = `pebem.anhaltswerte.${pgKey}`;
     const w = eingabeZuWert(rohWert, "faktor");
     merkeRoheingabe(rohKey, rohWert, w);
-    setRegelwerk((prev) => {
+    aktualisiereRegelwerk((prev) => {
       if (!prev.pflegePersonalbemessungS113c) return prev;
       const altAh = prev.pflegePersonalbemessungS113c.anhaltswerte && typeof prev.pflegePersonalbemessungS113c.anhaltswerte === "object"
         ? { ...prev.pflegePersonalbemessungS113c.anhaltswerte }
@@ -824,7 +898,7 @@ export function BranchenregelwerkeEditor({
           ? `${basisText} Hinweis: ${ueberlappungen.length} Überlappung(en) in der Geltungskette erkannt.`
           : basisText;
         if (d.regelwerk) {
-          setzeZustand(d.regelwerk, hinweisText, ueberlappungen.length > 0 ? "warn" : "ok", { serverDiagnose: diagnose });
+          setzeZustand(d.regelwerk, hinweisText, ueberlappungen.length > 0 ? "warn" : "ok", { serverDiagnose: diagnose, ausGespeichert: true });
         } else {
           setServerPruefErgebnis(diagnose);
           setBestaetigung(null);
@@ -841,7 +915,7 @@ export function BranchenregelwerkeEditor({
         if (regelwerk.id === geloeschtId) {
           const verbleibend = (Array.isArray(gespeicherteRef.current) ? gespeicherteRef.current : []).filter((e) => e && e.id !== geloeschtId);
           const ersatz = verbleibend[0]?.regelwerk || startRegelwerk();
-          setzeZustand(ersatz, `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.`, "ok");
+          setzeZustand(ersatz, `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.`, "ok", { ausGespeichert: Boolean(verbleibend[0]?.regelwerk) });
         } else {
           setMeldung({ ton: "ok", text: `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.` });
         }
@@ -974,7 +1048,12 @@ export function BranchenregelwerkeEditor({
   const zeigePebem = !istBdsw && !istGesetzlich && !!regelwerk.pflegePersonalbemessungS113c;
   const pebemKonfig = zeigePebem ? regelwerk.pflegePersonalbemessungS113c : null;
   const pebemKonfigAktiv = Boolean(
-    pebemKonfig && pebemKonfig.anwendbar !== false && pebemKonfig.versorgungsform !== "ambulant",
+    pebemKonfig
+    && pebemKonfig.anwendbar !== false
+    && (!pebemKonfig.versorgungsform || pebemKonfig.versorgungsform === "vollstationaer"),
+  );
+  const pebemBewohnerAktiv = Boolean(
+    pebemKonfigAktiv && (!pebemEingabe.versorgungsform || pebemEingabe.versorgungsform === "vollstationaer"),
   );
   const pebemZielWert = pebemKonfig?.fachkraftAnteilZiel;
   const pebemZielAnzeige = roheingaben["pebem.fachkraftAnteilZiel"] !== undefined
@@ -1040,6 +1119,19 @@ export function BranchenregelwerkeEditor({
   const aktivesPaket = sichtbarePakete.includes(paketAuswahl) ? paketAuswahl : (sichtbarePakete[0] || "");
   const aktuellesPaketProfil = effektivePaketProfile[aktivesPaket] || null;
   const aktuellGespeichert = gespeicherte.some((e) => e && e.id === regelwerk.id);
+  const kollisionEintrag = useMemo(() => {
+    const zielId = String(regelwerk?.id || "").trim();
+    if (!zielId) return null;
+    if (basisAusGespeichert && String(basisRegelwerk?.id || "").trim() === zielId) return null;
+    return gespeicherte.find((e) => e && e.id === zielId) || null;
+  }, [gespeicherte, regelwerk?.id, basisRegelwerk?.id, basisAusGespeichert]);
+  const hatServerPebemBundes = Boolean(pebemUebersicht && Object.prototype.hasOwnProperty.call(pebemUebersicht, "bundesanhaltswerte"));
+  const pebemBundesanhaltswerte = pebemKonfigAktiv
+    ? (hatServerPebemBundes
+      ? pebemUebersicht.bundesanhaltswerte
+      : (tarifdatenKatalogServer?.pebem?.bundesanhaltswerte ?? PEBEM_BUNDESANHALTSWERTE_S113C))
+    : null;
+  const pebemHinweisText = bereinigePebemHinweis(pebemUebersicht?.hinweis);
 
   if (!rolleDarfLesen) return null;
 
@@ -1170,7 +1262,7 @@ export function BranchenregelwerkeEditor({
                   disabled={laeuft}
                   onClick={() => e.regelwerk && mitVerwerfenSchutz(
                     `Ungespeicherte Änderungen verwerfen und „${e.name}“ öffnen?`,
-                    () => setzeZustand(e.regelwerk, `Gespeichertes Regelwerk „${e.name}“ geladen.`),
+                    () => setzeZustand(e.regelwerk, `Gespeichertes Regelwerk „${e.name}“ geladen.`, "accent", { ausGespeichert: true }),
                   )}
                 >
                   {e.name}
@@ -1453,7 +1545,7 @@ export function BranchenregelwerkeEditor({
             </Btn>
           )}
           {!istBetriebsrat && (
-            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok || hatUngueltigeRoheingabe} onClick={() => serverAktion("speichern", { regelwerk, stichtag: effektiverStichtag })}>
+            <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok || hatUngueltigeRoheingabe} onClick={speichernAnfragen}>
               Speichern
             </Btn>
           )}
@@ -1502,15 +1594,21 @@ export function BranchenregelwerkeEditor({
             <Inp
               value={regelwerk.name || ""}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => ({ ...prev, name: e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+              onChange={(e) => aktualisiereRegelwerk((prev) => ({ ...prev, name: e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
-          <Field label="Kennung (ID)" hint="Eindeutige Kennung je Fassung (z. B. paket-sicherheit-2027)." fehler={idFehler || undefined}>
+          <Field
+            label="Kennung (ID)"
+            hint={kollisionEintrag
+              ? `Achtung: Kennung wird bereits von „${kollisionEintrag.name || kollisionEintrag.id}“ genutzt — Speichern erfordert eine Überschreib-Bestätigung.`
+              : "Eindeutige Kennung je Fassung (z. B. paket-sicherheit-2027)."}
+            fehler={idFehler || undefined}
+          >
             <Inp
               aria-label="Kennung (ID)"
               value={regelwerk.id || ""}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => ({ ...prev, id: e.target.value.trim(), pruefstatus: "vorlaeufig", grundgeruest: true }))}
+              onChange={(e) => aktualisiereRegelwerk((prev) => ({ ...prev, id: e.target.value.trim(), pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
           <Field label="Fassung" hint="Optionale Stichtagsfassung (z. B. 2026-entwurf oder 2027-entwurf).">
@@ -1518,7 +1616,7 @@ export function BranchenregelwerkeEditor({
               placeholder="noch zu pflegen"
               value={regelwerk.version || ""}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => ({ ...prev, version: e.target.value.trim() === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+              onChange={(e) => aktualisiereRegelwerk((prev) => ({ ...prev, version: e.target.value.trim() === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
           <Field label="Vorgänger-Kennung" hint="Optionale Kennung der abgelösten Fassung.">
@@ -1527,7 +1625,7 @@ export function BranchenregelwerkeEditor({
               placeholder="keine"
               value={regelwerk.vorgaengerId || ""}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => ({ ...prev, vorgaengerId: e.target.value.trim() === "" ? null : e.target.value.trim(), pruefstatus: "vorlaeufig", grundgeruest: true }))}
+              onChange={(e) => aktualisiereRegelwerk((prev) => ({ ...prev, vorgaengerId: e.target.value.trim() === "" ? null : e.target.value.trim(), pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
           <Field label="Vorgänger-Fassung" hint="Optionale Fassungsangabe des Vorgängers.">
@@ -1536,7 +1634,7 @@ export function BranchenregelwerkeEditor({
               placeholder="keine"
               value={regelwerk.vorgaengerVersion || ""}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => ({ ...prev, vorgaengerVersion: e.target.value.trim() === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+              onChange={(e) => aktualisiereRegelwerk((prev) => ({ ...prev, vorgaengerVersion: e.target.value.trim() === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
           <Field label="Gültig ab" hint="Optionaler Beginn des Geltungszeitraums (JJJJ-MM-TT).">
@@ -1545,7 +1643,7 @@ export function BranchenregelwerkeEditor({
               aria-label="Gültig ab"
               value={regelwerkGueltigAbAnzeige(regelwerk)}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => setzeGueltigAbNormalisiert(prev, e.target.value))}
+              onChange={(e) => aktualisiereRegelwerk((prev) => setzeGueltigAbNormalisiert(prev, e.target.value))}
             />
           </Field>
           <Field label="Gültig bis" hint="Optionales Ende des Geltungszeitraums (JJJJ-MM-TT; ArbZG gilt stets fort).">
@@ -1554,7 +1652,7 @@ export function BranchenregelwerkeEditor({
               aria-label="Gültig bis"
               value={regelwerk.gueltigBis || ""}
               disabled={!darfSchreiben || laeuft}
-              onChange={(e) => setRegelwerk((prev) => ({ ...prev, gueltigBis: e.target.value === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+              onChange={(e) => aktualisiereRegelwerk((prev) => ({ ...prev, gueltigBis: e.target.value === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
           {istBdsw ? (
@@ -1830,13 +1928,42 @@ export function BranchenregelwerkeEditor({
           </div>
           <p className="p0-hinweis">
             {regelwerk.pflegePersonalbemessungS113c.hinweis}{" "}
-            {pebemUebersicht && pebemUebersicht.hinweis ? `${pebemUebersicht.hinweis} ` : ""}
+            {pebemHinweisText ? `${pebemHinweisText} ` : ""}
             {httpsUrlGueltig(regelwerk.pflegePersonalbemessungS113c.quellenUrl) && (
               <a href={regelwerk.pflegePersonalbemessungS113c.quellenUrl} target="_blank" rel="noopener noreferrer">
                 Gesetzliche Quelle (§ 113c SGB XI)
               </a>
             )}
           </p>
+          {pebemKonfigAktiv && pebemBundesanhaltswerte && (
+            <CrystalEinlass className="p0-einlass">
+              <div className="p0-auto-pills">
+                <b>Bundesrechtliche § 113c-VZÄ-Obergrenzen (15 gesetzliche Richtwerte)</b>
+                <Pill size="sm" tone="accent">nur Lesehinweis</Pill>
+              </div>
+              <p className="p0-hinweis">
+                VZÄ je Pflegebedürftigem (vollstationär) — Obergrenzen für Pflegesatzvereinbarungen, keine Mindestpersonalausstattung und keine bundeseinheitliche Mindest-Fachkraftquote. Verbindliche Untergrenzen regelt der jeweilige Landesrahmenvertrag.
+              </p>
+              <ul className="p0-reife-liste">
+                {PEBEM_BUNDES_GRUPPEN.map(([gruppenKey, gruppenTitel]) => (
+                  <li key={gruppenKey} className="p0-reife-zeile">
+                    <div className="p0-reife-text">
+                      <b>{gruppenTitel}</b>
+                      <small>{formatVzaeReihe(pebemBundesanhaltswerte[gruppenKey])}</small>
+                    </div>
+                  </li>
+                ))}
+                {pebemBundesanhaltswerte.gesamtVzaeObergrenzeJePg && (
+                  <li className="p0-reife-zeile">
+                    <div className="p0-reife-text">
+                      <b>Gesamt-Obergrenze (rechnerische Summe, VZÄ je Pflegebedürftigem)</b>
+                      <small>{formatVzaeReihe(pebemBundesanhaltswerte.gesamtVzaeObergrenzeJePg)}</small>
+                    </div>
+                  </li>
+                )}
+              </ul>
+            </CrystalEinlass>
+          )}
           {pebemKonfigAktiv && (
             <CrystalEinlass className="p0-einlass">
               <div className="p0-auto-pills">
@@ -1860,7 +1987,7 @@ export function BranchenregelwerkeEditor({
                   <Inp
                     id={`${uid}-pebem-ziel`}
                     type="number"
-                    step="0.01"
+                    step="0.0001"
                     min="0"
                     max="1"
                     inputMode="decimal"
@@ -1886,7 +2013,7 @@ export function BranchenregelwerkeEditor({
                       <Inp
                         id={`${uid}-pebem-ah-${pgKey}`}
                         type="number"
-                        step="0.01"
+                        step="0.0001"
                         min="0"
                         inputMode="decimal"
                         placeholder="offen"
@@ -1958,6 +2085,31 @@ export function BranchenregelwerkeEditor({
               />
             </Field>
           </div>
+          {pebemBewohnerAktiv && (
+            <CrystalEinlass className="p0-einlass">
+              <p className="p0-feldtag">Bewohner nach Pflegegrad (Prüfkontext)</p>
+              <p className="p0-hinweis">
+                Optionale Anzahl Pflegebedürftiger je Pflegegrad (PG 1–5) für die Auswertung der Obergrenzen und fehlender Pflegegrade.
+              </p>
+              <div className="p0-raster">
+                {PEBEM_PG_LABELS.map(([pgKey, pgLabel]) => (
+                  <Field key={pgKey} label={`Bewohner ${pgLabel}`}>
+                    <Inp
+                      id={`${uid}-pebem-bewohner-${pgKey}`}
+                      type="number"
+                      step="1"
+                      min="0"
+                      inputMode="numeric"
+                      placeholder="optional"
+                      value={pebemEingabe[pgKey]}
+                      disabled={laeuft}
+                      onChange={(e) => setPebemEingabe((prev) => ({ ...prev, [pgKey]: e.target.value }))}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </CrystalEinlass>
+          )}
           <CrystalEinlass className="p0-einlass">
             <div className="p0-kennzahlen">
               <div className="p0-wert">
@@ -1973,6 +2125,11 @@ export function BranchenregelwerkeEditor({
                   : "noch zu pflegen"}</b>
               </div>
             </div>
+            {pebemBewohnerAktiv && pebemPruefung.kennzahlen && typeof pebemPruefung.kennzahlen.bewohnerGesamt === "number" && (
+              <p className="p0-hinweis">
+                Erfasste Bewohner gesamt: {pebemPruefung.kennzahlen.bewohnerGesamt}
+              </p>
+            )}
             {!pebemPruefung.ok && pebemPruefung.fehler.length > 0 && (
               <div role="alert" className="p0-auto-bestaetigung">
                 <ul className="p0-liste">

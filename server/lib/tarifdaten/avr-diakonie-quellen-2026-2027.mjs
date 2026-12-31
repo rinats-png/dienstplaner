@@ -1126,28 +1126,28 @@ const OFFENE_DOKUMENTE = tiefFrieren([
 export const AVR_TARIFVORLAGE_ABWEICHUNGEN = tiefFrieren([
   {
     feld: "zuschlagssaetze[id=samstag].bedingung",
-    entwurfInTarifvorlagen: "„nicht bei regulärer Schicht- oder Wechselschichtarbeit“",
-    primaerquelleAvrdd20260901: "§ 20a Abs. 1 Satz 2 Buchst. f AVR.DD (S. 58) lautet wörtlich: „für Arbeit an Samstagen in der Zeit von 13.00 bis 21.00 Uhr 15 v. H.“ — ohne Schicht-/Wechselschicht-Ausschluss.",
+    entwurfInTarifvorlagen: "bereits angeglichen („ohne Schicht-/Wechselschicht-Ausschluss“)",
+    primaerquelleAvrdd20260901: "§ 20a Abs. 1 Satz 2 Buchst. f AVR.DD (S. 58) lautet wörtlich: „für Arbeit an Samstagen in der Zeit von 13.00 bis 21.00 Uhr 15 v. H.“ — ohne Schicht-/Wechselschicht-Ausschluss (in tarifvorlagen.mjs bereits umgesetzt).",
   },
   {
     feld: "zuschlagssaetze[id=feiertag-werktag].bedingung",
-    entwurfInTarifvorlagen: "„werktags; für 24.12. & 31.12. besteht nach § 20a kein genereller eigener Zeitzuschlag“",
-    primaerquelleAvrdd20260901: "Richtig für AVR.DD Bundesrahmen (§ 20a Buchst. d ist gestrichen). Wichtig: Regionale Werke (z. B. AVR DWBO, BAT-KF, AVR-Wü, AVR.KW, AR-AVR Baden) sehen dagegen eigene Zuschläge für 24.12./31.12. vor!",
+    entwurfInTarifvorlagen: "bereits angeglichen (inkl. Hinweis auf regionale Werke)",
+    primaerquelleAvrdd20260901: "Übereinstimmend mit § 20a Buchst. d AVR.DD (gestrichen): Im Bundesrahmen kein genereller eigener Zeitzuschlag für 24.12./31.12.; regionale Werke (z. B. AVR DWBO, BAT-KF, AVR-Wü, AVR.KW, AR-AVR Baden) sehen dagegen eigene Zuschläge vor (in tarifvorlagen.mjs bereits ergänzt).",
   },
   {
     feld: "zuschlagssaetze[id=bereitschaftsdienst-nacht]",
-    entwurfInTarifvorlagen: "Quelle „Anlage 8“, bezugsbasis „unbekannt“, zeitraumVon/Bis null",
-    primaerquelleAvrdd20260901: "§ 28b Abs. 6 AVR.DD (S. 83): Nicht-ärztliche Mitarbeitende in Krankenhäusern erhalten 15 v. H. des Überstundenentgelts gemäß Anlage 9 AVR für Bereitschaftsdienst von 21:00 bis 06:00 Uhr (nicht in Freizeit abgeltbar).",
+    entwurfInTarifvorlagen: "bereits angeglichen (§ 28b Abs. 6, zeitraumVon/Bis 21:00–06:00, bezugsbasis „anlage9_ueberstundenentgelt“); kumulativMitNacht weiterhin null",
+    primaerquelleAvrdd20260901: "§ 28b Abs. 6 AVR.DD (S. 83): Nicht-ärztliche Mitarbeitende in Krankenhäusern erhalten 15 v. H. des Überstundenentgelts gemäß Anlage 9 AVR für Bereitschaftsdienst von 21:00 bis 06:00 Uhr (nicht in Freizeit abgeltbar). In tarifvorlagen.mjs übernommen; kumulativMitNacht bleibt für § 28b Abs. 6 bewusst null.",
   },
   {
     feld: "zuschlagssaetze[*].kumulativMitNacht",
-    entwurfInTarifvorlagen: "null",
-    primaerquelleAvrdd20260901: "§ 20a Abs. 2 Unterabs. 1 AVR.DD (S. 58): Nur b), c) und f) schließen sich gegenseitig aus (höchster Zuschlag). Nachtarbeit e) und Überstunden a) stehen nicht in dieser Ausschlussliste.",
+    entwurfInTarifvorlagen: "bereits angeglichen: true für nacht, sonntag, feiertag-werktag, feiertag-sonntag und samstag; lediglich bereitschaftsdienst-nacht bleibt null",
+    primaerquelleAvrdd20260901: "§ 20a Abs. 2 Unterabs. 1 AVR.DD (S. 58): Nur b), c) und f) schließen sich gegenseitig aus (höchster Zuschlag). Nachtarbeit e) und Überstunden a) stehen nicht in dieser Ausschlussliste (für § 20a-Zeitzuschläge in tarifvorlagen.mjs bereits als kumulativMitNacht: true übernommen; § 28b Abs. 6 bleibt offen null).",
   },
   {
     feld: "einstellungenVorlage (wochenstunden, urlaubsanspruch, ruhezeit, maxTagesstunden, ausgleichWochen)",
-    entwurfInTarifvorlagen: "alle null",
-    primaerquelleAvrdd20260901: "Verifiziert: 39 h/Woche (§ 9 Abs. 1), 31 Arbeitstage Urlaub (§ 28a Abs. 1), 11 h Ruhezeit (10 h/9 h mit Ausgleich § 9a Abs. 3–4), 8 h/10 h Tageshöchstzeit (§ 9 Abs. 3), 1 Kalenderjahr Ausgleich (§ 9 Abs. 1 Satz 3).",
+    entwurfInTarifvorlagen: "alle null (bewusst zurückgestellt — HOLD Item 5)",
+    primaerquelleAvrdd20260901: "Verifiziert: 39 h/Woche (§ 9 Abs. 1), 31 Arbeitstage Urlaub (§ 28a Abs. 1), 11 h Ruhezeit (10 h/9 h mit Ausgleich § 9a Abs. 3–4), 8 h/10 h Tageshöchstzeit (§ 9 Abs. 3), 1 Kalenderjahr Ausgleich (§ 9 Abs. 1 Satz 3). Bleibt in tarifvorlagen.mjs bewusst null, damit der 52-Wochen-Ausgleichszeitraum nicht ungeprüft gegen die 24-Wochen-ArbZG-§ 3-Schranke gesetzt wird.",
   },
 ]);
 

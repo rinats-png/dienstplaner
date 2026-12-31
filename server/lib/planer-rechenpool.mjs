@@ -208,17 +208,27 @@ export function rechenpoolGrenzen(roh = {}) {
 }
 
 /**
+ * Realistisches kumuliertes Faden-Heap-Budget im 2048-MiB-Container (Referenz: `SPEICHER_BUDGET` in
+ * `server/lib/planer-auftrag.mjs`): 2048 − 320 (Hauptprozess) − 32 (Warteschlange) − 8 (Gehalten)
+ * − 32 (Ergebnisse) − 2 × 256 (Import-Parser) − 410 (20-%-Reserve) = 734 MiB für Planer-Fäden
+ * inkl. 2 × 48 MiB Grundlast ⇒ 638 MiB Heap-Obergrenze.
+ * Hinweis R1: ein gleichzeitiger `PRUEF_FADEN` (208 MiB inkl. Grundlast) ist darin noch nicht abgezogen
+ * (mit ihm sinkt der reale Rest auf 430 MiB < 472 MiB der zwei Standardfäden).
+ */
+export const RECHENPOOL_FADEN_BUDGET_MAX_MB = 638;
+
+/**
  * Reine Vorprüfung der Rechenpool-Grenzen ohne Änderung von `RECHENPOOL_FREIGABE`
  * oder `RECHENPOOL_VORGABEN` (19.02). Bewertet Bereichsverstöße, Kappungen,
- * das kumulierte Faden-Heap-Budget (Referenz: Containerlimit 2048 MB) sowie
- * offene Zielsystem-Messung und Betreiberfreigabe.
+ * das kumulierte Faden-Heap-Budget (Referenz: `RECHENPOOL_FADEN_BUDGET_MAX_MB` = 638 MiB im
+ * 2048-MiB-Container ohne gleichzeitigen `PRUEF_FADEN`) sowie offene Zielsystem-Messung und Betreiberfreigabe.
  * @param {Record<string, any>} [roh]
  * @param {{ messungVorhanden?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
  */
 export function rechenpoolVorpruefung(roh = {}, {
   messungVorhanden = false,
   betreiberFreigabe = false,
-  fadenBudgetMaxMb = 1536,
+  fadenBudgetMaxMb = RECHENPOOL_FADEN_BUDGET_MAX_MB,
 } = {}) {
   const g = rechenpoolGrenzen(roh);
   const abgelehnt = [];
@@ -247,7 +257,7 @@ export function rechenpoolVorpruefung(roh = {}, {
   }
   const fadenHeapHoechstMb = speicherHoechstMb(g);
   const gesamtFadenHeapMb = g.worker * fadenHeapHoechstMb;
-  const budgetMax = Number.isFinite(fadenBudgetMaxMb) && fadenBudgetMaxMb > 0 ? fadenBudgetMaxMb : 1536;
+  const budgetMax = Number.isFinite(fadenBudgetMaxMb) && fadenBudgetMaxMb > 0 ? fadenBudgetMaxMb : RECHENPOOL_FADEN_BUDGET_MAX_MB;
   const fehlend = [];
   if (abgelehnt.length > 0) fehlend.push("GRENZEN_UNGUELTIG");
   if (gesamtFadenHeapMb > budgetMax) fehlend.push("SPEICHER_LIMIT_RISIKO");

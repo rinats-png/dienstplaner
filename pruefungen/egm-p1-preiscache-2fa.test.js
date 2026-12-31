@@ -35,6 +35,8 @@ const ENV_KEYS = [
   "CENTRIC_PFEFFER",
   "CENTRIC_TARIFDURCHSETZUNG",
   "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG",
+  "CENTRIC_LOHNARTEN_EDITOR",
+  "CENTRIC_LOHN_ZUSCHLAGSBASIS",
 ];
 
 let wurzel, zustand, nr = 0;
@@ -370,5 +372,40 @@ describe("EGM P1 — Cold-Start-Preiscache auf Live-Routen", { timeout: 120000 }
     expect(P.preisCacheStand().dynamischeIds).toContain(DYN_ID);
     // Der neu geladene Stand ist wieder TTL-gecacht.
     expect((await PV.preisCacheAusStoreLaden(s)).quelle).toBe("cache");
+  });
+
+  it("W18-05: preisCacheVorladen fängt Ausnahmen auf /api/lohnarten, /api/zuschlagsbasis, /api/zuschlagsregeln und /api/monatsabschluss fail-closed als 503 ohne Pfad-Leck ab", async () => {
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS = "true";
+    const { store, B, P, VERSION, anfrage, betrieb } = await kaltstartLaden();
+    const PV = await import("../server/lib/preisverwaltung.mjs");
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const m0 = betrieb("m1", { tarif: "pro", preisversion: P.AKTUELLE_PREISVERSION });
+    m0.personen = [{ id: "l1", vorname: "L", nachname: "One", rolle: "leitung", eintritt: "2020-01-01" }];
+    await B.bestandSchreiben(store(), RAUM, { version: VERSION, mandanten: [m0] }, { durch: "Pruefung" });
+    const { token } = await sitzungAnlegen({
+      bestand: RAUM, name: "L One", rolle: "leitung", person: "l1",
+      betrieb: 0, mandantId: "m1", einheit: null, demo: false, zweifaktor: true,
+    }, 3600 * 1000);
+    const spy = vi.spyOn(PV, "preisCacheAusStoreLaden")
+      .mockRejectedValue(new Error("ENOENT: /srv/private/preis-cache.json"));
+    try {
+      for (const [pfad, rumpf] of [
+        ["/api/lohnarten", { lohnarten: {} }],
+        ["/api/zuschlagsbasis", { zuschlagsbasis: {} }],
+        ["/api/zuschlagsregeln", { zuschlaege: [] }],
+        ["/api/monatsabschluss", { aktion: "abschliessen", monat: "2026-11" }],
+      ]) {
+        const erg = await anfrage(pfad, { token, rumpf });
+        expect(erg.status, pfad).toBe(503);
+        expect(erg.code, pfad).toBe("TARIFPRUEFUNG_NICHT_VERFUEGBAR");
+        expect(erg.roh, pfad).not.toContain("/srv/private");
+        expect(erg.roh, pfad).not.toContain("preis-cache.json");
+        expect(erg.roh, pfad).not.toContain("ENOENT");
+      }
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -525,4 +525,11 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(vorschauSrc).toContain("rohVormerkung.eintraegeIds.includes(entryId)");
     expect(uploadSrc).toContain('width: "100%", maxWidth: "100%"');
   });
+
+  it("W18-05: AltplanVorschau prüft sitzRolle(sitz) statt sitz.person.rolle (Parität zu einsatz-auswertung & leitstand-hinweise)", () => {
+    auswertungSchalterSetzen({ altplanVorschau: true });
+    expect(zeig({ sitz: { zugangRolle: "leitung", person: { id: "p1", rolle: "mitarbeiter" }, mandant } })).toContain("data-altplan-vorschau");
+    expect(zeig({ sitz: { zugangRolle: "planer", person: { id: "l1", rolle: "leitung" }, mandant } })).toBe("");
+    expect(zeig({ sitz: { zugangRolle: "mitarbeiter", person: { id: "l1", rolle: "leitung" }, mandant } })).toBe("");
+  });
 });

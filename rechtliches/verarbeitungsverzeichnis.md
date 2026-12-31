@@ -17,7 +17,7 @@ Kunden führen für ihre Verarbeitung ein eigenes Verzeichnis. Ein Ausgangspunkt
     Datenschutzbeauftragte Person: nicht bestellt; Ansprechpartner ist der Verantwortliche (Betreiberangabe 11.12.2026; rechtliche Prüfung der Benennungspflicht offen, P-08)
     Verantwortlich bzw. Auftragsverarbeiter ist Rinat Schmidt als Einzelunternehmer (natürliche Person), handelnd im eigenen Namen unter der Geschäftsbezeichnung „CENTRIC Dienstplanung“ (`impressum.md`).
 
-**Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: B-12 Abgleich mit den IONOS-Vertragsunterlagen.]
+**Derzeitiger Stand (Betreiberangabe 09.12.2026):** keine echten Beschäftigtendaten (Angaben aus Testzugängen und Eingaben im öffentlichen Demozugang können von Interessenten stammen, siehe A4); kein Kundenvertrag nach Art. 28 DSGVO; keine Reichweitenmessung, kein Zahlungsdienst, keine Kundenverwaltungssoftware (CRM), kein Newsletterdienst. Mit IONOS besteht nach Betreiberangabe seit dem 09.12.2026 ein Vertrag zur Auftragsverarbeitung (Version 1.4, Stand 10/2026; Unterauftragnehmer siehe AVV Anlage 2). [ZU_KLAEREN: B-12 Abgleich mit den IONOS-Vertragsunterlagen; 8 Rückfragen am 29.12.2026 00:02 CET an IONOS versandt, bislang keine Eingangsbestätigung, kein Ticket und keine Antwort.]
 
 Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dieser Text ist KI-gestützt erstellt und nicht geprüft; das Stand-Datum der Revision ist kein Prüfdatum; Hinweise zu den Rechtsgrundlagen stehen in `datenschutz.md`.
 
@@ -101,7 +101,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Betroffene** | Nutzer (mittelbar), Administratoren |
 | **Daten** | Zähler, Statuscodes, Betreiberprotokoll (laut Betriebsdokumentation ohne Adressen und Texte), Verwalter- und Betreiberhandlungen mit Namen |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f; Art. 32 als Pflicht |
-| **Empfänger** | IONOS SE (Hosting, Sicherung); externer Alarmdienst im Quelltext Vorgabe aus [ZU_KLAEREN: B-09 eingerichtet (Anbieter) oder nicht] |
+| **Empfänger** | IONOS SE (Hosting, Sicherung; interne Sicherungsalarmierung `sicherung-alarm.mjs`, `*/15`-Lauf und ergänzender Abrufweg, seit 30.12.2026 über IONOS-SMTP an interne Betreiberpostfächer live, 4/4 Testmails bestätigt; Resend-Hostprüfer aus, kein externer Alarm-Drittdienst); [ZU_KLAEREN: B-09 weitergehende allgemeine Störungsalarmierung] |
 | **Löschfrist** | Aufbewahrung nicht festgelegt |
 
 ## A8 Softwareentwicklung (Hinweis, keine Verarbeitung von Kundendaten)

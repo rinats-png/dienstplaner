@@ -579,6 +579,16 @@ async function zahlungsverzugSchreibsperre(store, s, mandantId, ks, wer, aktionN
 async function tarifZugriffPruefen({ store, s, betrieb, funktionsNr, stichtag = heuteBerlin(), modus = "nutzen", pfad = null, art = "schreiben", k = "", wer = null, protokollFn = protokoll }) {
   return tarifZugriffListePruefen({ store, s, betrieb, pruefungen: [{ funktionsNr, modus }], stichtag, pfad, art, k, wer, protokollFn });
 }
+async function preisCacheVorladen(store, k, wer, pfad) {
+  if (tarifDurchsetzungModus() === "aus") return null;
+  try {
+    await preisCacheAusStoreLaden(store);
+    return null;
+  } catch {
+    await protokoll("schreiben", k, "abgewiesen", `Tarifzugriff ${pfad} (TARIFPRUEFUNG_NICHT_VERFUEGBAR)`, wer).catch(() => {});
+    return antwort({ ok: false, code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR", fehler: "Die Tarifprüfung ist derzeit nicht verfügbar." }, 503);
+  }
+}
 async function tarifVorabPruefen({ store, s, funktionsNr, modus = "nutzen", art = "schreiben", pfad = null, k, wer, protokollFn }) {
   if (tarifDurchsetzungModus() === "aus") return { ok: true, erg: null };
   let g;
@@ -3030,10 +3040,14 @@ async function behandeln(req, context, ctx) {
         /* 21.01: Server-Master der Ausfallkette (CENTRIC_AUSFALLKETTE_AN) — nur ein Kennzeichen für die Karte der Einstellungen; der Betriebs-Opt-in bleibt davon unabhängig. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
           && s.intelligence !== true && s.platzhalter !== true && AUSFALLKETTE_AN === true ? { ausfallketteMaster: true } : {}),
-        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
+        ...(s.rolle === "leitung" && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true && s.support !== true
+          && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzAuswertung: true } : {}),
         /* Nachweise verlängerter Einsätze (selber Schalter): auch für die eigene Person ohne Leitungsrolle. */
-        ...(s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
+        ...(s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true && s.support !== true
+          && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzNachweis: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
           && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
@@ -5798,7 +5812,8 @@ async function behandeln(req, context, ctx) {
       const bL = await bremse("schreiben", kL);
       if (!bL.frei) return zuVielAntwort(bL.wartet);
       const werL = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
-      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
+      const pcL = await preisCacheVorladen(store, kL, wer, "/api/lohnarten");
+      if (pcL) return pcL;
       return await unterRaumsperre(s.bestand, async () => {
         const mitL = await bestandLesenStreng(store, s.bestand);
         if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -5843,7 +5858,8 @@ async function behandeln(req, context, ctx) {
       const bZ = await bremse("schreiben", kZ);
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
       const werZ = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
-      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
+      const pcZ = await preisCacheVorladen(store, kZ, wer, "/api/zuschlagsbasis");
+      if (pcZ) return pcZ;
       return await unterRaumsperre(s.bestand, async () => {
         const mitZ = await bestandLesenStreng(store, s.bestand);
         if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -5888,7 +5904,8 @@ async function behandeln(req, context, ctx) {
       const bR = await bremse("schreiben", kR);
       if (!bR.frei) return zuVielAntwort(bR.wartet);
       const werR = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
-      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
+      const pcR = await preisCacheVorladen(store, kR, wer, "/api/zuschlagsregeln");
+      if (pcR) return pcR;
       return await unterRaumsperre(s.bestand, async () => {
         const mitR = await bestandLesenStreng(store, s.bestand);
         if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -6255,7 +6272,8 @@ async function behandeln(req, context, ctx) {
           if (aus !== WIEDERHOLEN) return aus;
         }
       }
-      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
+      const pcM = await preisCacheVorladen(store, kM, wer, "/api/monatsabschluss");
+      if (pcM) return pcM;
       return await unterRaumsperre(s.bestand, async () => {
         /* WP-48.7 (Stufe a, Schalter CENTRIC_ABSCHLUSS_SEGMENTWEISE, lib/abschluss-segmentweise.mjs): nur Kern und die Monate
            des Jahres bis zum Monat lesen, Kern + Scherbe des Monats schreiben. Sonst — und bei laufender Korrekturrevision

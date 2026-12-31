@@ -347,9 +347,9 @@ function NachfolgeEntwurfFormular({ vorlage, bisher, heuteTag, standardDurch, on
         </div>
       )}
       <p style={{ fontSize: 12, color: C.dim, lineHeight: 1.5, margin: "0 0 12px", maxWidth: "74ch" }}>
-        Legt eine neue lokale Entwurfsfassung über <code>tarifvorlageNeueVersion</code> an. Die eingefrorene
-        Ausgangsvorlage bleibt unverändert; alle Werte bleiben unbestätigt (offene Felder bleiben <code>wert: null</code>)
-        und erfordern eine erneute fachliche Prüfung und Freigabe.
+        Legt eine neue lokale Entwurfsfassung an. Die eingefrorene Ausgangsvorlage bleibt unverändert; alle Werte
+        bleiben unbestätigt (offene Felder bleiben leer bzw. unbestätigt) und erfordern eine erneute fachliche Prüfung
+        und Freigabe.
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <Btn size="sm" kind="primary" onClick={absenden}>Nachfolge-Entwurf anlegen</Btn>
@@ -473,7 +473,7 @@ function TarifvorlagenGerueste({ m, sitz }) {
         </div>
         <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, margin: "0 0 14px", maxWidth: "74ch" }}>
           Vorläufige Entwürfe auf Basis öffentlicher Registerabfragen (keine freigegebene Fassung).
-          Nicht belegte Werte bleiben ausdrücklich leer (<code>wert: null</code>); ablaufende oder
+          Nicht belegte Werte bleiben ausdrücklich leer (noch offen bzw. unbestätigt); ablaufende oder
           abgelaufene Fassungen erfordern einen neuen 2027-Nachfolge-Entwurf mit erneuter Prüfung.
         </p>
 

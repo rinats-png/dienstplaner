@@ -192,7 +192,7 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
     expect(ueberBudget.restNachweise).toContain("GRENZEN_UNGUELTIG");
     expect(ueberBudget.restNachweise).toContain("SPEICHER_LIMIT_RISIKO");
 
-    // Vollständiger Nachweis mit produktionsgleichen Pool-Grenzen (2 × 236 MB = 472 MB <= 1536 MB, 90 s > 1127 ms)
+    // Vollständiger Nachweis mit produktionsgleichen Pool-Grenzen (2 × 236 MB = 472 MB <= 638 MB, 90 s > 1127 ms)
     const komplett = rechenpoolFreigabeBericht(
       { worker: 2, laufzeitMs: 90_000, speicherMb: 192, jungMb: 24 },
       {

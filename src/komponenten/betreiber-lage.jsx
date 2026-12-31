@@ -392,6 +392,28 @@ export function TarifShadowKarte({ shadow }) {
   const nachTarif = gueltig ? topListe(shadow.prozessZaehler.nachTarif, "tarif") : [];
   const nachWeg = gueltig ? topListe(shadow.nachWeg, "weg") : [];
 
+  const striktRoh = gueltig ? shadow.striktAbgewiesen : undefined;
+  const zeigeStrikt = gueltig && (striktRoh !== undefined || shadow.durchsetzung === "strikt");
+  const striktGueltig = istObjekt(striktRoh)
+    && ganzzahl(striktRoh.gesamt) !== null
+    && istObjekt(striktRoh.prozessZaehler)
+    && ganzzahl(striktRoh.prozessZaehler.gesamt) !== null;
+  const striktHatSperren = striktGueltig && (striktRoh.gesamt > 0 || striktRoh.prozessZaehler.gesamt > 0);
+  const striktUnklar = zeigeStrikt && !striktGueltig;
+  const sNachFunktion = striktGueltig ? topListe(striktRoh.nachFunktion, "funktionsNr") : [];
+  const sNachCode = striktGueltig ? topListe(striktRoh.nachCode, "code") : [];
+  const sNachTarif = striktGueltig ? topListe(striktRoh.prozessZaehler.nachTarif, "tarif") : [];
+  const sNachWeg = striktGueltig ? topListe(striktRoh.nachWeg, "weg") : [];
+  const sNachRolle = striktGueltig ? topListe(striktRoh.nachRolle, "rolle") : [];
+  const shadowTon = gueltig && (shadow.befundeImFenster || striktHatSperren || (shadow.durchsetzung === "strikt" && striktUnklar)) ? "warn" : "ok";
+  const shadowLabel = gueltig && shadow.befundeImFenster
+    ? "Befunde offen"
+    : striktHatSperren
+      ? "Shadow: 0, 403 aktiv"
+      : (gueltig && shadow.durchsetzung === "strikt" && striktUnklar)
+        ? "Shadow: 0, 403 unklar"
+        : "0 Befunde";
+
   return (
     <Card style={{ marginBottom: 20 }}>
       <CardHead right={gueltig ? <Pill size="sm" tone={modusTon}>{`Modus ${shadow.durchsetzung}`}</Pill> : null}>
@@ -403,9 +425,7 @@ export function TarifShadowKarte({ shadow }) {
         </div>
       ) : (<>
         <div style={zeile()} role="status">
-          <Pill size="sm" tone={shadow.befundeImFenster ? "warn" : "ok"}>
-            {shadow.befundeImFenster ? "Befunde offen" : "0 Befunde"}
-          </Pill>
+          <Pill size="sm" tone={shadowTon}>{shadowLabel}</Pill>
           <span style={{ color: C.dim, ...NUM }}>
             {`Protokollfenster: ${zahl(shadow.gesamt)}, seit Neustart: ${zahl(shadow.prozessZaehler.gesamt)}`}
           </span>
@@ -421,6 +441,33 @@ export function TarifShadowKarte({ shadow }) {
             {nachWeg.length > 0 && <span>{`Pfade: ${nachWeg.join(", ")}`}</span>}
           </div>
         )}
+        {zeigeStrikt && (striktGueltig ? (<>
+          <div style={zeile()} role="status">
+            <Pill size="sm" tone={striktHatSperren ? "warn" : "ok"}>
+              {striktHatSperren ? "403 abgewiesen" : "0 Abweisungen (403)"}
+            </Pill>
+            <span style={{ color: C.dim, ...NUM }}>
+              {`Strikt-Abweisungen (403) — Protokollfenster: ${zahl(striktRoh.gesamt)}, seit Neustart: ${zahl(striktRoh.prozessZaehler.gesamt)}`}
+            </span>
+            {typeof striktRoh.letztesEreignis === "string" && striktRoh.letztesEreignis && (
+              <span style={{ color: C.dimmer }}>{`Zuletzt ${zeitText(striktRoh.letztesEreignis)}`}</span>
+            )}
+          </div>
+          {(sNachFunktion.length > 0 || sNachCode.length > 0 || sNachTarif.length > 0 || sNachWeg.length > 0 || sNachRolle.length > 0) && (
+            <div style={{ ...zeile(), color: C.dim, ...NUM }}>
+              {sNachFunktion.length > 0 && <span>{`Funktionen (403): ${sNachFunktion.join(", ")}`}</span>}
+              {sNachCode.length > 0 && <span>{`Codes (403): ${sNachCode.join(", ")}`}</span>}
+              {sNachTarif.length > 0 && <span>{`Tarife (403, Prozess): ${sNachTarif.join(", ")}`}</span>}
+              {sNachWeg.length > 0 && <span>{`Pfade (403): ${sNachWeg.join(", ")}`}</span>}
+              {sNachRolle.length > 0 && <span>{`Rollen (403): ${sNachRolle.join(", ")}`}</span>}
+            </div>
+          )}
+        </>) : (
+          <div style={zeile()} role="status">
+            <Pill size="sm" tone="warn">nicht lesbar</Pill>
+            <span style={{ color: C.dim }}>Strikt-Abweisungen (403) nicht verfügbar.</span>
+          </div>
+        ))}
       </>)}
       <div style={{ ...zeile(), color: C.dim }}>
         Aggregiert ohne Personen- oder Mandantenbezug. Lese-Pfade erscheinen nicht im dauerhaften Protokoll; der Prozesszähler gilt seit dem letzten Neustart.

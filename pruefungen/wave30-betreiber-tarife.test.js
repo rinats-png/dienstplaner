@@ -292,6 +292,68 @@ describe("Wave 30: /lage Audit- & Shadow-Sichtbarkeit (05.04, FB5-02, 08.03)", (
     expect(befund).toContain("Befunde offen");
     expect(befund).toContain("T6 (2)");
     expect(befund).toContain("basis (2)");
+
+    const striktSperren = renderToStaticMarkup(React.createElement(TarifShadowKarte, {
+      shadow: {
+        durchsetzung: "strikt",
+        befundeImFenster: false,
+        gesamt: 0,
+        prozessZaehler: { gesamt: 0, nachTarif: [] },
+        nachFunktion: [],
+        nachCode: [],
+        nachWeg: [],
+        striktAbgewiesen: {
+          gesamt: 3,
+          letztesEreignis: "2026-12-31T04:00:00.000Z",
+          nachFunktion: [{ funktionsNr: "S6", anzahl: 2 }, { funktionsNr: "T6", anzahl: 1 }],
+          nachCode: [{ code: "TARIF_FUNKTION_NICHT_ENTHALTEN", anzahl: 3 }],
+          nachWeg: [{ weg: "/api/monatsabschluss", anzahl: 2 }, { weg: "boese?param=1", anzahl: 1 }],
+          nachRolle: [{ rolle: "leitung", anzahl: 3 }],
+          prozessZaehler: {
+            gesamt: 2,
+            nachTarif: [{ tarif: "unbekannt", anzahl: 2 }],
+          },
+        },
+      },
+    }));
+    expect(striktSperren).toContain("Modus strikt");
+    expect(striktSperren).not.toContain(">0 Befunde<");
+    expect(striktSperren).toContain("Shadow: 0, 403 aktiv");
+    expect(striktSperren).toContain("403 abgewiesen");
+    expect(striktSperren).toContain("Protokollfenster: 3, seit Neustart: 2");
+    expect(striktSperren).toContain("Funktionen (403): S6 (2), T6 (1)");
+    expect(striktSperren).toContain("Codes (403): TARIF_FUNKTION_NICHT_ENTHALTEN (3)");
+    expect(striktSperren).toContain("Tarife (403, Prozess): unbekannt (2)");
+    expect(striktSperren).toContain("Pfade (403): /api/monatsabschluss (2)");
+    expect(striktSperren).toContain("Rollen (403): leitung (3)");
+    expect(striktSperren).not.toContain("param=1");
+
+    const striktFehlt = renderToStaticMarkup(React.createElement(TarifShadowKarte, {
+      shadow: {
+        durchsetzung: "strikt",
+        befundeImFenster: false,
+        gesamt: 0,
+        prozessZaehler: { gesamt: 0, nachTarif: [] },
+      },
+    }));
+    expect(striktFehlt).not.toContain(">0 Befunde<");
+    expect(striktFehlt).toContain("nicht lesbar");
+    expect(striktFehlt).toContain("Strikt-Abweisungen (403) nicht verfügbar.");
+
+    const striktSauber = renderToStaticMarkup(React.createElement(TarifShadowKarte, {
+      shadow: {
+        durchsetzung: "strikt",
+        befundeImFenster: false,
+        gesamt: 0,
+        prozessZaehler: { gesamt: 0, nachTarif: [] },
+        striktAbgewiesen: {
+          gesamt: 0,
+          prozessZaehler: { gesamt: 0, nachTarif: [] },
+        },
+      },
+    }));
+    expect(striktSauber).toContain("0 Befunde");
+    expect(striktSauber).toContain("0 Abweisungen (403)");
   });
 });
 

@@ -25,7 +25,7 @@ const PFEFFER = "pfeffer-w85-nur-zum-pruefen-0123456789";
 const SCHALTER = "CENTRIC_TARIFWECHSEL_ZUSTIMMUNG";
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 
-let wurzel, zustand, laden, daten, B, sitzungAnlegen, K, ZF, BZ, P, R, RA, schutz, VERSION, branchenbestand, SITZUNGEN, preis;
+let wurzel, zustand, laden, daten, B, sitzungAnlegen, K, ZF, BZ, P, R, RA, schutz, VERSION, branchenbestand, SITZUNGEN, preis, preisAnteilig, TZ;
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-w85-"));
@@ -49,7 +49,8 @@ beforeAll(async () => {
   RA = await import("../server/lib/rechnungsausgang.mjs");
   ({ VERSION } = await import("../src/migration.js"));
   ({ branchenbestand, SITZUNGEN } = await import("./hilfen/branchenbetrieb.mjs"));
-  ({ preis } = await import("../src/lib/fachlogik.js"));
+  ({ preis, preisAnteilig } = await import("../src/lib/fachlogik.js"));
+  TZ = await import("../server/lib/tarifzugriff.mjs");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(JETZT));
 }, 120000);
@@ -125,6 +126,28 @@ describe("L — rein: Tarif im Monat und Wechsel mit Zustimmung", () => {
   });
   it("neuer Betrieb: kein Verlauf aus dem Client (preisfelderNeu)", () => {
     expect(P.preisfelderNeu(vertrag({ tarifVerlauf: [EINTRAG()] }))).not.toHaveProperty("tarifVerlauf");
+  });
+  it("W18-01: Erst-Tarifzuweisung bei tarif null/undefined/\"\" erzeugt gültigen String-Verlauf (kein 409 TARIFVERLAUF_UNLESBAR)", () => {
+    for (const leer of [null, undefined, ""]) {
+      const m0 = vertrag({ tarif: leer });
+      const w = P.tarifWechseln(m0, ANGABE({ zu: "pro" }), { heute: HEUTE, von: "Betreiber (synthetisch)" });
+      expect(w.ok, String(leer)).toBe(true);
+      expect(typeof w.eintrag.von_tarif, `von_tarif Typ bei ${String(leer)}`).toBe("string");
+      expect(w.eintrag.von_tarif).toBe("");
+      expect(w.eintrag.zu_tarif).toBe("pro");
+      expect(w.felder.tarif).toBe("");
+      const nachher = { ...m0, ...w.felder };
+      expect(P.tarifImMonat(nachher, "2026-12")).toBe("");
+      expect(P.tarifImMonat(nachher, "2027-01")).toBe("pro");
+      const zugriffVorher = TZ.pruefeTarifZugriff({ betrieb: nachher, funktionsNr: "S6", stichtag: "2026-12-15", rolle: "leitung", durchsetzung: "strikt" });
+      expect(zugriffVorher.blockiert).toBe(true);
+      expect(zugriffVorher.status).toBe(403);
+      const w2 = P.tarifWechseln(nachher, ANGABE({ zu: "enterprise" }), { heute: "2027-01-05", von: "Betreiber (synthetisch)" });
+      expect(w2.ok, `Folgewechsel bei ${String(leer)}`).toBe(true);
+      expect(w2.eintrag.von_tarif).toBe("pro");
+      expect(w2.eintrag.zu_tarif).toBe("enterprise");
+      expect(w2.felder.tarifVerlauf).toHaveLength(2);
+    }
   });
 });
 
@@ -230,6 +253,27 @@ describe("S — Schreib- und Lesewege", () => {
     expect(preis(db(m), m, "2026-12").stufe.id).toBe("enterprise");
     expect(preis(db(m), m, "2027-01").stufe.id).toBe("basis");
     expect(preis(db(b()), b(), "2026-12").stufe.id).toBe("basis");
+  });
+  it("W18-01: fachlogik.preis() und preisAnteilig() fallen bei fehlendem/ungültigem Tarif nicht still auf Basis (89 €) zurück", () => {
+    const basis = (tarif) => ({ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], personen: [], abweichungen: {}, status: "aktiv",
+      preisgestaltung: {}, pakete: [], preisversion: P.AKTUELLE_PREISVERSION, preisversionZustimmungen: [], ...(tarif !== undefined ? { tarif } : {}) });
+    const db = (m) => ({ tarife: [], mandanten: [m] });
+    for (const leer of [null, undefined, "", "kein_tarif"]) {
+      const m = basis(leer);
+      const p = preis(db(m), m, "2026-12");
+      expect(p.tarifFehlt, String(leer)).toBe(true);
+      expect(p.t.name, String(leer)).toBe("Ohne Tarif");
+      expect(p.stufe.id, String(leer)).toBeNull();
+      expect(p.grund, String(leer)).toBe(0);
+      expect(p.gesamt, String(leer)).toBe(0);
+      expect(p.wirksam, String(leer)).toBe(0);
+      expect(p.zahlt, String(leer)).toBe(false);
+      expect(p.rechnung, String(leer)).toBeNull();
+      expect(p.gestaltung.text, String(leer)).toBe("Kein gültiger Tarif hinterlegt");
+      const pa = preisAnteilig(db(m), m, "2026-12");
+      expect(pa.gesamt, String(leer)).toBe(0);
+      expect(pa.wirksam, String(leer)).toBe(0);
+    }
   });
 });
 
@@ -350,5 +394,27 @@ describe("H — echter Handler POST /api/tarifwechsel", { timeout: 240000 }, () 
     expect(put.status, put.roh).toBe(422);
     expect(put.code).toBe(P.TARIFWECHSEL_CODE.EIGENER_WEG);
     expect((await gespeichert(raum)).mandanten[0]).toMatchObject({ tarif: "pro" });
+  });
+  it("W18-01: POST /api/tarifwechsel mit tarif: null erzeugt keinen korrupten Verlauf; Folgewechsel im Folgemonat gelingt (kein 409)", async () => {
+    an();
+    const raum = "w85-ersttarif-null";
+    await schreiben(raum, { tarif: null });
+    const b = await betreiber(raum);
+    const r1 = await wechseln(b.t, { zu: "pro", zweifaktor: b.code() });
+    expect(r1.status, r1.roh).toBe(200);
+    expect(r1).toMatchObject({ ok: true, tarif: "", ab: "2027-01" });
+    const m1 = (await gespeichert(raum)).mandanten[0];
+    expect(m1.tarifVerlauf).toHaveLength(1);
+    expect(typeof m1.tarifVerlauf[0].von_tarif).toBe("string");
+    expect(m1.tarifVerlauf[0].von_tarif).toBe("");
+    expect(P.tarifImMonat(m1, "2026-12")).toBe("");
+    expect(P.tarifImMonat(m1, "2027-01")).toBe("pro");
+    vi.setSystemTime(new Date("2027-01-05T09:00:00Z"));
+    const b2 = await betreiber(raum);
+    const r2 = await wechseln(b2.t, { zu: "enterprise", zweifaktor: b2.code() });
+    expect(r2.status, r2.roh).toBe(200);
+    const m2 = (await gespeichert(raum)).mandanten[0];
+    expect(m2.tarifVerlauf).toHaveLength(2);
+    expect(m2.tarifVerlauf[1]).toMatchObject({ ab: "2027-02", von_tarif: "pro", zu_tarif: "enterprise" });
   });
 });

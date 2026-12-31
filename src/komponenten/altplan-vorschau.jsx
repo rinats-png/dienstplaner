@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
+import { sitzRolle } from "../lib/planer-oberflaeche.js";
 import {
   ALTPLAN_LESEGRENZEN,
   altplanDekodieren,
@@ -302,11 +303,12 @@ function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektu
 }
 
 export function AltplanVorschau({ sitz, api = SP, start = null }) {
-  if (!auswertungAn("altplanVorschau") || !sitz || !sitz.person || sitz.person.rolle !== "leitung" || !sitz.mandant) return null;
+  const rolle = sitzRolle(sitz);
+  if (!auswertungAn("altplanVorschau") || !sitz || !sitz.person || rolle !== "leitung" || !sitz.mandant) return null;
   if (sitz.gueltig === false) return null;
   const ablaufMs = parseAblaufMs(sitz.ablauf);
   if (ablaufMs !== null && Date.now() >= ablaufMs) return null;
-  const zugangsSchluessel = `${sitz.mandant.id || ""}|${sitz.person.id || ""}|${sitz.person.rolle}|${ablaufMs || ""}`;
+  const zugangsSchluessel = `${sitz.mandant.id || ""}|${sitz.person.id || ""}|${rolle}|${ablaufMs || ""}`;
   return <Karte key={zugangsSchluessel} mandant={sitz.mandant} api={api} start={start} zugangsSchluessel={zugangsSchluessel} ablaufMs={ablaufMs} />;
 }
 
