@@ -603,7 +603,11 @@ export async function ausfallVorschlag(o) {
   if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
   const roh = bestand && Array.isArray(bestand.mandanten) && istObj(bestand.mandanten[idx]) ? bestand.mandanten[idx] : null;
   const sicht = sichtVon(bestand, sitzung, idx);
-  if (liste(sicht.personen).length > AUSFALL_GRENZEN.personen) throw EINGABE();
+  if (liste(sicht.personen).length > AUSFALL_GRENZEN.personen) {
+    const f = /** @type {any} */ (EINGABE());
+    f.grund = "personen-grenze";
+    throw f;
+  }
 
   const r = rechenbar(sicht);
   const person = (id) => r.personen.find((x) => gleich(x.id, id));
