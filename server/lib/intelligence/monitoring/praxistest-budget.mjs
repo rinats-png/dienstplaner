@@ -315,19 +315,29 @@ export function validierePraxistestKonfig(eingabe, { jetzt: _jetzt = undefined }
   const ersetztAlteTestgrenzeMikro = intFeld("ersetztAlteTestgrenzeMikro", std.ersetztAlteTestgrenzeMikro, 0);
 
   // Rückwärtskompatibilitäts-Guard: ältere 14,75-€-Aufrufe ohne technischeKiPruefungBudgetMikro
-  // erhalten Default 0, sofern geschuetzteRestreserveMikro explizit gesetzt ist und +3,00 € das Prepaid überstiege.
+  // erhalten Default 0 ausschließlich dann, wenn geschuetzteRestreserveMikro über der neuen Vorgabe (11,75 €) liegt,
+  // gesamtBudgetMikro das Standardbudget (40,00 €) nicht übersteigt und +3,00 € prepaidBasisMikro überschreitet.
   const techExplizit = Object.hasOwn(eingabe, "technischeKiPruefungBudgetMikro")
     && eingabe.technischeKiPruefungBudgetMikro !== undefined;
   const reserveExplizit = Object.hasOwn(eingabe, "geschuetzteRestreserveMikro")
     && eingabe.geschuetzteRestreserveMikro !== undefined;
   let techDefault = std.technischeKiPruefungBudgetMikro;
-  if (!techExplizit && reserveExplizit && gesamtBudgetMikro !== null && geschuetzteRestreserveMikro !== null && prepaidBasisMikro !== null) {
+  if (
+    !techExplizit
+    && reserveExplizit
+    && geschuetzteRestreserveMikro !== null
+    && geschuetzteRestreserveMikro > std.geschuetzteRestreserveMikro
+    && gesamtBudgetMikro !== null
+    && gesamtBudgetMikro <= std.gesamtBudgetMikro
+    && prepaidBasisMikro !== null
+  ) {
     const probeZwischen = addiereSicher(gesamtBudgetMikro, std.technischeKiPruefungBudgetMikro);
     const probeSumme = probeZwischen === null ? null : addiereSicher(probeZwischen, geschuetzteRestreserveMikro);
-    if (probeSumme === null || probeSumme > prepaidBasisMikro) {
+    if (probeSumme !== null && probeSumme > prepaidBasisMikro) {
       techDefault = 0;
     }
   }
+  // Explizite 0 bleibt zulässig für künftige Freigabe/Migration nach Testabschluss.
   const technischeKiPruefungBudgetMikro = techExplizit
     ? intFeld("technischeKiPruefungBudgetMikro", techDefault, 0)
     : techDefault;
@@ -392,8 +402,11 @@ export function validierePraxistestKonfig(eingabe, { jetzt: _jetzt = undefined }
   }
 
   if (phasenMikro && gesamtBudgetMikro !== null) {
-    const summePhasen = phasenMikro.erstlauf + phasenMikro.wiederholung + phasenMikro.belastungstest;
-    if (!Number.isSafeInteger(summePhasen) || summePhasen !== gesamtBudgetMikro) {
+    const phasenZwischen = addiereSicher(phasenMikro.erstlauf, phasenMikro.wiederholung);
+    const summePhasen = phasenZwischen === null
+      ? null
+      : addiereSicher(phasenZwischen, phasenMikro.belastungstest);
+    if (summePhasen === null || summePhasen !== gesamtBudgetMikro) {
       fehler.push("Summe von phasenMikro muss exakt gesamtBudgetMikro entsprechen.");
     }
   }

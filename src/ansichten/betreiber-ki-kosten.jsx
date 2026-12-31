@@ -1020,16 +1020,25 @@ function praxistestStatusMeta(statusKey, gesamtBudgetEuro) {
 export function normalisierePraxistest(roh) {
   if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
   const statusKey = String(roh.effektiverStatus || roh.status || "").trim().toLowerCase();
-  const prepaidBasisEuro = mikroZuEuro(roh.prepaidBasisMikro);
-  const gcpGuthabenEuro = mikroZuEuro(roh.gcpGuthabenMikro);
   const konfigRoh = (roh.konfig && typeof roh.konfig === "object" && !Array.isArray(roh.konfig)) ? roh.konfig : {};
+  const prepaidBasisMikro = istZahl(roh.prepaidBasisMikro)
+    ? roh.prepaidBasisMikro
+    : (istZahl(roh.prepaidBasisEffektivMikro) ? roh.prepaidBasisEffektivMikro : konfigRoh.prepaidBasisMikro);
+  const prepaidBasisEuro = mikroZuEuro(prepaidBasisMikro);
+  const gcpGuthabenMikro = istZahl(roh.gcpGuthabenMikro)
+    ? roh.gcpGuthabenMikro
+    : konfigRoh.gcpGuthabenMikro;
+  const gcpGuthabenEuro = mikroZuEuro(gcpGuthabenMikro);
+  const automatischeAufladungAktiv = typeof roh.automatischeAufladungAktiv === "boolean"
+    ? roh.automatischeAufladungAktiv
+    : (typeof konfigRoh.automatischeAufladungAktiv === "boolean" ? konfigRoh.automatischeAufladungAktiv : null);
   const geschuetzteRestreserveMikro = istZahl(roh.geschuetzteRestreserveMikro)
     ? roh.geschuetzteRestreserveMikro
     : konfigRoh.geschuetzteRestreserveMikro;
   const geschuetzteRestreserveEuro = mikroZuEuro(geschuetzteRestreserveMikro);
   const technischeKiPruefungBudgetMikro = istZahl(roh.technischeKiPruefungBudgetMikro)
     ? roh.technischeKiPruefungBudgetMikro
-    : konfigRoh.technischeKiPruefungBudgetMikro;
+    : (istZahl(konfigRoh.technischeKiPruefungBudgetMikro) ? konfigRoh.technischeKiPruefungBudgetMikro : null);
   const technischeKiPruefungBudgetEuro = mikroZuEuro(technischeKiPruefungBudgetMikro);
   const techZulMikro = istZahl(roh.technischeKiPruefungZulaessigerVerbrauchMikro)
     ? roh.technischeKiPruefungZulaessigerVerbrauchMikro
@@ -1103,7 +1112,7 @@ export function normalisierePraxistest(roh) {
     regulaereGrenzenAktiv: roh.regulaereGrenzenAktiv === true,
     prepaidBasisEuro,
     gcpGuthabenEuro,
-    automatischeAufladungAktiv: typeof roh.automatischeAufladungAktiv === "boolean" ? roh.automatischeAufladungAktiv : null,
+    automatischeAufladungAktiv,
     geschuetzteRestreserveEuro,
     technischeKiPruefungBudgetEuro,
     technischeKiPruefungStatus,
@@ -1273,7 +1282,11 @@ function PraxistestBudgetKarte({ praxistest }) {
               <span className="c15-kik-kpi-label">Technische KI-Prüfung</span>
               <strong className="c15-kik-kpi-wert">{formatEuro(pt.technischeKiPruefungBudgetEuro)}</strong>
               <span className="c15-kik-kpi-sub">
-                gesperrt bis Testfreigabe · zulässiger Verbrauch {formatEuro(pt.technischeKiPruefungZulaessigerVerbrauchEuro)}
+                {pt.technischeKiPruefungBudgetEuro === null
+                  ? "nicht separat ausgewiesen"
+                  : (!pt.technischeKiPruefungFreigegeben || pt.technischeKiPruefungStatus === "gesperrt_teststopp"
+                    ? `gesperrt bis Testfreigabe · zulässiger Verbrauch ${formatEuro(pt.technischeKiPruefungZulaessigerVerbrauchEuro)}`
+                    : `zulässiger Verbrauch ${formatEuro(pt.technischeKiPruefungZulaessigerVerbrauchEuro)}`)}
               </span>
             </article>
             <article className="c15-kik-kpi c15-kik-kpi--ok" data-testid="ki-pt-reserve">
