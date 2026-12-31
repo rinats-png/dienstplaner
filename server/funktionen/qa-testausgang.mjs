@@ -281,6 +281,7 @@ export const config = {
     "/api/qa/testausgang/leeren",
   ],
   aktiv: () => qaModusAktiv(),
+  lesegrenze: true,
   ohneSitzungMax: 16 * 1024,
   rumpfMax: 64 * 1024,
 };

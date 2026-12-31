@@ -10,7 +10,7 @@ import { kontoSitzungFuerArbeit, kennungBrauchbar, markerAnlegen, markerLoeschen
   from "./accountsitzungen.mjs";
 import { rollenPflicht, zweifaktorRolle } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorAktiv } from "./kontofaktor.mjs";
-import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { stelleDerKennung } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
@@ -315,6 +315,10 @@ export async function betriebWaehlen(store,
   try { faktorAktiv = await kontoFaktorAktiv(store, accountId); } catch { faktorAktiv = null; }
   const mitFaktor = faktorAktiv === true && !!(kontoMitFaktor && kontoMitFaktor.ok && kontoMitFaktor.zweifaktor === true);
   if (faktorAktiv !== false && !mitFaktor) return absage("zweifaktor-pflicht");
+  /* W30-F8 (BE-2 A1, Tiefenschutz wie accountanmeldung.mjs / arbeitssitzung.mjs): Zeigt die Ablage keinen aktiven
+     Faktor, prüft betriebWaehlen das Konto-Widerrufbuch direkt — eine Sitzung ohne Faktor öffnet keinen Betrieb,
+     wenn der Faktor laut Buch Pflicht ist (fail-closed; nicht prüfbar wirft → 503 wie kontoZugangImBuch). */
+  if (!mitFaktor && await kontoFaktorPflichtImBuch(store, accountId)) return absage("zweifaktor-pflicht");
   /* OPT-4: Die Pflicht gilt auch je Konto (`faktorPflicht`, gesetzt mit dem Ersteinrichtungscode) — unabhängig vom
      Schalter, wie `pflichtErzwungen` für einen Zugang aus der Ersteinrichtung. Maßgeblich sind wieder beide Rollen. */
   const kontoPflicht = konto.faktorPflicht === true;
