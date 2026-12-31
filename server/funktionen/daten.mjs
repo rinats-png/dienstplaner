@@ -3024,7 +3024,8 @@ async function behandeln(req, context, ctx) {
            beiden Schaltern (plaus entsteht nur an Stempeln mit Zeitmodell 2); AUS: keine Angabe. */
         ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),
         /* Auswertungskarten der Oberfläche: nur Kennzeichen (Leitung; Hinweise auch Planung); Inhalt und Rechte beim jeweiligen Weg. */
-        ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
+        ...(s.rolle === "leitung" && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true && s.support !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.nurSicherung !== true
           && s.intelligence !== true && s.platzhalter !== true && s.support !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
         /* 54-F12/F11/F4: Nur Kennzeichen für die Anzeige gespeicherter KI-Nachtlauf-Entwürfe; Rechte und Gates prüft GET /api/leitstand-hinweise selbst. */
@@ -3078,7 +3079,7 @@ async function behandeln(req, context, ctx) {
         ...(s.demo !== true && s.nurSicherung !== true && s.rolle !== "betreiber" && !!s.mandantId && darf(s.rolle, "roles.assign") && einladungStapelAn()
           ? { einladungStapel: true } : {}),
         /* PB-29 (Wave-27): Angebot des Mitbestimmungs-Workflows über GET /api/bestand statt 404-Probe beim Mounten. */
-        ...(s.demo !== true && s.nurSicherung !== true && s.intelligence !== true && s.platzhalter !== true
+        ...(s.demo !== true && s.nurSicherung !== true && s.intelligence !== true && s.platzhalter !== true && s.support !== true
           && (s.rolle === "leitung" || s.rolle === "planer" || s.rolle === "betriebsrat")
           && mitbestimmungWorkflowSchalterAn()
           ? { mitbestimmungWorkflow: true } : {}),

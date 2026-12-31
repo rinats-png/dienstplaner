@@ -213,6 +213,14 @@ describe("WR-01 (W-R01) — Abrechnungs-Datenmodell, Schalter & Cent-Arithmetik"
     expect(euroZuCent("12.34,56")).toBeNull();
     expect(euroZuCent("1,2.34")).toBeNull();
     expect(euroZuCent("1.2345,67")).toBeNull();
+    expect(euroZuCent("0.123,45")).toBeNull();
+    expect(euroZuCent("0,123.45")).toBeNull();
+    expect(euroZuCent("00.123,45")).toBeNull();
+    expect(euroZuCent("01.234,56")).toBeNull();
+    expect(euroZuCent("0.000,00")).toBeNull();
+    expect(euroZuCent("0,50")).toBe(50);
+    expect(euroZuCent("0.50")).toBe(50);
+    expect(euroZuCent("0")).toBe(0);
     expect(euroZuCent("99,9")).toBe(9990);
     expect(euroZuCent(-0)).toBe(0);
     expect(euroZuCent(125n)).toBe(12500);

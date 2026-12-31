@@ -324,6 +324,8 @@ describe("WR-06: Betreiber-KPIs & Buchhaltungsexporte (CSV, DATEV EXTF, XLSX, ZI
       .toThrow("GEMISCHTE_WAEHRUNGEN");
     const eurOnly = betreiberKpisBerechnen({ zustand: zMixed, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", waehrung: "EUR" });
     expect(eurOnly).toMatchObject({ waehrung: "EUR", fakturiertNettoCent: 10000, fakturiertBruttoCent: 11900 });
+    expect(() => betreiberKpisBerechnen({ zustand: zMixed, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", waehrung: "EURO" }))
+      .toThrow("WAEHRUNG_UNGUELTIG");
     expect(() => exportErzeugen({ art: "rechnungsjournal", format: "datev_extf", zustand: zMixed, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31" }))
       .toThrow("DATEV_NUR_EUR_UNTERSTUETZT");
     expect(() => exportErzeugen({ art: "jahresauswertung", format: "datev_extf", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-12-31" }))

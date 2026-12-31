@@ -559,7 +559,7 @@ export function betreiberKpisBerechnen(eingabe = {}) {
 
   const zielWaehrung = waehrung !== null && waehrung !== undefined ? waehrungCode(waehrung) : null;
   if (waehrung !== null && waehrung !== undefined && !zielWaehrung) {
-    throw new TypeError("Ungültige Filterwährung.");
+    throw new Error("WAEHRUNG_UNGUELTIG");
   }
   let erkannteWaehrung = zielWaehrung;
   const waehrungPruefen = (w) => {

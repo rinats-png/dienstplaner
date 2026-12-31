@@ -244,6 +244,12 @@ html[data-v4-aktiv] button:not([class]){min-height:24px;}
 @media (pointer: coarse){
   html[data-v4-aktiv] button:not([class]){min-height:44px !important;}
 }
+
+/* W21-05: iOS-Safari-Auto-Zoom im Einstieg verhindern (z. B. ZInp in betreiber-2fa.jsx auf main.jsx, wo rahmenStil() fehlt);
+   Desktop mit feinem Zeiger (> 560 px, Höhe > 500 px) bleibt unverändert. */
+@media (max-width: 560px), (max-height: 500px) and (orientation: landscape), (pointer: coarse){
+  html[data-v4-aktiv] :is(.inp:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .sel, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="color"]):not([type="hidden"]):not([type="file"])){font-size:16px !important;}
+}
 `;
 
 export const v4Stil = () => v4Variablen() + v4Komponenten();

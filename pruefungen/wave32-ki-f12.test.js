@@ -783,6 +783,12 @@ describe("W02a 54-F12 · Crystal-1.5-UI & Client-Helper", () => {
       expect(robustHtml).toContain("Hinweis ohne ID");
       expect(robustHtml).toContain("Überstundengrenze");
       expect(robustHtml).not.toContain("function toString()");
+
+      // W21-01: personVorhanden-Parität zu einsatz-auswertung.jsx
+      expect(renderToStaticMarkup(h(LeitstandHinweise, { sitz: { person: { rolle: "leitung" } } }))).toBe("");
+      expect(renderToStaticMarkup(h(LeitstandHinweise, { sitz: { person: { id: "   ", rolle: "leitung" } } }))).toBe("");
+      expect(renderToStaticMarkup(h(LeitstandHinweise, { sitz: { person: { id: Number.NaN, rolle: "leitung" } } }))).toBe("");
+      expect(renderToStaticMarkup(h(LeitstandHinweise, { sitz: { person: { id: 7, rolle: "leitung" } } }))).toContain("data-leitstand-hinweise");
     } finally {
       auswertungSchalterSetzen({});
     }

@@ -492,6 +492,10 @@ describe("W8-A (1+2): Lohnfreigabe-Einzelrecht durchgängig (Server, Aktion, UI,
     expect(hatLohnfreigabeEinzelrecht(basisSitz({}, { zugangRolle: "leitung" }), "2027-04-15")).toBe(false);
     expect(hatLohnfreigabeEinzelrecht(basisSitz({}, { zugangRolle: "planer" }), "2027-04-15")).toBe(true);
     expect(hatLohnfreigabeEinzelrecht(basisSitz({ rolle: "mitarbeiter" }, { zugangRolle: "planer" }), "2027-04-15")).toBe(false);
+    // W21-01: Parität zu lohnfreigabe-person.mjs (EINZELRECHT_ROLLEN=["planer"]): auch bei zugangRolle="planer"
+    // darf weder p.rolle noch r.rolle von "planer" abweichen.
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ rolle: "mitarbeiter", lohnfreigabe: { am: "2027-03-01T09:00:00.000Z", rolle: "mitarbeiter" } }, { zugangRolle: "planer" }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ rolle: "leitung", lohnfreigabe: { am: "2027-03-01T09:00:00.000Z", rolle: "leitung" } }, { zugangRolle: "planer" }), "2027-04-15")).toBe(false);
   });
 });
 

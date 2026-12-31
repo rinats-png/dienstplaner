@@ -336,10 +336,10 @@ export function euroZuCent(wert) {
   let normalisiert = roh;
   if (hatKomma && hatPunkt) {
     if (roh.lastIndexOf(",") > roh.lastIndexOf(".")) {
-      if (!/^\d{1,3}(?:\.\d{3})*(?:,\d+)?$/.test(roh)) return null;
+      if (!/^[1-9]\d{0,2}(?:\.\d{3})*(?:,\d+)?$/.test(roh)) return null;
       normalisiert = roh.replace(/\./g, "").replace(",", ".");
     } else {
-      if (!/^\d{1,3}(?:,\d{3})*(?:\.\d+)?$/.test(roh)) return null;
+      if (!/^[1-9]\d{0,2}(?:,\d{3})*(?:\.\d+)?$/.test(roh)) return null;
       normalisiert = roh.replace(/,/g, "");
     }
   } else if (hatKomma) {

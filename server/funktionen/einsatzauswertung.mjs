@@ -93,7 +93,10 @@ async function nachweise(req, s, rumpf) {
     const leiter = leitungen(m, betriebstag(jetzt));
     const ids = new Set([wer, ...leiter, ...liste.flatMap((e) => [e.personId, e.erfasstVon]).filter((x) => x !== undefined && x !== null)]);
     const gruppe = new Map([[wer, await verknuepfteImBetrieb(store(), s.bestand, m, wer)]]);
-    for (const id of ids) if (!gruppe.has(id)) gruppe.set(id, await verknuepfteImBetrieb(store(), s.bestand, m, id));
+    for (const id of ids) {
+      const k = String(id);
+      if (!gruppe.has(k)) gruppe.set(k, await verknuepfteImBetrieb(store(), s.bestand, m, id));
+    }
     const gleich = (a, b) => selbeIdentitaet(m, a, b) || !!gruppe.get(String(a))?.has(String(b)) || !!gruppe.get(String(b))?.has(String(a));
     const sicht = (e) => ({ ...e, befunde: nachweisBefunde(m, e), weg: leitung && e.status === "erfasst" ? entscheidungsweg(e, wer, leiter, gleich, heuteDieselbe(m)) : null });
 
@@ -148,8 +151,8 @@ export default async function einsatzauswertung(req) {
     if (rolle !== "leitung" && !(nachweisWeg && rolle !== "betreiber" && rolle !== "betriebsrat" && sitzungsRolleBekannt(rolle))) return verboten();
 
     const bz = await bremse("einsatzauswertung", kennungPerson(s));
-    if (!bz.frei) return zuVielAntwort(bz.wartet);
     if (bz.fehler) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen." }, 503);
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
 
     if (req.method === "POST") {
       const roh = await req.text();

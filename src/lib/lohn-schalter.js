@@ -46,7 +46,7 @@ export function hatLohnfreigabeEinzelrecht(sitz, heuteTag = heute()) {
   const p = sitz.person;
   if (!personAktiv(p, tag) || sitzRolle(sitz) !== "planer") return false;
   const r = p.lohnfreigabe;
-  if (!istObjekt(r) || r.rolle !== p.rolle || !isoKalendertag(r.am)) return false;
+  if (!istObjekt(r) || p.rolle !== "planer" || r.rolle !== "planer" || !isoKalendertag(r.am)) return false;
   let ab = r.am;
   if (Object.prototype.hasOwnProperty.call(r, "betreiberFreigabe")) {
     const bf = r.betreiberFreigabe;
