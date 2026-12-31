@@ -328,6 +328,17 @@ describe("PROD-07 (3): Stichtags-Versionierung & Jahreswechsel 2026 → 2027", (
     expect(nw2027.anwendbar).toBe(false);
     expect(nw2027.warnungen.some((w) => w.includes("außerhalb des Gültigkeitszeitraums"))).toBe(true);
 
+    // Auch pruefeTarifvorlage warnt ab 2027-01-01 vor abgelaufenen vorläufigen 2026-Entwürfen (ohne kanonischen Status zu fälschen)
+    const by = TARIFVORLAGEN_REGIONAL_ENTWUERFE.find((v) => v.id === "bdsw-by-2025");
+    expect(by).toBeTruthy();
+    expect(pruefeTarifvorlage(nw, { heute: "2026-12-31" }).warnungen.some((w) => w.includes("Gültigkeitszeitraum abgelaufen"))).toBe(false);
+    const nwPruef2027 = pruefeTarifvorlage(nw, { heute: "2027-01-01" });
+    const byPruef2027 = pruefeTarifvorlage(by, { heute: "2027-01-01" });
+    expect(nwPruef2027.pruefstatus).toBe("vorlaeufig");
+    expect(nwPruef2027.warnungen.some((w) => w.includes("Gültigkeitszeitraum abgelaufen (gueltigBis: 2026-12-31)"))).toBe(true);
+    expect(byPruef2027.warnungen.some((w) => w.includes("Gültigkeitszeitraum abgelaufen (gueltigBis: 2026-12-31)"))).toBe(true);
+    expect(pruefeTarifvorlage(bw, { heute: "2027-01-01" }).warnungen.some((w) => w.includes("Gültigkeitszeitraum abgelaufen"))).toBe(false);
+
     const bw2027 = tarifvorlageAnwendenVorschau(mBasis, bw, { wirksamAb: "2027-01-01", heute: "2027-01-01" });
     expect(bw2027.ok).toBe(true);
     expect(bw2027.warnungen.some((w) => w.includes("außerhalb des Gültigkeitszeitraums"))).toBe(false);
