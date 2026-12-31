@@ -12,6 +12,8 @@ import { heute as heuteTag } from "../lib/datum.js";
 import { n1, n2 } from "../lib/format.js";
 import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import { bestandAlsModell, modellById } from "../../server/lib/engine/dienstmodell-bibliothek.mjs";
+import { kiBetriebsEntscheidung } from "../../server/lib/ki-steuerung.mjs";
+import { istZeitfehler, strukturiertenFehlerText } from "../ansichten/intelligence/fehler-meldungen.js";
 import "./tablet-kernansichten.css";
 
 export const AUSFALL_STUFEN_PCT = Object.freeze([0, 5, 10, 20, 30]);
@@ -33,6 +35,40 @@ export function naechsterTagIso(iso) {
   if (teile.length !== 3 || teile.some((x) => !Number.isFinite(x))) return "";
   const dt = new Date(Date.UTC(teile[0], teile[1] - 1, teile[2] + 1));
   return dt.toISOString().slice(0, 10);
+}
+
+function istValideF8Antwort(d) {
+  return !!(d
+    && d.ok === true
+    && typeof d.stichtag === "string"
+    && typeof d.zyklusTage === "number"
+    && Array.isArray(d.zustaende)
+    && Array.isArray(d.bewertung)
+    && d.ebenen && typeof d.ebenen === "object"
+    && typeof d.hinweis === "string");
+}
+
+function istValideF8Erklaerung(e) {
+  return !!(e
+    && typeof e === "object"
+    && e.verfuegbar === true
+    && e.quelle === "gemini"
+    && typeof e.text === "string"
+    && e.text.trim().length > 0
+    && e.kennzeichnung
+    && typeof e.kennzeichnung === "object"
+    && e.kennzeichnung.kiGestuetzt === true
+    && e.kennzeichnung.entwurf === true
+    && e.kennzeichnung.veroeffentlicht === false);
+}
+
+function f8ZustandTon(zustand) {
+  if (zustand === "regelkonform") return "ok";
+  if (zustand === "Regelbefunde") return "danger";
+  if (zustand === "rechnerisch unterdeckt" || zustand === "geringe Reserve" || zustand === "hohe Wechselbelastung") {
+    return "warn";
+  }
+  return "neutral";
 }
 
 /** Ordnet einen Schichtcode semantisch für Token-Farben zu (Früh/Spät/Nacht/Frei). */
@@ -131,8 +167,8 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   const z = zugangsdaten();
   const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
   const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
-  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
-    || !!(z && (z.intelligence === true || z.platzhalter === true));
+  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true || sitz.support === true))
+    || !!(z && (z.intelligence === true || z.platzhalter === true || z.support === true));
   const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
     || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
     || (sitz && sitz.person && sitz.person.rolle) || null;
@@ -141,6 +177,11 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   const darfVergleichen = !!(sitz && !istDemo && !istSicherung && !istSonder
     && ["leitung", "planer", "kunde", "betreiber"].includes(serverRolle)
     && (serverRolle === "betreiber" || !personenRolle || ["leitung", "planer"].includes(personenRolle)));
+  /* Exakter Abgleich mit server/lib/schichtmodell-analyse.mjs (F8_ROLLEN = ["leitung"]) und Modellvergleich.jsx. */
+  const f8Aktiv = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && serverRolle === "leitung"
+    && (!personenRolle || personenRolle === "leitung")
+    && kiBetriebsEntscheidung(m && m.einstellungen, "F8") === "OK");
   const editierbar = !!(sitz && !istDemo && !istSicherung && !istSonder
     && ["leitung", "kunde", "betreiber"].includes(serverRolle)
     && (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")));
@@ -159,6 +200,9 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   const [checklisteOk, setChecklisteOk] = useState(false);
   const [meldung, setMeldung] = useState("");
   const [rueckweg, setRueckweg] = useState(null);
+  const [f8Zustand, setF8Zustand] = useState(null);
+  const [f8Fehler, setF8Fehler] = useState(null);
+  const [f8Rev, setF8Rev] = useState(0);
 
   const abortRef = useRef(null);
   const debounceRef = useRef(null);
@@ -187,14 +231,25 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
       const d = await r.json().catch(() => ({}));
       if (ctrl.signal.aborted) return;
       if (!r.ok || d.ok !== true || !Array.isArray(d.rangfolge)) {
-        setFehler(d.fehler || `Vergleich fehlgeschlagen (HTTP ${r.status}).`);
+        const strukt = strukturiertenFehlerText({ daten: d }, r.status);
+        setFehler(
+          r.status === 401
+            ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
+            : strukt
+              ? strukt
+              : r.status === 503 || r.status === 504
+                ? "Der Dienstmodellvergleich ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
+                : d.fehler || "Der Dienstmodellvergleich konnte derzeit nicht geladen werden.",
+        );
         return;
       }
       setRangfolge(d.rangfolge);
       setMeta(d.meta || null);
     } catch (err) {
-      if (err && err.name === "AbortError") return;
-      setFehler("Server für den Dienstmodellvergleich derzeit nicht erreichbar.");
+      if (ctrl.signal.aborted) return;
+      setFehler(istZeitfehler(err)
+        ? "Der Dienstmodellvergleich hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+        : "Server für den Dienstmodellvergleich derzeit nicht erreichbar.");
     } finally {
       if (abortRef.current === ctrl) setLadend(false);
     }
@@ -220,6 +275,59 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
     if (abortRef.current) abortRef.current.abort();
     if (debounceRef.current) clearTimeout(debounceRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!mId || !f8Aktiv || typeof fetch !== "function") {
+      setF8Zustand(null);
+      setF8Fehler(null);
+      return undefined;
+    }
+    const ctrl = new AbortController();
+    setF8Fehler(null);
+    fetch("/api/schichtmodell-analyse", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf(),
+      signal: ctrl.signal,
+      body: JSON.stringify({}),
+    })
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
+        if (ctrl.signal.aborted) return;
+        if (r.ok && istValideF8Antwort(d)) {
+          setF8Zustand({ mandantId: mId, daten: d });
+          setF8Fehler(null);
+          return;
+        }
+        setF8Zustand(null);
+        if (r.ok) {
+          setF8Fehler({ mandantId: mId, text: "Die Schichtmodell-Analyse konnte nicht verarbeitet werden." });
+          return;
+        }
+        const strukt = strukturiertenFehlerText({ daten: d }, r.status);
+        const text = r.status === 401
+          ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
+          : strukt
+            ? strukt
+            : r.status === 422 && d && d.code === "KEIN_ZYKLUS"
+              ? "Es ist keine prüfbare Schichtfolge hinterlegt."
+              : r.status === 503 || r.status === 504
+                ? "Die Schichtmodell-Analyse ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
+                : "Die Schichtmodell-Analyse konnte derzeit nicht geladen werden.";
+        setF8Fehler({ mandantId: mId, text });
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted) return;
+        setF8Zustand(null);
+        setF8Fehler({
+          mandantId: mId,
+          text: istZeitfehler(err)
+            ? "Die Schichtmodell-Analyse hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+            : "Die Schichtmodell-Analyse ist derzeit nicht erreichbar.",
+        });
+      });
+    return () => { ctrl.abort(); };
+  }, [mId, f8Aktiv, f8Rev]);
 
   const topKandidaten = useMemo(() => rangfolge.slice(0, 3), [rangfolge]);
   const weitereKandidaten = useMemo(() => rangfolge.slice(3), [rangfolge]);
@@ -249,10 +357,15 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
       if (r.ok && d.ok === true && d.vorschau) {
         setVorschau(d.vorschau);
       } else {
-        setFehler(d.fehler || "Auswirkungsvorschau konnte nicht berechnet werden.");
+        const strukt = strukturiertenFehlerText({ daten: d }, r.status);
+        setFehler(strukt || (r.status === 503 || r.status === 504
+          ? "Die Auswirkungsvorschau ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
+          : d.fehler || "Auswirkungsvorschau konnte nicht berechnet werden."));
       }
-    } catch {
-      setFehler("Server für die Vorschau derzeit nicht erreichbar.");
+    } catch (err) {
+      setFehler(istZeitfehler(err)
+        ? "Die Auswirkungsvorschau hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+        : "Server für die Vorschau derzeit nicht erreichbar.");
     } finally {
       setVorschauLadend(false);
     }
@@ -303,17 +416,26 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
         setRueckweg(d.rueckweg || null);
         setVorschau(null);
         setChecklisteOk(false);
+        setF8Rev((n) => n + 1);
         if (typeof onUebernommen === "function") await onUebernommen(d);
       } else {
-        setFehler(d.fehler || d.code || "Übernahme nicht möglich.");
+        const strukt = strukturiertenFehlerText({ daten: d }, r.status);
+        setFehler(strukt || (r.status === 503 || r.status === 504
+          ? "Die Übernahme ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
+          : d.fehler || "Übernahme nicht möglich."));
       }
-    } catch {
-      setFehler("Server für die Übernahme derzeit nicht erreichbar.");
+    } catch (err) {
+      setFehler(istZeitfehler(err)
+        ? "Die Übernahme hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+        : "Server für die Übernahme derzeit nicht erreichbar.");
     }
   };
 
   if (!m) return null;
 
+  const f8Analyse = f8Aktiv && f8Zustand && f8Zustand.mandantId === mId ? f8Zustand.daten : null;
+  const f8FehlerText = f8Aktiv && !f8Analyse && f8Fehler && f8Fehler.mandantId === mId ? f8Fehler.text : "";
+  const f8Erklaerung = f8Analyse && istValideF8Erklaerung(f8Analyse.erklaerung) ? f8Analyse.erklaerung : null;
   const gewaehlt = rangfolge.find((k) => k.modellId === vorschauModellId) || null;
   const minAbDatum = naechsterTagIso(heuteTag());
 
@@ -623,6 +745,98 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
               Abbrechen
             </Btn>
           </div>
+        </CrystalKarte>
+      )}
+
+      {f8FehlerText && (
+        <p className="tk-fehler" role="alert" data-f8-fehler>{f8FehlerText}</p>
+      )}
+
+      {f8Analyse && (
+        <CrystalKarte
+          className="tmv-vorschau"
+          data-funktion="F8"
+          aria-label={f8Erklaerung ? "Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)" : "Schichtmodell-Analyse (ohne KI)"}
+        >
+          <div className="tk-kopf">
+            <div className="tk-kopf-text">
+              <h2 className="tmv-karte-titel">
+                {f8Erklaerung ? "Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)" : "Schichtmodell-Analyse (deterministisch, ohne KI)"}
+              </h2>
+              <p className="tk-hinweis">
+                Stichtag {f8Analyse.stichtag} · Zyklus {f8Analyse.zyklusTage} Tage
+                {typeof f8Analyse.betrachteteTage === "number" ? ` · betrachtet: ${f8Analyse.betrachteteTage} Tage` : ""}
+              </p>
+            </div>
+            {f8Analyse.zustaende.length > 0 && (
+              <div className="tk-badge-zeile">
+                {f8Analyse.zustaende.filter((zItem) => typeof zItem === "string" && zItem).map((zItem) => (
+                  <Pill key={zItem} tone={f8ZustandTon(zItem)} size="sm">{zItem}</Pill>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {f8Analyse.ebenen.legalitaet && (
+            <div className="tmv-kennzahlen">
+              <div className="tmv-wert">
+                <small>Wochenstunden (Mittel)</small>
+                <b>
+                  {typeof f8Analyse.ebenen.legalitaet.wochenstunden === "number"
+                    ? `${n2(f8Analyse.ebenen.legalitaet.wochenstunden)} h`
+                    : "nicht prüfbar"}
+                </b>
+              </div>
+              <div className="tmv-wert">
+                <small>Ruhezeit-Verletzungen</small>
+                <b>
+                  {typeof f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen === "number"
+                    ? String(f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen)
+                    : "nicht prüfbar"}
+                </b>
+              </div>
+              <div className="tmv-wert">
+                <small>Deckungsgrad</small>
+                <b>
+                  {!f8Analyse.ebenen.machbarkeit
+                    ? "nicht ausgewiesen"
+                    : (typeof f8Analyse.ebenen.machbarkeit.deckungsgrad === "number"
+                      ? `${n2(f8Analyse.ebenen.machbarkeit.deckungsgrad)} %`
+                      : "keine Vorgabe")}
+                </b>
+              </div>
+              <div className="tmv-wert">
+                <small>Rückwärtswechsel / Zyklus</small>
+                <b>
+                  {f8Analyse.ebenen.wechselbelastung && typeof f8Analyse.ebenen.wechselbelastung.rueckwaertswechsel === "number"
+                    ? String(f8Analyse.ebenen.wechselbelastung.rueckwaertswechsel)
+                    : "nicht prüfbar"}
+                </b>
+              </div>
+            </div>
+          )}
+
+          {f8Analyse.bewertung.length > 0 && (
+            <ul>
+              {f8Analyse.bewertung.filter((s) => typeof s === "string" && s).map((satz, i) => (
+                <li key={i} className="tk-hinweis">{satz}</li>
+              ))}
+            </ul>
+          )}
+
+          {f8Erklaerung && (
+            <section aria-label="KI-Entwurf (nicht veröffentlicht)" data-f8-erklaerung={f8Erklaerung.quelle}>
+              <div className="tk-badge-zeile">
+                <Pill tone="warn" size="sm">KI-Entwurf · nicht veröffentlicht</Pill>
+                <Pill tone={f8Erklaerung.kennzeichnung.geprueft === true ? "ok" : "neutral"} size="sm">
+                  {f8Erklaerung.kennzeichnung.geprueft === true ? "geprüft" : "ungeprüft"}
+                </Pill>
+              </div>
+              <p className="tk-hinweis">{f8Erklaerung.text.trim()}</p>
+            </section>
+          )}
+
+          <p className="tk-hinweis">{f8Analyse.hinweis}</p>
         </CrystalKarte>
       )}
 

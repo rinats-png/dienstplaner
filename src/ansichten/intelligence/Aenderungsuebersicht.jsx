@@ -135,8 +135,11 @@ export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = 
   const filterAktiv = artFilter !== "alle" || entwurfFilter !== "alle" || suche.trim() !== "";
   const resetFilter = () => { setArtFilter("alle"); setEntwurfFilter("alle"); setSuche(""); };
   const rumpf = (() => {
+    const fehlerHinweis = u && typeof u === "object" && typeof u.fehlerText === "string" && u.fehlerText.trim()
+      ? u.fehlerText.trim()
+      : AENDERUNG_TEXTE.fehler;
     if (laedt) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.laedt}</p>;
-    if (!gueltig) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.fehler}</p>;
+    if (!gueltig) return <p role="status" className="c15a-status">{fehlerHinweis}</p>;
     if (u.status === "kein_vergleich") return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.keinVergleich}</p>;
     if (!ereignisse.length) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.leer}</p>;
     return (
@@ -255,8 +258,11 @@ export function MeineAenderungen({ rolle, uebersicht, initialFilter, fuss = null
   const u = uebersicht;
   const artenVorhanden = ARTEN.filter((a) => zaehler[a] > 0);
   const rumpf = (() => {
+    const fehlerHinweis = u && typeof u === "object" && typeof u.fehlerText === "string" && u.fehlerText.trim()
+      ? u.fehlerText.trim()
+      : MEINE_AENDERUNG_TEXTE.fehler;
     if (laedt) return <p role="status" className="c15a-status">{AENDERUNG_TEXTE.laedt}</p>;
-    if (!gueltig) return <p role="status" className="c15a-status">{MEINE_AENDERUNG_TEXTE.fehler}</p>;
+    if (!gueltig) return <p role="status" className="c15a-status">{fehlerHinweis}</p>;
     if (u.status === "kein_vergleich") return <p role="status" className="c15a-status">{MEINE_AENDERUNG_TEXTE.keinVergleich}</p>;
     if (!ereignisse.length) return <p role="status" className="c15a-status">{MEINE_AENDERUNG_TEXTE.leer}</p>;
     return (
@@ -354,6 +360,21 @@ export async function gesehenAusfuehren(u, zeitraum, merken, lesen) {
   return text;
 }
 
+const ladenFehlerText = (r, err = null) => {
+  if (istZeitfehler(err)) return GESEHEN_TEXTE.voruebergehend;
+  const status = r && typeof r.status === "number" ? r.status : 0;
+  if (status === 401) return "Die Anmeldung ist abgelaufen. Bitte neu anmelden.";
+  const strukt = r ? strukturiertenFehlerText(r, status, {
+    kontingent: GESEHEN_TEXTE.kontingent,
+    verboten: GESEHEN_TEXTE.verboten,
+    aus: GESEHEN_TEXTE.aus,
+    zuViele: GESEHEN_TEXTE.zuViele,
+  }) : null;
+  if (strukt) return strukt;
+  if (status === 503 || status === 504) return GESEHEN_TEXTE.voruebergehend;
+  return null;
+};
+
 export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = aenderungenLaden, merken = aenderungenGesehen }) {
   const [art, setArt] = useState(null);
   const [u, setU] = useState(null);
@@ -368,8 +389,17 @@ export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = ae
     const seq = ++seqRef.current;
     try {
       const r = await laden(zeitraum());
-      if (aktiv.current && seq === seqRef.current) setU(r && r.status === 200 && r.daten ? r.daten : { fehler: true });
-    } catch { if (aktiv.current && seq === seqRef.current) setU({ fehler: true }); }
+      if (!aktiv.current || seq !== seqRef.current) return;
+      if (r && r.status === 200 && r.daten) setU(r.daten);
+      else {
+        const fehlerText = ladenFehlerText(r);
+        setU(fehlerText ? { fehler: true, fehlerText } : { fehler: true });
+      }
+    } catch (err) {
+      if (!aktiv.current || seq !== seqRef.current) return;
+      const fehlerText = ladenFehlerText(null, err);
+      setU(fehlerText ? { fehler: true, fehlerText } : { fehler: true });
+    }
   }, [laden, zeitraum]);
   useEffect(() => {
     aktiv.current = true;

@@ -10,6 +10,7 @@ import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { heute, fKurz } from "../lib/datum.js";
 import { Btn, Card, Field, Inp, Pill } from "../ui/bausteine.jsx";
 import { sitzRolle } from "../lib/planer-oberflaeche.js";
+import { istZeitfehler, strukturiertenFehlerText } from "../ansichten/intelligence/fehler-meldungen.js";
 import "../crystal15/leitstand-nachtlauf.css";
 
 export const HINWEIS_ARTEN = { fruehwarnungen: "Frühwarnungen", abschluss: "Abschluss-Prüfliste", briefing: "Wochenbriefing" };
@@ -25,6 +26,17 @@ const personVorhanden = (sitz) => !!sitz && !!sitz.person
     || (typeof sitz.person.id === "number" && Number.isFinite(sitz.person.id)));
 const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT = /^20\d{2}-(0[1-9]|1[0-2])$/;
+
+const fehlerAntwort = (e) => {
+  if (!e || typeof e !== "object") return null;
+  if (e.daten && typeof e.daten === "object") return e;
+  return {
+    daten: {
+      ...(typeof e.code === "string" ? { code: e.code } : {}),
+      ...(typeof e.grund === "string" ? { grund: e.grund } : {}),
+    },
+  };
+};
 
 const kennzeichnungGueltig = (k) => !!k && typeof k === "object" && !Array.isArray(k)
   && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false;
@@ -120,13 +132,17 @@ function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
       setZustand({ status: "geladen", ergebnis: passend });
     } catch (e) {
       if (!aktivRef.current || seq !== seqRef.current) return;
-      const nachricht = e && e.status === 503
-        ? "Der Speicher für KI-Entwürfe ist derzeit nicht erreichbar."
-        : e && e.status === 401
-          ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
-          : e && e.status === 403
-            ? "Für diesen KI-Entwurf fehlt die Berechtigung."
-            : "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar.";
+      const status = e && typeof e.status === "number" ? e.status : 0;
+      const strukt = status ? strukturiertenFehlerText(fehlerAntwort(e), status) : null;
+      const nachricht = status === 401
+        ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
+        : istZeitfehler(e) || status === 504
+          ? "Der Abruf des gespeicherten KI-Entwurfs hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+          : strukt
+            ? strukt
+            : status === 503
+              ? "Der Speicher für KI-Entwürfe ist derzeit nicht erreichbar."
+              : "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar.";
       setZustand({ status: "fehler", fehler: nachricht });
     } finally {
       if (aktivRef.current && seq === seqRef.current) setLaeuft(false);
@@ -227,13 +243,19 @@ function Karte({ sitz, api, start, nachtlaufStart, leitung }) {
     }
     catch (e) {
       if (!aktivRef.current || seq !== seqRef.current) return;
+      const status = e && typeof e.status === "number" ? e.status : 0;
+      const strukt = status ? strukturiertenFehlerText(fehlerAntwort(e), status) : null;
       setFehler(e && e.code === "aufwand"
         ? "Der Betrieb ist für diese Auswertung in einem Zug zu groß."
-        : e && e.status === 401
+        : status === 401
           ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
-          : e && e.status === 403
-            ? "Für diese Hinweise fehlt die Berechtigung."
-            : "Die Hinweise sind gerade nicht verfügbar.");
+          : istZeitfehler(e) || status === 504
+            ? "Die Anfrage hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+            : strukt
+              ? strukt
+              : status === 503
+                ? "Die Hinweise sind vorübergehend nicht erreichbar. Bitte in einigen Sekunden noch einmal versuchen."
+                : "Die Hinweise sind gerade nicht verfügbar.");
     }
     finally { if (aktivRef.current && seq === seqRef.current) setLaeuft(false); }
   };
@@ -249,7 +271,7 @@ function Karte({ sitz, api, start, nachtlaufStart, leitung }) {
   return (
     <Card className="kachel-karte auswertung-karte" data-leitstand-hinweise>
       <div className="kachel-karte-kopf"><strong>Leitstand-Hinweise · Hinweise auf Abruf</strong></div>
-      <div>Feste Regeln ohne KI auf dem gespeicherten Stand. Nur zum Lesen, ohne Namen. Vor einem Einsatz zur Leistungs- oder Verhaltenskontrolle ist die zuständige Vertretung zu beteiligen (§ 87 Abs. 1 Nr. 6 BetrVG; im öffentlichen Dienst bzw. bei kirchlichen Trägern entsprechend PersVG/MAV).</div>
+      <div>Feste Regeln ohne KI für die Berechnung auf dem gespeicherten Stand; optionale Textzusammenfassungen oder gespeicherte Nachtlauf-Entwürfe werden gesondert als KI-Entwurf gekennzeichnet. Nur zum Lesen, ohne Namen. Vor einem Einsatz zur Leistungs- oder Verhaltenskontrolle ist die zuständige Vertretung zu beteiligen (§ 87 Abs. 1 Nr. 6 BetrVG; im öffentlichen Dienst bzw. bei kirchlichen Trägern entsprechend PersVG/MAV).</div>
       <div className="zeilenkachel">
         <Btn disabled={laeuft} onClick={() => laden("fruehwarnungen")}>{HINWEIS_ARTEN.fruehwarnungen}</Btn>
         {leitung && <Btn disabled={laeuft} onClick={() => laden("briefing")}>{HINWEIS_ARTEN.briefing}</Btn>}
