@@ -185,12 +185,12 @@ describe("pre-push-diff-pruefen: Ausführung und Exit-Codes", () => {
   });
 
   it("gibt mit --nur-listen Exit 0 ohne Befehlsausführung zurück und funktioniert real per CLI", () => {
-    const res = spawnSync(process.execPath, [SKRIPT, "--nur-listen", "--base", "HEAD~1"], {
+    const res = spawnSync(process.execPath, [SKRIPT, "--nur-listen", "--base", "HEAD"], {
       cwd: WURZEL,
       encoding: "utf8",
     });
     expect(res.status, res.stderr).toBe(0);
-    expect(res.stdout).toContain("Vorprüfung vor Push — Basis: HEAD~1");
+    expect(res.stdout).toContain("Vorprüfung vor Push — Basis: HEAD");
     expect(res.stdout).toContain("volle GitHub-CI");
   });
 

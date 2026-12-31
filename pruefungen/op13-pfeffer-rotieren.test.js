@@ -1587,13 +1587,21 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
           if (phase !== "nach-rekeying") return;
           const staging = readdirSync(basis).find((n) => n.startsWith("daten.staging-"));
           const dir = path.join(basis, staging, "centric");
-          const zfFile = readdirSync(dir).find((n) => n.startsWith("zweifaktor%3A") && !n.includes("nachweis"));
-          const p = path.join(dir, zfFile);
-          const obj = JSON.parse(readFileSync(p, "utf8"));
-          if (obj.daten.geheimnis) {
-            obj.daten.geheimnis.tag = Buffer.from(obj.daten.geheimnis.tag, "base64").subarray(0, 12).toString("base64");
+          const zfDateien = readdirSync(dir)
+            .filter((n) => n.startsWith("zweifaktor%3A") && !n.includes("nachweis"))
+            .sort();
+          let gekuerzt = false;
+          for (const zfFile of zfDateien) {
+            const p = path.join(dir, zfFile);
+            const obj = JSON.parse(readFileSync(p, "utf8"));
+            if (obj?.daten?.geheimnis?.tag) {
+              obj.daten.geheimnis.tag = Buffer.from(obj.daten.geheimnis.tag, "base64").subarray(0, 12).toString("base64");
+              writeFileSync(p, JSON.stringify(obj), { mode: 0o600 });
+              gekuerzt = true;
+              break;
+            }
           }
-          writeFileSync(p, JSON.stringify(obj), { mode: 0o600 });
+          expect(gekuerzt).toBe(true);
         },
       });
       expect(rTag.code).toBe(3);
