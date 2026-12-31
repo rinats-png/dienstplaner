@@ -1987,6 +1987,9 @@ function erzeugeAdapter(standardOpts = {}) {
         entwicklungsReserveEuro: eingabe.entwicklungsReserveEuro ?? null,
         reserviertAnderweitigEuro: eingabe.reserviertAnderweitigEuro ?? null,
         projektObergrenzeEuro: eingabe.projektObergrenzeEuro ?? null,
+        ...(typeof eingabe.automatischeAufladungAktiv === "boolean"
+          ? { automatischeAufladungAktiv: eingabe.automatischeAufladungAktiv }
+          : {}),
         quelle,
         stichtagIso,
       };

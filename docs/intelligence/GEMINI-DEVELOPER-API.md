@@ -1,6 +1,6 @@
 # CENTRIC Intelligence — Gemini Developer API (`gemini_generate`)
 
-Stand: 2026-12-30 · Paket: BE-02 / P39 / SURGE-W112 / W-KI-02A / W11-02 · Status: produktiv vorbereitet, Google Business **Paid Tier 1** eingerichtet (geschäftliches Rechnungskonto / dediziertes CENTRIC-Projekt, Kennungen in internen Betreiberunterlagen; optionales Logging AUS), Live-Gate im Auslieferungszustand fail-closed geschlossen (`CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_AVV_DATUM` **nicht befüllt**)
+Stand: 2026-12-31 · Paket: BE-02 / P39 / SURGE-W112 / W-KI-02A / W11-02 / W22-08 · Status: produktiv vorbereitet, Google Business **Paid Tier 1** eingerichtet (geschäftliches Rechnungskonto / dediziertes CENTRIC-Projekt, Kennungen in internen Betreiberunterlagen; optionales Projektlogging AUS, Auto-Aufladung AUS), Live-Gate im Auslieferungszustand fail-closed geschlossen (`CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_MODUS=aus`, `CENTRIC_KI_AVV_DATUM` **nicht befüllt**)
 
 ## 1. Übersicht & Architektur
 
@@ -31,17 +31,23 @@ Qualität geht vor Geschwindigkeit/Tokenersparnis. Im Qualitätsprofil (`GEMINI_
 
 Thinking-/Reasoning-Tokens (`thoughtsTokenCount`) werden vollständig als Ausgabetokens abgerechnet; `promptCaching` ist deaktiviert (`false`), gemeldete Cache-Tokens zählen vollständig zu den Eingabetokens.
 
-## 3. Verarbeitungsort, Drittlandtransfer, Vertragsnachweise & Aufbewahrung (Stand 2026-12-30)
+## 3. Verarbeitungsort, Drittlandtransfer, Vertragsnachweise & Aufbewahrung (Stand 2026-12-31)
 
-Geprüfte Primärquellen (Abgleich `2026-12-30`; siehe auch `rechtliches/rechtsquellen.md`):
+Geprüfte Primärquellen (Abgleich `2026-12-30/31`; siehe auch `rechtliches/rechtsquellen.md`):
 - Google APIs Terms: `https://developers.google.com/terms`
-- Gemini-Zusatzbedingungen (wirksam `23.03.2026`, Paid Services): `https://aistudio.google.com/docs/terms` / `https://ai.google.dev/gemini-api/terms`
+- Gemini-Zusatzbedingungen (Paid Services): `https://aistudio.google.com/docs/terms` / `https://ai.google.dev/gemini-api/terms`
 - Processor DPA (**Version 10 vom `07.05.2026`**): `https://business.safety.google/processorterms/`
 - Vom Prozessor-DPA erfasste Diensteliste (**`27.04.2026`**, nennt Gemini API Paid Services ausdrücklich): `https://business.safety.google/services/`
 - Liste nach **DPA § 11.2** (**`12.12.2025`** — nennt nur Workspace/Voice und RCS, **keine** dienstspezifische Zuordnung für Gemini Developer API!): `https://business.safety.google/subprocessors/`
 - Google-Vertragsgesellschaft (Ländertabelle): `https://cloud.google.com/terms/google-entity`
-- Missbrauchsmonitoring / Logs / Interactions: `https://aistudio.google.com/docs/usage-policies`, `https://aistudio.google.com/docs/logs-policy`, `https://aistudio.google.com/docs/interactions-overview#data-storage-retention`
-- Transfer Frameworks: `https://policies.google.com/privacy/frameworks` · DSGVO: `https://eur-lex.europa.eu/eli/reg/2016/679/oj`
+- Missbrauchsmonitoring / Logs / Files / Caching / Interactions: `https://aistudio.google.com/docs/usage-policies`, `https://aistudio.google.com/docs/logs-policy`, `https://aistudio.google.com/docs/files`, `https://aistudio.google.com/docs/caching`, `https://aistudio.google.com/docs/interactions-overview#data-storage-retention`
+- Transfer Frameworks: `https://policies.google.com/privacy/frameworks` · DSGVO: `https://eur-lex.europa.eu/eli/reg/2016/679/oj` · EU-KI-VO: `https://eur-lex.europa.eu/legal-content/DE/TXT/?uri=CELEX%3A32024R1689`
+
+**Klare Trennung belegt vs. offen (`OP-11/12`, `K03`):**
+- **Automatische DPA-Einbeziehung belegt:** Die Paid-Services-Bedingungen beziehen das Google Processor DPA (**v10 vom `07.05.2026`**) für Prompts und Antworten automatisch ein (Geschäftspartner laut Ländertabelle für Deutschland: **Google Cloud EMEA Limited**).
+- **Projektspezifisches Wirksamkeitsdatum (`CENTRIC_KI_AVV_DATUM`) & Umfang weiterhin offen:** Es liegt kein kontobezogener Beleg über das konkrete Wirksamkeitsdatum (einschließlich Fortgeltung über den Abrechnungswechsel) vor — **`CENTRIC_KI_AVV_DATUM` bleibt leer** (niemals erfinden!). Ebenso offen bleiben: (1) Produktbezogene Zulässigkeit von Beschäftigtendaten und möglichen Art.-9-Daten (Gesundheitsbezug, auch über pseudonymisierte Kennungen/Freitexte), (2) vollständige Gemini-Paid-Unterauftragsverarbeiterliste nach DPA § 11.2 samt Zustelladresse, (3) tatsächliche Empfänger, Länder, Zugriffs- und Speicherwege (kein EWR-only-Nachweis) sowie (4) verbindliche Dauer/Standorte von Sicherheitskopien, impliziten Caches und dienstbezogener Telemetrie.
+- **Speicher- und Löschfakten (keine 7-Tage-Löschzusage):** Für Google-Prompts und -Antworten besteht **keine 7-Tage-Löschzusage**. Googles Missbrauchsmonitoring bewahrt Prompt, Kontext und Antwort im Regelfall **55 Tage** auf (in markierten Fällen ggf. Zugriff durch autorisierte Google-Mitarbeitende); **kein belegtes Zero Data Retention (ZDR)** und **keine belegte EWR-only-Residenz**. Optionale Projektlogs (Google AI Studio) sind **separat und ausgeschaltet** (bei Aktivierung 7, 14, 28 oder 55 Tage wählbar); `store=false` wirkt nur auf `/v1beta/interactions` (Standard im Paid Tier 55 Tage), nicht auf `:generateContent` und unabhängig vom Missbrauchsmonitoring. Files API löscht Uploads nach 48 Stunden (früher auf Anforderung); explizites Caching besitzt eine konfigurierbare TTL. Paid-Prompts/-Antworten werden laut Bedingungen nicht zur Produktverbesserung verwendet.
+- **Einsatzgrenze bis zum Abschluss von `OP-11/12`:** Produktiver Google-Transfer identifizierbarer Beschäftigtendaten ist mit diesem Nachweisstand **nicht freigabefähig** (auch Pseudonyme können personenbezogen bleiben). Zulässiger Teilumfang bei späterer Freischaltung: ausschließlich synthetische oder wirksam anonymisierte Inhalte ohne Beschäftigtenkennungen, Gesundheitsrückschlüsse oder personenbezogene Freitexte.
 
 | Merkmal | Gemini Developer API (`gemini_generate`, Paid Tier 1, geschäftliches Rechnungskonto / dediziertes Projekt) | Vertex AI / Google Cloud EU (optional, eigener Pfad) |
 |---|---|---|
@@ -57,9 +63,9 @@ Geprüfte Primärquellen (Abgleich `2026-12-30`; siehe auch `rechtliches/rechtsq
 | **CENTRIC-eigene Fristen** | **Keine pauschale Verlängerung.** `55-F7B`-Originale bleiben lokal (sofort nach Übernahme bzw. max. **7 Tage** offen, max. 24 h Audit-Stichprobe). | Unverändert |
 | **Zulässige Nutzlast** | **Strikt pseudonymisierte Fakten (HMAC-Aliase, 0 Klarnamen, 0 Gesundheits-/Diagnose-/Patienten-/Bankdaten)** erst nach `CENTRIC_GEMINI_GLOBAL_FREIGABE=ja`, echtem/dokumentiertem **`CENTRIC_KI_AVV_DATUM`**, Klärung DPA § 11 / Transferbelegen und Vorab-Kundeninformation | Pseudonymisiert (EU-Residenz) |
 
-## 4. Kostenbremse & Guthabenplan ohne Doppelverplanung
+## 4. Kostenbremse, `W-KIM`-Betriebsgrenzen & Guthabenplan ohne Doppelverplanung
 
-Mehrstufiger, rein anwendungsseitiger Kostenschutz in ganzzahligen Mikroeuro (Cent-Abrundung, strikte Dezimalsyntax, fail-closed bei ungültigen Werten oder Uhr-Rücklauf):
+Mehrstufiger, rein anwendungsseitiger Kostenschutz in ganzzahligen Mikroeuro (Cent-Abrundung, strikte Dezimalsyntax, fail-closed bei ungültigen Werten oder Uhr-Rücklauf). **Wichtige Abgrenzung (`W-KIM / K03`):** Die vorgesehenen Grenzen — **10,00 € / Monat** (`CENTRIC_KI_MONATSBUDGET_GESAMT`), **2,00 € / Tag** (`CENTRIC_KI_TAGESBUDGET_GESAMT`), **0,50 € / 10-Minuten-Fenster** (`CENTRIC_KI_FENSTER_BUDGET_EURO`), **70,00 € Projektobergrenze** (`CENTRIC_KI_PROJEKT_OBERGRENZE_EURO`) sowie **3,00 € Testbudget** (bei `autoReload=false`) — sind **CENTRIC-interne Betriebsgrenzen und KEINE Garantie des Anbieters**. Sie sind strikt getrennt von Google-Billing-Budgetwarnungen; der tatsächliche Verbrauch ist über die Google-Billing-Ansicht und das `W-KIM`-Kostenmonitoring (`/api/betreiber/ki-kosten/*`, CSV-/optionaler BigQuery-Abgleich) laufend zu vergleichen.
 
 1. **Guthabensplit ohne Doppelverplanung (`konfig/guthaben.mjs` & `gemini-status.mjs`):**
    - Verfügbares Gesamtguthaben (`CENTRIC_KI_VERFUEGBARES_GUTHABEN_EURO`) abzüglich der reservierten Entwicklungsreserve (`CENTRIC_KI_ENTWICKLUNG_RESERVE_EURO`) trennt Entwicklungs- und Produktivpool vollständig.
@@ -84,7 +90,18 @@ Mehrstufiger, rein anwendungsseitiger Kostenschutz in ganzzahligen Mikroeuro (Ce
 - **Code-Stand:** W-KI-01A (`store: false` aus nativem `:generateContent` entfernt, `thinkingLevel: "low"` für `gemini-4-neon`) und BE-10A (`F9.rollen` in `positivliste.mjs` auf `["leitung", "planer"]` beschränkt) sind im Zweig integriert.
 
 **Vor Live-Schaltung für produktive Kundendaten noch offen:**
-- `CENTRIC_KI_AVV_DATUM` (**nicht befüllt, niemals erfinden** — Rechnungsbeleg und ursprüngliches Annahmedatum wurden nicht eingesehen; `CENTRIC_KI_AVV_DATUM` darf ausschließlich ein belegtes DPA-Annahmedatum tragen — nicht bloß ein Einrichtungsdatum des Geschäftskontos wie `2026-12-30`!),
-- **DPA § 11 Unterauftragnehmerlücke:** Die verlinkte Liste vom `12.12.2025` (`https://business.safety.google/subprocessors/`) enthält **keine** dienstspezifische Zuordnung für Gemini Developer API (nur Workspace/Voice und RCS); konkrete Empfänger, Länder und Fernzugriffe bleiben offen (Vertex-/Cloud-Liste nicht übertragbar!),
-- **Transferbelegung (DPA Anlage 3A § 7) & TIA-Abzeichnung** für konkrete Empfänger und Verarbeitungspfade,
+- `CENTRIC_KI_AVV_DATUM` (**nicht befüllt, niemals erfinden** — automatische DPA-Einbeziehung ist bei Paid Services belegt, aber der kontobezogene Beleg für das projektspezifische Wirksamkeitsdatum inkl. Fortgeltung über den Abrechnungswechsel fehlt; ein bloßes Einrichtungsdatum wie `2026-12-30` darf nicht eingetragen werden!),
+- **DPA § 11 Unterauftragnehmerlücke:** Die verlinkte Liste vom `12.12.2025` (`https://business.safety.google/subprocessors/`) enthält **keine** dienstspezifische Zuordnung für Gemini Developer API (nur Workspace/Voice und RCS); konkrete Empfänger, Länder, Fernzugriffe und Zustelladresse für Änderungen bleiben offen (Vertex-/Cloud-Liste nicht übertragbar!),
+- **Beschäftigtendaten-/Art.-9-Zulässigkeit & Transferbelegung (DPA Anlage 3A § 7) / TIA-Abzeichnung** für konkrete Empfänger und Verarbeitungspfade (kein EWR-only-Nachweis, kein ZDR),
 - **Schalter & Vorab-Nachweise:** `CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_MODUS=aus`, `CENTRIC_GEMINI_GLOBAL_FREIGABE` offen; synthetischer Live-Test (`NOT_RUN`), Live-Nachweis über alle Funktionen (`W-KI-05`) und Vorab-Kundeninformation je Betrieb.
+
+## 6. EU-KI-VO-Risikoeinordnung (`54-F13` und `54-F18` unter `BE-10B`)
+
+Ehrliche Einordnung nach Verordnung (EU) 2024/1689 (i. d. F. VO (EU) 2026/1744: Anhang III verschoben auf `02.12.2027`, Art. 50 Transparenz seit `02.08.2026` aktiv) — **ohne pauschalen Befreiungsanspruch**:
+
+| Funktion | Betroffener Anwendungsbereich | Technische Risikominderung (`BE-10B`) | Offener Einordnungspunkt (Art. 6 / Anhang III Nr. 4) |
+|---|---|---|---|
+| `54-F13` Planvorschlag-Erklärung | Erläutert Planvorschläge und Varianten des deterministischen Planer-Kerns im Kontext der **Aufgabenverteilung** | Kein Personen-Scoring, keine Emotionserkennung, keine Fehlzeiten-/Leistungsprofile; Berechnung ausschließlich deterministisch; serverseitig erzwungene menschliche Bestätigung (`kontext.bestaetigt === true`); Entwurfskennzeichnung | **Keine pauschale Ausnahme.** Die Zweckbestimmung einer personenbezogenen Aufgabenverteilung ist nach **Art. 6 i. V. m. Anhang III Nr. 4** gesondert einzuordnen. Menschliche Letztentscheidung (`BE-10B`) **allein** klärt weder die Hochrisiko-Abgrenzung noch die datenschutzrechtliche Zulässigkeit von Beschäftigtendaten oder Art.-9-Rückschlüssen. |
+| `54-F18` Plan-Gutachten | Textliche Bewertung von Plan-Kennzahlen und Regelbefunden (`personenbezug: false` in `positivliste.mjs`) | Aggregierte Kennzahlen und Regelbefunde ohne Personen-Scoring; unverbindlicher Entwurf; Übernahme/Änderung ausschließlich durch berechtigte Menschen (`BE-10B`) | **Keine pauschale Ausnahme.** Auch ohne direktes Personen-Scoring wirkt ein Gutachten mittelbar auf Schicht- und Arbeitsorganisation; die Abgrenzung nach **Art. 6 / Anhang III Nr. 4** (und die Kundenpflichten nach Art. 50 / BetrVG / DSGVO) bleibt vor produktivem Echtdateneinsatz und spätestens vor dem `02.12.2027` anhand finaler harmonisierter EU-Standards neu zu prüfen. |
+
+Eine erneute Prüfung ist zwingend bei jeder Erweiterung der Zuweisungs-, Reihungs- oder Bewertungslogik, bei Anbieter-/Modellwechsel oder bei neuen Leitlinien/Rechtsänderungen. Detailrahmen: `rechtliches/ki-verordnung-intelligence.md`.

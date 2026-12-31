@@ -312,6 +312,31 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.guthaben?.anrechenbarkeitStatus || body.anrechenbarkeitStatus).toBe("teilweise");
+    expect(body.guthaben?.automatischeAufladungAktiv).toBe(false);
+
+    // W22-08: automatischeAufladungAktiv darf nicht still als false verschluckt werden (Kostenrisiko-Warnung!).
+    const badAuto = await kiKostenBehandeln(
+      new Request("http://localhost/api/betreiber/ki-kosten/guthaben-stand", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost" },
+        body: JSON.stringify({ prepaidEuro: 5, quelle: "Beleg Auto", automatischeAufladungAktiv: "ja", zweifaktor: "123456" }),
+      }),
+      makeDeps(kiStore, dienst),
+    );
+    expect(badAuto.status).toBe(400);
+
+    const trueAuto = await kiKostenBehandeln(
+      new Request("http://localhost/api/betreiber/ki-kosten/guthaben-stand", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost" },
+        body: JSON.stringify({ prepaidEuro: 5, quelle: "Beleg Auto", automatischeAufladungAktiv: true, zweifaktor: "123456" }),
+      }),
+      makeDeps(kiStore, dienst),
+    );
+    expect(trueAuto.status).toBe(200);
+    const autoBody = await trueAuto.json();
+    expect(autoBody.guthaben?.automatischeAufladungAktiv).toBe(true);
+    expect(autoBody.guthaben?.warnungen).toContain("Automatische Aufladung ist aktiv — Kostenrisiko beachten.");
   });
 
   it("P2: simulationBerechnen liefert 0-Werte bei zusatzKunden=0 statt 1-Kunden-Werte", async () => {

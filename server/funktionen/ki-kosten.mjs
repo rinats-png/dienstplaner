@@ -1044,6 +1044,12 @@ export async function kiKostenGuthabenStandHandler(req, deps = {}) {
     }
     eingabe.quelle = rumpf.quelle.trim();
   }
+  if (Object.hasOwn(rumpf, "automatischeAufladungAktiv") && rumpf.automatischeAufladungAktiv !== undefined) {
+    if (typeof rumpf.automatischeAufladungAktiv !== "boolean") {
+      return jsonAntwort({ fehler: "automatischeAufladungAktiv muss boolean sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.automatischeAufladungAktiv = rumpf.automatischeAufladungAktiv;
+  }
   const hatSubstanz = [
     "restguthabenEuro",
     "gesamtGuthabenEuro",
