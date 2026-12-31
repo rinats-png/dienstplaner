@@ -246,3 +246,21 @@ etwas an der `.env` änderst.
   das Skript nie zum Sperren; es sperrt nur Betreibercodes im Betreiberraum, nach Kennung.
 - Es sperrt nie den eigenen oder neuen Zugang. Alte Verwalterschlüssel sperrt es erst, wenn der neue einen
   Faktor hat.
+
+## Abgrenzung: `CENTRIC_PFEFFER`-Rotation vs. Zugangserneuerung
+
+Dieses Runbook erneuert **Verwalterschlüssel und Betreibercodes** bei unverändertem Server-Pfeffer.
+Ein Wechsel von `CENTRIC_PFEFFER` selbst ist ein gesonderter Offline-Vorgang im Modus **`hart-schnitt`**
+(Wartungsfenster **60–120 Minuten**; **`dual-uebergang` / PR-3 ist nicht aktiviert**).
+
+- Werkzeug: `server/werkzeug/pfeffer-rotieren.mjs` (Default `--trocken`, Ausführung nur mit
+  `--ausfuehren --modus hart-schnitt --bestaetigung JA`, Rollback mit
+  `--rollback <BACKUP_VERZ> --bestaetigung JA`).
+- Nach einer Pfeffer-Rotation werden **alle** Betreiber- und Rollen-Zugangscodes, Wiederherstellungscodes
+  sowie offene Ersteinrichtungscodes entwertet und neu ausgestellt; **vor** der Freigabe müssen
+  `widerrufbuch-sicherung.sh --erster-lauf`, `widerrufbuch-probe.sh`, `regelregister-anker-export.sh`
+  sowie `sicherung-ausser-haus.sh` mit der neuen `.env` laufen.
+- Den bisherigen Pfeffer getrennt im Passwortmanager verwahren, bis alle `14+` Acronis-, `208+`
+  Widerrufbuch-, Haupt-`restic`- und `90 d`-In-App-Sicherungen von vor der Rotation abgelaufen sind.
+- Vollständige Schrittfolge und Rollback-Befehl:
+  [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md#kontrollierte-centric_pfeffer-rotation-hart-schnitt).

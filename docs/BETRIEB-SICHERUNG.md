@@ -663,5 +663,91 @@ Exit-Codes: `0` OK, `1` Prüffehler, `2` Konfiguration, `3` Abweichung/Rückspru
 Eine auskommentierte Cron-Vorlage (täglich `03:23 UTC` = `04:23 CET` / `05:23 CEST`) liegt in
 `deploy/sicherung/crontab.beispiel`; das Skript läuft eigenständig aus `/home/admin/centric-sicherung/`
 über das gepinnte App-Image (`werkzeug/regelregister-anker.mjs` im Image, kein Repo-Checkout nötig;
-optional mit `--erlaube-leer` bis `regelregister-anker.json` erstmals existiert). `LOESCHWIRKUNG_FREIGEGEBEN`
-und `REGELREGISTER_WIRKSAM` bleiben davon unberührt (`false`).
+optional mit `--erlaube-leer` bis `regelregister-anker.json` erstmals existiert). `LOESCHWIRKUNG_FREIGEGEBEN` und `REGELREGISTER_WIRKSAM` bleiben davon unberührt (`false`).
+
+## Kontrollierte `CENTRIC_PFEFFER`-Rotation (`hart-schnitt`)
+
+Eine bloße Änderung von `CENTRIC_PFEFFER` in `.env` macht bestehende 2FA-Kapseln, Bücher, Anker und
+Wiederherstellungen unbrauchbar. Die Rotation erfolgt ausschließlich offline über
+`server/werkzeug/pfeffer-rotieren.mjs` im Modus **`hart-schnitt`**. **`dual-uebergang` (PR-3) ist nicht
+aktiviert** und wird vom Werkzeug fail-closed mit Exit `2` abgewiesen.
+
+**Wartungsfenster:** realistisch **60–120 Minuten** einplanen (Stop, Trockenlauf, Backup, Staging-Re-Keying,
+Gegenprobe, Pflicht-Folgeläufe der Sicherungen, Neuausstellung der Zugangs-/Wiederherstellungscodes und
+Abnahme).
+
+**Voraussetzungen & Geheimnishygiene**
+- Dienst **und** alle Sicherungs-/Export-Cronjobs anhalten (`sicherung-ausser-haus.sh`,
+  `widerrufbuch-sicherung.sh`, `widerrufbuch-probe.sh`, `regelregister-anker-export.sh`).
+- `CENTRIC_PFEFFER_ALT` und `CENTRIC_PFEFFER_NEU` ausschließlich über die Umgebung übergeben — **niemals**
+  als CLI-Argument (wird mit Exit `2` abgewiesen). Der neue Pfeffer umfasst mindestens 32 Zeichen und hohe
+  Entropie (z. B. `openssl rand -base64 32`).
+- Backup-Verzeichnis `<BACKUP_VERZ>` liegt außerhalb von `<DATEN_PFAD>` und `<ZUSTAND_PFAD>`, ist leer und
+  wird mit Modus `0700` angelegt (`manifest.json`, `manifest.env`, `SHA256SUMS`, `ROTATION-JOURNAL.json`
+  mit Modus `0600`).
+
+**Ablauf**
+
+1. **Trockenlauf (Default, rein lesend, 0 Schreibzugriffe):**
+
+       CENTRIC_PFEFFER_ALT="$ALT" CENTRIC_PFEFFER_NEU="$NEU" \
+         node server/werkzeug/pfeffer-rotieren.mjs --trocken --json \
+         --daten <DATEN_PFAD> --zustand <ZUSTAND_PFAD>
+
+   Prüft 100 % aller `zweifaktor:*`-Kapseln, alle Bücher/Anker, offene WR-4-Fälle, offene Nachträge/Verwürfe
+   und zählt alle 10 Einweg-Bindungsklassen. `trockenAbdruck` (16 Hex) notieren.
+2. **Ausführung (`hart-schnitt`, erfordert alle drei Flags):**
+
+       CENTRIC_PFEFFER_ALT="$ALT" CENTRIC_PFEFFER_NEU="$NEU" \
+         node server/werkzeug/pfeffer-rotieren.mjs \
+         --ausfuehren --modus hart-schnitt --bestaetigung JA \
+         --daten <DATEN_PFAD> --zustand <ZUSTAND_PFAD> \
+         --backup-dir <BACKUP_VERZ> --env-datei <ENV_DATEI> \
+         --trocken-abdruck <ABDRUCK_16HEX>
+
+   Schreibt ausschließlich in Geschwister-Staging-Verzeichnisse, prüft danach vollständig mit `NEU`
+   (`pfefferAllePruefen`, Klartext-Fingerabdruck-Gleichheit, Bücher, Anker inkl. Neuverkettung von
+   `vertragsannahme-anker.json`), tauscht atomar und rollt bei jedem Fehler nach Beginn des Tauschs
+   automatisch auf den Vorzustand zurück.
+   Ein erneuter Aufruf mit demselben `(ALT, NEU)` nach erfolgreichem `COMMIT` meldet idempotent
+   `bereits-rotiert` (Exit `0`, 0 Schreibzugriffe).
+3. **Gegenprobe (mit neuer `.env`, rein lesend):**
+
+       CENTRIC_PFEFFER="$NEU" \
+         node server/werkzeug/pfeffer-rotieren.mjs --nur-pruefen --json \
+         --daten <DATEN_PFAD> --zustand <ZUSTAND_PFAD>
+
+4. **Pflicht-Folgeläufe mit der neuen `.env` (vor Freigabe für Anmeldungen):**
+   - Altes Widerrufbuch-Repository unverändert archivieren; **danach** mit neuer Host-Kennung (z. B.
+     `centric-wb-r2`) bzw. neuem Repository: `widerrufbuch-sicherung.sh --erster-lauf`.
+   - Unmittelbar anschließend `widerrufbuch-probe.sh` — erneuert die mit `NEU` gesiegelten Dateien unter
+     `<ZUSTAND_PFAD>/sicherung-status/` (`0600`); vorher bleibt `CENTRIC_ABLOESEBUCH=true` fail-closed.
+   - Vorherigen Export-Verlauf von `regelregister-anker-export.sh` archivieren und mit `NEU` neu
+     exportieren sowie gegenprüfen.
+   - Erstes Vollbackup und Probe unter `NEU`: `sicherung-ausser-haus.sh`, danach
+     `wiederherstellung-probe.sh`.
+5. **Nacharbeiten & Einweg-Bindungen (`hart-schnitt`):**
+   - Alle `p1:`-Zugangscodes (Betreiber/Rollen), Wiederherstellungscodes und offenen Ersteinrichtungscodes
+     sind entwertet und werden frisch ausgestellt; `betreiber-wr4:register` wird geleert (bei aktivem WR-4
+     Vertrauenspersonen neu hinterlegen); offline ausgegebene Lohn-Standard-Quittungen neu ausstellen.
+   - Bestehende `moduldatenLoeschvermerke` bleiben bewusst unverändert erhalten (`loeschvermerkRotation`),
+     sodass In-App-Wiederherstellungen auf Prä-Rotations-Sicherungen fail-closed (`503`) gesperrt bleiben,
+     bis sie nach Ablauf ihrer Aufbewahrungsfrist (`90 d`) ausgedünnt sind.
+6. **Alt-Pfeffer-Aufbewahrung (Pflicht):**
+   `CENTRIC_PFEFFER_ALT` getrennt im Passwortmanager verwahren (z. B. Eintrag „CENTRIC Pfeffer alt
+   (Rotation)“), bis **alle** bestehenden `14+` Acronis-Wiederherstellungspunkte, alle `208+`
+   Widerrufbuch-Snapshots, alle prä-rotationalen Haupt-`restic`-Snapshots und alle `90 d`-In-App-Sicherungen
+   abgelaufen sind. Erst danach endgültig löschen.
+
+**Manueller Rollback**
+
+Bei gestopptem Dienst prüft `--rollback` `SHA256SUMS` sowie Symlink-Freiheit fail-closed und stellt den
+byte-identischen Vorzustand von Daten, Zustand und (sofern gesichert) `.env` wieder her:
+
+    CENTRIC_PFEFFER_ALT="$ALT" \
+      node server/werkzeug/pfeffer-rotieren.mjs \
+      --rollback <BACKUP_VERZ> --bestaetigung JA \
+      --daten <DATEN_PFAD> --zustand <ZUSTAND_PFAD> --env-datei <ENV_DATEI>
+
+Eine manipulierte oder unvollständige `SHA256SUMS` führt zum sofortigen Abbruch (Exit `1`), ohne
+Daten zu überschreiben.

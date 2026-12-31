@@ -14,6 +14,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -25,14 +26,18 @@ import { ablageBelegen } from "../server/lib/prozesssperre.mjs";
 import { pfefferGegenpruefen, pfefferAllePruefen } from "../server/lib/pfeffer-pruefen.mjs";
 import {
   base32Kodieren,
+  entschluesseln,
+  totp,
   verschluesseln,
   wiederherstellungErzeugen,
+  zweifaktorStand,
 } from "../server/lib/zweifaktor.mjs";
 import { kontoFaktorId } from "../server/lib/kontofaktor.mjs";
 import { betreiberZweifaktorId, rollenZweifaktorId } from "../server/lib/betreiber-zweifaktor.mjs";
 import { ablageSchluessel } from "../server/lib/codes.mjs";
 import { accountSchluessel, kontoIdSchluessel, mitgliedSchluessel } from "../server/lib/accounts.mjs";
 import {
+  buchLesen,
   buchNeu,
   buchSchreiben,
   eintragen as wbEintragen,
@@ -44,6 +49,7 @@ import {
   NACHTRAG_SCHLUESSEL,
 } from "../server/lib/widerrufbuch.mjs";
 import {
+  kontobuchLesen,
   kontobuchNeu,
   kontobuchSchreiben,
   kontenEintragen,
@@ -65,6 +71,7 @@ import {
   ABGELOEST,
 } from "../server/lib/kontowiderrufbuch.mjs";
 import {
+  loeschbuchLesen,
   loeschbuchNeu,
   loeschbuchSchreiben,
   eintragAnhaengen,
@@ -72,18 +79,25 @@ import {
   LOESCHBUCH_NACHTRAG,
   LOESCHBUCH_STAND,
 } from "../server/lib/loeschbuch.mjs";
-import { loeschvermerkHash, personPseudonym } from "../server/lib/modulschreibwege.mjs";
+import { loeschvermerkHash, loeschvermerkeAnwenden, personPseudonym } from "../server/lib/modulschreibwege.mjs";
 import { kontaktBezug } from "../server/lib/lohnfreigabe-eigenkontakt.mjs";
 import { zugangKennung } from "../server/lib/lohnfreigabe-zugang.mjs";
-import { registerLeer, registerAnkerSchreiben } from "../server/lib/regelregister.mjs";
+import { quittungAusstellen, standardWiederherstellen } from "../server/lib/lohn-standard.mjs";
+import { anspruchsAdresse } from "../server/lib/provisionierung.mjs";
+import { adressWert } from "../server/lib/mailbestaetigung.mjs";
+import { registerLeer, registerAnkerLesen, registerAnkerPruefen, registerAnkerSchreiben } from "../server/lib/regelregister.mjs";
 import { REGISTER_SCHLUESSEL } from "../server/lib/regelregister-ablage.mjs";
 import { vertragAnlegen } from "../server/lib/vertragsstatus.mjs";
-import { vertragAnkerSchreiben, vertragSchluessel } from "../server/lib/vertragsstatus-ablage.mjs";
+import { vertragAnkerLesen, vertragAnkerPruefen, vertragAnkerSchreiben, vertragSchluessel } from "../server/lib/vertragsstatus-ablage.mjs";
 import { unterlagenFuerPruefungen, annehmen } from "../server/lib/vertragsannahme.mjs";
-import { annahmeSchreibenVerankert } from "../server/lib/vertragsannahme-anker.mjs";
-import { wr4BuchSchreiben, wr4RegisterHash } from "../server/lib/betreiber-wiederherstellung.mjs";
-import { vorgangsbuchSchreiben } from "../server/lib/betreiber-wiedererteilung.mjs";
-import { supportAuditSchreiben } from "../server/lib/supportzugriff.mjs";
+import {
+  annahmeAnkerKennung,
+  annahmeAnkerSelbstpruefungMitStand,
+  annahmeSchreibenVerankert,
+} from "../server/lib/vertragsannahme-anker.mjs";
+import { wr4BuchLesen, wr4BuchSchreiben, wr4RegisterHash } from "../server/lib/betreiber-wiederherstellung.mjs";
+import { vorgangsbuchLesen, vorgangsbuchSchreiben } from "../server/lib/betreiber-wiedererteilung.mjs";
+import { supportAuditLesen, supportAuditSchreiben } from "../server/lib/supportzugriff.mjs";
 import { PROTOKOLL_DATEI, ISOLIERT_VERZ, reparaturZeile } from "../server/lib/widerrufprotokoll.mjs";
 import { verlustVermerken } from "../server/lib/verlustbuch.mjs";
 import {
@@ -745,13 +759,20 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
         expect(r.text).not.toContain(pArg);
         expect(r.text).not.toContain(altPfeffer);
       }
-      // Subprocess-Check für --ausfuehren
+      // Subprocess-Check für --ausfuehren ohne Pflicht-Flags und --modus dual-uebergang
       const sp = spawnSync(process.execPath, [CLI, "--ausfuehren", "--daten", daten, "--zustand", zustand], {
         env: { PATH: process.env.PATH, CENTRIC_PFEFFER: altPfeffer },
         encoding: "utf8",
       });
       expect(sp.status).toBe(2);
-      expect(sp.stderr).toMatch(/PR-1|nur lesend|nicht implementiert/i);
+      expect(sp.stderr).toMatch(/hart-schnitt|bestaetigung|backup-dir/i);
+
+      const spDual = spawnSync(process.execPath, [CLI, "--trocken", "--modus", "dual-uebergang", "--daten", daten, "--zustand", zustand], {
+        env: { PATH: process.env.PATH, CENTRIC_PFEFFER: altPfeffer },
+        encoding: "utf8",
+      });
+      expect(spDual.status).toBe(2);
+      expect(spDual.stderr).toMatch(/dual-uebergang|PR-3|nicht implementiert/i);
     });
 
     it("weist fehlende, gleiche, kurze, gepaddete oder mit Steuerzeichen behaftete Pfeffer mit Exit 2 ab", async () => {
@@ -943,6 +964,562 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
       await fx.store.setJSON(LOESCHBUCH_ANKER, origLb);
       const ok = await ausfuehren(["--trocken", "--json", "--daten", daten, "--zustand", zustand], { CENTRIC_PFEFFER: altPfeffer });
       expect(ok.code, ok.text).toBe(0);
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     Hilfsfunktion für T3/T5/T6/T7: erweiterter Bestand mit anonymisierter Person,
+     Lohnfreigabe-Kennung, Löschlauf, .env-Datei & TOTP-Klartexten zum Vergleich.
+     ------------------------------------------------------------------------ */
+  async function vollstaendigeUmgebungAufbauen() {
+    const fx = await bestandAufbauen();
+    const envPfad = path.join(basis, "app.env");
+    writeFileSync(envPfad, `NODE_ENV=production\nCENTRIC_PFEFFER="${altPfeffer}"\nANDERER_WERT=bleibt\n`, { mode: 0o600 });
+
+    const emailA = "synthetisch-alpha@example.invalid";
+    const emailB = "synthetisch-beta@example.invalid";
+    const codeBetreiber = "SYNTH-BETREIBER-CODE-0001";
+    const codeLeitung = "SYNTH-LEITUNG-CODE-0002";
+    const accountIdA = "a_SynthAccountAlpha01";
+    const nowMs = Date.parse("2026-12-31T06:00:00.000Z");
+
+    // Mitgliedschaft mit mandantId + person, damit kw- Zuordnung über bestätigtes Konto läuft
+    await fx.store.setJSON(mitgliedSchluessel(accountIdA, fx.raum), {
+      status: "aktiv",
+      mandantId: fx.mandantId,
+      person: "p-1",
+      generation: 1,
+    });
+    // Zusätzliche anonyme Person + Löschlauf + Lohnfreigabe-Kennung + Modulprotokoll-Pseudonym
+    const kern = await fx.store.get(`kern:${fx.raum}`, { type: "json" });
+    const m = kern.mandanten[0];
+    const kwAlt = kontaktBezug("lf-synth-1", emailA, altPfeffer);
+    m.personen[0].lohnfreigabe = { kennung: "lf-synth-1", nachweis: { kontakt: kwAlt } };
+    m.personen.push({ id: "p-anon", anonym: true });
+    m.aufbewahrung = { zuletztGeraeumt: "2026-12-10T02:00:00.000Z" };
+    const psAnonAlt = personPseudonym(fx.mandantId, "p-anon");
+    m.einstellungen.modulprotokoll.push({ art: "bereichsprotokoll", von: psAnonAlt, zuordnungen: [{ person: psAnonAlt, tag: "2026-12-01" }] });
+    await fx.store.setJSON(`kern:${fx.raum}`, kern);
+
+    // Löschlauf-Eintrag ins Löschbuch ergänzen
+    const lb = await loeschbuchLesen(zustand, { pfeffer: altPfeffer });
+    eintragAnhaengen(lb, { art: "loeschlauf", raum: fx.raum, mandantId: fx.mandantId, tag: "2026-12-10" }, "2026-12-10", altPfeffer);
+    await loeschbuchSchreiben(zustand, lb, { pfeffer: altPfeffer });
+    await fx.store.setJSON(LOESCHBUCH_ANKER, { id: lb.id });
+
+    // Echte widerrufstand.mjs-personsperre-Zeile (mit `wer` + gepaarter `personfrei`) ergänzen
+    const kb = await kontobuchLesen(zustand, { pfeffer: altPfeffer });
+    const spKey = randomBytes(32).toString("hex");
+    kb.personsperre[spKey] = {
+      am: "2026-12-01T00:00:00.000Z",
+      grund: "ruhe",
+      wer: personKennung(fx.raum, fx.mandantId, "p-1", altPfeffer),
+      art: "ruht",
+      ab: "2026-12-01",
+    };
+    await kontobuchSchreiben(zustand, kb, { pfeffer: altPfeffer });
+    await fx.store.setJSON(KONTOBUCH_ANKER, { id: kb.id });
+
+    // Aktiver Testanspruch via anspruchsAdresse(emailA)
+    const ansp = anspruchsAdresse(emailA);
+    await fx.store.setJSON(`testanspruch:${accountSchluessel(ansp).slice("account:".length)}`, { accountId: accountIdA });
+
+    // Vorherige Mail- & Unzustellbar-Werte mit echtem HMAC aus emailA
+    const personHash = sha256("p-1").slice(0, 24);
+    await fx.store.setJSON(`mailbest:${fx.raum}:${fx.mandantId}:${personHash}`, {
+      adresse: adressWert(emailA),
+      am: "2026-12-01",
+    });
+    const unzAlt = createHash("sha256");
+    void unzAlt;
+    const { createHmac: hmacFn } = await import("node:crypto");
+    await fx.store.setJSON(`unzustellbar:${fx.raum}:${fx.mandantId}:${personHash}`, {
+      adresse: hmacFn("sha256", altPfeffer).update(`unzustellbar:${emailA.toLowerCase()}`).digest("hex").slice(0, 32),
+      ursache: "empfaenger",
+      zeit: 1,
+    });
+
+    // TOTP-Codes vor Rotation erfassen
+    const totpVorher = new Map();
+    for (const [label, fId] of [
+      ["betreiber", fx.betreiberFId],
+      ["rolle", fx.rollenFId],
+      ["konto", fx.kontoFIdA],
+    ]) {
+      const zf = await fx.store.get(`zweifaktor:${fId}`, { type: "json" });
+      const klar = entschluesseln(zf.geheimnis, fId);
+      expect(klar).not.toBeNull();
+      totpVorher.set(label, totp(klar, nowMs));
+      if (zf.wechsel?.geheimnis) {
+        const wKlar = entschluesseln(zf.wechsel.geheimnis, fId);
+        expect(wKlar).not.toBeNull();
+        totpVorher.set(`${label}.wechsel`, totp(wKlar, nowMs));
+      }
+    }
+
+    const quittungAlt = quittungAusstellen({
+      mandantId: fx.mandantId,
+      raum: fx.raum,
+      ab: "2027-01",
+      eingefuehrtAm: "2026-12-15T10:00:00.000Z",
+    });
+
+    return {
+      ...fx,
+      envPfad,
+      emailA,
+      emailB,
+      codeBetreiber,
+      codeLeitung,
+      accountIdA,
+      nowMs,
+      totpVorher,
+      quittungAlt,
+      personHash,
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     T3 — Vollständiger Roundtrip hart-schnitt (CLI + gekoppelte Betreiber-2FA-ID)
+     ------------------------------------------------------------------------ */
+  describe("T3: Roundtrip hart-schnitt", () => {
+    it("rotiert alle re-keybaren Artefakte, Anker, Bücher und JSONLs verlustfrei auf NEU (Exit 0, ALT ungültig, 0 Leaks)", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const backupDir = path.join(basis, "backup-t3");
+      const trocken = await ausfuehren(["--trocken", "--json", "--daten", daten, "--zustand", zustand], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      });
+      expect(trocken.code, trocken.text).toBe(0);
+
+      const res = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand,
+        "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+        "--aktenzeichen", "OP13-T3-01",
+        "--trocken-abdruck", trocken.bericht.trockenAbdruck,
+      ], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      });
+      expect(res.code, res.text).toBe(0);
+      expect(res.ok).toBe(true);
+      expect(res.bericht.status).toBe("COMMIT");
+      expect(res.bericht.bereitsRotiert).toBe(false);
+
+      // Dateirechte im Backup-Verzeichnis (0700 / 0600)
+      expect(statSync(backupDir).mode & 0o777).toBe(0o700);
+      for (const f of ["manifest.json", "manifest.env", "SHA256SUMS", "ROTATION-JOURNAL.json", "env.vor-rotation"]) {
+        expect(statSync(path.join(backupDir, f)).mode & 0o777, f).toBe(0o600);
+      }
+
+      // 0-Leak-Prüfung auf Ausgabe, Manifest, Journal & neuem Zustand
+      pruefeKeinLeak(res.text, fx.secrets);
+      for (const f of ["manifest.json", "manifest.env", "ROTATION-JOURNAL.json"]) {
+        const inhalt = readFileSync(path.join(backupDir, f), "utf8");
+        for (const s of fx.secrets) expect(inhalt, `${f} leakt Geheimnis`).not.toContain(s);
+      }
+      for (const f of readdirSync(zustand, { withFileTypes: true })) {
+        if (!f.isFile()) continue;
+        const inhalt = readFileSync(path.join(zustand, f.name), "utf8");
+        for (const s of fx.secrets) expect(inhalt, `zustand/${f.name} leakt Geheimnis`).not.toContain(s);
+      }
+
+      // pfefferAllePruefen: NEU PASS (100 % v2), ALT FAIL
+      const prNeu = await pfefferAllePruefen(fx.store, neuPfeffer);
+      const prAlt = await pfefferAllePruefen(fx.store, altPfeffer);
+      expect(prNeu.bestanden).toBe(true);
+      expect(prNeu.gesamt).toBe(4);
+      expect(prNeu.ok).toBe(4);
+      expect(prNeu.versionen).toEqual({ v1: 0, v2: 4, unbekannt: 0 });
+      expect(prAlt.bestanden).toBe(false);
+
+      // --nur-pruefen: NEU Exit 0, ALT Exit 3
+      const nurNeu = await ausfuehren(["--nur-pruefen", "--json", "--daten", daten, "--zustand", zustand], {
+        CENTRIC_PFEFFER: neuPfeffer,
+      });
+      expect(nurNeu.code, nurNeu.text).toBe(0);
+      const nurAlt = await ausfuehren(["--nur-pruefen", "--json", "--daten", daten, "--zustand", zustand], {
+        CENTRIC_PFEFFER: altPfeffer,
+      });
+      expect(nurAlt.code).toBe(3);
+
+      // TOTP-Codes unter NEU identisch zu vor der Rotation + WH-Codes hart entwertet
+      process.env.CENTRIC_PFEFFER = neuPfeffer;
+      for (const [label, fId] of [
+        ["betreiber", fx.betreiberFId],
+        ["rolle", fx.rollenFId],
+        ["konto", fx.kontoFIdA],
+      ]) {
+        const zf = await fx.store.get(`zweifaktor:${fId}`, { type: "json" });
+        expect(zf.geheimnis.v).toBe(2);
+        const klar = entschluesseln(zf.geheimnis, fId);
+        expect(klar).not.toBeNull();
+        expect(totp(klar, fx.nowMs)).toBe(fx.totpVorher.get(label));
+        if (zf.wechsel?.geheimnis) {
+          expect(zf.wechsel.geheimnis.v).toBe(2);
+          const wKlar = entschluesseln(zf.wechsel.geheimnis, fId);
+          expect(totp(wKlar, fx.nowMs)).toBe(fx.totpVorher.get(`${label}.wechsel`));
+        }
+        const st = await zweifaktorStand(fx.store, fId, fx.nowMs);
+        expect(st.wiederherstellungUebrig).toBe(0);
+        expect(st.wiederherstellungNeuNoetig).toBe(true);
+      }
+
+      // Accounts p1 unter NEU erreichbar, testanspruch migriert & verwaiste entfernt
+      const neuAccKeyA = accountSchluessel(fx.emailA);
+      const neuAccKeyB = accountSchluessel(fx.emailB);
+      expect((await fx.store.get(neuAccKeyA, { type: "json" })).id).toBe(fx.accountIdA);
+      expect((await fx.store.get(neuAccKeyB, { type: "json" })).status).toBe("aktiv");
+      expect((await fx.store.get(kontoIdSchluessel(fx.accountIdA), { type: "json" })).schluessel).toBe(neuAccKeyA);
+      expect((await fx.store.list({ prefix: "testanspruch:" })).blobs).toHaveLength(1);
+
+      // Alte p1:-Codes gesperrt, Ephemera geräumt, mailbest & unzustellbar unter NEU gültig
+      expect((await fx.store.get(`konto:${fx.betreiberSchl}`, { type: "json" })).gesperrt).toBe(true);
+      expect((await fx.store.list({ prefix: "zweifaktor-nachweis:" })).blobs).toHaveLength(0);
+      expect((await fx.store.list({ prefix: "mailbestcode:" })).blobs).toHaveLength(0);
+      expect((await fx.store.get(`mailbest:${fx.raum}:${fx.mandantId}:${fx.personHash}`, { type: "json" })).adresse)
+        .toBe(adressWert(fx.emailA));
+      const { createHmac: hmacFn } = await import("node:crypto");
+      expect((await fx.store.get(`unzustellbar:${fx.raum}:${fx.mandantId}:${fx.personHash}`, { type: "json" })).adresse)
+        .toBe(hmacFn("sha256", neuPfeffer).update(`unzustellbar:${fx.emailA.toLowerCase()}`).digest("hex").slice(0, 32));
+
+      // Lohnfreigabe kw-/z1:, Modulprotokoll ps:, Löschvermerk-Sperre (fail-closed 503!)
+      const kernNeu = await fx.store.get(`kern:${fx.raum}`, { type: "json" });
+      const mNeu = kernNeu.mandanten[0];
+      expect(mNeu.personen[0].lohnfreigabe.nachweis.kontakt).toBe(kontaktBezug("lf-synth-1", fx.emailA, neuPfeffer));
+      expect(mNeu.monatsabschluss["2026-11"].freigabe.wer.zugang).toBe(zugangKennung({ art: "konto", roh: fx.accountIdA }));
+      expect(mNeu.einstellungen.modulprotokoll[1].von).toBe(personPseudonym(fx.mandantId, "p-anon"));
+      expect(mNeu.einstellungen.loeschvermerkRotation?.altKeyId).toMatch(/^[0-9a-f]{8}$/);
+      const lvCheck = loeschvermerkeAnwenden(mNeu, mNeu, undefined, { sicherungsZeit: "2026-11-30T00:00:00.000Z" });
+      expect(lvCheck.unpruefbar).toBe(1);
+
+      // Lohn-Standard-Quittung: ALT abgelehnt, NEU akzeptiert
+      const mOhneStd = { ...mNeu, einstellungen: { ...mNeu.einstellungen } };
+      delete mOhneStd.einstellungen.lohnFreigabeStandard;
+      const wAlt = standardWiederherstellen(mOhneStd, { wiederherstellen: fx.quittungAlt }, fx.raum, new Date("2026-12-31T06:00:00Z"), "2026-12-31");
+      expect(wAlt.code).toBe("STANDARD_QUITTUNG");
+      const quittungNeu = quittungAusstellen({ mandantId: fx.mandantId, raum: fx.raum, ab: "2027-01", eingefuehrtAm: "2026-12-15T10:00:00.000Z" });
+      const wNeu = standardWiederherstellen(mOhneStd, { wiederherstellen: quittungNeu }, fx.raum, new Date("2026-12-31T06:00:00Z"), "2026-12-31");
+      expect(wNeu.code).not.toBe("STANDARD_QUITTUNG");
+
+      // Alle 3 Anker (inkl. neu verkettetem Vertragsannahme-Anker) PASS mit NEU
+      const regStand = await fx.store.get(REGISTER_SCHLUESSEL, { type: "json" });
+      const regAnker = await registerAnkerLesen({ zustandVerz: zustand, pfeffer: neuPfeffer });
+      expect(registerAnkerPruefen(regStand, regAnker, { pfeffer: neuPfeffer }).ok).toBe(true);
+      const vs = await fx.store.get(vertragSchluessel(fx.raum, fx.mandantId), { type: "json" });
+      const vsAnker = await vertragAnkerLesen({ zustandVerz: zustand, pfeffer: neuPfeffer });
+      expect(vertragAnkerPruefen(vs, vsAnker, { pfeffer: neuPfeffer }).ok).toBe(true);
+      const vaCheck = await annahmeAnkerSelbstpruefungMitStand({
+        zustandVerz: zustand,
+        pfeffer: neuPfeffer,
+        erwarteDatei: true,
+        store: fx.store,
+      });
+      expect(vaCheck.selbstpruefung.ok).toBe(true);
+      expect(vaCheck.selbstpruefung.nachweise).toBe(2);
+      const vaObj = JSON.parse(readFileSync(path.join(zustand, "vertragsannahme-anker.json"), "utf8"));
+      const vaNeuKey = annahmeAnkerKennung(fx.raum, fx.mandantId, neuPfeffer);
+      expect(vaObj.annahmen[vaNeuKey].nachweise.every((n) => n.vertragsId === vaNeuKey)).toBe(true);
+
+      // Bücher & JSONLs mit NEU ok; WR-4-Register geleert; sicherung-status ehrlich entfernt
+      const wbNeu = await buchLesen(zustand, { pfeffer: neuPfeffer });
+      expect(Object.keys(wbNeu.verwalter)).toHaveLength(1);
+      expect(Object.keys(wbNeu.betriebe)).toHaveLength(1);
+      expect(Object.keys(wbNeu.regime)).toHaveLength(1);
+      expect(res.bericht.zaehler.einwegUnmigrierbar.widerrufbuchEintraege).toBe(1);
+      const kbNeu = await kontobuchLesen(zustand, { pfeffer: neuPfeffer });
+      expect(Object.keys(kbNeu.konten)).toHaveLength(1);
+      expect(Object.keys(kbNeu.mitglieder)).toHaveLength(1);
+      expect(Object.keys(kbNeu.faktorpflicht)).toHaveLength(1);
+      expect(Object.keys(kbNeu.personsperre)).toHaveLength(1);
+      const spNeu = Object.values(kbNeu.personsperre)[0];
+      expect(spNeu.wer).toBe(personKennung(fx.raum, fx.mandantId, "p-1", neuPfeffer));
+      expect(res.bericht.zaehler.einwegUnmigrierbar.kontobuchPersonsperreVerwaist).toBe(1);
+      expect(res.bericht.zaehler.einwegUnmigrierbar.kontobuchEinweg).toEqual({
+        passwoerter: 1,
+        abgeloest: 1,
+        vorgemerkt: 1,
+        verworfen: 0,
+      });
+      const lbNeu = await loeschbuchLesen(zustand, { pfeffer: neuPfeffer });
+      expect(lbNeu.eintraege).toHaveLength(2);
+      expect(res.bericht.zaehler.einwegUnmigrierbar.loeschbuchEintraegeNichtReKeybar).toBe(1);
+      expect((await fx.store.get("betreiber-wr4:register", { type: "json" })).eintraege).toEqual([]);
+      expect(res.bericht.zaehler.einwegUnmigrierbar.wr4RegisterHashes).toBe(1);
+      expect((await wr4BuchLesen({ verz: zustand })).ok).toBe(true);
+      expect(await vorgangsbuchLesen(zustand)).toHaveLength(1);
+      expect(await supportAuditLesen({ verz: zustand })).toHaveLength(1);
+      expect(nurNeu.bericht.kategorien.neuSiegelnAnker.sicherungStatus.status).toBe("fehlt");
+
+      // .env atomar aktualisiert mit erhaltenem Quoting und Modus 0600
+      expect(statSync(fx.envPfad).mode & 0o777).toBe(0o600);
+      const envNeuText = readFileSync(fx.envPfad, "utf8");
+      expect(envNeuText).toBe(`NODE_ENV=production\nCENTRIC_PFEFFER="${neuPfeffer}"\nANDERER_WERT=bleibt\n`);
+    });
+
+    it("migriert gekoppelte Betreiber- und Rollen-2FA-Faktor-IDs atomar mit AAD-Umbindung", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      process.env.CENTRIC_PFEFFER = neuPfeffer;
+      const betreiberSchlNeu = ablageSchluessel(fx.codeBetreiber);
+      const leitungSchlNeu = ablageSchluessel(fx.codeLeitung);
+      const betreiberFIdNeu = betreiberZweifaktorId(betreiberSchlNeu);
+      const rollenFIdNeu = rollenZweifaktorId(leitungSchlNeu);
+      const leitungSchlAlt = ablageSchluessel(fx.codeLeitung);
+      // leitungSchlAlt mit ALT berechnen
+      process.env.CENTRIC_PFEFFER = altPfeffer;
+      const leitungAlt = ablageSchluessel(fx.codeLeitung);
+      void leitungSchlAlt;
+
+      const backupDir = path.join(basis, "backup-t3b");
+      const codeZuordnung = new Map([
+        [fx.betreiberSchl, betreiberSchlNeu],
+        [leitungAlt, leitungSchlNeu],
+      ]);
+      const res = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir,
+      ], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      }, { codeZuordnung });
+      expect(res.code, res.text).toBe(0);
+      expect(res.bericht.zaehler.betreiber2faUmgestellt).toBe(2);
+
+      // Alte IDs entfernt, alte Konten gesperrt mit ersetztDurch & zweiterFaktor: false
+      expect(await fx.store.get(`zweifaktor:${fx.betreiberFId}`, { type: "json" })).toBeNull();
+      expect(await fx.store.get(`zweifaktor:${fx.rollenFId}`, { type: "json" })).toBeNull();
+      const altBetrKonto = await fx.store.get(`konto:${fx.betreiberSchl}`, { type: "json" });
+      expect(altBetrKonto.gesperrt).toBe(true);
+      expect(altBetrKonto.ersetztDurch).toBe(betreiberSchlNeu);
+      expect(altBetrKonto.zweiterFaktor).toBe(false);
+      expect((await fx.store.get(`konto:${betreiberSchlNeu}`, { type: "json" })).zweiterFaktor).toBe(true);
+      expect((await fx.store.get(`konto:${leitungSchlNeu}`, { type: "json" })).zweiterFaktor).toBe(true);
+
+      // Neue Faktoren entschlüsseln NUR mit NEU + neuer ID (AAD-Prüfung!)
+      process.env.CENTRIC_PFEFFER = neuPfeffer;
+      const bZf = await fx.store.get(`zweifaktor:${betreiberFIdNeu}`, { type: "json" });
+      const rZf = await fx.store.get(`zweifaktor:${rollenFIdNeu}`, { type: "json" });
+      expect(bZf.geheimnis.v).toBe(2);
+      expect(rZf.geheimnis.v).toBe(2);
+      expect(rZf.wechsel.geheimnis.v).toBe(2);
+      expect(entschluesseln(bZf.geheimnis, fx.betreiberFId)).toBeNull();
+      expect(totp(entschluesseln(bZf.geheimnis, betreiberFIdNeu), fx.nowMs)).toBe(fx.totpVorher.get("betreiber"));
+      expect(totp(entschluesseln(rZf.geheimnis, rollenFIdNeu), fx.nowMs)).toBe(fx.totpVorher.get("rolle"));
+      expect(totp(entschluesseln(rZf.wechsel.geheimnis, rollenFIdNeu), fx.nowMs)).toBe(fx.totpVorher.get("rolle.wechsel"));
+      expect((await pfefferAllePruefen(fx.store, neuPfeffer)).bestanden).toBe(true);
+      expect((await pfefferAllePruefen(fx.store, altPfeffer)).bestanden).toBe(false);
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     T5 — Fehler-Injektion & automatischer Rollback
+     ------------------------------------------------------------------------ */
+  describe("T5: Fehler-Injektion & automatischer Rollback", () => {
+    it("bricht bei manipulierter Staging-Kapsel mit Exit 3 ab, Produktivstand bleibt byte-identisch", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const vorDaten = baumAbdruck(daten);
+      const vorZustand = baumAbdruck(zustand);
+      const vorEnv = sha256(readFileSync(fx.envPfad));
+      const backupDir = path.join(basis, "backup-t5a");
+
+      const res = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+      ], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      }, {
+        onStage(phase) {
+          if (phase !== "nach-rekeying") return;
+          const staging = readdirSync(basis).find((n) => n.startsWith("daten.staging-"));
+          const dir = path.join(basis, staging, "centric");
+          const zfFile = readdirSync(dir).find((n) => n.startsWith("zweifaktor%3A") && !n.includes("nachweis"));
+          const p = path.join(dir, zfFile);
+          const obj = JSON.parse(readFileSync(p, "utf8"));
+          if (obj.daten.geheimnis) obj.daten.geheimnis.tag = Buffer.alloc(16, 0).toString("base64");
+          writeFileSync(p, JSON.stringify(obj), { mode: 0o600 });
+        },
+      });
+      expect(res.code).toBe(3);
+      expect(res.ok).toBe(false);
+      expect(baumAbdruck(daten)).toBe(vorDaten);
+      expect(baumAbdruck(zustand)).toBe(vorZustand);
+      expect(sha256(readFileSync(fx.envPfad))).toBe(vorEnv);
+      expect((await pfefferAllePruefen(fx.store, altPfeffer)).bestanden).toBe(true);
+    });
+
+    it("rollt bei Fehler zwischen TAUSCH_DATEN und TAUSCH_ZUSTAND automatisch byte-identisch zurück", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const vorDaten = baumAbdruck(daten);
+      const vorZustand = baumAbdruck(zustand);
+      const vorEnv = sha256(readFileSync(fx.envPfad));
+      const backupDir = path.join(basis, "backup-t5b");
+
+      const res = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+      ], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      }, {
+        onStage(phase) {
+          if (phase === "nach-tausch-daten") throw new Error("injizierter Fehler nach TAUSCH_DATEN");
+        },
+      });
+      expect(res.code).not.toBe(0);
+      expect(res.ok).toBe(false);
+      expect(baumAbdruck(daten)).toBe(vorDaten);
+      expect(baumAbdruck(zustand)).toBe(vorZustand);
+      expect(sha256(readFileSync(fx.envPfad))).toBe(vorEnv);
+      const journal = JSON.parse(readFileSync(path.join(backupDir, "ROTATION-JOURNAL.json"), "utf8"));
+      expect(journal.status).toBe("ROLLBACK");
+      const prAlt = await ausfuehren(["--nur-pruefen", "--json", "--daten", daten, "--zustand", zustand], {
+        CENTRIC_PFEFFER: altPfeffer,
+      });
+      expect(prAlt.code, prAlt.text).toBe(0);
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     T6 — Manueller --rollback & Manipulationsabwehr (SHA256SUMS / Symlink)
+     ------------------------------------------------------------------------ */
+  describe("T6: Manueller Rollback", () => {
+    it("stellt den Vorzustand byte-identisch wieder her und weist manipulierte Backups/SHA256SUMS/Symlinks ab", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const vorDaten = baumAbdruck(daten);
+      const vorZustand = baumAbdruck(zustand);
+      const vorEnv = sha256(readFileSync(fx.envPfad));
+      const backupDir = path.join(basis, "backup-t6");
+
+      const rot = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+      ], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      });
+      expect(rot.code, rot.text).toBe(0);
+      expect(baumAbdruck(daten)).not.toBe(vorDaten);
+
+      const rb = await ausfuehren([
+        "--rollback", backupDir, "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--env-datei", fx.envPfad,
+      ], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+      });
+      expect(rb.code, rb.text).toBe(0);
+      expect(rb.bericht.altPruefung).toBe("ok");
+      expect(baumAbdruck(daten)).toBe(vorDaten);
+      expect(baumAbdruck(zustand)).toBe(vorZustand);
+      expect(sha256(readFileSync(fx.envPfad))).toBe(vorEnv);
+
+      // Manipulierte SHA256SUMS → Exit 1, nichts geändert
+      const summenPfad = path.join(backupDir, "SHA256SUMS");
+      const summenOrig = readFileSync(summenPfad, "utf8");
+      const summenDefekt = summenOrig.replace(/^[0-9a-f]/, (c) => (c === "0" ? "1" : "0"));
+      writeFileSync(summenPfad, summenDefekt, { mode: 0o600 });
+      const rbTamperSum = await ausfuehren([
+        "--rollback", backupDir, "--bestaetigung", "JA", "--json",
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer });
+      expect(rbTamperSum.code).toBe(1);
+      expect(baumAbdruck(daten)).toBe(vorDaten);
+      writeFileSync(summenPfad, summenOrig, { mode: 0o600 });
+
+      // Manipulierte Datei im Backup → Exit 1
+      const manifestPfad = path.join(backupDir, "manifest.env");
+      const manifestOrig = readFileSync(manifestPfad, "utf8");
+      writeFileSync(manifestPfad, `${manifestOrig}TAMPER=1\n`, { mode: 0o600 });
+      const rbTamperFile = await ausfuehren([
+        "--rollback", backupDir, "--bestaetigung", "JA", "--json",
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer });
+      expect(rbTamperFile.code).toBe(1);
+      writeFileSync(manifestPfad, manifestOrig, { mode: 0o600 });
+
+      // Symlink im Backup → Exit 2
+      const ziel = path.join(basis, "sym-ziel.txt");
+      writeFileSync(ziel, "x", { mode: 0o600 });
+      symlinkSync(ziel, path.join(backupDir, "evil-link"));
+      const rbSym = await ausfuehren([
+        "--rollback", backupDir, "--bestaetigung", "JA", "--json",
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer });
+      expect(rbSym.code).toBe(2);
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     T7 — Idempotenz, Pflicht-Flags, Doppel-Schutz & .prozess-Sperre
+     ------------------------------------------------------------------------ */
+  describe("T7: Idempotenz & Doppel-Schutz", () => {
+    it("meldet beim zweiten --ausfuehren bereits-rotiert (Exit 0, 0 Writes) und erzwingt alle Schutzgates", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const backupDir = path.join(basis, "backup-t7");
+
+      // Fehlende Pflicht-Flags / falsche Bestätigung / dual-uebergang / fehlende Env-Pfeffer → Exit 2
+      const ungueltig = [
+        { argv: ["--ausfuehren", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "ja", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "dual-uebergang", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--rollback", backupDir, "--daten", daten, "--zustand", zustand], env: { CENTRIC_PFEFFER_ALT: altPfeffer } },
+      ];
+      for (const f of ungueltig) {
+        const r = await ausfuehren(f.argv, f.env);
+        expect(r.code, f.argv.join(" ")).toBe(2);
+      }
+
+      // Falscher trocken-abdruck → Exit 1, 0 Writes
+      const falschAbdruck = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir,
+        "--trocken-abdruck", "0123456789abcdef",
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer });
+      expect(falschAbdruck.code).toBe(1);
+
+      // Nicht-leeres backup-dir auf unrotiertem Bestand → Exit 2
+      const vollDir = path.join(basis, "backup-voll");
+      mkdirSync(vollDir, { mode: 0o700 });
+      writeFileSync(path.join(vollDir, "alt.txt"), "belegt", { mode: 0o600 });
+      const nichtLeer = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", vollDir,
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer });
+      expect(nichtLeer.code).toBe(2);
+
+      // Aktive .prozess-Sperre → Exit 75
+      const sperre = await ablageBelegen(daten, { wartenMs: 0 });
+      expect(sperre.ok).toBe(true);
+      try {
+        const lockRes = await ausfuehren([
+          "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA",
+          "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir,
+        ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer });
+        expect(lockRes.code).toBe(75);
+      } finally {
+        await sperre.freigeben();
+      }
+
+      // Erster Lauf → COMMIT
+      const r1 = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer });
+      expect(r1.code, r1.text).toBe(0);
+      const nach1Daten = baumAbdruck(daten);
+      const nach1Zustand = baumAbdruck(zustand);
+
+      // Zweiter Lauf mit identischem (ALT, NEU) → Exit 0, bereits-rotiert, 0 Änderungen
+      const r2 = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer });
+      expect(r2.code, r2.text).toBe(0);
+      expect(r2.bericht.bereitsRotiert).toBe(true);
+      expect(r2.bericht.status).toBe("bereits-rotiert");
+      expect(baumAbdruck(daten)).toBe(nach1Daten);
+      expect(baumAbdruck(zustand)).toBe(nach1Zustand);
     });
   });
 });
