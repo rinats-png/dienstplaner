@@ -15,6 +15,7 @@ import {
   QUELLE_BETRIEBLICH,
   REGELREGISTER_WIRKSAM_STANDARD,
   berechneRegelwerkPruefsumme,
+  exportiereBranchenregelwerk,
   felderOhneFundstelleAuflisten,
   pruefePflegePersonalquoteS113c,
   regelwerkFreigabeBereitschaft,
@@ -334,6 +335,20 @@ describe("W22-07: Kundeneingabe Save / Validation / Reload / Traceability & LRV"
       rumpf: { aktion: "speichern", regelwerk: badDate },
     });
     expect(rBadDate.status).toBe(422);
+
+    // Import-Vorschau liefert ebenfalls freigabeBereitschaft (fail-closed)
+    const exp = exportiereBranchenregelwerk(rw, { exportiertAm: "2026-12-31T08:00:00.000Z" });
+    expect(exp.ok).toBe(true);
+    const impPreview = await call("/api/branchenregelwerke", {
+      methode: "POST",
+      rumpf: { aktion: "importieren", paket: exp.json, uebernehmen: false, stichtag: "2027-02-01" },
+    });
+    expect(impPreview.status).toBe(200);
+    expect(impPreview.daten.freigabeBereitschaft).toMatchObject({
+      bereitZurAktivierung: false,
+      compileTimeSperre: true,
+      regelregisterWirksam: false,
+    });
   }, 60_000);
 });
 
@@ -359,6 +374,25 @@ describe("W22-07: REGELREGISTER_WIRKSAM-Sperre, Bereitschaftsprüfung & UI/320px
     const b2 = regelwerkFreigabeBereitschaft(rw, { regelregisterWirksam: true, ankerVorhanden: false });
     expect(b2.bereitZurAktivierung).toBe(false);
     expect(b2.blockierer.some((x) => /Hash-Anker/.test(x))).toBe(true);
+
+    // Nicht vollstationäre Versorgungsformen werden wie in modul-pebem.mjs / W18-02 ausgeschlossen
+    for (const form of ["ambulant", "gemischt", "teilstationaer", "tagespflege", "nachtpflege", "beides"]) {
+      const rwForm = vorlageFuerBranchenpaket("pflege");
+      rwForm.pflegePersonalbemessungS113c.fachkraftAnteilZiel = 0.5;
+      rwForm.pflegePersonalbemessungS113c.versorgungsform = form;
+      const fehlend = felderOhneFundstelleAuflisten(rwForm);
+      expect(fehlend, form).not.toContain("pflegePersonalbemessungS113c.fundstelle");
+      expect(fehlend, form).not.toContain("pflegePersonalbemessungS113c.stand");
+    }
+    for (const form of [null, "vollstationaer"]) {
+      const rwStat = vorlageFuerBranchenpaket("pflege");
+      rwStat.pflegePersonalbemessungS113c.fachkraftAnteilZiel = 0.5;
+      rwStat.pflegePersonalbemessungS113c.versorgungsform = form;
+      expect(felderOhneFundstelleAuflisten(rwStat), String(form)).toEqual(expect.arrayContaining([
+        "pflegePersonalbemessungS113c.fundstelle",
+        "pflegePersonalbemessungS113c.stand",
+      ]));
+    }
   });
 
   it("rendert Nachweis-/LRV-/Regional-/Anlagen-Eingaben, Autor-Spur (nur Leitung) und wahrt W21-03 320px-CSS", async () => {
@@ -420,12 +454,23 @@ describe("W22-07: REGELREGISTER_WIRKSAM-Sperre, Bereitschaftsprüfung & UI/320px
     expect(css).toMatch(/@media\s*\(max-width:\s*640px\)/);
     expect(css).toMatch(/@media\s*\(max-width:\s*359px\)/);
 
-    // Crystal 1.5 + setRegelwerk-Disziplin
+    // Crystal 1.5 + setRegelwerk-Disziplin + Leerzeichen-Erhalt bei mehrteiliger LRV-Fundstelle
     const editorQuelle = await readFile(path.join(WURZEL, "src/ansichten/BranchenregelwerkeEditor.jsx"), "utf8");
     const ohneKommentar = editorQuelle.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(ohneKommentar).not.toMatch(/style\s*=\s*\{\{/);
     expect(ohneKommentar).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(ohneKommentar).not.toMatch(/window\.(?:confirm|prompt)\s*\(/);
     expect(editorQuelle.match(/\bsetRegelwerk\(/g) || []).toHaveLength(2);
+    expect(editorQuelle).toContain('const naechsterWert = sauber === "" ? null : (schluessel === "fundstelle" ? roh : sauber);');
+
+    // Mehrteilige LRV-Fundstelle mit nachlaufendem Leerzeichen beim Tippen bleibt erhalten
+    const rwMulti = vorlageFuerBranchenpaket("pflege");
+    rwMulti.pflegePersonalbemessungS113c.fundstelle = "LRV NW § 75 ";
+    const multiHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      initialRegelwerk: rwMulti,
+      darfSchreibenOverride: true,
+      eingebettet: true,
+    }));
+    expect(multiHtml).toContain('value="LRV NW § 75 "');
   });
 });

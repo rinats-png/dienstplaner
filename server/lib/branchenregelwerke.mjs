@@ -2940,7 +2940,7 @@ export function felderOhneFundstelleAuflisten(regelwerk) {
     }
   }
   const pb = regelwerk.pflegePersonalbemessungS113c;
-  if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
+  if (istObjekt(pb) && pb.anwendbar !== false && (!pb.versorgungsform || pb.versorgungsform === "vollstationaer")) {
     const hatKundenWert = !pebemAnhaltswerteOffen(pb.anhaltswerte) || pb.fachkraftAnteilZiel !== null;
     if (hatKundenWert && (!vollText(pb.fundstelle) || pb.fundstelle === PEBEM_STANDARD_VERSIONEN[0].fundstelle)) {
       fehlend.push("pflegePersonalbemessungS113c.fundstelle");

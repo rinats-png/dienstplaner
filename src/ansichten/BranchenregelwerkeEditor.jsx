@@ -953,7 +953,9 @@ export function BranchenregelwerkeEditor({
 
   const aktualisierePebemMeta = (schluessel, rohWert) => {
     if (!darfSchreiben || laeuft) return;
-    const sauber = String(rohWert ?? "").trim();
+    const roh = String(rohWert ?? "");
+    const sauber = roh.trim();
+    const naechsterWert = sauber === "" ? null : (schluessel === "fundstelle" ? roh : sauber);
     aktualisiereRegelwerk((prev) => {
       if (!prev.pflegePersonalbemessungS113c) return prev;
       return {
@@ -962,7 +964,7 @@ export function BranchenregelwerkeEditor({
         grundgeruest: true,
         pflegePersonalbemessungS113c: {
           ...prev.pflegePersonalbemessungS113c,
-          [schluessel]: sauber === "" ? null : sauber,
+          [schluessel]: naechsterWert,
           pruefstatus: "vorlaeufig",
           sperrt: false,
         },

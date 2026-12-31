@@ -119,9 +119,10 @@ function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle, dur
     ? regelwerk.gueltigAb
     : (typeof regelwerk.gueltigVon === "string" ? regelwerk.gueltigVon : null);
   const gueltigBis = typeof regelwerk.gueltigBis === "string" ? regelwerk.gueltigBis : null;
-  const autorId = typeof durchId === "string" && /^[A-Za-z0-9._:-]{1,64}$/.test(durchId.trim())
-    ? durchId.trim()
-    : null;
+  const durchText = (typeof durchId === "string" || (typeof durchId === "number" && Number.isFinite(durchId)))
+    ? String(durchId).trim()
+    : "";
+  const autorId = /^[A-Za-z0-9._:-]{1,64}$/.test(durchText) ? durchText : null;
   return {
     id: regelwerk.id,
     familie: regelwerk.familie,
@@ -438,6 +439,10 @@ export default async function branchenregelwerke(req) {
           konflikte,
           konfliktErklaerung: erklaereRegelwerkKonflikte(imp.regelwerk, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: imp.validierung.offenePflegefelder,
+          freigabeBereitschaft: regelwerkFreigabeBereitschaft(imp.regelwerk, {
+            regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            stichtag: stichtagOpt,
+          }),
           versionsKette,
           versionsAuswahl,
           ueberlappungen: versionsKette.ueberlappungen,
