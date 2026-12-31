@@ -102,8 +102,10 @@ const Z5_TEXT_SHA = {
 };
 const RECHNER = {
   anzahl: 144000,
-  /* Pin-Neubasierung 2026-12-24 (W-OP-93 EX-05: individuellAb.planer = 16). */
-  sha256: "6335cfac3fe3c27a58c38a362be02e8a91f6c0393f20805bec72174c268ef92c",
+  /* Pin-Neubasierung 2026-12-24 (W-OP-93 EX-05: individuellAb.planer = 16).
+     Pin-Neubasierung 2026-12-31 (W27-06): kaufmännische half-up Rundung in cent() via toPrecision(12);
+     über alle 144 000 Eingaben totalDiff=0, ausschließlich 47 exakte .xx5-IEEE-754-Rundungsfälle in jeMa korrigiert (z. B. 398/80 = 4,98 €, 138/240 = 0,58 €). */
+  sha256: "3c42d286c69c7813de7e7289cf9da17fb754983c474799959c3b6846bdee859e",
   stufen: [
     { id: "basis", name: "Basis", grund: 89, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 50, wachstumMax: 55, wachstumTage: 69, blInkl: 1 },
     { id: "pro", name: "Business", grund: 249, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 150, wachstumMax: 165, wachstumTage: 69, blInkl: 1 },

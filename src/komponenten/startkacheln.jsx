@@ -342,6 +342,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag, gehZu = null, einheit
                 {b.da.start && <span className="zeit">{b.da.start}–{b.da.ende}{zweiterZeiten(b.da)}</span>}
                 <span className="st-leute" role="group" aria-label={`${b.anzahl} eingeteilt`}>
                   {b.personen.slice(0, 5).map((p) => <span key={p.id} className="st-ava" role="img" aria-label={`${p.vorname} ${p.nachname}`} title={`${p.vorname} ${p.nachname}`}>{kuerzel(p)}</span>)}
+                  {b.personen.length > 5 && <span className="st-ava st-ava-mehr" role="img" aria-label={`${b.personen.length - 5} weitere eingeteilt`} title={b.personen.slice(5).map((p) => `${p.vorname} ${p.nachname}`).join(", ")}>+{b.personen.length - 5}</span>}
                 </span>
                 {b.bedarfOffen
                   ? <span className="st-anz leise" style={{ color: C.dim }} title={BEDARF_OFFEN_TEXT}>{b.anzahl}/–</span>
