@@ -61,7 +61,7 @@ function ZurueckgehaltenHinweis() {
 }
 
 /** Enthält ein Text noch Beispieldaten? Dann muss das oben stehen. */
-export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i.test(String(t || ""));
+export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|\[OFFEN:|Status:\s*ENTWURF/i.test(String(t || ""));
 /* Legal-Revision 2026-11-07: offene Betreiberangaben ([ZU_KLAEREN …]) und der Entwurfsstatus zählen mit, sonst erschiene ein Entwurf ohne Warnhinweis. */
 
 const KI_DATENSCHUTZ_ABSATZ =

@@ -23,7 +23,7 @@ Bloßes Ersetzen der Platzhalter genügt nicht: Der Text muss danach gegen den t
 | O-09 | Sicherung außer Haus: Ziel, Region, Aufbewahrung, Wiederherstellungsprobe | AVV, TOM |
 | O-10 | Verfügbarkeitszusage (ja/nein, Messung, Wartung, Rechtsfolgen) | AGB § 6 |
 | O-11 | Preise, Tarife, Zahlungsziel, Kündigung (keine automatische Hochstufung, Tarifwechsel nur mit Zustimmung) | AGB |
-| O-12 | Verträge und Regionen für Mail-, Push- und KI-Dienstleister (Google Gemini Developer API Paid Services: `CENTRIC_KI_AVV_DATUM` nicht befüllt, TIA + Subprozessor-Check + AI-Studio-Logs AUS offen) | AVV Anlage 2 |
+| O-12 | Verträge und Regionen für Mail-, Push- und KI-Dienstleister (Google Gemini Developer API Paid Tier 1: `CENTRIC_KI_AVV_DATUM` nicht befüllt, TIA + dienstspezifische DPA-§-11.2-Liste offen; optionales AI-Studio-Projektlogging am `30.12.2026` als AUS bestätigt) | AVV Anlage 2 |
 | O-13 | Branchen- und Tarifverträge, Bundesländer, Betriebsvereinbarungen der Pilotkunden | `branchen-arbeitszeitrecht.md` |
 | O-14 | gewünschte Nutzung von Gesundheitsfeldern und Standortprüfung | `dsfa-screening.md` |
 | O-15 | Export- und Wechselprozess, technische Grenzen | `data-act-wechsel-export.md` |

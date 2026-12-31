@@ -66,6 +66,7 @@ describe("Stand der eingebauten Rechtstexte", () => {
     for (const id of RECHTSTEXTE_PFLICHT) {
       expect(rechtstexteFreigegeben(mit(id, "Status: ENTWURF — nicht veröffentlichen"))).toBe(false);
       expect(rechtstexteFreigegeben(mit(id, "Anbieter [ZU_KLAEREN: Firma]"))).toBe(false);
+      expect(rechtstexteFreigegeben(mit(id, "Anbieter [OFFEN: USt-Status]"))).toBe(false);
       expect(rechtstexteFreigegeben(mit(id, "Anbieter [BEISPIEL-FIRMA]"))).toBe(false);
       expect(rechtstexteFreigegeben(mit(id, ""))).toBe(false);
       expect(rechtstexteFreigegeben(FREI.filter((t) => t.id !== id))).toBe(false);
