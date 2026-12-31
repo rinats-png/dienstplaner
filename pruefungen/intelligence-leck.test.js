@@ -233,3 +233,79 @@ describe("Struktur-kapselId (k0..k19) kollidiert nicht mit Personen-IDs, aber Nu
     expect(leckPruefen({ fremdtext: [mitGetter] }, SP_K).ok).toBe(false);
   });
 });
+
+describe("W27-05 (54-F5): fester Transport-Header Sprache: en|pl|tr kollidiert nicht mit 2-stelliger person.id", () => {
+  const BETRIEB_MIT_SPRACH_IDS = {
+    id: "b-lang-ids",
+    name: "Werkstatt Test",
+    personen: [
+      { id: "pl", vorname: "QxvorA", nachname: "QxnachA" },
+      { id: "en", vorname: "QxvorB", nachname: "QxnachB" },
+      { id: "tr", vorname: "QxvorC", nachname: "QxnachC" },
+      { id: "PL", vorname: "QxvorD", nachname: "QxnachD" },
+    ],
+  };
+  const SP_LANG = sperrlisteBilden(BETRIEB_MIT_SPRACH_IDS, { raum: "raum-lang" });
+
+  it("lässt gültige F5-Übersetzungspakete mit Sprache: en|pl|tr trotz passender person.id durch", () => {
+    for (const lang of ["en", "pl", "tr"]) {
+      const paket = {
+        funktion: "F5",
+        fakten: [],
+        fremdtext: fremdtextBloecke(["Stichworte: Teamsitzung morgen", `Sprache: ${lang}`]),
+      };
+      expect(leckPruefen(paket, SP_LANG), lang).toEqual({ ok: true, befunde: [] });
+    }
+  });
+
+  it("blockiert pl/en/tr im Nutztext, bei manipuliertem Header, anderen Funktionen oder Einzelprüfung weiterhin als KENNUNG_ROH", () => {
+    const imNutztext = leckPruefen({
+      funktion: "F5",
+      fakten: [],
+      fremdtext: fremdtextBloecke(["Stichworte: Treffen mit pl morgen", "Sprache: pl"]),
+    }, SP_LANG);
+    expect(imNutztext.ok).toBe(false);
+    expect(imNutztext.befunde).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kategorie: "KENNUNG_ROH", pfad: "$.fremdtext[0].text" }),
+    ]));
+
+    const gespooft = leckPruefen({
+      funktion: "F5",
+      fakten: [],
+      fremdtext: fremdtextBloecke(["Stichworte: Sprache: pl", "Sprache: en"]),
+    }, SP_LANG);
+    expect(gespooft.ok).toBe(false);
+    expect(gespooft.befunde).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kategorie: "KENNUNG_ROH", pfad: "$.fremdtext[0].text" }),
+    ]));
+
+    const falschHeader = [
+      { funktion: "F5", fakten: [], fremdtext: fremdtextBloecke(["Stichworte: Teamsitzung", "Sprache: pl extra"]) },
+      { funktion: "F5", fakten: [], fremdtext: [{ kapselId: "k0", text: "Stichworte: Teamsitzung" }, { kapselId: "k1", text: "Sprache: pl " }] },
+      { funktion: "F5", fakten: [{ feld: "einheit.vorhanden", wert: true }], fremdtext: fremdtextBloecke(["Stichworte: Teamsitzung", "Sprache: pl"]) },
+      { funktion: "F2", fakten: [], fremdtext: fremdtextBloecke(["Stichworte: Teamsitzung", "Sprache: pl"]) },
+      { funktion: "F5", fakten: [], fremdtext: fremdtextBloecke(["Ohne Praefix", "Sprache: pl"]) },
+      { funktion: "F5", fakten: [], fremdtext: [{ kapselId: "k0", text: "Stichworte: Teamsitzung" }, { kapselId: "k1", text: "Sprache: pl" }, { kapselId: "k2", text: "extra" }] },
+      { funktion: "F5", fakten: [], fremdtext: [{ kapselId: "k1", text: "Stichworte: Teamsitzung" }, { kapselId: "k0", text: "Sprache: pl" }] },
+    ];
+    for (const p of falschHeader) {
+      const r = leckPruefen(p, SP_LANG);
+      expect(r.ok, JSON.stringify(p)).toBe(false);
+      expect(r.befunde.map((b) => b.kategorie), JSON.stringify(p)).toContain("KENNUNG_ROH");
+    }
+
+    expect(textPruefen("Sprache: pl", SP_LANG).ok).toBe(false);
+    expect(leckPruefen(["Sprache: pl"], SP_LANG).ok).toBe(false);
+
+    // Getter-Schutz: fremdtext[1].text als Getter darf nicht als Header durchgewunken werden.
+    const k1Getter = { kapselId: "k1" };
+    Object.defineProperty(k1Getter, "text", { enumerable: true, get: () => "Sprache: pl" });
+    expect(leckPruefen({ funktion: "F5", fakten: [], fremdtext: [{ kapselId: "k0", text: "Stichworte: Teamsitzung" }, k1Getter] }, SP_LANG).ok).toBe(false);
+
+    // Klarname "pl" bleibt selbst im Header blockiert (nur KENNUNG_ROH für den ISO-Sprachcode entfällt).
+    const spKlar = sperrlisteBilden({ id: "b-klar", name: "Test", personen: [{ id: "pl", vorname: "Pl", nachname: "Qxnach" }] }, { raum: "raum-k" });
+    const rKlar = leckPruefen({ funktion: "F5", fakten: [], fremdtext: fremdtextBloecke(["Stichworte: Teamsitzung", "Sprache: pl"]) }, spKlar);
+    expect(rKlar.ok).toBe(false);
+    expect(rKlar.befunde.map((b) => b.kategorie)).toContain("KLARNAME");
+  });
+});

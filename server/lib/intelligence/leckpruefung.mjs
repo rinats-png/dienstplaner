@@ -401,7 +401,7 @@ const VERBOTENE_SCHLUESSEL = new Set(["vorname", "nachname", "name", "kuerzel", 
 const VOKABULAR = new Set([...ZUSTAENDE, ...FAKT_ARTEN, ...EINHEITEN, ...PRUEFSTATUS, ...FELDNAMEN, ...FUNKTIONEN_IDS,
   SCHEMA_VERSION]);
 
-function textBefunde(s, sp, befunde, pfad) {
+function textBefunde(s, sp, befunde, pfad, opt = {}) {
   const add = (k) => { if (!befunde.some((b) => b.kategorie === k && b.pfad === pfad)) befunde.push({ kategorie: k, pfad }); };
   const roh = s.replace(/\p{Cf}+/gu, "");
   const n = normalisieren(s);
@@ -473,7 +473,11 @@ function textBefunde(s, sp, befunde, pfad) {
   }
   /* Rohe Kennungen: als ganze Wortfolge („p 4711" in „morgen p 4711 frei"). */
   const gerahmt = ` ${n} `;
+  const f5SpracheCode = opt.istF5SpracheHeader === true && F5_SPRACHE_HEADER_WERTE.has(s)
+    ? s.slice("Sprache: ".length)
+    : null;
   for (const id of sp.personIds) {
+    if (f5SpracheCode && id === f5SpracheCode) continue;
     if (gerahmt.includes(` ${id} `) || (kompakt(id).length >= 3 && k === kompakt(id))) { add("KENNUNG_ROH"); break; }
   }
   for (const id of sp.sonstIds) if (gerahmt.includes(` ${id} `)) { add("KENNUNG_ROH"); break; }
@@ -486,6 +490,28 @@ function textBefunde(s, sp, befunde, pfad) {
     Sperrliste geprüft; `text` selbst bleibt vollständig geschützt. */
 const KAPSEL_ID_MUSTER = /^k(?:[0-9]|1[0-9])$/;
 const KAPSEL_BLOCK_PFAD = /^\$(?:\.fremdtext)?\[(?:[0-9]|1[0-9])\]$/;
+const F5_SPRACHE_HEADER_WERTE = new Set(["Sprache: en", "Sprache: pl", "Sprache: tr"]);
+function datenWert(obj, key) {
+  if (!Object.hasOwn(obj, key)) return { ok: false, value: undefined };
+  const desc = Object.getOwnPropertyDescriptor(obj, key);
+  return desc && "value" in desc ? { ok: true, value: desc.value } : { ok: false, value: undefined };
+}
+function istF5SpracheTransportPaket(wert) {
+  if (!wert || typeof wert !== "object" || Array.isArray(wert)) return false;
+  const proto = Object.getPrototypeOf(wert);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const fn = datenWert(wert, "funktion");
+  const fk = datenWert(wert, "fakten");
+  const ft = datenWert(wert, "fremdtext");
+  if (!fn.ok || fn.value !== "F5") return false;
+  if (!fk.ok || !Array.isArray(fk.value) || fk.value.length !== 0) return false;
+  if (!ft.ok || !Array.isArray(ft.value) || ft.value.length !== 2) return false;
+  const [b0, b1] = ft.value;
+  if (!b0 || typeof b0 !== "object" || Array.isArray(b0) || !b1 || typeof b1 !== "object" || Array.isArray(b1)) return false;
+  if (!istFremdtextKapselBlock(b0, "$.fremdtext[0]") || !istFremdtextKapselBlock(b1, "$.fremdtext[1]")) return false;
+  return b0.kapselId === "k0" && b0.text.startsWith("Stichworte: ")
+    && b1.kapselId === "k1" && F5_SPRACHE_HEADER_WERTE.has(b1.text);
+}
 function istFremdtextKapselBlock(w, pfad) {
   if (!KAPSEL_BLOCK_PFAD.test(pfad)) return false;
   const schluessel = Object.keys(w);
@@ -516,10 +542,17 @@ export function leckPruefen(wert, sperrliste) {
     /* Gleiche Zeichenketten (Feldnamen, Alias, Dienstarten) kommen vielfach
        vor: einmal prüfen, das Ergebnis je Pfad übernehmen. */
     const gemerkt = new Map();
+    const f5SpracheHeader = istF5SpracheTransportPaket(wert);
     const lauf = (w, pfad, tiefe) => {
       if (tiefe > 12) { befunde.push({ kategorie: "STRUKTUR", pfad }); return; }
       if (w === null || w === undefined || typeof w === "boolean") return;
       if (typeof w === "string") {
+        if (f5SpracheHeader && pfad === "$.fremdtext[1].text") {
+          const eigene = [];
+          textBefunde(w, sperrliste, eigene, "", { istF5SpracheHeader: true });
+          for (const b of eigene) befunde.push({ kategorie: b.kategorie, pfad });
+          return;
+        }
         if (!gemerkt.has(w)) {
           const eigene = [];
           textBefunde(w, sperrliste, eigene, "");
