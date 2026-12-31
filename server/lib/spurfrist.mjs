@@ -103,15 +103,25 @@ export async function herkunftKuerzen(store, { jetzt, trocken, abbruch = () => f
  */
 export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN, register = null, anker = null, abbruch = () => false } = {}) {
   const heute = heuteBerlin(jetzt);
-  let registerStand = register;
-  let ankerStand = anker;
-  if (REGELREGISTER_WIRKSAM === true && registerStand === null) {
-    const gel = await registerLesen(store, { mitAnker: true });
-    if (!gel.ok) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
-    registerStand = gel.register;
-    if (ankerStand === null) ankerStand = await registerAnkerLesen();
+  let aktiveRegeln = regeln;
+  try {
+    let registerStand = register;
+    let ankerStand = anker;
+    if (REGELREGISTER_WIRKSAM === true && registerStand === null) {
+      const gel = await registerLesen(store, { mitAnker: true });
+      if (!gel.ok) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
+      registerStand = gel.register;
+      if (ankerStand === null) ankerStand = await registerAnkerLesen();
+    }
+    aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand });
+  } catch (e) {
+    const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160);
+    const vermerkFehler = { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+      spur: { faellig: 0, geloescht: 0, fehler, loescht: false },
+      herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler, loescht: false } };
+    try { await store.setJSON(VERMERK, vermerkFehler); } catch { /* der Lauf darf daran nicht scheitern */ }
+    return vermerkFehler;
   }
-  const aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand });
   const loeschtSpur = loeschtRegel(aktiveRegeln, "spur", heute);
   const loeschtHerkunft = loeschtRegel(aktiveRegeln, "selbststartHerkunft", heute);
   if (abbruch()) {

@@ -174,8 +174,7 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
     finally { setCode(""); setLaeuft(false); }   // ein Code aus der App gilt nur einmal
   };
 
-  const archivUngueltig = uebergabeModus === "verschluesseltes_archiv"
-    && (!passwortGetrennterWeg || archivKanal === passwortKanal || !ARCHIV_FORMATE.includes(verschluesselung));
+  const archivUngueltig = false;
 
   const befehl = (k) => `curl -fsS -H "Authorization: Bearer ${k}" \\\n  `
     + `${window.location.origin}/api/vollausgabe \\\n  `
@@ -200,6 +199,10 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
 
         <div data-export-uebergabe="" style={{ display: "grid", gap: 10, maxWidth: 480, marginBottom: 16 }}>
           <Lab>Übergabeweg für die Vollausgabe (#31–#32)</Lab>
+          <div role="note" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+            Hinweis: Nur Anzeige/Vorbereitung — der Client-Transport (<code>speicher.js</code>) wird separat angebunden.
+            Diese Felder sind derzeit deaktiviert und werden beim Download noch nicht übertragen.
+          </div>
           {pilotRichtlinie && (
             <div role="note" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
               Exportberechtigte: {Array.isArray(pilotRichtlinie.exportberechtigte) ? pilotRichtlinie.exportberechtigte.map((b) => b.id).join(", ") : "—"}
@@ -208,36 +211,31 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
             </div>
           )}
           <Field label="Übergabeart">
-            <Sel value={uebergabeModus} onChange={(e) => setUebergabeModus(e.target.value)} aria-label="Übergabeart der Vollausgabe">
+            <Sel value={uebergabeModus} disabled onChange={(e) => setUebergabeModus(e.target.value)} aria-label="Übergabeart der Vollausgabe">
               <option value="centric_download">Download in CENTRIC (bevorzugt)</option>
               <option value="verschluesseltes_archiv">Verschlüsseltes Archiv (Passwort über getrennten Weg)</option>
             </Sel>
           </Field>
           {uebergabeModus === "verschluesseltes_archiv" && (<>
             <Field label="Archiv-Verschlüsselung">
-              <Sel value={verschluesselung} onChange={(e) => setVerschluesselung(e.target.value)} aria-label="Archiv-Verschlüsselung">
+              <Sel value={verschluesselung} disabled onChange={(e) => setVerschluesselung(e.target.value)} aria-label="Archiv-Verschlüsselung">
                 {ARCHIV_FORMATE.map((f) => <option key={f} value={f}>{f}</option>)}
               </Sel>
             </Field>
             <Field label="Kanal für das Archiv">
-              <Sel value={archivKanal} onChange={(e) => setArchivKanal(e.target.value)} aria-label="Archiv-Übermittlungskanal">
+              <Sel value={archivKanal} disabled onChange={(e) => setArchivKanal(e.target.value)} aria-label="Archiv-Übermittlungskanal">
                 {UEBERGABE_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}
               </Sel>
             </Field>
             <Field label="Kanal für das Passwort (getrennt)">
-              <Sel value={passwortKanal} onChange={(e) => setPasswortKanal(e.target.value)} aria-label="Passwort-Übermittlungskanal">
+              <Sel value={passwortKanal} disabled onChange={(e) => setPasswortKanal(e.target.value)} aria-label="Passwort-Übermittlungskanal">
                 {UEBERGABE_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}
               </Sel>
             </Field>
             <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
-              <input type="checkbox" checked={passwortGetrennterWeg} onChange={(e) => setPasswortGetrennterWeg(e.target.checked)} />
+              <input type="checkbox" checked={passwortGetrennterWeg} disabled onChange={(e) => setPasswortGetrennterWeg(e.target.checked)} />
               <span>Passwort wird über einen getrennten Kanal übermittelt (niemals hier eingeben).</span>
             </label>
-            {archivUngueltig && (
-              <div role="alert" style={{ fontSize: 13, color: C.danger }}>
-                Für ein verschlüsseltes Archiv müssen Archiv- und Passwortkanal verschieden und der getrennte Weg bestätigt sein.
-              </div>
-            )}
           </>)}
         </div>
 

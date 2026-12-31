@@ -111,6 +111,23 @@ const gleich = (o, soll) => Object.keys(o).sort().join() === [...soll].sort().jo
 const istEintragV2 = (e) => objekt(e) && Object.hasOwn(e, "art");
 const istEintragV3 = (e) => objekt(e) && Object.hasOwn(e, "pilotRichtlinie");
 
+const VERBOTENE_GEHEIM_FELDER = new Set(["passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token"]);
+const MAX_GEHEIM_PRUEF_TIEFE = 16;
+
+function hatVerboteneGeheimFelder(wert, gesehen = new WeakSet(), tiefe = 0) {
+  if (!wert || typeof wert !== "object") return false;
+  if (tiefe > MAX_GEHEIM_PRUEF_TIEFE) return true;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) return wert.some((x) => hatVerboteneGeheimFelder(x, gesehen, tiefe + 1));
+  for (const k of Object.keys(wert)) {
+    if (VERBOTENE_GEHEIM_FELDER.has(k.toLowerCase()) || hatVerboteneGeheimFelder(wert[k], gesehen, tiefe + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Validiert und normiert optionale Pilot-Richtlinienfelder (Beschlüsse #28–#32).
  * Keine Klartext-Passwörter, keine unbekannten Felder, strikt mandantengebunden.
@@ -118,6 +135,9 @@ const istEintragV3 = (e) => objekt(e) && Object.hasOwn(e, "pilotRichtlinie");
  */
 export function pilotRichtlinieNormalisieren(roh, mandantId) {
   if (!objekt(roh)) return absage("RICHTLINIE_UNGUELTIG", "Die Pilot-Richtlinie fehlt oder ist ungültig.", 422);
+  if (hatVerboteneGeheimFelder(roh)) {
+    return absage("KLARTEXT_PASSWORT_VERBOTEN", "Passwörter oder Geheimnisse dürfen nicht in der Pilot-Richtlinie stehen.", 422);
+  }
   if (Object.keys(roh).some((k) => !PILOT_RICHTLINIE_SCHLUESSEL.has(k))) {
     return absage("RICHTLINIE_UNGUELTIG", "Die Pilot-Richtlinie enthält unbekannte Angaben.", 422);
   }

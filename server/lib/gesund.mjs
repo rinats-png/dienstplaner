@@ -542,8 +542,11 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden, pilotProfil 
       const schlecht = e.stufe !== "ok";
       if (schlecht) {
         if (stoerungSeit === null) {
-          stoerungSeit = jetzt; schlimmste = "ok"; erstinfoGesendet = false; pilotAktiveKlasse = "fortdauernd";
-          betroffenAlle = new Set(); gesehen = new Set(); gemeldeteKennungen = new Set();
+          stoerungSeit = jetzt; schlimmste = "ok";
+          if (!hatPilotRichtlinie || gemeldet === "ok") {
+            erstinfoGesendet = false; pilotAktiveKlasse = "fortdauernd"; gemeldeteKennungen = new Set();
+          }
+          betroffenAlle = new Set(); gesehen = new Set();
         }
         okSeit = null;
         schlimmste = schlimmer(schlimmste, e.stufe);

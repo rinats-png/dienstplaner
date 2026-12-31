@@ -140,23 +140,29 @@ async function aktiveLoeschregeln(store, heute) {
 }
 
 function sperrenFuerVorschau(raeume, tag) {
-  /** @type {Set<string>} */
-  const sperren = new Set();
+  /** @type {Set<string>[]} */
+  const betriebsMengen = [];
   for (const r of Array.isArray(raeume) ? raeume : []) {
     for (const m of r && Array.isArray(r.mandanten) ? r.mandanten : []) {
-      if (!m || typeof m !== "object") continue;
+      if (!m || typeof m !== "object" || !Array.isArray(m.personen) || aufbewahrungFehler(m.aufbewahrung)) continue;
+      /** @type {Set<string>} */
+      const lokal = new Set();
       const gemerkt = m.aufbewahrung && Array.isArray(m.aufbewahrung.zuletztGesperrt) ? m.aufbewahrung.zuletztGesperrt : [];
-      for (const c of gemerkt) if (SPERR_CODES.includes(c)) sperren.add(c);
-      if (!Array.isArray(m.personen) || aufbewahrungFehler(m.aufbewahrung)) continue;
+      for (const c of gemerkt) if (SPERR_CODES.includes(c)) lokal.add(c);
       try {
         const tp = loeschlaufTeilplan(m, tag, { roh: m });
         if (tp && !("nichtZuordenbar" in tp) && tp.gesperrt instanceof Set) {
-          for (const c of tp.gesperrt) if (SPERR_CODES.includes(c)) sperren.add(c);
+          for (const c of tp.gesperrt) if (SPERR_CODES.includes(c)) lokal.add(c);
         }
       } catch { /* einzelner Sonderfall blockiert die Sperrenerhebung nicht */ }
+      betriebsMengen.push(lokal);
     }
   }
-  return sperren;
+  if (betriebsMengen.length === 0) return new Set();
+  if (betriebsMengen.length === 1) return betriebsMengen[0];
+  const erst = betriebsMengen[0];
+  const alleGleich = betriebsMengen.every((s) => s.size === erst.size && [...s].every((c) => erst.has(c)));
+  return alleGleich ? new Set(erst) : undefined;
 }
 
 async function pilotRichtlinieFuerMandant(store, raum, mandantId, mandant = null) {
@@ -175,8 +181,12 @@ function vollausgabeAntragAusAnfrage(req, profil = null) {
   const sp = new URL(req.url).searchParams;
   /** @type {Record<string, any>} */
   const antrag = {};
+  let hatGeheimParam = false;
   for (const [k] of sp.entries()) {
-    if (VOLLAUSGABE_GEHEIM_PARAM.has(k.toLowerCase())) antrag[k] = true;
+    if (VOLLAUSGABE_GEHEIM_PARAM.has(k.toLowerCase())) {
+      hatGeheimParam = true;
+      antrag[k] = true;
+    }
   }
   const boolParam = (name) => sp.get(name) === "true";
   if (sp.has("betreiberAbwicklung")) antrag.betreiberAbwicklung = boolParam("betreiberAbwicklung");
@@ -204,7 +214,7 @@ function vollausgabeAntragAusAnfrage(req, profil = null) {
   } else if (profil && profil.exportUebergabe) {
     antrag.uebergabe = profil.exportUebergabe;
   }
-  return { antrag, hatUebergabeParam };
+  return { antrag, hatUebergabeParam, hatGeheimParam };
 }
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom } from "../lib/nachgeben.mjs";
@@ -6960,7 +6970,11 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Nicht alle Räume sind lesbar; die Vorschau wäre unvollständig. Nichts geändert.", code: "RAUM_UNLESBAR" }, 503);
       }
       const sperrenR = sperrenFuerVorschau(raeumeR, pruefR.antrag.gueltigAb);
-      const vorschauR = auswirkungsvorschau(raeumeR, pruefR.antrag, { regeln: LOESCHREGELN, sperren: sperrenR, heute: heuteR });
+      const vorschauR = auswirkungsvorschau(raeumeR, pruefR.antrag, {
+        regeln: LOESCHREGELN,
+        ...(sperrenR instanceof Set ? { sperren: sperrenR } : {}),
+        heute: heuteR,
+      });
       if (aktionR === "vorschau") return antwort({ ok: true, antrag: pruefR.antrag, vorschau: vorschauR });
       if (hashR !== vorschauR.hash) {
         await protokoll("schreiben", kR, "abgewiesen", "Regelregister aendern: Vorschau nicht mehr aktuell", wer);
@@ -8978,7 +8992,11 @@ async function behandeln(req, context, ctx) {
         await protokoll("vollausgabe", kennung(req, s), "fehler", `Vertragsrichtlinie nicht lesbar (${prV.grund})`);
         return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden.", code: "VERTRAG_UNGUELTIG" }, 503);
       }
-      const { antrag: antragV, hatUebergabeParam: hatUebergabeV } = vollausgabeAntragAusAnfrage(req, prV ? prV.profil : null);
+      const { antrag: antragV, hatUebergabeParam: hatUebergabeV, hatGeheimParam: hatGeheimV } = vollausgabeAntragAusAnfrage(req, prV ? prV.profil : null);
+      if (hatGeheimV) {
+        await protokoll("vollausgabe", kennung(req, s), "abgewiesen", "Klartext-Geheimparameter abgewiesen");
+        return antwort({ fehler: "Passwörter oder Geheimnisse dürfen nicht als Abfrageparameter übergeben werden.", code: "KLARTEXT_PASSWORT_VERBOTEN" }, 422);
+      }
       if (!prV && hatUebergabeV) {
         const uePrV = exportUebergabePruefen(antragV.uebergabe);
         if (!uePrV.ok) {
