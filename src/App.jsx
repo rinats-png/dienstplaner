@@ -204,6 +204,7 @@ import { BetreiberRueckmeldungen, RueckmeldungErinnerung } from "./ansichten/rue
 import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
 import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
 import { VertretungArt } from "./app/vertretung-art.jsx";
+import { TarifbindungKarte } from "./komponenten/tarifbindung-karte.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
 import { darf, krankRolle } from "./lib/berechtigung.js";
 import { wartendeVergaben } from "./lib/offene-schichten.js";
@@ -988,6 +989,9 @@ function Betrieb({ sitz, akt }) {
         <Regelwerk m={m} akt={akt} />
 
       </div>
+
+      {/* E7.1 R-6 (05.01): Dokumentierte Tarifbindung — nur Dokumentation, ohne Wirkung auf ArbZG-Grenzen. */}
+      <TarifbindungKarte sitz={sitz} akt={akt} />
 
       {["leitung", "planer"].includes(sitz.person?.rolle) && (
         <AnsichtFehlerSchutz kompakt>

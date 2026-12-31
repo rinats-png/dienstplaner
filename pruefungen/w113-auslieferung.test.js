@@ -58,7 +58,8 @@ const NACH_E8_SPERRE = Object.freeze(["CENTRIC_KI_NOTSCHALTER"]);
 const NACH_E8_STANDARD_AN = Object.freeze(["CENTRIC_PUSH_ANMELDUNG_SPERRE", "CENTRIC_PUSH_ZUSTELLUNG_SPERRE",
   "CENTRIC_ZUGANG_ZWEITE_LEITUNG", "CENTRIC_KORREKTUR_KLAERUNGSFRIST", "CENTRIC_KLAERUNGSBERICHT", "CENTRIC_BESTAND_FENSTER",
   "CENTRIC_PLANER_AUTO_SCHEDULER", "CENTRIC_GUTACHTEN_AN"]);
-const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n) && !NACH_E8_KONFIGURATION.includes(n) && !NACH_E8_STANDARD_AN.includes(n) && !NACH_E8_SPERRE.includes(n)).length;
+const NACH_E8_FREIGABEPFLICHTIG = Object.freeze(["CENTRIC_DOK_DSFA_FREIGABE"]);
+const E8_REGISTERZAHL = Object.keys(REGISTER).filter((n) => !NACH_E8.includes(n) && !NACH_E8_KONFIGURATION.includes(n) && !NACH_E8_STANDARD_AN.includes(n) && !NACH_E8_SPERRE.includes(n) && !NACH_E8_FREIGABEPFLICHTIG.includes(n)).length;
 const FUNKTIONEN = JSON.parse(lies("docs", "kennzahlen", "funktionen.json")).funktionen;
 
 /** Seit live 5a1dca7b neu im Code (git grep CENTRIC_ in server/, server.mjs, src/ beider Stände, 04.12.2026). */
@@ -349,6 +350,7 @@ describe("W154 Nachtrag seit W132 (§13.7)", () => {
     for (const n of NACH_E8) expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("schalter-aus");
     for (const n of NACH_E8_KONFIGURATION) expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("konfiguration");
     for (const n of NACH_E8_STANDARD_AN) expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("standard-an");
+    for (const n of NACH_E8_FREIGABEPFLICHTIG) expect(REGISTER[n] && REGISTER[n].klasse, n).toBe("freigabepflichtig");
     expect(s()).toMatch(new RegExp(`${E8_REGISTERZAHL} Einträge`));
     const S = await import("../server/lib/schalter.mjs");
     for (const [n, an] of [["CENTRIC_STEMPEL_SEGMENTWEISE", S.stempelSegmentweiseAn], ["CENTRIC_BESTAND_STROM", S.bestandStromAn]]) {

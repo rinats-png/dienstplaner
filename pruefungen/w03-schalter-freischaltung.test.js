@@ -10,7 +10,7 @@
      tarifDurchsetzungBereitschaft() fail-closed
    - ausfallkette.mjs (21.01): Default false unverändert + Vorprüfung
      ausfallketteBereitschaft() ohne Leak von Referenzwerten
-   - planer-rechenpool.mjs (19.02): RECHENPOOL_FREIGABE/VORGABEN unverändert +
+   - planer-rechenpool.mjs (19.02): RECHENPOOL_FREIGABE (E2 freigegeben), VORGABEN unverändert +
      Vorprüfung rechenpoolVorpruefung() inkl. Bereichs- & Speicherprüfung
    - §-11-/BE-09-Faktenabgleich (überholte Sperr-Meldungen, Stichtage, bool-Form)
    ========================================================================== */
@@ -228,9 +228,9 @@ describe("W03 / 21.01: ausfallkette.mjs Bereitschafts-Vorprüfung (Default false
   });
 });
 
-describe("W03 / 19.02: planer-rechenpool.mjs Vorprüfung (RECHENPOOL_FREIGABE unverändert)", () => {
-  it("lässt RECHENPOOL_FREIGABE und RECHENPOOL_VORGABEN unverändert", () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+describe("W03 / 19.02: planer-rechenpool.mjs Vorprüfung (E2 freigegeben)", () => {
+  it("führt RECHENPOOL_FREIGABE als freigegeben (E2) und lässt RECHENPOOL_VORGABEN unverändert", () => {
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     expect(RECHENPOOL_VORGABEN.worker).toBe(1);
     expect(RECHENPOOL_VORGABEN.speicherMb).toBe(512);
     expect(RECHENPOOL_VORGABEN.jungMb).toBe(64);

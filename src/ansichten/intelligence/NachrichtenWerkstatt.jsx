@@ -35,8 +35,8 @@ export const FREMDSPRACHEN_HINWEISE = Object.freeze({
   en: Object.freeze({
     label: "English",
     entwurfLabel: "Draft (not reviewed)",
-    hinweis: "This is a pre-formulated draft translation and has not been reviewed by a native speaker. Please have a qualified speaker review it before sending.",
-    modellHinweis: "This draft translation was automatically generated and has not been reviewed by a native speaker. Please have a qualified speaker review it before sending.",
+    hinweis: "This is a pre-formulated draft translation and has not been reviewed by a qualified speaker. Please have a qualified speaker review it before sending.",
+    modellHinweis: "This draft translation was automatically generated and has not been reviewed by a qualified speaker. Please have a qualified speaker review it before sending.",
   }),
   pl: Object.freeze({
     label: "Polski",
@@ -196,7 +196,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
     <div style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
       <h4 style={{ margin: "10px 0 4px" }}>
         {WERKSTATT_TEXTE.entwurf}
-        {fremdInfo ? <> — <span lang={fremdSprache}>{`${fremdInfo.label} · ${fremdInfo.entwurfLabel}`}</span></> : null}
+        {fremdInfo ? <> — <span lang={fremdSprache}>{uebersGeprueft ? fremdInfo.label : `${fremdInfo.label} · ${fremdInfo.entwurfLabel}`}</span></> : null}
       </h4>
       <p><strong>{WERKSTATT_TEXTE.betreff}:</strong> <span lang={fremdSprache}>{text(e.entwurf.betreff)}</span></p>
       <Field label={WERKSTATT_TEXTE.text}>
@@ -243,6 +243,7 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
     : null;
   const auswahlInfo = auswahlFremd ? FREMDSPRACHEN_HINWEISE[auswahlFremd] : null;
   const auswahlFreitext = eingaben.vorlage === "freitext";
+  const katalogGeprueft = !auswahlFreitext && UEBERSETZUNG_PRUEFSTAND.geprueft === true;
   const entwurfVeraltet = !!ergebnis && typeof ergebnis === "object" && ergebnis.status === "ok"
     && spracheAufloesen(ergebnis.sprache) !== spracheAufloesen(eingaben.sprache);
   const hatModellUebersetzung = hatGueltigeModellUebersetzung(ergebnis, eingaben.sprache);
@@ -290,20 +291,22 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
         <div
           role="note"
           data-sprache-auswahl={auswahlFremd}
-          data-uebersetzung-geprueft={String(UEBERSETZUNG_PRUEFSTAND.geprueft)}
-          data-muttersprachlich-freigegeben={String(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben)}
+          data-uebersetzung-geprueft={String(katalogGeprueft)}
+          data-muttersprachlich-freigegeben={String(katalogGeprueft && UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben === true)}
         >
-          {auswahlFreitext && !hatModellUebersetzung ? (
+          {katalogGeprueft && <p lang="de">{UEBERSETZUNG_PRUEFSTAND.hinweis}</p>}
+          {!katalogGeprueft && auswahlFreitext && !hatModellUebersetzung ? (
             <>
               <p lang="de">{WERKSTATT_TEXTE.freitextUebersetzungVorab} {WERKSTATT_TEXTE.pruefstandOffen}</p>
               <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}`}</p>
             </>
-          ) : (
+          ) : null}
+          {!katalogGeprueft && !(auswahlFreitext && !hatModellUebersetzung) ? (
             <>
               <p lang="de">{auswahlFreitext ? UEBERSETZUNG_MODELL_HINWEIS : UEBERSETZUNG_HINWEIS} {WERKSTATT_TEXTE.pruefstandOffen}</p>
               <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlFreitext ? auswahlInfo.modellHinweis : auswahlInfo.hinweis}`}</p>
             </>
-          )}
+          ) : null}
         </div>
       ) : null}
       <Btn style={KNOPF_STIL} onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>

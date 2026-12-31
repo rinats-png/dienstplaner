@@ -40,9 +40,9 @@ afterEach(async () => { for (const p of pools) await p.schliessen(); pools = [];
 const auftrag = (pool, b, wert, verhalten = V.echo, mehr = {}) =>
   pool.einreihen({ art: "test", besitz: b, bestand: { abweichungen: { [`x|${YM}-0${(wert % 9) + 1}`]: `w${wert}` } }, ym: YM, heute: HEUTE, optionen: { verhalten, wert, ...mehr } });
 
-describe("Grenzen: konfigurierbar, vorläufig (FREIGABE OFFEN), sichere Vorgabewerte", () => {
+describe("Grenzen: konfigurierbar, freigegeben (E2), sichere Vorgabewerte", () => {
   it("Vorgabewerte und Kennzeichen", () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     expect(rechenpoolGrenzen()).toEqual(RECHENPOOL_VORGABEN);
     expect(RECHENPOOL_VORGABEN.worker).toBe(1);
     expect(RECHENPOOL_VORGABEN.laufzeitMs).toBeGreaterThan(31500);   // gemessen 31,5 s bei 160 Personen (Laptop)

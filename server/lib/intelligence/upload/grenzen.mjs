@@ -107,8 +107,8 @@ const FREMD_START_SIGNATUREN = Object.freeze([
 const ZIP_LOKAL = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 const ZIP_EOCD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 
-/** SVG-, HTML- oder Skript-Polyglots (linear, ohne verschachtelte Quantifizierer). */
-const SKRIPT_POLYGLOT_MUSTER = /<\s*(?:svg|script|iframe|foreignobject)\b|<\s*!doctype\s+html\b|<\s*html[\s>/]|<\s*(?:object|embed)\s|javascript\s*:|<\s*(?:img|body|math|animate|set)\b[^>\n]{0,200}\bon[a-z]+\s*=/i;
+/** SVG-, HTML- oder Skript-Polyglots (linear, ohne verschachtelte Quantifizierer; Parität zu strukturpruefung.mjs und ocr-lokal/server.mjs). */
+const SKRIPT_POLYGLOT_MUSTER = /<\s*(?:svg|script|iframe|foreignobject)\b|<\s*!doctype\s+html\b|<\s*html[\s>/]|<\s*(?:object|embed)\s|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\/|<\s*(?:img|body|math|animate|set)\b[^>\n]{0,200}\bon[a-z]+\s*=/i;
 
 /** Namen, die in einem PDF aktiven Inhalt bedeuten. */
 const PDF_AKTIV = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE|ResetForm|Rendition|Sound|Movie|Filespec|GoTo3DView)(?![A-Za-z0-9])/;

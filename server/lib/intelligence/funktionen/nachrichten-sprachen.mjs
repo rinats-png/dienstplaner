@@ -98,8 +98,8 @@ const POLNISCH = spracheEinfrieren({
   uhrzeit: (s, e) => `od ${s} do ${e}`,
   freitextBetreff: "Informacja z działu planowania",
   texte: {
-    schichtwechsel: { betreff: "Aktualizacja grafiku pracy: {Datum}",
-      text: "Dzień dobry, zaktualizowano grafik pracy. Data: {Datum}. Zmiana: {Dienstart} ({Uhrzeit}). Obszar: {Einheit}. Prosimy o sprawdzenie grafiku w CENTRIC. Dziękujemy." },
+    schichtwechsel: { betreff: "Aktualizacja dotycząca zmiany roboczej: {Datum}",
+      text: "Dzień dobry, zaktualizowano informacje o poniższej zmianie roboczej. Data: {Datum}. Zmiana: {Dienstart} ({Uhrzeit}). Obszar: {Einheit}. Prosimy o sprawdzenie grafiku w CENTRIC. Dziękujemy." },
     planaenderung: { betreff: "Zmiana w grafiku pracy: {Datum}",
       text: "Dzień dobry, w grafiku pracy dla obszaru {Einheit} nastąpiła zmiana. Data: {Datum}. Prosimy o sprawdzenie grafiku w CENTRIC. Dziękujemy." },
     dienstplan_veroeffentlicht: { betreff: "Opublikowano grafik pracy: {Monat}",
@@ -129,7 +129,7 @@ const TUERKISCH = spracheEinfrieren({
     erinnerung_dienstplan: { betreff: "Çalışma planı hatırlatması: {Monat}",
       text: "Merhaba, nazik bir hatırlatma: Lütfen CENTRIC'teki çalışma planınızı kontrol edin. Ay: {Monat}. Teşekkürler." },
     dienstbeginn_erinnerung: { betreff: "Vardiya hatırlatması: {Datum}",
-      text: "Merhaba, {Datum} tarihinde vardiyanız varsa lütfen başlangıç saatini CENTRIC üzerinden kontrol edin. Vardiya: {Dienstart} ({Uhrzeit}). Bölüm: {Einheit}. Teşekkürler." },
+      text: "Merhaba, vardiyanız varsa başlangıç saatini hatırlatmak isteriz. Tarih: {Datum}. Vardiya: {Dienstart} ({Uhrzeit}). Bölüm: {Einheit}. Lütfen CENTRIC'teki çalışma planınızı kontrol edin. Teşekkürler." },
   },
 });
 
@@ -190,9 +190,12 @@ export function freitextBetreffInSprache(sprache) {
 export const ERLAUBTE_VORLAGEN_PLATZHALTER = Object.freeze(["Datum", "Monat", "Dienstart", "Uhrzeit", "Einheit"]);
 
 /**
- * Ehrlicher Prüfstand der vorformulierten Sprachvorlagen (F5 / ID 82):
+ * Einziger zentraler Freigabeschalter (ID 82 / F5, Option-A-Vorbereitung) für den geschlossenen Katalog (`status: "vorformuliert"`):
  * Maschinelle Struktur-, Platzhalter- und IBAN-Falschtrefferprüfung ist dokumentiert (`strukturGeprueft: true`);
- * eine fachlich-muttersprachliche Freigabe liegt ausdrücklich NICHT vor (`geprueft: false`).
+ * die Betreiberfreigabe steht bis zur ausdrücklichen Bestätigung nach Deployment der 3 Codex-Korrekturen auf `false`.
+ * Bei bestätigter Option A wird ausschließlich hier `geprueft` auf `true` gesetzt (und `hinweis` ehrlich auf
+ * Betreiber-Sichtprüfung ohne muttersprachliche Freigabe angepasst); `muttersprachlichFreigegeben`,
+ * `sprachenStrukturPruefen()` sowie Freitext-/Modell-Übersetzungen (`status: "modell"` / `"nicht_verfuegbar"`) bleiben `false`.
  */
 export const UEBERSETZUNG_PRUEFSTAND = Object.freeze({
   strukturGeprueft: true,

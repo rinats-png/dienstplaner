@@ -38,13 +38,16 @@ const FEHLER_CODE_MELDUNGEN = Object.freeze({
   UPLOAD_ROLLE: "Keine Berechtigung für den Altplan-Upload.",
   UPLOAD_GROESSE: "Die Datei ist leer oder überschreitet das Limit von 10 MB.",
   UPLOAD_TYP: "Dateityp wird nicht unterstützt oder stimmt nicht mit dem Dateiinhalt überein.",
+  UPLOAD_FORMAT_NICHT_DEKODIERBAR: "Bildformat erkannt, aber lokal nicht dekodierbar. Bitte als PNG, JPEG oder PDF hochladen.",
   UPLOAD_AKTIV: "Die Datei enthält gesperrte aktive Inhalte oder Makros und wurde abgewiesen.",
   UPLOAD_SEITEN: "Die PDF-Datei überschreitet die zulässige Seitenzahl.",
+  UPLOAD_METADATEN: "Bild-Metadaten konnten nicht bereinigt werden.",
   UPLOAD_LIMIT: "Upload-Limit erreicht. Bitte offene Entwürfe verwerfen und später erneut versuchen.",
   UPLOAD_ZUSTAND: "Diese Aktion ist im aktuellen Dokumentzustand nicht zulässig.",
   SCANNER_NICHT_KONFIGURIERT: "Upload ist derzeit nicht freigegeben (Schadsoftware-Scanner ausstehend).",
   UPLOAD_DSFA_AUSSTEHEND: "Upload ist derzeit nicht freigegeben (DSFA E-26 ausstehend).",
   UPLOAD_AUDIT: "Pflichtprotokollierung derzeit nicht verfügbar. Bitte später erneut versuchen.",
+  UPLOAD_INTERN: "Lokale Sicherheitsprüfung nicht abgeschlossen. Bitte später erneut versuchen.",
 });
 
 const ENDUNG_ZU_MIME = Object.freeze({

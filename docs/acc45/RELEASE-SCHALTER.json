@@ -818,6 +818,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/funktionen/altplan-upload.mjs (PROD-37: erzwingt im lokalen Upload-Weg HTTP 503 UPLOAD_DSFA_AUSSTEHEND ohne dsfaFreigabe; nur genau true; Vorgabe false)"
     },
+    "CENTRIC_DOK_DSFA_FREIGABE": {
+      "klasse": "freigabepflichtig",
+      "quelle": "server/funktionen/altplan-upload.mjs (O-5 Option B: lokale DSFA-Freigabe E-26; nur genau true; Vorgabe false; ALTPLAN_UPLOAD_AN bleibt false; in Release-Vorlagen nur mit freigegebeneSchalter in Gate G3)"
+    },
     "CENTRIC_DOK_SCANNER_TIMEOUT_MS": {
       "klasse": "konfiguration",
       "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (PROD-37: optionale Wanduhr-Frist fuer ClamAV zINSTREAM in ms, begrenzt auf 100..60000 ms, Vorgabe 30000 ms passend zu ReadTimeout=30)"

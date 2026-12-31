@@ -72,7 +72,7 @@ const KETTE = Object.freeze({
   /* R */
   absageText: "R", betriebstag: "R", darf: "R", eintragFestFehler: "R", heuteBerlin: "R", inHaeppchen: "R", istAnlage: "R",
   loeschwegKontrolliertAn: "R", nachgeben: "R", personalnummerText: "R", planNachtragAn: "R", protokoll: "R",
-  schichtmodellWirkungWirksam: "R", schreibumfang: "R", letzteSpeicherung: "R", sperreAntwort: "R",   // unterRaumsperre: seit C2 um `kette` herum
+  schichtmodellWirkungWirksam: "R", schreibumfang: "R", letzteSpeicherung: "R", sperreAntwort: "R", tarifbindungDarfAendern: "R",   // unterRaumsperre: seit C2 um `kette` herum
   vollsichtSchichtmodelle: "R", vorgangAusKopf: "R", zuVielAntwort: "R",
   /* R, C2: Rückfall vor dem Lesen, Protokoll des Versuchs (gepuffert bzw. freigegeben) */
   c2Rueckfall: "R", protokollDirekt: "R", cFreigeben: "R",
@@ -85,7 +85,7 @@ const KETTE = Object.freeze({
   /* K */
   archivAngleichen: "K", archivFehler: "K", archivGeaendert: "K", aufgabenOhnePlatzhalter: "K", austrittFehler: "K",
   austrittProtokollZeilen: "K", letzteLeitungFehler: "K", bestandDienstartOrtFehler: "K", bestandEinsatzortAmFehler: "K", bestandFachkraftquoteFehler: "K", bestandKontoregelnFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
-  bestandRufmerkerFehler: "K", bestandRuhezeitFehler: "K", bestandStandorteFehler: "K", bestandTarifbindungFehler: "K",
+  bestandRufmerkerFehler: "K", bestandRuhezeitFehler: "K", bestandStandorteFehler: "K", bestandTarifbindungFehler: "K", tarifbindungGeaendert: "K",
   betriebslisteAendernPruefen: "K", betriebsratKontenZeilen: "K", dienstartenAngleichen: "K", dienstartenFehler: "K",
   eigenerMandant: "K", einheitenBedarfAngleichen: "K", einheitenBedarfFehler: "K", einsatzbereicheAngleichen: "K", einsatzortAmAngleichen: "K",
   einwilligungsAenderungen: "K", freigabeRuecknahmen: "K", gleicheIdentitaet: "K", eigenIdentitaeten: "K", jugendschutzProtokollZeilen: "K",

@@ -47,7 +47,8 @@ describe("Wave-30 / ID 82: FREMDSPRACHEN_HINWEISE KI-Review-Korrekturen & ehrlic
     for (const feld of ["hinweis", "modellHinweis"]) {
       const enText = FREMDSPRACHEN_HINWEISE.en[feld];
       expect(enText, `en.${feld}`).toContain("draft translation");
-      expect(enText, `en.${feld}`).toContain("has not been reviewed by a native speaker");
+      expect(enText, `en.${feld}`).not.toContain("native speaker");
+      expect(enText, `en.${feld}`).toContain("has not been reviewed by a qualified speaker");
       expect(enText, `en.${feld}`).toContain("Please have a qualified speaker review it before sending.");
     }
 
@@ -171,8 +172,8 @@ describe("W13 / ID 82: Strikte Paritäts-, Diakritika-, Terminologie- & XSS-/BiD
     expect(uebersetzteVorlage("en", "dienstbeginn_erinnerung").text).toContain("if you are scheduled");
     expect(uebersetzteVorlage("en", "dienstbeginn_erinnerung").text).not.toContain("in case you are scheduled");
 
-    expect(uebersetzteVorlage("pl", "schichtwechsel").betreff).toBe("Aktualizacja grafiku pracy: {Datum}");
-    expect(uebersetzteVorlage("pl", "schichtwechsel").text).toContain("zaktualizowano grafik pracy. Data: {Datum}.");
+    expect(uebersetzteVorlage("pl", "schichtwechsel").betreff).toBe("Aktualizacja dotycząca zmiany roboczej: {Datum}");
+    expect(uebersetzteVorlage("pl", "schichtwechsel").text).toContain("Dzień dobry, zaktualizowano informacje o poniższej zmianie roboczej. Data: {Datum}.");
     expect(uebersetzteVorlage("pl", "schichtwechsel").text).not.toContain("na dzień {Datum}");
     expect(uebersetzteVorlage("pl", "planaenderung").betreff).toBe("Zmiana w grafiku pracy: {Datum}");
     expect(uebersetzteVorlage("pl", "dienstplan_veroeffentlicht").betreff).toBe("Opublikowano grafik pracy: {Monat}");
@@ -191,7 +192,7 @@ describe("W13 / ID 82: Strikte Paritäts-, Diakritika-, Terminologie- & XSS-/BiD
     expect(uebersetzteVorlage("tr", "dienstplan_veroeffentlicht").text).toContain("çalışma planı yayımlandı.");
     expect(uebersetzteVorlage("tr", "erinnerung_dienstplan").betreff).toBe("Çalışma planı hatırlatması: {Monat}");
     expect(uebersetzteVorlage("tr", "dienstbeginn_erinnerung").betreff).toBe("Vardiya hatırlatması: {Datum}");
-    expect(uebersetzteVorlage("tr", "dienstbeginn_erinnerung").text).toContain("{Datum} tarihinde vardiyanız varsa lütfen başlangıç saatini CENTRIC üzerinden kontrol edin.");
+    expect(uebersetzteVorlage("tr", "dienstbeginn_erinnerung").text).toContain("Merhaba, vardiyanız varsa başlangıç saatini hatırlatmak isteriz. Tarih: {Datum}. Vardiya: {Dienstart} ({Uhrzeit}). Bölüm: {Einheit}. Lütfen CENTRIC'teki çalışma planınızı kontrol edin. Teşekkürler.");
     expect(uebersetzteVorlage("tr", "erinnerung_dienstplan").text).toContain("hatırlatma: Lütfen CENTRIC'teki çalışma planınızı kontrol edin.");
   });
 

@@ -73,6 +73,24 @@ export function aktionenBetrieb(k) {
         mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, [k]: v } }), null);
         if (k === "regelwerte" && typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
       },
+      /* E7.1 (05.01, R-6): Dokumentierte Tarifbindung — nur reguläre Leitung außerhalb von Demo/Support/Sonderzugängen.
+         `null` entfernt das Feld vollständig aus `einstellungen`. */
+      setzeTarifbindung: (wert) => {
+        const z = typeof SP.zugangsdaten === "function" ? SP.zugangsdaten() : null;
+        const rolleEff = typeof SP.angemeldet === "function" && SP.angemeldet() ? (z && z.rolle) : (sitz && (sitz.rolle || (sitz.person && sitz.person.rolle)));
+        const gesperrt = !!(sitz && (sitz.demo === true || sitz.support === true || sitz.nurSicherung === true || sitz.intelligence === true || sitz.platzhalter === true))
+          || !!(z && (z.demo === true || z.support === true || z.nurSicherung === true || z.intelligence === true || z.platzhalter === true));
+        if (rolleEff !== "leitung" || gesperrt) {
+          melde("Die Tarifbindung darf nur die Leitung außerhalb von Demo-, Support- und Sonderzugängen ändern.");
+          return;
+        }
+        mUpd((m) => {
+          const neuE = { ...(m.einstellungen || {}) };
+          if (wert === null || wert === undefined) delete neuE.tarifbindung;
+          else neuE.tarifbindung = wert;
+          return { ...m, einstellungen: neuE };
+        }, wert === null || wert === undefined ? "Tarifbindung entfernt" : "Tarifbindung gespeichert");
+      },
       /* M-UI-1 (Pin kern.jsx, Betreiberentscheidung 2026-11-30): Schalter der Branchenmodule wie setzeEinstellung, danach den Serverstand
          übernehmen — Zeitpunkte setzt nur der Server (bestaetigtAm der Mitbestimmung, eingeschaltetAm, geaendertAm). Ohne das stand bis
          zum Neuladen „ohne Bestätigung der Mitbestimmung — wirkt nicht“, obwohl der Server das Modul wirken ließ. */

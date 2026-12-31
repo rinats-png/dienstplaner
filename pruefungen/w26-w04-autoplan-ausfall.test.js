@@ -219,8 +219,8 @@ describe("W04 · 18.01 Autonome Hintergrundplanung (planer-auto.mjs)", () => {
 });
 
 describe("W04 · 19.02 Rechenpool & Auftrag (planer-rechenpool.mjs / planer-auftrag.mjs)", () => {
-  it("hält vorläufiges Freigabe-Kennzeichen, erlaubt keine Geheimnisse im Faden und bleibt im 2048-MB-Budget", async () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+  it("führt E2-Freigabe-Kennzeichen, erlaubt keine Geheimnisse im Faden und bleibt im 2048-MB-Budget", async () => {
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     expect(UMGEBUNG_ERLAUBT.some((k) => /PFEFFER|PASS|SCHLUESSEL|TOKEN|KEY|SECRET/i.test(k))).toBe(false);
     expect(umgebungFuerFaden({ CENTRIC_KETTE_AUS: "1", CENTRIC_FREMD_GEHEIM: "x", PATH: "/bin" })).toEqual({ CENTRIC_KETTE_AUS: "1" });
 

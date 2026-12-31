@@ -81,7 +81,8 @@ describe("82: F5-Sprachvorlagen (en, pl, tr) und A11y-Sprachkennzeichnung", () =
 
   it("hält in allen türkischen Vorlagen durchgängig die Höflichkeitsform", () => {
     const tr = uebersetzteVorlage("tr", "dienstbeginn_erinnerung");
-    expect(tr.text).toContain("vardiyanız varsa lütfen başlangıç saatini CENTRIC üzerinden kontrol edin");
+    expect(tr.text).toContain("vardiyanız varsa başlangıç saatini hatırlatmak isteriz");
+    expect(tr.text).toContain("Lütfen CENTRIC'teki çalışma planınızı kontrol edin.");
     expect(tr.text).not.toContain("vardiyaya planlandıysanız");
     expect(tr.text).not.toMatch(/\bvardiyan varsa\b|\bkontrol et\b/i);
   });

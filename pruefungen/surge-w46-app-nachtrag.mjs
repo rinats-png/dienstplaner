@@ -170,12 +170,27 @@ const NACHTRAG_W_KIM_04_APP = Object.freeze([
   ],
 ]);
 
+const NACHTRAG_W22_03_APP = Object.freeze([
+  [
+    "import { VertretungArt } from \"./app/vertretung-art.jsx\";\nimport { TarifbindungKarte } from \"./komponenten/tarifbindung-karte.jsx\";",
+    "import { VertretungArt } from \"./app/vertretung-art.jsx\";",
+  ],
+  [
+    "      </div>\n\n      {/* E7.1 R-6 (05.01): Dokumentierte Tarifbindung — nur Dokumentation, ohne Wirkung auf ArbZG-Grenzen. */}\n      <TarifbindungKarte sitz={sitz} akt={akt} />\n\n      {[\"leitung\", \"planer\"].includes(sitz.person?.rolle) && (",
+    "      </div>\n\n      {[\"leitung\", \"planer\"].includes(sitz.person?.rolle) && (",
+  ],
+]);
+
 export function ohneSurgeW46App(datei, text) {
   if (datei !== "src/App.jsx") return text;
+  const ohneW2203 = NACHTRAG_W22_03_APP.reduce((t, [neu, alt], i) => {
+    if (t.split(neu).length !== 2) throw new Error(`W22-03-Stelle #${i} in src/App.jsx nicht genau einmal`);
+    return t.replace(neu, () => alt);
+  }, text);
   const ohneWKim04 = NACHTRAG_W_KIM_04_APP.reduce((t, [neu, alt], i) => {
     if (t.split(neu).length !== 2) throw new Error(`W-KIM-04-Stelle #${i} in src/App.jsx nicht genau einmal`);
     return t.replace(neu, () => alt);
-  }, text);
+  }, ohneW2203);
   const ohnePb35P1 = NACHTRAG_PB35_P1_APP.reduce((t, [neu, alt], i) => {
     if (t.split(neu).length !== 2) throw new Error(`PB35-P1-Stelle #${i} in src/App.jsx nicht genau einmal`);
     return t.replace(neu, () => alt);

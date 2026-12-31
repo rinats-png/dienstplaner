@@ -1783,3 +1783,56 @@ html[data-v4-aktiv] input[type="checkbox"],
   border: 1px solid var(--v4-line);
   box-sizing: border-box;
 }
+
+/* E7.1 R-6: Dokumentierte Tarifbindung (320px-sicher, 16px-Touch-Eingaben, nur Tokens). */
+.c15-tb-karte {
+  margin-top: 16px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.c15-tb-inhalt {
+  padding: 22px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--v4-dim);
+  line-height: 1.55;
+}
+.c15-tb-hinweis {
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.c15-tb-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+.c15-tb-karte :is(.inp, .sel) {
+  font-size: 16px;
+  min-height: var(--v4-ziel, 44px);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.c15-tb-aktionen {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+.c15-tb-aktionen .btn {
+  min-height: var(--v4-ziel, 44px);
+}
+@media (max-width: 420px) {
+  .c15-tb-inhalt {
+    padding: 16px;
+  }
+}

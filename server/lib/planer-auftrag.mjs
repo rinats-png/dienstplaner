@@ -18,7 +18,7 @@
      mit den gelesenen Schlüsseln (FADEN_FORMEN, Review B-3) — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
    - Alles liegt nur im Arbeitsspeicher dieses Prozesses (wie die Vorschläge). Ein Neustart verwirft Warteschlange, laufende und fertige
      Aufträge: der Abruf meldet dann `auftrag-unbekannt`, die Oberfläche bietet „neu starten“ an. Nichts wird über den Neustart gehalten.
-   Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
+   Grenzen freigegeben per Betreiberentscheidung E2 am 2026-12-31 (Messung auf Zielhardware, App #132/#137/#147).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
 import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner, rotationenFuerPlaner, einsatzbereicheFuerPlaner } from "./engine/planer-uebernahme.mjs";
@@ -34,7 +34,7 @@ import { schichtmodellWirkungWirksam } from "./schalter.mjs";
 import { wirkungsbeginnServer, wirkungsRaum } from "./schichtmodell-sperre.mjs";
 import { BETRIEBSMITTEL_OHNE, ANLAGE_GRUNDLAGE_KENNUNG, betriebsmittelFuerPlaner } from "./planer-modulfelder.mjs";
 
-/** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit zwei Fäden in das Containerlimit 2048m (SPEICHER_BUDGET, Betreiberentscheidung 2026-11-30).
+/** Standardwerte im Betrieb (freigegeben per E2 am 2026-12-31). Sie passen mit zwei Fäden in das Containerlimit 2048m (SPEICHER_BUDGET, Betreiberentscheidung 2026-11-30).
     Laufzeit: gemessen 31,5 s (Median, Maximum 35,4 s) bei 160 Personen und 28–40 s ab 250 Personen, wenn das Aufwandsbudget endet
     (docs/acc45/MESSUNG-LAST-PLANER.md, Entwicklungslaptop) ⇒ 90 s mit Spielraum für Fadenstart und Bericht. Keine Wiederverwendung fertiger
     Ergebnisse (der daraus gehaltene Vorschlag kann inzwischen übernommen oder verdrängt sein); laufende gleiche Aufträge werden geteilt.
