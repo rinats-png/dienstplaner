@@ -112,10 +112,10 @@ afterAll(() => {
 });
 
 describe("W31-07 LEITSTAND_GRENZE Skalierung (F4, F11, F12)", () => {
-  it("hebt personenTage auf 125000 an und lässt ereignisse unverändert bei 200 (frozen)", () => {
+  it("hebt personenTage auf 200000 an und lässt ereignisse unverändert bei 200 (frozen)", () => {
     expect(Object.isFrozen(LEITSTAND_GRENZE)).toBe(true);
-    expect(LEITSTAND_GRENZE).toEqual({ personenTage: 125000, ereignisse: 200 });
-    expect(125001).toBeGreaterThan(LEITSTAND_GRENZE.personenTage);
+    expect(LEITSTAND_GRENZE).toEqual({ personenTage: 200000, ereignisse: 200 });
+    expect(200001).toBeGreaterThan(LEITSTAND_GRENZE.personenTage);
   });
 
   it("rechnet F4, F11 und F12 bei 2.000 MA × 31 d (= 62.000 PT) deterministisch und ohne Personen/Namen", { timeout: 60_000 }, () => {
@@ -150,7 +150,7 @@ describe("W31-07 LEITSTAND_GRENZE Skalierung (F4, F11, F12)", () => {
     }
   });
 
-  it("bleibt bei > 125.000 Personentagen fail-closed (grund: \"aufwand\") für F4, F11 und F12", { timeout: 60_000 }, () => {
+  it("bleibt bei > 200.000 Personentagen fail-closed (grund: \"aufwand\") für F4, F11 und F12", { timeout: 60_000 }, () => {
     const faelle = [
       ["F4", LEITSTAND_SCHWELLEN.briefingTage, (m) => wochenbriefing(m, HEUTE)],
       ["F11", LEITSTAND_SCHWELLEN.unterdeckungTage + 1, (m) => fruehwarnungen(m, HEUTE)],
@@ -159,8 +159,8 @@ describe("W31-07 LEITSTAND_GRENZE Skalierung (F4, F11, F12)", () => {
     for (const [name, tage, fn] of faelle) {
       const maxOk = Math.floor(LEITSTAND_GRENZE.personenTage / tage);
       const minFail = maxOk + 1;
-      expect(maxOk * tage, `${name} <= 125000`).toBeLessThanOrEqual(125000);
-      expect(minFail * tage, `${name} >= 125001`).toBeGreaterThanOrEqual(125001);
+      expect(maxOk * tage, `${name} <= 200000`).toBeLessThanOrEqual(200000);
+      expect(minFail * tage, `${name} >= 200001`).toBeGreaterThanOrEqual(200001);
 
       const mOk = baueGrossBetrieb(maxOk, 1, { befuellt: false });
       const mFail = baueGrossBetrieb(minFail, 1, { befuellt: false });

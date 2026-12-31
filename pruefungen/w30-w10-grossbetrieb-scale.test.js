@@ -5,7 +5,7 @@
    1. Exakte §-7-Dimension: 20 Unternehmen, 7.390 MA (inkl. 1.600-MA-Großbetrieb),
       94 Standorte, 447 Teams, 320 Multi-Standort-MA, 131.083 Dienste,
       100 Nutzerprofile, eingebaute Planungs-/Regelfehler.
-   2. Fix `limits.mjs`: `MAX_PERSONEN = 20000`, `MAX_GLEICH = 20000`, `betriebe = 5000`
+   2. Fix `limits.mjs`: `MAX_PERSONEN = 30000`, `MAX_GLEICH = 30000`, `betriebe = 5000`
       (7.390 MA + 7.390 Anfragen laufen ohne `zu_viele_personen`/`zu_viele_anfragen`).
    3. Fix `teilweg.mjs`: `TEILANFRAGE_GRENZEN.jeRaum === 20000` (`jeSitzung === 200` bleibt).
    4. Fix `ausfallvorschlag.mjs`: `AUSFALL_GRENZEN.personen === 2000` (W31-02), und
@@ -44,7 +44,7 @@ afterEach(() => {
 
 describe("W30-W10 Großbetriebs-Limits & Optimierungen", () => {
   it("Gateway Limits: 7.390 unterschiedliche Personen und Anfragen laufen durch, Betriebsgrenze bleibt 5.000", () => {
-    expect(LIMITS_SPEICHER_GRENZEN).toEqual({ betriebe: 5000, personen: 20000, gleich: 20000 });
+    expect(LIMITS_SPEICHER_GRENZEN).toEqual({ betriebe: 5000, personen: 30000, gleich: 30000 });
     const t0 = Date.UTC(2027, 0, 15, 10, 0, 0);
     const lim = new Limits({
       jetzt: () => t0,

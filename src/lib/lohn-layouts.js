@@ -100,10 +100,7 @@ function breitText(l, saetze, ym, marke) {
  * @returns {{ layout: LohnLayout, text: string, bytes: Uint8Array | null, typ: string, dateiname: string, zeilen: number, ersetzt: string[] }}
  *   `text` ist der Inhalt, wie ihn ein Programm liest (bei Windows-1252 nach der Umwandlung); `bytes` nur für Windows-1252
  */
-export function lohnLayoutDatei(m, ym, id, wahl) {
-  const l = layoutVon(id);
-  const mitPlan = !!(wahl && wahl.mitPlan) && monatUnvollendet(m, ym);
-  const saetze = geordnet(m, ym, { mitPlan });
+function baueLayoutDatei(m, ym, l, mitPlan, saetze) {
   const marke = mitPlan ? "VORLÄUFIG mit Planzeit: " : "";
   const name = lohnausgabeDateiname(m, ym, "csv", { mitPlan });
   const dateiname = l.kurz ? name.replace(/\.csv$/, `_${l.kurz}.csv`) : name;
@@ -116,6 +113,13 @@ export function lohnLayoutDatei(m, ym, id, wahl) {
     return { layout: l, text: k.text, bytes: k.bytes, typ: "text/csv;charset=windows-1252", dateiname, zeilen: saetze.length, ersetzt: k.ersetzt };
   }
   return { layout: l, text: `\uFEFF${roh}`, bytes: null, typ: "text/csv;charset=utf-8", dateiname, zeilen: saetze.length, ersetzt: [] };
+}
+
+export function lohnLayoutDatei(m, ym, id, wahl) {
+  const l = layoutVon(id);
+  const mitPlan = !!(wahl && wahl.mitPlan) && monatUnvollendet(m, ym);
+  const saetze = geordnet(m, ym, { mitPlan });
+  return baueLayoutDatei(m, ym, l, mitPlan, saetze);
 }
 
 /**
@@ -140,26 +144,29 @@ const mehrzahl = (n, e, mz) => `${n} ${n === 1 ? e : mz}`;
  * @returns {{ datei: ReturnType<typeof lohnLayoutDatei>, befunde: LohnBefund[], vorschau: ReturnType<typeof lohnVorschau> }}
  */
 export function lohnDateiPruefung(m, ym, id, wahl) {
-  const datei = lohnLayoutDatei(m, ym, id, wahl);
+  const l = layoutVon(id);
   const mitPlan = !!(wahl && wahl.mitPlan) && monatUnvollendet(m, ym);
   const saetze = geordnet(m, ym, { mitPlan });
+  const datei = baueLayoutDatei(m, ym, l, mitPlan, saetze);
   /** @type {LohnBefund[]} */
   const b = [];
   if (!saetze.length) b.push({ stufe: "hinweis", code: "leer",
     text: "Die Datei enthält keine Zeilen: Für diesen Monat fällt nichts auf eine eigene Lohnart (oder der Monat ist nicht geplant)." });
 
   const personen = Array.isArray(m && m.personen) ? m.personen : [];
-  const ohneNr = personen.filter((p) => p && !p.personalnummer && saetze.some((z) => String(z.personalnummer) === String(p.id)));
+  const satzNummern = new Set(saetze.map((z) => String(z.personalnummer)));
+  const ohneNr = personen.filter((p) => p && !p.personalnummer && satzNummern.has(String(p.id)));
   if (ohneNr.length) b.push({ stufe: "fehler", code: "ohne-personalnummer",
     text: `${mehrzahl(ohneNr.length, "Person", "Personen")} ohne Personalnummer (${beispiele(ohneNr.map((p) => `${p.nachname}, ${p.vorname}`))}): `
       + "Die Datei trägt die interne Kennung, ein Lohnprogramm kann die Zeilen nicht zuordnen." });
   const intern = new Set(ohneNr.map((p) => String(p.id)));
 
-  const nummern = [...new Set(saetze.map((z) => String(z.personalnummer)).filter((n) => !intern.has(n)))];
+  const nummern = [...satzNummern].filter((n) => !intern.has(n));
   const sonder = nummern.filter((n) => n !== n.trim() || /[";\r\n]/.test(n));
+  const sonderSet = new Set(sonder);
   if (sonder.length) b.push({ stufe: "fehler", code: "personalnummer-zeichen",
     text: `Personalnummer mit Leerzeichen am Rand, Semikolon, Anführungszeichen oder Zeilenumbruch (${beispiele(sonder)}): Der Import kann sie falsch lesen.` });
-  const nichtZiffern = nummern.filter((n) => !sonder.includes(n) && !/^\d+$/.test(n));
+  const nichtZiffern = nummern.filter((n) => !sonderSet.has(n) && !/^\d+$/.test(n));
   if (nichtZiffern.length) b.push({ stufe: "hinweis", code: "personalnummer-ziffern",
     text: `Personalnummer nicht nur aus Ziffern (${beispiele(nichtZiffern)}): Manche Lohnprogramme erwarten Ziffern; mit dem Lohnbüro abstimmen.` });
 

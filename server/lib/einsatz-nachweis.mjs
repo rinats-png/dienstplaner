@@ -21,7 +21,7 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { einsatzAbschlussSperre, dauerBefunde } from "./einsatz.mjs";
-import { alterAm } from "./schutzpruefung.mjs";
+import { alterFuerPerson } from "./schutzpruefung.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 import { personalnummerNorm } from "./personalnummer.mjs";
 import { personalnummerWirksam } from "./personenverknuepfung.mjs";
@@ -41,7 +41,7 @@ export const NACHWEIS_HOECHST_TAGE = 366;
 /** Befunde eines Nachweises, aus seinen Zeiten gerechnet (nichts gespeichert). @param {any} m @param {any} e Nachweis */
 export function nachweisBefunde(m, e) {
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === e.personId);
-  const alter = p ? alterAm(p.geburtstag || p.geburtsdatum, betriebstag(new Date(e.startAm))) : null;
+  const alter = p ? alterFuerPerson(p, betriebstag(new Date(e.startAm))) : null;
   const b = dauerBefunde({ anwesenheitMin: (Date.parse(e.endeAm) - Date.parse(e.startAm)) / 60000, pauseMin: e.pauseMin,
     jugendlich: alter !== null && alter < 18 });
   return [...b.dauer, ...b.recht];

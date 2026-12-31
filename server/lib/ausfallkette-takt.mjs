@@ -156,6 +156,8 @@ export function bauePlanungStatusMitteilungen(m, kette, heute) {
   const vorlage = kette && PLANUNG_STATUS_TEXTE[kette.status];
   if (!istObj(m) || !vorlage) return { mandant: m, ids: [] };
   const alt = Array.isArray(m.nachrichten) ? m.nachrichten : [];
+  const altIds = new Set();
+  for (const n of alt) if (istObj(n) && typeof n.id === "string") altIds.add(n.id);
   const d = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => gleich(x.id, kette.dienstId));
   const dienstName = d && typeof d.name === "string" && d.name ? d.name : String(kette.dienstId || "Dienst");
   const datumDe = typeof kette.datum === "string" && kette.datum.length >= 10
@@ -175,7 +177,7 @@ export function bauePlanungStatusMitteilungen(m, kette, heute) {
       if (!pe || !zielEinheit || String(pe) !== zielEinheit) continue;
     }
     const id = `n-ausfall-status-${kette.id}-${kette.status}-${kette.version ?? 0}-${p.id}`;
-    if (alt.some((n) => istObj(n) && n.id === id)) continue;
+    if (altIds.has(id)) continue;
     neu.push(servermitteilung({
       id,
       personId: String(p.id),
@@ -476,6 +478,8 @@ export function baueAusfallSendePush(store, { raum, mandantId, masterAn = AUSFAL
 /** Benachrichtigt aktive Planungsrollen über eine angenommene System-Zusage (analog `planungMitteilen`, C-12). */
 function planungMitteilenKette(m, a, ich, kette, heute) {
   const alt = Array.isArray(m.nachrichten) ? m.nachrichten : [];
+  const altIds = new Set();
+  for (const n of alt) if (istObj(n) && typeof n.id === "string") altIds.add(n.id);
   const d = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => gleich(x.id, a.dienstId));
   const name = [ich.vorname, ich.nachname].filter((x) => typeof x === "string" && x).join(" ") || "Eine Person";
   const zielEinheit = kette && kette.einheitId && kette.einheitId !== "ALLE"
@@ -494,7 +498,7 @@ function planungMitteilenKette(m, a, ich, kette, heute) {
       if (!pe || !zielEinheit || String(pe) !== String(zielEinheit)) continue;
     }
     const id = `n-einsatz-${a.id}-${p.id}`;
-    if (alt.some((n) => istObj(n) && n.id === id)) continue;
+    if (altIds.has(id)) continue;
     neu.push(servermitteilung({
       id,
       personId: String(p.id),

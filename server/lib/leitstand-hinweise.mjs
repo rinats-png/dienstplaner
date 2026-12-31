@@ -17,7 +17,7 @@ import { offenePunkte } from "./monatsabschluss.mjs";
 import { addDays } from "./regelwerk.mjs";
 
 export const LEITSTAND_SCHWELLEN = Object.freeze({ unterdeckungTage: 21, nachweisTage: 21, briefingTage: 7 });
-export const LEITSTAND_GRENZE = Object.freeze({ personenTage: 125000, ereignisse: 200 });
+export const LEITSTAND_GRENZE = Object.freeze({ personenTage: 200000, ereignisse: 200 });
 /** Verbindliche, ehrliche Liste der nicht deterministisch bewerteten Prüffelder (nie still, nie erfunden). */
 export const LEITSTAND_NICHT_BEWERTET = Object.freeze({
   F11: Object.freeze(["ueberstundengrenze"]),

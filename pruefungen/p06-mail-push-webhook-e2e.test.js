@@ -344,9 +344,15 @@ describe("P06: Fail-Closed-Defaults und Anbieter-Parität (01.03, 25.01, PB-39, 
     process.env.CENTRIC_PRUEFLINK = "ja";
     expect(Post.pruefLinkErlaubt()).toBe(false);
 
-    // Nur eine Hälfte des VAPID-Paars -> weiter Trockenlauf
-    process.env.VAPID_PUBLIC = vapid.publicKey;
+    // Ohne VAPID-Schlüssel -> Trockenlauf; nur eine Hälfte des VAPID-Paars -> Konfigurationsfehler ohne Netzverkehr
     expect(await Webpush.sendePush(geraetAbo, "Titel", "Text", "lage")).toEqual({ ok: true, trocken: true });
+    process.env.VAPID_PUBLIC = vapid.publicKey;
+    expect(await Webpush.sendePush(geraetAbo, "Titel", "Text", "lage")).toEqual({
+      ok: false,
+      erloschen: false,
+      klasse: "konfiguration",
+      fehler: "vapid",
+    });
     expect(pushEingang).toHaveLength(0);
 
     // SMTP + RESEND gleichzeitig -> Konfigurationsfehler ohne Netzverkehr

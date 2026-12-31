@@ -162,7 +162,35 @@ function pdfSeitenOk(aufgeloest, seitenMax) {
       }
       continue;
     }
-    // PDF-Literal-String (...) inkl. Escapes und verschachtelter Klammern ueberspringen (O(n))
+    // PDF-Stream-Koerper (stream ... endstream) ueberspringen, damit binaere Bytes wie "(" oder "<" den Lexer nie austricksen (O(n))
+    if (ch === 0x73 && stapel.length === 0 && aufgeloest.startsWith("stream", i)) {
+      const vor = i > 0 ? aufgeloest.charCodeAt(i - 1) : 0x0a;
+      const nachPos = i + 6;
+      const nach = nachPos < len ? aufgeloest.charCodeAt(nachPos) : -1;
+      const vorOk = vor === 0x0a || vor === 0x0d || vor === 0x20 || vor === 0x09 || vor === 0x0c || vor === 0x3e;
+      if (vorOk && (nach === 0x0a || nach === 0x0d)) {
+        const bodyStart = nach === 0x0d && nachPos + 1 < len && aufgeloest.charCodeAt(nachPos + 1) === 0x0a
+          ? nachPos + 2
+          : nachPos + 1;
+        let searchPos = bodyStart;
+        let esEnde = -1;
+        while (searchPos < len) {
+          const esIdx = aufgeloest.indexOf("endstream", searchPos);
+          if (esIdx < 0) return false;
+          const esVor = esIdx > bodyStart ? aufgeloest.charCodeAt(esIdx - 1) : 0x0a;
+          const esNachPos = esIdx + 9;
+          const esNach = esNachPos < len ? aufgeloest.charCodeAt(esNachPos) : 0x0a;
+          const esVorOk = esIdx === bodyStart || esVor === 0x0a || esVor === 0x0d || esVor === 0x20 || esVor === 0x09;
+          const esNachOk = esNachPos === len || esNach === 0x0a || esNach === 0x0d || esNach === 0x20 || esNach === 0x09 || esNach === 0x3c || esNach === 0x2f;
+          if (esVorOk && esNachOk) { esEnde = esNachPos - 1; break; }
+          searchPos = esIdx + 9;
+        }
+        if (esEnde < 0) return false;
+        i = esEnde;
+        continue;
+      }
+    }
+    // PDF-Literal-String (...) inkl. Escapes und verschachtelter Klammern ueberspringen (O(n), ungeschlossen -> fail-closed)
     if (ch === 0x28) {
       let tiefe = 1;
       while (i + 1 < len && tiefe > 0) {
@@ -172,6 +200,7 @@ function pdfSeitenOk(aufgeloest, seitenMax) {
         if (c2 === 0x28) tiefe += 1;
         else if (c2 === 0x29) tiefe -= 1;
       }
+      if (tiefe > 0) return false;
       continue;
     }
     if (ch === 0x3c && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3c) {
@@ -180,12 +209,14 @@ function pdfSeitenOk(aufgeloest, seitenMax) {
       i += 1;
       continue;
     }
-    // Einfachen PDF-Hex-String <...> (kein <<) ueberspringen (O(n))
+    // Einfachen PDF-Hex-String <...> (kein <<) ueberspringen (O(n), ungeschlossen -> fail-closed)
     if (ch === 0x3c) {
+      let geschlossen = false;
       while (i + 1 < len) {
         i += 1;
-        if (aufgeloest.charCodeAt(i) === 0x3e) break;
+        if (aufgeloest.charCodeAt(i) === 0x3e) { geschlossen = true; break; }
       }
+      if (!geschlossen) return false;
       continue;
     }
     if (ch === 0x3e && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3e) {

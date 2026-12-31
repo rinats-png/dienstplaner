@@ -12,7 +12,7 @@ import { einsatzAuswerten, einsatzAusStempel, einsatzAusErfassung, einsatzAbschl
   ruheFolge, EINSATZ_HARTGRENZE_TAGE, EINSATZ_FEHLER } from "./einsatz.mjs";
 import { schattenMonat } from "./einsatz-schatten.mjs";
 import { feiertagFuer } from "./isteinfrieren.mjs";
-import { alterAm, addDays, toMin, zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { alterFuerPerson, addDays, toMin, zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { fenster, arbeitsEnde, uhrversatz } from "./regelwerk.mjs";
 import { geplanterDienst } from "./zeiterfassung.mjs";
 import { pruefZeitFuer } from "./istdaten.mjs";
@@ -92,7 +92,7 @@ export function einsatzUebersicht(m, p, ym) {
         merken(tag, ruheEintrag(tag, zeit && zeit.startAm, zeit && zeit.endeAm));
       continue;
     }
-    const alter = alterAm(p.geburtstag || p.geburtsdatum, tag);
+    const alter = alterFuerPerson(p, tag);
     const a = einsatzAuswerten(ein, { jugendlich: alter !== null && alter < 18,
       feiertag: (t) => { const f = feiertagFuer(m, t, p); return f ? String(f) : null; } });
     if ("fehler" in a) {

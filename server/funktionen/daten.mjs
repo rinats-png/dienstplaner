@@ -275,6 +275,46 @@ const jsonKopf = (kopf) => ({ "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf });
 const antwort = (daten, status = 200, kopf = {}) =>
   new Response(JSON.stringify(daten), { status, headers: jsonKopf(kopf) });
+function kanonischSchluessel(x, gesehen = new Set()) {
+  if (x === null) return "N";
+  const t = typeof x;
+  if (t === "string") return `S${JSON.stringify(x)}`;
+  if (t === "boolean") return x ? "B1" : "B0";
+  if (t === "undefined") return "U";
+  if (t === "number") {
+    if (Number.isNaN(x)) return "DNaN";
+    if (Object.is(x, -0)) return "D-0";
+    return `D${x}`;
+  }
+  if (t !== "object") return null;
+  if (gesehen.has(x)) return null;
+  const proto = Object.getPrototypeOf(x);
+  if (proto !== Object.prototype && proto !== Array.prototype && proto !== null) return null;
+  gesehen.add(x);
+  let out;
+  if (Array.isArray(x)) {
+    const teile = new Array(x.length);
+    for (let i = 0; i < x.length; i++) {
+      if (!(i in x)) { teile[i] = "H"; continue; }
+      const k = kanonischSchluessel(x[i], gesehen);
+      if (k === null) { gesehen.delete(x); return null; }
+      teile[i] = k;
+    }
+    out = `A[${teile.join(",")}]`;
+  } else {
+    const ks = Object.keys(x).sort();
+    const teile = new Array(ks.length);
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
+      const v = kanonischSchluessel(x[k], gesehen);
+      if (v === null) { gesehen.delete(x); return null; }
+      teile[i] = `${JSON.stringify(k)}:${v}`;
+    }
+    out = `O{${teile.join(",")}}`;
+  }
+  gesehen.delete(x);
+  return out;
+}
 function listeNurEntfernt(altListe, neuListe) {
   if (neuListe === undefined || neuListe === null) return true;
   const alt = Array.isArray(altListe) ? altListe : null;
@@ -283,12 +323,52 @@ function listeNurEntfernt(altListe, neuListe) {
   if (neu.length === 0) return true;
   if (!alt || neu.length >= alt.length) return false;
   const genutzt = new Set();
-  return neu.every((eintrag) => {
+  if (alt.length * neu.length <= 64) {
+    return neu.every((eintrag) => {
+      const idx = alt.findIndex((a, i) => !genutzt.has(i) && isDeepStrictEqual(a, eintrag));
+      if (idx < 0) return false;
+      genutzt.add(idx);
+      return true;
+    });
+  }
+  const eimer = new Map();
+  let alleKanonisch = true;
+  for (let i = 0; i < alt.length; i++) {
+    const k = kanonischSchluessel(alt[i]);
+    if (k === null) { alleKanonisch = false; continue; }
+    let l = eimer.get(k);
+    if (!l) { l = []; eimer.set(k, l); }
+    l.push(i);
+  }
+  const eimerStart = alleKanonisch ? new Map() : null;
+  for (const eintrag of neu) {
+    const k = kanonischSchluessel(eintrag);
+    if (k !== null) {
+      const l = eimer.get(k);
+      if (!l) return false;
+      let start = eimerStart ? (eimerStart.get(k) || 0) : 0;
+      let gefunden = -1;
+      for (let j = start; j < l.length; j++) {
+        const idx = l[j];
+        if (genutzt.has(idx)) {
+          if (eimerStart && j === start) start = j + 1;
+          continue;
+        }
+        if (isDeepStrictEqual(alt[idx], eintrag)) {
+          gefunden = idx;
+          if (eimerStart && j === start) start = j + 1;
+          break;
+        }
+      }
+      if (eimerStart) eimerStart.set(k, start);
+      if (gefunden >= 0) { genutzt.add(gefunden); continue; }
+      return false;
+    }
     const idx = alt.findIndex((a, i) => !genutzt.has(i) && isDeepStrictEqual(a, eintrag));
     if (idx < 0) return false;
     genutzt.add(idx);
-    return true;
-  });
+  }
+  return true;
 }
 function arrayFeldTarifModus(altWert, neuWert) {
   if (neuWert !== undefined && neuWert !== null && !Array.isArray(neuWert)) return "nutzen";

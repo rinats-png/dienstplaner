@@ -73,7 +73,8 @@ export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
      Kein Netz, keine Bibliothek; „gesperrt“ ist weder Trockenlauf noch Zustellung. */
   if (pushBetriebBeobachten().zustellungGesperrt) return { ok: false, erloschen: false, klasse: "gesperrt", fehler: "push-gesperrt" };
   const oeff = (process.env.VAPID_PUBLIC || "").trim(), priv = (process.env.VAPID_PRIVATE || "").trim();
-  if (!oeff || !priv) return { ok: true, trocken: true };
+  if (!oeff && !priv) return { ok: true, trocken: true };
+  if (!oeff || !priv) return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" };
   /* Nie einen Host ansprechen, der kein Push-Dienst ist (SI-01) — auch nicht
      für Anmeldungen, die vor dieser Prüfung gespeichert wurden. „erloschen“:
      der Versand behandelt die Anmeldung dann wie eine abgelaufene. */

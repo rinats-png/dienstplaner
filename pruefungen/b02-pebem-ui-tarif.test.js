@@ -38,9 +38,9 @@ import {
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("W-B02: BranchenregelwerkeEditor § 113c-Eingabefelder (Crystal 1.5, fail-closed)", () => {
-  it("rendert leere, editierbare Felder für Fachkraft-Zielanteil und PG 1–5 bei AVR Diakonie", () => {
+  it("rendert leere, editierbare Felder für Fachkraft-Zielanteil und PG 1–5 bei vollstationärer Pflege; AVR-Rahmen bleibt ohne Annahme offen", () => {
     const html = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
-      initialVorlageId: "avr-diakonie-rahmen",
+      initialVorlageId: "pflege",
       darfSchreibenOverride: true,
     }));
     expect(html).toContain("Betriebliche / LRV-Richtwerte (§ 113c SGB XI)");
@@ -54,11 +54,20 @@ describe("W-B02: BranchenregelwerkeEditor § 113c-Eingabefelder (Crystal 1.5, fa
     expect(html).toContain('placeholder="offen"');
     expect(html).not.toMatch(/id="[^"]*-pebem-ziel"[^>]*disabled/);
     expect(html).not.toMatch(/[✓✕]/);
+
+    // W32-T9: avr-diakonie-rahmen hat versorgungsform: null und darf nicht still als vollstationär gelten
+    const avrHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      initialVorlageId: "avr-diakonie-rahmen",
+      darfSchreibenOverride: true,
+    }));
+    expect(avrHtml).toContain("Versorgungsform offen");
+    expect(avrHtml).toContain("keine automatische Annahme als vollstationäre Pflege");
+    expect(avrHtml).not.toContain("Betriebliche / LRV-Richtwerte (§ 113c SGB XI)");
   });
 
   it("deaktiviert die § 113c-Richtwertfelder im Nur-Lesen-Modus", () => {
     const html = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
-      initialVorlageId: "avr-diakonie-rahmen",
+      initialVorlageId: "pflege",
       darfSchreibenOverride: false,
     }));
     expect(html).toMatch(/id="[^"]*-pebem-ziel"[^>]*disabled/);
@@ -87,6 +96,7 @@ describe("W-B02: BranchenregelwerkeEditor § 113c-Eingabefelder (Crystal 1.5, fa
 
   it("markiert ungültige § 113c-Werte mit aria-invalid, role='alert' und weist sie serverseitig ab", () => {
     const rw = vorlageKlonen("avr-diakonie-rahmen");
+    rw.pflegePersonalbemessungS113c.versorgungsform = "vollstationaer";
     rw.pflegePersonalbemessungS113c.anhaltswerte = { pg1: -0.2 };
     rw.pflegePersonalbemessungS113c.fachkraftAnteilZiel = 1.5;
     const html = renderToStaticMarkup(h(BranchenregelwerkeEditor, {

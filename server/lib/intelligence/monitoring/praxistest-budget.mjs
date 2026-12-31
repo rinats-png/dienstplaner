@@ -745,25 +745,30 @@ export function berechnePraxistestStatus(
     ? Math.min(k.prepaidBasisMikro, guthabenPrepaidMikro)
     : k.prepaidBasisMikro;
 
-  const restPrepaidMikro = prepaidBasisEffektivMikro - gesamtVerbrauchtMikro;
-  const verfuegbarVorReserveMikro = Math.max(0, restPrepaidMikro - k.geschuetzteRestreserveMikro);
   const projektZwischen = addiereSicher(gesamtVerbrauchtMikro, historischerVerbrauchMikro);
   const projektVerbrauchtMikro = projektZwischen === null
     ? null
     : addiereSicher(projektZwischen, nichtTestVerbrauchMikro);
-  if (!Number.isSafeInteger(restPrepaidMikro) || projektVerbrauchtMikro === null) {
+  const restPrepaidRohMikro = projektVerbrauchtMikro === null
+    ? null
+    : prepaidBasisEffektivMikro - projektVerbrauchtMikro;
+  if (projektVerbrauchtMikro === null || restPrepaidRohMikro === null || !Number.isSafeInteger(restPrepaidRohMikro)) {
     return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
   }
+  const restPrepaidMikro = restPrepaidRohMikro === 0 ? 0 : restPrepaidRohMikro;
+  const verfuegbarVorReserveMikro = Math.max(0, restPrepaidMikro - k.geschuetzteRestreserveMikro);
 
   const gesamtHardStop = gesamtVerbrauchtMikro >= k.gesamtBudgetMikro;
+  const projektHardStop = projektVerbrauchtMikro >= k.projektObergrenzeMikro;
   const reserveHardStop =
-    (gesamtVerbrauchtMikro > 0 && restPrepaidMikro <= k.geschuetzteRestreserveMikro) ||
+    (projektVerbrauchtMikro > 0 && restPrepaidMikro <= k.geschuetzteRestreserveMikro) ||
     restPrepaidMikro < k.geschuetzteRestreserveMikro;
 
   let hardStopGrund = null;
   if (k.status === "hard_stop") hardStopGrund = "status_hard_stop";
   else if (autoReloadVerletzt) hardStopGrund = "automatische_aufladung_aktiv";
   else if (guthabenUngueltig) hardStopGrund = "guthaben_ungueltig";
+  else if (projektHardStop) hardStopGrund = "projekt_obergrenze_erreicht";
   else if (gesamtHardStop) hardStopGrund = "gesamt_budget_erreicht";
   else if (reserveHardStop) hardStopGrund = "restreserve_erreicht";
 
@@ -1380,9 +1385,15 @@ export async function praxistestAbschliessen(
       }
     }
 
+    const istReset = status === "bereit";
     const kandidat = {
       ...basis,
       status,
+      ...(istReset ? {
+        laufId: null,
+        aktiviertAmIso: null,
+        gueltigBisIso: null,
+      } : {}),
       aktivePhase: null,
       abgeschlossenAmIso: new Date(refMs).toISOString(),
       abschlussGrund: grund,

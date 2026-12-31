@@ -1237,13 +1237,18 @@ export function BranchenregelwerkeEditor({
   const istGesetzlich = regelwerk.familie === "gesetzlich";
   const zeigePebem = !istBdsw && !istGesetzlich && !!regelwerk.pflegePersonalbemessungS113c;
   const pebemKonfig = zeigePebem ? regelwerk.pflegePersonalbemessungS113c : null;
+  const pebemKonfigOffen = Boolean(
+    pebemKonfig
+    && pebemKonfig.anwendbar !== false
+    && !pebemKonfig.versorgungsform,
+  );
   const pebemKonfigAktiv = Boolean(
     pebemKonfig
     && pebemKonfig.anwendbar !== false
-    && (!pebemKonfig.versorgungsform || pebemKonfig.versorgungsform === "vollstationaer"),
+    && pebemKonfig.versorgungsform === "vollstationaer",
   );
   const pebemBewohnerAktiv = Boolean(
-    pebemKonfigAktiv && (!pebemEingabe.versorgungsform || pebemEingabe.versorgungsform === "vollstationaer"),
+    pebemKonfigAktiv && pebemEingabe.versorgungsform === "vollstationaer",
   );
   const pebemZielWert = pebemKonfig?.fachkraftAnteilZiel;
   const pebemZielAnzeige = roheingaben["pebem.fachkraftAnteilZiel"] !== undefined
@@ -2233,6 +2238,7 @@ export function BranchenregelwerkeEditor({
             <div className="p0-auto-pills">
               <Pill size="sm" tone="accent">nur Hinweis (keine Sperre)</Pill>
               <Pill size="sm" tone="warn">vorläufig</Pill>
+              {pebemKonfigOffen && <Pill size="sm" tone="warn">Versorgungsform offen</Pill>}
               {pebemPruefung.zustand === "nicht_anwendbar" && <Pill size="sm" tone="warn">nicht anwendbar</Pill>}
               {(regelwerk.pflegePersonalbemessungS113c.anhaltswerte === null || regelwerk.pflegePersonalbemessungS113c.fachkraftAnteilZiel === null) && (
                 <Pill size="sm" tone="warn">Richtwerte offen</Pill>
@@ -2248,6 +2254,11 @@ export function BranchenregelwerkeEditor({
               </a>
             )}
           </p>
+          {pebemKonfigOffen && (
+            <p role="note" className="p0-hinweis">
+              Versorgungsform ist noch nicht festgelegt — es erfolgt keine automatische Annahme als vollstationäre Pflege (§ 113c SGB XI).
+            </p>
+          )}
           {pebemKonfigAktiv && pebemBundesanhaltswerte && (
             <CrystalEinlass className="p0-einlass">
               <div className="p0-auto-pills">

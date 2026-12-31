@@ -6,7 +6,7 @@
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
 import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheitAm, pausenLuecke, tagesgrenzeVerletzt, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLageFuer, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterFuerPerson, pauseGenuegt, pausenAnwesenheitAm, pausenLuecke, tagesgrenzeVerletzt, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLageFuer, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
@@ -334,13 +334,13 @@ export function pruefen(m, von, bis) {
         }
 
         /* Jugendliche: § 11 JArbSchG (WP-16) — dieselbe Rechnung wie Stempeln und Korrektur. */
-        const alterAmTag = alterAm(p.geburtstag || p.geburtsdatum, d);
+        const alterAmTag = alterFuerPerson(p, d);
         const jungAm = alterAmTag !== null && alterAmTag < 18;
         if (!pauseGenuegt(ist, jungAm, d)) {
           /* W13 L-2 + W14-2: dieselbe Anwesenheit wie pauseGenuegt (beide Abschnitte eines geteilten Dienstes + Sommerzeit).
              Eine Lücke ab 15 min zählt als Pause und wird genannt. */
           const anwesend = pausenAnwesenheitAm(d, ist);
-          const luecke = pausenLuecke(ist);
+          const luecke = pausenLuecke(ist, d);
           const noetig = pausePflicht(anwesend - (ist.pause || 0) / 60, jungAm);
           push({ art: "pause", schwere: "danger", datum: d, ref: `${p.id}|pause`, personId: p.id,
             titel: `Ruhepause zu kurz — ${p.nachname}`,
@@ -390,7 +390,7 @@ export function pruefen(m, von, bis) {
            des Jahres zählen (und nur bis zur Schwelle) — 365 Tage je Person waren der größte Posten nach jeder Planänderung. */
         const vs = vorsorgeFaellig({
           nachtTage: NACHT_TAGE_SCHWELLE,
-          alter: alterAm(p.geburtstag || p.geburtsdatum, letzterSo),
+          alter: alterFuerPerson(p, letzterSo),
           letzte: p.nachtvorsorge || null,
           stichtag: letzterSo,
         });
@@ -626,7 +626,7 @@ export function pruefen(m, von, bis) {
            den ganzen Durchlauf. Ein unbekanntes Alter (Geburtsdatum fehlt oder
            ungültig) überspringt die Prüfung nicht: Es wird einmal je Person als
            „nicht bewertbar" gemeldet (Kette A). */
-        const alterHeute = alterAm(p.geburtstag || p.geburtsdatum, bis);
+        const alterHeute = alterFuerPerson(p, bis);
         if (!p.mutterschutz && !p.schwerbehindert && alterHeute !== null && alterHeute >= 18) continue;
       }
       if (abgeleitet && !p.planungsregeln.some((x) => x && x.regel !== "stundengrenzeWoche")) continue;

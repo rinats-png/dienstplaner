@@ -25,7 +25,7 @@ import { zellenGueltig, AENDERUNGEN_GRENZEN } from "./engine/aenderungen.mjs";
 export const STAND_VERSION = 1;
 export const STAND_FRIST_TAGE = 60;
 export const STAND_ZELLEN_MAX = 30000;
-export const STAND_ZELLEN_VOLL_MAX = 130000;
+export const STAND_ZELLEN_VOLL_MAX = 200000;
 export const STAND_ZELLEN_EIGEN_MAX = 62;
 export const STAND_JSON_BYTES_MAX = 512 * 1024;
 export const STAND_KODIERUNG_RLE = "rle-1";

@@ -14,6 +14,7 @@
 | `hilfen/abgleich.mjs`, `hilfen/bestaende-zaehlen.mjs` | laufen im Produktionsbild (Abgleich, Bestände zählen) |
 | `env.beispiel`, `crontab.beispiel` | Vorlagen |
 | `s3-policy-ablage.json.beispiel`, `s3-policy-widerrufbuch.json.beispiel`, `s3-lifecycle.json.beispiel` | Vorlagen IONOS Object Storage (nur Platzhalter): je Bucket ein eigener Host-Nutzer; Löschmarker ja, Versionen und Schutz ändern nie; Aufräumen nur per Lifecycle des Betreibers ([EINRICHTUNGSKETTE-IONOS.md](../../docs/acc45/EINRICHTUNGSKETTE-IONOS.md)) |
+| `extern/extern-abholung-pruefen.sh` | OP-02/03 (0,00 €, lesend): Append-only-Abholung der Haupt-Restic-Historie, lokale Offline-Entschlüsselungsprobe (`wb`/`main`, `--no-lock --no-cache`) und Monotonie-/Linienprüfung für `widerrufstand-hoechststand.json` ([extern/README.md](extern/README.md)) |
 | `ci/` | nur CI-Nachweis (`.github/workflows/betrieb-sicherung.yml`) |
 
 Einrichtung, Schlüsselverwahrung, Ernstfall und Grenzen: [docs/BETRIEB-SICHERUNG.md](../../docs/BETRIEB-SICHERUNG.md).

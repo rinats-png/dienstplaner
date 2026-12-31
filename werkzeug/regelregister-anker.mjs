@@ -252,6 +252,9 @@ function tipEintragPruefen(e, erwarteteNr, erwarteterVorher) {
   if (e.anzahl === 0 && (e.kopfHash !== NULL_HASH || e.wurzelHash !== NULL_HASH)) {
     return `Inkonsistente Null-Hashes in Eintrag ${erwarteteNr}.`;
   }
+  if (e.anzahl === 1 && e.kopfHash !== e.wurzelHash) {
+    return `Inkonsistente Wurzel-/Kopf-Hashes in Eintrag ${erwarteteNr}.`;
+  }
   if (e.ankerAktualisiert !== null && (typeof e.ankerAktualisiert !== "string" || Number.isNaN(Date.parse(e.ankerAktualisiert)))) {
     return `Ungültiger Zeitstempel ankerAktualisiert in Eintrag ${erwarteteNr}.`;
   }
@@ -361,6 +364,9 @@ function ankerGegenTipPruefen(anker, tip) {
   }
   if (anker.anzahl < tip.anzahl) {
     return { ok: false, grund: "Anker ist kürzer als der exportierte Verlauf (Rücksprung/Kürzung)." };
+  }
+  if (tip.anzahl > 0 && anker.hashes[0] !== tip.wurzelHash) {
+    return { ok: false, grund: "Wurzel-Hash weicht vom exportierten Tip ab (Manipulation)." };
   }
   if (tip.anzahl > 0 && anker.hashes[tip.anzahl - 1] !== tip.kopfHash) {
     return { ok: false, grund: "Kopf-Hash an Position des exportierten Tips weicht ab (Fork/Manipulation)." };

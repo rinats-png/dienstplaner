@@ -509,7 +509,7 @@ function csvZelle(wert) {
   if (typeof wert === "number") return Number.isFinite(wert) ? String(wert) : "";
   const roh = wert === null || wert === undefined ? "" : String(wert);
   const bereinigt = GEHEIM_TEXT_RE.test(roh) ? "[ENTFERNT]" : roh;
-  const sicher = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(bereinigt) ? `'${bereinigt}` : bereinigt; // eslint-disable-line no-control-regex
+  const sicher = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|[\s\p{Cc}\p{Cf}"]*[\t\r])/u.test(bereinigt) ? `'${bereinigt}` : bereinigt;
   if (/[",;\t\r\n]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
   return sicher;
 }

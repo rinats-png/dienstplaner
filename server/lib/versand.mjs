@@ -673,7 +673,13 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
     return status("gesendet", r.trocken ? { trocken: true } : {});
   }
   if (r.erloschen) {
-    await store.delete(pushSchluessel(raum, m.id, p.id)).catch(() => {});
+    /* Nur die Anmeldung löschen, deren Endpunkt tatsächlich 404/410 gemeldet hat — eine inzwischen
+       neu registrierte Anmeldung derselben Person bleibt erhalten. */
+    const pk = pushSchluessel(raum, m.id, p.id);
+    const aktuell = await store.get(pk, { type: "json" }).catch(() => undefined);
+    if (aktuell === null || (istObjekt(aktuell) && aktuell.endpoint === anmeldung.endpoint)) {
+      await store.delete(pk).catch(() => {});
+    }
     return status("uebersprungen", { grund: "erloschen" });
   }
   return fehlschlag(r, codeVon(r));

@@ -27,7 +27,7 @@
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
 import { inLuecke, lueckeUeber } from "./beschaeftigung.mjs";
-import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil, tagNr, tagAus } from "./schutzpruefung.mjs";
+import { alterFuerPerson, schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil, tagNr, tagAus } from "./schutzpruefung.mjs";
 import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKompetenzen,
   HOECHST_TAG, RUHEZEIT_GESETZ, JUGEND_FREIZEIT_STUNDEN, ruhezeitLage, ruhezeitLageFuer, ruhezeitWirksam, ruhezeitWirksamFuer, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
@@ -1025,7 +1025,7 @@ export function* schutzkonflikteSchritte(m, k) {
   const keineNacht = (p) => !!(p.einschraenkungen && typeof p.einschraenkungen === "object" && p.einschraenkungen.keineNacht === true);
   const relevant = liste(m && m.personen).filter((p) => p.mutterschutz || keineNacht(p)
     || (Array.isArray(p.planungsregeln) && p.planungsregeln.some((r) => r && r.hart))
-    || (() => { const g = p.geburtstag || p.geburtsdatum; if (!g) return false; const a = between(g, d0) / 365.25; return a < 19; })());
+    || (() => { const a = alterFuerPerson(p, d0); return a !== null && a < 19; })());
   /* Relevanzfilter: Alter unter 19 (Tage / 365,25) ist bewusst eine Obermenge von „unter 18“ (Jugendschutz) —
      er spart nur Personen, die sicher nicht betroffen sind; die Regel selbst prüft schutzEinsatz mit dem genauen Alter. */
   if (!relevant.length) return aus;

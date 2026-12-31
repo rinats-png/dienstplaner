@@ -12,8 +12,8 @@
    { code, text }.
    ========================================================================== */
 
-import { brutto, bruttoAm, dauerAm, fenster, pausePflicht, pausenAnwesenheit, pausenAnwesenheitAm, pausenLuecke, ruhezeitStunden, ruhezeitLageFuer, toMin, uhrversatz, HOECHST_TAG } from "./regelwerk.mjs";
-import { alterAm, zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { brutto, bruttoAm, dauerAm, pausePflicht, pausenAnwesenheitAm, pausenLuecke, ruhezeitStunden, ruhezeitLageFuer, HOECHST_TAG } from "./regelwerk.mjs";
+import { alterFuerPerson, zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { giltAlsIst } from "./pruefstand.mjs";
 
@@ -120,24 +120,15 @@ export function regelHinweise(m, personId, datum, ist) {
   const z2 = objekt(ist.zweiterAbschnitt) ? { start: ist.zweiterAbschnitt.start, ende: ist.zweiterAbschnitt.ende } : null;
   const geteilt = !!z2 && !!zweiterAbschnittLage({ start: ist.start, ende: ist.ende, zweiterAbschnitt: z2 });
   const dienst = geteilt ? { start: ist.start, ende: ist.ende, pause, zweiterAbschnitt: z2 } : { start: ist.start, ende: ist.ende, pause };
-  /* Mit Zeitumstellung (WP-14b, M2). Geteilt: beide Abschnitte (dauerAm), Anwesenheit ohne Lücke ab 15 min ebenfalls mit Zeitumstellung. */
-  const z = geteilt ? zweiterAbschnittLage(dienst) : null;
-  let anwesend;
-  if (geteilt) {
-    const [von, bis] = fenster(datum, dienst);
-    const basis = von - toMin(dienst.start);
-    const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
-    anwesend = Math.max(0, Math.round((pausenAnwesenheit(dienst) + versatz / 60) * 100) / 100);
-  } else {
-    anwesend = bruttoAm(datum, dienst);
-  }
+  /* Mit Zeitumstellung (WP-14b, M2). Geteilt: beide Abschnitte (dauerAm), Anwesenheit und Lücke ebenfalls mit Zeitumstellung. */
+  const anwesendExakt = pausenAnwesenheitAm(datum, dienst);
+  const anwesend = geteilt ? Math.max(0, Math.round(anwesendExakt * 100) / 100) : bruttoAm(datum, dienst);
   const netto = geteilt ? dauerAm(datum, dienst) : anwesend - pause / 60;
   /* Unrundete Minuten für Schwellen (sonst z. B. 580/60 = 9,67 h → +12 s Fehlalarm an 4,5/6/9 h). */
-  const anwesendExakt = pausenAnwesenheitAm(datum, dienst);
   const pruefNetto = (Math.round(anwesendExakt * 60) - pause) / 60;
-  const luecke = geteilt ? pausenLuecke(dienst) : 0;
+  const luecke = geteilt ? pausenLuecke(dienst, datum) : 0;
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(personId));
-  const alter = p ? alterAm(p.geburtstag || p.geburtsdatum, datum) : null;
+  const alter = p ? alterFuerPerson(p, datum) : null;
   const jugendlich = alter !== null && alter < 18;
 
   /* C4: Pause (§ 4 ArbZG; Jugendliche § 11 JArbSchG, WP-16) — gegen die Anwesenheit gerechnet (wie pauseGenuegt:

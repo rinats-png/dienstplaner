@@ -25,14 +25,14 @@
    Nur Personen, die in BEIDEN Ständen stehen, werden verglichen (neu eingetretene oder
    entfernte Personen sind kein Planereignis; sie zählen in ohneVergleich).
    Reihenfolge: Tag, dann Personenkennung (stabil, ohne Zufall). Grenzen: Zeitraum
-   <= 62 Tage, <= 2000 Personen je Stand, <= 5000 Ereignisse (darüber: gekappt, gekuerzt: true).
+   <= 62 Tage, <= 3000 Personen je Stand, <= 5000 Ereignisse (darüber: gekappt, gekuerzt: true).
    ========================================================================== */
 import { personTag } from "./plan.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
 import { zweiterAbschnittLage } from "../schutzpruefung.mjs";
 
 export const AENDERUNGEN_VERSION = "aenderungen-0.1";
-export const AENDERUNGEN_GRENZEN = Object.freeze({ tage: 62, personen: 2000, ereignisse: 5000 });
+export const AENDERUNGEN_GRENZEN = Object.freeze({ tage: 62, personen: 3000, ereignisse: 5000 });
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istTag = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
