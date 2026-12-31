@@ -3,8 +3,11 @@
 
    Bewusst getrennt von `server/lib/tarifvorlagen.mjs` und
    `server/lib/branchenregelwerke.mjs`, damit die umfangreichen
-   Primärquellenregister (~333 KB) niemals in den Browser-Hauptchunk
-   (`dist/assets/App-*.js`) gelangen.
+   Primärquellenregister (BDSW, AVR Diakonie, 25er-Regeln; ~496 KB) niemals
+   in den Browser-Hauptchunk (`dist/assets/App-*.js`) gelangen. Die
+   verifizierten § 113c-Bundesanhaltswerte (`PEBEM_BUNDESANHALTSWERTE_S113C`
+   und zugehörige PeBeM-Metadaten) werden bewusst über
+   `server/lib/modul-pebem.mjs` auch für den Client bereitgestellt.
 
    Rein, ohne `node:*`-Importe, ohne Ablage und ohne Systemuhr.
    Alle Exporte sind tief gefroren; `EPISTEMISCHE_MARKER`-Namenskollisionen

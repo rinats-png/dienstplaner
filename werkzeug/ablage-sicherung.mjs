@@ -177,7 +177,7 @@ import { KONTOBUCH_ANKER, KONTOBUCH_NACHTRAG, ACCOUNT_PRAEFIX, MITGLIED_PRAEFIX,
   kontobuchNeu, kontobuchSchreiben, kontobuchEinsammeln, kontobuchNormalisieren, kontoFaktorSchluessel,
   faktorZahlen, passwortZahlen } from "../server/lib/kontowiderrufbuch.mjs";
 import { accountFeedsWiderrufen } from "../server/lib/feedwiderruf.mjs";
-import { BUECHER, ZUSATZ_BUECHER, HOECHSTSTAND, appendOnlyFehlend, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
+import { BUECHER, ZUSATZ_BUECHER, JSON_SET_BUECHER, HOECHSTSTAND, appendOnlyFehlend, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
   from "../server/lib/widerrufbuchsicherung.mjs";
 import { wr4BuchLesen } from "../server/lib/betreiber-wiederherstellung.mjs";
 import { PROJEKTIONSARTEN, veroeffentlichen, veroeffentlichtPruefen } from "../server/lib/sicherungsstatus.mjs";
@@ -1545,7 +1545,7 @@ const BUCH_SCHREIBER = { codes: (verz, b) => buchSchreiben(verz, b), konten: (ve
 const BUCH_ANKER = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER, loeschungen: LOESCHBUCH_ANKER };
 /* W23-01 / W26-02: JSON-Mengen-Widerrufbuch (server/lib/lohnfreigabe-zugang.mjs) — ohne HMAC-Siegel/Anker,
    geprüft über Schema (fassung 1/2, generation ^g-[0-9a-f]{16}$, eintraege String-Array), Generation und Teilmenge. */
-const LOHNFREIGABE_DATEI = "lohnfreigabe-widerruf.json";
+const LOHNFREIGABE_DATEI = JSON_SET_BUECHER.lohnfreigabe;
 const LOHNFREIGABE_GEN_MUSTER = /^g-[0-9a-f]{16}$/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 /** Unterordner des Zustandsverzeichnisses mit den Eingaben jeder Vereinigung (nie gelöscht). */
@@ -2324,10 +2324,10 @@ export async function main(/** @type {string[]} */ argv) {
       const pfeffer = process.env.CENTRIC_PFEFFER;
       if (!String(pfeffer || "").trim()) throw new SicherungsFehler("CENTRIC_PFEFFER fehlt — ohne Pfeffer kann der Status nicht beglaubigt werden.", 2);
       let r;
-      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)], pfeffer,
+      try { r = await veroeffentlichen({ art: o.art, eingabe: o.eingabe, ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER), ...Object.values(JSON_SET_BUECHER)], pfeffer,
         kopien: typeof o.kopien === "string" ? o.kopien : null }); }
       catch (e) { throw new SicherungsFehler(`Statusbereitstellung gescheitert: ${/** @type {Error} */ (e).message}`, 1); }
-      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)] });
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER), ...Object.values(JSON_SET_BUECHER)] });
       /* Gegenprobe wie der Dienst: ein Status, den der Dienst nicht annähme, gilt nicht als veröffentlicht. */
       const diese = o.art === "widerrufbuch-probe" ? g.probe : g.job;
       console.log(`SICHERUNGSSTATUS veroeffentlicht=${r.datei} kopien=${r.kopien} lesbar=${diese === "ok" ? "ja" : "nein"} kopienstand=${g.kopien === "ok" ? "ok" : "nein"}`);
@@ -2337,7 +2337,7 @@ export async function main(/** @type {string[]} */ argv) {
     }
     if (befehl === "sicherungsstatus-pruefen") {
       if (typeof o.ziel !== "string") throw new SicherungsFehler(HILFE, 2);
-      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)] });
+      const g = await veroeffentlichtPruefen({ ziel: o.ziel, buecher: [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER), ...Object.values(JSON_SET_BUECHER)] });
       console.log(`SICHERUNGSSTATUS-PRUEFUNG job=${g.job} probe=${g.probe} kopien=${g.kopien} bereit=${g.ok ? "ja" : "nein"}`);
       return g.ok ? 0 : 1;
     }
