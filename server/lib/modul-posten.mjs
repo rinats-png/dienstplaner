@@ -438,8 +438,10 @@ export function postenPlanIndex(m) {
   if (plan && Array.isArray(m && m.personen)) {
     for (const k in plan) {
       if (!hat(plan, k)) continue;
-      const pids = postenIdsVon(plan[k]);
-      if (!pids.length) continue;
+      const v = plan[k];
+      const single = typeof v === "string" ? (idOk(v) ? v : null) : null;
+      const pids = single !== null ? null : postenIdsVon(v);
+      if (single === null && !pids.length) continue;
       const sep = k.lastIndexOf("|");
       if (sep <= 0) continue;
       const pid = k.slice(0, sep);
@@ -461,14 +463,24 @@ export function postenPlanIndex(m) {
         }
       }
       if (!art) continue;
-      for (let j = 0; j < pids.length; j += 1) {
-        const uk = `${d}|${pids[j]}`;
+      if (single !== null) {
+        const uk = `${d}|${single}`;
         let u = unstimmigkeitenCache.get(uk);
         if (!u) {
           u = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
           unstimmigkeitenCache.set(uk, u);
         }
         u[art] += 1;
+      } else {
+        for (let j = 0; j < pids.length; j += 1) {
+          const uk = `${d}|${pids[j]}`;
+          let u = unstimmigkeitenCache.get(uk);
+          if (!u) {
+            u = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+            unstimmigkeitenCache.set(uk, u);
+          }
+          u[art] += 1;
+        }
       }
     }
   }
@@ -756,7 +768,9 @@ function postenBereitschaftAuswerten(m, dienst, d, person, wert, bekanntPosten, 
   const pid = String(person.id);
   if (index && !index.bereitschaftPersonen.has(pid)) return [];
   const tags = [tagPlus(d, -1), d];
-  const eintraege = [m.bereitschaft[`${pid}|${tags[0]}`], m.bereitschaft[`${pid}|${tags[1]}`]];
+  const k0 = `${pid}|${tags[0]}`;
+  const k1 = `${pid}|${tags[1]}`;
+  const eintraege = [hat(m.bereitschaft, k0) ? m.bereitschaft[k0] : undefined, hat(m.bereitschaft, k1) ? m.bereitschaft[k1] : undefined];
   if (!istObjekt(eintraege[0]) && !istObjekt(eintraege[1])) return [];
   let fenster;
   if (index && istObjekt(dienst)) {

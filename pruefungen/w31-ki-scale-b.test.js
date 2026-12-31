@@ -107,10 +107,10 @@ const code = async (p) => { try { await p; return "ok"; } catch (e) { return e.c
 const codeSync = (f) => { try { f(); return "ok"; } catch (e) { return e.code || String(e); } };
 
 describe("W31-02 Grenzen und Konstanten", () => {
-  it("FAKTEN_MAX bleibt 500, ERKLAERER_PERSONEN und AUSFALL_GRENZEN.personen sind 2000", () => {
+  it("FAKTEN_MAX bleibt 500, ERKLAERER_PERSONEN und AUSFALL_GRENZEN.personen sind 3000 (W32-S1)", () => {
     expect(FAKTEN_MAX).toBe(500);
-    expect(ERKLAERER_PERSONEN).toBe(2000);
-    expect(AUSFALL_GRENZEN).toEqual({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 2000 });
+    expect(ERKLAERER_PERSONEN).toBe(3000);
+    expect(AUSFALL_GRENZEN).toEqual({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 3000 });
   });
 });
 
@@ -519,12 +519,12 @@ describe("W31-02 Erklärer (54-F1/F2) & Ausfall-Vorschlag (54-F3) bei 1.200–2.
       expect(beobachtetesPaket.fakten.length).toBeLessThanOrEqual(20);
     }
 
-    // 2.001 MA → KI_EINGABE
-    const m2001 = grossBetrieb(2001);
+    // 3.001 MA → KI_EINGABE
+    const m3001 = grossBetrieb(3001);
     expect(await code(erklaeren({
       sitzung: { rolle: "leitung", person: "p1", bestand: "raum-w31", betrieb: 0 },
       anfrage: { art: "zelle", personId: "p3", datum: TAG }, heute: HEUTE,
-      ladeBestand: async () => ({ version: 1, stand: 1, mandanten: [m2001] }),
+      ladeBestand: async () => ({ version: 1, stand: 1, mandanten: [m3001] }),
       schalter: AN, funktionenFreigegeben: ["F1", "F2"],
     }))).toBe("KI_EINGABE");
   }, 60000);
@@ -560,14 +560,14 @@ describe("W31-02 Erklärer (54-F1/F2) & Ausfall-Vorschlag (54-F3) bei 1.200–2.
       expect(r.ergebnisse[0].nahe.length).toBeLessThanOrEqual(KANDIDATEN_MAX);
     }
 
-    const m2001 = grossBetrieb(2001);
+    const m3001 = grossBetrieb(3001);
     let caught = null;
     try {
       await ausfallVorschlag({
         sitzung: { rolle: "planer", person: "p2", bestand: "raum-w31", betrieb: 0, mandantId: "m1" },
         anfrage: { ausfaelle: [{ personId: "p3", von: TAG }] },
         heute: HEUTE,
-        ladeBestand: async () => ({ version: 1, stand: 1, mandanten: [m2001] }),
+        ladeBestand: async () => ({ version: 1, stand: 1, mandanten: [m3001] }),
         ausgeschlossenAm: offenePersonenAm,
         schalter: AN,
         funktionenFreigegeben: ["F3"],

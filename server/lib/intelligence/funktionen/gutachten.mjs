@@ -30,7 +30,7 @@ import { befundErklaeren, MIT_WORTLAUT } from "./erklaerer.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 /** Personengrenze für Plan-Gutachten (entkoppelt von ERKLAERER_PERSONEN; das Gateway erhält nur unpersönliche Summen). */
-export const GUTACHTEN_PERSONEN = 2000;
+export const GUTACHTEN_PERSONEN = 3000;
 
 /** Höchstzahl der genannten Tage je Konfliktgruppe; der Rest wird nur gezählt. */
 export const GUTACHTEN_TAGE_MAX = 10;

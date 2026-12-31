@@ -77,13 +77,31 @@ const idOk = (s) => typeof s === "string"
   && !s.includes("|")
   && !/\s/.test(s);
 
+const ECHTER_TAG_CACHE = new Map();
 const echterTag = (s) => {
-  if (typeof s !== "string" || !TAG.test(s)) return false;
-  const t = new Date(`${s}T12:00:00Z`);
-  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+  if (typeof s !== "string") return false;
+  const hit = ECHTER_TAG_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  if (TAG.test(s)) {
+    const t = new Date(`${s}T12:00:00Z`);
+    ok = !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+  }
+  if (ECHTER_TAG_CACHE.size > 4096) ECHTER_TAG_CACHE.clear();
+  ECHTER_TAG_CACHE.set(s, ok);
+  return ok;
 };
 
-const tagPlus = (s, n) => new Date(new Date(`${s}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+const TAG_PLUS_CACHE = new Map();
+const tagPlus = (s, n) => {
+  const k = `${s}|${n}`;
+  const hit = TAG_PLUS_CACHE.get(k);
+  if (hit !== undefined) return hit;
+  const v = new Date(new Date(`${s}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+  if (TAG_PLUS_CACHE.size > 4096) TAG_PLUS_CACHE.clear();
+  TAG_PLUS_CACHE.set(k, v);
+  return v;
+};
 
 const textKurz = (s, max = REVIERKONTROLLE_GRENZEN.textMax) => typeof s === "string" && !!s.trim() && s.length <= max;
 
@@ -578,9 +596,9 @@ export function revierkontrolleZusammen(alt, neu, berechtigung, kontext = {}) {
  * @param {string} tag
  * @returns {boolean}
  */
-function standardQualGueltig(m, person, qualId, tag) {
+function standardQualGueltig(m, person, qualId, tag, qualMap = null) {
   if (!person || !Array.isArray(person.qualifikationen) || !person.qualifikationen.includes(qualId)) return false;
-  const q = liste(m && m.qualifikationen).find((x) => x.id === qualId);
+  const q = qualMap ? qualMap.get(String(qualId)) : liste(m && m.qualifikationen).find((x) => x.id === qualId);
   const nachweis = liste(person.qualNachweise).find((x) => x.qualId === qualId);
   if (!q) return false;
   if (q.nurStatus) {
@@ -593,6 +611,57 @@ function standardQualGueltig(m, person, qualId, tag) {
   if (!q.gueltigMonate) return true;
   if (!nachweis || typeof nachweis.ablauf !== "string" || !echterTag(nachweis.ablauf)) return false;
   return nachweis.ablauf >= tag;
+}
+
+/**
+ * Einmaliger Index für Revierkontrolle-Prüfungen (gruppiert `revierPlan` und
+ * Wachbuch-Kontrollgänge je Tag in O(E + W)).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function revierkontrolleIndex(m) {
+  const reviere = liste(m && m.reviere);
+  const personenMap = new Map(liste(m && m.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => [String(p.id), p]));
+  const qualMap = new Map(liste(m && m.qualifikationen).map((q) => [String(q.id), q]));
+  /** @type {Map<string, [string, any][]>} */
+  const nachTag = new Map();
+  /** @type {Map<string, [string, any[]][]>} */
+  const listenNachTag = new Map();
+  const plan = istObjekt(m && m.revierPlan) ? m.revierPlan : null;
+  if (plan) {
+    const keys = Object.keys(plan);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      const sep = k.lastIndexOf("|");
+      if (sep <= 0) continue;
+      const pid = k.slice(0, sep);
+      if (!pid) continue;
+      const d = k.slice(sep + 1);
+      const wert = plan[k];
+      let l = nachTag.get(d);
+      if (!l) { l = []; nachTag.set(d, l); }
+      l.push([pid, wert]);
+      if (Array.isArray(wert)) {
+        let ll = listenNachTag.get(d);
+        if (!ll) { ll = []; listenNachTag.set(d, ll); }
+        ll.push([pid, wert]);
+      }
+    }
+  }
+  /** @type {Map<string, any[]>} */
+  const kontrollgaengeNachTag = new Map();
+  if (istObjekt(m && m.wachbuch)) {
+    const werte = Object.values(m.wachbuch);
+    for (let i = 0; i < werte.length; i += 1) {
+      const e = werte[i];
+      if (!istObjekt(e) || e.art !== "kontrollgang") continue;
+      const kgTag = typeof e.datum === "string" && echterTag(e.datum) ? e.datum : "__ohne__";
+      let l = kontrollgaengeNachTag.get(kgTag);
+      if (!l) { l = []; kontrollgaengeNachTag.set(kgTag, l); }
+      l.push(e);
+    }
+  }
+  return { mandant: m, reviere, personenMap, qualMap, nachTag, listenNachTag, kontrollgaengeNachTag };
 }
 
 const regelMap = new Map(REVIERKONTROLLE_REGELN.map((r) => [r.id, r]));
@@ -617,6 +686,7 @@ const regelMap = new Map(REVIERKONTROLLE_REGELN.map((r) => [r.id, r]));
  *   kontrollgaenge?: { revier?: string, revierId?: string, objektId?: string, datum?: string, uhrzeit: string, kontrollpunkte?: string[] }[] | null,
  *   fenster?: { von: string, bis: string } | null,
  *   stichtag?: string,
+ *   index?: ReturnType<typeof revierkontrolleIndex> | null,
  * }} [opt]
  * @returns {any[]}
  */
@@ -624,15 +694,16 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
   const module = Array.isArray(opt.module) ? opt.module : /** @type {readonly any[]} */ (REVIERKONTROLLE_MODULE_LISTE);
   if (!istObjekt(m) || !echterTag(tag) || !modulAktiv(m, REVIERKONTROLLE_ID, module, undefined, opt.stichtag) || !revierkontrolleAktiv(m, module, opt.stichtag)) return [];
 
+  const idx = opt && opt.index && opt.index.mandant === m ? opt.index : null;
   const hatCustomQual = typeof opt.qualGueltig === "function";
   const qualPruefen = hatCustomQual ? opt.qualGueltig : standardQualGueltig;
-  const reviere = liste(m.reviere);
+  const reviere = idx ? idx.reviere : liste(m.reviere);
   const plan = istObjekt(m.revierPlan) ? m.revierPlan : {};
-  const personenMap = new Map(liste(m.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => [String(p.id), p]));
+  const personenMap = idx ? idx.personenMap : new Map(liste(m.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => [String(p.id), p]));
   const dienstFilter = Array.isArray(opt.personenImDienst)
     ? new Set(opt.personenImDienst.map((x) => String(istObjekt(x) ? x.id : x)))
     : null;
-  const qualMap = new Map(liste(m.qualifikationen).map((q) => [String(q.id), q]));
+  const qualMap = idx ? idx.qualMap : new Map(liste(m.qualifikationen).map((q) => [String(q.id), q]));
 
   const rBesetzung = /** @type {any} */ (regelMap.get("REVIER-BESETZUNG-01"));
   const rQual = /** @type {any} */ (regelMap.get("REVIER-QUAL-01"));
@@ -664,13 +735,25 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
 
   /* Nachtüberhang vom Vortag (`tag-1`, Ende > 24:00) nur für Überschneidungsprüfung erfassen. */
   const vortag = tagPlus(tag, -1);
-  const vortagSuffix = `|${vortag}`;
   /** @type {Map<string, { s: number, e: number }[]>} */
   const ueberhangJePerson = new Map();
-  for (const [schluessel, wert] of Object.entries(plan)) {
-    if (!schluessel.endsWith(vortagSuffix) || !Array.isArray(wert)) continue;
-    const personId = schluessel.slice(0, -vortagSuffix.length);
-    if (!personId || (dienstFilter && !dienstFilter.has(personId))) continue;
+  /** @type {[string, any[]][]} */
+  let vortagListen;
+  if (idx) {
+    vortagListen = idx.listenNachTag.get(vortag) || [];
+  } else {
+    vortagListen = [];
+    const vortagSuffix = `|${vortag}`;
+    for (const [schluessel, wert] of Object.entries(plan)) {
+      if (!schluessel.endsWith(vortagSuffix) || !Array.isArray(wert)) continue;
+      const personId = schluessel.slice(0, -vortagSuffix.length);
+      if (!personId) continue;
+      vortagListen.push([personId, wert]);
+    }
+  }
+  for (let vi = 0; vi < vortagListen.length; vi += 1) {
+    const [personId, wert] = vortagListen[vi];
+    if (dienstFilter && !dienstFilter.has(personId)) continue;
     for (const a of wert) {
       if (!istObjekt(a) || !idOk(a.revier)) continue;
       const iv = abschnittIntervall(a.von, a.bis);
@@ -681,11 +764,23 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
     }
   }
 
-  const suffix = `|${tag}`;
-  for (const [schluessel, wert] of Object.entries(plan)) {
-    if (!schluessel.endsWith(suffix)) continue;
-    const personId = schluessel.slice(0, -suffix.length);
-    if (!personId || (dienstFilter && !dienstFilter.has(personId))) continue;
+  /** @type {[string, any][]} */
+  let tagesEintraege;
+  if (idx) {
+    tagesEintraege = idx.nachTag.get(tag) || [];
+  } else {
+    tagesEintraege = [];
+    const suffix = `|${tag}`;
+    for (const [schluessel, wert] of Object.entries(plan)) {
+      if (!schluessel.endsWith(suffix)) continue;
+      const personId = schluessel.slice(0, -suffix.length);
+      if (!personId) continue;
+      tagesEintraege.push([personId, wert]);
+    }
+  }
+  for (let ti = 0; ti < tagesEintraege.length; ti += 1) {
+    const [personId, wert] = tagesEintraege[ti];
+    if (dienstFilter && !dienstFilter.has(personId)) continue;
 
     if (typeof wert === "string") {
       const bes = besetzungJeRevier.get(wert);
@@ -730,11 +825,21 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
   /* Synergie mit Wachbuch / übergebenen Kontrollgängen */
   const folgetag = tagPlus(tag, 1);
   const fensterIv = opt.fenster && istObjekt(opt.fenster) ? abschnittIntervall(opt.fenster.von, opt.fenster.bis) : null;
-  const quelleKontrollgaenge = Array.isArray(opt.kontrollgaenge)
-    ? opt.kontrollgaenge
-    : istObjekt(m.wachbuch)
-      ? Object.values(m.wachbuch).filter((e) => istObjekt(e) && e.art === "kontrollgang")
-      : [];
+  let quelleKontrollgaenge;
+  if (Array.isArray(opt.kontrollgaenge)) {
+    quelleKontrollgaenge = opt.kontrollgaenge;
+  } else if (idx) {
+    const kgTagList = idx.kontrollgaengeNachTag.get(tag) || [];
+    const kgOhne = idx.kontrollgaengeNachTag.get("__ohne__") || [];
+    const kgFolge = fensterIv && fensterIv.e > 1440 ? (idx.kontrollgaengeNachTag.get(folgetag) || []) : [];
+    quelleKontrollgaenge = (kgOhne.length || kgFolge.length)
+      ? [...kgTagList, ...kgOhne, ...kgFolge]
+      : kgTagList;
+  } else if (istObjekt(m.wachbuch)) {
+    quelleKontrollgaenge = Object.values(m.wachbuch).filter((e) => istObjekt(e) && e.art === "kontrollgang");
+  } else {
+    quelleKontrollgaenge = [];
+  }
 
   for (const rev of reviere) {
     if (!idOk(rev.id)) continue;
@@ -770,7 +875,7 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
             });
             continue;
           }
-          if (!qualPruefen(m, person, qid, tag)) {
+          if (!(hatCustomQual ? qualPruefen(m, person, qid, tag) : standardQualGueltig(m, person, qid, tag, qualMap))) {
             const qName = qualMap.get(String(qid))?.name || String(qid);
             const hinweis34a = String(qid) === "sachkunde_34a"
               ? " (§ 34a GewO im Einzelfall prüfen)"

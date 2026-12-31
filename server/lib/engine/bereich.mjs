@@ -19,7 +19,7 @@
 import { einheitAm, landFuerEinheit } from "../fachpruefung.mjs";
 import { feiertag } from "../feiertage.mjs";
 import { dow, addDays } from "../regelwerk.mjs";
-import { einsatzEinheitRotation } from "../modul-rotation.mjs";
+import { einsatzEinheitRotation, rotationIndex } from "../modul-rotation.mjs";
 import { memo, besetzung, aktive } from "./plan.mjs";
 import { pruefen } from "./befunde.mjs";
 import { EINSATZ_ANDERE } from "../einsatzbereiche.mjs";
@@ -29,10 +29,23 @@ export { EINSATZ_ANDERE };
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObjekt) : []);
 
-/** Die Einheit mit dieser Kennung (oder null). */
+/** Die Einheit mit dieser Kennung (oder null), O(1) über memoisierten Snapshot-Index. */
 export function einheitVon(m, eid) {
-  if (eid === null || eid === undefined) return null;
-  return liste(m && m.einheiten).find((e) => String(e.id) === String(eid)) || null;
+  if (eid === null || eid === undefined || !m) return null;
+  const ix = memo(m, "bereichEinheitById", () => {
+    const map = new Map();
+    for (const e of liste(m.einheiten)) {
+      const k = String(e.id);
+      if (!map.has(k)) map.set(k, e);
+    }
+    return map;
+  });
+  return ix.get(String(eid)) || null;
+}
+
+function rotationIdxFuer(m) {
+  if (!m || !istObjekt(m.rotationen)) return null;
+  return memo(m, "bereichRotationIdx", () => rotationIndex(m.rotationen));
 }
 
 /** Einheiten, für die es Bereichswerte geben kann: alle außer dem Springerpool. */
@@ -65,7 +78,7 @@ export function einsatzZurechnungAm(m, p, d) {
     const z = istObjekt(m.einsatzbereiche) ? m.einsatzbereiche[`${p.id}|${d}`] : undefined;
     if (z === EINSATZ_ANDERE) return { einheit: null, art: "andere" };
     if (z !== undefined && z !== null && einheitVon(m, z)) eid = z;
-    else eid = einsatzEinheitRotation(m, p.id, d);
+    else eid = einsatzEinheitRotation(m, p.id, d, rotationIdxFuer(m));
     if (eid === null || eid === undefined || !einheitVon(m, eid)) eid = einheitAm(p, d);
     const e = einheitVon(m, eid);
     if (!e) return { einheit: null, art: "keine" };
@@ -177,10 +190,19 @@ export function pruefenEinheit(m, eid, von, bis) {
       return z.art === "keine" && einheitAm(p, t) === eid;
     });
     const e0 = einheitVon(m, eid);
+    const unterschrByKey = memo(m, "bereichUnterschrByKey", () => {
+      const map = new Map();
+      for (const x of Array.isArray(m.unterschreitungen) ? m.unterschreitungen : []) {
+        if (!x || typeof x !== "object") continue;
+        const k = `${x.datum}|${x.dienstId}|${x.einheitId}`;
+        if (!map.has(k)) map.set(k, x);
+      }
+      return map;
+    });
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       for (const [k, e] of Object.entries(besetzungEinheit(m, eid, d))) {
         if (e.soll === null || e.diff >= 0) continue;
-        const u = (m.unterschreitungen || []).find((x) => x && x.datum === d && x.dienstId === k && x.einheitId === eid);
+        const u = unterschrByKey.get(`${d}|${k}|${eid}`);
         aus.push({ id: `besetzung|${d}|${eid}|${k}`, art: "besetzung", einheitId: eid, datum: d, ref: `${eid}|${k}`,
           schwere: u ? "warn" : e.diff <= -2 ? "danger" : "warn",
           titel: `${e.da.name} unterbesetzt · ${(e0 && e0.name) || eid}${u ? " · dokumentiert" : ""}`,

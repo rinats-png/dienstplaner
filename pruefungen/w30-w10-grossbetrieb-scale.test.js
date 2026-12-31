@@ -88,9 +88,9 @@ describe("W30-W10 Großbetriebs-Limits & Optimierungen", () => {
     expect(err).toMatchObject({ status: 413, code: "TEILE_ZU_GROSS" });
   });
 
-  it("Ausfallvorschlag (F3): Grenze 2000 bleibt erhalten, Übergröße meldet grund='personen-grenze' statt '30 Ausfälle'", async () => {
-    expect(AUSFALL_GRENZEN.personen).toBe(2000);
-    const personen = Array.from({ length: 2001 }, (_, i) => ({
+  it("Ausfallvorschlag (F3): Grenze 3000 (W32-S1), Übergröße meldet grund='personen-grenze' statt '30 Ausfälle'", async () => {
+    expect(AUSFALL_GRENZEN.personen).toBe(3000);
+    const personen = Array.from({ length: 3001 }, (_, i) => ({
       id: `p${i + 1}`,
       vorname: `V${i + 1}`,
       nachname: `N${i + 1}`,

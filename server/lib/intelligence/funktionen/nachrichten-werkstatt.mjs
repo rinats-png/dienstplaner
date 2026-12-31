@@ -43,7 +43,7 @@ import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 
-export const F5_GRENZEN = Object.freeze({ empfaenger: 200, personen: 2000, text: TEXT_MAX, betreff: TITEL_MAX });
+export const F5_GRENZEN = Object.freeze({ empfaenger: 200, personen: 3000, text: TEXT_MAX, betreff: TITEL_MAX });
 export const F5_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const F5_EMPFAENGER_ROLLEN = Object.freeze(["mitarbeiter", "subplaner"]);
 export const F5_TEXT_NICHT_VERFUEGBAR = "nicht verfügbar";

@@ -47,6 +47,36 @@ export function pruefen(m, von, bis) {
   return memo(m, `pr|${von}|${bis}`, () => {
     const out = []; const push = (o) => out.push({ id: `${o.art}|${o.datum}|${o.ref || ""}`, ...o });
     const aIndex = anlagenIndex(m);
+    const quals = Array.isArray(m.qualifikationen) ? m.qualifikationen : [];
+    const qualById = new Map();
+    const harteSperren = [];
+    for (let i = 0; i < quals.length; i += 1) {
+      const q = quals[i];
+      if (q && !qualById.has(q.id)) qualById.set(q.id, q);
+      if (q && q.harteSperre) harteSperren.push(q);
+    }
+    const unterschreitungenByKey = new Map();
+    if (Array.isArray(m.unterschreitungen)) {
+      for (let i = 0; i < m.unterschreitungen.length; i += 1) {
+        const u = m.unterschreitungen[i];
+        if (!u) continue;
+        const uk = `${u.datum}|${u.dienstId}`;
+        if (!unterschreitungenByKey.has(uk)) unterschreitungenByKey.set(uk, u);
+      }
+    }
+    const aufgabenByDienst = new Map();
+    if (Array.isArray(m.aufgaben)) {
+      for (let i = 0; i < m.aufgaben.length; i += 1) {
+        const a = m.aufgaben[i];
+        if (!a || !Array.isArray(a.dienstarten)) continue;
+        for (let j = 0; j < a.dienstarten.length; j += 1) {
+          const dk = a.dienstarten[j];
+          let arr = aufgabenByDienst.get(dk);
+          if (!arr) { arr = []; aufgabenByDienst.set(dk, arr); }
+          arr.push(a);
+        }
+      }
+    }
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const b = besetzung(m, d);
       for (const k of Object.keys(b)) {
@@ -58,13 +88,13 @@ export function pruefen(m, von, bis) {
             titel: `${e.da.name}: Fachkraftquote unterschritten`,
             text: `${fl.fk} von ${fl.gesamt} sind Fachkräfte (${fl.ist} %), gefordert sind ${fl.soll} % — es fehlen ${fl.fehlt}` });
         if (e.diff < 0) {
-          const u = (m.unterschreitungen || []).find((x) => x.datum === d && x.dienstId === k);
+          const u = unterschreitungenByKey.get(`${d}|${k}`);
           push({ art: "besetzung", schwere: u ? "warn" : (e.diff <= -2 ? "danger" : "warn"), datum: d, ref: k,
             titel: `${e.da.name} unterbesetzt${u ? " · dokumentiert" : ""}`,
             text: u ? `${e.anzahl} von ${e.soll} — begründet: ${u.grund}` : `${e.anzahl} von ${e.soll} — es fehlen ${Math.abs(e.diff)}` });
         }
         for (const q of e.qual.filter((x) => !x.ok)) {
-          const qn = m.qualifikationen.find((x) => x.id === q.qid);
+          const qn = qualById.get(q.qid);
           push({ art: "qualifikation", schwere: "danger", datum: d, ref: `${k}|${q.qid}`,
             titel: `${e.da.name}: ${qn ? qn.name : q.qid} fehlt`, text: `${q.ist} von ${q.noetig} erforderlich` });
         }
@@ -75,7 +105,8 @@ export function pruefen(m, von, bis) {
            sein, weil niemand da ist, der die Pflegeplanung verantworten
            darf (§ 4 PflBG). Geprüft wird je Dienstart, an der die Aufgabe
            hängt. */
-        for (const a of (m.aufgaben || []).filter((x) => (x.dienstarten || []).includes(k))) {
+        const daAufgaben = aufgabenByDienst.get(k);
+        if (daAufgaben) for (const a of daAufgaben) {
           const u = aufgabeGedeckt(a, e.personen, (p, qid) => qualGueltig(m, p, qid));
           const schwere = aufgabeSchwere(u);
           if (!schwere) continue;
@@ -159,14 +190,7 @@ export function pruefen(m, von, bis) {
     for (let d = von; d <= bis; d = addDays(d, 1)) fensterTage.push(d);
     const vorBis2Tage = [];
     for (let d = vor; d <= bisPlus2; d = addDays(d, 1)) vorBis2Tage.push(d);
-    const quals = Array.isArray(m.qualifikationen) ? m.qualifikationen : [];
-    const qualById = new Map();
-    const harteSperren = [];
-    for (let i = 0; i < quals.length; i += 1) {
-      const q = quals[i];
-      if (q && !qualById.has(q.id)) qualById.set(q.id, q);
-      if (q && q.harteSperre) harteSperren.push(q);
-    }
+    let istdatenGemeldet = false;
     const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
     if (!mfLage.gueltig) {
       push({ art: "folge", schwere: "warn", datum: von, ref: "einstellungen|maxFolge",
@@ -326,10 +350,12 @@ export function pruefen(m, von, bis) {
         /* Ohne Zugang zu den Ist-Daten nicht bewertbar — nie gegen den Plan
            als Ersatz prüfen. Ein Befund für die ganze Ansicht genügt. */
         if (!ist) {
-          if (!out.some((x) => x.art === "istdaten"))
+          if (!istdatenGemeldet) {
+            istdatenGemeldet = true;
             push({ art: "istdaten", schwere: "warn", datum: von, ref: "istdaten",
               titel: "Pausen, Tageshöchstarbeitszeit und Ausgleichszeitraum nicht bewertbar",
               text: `${ISTDATEN_TEXT} Diese Prüfungen brauchen die tatsächlichen Arbeitszeiten.` });
+          }
           continue;
         }
 
@@ -540,9 +566,11 @@ export function pruefen(m, von, bis) {
               text: `${abwArt(l[i].art).label} und ${abwArt(l[j].art).label} überschneiden sich` });
       }
       /* Geteilter Dienst ohne wirkendes Modul (W13 M-1 c): ein Hinweis je Person und Zeitraum, nicht je Tag. */
-      const gi = geteiltInaktivZusammenfassung(m, p, von, bis, (_x, t) => tagVon(t).dienstId || null);
-      if (gi) push({ art: "geteilt", schwere: "info", datum: gi.erster, ref: `${p.id}|geteilt`, personId: p.id,
-        titel: `Geteilter Dienst ohne wirkendes Modul — ${p.nachname}`, text: gi.text });
+      if (hatGeteilteDA) {
+        const gi = geteiltInaktivZusammenfassung(m, p, von, bis, (_x, t) => tagVon(t).dienstId || null);
+        if (gi) push({ art: "geteilt", schwere: "info", datum: gi.erster, ref: `${p.id}|geteilt`, personId: p.id,
+          titel: `Geteilter Dienst ohne wirkendes Modul — ${p.nachname}`, text: gi.text });
+      }
       /* Höchstspanne geteilter Dienste (W251): derselbe Befund wie bei der Einteilung, Hinweis, nie Sperre; nur bei wirkendem
          Modul. Überschreitungen je Tag, „nicht geprüft“ einmal je Person und Zeitraum. */
       if (hatGeteilteDA) {
@@ -774,13 +802,28 @@ export function ersatzruheBefunde(m, p, von, bis, arbeitet = undefined) {
     ? memo(m, "erHatPosten", () => Array.isArray(m && m.dienstarten) && m.dienstarten.some((x) => x && x.posten && x.quelle))
     : false;
   try {
+    let zielLand = einLand;
+    if (!zielLand && p) {
+      let pLand = landFuerEinheit(m, einheitAm(p, weitVon));
+      if (pLand && Array.isArray(p.zugehoerigkeit)) {
+        for (let i = 0; i < p.zugehoerigkeit.length; i += 1) {
+          const z = p.zugehoerigkeit[i];
+          if (!z || typeof z !== "object") continue;
+          const ab = z.ab ? String(z.ab).trim() : "";
+          if (ab && ab > weitVon && ab <= weitBis) {
+            if (landFuerEinheit(m, z.einheitId) !== pLand) { pLand = null; break; }
+          }
+        }
+      }
+      zielLand = pLand;
+    }
     let istFei;
     let istFeiNr;
-    if (einLand) {
+    if (zielLand) {
       const y1 = (weitVon.charCodeAt(0) - 48) * 1000 + (weitVon.charCodeAt(1) - 48) * 100 + (weitVon.charCodeAt(2) - 48) * 10 + (weitVon.charCodeAt(3) - 48);
       const y2 = (weitBis.charCodeAt(0) - 48) * 1000 + (weitBis.charCodeAt(1) - 48) * 100 + (weitBis.charCodeAt(2) - 48) * 10 + (weitBis.charCodeAt(3) - 48);
-      const ft1 = feiertage(y1, einLand);
-      const feiNrSet = (y, ft) => memo(m, `erFeiNr|${einLand}|${y}`, () => {
+      const ft1 = feiertage(y1, zielLand);
+      const feiNrSet = (y, ft) => memo(m, `erFeiNr|${zielLand}|${y}`, () => {
         const s = new Set();
         for (const k of Object.keys(ft)) s.add(tagNr(k));
         return s;
@@ -790,7 +833,7 @@ export function ersatzruheBefunde(m, p, von, bis, arbeitet = undefined) {
         istFei = (d) => !!ft1[d];
         istFeiNr = (nr) => s1.has(nr);
       } else if (y2 === y1 + 1) {
-        const ft2 = feiertage(y2, einLand);
+        const ft2 = feiertage(y2, zielLand);
         const y1Str = String(y1);
         const s1 = feiNrSet(y1, ft1);
         const s2 = feiNrSet(y2, ft2);
@@ -798,7 +841,7 @@ export function ersatzruheBefunde(m, p, von, bis, arbeitet = undefined) {
         istFeiNr = (nr) => s1.has(nr) || s2.has(nr);
       } else if (Number.isInteger(y1) && Number.isInteger(y2) && y2 >= y1 && y2 - y1 <= 200) {
         const ftByJahr = new Map();
-        for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, einLand));
+        for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, zielLand));
         istFei = (d) => {
           const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
           const ft = ftByJahr.get(y);

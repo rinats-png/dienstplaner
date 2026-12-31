@@ -30,6 +30,11 @@ import {
   erstelleZellEintrag,
   markiereAusgelassenenBereich,
 } from "./altplan-modell.mjs";
+import {
+  CHUNK_MAX_BYTES,
+  CHUNK_MAX_ZEILEN_STANDARD,
+  erzeugeTabellenChunks,
+} from "./chunking.mjs";
 
 export const STANDARD_GRENZEN = Object.freeze({
   dateiBytes: 10 * 1024 * 1024,
@@ -2678,5 +2683,354 @@ export function parseAltplanText({ text, name = "", grenzen } = {}) {
   } catch (x) {
     if (x instanceof Abbruch) return fehler(x.code, x.message);
     return fehler("BESCHAEDIGT", "Der eingefügte Text konnte nicht gelesen werden.");
+  }
+}
+
+/**
+ * W32-S3 — Verlustfreies Chunking im ALT-01 Altplan-Parser (CSV/TSV/TXT/XLSX/XLS/ODS).
+ *
+ * Umgeht die Einzelpaket-Grenze (`ALTPLAN_EINTRAEGE_MAX = 50.000`) nicht durch blindes
+ * Anheben, sondern zerlegt jedes Blatt in größenbegrenzte Pakete (`<= maxBytes`,
+ * Vorgabe 32.768 UTF-8-Bytes) mit exakten 1-basierten Quellzeilen, Art.-9-Neutralisierung
+ * und optionalem Streaming-Callback (`onChunk`).
+ */
+export function parseAltplanChunks({
+  buffer,
+  name = "",
+  maxBytes = CHUNK_MAX_BYTES,
+  maxZeilen = CHUNK_MAX_ZEILEN_STANDARD,
+  maxGesamtZeilen = 100_000,
+  grenzen,
+  onChunk = null,
+} = {}) {
+  const gBasis = altplanGrenzenZusammen(grenzen);
+  const g = {
+    ...gBasis,
+    zeilen: Number.isInteger(maxGesamtZeilen) && maxGesamtZeilen > gBasis.zeilen ? maxGesamtZeilen : gBasis.zeilen,
+  };
+  if (!buffer || !(buffer instanceof Uint8Array)) return fehler("EINGABE_UNGUELTIG", "Es wurde keine Datei übergeben.");
+  const buf = Buffer.from(buffer.buffer, buffer.byteOffset, buffer.length);
+  const hinweise = [];
+  const chunkFehler = [];
+  const chunks = onChunk ? null : [];
+  let maxPayloadBytes = 0;
+  let gesamtEintraege = 0;
+  let gesamtKandidaten = 0;
+  let chunksGesamt = 0;
+  let chunksVerarbeitet = 0;
+  let chunksFehlerhaft = 0;
+  let abgeschnitten = false;
+  try {
+    if (buf.length === 0) return fehler("LEER", "Die Datei ist leer.");
+    if (buf.length > g.dateiBytes) {
+      return fehler("DATEI_ZU_GROSS", `Die Datei ist zu groß (erlaubt sind höchstens ${Math.round(g.dateiBytes / MB)} MB).`);
+    }
+    const ext = endung(name);
+    const lesegrenze = g.zeilen + 1 + 10000;
+    const erk = erkenneAltplan(buf, g, ext, lesegrenze);
+    let format = erk.format;
+    const rohBlaetter = [];
+    let datumssystem;
+    let datumssystemQuelle;
+    let kodierung;
+    let trenner;
+
+    if (format === "text") {
+      let text;
+      if (typeof erk.text === "string") {
+        text = erk.text;
+        kodierung = erk.kodierung;
+      } else {
+        const dek = dekodiereAltplan(buf, hinweise);
+        text = dek.text;
+        kodierung = dek.kodierung;
+      }
+      trenner = waehleAltplanTrenner(text, ext);
+      format = trenner === "\t" ? "tsv" : "csv";
+      const roh = leseCsv(text, trenner, g).map((z) => z.map((s) => (s === "" ? null : s)));
+      rohBlaetter.push({ name: "Tabelle1", roh, ausgeblendet: false, merges: [], meta: new Map() });
+    } else {
+      if (format === "xlsx" && erk.zeilenMax > lesegrenze) {
+        throw abbruch("ZU_VIELE_ZEILEN", `Ein Tabellenblatt hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+      }
+      let wb;
+      try {
+        wb = XLSX.read(erk.sauber || buf, {
+          type: "buffer",
+          dense: true,
+          cellFormula: true,
+          cellHTML: false,
+          cellNF: true,
+          cellText: true,
+          cellDates: false,
+          cellStyles: true,
+          bookVBA: false,
+          bookProps: false,
+          bookFiles: false,
+          bookDeps: false,
+          bookSheets: false,
+          sheetStubs: false,
+          sheetRows: 0,
+          WTF: false,
+        });
+        erk.sauber = null;
+      } catch (x) {
+        if (/password|encrypt/i.test(String(x && x.message))) {
+          throw abbruch("PASSWORTGESCHUETZT", "Die Datei ist passwortgeschützt. Bitte ohne Passwort speichern und erneut hochladen.");
+        }
+        throw abbruch("BESCHAEDIGT", "Die Datei ist beschädigt oder entspricht nicht dem erwarteten Format und kann nicht gelesen werden.");
+      }
+      const passt = format === "ods" ? wb && wb.bookType === "ods" : wb && buchtypPasst(format, wb.bookType);
+      if (!passt) throw abbruch("BESCHAEDIGT", "Die Datei ist beschädigt oder entspricht nicht dem erwarteten Format und kann nicht gelesen werden.");
+      const namen = wb.SheetNames;
+      if (!Array.isArray(namen) || namen.length === 0) throw abbruch("BESCHAEDIGT", "Die Datei enthält keine lesbaren Tabellenblätter.");
+      if (namen.length > g.blaetter) throw abbruch("ZU_VIELE_BLAETTER", `Die Datei hat zu viele Tabellenblätter (erlaubt sind höchstens ${g.blaetter} Blätter).`);
+      const maxBlattName = format === "ods" ? ALTPLAN_BLATTNAME_MAX : BLATTNAME_MAX;
+      if (namen.some((bn) => typeof bn !== "string" || bn.length > maxBlattName)) {
+        throw abbruch("BESCHAEDIGT", `Die Datei ist beschädigt: ein Tabellenblatt hat einen ungültigen Namen (mehr als ${maxBlattName} Zeichen).`);
+      }
+      const sheetInfos = (wb.Workbook && wb.Workbook.Sheets) || [];
+      const d1904 = wb.Workbook && wb.Workbook.WBProps ? wb.Workbook.WBProps.date1904 : false;
+      const ist1904 = (erk.odsInfo && erk.odsInfo.date1904)
+        || d1904 === true || d1904 === 1 || /^(1|true)$/i.test(String(d1904 ?? "").trim());
+      datumssystem = "1900";
+      if (ist1904) {
+        datumssystemQuelle = "1904";
+        hinweise.push(hinweis("DATUMSSYSTEM_1904", "Die Datei verwendet das Datumssystem 1904. Datumswerte wurden auf das übliche Datumssystem 1900 umgerechnet (normalisiert).", { datumssystemQuelle: "1904" }));
+      }
+      const versatz = ist1904 ? VERSATZ_1904 : 0;
+      const xlsxXfFarben = format === "xlsx" ? leseXlsxStyleFarben(erk.inhalte.get("xl/styles.xml")) : [];
+      const xlsxBlattPfade = format === "xlsx"
+        ? leseXlsxBlattPfade(erk.inhalte.get("xl/workbook.xml"), erk.inhalte.get("xl/_rels/workbook.xml.rels"))
+        : new Map();
+      namen.forEach((bn, idx) => {
+        const ws = wb.Sheets[bn];
+        const ausgeblendet = Boolean(sheetInfos[idx] && sheetInfos[idx].Hidden)
+          || Boolean(erk.odsInfo && erk.odsInfo.hiddenSheets.has(bn));
+        const daten = (ws && ws["!data"]) || [];
+        if (daten.length > lesegrenze) {
+          throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${bn}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+        }
+        const zellFarben = new Map();
+        if (format === "xlsx") {
+          const blattPfad = xlsxBlattPfade.get(bn) || `xl/worksheets/sheet${idx + 1}.xml`;
+          for (const [k, v] of leseXlsxZellFarben(erk.inhalte.get(blattPfad), xlsxXfFarben)) zellFarben.set(k, v);
+        } else if (format === "ods" && erk.odsInfo) {
+          for (const [k, v] of erk.odsInfo.zellFarben) {
+            if (k.startsWith(`${bn}\0`)) zellFarben.set(k.slice(bn.length + 1), v);
+          }
+        }
+        const roh = [];
+        const meta = new Map();
+        let formelZellenAnzahl = 0;
+        for (let r = 0; r < daten.length; r++) {
+          const zr = daten[r];
+          const zeile = [];
+          if (zr) {
+            for (let c = 0; c < zr.length; c++) {
+              const rawCell = zr[c];
+              zeile.push(zelle(rawCell, versatz));
+              const formelVorhanden = Boolean(rawCell && typeof rawCell.f === "string" && rawCell.f.length > 0);
+              if (rawCell && (rawCell.t !== "z" || formelVorhanden)) {
+                const formelOhneWert = formelVorhanden && (
+                  rawCell.t === "z" || rawCell.v === undefined || rawCell.v === null || (rawCell.t === "s" && rawCell.v === "")
+                );
+                const zahlenformat = typeof rawCell.z === "string" && rawCell.z ? rawCell.z : undefined;
+                const stilHinweis = stilAusSheetJsZelle(rawCell);
+                if (formelVorhanden) formelZellenAnzahl += 1;
+                if (formelVorhanden || formelOhneWert || zahlenformat || stilHinweis) {
+                  meta.set(`${r}:${c}`, { formelVorhanden, formelOhneWert, zahlenformat, stilHinweis });
+                }
+              }
+            }
+          }
+          roh.push(zeile);
+        }
+        rohBlaetter.push({
+          name: bn,
+          roh,
+          ausgeblendet,
+          merges: (ws && ws["!merges"]) || [],
+          meta,
+          zellFarben,
+          formelZellenAnzahl,
+          farbHinweiseAnzahl: zellFarben.size,
+        });
+      });
+    }
+
+    const istTextFormat = format === "csv" || format === "tsv" || format === "txt" || format === "copy_paste";
+    const hashFort = createHash("sha256");
+
+    for (const rb of rohBlaetter) {
+      if (!Array.isArray(rb.roh) || rb.roh.length === 0) continue;
+      const vorRollen = zeilenRollenErkennen(rb.roh.slice(0, Math.min(rb.roh.length, 45)));
+      let kopfIdx = 0;
+      for (let i = 0; i < vorRollen.length; i += 1) {
+        if (vorRollen[i] === "kopfzeile") kopfIdx = i;
+        else if (vorRollen[i] === "daten") break;
+      }
+      const neutralisiereZeile = (z) => (Array.isArray(z)
+        ? z.map((v) => (typeof v === "string" && istAbwesenheitsHinweis(v) ? ABWESENHEIT_TEXT : v))
+        : z);
+      const kopfzeile = neutralisiereZeile(rb.roh[kopfIdx] || []);
+      const daten = [];
+      const datenNummern = [];
+      for (let r = kopfIdx + 1; r < rb.roh.length; r += 1) {
+        const z = rb.roh[r];
+        if (!Array.isArray(z) || z.every((c) => leer(c))) continue;
+        daten.push(neutralisiereZeile(z));
+        datenNummern.push(r + 1);
+      }
+      if (daten.length === 0) continue;
+
+      let datenCursor = 0;
+      for (const schritt of erzeugeTabellenChunks({
+        kopfzeile,
+        zeilen: daten,
+        zeilenNummern: datenNummern,
+        maxBytes,
+        maxZeilen,
+        maxZellenProChunk: ALTPLAN_EINTRAEGE_MAX,
+        format,
+        quelle: rb.name,
+        startZeile: kopfIdx + 2,
+      })) {
+        chunksGesamt += 1;
+        if (!schritt.ok) {
+          chunksFehlerhaft += 1;
+          chunkFehler.push({
+            chunkIndex: schritt.chunkIndex,
+            blatt: rb.name,
+            zeileVon: schritt.zeileVon,
+            zeileBis: schritt.zeileBis,
+            code: schritt.code,
+            meldung: schritt.meldung,
+          });
+          if (Number.isInteger(schritt.zeileBis)) {
+            while (datenCursor < datenNummern.length && datenNummern[datenCursor] <= schritt.zeileBis) datenCursor += 1;
+          }
+          continue;
+        }
+        const chunk = schritt.chunk;
+        if (chunk.payloadBytes > maxPayloadBytes) maxPayloadBytes = chunk.payloadBytes;
+
+        const subRoh = [kopfzeile, ...chunk.zeilen];
+        const subMeta = new Map();
+        const subFarben = new Map();
+        const origNrVonLokal = new Map();
+        for (let lr = 0; lr < chunk.zeilen.length; lr += 1) {
+          const origR1 = datenNummern[datenCursor + lr] ?? (chunk.zeileVon + lr);
+          const origR0 = origR1 - 1;
+          const lokalR0 = lr + 1;
+          origNrVonLokal.set(lokalR0 + 1, origR1);
+          const breite = chunk.zeilen[lr].length;
+          for (let c = 0; c < breite; c += 1) {
+            const m = rb.meta?.get(`${origR0}:${c}`);
+            if (m) subMeta.set(`${lokalR0}:${c}`, m);
+            if (!istTextFormat && rb.zellFarben?.size) {
+              const origRef = XLSX.utils.encode_cell({ r: origR0, c });
+              const farbe = rb.zellFarben.get(origRef);
+              if (farbe) subFarben.set(XLSX.utils.encode_cell({ r: lokalR0, c }), farbe);
+            }
+          }
+        }
+        datenCursor += chunk.zeilen.length;
+        const teilErg = altplanErgebnisBauen({
+          format,
+          rohBlaetter: [{
+            name: rb.name,
+            roh: subRoh,
+            ausgeblendet: rb.ausgeblendet,
+            merges: [],
+            meta: subMeta,
+            zellFarben: subFarben,
+            formelZellenAnzahl: 0,
+            farbHinweiseAnzahl: subFarben.size,
+          }],
+          hinweise: [],
+          g,
+          datumssystem,
+          datumssystemQuelle,
+          kodierung,
+          trenner,
+        });
+        if (!teilErg.ok) {
+          chunksFehlerhaft += 1;
+          chunkFehler.push({
+            chunkIndex: chunk.chunkIndex,
+            blatt: rb.name,
+            zeileVon: chunk.zeileVon,
+            zeileBis: chunk.zeileBis,
+            code: teilErg.code || "BESCHAEDIGT",
+            meldung: teilErg.nachricht || `Teilblock ${chunk.chunkIndex} fehlgeschlagen.`,
+          });
+          continue;
+        }
+        const eintraegeRebased = teilErg.eintraege.map((e) => {
+          const origR1 = origNrVonLokal.get(e.quelle.zeile) ?? e.quelle.zeile;
+          if (origR1 === e.quelle.zeile) return e;
+          const neuQuelle = {
+            ...e.quelle,
+            zeile: origR1,
+            ...(!istTextFormat && e.quelle.spalte ? { zelle: XLSX.utils.encode_cell({ r: origR1 - 1, c: e.quelle.spalte - 1 }) } : {}),
+          };
+          return { ...e, quelle: neuQuelle };
+        });
+
+        gesamtEintraege += teilErg.vollstaendigkeit.verarbeitet;
+        gesamtKandidaten += teilErg.vollstaendigkeit.gesamt;
+        abgeschnitten = abgeschnitten || teilErg.vollstaendigkeit.abgeschnitten;
+        chunksVerarbeitet += 1;
+        hashFort.update(`${chunk.chunkId}:${eintraegeRebased.length}\n`);
+
+        const paket = {
+          chunkIndex: chunk.chunkIndex,
+          chunkId: chunk.chunkId,
+          blatt: rb.name,
+          zeileVon: chunk.zeileVon,
+          zeileBis: chunk.zeileBis,
+          zeilenAnzahl: chunk.zeilenAnzahl,
+          zellenAnzahl: chunk.zellenAnzahl,
+          payloadBytes: chunk.payloadBytes,
+          sha256: chunk.sha256,
+          kopfzeile: chunk.kopfzeile,
+          zeilen: chunk.zeilen,
+          eintraege: eintraegeRebased,
+          vollstaendigkeit: teilErg.vollstaendigkeit,
+        };
+        if (typeof onChunk === "function") onChunk(paket);
+        else chunks.push(paket);
+      }
+    }
+
+    const ok = chunksFehlerhaft === 0 && chunksVerarbeitet === chunksGesamt && chunksGesamt > 0;
+    return {
+      ok,
+      komplett: ok && !abgeschnitten && gesamtEintraege === gesamtKandidaten,
+      format,
+      ...(datumssystem ? { datumssystem } : {}),
+      ...(datumssystemQuelle ? { datumssystemQuelle } : {}),
+      ...(kodierung ? { kodierung } : {}),
+      ...(trenner ? { trenner } : {}),
+      chunksGesamt,
+      chunksVerarbeitet,
+      chunksFehlerhaft,
+      maxPayloadBytes,
+      gesamtEintraege,
+      vollstaendigkeit: erstelleVollstaendigkeit({
+        verarbeitet: gesamtEintraege,
+        gesamt: gesamtKandidaten,
+        abgeschnitten,
+        kiZeitfensterAbgeschnitten: false,
+      }),
+      chunkFehler,
+      hinweise,
+      ...(chunks ? { chunks } : {}),
+      ergebnisHash: hashFort.digest("hex"),
+    };
+  } catch (x) {
+    if (x instanceof Abbruch) return fehler(x.code, x.message);
+    return fehler("BESCHAEDIGT", "Die Datei konnte nicht gelesen werden.");
   }
 }

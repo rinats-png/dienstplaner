@@ -586,22 +586,31 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
   let kiZeitfensterAbgeschnitten = false;
   let ok = ergebnisse.length > 0;
   let teileKomplett = ergebnisse.length > 0;
+  const chunkFehler = [];
 
-  for (const teil of ergebnisse) {
+  for (let teilIdx = 0; teilIdx < ergebnisse.length; teilIdx++) {
+    const teil = ergebnisse[teilIdx];
     if (!istObjekt(teil)) {
       ok = false;
       teileKomplett = false;
+      chunkFehler.push(Object.freeze({ chunkIndex: teilIdx, code: "CHUNK_UNGUELTIG", meldung: "Teilergebnis ist kein gültiges Objekt." }));
       continue;
     }
     if (teil.ok !== undefined && teil.ok !== true) {
       ok = false;
       teileKomplett = false;
+      chunkFehler.push(Object.freeze({
+        chunkIndex: teilIdx,
+        code: typeof teil.code === "string" && /^[A-Z0-9_]{2,48}$/i.test(teil.code) ? teil.code : "CHUNK_FEHLER",
+        meldung: `Teilblock ${teilIdx} wurde nicht erfolgreich verarbeitet.`,
+      }));
     }
     if (Array.isArray(teil.blaetter)) {
       for (const b of teil.blaetter) {
         if (!istObjekt(b) || hatVerbotenenSchluessel(b)) {
           ok = false;
           teileKomplett = false;
+          chunkFehler.push(Object.freeze({ chunkIndex: teilIdx, code: "CHUNK_BLATT_UNGUELTIG", meldung: `Ungültige Blatt-Metadaten in Teilblock ${teilIdx}.` }));
           continue;
         }
         const sig = kanonischJson(b);
@@ -648,6 +657,7 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
       gesamt += teil.eintraege.length;
     } else {
       teileKomplett = false;
+      chunkFehler.push(Object.freeze({ chunkIndex: teilIdx, code: "CHUNK_METADATEN_FEHLEN", meldung: `Teilblock ${teilIdx} enthält weder Vollständigkeitsangaben noch Einträge.` }));
     }
   }
 
@@ -658,6 +668,7 @@ export function fuehreTeilergebnisseZusammen(ergebnisse) {
     eintraege: Object.freeze(eintraege),
     ausgelasseneBereiche: Object.freeze(ausgelasseneBereiche),
     hinweise: Object.freeze(hinweise),
+    chunkFehler: Object.freeze(chunkFehler),
     vollstaendigkeit: erstelleVollstaendigkeit({
       verarbeitet,
       gesamt,

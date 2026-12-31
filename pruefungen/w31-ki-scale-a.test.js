@@ -147,13 +147,13 @@ describe("W31-01 Harte Nicht-Änderungs-Garantien", () => {
     expect(EINGABE_GRENZEN).toEqual({ klein: 20000, mittel: 60000, gross: 150000 });
     expect(FAKTEN_MAX).toBe(500);
     expect(F5_GRENZEN.empfaenger).toBe(200);
-    expect(F5_GRENZEN.personen).toBe(2000);
+    expect(F5_GRENZEN.personen).toBe(3000); /* W32-S1 hebt F5_GRENZEN.personen auf 3000 (>= 2.500 MA + Headroom) */
     expect(FRAGEN_GRENZEN.zeilen).toBe(100);
     expect(FRAGEN_GRENZEN.urlaubTage).toBe(62);
     expect(FRAGEN_GRENZEN.dienstTage).toBe(14);
-    expect(FRAGEN_GRENZEN.personen).toBe(2000);
-    expect(GUTACHTEN_PERSONEN).toBe(2000);
-    expect(ERKLAERER_PERSONEN).toBe(2000); /* W31-02 hebt ERKLAERER_PERSONEN separat auf 2000 an; gutachten.mjs bleibt über GUTACHTEN_PERSONEN entkoppelt. */
+    expect(FRAGEN_GRENZEN.personen).toBe(3000); /* W32-S1 hebt FRAGEN_GRENZEN.personen auf 3000 */
+    expect(GUTACHTEN_PERSONEN).toBe(3000); /* W32-S1 hebt GUTACHTEN_PERSONEN auf 3000 */
+    expect(ERKLAERER_PERSONEN).toBe(3000); /* W32-S1 hebt ERKLAERER_PERSONEN auf 3000; gutachten.mjs bleibt über GUTACHTEN_PERSONEN entkoppelt. */
     expect(GUTACHTEN_PROBE_AUFWAND).toBe(40000);
     expect(GUTACHTEN_VERTEILUNG_AUFWAND).toBe(1000000);
   });
@@ -192,8 +192,8 @@ describe("W31-01 54-F5 Nachrichten-Werkstatt bis 2.000 MA", () => {
     });
   }
 
-  it("lehnt 2.001 MA fail-closed mit KI_EINGABE ab", async () => {
-    const m = betriebErstellen(2001);
+  it("lehnt 3.001 MA fail-closed mit KI_EINGABE ab", async () => {
+    const m = betriebErstellen(3001);
     const code = await fehlerCode(nachrichtenEntwurf({
       sitzung: SITZUNG,
       anfrage: { vorlage: "dienstplan_veroeffentlicht", monat: YM },
@@ -278,8 +278,8 @@ describe("W31-01 54-F6 Fragen an Daten bis 2.000 MA", () => {
     expect(r.antwort.anzahl).toBeGreaterThan(100);
   });
 
-  it("lehnt 2.001 MA fail-closed mit KI_EINGABE ab", async () => {
-    const m = betriebErstellen(2001);
+  it("lehnt 3.001 MA fail-closed mit KI_EINGABE ab", async () => {
+    const m = betriebErstellen(3001);
     const code = await fehlerCode(frageAnDaten({
       sitzung: SITZUNG,
       frage: "Welche Nachweise laufen bald ab?",
@@ -357,8 +357,8 @@ describe("W31-01 54-F18 Plan-Gutachten bis 2.000 MA", () => {
     expect(g.eng.join(" ")).toContain("zählt nicht als eingehalten");
   });
 
-  it("lehnt 2.001 MA fail-closed ab (KI_EINGABE / null / [])", async () => {
-    const m = betriebErstellen(2001);
+  it("lehnt 3.001 MA fail-closed ab (KI_EINGABE / null / [])", async () => {
+    const m = betriebErstellen(3001);
     const code = await fehlerCode(begutachten({
       sitzung: SITZUNG,
       anfrage: { ym: YM },

@@ -580,9 +580,9 @@ export function tourenplanZusammen(alt, neu, berechtigung, kontext = {}) {
  * @param {string} heute
  * @returns {boolean}
  */
-function standardQualGueltig(m, person, qualId, heute) {
+function standardQualGueltig(m, person, qualId, heute, qualMap = null) {
   if (!person || !Array.isArray(person.qualifikationen) || !person.qualifikationen.includes(qualId)) return false;
-  const q = liste(m && m.qualifikationen).find((x) => x.id === qualId);
+  const q = qualMap ? qualMap.get(qualId) : liste(m && m.qualifikationen).find((x) => x.id === qualId);
   if (!q) return false;
   const n = liste(person.qualNachweise).find((x) => x.qualId === qualId);
   if (q.nurStatus) {
@@ -598,13 +598,52 @@ function standardQualGueltig(m, person, qualId, heute) {
 }
 
 /**
+ * Einmaliger Index für Tourenplan-Prüfungen (gruppiert `tourenPlan` je Tag in O(E)).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function tourenplanIndex(m) {
+  const touren = liste(m && m.touren);
+  const tMap = tourenIndex(m);
+  const personenMap = new Map(liste(m && m.personen).map((p) => [String(p.id), p]));
+  const qualListe = liste(m && m.qualifikationen);
+  const qualMap = new Map();
+  const qualKatalog = new Set();
+  const qualNameMap = new Map();
+  for (let i = 0; i < qualListe.length; i += 1) {
+    const q = qualListe[i];
+    if (!qualMap.has(q.id)) qualMap.set(q.id, q);
+    qualKatalog.add(q.id);
+    if (!qualNameMap.has(q.id)) qualNameMap.set(q.id, typeof q.name === "string" && q.name.trim() ? q.name.trim() : q.id);
+  }
+  /** @type {Map<string, [string, any][]>} */
+  const nachTag = new Map();
+  const plan = istObjekt(m && m.tourenPlan) ? m.tourenPlan : null;
+  if (plan) {
+    const keys = Object.keys(plan);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      const sep = k.lastIndexOf("|");
+      if (sep <= 0) continue;
+      const pid = k.slice(0, sep);
+      if (!pid) continue;
+      const d = k.slice(sep + 1);
+      let l = nachTag.get(d);
+      if (!l) { l = []; nachTag.set(d, l); }
+      l.push([pid, plan[k]]);
+    }
+  }
+  return { mandant: m, touren, tMap, personenMap, qualMap, qualKatalog, qualNameMap, nachTag };
+}
+
+/**
  * Prüft am Tag `tag` Sollbesetzung, Zeitfenster-Überschneidungen derselben Person,
  * unzureichenden Fahrzeitpuffer zwischen zwei Touren derselben Person und fehlende
  * Pflichtqualifikationen. Liefert ausschließlich vorläufige `branche`-Hinweise (sperrt nie).
  *
  * @param {any} m Mandant
  * @param {string} tag JJJJ-MM-TT
- * @param {{ module?: readonly any[], qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, heute?: string }} [opt]
+ * @param {{ module?: readonly any[], qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, heute?: string, index?: ReturnType<typeof tourenplanIndex> | null }} [opt]
  * @returns {any[]}
  */
 export function tourenplanBefunde(m, tag, opt = {}) {
@@ -617,11 +656,14 @@ export function tourenplanBefunde(m, tag, opt = {}) {
   const rQual = regelNach("TOUREN-QUAL-01");
   const rWegezeit = regelNach("TOUREN-WEGEZEIT-01");
 
-  const touren = liste(m.touren);
-  const tMap = tourenIndex(m);
-  const personenMap = new Map(liste(m.personen).map((p) => [String(p.id), p]));
-  const qualKatalog = new Set(liste(m.qualifikationen).map((q) => q.id));
-  const qualNameMap = new Map(liste(m.qualifikationen).map((q) => [q.id, typeof q.name === "string" && q.name.trim() ? q.name.trim() : q.id]));
+  const idx = opt && opt.index && opt.index.mandant === m ? opt.index : null;
+  const touren = idx ? idx.touren : liste(m.touren);
+  const tMap = idx ? idx.tMap : tourenIndex(m);
+  const personenMap = idx ? idx.personenMap : new Map(liste(m.personen).map((p) => [String(p.id), p]));
+  const qualListe = idx ? null : liste(m.qualifikationen);
+  const qualMap = idx ? idx.qualMap : new Map(qualListe.map((q) => [q.id, q]));
+  const qualKatalog = idx ? idx.qualKatalog : new Set(qualListe.map((q) => q.id));
+  const qualNameMap = idx ? idx.qualNameMap : new Map(qualListe.map((q) => [q.id, typeof q.name === "string" && q.name.trim() ? q.name.trim() : q.id]));
   const hatCustomQual = typeof opt.qualGueltig === "function";
 
   /** @type {any[]} */
@@ -630,13 +672,24 @@ export function tourenplanBefunde(m, tag, opt = {}) {
   const besetzungJeTour = new Map();
   const qualGeprueft = new Set();
 
-  const plan = istObjekt(m.tourenPlan) ? m.tourenPlan : {};
-  const suffix = `|${tag}`;
+  /** @type {[string, any][]} */
+  let tagesEintraege;
+  if (idx) {
+    tagesEintraege = idx.nachTag.get(tag) || [];
+  } else {
+    tagesEintraege = [];
+    const plan = istObjekt(m.tourenPlan) ? m.tourenPlan : {};
+    const suffix = `|${tag}`;
+    for (const [schluessel, wert] of Object.entries(plan)) {
+      if (!schluessel.endsWith(suffix)) continue;
+      const pid = schluessel.slice(0, -suffix.length);
+      if (!pid) continue;
+      tagesEintraege.push([pid, wert]);
+    }
+  }
 
-  for (const [schluessel, wert] of Object.entries(plan)) {
-    if (!schluessel.endsWith(suffix)) continue;
-    const pid = schluessel.slice(0, -suffix.length);
-    if (!pid) continue;
+  for (let ei = 0; ei < tagesEintraege.length; ei += 1) {
+    const [pid, wert] = tagesEintraege[ei];
 
     /** @type {{ tour: string, tourName: string, vonMin: number, bisMin: number, vonStr: string, bisStr: string, puffer: number, tourObj: any }[]} */
     const segmente = [];
@@ -739,7 +792,7 @@ export function tourenplanBefunde(m, tag, opt = {}) {
               }
               const ok = hatCustomQual
                 ? !!opt.qualGueltig(m, person, qid, heute)
-                : standardQualGueltig(m, person, qid, heute);
+                : standardQualGueltig(m, person, qid, heute, qualMap);
               if (!ok) {
                 const qName = qualNameMap.get(qid) || qid;
                 const b = alsEinteilungsBefund(rQual, {

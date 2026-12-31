@@ -173,13 +173,20 @@ function rotationAktiv(m, startTag, endTag) {
   return false;
 }
 
-/** Prüft, ob `einsatzbereiche` Einträge für den Planungsmonat `ym` enthält. */
-function hatTageszuordnungenImMonat(m, ym) {
-  if (!m || !istObjekt(m.einsatzbereiche)) return false;
-  for (const k of Object.keys(m.einsatzbereiche)) {
-    if (k.length >= 10 && k.slice(-10, -3) === ym) return true;
+/** Prüft, ob `einsatzbereiche` Einträge im Fenster `[von, bis]` enthält, und sammelt sie. Null bei ungültiger Struktur. */
+function tageszuordnungenImFenster(m, von, bis) {
+  if (!m || m.einsatzbereiche === undefined || m.einsatzbereiche === null) return [];
+  if (!istObjekt(m.einsatzbereiche)) return null;
+  const treffer = [];
+  const keys = Object.keys(m.einsatzbereiche);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k.length > 11 && k.charCodeAt(k.length - 11) === 124) {
+      const d = k.slice(-10);
+      if (d >= von && d <= bis) treffer.push([k, m.einsatzbereiche[k]]);
+    }
   }
-  return false;
+  return treffer;
 }
 
 /**
@@ -204,7 +211,13 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
   if (!m || !istObjekt(m.einstellungen)) return null; // fail-closed: fehlende/ungültige Einstellungen → monolithisch
   if (angeboten.some((da) => da && da.posten)) return null;
   if (rotationAktiv(m, tage[0], tage[tage.length - 1])) return null;
-  if (hatTageszuordnungenImMonat(m, ym)) return null;
+  const startTag = tage[0];
+  const endTag = tage[tage.length - 1];
+  const ebVon = opt.einsatzFenster && typeof opt.einsatzFenster.von === "string" && opt.einsatzFenster.von < startTag ? opt.einsatzFenster.von : startTag;
+  const ebBis = opt.einsatzFenster && typeof opt.einsatzFenster.bis === "string" && opt.einsatzFenster.bis > endTag ? opt.einsatzFenster.bis : endTag;
+  const ebEintraege = tageszuordnungenImFenster(m, ebVon, ebBis);
+  if (ebEintraege === null) return null; // unlesbare einsatzbereiche → monolithisch (fail-closed)
+  const ebAktiv = ebEintraege.length > 0;
 
   /* Aktive Vorgaben: nur eindeutig personenbezogene Regeln bleiben sauber innerhalb einer Einheit. */
   const vorgabenAktiv = aktiveVorgaben(m.vorgaben);
@@ -221,11 +234,10 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
   if (einheiten.length < 2) return null;
   const eMap = new Map();
   einheiten.forEach((e, idx) => {
-    eMap.set(String(e.id), { einheit: e, idx, personen: [], aktiv: 0, quals: new Map() });
+    eMap.set(String(e.id), { einheit: e, einheiten: [e], idx, personen: [], aktiv: 0, quals: new Map() });
   });
 
-  const startTag = tage[0];
-  const endTag = tage[tage.length - 1];
+  const personHomeEid = new Map();
   for (const p of m.personen) {
     if (!p || typeof p !== "object") continue;
     let eid = null;
@@ -246,6 +258,8 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
       if (p.imSchichtdienst !== false) return null; // Springerpool / ohne Einheit → monolithisch (nie still weglassen)
       continue;
     }
+    if (ebAktiv && p.springer === true && p.imSchichtdienst !== false) return null;
+    personHomeEid.set(String(p.id), key);
     bucket.personen.push(p);
     if (p.imSchichtdienst !== false) {
       bucket.aktiv++;
@@ -258,21 +272,88 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
     }
   }
 
-  const teile = [...eMap.values()].filter((t) => t.personen.length > 0 && t.aktiv > 0);
+  let teile = [...eMap.values()].filter((t) => t.personen.length > 0 && t.aktiv > 0);
   if (teile.length < 2) return null;
 
   const einigeEinheitenBedarf = teile.some((t) => einheitHatBedarf(m, t.einheit.id));
   const alleEinheitenBedarf = teile.every((t) => einheitHatBedarf(m, t.einheit.id));
   if (einigeEinheitenBedarf && !alleEinheitenBedarf) return null; // Teilweiser Einheitenbedarf → monolithisch
+
+  /* Bei Tageszuordnungen (`einsatzbereiche`) im Fenster: statt Totalrückfall auf monolithisch
+     entkoppelte Zusammenhangskomponenten (Union-Find) bilden — fail-closed, nur bei vollständigem
+     Einheitenbedarf und ohne unbekannte Personen-/Einheitenverweise. */
+  if (ebAktiv) {
+    if (!alleEinheitenBedarf) return null;
+    const teileByEid = new Map(teile.map((t, i) => [String(t.einheit.id), i]));
+    const parent = teile.map((_, i) => i);
+    const find = (i) => {
+      let r = i;
+      while (parent[r] !== r) r = parent[r];
+      let c = i;
+      while (parent[c] !== r) { const nx = parent[c]; parent[c] = r; c = nx; }
+      return r;
+    };
+    const unite = (a, b) => {
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) { if (ra < rb) parent[rb] = ra; else parent[ra] = rb; }
+    };
+    for (let i = 0; i < ebEintraege.length; i++) {
+      const [k, ziel] = ebEintraege[i];
+      const pid = personAusSchluessel(k);
+      if (pid === null || typeof ziel !== "string" || !ziel) return null;
+      const homeEid = personHomeEid.get(pid);
+      if (homeEid === undefined) return null;
+      const ia = teileByEid.get(homeEid);
+      const ib = teileByEid.get(ziel);
+      if (ia === undefined || ib === undefined) return null;
+      unite(ia, ib);
+    }
+    const kompMap = new Map();
+    for (let i = 0; i < teile.length; i++) {
+      const r = find(i);
+      let komp = kompMap.get(r);
+      if (!komp) { komp = []; kompMap.set(r, komp); }
+      komp.push(teile[i]);
+    }
+    if (kompMap.size < 2) return null; // eine einzige Komponente → monolithisch (fail-closed)
+    teile = [...kompMap.values()].map((gruppe) => {
+      gruppe.sort((a, b) => a.idx - b.idx);
+      const personen = [];
+      const einheitenKomp = [];
+      const quals = new Map();
+      let aktiv = 0;
+      for (const g of gruppe) {
+        einheitenKomp.push(g.einheit);
+        for (const p of g.personen) personen.push(p);
+        aktiv += g.aktiv;
+        for (const [qid, cnt] of g.quals) quals.set(qid, (quals.get(qid) || 0) + cnt);
+      }
+      return { einheit: einheitenKomp[0], einheiten: einheitenKomp, idx: gruppe[0].idx, personen, aktiv, quals };
+    });
+    teile.sort((a, b) => a.idx - b.idx);
+  }
   const aktivGewichte = teile.map((t) => t.aktiv);
 
   /* Bedarfsanteil je Teilplanung und Dienstart vorberechnen. */
   const dienstartenJeTeil = teile.map(() => new Map());
   for (const da of angeboten) {
-    const mitEigenemBedarf = alleEinheitenBedarf && teile.every((t) => istObjekt(t.einheit.bedarf && t.einheit.bedarf[da.id]));
+    const mitEigenemBedarf = alleEinheitenBedarf && teile.every((t) => (t.einheiten || [t.einheit]).every((e) => istObjekt(e.bedarf && e.bedarf[da.id])));
     /** @type {any[]} */
-    const mindestJeTeil = teile.map((t) => (mitEigenemBedarf ? { ...t.einheit.bedarf[da.id] } : {}));
+    const mindestJeTeil = teile.map((t) => {
+      if (!mitEigenemBedarf) return {};
+      const es = t.einheiten || [t.einheit];
+      if (es.length === 1) return { ...es[0].bedarf[da.id] };
+      const sum = { mo_do: 0, fr: 0, sa: 0, so: 0 };
+      for (const e of es) {
+        for (const f of FELDER) {
+          const w = e.bedarf[da.id][f];
+          sum[f] += typeof w === "number" && Number.isInteger(w) && w > 0 ? w : 0;
+        }
+      }
+      return sum;
+    });
     if (!mitEigenemBedarf) {
+      if (ebAktiv) return null; // Multi-Einheiten-Komponente braucht vollständigen eigenen Bedarf (fail-closed)
       if (!istObjekt(da.mindest)) return null; // fehlender/ungültiger Bedarf → monolithisch (fail-closed)
       for (const f of FELDER) {
         const w = da.mindest[f];
@@ -333,17 +414,19 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
   return {
     teile,
     alleEinheitenBedarf,
+    ebAktiv,
     dienstartenJeTeil,
     abwNachPerson: indexiereListeNachPerson(m.abwesenheiten, "personId"),
     abwTabNachPerson: indexiereTabelleNachPerson(m.abweichungen),
     anhNachPerson: indexiereTabelleNachPerson(m.angeheftet),
+    ebTabNachPerson: ebAktiv ? indexiereTabelleNachPerson(m.einsatzbereiche) : null,
     wunschNachPerson: indexiereListeNachPerson(m.wuensche, "personId"),
     einspNachPerson: indexiereListeNachPerson(m.einspruenge, "personId"),
     vorgabenNachPerson,
   };
 }
 
-/** Baut den isolierten Teil-Betrieb für Einheit `idx`. */
+/** Baut den isolierten Teil-Betrieb für Einheit bzw. Zusammenhangskomponente `idx`. */
 export function teilBetriebBauen(m, part, idx) {
   const t = part.teile[idx];
   const pIds = new Set(t.personen.map((p) => String(p.id)));
@@ -356,17 +439,37 @@ export function teilBetriebBauen(m, part, idx) {
     }
     return res;
   };
-  const ausTabelle = (indexMap) => {
+  const ausTabelle = (indexMap, erlaubtWerte = null) => {
     const obj = {};
     for (const pid of pIds) {
       const arr = indexMap.get(pid);
-      if (arr) for (const [k, v] of arr) obj[k] = v;
+      if (arr) for (const [k, v] of arr) {
+        if (!erlaubtWerte || erlaubtWerte.has(String(v))) obj[k] = v;
+      }
     }
     return obj;
   };
+  const vorgabenTeil = Array.isArray(m.vorgaben) ? aus(part.vorgabenNachPerson) : undefined;
+  const einheitenKomp = t.einheiten || [t.einheit];
+  if (part.ebAktiv) {
+    const cUnitIds = new Set(einheitenKomp.map((e) => String(e.id)));
+    return {
+      ...m,
+      bundesland: einheitenKomp.length === 1 ? landFuerEinheit(m, einheitenKomp[0].id) : m.bundesland,
+      personen: t.personen,
+      einheiten: einheitenKomp.map((e) => ({ ...e })),
+      dienstarten: m.dienstarten.map((da) => (da && daMap.has(da.id) ? daMap.get(da.id) : da)),
+      abwesenheiten: aus(part.abwNachPerson),
+      abweichungen: ausTabelle(part.abwTabNachPerson),
+      einsatzbereiche: part.ebTabNachPerson ? ausTabelle(part.ebTabNachPerson, cUnitIds) : {},
+      ...(m.angeheftet ? { angeheftet: ausTabelle(part.anhNachPerson) } : {}),
+      ...(Array.isArray(m.wuensche) ? { wuensche: aus(part.wunschNachPerson) } : {}),
+      ...(Array.isArray(m.einspruenge) ? { einspruenge: aus(part.einspNachPerson) } : {}),
+      ...(vorgabenTeil ? { vorgaben: vorgabenTeil } : {}),
+    };
+  }
   const einheitKopie = { ...t.einheit };
   delete einheitKopie.bedarf;
-  const vorgabenTeil = Array.isArray(m.vorgaben) ? aus(part.vorgabenNachPerson) : undefined;
   return {
     ...m,
     bundesland: landFuerEinheit(m, t.einheit.id),
@@ -553,10 +656,17 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       }
     }
     if (nachherEinheiten) {
-      nachherEinheiten.push({ einheitId: part.teile[i].einheit.id, fehlt: eFehlt, ueber: 0, quoteFehlt: eQuote });
-      eiFehlt += eFehlt;
-      eiQuote += eQuote;
-      eiNetto += eFehlt;
+      if (r.einheiten && r.einheiten.nachher && Array.isArray(r.einheiten.nachher.einheiten) && part.teile[i].einheiten && part.teile[i].einheiten.length > 1) {
+        for (const eu of r.einheiten.nachher.einheiten) nachherEinheiten.push(eu);
+        eiFehlt += Number(r.einheiten.nachher.fehlt) || 0;
+        eiQuote += Number(r.einheiten.nachher.quoteFehlt) || 0;
+        eiNetto += Number(r.einheiten.nachher.netto) || 0;
+      } else {
+        nachherEinheiten.push({ einheitId: part.teile[i].einheit.id, fehlt: eFehlt, ueber: 0, quoteFehlt: eQuote });
+        eiFehlt += eFehlt;
+        eiQuote += eQuote;
+        eiNetto += eFehlt;
+      }
     }
 
     const rg = r.rang;

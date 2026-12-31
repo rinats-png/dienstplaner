@@ -19,6 +19,12 @@ import { leseZipArchivBegrenzt, LOKAL_BYTES_MAX, MIME_CSV, MIME_XLSX } from "./s
 import { ERWEITERTE_BILDTYPEN, erkenneUndPruefeBildformat } from "../upload/grenzen.mjs";
 import { bildMetadatenBereinigen } from "../upload/metadaten.mjs";
 import { datumAusZelle } from "../../import/personen.mjs";
+import {
+  CHUNK_MAX_BYTES,
+  CHUNK_MAX_ZEILEN_STANDARD,
+  erzeugeTabellenChunks,
+  chunkSha256,
+} from "../../import/chunking.mjs";
 
 const CSV_MAX_ZEILEN = 2000;
 const CSV_MAX_SPALTEN = 200;
@@ -2176,13 +2182,13 @@ function leseXmlAttr(attrs, name) {
 
 const XLSX_RUBY_MUSTER = /<(?:[A-Za-z_][\w.-]*:)?rPh\b[^>]*(?:\/>|>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?rPh>)/g;
 
-function leseSharedStrings(xml) {
+function leseSharedStrings(xml, maxStrings = XLSX_MAX_STRINGS) {
   const ergebnis = [];
   let gekuerzt = false;
   const siMuster = /<(?:[A-Za-z_][\w.-]*:)?si(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?si>/g;
   let m;
   while ((m = siMuster.exec(xml)) !== null) {
-    if (ergebnis.length >= XLSX_MAX_STRINGS) {
+    if (ergebnis.length >= maxStrings) {
       gekuerzt = true;
       break;
     }
@@ -2280,7 +2286,9 @@ function parseMergeBereich(ref) {
   return { r1, c1, r2, c2, bereich: `${colName1.toUpperCase()}${r1 + 1}:${colName2.toUpperCase()}${r2 + 1}` };
 }
 
-function parseXlsxBlatt(sheetXml, sharedStrings) {
+function parseXlsxBlatt(sheetXml, sharedStrings, opt = {}) {
+  const maxZeilen = Number.isInteger(opt.maxZeilen) && opt.maxZeilen > 0 ? opt.maxZeilen : XLSX_MAX_ZEILEN;
+  const maxSpalten = Number.isInteger(opt.maxSpalten) && opt.maxSpalten > 0 ? opt.maxSpalten : XLSX_MAX_SPALTEN;
   const rowMap = new Map();
   let formelAnzahl = 0;
   let neutralisierteFormeln = 0;
@@ -2305,7 +2313,7 @@ function parseXlsxBlatt(sheetXml, sharedStrings) {
     nextRowIdx = rowIdx + 1;
     if (rowBody === undefined) continue;
     zeilenGesamt += 1;
-    if (rowIdx >= XLSX_MAX_ZEILEN) { gekuerzt = true; continue; }
+    if (rowIdx >= maxZeilen) { gekuerzt = true; continue; }
 
     const zellen = rowMap.get(rowIdx) || [];
     cellMuster.lastIndex = 0;
@@ -2317,7 +2325,7 @@ function parseXlsxBlatt(sheetXml, sharedStrings) {
       const ref = leseXmlAttr(attrs, "r");
       const colIdx = ref ? spaltenIndexAusRef(ref) : fallbackIdx;
       fallbackIdx = colIdx + 1;
-      if (colIdx < 0 || colIdx >= XLSX_MAX_SPALTEN) { gekuerzt = true; continue; }
+      if (colIdx < 0 || colIdx >= maxSpalten) { gekuerzt = true; continue; }
       const typ = leseXmlAttr(attrs, "t") || "";
       if (/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>|\/)/.test(body)) formelAnzahl += 1;
       let wert = "";
@@ -2367,13 +2375,13 @@ function parseXlsxBlatt(sheetXml, sharedStrings) {
       continue;
     }
     if (mergeBereiche.length < XLSX_MAX_MERGE_BEREICHE_HINWEIS) mergeBereiche.push(b.bereich);
-    if (b.r1 >= XLSX_MAX_ZEILEN || b.c1 >= XLSX_MAX_SPALTEN) {
+    if (b.r1 >= maxZeilen || b.c1 >= maxSpalten) {
       mergesGekuerzt = true;
       gekuerzt = true;
       continue;
     }
-    const rEnde = Math.min(b.r2, XLSX_MAX_ZEILEN - 1);
-    const cEnde = Math.min(b.c2, XLSX_MAX_SPALTEN - 1);
+    const rEnde = Math.min(b.r2, maxZeilen - 1);
+    const cEnde = Math.min(b.c2, maxSpalten - 1);
     if (rEnde < b.r2 || cEnde < b.c2) {
       mergesGekuerzt = true;
       gekuerzt = true;
@@ -2405,13 +2413,13 @@ function parseXlsxBlatt(sheetXml, sharedStrings) {
     }
   }
 
-  const rohReihen = [...rowMap.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([, z]) => z)
-    .filter((z) => z.some((v) => v.length > 0));
+  const eintraege = [...rowMap.entries()].sort((a, b) => a[0] - b[0]).filter(([, z]) => z.some((v) => v.length > 0));
+  const rohReihen = eintraege.map(([, z]) => z);
+  const zeilenNummern = eintraege.map(([idx]) => idx + 1);
 
   return {
     rohReihen,
+    zeilenNummern,
     formelAnzahl,
     neutralisierteFormeln,
     gekuerzt,
@@ -2705,4 +2713,449 @@ export function extrahiereLokalDokument(eingabe) {
     };
   }
   return { art: "unbekannt", ergebnis: { format: "unbekannt", quelle: null, hinweise: ["Dateityp lokal nicht unterstützt."] } };
+}
+
+function dekodiereCsvBytes(bytes) {
+  const buf = sichereBytes(bytes);
+  if (!buf) {
+    return { ok: false, hinweis: "CSV-Datei konnte lokal nicht gelesen werden (leer, ungültig oder zu groß)." };
+  }
+  const istUtf32 = buf.length >= 4 && (
+    (buf[0] === 0xff && buf[1] === 0xfe && buf[2] === 0x00 && buf[3] === 0x00)
+    || (buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0xfe && buf[3] === 0xff)
+  );
+  if (istUtf32) {
+    return { ok: false, hinweis: "CSV-Datei enthält eine nicht unterstützte UTF-32-Kodierung." };
+  }
+  const istUtf16Le = buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe;
+  const istUtf16Be = buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff;
+  if (istUtf16Le || istUtf16Be) {
+    if (buf.length < 4 || buf.length % 2 !== 0) {
+      return { ok: false, hinweis: "CSV-Datei enthält ungültiges UTF-16 und wurde nicht ausgewertet." };
+    }
+    let text;
+    try {
+      text = new TextDecoder(istUtf16Le ? "utf-16le" : "utf-16be", { fatal: true }).decode(buf);
+    } catch {
+      return { ok: false, hinweis: "CSV-Datei enthält ungültiges UTF-16 und wurde nicht ausgewertet." };
+    }
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i);
+      if (c === 0x00 || (c >= 0x01 && c <= 0x08) || c === 0x0b || c === 0x0c || (c >= 0x0e && c <= 0x1f)) {
+        return { ok: false, hinweis: "CSV-Datei enthält binäre Inhalte und wurde nicht ausgewertet." };
+      }
+    }
+    if (text.trim().length < 1) {
+      return { ok: false, hinweis: "Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden." };
+    }
+    return { ok: true, text, zeichensatzErsatz: false };
+  }
+  if (hatBinaereSteuerzeichen(buf)) {
+    return { ok: false, hinweis: "CSV-Datei enthält binäre Inhalte und wurde nicht ausgewertet." };
+  }
+  const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
+    ? buf.subarray(3)
+    : buf;
+  if (nutz.length < 1) {
+    return { ok: false, hinweis: "Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden." };
+  }
+  try {
+    return { ok: true, text: UTF8_STRENG.decode(nutz), zeichensatzErsatz: false };
+  } catch {
+    const hatUndefWin1252 = nutz.some((b) => b === 0x81 || b === 0x8d || b === 0x8f || b === 0x90 || b === 0x9d);
+    const kandidat = hatUndefWin1252 ? "" : new TextDecoder("windows-1252").decode(nutz);
+    if (!kandidat || !/[;,\t|]/.test(kandidat)) {
+      return { ok: false, hinweis: "CSV-Datei enthält ungültiges UTF-8 und wurde nicht ausgewertet." };
+    }
+    return { ok: true, text: kandidat, zeichensatzErsatz: true };
+  }
+}
+
+/**
+ * W32-S3 — Verlustfreier, größenbegrenzter CSV-Chunk-Extraktor (55-F7B).
+ *
+ * Die Einzelvorschau `extrahiereCsvTabelle` behält unverändert ihre 2.000-Zeilen-Grenze.
+ * Diese Funktion liest sämtliche Zeilen (bis `maxGesamtZeilen`, Vorgabe 100.000) und
+ * liefert jedes Paket strikt <= `maxBytes` (Vorgabe 32.768 UTF-8-Bytes) inkl.
+ * Formel-Neutralisierung, exakten 1-basierten Zeilennummern, SHA-256-Chunk-IDs und
+ * personenfreiem Fehlerbericht (`chunkFehler`).
+ */
+export function extrahiereCsvTabelleChunks(bytes, opt = {}) {
+  const maxBytes = Number.isInteger(opt.maxBytes) && opt.maxBytes > 0 ? Math.min(opt.maxBytes, CHUNK_MAX_BYTES) : CHUNK_MAX_BYTES;
+  const maxZeilen = Number.isInteger(opt.maxZeilen) && opt.maxZeilen > 0 ? opt.maxZeilen : CHUNK_MAX_ZEILEN_STANDARD;
+  const maxGesamtZeilen = Number.isInteger(opt.maxGesamtZeilen) && opt.maxGesamtZeilen > 0 ? opt.maxGesamtZeilen : 100_000;
+  const maxSpalten = Number.isInteger(opt.maxSpalten) && opt.maxSpalten > 0 ? opt.maxSpalten : CSV_MAX_SPALTEN;
+  const onChunk = typeof opt.onChunk === "function" ? opt.onChunk : null;
+
+  const dek = dekodiereCsvBytes(bytes);
+  if (!dek.ok) {
+    return {
+      ok: false,
+      komplett: false,
+      format: "csv",
+      quelle: "csv_lokal_chunks",
+      trennzeichen: ";",
+      kopfzeile: [],
+      chunksGesamt: 0,
+      chunksVerarbeitet: 0,
+      chunksFehlerhaft: 1,
+      gesamtZeilen: 0,
+      gesamtZellen: 0,
+      maxPayloadBytes: 0,
+      neutralisierteFormeln: 0,
+      gekuerzt: false,
+      chunkFehler: [{ chunkIndex: 0, zeileVon: 1, zeileBis: 1, code: "CSV_LESEFEHLER", meldung: dek.hinweis }],
+      hinweise: [dek.hinweis],
+      ...(onChunk ? {} : { chunks: [] }),
+      ergebnisHash: chunkSha256({ fehler: "CSV_LESEFEHLER" }),
+    };
+  }
+
+  const { text, zeichensatzErsatz } = dek;
+  const trenner = erkenneCsvTrennzeichen(text);
+  const rohReihen = [];
+  const rohNummern = [];
+  let aktuelleZeile = [];
+  let feld = "";
+  let inQuotes = false;
+  let unerwartetesZitat = false;
+  let gekuerzt = false;
+  let zeilenLimitErreicht = false;
+  let neutralisierteFormeln = 0;
+  let zeileNr = 0;
+
+  const feldAbschliessen = () => {
+    if (aktuelleZeile.length < maxSpalten) {
+      const bereinigt = neutralisiereFormel(feld.trim());
+      if (bereinigt.neutralisiert) neutralisierteFormeln += 1;
+      aktuelleZeile.push(bereinigt.wert);
+    } else {
+      gekuerzt = true;
+    }
+    feld = "";
+  };
+
+  const zeileAbschliessen = () => {
+    feldAbschliessen();
+    zeileNr += 1;
+    if (aktuelleZeile.some((z) => z.length > 0)) {
+      if (rohReihen.length < maxGesamtZeilen) {
+        rohReihen.push(aktuelleZeile);
+        rohNummern.push(zeileNr);
+      } else {
+        gekuerzt = true;
+        zeilenLimitErreicht = true;
+      }
+    }
+    aktuelleZeile = [];
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { feld += '"'; i += 1; }
+        else inQuotes = false;
+      } else {
+        feld += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      if (feld.length === 0) { inQuotes = true; continue; }
+      unerwartetesZitat = true;
+      feld += ch;
+      continue;
+    }
+    if (ch === trenner) { feldAbschliessen(); continue; }
+    if (ch === "\r") {
+      if (text[i + 1] === "\n") i += 1;
+      zeileAbschliessen();
+      if (zeilenLimitErreicht) break;
+      continue;
+    }
+    if (ch === "\n") {
+      zeileAbschliessen();
+      if (zeilenLimitErreicht) break;
+      continue;
+    }
+    feld += ch;
+  }
+  if (!zeilenLimitErreicht && (feld.length > 0 || aktuelleZeile.length > 0)) {
+    zeileAbschliessen();
+  }
+
+  const hinweise = [];
+  if (zeichensatzErsatz) hinweise.push("ZEICHENSATZ_ERSATZ: Die CSV-Datei ist nicht UTF-8-kodiert; sie wurde als Windows-1252 gelesen. Bitte Umlaute und Sonderzeichen prüfen.");
+  if (inQuotes) hinweise.push("Nicht geschlossene Anführungszeichen in CSV erkannt.");
+  if (unerwartetesZitat) hinweise.push("Unerwartete Anführungszeichen in einem unzitierten CSV-Feld erkannt.");
+  if (neutralisierteFormeln > 0) hinweise.push(`${neutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);
+  if (gekuerzt) hinweise.push(`CSV-Extraktion wurde begrenzt (${maxGesamtZeilen} Zeilen, ${maxSpalten} Spalten).`);
+
+  const norm = normalisiereTabellenKopf(rohReihen);
+  const datenStartIdx = norm.uebersprungeneTitelZeilen + norm.kopfzeilen.length;
+  const datenNummern = rohNummern.slice(datenStartIdx);
+  const chunks = onChunk ? null : [];
+  const chunkFehler = [];
+  if (inQuotes) {
+    chunkFehler.push({ chunkIndex: 0, zeileVon: 1, zeileBis: zeileNr, code: "CSV_ANFUEHRUNGSZEICHEN", meldung: "Nicht geschlossene Anführungszeichen in CSV erkannt." });
+  }
+  let chunksGesamt = 0;
+  let chunksVerarbeitet = 0;
+  let chunksFehlerhaft = chunkFehler.length;
+  let maxPayloadBytes = 0;
+  let gesamtZeilen = 0;
+  let gesamtZellen = 0;
+
+  const spalten = norm.spaltenAnzahl;
+  const datenZeilen = norm.zeilen;
+  for (const schritt of erzeugeTabellenChunks({
+    kopfzeile: norm.kopfzeile,
+    zeilen: datenZeilen,
+    zeilenNummern: datenNummern,
+    maxBytes,
+    maxZeilen,
+    format: "csv",
+    quelle: "csv_lokal_chunks",
+  })) {
+    chunksGesamt += 1;
+    if (!schritt.ok) {
+      chunksFehlerhaft += 1;
+      chunkFehler.push({ chunkIndex: schritt.chunkIndex, zeileVon: schritt.zeileVon, zeileBis: schritt.zeileBis, code: schritt.code, meldung: schritt.meldung });
+      continue;
+    }
+    const c = schritt.chunk;
+    if (c.payloadBytes > maxPayloadBytes) maxPayloadBytes = c.payloadBytes;
+    gesamtZeilen += c.zeilenAnzahl;
+    gesamtZellen += c.zellenAnzahl;
+    chunksVerarbeitet += 1;
+    if (onChunk) onChunk(c);
+    else chunks.push(c);
+  }
+
+  const ok = chunksFehlerhaft === 0 && !gekuerzt && norm.kopfzeile.length > 0 && chunksGesamt > 0;
+  return {
+    ok,
+    komplett: ok && chunksVerarbeitet === chunksGesamt,
+    format: "csv",
+    quelle: "csv_lokal_chunks",
+    trennzeichen: trenner === "\t" ? "tab" : trenner,
+    kopfzeile: norm.kopfzeile,
+    kopfzeilen: norm.kopfzeilen,
+    spaltenAnzahl: spalten,
+    uebersprungeneTitelZeilen: norm.uebersprungeneTitelZeilen,
+    mehrzeiligerKopf: norm.mehrzeiligerKopf,
+    tabellenLayout: norm.tabellenLayout,
+    transponiert: norm.transponiert,
+    chunksGesamt,
+    chunksVerarbeitet,
+    chunksFehlerhaft,
+    gesamtZeilen,
+    gesamtZellen,
+    maxPayloadBytes,
+    neutralisierteFormeln,
+    gekuerzt,
+    chunkFehler,
+    hinweise,
+    ...(chunks ? { chunks } : {}),
+    ergebnisHash: chunkSha256({
+      kopfzeile: norm.kopfzeile,
+      chunksGesamt,
+      gesamtZeilen,
+      gesamtZellen,
+      chunkFehler,
+    }),
+  };
+}
+
+/**
+ * W32-S3 — Verlustfreier, größenbegrenzter XLSX-Chunk-Extraktor (55-F7B).
+ *
+ * Die Einzelvorschau `extrahiereXlsxHinweise` behält unverändert ihre 500-Zeilen-Grenze.
+ * Diese Funktion liest sämtliche Zeilen des gewählten sichtbaren Tabellenblatts
+ * (bis `maxGesamtZeilen`, Vorgabe 100.000) ohne Makro-/Formelausführung und liefert
+ * jedes Paket strikt <= `maxBytes` (Vorgabe 32.768 UTF-8-Bytes) inkl. exakter
+ * 1-basierter Excel-Zeilennummern, SHA-256-Chunk-IDs und `chunkFehler`.
+ */
+export function extrahiereXlsxTabelleChunks(bytes, opt = {}) {
+  const maxBytes = Number.isInteger(opt.maxBytes) && opt.maxBytes > 0 ? Math.min(opt.maxBytes, CHUNK_MAX_BYTES) : CHUNK_MAX_BYTES;
+  const maxZeilen = Number.isInteger(opt.maxZeilen) && opt.maxZeilen > 0 ? opt.maxZeilen : CHUNK_MAX_ZEILEN_STANDARD;
+  const maxGesamtZeilen = Number.isInteger(opt.maxGesamtZeilen) && opt.maxGesamtZeilen > 0 ? opt.maxGesamtZeilen : 100_000;
+  const maxSpalten = Number.isInteger(opt.maxSpalten) && opt.maxSpalten > 0 ? opt.maxSpalten : XLSX_MAX_SPALTEN;
+  const maxStrings = Number.isInteger(opt.maxStrings) && opt.maxStrings > 0 ? opt.maxStrings : 200_000;
+  const onChunk = typeof opt.onChunk === "function" ? opt.onChunk : null;
+
+  const leerFehler = (code, meldung, extra = {}) => ({
+    ok: false,
+    komplett: false,
+    format: "xlsx",
+    quelle: "xlsx_lokal_chunks",
+    kopfzeile: [],
+    spaltenAnzahl: 0,
+    chunksGesamt: 0,
+    chunksVerarbeitet: 0,
+    chunksFehlerhaft: 1,
+    gesamtZeilen: 0,
+    gesamtZellen: 0,
+    maxPayloadBytes: 0,
+    neutralisierteFormeln: 0,
+    gekuerzt: Boolean(extra.gekuerzt),
+    chunkFehler: [{ chunkIndex: 0, zeileVon: 1, zeileBis: 1, code, meldung }],
+    hinweise: [meldung],
+    ...(onChunk ? {} : { chunks: [] }),
+    ergebnisHash: chunkSha256({ fehler: code }),
+  });
+
+  const buf = sichereBytes(bytes);
+  if (!buf) return leerFehler("XLSX_LESEFEHLER", "XLSX-Archiv konnte lokal nicht gelesen werden (leer, ungültig oder zu groß).");
+  const archiv = leseZipArchivBegrenzt(buf);
+  if (!archiv.ok) return leerFehler("XLSX_ARCHIV_FEHLER", "XLSX-Archiv konnte lokal nicht gelesen werden.");
+
+  if (archiv.eintraege.has("mimetype") && !archiv.eintraege.has("xl/workbook.xml")) {
+    try {
+      if (leseUtf8Streng(archiv.eintraege.get("mimetype")()).trim() === MIME_ODS) {
+        return leerFehler("ODS_NICHT_UNTERSTUETZT", "OpenDocument-Tabelle (ODS) erkannt — im lokalen Upload-Pfad derzeit nicht unterstützt (bitte als XLSX oder CSV speichern).");
+      }
+    } catch { /* normal als ungültiges XLSX behandeln */ }
+  }
+
+  let ausgewaehlt = null;
+  let ausgewaehltErg = null;
+  let sharedStringsGekuerzt = false;
+  let blattListe = [];
+  try {
+    const pfadLowMap = new Map(archiv.namen.map((n) => [n.toLowerCase(), n]));
+    blattListe = leseArbeitsmappenBlaetter(archiv, pfadLowMap);
+    const ssPfad = archiv.eintraege.has("xl/sharedStrings.xml")
+      ? "xl/sharedStrings.xml"
+      : (pfadLowMap.get("xl/sharedstrings.xml") || null);
+    let sharedStrings = [];
+    if (ssPfad) {
+      const ss = leseSharedStrings(leseUtf8Streng(archiv.eintraege.get(ssPfad)()), maxStrings);
+      sharedStrings = ss.werte;
+      sharedStringsGekuerzt = ss.gekuerzt;
+    }
+    if (sharedStringsGekuerzt) {
+      return leerFehler("SHARED_STRINGS_LIMIT", `Zeichenfolgenliste der Arbeitsmappe überschreitet ${maxStrings} Einträge.`, { gekuerzt: true });
+    }
+    const sichtbare = blattListe.filter((b) => b.sichtbarkeit === "visible" && b.pfad);
+    const kandidaten = sichtbare.length > 0 ? sichtbare : blattListe.filter((b) => b.pfad);
+    if (kandidaten.length > 0) {
+      ausgewaehlt = kandidaten[0];
+      ausgewaehltErg = parseXlsxBlatt(leseUtf8Streng(archiv.eintraege.get(ausgewaehlt.pfad)()), sharedStrings, {
+        maxZeilen: maxGesamtZeilen,
+        maxSpalten,
+      });
+      const erstNorm = normalisiereTabellenKopf(ausgewaehltErg.rohReihen);
+      ausgewaehltErg.norm = erstNorm;
+      const hatRaster = (norm) => norm.spaltenAnzahl >= 2 && (norm.zeilen.length >= 1 || norm.kopfzeilen.length >= 2);
+      if (kandidaten.length > 1 && !hatRaster(erstNorm)) {
+        const scanEnde = Math.min(kandidaten.length, XLSX_MAX_BLATT_SCAN);
+        for (let i = 1; i < scanEnde; i += 1) {
+          const b = kandidaten[i];
+          const bErg = parseXlsxBlatt(leseUtf8Streng(archiv.eintraege.get(b.pfad)()), sharedStrings, {
+            maxZeilen: maxGesamtZeilen,
+            maxSpalten,
+          });
+          const bNorm = normalisiereTabellenKopf(bErg.rohReihen);
+          if (hatRaster(bNorm)) {
+            ausgewaehlt = b;
+            ausgewaehltErg = { ...bErg, norm: bNorm };
+            break;
+          }
+        }
+      }
+    }
+  } catch (err) {
+    return leerFehler(
+      err instanceof TypeError ? "XLSX_UTF8_UNGUELTIG" : "XLSX_LESEFEHLER",
+      err instanceof TypeError
+        ? "XLSX-Archiv enthält ungültiges UTF-8 und konnte lokal nicht gelesen werden."
+        : "XLSX-Archiv konnte lokal nicht gelesen werden.",
+    );
+  }
+
+  if (!ausgewaehltErg || ausgewaehltErg.norm.kopfzeile.length === 0) {
+    return leerFehler("XLSX_LEER", "Kein direkt lesbares Tabellenraster im gewählten Blatt gefunden.");
+  }
+
+  const norm = ausgewaehltErg.norm;
+  const datenStartIdx = norm.uebersprungeneTitelZeilen + norm.kopfzeilen.length;
+  const datenNummern = ausgewaehltErg.zeilenNummern.slice(datenStartIdx);
+  const chunks = onChunk ? null : [];
+  const chunkFehler = [];
+  const hinweise = [];
+  if (ausgewaehltErg.neutralisierteFormeln > 0) hinweise.push(`${ausgewaehltErg.neutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);
+  if (ausgewaehltErg.gekuerzt) {
+    hinweise.push(`XLSX-Extraktion wurde begrenzt (${maxGesamtZeilen} Zeilen, ${maxSpalten} Spalten).`);
+    chunkFehler.push({ chunkIndex: 0, zeileVon: 1, zeileBis: ausgewaehltErg.zeilenGesamt, code: "XLSX_LIMIT_GEKUERZT", meldung: hinweise[hinweise.length - 1] });
+  }
+
+  let chunksGesamt = 0;
+  let chunksVerarbeitet = 0;
+  let chunksFehlerhaft = chunkFehler.length;
+  let maxPayloadBytes = 0;
+  let gesamtZeilen = 0;
+  let gesamtZellen = 0;
+
+  for (const schritt of erzeugeTabellenChunks({
+    kopfzeile: norm.kopfzeile,
+    zeilen: norm.zeilen,
+    zeilenNummern: datenNummern,
+    maxBytes,
+    maxZeilen,
+    format: "xlsx",
+    quelle: ausgewaehlt ? ausgewaehlt.name : "xlsx_lokal_chunks",
+  })) {
+    chunksGesamt += 1;
+    if (!schritt.ok) {
+      chunksFehlerhaft += 1;
+      chunkFehler.push({ chunkIndex: schritt.chunkIndex, zeileVon: schritt.zeileVon, zeileBis: schritt.zeileBis, code: schritt.code, meldung: schritt.meldung });
+      continue;
+    }
+    const c = schritt.chunk;
+    if (c.payloadBytes > maxPayloadBytes) maxPayloadBytes = c.payloadBytes;
+    gesamtZeilen += c.zeilenAnzahl;
+    gesamtZellen += c.zellenAnzahl;
+    chunksVerarbeitet += 1;
+    if (onChunk) onChunk(c);
+    else chunks.push(c);
+  }
+
+  const ok = chunksFehlerhaft === 0 && !ausgewaehltErg.gekuerzt && chunksGesamt > 0;
+  return {
+    ok,
+    komplett: ok && chunksVerarbeitet === chunksGesamt,
+    format: "xlsx",
+    quelle: "xlsx_lokal_chunks",
+    blatt: ausgewaehlt ? ausgewaehlt.name : null,
+    kopfzeile: norm.kopfzeile,
+    kopfzeilen: norm.kopfzeilen,
+    spaltenAnzahl: norm.spaltenAnzahl,
+    zeilenGesamtQuelle: ausgewaehltErg.zeilenGesamt,
+    uebersprungeneTitelZeilen: norm.uebersprungeneTitelZeilen,
+    mehrzeiligerKopf: norm.mehrzeiligerKopf,
+    tabellenLayout: norm.tabellenLayout,
+    transponiert: norm.transponiert,
+    chunksGesamt,
+    chunksVerarbeitet,
+    chunksFehlerhaft,
+    gesamtZeilen,
+    gesamtZellen,
+    maxPayloadBytes,
+    neutralisierteFormeln: ausgewaehltErg.neutralisierteFormeln,
+    formelAnzahl: ausgewaehltErg.formelAnzahl,
+    gekuerzt: ausgewaehltErg.gekuerzt,
+    chunkFehler,
+    hinweise,
+    ...(chunks ? { chunks } : {}),
+    ergebnisHash: chunkSha256({
+      blatt: ausgewaehlt ? ausgewaehlt.name : null,
+      kopfzeile: norm.kopfzeile,
+      chunksGesamt,
+      gesamtZeilen,
+      gesamtZellen,
+      chunkFehler,
+    }),
+  };
 }

@@ -68,6 +68,7 @@ import { Worker } from "node:worker_threads";
 import { randomBytes, createHash } from "node:crypto";
 import { vorschlagBasis } from "./engine/planer-uebernahme.mjs";
 import { RECHENWORKER_MARKE } from "./planer-rechenworker.mjs";
+import { fadenSlotNehmen, fadenBudgetRegistrieren, FADEN_GRUNDLAST_MB } from "./faden-budget.mjs";
 
 /** Kennzeichen aller Grenzwerte dieses Moduls (freigegeben per Betreiberentscheidung E2 am 2026-12-31). */
 export const RECHENPOOL_FREIGABE = "freigegeben (E2, 2026-12-31)";
@@ -529,11 +530,16 @@ export function rechenpoolErzeugen(einst = {}) {
   const aktivNach = new Map();
   /** @type {Map<string, any>} Fingerprint → fertiger Auftrag (wiederverwendbar) */
   const fertigNach = new Map();
-  /** @type {Set<any>} Fäden: { worker, auftrag, fehlerCode, weg } */
+  /** @type {Set<any>} Fäden: { worker, auftrag, fehlerCode, weg, releaseBudget } */
   const faeden = new Set();
   /** @type {Set<Promise<any>>} laufende terminate() */
   const beendend = new Set();
+  const planerFadenMb = speicherHoechstMb(G) + FADEN_GRUNDLAST_MB;
   let geschlossen = false, bedienNr = 0, startNr = 0;
+  const unregisterBudget = fadenBudgetRegistrieren({
+    onFrei: () => { if (!geschlossen) verteilen(); },
+    evictIdle: () => { for (const f of [...faeden]) if (!f.auftrag && !f.weg) fadenWeg(f); },
+  });
   const zaehler = { angenommen: 0, wiederverwendet: 0, abgelehnt: 0, fertig: 0, fehler: 0, zeit: 0, speicher: 0, ausfall: 0, abgebrochen: 0, zuGross: 0,
     faedenGestartet: 0, faedenHoechst: 0, verworfenSpeicher: 0, terminateFrist: 0, abgelehntSpeicher: 0 };
   /** Geschätzte Byte der wartenden Bestandskopien (Summe; laufende sind an den Faden übergeben und zählen nicht). */
@@ -631,6 +637,14 @@ export function rechenpoolErzeugen(einst = {}) {
     if (zustand === ZUSTAENDE.fertig) aufraeumen();   // Gesamtgröße der gehaltenen Ergebnisse sofort einhalten
   }
 
+  /** Reservierten Speicherbudget-Platz eines Fadens genau einmal freigeben. */
+  function budgetFreiVon(f) {
+    if (!f.releaseBudget) return;
+    const r = f.releaseBudget;
+    f.releaseBudget = null;
+    r();
+  }
+
   /** Faden aus dem Pool nehmen und beenden (Zeitüberschreitung, Abbruch, Ausfall, Schließen). Er zählt gegen `worker`, bis terminate() fertig ist. */
   function fadenWeg(f) {
     if (f.weg) return;
@@ -639,14 +653,15 @@ export function rechenpoolErzeugen(einst = {}) {
     /* Review-Hinweis a (Schritt 2): terminate() mit harter Frist. Endet es nicht rechtzeitig (Faden hängt in nativem Code), wird der Platz
        trotzdem frei (Zähler `terminateFrist`) — sonst blockierte ein hängender Faden den Pool für immer. */
     let zeit = null, frei = false;
-    const freigeben = () => { if (frei) return; frei = true; if (zeit) clearTimeout(zeit); beendend.delete(p); verteilen(); };
+    const freigeben = () => { if (frei) return; frei = true; if (zeit) clearTimeout(zeit); beendend.delete(p); budgetFreiVon(f); verteilen(); };
     const p = Promise.race([f.worker.terminate().catch(() => {}),
       new Promise((res) => { zeit = setTimeout(() => { zaehler.terminateFrist++; res(undefined); }, G.terminateMs); zeit.unref(); })]).finally(freigeben);
     beendend.add(p);
   }
 
-  function fadenStarten() {
-    const f = { worker: /** @type {any} */ (null), auftrag: /** @type {any} */ (null), fehlerCode: /** @type {string | null} */ (null), weg: false };
+  /** @param {(() => void) | null} releaseBudget */
+  function fadenStarten(releaseBudget) {
+    const f = { worker: /** @type {any} */ (null), auftrag: /** @type {any} */ (null), fehlerCode: /** @type {string | null} */ (null), weg: false, releaseBudget };
     f.worker = new Worker(datei, {
       workerData: { marke: RECHENWORKER_MARKE }, env: {}, execArgv: [], argv: [],
       resourceLimits: { maxOldGenerationSizeMb: G.speicherMb, maxYoungGenerationSizeMb: G.jungMb },
@@ -661,6 +676,7 @@ export function rechenpoolErzeugen(einst = {}) {
       const a = f.auftrag; f.auftrag = null;
       f.weg = true; faeden.delete(f);
       if (a) beenden(a, ZUSTAENDE.fehler, f.fehlerCode || C.ausfall);
+      budgetFreiVon(f);
       verteilen();
     });
     faeden.add(f);
@@ -694,10 +710,15 @@ export function rechenpoolErzeugen(einst = {}) {
     while (!geschlossen && wartend.length) {
       let f = [...faeden].find((x) => !x.auftrag && !x.weg);
       if (!f && faeden.size + beendend.size >= G.worker) return;   // sterbende Fäden zählen mit (harte Obergrenze)
+      let releaseBudget = null;
+      if (!f) {
+        releaseBudget = fadenSlotNehmen("planer", planerFadenMb);
+        if (!releaseBudget) return;   // gemeinsames Budget voll; Auftrag bleibt in wartend, onFrei ruft verteilen()
+      }
       const i = naechsterIndex(wartend, bedientRaum, bedient);
       const a = wartend.splice(i, 1)[0];
       bedientRaum.set(a.raumKey, bedienNr); bedient.set(a.mandantKey, bedienNr++);
-      try { if (!f) f = fadenStarten(); } catch { beenden(a, ZUSTAENDE.fehler, C.ausfall); continue; }
+      try { if (!f) f = fadenStarten(releaseBudget); } catch { beenden(a, ZUSTAENDE.fehler, C.ausfall); releaseBudget?.(); continue; }
       a.zustand = ZUSTAENDE.laeuft; a.startNr = ++startNr;
       f.auftrag = a; f.fehlerCode = null;
       f.worker.ref();
@@ -832,6 +853,7 @@ export function rechenpoolErzeugen(einst = {}) {
     /** Herunterfahren: alle wartenden und laufenden Aufträge mit `planer-geschlossen` beenden, alle Fäden beenden. Mehrfach aufrufbar. */
     async schliessen() {
       geschlossen = true;
+      unregisterBudget();
       for (const a of aktive()) beenden(a, ZUSTAENDE.fehler, C.geschlossen);
       for (const f of [...faeden]) { f.auftrag = null; fadenWeg(f); }
       await Promise.all([...beendend]);

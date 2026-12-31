@@ -30,18 +30,19 @@
 import { createHash, randomBytes } from "node:crypto";
 import { PLANER_AN, PLANER_EINTEILUNGEN_HOECHST, planerEinstieg, planerModusWirksam } from "./engine/planer.mjs";
 import { planungsreife } from "./engine/planungsreife.mjs";
-import { vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden, patchAnwenden, UEBERNAHME_GRENZE } from "./engine/planer-uebernahme.mjs";
+import { vorschlagBasis, patchAnwenden, UEBERNAHME_GRENZE } from "./engine/planer-uebernahme.mjs";
 import { erfuellungsbericht } from "./engine/erfuellungsbericht.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
 import { dim_, pad } from "./regelwerk.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
+import { nachgeben } from "./nachgeben.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { freigegebeneMonate, planFreigabeAktiv } from "./planfreigabe.mjs";
 import { entwurfsziel, entwurfVorbereiten, entwurfGrundlage, entwurfHashVon, patchInEntwurf, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 import { kiPauseAktiv, kiPlanerEntscheidung, kiSteuerungUnlesbar } from "./ki-steuerung.mjs";
-import { auftragStarten, bestandZuGrossFuerAuftrag } from "./planer-auftrag.mjs";
+import { auftragStarten, bestandZuGrossFuerAuftrag, uebernahmeImPoolRechnen } from "./planer-auftrag.mjs";
 import { planerRechenstandAus } from "./planer-berichtigung.mjs";
 import { modulBerichtigungAn, berichtWunschAn } from "./schalter.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
@@ -986,9 +987,18 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
 
     const rechen = planerRechenstandAus(ev ? ev.sicht : m, { an: modulBerichtigungAn() });
     const mr = rechen.m;
+    const poolBesitz = Object.freeze({
+      raum,
+      mandantId: String(m.id),
+      wer: sitzung.person !== null && sitzung.person !== undefined ? `p:${sitzung.person}` : `r:${sitzung.rolle}`,
+    });
 
     if (!bestaetigt) {
-      const p = /** @type {any} */ (uebernahmePruefen(mr, ym, vorschlag, auswahl, kontext));
+      await nachgeben();
+      const p = /** @type {any} */ (await uebernahmeImPoolRechnen({
+        art: "uebernahme-pruefen", besitz: poolBesitz, m: mr, ym, heute,
+        vorschlag, auswahl, kontext,
+      }));
       if (!p.ok) return autoFehler(p.grund, abgelehntAus(p));
       return {
         status: 200,
@@ -1007,8 +1017,13 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
       };
     }
 
-    const r = /** @type {any} */ (uebernahmeAnwenden(mr, ym, vorschlag, auswahl, kontext));
+    await nachgeben();
+    const r = /** @type {any} */ (await uebernahmeImPoolRechnen({
+      art: "uebernahme-anwenden", besitz: poolBesitz, m: mr, ym, heute,
+      vorschlag, auswahl, kontext,
+    }));
     if (!r.ok) return autoFehler(r.grund, abgelehntAus(r));
+    await nachgeben();
 
     const id = `pu-${randomBytes(16).toString("hex")}`;
     let neuM, satz;
