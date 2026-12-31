@@ -67,6 +67,7 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  *   tageslimitAnteil?: number,
  *   tageslimitMinCredits?: number,
  *   warnstufen?: readonly number[],
+ *   praxistestSteuerung?: { istTestMandant: Function, pruefeUndGrenzen: Function } | null,
  *   ausgabeTokenMax?: number,
  *   fristMs?: number,
  *   zeiten?: Record<string, any>,
@@ -140,6 +141,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.tageslimitAnteil !== undefined ? { tageslimitAnteil: deps.tageslimitAnteil } : {}),
     ...(deps.tageslimitMinCredits !== undefined ? { tageslimitMinCredits: deps.tageslimitMinCredits } : {}),
     warnstufen: deps.warnstufen ?? WARNSTUFEN_2027,
+    ...(deps.praxistestSteuerung !== undefined ? { praxistestSteuerung: deps.praxistestSteuerung } : {}),
     senke: deps.senke,
   });
   if (deps.startStand !== undefined) limits.ladeStand(deps.startStand);
@@ -151,6 +153,10 @@ export function erzeugeGeminiLaufzeit(deps) {
     budgetMikroEuro: fensterBudgetMikro,
     jetzt: jetztFn,
   });
+  const praxistestSteuerung = deps.praxistestSteuerung ?? null;
+  const praxistestKostenfenster = praxistestSteuerung
+    ? erzeugeKostenfenster({ budgetMikroEuro: 2_000_000, jetzt: jetztFn })
+    : null;
   const circuitBreaker = erzeugeCircuitBreaker({
     ...(deps.circuitBreaker && typeof deps.circuitBreaker === "object" ? deps.circuitBreaker : {}),
     jetzt: jetztFn,
@@ -201,22 +207,48 @@ export function erzeugeGeminiLaufzeit(deps) {
       fetchFn: deps.fetchFn,
       netzFreigabe: gateOffen,
     });
-    const fensterTransport = kostenfensterTransport(httpTransport, {
+    const berechneKostenMax = (eingabe) => {
+      const maxEingabeTokens = maxEingabeFuerTransportEingabe(eingabe);
+      if (!Number.isSafeInteger(maxEingabeTokens) || maxEingabeTokens <= 0) return Infinity;
+      const grenzen = { maxEingabeTokens };
+      if (eingabe && Number.isInteger(eingabe.maxAusgabeTokens) && eingabe.maxAusgabeTokens > 0) {
+        grenzen.maxAusgabeTokens = eingabe.maxAusgabeTokens;
+      }
+      return kostenrechner.kostenMaxJeStufe(stufeFuerTransportEingabe(eingabe), grenzen);
+    };
+    const berechneKostenIst = (eingabe, res) => kostenrechner.kostenIst(
+      stufeFuerTransportEingabe(eingabe),
+      res && res.daten ? res.daten.nutzung : null,
+    );
+    const regulaeresFensterTransport = kostenfensterTransport(httpTransport, {
       fenster: kostenfenster,
-      kostenMax: (eingabe) => {
-        const maxEingabeTokens = maxEingabeFuerTransportEingabe(eingabe);
-        if (!Number.isSafeInteger(maxEingabeTokens) || maxEingabeTokens <= 0) return Infinity;
-        const grenzen = { maxEingabeTokens };
-        if (eingabe && Number.isInteger(eingabe.maxAusgabeTokens) && eingabe.maxAusgabeTokens > 0) {
-          grenzen.maxAusgabeTokens = eingabe.maxAusgabeTokens;
-        }
-        return kostenrechner.kostenMaxJeStufe(stufeFuerTransportEingabe(eingabe), grenzen);
-      },
-      kostenIst: (eingabe, res) => kostenrechner.kostenIst(
-        stufeFuerTransportEingabe(eingabe),
-        res && res.daten ? res.daten.nutzung : null,
-      ),
+      kostenMax: berechneKostenMax,
+      kostenIst: berechneKostenIst,
     });
+    const praxistestFensterTransport = praxistestKostenfenster
+      ? kostenfensterTransport(httpTransport, {
+        fenster: praxistestKostenfenster,
+        kostenMax: berechneKostenMax,
+        kostenIst: berechneKostenIst,
+      })
+      : null;
+    const istAktiverPraxistestAufruf = (eingabe) => {
+      if (!praxistestSteuerung || !praxistestFensterTransport) return false;
+      const kennung = typeof eingabe?.mandantId === "string" && eingabe.mandantId.trim()
+        ? eingabe.mandantId.trim()
+        : (typeof eingabe?.betrieb === "string" && eingabe.betrieb.trim() ? eingabe.betrieb.trim() : "");
+      if (!kennung) return false;
+      try {
+        return praxistestSteuerung.istTestMandant(kennung, jetztFn()) === true;
+      } catch {
+        return false;
+      }
+    };
+    const fensterTransport = praxistestFensterTransport
+      ? (eingabe) => (istAktiverPraxistestAufruf(eingabe)
+        ? praxistestFensterTransport(eingabe)
+        : regulaeresFensterTransport(eingabe))
+      : regulaeresFensterTransport;
     transport = circuitBreakerTransport(fensterTransport, {
       breaker: circuitBreaker,
       istLokaleSperre: istKostenfensterStopp,
@@ -313,6 +345,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     registry,
     kostenrechner,
     kostenfenster,
+    ...(praxistestKostenfenster ? { praxistestKostenfenster } : {}),
     circuitBreaker,
     anbieter,
     limits,

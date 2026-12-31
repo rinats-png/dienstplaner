@@ -1,7 +1,7 @@
 /* ==========================================================================
    BETREIBER-HANDLER: INTELLIGENCE – KOSTEN & VERBRAUCH (auto-geladen über server.mjs)
 
-   Alle 7 ausschließlich für reguläre Betreiber-Sitzungen mit 2FA bestimmten
+   Alle 8 ausschließlich für reguläre Betreiber-Sitzungen mit 2FA bestimmten
    Endpunkte unter eigenem Betreiber-Präfix `/api/betreiber/ki-kosten/*`:
      GET  /api/betreiber/ki-kosten/uebersicht?zeitraum=&von=&bis=&kategorie=
      GET  /api/betreiber/ki-kosten/kunden?zeitraum=&suche=&tarif=&warnstatus=&sort=&richtung=
@@ -9,6 +9,7 @@
      POST /api/betreiber/ki-kosten/simulation
      POST /api/betreiber/ki-kosten/google-import
      POST /api/betreiber/ki-kosten/guthaben-stand
+     POST /api/betreiber/ki-kosten/praxistest-budget
      GET  /api/betreiber/ki-kosten/export?format=json|csv&zeitraum=
 
    Schranken (fail closed, § 11):
@@ -21,7 +22,7 @@
    - POST erfordert `herkunftErlaubt(req)` (403), Byte-Limit (413), `zuTief` (400),
      frische Sitzung (< 20 Min., 401) sowie `betreiberFaktorFrisch` für
      mutierende Aktionen (`/google-import` bei `modus === "uebernehmen"`,
-     `/guthaben-stand`).
+     `/guthaben-stand`, `/praxistest-budget`).
    - Rate-Limit via `bremse("auskunft", kennungPerson(s))`.
    - Kopfzeilen: `cache-control: no-store`, `x-content-type-options: nosniff`.
    - Strikte Regex-Weißliste für `mandantId`, Pfad-Traversal-/Injektionsschutz.
@@ -52,6 +53,9 @@
        `guthabenStandAktualisieren({ store, eingabe, env, unterSperre, jetzt })`
    - `budget-ueberwachung.mjs` (`budgetUeberwachung`):
        `budgetUeberwachungAuswerten({ store, verbrauch, kunden, guthaben, env, jetzt })`
+   - `praxistest-budget.mjs` (`praxistestBudget`):
+       `praxistestStatusLesen({ store, guthaben, budgetStatus, env, jetzt })`
+       `praxistestAktionAusfuehren({ store, aktion, eingabe, env, unterSperre, jetzt })`
    ========================================================================== */
 
 import { getStore } from "../lib/ablage.mjs";
@@ -130,7 +134,15 @@ const MONITORING_MODULE = Object.freeze({
   googleAbgleich: "google-abgleich.mjs",
   guthabenStatus: "guthaben-status.mjs",
   budgetUeberwachung: "budget-ueberwachung.mjs",
+  praxistestBudget: "praxistest-budget.mjs",
 });
+
+const ERLAUBTE_PRAXISTEST_AKTIONEN = new Set([
+  "vorbereiten", "aktivieren", "phase", "beenden", "zuruecksetzen",
+]);
+const PRAXISTEST_PHASE_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const PRAXISTEST_PRAEFIX_RE = /^[A-Za-z0-9_-]{2,32}$/;
+const PRAXISTEST_TEXT_MAX = 240;
 
 class ModulFehler extends Error {
   constructor(status, code, nachricht) {
@@ -629,6 +641,33 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
     const warnListe = Array.isArray(budgetErgebnis)
       ? budgetErgebnis
       : (Array.isArray(budgetErgebnis?.warnungen) ? budgetErgebnis.warnungen : []);
+    let praxistest = null;
+    if (!qa) {
+      if (budgetErgebnis && typeof budgetErgebnis === "object" && Object.hasOwn(budgetErgebnis, "praxistest") && budgetErgebnis.praxistest !== undefined) {
+        praxistest = budgetErgebnis.praxistest;
+      } else {
+        try {
+          const ptMod = await monitoringModulLaden("praxistestBudget", deps);
+          if (ptMod && typeof ptMod.praxistestStatusLesen === "function") {
+            praxistest = (await ptMod.praxistestStatusLesen({
+              store: kiStore,
+              guthaben,
+              budgetStatus,
+              env,
+              jetzt: () => jetztMs,
+            })) ?? null;
+          } else if (ptMod && typeof ptMod.ladePraxistestStatus === "function") {
+            praxistest = (await ptMod.ladePraxistestStatus(kiStore, {
+              guthaben,
+              jetzt: () => jetztMs,
+            })) ?? null;
+          }
+        } catch (e) {
+          if (!(e instanceof ModulFehler && e.code === "MODUL_NICHT_VERFUEGBAR")) throw e;
+          praxistest = null;
+        }
+      }
+    }
     return jsonAntwort(ausgabeBereinigen({
       ok: true,
       zeitraum: param.zeitraum,
@@ -642,6 +681,7 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
       guthaben,
       warnungen: warnListe,
       googleAbgleich,
+      praxistest: qa ? null : (praxistest ?? null),
       ...(kpisBase ? { kpis: kpisBase } : {}),
       ...(wirtschaftlichkeit?.diagramme ? { diagramme: wirtschaftlichkeit.diagramme } : {}),
       ...(wirtschaftlichkeit?.p1Warnung !== undefined ? { p1Warnung: wirtschaftlichkeit.p1Warnung } : {}),
@@ -1175,7 +1215,121 @@ export async function kiKostenExportHandler(req, deps = {}) {
   }
 }
 
-/** Zentraler Verteiler für alle 7 Routen des KI-Kosten-Monitorings. */
+/** Handler 8: POST /api/betreiber/ki-kosten/praxistest-budget */
+export async function kiKostenPraxistestBudgetHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "praxistest-budget: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "praxistest-budget");
+  if (auth.antwort) return auth.antwort;
+  const qaSperre = await qaSchreibsperrePruefen(auth, deps, "praxistest-budget");
+  if (qaSperre) return qaSperre;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "praxistest-budget: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_GUTHABEN_BYTES);
+  if (body.antwort) return body.antwort;
+  const rumpf = body.rumpf;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(auth, deps, rumpf.zweifaktor, "KI-Kosten Praxistest-Budget");
+  if (faktorFehler) return faktorFehler;
+
+  const aktion = typeof rumpf.aktion === "string" ? rumpf.aktion.trim() : "";
+  if (!ERLAUBTE_PRAXISTEST_AKTIONEN.has(aktion)) {
+    return jsonAntwort({ fehler: "Ungültige Praxistest-Aktion.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+
+  const eingabe = {};
+  if (Object.hasOwn(rumpf, "mandantId") && rumpf.mandantId !== null && rumpf.mandantId !== "") {
+    if (typeof rumpf.mandantId !== "string" || !MANDANT_ID_RE.test(rumpf.mandantId.trim())) {
+      return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.mandantId = rumpf.mandantId.trim();
+  }
+  if (Object.hasOwn(rumpf, "mandantPraefix") && rumpf.mandantPraefix !== null && rumpf.mandantPraefix !== "") {
+    if (typeof rumpf.mandantPraefix !== "string" || !PRAXISTEST_PRAEFIX_RE.test(rumpf.mandantPraefix.trim())) {
+      return jsonAntwort({ fehler: "Ungültiges Mandantenpräfix.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.mandantPraefix = rumpf.mandantPraefix.trim();
+  }
+  if (Object.hasOwn(rumpf, "phase") && rumpf.phase !== null && rumpf.phase !== "") {
+    if (typeof rumpf.phase !== "string" || !PRAXISTEST_PHASE_RE.test(rumpf.phase.trim())) {
+      return jsonAntwort({ fehler: "Ungültige Praxistest-Phase.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.phase = rumpf.phase.trim();
+  }
+  if (aktion === "phase" && !eingabe.phase) {
+    return jsonAntwort({ fehler: "Phase ist erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
+  }
+  for (const feld of ["tagesBudgetEuro", "monatsBudgetEuro", "fensterBudgetEuro", "reserveSchutzEuro"]) {
+    if (!Object.hasOwn(rumpf, feld)) continue;
+    const p = dezimalZahlPruefen(rumpf[feld], { min: 0, max: 1000 });
+    if (!p.ok) return jsonAntwort({ fehler: `Ungültiger Betrag für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    if (p.wert !== undefined) eingabe[feld] = p.wert;
+  }
+  if (Object.hasOwn(rumpf, "maxLaufzeitStunden")) {
+    const p = dezimalZahlPruefen(rumpf.maxLaufzeitStunden, { min: 0, max: 168 });
+    if (!p.ok) return jsonAntwort({ fehler: "Ungültige Laufzeit.", code: "KI_KOSTEN_EINGABE" }, 400);
+    if (p.wert !== undefined) eingabe.maxLaufzeitStunden = p.wert;
+  }
+  for (const feld of ["bestaetigt", "phaseBestaetigt"]) {
+    if (!Object.hasOwn(rumpf, feld) || rumpf[feld] === undefined) continue;
+    if (typeof rumpf[feld] !== "boolean") {
+      return jsonAntwort({ fehler: `${feld} muss boolean sein.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe[feld] = rumpf[feld];
+  }
+  if (Object.hasOwn(rumpf, "gueltigBisIso") && rumpf.gueltigBisIso !== null && rumpf.gueltigBisIso !== "") {
+    if (typeof rumpf.gueltigBisIso !== "string" || Number.isNaN(Date.parse(rumpf.gueltigBisIso))) {
+      return jsonAntwort({ fehler: "Ungültiges Ablaufdatum (ISO-8601).", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.gueltigBisIso = rumpf.gueltigBisIso;
+  }
+  if (Object.hasOwn(rumpf, "quelle") && rumpf.quelle !== null && rumpf.quelle !== "") {
+    if (typeof rumpf.quelle !== "string" || !QUELLE_RE.test(rumpf.quelle.trim()) || GEHEIM_TEXT_RE.test(rumpf.quelle)) {
+      return jsonAntwort({ fehler: "Ungültige Quellenangabe.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.quelle = rumpf.quelle.trim();
+  }
+  for (const feld of ["grund", "begruendung"]) {
+    if (!Object.hasOwn(rumpf, feld) || rumpf[feld] === null || rumpf[feld] === "") continue;
+    if (typeof rumpf[feld] !== "string") {
+      return jsonAntwort({ fehler: `Ungültige Angabe für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    const bereinigtText = rumpf[feld].trim();
+    // eslint-disable-next-line no-control-regex
+    if (bereinigtText.length > PRAXISTEST_TEXT_MAX || /[\u0000-\u001F\u007F]/.test(bereinigtText) || GEHEIM_TEXT_RE.test(bereinigtText)) {
+      return jsonAntwort({ fehler: `Ungültige Angabe für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe[feld] = bereinigtText;
+  }
+
+  try {
+    const kiStore = await kiStoreAus(deps);
+    const ptMod = await monitoringModulLaden("praxistestBudget", deps);
+    if (!ptMod || typeof ptMod.praxistestAktionAusfuehren !== "function") {
+      throw new ModulFehler(503, "MODUL_NICHT_VERFUEGBAR", "Praxistest-Budget-Adapter ist nicht verfügbar.");
+    }
+    const ergebnis = await ptMod.praxistestAktionAusfuehren({
+      store: kiStore,
+      aktion,
+      eingabe,
+      env: envAus(deps),
+      unterSperre: sperreAus(deps),
+      jetzt: () => jetztMs,
+    });
+    await auditSchreiben(deps, auth.kennung, "ok", `praxistest-budget: ${aktion}`, { rolle: auth.sitzung.rolle });
+    return jsonAntwort(ausgabeBereinigen({ ok: true, aktion, praxistest: ergebnis }), 200);
+  } catch (e) {
+    await auditSchreiben(deps, auth.kennung, "fehler", `praxistest-budget: ${aktion} fehlgeschlagen`, { rolle: auth.sitzung.rolle });
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Zentraler Verteiler für alle 8 Routen des KI-Kosten-Monitorings. */
 export async function kiKostenBehandeln(req, deps = {}) {
   const rohPfad = rohPfadAusUrl(req.url);
   if (pfadVerdaechtig(rohPfad)) {
@@ -1205,6 +1359,7 @@ export async function kiKostenBehandeln(req, deps = {}) {
   if (pfad === `${KI_KOSTEN_BASIS}/simulation`) return kiKostenSimulationHandler(req, deps);
   if (pfad === `${KI_KOSTEN_BASIS}/google-import`) return kiKostenGoogleImportHandler(req, deps);
   if (pfad === `${KI_KOSTEN_BASIS}/guthaben-stand`) return kiKostenGuthabenStandHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/praxistest-budget`) return kiKostenPraxistestBudgetHandler(req, deps);
   if (pfad === `${KI_KOSTEN_BASIS}/export`) return kiKostenExportHandler(req, deps);
   return jsonAntwort({ fehler: "Unbekannter Pfad." }, 404);
 }
