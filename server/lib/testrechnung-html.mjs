@@ -156,7 +156,7 @@ export function testrechnungSummenBerechnen(rechnung) {
   const zwischensummeCent = positionen.reduce((s, p) => s + euroZuCent(p.betragEuro), 0);
   const rabattCent = Math.min(zwischensummeCent, euroZuCent(Number(r.rabattBetragEuro || 0)));
   const nettoCent = Math.max(0, zwischensummeCent - rabattCent);
-  let rohSteuer = r.betreiber && typeof r.betreiber === "object" && r.betreiber.kleinunternehmer === true ? 0 : 19;
+  let rohSteuer = 19;
   if (r.betreiber && typeof r.betreiber === "object" && r.betreiber.kleinunternehmer === true) {
     rohSteuer = 0;
   } else if (r.steuersatz !== undefined) {
@@ -278,7 +278,9 @@ export function testrechnungHtmlErzeugen(rechnung) {
     ? `<p class="fuss">${htmlEscape(r.steuerHinweis)}</p>`
     : kleinunternehmer
       ? `<p class="fuss">Hinweis: Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).</p>`
-      : `<p class="fuss">Hinweis: USt.-Satz (${htmlEscape(String(summen.steuersatz).replace(".", ","))} %) ist konfigurierbar und dient als Platzhalter bis zur finalen steuerlichen Prüfung.</p>`;
+      : summen.steuersatz === 0
+        ? `<p class="fuss">Hinweis: 0 % USt — Grund der Steuerbefreiung bzw. Steuerschuldumkehr prüfen (§ 14 Abs. 4 Nr. 8 / § 14a UStG).</p>`
+        : `<p class="fuss">Hinweis: Regelbesteuerung — Preise netto zzgl. ${htmlEscape(String(summen.steuersatz).replace(".", ","))} % gesetzlicher Umsatzsteuer.</p>`;
 
   return `<!doctype html>
 <html lang="de">

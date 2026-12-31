@@ -1052,6 +1052,21 @@ export function extrahiereServerDiagnose(daten, opt = {}) {
   const offeneAnzahl = typeof d.offenePflegefelder?.anzahl === "number"
     ? d.offenePflegefelder.anzahl
     : (typeof val?.offenePflegefelder?.anzahl === "number" ? val.offenePflegefelder.anzahl : null);
+  const rohBereitschaft = istObjekt(d.freigabeBereitschaft) ? d.freigabeBereitschaft : null;
+  const freigabeBereitschaft = rohBereitschaft
+    ? {
+      bereitZurAktivierung: rohBereitschaft.bereitZurAktivierung === true,
+      regelregisterWirksam: rohBereitschaft.regelregisterWirksam === true,
+      compileTimeSperre: rohBereitschaft.compileTimeSperre === true,
+      offeneFelderAnzahl: typeof rohBereitschaft.offeneFelderAnzahl === "number" ? rohBereitschaft.offeneFelderAnzahl : null,
+      felderOhneFundstelle: Array.isArray(rohBereitschaft.felderOhneFundstelle)
+        ? rohBereitschaft.felderOhneFundstelle.filter((x) => typeof x === "string" && x.trim())
+        : [],
+      blockierer: Array.isArray(rohBereitschaft.blockierer)
+        ? rohBereitschaft.blockierer.filter((x) => typeof x === "string" && x.trim())
+        : [],
+    }
+    : null;
   const hatInhalt = Boolean(
     valFehler.length
     || arbzgVerstoesse.length
@@ -1060,6 +1075,7 @@ export function extrahiereServerDiagnose(daten, opt = {}) {
     || konflikte.length
     || planpruefung
     || ueberlappungen.length
+    || freigabeBereitschaft
     || (opt?.aktion === "pruefen")
     || (opt?.ok === false),
   );
@@ -1077,6 +1093,7 @@ export function extrahiereServerDiagnose(daten, opt = {}) {
     planpruefung,
     ueberlappungen,
     offeneAnzahl,
+    freigabeBereitschaft,
   };
 }
 

@@ -2,7 +2,7 @@
    W22-07 — E7.4 PB-35 Kundeneingabe, Nachvollziehbarkeit, gesetzliche
    Referenzen & REGELREGISTER_WIRKSAM-Bereitschaft
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,6 +31,7 @@ import {
   pruefeBranchenRegeln25Stand,
 } from "../server/lib/tarifdaten/index.mjs";
 import { BranchenregelwerkeEditor } from "../src/ansichten/BranchenregelwerkeEditor.jsx";
+import { extrahiereServerDiagnose } from "../src/lib/branchenregelwerk-ui-hilfen.js";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WIRT = "127.0.0.1:3000";
@@ -472,5 +473,245 @@ describe("W22-07: REGELREGISTER_WIRKSAM-Sperre, Bereitschaftsprüfung & UI/320px
       eingebettet: true,
     }));
     expect(multiHtml).toContain('value="LRV NW § 75 "');
+  });
+});
+
+function erstelleHooksTreiber() {
+  const states = [];
+  const callbacks = [];
+  const effects = [];
+  let cursor = 0;
+  let cbCursor = 0;
+  let effectCursor = 0;
+
+  const reactMock = {
+    createElement: h,
+    isValidElement: (x) => Boolean(x && typeof x === "object" && "$$typeof" in x),
+    cloneElement: (el, props) => ({ ...el, props: { ...el.props, ...props } }),
+    useId: () => "w2207-id",
+    useRef: (init) => {
+      const idx = cursor;
+      cursor += 1;
+      if (!(idx in states)) states[idx] = { current: init };
+      return states[idx];
+    },
+    useState: (init) => {
+      const idx = cursor;
+      cursor += 1;
+      if (!(idx in states)) states[idx] = typeof init === "function" ? init() : init;
+      const setState = (wert) => {
+        states[idx] = typeof wert === "function" ? wert(states[idx]) : wert;
+      };
+      return [states[idx], setState];
+    },
+    useCallback: (fn, deps) => {
+      const idx = cbCursor;
+      cbCursor += 1;
+      const alt = callbacks[idx];
+      const geaendert = !alt
+        || !Array.isArray(deps)
+        || !Array.isArray(alt.deps)
+        || deps.length !== alt.deps.length
+        || deps.some((d, i) => !Object.is(d, alt.deps[i]));
+      if (geaendert) callbacks[idx] = { fn, deps };
+      return callbacks[idx].fn;
+    },
+    useMemo: (fn) => fn(),
+    useEffect: (fn, deps) => {
+      const idx = effectCursor;
+      effectCursor += 1;
+      const alt = effects[idx];
+      const geaendert = !alt
+        || !Array.isArray(deps)
+        || !Array.isArray(alt.deps)
+        || deps.length !== alt.deps.length
+        || deps.some((d, i) => !Object.is(d, alt.deps[i]));
+      if (geaendert) effects[idx] = { fn, deps, pending: true };
+    },
+  };
+
+  const render = (Komponente, props) => {
+    cursor = 0;
+    cbCursor = 0;
+    effectCursor = 0;
+    const baum = Komponente(props);
+    for (const eff of effects) {
+      if (eff && eff.pending) {
+        eff.pending = false;
+        eff.fn();
+      }
+    }
+    return baum;
+  };
+
+  return { reactMock, render };
+}
+
+function findeAlle(knoten, praedikat, ergebnis = []) {
+  if (!knoten || typeof knoten !== "object") return ergebnis;
+  if (Array.isArray(knoten)) {
+    for (const k of knoten) findeAlle(k, praedikat, ergebnis);
+    return ergebnis;
+  }
+  if (praedikat(knoten)) ergebnis.push(knoten);
+  if (knoten.props && knoten.props.children) findeAlle(knoten.props.children, praedikat, ergebnis);
+  return ergebnis;
+}
+
+function textInhalt(knoten) {
+  if (knoten === null || knoten === undefined || typeof knoten === "boolean") return "";
+  if (typeof knoten === "string" || typeof knoten === "number") return String(knoten);
+  if (Array.isArray(knoten)) return knoten.map(textInhalt).join("");
+  if (typeof knoten === "object" && knoten.props && knoten.props.children !== undefined) {
+    return textInhalt(knoten.props.children);
+  }
+  return "";
+}
+
+describe("W23-02 #8: Interaktive Leerzeichen-/320px-Prüfung & freigabeBereitschaft im Import-Flow", () => {
+  afterEach(() => {
+    vi.doUnmock("react");
+    vi.resetModules();
+  });
+
+  it("extrahiereServerDiagnose übernimmt freigabeBereitschaft auch als einziges Diagnosefeld und weist ungültige Typen ab", () => {
+    const bereitschaft = {
+      bereitZurAktivierung: false,
+      regelregisterWirksam: false,
+      compileTimeSperre: true,
+      offeneFelderAnzahl: 2,
+      felderOhneFundstelle: ["pflegePersonalbemessungS113c.fundstelle"],
+      blockierer: ["Zentrale Regelregister-Überlagerung ist im Build noch gesperrt."],
+    };
+    const diag = extrahiereServerDiagnose({ freigabeBereitschaft: bereitschaft }, { aktion: "importieren", ok: true });
+    expect(diag).not.toBeNull();
+    expect(diag.freigabeBereitschaft).toMatchObject({
+      bereitZurAktivierung: false,
+      regelregisterWirksam: false,
+      compileTimeSperre: true,
+      offeneFelderAnzahl: 2,
+      felderOhneFundstelle: ["pflegePersonalbemessungS113c.fundstelle"],
+      blockierer: ["Zentrale Regelregister-Überlagerung ist im Build noch gesperrt."],
+    });
+    expect(extrahiereServerDiagnose({ freigabeBereitschaft: "ungueltig" }, { aktion: "importieren", ok: true })).toBeNull();
+  });
+
+  it("erhält Leerzeichen beim interaktiven Tippen in LRV-Fundstelle, trimmt stand und wahrt 320px-Regeln", async () => {
+    const treiber = erstelleHooksTreiber();
+    vi.resetModules();
+    vi.doMock("react", () => ({ default: treiber.reactMock, ...treiber.reactMock }));
+    const { BranchenregelwerkeEditor: InteraktivEditor } = await import("../src/ansichten/BranchenregelwerkeEditor.jsx");
+
+    const rw = vorlageFuerBranchenpaket("pflege");
+    const props = {
+      initialRegelwerk: rw,
+      darfSchreibenOverride: true,
+      eingebettet: true,
+      stichtag: "2026-12-31",
+    };
+
+    let baum = treiber.render(InteraktivEditor, props);
+    const fundstelleInput = findeAlle(baum, (n) => n.props?.["aria-label"] === "Fundstelle Landesrahmenvertrag")[0];
+    expect(fundstelleInput).toBeTruthy();
+    fundstelleInput.props.onChange({ target: { value: "LRV NW § 75 " } });
+
+    baum = treiber.render(InteraktivEditor, props);
+    const fundstelleNach = findeAlle(baum, (n) => n.props?.["aria-label"] === "Fundstelle Landesrahmenvertrag")[0];
+    expect(fundstelleNach.props.value).toBe("LRV NW § 75 ");
+
+    const standInput = findeAlle(baum, (n) => n.props?.["aria-label"] === "Stand Landesrahmenvertrag")[0];
+    expect(standInput).toBeTruthy();
+    standInput.props.onChange({ target: { value: "2026-12-31 " } });
+
+    baum = treiber.render(InteraktivEditor, props);
+    const standNach = findeAlle(baum, (n) => n.props?.["aria-label"] === "Stand Landesrahmenvertrag")[0];
+    expect(standNach.props.value).toBe("2026-12-31");
+
+    const css = await readFile(path.join(WURZEL, "src/crystal15/automatisierung-ui.css"), "utf8");
+    expect(css).toMatch(/\.p0-einlass[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+    expect(css).toMatch(/\.p0-reife-text[\s\S]*?min-width:\s*0;[\s\S]*?overflow-wrap:\s*anywhere;/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*640px\)[\s\S]*?\.p0-aktionen\s*\{\s*width:\s*100%;\s*\}/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*420px\)[\s\S]*?white-space:\s*normal;/);
+    expect(css).toMatch(/@media\s*\(max-width:\s*359px\)[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  });
+
+  it("rendert freigabeBereitschaft aus der Server-Importvorschau (uebernehmen: false) ohne interne Kennungen", async () => {
+    const treiber = erstelleHooksTreiber();
+    vi.resetModules();
+    vi.doMock("react", () => ({ default: treiber.reactMock, ...treiber.reactMock }));
+    const { BranchenregelwerkeEditor: InteraktivEditor } = await import("../src/ansichten/BranchenregelwerkeEditor.jsx");
+
+    const rw = vorlageFuerBranchenpaket("pflege");
+    rw.pflegePersonalbemessungS113c.fachkraftAnteilZiel = 0.5;
+    rw.pflegePersonalbemessungS113c.versorgungsform = "vollstationaer";
+    const exp = exportiereBranchenregelwerk(rw);
+    expect(exp.ok).toBe(true);
+
+    const serverBereitschaft = {
+      bereitZurAktivierung: false,
+      regelregisterWirksam: false,
+      compileTimeSperre: true,
+      ankerVorhanden: false,
+      validierungOk: true,
+      geltungStatus: "gueltig",
+      grundgeruest: true,
+      offeneFelderAnzahl: 3,
+      felderOhneFundstelle: ["pflegePersonalbemessungS113c.fundstelle", "pflegePersonalbemessungS113c.stand"],
+      blockierer: [
+        "Zentrale Regelregister-Überlagerung ist im Build noch gesperrt.",
+        "2 gepflegter Wert(e) ohne Fundstelle oder Stand-Datum.",
+      ],
+    };
+
+    const apiFetch = vi.fn(async (_url, opt = {}) => {
+      if (opt.method === "GET") {
+        return { ok: true, status: 200, json: async () => ({ ok: true, regelwerke: [] }) };
+      }
+      const body = JSON.parse(opt.body);
+      expect(body.aktion).toBe("importieren");
+      expect(body.uebernehmen).toBe(false);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          vorschau: true,
+          regelwerk: rw,
+          offenePflegefelder: { anzahl: 3 },
+          freigabeBereitschaft: serverBereitschaft,
+        }),
+      };
+    });
+
+    const props = {
+      sitz: { rolle: "leitung", person: { id: "l-imp", rolle: "leitung" }, mandant: { id: "m-pf", branche: "pflege", pakete: ["pflege"] } },
+      apiFetch,
+      initialRegelwerk: rw,
+      darfSchreibenOverride: true,
+      eingebettet: true,
+      stichtag: "2026-12-31",
+    };
+
+    let baum = treiber.render(InteraktivEditor, props);
+    await new Promise((r) => setTimeout(r, 0));
+    baum = treiber.render(InteraktivEditor, props);
+
+    const textarea = findeAlle(baum, (n) => n.props?.["aria-label"] === "JSON für Import")[0];
+    expect(textarea).toBeTruthy();
+    textarea.props.onChange({ target: { value: exp.json } });
+
+    baum = treiber.render(InteraktivEditor, props);
+    const importBtn = findeAlle(baum, (n) => typeof n.props?.onClick === "function" && textInhalt(n).includes("JSON-Text importieren"))[0];
+    expect(importBtn).toBeTruthy();
+    await importBtn.props.onClick();
+
+    baum = treiber.render(InteraktivEditor, props);
+    const txt = textInhalt(baum);
+    expect(apiFetch.mock.calls.some(([, opt]) => opt?.method === "POST")).toBe(true);
+    expect(txt).toContain("Aktivierungsbereitschaft (Servervorschau)");
+    expect(txt).toContain("Zentrale Regelregister-Überlagerung ist im Build noch gesperrt.");
+    expect(txt).toContain("2 gepflegter Wert(e) ohne Fundstelle oder Stand-Datum.");
+    expect(txt).toContain("pflegePersonalbemessungS113c.fundstelle");
+    expect(txt).not.toMatch(/\b(?:PB-35|W12|P31|REGELREGISTER_WIRKSAM|Crystal\s+1\.\d|Version\s+\d|v\d+\.\d+)\b/i);
   });
 });

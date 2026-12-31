@@ -893,3 +893,47 @@ describe("Wave 13B #11: Excel-Seriendatum (1900-Epoche inkl. Schaltjahr-Bug)", (
     expect(vertraegeDoc.find((v) => v.vertragId === "V-1404").beginnAm).toBe("2026-01-01");
   });
 });
+
+describe("W26-09 XRechnung B-04 / CreditNote-381 Härtung", () => {
+  it("respektiert ustSatz (7 / 0) wenn steuersatz nicht gesetzt ist", () => {
+    const r7 = vollRechnung({
+      steuersatz: undefined,
+      ustSatz: 7,
+      positionen: [{ text: "Ermäßigte Leistung", menge: "1", einzelCent: 10000 }],
+    });
+    delete r7.steuersatz;
+    const x7 = xrechnungXmlErzeugen(r7, { modus: "produktiv" });
+    expect(x7.xml).toContain("<cbc:Percent>7.00</cbc:Percent>");
+    expect(x7.summen.steuer).toBe("7.00");
+
+    const r0 = vollRechnung({
+      steuersatz: undefined,
+      ustSatz: 0,
+      positionen: [],
+      nettoCent: 10000,
+    });
+    delete r0.steuersatz;
+    const x0 = xrechnungXmlErzeugen(r0, { modus: "produktiv" });
+    expect(x0.xml).toContain("<cbc:Percent>0.00</cbc:Percent>");
+    expect(x0.summen.steuer).toBe("0.00");
+  });
+
+  it("kappt rabattCent bei negativer CreditNote-381 auf 0 (BR-CO-13) und unterdrückt PaymentTerms", () => {
+    const erg = xrechnungXmlErzeugen(vollRechnung({
+      art: "storno",
+      nummer: "ST-2026-1301",
+      bezug: "RE-2026-1301",
+      faellig: "2027-01-11",
+      rabattCent: 500,
+      positionen: [
+        { text: "Storno Basistarif", menge: "1", einzelCent: -10000, steuersatz: 19 },
+      ],
+    }), { modus: "produktiv" });
+    expect(erg.xml).not.toContain("<cbc:DueDate>");
+    expect(erg.xml).not.toContain("<cac:PaymentTerms>");
+    expect(erg.summen.rabatt).toBe("0.00");
+    expect(erg.summen.netto).toBe("100.00");
+    expect(erg.xml).toContain("<cbc:TaxableAmount currencyID=\"EUR\">100.00</cbc:TaxableAmount>");
+    expect(erg.xml).toContain("<cbc:TaxExclusiveAmount currencyID=\"EUR\">100.00</cbc:TaxExclusiveAmount>");
+  });
+});

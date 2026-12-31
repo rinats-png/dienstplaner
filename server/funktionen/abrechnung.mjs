@@ -2117,11 +2117,15 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
       ? ctx.stichtag
       : heuteAusIso(laufJetztIso);
     const artAbgeleitet = (abgeleitet && abgeleitet.art) || "monatlich";
-    const ustSatzAbgeleitet = kleinunternehmerEff ? 0 : betreiberStd.steuersatz;
+    const ustSatzStandard = (betreiberStd.kleinunternehmer === true && betreiberStd.steuersatz === 0)
+      ? 19
+      : betreiberStd.steuersatz;
+    const ustSatzAbgeleitet = kleinunternehmerEff ? 0 : ustSatzStandard;
     const zahlungszielAbgeleitet = Number.isSafeInteger(kunde.zahlungszielTage)
       ? kunde.zahlungszielTage
       : betreiberStd.zahlungsziel;
 
+    const { ustSatz: vorlageUstSatz, ...vorlageOhneUndefinedUst } = vorlageSauber;
     const rErg = await rechnungErstellen(store, {
       art: artAbgeleitet,
       ausstellungsDatum: ausstellungsDatumAbgeleitet,
@@ -2140,7 +2144,8 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
       ...(typeof kunde.endToEndId === "string" && kunde.endToEndId ? { endToEndId: kunde.endToEndId } : {}),
       ...(abgeleitet && abgeleitet.positionen ? { positionen: abgeleitet.positionen } : {}),
       ...(abgeleitet && abgeleitet.preisEingabe ? { preisEingabe: abgeleitet.preisEingabe } : {}),
-      ...vorlageSauber,
+      ...vorlageOhneUndefinedUst,
+      ...(vorlageUstSatz !== undefined ? { ustSatz: vorlageUstSatz } : {}),
       ...(betreiberEff !== undefined ? { betreiber: betreiberEff } : {}),
       ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
       ...(typeof kunde.mandantName === "string" && kunde.mandantName ? { mandantName: kunde.mandantName } : {}),

@@ -364,9 +364,15 @@ function teileCentDurchMenge(gesamtCent, menge) {
   return (neg !== denNeg) && gerundet !== 0n ? -gerundet : gerundet;
 }
 
+function effektiverSteuersatz(rechnung) {
+  if (rechnung && rechnung.steuersatz !== undefined) return rechnung.steuersatz;
+  if (rechnung && rechnung.ustSatz !== undefined) return rechnung.ustSatz;
+  return 19;
+}
+
 function normalizePositionen(rechnung) {
   const roh = Array.isArray(rechnung && rechnung.positionen) ? rechnung.positionen : [];
-  const defaultSatzH = steuersatzZuHundertstel(rechnung && rechnung.steuersatz !== undefined ? rechnung.steuersatz : 19);
+  const defaultSatzH = steuersatzZuHundertstel(effektiverSteuersatz(rechnung));
   return roh.map((p, idx) => {
     const pos = istObj(p) ? p : {};
     const mengeQuelle = pos.mengeZahl !== undefined && pos.mengeZahl !== null ? pos.mengeZahl : pos.menge;
@@ -431,7 +437,7 @@ function berechneSummen(rechnung, positionen) {
       b.basisCent > a.basisCent ? 1 : b.basisCent < a.basisCent ? -1 : 0
     ));
     const gesamtBasis = sortiert.reduce((s, g) => s + (g.basisCent > 0n ? g.basisCent : 0n), 0n);
-    rabattCent = rohRabattCent > gesamtBasis ? gesamtBasis : rohRabattCent;
+    rabattCent = gesamtBasis > 0n ? (rohRabattCent > gesamtBasis ? gesamtBasis : rohRabattCent) : 0n;
     if (gesamtBasis > 0n && rabattCent > 0n) {
       let verteilt = 0n;
       for (const g of sortiert) {
@@ -471,7 +477,7 @@ function berechneSummen(rechnung, positionen) {
   });
 
   if (gruppen.length === 0) {
-    const satzH = steuersatzZuHundertstel(rechnung.steuersatz !== undefined ? rechnung.steuersatz : 19);
+    const satzH = steuersatzZuHundertstel(effektiverSteuersatz(rechnung));
     const kategorie = satzH === 0n ? (rechnung.betreiber?.kleinunternehmer ? "E" : "Z") : "S";
     gruppen.push({
       kategorie,
@@ -1202,7 +1208,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
       "    </cac:PaymentMandate>",
     ] : []),
     "  </cac:PaymentMeans>",
-    ...(r.faellig ? [
+    ...(!istStorno && r.faellig ? [
       "  <cac:PaymentTerms>",
       `    <cbc:Note>Zahlbar bis ${xmlEscape(r.faellig)}</cbc:Note>`,
       "  </cac:PaymentTerms>",

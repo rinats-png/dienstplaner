@@ -954,6 +954,13 @@ export async function rechnungErstellen(store, eingabe) {
       erstellt: jetztIso,
     }));
     if (!idemGespeichert) {
+      if (typeof store.delete === "function") {
+        try {
+          await store.delete(rechnungSchluessel(nummer));
+        } catch {
+          // Best-effort Rollback, ursprünglicher Idempotenz-Konflikt bleibt maßgeblich.
+        }
+      }
       return fehlerErgebnis(
         RECHNUNG_ERSTELLUNG_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
         "Idempotenz-Marker war bereits belegt.",

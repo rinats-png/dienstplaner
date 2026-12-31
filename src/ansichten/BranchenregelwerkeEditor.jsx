@@ -1752,6 +1752,32 @@ export function BranchenregelwerkeEditor({
                 ))}
               </ul>
             )}
+            {serverPruefErgebnis.freigabeBereitschaft && (
+              <div role="note" className="p0-auto-bestaetigung">
+                <b>
+                  {serverPruefErgebnis.aktion === "importieren"
+                    ? "Aktivierungsbereitschaft (Servervorschau)"
+                    : "Aktivierungsbereitschaft (Serverprüfung)"}
+                </b>
+                <p className="p0-hinweis">
+                  {serverPruefErgebnis.freigabeBereitschaft.bereitZurAktivierung
+                    ? "Alle Aktivierungsvoraussetzungen laut Server erfüllt."
+                    : "Aktivierung noch nicht möglich — offene Voraussetzungen laut Server."}
+                </p>
+                {serverPruefErgebnis.freigabeBereitschaft.blockierer.length > 0 && (
+                  <ul className="p0-liste">
+                    {serverPruefErgebnis.freigabeBereitschaft.blockierer.map((b, i) => (
+                      <li key={i} className="p0-zeile">{b}</li>
+                    ))}
+                  </ul>
+                )}
+                {serverPruefErgebnis.freigabeBereitschaft.felderOhneFundstelle.length > 0 && (
+                  <p className="p0-hinweis">
+                    Felder ohne Fundstelle/Stand: {serverPruefErgebnis.freigabeBereitschaft.felderOhneFundstelle.join(", ")}
+                  </p>
+                )}
+              </div>
+            )}
           </CrystalEinlass>
         )}
 
