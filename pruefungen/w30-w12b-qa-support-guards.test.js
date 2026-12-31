@@ -318,7 +318,7 @@ describe("W12b — s.support === true und Sonderzugangs-Parität", () => {
     const skRoh = "sk-w12b-test-sicherungsschluessel-0123456789";
     const skId = createHash("sha256").update(skRoh).digest("hex");
     await sitzungsSpeicher().setJSON(`sk:${skId}`, {
-      bestand: RAUM_A, name: "Sicherung", rolle: "leitung", person: "m-a-l1", betrieb: 0, mandantId: "m-a", bis: Date.now() + 3600_000,
+      bestand: RAUM_A, name: "Sicherung", rolle: "leitung", person: "m-a-l1", betrieb: 0, mandantId: "m-a", bis: Date.now() + 3600_000, // zeit-ok: relativer Ablauf (+1h), nicht kalendertagsabhängig
     });
     expect((await call(kalHandler, "/kalender/einrichten", { methode: "POST", token: skRoh, rumpf: {} })).status).toBe(401);
     expect((await call(zusHandler, "/zustellung/schluessel", { token: skRoh })).status).toBe(401);

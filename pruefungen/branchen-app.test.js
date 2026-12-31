@@ -16,6 +16,7 @@ import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
 
 const aufrufe = [];
 vi.mock("../server/lib/branchenbefunde.mjs", () => ({
+  branchenAktivLeer: () => false,
   branchenBefunde: (m, da, d, o) => {
     aufrufe.push({ da: da.id, d, personen: o.personenImDienst ? o.personenImDienst(d, da.id) : null, person: o.person && o.person.id });
     return [{ regel: "branche", regelId: "ANLAGEN-BESETZUNG-01", modul: "anlagen", stufe: "hinweis", text: "Spion-Hinweis", quelle: "Test", art: "branche" }];

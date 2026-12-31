@@ -35,7 +35,7 @@ import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
 import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
 import { pflegequalBefunde, pflegequalIndex } from "./modul-pflegequal.mjs";
-import { rotationBefunde } from "./modul-rotation.mjs";
+import { rotationBefunde, rotationWirksam } from "./modul-rotation.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "./modul-bereitschaftsdienst.mjs";
 import { tourenplanBefunde } from "./modul-tourenplan.mjs";
 import { lagerwellenBefunde } from "./modul-lagerwellen.mjs";
@@ -114,6 +114,23 @@ export function branchenAktivLeer(aktiv, da = null) {
     && !aktiv.funktionAn && !aktiv.pflegeAn && !aktiv.bdAn
     && aktiv.geteiltAn === false && aktiv.rotationAn === false && !(da && da.zweiterAbschnitt)
     && !aktiv.tourenAn && !aktiv.lagerAn && !aktiv.revierAn && !aktiv.wechselAn;
+}
+
+/**
+ * Prüft G10-konform (innerhalb `branchenbefunde.mjs`), ob das Rotationsmodul im
+ * Betrieb für den Zeitraum `[startTag, endTag]` wirksame Zuordnungen trägt.
+ * @param {any} m
+ * @param {string} [startTag]
+ * @param {string} [endTag]
+ * @returns {boolean}
+ */
+export function rotationHatAktiveZuordnung(m, startTag, endTag) {
+  if (!m || !istObjekt(m.rotationen) || !modulAktiv(m, "rotation")) return false;
+  for (const e of Object.values(m.rotationen)) {
+    if (!rotationWirksam(e)) continue;
+    if (!startTag || !endTag || (e.von <= endTag && (e.bis === undefined || e.bis === null || e.bis >= startTag))) return true;
+  }
+  return false;
 }
 
 /**

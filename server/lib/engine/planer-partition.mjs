@@ -33,8 +33,7 @@
          Gesamtbedarf.
    - Rein: keine node:-Importe, keine Uhr, kein Zufall, Eingaben unverändert.
    ========================================================================== */
-import { modulAktiv } from "../branchenmodule.mjs";
-import { rotationWirksam } from "../modul-rotation.mjs";
+import { rotationHatAktiveZuordnung } from "../branchenbefunde.mjs";
 import { bereichsEinheiten, einheitHatBedarf } from "./bereich.mjs";
 import { einheitAm, landFuerEinheit } from "../fachpruefung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
@@ -170,12 +169,7 @@ function rotationAktiv(m, startTag, endTag) {
     if (Array.isArray(m.rotation.einsaetze) && m.rotation.einsaetze.length > 0) return true;
     if (Array.isArray(m.rotation.zuege) && m.rotation.zuege.length > 0) return true;
   }
-  if (m && istObjekt(m.rotationen) && modulAktiv(m, "rotation")) {
-    for (const e of Object.values(m.rotationen)) {
-      if (!rotationWirksam(e)) continue;
-      if (!startTag || !endTag || (e.von <= endTag && (e.bis === undefined || e.bis === null || e.bis >= startTag))) return true;
-    }
-  }
+  if (rotationHatAktiveZuordnung(m, startTag, endTag)) return true;
   return false;
 }
 
