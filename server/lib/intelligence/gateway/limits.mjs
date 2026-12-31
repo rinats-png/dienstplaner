@@ -170,6 +170,7 @@ export function tageslimitCredits(creditsMonat, anteil = TAGESLIMIT_ANTEIL_DEFAU
 
 const PRAXISTEST_DEFAULT_TAG_MIKRO = 20_000_000;
 const PRAXISTEST_DEFAULT_MONAT_MIKRO = 40_000_000;
+const PRAXISTEST_MAX_DACH_MIKRO = 70_000_000;
 const ALTE_SCHLUESSEL = ["betriebKontingentIE", "gesamtTagesIE", "gesamtHartTagesIE", "betriebJeStundeIE"];
 
 export class Limits {
@@ -425,10 +426,13 @@ export class Limits {
         }
         const tagDach = pr.tagesKostenMikro === undefined ? PRAXISTEST_DEFAULT_TAG_MIKRO : pr.tagesKostenMikro;
         const monatDach = pr.monatsKostenMikro === undefined ? PRAXISTEST_DEFAULT_MONAT_MIKRO : pr.monatsKostenMikro;
-        if (!Number.isSafeInteger(tagDach) || tagDach <= 0 || tagDach > 1e13
-          || !Number.isSafeInteger(monatDach) || monatDach <= 0 || monatDach > 1e14) {
+        if (!Number.isSafeInteger(tagDach) || tagDach <= 0 || tagDach > PRAXISTEST_MAX_DACH_MIKRO
+          || !Number.isSafeInteger(monatDach) || monatDach <= 0 || monatDach > PRAXISTEST_MAX_DACH_MIKRO) {
           return nein("KI_KONTINGENT", "praxistest_grenze_ungueltig");
         }
+        /* Hinweis: Testverbrauch bleibt bewusst in `this.gesamt.kostenTag`/`kostenMonat` enthalten
+           (fail-closed & kostenkonservativ: nach Ende/Ablauf des Praxistests greifen die regulären
+           Plattformgrenzen sofort gegen den real angefallenen Gesamtverbrauch ohne Schlupfloch). */
         effTagesKostenDach = tagDach;
         effMonatsKostenDach = monatDach;
       }

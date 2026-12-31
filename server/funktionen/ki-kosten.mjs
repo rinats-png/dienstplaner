@@ -140,9 +140,15 @@ const MONITORING_MODULE = Object.freeze({
 const ERLAUBTE_PRAXISTEST_AKTIONEN = new Set([
   "vorbereiten", "aktivieren", "phase", "beenden", "zuruecksetzen",
 ]);
-const PRAXISTEST_PHASE_RE = /^[A-Za-z0-9_-]{1,32}$/;
-const PRAXISTEST_PRAEFIX_RE = /^[A-Za-z0-9_-]{2,32}$/;
-const PRAXISTEST_TEXT_MAX = 240;
+const PRAXISTEST_PHASEN = ["erstlauf", "wiederholung", "belastungstest"];
+const PRAXISTEST_PHASEN_ERLAUBT = new Set(PRAXISTEST_PHASEN);
+const PRAXISTEST_LAUF_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const PRAXISTEST_MANDANT_PRAEFIX_RE = /^pt-[a-z0-9][a-z0-9_-]{1,50}$/;
+const PRAXISTEST_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+const PRAXISTEST_MAX_DAUER_STUNDEN = 72;
+const PRAXISTEST_MAX_MIKRO = 70_000_000;
+const PRAXISTEST_MAX_ERLAUBTE_MANDANTEN = 500;
+const PRAXISTEST_GRUND_MAX = 300;
 
 class ModulFehler extends Error {
   constructor(status, code, nachricht) {
@@ -1243,20 +1249,18 @@ export async function kiKostenPraxistestBudgetHandler(req, deps = {}) {
   }
 
   const eingabe = {};
-  if (Object.hasOwn(rumpf, "mandantId") && rumpf.mandantId !== null && rumpf.mandantId !== "") {
-    if (typeof rumpf.mandantId !== "string" || !MANDANT_ID_RE.test(rumpf.mandantId.trim())) {
-      return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_EINGABE" }, 400);
+  if (Object.hasOwn(rumpf, "laufId") && rumpf.laufId !== null && rumpf.laufId !== "") {
+    if (typeof rumpf.laufId !== "string" || !PRAXISTEST_LAUF_ID_RE.test(rumpf.laufId.trim())
+      || VERBOTENE_JSON_SCHLUESSEL.has(rumpf.laufId.trim())) {
+      return jsonAntwort({ fehler: "Ungültige Lauf-ID.", code: "KI_KOSTEN_EINGABE" }, 400);
     }
-    eingabe.mandantId = rumpf.mandantId.trim();
+    eingabe.laufId = rumpf.laufId.trim();
   }
-  if (Object.hasOwn(rumpf, "mandantPraefix") && rumpf.mandantPraefix !== null && rumpf.mandantPraefix !== "") {
-    if (typeof rumpf.mandantPraefix !== "string" || !PRAXISTEST_PRAEFIX_RE.test(rumpf.mandantPraefix.trim())) {
-      return jsonAntwort({ fehler: "Ungültiges Mandantenpräfix.", code: "KI_KOSTEN_EINGABE" }, 400);
-    }
-    eingabe.mandantPraefix = rumpf.mandantPraefix.trim();
+  if (aktion === "aktivieren" && !eingabe.laufId) {
+    return jsonAntwort({ fehler: "laufId ist für aktivieren erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
   }
   if (Object.hasOwn(rumpf, "phase") && rumpf.phase !== null && rumpf.phase !== "") {
-    if (typeof rumpf.phase !== "string" || !PRAXISTEST_PHASE_RE.test(rumpf.phase.trim())) {
+    if (typeof rumpf.phase !== "string" || !PRAXISTEST_PHASEN_ERLAUBT.has(rumpf.phase.trim())) {
       return jsonAntwort({ fehler: "Ungültige Praxistest-Phase.", code: "KI_KOSTEN_EINGABE" }, 400);
     }
     eingabe.phase = rumpf.phase.trim();
@@ -1264,47 +1268,90 @@ export async function kiKostenPraxistestBudgetHandler(req, deps = {}) {
   if (aktion === "phase" && !eingabe.phase) {
     return jsonAntwort({ fehler: "Phase ist erforderlich.", code: "KI_KOSTEN_EINGABE" }, 400);
   }
-  for (const feld of ["tagesBudgetEuro", "monatsBudgetEuro", "fensterBudgetEuro", "reserveSchutzEuro"]) {
-    if (!Object.hasOwn(rumpf, feld)) continue;
-    const p = dezimalZahlPruefen(rumpf[feld], { min: 0, max: 1000 });
-    if (!p.ok) return jsonAntwort({ fehler: `Ungültiger Betrag für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
-    if (p.wert !== undefined) eingabe[feld] = p.wert;
+  if (Object.hasOwn(rumpf, "erlaubteTestMandanten") && rumpf.erlaubteTestMandanten !== undefined) {
+    if (!Array.isArray(rumpf.erlaubteTestMandanten) || rumpf.erlaubteTestMandanten.length > PRAXISTEST_MAX_ERLAUBTE_MANDANTEN) {
+      return jsonAntwort({ fehler: "Ungültige Liste erlaubteTestMandanten.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    const bereinigtMandanten = [];
+    const gesehen = new Set();
+    for (const m of rumpf.erlaubteTestMandanten) {
+      if (typeof m !== "string" || !PRAXISTEST_MANDANT_PRAEFIX_RE.test(m)) {
+        return jsonAntwort({ fehler: "Ungültige Test-Mandanten-ID.", code: "KI_KOSTEN_EINGABE" }, 400);
+      }
+      if (!gesehen.has(m)) {
+        gesehen.add(m);
+        bereinigtMandanten.push(m);
+      }
+    }
+    eingabe.erlaubteTestMandanten = bereinigtMandanten;
   }
-  if (Object.hasOwn(rumpf, "maxLaufzeitStunden")) {
-    const p = dezimalZahlPruefen(rumpf.maxLaufzeitStunden, { min: 0, max: 168 });
-    if (!p.ok) return jsonAntwort({ fehler: "Ungültige Laufzeit.", code: "KI_KOSTEN_EINGABE" }, 400);
-    if (p.wert !== undefined) eingabe.maxLaufzeitStunden = p.wert;
+  if (Object.hasOwn(rumpf, "automatischeAufladungAktiv") && rumpf.automatischeAufladungAktiv !== undefined) {
+    if (rumpf.automatischeAufladungAktiv !== false) {
+      return jsonAntwort({ fehler: "automatischeAufladungAktiv muss strikt false sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.automatischeAufladungAktiv = false;
   }
-  for (const feld of ["bestaetigt", "phaseBestaetigt"]) {
+  for (const feld of [
+    "prepaidBasisMikro",
+    "gcpGuthabenMikro",
+    "geschuetzteRestreserveMikro",
+    "gesamtBudgetMikro",
+    "tagesGrenzeMikro",
+    "fenster10MinGrenzeMikro",
+    "projektObergrenzeMikro",
+  ]) {
     if (!Object.hasOwn(rumpf, feld) || rumpf[feld] === undefined) continue;
-    if (typeof rumpf[feld] !== "boolean") {
-      return jsonAntwort({ fehler: `${feld} muss boolean sein.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    const min = (feld === "gesamtBudgetMikro" || feld === "tagesGrenzeMikro"
+      || feld === "fenster10MinGrenzeMikro" || feld === "projektObergrenzeMikro") ? 1 : 0;
+    if (!Number.isSafeInteger(rumpf[feld]) || rumpf[feld] < min || rumpf[feld] > PRAXISTEST_MAX_MIKRO) {
+      return jsonAntwort({ fehler: `Ungültiger Mikroeuro-Betrag für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
     }
     eingabe[feld] = rumpf[feld];
   }
+  if (Object.hasOwn(rumpf, "phasenMikro") && rumpf.phasenMikro !== undefined) {
+    const pm = rumpf.phasenMikro;
+    if (!pm || typeof pm !== "object" || Array.isArray(pm)) {
+      return jsonAntwort({ fehler: "phasenMikro muss ein Objekt sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    const keys = Object.keys(pm);
+    if (keys.length !== PRAXISTEST_PHASEN.length || !keys.every((k) => PRAXISTEST_PHASEN_ERLAUBT.has(k))) {
+      return jsonAntwort({ fehler: "phasenMikro muss exakt erstlauf, wiederholung, belastungstest enthalten.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    const bereinigtPhasen = {};
+    for (const p of PRAXISTEST_PHASEN) {
+      if (!Number.isSafeInteger(pm[p]) || pm[p] < 0 || pm[p] > PRAXISTEST_MAX_MIKRO) {
+        return jsonAntwort({ fehler: `Ungültiger Mikroeuro-Betrag für phasenMikro.${p}.`, code: "KI_KOSTEN_EINGABE" }, 400);
+      }
+      bereinigtPhasen[p] = pm[p];
+    }
+    eingabe.phasenMikro = bereinigtPhasen;
+  }
+  if (Object.hasOwn(rumpf, "maxDauerStunden") && rumpf.maxDauerStunden !== undefined) {
+    const p = dezimalZahlPruefen(rumpf.maxDauerStunden, { min: 0, max: PRAXISTEST_MAX_DAUER_STUNDEN });
+    if (!p.ok || p.wert === undefined || p.wert <= 0) {
+      return jsonAntwort({ fehler: `maxDauerStunden muss > 0 und <= ${PRAXISTEST_MAX_DAUER_STUNDEN} sein.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.maxDauerStunden = p.wert;
+  }
   if (Object.hasOwn(rumpf, "gueltigBisIso") && rumpf.gueltigBisIso !== null && rumpf.gueltigBisIso !== "") {
-    if (typeof rumpf.gueltigBisIso !== "string" || Number.isNaN(Date.parse(rumpf.gueltigBisIso))) {
+    if (typeof rumpf.gueltigBisIso !== "string"
+      || !PRAXISTEST_ISO_RE.test(rumpf.gueltigBisIso)
+      || !kalendertagEcht(rumpf.gueltigBisIso.slice(0, 10))
+      || !Number.isFinite(Date.parse(rumpf.gueltigBisIso))) {
       return jsonAntwort({ fehler: "Ungültiges Ablaufdatum (ISO-8601).", code: "KI_KOSTEN_EINGABE" }, 400);
     }
     eingabe.gueltigBisIso = rumpf.gueltigBisIso;
   }
-  if (Object.hasOwn(rumpf, "quelle") && rumpf.quelle !== null && rumpf.quelle !== "") {
-    if (typeof rumpf.quelle !== "string" || !QUELLE_RE.test(rumpf.quelle.trim()) || GEHEIM_TEXT_RE.test(rumpf.quelle)) {
-      return jsonAntwort({ fehler: "Ungültige Quellenangabe.", code: "KI_KOSTEN_EINGABE" }, 400);
+  if (Object.hasOwn(rumpf, "abschlussGrund") && rumpf.abschlussGrund !== null && rumpf.abschlussGrund !== "") {
+    if (typeof rumpf.abschlussGrund !== "string") {
+      return jsonAntwort({ fehler: "Ungültige Angabe für abschlussGrund.", code: "KI_KOSTEN_EINGABE" }, 400);
     }
-    eingabe.quelle = rumpf.quelle.trim();
-  }
-  for (const feld of ["grund", "begruendung"]) {
-    if (!Object.hasOwn(rumpf, feld) || rumpf[feld] === null || rumpf[feld] === "") continue;
-    if (typeof rumpf[feld] !== "string") {
-      return jsonAntwort({ fehler: `Ungültige Angabe für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
-    }
-    const bereinigtText = rumpf[feld].trim();
+    const bereinigtText = rumpf.abschlussGrund.trim();
     // eslint-disable-next-line no-control-regex
-    if (bereinigtText.length > PRAXISTEST_TEXT_MAX || /[\u0000-\u001F\u007F]/.test(bereinigtText) || GEHEIM_TEXT_RE.test(bereinigtText)) {
-      return jsonAntwort({ fehler: `Ungültige Angabe für ${feld}.`, code: "KI_KOSTEN_EINGABE" }, 400);
+    if (bereinigtText.length > PRAXISTEST_GRUND_MAX || /[\u0000-\u001F\u007F]/.test(bereinigtText) || GEHEIM_TEXT_RE.test(bereinigtText)) {
+      return jsonAntwort({ fehler: "Ungültige Angabe für abschlussGrund.", code: "KI_KOSTEN_EINGABE" }, 400);
     }
-    eingabe[feld] = bereinigtText;
+    eingabe.abschlussGrund = bereinigtText;
   }
 
   try {

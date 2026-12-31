@@ -47,6 +47,7 @@ import { erzeugeGeminiLaufzeit } from "../server/lib/intelligence/transport/gemi
 import { erzeugeSchluesselbund } from "../server/lib/intelligence/gateway/schluessel.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { MIKRO_JE_EURO } from "../server/lib/intelligence/credits-vorgaben.mjs";
+import { NAMENSPOLITIK_TEST } from "./intelligence-gateway-fixture.mjs";
 import {
   KI_KOSTEN_BASIS,
   kiKostenBehandeln,
@@ -203,6 +204,7 @@ function mkApiDeps({ sitzung, ptMod, budgetErgebnis, qaRaum = false, envExtra = 
 afterEach(() => {
   vi.doUnmock("../server/lib/intelligence/monitoring/praxistest-budget.mjs");
   vi.doUnmock("../server/lib/intelligence/gateway/anbieter-live.mjs");
+  vi.doUnmock("../server/lib/intelligence/transport/http-transport.mjs");
   vi.resetModules();
 });
 
@@ -334,6 +336,23 @@ describe("W03b Limits: praxistestSteuerung (Fail-Closed & Mandanten-Isolation)",
       },
     }));
     expect(lBadGrenze.reservieren(reqBasis())).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "praxistest_grenze_ungueltig" });
+
+    // P3: Obergrenze 70 € (Google-Projektobergrenze) strikt durchsetzen
+    const lZuHochTag = new Limits(basisOpts({
+      praxistestSteuerung: {
+        istTestMandant: () => true,
+        pruefeUndGrenzen: () => ({ ok: true, tagesKostenMikro: 70_000_001, monatsKostenMikro: 40_000_000 }),
+      },
+    }));
+    expect(lZuHochTag.reservieren(reqBasis())).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "praxistest_grenze_ungueltig" });
+
+    const lZuHochMonat = new Limits(basisOpts({
+      praxistestSteuerung: {
+        istTestMandant: () => true,
+        pruefeUndGrenzen: () => ({ ok: true, tagesKostenMikro: 20_000_000, monatsKostenMikro: 70_000_001 }),
+      },
+    }));
+    expect(lZuHochMonat.reservieren(reqBasis())).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "praxistest_grenze_ungueltig" });
   });
 });
 
@@ -417,9 +436,11 @@ describe("W03b gemini-laufzeit: separates 2,00-€-Praxistest-Fenster & 0,50-€
     expect(rReg.status).toBe(429);
     expect(fetchFn).toHaveBeenCalledTimes(0);
 
-    // 2. Widersprüchliche Kennung (mandantId regulär, betrieb Test) -> fail-closed reguläres Fenster!
+    // 2. Widersprüchliche Kennungen (beide Richtungen!) -> fail-closed reguläres Fenster!
     const rMix = await erfassterTransport({ modell, funktion: "F4", stufe: 1, maxAusgabeTokens: 2000, schluessel, mandantId: "reg-01", betrieb: "pt-betrieb", paket: { a: "x".repeat(12000) } });
     expect(rMix.status).toBe(429);
+    const rMixGespiegelt = await erfassterTransport({ modell, funktion: "F4", stufe: 1, maxAusgabeTokens: 2000, schluessel, mandantId: "pt-01", betrieb: "reg-01", paket: { a: "x".repeat(12000) } });
+    expect(rMixGespiegelt.status).toBe(429);
     expect(fetchFn).toHaveBeenCalledTimes(0);
 
     // 3. Ohne Kennung -> fail-closed reguläres Fenster!
@@ -452,6 +473,118 @@ describe("W03b gemini-laufzeit: separates 2,00-€-Praxistest-Fenster & 0,50-€
     expect(rEnde.status).toBe(429);
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
+
+  it("propagiert Mandantenkontext per AsyncLocalStorage nebenläufig ohne Leak an httpTransport/Google HTTP (inkl. F9 & Auto-Reset)", async () => {
+    const geseheneHttpEingaben = [];
+    const geseheneFetchAufrufe = [];
+    vi.resetModules();
+    vi.doMock("../server/lib/intelligence/transport/http-transport.mjs", async () => {
+      const orig = await vi.importActual("../server/lib/intelligence/transport/http-transport.mjs");
+      return {
+        ...orig,
+        erzeugeHttpTransport: (opt) => {
+          const innen = orig.erzeugeHttpTransport(opt);
+          return async (eingabe) => {
+            geseheneHttpEingaben.push(eingabe);
+            return innen(eingabe);
+          };
+        },
+      };
+    });
+    const { erzeugeGeminiLaufzeit: erzeugeNeu } = await import("../server/lib/intelligence/transport/gemini-laufzeit.mjs");
+    const { erzeugeSchluesselbund: erzeugeSbNeu } = await import("../server/lib/intelligence/gateway/schluessel.mjs");
+    const { erzeugeAudit: erzeugeAuditNeu } = await import("../server/lib/intelligence/gateway/audit.mjs");
+
+    const env = basisGeminiEnv();
+    let aktiv = true;
+    const bestaende = {
+      "raum-pt": { version: 1, mandanten: [{ id: "pt-01", name: "Testbetrieb", personen: [{ id: "p-pt", vorname: "Testa", nachname: "Pruefung", rolle: "leitung" }] }] },
+      "raum-reg": { version: 1, mandanten: [{ id: "reg-01", name: "Regelbetrieb", personen: [{ id: "p-reg", vorname: "Regula", nachname: "Normal", rolle: "leitung" }] }] },
+      "raum-mix": { version: 1, mandanten: [{ id: "reg-01", name: "Falschbetrieb", personen: [{ id: "p-mix", vorname: "Mixa", nachname: "Kontrast", rolle: "leitung" }] }] },
+      "raum-mix2": { version: 1, mandanten: [{ id: "pt-01", name: "Spiegelbetrieb", personen: [{ id: "p-mix2", vorname: "Spiegela", nachname: "Kontrast", rolle: "leitung" }] }] },
+    };
+    const fetchFn = vi.fn(async (url, init) => {
+      geseheneFetchAufrufe.push({ url: String(url), headers: init.headers, body: String(init.body) });
+      await new Promise((r) => setTimeout(r, 25));
+      return {
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        text: async () => JSON.stringify({
+          candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ text: "Hilfe ok" }) }] } }],
+          usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 30, thoughtsTokenCount: 0 },
+        }),
+      };
+    });
+
+    const lz = erzeugeNeu(mkLaufzeitDeps(env, {
+      schluesselbund: erzeugeSbNeu({ env }),
+      audit: erzeugeAuditNeu({ senke: () => {}, jetzt: () => T0 }),
+      ladeBestand: async (raum) => bestaende[raum] || { version: 1, mandanten: [] },
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
+      betriebAktiv: () => true,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      funktionenFreigegeben: ["F9"],
+      hoechsteStufe: 1,
+      fetchFn,
+      praxistestSteuerung: {
+        istTestMandant: (id) => aktiv && (id === "pt-01" || id === "raum-pt|0" || id === "raum-mix|0"),
+        pruefeUndGrenzen: () => ({ ok: true }),
+      },
+    }));
+
+    // Reguläres 0,50-€-Fenster füllen (1 µ€ frei) -> nur das 2,00-€-Praxistest-Fenster lässt F9 noch durch!
+    const regBeleg = lz.kostenfenster.reservieren(499_999);
+    expect(regBeleg).not.toBeNull();
+
+    const sTest = { bestand: "raum-pt", betrieb: 0, mandantId: "pt-01", person: "p-pt", rolle: "leitung" };
+    const sReg = { bestand: "raum-reg", betrieb: 0, mandantId: "reg-01", person: "p-reg", rolle: "leitung" };
+    const sMix = { bestand: "raum-mix", betrieb: 0, mandantId: "reg-01", person: "p-mix", rolle: "leitung" };
+    const sMixGespiegelt = { bestand: "raum-mix2", betrieb: 0, mandantId: "pt-01", person: "p-mix2", rolle: "leitung" };
+    const f9Anfrage = { funktion: "F9", eingabe: { fremdtext: ["Frage ".repeat(200)] } };
+
+    // Gleichzeitige Ausführung: Testmandant nutzt 2,00 €, Regelmandant & beide Widersprüche bleiben bei 0,50 €!
+    const [ergTest, ergReg, ergMix, ergMix2] = await Promise.all([
+      lz.gateway.ausfuehren(sTest, f9Anfrage),
+      lz.gateway.ausfuehren(sReg, f9Anfrage),
+      lz.gateway.ausfuehren(sMix, f9Anfrage),
+      lz.gateway.ausfuehren(sMixGespiegelt, f9Anfrage),
+    ]);
+    expect(ergTest.status).toBe("fertig");
+    expect(ergReg.status).toBe("rueckfall");
+    expect(ergMix.status).toBe("rueckfall");
+    expect(ergMix2.status).toBe("rueckfall");
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(lz.kostenfenster.stand().belegtMikroEuro).toBe(499_999);
+    expect(lz.praxistestKostenfenster.stand().belegtMikroEuro).toBeGreaterThan(0);
+
+    // Auch über hilfeGateway (erzeugeHilfeEinhaengung) greift der AsyncLocalStorage-Kontext!
+    const hilfeTest = await lz.hilfeGateway().ausfuehren(sTest, f9Anfrage);
+    const hilfeReg = await lz.hilfeGateway().ausfuehren(sReg, f9Anfrage);
+    expect(hilfeTest.status).toBe("fertig");
+    expect(hilfeReg.status).toBe("rueckfall");
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+
+    // Zero-Leak an httpTransport und Google HTTP (weder mandantId noch betrieb noch betriebKey noch Symbols!)
+    expect(geseheneHttpEingaben).toHaveLength(2);
+    for (const e of geseheneHttpEingaben) {
+      expect(Object.hasOwn(e, "mandantId")).toBe(false);
+      expect(Object.hasOwn(e, "betrieb")).toBe(false);
+      expect(Object.hasOwn(e, "betriebKey")).toBe(false);
+      expect(Object.getOwnPropertySymbols(e)).toHaveLength(0);
+    }
+    for (const call of geseheneFetchAufrufe) {
+      const kombiniert = `${call.url}\n${call.body}`;
+      for (const verboten of ["pt-01", "reg-01", "raum-pt", "raum-reg", "raum-mix", "raum-mix2", "mandantId", "betriebKey"]) {
+        expect(kombiniert).not.toContain(verboten);
+      }
+    }
+
+    // Auto-Reset nach Praxistest-Ende: pt-01 fällt sofort zurück auf das erschöpfte 0,50-€-Fenster!
+    aktiv = false;
+    const nachEnde = await lz.gateway.ausfuehren(sTest, f9Anfrage);
+    expect(nachEnde.status).toBe("rueckfall");
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("W03b ki-kosten-dienst.mjs: budgetUeberwachungAuswerten, Warnungen, praxistestBudget & Strang-C", () => {
@@ -470,13 +603,13 @@ describe("W03b ki-kosten-dienst.mjs: budgetUeberwachungAuswerten, Warnungen, pra
     expect((handlerSrc.match(/import\s*\(/g) || [])).toHaveLength(2);
   });
 
-  it("liefert Praxistest-Status & Warnungen (50/75/90/40€/14,75€) ohne Doppelverrechnung und null im qaRaum", async () => {
+  it("liefert Praxistest-Status & Warnungen (W03a-Vertrag, 50/75/90/40€/14,75€) ohne Doppelverrechnung, null im qaRaum & Sperrpflicht", async () => {
     let aktuellerStatus = null;
     const ladeMock = vi.fn(async () => aktuellerStatus);
-    const vorbMock = vi.fn(async () => ({ ok: true, status: "vorbereitet" }));
-    const aktMock = vi.fn(async () => ({ ok: true, status: "aktiv" }));
-    const phaseMock = vi.fn(async () => ({ ok: true, status: "aktiv", phase: "phase_2" }));
-    const abschlussMock = vi.fn(async (_s, _sp, eingabe) => ({ ok: true, status: eingabe.zuruecksetzen ? "inaktiv" : "beendet" }));
+    const vorbMock = vi.fn(async () => ({ ok: true, status: { effektiverStatus: "bereit" } }));
+    const aktMock = vi.fn(async (_s, _sp, arg) => ({ ok: true, arg, status: { effektiverStatus: "aktiv" } }));
+    const phaseMock = vi.fn(async (_s, _sp, arg) => ({ ok: true, arg, status: { effektiverStatus: "aktiv" } }));
+    const abschlussMock = vi.fn(async (_s, _sp, arg) => ({ ok: true, arg, status: { effektiverStatus: arg.status } }));
 
     vi.resetModules();
     vi.doMock("../server/lib/intelligence/monitoring/praxistest-budget.mjs", () => ({
@@ -489,9 +622,17 @@ describe("W03b ki-kosten-dienst.mjs: budgetUeberwachungAuswerten, Warnungen, pra
     const { erzeugeKiKostenDienst } = await import("../server/lib/intelligence/monitoring/ki-kosten-dienst.mjs");
     const dienst = erzeugeKiKostenDienst();
     const store = mkMapStore();
+    const sperre = async (_r, fn) => fn();
 
     // 1. Inaktiv ohne Hard-Stop -> keine Praxistest-Warnungen
-    aktuellerStatus = { aktiv: false, status: "vorbereitet", verbrauchMikro: 30_000_000, hardStopMikro: 40_000_000 };
+    aktuellerStatus = {
+      aktiv: false,
+      status: "bereit",
+      effektiverStatus: "bereit",
+      hardStopErreicht: false,
+      gesamtVerbrauchtMikro: 30_000_000,
+      gesamtBudgetMikro: 40_000_000,
+    };
     const rInaktiv = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
       store,
       verbrauch: { aufrufeGesamt: 0, kostenIstMikro: 0, kostenGesamtEuro: 0 },
@@ -503,15 +644,18 @@ describe("W03b ki-kosten-dienst.mjs: budgetUeberwachungAuswerten, Warnungen, pra
     expect(rInaktiv.praxistest).toEqual(aktuellerStatus);
     expect(rInaktiv.warnungen.filter((w) => w.originalCode.startsWith("PRAXISTEST_"))).toHaveLength(0);
 
-    // 2. Aktiv + 40,00 € Hard-Stop + 14,75 € Reserve -> alle 5 Warnungen exakt einmal
+    // 2. Aktiv + 40,00 € Hard-Stop + 14,75 € Reserve (exakte W03a-Feldnamen) -> alle 5 Warnungen exakt einmal
     aktuellerStatus = {
       aktiv: true,
-      status: "aktiv",
-      verbrauchMikro: 40_000_000,
-      hardStopMikro: 40_000_000,
-      verfuegbarNachTestMikro: 14_750_000,
-      reserveSchutzMikro: 14_750_000,
-      warnstufenErreicht: [50, 75, 90, 90],
+      status: "hard_stop",
+      effektiverStatus: "hard_stop",
+      hardStopErreicht: true,
+      hardStopGrund: "restreserve_erreicht",
+      gesamtVerbrauchtMikro: 40_000_000,
+      gesamtBudgetMikro: 40_000_000,
+      restPrepaidMikro: 14_750_000,
+      erreichteWarnstufen: [50, 75, 90, 90],
+      konfig: { geschuetzteRestreserveMikro: 14_750_000 },
     };
     const rAktiv = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
       store,
@@ -550,13 +694,39 @@ describe("W03b ki-kosten-dienst.mjs: budgetUeberwachungAuswerten, Warnungen, pra
     expect(ladeMock.mock.calls.length).toBe(callsVorQa);
     expect(await dienst.praxistestBudget.praxistestStatusLesen({ store, qaRaum: "qa-raum-1", jetzt: () => T0 })).toBeNull();
 
-    // 4. Alle 5 Aktionen des Adapters
-    expect((await dienst.praxistestBudget.praxistestAktionAusfuehren({ store, aktion: "vorbereiten", eingabe: {}, jetzt: () => T0 })).status).toBe("vorbereitet");
-    expect((await dienst.praxistestBudget.praxistestAktionAusfuehren({ store, aktion: "aktivieren", eingabe: {}, jetzt: () => T0 })).status).toBe("aktiv");
-    expect((await dienst.praxistestBudget.praxistestAktionAusfuehren({ store, aktion: "phase", eingabe: { phase: "phase_2" }, jetzt: () => T0 })).phase).toBe("phase_2");
-    expect((await dienst.praxistestBudget.praxistestAktionAusfuehren({ store, aktion: "beenden", eingabe: {}, jetzt: () => T0 })).status).toBe("beendet");
-    expect((await dienst.praxistestBudget.praxistestAktionAusfuehren({ store, aktion: "zuruecksetzen", eingabe: {}, jetzt: () => T0 })).status).toBe("inaktiv");
-    await expect(dienst.praxistestBudget.praxistestAktionAusfuehren({ store, aktion: "unbekannt", jetzt: () => T0 })).rejects.toMatchObject({ status: 400 });
+    // 4. P2: Fehlende unterSperre wird fail-closed abgewiesen (kein noOpSperre!)
+    await expect(dienst.praxistestBudget.praxistestAktionAusfuehren({
+      store, aktion: "aktivieren", eingabe: { laufId: "lauf-1" }, jetzt: () => T0,
+    })).rejects.toMatchObject({ status: 503, code: "SPERRE_FEHLT" });
+
+    // 5. Alle 5 Aktionen mit exaktem W03a-3-Argument-Vertrag (jetzt im 3. Objekt, status abgeschlossen/bereit)
+    expect((await dienst.praxistestBudget.praxistestAktionAusfuehren({ store, unterSperre: sperre, aktion: "vorbereiten", eingabe: {}, jetzt: () => T0 })).ok).toBe(true);
+    const aktErg = await dienst.praxistestBudget.praxistestAktionAusfuehren({
+      store, unterSperre: sperre, aktion: "aktivieren",
+      eingabe: { laufId: "lauf-1", phase: "erstlauf", erlaubteTestMandanten: ["pt-alpha-01"], maxDauerStunden: 24 },
+      jetzt: () => T0,
+    });
+    expect(typeof aktErg.arg.jetzt).toBe("function");
+    expect(aktMock.mock.calls[0]).toHaveLength(3);
+    const phErg = await dienst.praxistestBudget.praxistestAktionAusfuehren({
+      store, unterSperre: sperre, aktion: "phase", eingabe: { phase: "wiederholung" }, jetzt: () => T0,
+    });
+    expect(phErg.arg.phase).toBe("wiederholung");
+    expect(typeof phErg.arg.jetzt).toBe("function");
+    expect(phaseMock.mock.calls[0]).toHaveLength(3);
+    const endErg = await dienst.praxistestBudget.praxistestAktionAusfuehren({
+      store, unterSperre: sperre, aktion: "beenden", eingabe: { abschlussGrund: "fertig" }, jetzt: () => T0,
+    });
+    expect(endErg.arg.status).toBe("abgeschlossen");
+    expect(endErg.arg.grund).toBe("fertig");
+    expect(typeof endErg.arg.jetzt).toBe("function");
+    expect(abschlussMock.mock.calls[0]).toHaveLength(3);
+    const rstErg = await dienst.praxistestBudget.praxistestAktionAusfuehren({
+      store, unterSperre: sperre, aktion: "zuruecksetzen", eingabe: { abschlussGrund: "reset" }, jetzt: () => T0,
+    });
+    expect(rstErg.arg.status).toBe("bereit");
+    expect(rstErg.arg.grund).toBe("reset");
+    await expect(dienst.praxistestBudget.praxistestAktionAusfuehren({ store, unterSperre: sperre, aktion: "unbekannt", jetzt: () => T0 })).rejects.toMatchObject({ status: 400 });
   });
 });
 
@@ -637,14 +807,20 @@ describe("W03b HTTP-API: GET /uebersicht & POST /praxistest-budget", () => {
     expect((await kiKostenBehandeln(mkAnfrage(pfad, { methode: "POST", body: { aktion: "aktivieren", zweifaktor: "000000" } }), mkApiDeps({ ptMod }))).status).toBe(403);
     expect(ptMod.praxistestAktionAusfuehren).not.toHaveBeenCalled();
 
-    // 400 ungültige Eingaben
+    // 400 ungültige Eingaben (exaktes W03a-Schema)
     for (const badBody of [
       { aktion: "loeschen", zweifaktor: "123456" },
+      { aktion: "aktivieren", zweifaktor: "123456" },
       { aktion: "phase", zweifaktor: "123456" },
-      { aktion: "vorbereiten", mandantId: "../evil", zweifaktor: "123456" },
-      { aktion: "vorbereiten", tagesBudgetEuro: -1, zweifaktor: "123456" },
-      { aktion: "vorbereiten", quelle: SYNTH_KEY, zweifaktor: "123456" },
-      { aktion: "vorbereiten", begruendung: SYNTH_SK, zweifaktor: "123456" },
+      { aktion: "phase", phase: "phase_2", zweifaktor: "123456" },
+      { aktion: "aktivieren", laufId: "lauf-1", maxDauerStunden: 73, zweifaktor: "123456" },
+      { aktion: "aktivieren", laufId: "lauf-1", maxDauerStunden: 0, zweifaktor: "123456" },
+      { aktion: "vorbereiten", automatischeAufladungAktiv: true, zweifaktor: "123456" },
+      { aktion: "vorbereiten", erlaubteTestMandanten: ["reg-01"], zweifaktor: "123456" },
+      { aktion: "vorbereiten", gesamtBudgetMikro: 70_000_001, zweifaktor: "123456" },
+      { aktion: "vorbereiten", phasenMikro: { erstlauf: 10 }, zweifaktor: "123456" },
+      { aktion: "vorbereiten", gueltigBisIso: "2026-02-30T10:00:00Z", zweifaktor: "123456" },
+      { aktion: "beenden", abschlussGrund: SYNTH_SK, zweifaktor: "123456" },
     ]) {
       expect((await kiKostenBehandeln(mkAnfrage(pfad, { methode: "POST", body: badBody }), mkApiDeps({ ptMod }))).status, JSON.stringify(badBody)).toBe(400);
     }
@@ -658,10 +834,17 @@ describe("W03b HTTP-API: GET /uebersicht & POST /praxistest-budget", () => {
       const payload = {
         aktion,
         zweifaktor: "123456",
-        mandantId: "pt-mandant-01",
-        ...(aktion === "phase" ? { phase: "phase_2", phaseBestaetigt: true } : {}),
-        ...(aktion === "vorbereiten" ? { tagesBudgetEuro: 20, monatsBudgetEuro: 40, quelle: "Betreiberfreigabe" } : {}),
-        ...(aktion === "aktivieren" ? { bestaetigt: true } : {}),
+        ...(aktion === "vorbereiten" ? {
+          erlaubteTestMandanten: ["pt-alpha-01"],
+          phasenMikro: { erstlauf: 20_000_000, wiederholung: 10_000_000, belastungstest: 10_000_000 },
+          gesamtBudgetMikro: 40_000_000,
+          tagesGrenzeMikro: 20_000_000,
+          fenster10MinGrenzeMikro: 2_000_000,
+          automatischeAufladungAktiv: false,
+        } : {}),
+        ...(aktion === "aktivieren" ? { laufId: "pt-lauf-2026-12-31", phase: "erstlauf", maxDauerStunden: 72, erlaubteTestMandanten: ["pt-alpha-01"] } : {}),
+        ...(aktion === "phase" ? { phase: "wiederholung" } : {}),
+        ...(aktion === "beenden" || aktion === "zuruecksetzen" ? { abschlussGrund: "Planmaessiger Abschluss" } : {}),
       };
       const res = await kiKostenBehandeln(mkAnfrage(pfad, { methode: "POST", body: payload }), depsOk);
       expect(res.status, aktion).toBe(200);

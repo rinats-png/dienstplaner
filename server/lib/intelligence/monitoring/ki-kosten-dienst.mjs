@@ -1082,34 +1082,25 @@ function budgetSchutzAus(budgetStatus) {
 function praxistestRegulaereGrenzenAus(budgetStatus) {
   const bs = budgetSchutzAus(budgetStatus);
   return {
-    monatsBudgetEuro: bs.effektivesMonatsBudgetEuro ?? null,
-    tagesBudgetEuro: bs.effektivesTagesBudgetEuro ?? null,
-    fensterBudgetEuro: bs.fensterBudgetEuro ?? null,
-    projektObergrenzeEuro: bs.projektObergrenzeEuro ?? null,
+    monatsBudgetMikro: euroZuMikro(bs.effektivesMonatsBudgetEuro),
+    tagesBudgetMikro: euroZuMikro(bs.effektivesTagesBudgetEuro),
+    fenster10MinMikro: euroZuMikro(bs.fensterBudgetEuro),
+    projektObergrenzeMikro: euroZuMikro(bs.projektObergrenzeEuro),
   };
 }
 
 function praxistestWarnungenErzeugen(pt, standIso) {
   if (!istObjekt(pt)) return [];
-  const istAktiv = pt.aktiv === true || pt.status === "aktiv";
-  const hardStopMikro = Number.isSafeInteger(pt.hardStopMikro) && pt.hardStopMikro > 0
-    ? pt.hardStopMikro
-    : (Number.isSafeInteger(pt.monatsDeckelMikro) && pt.monatsDeckelMikro > 0
-      ? pt.monatsDeckelMikro
-      : (Number.isSafeInteger(pt.gesamtDeckelMikro) && pt.gesamtDeckelMikro > 0
-        ? pt.gesamtDeckelMikro
-        : (euroZuMikro(pt.hardStopEuro ?? pt.monatsDeckelEuro ?? pt.gesamtBudgetEuro) || PRAXISTEST_HARD_STOP_DEFAULT_MIKRO)));
-  const verbrauchtMikro = Number.isSafeInteger(pt.verbrauchMikro) && pt.verbrauchMikro >= 0
-    ? pt.verbrauchMikro
-    : (Number.isSafeInteger(pt.verbrauchtMikro) && pt.verbrauchtMikro >= 0
-      ? pt.verbrauchtMikro
-      : (Number.isSafeInteger(pt.testVerbrauchMikro) && pt.testVerbrauchMikro >= 0
-        ? pt.testVerbrauchMikro
-        : euroZuMikro(pt.verbrauchEuro ?? pt.verbrauchtEuro ?? pt.testVerbrauchEuro)));
-  const istHardStop = pt.hardStop === true
-    || pt.hardStopErreicht === true
-    || pt.status === "hard_stop"
-    || pt.status === "gestoppt_hard_stop"
+  const effektiverStatus = typeof pt.effektiverStatus === "string" ? pt.effektiverStatus : pt.status;
+  const istAktiv = pt.aktiv === true || effektiverStatus === "aktiv";
+  const hardStopMikro = Number.isSafeInteger(pt.gesamtBudgetMikro) && pt.gesamtBudgetMikro > 0
+    ? pt.gesamtBudgetMikro
+    : PRAXISTEST_HARD_STOP_DEFAULT_MIKRO;
+  const verbrauchtMikro = Number.isSafeInteger(pt.gesamtVerbrauchtMikro) && pt.gesamtVerbrauchtMikro >= 0
+    ? pt.gesamtVerbrauchtMikro
+    : null;
+  const istHardStop = pt.hardStopErreicht === true
+    || effektiverStatus === "hard_stop"
     || (verbrauchtMikro !== null && verbrauchtMikro >= hardStopMikro);
   if (!istAktiv && !istHardStop) return [];
 
@@ -1117,24 +1108,20 @@ function praxistestWarnungenErzeugen(pt, standIso) {
     ? pt.auslastungProzent
     : (verbrauchtMikro !== null && hardStopMikro > 0 ? (verbrauchtMikro / hardStopMikro) * 100 : null);
   const stufen = new Set();
-  for (const quelle of [pt.warnstufenErreicht, pt.warnstufen]) {
-    if (!Array.isArray(quelle)) continue;
-    for (const w of quelle) {
+  if (Array.isArray(pt.erreichteWarnstufen)) {
+    for (const w of pt.erreichteWarnstufen) {
       if (typeof w === "number" && Number.isFinite(w)) stufen.add(w);
     }
   }
-  const reserveFloorMikro = Number.isSafeInteger(pt.reserveSchutzMikro) && pt.reserveSchutzMikro >= 0
-    ? pt.reserveSchutzMikro
-    : (euroZuMikro(pt.reserveSchutzEuro) ?? PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO);
-  const restGuthabenMikro = Number.isSafeInteger(pt.verfuegbarNachTestMikro)
-    ? pt.verfuegbarNachTestMikro
-    : (Number.isSafeInteger(pt.restGuthabenMikro)
-      ? pt.restGuthabenMikro
-      : euroZuMikro(pt.verfuegbarNachTestEuro ?? pt.restGuthabenEuro));
-  const reserveErreicht = pt.reserveSchutzErreicht === true
-    || pt.reserveVerletzt === true
-    || pt.reserveStopp === true
-    || (restGuthabenMikro !== null && restGuthabenMikro <= reserveFloorMikro);
+  const reserveFloorMikro = Number.isSafeInteger(pt.konfig?.geschuetzteRestreserveMikro)
+    && pt.konfig.geschuetzteRestreserveMikro >= 0
+    ? pt.konfig.geschuetzteRestreserveMikro
+    : PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+  const restPrepaidMikro = Number.isSafeInteger(pt.restPrepaidMikro) ? pt.restPrepaidMikro : null;
+  const reserveErreicht = pt.hardStopGrund === "restreserve_erreicht"
+    || (restPrepaidMikro !== null
+      && ((verbrauchtMikro !== null && verbrauchtMikro > 0 && restPrepaidMikro <= reserveFloorMikro)
+        || restPrepaidMikro < reserveFloorMikro));
 
   const aus = [];
   const gesehen = new Set();
@@ -1163,12 +1150,15 @@ function praxistestWarnungenErzeugen(pt, standIso) {
   });
 
   if (istHardStop) {
+    const grundHinweis = typeof pt.hardStopGrund === "string" && pt.hardStopGrund
+      ? ` (Grund: ${pt.hardStopGrund})`
+      : "";
     hinzufuegen(
       "PRAXISTEST_HARD_STOP",
       "kritisch",
       "danger",
       `Praxistest-Hard-Stop erreicht (${deckelEuroText} €)`,
-      `Das Praxistest-Gesamtlimit von ${deckelEuroText} € ist erreicht; weitere Praxistest-Aufrufe sind gesperrt.`,
+      `Das Praxistest-Gesamtlimit von ${deckelEuroText} € ist erreicht${grundHinweis}; weitere Praxistest-Aufrufe sind gesperrt.`,
       "Praxistest geordnet beenden und Verbrauch vor weiteren Aktionen prüfen.",
     );
   }
@@ -2413,24 +2403,48 @@ function erzeugeAdapter(standardOpts = {}) {
 
     async praxistestAktionAusfuehren({ store, aktion, eingabe = {}, unterSperre, jetzt } = {}) {
       const ms = jetztMs(jetzt);
-      const sperre = typeof unterSperre === "function" ? unterSperre : (standardOpts.unterSperre || noOpSperre);
-      const opt = { jetzt: () => ms };
+      const sperre = typeof unterSperre === "function" ? unterSperre : standardOpts.unterSperre;
+      if (typeof sperre !== "function") {
+        const err = new Error("Schreibsperre für Praxistest-Budget fehlt.");
+        err.status = 503;
+        err.code = "SPERRE_FEHLT";
+        throw err;
+      }
+      const guthabenEff = store ? await ladeGuthabenStatus(store, { jetzt: () => ms }) : null;
       let erg;
       switch (aktion) {
         case "vorbereiten":
-          erg = await praxistestVorbereiten(store, sperre, eingabe, opt);
+          erg = await praxistestVorbereiten(store, sperre, eingabe, { jetzt: () => ms });
           break;
         case "aktivieren":
-          erg = await praxistestAktivieren(store, sperre, eingabe, opt);
+          erg = await praxistestAktivieren(store, sperre, {
+            laufId: eingabe.laufId,
+            ...(eingabe.phase !== undefined ? { phase: eingabe.phase } : {}),
+            ...(eingabe.erlaubteTestMandanten !== undefined ? { erlaubteTestMandanten: eingabe.erlaubteTestMandanten } : {}),
+            ...(eingabe.maxDauerStunden !== undefined ? { maxDauerStunden: eingabe.maxDauerStunden } : {}),
+            guthabenStatus: guthabenEff,
+            jetzt: () => ms,
+          });
           break;
         case "phase":
-          erg = await praxistestPhaseWechseln(store, sperre, eingabe, opt);
+          erg = await praxistestPhaseWechseln(store, sperre, {
+            phase: eingabe.phase,
+            jetzt: () => ms,
+          });
           break;
         case "beenden":
-          erg = await praxistestAbschliessen(store, sperre, { ...eingabe, aktion: "beenden", zuruecksetzen: false }, opt);
+          erg = await praxistestAbschliessen(store, sperre, {
+            status: "abgeschlossen",
+            grund: eingabe.abschlussGrund ?? null,
+            jetzt: () => ms,
+          });
           break;
         case "zuruecksetzen":
-          erg = await praxistestAbschliessen(store, sperre, { ...eingabe, aktion: "zuruecksetzen", zuruecksetzen: true }, opt);
+          erg = await praxistestAbschliessen(store, sperre, {
+            status: "bereit",
+            grund: eingabe.abschlussGrund ?? null,
+            jetzt: () => ms,
+          });
           break;
         default: {
           const err = new Error("Ungültige Praxistest-Aktion.");

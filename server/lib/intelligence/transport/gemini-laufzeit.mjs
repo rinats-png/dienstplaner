@@ -15,6 +15,7 @@
    - Keine Schlüssel in Statusausgaben, Fehlermeldungen oder Protokollen.
    ========================================================================== */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { erzeugeLiveAnbieter } from "../gateway/anbieter-live.mjs";
 import { erzeugeGateway } from "../gateway/gateway.mjs";
 import { EINGABE_GRENZEN, EINGABE_ZUSCHLAG_TOKEN, Limits, funktionsTokenLimit } from "../gateway/limits.mjs";
@@ -157,6 +158,10 @@ export function erzeugeGeminiLaufzeit(deps) {
   const praxistestKostenfenster = praxistestSteuerung
     ? erzeugeKostenfenster({ budgetMikroEuro: 2_000_000, jetzt: jetztFn })
     : null;
+  const praxistestKontextSpeicher = praxistestSteuerung ? new AsyncLocalStorage() : null;
+  const mitKostenfensterKontext = praxistestKontextSpeicher
+    ? (ctx, fn) => praxistestKontextSpeicher.run(ctx, fn)
+    : undefined;
   const circuitBreaker = erzeugeCircuitBreaker({
     ...(deps.circuitBreaker && typeof deps.circuitBreaker === "object" ? deps.circuitBreaker : {}),
     jetzt: jetztFn,
@@ -220,13 +225,31 @@ export function erzeugeGeminiLaufzeit(deps) {
       stufeFuerTransportEingabe(eingabe),
       res && res.daten ? res.daten.nutzung : null,
     );
-    const regulaeresFensterTransport = kostenfensterTransport(httpTransport, {
+    const transportOhneKontext = (eingabe) => {
+      if (!eingabe || typeof eingabe !== "object") return httpTransport(eingabe);
+      return httpTransport({
+        modell: eingabe.modell,
+        maxAusgabeTokens: eingabe.maxAusgabeTokens,
+        funktion: eingabe.funktion,
+        stufe: eingabe.stufe,
+        schemaVersion: eingabe.schemaVersion,
+        paket: eingabe.paket,
+        fremdtext: eingabe.fremdtext,
+        schluessel: eingabe.schluessel,
+        signal: eingabe.signal,
+        ...(eingabe.zeroTraining !== undefined ? { zeroTraining: eingabe.zeroTraining } : {}),
+        ...(eingabe.loeschfristTage !== undefined ? { loeschfristTage: eingabe.loeschfristTage } : {}),
+        ...(eingabe.missbrauchsAusnahmeAktiv !== undefined ? { missbrauchsAusnahmeAktiv: eingabe.missbrauchsAusnahmeAktiv } : {}),
+        ...(eingabe.missbrauchsUeberwachungTage !== undefined ? { missbrauchsUeberwachungTage: eingabe.missbrauchsUeberwachungTage } : {}),
+      });
+    };
+    const regulaeresFensterTransport = kostenfensterTransport(transportOhneKontext, {
       fenster: kostenfenster,
       kostenMax: berechneKostenMax,
       kostenIst: berechneKostenIst,
     });
     const praxistestFensterTransport = praxistestKostenfenster
-      ? kostenfensterTransport(httpTransport, {
+      ? kostenfensterTransport(transportOhneKontext, {
         fenster: praxistestKostenfenster,
         kostenMax: berechneKostenMax,
         kostenIst: berechneKostenIst,
@@ -234,12 +257,30 @@ export function erzeugeGeminiLaufzeit(deps) {
       : null;
     const istAktiverPraxistestAufruf = (eingabe) => {
       if (!praxistestSteuerung || !praxistestFensterTransport) return false;
-      const kennung = typeof eingabe?.mandantId === "string" && eingabe.mandantId.trim()
-        ? eingabe.mandantId.trim()
-        : (typeof eingabe?.betrieb === "string" && eingabe.betrieb.trim() ? eingabe.betrieb.trim() : "");
+      const ctx = praxistestKontextSpeicher ? praxistestKontextSpeicher.getStore() : null;
+      const t = jetztFn();
+      if (ctx && typeof ctx === "object") {
+        const mId = typeof ctx.mandantId === "string" ? ctx.mandantId.trim() : "";
+        const bId = typeof ctx.betriebKey === "string" ? ctx.betriebKey.trim() : "";
+        if (!mId && !bId) return false;
+        try {
+          if (mId && bId) {
+            return praxistestSteuerung.istTestMandant(mId, t) === true
+              && praxistestSteuerung.istTestMandant(bId, t) === true;
+          }
+          return praxistestSteuerung.istTestMandant(mId || bId, t) === true;
+        } catch {
+          return false;
+        }
+      }
+      const mId = typeof eingabe?.mandantId === "string" ? eingabe.mandantId.trim() : "";
+      const bId = typeof eingabe?.betrieb === "string" ? eingabe.betrieb.trim() : "";
+      /* P1-1: widersprüchliche Kennungen im direkten Transportaufruf sofort fail-closed auf 0,50 €. */
+      if (mId && bId && mId !== bId) return false;
+      const kennung = mId || bId;
       if (!kennung) return false;
       try {
-        return praxistestSteuerung.istTestMandant(kennung, jetztFn()) === true;
+        return praxistestSteuerung.istTestMandant(kennung, t) === true;
       } catch {
         return false;
       }
@@ -306,6 +347,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.hoechsteStufe !== undefined ? { hoechsteStufe: deps.hoechsteStufe } : {}),
     ...(typeof deps.aufrufProtokollSenke === "function" ? { aufrufProtokollSenke: deps.aufrufProtokollSenke } : {}),
     ...(typeof deps.aufrufMetaKontext === "function" ? { aufrufMetaKontext: deps.aufrufMetaKontext } : {}),
+    ...(mitKostenfensterKontext ? { mitKostenfensterKontext } : {}),
     aufrufKostenInfo,
     funktionInfoFuer,
     jetzt: deps.jetzt,
@@ -330,6 +372,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
     ...(typeof deps.aufrufProtokollSenke === "function" ? { aufrufProtokollSenke: deps.aufrufProtokollSenke } : {}),
     ...(typeof deps.aufrufMetaKontext === "function" ? { aufrufMetaKontext: deps.aufrufMetaKontext } : {}),
+    ...(mitKostenfensterKontext ? { mitKostenfensterKontext } : {}),
     aufrufKostenInfo,
     funktionInfoFuer,
     jetzt: deps.jetzt,
