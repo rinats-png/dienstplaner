@@ -101,7 +101,7 @@ import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { passwortPruefen, passwortAblegen, veraltet } from "./passwoerter.mjs";
 import {
   accountLesenPerMailStreng, accountLesenPerId, anmeldungVermerken, accountAendern,
-  passwortPruefwertErneuern,
+  passwortPruefwertErneuern, accountFeedsBeiEpocheWiderrufen,
 } from "./accounts.mjs";
 import { zweifaktorEinrichtungVerwerfen } from "./zweifaktor.mjs";
 import { rollenPflicht } from "./betreiber-zweifaktor.mjs";
@@ -430,7 +430,8 @@ export const HINWEIS_NEU_NUR_TOTP =
  * @param {object} store
  * @param {{email?: unknown, passwort?: unknown, aktion?: unknown, zweifaktor?: unknown,
  *   ersteinrichtungscode?: unknown, faktorTor?: (FaktorTor|null), sitzungsAblage?: (object|null)}} o
- * @returns {Promise<{ok: true, daten: Record<string, unknown>, sitzungenBeendet?: number}
+ * @returns {Promise<{ok: true, daten: Record<string, unknown>, sitzungenBeendet?: number,
+ *   kalenderFeeds?: {widerrufen: number, fehler: number}}
  *   |{ok: false, grund: string, hinweis: string, wartet?: number, gewechselt?: boolean}>}
  */
 export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifaktor,
@@ -556,11 +557,13 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
       const x = await accountAendern(store, id, { epoche: (Number(k.epoche) || 1) + 1 });
       return !!(x && x.ok);
     })().catch(() => false);
+    /* PB-41 (E-21): Eigene (und herkunftslose) Kalender-Feeds auch bei fehlgeschlagener Epoche widerrufen. */
+    const kalenderFeeds = await accountFeedsBeiEpocheWiderrufen(store, id, "zweifaktor-gewechselt");
     const danach = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
     /* L-13: Der Wechsel gilt schon — die Antwort muss das sagen, auch ohne die neuen Codes. Review W14 M-1: nur HIER
        trägt die Absage `gewechselt`; „sitzungen“ vor dem Wechsel (oben) heißt: nichts gewechselt. */
     if (!neueEpoche || danach.fehler) return { ...nein("sitzungen", HINWEIS_WECHSEL_NEU_ANMELDEN), gewechselt: true };
-    return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet,
+    return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet, kalenderFeeds,
       daten: { aktiv: true, gewechselt: true, wiederherstellung: /** @type {any} */ (r).wiederherstellung,
         hinweis: "Das neue Gerät ist eingerichtet; das alte gilt nicht mehr. Neue Wiederherstellungscodes erscheinen "
           + "genau einmal; alle bisherigen gelten nicht mehr. Bitte mit Passwort und Code aus der neuen App neu anmelden." } };
@@ -669,12 +672,14 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
     const r = await accountAendern(store, id, { epoche: (Number(k.epoche) || 1) + 1 });
     return !!(r && r.ok);
   })().catch(() => false);
+  /* PB-41 (E-21): Eigene (und herkunftslose) Kalender-Feeds auch bei fehlgeschlagener Epoche widerrufen. */
+  const kalenderFeeds = await accountFeedsBeiEpocheWiderrufen(store, id, "zweifaktor-eingerichtet");
   /* Aufgeräumt wird in jedem Fall, auch wenn die Epoche nicht stieg. */
   const danach = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
   /* M-7: Der Faktor ist aktiv — der Inhaber erfährt es an seiner bestätigten Adresse (auch wenn unten etwas scheitert). */
   kontofaktorBenachrichtigen(store, id, "eingerichtet");
   if (!neueEpoche || danach.fehler) return nein("sitzungen", HINWEIS_FAKTOR_AKTIV_NEU_ANMELDEN);
-  return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet,
+  return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet, kalenderFeeds,
     daten: { aktiv: true, wiederherstellung: e.wiederherstellung,
       hinweis: "Der zweite Faktor ist eingerichtet. Die Wiederherstellungscodes erscheinen genau einmal; "
         + "jeder gilt einmal. Bitte mit Passwort und Code aus der App neu anmelden." } };

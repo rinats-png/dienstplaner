@@ -378,6 +378,47 @@ describe("E-16 G4: Gerätewechsel am Konto", () => {
     expect((await anfrage({ rumpf: { email: L.email, passwort: GUT, zweifaktor: ok.daten.wiederherstellung[0] } })).status).toBe(200);
   });
 
+  it("W18-05: 2FA-Einrichtung und Gerätewechsel widerrufen eigene epochenlose und herkunftslose Kalender-Feeds, lassen fremde unberührt", async () => {
+    const L = await mitErsteinrichtung("feed-revoke-2fa");
+    const ms = await A.mitgliedschaftLesen(laden(), L.accountId, L.raum);
+    expect(ms && ms.mandantId).toBeTruthy();
+    const personId = String(ms.person);
+    const index = `feedperson:${L.raum}:${ms.mandantId}:${personId}`;
+    const seedFeed = async (hash, herkunft) => {
+      await laden().setJSON(index, { hash });
+      await laden().setJSON(`feed:${hash}`, { bestand: L.raum, mandantId: ms.mandantId, personId, ...(herkunft !== undefined ? { herkunft } : {}) });
+      await laden().setJSON(`feeddaten:${hash}`, { ics: "BEGIN:VCALENDAR" });
+    };
+    // 1. 2FA-Ersteinrichtung widerruft eigenen epochenlosen Account-Feed
+    await seedFeed("h-setup-own", { art: "account", accountId: L.accountId });
+    const F = await faktorEinrichten(L);
+    expect(await laden().get("feed:h-setup-own", { type: "json" })).toBeNull();
+    expect(await laden().get("feeddaten:h-setup-own", { type: "json" })).toBeNull();
+    expect(await laden().get(index, { type: "json" })).toBeNull();
+    // 2. Gerätewechsel widerruft herkunftslosen Altfeed
+    await seedFeed("h-switch-legacy", undefined);
+    weiter();
+    const wb = await anfrage({ rumpf: { email: L.email, passwort: GUT, zweifaktorAktion: "wechsel-beginnen", zweifaktor: totp(F.geheimnis) } });
+    expect(wb.status, wb.text).toBe(200);
+    const neu = wb.daten.geheimnis;
+    weiter();
+    const sw = await anfrage({ rumpf: { email: L.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen", zweifaktor: totp(neu) } });
+    expect(sw.status, sw.text).toBe(200);
+    expect(await laden().get("feed:h-switch-legacy", { type: "json" })).toBeNull();
+    expect(await laden().get("feeddaten:h-switch-legacy", { type: "json" })).toBeNull();
+    expect(await laden().get(index, { type: "json" })).toBeNull();
+    // 3. Fremder Account-Feed bleibt bei weiterem Gerätewechsel unberührt
+    await seedFeed("h-foreign", { art: "account", accountId: "a_fremdes_konto" });
+    weiter();
+    const b2 = await anfrage({ rumpf: { email: L.email, passwort: GUT, zweifaktorAktion: "wechsel-beginnen", zweifaktor: totp(neu) } });
+    expect(b2.status, b2.text).toBe(200);
+    weiter();
+    const sw2 = await anfrage({ rumpf: { email: L.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen", zweifaktor: totp(b2.daten.geheimnis) } });
+    expect(sw2.status, sw2.text).toBe(200);
+    expect(await laden().get("feed:h-foreign", { type: "json" })).toBeTruthy();
+    expect(await laden().get("feeddaten:h-foreign", { type: "json" })).toBeTruthy();
+  });
+
   it("Ein Wechsel älter als 15 Minuten lässt sich nicht mehr bestätigen; der alte Faktor bleibt", async () => {
     const L = await mitErsteinrichtung("wechsel-frist");
     const F = await faktorEinrichten(L);

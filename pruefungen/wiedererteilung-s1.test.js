@@ -2457,4 +2457,18 @@ describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle"
     } finally { spion.mockRestore(); }
     expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-konto-abmelden" && x.schritt === "fertig"), "nicht abgeschlossen").toBe(false);
   }, LIMIT);
+
+  it("W18-05: Konto-Zuordnung widerruft eigene epochenlose Kalender-Feeds nach der Epochenerhöhung", async () => {
+    const l = await betrieb("w1805-feed-revoke", { kontoP2: true });
+    await versehen(l);
+    const index = `feedperson:${l.raum}:m1:p_2`;
+    await Z.laden().setJSON(index, { hash: "h-w1805-regrant" });
+    await Z.laden().setJSON("feed:h-w1805-regrant", { bestand: l.raum, mandantId: "m1", personId: "p_2", herkunft: { art: "account", accountId: l.k2.id } });
+    await Z.laden().setJSON("feeddaten:h-w1805-regrant", { ics: "BEGIN:VCALENDAR" });
+    const { r } = await erteilen({ raum: l.raum, art: "konto", email: l.k2.email }, { aktenzeichen: "AZ-w1805-feed" });
+    expect(r.ok, r.text).toBe(true);
+    expect(await Z.laden().get("feed:h-w1805-regrant", { type: "json" })).toBeNull();
+    expect(await Z.laden().get("feeddaten:h-w1805-regrant", { type: "json" })).toBeNull();
+    expect(await Z.laden().get(index, { type: "json" })).toBeNull();
+  }, LIMIT);
 });

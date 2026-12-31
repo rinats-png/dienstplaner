@@ -43,7 +43,7 @@ import { mitbestimmungLesen, mitbestimmungAktion } from "../src/speicher.js";
 import { auswertungAn, auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
 import { MitbestimmungsWorkflowSicht, erlaubteWorkflowAktionen } from "../src/module/betriebsrat-sicht.js";
 import { gegenstandSnapshotHash, vorgangErstellen, workflowUebergang, auflageErfuellen } from "../server/lib/mitbestimmung-workflow.mjs";
-import { accountAnlegen, passwortSetzen, epocheErhoehen, accountSperren, mitgliedschaftAnlegen } from "../server/lib/accounts.mjs";
+import { accountAnlegen, passwortSetzen, epocheErhoehen, accountSperren, accountFeedsBeiEpocheWiderrufen, mitgliedschaftAnlegen } from "../server/lib/accounts.mjs";
 
 const SNAP = { regel: "Ruhezeit 11h", stand: 1 };
 const HASH = gegenstandSnapshotHash(SNAP);
@@ -502,6 +502,13 @@ describe("PB-41 server/lib/accounts.mjs: PII-freie Warnung bei kalenderFeeds.feh
     expect(warnSpy).toHaveBeenCalledTimes(3);
     const w3 = JSON.parse(String(warnSpy.mock.calls[2][0]));
     expect(w3).toEqual({ ereignis: "kalender_feed_widerruf_fehler", anlass: "konto-gesperrt", widerrufen: 0, fehler: 1 });
+
+    // W18-05: gemeinsamer Helfer für direkte Epochenerhöhungen (accountanmeldung / betreiber-wiedererteilung)
+    const fw = await accountFeedsBeiEpocheWiderrufen(store, id, "zweifaktor-gewechselt");
+    expect(fw).toEqual({ widerrufen: 0, fehler: 1 });
+    expect(warnSpy).toHaveBeenCalledTimes(4);
+    const w4 = JSON.parse(String(warnSpy.mock.calls[3][0]));
+    expect(w4).toEqual({ ereignis: "kalender_feed_widerruf_fehler", anlass: "zweifaktor-gewechselt", widerrufen: 0, fehler: 1 });
 
     const alleLogs = warnSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(alleLogs).not.toContain(email);

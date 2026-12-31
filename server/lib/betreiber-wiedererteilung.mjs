@@ -43,7 +43,7 @@ import { bestandLesenStreng, ruheAufheben } from "./bestand.mjs";
 import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
 import { sitzungenDerPersonenBeenden, zugaengeDerPersonenZurueckziehen } from "./wiedereintritt-zugaenge.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { accountLesenPerId, accountLesenPerMail, accountAendern, mitgliedschaftAnlegen, mitgliedschaftLesen,
+import { accountLesenPerId, accountLesenPerMail, accountAendern, accountFeedsBeiEpocheWiderrufen, mitgliedschaftAnlegen, mitgliedschaftLesen,
   mitgliedSchluessel, mitgliedschaftenDesRaums, mitgliedlaufLesen, raumErlaubt } from "./accounts.mjs";
 import { kontoZugangImBuch, kontoFaktorPflichtImBuch, kontoFaktorPflichtVermerken, kontobuchGeprueft, personKennung }
   from "./kontowiderrufbuch.mjs";
@@ -684,6 +684,7 @@ async function kontoZuordnen(store, plan) {
   const felder = { epoche: (Number(konto.epoche) || 1) + 1, ...(einrichtung === "keiner" ? {} : { faktorPflicht: true }) };
   const a = await accountAendern(store, accountId, felder);
   if (!a || !a.ok) return nein("Das Konto ließ sich nicht fortschreiben.");
+  await accountFeedsBeiEpocheWiderrufen(store, accountId, "wiedererteilung-konto");
   const m = await mitgliedschaftAnlegen(store, { accountId, raum: plan.raum, betrieb: plan.betrieb, mandantId: plan.mandantId,
     person: plan.personId, rolle: plan.rolle, einheit: plan.einheit, status: "aktiv", eingeladenVon: "betreiber",
     ersetztEntzogene: true });

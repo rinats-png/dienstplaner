@@ -233,4 +233,42 @@ describe("P37-W03 — Nicht-Demo-Flags & BR-Auswertung (08.02, 20.01, 20.03, 22.
     expect(planerRechte({ zugangRolle: "leitung" }, { demo: false }).anheften).toBe(true);
     expect(planerRechte({ zugangRolle: "leitung" }, { demo: true }).anheften).toBe(false);
   });
+
+  it("W18-05: GET /api/bestand sperrt einsatzAuswertung und einsatzNachweis bei nurSicherung/intelligence/platzhalter/support", async () => {
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const m0 = basis.mandanten[0];
+    const lt = m0.personen.find((p) => p.rolle === "leitung");
+    for (const flag of ["intelligence", "platzhalter", "support"]) {
+      const { token } = await sitzungAnlegen({
+        bestand: "p37-echt",
+        name: `Test ${flag}`,
+        rolle: "leitung",
+        person: lt.id,
+        betrieb: 0,
+        mandantId: m0.id,
+        einheit: null,
+        demo: false,
+        [flag]: true,
+      }, 60 * 60 * 1000);
+      const res = await anfrage("/api/bestand", { methode: "GET", token });
+      expect(res.httpStatus, flag).toBe(200);
+      expect(res.einsatzAuswertung, flag).toBeUndefined();
+      expect(res.einsatzNachweis, flag).toBeUndefined();
+    }
+    const { token: skToken } = await sitzungAnlegen({
+      bestand: "p37-echt",
+      name: "Test nurSicherung",
+      rolle: "leitung",
+      person: lt.id,
+      betrieb: 0,
+      mandantId: m0.id,
+      einheit: null,
+      demo: false,
+      nurSicherung: true,
+    }, 60 * 60 * 1000);
+    const skRes = await anfrage("/api/bestand", { methode: "GET", token: skToken });
+    expect([401, 403]).toContain(skRes.httpStatus);
+    expect(skRes.einsatzAuswertung).toBeUndefined();
+    expect(skRes.einsatzNachweis).toBeUndefined();
+  }, 60000);
 });
