@@ -940,11 +940,19 @@ function dokumentKonsistenzPruefen(dokRechnung, pdfErg, xmlErg) {
   if (dokRechnung.monat) {
     xmlPflicht.push(`<cbc:Description>${xmlEscape(dokRechnung.zeitraum || dokRechnung.monat)}</cbc:Description>`);
   }
-  const betreiberIban = istObjekt(dokRechnung.betreiber) && typeof dokRechnung.betreiber.iban === "string"
-    ? dokRechnung.betreiber.iban.replace(/\s+/g, "")
+  const mandatsRef = typeof dokRechnung.mandatsRef === "string"
+    ? dokRechnung.mandatsRef.trim().slice(0, 35)
     : "";
-  if (betreiberIban) {
-    xmlPflicht.push("<cac:PayeeFinancialAccount>", `<cbc:ID>${xmlEscape(betreiberIban)}</cbc:ID>`);
+  const betreiberIban = istObjekt(dokRechnung.betreiber) && typeof dokRechnung.betreiber.iban === "string"
+    ? dokRechnung.betreiber.iban.replace(/\s+/g, "").toUpperCase()
+    : "";
+  if (mandatsRef) {
+    xmlPflicht.push("<cbc:PaymentMeansCode>59</cbc:PaymentMeansCode>", "<cac:PaymentMandate>", `<cbc:ID>${xmlEscape(mandatsRef)}</cbc:ID>`);
+    if (xml.includes("<cac:PayeeFinancialAccount>")) {
+      return { ok: false, grund: "XRechnung-XML verletzt BR-DE-25-b (PayeeFinancialAccount bei Lastschrift)." };
+    }
+  } else if (betreiberIban) {
+    xmlPflicht.push("<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>", "<cac:PayeeFinancialAccount>", `<cbc:ID>${xmlEscape(betreiberIban)}</cbc:ID>`);
   }
   for (const teil of xmlPflicht) {
     if (!xml.includes(teil)) {

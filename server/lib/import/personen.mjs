@@ -196,13 +196,13 @@ export function datumAusZelle(z) {
   }
   if (typeof z === "number") return { ungueltig: true, grund: "zahl" };
   if (typeof z === "boolean" || (z && typeof z === "object")) return { ungueltig: true };
-  const t = zellText(z);
+  const t = zellText(z).normalize("NFC");
   if (!t) return { leer: true };
   const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const de = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  const deMonat = !iso && !de ? t.match(/^(\d{1,2})\.\s*(jan(?:uar|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*(\d{4})$/i) : null;
+  const deMonat = !iso && !de ? t.match(/^(\d{1,2})\.\s*(jan(?:uar|\.)?|j(?:ä|ae|a)n(?:ner|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|mrz\.?|mar\.?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*(\d{4})$/i) : null;
   const MONATE_DE = {
-    jan: 1, januar: 1, feb: 2, februar: 2, mar: 3, maer: 3, marz: 3, maerz: 3,
+    jan: 1, januar: 1, jaen: 1, janner: 1, jaenner: 1, feb: 2, februar: 2, mar: 3, maer: 3, mrz: 3, marz: 3, maerz: 3,
     apr: 4, april: 4, mai: 5, jun: 6, juni: 6, jul: 7, juli: 7,
     aug: 8, august: 8, sep: 9, sept: 9, september: 9, okt: 10, oktober: 10,
     nov: 11, november: 11, dez: 12, dezember: 12,

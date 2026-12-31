@@ -188,4 +188,23 @@ describe("Rundweg und Angriffe", () => {
     expect(as(m, "as-L").status).toBe("offen");
     expect(bewerber(as(m, "as-L"))).toEqual(bewerber(roh("as-L")));
   });
+  it("Schichtverantwortung im Pool (ePool): darf weder ausschreiben noch Pool-Ausschreibungen zurückziehen/vergeben, eigene Bewerbung bleibt erlaubt", () => {
+    const g = bestand();
+    g.mandanten[0].personen[0] = person("s1", "subplaner", "ePool");
+    g.mandanten[0].ausschreibungen.push(ausschreibung("as-P", "ePool"));
+    expect(schreibe(SUB, (mm) => {
+      mm.ausschreibungen.unshift({ id: "as-pool-neu", datum: T, dienstId: "F", hinweis: "unzulässig", status: "offen", einheitId: "ePool", bewerbungen: [], vergebenAn: null });
+    }, g).e.verweigert).toBeTruthy();
+    expect(schreibe(SUB, (mm) => {
+      as(mm, "as-P").status = "zurueckgezogen";
+    }, g).e.verweigert).toBeTruthy();
+    expect(schreibe(SUB, (mm) => {
+      Object.assign(as(mm, "as-P"), { status: "vergeben", vergebenAn: "p1" });
+    }, g).e.verweigert).toBeTruthy();
+    const bewRes = schreibe(SUB, (mm) => {
+      as(mm, "as-P").bewerbungen.push({ personId: "s1", zeit: "z", text: "ich helfe" });
+    }, g);
+    expect(bewRes.e.verweigert).toBeFalsy();
+    expect(bewerber(as(bewRes.m, "as-P"))).toContain("s1");
+  });
 });

@@ -174,7 +174,7 @@ export function einheitAm(p, d) {
   if (Array.isArray(p.zugehoerigkeit)) {
     for (const z of p.zugehoerigkeit) {
       if (!z || typeof z !== "object") continue;
-      const ab = z.ab ? String(z.ab) : "";
+      const ab = z.ab ? String(z.ab).trim() : "";
       if (ab && !(ab <= d)) continue;   // ab leer: von Anfang an (Eintritt unbekannt)
       if (!t || ab >= bestAb) { t = z; bestAb = ab; }
     }

@@ -18,6 +18,7 @@ import { inflateSync } from "node:zlib";
 import { leseZipArchivBegrenzt, LOKAL_BYTES_MAX, MIME_CSV, MIME_XLSX } from "./strukturpruefung.mjs";
 import { ERWEITERTE_BILDTYPEN, erkenneUndPruefeBildformat } from "../upload/grenzen.mjs";
 import { bildMetadatenBereinigen } from "../upload/metadaten.mjs";
+import { datumAusZelle } from "../../import/personen.mjs";
 
 const CSV_MAX_ZEILEN = 2000;
 const CSV_MAX_SPALTEN = 200;
@@ -147,56 +148,53 @@ function spaltenIndexAusRef(ref) {
 }
 
 function erkenneCsvTrennzeichen(text) {
-  let inQuotes = false;
-  const maxZeilen = 15;
-  const stat = {
-    ";": { zeilenMit: 0, gesamt: 0, aktuell: 0 },
-    "\t": { zeilenMit: 0, gesamt: 0, aktuell: 0 },
-    ",": { zeilenMit: 0, gesamt: 0, aktuell: 0 },
-  };
-  let zeilenGezaehlt = 0;
-  let hatZeichenInZeile = false;
-  const zeileBeenden = () => {
-    if (!hatZeichenInZeile) return;
-    for (const k of [";", "\t", ","]) {
-      if (stat[k].aktuell > 0) {
-        stat[k].zeilenMit += 1;
-        stat[k].gesamt += stat[k].aktuell;
+  const kandidaten = ["\t", ";", "|", ","];
+  const src = String(text ?? "");
+  let best = ";";
+  let bestScore = -1;
+  for (const t of kandidaten) {
+    const zaehler = [];
+    let inQ = false;
+    let n = 0;
+    let hatZeichen = false;
+    let records = 0;
+    for (let i = 0; i < src.length && records < 30; i += 1) {
+      const c = src[i];
+      if (inQ) {
+        if (c === '"') {
+          if (src[i + 1] === '"') i += 1;
+          else inQ = false;
+        }
+        continue;
       }
-      stat[k].aktuell = 0;
+      if (c === '"') {
+        inQ = true;
+        hatZeichen = true;
+      } else if (c === "\r" || c === "\n") {
+        if (c === "\r" && src[i + 1] === "\n") i += 1;
+        if (hatZeichen) {
+          records += 1;
+          if (n > 0) zaehler.push(n);
+        }
+        n = 0;
+        hatZeichen = false;
+      } else {
+        if (c !== " " && c !== "\t") hatZeichen = true;
+        if (c === t) {
+          hatZeichen = true;
+          n += 1;
+        }
+      }
     }
-    hatZeichenInZeile = false;
-    zeilenGezaehlt += 1;
-  };
-  for (let i = 0; i < text.length && zeilenGezaehlt < maxZeilen; i += 1) {
-    const ch = text[i];
-    if (ch === '"') {
-      hatZeichenInZeile = true;
-      if (inQuotes && text[i + 1] === '"') { i += 1; continue; }
-      inQuotes = !inQuotes;
-      continue;
-    }
-    if (!inQuotes && (ch === "\n" || ch === "\r")) {
-      if (ch === "\r" && text[i + 1] === "\n") i += 1;
-      zeileBeenden();
-      continue;
-    }
-    if (ch !== " " && ch !== "\t") hatZeichenInZeile = true;
-    if (!inQuotes && Object.hasOwn(stat, ch)) {
-      hatZeichenInZeile = true;
-      stat[ch].aktuell += 1;
-    }
+    if (records < 30 && hatZeichen && n > 0) zaehler.push(n);
+    if (!zaehler.length) continue;
+    const freq = new Map();
+    for (const z of zaehler) freq.set(z, (freq.get(z) || 0) + 1);
+    const maxKonsistenz = Math.max(...freq.values());
+    const score = maxKonsistenz * 1000 + zaehler.length * 10 + (t === "\t" ? 3 : t === ";" ? 2 : t === "|" ? 1 : 0);
+    if (score > bestScore) { bestScore = score; best = t; }
   }
-  if (zeilenGezaehlt < maxZeilen) zeileBeenden();
-  let beste = ";";
-  for (const k of [";", "\t", ","]) {
-    const s = stat[k];
-    const b = stat[beste];
-    if (s.zeilenMit > b.zeilenMit || (s.zeilenMit === b.zeilenMit && s.gesamt > b.gesamt)) {
-      beste = k;
-    }
-  }
-  return stat[beste].zeilenMit > 0 ? beste : ";";
+  return best;
 }
 
 function istGueltigerIsoTag(s) {
@@ -210,12 +208,20 @@ function istGueltigerIsoTag(s) {
   return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
 }
 
+const DATUM_WT_VORNE_RE = /^(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?,?\s+(.+)$/i;
+const DATUM_WT_HINTEN_RE = /^(\S.*?)(?:\s*\((?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\)|\s+(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?)$/i;
+
 function istDatumZelle(wert) {
-  const s = String(wert ?? "").trim();
-  if (!s) return false;
+  const roh = String(wert ?? "").normalize("NFC").trim();
+  if (!roh || roh.length > 64) return false;
+  const v = DATUM_WT_VORNE_RE.exec(roh);
+  const h = !v ? DATUM_WT_HINTEN_RE.exec(roh) : null;
+  const s = (v ? v[1] : (h ? h[1] : roh)).trim();
   if (istGueltigerIsoTag(s)) return true;
   const de = /^(\d{1,2})\.(\d{1,2})\.(?:(\d{4}|\d{2}))?$/.exec(s);
-  if (!de) return false;
+  if (!de) {
+    return Boolean(datumAusZelle(s).wert);
+  }
   const t = Number(de[1]);
   const mo = Number(de[2]);
   if (mo < 1 || mo > 12 || t < 1 || t > 31) return false;
@@ -463,7 +469,7 @@ export function extrahiereCsvTabelle(bytes) {
   } catch {
     const hatUndefWin1252 = nutz.some((b) => b === 0x81 || b === 0x8d || b === 0x8f || b === 0x90 || b === 0x9d);
     const kandidat = hatUndefWin1252 ? "" : new TextDecoder("windows-1252").decode(nutz);
-    if (!kandidat || !/[;,\t]/.test(kandidat) || !/[\r\n]/.test(kandidat)) {
+    if (!kandidat || !/[;,\t|]/.test(kandidat) || !/[\r\n]/.test(kandidat)) {
       return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-8 und wurde nicht ausgewertet.");
     }
     text = kandidat;

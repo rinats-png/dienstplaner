@@ -96,7 +96,18 @@ export function altplanTabelleAusText(text) {
   return { tabelle: zeilen };
 }
 
-const TAG = /^\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})?|\d{1,2}\.\s*(?:jan(?:uar|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*\d{4})\s*$/i;
+const TAG = /^\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})?|\d{1,2}\.\s*(?:jan(?:uar|\.)?|j(?:ä|ae|a)n(?:ner|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|mrz\.?|mar\.?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*\d{4})\s*$/i;
+const WT_VORNE_RE = /^(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?,?\s+(.+)$/i;
+const WT_HINTEN_RE = /^(\S.*?)(?:\s*\((?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\)|\s+(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?)$/i;
+const istTagZelle = (wert) => {
+  const s = String(wert || "").normalize("NFC").trim();
+  if (!s || s.length > 64) return false;
+  if (TAG.test(s)) return true;
+  const v = WT_VORNE_RE.exec(s);
+  if (v) return TAG.test(v[1]);
+  const h = WT_HINTEN_RE.exec(s);
+  return h ? TAG.test(h[1]) : false;
+};
 const KOPF_SUCHE_ZEILEN = 40;
 const PERSON_KOPF_SYNONYME = new Set([
   "personalnummer", "personalnr", "persnr", "pnr", "manr", "mitarbeiternr", "mitarbeiternummer",
@@ -125,7 +136,7 @@ export function altplanStelle(tabelle, stelle) {
   const zielIdx = Number.isInteger(safe.spalte) && safe.spalte > 0 ? safe.spalte - 1 : -1;
   const kopfKandidaten = tab.slice(0, KOPF_SUCHE_ZEILEN);
   const kopf = kopfKandidaten.find((k) => Array.isArray(k) && k.some((c) => PERSON_KOPF_SYNONYME.has(kopfNorm(c)))) || null;
-  const tagKopf = zielIdx >= 0 ? kopfKandidaten.find((k) => Array.isArray(k) && TAG.test(k[zielIdx] || "")) || null : null;
+  const tagKopf = zielIdx >= 0 ? kopfKandidaten.find((k) => Array.isArray(k) && istTagZelle(k[zielIdx])) || null : null;
   const personenSpalten = kopf
     ? kopf.reduce((acc, c, idx) => {
       if (idx !== zielIdx && PERSON_KOPF_SYNONYME.has(kopfNorm(c))) acc.push(idx);
@@ -135,7 +146,7 @@ export function altplanStelle(tabelle, stelle) {
   const person = personenSpalten.length > 0
     ? personenSpalten.map((idx) => String(z[idx] || "").trim()).filter(Boolean).join(", ")
     : "";
-  const datumIdx = z.findIndex((c) => TAG.test(c || ""));
+  const datumIdx = z.findIndex((c) => istTagZelle(c));
   const datum = tagKopf
     ? String(tagKopf[zielIdx] || "").trim()
     : datumIdx >= 0

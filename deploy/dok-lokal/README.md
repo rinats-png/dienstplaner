@@ -38,7 +38,7 @@ docker build --no-cache --pull=false \
   deploy/dok-lokal/ocr-lokal
 ```
 
-*(Beim erstmaligen Ziehen der gepinnten Basisbilder auf einem vernetzten Staging-/CI-Build-Host wird `--pull=false` weggelassen; Docker verifiziert dabei kryptografisch den im `FROM` hinterlegten SHA-256-Digest.)*
+*(Beim erstmaligen Ziehen der gepinnten Basisbilder auf einem vernetzten Staging-/CI-Build-Host wird `--pull=false` weggelassen; Docker verifiziert dabei kryptografisch den im `FROM` hinterlegten SHA-256-Digest. Hinweis: Die `apk upgrade`-/`apk add`-Aufrufe in beiden Dockerfiles pinnen derzeit keine APK-Paketversionen; Alpine `3.21` liefert laut `OP15-B6` ClamAV `1.4.2` statt empfohlen `1.4.7` — vor dem nächsten Digest-Rebuild auf dem Build-Host prüfen und ggf. Basisbild/Paketstände aktualisieren und pinnen.)*
 
 ### 2.2 Offline-Transfer oder Registry-Digest ermitteln
 
@@ -134,6 +134,8 @@ npx vitest run --maxWorkers=1 \
   pruefungen/wave28-altplan-ocr.test.js \
   pruefungen/wave30-dok-ocr.test.js
 ```
+
+> **Overlay-Hinweis (`centric-dp-web` ohne `profiles:`):** In [`../compose.dok-lokal.yml`](../compose.dok-lokal.yml) besitzt `services.centric-dp-web` bewusst kein `profiles:`. Wird `-f deploy/compose.dok-lokal.yml` **ohne** `--profile dok-lokal` übergeben, bindet Docker Compose dennoch `dok-isoliert` ein und injiziert `CENTRIC_ALTPLAN_CLAMAV_HOST`, `CENTRIC_ALTPLAN_CLAMAV_PORT` und `CENTRIC_ALTPLAN_OCR_URL` in `centric-dp-web`, ohne `clamav` oder `ocr-lokal` zu starten. Bei aktivem `CENTRIC_DOK_FAIL_CLOSED_SCANNER=true` schlagen Uploads dann fail-closed mit HTTP `503` fehl (statt auf `lokal_struktur` zurückzufallen). Deshalb `-f deploy/compose.dok-lokal.yml` stets **nur zusammen** mit `--profile dok-lokal` verwenden und beim Rückbau vollständig weglassen.
 
 ### 4.2 Laufzeitprüfung auf einem freigegebenen Staging-/Zielhost mit Docker
 

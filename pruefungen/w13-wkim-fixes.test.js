@@ -565,4 +565,58 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     expect(htmlSim).toMatch(/type="number"[^>]*step="1"/);
     expect(uiSrc).toContain("Math.max(0, Math.min(10000, Math.trunc(Number(e.target.value) || 0)))");
   });
+
+  it("P3: setzt kostenUnvollstaendig=true bei ungültigem kostenUnbekanntAnzahl/unbekannteKostenAnzahl im Rollup", () => {
+    const zRes = zuordnungErstellen({
+      monat: MONAT,
+      heuteTagBerlin: TAG,
+      jetztMs: NOW_MS,
+      mandanten: [
+        {
+          id: "m-invalid-a",
+          raum: "w16-test",
+          kategorie: "kunde",
+          preisversion: "2026-12-24",
+          preisgestaltung: { intelligence: { tarif: "max", ab: "2026-12", zustimmung: { von: "Leitung", datum: "2026-12-01" } } },
+        },
+        {
+          id: "m-invalid-b",
+          raum: "w16-test",
+          kategorie: "kunde",
+          preisversion: "2026-12-24",
+          preisgestaltung: { intelligence: { tarif: "max", ab: "2026-12", zustimmung: { von: "Leitung", datum: "2026-12-01" } } },
+        },
+      ],
+      kostenRollup: {
+        monat: MONAT,
+        betriebe: {
+          "m-invalid-a": {
+            kostenIstMikro: 0,
+            kostenReserviertMikro: 250_000,
+            kostenUnbekanntAnzahl: -1,
+            creditsVerbraucht: 0,
+            aufrufe: 1,
+          },
+          "m-invalid-b": {
+            kostenIstMikro: 0,
+            kostenReserviertMikro: 250_000,
+            unbekannteKostenAnzahl: "kaputt",
+            creditsVerbraucht: 0,
+            aufrufe: 1,
+          },
+        },
+      },
+    });
+    const rowA = zRes.betriebe.find((b) => b.mandantId === "m-invalid-a");
+    const rowB = zRes.betriebe.find((b) => b.mandantId === "m-invalid-b");
+    expect(rowA?.datenQualitaetFehler).toContain("kosten_rollup_ungueltig:kostenUnbekanntAnzahl");
+    expect(rowA?.kostenUnvollstaendig).toBe(true);
+    expect(rowA?.kostenpflichtigerAufrufErlaubt).toBe(false);
+    expect(rowB?.datenQualitaetFehler).toContain("kosten_rollup_ungueltig:unbekannteKostenAnzahl");
+    expect(rowB?.kostenUnvollstaendig).toBe(true);
+    expect(rowB?.kostenpflichtigerAufrufErlaubt).toBe(false);
+    expect(zRes.gesamt.kostenUnvollstaendig).toBe(true);
+    expect(zRes.gesamtAlle.kostenUnvollstaendig).toBe(true);
+    expect(zRes.kundengruppen.every((g) => g.kostenUnvollstaendig === true)).toBe(true);
+  });
 });

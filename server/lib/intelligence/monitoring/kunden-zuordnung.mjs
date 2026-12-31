@@ -1020,7 +1020,7 @@ function aggregiereZeilen(zeilen, extras = {}) {
     kostenReserviertMikro,
     kostenUnbekanntAnzahl,
     kostenReserviertBeiUnbekanntMikro,
-    kostenUnvollstaendig: kostenUnbekanntAnzahl > 0,
+    kostenUnvollstaendig: kostenUnbekanntAnzahl > 0 || zeilen.some((z) => z.kostenUnvollstaendig === true),
     budgetBelegtMikro,
     budgetRestMikro: betriebeMitBudget > 0 ? Math.max(0, apiBudgetMikro - budgetBelegtMikro) : null,
     budgetAuslastungProzent: betriebeMitBudget > 0 ? prozentZwei(budgetBelegtMikro, apiBudgetMikro) : null,
@@ -1159,7 +1159,9 @@ export function zuordnungErstellen(eingabe = {}) {
     const kostenReserviertMikro = rollup ? rollup.kostenReserviertMikro : 0;
     const kostenUnbekanntAnzahl = rollup ? rollup.kostenUnbekanntAnzahl : 0;
     const kostenReserviertBeiUnbekanntMikro = rollup ? rollup.kostenReserviertBeiUnbekanntMikro : 0;
-    const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0;
+    const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0
+      || datenQualitaetFehler.some((f) => f === "kosten_rollup_ungueltig:kostenUnbekanntAnzahl"
+        || f === "kosten_rollup_ungueltig:unbekannteKostenAnzahl");
     let quelleVerbrauch = "keine";
     let abweichungZaehlerZuRollup = null;
 
