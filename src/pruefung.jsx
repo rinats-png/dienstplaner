@@ -7,6 +7,7 @@ import React from "react";
    ========================================================================== */
 
 import { C, C_DUNKEL, C_HELL } from "./farben.js";
+import { csvText } from "./csvfeld.js";
 import { ANWENDUNG_URL } from "./kontakt.js";
 import { PAKETE, branchenpaketeZeile } from "./stufen.js";
 import { kannMerkmal, mandantPaketkosten, paketPositionen } from "./paketlogik.js";
@@ -3151,10 +3152,13 @@ function datevSaetze(m, ym) {
 }
 function datevCSV(m, ym) {
   const z = datevSaetze(m, ym);
-  const kopf = ["Personalnummer", "Nachname", "Vorname", "Lohnart", "Bezeichnung", "Stunden", "Abrechnungsmonat"];
+  const kopf = ["Personalnummer", "Nachname", "Vorname", "Lohnart", "Bezeichnung", "Stunden", "Monat", "Jahr"];
   const zeilen = [kopf.join(";")];
-  for (const x of z) zeilen.push([x.personalnummer, x.nachname, x.vorname, x.lohnart,
-    x.bezeichnung, n2(x.stunden), x.monat].join(";"));
+  for (const x of z) {
+    const [jahr = "", monat = ""] = String(x.monat || "").split("-");
+    zeilen.push([x.personalnummer, x.nachname, x.vorname, x.lohnart,
+      x.bezeichnung, n2(x.stunden), monat, jahr].map(csvText).join(";"));
+  }
   return "\uFEFF" + zeilen.join("\r\n");
 }
 

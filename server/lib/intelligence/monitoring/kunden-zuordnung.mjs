@@ -1162,9 +1162,20 @@ export function zuordnungErstellen(eingabe = {}) {
     const kostenReserviertMikro = rollup ? rollup.kostenReserviertMikro : 0;
     const kostenUnbekanntAnzahl = rollup ? rollup.kostenUnbekanntAnzahl : 0;
     const kostenReserviertBeiUnbekanntMikro = rollup ? rollup.kostenReserviertBeiUnbekanntMikro : 0;
+    const KOSTEN_UNVOLLSTAENDIG_FEHLER = new Set([
+      "kosten_rollup_ungueltig:kostenIstMikro",
+      "kosten_rollup_ungueltig:kostenMikroEuro",
+      "kosten_rollup_ungueltig:kMonat",
+      "kosten_rollup_ungueltig:istMikroEuro",
+      "kosten_rollup_ungueltig:gesamtKostenMikroEuro",
+      "kosten_rollup_ungueltig:kostenReserviertMikro",
+      "kosten_rollup_ungueltig:reserviertMikroEuro",
+      "kosten_rollup_ungueltig:kostenUnbekanntAnzahl",
+      "kosten_rollup_ungueltig:unbekannteKostenAnzahl",
+      "kosten_rollup_ungueltig:kostenReserviertBeiUnbekanntMikro",
+    ]);
     const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0
-      || datenQualitaetFehler.some((f) => f === "kosten_rollup_ungueltig:kostenUnbekanntAnzahl"
-        || f === "kosten_rollup_ungueltig:unbekannteKostenAnzahl");
+      || datenQualitaetFehler.some((f) => KOSTEN_UNVOLLSTAENDIG_FEHLER.has(f));
     let quelleVerbrauch = "keine";
     let abweichungZaehlerZuRollup = null;
 
