@@ -84,17 +84,18 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): 8 rohe Env-Bezeichner in datenschutz.html sowie Muster-/Vorlagen-Hinweis in agb.html kundengerecht formuliert (keine behauptete Anwaltsfreigabe).
    Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): seitenweiter Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 11 Seiten, Kontakt-Anschriftkarte (kontakt.html) sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1).
    Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), preise.html (Vor-Ort-Schulung nach Angebot), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI).
-   Pin-Nachzug 2026-12-31 (W26-08 B-04): branchen.html, preise.html, faq.html, agb.html (§ 4) — alle B2B-Preise netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland); Rechner-Hinweis zu einmaliger Einrichtung ergänzt. */
+   Pin-Nachzug 2026-12-31 (W26-08 B-04): branchen.html, preise.html, faq.html, agb.html (§ 4) — alle B2B-Preise netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland); Rechner-Hinweis zu einmaliger Einrichtung ergänzt.
+   Pin-Nachzug 2026-12-31 (W30 Website #57 / W16): impressum.html (B-04: USt-IdNr. noch nicht zugeteilt / in Beantragung, Regelbesteuerung 19 %, kein § 19 UStG), datenschutz.html (#ki: OP-10 IONOS AVV V1.4 / offene Anbieterantwort, OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage), sicherheit.html & preise.html (OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage). */
 const Z5_TEXT_SHA = {
-  "impressum.html": "d245fca0a686319891bbe6d2877d7ad5a995b19696db3232ddcf48fa6a851acc",
-  "datenschutz.html": "27070bd78d875f3503d30a242cc8e51a5e64f850fbd8cf4238b036f4bb1316d7",
+  "impressum.html": "37759155b92d168407ab2d7218b6488674efae7d562b1320ecda47127365abf6",
+  "datenschutz.html": "c10956d901f483b62b9087722b3b5c41b116a89eb7646a65ae8a116514294ec4",
   "agb.html": "230a6487ad3512b1bf2e1856eed80dbf7980617160c22214c0d45508e65e86cf",
   "barrierefreiheit.html": "f0e7861727848b2b0afd723d2d77f94d935185ce607342430067b590602747be",
   "kontakt.html": "9b86979b259a10df577aba9a97e10a3c6cb088a7d13967c3b5ef5568c7603364",
-  "sicherheit.html": "e8f0e1c5aad0520a3dd2a8c4fd4e21ed0d8b6db8b5596104d17e9541c8facc50",
+  "sicherheit.html": "94a79f1e9b18f2925e06ff29fcbcc0f9748595da6cb6727baf242f5f49880d48",
   "wissen.html": "eea4cc0d2cf052d24c0d11ebe5232e534b55566dbdda76fe6c026b41d722cb2f",
   /* PR #963 (R-6): Paket-Kennzeichnung bei BUCHUNG_FREIGABE=0 sichtbar. */
-  "preise.html": "b477c63a3f628ac9cf270598f2dfe5c6f817bb75bcc20c1a9f132e9b37c990f2",
+  "preise.html": "547bf58a291c393534980dd53958d64ddcd608e98e4fbf3709ded8c46926a231",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
   "branchen.html": "db1bf82381c3084272d731cbf9fa51b7b18085753bb0d2fbc0fe7627a49a3cc1",
   "faq.html": "5975a591b1d541cdab9e92b0a825877d9a33cac2d3f1f75d518331b2cba83bdc",
@@ -135,8 +136,8 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI).
    Pin-Nachzug 2026-12-31 (W26-08 B-04): agb.html (§ 4 netto zzgl. gesetzl. USt, Regelbesteuerung, derzeit 19 % im Inland). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
-  "impressum.html": "d8a0a9ec8769ebf031bfa700a15bb1c48042a550d95a53483e25b8405d55c422",
-  "datenschutz.html": "4f4319659cf71cddb65a903392432a14280371cd9a9449851ffe380b25b66bb0",
+  "impressum.html": "7e1823a6f396446d377a6266e26d2e1121150ded39f434970a426570f42b0e8a",
+  "datenschutz.html": "1edc5e1cbe8898d36db9a2ecc32854d7389b36eb8e0a586940857e54acb13290",
   "agb.html": "6cc0733a811e7a82ae3c22456e115f9fccaf22e0d0163815b7a1571e1978fa65",
   "barrierefreiheit.html": "0ae6bd0012499a164dc5999aff689a65235ac4d617baf2a79cdf170f79b3b23e",
 };
