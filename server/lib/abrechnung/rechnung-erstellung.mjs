@@ -954,12 +954,18 @@ export async function rechnungErstellen(store, eingabe) {
       erstellt: jetztIso,
     }));
     if (!idemGespeichert) {
+      // `nummer` wurde in Schritt 3 atomar per setJSONWennNeu (O_CREAT|O_EXCL) reserviert und `zKey` ist noch unverändert:
+      // Rollback entfernt ausschließlich unseren unveröffentlichten Datensatz (nie eine konkurrierende Rechnung) und
+      // verhindert eine GoBD-Nummernkreislücke; bei fehlgeschlagenem Delete bleibt die Nummer belegt (Lückenrisiko -> Warnung).
       if (typeof store.delete === "function") {
         try {
           await store.delete(rechnungSchluessel(nummer));
-        } catch {
-          // Best-effort Rollback, ursprünglicher Idempotenz-Konflikt bleibt maßgeblich.
+        } catch (err) {
+          const grund = /** @type {any} */ (err)?.code || /** @type {any} */ (err)?.name || "Fehler";
+          console.warn(`Rechnungserstellung: Rollback für vorläufig reservierte Nummer ${nummer} fehlgeschlagen (${grund}) — Nummernkreis auf mögliche Lücke prüfen.`);
         }
+      } else {
+        console.warn(`Rechnungserstellung: store.delete fehlt — vorläufig reservierte Nummer ${nummer} bleibt belegt (mögliche Nummernkreislücke prüfen).`);
       }
       return fehlerErgebnis(
         RECHNUNG_ERSTELLUNG_FEHLERCODES.IDEMPOTENZ_KONFLIKT,

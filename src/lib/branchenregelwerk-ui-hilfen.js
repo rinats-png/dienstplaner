@@ -1058,7 +1058,7 @@ export function extrahiereServerDiagnose(daten, opt = {}) {
       bereitZurAktivierung: rohBereitschaft.bereitZurAktivierung === true,
       regelregisterWirksam: rohBereitschaft.regelregisterWirksam === true,
       compileTimeSperre: rohBereitschaft.compileTimeSperre === true,
-      offeneFelderAnzahl: typeof rohBereitschaft.offeneFelderAnzahl === "number" ? rohBereitschaft.offeneFelderAnzahl : null,
+      offeneFelderAnzahl: Number.isFinite(rohBereitschaft.offeneFelderAnzahl) ? rohBereitschaft.offeneFelderAnzahl : null,
       felderOhneFundstelle: Array.isArray(rohBereitschaft.felderOhneFundstelle)
         ? rohBereitschaft.felderOhneFundstelle.filter((x) => typeof x === "string" && x.trim())
         : [],

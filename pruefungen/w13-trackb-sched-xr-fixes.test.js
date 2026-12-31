@@ -25,6 +25,7 @@ import {
   XRechnungValidierungsFehler,
   xrechnungXmlErzeugen,
 } from "../server/lib/abrechnung/rechnung-pdf-erechnung.mjs";
+import { testrechnungSummenBerechnen } from "../server/lib/testrechnung-html.mjs";
 import {
   excelSerienDatumZuIso,
   excelV4ImportVorschau,
@@ -466,10 +467,11 @@ describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
       expect.stringContaining("BR-DE-23-a"),
     ]));
 
-    // Mit SEPA-Mandatsreferenz ist fehlende IBAN zulässig (BR-DE-23-a greift nur ohne Mandat)
+    // Mit SEPA-Mandatsreferenz + Gläubiger-ID (BR-DE-30) + Schuldner-IBAN (BR-DE-31) ist fehlende Verkäufer-IBAN zulässig
     const mitMandat = xrechnungXmlErzeugen(vollRechnung({
       mandatsRef: "MANDAT-2026-01",
-      betreiber: { iban: "" },
+      schuldnerIban: "DE44500105175407324931",
+      betreiber: { iban: "", glaeubigerId: "DE98ZZZ09999999999" },
     }), { strict: true });
     expect(mitMandat.en16931).toEqual({ ok: true, fehlend: [] });
   });
@@ -533,11 +535,14 @@ describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
     }), { modus: "produktiv" });
     expect(leerGrund.xml).toContain("<cbc:AllowanceChargeReason>Rabatt</cbc:AllowanceChargeReason>");
 
-    // Leere Positionen + rabattCent > 0: Rabatt wird auf 0.00 gekappt (kein BR-CO-13-Bruch)
+    // Leere Positionen + rabattCent > 0: im Entwurf wird Rabatt auf 0.00 gekappt (kein BR-CO-13-Bruch), im strikten Modus abgewiesen (BR-16)
     const leerPos = xrechnungXmlErzeugen(vollRechnung({
+      istTestrechnung: true,
       positionen: [],
       rabattCent: 500,
-    }), { modus: "produktiv" });
+    }));
+    expect(leerPos.en16931.ok).toBe(false);
+    expect(leerPos.en16931.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("BR-16")]));
     expect(leerPos.summen).toEqual({
       zeilenSumme: "0.00",
       rabatt: "0.00",
@@ -547,6 +552,10 @@ describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
     });
     expect(leerPos.xml).not.toContain("<cac:AllowanceCharge>");
     expect(leerPos.xml).not.toContain("<cbc:AllowanceTotalAmount");
+    expect(() => xrechnungXmlErzeugen(vollRechnung({
+      positionen: [],
+      rabattCent: 500,
+    }), { modus: "produktiv" })).toThrow(XRechnungValidierungsFehler);
   });
 
   it("Wave 14 Follow-up P3: dokumentiertes summen-vs-XML-Verhalten, BR-DE-16 und IBAN-Syntax (ohne neue Pflichtfelder für gültige Altdaten)", () => {
@@ -907,15 +916,81 @@ describe("W26-09 XRechnung B-04 / CreditNote-381 Härtung", () => {
     expect(x7.summen.steuer).toBe("7.00");
 
     const r0 = vollRechnung({
+      istTestrechnung: true,
       steuersatz: undefined,
       ustSatz: 0,
       positionen: [],
       nettoCent: 10000,
     });
     delete r0.steuersatz;
-    const x0 = xrechnungXmlErzeugen(r0, { modus: "produktiv" });
+    const x0 = xrechnungXmlErzeugen(r0);
+    expect(x0.en16931.ok).toBe(false);
+    expect(x0.en16931.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("BR-16")]));
     expect(x0.xml).toContain("<cbc:Percent>0.00</cbc:Percent>");
     expect(x0.summen.steuer).toBe("0.00");
+    expect(() => xrechnungXmlErzeugen({ ...r0, istTestrechnung: false }, { modus: "produktiv" })).toThrow(XRechnungValidierungsFehler);
+  });
+
+  it("fällt bei steuersatz: null/NaN/leer sauber auf ustSatz bzw. 19 % zurück (nie still 0 %)", () => {
+    const nullMitUst7 = xrechnungXmlErzeugen(vollRechnung({
+      steuersatz: null,
+      ustSatz: 7,
+      positionen: [{ text: "Ermäßigt", menge: "1", einzelCent: 10000, steuersatz: null }],
+    }), { modus: "produktiv" });
+    expect(nullMitUst7.xml).toContain("<cbc:Percent>7.00</cbc:Percent>");
+    expect(nullMitUst7.summen.steuer).toBe("7.00");
+
+    const nullOhneUst = xrechnungXmlErzeugen(vollRechnung({
+      steuersatz: null,
+      ustSatz: undefined,
+      positionen: [{ text: "Regelsteuersatz", menge: "1", einzelCent: 10000 }],
+    }), { modus: "produktiv" });
+    expect(nullOhneUst.xml).toContain("<cbc:Percent>19.00</cbc:Percent>");
+    expect(nullOhneUst.summen.steuer).toBe("19.00");
+
+    const nanMitUst7 = xrechnungXmlErzeugen(vollRechnung({
+      steuersatz: Number.NaN,
+      ustSatz: 7,
+      positionen: [{ text: "NaN-Fallback", menge: "1", einzelCent: 10000 }],
+    }), { modus: "produktiv" });
+    expect(nanMitUst7.xml).toContain("<cbc:Percent>7.00</cbc:Percent>");
+    expect(nanMitUst7.summen.steuer).toBe("7.00");
+
+    const leerMitNullUst = xrechnungXmlErzeugen(vollRechnung({
+      steuersatz: "   ",
+      ustSatz: null,
+      positionen: [{ text: "Leer-Fallback", menge: "1", einzelCent: 10000 }],
+    }), { modus: "produktiv" });
+    expect(leerMitNullUst.xml).toContain("<cbc:Percent>19.00</cbc:Percent>");
+    expect(leerMitNullUst.summen.steuer).toBe("19.00");
+
+    expect(testrechnungSummenBerechnen({
+      steuersatz: null,
+      ustSatz: 7,
+      positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 100 }],
+    })).toMatchObject({ steuersatz: 7, steuerEuro: 7, bruttoEuro: 107 });
+    expect(testrechnungSummenBerechnen({
+      steuersatz: null,
+      positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 100 }],
+    })).toMatchObject({ steuersatz: 19, steuerEuro: 19, bruttoEuro: 119 });
+  });
+
+  it("deckelt rabattCent bei gemischter CreditNote-381 (gesamtBasis > 0) exakt ohne negative Basis", () => {
+    const erg = xrechnungXmlErzeugen(vollRechnung({
+      art: "storno",
+      nummer: "ST-2026-1302",
+      bezug: "RE-2026-1301",
+      rabattCent: 9000,
+      positionen: [
+        { text: "Positive Position", menge: "1", einzelCent: 10000, steuersatz: 19 },
+        { text: "Negative Korrektur", menge: "1", einzelCent: -2000, steuersatz: 19 },
+      ],
+    }), { istTestrechnung: true });
+    expect(erg.summen.rabatt).toBe("80.00");
+    expect(erg.summen.netto).toBe("0.00");
+    expect(erg.summen.steuer).toBe("0.00");
+    expect(erg.summen.brutto).toBe("0.00");
+    expect(erg.xml).not.toContain('<cbc:TaxableAmount currencyID="EUR">-');
   });
 
   it("kappt rabattCent bei negativer CreditNote-381 auf 0 (BR-CO-13) und unterdrückt PaymentTerms", () => {

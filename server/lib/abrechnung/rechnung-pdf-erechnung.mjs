@@ -364,9 +364,26 @@ function teileCentDurchMenge(gesamtCent, menge) {
   return (neg !== denNeg) && gerundet !== 0n ? -gerundet : gerundet;
 }
 
+function gueltigerSteuersatzWert(wert) {
+  if (typeof wert === "bigint") return wert;
+  if (typeof wert === "number") return Number.isFinite(wert) ? wert : undefined;
+  if (typeof wert === "string") {
+    const sauber = wert.trim().replace(",", ".");
+    if (sauber === "") return undefined;
+    const geparst = Number(sauber);
+    return Number.isFinite(geparst) ? sauber : undefined;
+  }
+  return undefined;
+}
+
 function effektiverSteuersatz(rechnung) {
-  if (rechnung && rechnung.steuersatz !== undefined) return rechnung.steuersatz;
-  if (rechnung && rechnung.ustSatz !== undefined) return rechnung.ustSatz;
+  if (rechnung) {
+    for (const kandidat of [rechnung.steuersatz, rechnung.ustSatz]) {
+      if (kandidat === undefined || kandidat === null) continue;
+      const gueltig = gueltigerSteuersatzWert(kandidat);
+      if (gueltig !== undefined) return gueltig;
+    }
+  }
   return 19;
 }
 
@@ -377,7 +394,10 @@ function normalizePositionen(rechnung) {
     const pos = istObj(p) ? p : {};
     const mengeQuelle = pos.mengeZahl !== undefined && pos.mengeZahl !== null ? pos.mengeZahl : pos.menge;
     const menge = parseMengeScaled(mengeQuelle);
-    const satzH = pos.steuersatz !== undefined ? steuersatzZuHundertstel(pos.steuersatz) : defaultSatzH;
+    const posSteuerWert = pos.steuersatz !== undefined && pos.steuersatz !== null
+      ? gueltigerSteuersatzWert(pos.steuersatz)
+      : undefined;
+    const satzH = posSteuerWert !== undefined ? steuersatzZuHundertstel(posSteuerWert) : defaultSatzH;
     let gesamtCent;
     if (pos.gesamtCent !== undefined) gesamtCent = centZuBigInt(pos.gesamtCent);
     else if (pos.betragCent !== undefined) gesamtCent = centZuBigInt(pos.betragCent);
@@ -925,6 +945,10 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const periode = periodenGrenzenAufloesen(r);
 
   const en16931Fehlend = [];
+  const buyerName = sauberText(r.mandant || r.empfaengerName, 200);
+  if (!gueltigesIsoDatum(r.datum)) en16931Fehlend.push("BT-2 (datum / IssueDate)");
+  if (!buyerName) en16931Fehlend.push("BT-44 (mandant|empfaengerName / Buyer RegistrationName)");
+  if (positionen.length === 0) en16931Fehlend.push("BG-25 / BR-16 (positionen)");
   if (!sellerAdr.ort) en16931Fehlend.push("BT-37 (betreiber.ort / CityName)");
   if (!sellerAdr.plz) en16931Fehlend.push("BT-38 (betreiber.plz / PostalZone)");
   if (sellerAdr.landUngueltig) en16931Fehlend.push("BT-40 (betreiber.land / CountryCode)");
@@ -937,7 +961,9 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   if (sellerIbanUngueltig) en16931Fehlend.push("BT-84 / IBAN-Syntax (betreiber.iban / PayeeFinancialAccount/ID)");
   else if (!mandatsRefXml && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
   if (sellerGlaeubigerIdUngueltig) en16931Fehlend.push("BT-90 / Gläubiger-ID-Syntax (betreiber.glaeubigerId / PartyIdentification/ID)");
+  else if (mandatsRefXml && !sellerGlaeubigerId) en16931Fehlend.push("BT-90 / BR-DE-30 (betreiber.glaeubigerId / PartyIdentification/ID)");
   if (debtorIbanUngueltig) en16931Fehlend.push("BT-91 / IBAN-Syntax (schuldnerIban / PayerFinancialAccount/ID)");
+  else if (mandatsRefXml && !debtorIban) en16931Fehlend.push("BT-91 / BR-DE-31 (schuldnerIban / PayerFinancialAccount/ID)");
   if (bt.kleinunternehmer === true && (summen.steuerCent !== 0n || summen.gruppen.some((g) => g.satzHundertstel !== 0n))) {
     en16931Fehlend.push("BT-119 / § 19 / § 14c UStG (Kleinunternehmer darf keine Umsatzsteuer ausweisen)");
   }
@@ -950,6 +976,54 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     en16931Fehlend.push("BT-73 / BT-74 (Leistungszeitraum StartDate/EndDate ungültiges ISO-Datum)");
   } else if (periode.fehler === "reihenfolge") {
     en16931Fehlend.push("BT-73 / BT-74 / BR-CO-19 (Leistungszeitraum StartDate <= EndDate)");
+  }
+
+  // § 14 UStG für EN-16931-Eingabeformen (strukturierte Adressen, Cent-Felder, ustSatz & Mischsteuersätze) prüfen.
+  const defaultSatzH = steuersatzZuHundertstel(effektiverSteuersatz(r));
+  const steuerAusGruppenCent = summen.gruppen.reduce((s, g) => s + g.steuerCent, 0n);
+  const summenKonsistent = summen.bruttoCent === summen.nettoCent + summen.steuerCent
+    && summen.steuerCent === steuerAusGruppenCent
+    && (istStorno || summen.zeilenSummeCent - summen.rabattCent === summen.nettoCent);
+  const hatAbweichendenPositionsSteuersatz = summen.gruppen.some((g) => g.satzHundertstel !== defaultSatzH);
+  const ustg14PruefObj = {
+    ...r,
+    mandant: r.mandant || r.empfaengerName,
+    anschrift: r.anschrift || r.mandantAnschrift || [buyerAdr.strasse, [buyerAdr.plz, buyerAdr.ort].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+    zeitraum: r.zeitraum || (periode.startDate || periode.endDate ? [periode.startDate, periode.endDate].filter(Boolean).join(" bis ") : ""),
+    betreiber: {
+      ...bt,
+      anschrift: bt.anschrift || [sellerAdr.strasse, [sellerAdr.plz, sellerAdr.ort].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+    },
+    positionen: Array.isArray(r.positionen) ? r.positionen.map((p) => {
+      if (!istObj(p)) return p;
+      const mengeText = p.menge !== undefined && p.menge !== null && String(p.menge).trim() !== ""
+        ? String(p.menge)
+        : (p.mengeZahl !== undefined && p.mengeZahl !== null ? String(p.mengeZahl) : "");
+      return { ...p, menge: mengeText };
+    }) : r.positionen,
+    steuersatz: Number(dezimalProzent(defaultSatzH)),
+    netto: Number(centZuDezimal(summen.nettoCent)),
+    steuer: Number(centZuDezimal(summen.steuerCent)),
+    brutto: Number(centZuDezimal(summen.bruttoCent)),
+  };
+  const ustg14Eff = ustg14PflichtfelderPruefen(ustg14PruefObj, { ...opt, istErechnung: true });
+  if (!ustg14Eff.ok) {
+    const bereitsGeprueft = new Set([
+      "datum (§ 14 Abs. 4 Nr. 3 UStG)",
+      "mandant (§ 14 Abs. 4 Nr. 1 UStG)",
+      "positionen (§ 14 Abs. 4 Nr. 5 UStG)",
+      "betreiber.steuernummer|ustId (§ 14 Abs. 4 Nr. 2 UStG)",
+      "steuersatz_kleinunternehmer_0 (§ 19 / § 14c UStG)",
+    ]);
+    for (const f of ustg14Eff.fehlend) {
+      if (bereitsGeprueft.has(f)) continue;
+      if (f === "summenabgleich (§ 14 Abs. 4 Nr. 7-8 UStG)" && summenKonsistent && hatAbweichendenPositionsSteuersatz) continue;
+      if (!en16931Fehlend.includes(f)) en16931Fehlend.push(f);
+    }
+  }
+  if (!summenKonsistent) {
+    const summenHinweis = "BT-110 / BT-112 / § 14 Abs. 4 Nr. 7-8 UStG (Summenabgleich)";
+    if (!en16931Fehlend.includes(summenHinweis)) en16931Fehlend.push(summenHinweis);
   }
 
   const en16931 = {
@@ -1103,6 +1177,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(wasserzeichen ? ["ENTWURF / TESTRECHNUNG - KEINE ZAHLUNGSFORDERUNG"] : []),
     KONFORMITAETS_HINWEIS,
     `Aufbewahrungspflicht: ${USTG_AUFBEWAHRUNG_JAHRE} Jahre (§ 14b UStG).`,
+    ...(periode.beschreibung ? [`Leistungszeitraum: ${periode.beschreibung}`] : []),
   ];
 
   const paymentId = sauberText(r.endToEndId, 35) || sauberText(r.nummer, 80);
@@ -1118,11 +1193,10 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...notizen.map((n) => `  <cbc:Note>${xmlEscape(n)}</cbc:Note>`),
     `  <cbc:DocumentCurrencyCode>${waehrung}</cbc:DocumentCurrencyCode>`,
     `  <cbc:BuyerReference>${xmlEscape(buyerRef)}</cbc:BuyerReference>`,
-    ...((periode.startDate || periode.endDate || periode.beschreibung) ? [
+    ...((periode.startDate || periode.endDate) ? [
       "  <cac:InvoicePeriod>",
       ...(periode.startDate ? [`    <cbc:StartDate>${xmlEscape(periode.startDate)}</cbc:StartDate>`] : []),
       ...(periode.endDate ? [`    <cbc:EndDate>${xmlEscape(periode.endDate)}</cbc:EndDate>`] : []),
-      ...(periode.beschreibung ? [`    <cbc:Description>${xmlEscape(periode.beschreibung)}</cbc:Description>`] : []),
       "  </cac:InvoicePeriod>",
     ] : []),
     ...(istStorno && r.bezug ? [

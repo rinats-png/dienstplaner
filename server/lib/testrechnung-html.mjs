@@ -159,13 +159,21 @@ export function testrechnungSummenBerechnen(rechnung) {
   let rohSteuer = 19;
   if (r.betreiber && typeof r.betreiber === "object" && r.betreiber.kleinunternehmer === true) {
     rohSteuer = 0;
-  } else if (r.steuersatz !== undefined) {
-    if (typeof r.steuersatz === "number" && Number.isFinite(r.steuersatz)) {
-      rohSteuer = r.steuersatz;
-    } else if (typeof r.steuersatz === "string") {
-      const sauber = r.steuersatz.trim().replace(",", ".");
-      const geparst = sauber === "" ? Number.NaN : Number(sauber);
-      rohSteuer = Number.isFinite(geparst) ? geparst : 19;
+  } else {
+    for (const kandidat of [r.steuersatz, r.ustSatz]) {
+      if (kandidat === undefined || kandidat === null) continue;
+      if (typeof kandidat === "number" && Number.isFinite(kandidat)) {
+        rohSteuer = kandidat;
+        break;
+      }
+      if (typeof kandidat === "string") {
+        const sauber = kandidat.trim().replace(",", ".");
+        const geparst = sauber === "" ? Number.NaN : Number(sauber);
+        if (Number.isFinite(geparst)) {
+          rohSteuer = geparst;
+          break;
+        }
+      }
     }
   }
   const steuersatz = Math.max(0, Math.min(100, Math.round(rohSteuer * 100) / 100));

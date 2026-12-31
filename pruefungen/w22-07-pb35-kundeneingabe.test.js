@@ -629,6 +629,8 @@ describe("W23-02 #8: Interaktive Leerzeichen-/320px-Prüfung & freigabeBereitsch
 
     const css = await readFile(path.join(WURZEL, "src/crystal15/automatisierung-ui.css"), "utf8");
     expect(css).toMatch(/\.p0-einlass[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+    expect(css).toMatch(/\.p0-auto-bestaetigung[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+    expect(css).toMatch(/\.p0-hinweis[\s\S]*?min-width:\s*0;[\s\S]*?overflow-wrap:\s*anywhere;/);
     expect(css).toMatch(/\.p0-reife-text[\s\S]*?min-width:\s*0;[\s\S]*?overflow-wrap:\s*anywhere;/);
     expect(css).toMatch(/@media\s*\(max-width:\s*640px\)[\s\S]*?\.p0-aktionen\s*\{\s*width:\s*100%;\s*\}/);
     expect(css).toMatch(/@media\s*\(max-width:\s*420px\)[\s\S]*?white-space:\s*normal;/);
@@ -713,5 +715,9 @@ describe("W23-02 #8: Interaktive Leerzeichen-/320px-Prüfung & freigabeBereitsch
     expect(txt).toContain("2 gepflegter Wert(e) ohne Fundstelle oder Stand-Datum.");
     expect(txt).toContain("pflegePersonalbemessungS113c.fundstelle");
     expect(txt).not.toMatch(/\b(?:PB-35|W12|P31|REGELREGISTER_WIRKSAM|Crystal\s+1\.\d|Version\s+\d|v\d+\.\d+)\b/i);
+
+    expect(extrahiereServerDiagnose({ freigabeBereitschaft: { offeneFelderAnzahl: Number.NaN } })?.freigabeBereitschaft?.offeneFelderAnzahl).toBeNull();
+    expect(extrahiereServerDiagnose({ freigabeBereitschaft: { offeneFelderAnzahl: Number.POSITIVE_INFINITY } })?.freigabeBereitschaft?.offeneFelderAnzahl).toBeNull();
+    expect(extrahiereServerDiagnose({ freigabeBereitschaft: { offeneFelderAnzahl: 0 } })?.freigabeBereitschaft?.offeneFelderAnzahl).toBe(0);
   });
 });
