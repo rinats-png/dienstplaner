@@ -257,7 +257,7 @@ async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum, qaMandant
 }
 
 function faktorErzwingenCheck(s, s0, req, k) {
-  if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+  if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return { fehlerAntwort: fehler(403, "KEINE_BERECHTIGUNG", "Nur für den Betreiber.") };
   }
   if (betreiberPflicht() && s0.zweifaktor !== true) {
@@ -367,7 +367,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     const sitzungErg = await sitzungLesenFn(req, { store });
     const s = sitzungErg && sitzungErg.sitzung;
     if (!s) return fehler(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
-    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
       return fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
     }
     const k = kennungPerson(s);
@@ -431,9 +431,11 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     if (pfad === "/api/preisverwaltung/uebersicht") {
       if (methode !== "GET") return methodenFehler("GET");
       await preisCacheAusStoreLaden(store);
-      const versionenMap = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};
+      const versionenMap = qaRaum ? {} : ((await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {});
       const aktivInfo = (await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" })) || { versionId: AKTUELLE_PREISVERSION, geplant: [] };
-      const entwuerfeErg = await preisverwaltungEntwuerfeLesen(store, { sitzung: s });
+      const entwuerfeErg = qaRaum
+        ? { ok: true, entwuerfe: [] }
+        : await preisverwaltungEntwuerfeLesen(store, { sitzung: s });
       if (!entwuerfeErg.ok) {
         return fehler(entwuerfeErg.status || 503, entwuerfeErg.code || "ENTWUERFE_NICHT_LESBAR", entwuerfeErg.fehler || "Entwürfe konnten nicht geladen werden.");
       }
@@ -443,8 +445,8 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       const historieSichtbar = Array.isArray(historieRoh)
         ? (qaRaum
           ? historieRoh.filter((h) => h && typeof h === "object"
-            && (!h.raum || h.raum === qaRaum)
-            && (!h.mandantId || (qaMandanten && qaMandanten.has(h.mandantId) && h.raum === qaRaum)))
+            && h.raum === qaRaum
+            && (!h.mandantId || (qaMandanten && qaMandanten.has(h.mandantId))))
           : historieRoh)
         : [];
       const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten, heute);
@@ -489,6 +491,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     /* ---------- 2. Neue Preisversion als Entwurf anlegen (POST) oder Entwurf bearbeiten (PUT) ---------- */
     if (pfad === "/api/preisverwaltung/versionen") {
       if (methode !== "POST" && methode !== "PUT") return methodenFehler("POST, PUT");
+      if (qaRaum) return fehler(403, "QA_RAUM_VERWEIGERT", "Globale Preisversionen sind für raumgebundene QA-Betreibersitzungen gesperrt.");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
@@ -551,6 +554,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     /* ---------- 3. Statuswechsel (nicht-veröffentlichend) ---------- */
     if (pfad === "/api/preisverwaltung/versionen/status") {
       if (methode !== "POST") return methodenFehler("POST");
+      if (qaRaum) return fehler(403, "QA_RAUM_VERWEIGERT", "Globale Preisversionen sind für raumgebundene QA-Betreibersitzungen gesperrt.");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
@@ -595,6 +599,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     /* ---------- 5. Veröffentlichung (geplant / aktiv) — frisch(s) + 2FA ---------- */
     if (pfad === "/api/preisverwaltung/versionen/veroeffentlichen") {
       if (methode !== "POST") return methodenFehler("POST");
+      if (qaRaum) return fehler(403, "QA_RAUM_VERWEIGERT", "Globale Preisversionen sind für raumgebundene QA-Betreibersitzungen gesperrt.");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
@@ -693,6 +698,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
     /* ---------- 7. Vertrauliche Individual-Staffeln (strikt Betreiber-only, § 22) ---------- */
     if (pfad === "/api/preisverwaltung/staffeln") {
+      if (qaRaum) return fehler(403, "QA_RAUM_VERWEIGERT", "Globale Individual-Staffeln sind für raumgebundene QA-Betreibersitzungen gesperrt.");
       if (methode === "GET") {
         const erg = await individualStaffelnLaden({ store, sitzung: s });
         if (!erg.ok) return fehler(erg.status || 403, erg.code || "FORBIDDEN", erg.fehler);

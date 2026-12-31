@@ -4,7 +4,7 @@ import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { erfassungAn, loeschungenVermerken, raumFreigabe } from "../lib/loeschbuch.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
@@ -91,6 +91,10 @@ export default async function rueckmeldungBehandeln(req) {
     }
 
     if (betreiber) {
+      if (betreiberPflicht() && s.zweifaktor !== true) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       const qaRaum = qaBetreiberRaum(s);
       if (req.method === "GET") return betreiberSicht(qaRaum);
       return bearbeiten(s, rumpf, qaRaum);

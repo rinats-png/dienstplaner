@@ -286,7 +286,7 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     const rohS = await sitzungFn(req, { store });
     const s = rohS && typeof rohS === "object" && "sitzung" in rohS ? rohS.sitzung : rohS;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
-    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || !sitzungsRolleBekannt(s.rolle)) {
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || !sitzungsRolleBekannt(s.rolle)) {
       return antwort({ fehler: "Keine Berechtigung für die Dienstmodellanalyse." }, 403);
     }
     if (s.rolle === "betreiber" && betreiberPflicht() && s.zweifaktor !== true) {
