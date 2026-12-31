@@ -57,6 +57,10 @@ export function rechenpoolImFaden(einst = {}) {
       const kopie = structuredClone(e.bestand);
       const basis = vorschlagBasis(kopie, e.ym);
       if (!basis) return { ok: false, code: "planer-auftrag-ungueltig", grund: "basis" };
+      let eingabeKopie;
+      if (e.eingabe !== undefined) {
+        try { eingabeKopie = structuredClone(e.eingabe); } catch { return { ok: false, code: "planer-auftrag-ungueltig", grund: "eingabe" }; }
+      }
       const a = { id: `pa-${String(++nr).padStart(32, "0")}`, art: e.art, ym: e.ym, besitz: key(e.besitz), basis, zustand: "wartet", code: null, ergebnis: null,
         ende: false, wartende: [] };
       auftraege.set(a.id, a);
@@ -64,7 +68,15 @@ export function rechenpoolImFaden(einst = {}) {
       setImmediate(() => {
         if (a.ende) return;
         a.zustand = "laeuft";
-        const r = /** @type {any} */ (rechnen({ art: e.art, bestand: kopie, ym: e.ym, heute: e.heute, optionen: e.optionen || {} }));
+        const r = /** @type {any} */ (rechnen({
+          art: e.art,
+          bestand: kopie,
+          ym: e.ym,
+          heute: e.heute,
+          optionen: e.optionen || {},
+          ...(eingabeKopie !== undefined ? { eingabe: eingabeKopie } : {}),
+          ...(e.wirkung !== undefined ? { wirkung: e.wirkung } : {}),
+        }));
         if (r.ok) beenden(a, "fertig", null, r.ergebnis); else beenden(a, "fehler", r.code);
       });
       return { ok: true, auftragId: a.id, basis, wiederverwendet: null };
