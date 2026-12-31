@@ -54,13 +54,18 @@ OCR_LOKAL_DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/r
 for d in "$CLAMAV_DIGEST" "$OCR_LOKAL_DIGEST"; do
   printf '%s\n' "$d" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "FEHLER: ungueltiger Digest: $d" >&2; exit 1; }
 done
-docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/clamav-lokal:lokal \
-  | grep -q 'CLAMD_CONF_MaxScanTime=25000' && docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/clamav-lokal:lokal \
-  | grep -q 'CLAMD_CONF_AlertExceedsMax=yes'
-docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/ocr-lokal:lokal \
-  | grep -q 'OCR_MAX_RENDER_BYTES=67108864' && docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/ocr-lokal:lokal \
-  | grep -q 'OCR_MAX_SEITE_PX=12000' && docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/ocr-lokal:lokal \
-  | grep -q 'OCR_MAX_PIXEL=64000000'
+clam_env="$(docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/clamav-lokal:lokal)" \
+  || { echo "FEHLER: clamav-lokal Image nicht inspizierbar" >&2; exit 1; }
+for kv in 'CLAMD_CONF_MaxScanTime=25000' 'CLAMD_CONF_AlertExceedsMax=yes'; do
+  printf '%s\n' "$clam_env" | grep -Fq "\"${kv}\"" \
+    || { echo "FEHLER: #1038-ENV fehlt in clamav-lokal: ${kv}" >&2; exit 1; }
+done
+ocr_env="$(docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/ocr-lokal:lokal)" \
+  || { echo "FEHLER: ocr-lokal Image nicht inspizierbar" >&2; exit 1; }
+for kv in 'OCR_MAX_RENDER_BYTES=67108864' 'OCR_MAX_SEITE_PX=12000' 'OCR_MAX_PIXEL=64000000'; do
+  printf '%s\n' "$ocr_env" | grep -Fq "\"${kv}\"" \
+    || { echo "FEHLER: #1038-ENV fehlt in ocr-lokal: ${kv}" >&2; exit 1; }
+done
 ```
 
 Auf dem Zielhost werden die Abbilder vorab exakt per Digest gezogen (`docker pull ghcr.io/rinats-png/clamav-lokal@${CLAMAV_DIGEST}`), sodass der spätere Betrieb mit `pull_policy: never` keinerlei Registry-Kontakt benötigt.
@@ -119,12 +124,22 @@ Grundlage sind die offiziellen ClamAV-Dokumentationen ([Private Mirror Setup](ht
   STAGING="/pfad/staging"
   NOW_EPOCH="$(date -u +%s)"
   for db in main daily bytecode; do
-    f="$(find "$STAGING" -maxdepth 1 -type f \( -name "${db}.cvd" -o -name "${db}.cld" \) | head -n1)"
-    [ -f "$f" ] || { echo "FEHLER: ${db}.c[vl]d fehlt" >&2; exit 1; }
+    f=""; anz=0
+    for cand in "$STAGING/${db}.cvd" "$STAGING/${db}.cld"; do
+      if [ -f "$cand" ]; then
+        f="$cand"
+        anz="$(( anz + 1 ))"
+      fi
+    done
+    [ "$anz" -eq 1 ] || { echo "FEHLER: ${db}.c[vl]d erwartet genau 1x (gefunden: ${anz})" >&2; exit 1; }
     [ "$(head -c 11 "$f")" = "ClamAV-VDB:" ] || { echo "FEHLER: ungueltiger VDB-Header: $f" >&2; exit 1; }
-    build_raw="$(sigtool --info "$f" | sed -n 's/^Build time:[[:space:]]*//p' | head -n1)"
-    build_epoch="$(date -u -d "$build_raw" +%s)"
+    info="$(sigtool --info "$f")" || { echo "FEHLER: sigtool --info fehlgeschlagen: $f" >&2; exit 1; }
+    build_raw="$(printf '%s\n' "$info" | sed -n 's/^Build time:[[:space:]]*//p' | head -n1)"
+    [ -n "$build_raw" ] || { echo "FEHLER: Build time fehlt in sigtool --info: $f" >&2; exit 1; }
+    build_epoch="$(date -u -d "$build_raw" +%s)" || { echo "FEHLER: Build time nicht parsbar ($f): $build_raw" >&2; exit 1; }
+    [ -n "$build_epoch" ] || { echo "FEHLER: Build time leer nach Parsing ($f): $build_raw" >&2; exit 1; }
     alter_tage="$(( (NOW_EPOCH - build_epoch) / 86400 ))"
+    [ "$alter_tage" -ge 0 ] || { echo "FEHLER: Build time in der Zukunft (${alter_tage}d): $f" >&2; exit 1; }
     printf '%s: Build="%s" (%sd)\n' "$(basename "$f")" "$build_raw" "$alter_tage"
     if [ "$db" = "daily" ] && [ "$alter_tage" -gt 7 ]; then
       echo "FEHLER: daily-Signatur > 7 Tage (${alter_tage}d)" >&2; exit 1
