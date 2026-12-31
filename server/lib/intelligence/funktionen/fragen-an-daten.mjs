@@ -48,7 +48,7 @@ import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { frageBereinigen, frageGesundheit, FRAGE_MAX, FRAGE_MIN } from "../hilfe/suche.mjs";
 
-export const FRAGEN_GRENZEN = Object.freeze({ frage: FRAGE_MAX, zeilen: 100, personen: 400, urlaubTage: 62, dienstTage: 14 });
+export const FRAGEN_GRENZEN = Object.freeze({ frage: FRAGE_MAX, zeilen: 100, personen: 2000, urlaubTage: 62, dienstTage: 14 });
 const F6_GEMINI_TEXT_MAX = 4000;
 export const F6_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeiter"]);
 export const F6_TEXT_NICHT_VERFUEGBAR = "nicht verfügbar";
@@ -372,11 +372,15 @@ export async function frageAnDaten(o) {
   const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && sicht.id === undefined) || gleich(o.rohMandant.id, sicht.id))
     ? o.rohMandant
     : (istObj(roh) ? roh : sicht);
-  const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
+  let sperrliste = null;
+  const sperrlisteLaden = () => {
+    if (!sperrliste) sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
+    return sperrliste;
+  };
   if (!abfrage) {
     let gewaehlt = null;
     try {
-      if (textPruefen(ohnePlanungsdatum(bereinigt), sperrliste).ok) {
+      if (textPruefen(ohnePlanungsdatum(bereinigt), sperrlisteLaden()).ok) {
         const eingabe = ausfuehrer.istDispatcher
           ? { zeitraum: { von: o.heute, bis: o.heute }, fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] }
           : { fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] };
@@ -403,7 +407,7 @@ export async function frageAnDaten(o) {
   /* C-2: wie bei der Zuordnung bleiben Klarnamen, Kontakt-, Gesundheits- und Zugangsmuster lokal; bei Befund wird das Modell nicht gefragt. */
   if (darfModell && ausfuehrer) {
     try {
-      if (!textPruefen(ohnePlanungsdatum(bereinigt), sperrliste).ok) throw new Error("lokal");
+      if (!textPruefen(ohnePlanungsdatum(bereinigt), sperrlisteLaden()).ok) throw new Error("lokal");
       const zeitraum = ctx.monat ? { von: `${ctx.monat}-01`, bis: ende(ctx.monat) } : { von: ctx.tag, bis: ctx.tag };
       const eingabe = ausfuehrer.istDispatcher
         ? { zeitraum, fremdtext: [`Frage: ${bereinigt}`] }
@@ -412,7 +416,7 @@ export async function frageAnDaten(o) {
       const text = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
       const k = g && g.kennzeichnung;
       if (text && [...text].length <= F6_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false
-        && textPruefen(ohnePlanungsdatum(text), sperrliste).ok)
+        && textPruefen(ohnePlanungsdatum(text), sperrlisteLaden()).ok)
         modell = { status: "fertig", text, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
     } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }
   }

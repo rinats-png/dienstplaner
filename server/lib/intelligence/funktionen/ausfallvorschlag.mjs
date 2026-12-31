@@ -19,7 +19,7 @@
    5  Anfrage: nur { ausfaelle: [{ personId, von, bis? }] } — höchstens AUSFALL_GRENZEN.ausfaelle Ausfälle (30), je höchstens
       14 Tage, zusammen höchstens 100 Personentage (eine Grippewelle: 15 Ausfälle über je 5 Tage = 75); kein weiterer Schlüssel
       (kein Grund, keine Art, keine Rolle, kein Raum).
-   6  Bestand nur über bestandFuerRolle (Rollensicht). Höchstens 400 Personen.
+   6  Bestand nur über bestandFuerRolle (Rollensicht). Höchstens 2000 Personen.
    7  Rechnung auf einer GEDACHTEN Kopie: die genannte Person fehlt an den genannten Tagen (neutral, ohne Grund,
       nur im Speicher), ebenso — nur als „fehlt“, nie als Kandidat — wer an dem Tag laut
       `ausgeschlossenAm` (Aufrufer, Pflicht; die Intelligence-Schicht liest keine Krankmeldungsfälle selbst,
@@ -75,7 +75,7 @@ class AusFehler extends KiFehler {
 
 export const F3_TEXT = "Der erklärende Text ist derzeit nicht verfügbar. Die Kandidaten unten sind vollständig und geprüft.";
 export const F3_HINWEIS = "Vorschlag, noch keine Änderung";
-export const AUSFALL_GRENZEN = Object.freeze({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 400 });
+export const AUSFALL_GRENZEN = Object.freeze({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 2000 });
 /** Obergrenzen der Wegesuche je Ausfalltag (zählend statt nach der Uhr: gleiche Eingabe, gleiche Ausgabe). */
 export const WEGE_GRENZEN = Object.freeze({ tauschpartner: 6, wege: 3 });
 export const WEGE_ARTEN = Object.freeze(["tauschkette", "bereitschaft", "standortwechsel", "teilung", "verschiebung", "mehrarbeit"]);

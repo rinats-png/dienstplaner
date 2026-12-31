@@ -33,6 +33,7 @@
 
 import { bestandFuerRolle } from "../rechte.mjs";
 import { zugehoerigkeitsAbschnitte } from "../sicht.mjs";
+import { planDienst } from "../fachpruefung.mjs";
 import { BEFUND_KATALOG } from "../bestaetigungen.mjs";
 import { FELDER, deepFreeze } from "./felder.mjs";
 import { funktionEintrag, rolleDarf, feldErlaubt, POSITIVLISTE_VERSION, FREISCHALTUNG_GESPERRT, FREMDTEXT_NUR_MASKIERT } from "./positivliste.mjs";
@@ -46,6 +47,10 @@ import { KiFehler } from "./fehler.mjs";
 
 export const ZEITRAUM_MAX_TAGE = 62;
 export const FAKTEN_MAX = 500;
+const EINHEIT_PERSONEN_FILTER_MAX = 50;
+const F3_KOMPAKT_AB_PERSONEN = 40;
+const F3_KANDIDATEN_FELDER = new Set(["kandidat.zulaessig", "kandidat.spielraum", "kandidat.hinderung"]);
+const F15_KOMPAKT_AB_PERSONEN = 40;
 const KENNUNG = new RegExp(KENNUNG_MUSTER_TEXT, "u");
 const ZEIT = new RegExp(ZEIT_MUSTER_TEXT);
 const KONTEXT = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -101,6 +106,83 @@ function imZeitraum(p, zr) {
   return true;
 }
 
+function personEinheitenImZeitraum(p, einheiten, zr, datum) {
+  const aus = new Set();
+  if (!zr && !datum) return aus;
+  const von = datum || zr.von;
+  const bis = datum || zr.bis;
+  const abschnitte = zugehoerigkeitsAbschnitte(p)
+    || (p.bereich !== undefined && p.bereich !== null ? [{ von, bis, einheitId: String(p.bereich) }] : []);
+  for (const a of abschnitte) {
+    if (!einheiten.has(a.einheitId) || a.bis < von || a.von > bis) continue;
+    aus.add(a.einheitId);
+  }
+  return aus;
+}
+
+function einheitPersonenImZeitraum(personen, einheitId, zr, datum) {
+  const aus = new Set();
+  if (!zr && !datum) return aus;
+  const von = datum || zr.von;
+  const bis = datum || zr.bis;
+  for (const [id, p] of personen) {
+    const abschnitte = zugehoerigkeitsAbschnitte(p)
+      || (p.bereich !== undefined && p.bereich !== null ? [{ von, bis, einheitId: String(p.bereich) }] : []);
+    if (abschnitte.some((a) => a.einheitId === einheitId && a.bis >= von && a.von <= bis)) aus.add(id);
+  }
+  return aus;
+}
+
+function bezugPruefen(bezug, eintrag, umfang) {
+  if (!istObj(bezug) || Object.keys(bezug).some((k) => !BEZUG_SCHLUESSEL.includes(k)))
+    throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
+  /* Eine Funktion ohne Betriebsdaten (F5, F9) hat keinen Bezug — sonst
+     wäre er ein Kanal am Fremdtext vorbei (Review F1). */
+  if (!eintrag.felder.length) throw new KiFehler("KI_EINGABE", "Bezug ist für diese Funktion nicht zugelassen.");
+  const aus = {};
+  if (bezug.personId !== undefined) {
+    if (typeof bezug.personId !== "string" && typeof bezug.personId !== "number")
+      throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
+    const pid = String(bezug.personId);
+    if (!eintrag.personenbezug || !ROH_ID.test(pid) || !umfang.personen.has(pid))
+      throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+    aus.personId = pid;
+  }
+  if (bezug.einheitId !== undefined) {
+    if (typeof bezug.einheitId !== "string" && typeof bezug.einheitId !== "number")
+      throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
+    const eid = String(bezug.einheitId);
+    if (!ROH_ID.test(eid) || !umfang.einheiten.has(eid))
+      throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+    aus.einheitId = eid;
+  }
+  if (bezug.datum !== undefined) {
+    if (!istDatum(bezug.datum)) throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
+    aus.datum = bezug.datum;
+  }
+  if (bezug.schichtId !== undefined) {
+    if (typeof bezug.schichtId !== "string" || !KENNUNG.test(bezug.schichtId))
+      throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
+    /* Nur eine Dienstart der Sicht, und nur als Alias (Review F1) — sonst
+       wäre die Kennung ein Freitext-Kanal an der Positivliste vorbei. */
+    if (!umfang.dienste.has(bezug.schichtId)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+    aus.schichtId = bezug.schichtId;
+  }
+  return aus;
+}
+
+function abweichungsDiensteSammeln(sicht, personen, zr, tagFilter, alleDienste, ziel) {
+  if (!zr || !istObj(sicht.abweichungen) || !personen.size) return;
+  for (const [k, v] of Object.entries(sicht.abweichungen)) {
+    const [pid, tag] = String(k).split("|");
+    if (!personen.has(pid) || !istDatum(tag) || tag < zr.von || tag > zr.bis) continue;
+    if (tagFilter !== null && tag !== tagFilter) continue;
+    if (v === "-" || v === "" || v === null) continue;
+    const sid = String(v);
+    if (alleDienste.has(sid)) ziel.add(sid);
+  }
+}
+
 /**
  * Liest die Felder der Herkunft „sicht", die die Funktion erlaubt, aus der
  * Rollensicht. Exportiert für Tests und für WP-I12 (gleiche Grundlage);
@@ -108,21 +190,127 @@ function imZeitraum(p, zr) {
  * @param {any} eintrag Eintrag der Positivliste
  * @param {any} sicht der Betrieb in der Sicht der Rolle
  * @param {{ von: string, bis: string } | null} zr
+ * @param {{ funktion?: string, bezug?: { datum?: string, personId?: string, schichtId?: string, einheitId?: string },
+ *   personenFilter?: Set<string>, diensteFilter?: Set<string> } | null} [opt]
  */
-export function faktenAusSicht(eintrag, sicht, zr) {
+export function faktenAusSicht(eintrag, sicht, zr, opt = undefined) {
   const will = (f) => feldErlaubt(eintrag, f) && FELDER[f].herkunft === "sicht";
   const aus = [];
   const nichtDarstellbar = { n: 0 };
   const kennung = (w) => (typeof w === "string" || typeof w === "number") && KENNUNG.test(String(w));
-  if (!istObj(sicht)) return { fakten: aus, nichtDarstellbar: 0 };
+  if (opt !== undefined && opt !== null && !istObj(opt)) throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
+  if (!istObj(sicht)) {
+    if (opt && opt.bezug !== undefined) {
+      bezugPruefen(opt.bezug, eintrag, { personen: new Set(), einheiten: new Set(), dienste: new Set() });
+    }
+    return { fakten: aus, nichtDarstellbar: 0 };
+  }
   const nurStatus = new Set(liste(sicht.qualifikationen).filter((q) => istObj(q) && q.nurStatus).map((q) => String(q.id)));
-  const einheiten = new Set(liste(sicht.einheiten).filter((e) => istObj(e) && e.id !== undefined).map((e) => String(e.id)));
+  const alleEinheiten = new Set(liste(sicht.einheiten).filter((e) => istObj(e) && e.id !== undefined && ROH_ID.test(String(e.id))).map((e) => String(e.id)));
+  const alleDienste = new Set(liste(sicht.dienstarten).filter((d) => istObj(d) && d.id !== undefined && d.id !== null && kennung(d.id)).map((d) => String(d.id)));
+
+  /* Personen — nur, wer im Zeitraum beschäftigt ist. */
+  const allePersonen = new Map();
+  for (const p of liste(sicht.personen)) {
+    if (!istObj(p) || p.id === undefined || p.id === null || !ROH_ID.test(String(p.id))) continue;
+    if (!imZeitraum(p, zr)) continue;
+    allePersonen.set(String(p.id), p);
+  }
+
+  /* Kompakter F3-/F15-Modus (nie alle 2.000 MA, nur Personen/Dienste aus berechneten Fakten). */
+  if (opt && opt.personenFilter instanceof Set) {
+    const dienste = opt.diensteFilter instanceof Set ? opt.diensteFilter : new Set();
+    for (const d of liste(sicht.dienstarten)) {
+      if (!istObj(d) || d.id === undefined) continue;
+      if (!kennung(d.id)) { nichtDarstellbar.n++; continue; }
+      const ref = String(d.id);
+      if (!dienste.has(ref)) continue;
+      const s = typeof d.start === "string" && ZEIT.test(d.start) ? d.start : null;
+      const e = typeof d.ende === "string" && ZEIT.test(d.ende) ? d.ende : null;
+      if (will("dienstart.beginn") && s) aus.push({ feld: "dienstart.beginn", ref, wert: s });
+      if (will("dienstart.ende") && e) aus.push({ feld: "dienstart.ende", ref, wert: e });
+      if (will("dienstart.dauer") && s && e) {
+        let dauer = minuten(e) - minuten(s);
+        if (dauer <= 0) dauer += 1440;
+        aus.push({ feld: "dienstart.dauer", ref, wert: dauer });
+      }
+    }
+    if (will("person.vorhanden")) {
+      for (const pid of opt.personenFilter) {
+        if (allePersonen.has(pid)) aus.push({ feld: "person.vorhanden", person: pid, wert: true });
+      }
+    }
+    return { fakten: aus, nichtDarstellbar: nichtDarstellbar.n };
+  }
+
+  let personen = allePersonen;
+  let einheitFilter = null;
+  let dienstFilter = null;
+  let tagFilter = null;
+  let dienstWertFilter = null;
+  let ohneZyklusUndKatalog = false;
+
+  if (opt && opt.bezug !== undefined) {
+    const b = bezugPruefen(opt.bezug, eintrag, { personen: new Set(allePersonen.keys()), einheiten: alleEinheiten, dienste: alleDienste });
+    const fn = opt.funktion;
+    tagFilter = b.datum ?? null;
+    dienstWertFilter = b.schichtId ?? null;
+    if (b.personId !== undefined) {
+      const p = allePersonen.get(b.personId);
+      personen = new Map([[b.personId, p]]);
+      einheitFilter = personEinheitenImZeitraum(p, alleEinheiten, zr, tagFilter);
+      if (b.einheitId !== undefined) einheitFilter.add(b.einheitId);
+      dienstFilter = new Set();
+      if (b.schichtId !== undefined) dienstFilter.add(b.schichtId);
+      abweichungsDiensteSammeln(sicht, personen, zr, tagFilter, alleDienste, dienstFilter);
+      if (tagFilter !== null && (!zr || (tagFilter >= zr.von && tagFilter <= zr.bis))) {
+        try {
+          const sichtKopie = { ...sicht, personen: liste(sicht.personen), dienstarten: liste(sicht.dienstarten),
+            abwesenheiten: liste(sicht.abwesenheiten), abweichungen: istObj(sicht.abweichungen) ? sicht.abweichungen : {} };
+          const planId = planDienst(sichtKopie, p, tagFilter);
+          if (planId !== null && planId !== undefined && alleDienste.has(String(planId)))
+            dienstFilter.add(String(planId));
+        } catch { /* Sicht unvollständig — nur Abweichungen/bezug.schichtId */ }
+      }
+      ohneZyklusUndKatalog = true;
+    } else if (b.einheitId !== undefined) {
+      einheitFilter = new Set([b.einheitId]);
+      const ep = einheitPersonenImZeitraum(allePersonen, b.einheitId, zr, tagFilter);
+      if (fn === "F2" && ep.size > EINHEIT_PERSONEN_FILTER_MAX) {
+        personen = new Map();
+      } else {
+        personen = new Map([...ep].map((id) => [id, allePersonen.get(id)]));
+      }
+      dienstFilter = new Set();
+      if (b.schichtId !== undefined) {
+        dienstFilter.add(b.schichtId);
+      } else {
+        abweichungsDiensteSammeln(sicht, personen, zr, tagFilter, alleDienste, dienstFilter);
+        const einheitDienste = liste(sicht.dienstarten)
+          .filter((d) => istObj(d) && d.id !== undefined && String(d.einheitId) === b.einheitId && alleDienste.has(String(d.id)))
+          .map((d) => String(d.id));
+        if (einheitDienste.length <= EINHEIT_PERSONEN_FILTER_MAX) {
+          for (const sid of einheitDienste) dienstFilter.add(sid);
+        }
+      }
+      ohneZyklusUndKatalog = true;
+    } else if (fn === "F2") {
+      /* Betriebsweiter Befund (F2 ohne personId/einheitId): Aggregat ohne Personenliste. */
+      personen = new Map();
+      einheitFilter = new Set();
+      dienstFilter = b.schichtId !== undefined ? new Set([b.schichtId]) : new Set();
+      ohneZyklusUndKatalog = true;
+    } else if (b.schichtId !== undefined) {
+      dienstFilter = new Set([b.schichtId]);
+    }
+  }
 
   /* Dienstarten */
   for (const d of liste(sicht.dienstarten)) {
     if (!istObj(d) || d.id === undefined) continue;
     if (!kennung(d.id)) { nichtDarstellbar.n++; continue; }
     const ref = String(d.id);
+    if (dienstFilter !== null && !dienstFilter.has(ref)) continue;
     const s = typeof d.start === "string" && ZEIT.test(d.start) ? d.start : null;
     const e = typeof d.ende === "string" && ZEIT.test(d.ende) ? d.ende : null;
     if (will("dienstart.beginn") && s) aus.push({ feld: "dienstart.beginn", ref, wert: s });
@@ -134,7 +322,7 @@ export function faktenAusSicht(eintrag, sicht, zr) {
     }
   }
   /* Schichtfolge */
-  if (will("zyklus.tag") && istObj(sicht.zyklus)) {
+  if (!ohneZyklusUndKatalog && will("zyklus.tag") && istObj(sicht.zyklus)) {
     liste(sicht.zyklus.tage).slice(0, 366).forEach((t, i) => {
       if (t === null || t === undefined || t === "-" || t === "") return;
       if (!kennung(t)) { nichtDarstellbar.n++; return; }
@@ -142,7 +330,7 @@ export function faktenAusSicht(eintrag, sicht, zr) {
     });
   }
   /* Qualifikationskatalog — ohne reine Statusnachweise (Impfschutz u. a.). */
-  if (will("qualifikation.vorhanden")) {
+  if (!ohneZyklusUndKatalog && will("qualifikation.vorhanden")) {
     for (const q of liste(sicht.qualifikationen)) {
       if (!istObj(q) || q.id === undefined || q.nurStatus) continue;
       if (!kennung(q.id)) { nichtDarstellbar.n++; continue; }
@@ -152,26 +340,25 @@ export function faktenAusSicht(eintrag, sicht, zr) {
   /* Einheiten */
   for (const e of liste(sicht.einheiten)) {
     if (!istObj(e) || e.id === undefined || !ROH_ID.test(String(e.id))) continue;
+    if (einheitFilter !== null && !einheitFilter.has(String(e.id))) continue;
     if (will("einheit.vorhanden")) aus.push({ feld: "einheit.vorhanden", einheit: String(e.id), wert: true });
     if (will("einheit.pool")) aus.push({ feld: "einheit.pool", einheit: String(e.id), wert: e.pool === true });
   }
 
-  /* Personen — nur, wer im Zeitraum beschäftigt ist. */
-  const personen = new Map();
-  for (const p of liste(sicht.personen)) {
-    if (!istObj(p) || p.id === undefined || p.id === null || !ROH_ID.test(String(p.id))) continue;
-    if (!imZeitraum(p, zr)) continue;
-    personen.set(String(p.id), p);
-  }
   for (const [id, p] of personen) {
     if (will("person.vorhanden")) aus.push({ feld: "person.vorhanden", person: id, wert: true });
     if (will("person.einheit") && zr) {
-      const abschnitte = zugehoerigkeitsAbschnitte(p)
-        || (p.bereich !== undefined && p.bereich !== null ? [{ von: zr.von, bis: zr.bis, einheitId: String(p.bereich) }] : []);
-      for (const a of abschnitte) {
-        if (!einheiten.has(a.einheitId) || a.bis < zr.von || a.von > zr.bis) continue;
-        aus.push({ feld: "person.einheit", person: id, einheit: a.einheitId, wert: true,
-          datum: groesser(a.von, zr.von), bis: kleiner(a.bis, zr.bis) });
+      const fVon = tagFilter !== null ? tagFilter : zr.von;
+      const fBis = tagFilter !== null ? tagFilter : zr.bis;
+      if (fVon <= zr.bis && fBis >= zr.von) {
+        const abschnitte = zugehoerigkeitsAbschnitte(p)
+          || (p.bereich !== undefined && p.bereich !== null ? [{ von: zr.von, bis: zr.bis, einheitId: String(p.bereich) }] : []);
+        for (const a of abschnitte) {
+          if (!alleEinheiten.has(a.einheitId) || a.bis < fVon || a.von > fBis) continue;
+          if (einheitFilter !== null && !einheitFilter.has(a.einheitId)) continue;
+          aus.push({ feld: "person.einheit", person: id, einheit: a.einheitId, wert: true,
+            datum: groesser(a.von, groesser(fVon, zr.von)), bis: kleiner(a.bis, kleiner(fBis, zr.bis)) });
+        }
       }
     }
     if (will("person.wochenstunden") && typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden))
@@ -194,20 +381,26 @@ export function faktenAusSicht(eintrag, sicht, zr) {
     for (const [k, v] of Object.entries(sicht.abweichungen)) {
       const [pid, tag] = String(k).split("|");
       if (!personen.has(pid) || !istDatum(tag) || tag < zr.von || tag > zr.bis) continue;
+      if (tagFilter !== null && tag !== tagFilter) continue;
       if (v === "-" || v === "" || v === null) {
-        if (will("schicht.frei")) aus.push({ feld: "schicht.frei", person: pid, datum: tag, wert: true });
+        if (dienstWertFilter === null && will("schicht.frei")) aus.push({ feld: "schicht.frei", person: pid, datum: tag, wert: true });
       } else if (kennung(v)) {
+        if (dienstWertFilter !== null && String(v) !== dienstWertFilter) continue;
         if (will("schicht.dienst")) aus.push({ feld: "schicht.dienst", person: pid, datum: tag, wert: String(v) });
       } else nichtDarstellbar.n++;
     }
   }
   /* Abwesenheiten: nur „abwesend", nie Art, Grund, Anmerkung, Nachweis. */
   if (zr && will("abwesenheit.zeitraum")) {
-    for (const a of liste(sicht.abwesenheiten)) {
-      if (!istObj(a) || !personen.has(String(a.personId)) || !istDatum(a.von) || !istDatum(a.bis) || a.bis < a.von) continue;
-      if (a.bis < zr.von || a.von > zr.bis) continue;
-      aus.push({ feld: "abwesenheit.zeitraum", person: String(a.personId), wert: "abwesend",
-        datum: groesser(a.von, zr.von), bis: kleiner(a.bis, zr.bis) });
+    const fVon = tagFilter !== null ? tagFilter : zr.von;
+    const fBis = tagFilter !== null ? tagFilter : zr.bis;
+    if (fVon <= zr.bis && fBis >= zr.von) {
+      for (const a of liste(sicht.abwesenheiten)) {
+        if (!istObj(a) || !personen.has(String(a.personId)) || !istDatum(a.von) || !istDatum(a.bis) || a.bis < a.von) continue;
+        if (a.bis < fVon || a.von > fBis) continue;
+        aus.push({ feld: "abwesenheit.zeitraum", person: String(a.personId), wert: "abwesend",
+          datum: groesser(a.von, groesser(fVon, zr.von)), bis: kleiner(a.bis, kleiner(fBis, zr.bis)) });
+      }
     }
   }
   return { fakten: aus, nichtDarstellbar: nichtDarstellbar.n };
@@ -376,16 +569,19 @@ export async function faktenpaketBilden(o) {
   const sicht = sichtBestand && Array.isArray(sichtBestand.mandanten) ? sichtBestand.mandanten[0] : null;
   if (!istObj(sicht) || String(sicht.id) !== String(roh.id)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
 
-  const { fakten: ausSicht, nichtDarstellbar } = faktenAusSicht(eintrag, sicht, zr);
+  const aktivePersonen = new Map();
+  for (const p of liste(sicht.personen)) {
+    if (!istObj(p) || p.id === undefined || p.id === null || !imZeitraum(p, zr)) continue;
+    aktivePersonen.set(String(p.id), p);
+  }
   const umfang = {
-    personen: new Set(ausSicht.filter((f) => f.person !== undefined).map((f) => f.person)
-      .concat(liste(sicht.personen).filter((p) => istObj(p) && p.id !== undefined && p.id !== null && imZeitraum(p, zr))
-        .map((p) => String(p.id)))),
+    personen: new Set(aktivePersonen.keys()),
     einheiten: new Set(liste(sicht.einheiten).filter((e) => istObj(e) && e.id !== undefined).map((e) => String(e.id))),
     dienste: new Set(liste(sicht.dienstarten).filter((d) => istObj(d) && d.id !== undefined && d.id !== null).map((d) => String(d.id))),
   };
+  const gepruefterBezug = bezug !== undefined ? bezugPruefen(bezug, eintrag, umfang) : undefined;
   let verworfen = 0;
-  const rohFakten = [...ausSicht];
+  let berechnetRoh = [];
   if (faktenquelle !== undefined) {
     if (typeof faktenquelle !== "function") throw new KiFehler("KI_INTERN", "Faktenquelle ungültig.");
     const kopie = deepFreeze(structuredClone(sicht));
@@ -393,29 +589,129 @@ export async function faktenpaketBilden(o) {
       eingabe: deepFreeze(structuredClone({ zeitraum: eingabe.zeitraum })) });
     for (const x of liste(berechnet)) {
       const f = berechnetPruefen(x, eintrag, umfang, zr);
-      if (f) rohFakten.push(f); else verworfen++;
+      if (f) berechnetRoh.push(f); else verworfen++;
     }
   }
-  /* Schnitt mit der Positivliste — noch einmal für jeden Fakt, gleich woher. */
-  const geschnitten = rohFakten.filter((f) => {
-    const ok = feldErlaubt(eintrag, f.feld) && (f.person === undefined || eintrag.personenbezug);
-    if (!ok) verworfen++;
-    return ok;
-  });
+  /* Bezug-Filter für berechnete Fakten (F1/F2): vor Schutz-Entkopplung, damit
+     ein Schutzbefund der bezogenen Person weiter neutralisiert und entkoppelt
+     wird, aber keine fremden Personen/Befunde das Budget sprengen. */
+  if (gepruefterBezug !== undefined && (funktion === "F1" || funktion === "F2")) {
+    const bDatum = gepruefterBezug.datum;
+    if (gepruefterBezug.personId !== undefined) {
+      const pid = gepruefterBezug.personId;
+      berechnetRoh = berechnetRoh.filter((f) => f.person === pid && (bDatum === undefined || f.datum === undefined || f.datum === bDatum));
+    } else if (gepruefterBezug.einheitId !== undefined) {
+      const eid = gepruefterBezug.einheitId;
+      const ep = einheitPersonenImZeitraum(aktivePersonen, eid, zr, bDatum ?? null);
+      const listetPersonen = !(funktion === "F2" && ep.size > EINHEIT_PERSONEN_FILTER_MAX);
+      berechnetRoh = berechnetRoh.filter((f) => {
+        if (bDatum !== undefined && f.datum !== undefined && f.datum !== bDatum) return false;
+        if (f.einheit !== undefined) return f.einheit === eid;
+        if (f.person !== undefined) return listetPersonen && ep.has(f.person);
+        return true;
+      });
+    } else if (funktion === "F2") {
+      berechnetRoh = berechnetRoh.filter((f) => f.person === undefined && (bDatum === undefined || f.datum === undefined || f.datum === bDatum));
+    }
+  }
+
   /* Schutzbefund bei externem Modell nicht an eine Person koppeln (Review F5):
      „schutz“ an Person und Tag verriete das Merkmal. Wo die Person optional
      ist (befund.regel), fällt sie weg; wo sie Pflicht ist (kandidat.hinderung),
      fällt der Fakt weg. Gezählt als „entkoppelt“. */
-  let entkoppelt = 0;
   const istSchutz = (f) => f.wert === BEFUND_NEUTRAL || (istObj(f.regel) && f.regel.regelId === BEFUND_NEUTRAL);
-  const erlaubt = [];
-  for (const f of geschnitten) {
-    if (!extern || f.person === undefined || !istSchutz(f)) { erlaubt.push(f); continue; }
-    entkoppelt++;
-    if (FELDER[f.feld].subjekt === "person") continue;
-    const ohnePerson = { ...f };
-    delete ohnePerson.person;
-    erlaubt.push(ohnePerson);
+  let entkoppelt = 0;
+  const entkoppeln = (listeFakten) => {
+    const out = [];
+    for (const f of listeFakten) {
+      if (!extern || f.person === undefined || !istSchutz(f)) { out.push(f); continue; }
+      entkoppelt++;
+      if (FELDER[f.feld].subjekt === "person") continue;
+      const ohnePerson = { ...f };
+      delete ohnePerson.person;
+      out.push(ohnePerson);
+    }
+    return out;
+  };
+  const posGeschnitten = (listeFakten) => listeFakten.filter((f) => {
+    const ok = feldErlaubt(eintrag, f.feld) && (f.person === undefined || eintrag.personenbezug);
+    if (!ok) verworfen++;
+    return ok;
+  });
+
+  const berechnetErlaubt = entkoppeln(posGeschnitten(berechnetRoh));
+  const f3Kandidaten = funktion === "F3" && gepruefterBezug === undefined
+    ? berechnetErlaubt.filter((f) => F3_KANDIDATEN_FELDER.has(f.feld))
+    : [];
+  const baueF3Kompakt = () => {
+    const kandidatPersonen = new Set();
+    const kandidatDienste = new Set();
+    const kandidatSchluessel = new Set();
+    const kandidatPersonTage = new Set();
+    for (const f of f3Kandidaten) {
+      if (f.person !== undefined) kandidatPersonen.add(f.person);
+      if (f.ref !== undefined && umfang.dienste.has(String(f.ref))) kandidatDienste.add(String(f.ref));
+      if (f.person !== undefined) {
+        kandidatSchluessel.add(`${f.person}|${f.datum || ""}|${f.ref || ""}`);
+        kandidatPersonTage.add(`${f.person}|${f.datum || ""}`);
+      }
+    }
+    const sichtKompakt = faktenAusSicht(eintrag, sicht, zr, {
+      funktion: "F3",
+      personenFilter: kandidatPersonen,
+      diensteFilter: kandidatDienste,
+    });
+    const berKompakt = berechnetErlaubt.filter((f) => {
+      if (F3_KANDIDATEN_FELDER.has(f.feld)) return true;
+      if (f.feld === "ruhezeit.ist" && f.person !== undefined && kandidatPersonen.has(f.person)) {
+        if (f.ref !== undefined) return kandidatSchluessel.has(`${f.person}|${f.datum || ""}|${f.ref}`);
+        return kandidatPersonTage.has(`${f.person}|${f.datum || ""}`);
+      }
+      return false;
+    });
+    return {
+      nichtDarstellbar: sichtKompakt.nichtDarstellbar,
+      erlaubt: [...entkoppeln(posGeschnitten(sichtKompakt.fakten)), ...berKompakt],
+    };
+  };
+
+  const f15Aenderungen = funktion === "F15" && gepruefterBezug === undefined
+    ? berechnetErlaubt.filter((f) => f.feld === "aenderung.art")
+    : [];
+  const baueF15Kompakt = () => {
+    const geaendertePersonen = new Set();
+    const geaenderteDienste = new Set();
+    for (const f of f15Aenderungen) {
+      if (f.person !== undefined) geaendertePersonen.add(f.person);
+      if (f.ref !== undefined && umfang.dienste.has(String(f.ref))) geaenderteDienste.add(String(f.ref));
+    }
+    const sichtKompakt = faktenAusSicht(eintrag, sicht, zr, {
+      funktion: "F15",
+      personenFilter: geaendertePersonen,
+      diensteFilter: geaenderteDienste,
+    });
+    return {
+      nichtDarstellbar: sichtKompakt.nichtDarstellbar,
+      erlaubt: [...entkoppeln(posGeschnitten(sichtKompakt.fakten)), ...f15Aenderungen],
+    };
+  };
+
+  let nichtDarstellbar = 0;
+  let erlaubt;
+  if (f3Kandidaten.length > 0 && aktivePersonen.size > F3_KOMPAKT_AB_PERSONEN) {
+    ({ nichtDarstellbar, erlaubt } = baueF3Kompakt());
+  } else if (f15Aenderungen.length > 0 && aktivePersonen.size > F15_KOMPAKT_AB_PERSONEN) {
+    ({ nichtDarstellbar, erlaubt } = baueF15Kompakt());
+  } else {
+    const sichtOpt = gepruefterBezug !== undefined ? { funktion, bezug: gepruefterBezug } : undefined;
+    const sichtErg = faktenAusSicht(eintrag, sicht, zr, sichtOpt);
+    nichtDarstellbar = sichtErg.nichtDarstellbar;
+    erlaubt = [...entkoppeln(posGeschnitten(sichtErg.fakten)), ...berechnetErlaubt];
+    if (erlaubt.length > FAKTEN_MAX && f3Kandidaten.length > 0) {
+      ({ nichtDarstellbar, erlaubt } = baueF3Kompakt());
+    } else if (erlaubt.length > FAKTEN_MAX && f15Aenderungen.length > 0) {
+      ({ nichtDarstellbar, erlaubt } = baueF15Kompakt());
+    }
   }
   if (erlaubt.length > FAKTEN_MAX) throw new KiFehler("KI_EINGABE", "Zu viele Fakten — Zeitraum oder Umfang verkleinern.");
 
@@ -448,29 +744,14 @@ export async function faktenpaketBilden(o) {
   const mitId = fakten.map((a) => [schl(a), a]).sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
     .map(([, a], i) => ({ id: `f.${i}`, ...a }));
 
-  /* Bezug der Anfrage: nur, was die Rolle sieht. */
+  /* Bezug der Anfrage: nur, was die Rolle sieht (bereits durch bezugPruefen verifiziert). */
   let paketBezug;
-  if (bezug !== undefined) {
+  if (gepruefterBezug !== undefined) {
     paketBezug = {};
-    if (bezug.personId !== undefined) {
-      if (!eintrag.personenbezug || !umfang.personen.has(String(bezug.personId))) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
-      paketBezug.alias = karte.alias("person", String(bezug.personId));
-    }
-    if (bezug.einheitId !== undefined) {
-      if (!umfang.einheiten.has(String(bezug.einheitId))) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
-      paketBezug.bezugAlias = karte.alias("einheit", String(bezug.einheitId));
-    }
-    if (bezug.datum !== undefined) {
-      if (!istDatum(bezug.datum)) throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
-      paketBezug.datum = bezug.datum;
-    }
-    if (bezug.schichtId !== undefined) {
-      if (typeof bezug.schichtId !== "string" || !KENNUNG.test(bezug.schichtId)) throw new KiFehler("KI_EINGABE", "Bezug ungültig.");
-      /* Nur eine Dienstart der Sicht, und nur als Alias (Review F1) — sonst
-         wäre die Kennung ein Freitext-Kanal an der Positivliste vorbei. */
-      if (!umfang.dienste.has(bezug.schichtId)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
-      paketBezug.ref = dienstAlias(bezug.schichtId);
-    }
+    if (gepruefterBezug.personId !== undefined) paketBezug.alias = karte.alias("person", gepruefterBezug.personId);
+    if (gepruefterBezug.einheitId !== undefined) paketBezug.bezugAlias = karte.alias("einheit", gepruefterBezug.einheitId);
+    if (gepruefterBezug.datum !== undefined) paketBezug.datum = gepruefterBezug.datum;
+    if (gepruefterBezug.schichtId !== undefined) paketBezug.ref = dienstAlias(gepruefterBezug.schichtId);
   }
 
   const paket = { schemaVersion: SCHEMA_VERSION, funktion, versionen: vers, zeitraum: zr, fakten: mitId };

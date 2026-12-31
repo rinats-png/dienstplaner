@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { umgebung, stab } from "./hilfen/auswertung-raum.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
-import { fruehwarnungen, abschlussPruefliste, wochenbriefing, LEITSTAND_SCHWELLEN } from "../server/lib/leitstand-hinweise.mjs";
+import { fruehwarnungen, abschlussPruefliste, wochenbriefing, LEITSTAND_SCHWELLEN, LEITSTAND_GRENZE } from "../server/lib/leitstand-hinweise.mjs";
 import { leitstandHinweiseAn } from "../server/lib/schalter.mjs";
 
 const HEUTE = "2026-12-10", JETZT = "2026-12-10T10:00:00.000Z";
@@ -58,7 +58,8 @@ describe("F11 Frühwarnungen", () => {
   });
   it("zu groß: Kennung statt halber Liste", () => {
     const m = betrieb();
-    m.personen = Array.from({ length: 3000 }, (_, i) => ({ ...m.personen[0], id: `x${i}` }));
+    const zuViele = Math.floor(LEITSTAND_GRENZE.personenTage / (LEITSTAND_SCHWELLEN.unterdeckungTage + 1)) + 1;
+    m.personen = Array.from({ length: zuViele }, (_, i) => ({ ...m.personen[0], id: `x${i}` }));
     expect(fruehwarnungen(m, HEUTE)).toEqual({ ok: false, grund: "aufwand" });
   });
 });

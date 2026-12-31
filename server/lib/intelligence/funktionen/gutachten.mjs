@@ -26,8 +26,11 @@ import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
-import { befundErklaeren, MIT_WORTLAUT, ERKLAERER_PERSONEN } from "./erklaerer.mjs";
+import { befundErklaeren, MIT_WORTLAUT } from "./erklaerer.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
+
+/** Personengrenze für Plan-Gutachten (entkoppelt von ERKLAERER_PERSONEN; das Gateway erhält nur unpersönliche Summen). */
+export const GUTACHTEN_PERSONEN = 2000;
 
 /** Höchstzahl der genannten Tage je Konfliktgruppe; der Rest wird nur gezählt. */
 export const GUTACHTEN_TAGE_MAX = 10;
@@ -406,7 +409,7 @@ function gutachtenSicht(sitzung, bestand) {
   const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
   const sicht = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
   if (!istObj(sicht)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
-  if (liste(sicht.personen).length > ERKLAERER_PERSONEN) throw EINGABE();
+  if (liste(sicht.personen).length > GUTACHTEN_PERSONEN) throw EINGABE();
   return { ...sicht, personen: liste(sicht.personen), dienstarten: liste(sicht.dienstarten), abwesenheiten: liste(sicht.abwesenheiten),
     abweichungen: istObj(sicht.abweichungen) ? sicht.abweichungen : {}, einspruenge: liste(sicht.einspruenge),
     qualifikationen: liste(sicht.qualifikationen), einheiten: liste(sicht.einheiten),
@@ -524,7 +527,7 @@ function faktenAusGutachten(g) {
  */
 export function gutachtenKennzahlenGeprueft(sicht, ym, heute) {
   if (!istObj(sicht) || typeof ym !== "string" || !YM_RE.test(ym) || !istIsoTag(heute)) return null;
-  if (liste(sicht.personen).length > ERKLAERER_PERSONEN) return null;
+  if (liste(sicht.personen).length > GUTACHTEN_PERSONEN) return null;
   const m = {
     ...sicht,
     personen: liste(sicht.personen),

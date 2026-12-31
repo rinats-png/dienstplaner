@@ -21,10 +21,10 @@
    Freigabe „F7A“ → Zeilen (Form, Obergrenzen) → Rollensicht (bestandFuerRolle) → Rechnung auf gedachter Kopie.
    ========================================================================== */
 import { bestandFuerRolle } from "../../rechte.mjs";
-import { personTag } from "../../engine/plan.mjs";
+import { personTag, besetzung, qualGueltig } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
-import { addDays } from "../../regelwerk.mjs";
-import { mitMerkmalen, pruefen } from "../../engine/befunde.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere } from "../../regelwerk.mjs";
+import { mitMerkmalen, pruefen, fachkraftLage } from "../../engine/befunde.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { leckPruefen, sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
@@ -42,13 +42,14 @@ export const ALTPLAN_GRENZEN = Object.freeze({
   chunkZeilen: 1500,
   gesamtZeilen: 20_000,
   evalFensterTage: 31,
-  personen: 400,
+  personen: 2000,
   tage: 93,
   feldLaenge: 64,
   bericht: 200,
 });
 const ZEILEN_FELDER = ["personalnummer", "vorname", "nachname", "name", "datum", "kuerzel", "beginn", "ende"];
 const KONFLIKT_ARTEN = new Set(["ruhezeit", "folge", "nachtfolge", "qualifikation", "aufgabe", "fachkraft"]);
+const PERSONEN_KONFLIKT_ARTEN = new Set(["ruhezeit", "folge", "nachtfolge"]);
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -65,15 +66,60 @@ const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 const EINGABE = () => new KiFehler("KI_EINGABE", "Anfrage ungültig.");
+const ZU_GROSS = () => new KiFehler("KI_EINGABE", "Zu viele Einträge (max. 20.000). Bei > 20.000 Einträgen je Bereich/Abteilung importieren.");
 /** Prüftage VOR/NACH dem Altplan-Fenster: Ruhezeit sowie Dienste/Nächte in Folge über Block-, Monats- und Jahresgrenzen hinweg. */
 const randtage = (e) => { const n = (x) => (Number.isInteger(x) && x > 0 ? Math.min(x, 31) : 0); return Math.max(2, n(e.maxFolge) + 1, n(e.maxNachtFolge) + 1); };
 const vorlauf = randtage;
 const nachlauf = randtage;
 const FREI_KUERZEL = new Set(["-", "–", "frei", "off"]);
 
+function betroffeneFenster(tageSortiert, fensterTage, vl, nl) {
+  if (!tageSortiert.length) return [];
+  const segmente = [];
+  let segVon = tageSortiert[0];
+  let segBis = tageSortiert[0];
+  const lueckeMax = vl + nl + 1;
+  for (let i = 1; i < tageSortiert.length; i += 1) {
+    const d = tageSortiert[i];
+    if (tageZwischen(segBis, d) <= lueckeMax) segBis = d;
+    else { segmente.push([segVon, segBis]); segVon = d; segBis = d; }
+  }
+  segmente.push([segVon, segBis]);
+  const fenster = [];
+  for (const [sVon, sBis] of segmente) {
+    for (let fVon = sVon; fVon <= sBis; fVon = addDays(fVon, fensterTage)) {
+      const fBisKand = addDays(fVon, fensterTage - 1);
+      const fBis = fBisKand <= sBis ? fBisKand : sBis;
+      fenster.push({ wStart: addDays(fVon, -vl), wEnde: addDays(fBis, nl) });
+    }
+  }
+  return fenster;
+}
+
+function schichtKonflikteAnTag(m, d) {
+  const out = [];
+  const b = besetzung(m, d);
+  const aufgaben = Array.isArray(m.aufgaben) ? m.aufgaben : [];
+  for (const k of Object.keys(b)) {
+    const e = b[k];
+    const fl = fachkraftLage(m, d, k);
+    if (fl && !fl.erfuellt) out.push({ id: `fachkraft|${d}|${k}`, art: "fachkraft", datum: d, personId: null, ref: k, schwere: "danger" });
+    for (const q of e.qual) {
+      if (!q.ok) out.push({ id: `qualifikation|${d}|${k}|${q.qid}`, art: "qualifikation", datum: d, personId: null, ref: `${k}|${q.qid}`, schwere: "danger" });
+    }
+    for (const a of aufgaben) {
+      if (!(a.dienstarten || []).includes(k)) continue;
+      const schwere = aufgabeSchwere(aufgabeGedeckt(a, e.personen, (p, qid) => qualGueltig(m, p, qid)));
+      if (schwere) out.push({ id: `aufgabe|${d}|${k}|${a.id}`, art: "aufgabe", datum: d, personId: null, ref: `${k}|${a.id}`, schwere });
+    }
+  }
+  return out;
+}
+
 /** Strenge, chunkweise Prüfung der Zeilen; liefert normalisierte Zeilen mit Zeilennummer. Nichts davon wird ausgegeben oder abgelegt. */
 function zeilenLesen(zeilen) {
-  if (!Array.isArray(zeilen) || zeilen.length < 1 || zeilen.length > ALTPLAN_GRENZEN.gesamtZeilen) throw EINGABE();
+  if (!Array.isArray(zeilen) || zeilen.length < 1) throw EINGABE();
+  if (zeilen.length > ALTPLAN_GRENZEN.gesamtZeilen) throw ZU_GROSS();
   const aus = [];
   let min = null, max = null;
   const chunk = ALTPLAN_GRENZEN.chunkZeilen;
@@ -464,12 +510,16 @@ export async function altplanVorschau(o) {
     const diff = [];
     const summe = { gleich: 0, neu: 0, geaendert: 0, entfaellt: 0, nicht_vergleichbar: 0 };
     const abw = { ...r.abweichungen };
+    const geaendertePersonen = new Set();
+    const geaenderteTage = new Set();
     for (const zl of brauchbar) {
       const p = pById.get(String(zl.personId));
-      let heutig = null, vergleichbar = true;
+      let heutig = null, vergleichbar = true, hatAbwesenheit = false, quelle = null;
       try {
         const t = personTag(r, p, zl.datum);
         heutig = t.dienstId || null;
+        hatAbwesenheit = Boolean(t.abwesenheit);
+        quelle = t.quelle || null;
         if (t.abwesenheit || t.quelle === "extern" || t.quelle === "entwurf") vergleichbar = false;
       } catch { vergleichbar = false; }
       const neu = zl.ziel === "-" ? null : zl.ziel;
@@ -480,6 +530,11 @@ export async function altplanVorschau(o) {
       else if (neu === null) status = "entfaellt";
       else status = "geaendert";
       summe[status]++;
+      if (status === "neu" || status === "geaendert" || status === "entfaellt"
+        || (status === "nicht_vergleichbar" && !hatAbwesenheit && quelle !== "extern")) {
+        geaendertePersonen.add(String(p.id));
+        geaenderteTage.add(zl.datum);
+      }
       /* Immer gesetzt: an Tagen mit Abwesenheit (oder ohne Planung) gilt in der Engine die Abwesenheit vor der Abweichung; der Test pinnt das.
          Bei legitimen getrennten Mehrfachschichten bleibt der erste Abschnitt im gedachten Plan, beide Zeilen in `diff`. */
       const tagSchl = `${p.id}|${zl.datum}`;
@@ -493,26 +548,54 @@ export async function altplanVorschau(o) {
     const gedacht = { ...r, abweichungen: abw };
     const schl = (b) => `${b.datum}|${b.art}|${b.ref}`;
     let konflikte = [], alle = [], konflikteStatus = "ok";
-    try {
-      const vl = vorlauf(r.einstellungen);
-      const nl = nachlauf(r.einstellungen);
-      const fensterTage = ALTPLAN_GRENZEN.evalFensterTage;
-      const gesehenIds = new Set();
-      for (let fVon = von; fVon <= bis; fVon = addDays(fVon, fensterTage)) {
-        const fBisKand = addDays(fVon, fensterTage - 1);
-        const fBis = fBisKand <= bis ? fBisKand : bis;
-        const wStart = addDays(fVon, -vl);
-        const wEnde = addDays(fBis, nl);
-        const alt = new Set(pruefen(r, wStart, wEnde).map((b) => b.id));
-        for (const b of pruefen(gedacht, wStart, wEnde)) {
-          if (!KONFLIKT_ARTEN.has(b.art) || alt.has(b.id) || gesehenIds.has(b.id)) continue;
-          gesehenIds.add(b.id);
-          alle.push({ art: b.art, datum: b.datum, personId: b.personId !== undefined ? String(b.personId) : null, ref: b.ref || null, schwere: b.schwere });
+    if (geaendertePersonen.size > 0) {
+      try {
+        const vl = vorlauf(r.einstellungen);
+        const nl = nachlauf(r.einstellungen);
+        const tageSortiert = [...geaenderteTage].sort();
+        const fenster = betroffeneFenster(tageSortiert, ALTPLAN_GRENZEN.evalFensterTage, vl, nl);
+        const hatPosten = r.dienstarten.some((d) => d && d.posten);
+        const gesehenIds = new Set();
+        if (hatPosten) {
+          for (const { wStart, wEnde } of fenster) {
+            const alt = new Set(pruefen(r, wStart, wEnde).map((b) => b.id));
+            for (const b of pruefen(gedacht, wStart, wEnde)) {
+              if (!KONFLIKT_ARTEN.has(b.art) || alt.has(b.id) || gesehenIds.has(b.id)) continue;
+              gesehenIds.add(b.id);
+              alle.push({ art: b.art, datum: b.datum, personId: b.personId !== undefined ? String(b.personId) : null, ref: b.ref || null, schwere: b.schwere });
+            }
+          }
+        } else {
+          const betroffenePersonen = r.personen.filter((p) => geaendertePersonen.has(String(p.id)));
+          const rBetroffen = { ...r, personen: betroffenePersonen };
+          const gedachtBetroffen = { ...gedacht, personen: betroffenePersonen };
+          for (const { wStart, wEnde } of fenster) {
+            const alt = new Set(pruefen(rBetroffen, wStart, wEnde).map((b) => b.id));
+            for (const b of pruefen(gedachtBetroffen, wStart, wEnde)) {
+              if (!PERSONEN_KONFLIKT_ARTEN.has(b.art) || alt.has(b.id) || gesehenIds.has(b.id)) continue;
+              gesehenIds.add(b.id);
+              alle.push({ art: b.art, datum: b.datum, personId: b.personId !== undefined ? String(b.personId) : null, ref: b.ref || null, schwere: b.schwere });
+            }
+          }
+          const hatSchichtPruefung = r.dienstarten.some((d) => d && (
+            (d.mindestQual !== undefined && d.mindestQual !== null && (!istObj(d.mindestQual) || Object.keys(d.mindestQual).length > 0))
+            || (d.fachkraftQuote !== undefined && d.fachkraftQuote !== null && d.fachkraftQuote !== 0)
+          )) || (Array.isArray(r.aufgaben) && r.aufgaben.length > 0);
+          if (hatSchichtPruefung) {
+            for (const d of tageSortiert) {
+              const alt = new Set(schichtKonflikteAnTag(r, d).map((b) => b.id));
+              for (const b of schichtKonflikteAnTag(gedacht, d)) {
+                if (alt.has(b.id) || gesehenIds.has(b.id)) continue;
+                gesehenIds.add(b.id);
+                alle.push({ art: b.art, datum: b.datum, personId: null, ref: b.ref, schwere: b.schwere });
+              }
+            }
+          }
         }
-      }
-      alle.sort((a, b) => (schl(a) < schl(b) ? -1 : schl(a) > schl(b) ? 1 : 0));
-      konflikte = alle.slice(0, ALTPLAN_GRENZEN.bericht);
-    } catch { konflikte = []; alle = []; konflikteStatus = "nicht_rechenbar"; }
+        alle.sort((a, b) => (schl(a) < schl(b) ? -1 : schl(a) > schl(b) ? 1 : 0));
+        konflikte = alle.slice(0, ALTPLAN_GRENZEN.bericht);
+      } catch { konflikte = []; alle = []; konflikteStatus = "nicht_rechenbar"; }
+    }
     return { diff, summe, konflikte, alle, konflikteStatus };
   }));
 

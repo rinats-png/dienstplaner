@@ -44,6 +44,7 @@ const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabelle mit höchstens ${ALTPLAN_GRENZEN.gesamtZeilen} Diensten aus ${ALTPLAN_GRENZEN.tage} Tagen senden.` }, 400);
+const ZU_GROSS = () => antwort({ fehler: "Ungültig.", text: `Zu viele Einträge (höchstens ${ALTPLAN_GRENZEN.gesamtZeilen}). Bei > 20.000 Einträgen je Bereich/Abteilung importieren.` }, 400);
 
 /** Zerlegt große Tabellen (> ALTPLAN_GRENZEN.chunkZeilen Dienstzeilen) in speicherbegrenzte Blöcke für den unveränderten Tabellen-Parser. */
 function tabelleInChunksParsen(tabelle, { jahr }) {
@@ -442,6 +443,7 @@ export async function altplanBehandeln(req, optionen = {}) {
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    if (rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) && Array.isArray(rumpf.tabelle) && rumpf.tabelle.length > TABELLE_GRENZEN.zeilen) return ZU_GROSS();
     if (!rumpfOk(rumpf)) return UNGUELTIG();
 
     const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
@@ -469,7 +471,7 @@ export async function altplanBehandeln(req, optionen = {}) {
 
     const t = tabelleInChunksParsen(rumpf.tabelle, { jahr: rumpf.jahr });
     if (t.status !== "ok") {
-      if (t.grund === "zu_gross") return UNGUELTIG();
+      if (t.grund === "zu_gross") return ZU_GROSS();
       return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: t.grund, maskierung }), tarifAP.erg);
     }
     if (!t.zeilen.length) return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung }), tarifAP.erg);
@@ -554,7 +556,7 @@ export async function altplanBehandeln(req, optionen = {}) {
     /* Nie ein Text aus dem Kern (er könnte Daten nennen). */
     if (e instanceof AltplanMappingsFehler) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal.", code: e.code }, 503);
     const c = e && typeof e.code === "string" ? e.code : "";
-    if (c === "KI_EINGABE") return UNGUELTIG();
+    if (c === "KI_EINGABE") return (typeof e?.message === "string" && e.message.includes("20.000")) ? ZU_GROSS() : UNGUELTIG();
     if (c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
     if (c === "KI_ROLLE") return antwort({ fehler: "Keine Berechtigung." }, 403);
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);

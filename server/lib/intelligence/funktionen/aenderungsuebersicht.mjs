@@ -40,6 +40,7 @@ import { mitVergleichImLauf, dispatcherBruecke } from "./aenderungs-kontext.mjs"
 export const F15_ZUSAMMENFASSUNG_TEXT = "Die Textzusammenfassung ist derzeit nicht verfügbar. Die Liste der Änderungen unten ist berechnet.";
 export const F15_EIGEN_ROLLE = "mitarbeiter";
 const F15_GEMINI_TEXT_MAX = 4000;
+const F15_VERGLEICH_MAX_EREIGNISSE = 201; // AENDERUNG_FAKTEN_MAX (200) + 1 für Kürzungshinweis im Rechenkern
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 /* Kein Import aus gateway/*: Der Server-Graph (server/funktionen/planaenderungen.mjs) darf das Gateway nicht erreichen
    (pruefungen/abnahme-c-schalter.test.js, D). Die Zwei-Ebenen-Regel ist dieselbe wie gatewayAn (gateway/schalter.mjs): beide
@@ -191,7 +192,7 @@ async function vergleichen(o, art) {
   if (von !== b.zr.von || bis !== b.zr.bis) aus.vergleichZeitraum = { von, bis };
   if (seit !== undefined) aus.seit = seit;
   const kiKanal = istObj(o.gateway) ? o.gateway : dispatcherBruecke(o.dispatcher);
-  if (art === "voll" && istObj(kiKanal) && ereignisse.length) aus.zusammenfassung = await zusammenfassungHolen(kiKanal, b, vorher, { von, bis });
+  if (art === "voll" && istObj(kiKanal) && ereignisse.length) aus.zusammenfassung = await zusammenfassungHolen(kiKanal, b, vergleichFuerEreignisse(vorher, r.ereignisse), { von, bis });
   return aus;
 }
 
@@ -199,6 +200,17 @@ async function vergleichen(o, art) {
  * Optionaler Text vom Gateway (nur Planung/Leitung). Jeder Fehler, jede unvollständige Kennzeichnung und jeder leere
  * Text ergibt den Rückfall „nicht verfügbar"; der Text einer Ausnahme verlässt das Modul nie.
  */
+function vergleichFuerEreignisse(vorher, ereignisse) {
+  const ids = new Set();
+  const limit = Math.min(ereignisse.length, F15_VERGLEICH_MAX_EREIGNISSE);
+  for (let i = 0; i < limit; i += 1) ids.add(ereignisse[i].personId);
+  const personen = vorher.personen.filter((id) => ids.has(id));
+  if (personen.length === vorher.personen.length) return vorher;
+  const zellen = {};
+  for (const id of personen) Object.defineProperty(zellen, id, { value: vorher.zellen[id], enumerable: true, writable: true, configurable: true });
+  return { version: vorher.version, von: vorher.von, bis: vorher.bis, personen, zellen, dienste: vorher.dienste };
+}
+
 async function zusammenfassungHolen(gateway, b, vorher, zr) {
   const rueckfall = { verfuegbar: false, text: F15_ZUSAMMENFASSUNG_TEXT };
   if (typeof gateway.ausfuehren !== "function") return rueckfall;

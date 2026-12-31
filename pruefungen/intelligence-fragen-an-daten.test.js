@@ -370,13 +370,13 @@ describe("Grenzen, Bremse, Determinismus", () => {
     expect((await frage("Besetzung " + "x".repeat(FRAGEN_GRENZEN.frage - 10))).funktion).toBe("F6");
     expect(await fehlerCode(lauf(FRAGEN.besetzung_tag).ruf({ heute: "2026-13-40" }))).toBe("KI_EINGABE");
   });
-  it("Ausgabe: höchstens 100 Zeilen, gekuerzt gesetzt; mehr als 400 Personen: KI_EINGABE", async () => {
+  it("Ausgabe: höchstens 100 Zeilen, gekuerzt gesetzt; mehr als 2000 Personen: KI_EINGABE", async () => {
     const viele = (n) => { const b = daten(); for (let i = 0; i < n; i++) b.personen.push({ id: `x${String(i).padStart(3, "0")}`, vorname: "P", nachname: String(i), rolle: "mitarbeiter", bereich: "e1", eintritt: "2026-11-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], springer: true }); return b; };
     const r = await frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.frei_am_tag, heute: HEUTE, ladeBestand: async () => bestand(viele(150)), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm });
     expect(r.antwort.personen.length).toBe(FRAGEN_GRENZEN.zeilen);
     expect(r.antwort.gekuerzt).toBe(true);
     expect(r.antwort.anzahl).toBe(155);
-    expect(await fehlerCode(frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.frei_am_tag, heute: HEUTE, ladeBestand: async () => bestand(viele(400)), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm }))).toBe("KI_EINGABE");
+    expect(await fehlerCode(frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.frei_am_tag, heute: HEUTE, ladeBestand: async () => bestand(viele(FRAGEN_GRENZEN.personen)), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm }))).toBe("KI_EINGABE");
   });
   it("Urlaubszeitraum: Tag, Monat oder 30 Tage ab heute, nie mehr als 62 Tage", async () => {
     expect((await frage("Wer hat am 01.11.2026 Urlaub?")).parameter).toEqual({ von: "2026-11-01", bis: "2026-11-01" });

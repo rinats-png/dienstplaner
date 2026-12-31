@@ -10,11 +10,15 @@
      Vertex AI: https://cloud.google.com/vertex-ai/generative-ai/pricing     (abgerufen 2026-12-24)
 
    Wirtschaftliche Grundsätze:
-   - Feste §-2-Tarife & harte API-Budgets (03.12./11.12.2026, unverändert):
-       Intelligence      19,00 EUR / 1.000 Credits / max.  8,00 EUR API-Budget
-       Intelligence Plus 39,00 EUR / 2.500 Credits / max. 20,00 EUR API-Budget
-       Intelligence Max  89,00 EUR / 5.000 Credits / max. 35,00 EUR API-Budget
-       Zusatzpaket       15,00 EUR /  +500 Credits / max. +4,00 EUR API-Budget
+   - Aktuelle `TARIFE` (`credits-vorgaben.mjs`, derzeit aktiv für `Limits` /
+     BE-02-Deckel `GEMINI_TARIF_DECKEL_BE02`, 03.12./11.12.2026) vs.
+     `TARIFE_2027` (`assist`/`smart`/`intel_pro`/`advanced`/`intel_enterprise`
+     mit `budgetMikroEuro: null`, fail-closed) und `NACHBUCHUNGEN_2027`:
+       TARIFE.intelligence  19,00 EUR / 1.000 Credits / max.  8,00 EUR API-Budget
+       TARIFE.plus          39,00 EUR / 2.500 Credits / max. 20,00 EUR API-Budget
+       TARIFE.max           89,00 EUR / 5.000 Credits / max. 35,00 EUR API-Budget
+       ZUSATZPAKET          15,00 EUR /  +500 Credits / max. +4,00 EUR API-Budget
+     Vor einer Umstellung von `Limits` auf `TARIFE_2027` konsolidieren.
    - EU-Datenresidenz (`europe-west3`, Frankfurt auf Vertex AI): Faktor 1,10.
    - Konservativer Wechselkurs: 1,00 EUR/USD (betreiberseitig konfigurierbar).
    - Thinking-/Reasoning-Tokens zählen vollständig als Ausgabetoken;

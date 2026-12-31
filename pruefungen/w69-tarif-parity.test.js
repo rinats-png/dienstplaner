@@ -246,6 +246,7 @@ describe("W69 Regression: Bestandsschutz für 2026-12-11 (unveränderte Altvertr
     const sitzungLesenFn = async () => ({ sitzung: { rolle: "betreiber", bestand: "raum-a", personId: "bt-1" } });
     const bestandLesenFn = async () => ({ bestand: { mandanten: [] } });
     const protokollFn = async () => {};
+    const betreiberFaktorFrischFn = async () => ({ aktiv: true, antwort: null });
 
     const res11 = await tarifwechselBehandeln(
       req("/api/tarifwechsel/vormerken", {
@@ -256,7 +257,7 @@ describe("W69 Regression: Bestandsschutz für 2026-12-11 (unveränderte Altvertr
         kennzahlen: { aktiveMitarbeiter: 500, standorte: 5 },
         stichtag: STICHTAG,
       }),
-      { store, sitzungLesenFn, bestandLesenFn, protokollFn },
+      { store, sitzungLesenFn, bestandLesenFn, protokollFn, betreiberFaktorFrischFn },
     );
     const body11 = await res11.json();
     expect(res11.status).toBe(200);
@@ -272,7 +273,7 @@ describe("W69 Regression: Bestandsschutz für 2026-12-11 (unveränderte Altvertr
         kennzahlen: { aktiveMitarbeiter: 500, standorte: 5 },
         stichtag: STICHTAG,
       }),
-      { store, sitzungLesenFn, bestandLesenFn, protokollFn },
+      { store, sitzungLesenFn, bestandLesenFn, protokollFn, betreiberFaktorFrischFn },
     );
     const body19 = await res19.json();
     expect(res19.status).toBe(200);

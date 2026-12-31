@@ -1132,6 +1132,19 @@ export async function tarifwechselBehandeln(req, deps = {}) {
   const sitzungFn = typeof deps.sitzungLesenFn === "function" ? deps.sitzungLesenFn : arbeitssitzungLesen;
   const bestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesenStreng;
   const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
+  const betreiberSchreibFaktorPruefen = async (sitzung, code, aktionHinweis) => {
+    if (sitzung.rolle !== "betreiber") return null;
+    const faktorFn = typeof deps.betreiberFaktorFrischFn === "function" ? deps.betreiberFaktorFrischFn : betreiberFaktorFrisch;
+    const faktor = await faktorFn({ store, k: kennungPerson(sitzung), sitzung, code });
+    if (faktor && faktor.antwort) return faktor.antwort;
+    if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
+      return antwort({
+        fehler: `${aktionHinweis} braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.`,
+        zweifaktor: "einrichten",
+      }, 403);
+    }
+    return null;
+  };
 
   try {
     const s = (await sitzungFn(req, { store })).sitzung;
@@ -1152,11 +1165,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
     let rolle = s.rolle;
     const qaRaum = qaBetreiberRaum(s);
     const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
-    if (s.rolle === "betreiber") {
-      if (betreiberPflicht() && s.zweifaktor !== true) {
-        return antwort({ fehler: "Für diesen Zugang ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
-      }
-    } else {
+    if (s.rolle !== "betreiber") {
       const tor = await sitzungsRaumTor(store, s);
       if (tor) return tor;
       const gelesen = await bestandFn(store, s.bestand);
@@ -1386,6 +1395,8 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       if (cacheErg && cacheErg.ok === false) {
         return antwort({ fehler: "Preisverwaltung gerade nicht verfügbar." }, 503);
       }
+      const faktorFehler = await betreiberSchreibFaktorPruefen(s, body.zweifaktor, "Die Tarifwechsel-Vormerkung");
+      if (faktorFehler) return faktorFehler;
       const monat = stichtag.slice(0, 7);
       const schreibBestand = ziel.bestand || "default";
       const mandantObj = ziel.mandant
@@ -1625,6 +1636,8 @@ export async function tarifwechselBehandeln(req, deps = {}) {
     if (pfad === "/api/tarifwechsel/zuruecknehmen") {
       if (tarifwechselAn()) return eigenerWegAntwort();
       if (!ziel.mandantId) return antwort({ fehler: "mandantId fehlt." }, 422);
+      const faktorFehler = await betreiberSchreibFaktorPruefen(s, body.zweifaktor, "Die Rücknahme der Vormerkung");
+      if (faktorFehler) return faktorFehler;
       const grundText = sauberText(body.grund || "manuell vor Stichtag zurückgenommen");
 
       const ergebnis = await zustandAendern(store, (z) => {
@@ -1696,18 +1709,8 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         return antwort({ fehler: "Die Stichtagsprüfung führt nur der Betreiber aus." }, 403);
       }
       if (betreiberPflicht()) {
-        if (s.zweifaktor !== true) {
-          return antwort({ fehler: "Für diesen Zugang ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
-        }
-        const faktorFn = typeof deps.betreiberFaktorFrischFn === "function" ? deps.betreiberFaktorFrischFn : betreiberFaktorFrisch;
-        const faktor = await faktorFn({ store, k: kennungPerson(s), sitzung: s, code: body.zweifaktor });
-        if (faktor && faktor.antwort) return faktor.antwort;
-        if (!faktor || faktor.aktiv !== true) {
-          return antwort({
-            fehler: "Die Stichtagsprüfung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
-            zweifaktor: "einrichten",
-          }, 403);
-        }
+        const faktorFehler = await betreiberSchreibFaktorPruefen(s, body.zweifaktor, "Die Stichtagsprüfung");
+        if (faktorFehler) return faktorFehler;
       }
       const ergebnis = await tarifwechselStichtagPruefen(store, {
         stichtag,

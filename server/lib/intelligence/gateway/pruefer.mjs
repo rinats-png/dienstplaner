@@ -55,6 +55,23 @@ import { fremdtextBereinigen } from "../kapsel.mjs";
 
 export const AUSGABE_GRENZEN = Object.freeze({ text: 4000, bausteine: 100, parameter: 20, parameterWert: 200, bytes: 64 * 1024 });
 
+/** Feste, nicht-personenbezogene Enum-Untergründe für P-02 (0 Rohtext, 0 PII, 0 Zahlenwerte). */
+export const P02_GRUENDE = Object.freeze([
+  "zahl_fehlt",
+  "vorzeichen",
+  "einheit",
+  "feldbindung",
+  "richtung",
+  "vorzeichenwort",
+  "bool",
+  "datum",
+  "zeit",
+  "alias",
+  "zahlwort",
+  "unbekannt",
+]);
+const P02_GRUND_SET = new Set(P02_GRUENDE);
+
 const TAGARTIG = /<\/?\s*[A-Za-z_!?][^<>]{0,200}>|<\s*\//;
 const ENTITAET = /&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);/i;
 const LINK = /\b(?:https?|ftp|file|javascript|data|mailto):|\bwww\.|\]\s*\(|[\w.-]+@[\w-]+\.[a-z]{2,}/i;
@@ -457,13 +474,20 @@ export function erlaubtAusPaket(paket) {
  *   sperrliste: any,
  * }} o
  * @returns {{ ok: true, ergebnis: { text?: string, bausteine?: any[] }, neutralisiert: boolean }
- *   | { ok: false, codes: string[] }}
+ *   | { ok: false, codes: string[], ursachen?: string[] }}
  */
 export function ausgabePruefen(o) {
   const codes = new Set();
+  const p02Gruende = new Set();
+  const p02 = (grund) => {
+    codes.add("P-02");
+    p02Gruende.add(P02_GRUND_SET.has(grund) ? grund : "unbekannt");
+  };
   try {
     const { ausgabe, paket, bausteinKatalog, sperrliste, gegenrechnung } = o;
-    const abbruch = () => ({ ok: false, codes: [...codes].sort() });
+    const abbruch = () => (p02Gruende.size
+      ? { ok: false, codes: [...codes].sort(), ursachen: [...p02Gruende].sort() }
+      : { ok: false, codes: [...codes].sort() });
 
     /* P-01 Struktur ------------------------------------------------------ */
     if (!ausgabe || typeof ausgabe !== "object" || Array.isArray(ausgabe)) { codes.add("P-01"); return abbruch(); }
@@ -493,7 +517,7 @@ export function ausgabePruefen(o) {
 
     /* Text --------------------------------------------------------------- */
     if (text !== undefined) {
-      const t = textPruefen(text, erlaubt, codes);
+      const t = textPruefen(text, erlaubt, codes, p02);
       if (t === null) return abbruch();
       neutralisiert = t.neutralisiert;
       ergebnis.text = t.text;
@@ -521,14 +545,18 @@ export function ausgabePruefen(o) {
           const w = p.wert;
           if (typeof w === "boolean") { parameter.push({ name: p.name, wert: w }); continue; }
           if (typeof w === "number") {
-            if (!Number.isFinite(w) || !erlaubt.zahlenExakt.has(String(w))) { codes.add("P-02"); continue; }
+            if (!Number.isFinite(w) || !erlaubt.zahlenExakt.has(String(w))) { p02("zahl_fehlt"); continue; }
             parameter.push({ name: p.name, wert: w });
             continue;
           }
           if (typeof w === "string") {
             if (w.length > AUSGABE_GRENZEN.parameterWert) { codes.add("P-08"); continue; }
             const ok = erlaubt.alias.has(w) || erlaubt.kennungen.has(w) || erlaubt.daten.has(w) || erlaubt.zeiten.has(normZeit(w));
-            if (!ok) { codes.add(istAlias(w) ? "P-04" : "P-02"); continue; }
+            if (!ok) {
+              if (istAlias(w)) codes.add("P-04");
+              else p02("unbekannt");
+              continue;
+            }
             parameter.push({ name: p.name, wert: w });
             strings.push(w);
             continue;
@@ -562,7 +590,9 @@ export function ausgabePruefen(o) {
     return { ok: true, ergebnis, neutralisiert };
   } catch {
     codes.add("P-01");
-    return { ok: false, codes: [...codes].sort() };
+    return p02Gruende.size
+      ? { ok: false, codes: [...codes].sort(), ursachen: [...p02Gruende].sort() }
+      : { ok: false, codes: [...codes].sort() };
   }
 }
 
@@ -589,7 +619,7 @@ function einheitNach(text, ende, erlaubt = null) {
 }
 
 /** Zahlen im Text: Wert, Vorzeichen und Einheit müssen zum Paket passen (P5, P8). */
-function zahlenPruefen(rest, erlaubt, codes) {
+function zahlenPruefen(rest, erlaubt, p02) {
   /* „minus 3,5“ / „plus 3,5“ vor einer Zahl sind Vorzeichen und werden wie „-3,5“ / „+3,5“ geprüft; alle anderen
      Vorzeichenwörter (Defizit, Überschuss, im Minus, negativ …) sind zweideutig und werden abgelehnt.
      Exakte snake_case-/gepunktete Kennzahl-Schlüssel aus paket.fakten (z. B. konto_negativ) werden vorab
@@ -602,40 +632,40 @@ function zahlenPruefen(rest, erlaubt, codes) {
       vzPruef = vzPruef.replace(new RegExp(`(?<![\\p{L}\\p{N}_.-])${reEscapePruefer(k)}(?![\\p{L}\\p{N}_.-])`, "giu"), " ");
     }
   }
-  if (/(?<![\p{L}])(?:minus|plus)(?![\p{L}])/iu.test(vzPruef) || VORZEICHENWORT.test(vzPruef)) codes.add("P-02");
-  if (/\d/.test(mitVz) && RICHTUNGSWORT.test(vzPruef)) codes.add("P-02");
+  if (/(?<![\p{L}])(?:minus|plus)(?![\p{L}])/iu.test(vzPruef) || VORZEICHENWORT.test(vzPruef)) p02("vorzeichenwort");
+  if (/\d/.test(mitVz) && RICHTUNGSWORT.test(vzPruef)) p02("richtung");
   if (!erlaubt.f5Freitext) {
     for (const bm of mitVz.matchAll(BOOL_AUSSAGE_GLOBAL)) {
       const bKey = bm[1].toLowerCase();
       const bVal = bm[2].toLowerCase();
-      if (!erlaubt.boolSchluessel || !erlaubt.boolSchluessel.get(bKey)?.has(bVal)) codes.add("P-02");
+      if (!erlaubt.boolSchluessel || !erlaubt.boolSchluessel.get(bKey)?.has(bVal)) p02("bool");
     }
   }
   for (const m of mitVz.matchAll(ZAHL_MIT_VORZEICHEN)) {
     const [, vz, ziffern] = m;
     const z = normZahl(ziffern);
-    if (z === null || !erlaubt.zahlen.has(z)) { codes.add("P-02"); continue; }
+    if (z === null || !erlaubt.zahlen.has(z)) { p02("zahl_fehlt"); continue; }
     const minus = !!vz && /[-−–]/.test(vz);
     const v = erlaubt.vorzeichen.get(z);
     /* P9: Vorzeichen stimmen überein — ein negativer Paketwert wird nur mit „-“/„minus“ genannt, ein positiver nie damit.
        Beträge aus Fundstellen (ohne Zahlenfakt) haben kein Vorzeichen. */
     if (v) {
-      if (minus && !v.neg) codes.add("P-02");
-      if (!minus && v.neg && !v.pos) codes.add("P-02");
-    } else if (minus) codes.add("P-02");
-    if (vz === "+" && !erlaubt.zahlenExakt.has(z)) codes.add("P-02");
+      if (minus && !v.neg) p02("vorzeichen");
+      if (!minus && v.neg && !v.pos) p02("vorzeichen");
+    } else if (minus) p02("vorzeichen");
+    if (vz === "+" && !erlaubt.zahlenExakt.has(z)) p02("vorzeichen");
     /* F5-Freitext/Übersetzung besitzt keine Kennzahl-Einheiten im Faktenpaket; Wert- und Vorzeichenbindung oben gelten weiter. */
     if (erlaubt.f5Freitext) continue;
     const einheitWort = einheitNach(mitVz, m.index + (vz ? vz.length : 0) + ziffern.length, erlaubt);
     const code = einheitWort ? einheitCode(einheitWort) : null;
-    if (code) { if (!erlaubt.einheiten[code].has(z)) codes.add("P-02"); continue; }
+    if (code) { if (!erlaubt.einheiten[code].has(z)) p02("einheit"); continue; }
     /* Fundstelle („§ 5 ArbZG“, „Art. 9“, „Artikel 15“): die Zahl stammt aus regel.fundstelle bzw. F9-Handbuchtext. */
     if (/(?:§|Art\.?|Artikel)\s*$/iu.test(mitVz.slice(0, m.index))) continue;
     /* P8: Nach einer Zahl folgt nur ein bekanntes Einheitenwort oder ein Funktionswort — sonst (Sekunden, Wochen,
        Euro, Jahre, pro/je Woche, Dienste …) ist die Einheit unbekannt; auch hinter Klammer, Bindestrich, Schrägstrich. */
     const f16FolgeOk = einheitWort && erlaubt.f16Folgewoerter && erlaubt.f16Folgewoerter.has(z)
       && erlaubt.f16Folgewoerter.get(z).has(einheitWort.toLowerCase());
-    if (einheitWort && !FUNKTIONSWORT.has(einheitWort.toLowerCase()) && !f16FolgeOk) { codes.add("P-02"); continue; }
+    if (einheitWort && !FUNKTIONSWORT.has(einheitWort.toLowerCase()) && !f16FolgeOk) { p02("einheit"); continue; }
     /* Eine Zahl, die im Paket eine Einheit hat, steht entweder mit dieser Einheit oder direkt hinter dem Feldnamen
        („ruhezeit.ist 660“, „plan.stunden: 30“, „Plan.Stunden beträgt 30“, „Legalitaet wochenstunden: 30“) — nie nackt („Alter 660“). */
     if (erlaubt.feldZahlen.has(z) && !erlaubt.ohneEinheit.has(z)) {
@@ -646,13 +676,13 @@ function zahlenPruefen(rest, erlaubt, codes) {
       const davorPaar = paarM
         ? `${paarM[1].replace(/[:,;]+$/, "").toLowerCase()}.${paarM[2].replace(/[:,;]+$/, "").toLowerCase()}`
         : "";
-      if (!felder.has(davor) && !(davorPaar && felder.has(davorPaar))) codes.add("P-02");
+      if (!felder.has(davor) && !(davorPaar && felder.has(davorPaar))) p02("feldbindung");
     }
   }
 }
 
 /** Prüft einen Text. null = abgelehnt (Codes in `codes`). */
-function textPruefen(text, erlaubt, codes) {
+function textPruefen(text, erlaubt, codes, p02) {
   if ([...text].length > AUSGABE_GRENZEN.text) { codes.add("P-08"); return null; }
   /* P7: normalisieren, unsichtbare Zeichen entfernen, dann erst prüfen. */
   const d = ohneUnsichtbare(text.normalize("NFKC"));
@@ -669,10 +699,10 @@ function textPruefen(text, erlaubt, codes) {
     if (FELDNAMEN_KLEIN.has(t) || (erlaubt.paketSchluessel && erlaubt.paketSchluessel.has(t))) continue;
     const labels = t.split(".");
     if (/^[a-z]{2,}$/.test(labels[labels.length - 1]) && labels.some((l) => /[a-z]/.test(l))) codes.add("P-05");
-    else if (/\d/.test(t) && labels.some((l) => /[a-z]/.test(l))) codes.add("P-02");
+    else if (/\d/.test(t) && labels.some((l) => /[a-z]/.test(l))) p02("unbekannt");
   }
   if (MERKMAL.test(d)) codes.add("P-03");
-  if (FREMDE_ZIFFER.test(d)) codes.add("P-02");
+  if (FREMDE_ZIFFER.test(d)) p02("zahl_fehlt");
   if (codes.size) return null;
 
   /* Neutralisieren: Leerraum glätten (Tags/Trenner gibt es hier nicht mehr). */
@@ -684,16 +714,16 @@ function textPruefen(text, erlaubt, codes) {
     if (!erlaubt.alias.has(m[0])) codes.add("P-04");
   }
   rest = rest.replace(ALIAS_KANDIDAT, " ");
-  for (const m of rest.matchAll(DATUM)) if (!erlaubt.daten.has(m[0])) codes.add("P-02");
+  for (const m of rest.matchAll(DATUM)) if (!erlaubt.daten.has(m[0])) p02("datum");
   rest = rest.replace(DATUM, " ");
   for (const m of rest.matchAll(DATUM_DE)) {
     const iso = normDatumDe(m[1], m[2], m[3]);
-    if (!iso || !erlaubt.daten.has(iso)) codes.add("P-02");
+    if (!iso || !erlaubt.daten.has(iso)) p02("datum");
   }
   rest = rest.replace(DATUM_DE, " ");
-  for (const m of rest.matchAll(MONAT_ISO)) if (!erlaubt.monate.has(m[1])) codes.add("P-02");
+  for (const m of rest.matchAll(MONAT_ISO)) if (!erlaubt.monate.has(m[1])) p02("datum");
   rest = rest.replace(MONAT_ISO, " ");
-  for (const m of rest.matchAll(ZEIT)) if (!erlaubt.zeiten.has(normZeit(m[0]))) codes.add("P-02");
+  for (const m of rest.matchAll(ZEIT)) if (!erlaubt.zeiten.has(normZeit(m[0]))) p02("zeit");
   rest = rest.replace(ZEIT, " ");
   if (erlaubt.paketSchluesselMitZiffern && erlaubt.paketSchluesselMitZiffern.size > 0) {
     const sortiert = [...erlaubt.paketSchluesselMitZiffern].sort((a, b) => b.length - a.length);
@@ -701,7 +731,7 @@ function textPruefen(text, erlaubt, codes) {
       rest = rest.replace(new RegExp(`(?<![A-Za-z0-9_.-])${reEscapePruefer(k)}(?![A-Za-z0-9_.-])`, "gi"), " ");
     }
   }
-  zahlenPruefen(rest, erlaubt, codes);
+  zahlenPruefen(rest, erlaubt, p02);
   /* Jede Zahl muss aus dem Paket stammen — auch in Verkleidung: Zahlwörter (auch zusammengesetzt und
      gebeugt), Mengen-/Bruchwörter (halb, Dutzend, Viertel, Paar, -fach), Ordnungszahlen, römische
      Ziffern, Brüche (1/2), Tausendertrenner (1.000 ist 1000, nicht 1), Ziffern mit Einheit/Exponent
@@ -710,21 +740,23 @@ function textPruefen(text, erlaubt, codes) {
      englische Wörter (`ENGLISCH`) und einzelne Buchstaben (`ROEMISCH_EINZELN`) erlaubt; deutsche
      F5-Vorlagen-/Stichwort-Politur, pl/tr und alle übrigen P-02- und Schutzprüfungen gelten weiter. */
   const fremdZahlwort = !erlaubt.f5Englisch && (ENGLISCH.test(rest) || ROEMISCH_EINZELN.test(rest));
-  if (zahlwoerterIn(rest, erlaubt) || MENGENWORT.test(rest) || fremdZahlwort || ROEMISCH.test(rest) || BRUCH.test(rest)
-    || TAUSENDER.test(rest) || ZIFFER_BUCHSTABE.test(rest) || MENGEN_ZUSAMMENSETZUNG.test(rest) || EIN_EINHEIT.test(rest) || ABKUERZUNG_MENGE.test(rest) || ORDINAL_ZIFFER.test(rest) || MAL_AN_ZIFFER.test(rest)) codes.add("P-02");
+  if (zahlwoerterIn(rest, erlaubt) || MENGENWORT.test(rest) || fremdZahlwort || ROEMISCH.test(rest)
+    || MENGEN_ZUSAMMENSETZUNG.test(rest) || EIN_EINHEIT.test(rest) || ABKUERZUNG_MENGE.test(rest) || ORDINAL_ZIFFER.test(rest)) p02("zahlwort");
+  if (ZIFFER_BUCHSTABE.test(rest)) p02("einheit");
+  if (BRUCH.test(rest) || TAUSENDER.test(rest) || MAL_AN_ZIFFER.test(rest)) p02("zahl_fehlt");
   /* Ziffer direkt hinter einem Buchstaben (m2, H2O, V2): nur als Teil einer Kennung des Pakets oder der exakten paket.funktion zulässig. */
   let ohneKennungen = rest;
   for (const k of erlaubt.kennungen) if (/\d/.test(k)) ohneKennungen = ohneKennungen.split(k).join(" ");
   if (erlaubt.funktionId) {
     ohneKennungen = ohneKennungen.replace(new RegExp(`(?<![A-Za-z0-9_.-])${reEscapePruefer(erlaubt.funktionId)}(?![A-Za-z0-9_.-])`, "g"), " ");
   }
-  if (/\p{L}\d/u.test(ohneKennungen)) codes.add("P-02");
+  if (/\p{L}\d/u.test(ohneKennungen)) p02("alias");
   for (const re of [BEZEICHNER_CAMEL, BEZEICHNER_UNTERSTRICH]) {
     for (const m of rest.matchAll(re)) {
       const w = m[0];
       if (!erlaubt.kennungen.has(w) && !FELDNAMEN.includes(w) && !istAlias(w)
         && !(erlaubt.kennzahlSegmente && (erlaubt.kennzahlSegmente.has(w) || erlaubt.kennzahlSegmente.has(w.toLowerCase())))) {
-        codes.add("P-02");
+        p02("alias");
       }
     }
   }

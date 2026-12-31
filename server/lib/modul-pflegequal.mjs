@@ -195,18 +195,33 @@ function pflegeIndexBauen(m) {
   const niveauQuals = new Map();
   const qualFach = new Set();
   const qualAssist = new Set();
+  const unbekanntFach = [];
+  const unbekanntAssist = [];
+  const unbekanntFachGesehen = new Set();
+  const unbekanntAssistGesehen = new Set();
   for (const n of niveauSortiert) {
     const liste = Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
     const gueltige = [];
     for (const q of liste) {
       if (n.gruppe !== "betreuung" && betreuungsQ.has(q)) continue;
+      if (!qualsById.has(q)) {
+        const qKey = String(q);
+        if (n.gruppe === "fachkraft" && !unbekanntFachGesehen.has(qKey)) {
+          unbekanntFachGesehen.add(qKey);
+          unbekanntFach.push({ qid: qKey, niveau: n.id, name: n.name });
+        } else if (n.gruppe === "assistenz" && !unbekanntAssistGesehen.has(qKey)) {
+          unbekanntAssistGesehen.add(qKey);
+          unbekanntAssist.push({ qid: qKey, niveau: n.id, name: n.name });
+        }
+        continue;
+      }
       gueltige.push(q);
       if (n.gruppe === "fachkraft") qualFach.add(q);
       else if (n.gruppe === "assistenz") qualAssist.add(q);
     }
     niveauQuals.set(n.id, gueltige);
   }
-  return { niveaus, niveauSortiert, niveauQuals, qualsById, betreuungsQ, flagGegenName, qualFach, qualAssist };
+  return { niveaus, niveauSortiert, niveauQuals, qualsById, betreuungsQ, flagGegenName, qualFach, qualAssist, unbekanntFach, unbekanntAssist };
 }
 
 export function pflegeVerteilung(m, personenImDienst, { qualGueltig, heute } = /** @type {any} */ ({})) {
@@ -340,6 +355,44 @@ const regelNach = (id) => {
 };
 
 /**
+ * Erzeugt „offen“-Hinweise für unbekannte Qualifikations-IDs in den für minF/minP maßgeblichen Niveaus
+ * (nicht in `m.qualifikationen`, inkl. leerem Katalog) und unterdrückt für betroffene Gruppen eine stille
+ * Einstufung als „verletzt“ (`0 von min`), konsistent zu `posten`/`funktionsdienst`/`tourenplan`/`revierkontrolle`.
+ */
+function pruefePflegeBesetzung(rb, wo, ix, minF, minP, fach, pfleg, auswerten, d) {
+  const befunde = [];
+  const gesehen = new Set();
+  const sammle = (eintraege) => {
+    for (let i = 0; i < eintraege.length; i += 1) {
+      const qid = eintraege[i].qid;
+      if (gesehen.has(qid)) continue;
+      gesehen.add(qid);
+      const f = alsEinteilungsBefund(rb, {
+        zustand: "offen",
+        text: `${wo}: Qualifikation „${qid.slice(0, 30)}“ ist nicht bekannt — nicht bewertbar`,
+      });
+      if (f) befunde.push(f);
+    }
+  };
+  if (minF > 0 || minP > 0) sammle(ix.unbekanntFach);
+  if (minP > 0) sammle(ix.unbekanntAssist);
+  const hatUnbekFach = ix.unbekanntFach.length > 0;
+  const hatUnbekPfleg = hatUnbekFach || ix.unbekanntAssist.length > 0;
+  const pruefe = (min, l, was, unbekannt) => {
+    if (min <= 0 || unbekannt) return;
+    const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
+    const e = auswerten(r, { personen: l, datum: d });
+    if (e.status === "verletzt") {
+      const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${l.length} von ${min} ${was} besetzt` });
+      if (f) befunde.push(f);
+    }
+  };
+  pruefe(minF, fach, "Fachkräften", hatUnbekFach);
+  pruefe(minP, pfleg, "Pflegekräften", hatUnbekPfleg);
+  return befunde;
+}
+
+/**
  * Einmaliger O(Q + N)-Index der Pflegeniveaus und Qualifikationen eines Betriebs (wie bereitschaftIndex in W67).
  * Nur für unveränderte Bestands-Schnappschüsse verwenden.
  * @param {any} m
@@ -450,18 +503,7 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
         if (istFach) fach.push({ id: p.id });
         if (istPfleg) pfleg.push({ id: p.id });
       }
-      const befunde = [];
-      const pruefeCached = (min, l, was) => {
-        if (min <= 0) return;
-        const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
-        const e = auswerten(r, { personen: l, datum: d });
-        if (e.status === "verletzt") {
-          const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${l.length} von ${min} ${was} besetzt` });
-          if (f) befunde.push(f);
-        }
-      };
-      pruefeCached(minF, fach, "Fachkräften");
-      pruefeCached(minP, pfleg, "Pflegekräften");
+      const befunde = pruefePflegeBesetzung(rb, wo, ix, minF, minP, fach, pfleg, auswerten, d);
       cached = { qualGueltig, auswerten, idSet, fach, pfleg, befunde };
       nachSchluessel.set(cacheKey, cached);
     }
@@ -486,19 +528,7 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
     if (!pFach && !pPfleg) return cached.befunde;
     const fachMit = pFach ? [...cached.fach, { id: person.id }] : cached.fach;
     const pflegMit = pPfleg ? [...cached.pfleg, { id: person.id }] : cached.pfleg;
-    const ausMit = [];
-    const pruefeMit = (min, l, was) => {
-      if (min <= 0) return;
-      const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
-      const e = auswerten(r, { personen: l, datum: d });
-      if (e.status === "verletzt") {
-        const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${l.length} von ${min} ${was} besetzt` });
-        if (f) ausMit.push(f);
-      }
-    };
-    pruefeMit(minF, fachMit, "Fachkräften");
-    pruefeMit(minP, pflegMit, "Pflegekräften");
-    return ausMit;
+    return pruefePflegeBesetzung(rb, wo, nutzeIndex.ix, minF, minP, fachMit, pflegMit, auswerten, d);
   }
 
   /* Pfad ohne Index (einzelner Aufruf): ein einziger Durchlauf ohne mehrfache Zwischenlisten. */
@@ -544,17 +574,5 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
     const pk = person.id !== undefined && person.id !== null ? String(person.id) : null;
     if (pk === null || !gesehen.has(pk)) zaehlePerson(person);
   }
-  const aus = [];
-  const pruefe = (min, l, was) => {
-    if (min <= 0) return;
-    const r = { ...rb, bezeichnung: `Mindestbesetzung ${was}`, parameter: { anforderungen: [{ art: "anzahl", min }] } };
-    const e = auswerten(r, { personen: l, datum: d });
-    if (e.status === "verletzt") {
-      const f = alsEinteilungsBefund(r, { ...e, text: `${wo}: ${l.length} von ${min} ${was} besetzt` });
-      if (f) aus.push(f);
-    }
-  };
-  pruefe(minF, fach, "Fachkräften");
-  pruefe(minP, pfleg, "Pflegekräften");
-  return aus;
+  return pruefePflegeBesetzung(rb, wo, ix, minF, minP, fach, pfleg, auswerten, d);
 }

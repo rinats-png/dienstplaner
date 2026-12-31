@@ -8,8 +8,8 @@
    2. Fix `limits.mjs`: `MAX_PERSONEN = 20000`, `MAX_GLEICH = 20000`, `betriebe = 5000`
       (7.390 MA + 7.390 Anfragen laufen ohne `zu_viele_personen`/`zu_viele_anfragen`).
    3. Fix `teilweg.mjs`: `TEILANFRAGE_GRENZEN.jeRaum === 20000` (`jeSitzung === 200` bleibt).
-   4. Fix `ausfallvorschlag.mjs`: `AUSFALL_GRENZEN.personen === 400` bleibt, aber
-      Übergröße liefert `grund: "personen-grenze"` statt irreführender „30 Ausfälle“-Meldung.
+   4. Fix `ausfallvorschlag.mjs`: `AUSFALL_GRENZEN.personen === 2000` (W31-02), und
+      Übergröße (> 2000) liefert `grund: "personen-grenze"` statt irreführender „30 Ausfälle“-Meldung.
    5. Fix `ausfallkette-takt.mjs`: `ausfallNachfassen` vermeidet O(N²) `ladeBetriebsketten`-Reads
       und bleibt bei Schreibvorgängen im selben Lauf konsistent.
    6. Fix `konten.mjs`: begrenzt paralleles Lesen in `alleKonten`/`alleKontenStreng`
@@ -88,9 +88,9 @@ describe("W30-W10 Großbetriebs-Limits & Optimierungen", () => {
     expect(err).toMatchObject({ status: 413, code: "TEILE_ZU_GROSS" });
   });
 
-  it("Ausfallvorschlag (F3): Grenze 400 bleibt erhalten, Übergröße meldet grund='personen-grenze' statt '30 Ausfälle'", async () => {
-    expect(AUSFALL_GRENZEN.personen).toBe(400);
-    const personen = Array.from({ length: 401 }, (_, i) => ({
+  it("Ausfallvorschlag (F3): Grenze 2000 bleibt erhalten, Übergröße meldet grund='personen-grenze' statt '30 Ausfälle'", async () => {
+    expect(AUSFALL_GRENZEN.personen).toBe(2000);
+    const personen = Array.from({ length: 2001 }, (_, i) => ({
       id: `p${i + 1}`,
       vorname: `V${i + 1}`,
       nachname: `N${i + 1}`,

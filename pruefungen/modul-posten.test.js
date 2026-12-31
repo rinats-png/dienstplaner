@@ -39,8 +39,9 @@ const AKTIV = BRANCHENMODULE.map((x) => (x.id === "posten" ? { ...x, status: "vo
 /* WP-19 B1: Bei Status „geplant“ ist das Schreiben geschlossen. Die Schreibfälle laufen deshalb im Prüfmodus (Registry-Kopie
    „vorlaeufig“ nur im Test, über den echten zusammenfuehren); das Geschlossene prüft „WP-19 B1“ mit schreibeAlsEcht. */
 const schreibeAls = (g, r, aendern) => schreibeAlsEcht(g, r, aendern, { liste: AKTIV });
-const betrieb = ({ an = true, pakete = ["sicherheit"], plan = {} } = {}) => ({
+const betrieb = ({ an = true, pakete = ["sicherheit"], plan = {}, personen } = {}) => ({
   ...branchenbestand({ pakete, branchenmodule: an ? { posten: { an: true } } : {} }).mandanten[0],
+  ...(personen ? { personen } : {}),
   objekte: OBJEKTE, postenPlan: plan, qualifikationen: QUALS,
   dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }, { id: "S", name: "Spät", start: "14:00", ende: "22:00" }] });
 const qualGueltig = (_m, p, qid) => (p.qualifikationen || []).includes(qid);
@@ -116,14 +117,15 @@ describe("Befunde (Hinweis, sperrt nie; inaktiv: keine)", () => {
   });
   it("Unterbesetzung des Postens: Hinweis; genau erreicht: keiner", () => {
     const a = person("a", ["q34a"]), b2 = person("b", ["q34a"]);
-    const eins = postenBefunde(betrieb({ plan: plan("a", "po1") }), { id: "F" }, MO, a, [a], opts());
+    const eins = postenBefunde(betrieb({ plan: plan("a", "po1"), personen: [a] }), { id: "F" }, MO, a, [a], opts());
     expect(eins.find((x) => x.regelId === "POSTEN-BESETZUNG-01")).toMatchObject({ stufe: "hinweis" });
-    const zwei = postenBefunde(betrieb({ plan: { ...plan("a", "po1"), ...plan("b", "po1") } }), { id: "F" }, MO, a, [a, b2], opts());
+    const zwei = postenBefunde(betrieb({ plan: { ...plan("a", "po1"), ...plan("b", "po1") }, personen: [a, b2] }), { id: "F" }, MO, a, [a, b2], opts());
     expect(zwei.some((x) => x.regelId === "POSTEN-BESETZUNG-01")).toBe(false);
   });
   it("ohne Einteilung auf einen Posten: nichts; Posten ohne Soll in diesem Dienst: nichts", () => {
-    expect(postenBefunde(betrieb(), { id: "F" }, MO, person("a"), [person("a")], opts())).toEqual([]);
-    expect(postenBefunde(betrieb({ plan: plan("a", "po1") }), { id: "S" }, MO, person("a"), [person("a")], opts())).toEqual([]);
+    const a = person("a");
+    expect(postenBefunde(betrieb({ personen: [a] }), { id: "F" }, MO, a, [a], opts())).toEqual([]);
+    expect(postenBefunde(betrieb({ plan: plan("a", "po1"), personen: [a] }), { id: "S" }, MO, a, [a], opts())).toEqual([]);
   });
   it("inaktives Modul erzeugt keine Befunde — geplant (Fixture), ausgeschaltet, ohne Paket", () => {
     const art = (m, module) => postenBefunde(m, { id: "F" }, MO, person("a"), [person("a")], opts({ module }));
