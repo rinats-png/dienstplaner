@@ -18,7 +18,6 @@ import { einheitZusammen } from "../server/lib/rechte.mjs";
 import { VERSION } from "../src/migration.js";
 import { OffeneSchichten } from "../src/ansichten/offeneschichten.jsx";
 import { aktionenAusschreibung } from "../src/app/aktionen/ausschreibung.js";
-import { heute } from "../src/lib/datum.js";
 import { addDays } from "../src/regelwerk.js";
 
 const WIRT = "127.0.0.1:3000";
@@ -217,11 +216,11 @@ describe("W13 Fix 1 (P1): freigaben-Zeitstempel-Drift blockiert Folgesaves der S
 });
 
 describe("W13 Fix 2 (P2): Offene Schichten trennt eigene und fremde Einheit", () => {
-  const tag = addDays(heute(), 5);
+  const tag = addDays(JETZT.slice(0, 10), 5);
   const macheMandant = () => basisMandant({
     ausschreibungen: [
       { id: "au-e2", einheitId: "e2", datum: tag, dienstId: "F", status: "offen", hinweis: "Fremde Station", bewerbungen: [], vergebenAn: null },
-      { id: "au-e1", einheitId: "e1", datum: addDays(heute(), 6), dienstId: "F", status: "offen", hinweis: "Eigene Station", bewerbungen: [{ personId: "a1", zeit: "2026-12-30T07:00:00Z", text: "Übernehme" }], vergebenAn: null },
+      { id: "au-e1", einheitId: "e1", datum: addDays(JETZT.slice(0, 10), 6), dienstId: "F", status: "offen", hinweis: "Eigene Station", bewerbungen: [{ personId: "a1", zeit: "2026-12-30T07:00:00Z", text: "Übernehme" }], vergebenAn: null },
     ],
   });
   const aktStub = {
@@ -281,7 +280,7 @@ describe("W13 Fix 2 (P2): Offene Schichten trennt eigene und fremde Einheit", ()
     // Ein zweites Mal in e1 (selbe Einheit) wird blockiert
     meldungen.length = 0;
     const kSv2 = erstelleKontext("subplaner", "s1");
-    aktionenAusschreibung(kSv2).schreibeAus(addDays(heute(), 6), "F", "Nochmal");
+    aktionenAusschreibung(kSv2).schreibeAus(addDays(JETZT.slice(0, 10), 6), "F", "Nochmal");
     expect(meldungen.some((t) => t.includes("bereits ausgeschrieben"))).toBe(true);
 
     // Planung (plan.edit.all) behält betriebsweite Duplikatsperre
