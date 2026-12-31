@@ -180,6 +180,7 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   kostenIst: (stufe: number, nutzung: { eingabeToken: number|null, ausgabeToken: number|null }) => number|null,   // Pflicht (I-a): Istkosten in Mikroeuro
  *   aufrufProtokollSenke?: (ereignis: object) => void | Promise<void>,
  *   aufrufMetaKontext?: (sitzung: any, funktion: string) => Record<string, any> | null,
+ *   mitKostenfensterKontext?: (kontext: { mandantId: string|null, betriebKey: string }, fn: () => Promise<any>) => Promise<any>,
  *   aufrufKostenInfo?: { anbieter?: string, protokoll?: string, preisKatalogStand?: string|null, wechselkursEuroJeUsd?: number|null, regionalFaktor?: number|null, kategorie?: string, verarbeitungsArt?: string },
  *   funktionInfoFuer?: (code: string) => { id?: string, code?: string, titel?: string } | null,
  * }} o
@@ -209,6 +210,9 @@ export function erzeugeGateway(o) {
   const audit = o.audit;
   const schalter = o.schalter || SCHALTER_AUS;
   const betriebAktiv = typeof o.betriebAktiv === "function" ? o.betriebAktiv : () => false;
+  const mitKostenfensterKontext = typeof o.mitKostenfensterKontext === "function"
+    ? o.mitKostenfensterKontext
+    : (_k, fn) => fn();
   const freigegeben = new Set(o.funktionenFreigegeben || []);
   const katalog = o.bausteinKatalog || {};
   /* G18: eine übergebene, aber ungültige Namenspolitik ist ein Konfigurationsfehler (N2). */
@@ -652,10 +656,21 @@ export function erzeugeGateway(o) {
         }
         const eingabe = { funktion: anfrage.funktion, stufe, schemaVersion: SCHEMA_VERSION, paket,
           fremdtext: kapsel ? { trenner: kapsel.trenner, text: kapsel.text } : null, modellKennung, maxAusgabeTokens: effektiveAusgabeTokenMax };
+        const bestandMandantId = typeof bestand.mandanten[idx]?.id === "string" && bestand.mandanten[idx].id
+          ? bestand.mandanten[idx].id
+          : "";
+        const sitzungMandantId = typeof sitzung.mandantId === "string" && sitzung.mandantId
+          ? sitzung.mandantId
+          : "";
+        const mandantWiderspruch = Boolean(bestandMandantId && sitzungMandantId && bestandMandantId !== sitzungMandantId);
+        const fensterKontext = Object.freeze({
+          mandantId: mandantWiderspruch ? null : (bestandMandantId || sitzungMandantId || null),
+          betriebKey: mandantWiderspruch ? "" : betriebKey,
+        });
         let antwort;
         let versucheStufe = 0;
         try {
-          antwort = await aufrufen({ anbieter, eingabe, zeitJeVersuchMs: zeiten.stufeMs,
+          antwort = await mitKostenfensterKontext(fensterKontext, () => aufrufen({ anbieter, eingabe, zeitJeVersuchMs: zeiten.stufeMs,
             maxWiederholungen: zeiten.maxWiederholungen, deadline: Math.min(deadline, sStart + zeiten.stufeMs),
             minRestMs: zeiten.minRestMs, jetzt, schlafen, ausstehend, signal: stopp.signal,
             /* Vor JEDEM Versuch neu prüfen; ab dem ersten tatsächlichen Versuch gilt die Aktion als verbraucht (B2/B7). */
@@ -757,7 +772,7 @@ export function erzeugeGateway(o) {
                 wiederholungen: Math.max(0, info.versuch - 1),
                 abgleichStatus: "offen",
               });
-            } });
+            } }));
         } catch (e) {
           if (versucheStufe > 0) kostenUnbekannt = true;
           if (e instanceof AnhebungAbgelehnt) {

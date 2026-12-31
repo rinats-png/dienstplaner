@@ -49,6 +49,13 @@ import {
   buchungsDeckungPruefen,
   alarmNachrichtenErzeugen,
 } from "./budget-ueberwachung.mjs";
+import {
+  ladePraxistestStatus,
+  praxistestVorbereiten,
+  praxistestAktivieren,
+  praxistestPhaseWechseln,
+  praxistestAbschliessen,
+} from "./praxistest-budget.mjs";
 import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 import { bestandKernLesenStreng } from "../../bestand.mjs";
 import { eintragPasstZuRaum } from "../../qa-raum.mjs";
@@ -58,6 +65,8 @@ import { getStore } from "../../ablage.mjs";
 const ABRECHNUNG_ZUSTAND_KEY = "abrechnung:buchhaltung:zustand";
 const KI_ZAEHLER_ROLL_KEY = "ki:zaehler:roll";
 const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const PRAXISTEST_HARD_STOP_DEFAULT_MIKRO = 40_000_000;
+const PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO = 14_750_000;
 
 const WARN_CODE_UI_MAP = Object.freeze({
   KOSTENANSTIEG_UNGEWOEHNLICH: "KOSTEN_SPIKE",
@@ -1068,6 +1077,132 @@ function datenWahrheitZuUi(dw, googleStand) {
 function budgetSchutzAus(budgetStatus) {
   if (budgetStatus && istObjekt(budgetStatus.budgetSchutz)) return budgetStatus.budgetSchutz;
   return istObjekt(budgetStatus) ? budgetStatus : {};
+}
+
+function praxistestRegulaereGrenzenAus(budgetStatus) {
+  const bs = budgetSchutzAus(budgetStatus);
+  return {
+    monatsBudgetMikro: euroZuMikro(bs.effektivesMonatsBudgetEuro),
+    tagesBudgetMikro: euroZuMikro(bs.effektivesTagesBudgetEuro),
+    fenster10MinMikro: euroZuMikro(bs.fensterBudgetEuro),
+    projektObergrenzeMikro: euroZuMikro(bs.projektObergrenzeEuro),
+  };
+}
+
+function praxistestWarnungenErzeugen(pt, standIso) {
+  if (!istObjekt(pt)) return [];
+  const effektiverStatus = typeof pt.effektiverStatus === "string" ? pt.effektiverStatus : pt.status;
+  const istAktiv = pt.aktiv === true || effektiverStatus === "aktiv";
+  const hardStopMikro = Number.isSafeInteger(pt.gesamtBudgetMikro) && pt.gesamtBudgetMikro > 0
+    ? pt.gesamtBudgetMikro
+    : PRAXISTEST_HARD_STOP_DEFAULT_MIKRO;
+  const verbrauchtMikro = Number.isSafeInteger(pt.gesamtVerbrauchtMikro) && pt.gesamtVerbrauchtMikro >= 0
+    ? pt.gesamtVerbrauchtMikro
+    : null;
+  const istHardStop = pt.hardStopErreicht === true
+    || effektiverStatus === "hard_stop"
+    || (verbrauchtMikro !== null && verbrauchtMikro >= hardStopMikro);
+  if (!istAktiv && !istHardStop) return [];
+
+  const anteilProzent = typeof pt.auslastungProzent === "number" && Number.isFinite(pt.auslastungProzent)
+    ? pt.auslastungProzent
+    : (verbrauchtMikro !== null && hardStopMikro > 0 ? (verbrauchtMikro / hardStopMikro) * 100 : null);
+  const stufen = new Set();
+  if (Array.isArray(pt.erreichteWarnstufen)) {
+    for (const w of pt.erreichteWarnstufen) {
+      if (typeof w === "number" && Number.isFinite(w)) stufen.add(w);
+    }
+  }
+  const reserveFloorMikro = Number.isSafeInteger(pt.konfig?.geschuetzteRestreserveMikro)
+    && pt.konfig.geschuetzteRestreserveMikro >= 0
+    ? pt.konfig.geschuetzteRestreserveMikro
+    : PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+  const restPrepaidMikro = Number.isSafeInteger(pt.restPrepaidMikro) ? pt.restPrepaidMikro : null;
+  const reserveErreicht = pt.hardStopGrund === "restreserve_erreicht"
+    || (restPrepaidMikro !== null
+      && ((verbrauchtMikro !== null && verbrauchtMikro > 0 && restPrepaidMikro <= reserveFloorMikro)
+        || restPrepaidMikro < reserveFloorMikro));
+
+  const aus = [];
+  const gesehen = new Set();
+  const hinzufuegen = (code, schweregrad, tone, titel, text, empfehlung) => {
+    if (gesehen.has(code)) return;
+    gesehen.add(code);
+    aus.push({
+      id: code,
+      code,
+      originalCode: code,
+      schweregrad,
+      tone,
+      titel,
+      text,
+      empfehlung,
+      zeitpunkt: standIso,
+    });
+  };
+  const deckelEuroText = (hardStopMikro / MIKRO_JE_EURO).toLocaleString("de-DE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const reserveEuroText = (reserveFloorMikro / MIKRO_JE_EURO).toLocaleString("de-DE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  if (istHardStop) {
+    const grundHinweis = typeof pt.hardStopGrund === "string" && pt.hardStopGrund
+      ? ` (Grund: ${pt.hardStopGrund})`
+      : "";
+    hinzufuegen(
+      "PRAXISTEST_HARD_STOP",
+      "kritisch",
+      "danger",
+      `Praxistest-Hard-Stop erreicht (${deckelEuroText} €)`,
+      `Das Praxistest-Gesamtlimit von ${deckelEuroText} € ist erreicht${grundHinweis}; weitere Praxistest-Aufrufe sind gesperrt.`,
+      "Praxistest geordnet beenden und Verbrauch vor weiteren Aktionen prüfen.",
+    );
+  }
+  if (stufen.has(90) || (anteilProzent !== null && anteilProzent >= 90)) {
+    hinzufuegen(
+      "PRAXISTEST_WARN_90",
+      "kritisch",
+      "danger",
+      "Praxistest-Budget zu 90 % erreicht",
+      `Mindestens 90 % des Praxistest-Gesamtlimits (${deckelEuroText} €) wurden verbraucht.`,
+      "Nur noch gezielte Abschlussprüfungen durchführen.",
+    );
+  }
+  if (stufen.has(75) || (anteilProzent !== null && anteilProzent >= 75)) {
+    hinzufuegen(
+      "PRAXISTEST_WARN_75",
+      "warnung",
+      "warn",
+      "Praxistest-Budget zu 75 % erreicht",
+      `Mindestens 75 % des Praxistest-Gesamtlimits (${deckelEuroText} €) wurden verbraucht.`,
+      "Verbleibende Testläufe eng priorisieren.",
+    );
+  }
+  if (stufen.has(50) || (anteilProzent !== null && anteilProzent >= 50)) {
+    hinzufuegen(
+      "PRAXISTEST_WARN_50",
+      "hinweis",
+      "info",
+      "Praxistest-Budget zu 50 % erreicht",
+      `Mindestens 50 % des Praxistest-Gesamtlimits (${deckelEuroText} €) wurden verbraucht.`,
+      "Verbrauchstempo im Dashboard beobachten.",
+    );
+  }
+  if (reserveErreicht) {
+    hinzufuegen(
+      "PRAXISTEST_RESERVE_SCHUTZ",
+      "kritisch",
+      "danger",
+      `Praxistest-Reserve-Schutz aktiv (${reserveEuroText} €)`,
+      `Das geschützte Restguthaben hat die Sicherheitsgrenze von ${reserveEuroText} € erreicht oder unterschritten.`,
+      "Keine weiteren Praxistest-Ausgaben aus der Reserve auslösen.",
+    );
+  }
+  return aus;
 }
 
 function budgetEbenenZuUi(bewertung, budgetStatus) {
@@ -2214,6 +2349,20 @@ function erzeugeAdapter(standardOpts = {}) {
         });
       }
 
+      const praxistest = qaRaum
+        ? null
+        : ((await ladePraxistestStatus(store, {
+          ereignisse: geladen.ereignisse,
+          guthaben,
+          regulaereGrenzen: praxistestRegulaereGrenzenAus(budgetStatus),
+          jetzt: () => ms,
+        })) ?? null);
+      if (praxistest) {
+        for (const pw of praxistestWarnungenErzeugen(praxistest, standIso)) {
+          if (!warnungen.some((w) => w.originalCode === pw.originalCode)) warnungen.push(pw);
+        }
+      }
+
       return {
         ebenenBewertung: bewertung,
         budgetEbenen: budgetEbenenZuUi(bewertung, budgetStatus),
@@ -2223,7 +2372,100 @@ function erzeugeAdapter(standardOpts = {}) {
         },
         warnungen,
         alarmNachrichten,
+        praxistest,
       };
+    },
+  };
+
+  const praxistestBudget = {
+    async praxistestStatusLesen({
+      store = null,
+      guthaben = null,
+      budgetStatus = null,
+      qaRaum = null,
+      ereignisse = null,
+      jetzt,
+    } = {}) {
+      if (qaRaum) return null;
+      const ms = jetztMs(jetzt);
+      const evListe = Array.isArray(ereignisse)
+        ? ereignisse
+        : (await monitoringEreignisseLaden(store, ms, null)).ereignisse;
+      const guthabenEff = guthaben ?? (store ? await ladeGuthabenStatus(store, { jetzt: () => ms }) : null);
+      const stand = await ladePraxistestStatus(store, {
+        ereignisse: evListe,
+        guthaben: guthabenEff,
+        regulaereGrenzen: praxistestRegulaereGrenzenAus(budgetStatus),
+        jetzt: () => ms,
+      });
+      return stand ?? null;
+    },
+
+    async praxistestAktionAusfuehren({ store, aktion, eingabe = {}, unterSperre, jetzt } = {}) {
+      const ms = jetztMs(jetzt);
+      const sperre = typeof unterSperre === "function" ? unterSperre : standardOpts.unterSperre;
+      if (typeof sperre !== "function") {
+        const err = new Error("Schreibsperre für Praxistest-Budget fehlt.");
+        err.status = 503;
+        err.code = "SPERRE_FEHLT";
+        throw err;
+      }
+      const guthabenEff = store ? await ladeGuthabenStatus(store, { jetzt: () => ms }) : null;
+      let erg;
+      switch (aktion) {
+        case "vorbereiten":
+          erg = await praxistestVorbereiten(store, sperre, eingabe, { jetzt: () => ms });
+          break;
+        case "aktivieren":
+          erg = await praxistestAktivieren(store, sperre, {
+            laufId: eingabe.laufId,
+            ...(eingabe.phase !== undefined ? { phase: eingabe.phase } : {}),
+            ...(eingabe.erlaubteTestMandanten !== undefined ? { erlaubteTestMandanten: eingabe.erlaubteTestMandanten } : {}),
+            ...(eingabe.maxDauerStunden !== undefined ? { maxDauerStunden: eingabe.maxDauerStunden } : {}),
+            guthabenStatus: guthabenEff,
+            jetzt: () => ms,
+          });
+          break;
+        case "phase":
+          erg = await praxistestPhaseWechseln(store, sperre, {
+            phase: eingabe.phase,
+            jetzt: () => ms,
+          });
+          break;
+        case "beenden":
+          erg = await praxistestAbschliessen(store, sperre, {
+            status: "abgeschlossen",
+            grund: eingabe.abschlussGrund ?? null,
+            jetzt: () => ms,
+          });
+          break;
+        case "zuruecksetzen":
+          erg = await praxistestAbschliessen(store, sperre, {
+            status: "bereit",
+            grund: eingabe.abschlussGrund ?? null,
+            jetzt: () => ms,
+          });
+          break;
+        default: {
+          const err = new Error("Ungültige Praxistest-Aktion.");
+          err.status = 400;
+          err.code = "KI_KOSTEN_PRAXISTEST_AKTION_UNGUELTIG";
+          throw err;
+        }
+      }
+      if (!erg || erg.ok === false) {
+        const err = new Error(
+          Array.isArray(erg?.fehler)
+            ? erg.fehler.join(" ")
+            : (typeof erg?.fehler === "string" && erg.fehler ? erg.fehler : "Praxistest-Aktion abgelehnt."),
+        );
+        err.status = erg?.status === 409 ? 409 : 400;
+        err.code = typeof erg?.code === "string" && /^[A-Z0-9_]{2,64}$/.test(erg.code)
+          ? erg.code
+          : "KI_KOSTEN_PRAXISTEST_UNGUELTIG";
+        throw err;
+      }
+      return erg;
     },
   };
 
@@ -2234,6 +2476,7 @@ function erzeugeAdapter(standardOpts = {}) {
     googleAbgleich,
     guthabenStatus,
     budgetUeberwachung,
+    praxistestBudget,
   };
 }
 
@@ -2245,4 +2488,5 @@ export const wirtschaftlichkeit = standardDienst.wirtschaftlichkeit;
 export const googleAbgleich = standardDienst.googleAbgleich;
 export const guthabenStatus = standardDienst.guthabenStatus;
 export const budgetUeberwachung = standardDienst.budgetUeberwachung;
+export const praxistestBudget = standardDienst.praxistestBudget;
 export const erzeugeKiKostenDienst = erzeugeAdapter;

@@ -168,6 +168,9 @@ export function tageslimitCredits(creditsMonat, anteil = TAGESLIMIT_ANTEIL_DEFAU
   return Math.min(creditsMonat, Math.max(Math.floor(creditsMonat * anteil), mindestCredits)) || 0;
 }
 
+const PRAXISTEST_DEFAULT_TAG_MIKRO = 20_000_000;
+const PRAXISTEST_DEFAULT_MONAT_MIKRO = 40_000_000;
+const PRAXISTEST_MAX_DACH_MIKRO = 70_000_000;
 const ALTE_SCHLUESSEL = ["betriebKontingentIE", "gesamtTagesIE", "gesamtHartTagesIE", "betriebJeStundeIE"];
 
 export class Limits {
@@ -190,6 +193,16 @@ export class Limits {
    *   haltenMaxMs?: number,
    *   betriebJeStundeCredits?: number,
    *   warnstufen?: readonly number[],
+   *   praxistestSteuerung?: {
+   *     istTestMandant: (betrieb: string, jetztMs: number) => boolean,
+   *     pruefeUndGrenzen: (betrieb: string, kostenMikro: number, jetztMs: number) => {
+   *       ok: boolean,
+   *       grund?: string,
+   *       tagesKostenMikro?: number,
+   *       monatsKostenMikro?: number,
+   *       warnstufen?: number[],
+   *     },
+   *   } | null,
    *   senke?: (e: { t: number, b: string, tag: string, monat: string, cr: number, k: number, n?: number }) => Promise<void>|void,
    * }} k
    */
@@ -220,6 +233,14 @@ export class Limits {
       throw new GatewayFehler("KI_KONTINGENT", "Ungültige Haltefrist.");
     if (k.klasseAJeStunde !== undefined && (!Number.isSafeInteger(k.klasseAJeStunde) || k.klasseAJeStunde < 1 || k.klasseAJeStunde > 1_000_000))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültige Klasse-A-Stundengrenze.");
+    if (k.praxistestSteuerung !== undefined && k.praxistestSteuerung !== null) {
+      const pt = k.praxistestSteuerung;
+      if (typeof pt !== "object" || Array.isArray(pt)
+        || typeof pt.istTestMandant !== "function"
+        || typeof pt.pruefeUndGrenzen !== "function") {
+        throw new GatewayFehler("KI_KONTINGENT", "Ungültige Praxistest-Steuerung.");
+      }
+    }
     const normWarnstufen = Array.isArray(k.warnstufen)
       ? [...new Set(k.warnstufen.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0))].sort((a, b) => a - b)
       : [];
@@ -242,6 +263,7 @@ export class Limits {
       haltenMaxMs: k.haltenMaxMs ?? 300_000,
       betriebJeStundeCredits: k.betriebJeStundeCredits,
       warnstufen: normWarnstufen.length ? normWarnstufen : WARNSTUFEN,
+      praxistestSteuerung: k.praxistestSteuerung ?? null,
       senke: typeof k.senke === "function" ? k.senke : null,
     };
     this.person = new Map();
@@ -352,7 +374,7 @@ export class Limits {
 
     /* Geschäftslimits — streng, für jede Klasse (B4). */
     const tarif = this._tarif(a.betrieb, bs.monat);
-    const g = this._geschaeft(bs, tarif, a.credits, kosten, t);
+    const g = this._geschaeft(bs, tarif, a.credits, kosten, t, false, a.betrieb);
     if (!g.ok) return nein(g.code, g.grund);
 
     if (!this.person.has(pKey) && this.person.size >= MAX_SCHLUESSEL) this._aufraeumen(t);
@@ -378,21 +400,54 @@ export class Limits {
   }
 
   /** Geschäftslimits für zusätzliche Credits und Kosten (B4, streng). 0/0 ist eine lokale Funktion und frei. */
-  _geschaeft(bs, tarif, credits, kosten, t, istAnhebung = false) {
+  _geschaeft(bs, tarif, credits, kosten, t, istAnhebung = false, betrieb = null) {
     const nein = (code, grund) => ({ ok: false, code, grund });
     if (credits === 0 && kosten === 0) return { ok: true };
     if (!tarif) return nein("KI_KONTINGENT", "kein_tarif");
+    let effTagesKostenDach = this.k.gesamtHartTagesKostenMikroEuro;
+    let effMonatsKostenDach = this.k.gesamtHartMonatsKostenMikroEuro;
+    if (this.k.praxistestSteuerung !== null && betrieb !== null) {
+      let istTest = false;
+      try {
+        istTest = this.k.praxistestSteuerung.istTestMandant(betrieb, t) === true;
+      } catch {
+        return nein("KI_KONTINGENT", "praxistest_fehler");
+      }
+      if (istTest) {
+        let pr;
+        try {
+          pr = this.k.praxistestSteuerung.pruefeUndGrenzen(betrieb, kosten, t);
+        } catch {
+          return nein("KI_KONTINGENT", "praxistest_fehler");
+        }
+        if (!pr || typeof pr !== "object" || pr.ok !== true) {
+          const grund = pr && typeof pr.grund === "string" && pr.grund ? pr.grund : "praxistest_hard_stop";
+          return nein("KI_KONTINGENT", grund);
+        }
+        const tagDach = pr.tagesKostenMikro === undefined ? PRAXISTEST_DEFAULT_TAG_MIKRO : pr.tagesKostenMikro;
+        const monatDach = pr.monatsKostenMikro === undefined ? PRAXISTEST_DEFAULT_MONAT_MIKRO : pr.monatsKostenMikro;
+        if (!Number.isSafeInteger(tagDach) || tagDach <= 0 || tagDach > PRAXISTEST_MAX_DACH_MIKRO
+          || !Number.isSafeInteger(monatDach) || monatDach <= 0 || monatDach > PRAXISTEST_MAX_DACH_MIKRO) {
+          return nein("KI_KONTINGENT", "praxistest_grenze_ungueltig");
+        }
+        /* Hinweis: Testverbrauch bleibt bewusst in `this.gesamt.kostenTag`/`kostenMonat` enthalten
+           (fail-closed & kostenkonservativ: nach Ende/Ablauf des Praxistests greifen die regulären
+           Plattformgrenzen sofort gegen den real angefallenen Gesamtverbrauch ohne Schlupfloch). */
+        effTagesKostenDach = tagDach;
+        effMonatsKostenDach = monatDach;
+      }
+    }
     const gesamtNach = this.gesamt.credits + credits;
     if (gesamtNach > this.k.gesamtHartTagesCredits || (!istAnhebung && this.gesamt.credits >= this.k.gesamtHartTagesCredits))
       return nein("KI_KONTINGENT", "gesamt_hart");
-    if (this.k.gesamtHartTagesKostenMikroEuro !== null
-      && (this.gesamt.kostenTag + kosten > this.k.gesamtHartTagesKostenMikroEuro
-        || (!istAnhebung && this.gesamt.kostenTag >= this.k.gesamtHartTagesKostenMikroEuro))) {
+    if (effTagesKostenDach !== null
+      && (this.gesamt.kostenTag + kosten > effTagesKostenDach
+        || (!istAnhebung && this.gesamt.kostenTag >= effTagesKostenDach))) {
       return nein("KI_KONTINGENT", "gesamt_hart_kosten");
     }
-    if (this.k.gesamtHartMonatsKostenMikroEuro !== null
-      && (this.gesamt.kostenMonat + kosten > this.k.gesamtHartMonatsKostenMikroEuro
-        || (!istAnhebung && this.gesamt.kostenMonat >= this.k.gesamtHartMonatsKostenMikroEuro))) {
+    if (effMonatsKostenDach !== null
+      && (this.gesamt.kostenMonat + kosten > effMonatsKostenDach
+        || (!istAnhebung && this.gesamt.kostenMonat >= effMonatsKostenDach))) {
       return nein("KI_KONTINGENT", "gesamt_hart_monat");
     }
     if (bs.creditsMonat + credits > tarif.credits || (!istAnhebung && bs.creditsMonat >= tarif.credits))
@@ -449,7 +504,7 @@ export class Limits {
     if (!bs || bs.monat !== beleg.monat || bs.tag !== beleg.tag || this.gesamt.monat !== beleg.monat || this.gesamt.tag !== beleg.tag) {
       return { ok: false, code: "KI_LIMIT", grund: "zaehler" };
     }
-    const g = this._geschaeft(bs, this._tarif(beleg.betrieb, beleg.monat), dc, dk, t, true);
+    const g = this._geschaeft(bs, this._tarif(beleg.betrieb, beleg.monat), dc, dk, t, true, beleg.betrieb);
     if (!g.ok) return g;
     this._addieren(bs, dc, dk);
     beleg.credits += dc; beleg.kostenMax += dk;
