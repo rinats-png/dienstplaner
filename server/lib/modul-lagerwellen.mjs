@@ -677,16 +677,30 @@ function standardQualGueltig(m, person, qid, stichtag) {
         }
       }
     }
+    const gesetzt = (v) => v !== undefined && v !== null && v !== "";
     for (let i = 0; i < person.kompetenzNachweise.length; i += 1) {
       const n = person.kompetenzNachweise[i];
       if (!istObjekt(n) || !passendeKompIds.has(n.kompetenzId)) continue;
       if (n.zurueckgenommen) continue;
       if (n.vorhanden === false || n.status === "abgelaufen" || n.status === "fehlt") continue;
-      if (typeof n.ablauf === "string" && echterTag(n.ablauf) && n.ablauf < stichtag) continue;
-      if (typeof n.gueltigBis === "string" && echterTag(n.gueltigBis) && n.gueltigBis < stichtag) continue;
-      if (typeof n.bis === "string" && echterTag(n.bis) && n.bis < stichtag) continue;
-      if (typeof n.ab === "string" && echterTag(n.ab) && passendeKomp.has(n.kompetenzId)) {
-        if (!kompetenzGilt(passendeKomp.get(n.kompetenzId), n, stichtag)) continue;
+      let enddatumOk = true;
+      let hatGueltigesEnddatum = false;
+      for (const feld of [n.ablauf, n.gueltigBis, n.bis]) {
+        if (!gesetzt(feld)) continue;
+        if (typeof feld !== "string" || !echterTag(feld) || feld < stichtag) {
+          enddatumOk = false;
+          break;
+        }
+        hatGueltigesEnddatum = true;
+      }
+      if (!enddatumOk) continue;
+      if (passendeKomp.has(n.kompetenzId)) {
+        const k = passendeKomp.get(n.kompetenzId);
+        if (gesetzt(n.ab)) {
+          if (typeof n.ab !== "string" || !echterTag(n.ab) || !kompetenzGilt(k, n, stichtag)) continue;
+        } else if (k.wiederholungMonate && !hatGueltigesEnddatum) {
+          continue;
+        }
       }
       return true;
     }

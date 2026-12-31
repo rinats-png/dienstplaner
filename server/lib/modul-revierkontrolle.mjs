@@ -708,7 +708,8 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
       const iv = abschnittIntervall(a.von, a.bis);
       if (iv) {
         if (!ueberschneidungGemeldet
-          && (eigeneIntervalle.some((vor) => ueberlappen(vor, iv)) || vortagUeberhang.some((vor) => ueberlappen(vor, iv)))) {
+          && (eigeneIntervalle.some((vor) => ueberlappen(vor, iv))
+            || vortagUeberhang.some((vor) => Math.max(vor.s, iv.s) < Math.min(vor.e, iv.e)))) {
           ueberschneidungGemeldet = true;
           hinzu(rIntervall, {
             zustand: "verletzt",

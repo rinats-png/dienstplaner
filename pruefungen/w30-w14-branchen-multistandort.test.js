@@ -621,28 +621,34 @@ describe("W14 — Regressionstests für behobene Regel- und Erkennungslücken", 
     expect(bef.some((b) => b.regelId === "TOUREN-QUAL-01" && /abgelaufen/.test(b.text))).toBe(true);
   });
 
-  it("Lücke 4: lagerwellenBefunde wertet kompetenzNachweise (zurueckgenommen, ablauf, wiederholungMonate) fail-closed aus", () => {
+  it("Lücke 4: lagerwellenBefunde wertet kompetenzNachweise (zurueckgenommen, ablauf, wiederholungMonate, leere/ungültige Daten) fail-closed aus", () => {
     const m = {
       id: "lw-komp",
       pakete: ["logistik"],
       einstellungen: { branchenmodule: { lagerwellen: branchenAktivEin("lagerwellen") } },
       kompetenzen: [{ id: "gabelstapler", name: "Stapler", wiederholungMonate: 12 }],
-      lagerbereiche: [{ id: "lb1", name: "Halle 1", rampen: 2, wellen: [{ id: "w1", name: "W1", von: "06:00", bis: "10:00", soll: 3, qualifikationen: ["gabelstapler"] }], nachweise: [] }],
+      lagerbereiche: [{ id: "lb1", name: "Halle 1", rampen: 2, wellen: [{ id: "w1", name: "W1", von: "06:00", bis: "10:00", soll: 6, qualifikationen: ["gabelstapler"] }], nachweise: [] }],
       personen: [
         { id: "p1", vorname: "A", nachname: "B", status: "aktiv", kompetenzNachweise: [{ kompetenzId: "gabelstapler", ab: "2026-06-01", zurueckgenommen: "2026-10-01" }] },
         { id: "p2", vorname: "C", nachname: "D", status: "aktiv", kompetenzNachweise: [{ kompetenzId: "gabelstapler", ab: "2024-01-01" }] },
         { id: "p3", vorname: "E", nachname: "F", status: "aktiv", kompetenzNachweise: [{ kompetenzId: "gabelstapler", ablauf: "2027-01-15" }] },
+        { id: "p4", vorname: "G", nachname: "H", status: "aktiv", kompetenzNachweise: [{ kompetenzId: "gabelstapler" }] },
+        { id: "p5", vorname: "I", nachname: "J", status: "aktiv", kompetenzNachweise: [{ kompetenzId: "gabelstapler", ablauf: "2027-02-31" }] },
+        { id: "p6", vorname: "K", nachname: "L", status: "aktiv", kompetenzNachweise: [{ kompetenzId: "gabelstapler", ab: "2026-06-01" }] }, // gültig
       ],
       wellenPlan: {
         [`p1|${TAG}`]: { bereich: "lb1", welle: "w1" },
         [`p2|${TAG}`]: { bereich: "lb1", welle: "w1" },
         [`p3|${TAG}`]: { bereich: "lb1", welle: "w1" },
+        [`p4|${TAG}`]: { bereich: "lb1", welle: "w1" },
+        [`p5|${TAG}`]: { bereich: "lb1", welle: "w1" },
+        [`p6|${TAG}`]: { bereich: "lb1", welle: "w1" },
       },
     };
     const bef = lagerwellenBefunde(m, TAG);
     const qualBef = bef.find((b) => b.regelId === "LAGER-QUAL-01");
-    expect(qualBef, "Alle 3 ungültigen Kompetenznachweise müssen erkannt werden").toBeTruthy();
-    expect(qualBef.text).toMatch(/3 von 3/);
+    expect(qualBef, "Alle 5 ungültigen Kompetenznachweise müssen erkannt werden (nur p6 gültig)").toBeTruthy();
+    expect(qualBef.text).toMatch(/5 von 6/);
   });
 
   it("Lücke 5a: revierkontrolleBefunde ist fail-closed bei leerem m.qualifikationen-Katalog", () => {
@@ -659,21 +665,45 @@ describe("W14 — Regressionstests für behobene Regel- und Erkennungslücken", 
     expect(bef.some((b) => b.regelId === "REVIER-QUAL-01" && b.offen === true)).toBe(true);
   });
 
-  it("Lücke 5b: revierkontrolleBefunde erkennt Nachtüberhang-Überschneidung von tag-1 nach tag", () => {
-    const m = {
+  it("Lücke 5b: revierkontrolleBefunde erkennt Nachtüberhang-Überschneidung linear ohne 24h-Wrap", () => {
+    const basisRev = {
       id: "rv-mitternacht",
       pakete: ["werk_objektschutz"],
       einstellungen: { branchenmodule: { revierkontrolle: branchenAktivEin("revierkontrolle", true) } },
       qualifikationen: [],
       personen: [{ id: "p1", vorname: "A", nachname: "B", status: "aktiv", qualifikationen: [] }],
       reviere: [{ id: "r1", bezeichnung: "Revier Nord", sollbesetzung: 1, qualifikationen: [], kontrollpunkte: [] }],
+    };
+
+    // Echte Überschneidung: 22:00–06:00 am Vortag kollidiert mit 04:00–10:00 am Folgetag
+    const mitUeber = {
+      ...basisRev,
       revierPlan: {
         "p1|2027-02-09": [{ revier: "r1", von: "22:00", bis: "06:00" }],
         [`p1|${TAG}`]: [{ revier: "r1", von: "04:00", bis: "10:00" }],
       },
     };
-    const bef = revierkontrolleBefunde(m, TAG);
-    expect(bef.some((b) => b.regelId === "REVIER-INTERVALL-01" && /Überschneidung/.test(b.text))).toBe(true);
+    expect(revierkontrolleBefunde(mitUeber, TAG).some((b) => b.regelId === "REVIER-INTERVALL-01" && /Überschneidung/.test(b.text))).toBe(true);
+
+    // Aufeinanderfolgende Nachtschichten: 22:00–06:00 + 22:00–06:00 → KEINE Überschneidung (kein 24h-Wrap!)
+    const folgeNacht = {
+      ...basisRev,
+      revierPlan: {
+        "p1|2027-02-09": [{ revier: "r1", von: "22:00", bis: "06:00" }],
+        [`p1|${TAG}`]: [{ revier: "r1", von: "22:00", bis: "06:00" }],
+      },
+    };
+    expect(revierkontrolleBefunde(folgeNacht, TAG).some((b) => /Überschneidung/.test(b.text))).toBe(false);
+
+    // Direkt anschließend: 22:00–06:00 + 06:00–14:00 → KEINE Überschneidung
+    const anschluss = {
+      ...basisRev,
+      revierPlan: {
+        "p1|2027-02-09": [{ revier: "r1", von: "22:00", bis: "06:00" }],
+        [`p1|${TAG}`]: [{ revier: "r1", von: "06:00", bis: "14:00" }],
+      },
+    };
+    expect(revierkontrolleBefunde(anschluss, TAG).some((b) => /Überschneidung/.test(b.text))).toBe(false);
   });
 
   it("Lücke 6: branchenBefunde prüft Ablauf in tourenplan & lagerwellen am Einsatztag d (nicht heute)", () => {
