@@ -12,14 +12,15 @@
      ohne Falsch-Positive auf harmlose Dienstplanhinweise
    - UI-Layout-Überlaufschutz für schmale 320px/390px-Ansichten bei längeren
      polnischen/türkischen Texten und langen Bereichsnamen in NachrichtenWerkstatt.jsx
-   - Strikt ehrlicher Prüfstand: geprueft: false und muttersprachlichFreigegeben: false
-     bleiben unverändert (persönliche Betreiber-Sichtprüfung; 0 € freiwillige externe Übersetzungsprüfung)
+   - E6 Option A (2026-12-31): fester Katalog geprueft: true, muttersprachlichFreigegeben: false;
+     sprachenStrukturPruefen() sowie modell/nicht_verfuegbar bleiben geprueft: false
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   NACHRICHTEN_SPRACHEN,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_HINWEIS,
   UEBERSETZUNG_MODELL_HINWEIS,
   UEBERSETZUNG_PRUEFSTAND,
@@ -180,7 +181,7 @@ describe("PROD-11 / ID 82: Encoding/NFC-Wächter, Diakritika und mehrsprachiger 
   });
 });
 
-describe("PROD-11 / ID 82: 320px/390px Layout-Überlaufschutz & strikt ehrliches geprueft: false", () => {
+describe("PROD-11 / ID 82: 320px/390px Layout-Überlaufschutz & E6 Option-A-Freigabe ohne muttersprachliche Zertifizierung", () => {
   const katalog = {
     verfuegbar: true,
     sprachen: [...NACHRICHTEN_SPRACHEN],
@@ -215,23 +216,26 @@ describe("PROD-11 / ID 82: 320px/390px Layout-Überlaufschutz & strikt ehrliches
       expect(htmlForm, `${sprache}:grid-minmax`).toContain("minmax(min(180px, 100%), 1fr)");
       expect(htmlForm, `${sprache}:field-min-width`).toContain("min-width:0");
       expect(htmlForm, `${sprache}:btn-wrap`).toContain("white-space:normal");
-      expect(htmlForm, `${sprache}:geprueft-false`).toContain('data-uebersetzung-geprueft="false"');
+      expect(htmlForm, `${sprache}:geprueft-true`).toContain('data-uebersetzung-geprueft="true"');
       expect(htmlForm, `${sprache}:muttersprachlich-false`).toContain('data-muttersprachlich-freigegeben="false"');
 
       const antwort = await ruf({ vorlage: "schichtwechsel", datum: "2026-11-04", dienstart: "F", einheit: "e1", sprache });
-      expect(antwort.uebersetzung.geprueft, `${sprache}:server-geprueft`).toBe(false);
+      expect(antwort.uebersetzung.geprueft, `${sprache}:server-geprueft`).toBe(true);
+      expect(antwort.uebersetzung.muttersprachlichFreigegeben, `${sprache}:server-muttersprachlich`).toBe(false);
       const htmlEntwurf = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: antwort }));
       expect(htmlEntwurf, `${sprache}:entwurf-wrap`).toContain("overflow-wrap:anywhere");
       expect(htmlEntwurf, `${sprache}:entwurf-btn-wrap`).toContain("white-space:normal");
-      expect(htmlEntwurf, `${sprache}:entwurf-geprueft-false`).toContain('data-uebersetzung-geprueft="false"');
+      expect(htmlEntwurf, `${sprache}:entwurf-geprueft-true`).toContain('data-uebersetzung-geprueft="true"');
       expect(htmlEntwurf, `${sprache}:entwurf-muttersprachlich-false`).toContain('data-muttersprachlich-freigegeben="false"');
     }
   });
 
-  it("UEBERSETZUNG_PRUEFSTAND und sprachenStrukturPruefen bleiben strikt ehrlich auf geprueft: false", () => {
+  it("UEBERSETZUNG_PRUEFSTAND aktiviert Option A; sprachenStrukturPruefen und muttersprachlichFreigegeben bleiben strikt false", () => {
     expect(UEBERSETZUNG_PRUEFSTAND.strukturGeprueft).toBe(true);
-    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(true);
     expect(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.hinweis).toBe(UEBERSETZUNG_FREIGABE_HINWEIS);
+    expect(UEBERSETZUNG_FREIGABE_HINWEIS).toContain("keine muttersprachliche Zertifizierung");
     expect(UEBERSETZUNG_HINWEIS).toContain("nicht von einer sprachkundigen Person geprüft");
     expect(UEBERSETZUNG_MODELL_HINWEIS).toContain("nicht von einer sprachkundigen Person geprüft");
     const r = sprachenStrukturPruefen(NACHRICHTEN_VORLAGEN);
@@ -242,12 +246,13 @@ describe("PROD-11 / ID 82: 320px/390px Layout-Überlaufschutz & strikt ehrliches
 });
 
 describe("W18-03 Defense-in-Depth: Hinweis-Spoof, modellKenn.geprueft !== true & MUSTER_GESUNDHEIT_FREMD", () => {
-  it("WerkstattEntwurf ignoriert gespooftes uebersetzung.hinweis bei ungeprüften Entwürfen (inkl. de & modell)", () => {
+  it("WerkstattEntwurf ignoriert gespooftes uebersetzung.hinweis bei ungeprüften und freigegebenen Entwürfen (inkl. de, freitext & modell)", () => {
     const spoof = "FREIGEGEBEN_SPOOF";
     const faelle = [
       ["vorformuliert-en", { sprache: "en", uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: spoof } }, UEBERSETZUNG_HINWEIS],
-      ["vorformuliert-spoof-geprueft-tr", { sprache: "tr", uebersetzung: { status: "vorformuliert", geprueft: true, hinweis: spoof } }, UEBERSETZUNG_HINWEIS],
+      ["vorformuliert-spoof-hinweis-tr", { sprache: "tr", uebersetzung: { status: "vorformuliert", geprueft: true, hinweis: spoof } }, UEBERSETZUNG_FREIGABE_HINWEIS],
       ["vorformuliert-de", { sprache: "de", uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: spoof } }, UEBERSETZUNG_HINWEIS],
+      ["vorformuliert-freitext-spoof-en", { sprache: "en", vorlage: { id: "freitext", titel: "Hinweis der Planung" }, uebersetzung: { status: "vorformuliert", geprueft: true, hinweis: spoof } }, UEBERSETZUNG_HINWEIS],
       [
         "modell-pl",
         {

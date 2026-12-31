@@ -6,7 +6,8 @@
      korrektur: kein „uprawnioną osobę“-Fehlgriff in pl, kein „ana dili konuşan“-
      Lehnübersetzungskalque in tr), Platzhalter-Parität, NFC, 2026/2028
      sprachenStrukturPruefen, sowie strikt ehrliches geprueft: false und
-     muttersprachlichFreigegeben: false (KI-Review ersetzt keinen Muttersprachler!).
+     muttersprachlichFreigegeben: false (E6 Option A 2026-12-31 gibt nur den festen Katalog
+     mit geprueft: true frei; KI-Review ersetzt keinen Muttersprachler, sprachenStrukturPruefen bleibt false!).
    - ID 81 (B3-B8): Struktur-Pins für den aktuellen technischen Ist-Stand
      (B3 Planzellen 34px Desktop / 44px <=560px, B4 Field aria-invalid/describedby,
      B5 Seg gruppe-Option, B6 main.jsx role="group" + aria-labelledby,
@@ -19,6 +20,7 @@ import { resolve } from "node:path";
 import {
   NACHRICHTEN_SPRACHEN,
   ERLAUBTE_VORLAGEN_PLATZHALTER,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_PRUEFSTAND,
   sprachdaten,
   uebersetzteVorlage,
@@ -77,10 +79,11 @@ describe("Wave-30 / ID 82: FREMDSPRACHEN_HINWEISE KI-Review-Korrekturen & ehrlic
     }
   });
 
-  it("sprachenStrukturPruefen bleibt für 2026 & 2028 grün und hält geprueft/muttersprachlichFreigegeben ehrlich auf false", () => {
+  it("sprachenStrukturPruefen bleibt für 2026 & 2028 grün und hält geprueft/muttersprachlichFreigegeben ehrlich auf false (Option A nur auf UEBERSETZUNG_PRUEFSTAND)", () => {
     expect(UEBERSETZUNG_PRUEFSTAND.strukturGeprueft).toBe(true);
-    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(true);
     expect(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.hinweis).toBe(UEBERSETZUNG_FREIGABE_HINWEIS);
     for (const jahr of [2026, 2028]) {
       const r = sprachenStrukturPruefen(NACHRICHTEN_VORLAGEN, { jahr });
       expect(r.ok, String(jahr)).toBe(true);

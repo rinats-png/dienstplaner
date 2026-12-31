@@ -21,8 +21,9 @@
       „chorzy“, „chorują“, „chorować“, „schorzenie“, „ciężarna“, „lekarski“)
       sowie „covid“/„corona“/„quarant“/„psych“ werden gesperrt; Prototyp-
       Schlüssel in katalog.sprachen gelangen nicht ins UI-Dropdown.
-   6. Ehrlicher Prüfstand bleibt erhalten (strukturGeprueft: true,
-      geprueft: false, muttersprachlichFreigegeben: false).
+   6. Betreiberentscheidung E6 – ID 82 (Option A, 2026-12-31): fester Katalog
+      (strukturGeprueft: true, geprueft: true, muttersprachlichFreigegeben: false);
+      sprachenStrukturPruefen(), modell und nicht_verfuegbar bleiben geprueft: false.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createElement as h } from "react";
@@ -33,7 +34,7 @@ import path from "node:path";
 import {
   NACHRICHTEN_SPRACHEN,
   ERLAUBTE_VORLAGEN_PLATZHALTER,
-  UEBERSETZUNG_HINWEIS,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_MODELL_HINWEIS,
   UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS,
   UEBERSETZUNG_PRUEFSTAND,
@@ -184,10 +185,10 @@ describe("P13 / ID 82: 100 % Schlüssel-, Platzhalter- und Kodierungsparität (d
 
     expect(UEBERSETZUNG_PRUEFSTAND).toEqual({
       strukturGeprueft: true,
-      geprueft: false,
+      geprueft: true,
       muttersprachlichFreigegeben: false,
       sprachen: ["en", "pl", "tr"],
-      hinweis: UEBERSETZUNG_HINWEIS,
+      hinweis: UEBERSETZUNG_FREIGABE_HINWEIS,
     });
   });
 
@@ -265,7 +266,12 @@ describe("P13 / ID 82: F5 Generierung E2E (Kern + UI + Regressionen)", () => {
         expect([...r.entwurf.betreff].length, `${sprache}:${id}:maxB`).toBeLessThanOrEqual(F5_GRENZEN.betreff);
         expect([...r.entwurf.text].length, `${sprache}:${id}:maxT`).toBeLessThanOrEqual(F5_GRENZEN.text);
         if (sprache !== "de") {
-          expect(r.uebersetzung).toMatchObject({ status: "vorformuliert", geprueft: false, hinweis: UEBERSETZUNG_HINWEIS });
+          expect(r.uebersetzung).toMatchObject({
+            status: "vorformuliert",
+            geprueft: true,
+            muttersprachlichFreigegeben: false,
+            hinweis: UEBERSETZUNG_FREIGABE_HINWEIS,
+          });
           expect(r.original.betreff.length).toBeGreaterThan(0);
           expect(r.original.text.length).toBeGreaterThan(0);
         }
@@ -372,7 +378,7 @@ describe("P13 / ID 82: F5 Generierung E2E (Kern + UI + Regressionen)", () => {
     }
   });
 
-  it("Regression: WerkstattFormular filtert Prototyp-Schlüssel aus katalog.sprachen; WerkstattEntwurf setzt lang und ungeprüft-Attribute", async () => {
+  it("Regression: WerkstattFormular filtert Prototyp-Schlüssel aus katalog.sprachen; WerkstattEntwurf setzt lang, Option-A-Freigabe und fail-closed Modell-Schutz", async () => {
     const htmlProto = renderToStaticMarkup(h(WerkstattFormular, {
       rolle: "leitung",
       katalog: {
@@ -401,9 +407,11 @@ describe("P13 / ID 82: F5 Generierung E2E (Kern + UI + Regressionen)", () => {
     const entwurf = await ruf({ ...BASIS.planaenderung, sprache: "tr" });
     const htmlEntwurf = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: entwurf }));
     expect(htmlEntwurf).toContain('lang="tr"');
-    expect(htmlEntwurf).toContain('data-uebersetzung-geprueft="false"');
+    expect(htmlEntwurf).toContain('data-uebersetzung-geprueft="true"');
     expect(htmlEntwurf).toContain('data-muttersprachlich-freigegeben="false"');
-    expect(htmlEntwurf).toContain(FREMDSPRACHEN_HINWEISE.tr.hinweis);
+    expect(htmlEntwurf).toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
+    expect(htmlEntwurf).not.toContain(FREMDSPRACHEN_HINWEISE.tr.hinweis);
+    expect(htmlEntwurf).not.toContain(WERKSTATT_TEXTE.pruefstandOffen);
 
     // Spoofed status:"modell" mit geprueft:true/muttersprachlichFreigegeben:true bleibt fail-closed ungeprüft
     const modellSpoof = {
@@ -611,7 +619,9 @@ describe("P13 / ID 82: HTTP-Route E2E (/api/nachrichtenwerkstatt/status & POST)"
       expect(r.json.entwurf.text, sprache).not.toMatch(/[{}]/);
       expect(r.json.herkunft.herkunft, sprache).toBe("systemgestuetzt");
       if (sprache !== "de") {
-        expect(r.json.uebersetzung.geprueft, sprache).toBe(false);
+        expect(r.json.uebersetzung.geprueft, sprache).toBe(true);
+        expect(r.json.uebersetzung.muttersprachlichFreigegeben, sprache).toBe(false);
+        expect(r.json.uebersetzung.hinweis, sprache).toBe(UEBERSETZUNG_FREIGABE_HINWEIS);
       }
     }
 

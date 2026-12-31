@@ -19,6 +19,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VERSION } from "../src/migration.js";
 import {
   NACHRICHTEN_SPRACHEN,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
   UEBERSETZUNG_PRUEFSTAND,
   sprachenStrukturPruefen,
 } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
@@ -196,10 +197,11 @@ function testMandant(id, standardAb = "2027-02") {
   return m;
 }
 
-describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028) und geprueft: false UI-Hinweis", () => {
-  it("sprachenStrukturPruefen bestätigt 0 Schlüssel-/Platzhalter-/HTML-/IBAN-Fehler über 2026, 2027 und 2028 bei ehrlichem geprueft: false", () => {
-    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(false);
+describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028) und Option-A / ungeprueft UI-Hinweis", () => {
+  it("sprachenStrukturPruefen bestätigt 0 Schlüssel-/Platzhalter-/HTML-/IBAN-Fehler über 2026, 2027 und 2028 bei Option-A-Prüfstand", () => {
+    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(true);
     expect(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben).toBe(false);
+    expect(UEBERSETZUNG_PRUEFSTAND.hinweis).toBe(UEBERSETZUNG_FREIGABE_HINWEIS);
     for (const jahr of [2026, 2027, 2028]) {
       const r = sprachenStrukturPruefen(NACHRICHTEN_VORLAGEN, { jahr });
       expect(r.ok, String(jahr)).toBe(true);
@@ -209,10 +211,25 @@ describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028
     }
   });
 
-  it("WerkstattEntwurf zeigt den ungeprueft/geprueft:false-Hinweis für vorformuliert, modell und fehlendes uebersetzung-Feld in en/pl/tr", () => {
+  it("WerkstattEntwurf zeigt Option-A-Freigabehinweis für vorformuliert (geprueft: true) und fail-closed ungeprueft für modell/geprueft: false/fehlend", () => {
     for (const sprache of NACHRICHTEN_SPRACHEN.filter((s) => s !== "de")) {
       const ui = FREMDSPRACHEN_HINWEISE[sprache];
       expect(Object.keys(ui).sort()).toEqual(["entwurfLabel", "hinweis", "label", "modellHinweis"]);
+      const htmlOptionA = renderToStaticMarkup(h(WerkstattEntwurf, {
+        rolle: "leitung",
+        ergebnis: {
+          status: "ok",
+          sprache,
+          vorlage: { id: "planaenderung", titel: "Planänderung" },
+          entwurf: { betreff: "Betreff", text: "Text." },
+          empfaenger: [],
+          uebersetzung: { status: "vorformuliert", geprueft: true, muttersprachlichFreigegeben: false, hinweis: UEBERSETZUNG_FREIGABE_HINWEIS },
+        },
+      }));
+      expect(htmlOptionA).toContain('data-uebersetzung-geprueft="true"');
+      expect(htmlOptionA).toContain('data-muttersprachlich-freigegeben="false"');
+      expect(htmlOptionA).not.toContain(ui.entwurfLabel);
+      expect(htmlOptionA).toContain(UEBERSETZUNG_FREIGABE_HINWEIS);
       for (const variante of [
         { uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: "Vorformuliert" }, erwarteterHinweis: ui.hinweis },
         {

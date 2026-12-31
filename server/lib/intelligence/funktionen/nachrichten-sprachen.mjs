@@ -6,8 +6,11 @@
    in jeder Fassung genau wie in der deutschen Vorlage; Dienstart- und Einheitsnamen bleiben unübersetzt (Namen aus dem Betrieb).
    Datum und Monat werden hier in der jeweiligen Sprache geschrieben (reine Namenstabellen).
 
-   WICHTIG: Diese Texte sind vorformuliert, NICHT fachlich von Muttersprachlern geprüft. Die Antwort kennzeichnet das
-   (`uebersetzung.geprueft: false`, Hinweis UEBERSETZUNG_HINWEIS); die Absenderin sieht daneben die deutsche Fassung.
+   WICHTIG (Betreiberentscheidung E6 – ID 82, Option A, 2026-12-31): Der geschlossene Katalog (en, pl, tr) ist nach
+   abgeschlossener Fach-/Codex-Sichtprüfung freigegeben (`uebersetzung.geprueft: true`, `muttersprachlichFreigegeben: false`,
+   Hinweis UEBERSETZUNG_FREIGABE_HINWEIS); die Absenderin sieht daneben die deutsche Fassung. Es liegt ausdrücklich KEINE
+   muttersprachliche Zertifizierung und KEINE Freigabe für KI-Freitext-/Modellübersetzungen vor (`sprachenStrukturPruefen()`,
+   `status: "modell"` und `status: "nicht_verfuegbar"` bleiben `geprueft: false`, `muttersprachlichFreigegeben: false`).
    Hinweis zur Leck-Prüfung: Sie liest „zwei Buchstaben, zwei Ziffern, elf Zeichen“ (ohne Leerzeichen) als Kontonummer. Deshalb steht in den
    Betreffen die Angabe von Datum oder Monat am Ende und nicht vor einem Fließtext (die Prüfung über ein ganzes Jahr belegt das).
    Weitere Sprachen (auch solche in nicht lateinischer Schrift) sind eine Produktentscheidung (Plan: docs/acc45/wp-i30-nachweis.md).
@@ -15,6 +18,7 @@
    ========================================================================== */
 
 export const NACHRICHTEN_SPRACHEN = Object.freeze(["de", "en", "pl", "tr"]);
+export const UEBERSETZUNG_FREIGABE_HINWEIS = "Diese vorformulierte Übersetzung wurde durch den Betreiber fachlich sichtgeprüft und freigegeben (keine muttersprachliche Zertifizierung).";
 export const UEBERSETZUNG_HINWEIS = "Diese Übersetzung ist vorformuliert und nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 export const UEBERSETZUNG_MODELL_HINWEIS = "Diese Übersetzung wurde automatisch erstellt und ist nicht von einer sprachkundigen Person geprüft. Bitte vor dem Versand prüfen lassen.";
 export const UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS = "Eine Übersetzung ist für diese eigenen Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.";
@@ -190,19 +194,20 @@ export function freitextBetreffInSprache(sprache) {
 export const ERLAUBTE_VORLAGEN_PLATZHALTER = Object.freeze(["Datum", "Monat", "Dienstart", "Uhrzeit", "Einheit"]);
 
 /**
- * Einziger zentraler Freigabeschalter (ID 82 / F5, Option-A-Vorbereitung) für den geschlossenen Katalog (`status: "vorformuliert"`):
- * Maschinelle Struktur-, Platzhalter- und IBAN-Falschtrefferprüfung ist dokumentiert (`strukturGeprueft: true`);
- * die Betreiberfreigabe steht bis zur ausdrücklichen Bestätigung nach Deployment der 3 Codex-Korrekturen auf `false`.
- * Bei bestätigter Option A wird ausschließlich hier `geprueft` auf `true` gesetzt (und `hinweis` ehrlich auf
- * Betreiber-Sichtprüfung ohne muttersprachliche Freigabe angepasst); `muttersprachlichFreigegeben`,
+ * Einziger zentraler Freigabeschalter (E6 – ID 82 / F5, Betreiberentscheidung Option A vom 2026-12-31) für den
+ * geschlossenen Katalog (`status: "vorformuliert"` in `en`, `pl`, `tr`):
+ * Maschinelle Struktur-, Platzhalter- und IBAN-Falschtrefferprüfung ist abgeschlossen (`strukturGeprueft: true`);
+ * der feste Katalog ist nach abgeschlossener Fach- und Codex-Gegenprüfung freigegeben (`geprueft: true`,
+ * `hinweis: UEBERSETZUNG_FREIGABE_HINWEIS`).
+ * NICHT umfasst: `muttersprachlichFreigegeben` bleibt ausdrücklich `false` (keine muttersprachliche Zertifizierung);
  * `sprachenStrukturPruefen()` sowie Freitext-/Modell-Übersetzungen (`status: "modell"` / `"nicht_verfuegbar"`) bleiben `false`.
  */
 export const UEBERSETZUNG_PRUEFSTAND = Object.freeze({
   strukturGeprueft: true,
-  geprueft: false,
+  geprueft: true,
   muttersprachlichFreigegeben: false,
   sprachen: Object.freeze(["en", "pl", "tr"]),
-  hinweis: UEBERSETZUNG_HINWEIS,
+  hinweis: UEBERSETZUNG_FREIGABE_HINWEIS,
 });
 
 const PLATZHALTER_MUSTER = /\{([A-Za-zÄÖÜäöüß]+)\}/g;

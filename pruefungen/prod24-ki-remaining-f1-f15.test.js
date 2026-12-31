@@ -43,7 +43,7 @@ import { leitstandMitDispatcher, leitstandFaktenquelle } from "../server/lib/int
 import {
   nachrichtenEntwurf,
   NACHRICHTEN_SPRACHEN,
-  UEBERSETZUNG_HINWEIS,
+  UEBERSETZUNG_FREIGABE_HINWEIS,
 } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { UEBERSETZUNG_PRUEFSTAND, sprachenStrukturPruefen } from "../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
 import { NACHRICHTEN_VORLAGEN } from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
@@ -552,9 +552,9 @@ describe("PROD-24 §3: 54-F4, 54-F11 & batch-lauf / batch-nachtlauf (W112-B, Kos
 /* ==========================================================================
    4. F5 (MEHRSPRACHIG + RAUM-/EINHEIT-SPERRE) & F6 (INPUT/OUTPUT LECK)
    ========================================================================== */
-describe("PROD-24 §4: 54-F5 Mehrsprachigkeit (geprueft:false) & 54-F6 PII-Schutz auf Ein-/Ausgabe", () => {
-  it("F5: en/pl/tr Vorlagen & Freitext tragen ehrlich geprueft:false und blockieren Raum-ID & Einheitsnamen im Freitext", async () => {
-    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(false);
+describe("PROD-24 §4: 54-F5 Mehrsprachigkeit (E6 Option A) & 54-F6 PII-Schutz auf Ein-/Ausgabe", () => {
+  it("F5: en/pl/tr Vorlagen tragen Option-A-Freigabe ohne muttersprachliche Zertifizierung; Strukturprüfung bleibt false und Raum-/Einheitsnamen bleiben gesperrt", async () => {
+    expect(UEBERSETZUNG_PRUEFSTAND.geprueft).toBe(true);
     expect(UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben).toBe(false);
     const struktur = sprachenStrukturPruefen(NACHRICHTEN_VORLAGEN);
     expect(struktur.ok).toBe(true);
@@ -569,8 +569,9 @@ describe("PROD-24 §4: 54-F5 Mehrsprachigkeit (geprueft:false) & 54-F6 PII-Schut
         heute: HEUTE, ladeBestand: async () => raw, schalter: SCHALTER_AN, funktionenFreigegeben: ["F5"],
       });
       expect(r.status).toBe("ok");
-      expect(r.uebersetzung.geprueft).toBe(false);
-      expect(r.uebersetzung.hinweis).toBe(UEBERSETZUNG_HINWEIS);
+      expect(r.uebersetzung.geprueft).toBe(true);
+      expect(r.uebersetzung.muttersprachlichFreigegeben).toBe(false);
+      expect(r.uebersetzung.hinweis).toBe(UEBERSETZUNG_FREIGABE_HINWEIS);
     }
 
     /* Raum-ID im Freitext (raum-a) wird fail-closed blockiert — 0 Dispatcher-Aufrufe! */

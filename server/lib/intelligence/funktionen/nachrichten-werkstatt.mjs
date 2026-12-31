@@ -37,7 +37,7 @@ import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { sperrlisteBilden, leckPruefen, normalisieren } from "../leckpruefung.mjs";
 import { fremdtextBereinigen } from "../kapsel.mjs";
-import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS, UEBERSETZUNG_PRUEFSTAND, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
+import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_FREIGABE_HINWEIS, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS, UEBERSETZUNG_PRUEFSTAND, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
   freitextBetreffInSprache, enthaeltSteuerOderHtml } from "./nachrichten-sprachen.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
@@ -53,7 +53,7 @@ export const F5_GRUENDE = Object.freeze({
   verbotener_inhalt: "Der Entwurf enthält Angaben, die nicht in eine Nachricht an Beschäftigte gehören. Er wird nicht angezeigt.",
   eingabe_gesperrt: "Die Stichworte enthalten Angaben, die nicht in eine Nachricht an Beschäftigte gehören (zum Beispiel Gesundheit, Namen oder Kontaktdaten). Bitte anders formulieren.",
 });
-export { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS };
+export { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_FREIGABE_HINWEIS, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS };
 /** Stichworte der Absenderin (WP-I30 Rest): kurzer Hinweis in einen festen Rahmen; Länge in Zeichen. */
 export const F5_STICHWORTE = Object.freeze({ min: 3, max: 200 });
 

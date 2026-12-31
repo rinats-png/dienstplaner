@@ -6,7 +6,7 @@
    aus einem geschlossenen, vorformulierten Katalog (kein Modell), Stichworte und Fremdsprache über das Gateway nur mit Prüfung der Ausgabe.
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
-import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, F5_GRENZEN, F5_GRUENDE, F5_STICHWORTE, NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS }
+import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, F5_GRENZEN, F5_GRUENDE, F5_STICHWORTE, NACHRICHTEN_SPRACHEN, UEBERSETZUNG_FREIGABE_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS }
   from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
 
@@ -48,7 +48,7 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
       expect(r.status, id).toBe("ok");
       expect(r.entwurf, id).toEqual({ betreff: erw[id][0], text: erw[id][1] });
       expect(r.sprache).toBe("en");
-      expect(r.uebersetzung).toEqual({ status: "vorformuliert", geprueft: false, hinweis: UEBERSETZUNG_HINWEIS });
+      expect(r.uebersetzung).toEqual({ status: "vorformuliert", geprueft: true, muttersprachlichFreigegeben: false, hinweis: UEBERSETZUNG_FREIGABE_HINWEIS });
       expect(r.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
       expect(r.gesendet).toBe(false);
       const de = await ruf(A[id]);
