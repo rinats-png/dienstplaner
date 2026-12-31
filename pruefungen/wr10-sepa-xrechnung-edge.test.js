@@ -203,12 +203,22 @@ describe("W-R10 / XRechnung 3.0 UBL & PDF Edge-Cases", () => {
     expect(storno.xml).toContain("<CreditNote ");
     expect(storno.xml).toContain("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>");
     expect(storno.xml).toContain("<cbc:ID>RE-2026-8999</cbc:ID>");
+    expect(storno.xml).toContain("<cac:CreditNoteLine>");
+    expect(storno.xml).toContain('<cbc:CreditedQuantity unitCode="C62">1</cbc:CreditedQuantity>');
+    expect(storno.xml).toContain('<cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount>');
+    expect(storno.xml).toContain('<cbc:PriceAmount currencyID="EUR">100.00</cbc:PriceAmount>');
+    expect(storno.xml).not.toContain("<cac:AllowanceCharge>");
+    expect(storno.xml).toContain('<cbc:TaxableAmount currencyID="EUR">100.00</cbc:TaxableAmount>');
+    expect(storno.xml).toContain('<cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount>');
+    expect(storno.xml).toContain('<cbc:TaxExclusiveAmount currencyID="EUR">100.00</cbc:TaxExclusiveAmount>');
+    expect(storno.xml).toContain('<cbc:TaxInclusiveAmount currencyID="EUR">119.00</cbc:TaxInclusiveAmount>');
+    expect(storno.xml).toContain('<cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount>');
     expect(storno.summen).toEqual({
-      zeilenSumme: "-100.00",
+      zeilenSumme: "100.00",
       rabatt: "0.00",
-      netto: "-100.00",
-      steuer: "-19.00",
-      brutto: "-119.00",
+      netto: "100.00",
+      steuer: "19.00",
+      brutto: "119.00",
     });
   });
 
@@ -375,10 +385,20 @@ describe("W-R10 / SEPA-Mandat & pain.008 Edge-Cases", () => {
 });
 
 /* ---------- Lokale kostenfreie XRechnung-3.0-UBL-Struktur- & Geschäftsregelprüfung ----------
-   Kein Ersatz für eine externe KoSIT-/Java-Validator-Zertifizierung! Prüft lokal
-   XML-Wohlgeformtheit, UBL-2.1-Kindreihenfolge, BigInt-Cent-Rechenregeln sowie
-   EN-16931-/BR-DE-Regeln (u. a. BR-DE-16, BR-DE-23/24/25, BR-DE-29/PEPPOL-R061,
-   BR-DE-30/31, BR-27, BR-E-10, BR-Z-10, BR-CO-10..18, BR-CO-25, IBAN MOD-97). */
+   Kein Ersatz für eine externe KoSIT-/Java-Validator-Zertifizierung (NOT_RUN: kein Java/KoSIT im Host)!
+   Prüft lokal XML-Wohlgeformtheit, UBL-2.1-Kindreihenfolge, BigInt-Cent-Rechenregeln sowie
+   EN-16931-/BR-DE-Regeln (u. a. BR-16, BR-27, BR-CO-10..19, BR-CO-25, BR-DE-16, BR-DE-23/24/25,
+   BR-DE-29/PEPPOL-R061, BR-DE-30/31, BR-E-10, BR-Z-10, BT-73/74, IBAN MOD-97). */
+function istGueltigesIsoKalenderDatum(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str ?? "").trim());
+  if (!m) return false;
+  const jahr = Number(m[1]);
+  const monat = Number(m[2]);
+  const tag = Number(m[3]);
+  if (jahr < 1000) return false;
+  const d = new Date(Date.UTC(jahr, monat - 1, tag));
+  return d.getUTCFullYear() === jahr && d.getUTCMonth() === monat - 1 && d.getUTCDate() === tag;
+}
 function dezimalZuBigIntCent(str) {
   const m = /^(-?)(\d+)\.(\d{2})$/.exec(String(str ?? "").trim());
   if (!m) throw new Error(`Kein gültiger 2-Nachkommastellen-Betrag: ${str}`);
@@ -512,6 +532,27 @@ function pruefeXrechnungUblStruktur(xml) {
     fehler.push(`BR-DE-17: unzulässiger TypeCode ${typeCode}`);
   }
   if (!xmlText(root, "cbc:BuyerReference")) fehler.push("BR-DE-15: BuyerReference fehlt");
+
+  // InvoicePeriod (BG-14: BT-73 StartDate, BT-74 EndDate, Description; BR-CO-19)
+  const period = xmlKind(root, "cac:InvoicePeriod");
+  if (period) {
+    fehler.push(...pruefeKindReihenfolge(period, [
+      "cbc:StartDate",
+      "cbc:EndDate",
+      "cbc:Description",
+    ], "InvoicePeriod"));
+    const startDate = xmlText(period, "cbc:StartDate");
+    const endDate = xmlText(period, "cbc:EndDate");
+    if (startDate && !istGueltigesIsoKalenderDatum(startDate)) {
+      fehler.push(`BT-73: ungültiges StartDate (${startDate})`);
+    }
+    if (endDate && !istGueltigesIsoKalenderDatum(endDate)) {
+      fehler.push(`BT-74: ungültiges EndDate (${endDate})`);
+    }
+    if (startDate && endDate && istGueltigesIsoKalenderDatum(startDate) && istGueltigesIsoKalenderDatum(endDate) && startDate > endDate) {
+      fehler.push(`BR-CO-19: StartDate (${startDate}) > EndDate (${endDate})`);
+    }
+  }
 
   // Seller (BR-DE-2..7, BR-DE-16) & Reihenfolge
   const sellerParty = xmlKind(xmlKind(root, "cac:AccountingSupplierParty") || { children: [] }, "cac:Party");
@@ -653,7 +694,13 @@ function pruefeXrechnungUblStruktur(xml) {
       "cac:Item",
       "cac:Price",
     ], lineTag));
-    sumLines += dezimalZuBigIntCent(xmlText(ln, "cbc:LineExtensionAmount"));
+    const lineExtCent = dezimalZuBigIntCent(xmlText(ln, "cbc:LineExtensionAmount"));
+    sumLines += lineExtCent;
+    if (istCredit) {
+      const qtyText = xmlText(ln, qtyTag);
+      if (qtyText.startsWith("-")) fehler.push("CreditNoteLine: negative CreditedQuantity");
+      if (lineExtCent < 0n) fehler.push("CreditNoteLine: negatives LineExtensionAmount");
+    }
     const price = xmlKind(ln, "cac:Price");
     if (price) {
       const priceCent = dezimalZuBigIntCent(xmlText(price, "cbc:PriceAmount"));
@@ -679,6 +726,9 @@ function pruefeXrechnungUblStruktur(xml) {
     const taxIncl = dezimalZuBigIntCent(xmlText(lmt, "cbc:TaxInclusiveAmount"));
     const allowTot = xmlKind(lmt, "cbc:AllowanceTotalAmount") ? dezimalZuBigIntCent(xmlText(lmt, "cbc:AllowanceTotalAmount")) : 0n;
     const payable = dezimalZuBigIntCent(xmlText(lmt, "cbc:PayableAmount"));
+    if (istCredit && (lineExt < 0n || taxExcl < 0n || taxIncl < 0n || taxTotalCent < 0n || payable < 0n)) {
+      fehler.push("CreditNote-381: negative Summenbeträge unzulässig");
+    }
     if (lineExt !== sumLines) fehler.push(`BR-CO-10: LineExtensionAmount (${lineExt}) != Summe Zeilen (${sumLines})`);
     if (allowTot !== sumAllow) fehler.push(`BR-CO-11: AllowanceTotalAmount (${allowTot}) != Summe AllowanceCharge (${sumAllow})`);
     if (taxExcl !== lineExt - allowTot) fehler.push(`BR-CO-13: TaxExclusiveAmount (${taxExcl}) != ${lineExt - allowTot}`);
@@ -872,5 +922,197 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
     });
     expect(() => rechnungPdfErzeugen(kleinMitSteuerCent)).toThrow(/19 UStG|14c UStG/);
     expect(() => xrechnungXmlErzeugen(kleinMitSteuerCent, { strict: true })).toThrow(XRechnungValidierungsFehler);
+  });
+
+  it("erzeugt für rein negative Storno/CreditNote-381 positive CreditNoteLine-Positionen und Summen gemäß BR-16/BR-27/BR-CO-*", () => {
+    // 1. Einfacher Vollstorno (einzelCent < 0) inkl. explizit negativer Belegsummen
+    const storno = xrechnungXmlErzeugen(vollXrechnung({
+      art: "storno",
+      bezug: "RE-2026-8999",
+      nettoCent: -10000,
+      steuerCent: -1900,
+      bruttoCent: -11900,
+      rabattCent: 500,
+      positionen: [{ text: "Vollstorno Basis-Paket", menge: "1", einzelCent: -10000, steuersatz: 19 }],
+    }), { strict: true });
+    expect(storno.xml).toContain("<CreditNote ");
+    expect(storno.xml).toContain("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>");
+    expect(storno.xml).not.toContain("<cbc:DueDate>");
+    expect(storno.xml).not.toContain("<cac:AllowanceCharge>");
+    expect(storno.xml.match(/<cac:CreditNoteLine>/g) || []).toHaveLength(1);
+    expect(storno.summen).toEqual({
+      zeilenSumme: "100.00",
+      rabatt: "0.00",
+      netto: "100.00",
+      steuer: "19.00",
+      brutto: "119.00",
+    });
+    expect(pruefeXrechnungUblStruktur(storno.xml)).toEqual({ ok: true, fehler: [] });
+
+    // 2. Mischsteuersätze mit Half-Up-Rundung (-10000 @ 19%, -50 @ 19%, -150 @ 7%, -5000 @ 0%) + 0-Cent-Zeile
+    const multiStorno = xrechnungXmlErzeugen(vollXrechnung({
+      art: "storno",
+      bezug: "RE-2026-9000",
+      positionen: [
+        { text: "Hauptpaket Storno", menge: "1", einzelCent: -10000, steuersatz: 19 },
+        { text: "Rundung 19%", menge: "1", einzelCent: -50, steuersatz: 19 },
+        { text: "Rundung 7%", menge: "1", einzelCent: -150, steuersatz: 7 },
+        { text: "Steuerfrei 0%", menge: "1", einzelCent: -5000, steuersatz: 0 },
+        { text: "Nullposition", menge: "1", einzelCent: 0, steuersatz: 19 },
+      ],
+    }), { strict: true });
+    expect(multiStorno.xml.match(/<cac:CreditNoteLine>/g) || []).toHaveLength(5);
+    // 19%: 10050 * 0.19 = 1909.5 -> 1910; 7%: 150 * 0.07 = 10.5 -> 11; Summe USt = 1921
+    expect(multiStorno.summen).toEqual({
+      zeilenSumme: "152.00",
+      rabatt: "0.00",
+      netto: "152.00",
+      steuer: "19.21",
+      brutto: "171.21",
+    });
+    expect(pruefeXrechnungUblStruktur(multiStorno.xml)).toEqual({ ok: true, fehler: [] });
+
+    // 3. Negative Menge mit positivem Einzelpreis -> positive CreditedQuantity, PriceAmount & Summen
+    const negMenge = xrechnungXmlErzeugen(vollXrechnung({
+      art: "storno",
+      bezug: "RE-2026-9002",
+      positionen: [{ text: "Gutschrift Menge", menge: "-2.5", einzelCent: 1000, steuersatz: 19 }],
+    }), { strict: true });
+    expect(negMenge.xml).toContain('<cbc:CreditedQuantity unitCode="C62">2.5</cbc:CreditedQuantity>');
+    expect(negMenge.xml).toContain('<cbc:PriceAmount currencyID="EUR">10.00</cbc:PriceAmount>');
+    expect(negMenge.xml).toContain('<cbc:LineExtensionAmount currencyID="EUR">25.00</cbc:LineExtensionAmount>');
+    expect(negMenge.summen.brutto).toBe("29.75");
+    expect(pruefeXrechnungUblStruktur(negMenge.xml)).toEqual({ ok: true, fehler: [] });
+
+    // 4. Kleinunternehmer-CreditNote (§ 19 UStG, Kategorie E, BR-E-10)
+    const kleinStorno = xrechnungXmlErzeugen(vollXrechnung({
+      art: "storno",
+      bezug: "RE-2026-9003",
+      betreiber: { ustId: "", kleinunternehmer: true },
+      positionen: [{ text: "Kleinunternehmer-Gutschrift", menge: "1", einzelCent: -2500, steuersatz: 0 }],
+    }), { strict: true });
+    expect(kleinStorno.xml).toContain("<cbc:ID>E</cbc:ID>");
+    expect(kleinStorno.summen).toEqual({
+      zeilenSumme: "25.00",
+      rabatt: "0.00",
+      netto: "25.00",
+      steuer: "0.00",
+      brutto: "25.00",
+    });
+    expect(pruefeXrechnungUblStruktur(kleinStorno.xml)).toEqual({ ok: true, fehler: [] });
+
+    // 5. Widersprüchliche Vorzeichen (negative Positionen + explizit positiver Nettobetrag) -> fail-closed
+    expect(() => xrechnungXmlErzeugen(vollXrechnung({
+      art: "storno",
+      bezug: "RE-2026-9004",
+      nettoCent: 10000,
+      steuerCent: 1900,
+      bruttoCent: 11900,
+      positionen: [{ text: "Widerspruch", menge: "1", einzelCent: -10000, steuersatz: 19 }],
+    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
+
+    // 6. Unmögliche Zeile (negativer Einzelpreis + negative Menge) bleibt auch bei Storno gesperrt (BR-27)
+    expect(() => xrechnungXmlErzeugen(vollXrechnung({
+      art: "storno",
+      bezug: "RE-2026-9005",
+      positionen: [{ text: "Doppelt negativ", menge: "-1", einzelCent: -1000, steuersatz: 19 }],
+    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
+
+    // 7. Keine Regression auf Invoice 380: rein negativ bleibt gesperrt, gemischt wird AllowanceCharge
+    expect(() => xrechnungXmlErzeugen(vollXrechnung({
+      positionen: [{ text: "Nur Abzug", menge: "1", einzelCent: -1000, steuersatz: 19 }],
+    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
+    const inv380 = xrechnungXmlErzeugen(vollXrechnung({
+      positionen: [
+        { text: "Hauptleistung", menge: "1", einzelCent: 10000, steuersatz: 19 },
+        { text: "Abzug", menge: "1", einzelCent: -2000, steuersatz: 19 },
+      ],
+    }), { strict: true });
+    expect(inv380.xml).toContain("<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>");
+    expect(inv380.xml).toContain("<cac:AllowanceCharge>");
+    expect(inv380.summen.brutto).toBe("95.20");
+    expect(pruefeXrechnungUblStruktur(inv380.xml)).toEqual({ ok: true, fehler: [] });
+  });
+
+  it("emittiert BT-73 StartDate und BT-74 EndDate in cac:InvoicePeriod in gültiger UBL-Reihenfolge und prüft BR-CO-19", () => {
+    // Aus zeitraum-Spanne ("YYYY-MM-DD bis YYYY-MM-DD") inkl. Description
+    const ausSpanne = xrechnungXmlErzeugen(vollXrechnung({
+      monat: "2026-12",
+      zeitraum: "2026-12-01 bis 2026-12-31",
+    }), { strict: true });
+    expect(ausSpanne.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-31<\/cbc:EndDate>\s*<cbc:Description>2026-12-01 bis 2026-12-31<\/cbc:Description>\s*<\/cac:InvoicePeriod>/);
+    expect(pruefeXrechnungUblStruktur(ausSpanne.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Aus expliziten leistungszeitraumVon/Bis ohne monat/zeitraum -> kein leeres Description
+    const ausExplizit = xrechnungXmlErzeugen(vollXrechnung({
+      leistungszeitraumVon: "2026-12-01",
+      leistungszeitraumBis: "2026-12-31",
+    }), { strict: true });
+    expect(ausExplizit.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-31<\/cbc:EndDate>\s*<\/cac:InvoicePeriod>/);
+    expect(pruefeXrechnungUblStruktur(ausExplizit.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Aus zeitraumVon/Bis zusammen mit Freitext-zeitraum
+    const mitFreitext = xrechnungXmlErzeugen(vollXrechnung({
+      zeitraumVon: "2026-12-01",
+      zeitraumBis: "2026-12-15",
+      zeitraum: "Erste Dezemberhälfte",
+    }), { strict: true });
+    expect(mitFreitext.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-15<\/cbc:EndDate>\s*<cbc:Description>Erste Dezemberhälfte<\/cbc:Description>\s*<\/cac:InvoicePeriod>/);
+    expect(pruefeXrechnungUblStruktur(mitFreitext.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Nur einzelnes StartDate (ohne EndDate)
+    const nurStart = xrechnungXmlErzeugen(vollXrechnung({
+      leistungszeitraumVon: "2026-12-01",
+    }), { strict: true });
+    expect(nurStart.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<\/cac:InvoicePeriod>/);
+    expect(pruefeXrechnungUblStruktur(nurStart.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Nur Monat / Freitext ohne konkrete ISO-Daten -> keine erfundenen Start-/Enddaten
+    const nurText = xrechnungXmlErzeugen(vollXrechnung({
+      monat: "2026-12",
+      zeitraum: "Dezember 2026",
+    }), { strict: true });
+    expect(nurText.xml).toContain("<cbc:Description>Dezember 2026</cbc:Description>");
+    expect(nurText.xml).not.toContain("<cbc:StartDate>");
+    expect(nurText.xml).not.toContain("<cbc:EndDate>");
+    expect(pruefeXrechnungUblStruktur(nurText.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Invertierter Zeitraum (StartDate > EndDate) -> Entwurf lässt Daten weg, Strict wirft BR-CO-19
+    const invertiertEntwurf = xrechnungXmlErzeugen(vollXrechnung({
+      istTestrechnung: true,
+      leistungszeitraumVon: "2026-12-31",
+      leistungszeitraumBis: "2026-12-01",
+    }));
+    expect(invertiertEntwurf.en16931.ok).toBe(false);
+    expect(invertiertEntwurf.en16931.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("BR-CO-19")]));
+    expect(invertiertEntwurf.xml).not.toContain("<cbc:StartDate>");
+    expect(invertiertEntwurf.xml).not.toContain("<cbc:EndDate>");
+    expect(() => xrechnungXmlErzeugen(vollXrechnung({
+      leistungszeitraumVon: "2026-12-31",
+      leistungszeitraumBis: "2026-12-01",
+    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
+
+    // Ungültiges Kalenderdatum (2026-02-30) -> fail-closed im strikten Modus, keine Ausgabe im Entwurf
+    const ungueltigDatum = xrechnungXmlErzeugen(vollXrechnung({
+      istTestrechnung: true,
+      zeitraum: "2026-02-30 bis 2026-03-01",
+    }));
+    expect(ungueltigDatum.en16931.ok).toBe(false);
+    expect(ungueltigDatum.xml).not.toContain("<cbc:StartDate>");
+    expect(ungueltigDatum.xml).not.toContain("<cbc:EndDate>");
+    expect(() => xrechnungXmlErzeugen(vollXrechnung({
+      zeitraum: "2026-02-30 bis 2026-03-01",
+    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
+
+    // Negativprobe im lokalen Prüfer: falsche Reihenfolge & invertierte Periode erkannt
+    const falschReihenfolge = ausSpanne.xml.replace(
+      /<cac:InvoicePeriod>[\s\S]*?<\/cac:InvoicePeriod>/,
+      "<cac:InvoicePeriod>\n    <cbc:Description>X</cbc:Description>\n    <cbc:StartDate>2026-12-01</cbc:StartDate>\n  </cac:InvoicePeriod>",
+    );
+    expect(pruefeXrechnungUblStruktur(falschReihenfolge).ok).toBe(false);
+    const invertiertMutiert = ausSpanne.xml.replace("<cbc:StartDate>2026-12-01</cbc:StartDate>", "<cbc:StartDate>2026-12-31</cbc:StartDate>").replace("<cbc:EndDate>2026-12-31</cbc:EndDate>", "<cbc:EndDate>2026-12-01</cbc:EndDate>");
+    expect(pruefeXrechnungUblStruktur(invertiertMutiert).fehler).toEqual(expect.arrayContaining([
+      expect.stringContaining("BR-CO-19"),
+    ]));
   });
 });

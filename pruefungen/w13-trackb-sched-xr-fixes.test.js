@@ -506,14 +506,25 @@ describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
       ],
     }), { modus: "produktiv" })).toThrow(XRechnungValidierungsFehler);
 
-    // Negativ-only-CreditNote im strikten Modus -> ebenfalls fail-closed XRechnungValidierungsFehler
-    expect(() => xrechnungXmlErzeugen(vollRechnung({
+    // Negativ-only-CreditNote (381) -> wird normiert als positive CreditNoteLine + Summen emittiert (BR-16/BR-27)
+    const creditNote = xrechnungXmlErzeugen(vollRechnung({
       art: "storno",
       bezug: "RE-2026-1300",
       positionen: [
         { text: "Nur Abzug", menge: "1", einzelCent: -1000, steuersatz: 19 },
       ],
-    }), { strict: true })).toThrow(XRechnungValidierungsFehler);
+    }), { strict: true });
+    expect(creditNote.xml).toContain("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>");
+    expect(creditNote.xml).toContain("<cac:CreditNoteLine>");
+    expect(creditNote.xml).not.toMatch(/<cbc:PriceAmount[^>]*>-/);
+    expect(creditNote.xml).not.toContain("<cac:AllowanceCharge>");
+    expect(creditNote.summen).toEqual({
+      zeilenSumme: "10.00",
+      rabatt: "0.00",
+      netto: "10.00",
+      steuer: "1.90",
+      brutto: "11.90",
+    });
 
     // Whitespace-rabattText fällt sauber auf "Rabatt" zurück
     const leerGrund = xrechnungXmlErzeugen(vollRechnung({
