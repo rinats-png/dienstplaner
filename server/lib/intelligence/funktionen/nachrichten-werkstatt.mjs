@@ -37,7 +37,7 @@ import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { sperrlisteBilden, leckPruefen, normalisieren } from "../leckpruefung.mjs";
 import { fremdtextBereinigen } from "../kapsel.mjs";
-import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
+import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS, UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS, UEBERSETZUNG_PRUEFSTAND, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
   freitextBetreffInSprache, enthaeltSteuerOderHtml } from "./nachrichten-sprachen.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
@@ -306,8 +306,7 @@ export async function nachrichtenEntwurf(o) {
       } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
     }
   } else {
-    /* Fremdsprache: Vorlagen aus dem geschlossenen, vorformulierten Katalog; Stichworte nur über das Gateway (kein Modell: deutscher Text). */
-    const hinweis = UEBERSETZUNG_HINWEIS;
+    /* Fremdsprache: Vorlagen aus dem geschlossenen, vorformulierten Katalog (Schalter: UEBERSETZUNG_PRUEFSTAND); Stichworte nur über das Gateway (kein Modell: deutscher Text). */
     const original = { betreff: betreff0, text: text0 };
     if (!frei) {
       const u = uebersetzteVorlage(sprache, v.id);
@@ -317,7 +316,17 @@ export async function nachrichtenEntwurf(o) {
       if (roh.monat) w.Monat = monatInSprache(sprache, roh.monat);
       if (roh.uhr) w.Uhrzeit = roh.uhr.map(([a, b]) => uhrzeitInSprache(sprache, a, b)).join(" · ");
       text = fuellen(u.text, w); betreff = fuellen(u.betreff, w);
-      extras = { sprache, uebersetzung: { status: "vorformuliert", geprueft: false, hinweis }, original };
+      const katalogGeprueft = UEBERSETZUNG_PRUEFSTAND.geprueft === true;
+      extras = {
+        sprache,
+        uebersetzung: {
+          status: "vorformuliert",
+          geprueft: katalogGeprueft,
+          ...(katalogGeprueft ? { muttersprachlichFreigegeben: UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben === true } : {}),
+          hinweis: UEBERSETZUNG_PRUEFSTAND.hinweis,
+        },
+        original,
+      };
     } else {
       extras = { sprache, uebersetzung: { status: "nicht_verfuegbar", geprueft: false, hinweis: UEBERSETZUNG_NICHT_VERFUEGBAR_HINWEIS } };
       if (ausfuehrer) {

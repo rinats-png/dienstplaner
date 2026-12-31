@@ -58,8 +58,8 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
   });
   it("Polnisch und Türkisch: Datum, Monat und Uhrzeit in der Sprache", async () => {
     const pl = await ruf({ ...A.schichtwechsel, sprache: "pl" });
-    expect(pl.entwurf.betreff).toBe("Aktualizacja grafiku pracy: środa, 4 listopada 2026");
-    expect(pl.entwurf.text).toContain("zaktualizowano grafik pracy. Data: środa, 4 listopada 2026. Zmiana: Früh (od 06:00 do 14:00). Obszar: Wohnbereich Lindenhof.");
+    expect(pl.entwurf.betreff).toBe("Aktualizacja dotycząca zmiany roboczej: środa, 4 listopada 2026");
+    expect(pl.entwurf.text).toContain("Dzień dobry, zaktualizowano informacje o poniższej zmianie roboczej. Data: środa, 4 listopada 2026. Zmiana: Früh (od 06:00 do 14:00). Obszar: Wohnbereich Lindenhof.");
     expect(pl.entwurf.text).not.toMatch(/dyżur/i);
     const plVer = await ruf({ ...A.dienstplan_veroeffentlicht, sprache: "pl" });
     expect(plVer.entwurf.betreff).toBe("Opublikowano grafik pracy: listopad 2026");
@@ -71,7 +71,7 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
     expect(trVer.entwurf.betreff).toBe("Çalışma planı yayımlandı: Kasım 2026");
     expect(trVer.entwurf.text).toContain("çalışma planı yayımlandı.");
     const trBeg = await ruf({ ...A.dienstbeginn_erinnerung, sprache: "tr" });
-    expect(trBeg.entwurf.text).toBe("Merhaba, 5 Kasım 2026, Perşembe tarihinde vardiyanız varsa lütfen başlangıç saatini CENTRIC üzerinden kontrol edin. Vardiya: Nacht (21:15 - 06:15). Bölüm: Wohnbereich Ahornweg. Teşekkürler.");
+    expect(trBeg.entwurf.text).toBe("Merhaba, vardiyanız varsa başlangıç saatini hatırlatmak isteriz. Tarih: 5 Kasım 2026, Perşembe. Vardiya: Nacht (21:15 - 06:15). Bölüm: Wohnbereich Ahornweg. Lütfen CENTRIC'teki çalışma planınızı kontrol edin. Teşekkürler.");
     expect((await ruf({ ...A.erinnerung_dienstplan, sprache: "tr" })).entwurf.betreff).toBe("Çalışma planı hatırlatması: Aralık 2026");
   });
   it("„de“ ausdrücklich = ohne Angabe (keine zusätzlichen Schlüssel)", async () => {
