@@ -98,6 +98,11 @@ describe("Grenzen: konfigurierbar, vorläufig (FREIGABE OFFEN), sichere Vorgabew
     const kurz = rechenpoolVorpruefung({ worker: 2, warteschlange: 4, laufzeitMs: 90_000, terminateMs: 5_000 }, { messungVorhanden: true, betreiberFreigabe: true });
     expect(kurz.maxWarteMs).toBe(95_000);
     expect(kurz.hinweise).toEqual([]);
+    const ungQ = rechenpoolVorpruefung({ warteschlange: 0, jeRaum: 10 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(ungQ.abgelehnt).toEqual(["warteschlange"]);
+    expect(ungQ.grenzen.warteschlange).toBe(20);
+    expect(ungQ.grenzen.jeRaum).toBe(10);
+    expect(ungQ.gekappt).not.toContain("jeRaum");
   });
 });
 

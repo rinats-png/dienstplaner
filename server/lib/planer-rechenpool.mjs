@@ -299,8 +299,7 @@ export function rechenpoolVorpruefung(roh = {}, {
       gekappt.push("ergebnisMb");
     }
     const rawJ = Number.isInteger(roh.jeRaum) ? roh.jeRaum : RECHENPOOL_VORGABEN.jeRaum;
-    const rawQ = Number.isInteger(roh.warteschlange) ? roh.warteschlange : RECHENPOOL_VORGABEN.warteschlange;
-    if (rawJ > rawQ && RECHENPOOL_BEREICH.jeRaum[0] <= rawJ && rawJ <= RECHENPOOL_BEREICH.jeRaum[1]) {
+    if (rawJ > g.warteschlange && RECHENPOOL_BEREICH.jeRaum[0] <= rawJ && rawJ <= RECHENPOOL_BEREICH.jeRaum[1]) {
       gekappt.push("jeRaum");
     }
   }

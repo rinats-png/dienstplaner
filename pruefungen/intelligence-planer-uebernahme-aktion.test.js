@@ -1125,21 +1125,38 @@ describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberent
     const gebremstAndere = await uebernehmen(v.vorschlag, [0], r.t.LT, true);
     expect([gebremstAndere.status, gebremstAndere.code]).toEqual([429, "pruefung-kurz-warten"]);
 
-    /* 3) Bestätigung genau der eben geprüften Auswahl läuft auch in der Pause durch, gibt per setImmediate die Ereignisschleife frei und bleibt atomar */
+    /* 3) Bestätigung genau der eben geprüften Auswahl läuft auch in der Pause durch, gibt vor dem Schreiben per setImmediate die Ereignisschleife frei und bleibt atomar */
     let runden = 0;
+    let rundenVorSchreiben = 0;
     let aktiv = true;
     const zaehlen = () => {
       if (!aktiv) return;
       runden += 1;
       setImmediate(zaehlen);
     };
+    S.A._pruefhaken.vorSchreiben = async () => { rundenVorSchreiben = runden; };
     setImmediate(zaehlen);
     const u = await uebernehmen(v.vorschlag, [0, 1], r.t.LT, true);
     aktiv = false;
+    S.A._pruefhaken.vorSchreiben = null;
     expect([u.status, u.geschrieben, u.anzahl]).toEqual([200, true, 2]);
-    expect(runden).toBeGreaterThanOrEqual(2);
+    expect(rundenVorSchreiben).toBeGreaterThanOrEqual(2);
     const m = await gespeichert(r.name);
     expect(m.planerRueckgaengig).toHaveLength(1);
     expect(m.planerRueckgaengig[0].id).toBe(u.uebernahme);
+
+    /* 4) eben.frisch wird vor dem Schreiben verbraucht: nach 503 während aktiver Pause umgeht ein zweites bestaetigt:true UEBERNAHME_PAUSE nicht */
+    const r2 = await raum();
+    const vr = await vorschlag(r2);
+    expect(vr.status).toBe(201);
+    S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+    expect((await uebernehmen(vr.vorschlag, [0], r2.t.LT, false)).status).toBe(200);
+    S.A._pruefhaken.dauerMs = null;
+    S.A._pruefhaken.ablage = kaputtAb(1);
+    const fehl = await uebernehmen(vr.vorschlag, [0], r2.t.LT, true);
+    S.A._pruefhaken.ablage = null;
+    expect([fehl.status, fehl.code]).toEqual([503, "schreiben-fehlgeschlagen"]);
+    const wiederholt = await uebernehmen(vr.vorschlag, [0], r2.t.LT, true);
+    expect([wiederholt.status, wiederholt.code]).toEqual([429, "pruefung-kurz-warten"]);
   });
 });

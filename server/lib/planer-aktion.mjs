@@ -688,12 +688,12 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
           daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length } };
       }
       if (pausiert(raum) && !(eben && eben.frisch)) return nein("pruefung-kurz-warten");
+      v.geprueft = null;
       /* R2: Ereignisschleife vor und nach der synchronen Übernahme-Rechnung freigeben (setImmediate); die Raumsperre (AsyncLocalStorage)
          und der erwartete Stand bleiben vollständig erhalten. */
       await nachgeben();
       const r = /** @type {any} */ (gemessen(raum, () => uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext)));
       if (!r.ok) {
-        v.geprueft = null;
         /* Der Stand hat sich seit dem Vorschlag geändert: der Vorschlag ist verbraucht, ein neuer muss gerechnet werden. */
         if (r.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
         return nein(r.grund, abgelehntAus(r));
