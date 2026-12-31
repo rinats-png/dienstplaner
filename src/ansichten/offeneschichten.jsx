@@ -27,14 +27,15 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
   const darfAlle = darf(sitz, "plan.edit.all");
+  const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
   const poolIds = useMemo(() => new Set((m.einheiten || []).filter((e) => e && e.pool).map((e) => String(e.id))), [m.einheiten]);
-  const eigeneEinheit = darfAlle ? null : eigeneEinheitVon(sitz);
-  const eigeneNutzbar = !!eigeneEinheit && !poolIds.has(String(eigeneEinheit));
-  const darfVergeben = darfAlle || (darf(sitz, "plan.edit.unit") && eigeneNutzbar);
+  const roheEigeneEinheit = darfAlle ? null : eigeneEinheitVon(sitz);
+  const eigeneEinheit = roheEigeneEinheit && !poolIds.has(String(roheEigeneEinheit)) ? roheEigeneEinheit : null;
+  const darfAusschreiben = darfAlle || (darfVergeben && !!eigeneEinheit);
   const darfPersonVergeben = (b, ausschreibung) => {
     if (darfAlle) return true;
     if (!sitz.person || !b || !b.person || !ausschreibung) return false;
-    if (!eigeneNutzbar) return false;
+    if (!eigeneEinheit) return false;
     if (ausschreibung.einheitId === null || ausschreibung.einheitId === undefined
       || String(ausschreibung.einheitId) !== String(eigeneEinheit)) return false;
     if (String(b.personId) === String(sitz.person.id)) return true;
@@ -52,11 +53,12 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
     .sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, 20);
   const a = offen.find((x) => x.id === gewaehlt) || offen[0] || null;
   const lage = a ? ausschreibungLage(m, a) : null;
-  const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && eigeneNutzbar && ausschreibungDerEinheit(x, eigeneEinheit));
+  const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));
   const verwaltetAktuelle = !!a && kannVerwalten(a);
 
   /* Lücken der nächsten vierzehn Tage, die noch nicht ausgeschrieben sind */
   const luecken = useMemo(() => {
+    if (!darfAusschreiben) return [];
     const out = [];
     for (let i = 0; i < 14; i++) {
       const d = addDays(heute(), i);
@@ -69,13 +71,13 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
       }
     }
     return out;
-  }, [m, alle, darfAlle, eigeneEinheit]);
+  }, [m, alle, darfAlle, darfAusschreiben, eigeneEinheit]);
 
   return (
     <div>
       <H1 rubrik="Anliegen"
         sub="Statt zehn Leute anzurufen: die Lücke sichtbar machen. Wer sich meldet, darf auch — Ruhezeit, Qualifikation und Abwesenheit sind vorher geprüft."
-        right={darfVergeben && luecken.length > 0 && (
+        right={darfAusschreiben && luecken.length > 0 && (
           <Btn kind="primary" className="mit-plus" onClick={() => setNeu(luecken[0])}>Lücke ausschreiben</Btn>)}>
         Offene Schichten</H1>
 
@@ -91,7 +93,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
       )}
 
       {/* --------------------- Nicht ausgeschriebene Lücken -------------- */}
-      {darfVergeben && luecken.length > 0 && (
+      {darfAusschreiben && luecken.length > 0 && (
         <Card className="c15f-karte" style={{ marginBottom: 24 }}>
           <CardHead right={<Lab>{zahl(luecken.length)} in vierzehn Tagen</Lab>}>
             Lücken ohne Ausschreibung</CardHead>
