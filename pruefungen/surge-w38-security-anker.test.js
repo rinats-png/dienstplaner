@@ -5,7 +5,7 @@
    ========================================================================== */
 // zeit-ok: keine Zeitabhängigkeit außer gekappten Zählern.
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -145,11 +145,38 @@ describe("W38-3b: W58 F-07 QA-Testausgang", () => {
 
   it("raumgebundener Betreiber darf keinen Mandanten eines fremden Raums vermerken", async () => {
     process.env.CENTRIC_QA_MODUS = "1";
-    const s = await sitzungAnlegen({ bestand: RAUM_A, name: "QA Betreiber", rolle: "betreiber", person: null, betrieb: null, mandantId: null, einheit: null, zweifaktor: true }, 3600 * 1000);
-    expect(await post(s.token, { art: "mail", mandantId: "m-b" })).toBe(403);
-    expect(await post(s.token, { art: "mail", mandantId: "m-unbekannt" })).toBe(403);
-    expect(await post(s.token, { art: "mail", mandantId: "m-a" })).toBe(201);
-    expect(await post(s.token, { art: "mail" })).toBe(201);
+    let btJetzt = Date.parse("2026-12-20T10:00:15.000Z");
+    vi.useFakeTimers({ now: btJetzt, toFake: ["Date"] });
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const K = await import("../server/lib/konten.mjs");
+      const ZF = await import("../server/lib/zweifaktor.mjs");
+      const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+      const store = getStore({ name: "centric", consistency: "strong" });
+      const btSchluessel = "pruef-w38-qa-bt";
+      await K.kontoSchreiben(store, btSchluessel, {
+        bestand: RAUM_A, name: "QA Betreiber", rolle: "betreiber", person: null, betrieb: null, mandantId: null,
+        angelegt: new Date(btJetzt).toISOString(),
+      });
+      const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+      const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "QA Betreiber" });
+      const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+      let btSchritt = ZF.schrittZu(btJetzt);
+      await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, btSchritt), btJetzt);
+      const btCode = () => {
+        btJetzt += 30_000;
+        vi.setSystemTime(btJetzt);
+        btSchritt = Math.max(btSchritt + 1, ZF.schrittZu(btJetzt));
+        return ZF.hotp(btGeheim, btSchritt);
+      };
+      const s = await sitzungAnlegen({ bestand: RAUM_A, name: "QA Betreiber", rolle: "betreiber", person: null, betrieb: null, mandantId: null, einheit: null, konto: btSchluessel, zweifaktor: true }, 3600 * 1000);
+      expect(await post(s.token, { art: "mail", mandantId: "m-b", zweifaktor: btCode() })).toBe(403);
+      expect(await post(s.token, { art: "mail", mandantId: "m-unbekannt", zweifaktor: btCode() })).toBe(403);
+      expect(await post(s.token, { art: "mail", mandantId: "m-a", zweifaktor: btCode() })).toBe(201);
+      expect(await post(s.token, { art: "mail", zweifaktor: btCode() })).toBe(201);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("der Handler bremst auch im QA-Modus", async () => {

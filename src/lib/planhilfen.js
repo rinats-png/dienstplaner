@@ -61,6 +61,27 @@ export function wochenKapazitaet(m, wochen, probeAnfragen) {
 }
 
 /* ============================== MONATSPLAN =============================== */
+/** Tagesindex-Bereich [startIdx, endIdx] einer Abwesenheit innerhalb eines Monatsrasters. */
+export function monatsIndexBereich(a, von, bis, tageLaenge) {
+  const pStart = a.von > von ? Number(a.von.slice(8, 10)) - 1 : 0;
+  const pEnd = a.bis < bis ? Number(a.bis.slice(8, 10)) - 1 : tageLaenge - 1;
+  return [
+    Number.isFinite(pStart) ? Math.max(0, pStart) : 0,
+    Number.isFinite(pEnd) ? Math.min(tageLaenge - 1, pEnd) : tageLaenge - 1,
+  ];
+}
+
+/** Zählt Änderungsprotokoll-Einträge eines Monats (YYYY-MM). */
+export function zaehleAenderungenImMonat(aenderungen, ym) {
+  if (!Array.isArray(aenderungen)) return 0;
+  let n = 0;
+  const praefix = `${ym}-`;
+  for (let i = 0; i < aenderungen.length; i += 1) {
+    const a = aenderungen[i];
+    if (a && typeof a.datum === "string" && a.datum.startsWith(praefix)) n += 1;
+  }
+  return n;
+}
 /* --------------------------------------------------------------------------
    MONATSLAGE
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, createElement as h } from "react";
+import { useState, useMemo, createElement as h } from "react";
 import { Btn } from "../ui/bausteine.jsx";
 
 /** Standard-Fenstergröße für große Listen/Raster (ab 80 Einträgen wird schrittweise nachgeladen). */
@@ -9,16 +9,27 @@ export const LISTEN_SCHWELLE = 80;
  * - Unterhalb von `schwelle` werden alle Einträge unverändert gerendert (keine UI-Änderung für kleine Betriebe).
  * - Darüber zeigt die Oberfläche zunächst `schwelle` Einträge und bietet tastatur-/screenreader-freundliche
  *   Knöpfe „Weitere … anzeigen“ und „Alle … anzeigen“ (inkl. `aria-live="polite"` Statuszeile).
- * - Ändert sich `resetKey` (Filter, Suche, Standort, Monat/Jahr), wird das Fenster sauber zurückgesetzt.
+ * - Ändert sich `resetKey` (Filter, Suche, Standort, Monat/Jahr) oder `schwelle`, wird das Fenster synchron
+ *   beim Rendern zurückgesetzt (ohne `useEffect`/`useCallback`, kompatibel mit minimalen Test-Dispatchern).
  */
 export function useListenFenster(gesamt, schwelle = LISTEN_SCHWELLE, resetKey = "") {
-  const [limit, setLimit] = useState(schwelle);
-  useEffect(() => { setLimit(schwelle); }, [schwelle, resetKey]);
+  const [zustand, setZustand] = useState(() => ({ schwelle, resetKey, limit: schwelle }));
+  let limit = zustand.limit;
+  if (!Object.is(zustand.schwelle, schwelle) || !Object.is(zustand.resetKey, resetKey)) {
+    limit = schwelle;
+    setZustand({ schwelle, resetKey, limit: schwelle });
+  }
   const zeigen = Math.min(gesamt, limit);
   const rest = Math.max(0, gesamt - zeigen);
-  const mehrZeigen = useCallback(() => setLimit((n) => n + schwelle), [schwelle]);
-  const alleZeigen = useCallback(() => setLimit(gesamt), [gesamt]);
-  const zurueck = useCallback(() => setLimit(schwelle), [schwelle]);
+  const { mehrZeigen, alleZeigen, zurueck } = useMemo(() => ({
+    mehrZeigen: () => setZustand((z) => ({
+      schwelle,
+      resetKey,
+      limit: (Object.is(z.schwelle, schwelle) && Object.is(z.resetKey, resetKey) ? z.limit : schwelle) + schwelle,
+    })),
+    alleZeigen: () => setZustand({ schwelle, resetKey, limit: gesamt }),
+    zurueck: () => setZustand({ schwelle, resetKey, limit: schwelle }),
+  }), [gesamt, schwelle, resetKey]);
   return { limit, zeigen, rest, hatMehr: rest > 0, mehrZeigen, alleZeigen, zurueck };
 }
 

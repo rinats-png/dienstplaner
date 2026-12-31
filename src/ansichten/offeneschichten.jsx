@@ -8,6 +8,7 @@ import { zahl, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { besetzung, eigeneEinheitVon, hindernisse } from "../lib/fachlogik.js";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
@@ -46,32 +47,47 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const [neu, setNeu] = useState(null);
   const [hinweis, setHinweis] = useState("");
 
-  const alle = (m.ausschreibungen || []);
-  const offen = alle.filter((a) => a.status === "offen" && a.datum >= heute())
-    .sort((a, b) => a.datum.localeCompare(b.datum));
-  const erledigt = alle.filter((a) => a.status !== "offen" || a.datum < heute())
-    .sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, 20);
+  const daMap = useMemo(() => new Map((m.dienstarten || []).map((d) => [d.id, d])), [m.dienstarten]);
+  const personMap = useMemo(() => {
+    const map = new Map();
+    for (const p of m.personen || []) if (p && !map.has(p.id)) map.set(p.id, p);
+    return map;
+  }, [m.personen]);
+  const d0 = heute();
+  const alle = useMemo(() => m.ausschreibungen || [], [m.ausschreibungen]);
+  const { offen, erledigt } = useMemo(() => ({
+    offen: alle.filter((x) => x.status === "offen" && x.datum >= d0)
+      .sort((x, y) => x.datum.localeCompare(y.datum)),
+    erledigt: alle.filter((x) => x.status !== "offen" || x.datum < d0)
+      .sort((x, y) => y.datum.localeCompare(x.datum)).slice(0, 20),
+  }), [alle, d0]);
+  const offenFenster = useListenFenster(offen.length, LISTEN_SCHWELLE, `${eigeneEinheit || ""}|${darfAlle}`);
+  const sichtbareOffen = useMemo(() => offen.slice(0, offenFenster.zeigen), [offen, offenFenster.zeigen]);
   const a = offen.find((x) => x.id === gewaehlt) || offen[0] || null;
-  const lage = a ? ausschreibungLage(m, a) : null;
+  const lage = useMemo(() => (a ? ausschreibungLage(m, a) : null), [m, a]);
   const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));
   const verwaltetAktuelle = !!a && kannVerwalten(a);
 
   /* Lücken der nächsten vierzehn Tage, die noch nicht ausgeschrieben sind */
   const luecken = useMemo(() => {
     if (!darfAusschreiben) return [];
+    const offeneKeys = new Set();
+    for (const x of alle) {
+      if (x && x.status === "offen" && (darfAlle || ausschreibungDerEinheit(x, eigeneEinheit))) {
+        offeneKeys.add(`${x.datum}|${x.dienstId}`);
+      }
+    }
     const out = [];
     for (let i = 0; i < 14; i++) {
-      const d = addDays(heute(), i);
+      const d = addDays(d0, i);
       const bes = besetzung(m, d);
       for (const [dienstId, b] of Object.entries(bes)) {
-        if (b.soll > 0 && b.diff < 0 && !alle.some((x) => x.datum === d
-          && x.dienstId === dienstId && x.status === "offen"
-          && (darfAlle || ausschreibungDerEinheit(x, eigeneEinheit))))
+        if (b.soll > 0 && b.diff < 0 && !offeneKeys.has(`${d}|${dienstId}`))
           out.push({ datum: d, dienstId, fehlt: Math.abs(b.diff) });
       }
     }
     return out;
-  }, [m, alle, darfAlle, darfAusschreiben, eigeneEinheit]);
+  }, [m, alle, darfAlle, darfAusschreiben, eigeneEinheit, d0]);
 
   return (
     <div>
@@ -99,7 +115,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
             Lücken ohne Ausschreibung</CardHead>
           <div style={{ padding: "4px 0" }}>
             {luecken.slice(0, 6).map((l, i) => {
-              const da = m.dienstarten.find((x) => x.id === l.dienstId);
+              const da = daMap.get(l.dienstId);
               const tage = between(heute(), l.datum);
               return (
                 <div key={i} className="c15f-einlass c15f-luecke-zeile" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
@@ -131,9 +147,11 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
           {/* Referenz 16: jede Ausschreibung eine eigene Karte; die gewählte mit Akzentrand. */}
           <div style={{ position: "sticky", top: 76, display: "grid", gap: 10 }}>
             <Rubrik>Ausgeschrieben · {zahl(offen.length)}</Rubrik>
-            {offen.map((x) => {
-              const da = m.dienstarten.find((y) => y.id === x.dienstId);
-              const l = ausschreibungLage(m, x);
+            {sichtbareOffen.map((x) => {
+              const da = daMap.get(x.dienstId);
+              const anzahl = (x.bewerbungen || []).filter((b) => b && personMap.has(b.personId)).length;
+              const tage = between(d0, x.datum);
+              const l = { anzahl, dringend: tage <= 2 && !anzahl };
               const an = a && x.id === a.id;
               const verwaltet = kannVerwalten(x);
               return (
@@ -154,6 +172,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
                     {da ? zeitText(da) : ""}</span>
                 </button>);
             })}
+            <ListenFensterLeiste fenster={offenFenster} gesamt={offen.length} einheit="Ausschreibungen" />
           </div>
 
           {/* ---------------------- Die Bewerbungen -------------------- */}
@@ -261,8 +280,8 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
             Frühere Ausschreibungen ({zahl(erledigt.length)})</summary>
           <Card style={{ marginTop: 12 }}>
             {erledigt.map((x, i) => {
-              const da = m.dienstarten.find((y) => y.id === x.dienstId);
-              const p = x.vergebenAn ? m.personen.find((y) => y.id === x.vergebenAn) : null;
+              const da = daMap.get(x.dienstId);
+              const p = x.vergebenAn ? personMap.get(x.vergebenAn) || null : null;
               const st = OFFEN_STATUS[x.status] || OFFEN_STATUS.offen;
               return (
                 <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",

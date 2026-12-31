@@ -292,6 +292,18 @@ async function starteServer({ kennung, extraEnv = {}, seed }) {
    /api/tarifwechsel, /api/preisversion, /api/lohnfreigabe-standard, /api/rabatte,
    /api/zahlungsstatus, /api/grosskunden, /api/rueckmeldungen und /api/qa/testausgang
    sind ausdrücklich NICHT erlaubt. */
+const ERLAUBTE_2FA_CHALLENGE_PFADE = new Set([
+  "/api/grosskunden/status",
+  "/api/grosskunden/preisliste",
+  "/api/grosskunden/angebote",
+  "/api/grosskunden/wiedervorlagen",
+  "/api/einrichtungszugriff/anfragen",
+  "/api/einrichtungszugriff/personal",
+  "/api/einrichtungszugriff/schichtplan",
+  "/api/einrichtungszugriff/rollen",
+  "/api/einrichtungszugriff/uebergeben",
+]);
+
 const ERLAUBTE_VORAB_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
@@ -311,12 +323,24 @@ function fehlerUeberwachen(page, label, extra404 = []) {
   const pageErrors = [];
   const consoleErrors = [];
   const httpFehler = [];
+  const offen = [];
+  const urlPfad = (roh) => {
+    try { return new URL(roh).pathname; } catch { return ""; }
+  };
   page.on("pageerror", (e) => pageErrors.push(String(e.message || e)));
   page.on("response", (r) => {
     const status = r.status();
-    const pfad = new URL(r.url()).pathname;
+    const pfad = urlPfad(r.url());
     if (status < 400 || pfad.includes("favicon")) return;
     if (status === 401 && r.request().method() === "POST" && pfad === "/api/anmelden") return;
+    if (status === 401 && ["POST", "PUT", "DELETE"].includes(r.request().method()) && ERLAUBTE_2FA_CHALLENGE_PFADE.has(pfad)) {
+      offen.push(
+        r.json().then((d) => {
+          if (!d || d.zweifaktor !== "erforderlich") httpFehler.push(`${status} ${r.request().method()} ${pfad}`);
+        }).catch(() => { httpFehler.push(`${status} ${r.request().method()} ${pfad}`); }),
+      );
+      return;
+    }
     if (status === 404 && erlaubt.has(pfad)) return;
     httpFehler.push(`${status} ${r.request().method()} ${pfad}`);
   });
@@ -324,12 +348,14 @@ function fehlerUeberwachen(page, label, extra404 = []) {
     if (m.type() !== "error") return;
     const t = m.text();
     const loc = m.location()?.url || "";
+    const locPfad = urlPfad(loc);
     if (/favicon/i.test(t) || /favicon/i.test(loc)) return;
-    if (/Failed to load resource.*401/i.test(t) && loc.includes("/api/anmelden")) return;
-    if (/Failed to load resource.*404/i.test(t) && [...erlaubt].some((p) => loc.endsWith(p))) return;
+    if (/Failed to load resource.*401/i.test(t) && (locPfad === "/api/anmelden" || ERLAUBTE_2FA_CHALLENGE_PFADE.has(locPfad))) return;
+    if (/Failed to load resource.*404/i.test(t) && erlaubt.has(locPfad)) return;
     consoleErrors.push(`${t}${loc ? ` (${loc})` : ""}`);
   });
-  return () => {
+  return async () => {
+    await Promise.all(offen);
     expect(pageErrors, `${label}: pageerror`).toEqual([]);
     expect(httpFehler, `${label}: HTTP >= 400`).toEqual([]);
     expect(consoleErrors, `${label}: console.error`).toEqual([]);
@@ -398,6 +424,14 @@ async function anmelden(page, zugang, totpCodeFn, totpKey) {
   }
   await expect(page.locator(".kopfleiste, .m-tabs").first()).toBeVisible();
   await stabilisiereLayout(page);
+}
+
+async function frischer2FADialog(page, zugang, totpCodeFn, totpKey) {
+  const dialog = page.getByRole("dialog", { name: "Frischer 2FA-Code erforderlich" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Code aus der App (TOTP) oder Wiederherstellungscode").fill(await totpCodeFn(totpKey, zugang));
+  await dialog.getByRole("button", { name: "Bestätigen" }).click();
+  await expect(dialog).toHaveCount(0);
 }
 
 async function apiJson(basis, pfad, { methode = "GET", token, rumpf, ip } = {}) {
@@ -672,7 +706,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await expect(page.locator("table.raster-stapel tbody")).toContainText("W3B Rabattbetrieb GmbH");
       await expect(page.locator("table.raster-stapel tbody")).not.toContainText("W3B Freimonat GmbH");
 
-      assertFehler();
+      await assertFehler();
     } finally {
       await ctx.close();
     }
@@ -735,7 +769,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await navigiereZu(page, "Einrichtungszugriff");
       await expect(page.getByLabel("Mandant auswählen").locator(`option[value="${hauptEnv.raumEigen}::m-eigen"]`)).toHaveCount(1);
 
-      assertFehler();
+      await assertFehler();
     } finally {
       await ctx.close();
     }
@@ -833,46 +867,54 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await page.locator(".karte").filter({ hasText: "W3B Altversion GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(page.getByText("Nicht eingeführt")).toBeVisible();
 
-      assertFehler();
+      await assertFehler();
     } finally {
       await ctx.close();
     }
   });
 
   test("4. FB2-20/FB6-18: Großkunden, Zahlungsstatus (Bezahlt & Rücklastschrift + Kundensicht) & BetreiberDienstmodelle (P0-B)", async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(300_000);
+    const gkCtx = await neuerKontext(browser, hauptEnv);
     const btCtx = await neuerKontext(browser, hauptEnv);
     const kdCtx = await neuerKontext(browser, hauptEnv);
+    const gkPage = await gkCtx.newPage();
     const btPage = await btCtx.newPage();
     const kdPage = await kdCtx.newPage();
-    const assertBt = fehlerUeberwachen(btPage, "gk-zahlungsstatus-p0b");
+    const assertGk = fehlerUeberwachen(gkPage, "gk-p0b");
+    const assertBt = fehlerUeberwachen(btPage, "zahlungsstatus-p0b");
     const assertKd = fehlerUeberwachen(kdPage, "zahlungsstatus-kunde");
     try {
-      await anmelden(btPage, hauptEnv.zugaenge.bt4, frischerTotp, "bt4");
-
-      // Großkunden: Hinweise, Rechner, Angebot speichern → Gesendet → Angenommen
-      await navigiereZu(btPage, "Großkunden");
-      await expect(btPage.getByText("Mehr als 500 aktive Mitarbeitende (501)")).toBeVisible();
+      // Großkunden mit eigenem Betreiberkonto (bt5): vermeidet gemeinsame TOTP-Wartezeit mit Zahlungsstatus (bt4)
+      await anmelden(gkPage, hauptEnv.zugaenge.bt5, frischerTotp, "bt5");
+      await navigiereZu(gkPage, "Großkunden");
+      await expect(gkPage.getByText("Mehr als 500 aktive Mitarbeitende (501)")).toBeVisible();
       // Preisarchitektur 2027 (2026-12-21): > 4 Standorte gilt nur für Altverträge <= 2026-12-19.
-      await expect(btPage.getByText(/Altverträge ≤ 2026-12-19: > 4 Standorte/).first()).toBeVisible();
-      await btPage.getByRole("tab", { name: "Angebotsrechner & Angebote" }).click();
-      await btPage.getByLabel("Mandant wählen").selectOption({ label: "W3B Nordverbund Großklinik GmbH (501 MA · 5 St.)" });
-      const rechnerP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/grosskunden/rechner" && r.request().method() === "POST");
-      await btPage.getByRole("button", { name: "Neu berechnen" }).click();
+      await expect(gkPage.getByText(/Altverträge ≤ 2026-12-19: > 4 Standorte/).first()).toBeVisible();
+      await gkPage.getByRole("tab", { name: "Angebotsrechner & Angebote" }).click();
+      await gkPage.getByLabel("Mandant wählen").selectOption({ label: "W3B Nordverbund Großklinik GmbH (501 MA · 5 St.)" });
+      const rechnerP = gkPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/grosskunden/rechner" && r.request().method() === "POST");
+      await gkPage.getByRole("button", { name: "Neu berechnen" }).click();
       const rechnerRes = await rechnerP;
       expect(rechnerRes.status()).toBe(200);
       expect((await rechnerRes.json()).berechnung.gesamtNetto).toBeGreaterThan(0);
-      const saveAngP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/grosskunden/angebote" && r.request().method() === "POST");
-      await btPage.getByRole("button", { name: "Als Angebot speichern" }).click();
+      const saveAngP = gkPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/grosskunden/angebote" && r.request().method() === "POST" && r.status() !== 401);
+      await gkPage.getByRole("button", { name: "Als Angebot speichern" }).click();
+      await frischer2FADialog(gkPage, hauptEnv.zugaenge.bt5, frischerTotp, "bt5");
       const saveAngRes = await saveAngP;
       expect(saveAngRes.status()).toBe(201);
       const angNummer = (await saveAngRes.json()).angebot.nummer;
-      const angCard = btPage.locator("div").filter({ hasText: angNummer }).filter({ has: btPage.getByRole("button", { name: "→ Gesendet" }) }).last();
+      const angCard = gkPage.locator("div").filter({ hasText: angNummer }).filter({ has: gkPage.getByRole("button", { name: "→ Gesendet" }) }).last();
       await angCard.getByRole("button", { name: "→ Gesendet" }).click();
-      const angCardGesendet = btPage.locator("div").filter({ hasText: angNummer }).filter({ has: btPage.getByRole("button", { name: "→ Angenommen" }) }).last();
+      await frischer2FADialog(gkPage, hauptEnv.zugaenge.bt5, frischerTotp, "bt5");
+      const angCardGesendet = gkPage.locator("div").filter({ hasText: angNummer }).filter({ has: gkPage.getByRole("button", { name: "→ Angenommen" }) }).last();
       await angCardGesendet.getByRole("button", { name: "→ Angenommen" }).click();
-      const angCardAngenommen = btPage.locator("div").filter({ hasText: angNummer }).filter({ hasText: "W3B Nordverbund Großklinik GmbH" }).last();
+      await frischer2FADialog(gkPage, hauptEnv.zugaenge.bt5, frischerTotp, "bt5");
+      const angCardAngenommen = gkPage.locator("div").filter({ hasText: angNummer }).filter({ hasText: "W3B Nordverbund Großklinik GmbH" }).last();
       await expect(angCardAngenommen).toContainText("Angenommen");
+      await assertGk();
+
+      await anmelden(btPage, hauptEnv.zugaenge.bt4, frischerTotp, "bt4");
 
       // Zahlungsstatus: Testrechnung 1 (m-rabatt) → Offen → Rücklastschrift; Testrechnung 2 (m-rabatt) → Offen → Bezahlt
       await navigiereZu(btPage, "Rechnungen");
@@ -921,7 +963,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await expect(bezRow).toContainText("Bezahlt");
 
       // Vor dem BetreiberDienstmodelle-Klick: 0 HTTP >= 400 in Großkunden & Zahlungsstatus
-      assertBt();
+      await assertBt();
 
       // BetreiberDienstmodelle (P0-B-UI auf Betreiberseite, ohne eigene Datenräume; W19-P2-02: /vergleichen ohne Support-Grant/QA -> 403)
       const dm403P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/dienstmodell/vergleichen" && r.request().method() === "POST");
@@ -939,8 +981,9 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await navigiereZu(kdPage, "Einstellungen");
       await expect(kdPage.getByText("Rechnungen & Zahlungsstatus")).toBeVisible();
       await expect(kdPage.getByText(/Bankrückläufer W3B/).first()).toBeVisible();
-      assertKd();
+      await assertKd();
     } finally {
+      await gkCtx.close();
       await btCtx.close();
       await kdCtx.close();
     }
@@ -1023,7 +1066,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       });
       expect(kontaktPost.status).toBe(403);
 
-      assertFehler();
+      await assertFehler();
     } finally {
       await ctx.close();
     }
@@ -1097,7 +1140,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await expect(info).toBeVisible();
       await info.click();
       await expect(mPage.getByText(/Uhrzeit deines Geräts/)).toBeVisible();
-      assertM();
+      await assertM();
     } finally {
       await mCtx.close();
     }
@@ -1115,7 +1158,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await expect(befundZeile).toBeVisible();
       await expect(befundZeile).toContainText("Uhr des Geräts wich beim Senden von der Serveruhr ab");
       await expect(befundZeile).toContainText(/10\s*min/);
-      assertL();
+      await assertL();
     } finally {
       await lCtx.close();
     }

@@ -85,7 +85,7 @@ export function bestaetigeDialog(text, opt = {}) {
  * @param {{
  *   titel?: string, vorgabe?: string, jaText?: string, neinText?: string,
  *   platzhalter?: string, label?: string, eingabetyp?: string, mehrzeilig?: boolean,
- *   gefahr?: boolean, breit?: number
+ *   gefahr?: boolean, breit?: number, inpProps?: Record<string, any>
  * }} [opt]
  * @returns {Promise<string|null>}
  */
@@ -104,7 +104,7 @@ export function eingabeDialog(text, opt = {}) {
       eingabetyp: opt.eingabetyp || "text",
       mehrzeilig: !!opt.mehrzeilig,
       gefahr: !!opt.gefahr,
-      breit: opt.breit || 480,
+      breit: opt.breit || 480, inpProps: opt.inpProps && typeof opt.inpProps === "object" ? opt.inpProps : null,
     });
   }
   if (typeof window !== "undefined" && typeof window.prompt === "function") {
@@ -185,12 +185,12 @@ export function RueckfrageHost() {
 
   if (!aktiv) return null;
   const absaetze = String(aktiv.text || "").split("\n\n").filter((x) => x.length > 0);
-  const abbrechen = () => aktiv.abschliessen(aktiv.art === "eingabe" ? null : false);
+  const abbrechen = () => { setWert(""); aktiv.abschliessen(aktiv.art === "eingabe" ? null : false); };
 
   if (aktiv.art === "eingabe") {
     const absenden = (e) => {
       if (e && typeof e.preventDefault === "function") e.preventDefault();
-      aktiv.abschliessen(wert);
+      const aktuell = wert; setWert(""); aktiv.abschliessen(aktuell);
     };
     return (
       <Fenster titel={aktiv.titel} breit={aktiv.breit} onClose={abbrechen}>
@@ -203,7 +203,7 @@ export function RueckfrageHost() {
               ? <textarea className="inp" rows={3} autoFocus value={wert} placeholder={aktiv.platzhalter}
                   aria-label={aktiv.label || aktiv.titel} onChange={(e) => setWert(e.target.value)}
                   style={{ width: "100%" }} />
-              : <Inp type={aktiv.eingabetyp} autoFocus value={wert} placeholder={aktiv.platzhalter}
+              : <Inp {...(aktiv.inpProps || {})} type={aktiv.eingabetyp} autoFocus value={wert} placeholder={aktiv.platzhalter}
                   aria-label={aktiv.label || aktiv.titel} onChange={(e) => setWert(e.target.value)} />}
           </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>

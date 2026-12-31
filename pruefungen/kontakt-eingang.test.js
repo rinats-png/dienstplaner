@@ -227,7 +227,7 @@ describe("Betreiberansicht in Rückmeldungen", () => {
       zyklus: { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"] }, dienstarten: [], qualifikationen: [], einstellungen: {}, personen: [person],
       abweichungen: {}, abwesenheiten: [], erfassung: {}, einstempeln: {}, anfragen: [], nachrichten: [], bestaetigungen: [] };
     await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [m] }, { durch: "Prüfung" });
-    const betreiber = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null }, 3600 * 1000)).token;
+    const betreiber = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, konto: "kontakt-eingang-bt" }, 3600 * 1000)).token;
     const leitung = (await sitzungAnlegen({ bestand: raum, name: "Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" }, 3600 * 1000)).token;
     return { betreiber, leitung };
   }

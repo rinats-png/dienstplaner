@@ -1,7 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { heute, fLang, DOW, fKurz } from "../lib/datum.js";
 import { useEffect, useMemo, useState } from "react";
-import { besetzung, befundeFuer, pruefen, simulation, aktive, abwesenheitAm, kontoSichtbar, stundenkonto, darfEinheit, personTag, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { besetzung, befundeFuer, pruefen, simulation, aktive, abwesenheitAm, kontoSichtbar, stundenkonto, darfEinheit, personTag, sollAnzeige, BEDARF_OFFEN_TEXT, abwMonateFuer } from "../lib/fachlogik.js";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { addDays, dow, pad, pISO } from "../regelwerk.js";
 import { zeitraumBisMonat, istVerfuegbar, ISTDATEN_TEXT } from "../istdaten.js";
 import { einheitAm, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
@@ -76,25 +77,41 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const ohneBereich = !!(auswahl && auswahl.ohneBereich);
   const kommend = useMemo(() => befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13), { ohneBereich }), [m, sitz, bereich, ohneBereich]);
   const sim = useMemo(() => simulation(m), [m]);
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const aktiv = aktive(m, d0);
-  const abwesend = aktiv.filter((p) => abwesenheitAm(m, p.id, d0)).length;
-  const kritisch = kommend.filter((b) => b.schwere === "danger").length;
-  const offen = Array.isArray(m.anfragen) ? m.anfragen.filter((a) => a.status === "offen").length : null;
+  const map = useMemo(() => Object.fromEntries(m.dienstarten.map((d) => [d.id, d])), [m.dienstarten]);
+  const aktiv = useMemo(() => aktive(m, d0), [m, d0]);
+  const abwesend = useMemo(() => aktiv.filter((p) => abwesenheitAm(m, p.id, d0)).length, [m, aktiv, d0]);
+  const kritisch = useMemo(() => kommend.filter((b) => b.schwere === "danger").length, [kommend]);
+  const offen = useMemo(() => (Array.isArray(m.anfragen) ? m.anfragen.filter((a) => a.status === "offen").length : null), [m.anfragen]);
   /* Ohne Ist-Daten (Rollenschutz, src/istdaten.js) gibt es keine Konten — „0 über der Grenze" wäre falsch.
      Gezählt wird weiterhin nur, wessen Konto die Rolle sehen darf (kontoSichtbar). */
   /* WP-43 (N1): Konten, die für den Kontozeitraum nicht verfügbar sind (etwa nach
      einer Versetzung in diesem Jahr), werden ausgeklammert und genannt, statt die
      ganze Zahl zu verwerfen. Ist kein Konto verfügbar, bleibt es bei „–". */
-  const kontenZeitraum = zeitraumBisMonat(d0.slice(0, 7));
-  const kontenMit = aktiv.filter((p) => kontoSichtbar(sitz, p));
-  const kontenOhneIst = kontenMit.filter((p) => !istVerfuegbar(m, p, kontenZeitraum)).length;
-  const kontenHoch = kontenMit.length && kontenOhneIst === kontenMit.length ? null
-    /* stundenkonto ist für nicht verfügbare Konten null und zählt damit nicht mit. */
-    : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > (m.einstellungen.ausgleichGrenze || 40)).length;
-  /* Harte Grenze (server/lib/kontogrenzen.mjs): Konten darüber eigens gezählt — eine Überschreitung, kein bloßer Hinweis. */
   const hartGrenze = kontoGrenzen(m).hart;
-  const kontenHart = kontenHoch === null || hartGrenze === null ? 0 : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > hartGrenze).length;
+  const { kontenOhneIst, kontenHoch, kontenHart } = useMemo(() => {
+    const ymJetzt = d0.slice(0, 7);
+    const kontenZeitraum = zeitraumBisMonat(ymJetzt);
+    const kontenMit = aktiv.filter((p) => kontoSichtbar(sitz, p));
+    const grenze = m.einstellungen.ausgleichGrenze || 40;
+    let kontenOhneIst = 0, hoch = 0, hart = 0;
+    const kontoOpt = kontenMit.length ? { abwMonate: abwMonateFuer(m) } : null;
+    for (let i = 0; i < kontenMit.length; i += 1) {
+      const p = kontenMit[i];
+      if (!istVerfuegbar(m, p, kontenZeitraum)) {
+        kontenOhneIst += 1;
+        continue;
+      }
+      const k = kontoSichtbar(sitz, p) && stundenkonto(m, p, ymJetzt, kontoOpt);
+      if (k > grenze) hoch += 1;
+      if (hartGrenze !== null && k > hartGrenze) hart += 1;
+    }
+    const kontenHoch = kontenMit.length && kontenOhneIst === kontenMit.length ? null : hoch;
+    return {
+      kontenOhneIst,
+      kontenHoch,
+      kontenHart: kontenHoch === null || hartGrenze === null ? 0 : hart,
+    };
+  }, [m, sitz, aktiv, d0, hartGrenze]);
   const woche = Array.from({ length: 14 }, (_, i) => addDays(d0, i));
   const darfBesetzen = darfEinheit(sitz, sitz.person.bereich);
   const istDemo = sitz?.demo === true || zugangsdaten()?.demo === true;
@@ -129,17 +146,36 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
      unterstellt — „im Dienst" heißt hier: für heute eingeteilt. */
   const imDienstHeute = useMemo(() => {
     const je = m.einheiten.map((e) => ({ einheit: e, personen: [] }));
-    for (const p of aktive(m, d0)) {
+    const jeById = new Map(je.map((x) => [x.einheit.id, x]));
+    for (let i = 0; i < aktiv.length; i += 1) {
+      const p = aktiv[i];
       if (p.imSchichtdienst === false) continue;
       const t = personTag(m, p, d0);
       if (!t.dienstId || t.abwesenheit) continue;
-      const g = je.find((x) => x.einheit.id === einheitAm(p, d0));
+      const g = jeById.get(einheitAm(p, d0));
       if (g) g.personen.push({ person: p, da: map[t.dienstId] });
     }
     for (const g of je) g.personen.sort((a, b) => a.person.nachname.localeCompare(b.person.nachname, "de"));
     return je.filter((g) => g.personen.length);
-  }, [m]);
-  const summeImDienst = imDienstHeute.reduce((a, g) => a + g.personen.length, 0);
+  }, [m, aktiv, map, d0]);
+  const summeImDienst = useMemo(() => imDienstHeute.reduce((a, g) => a + g.personen.length, 0), [imDienstHeute]);
+  const dienstFenster = useListenFenster(summeImDienst, LISTEN_SCHWELLE, `${d0}|${bereich || ""}`);
+  const gerendertImDienst = useMemo(() => {
+    if (!dienstFenster.hatMehr) return imDienstHeute;
+    let rest = dienstFenster.zeigen;
+    const out = [];
+    for (let i = 0; i < imDienstHeute.length && rest > 0; i += 1) {
+      const g = imDienstHeute[i];
+      if (g.personen.length <= rest) {
+        out.push({ einheit: g.einheit, gesamt: g.personen.length, personen: g.personen });
+        rest -= g.personen.length;
+      } else {
+        out.push({ einheit: g.einheit, gesamt: g.personen.length, personen: g.personen.slice(0, rest) });
+        rest = 0;
+      }
+    }
+    return out;
+  }, [imDienstHeute, dienstFenster.hatMehr, dienstFenster.zeigen]);
 
   /* W14 L-3: ohne gültige eigene Einheit weder betriebsweite Besetzung noch Ausblick (wie die Startseite, W14 L-1). */
   if (ohneBereich) return (
@@ -223,11 +259,11 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
             <Seitenkarte titel="Heute im Dienst"
               rechts={<span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{summeImDienst} Personen</span>}>
               <div className="dienstliste">
-                {imDienstHeute.map((g) => (
+                {gerendertImDienst.map((g) => (
                   <div key={g.einheit.id} className="zeile">
                     <div className="einheit">
                       <div className="n">{g.einheit.name}</div>
-                      <div className="s">{g.personen.length} im Dienst</div>
+                      <div className="s">{g.gesamt ?? g.personen.length} im Dienst</div>
                     </div>
                     <div className="chips">
                       {g.personen.map(({ person: p, da }) => (
@@ -238,6 +274,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
                     </div>
                   </div>))}
               </div>
+              <ListenFensterLeiste fenster={dienstFenster} gesamt={summeImDienst} einheit="Personen" />
             </Seitenkarte>)}
 
           <Card className="c15f-karte">

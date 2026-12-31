@@ -11,6 +11,7 @@ import { lesbar, NUM } from "../ui/thema.js";
 import { AbweichungsDiagramm } from "../ui/diagramme.jsx";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { Icon } from "../gestalt/icons.jsx";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 
 /* ======================= VERTEILUNGSGERECHTIGKEIT ======================== */
 /* Schichtverantwortung (Betreiberentscheidung 2026-11-29, P1-A): nur Personen des EIGENEN Bereichs (und sie selbst) —
@@ -36,10 +37,24 @@ export function Verteilung({ sitz, ym }) {
     const r = verteilung(m, von, bis);
     return sv ? { ...r, zeilen: [...r.zeilen].sort((a, b) => `${a.person.nachname}, ${a.person.vorname}`.localeCompare(`${b.person.nachname}, ${b.person.vorname}`, "de")) } : r;
   }, [m, von, bis, sv]);
-  const sicher = planungssicherheit(m, ym);
+  const sicher = useMemo(() => planungssicherheit(m, ym), [m, ym]);
+  const einheitMap = useMemo(() => new Map((m.einheiten || []).map((x) => [x.id, x])), [m.einheiten]);
   const spalten = [["weNacht", "Wochenendnächte"], ["feier", "Feiertagsdienste"], ["naechte", "Nachtdienste"],
     ["wochenenden", "Wochenenddienste"], ["kurzfristig", "kurzfristige Änderungen"]];
-  const spanne = (f) => { const w = v.zeilen.map((z) => z[f]); return Math.max(...w, 0) - Math.min(...w, 0); };
+  const spaltenLabel = Object.fromEntries(spalten);
+  const spanne = (f) => {
+    const z = v.zeilen;
+    if (!z.length) return 0;
+    let max = 0, min = 0;
+    for (let i = 0; i < z.length; i += 1) {
+      const val = z[i][f];
+      if (val > max) max = val;
+      if (val < min) min = val;
+    }
+    return max - min;
+  };
+  const tabellenFenster = useListenFenster(v.zeilen.length, LISTEN_SCHWELLE, `${zeitraum}|${darstellung}`);
+  const sichtbareZeilen = useMemo(() => v.zeilen.slice(0, tabellenFenster.zeigen), [v.zeilen, tabellenFenster.zeigen]);
 
   return (
     <div>
@@ -89,8 +104,8 @@ export function Verteilung({ sitz, ym }) {
                 <Lab>{l}</Lab></th>))}
             <th scope="col" style={{ textAlign: "right", padding: "14px 20px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>Dienste</Lab></th>
           </tr></thead>
-          <tbody>{v.zeilen.map((z) => {
-            const e = m.einheiten.find((x) => x.id === einheitAm(z.person, bis));
+          <tbody>{sichtbareZeilen.map((z) => {
+            const e = einheitMap.get(einheitAm(z.person, bis));
             return (<tr key={z.person.id} className="row">
               <td style={{ padding: "12px 20px", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <div style={{ fontSize: 13.5 }}>{z.person.nachname}, {z.person.vorname}</div>
@@ -98,7 +113,7 @@ export function Verteilung({ sitz, ym }) {
               {spalten.map(([f]) => {
                 const a = z.abw[f];
                 const auf = !sv && Math.abs(a) >= 2;                       // Schichtverantwortung: keine Ausreißer-Hervorhebung
-                return (<td key={f} data-label={spalten.find(([g]) => g === f)[1]} style={{ padding: "12px 16px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
+                return (<td key={f} data-label={spaltenLabel[f]} style={{ padding: "12px 16px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
                   <div style={{ fontSize: 14, fontWeight: auf ? 650 : 400,
                     color: !auf ? C.text : a > 0 ? C.warn : C.ok, ...NUM }}>{z[f]}</div>
                   {!sv && <div style={{ fontSize: 11, color: C.dimmer, ...NUM }}>{a >= 0 ? "+" : "−"}{n1(Math.abs(a))}</div>}
@@ -107,6 +122,7 @@ export function Verteilung({ sitz, ym }) {
                 {z.dienste}</td>
             </tr>); })}</tbody>
         </table>
+        <ListenFensterLeiste fenster={tabellenFenster} gesamt={v.zeilen.length} einheit="Personen" />
       </Card>
       <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
         {sv ? "Personen deines Bereichs, nach Namen sortiert: Anzahl der Dienste je Art im Zeitraum. Rangfolge, Abweichung vom Mittel und Ausreißer sehen Leitung und Planung."

@@ -17,6 +17,7 @@ import { eur } from "../lib/format.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
+import { mitFrischemBetreiberFaktor } from "../lib/betreiber-faktor-prompt.js";
 import "../crystal15/betreiber-mobil.css";
 import {
   einrichtungszugriffListe,
@@ -387,12 +388,17 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
               onClick={() =>
                 ausfuehren(
                   () =>
-                    einrichtungszugriffAnfragen({
-                      raum: anfrageRaum.trim(),
-                      mandantId: anfrageMandantId.trim(),
-                      grund: anfrageGrund.trim(),
-                      umfang: anfrageUmfang.trim(),
-                    }),
+                    mitFrischemBetreiberFaktor(
+                      (zweifaktor) =>
+                        einrichtungszugriffAnfragen({
+                          raum: anfrageRaum.trim(),
+                          mandantId: anfrageMandantId.trim(),
+                          grund: anfrageGrund.trim(),
+                          umfang: anfrageUmfang.trim(),
+                          ...(zweifaktor ? { zweifaktor } : {}),
+                        }),
+                      { aktion: "Die Einrichtungsanfrage" },
+                    ),
                   "Einrichtungsanfrage erstellt und für den Kunden sichtbar."
                 )
               }
@@ -603,12 +609,17 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
                     onClick={() =>
                       ausfuehren(
                         () =>
-                          einrichtungszugriffPersonalUpload({
-                            id: detail.id,
-                            format: personalFormat,
-                            dateiname: personalDateiname,
-                            inhalt: personalText,
-                          }),
+                          mitFrischemBetreiberFaktor(
+                            (zweifaktor) =>
+                              einrichtungszugriffPersonalUpload({
+                                id: detail.id,
+                                format: personalFormat,
+                                dateiname: personalDateiname,
+                                inhalt: personalText,
+                                ...(zweifaktor ? { zweifaktor } : {}),
+                              }),
+                            { aktion: "Der Personal-Upload" },
+                          ),
                         "Personaldatei sicher geprüft und gespeichert."
                       )
                     }
@@ -653,12 +664,17 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
                     onClick={() =>
                       ausfuehren(
                         () =>
-                          einrichtungszugriffSchichtplanUpload({
-                            id: detail.id,
-                            format: schichtFormat,
-                            dateiname: schichtDateiname,
-                            inhalt: schichtText,
-                          }),
+                          mitFrischemBetreiberFaktor(
+                            (zweifaktor) =>
+                              einrichtungszugriffSchichtplanUpload({
+                                id: detail.id,
+                                format: schichtFormat,
+                                dateiname: schichtDateiname,
+                                inhalt: schichtText,
+                                ...(zweifaktor ? { zweifaktor } : {}),
+                              }),
+                            { aktion: "Der Schichtplan-Upload" },
+                          ),
                         "Schichtplan sicher geprüft und gespeichert."
                       )
                     }
@@ -682,7 +698,16 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
                       disabled={laedt}
                       onClick={() =>
                         ausfuehren(
-                          () => einrichtungszugriffRollen({ id: detail.id, rollen: rollenEntwurf }),
+                          () =>
+                            mitFrischemBetreiberFaktor(
+                              (zweifaktor) =>
+                                einrichtungszugriffRollen({
+                                  id: detail.id,
+                                  rollen: rollenEntwurf,
+                                  ...(zweifaktor ? { zweifaktor } : {}),
+                                }),
+                              { aktion: "Die Rollenentwurf-Änderung" },
+                            ),
                           "Rollenentwurf gespeichert."
                         )
                       }
@@ -838,7 +863,11 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
                   disabled={laedt}
                   onClick={() =>
                     ausfuehren(
-                      () => einrichtungszugriffUebergeben(detail.id),
+                      () =>
+                        mitFrischemBetreiberFaktor(
+                          (zweifaktor) => einrichtungszugriffUebergeben(detail.id, zweifaktor),
+                          { aktion: "Die Entwurfsübergabe" },
+                        ),
                       "Entwurf übergeben — Betreiberzugriff sofort atomar beendet."
                     )
                   }

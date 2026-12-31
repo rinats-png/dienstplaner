@@ -20,10 +20,11 @@ export function Nachweise({ sitz, akt }) {
   const alleZeilen = useMemo(() => m.personen.filter((p) => imDienst(p, heute()))
     .flatMap((p) => (p.qualifikationen || []).map((q) => ({ person: p, ...nachweisStand(m, p, q) })))
     .filter((x) => x.qual), [m]);
-  const gezeigt = alleZeilen.filter((x) => f === "alle" ? true
+  const gezeigt = useMemo(() => alleZeilen.filter((x) => f === "alle" ? true
     : f === "kritisch" ? (x.stand === "abgelaufen" || x.stand === "fehlt")
     : f === "bald" ? x.stand === "laeuft_ab" : x.stand === "gueltig")
-    .sort((a, b) => (a.tage === undefined ? 9e9 : a.tage) - (b.tage === undefined ? 9e9 : b.tage));
+    .sort((a, b) => (a.tage === undefined ? 9e9 : a.tage) - (b.tage === undefined ? 9e9 : b.tage)), [alleZeilen, f]);
+  const gueltigAnzahl = useMemo(() => alleZeilen.filter((x) => x.stand === "gueltig").length, [alleZeilen]);
 
   return (
     <div className="plan-kompakt nw-kompakt">
@@ -37,7 +38,7 @@ export function Nachweise({ sitz, akt }) {
         { label: "Laufen bald ab", wert: nl.bald.length, ton: nl.bald.length ? "warn" : "ok",
           sub: `in den nächsten ${NACHWEIS_VORLAUF} Tagen` },
         { label: "Fehlen", wert: nl.fehlt.length, ton: nl.fehlt.length ? "warn" : "ok", sub: "pflichtig, aber nicht hinterlegt" },
-        { label: "Gültig", wert: alleZeilen.filter((x) => x.stand === "gueltig").length, ton: "ok" }]} />
+        { label: "Gültig", wert: gueltigAnzahl, ton: "ok" }]} />
 
       {(s34aAktiv(m) || s34aBranche(m.branche)) && <Bewachung34a sitz={sitz} akt={akt} />}
 

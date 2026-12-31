@@ -71,6 +71,24 @@ function LohnFrist({ wert, zurueck, akt }) {
 /* Vorzeitige Löschung nach Art. 17 DSGVO bleibt gesperrt, solange die produktive Löschwirkung im Regelregister
    (server/lib/regelregister.mjs: LOESCHWIRKUNG_FREIGEGEBEN = false) nicht gesondert freigegeben ist. */
 export const ART17_VORZEITIG_FREIGEGEBEN = false;
+const PERSONEN_AUSWAHL_SCHWELLE = 200;
+const PERSONEN_AUSWAHL_FENSTER = 100;
+
+function auswahlAusschnitt(liste, suche, ausgewaehltId) {
+  if (liste.length <= PERSONEN_AUSWAHL_SCHWELLE) {
+    return { eintraege: liste, gekuerzt: false, treffer: liste.length };
+  }
+  const q = suche.trim().toLowerCase();
+  const gefiltert = q
+    ? liste.filter((p) => p && `${p.nachname || ""} ${p.vorname || ""} ${p.personalnummer || ""}`.toLowerCase().includes(q))
+    : liste;
+  const ausschnitt = gefiltert.slice(0, PERSONEN_AUSWAHL_FENSTER);
+  if (ausgewaehltId && !ausschnitt.some((p) => p && String(p.id) === String(ausgewaehltId))) {
+    const gewaehlt = liste.find((p) => p && String(p.id) === String(ausgewaehltId));
+    if (gewaehlt) ausschnitt.push(gewaehlt);
+  }
+  return { eintraege: ausschnitt, gekuerzt: gefiltert.length > ausschnitt.length, treffer: gefiltert.length };
+}
 
 const ANONYM_HINWEIS = "Name und Kontaktdaten werden ersetzt; das lässt sich nicht rückgängig machen. "
   + "Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. "
@@ -80,7 +98,9 @@ const ANONYM_HINWEIS = "Name und Kontaktdaten werden ersetzt; das lässt sich ni
 export function Datenschutz({ sitz, akt }) {
   const m = sitz.mandant;
   const [pid, setPid] = useState("");
+  const [auskunftSuche, setAuskunftSuche] = useState("");
   const [art17Pid, setArt17Pid] = useState("");
+  const [art17Suche, setArt17Suche] = useState("");
   const [art17Dialog, setArt17Dialog] = useState(null);
   const [anonymZiel, setAnonymZiel] = useState(null);
   const [rueckfrage, setRueckfrage] = useState(null);
@@ -188,6 +208,15 @@ export function Datenschutz({ sitz, akt }) {
     const faelligIds = new Set(vBasis.personen.map((p) => String(p.id)));
     return (m.personen || []).filter((p) => p && p.anonym !== true && !faelligIds.has(String(p.id)));
   }, [m.personen, vBasis.personen]);
+  const allePersonen = useMemo(() => m.personen || [], [m.personen]);
+  const art17AuswahlListe = useMemo(
+    () => auswahlAusschnitt(vorzeitigePersonen, art17Suche, art17Pid),
+    [vorzeitigePersonen, art17Suche, art17Pid],
+  );
+  const auskunftAuswahlListe = useMemo(
+    () => auswahlAusschnitt(allePersonen, auskunftSuche, pid),
+    [allePersonen, auskunftSuche, pid],
+  );
   const blockiert = !!sperre && (!kategorien || nichtZuordenbar);
   const art17Auswahl = vorzeitigePersonen.find((p) => String(p.id) === String(art17Pid)) || null;
 
@@ -318,16 +347,25 @@ export function Datenschutz({ sitz, akt }) {
               <small style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
                 Für Personen vor Ablauf der Aufbewahrungsfrist. Die produktive Löschwirkung für vorzeitige Löschungen ist derzeit nicht freigegeben — es wird nichts geändert oder gelöscht.
               </small>
+              {vorzeitigePersonen.length > PERSONEN_AUSWAHL_SCHWELLE && (
+                <Field label="Suche für Artikel 17">
+                  <Inp type="search" value={art17Suche} onChange={(e) => setArt17Suche(e.target.value)}
+                    placeholder="Name oder Personalnummer …" aria-label="Personen für Artikel 17 filtern" />
+                </Field>)}
               <Field label="Person (vor Fristablauf)">
                 <Sel value={art17Pid} onChange={(e) => setArt17Pid(e.target.value)}
                   aria-label="Person für vorzeitigen Antrag nach Artikel 17 DSGVO" style={{ width: "100%", maxWidth: "100%" }}>
                   <option value="">— Person wählen —</option>
-                  {vorzeitigePersonen.map((p) => (
+                  {art17AuswahlListe.eintraege.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.nachname}, {p.vorname}{p.austritt ? ` (ausgetreten ${fDatum(p.austritt)})` : " (aktiv)"}
                     </option>))}
                 </Sel>
               </Field>
+              {art17AuswahlListe.gekuerzt && (
+                <small role="status" aria-live="polite" style={{ fontSize: 12, color: C.dim }}>
+                  {art17AuswahlListe.eintraege.length} von {art17AuswahlListe.treffer} Personen angezeigt — Suche eingrenzen.
+                </small>)}
               <div>
                 <Btn size="sm" kind="quiet" disabled={!art17Auswahl}
                   onClick={() => { if (art17Auswahl) setArt17Dialog(art17Auswahl); }}>Vorzeitigen Antrag prüfen</Btn>
@@ -340,11 +378,20 @@ export function Datenschutz({ sitz, akt }) {
         <CardHead><span className="kartenkopf"><span className="symbolfeld klein a1"><Icon n="person" size={17} /></span>
           <span>Datenauskunft nach Artikel 15<small>vollständige Aufstellung als Datei</small></span></span></CardHead>
         <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 12 }}>
+          {allePersonen.length > PERSONEN_AUSWAHL_SCHWELLE && (
+            <Field label="Suche für Datenauskunft">
+              <Inp type="search" value={auskunftSuche} onChange={(e) => setAuskunftSuche(e.target.value)}
+                placeholder="Name oder Personalnummer …" aria-label="Personen für Datenauskunft filtern" />
+            </Field>)}
           <Field label="Person">
             <Sel value={pid} onChange={(e) => setPid(e.target.value)} aria-label="Person für die Datenauskunft" style={{ width: "100%", maxWidth: "100%" }}>
               <option value="">— Person wählen —</option>
-              {m.personen.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel>
+              {auskunftAuswahlListe.eintraege.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel>
           </Field>
+          {auskunftAuswahlListe.gekuerzt && (
+            <small role="status" aria-live="polite" style={{ fontSize: 12, color: C.dim }}>
+              {auskunftAuswahlListe.eintraege.length} von {auskunftAuswahlListe.treffer} Personen angezeigt — Suche eingrenzen.
+            </small>)}
           <Btn type="button" kind="primary" disabled={!pid} onClick={() => akt.datenauskunft(pid)}><Icon n="export" size={16} />Auskunft erzeugen</Btn>
           <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
             Vollständige Aufstellung aller zu einer Person gespeicherten Daten, als Datei zur Aushändigung.</div>

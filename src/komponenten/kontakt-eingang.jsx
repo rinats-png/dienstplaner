@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { C } from "../farben.js";
 import { Btn, Card, CardHead, Lab } from "../ui/bausteine.jsx";
+import { mitFrischemBetreiberFaktorAntwort } from "../lib/betreiber-faktor-prompt.js";
 
 /* ==========================================================================
    EINGANG ÜBER DIE WEBSITE (Betreiberkonsole, „Rückmeldungen“; Paket B2, 18.12.2026)
@@ -28,7 +29,10 @@ export function KontaktEintrag({ e, senden, neu }) {
   const handeln = async (rumpf) => {
     setFehler(null);
     try {
-      const r = await senden({ aktion: "kontakt", id: e.id, ...rumpf });
+      const r = await mitFrischemBetreiberFaktorAntwort(
+        (zweifaktor) => senden({ aktion: "kontakt", id: e.id, ...rumpf, ...(zweifaktor ? { zweifaktor } : {}) }),
+        { aktion: "Die Bearbeitung des Kontakteingangs" },
+      );
       if (r.status === 200) await neu();
       else setFehler((r.daten && (r.daten.text || r.daten.fehler)) || "Nicht gespeichert.");
     } catch { setFehler("Nicht gespeichert."); }

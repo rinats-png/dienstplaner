@@ -715,7 +715,7 @@ describe("3. ID 62 — Einrichtungszugriff End-to-End", () => {
     const antrag = await rufeEz("/api/einrichtungszugriff/anfragen", {
       method: "POST",
       token: btA.token,
-      body: { raum: RAUM_A, mandantId: "m-a", grund: "W12 Ersteinrichtung", umfang: "Personal, Schichtplan, Rollen" },
+      body: { raum: RAUM_A, mandantId: "m-a", grund: "W12 Ersteinrichtung", umfang: "Personal, Schichtplan, Rollen", zweifaktor: btA.frischerCode() },
     });
     expect(antrag.status, antrag.roh).toBe(201);
     const id = antrag.vorgang.id;
@@ -755,6 +755,7 @@ describe("3. ID 62 — Einrichtungszugriff End-to-End", () => {
         format: "csv",
         dateiname: "personal.csv",
         inhalt: "personalnummer;vorname;nachname;email;einheit;rolle\n9001;=SUM(A1);Test;eva@example.invalid;Station Nord;mitarbeiter",
+        zweifaktor: btA.frischerCode(),
       },
     });
     expect(pers.status, pers.roh).toBe(200);
@@ -769,6 +770,7 @@ describe("3. ID 62 — Einrichtungszugriff End-to-End", () => {
         format: "csv",
         dateiname: "plan.csv",
         inhalt: "personalnummer;datum;dienst\n9001;2027-03-01;F",
+        zweifaktor: btA.frischerCode(),
       },
     });
     expect(sp.status, sp.roh).toBe(200);
@@ -778,7 +780,7 @@ describe("3. ID 62 — Einrichtungszugriff End-to-End", () => {
     const rollen = await rufeEz("/api/einrichtungszugriff/rollen", {
       method: "POST",
       token: btA.token,
-      body: { id, rollen: { [pKey]: "planer" } },
+      body: { id, rollen: { [pKey]: "planer" }, zweifaktor: btA.frischerCode() },
     });
     expect(rollen.status, rollen.roh).toBe(200);
 
@@ -786,7 +788,7 @@ describe("3. ID 62 — Einrichtungszugriff End-to-End", () => {
     const ueb = await rufeEz("/api/einrichtungszugriff/uebergeben", {
       method: "POST",
       token: btA.token,
-      body: { id },
+      body: { id, zweifaktor: btA.frischerCode() },
     });
     expect(ueb.status, ueb.roh).toBe(200);
     expect(ueb.vorgang.status).toBe("uebergeben");
@@ -842,7 +844,7 @@ describe("3. ID 62 — Einrichtungszugriff End-to-End", () => {
     const a1 = await rufeEz("/api/einrichtungszugriff/anfragen", {
       method: "POST",
       token: btA.token,
-      body: { raum: RAUM_A, mandantId: "m-a", grund: "Widerrufstest" },
+      body: { raum: RAUM_A, mandantId: "m-a", grund: "Widerrufstest", zweifaktor: btA.frischerCode() },
     });
     const id1 = a1.vorgang.id;
     expect((await rufeEz("/api/einrichtungszugriff/entscheiden", { method: "POST", token: ltA.token, body: { id: id1, zustimmen: true } })).status).toBe(200);
@@ -852,7 +854,7 @@ describe("3. ID 62 — Einrichtungszugriff End-to-End", () => {
     const a2 = await rufeEz("/api/einrichtungszugriff/anfragen", {
       method: "POST",
       token: btA.token,
-      body: { raum: RAUM_A, mandantId: "m-a", grund: "Ablauftest" },
+      body: { raum: RAUM_A, mandantId: "m-a", grund: "Ablauftest", zweifaktor: btA.frischerCode() },
     });
     const id2 = a2.vorgang.id;
     expect((await rufeEz("/api/einrichtungszugriff/entscheiden", { method: "POST", token: ltA.token, body: { id: id2, zustimmen: true } })).status).toBe(200);
@@ -1124,7 +1126,7 @@ describe("5. ID 73 — Meldungen, Sicherungen, Datenschutz, KI-Löschkontrolle, 
     const vorfall = await rufeLage("/lage", {
       method: "POST",
       token: btA.token,
-      body: { aktion: "vorfall-anlegen", kenntnis: "2027-02-15T09:00:00.000Z" },
+      body: { aktion: "vorfall-anlegen", kenntnis: "2027-02-15T09:00:00.000Z", zweifaktor: btA.frischerCode() },
     });
     expect(vorfall.status, vorfall.roh).toBe(200);
     expect(vorfall.id).toBeTruthy();
@@ -1133,22 +1135,22 @@ describe("5. ID 73 — Meldungen, Sicherungen, Datenschutz, KI-Löschkontrolle, 
     expect((await rufeLage("/lage", {
       method: "POST",
       token: btA.token,
-      body: { aktion: "vorfall-stand", id: vorfall.id, status: "abgeschlossen" },
+      body: { aktion: "vorfall-stand", id: vorfall.id, status: "abgeschlossen", zweifaktor: btA.frischerCode() },
     })).status).toBe(409);
 
     for (const st of ["bewertet", "gemeldet", "abgeschlossen"]) {
       expect((await rufeLage("/lage", {
         method: "POST",
         token: btA.token,
-        body: { aktion: "vorfall-stand", id: vorfall.id, status: st },
+        body: { aktion: "vorfall-stand", id: vorfall.id, status: st, zweifaktor: btA.frischerCode() },
       })).status).toBe(200);
     }
 
-    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "quittieren", id: "evt-w12-1" } })).status).toBe(200);
-    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "quittieren", id: "unbekannt" } })).status).toBe(404);
-    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "mail", adresse: "ungueltig" } })).status).toBe(422);
-    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "mail", adresse: "alarm@example.invalid" } })).status).toBe(200);
-    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "push-anmelden", anmeldung: { endpoint: "http://unsicher.example/push" } } })).status).toBe(422);
+    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "quittieren", id: "evt-w12-1", zweifaktor: btA.frischerCode() } })).status).toBe(200);
+    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "quittieren", id: "unbekannt", zweifaktor: btA.frischerCode() } })).status).toBe(404);
+    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "mail", adresse: "ungueltig", zweifaktor: btA.frischerCode() } })).status).toBe(422);
+    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "mail", adresse: "alarm@example.invalid", zweifaktor: btA.frischerCode() } })).status).toBe(200);
+    expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "push-anmelden", anmeldung: { endpoint: "http://unsicher.example/push" }, zweifaktor: btA.frischerCode() } })).status).toBe(422);
     expect((await rufeLage("/lage", { method: "POST", token: btA.token, body: { aktion: "unbekannt" } })).status).toBe(400);
   });
 

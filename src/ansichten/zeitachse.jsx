@@ -13,6 +13,7 @@ import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { ZeitachseWoche } from "../komponenten/uebersichten-3.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { wochenBand, tagMitVortag, bandPasst, jetztMinBerlin } from "../komponenten/uebersichten-daten.js";
 
 
@@ -69,6 +70,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
 
   /* Waagerechte Belegung eines Tages: eine Zeile je Person, Balken über die
      Stundenachse. Zeigt Überschneidungen und Übergaben unmittelbar. */
+  const einheitMap = useMemo(() => new Map((m.einheiten || []).map((x) => [x.id, x])), [m.einheiten]);
   const zeilen = useMemo(() => {
     if (modus !== "personen") return [];
     const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
@@ -78,7 +80,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
       .map((p) => {
         const t = personTag(m, p, datum);
         const da = t.dienstId && map[t.dienstId];
-        const e = m.einheiten.find((x) => x.id === einheitAm(p, datum));
+        const e = einheitMap.get(einheitAm(p, datum));
         return { p, da, e, abw: t.abwesenheit };
       })
       .filter((z) => z.da || z.abw)
@@ -89,7 +91,9 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
         if (a.da && b.da && a.da.start !== b.da.start) return String(a.da.start || "") < String(b.da.start || "") ? -1 : 1;
         return a.p.nachname < b.p.nachname ? -1 : 1;
       });
-  }, [m, datum, modus, suche]);
+  }, [m, einheitMap, datum, modus, suche]);
+  const zeilenFenster = useListenFenster(zeilen.length, LISTEN_SCHWELLE, `${modus}|${datum}|${suche}`);
+  const sichtbareZeilen = useMemo(() => zeilen.slice(0, zeilenFenster.zeigen), [zeilen, zeilenFenster.zeigen]);
 
   return (
     <div className="plan-kompakt za-kompakt">
@@ -124,7 +128,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
             </div>
             {zeilen.length === 0
               ? <Leer titel="Niemand im Dienst" text="An diesem Tag ist keine Person eingeteilt." />
-              : zeilen.map((z, i) => {
+              : sichtbareZeilen.map((z, i) => {
                 const lage = z.da && !ohneUhrzeit(z.da);
                 const von = lage ? toMin(z.da.start) : 0;
                 let bis = lage ? toMin(z.da.ende) : 0;
@@ -135,7 +139,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                 return (
                   <div key={z.p.id} className="zeile-hover"
                     style={{ display: "flex", alignItems: "center", minHeight: "var(--zeile)",
-                      borderBottom: i < zeilen.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
+                      borderBottom: i < sichtbareZeilen.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
                     <div style={{ width: 210, flexShrink: 0, padding: "0 16px", minWidth: 0,
                       display: "flex", alignItems: "center", gap: 10 }}>
                       <Avatar person={z.p} size="sm" />
@@ -186,6 +190,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
               })}
           </div>
           </Scrollbereich>
+          <ListenFensterLeiste fenster={zeilenFenster} gesamt={zeilen.length} einheit="Personen" />
         </Card>
       ) : null}
 

@@ -676,7 +676,9 @@ describe("Q Quelltext-Verträge", () => {
   it("speicher.js meldet das Ende bei 401; main.jsx beobachtet und zeigt die Anmeldung mit Hinweis", async () => {
     const sp = await lies("../src/speicher.js");
     expect(sp).toMatch(/const gesendet = token;\n  const a = await fetch/);
-    expect(sp).toMatch(/if \(a\.status === 401\) \{ sitzungEndet\(gesendet\); throw new Error\("nicht-angemeldet"\); \}/);
+    expect(sp).toMatch(/if \(a\.status === 401 && !\(faktorBleibtOffen && d && \(d\.zweifaktor === "erforderlich" \|\| d\.zweifaktor === "falsch"\)\)\) \{\n\s*sitzungEndet\(gesendet\); throw new Error\("nicht-angemeldet"\);\n\s*\}/);
+    /* W32-T1: normale 401 beendet die Sitzung; nur explizites faktorBleibtOffen + frischer-2FA-Challenge hält sie offen. */
+    expect(sp).toMatch(/const \{ faktorBleibtOffen = false, \.\.\.fetchOpt \} = opt;/);
     expect(sp).toMatch(/if \(gesendet !== token\) return;\n[\s\S]{0,400}?abmelden\(true\);\n  vorSitzungsende = merker;\n  if \(!gesendet\) return;/);
     /* B-L4c: abmelden räumt den Merker; nur sitzungEndet setzt ihn danach; das Räumen von abmelden bleibt. */
     expect(sp).toMatch(/token = null; etag = null; name = null; zugang = null;\n[^\n]*\n  vorSitzungsende = null; vorgaengerVerworfen = false;/);

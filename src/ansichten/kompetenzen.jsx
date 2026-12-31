@@ -11,6 +11,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { kompetenzNachweis, mittelZuKompetenz, kompetenzLage } from "../lib/fachlogik.js";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { darf } from "../lib/berechtigung.js";
 import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
 import { kompetenzSchreibbar, MODUL_NICHT_VERFUEGBAR } from "../module/altmodul-schreiben.js";
@@ -50,9 +51,43 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
   const [offen, setOffen] = useState(startOffen);
   const [aufgabe, setAufgabe] = useState(null);
   const lage = useMemo(() => kompetenzLage(m), [m]);
-  const liste = m.kompetenzen || [];
+  const liste = useMemo(() => m.kompetenzen || [], [m.kompetenzen]);
+  const d0 = heute();
+  const aktivePersonen = useMemo(() => (m.personen || []).filter((p) => imDienst(p, d0)), [m.personen, d0]);
+  const dienstartKurzMap = useMemo(() => new Map((m.dienstarten || []).map((d) => [d.id, d.kurz || d.id])), [m.dienstarten]);
+  const traegerAnzahlMap = useMemo(() => {
+    const out = new Map();
+    for (let i = 0; i < liste.length; i += 1) {
+      const k = liste[i];
+      let n = 0;
+      for (let j = 0; j < aktivePersonen.length; j += 1) {
+        if (kompetenzGilt(k, kompetenzNachweis(aktivePersonen[j], k.id), d0)) n += 1;
+      }
+      out.set(k.id, n);
+    }
+    return out;
+  }, [liste, aktivePersonen, d0]);
+  const offeneKompetenz = useMemo(
+    () => (offen ? liste.find((x) => x.id === offen) || null : null),
+    [liste, offen],
+  );
+  const anzeigenPersonen = useMemo(() => {
+    if (darfPflegen || !offeneKompetenz) return aktivePersonen;
+    return aktivePersonen.filter((p) => {
+      const stand = kompetenzStand(offeneKompetenz, kompetenzNachweis(p, offeneKompetenz.id), d0).stand;
+      return stand === "gueltig" || stand === "laeuft_ab" || stand === "abgelaufen";
+    });
+  }, [darfPflegen, offeneKompetenz, aktivePersonen, d0]);
+  const personenFenster = useListenFenster(anzeigenPersonen.length, LISTEN_SCHWELLE, String(offen || ""));
+  const sichtbarePersonen = useMemo(
+    () => anzeigenPersonen.slice(0, personenFenster.zeigen),
+    [anzeigenPersonen, personenFenster.zeigen],
+  );
   /* WP-19 B5: Eine Anlage lässt sich nur bei wirkender Maschinenqualifikation einer Kompetenz zuordnen (sonst 403). */
-  const mittel = (m.betriebsmittel || []).filter((x) => kompetenzSchreibbar(m, { betriebsmittelId: x.id }, register));
+  const mittel = useMemo(
+    () => (m.betriebsmittel || []).filter((x) => kompetenzSchreibbar(m, { betriebsmittelId: x.id }, register)),
+    [m, register],
+  );
 
   const leer = { name: "", art: "geraet", betriebsmittelId: "", stufe: "",
     freigabeStelle: "", wiederholungMonate: "", grundlage: "", pflichtFuer: [], zugedacht: [] };
@@ -101,8 +136,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
           {liste.map((k, i) => {
             const bm = mittelZuKompetenz(m, k);
             const maengel = kompetenzMaengel(k);
-            const traeger = m.personen.filter((p) => imDienst(p, heute())
-              && kompetenzGilt(k, kompetenzNachweis(p, k.id), heute()));
+            const traegerAnzahl = traegerAnzahlMap.get(k.id) || 0;
             const auf = offen === k.id;
             return (
               <div key={k.id} style={{ borderBottom: i < liste.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
@@ -117,11 +151,10 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                       {k.freigabeStelle ? ` · Freigabe: ${k.freigabeStelle}` : ""}
                     </div>
                   </div>
-                  <Pill size="sm" tone={traeger.length ? "ok" : "warn"}>{zahl(traeger.length)} {traeger.length === 1 ? "Person" : "Personen"}</Pill>
+                  <Pill size="sm" tone={traegerAnzahl ? "ok" : "warn"}>{zahl(traegerAnzahl)} {traegerAnzahl === 1 ? "Person" : "Personen"}</Pill>
                   {(k.pflichtFuer || []).length > 0 && (
                     <Pill size="sm" tone="danger">
-                      Voraussetzung für {k.pflichtFuer.map((id) =>
-                        (m.dienstarten.find((d) => d.id === id) || {}).kurz || id).join(", ")}</Pill>)}
+                      Voraussetzung für {k.pflichtFuer.map((id) => dienstartKurzMap.get(id) || id).join(", ")}</Pill>)}
                   {k.wiederholungMonate
                     ? <Pill size="sm">alle {k.wiederholungMonate} Monate</Pill>
                     : <Pill size="sm">ohne Frist</Pill>}
@@ -140,8 +173,8 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
 
                     <Lab style={{ margin: "14px 0 8px" }}>Wer sie hat</Lab>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                      {m.personen.filter((p) => imDienst(p, heute())).map((p) => {
-                        const st = kompetenzStand(k, kompetenzNachweis(p, k.id), heute());
+                      {sichtbarePersonen.map((p) => {
+                        const st = kompetenzStand(k, kompetenzNachweis(p, k.id), d0);
                         const ton = st.stand === "gueltig" ? "ok" : st.stand === "laeuft_ab" ? "warn"
                           : st.stand === "abgelaufen" ? "danger" : null;
                         if (!ton && !darfPflegen) return null;
@@ -160,6 +193,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
                               : <><Icon n="haken" size={13} strokeWidth={2.2} /><span className="nurLeser"> {st.stand === "laeuft_ab" ? "läuft ab" : "gültig"}</span></>}</Btn>);
                       })}
                     </div>
+                    <ListenFensterLeiste fenster={personenFenster} gesamt={anzeigenPersonen.length} einheit="Personen" />
 
                     {darfPflegen && kompetenzSchreibbar(m, k, register) && (
                       <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>

@@ -26,6 +26,7 @@ import { kanonischesPaket, paketZustand } from "../../server/lib/paketstand.mjs"
 import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import { KaufmaennischKonsole } from "../komponenten/kaufmaennisch-konsole.jsx";
 import { KaufmaennischAngebote } from "../komponenten/kaufmaennisch-angebote.jsx";
+import { mitFrischemBetreiberFaktor } from "../lib/betreiber-faktor-prompt.js";
 import "../crystal15/betreiber-mobil.css";
 
 /* ==========================================================================
@@ -246,7 +247,10 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
     try {
       const status = statusWahl[m.key] ?? m.grosskundeStatus;
       const notiz = notizen[m.key] ?? m.notiz ?? "";
-      await SP.grosskundenStatusSetzen({ mandantId: m.id, raum: m.raum, status, notiz });
+      await mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.grosskundenStatusSetzen({ mandantId: m.id, raum: m.raum, status, notiz, ...(zweifaktor ? { zweifaktor } : {}) }),
+        { aktion: "Die Statusänderung" },
+      );
       setMeldung(`Status für „${m.name}“ gespeichert.`);
       await onStatusGespeichert();
     } catch (e) {
@@ -452,10 +456,16 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
         aktiv: Boolean(form.aktiv),
       };
       if (form.id) {
-        await SP.grosskundenPreislisteAktualisieren(payload);
+        await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenPreislisteAktualisieren({ ...payload, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Aktualisieren der Preislistenposition" },
+        );
         setMeldung(`Position „${payload.name}“ aktualisiert.`);
       } else {
-        await SP.grosskundenPreislisteAnlegen(payload);
+        await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenPreislisteAnlegen({ ...payload, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Anlegen der Preislistenposition" },
+        );
         setMeldung(`Position „${payload.name}“ angelegt.`);
       }
       setForm(leerePreisPosition());
@@ -472,7 +482,10 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
     setMeldung(null);
     setLaeuft(true);
     try {
-      await SP.grosskundenPreislisteLoeschen(id);
+      await mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.grosskundenPreislisteLoeschen(id, zweifaktor),
+        { aktion: "Das Löschen der Preislistenposition" },
+      );
       setLoeschBestaetigung(null);
       if (form.id === id) setForm(leerePreisPosition());
       setMeldung("Preislistenposition entfernt.");
@@ -899,10 +912,16 @@ function AngeboteTab({
         konfiguration: konfig,
       };
       if (editId) {
-        await SP.grosskundenAngebotAktualisieren(payload);
+        await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenAngebotAktualisieren({ ...payload, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Aktualisieren des Angebots" },
+        );
         setMeldung("Angebotsentwurf aktualisiert.");
       } else {
-        const erg = await SP.grosskundenAngebotAnlegen(payload);
+        const erg = await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenAngebotAnlegen({ ...payload, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Anlegen des Angebots" },
+        );
         setMeldung(`Angebot ${erg.angebot.nummer} als Entwurf gespeichert.`);
       }
       setEditId(null);
@@ -918,7 +937,10 @@ function AngeboteTab({
     setFehler(null);
     setMeldung(null);
     try {
-      await SP.grosskundenAngebotStatus(a.id, ziel);
+      await mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.grosskundenAngebotStatus(a.id, ziel, "", zweifaktor),
+        { aktion: "Die Angebotsstatus-Änderung" },
+      );
       setMeldung(`Angebot ${a.nummer} auf „${(ANGEBOT_STATUS_META[ziel] || {}).label || ziel}“ gesetzt.`);
       await onAktualisiert();
     } catch (e) {
@@ -1509,10 +1531,16 @@ function WiedervorlagenTab({
         angebotNummer: form.angebotNummer || null,
       };
       if (form.id) {
-        await SP.grosskundenWiedervorlageAktualisieren(payload);
+        await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenWiedervorlageAktualisieren({ ...payload, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Aktualisieren der Wiedervorlage" },
+        );
         setMeldung("Wiedervorlage aktualisiert.");
       } else {
-        await SP.grosskundenWiedervorlageAnlegen(payload);
+        await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenWiedervorlageAnlegen({ ...payload, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Anlegen der Wiedervorlage" },
+        );
         setMeldung("Wiedervorlage angelegt.");
       }
       setForm(leereWiedervorlage(heuteTag));
@@ -1528,7 +1556,10 @@ function WiedervorlagenTab({
     setFehler(null);
     setMeldung(null);
     try {
-      await SP.grosskundenWiedervorlageAktualisieren({ id: w.id, erledigt: !w.erledigt });
+      await mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.grosskundenWiedervorlageAktualisieren({ id: w.id, erledigt: !w.erledigt, ...(zweifaktor ? { zweifaktor } : {}) }),
+        { aktion: "Das Aktualisieren der Wiedervorlage" },
+      );
       setMeldung(w.erledigt ? "Wiedervorlage wieder geöffnet." : "Wiedervorlage als erledigt markiert.");
       await onAktualisiert();
     } catch (e) {
@@ -1540,7 +1571,10 @@ function WiedervorlagenTab({
     setFehler(null);
     setMeldung(null);
     try {
-      await SP.grosskundenWiedervorlageLoeschen(id);
+      await mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.grosskundenWiedervorlageLoeschen(id, zweifaktor),
+        { aktion: "Das Löschen der Wiedervorlage" },
+      );
       setMeldung("Wiedervorlage gelöscht.");
       await onAktualisiert();
     } catch (e) {

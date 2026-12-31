@@ -157,7 +157,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const ezB = await aufruf(ezHandler, "/api/einrichtungszugriff/anfragen", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { raum: RAUM_B, mandantId: "m-b", grund: "Regulärer Betreiber-Test" },
+      rumpf: { raum: RAUM_B, mandantId: "m-b", grund: "Regulärer Betreiber-Test", zweifaktor: codeBetreiberA() },
     });
     expect(ezB.status).toBe(201);
 
@@ -193,14 +193,14 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const gkAngB = await aufruf(gkHandler, "/api/grosskunden/angebote", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { mandantId: "m-b", mandantName: "Fremd B", mandantRaum: RAUM_B, titel: "Angebot B", gueltigBis: "2027-01-31", konfiguration: { tarif: "enterprise", planer: 6, standortPersonen: [120, 120, 120, 120, 30] } },
+      rumpf: { mandantId: "m-b", mandantName: "Fremd B", mandantRaum: RAUM_B, titel: "Angebot B", gueltigBis: "2027-01-31", konfiguration: { tarif: "enterprise", planer: 6, standortPersonen: [120, 120, 120, 120, 30] }, zweifaktor: codeBetreiberA() },
     });
     expect(gkAngB.status).toBe(201);
 
     const gkWvB = await aufruf(gkHandler, "/api/grosskunden/wiedervorlagen", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { titel: "WV B", faelligAm: "2027-01-15", mandantId: "m-b" },
+      rumpf: { titel: "WV B", faelligAm: "2027-01-15", mandantId: "m-b", zweifaktor: codeBetreiberA() },
     });
     expect(gkWvB.status).toBe(201);
 
@@ -221,7 +221,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const ezA = await aufruf(ezHandler, "/api/einrichtungszugriff/anfragen", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Eigener Raum OK" },
+      rumpf: { raum: RAUM_A, mandantId: "m-a", grund: "Eigener Raum OK", zweifaktor: codeBetreiberA() },
     });
     expect(ezA.status).toBe(201);
     const ezListe = await aufruf(ezHandler, "/api/einrichtungszugriff/liste", { token: tokenBetreiberA });
@@ -331,7 +331,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     expect((await aufruf(qaHandler, "/api/qa/testausgang/test-eintrag", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { art: "mail", betreff: "Erlaubt A" },
+      rumpf: { art: "mail", betreff: "Erlaubt A", zweifaktor: codeBetreiberA() },
     })).status).toBe(201);
   });
 });

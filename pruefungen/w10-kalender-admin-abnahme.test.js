@@ -117,9 +117,15 @@ async function codeMit2FA(code, { bestand, rolle, person = null, betrieb = 0, ma
   });
   const fid = rolle === "betreiber" ? BZ.betreiberZweifaktorId(schluessel) : BZ.rollenZweifaktorId(schluessel);
   const beg = await ZF.zweifaktorBeginnen(store, fid, { name: rolle });
-  const nowMs = Date.now();
-  const codeFn = (ms = nowMs) => ZF.hotp(ZF.base32Dekodieren(beg.geheimnis), ZF.schrittZu(ms));
-  const best = await ZF.zweifaktorBestaetigen(store, fid, codeFn(nowMs), nowMs);
+  const nowMs = Date.now() - 60_000;
+  let letzterSchritt = ZF.schrittZu(nowMs);
+  const codeFn = (ms) => {
+    if (ms !== undefined) return ZF.hotp(ZF.base32Dekodieren(beg.geheimnis), ZF.schrittZu(ms));
+    const minSchritt = ZF.schrittZu(Date.now()) - 1;
+    letzterSchritt = Math.max(letzterSchritt + 1, minSchritt);
+    return ZF.hotp(ZF.base32Dekodieren(beg.geheimnis), letzterSchritt);
+  };
+  const best = await ZF.zweifaktorBestaetigen(store, fid, ZF.hotp(ZF.base32Dekodieren(beg.geheimnis), letzterSchritt), nowMs);
   expect(best.ok, JSON.stringify(best)).toBe(true);
   const s = await sitzungAnlegen({
     bestand,
@@ -393,7 +399,7 @@ describe("04.03: Einrichtungs- & Supportzugriff (Fail-Closed-Haertung)", () => {
     const lt = await codeMit2FA("W10E-LEIT-0001", { bestand: raum, rolle: "leitung", person: "lt1", betrieb: 0, mandantId: "m-ez1" });
 
     const req = await http(ezH, "/api/einrichtungszugriff/anfragen", {
-      methode: "POST", token: be.token, rumpf: { raum, mandantId: "m-ez1", grund: "Ersteinrichtung Personal" },
+      methode: "POST", token: be.token, rumpf: { raum, mandantId: "m-ez1", grund: "Ersteinrichtung Personal", zweifaktor: be.totp() },
     });
     expect(req.status, req.text).toBe(201);
     const id = req.json.vorgang.id;
@@ -406,13 +412,13 @@ describe("04.03: Einrichtungs- & Supportzugriff (Fail-Closed-Haertung)", () => {
     expect(Date.parse(gen.json.vorgang.gueltigBisIso) - t0).toBe(4 * 3600_000);
 
     const ueb = await http(ezH, "/api/einrichtungszugriff/uebergeben", {
-      methode: "POST", token: be.token, rumpf: { id },
+      methode: "POST", token: be.token, rumpf: { id, zweifaktor: be.totp() },
     });
     expect(ueb.status, ueb.text).toBe(200);
     expect(ueb.json.vorgang.zugriffAktiv).toBe(false);
 
     const nachUeb = await http(ezH, "/api/einrichtungszugriff/rollen", {
-      methode: "POST", token: be.token, rumpf: { id, rollen: {} },
+      methode: "POST", token: be.token, rumpf: { id, rollen: {}, zweifaktor: be.totp() },
     });
     expect(nachUeb.status).toBe(403);
     expect((await http(supportH, "/api/support-einsicht", { methode: "POST", token: be.token, rumpf: {} })).status).toBe(405);

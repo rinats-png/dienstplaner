@@ -2355,21 +2355,48 @@ export function ausgleichTage(m, p, ab, anzahl = 10) {
  * Beantwortet die Frage, die vor jeder Genehmigung steht:
  * Wenn ich die offenen Anträge bewillige — trage ich die kommenden Wochen noch?
  */
+function zaehleBesetzungsBefunde(m, d) {
+  const b = besetzung(m, d);
+  let anzahl = 0;
+  for (const k of Object.keys(b)) {
+    const e = b[k];
+    if (e.diff < 0) anzahl += 1;
+    const qual = e.qual;
+    if (Array.isArray(qual)) {
+      for (let i = 0; i < qual.length; i += 1) {
+        if (!qual[i].ok) anzahl += 1;
+      }
+    }
+  }
+  return anzahl;
+}
+
 export function vorschau(m, wochen = 8) {
   return memo(m, `vor|${wochen}`, () => {
     const start = montag(heute());
     const offen = (Array.isArray(m.anfragen) ? m.anfragen : []).filter((a) => a && a.status === "offen" && a.typ === "abwesenheit");
-    const mitAntraegen = { ...m, abwesenheiten: [...(Array.isArray(m.abwesenheiten) ? m.abwesenheiten : []),
-      ...offen.map((a) => ({ id: `p_${a.id}`, personId: a.personId, art: a.art, von: a.von, bis: a.bis, notiz: "beantragt" }))] };
+    const mitAntraegen = offen.length
+      ? { ...m, abwesenheiten: [...(Array.isArray(m.abwesenheiten) ? m.abwesenheiten : []),
+        ...offen.map((a) => ({ id: `p_${a.id}`, personId: a.personId, art: a.art, von: a.von, bis: a.bis, notiz: "beantragt" }))] }
+      : m;
     const out = [];
     for (let w = 0; w < wochen; w++) {
       const von = addDays(start, w * 7), bis = addDays(von, 6);
-      const jetzt = pruefen(m, von, bis).filter((x) => x.art === "besetzung" || x.art === "qualifikation");
-      const dann = pruefen(mitAntraegen, von, bis).filter((x) => x.art === "besetzung" || x.art === "qualifikation");
       const betroffen = offen.filter((a) => a.von <= bis && a.bis >= von);
-      out.push({ kw: w, von, bis, jetzt: jetzt.length, dann: dann.length,
-        neu: Math.max(0, dann.length - jetzt.length), antraege: betroffen.length,
-        status: dann.length > jetzt.length ? "danger" : jetzt.length ? "warn" : "ok" });
+      let jetzt = 0, dann = 0;
+      for (let i = 0; i < 7; i += 1) {
+        const d = addDays(von, i);
+        const jTag = zaehleBesetzungsBefunde(m, d);
+        jetzt += jTag;
+        if (betroffen.length && betroffen.some((a) => a.von <= d && a.bis >= d)) {
+          dann += zaehleBesetzungsBefunde(mitAntraegen, d);
+        } else {
+          dann += jTag;
+        }
+      }
+      out.push({ kw: w, von, bis, jetzt, dann,
+        neu: Math.max(0, dann - jetzt), antraege: betroffen.length,
+        status: dann > jetzt ? "danger" : jetzt ? "warn" : "ok" });
     }
     return { wochen: out, offen };
   });
@@ -3444,6 +3471,19 @@ export function teamAuslastung(m, ym, bezugstag, standortId) {
  * Der Einstieg für jede Rolle: nicht was alles existiert, sondern was ansteht.
  * Jeder Eintrag nennt Anzahl, Dringlichkeit und führt an die richtige Stelle.
  */
+export function abwMonateFuer(m) {
+  const abwMonate = new Set();
+  const abwMap = m && m.abweichungen;
+  if (abwMap && typeof abwMap === "object") {
+    for (const k in abwMap) {
+      if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
+      const sep = k.lastIndexOf("|");
+      if (sep > 0) abwMonate.add(`${k.slice(0, sep)}|${k.slice(sep + 1, sep + 8)}`);
+    }
+  }
+  return abwMonate;
+}
+
 export function tagesaufgaben(sitz) {
   const m = sitz.mandant, p = sitz.person;
   const d0 = heute(), ym = d0.slice(0, 7);
@@ -3586,18 +3626,9 @@ export function tagesaufgaben(sitz) {
 
   if (darf(sitz, "account.view.all")) {
     const grenze = m.einstellungen.ausgleichGrenze || 40;
-    /* Harte Grenze (server/lib/kontogrenzen.mjs): eine Überschreitung ist dringend und wird eigens genannt; die Warnschwelle bleibt Hinweis. */
+      /* Harte Grenze (server/lib/kontogrenzen.mjs): eine Überschreitung ist dringend und wird eigens genannt; die Warnschwelle bleibt Hinweis. */
     const hart = kontoGrenzen(m).hart;
-    const abwMonate = new Set();
-    const abwMap = m && m.abweichungen;
-    if (abwMap && typeof abwMap === "object") {
-      for (const k in abwMap) {
-        if (!Object.prototype.hasOwnProperty.call(abwMap, k)) continue;
-        const sep = k.lastIndexOf("|");
-        if (sep > 0) abwMonate.add(`${k.slice(0, sep)}|${k.slice(sep + 1, sep + 8)}`);
-      }
-    }
-    const kontoOpt = { abwMonate };
+    const kontoOpt = { abwMonate: abwMonateFuer(m) };
     const ueberHart = [], nurWarn = [];
     for (const x of m.personen) {
       if (!imDienst(x, d0) || !kontoSichtbar(sitz, x)) continue;
@@ -5180,39 +5211,41 @@ export function belastbarkeitSatz(bl, grenze) {
  * ein zufälliges Ergebnis wäre bei jedem Aufruf anders und damit wertlos.
  */
 export function ausfallSzenario(m, anteil, tage = 14) {
-  const kandidaten = m.personen
-    .filter((p) => imDienst(p, heute()) && p.imSchichtdienst !== false)
-    .sort((a, b) => (a.id < b.id ? -1 : 1));
-  const zahl = Math.round(kandidaten.length * anteil);
-  // Gleichmäßig über die Liste greifen statt am Stück — sonst trifft es eine Einheit ganz
-  const schritt = zahl > 0 ? kandidaten.length / zahl : 0;
-  const betroffen = [];
-  for (let i = 0; i < zahl; i++) betroffen.push(kandidaten[Math.floor(i * schritt)]);
+  return memo(m, `sz|${anteil}|${tage}|${heute()}`, () => {
+    const kandidaten = m.personen
+      .filter((p) => imDienst(p, heute()) && p.imSchichtdienst !== false)
+      .sort((a, b) => (a.id < b.id ? -1 : 1));
+    const zahl = Math.round(kandidaten.length * anteil);
+    // Gleichmäßig über die Liste greifen statt am Stück — sonst trifft es eine Einheit ganz
+    const schritt = zahl > 0 ? kandidaten.length / zahl : 0;
+    const betroffen = [];
+    for (let i = 0; i < zahl; i++) betroffen.push(kandidaten[Math.floor(i * schritt)]);
 
-  const bis = addDays(heute(), tage - 1);
-  const mAus = { ...m, abwesenheiten: [...m.abwesenheiten, ...betroffen.map((p) => ({
-    id: `sz_${p.id}`, personId: p.id, art: "krank", von: heute(), bis, notiz: "Szenario" }))] };
+    const bis = addDays(heute(), tage - 1);
+    const mAus = { ...m, abwesenheiten: [...m.abwesenheiten, ...betroffen.map((p) => ({
+      id: `sz_${p.id}`, personId: p.id, art: "krank", von: heute(), bis, notiz: "Szenario" }))] };
 
-  const vorher = pruefen(m, heute(), bis);
-  const nachher = pruefen(mAus, heute(), bis);
-  const zaehl = (liste, art) => liste.filter((x) => x.art === art).length;
-  // Wie viele Dienste bleiben ganz ohne Besetzung?
-  let leer = 0, unter = 0;
-  for (let i = 0; i < tage; i++) {
-    const d = addDays(heute(), i);
-    for (const [k, e] of Object.entries(besetzung(mAus, d))) {
-      if (e.soll === 0) continue;
-      if (e.anzahl === 0) leer++;
-      else if (e.diff < 0) unter++;
+    const vorher = pruefen(m, heute(), bis);
+    const nachher = pruefen(mAus, heute(), bis);
+    const zaehl = (liste, art) => liste.filter((x) => x.art === art).length;
+    // Wie viele Dienste bleiben ganz ohne Besetzung?
+    let leer = 0, unter = 0;
+    for (let i = 0; i < tage; i++) {
+      const d = addDays(heute(), i);
+      for (const [k, e] of Object.entries(besetzung(mAus, d))) {
+        if (e.soll === 0) continue;
+        if (e.anzahl === 0) leer++;
+        else if (e.diff < 0) unter++;
+      }
     }
-  }
-  return { anteil, zahl, betroffen: betroffen.length, tage,
-    vorher: vorher.length, nachher: nachher.length, neu: nachher.length - vorher.length,
-    besetzung: zaehl(nachher, "besetzung") - zaehl(vorher, "besetzung"),
-    ruhezeit: zaehl(nachher, "ruhezeit") - zaehl(vorher, "ruhezeit"),
-    leer, unter,
-    haltbar: leer === 0 && nachher.filter((x) => x.schwere === "danger").length
-      <= vorher.filter((x) => x.schwere === "danger").length + 2 };
+    return { anteil, zahl, betroffen: betroffen.length, tage,
+      vorher: vorher.length, nachher: nachher.length, neu: nachher.length - vorher.length,
+      besetzung: zaehl(nachher, "besetzung") - zaehl(vorher, "besetzung"),
+      ruhezeit: zaehl(nachher, "ruhezeit") - zaehl(vorher, "ruhezeit"),
+      leer, unter,
+      haltbar: leer === 0 && nachher.filter((x) => x.schwere === "danger").length
+        <= vorher.filter((x) => x.schwere === "danger").length + 2 };
+  });
 }
 
 /**

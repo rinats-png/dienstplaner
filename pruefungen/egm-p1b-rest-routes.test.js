@@ -28,7 +28,7 @@ const ENV_KEYS = [
   "CENTRIC_SELBSTSTART",
 ];
 const umgebungAlt = {};
-let wurzel, nr = 0;
+let wurzel, zustand, nr = 0;
 
 async function kaltstart() {
   vi.resetModules();
@@ -87,8 +87,9 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: new Date(JETZT), toFake: ["Date"] });
   for (const k of ENV_KEYS) umgebungAlt[k] = process.env[k];
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-egm-p1b-"));
+  zustand = await mkdtemp(path.join(tmpdir(), "centric-egm-p1b-z-"));
   process.env.CENTRIC_DATEN = wurzel;
-  process.env.CENTRIC_ZUSTAND = path.join(wurzel, "zustand");
+  process.env.CENTRIC_ZUSTAND = zustand;
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = PFEFFER;
   process.env.CENTRIC_SELBSTSTART = "true";
@@ -101,6 +102,7 @@ afterEach(async () => {
     else process.env[k] = umgebungAlt[k];
   }
   await rm(wurzel, { recursive: true, force: true });
+  if (zustand) await rm(zustand, { recursive: true, force: true });
 });
 
 describe("EGM-P1b — Cold-Start-Preiscache in starten, zahlungsstatus und einrichtungszugriff", () => {
@@ -189,9 +191,23 @@ describe("EGM-P1b — Cold-Start-Preiscache in starten, zahlungsstatus und einri
       email: "bt1@example.invalid", status: "aktiv",
     });
     await B.bestandSchreiben(store(), RAUM, g, { durch: "Pruefung" });
+    const K = await import("../server/lib/konten.mjs");
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const btSchluessel = "pruef-egm-p1b-bt";
+    await K.kontoSchreiben(store(), btSchluessel, {
+      bestand: RAUM, name: "Synth Betreiber", rolle: "betreiber", person: "bt1", betrieb: 0,
+      mandantId: g.mandanten[0].id, angelegt: JETZT,
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(store(), btFid, { name: "Synth Betreiber" });
+    const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+    const vorMs = Date.now() - 60_000;
+    await ZF.zweifaktorBestaetigen(store(), btFid, ZF.hotp(btGeheim, ZF.schrittZu(vorMs)), vorMs);
+    const btTotp = ZF.hotp(btGeheim, ZF.schrittZu(Date.now()));
     const token = (await sitzungAnlegen({
       bestand: RAUM, name: "Synth Betreiber", rolle: "betreiber", person: "bt1", betrieb: 0,
-      mandantId: g.mandanten[0].id, einheit: null,
+      mandantId: g.mandanten[0].id, einheit: null, konto: btSchluessel, zweifaktor: true,
     }, 3600_000)).token;
 
     const r = await einrichtungszugriff(
@@ -202,6 +218,7 @@ describe("EGM-P1b — Cold-Start-Preiscache in starten, zahlungsstatus und einri
           mandantId: g.mandanten[0].id,
           grund: "Synthetischer Preiscache-Test",
           umfang: "Personal",
+          zweifaktor: btTotp,
         },
       }),
       { store: store() },

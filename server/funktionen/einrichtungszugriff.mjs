@@ -40,7 +40,7 @@ import { erstleitungMarkeLesen } from "../lib/erstleitung.mjs";
 import { LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { eigenerMandant, darf, wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
-import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
@@ -1590,6 +1590,21 @@ function betreiberZugriffPruefen(vorgang) {
   return null;
 }
 
+async function betreiberSchreibFaktorPruefen(auth, store, code, aktionHinweis) {
+  if (!auth.istBetreiber) return null;
+  const faktor = await betreiberFaktorFrisch({ store, k: kennungPerson(auth.sitzung), sitzung: auth.sitzung, code });
+  if (faktor && faktor.antwort) return faktor.antwort;
+  if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
+    return fehlerAntwort(
+      403,
+      "ZWEITER_FAKTOR",
+      `${aktionHinweis} braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.`,
+      { zweifaktor: "einrichten" }
+    );
+  }
+  return null;
+}
+
 /* =============================== HANDLER ================================ */
 
 export default async function handler(req) {
@@ -1632,6 +1647,8 @@ export default async function handler(req) {
     if (auth.istBetreiber && auth.raum && zielRaum !== auth.raum) {
       return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
     }
+    const faktorFehler = await betreiberSchreibFaktorPruefen(auth, store, parsed.daten.zweifaktor, "Die Einrichtungsanfrage");
+    if (faktorFehler) return faktorFehler;
     const { mandant } = await mandantAusRaum(store, zielRaum, zielMandantId);
     if (!mandant) return fehlerAntwort(404, "MANDANT_NICHT_GEFUNDEN", "Mandant wurde in diesem Datenraum nicht gefunden.");
 
@@ -1847,6 +1864,8 @@ export default async function handler(req) {
       } catch (e) {
         return fehlerAntwort(422, "UPLOAD_UNGUELTIG", e.message || "Personaldatei ungültig.");
       }
+      const faktorFehler = await betreiberSchreibFaktorPruefen(auth, store, parsed.daten.zweifaktor, "Der Personal-Upload");
+      if (faktorFehler) return faktorFehler;
       const { zeilen, formelNeutralisiert } = personalNormalisieren(upload.daten);
       v.personal = zeilen;
       v.personalQuelle = {
@@ -1904,6 +1923,8 @@ export default async function handler(req) {
       } catch (e) {
         return fehlerAntwort(422, "UPLOAD_UNGUELTIG", e.message || "Schichtplandatei ungültig.");
       }
+      const faktorFehler = await betreiberSchreibFaktorPruefen(auth, store, parsed.daten.zweifaktor, "Der Schichtplan-Upload");
+      if (faktorFehler) return faktorFehler;
       const { zeilen, formelNeutralisiert } = schichtplanNormalisieren(upload.daten);
       v.schichtplan = zeilen;
       v.schichtplanQuelle = {
@@ -1949,6 +1970,9 @@ export default async function handler(req) {
       const sperre = betreiberZugriffPruefen(v);
       if (sperre) return sperre;
 
+      const faktorFehler = await betreiberSchreibFaktorPruefen(auth, store, parsed.daten.zweifaktor, "Die Rollenentwurf-Änderung");
+      if (faktorFehler) return faktorFehler;
+
       const neu = { ...(v.rollenEntwurf || {}) };
       const gueltigeKeys = new Set((v.personal || []).map((p) => p.key));
       let geaendert = 0;
@@ -1993,6 +2017,9 @@ export default async function handler(req) {
       v = await ablaufPruefen(store, v);
       const sperre = betreiberZugriffPruefen(v);
       if (sperre) return sperre;
+
+      const faktorFehler = await betreiberSchreibFaktorPruefen(auth, store, parsed.daten.zweifaktor, "Die Entwurfsübergabe");
+      if (faktorFehler) return faktorFehler;
 
       const ms = jetztMs();
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);

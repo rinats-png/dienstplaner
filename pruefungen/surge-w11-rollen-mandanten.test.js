@@ -564,14 +564,16 @@ beforeAll(async () => {
     });
     expect(rech.status, `Setup Rechnung ${k}: ${rech.text}`).toBe(201);
 
+    const btEz = await betreiberMitTotp();
     const ez = await httpAnfrage("/api/einrichtungszugriff/anfragen", {
       methode: "POST",
-      token: betreiberGlobal.token,
+      token: btEz.token,
       rumpf: {
         raum: MANDANTEN[k].raum,
         mandantId: MANDANTEN[k].id,
         grund: `Ersteinrichtung ${k}`,
         umfang: "Personal, Schichtplan",
+        zweifaktor: btEz.totp(),
       },
     });
     expect(ez.status, `Setup Einrichtungszugriff ${k}: ${ez.text}`).toBe(201);

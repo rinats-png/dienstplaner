@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { C } from "../farben.js";
 import { Btn, H1, Card, CardHead, Lab } from "../ui/bausteine.jsx";
 import { Hinweisband } from "../gestalt/ansichten.jsx";
-import { zugangsdaten, rueckmeldungenHolen, rueckmeldungSenden } from "../speicher.js"; import { KontaktEingang } from "../komponenten/kontakt-eingang.jsx";
+import { zugangsdaten, rueckmeldungenHolen, rueckmeldungSenden } from "../speicher.js"; import { KontaktEingang } from "../komponenten/kontakt-eingang.jsx"; import { mitFrischemBetreiberFaktorAntwort } from "../lib/betreiber-faktor-prompt.js";
 
 /* ==========================================================================
    RÜCKMELDUNGEN UND SUPPORTANFRAGEN (Beschlüsse 106/107)
@@ -207,8 +207,8 @@ function Bearbeiten({ b, e, senden, neu }) {
     if (laeuft) return;
     setLaeuft(true); setFehler(null);
     try {
-      const r = await senden({ aktion: "bearbeiten", raum: b.raum, mandantId: String(b.mandantId), id: e.id, status,
-        ...(antwort.trim() ? { antwort } : {}) });
+      const r = await mitFrischemBetreiberFaktorAntwort((zweifaktor) => senden({ aktion: "bearbeiten", raum: b.raum, mandantId: String(b.mandantId), id: e.id, status,
+        ...(antwort.trim() ? { antwort } : {}), ...(zweifaktor ? { zweifaktor } : {}) }), { aktion: "Die Bearbeitung der Rückmeldung" });
       if (r.status === 200) { setAntwort(""); await neu(); } else setFehler((r.daten && r.daten.fehler) || "Nicht gespeichert.");
     } catch { setFehler("Nicht gespeichert."); }
     finally { setLaeuft(false); }

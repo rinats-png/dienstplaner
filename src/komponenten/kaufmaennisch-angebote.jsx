@@ -10,6 +10,7 @@ import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { AKTUELLE_PREISVERSION, PREISVERSIONEN, aktivePreisversionId, preisversion } from "../../server/lib/preise.mjs";
 import { kanonischesPaket, paketBuchbar, paketZustand } from "../../server/lib/paketstand.mjs";
+import { mitFrischemBetreiberFaktor } from "../lib/betreiber-faktor-prompt.js";
 import "../crystal15/kaufmaennisch.css";
 
 const ANGEBOT_STATUS_META = Object.freeze({
@@ -229,10 +230,16 @@ export function KaufmaennischAngebote({
         konfiguration: payloadBauen(konfig),
       };
       if (editId) {
-        await SP.grosskundenAngebotAktualisieren(body);
+        await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenAngebotAktualisieren({ ...body, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Aktualisieren des Angebots" },
+        );
         setMeldung("Angebotsentwurf aktualisiert.");
       } else {
-        const res = await SP.grosskundenAngebotAnlegen(body);
+        const res = await mitFrischemBetreiberFaktor(
+          (zweifaktor) => SP.grosskundenAngebotAnlegen({ ...body, ...(zweifaktor ? { zweifaktor } : {}) }),
+          { aktion: "Das Anlegen des Angebots" },
+        );
         setMeldung(`Angebot ${res.angebot.nummer} als Entwurf gespeichert (kein Versand ausgelöst).`);
       }
       setEditId(null);
@@ -248,7 +255,10 @@ export function KaufmaennischAngebote({
     setFehler(null);
     setMeldung(null);
     try {
-      await SP.grosskundenAngebotStatus(a.id, ziel);
+      await mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.grosskundenAngebotStatus(a.id, ziel, "", zweifaktor),
+        { aktion: "Die Angebotsstatus-Änderung" },
+      );
       setMeldung(`Angebot ${a.nummer} auf „${(ANGEBOT_STATUS_META[ziel] || {}).label || ziel}“ gesetzt.`);
       await onAktualisiert();
     } catch (e) {
@@ -260,7 +270,10 @@ export function KaufmaennischAngebote({
     setFehler(null);
     setMeldung(null);
     try {
-      const res = await SP.grosskundenAngebotDuplizieren(a.id);
+      const res = await mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.grosskundenAngebotDuplizieren(a.id, zweifaktor),
+        { aktion: "Das Duplizieren des Angebots" },
+      );
       setMeldung(`Angebot dupliziert als ${res.angebot.nummer}.`);
       await onAktualisiert();
     } catch (e) {

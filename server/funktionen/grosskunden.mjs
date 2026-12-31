@@ -1720,6 +1720,18 @@ export async function grosskundenBehandeln(req, deps = {}) {
       );
     }
 
+    const betreiberSchreibFaktorPruefen = async (code, aktionHinweis) => {
+      const faktor = await faktorPruefFn({ store: s, k: kennungPerson(sitzung), sitzung, code });
+      if (faktor && faktor.antwort) return faktor.antwort;
+      if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
+        return antwort(
+          { fehler: `${aktionHinweis} braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.`, zweifaktor: "einrichten" },
+          403
+        );
+      }
+      return null;
+    };
+
     const b = await bremse(methode === "GET" ? "lesen" : "schreiben", kennungPerson(sitzung));
     if (!b.frei) return zuVielAntwort(b.wartet);
 
@@ -1886,6 +1898,9 @@ export async function grosskundenBehandeln(req, deps = {}) {
       const zugangPruef = vorgangDatumPruefen(daten.zugangAm, "zugangAm");
       if (!zugangPruef.ok) return fehler(422, "DATUM_UNGUELTIG", zugangPruef.fehler);
 
+      const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Die Statusänderung");
+      if (faktorFehler) return faktorFehler;
+
       return serialisiert(s, async () => {
         const statusMap = { ...(await jsonLesen(s, SCHLUESSEL_STATUS, {})) };
         const vgDaten = vorgaengeDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_VORGAENGE, {}));
@@ -1949,6 +1964,11 @@ export async function grosskundenBehandeln(req, deps = {}) {
         const rumpf = await req.json().catch(() => ({}));
         const id = await idAusAnfrage(req, rumpf);
         if (!id) return fehler(400, "ID_FEHLT", "ID der Preislistenposition fehlt.");
+        const faktorFehler = await betreiberSchreibFaktorPruefen(
+          rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf.zweifaktor : undefined,
+          "Das Löschen der Preislistenposition"
+        );
+        if (faktorFehler) return faktorFehler;
         const alt = datenListe.items.find((x) => x.id === id);
         if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Preislistenposition wurde nicht gefunden.");
         const items = datenListe.items.filter((x) => x.id !== id);
@@ -2016,6 +2036,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
         if (datenListe.items.length >= MAX_LISTEN_LAENGE) {
           return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Preislistenpositionen erreicht.");
         }
+        const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Das Anlegen der Preislistenposition");
+        if (faktorFehler) return faktorFehler;
         const eintrag = {
           id: neueId("pl"),
           name,
@@ -2059,6 +2081,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
       if (!id) return fehler(400, "ID_FEHLT", "ID der Preislistenposition fehlt.");
       const idx = datenListe.items.findIndex((x) => x.id === id);
       if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Preislistenposition wurde nicht gefunden.");
+      const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Das Aktualisieren der Preislistenposition");
+      if (faktorFehler) return faktorFehler;
       const alt = datenListe.items[idx];
       const eintrag = {
         ...alt,
@@ -2173,6 +2197,9 @@ export async function grosskundenBehandeln(req, deps = {}) {
           const gerechnet = angebotRechnen(daten.konfiguration || daten, preisliste.items);
           if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
 
+          const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Das Anlegen des Angebots");
+          if (faktorFehler) return faktorFehler;
+
           const { jahr: nrJahr, laufendeNr, nummer } = naechsteAngebotsnummer(angeboteDaten, jahr);
           const jetzt = zeitstempel();
           const angebot = {
@@ -2225,6 +2252,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
           if (angeboteDaten.items.length >= MAX_LISTEN_LAENGE) {
             return fehler(409, "LIMIT_ERREICHT", "Maximale Anzahl von Angeboten erreicht.");
           }
+          const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Das Duplizieren des Angebots");
+          if (faktorFehler) return faktorFehler;
           const { jahr: nrJahr, laufendeNr, nummer } = naechsteAngebotsnummer(angeboteDaten, jahr);
           const kopie = {
             ...alt,
@@ -2258,6 +2287,10 @@ export async function grosskundenBehandeln(req, deps = {}) {
           if (!ANGEBOT_STATUS.includes(ziel)) {
             return fehler(422, "STATUS_UNGUELTIG", `Unbekannter Angebotsstatus: ${ziel}.`);
           }
+          const kommentar = saubererText(daten.notiz ?? "", 500, { erlaubtLeer: true });
+          if (kommentar === null) return fehler(422, "TEXT_ZU_LANG", "Kommentar ist zu lang.");
+          const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Die Angebotsstatus-Änderung");
+          if (faktorFehler) return faktorFehler;
           const erlaubt = ANGEBOT_UEBERGAENGE[alt.status] || [];
           if (!erlaubt.includes(ziel)) {
             return fehler(
@@ -2266,8 +2299,6 @@ export async function grosskundenBehandeln(req, deps = {}) {
               `Übergang von "${alt.status}" nach "${ziel}" ist nicht zulässig.`
             );
           }
-          const kommentar = saubererText(daten.notiz ?? "", 500, { erlaubtLeer: true });
-          if (kommentar === null) return fehler(422, "TEXT_ZU_LANG", "Kommentar ist zu lang.");
           const neueVersion = (alt.version || 1) + 1;
           const aktualisiert = {
             ...alt,
@@ -2315,6 +2346,9 @@ export async function grosskundenBehandeln(req, deps = {}) {
         if (interneNotiz === null) return fehler(422, "TEXT_ZU_LANG", "Interne Notiz ist zu lang.");
         const gerechnet = angebotRechnen(daten.konfiguration || alt.konfiguration, preisliste.items);
         if (!gerechnet.ok) return fehler(422, "ANGEBOT_UNGUELTIG", gerechnet.fehler);
+
+        const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Das Aktualisieren des Angebots");
+        if (faktorFehler) return faktorFehler;
 
         const neueVersion = (alt.version || 1) + 1;
         const aktualisiert = {
@@ -2877,10 +2911,15 @@ export async function grosskundenBehandeln(req, deps = {}) {
         return serialisiert(s, async () => {
           const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
           const alt = wvDaten.items.find((x) => x.id === id);
-          if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
-          if (!(await wiedervorlageErlaubtQa(alt))) {
+          if (alt && !(await wiedervorlageErlaubtQa(alt))) {
             return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
           }
+          const faktorFehler = await betreiberSchreibFaktorPruefen(
+            rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf.zweifaktor : undefined,
+            "Das Löschen der Wiedervorlage"
+          );
+          if (faktorFehler) return faktorFehler;
+          if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
           const items = wvDaten.items.filter((x) => x.id !== id);
           await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
           await audit(sitzung, pfad, "ok", "wiedervorlage-loeschen", alt.mandantId || null, alt.id);
@@ -2916,6 +2955,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
           if (qaRaum && !mandantErlaubt(mandantId)) {
             return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
           }
+          const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Das Anlegen der Wiedervorlage");
+          if (faktorFehler) return faktorFehler;
           const mandantName = saubererText(daten.mandantName ?? "", 160, { erlaubtLeer: true }) || null;
           const angebotId = saubererText(daten.angebotId ?? "", 120, { erlaubtLeer: true }) || null;
           const angebotNummer = saubererText(daten.angebotNummer ?? "", 60, { erlaubtLeer: true }) || null;
@@ -2971,6 +3012,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
           ? (WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : null)
           : alt.prioritaet;
         if (!prioritaet) return fehler(422, "PRIORITAET_UNGUELTIG", "Priorität ist ungültig.");
+        const faktorFehler = await betreiberSchreibFaktorPruefen(daten.zweifaktor, "Das Aktualisieren der Wiedervorlage");
+        if (faktorFehler) return faktorFehler;
         const erledigt = daten.erledigt !== undefined ? Boolean(daten.erledigt) : Boolean(alt.erledigt);
 
         const eintrag = {
