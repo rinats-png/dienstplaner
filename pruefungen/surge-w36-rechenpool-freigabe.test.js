@@ -70,8 +70,8 @@ const einreihenTest = (pool, b, nr, verhalten = V.echo, extraOpt = {}, extraAuft
   });
 
 describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis", () => {
-  it("hält RECHENPOOL_FREIGABE ehrlich offen, solange B-4-Restnachweise fehlen, und spiegelt sie in Status und Vorprüfung", () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+  it("führt RECHENPOOL_FREIGABE nach E2 als freigegeben, bleibt ohne Flags aber fail-closed", () => {
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     const vor = rechenpoolVorpruefung();
     expect(vor.freigabe).toBe(RECHENPOOL_FREIGABE);
     expect(vor.bereit).toBe(false);
@@ -126,9 +126,7 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
       maxPoolLoopDelayP95Ms: 1.71,
       maxRssGesamtMb: 401.8,
     });
-    expect(RECHENPOOL_WPI9_IONOS_NACHWEIS.offeneKriterien).toEqual([
-      "BETREIBERFREIGABE_ENDWERTE",
-    ]);
+    expect(RECHENPOOL_WPI9_IONOS_NACHWEIS.offeneKriterien).toEqual([]);
 
     // Sowohl Modul-Vorgaben als auch Betriebs-Standard (2 Fäden, 90s, 192/24 MB) decken den 400-MA-Lauf mit klarem Sicherheitspuffer
     expect(RECHENPOOL_VORGABEN.laufzeitMs).toBeGreaterThan(RECHENPOOL_WPI9_IONOS_NACHWEIS.planerEinstiegMs * 10);
@@ -144,7 +142,7 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
     expect(Object.isFrozen(offen)).toBe(true);
     expect(Object.isFrozen(offen.restNachweise)).toBe(true);
     expect(offen.freigabe).toBe(RECHENPOOL_FREIGABE);
-    expect(offen.freigabeOffen).toBe(true);
+    expect(offen.freigabeOffen).toBe(false);
     expect(offen.bereitFuerFreigabe).toBe(false);
     expect(offen.nachweis).toBe(RECHENPOOL_WPI9_IONOS_NACHWEIS);
     expect(offen.restNachweise).toEqual([

@@ -50,7 +50,7 @@
    sondern nur über die bestehende serverseitige Prüfung auf frisch gelesenem
    Stand (vorschlagBasis-Vergleich, uebernahmePruefen, verbesserungNachrechnen).
 
-   Grenzen: vorläufig, FREIGABE OFFEN — B-4-Messungen auf IONOS-VPS liegen vor:
+   Grenzen: freigegeben (E2, 2026-12-31) — B-4-Messungen auf IONOS-VPS liegen vor:
    App #123 (2026-12-26, 400 MA typisch: planeVorschlag 972 ms, planVerbessern
    307 ms, RSS 167.8 MB), App #132 (2026-12-26, 400 MA Szenario „viele“,
    Containerlimit 2048m, Faden 192/24 MB; Einzelaufgabe max RSS 134.8 MB bei
@@ -61,18 +61,18 @@
    App #137 (2026-12-27, 400+1000 MA typisch+viele mono+partition, 1+2 Fäden:
    fehlerGesamt=0, ok=true, maxPoolLoopDelayP95Ms=1.71 ms, maxRssGesamtMb=401.8;
    Beleg LIVE-WPI9-2001-IONOS-APP137-2026-12-27.log) sowie App #147 (2026-12-28,
-   verifizierte IONOS-Messung ohne konkurrierende Last; P0-A5-Abgleich). Offen
-   bleibt ausschließlich die formale Betreiberfreigabe der Endwerte (BETREIBERFREIGABE_ENDWERTE).
+   verifizierte IONOS-Messung ohne konkurrierende Last; P0-A5-Abgleich).
+   Formale Betreiberfreigabe der Endwerte (BETREIBERFREIGABE_ENDWERTE / E2) erteilt am 2026-12-31.
    ========================================================================== */
 import { Worker } from "node:worker_threads";
 import { randomBytes, createHash } from "node:crypto";
 import { vorschlagBasis } from "./engine/planer-uebernahme.mjs";
 import { RECHENWORKER_MARKE } from "./planer-rechenworker.mjs";
 
-/** Kennzeichen aller Grenzwerte dieses Moduls (bleibt ehrlich offen bis alle B-4-Kriterien erfüllt sind). */
-export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
+/** Kennzeichen aller Grenzwerte dieses Moduls (freigegeben per Betreiberentscheidung E2 am 2026-12-31). */
+export const RECHENPOOL_FREIGABE = "freigegeben (E2, 2026-12-31)";
 
-/** Verifizierter WP-I9-/B-4-Nachweis auf Zielhardware (IONOS-VPS App #123, #132 und #137, 2026-12-26/27) samt offenem Restkriterium (19.02 / 20.01). */
+/** Verifizierter WP-I9-/B-4-Nachweis auf Zielhardware (IONOS-VPS App #123, #132 und #137, 2026-12-26/27); E2 erteilt am 2026-12-31 (19.02 / 20.01). */
 export const RECHENPOOL_WPI9_IONOS_NACHWEIS = Object.freeze({
   datum: "2026-12-26",
   umgebung: "IONOS-VPS App #132",
@@ -113,13 +113,11 @@ export const RECHENPOOL_WPI9_IONOS_NACHWEIS = Object.freeze({
     maxPoolLoopDelayP95Ms: 1.71,
     maxRssGesamtMb: 401.8,
   }),
-  offeneKriterien: Object.freeze([
-    "BETREIBERFREIGABE_ENDWERTE",
-  ]),
+  offeneKriterien: Object.freeze([]),
 });
 
 /**
- * Vorgabewerte (vorläufig, FREIGABE OFFEN). Referenz Entwicklungslaptop (docs/acc45/MESSUNG-LAST-PLANER.md): Planer synchron 7,9 s bei
+ * Vorgabewerte des Moduls (freigegeben per E2 am 2026-12-31; Betriebswerte in planer-auftrag.mjs PLANER_POOL_STANDARD). Referenz Entwicklungslaptop (docs/acc45/MESSUNG-LAST-PLANER.md): Planer synchron 7,9 s bei
  * 100, 15,9 s bei 120, 31,5 s bei 160 Personen; Aufwandsgrenze 1 Mio Einheiten ≈ 20–30 s; Speicher je Lauf ≤ 300 MB RSS.
  */
 export const RECHENPOOL_VORGABEN = Object.freeze({
@@ -334,8 +332,8 @@ export function rechenpoolVorpruefung(roh = {}, {
  * sowie App #137 400+1000 MA) und der explizit übergebenen Nachweis-/Freigabe-Flags.
  * Vergleicht Speicher artgleich (R4): Einzelfaden-Heap gegen 1-Faden-RSS (App #132: 161.6 MiB),
  * kumulierten Faden-Heap bei >= 2 Fäden gegen Gesamt-RSS (App #137: 401.8 MiB).
- * Öffnet keinerlei Schranke; `RECHENPOOL_FREIGABE` bleibt bis `BETREIBERFREIGABE_ENDWERTE`
- * unverändert „vorläufig, FREIGABE OFFEN“.
+ * Bleibt ohne explizit gesetzte Nachweis-/Freigabe-Flags strikt fail-closed;
+ * `RECHENPOOL_FREIGABE` steht seit E2 (2026-12-31) auf „freigegeben (E2, 2026-12-31)“.
  * @param {Record<string, any>} [roh]
  * @param {{ szenarioVieleFaden2048m?: boolean, paralleleAnfragelatenz?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
  */
@@ -380,7 +378,7 @@ export function rechenpoolFreigabeBericht(roh = {}, opt = {}) {
   if (!betreiberOk) restNachweise.push("BETREIBERFREIGABE_ENDWERTE");
   return Object.freeze({
     freigabe: RECHENPOOL_FREIGABE,
-    freigabeOffen: RECHENPOOL_FREIGABE === "vorläufig, FREIGABE OFFEN",
+    freigabeOffen: !RECHENPOOL_FREIGABE.startsWith("freigegeben"),
     bereitFuerFreigabe: restNachweise.length === 0,
     nachweis: RECHENPOOL_WPI9_IONOS_NACHWEIS,
     vorpruefung,

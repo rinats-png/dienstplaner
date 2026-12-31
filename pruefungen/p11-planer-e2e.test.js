@@ -337,7 +337,7 @@ describe("P11 — Vollstaendiger synthetischer E2E-Ablauf (19.02, 20.01, 20.03, 
   });
 
   it("1. 19.02: Rechenpool-Vorschlag -> Übernahme (Prüfung + Bestätigung) -> Rücknahme-Liste & Mandantentrennung", async () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     expect(rechenpoolFreigabeBericht().bereitFuerFreigabe).toBe(false);
 
     // RBAC fail-closed

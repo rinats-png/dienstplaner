@@ -2,8 +2,8 @@
    Wave 30 · Worker 10 — Planer & Rechenkern (19.02, 20.01, 20.03, 22.02)
 
    Geprüfte Invarianten & Regressionen:
-   - 19.02: RECHENPOOL_FREIGABE bleibt bis R14/Betreiberfreigabe unverändert
-     "vorläufig, FREIGABE OFFEN"; rechenpoolFreigabeBericht bleibt bei
+   - 19.02: RECHENPOOL_FREIGABE nach E2 "freigegeben (E2, 2026-12-31)";
+     rechenpoolFreigabeBericht bleibt bei
      abgeschlossenen B-4a/B-4b-Messungen aber fehlender Betreiberfreigabe
      fail-closed; einreihen() weist einzelne übergroße Bestände
      (bestandByte === Infinity) VOR structuredClone/vorschlagBasis mit
@@ -61,8 +61,8 @@ afterEach(async () => {
 });
 
 describe("Wave 30 · 19.02 Rechenpool Fail-Closed & B-4/R14-Gate", () => {
-  it("hält RECHENPOOL_FREIGABE offen und bewertet B-4a/B-4b ohne Betreiberfreigabe fail-closed", () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+  it("führt E2-Freigabe und bewertet B-4a/B-4b ohne übergebenes Flag weiter fail-closed", () => {
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     expect(speicherBedarfMb(PLANER_POOL_STANDARD)).toBeLessThanOrEqual(SPEICHER_BUDGET.containerMb);
 
     const bericht = rechenpoolFreigabeBericht(PLANER_POOL_STANDARD, {
@@ -70,7 +70,7 @@ describe("Wave 30 · 19.02 Rechenpool Fail-Closed & B-4/R14-Gate", () => {
       paralleleAnfragelatenz: true,
       betreiberFreigabe: false,
     });
-    expect(bericht.freigabeOffen).toBe(true);
+    expect(bericht.freigabeOffen).toBe(false);
     expect(bericht.bereitFuerFreigabe).toBe(false);
     expect(bericht.restNachweise).toEqual(["BETREIBERFREIGABE_ENDWERTE"]);
   });
