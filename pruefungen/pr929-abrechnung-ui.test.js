@@ -394,4 +394,83 @@ describe("PR #929 W-R15 + W-R16: rechnungenAuswahl, Mahnstopp & gesperrter Live-
       grund: "Klärung abgeschlossen",
     });
   });
+
+  it("blockiert doppelten Submit in korrekturSpeichern solange laeuft === true", async () => {
+    let resolveFetch;
+    const fetchSpy = vi.fn(() => new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const treiber = erzeugeHooksTreiber();
+    vi.resetModules();
+    vi.doMock("react", () => ({
+      default: treiber.reactMock,
+      ...treiber.reactMock,
+    }));
+    const mod = await import("../src/komponenten/abrechnung/offene-posten-export-panel.jsx");
+    const Panel = mod.OffenePostenExportPanel;
+
+    const props = {
+      demo: false,
+      bereich: "offene-posten",
+      initialDaten: {
+        alterung: [],
+        offenePosten: [
+          { id: "re-kor", rechnungsNummer: "RE-KOR-1", kunde: "K1", offenEuro: 100, mahnstopp: false },
+        ],
+      },
+    };
+
+    let baum = treiber.render(Panel, props);
+    const rechnungsFeld = findeAlleElemente(
+      baum,
+      (el) => el && el.props && el.props.label === "Originalrechnung (verknüpft)",
+    )[0];
+    rechnungsFeld.props.children.props.onChange({ target: { value: "re-kor" } });
+
+    const grundArea = findeAlleElemente(
+      baum,
+      (el) => el && el.type === "textarea" && el.props && typeof el.props.onChange === "function",
+    )[0];
+    grundArea.props.onChange({ target: { value: "Dokumentierter Stornogrund für Testlauf" } });
+
+    baum = treiber.render(Panel, props);
+    const form = findeAlleElemente(
+      baum,
+      (el) => el && el.type === "form" && el.props && typeof el.props.onSubmit === "function",
+    )[0];
+    const submitPromise = form.props.onSubmit({ preventDefault: vi.fn() });
+    baum = treiber.render(Panel, props);
+
+    const submitBtnWaehrend = findeAlleElemente(
+      baum,
+      (el) => el && el.props && el.props.type === "submit" && textInhalt(el.props.children) === "Korrekturbeleg als Entwurf anlegen",
+    )[0];
+    expect(submitBtnWaehrend.props.disabled).toBe(true);
+
+    // Zweites Submit (z. B. Enter-Taste im Formular) waehrend laeuft === true darf keinen zweiten POST ausloesen.
+    const formWaehrend = findeAlleElemente(
+      baum,
+      (el) => el && el.type === "form" && el.props && typeof el.props.onSubmit === "function",
+    )[0];
+    const prevent2 = vi.fn();
+    await formWaehrend.props.onSubmit({ preventDefault: prevent2 });
+    expect(prevent2).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    resolveFetch({
+      ok: true,
+      json: async () => ({ ok: true, daten: { ok: true } }),
+    });
+    await submitPromise;
+
+    baum = treiber.render(Panel, props);
+    const submitBtnDanach = findeAlleElemente(
+      baum,
+      (el) => el && el.props && el.props.type === "submit" && textInhalt(el.props.children) === "Korrekturbeleg als Entwurf anlegen",
+    )[0];
+    expect(submitBtnDanach.props.disabled).toBe(false);
+    expect(textInhalt(baum)).toContain("Korrektur (storno) zur Rechnung re-kor als Entwurf protokolliert.");
+  });
 });

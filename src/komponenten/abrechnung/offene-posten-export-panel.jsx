@@ -471,7 +471,7 @@ export function OffenePostenExportPanel({
 
   const korrekturSpeichern = async (ev) => {
     ev.preventDefault();
-    if (istDemo) return;
+    if (istDemo || laeuft) return;
     if (!korrekturRechnungId) {
       setFehler("Bitte zuerst die Originalrechnung auswählen.");
       return;
