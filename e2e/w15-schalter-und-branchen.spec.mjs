@@ -520,7 +520,7 @@ test("4a. Sicherheit: posten, wachbuch (Mitbestimmung), objektbericht (Mitbestim
 
   await geheZu(page, "Betrieb");
   await expect(bereich(page)).toBeVisible({ timeout: 20_000 });
-  await expect(bereich(page).getByRole("article")).toHaveCount(12);
+  await expect(bereich(page).getByRole("article")).toHaveCount(16);
 
   // 1) posten
   await modulEinschalten(page, "Objektbezogene Posten");
