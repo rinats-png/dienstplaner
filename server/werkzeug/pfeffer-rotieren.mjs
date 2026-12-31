@@ -1069,13 +1069,18 @@ function kapselReVerschluesseln(kapsel, altKey, neuKey, altId, neuId, laufNonce)
   if (typeof kapsel.iv !== "string" || typeof kapsel.tag !== "string" || typeof kapsel.daten !== "string") {
     throw new CliFehler("Unvollständige 2FA-Kapsel beim Re-Keying.", 3);
   }
+  const ivBuf = Buffer.from(kapsel.iv, "base64");
+  const tagBuf = Buffer.from(kapsel.tag, "base64");
+  if (ivBuf.length !== 12 || tagBuf.length !== 16) {
+    throw new CliFehler("Ungültige IV- oder Auth-Tag-Länge in 2FA-Kapsel beim Re-Keying.", 3);
+  }
   /** @type {Buffer|null} */ let p1 = null;
   /** @type {Buffer|null} */ let p2 = null;
   /** @type {Buffer|null} */ let klar = null;
   try {
-    const decipher = createDecipheriv("aes-256-gcm", altKey, Buffer.from(kapsel.iv, "base64"));
+    const decipher = createDecipheriv("aes-256-gcm", altKey, ivBuf, { authTagLength: 16 });
     if (kapsel.v === 2) decipher.setAAD(Buffer.from(`zweifaktor:${altId}`));
-    decipher.setAuthTag(Buffer.from(kapsel.tag, "base64"));
+    decipher.setAuthTag(tagBuf);
     p1 = decipher.update(Buffer.from(kapsel.daten, "base64"));
     p2 = decipher.final();
     klar = Buffer.concat([p1, p2]);
@@ -1120,8 +1125,14 @@ async function kapselnFingerabdrueckePruefen(store, pfeffer, erwartet, laufNonce
       }
       for (const [feld, kapsel] of teile) {
         if (kapsel === null || kapsel === undefined) continue;
-        if (!istObjekt(kapsel) || kapsel.v !== 2) {
-          throw new CliFehler("Gegenprobe fehlgeschlagen: mindestens eine 2FA-Kapsel liegt nicht im Format v2 vor.", 3);
+        if (!istObjekt(kapsel) || kapsel.v !== 2
+          || typeof kapsel.iv !== "string" || typeof kapsel.tag !== "string" || typeof kapsel.daten !== "string") {
+          throw new CliFehler("Gegenprobe fehlgeschlagen: mindestens eine 2FA-Kapsel liegt nicht im gültigen Format v2 vor.", 3);
+        }
+        const ivBuf = Buffer.from(kapsel.iv, "base64");
+        const tagBuf = Buffer.from(kapsel.tag, "base64");
+        if (ivBuf.length !== 12 || tagBuf.length !== 16) {
+          throw new CliFehler("Gegenprobe fehlgeschlagen: ungültige IV- oder Auth-Tag-Länge in 2FA-Kapsel.", 3);
         }
         const sollFp = erwartet.get(`${b.key}#${feld}`);
         if (!sollFp) {
@@ -1131,9 +1142,9 @@ async function kapselnFingerabdrueckePruefen(store, pfeffer, erwartet, laufNonce
         /** @type {Buffer|null} */ let p2 = null;
         /** @type {Buffer|null} */ let klar = null;
         try {
-          const d = createDecipheriv("aes-256-gcm", key, Buffer.from(kapsel.iv, "base64"));
+          const d = createDecipheriv("aes-256-gcm", key, ivBuf, { authTagLength: 16 });
           d.setAAD(Buffer.from(`zweifaktor:${id}`));
-          d.setAuthTag(Buffer.from(kapsel.tag, "base64"));
+          d.setAuthTag(tagBuf);
           p1 = d.update(Buffer.from(kapsel.daten, "base64"));
           p2 = d.final();
           klar = Buffer.concat([p1, p2]);
@@ -1216,6 +1227,9 @@ function envPfefferErsetzen(originalBuf, altPfeffer, neuPfeffer) {
     }
     if (q && neuPfeffer.includes(q)) {
       throw new CliFehler("CENTRIC_PFEFFER_NEU enthält das Anführungszeichen der `--env-datei` und kann nicht sicher gequotet werden.", 2);
+    }
+    if (q === "\"" && /[$`\\]/.test(neuPfeffer)) {
+      throw new CliFehler("CENTRIC_PFEFFER_NEU enthält Shell-Sonderzeichen innerhalb doppelter Anführungszeichen in `--env-datei`.", 2);
     }
     if (!q && /[\s#]/.test(neuPfeffer)) {
       throw new CliFehler("CENTRIC_PFEFFER_NEU enthält Leer- oder Kommentarzeichen ohne Quoting in `--env-datei`.", 2);
@@ -2177,6 +2191,8 @@ async function stagingReKeyen({
   const kontoBlobs = await store.list({ prefix: "konto:" });
   /** @type {Array<{ oldSchl: string, newSchl: string, daten: any, meta: any }>} */
   const migrierteKonten = [];
+  /** @type {Set<string>} */
+  const neueKontoKeys = new Set();
 
   for (const b of kontoBlobs.blobs) {
     const oldSchl = b.key.slice("konto:".length);
@@ -2194,6 +2210,11 @@ async function stagingReKeyen({
     }
     const zielSchl = codeMap.get(oldSchl);
     if (zielSchl && typeof zielSchl === "string" && zielSchl !== oldSchl) {
+      const neuerKontoKey = `konto:${zielSchl}`;
+      if (neueKontoKeys.has(neuerKontoKey)) {
+        throw new CliFehler("Kollision beim Re-Keying von `konto:*`-Einträgen.", 1);
+      }
+      neueKontoKeys.add(neuerKontoKey);
       if (k.zweiterFaktor === true) {
         const oldFId = k.rolle === "betreiber"
           ? betreiberZweifaktorId(oldSchl)
@@ -2259,10 +2280,16 @@ async function stagingReKeyen({
     const zfBlobs = await store.list({ prefix: "zweifaktor:" });
     /** @type {Array<{ oldKey: string, newKey: string, daten: any, meta: any }>} */
     const zfAenderungen = [];
+    /** @type {Set<string>} */
+    const neueZfKeys = new Set();
     for (const b of zfBlobs.blobs) {
       const oldId = b.key.slice("zweifaktor:".length);
       const newId = faktorIdMap.get(oldId) ?? oldId;
       const newKey = `zweifaktor:${newId}`;
+      if (neueZfKeys.has(newKey)) {
+        throw new CliFehler("Kollision beim Re-Keying von `zweifaktor:*`-Einträgen.", 1);
+      }
+      neueZfKeys.add(newKey);
       const u = await store.getUmschlag(b.key);
       if (!u || !istObjekt(u.daten)) throw new CliFehler("Ungültiger zweifaktor-Eintrag beim Re-Keying.", 3);
       const e = { ...u.daten };
@@ -3038,6 +3065,9 @@ async function backupIntegritaetPruefen(backupDir) {
     if (!istObjekt(d) || typeof d.pfad !== "string" || typeof d.sha256 !== "string" || !HEX64_RE.test(d.sha256)) {
       throw new CliFehler("manifest.json enthält ungültige Dateieinträge.", 1);
     }
+    if (d.pfad === MANIFEST_JSON || d.pfad === MANIFEST_ENV || manifestDateien.has(d.pfad)) {
+      throw new CliFehler("manifest.json enthält unzulässige oder doppelte Dateieinträge.", 1);
+    }
     const sollHash = soll.get(d.pfad);
     if (!sollHash || !gleichFest(sollHash, d.sha256)) {
       throw new CliFehler("manifest.json stimmt nicht mit SHA256SUMS überein.", 1);
@@ -3125,8 +3155,9 @@ async function rollbackAusfuehren({ rollbackDirRoh, datenRoh, zustandRoh, envDat
 
   const jetztIso = new Date().toISOString();
   const stempel = utcStempel(jetztIso);
-  const datenStaging = `${daten}.rollback-staging-${stempel}`;
-  const zustandStaging = `${zustand}.rollback-staging-${stempel}`;
+  const laufId = randomBytes(4).toString("hex");
+  const datenStaging = `${daten}.rollback-staging-${stempel}-${laufId}`;
+  const zustandStaging = `${zustand}.rollback-staging-${stempel}-${laufId}`;
   const datenVor = `${daten}.vor-rollback-${stempel}`;
   const zustandVor = `${zustand}.vor-rollback-${stempel}`;
   let datenGetauscht = false;
@@ -3338,8 +3369,9 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
 
     const jetztIso = new Date().toISOString();
     const stempel = utcStempel(jetztIso);
-    const datenStaging = `${daten}.staging-${stempel}`;
-    const zustandStaging = `${zustand}.staging-${stempel}`;
+    const laufId = randomBytes(4).toString("hex");
+    const datenStaging = `${daten}.staging-${stempel}-${laufId}`;
+    const zustandStaging = `${zustand}.staging-${stempel}-${laufId}`;
     const datenVor = `${daten}.vor-rotation-${stempel}`;
     const zustandVor = `${zustand}.vor-rotation-${stempel}`;
     const laufNonce = randomBytes(32);

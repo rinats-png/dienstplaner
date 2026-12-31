@@ -1521,5 +1521,84 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
       expect(baumAbdruck(daten)).toBe(nach1Daten);
       expect(baumAbdruck(zustand)).toBe(nach1Zustand);
     });
+
+    it("weist Ziel-ID-Kollisionen, Shell-Sonderzeichen in doppelten .env-Quotes und verkürztes GCM-Auth-Tag fail-closed ab", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const vorDaten = baumAbdruck(daten);
+      const vorZustand = baumAbdruck(zustand);
+      const vorEnv = sha256(readFileSync(fx.envPfad));
+
+      // (1) Ziel-Kollision in konto:* (zwei Codes auf denselben Zielschlüssel) → Exit 1
+      process.env.CENTRIC_PFEFFER = altPfeffer;
+      const leitungAlt = ablageSchluessel(fx.codeLeitung);
+      const zielGemeinsam = `p1:${"c".repeat(64)}`;
+      const kontoKoll = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", path.join(basis, "backup-koll-konto"),
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer }, {
+        codeZuordnung: new Map([
+          [fx.betreiberSchl, zielGemeinsam],
+          [leitungAlt, zielGemeinsam],
+        ]),
+      });
+      expect(kontoKoll.code).toBe(1);
+      expect(kontoKoll.text).toMatch(/Kollision/);
+      expect(baumAbdruck(daten)).toBe(vorDaten);
+
+      // (1b) Ziel-Kollision in zweifaktor:* (Betreiber-Faktor auf bestehende Konto-Faktor-ID?)
+      // Zwei verschiedene Ziel-Codes mit zweiterFaktor:true vs. bereits bestehender ungemappter zweifaktor-ID:
+      const zielAufExist = `p1:${"d".repeat(64)}`;
+      const kIdExist = betreiberZweifaktorId(zielAufExist);
+      await fx.store.setJSON(`zweifaktor:${kIdExist}`, {
+        stand: "aktiv",
+        geheimnis: verschluesseln(randomBytes(20), kIdExist),
+      });
+      const zfKoll = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", path.join(basis, "backup-koll-zf"),
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer }, {
+        codeZuordnung: new Map([[fx.betreiberSchl, zielAufExist]]),
+      });
+      expect(zfKoll.code).toBe(1);
+      expect(zfKoll.text).toMatch(/Kollision/);
+      await fx.store.delete(`zweifaktor:${kIdExist}`);
+      expect(baumAbdruck(daten)).toBe(vorDaten);
+
+      // (2) `$` (und Backtick / Backslash) in doppelten Anführungszeichen von --env-datei → Exit 2
+      for (const zeichen of ["$", "`", "\\"]) {
+        const schlechtNeu = `${neuPfeffer.slice(0, 20)}${zeichen}${neuPfeffer.slice(21)}`;
+        const rEnv = await ausfuehren([
+          "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+          "--daten", daten, "--zustand", zustand,
+          "--backup-dir", path.join(basis, `backup-env-${zeichen.charCodeAt(0)}`),
+          "--env-datei", fx.envPfad,
+        ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: schlechtNeu });
+        expect(rEnv.code, `zeichen=${zeichen}`).toBe(2);
+        expect(rEnv.text).not.toContain(schlechtNeu);
+      }
+      expect(sha256(readFileSync(fx.envPfad))).toBe(vorEnv);
+
+      // (3) Verkürztes GCM-Auth-Tag (12 B statt 16 B) in Staging-Gegenprobe → Exit 3
+      const rTag = await ausfuehren([
+        "--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", path.join(basis, "backup-short-tag"),
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer }, {
+        onStage(phase) {
+          if (phase !== "nach-rekeying") return;
+          const staging = readdirSync(basis).find((n) => n.startsWith("daten.staging-"));
+          const dir = path.join(basis, staging, "centric");
+          const zfFile = readdirSync(dir).find((n) => n.startsWith("zweifaktor%3A") && !n.includes("nachweis"));
+          const p = path.join(dir, zfFile);
+          const obj = JSON.parse(readFileSync(p, "utf8"));
+          if (obj.daten.geheimnis) {
+            obj.daten.geheimnis.tag = Buffer.from(obj.daten.geheimnis.tag, "base64").subarray(0, 12).toString("base64");
+          }
+          writeFileSync(p, JSON.stringify(obj), { mode: 0o600 });
+        },
+      });
+      expect(rTag.code).toBe(3);
+      expect(baumAbdruck(daten)).toBe(vorDaten);
+      expect(baumAbdruck(zustand)).toBe(vorZustand);
+    });
   });
 });
