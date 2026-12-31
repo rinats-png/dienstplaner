@@ -9,6 +9,7 @@ import { erzeugeHttpTransport, GEMINI_SYSTEM_ANWEISUNG } from "../server/lib/int
 import { zuordnungErstellen } from "../server/lib/intelligence/monitoring/kunden-zuordnung.mjs";
 import { Kapazitaetsvorschau } from "../src/ansichten/kapazitaetsvorschau.jsx";
 import { AntraegeGeteilt } from "../src/ansichten/antraegegeteilt.jsx";
+import { csvText, csvFeld } from "../src/csvfeld.js";
 
 const h = React.createElement;
 const WURZEL = join(import.meta.dirname, "..");
@@ -26,29 +27,35 @@ describe("W30-W17 · Offene Befunde (P0–P3 & PASS_WITH_NOTES)", () => {
       ["ghr", "_", "FakeRefreshToken012345678"].join(""),
     ];
 
-    it("maskiert ASIA- und gh[ousr]_-Token in auditDetailsBereinigen ohne Fehlalarm auf 'task-'", () => {
+    it("maskiert ASIA-, gh[ousr]_- und echte sk--Token (nach Leerzeichen/=) in auditDetailsBereinigen ohne Fehlalarm auf 'task-'", () => {
       const tokens = tokenMuster();
+      const skSpace = ["sk-proj", "-", "FakeKey0123456789abcdef"].join("");
+      const skEq = ["sk", "-", "0123456789abcdef0123"].join("");
       const sauber = auditDetailsBereinigen({
-        hinweis: `Fehler ${tokens.join(" | ")} task-0123456789abcdef risk-0123456789abcdef`,
+        hinweis: `Fehler ${tokens.join(" | ")} ${skSpace} key=${skEq} task-0123456789abcdef risk-0123456789abcdef`,
       });
-      for (const tok of tokens) {
+      for (const tok of [...tokens, skSpace, skEq]) {
         expect(sauber.hinweis, tok).not.toContain(tok);
       }
       expect(sauber.hinweis).toContain("[ENTFERNT]");
+      expect(sauber.hinweis).toContain("key=[ENTFERNT]");
       expect(sauber.hinweis).toContain("task-0123456789abcdef");
       expect(sauber.hinweis).toContain("risk-0123456789abcdef");
     });
 
-    it("maskiert ASIA- und gh[ousr]_-Token in textFuerAblageBereinigen ohne Fehlalarm auf 'task-'", () => {
+    it("maskiert ASIA-, gh[ousr]_- und echte sk--Token (nach Leerzeichen/=) in textFuerAblageBereinigen ohne Fehlalarm auf 'task-'", () => {
       const tokens = tokenMuster();
+      const skSpace = ["sk-proj", "-", "FakeKey0123456789abcdef"].join("");
+      const skEq = ["sk", "-", "0123456789abcdef0123"].join("");
       const sauber = textFuerAblageBereinigen(
-        `Fehler ${tokens.join(" | ")} task-0123456789abcdef`,
+        `Fehler ${tokens.join(" | ")} ${skSpace} key=${skEq} task-0123456789abcdef`,
         500,
       );
-      for (const tok of tokens) {
+      for (const tok of [...tokens, skSpace, skEq]) {
         expect(sauber, tok).not.toContain(tok);
       }
       expect(sauber).toContain("[ENTFERNT]");
+      expect(sauber).toContain("key=[ENTFERNT]");
       expect(sauber).toContain("task-0123456789abcdef");
     });
   });
@@ -83,6 +90,30 @@ describe("W30-W17 · Offene Befunde (P0–P3 & PASS_WITH_NOTES)", () => {
       expect(rF9Null.status).toBe(200);
       expect(prompts[0]).toBe(GEMINI_SYSTEM_ANWEISUNG);
 
+      const rF9Undef = await transport({
+        modell: "gemini-3.5-flash-lite",
+        maxAusgabeTokens: 200,
+        funktion: "F9",
+        stufe: 1,
+        schemaVersion: "1.0",
+        paket: undefined,
+        schluessel: "sk-test-synthetisch-0123456789",
+      });
+      expect(rF9Undef.status).toBe(200);
+      expect(prompts[1]).toBe(GEMINI_SYSTEM_ANWEISUNG);
+
+      const rF9Arr = await transport({
+        modell: "gemini-3.5-flash-lite",
+        maxAusgabeTokens: 200,
+        funktion: "F9",
+        stufe: 1,
+        schemaVersion: "1.0",
+        paket: [],
+        schluessel: "sk-test-synthetisch-0123456789",
+      });
+      expect(rF9Arr.status).toBe(200);
+      expect(prompts[2]).toBe(GEMINI_SYSTEM_ANWEISUNG);
+
       await transport({
         modell: "gemini-3.5-flash-lite",
         maxAusgabeTokens: 200,
@@ -98,7 +129,7 @@ describe("W30-W17 · Offene Befunde (P0–P3 & PASS_WITH_NOTES)", () => {
         },
         schluessel: "sk-test-synthetisch-0123456789",
       });
-      expect(prompts[1]).toBe(GEMINI_SYSTEM_ANWEISUNG);
+      expect(prompts[3]).toBe(GEMINI_SYSTEM_ANWEISUNG);
     });
   });
 
@@ -226,18 +257,76 @@ describe("W30-W17 · Offene Befunde (P0–P3 & PASS_WITH_NOTES)", () => {
       expect(html).not.toMatch(/width:0%[^"]*border-right:2px solid/);
       expect(html).not.toContain("<kbd class=\"taste\">J</kbd>");
     });
+
+    it("behält den 2px-Marker bei 'unter 1 %' (w.abwesend > 0, w.quote === 0)", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+      const personen = Array.from({ length: 201 }, (_, i) => ({
+        id: `p${i}`,
+        vorname: "V",
+        nachname: `N${i}`,
+        rolle: i === 0 ? "leitung" : "mitarbeiter",
+        bereich: i === 0 ? "ALLE" : "e1",
+        status: "aktiv",
+        eintritt: "2026-01-01",
+        gruppe: 0,
+        qualifikationen: [],
+      }));
+      let html = "";
+      try {
+        html = renderToStaticMarkup(h(AntraegeGeteilt, {
+          sitz: {
+            person: personen[0],
+            mandant: {
+              id: "m-w17-ant-u1",
+              name: "Test",
+              einheiten: [{ id: "e1", name: "Bereich A", soll: { F: 1 } }],
+              dienstarten: [{ id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30, aktiv: true }],
+              personen,
+              gruppen: [{ id: 0, name: "Gruppe 1", folge: ["F", "F", "X", "X"] }],
+              anker: "2026-01-05",
+              abweichungen: {},
+              abwesenheiten: [{ id: "ab1", personId: "p1", art: "urlaub", von: "2026-12-22", bis: "2026-12-22" }],
+              anfragen: [],
+              einstellungen: {},
+            },
+          },
+          akt: {},
+        }));
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(html).toContain("unter 1 % abwesend");
+      expect(html).toMatch(/width:0%[^"]*border-right:2px solid/);
+    });
   });
 
-  describe("6. W27-03 § 5 #2 (Legacy datevCSV in src/pruefung.jsx nutzt csvText-Formelschutz & 8 Spalten)", () => {
-    it("escapet Formel-Injection über csvText und führt die kanonischen 8 Spalten (Monat;Jahr)", () => {
+  describe("6. W27-03 § 5 #2 (Legacy datevCSV in src/pruefung.jsx nutzt csvText/csvFeld & 8 Spalten)", () => {
+    it("escapet Formel-Injection über csvText, führt Zahlen über csvFeld (unquoted Dezimal-/Negativstunde) und nutzt 8 Spalten", () => {
       const quelle = readFileSync(join(WURZEL, "src/pruefung.jsx"), "utf8");
-      expect(quelle).toMatch(/import\s+\{[^}]*\bcsvText\b[^}]*\}\s+from\s+"\.\/csvfeld\.js"/);
+      expect(quelle).toMatch(/import\s+\{\s*csvText,\s*csvFeld\s*\}\s+from\s+"\.\/csvfeld\.js"/);
       const start = quelle.indexOf("function datevCSV(");
       expect(start).toBeGreaterThan(-1);
-      const rumpf = quelle.slice(start, start + 520);
-      expect(rumpf).toContain('"Monat", "Jahr"');
-      expect(rumpf).toContain("csvText");
-      expect(rumpf).not.toContain('"Abrechnungsmonat"');
+      const end = quelle.indexOf("\n}", start);
+      const fnQuelle = quelle.slice(start, end + 2);
+      const n2 = (x) => Number(x).toFixed(2).replace(".", ",");
+      const saetze = [
+        { personalnummer: "001", nachname: "=CMD|' /C calc'!A0", vorname: "@SUM(A1:A2)", lohnart: "1400", bezeichnung: "Zuschlag Nacht; steuerfrei", stunden: 12.5, monat: "2026-12" },
+        { personalnummer: "002", nachname: "Beispiel", vorname: "Alex", lohnart: "1200", bezeichnung: "Mehrarbeit", stunden: -2.5, monat: "2026-12" },
+      ];
+      const datevCSVFn = new Function("datevSaetze", "csvText", "csvFeld", "n2", `${fnQuelle}\nreturn datevCSV;`)(
+        () => saetze,
+        csvText,
+        csvFeld,
+        n2,
+      );
+      const csv = datevCSVFn({}, "2026-12");
+      expect(csv.startsWith("\uFEFF")).toBe(true);
+      const zeilen = csv.slice(1).split("\r\n");
+      expect(zeilen).toHaveLength(3);
+      expect(zeilen[0]).toBe("Personalnummer;Nachname;Vorname;Lohnart;Bezeichnung;Stunden;Monat;Jahr");
+      expect(zeilen[1]).toBe(`001;'=CMD|' /C calc'!A0;'@SUM(A1:A2);1400;"Zuschlag Nacht; steuerfrei";12,50;12;2026`);
+      expect(zeilen[2]).toBe("002;Beispiel;Alex;1200;Mehrarbeit;-2,50;12;2026");
     });
   });
 });

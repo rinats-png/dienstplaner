@@ -313,7 +313,7 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
                         <div style={{ height: 12, borderRadius: "var(--v4-r-klein)", background: C.bg,
                           position: "relative", overflow: "hidden" }}>
                           <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${Math.min(100, w.quote)}%`,
-                            background: `${farbe}2E`, borderRight: w.quote > 0 ? `2px solid ${farbe}` : "none",
+                            background: `${farbe}2E`, borderRight: w.quote > 0 || w.abwesend > 0 ? `2px solid ${farbe}` : "none",
                             transition: "width .25s" }} />
                         </div>
                       </div>
