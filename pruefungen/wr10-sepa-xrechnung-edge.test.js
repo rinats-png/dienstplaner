@@ -842,4 +842,35 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
       expect.stringContaining("BR-DE-16"),
     ]));
   });
+
+  it("verhindert § 19 / § 14c UStG-Widerspruch bei Kleinunternehmer mit USt > 0 % oder steuerCent != 0", () => {
+    const kleinMitUst = vollXrechnung({
+      betreiber: { kleinunternehmer: true },
+      steuersatz: 19,
+      positionen: [{ text: "Widersprüchliche Leistung", menge: "1", einzelCent: 10000, steuersatz: 19 }],
+    });
+    expect(() => rechnungPdfErzeugen(kleinMitUst)).toThrow(/19 UStG|14c UStG/);
+    expect(() => xrechnungXmlErzeugen(kleinMitUst, { strict: true })).toThrow(XRechnungValidierungsFehler);
+    const entwurf = xrechnungXmlErzeugen({ ...kleinMitUst, istTestrechnung: true });
+    expect(entwurf.en16931.ok).toBe(false);
+    expect(entwurf.en16931.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("14c UStG")]));
+
+    const kleinOhneSteuersatz = vollXrechnung({
+      betreiber: { kleinunternehmer: true },
+      steuersatz: undefined,
+      positionen: [{ text: "Ohne Steuersatzangabe", menge: "1", einzelCent: 5000 }],
+    });
+    expect(() => rechnungPdfErzeugen(kleinOhneSteuersatz)).toThrow(/19 UStG|14c UStG/);
+    expect(() => xrechnungXmlErzeugen(kleinOhneSteuersatz, { strict: true })).toThrow(XRechnungValidierungsFehler);
+
+    const kleinMitSteuerCent = vollXrechnung({
+      betreiber: { kleinunternehmer: true },
+      steuersatz: 0,
+      steuerCent: 100,
+      bruttoCent: 5100,
+      positionen: [{ text: "Inconsistent SteuerCent", menge: "1", einzelCent: 5000, steuersatz: 0 }],
+    });
+    expect(() => rechnungPdfErzeugen(kleinMitSteuerCent)).toThrow(/19 UStG|14c UStG/);
+    expect(() => xrechnungXmlErzeugen(kleinMitSteuerCent, { strict: true })).toThrow(XRechnungValidierungsFehler);
+  });
 });

@@ -796,7 +796,14 @@ export function betreiberKpisBerechnen(eingabe = {}) {
 }
 
 function spaltenUndZeilen(art, zustand, { zeitraumVon, zeitraumBis, stichtag, waehrung = null, verzugAuswertenFn }) {
-  const echteRechnungen = zustand.rechnungen.filter((r) => r && !r.istEntwurf && !r.istTestrechnung);
+  const zielWaehrung = waehrung !== null && waehrung !== undefined ? waehrungCode(waehrung) : null;
+  if (waehrung !== null && waehrung !== undefined && !zielWaehrung) {
+    throw new Error("WAEHRUNG_UNGUELTIG");
+  }
+  const echteRechnungen = zustand.rechnungen.filter((r) => (
+    r && !r.istEntwurf && !r.istTestrechnung
+    && (!zielWaehrung || waehrungCode(r.waehrung ?? "EUR") === zielWaehrung)
+  ));
   const rechnungenById = new Map(echteRechnungen.map((r) => [r.id, r]));
 
   if (art === "rechnungsjournal") {

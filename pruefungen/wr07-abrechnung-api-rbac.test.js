@@ -906,4 +906,74 @@ describe("WR-07 / W-R22 — Abrechnungs-API Sicherheit & Fail-Closed", () => {
       else await store.setJSON(vertraegeKey, altVertraege);
     }
   });
+
+  it("rechnet Monats- und Jahreswechsel in /api/abrechnung/uebersicht & /angebote nach Europe/Berlin (statt UTC)", async () => {
+    const angeboteKey = "abrechnung:angebote:zustand";
+    const altAngebote = await store.get(angeboteKey, { type: "json" });
+    try {
+      const vorSilvester = erzeugeAbrechnungHandler(basisDeps({ deps: { jetztIso: "2026-12-31T22:59:59.000Z" } }).deps);
+      const rVor = await vorSilvester(baueReq("/api/abrechnung/uebersicht"));
+      const jVor = await rVor.json();
+      expect(rVor.status).toBe(200);
+      expect(jVor.daten).toMatchObject({ zeitraumVon: "2026-12-01", zeitraumBis: "2026-12-31", stichtag: "2026-12-31" });
+
+      const nachSilvester = erzeugeAbrechnungHandler(basisDeps({ deps: { jetztIso: "2026-12-31T23:00:00.000Z" } }).deps);
+      const rNach = await nachSilvester(baueReq("/api/abrechnung/uebersicht"));
+      const jNach = await rNach.json();
+      expect(rNach.status).toBe(200);
+      expect(jNach.daten).toMatchObject({ zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", stichtag: "2027-01-31" });
+
+      const sommerwechsel = erzeugeAbrechnungHandler(basisDeps({ deps: { jetztIso: "2026-03-31T22:00:00.000Z" } }).deps);
+      const rSommer = await sommerwechsel(baueReq("/api/abrechnung/uebersicht"));
+      const jSommer = await rSommer.json();
+      expect(rSommer.status).toBe(200);
+      expect(jSommer.daten).toMatchObject({ zeitraumVon: "2026-04-01", zeitraumBis: "2026-04-30", stichtag: "2026-04-30" });
+
+      // Angebot mit gueltigBis 2026-03-31 darf um 2026-03-31T22:30:00Z (= 2026-04-01 00:30 CEST Berlin) nicht mehr bestätigt werden.
+      const hAnlegen = erzeugeAbrechnungHandler(basisDeps({ deps: { jetztIso: "2026-03-20T10:00:00.000Z" } }).deps);
+      const rNeu = await hAnlegen(baueReq("/api/abrechnung/angebote", {
+        methode: "POST",
+        body: {
+          angebot: {
+            angebotId: "ang-tz-1",
+            raum: "raum-tz",
+            mandantId: "m-tz-1",
+            erstelltAm: "2026-03-20",
+            gueltigBis: "2026-03-31",
+            durch: "betreiber",
+            tarifId: "basis",
+            positionen: [{ id: "p1", art: "grundtarif", bezeichnung: "Basis-Paket", menge: 1, einzelpreisCent: 8900, intervall: "monatlich" }],
+          },
+        },
+      }));
+      expect(rNeu.status).toBe(201);
+      const rSend = await hAnlegen(baueReq("/api/abrechnung/angebote", {
+        methode: "POST",
+        body: { aktion: "status", angebotId: "ang-tz-1", nach: "gesendet" },
+      }));
+      expect(rSend.status).toBe(200);
+
+      const hNachMitternacht = erzeugeAbrechnungHandler(basisDeps({ deps: { jetztIso: "2026-03-31T22:30:00.000Z" } }).deps);
+      const rAblauf = await hNachMitternacht(baueReq("/api/abrechnung/angebote", {
+        methode: "POST",
+        body: {
+          aktion: "status",
+          angebotId: "ang-tz-1",
+          nach: "bestaetigt",
+          bestaetigungNachweis: {
+            art: "angebot_bestaetigung",
+            referenz: "REF-TZ-1",
+            bestaetigtAm: "2026-04-01",
+            bestaetigtDurch: "kunde-tz",
+          },
+        },
+      }));
+      const jAblauf = await rAblauf.json();
+      expect(rAblauf.status).toBe(422);
+      expect(jAblauf.code).toBe("ANGEBOT_ABGELAUFEN");
+    } finally {
+      if (altAngebote === null || altAngebote === undefined) await store.delete?.(angeboteKey);
+      else await store.setJSON(angeboteKey, altAngebote);
+    }
+  });
 });

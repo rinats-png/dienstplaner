@@ -33,6 +33,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { voruebergehend } from "../lib/bestand.mjs";
+import { isoKalendertag } from "../lib/betriebszeit.mjs";
 import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
@@ -597,9 +598,7 @@ function hasOwn(obj, key) {
 }
 
 function heuteAusIso(jetztIso) {
-  return typeof jetztIso === "string" && /^\d{4}-\d{2}-\d{2}/.test(jetztIso)
-    ? jetztIso.slice(0, 10)
-    : "2026-01-01";
+  return isoKalendertag(jetztIso) || "2026-01-01";
 }
 
 function monatsEnde(monat) {

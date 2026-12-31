@@ -506,4 +506,38 @@ describe("WR-06: Betreiber-KPIs & Buchhaltungsexporte (CSV, DATEV EXTF, XLSX, ZI
     expect(opDatev.zeilenAnzahl).toBe(1);
     expect(opDatev.daten).toContain('60,00;"S";"EUR";10000;8400;1601;RE-2027-001;');
   });
+
+  it("filtert waehrung konsistent in Journal- und OP-Exporten und weist ungültige Währungscodes ab", () => {
+    let z = zustandErstellen({
+      rechnungen: [
+        { id: "re-eur", mandantId: "m-eur", rechnungsNummer: "RE-EUR-1", ausgestelltAm: "2027-01-02", faelligAm: "2027-01-16", nettoCent: 10000, bruttoCent: 11900, waehrung: "EUR" },
+        { id: "re-usd", mandantId: "m-usd", rechnungsNummer: "RE-USD-1", ausgestelltAm: "2027-01-03", faelligAm: "2027-01-17", nettoCent: 20000, bruttoCent: 20000, waehrung: "USD" },
+      ],
+    });
+    z = zahlungVerbuchen(z, { ereignisId: "z-eur", rechnungId: "re-eur", betragCent: 5000, datum: "2027-01-05", referenz: "REF-EUR", urheber: "ops" }).zustand;
+    z = zahlungVerbuchen(z, { ereignisId: "z-usd", rechnungId: "re-usd", betragCent: 7000, datum: "2027-01-06", referenz: "REF-USD", urheber: "ops" }).zustand;
+
+    const rjCsv = exportErzeugen({ art: "rechnungsjournal", format: "csv", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", waehrung: "EUR" });
+    expect(rjCsv.zeilenAnzahl).toBe(1);
+    expect(rjCsv.daten).toContain("RE-EUR-1");
+    expect(rjCsv.daten).not.toContain("RE-USD-1");
+
+    const rjDatev = exportErzeugen({ art: "rechnungsjournal", format: "datev_extf", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", waehrung: "EUR" });
+    expect(rjDatev.zeilenAnzahl).toBe(1);
+    expect(rjDatev.daten).toContain("RE-EUR-1");
+    expect(rjDatev.daten).not.toContain("RE-USD-1");
+
+    const zjCsv = exportErzeugen({ art: "zahlungsjournal", format: "csv", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", waehrung: "EUR" });
+    expect(zjCsv.zeilenAnzahl).toBe(1);
+    expect(zjCsv.daten).toContain("REF-EUR");
+    expect(zjCsv.daten).not.toContain("REF-USD");
+
+    const opCsv = exportErzeugen({ art: "offene_posten", format: "csv", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", stichtag: "2027-01-20", waehrung: "EUR" });
+    expect(opCsv.zeilenAnzahl).toBe(1);
+    expect(opCsv.daten).toContain("RE-EUR-1");
+    expect(opCsv.daten).not.toContain("RE-USD-1");
+
+    expect(() => exportErzeugen({ art: "rechnungsjournal", format: "csv", zustand: z, zeitraumVon: "2027-01-01", zeitraumBis: "2027-01-31", waehrung: "EURO" }))
+      .toThrow("WAEHRUNG_UNGUELTIG");
+  });
 });
