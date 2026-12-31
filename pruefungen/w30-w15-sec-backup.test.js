@@ -101,7 +101,7 @@ describe("W30-W15 (2): CSV-Formelinjektionsschutz", () => {
 
   it("src/pruefung.jsx nutzt csvText/csvFeld in datevCSV und tabelleCSV", () => {
     const src = readFileSync(PRUEFUNG_JSX, "utf8");
-    expect(src).toMatch(/import\s+\{\s*csvFeld,\s*csvText\s*\}\s+from\s+"\.\/csvfeld\.js";/);
+    expect(src).toMatch(/import\s+\{\s*(?:csvFeld,\s*csvText|csvText,\s*csvFeld)\s*\}\s+from\s+"\.\/csvfeld\.js";/);
     const datev = src.slice(src.indexOf("function datevCSV("), src.indexOf("function datevCSV(") + 600);
     expect(datev).toContain("csvText(x.bezeichnung)");
     expect(datev).toContain("csvText(x.nachname)");

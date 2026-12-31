@@ -7,11 +7,7 @@ import React from "react";
    ========================================================================== */
 
 import { C, C_DUNKEL, C_HELL } from "./farben.js";
-<<<<<<< HEAD
-import { csvFeld, csvText } from "./csvfeld.js";
-=======
 import { csvText, csvFeld } from "./csvfeld.js";
->>>>>>> wave30/w17-findings-p0-p3
 import { ANWENDUNG_URL } from "./kontakt.js";
 import { PAKETE, branchenpaketeZeile } from "./stufen.js";
 import { kannMerkmal, mandantPaketkosten, paketPositionen } from "./paketlogik.js";
