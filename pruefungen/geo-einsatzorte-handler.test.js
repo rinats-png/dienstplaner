@@ -8,7 +8,7 @@
    Einsatzorts und kein Stempelergebnis fremder Personen für Beschäftigte,
    Schichtverantwortung und Betriebsrat.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -40,7 +40,11 @@ const gespeichert = async () => (await B.bestandLesen(laden(), RAUM)).bestand.ma
 const person = (id, rolle, extra = {}) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1", status: "aktiv",
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra });
 
+const FESTE_ZEIT_MS = Date.parse("2026-12-15T10:00:00.000Z"); // 11:00 Europe/Berlin, fern von Mitternacht
+
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(FESTE_ZEIT_MS);
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp20-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -79,7 +83,10 @@ beforeAll(async () => {
     expect(T[id], id).toBeTruthy();
   }
 }, 120000);
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => {
+  vi.useRealTimers();
+  await rm(wurzel, { recursive: true, force: true });
+});
 
 describe("Schreiben: geoModus — nur die Leitung, mit Bestätigung, Wann/Wer vom Server", () => {
   const modus = async (t, wert, extra = {}) => {
@@ -268,7 +275,7 @@ describe("M1: Änderungen der Ortsangaben tragen Wann/Wer vom Server", () => {
     aendere(b.mandanten[0]);
     return anfrage("/api/bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: r.etag, durch: "Test" } });
   };
-  const heute = new Date().toISOString().slice(0, 10);
+  const heute = () => new Date().toISOString().slice(0, 10);
   it("Planung ändert den Ortsmodus einer Dienstart: ortGeaendertAm/-Von (Person) vom Server, mitgeschickte Werte zählen nicht", async () => {
     const w = await schreibe(T.p1, (m) => {
       m.dienstarten = m.dienstarten.map((d) => d.id === "F"
@@ -277,7 +284,7 @@ describe("M1: Änderungen der Ortsangaben tragen Wann/Wer vom Server", () => {
     expect(w.status, w.roh).toBe(200);
     const d = (await gespeichert()).dienstarten.find((x) => x.id === "F");
     expect([d.ortModus, d.ortGeaendertVon]).toEqual(["aussendienst", "p1"]);
-    expect(d.ortGeaendertAm.slice(0, 10)).toBe(heute);
+    expect(d.ortGeaendertAm.slice(0, 10)).toBe(heute());
   });
   it("unveränderte Dienstart: Wann/Wer bleiben, auch bei einer Kopie ohne oder mit gefälschten Feldern", async () => {
     const vorher = (await gespeichert()).dienstarten.find((x) => x.id === "F");
@@ -308,7 +315,7 @@ describe("M1: Änderungen der Ortsangaben tragen Wann/Wer vom Server", () => {
     expect(w.status, w.roh).toBe(200);
     const g = await gespeichert();
     expect([g.einsatzorte.find((s) => s.id === "es2").radius, g.einsatzorteGeaendertVon]).toEqual([900, "p1"]);
-    expect(g.einsatzorteGeaendertAm.slice(0, 10)).toBe(heute);
+    expect(g.einsatzorteGeaendertAm.slice(0, 10)).toBe(heute());
     const stand = [g.einsatzorteGeaendertAm, g.einsatzorteGeaendertVon];
     expect((await schreibe(T.l1, (m) => { m.name = m.name; })).status).toBe(200);
     const h = await gespeichert();

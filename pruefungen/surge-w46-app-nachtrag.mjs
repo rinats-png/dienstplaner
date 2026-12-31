@@ -181,26 +181,24 @@ const NACHTRAG_W22_03_APP = Object.freeze([
   ],
 ]);
 
+function stelleErsetzen(text, [neu, alt], bezeichnung) {
+  const teile = text.split(neu);
+  const gefunden = teile.length - 1;
+  if (gefunden !== 1) {
+    const vorschau = String(neu)
+      .split("\n")
+      .map((z) => z.trim())
+      .find(Boolean) || "";
+    throw new Error(`${bezeichnung} in src/App.jsx nicht genau einmal (gefunden=${gefunden}, erwartet=1, Anfang=${JSON.stringify(vorschau.slice(0, 80))})`);
+  }
+  return text.replace(neu, () => alt);
+}
+
 export function ohneSurgeW46App(datei, text) {
   if (datei !== "src/App.jsx") return text;
-  const ohneW2203 = NACHTRAG_W22_03_APP.reduce((t, [neu, alt], i) => {
-    if (t.split(neu).length !== 2) throw new Error(`W22-03-Stelle #${i} in src/App.jsx nicht genau einmal`);
-    return t.replace(neu, () => alt);
-  }, text);
-  const ohneWKim04 = NACHTRAG_W_KIM_04_APP.reduce((t, [neu, alt], i) => {
-    if (t.split(neu).length !== 2) throw new Error(`W-KIM-04-Stelle #${i} in src/App.jsx nicht genau einmal`);
-    return t.replace(neu, () => alt);
-  }, ohneW2203);
-  const ohnePb35P1 = NACHTRAG_PB35_P1_APP.reduce((t, [neu, alt], i) => {
-    if (t.split(neu).length !== 2) throw new Error(`PB35-P1-Stelle #${i} in src/App.jsx nicht genau einmal`);
-    return t.replace(neu, () => alt);
-  }, ohneWKim04);
-  const ohneProd20 = NACHTRAG_PROD20_APP.reduce((t, [neu, alt], i) => {
-    if (t.split(neu).length !== 2) throw new Error(`PROD-20-Stelle #${i} in src/App.jsx nicht genau einmal`);
-    return t.replace(neu, () => alt);
-  }, ohnePb35P1);
-  return NACHTRAG_SURGE_W46_APP.reduce((t, [neu, alt], i) => {
-    if (t.split(neu).length !== 2) throw new Error(`SURGE-W46-Stelle #${i} in src/App.jsx nicht genau einmal`);
-    return t.replace(neu, () => alt);
-  }, ohneProd20);
+  const ohneW2203 = NACHTRAG_W22_03_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `W22-03-Stelle #${i}`), text);
+  const ohneWKim04 = NACHTRAG_W_KIM_04_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `W-KIM-04-Stelle #${i}`), ohneW2203);
+  const ohnePb35P1 = NACHTRAG_PB35_P1_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `PB35-P1-Stelle #${i}`), ohneWKim04);
+  const ohneProd20 = NACHTRAG_PROD20_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `PROD-20-Stelle #${i}`), ohnePb35P1);
+  return NACHTRAG_SURGE_W46_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `SURGE-W46-Stelle #${i}`), ohneProd20);
 }

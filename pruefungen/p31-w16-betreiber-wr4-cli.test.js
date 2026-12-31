@@ -448,8 +448,9 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
     });
     const zfId = Z.betreiberZweifaktorId(schluessel);
     const beg = await ZF.zweifaktorBeginnen(store, zfId, "Betreiber W16 CLI");
-    const totpCode = ZF.hotp(ZF.base32Dekodieren(beg.geheimnis), ZF.schrittZu(Date.now())); // zeit-ok: TOTP-Schritt gegen echte Server-Systemzeit im CLI-Integrationstest
-    const best = await ZF.zweifaktorBestaetigen(store, zfId, totpCode);
+    const jetztMs = Date.now(); // zeit-ok: einheitlicher Zeitpunkt gegen echte Server-Systemzeit im CLI-Integrationstest (kein 30-s-Randtakt)
+    const totpCode = ZF.hotp(ZF.base32Dekodieren(beg.geheimnis), ZF.schrittZu(jetztMs));
+    const best = await ZF.zweifaktorBestaetigen(store, zfId, totpCode, jetztMs);
     expect(best.fehler).toBeUndefined();
 
     /* 1. Vertrauensperson via --stdin setzen (ohne Geheimnisse in argv) */
