@@ -6,7 +6,9 @@
      - Liest `zahlung:zustand` ausschließlich lesend (kein paralleles Buchhaltungs-
        oder Rechnungssystem).
      - Speichert Vorschau-Läufe, Import-Metadaten, Abgleichs- und Auditdaten
-       Mutex-serialisiert unter `bank:abgleich:zustand`.
+       Mutex-serialisiert unter `bank:abgleich:zustand` (bewusst getrennt vom
+       Core-Engine-Key `BANK_ABGLEICH_SPEICHER_KEY` = `bank:abgleich:konto`
+       in `server/lib/bank/bank-abgleich.mjs`; siehe C-08 / wr14-E2E).
      - Injizierbare Abhängigkeiten (`erzeugeBankAbgleichHandler(deps)`) für
        die spätere Anbindung von `server/lib/bank/*` (PR #921).
      - Harte Sperren bleiben strikt geschlossen:
@@ -55,6 +57,14 @@ import { csvKontoauszugParsen } from "../lib/bank/csv-kontoauszug-leser.mjs";
 import { rechnungSaldoBerechnen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
 import { ABRECHNUNG_ZUSTAND_SPERRE } from "./abrechnung.mjs";
 
+/**
+ * C-08: HTTP-API-Depot (`zahlungslaeufe`, `einzuege`, `zahlungseingaenge`,
+ * `ruecklastschriften`, `ungeklaerte`, `importHistorie`, `importHashes`,
+ * `letzterBankabruf`, `audit`). Bewusst getrennt vom Core-Engine-Speicherkey
+ * `BANK_ABGLEICH_SPEICHER_KEY` (`"bank:abgleich:konto"`) in
+ * `server/lib/bank/bank-abgleich.mjs` (Vertrag:
+ * `pruefungen/wr14-abgleich-mahnwesen-e2e.test.js:136-138`).
+ */
 export const BANK_ABGLEICH_SCHLUESSEL = "bank:abgleich:zustand";
 export const BANK_ABGLEICH_SPERRE = "@bank-abgleich";
 export const ABRECHNUNG_SYNC_SPERRE = ABRECHNUNG_ZUSTAND_SPERRE;

@@ -44,6 +44,10 @@ import {
   betreiberstammdatenPruefen,
 } from "../lib/betreiberstammdaten.mjs";
 import { preisversion, preisversionBekannt, tarifVon } from "../lib/preise.mjs";
+import {
+  preisCacheAusStoreLaden,
+  kundenOverrideFuerTarifpruefung,
+} from "../lib/preisverwaltung.mjs";
 import { monatsGrenzen } from "../lib/abrechnung/preis-rabatt-berechnung.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../lib/selbstbuchung.mjs";
@@ -2073,6 +2077,67 @@ async function rechnungAusZustandZuruecknehmen(store, nummer) {
   }
 }
 
+/* C-03: Lädt vor der Track-B-Preisberechnung den validierten Preiscache sowie
+   den mandantenspezifischen Preis-Override (fail-closed bei Lesefehler;
+   statischer Rückfall auf Codepreise bzw. null bei fehlendem Override/Raum). */
+async function preisKontextVorBerechnungLaden(store, { raum = "", mandantId = "" } = {}) {
+  let cacheErg;
+  try {
+    cacheErg = await preisCacheAusStoreLaden(store);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: "PREISVERWALTUNG_NICHT_VERFUEGBAR",
+      fehler: "Preisverwaltung gerade nicht verfügbar (fail-closed).",
+    };
+  }
+  if (cacheErg && cacheErg.ok === false) {
+    return {
+      ok: false,
+      status: 503,
+      code: "PREISVERWALTUNG_NICHT_VERFUEGBAR",
+      fehler: "Preisverwaltung gerade nicht verfügbar (fail-closed).",
+    };
+  }
+  const raumSauber = typeof raum === "string" ? raum.trim() : "";
+  const mandantSauber = mandantId !== undefined && mandantId !== null ? String(mandantId).trim() : "";
+  if (!raumSauber || !mandantSauber) {
+    return { ok: true, kundenOverride: null };
+  }
+  const ovErg = await kundenOverrideFuerTarifpruefung(store, {
+    raum: raumSauber,
+    mandantId: mandantSauber,
+  });
+  if (!ovErg.ok) {
+    return {
+      ok: false,
+      status: ovErg.status || 503,
+      code: ovErg.code || "OVERRIDE_NICHT_LESBAR",
+      fehler: "Kundenspezifischer Preis-Override konnte nicht gelesen werden (fail-closed).",
+    };
+  }
+  const kundenOverride = ovErg.vertrag && istObjekt(ovErg.vertrag.aktuell)
+    ? ovErg.vertrag.aktuell
+    : null;
+  return { ok: true, kundenOverride };
+}
+
+function preisEingabeMitOverride(preisEingabe, kundenOverride) {
+  if (!istObjekt(preisEingabe) || !istObjekt(kundenOverride)) return preisEingabe;
+  const kopie = preisEingabe.override === undefined
+    ? { ...preisEingabe, override: kundenOverride }
+    : { ...preisEingabe };
+  if (Array.isArray(preisEingabe.segmente)) {
+    kopie.segmente = preisEingabe.segmente.map((seg) => (
+      istObjekt(seg) && seg.override === undefined
+        ? { ...seg, override: kundenOverride }
+        : seg
+    ));
+  }
+  return kopie;
+}
+
 function rechnungFuerLaufErstellenUndArchivieren(store, {
   vorlage = {},
   archivierte = new Map(),
@@ -2120,6 +2185,23 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
       ? betreiberEff.kleinunternehmer === true
       : betreiberStd.kleinunternehmer === true;
 
+    const kundeRaum = typeof kunde.raum === "string" && kunde.raum.trim()
+      ? kunde.raum.trim()
+      : (istObjekt(kunde.vertragDaten) && typeof kunde.vertragDaten.raum === "string" ? kunde.vertragDaten.raum.trim() : "");
+    const preisKontext = await preisKontextVorBerechnungLaden(store, {
+      raum: kundeRaum,
+      mandantId: kunde.mandantId,
+    });
+    if (!preisKontext.ok) {
+      return {
+        ok: false,
+        status: preisKontext.status,
+        code: preisKontext.code,
+        fehler: preisKontext.fehler,
+        wiederholbar: preisKontext.status >= 500,
+      };
+    }
+
     let abgeleitet = null;
     if (!hatExplizitePreisQuelle) {
       abgeleitet = abrechnungsDatenAusVertrag(kunde.vertragDaten, ctx.monat);
@@ -2159,6 +2241,16 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
       : betreiberStd.zahlungsziel;
 
     const { ustSatz: vorlageUstSatz, ...vorlageOhneUndefinedUst } = vorlageSauber;
+    const rohPreisEingabe = vorlageOhneUndefinedUst.preisEingabe !== undefined
+      ? vorlageOhneUndefinedUst.preisEingabe
+      : (abgeleitet && abgeleitet.preisEingabe);
+    const preisEingabeEff = (
+      vorlageOhneUndefinedUst.preisBerechnung === undefined
+      && vorlageOhneUndefinedUst.positionen === undefined
+      && istObjekt(rohPreisEingabe)
+    )
+      ? preisEingabeMitOverride(rohPreisEingabe, preisKontext.kundenOverride)
+      : rohPreisEingabe;
     const rErg = await rechnungErstellen(store, {
       art: artAbgeleitet,
       ausstellungsDatum: ausstellungsDatumAbgeleitet,
@@ -2176,8 +2268,8 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
       ...(kunde.sepaEinzug === true ? { sepaEinzug: true } : {}),
       ...(typeof kunde.endToEndId === "string" && kunde.endToEndId ? { endToEndId: kunde.endToEndId } : {}),
       ...(abgeleitet && abgeleitet.positionen ? { positionen: abgeleitet.positionen } : {}),
-      ...(abgeleitet && abgeleitet.preisEingabe ? { preisEingabe: abgeleitet.preisEingabe } : {}),
       ...vorlageOhneUndefinedUst,
+      ...(preisEingabeEff !== undefined ? { preisEingabe: preisEingabeEff } : {}),
       ...(vorlageUstSatz !== undefined && vorlageUstSatz !== null ? { ustSatz: vorlageUstSatz } : {}),
       ...(betreiberEff !== undefined ? { betreiber: betreiberEff } : {}),
       ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),
@@ -2910,9 +3002,22 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const basisEingabe = istObjekt(daten.rechnung) ? daten.rechnung : daten;
     const betreiberStd = await betreiberStandardAusStoreLaden(store);
     if (!betreiberStd.ok) return betreiberStd;
+    const hatPreisEingabe = basisEingabe.preisBerechnung === undefined
+      && basisEingabe.positionen === undefined
+      && istObjekt(basisEingabe.preisEingabe);
+    let preisEingabeEff = basisEingabe.preisEingabe;
+    if (hatPreisEingabe) {
+      const preisKontext = await preisKontextVorBerechnungLaden(store, {
+        raum: basisEingabe.raum,
+        mandantId: basisEingabe.mandantId,
+      });
+      if (!preisKontext.ok) return preisKontext;
+      preisEingabeEff = preisEingabeMitOverride(basisEingabe.preisEingabe, preisKontext.kundenOverride);
+    }
     const betreiberEff = betreiberZusammenfuehren(betreiberStd.betreiber, basisEingabe.betreiber);
     const erg = await rechnungErstellen(store, {
       ...basisEingabe,
+      ...(hatPreisEingabe ? { preisEingabe: preisEingabeEff } : {}),
       ...(betreiberEff !== undefined ? { betreiber: betreiberEff } : {}),
       modus,
       jetztIso,
@@ -3135,6 +3240,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       return erg;
     }
+    const preisKontextVorschau = await preisKontextVorBerechnungLaden(store);
+    if (!preisKontextVorschau.ok) return preisKontextVorschau;
     return laufVorschau(store, {
       abrechnungstag: daten.abrechnungstag,
       monat: daten.monat || undefined,
