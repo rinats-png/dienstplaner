@@ -17,6 +17,7 @@ import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { berichtigungFaktorFrisch } from "../lib/modul-berichtigung-faktor.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, sitzungsRolleBekannt, wirksameRolle } from "../lib/rechte.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { bremse, herkunftErlaubt, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
@@ -113,7 +114,7 @@ async function leitungPruefen(req, store, { frischPflicht = false } = {}) {
   const gelesen = await arbeitssitzungLesen(req, { store });
   const s = gelesen && gelesen.sitzung;
   if (!s) return { ok: false, antwort: fehlerAntwort(401, "NICHT_ANGEMELDET", "Bitte zuerst anmelden.") };
-  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return { ok: false, antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Keine Berechtigung für Support-Freigaben.") };
   }
   if (s.rolle === "betreiber") {
@@ -165,7 +166,7 @@ async function betreiberPruefen(req, store) {
   const gelesen = await arbeitssitzungLesen(req, { store });
   const s = gelesen && gelesen.sitzung;
   if (!s) return { ok: false, antwort: fehlerAntwort(401, "NICHT_ANGEMELDET", "Bitte zuerst anmelden.") };
-  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+  if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return { ok: false, antwort: fehlerAntwort(403, "KEIN_ZUGRIFF", "Keine Berechtigung für die Support-Einsicht.") };
   }
   if (s.rolle !== "betreiber") {
@@ -302,6 +303,10 @@ export default async function handler(req) {
     const b = await bremse("lesen", kennungPerson(auth.sitzung));
     if (!b.frei) return zuVielAntwort(b.wartet);
     const raum = url.searchParams.get("raum") || "";
+    const qaRaum = qaBetreiberRaum(auth.sitzung);
+    if (qaRaum && raum.trim() !== qaRaum) {
+      return fehlerAntwort(403, "QA_RAUM_VERWEIGERT", "Support-Einsicht außerhalb des gebundenen QA-Datenraums ist gesperrt.");
+    }
     const mandantId = url.searchParams.get("mandantId") || "";
     const grantId = url.searchParams.get("grantId") || "";
     try {

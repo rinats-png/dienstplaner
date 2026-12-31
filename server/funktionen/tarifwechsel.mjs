@@ -1136,7 +1136,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
   try {
     const s = (await sitzungFn(req, { store })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
-    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     }
     if (s.rolle !== "betreiber" && !sitzungsRolleBekannt(s.rolle)) {

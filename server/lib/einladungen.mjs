@@ -472,6 +472,8 @@ const ZWEITE_UNGEKLAERT = "Die Zustimmung kam von einer Leitung, deren Identitä
  */
 function leitungPruefen(s, bestand) {
   if (!s || s.nurSicherung) return nein(401, "Nicht angemeldet.", "keine Sitzung");
+  if (s.support === true || s.intelligence === true || s.platzhalter === true)
+    return nein(403, "Keine Berechtigung für Einladungen.", "sonderzugang");
   if (s.demo === true) return nein(403, "Im Demozugang lassen sich keine Einladungen verwalten.", "demo");
   if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle))
     return nein(403, "Einladungen verwaltet die Organisationsleitung.", "rolle der sitzung");
