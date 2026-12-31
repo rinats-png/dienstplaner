@@ -25,6 +25,7 @@ import { betriebstag, zeitpunktAusWanduhr, kalendertagEcht, BETRIEBSZONE, zoneEr
 import { addDays, dow, NACHT_VON, NACHT_BIS } from "./schutzpruefung.mjs";
 import { pausePflicht, HOECHST_TAG, ruhezeitLage, bruttoAm } from "./regelwerk.mjs";
 import { abschlussSperre } from "./monatsabschluss.mjs";
+import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "./jarbschg13.mjs";
 
 const MIN = 60000;
 /** Technische Plausibilitätsgrenze (kein Fachwert): ein Einsatz länger als so viele Tage ist kein Einsatz, sondern ein Fehler. */
@@ -55,6 +56,7 @@ export const EINSATZ_BEFUND = Object.freeze({
   FEIERTAG_UNBEKANNT: "EINSATZ_FEIERTAG_STANDORT_UNBEKANNT",
   UEBERSCHNEIDUNG: "EINSATZ_UEBERSCHNEIDUNG",
   RUHE_UNBEKANNT: "EINSATZ_RUHE_UNBEKANNT",
+  JUGEND_FREIZEIT: "EINSATZ_JUGEND_FREIZEIT",
 });
 
 /**
@@ -230,9 +232,12 @@ export function einsatzAuswerten(einsatz, opt = {}) {
  * Ruhezeit ab dem TATSÄCHLICHEN Dienstende bis zum nächsten Beginn (§ 5 ArbZG, nur Grundregel). Gerechnet in wirklich
  * verstrichener Zeit (Zeitumstellung, Kalendertagsgrenzen). Es gibt nie eine positive Rechtmäßigkeitsbewertung: Ausnahmen
  * (Opt-out, Tarif, § 5 Abs. 2/3 ArbZG) werden nicht unterstellt; `unterschritten` false heisst nur „Grundregel erfüllt“.
+ * Bei Jugendlichen (`opt.jugendlich === true`) und aktivem Hinweis-Schalter (`CENTRIC_JARBSCHG13_HINWEIS === "true"`,
+ * konsistent zu `engine/befunde.mjs`) wird ab `noetigStunden` bis unter 12 h ein Hinweis (`art: "schutz", schwere: "info"`,
+ * keine Sperre) ergänzt; `unterschritten` folgt allein der harten Grundregel (mind. 11 h).
  * @param {string} endeAm tatsächliches Ende des vorigen Einsatzes @param {string} naechsterBeginnAm Beginn des nächsten (Ist oder Plan)
- * @param {{einstellung?: unknown}} [opt] einstellung = einstellungen.ruhezeit des Betriebs (ruhezeitLage: nie unter 11 h)
- * @returns {{bewertbar: false, grund: string, befund?: {art: string, code: string, text: string}} | {bewertbar: true, stunden: number, noetigStunden: number, unterschritten: boolean, hinweis: string}}
+ * @param {{einstellung?: unknown, jugendlich?: boolean}} [opt] einstellung = einstellungen.ruhezeit des Betriebs (ruhezeitLage: nie unter 11 h)
+ * @returns {{bewertbar: false, grund: string, befund?: {art: string, code: string, text: string}} | {bewertbar: true, stunden: number, noetigStunden: number, unterschritten: boolean, hinweis: string, befund?: {art: string, schwere: string, code: string, text: string}}}
  */
 export function ruheNachEinsatz(endeAm, naechsterBeginnAm, opt = {}) {
   const e = lesen(endeAm), n = lesen(naechsterBeginnAm);
@@ -241,25 +246,35 @@ export function ruheNachEinsatz(endeAm, naechsterBeginnAm, opt = {}) {
     befund: { art: "warnung", code: EINSATZ_BEFUND.UEBERSCHNEIDUNG, text: "Zwei Einsätze derselben Person überschneiden sich; die Ruhezeit lässt sich nicht bewerten. Bitte durch die Leitung klären." } };
   const lage = ruhezeitLage(opt.einstellung);
   const stunden = (n - e) / 3600000;
-  return { bewertbar: true, stunden: Math.round(stunden * 100) / 100, noetigStunden: lage.stunden, unterschritten: stunden < lage.stunden,
-    hinweis: "Nur die Grundregel; Ausnahmen werden nicht unterstellt und nicht bewertet." };
+  const gerundet = Math.round(stunden * 100) / 100;
+  const unterschritten = stunden < lage.stunden;
+  /* W205/PB-33 (A-7, § 13 JArbSchG, konsistent zu engine/befunde.mjs): Hinweis ohne Sperre, nur wenn die harte
+     Ruhezeitgrenze (mind. 11 h) eingehalten ist und der Schalter CENTRIC_JARBSCHG13_HINWEIS aktiv ist. */
+  const befund = !unterschritten && opt.jugendlich === true && stunden < JUGEND_FREIZEIT_STUNDEN && jugendfreizeitAn()
+    ? { art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT,
+      text: `${gerundet.toLocaleString("de-DE")} h Ruhezeit. Hinweis (keine Sperre): Jugendliche brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit (§ 13 JArbSchG). Ob dies als harte Sperre gilt, ist rechtlich noch offen.` }
+    : undefined;
+  return { bewertbar: true, stunden: gerundet, noetigStunden: lage.stunden, unterschritten,
+    hinweis: "Nur die Grundregel; Ausnahmen werden nicht unterstellt und nicht bewertet.",
+    ...(befund ? { befund } : {}) };
 }
 
 /**
  * Ruhezeiten zwischen aufeinanderfolgenden Einsätzen einer Person (nach Beginn sortiert).
  * Ein Eintrag mit `endeUnbekannt`/`beginnUnbekannt` (Text in `unbekannt`) macht die Ruhezeit auf dieser Seite sichtbar unbekannt.
- * @param {Array<{startAm: string, endeAm: string|null, beginnUnbekannt?: boolean, endeUnbekannt?: boolean, unbekannt?: string}>} einsaetze
- * @param {{einstellung?: unknown}} [opt]
+ * @param {Array<{startAm: string, endeAm: string|null, beginnUnbekannt?: boolean, endeUnbekannt?: boolean, unbekannt?: string, jugendlich?: boolean}>} einsaetze
+ * @param {{einstellung?: unknown, jugendlich?: boolean}} [opt]
  */
 export function ruheFolge(einsaetze, opt = {}) {
   const l = (Array.isArray(einsaetze) ? einsaetze : []).filter((x) => objekt(x) && lesen(x.startAm) !== null).sort((a, b) => lesen(a.startAm) - lesen(b.startAm));
   const aus = [];
   for (let i = 0; i + 1 < l.length; i++) {
     const a = l[i], b = l[i + 1], text = a.endeUnbekannt ? a.unbekannt : b.beginnUnbekannt ? b.unbekannt : null;
+    const ruheOpt = a.jugendlich === undefined ? opt : { ...opt, jugendlich: a.jugendlich };
     aus.push(text
       ? { nach: a.endeUnbekannt ? null : a.endeAm, vor: b.beginnUnbekannt ? null : b.startAm, bewertbar: false, grund: "Ende oder nächster Beginn unbekannt.",
         befund: { art: "hinweis", code: EINSATZ_BEFUND.RUHE_UNBEKANNT, text } }
-      : { nach: a.endeAm, vor: b.startAm, ...ruheNachEinsatz(a.endeAm, b.startAm, opt) });
+      : { nach: a.endeAm, vor: b.startAm, ...ruheNachEinsatz(a.endeAm, b.startAm, ruheOpt) });
   }
   return aus;
 }

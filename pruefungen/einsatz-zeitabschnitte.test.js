@@ -7,9 +7,10 @@
    Zuordnung zu den offenen Fällen L6a-L6g in w209-n08c-lange-einsaetze.test.js: L6a/L6d/L6e/L6g hier (Auswertung);
    L6b/L6f gehören zum Schreibweg (N08C-REST, nicht Teil dieses Pakets).
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { einsatzAuswerten, ruheNachEinsatz, ruheFolge, einsatzAbschlussSperre, einsatzAusStempel, einsatzAusErfassung,
   einsatzVorschlaege, EINSATZ_FEHLER, EINSATZ_BEFUND, EINSATZ_HARTGRENZE_TAGE } from "../server/lib/einsatz.mjs";
+import { jugendfreizeitSetzen } from "../server/lib/jarbschg13.mjs";
 import { schattenMonat } from "../server/lib/einsatz-schatten.mjs";
 import { feiertag } from "../server/lib/feiertage.mjs";
 
@@ -257,6 +258,71 @@ describe("Ruhezeit ab dem tatsächlichen Dienstende", () => {
     const f = ruheFolge([{ startAm: "2026-12-04T05:00:00Z", endeAm: "2026-12-04T13:00:00Z" }, { startAm: "x", endeAm: "y" }, { startAm: "2026-12-03T05:00:00Z", endeAm: "2026-12-03T13:00:00Z" }]);
     expect(f).toHaveLength(1);
     expect(f[0]).toMatchObject({ stunden: 16, unterschritten: false, nach: "2026-12-03T13:00:00Z", vor: "2026-12-04T05:00:00Z" });
+  });
+  describe("PB-33 / JArbSchG § 13: 12-h-Hinweis für Jugendliche (keine harte Sperre)", () => {
+    const S = "CENTRIC_JARBSCHG13_HINWEIS";
+    afterEach(() => { delete process.env[S]; jugendfreizeitSetzen(undefined); });
+
+    it("Schalter aus: kein Hinweis auch bei jugendlich: true und 11,5 h", () => {
+      const r = ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T16:30:00Z", { jugendlich: true });
+      expect(r).toMatchObject({ bewertbar: true, stunden: 11.5, noetigStunden: 11, unterschritten: false });
+      expect(r.befund).toBeUndefined();
+    });
+
+    it("Schalter an: Hinweis (art schutz, schwere info) zwischen 11 h und < 12 h; ab 12 h und für Erwachsene keiner", () => {
+      process.env[S] = "true";
+      expect(EINSATZ_BEFUND.JUGEND_FREIZEIT).toBe("EINSATZ_JUGEND_FREIZEIT");
+      const r115 = ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T16:30:00Z", { jugendlich: true });
+      expect(r115).toMatchObject({
+        bewertbar: true, stunden: 11.5, noetigStunden: 11, unterschritten: false,
+        befund: { art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT },
+      });
+      expect(r115.befund.text).toContain("§ 13 JArbSchG");
+      expect(r115.befund.text).toContain("keine Sperre");
+      expect(r115.befund.text).toContain("11,5 h");
+
+      expect(ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T16:00:00Z", { jugendlich: true }).befund)
+        .toMatchObject({ art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT });
+      expect(ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T16:59:00Z", { jugendlich: true }).befund)
+        .toMatchObject({ art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT });
+      expect(ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T17:00:00Z", { jugendlich: true }).befund).toBeUndefined();
+      expect(ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T16:30:00Z").befund).toBeUndefined();
+      expect(ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T16:30:00Z", { jugendlich: false }).befund).toBeUndefined();
+    });
+
+    it("Schalter an: unter 11 h (auch mit einstellung: 8) oder strengerer Betriebsgrenze bleibt unterschritten true ohne doppelten Hinweis", () => {
+      process.env[S] = "true";
+      const r105 = ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T15:30:00Z", { einstellung: 8, jugendlich: true });
+      expect(r105).toMatchObject({ bewertbar: true, stunden: 10.5, noetigStunden: 11, unterschritten: true });
+      expect(r105.befund).toBeUndefined();
+
+      const r115Hoch = ruheNachEinsatz("2026-12-03T05:00:00Z", "2026-12-03T16:30:00Z", { einstellung: 13, jugendlich: true });
+      expect(r115Hoch).toMatchObject({ bewertbar: true, stunden: 11.5, noetigStunden: 13, unterschritten: true });
+      expect(r115Hoch.befund).toBeUndefined();
+    });
+
+    it("ruheFolge gibt opt.jugendlich weiter und erlaubt je Einsatz einen eigenen Stand (z. B. 18. Geburtstag)", () => {
+      process.env[S] = "true";
+      const folgeOpt = ruheFolge([
+        { startAm: "2026-12-03T05:00:00Z", endeAm: "2026-12-03T13:00:00Z" },
+        { startAm: "2026-12-04T00:30:00Z", endeAm: "2026-12-04T08:30:00Z" },
+      ], { jugendlich: true });
+      expect(folgeOpt[0]).toMatchObject({ stunden: 11.5, unterschritten: false, befund: { art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT } });
+
+      const folgeProEinsatz = ruheFolge([
+        { startAm: "2026-12-03T05:00:00Z", endeAm: "2026-12-03T13:00:00Z", jugendlich: true },
+        { startAm: "2026-12-04T00:30:00Z", endeAm: "2026-12-04T08:30:00Z", jugendlich: false },
+        { startAm: "2026-12-04T12:00:00Z", endeAm: "2026-12-04T20:00:00Z" },
+      ]);
+      expect(folgeProEinsatz[0].befund).toMatchObject({ art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT });
+      expect(folgeProEinsatz[1].befund).toBeUndefined();
+
+      const folgeUeberschrieben = ruheFolge([
+        { startAm: "2026-12-03T05:00:00Z", endeAm: "2026-12-03T13:00:00Z", jugendlich: false },
+        { startAm: "2026-12-04T00:30:00Z", endeAm: "2026-12-04T08:30:00Z" },
+      ], { jugendlich: true });
+      expect(folgeUeberschrieben[0].befund).toBeUndefined();
+    });
   });
 });
 

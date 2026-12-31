@@ -9,10 +9,12 @@
        (E-30) bzw. der Entscheidung E-A1 bis E-A5. Nichts hier aktiviert eine Ausnahme.
    Übersicht und Grenzen: docs/acc45/A7-R-FAELLE.md.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { ruhezeitLage, ruhezeitVerletzt, ruhezeitStunden, ruhezeitEinstellungFehler, bestandRuhezeitFehler, ruhezeitAusgenommen,
   rufmerkerOhneForm, ausgleichszeitraum, AUSGLEICH_WOCHEN, DURCHSCHNITT_TAG, HOECHST_TAG, tagesgrenzeVerletzt, RUHEZEIT_GESETZ }
   from "../server/lib/regelwerk.mjs";
+import { ruheNachEinsatz, ruheFolge, EINSATZ_BEFUND } from "../server/lib/einsatz.mjs";
+import { jugendfreizeitSetzen } from "../server/lib/jarbschg13.mjs";
 import { schutzBefunde } from "../server/lib/schutzpruefung.mjs";
 import { zuschlagsbasisFehler } from "../server/lib/zuschlagsbasis.mjs";
 
@@ -114,6 +116,23 @@ describe("R-10 Verhältnis zu JArbSchG und MuSchG", () => {
     const SPAET_1830 = { id: "S3", kurz: "S", start: "10:30", ende: "18:30" };
     expect(ruhezeitStunden(MO, SPAET_1830, FRUEH)).toBe(11.5);
     expect(ruhezeitVerletzt({}, MO, SPAET_1830, FRUEH)).toBe(false);
+  });
+  afterEach(() => { delete process.env.CENTRIC_JARBSCHG13_HINWEIS; jugendfreizeitSetzen(undefined); });
+  it("heute (PB-33, einsatz.mjs): ruheNachEinsatz/ruheFolge melden 11 bis < 12 h für Jugendliche konsistent zu befunde.mjs nur als Hinweis (ohne Sperre, hinter Schalter)", () => {
+    const ende = "2026-12-07T17:30:00Z", start115 = "2026-12-08T05:00:00Z", start105 = "2026-12-08T04:00:00Z";
+    expect(ruheNachEinsatz(ende, start115, { jugendlich: true }).befund).toBeUndefined();
+    process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
+    expect(ruheNachEinsatz(ende, start115, { jugendlich: true })).toMatchObject({
+      bewertbar: true, stunden: 11.5, noetigStunden: 11, unterschritten: false,
+      befund: { art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT },
+    });
+    expect(ruheNachEinsatz(ende, start105, { jugendlich: true })).toMatchObject({
+      bewertbar: true, stunden: 10.5, noetigStunden: 11, unterschritten: true,
+    });
+    expect(ruheNachEinsatz(ende, start105, { jugendlich: true }).befund).toBeUndefined();
+    expect(ruheNachEinsatz(ende, start115, { jugendlich: false }).befund).toBeUndefined();
+    expect(ruheFolge([{ startAm: "2026-12-07T09:30:00Z", endeAm: ende }, { startAm: start115, endeAm: "2026-12-08T13:00:00Z" }], { jugendlich: true })[0])
+      .toMatchObject({ unterschritten: false, befund: { art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT } });
   });
   it.todo("offen R-10: Bestätigung, dass Ausnahmen nach ArbZG die Schutzgesetze nie lockern (nichtFuer-Voraussetzungen genügen)");
   it.todo("Befund W203 (zur Entscheidung, kein R-Punkt): eigene Freizeitgrenze für Jugendliche nach JArbSchG § 13 in der Ruhezeitprüfung");
