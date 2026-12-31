@@ -1009,6 +1009,74 @@
   gap: var(--v4-abstand-3);
 }
 
+.c15-kik-guthaben-status {
+  display: grid;
+  gap: var(--v4-abstand-2);
+  padding: var(--v4-abstand-3);
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche-still);
+  min-width: 0;
+}
+
+.c15-kik-server-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v4-abstand-2);
+  min-width: 0;
+}
+
+.c15-kik-check-block {
+  display: grid;
+  gap: var(--v4-abstand-2);
+  min-width: 0;
+}
+
+.c15-kik-check {
+  display: flex;
+  align-items: center;
+  gap: var(--v4-abstand-2);
+  min-height: 44px;
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.c15-kik-check:hover {
+  border-color: var(--v4-steuer);
+}
+
+.c15-kik-check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--v4-accent);
+  cursor: pointer;
+}
+
+.c15-kik-check input[type="checkbox"]:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+.c15-kik-check-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Breite Hilfsklassen für dynamische SVG/CSS-Balkenbreiten */
 .c15-kik-w-0 { width: 0%; }
 
@@ -1153,7 +1221,9 @@
   .c15-kik-tab,
   .c15-kik-banner,
   .c15-kik-pill,
-  .c15-kik-datei-knopf {
+  .c15-kik-datei-knopf,
+  .c15-kik-check,
+  .c15-kik-guthaben-status {
     border-color: CanvasText;
   }
 
