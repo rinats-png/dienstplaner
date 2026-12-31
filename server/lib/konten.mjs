@@ -78,6 +78,29 @@ export function kontoAendern(store, schluessel, aendern) {
   });
 }
 
+const KONTEN_LESEN_GLEICHZEITIG = 6;
+
+/** Begrenzte Parallelität (analog bestand.mjs SCHERBEN_LESEN): wirft bei Fehler den kleinsten Index,
+    startet danach keine neuen Lesungen und wartet laufende ab (keine offenen Handles/Ablehnungen). */
+async function begrenztGleichzeitig(liste, arbeit) {
+  const ergebnisse = new Array(liste.length);
+  let naechster = 0;
+  let fehlerIndex = -1;
+  let fehler = null;
+  const arbeiter = async () => {
+    while (fehlerIndex < 0 && naechster < liste.length) {
+      const i = naechster++;
+      try { ergebnisse[i] = await arbeit(liste[i]); }
+      catch (e) {
+        if (fehlerIndex < 0 || i < fehlerIndex) { fehlerIndex = i; fehler = e; }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(KONTEN_LESEN_GLEICHZEITIG, liste.length) }, arbeiter));
+  if (fehlerIndex >= 0) throw fehler;
+  return ergebnisse;
+}
+
 /**
  * Alle Konten. Braucht nur, wer suchen muss: die Demoliste und das Sperren
  * eines ganzen Betriebs. Der Anmeldeweg kommt ohne aus.
@@ -90,9 +113,10 @@ export async function alleKonten(store) {
   } catch { /* kein Sammelblob mehr */ }
   try {
     const { blobs } = await store.list({ prefix: PRAEFIX });
-    for (const b of blobs) {
-      const k = b.key.slice(PRAEFIX.length);
-      const konto = await store.get(b.key, { type: "json" });
+    const ergebnisse = await begrenztGleichzeitig(blobs, (b) => store.get(b.key, { type: "json" }));
+    for (let i = 0; i < blobs.length; i++) {
+      const k = blobs[i].key.slice(PRAEFIX.length);
+      const konto = ergebnisse[i];
       /* Einzelne schlagen den Sammelblob — sie sind der neuere Stand. */
       if (konto) aus[k] = konto;
     }
@@ -114,15 +138,16 @@ export async function alleKontenStreng(store, { beschaedigt = null } = {}) {
   const aus = {};
   Object.assign(aus, (await store.get(SAMMEL, { type: "json" })) || {});
   const { blobs } = await store.list({ prefix: PRAEFIX });
-  for (const b of blobs) {
-    let konto;
-    try { konto = await store.get(b.key, { type: "json" }); }
+  const ergebnisse = await begrenztGleichzeitig(blobs, async (b) => {
+    try { return { konto: await store.get(b.key, { type: "json" }), defekt: false }; }
     catch (e) {
       if (!beschaedigt || !dauerhaftUnlesbar(e)) throw e;
-      beschaedigt.add(b.key);
-      continue;
+      return { konto: null, defekt: true };
     }
-    if (konto) aus[b.key.slice(PRAEFIX.length)] = konto;
+  });
+  for (let i = 0; i < blobs.length; i++) {
+    if (ergebnisse[i].defekt) { beschaedigt.add(blobs[i].key); continue; }
+    if (ergebnisse[i].konto) aus[blobs[i].key.slice(PRAEFIX.length)] = ergebnisse[i].konto;
   }
   return aus;
 }

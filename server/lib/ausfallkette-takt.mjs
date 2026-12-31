@@ -292,6 +292,26 @@ async function schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, je
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => String(a) === String(b);
 
+const KETTEN_LESEN_GLEICHZEITIG = 6;
+/** Aktive Durchlauf-Caches von `ausfallNachfassen` — bei jedem Schreiben/Löschen unter `ausfallkette:*` synchron aktualisiert/verworfen. */
+const aktiveKettenCaches = new Set();
+const kettenCacheMandantKey = (raum, mandantId) => `${String(raum)}\u0000${String(mandantId)}`;
+function kettenCacheAktualisieren(store, key, wert, geloescht = false) {
+  if (aktiveKettenCaches.size === 0 || typeof key !== "string" || !key.startsWith("ausfallkette:")) return;
+  const teile = key.split(":");
+  for (const c of aktiveKettenCaches) {
+    if (c.store !== store) continue;
+    if (teile.length !== 4 || geloescht) {
+      c.byMandant.clear();
+      continue;
+    }
+    const m = c.byMandant.get(kettenCacheMandantKey(teile[1], teile[2]));
+    if (!m) continue;
+    if (istObj(wert) && typeof wert.id === "string") m.set(key, wert);
+    else m.delete(key);
+  }
+}
+
 async function liesJSON(store, key) {
   if (!store) return null;
   try {
@@ -303,10 +323,12 @@ async function liesJSON(store, key) {
 async function schreibJSON(store, key, wert) {
   if (!store || typeof store.setJSON !== "function") throw new Error("Ablage unterstützt setJSON nicht.");
   await store.setJSON(key, wert);
+  kettenCacheAktualisieren(store, key, wert, false);
 }
 async function loeschSchluessel(store, key) {
   if (!store || typeof store.delete !== "function") return;
   try { await store.delete(key); } catch { /* bereits weg */ }
+  kettenCacheAktualisieren(store, key, null, true);
 }
 async function listeKeys(store, prefix) {
   if (!store || typeof store.list !== "function") return [];
@@ -316,15 +338,29 @@ async function listeKeys(store, prefix) {
   return [];
 }
 
-/** Lädt alle Ketten eines Betriebs aus der Ablage. */
-export async function ladeBetriebsketten(store, raum, mandantId) {
-  const keys = await listeKeys(store, kettePraefix(raum, mandantId));
-  const out = [];
-  for (const k of keys) {
-    const d = await liesJSON(store, k);
-    if (istObj(d) && typeof d.id === "string") out.push(d);
+/** Lädt alle Ketten eines Betriebs aus der Ablage (begrenzt parallel; optional über den Durchlauf-Cache von `ausfallNachfassen`). */
+export async function ladeBetriebsketten(store, raum, mandantId, kettenCache = null) {
+  const rmKey = kettenCache ? kettenCacheMandantKey(raum, mandantId) : null;
+  if (kettenCache && kettenCache.store === store && rmKey) {
+    const cached = kettenCache.byMandant.get(rmKey);
+    if (cached) return [...cached.values()];
   }
-  return out;
+  const keys = await listeKeys(store, kettePraefix(raum, mandantId));
+  const map = new Map();
+  let naechster = 0;
+  const arbeiter = async () => {
+    while (naechster < keys.length) {
+      const i = naechster++;
+      const k = keys[i];
+      const d = await liesJSON(store, k);
+      if (istObj(d) && typeof d.id === "string") map.set(k, d);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(KETTEN_LESEN_GLEICHZEITIG, keys.length) }, arbeiter));
+  if (kettenCache && kettenCache.store === store && rmKey) {
+    kettenCache.byMandant.set(rmKey, map);
+  }
+  return [...map.values()];
 }
 
 /** Lädt die FIFO-Anfragezeitpunkte je Person (niemals Krankheits- oder Ablehnungszähler!). */
@@ -368,8 +404,8 @@ function angeboteDerKetteSchliessen(m, ketteId, antwortText, zielIds = null) {
 }
 
 /** Sammelt alle Personen, die in *anderen* offenen Ketten desselben Tags bereits angefragt sind. */
-async function geblockteAmTag(store, raum, mandantId, datum, ausserKetteId) {
-  const ketten = await ladeBetriebsketten(store, raum, mandantId);
+async function geblockteAmTag(store, raum, mandantId, datum, ausserKetteId, kettenCache = null) {
+  const ketten = await ladeBetriebsketten(store, raum, mandantId, kettenCache);
   const block = new Set();
   for (const k of ketten) {
     if (k.id === ausserKetteId || ENDZUSTAENDE.has(k.status) || k.datum !== datum) continue;
@@ -503,7 +539,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
   const da = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => gleich(x.id, kette.dienstId));
   const personenMap = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObj).map((p) => [String(p.id), p]));
   const offeneKrank = new Set(offenePersonenAm(m, kette.datum).map(String));
-  const geblocktTag = await geblockteAmTag(store, raum, mandantId, kette.datum, kette.id);
+  const geblocktTag = await geblockteAmTag(store, raum, mandantId, kette.datum, kette.id, opt && opt._kettenCache ? opt._kettenCache : null);
   const bereitsAngefragt = new Set((Array.isArray(m.anfragen) ? m.anfragen : [])
     .filter((a) => istSystemAngebot(a) && a.ketteId === kette.id && a.personId !== undefined && a.personId !== null)
     .map((a) => String(a.personId)));
@@ -1356,6 +1392,10 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
     } catch { /* Ablage/Sperre nicht erreichbar: Claim läuft über AUSFALL_CLAIM_FRIST_MS ab */ }
   };
 
+  const kettenCache = { store, byMandant: new Map() };
+  const laufOpt = { ...opt, _kettenCache: kettenCache };
+  aktiveKettenCaches.add(kettenCache);
+  try {
   for (const key of keys) {
     if (bearbeitet >= maxLaeufe || stoppen()) break;
     const eintrag = await liesJSON(store, key);
@@ -1407,7 +1447,7 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
         anfrageIds: Array.isArray(eintrag.anfrageIds) ? eintrag.anfrageIds : null,
         erwarteteVersion: Number.isInteger(eintrag.erwarteteVersion) ? eintrag.erwarteteVersion : null,
         jetzt,
-        opt,
+        opt: laufOpt,
       });
     } catch (e) {
       const fehlerCode = String((e && (e.code || e.name)) || "Fehler").slice(0, 64);
@@ -1487,4 +1527,7 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
     await bereinigeAusfallClaims(store, { jetzt }).catch(() => {});
   }
   return { bearbeitet, uebersprungen, ausgesetzt };
+  } finally {
+    aktiveKettenCaches.delete(kettenCache);
+  }
 }

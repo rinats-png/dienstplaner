@@ -119,6 +119,14 @@ const STUNDE = 3600_000;
 const TAG = 24 * STUNDE;
 const ZEHN_MIN = 10 * 60_000;
 const MAX_SCHLUESSEL = 5000;
+const MAX_PERSONEN = 20000;
+const MAX_GLEICH = 20000;
+/** Begrenzte Zählerkapazitäten im Prozessspeicher (Betriebe bleiben strikt bei 5.000; Personen & Gleichzeitigkeit für Großbetriebe >= 7.390 MA). */
+export const LIMITS_SPEICHER_GRENZEN = Object.freeze({
+  betriebe: MAX_SCHLUESSEL,
+  personen: MAX_PERSONEN,
+  gleich: MAX_GLEICH,
+});
 /** Obergrenzen je Buchung (Plausibilität; größere Werte sind Programmfehler). */
 const MAX_CREDITS = 1000;
 const MAX_KOSTEN = 100 * 1_000_000;
@@ -355,10 +363,10 @@ export class Limits {
     const g = this._geschaeft(bs, tarif, a.credits, kosten, t);
     if (!g.ok) return nein(g.code, g.grund);
 
-    if (!this.person.has(pKey) && this.person.size >= MAX_SCHLUESSEL) this._aufraeumen(t);
-    if (!this.person.has(pKey) && this.person.size >= MAX_SCHLUESSEL) return nein("KI_LIMIT", "zu_viele_personen");
-    if (!this.gleich.has(gKey) && this.gleich.size >= MAX_SCHLUESSEL) this._aufraeumen(t);
-    if (!this.gleich.has(gKey) && this.gleich.size >= MAX_SCHLUESSEL) return nein("KI_LIMIT", "zu_viele_anfragen");
+    if (!this.person.has(pKey) && this.person.size >= MAX_PERSONEN) this._aufraeumen(t);
+    if (!this.person.has(pKey) && this.person.size >= MAX_PERSONEN) return nein("KI_LIMIT", "zu_viele_personen");
+    if (!this.gleich.has(gKey) && this.gleich.size >= MAX_GLEICH) this._aufraeumen(t);
+    if (!this.gleich.has(gKey) && this.gleich.size >= MAX_GLEICH) return nein("KI_LIMIT", "zu_viele_anfragen");
 
     pz.zeiten.push(t); this.person.set(pKey, pz);
     gz.push(t); this.gleich.set(gKey, gz);
