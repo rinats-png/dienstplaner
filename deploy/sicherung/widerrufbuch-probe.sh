@@ -51,6 +51,8 @@ readonly WB_TAG=widerrufbuch
 readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # W63: wie der Job, mit Löschbuch (S-4)
 # Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND: werden wie im Job auf Präfix-Rücksprung geprüft.
 readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.jsonl)
+# JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (wie widerrufbuch-sicherung.sh: Struktur, Generation, Teilmenge).
+readonly JSON_SET_BUECHER=(lohnfreigabe-widerruf.json)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 
@@ -80,7 +82,7 @@ STATUS_DATEI=""
 ARBEIT=""
 NEU_ID="" ALT_ID="" SNAPSHOTS=0
 GEGENPROBE="offen"   # erkannt | nicht-aussagekraeftig | nicht-moeglich
-GEGEN_FEHLEND=0 LIVE_FEHLEND=0 ZUSATZ_FEHLEND=0
+GEGEN_FEHLEND=0 LIVE_FEHLEND=0 ZUSATZ_FEHLEND=0 JSON_SET_FEHLEND=0
 SUMMEN=""            # "datei=sha256;…" des neuesten Stands (keine Geheimnisse)
 CHECK_ART="offen"    # W63: "read-data", sobald restic check --read-data bestanden ist
 
@@ -167,6 +169,121 @@ zusatz_ruecksprung_pruefen() {
     if ! python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); b=open(sys.argv[2],"rb").read(len(a)); sys.exit(0 if len(b)==len(a) and b==a else 1)' "$prev" "$aktuell_verz/$z"; then
       ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
     fi
+  done
+}
+
+# JSON-Mengen-Widerrufbücher (JSON_SET_BUECHER, z. B. lohnfreigabe-widerruf.json):
+# strenge Strukturprüfung sowie Generations- und Teilmengenprüfung gegen den Vergleichsstand.
+json_set_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" j prev curr rc status msg
+  JSON_SET_FEHLEND=0
+  for j in "${JSON_SET_BUECHER[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" -type f -name "$j" | head -n1)"
+    fi
+    curr="$aktuell_verz/$j"
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$prev" "$curr" <<'PY'
+import json, re, sys
+
+GEN_RE = re.compile(r"^g-[0-9a-f]{16}$")
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def load_book(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh, parse_constant=reject_const)
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
+    entries = data.get("eintraege")
+    if not isinstance(entries, list) or not all(isinstance(x, str) for x in entries):
+        raise ValueError("eintraege ist kein String-Array")
+    has_fassung = "fassung" in data
+    fassung = data.get("fassung")
+    is_v1 = (not has_fassung) or (type(fassung) is int and fassung == 1)
+    is_v2 = has_fassung and type(fassung) is int and fassung == 2
+    if not (is_v1 or is_v2):
+        raise ValueError("ungültige fassung")
+    has_gen = "generation" in data
+    gen = data.get("generation")
+    gen_valid = isinstance(gen, str) and GEN_RE.fullmatch(gen) is not None
+    if is_v2 and not gen_valid:
+        raise ValueError("ungültige oder fehlende generation bei fassung 2")
+    if is_v1 and has_gen and not gen_valid:
+        raise ValueError("ungültige generation bei fassung 1")
+    return (gen if gen_valid else None), set(entries)
+
+prev_path, curr_path = sys.argv[1], sys.argv[2]
+
+if prev_path:
+    try:
+        prev_gen, prev_entries = load_book(prev_path)
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+else:
+    prev_gen, prev_entries = None, None
+
+if not curr_path:
+    if prev_entries or prev_gen is not None:
+        print("MISSING")
+        sys.exit(3)
+    print("OK")
+    sys.exit(0)
+
+try:
+    curr_gen, curr_entries = load_book(curr_path)
+except Exception as exc:
+    print(f"INVALID_CURR:{exc}")
+    sys.exit(2)
+
+if prev_path:
+    if prev_gen is not None and curr_gen != prev_gen:
+        print("GEN_CHANGED")
+        sys.exit(3)
+    missing = len(prev_entries - curr_entries)
+    if missing > 0:
+        print(f"DROPPED:{missing}")
+        sys.exit(3)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          MISSING)
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j fehlt aktuell, war aber in der letzten Sicherung enthalten"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          GEN_CHANGED)
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j hat die Generation gewechselt — möglicher Rücksprung/Hostverlust"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          DROPPED:*)
+            msg="${status#DROPPED:}"
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j verliert $msg Eintrag/Einträge gegenüber der letzten Sicherung"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung des JSON-Mengenbuchs $j gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "JSON-Mengenbuch $j beschädigt oder ungültig (${status}) — Probe fehlgeschlagen"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $j fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
   done
 }
 
@@ -299,7 +416,7 @@ fi
 
 # --- 2b. Prüfsummen ----------------------------------------------------------
 SCHRITT="pruefsummen"
-for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
   [[ -f "$NEU_ORDNER/$b" ]] || { log "Hinweis: $b fehlt im neuesten Snapshot"; continue; }
   s="$(sha256sum -- "$NEU_ORDNER/$b" | cut -d' ' -f1)"
   SUMMEN+="${SUMMEN:+;}$b=$s"
@@ -319,7 +436,7 @@ if [[ -f "$JOB_STATUS" ]]; then
     fi
     [[ -d "$JOB_STUFE" ]] || { log "Stufe des letzten Jobs fehlt ($JOB_STUFE)"; exit 1; }
     STUFE_VERGLICHEN=0
-    for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}"; do
+    for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
       if [[ -f "$JOB_STUFE/$b" && ! -f "$NEU_ORDNER/$b" ]]; then
         log "$b liegt in der Stufe des letzten Jobs, fehlt aber im neuesten Snapshot"; exit 1
       elif [[ ! -f "$JOB_STUFE/$b" && -f "$NEU_ORDNER/$b" ]]; then
@@ -340,7 +457,7 @@ N_LIVE=0
 for b in "${BUECHER[@]}"; do
   if [[ -f "$CENTRIC_ZUSTAND_PFAD/$b" ]]; then cp -- "$CENTRIC_ZUSTAND_PFAD/$b" "$ARBEIT/live/$b"; N_LIVE=$((N_LIVE + 1)); fi
 done
-for z in "${ZUSATZ_BUECHER[@]}"; do
+for z in "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
   if [[ -f "$CENTRIC_ZUSTAND_PFAD/$z" ]]; then cp -- "$CENTRIC_ZUSTAND_PFAD/$z" "$ARBEIT/live/$z"; fi
 done
 ((N_LIVE > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD"; exit 1; }
@@ -362,6 +479,18 @@ if ((ZUSATZ_FEHLEND > 0)); then
   LIVE_FEHLEND=$((LIVE_FEHLEND + ZUSATZ_FEHLEND))
   ERGEBNIS="ruecksprung"
   log "RÜCKSPRUNG ERKANNT: $ZUSATZ_FEHLEND Append-Only-Zusatzbücher fehlen im laufenden Zustand, sind kürzer oder weichen im gesicherten Präfix ab."
+  exit "$CODE_RUECKSPRUNG"
+fi
+JS_RC=0
+json_set_ruecksprung_pruefen "$NEU_ORDNER" "$ARBEIT/live" || JS_RC=$?
+if ((JS_RC != 0)); then
+  log "Prüfung der JSON-Mengenbücher gescheitert (Code $JS_RC) — beschädigt oder ungültig?"
+  exit 1
+fi
+if ((JSON_SET_FEHLEND > 0)); then
+  LIVE_FEHLEND=$((LIVE_FEHLEND + JSON_SET_FEHLEND))
+  ERGEBNIS="ruecksprung"
+  log "RÜCKSPRUNG ERKANNT: $JSON_SET_FEHLEND JSON-Mengenbücher fehlen im laufenden Zustand, haben die Generation gewechselt oder Einträge verloren."
   exit "$CODE_RUECKSPRUNG"
 fi
 log "Siegel gültig; laufendes Widerrufbuch enthält alles aus Snapshot ${NEU_ID:0:8}"
@@ -388,8 +517,19 @@ else
         GEGEN_FEHLEND=$ZUSATZ_FEHLEND
         log "Rollback-Gegenprobe: älterer Stand ${ALT_ID:0:8} gegen ${NEU_ID:0:8} über $ZUSATZ_FEHLEND Append-Only-Zusatzbuch/-bücher als Rücksprung erkannt — Erkennung greift"
       else
-        GEGENPROBE="nicht-aussagekraeftig"
-        log "Hinweis: Rollback-Gegenprobe nicht aussagekräftig — ${ALT_ID:0:8} enthält bereits alle Einträge von ${NEU_ID:0:8} (keine Widerrufe dazwischen)"
+        JS_RC=0
+        json_set_ruecksprung_pruefen "$NEU_ORDNER" "$ALT_ORDNER" || JS_RC=$?
+        if ((JS_RC != 0)); then
+          log "Rollback-Gegenprobe: JSON-Mengenbuch beschädigt oder ungültig (Code $JS_RC)"
+          exit 1
+        elif ((JSON_SET_FEHLEND > 0)); then
+          GEGENPROBE="erkannt"
+          GEGEN_FEHLEND=$JSON_SET_FEHLEND
+          log "Rollback-Gegenprobe: älterer Stand ${ALT_ID:0:8} gegen ${NEU_ID:0:8} über $JSON_SET_FEHLEND JSON-Mengenbuch/-bücher als Rücksprung erkannt — Erkennung greift"
+        else
+          GEGENPROBE="nicht-aussagekraeftig"
+          log "Hinweis: Rollback-Gegenprobe nicht aussagekräftig — ${ALT_ID:0:8} enthält bereits alle Einträge von ${NEU_ID:0:8} (keine Widerrufe dazwischen)"
+        fi
       fi ;;
     *)
       printf '%s\n' "$AUSGABE"

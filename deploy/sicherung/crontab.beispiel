@@ -32,7 +32,7 @@ SHELL=/bin/bash
 # täglich 03:23 UTC (= 04:23 CET / 05:23 CEST; außerhalb 02:30-Lauf & :17-Widerrufbuch):
 # Externer Hashketten-Anker-Export für das Regelregister (ID 72, W210 M1; docs/BETRIEB-SICHERUNG.md).
 # Läuft eigenständig aus /home/admin/centric-sicherung/ über das gepinnte App-Image (kein Repo-Checkout
-# nötig; benötigt widerrufbuch.env / CENTRIC_ANKER_IMAGE) und setzt
+# nötig; benötigt --sicherung-konfig /home/admin/.config/centric-sicherung/env mit CENTRIC_PROD_IMAGE) und setzt
 # LOESCHWIRKUNG_FREIGEGEBEN/REGELREGISTER_WIRKSAM nicht hoch. Optional --restic-konfig
 # /home/admin/.config/centric-sicherung/widerrufbuch.env (Backup mit Tag regelregister-anker, ohne forget/prune).
 # 23 3 * * * /home/admin/centric-sicherung/regelregister-anker-export.sh exportieren --erlaube-leer --zustand /opt/apps/centric-dienstplanung/zustand --daten /opt/apps/centric-dienstplanung/data --ziel /home/admin/sicherung/regelregister-anker --env-datei /opt/apps/centric-dienstplanung/.env --sicherung-konfig /home/admin/.config/centric-sicherung/env --json >>/home/admin/sicherung/cron.log 2>&1

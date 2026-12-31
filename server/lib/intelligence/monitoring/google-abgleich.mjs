@@ -514,12 +514,12 @@ export function modellAusSku(skuBeschreibung, dienstBeschreibung = "") {
 
 /* --- CSV-Schutz & RFC-4180 Parser ------------------------------------- */
 
-/** Neutralisiert CSV-Formula-Injection für exportierte Zellen (OWASP). */
+/** Neutralisiert CSV-Formula-Injection für exportierte Zellen (OWASP, inkl. Fullwidth-Präfixen). */
 export function csvZelleSicher(wert) {
   let s = String(wert ?? "");
   // eslint-disable-next-line no-control-regex
-  if (/^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(s)) s = `'${s}`;
-  if (/[;"\r\n,]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  if (/^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r])/u.test(s)) s = `'${s}`;
+  if (/[;"\r\n,\t]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
 
