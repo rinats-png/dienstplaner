@@ -27,7 +27,7 @@ import { addDays } from "../../regelwerk.mjs";
 import { mitMerkmalen, pruefen } from "../../engine/befunde.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
-import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
+import { leckPruefen, sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
@@ -234,7 +234,12 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
     return { ki: null, kiZeitfensterAbgeschnitten: false };
   }
   const { f7aPaketPruefen } = await import("./altplan-maskierung.mjs");
-  if (!f7aPaketPruefen(maskiertesPaket) || !textPruefen(maskiertesPaket, sperrliste).ok) {
+  if (!f7aPaketPruefen(maskiertesPaket)) {
+    return { ki: null, kiZeitfensterAbgeschnitten: false };
+  }
+  let paketGeprueft;
+  try { paketGeprueft = JSON.parse(maskiertesPaket); } catch { return { ki: null, kiZeitfensterAbgeschnitten: false }; }
+  if (!leckPruefen(paketGeprueft, sperrliste).ok) {
     return { ki: null, kiZeitfensterAbgeschnitten: false };
   }
   const bisGekappt = gekappt ? addDays(von, F7A_ZEITRAUM_MAX_TAGE - 1) : bis;

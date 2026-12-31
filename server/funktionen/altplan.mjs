@@ -83,6 +83,10 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
   }
   if (kopfIdx < 0) return { status: "nicht_erkannt", grund: "kopf" };
   const kopf = tabelle[kopfIdx];
+  if (aufbau === "matrix" && !transponiert && kopfIdx > 0 && Array.isArray(tabelle[kopfIdx - 1])) {
+    const wtPruef = altplanZeilenAusTabelle([tabelle[kopfIdx - 1], kopf], { jahr });
+    if (wtPruef.status !== "ok" && wtPruef.grund === "wochentag_konflikt") return wtPruef;
+  }
   const datenStart = kopfIdx + 1;
   const maxSpalten = Math.max(1, kopf.length - 1);
   const chunkZeilen = aufbau === "matrix"

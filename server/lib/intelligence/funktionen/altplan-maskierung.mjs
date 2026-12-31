@@ -99,6 +99,7 @@ export function f7aPaketPruefen(text) {
     if (!Array.isArray(p.spalten) || p.spalten.length < 1 || p.spalten.length > F7A_MASKIERUNG_GRENZEN.spalten) return false;
     let letzter = -1;
     const geseheneKoepfe = new Set();
+    const geseheneFelder = new Set();
     for (const s of p.spalten) {
       if (!s || typeof s !== "object" || Array.isArray(s) || !gleicheSchluessel(s, SPALTEN_SCHLUESSEL, ["art", "index", "personenSpalte", "ueberschrift"])) return false;
       if (!Number.isInteger(s.index) || s.index <= letzter || s.index >= F7A_MASKIERUNG_GRENZEN.spalten) return false;
@@ -115,8 +116,9 @@ export function f7aPaketPruefen(text) {
         if (!ERLAUBTE_FELDNAMEN.has(s.ueberschrift) || p.aufbau === "unbekannt") return false;
         const feld = SYN_ZU_FELD.get(s.ueberschrift.charAt(0).toLowerCase() + s.ueberschrift.slice(1));
         if (s.personenSpalte !== PERSONENFELDER.includes(feld)) return false;
-        if (geseheneKoepfe.has(`f:${s.ueberschrift}`)) return false;
+        if (geseheneKoepfe.has(`f:${s.ueberschrift}`) || geseheneFelder.has(feld)) return false;
         geseheneKoepfe.add(`f:${s.ueberschrift}`);
+        geseheneFelder.add(feld);
       } else return false;
       if (s.proben !== undefined) {
         if (!Array.isArray(s.proben) || s.proben.length > F7A_MASKIERUNG_GRENZEN.proben) return false;
@@ -330,7 +332,15 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
     if (blockTeile.length > FREMDTEXT_GRENZEN.bloecke) return nein("KI_GROESSE");
     const bloecke = fremdtextBloecke(blockTeile);
     if (bloecke.map((b) => b.text).join("") !== json) return nein("KI_GROESSE");
-    if (!leckPruefen(bloecke, o.sperrliste).ok) return nein("KI_LECK");
+    /* Jede Spalte und das strukturierte Gesamtpaket haben leckPruefen bereits bestanden.
+       Das Rohtext-Concatenieren der JSON-Blöcke würde sonst {"index":10,"ueberschrift":"Tag 10"}
+       zu "1010" (bzw. 99/99 -> "9999", 100/100 -> "100100") verschmelzen und legitime
+       31–128-Spalten-Matrizen fälschlich als PERSONALNUMMER abweisen. */
+    if (!f7aPaketPruefen(json)) return nein("KI_LECK");
+    if (!bloecke.every((b) => b && typeof b === "object" && Object.keys(b).length === 2
+      && /^k(?:[0-9]|1[0-9])$/.test(b.kapselId) && typeof b.text === "string")) {
+      return nein("KI_LECK");
+    }
     return tief({
       ok: true,
       aufbau,

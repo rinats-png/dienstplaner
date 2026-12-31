@@ -36,6 +36,7 @@ const nichtErkannt = (grund) => ({ status: "nicht_erkannt", grund });
 
 const UNSICHTBAR_RE = /(?:\uFEFF|\u200B|\u200C|\u200D|\u2060|\u00AD)/g;
 const SONDER_LEER_RE = /[\u00A0\u2007\u202F]/g;
+const FORMEL_ZELLE_RE = /^(?:'[=@+-]|[=@]|[+-](?!\s*$))/;
 const zellBereinigen = (roh) => String(roh ?? "")
   .replace(UNSICHTBAR_RE, "")
   .replace(SONDER_LEER_RE, " ")
@@ -382,7 +383,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
   const kuerzelTeile = (roh) => {
     const t = zellBereinigen(roh);
     if (!t) return [];
-    if (abwesend(bezNorm(t))) return [t];
+    if (abwesend(bezNorm(t)) || FORMEL_ZELLE_RE.test(t)) return [t];
     const teile = t.split(/(?:[\r\n/;+]+|\s+&\s+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
     return teile.length > 1 && teile.every((s) => s.length <= 24) ? teile : [t];
   };
@@ -787,8 +788,10 @@ export function schichtEintraegeAusText(rohText, o = {}) {
   const normText = bezNorm(text);
   const bekannterDienst = Boolean(o.dIdx instanceof Map && normText && o.dIdx.has(normText));
   if (!bekannterDienst && (abwesend(normText) || istAbwesenheitsHinweis(text))) return [];
-  /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, &, Komma (kein Dezimalkomma zwischen Ziffern) — keine Uhrzeitbereiche (06:00-14:00) oder Daten (01.11.2026). */
-  const rohTeile = text.split(/(?:[\r\n/;+&]+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
+  /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, „ & “ (bewahrt F&B/B&B/R&D), Komma (kein Dezimalkomma zwischen Ziffern); Formelpräfixe bleiben unzerlegt. */
+  const rohTeile = (!bekannterDienst && FORMEL_ZELLE_RE.test(text))
+    ? [text]
+    : text.split(/(?:[\r\n/;+]+|\s+&\s+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
   let feiertagsMarker = false;
   const teile = [];
   for (const rt of rohTeile) {
@@ -862,6 +865,9 @@ export function zelleAnalysieren(rohZelle, o = {}) {
   }
   if (FREI_MARKER.has(t.toLowerCase()) || FREI_MARKER.has(n)) {
     return { zellZustand: "dienstfrei", grund: "frei_markierung", farbHinweis, bbox: info.bbox, schichten: [] };
+  }
+  if (!bekannterDienst && FORMEL_ZELLE_RE.test(t)) {
+    return { zellZustand: "nicht_lesbar", grund: "formel_inhalt", farbHinweis, bbox: info.bbox, schichten: [] };
   }
   const schichten = schichtEintraegeAusText(t, { dIdx: o.dIdx });
   if (!schichten.length) {
