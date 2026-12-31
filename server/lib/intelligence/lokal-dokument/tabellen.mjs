@@ -56,7 +56,7 @@ const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 
-export const FORMEL_GEFAHR_MUSTER = /^(?:[\t\r]|[\s\p{Cf}\p{Cc}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)))/u;
+export const FORMEL_GEFAHR_MUSTER = /^(?:[\t\r]|[\s\p{Cf}\p{Cc}]*(?:[=@\uFF1D\uFF20]|[-\uFF0D](?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|[+\uFF0B](?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)))/u;
 
 function sichereBytes(bytes, maxBytes = LOKAL_BYTES_MAX) {
   if (!(bytes instanceof Uint8Array)) return null;
@@ -672,7 +672,12 @@ function pdfHexDekodieren(hex) {
     }
     return u;
   }
-  return bytes.toString("latin1");
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    const c = bytes[i];
+    out += c >= 0x80 && c <= 0x9f ? winAnsiCode(c) : String.fromCharCode(c);
+  }
+  return out;
 }
 
 function istGueltigeBbox(bbox) {

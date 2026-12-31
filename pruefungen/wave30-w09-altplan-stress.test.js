@@ -19,6 +19,7 @@ import {
   extrahierePdfText,
   parsePdfBboxLayout,
   extrahiereLokalDokument,
+  neutralisiereFormel,
 } from "../server/lib/intelligence/lokal-dokument/tabellen.mjs";
 import {
   pruefeLokaleDokumentSicherheit,
@@ -248,6 +249,8 @@ describe("W30-W09 (2): CSV-Kodierungen, Trennzeichen, Kopfsuche & Formel-Schutz"
       "Name;Notiz\nAnna;\" =powershell|x\"\n",
       "Name;Notiz\nAnna;\"\t=cmd|x\"\n",
       "Name;Notiz\nAnna;\"\r@mshta|x\"\n",
+      "Name;Notiz\nAnna;\uFF1Dcmd|' /C calc'!A0\n",
+      "Name;Notiz\n\uFF0Bcmd|x;ok\n",
     ];
     for (const v of aktivVektoren) {
       const sec = pruefeLokaleDokumentSicherheit({ mime: MIME_CSV, bytes: Buffer.from(v, "utf8") });
@@ -255,9 +258,22 @@ describe("W30-W09 (2): CSV-Kodierungen, Trennzeichen, Kopfsuche & Formel-Schutz"
       expect(sec.code, v).toBe("UPLOAD_AKTIV");
       expect(sec.befundCodes, v).toContain("CSV_AKTIVER_INHALT");
     }
-    const formelHinweis = pruefeLokaleDokumentSicherheit({ mime: MIME_CSV, bytes: Buffer.from("Name;Notiz\nAnna;\"+1+1\"\n", "utf8") });
-    expect(formelHinweis.ok).toBe(true);
-    expect(formelHinweis.befundCodes).toContain("CSV_FORMEL_HINWEIS");
+    for (const fh of [
+      "Name;Notiz\nAnna;\"+1+1\"\n",
+      "Name;Notiz\n=SUM(1);ok",
+      "Name;Notiz\n@SUM(1);ok",
+      "Name;Notiz\n\uFF1DSUM(1);ok",
+      "Name;Notiz\nAnna;\uFF0B1+1",
+      "Name;Notiz\nAnna;\uFF0D2+3",
+      "Name;Notiz\nAnna;\uFF20SUM(1)",
+    ]) {
+      const formelHinweis = pruefeLokaleDokumentSicherheit({ mime: MIME_CSV, bytes: Buffer.from(fh, "utf8") });
+      expect(formelHinweis.ok, fh).toBe(true);
+      expect(formelHinweis.befundCodes, fh).toContain("CSV_FORMEL_HINWEIS");
+    }
+    for (const fw of ["\uFF1DSUM(1)", "\uFF0B1+1", "\uFF0D2+3", "\uFF20SUM(1)"]) {
+      expect(neutralisiereFormel(fw), fw).toEqual({ wert: `'${fw}`, neutralisiert: true });
+    }
 
     // 12 Titelzeilen + 3 Leerzeilen vor Kopfzeile (KOPF_SUCH_GRENZE = 40)
     const titel = Array.from({ length: 12 }, (_, i) => `Titelzeile ${i + 1};;`).join("\r\n");
@@ -349,6 +365,12 @@ describe("W30-W09 (4): PDF-Typografie & Formel-Neutralisierung (PDF & OCR)", () 
     const r2 = extrahierePdfText(pdfU16);
     expect(r2.inhalt).toContain("06:00–14:00");
     expect(r2.inhalt).toContain("Müller, Anna");
+
+    // WinAnsi-C1 in Hex-String ohne BOM (0x96 = –, 0x80 = €)
+    const pdfHexWinAnsi = makePdf("BT /F1 10 Tf 50 750 Td <30363A30309631343A3030> Tj 100 0 Td <31302080> Tj ET");
+    const r3 = extrahierePdfText(pdfHexWinAnsi);
+    expect(r3.inhalt).toContain("06:00–14:00");
+    expect(r3.inhalt).toContain("10 €");
 
     // XXE in bbox-layout bleibt fail-closed
     const bboxXxe = '<!DOCTYPE foo [<!ENTITY xxe "x">]><doc><page width="100" height="100"><word xMin="1" yMin="1" xMax="10" yMax="10">&xxe;</word></page></doc>';

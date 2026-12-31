@@ -69,8 +69,8 @@ const FREMD_START_SIGNATUREN = Object.freeze([
 const ZIP_EOCD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 
 const SKRIPT_POLYGLOT_MUSTER = /<\s*(?:svg|script|iframe|foreignobject)\b|<\s*!doctype\s+html\b|<\s*html[\s>/]|<\s*(?:object|embed)\s|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\/|<\s*(?:img|body|math|animate|set)\b[^>\n]{0,200}\bon[a-z]+\s*=/i;
-const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|(?:^|[;,\t|])"?[\s\p{Cf}]*[=+\-@](?:cmd|powershell|mshta)\s*\|/imu;
-const CSV_FORMEL_HINWEIS_MUSTER = /(?:^|[;,\t|])"?(?:[\t\r]|[\s\p{Cf}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)"?(?:\s*$|(?=[;,\t|\r\n])))|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)"?(?:\s*$|(?=[;,\t|\r\n])))))/u;
+const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|(?:^|[;,\t|])"?[\s\p{Cf}]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20](?:cmd|powershell|mshta)\s*\|/imu;
+const CSV_FORMEL_HINWEIS_MUSTER = /(?:^|[;,\t|])"?(?:[\t\r]|[\s\p{Cf}]*(?:[=@\uFF1D\uFF20]|[-\uFF0D](?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)"?(?:\s*$|(?=[;,\t|\r\n])))|[+\uFF0B](?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)"?(?:\s*$|(?=[;,\t|\r\n])))))/mu;
 const CSV_WIN1252_UNDEF = new Set([0x81, 0x8d, 0x8f, 0x90, 0x9d]);
 const XLSX_MAKRO_PFAD_MUSTER = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|activex\/|embeddings\/|externallinks\/|macrosheets\/|dialogsheets\/|oleobject)/i;
 const XLSX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY|ATTLIST|ELEMENT|NOTATION)\b|<\?(?!xml(?:\s|\?>))/i;
