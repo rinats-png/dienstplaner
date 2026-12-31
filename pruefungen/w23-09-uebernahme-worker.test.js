@@ -225,8 +225,8 @@ describe("W23-09: Parität im echten Worker-Thread (uebernahmePruefen / uebernah
 });
 
 describe("W23-09: Pool-Vertrag & strikter Rückfall", () => {
-  it("RECHENPOOL_FREIGABE bleibt offen; Pool validiert eingabe und optionen strikt", () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+  it("RECHENPOOL_FREIGABE entspricht E2-Freigabe; Pool validiert eingabe und optionen strikt", () => {
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     expect(RECHENARTEN["uebernahme-pruefen"]).toEqual([]);
     expect(RECHENARTEN["uebernahme-anwenden"]).toEqual([]);
     const m = kleinerBetrieb(4);
