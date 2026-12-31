@@ -1177,7 +1177,22 @@ export function preis(db, m, ym = null, optionen = {}) {
   const stufen = tarifstufenFuer(versionId);
   /* W85 F2: die Stufe des berechneten Monats aus dem Tarifverlauf (ohne Verlauf der vereinbarte Tarif, wie bisher). */
   const tarifId = tarifImMonat(m, monat);
-  const st = stufen.find((s) => s.id === tarifId) || stufen[0];
+  const st = stufen.find((s) => s.id === tarifId) || null;
+  if (!st) {
+    /* Kein gültiger Tarif für diesen Monat (fail-closed): niemals still auf stufen[0]/Basis (89 €) zurückfallen. */
+    const standorte = (m.standorte || []).length ? m.standorte : [{ id: "s1", name: m.name }];
+    const personen = aktive(m, heuteD).length;
+    const ohneStufe = { id: null, name: "Ohne Tarif", grund: 0, planerInklusive: 0, standorteInklusive: 0, paketeFrei: 0, paketeInklusive: 0, leistungen: [] };
+    return { t: ohneStufe, stufe: ohneStufe, tarifFehlt: true, preisversion: versionId,
+      zusatzPlanerPreis: 0, planerGesamt: 0, planerZaehlung: null, zusatzPlaner: 0, summePlaner: 0,
+      standorte: standorte.length, standortzuschlaege: { posten: [], summe: 0 }, summeStandorte: 0,
+      pakete: [], paketeFrei: [], paketeZahlend: [],
+      paketeNichtBerechnet: [], paketeEnthalten: [], paketeOhneGrund: [], pilot: false,
+      summePakete: 0, grund: 0, gesamt: 0, tarifwert: 0,
+      gestaltung: { netto: 0, tarifwert: 0, festbetrag: null, herkunft: "kein_tarif", rabatt: 0, rabattArt: null,
+        frei: false, ausgesetzt: false, text: "Kein gültiger Tarif hinterlegt", abweichung: 0 },
+      rechnung: null, zahlt: false, wirksam: 0, personen, kontaktEmpfohlen: false, jeKopf: 0 };
+  }
   const gewaehlt = st;
   const tarifObj = tarifVon(v, st.id);
 
@@ -2094,7 +2109,7 @@ export function preisAnteilig(db, m, ym, optionen = {}) {
   const von = `${ym}-01`, bis = `${ym}-${pad(tage)}`;
   const start = m.seit && m.seit > von ? m.seit : von;
   const ende = m.bis && m.bis < bis ? m.bis : bis;
-  if (start > bis || ende < von) return { ...p, anteil: 0, tage: 0, gesamtTage: tage,
+  if (p.tarifFehlt || start > bis || ende < von) return { ...p, anteil: 0, tage: 0, gesamtTage: tage,
     gesamt: 0, wirksam: 0 };
   const genutzt = between(start, ende) + 1;
   const anteil = Math.min(1, genutzt / tage);

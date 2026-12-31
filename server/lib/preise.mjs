@@ -1094,17 +1094,20 @@ export function tarifWechseln(m, r, { heute, von, zweiterFaktor = true }) {
   const v = verlaufVon(m);
   if (v.some((e) => e.ab > laufend))
     return absage(409, TARIFWECHSEL_CODE.VORGEMERKT, "Für diesen Vertrag ist schon ein Tarifwechsel vorgemerkt. Er muss erst wirksam sein.");
+  /* Fehlender Tarif (null/undefined/"") wird als "" geführt, damit von_tarif immer ein String bleibt (kein 409 TARIFVERLAUF_UNLESBAR). */
   const aktuellerTarif = tarifImMonat(m, laufend);
-  if (r.zu === aktuellerTarif) return absage(422, TARIFWECHSEL_CODE.UNVERAENDERT, "Der Vertrag hat diesen Tarif schon.");
+  const aktuellerTarifNorm = typeof aktuellerTarif === "string" ? aktuellerTarif : "";
+  if (r.zu === aktuellerTarifNorm) return absage(422, TARIFWECHSEL_CODE.UNVERAENDERT, "Der Vertrag hat diesen Tarif schon.");
   const ab = r.ab === undefined ? folgemonatVon(heute) : r.ab;
   const aktivId = aktivePreisversionId();
   const pv = preisversionFuer(m, ab);
   if (pv !== aktivId)
     return absage(422, PREISVERSION_CODE, `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${aktivId}. `
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${pv}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.`);
-  const eintrag = { ab, von_tarif: tarifImMonat(m, monatPlus(ab, -1)), zu_tarif: r.zu, datum: heute, von: von.trim(),
+  const vorTarif = tarifImMonat(m, monatPlus(ab, -1));
+  const eintrag = { ab, von_tarif: typeof vorTarif === "string" ? vorTarif : "", zu_tarif: r.zu, datum: heute, von: von.trim(),
     zustimmung: r.zustimmung.trim(), preisversion: aktivId, zweiterFaktor };
-  return { ok: true, eintrag, felder: { tarif: ab > laufend ? aktuellerTarif : r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
+  return { ok: true, eintrag, felder: { tarif: ab > laufend ? aktuellerTarifNorm : r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
 }
 
 /**

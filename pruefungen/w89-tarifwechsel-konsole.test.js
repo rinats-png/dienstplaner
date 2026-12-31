@@ -14,6 +14,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BetreiberMandanten, TarifwechselFormular } from "../src/ansichten/betreibermandanten.jsx";
+import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
 import { demobestand, betreiberSicht } from "../src/lib/fachlogik.js";
 import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
 import { AKTUELLE_PREISVERSION, PREISVERSIONEN } from "../server/lib/preise.mjs";
@@ -61,6 +62,23 @@ describe("K1/K2 Konsole", () => {
     const x = renderToStaticMarkup(h(TarifwechselFormular, { s, akt: {} }));
     expect(x).toContain("ab 2027-01");
     expect(x).toMatch(/<button[^>]*disabled=""[^>]*>Tarif wechseln<\/button>/);
+  });
+  it("W18-01 BetreiberMandanten & BetreiberDetail: tarif: null/\"\" zeigt Ohne Tarif und 0 € statt Basis (89 €)", () => {
+    for (const leer of [null, ""]) {
+      const db = demobestand();
+      const m = { ...db.mandanten[0], tarif: leer, status: "aktiv", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [], pakete: [], standorte: [{ id: "s1", name: "HQ" }], personen: [] };
+      const einzel = { ...db, mandanten: [m], rechnungen: [] };
+      const htmlListe = liste(einzel);
+      expect(htmlListe, String(leer)).toContain("0\u00a0€");
+      expect(htmlListe, String(leer)).toContain("0 von 1 zahlend");
+      expect(htmlListe, String(leer)).not.toContain("89,00");
+      const htmlDetail = renderToStaticMarkup(h(BetreiberDetail, { db: einzel, akt: {}, mandantId: m.id, zurueck: () => {} }));
+      expect(htmlDetail, String(leer)).toContain("Tarif Ohne Tarif");
+      expect(htmlDetail, String(leer)).toContain("Grundgebühr Ohne Tarif");
+      expect(htmlDetail, String(leer)).toContain("Kein gültiger Tarif hinterlegt");
+      expect(htmlDetail, String(leer)).not.toContain("Grundgebühr Basis");
+      expect(htmlDetail, String(leer)).not.toContain("89,00");
+    }
   });
 });
 
