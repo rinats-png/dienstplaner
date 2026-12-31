@@ -175,6 +175,8 @@ export function postenAusPreisRechnung(rechnung, { anteil = 1, sonderpreis = nul
  */
 export function vorschauPostenFuerMandant(mandant, monat, preisErgebnis = null, optionen = {}) {
   const gültigerMonat = monatGueltig(monat) ? monat : betriebstag().slice(0, 7);
+  /* Fail-closed: fehlt ein gültiger Tarif im berechneten Preisergebnis, niemals auf "pro" zurückfallen. */
+  if (preisErgebnis?.tarifFehlt) return [];
   if (preisErgebnis && preisErgebnis.rechnung) {
     const g = preisErgebnis.gestaltung || {};
     const sonder = g.herkunft === "sonderpreis" ? (optionen.sonderpreis || null) : null;

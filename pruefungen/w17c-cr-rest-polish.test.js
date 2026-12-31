@@ -204,6 +204,35 @@ describe("W17C Komponenten-, Stil- und Textkorrekturen", () => {
     expect(html).toContain("white-space:nowrap");
     expect(html).toContain("margin-left:auto");
 
+    /* W19-01: Bei p.tarifFehlt (summeStandorte === 0) darf kein lokales +X €-Standortzuschlag-Schild erscheinen. */
+    const mGross = testMandant({
+      standorte: [
+        { id: "s1", name: "Standort Alpha", bundesland: "HE" },
+        { id: "s2", name: "Standort Beta", bundesland: "HE" },
+      ],
+      einheiten: [
+        { id: "e1", name: "Nord", farbe: "#1D4ED8", versatz: 0, pool: false, standortId: "s1" },
+        { id: "e2", name: "Süd", farbe: "#1D4ED8", versatz: 0, pool: false, standortId: "s2" },
+      ],
+      personen: Array.from({ length: 40 }, (_, i) => ({
+        id: `p${i}`,
+        vorname: "T",
+        nachname: `${i}`,
+        rolle: "mitarbeiter",
+        bereich: i < 20 ? "e1" : "e2",
+        eintritt: "2020-01-01",
+        zugehoerigkeit: [{ ab: "2020-01-01", einheitId: i < 20 ? "e1" : "e2" }],
+      })),
+    });
+    const htmlOhneTarif = renderToStaticMarkup(h(StandorteSpiegel, {
+      m: mGross,
+      p: { tarifFehlt: true, stufe: { id: null, name: "Ohne Tarif", standorteInklusive: 0 }, summeStandorte: 0 },
+    }));
+    expect(htmlOhneTarif).toContain("ohne Tarif");
+    expect(htmlOhneTarif).toContain("es werden keine Standortzuschläge berechnet");
+    expect(htmlOhneTarif).not.toMatch(/\+\d/);
+    expect(htmlOhneTarif).not.toContain("kostenlos enthalten");
+
     expect(lies("src/ansichten/betreibergrosskunden.jsx")).toContain('placeholder="z. B. Rahmenvertrag"');
     expect(lies("src/ansichten/betreibergrosskunden.jsx")).not.toContain("Rahmenvertrag ab 10 Standorten");
     expect(lies("src/ansichten/sicherungausserhaus.jsx")).toContain('className="c15-feld-zeile"');

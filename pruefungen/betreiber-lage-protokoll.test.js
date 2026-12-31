@@ -132,6 +132,41 @@ describe("Betrieb-Lage: reine Hilfen", () => {
     const json = JSON.stringify(erg);
     expect(json).not.toMatch(/p-geheim|m-geheim|SECRET|geheim-kunde|AbCdEfGhIj|geheimtarif/);
   });
+
+  it("W19-01: unterscheidet tarif null/undefined/\"\" als kein_tarif von unbekannten Tarif-IDs (unbekannt)", async () => {
+    tarifShadowZuruecksetzen();
+    const basis = { waereBlockiert: true, blockiert: false, funktionsNr: "T6", code: "TARIF_FUNKTION_NICHT_ENTHALTEN", stufe: 2, durchsetzung: "protokoll" };
+    await tarifShadowErfassen({ ...basis, tarif: null }, { protokollFn: null });
+    await tarifShadowErfassen({ ...basis, tarif: undefined }, { protokollFn: null });
+    await tarifShadowErfassen({ ...basis, tarif: "" }, { protokollFn: null });
+    await tarifShadowErfassen({ ...basis, tarif: "geheim-tarif-xyz" }, { protokollFn: null });
+    await tarifShadowErfassen({ ...basis, tarif: "basis" }, { protokollFn: null });
+    const z = tarifShadowZaehler();
+    expect(z).toEqual({
+      "T6|TARIF_FUNKTION_NICHT_ENTHALTEN|kein_tarif": 3,
+      "T6|TARIF_FUNKTION_NICHT_ENTHALTEN|unbekannt": 1,
+      "T6|TARIF_FUNKTION_NICHT_ENTHALTEN|basis": 1,
+    });
+    const ausw = tarifShadowAuswertung([], {
+      zaehler: z,
+      striktZaehler: {
+        "S6|TARIF_FUNKTION_NICHT_ENTHALTEN|kein_tarif": 2,
+        "S6|TARIF_FUNKTION_NICHT_ENTHALTEN|fremd": 1,
+      },
+      durchsetzung: "strikt",
+    });
+    expect(ausw.prozessZaehler.nachTarif).toEqual([
+      { tarif: "kein_tarif", anzahl: 3 },
+      { tarif: "basis", anzahl: 1 },
+      { tarif: "unbekannt", anzahl: 1 },
+    ]);
+    expect(ausw.striktAbgewiesen.prozessZaehler.nachTarif).toEqual([
+      { tarif: "kein_tarif", anzahl: 2 },
+      { tarif: "unbekannt", anzahl: 1 },
+    ]);
+    expect(JSON.stringify(ausw)).not.toContain("geheim-tarif-xyz");
+    tarifShadowZuruecksetzen();
+  });
 });
 
 describe("GET /lage: Sicherungsstatus und Protokoll-Einsicht", { timeout: 120000 }, () => {

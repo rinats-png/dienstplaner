@@ -47,10 +47,21 @@ const block503 = (durchsetzung, funktionsNr) => ({
   funktionsNr: typeof funktionsNr === "string" ? funktionsNr : null,
 });
 
+const shadowTarifWert = (tarif) => {
+  if (tarif === null || tarif === undefined || tarif === "") return "kein_tarif";
+  if (typeof tarif === "string" && BEKANNTE_TARIFE.has(tarif)) return tarif;
+  return "unbekannt";
+};
+const shadowTarifAusSchluessel = (tarif) => {
+  if (tarif === "kein_tarif") return "kein_tarif";
+  if (BEKANNTE_TARIFE.has(tarif)) return tarif;
+  return "unbekannt";
+};
+
 const shadowSchluessel = (ev) => {
   const fn = typeof ev.funktionsNr === "string" && FUNKTIONS_KEY_FORM.test(ev.funktionsNr) ? ev.funktionsNr : "unbekannt";
   const code = typeof ev.code === "string" && BEKANNTE_CODES.has(ev.code) ? ev.code : "SONSTIGER_CODE";
-  const tarif = typeof ev.tarif === "string" && BEKANNTE_TARIFE.has(ev.tarif) ? ev.tarif : "unbekannt";
+  const tarif = shadowTarifWert(ev.tarif);
   return `${fn}|${code}|${tarif}`;
 };
 
@@ -192,7 +203,7 @@ export function tarifShadowAuswertung(spurZeilen, {
       const teile = schluessel.split("|");
       const fn = teile.length === 3 && FUNKTIONS_KEY_FORM.test(teile[0]) ? teile[0] : "unbekannt";
       const code = teile.length === 3 && BEKANNTE_CODES.has(teile[1]) ? teile[1] : "SONSTIGER_CODE";
-      const tarif = teile.length === 3 && BEKANNTE_TARIFE.has(teile[2]) ? teile[2] : "unbekannt";
+      const tarif = teile.length === 3 ? shadowTarifAusSchluessel(teile[2]) : "unbekannt";
       prozessGesamt += wert;
       plusZaehl(pFunktion, fn, wert);
       plusZaehl(pCode, code, wert);
@@ -210,7 +221,7 @@ export function tarifShadowAuswertung(spurZeilen, {
       const teile = schluessel.split("|");
       const fn = teile.length === 3 && FUNKTIONS_KEY_FORM.test(teile[0]) ? teile[0] : "unbekannt";
       const code = teile.length === 3 && BEKANNTE_CODES.has(teile[1]) ? teile[1] : "SONSTIGER_CODE";
-      const tarif = teile.length === 3 && BEKANNTE_TARIFE.has(teile[2]) ? teile[2] : "unbekannt";
+      const tarif = teile.length === 3 ? shadowTarifAusSchluessel(teile[2]) : "unbekannt";
       sProzessGesamt += wert;
       plusZaehl(spFunktion, fn, wert);
       plusZaehl(spCode, code, wert);
@@ -307,7 +318,7 @@ export async function tarifShadowErfassen(erg, {
 } = {}) {
   const ev = tarifShadowEreignis(erg, { pfad, rolle });
   if (!ev) return null;
-  const schluessel = shadowSchluessel(ev);
+  const schluessel = shadowSchluessel({ ...ev, tarif: erg.tarif });
   if (shadowZaehler.has(schluessel) || shadowZaehler.size < SHADOW_ZAEHLER_MAX) {
     shadowZaehler.set(schluessel, (shadowZaehler.get(schluessel) || 0) + 1);
   }
