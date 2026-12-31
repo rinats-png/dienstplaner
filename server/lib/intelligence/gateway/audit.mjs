@@ -31,6 +31,21 @@ const ROLLEN = ["leitung", "planer", "mitarbeiter", "betriebsrat", "betreiber", 
 const ganz = (max) => (v) => Number.isInteger(v) && v >= 0 && v <= max;
 const muster = (re) => (v) => typeof v === "string" && re.test(v);
 
+const P02_GRUENDE_ERLAUBT = new Set([
+  "zahl_fehlt",
+  "vorzeichen",
+  "einheit",
+  "feldbindung",
+  "richtung",
+  "vorzeichenwort",
+  "bool",
+  "datum",
+  "zeit",
+  "alias",
+  "zahlwort",
+  "unbekannt",
+]);
+
 const FELDER = {
   art: (v) => AUDIT_ARTEN.includes(v),
   funktion: muster(/^F\d{1,2}[AB]?$/),
@@ -56,6 +71,7 @@ const FELDER = {
   treffer: (v) => v === true,
   kategorien: (v) => Array.isArray(v) && v.length <= 12 && v.every(muster(/^[A-Z][A-Z_0-9-]{1,30}$/)),
   codes: (v) => Array.isArray(v) && v.length <= 12 && v.every(muster(/^P-\d{2}$/)),
+  p02Gruende: (v) => Array.isArray(v) && v.length <= 12 && v.every((x) => typeof x === "string" && P02_GRUENDE_ERLAUBT.has(x)),
 };
 
 /** Pflichtfelder je Pflichtereignis (U4). */

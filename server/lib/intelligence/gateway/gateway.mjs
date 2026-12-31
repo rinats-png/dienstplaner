@@ -826,7 +826,9 @@ export function erzeugeGateway(o) {
         }
         const p = ausgabePruefen({ ausgabe: antwort.ausgabe, paket, bausteinKatalog: katalog[anfrage.funktion] || null, sperrliste, gegenrechnung: o.gegenrechnung });
         audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: p.ok ? "ok" : "KI_PRUEFER",
-          codes: p.ok ? undefined : p.codes, dauerMs: Math.max(0, jetzt() - sStart), versuche: antwort.versuche });
+          codes: p.ok ? undefined : p.codes,
+          ...(p.ok || !Array.isArray(p.ursachen) || !p.ursachen.length ? {} : { p02Gruende: p.ursachen }),
+          dauerMs: Math.max(0, jetzt() - sStart), versuche: antwort.versuche });
         if (p.ok) { ergebnis = p.ergebnis; neutralisiert = p.neutralisiert; break; }
         letzterCode = "KI_PRUEFER";
       }
