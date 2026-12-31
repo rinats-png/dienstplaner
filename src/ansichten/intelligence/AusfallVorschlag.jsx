@@ -176,9 +176,12 @@ export async function ausfallAusfuehren(anfrage, laden, opt = null) {
     if (r && r.status === 429) return { ergebnis: null, meldung: AUSFALL_TEXTE.zuViele };
     if (r && r.status === 400) return { ergebnis: null, meldung: AUSFALL_TEXTE.eingabe };
     if (r && r.status === 403) return { ergebnis: null, meldung: AUSFALL_TEXTE.verboten };
-    if (r && r.status === 503) return { ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler };
-  } catch { return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler }; }
+  } catch (err) {
+    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend };
+    return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler };
+  }
 }
 
 /** Die Eingaben und das Ergebnis; ohne eigenen Zustand (der Behälter AusfallKarte hält ihn). */
@@ -198,7 +201,7 @@ export function AusfallFormular({ rolle, personen, personId, von, bis, busy, mel
     <section aria-label={AUSFALL_TEXTE.titel} style={RAHMEN}>
       <h3 style={{ marginTop: 0 }}>{AUSFALL_TEXTE.titel}</h3>
       <p>{AUSFALL_TEXTE.einfuehrung}</p>
-      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 10 }}>
+      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))", marginBottom: 10 }}>
         <Field label={AUSFALL_TEXTE.person}>
           <Sel value={personId} onChange={(ev) => {
             const id = ev.target.value;

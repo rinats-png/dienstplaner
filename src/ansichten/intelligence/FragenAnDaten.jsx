@@ -73,9 +73,12 @@ export async function fragenAusfuehren(anfrage, laden) {
     if (r && r.status === 400) return { ergebnis: null, meldung: FRAGEN_TEXTE.eingabe };
     if (r && r.status === 403) return { ergebnis: null, meldung: FRAGEN_TEXTE.nichtBerechtigt };
     if (r && r.status === 404) return { ergebnis: null, meldung: FRAGEN_TEXTE.nichtFreigeschaltet };
-    if (r && r.status === 503) return { ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar };
     return { ergebnis: null, meldung: FRAGEN_TEXTE.fehler };
-  } catch { return { ergebnis: null, meldung: FRAGEN_TEXTE.fehler }; }
+  } catch (err) {
+    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar };
+    return { ergebnis: null, meldung: FRAGEN_TEXTE.fehler };
+  }
 }
 
 /** Anzeige der Serverantwort. */
@@ -98,7 +101,7 @@ export function FragenAntwort({ rolle, ergebnis }) {
     <div>
       <h4 style={{ margin: "10px 0 4px" }}>{text(e.abfrage && e.abfrage.titel)}</h4>
       {!t ? <p role="status">{FRAGEN_TEXTE.fehler}</p> : zeilen.length === 0 ? <p>{FRAGEN_TEXTE.keineZeilen}</p> : (
-        <div style={{ overflowX: "auto" }}>
+        <div role="region" tabIndex={0} aria-label="Antworttabelle" style={{ overflowX: "auto" }}>
           <table style={{ borderCollapse: "collapse", maxWidth: "100%" }}>
             <thead><tr>{t.spalten.map(([k], i) => <th key={i} style={{ textAlign: "left", padding: "2px 10px 2px 0" }}>{k}</th>)}</tr></thead>
             <tbody>{zeilen.map((z, i) => <tr key={i}>{t.spalten.map(([, f], j) => <td key={j} style={{ padding: "2px 10px 2px 0" }}>{f(z)}</td>)}</tr>)}</tbody>
@@ -130,8 +133,10 @@ export function FragenFormular({ rolle, katalog, frage, busy, meldung, ergebnis,
     <section aria-label={FRAGEN_TEXTE.titel} style={RAHMEN}>
       <h3 style={{ marginTop: 0 }}>{FRAGEN_TEXTE.titel}</h3>
       <p>{FRAGEN_TEXTE.einfuehrung}</p>
-      <Field label={FRAGEN_TEXTE.frage}><Inp type="text" maxLength={300} value={frage} onChange={(ev) => onFrage(ev.target.value)} /></Field>
-      <div style={{ marginTop: 10 }}><Btn onClick={onLos} disabled={busy}>{FRAGEN_TEXTE.knopf}</Btn></div>
+      <form onSubmit={(ev) => { ev.preventDefault(); if (!busy) onLos(); }}>
+        <Field label={FRAGEN_TEXTE.frage}><Inp type="text" maxLength={300} value={frage} onChange={(ev) => onFrage(ev.target.value)} /></Field>
+        <div style={{ marginTop: 10 }}><Btn type="submit" disabled={busy}>{FRAGEN_TEXTE.knopf}</Btn></div>
+      </form>
       <p role="status" aria-live="polite">{busy ? FRAGEN_TEXTE.wartet : meldung}</p>
       <FragenAntwort rolle={rolle} ergebnis={ergebnis} />
       {beispiele.length ? (<><h4 style={{ margin: "10px 0 4px" }}>{FRAGEN_TEXTE.beispiele}</h4>

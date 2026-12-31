@@ -314,6 +314,28 @@ function normalisiereKpis(uebersicht) {
   const tv = (k.tarifVerteilung && typeof k.tarifVerteilung === "object") ? k.tarifVerteilung : {};
   const googleSyncVorhanden = k.googleSynchronisiert === true || istZahl(k.bestaetigteGoogleKostenEuro);
   const googleKosten = istZahl(k.bestaetigteGoogleKostenEuro) ? k.bestaetigteGoogleKostenEuro : null;
+  const googleAbgleich = (uebersicht && uebersicht.googleAbgleich && typeof uebersicht.googleAbgleich === "object")
+    ? uebersicht.googleAbgleich
+    : null;
+  const googleAbweichungMikro = ersterZahlWert(googleAbgleich?.abweichungMikro, googleAbgleich?.buckets?.G?.wertMikro);
+  const googleGutschriftMikro = ersterZahlWert(googleAbgleich?.googleGutschriftenMikro, googleAbgleich?.buckets?.E?.wertMikro);
+  const googleNettoMikro = ersterZahlWert(googleAbgleich?.zahlungswirksamMikro, googleAbgleich?.buckets?.F?.wertMikro);
+  const googleSubTeile = [];
+  if (googleSyncVorhanden) {
+    googleSubTeile.push("Aus Google-Billing-Import");
+    if (googleAbweichungMikro !== null) {
+      const abwEuro = googleAbweichungMikro / 1_000_000;
+      const vorz = abwEuro > 0 ? "+" : (abwEuro < 0 ? "-" : "");
+      googleSubTeile.push(`Differenz (D - B): ${vorz}${formatEuroPraezise(Math.abs(abwEuro))}`);
+    }
+    if (googleGutschriftMikro !== null) {
+      googleSubTeile.push(`Gutschriften (E): ${formatEuro(googleGutschriftMikro / 1_000_000)}`);
+    }
+    if (googleNettoMikro !== null) {
+      googleSubTeile.push(`Netto (F): ${formatEuro(googleNettoMikro / 1_000_000)}`);
+    }
+  }
+  const googleSub = googleSyncVorhanden ? googleSubTeile.join(" · ") : "Google-Billing-Export noch nicht importiert";
   const guthabenQuelle = k.guthabenQuelle || uebersicht?.guthaben?.quelle || null;
   const guthabenBetrag = ersterZahlWert(k.verfuegbaresGuthabenEuro, uebersicht?.guthaben?.verfuegbarEuro);
   const guthabenReserveEuro = ersterZahlWert(k.entwicklungsReserveEuro, uebersicht?.guthaben?.entwicklungsReserveEuro);
@@ -360,7 +382,7 @@ function normalisiereKpis(uebersicht) {
       label: "Bestätigte Google-Kosten",
       wert: googleSyncVorhanden && googleKosten !== null ? formatEuro(googleKosten) : KI_KOSTEN_UNSYNC_TEXT,
       unsync: !googleSyncVorhanden || googleKosten === null,
-      sub: googleSyncVorhanden ? "Aus Google-Billing-Import" : "Google-Billing-Export noch nicht importiert",
+      sub: googleSub,
     },
     { id: "creditsVerbraucht", label: "Credits verbraucht", wert: formatZahl(ersterZahlWert(k.creditsVerbraucht)) },
     { id: "creditsVerbleibend", label: "Credits verbleibend", wert: formatZahl(ersterZahlWert(k.creditsVerbleibend)) },
@@ -407,8 +429,29 @@ function normalisiereBuckets(uebersicht) {
     }
   }
 
+  const abgleichBuckets = (uebersicht && uebersicht.googleAbgleich && uebersicht.googleAbgleich.buckets && typeof uebersicht.googleAbgleich.buckets === "object")
+    ? uebersicht.googleAbgleich.buckets
+    : null;
+
   return KI_KOSTEN_BUCKETS.map((b) => {
     const d = karte.get(b.code) || {};
+    const rohBucket = abgleichBuckets ? (abgleichBuckets[b.code] || abgleichBuckets[b.code.toLowerCase()] || null) : null;
+    let wertAnzeige = "—";
+    if (b.code === "A") {
+      const tokens = ersterZahlWert(d.wert, rohBucket?.wert);
+      if (tokens !== null) wertAnzeige = `${formatZahl(tokens)} Tokens`;
+    } else {
+      const mikro = ersterZahlWert(d.wertMikro, rohBucket?.wertMikro);
+      const euro = mikro !== null ? (mikro / 1_000_000) : ersterZahlWert(d.wertEuro, rohBucket?.wertEuro);
+      if (euro !== null) {
+        if (b.code === "G") {
+          const vorz = euro > 0 ? "+" : (euro < 0 ? "-" : "");
+          wertAnzeige = `${vorz}${formatEuroPraezise(Math.abs(euro))}`;
+        } else {
+          wertAnzeige = formatEuroPraezise(euro);
+        }
+      }
+    }
     const letzteSync = d.letzteSync || d.lastSync || d.aktualisiertAm || null;
     const hatSync = Boolean(letzteSync) && d.status !== "unsynchronisiert" && d.status !== "nicht_synchronisiert";
     const statusLabel = d.statusLabel || d.syncStatus || d.status || (b.googleTz ? KI_KOSTEN_UNSYNC_TEXT : (hatSync ? "synchronisiert" : "keine Daten"));
@@ -421,6 +464,7 @@ function normalisiereBuckets(uebersicht) {
     return {
       code: b.code,
       name: d.bezeichnung || d.name || b.name,
+      wert: wertAnzeige,
       quelle: d.quelle || d.source || b.defaultQuelle,
       letzteSync: hatSync ? formatDatumZeit(letzteSync) : (b.googleTz ? KI_KOSTEN_UNSYNC_TEXT : "—"),
       zeitraum: d.zeitraum || d.period || "—",
@@ -1221,6 +1265,7 @@ export function BetreiberKiKostenAnsicht({
                   <tr>
                     <th scope="col">Eimer</th>
                     <th scope="col">Bereich</th>
+                    <th scope="col" className="c15-kik-zahl">Wert</th>
                     <th scope="col">Quelle</th>
                     <th scope="col">Letzte Sync</th>
                     <th scope="col">Zeitraum</th>
@@ -1235,6 +1280,7 @@ export function BetreiberKiKostenAnsicht({
                     <tr key={b.code} data-testid={`ki-bucket-${b.code}`}>
                       <td data-label="Eimer"><span className="c15-kik-eimer-code">{b.code}</span></td>
                       <td data-label="Bereich">{b.name}</td>
+                      <td data-label="Wert" className="c15-kik-zahl">{b.wert}</td>
                       <td data-label="Quelle">{b.quelle}</td>
                       <td data-label="Letzte Sync">{b.letzteSync}</td>
                       <td data-label="Zeitraum">{b.zeitraum}</td>
@@ -1999,6 +2045,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.prepaidEuro}
                       onChange={(e) => onGuthabenFeldWechsel("prepaidEuro", e.target.value)}
                     />
@@ -2007,6 +2054,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.gcpGuthabenEuro}
                       onChange={(e) => onGuthabenFeldWechsel("gcpGuthabenEuro", e.target.value)}
                     />
@@ -2047,6 +2095,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.entwicklungsReserveEuro}
                       onChange={(e) => onGuthabenFeldWechsel("entwicklungsReserveEuro", e.target.value)}
                     />
@@ -2055,6 +2104,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.reserviertAnderweitigEuro}
                       onChange={(e) => onGuthabenFeldWechsel("reserviertAnderweitigEuro", e.target.value)}
                     />
@@ -2070,6 +2120,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.projektObergrenzeEuro}
                       onChange={(e) => onGuthabenFeldWechsel("projektObergrenzeEuro", e.target.value)}
                     />
@@ -2290,7 +2341,20 @@ export async function kiKostenExportLaden({
     credentials: "same-origin",
     headers: authKopf(),
   });
-  if (!res.ok) throw new Error(`Export fehlgeschlagen (HTTP ${res.status})`);
+  if (!res.ok) {
+    let detail = "";
+    const typ = res.headers?.get?.("content-type") || "";
+    if (typ.includes("application/json")) {
+      try {
+        const daten = await res.json();
+        const roh = typeof daten?.fehler === "string" ? daten.fehler : (typeof daten?.message === "string" ? daten.message : "");
+        detail = roh.trim();
+      } catch {
+        detail = "";
+      }
+    }
+    throw new Error(`Export fehlgeschlagen (HTTP ${res.status})${detail ? `: ${detail}` : ""}`);
+  }
   return res.blob();
 }
 
@@ -2374,6 +2438,7 @@ export function BetreiberKiKosten({
         jsonAnfrage(`/api/betreiber/ki-kosten/uebersicht${qUebersicht}`, { signal }),
         jsonAnfrage(`/api/betreiber/ki-kosten/kunden${qKunden}`, { signal }),
       ]);
+      if (signal?.aborted) return;
       setUebersicht(uRes);
       if (!guthabenAutoDirtyRef.current) {
         const serverAutoAktiv = uRes?.guthaben?.automatischeAufladungAktiv === true;
@@ -2385,10 +2450,10 @@ export function BetreiberKiKosten({
       }
       setKunden(sichererArray(kRes?.kunden || kRes?.items || kRes));
     } catch (e) {
-      if (e && e.name === "AbortError") return;
+      if (signal?.aborted || (e && e.name === "AbortError")) return;
       setFehler(e?.message || "Unbekannter Fehler beim Laden der KI-Kostendaten.");
     } finally {
-      setLaedt(false);
+      if (!signal?.aborted) setLaedt(false);
     }
   }, [zeitraum, von, bis, kategorie, kundenFilter]);
 
@@ -2405,13 +2470,14 @@ export function BetreiberKiKosten({
     const q = baueQuery({ zeitraum, von: zeitraum === "individuell" ? von : "", bis: zeitraum === "individuell" ? bis : "" });
     try {
       const res = await jsonAnfrage(`/api/betreiber/ki-kosten/kunden/${encodeURIComponent(mandantId)}${q}`, { signal });
+      if (signal?.aborted) return;
       setKundenDetail(res);
     } catch (e) {
-      if (e && e.name === "AbortError") return;
+      if (signal?.aborted || (e && e.name === "AbortError")) return;
       setKundenDetailFehler(e?.message || "Einzelkundenanalyse konnte nicht geladen werden.");
       setKundenDetail(null);
     } finally {
-      setKundenDetailLaedt(false);
+      if (!signal?.aborted) setKundenDetailLaedt(false);
     }
   }, [zeitraum, von, bis]);
 
@@ -2632,7 +2698,7 @@ export function BetreiberKiKosten({
       importDateiname={importDateiname}
       importInhalt={importInhalt}
       importZweifaktor={importZweifaktor}
-      onImportFormatWechsel={setImportFormat}
+      onImportFormatWechsel={(val) => { setImportFormat(val); setImportVorschau(null); }}
       onImportDateinameWechsel={setImportDateiname}
       onImportInhaltWechsel={(val) => { setImportInhalt(val); setImportVorschau(null); }}
       onImportZweifaktorWechsel={setImportZweifaktor}
