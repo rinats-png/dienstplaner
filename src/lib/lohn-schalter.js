@@ -7,7 +7,13 @@
    ========================================================================== */
 import { isoKalendertag } from "../../server/lib/betriebszeit.mjs";
 import { heute } from "./datum.js";
-import { sitzRolle } from "./planer-oberflaeche.js";
+
+/** Die Rolle, nach der der Server entscheidet (ohne Import aus planer-oberflaeche.js wegen Laufzeitbild-Hülle). @param {any} sitz */
+const sitzRolle = (sitz) => {
+  if (!sitz) return null;
+  if (typeof sitz.zugangRolle === "string" && sitz.zugangRolle) return sitz.zugangRolle;
+  return sitz.person && typeof sitz.person.rolle === "string" ? sitz.person.rolle : null;
+};
 
 const BEKANNT = ["lohnartenEditor", "mehrarbeitWahl", "zuschlagsbasis", "zweiteFreigabe", "storno", "klaerung", "ausnahmeGesetzlich", "freigabePerson"];
 const LF_KARENZ_TAGE = 14;

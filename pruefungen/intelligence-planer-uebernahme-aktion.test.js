@@ -1158,5 +1158,40 @@ describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberent
     expect([fehl.status, fehl.code]).toEqual([503, "schreiben-fehlgeschlagen"]);
     const wiederholt = await uebernehmen(vr.vorschlag, [0], r2.t.LT, true);
     expect([wiederholt.status, wiederholt.code]).toEqual([429, "pruefung-kurz-warten"]);
+
+    /* 5) Nach erfolgreichem Schreiben wird die Raum-Pause gelöst (Abschnittsplanung: nächster Vorschlag direkt prüfbar) */
+    const r3 = await raum();
+    const va = await vorschlag(r3, r3.t.LT);
+    expect(va.status).toBe(201);
+    S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+    expect((await uebernehmen(va.vorschlag, [0], r3.t.LT, false)).status).toBe(200);
+    expect((await uebernehmen(va.vorschlag, [0], r3.t.LT, true)).status).toBe(200);
+    S.A._pruefhaken.dauerMs = null;
+    const vb = await vorschlag(r3, r3.t.LT);
+    expect(vb.status).toBe(201);
+    expect((await uebernehmen(vb.vorschlag, [0], r3.t.LT, false)).status).toBe(200);
+
+    /* 6) Nach eintrag-abgelehnt darf exakt die bereinigte Restauswahl einmalig durch (beliebige andere bleibt 429) */
+    const r4 = await raum();
+    const vc = await vorschlag(r4, r4.t.LT, "2026-11");
+    expect(vc.status).toBe(201);
+    const eAlt = vc.eintraege.find((e) => e.datum === "2026-11-27");
+    const eNeu = vc.eintraege.find((e) => e.datum >= "2026-11-28");
+    expect(Boolean(eAlt && eNeu)).toBe(true);
+    try {
+      vi.setSystemTime(new Date("2026-11-28T00:30:00.000Z"));
+      await frisch(r4);
+      S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+      const abg = await uebernehmen(vc.vorschlag, [eAlt.index, eNeu.index], r4.t.LT, false);
+      S.A._pruefhaken.dauerMs = null;
+      expect([abg.status, abg.code]).toEqual([422, "eintrag-abgelehnt"]);
+      const falsch = await uebernehmen(vc.vorschlag, [eAlt.index], r4.t.LT, false);
+      expect([falsch.status, falsch.code]).toEqual([429, "pruefung-kurz-warten"]);
+      const rest = await uebernehmen(vc.vorschlag, [eNeu.index], r4.t.LT, false);
+      expect(rest.status).toBe(200);
+    } finally {
+      S.A._pruefhaken.dauerMs = null;
+      vi.setSystemTime(new Date(T0));
+    }
   });
 });

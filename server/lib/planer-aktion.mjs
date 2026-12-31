@@ -676,10 +676,19 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       /* Tageszuordnung der Springerdienste (planer-uebernahme.mjs, Kopf): im Entwurfsweg steht sie als `einheit` an der Entwurfszelle und gilt
          erst mit der Veröffentlichung (planer-entwurfsziel.mjs); `einsatzbereiche` des veröffentlichten Stands bleibt unberührt. */
       if (!bestaetigt) {
-        if (pausiert(raum)) return nein("pruefung-kurz-warten");
+        const bereinigtErlaubt = Boolean(v.geprueft && v.geprueft.stand === stand && v.geprueft.restKey === gewaehlt);
+        if (pausiert(raum) && !bereinigtErlaubt) return nein("pruefung-kurz-warten");
+        if (bereinigtErlaubt) v.geprueft = null;
         await nachgeben();
         const p = /** @type {any} */ (gemessen(raum, () => uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext)));
-        if (VORSCHLAEGE.get(v.id) === v) v.geprueft = { gewaehlt, stand, frisch: p.ok === true };
+        let restKey = null;
+        if (!p.ok && p.grund === "eintrag-abgelehnt" && Array.isArray(p.abgelehnt) && p.abgelehnt.length > 0) {
+          const weg = new Set(p.abgelehnt.map((x) => (Number.isInteger(x?.index) ? rumpf.auswahl[x.index] : undefined)).filter(Number.isInteger));
+          const rest = rumpf.auswahl.filter((i) => !weg.has(i));
+          if (rest.length > 0 && rest.length < rumpf.auswahl.length)
+            restKey = `${heute}|${rest.slice().sort((x, y) => x - y).join(",")}`;
+        }
+        if (VORSCHLAEGE.get(v.id) === v) v.geprueft = { gewaehlt, stand, frisch: p.ok === true, restKey };
         if (!p.ok) {
           if (p.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
           return nein(p.grund, abgelehntAus(p));
@@ -723,6 +732,7 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       const w = await schreiben(store, raum, mit, m, neuM, "Planvorschlag",
         (x) => rueckgaengigListe(x).some((s) => s.id === id), sitzung);
       if (!w.ok) return nein(w.code);
+      PAUSE.delete(raum);
       v.zustand = "uebernommen";
       v.vorschlag = null;
       v.geprueft = null;

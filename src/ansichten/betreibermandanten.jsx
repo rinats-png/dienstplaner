@@ -131,8 +131,8 @@ function EigeneDatenraeume({ protokoll }) {
           </div>
           <div style={{ fontSize: 12, color: C.dimmer, marginTop: 4, lineHeight: 1.45 }}>
             {fehlend.length > 0
-              ? <>Hinweis: {fehlend.join(" und ")} {fehlend.length === 1 ? "ist" : "sind"} im Protokollvermerk nicht hinterlegt. Für verbindliche Vertragsdaten oder eine Tarifzuweisung bitte direkt im Datenraum <code style={{ ...NUM }}>{r.raum}</code> prüfen (mit Betreiber-Sitzung und zweitem Faktor).</>
-              : <>Aus Protokollvermerk; verbindliche Tarif-, Pilot- und Statusänderungen nur im Datenraum <code style={{ ...NUM }}>{r.raum}</code> (mit Betreiber-Sitzung und zweitem Faktor).</>}
+              ? <>Hinweis: {fehlend.join(" und ")} {fehlend.length === 1 ? "ist" : "sind"} im Protokollvermerk nicht hinterlegt. Für verbindliche Vertragsdaten oder eine Tarifzuweisung bitte direkt im Datenraum prüfen (mit Betreiber-Sitzung und zweitem Faktor).</>
+              : <>Aus Protokollvermerk; verbindliche Tarif-, Pilot- und Statusänderungen nur im Datenraum (mit Betreiber-Sitzung und zweitem Faktor).</>}
           </div>
           <RaumZugaenge raum={r.raum} />
         </div>);
