@@ -153,7 +153,7 @@ describe("W31-01 Harte Nicht-Änderungs-Garantien", () => {
     expect(FRAGEN_GRENZEN.dienstTage).toBe(14);
     expect(FRAGEN_GRENZEN.personen).toBe(2000);
     expect(GUTACHTEN_PERSONEN).toBe(2000);
-    expect(ERKLAERER_PERSONEN).toBe(400);
+    expect(ERKLAERER_PERSONEN).toBe(2000); /* W31-02 hebt ERKLAERER_PERSONEN separat auf 2000 an; gutachten.mjs bleibt über GUTACHTEN_PERSONEN entkoppelt. */
     expect(GUTACHTEN_PROBE_AUFWAND).toBe(40000);
     expect(GUTACHTEN_VERTEILUNG_AUFWAND).toBe(1000000);
   });

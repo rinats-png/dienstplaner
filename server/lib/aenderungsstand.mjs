@@ -205,7 +205,7 @@ export async function standSchreiben(store, k, zellen, jetzt = Date.now()) {
     ? { ...basis, kodierung: STAND_KODIERUNG_RLE, zellen: zellenPacken(zellen) }
     : { ...basis, zellen };
   let bytes = jsonBytes(eintrag);
-  if (k.art === "voll" && eintrag.kodierung === undefined && bytes > STAND_JSON_BYTES_MAX) {
+  if (k.art === "voll" && !("kodierung" in eintrag) && bytes > STAND_JSON_BYTES_MAX) {
     eintrag = { ...basis, kodierung: STAND_KODIERUNG_RLE, zellen: zellenPacken(zellen) };
     bytes = jsonBytes(eintrag);
   }
