@@ -100,8 +100,8 @@ describe("Zeilenform und Obergrenzen", () => {
     }
     expect(await fehlerCode(lauf({ heute: "morgen" }).ruf())).toBe("KI_EINGABE");
   });
-  it("Obergrenzen: Chunk 1500, Gesamt 20000 Zeilen, 93 Tage, 400 Personen", async () => {
-    expect(ALTPLAN_GRENZEN).toMatchObject({ zeilen: 1500, chunkZeilen: 1500, gesamtZeilen: 20000, personen: 400, tage: 93 });
+  it("Obergrenzen: Chunk 1500, Gesamt 20000 Zeilen, 93 Tage, 2000 Personen", async () => {
+    expect(ALTPLAN_GRENZEN).toMatchObject({ zeilen: 1500, chunkZeilen: 1500, gesamtZeilen: 20000, personen: 2000, tage: 93 });
     const viele = (n) => Array.from({ length: n }, (_, i) => Z({ personalnummer: "100002", datum: `2026-11-${String((i % 28) + 1).padStart(2, "0")}` }));
     const r1501 = await mitZeilen(viele(1501)).ruf();
     expect(r1501.zahlen.gesamt).toBe(1501);
