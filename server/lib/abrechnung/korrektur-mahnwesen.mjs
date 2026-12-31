@@ -233,6 +233,10 @@ function rechnungKlonen(r) {
     : waehrungPruefen(r.waehrung, { pflicht: true });
   const mandatsRef = sauberText(r.mandatsRef, 35);
   const endToEndId = sauberText(r.endToEndId, 35);
+  const ustSatzKandidat = r.ustSatzProzent ?? r.ustSatz ?? r.mwstSatz ?? r.steuersatz;
+  const ustSatzProzent = typeof ustSatzKandidat === "number" && Number.isFinite(ustSatzKandidat) && ustSatzKandidat >= 0 && ustSatzKandidat <= 100
+    ? ustSatzKandidat
+    : null;
   return tief({
     id: String(r.id),
     mandantId: String(r.mandantId),
@@ -242,8 +246,10 @@ function rechnungKlonen(r) {
     faelligAm,
     zahlungszielTage,
     nettoCent,
-    ...(Number.isSafeInteger(r.mwstCent) && r.mwstCent >= 0 ? { mwstCent: r.mwstCent } : {}),
-    ...(typeof r.ustSatzProzent === "number" && Number.isFinite(r.ustSatzProzent) ? { ustSatzProzent: r.ustSatzProzent } : {}),
+    ...(Number.isSafeInteger(r.mwstCent) && r.mwstCent >= 0
+      ? { mwstCent: r.mwstCent }
+      : (Number.isSafeInteger(r.steuerCent) && r.steuerCent >= 0 ? { mwstCent: r.steuerCent } : {})),
+    ...(ustSatzProzent !== null ? { ustSatzProzent } : {}),
     bruttoCent,
     waehrung,
     ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKlonen(r.positionen) } : {}),

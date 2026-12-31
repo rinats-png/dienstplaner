@@ -57,8 +57,9 @@ export function htmlEscape(wert) {
 }
 
 function euroZuCent(euro) {
-  if (typeof euro !== "number" || !Number.isFinite(euro)) return 0;
-  return Math.max(0, Math.round(euro * 100));
+  if (typeof euro !== "number" || !Number.isFinite(euro) || euro <= 0) return 0;
+  const abs = Number(Math.abs(euro).toPrecision(15));
+  return Math.floor(abs * 100 + 0.5 + 1e-12);
 }
 
 function centZuEuro(cent) {

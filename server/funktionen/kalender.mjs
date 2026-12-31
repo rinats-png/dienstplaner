@@ -554,8 +554,9 @@ async function behandeln(req, anteil) {
     };
     const s = (await arbeitssitzungLesen(req, { store: store(), bestandLader: lesen })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
-    /* Unbekannte Rolle: kein Zugriff, auch nicht auf den eigenen Kalender (Commit D1e). */
-    if (!sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    /* Unbekannte Rolle oder Sonderzugang: kein Zugriff, auch nicht auf den eigenen Kalender (Commit D1e / W12b). */
+    if (!sitzungsRolleBekannt(s.rolle) || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true)
+      return antwort({ fehler: "Keine Berechtigung." }, 403);
     /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung). */
     const tor = s.rolle !== "betreiber" ? await raumTor(store(), s.bestand, leseFolgeVon(s)) : null;
     if (tor) {

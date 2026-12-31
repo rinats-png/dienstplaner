@@ -431,7 +431,7 @@ export function Mandantenrechner() {
         <Lab style={{ marginBottom: 11 }}>Wie sich der Preis zusammensetzt</Lab>
         <Haken punkte={punkte} />
         <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14, lineHeight: 1.55 }}>
-          Zuzüglich Umsatzsteuer. Berechnung auf Basis der aktuellen Preisversion {AKTUELLE_PREISVERSION}
+          Zuzüglich gesetzlicher Umsatzsteuer (19 %, Regelbesteuerung). Berechnung auf Basis der aktuellen Preisversion {AKTUELLE_PREISVERSION}
           {" "}(Zentrale Preisquelle; historische Verträge unter {AKTUELLE_PREISVERSION !== PREISVERSION_2027 ? `${PREISVERSION_2027}, ` : ""}{PREISVERSION_1219} und {PREISVERSION_1211} bleiben unverändert).
           {" "}Kostenpflichtige Online-Buchung ist deaktiviert.
         </div>

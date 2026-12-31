@@ -755,7 +755,7 @@ export function teileAnwenden(sicht, mandantId, delta) {
    --------------------------------------------------------------------------- */
 export const TEILANFRAGE_PRAEFIX = "teilanfrage:";
 /** Veränderbar nur für Prüfungen (wie schutz.mjs GRENZEN). */
-export const TEILANFRAGE_GRENZEN = { frist: 24 * 60 * 60 * 1000, jeSitzung: 200, jeRaum: 5000, aufraeumenJeLauf: 500, aufraeumenAbstand: 10 * 60 * 1000 };
+export const TEILANFRAGE_GRENZEN = { frist: 24 * 60 * 60 * 1000, jeSitzung: 200, jeRaum: 20000, aufraeumenJeLauf: 500, aufraeumenAbstand: 10 * 60 * 1000 };
 const aufgeraeumt = new Map();
 const AUFGERAEUMT_MAX = 5000;
 

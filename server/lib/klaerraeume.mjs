@@ -126,17 +126,19 @@ const listenEintrag = (b) => ({ ...(b.fremd ? { raum: b.raum, fremd: true } : {}
  * erst über klaerBetriebOeffnen. `beiFehler(fremd)` führt die Spur (null: ohne Konten nichts prüfbar). Ergebnis null,
  * wenn die Konten nicht lesbar sind (→ 503); ein unlesbarer Raum steht unter `nichtPruefbar`.
  */
-export async function klaerListe(store, eigen, beiFehler) {
+export async function klaerListe(store, eigen, beiFehler, { nurEigen = false } = {}) {
   let konten;
   try { konten = await alleKontenStreng(store); } catch { await beiFehler(null); return null; }
   const betriebe = [];
   const nichtPruefbar = [];
   const raeume = [{ raum: eigen, name: "", fremd: false }];
-  try {
-    const fremd = await fremdeKlaerraeume(store, eigen);
-    for (const x of fremd.slice(0, KLAERRAEUME_MAX)) raeume.push({ ...x, fremd: true });
-    if (fremd.length > KLAERRAEUME_MAX) nichtPruefbar.push({ grund: `Weitere ${fremd.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
-  } catch { nichtPruefbar.push({ grund: "Die Liste der eigenen Räume (Selbststarts) ist gerade nicht lesbar." }); }
+  if (!nurEigen) {
+    try {
+      const fremd = await fremdeKlaerraeume(store, eigen);
+      for (const x of fremd.slice(0, KLAERRAEUME_MAX)) raeume.push({ ...x, fremd: true });
+      if (fremd.length > KLAERRAEUME_MAX) nichtPruefbar.push({ grund: `Weitere ${fremd.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
+    } catch { nichtPruefbar.push({ grund: "Die Liste der eigenen Räume (Selbststarts) ist gerade nicht lesbar." }); }
+  }
   for (const r of raeume) {
     try {
       if (r.fremd && (await store.get(`loeschung:${r.raum}`, { type: "json" })) != null) continue;

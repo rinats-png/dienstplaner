@@ -5,7 +5,7 @@ import { bestandLesenStreng, bestandKernLesenStreng, bestandSchreiben, unterRaum
 import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { fremdeKlaerraeume, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
-import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
+import { qaBetreiberRaum, qaRaumMandanten, raeumeMitMandant, eintragPasstZuRaum, istEinzelRaum } from "../lib/qa-raum.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
@@ -1708,7 +1708,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
       sitzung.demo !== true &&
       sitzung.nurSicherung !== true &&
       sitzung.intelligence !== true &&
-      sitzung.platzhalter !== true;
+      sitzung.platzhalter !== true &&
+      sitzung.support !== true;
     if (!istBetreiber) return fehler(403, "KEINE_BERECHTIGUNG", "Nur für den Betreiber.");
 
     if (betreiberPflicht() && sitzung.zweifaktor !== true) {
@@ -1728,6 +1729,25 @@ export async function grosskundenBehandeln(req, deps = {}) {
     const qaRaum = qaBetreiberRaum(sitzung);
     const qaMandanten = qaRaum ? await qaRaumMandanten(s, qaRaum) : null;
     const mandantErlaubt = (id) => !qaMandanten || (typeof id === "string" && id !== "" && qaMandanten.has(id));
+    const qaEinzelRaumCache = new Map();
+    const wiedervorlageErlaubtQa = async (w) => {
+      if (!qaRaum) return true;
+      if (!w || typeof w !== "object" || !w.mandantId || !mandantErlaubt(w.mandantId)) return false;
+      const wr = typeof w.raum === "string" && w.raum.trim() ? w.raum.trim() : null;
+      if (wr) return wr === qaRaum;
+      const mid = String(w.mandantId);
+      if (!qaEinzelRaumCache.has(mid)) {
+        const raeume = await raeumeMitMandant(s, mid);
+        qaEinzelRaumCache.set(mid, istEinzelRaum(s, raeume, qaRaum));
+      }
+      return eintragPasstZuRaum(w, qaRaum, mid, qaEinzelRaumCache.get(mid) === true);
+    };
+    const sichtbareWvFiltern = async (items) => {
+      if (!qaRaum) return items;
+      const out = [];
+      for (const w of items) if (await wiedervorlageErlaubtQa(w)) out.push(w);
+      return out;
+    };
 
     /* ---------- 1. Übersicht & Grenzüberschreitungshinweise ---------- */
     if (pfad === "/api/grosskunden") {
@@ -1796,9 +1816,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
       const sichtbareAngebote = qaRaum
         ? angebote.items.filter((a) => (!a.mandantRaum || a.mandantRaum === qaRaum) && mandantErlaubt(a.mandantId))
         : angebote.items;
-      const sichtbareWiedervorlagen = qaRaum
-        ? wiedervorlagen.items.filter((w) => mandantErlaubt(w.mandantId))
-        : wiedervorlagen.items;
+      const sichtbareWiedervorlagen = await sichtbareWvFiltern(wiedervorlagen.items);
       const offeneAngebote = sichtbareAngebote.filter((a) => a.status === "entwurf" || a.status === "gesendet").length;
       const offeneWiedervorlagen = sichtbareWiedervorlagen.filter((w) => !w.erledigt).length;
       const ueberfaelligeWiedervorlagen = sichtbareWiedervorlagen.filter((w) => !w.erledigt && Boolean(w.faelligAm) && w.faelligAm < heute).length;
@@ -1828,7 +1846,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
         kpi: {
           grosskundenHinweise: hinweise.length,
           neueHinweise: hinweise.filter((h) => h.grosskundeStatus === "neu").length,
-          preislistePositionen: preisliste.items.filter((p) => p.aktiv !== false).length,
+          preislistePositionen: qaRaum ? 0 : preisliste.items.filter((p) => p.aktiv !== false).length,
           offeneAngebote,
           angenommeneAngebote: sichtbareAngebote.filter((a) => a.status === "angenommen").length,
           offeneWiedervorlagen,
@@ -1909,6 +1927,9 @@ export async function grosskundenBehandeln(req, deps = {}) {
 
     /* ---------- 3. Großkundenpreisliste CRUD + Versionsverlauf ---------- */
     if (pfad === "/api/grosskunden/preisliste") {
+      if (qaRaum) {
+        return fehler(403, "QA_RAUM_VERWEIGERT", "Globale Großkundenpreisliste ist für raumgebundene QA-Betreibersitzungen gesperrt.");
+      }
       const datenListe = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
 
       if (methode === "GET") {
@@ -2835,11 +2856,11 @@ export async function grosskundenBehandeln(req, deps = {}) {
             return fa < fb ? -1 : fa > fb ? 1 : 0;
           });
 
-      const sichtbareWv = (items) => (qaRaum ? items.filter((w) => mandantErlaubt(w.mandantId)) : items);
+      const sichtbareWv = (items) => sichtbareWvFiltern(items);
 
       if (methode === "GET") {
         const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
-        const items = mitUeberfaellig(sichtbareWv(wvDaten.items));
+        const items = mitUeberfaellig(await sichtbareWv(wvDaten.items));
         return antwort({
           heute,
           prioritaeten: WIEDERVORLAGE_PRIORITAETEN,
@@ -2857,13 +2878,13 @@ export async function grosskundenBehandeln(req, deps = {}) {
           const wvDaten = wiedervorlagenDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_WIEDERVORLAGEN, {}));
           const alt = wvDaten.items.find((x) => x.id === id);
           if (!alt) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
-          if (qaRaum && !mandantErlaubt(alt.mandantId)) {
+          if (!(await wiedervorlageErlaubtQa(alt))) {
             return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
           }
           const items = wvDaten.items.filter((x) => x.id !== id);
           await s.setJSON(SCHLUESSEL_WIEDERVORLAGEN, { items });
           await audit(sitzung, pfad, "ok", "wiedervorlage-loeschen", alt.mandantId || null, alt.id);
-          return antwort({ ok: true, geloescht: alt.id, items: mitUeberfaellig(sichtbareWv(items)) });
+          return antwort({ ok: true, geloescht: alt.id, items: mitUeberfaellig(await sichtbareWv(items)) });
         });
       }
 
@@ -2888,6 +2909,10 @@ export async function grosskundenBehandeln(req, deps = {}) {
           }
           const prioritaet = WIEDERVORLAGE_PRIORITAETEN.includes(daten.prioritaet) ? daten.prioritaet : "normal";
           const mandantId = saubererText(daten.mandantId ?? "", 120, { erlaubtLeer: true }) || null;
+          const raum = saubererText(daten.raum ?? sitzung.bestand ?? "", 120, { erlaubtLeer: true }) || null;
+          if (qaRaum && raum !== qaRaum) {
+            return fehler(403, "QA_RAUM_VERWEIGERT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
+          }
           if (qaRaum && !mandantErlaubt(mandantId)) {
             return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
           }
@@ -2902,6 +2927,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
             faelligAm,
             prioritaet,
             mandantId,
+            raum,
             mandantName,
             angebotId,
             angebotNummer,
@@ -2917,7 +2943,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
             {
               ok: true,
               eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
-              items: mitUeberfaellig(sichtbareWv(items)),
+              items: mitUeberfaellig(await sichtbareWv(items)),
             },
             201
           );
@@ -2929,7 +2955,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
         const idx = wvDaten.items.findIndex((x) => x.id === id);
         if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Wiedervorlage wurde nicht gefunden.");
         const alt = wvDaten.items[idx];
-        if (qaRaum && !mandantErlaubt(alt.mandantId)) {
+        if (!(await wiedervorlageErlaubtQa(alt))) {
           return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
         }
 
@@ -2964,7 +2990,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
         return antwort({
           ok: true,
           eintrag: { ...eintrag, ueberfaellig: !eintrag.erledigt && eintrag.faelligAm < heute },
-          items: mitUeberfaellig(sichtbareWv(items)),
+          items: mitUeberfaellig(await sichtbareWv(items)),
         });
       });
     }

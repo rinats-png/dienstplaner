@@ -35,7 +35,7 @@ import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
 import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
 import { pflegequalBefunde, pflegequalIndex } from "./modul-pflegequal.mjs";
-import { rotationBefunde } from "./modul-rotation.mjs";
+import { rotationBefunde, rotationWirksam } from "./modul-rotation.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "./modul-bereitschaftsdienst.mjs";
 import { tourenplanBefunde } from "./modul-tourenplan.mjs";
 import { lagerwellenBefunde } from "./modul-lagerwellen.mjs";
@@ -101,6 +101,39 @@ export function modulAktivSatz(m, module = BRANCHENMODULE) {
 }
 
 /**
+ * Prüft, ob für den übergebenen Aktiv-Satz und Dienst kein einziges in `branchenBefunde`
+ * ausgewertetes Branchenmodul (inkl. der vier BE-12-Module) greifen kann.
+ * Zentrale Quelle für alle Kurzschlüsse (`branchenBefunde`, `einteilungsBefunde`, `hindernisBefunde`).
+ * @param {ReturnType<typeof modulAktivSatz> | null | undefined} aktiv
+ * @param {any} [da]
+ * @returns {boolean}
+ */
+export function branchenAktivLeer(aktiv, da = null) {
+  if (!aktiv) return false;
+  return !aktiv.anlagenAn && !aktiv.maschinenAn && !aktiv.bereichsAn && !aktiv.postenAn
+    && !aktiv.funktionAn && !aktiv.pflegeAn && !aktiv.bdAn
+    && aktiv.geteiltAn === false && aktiv.rotationAn === false && !(da && da.zweiterAbschnitt)
+    && !aktiv.tourenAn && !aktiv.lagerAn && !aktiv.revierAn && !aktiv.wechselAn;
+}
+
+/**
+ * Prüft G10-konform (innerhalb `branchenbefunde.mjs`), ob das Rotationsmodul im
+ * Betrieb für den Zeitraum `[startTag, endTag]` wirksame Zuordnungen trägt.
+ * @param {any} m
+ * @param {string} [startTag]
+ * @param {string} [endTag]
+ * @returns {boolean}
+ */
+export function rotationHatAktiveZuordnung(m, startTag, endTag) {
+  if (!m || !istObjekt(m.rotationen) || !modulAktiv(m, "rotation")) return false;
+  for (const e of Object.values(m.rotationen)) {
+    if (!rotationWirksam(e)) continue;
+    if (!startTag || !endTag || (e.von <= endTag && (e.bis === undefined || e.bis === null || e.bis >= startTag))) return true;
+  }
+  return false;
+}
+
+/**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
  * @param {any} m0 Betrieb
  * @param {any} da Dienstart
@@ -129,9 +162,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn, geteiltAn, rotationAn,
     tourenAn, lagerAn, revierAn, wechselAn,
   } = aktiv;
-  if (!anlagenAn && !maschinenAn && !bereichsAn && !postenAn && !funktionAn && !pflegeAn && !bdAn
-    && geteiltAn === false && rotationAn === false && !da.zweiterAbschnitt
-    && !tourenAn && !lagerAn && !revierAn && !wechselAn) {
+  if (branchenAktivLeer(aktiv, da)) {
     return [];
   }
   let anlagenIdx = null;
@@ -254,8 +285,8 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     return norm(rechnen());
   };
   const z3Befunde = [
-    ...tagesModulBefunde(tourenAn, "tourenByM", () => tourenplanBefunde(m, d, { module, qualGueltig, heute: tag })),
-    ...tagesModulBefunde(lagerAn, "lagerByM", () => lagerwellenBefunde(m, d, { module, qualGueltig, heute: tag })),
+    ...tagesModulBefunde(tourenAn, "tourenByM", () => tourenplanBefunde(m, d, { module, qualGueltig })),
+    ...tagesModulBefunde(lagerAn, "lagerByM", () => lagerwellenBefunde(m, d, { module, qualGueltig })),
     ...tagesModulBefunde(revierAn, "revierByM", () => revierkontrolleBefunde(m, d, { module, qualGueltig })),
     ...tagesModulBefunde(wechselAn, "wechselByM", () => wechselschichtBefunde(m, d, { module })),
   ];

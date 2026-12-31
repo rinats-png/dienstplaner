@@ -17,7 +17,7 @@
 import { execFile } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { posix } from "node:path";
-import { schwaerzeKlarnamenListe, textSchwaerzen } from "../upload/schwaerzung.mjs";
+import { schwaerzeKlarnamenListe, schwaerzeKlarnamenText, textSchwaerzen } from "../upload/schwaerzung.mjs";
 import { ABWESENHEIT_TEXT, DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis, erkenneQualifikationsMarker } from "../../import/altplan-modell.mjs";
 import { datumAusZelle } from "../../import/personen.mjs";
 import { norm as bezNorm, abwesend as bezAbwesend } from "../../bezeichnungen.mjs";
@@ -41,6 +41,7 @@ import {
   analysiereBildFarbhinweise,
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
+  neutralisiereFormel,
 } from "./tabellen.mjs";
 import {
   SIDECAR_KONFIG_ENV,
@@ -1899,6 +1900,14 @@ export function erkenneTabellenStruktur(eingabe) {
 
 const PNR_KOPF_SET = new Set(["personalnummer", "personalnr", "persnr", "pers nr", "pers-nr", "pers.nr", "pnr", "ma-nr", "manr", "id"]);
 const NAME_KOPF_SET = new Set(["name", "mitarbeiter", "mitarbeitende", "mitarbeiterin", "person", "vollname", "nachname vorname", "nachname, vorname"]);
+const PERSONEN_SCHWAERZ_KOPF_SET = new Set([
+  ...PNR_KOPF_SET,
+  ...NAME_KOPF_SET,
+  "vorname", "vorn", "vornamen", "firstname", "givenname", "rufname",
+  "nachname", "nachn", "familienname", "zuname", "lastname", "surname",
+  "nachname/vorname", "name, vorname", "name vorname",
+  "mitarbeiternummer", "mitarbeiternr", "mitarbeiter-nr", "ma nr",
+]);
 const DATUM_KOPF_SET = new Set(["datum", "tag", "date"]);
 const META_KOPF_SET = new Set(["notiz", "notizen", "bemerkung", "bemerkungen", "hinweis", "hinweise", "kommentar", "station", "abteilung", "bereich", "team", "gruppe", "rolle", "funktion", "nr", "lfd", "lfd.nr", "lfd nr"]);
 
@@ -3257,10 +3266,11 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
   const rohZeilen = [];
   let abwesenheitErsetzt = 0;
   const personenSpalten = new Set();
+  const erkanntePersonenWerte = [];
   if (tabelle && Array.isArray(tabelle.kopfzeile) && tabelle.kopfzeile.length > 0) {
     tabelle.kopfzeile.forEach((k, idx) => {
       const kn = normText(k);
-      if (PNR_KOPF_SET.has(kn) || NAME_KOPF_SET.has(kn)) personenSpalten.add(idx);
+      if (PERSONEN_SCHWAERZ_KOPF_SET.has(kn)) personenSpalten.add(idx);
     });
     rohZeilen.push(tabelle.kopfzeile.join(" | "));
   }
@@ -3269,7 +3279,16 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
       const z = tabelle.zeilen[i];
       if (Array.isArray(z)) {
         const zBereinigt = z.map((zelle, cIdx) => {
-          if (!personenSpalten.has(cIdx) && istAbwesenheitOderGesundheit(zelle)) {
+          if (personenSpalten.has(cIdx)) {
+            const wert = String(zelle ?? "").trim();
+            const istBekanntesInitial = /^[A-ZÄÖÜ]\.\s+\S+$/u.test(wert)
+              && schwaerzeKlarnamenText(wert, { personen, einzelNachname: true }).angewandt;
+            if (wert.length >= 3 && !SUMMENZEILE_PERSON_RE.test(wert) && !istBekanntesInitial) {
+              erkanntePersonenWerte.push(wert);
+            }
+            return zelle;
+          }
+          if (istAbwesenheitOderGesundheit(zelle)) {
             abwesenheitErsetzt += 1;
             return ABWESENHEIT_TEXT;
           }
@@ -3328,7 +3347,10 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
   }
   const schw = schwaerzeKlarnamenListe(vorbereitet, {
     personen,
-    klarnamen: Array.isArray(o.klarnamen) ? o.klarnamen : undefined,
+    klarnamen: [
+      ...(Array.isArray(o.klarnamen) ? o.klarnamen : []),
+      ...erkanntePersonenWerte,
+    ],
     einzelNachname: true,
   });
   kategorien.klarnamen += schw.kategorien.klarnamen;
@@ -3490,15 +3512,35 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     });
   }
 
+  let extraNeutralisierteFormeln = 0;
+  const neutralisiereTabelleZellen = (tab) => {
+    if (!tab || !Array.isArray(tab.kopfzeile)) return tab;
+    const kopfzeile = tab.kopfzeile.map((z) => {
+      const ber = neutralisiereFormel(z);
+      if (ber.neutralisiert) extraNeutralisierteFormeln += 1;
+      return ber.wert;
+    });
+    const zeilen = Array.isArray(tab.zeilen)
+      ? tab.zeilen.map((r) => (Array.isArray(r)
+        ? r.map((z) => {
+          const ber = neutralisiereFormel(z);
+          if (ber.neutralisiert) extraNeutralisierteFormeln += 1;
+          return ber.wert;
+        })
+        : r))
+      : [];
+    return { ...tab, kopfzeile, zeilen };
+  };
+
   if (extr.art === "tabelle") {
     tabelle = erg;
   } else if (extr.art === "text") {
     rohtext = typeof erg.inhalt === "string" ? erg.inhalt : "";
     if (erg.hatTextlayer && rohtext.trim().length > 0) {
-      tabelle = erkenneTabellenStruktur({ format: "text", inhalt: rohtext, monat: monatNorm });
+      tabelle = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: "text", inhalt: rohtext, monat: monatNorm }));
     } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig" && ocrGueltig) {
       rohtext = ocrInhalt;
-      tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt, monat: monatNorm });
+      tabelle = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt, monat: monatNorm }));
       quelle = eigen(ocrErgebnis, "quelle") === "gemischt_pdf"
         ? "gemischt_pdf"
         : (eigen(ocrErgebnis, "quelle") === "pdftotext_bbox" ? "pdftotext_bbox" : "ocr_sidecar");
@@ -3510,7 +3552,7 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     }
   } else if (extr.art === "bild" && ocrGueltig) {
     rohtext = ocrInhalt;
-    tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt, monat: monatNorm });
+    tabelle = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt, monat: monatNorm }));
     quelle = "ocr_sidecar";
     format = ocrFormat;
     for (let i = hinweise.length - 1; i >= 0; i -= 1) {
@@ -3521,6 +3563,9 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
         ? "Bild lokal geprüft, Metadaten bereinigt und über den isolierten OCR-Sidecar ausgewertet."
         : "Bild lokal strukturgeprüft und über den isolierten OCR-Sidecar ausgewertet.",
     );
+  }
+  if (extraNeutralisierteFormeln > 0) {
+    hinweise.push(`${extraNeutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);
   }
   const bildQualitaetRoh = (tabelle && istObjekt(tabelle.bildQualitaet))
     ? tabelle.bildQualitaet
@@ -3708,7 +3753,7 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     plausibilitaet,
     schwaerzung,
     xlsxHinweise,
-    neutralisierteFormeln: Number.isInteger(erg.neutralisierteFormeln) ? erg.neutralisierteFormeln : 0,
+    neutralisierteFormeln: (Number.isInteger(erg.neutralisierteFormeln) ? erg.neutralisierteFormeln : 0) + extraNeutralisierteFormeln,
     gekuerzt,
     zuordnungenGekuerzt,
     hinweise: Object.freeze(hinweise),

@@ -265,12 +265,19 @@ test("3. urlaubsverfall: Verfall feststellen, nach Reload bestätigt, danach sto
 });
 
 test("4. jarbschg13: Hinweis bei Leitung/Planung sichtbar, bei Betriebsrat ausgeblendet", async ({ browser }) => {
-  // Leitung sieht den Hinweis unter Prüfung → Schutzvorschriften
+  const pruefMonatOeffnen = async (pg) => {
+    await geheZu(pg, "Prüfung", "Prüfung");
+    if (META.morgenTag.slice(0, 7) !== META.heuteTag.slice(0, 7)) {
+      await pg.getByRole("button", { name: "Monat vor" }).click();
+    }
+    await pg.getByRole("button", { name: /^Ruhezeit/ }).first().click();
+  };
+
+  // Leitung sieht den JArbSchG-§-13-Befund (E7.2: harte Sperre unter Ruhezeit; am Monatsende im Folgemonat von morgenTag)
   const cxL = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const pgL = await cxL.newPage();
   await anmelden(pgL, "l4");
-  await geheZu(pgL, "Prüfung", "Prüfung");
-  await pgL.getByRole("button", { name: /Schutzvorschriften/ }).first().click();
+  await pruefMonatOeffnen(pgL);
   await expect(pgL.getByText("Freizeit unter 12 h (Jugendliche, § 13 JArbSchG)").first()).toBeVisible({ timeout: 15_000 });
   await cxL.close();
 
@@ -278,17 +285,15 @@ test("4. jarbschg13: Hinweis bei Leitung/Planung sichtbar, bei Betriebsrat ausge
   const cxP = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const pgP = await cxP.newPage();
   await anmelden(pgP, "p2");
-  await geheZu(pgP, "Prüfung", "Prüfung");
-  await pgP.getByRole("button", { name: /Schutzvorschriften/ }).first().click();
+  await pruefMonatOeffnen(pgP);
   await expect(pgP.getByText("Freizeit unter 12 h (Jugendliche, § 13 JArbSchG)").first()).toBeVisible({ timeout: 15_000 });
   await cxP.close();
 
-  // Betriebsrat sieht den Hinweis NICHT (weder in Prüfung noch über API-Antwort)
+  // Betriebsrat sieht den personenbezogenen §-13-Befund NICHT (Geburtsdatum verborgen)
   const cxB = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const pgB = await cxB.newPage();
   await anmelden(pgB, "br1");
-  await geheZu(pgB, "Prüfung", "Prüfung");
-  await pgB.getByRole("button", { name: /Schutzvorschriften/ }).first().click();
+  await pruefMonatOeffnen(pgB);
   await expect(pgB.getByText("Freizeit unter 12 h (Jugendliche, § 13 JArbSchG)")).toHaveCount(0);
   await cxB.close();
 });

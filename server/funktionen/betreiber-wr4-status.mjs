@@ -17,6 +17,7 @@ import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { epocheDateiLesen, zustandsVerzeichnis } from "../lib/schluesselepoche.mjs";
 import {
   WR4_VERFAHREN,
@@ -90,6 +91,9 @@ export default async (req) => {
   if (s.rolle !== "betreiber") return antwort({ fehler: "Nur für den Betreiber." }, 403);
   if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
     return antwort({ fehler: "Keine Berechtigung." }, 403);
+  }
+  if (qaBetreiberRaum(s)) {
+    return antwort({ fehler: "Globaler WR-4-Status ist für raumgebundene QA-Betreibersitzungen gesperrt.", code: "QA_RAUM_VERWEIGERT" }, 403);
   }
   if (s.zweifaktor !== true) {
     try {

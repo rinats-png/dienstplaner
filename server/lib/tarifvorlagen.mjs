@@ -1425,6 +1425,9 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       : "Vorlage als „geprueft“ markiert, Metadaten unvollständig — fail-closed als „vorlaeufig“ eingestuft.");
   }
   if (pruefstatus === "vorlaeufig") warnungen.push("Prüfstatus vorläufig — vor produktiver Anwendung fachliche Freigabe erforderlich.");
+  if (pruefstatus === "vorlaeufig" && tagGueltig(heute) && tagGueltig(vorlage.gueltigBis) && heute > vorlage.gueltigBis) {
+    warnungen.push(`Gültigkeitszeitraum abgelaufen (gueltigBis: ${vorlage.gueltigBis}) — Nachfolge-Entwurf erforderlich.`);
+  }
   if (pruefstatus === "abgelaufen") warnungen.push("Prüfstatus abgelaufen — bitte aktuelle Fassung prüfen.");
   if (pruefstatus === "zurueckgezogen") warnungen.push("Prüfstatus zurückgezogen — Vorlage wirkt nicht.");
 

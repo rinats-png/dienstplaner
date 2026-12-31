@@ -220,6 +220,11 @@ const TEL_NAT_MUSTER = /\b0\d{2,4}[\s/-]\d{4,10}\b/g;
 const PNR_LABEL_MUSTER = /\b(personal(?:nr\.?|nummer)|pnr\.?)\s*[:#]?\s*([A-Za-z0-9-]{3,20})\b/gi;
 
 const regexEscapen = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const normalisiereSchwaerzText = (s) => String(s ?? "")
+  .replace(/\p{Cf}+/gu, "")
+  .normalize("NFKC")
+  .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ")
+  .replace(/[\u2010-\u2015\u2212]/g, "-");
 
 function bauePersonenRegeln(personen, optionen) {
   const einzelNachname = optionen.einzelNachname !== false;
@@ -232,10 +237,10 @@ function bauePersonenRegeln(personen, optionen) {
       const p = personen[i];
       if (!p || typeof p !== "object") continue;
       const pid = typeof p.id === "string" || typeof p.id === "number" ? String(p.id) : `idx-${i}`;
-      const vor = typeof p.vorname === "string" ? p.vorname.trim() : "";
-      const nach = typeof p.nachname === "string" ? p.nachname.trim() : "";
+      const vor = typeof p.vorname === "string" ? normalisiereSchwaerzText(p.vorname).trim() : "";
+      const nach = typeof p.nachname === "string" ? normalisiereSchwaerzText(p.nachname).trim() : "";
       const pnr = typeof p.personalnummer === "string" || typeof p.personalnummer === "number"
-        ? String(p.personalnummer).trim()
+        ? normalisiereSchwaerzText(p.personalnummer).trim()
         : "";
       if (pnr.length >= 3) pnrListe.add(pnr);
 
@@ -258,7 +263,7 @@ function bauePersonenRegeln(personen, optionen) {
   }
   if (Array.isArray(optionen.klarnamen)) {
     for (let i = 0; i < optionen.klarnamen.length; i += 1) {
-      const roh = typeof optionen.klarnamen[i] === "string" ? optionen.klarnamen[i].trim() : "";
+      const roh = typeof optionen.klarnamen[i] === "string" ? normalisiereSchwaerzText(optionen.klarnamen[i]).trim() : "";
       if (roh.length < 3) continue;
       const norm = roh.toLowerCase();
       if (gesehen.has(norm)) continue;
@@ -288,11 +293,7 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
     text = text.slice(0, MAX_SCHWAERZ_TEXT_ZEICHEN);
     gekuerzt = true;
   }
-  text = text
-    .replace(/\p{Cf}+/gu, "")
-    .normalize("NFKC")
-    .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ")
-    .replace(/[\u2010-\u2015\u2212]/g, "-");
+  text = normalisiereSchwaerzText(text);
   if (text.length > MAX_SCHWAERZ_TEXT_ZEICHEN) {
     text = text.slice(0, MAX_SCHWAERZ_TEXT_ZEICHEN);
     gekuerzt = true;

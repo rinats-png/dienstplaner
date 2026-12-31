@@ -150,6 +150,10 @@ function istGesperrteZielAdresse(hostRoh) {
         return istGesperrteIpv4Oktette(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
       }
     }
+    // Discard-Only (RFC 6666, 0100::/64)
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+    // Teredo (RFC 4380, 2001::/32), Benchmarking (RFC 5180, 2001:2::/48) und Dokumentation (RFC 3849, 2001:db8::/32)
+    if (g[0] === 0x2001 && (g[1] === 0x0000 || (g[1] === 0x0002 && g[2] === 0x0000) || g[1] === 0x0db8)) return true;
     // 6to4 (2002::/16) — eingebettete IPv4 prüfen
     if (g[0] === 0x2002) {
       return istGesperrteIpv4Oktette(g[1] >> 8, g[1] & 0xff, g[2] >> 8, g[2] & 0xff);
@@ -170,15 +174,18 @@ function istGesperrteZielAdresse(hostRoh) {
  */
 export function pspBasisUrlPruefen(roh) {
   if (typeof roh !== "string" || !roh.trim()) return { ok: false, grund: "URL_LEER" };
+  const text = roh.trim();
+  const rawHost = /^https:\/\/([^/?#:]+)(?::\d*)?(?:[/?#]|$)/i.exec(text)?.[1]?.toLowerCase() || "";
+  if (/^(?:0x[0-9a-f]+|\d+|0[0-7]+\.[0-9.]+|\d+\.\d+)$/.test(rawHost)) return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
   let parsed;
   try {
-    parsed = new URL(roh.trim());
+    parsed = new URL(text);
   } catch {
     return { ok: false, grund: "URL_UNGUELTIG" };
   }
   if (parsed.protocol !== "https:") return { ok: false, grund: "NUR_HTTPS" };
-  if (parsed.username || parsed.password) return { ok: false, grund: "ZUGANGSDATEN_IN_URL" };
-  if (parsed.search || parsed.hash) return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
+  if (parsed.username || parsed.password || /^https:\/\/[^/?#]*@/i.test(text)) return { ok: false, grund: "ZUGANGSDATEN_IN_URL" };
+  if (parsed.search || parsed.hash || text.includes("?") || text.includes("#")) return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
   if (istGesperrteZielAdresse(parsed.hostname)) return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
   return { ok: true, url: parsed.toString().replace(/\/+$/, "") };
 }

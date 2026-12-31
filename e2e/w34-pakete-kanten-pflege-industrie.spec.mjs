@@ -714,7 +714,7 @@ for (const profil of PROFILE) {
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert (Z5 ohne Pilot, reale Sperren).
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -747,7 +747,7 @@ for (const profil of PROFILE) {
 
       // Z5+Pilot: "Pilot – freigeschaltet, nicht berechnet." & 0 € Aufpreis
       await btPage.getByRole("button", { name: /W34 Pilotbetrieb GmbH/ }).click();
-      const kPilPflege = paketKarte("Pflege und Rettungsdienst");
+      const kPilPflege = paketKarte("Pflege");
       const kPilInd = paketKarte("Industrie, Technik und Anlagen");
       await expect(kPilPflege).toContainText("Pilot – freigeschaltet, nicht berechnet.");
       await expect(kPilInd).toContainText("Pilot – freigeschaltet, nicht berechnet.");
@@ -815,16 +815,16 @@ for (const profil of PROFILE) {
       schritt("1b. Betreiber: Pflege & Industrie buchen");
       await geheZu(btPage, "Pakete");
       await btPage.getByRole("button", { name: /W34 Pflegeheim Sonnenhof GmbH/ }).click();
-      const kPflege = paketKarte("Pflege und Rettungsdienst");
+      const kPflege = paketKarte("Pflege");
       await expect(kPflege).toContainText("+49");
-      await warteSpeichern(btPage, () => kPflege.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click());
+      await warteSpeichern(btPage, () => kPflege.getByRole("switch", { name: "Paket Pflege" }).click());
       await expect(kPflege).toContainText("Zustimmung erforderlich – nicht berechnet.");
       await warteSpeichern(btPage, async () => {
         await kPflege.getByRole("button", { name: "Zustimmung festhalten" }).click();
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Pflege und Rettungsdienst", "49 €"],
+          text: ["Pflege", "49 €"],
         });
       });
 
@@ -919,7 +919,7 @@ for (const profil of PROFILE) {
       expect(listPdfText.includes("%%EOF"), "Liste-PDF Trailer %%EOF").toBe(true);
 
       const listHtmlP = btPage.waitForEvent("download", { timeout: 15_000 });
-      await rgRow.getByRole("button", { name: "Word", exact: true }).click();
+      await rgRow.getByRole("button", { name: "Word (Altbestand)", exact: true }).click();
       const listHtmlDl = await listHtmlP;
       expect(listHtmlDl.suggestedFilename()).toMatch(/\.doc$/i);
       const listHtmlText = await readFile(await listHtmlDl.path(), "utf8");

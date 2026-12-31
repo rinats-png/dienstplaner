@@ -26,12 +26,20 @@ export function Kapazitaetsvorschau({ sitz }) {
   const m = sitz.mandant;
   const [wochen, setWochen] = useState(8);
   const v = useMemo(() => vorschau(m, wochen), [m, wochen]);
+  const alleOffen = useMemo(
+    () => (Array.isArray(m.anfragen) ? m.anfragen : []).filter((a) => a && a.status === "offen").length,
+    [m],
+  );
+  const andereOffen = Math.max(0, alleOffen - v.offen.length);
   const gesund = !v.offen.length && v.wochen.every((w) => w.status === "ok");
   const titelText = `Kapazität der nächsten ${HORIZONT_TITEL[wochen] || `${wochen} Wochen`}`;
+  const offenText = andereOffen > 0
+    ? `${v.offen.length} von ${alleOffen} offenen Anträgen einbezogen (nur Abwesenheiten)`
+    : v.offen.length === 0 ? "keine offenen Anträge"
+      : v.offen.length === 1 ? "1 offener Antrag einbezogen" : `${v.offen.length} offene Anträge einbezogen`;
   const rechts = (
     <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-      <Lab>{v.offen.length === 0 ? "keine offenen Anträge"
-        : v.offen.length === 1 ? "1 offener Antrag einbezogen" : `${v.offen.length} offene Anträge einbezogen`}</Lab>
+      <Lab>{offenText}</Lab>
       <Seg value={String(wochen)} onChange={(wert) => setWochen(Number(wert))}
         options={HORIZONTE} gruppe label="Vorschauhorizont" />
     </div>

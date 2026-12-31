@@ -24,6 +24,7 @@
 import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { branchenregel, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { addDays, between, dow } from "./regelwerk.mjs";
+import { inLuecke } from "./beschaeftigung.mjs";
 
 export const WECHSELSCHICHT_SCHICHTSYSTEME = Object.freeze([
   "4-schicht",
@@ -540,6 +541,7 @@ const personInaktivAm = (p, d) => {
   if (!p) return false;
   if (typeof p.eintritt === "string" && p.eintritt && d < p.eintritt) return true;
   if (typeof p.austritt === "string" && p.austritt && d > p.austritt) return true;
+  if (inLuecke(p, d)) return true;
   return p.status === "gesperrt" || p.status === "archiviert" || p.status === "inaktiv";
 };
 

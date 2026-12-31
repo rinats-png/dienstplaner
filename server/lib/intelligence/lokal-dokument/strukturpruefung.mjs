@@ -69,7 +69,9 @@ const FREMD_START_SIGNATUREN = Object.freeze([
 const ZIP_EOCD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 
 const SKRIPT_POLYGLOT_MUSTER = /<\s*(?:svg|script|iframe|foreignobject)\b|<\s*!doctype\s+html\b|<\s*html[\s>/]|<\s*(?:object|embed)\s|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\/|<\s*(?:img|body|math|animate|set)\b[^>\n]{0,200}\bon[a-z]+\s*=/i;
-const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|(?:^|[;,\t])"?[=+\-@](?:cmd|powershell|mshta)\s*\|/im;
+const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|(?:^|[;,\t|])"?[\s\p{Cf}]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20](?:cmd|powershell|mshta)\s*\|/imu;
+const CSV_FORMEL_HINWEIS_MUSTER = /(?:^|[;,\t|])"?(?:[\t\r]|[\s\p{Cf}]*(?:[=@\uFF1D\uFF20]|[-\uFF0D](?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)"?(?:\s*$|(?=[;,\t|\r\n])))|[+\uFF0B](?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)"?(?:\s*$|(?=[;,\t|\r\n])))))/mu;
+const CSV_WIN1252_UNDEF = new Set([0x81, 0x8d, 0x8f, 0x90, 0x9d]);
 const XLSX_MAKRO_PFAD_MUSTER = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|activex\/|embeddings\/|externallinks\/|macrosheets\/|dialogsheets\/|oleobject)/i;
 const XLSX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY|ATTLIST|ELEMENT|NOTATION)\b|<\?(?!xml(?:\s|\?>))/i;
 const XLSX_MAKRO_TYP_MUSTER = /macroenabled|macrosheet|dialogsheet|vbaproject|activex|oleobject/i;
@@ -365,20 +367,57 @@ function pruefeCsvBytes(buf, maxBytes) {
   if (buf.length < 1 || buf.length > maxBytes) {
     return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["GROESSE_UNGUELTIG"] };
   }
-  if (istFremdeSignatur(buf) || hatBinaereSteuerzeichen(buf)) {
-    return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_BINAER_ODER_POLYGLOT"] };
-  }
-  const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
-    ? buf.subarray(3)
-    : buf;
-  if (nutz.length < 1) {
-    return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["CSV_LEER"] };
-  }
-  let text;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(nutz);
-  } catch {
+  const istUtf32 = buf.length >= 4 && (
+    (buf[0] === 0xff && buf[1] === 0xfe && buf[2] === 0x00 && buf[3] === 0x00)
+    || (buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0xfe && buf[3] === 0xff)
+  );
+  if (istUtf32) {
     return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_UTF8_UNGUELTIG"] };
+  }
+  const istUtf16Le = buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe;
+  const istUtf16Be = buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff;
+  let text;
+  const befundCodes = [];
+  if (istUtf16Le || istUtf16Be) {
+    if (buf.length < 4 || buf.length % 2 !== 0) {
+      return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_UTF8_UNGUELTIG"] };
+    }
+    try {
+      text = new TextDecoder(istUtf16Le ? "utf-16le" : "utf-16be", { fatal: true }).decode(buf);
+    } catch {
+      return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_UTF8_UNGUELTIG"] };
+    }
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i);
+      if (c === 0x00 || (c >= 0x01 && c <= 0x08) || c === 0x0b || c === 0x0c || (c >= 0x0e && c <= 0x1f)) {
+        return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_BINAER_ODER_POLYGLOT"] };
+      }
+    }
+    if (!/[;,\t|]/.test(text)) {
+      return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_UTF8_UNGUELTIG"] };
+    }
+    befundCodes.push("CSV_ZEICHENSATZ_ERSATZ");
+  } else {
+    if (istFremdeSignatur(buf) || hatBinaereSteuerzeichen(buf)) {
+      return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_BINAER_ODER_POLYGLOT"] };
+    }
+    const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
+      ? buf.subarray(3)
+      : buf;
+    if (nutz.length < 1) {
+      return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["CSV_LEER"] };
+    }
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(nutz);
+    } catch {
+      const hatUndef = nutz.some((b) => CSV_WIN1252_UNDEF.has(b));
+      const kandidat = hatUndef ? "" : new TextDecoder("windows-1252").decode(nutz);
+      if (!kandidat || !/[;,\t|]/.test(kandidat)) {
+        return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_UTF8_UNGUELTIG"] };
+      }
+      text = kandidat;
+      befundCodes.push("CSV_ZEICHENSATZ_ERSATZ");
+    }
   }
   if (text.trim().length < 1) {
     return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["CSV_LEER"] };
@@ -386,8 +425,7 @@ function pruefeCsvBytes(buf, maxBytes) {
   if (CSV_AKTIV_MUSTER.test(text)) {
     return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["CSV_AKTIVER_INHALT"] };
   }
-  const befundCodes = [];
-  if (/(?:^|[;,\t])"?(?:[=@]|[+-][A-Za-z(])/m.test(text)) {
+  if (CSV_FORMEL_HINWEIS_MUSTER.test(text)) {
     befundCodes.push("CSV_FORMEL_HINWEIS");
   }
   return { ok: true, mime: MIME_CSV, kurz: "csv", groesse: buf.length, befundCodes };

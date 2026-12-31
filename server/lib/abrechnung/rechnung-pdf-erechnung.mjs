@@ -277,12 +277,23 @@ function centZuBigInt(wert) {
   throw new Error("Ungültiger Cent-Betrag.");
 }
 
-/** Parst einen Euro-Wert deterministisch per Zeichenketten-Logik in BigInt-Cent (null Float-Addition). */
+function zahlZuHalfUpBigIntCent(wert) {
+  if (wert === 0) return 0n;
+  const sign = wert < 0 ? -1n : 1n;
+  const abs = Math.abs(wert);
+  if (abs <= 1e13) {
+    const skaliert = Math.floor(Number(abs.toPrecision(15)) * 100 + 0.5 + 1e-12);
+    if (Number.isSafeInteger(skaliert)) return sign * BigInt(skaliert);
+  }
+  return euroZuBigIntCent(wert.toFixed(2));
+}
+
+/** Parst einen Euro-Wert deterministisch per Zeichenketten-Logik in BigInt-Cent (HALF-UP, null Float-Addition). */
 function euroZuBigIntCent(wert) {
   if (typeof wert === "bigint") return wert;
   if (typeof wert === "number") {
     if (!Number.isFinite(wert)) return 0n;
-    return euroZuBigIntCent(wert.toFixed(2));
+    return zahlZuHalfUpBigIntCent(wert);
   }
   if (typeof wert === "string") {
     const s = wert.trim().replace(/\s+/g, "").replace("€", "").replace(",", ".");
@@ -307,7 +318,7 @@ function berechneSteuerCentBigInt(nettoCent, satzHundertstel) {
 
 function steuersatzZuHundertstel(satz) {
   if (typeof satz === "bigint") return satz;
-  if (typeof satz === "number" && Number.isFinite(satz)) return euroZuBigIntCent(satz.toFixed(2));
+  if (typeof satz === "number" && Number.isFinite(satz)) return zahlZuHalfUpBigIntCent(satz);
   if (typeof satz === "string") return euroZuBigIntCent(satz);
   return 0n;
 }

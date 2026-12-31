@@ -80,10 +80,11 @@ export default async (req) => {
     /* Die Sitzung kommt aus dem einen Prüfpunkt (lib/arbeitssitzung.mjs). */
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
-    /* Unbekannte Rolle: nichts zustellen, kein Gerät anmelden — nur das
-       Abmelden des eigenen Geräts bleibt (Commit D1e). Ohne diese Prüfung
+    /* Unbekannte Rolle oder Sonderzugang: nichts zustellen, kein Gerät anmelden — nur das
+       Abmelden des eigenen Geräts bleibt (Commit D1e / W12b). Ohne diese Prüfung
        galt über wirksameRolle die Rolle der gebundenen Person. */
-    if (!sitzungsRolleBekannt(s.rolle) && !(pfad === "abmelden" && req.method === "POST"))
+    if ((!sitzungsRolleBekannt(s.rolle) || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true)
+      && !(pfad === "abmelden" && req.method === "POST"))
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung); Abmelden des eigenen Geräts bleibt immer möglich. */
     const tor = s.rolle !== "betreiber" && !(pfad === "abmelden" && req.method === "POST") ? await raumTor(store(), s.bestand, leseFolgeVon(s)) : null;

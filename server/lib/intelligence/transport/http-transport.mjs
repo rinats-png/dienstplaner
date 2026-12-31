@@ -55,8 +55,8 @@ const F5_ZIELSPRACHEN_BLOECKE = new Set(["Sprache: en", "Sprache: pl", "Sprache:
 function istF5UebersetzungEingabe(eingabe) {
   if (!eingabe || eingabe.funktion !== "F5") return false;
   const paket = eingabe.paket;
-  if (!paket || typeof paket !== "object" || !Array.isArray(paket.fremdtext) || paket.fremdtext.length !== 2) return false;
-  if (Array.isArray(paket.fakten) && paket.fakten.length > 0) return false;
+  if (!paket || typeof paket !== "object" || Array.isArray(paket) || !Array.isArray(paket.fremdtext) || paket.fremdtext.length !== 2) return false;
+  if (paket.fakten !== undefined && paket.fakten !== null && (!Array.isArray(paket.fakten) || paket.fakten.length > 0)) return false;
   const [b0, b1] = paket.fremdtext;
   const id0 = b0 && typeof b0 === "object" ? b0.kapselId : null;
   const id1 = b1 && typeof b1 === "object" ? b1.kapselId : null;
@@ -78,6 +78,7 @@ export const GEMINI_F9_HILFE_ANWEISUNG =
 function istF9HilfeEingabe(eingabe) {
   if (!eingabe || eingabe.funktion !== "F9") return false;
   const paket = eingabe.paket;
+  if (!paket || typeof paket !== "object" || Array.isArray(paket)) return false;
   if (Array.isArray(paket.fremdtext) === false || paket.fremdtext.length < 2) return false;
   if (paket.fakten !== undefined && paket.fakten !== null && (!Array.isArray(paket.fakten) || paket.fakten.length > 0)) {
     return false;

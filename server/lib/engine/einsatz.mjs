@@ -26,6 +26,7 @@ import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vo
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, kontoUndNacht, istStunden, daByIdFuer, ptagLaufCacheLesen, ptagLaufCacheSetzen } from "./plan.mjs";
 import { heute, istIsoTagGueltig } from "./zeit.mjs";
+import { branchenAktivLeer } from "../branchenbefunde.mjs";
 import { modulQualScore } from "../modul-qualscore.mjs";
 import { bereitschaftIndex } from "../modul-bereitschaftsdienst.mjs";
 import { n1, DOW } from "./textformat.mjs";
@@ -141,9 +142,7 @@ export function hindernisBefunde(m, p, d, da, opt) {
   const daById = (opt && opt.daById) || daByIdFuer(m);
   const vorab = opt && opt.branchenVorab;
   const bAktiv = vorab && vorab.aktivByM && !(opt && typeof opt.nachtraege === "function") ? vorab.aktivByM.get(m) : null;
-  const branchenLeer = !!bAktiv && !da.zweiterAbschnitt && !bAktiv.anlagenAn && !bAktiv.maschinenAn
-    && !bAktiv.bereichsAn && !bAktiv.postenAn && !bAktiv.funktionAn && !bAktiv.pflegeAn
-    && !bAktiv.bdAn && bAktiv.geteiltAn === false && bAktiv.rotationAn === false;
+  const branchenLeer = branchenAktivLeer(bAktiv, da);
   const fach = einteilungsBefunde(m, p, da, d, {
     dienstAm: (x, t) => personTag(m, x, t).dienstId || null,
     alleinOhnePartner: (x, t, daId) => {

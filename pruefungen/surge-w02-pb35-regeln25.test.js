@@ -320,7 +320,7 @@ describe("Surge-W02 (2): branchenBefunde-Verdrahtung für BE-12 Z5-Module (qualG
       qualGueltig: customOk,
       heute: "2026-06-20",
     });
-    expect(aufrufe).toEqual([{ qid: "q-pfk", stichtag: "2026-06-20" }]);
+    expect(aufrufe).toEqual([{ qid: "q-pfk", stichtag: TAG }]);
     expect(ohneBefund.filter((b) => b.regelId === "TOUREN-QUAL-01")).toEqual([]);
 
     const mitBefund = branchenBefunde(m, DA, TAG, {
@@ -363,7 +363,7 @@ describe("Surge-W02 (2): branchenBefunde-Verdrahtung für BE-12 Z5-Module (qualG
       qualGueltig: customOk,
       heute: "2026-06-22",
     });
-    expect(aufrufe).toEqual([{ qid: "q-stapler", stichtag: "2026-06-22" }]);
+    expect(aufrufe).toEqual([{ qid: "q-stapler", stichtag: TAG }]);
     expect(ohneBefund.filter((b) => b.regelId === "LAGER-QUAL-01")).toEqual([]);
 
     const mitBefund = branchenBefunde(m, DA, TAG, {

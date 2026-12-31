@@ -254,12 +254,14 @@ export const loeschwegKontrolliertAn = () => process.env.CENTRIC_LOESCHWEG_KONTR
 export const klaerungsfristAn = () => process.env.CENTRIC_KORREKTUR_KLAERUNGSFRIST !== "aus";
 
 /* --------------------------------------------------------------------------
-   JArbSchG § 13 — FREIZEIT DER JUGENDLICHEN (W205, A-7) — Vorgabe AUS
+   JArbSchG § 13 — FREIZEIT DER JUGENDLICHEN (W205, A-7; E7.2 verbindlich hart) — Vorgabe AUS
 
-   CENTRIC_JARBSCHG13_HINWEIS  Die Planprüfung meldet weniger als 12 h Freizeit zwischen zwei Diensten einer
-                 jugendlichen Person als Hinweis (info, „Schutzvorschriften“). Kein Sperren. Ob die Regel hart gilt,
-                 ist nicht entschieden. Lesen in lib/jarbschg13.mjs (läuft auch in der Oberfläche).
-   Nur genau `true` schaltet ein.
+   CENTRIC_JARBSCHG13_HINWEIS  Alt-/Kompatibilitätsschalter (nur genau `true`). Der Server meldet ihn weiter im
+                 GET /api/bestand (`jugendFreizeitHinweis: true`), die Oberfläche übernimmt ihn (src/speicher.js).
+                 Seit Betreiberentscheidung E7.2 (2026-12-31) gilt die konservative 12-Stunden-Grenze (720 min) für
+                 Jugendliche (< 18 am Schichttag, Europe/Berlin) dauerhaft HART als Sperre über alle Planungs-, Prüf-,
+                 Tausch-, Ersatz-, Selbstplanungs- und Übernahmepfade — unabhängig von diesem Schalter.
+                 Lesen in lib/jarbschg13.mjs (läuft auch in der Oberfläche).
    -------------------------------------------------------------------------- */
 export { jugendfreizeitAn } from "./jarbschg13.mjs";
 
@@ -454,7 +456,7 @@ export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WI
                  Planwirkung gilt nur für Tage ab diesem Tag; davor rechnet die Planrechnung wie bei AUS
                  (Betriebsfolge). Beim Einschalten frühestens auf den Tag nach dem Einschalten setzen und danach
                  nicht mehr verschieben (ein späteres Vorziehen rechnete Tage zwischen altem und neuem Stichtag um).
-                 Fehlt der Wert oder ist er ungültig, wirkt CENTRIC_SCHICHTMODELL_WIRKUNG=true NICHT (fail-closed):
+                 Fehlt der Wert oder ist er ungültig, wirkt CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe an) NICHT (fail-closed):
                  schichtmodellWirkungWirksam ist dann falsch, und /einrichten warnt.
                  Betreiberentscheidung E-9 (2026-12-03): nur zukünftig, frühestens 2027-01-01, ab dem ersten
                  geeigneten Monat — der Stichtag ist deshalb immer der Erste eines Monats und nie vor
@@ -516,7 +518,7 @@ export const schichtmodellWirkungWirksam = () => {
 
    CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE  Einträge „<raum>/<betrieb>=JJJJ-MM-01“, getrennt durch Komma oder Leerraum.
                  Nur genannte Betriebe werden festgeschrieben und wirken (schichtmodell-sperre.mjs); alle anderen sind
-                 gesperrt — auch wenn CENTRIC_SCHICHTMODELL_WIRKUNG=true und …_AB gesetzt sind. Fehlt die Liste oder ist
+                 gesperrt — auch wenn CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe an) und …_AB gesetzt sind. Fehlt die Liste oder ist
                  sie leer, wirkt die Planwirkung in KEINEM Betrieb (fail-closed). Der Stichtag je Eintrag folgt den
                  E-9-Regeln (Erster eines Monats, frühestens SCHICHTMODELL_WIRKUNG_FRUEHESTENS); es gilt der spätere von
                  …_AB und Eintrag. Ungültige Einträge und widersprüchliche Doppelnennungen zählen nicht (/einrichten warnt).

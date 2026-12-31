@@ -56,7 +56,17 @@ function kernFehler(e) {
   const c = e && typeof e.code === "string" ? e.code : "";
   if (c === "KI_AUS" || c === "KI_FUNKTION" || c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
   if (c === "KI_ROLLE") return antwort({ fehler: "Keine Berechtigung." }, 403);
-  if (c === "KI_EINGABE") return antwort({ fehler: "Ungültig.", text: `Bitte höchstens ${AUSFALL_GRENZEN.ausfaelle} Ausfälle senden, je höchstens ${AUSFALL_GRENZEN.tageJeAusfall} Tage, zusammen höchstens ${AUSFALL_GRENZEN.tageGesamt} Personentage. Bei mehr bitte die Anfrage teilen.` }, 400);
+  if (c === "KI_EINGABE") {
+    if (e && e.grund === "personen-grenze") {
+      return antwort({
+        fehler: "Ungültig.",
+        code: "KI_EINGABE",
+        grund: "personen-grenze",
+        text: `Für den Ausfall-Vorschlag gilt derzeit eine Grenze von ${AUSFALL_GRENZEN.personen} Personen je Sicht. Bitte über einen bereichsbegrenzten Zugang oder die Ausfallkette arbeiten.`,
+      }, 400);
+    }
+    return antwort({ fehler: "Ungültig.", text: `Bitte höchstens ${AUSFALL_GRENZEN.ausfaelle} Ausfälle senden, je höchstens ${AUSFALL_GRENZEN.tageJeAusfall} Tage, zusammen höchstens ${AUSFALL_GRENZEN.tageGesamt} Personentage. Bei mehr bitte die Anfrage teilen.` }, 400);
+  }
   /* Bewusst 403, nie 401: ein 401 beendet in der Oberfläche die Sitzung. Die Sitzung ist hier schon geprüft. */
   if (c === "KI_NICHT_ANGEMELDET") return antwort({ fehler: "Keine Berechtigung." }, 403);
   return null;

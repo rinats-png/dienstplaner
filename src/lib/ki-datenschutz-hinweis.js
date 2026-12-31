@@ -21,7 +21,7 @@ export const KI_DATENSCHUTZ_HINWEIS_VERSION = "2026-12-28-gemini-v1";
 
 export const KI_DATENSCHUTZ_HINWEIS = tief({
   version: KI_DATENSCHUTZ_HINWEIS_VERSION,
-  provider: "Google Ireland Limited / Google LLC (Gemini Developer API, Paid Services)",
+  provider: "Google Cloud EMEA Limited (DE-Ländertabelle) / Google LLC (Gemini Developer API, Paid Services)",
   devToolsSeparation:
     "Entwicklungswerkzeuge (Claude Code, Google Antigravity) sind strikt von der produktiven Kundendatenverarbeitung getrennt und kein Produktiv-KI-Anbieter der Anwendung.",
   processingLocation:
@@ -51,7 +51,7 @@ export const KI_DATENSCHUTZ_HINWEIS = tief({
     sicherheitAv: "/sicherheit.html#av",
   },
   kurztext:
-    "Optionale KI (CENTRIC Intelligence) nutzt die Google Gemini Developer API (Paid Tier 1, Ländertabelle DE: Google Cloud EMEA Limited; DPA-Verweis Google Ireland Limited / Google LLC). " +
+    "Optionale KI (CENTRIC Intelligence) nutzt die Google Gemini Developer API (Paid Tier 1, Ländertabelle DE: Google Cloud EMEA Limited / Google LLC). " +
     "55 Tage Aufbewahrung im Regelfall zur Missbrauchs- und Richtlinienprüfung (mögliche menschliche Prüfung); " +
     "optionales Projektlogging ist ausgeschaltet (bei Aktivierung 7/14/28/55 Tage wählbar); kein Modelltraining auf Paid Services; " +
     "keine Zero-Data-Retention- oder reine EU-Datenresidenz-Zusage (internationale Verarbeitung möglich). " +
@@ -60,12 +60,12 @@ export const KI_DATENSCHUTZ_HINWEIS = tief({
     "kein unterzeichnetes AVV-Annahmedatum unterstellt.",
   zustimmungText:
     "Ich habe den KI-Datenschutzhinweis (Version 2026-12-28-gemini-v1) zur Kenntnis genommen: " +
-    "Optionale Verarbeitung über Google Gemini Developer API (Paid Services, Google Ireland Limited / Google LLC) " +
+    "Optionale Verarbeitung über Google Gemini Developer API (Paid Services, Google Cloud EMEA Limited [DE-Ländertabelle] / Google LLC) " +
     "mit 55 Tagen Missbrauchs- und Richtlinienprüfung, ausgeschaltetem optionalen API-Logging (bei Aktivierung 7/14/28/55 Tage wählbar), " +
     "ohne Modelltraining, ohne Zero-Data-Retention- oder reine EU-Datenresidenz-Zusage (internationale Verarbeitung möglich), " +
     "standardmäßiger Pseudonymisierung und Ausschluss von Gesundheits-, Diagnose-, Patienten- und Bankdaten.",
   volltextPunkte: [
-    "Anbieter (Produktivlaufzeit): Google Ireland Limited / Google LLC über die Gemini Developer API (Paid Services). Anthropic/Claude wird nicht als Produktiv-KI-Anbieter eingesetzt.",
+    "Anbieter (Produktivlaufzeit): Google Cloud EMEA Limited (DE-Ländertabelle) / Google LLC über die Gemini Developer API (Paid Services). Anthropic/Claude wird nicht als Produktiv-KI-Anbieter eingesetzt.",
     "Trennung der Entwicklungswerkzeuge: Claude Code (Anthropic) und Google Antigravity (Google) sind strikt von der produktiven Kundendatenverarbeitung getrennt.",
     "Verarbeitungsort: Internationale Verarbeitung außerhalb der EU (u. a. USA) ist möglich; keine ausschließliche EU-Datenresidenz-Zusage.",
     "Aufbewahrung und Missbrauchsprüfung: 55 Tage ausschließlich zur dokumentierten Missbrauchs- und Richtlinienprüfung durch Google (akzeptiert durch Betreiberentscheidung vom 28.12.2026).",

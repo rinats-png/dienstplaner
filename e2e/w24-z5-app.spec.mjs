@@ -252,7 +252,7 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
 
   // Alle 4 Branchenpakete: Zustand 5, regulär ohne Pilot buchbar.
   const kInd = paketKarte(page, "Industrie, Technik und Anlagen");
-  const kPfl = paketKarte(page, "Pflege und Rettungsdienst");
+  const kPfl = paketKarte(page, "Pflege");
   const kSich = paketKarte(page, "Sicherheitsdienst");
   const kKlin = paketKarte(page, "Klinik");
   await expect(kInd).toContainText(`+${P.industrie}`);
@@ -260,7 +260,7 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
   await expect(kSich).toContainText(`+${P.sicherheit}`);
   await expect(kKlin).toContainText(`+${P.klinik}`);
   await expect(kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" })).toBeEnabled();
-  await expect(kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" })).toBeEnabled();
+  await expect(kPfl.getByRole("switch", { name: "Paket Pflege" })).toBeEnabled();
   await expect(kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" })).toBeEnabled();
   await expect(kKlin.getByRole("switch", { name: "Paket Klinik" })).toBeEnabled();
 
@@ -273,7 +273,7 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
 
   // Regulär (OHNE Pilot!) Pflege zubuchen -> weiterhin 0 € ("Zustimmung erforderlich").
   await warteSpeichern(page, async () => {
-    await kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click();
+    await kPfl.getByRole("switch", { name: "Paket Pflege" }).click();
   });
   await expect(kPfl).toContainText("Zustimmung erforderlich – nicht berechnet.");
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
@@ -300,7 +300,7 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
   await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Pakete");
   await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
-  await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText("Zustimmung erforderlich – nicht berechnet.");
+  await expect(paketKarte(page, "Pflege")).toContainText("Zustimmung erforderlich – nicht berechnet.");
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
 
   // ── B) bt-pakete: Gültige Zustimmung (Datum vor Stichtag) & Pilotbetrieb ──
@@ -373,7 +373,7 @@ test("2. Mobil 390x844: bt-pakete, Mandanten-Detail, bt-rechner und vertragsdate
   await expect(page.getByRole("heading", { name: "Branchenpakete" })).toBeVisible();
   await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
   await expect(paketKarte(page, "Industrie, Technik und Anlagen")).toContainText(`+${P.industrie}`);
-  await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText(`+${P.pflege}`);
+  await expect(paketKarte(page, "Pflege")).toContainText(`+${P.pflege}`);
   await expect(paketKarte(page, "Sicherheitsdienst")).toContainText(`+${P.sicherheit}`);
   await expect(paketKarte(page, "Klinik")).toContainText(`+${P.klinik}`);
   await pruefeKeinUeberlauf(page, "Mobil bt-pakete");

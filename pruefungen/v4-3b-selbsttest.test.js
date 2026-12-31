@@ -153,9 +153,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  delegiert auf ruhezeitStunden + ruhezeitWirksamFuer (12 h § 13 JArbSchG für Jugendliche; -3 Zeilen,
  *  7891 → 7888, zeilenMehr 118 → 115, 0 neue Farb-/Formliterale, 77 Hex-Literale unverändert);
  *  Prüfsumme 615ed143… → 347e5566….
+ *  Achtundzwanzigste bewusste Abweichung (W30 / W15+W17, PR #1123, 31.12.2026): src/pruefung.jsx importiert
+ *  csvText/csvFeld aus ./csvfeld.js, stellt datevCSV auf 8 Spalten (Monat/Jahr) mit CWE-1236-Maskierung um und
+ *  nutzt csvText/csvFeld in tabelleCSV (+1 Zeile, 7888 → 7889, zeilenMehr 115 → 116, 0 neue Farb-/Formliterale,
+ *  77 Hex-Literale unverändert); Prüfsumme 347e5566… → fd6292db….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "347e5566d3c09eaad9ebb147d33304d8f8612e29d2f5fc8a7dcfac4c66a16915", zeilenMehr: 115 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "fd6292dbf6f9406c8a4d3332e34b01caea6e64e8ab652c08a7758e920561f844", zeilenMehr: 116 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
