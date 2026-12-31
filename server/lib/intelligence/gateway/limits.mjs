@@ -128,6 +128,24 @@ export const LIMITS_SPEICHER_GRENZEN = Object.freeze({
   gleich: MAX_GLEICH,
 });
 /** Obergrenzen je Buchung (Plausibilität; größere Werte sind Programmfehler). */
+/** Standard und zulässiger Optionsbereich (`1..6`) für parallele KI-Vorgänge je Betrieb in `gemini-server.mjs`. */
+export const PARALLEL_JE_BETRIEB_STANDARD = 2;
+export const PARALLEL_JE_BETRIEB_OPTION_BEREICH = Object.freeze({ min: 1, max: 6 });
+
+/**
+ * Validiert die optionale Parallelitätsgrenze je Betrieb für produktive Server-Factories (`1..6`, Default `2`).
+ * @param {unknown} wert
+ * @returns {number}
+ */
+export function parallelJeBetriebAufloesen(wert) {
+  if (wert === undefined) return PARALLEL_JE_BETRIEB_STANDARD;
+  if (typeof wert !== "number" || !Number.isSafeInteger(wert)
+    || wert < PARALLEL_JE_BETRIEB_OPTION_BEREICH.min || wert > PARALLEL_JE_BETRIEB_OPTION_BEREICH.max) {
+    throw new GatewayFehler("KI_KONTINGENT", "Ungültige Parallelitätsgrenze (erlaubt: 1..6).");
+  }
+  return wert;
+}
+
 const MAX_CREDITS = 1000;
 const MAX_KOSTEN = 100 * 1_000_000;
 
@@ -266,7 +284,7 @@ export class Limits {
       klasseAJeStunde: k.klasseAJeStunde ?? 60,
       tageslimitAnteil: k.tageslimitAnteil ?? TAGESLIMIT_ANTEIL_DEFAULT,
       tageslimitMinCredits: k.tageslimitMinCredits ?? 0,
-      parallelJeBetrieb: k.parallelJeBetrieb ?? 2,
+      parallelJeBetrieb: k.parallelJeBetrieb ?? PARALLEL_JE_BETRIEB_STANDARD,
       gleicheAnfrageJe10Min: k.gleicheAnfrageJe10Min ?? 5,
       haltenMaxMs: k.haltenMaxMs ?? 300_000,
       betriebJeStundeCredits: k.betriebJeStundeCredits,

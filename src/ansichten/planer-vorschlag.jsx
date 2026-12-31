@@ -33,6 +33,7 @@ import { berichtAnzeige, BERICHT_TEXTE, vorgabeErfuellungJeMonat, variantenVergl
 import { PlanerAbschnittHinweis, PlanerAbschnittFortsetzung, abschnittAusAntwort, abschnittVorschlagText, abschnittFortsetzungText } from "../komponenten/planer-abschnitt-hinweis.jsx";
 import { PlanerBerichtKonflikte, PlanerVorgabenMonat, PlanerVariantenVergleich } from "../komponenten/planer-bericht-helfer.js";
 import * as SP from "../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./intelligence/fehler-meldungen.js";
 
 export const PLANVORSCHLAG_KI_CREDITS = 8;
 
@@ -97,7 +98,7 @@ export const VORSCHLAG_TEXTE = Object.freeze({
   erklaerungTransparenz: "KI-gestützter Entwurf · nicht veröffentlicht · rechtlich nicht geprüft · keine Personenbewertung.",
   erklaerungOk: "Server-Erklärung geladen.",
   erklaerungAus: "Die Planvorschlag-Erklärung ist derzeit nicht freigeschaltet.",
-  erklaerungVerboten: "Die Planvorschlag-Erklärung ist für diese Rolle oder diesen Tarif nicht freigeschaltet.",
+  erklaerungVerboten: "Die Planvorschlag-Erklärung ist für diese Rolle oder diesen Tarif nicht freigeschaltet.", erklaerungKontingent: FEHLER_GRUENDE_TEXTE.kontingent,
   erklaerungUngueltig: "Der Bericht konnte vom Server nicht geprüft werden. Bitte den Vorschlag neu erstellen.",
   erklaerungVoruebergehend: "Die Erklärung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   erklaerungZuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
@@ -127,14 +128,13 @@ export async function planvorschlagErklaerungHolen(anfrage, laden = SP.planvorsc
         meldung: freigabe !== undefined && freigabe > 0 && !hatKi ? VORSCHLAG_TEXTE.erklaerungKiRueckfall : VORSCHLAG_TEXTE.erklaerungOk,
       };
     }
-    if (r && r.status === 404) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungAus };
-    if (r && r.status === 403) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVerboten };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, { aus: VORSCHLAG_TEXTE.erklaerungAus, verboten: VORSCHLAG_TEXTE.erklaerungVerboten, kontingent: VORSCHLAG_TEXTE.erklaerungKontingent, zuViele: VORSCHLAG_TEXTE.erklaerungZuViele }) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
     if (r && r.status === 400) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungUngueltig };
-    if (r && r.status === 429) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungZuViele };
     if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend };
     return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungFehler };
   } catch (err) {
-    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend };
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend };
     return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungFehler };
   }
 }

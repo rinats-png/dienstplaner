@@ -35,7 +35,7 @@ Obwohl der lokale Verarbeitungsweg keine Daten an externe KI-Anbieter übermitte
 | Rolle gem. DSGVO | Im SaaS-Kundenbetrieb | Im eigenen Test-/Pilotbetrieb des Betreibers (`E-31`) | Konkrete Benennung |
 |---|---|---|---|
 | Verantwortlicher (Art. 4 Nr. 7) | Jeweiliger Kunde (Arbeitgeber) | Betreiber von CENTRIC (nur synthetische Testdaten vor Freigabe) | `<Vom Verantwortlichen / Betreiber einzutragen>` |
-| Auftragsverarbeiter (Art. 28) | Betreiber von CENTRIC (AVV erforderlich, `E-18`) | Hoster des Zielsystems (VPS-Infrastruktur, siehe [`../legal/DATENFLUSSBERICHT.md`](../legal/DATENFLUSSBERICHT.md)) | `<Vom Betreiber nach Kanzleiprüfung E-18 einzutragen>` |
+| Auftragsverarbeiter (Art. 28) | Betreiber von CENTRIC (AVV erforderlich, `E-18`) | Hoster des Zielsystems (VPS-Infrastruktur, siehe [`../legal/DATENFLUSSBERICHT.md`](../legal/DATENFLUSSBERICHT.md)) | `<Vom Betreiber nach interner Prüfung E-18 (0,00 € Externbudget) einzutragen>` |
 | Datenschutzbeauftragte(r) (Art. 37–39) | DSB des Kunden bzw. des Betreibers (Bestellpflicht prüfen, `E-30`) | DSB / externe Rechtsberatung des Betreibers | `<Name / Kontakt oder Ergebnis der Bestellpflichtprüfung einzutragen>` |
 
 ---
@@ -99,7 +99,7 @@ Obwohl der lokale Verarbeitungsweg keine Daten an externe KI-Anbieter übermitte
 
 ### 3.2 Rechtsgrundlagen (rechtlich zu prüfen)
 
-> **Prüfauftrag an Kanzlei / Datenschutzbeauftragte(n) (`E-18`, `E-26`, `E-30`):** Die nachfolgenden Rechtsgrundlagen sind vor Produktivfreigabe durch den jeweiligen Verantwortlichen rechtlich zu bestätigen:
+> **Interner Prüfauftrag / Betreiberprüfung (`0,00 €` Externbudget; gesetzliche Pflichten z. B. Art. 37 DSGVO / § 38 BDSG oder DSB des Kunden bleiben unberührt; `E-18`, `E-26`, `E-30`):** Die nachfolgenden Rechtsgrundlagen sind vor Produktivfreigabe durch den jeweiligen Verantwortlichen rechtlich zu bestätigen:
 
 - **Beschäftigtendaten zur Durchführung des Beschäftigungsverhältnisses (Schichtplanung):** Art. 6 Abs. 1 lit. b DSGVO i. V. m. § 26 Abs. 1 Satz 1 BDSG (bzw. einschlägiges Landes-/Kirchenarbeitsdatenschutzrecht des Kunden).
 - **Unbeabsichtigt auf Altplänen enthaltene Angaben nach Art. 9 Abs. 1 DSGVO:** Grundsätzlich **Verbot der Erhebung nicht erforderlicher Gesundheits-/Diagnosedaten** (organisatorische Pflicht zur Vorab-Abdeckung bzw. Nutzung neutraler Planansichten ohne Krankheitsgründe); soweit arbeitsrechtliche Schutzmerkmale (z. B. Mutterschutz-/Jugendarbeitsschutz-Einsatzgrenzen) betroffen sind, Prüfung nach Art. 9 Abs. 2 lit. b DSGVO i. V. m. § 26 Abs. 3 BDSG durch den Kunden.

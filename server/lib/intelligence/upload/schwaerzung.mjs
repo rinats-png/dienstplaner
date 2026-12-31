@@ -214,9 +214,6 @@ export function schwaerzungsBoxenPruefen(eingabe, optionen) {
 
 const MAX_SCHWAERZ_TEXT_ZEICHEN = 512 * 1024;
 const EMAIL_MUSTER = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}(?![\p{L}\p{N}-])/gu;
-const IBAN_MUSTER = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/g;
-const TEL_INTL_MUSTER = /\+\d{1,3}[\s/-]?\d{2,5}[\s/-]?\d{3,10}(?:[\s/-]?\d{1,6})?\b/g;
-const TEL_NAT_MUSTER = /\b0\d{2,4}[\s/-]\d{4,10}\b/g;
 const PNR_LABEL_MUSTER = /\b(personal(?:nr\.?|nummer)|pnr\.?)\s*[:#]?\s*([A-Za-z0-9-]{3,20})\b/gi;
 
 const regexEscapen = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -369,28 +366,17 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
     kategorien.email += 1;
     return schuetze("[EMAIL]");
   });
-  IBAN_MUSTER.lastIndex = 0;
-  text = text.replace(IBAN_MUSTER, (treffer) => {
-    const kompakt = treffer.replace(/\s+/g, "");
-    if (kompakt.length < 15 || kompakt.length > 34) return treffer;
-    kategorien.iban += 1;
-    return schuetze("[IBAN]");
-  });
+  const ib = ersetzeIban(text, () => schuetze("[IBAN]"));
+  text = ib.text;
+  kategorien.iban += ib.anzahl;
   PNR_LABEL_MUSTER.lastIndex = 0;
   text = text.replace(PNR_LABEL_MUSTER, (_, label, wert) => {
     kategorien.personalnummer += 1;
     return schuetze(`${label}: ${pnrPlatzhalter(String(wert))}`);
   });
-  TEL_INTL_MUSTER.lastIndex = 0;
-  text = text.replace(TEL_INTL_MUSTER, () => {
-    kategorien.telefon += 1;
-    return schuetze("[TELEFON]");
-  });
-  TEL_NAT_MUSTER.lastIndex = 0;
-  text = text.replace(TEL_NAT_MUSTER, () => {
-    kategorien.telefon += 1;
-    return schuetze("[TELEFON]");
-  });
+  const tel = ersetzeTelefon(text, () => schuetze("[TELEFON]"));
+  text = tel.text;
+  kategorien.telefon += tel.anzahl;
   for (let i = 0; i < regeln.musterListe.length; i += 1) {
     const r = regeln.musterListe[i];
     r.re.lastIndex = 0;
@@ -420,7 +406,7 @@ function schwaerzeEinenText(roh, regeln, zust, kategorien) {
 export function schwaerzeKlarnamenText(eingabe, optionen = {}) {
   const opt = istSchlichtesObjekt(optionen) ? optionen : {};
   const kategorien = { klarnamen: 0, personalnummer: 0, email: 0, iban: 0, telefon: 0 };
-  if (typeof eingabe !== "string") {
+  if (typeof eingabe !== "string" || eingabe.includes("\0") || hatUnpaarigesSurrogat(eingabe)) {
     return Object.freeze({
       ok: false,
       text: "",
@@ -453,7 +439,7 @@ export function schwaerzeKlarnamenText(eingabe, optionen = {}) {
 export function schwaerzeKlarnamenListe(texte, optionen = {}) {
   const opt = istSchlichtesObjekt(optionen) ? optionen : {};
   const kategorien = { klarnamen: 0, personalnummer: 0, email: 0, iban: 0, telefon: 0 };
-  if (!Array.isArray(texte)) {
+  if (!Array.isArray(texte) || texte.some((t) => typeof t === "string" && (t.includes("\0") || hatUnpaarigesSurrogat(t)))) {
     return Object.freeze({
       ok: false,
       texte: Object.freeze([]),
@@ -664,7 +650,7 @@ function ersetzeEmail(text) {
   return { text: aus, anzahl };
 }
 
-function ersetzeIban(text) {
+function ersetzeIban(text, ersetzer = () => SCHWAERZUNG_PLATZHALTER.iban) {
   IBAN_START.lastIndex = 0;
   let anzahl = 0;
   let cursor = 0;
@@ -702,7 +688,7 @@ function ersetzeIban(text) {
       }
     }
     if (gueltig) {
-      aus += text.slice(cursor, m.index) + SCHWAERZUNG_PLATZHALTER.iban;
+      aus += text.slice(cursor, m.index) + ersetzer();
       cursor = pos;
       IBAN_START.lastIndex = pos;
       anzahl++;
@@ -824,7 +810,7 @@ function leseTelefonAb(text, start, { erlaubtPunkt, minZiffern }) {
   return { start: realStart, ende: pos };
 }
 
-function ersetzeTelefon(text) {
+function ersetzeTelefon(text, ersetzer = () => SCHWAERZUNG_PLATZHALTER.telefon) {
   let anzahl = 0;
   let arbeit = text;
 
@@ -836,7 +822,7 @@ function ersetzeTelefon(text) {
     const ab = m.index + m[0].length;
     const erg = leseTelefonAb(arbeit, ab, { erlaubtPunkt: true, minZiffern: 6 });
     if (erg) {
-      aus += arbeit.slice(cursor, erg.start) + SCHWAERZUNG_PLATZHALTER.telefon;
+      aus += arbeit.slice(cursor, erg.start) + ersetzer();
       cursor = erg.ende;
       TELEFON_ETIKETT_MUSTER.lastIndex = erg.ende;
       anzahl++;
@@ -855,7 +841,7 @@ function ersetzeTelefon(text) {
   while ((m = TELEFON_START_MUSTER.exec(arbeit)) !== null) {
     const erg = leseTelefonAb(arbeit, m.index, { erlaubtPunkt: false, minZiffern: 8 });
     if (erg) {
-      aus += arbeit.slice(cursor, erg.start) + SCHWAERZUNG_PLATZHALTER.telefon;
+      aus += arbeit.slice(cursor, erg.start) + ersetzer();
       cursor = erg.ende;
       TELEFON_START_MUSTER.lastIndex = erg.ende;
       anzahl++;

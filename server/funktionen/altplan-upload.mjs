@@ -215,6 +215,7 @@ function dekodierenQuarantaene(objekt) {
     && !Array.isArray(kopie.bytes)
     && kopie.bytes[BYTES_MARKER] === "base64"
     && typeof kopie.bytes.wert === "string"
+    && kopie.bytes.wert.length % 4 === 0
     && BASE64_MUSTER.test(kopie.bytes.wert)
   ) {
     kopie.bytes = Buffer.from(kopie.bytes.wert, "base64");
@@ -766,8 +767,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             verarbeitungsweg: "lokal_0eur",
             keineExterneUebertragung: true,
             monatsbudget: 0,
-            zustand: aktiviert ? "bereit" : "gesperrt",
-            bereit: aktiviert,
+            zustand: lokalBereit ? "bereit" : "gesperrt",
+            bereit: lokalBereit,
             pruefart: lokalPruefart,
             clamavAktiv: lokalClamavAktiv,
             externeKi: false,
@@ -794,7 +795,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           dsfaPflichtLokal: erzwingeDsfaLokal,
           dsfaLokalVorbehalt,
           dsfaHinweis,
-          scannerKonfiguriert: lokalModus ? true : (dienstSt.scannerKonfiguriert && scannerBereit),
+          scannerKonfiguriert: lokalModus
+            ? (!failClosedOhneScanner || (clamavKonfiguriert && !clamavFehler))
+            : (dienstSt.scannerKonfiguriert && scannerBereit),
           scannerStatus: lokalModus ? lokalPruefart : scanSt.zustand,
           schwaerzerKonfiguriert: lokalModus ? true : dienstSt.schwaerzerKonfiguriert,
           schwaerzerStatus: lokalModus ? "lokal_text" : dienstSt.schwaerzerStatus,
@@ -872,7 +875,17 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         aufraeumTimerStarten();
         if (lokalModus) {
           const kontext = { mime, ergebnis: null };
-          const geprueft = await scanKontext.run(kontext, () => aktiverDienst.pruefen(sitzungKern, eintrag.id));
+          let geprueft;
+          try {
+            geprueft = await scanKontext.run(kontext, () => aktiverDienst.pruefen(sitzungKern, eintrag.id));
+          } catch (err) {
+            try {
+              await aktiverDienst.verwerfen(sitzungKern, eintrag.id, { anlass: "abbruch" });
+            } catch {
+              /* Best-Effort: verhindert offene Quarantäne-Einträge bei Scan-Ausnahme */
+            }
+            throw err;
+          }
           const sidecarMeta = sidecarMetadatenAusErgebnis(kontext.ergebnis);
           if (geprueft.zustand !== "geprueft") {
             const befall = geprueft.grund === "scan_befall";

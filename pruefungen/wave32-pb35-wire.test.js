@@ -332,7 +332,9 @@ describe("Wave 32 W01 — PB-35 Runtime-Wiring (4 tarifdaten-Module)", () => {
     expect(Object.keys(katalog.pakete)).toHaveLength(8);
     expect(katalog.bdsw.laenderGesamt).toBe(16);
     expect(katalog.pebem.bundesanhaltswerte).toBe(pebemSrc.PEBEM_BUNDESANHALTSWERTE_S113C);
-    expect(katalog.auditZusammenfassung25.basisAufgeloestPrimaer).toBe(35);
+    expect(katalog.auditZusammenfassung25.basisAufgeloestPrimaer).toBe(36);
+    expect(katalog.auditZusammenfassung25.basisOeffentlichVorlaeufig).toBe(2);
+    expect(katalog.auditZusammenfassung25.basisNochNull).toBe(5);
     expect(tarifdatenIndex.tarifdatenKatalogReferenz({ stichtag: "2026-02-30" })).toBeNull();
 
     // Fail-closed für unbekannte/gefährliche Eingaben

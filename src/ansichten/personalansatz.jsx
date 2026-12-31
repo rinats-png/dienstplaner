@@ -10,6 +10,7 @@ import { NUM } from "../ui/thema.js";
 import { n1, zahl } from "../lib/format.js";
 import { fKurz } from "../lib/datum.js";
 import { personalansatzLaden, zugangsdaten } from "../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./intelligence/fehler-meldungen.js";
 
 export const HINWEIS_PERSONALANSATZ = "Diese Kennzahlen beschreiben Bedarf, Kapazität und Reserve deiner Planung. Sie sind "
   + "keine Aussage über einzelne Beschäftigte und keine Empfehlung zu Personalmaßnahmen.";
@@ -24,6 +25,7 @@ export const PERSONALANSATZ_SERVER_TEXTE = Object.freeze({
   okKi: "Server-Auswertung bestätigt (mit gegengerechnetem Entwurf).",
   aus: "Die Server-Auswertung ist derzeit nicht freigeschaltet.",
   verboten: "Diese Server-Auswertung ist im aktuellen Tarif oder für diese Rolle nicht freigeschaltet.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
   nichtBildbar: "Diese Variante ist mit dem aktuellen Betrieb nicht bildbar.",
   voruebergehend: "Die Server-Auswertung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
@@ -53,13 +55,18 @@ export async function personalansatzVomServer(anfrage, laden = personalansatzLad
         meldung: hatEntwurf ? PERSONALANSATZ_SERVER_TEXTE.okKi : PERSONALANSATZ_SERVER_TEXTE.okDeterministisch,
       };
     }
-    if (r && r.status === 404) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.aus };
-    if (r && r.status === 403) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.verboten };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, {
+      aus: PERSONALANSATZ_SERVER_TEXTE.aus,
+      verboten: PERSONALANSATZ_SERVER_TEXTE.verboten,
+      kontingent: PERSONALANSATZ_SERVER_TEXTE.kontingent,
+      zuViele: PERSONALANSATZ_SERVER_TEXTE.zuViele,
+    }) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
     if (r && r.status === 422) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.nichtBildbar };
-    if (r && r.status === 429) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.zuViele };
-    if (r && r.status === 503) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.voruebergehend };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.fehler };
-  } catch {
+  } catch (err) {
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: PERSONALANSATZ_SERVER_TEXTE.fehler };
   }
 }

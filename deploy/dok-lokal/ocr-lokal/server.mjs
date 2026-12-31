@@ -645,7 +645,7 @@ export function erzeugeOcrVerarbeiter(o = {}) {
         const seitenPraefix = path.join(arbeitsVerz, "seite");
         const ppmRes = await rufeWerkzeug(
           "pdftoppm",
-          ["-png", "-r", "200", "-f", "1", "-l", String(seiten), eingabePfad, seitenPraefix],
+          ["-png", "-r", String(PDF_RENDER_DPI), "-f", "1", "-l", String(seiten), eingabePfad, seitenPraefix],
           {
             fristMs: restFristMs(),
             maxBytes: 65_536,
@@ -664,8 +664,11 @@ export function erzeugeOcrVerarbeiter(o = {}) {
           if (m) seitenEintraege.push({ nr: Number(m[1]), pfad: path.join(arbeitsVerz, name) });
         }
         seitenEintraege.sort((a, b) => a.nr - b.nr);
-        if (seitenEintraege.length < 1 || seitenEintraege.length > seiten || seitenEintraege.length > konfig.pdfSeitenMax) {
+        if (seitenEintraege.length > seiten || seitenEintraege.length > konfig.pdfSeitenMax) {
           throw new OcrFehler(OCR_FEHLER_CODES.SEITENLIMIT, 422);
+        }
+        if (seitenEintraege.length !== seiten) {
+          throw new OcrFehler(OCR_FEHLER_CODES.VERARBEITUNG_FEHLGESCHLAGEN, 502);
         }
 
         let renderBytesSumme = 0;
@@ -753,28 +756,43 @@ function sendeJson(res, status, daten, zusatzKoepfe = {}) {
   res.end(nutzlast);
 }
 
-function leseAnfrageKoerper(req, maxBytes, erwartetBytes, fristMs) {
+function leseAnfrageKoerper(req, maxBytes, erwartetBytes, fristMs, signal) {
   return new Promise((resolve, reject) => {
     let abgeschlossen = false;
     let summe = 0;
     const teile = [];
 
-    const fertigFehler = (fehler) => {
-      if (abgeschlossen) return;
-      abgeschlossen = true;
+    const bereinigen = () => {
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
       req.removeListener("data", onData);
       req.removeListener("end", onEnd);
       req.removeListener("error", onError);
+      req.removeListener("aborted", onAborted);
+    };
+
+    const fertigFehler = (fehler) => {
+      if (abgeschlossen) return;
+      abgeschlossen = true;
+      bereinigen();
       req.resume();
       reject(fehler);
     };
+
+    const onAbort = () => fertigFehler(new OcrFehler(OCR_FEHLER_CODES.ZEITUEBERSCHREITUNG, 504));
+    const onAborted = () => fertigFehler(new OcrFehler(OCR_FEHLER_CODES.EINGABE_UNGUELTIG, 400));
+
+    if (signal && signal.aborted) {
+      reject(new OcrFehler(OCR_FEHLER_CODES.ZEITUEBERSCHREITUNG, 504));
+      return;
+    }
 
     const timer = setTimeout(
       () => fertigFehler(new OcrFehler(OCR_FEHLER_CODES.ZEITUEBERSCHREITUNG, 504)),
       fristMs,
     );
     if (typeof timer.unref === "function") timer.unref();
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
 
     const onData = (chunk) => {
       if (abgeschlossen) return;
@@ -789,7 +807,7 @@ function leseAnfrageKoerper(req, maxBytes, erwartetBytes, fristMs) {
     const onEnd = () => {
       if (abgeschlossen) return;
       abgeschlossen = true;
-      clearTimeout(timer);
+      bereinigen();
       if (summe < 1) {
         reject(new OcrFehler(OCR_FEHLER_CODES.LEER, 400));
         return;
@@ -808,6 +826,7 @@ function leseAnfrageKoerper(req, maxBytes, erwartetBytes, fristMs) {
     req.on("data", onData);
     req.on("end", onEnd);
     req.on("error", onError);
+    req.on("aborted", onAborted);
   });
 }
 
@@ -980,7 +999,7 @@ export function erzeugeOcrHttpHandler(o = {}) {
 
     let groesseBytes = 0;
     try {
-      const bytes = await leseAnfrageKoerper(req, konfig.maxBytes, erwartetBytes, konfig.timeoutMs);
+      const bytes = await leseAnfrageKoerper(req, konfig.maxBytes, erwartetBytes, konfig.timeoutMs, abbruch.signal);
       groesseBytes = bytes.byteLength;
       const erg = await verarbeiter.verarbeite({ mime, bytes, signal: abbruch.signal });
       const antwortBuf = Buffer.from(JSON.stringify({ format: erg.format, inhalt: erg.inhalt }), "utf8");

@@ -356,6 +356,7 @@ describe("F18 & F15 HTTP-Verdrahtung: Gate, BR-Pause, Notschalter und RBAC", () 
     expect(rAn.status).toBe(200);
     expect(rAn.json.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "1 Änderung erkannt.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true },
     });
@@ -444,6 +445,7 @@ describe("F4/F10/F11/F12/F14 Dispatcher-Brücken (fail-closed)", () => {
     const ok = await personalansatzMitDispatcher({ dispatcher: dOk, funktion: "F10", sicht: m, zeitraum: zr, heute: HEUTE, imTarif: true });
     expect(ok.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "Aktuell ohne Zusatzwerte.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });
@@ -467,6 +469,7 @@ describe("F4/F10/F11/F12/F14 Dispatcher-Brücken (fail-closed)", () => {
     expect(ok.ok).toBe(true);
     expect(ok.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "Lagehinweis.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });

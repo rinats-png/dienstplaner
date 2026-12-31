@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { pdfText, WINANSI } from "../angebot-pdf.mjs";
 import { htmlEscape, euroFormat } from "../testrechnung-html.mjs";
 import { ustg14PflichtfelderPruefen, USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
-import { glaeubigerIdNormalisieren, ibanNormalisieren } from "../zahlungsadapter.mjs";
+import { bicNormalisieren, glaeubigerIdNormalisieren, ibanNormalisieren } from "../zahlungsadapter.mjs";
 
 export const KONFORMITAETS_HINWEIS = "Technisch vorbereitet — keine externe Zertifizierungs-/Validierungsbehauptung";
 
@@ -42,6 +42,8 @@ const STEUERZEICHEN_OHNE_TAB = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u
 const RE_EMAIL_EINFACH = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 const RE_SCHEME_ID = /^[0-9A-Z]{2,4}$/;
 const RE_LAND_ISO2 = /^[A-Z]{2}$/;
+const RE_UST_ID_BR_CO_09 = /^[A-Z]{2}[0-9A-Z+*]{2,12}$/;
+const ERLAUBTE_STEUERKATEGORIEN = new Set(["S", "Z", "E", "AE"]);
 const RE_PLZ_ORT_ZEILE = /^(?:([A-Z]{1,2})\s*-\s*)?(\d{4,10})\s+(\p{L}.*)$/u;
 const RE_LAND_DE = /^(?:DE|Deutschland|Germany)$/i;
 const RE_ISO_DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -398,9 +400,30 @@ function effektiverSteuersatz(rechnung) {
   return 19;
 }
 
+function steuerKategorieAufloesen(rohKategorie, satzH, kleinunternehmer) {
+  const kat = sauberText(rohKategorie, 4).toUpperCase();
+  if (kleinunternehmer === true) {
+    return { kategorie: "E", fehler: kat && kat !== "E" ? "satz_kategorie_konflikt" : null };
+  }
+  if (satzH < 0n || satzH > 10000n) {
+    return { kategorie: "S", fehler: "satz_bereich" };
+  }
+  if (kat) {
+    if (!ERLAUBTE_STEUERKATEGORIEN.has(kat)) {
+      return { kategorie: satzH === 0n ? "Z" : "S", fehler: "kategorie_ungueltig" };
+    }
+    if ((satzH > 0n && kat !== "S") || (satzH === 0n && kat === "S")) {
+      return { kategorie: kat, fehler: "satz_kategorie_konflikt" };
+    }
+    return { kategorie: kat, fehler: null };
+  }
+  return { kategorie: satzH === 0n ? "Z" : "S", fehler: null };
+}
+
 function normalizePositionen(rechnung) {
   const roh = Array.isArray(rechnung && rechnung.positionen) ? rechnung.positionen : [];
   const defaultSatzH = steuersatzZuHundertstel(effektiverSteuersatz(rechnung));
+  const kleinunternehmer = rechnung?.betreiber?.kleinunternehmer === true;
   return roh.map((p, idx) => {
     const pos = istObj(p) ? p : {};
     const mengeQuelle = pos.mengeZahl !== undefined && pos.mengeZahl !== null ? pos.mengeZahl : pos.menge;
@@ -423,16 +446,18 @@ function normalizePositionen(rechnung) {
     else if (menge.wert !== 0n) einzelCent = teileCentDurchMenge(gesamtCent, menge);
     else einzelCent = 0n;
 
+    const katErg = steuerKategorieAufloesen(pos.steuerKategorie ?? rechnung?.steuerKategorie, satzH, kleinunternehmer);
     return {
       posNr: String(idx + 1),
-      beschreibung: sauberText(pos.text ?? pos.beschreibung ?? `Position ${idx + 1}`, 300),
+      beschreibung: sauberText(pos.text, 300) || sauberText(pos.beschreibung, 300) || `Position ${idx + 1}`,
       menge: sauberText(menge.text, 20),
       einheitCode: sauberText(pos.einheitCode, 10) || "C62",
       einzelCent,
       gesamtCent,
       steuersatzHundertstel: satzH,
       steuersatzProzent: dezimalProzent(satzH),
-      steuerKategorie: satzH === 0n ? (rechnung.betreiber?.kleinunternehmer ? "E" : "Z") : "S",
+      steuerKategorie: katErg.kategorie,
+      steuerFehler: katErg.fehler,
     };
   });
 }
@@ -509,14 +534,15 @@ function berechneSummen(rechnung, positionen) {
 
   if (gruppen.length === 0) {
     const satzH = steuersatzZuHundertstel(effektiverSteuersatz(rechnung));
-    const kategorie = satzH === 0n ? (rechnung.betreiber?.kleinunternehmer ? "E" : "Z") : "S";
+    const katErg = steuerKategorieAufloesen(rechnung.steuerKategorie, satzH, rechnung.betreiber?.kleinunternehmer === true);
     gruppen.push({
-      kategorie,
+      kategorie: katErg.kategorie,
       satzHundertstel: satzH,
       satzProzent: dezimalProzent(satzH),
       basisCent: nettoCent,
       rabattCent: 0n,
       steuerCent: berechneSteuerCentBigInt(nettoCent, satzH),
+      steuerFehler: katErg.fehler,
     });
   }
 
@@ -929,19 +955,27 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const sellerEmail = RE_EMAIL_EINFACH.test(sellerEmailRoh) ? sellerEmailRoh : "";
   const sellerTelefon = telefonBereinigen(bt.telefon ?? bt.phone ?? bt.tel);
   const sellerKontaktName = sauberText(bt.kontaktName ?? bt.ansprechpartner ?? bt.contactName, 120);
-  const sellerUstId = sauberText(bt.ustId, 60);
+  const sellerUstIdRoh = sauberText(bt.ustId, 60).replace(/\s+/g, "").toUpperCase();
+  const sellerUstId = sellerUstIdRoh && RE_UST_ID_BR_CO_09.test(sellerUstIdRoh) ? sellerUstIdRoh : "";
+  const sellerUstIdUngueltig = Boolean(sellerUstIdRoh && !sellerUstId);
   const sellerSteuernummer = sauberText(bt.steuernummer, 60);
   const sellerIbanRoh = sauberText(bt.iban, 60);
   const sellerIban = sellerIbanRoh ? (ibanNormalisieren(sellerIbanRoh) || "") : "";
   const sellerIbanUngueltig = Boolean(sellerIbanRoh && !sellerIban);
-  const sellerBic = sauberText(bt.bic, 30).replace(/\s+/g, "").toUpperCase();
   const mandatsRefXml = sauberText(r.mandatsRef, 35);
+  const istLastschrift = Boolean(mandatsRefXml || r.sepaEinzug === true);
+  const sellerBicRoh = sauberText(bt.bic, 30);
+  const sellerBic = sellerBicRoh ? (bicNormalisieren(sellerBicRoh.replace(/\s+/g, "")) || "") : "";
+  const sellerBicUngueltig = Boolean(!mandatsRefXml && !istLastschrift && sellerBicRoh && !sellerBic);
   const sellerGlaeubigerIdRoh = sauberText(bt.glaeubigerId, 35);
   const sellerGlaeubigerId = sellerGlaeubigerIdRoh ? (glaeubigerIdNormalisieren(sellerGlaeubigerIdRoh) || "") : "";
-  const sellerGlaeubigerIdUngueltig = Boolean(mandatsRefXml && sellerGlaeubigerIdRoh && !sellerGlaeubigerId);
+  const sellerGlaeubigerIdUngueltig = Boolean(istLastschrift && sellerGlaeubigerIdRoh && !sellerGlaeubigerId);
   const debtorIbanRoh = sauberText(r.schuldnerIban ?? r.payerIban ?? r.mandatIban, 60);
   const debtorIban = debtorIbanRoh ? (ibanNormalisieren(debtorIbanRoh) || "") : "";
-  const debtorIbanUngueltig = Boolean(mandatsRefXml && debtorIbanRoh && !debtorIban);
+  const debtorIbanUngueltig = Boolean(istLastschrift && debtorIbanRoh && !debtorIban);
+  const befreiungsGrund = sauberText(r.steuerBefreiungsGrund ?? r.steuerHinweis, 200)
+    || (bt.kleinunternehmer === true ? "Kleinunternehmer gemäß § 19 UStG" : "");
+  const befreiungsCode = sauberText(r.steuerBefreiungsCode, 40).toUpperCase();
   const brauchtSteuerId = summen.gruppen.some((g) => ["S", "Z", "E", "AE", "K", "G", "L", "M"].includes(g.kategorie));
   const sellerEndpoint = endpointAufloesen({
     endpointId: opt.sellerEndpointId ?? bt.endpointId,
@@ -963,6 +997,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const buyerName = sauberText(r.mandant, 200) || sauberText(r.empfaengerName, 200);
   const sellerFirma = sauberText(bt.firma, 200);
   const bezugXml = sauberText(r.bezug, 80);
+  const vertragIdXml = sauberText(r.vertragId, 80);
   if (!rechnungNummer) en16931Fehlend.push("BT-1 / BR-2 (nummer / ID)");
   if (!issueDate) en16931Fehlend.push("BT-2 (datum / IssueDate)");
   if (faelligGesetzt && !faelligIso) en16931Fehlend.push("BT-9 (faellig / DueDate ungültiges ISO-Datum)");
@@ -976,18 +1011,37 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   if (sellerAdr.landUngueltig) en16931Fehlend.push("BT-40 (betreiber.land / CountryCode)");
   if (sellerEndpoint.fehler) en16931Fehlend.push("BT-34 (betreiber.endpointScheme / EndpointID)");
   else if (!sellerEndpoint.id) en16931Fehlend.push("BT-34 (betreiber.endpointId|email / EndpointID)");
+  if (sellerUstIdUngueltig) en16931Fehlend.push("BT-31 / BR-CO-09 (betreiber.ustId muss mit 2-stelligem ISO-Ländercode beginnen)");
   if (brauchtSteuerId && !sellerUstId && !sellerSteuernummer) en16931Fehlend.push("BT-31 / BT-32 / BR-DE-16 (betreiber.ustId|steuernummer)");
   if (!sellerKontaktName) en16931Fehlend.push("BT-41 / BR-DE-5 (betreiber.kontaktName / Contact/Name)");
   if (!sellerTelefon) en16931Fehlend.push("BT-42 / BR-DE-6 (betreiber.telefon / Contact/Telephone)");
   if (!sellerEmail) en16931Fehlend.push("BT-43 / BR-DE-7 (betreiber.email / Contact/ElectronicMail)");
+  if (r.sepaEinzug === true && !mandatsRefXml) en16931Fehlend.push("BT-89 / BR-DE-25-a (SEPA-Lastschrift erfordert mandatsRef / PaymentMandate/ID)");
   if (sellerIbanUngueltig) en16931Fehlend.push("BT-84 / IBAN-Syntax (betreiber.iban / PayeeFinancialAccount/ID)");
-  else if (!mandatsRefXml && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
+  else if (!istLastschrift && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
+  if (sellerBicUngueltig) en16931Fehlend.push("BT-86 / BIC-Syntax (betreiber.bic / FinancialInstitutionBranch/ID)");
   if (sellerGlaeubigerIdUngueltig) en16931Fehlend.push("BT-90 / Gläubiger-ID-Syntax (betreiber.glaeubigerId / PartyIdentification/ID)");
-  else if (mandatsRefXml && !sellerGlaeubigerId) en16931Fehlend.push("BT-90 / BR-DE-30 (betreiber.glaeubigerId / PartyIdentification/ID)");
+  else if (istLastschrift && !sellerGlaeubigerId) en16931Fehlend.push("BT-90 / BR-DE-30 (betreiber.glaeubigerId / PartyIdentification/ID)");
   if (debtorIbanUngueltig) en16931Fehlend.push("BT-91 / IBAN-Syntax (schuldnerIban / PayerFinancialAccount/ID)");
-  else if (mandatsRefXml && !debtorIban) en16931Fehlend.push("BT-91 / BR-DE-31 (schuldnerIban / PayerFinancialAccount/ID)");
+  else if (istLastschrift && !debtorIban) en16931Fehlend.push("BT-91 / BR-DE-31 (schuldnerIban / PayerFinancialAccount/ID)");
   if (bt.kleinunternehmer === true && (summen.steuerCent !== 0n || summen.gruppen.some((g) => g.satzHundertstel !== 0n))) {
     en16931Fehlend.push("BT-119 / § 19 / § 14c UStG (Kleinunternehmer darf keine Umsatzsteuer ausweisen)");
+  }
+  const steuerFehlerSet = new Set([
+    ...positionen.map((p) => p.steuerFehler).filter(Boolean),
+    ...summen.gruppen.map((g) => g.steuerFehler).filter(Boolean),
+  ]);
+  if (steuerFehlerSet.has("satz_bereich")) {
+    en16931Fehlend.push("BT-119 / BT-152 / BR-S-05 (Steuersatz muss zwischen 0 % und 100 % liegen)");
+  }
+  if (steuerFehlerSet.has("kategorie_ungueltig")) {
+    en16931Fehlend.push("BT-118 / BT-151 (unbekannte Steuerkategorie; erlaubt: S, Z, E, AE)");
+  }
+  if (steuerFehlerSet.has("satz_kategorie_konflikt")) {
+    en16931Fehlend.push("BT-118 / BT-119 / BR-S-05 / BR-Z-05 / BR-E-05 / BR-AE-05 (Steuerkategorie passt nicht zum Steuersatz)");
+  }
+  if (summen.gruppen.some((g) => g.kategorie === "E") && !befreiungsGrund && !befreiungsCode) {
+    en16931Fehlend.push("BT-120 / BT-121 / BR-E-10 (Steuerbefreiungsgrund oder Code für Kategorie E erforderlich)");
   }
   if (!buyerAdr.ort) en16931Fehlend.push("BT-52 (ort / CityName)");
   if (!buyerAdr.plz) en16931Fehlend.push("BT-53 (plz / PostalZone)");
@@ -1005,7 +1059,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const steuerAusGruppenCent = summen.gruppen.reduce((s, g) => s + g.steuerCent, 0n);
   const summenKonsistent = summen.bruttoCent === summen.nettoCent + summen.steuerCent
     && summen.steuerCent === steuerAusGruppenCent
-    && (istStorno || summen.zeilenSummeCent - summen.rabattCent === summen.nettoCent);
+    && summen.zeilenSummeCent - summen.rabattCent === summen.nettoCent;
   const hatAbweichendenPositionsSteuersatz = summen.gruppen.some((g) => g.satzHundertstel !== defaultSatzH);
   const ustg14PruefObj = {
     ...r,
@@ -1136,18 +1190,30 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const xmlBruttoCent = istStornoNegativ ? -summen.bruttoCent : summen.bruttoCent;
   const xmlZeilenSummeCent = xmlPositionen.reduce((s, p) => s + p.gesamtCent, 0n);
 
-  const steuerSubtotals = xmlGruppen.map((g) => [
-    "    <cac:TaxSubtotal>",
-    `      <cbc:TaxableAmount currencyID="${waehrung}">${centZuDezimal(g.basisCent)}</cbc:TaxableAmount>`,
-    `      <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(g.steuerCent)}</cbc:TaxAmount>`,
-    "      <cac:TaxCategory>",
-    `        <cbc:ID>${xmlEscape(g.kategorie)}</cbc:ID>`,
-    `        <cbc:Percent>${xmlEscape(g.satzProzent)}</cbc:Percent>`,
-    ...(g.kategorie === "E" ? ["        <cbc:TaxExemptionReason>Kleinunternehmer gemäß § 19 UStG</cbc:TaxExemptionReason>"] : []),
-    "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
-    "      </cac:TaxCategory>",
-    "    </cac:TaxSubtotal>",
-  ].join("\n")).join("\n");
+  const steuerSubtotals = xmlGruppen.map((g) => {
+    const befreiungXml = [];
+    if (g.kategorie === "E") {
+      if (befreiungsCode) befreiungXml.push(`        <cbc:TaxExemptionReasonCode>${xmlEscape(befreiungsCode)}</cbc:TaxExemptionReasonCode>`);
+      if (befreiungsGrund) befreiungXml.push(`        <cbc:TaxExemptionReason>${xmlEscape(befreiungsGrund)}</cbc:TaxExemptionReason>`);
+    } else if (g.kategorie === "AE") {
+      const aeCode = befreiungsCode || "VATEX-EU-AE";
+      const aeGrund = befreiungsGrund || "Steuerschuldumkehr (Reverse Charge)";
+      befreiungXml.push(`        <cbc:TaxExemptionReasonCode>${xmlEscape(aeCode)}</cbc:TaxExemptionReasonCode>`);
+      befreiungXml.push(`        <cbc:TaxExemptionReason>${xmlEscape(aeGrund)}</cbc:TaxExemptionReason>`);
+    }
+    return [
+      "    <cac:TaxSubtotal>",
+      `      <cbc:TaxableAmount currencyID="${waehrung}">${centZuDezimal(g.basisCent)}</cbc:TaxableAmount>`,
+      `      <cbc:TaxAmount currencyID="${waehrung}">${centZuDezimal(g.steuerCent)}</cbc:TaxAmount>`,
+      "      <cac:TaxCategory>",
+      `        <cbc:ID>${xmlEscape(g.kategorie)}</cbc:ID>`,
+      `        <cbc:Percent>${xmlEscape(g.satzProzent)}</cbc:Percent>`,
+      ...befreiungXml,
+      "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
+      "      </cac:TaxCategory>",
+      "    </cac:TaxSubtotal>",
+    ].join("\n");
+  }).join("\n");
 
   const rabattGrund = sauberText(r.rabattText, 100) || "Rabatt";
   const allowanceCharges = [
@@ -1231,6 +1297,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
       `      <cbc:ID>${xmlEscape(bezugXml)}</cbc:ID>`,
       "    </cac:InvoiceDocumentReference>",
       "  </cac:BillingReference>",
+    ] : []),
+    ...(vertragIdXml ? [
+      "  <cac:ContractDocumentReference>",
+      `    <cbc:ID>${xmlEscape(vertragIdXml)}</cbc:ID>`,
+      "  </cac:ContractDocumentReference>",
     ] : []),
     "  <cac:AccountingSupplierParty>",
     "    <cac:Party>",
