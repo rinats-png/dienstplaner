@@ -24,7 +24,8 @@
      ohne externe Anbieter (vgl. `RECHTEMATRIX.md`).
    - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
    - DSFA (E-26) liest `CENTRIC_DOK_DSFA_FREIGABE` (Vorgabe `false`, `freigabepflichtig` in
-     `RELEASE-SCHALTER.json`); `ocrAdapter`/`lokalAdapter` bleiben fest `dsfaFreigabe: false`.
+     `RELEASE-SCHALTER.json`); `ocrAdapter`/`lokalAdapter` bleiben fest `dsfaFreigabe: false`
+     (erst gemeinsam mit `ocrFn`/`be02` bzw. `ocrEngine`/`netzwerkIsoliert`/`klarnamenGate` öffnen).
    - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.
    - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
    - Quarantäne-Persistenz läuft über `ablage.mjs` (`f7b:<mandant>:<objekt>`, fail-closed ohne RAM-Rückfall).
@@ -68,12 +69,14 @@ import {
   SIDECAR_RUECKFALL_HINWEIS,
   leseSidecarKonfig,
   erzeugeSidecarAdapterHook,
+  extrahiereLokalDokument,
   erkenneTabellenStruktur,
   zuordnenDienstplanEntwurf,
   pruefeAltplanPlausibilitaet,
   LokaleVerarbeitungFehler,
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
 import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
+import { neutralisiereFormel } from "../lib/intelligence/lokal-dokument/tabellen.mjs";
 import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
 
 /** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
@@ -480,6 +483,10 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   const dsfaFreigabe = "dsfaFreigabe" in o
     ? o.dsfaFreigabe === true
     : istDokDsfaFreigabeAktiv(process.env);
+  /* Sicherheitsinvariante (W22-06/W32-T5/W33-F7B-58/PROD-37): ocrAdapter und lokalAdapter bleiben
+     bewusst fail-closed auf dsfaFreigabe: false, solange keine echte ocrFn/be02 bzw. ocrEngine/
+     netzwerkIsoliert/klarnamenGate verdrahtet sind; CENTRIC_DOK_DSFA_FREIGABE steuert nur den
+     lokalen Vorschaumodus (lokal_0eur). */
   const ocrAdapter = o.ocrAdapter || erzeugeOcrPipelineAdapter({
     dsfaFreigabe: false,
   });
@@ -639,6 +646,83 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       rolle: rolleWirksam,
     };
     return { s, mandant, sitzungKern, notschalterAktiv };
+  }
+
+  const SCOPE_ID_MUSTER = /^[A-Za-z0-9._-]{1,64}$/;
+  const neutralisiereTabelleZellen = (tab) => {
+    if (!tab || !Array.isArray(tab.kopfzeile)) return tab;
+    const kopfzeile = tab.kopfzeile.map((z) => neutralisiereFormel(z).wert);
+    const zeilen = Array.isArray(tab.zeilen)
+      ? tab.zeilen.map((r) => (Array.isArray(r) ? r.map((z) => neutralisiereFormel(z).wert) : r))
+      : [];
+    return { ...tab, kopfzeile, zeilen };
+  };
+
+  async function gespeicherteZuordnungenAufloesen(req, { storeHolen: sh, sitzungKern, mandant, aktiverDienst, eintragId, tabelleErstellen }) {
+    const standortHeader = (req.headers.get("x-altplan-standort") || "").trim();
+    const vorlageHeader = (req.headers.get("x-altplan-vorlage") || "").trim();
+    if (!standortHeader || !vorlageHeader) {
+      return { gespeicherteZuordnungen: null };
+    }
+    if (!SCOPE_ID_MUSTER.test(standortHeader) || !SCOPE_ID_MUSTER.test(vorlageHeader)
+      || standortHeader.includes("..") || vorlageHeader.includes("..")) {
+      try {
+        await aktiverDienst.verwerfen(sitzungKern, eintragId, { anlass: "abbruch" });
+      } catch {
+        /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach 400 */
+      }
+      return { fehlerAntwort: antwort({ fehler: "Ungültiger Standort- oder Vorlagen-Header.", code: "SCOPE_UNGUELTIG" }, 400) };
+    }
+    let mappings;
+    let tabelle;
+    let entwurf;
+    try {
+      mappings = await altplanMappingsFuerScope({
+        storeHolen: sh,
+        raum: sitzungKern.bestand,
+        mandantId: mandant.id,
+        standortId: standortHeader,
+        vorlageId: vorlageHeader,
+        nurAktiv: true,
+      });
+      ({ tabelle, entwurf } = tabelleErstellen());
+    } catch (e) {
+      try {
+        await aktiverDienst.verwerfen(sitzungKern, eintragId, { anlass: "abbruch" });
+      } catch {
+        /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach Fehler/503 */
+      }
+      if (e instanceof AltplanMappingsFehler) {
+        return { fehlerAntwort: antwort({ fehler: "Zuordnungsspeicher derzeit nicht verfügbar.", code: e.code }, 503) };
+      }
+      throw e;
+    }
+    const aktLegendeHash = legendeAusTabelle(tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen : []).legendeHash;
+    let aktiv = 0;
+    let neuBestaetigen = 0;
+    const unbekanntListe = entwurf && Array.isArray(entwurf.unbekannteDienste) ? entwurf.unbekannteDienste : [];
+    for (const u of unbekanntListe) {
+      const code = typeof u === "string" ? u : (u && typeof u.kuerzel === "string" ? u.kuerzel : (u && typeof u.rohCode === "string" ? u.rohCode : ""));
+      if (!code) continue;
+      const mr = mappingAufloesen(mappings, {
+        mandantId: mandant.id,
+        standortId: standortHeader,
+        vorlageId: vorlageHeader,
+        typ: "kuerzel",
+        rohCode: code,
+        aktLegendeHash,
+      });
+      if (mr.status === "treffer") aktiv++;
+      else if (mr.status === "neu_bestaetigen") neuBestaetigen++;
+    }
+    return {
+      gespeicherteZuordnungen: {
+        aktiv,
+        neuBestaetigen,
+        vorhanden: mappings.eintraege.length,
+        legendeHash: aktLegendeHash,
+      },
+    };
   }
 
   async function altplanUploadBehandeln(req) {
@@ -984,6 +1068,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             }
           };
           let lokaleAuswertung;
+          let verwendetesOcrErgebnis = null;
           if (istBild) {
             let ocrErgebnis = null;
             if (ocrSidecarAktiv) {
@@ -997,6 +1082,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
                 ocrSidecarCode: SIDECAR_CODES.UNGUELTIGES_ZIEL,
               };
             }
+            verwendetesOcrErgebnis = ocrErgebnis;
             lokaleAuswertung = verarbeiteAltplanDokumentLokal({
               mime,
               bytes,
@@ -1013,6 +1099,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               const ocrRun = await ocrSidecarAusfuehren();
               ocrSidecarMeta = ocrRun.meta;
               if (ocrRun.ocrErgebnis) {
+                verwendetesOcrErgebnis = ocrRun.ocrErgebnis;
                 lokaleAuswertung = verarbeiteAltplanDokumentLokal({
                   mime,
                   bytes,
@@ -1029,10 +1116,47 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               };
             }
           }
+          const mappingErg = await gespeicherteZuordnungenAufloesen(req, {
+            storeHolen,
+            sitzungKern,
+            mandant,
+            aktiverDienst,
+            eintragId: eintrag.id,
+            tabelleErstellen: () => {
+              const extr = extrahiereLokalDokument({ mime, bytes });
+              const erg = extr && extr.ergebnis ? extr.ergebnis : {};
+              const ocrOk = verwendetesOcrErgebnis
+                && typeof verwendetesOcrErgebnis === "object"
+                && !Array.isArray(verwendetesOcrErgebnis)
+                && (verwendetesOcrErgebnis.format === "tsv" || verwendetesOcrErgebnis.format === "text")
+                && typeof verwendetesOcrErgebnis.inhalt === "string"
+                && !verwendetesOcrErgebnis.inhalt.includes("\0")
+                && verwendetesOcrErgebnis.inhalt.trim().length > 0;
+              let tab = null;
+              if (extr.art === "tabelle") {
+                tab = erg;
+              } else if (extr.art === "text") {
+                const textInhalt = typeof erg.inhalt === "string" ? erg.inhalt : "";
+                if (erg.hatTextlayer && textInhalt.trim().length > 0) {
+                  tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: "text", inhalt: textInhalt, monat }));
+                } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig" && ocrOk) {
+                  tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat }));
+                }
+              } else if (extr.art === "bild" && ocrOk) {
+                tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat }));
+              }
+              const ent = tab && Array.isArray(tab.kopfzeile) && tab.kopfzeile.length > 0
+                ? zuordnenDienstplanEntwurf(tab, mandant, { monat })
+                : null;
+              return { tabelle: tab, entwurf: ent };
+            },
+          });
+          if (mappingErg.fehlerAntwort) return mappingErg.fehlerAntwort;
           lokaleAuswertung = Object.freeze({
             ...lokaleAuswertung,
             pruefart: sidecarMeta.pruefart,
             clamavAktiv: sidecarMeta.clamavAktiv,
+            ...(mappingErg.gespeicherteZuordnungen ? { gespeicherteZuordnungen: mappingErg.gespeicherteZuordnungen } : {}),
           });
           const gesamtHinweis = sidecarMeta.sidecarHinweis
             || (ocrSidecarMeta && ocrSidecarMeta.ocrFehlerCode === "UPLOAD_METADATEN"
@@ -1081,56 +1205,16 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           const tabelle = erkenneTabellenStruktur(lokalErg);
           const entwurf = zuordnenDienstplanEntwurf(tabelle, mandant, { monat });
           const plausibilitaet = pruefeAltplanPlausibilitaet(entwurf, mandant);
-          const standortHeader = (req.headers.get("x-altplan-standort") || "").trim();
-          const vorlageHeader = (req.headers.get("x-altplan-vorlage") || "").trim();
-          let gespeicherteZuordnungen = null;
-          if (standortHeader && vorlageHeader && standortHeader.length <= 64 && vorlageHeader.length <= 64) {
-            let mappings;
-            try {
-              mappings = await altplanMappingsFuerScope({
-                storeHolen,
-                raum: sitzungKern.bestand,
-                mandantId: mandant.id,
-                standortId: standortHeader,
-                vorlageId: vorlageHeader,
-                nurAktiv: true,
-              });
-            } catch (e) {
-              try {
-                await aktiverDienst.verwerfen(sitzungKern, eintrag.id, { anlass: "abbruch" });
-              } catch {
-                /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach 503 */
-              }
-              if (e instanceof AltplanMappingsFehler) {
-                return antwort({ fehler: "Zuordnungsspeicher derzeit nicht verfügbar.", code: e.code }, 503);
-              }
-              throw e;
-            }
-            const aktLegendeHash = legendeAusTabelle(Array.isArray(tabelle.zeilen) ? tabelle.zeilen : []).legendeHash;
-            let aktiv = 0;
-            let neuBestaetigen = 0;
-            const unbekanntListe = Array.isArray(entwurf.unbekannteDienste) ? entwurf.unbekannteDienste : [];
-            for (const u of unbekanntListe) {
-              const code = typeof u === "string" ? u : (u && typeof u.kuerzel === "string" ? u.kuerzel : (u && typeof u.rohCode === "string" ? u.rohCode : ""));
-              if (!code) continue;
-              const mr = mappingAufloesen(mappings, {
-                mandantId: mandant.id,
-                standortId: standortHeader,
-                vorlageId: vorlageHeader,
-                typ: "kuerzel",
-                rohCode: code,
-                aktLegendeHash,
-              });
-              if (mr.status === "treffer") aktiv++;
-              else if (mr.status === "neu_bestaetigen") neuBestaetigen++;
-            }
-            gespeicherteZuordnungen = {
-              aktiv,
-              neuBestaetigen,
-              vorhanden: mappings.eintraege.length,
-              legendeHash: aktLegendeHash,
-            };
-          }
+          const mappingErg = await gespeicherteZuordnungenAufloesen(req, {
+            storeHolen,
+            sitzungKern,
+            mandant,
+            aktiverDienst,
+            eintragId: eintrag.id,
+            tabelleErstellen: () => ({ tabelle, entwurf }),
+          });
+          if (mappingErg.fehlerAntwort) return mappingErg.fehlerAntwort;
+          const gespeicherteZuordnungen = mappingErg.gespeicherteZuordnungen;
           antwortDaten.lokaleAuswertung = {
             verarbeitungsweg: "lokal_0eur",
             quelle: lokalErg && typeof lokalErg.quelle === "string" ? lokalErg.quelle : null,

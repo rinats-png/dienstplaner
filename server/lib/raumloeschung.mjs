@@ -31,6 +31,7 @@
    gelöschten Raum ist folgenlos.
    ========================================================================== */
 
+import { createHash } from "node:crypto";
 import { unterRaumsperre, KONTEN_SPERRE, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { journalSchluessel } from "./bestand.mjs";
 import { fehlerBereinigen } from "./fehlertext.mjs";
@@ -490,6 +491,52 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
       for (const f of (k && k.fehler) || []) fehler.push(f);
       if (!k || k.vollstaendig !== true) { if (!((k && k.fehler) || []).length) fehler.push({ schluessel: "ki:*", grund: "unvollständig" }); }
     } catch (e) { fehler.push({ schluessel: "ki:*", grund: grundVon(e) }); }
+  }
+
+  /* 5c. DSGVO Art. 17: Vor dem Löschen von bestand:<raum> und kern:<raum> alle mandant.id sammeln und die
+         mandantengebundenen operativen Schlüssel (Quarantäne, Altplan-Zuordnungen, Preisverträge, Wachstumsschutz)
+         bereinigen. GoBD-Rechnungen in abrechnung:buchhaltung:zustand und globale preisverwaltung:*-Schlüssel bleiben
+         ausdrücklich unangetastet. */
+  const mandantIds = new Set();
+  for (const quellKey of [`bestand:${raum}`, `kern:${raum}`]) {
+    let dok = null;
+    try { dok = await store.get(quellKey, { type: "json" }); }
+    catch (e) { fehler.push({ schluessel: quellKey, grund: grundVon(e) }); continue; }
+    for (const m of (dok && Array.isArray(dok.mandanten) ? dok.mandanten : [])) {
+      if (!m || typeof m !== "object") continue;
+      const mid = typeof m.id === "string" ? m.id : (typeof m.id === "number" && Number.isFinite(m.id) ? String(m.id) : "");
+      if (mid) mandantIds.add(mid);
+    }
+  }
+  if (mandantIds.size) {
+    const einzelSchluesselWeg = async (key) => {
+      let blobs;
+      try { ({ blobs } = await store.list({ prefix: key })); }
+      catch (e) { fehler.push({ schluessel: key, grund: grundVon(e) }); return; }
+      for (const b of blobs) if (b && b.key === key) await weg(key);
+    };
+    const gueltig64 = (v) => /^[A-Za-z0-9._-]{1,64}$/.test(v) && !v.includes("..");
+    const gueltig120 = (v) => /^[A-Za-z0-9_.-]{1,120}$/.test(v) && !v.includes("..");
+    try {
+      const { praefixFuer } = await import("./intelligence/quarantaene/speicher.mjs");
+      const { altplanMappingsSchluessel } = await import("./import/altplan-mappings-store.mjs");
+      const { preisverwaltungVertragKey } = await import("./preisverwaltung.mjs");
+      const { wachstumsschutzSchluessel } = await import("./wachstumsschutz.mjs");
+      for (const mandantId of mandantIds) {
+        const mandantHash = createHash("sha256")
+          .update(JSON.stringify([raum, mandantId]))
+          .digest("hex")
+          .slice(0, 24);
+        await praefixWeg(praefixFuer(mandantHash));
+        if (gueltig64(raum) && gueltig64(mandantId) && raum.length + mandantId.length + 18 <= 160) {
+          await einzelSchluesselWeg(altplanMappingsSchluessel(raum, mandantId));
+        }
+        if (gueltig120(raum) && raum !== "." && gueltig120(mandantId)) {
+          if (mandantId !== ".") await einzelSchluesselWeg(preisverwaltungVertragKey(raum, mandantId));
+          await einzelSchluesselWeg(wachstumsschutzSchluessel(raum, mandantId));
+        }
+      }
+    } catch (e) { fehler.push({ schluessel: "mandant-operativ:*", grund: grundVon(e) }); }
   }
 
   /* 6. Zuletzt der alte Ganzbestand, dann der Kern — jeder Schritt nur,
