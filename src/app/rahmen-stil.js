@@ -643,8 +643,8 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 .notweg-form > .btn{width:auto;}
 .inp.notweg-code{width:100%; max-width:220px;}
 
-/* W11-17 (ID 78/79): iOS-Safari-Auto-Zoom verhindern (font-size >= 16 px auf Eingabefeldern auch im Querformat, ohne .inp und auf Touch-Tablets <= 1199 px; Desktop mit feinem Zeiger bleibt unveraendert). */
-@media (max-width: 560px), (max-height: 500px) and (orientation: landscape), (pointer: coarse) and (max-width: 1199px){
+/* W11-17 / W21-05 (ID 78/79): iOS-Safari-Auto-Zoom verhindern (font-size >= 16 px auf Eingabefeldern auch im Querformat, ohne .inp und auf allen Touch-Geraeten inkl. >= 1200 px; Desktop mit feinem Zeiger bleibt unveraendert). */
+@media (max-width: 560px), (max-height: 500px) and (orientation: landscape), (pointer: coarse){
   :is(.inp:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .sel, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="color"]):not([type="hidden"]):not([type="file"])){font-size:16px !important;}
 }
 

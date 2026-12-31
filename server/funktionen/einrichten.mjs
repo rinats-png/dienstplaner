@@ -13,6 +13,7 @@ import { bremse, entlasten, kennung, herkunftErlaubt, zuVielAntwort,
 import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib/konten.mjs";
 import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
+import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
 import { wirkungsbeginnUebersicht, wirkungsVorpruefungBetrieb, wirkungsfreigabeWarnungen } from "../lib/schichtmodell-sperre.mjs";
 import { kalenderUmstellungWarnungen } from "../lib/schalter.mjs";
@@ -83,7 +84,6 @@ export default async (req) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
   if (zuTief(body)) return antwort(zuTiefRumpf(), 400);
-  const { name, bestand: bestandAngabe, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
 
   /* Der Schlüssel darf im Rumpf stehen (wie bisher) oder im Kopf. GET kennt
      keinen Rumpf — ohne den Kopf ließe sich die Liste gar nicht abrufen. */
@@ -108,6 +108,27 @@ export default async (req) => {
     return antwort({ fehler: "Verwaltungsschlüssel stimmt nicht." }, 401);
   }
   await entlasten("einrichten", k);
+
+  /* W20-03 / W21-05: Lesezugriffe erst nach erfolgreicher Prüfung/Entlastung begrenzen (lib/lesegrenze.mjs). */
+  const anteil = leseAnteil(s0);
+  try {
+    return await einrichtenNachAnmeldung(req, url, pfad, k, s0, body, wer, anteil);
+  } catch (e) {
+    if (e && /** @type {any} */ (e).code === LESEN_BELEGT)
+      return new Response(JSON.stringify({ fehler: "Lesezugriffe gerade ausgelastet.",
+        text: "Bitte in einigen Sekunden noch einmal versuchen.", code: LESEN_BELEGT }, null, 2),
+      { status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+        "retry-after": String(/** @type {any} */ (e).wartet || 3) } });
+    throw e;
+  } finally { anteil.frei(); }
+};
+
+async function einrichtenNachAnmeldung(req, url, pfad, k, s0, body, wer, anteil) {
+  const { name, bestand: bestandAngabe, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
+  const bestandGeschuetzt = async (raum) => {
+    await anteil.belegen(raum, { sitzung: verwalterKennung(wer), betrieb: raum });
+    return bestandLesen(s0, raum);
+  };
 
   /* ---------------------------- Zweiter Faktor (WP-32) ---------------
      Ist für diesen Schlüssel ein zweiter Faktor eingerichtet, gilt er für
@@ -523,7 +544,7 @@ export default async (req) => {
     const raum = url.searchParams.get("bestand") || "";
     if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
       return antwort({ fehler: "Kein gültiger Raumname." }, 400);
-    const gelesenW = await bestandLesen(s0, raum);
+    const gelesenW = await bestandGeschuetzt(raum);
     if (!gelesenW || !gelesenW.bestand) return antwort({ fehler: "Raum nicht gefunden." }, 404);
     /* W71 P6 (1)/(2): mit dem Raum — Freigabe je Betrieb, Vorschau und Vorprüfung nur für freigegebene, offene Betriebe. */
     return antwort({ bestand: raum, schalter: schichtmodellWirkungAn(), stichtag: schichtmodellWirkungAb(),
@@ -538,7 +559,7 @@ export default async (req) => {
       return antwort({ fehler: "Kein gültiger Raumname." }, 400);
     const betriebId = url.searchParams.get("betrieb") || "";
     const ab = url.searchParams.get("ab");
-    const gelesenV = await bestandLesen(s0, raum);
+    const gelesenV = await bestandGeschuetzt(raum);
     if (!gelesenV || !gelesenV.bestand) return antwort({ fehler: "Raum nicht gefunden." }, 404);
     const m = (Array.isArray(gelesenV.bestand.mandanten) ? gelesenV.bestand.mandanten : [])
       .find((/** @type {any} */ x) => x && typeof x === "object" && String(x.id) === betriebId);
@@ -564,7 +585,7 @@ export default async (req) => {
     if (!MARKE.test(markeD)) return antwort({ fehler: "Keine gültige Marke." }, 400);
     if (grundD.length < DATENRETTUNG_GRUND.min || grundD.length > DATENRETTUNG_GRUND.max)
       return antwort({ fehler: `Der Grund ist Pflicht (${DATENRETTUNG_GRUND.min} bis ${DATENRETTUNG_GRUND.max} Zeichen).` }, 400);
-    const gelesenD = await bestandLesen(s0, raumD);
+    const gelesenD = await bestandGeschuetzt(raumD);
     const mD = gelesenD && gelesenD.bestand && Array.isArray(gelesenD.bestand.mandanten)
       ? gelesenD.bestand.mandanten.find((/** @type {any} */ x) => x && typeof x === "object" && String(x.id) === betriebD) : null;
     if (!mD) return antwort({ fehler: "Betrieb nicht gefunden." }, 404);
@@ -596,7 +617,7 @@ export default async (req) => {
     const raumB = req.method === "GET" ? (url.searchParams.get("bestand") || "") : String(body.bestand || "");
     if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raumB))
       return antwort({ fehler: "Kein gültiger Raumname." }, 400);
-    const gelesenB = await bestandLesen(s0, raumB);
+    const gelesenB = await bestandGeschuetzt(raumB);
     const bestandB = gelesenB && gelesenB.bestand;
     if (!bestandB) return antwort({ fehler: "Raum ist noch nicht eingerichtet." }, 409);
     const konten = await alleKonten(s0);
@@ -698,7 +719,7 @@ export default async (req) => {
   let lageE = null;
   let mandantE = null;
   if (rolle !== "betreiber") {
-    const gelesenE = await bestandLesen(s0, bestand);
+    const gelesenE = await bestandGeschuetzt(bestand);
     const b2 = betriebFuerNeuenCode(gelesenE && gelesenE.bestand, betrieb);
     if (b2.grund) {
       const mandantenE = gelesenE && gelesenE.bestand && Array.isArray(gelesenE.bestand.mandanten)
@@ -833,6 +854,6 @@ export default async (req) => {
   return antwort({ ok: true, zugangscode: code, name, bestand,
     hinweis: "Diesen Code sicher weitergeben. Er wird nur als Prüfsumme gespeichert "
       + "und lässt sich nicht wiederherstellen." });
-};
+}
 
 export const config = { path: ["/einrichten", "/einrichten/*"] };
