@@ -347,6 +347,7 @@ export function BranchenregelwerkeEditor({
     return vorlageKlonen(effektiveStartId) || vorlageFuerBranchenpaket(effektiveStartId) || neutralesArbzgRegelwerk(mandantBranche);
   };
   const [basisRegelwerk, setBasisRegelwerk] = useState(startRegelwerk);
+  const [basisAusGespeichert, setBasisAusGespeichert] = useState(false);
   const [regelwerk, setRegelwerk] = useState(startRegelwerk);
   const [roheingaben, setRoheingaben] = useState({});
   const [paketAuswahl, setPaketAuswahl] = useState(() => (
@@ -383,8 +384,12 @@ export function BranchenregelwerkeEditor({
 
   const fetcher = apiFetch || (typeof fetch === "function" ? fetch : null);
   const hatSitz = Boolean(sitz);
-  const sitzMandantId = sitz && sitz.mandant && typeof sitz.mandant.id === "string" ? sitz.mandant.id : "";
-  const sitzPersonId = sitz && sitz.person && typeof sitz.person.id === "string" ? sitz.person.id : "";
+  const sitzMandantId = sitz && sitz.mandant && (typeof sitz.mandant.id === "string" || typeof sitz.mandant.id === "number")
+    ? String(sitz.mandant.id)
+    : "";
+  const sitzPersonId = sitz && sitz.person && (typeof sitz.person.id === "string" || typeof sitz.person.id === "number")
+    ? String(sitz.person.id)
+    : "";
   const sitzZugangRolle = sitz && typeof sitz.zugangRolle === "string" ? sitz.zugangRolle : "";
   const sitzDemoFlag = Boolean(sitz && sitz.demo === true);
   const hatInitialRegelwerke = Array.isArray(initialRegelwerke);
@@ -525,8 +530,12 @@ export function BranchenregelwerkeEditor({
   const setzeZustand = (neu, text = null, ton = "accent", optionen = {}) => {
     const klon = kloneRegelwerk(neu);
     const { basisBehalten = false, exportSumme: neueSumme = "", serverDiagnose = null } = optionen;
+    const { ausGespeichert = false } = optionen;
     setRegelwerk(klon);
-    if (!basisBehalten) setBasisRegelwerk(klon);
+    if (!basisBehalten) {
+      setBasisRegelwerk(klon);
+      setBasisAusGespeichert(Boolean(ausGespeichert));
+    }
     setRoheingaben({});
     setExportJson("");
     setExportSumme(neueSumme);
@@ -553,7 +562,7 @@ export function BranchenregelwerkeEditor({
     if (laeuft || !darfSchreiben || !validierung.ok || hatUngueltigeRoheingabe) return;
     const zielId = String(regelwerk?.id || "").trim();
     const kollision = gespeicherteRef.current.find((e) => e && e.id === zielId);
-    const fremdeIdKollision = Boolean(kollision && String(basisRegelwerk?.id || "").trim() !== zielId);
+    const fremdeIdKollision = Boolean(kollision && (!basisAusGespeichert || String(basisRegelwerk?.id || "").trim() !== zielId));
     if (fremdeIdKollision) {
       setBestaetigung({
         label: `Ein anderes gespeichertes Regelwerk mit der Kennung „${zielId}“ („${kollision.name || zielId}“) existiert bereits und wird durch das Speichern überschrieben. Möchten Sie es wirklich überschreiben?`,
@@ -621,7 +630,7 @@ export function BranchenregelwerkeEditor({
     if (!istGeaendert) return;
     setBestaetigung({
       label: "Alle ungespeicherten Änderungen verwerfen und den letzten Stand wiederherstellen?",
-      ausfuehren: () => setzeZustand(basisRegelwerk, "Ungespeicherte Änderungen verworfen.", "ok"),
+      ausfuehren: () => setzeZustand(basisRegelwerk, "Ungespeicherte Änderungen verworfen.", "ok", { basisBehalten: true }),
     });
   };
 
@@ -889,7 +898,7 @@ export function BranchenregelwerkeEditor({
           ? `${basisText} Hinweis: ${ueberlappungen.length} Überlappung(en) in der Geltungskette erkannt.`
           : basisText;
         if (d.regelwerk) {
-          setzeZustand(d.regelwerk, hinweisText, ueberlappungen.length > 0 ? "warn" : "ok", { serverDiagnose: diagnose });
+          setzeZustand(d.regelwerk, hinweisText, ueberlappungen.length > 0 ? "warn" : "ok", { serverDiagnose: diagnose, ausGespeichert: true });
         } else {
           setServerPruefErgebnis(diagnose);
           setBestaetigung(null);
@@ -906,7 +915,7 @@ export function BranchenregelwerkeEditor({
         if (regelwerk.id === geloeschtId) {
           const verbleibend = (Array.isArray(gespeicherteRef.current) ? gespeicherteRef.current : []).filter((e) => e && e.id !== geloeschtId);
           const ersatz = verbleibend[0]?.regelwerk || startRegelwerk();
-          setzeZustand(ersatz, `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.`, "ok");
+          setzeZustand(ersatz, `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.`, "ok", { ausGespeichert: Boolean(verbleibend[0]?.regelwerk) });
         } else {
           setMeldung({ ton: "ok", text: `Gespeichertes Regelwerk „${geloeschtId}“ wurde gelöscht.` });
         }
@@ -1039,7 +1048,12 @@ export function BranchenregelwerkeEditor({
   const zeigePebem = !istBdsw && !istGesetzlich && !!regelwerk.pflegePersonalbemessungS113c;
   const pebemKonfig = zeigePebem ? regelwerk.pflegePersonalbemessungS113c : null;
   const pebemKonfigAktiv = Boolean(
-    pebemKonfig && pebemKonfig.anwendbar !== false && pebemKonfig.versorgungsform !== "ambulant",
+    pebemKonfig
+    && pebemKonfig.anwendbar !== false
+    && (!pebemKonfig.versorgungsform || pebemKonfig.versorgungsform === "vollstationaer"),
+  );
+  const pebemBewohnerAktiv = Boolean(
+    pebemKonfigAktiv && (!pebemEingabe.versorgungsform || pebemEingabe.versorgungsform === "vollstationaer"),
   );
   const pebemZielWert = pebemKonfig?.fachkraftAnteilZiel;
   const pebemZielAnzeige = roheingaben["pebem.fachkraftAnteilZiel"] !== undefined
@@ -1107,9 +1121,10 @@ export function BranchenregelwerkeEditor({
   const aktuellGespeichert = gespeicherte.some((e) => e && e.id === regelwerk.id);
   const kollisionEintrag = useMemo(() => {
     const zielId = String(regelwerk?.id || "").trim();
-    if (!zielId || String(basisRegelwerk?.id || "").trim() === zielId) return null;
+    if (!zielId) return null;
+    if (basisAusGespeichert && String(basisRegelwerk?.id || "").trim() === zielId) return null;
     return gespeicherte.find((e) => e && e.id === zielId) || null;
-  }, [gespeicherte, regelwerk?.id, basisRegelwerk?.id]);
+  }, [gespeicherte, regelwerk?.id, basisRegelwerk?.id, basisAusGespeichert]);
   const hatServerPebemBundes = Boolean(pebemUebersicht && Object.prototype.hasOwnProperty.call(pebemUebersicht, "bundesanhaltswerte"));
   const pebemBundesanhaltswerte = pebemKonfigAktiv
     ? (hatServerPebemBundes
@@ -1247,7 +1262,7 @@ export function BranchenregelwerkeEditor({
                   disabled={laeuft}
                   onClick={() => e.regelwerk && mitVerwerfenSchutz(
                     `Ungespeicherte Änderungen verwerfen und „${e.name}“ öffnen?`,
-                    () => setzeZustand(e.regelwerk, `Gespeichertes Regelwerk „${e.name}“ geladen.`),
+                    () => setzeZustand(e.regelwerk, `Gespeichertes Regelwerk „${e.name}“ geladen.`, "accent", { ausGespeichert: true }),
                   )}
                 >
                   {e.name}
@@ -2070,29 +2085,31 @@ export function BranchenregelwerkeEditor({
               />
             </Field>
           </div>
-          <CrystalEinlass className="p0-einlass">
-            <p className="p0-feldtag">Bewohner nach Pflegegrad (Prüfkontext)</p>
-            <p className="p0-hinweis">
-              Optionale Anzahl Pflegebedürftiger je Pflegegrad (PG 1–5) für die Auswertung der Obergrenzen und fehlender Pflegegrade.
-            </p>
-            <div className="p0-raster">
-              {PEBEM_PG_LABELS.map(([pgKey, pgLabel]) => (
-                <Field key={pgKey} label={`Bewohner ${pgLabel}`}>
-                  <Inp
-                    id={`${uid}-pebem-bewohner-${pgKey}`}
-                    type="number"
-                    step="1"
-                    min="0"
-                    inputMode="numeric"
-                    placeholder="optional"
-                    value={pebemEingabe[pgKey]}
-                    disabled={laeuft}
-                    onChange={(e) => setPebemEingabe((prev) => ({ ...prev, [pgKey]: e.target.value }))}
-                  />
-                </Field>
-              ))}
-            </div>
-          </CrystalEinlass>
+          {pebemBewohnerAktiv && (
+            <CrystalEinlass className="p0-einlass">
+              <p className="p0-feldtag">Bewohner nach Pflegegrad (Prüfkontext)</p>
+              <p className="p0-hinweis">
+                Optionale Anzahl Pflegebedürftiger je Pflegegrad (PG 1–5) für die Auswertung der Obergrenzen und fehlender Pflegegrade.
+              </p>
+              <div className="p0-raster">
+                {PEBEM_PG_LABELS.map(([pgKey, pgLabel]) => (
+                  <Field key={pgKey} label={`Bewohner ${pgLabel}`}>
+                    <Inp
+                      id={`${uid}-pebem-bewohner-${pgKey}`}
+                      type="number"
+                      step="1"
+                      min="0"
+                      inputMode="numeric"
+                      placeholder="optional"
+                      value={pebemEingabe[pgKey]}
+                      disabled={laeuft}
+                      onChange={(e) => setPebemEingabe((prev) => ({ ...prev, [pgKey]: e.target.value }))}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </CrystalEinlass>
+          )}
           <CrystalEinlass className="p0-einlass">
             <div className="p0-kennzahlen">
               <div className="p0-wert">
@@ -2108,7 +2125,7 @@ export function BranchenregelwerkeEditor({
                   : "noch zu pflegen"}</b>
               </div>
             </div>
-            {pebemPruefung.kennzahlen && typeof pebemPruefung.kennzahlen.bewohnerGesamt === "number" && (
+            {pebemBewohnerAktiv && pebemPruefung.kennzahlen && typeof pebemPruefung.kennzahlen.bewohnerGesamt === "number" && (
               <p className="p0-hinweis">
                 Erfasste Bewohner gesamt: {pebemPruefung.kennzahlen.bewohnerGesamt}
               </p>

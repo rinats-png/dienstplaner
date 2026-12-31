@@ -411,27 +411,36 @@ describe("W28-PB35-UI — Gap #14: pebemEingabe.versorgungsform Re-Sync & Crysta
 
 describe("W18-02 PB-35 Editor-Regressionen (7 W17-06-Bugs)", () => {
   it("rendert Bewohner-Felder PG 1–5, alle 15 § 113c-VZÄ-Obergrenzen und step=0.0001 nur für vollstationäre Pflege", () => {
-    const avrHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
-      initialVorlageId: "avr-diakonie-rahmen",
+    const pflegeHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      initialVorlageId: "pflege",
       darfSchreibenOverride: true,
       eingebettet: true,
     }));
     for (let pg = 1; pg <= 5; pg += 1) {
-      expect(avrHtml).toContain(`Bewohner PG ${pg}`);
-      expect(avrHtml).toMatch(new RegExp(`id="[^"]*-pebem-bewohner-pg${pg}"[^>]*step="1"|step="1"[^>]*id="[^"]*-pebem-bewohner-pg${pg}"`));
-      expect(avrHtml).toMatch(new RegExp(`id="[^"]*-pebem-ah-pg${pg}"[^>]*step="0\\.0001"|step="0\\.0001"[^>]*id="[^"]*-pebem-ah-pg${pg}"`));
+      expect(pflegeHtml).toContain(`Bewohner PG ${pg}`);
+      expect(pflegeHtml).toMatch(new RegExp(`id="[^"]*-pebem-bewohner-pg${pg}"[^>]*step="1"|step="1"[^>]*id="[^"]*-pebem-bewohner-pg${pg}"`));
+      expect(pflegeHtml).toMatch(new RegExp(`id="[^"]*-pebem-ah-pg${pg}"[^>]*step="0\\.0001"|step="0\\.0001"[^>]*id="[^"]*-pebem-ah-pg${pg}"`));
     }
-    expect(avrHtml).toMatch(/id="[^"]*-pebem-ziel"[^>]*step="0\.0001"|step="0\.0001"[^>]*id="[^"]*-pebem-ziel"/);
-    expect(avrHtml).not.toMatch(/bundesanhaltswerte|0 null-Felder/i);
-    expect(avrHtml).toContain("15 gesetzliche Richtwerte");
+    expect(pflegeHtml).toMatch(/id="[^"]*-pebem-ziel"[^>]*step="0\.0001"|step="0\.0001"[^>]*id="[^"]*-pebem-ziel"/);
+    expect(pflegeHtml).not.toMatch(/bundesanhaltswerte|0 null-Felder/i);
+    expect(pflegeHtml).toContain("15 gesetzliche Richtwerte");
 
     // Alle 15 gesetzlichen VZÄ-Obergrenzen (3 Qualifikationsstufen × PG 1–5) im deutschen Dezimalformat sichtbar
     for (const gruppe of ["hilfskraftOhneAusbildung", "assistenzMinEinJahr", "fachkraft"]) {
       for (const pg of ["pg1", "pg2", "pg3", "pg4", "pg5"]) {
         const formatiert = PEBEM_BUNDESANHALTSWERTE_S113C[gruppe][pg].toFixed(4).replace(".", ",");
-        expect(avrHtml, `${gruppe}.${pg}`).toContain(formatiert);
+        expect(pflegeHtml, `${gruppe}.${pg}`).toContain(formatiert);
       }
     }
+
+    // Gemischte Basisvorlage avr-diakonie-rahmen startet im Prüfkontext "ambulant" -> Bewohner PG 1–5 bleiben verborgen
+    const avrHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      initialVorlageId: "avr-diakonie-rahmen",
+      darfSchreibenOverride: true,
+      eingebettet: true,
+    }));
+    expect(avrHtml).not.toContain("Bewohner PG 1");
+    expect(avrHtml).not.toContain("-pebem-bewohner-pg1");
 
     // Ambulante Pflege (FN-12): weder PG-Bewohnerfelder noch § 113c-VZÄ-Obergrenzen
     const ambHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
@@ -440,15 +449,45 @@ describe("W18-02 PB-35 Editor-Regressionen (7 W17-06-Bugs)", () => {
       eingebettet: true,
     }));
     expect(ambHtml).not.toContain("15 gesetzliche Richtwerte");
+    expect(ambHtml).not.toContain("Erfasste Bewohner gesamt");
     expect(ambHtml).not.toMatch(/bundesanhaltswerte|0 null-Felder/i);
+    for (let pg = 1; pg <= 5; pg += 1) {
+      expect(ambHtml).not.toContain(`Bewohner PG ${pg}`);
+      expect(ambHtml).not.toContain(`-pebem-bewohner-pg${pg}`);
+    }
+
+    // Auch andere nicht-vollstationäre Formen (gemischt, teilstationaer, etc.) dürfen pebemKonfigAktiv nicht öffnen
+    for (const form of ["teilstationaer", "tagespflege", "nachtpflege", "gemischt", "beides"]) {
+      const rw = vorlageFuerBranchenpaket("pflege");
+      rw.pflegePersonalbemessungS113c.versorgungsform = form;
+      const nichtStatHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+        initialRegelwerk: rw,
+        darfSchreibenOverride: true,
+        eingebettet: true,
+      }));
+      expect(nichtStatHtml, form).not.toContain("15 gesetzliche Richtwerte");
+      expect(nichtStatHtml, form).not.toContain("Bewohner PG 1");
+      expect(nichtStatHtml, form).not.toContain("-pebem-bewohner-pg1");
+    }
+
+    // Frische Vorlage mit gleicher ID wie gespeichertes Regelwerk warnt vor Überschreiben
+    const vorlageAvr = vorlageFuerBranchenpaket("pflege");
+    const kollHtml = renderToStaticMarkup(h(BranchenregelwerkeEditor, {
+      initialRegelwerk: vorlageAvr,
+      initialRegelwerke: [eintragVon(vorlageAvr)],
+      darfSchreibenOverride: true,
+      eingebettet: true,
+    }));
+    expect(kollHtml).toContain("Speichern erfordert eine Überschreib-Bestätigung.");
   });
 
   it("verdrahtet ID-Kollisionswarnung vor Speichern, Reset von serverPruefErgebnis/pebemEingabe und stabile useEffect-Abhängigkeiten", async () => {
     const quelle = await readFile(path.join(WURZEL, "src/ansichten/BranchenregelwerkeEditor.jsx"), "utf8");
 
-    // (2) Überschreibschutz beim Speichern auf kollidierende fremde Regelwerks-ID
+    // (2) Überschreibschutz beim Speichern auf kollidierende fremde Regelwerks-ID oder ungespeicherte Vorlage
+    expect(quelle).toContain("const [basisAusGespeichert, setBasisAusGespeichert] = useState(false);");
     expect(quelle).toContain("const speichernAnfragen = () => {");
-    expect(quelle).toContain("const fremdeIdKollision = Boolean(kollision && String(basisRegelwerk?.id || \"\").trim() !== zielId);");
+    expect(quelle).toContain("const fremdeIdKollision = Boolean(kollision && (!basisAusGespeichert || String(basisRegelwerk?.id || \"\").trim() !== zielId));");
     expect(quelle).toContain('aktionLabel: "Ja, überschreiben und speichern"');
     expect(quelle).toContain("onClick={speichernAnfragen}");
     expect(quelle).toContain("Speichern erfordert eine Überschreib-Bestätigung.");
@@ -463,6 +502,8 @@ describe("W18-02 PB-35 Editor-Regressionen (7 W17-06-Bugs)", () => {
     expect(quelle).toContain("setPebemEingabe(leerePebemEingabe(");
 
     // (7) useEffect hängt an stabilen Primitiva statt an Objektreferenz sitz / Arrayreferenz initialRegelwerke
+    expect(quelle).toContain("typeof sitz.mandant.id === \"number\"");
+    expect(quelle).toContain("typeof sitz.person.id === \"number\"");
     const fetchEffectStart = quelle.indexOf("useEffect(() => {\n    if (!fetcher");
     expect(fetchEffectStart).toBeGreaterThan(-1);
     const effectBlock = quelle.slice(fetchEffectStart, quelle.indexOf("const validierung = useMemo("));
