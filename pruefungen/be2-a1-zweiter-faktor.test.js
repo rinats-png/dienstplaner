@@ -86,7 +86,7 @@ async function starten({ wurzel = WURZEL, umgebung = "production" } = {}) {
   for (let i = 0; i < 600; i++) {
     if (await fetch(`${basis}/gesund`).then(() => true, () => false)) break;
     if (p.exitCode !== null) break;
-    await warten(100);
+    await warten(25);
   }
   if (p.exitCode !== null) throw new Error(`Server beendet:\n${log}`);
   const stoppen = () => new Promise((ok) => {
@@ -99,11 +99,12 @@ async function starten({ wurzel = WURZEL, umgebung = "production" } = {}) {
 }
 
 /** Ein frischer Code aus der App: ein Zeitschritt nach dem zuletzt verwendeten, im Fenster des Servers. */
-async function appCode(name) {
+async function appCode(name, { verbrauchen = true } = {}) {
   const g = M.zf.base32Dekodieren(GEHEIM[name]);
   const s = Math.max(M.zf.schrittZu(Date.now()), (zuletzt[name] ?? -1) + 1);
-  while (s > M.zf.schrittZu(Date.now()) + 1) await warten(500);
-  zuletzt[name] = s;
+  const zielMs = (s - 1) * 30_000;
+  while (s > M.zf.schrittZu(Date.now()) + 1) await warten(Math.min(500, Math.max(15, zielMs - Date.now() + 20)));
+  if (verbrauchen) zuletzt[name] = s;
   return M.zf.hotp(g, s);
 }
 
@@ -473,7 +474,7 @@ describe("BE-2 A1: Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach R
       const s = await starten();
       try {
         expect(s.log()).toMatch(muster);
-        expect((await kontoAnmelden(s, "J", await appCode("J"))).status, "Konto mit Faktor fail-closed").toBe(503);
+        expect((await kontoAnmelden(s, "J", await appCode("J", { verbrauchen: false }))).status, "Konto mit Faktor fail-closed").toBe(503);
         expect((await kontoAnmelden(s, "N")).status, "Konto ohne Faktor fail-closed").toBe(503);
       } finally { await s.stoppen(); }
     };

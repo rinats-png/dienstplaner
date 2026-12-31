@@ -109,11 +109,14 @@ async function akteur(name, neu = false) {
 const PROTOKOLL_ABLAGE = /spur|protokoll|bremse|zaehler|gesund|alarm|lauf/i;
 const sha = (x) => createHash("sha1").update(x).digest("hex");
 /* Ein Fingerabdruck je Datei (Ablagen schreiben über Umbenennen: neue inode); gelesen wird nur Geändertes. */
-async function dateien(wurzel, aus = new Map()) {
+async function dateien(wurzel, aus = new Map(), basis = wurzel) {
   for (const e of await readdir(wurzel, { withFileTypes: true }).catch(() => [])) {
     const p = path.join(wurzel, e.name);
-    if (e.isDirectory()) await dateien(p, aus);
-    else {
+    if (e.isDirectory()) {
+      /* Protokoll-Verzeichnisse (z. B. centric-spur) werden in fremdGeaendert ohnehin vollständig übersprungen. */
+      if (basis === ablageVerz && PROTOKOLL_ABLAGE.test(p.slice(ablageVerz.length))) continue;
+      await dateien(p, aus, basis);
+    } else {
       const s = await stat(p).catch(() => null);
       if (s) aus.set(p, `${s.ino}:${s.size}:${s.mtimeMs}`);
     }
@@ -153,24 +156,31 @@ async function grundstand() {
 async function fremdGeaendert() {
   const jetzt = await alleDateien();
   const funde = [];
-  let irgendetwas = false;
+  let bestandMoeglich = false;
   for (const [p, stand] of jetzt) {
     const alt = vorher.get(p);
     if (alt && alt.stand === stand) continue;
     const i = await inhaltVon(p);
-    if (alt && alt.h === sha(i)) { alt.stand = stand; continue; }
-    irgendetwas = true;
+    const h = sha(i);
+    if (alt && alt.h === h) { alt.stand = stand; continue; }
+    const rel = p.slice(ablageVerz.length);
+    const fremd = alt ? alt.fremd : istFremd(p, i);
+    vorher.set(p, { stand, h, fremd });
+    if (PROTOKOLL_ABLAGE.test(rel)) continue;
+    /* Bremszähler (centric-takt) enthalten nie Bestandsdaten (centric/). */
+    if (!p.startsWith(path.join(ablageVerz, "centric-takt") + path.sep)) bestandMoeglich = true;
+    if (fremd) funde.push(`${alt ? "geändert" : "neu"}: ${rel}`);
+  }
+  for (const [p, alt] of [...vorher]) if (!jetzt.has(p)) {
+    vorher.delete(p);
     if (PROTOKOLL_ABLAGE.test(p.slice(ablageVerz.length))) continue;
-    if (alt ? alt.fremd : istFremd(p, i)) funde.push(`${alt ? "geändert" : "neu"}: ${p.slice(ablageVerz.length)}`);
+    if (!p.startsWith(path.join(ablageVerz, "centric-takt") + path.sep)) bestandMoeglich = true;
+    if (alt.fremd) funde.push(`gelöscht: ${p.slice(ablageVerz.length)}`);
   }
-  for (const [p, alt] of vorher) if (!jetzt.has(p)) {
-    irgendetwas = true;
-    if (alt.fremd && !PROTOKOLL_ABLAGE.test(p.slice(ablageVerz.length))) funde.push(`gelöscht: ${p.slice(ablageVerz.length)}`);
-  }
-  if (irgendetwas) {
+  if (bestandMoeglich) {
     const b = await betriebeLesen();
     for (const t of FREMD) if (b[t] !== betriebeVorher[t]) funde.push(`Bestand ${t} geändert`);
-    await grundstand();
+    betriebeVorher = b;
   }
   return funde;
 }

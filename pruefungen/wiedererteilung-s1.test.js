@@ -2,7 +2,7 @@
    Betreiberwerkzeug „Beendeten Zugang neu erteilen“ (Stabilisierung S1). Synthetische Daten. Geprüft über das
    Werkzeug selbst (server/werkzeug/zugang-neu-erteilen.mjs) und die echten Handler.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { readFile, writeFile, rm, mkdtemp, cp, readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -36,10 +36,23 @@ const TAG = 86_400_000;
 const HEUTE = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 
-let Z, W, L, TF, ZW, KO, SCH, V;
-beforeAll(async () => {
-  Z = await aufbauen("wiedererteilung");
+let Z, W, L, TF, ZW, KO, SCH, V, WBMod, KBMod, LBMod, ABMod, BMMod;
+const alleZ = [];
+/** Getrennte Wegwerf-Ablage je Gruppe (bzw. je Sicherungsfall) verhindert O(N²)-Wachstum bei Scan, Sicherung und Wiederherstellung. */
+async function frischeAblage(name) {
+  if (Z) {
+    WBMod.widerrufbuchVergessen();
+    KBMod.kontowiderrufbuchVergessen();
+    LBMod.loeschbuchVergessen();
+    ABMod.geteiltLeeren();
+    BMMod.geteilterStandLeeren();
+  }
+  Z = await aufbauen(name);
+  alleZ.push(Z);
   process.env.CENTRIC_ZUSTAND = `${Z.wurzel}-zustand`;
+}
+beforeAll(async () => {
+  await frischeAblage("wiedererteilung");
   W = await import("../server/werkzeug/zugang-neu-erteilen.mjs");
   L = await import("../server/lib/betreiber-wiedererteilung.mjs");
   TF = await import("../server/lib/zweifaktor.mjs");
@@ -47,8 +60,16 @@ beforeAll(async () => {
   KO = await import("../server/lib/konten.mjs");
   SCH = await import("../server/lib/codes.mjs");
   V = await import("../server/lib/kontowiederherstellung-vertretung.mjs");
+  WBMod = await import("../server/lib/widerrufbuch.mjs");
+  KBMod = await import("../server/lib/kontowiderrufbuch.mjs");
+  LBMod = await import("../server/lib/loeschbuch.mjs");
+  ABMod = await import("../server/lib/ablage.mjs");
+  BMMod = await import("../server/lib/bestand.mjs");
 }, LIMIT);
-afterAll(async () => { delete process.env.CENTRIC_ZUSTAND; await Z.abbauen(); });
+afterAll(async () => {
+  delete process.env.CENTRIC_ZUSTAND;
+  for (const z of alleZ) await z.abbauen();
+});
 
 let nr = 0;
 /** Ein Betreiberzugang mit aktivem zweiten Faktor; jeder Aufruf liefert einen frischen Einmalcode. */
@@ -363,6 +384,7 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
 
 /* Betreiberentscheidung 14.12., Abschnitt 4: Betriebe nur mit Zugangscodes. */
 describe("S1-Werkzeug: Betrieb nur mit Zugangscodes, vorab bekannter Kundenkontakt", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-kontakt"), LIMIT);
   const vermerken = async (raum, tageHer, bezug = "V-2024/17") => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -443,6 +465,7 @@ describe("S1-Werkzeug: Betrieb nur mit Zugangscodes, vorab bekannter Kundenkonta
 });
 
 describe("S1-Werkzeug: erneute Zuordnung eines E-Mail-Kontos", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-mail"), LIMIT);
   it("anderes, bestätigtes Konto: Zuordnung mit Ersteinrichtungscode, das alte Konto bleibt draußen", async () => {
     const l = await betrieb("neuesmail", { kontoP2: true });
     await versehen(l);
@@ -489,6 +512,7 @@ describe("S1-Werkzeug: erneute Zuordnung eines E-Mail-Kontos", () => {
 });
 
 describe("S1-Werkzeug: Fehlzuordnung, fremder Mandant, Rechteumfang", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-fehl"), LIMIT);
   it("Konto mit Rolle in einem anderen Raum, auch ohne Faktor: nichts, dort bleibt alles wie es war", async () => {
     const l = await betrieb("fremdkonto", { kontoP2: true });
     await versehen(l);
@@ -572,6 +596,7 @@ describe("S1-Werkzeug: Fehlzuordnung, fremder Mandant, Rechteumfang", () => {
 });
 
 describe("S1-Werkzeug: Berechtigung, Gleichzeitigkeit, Abbruch", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-abbruch"), LIMIT);
   it("ohne Betreibernachweis nichts: falscher Code, Leitungscode, ohne Faktor, falscher und wiederholter Faktor", async () => {
     const l = await betrieb("nachweis");
     await versehen(l);
@@ -752,6 +777,7 @@ async function entsperren(raum, { aktenzeichen = `AZ-E-${++az}`, o } = {}) {
 }
 
 describe("S1-Werkzeug: ruhenden Zugang entsperren", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-entsperren"), LIMIT);
   it("Vorschau ändert nichts; entsperrt wird nur ausdrücklich: alte Sitzungen bleiben beendet, Anmeldung mit allen Faktoren", async () => {
     const l = await betrieb("entsperren", { kontoP2: true });
     /* Der Zugang trägt vor der Sperre einen zweiten Faktor. */
@@ -1020,10 +1046,16 @@ describe("S1-Werkzeug: ruhenden Zugang entsperren", () => {
 /* Zuletzt: Diese Fälle tauschen die ganze Ablage der Prüfung aus. */
 describe("S1: ältere Sicherung zurückspielen", () => {
   let R;
+  const sicherungsOrdner = [];
   beforeAll(async () => { R = await import("../werkzeug/ablage-sicherung.mjs"); });
+  beforeEach(() => frischeAblage("wiedererteilung-sich"), LIMIT);
+  afterEach(async () => {
+    for (const d of sicherungsOrdner.splice(0)) await rm(d, { recursive: true, force: true });
+  });
 
   const sichern = async () => {
     const ziel = await mkdtemp(path.join(tmpdir(), "centric-s1-sicherung-"));
+    sicherungsOrdner.push(ziel);
     return (await R.sichern({ quelle: Z.wurzel, ziel, ruhe: 0 })).pfad;
   };
   const zurueckspielen = async (sicherung, extra = {}) => {
@@ -1416,6 +1448,7 @@ describe("S1: ältere Sicherung zurückspielen", () => {
 /* SM-1: Das Werkzeug läuft in einem eigenen Prozess ohne Raumsperre. Die Ablage ist hier älter als das Buch: Sie kennt nur
    die Ruhe, das Buch auch den Austritt. */
 describe("S1-Werkzeug: Raum mit nicht angewandtem Widerrufstand", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-stand"), LIMIT);
   async function ablageAelterAlsBuch(was) {
     const l = await betrieb(was);
     await sperren(l.raum);
@@ -1496,6 +1529,7 @@ describe("S1-Werkzeug: Raum mit nicht angewandtem Widerrufstand", () => {
 /* Betreiberentscheidung 15.12.2026 Nr. 10: Personenstatus, Austritt, Zugangsberechtigung, Widerrufstatus und Neuerteilung sind
    getrennt. Ein eingetragener Austritt bleibt, bis der Betrieb ihn selbst zurücknimmt (Datensatz im Programm, Wiedereintritt). */
 describe("S1-Werkzeug: Neuerteilung hebt keinen eingetragenen Austritt auf", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-austritt"), LIMIT);
   const FAELLE = [
     ["Austrittsdatum", (p) => { p.austritt = FORT; }],
     ["Status „ausgeschieden“", (p) => { p.status = "ausgeschieden"; }],
@@ -1585,6 +1619,7 @@ describe("S1-Werkzeug: Neuerteilung hebt keinen eingetragenen Austritt auf", () 
 
 /* Auflagen der unabhängigen Prüfung von 48cdb12c (Betreiberentscheidung 15.12.2026 Nr. 10). */
 describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-buch"), LIMIT);
   const WSM = async () => ({ WS: await import("../server/lib/widerrufstand.mjs"), KB: await import("../server/lib/kontowiderrufbuch.mjs") });
   const buchZeilen = async (raum) => {
     const { WS, KB } = await WSM();
@@ -1802,6 +1837,7 @@ describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
    Werkzeugs, die die Tests bisher nur weit von der Grenze entfernt prüften.
    ========================================================================== */
 describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-mu1a"), LIMIT);
   const tagVor = (n) => new Date(Date.parse(`${HEUTE}T00:00:00Z`) - n * TAG).toISOString().slice(0, 10);
 
   it("die Zustimmung darf genau 14 Tage alt sein, einen Tag älter nicht", async () => {
@@ -1942,6 +1978,7 @@ describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
 
 /* mu1, Teil 2: Zugänge des Betriebs, Kanäle und Lesefehler des Widerrufstands in der Planung des Werkzeugs. */
 describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-mu1b"), LIMIT);
   it("ein Zugang derselben Personenkennung in einem anderen Betrieb des Raums zählt weder als geltend noch wird er beendet", async () => {
     const l = await betrieb("mu1-fremderbetrieb");
     await versehen(l);
@@ -2083,6 +2120,7 @@ describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", (
 /* Mutationsprüfung mu1 (15.12.2026): Wer der Neuerteilung zustimmen darf (Kanäle), wann mehrere beendete Zugänge als "gleiches Ende"
    zählen, welche Konten zugeordnet werden dürfen und dass der Raum und der Betrieb stimmen müssen. Nur erfundene Testdaten. */
 describe("Mutationsprüfung mu1: Wege der Zustimmung, gleiches Ende, Konto-Zuordnung", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-mu1c"), LIMIT);
   const wunsch = (raum, mehr = {}) => ({ raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE, ...mehr });
   const kontoDatensatz = async (k) => Z.laden().get(Z.A.accountSchluessel(k.email), { type: "json" });
   const kontoSetzen = async (k, aenderung) => Z.laden().setJSON(Z.A.accountSchluessel(k.email), { ...(await kontoDatensatz(k)), ...aenderung });
@@ -2220,6 +2258,7 @@ describe("Mutationsprüfung mu1: Wege der Zustimmung, gleiches Ende, Konto-Zuord
 });
 
 describe("Mutationsprüfung mu1: Ausführung und Entsperren im Einzelnen", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-mu1d"), LIMIT);
   const wunsch = (raum, mehr = {}) => ({ raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE, ...mehr });
 
   it("Rückrufdatum und Nachweis gehören nur zum Kontaktweg: bei einem anderen Kanal wird nichts erteilt", async () => {
@@ -2314,6 +2353,7 @@ describe("Mutationsprüfung mu1: Ausführung und Entsperren im Einzelnen", () =>
 const sha256kurz = (t) => createHash("sha256").update(String(t)).digest("hex").slice(0, 10);
 
 describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle", () => {
+  beforeAll(() => frischeAblage("wiedererteilung-mu1e"), LIMIT);
   it("Entsperren: ein Konto, das nie angenommen wurde (eingeladen), ist kein ruhender Zugang", async () => {
     const l = await betrieb("mu1-eingeladen", { zwei: false, kontoP2: true });
     const alt = SCH.ablageSchluessel(l.code);
