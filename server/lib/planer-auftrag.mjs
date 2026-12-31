@@ -62,25 +62,51 @@ export const PLANER_POOL_UMGEBUNG = Object.freeze({
     PARSER_GLEICHZEITIG_MAX = 2 gleichzeitig, je Heap KIND_HEAP_MB = 256 — server/lib/import/parser.mjs, parser-prozess.mjs; das Adressraumlimit
     1,5 GB je Kind ist virtueller Adressraum, nicht RSS) + Reserve von mindestens 20 % des Containers für Caches, Puffer außerhalb des Heaps,
     Node-Grundlast und Lastspitzen.
-    Standard: 320 + 32 + 8 + 32 + 2 × (192 + 36 + 8 + 48) + 2 × 256 + 410 = 1882 MB ≤ 2048 (Reserve 410 MB = 20 % ausdrücklich, dazu 166 MB
-    nicht verplant). Passt eine Einstellung nicht ⇒ Fäden, Heap und Bytegrenzen auf den Standard (fail safe, `angepasst`). Gemessen: Prozess rund
-    68 MB Basis, Spitze ≤ 278 MB RSS beim Rechnen im Hauptfaden (⇒ Hauptprozess 320). */
-export const SPEICHER_BUDGET = Object.freeze({ containerMb: 2048, hauptprozessMb: 320, fadenGrundlastMb: 48, importKinder: 2, importKindMb: 256, reserveMb: 410 });
+    Standard ohne gleichzeitige Schichtprüfung: 320 + 32 + 8 + 32 + 2 × (192 + 36 + 8 + 48) + 2 × 256 + 410 = 1882 MB ≤ 2048 (Reserve 410 MB = 20 %
+    ausdrücklich, dazu 166 MB nicht verplant).
+    R1 (Schichtprüfungs-Faden): `PRUEF_FADEN` (server/lib/import/schichtpruefung-faden.mjs: gleichzeitig 1, 128/16 MB ⇒ Heap 160 MiB + 48 MiB
+    Grundlast = 208 MiB) ergibt bei voller Gleichzeitigkeit 1882 + 208 = 2090 MiB > 2048 MiB (+42 MiB Spitzen-Defizit; reale Restreserve ohne
+    ausgewiesene Reservebuchung: 2048 − 1680 = 368 MiB = 17,97 %).
+    Passt eine Einstellung in der Grundrechnung nicht ⇒ Fäden, Heap und Bytegrenzen auf den Standard (fail safe, `angepasst`). Gemessen: Prozess
+    rund 68 MB Basis, Spitze ≤ 278 MB RSS beim Rechnen im Hauptfaden (⇒ Hauptprozess 320). */
+const FADEN_GRUNDLAST_MB = 48;
+/** Spiegel von `PRUEF_FADEN` (server/lib/import/schichtpruefung-faden.mjs: gleichzeitig 1, 128/16 MB ⇒ Heap 160 MiB + 48 MiB Grundlast = 208 MiB;
+    Drift-Wächter in pruefungen/intelligence-planer-auftrag.test.js, ohne server/lib/import/* in den Startpfad von planer-auftrag.mjs zu ziehen). */
+const PRUEF_FAEDEN = 1;
+const PRUEF_FADEN_MB = speicherHoechstMb({ speicherMb: 128, jungMb: 16 }) + FADEN_GRUNDLAST_MB;
+export const SPEICHER_BUDGET = Object.freeze({
+  containerMb: 2048,
+  hauptprozessMb: 320,
+  fadenGrundlastMb: FADEN_GRUNDLAST_MB,
+  importKinder: 2,
+  importKindMb: 256,
+  pruefFaeden: PRUEF_FAEDEN,
+  pruefFadenMb: PRUEF_FADEN_MB,
+  reserveMb: 410,
+});
 /** Grenzen des Auftragsspeichers (Hülle und Ergebnis-Datensatz; das Rohergebnis hält der Pool). Endzustände bleiben haltenMs abrufbar, nach dem
     ersten Abruf im Endzustand noch nachAbrufMs (eine Wiederholung des Clients bekommt dasselbe Ergebnis), höchstens ergebnisseMb geschätzte
     Größe aller Datensätze zusammen (erst abgeholte, dann älteste beendete verworfen ⇒ `auftrag-unbekannt`, die Oberfläche bietet „neu starten“). */
 export const AUFTRAG_HOECHST = Object.freeze({ gesamt: 500, haltenMs: 5 * 60 * 1000, nachAbrufMs: 60 * 1000, ergebnisseMb: 32 });
 export const AUFTRAG_BEREICH = Object.freeze({ ergebnisseMb: [1, 1024] });
 
-/** Speicherbedarf (MB) einer Konfiguration nach SPEICHER_BUDGET (g: Grenzen des Pools, dazu ergebnisseMb des Auftragsspeichers). */
-export const speicherBedarfMb = (/** @type {any} */ g, ergebnisseMb = g.ergebnisseMb ?? AUFTRAG_HOECHST.ergebnisseMb) => SPEICHER_BUDGET.hauptprozessMb
+/** Speicherbedarf (MB) einer Konfiguration nach SPEICHER_BUDGET (g: Grenzen des Pools, dazu ergebnisseMb des Auftragsspeichers).
+    Ohne `mitPruefFaden` bleibt die Planer-+Import-Grundrechnung (1882 MiB ≤ 2048 MiB); mit `{ mitPruefFaden: true }` wird der gleichzeitige
+    Schichtprüfungs-Faden (`PRUEF_FADEN`, 1 × 208 MiB) ehrlich mitgezählt (2090 MiB > 2048 MiB). */
+export const speicherBedarfMb = (
+  /** @type {any} */ g,
+  ergebnisseMb = g.ergebnisseMb ?? AUFTRAG_HOECHST.ergebnisseMb,
+  { mitPruefFaden = false } = {},
+) => SPEICHER_BUDGET.hauptprozessMb
   + g.warteschlangeMb + g.gehaltenMb + ergebnisseMb + g.worker * (speicherHoechstMb(g) + SPEICHER_BUDGET.fadenGrundlastMb)
-  + SPEICHER_BUDGET.importKinder * SPEICHER_BUDGET.importKindMb + SPEICHER_BUDGET.reserveMb;
+  + SPEICHER_BUDGET.importKinder * SPEICHER_BUDGET.importKindMb
+  + (mitPruefFaden ? SPEICHER_BUDGET.pruefFaeden * SPEICHER_BUDGET.pruefFadenMb : 0)
+  + SPEICHER_BUDGET.reserveMb;
 
 /**
  * Konfiguration des Pools aus der Umgebung. Wirft nie.
  * @param {Record<string, string | undefined>} [env]
- * @returns {{ grenzen: any, ergebnisseMb: number, ungueltig: string[], angepasst: boolean, bedarfMb: number }}
+ * @returns {{ grenzen: any, ergebnisseMb: number, ungueltig: string[], angepasst: boolean, bedarfMb: number, bedarfMitPruefFadenMb: number, pruefFadenDefizitMb: number }}
  */
 export function planerPoolKonfiguration(env = process.env) {
   /** @type {Record<string, number>} */
@@ -99,7 +125,10 @@ export function planerPoolKonfiguration(env = process.env) {
     g.warteschlangeMb = PLANER_POOL_STANDARD.warteschlangeMb; g.ergebnisseMb = AUFTRAG_HOECHST.ergebnisseMb; angepasst = true;
   }
   const grenzen = rechenpoolGrenzen(g);
-  return { grenzen, ergebnisseMb: g.ergebnisseMb, ungueltig, angepasst, bedarfMb: speicherBedarfMb(grenzen, g.ergebnisseMb) };
+  const bedarfMb = speicherBedarfMb(grenzen, g.ergebnisseMb);
+  const bedarfMitPruefFadenMb = speicherBedarfMb(grenzen, g.ergebnisseMb, { mitPruefFaden: true });
+  const pruefFadenDefizitMb = Math.max(0, bedarfMitPruefFadenMb - SPEICHER_BUDGET.containerMb);
+  return { grenzen, ergebnisseMb: g.ergebnisseMb, ungueltig, angepasst, bedarfMb, bedarfMitPruefFadenMb, pruefFadenDefizitMb };
 }
 
 /* ------------------------------ Projektion für den Faden (Review-Hinweis f) ------------------------------ */

@@ -10,8 +10,8 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { rechenpoolErzeugen, rechenpoolGrenzen, umgebungFuerFaden, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN,
-  RECHENPOOL_CODES as C, RECHENPOOL_FREIGABE, UMGEBUNG_ERLAUBT } from "../server/lib/planer-rechenpool.mjs";
+import { rechenpoolErzeugen, rechenpoolGrenzen, rechenpoolVorpruefung, umgebungFuerFaden, speicherHoechstMb, ergebnisGroesse,
+  RECHENPOOL_VORGABEN, RECHENPOOL_CODES as C, RECHENPOOL_FREIGABE, RECHENPOOL_FADEN_BUDGET_MAX_MB, UMGEBUNG_ERLAUBT } from "../server/lib/planer-rechenpool.mjs";
 import { RECHENWORKER_MARKE } from "../server/lib/planer-rechenworker.mjs";
 import { VERHALTEN as V, MARKE } from "./hilfen/rechenpool-testworker.mjs";
 
@@ -64,6 +64,26 @@ describe("Grenzen: konfigurierbar, vorläufig (FREIGABE OFFEN), sichere Vorgabew
     expect(UMGEBUNG_ERLAUBT.some((k) => /PFEFFER|PASS|SCHLUESSEL|TOKEN|KEY|SECRET|GEHEIM/i.test(k))).toBe(false);
   });
   it("Testfaden trägt dieselbe Marke wie der echte Faden", () => expect(MARKE).toBe(RECHENWORKER_MARKE));
+  it("R3: fadenBudgetMaxMb-Standard ist an den Container-Budgetrest (638 MiB) angeglichen", () => {
+    expect(RECHENPOOL_FADEN_BUDGET_MAX_MB).toBe(638);
+    // Beispiel R3: 3 × (384 + 72 + 8) = 1392 MiB > 638 MiB (sprengt 2048m, darf nicht mehr als bereit gelten)
+    const ueber = rechenpoolVorpruefung({ worker: 3, speicherMb: 384, jungMb: 48 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(ueber.bereit).toBe(false);
+    expect(ueber.gesamtFadenHeapMb).toBe(1392);
+    expect(ueber.fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    // 3 × 236 = 708 MiB > 638 MiB
+    const dreiStandard = rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(dreiStandard.bereit).toBe(false);
+    expect(dreiStandard.fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    // Produktionsstandard 2 × 236 = 472 MiB ≤ 638 MiB
+    const prod = rechenpoolVorpruefung({ worker: 2, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(prod.bereit).toBe(true);
+    expect(prod.gesamtFadenHeapMb).toBe(472);
+    // Ungültige Budget-Angabe fällt fail-safe auf 638 MiB zurück; expliziter höherer Wert bleibt nutzbar
+    expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: 0 }).fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: NaN }).fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 384, jungMb: 48 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: 1536 }).bereit).toBe(true);
+  });
 });
 
 describe("Einreihen: Eingaben geprüft", () => {

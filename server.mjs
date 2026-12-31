@@ -56,6 +56,7 @@ import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten,
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
 import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
+import { planerAuftraegeSchliessen } from "./server/lib/planer-auftrag.mjs";
 import { tarifRabattTaktStarten, tarifRabattTaktStoppen } from "./server/lib/tarif-rabatt-takt.mjs";
 import { rechnungslaufTaktStarten, rechnungslaufTaktStoppen } from "./server/lib/abrechnung/rechnungslauf-planer.mjs";
 import { preisversionAktivierungLauf } from "./server/lib/preisverwaltung.mjs";
@@ -1354,6 +1355,10 @@ function beenden(signal) {
   if (AUSFALL_INTERVALL_TIMER) { clearInterval(AUSFALL_INTERVALL_TIMER); AUSFALL_INTERVALL_TIMER = null; }
   const ueberwachungDrain = ueberwachungStoppen();
   const planerDrain = planerAutoSchedulerStoppen();
+  const planerPoolDrain = Promise.resolve(planerDrain)
+    .catch(() => {})
+    .then(() => planerAuftraegeSchliessen())
+    .catch((e) => console.error("Planer-Rechenpool beim Beenden nicht geschlossen:", e && e.message ? e.message : e));
   const tarifRabattDrain = tarifRabattTaktStoppen();
   const rechnungslaufDrain = rechnungslaufTaktStoppen();
   if (batchNachtlaufTaktStoppen) batchNachtlaufTaktStoppen();
@@ -1375,6 +1380,7 @@ function beenden(signal) {
       Promise.allSettled([...laufendeJobs]),
       ueberwachungDrain,
       planerDrain,
+      planerPoolDrain,
       tarifRabattDrain,
       rechnungslaufDrain,
       nachtlaufDrain,

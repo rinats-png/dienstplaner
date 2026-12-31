@@ -367,11 +367,15 @@ describe("ID 83 — Hintergrunddienste (Idempotenz, Fehlerisolation, Timeout/unr
       "clearInterval(AUSFALL_INTERVALL_TIMER)",
       "ueberwachungStoppen()",
       "planerAutoSchedulerStoppen()",
+      "planerAuftraegeSchliessen()",
       "tarifRabattTaktStoppen()",
       "preisversionTaktStoppen()",
     ]) {
       expect(beendenBlock, stop).toContain(stop);
     }
+    expect(src).toContain('import { planerAuftraegeSchliessen } from "./server/lib/planer-auftrag.mjs";');
+    expect(beendenBlock).toMatch(/planerPoolDrain\s*=\s*Promise\.resolve\(planerDrain\)[\s\S]*?\.then\(\(\) => planerAuftraegeSchliessen\(\)\)[\s\S]*?\.catch\(/);
+    expect(beendenBlock).toMatch(/const jobsFertig = Promise\.race\(\[\s*Promise\.allSettled\(\[[\s\S]*?\bplanerPoolDrain\b/);
     expect(src).toContain("aufraeumenLaeuft");
     expect(src.match(/abbruch:\s*\(\)\s*=>\s*beendet/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
   });
