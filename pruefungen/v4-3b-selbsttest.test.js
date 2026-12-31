@@ -149,9 +149,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Staplerschein (:532) erhalten explizite Ebene/Bezug/Grundlage (DGUV Vorschrift 68 für Staplerschein; -2 Zeilen,
  *  7893 → 7891, zeilenMehr 120 → 118, 0 neue Farb-/Formliterale, 77 Hex-Literale unverändert);
  *  Prüfsumme fe447ec9… → 615ed143….
+ *  Siebenundzwanzigste bewusste Abweichung (W22-04 / E7.2 A-7, 31.12.2026): ruhezeitVerletzt in src/pruefung.jsx
+ *  delegiert auf ruhezeitStunden + ruhezeitWirksamFuer (12 h § 13 JArbSchG für Jugendliche; -3 Zeilen,
+ *  7891 → 7888, zeilenMehr 118 → 115, 0 neue Farb-/Formliterale, 77 Hex-Literale unverändert);
+ *  Prüfsumme 615ed143… → 347e5566….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "615ed14312ac541f4b9fb0a7e5a0997278ba9899342ec8b4ad969bde816822b4", zeilenMehr: 118 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "347e5566d3c09eaad9ebb147d33304d8f8612e29d2f5fc8a7dcfac4c66a16915", zeilenMehr: 115 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
