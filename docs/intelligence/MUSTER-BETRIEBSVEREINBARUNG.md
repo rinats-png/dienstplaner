@@ -149,7 +149,7 @@ Platzhalter statt Name, Rolle, Bereich, Qualifikationen mit Gültigkeit, geplant
 
 ### Anlage 3 – Auftragsverarbeitung und Unterauftragsverarbeiter
 
-[Verweis auf den AVV mit CENTRIC und die aktuelle Liste der Unterauftragsverarbeiter: Hosting (IONOS SE, Deutschland/EU), Sprachmodell (Anthropic, Verarbeitungsort und Drittlandgrundlage laut AVV), gegebenenfalls E-Mail-Versand.]
+[Verweis auf den AVV mit CENTRIC und die aktuelle Liste der Unterauftragsverarbeiter: Hosting (IONOS SE, Deutschland/EU), Sprachmodell (Google Gemini Developer API, Paid Services; Google Cloud EMEA Limited lt. DE-Ländertabelle, Verarbeitungsort und Drittlandgrundlage laut AVV), gegebenenfalls E-Mail-Versand.]
 
 ### Anlage 4 – Information der Beschäftigten
 

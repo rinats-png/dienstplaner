@@ -3,7 +3,7 @@
 **ENTWURF, interne Prüfunterlage. Keine Rechtsberatung, keine Rechtsfreigabe, keine Konformitätsaussage.**
 
 - **Zweck:** Die gebündelten Prüffragen für die **interne Betreiber-Abschlussprüfung in eigener Verantwortung** (dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €**; keine Kanzlei- oder DSB-Beauftragung als Release-Blocker, gesetzliche Pflichten z. B. Art. 37 DSGVO / § 38 BDSG nur bei Erfüllung der gesetzlichen Schwellen) stehen hier an einer Stelle (frühere Kennung E-18). Die Grundlagen liegen in den verlinkten Dateien.
-- **Aktualisierung 2026-12-28 (KI-Anbieter):** Für CENTRIC Intelligence gilt der aktualisierte Stand in `rechtliches/ki-verordnung-intelligence.md`, `rechtliches/auftragsverarbeitung.md` (Anlage 2) und `docs/intelligence/GEMINI-DEVELOPER-API.md` (Google Ireland Limited / Google LLC, Gemini Developer API Paid Services, 55 Tage Missbrauchsüberwachung, kein ZDR, `CENTRIC_KI_AVV_DATUM` nicht befüllt, nicht live).
+- **Aktualisierung 2026-12-31 (KI-Anbieter):** Für CENTRIC Intelligence gilt der aktualisierte Stand in `rechtliches/ki-verordnung-intelligence.md`, `rechtliches/auftragsverarbeitung.md` (Anlage 2) und `docs/intelligence/GEMINI-DEVELOPER-API.md` (Google Cloud EMEA Limited [DE-Ländertabelle] / Google LLC, Gemini Developer API Paid Services, 55 Tage Missbrauchsüberwachung, optionales AI-Studio-Projektlogging AUS — bei Aktivierung 7, 14, 28 oder 55 Tage wählbar, kein ZDR, `CENTRIC_KI_AVV_DATUM` nicht befüllt, nicht live).
 - **Anlass dieses Abschnitts:** Betreiberentscheidung S-9 (`docs/acc45/ENTSCHEIDUNG-SICHERUNG-2026-12-03.md`).
 - **Stand und Bearbeiter:** Repository acc45 `c5803e6d`, Betriebswerte nach acc45 `48e94071` (`SICHERUNG-IST-2026-12-03.md`), W8, 03.12.2026.
 
