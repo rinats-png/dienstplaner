@@ -24,6 +24,7 @@ import {
   offenePflegefelderZaehlen,
   pruefePflegePersonalquoteS113c,
   pruefeVersionsKette,
+  regelwerkFreigabeBereitschaft,
   regelwerkGeltungAmStichtag,
   regelwerkWirkungStatus,
   validiereBranchenregelwerk,
@@ -31,7 +32,7 @@ import {
   vorlageKlonen,
   waehleRegelwerkFuerStichtag,
 } from "../../server/lib/branchenregelwerke.mjs";
-import { PEBEM_BUNDESANHALTSWERTE_S113C } from "../../server/lib/modul-pebem.mjs";
+import { PEBEM_BUNDESANHALTSWERTE_S113C, PEBEM_BUNDESLAENDER_LRV_STATUS, PEBEM_STANDARD_VERSIONEN } from "../../server/lib/modul-pebem.mjs";
 import {
   EBENEN_LABEL,
   VORRANG_LABEL,
@@ -200,6 +201,9 @@ function kloneRegelwerk(rw) {
   return JSON.parse(JSON.stringify(rw));
 }
 
+const UHRZEIT_EINGABE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UHRZEIT_BIS_EINGABE_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
 function RegelFeldZeile({
   label,
   feld,
@@ -208,8 +212,10 @@ function RegelFeldZeile({
   readOnly = false,
   rohWert = undefined,
   fehlerText = "",
+  showZeitraum = false,
   onWertChange,
   onFundstelleChange,
+  onMetaChange = null,
 }) {
   const offen = feld.wert === null && feld.quelle === QUELLE_BETRIEBLICH;
   const gesetzlich = feld.quelle === "gesetzlich_arbzg";
@@ -219,31 +225,146 @@ function RegelFeldZeile({
   const hintId = `${pfadId}-hinweis`;
   const errId = `${pfadId}-fehler`;
   const fundstelleId = `${pfadId}-fundstelle`;
-  const beschreibung = [hintId, fehlerText ? errId : null].filter(Boolean).join(" ");
+  const metaFehler = [];
+  if (!gesetzlich && feld.quellenUrl && !httpsUrlGueltig(feld.quellenUrl)) {
+    metaFehler.push("Quellen-URL muss mit https:// beginnen (ohne Leerzeichen oder Zugangsdaten).");
+  }
+  if (!gesetzlich && feld.gueltigAb && !TAG_RE.test(feld.gueltigAb)) {
+    metaFehler.push("Gültig ab muss im Format JJJJ-MM-TT angegeben werden.");
+  }
+  if (!gesetzlich && feld.gueltigBis && !TAG_RE.test(feld.gueltigBis)) {
+    metaFehler.push("Gültig bis muss im Format JJJJ-MM-TT angegeben werden.");
+  }
+  if (!gesetzlich && feld.gueltigAb && feld.gueltigBis && feld.gueltigBis < feld.gueltigAb) {
+    metaFehler.push("Gültig bis liegt vor Gültig ab.");
+  }
+  if (!gesetzlich && showZeitraum) {
+    const hatVon = Boolean(feld.zeitraumVon);
+    const hatBis = Boolean(feld.zeitraumBis);
+    if (hatVon && !UHRZEIT_EINGABE_RE.test(feld.zeitraumVon)) metaFehler.push("Zeitraum von muss im Format HH:MM angegeben werden.");
+    else if (hatBis && !UHRZEIT_BIS_EINGABE_RE.test(feld.zeitraumBis)) metaFehler.push("Zeitraum bis muss im Format HH:MM (oder 24:00) angegeben werden.");
+    else if (hatVon !== hatBis) metaFehler.push("Zeitraum von und bis müssen gemeinsam gepflegt oder beide leer sein.");
+    else if (hatVon && feld.zeitraumVon === feld.zeitraumBis) metaFehler.push("Zeitraum von und bis dürfen nicht identisch sein.");
+  }
+  const kombinierterFehler = fehlerText || metaFehler[0] || "";
+  const beschreibung = [hintId, kombinierterFehler ? errId : null].filter(Boolean).join(" ");
   const anzeigeWert = rohWert !== undefined ? rohWert : wertZuEingabe(feld);
+  const zeitraumInfo = (feld.gueltigAb || feld.gueltigBis)
+    ? `Gültig: ${feld.gueltigAb || "offen"} bis ${feld.gueltigBis || "offen"}`
+    : "";
+  const uhrzeitInfo = showZeitraum && (feld.zeitraumVon || feld.zeitraumBis)
+    ? `Zeitfenster: ${feld.zeitraumVon || "offen"}–${feld.zeitraumBis || "offen"}`
+    : "";
+  const stepWert = feld.einheit === "tage" || feld.einheit === "wochen" || feld.einheit === "minuten"
+    ? "1"
+    : feld.einheit === "faktor"
+      ? "0.0001"
+      : "0.01";
 
   return (
-    <li className="p0-reife-zeile" data-prio={fehlerText ? "kritisch" : gesetzlich ? undefined : (offen || ohneFundstelle) ? "hoch" : undefined}>
+    <li className="p0-reife-zeile" data-prio={kombinierterFehler ? "kritisch" : gesetzlich ? undefined : (offen || ohneFundstelle) ? "hoch" : undefined}>
       <div className="p0-reife-text">
         <div className="p0-auto-pills">
           <label htmlFor={inputId}><b>{label}{einheit ? ` (${einheit})` : ""}</b></label>
           {gesetzlich && <Pill size="sm" tone="accent">Gesetzlich (nicht abschwächbar)</Pill>}
-          {offen && !fehlerText && <Pill size="sm" tone="warn">noch zu pflegen</Pill>}
-          {ohneFundstelle && <Pill size="sm" tone="warn">ohne Fundstelle</Pill>}
-          {fehlerText && <Pill size="sm" tone="danger">ungültig</Pill>}
-          {!gesetzlich && !offen && !ohneFundstelle && !fehlerText && <Pill size="sm" tone="ok">eingetragen</Pill>}
+          {offen && !kombinierterFehler && <Pill size="sm" tone="warn">noch zu pflegen</Pill>}
+          {ohneFundstelle && !kombinierterFehler && <Pill size="sm" tone="warn">ohne Fundstelle</Pill>}
+          {kombinierterFehler && <Pill size="sm" tone="danger">ungültig</Pill>}
+          {!gesetzlich && !offen && !ohneFundstelle && !kombinierterFehler && <Pill size="sm" tone="ok">eingetragen</Pill>}
         </div>
         <small id={hintId}>{feld.hinweis}</small>
         {ohneFundstelle && <small>Primärquelle bzw. Fundstelle bitte ergänzen, bevor dieser Wert verwendet wird.</small>}
-        {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}{httpsUrlGueltig(feld.quellenUrl) && <small> <a href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">Gesetzliche Quelle</a></small>}
-        {fehlerText && <small id={errId} role="alert" className="p0-regel-hinweis">{fehlerText}</small>}
+        {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}
+        {zeitraumInfo && <small>{zeitraumInfo}</small>}
+        {uhrzeitInfo && <small>{uhrzeitInfo}</small>}
+        {httpsUrlGueltig(feld.quellenUrl) && <small> <a href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">{gesetzlich ? "Gesetzliche Quelle" : "Hinterlegte Quelle"}</a></small>}
+        {kombinierterFehler && <small id={errId} role="alert" className="p0-regel-hinweis">{kombinierterFehler}</small>}
+        {!gesetzlich && onMetaChange && (
+          <details className="p0-details">
+            <summary>Nachweis &amp; Zeitraum</summary>
+            <CrystalEinlass className="p0-einlass">
+              <div className="p0-raster">
+                <Field label={`Quellen-URL für ${label}`} hint="Optionaler https://-Verweis auf den Tarifvertrag oder Beschluss.">
+                  <Inp
+                    id={`${pfadId}-quellenUrl`}
+                    type="url"
+                    aria-label={`Quellen-URL für ${label}`}
+                    placeholder="https://"
+                    value={feld.quellenUrl || ""}
+                    disabled={disabled}
+                    onChange={(e) => onMetaChange({ quellenUrl: e.target.value })}
+                  />
+                </Field>
+                <Field label={`Gültig ab (${label})`}>
+                  <Inp
+                    id={`${pfadId}-gueltigAb`}
+                    type="date"
+                    aria-label={`Gültig ab für ${label}`}
+                    value={feld.gueltigAb || ""}
+                    disabled={disabled}
+                    onChange={(e) => onMetaChange({ gueltigAb: e.target.value })}
+                  />
+                </Field>
+                <Field label={`Gültig bis (${label})`}>
+                  <Inp
+                    id={`${pfadId}-gueltigBis`}
+                    type="date"
+                    aria-label={`Gültig bis für ${label}`}
+                    value={feld.gueltigBis || ""}
+                    disabled={disabled}
+                    onChange={(e) => onMetaChange({ gueltigBis: e.target.value })}
+                  />
+                </Field>
+                {showZeitraum && (
+                  <>
+                    <Field label={`Zeitraum von (${label})`} hint="Format HH:MM (z. B. 22:00).">
+                      <Inp
+                        id={`${pfadId}-zeitraumVon`}
+                        type="text"
+                        aria-label={`Zeitraum von für ${label}`}
+                        placeholder="HH:MM"
+                        value={feld.zeitraumVon || ""}
+                        disabled={disabled}
+                        onChange={(e) => onMetaChange({ zeitraumVon: e.target.value })}
+                      />
+                    </Field>
+                    <Field label={`Zeitraum bis (${label})`} hint="Format HH:MM oder 24:00.">
+                      <Inp
+                        id={`${pfadId}-zeitraumBis`}
+                        type="text"
+                        aria-label={`Zeitraum bis für ${label}`}
+                        placeholder="HH:MM"
+                        value={feld.zeitraumBis || ""}
+                        disabled={disabled}
+                        onChange={(e) => onMetaChange({ zeitraumBis: e.target.value })}
+                      />
+                    </Field>
+                    <Field label={`Kumulativ mit Nachtzuschlag (${label})`}>
+                      <Sel
+                        id={`${pfadId}-kumulativMitNacht`}
+                        aria-label={`Kumulativ mit Nachtzuschlag für ${label}`}
+                        value={feld.kumulativMitNacht === true ? "ja" : feld.kumulativMitNacht === false ? "nein" : ""}
+                        disabled={disabled}
+                        onChange={(e) => onMetaChange({ kumulativMitNacht: e.target.value === "ja" ? true : e.target.value === "nein" ? false : null })}
+                      >
+                        <option value="">noch zu pflegen</option>
+                        <option value="ja">Ja</option>
+                        <option value="nein">Nein</option>
+                      </Sel>
+                    </Field>
+                  </>
+                )}
+              </div>
+            </CrystalEinlass>
+          </details>
+        )}
       </div>
       <div className="p0-zeile-aktion">
         {feld.einheit === "boolean" ? (
           <Sel
             id={inputId}
             aria-describedby={beschreibung}
-            aria-invalid={fehlerText ? "true" : undefined}
+            aria-invalid={kombinierterFehler ? "true" : undefined}
             value={anzeigeWert}
             disabled={disabled || readOnly}
             onChange={(e) => onWertChange(e.target.value)}
@@ -256,10 +377,10 @@ function RegelFeldZeile({
           <Inp
             id={inputId}
             type={feld.einheit === "uhrzeit" ? "text" : "number"}
-            step={feld.einheit === "tage" || feld.einheit === "wochen" || feld.einheit === "minuten" ? "1" : "0.01"}
+            step={stepWert}
             inputMode={feld.einheit === "uhrzeit" ? "text" : "decimal"}
             aria-describedby={beschreibung}
-            aria-invalid={fehlerText ? "true" : undefined}
+            aria-invalid={kombinierterFehler ? "true" : undefined}
             placeholder={offen ? "noch zu pflegen" : ""}
             value={anzeigeWert}
             readOnly={readOnly}
@@ -506,6 +627,10 @@ export function BranchenregelwerkeEditor({
   const offene = useMemo(() => offenePflegefelderZaehlen(regelwerk), [regelwerk]);
   const istGrundgeruest = useMemo(() => istRegelwerkGrundgeruest(regelwerk), [regelwerk]);
   const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk, { stichtag: effektiverStichtag }), [regelwerk, effektiverStichtag]);
+  const freigabeBereitschaft = useMemo(
+    () => regelwerkFreigabeBereitschaft(regelwerk, { stichtag: effektiverStichtag }),
+    [regelwerk, effektiverStichtag],
+  );
   const istGeaendert = useMemo(() => {
     if (Object.keys(roheingaben).length > 0) return true;
     try {
@@ -710,7 +835,7 @@ export function BranchenregelwerkeEditor({
     });
   };
 
-  const aktualisiereGruppenFeld = (gruppe, schluessel, rohWert, fundstelle = undefined) => {
+  const aktualisiereGruppenFeld = (gruppe, schluessel, rohWert, fundstelle = undefined, meta = undefined) => {
     const rohKey = `${gruppe}.${schluessel}`;
     const zielFeld = regelwerk?.[gruppe]?.[schluessel];
     if (rohWert !== undefined && zielFeld) {
@@ -728,6 +853,12 @@ export function BranchenregelwerkeEditor({
       if (fundstelle !== undefined) {
         nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
       }
+      if (meta && typeof meta === "object") {
+        for (const [mk, mv] of Object.entries(meta)) {
+          if (mk === "kumulativMitNacht") nextFeld[mk] = mv;
+          else if (typeof mv === "string") nextFeld[mk] = mv.trim() === "" ? null : mv.trim();
+        }
+      }
       nextFeld.pruefstatus = "vorlaeufig";
       return {
         ...prev,
@@ -738,7 +869,7 @@ export function BranchenregelwerkeEditor({
     });
   };
 
-  const aktualisiereBereitschaft = (idx, schluessel, rohWert, fundstelle = undefined) => {
+  const aktualisiereBereitschaft = (idx, schluessel, rohWert, fundstelle = undefined, meta = undefined) => {
     const rohKey = `bd.${idx}.${schluessel}`;
     const zielFeld = regelwerk?.bereitschaftsdienstStufen?.[idx]?.[schluessel];
     if (rohWert !== undefined && zielFeld) {
@@ -756,6 +887,11 @@ export function BranchenregelwerkeEditor({
         if (fundstelle !== undefined) {
           nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
         }
+        if (meta && typeof meta === "object") {
+          for (const [mk, mv] of Object.entries(meta)) {
+            if (typeof mv === "string") nextFeld[mk] = mv.trim() === "" ? null : mv.trim();
+          }
+        }
         nextFeld.pruefstatus = "vorlaeufig";
         return { ...s, [schluessel]: nextFeld };
       });
@@ -763,12 +899,17 @@ export function BranchenregelwerkeEditor({
     });
   };
 
-  const aktualisiereS34aAktiv = (rohWert, fundstelle = undefined) => {
+  const aktualisiereS34aAktiv = (rohWert, fundstelle = undefined, meta = undefined) => {
     aktualisiereRegelwerk((prev) => {
       const altFeld = prev.qualifikationS34a.pruefungAktivieren;
       const nextFeld = { ...altFeld };
       if (rohWert !== undefined) nextFeld.wert = eingabeZuWert(rohWert, "boolean");
       if (fundstelle !== undefined) nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
+      if (meta && typeof meta === "object") {
+        for (const [mk, mv] of Object.entries(meta)) {
+          if (typeof mv === "string") nextFeld[mk] = mv.trim() === "" ? null : mv.trim();
+        }
+      }
       nextFeld.pruefstatus = "vorlaeufig";
       return {
         ...prev,
@@ -777,6 +918,53 @@ export function BranchenregelwerkeEditor({
         qualifikationS34a: {
           ...prev.qualifikationS34a,
           pruefungAktivieren: nextFeld,
+        },
+      };
+    });
+  };
+
+  const aktualisiereRegion = (code, tarifgebiet) => {
+    if (!darfSchreiben || laeuft) return;
+    aktualisiereRegelwerk((prev) => ({
+      ...prev,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      regionalStruktur: (prev.regionalStruktur || []).map((r) => (
+        r.code === code
+          ? { ...r, tarifgebiet: tarifgebiet.trim() === "" ? null : tarifgebiet, quelle: QUELLE_BETRIEBLICH }
+          : r
+      )),
+    }));
+  };
+
+  const aktualisiereAnlage = (schluessel, anlagenBezug) => {
+    if (!darfSchreiben || laeuft) return;
+    aktualisiereRegelwerk((prev) => ({
+      ...prev,
+      pruefstatus: "vorlaeufig",
+      grundgeruest: true,
+      anlagenStruktur: (prev.anlagenStruktur || []).map((a) => (
+        a.schluessel === schluessel
+          ? { ...a, anlagenBezug: anlagenBezug.trim() === "" ? null : anlagenBezug, quelle: QUELLE_BETRIEBLICH }
+          : a
+      )),
+    }));
+  };
+
+  const aktualisierePebemMeta = (schluessel, rohWert) => {
+    if (!darfSchreiben || laeuft) return;
+    const sauber = String(rohWert ?? "").trim();
+    aktualisiereRegelwerk((prev) => {
+      if (!prev.pflegePersonalbemessungS113c) return prev;
+      return {
+        ...prev,
+        pruefstatus: "vorlaeufig",
+        grundgeruest: true,
+        pflegePersonalbemessungS113c: {
+          ...prev.pflegePersonalbemessungS113c,
+          [schluessel]: sauber === "" ? null : sauber,
+          pruefstatus: "vorlaeufig",
+          sperrt: false,
         },
       };
     });
@@ -1102,8 +1290,15 @@ export function BranchenregelwerkeEditor({
     return pruefePflegePersonalquoteS113c(regelwerk, {
       einheit,
       mandant: sitz && sitz.mandant ? sitz.mandant : null,
+      stichtag: effektiverStichtag,
     });
-  }, [zeigePebem, pebemEingabe, regelwerk, sitz]);
+  }, [zeigePebem, pebemEingabe, regelwerk, sitz, effektiverStichtag]);
+  const pebemUrlFehler = pebemKonfigAktiv && pebemKonfig?.quellenUrl && !httpsUrlGueltig(pebemKonfig.quellenUrl)
+    ? "Die Quellen-URL muss mit https:// beginnen (ohne Leerzeichen oder Zugangsdaten)."
+    : "";
+  const pebemGeltungFehler = pebemKonfigAktiv && pebemKonfig?.gueltigVon && pebemKonfig?.gueltigBis && pebemKonfig.gueltigBis < pebemKonfig.gueltigVon
+    ? "LRV gültig bis liegt vor LRV gültig ab."
+    : "";
   const zuschlagEintraege = Object.entries(regelwerk.zuschlaege || {});
   const pausenEintraege = Object.entries(regelwerk.pausenUndRuhezeit || {});
   const schichtEintraege = Object.entries(regelwerk.schichtKorridore || {});
@@ -1118,7 +1313,11 @@ export function BranchenregelwerkeEditor({
         : "Gesetzliche ArbZG-Grenzen und betriebliche Regelwerke mit ehrlicher Pflegekennzeichnung (ohne vorgegebene Tarifwerte).";
   const aktivesPaket = sichtbarePakete.includes(paketAuswahl) ? paketAuswahl : (sichtbarePakete[0] || "");
   const aktuellesPaketProfil = effektivePaketProfile[aktivesPaket] || null;
-  const aktuellGespeichert = gespeicherte.some((e) => e && e.id === regelwerk.id);
+  const aktuellGespeichertEintrag = useMemo(
+    () => gespeicherte.find((e) => e && e.id === regelwerk.id) || null,
+    [gespeicherte, regelwerk.id],
+  );
+  const aktuellGespeichert = Boolean(aktuellGespeichertEintrag);
   const kollisionEintrag = useMemo(() => {
     const zielId = String(regelwerk?.id || "").trim();
     if (!zielId) return null;
@@ -1131,6 +1330,25 @@ export function BranchenregelwerkeEditor({
       ? pebemUebersicht.bundesanhaltswerte
       : (tarifdatenKatalogServer?.pebem?.bundesanhaltswerte ?? PEBEM_BUNDESANHALTSWERTE_S113C))
     : null;
+  const pebemBundeslandCode = typeof regelwerk?.geltung?.bundesland === "string"
+    ? regelwerk.geltung.bundesland.trim().toUpperCase()
+    : "";
+  const pebemLrvBasis = pebemKonfigAktiv && pebemBundeslandCode && Object.prototype.hasOwnProperty.call(PEBEM_BUNDESLAENDER_LRV_STATUS, pebemBundeslandCode)
+    ? PEBEM_BUNDESLAENDER_LRV_STATUS[pebemBundeslandCode]
+    : null;
+  const pebemKundenLrvAktiv = pebemKonfigAktiv && Boolean(
+    pebemPruefung?.kundenLrvEingabe
+    || (pebemKonfig && (
+      (pebemKonfig.anhaltswerte && typeof pebemKonfig.anhaltswerte === "object" && Object.keys(pebemKonfig.anhaltswerte).length > 0)
+      || pebemKonfig.fachkraftAnteilZiel !== null
+      || pebemKonfig.stand
+      || (pebemKonfig.fundstelle && pebemKonfig.fundstelle !== PEBEM_STANDARD_VERSIONEN[0]?.fundstelle)
+    )),
+  );
+  const pebemKundenLrvStand = pebemPruefung?.kundenLrvEingabe?.stand || pebemKonfig?.stand || null;
+  const pebemKundenLrvFundstelle = pebemPruefung?.kundenLrvEingabe?.fundstelle
+    || (pebemKonfig?.fundstelle && pebemKonfig.fundstelle !== PEBEM_STANDARD_VERSIONEN[0]?.fundstelle ? pebemKonfig.fundstelle : null);
+  const pebemLrvHinweis = pebemPruefung?.landesrahmenvertrag || pebemLrvBasis;
   const pebemHinweisText = bereinigePebemHinweis(pebemUebersicht?.hinweis);
 
   if (!rolleDarfLesen) return null;
@@ -1197,6 +1415,16 @@ export function BranchenregelwerkeEditor({
                 : ""}
               {wirkung.grund}
             </p>
+            {freigabeBereitschaft.blockierer.length > 0 && (
+              <details className="p0-details">
+                <summary>Aktivierungsvoraussetzungen ({freigabeBereitschaft.blockierer.length} offen)</summary>
+                <ul className="p0-liste">
+                  {freigabeBereitschaft.blockierer.map((b, i) => (
+                    <li key={i} className="p0-zeile">{b}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
         )}
 
@@ -1269,6 +1497,13 @@ export function BranchenregelwerkeEditor({
                 </Btn>
               ))}
             </div>
+            {aktuellGespeichertEintrag && (aktuellGespeichertEintrag.gespeichertAm || aktuellGespeichertEintrag.geaendertDurchRolle) && (
+              <p className="p0-hinweis">
+                {`Zuletzt gespeichert: ${aktuellGespeichertEintrag.gespeichertAm || "unbekannt"}`}
+                {aktuellGespeichertEintrag.geaendertDurchRolle ? ` · Rolle: ${aktuellGespeichertEintrag.geaendertDurchRolle}` : ""}
+                {!istBetriebsrat && aktuellGespeichertEintrag.geaendertDurchId ? ` · Autor-ID: ${aktuellGespeichertEintrag.geaendertDurchId}` : ""}
+              </p>
+            )}
           </div>
         )}
 
@@ -1769,6 +2004,48 @@ export function BranchenregelwerkeEditor({
             ))}
           </datalist>
         )}
+        {istBdsw && Array.isArray(regelwerk.regionalStruktur) && regelwerk.regionalStruktur.length > 0 && (
+          <details className="p0-details">
+            <summary>Regionale Tarifgebiete ({regelwerk.regionalStruktur.length} Bundesländer)</summary>
+            <CrystalEinlass className="p0-einlass">
+              <div className="p0-raster">
+                {regelwerk.regionalStruktur.map((r) => (
+                  <Field key={r.code} label={`${r.name} (${r.code})`} hint={r.tarifgebiet ? "Hinterlegtes Tarifgebiet." : "noch zu pflegen"}>
+                    <Inp
+                      id={`${uid}-reg-${r.code}`}
+                      aria-label={`Tarifgebiet ${r.name} (${r.code})`}
+                      placeholder="noch zu pflegen"
+                      value={r.tarifgebiet || ""}
+                      disabled={!darfSchreiben || laeuft}
+                      onChange={(e) => aktualisiereRegion(r.code, e.target.value)}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </CrystalEinlass>
+          </details>
+        )}
+        {!istBdsw && !istGesetzlich && Array.isArray(regelwerk.anlagenStruktur) && regelwerk.anlagenStruktur.length > 0 && (
+          <details className="p0-details">
+            <summary>Anlagen- und Beschlussbezüge ({regelwerk.anlagenStruktur.length} Bereiche)</summary>
+            <CrystalEinlass className="p0-einlass">
+              <div className="p0-raster">
+                {regelwerk.anlagenStruktur.map((a) => (
+                  <Field key={a.schluessel} label={a.bezeichnung} hint={a.anlagenBezug ? "Hinterlegter Anlagenbezug." : "noch zu pflegen"}>
+                    <Inp
+                      id={`${uid}-anl-${a.schluessel}`}
+                      aria-label={`Anlagenbezug ${a.bezeichnung}`}
+                      placeholder="noch zu pflegen"
+                      value={a.anlagenBezug || ""}
+                      disabled={!darfSchreiben || laeuft}
+                      onChange={(e) => aktualisiereAnlage(a.schluessel, e.target.value)}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </CrystalEinlass>
+          </details>
+        )}
       </CrystalKarte>
 
       <CrystalKarte className="p0-karte">
@@ -1788,8 +2065,10 @@ export function BranchenregelwerkeEditor({
               disabled={!darfSchreiben || laeuft}
               rohWert={roheingaben[`zuschlaege.${k}`]}
               fehlerText={feldFehlerText(f, "zuschlaege", k, roheingaben[`zuschlaege.${k}`])}
+              showZeitraum={true}
               onWertChange={(v) => aktualisiereGruppenFeld("zuschlaege", k, v)}
               onFundstelleChange={(fs) => aktualisiereGruppenFeld("zuschlaege", k, undefined, fs)}
+              onMetaChange={(meta) => aktualisiereGruppenFeld("zuschlaege", k, undefined, undefined, meta)}
             />
           ))}
         </ul>
@@ -1815,6 +2094,7 @@ export function BranchenregelwerkeEditor({
               fehlerText={feldFehlerText(f, "pausenUndRuhezeit", k, roheingaben[`pausenUndRuhezeit.${k}`])}
               onWertChange={(v) => aktualisiereGruppenFeld("pausenUndRuhezeit", k, v)}
               onFundstelleChange={f.hart === true ? null : (fs) => aktualisiereGruppenFeld("pausenUndRuhezeit", k, undefined, fs)}
+              onMetaChange={f.hart === true ? null : (meta) => aktualisiereGruppenFeld("pausenUndRuhezeit", k, undefined, undefined, meta)}
             />
           ))}
           {schichtEintraege.map(([k, f]) => (
@@ -1829,6 +2109,7 @@ export function BranchenregelwerkeEditor({
               fehlerText={feldFehlerText(f, "schichtKorridore", k, roheingaben[`schichtKorridore.${k}`])}
               onWertChange={(v) => aktualisiereGruppenFeld("schichtKorridore", k, v)}
               onFundstelleChange={f.hart === true ? null : (fs) => aktualisiereGruppenFeld("schichtKorridore", k, undefined, fs)}
+              onMetaChange={f.hart === true ? null : (meta) => aktualisiereGruppenFeld("schichtKorridore", k, undefined, undefined, meta)}
             />
           ))}
         </ul>
@@ -1855,6 +2136,7 @@ export function BranchenregelwerkeEditor({
                   fehlerText={feldFehlerText(s.einsatzanteilVonProzent, "bereitschaftsdienstStufen", "einsatzanteilVonProzent", roheingaben[`bd.${idx}.einsatzanteilVonProzent`])}
                   onWertChange={(v) => aktualisiereBereitschaft(idx, "einsatzanteilVonProzent", v)}
                   onFundstelleChange={(fs) => aktualisiereBereitschaft(idx, "einsatzanteilVonProzent", undefined, fs)}
+                  onMetaChange={(meta) => aktualisiereBereitschaft(idx, "einsatzanteilVonProzent", undefined, undefined, meta)}
                 />
                 <RegelFeldZeile
                   label={`Stufe ${s.stufe} Einsatzanteil bis`}
@@ -1865,6 +2147,7 @@ export function BranchenregelwerkeEditor({
                   fehlerText={feldFehlerText(s.einsatzanteilBisProzent, "bereitschaftsdienstStufen", "einsatzanteilBisProzent", roheingaben[`bd.${idx}.einsatzanteilBisProzent`])}
                   onWertChange={(v) => aktualisiereBereitschaft(idx, "einsatzanteilBisProzent", v)}
                   onFundstelleChange={(fs) => aktualisiereBereitschaft(idx, "einsatzanteilBisProzent", undefined, fs)}
+                  onMetaChange={(meta) => aktualisiereBereitschaft(idx, "einsatzanteilBisProzent", undefined, undefined, meta)}
                 />
                 <RegelFeldZeile
                   label={`Stufe ${s.stufe} Bewertungsfaktor`}
@@ -1875,6 +2158,7 @@ export function BranchenregelwerkeEditor({
                   fehlerText={feldFehlerText(s.bewertungsFaktor, "bereitschaftsdienstStufen", "bewertungsFaktor", roheingaben[`bd.${idx}.bewertungsFaktor`])}
                   onWertChange={(v) => aktualisiereBereitschaft(idx, "bewertungsFaktor", v)}
                   onFundstelleChange={(fs) => aktualisiereBereitschaft(idx, "bewertungsFaktor", undefined, fs)}
+                  onMetaChange={(meta) => aktualisiereBereitschaft(idx, "bewertungsFaktor", undefined, undefined, meta)}
                 />
               </ul>
             </CrystalEinlass>
@@ -1902,6 +2186,7 @@ export function BranchenregelwerkeEditor({
                 fehlerText={feldFehlerText(f, "rufbereitschaft", k, roheingaben[`rufbereitschaft.${k}`])}
                 onWertChange={(v) => aktualisiereGruppenFeld("rufbereitschaft", k, v)}
                 onFundstelleChange={(fs) => aktualisiereGruppenFeld("rufbereitschaft", k, undefined, fs)}
+                onMetaChange={(meta) => aktualisiereGruppenFeld("rufbereitschaft", k, undefined, undefined, meta)}
               />
             ))}
           </ul>
@@ -1977,7 +2262,15 @@ export function BranchenregelwerkeEditor({
               </div>
               <p className="p0-hinweis">
                 Freiwillige Pflege betrieblicher oder im Landesrahmenvertrag belegter Werte (leer lassen = offen). Keine harte Sperre; jede Änderung bleibt vorläufig.
+                {pebemLrvHinweis ? ` Landesrahmenvertrag (${pebemLrvHinweis.bundesland}): amtlich noch nicht hinterlegt — eigene Eingabe unten nachvollziehbar erfassen.` : ""}
               </p>
+              {pebemKundenLrvAktiv && (
+                <div className="p0-auto-pills">
+                  <Pill size="sm" tone="accent">eigene LRV-Angabe aktiv (vorläufig)</Pill>
+                  {pebemKundenLrvStand && <Pill size="sm" tone="ok">Stand: {pebemKundenLrvStand}</Pill>}
+                  {!pebemKundenLrvFundstelle && <Pill size="sm" tone="warn">Fundstelle offen</Pill>}
+                </div>
+              )}
               <div className="p0-raster">
                 <Field
                   label="Fachkraft-Zielanteil (0–1)"
@@ -2025,6 +2318,64 @@ export function BranchenregelwerkeEditor({
                   );
                 })}
               </div>
+              <details className="p0-details">
+                <summary>LRV-Nachweis &amp; Geltungszeitraum</summary>
+                <CrystalEinlass className="p0-einlass">
+                  <div className="p0-raster">
+                    <Field label="Fundstelle (Landesrahmenvertrag)" hint="Konkreter Vertrag, Paragraf oder Anlage des Bundeslands.">
+                      <Inp
+                        id={`${uid}-pebem-fundstelle`}
+                        aria-label="Fundstelle Landesrahmenvertrag"
+                        placeholder="noch zu pflegen"
+                        value={pebemKonfig?.fundstelle || ""}
+                        disabled={!darfSchreiben || laeuft}
+                        onChange={(e) => aktualisierePebemMeta("fundstelle", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Stand (LRV)" hint="Datum des zugrunde gelegten Landesrahmenvertrags.">
+                      <Inp
+                        id={`${uid}-pebem-stand`}
+                        type="date"
+                        aria-label="Stand Landesrahmenvertrag"
+                        value={pebemKonfig?.stand || ""}
+                        disabled={!darfSchreiben || laeuft}
+                        onChange={(e) => aktualisierePebemMeta("stand", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Quellen-URL (LRV)" hint="Optionaler https://-Verweis auf den Landesrahmenvertrag." fehler={pebemUrlFehler || undefined}>
+                      <Inp
+                        id={`${uid}-pebem-quellenUrl`}
+                        type="url"
+                        aria-label="Quellen-URL Landesrahmenvertrag"
+                        placeholder="https://"
+                        value={pebemKonfig?.quellenUrl || ""}
+                        disabled={!darfSchreiben || laeuft}
+                        onChange={(e) => aktualisierePebemMeta("quellenUrl", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="LRV gültig ab" fehler={pebemGeltungFehler || undefined}>
+                      <Inp
+                        id={`${uid}-pebem-gueltigVon`}
+                        type="date"
+                        aria-label="LRV gültig ab"
+                        value={pebemKonfig?.gueltigVon || ""}
+                        disabled={!darfSchreiben || laeuft}
+                        onChange={(e) => aktualisierePebemMeta("gueltigVon", e.target.value)}
+                      />
+                    </Field>
+                    <Field label="LRV gültig bis" fehler={pebemGeltungFehler || undefined}>
+                      <Inp
+                        id={`${uid}-pebem-gueltigBis`}
+                        type="date"
+                        aria-label="LRV gültig bis"
+                        value={pebemKonfig?.gueltigBis || ""}
+                        disabled={!darfSchreiben || laeuft}
+                        onChange={(e) => aktualisierePebemMeta("gueltigBis", e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                </CrystalEinlass>
+              </details>
             </CrystalEinlass>
           )}
           <div className="p0-raster">
@@ -2166,6 +2517,7 @@ export function BranchenregelwerkeEditor({
               disabled={!darfSchreiben || laeuft}
               onWertChange={(v) => aktualisiereS34aAktiv(v)}
               onFundstelleChange={(fs) => aktualisiereS34aAktiv(undefined, fs)}
+              onMetaChange={(meta) => aktualisiereS34aAktiv(undefined, undefined, meta)}
             />
           </ul>
           <CrystalHinweisKompakt titel="Sachkundepflichtige Tätigkeiten (§ 34a Abs. 1a Satz 2 GewO)" detailsLabel="Anzeigen">
@@ -2198,6 +2550,7 @@ export function BranchenregelwerkeEditor({
               fehlerText={feldFehlerText(f, "ausgleich", k, roheingaben[`ausgleich.${k}`])}
               onWertChange={(v) => aktualisiereGruppenFeld("ausgleich", k, v)}
               onFundstelleChange={f.hart === true ? null : (fs) => aktualisiereGruppenFeld("ausgleich", k, undefined, fs)}
+              onMetaChange={f.hart === true ? null : (meta) => aktualisiereGruppenFeld("ausgleich", k, undefined, undefined, meta)}
             />
           ))}
         </ul>

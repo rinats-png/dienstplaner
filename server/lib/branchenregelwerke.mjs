@@ -2906,6 +2906,99 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 }
 
 /**
+ * Ermittelt alle gepflegten betrieblichen Felder (wert !== null, quelle === QUELLE_BETRIEBLICH)
+ * ohne Fundstelle sowie offene LRV-Nachweise bei gesetzten § 113c-Richtwerten.
+ * @param {any} regelwerk
+ * @returns {string[]}
+ */
+export function felderOhneFundstelleAuflisten(regelwerk) {
+  const fehlend = [];
+  if (!istObjekt(regelwerk)) return fehlend;
+  const pruefeGruppe = (pfadPraefix, gruppe) => {
+    if (!istObjekt(gruppe)) return;
+    for (const [k, f] of Object.entries(gruppe)) {
+      if (istObjekt(f) && "wert" in f && "quelle" in f && f.quelle === QUELLE_BETRIEBLICH && f.wert !== null && !vollText(f.fundstelle)) {
+        fehlend.push(`${pfadPraefix}.${k}`);
+      }
+    }
+  };
+  pruefeGruppe("zuschlaege", regelwerk.zuschlaege);
+  pruefeGruppe("schichtKorridore", regelwerk.schichtKorridore);
+  pruefeGruppe("pausenUndRuhezeit", regelwerk.pausenUndRuhezeit);
+  pruefeGruppe("rufbereitschaft", regelwerk.rufbereitschaft);
+  pruefeGruppe("ausgleich", regelwerk.ausgleich);
+  if (Array.isArray(regelwerk.bereitschaftsdienstStufen)) {
+    for (const s of regelwerk.bereitschaftsdienstStufen) {
+      if (!istObjekt(s)) continue;
+      pruefeGruppe(`bereitschaftsdienstStufen.${String(s.stufe || "?")}`, s);
+    }
+  }
+  if (istObjekt(regelwerk.qualifikationS34a) && istObjekt(regelwerk.qualifikationS34a.pruefungAktivieren)) {
+    const f = regelwerk.qualifikationS34a.pruefungAktivieren;
+    if (f.quelle === QUELLE_BETRIEBLICH && f.wert !== null && !vollText(f.fundstelle)) {
+      fehlend.push("qualifikationS34a.pruefungAktivieren");
+    }
+  }
+  const pb = regelwerk.pflegePersonalbemessungS113c;
+  if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
+    const hatKundenWert = !pebemAnhaltswerteOffen(pb.anhaltswerte) || pb.fachkraftAnteilZiel !== null;
+    if (hatKundenWert && (!vollText(pb.fundstelle) || pb.fundstelle === PEBEM_STANDARD_VERSIONEN[0].fundstelle)) {
+      fehlend.push("pflegePersonalbemessungS113c.fundstelle");
+    }
+    if (hatKundenWert && !tagGueltig(pb.stand)) {
+      fehlend.push("pflegePersonalbemessungS113c.stand");
+    }
+  }
+  return fehlend;
+}
+
+/**
+ * Technische Bereitschaftsprüfung für eine spätere Freigabe von `REGELREGISTER_WIRKSAM`.
+ * Fail-closed: Solange `REGELREGISTER_WIRKSAM_STANDARD === false`, `ankerVorhanden !== true`,
+ * Validierungsfehler, offene Pflegefelder oder fehlende Fundstellen vorliegen, bleibt
+ * `bereitZurAktivierung === false`. Keine node:*-Importe (client- und serverfähig).
+ * @param {any} regelwerk
+ * @param {{ regelregisterWirksam?: boolean, ankerVorhanden?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
+ */
+export function regelwerkFreigabeBereitschaft(regelwerk, {
+  regelregisterWirksam = REGELREGISTER_WIRKSAM_STANDARD,
+  ankerVorhanden = false,
+  stichtag = null,
+  heute = null,
+} = {}) {
+  const wirksam = regelregisterWirksam === true;
+  const anker = ankerVorhanden === true;
+  const wirkung = regelwerkWirkungStatus(regelwerk, { regelregisterWirksam: wirksam, stichtag, heute });
+  const val = validiereBranchenregelwerk(regelwerk);
+  const felderOhneFundstelle = felderOhneFundstelleAuflisten(regelwerk);
+  const blockierer = [];
+  if (!wirksam) blockierer.push("Zentrale Regelregister-Überlagerung ist im Build noch gesperrt.");
+  if (!anker) blockierer.push("Externer Hash-Anker des Regelregisters ist noch nicht hinterlegt.");
+  if (!val.ok) blockierer.push(`Validierungsfehler vorhanden (${val.fehler.length}).`);
+  if (wirkung.offeneFelder > 0) blockierer.push(`${wirkung.offeneFelder} Pflegefeld(er) stehen noch offen („noch zu pflegen“).`);
+  if (felderOhneFundstelle.length > 0) blockierer.push(`${felderOhneFundstelle.length} gepflegter Wert(e) ohne Fundstelle oder Stand-Datum.`);
+  if (wirkung.geltungStatus === "abgelaufen" || wirkung.geltungStatus === "noch_nicht_gueltig" || wirkung.geltungStatus === "ungueltig" || wirkung.geltungStatus === "stichtag_ungueltig") {
+    blockierer.push(`Geltungszeitraum am Stichtag nicht aktiv (${wirkung.geltungStatus}).`);
+  }
+  if (regelwerk?.pruefstatus !== "geprueft" || wirkung.grundgeruest) {
+    blockierer.push("Regelwerk ist noch als vorläufiges Grundgerüst eingestuft.");
+  }
+  return {
+    bereitZurAktivierung: blockierer.length === 0,
+    regelregisterWirksam: wirksam,
+    compileTimeSperre: !wirksam,
+    ankerVorhanden: anker,
+    validierungOk: val.ok,
+    geltungStatus: wirkung.geltungStatus,
+    grundgeruest: wirkung.grundgeruest,
+    offeneFelderAnzahl: wirkung.offeneFelder,
+    felderOhneFundstelle,
+    gesetzlicheWirkung: "hart_arbzg",
+    blockierer,
+  };
+}
+
+/**
  * Bewertet die ehrliche Wirksamkeit eines Branchenregelwerks unter Berücksichtigung
  * des Regelregister-Schalters (`REGELREGISTER_WIRKSAM_STANDARD = false`),
  * des Grundgerüst-Status, der Stichtagsgeltung und offener `wert: null`-Felder.
@@ -3045,11 +3138,37 @@ export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
   const landesrahmenvertrag = bewertung.zustand !== "nicht_anwendbar" && bundesland
     ? PEBEM_BUNDESLAENDER_LRV_STATUS[bundesland]
     : null;
+  const hatKundenLrvEingabe = Boolean(
+    pb
+    && bewertung.zustand !== "nicht_anwendbar"
+    && (
+      !pebemAnhaltswerteOffen(pb.anhaltswerte)
+      || pb.fachkraftAnteilZiel !== null
+      || tagGueltig(pb.stand)
+      || (vollText(pb.fundstelle) && pb.fundstelle !== PEBEM_STANDARD_VERSIONEN[0].fundstelle)
+    ),
+  );
+  const kundenLrvEingabe = hatKundenLrvEingabe
+    ? {
+      bundesland,
+      quelle: pb.quelle || QUELLE_BETRIEBLICH,
+      anhaltswerte: istObjekt(pb.anhaltswerte) ? { ...pb.anhaltswerte } : null,
+      fachkraftAnteilZiel: typeof pb.fachkraftAnteilZiel === "number" ? pb.fachkraftAnteilZiel : null,
+      fundstelle: vollText(pb.fundstelle) && pb.fundstelle !== PEBEM_STANDARD_VERSIONEN[0].fundstelle ? pb.fundstelle : null,
+      stand: tagGueltig(pb.stand) ? pb.stand : null,
+      quellenUrl: typeof pb.quellenUrl === "string" && httpsUrlGueltig(pb.quellenUrl) ? pb.quellenUrl : null,
+      gueltigVon: tagGueltig(pb.gueltigVon) ? pb.gueltigVon : null,
+      gueltigBis: tagGueltig(pb.gueltigBis) ? pb.gueltigBis : null,
+      pruefstatus: "vorlaeufig",
+      sperrt: false,
+    }
+    : null;
 
   return {
     ...bewertung,
     bundesland,
     landesrahmenvertrag,
+    kundenLrvEingabe,
     istPflegeKontext,
     anwendbar: bewertung.zustand !== "nicht_anwendbar",
     sperrt: false,

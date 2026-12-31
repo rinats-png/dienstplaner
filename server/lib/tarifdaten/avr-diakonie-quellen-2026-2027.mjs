@@ -77,8 +77,8 @@ function quelle(p) {
   };
 }
 
-/** Offener Wert (`wert: null`) mit Grund und Quellenverweis. */
-function offenerWert(einheit, grund, quellenObj = null) {
+/** Offener Wert (`wert: null`) mit Grund, Quellenverweis und optionaler gesetzlicher Referenznorm (strikt getrennt von `wert`). */
+function offenerWert(einheit, grund, quellenObj = null, gesetzlicherReferenzwert = null) {
   return {
     wert: null,
     einheit,
@@ -87,6 +87,7 @@ function offenerWert(einheit, grund, quellenObj = null) {
     gueltigBis: null,
     hinweis: grund,
     quelle: quellenObj,
+    ...(gesetzlicherReferenzwert ? { gesetzlicherReferenzwert } : {}),
   };
 }
 
@@ -1429,6 +1430,13 @@ function baueAvrDdBundAerzte(stichtag) {
         "stunden",
         "Anlage 8a § 1 Abs. 2 Satz 2 AVR.DD (avrdd_20260901.pdf S. 145) schließt § 9a ausdrücklich aus; kein eigener fester Ruhezeit-Stundensatz in Anlage 8a. Es gilt die gesetzliche Ruhezeit (§ 5 ArbZG, 11 h) vorbehaltlich der Öffnungsklauseln § 6 Abs. 4 (DV nach §§ 7, 12 ArbZG), § 9 Abs. 2 (BD bis 24 h) und § 11 Abs. 6 (S. 149, 152, 157).",
         Q_AVRDD_202609,
+        {
+          wert: 11,
+          einheit: "stunden",
+          norm: "§ 5 Abs. 1 ArbZG",
+          quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__5.html",
+          hinweis: "Gesetzlicher Grundwert 11 h; Öffnungsklauseln Anlage 8a (§ 6 Abs. 4, § 9 Abs. 2, § 11 Abs. 6 i. V. m. §§ 7, 12 ArbZG) bleiben tarif-/betriebsspezifisch.",
+        },
       ),
     },
     nachtfenster: {
@@ -1785,7 +1793,19 @@ function baueAvrBaden(stichtag) {
     schichtzulagen: offenerWert("objekt", "Nicht in AR-AVR 921.200 gesondert abgedruckt; dynamische Verweisung über § 3 Abs. 2 AR-AVR auf AVR.DD ohne öffentliches Einwendungsregister (fail-closed null)."),
     bereitschaftUndRufbereitschaft: offenerWert("objekt", "AR-AVR § 9 Abs. 3 verweist auf Anlage 8 (dynamisch über § 3 Abs. 2 AR-AVR ohne öffentliches Einwendungsregister; fail-closed null)."),
     urlaub: {
-      erholungsurlaub5TageWoche: offenerWert("arbeitstage_je_jahr", "§ 28a Abs. 8 ergänzt (Übergangsmonat), Grunddauer verweist dynamisch über § 3 Abs. 2 AR-AVR auf AVR.DD — § 28b ist seit 01.01.2022 gestrichen (GVBl. 2022 I Nr. 11 S. 38)."),
+      erholungsurlaub5TageWoche: offenerWert(
+        "arbeitstage_je_jahr",
+        "§ 28a Abs. 8 ergänzt (Übergangsmonat), Grunddauer verweist dynamisch über § 3 Abs. 2 AR-AVR auf AVR.DD — § 28b ist seit 01.01.2022 gestrichen (GVBl. 2022 I Nr. 11 S. 38).",
+        null,
+        {
+          wert: 20,
+          wert6TageWoche: 24,
+          einheit: "arbeitstage_je_jahr",
+          norm: "§ 3 Abs. 1 BUrlG",
+          quellenUrl: "https://www.gesetze-im-internet.de/burlg/__3.html",
+          hinweis: "Gesetzlicher Mindesturlaub: 24 Werktage (6-Tage-Woche) bzw. umgerechnet 20 Arbeitstage (5-Tage-Woche); tariflicher Mehrurlaub bleibt offen.",
+        },
+      ),
     },
     mvgEkd: AVR_MVG_EKD_REFERENZ,
   };
@@ -1996,7 +2016,18 @@ function baueAvrWuerttemberg(stichtag) {
       anlageALaufzeitBis: wertEintrag("2027-03-31", "datum", Q_WUERTTEMBERG_39, { hinweis: "§ 39 Abs. 4 Buchst. c AVR-Wü/I: Anlagen A frühestens zum 31.03.2027 kündbar." }),
     },
     ruhezeitUndPausen: {
-      ruhezeitStunden: offenerWert("stunden", "Nicht direkt aus AVR-Wü verifiziert; § 5 ArbZG (11 h) gilt als Untergrenze."),
+      ruhezeitStunden: offenerWert(
+        "stunden",
+        "Nicht direkt aus AVR-Wü verifiziert; § 5 ArbZG (11 h) gilt als Untergrenze.",
+        null,
+        {
+          wert: 11,
+          einheit: "stunden",
+          norm: "§ 5 Abs. 1 ArbZG",
+          quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__5.html",
+          hinweis: "Gesetzliche Mindestruhezeit 11 h; mögliche § 7-ArbZG-Öffnungsklausel in AVR-Wü bleibt offen.",
+        },
+      ),
     },
     nachtfenster: {
       von: wertEintrag("21:00", "uhrzeit", Q_WUERTTEMBERG_7, { hinweis: "§ 7 Abs. 5 AVR-Wü/I." }),
@@ -2749,7 +2780,18 @@ function baueKtdNord(stichtag) {
       maxWochenstunden4WochenSchnitt: wertEintrag(48, "stunden_je_woche", Q_KTD_AETV33, { hinweis: "§ 5 Abs. 6 KTD." }),
     },
     ruhezeitUndPausen: {
-      ruhezeitStunden: offenerWert("stunden", "Keine abweichende Ruhezeit im KTD-Manteltext (ÄTV Nr. 33); § 5 ArbZG (11 h) gilt."),
+      ruhezeitStunden: offenerWert(
+        "stunden",
+        "Keine abweichende Ruhezeit im KTD-Manteltext (ÄTV Nr. 33); § 5 ArbZG (11 h) gilt.",
+        null,
+        {
+          wert: 11,
+          einheit: "stunden",
+          norm: "§ 5 Abs. 1 ArbZG",
+          quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__5.html",
+          hinweis: "Gesetzlicher Geltungswert 11 h (keine abweichende Ruhezeit im KTD-Manteltext ÄTV Nr. 33).",
+        },
+      ),
     },
     nachtfenster: {
       von: wertEintrag("20:00", "uhrzeit", Q_KTD_AETV33, { hinweis: "§ 12 Abs. 1 d KTD (ÄTV Nr. 33 S. 11)." }),
