@@ -43,7 +43,14 @@ describe("W206 Tarifbindung: Prüfung der Angabe", () => {
       if (e.isDirectory()) lauf(p); else if (/\.(mjs|js|jsx)$/.test(e.name) && readFileSync(p, "utf8").includes("tarifbindung")) treffer.push(p);
     } };
     lauf("server"); lauf("src");
-    expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/tarifbindung.mjs"]);
+    expect(treffer.sort()).toEqual([
+      "server/funktionen/daten.mjs",
+      "server/lib/rechte.mjs",
+      "server/lib/tarifbindung.mjs",
+      "src/App.jsx",
+      "src/app/aktionen/betrieb.js",
+      "src/komponenten/tarifbindung-karte.jsx",
+    ]);
     const m0 = structuredClone(demobestand().mandanten[0]);
     const m1 = structuredClone(m0); m1.einstellungen = { ...m1.einstellungen, tarifbindung: GUT };
     expect(JSON.stringify(pruefen(m1, "2026-12-01", "2026-12-31"))).toBe(JSON.stringify(pruefen(m0, "2026-12-01", "2026-12-31")));

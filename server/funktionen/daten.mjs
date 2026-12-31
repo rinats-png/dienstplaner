@@ -178,7 +178,8 @@ import { rueckmeldungenLesen, rueckmeldungenFuerPerson, rueckmeldungenNachfuehre
 import { nachweiseLesenStreng, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
-import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
+import { bestandTarifbindungFehler, tarifbindungGeaendert, tarifbindungDarfAendern,
+  TARIFBINDUNG_UNGUELTIG_CODE, TARIFBINDUNG_VERBOTEN_CODE } from "../lib/tarifbindung.mjs";
 import { bestandKontoregelnFehler, kontoGrenzeHartFehler, KONTOGRENZE_HART_FELD, KONTOGRENZE_UNGUELTIG_CODE } from "../lib/kontogrenzen.mjs";
 import { feiertagsregelFehler, FEIERTAGSREGEL_FELD } from "../lib/monatssoll.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
@@ -4233,8 +4234,16 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Die betriebliche Grenze ist ungültig.", code: GRENZE_UNGUELTIG_CODE,
             text: `${grenzFehler.grund} Es wurde nichts geändert.`, feld: grenzFehler.feld }, 422);
         }
-        /* W206 (A-7 R-6): Tarifbindung des Betriebs nur mit Beleg — eine NEUE oder GEÄNDERTE ungültige Angabe wird
-           abgewiesen; unverändert blockiert nie. Das Feld hat keine Wirkung auf Prüfungen (lib/tarifbindung.mjs). */
+        /* W206 / E7.1 (A-7 R-6): Tarifbindung des Betriebs — nur reguläre Leitung (kein Demo/Support/Sonderzugang),
+           nur mit Beleg; eine NEUE oder GEÄNDERTE ungültige Angabe wird abgewiesen; unverändert blockiert nie.
+           Reines Dokumentationsfeld ohne Wirkung auf Prüfungen (lib/tarifbindung.mjs). */
+        const tarifAenderung = tarifbindungGeaendert(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (tarifAenderung && !tarifbindungDarfAendern(s)) {
+          await protokoll("schreiben", ks, "abgewiesen", "Tarifbindung: Rolle oder Sitzungsart gesperrt", wer);
+          return antwort({ fehler: "Keine Berechtigung für die Tarifbindung.", code: TARIFBINDUNG_VERBOTEN_CODE,
+            text: "Die Angabe zur Tarifbindung darf nur die Leitung außerhalb von Demo-, Support- und Sonderzugängen ändern. Es wurde nichts geändert.",
+            feld: tarifAenderung.feld }, 403);
+        }
         const tarifFehler = bestandTarifbindungFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (tarifFehler) {
           await protokoll("schreiben", ks, "abgewiesen", "Tarifbindung ohne Beleg oder ungültig", wer);

@@ -1157,7 +1157,7 @@ const EINSTELLUNGEN_ORGFELDER = Object.freeze([
   "aufbewahrung", "ausfallkette", "sollWochenstunden", "nachtVon", "nachtBis",
   "maxFolge", "maxNachtFolge", "ausgleichGrenze", "ausgleichWochen",
   "kontoGrenzeHart", "feiertagsregel", "maxUrlaubJeEinheit",
-  "kleingruppeK", "urlaubsregeln", "s34a",
+  "kleingruppeK", "urlaubsregeln", "s34a", "tarifbindung",
 ]);
 /** Grund der Absage, wenn die Übermittlung org.edit-geschützte Betriebsfelder ändert; sonst null.
  *  @param {any} altM @param {any} neuM @returns {string | null} */

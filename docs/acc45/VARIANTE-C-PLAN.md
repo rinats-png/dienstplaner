@@ -365,7 +365,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
   `inHaeppchen`, `istAnlage` (PROD-10: reines Prädikat für Anlagenbindung auf einem Betriebsmittel-Eintrag), `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
-  `schichtmodellWirkungWirksam`, `schreibumfang`, `letzteSpeicherung` (Antworttext), `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
+  `schichtmodellWirkungWirksam`, `schreibumfang`, `letzteSpeicherung` (Antworttext), `sperreAntwort`, `tarifbindungDarfAendern` (E7.1: reines Rollen-/Sitzungsprädikat), `unterRaumsperre`, `vollsichtSchichtmodelle`,
   `vorgangAusKopf`, `zuVielAntwort`, `tarifAntwortAus` (M22 W4+W5: HTTP-Antwort aus Tarifprüfung); seit C2 `c2Rueckfall` (Kernänderung → Stufe 1), `protokollDirekt` und `cFreigeben`
   (Protokollzeilen des Versuchs auf der Auswahl warten bis zum Schreiben bzw. zur Antwort).
 - **A, Ablage** (in C ersetzt oder auf die Auswahl beschränkt): `anfrageMerken`, `anfragePruefen`,
@@ -376,7 +376,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
   `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandEinsatzortAmFehler` (ISSUE:12: prüft tages-/dienstbezogene Einsatzorte `einsatzortAm` auf dem Mandantenkern), `bestandFachkraftquoteFehler` (seit 17.12.2026: Mindestanteil Fachkräfte je Dienstart, 0 bis 100 %, `fachkraftquote.mjs`), `bestandKontoregelnFehler` (seit 17.12.2026: Kontogrenzen warn/hart, `kontogrenzen.mjs`), `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
-  `bestandTarifbindungFehler`, `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
+  `bestandTarifbindungFehler`, `tarifbindungGeaendert` (E7.1: Änderungserkennung auf `einstellungen.tarifbindung`), `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
   `dienstartenFehler`, `eigenerMandant`, `einheitenBedarfAngleichen`, `einheitenBedarfFehler`,
   `einsatzbereicheAngleichen`, `einsatzortAmAngleichen` (ISSUE:12: bereinigt/gleicht `einsatzortAm` gegen Personen/Dienstarten/Einsatzorte an), `einwilligungsAenderungen`, `freigabeRuecknahmen`, `gleicheIdentitaet`, `eigenIdentitaeten`,
   `jugendschutzProtokollZeilen`, `kiSteuerungProtokollZeilen`, `kontobeginnProtokollZeilen`,
