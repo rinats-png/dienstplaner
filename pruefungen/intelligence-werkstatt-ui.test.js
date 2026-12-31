@@ -52,7 +52,7 @@ describe("WerkstattEntwurf (Anzeige der Serverantwort)", () => {
     expect(renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: ki }))).toContain("KI-unterstützt erstellt");
     expect(renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: ki, bearbeitetText: "x" }))).toContain("KI-unterstützt und manuell bearbeitet");
   });
-  it("Übersetzung: Hinweis „nicht geprüft“ und die deutsche Fassung daneben", async () => {
+  it("Übersetzung: Option-A-Freigabehinweis (ohne muttersprachliche Zertifizierung) und die deutsche Fassung daneben", async () => {
     const e = mitHerkunft(await entwurf({ vorlage: "dienstplan_veroeffentlicht", monat: "2026-11", sprache: "pl" }));
     const m = renderToStaticMarkup(h(WerkstattEntwurf, { rolle: "leitung", ergebnis: e }));
     for (const w of ["Opublikowano grafik pracy: listopad 2026", e.uebersetzung.hinweis, WERKSTATT_TEXTE.original, "Guten Tag, der Dienstplan ist veröffentlicht."]) expect(m, w).toContain(w);

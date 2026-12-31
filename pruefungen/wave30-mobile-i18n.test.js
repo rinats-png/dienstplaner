@@ -5,9 +5,9 @@
    - ID 82 (F5): FREMDSPRACHEN_HINWEISE (pl/tr Terminologie- & Lehnübersetzungs-
      korrektur: kein „uprawnioną osobę“-Fehlgriff in pl, kein „ana dili konuşan“-
      Lehnübersetzungskalque in tr), Platzhalter-Parität, NFC, 2026/2028
-     sprachenStrukturPruefen, sowie strikt ehrliches geprueft: false und
-     muttersprachlichFreigegeben: false (E6 Option A 2026-12-31 gibt nur den festen Katalog
-     mit geprueft: true frei; KI-Review ersetzt keinen Muttersprachler, sprachenStrukturPruefen bleibt false!).
+     sprachenStrukturPruefen sowie E6 Option A (2026-12-31): fester Katalog
+     geprueft: true, muttersprachlichFreigegeben: false; sprachenStrukturPruefen
+     bleibt geprueft: false (KI-Review ersetzt keinen Muttersprachler!).
    - ID 81 (B3-B8): Struktur-Pins für den aktuellen technischen Ist-Stand
      (B3 Planzellen 34px Desktop / 44px <=560px, B4 Field aria-invalid/describedby,
      B5 Seg gruppe-Option, B6 main.jsx role="group" + aria-labelledby,
@@ -34,7 +34,7 @@ import { SwUpdateBanner, AnwendungsFehlerSchutz } from "../src/komponenten/sw-up
 
 const lies = (rel) => readFileSync(resolve(process.cwd(), rel), "utf8");
 
-describe("Wave-30 / ID 82: FREMDSPRACHEN_HINWEISE KI-Review-Korrekturen & ehrliches geprueft: false", () => {
+describe("Wave-30 / ID 82: FREMDSPRACHEN_HINWEISE KI-Review-Korrekturen & Option-A-Prüfstand", () => {
   it("pl und tr nutzen präzise, idiomatische Formulierungen ohne Fehlübersetzung oder Kalque", () => {
     // Polnisch: kein „native speakera“, kein „uprawnioną osobę“ (rechtlich befugt), kein „biegle“ (nur fließend statt Muttersprachlichkeit)
     for (const feld of ["hinweis", "modellHinweis"]) {

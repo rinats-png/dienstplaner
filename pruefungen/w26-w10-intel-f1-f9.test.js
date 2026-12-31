@@ -6,8 +6,8 @@
        Einstellungen → Intelligence: Steuerung und Transparenz (`KiSteuerung`),
        inkl. booleschem Server-Feld `kiNotschalterAktiv` in GET /api/bestand.
      - 82 / 54-F5: Nachrichten-Werkstatt `de/en/pl/tr`-Sprachauswahl,
-       `geprueft: false`-Transparenzhinweis (inkl. Fallback ohne `hinweis`)
-       und Pflicht-Entwurfskennzeichnung.
+       Option-A-Freigabehinweis (ohne muttersprachliche Zertifizierung;
+       fail-closed bei `geprueft: false`) und Pflicht-Entwurfskennzeichnung.
      - 54-F1..F6, 54-F8, 54-F9: FE/BE-Anbindung, fail-closed
        Pflicht-Entwurfskennzeichnung und Demo-403-Guards (rein lokal, 0 Netz,
        keine BE-02-Gates geöffnet).
@@ -107,7 +107,7 @@ describe("18.02: Notschalter-Anzeige im Aus- und Aktiv-Zustand (Verwaltung → I
   });
 });
 
-describe("82 / 54-F5: Nachrichten-Werkstatt de/en/pl/tr & geprueft: false-Transparenz", () => {
+describe("82 / 54-F5: Nachrichten-Werkstatt de/en/pl/tr & Option-A-Transparenz", () => {
   const katalog = {
     verfuegbar: true,
     sprachen: [...NACHRICHTEN_SPRACHEN],
@@ -517,7 +517,7 @@ describe("HTTP-End-to-End (lokal, synthetisch): 18.02, 82 & Demo-403", () => {
     delete process.env.CENTRIC_KI_NOTSCHALTER;
   });
 
-  it("82: GET /api/nachrichtenwerkstatt/status liefert de/en/pl/tr; POST liefert geprueft: false + Hinweis", async () => {
+  it("82: GET /api/nachrichtenwerkstatt/status liefert de/en/pl/tr; POST liefert Option-A-Freigabe + Hinweis", async () => {
     const st = await anfrage((req) => werkstattMod.nachrichtenwerkstattBehandeln(req, true), "/api/nachrichtenwerkstatt/status", {
       methode: "GET", token: T.lt,
     });
