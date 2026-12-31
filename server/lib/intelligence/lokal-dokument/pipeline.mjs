@@ -18,7 +18,8 @@ import { execFile } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { posix } from "node:path";
 import { schwaerzeKlarnamenListe, textSchwaerzen } from "../upload/schwaerzung.mjs";
-import { ABWESENHEIT_TEXT, DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
+import { ABWESENHEIT_TEXT, DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis, erkenneQualifikationsMarker } from "../../import/altplan-modell.mjs";
+import { datumAusZelle } from "../../import/personen.mjs";
 import { norm as bezNorm, abwesend as bezAbwesend } from "../../bezeichnungen.mjs";
 import {
   PRUEFART_LOKAL_STRUKTUR,
@@ -2001,8 +2002,30 @@ function teileMehrfachDienst(codeRoh, dienstIndex, zeitIndex, dienstMeta) {
   return { teile: out };
 }
 
+const SUMMENZEILE_PERSON_RE = /^(?:summe|gesamt(?:stunden|besetzung|zeit)?|total|zwischensumme|kontrollsumme|übertrag|uebertrag|besetzung)$/i;
+const KLAMMER_TAG_MUSTER = /([([]([^()[\]]+)[)\]])/g;
+function bereinigePersonenName(roh) {
+  const s = String(roh ?? "").trim();
+  if (!s) return "";
+  return s.replace(KLAMMER_TAG_MUSTER, (gesamt, _voll, innen) => {
+    const oeffn = gesamt[0];
+    const schliess = gesamt[gesamt.length - 1];
+    const teile = innen.split(/[,;/+|&]+/).map((t) => t.trim()).filter(Boolean);
+    const behalten = [];
+    let entfernt = false;
+    for (const teil of teile) {
+      if (istAbwesenheitOderGesundheit(teil)) { entfernt = true; continue; }
+      const res = erkenneQualifikationsMarker(teil);
+      if (res.marker.length || res.abwesenheitOderSchutzEntfernt) { entfernt = true; continue; }
+      behalten.push(teil);
+    }
+    if (!entfernt) return gesamt;
+    return behalten.length ? `${oeffn}${behalten.join(", ")}${schliess}` : " ";
+  }).replace(/[ \t]+/g, " ").trim();
+}
+
 function zerlegeDatumsKopf(kopf) {
-  const k = String(kopf ?? "").trim();
+  const k = String(kopf ?? "").normalize("NFC").trim();
   if (!k || k.length > 64) return null;
   let wt = null;
   let kern = k;
@@ -2028,6 +2051,10 @@ function zerlegeDatumsKopf(kopf) {
       return { kind: "de_full", iso: `${jahr}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`, wt };
     }
     return { kind: "de_short", d, m, wt };
+  }
+  const deMonat = datumAusZelle(kern);
+  if (deMonat && deMonat.wert) {
+    return { kind: "de_full", iso: deMonat.wert, wt };
   }
   const nur = TAG_NUR_MUSTER.exec(kern);
   if (nur) {
@@ -2656,7 +2683,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     const personenSpalten = [];
     for (let c = 0; c < kopfzeile.length; c += 1) {
       if (c === datumKopfSpalte) continue;
-      const roh = String(kopfzeile[c] ?? "").trim();
+      const roh = bereinigePersonenName(kopfzeile[c]);
       const kn = normText(roh);
       const km = istObjekt(kopfMeta[c]) ? kopfMeta[c] : null;
       if (!roh || META_KOPF_SET.has(kn)) {
@@ -2869,7 +2896,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     if (!Array.isArray(zeile) || !zeile.length) continue;
     const metaReihe = Array.isArray(zellenMeta[r]) ? zellenMeta[r] : [];
     const pnrRoh = nutzePnrSpalte >= 0 ? String(zeile[nutzePnrSpalte] ?? "").trim() : "";
-    const nameRoh = nutzeNameSpalte >= 0 ? String(zeile[nutzeNameSpalte] ?? "").trim() : "";
+    const nameRoh = nutzeNameSpalte >= 0 ? bereinigePersonenName(zeile[nutzeNameSpalte]) : "";
     const pRoh = pnrRoh || nameRoh;
     const pm0 = istObjekt(metaReihe[primaerPersonSpalte]) ? metaReihe[primaerPersonSpalte] : null;
     if (!pRoh) {
@@ -2902,6 +2929,19 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
     }
     if (!treffer || treffer.size === 0) {
+      if (!pnrRoh && SUMMENZEILE_PERSON_RE.test(nameRoh)) {
+        merkeRef({
+          format: quellFormat,
+          ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
+          zeile: r + 2,
+          spalte: primaerPersonSpalte + 1,
+          bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
+          erkannteRolle: "summenzeile",
+          zuordnungsgrund: "summenzeile",
+          status: ZELLEN_STATUS.LEER,
+        });
+        continue;
+      }
       unbekanntePersonen.push(pRoh);
       if (pnrRoh || nutzePnrSpalte >= 0 || PNR_KERN_MUSTER.test(pRoh)) {
         merkeVerwechslung(

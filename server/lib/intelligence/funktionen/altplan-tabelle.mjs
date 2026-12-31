@@ -383,7 +383,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     const t = zellBereinigen(roh);
     if (!t) return [];
     if (abwesend(bezNorm(t))) return [t];
-    const teile = t.split(/(?:[\r\n/;+]+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
+    const teile = t.split(/(?:[\r\n/;+&]+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
     return teile.length > 1 && teile.every((s) => s.length <= 24) ? teile : [t];
   };
   if (kopf.transponiert) {
@@ -442,10 +442,16 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
           if (pr && !pr.ok) return nichtErkannt("wochentag_konflikt");
         }
       }
-      const zl = { ...person, datum: d.wert, kuerzel: bereinigterZellText(z[kopf.felder.kuerzel]) };
-      if (zuLang(zl)) { uebersprungen.push({ zeile: nr, grund: "zu_lang" }); continue; }
-      for (const f of ["beginn", "ende"]) { const w = f in kopf.felder ? zeit(z[kopf.felder[f]]) : null; if (w) zl[f] = w; }
-      zeilen.push(zl); herkunft.push({ zeile: nr });
+      const rohK = bereinigterZellText(z[kopf.felder.kuerzel]);
+      const teile = rohK ? kuerzelTeile(rohK) : [""];
+      for (const kuerzel of teile) {
+        const zl = { ...person, datum: d.wert, kuerzel };
+        if (zuLang(zl)) { uebersprungen.push({ zeile: nr, grund: "zu_lang" }); continue; }
+        if (teile.length === 1) {
+          for (const f of ["beginn", "ende"]) { const w = f in kopf.felder ? zeit(z[kopf.felder[f]]) : null; if (w) zl[f] = w; }
+        }
+        zeilen.push(zl); herkunft.push({ zeile: nr });
+      }
     } else {
       for (const t of kopf.tage) {
         const roh = bereinigterZellText(z[t.spalte]);
