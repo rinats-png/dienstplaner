@@ -7,6 +7,7 @@ import { wirksameRolle } from "../lib/rechte.mjs";
 import { createHash } from "node:crypto";
 import { rollenSitzungOhneFaktor, betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungRechtePruefen, frischeBestaetigung, _neuerCode } from "../lib/einladungen.mjs";
 import { kontoLesenStreng, kontoSchreiben, kontoAendern, alleKontenStreng } from "../lib/konten.mjs";
@@ -136,7 +137,8 @@ async function betreiber(req, ablage, art, rumpf) {
   const k = kennung(req, s);
   const b = await bremse("schreiben", kennungPerson(s));
   if (!b.frei) { await protokoll("vertretung", k, "gebremst", b.grund); return { antwort: zuVielAntwort(b.wartet) }; }
-  if (s.rolle !== "betreiber") {
+  if (s.rolle !== "betreiber"
+    || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) {
     await protokoll("vertretung", k, "abgewiesen", `${art}: nur Betreiber`);
     return { antwort: antwort({ fehler: "Nur für den Betreiber." }, 403) };
   }
@@ -210,6 +212,11 @@ export default async (req) => {
       const be = await betreiber(req, ablage, "rueckrufweg-hinterlegen", rumpf);
       if ("antwort" in be) return be.antwort;
       const raum = typeof rumpf.bestand === "string" && /^[a-z0-9][a-z0-9_-]{2,79}$/i.test(rumpf.bestand) ? rumpf.bestand : null;
+      const qaRaumH = qaBetreiberRaum(be.s);
+      if (qaRaumH && raum && raum !== qaRaumH) {
+        await protokoll("vertretung", be.k, "abgewiesen", "QA-Raum-Bindung: Rückrufweg verweigert");
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       let gelesen = null;
       try { gelesen = raum ? await bestandLesenStreng(ablage, raum) : null; } catch { return nichtLesbar(); }
       const ms = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten) ? gelesen.bestand.mandanten : [];
@@ -243,6 +250,14 @@ export default async (req) => {
     if (pfad === "/api/vertretung/rueckruf-vermerken") {
       const be = await betreiber(req, ablage, "rueckruf-vermerken", rumpf);
       if ("antwort" in be) return be.antwort;
+      const qaRaumV = qaBetreiberRaum(be.s);
+      if (qaRaumV) {
+        const benV = await benennungLesen(ablage, rumpf.id);
+        if (!benV || benV.raum !== qaRaumV) {
+          await protokoll("vertretung", be.k, "abgewiesen", "QA-Raum-Bindung: Rückrufvermerk verweigert");
+          return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+        }
+      }
       const v = await benennungRueckrufVormerken(ablage, { id: rumpf.id, rueckrufweg: rumpf.rueckrufweg, von: be.von });
       if (!v.ok) { await protokoll("vertretung", be.k, "abgewiesen", `rueckruf-vermerken: ${v.grund}`); return absage(v.grund); }
       await protokoll("vertretung", be.k, "warnung", `Rückruf vom Betreiber vermerkt · ${v.id} · wartet auf Gegenzeichnung`);

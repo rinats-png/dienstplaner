@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
 import { lesenBelegen, lesekosten, lesekostenAntwort, leichtBis, raumGroesse as raumGroesseAblage, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
-import { qaModusAktiv } from "../lib/qa-raum.mjs";
+import { qaModusAktiv, qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
@@ -1140,7 +1140,7 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       if (!sB || sB.rolle !== "betreiber"
-        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true || sB.support === true) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "keine Betreibersitzung");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1161,6 +1161,11 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Unvollständig." }, 400);
       /* SI-P6: Raumname wie bei bestand-anlegen prüfen (Review-Befund 8: Format- und Zeichenprüfung; Groß-/Kleinschreibung deckt sie NICHT ab — in Produktion (Linux) hat „KR-ALT“ keinen eigenen Kern und endet in 409). */
       if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(ziel)) return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+      const qaRaumZ = qaBetreiberRaum(sB);
+      if (qaRaumZ && ziel !== qaRaumZ) {
+        await protokoll("zugaenge", kZ, "abgewiesen", "QA-Raum-Bindung: fremder Raum");
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       if (eintraege.length > 20) return antwort({ fehler: "Zu viele auf einmal." }, 400);
       /* Nur bekannte Rollen, nie „betreiber“ (SI-06, interne Prüfung 2026-11):
          Sonst prägte eine einzige Betreibersitzung dauerhafte Betreiber-Codes. */
@@ -1307,7 +1312,7 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       if (!sB || sB.rolle !== "betreiber"
-        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true || sB.support === true) {
         await protokoll("loeschen", kennung(req, null), "abgewiesen", "Löschvorschau ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1325,6 +1330,11 @@ async function behandeln(req, context, ctx) {
       const raum = url.searchParams.get("bestand");
       if (!raum || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
         return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+      const qaRaumV = qaBetreiberRaum(sB);
+      if (qaRaumV && raum !== qaRaumV) {
+        await protokoll("loeschen", kR, "abgewiesen", "QA-Raum-Bindung: Löschvorschau verweigert");
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       if (raum === sB.bestand)
         return antwort({ fehler: "Der eigene Datenraum lässt sich nicht löschen." }, 400);
       const v = await loeschVorschau(store, raum);
@@ -1338,7 +1348,7 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       if (!sB || sB.rolle !== "betreiber"
-        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true || sB.support === true) {
         await protokoll("loeschen", kennung(req, null), "abgewiesen", "Raumlöschung ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1357,6 +1367,11 @@ async function behandeln(req, context, ctx) {
       const { bestand: raum, bestaetigung, vorschau } = rumpf;
       if (!raum || typeof raum !== "string" || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
         return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+      const qaRaumL = qaBetreiberRaum(sB);
+      if (qaRaumL && raum !== qaRaumL) {
+        await protokoll("loeschen", kR, "abgewiesen", "QA-Raum-Bindung: Raumlöschung verweigert");
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       const nichtGeloescht = async (grund, status, daten) => {
         await protokoll("loeschen", kR, "abgewiesen", `${raum}: ${grund}`);
         return antwort(daten, status);
@@ -1434,6 +1449,11 @@ async function behandeln(req, context, ctx) {
       const raum = url.searchParams.get("bestand") || sB.bestand;
       if (!raum || typeof raum !== "string" || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
         return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+      const qaRaumU = qaBetreiberRaum(sB);
+      if (qaRaumU && raum !== qaRaumU) {
+        await protokoll("zugaenge", kU, "abgewiesen", "QA-Raum-Bindung: Übersicht verweigert");
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       return antwort(await raumUebersicht(store, raum, { eigen: sB.konto || null }));
     }
 
@@ -1586,10 +1606,18 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       /* Eine Sitzung aus /api/demo (öffentlich, ohne Code) sperrt nichts: Sonst könnte jeder Besucher die übrigen Demozugänge zurückziehen. */
-      const darfSperren = sB && !sB.demo && (sB.rolle === "betreiber" || (sB.rolle === "leitung" && (await rolleDerPerson(store, sB)) === "leitung"));
+      const darfSperren = sB && !sB.demo && sB.nurSicherung !== true && sB.intelligence !== true
+        && sB.platzhalter !== true && sB.support !== true
+        && (sB.rolle === "betreiber" || (sB.rolle === "leitung" && (await rolleDerPerson(store, sB)) === "leitung"));
       if (!darfSperren) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "Sperrung ohne Recht");
         return antwort({ fehler: "Nur die Organisationsleitung darf Zugänge zurückziehen." }, 403);
+      }
+      if (sB.rolle === "betreiber" && betreiberPflicht() && sB.zweifaktor !== true) {
+        const beendet = await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, sB), beendet ? "abgewiesen" : "warnung",
+          beendet ? "Zugang sperren: Pflicht ohne zweiten Faktor" : "Zugang sperren: Pflicht ohne zweiten Faktor (Sitzung nicht beendet)");
+        return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
       if (!frisch(sB)) return neuAnmelden();
       const kS = kennung(req, sB);
@@ -1920,7 +1948,7 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       if (!sB || sB.rolle !== "betreiber"
-        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true || sB.support === true) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "Raumanlage ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1948,6 +1976,11 @@ async function behandeln(req, context, ctx) {
       if (neu !== undefined && neu !== true) return antwort({ fehler: "Ungültige Angabe „neu“." }, 400);
       if (neu === true && zielAngabe !== undefined && zielAngabe !== null)
         return antwort({ fehler: "Entweder „neu“ oder eine eigene Kennung, nicht beides." }, 400);
+      const qaRaumBA = qaBetreiberRaum(sB);
+      if (qaRaumBA && (neu === true || (zielAngabe !== undefined && zielAngabe !== null && zielAngabe !== qaRaumBA))) {
+        await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "QA-Raum-Bindung: Raumanlage verweigert");
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       const namenB = [nameV, ...(inhalt && typeof inhalt === "object" && Array.isArray(inhalt.mandanten)
         ? inhalt.mandanten.map((x) => x && x.name) : [])].filter((x) => typeof x === "string");
       const ziel = neu === true ? neueRaumKennung("r", ...namenB) : (zielAngabe || sB.bestand);
@@ -6678,9 +6711,13 @@ async function behandeln(req, context, ctx) {
     if ((pfad === "regelregister" && req.method === "GET") || (pfad === "regelregister-aendern" && req.method === "POST")) {
       if (!regelregisterSchreibenAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kR = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("schreiben", kR, "abgewiesen", `Regelregister · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Das Regelregister bearbeitet nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (qaBetreiberRaum(s)) {
+        await protokoll("schreiben", kR, "abgewiesen", "QA-Raum-Bindung: Regelregister verweigert", wer);
+        return antwort({ fehler: "Globales Regelregister ist für raumgebundene QA-Betreibersitzungen gesperrt.", code: "QA_RAUM_VERWEIGERT" }, 403);
       }
       if (!frisch(s)) return neuAnmelden();
       const bR = await bremse(pfad === "regelregister" ? "bestandlesen" : "schreiben", kR);
@@ -7001,13 +7038,14 @@ async function behandeln(req, context, ctx) {
     if ((pfad === "vertraege" && req.method === "GET") || (pfad === "vertrag-aendern" && req.method === "POST")) {
       if (!vertragsdatenAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kV = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Vertragsdaten bearbeitet nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
       if (!frisch(s)) return neuAnmelden();
       const bV = await bremse(pfad === "vertraege" ? "bestandlesen" : "schreiben", kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
+      const qaRaumVer = qaBetreiberRaum(s);
       const heuteV = heuteBerlin();
       const ankerOptV = { mitAnker: true };
       const kennungV = (x) => { try { vertragSchluessel(x, "m"); return typeof x === "string"; } catch { return false; } };
@@ -7016,10 +7054,15 @@ async function behandeln(req, context, ctx) {
         const raumV = pV.get("raum"), mandantV = pV.get("mandantId");
         if (raumV === null && mandantV === null) {
           const lV = await vertraegeAuflisten(store, ankerOptV);
-          return antwort({ vertraege: lV.vertraege, unlesbar: lV.unlesbar, folge: vertragFolge(null),
+          const vertraegeV = qaRaumVer ? lV.vertraege.filter((v) => v && v.raum === qaRaumVer) : lV.vertraege;
+          return antwort({ vertraege: vertraegeV, unlesbar: qaRaumVer ? 0 : lV.unlesbar, folge: vertragFolge(null),
             unterauftraege: { ankuendigungen: unterauftragAnkuendigungen(UNTERAUFTRAG_ANKUENDIGUNGEN, heuteV), hinweis: UNTERAUFTRAG_HINWEIS } });
         }
         if (!kennungV(raumV) || !kennungV(mandantV)) return antwort({ fehler: "Angaben: raum und mandantId (Kennungen)." }, 400);
+        if (qaRaumVer && raumV !== qaRaumVer) {
+          await protokoll("schreiben", kV, "abgewiesen", "QA-Raum-Bindung: Vertragsdaten verweigert", wer);
+          return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+        }
         const eV = await vertragLesen(store, raumV, mandantV, ankerOptV);
         if (!eV.ok) {
           await protokoll("schreiben", kV, "fehler", `Vertragsdaten: Datensatz nicht unversehrt (${eV.grund})`, wer);
@@ -7059,6 +7102,10 @@ async function behandeln(req, context, ctx) {
         || Object.keys(restV).some((k) => !ERLAUBT_JE_AKTION_V[aktionV].includes(k))
         || !kennungV(raumV) || !kennungV(mandantV))
         return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen oder gruendung), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
+      if (qaRaumVer && raumV !== qaRaumVer) {
+        await protokoll("schreiben", kV, "abgewiesen", "QA-Raum-Bindung: Vertragsänderung verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       /* Erst die Angaben (trocken gerechnet), dann der Code — eine Absage hier kostet keinen Code (wie W62, W210). */
       const vorabV = await vertragLesen(store, raumV, mandantV, ankerOptV);
       if (!vorabV.ok) return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
@@ -7265,16 +7312,18 @@ async function behandeln(req, context, ctx) {
        zweite Leitungsfreigabe erst erfüllbar. Spur ohne Personenkennung. */
     if (pfad === "identitaetsklaerungen" && req.method === "GET") {
       const kI = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("zugang", kI, "abgewiesen", `Identitätsklärung Liste · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Identitätsklärung sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
       if (!frisch(s)) return neuAnmelden();
       const bI = await bremse("bestandlesen", kI);
       if (!bI.frei) return zuVielAntwort(bI.wartet);
-      /* Alle vom Server geführten Räume (klaerraeume.mjs): der eigene und die der Nachfassliste „selbststarts“. */
+      const qaRaumI = qaBetreiberRaum(s);
+      /* Alle vom Server geführten Räume (klaerraeume.mjs): der eigene und die der Nachfassliste „selbststarts“ (QA: nur eigener). */
       const listeI = await klaerListe(store, s.bestand, (fremd) => protokoll("zugang", kI, "fehler",
-        fremd === null ? "Identitätsklärung Liste: nicht lesbar" : `Identitätsklärung Liste: Raum nicht lesbar${fremd ? "" : " (eigener)"}`, wer));
+        fremd === null ? "Identitätsklärung Liste: nicht lesbar" : `Identitätsklärung Liste: Raum nicht lesbar${fremd ? "" : " (eigener)"}`, wer),
+      { nurEigen: !!qaRaumI });
       if (!listeI) return antwort({ fehler: "Die Klärungen lassen sich gerade nicht lesen. Bitte später erneut laden." }, 503);
       return antwort({ ...listeI, arten: NACHWEIS_ARTEN });
     }
@@ -7284,7 +7333,7 @@ async function behandeln(req, context, ctx) {
        Anfrage, Raum nur aus der Liste und erneut geprüft (klaerraeume.mjs). Spur ohne Personenkennung. */
     if (pfad === "identitaetsklaerung-oeffnen" && req.method === "POST") {
       const kO = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("zugang", kO, "abgewiesen", `Identitätsklärung öffnen · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Identitätsklärung sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
@@ -7294,6 +7343,11 @@ async function behandeln(req, context, ctx) {
       const rO = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       if (Object.keys(rO).some((x) => !["raum", "mandantId", "zweifaktor"].includes(x)) || typeof rO.mandantId !== "string")
         return antwort({ fehler: "Angaben: raum (nur aus der Liste), mandantId und ein frischer Code (zweifaktor). Keine weiteren Felder." }, 400);
+      const qaRaumO = qaBetreiberRaum(s);
+      if (qaRaumO && rO.raum !== undefined && rO.raum !== qaRaumO) {
+        await protokoll("zugang", kO, "abgewiesen", "QA-Raum-Bindung: Identitätsklärung öffnen verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       const faktorO = await betreiberFaktorFrisch({ store, k: kO, sitzung: s0, code: rO.zweifaktor });
       if (faktorO.antwort) return faktorO.antwort;
       if (faktorO.aktiv !== true) {
@@ -7318,7 +7372,7 @@ async function behandeln(req, context, ctx) {
 
     if (pfad === "identitaetsklaerung" && req.method === "POST") {
       const kJ = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("zugang", kJ, "abgewiesen", `Identitätsklärung · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Identität bestätigt nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
@@ -7333,6 +7387,11 @@ async function behandeln(req, context, ctx) {
         || (rJ.aktion === "zuruecknehmen" && rJ.art !== undefined))
         return antwort({ fehler: "Angaben: raum (nur aus der Liste), mandantId, person, aktion (bestaetigen oder zuruecknehmen), beim Bestätigen art aus der "
           + "Auswahl, und ein frischer Code (zweifaktor). Keine weiteren Felder.", arten: NACHWEIS_ARTEN }, 400);
+      const qaRaumJ = qaBetreiberRaum(s);
+      if (qaRaumJ && rJ.raum !== undefined && rJ.raum !== qaRaumJ) {
+        await protokoll("zugang", kJ, "abgewiesen", "QA-Raum-Bindung: Identitätsklärung verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       const faktorJ = await betreiberFaktorFrisch({ store, k: kJ, sitzung: s0, code: rJ.zweifaktor });
       if (faktorJ.antwort) return faktorJ.antwort;
       if (faktorJ.aktiv !== true) {
@@ -7383,7 +7442,7 @@ async function behandeln(req, context, ctx) {
        Einträge verschiedene Personen sind (identitaetsklaerung.mjs). Dieselben Schranken wie die Klärung; Spur ohne Kennung. */
     if (pfad === "personentrennung" && req.method === "POST") {
       const kT = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("zugang", kT, "abgewiesen", `Personentrennung · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Verknüpfte Einträge trennt nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
@@ -7398,6 +7457,11 @@ async function behandeln(req, context, ctx) {
         || (rT.aktion === "zuruecknehmen" && rT.art !== undefined))
         return antwort({ fehler: "Angaben: raum (nur aus der Liste), mandantId, a, b, aktion (trennen oder zuruecknehmen), beim Trennen art aus der "
           + "Auswahl, und ein frischer Code (zweifaktor). Keine weiteren Felder.", arten: NACHWEIS_ARTEN }, 400);
+      const qaRaumT = qaBetreiberRaum(s);
+      if (qaRaumT && rT.raum !== undefined && rT.raum !== qaRaumT) {
+        await protokoll("zugang", kT, "abgewiesen", "QA-Raum-Bindung: Personentrennung verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
       const faktorT = await betreiberFaktorFrisch({ store, k: kT, sitzung: s0, code: rT.zweifaktor });
       if (faktorT.antwort) return faktorT.antwort;
       if (faktorT.aktiv !== true) {
@@ -7552,7 +7616,7 @@ async function behandeln(req, context, ctx) {
        Leitung sichtbar); die Spur nennt Antrag, Betrieb und Korrekturkennung, nicht den Grund. Rumpf vor dem Code geprüft. */
     if (pfad === "korrektur-betreiberfreigabe" && req.method === "POST") {
       const kB = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("schreiben", kB, "abgewiesen", `Korrektur-Betreiberfreigabe · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Diese Freigabe gibt nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
@@ -7868,7 +7932,7 @@ async function behandeln(req, context, ctx) {
     if (pfad === "tarifwechsel" && req.method === "POST") {
       if (!tarifwechselAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kT = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
         await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Einen Tarifwechsel erfasst nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
