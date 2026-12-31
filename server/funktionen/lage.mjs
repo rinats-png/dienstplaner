@@ -15,6 +15,8 @@ import { betreibercodesLage } from "../lib/betreibercodes-lage.mjs";
 import { zustand, webhookSender, alarmWebhookUrlPruefen } from "../lib/gesund.mjs";
 import { historieLesen, historieAendern, quittieren, vorfallAnlegen, vorfallStand, PUSH_GERAETE_MAX } from "../lib/alarm-historie.mjs";
 import { kanaeleSender, alarmMailAdresse } from "../lib/alarm-kanaele.mjs";
+import { emailKonfig } from "../lib/email-design/konfig.mjs";
+import { alarmAllowlistAktiv, internerAlarmEmpfaengerPruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pushEndpunktErlaubt } from "../lib/webpush.mjs";
 import { betriebZustand, protokollAuswahl, filterWert, protokollMenge } from "../lib/betrieb-lage.mjs";
 import { tarifShadowAuswertung, tarifShadowZaehler, tarifStriktZaehler } from "../lib/tarif-weg.mjs";
@@ -67,6 +69,16 @@ async function handeln(store, rumpf, jetzt) {
   if (a === "mail") {
     const adresse = rumpf.adresse === "" ? "" : alarmMailAdresse(rumpf.adresse);
     if (rumpf.adresse !== "" && !adresse) return antwort({ fehler: "Diese Adresse ist ungültig." }, 422);
+    if (adresse && alarmAllowlistAktiv(emailKonfig(process.env), process.env)) {
+      const pruefung = internerAlarmEmpfaengerPruefen({
+        kanal: "email",
+        empfaenger: adresse,
+        konfig: emailKonfig(process.env),
+        env: process.env,
+        allowlistPflicht: true,
+      });
+      if (!pruefung.ok) return antwort({ fehler: "Diese Adresse ist nicht für interne Betreiber-Alarme freigegeben." }, 422);
+    }
     await historieAendern(store, (h) => { h.mail = adresse; });
     return antwort({ ok: true });
   }

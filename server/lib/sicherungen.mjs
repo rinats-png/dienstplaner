@@ -37,6 +37,8 @@ import { lohnartenEditorAn } from "./schalter.mjs";
 import { FRUEHERE_NUMMERN, fruehereNummern, personalnummerNorm } from "./personalnummer.mjs";
 /* W86 (Opus-Befund 2): Nachträge nach Art. 16 nur zu Datensätzen, die es nach dem Wiederherstellen gibt. */
 import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
+import { vollausgabeFreigabePruefen } from "./betriebs-richtlinien.mjs";
+export { vollausgabeFreigabePruefen } from "./betriebs-richtlinien.mjs";
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -694,23 +696,59 @@ export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
  * Ein Sicherungsschlüssel trägt seit Oktober 2026 die Kennung seines
  * Betriebs. Ältere Schlüssel ohne Kennung gelten nur in einem Raum mit
  * genau einem Betrieb — sonst wäre unklar, welchen sie meinen.
+ * Optional (`o.pilotRichtlinie`, Beschlüsse #29/#31/#32): fail-closed Prüfung
+ * auf Betreiber-Abwicklung, ausdrücklich exportberechtigte Person, zweiten
+ * Kontaktweg und zulässige Übergabeart.
  */
-export function vollausgabeBetrieb(bestand, sitzung) {
+export function vollausgabeBetrieb(bestand, sitzung, o = undefined) {
+  let freigabe = null;
+  if (o && o.pilotRichtlinie) {
+    const fr = vollausgabeFreigabePruefen(o.pilotRichtlinie.profil, o.pilotRichtlinie.antrag);
+    if (!fr.ok) {
+      return {
+        verweigert: "Die Vollausgabe erfüllt die Freigaberichtlinie nicht.",
+        status: 403,
+        code: fr.code || "RICHTLINIE_ABGEWIESEN",
+        fehler: [...fr.fehler],
+      };
+    }
+    freigabe = fr;
+  }
   const liste = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+  let zielBetrieb = null;
+  let zielModus = "leitung";
+  let zielAn = undefined;
   if (sitzung.nurSicherung) {
     /* Nr. 46: Umfang des Schlüssels (sicherungsschluessel.mjs, SK_UMFAENGE). „betrieb" liefert den Katalog der Leitung,
        ohne die Felder des Entwurfsmodells; ohne Angabe (älterer Schlüssel) bleibt es beim Katalog „sicherung". */
-    const skModus = sitzung.umfang === "betrieb" ? "leitung" : "sicherung";
+    zielModus = sitzung.umfang === "betrieb" ? "leitung" : "sicherung";
+    zielAn = false;
     if (sitzung.mandantId) {
-      const m = liste.find((x) => x && x.id === sitzung.mandantId);
-      return m ? { betrieb: exportBetrieb(m, { modus: skModus, an: false }), modus: skModus }
-        : { verweigert: "Der Betrieb dieses Schlüssels besteht nicht mehr.", status: 404 };
+      zielBetrieb = liste.find((x) => x && x.id === sitzung.mandantId) || null;
+      if (!zielBetrieb) return { verweigert: "Der Betrieb dieses Schlüssels besteht nicht mehr.", status: 404 };
+    } else if (liste.length === 1) {
+      zielBetrieb = liste[0];
+    } else {
+      return { verweigert: "Dieser ältere Sicherungsschlüssel ist keinem Betrieb zugeordnet. "
+        + "Bitte einen neuen anlegen.", status: 403 };
     }
-    if (liste.length === 1) return { betrieb: exportBetrieb(liste[0], { modus: skModus, an: false }), modus: skModus };
-    return { verweigert: "Dieser ältere Sicherungsschlüssel ist keinem Betrieb zugeordnet. "
-      + "Bitte einen neuen anlegen.", status: 403 };
+  } else {
+    const ort = eigenerBetrieb(bestand, sitzung);
+    if (!ort) return { verweigert: "Kein Betrieb vorhanden.", status: 404 };
+    zielBetrieb = ort.betrieb;
   }
-  const ort = eigenerBetrieb(bestand, sitzung);
-  return ort ? { betrieb: exportBetrieb(ort.betrieb, { modus: "leitung" }), modus: "leitung" }
-    : { verweigert: "Kein Betrieb vorhanden.", status: 404 };
+  if (freigabe && freigabe.mandantId !== zielBetrieb.id) {
+    return {
+      verweigert: "Die Vollausgabe erfüllt die Freigaberichtlinie nicht.",
+      status: 403,
+      code: "MANDANT_ABWEICHUNG",
+      fehler: ["Kontaktprofil passt nicht zu diesem Betrieb."],
+    };
+  }
+  const betrieb = zielAn === false
+    ? exportBetrieb(zielBetrieb, { modus: zielModus, an: false })
+    : exportBetrieb(zielBetrieb, { modus: zielModus });
+  return freigabe
+    ? { betrieb, modus: zielModus, uebergabe: freigabe.uebergabe }
+    : { betrieb, modus: zielModus };
 }

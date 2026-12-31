@@ -16,8 +16,8 @@ import { sendeMail } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
 import { emailKonfig } from "./email-design/konfig.mjs";
 import { vorlageRendern } from "./email-design/index.mjs";
-import { betreiberEmpfaengerErlaubt } from "./email-design/vorlagen-betrieb.mjs";
 import { historieLesen, historieAendern } from "./alarm-historie.mjs";
+import { internerAlarmEmpfaengerPruefen } from "./betriebs-richtlinien.mjs";
 
 export const alarmMailAdresse = (/** @type {unknown} */ wert) => {
   const a = typeof wert === "string" ? wert.trim() : "";
@@ -45,9 +45,9 @@ export function meldungsText(n) {
 
 /**
  * Ein Sender für alle eingerichteten Kanäle.
- * @param {{store: any, webhook?: ((n: any) => Promise<unknown>) | null, mail?: typeof sendeMail, push?: typeof sendePush}} o
+ * @param {{store: any, webhook?: ((n: any) => Promise<unknown>) | null, mail?: typeof sendeMail, push?: typeof sendePush, kundenAdressen?: Iterable<unknown>, nurAndroidPush?: boolean}} o
  */
-export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = sendePush }) {
+export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = sendePush, kundenAdressen = [], nurAndroidPush = false }) {
   return async (n) => {
     const { betreff, text } = meldungsText(n);
     const wege = [];
@@ -56,11 +56,20 @@ export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = 
     const an = alarmMailAdresse(stand && stand.mail);
     if (an) {
       const vid = alarmVorlageId(n);
-      /* Fail-closed: niemals stand.mail selbst in die Allowlist injizieren —
-         ausschließlich unverändertes process.env prüfen (fail-closed). */
+      /* Beschluss #24: Niemals stand.mail selbst in die Allowlist injizieren —
+         ausschließlich unverändertes process.env und bekannte Kundenadressen prüfen.
+         Für ki_kostenwarnung bleibt die Allowlist auch ohne gesetzte Env-Variable Pflicht. */
       const alarmEnv = process.env;
-      if (vid === "ki_kostenwarnung" && !betreiberEmpfaengerErlaubt(an, emailKonfig(alarmEnv), alarmEnv)) {
-        console.error("Alarm: KI-Kostenwarnung mangels Betreiber-Allowlist abgewiesen");
+      const empfaengerPruefung = internerAlarmEmpfaengerPruefen({
+        kanal: "email",
+        empfaenger: an,
+        kundenAdressen,
+        konfig: emailKonfig(alarmEnv),
+        env: alarmEnv,
+        allowlistPflicht: vid === "ki_kostenwarnung",
+      });
+      if (!empfaengerPruefung.ok) {
+        console.error(`Alarm: interner Mail-Empfaenger abgewiesen (${empfaengerPruefung.grund})`);
       } else {
         const gerendert = vorlageRendern(vid, {
           ...(vid === "ki_kostenwarnung" ? (n.kiPayload || {}) : {}),
@@ -85,6 +94,10 @@ export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = 
       wege.push((async () => {
         const weg = [];
         for (const g of geraete) {
+          if (nurAndroidPush && !internerAlarmEmpfaengerPruefen({ kanal: "android_push", endpoint: g && g.endpoint }).ok) {
+            console.error("Alarm: Push-Ziel nach Richtlinie #24 abgewiesen (KEIN_ANDROID_PUSH_HOST)");
+            continue;
+          }
           const r = await push(g, "CENTRIC Betrieb", betreff, "/", { dringend: n.stufe === "kritisch" });
           if (!r.ok && /** @type {any} */ (r).erloschen) weg.push(g.endpoint);
         }

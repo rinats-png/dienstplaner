@@ -54,7 +54,9 @@ import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
 import { faelligePersonen } from "./austritt.mjs";
 import { loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
+import { loeschfreigabePruefen } from "./betriebs-richtlinien.mjs";
 export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
+export { loeschfreigabePruefen } from "./betriebs-richtlinien.mjs";
 
 /** Zulässige Felder des Rumpfs. `kategorien` (F23, nur mit CENTRIC_LOESCHWEG_KONTROLLIERT): der Löschlauf nur für diese. */
 const FELDER = new Set(["vorschau", "bestaetigt", "kategorien"]);
@@ -202,13 +204,16 @@ export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
  * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null,
  *   entscheidetAlt?: boolean }} [kette]  W151: gespeicherter Betrieb und Sitzungsangaben für die übrigen Absagen
  *   der Schreibkette (loeschlaufKettenSperre); ohne roh nur die Stempelprüfung (W149).
- * @param {{ teilweise?: boolean }} [o]  F23 (c), W179: Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer
+ * @param {{ teilweise?: boolean, pilotRichtlinie?: { profil: any, antrag: any } }} [o]  F23 (c), W179: Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer
  *   gelesen). Gesperrte Kategorien werden zurückgehalten und gemeldet (`gesperrt`), das Übrige gelöscht. Vorschau und
  *   Ausführung brauchen dieselbe `kette`. Nicht zuordenbare Absagen: wie ohne Teilausführung.
  *   Mit `auftrag.kategorien` (nur bei Teilausführung) läuft nur die Auswahl; die übrigen Kategorien kommen von vornherein in
  *   die Sperrmenge (auch im Löschbuch `ohne`, damit das Nachspielen nach einer Wiederherstellung nicht mehr löscht).
+ *   Mit `o.pilotRichtlinie` (Beschlüsse #29/#30, opt-in) prüft die Ausführung fail-closed eine ausdrücklich
+ *   löschberechtigte Person plus Bestätigung über einen zweiten Kontaktweg.
  * @returns {{ fehlt: true }
  *   | { ungueltig: string }
+ *   | { richtlinieAbgewiesen: string[], code: string }
  *   | { nichts: true, bericht: string, zahlen: object, kennung: string }
  *   | { vorschau: true, bericht: string, zahlen: object, kennung: string, warnung: string|null, personen?: { name: string, austritt: string }[] }
  *   | { veraltet: true, kennung: string, bericht: string, zahlen: object }
@@ -218,6 +223,13 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
   const mandanten = sicht && Array.isArray(sicht.mandanten) ? sicht.mandanten : [];
   const i = mandanten.findIndex((x) => x && typeof x === "object" && x.id === mandantId);
   if (i < 0 || !Array.isArray(mandanten[i].personen)) return { fehlt: true };
+  if (o && o.pilotRichtlinie && auftrag && auftrag.vorschau !== true) {
+    const fr = loeschfreigabePruefen(o.pilotRichtlinie.profil, o.pilotRichtlinie.antrag);
+    if (!fr.ok) return { richtlinieAbgewiesen: [...fr.fehler], code: fr.code || "RICHTLINIE_ABGEWIESEN" };
+    if (fr.mandantId !== mandantId) {
+      return { richtlinieAbgewiesen: ["Kontaktprofil passt nicht zu diesem Betrieb."], code: "MANDANT_ABWEICHUNG" };
+    }
+  }
   const m = mandanten[i];
   /* Ungültige Fristen: nichts löschen, nie mit einem Ersatzwert (wie der Datenschutzlauf, Review WP-26 H1). */
   const ungueltig = aufbewahrungFehler(m.aufbewahrung);
