@@ -143,3 +143,91 @@ describe("F Auswertung", () => {
     expect(u.schatten).toBeNull();
   });
 });
+
+describe("W19-02 Hardening: Sperren, aktive Leitung, beschädigte Ablage, UTF-8-Rumpfgrenze", () => {
+  it("Demo-/Support-/Sicherung-/Intelligence-/Platzhalter-Sitzungen sowie leere/NaN-person -> 403; config.rumpfMax gesetzt", async () => {
+    an();
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const l = await Z.arbeitsbereich("w19-flags");
+    await fuellen(l.raum);
+    const mandantId = JSON.parse(await bestand(l.raum)).mandanten[0].id;
+    const personId = JSON.parse(await bestand(l.raum)).mandanten[0].personen.find((x) => x.rolle === "leitung").id;
+    expect(modul.config.rumpfMax).toBe(4000);
+
+    for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+      const { token } = await sitzungAnlegen({
+        bestand: l.raum, name: `Test ${flag}`, rolle: "leitung", person: personId, betrieb: 0, mandantId, [flag]: true,
+      }, 3600 * 1000);
+      const erwartet = flag === "nurSicherung" ? 401 : 403;
+      expect((await ruf(token)).status, `GET auswertung ${flag}`).toBe(erwartet);
+      expect((await ruf(token, "nachweise=1")).status, `GET nachweise ${flag}`).toBe(erwartet);
+    }
+    for (const badPerson of ["", "   ", Number.NaN, Number.POSITIVE_INFINITY]) {
+      const { token } = await sitzungAnlegen({
+        bestand: l.raum, name: "Bad Person", rolle: "leitung", person: badPerson, betrieb: 0, mandantId,
+      }, 3600 * 1000);
+      expect([401, 403], String(badPerson)).toContain((await ruf(token)).status);
+    }
+    // Fehlender `person`-Query-Parameter -> 400
+    expect((await ruf(l.token, "monat=2026-12")).status).toBe(400);
+    expect((await ruf(l.token, "person=%20&monat=2026-12")).status).toBe(400);
+    // Mehrbytiger UTF-8-Rumpf über 4000 Bytes (aber < 4000 UTF-16-Zeichen) -> 400
+    const umlautRumpf = JSON.stringify({ aktion: "erfassen", begruendung: "ä".repeat(2500) });
+    expect(umlautRumpf.length).toBeLessThan(4000);
+    expect(Buffer.byteLength(umlautRumpf, "utf8")).toBeGreaterThan(4000);
+    const req = new Request("http://127.0.0.1:3000/api/einsatzauswertung", {
+      method: "POST",
+      headers: { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "content-type": "application/json", authorization: `Bearer ${l.token}` },
+      body: umlautRumpf,
+    });
+    expect((await modul.default(req)).status).toBe(400);
+  }, LIMIT);
+
+  it("deaktivierte/ausgetretene Leitung und fehlender Mandant -> 403 auf GET ?person=&monat=", async () => {
+    an();
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const l = await Z.arbeitsbereich("w19-inaktiv");
+    await fuellen(l.raum);
+    const g = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    const lt = b.mandanten[0].personen.find((x) => x.rolle === "leitung");
+    lt.status = "inaktiv";
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, b, { durch: "Pruefung" })).ok).toBe(true);
+    expect([401, 403]).toContain((await ruf(l.token)).status);
+
+    const { token: fremdMandantTok } = await sitzungAnlegen({
+      bestand: l.raum, name: "Fremd", rolle: "leitung", person: lt.id, betrieb: 0, mandantId: "m-nicht-da",
+    }, 3600 * 1000);
+    expect([401, 403]).toContain((await ruf(fremdMandantTok)).status);
+  }, LIMIT);
+
+  it("beschädigte oder mandantenfremde Nachweis-Ablage -> 503 ABLAGE_BESCHAEDIGT ohne Überschreiben", async () => {
+    an();
+    const { nachweisSchluessel } = await import("../server/lib/einsatz-nachweis.mjs");
+    const l = await Z.arbeitsbereich("w19-corrupt");
+    await fuellen(l.raum);
+    const mandantId = JSON.parse(await bestand(l.raum)).mandanten[0].id;
+    const key = nachweisSchluessel(l.raum, mandantId);
+    const faelle = [
+      { v: 1, mandantId, eintraege: "nicht-ein-array" },
+      { v: 1, mandantId: "fremd-mandant", eintraege: [] },
+      { v: 1, mandantId, eintraege: [null] },
+    ];
+    for (const defekt of faelle) {
+      await Z.laden().setJSON(key, defekt);
+      const getRes = await ruf(l.token, "nachweise=1");
+      expect([getRes.status, getRes.daten.code], JSON.stringify(defekt)).toEqual([503, "ABLAGE_BESCHAEDIGT"]);
+      const postRes = await Z.bearer(modul.default, "/api/einsatzauswertung", l.token, {
+        methode: "POST",
+        rumpf: { aktion: "erfassen", person: "p_2", beginn: "2026-12-05T06:00", ende: "2026-12-05T16:00", pauseMin: 30, anlass: "sonstiges", begruendung: "Testgrund ausreichend lang" },
+      });
+      expect([postRes.status, postRes.daten.code], JSON.stringify(defekt)).toEqual([503, "ABLAGE_BESCHAEDIGT"]);
+      // Gespeicherter Inhalt bleibt unberührt (kein stilles Überschreiben)
+      expect(await Z.laden().get(key, { type: "json" })).toEqual(defekt);
+    }
+    // Nicht-JSON / unlesbarer Rohwert -> 503 ABLAGE_BESCHAEDIGT
+    await Z.laden().set(key, "{kaputt");
+    const rohRes = await ruf(l.token, "nachweise=1");
+    expect([rohRes.status, rohRes.daten.code]).toEqual([503, "ABLAGE_BESCHAEDIGT"]);
+  }, LIMIT);
+});

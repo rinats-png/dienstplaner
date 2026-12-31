@@ -40,6 +40,9 @@ const gibtEsNicht = () => antwort({ fehler: "Gibt es nicht." }, 404);
 const verboten = () => antwort({ fehler: "Keine Berechtigung." }, 403);
 const RUMPF_MAX = 4000;
 
+const personOk = (x) => (typeof x === "string" && x.trim().length > 0) || (typeof x === "number" && Number.isFinite(x));
+const ablageFehler = () => antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen.", code: "ABLAGE_BESCHAEDIGT" }, 503);
+
 /* Lesen, Erfassen, Entscheiden der Nachweise. Unter der Raumsperre: Monatsabschluss und Leitungsliste können sich
    zwischen Prüfung und Ablegen nicht ändern. */
 async function nachweise(req, s, rumpf) {
@@ -52,7 +55,7 @@ async function nachweise(req, s, rumpf) {
       await sitzungBeenden(merkmalAus(req));
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
-    if (rolleFrisch === "betriebsrat" || !sitzungsRolleBekannt(rolleFrisch)) return verboten();
+    if (rolleFrisch === "betreiber" || rolleFrisch === "betriebsrat" || !sitzungsRolleBekannt(rolleFrisch)) return verboten();
     const m = eigenerMandant(frisch, s);
     const jetzt = new Date();
     if (!m || !aktivePerson(m, wer, betriebstag(jetzt))) return verboten();
@@ -70,12 +73,25 @@ async function nachweise(req, s, rumpf) {
     if (!tarifNW.ok) return tarifNW.response;
     const leitung = rolleFrisch === "leitung";
     const schluessel = nachweisSchluessel(s.bestand, m.id);
-    const alt = await store().get(schluessel, { type: "json" });
-    let liste = alt && Array.isArray(alt.eintraege) ? alt.eintraege : [];
+    const spur = { rolle: rolleFrisch, person: s.person, mandantId: m.id };
+    let alt;
+    try {
+      alt = await store().get(schluessel, { type: "json" });
+    } catch {
+      await protokoll("fehler", kennung(req, s), "einsatznachweis", "Ablage unlesbar", spur).catch(() => {});
+      return ablageFehler();
+    }
+    if (alt !== null && alt !== undefined && (typeof alt !== "object" || Array.isArray(alt) || !Array.isArray(alt.eintraege)
+      || (alt.mandantId !== undefined && String(alt.mandantId) !== String(m.id))
+      || alt.eintraege.some((e) => !e || typeof e !== "object" || Array.isArray(e)))) {
+      await protokoll("fehler", kennung(req, s), "einsatznachweis", "Ablage beschädigt", spur).catch(() => {});
+      return ablageFehler();
+    }
+    let liste = alt ? alt.eintraege : [];
 
     /* Zwei Zugänge derselben Person zählen als eine (Personalnummer, auch eine frühere). */
     const leiter = leitungen(m, betriebstag(jetzt));
-    const ids = new Set([wer, ...leiter, ...liste.flatMap((e) => [e.personId, e.erfasstVon])]);
+    const ids = new Set([wer, ...leiter, ...liste.flatMap((e) => [e.personId, e.erfasstVon]).filter((x) => x !== undefined && x !== null)]);
     const gruppe = new Map([[wer, await verknuepfteImBetrieb(store(), s.bestand, m, wer)]]);
     for (const id of ids) if (!gruppe.has(id)) gruppe.set(id, await verknuepfteImBetrieb(store(), s.bestand, m, id));
     const gleich = (a, b) => selbeIdentitaet(m, a, b) || !!gruppe.get(String(a))?.has(String(b)) || !!gruppe.get(String(b))?.has(String(a));
@@ -83,7 +99,7 @@ async function nachweise(req, s, rumpf) {
 
     if (!rumpf) {
       const eigene = leitung ? liste : liste.filter((e) => e.personId === wer);
-      await protokoll("lesen", kennung(req, s), "einsatznachweis", `Liste, ${eigene.length} Einträge`, { rolle: rolleFrisch, person: s.person, mandantId: m.id });
+      await protokoll("lesen", kennung(req, s), "einsatznachweis", `Liste, ${eigene.length} Einträge`, spur);
       /* Für die Löschlauf-Vorschau der Leitung: was davon heute fällig ist. */
       const f = leitung ? await nachweiseFaellig(store(), s.bestand, m, betriebstag(jetzt)) : null;
       return mitTarifHinweis(antwort({ nachweise: eigene.map(sicht), ...(f && (f.entfernt || f.geleert) ? { faellig: f } : {}) }), tarifNW.erg);
@@ -91,7 +107,6 @@ async function nachweise(req, s, rumpf) {
     const r = rumpf.aktion === "erfassen" ? nachweisErfassen(liste, m, { wer, leitung, rumpf, jetzt, id: randomUUID() })
       : rumpf.aktion === "entscheiden" && leitung ? nachweisEntscheiden(liste, m, { wer, rumpf, jetzt, gleich })
       : { ok: false, status: rumpf.aktion === "entscheiden" ? 403 : 422, code: "AKTION", fehler: "Das ist hier nicht möglich." };
-    const spur = { rolle: rolleFrisch, person: s.person, mandantId: m.id };
     if (!r.ok) {
       await protokoll("schreiben", kennung(req, s), "abgewiesen", `Einsatznachweis: ${r.code}`, spur);
       return antwort({ fehler: r.fehler, text: r.fehler, code: r.code }, r.status);
@@ -120,7 +135,7 @@ export default async function einsatzauswertung(req) {
     if (tor) return tor;
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle)
       || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true) return verboten();
-    if (typeof s.person !== "string" && typeof s.person !== "number") return verboten();
+    if (!personOk(s.person)) return verboten();
 
     const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
@@ -130,15 +145,16 @@ export default async function einsatzauswertung(req) {
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
     const nachweisWeg = req.method === "POST" || url.searchParams.get("nachweise") === "1";
-    if (rolle !== "leitung" && !(nachweisWeg && rolle !== "betriebsrat" && sitzungsRolleBekannt(rolle))) return verboten();
+    if (rolle !== "leitung" && !(nachweisWeg && rolle !== "betreiber" && rolle !== "betriebsrat" && sitzungsRolleBekannt(rolle))) return verboten();
 
     const bz = await bremse("einsatzauswertung", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
+    if (bz.fehler) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen." }, 503);
 
     if (req.method === "POST") {
       const roh = await req.text();
       let rumpf = null;
-      try { rumpf = roh.length <= RUMPF_MAX ? JSON.parse(roh) : null; } catch { /* ungültig */ }
+      try { rumpf = Buffer.byteLength(roh, "utf8") <= RUMPF_MAX ? JSON.parse(roh) : null; } catch { /* ungültig */ }
       if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return antwort({ fehler: "Ungültig." }, 400);
       if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
       return await nachweise(req, s, rumpf);
@@ -146,16 +162,21 @@ export default async function einsatzauswertung(req) {
     if (nachweisWeg) return await nachweise(req, s, null);
 
     const monat = url.searchParams.get("monat") || "";
-    if (!MONAT.test(monat)) return antwort({ fehler: "Ungültig.", text: "Bitte Person und Monat (JJJJ-MM) angeben." }, 400);
-    const m = eigenerMandant(bestand, s);
     const person = url.searchParams.get("person");
-    const p = m && Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === person) : null;
+    if (!MONAT.test(monat) || !person || !person.trim()) {
+      return antwort({ fehler: "Ungültig.", text: "Bitte Person und Monat (JJJJ-MM) angeben." }, 400);
+    }
+    const m = eigenerMandant(bestand, s);
+    const jetzt = new Date();
+    if (!m || !aktivePerson(m, String(s.person), betriebstag(jetzt))) return verboten();
+    const p = Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === person) : null;
     if (!p) return antwort({ fehler: "Person nicht gefunden." }, 404);
     const tarifEA = await tarifWegPruefen({
       store: store(),
       s: { ...s, rolle },
       betrieb: m,
       funktionsNr: "S11",
+      stichtag: betriebstag(jetzt),
       pfad: "/api/einsatzauswertung",
       art: "lesen",
       k: kennung(req, s),
@@ -173,4 +194,4 @@ export default async function einsatzauswertung(req) {
   }
 }
 
-export const config = { path: "/api/einsatzauswertung", aktiv: () => einsatzAuswertungAn(), lesegrenze: true };
+export const config = { path: "/api/einsatzauswertung", aktiv: () => einsatzAuswertungAn(), lesegrenze: true, rumpfMax: RUMPF_MAX };

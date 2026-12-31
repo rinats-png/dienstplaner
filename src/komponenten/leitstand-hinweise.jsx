@@ -18,7 +18,12 @@ export const NICHT_BEWERTET = {
   vormonatsabweichung: "Abweichung zum Vormonat", fehlende_zeiterfassung: "fehlende Zeiterfassung",
 };
 
-const kennzeichnungGueltig = (k) => !!k && typeof k === "object"
+const sitzGesperrt = (sitz) => !sitz || sitz.demo === true || sitz.nurSicherung === true
+  || sitz.intelligence === true || sitz.platzhalter === true || sitz.support === true;
+const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
+const MONAT = /^20\d{2}-(0[1-9]|1[0-2])$/;
+
+const kennzeichnungGueltig = (k) => !!k && typeof k === "object" && !Array.isArray(k)
   && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false;
 
 function bausteinText(b) {
@@ -28,9 +33,12 @@ function bausteinText(b) {
 }
 
 function NachtlaufEntwurfInhalt({ ergebnis, funktionen = ["F12"] }) {
-  const funktionErlaubt = !ergebnis || ergebnis.funktion === undefined
-    || (typeof ergebnis.funktion === "string" && Array.isArray(funktionen) && funktionen.includes(ergebnis.funktion));
-  if (!ergebnis || typeof ergebnis !== "object" || !funktionErlaubt || !kennzeichnungGueltig(ergebnis.kennzeichnung)) {
+  const erlaubteFunktionen = Array.isArray(funktionen)
+    ? funktionen.filter((f) => typeof f === "string" && Object.hasOwn(NACHTLAUF_META, f))
+    : [];
+  const funktionErlaubt = !ergebnis
+    || (typeof ergebnis.funktion === "string" && erlaubteFunktionen.includes(ergebnis.funktion));
+  if (!ergebnis || typeof ergebnis !== "object" || Array.isArray(ergebnis) || !funktionErlaubt || !kennzeichnungGueltig(ergebnis.kennzeichnung)) {
     return <p className="c15-nl-leer" role="status">Für diesen Betrieb liegt derzeit kein gespeicherter KI-Entwurf vor.</p>;
   }
   const ant = ergebnis.antwort && typeof ergebnis.antwort === "object" ? ergebnis.antwort : null;
@@ -68,45 +76,54 @@ const NACHTLAUF_META = Object.freeze({
 });
 
 function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
+  const erlaubteFunktionen = Array.isArray(funktionen)
+    ? funktionen.filter((f) => typeof f === "string" && Object.hasOwn(NACHTLAUF_META, f))
+    : [];
   const startFunktion = start && start.ergebnis && typeof start.ergebnis.funktion === "string"
-    && funktionen.includes(start.ergebnis.funktion) && Object.hasOwn(NACHTLAUF_META, start.ergebnis.funktion)
+    && erlaubteFunktionen.includes(start.ergebnis.funktion)
     ? start.ergebnis.funktion
     : null;
-  const initialZustand = start && start.status === "geladen" && start.ergebnis && start.ergebnis.funktion !== undefined && !startFunktion
+  const initialZustand = start && start.status === "geladen" && start.ergebnis && !startFunktion
     ? { status: "geladen", ergebnis: null }
     : start;
   const [zustand, setZustand] = useState(initialZustand);
-  const [aktivFunktion, setAktivFunktion] = useState(startFunktion || funktionen[0] || "F12");
+  const [aktivFunktion, setAktivFunktion] = useState(startFunktion || erlaubteFunktionen[0] || "F12");
   const [laeuft, setLaeuft] = useState(false);
   const aktivRef = useRef(true);
   const seqRef = useRef(0);
-  const funktionenRef = useRef(funktionen);
-  funktionenRef.current = funktionen;
+  const funktionenRef = useRef(erlaubteFunktionen);
+  funktionenRef.current = erlaubteFunktionen;
   useEffect(() => {
     aktivRef.current = true;
     return () => { aktivRef.current = false; seqRef.current += 1; };
   }, []);
-  const effektivFunktion = funktionen.includes(aktivFunktion) && Object.hasOwn(NACHTLAUF_META, aktivFunktion)
+  const effektivFunktion = erlaubteFunktionen.includes(aktivFunktion)
     ? aktivFunktion
-    : (funktionen[0] || "F12");
+    : (erlaubteFunktionen[0] || "F12");
   const meta = NACHTLAUF_META[effektivFunktion] || NACHTLAUF_META.F12;
 
   const laden = async (funktion) => {
-    if (!funktionen.includes(funktion) || !Object.hasOwn(NACHTLAUF_META, funktion)) return;
+    if (!erlaubteFunktionen.includes(funktion)) return;
     const seq = ++seqRef.current;
     setAktivFunktion(funktion);
     setLaeuft(true);
     try {
       const daten = await api.leitstandNachtlauf({ funktion });
       if (!aktivRef.current || seq !== seqRef.current || !funktionenRef.current.includes(funktion)) return;
-      const roh = daten && daten.ergebnis && typeof daten.ergebnis === "object" ? daten.ergebnis : null;
-      const passend = roh && (roh.funktion === undefined || roh.funktion === funktion) ? roh : null;
+      const roh = daten && typeof daten === "object" && !Array.isArray(daten) && daten.ok !== false
+        && daten.ergebnis && typeof daten.ergebnis === "object" && !Array.isArray(daten.ergebnis)
+        ? daten.ergebnis : null;
+      const passend = roh && roh.funktion === funktion ? roh : null;
       setZustand({ status: "geladen", ergebnis: passend });
     } catch (e) {
       if (!aktivRef.current || seq !== seqRef.current) return;
       const nachricht = e && e.status === 503
         ? "Der Speicher für KI-Entwürfe ist derzeit nicht erreichbar."
-        : "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar.";
+        : e && e.status === 401
+          ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
+          : e && e.status === 403
+            ? "Für diesen KI-Entwurf fehlt die Berechtigung."
+            : "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar.";
       setZustand({ status: "fehler", fehler: nachricht });
     } finally {
       if (aktivRef.current && seq === seqRef.current) setLaeuft(false);
@@ -118,7 +135,7 @@ function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
       <div className="c15-nl-kopf">
         <strong className="c15-nl-titel">{`Gespeicherter KI-Entwurf (${meta.titel})`}</strong>
         <div className="c15-nl-aktionen">
-          {funktionen.map((f) => (
+          {erlaubteFunktionen.map((f) => (
             <Btn
               key={f}
               size="sm"
@@ -127,31 +144,35 @@ function NachtlaufEntwurf({ api, start = null, funktionen = ["F12"] }) {
               data-nachtlauf-funktion={f}
               onClick={() => laden(f)}
             >
-              {funktionen.length > 1 ? NACHTLAUF_META[f].knopfMehr : NACHTLAUF_META[f].knopf}
+              {erlaubteFunktionen.length > 1 ? NACHTLAUF_META[f].knopfMehr : NACHTLAUF_META[f].knopf}
             </Btn>
           ))}
         </div>
       </div>
       {laeuft && <p className="c15-nl-leer" role="status">Gespeicherter KI-Entwurf wird geladen …</p>}
-      {!laeuft && zustand && zustand.status === "geladen" && <NachtlaufEntwurfInhalt ergebnis={zustand.ergebnis} funktionen={funktionen} />}
+      {!laeuft && zustand && zustand.status === "geladen" && <NachtlaufEntwurfInhalt ergebnis={zustand.ergebnis} funktionen={erlaubteFunktionen} />}
       {!laeuft && zustand && zustand.status === "fehler" && <p className="c15-nl-fehler" role="alert">{zustand.fehler}</p>}
     </section>
   );
 }
 
 function Ergebnis({ e }) {
-  if (!e || typeof e !== "object" || !Object.hasOwn(HINWEIS_ARTEN, e.art)) {
+  if (!e || typeof e !== "object" || Array.isArray(e) || e.ok === false || !Object.hasOwn(HINWEIS_ARTEN, e.art)) {
     return <p role="alert">Die Hinweise sind gerade nicht verfügbar.</p>;
   }
   const rohPunkte = e.art === "fruehwarnungen" ? e.ereignisse : e.punkte;
-  const punkte = Array.isArray(rohPunkte) ? rohPunkte : [];
-  const offen = Array.isArray(e.nichtBewertet) ? e.nichtBewertet : [];
+  const punkte = (Array.isArray(rohPunkte) ? rohPunkte : [])
+    .filter((p) => p && typeof p === "object" && typeof p.satz === "string" && p.satz.trim());
+  const offen = (Array.isArray(e.nichtBewertet) ? e.nichtBewertet : [])
+    .filter((x) => typeof x === "string" && x.trim());
+  const zeitraum = typeof e.von === "string" && typeof e.bis === "string" && ISO_TAG.test(e.von) && ISO_TAG.test(e.bis)
+    ? ` ${fKurz(e.von)} bis ${fKurz(e.bis)}` : "";
   return (
     <div role="status" data-hinweise={e.art}>
-      <strong>{`${HINWEIS_ARTEN[e.art]}${e.von && e.bis ? ` ${fKurz(e.von)} bis ${fKurz(e.bis)}` : ""}`}</strong>
-      {punkte.length ? <ul>{punkte.map((p) => <li key={p.id}>{p.satz}</li>)}</ul> : <p>Keine Hinweise.</p>}
+      <strong>{`${HINWEIS_ARTEN[e.art]}${zeitraum}`}</strong>
+      {punkte.length ? <ul>{punkte.map((p, idx) => <li key={p.id ?? idx}>{p.satz}</li>)}</ul> : <p>Keine Hinweise.</p>}
       {e.abgeschnitten && <p>Es werden nur die ersten Hinweise gezeigt.</p>}
-      {offen.length > 0 && <p>{`Nicht bewertet: ${offen.map((x) => NICHT_BEWERTET[x] || x).join(", ")}.`}</p>}
+      {offen.length > 0 && <p>{`Nicht bewertet: ${offen.map((x) => (Object.hasOwn(NICHT_BEWERTET, x) ? NICHT_BEWERTET[x] : x)).join(", ")}.`}</p>}
       {e.zusammenfassung && e.zusammenfassung.verfuegbar === true
         && typeof e.zusammenfassung.text === "string" && e.zusammenfassung.text.trim()
         && kennzeichnungGueltig(e.zusammenfassung.kennzeichnung) && (
@@ -163,11 +184,11 @@ function Ergebnis({ e }) {
 }
 
 export function LeitstandHinweise({ sitz, api = SP, start = null, nachtlaufStart = null }) {
-  if (!auswertungAn("leitstandHinweise") || !sitz || !sitz.person || !["leitung", "planer"].includes(sitzRolle(sitz))) return null;
-  return <Karte api={api} start={start} nachtlaufStart={nachtlaufStart} leitung={sitzRolle(sitz) === "leitung"} />;
+  if (!auswertungAn("leitstandHinweise") || sitzGesperrt(sitz) || !sitz.person || !["leitung", "planer"].includes(sitzRolle(sitz))) return null;
+  return <Karte sitz={sitz} api={api} start={start} nachtlaufStart={nachtlaufStart} leitung={sitzRolle(sitz) === "leitung"} />;
 }
 
-function Karte({ api, start, nachtlaufStart, leitung }) {
+function Karte({ sitz, api, start, nachtlaufStart, leitung }) {
   const [ym, setYm] = useState((start && start.ym) || heute().slice(0, 7));
   const [ergebnis, setErgebnis] = useState(start);
   const [fehler, setFehler] = useState(null);
@@ -175,26 +196,41 @@ function Karte({ api, start, nachtlaufStart, leitung }) {
   const aktivRef = useRef(true);
   const seqRef = useRef(0);
   const leitungRef = useRef(leitung);
+  const sitzRef = useRef(sitz);
   leitungRef.current = leitung;
+  sitzRef.current = sitz;
   useEffect(() => {
     aktivRef.current = true;
     return () => { aktivRef.current = false; seqRef.current += 1; };
   }, []);
 
   const laden = async (art) => {
-    if (art === "briefing" && !leitungRef.current) return;
+    if (sitzGesperrt(sitzRef.current)) return;
+    if (art !== "fruehwarnungen" && art !== "abschluss" && !(art === "briefing" && leitungRef.current)) return;
+    if (art === "abschluss" && !MONAT.test(ym)) {
+      setErgebnis(null);
+      setFehler("Bitte einen gültigen Monat (JJJJ-MM) wählen.");
+      return;
+    }
     const seq = ++seqRef.current;
     setLaeuft(true); setFehler(null); setErgebnis(null);
     try {
       const daten = await api.leitstandHinweise(art === "abschluss" ? { art, ym } : { art });
-      if (!aktivRef.current || seq !== seqRef.current) return;
+      if (!aktivRef.current || seq !== seqRef.current || sitzGesperrt(sitzRef.current)) return;
       if (art === "briefing" && !leitungRef.current) return;
-      setErgebnis(daten && typeof daten === "object" ? daten : null);
-      if (!daten || typeof daten !== "object") setFehler("Die Hinweise sind gerade nicht verfügbar.");
+      const gueltig = !!daten && typeof daten === "object" && !Array.isArray(daten) && daten.ok !== false && daten.art === art;
+      setErgebnis(gueltig ? daten : null);
+      if (!gueltig) setFehler("Die Hinweise sind gerade nicht verfügbar.");
     }
     catch (e) {
       if (!aktivRef.current || seq !== seqRef.current) return;
-      setFehler(e && e.code === "aufwand" ? "Der Betrieb ist für diese Auswertung in einem Zug zu groß." : "Die Hinweise sind gerade nicht verfügbar.");
+      setFehler(e && e.code === "aufwand"
+        ? "Der Betrieb ist für diese Auswertung in einem Zug zu groß."
+        : e && e.status === 401
+          ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
+          : e && e.status === 403
+            ? "Für diese Hinweise fehlt die Berechtigung."
+            : "Die Hinweise sind gerade nicht verfügbar.");
     }
     finally { if (aktivRef.current && seq === seqRef.current) setLaeuft(false); }
   };
@@ -210,12 +246,12 @@ function Karte({ api, start, nachtlaufStart, leitung }) {
   return (
     <Card className="kachel-karte auswertung-karte" data-leitstand-hinweise>
       <div className="kachel-karte-kopf"><strong>Leitstand-Hinweise · Hinweise auf Abruf</strong></div>
-      <div>Feste Regeln ohne KI auf dem gespeicherten Stand. Nur zum Lesen, ohne Namen.</div>
+      <div>Feste Regeln ohne KI auf dem gespeicherten Stand. Nur zum Lesen, ohne Namen. Vor einem Einsatz zur Leistungs- oder Verhaltenskontrolle ist die zuständige Vertretung zu beteiligen (§ 87 Abs. 1 Nr. 6 BetrVG; im öffentlichen Dienst bzw. bei kirchlichen Trägern entsprechend PersVG/MAV).</div>
       <div className="zeilenkachel">
         <Btn disabled={laeuft} onClick={() => laden("fruehwarnungen")}>{HINWEIS_ARTEN.fruehwarnungen}</Btn>
         {leitung && <Btn disabled={laeuft} onClick={() => laden("briefing")}>{HINWEIS_ARTEN.briefing}</Btn>}
         <Field label="Monat für den Abschluss"><Inp type="month" value={ym} disabled={laeuft}
-          onChange={(ev) => { setYm(ev.target.value); setErgebnis(null); }} /></Field>
+          onChange={(ev) => { seqRef.current += 1; setLaeuft(false); setYm(ev.target.value); setErgebnis(null); setFehler(null); }} /></Field>
         <Btn disabled={laeuft || !ym} onClick={() => laden("abschluss")}>{HINWEIS_ARTEN.abschluss}</Btn>
       </div>
       {laeuft && <p role="status">Wird berechnet …</p>}
