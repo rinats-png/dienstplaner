@@ -14,7 +14,7 @@
         Allowlist-Übernahme von `CLAMD_CONF_*`.
      3. `deploy/dok-lokal/ocr-lokal/Dockerfile`: Digest-gepinntes Basisbild,
         Non-Root `1000:1000`, `tesseract` (`deu`) + Poppler (`pdftoppm`,
-        `pdfinfo`, `pdftotext`), Port `8080`, `read_only: true`-tauglich,
+        `pdfinfo`), Port `8080`, `read_only: true`-tauglich,
         G3-Vorlagenlesbarkeit (`vorlageUnlesbar === []`).
      4. `deploy/dok-lokal/ocr-lokal/server.mjs`:
         - statische Härtung: nur `execFile` mit Array-Argumenten (`shell: false`),
@@ -224,7 +224,7 @@ describe("SURGE-W39: Container-Vertragsprüfung clamav-lokal/Dockerfile & ocr-lo
       expect(z).not.toMatch(/:latest\b/i);
     }
 
-    // Tesseract (deu) + Poppler (pdftoppm, pdfinfo, pdftotext), kein curl/ssh-Nachladen
+    // Tesseract (deu) + Poppler (pdftoppm, pdfinfo), kein curl/ssh-Nachladen
     expect(df).toMatch(/\btesseract-ocr\b/);
     expect(df).toMatch(/\btesseract-ocr-data-deu\b/);
     expect(df).toMatch(/\bpoppler-utils\b/);
