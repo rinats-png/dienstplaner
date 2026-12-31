@@ -488,6 +488,18 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     }, "2025-07-01")).toBe("E1");
     expect(einheitAm({
       zugehoerigkeit: [
+        { ab: "   ", einheitId: "E_WS" },
+        { ab: "", einheitId: "E0" },
+      ],
+    }, "2025-07-01")).toBe("E0");
+    expect(einheitAm({
+      zugehoerigkeit: [
+        { ab: " 2026-01-01 ", einheitId: "E2" },
+        { ab: "2025-01-01", einheitId: "E1" },
+      ],
+    }, "2025-07-01")).toBe("E1");
+    expect(einheitAm({
+      zugehoerigkeit: [
         { ab: "2025-01-01", einheitId: "E1" },
         { ab: "2025-01-01", einheitId: "E2" },
       ],
@@ -506,6 +518,8 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     m.ausschreibungen = [
       { id: "as-bad", datum: "kaputt", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
       { id: "as-bad-ws", datum: "   ", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
+      { id: "as-bad-cal", datum: "2027-02-31", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
+      { id: "as-bad-cal-wd", datum: "2027-02-31", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T07:00:00.000Z`, text: "alt" }], vergebenAn: null },
       { id: "as-bad-num", datum: 20270101, dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T07:00:00.000Z`, text: "alt" }], vergebenAn: null },
       { id: "as-empty", datum: "", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
       { id: "as-undef", dienstId: "F", einheitId: "E1", status: "offen", bewerbungen: [], vergebenAn: null },
@@ -515,15 +529,19 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     neu.mandanten[0].ausschreibungen = [
       { ...m.ausschreibungen[0], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "neu" }] },
       { ...m.ausschreibungen[1], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "neu" }] },
-      { ...m.ausschreibungen[2], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "geaendert" }] },
-      { ...m.ausschreibungen[3], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "leer-ok" }] },
-      { ...m.ausschreibungen[4], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "undef-ok" }] },
+      { ...m.ausschreibungen[2], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "neu" }] },
+      { ...m.ausschreibungen[3], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "geaendert" }] },
+      { ...m.ausschreibungen[4], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "geaendert" }] },
+      { ...m.ausschreibungen[5], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "leer-ok" }] },
+      { ...m.ausschreibungen[6], bewerbungen: [{ personId: "ma1", zeit: `${HEUTE}T08:00:00.000Z`, text: "undef-ok" }] },
     ];
     const erg = zusammenfuehren(alt, neu, { rolle: "mitarbeiter", person: "ma1", betrieb: 0 });
     expect(erg.verweigert).toBeUndefined();
     const liste = erg.mandanten[0].ausschreibungen;
     expect(liste.find((a) => a.id === "as-bad").bewerbungen).toEqual([]);
     expect(liste.find((a) => a.id === "as-bad-ws").bewerbungen).toEqual([]);
+    expect(liste.find((a) => a.id === "as-bad-cal").bewerbungen).toEqual([]);
+    expect(liste.find((a) => a.id === "as-bad-cal-wd").bewerbungen[0].text).toBe("alt");
     expect(liste.find((a) => a.id === "as-bad-num").bewerbungen[0].text).toBe("alt");
     expect(liste.find((a) => a.id === "as-empty").bewerbungen).toHaveLength(1);
     expect(liste.find((a) => a.id === "as-undef").bewerbungen).toHaveLength(1);
@@ -531,10 +549,11 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     // Rückzug auf Ausschreibung mit ungültigem Datum bleibt zulässig
     const rueckzug = structuredClone(alt);
     rueckzug.mandanten[0].ausschreibungen = rueckzug.mandanten[0].ausschreibungen.map((a) => (
-      a.id === "as-bad-num" ? { ...a, bewerbungen: [] } : a
+      a.id === "as-bad-num" || a.id === "as-bad-cal-wd" ? { ...a, bewerbungen: [] } : a
     ));
     const ergRueck = zusammenfuehren(alt, rueckzug, { rolle: "mitarbeiter", person: "ma1", betrieb: 0 });
     expect(ergRueck.verweigert).toBeUndefined();
     expect(ergRueck.mandanten[0].ausschreibungen.find((a) => a.id === "as-bad-num").bewerbungen).toEqual([]);
+    expect(ergRueck.mandanten[0].ausschreibungen.find((a) => a.id === "as-bad-cal-wd").bewerbungen).toEqual([]);
   });
 });

@@ -560,7 +560,7 @@ function ausschreibungenZusammen(alt, neu, ich) {
        (Review #361, W13-B); zurückziehen bleibt möglich wie in der Oberfläche. Still übergangen. */
     if (gleich(altMeine, meineRoh)) return a;
     const datumGesetzt = a.datum !== undefined && a.datum !== null && a.datum !== "";
-    const datumGueltig = typeof a.datum === "string" && DATUM.test(a.datum);
+    const datumGueltig = typeof a.datum === "string" && DATUM.test(a.datum) && kalendertagEcht(a.datum);
     const datumGesperrt = datumGesetzt && (!datumGueltig || a.datum < heute);
     if ((!ausschreibungOffen(a) || datumGesperrt) && meineB.length) return a;
     return { ...a, bewerbungen: [...fremdeB, ...meineB] };
