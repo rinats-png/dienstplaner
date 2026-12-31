@@ -252,6 +252,7 @@ export function TarifwechselKarte({
     setAktionLaeuft(true);
     setServerFehler(null);
     setServerMeldung(null);
+    const code = istBetreiber ? zweifaktorCode.trim() : "";
     try {
       const res = await f(`${serverBasis}/api/tarifwechsel/vormerken`, {
         method: "POST",
@@ -263,6 +264,7 @@ export function TarifwechselKarte({
           kennzahlen: zielKennzahlen,
           stichtag,
           ...(proMaxMitarbeiter !== undefined ? { proMaxMitarbeiter } : {}),
+          ...(code ? { zweifaktor: code } : {}),
         }),
       });
       const daten = await res.json().catch(() => ({}));
@@ -285,6 +287,7 @@ export function TarifwechselKarte({
     } catch {
       setServerFehler("Vormerkung konnte nicht gespeichert werden.");
     } finally {
+      if (istBetreiber) setZweifaktorCode("");
       setAktionLaeuft(false);
     }
   };
@@ -295,6 +298,7 @@ export function TarifwechselKarte({
     setAktionLaeuft(true);
     setServerFehler(null);
     setServerMeldung(null);
+    const code = istBetreiber ? zweifaktorCode.trim() : "";
     try {
       const res = await f(`${serverBasis}/api/tarifwechsel/zuruecknehmen`, {
         method: "POST",
@@ -303,6 +307,7 @@ export function TarifwechselKarte({
           ...(mandantId ? { mandantId } : {}),
           stichtag,
           grund: "Über Tarifwechsel-Karte zurückgenommen",
+          ...(code ? { zweifaktor: code } : {}),
         }),
       });
       const daten = await res.json().catch(() => ({}));
@@ -315,6 +320,7 @@ export function TarifwechselKarte({
     } catch {
       setServerFehler("Vormerkung konnte nicht zurückgenommen werden.");
     } finally {
+      if (istBetreiber) setZweifaktorCode("");
       setAktionLaeuft(false);
     }
   };

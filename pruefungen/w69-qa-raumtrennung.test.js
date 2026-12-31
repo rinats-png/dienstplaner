@@ -165,7 +165,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const twB = await aufruf(twHandler, "/api/tarifwechsel/vormerken", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { bestand: RAUM_B, mandantId: "m-b", tarif: "basis", preisversion: "2026-12-19", stichtag: "2026-12-20", kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 } },
+      rumpf: { bestand: RAUM_B, mandantId: "m-b", tarif: "basis", preisversion: "2026-12-19", stichtag: "2026-12-20", kennzahlen: { aktiveMitarbeiter: 101, standorte: 1 }, zweifaktor: codeBetreiberA() },
     });
     expect(twB.status).toBe(200);
 
