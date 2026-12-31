@@ -52,6 +52,7 @@ import { besetzung } from "./engine/plan.mjs";
 import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./engine/befunde.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
+import { nachgeben } from "./nachgeben.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { modulprotokollFaellig, modulprotokollUeberGrenze } from "./branchenmodule.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
@@ -79,12 +80,34 @@ export const VORSCHLAG_FRIST = Object.freeze({ hoechstMs: 24 * 60 * 60 * 1000 })
     - gesamtEintraege: Summe aller Einteilungen (100000, etwa 25 MB) — das ist die engere globale Grenze; gesamt (2000 Vorschläge) greift erst bei
       sehr kleinen Vorschlägen (im Mittel höchstens 50 Einteilungen). Bei 10000 je Raum füllen erst zehn Räume mit Höchstlast die globale Grenze. */
 export const VORSCHLAG_HOECHST = Object.freeze({ jeBesitzer: 5, jeRaum: 30, jeRaumEintraege: 10000, gesamt: 2000, gesamtEintraege: 100000 });
+/** Drosselung schwerer synchroner Übernahme-Prüfungen im Hauptprozess (R2, analog VERBESSERN_PAUSE): ab `abMs` Dauer folgt für den Raum eine
+    Pause von `faktor` mal der Dauer. Die Bestätigung einer eben geprüften Auswahl und die bestätigte Rücknahme bleiben frei. `uebernahmePruefen`
+    und `uebernahmeAnwenden` selbst laufen synchron in `engine/planer-uebernahme.mjs`; `uebernahmeAusfuehren` gibt an den Phasengrenzen davor
+    und danach über `nachgeben()` (`setImmediate`) je eine Runde der Ereignisschleife frei — bei vollständig erhaltener Atomizität unter
+    `unterRaumsperre` und `erwarteterStand`. */
+export const UEBERNAHME_PAUSE = Object.freeze({ abMs: 250, faktor: 4 });
+/** Räume mit anstehender reiner Übernahme-Prüfung; Ende der Pause je Raum (performance.now). */
+const PRUEFT = new Set(), PAUSE = new Map();
 
 /** Nur für Prüfungen (Fehler- und Konfliktinjektion). Wirkt ausschließlich unter vitest (process.env.VITEST); im Betrieb wird es nie
     gelesen, auch wenn jemand es setzt. `freigabe` gibt es bewusst nicht. */
-export const _pruefhaken = Object.seal({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null });
-const KEINE_HAKEN = Object.freeze({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null });
+export const _pruefhaken = Object.seal({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null, dauerMs: null, vorLesen: null });
+const KEINE_HAKEN = Object.freeze({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null, dauerMs: null, vorLesen: null });
 const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : KEINE_HAKEN);
+
+const pausiert = (raum) => {
+  if ((PAUSE.get(raum) || 0) > performance.now()) return true;
+  PAUSE.delete(raum);
+  return false;
+};
+/** Synchron rechnen und die Pause des Raums nach der Dauer setzen (analog VERBESSERN_PAUSE). */
+function gemessen(raum, f) {
+  const t = performance.now();
+  try { return f(); } finally {
+    const ms = haken().dauerMs ?? performance.now() - t;
+    if (ms >= UEBERNAHME_PAUSE.abMs) PAUSE.set(raum, performance.now() + UEBERNAHME_PAUSE.faktor * ms);
+  }
+}
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -102,7 +125,7 @@ const STATUS = Object.freeze({
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
   "eintrag-abgelehnt": 422, "nachpruefung-nicht-bestanden": 422, "nicht-planungsreif": 422, "vorschlag-ungueltig": 422,
   "rueckgaengig-ungueltig": 422, "betrieb-ungueltig": 422, "bestand-grenze": 422,
-  "zu-viele-vorschlaege": 429, "planer-ausgelastet": 429,
+  "zu-viele-vorschlaege": 429, "planer-ausgelastet": 429, "pruefung-kurz-warten": 429,
   "pruefung-fehlgeschlagen": 500, "anwendung-fehlgeschlagen": 500, "schreiben-unklar": 500,
   "schreiben-fehlgeschlagen": 503, "planer-geschlossen": 503,
   /* Zustand (409): Planer-Freigabe und -Schalter, Zeit/Abschluss, Mehrfachklick, Konflikt, Grenze des Protokolls. */
@@ -148,9 +171,11 @@ function besitzAus(sitzung, mandantId) {
 }
 const gleicherBesitz = (a, b) => a.raum === b.raum && a.mandantId === b.mandantId && a.wer === b.wer;
 
-/** Abgelaufene Vorschläge löschen. */
+/** Abgelaufene Vorschläge und abgelaufene Raum-Pausen löschen. */
 export function vorschlaegeAufraeumen(jetztMs = Date.now()) {
   for (const [id, v] of VORSCHLAEGE) if (jetztMs > v.gueltigBisMs) VORSCHLAEGE.delete(id);
+  const jetztPerf = performance.now();
+  for (const [raum, bis] of PAUSE) if (bis <= jetztPerf) PAUSE.delete(raum);
 }
 
 /** Den Vorschlag holen — nur für den Besitzer. { v } oder { code }. */
@@ -168,7 +193,7 @@ const grenzen = () => haken().hoechst || VORSCHLAG_HOECHST;
 const groesse = (v) => (v.vorschlag && Array.isArray(v.vorschlag.gesetzt) ? v.vorschlag.gesetzt.length : 0);
 
 /** Nur für Prüfungen. */
-export const _vorschlaege = { anzahl: () => VORSCHLAEGE.size, leeren: () => VORSCHLAEGE.clear(), roh: (id) => VORSCHLAEGE.get(id) || null };
+export const _vorschlaege = { anzahl: () => VORSCHLAEGE.size, leeren: () => { VORSCHLAEGE.clear(); PAUSE.clear(); }, roh: (id) => VORSCHLAEGE.get(id) || null };
 
 /* Alle 10 Minuten aufräumen, auch ohne Zugriff (unref: hält den Prozess nicht am Leben). */
 setInterval(() => vorschlaegeAufraeumen(), 10 * 60 * 1000).unref();
@@ -613,12 +638,17 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
   if (v.laeuft) return nein("uebernahme-laeuft");
   const a = auswahlAus(rumpf.auswahl, v.vorschlag.gesetzt);
   if (a.code) return nein(a.code);
+  /* Reine Prüfung (schreibt nichts): je Raum steht höchstens eine an (analog VERBESSERN_PAUSE). */
+  const raum = String(sitzung.bestand);
+  if (!bestaetigt && PRUEFT.has(raum)) return nein("pruefung-kurz-warten");
   /* Mehrfachklick: die Marke steht VOR dem ersten await; eine zweite Anfrage mit derselben Kennung bekommt 409. */
   /* Nur wer die Marke gesetzt hat, nimmt sie wieder weg (eine Prüfung ohne Bestätigung löscht nie die Marke einer laufenden Übernahme). */
   const markeGesetzt = bestaetigt;
   if (markeGesetzt) v.laeuft = true;
+  else PRUEFT.add(raum);
   try {
-    return await unterRaumsperre(String(sitzung.bestand), async () => {
+    return await unterRaumsperre(raum, async () => {
+      if (!bestaetigt && haken().vorLesen) await haken().vorLesen();
       const mit = await bestandLesenStreng(store, sitzung.bestand);
       const m = eigener(mit, sitzung);
       if (!m || String(m.id) !== v.besitz.mandantId) return nein("vorschlag-unbekannt");
@@ -640,10 +670,16 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       const rechen = planerRechenstand(ev ? ev.sicht : m);
       if ((v.nachtraege || null) !== rechen.nachtraege) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       const mr = rechen.m;
+      const stand = JSON.stringify([mit.stand, mit.zeit]);
+      const gewaehlt = `${heute}|${rumpf.auswahl.slice().sort((x, y) => x - y).join(",")}`;
+      const eben = v.geprueft && v.geprueft.gewaehlt === gewaehlt && v.geprueft.stand === stand ? v.geprueft : null;
       /* Tageszuordnung der Springerdienste (planer-uebernahme.mjs, Kopf): im Entwurfsweg steht sie als `einheit` an der Entwurfszelle und gilt
          erst mit der Veröffentlichung (planer-entwurfsziel.mjs); `einsatzbereiche` des veröffentlichten Stands bleibt unberührt. */
       if (!bestaetigt) {
-        const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext));
+        if (pausiert(raum)) return nein("pruefung-kurz-warten");
+        await nachgeben();
+        const p = /** @type {any} */ (gemessen(raum, () => uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext)));
+        if (VORSCHLAEGE.get(v.id) === v) v.geprueft = { gewaehlt, stand, frisch: p.ok === true };
         if (!p.ok) {
           if (p.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
           return nein(p.grund, abgelehntAus(p));
@@ -651,12 +687,18 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
         return { status: 200, ausgang: "erfolg", spur: `Planvorschlag geprüft: ${p.eintraege.length} Einteilungen`,
           daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length } };
       }
-      const r = /** @type {any} */ (uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext));
+      if (pausiert(raum) && !(eben && eben.frisch)) return nein("pruefung-kurz-warten");
+      /* R2: Ereignisschleife vor und nach der synchronen Übernahme-Rechnung freigeben (setImmediate); die Raumsperre (AsyncLocalStorage)
+         und der erwartete Stand bleiben vollständig erhalten. */
+      await nachgeben();
+      const r = /** @type {any} */ (gemessen(raum, () => uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext)));
       if (!r.ok) {
+        v.geprueft = null;
         /* Der Stand hat sich seit dem Vorschlag geändert: der Vorschlag ist verbraucht, ein neuer muss gerechnet werden. */
         if (r.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
         return nein(r.grund, abgelehntAus(r));
       }
+      await nachgeben();
       const id = `pu-${randomBytes(16).toString("hex")}`;
       let neuM, satz;
       if (ev) {
@@ -678,11 +720,12 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       let verdraengt = 0;
       while (saetze.length > RUECKGAENGIG_GRENZE.saetze) { saetze.shift(); verdraengt += 1; }
       neuM = { ...neuM, [RUECKGAENGIG_FELD]: saetze };
-      const w = await schreiben(store, String(sitzung.bestand), mit, m, neuM, "Planvorschlag",
+      const w = await schreiben(store, raum, mit, m, neuM, "Planvorschlag",
         (x) => rueckgaengigListe(x).some((s) => s.id === id), sitzung);
       if (!w.ok) return nein(w.code);
       v.zustand = "uebernommen";
       v.vorschlag = null;
+      v.geprueft = null;
       return { status: 200, ausgang: "erfolg", spur: `Planvorschlag übernommen: ${r.protokoll.anzahl} Einteilungen`,
         daten: { ok: true, geschrieben: true, uebernahme: id, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum,
           rueckgaengigBis: satz.aufbewahrenBis, rueckgaengigVerdraengt: verdraengt, mitteilungen: { versandt: false, planFreigegeben: r.mitteilungen.planFreigegeben, betroffenePersonen: r.mitteilungen.betroffenePersonen },
@@ -690,6 +733,7 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
     });
   } finally {
     if (markeGesetzt) v.laeuft = false;
+    else PRUEFT.delete(raum);
   }
 }
 

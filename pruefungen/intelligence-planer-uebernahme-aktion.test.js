@@ -79,6 +79,9 @@ afterEach(() => {
   S.A._pruefhaken.vorSchreiben = null;
   S.A._pruefhaken.hoechst = null;
   S.A._pruefhaken.erklaerung = null;
+  S.A._pruefhaken.dauerMs = null;
+  S.A._pruefhaken.vorLesen = null;
+  S.A._vorschlaege.leeren();
   vi.setSystemTime(new Date(T0));
   frei(false);
 });
@@ -1088,5 +1091,55 @@ describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberent
     expect(S.A.planerAktionErlaubt({ ...basis, support: true })).toBe(false);
     expect(S.A.planerAktionErlaubt({ ...basis, nurSicherung: true })).toBe(false);
     expect(S.A.planerAktionErlaubt({ ...basis, demo: true })).toBe(false);
+  });
+
+  it("R2: UEBERNAHME_PAUSE drosselt wiederholte schwere Prüfungen, lässt Bestätigung der geprüften Auswahl frei, serialisiert reine Prüfungen und gibt die Ereignisschleife frei", async () => {
+    expect(S.A.UEBERNAHME_PAUSE).toEqual({ abMs: 250, faktor: 4 });
+    const r = await raum();
+    frei(true);
+    const v = await vorschlag(r);
+    expect(v.status).toBe(201);
+
+    /* 1) Parallele reine Prüfungen desselben Raums (zwei Nutzer mit eigenen Vorschlägen): eine prüft, die andere bekommt 429 pruefung-kurz-warten */
+    const v2 = await vorschlag(r, r.t.LT2);
+    expect(v2.status).toBe(201);
+    let freigeben, gestartet;
+    const warten = new Promise((res) => { freigeben = res; });
+    const imLesen = new Promise((res) => { gestartet = res; });
+    S.A._pruefhaken.vorLesen = async () => { gestartet(); await warten; };
+    const pA = uebernehmen(v.vorschlag, [0], r.t.LT, false);
+    await imLesen;
+    const pB = await uebernehmen(v2.vorschlag, [0], r.t.LT2, false);
+    freigeben();
+    S.A._pruefhaken.vorLesen = null;
+    expect([pB.status, pB.code]).toEqual([429, "pruefung-kurz-warten"]);
+    expect((await pA).status).toBe(200);
+
+    /* 2) Lange Prüfung setzt Raum-Pause: weitere unbestätigte Prüfung und ungeprüfte Auswahl -> 429 pruefung-kurz-warten */
+    S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+    const langPruef = await uebernehmen(v.vorschlag, [0, 1], r.t.LT, false);
+    S.A._pruefhaken.dauerMs = null;
+    expect(langPruef.status).toBe(200);
+    const gebremstPruef = await uebernehmen(v.vorschlag, [0, 1], r.t.LT, false);
+    expect([gebremstPruef.status, gebremstPruef.code]).toEqual([429, "pruefung-kurz-warten"]);
+    const gebremstAndere = await uebernehmen(v.vorschlag, [0], r.t.LT, true);
+    expect([gebremstAndere.status, gebremstAndere.code]).toEqual([429, "pruefung-kurz-warten"]);
+
+    /* 3) Bestätigung genau der eben geprüften Auswahl läuft auch in der Pause durch, gibt per setImmediate die Ereignisschleife frei und bleibt atomar */
+    let runden = 0;
+    let aktiv = true;
+    const zaehlen = () => {
+      if (!aktiv) return;
+      runden += 1;
+      setImmediate(zaehlen);
+    };
+    setImmediate(zaehlen);
+    const u = await uebernehmen(v.vorschlag, [0, 1], r.t.LT, true);
+    aktiv = false;
+    expect([u.status, u.geschrieben, u.anzahl]).toEqual([200, true, 2]);
+    expect(runden).toBeGreaterThanOrEqual(2);
+    const m = await gespeichert(r.name);
+    expect(m.planerRueckgaengig).toHaveLength(1);
+    expect(m.planerRueckgaengig[0].id).toBe(u.uebernahme);
   });
 });

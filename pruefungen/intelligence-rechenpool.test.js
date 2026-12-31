@@ -11,7 +11,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { rechenpoolErzeugen, rechenpoolGrenzen, rechenpoolVorpruefung, umgebungFuerFaden, speicherHoechstMb, ergebnisGroesse,
-  RECHENPOOL_VORGABEN, RECHENPOOL_CODES as C, RECHENPOOL_FREIGABE, RECHENPOOL_FADEN_BUDGET_MAX_MB, UMGEBUNG_ERLAUBT } from "../server/lib/planer-rechenpool.mjs";
+  RECHENPOOL_VORGABEN, RECHENPOOL_CODES as C, RECHENPOOL_FREIGABE, RECHENPOOL_FADEN_BUDGET_MAX_MB, RECHENPOOL_MODUL_VORGABEN_BUDGET_MB,
+  CLIENT_FRIST_OHNE_FORTSCHRITT_MS, maxWartezeitMs, UMGEBUNG_ERLAUBT } from "../server/lib/planer-rechenpool.mjs";
 import { RECHENWORKER_MARKE } from "../server/lib/planer-rechenworker.mjs";
 import { VERHALTEN as V, MARKE } from "./hilfen/rechenpool-testworker.mjs";
 
@@ -83,6 +84,20 @@ describe("Grenzen: konfigurierbar, vorläufig (FREIGABE OFFEN), sichere Vorgabew
     expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: 0 }).fehlend).toContain("SPEICHER_LIMIT_RISIKO");
     expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: NaN }).fehlend).toContain("SPEICHER_LIMIT_RISIKO");
     expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 384, jungMb: 48 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: 1536 }).bereit).toBe(true);
+  });
+  it("R4/R5/R7: Modul-Default-Rechnung (2322 MiB), Wartezeit-Hinweis (285 s > 240 s) und jeRaum-Kappung an warteschlange", () => {
+    expect(RECHENPOOL_MODUL_VORGABEN_BUDGET_MB).toBe(2322);
+    expect(rechenpoolGrenzen({ warteschlange: 8, jeRaum: 10 }).jeRaum).toBe(8);
+    expect(rechenpoolGrenzen({ warteschlange: 8 }).jeRaum).toBe(8);
+    const vor = rechenpoolVorpruefung({ worker: 2, warteschlange: 8, laufzeitMs: 90_000, terminateMs: 5_000 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(vor.gekappt).toContain("jeRaum");
+    expect(maxWartezeitMs(vor.grenzen)).toBe(285_000);
+    expect(vor.maxWarteMs).toBe(285_000);
+    expect(vor.maxWarteMs).toBeGreaterThan(CLIENT_FRIST_OHNE_FORTSCHRITT_MS);
+    expect(vor.hinweise).toEqual(["WARTEZEIT_UEBER_CLIENT_FRIST"]);
+    const kurz = rechenpoolVorpruefung({ worker: 2, warteschlange: 4, laufzeitMs: 90_000, terminateMs: 5_000 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(kurz.maxWarteMs).toBe(95_000);
+    expect(kurz.hinweise).toEqual([]);
   });
 });
 

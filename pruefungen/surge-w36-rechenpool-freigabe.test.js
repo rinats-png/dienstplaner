@@ -11,6 +11,9 @@ import {
   RECHENPOOL_BEREICH,
   RECHENPOOL_CODES as C,
   RECHENPOOL_WPI9_IONOS_NACHWEIS,
+  RECHENPOOL_MODUL_VORGABEN_BUDGET_MB,
+  CLIENT_FRIST_OHNE_FORTSCHRITT_MS,
+  maxWartezeitMs,
   UMGEBUNG_ERLAUBT,
   PLANWIRKUNG_AUS,
   planwirkungForm,
@@ -166,7 +169,7 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
       "BETREIBERFREIGABE_ENDWERTE",
     ]);
 
-    // Grenzen innerhalb RECHENPOOL_BEREICH, aber unterhalb des gemessenen 400-MA-IONOS-Bedarfs (1127 ms / 167.8 MB RSS)
+    // Grenzen innerhalb RECHENPOOL_BEREICH, aber unterhalb des gemessenen 400-MA-IONOS-Bedarfs App #132 (3069 ms / 161.6 MB 1-Faden-RSS / 216.7 MB 2-Faden-Gesamt-RSS)
     const zuKnapp = rechenpoolFreigabeBericht(
       { worker: 1, laufzeitMs: 1000, speicherMb: 64, jungMb: 8 },
       {
@@ -178,6 +181,27 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
     expect(zuKnapp.bereitFuerFreigabe).toBe(false);
     expect(zuKnapp.restNachweise).toContain("LAUFZEIT_UNTER_WPI9_MESSWERT");
     expect(zuKnapp.restNachweise).toContain("FADEN_HEAP_UNTER_WPI9_RSS");
+
+    // R4: artgleicher Vergleich — 2 Fäden mit 136/16 MB (je 168 MB > 161.6 MB 1-Faden-RSS, aber gesamt 336 MB <= 401.8 MB App-#137-Gesamt-RSS)
+    const zuKnappApp137 = rechenpoolFreigabeBericht(
+      { worker: 2, laufzeitMs: 90_000, speicherMb: 136, jungMb: 16 },
+      {
+        szenarioVieleFaden2048m: true,
+        paralleleAnfragelatenz: true,
+        betreiberFreigabe: true,
+      },
+    );
+    expect(zuKnappApp137.bereitFuerFreigabe).toBe(false);
+    expect(zuKnappApp137.restNachweise).not.toContain("FADEN_HEAP_UNTER_WPI9_RSS");
+    expect(zuKnappApp137.restNachweise).toContain("GESAMT_HEAP_UNTER_APP137_RSS");
+    expect(zuKnappApp137.speicherVergleich).toMatchObject({
+      fadenHeapHoechstMb: 168,
+      faden1RssMb: 161.6,
+      gesamtFadenHeapMb: 336,
+      app137GesamtRssMb: 401.8,
+      modulVorgabenBudgetMb: 2322,
+      modulVorgabenUeberContainerMb: 274,
+    });
 
     // Bereichsverstoß + Speicherbudget-Überschreitung propagieren ebenfalls fail-closed
     const ueberBudget = rechenpoolFreigabeBericht(
@@ -192,9 +216,9 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
     expect(ueberBudget.restNachweise).toContain("GRENZEN_UNGUELTIG");
     expect(ueberBudget.restNachweise).toContain("SPEICHER_LIMIT_RISIKO");
 
-    // Vollständiger Nachweis mit produktionsgleichen Pool-Grenzen (2 × 236 MB = 472 MB <= 638 MB, 90 s > 1127 ms)
+    // Vollständiger Nachweis mit produktionsgleichen Pool-Grenzen (2 × 236 MB = 472 MB <= 638 MB, > 401.8 MB App-#137-Gesamt-RSS, 90 s > 3069 ms)
     const komplett = rechenpoolFreigabeBericht(
-      { worker: 2, laufzeitMs: 90_000, speicherMb: 192, jungMb: 24 },
+      { worker: 2, laufzeitMs: 90_000, speicherMb: 192, jungMb: 24, warteschlange: 8 },
       {
         szenarioVieleFaden2048m: true,
         paralleleAnfragelatenz: true,
@@ -205,6 +229,18 @@ describe("SURGE-W36 · 19.02 RECHENPOOL_FREIGABE-Vertrag & WP-I9-IONOS-Nachweis"
     expect(komplett.restNachweise).toEqual([]);
     expect(komplett.vorpruefung.bereit).toBe(true);
     expect(komplett.vorpruefung.gesamtFadenHeapMb).toBe(472);
+    // R7: geerbtes jeRaum=10 wird auf warteschlange=8 gekappt; R5: 3 × 95 s = 285 s > 240 s als Hinweis dokumentiert
+    expect(komplett.vorpruefung.grenzen.jeRaum).toBe(8);
+    expect(komplett.vorpruefung.gekappt).toEqual(["jeRaum"]);
+    expect(komplett.vorpruefung.maxWarteMs).toBe(285_000);
+    expect(komplett.vorpruefung.hinweise).toEqual(["WARTEZEIT_UEBER_CLIENT_FRIST"]);
+    expect(komplett.speicherVergleich).toMatchObject({
+      faden1PufferMb: 74.4,
+      gesamtApp137PufferMb: 70.2,
+    });
+    expect(RECHENPOOL_MODUL_VORGABEN_BUDGET_MB).toBe(2322);
+    expect(CLIENT_FRIST_OHNE_FORTSCHRITT_MS).toBe(240_000);
+    expect(maxWartezeitMs({ worker: 2, warteschlange: 8, laufzeitMs: 90_000, terminateMs: 5_000 })).toBe(285_000);
     expect(komplett.freigabe).toBe(RECHENPOOL_FREIGABE);
   });
 });
