@@ -131,7 +131,7 @@ Vertragspartner ist Rinat Schmidt als Einzelunternehmer (natürliche Person); er
 
 (2) Soweit Kapitel VI der Verordnung (EU) 2023/2854 anwendbar ist, richten sich Wechsel, Fristen, Unterstützung und anschließende Löschung nach diesen zwingenden Vorgaben; abweichende Regelungen beschneiden diese Rechte nicht.
 
-(3) Nach Vertragsende werden die Kundendaten nach Weisung des Kunden zurückgegeben oder gelöscht. Der Altbestand sah 30 Tage Abrufzeit und weitere 60 Tage bis zur Löschung einschließlich Sicherungskopien vor. Die Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben: Die Aufbewahrung der restic-Sicherung beträgt nach Betriebsanleitung bis zu 12 monatliche Stände. [ZU_KLAEREN: B-20 Fristen für Herausgabe und Löschung nach Vertragsende; sie sind mit Datenschutzrecht, Weisung und gegebenenfalls Data Act zu vereinbaren und nur zuzusagen, wenn der Löschweg belegt ist.]
+(3) Nach Vertragsende werden die Kundendaten nach Weisung des Kunden zurückgegeben oder gelöscht. Der Altbestand sah 30 Tage Abrufzeit und weitere 60 Tage bis zur Löschung einschließlich Sicherungskopien vor. Die Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben: Die Aufbewahrung der restic-Sicherung beträgt nach Betriebsanleitung bis zu 12 monatliche Stände. [ZU_KLAEREN: B-20 Fristen für Herausgabe und Löschung nach Vertragsende; sie sind mit Datenschutzrecht, Weisung und gegebenenfalls Data Act (VO (EU) 2023/2854, insb. Art. 25/29; ab 12.01.2027 0,00 € Wechselentgelt, Anwendbarkeit offen) zu vereinbaren und nur zuzusagen, wenn der Löschweg belegt ist.]
 
 (4) Gesetzliche Aufbewahrungspflichten des Anbieters (Rechnungs- und Vertragsunterlagen) bleiben unberührt und betreffen keine Beschäftigtendaten des Kunden.
 
