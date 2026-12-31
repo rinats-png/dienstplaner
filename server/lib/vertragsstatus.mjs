@@ -23,9 +23,15 @@
    Rein: keine Ablage, keine Uhr (Stichtag kommt herein).
    ========================================================================== */
 import { createHash } from "node:crypto";
+import {
+  ZWEITER_KONTAKTWEG_KANAELE,
+  exportUebergabePruefen,
+  pilotBetriebsKontaktePruefen,
+} from "./betriebs-richtlinien.mjs";
 
 export const VERTRAG_FORMAT = 1;
 export const VERTRAG_FORMAT_ERWEITERT = 2;
+export const VERTRAG_FORMAT_RICHTLINIE = 3;
 export const VERTRAG_STATUS = Object.freeze(["testbetrieb", "aktiv", "gekuendigt", "vertragsende", "abwicklung", "pruefung", "abgeschlossen"]);
 export const VERTRAG_ZUSATZ_STATUS = Object.freeze(["entwurf", "pausiert"]);
 export const VERTRAG_STATUS_ALLE = Object.freeze(["entwurf", "testbetrieb", "aktiv", "pausiert", "gekuendigt", "vertragsende", "abwicklung", "pruefung", "abgeschlossen"]);
@@ -51,6 +57,18 @@ const DURCH = /^[A-Za-z0-9._:-]{1,80}$/;
 const OBJEKT_KENNUNG = /^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const EINTRAG_ARTEN = Object.freeze(["status", "kennung", "gruendung"]);
+const EINTRAG_ARTEN_V3 = Object.freeze(["status", "kennung", "gruendung", "richtlinie"]);
+const PILOT_RICHTLINIE_SCHLUESSEL = new Set([
+  "fassung",
+  "mandantId",
+  "hauptkontakt",
+  "vertretung",
+  "vertragsempfaenger",
+  "exportberechtigte",
+  "loeschberechtigte",
+  "zweiterKontaktwegKanal",
+  "exportUebergabe",
+]);
 const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 /** Plausibilität (W215 Review G3): nicht vor 2000; Vertragsbeginn höchstens ein Jahr, Vertragsende (längere Laufzeiten) höchstens zwei Jahre nach heute. */
@@ -85,10 +103,67 @@ const vermerkGueltig = (v) => typeof v === "string" && v.trim().length >= 5 && v
 
 const SCHLUESSEL_V1 = ["format", "raum", "mandantId", "status", "vertragsbeginn", "kuendigungAm", "vertragsendeAm", "exportAm", "pruefungAm", "abgeschlossenAm", "kaufmaennischeRef", "historie"];
 const SCHLUESSEL_V2 = [...SCHLUESSEL_V1, "pausiertAm", "gruendungInVorbereitung", "kundenId", "vertragsId"];
+const SCHLUESSEL_V3 = [...SCHLUESSEL_V2, "pilotRichtlinie"];
 const EINTRAG_V1 = ["nr", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "vorher", "hash"];
 const EINTRAG_V2 = ["nr", "art", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "kundenId", "vertragsId", "gruendungInVorbereitung", "vorher", "hash"];
+const EINTRAG_V3 = ["nr", "art", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "kundenId", "vertragsId", "gruendungInVorbereitung", "pilotRichtlinie", "vorher", "hash"];
 const gleich = (o, soll) => Object.keys(o).sort().join() === [...soll].sort().join();
 const istEintragV2 = (e) => objekt(e) && Object.hasOwn(e, "art");
+const istEintragV3 = (e) => objekt(e) && Object.hasOwn(e, "pilotRichtlinie");
+
+/**
+ * Validiert und normiert optionale Pilot-Richtlinienfelder (Beschlüsse #28–#32).
+ * Keine Klartext-Passwörter, keine unbekannten Felder, strikt mandantengebunden.
+ * @param {any} roh @param {string} mandantId
+ */
+export function pilotRichtlinieNormalisieren(roh, mandantId) {
+  if (!objekt(roh)) return absage("RICHTLINIE_UNGUELTIG", "Die Pilot-Richtlinie fehlt oder ist ungültig.", 422);
+  if (Object.keys(roh).some((k) => !PILOT_RICHTLINIE_SCHLUESSEL.has(k))) {
+    return absage("RICHTLINIE_UNGUELTIG", "Die Pilot-Richtlinie enthält unbekannte Angaben.", 422);
+  }
+  const { zweiterKontaktwegKanal, exportUebergabe, ...profilRoh } = roh;
+  const pr = pilotBetriebsKontaktePruefen({ ...profilRoh, mandantId: profilRoh.mandantId ?? mandantId });
+  if (!pr.ok) return absage("RICHTLINIE_UNGUELTIG", pr.fehler.join(" "), 422);
+  if (pr.profil.mandantId !== mandantId) {
+    return absage("MANDANT_ABWEICHUNG", "Die Pilot-Richtlinie passt nicht zu diesem Betrieb.", 422);
+  }
+  let zweiterKanal = null;
+  if (zweiterKontaktwegKanal !== undefined && zweiterKontaktwegKanal !== null && zweiterKontaktwegKanal !== "") {
+    if (typeof zweiterKontaktwegKanal !== "string") {
+      return absage("RICHTLINIE_UNGUELTIG", "zweiterKontaktwegKanal ist ungültig.", 422);
+    }
+    const norm = zweiterKontaktwegKanal.trim().toLowerCase();
+    if (!ZWEITER_KONTAKTWEG_KANAELE.includes(norm)) {
+      return absage("RICHTLINIE_UNGUELTIG", "zweiterKontaktwegKanal ist ungültig.", 422);
+    }
+    zweiterKanal = norm;
+  }
+  const uebergabe = exportUebergabePruefen(exportUebergabe);
+  if (!uebergabe.ok) {
+    return absage(uebergabe.code || "RICHTLINIE_UNGUELTIG", uebergabe.fehler.join(" "), 422);
+  }
+  const kopie = JSON.parse(JSON.stringify(pr.profil));
+  return {
+    ok: true,
+    pilotRichtlinie: {
+      ...kopie,
+      zweiterKontaktwegKanal: zweiterKanal,
+      exportUebergabe: uebergabe.modus === "verschluesseltes_archiv"
+        ? {
+          modus: "verschluesseltes_archiv",
+          bevorzugt: false,
+          verschluesselung: uebergabe.verschluesselung,
+          archivUebermittlungsKanal: uebergabe.archivUebermittlungsKanal,
+          passwortUebermittlungsKanal: uebergabe.passwortUebermittlungsKanal,
+          passwortGetrennterWeg: true,
+        }
+        : {
+          modus: "centric_download",
+          bevorzugt: true,
+        },
+    },
+  };
+}
 
 /* Aus der Historie abgeleitete Felder (einzige Quelle der Datums-, Kennungs- und Statusfelder). */
 function ableitenV1(historie) {
@@ -143,8 +218,16 @@ function ableitenV2(historie) {
   }
   return z;
 }
+function ableitenV3(historie) {
+  const z = { ...ableitenV2(historie), pilotRichtlinie: null };
+  for (const e of historie) {
+    if (istEintragV3(e)) z.pilotRichtlinie = e.pilotRichtlinie;
+  }
+  return z;
+}
 const mitFeldernV1 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT, raum, mandantId, ...ableitenV1(historie), historie });
 const mitFeldernV2 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT_ERWEITERT, raum, mandantId, ...ableitenV2(historie), historie });
+const mitFeldernV3 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT_RICHTLINIE, raum, mandantId, ...ableitenV3(historie), historie });
 
 function kennungWertPruefen(wert, pruefer, feldname) {
   if (wert === undefined || wert === null) return { ok: true, wert: null };
@@ -154,8 +237,9 @@ function kennungWertPruefen(wert, pruefer, feldname) {
 
 /**
  * Neuer Vertragsdatensatz. Ohne V2-Optionen wird strikt Format 1 im Status „testbetrieb“ erzeugt;
- * mit `kundenId`, `vertragsId`, `gruendungInVorbereitung` oder `startStatus` wird Format 2 angelegt.
- * @param {{raum: string, mandantId: string, heute: string, durch: string, kaufmaennischeRef?: string|null, kundenId?: string|null, vertragsId?: string|null, gruendungInVorbereitung?: boolean, startStatus?: string}} a
+ * mit `kundenId`, `vertragsId`, `gruendungInVorbereitung` oder `startStatus` wird Format 2 angelegt;
+ * mit `pilotRichtlinie` Format 3 (hashes die Pilot-Richtlinie in der Kette).
+ * @param {{raum: string, mandantId: string, heute: string, durch: string, kaufmaennischeRef?: string|null, kundenId?: string|null, vertragsId?: string|null, gruendungInVorbereitung?: boolean, startStatus?: string, pilotRichtlinie?: any}} a
  */
 export function vertragAnlegen(a) {
   if (!a || !kennungGueltig(a.raum) || !kennungGueltig(a.mandantId)) return absage("BETRIEB", "Raum und Betrieb: nur Kennungen.", 400);
@@ -171,14 +255,26 @@ export function vertragAnlegen(a) {
     return absage("GRUENDUNG_STATUS", "gruendungInVorbereitung muss ein Wahrheitswert sein.", 400);
   if (a.startStatus !== undefined && (typeof a.startStatus !== "string" || !VERTRAG_START_STATUS.includes(a.startStatus)))
     return absage("STATUS", "Startstatus darf nur „entwurf“ oder „testbetrieb“ sein.", 400);
+  const hatRichtlinie = a.pilotRichtlinie !== undefined && a.pilotRichtlinie !== null;
+  const richtlinieP = hatRichtlinie ? pilotRichtlinieNormalisieren(a.pilotRichtlinie, a.mandantId) : null;
+  if (richtlinieP && !richtlinieP.ok) return richtlinieP;
   const istV2 = a.kundenId !== undefined || a.vertragsId !== undefined || a.gruendungInVorbereitung !== undefined || a.startStatus !== undefined;
-  if (!istV2) {
+  if (!istV2 && !hatRichtlinie) {
     const e0 = { nr: 1, von: null, nach: "testbetrieb", am: a.heute, durch: a.durch, vermerk: null, beginn: null, ende: null, ref: refP.wert, vorher: NULL_HASH };
     const historie = [{ ...e0, hash: hashEintrag(e0) }];
     return { ok: true, vertrag: mitFeldernV1(a.raum, a.mandantId, historie) };
   }
   const gruendung = a.gruendungInVorbereitung === true;
   const startStatus = a.startStatus ?? (gruendung ? "entwurf" : "testbetrieb");
+  if (hatRichtlinie) {
+    const e0 = {
+      nr: 1, art: "status", von: null, nach: startStatus, am: a.heute, durch: a.durch, vermerk: null,
+      beginn: null, ende: null, ref: refP.wert, kundenId: kundenP.wert, vertragsId: vertragsP.wert,
+      gruendungInVorbereitung: gruendung, pilotRichtlinie: richtlinieP.pilotRichtlinie, vorher: NULL_HASH,
+    };
+    const historie = [{ ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV3(a.raum, a.mandantId, historie) };
+  }
   const e0 = {
     nr: 1, art: "status", von: null, nach: startStatus, am: a.heute, durch: a.durch, vermerk: null,
     beginn: null, ende: null, ref: refP.wert, kundenId: kundenP.wert, vertragsId: vertragsP.wert,
@@ -227,6 +323,16 @@ export function statusWechseln(v, a) {
     ende = a.vertragsendeAm;
   }
   if (a.nach === "vertragsende" && (!tagGueltig(v.vertragsendeAm) || a.am < v.vertragsendeAm)) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht; der Übergang darf nicht davor datiert sein.");
+  if (v.format === VERTRAG_FORMAT_RICHTLINIE) {
+    const e0 = {
+      nr: v.historie.length + 1, art: "status", von: v.status, nach: a.nach, am: a.am, durch: a.durch,
+      vermerk: a.vermerk ? a.vermerk.trim() : null, beginn, ende,
+      ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+      gruendungInVorbereitung: v.gruendungInVorbereitung === true, pilotRichtlinie: v.pilotRichtlinie ?? null, vorher: letzte.hash,
+    };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV3(v.raum, v.mandantId, historie) };
+  }
   const alsV2 = v.format === VERTRAG_FORMAT_ERWEITERT || !VERTRAG_STATUS.includes(a.nach);
   if (!alsV2) {
     const e0 = { nr: v.historie.length + 1, von: v.status, nach: a.nach, am: a.am, durch: a.durch, vermerk: a.vermerk ? a.vermerk.trim() : null, beginn, ende, ref: null, vorher: letzte.hash };
@@ -271,6 +377,16 @@ export function kennungenAktualisieren(v, a) {
   if (kundenP.wert !== (v.kundenId ?? null)) geaendert.push("kundenId");
   if (vertragsP.wert !== (v.vertragsId ?? null)) geaendert.push("vertragsId");
   if (!geaendert.length) return absage("UNVERAENDERT", "Keine Kennung hat sich geändert.");
+  if (v.format === VERTRAG_FORMAT_RICHTLINIE) {
+    const e0 = {
+      nr: v.historie.length + 1, art: "kennung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+      vermerk: a.vermerk.trim(), beginn: null, ende: null,
+      ref: refP.wert, kundenId: kundenP.wert, vertragsId: vertragsP.wert,
+      gruendungInVorbereitung: v.gruendungInVorbereitung === true, pilotRichtlinie: v.pilotRichtlinie ?? null, vorher: letzte.hash,
+    };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV3(v.raum, v.mandantId, historie), geaendert };
+  }
   const e0 = {
     nr: v.historie.length + 1, art: "kennung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
     vermerk: a.vermerk.trim(), beginn: null, ende: null,
@@ -300,6 +416,16 @@ export function gruendungSetzen(v, a) {
   if (a.gruendungInVorbereitung === aktuell) return absage("UNVERAENDERT", "Der Status gruendungInVorbereitung ist unverändert.");
   if (a.gruendungInVorbereitung === true && v.status === "aktiv")
     return absage("GRUENDUNG_IN_VORBEREITUNG", "Ein aktiver Vertrag kann nicht auf Gründung in Vorbereitung gesetzt werden; zuerst pausieren.", 409);
+  if (v.format === VERTRAG_FORMAT_RICHTLINIE) {
+    const e0 = {
+      nr: v.historie.length + 1, art: "gruendung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+      vermerk: a.vermerk.trim(), beginn: null, ende: null,
+      ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+      gruendungInVorbereitung: a.gruendungInVorbereitung, pilotRichtlinie: v.pilotRichtlinie ?? null, vorher: letzte.hash,
+    };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV3(v.raum, v.mandantId, historie) };
+  }
   const e0 = {
     nr: v.historie.length + 1, art: "gruendung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
     vermerk: a.vermerk.trim(), beginn: null, ende: null,
@@ -308,6 +434,34 @@ export function gruendungSetzen(v, a) {
   };
   const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
   return { ok: true, vertrag: mitFeldernV2(v.raum, v.mandantId, historie) };
+}
+
+/**
+ * Pflegt die Pilot-Richtlinie (Beschlüsse #28–#32) revisionssicher in der Hashkette (Format 3).
+ * @param {any} v
+ * @param {{pilotRichtlinie: any, am: string, heute: string, durch: string, vermerk: string}} a
+ */
+export function pilotRichtlinieSetzen(v, a) {
+  if (!vertragPruefen(v).ok) return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (v.status === "abgeschlossen") return absage("UEBERGANG", "Abgeschlossene Verträge lassen sich nicht mehr ändern.", 409);
+  if (!a || !objekt(a)) return absage("ANGABEN", "Die Angaben fehlen.", 400);
+  if (typeof a.durch !== "string" || !DURCH.test(a.durch)) return absage("DURCH", "Die Kennung des Betreibers fehlt.", 400);
+  const letzte = v.historie[v.historie.length - 1];
+  if (!tagGueltig(a.am) || !tagGueltig(a.heute) || a.am > a.heute || a.am < letzte.am) return absage("DATUM", "Datum: gültig, nicht in der Zukunft, nicht vor dem letzten Eintrag.");
+  if (!vermerkGueltig(a.vermerk)) return absage("VERMERK", "Die Richtlinienänderung verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).");
+  const pr = pilotRichtlinieNormalisieren(a.pilotRichtlinie, v.mandantId);
+  if (!pr.ok) return pr;
+  if (kanonisch(v.pilotRichtlinie ?? null) === kanonisch(pr.pilotRichtlinie)) {
+    return absage("UNVERAENDERT", "Die Pilot-Richtlinie ist unverändert.");
+  }
+  const e0 = {
+    nr: v.historie.length + 1, art: "richtlinie", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+    vermerk: a.vermerk.trim(), beginn: null, ende: null,
+    ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+    gruendungInVorbereitung: v.gruendungInVorbereitung === true, pilotRichtlinie: pr.pilotRichtlinie, vorher: letzte.hash,
+  };
+  const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+  return { ok: true, vertrag: mitFeldernV3(v.raum, v.mandantId, historie) };
 }
 
 /**
@@ -398,6 +552,103 @@ export function vertragPruefen(v) {
     }
     if (!gesehenV2) return f("Aufbau");
     const soll = ableitenV2(v.historie);
+    for (const k of Object.keys(soll)) if (kanonisch(v[k]) !== kanonisch(soll[k])) return f(`Feld ${k}`);
+    if (v.gruendungInVorbereitung === true && v.status === "aktiv") return f("Gründung");
+    return { ok: true };
+  }
+  if (v.format === VERTRAG_FORMAT_RICHTLINIE) {
+    if (!gleich(v, SCHLUESSEL_V3)) return f("Aufbau");
+    let vorher = NULL_HASH, von = null, vorTag = "", gesehenV2 = false, gesehenV3 = false;
+    let prevRef = null, prevKundenId = null, prevVertragsId = null, prevGruendung = false, prevPilot = null;
+    for (const [i, e] of v.historie.entries()) {
+      if (!objekt(e) || e.nr !== i + 1 || e.vorher !== vorher || e.hash !== hashEintrag(e)) return f(`Eintrag ${i + 1}`);
+      if (!tagGueltig(e.am) || e.am < vorTag || typeof e.durch !== "string" || !DURCH.test(e.durch) || !(e.vermerk === null || vermerkGueltig(e.vermerk))) return f(`Angaben ${i + 1}`);
+      if (!(e.beginn === null || tagGueltig(e.beginn)) || !(e.ende === null || tagGueltig(e.ende))) return f(`Daten ${i + 1}`);
+      if (gleich(e, EINTRAG_V1)) {
+        if (gesehenV2 || gesehenV3) return f(`Eintrag ${i + 1}`);
+        if (e.von !== von || !VERTRAG_STATUS.includes(e.nach) || !(e.ref === null || refGueltig(e.ref))) return f(`Eintrag ${i + 1}`);
+        if (i === 0 ? e.nach !== "testbetrieb" : !UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+        if (i === 0) prevRef = e.ref;
+      } else if (gleich(e, EINTRAG_V2)) {
+        if (gesehenV3) return f(`Eintrag ${i + 1}`);
+        gesehenV2 = true;
+        if (!EINTRAG_ARTEN.includes(e.art)) return f(`Art ${i + 1}`);
+        if (!(e.ref === null || refGueltig(e.ref)) || !(e.kundenId === null || objektKennungGueltig(e.kundenId)) || !(e.vertragsId === null || objektKennungGueltig(e.vertragsId)))
+          return f(`Daten ${i + 1}`);
+        if (typeof e.gruendungInVorbereitung !== "boolean") return f(`Daten ${i + 1}`);
+        if (e.art === "status") {
+          if (e.von !== von || !VERTRAG_STATUS_ALLE.includes(e.nach)) return f(`Eintrag ${i + 1}`);
+          if (i === 0) {
+            if (!VERTRAG_START_STATUS.includes(e.nach)) return f(`Übergang ${i + 1}`);
+          } else {
+            if (!UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+            if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId || e.gruendungInVorbereitung !== prevGruendung) return f(`Daten ${i + 1}`);
+          }
+          if (e.nach === "abgeschlossen" && !vermerkGueltig(e.vermerk)) return f(`Angaben ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        } else if (e.art === "kennung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.gruendungInVorbereitung !== prevGruendung) return f(`Daten ${i + 1}`);
+          if (e.ref === prevRef && e.kundenId === prevKundenId && e.vertragsId === prevVertragsId) return f(`Daten ${i + 1}`);
+        } else {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId || e.gruendungInVorbereitung === prevGruendung)
+            return f(`Daten ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        }
+        prevRef = e.ref; prevKundenId = e.kundenId; prevVertragsId = e.vertragsId; prevGruendung = e.gruendungInVorbereitung;
+      } else if (gleich(e, EINTRAG_V3)) {
+        gesehenV3 = true;
+        if (!EINTRAG_ARTEN_V3.includes(e.art)) return f(`Art ${i + 1}`);
+        if (!(e.ref === null || refGueltig(e.ref)) || !(e.kundenId === null || objektKennungGueltig(e.kundenId)) || !(e.vertragsId === null || objektKennungGueltig(e.vertragsId)))
+          return f(`Daten ${i + 1}`);
+        if (typeof e.gruendungInVorbereitung !== "boolean") return f(`Daten ${i + 1}`);
+        if (e.pilotRichtlinie !== null) {
+          const pr = pilotRichtlinieNormalisieren(e.pilotRichtlinie, v.mandantId);
+          if (!pr.ok || kanonisch(pr.pilotRichtlinie) !== kanonisch(e.pilotRichtlinie)) return f(`Richtlinie ${i + 1}`);
+        }
+        if (e.art === "status") {
+          if (e.von !== von || !VERTRAG_STATUS_ALLE.includes(e.nach)) return f(`Eintrag ${i + 1}`);
+          if (i === 0) {
+            if (!VERTRAG_START_STATUS.includes(e.nach)) return f(`Übergang ${i + 1}`);
+          } else {
+            if (!UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+            if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+              || e.gruendungInVorbereitung !== prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot)) return f(`Daten ${i + 1}`);
+          }
+          if (e.nach === "abgeschlossen" && !vermerkGueltig(e.vermerk)) return f(`Angaben ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        } else if (e.art === "kennung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.gruendungInVorbereitung !== prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot)) return f(`Daten ${i + 1}`);
+          if (e.ref === prevRef && e.kundenId === prevKundenId && e.vertragsId === prevVertragsId) return f(`Daten ${i + 1}`);
+        } else if (e.art === "gruendung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung === prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot))
+            return f(`Daten ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        } else {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung !== prevGruendung || e.pilotRichtlinie === null
+            || kanonisch(e.pilotRichtlinie) === kanonisch(prevPilot))
+            return f(`Daten ${i + 1}`);
+        }
+        prevRef = e.ref; prevKundenId = e.kundenId; prevVertragsId = e.vertragsId;
+        prevGruendung = e.gruendungInVorbereitung; prevPilot = e.pilotRichtlinie;
+      } else {
+        return f(`Eintrag ${i + 1}`);
+      }
+      vorher = e.hash; von = e.nach; vorTag = e.am;
+    }
+    if (!gesehenV3) return f("Aufbau");
+    const soll = ableitenV3(v.historie);
     for (const k of Object.keys(soll)) if (kanonisch(v[k]) !== kanonisch(soll[k])) return f(`Feld ${k}`);
     if (v.gruendungInVorbereitung === true && v.status === "aktiv") return f("Gründung");
     return { ok: true };

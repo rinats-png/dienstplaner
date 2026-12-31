@@ -41,6 +41,8 @@ const STAMM = "Dienstplan und Betriebseinstellungen sowie den Personalstamm mit 
   + "Geburtsdatum, Personalnummer, Urlaub, Qualifikationen, Einschränkungen (auch Schwerbehinderung und Mutterschutz) und Notizen";
 const UMFANG_KURZ = { betrieb: "ohne Bank- und Lohnangaben", personal: "mit Bank- und Lohnangaben",
   bisher: "mit Bank- und Lohnangaben (älterer Schlüssel)" };
+const ARCHIV_FORMATE = ["aes-256", "7z-aes-256", "zip-aes-256", "age", "gpg"];
+const UEBERGABE_KANAELE = ["email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich", "centric_in_app"];
 
 function Wahl({ wert, aktiv, onWahl, children }) {
   return (
@@ -100,6 +102,15 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
   const [ladeFehler, setLadeFehler] = useState(null);
   const [widerrufZiel, setWiderrufZiel] = useState(null);
   const [widerruft, setWiderruft] = useState(false);
+  const pilotRichtlinie = sitz && sitz.mandant && sitz.mandant.pilotRichtlinie && typeof sitz.mandant.pilotRichtlinie === "object"
+    ? sitz.mandant.pilotRichtlinie : null;
+  const vorgabeUebergabe = pilotRichtlinie && pilotRichtlinie.exportUebergabe && typeof pilotRichtlinie.exportUebergabe === "object"
+    ? pilotRichtlinie.exportUebergabe : null;
+  const [uebergabeModus, setUebergabeModus] = useState((vorgabeUebergabe && vorgabeUebergabe.modus) || "centric_download");
+  const [verschluesselung, setVerschluesselung] = useState((vorgabeUebergabe && vorgabeUebergabe.verschluesselung) || "age");
+  const [archivKanal, setArchivKanal] = useState((vorgabeUebergabe && vorgabeUebergabe.archivUebermittlungsKanal) || "email");
+  const [passwortKanal, setPasswortKanal] = useState((vorgabeUebergabe && vorgabeUebergabe.passwortUebermittlungsKanal) || "signal");
+  const [passwortGetrennterWeg, setPasswortGetrennterWeg] = useState(vorgabeUebergabe ? vorgabeUebergabe.passwortGetrennterWeg === true : false);
   const widerruftRef = useRef(false);
   const aktivRef = useRef(true);
   const darfEs = darf(sitz, "org.edit");
@@ -163,6 +174,9 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
     finally { setCode(""); setLaeuft(false); }   // ein Code aus der App gilt nur einmal
   };
 
+  const archivUngueltig = uebergabeModus === "verschluesseltes_archiv"
+    && (!passwortGetrennterWeg || archivKanal === passwortKanal || !ARCHIV_FORMATE.includes(verschluesselung));
+
   const befehl = (k) => `curl -fsS -H "Authorization: Bearer ${k}" \\\n  `
     + `${window.location.origin}/api/vollausgabe \\\n  `
     + `-o centric-$(date +%F).json`;
@@ -184,8 +198,51 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
           und ist deshalb zur Wiederherstellung unvollständig.
         </p>
 
+        <div data-export-uebergabe="" style={{ display: "grid", gap: 10, maxWidth: 480, marginBottom: 16 }}>
+          <Lab>Übergabeweg für die Vollausgabe (#31–#32)</Lab>
+          {pilotRichtlinie && (
+            <div role="note" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+              Exportberechtigte: {Array.isArray(pilotRichtlinie.exportberechtigte) ? pilotRichtlinie.exportberechtigte.map((b) => b.id).join(", ") : "—"}
+              {pilotRichtlinie.zweiterKontaktwegKanal ? ` · 2. Kontaktweg: ${pilotRichtlinie.zweiterKontaktwegKanal}` : ""}
+              {pilotRichtlinie.vertragsempfaenger ? ` · Vertragsempfänger: ${pilotRichtlinie.vertragsempfaenger.id}` : ""}
+            </div>
+          )}
+          <Field label="Übergabeart">
+            <Sel value={uebergabeModus} onChange={(e) => setUebergabeModus(e.target.value)} aria-label="Übergabeart der Vollausgabe">
+              <option value="centric_download">Download in CENTRIC (bevorzugt)</option>
+              <option value="verschluesseltes_archiv">Verschlüsseltes Archiv (Passwort über getrennten Weg)</option>
+            </Sel>
+          </Field>
+          {uebergabeModus === "verschluesseltes_archiv" && (<>
+            <Field label="Archiv-Verschlüsselung">
+              <Sel value={verschluesselung} onChange={(e) => setVerschluesselung(e.target.value)} aria-label="Archiv-Verschlüsselung">
+                {ARCHIV_FORMATE.map((f) => <option key={f} value={f}>{f}</option>)}
+              </Sel>
+            </Field>
+            <Field label="Kanal für das Archiv">
+              <Sel value={archivKanal} onChange={(e) => setArchivKanal(e.target.value)} aria-label="Archiv-Übermittlungskanal">
+                {UEBERGABE_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}
+              </Sel>
+            </Field>
+            <Field label="Kanal für das Passwort (getrennt)">
+              <Sel value={passwortKanal} onChange={(e) => setPasswortKanal(e.target.value)} aria-label="Passwort-Übermittlungskanal">
+                {UEBERGABE_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}
+              </Sel>
+            </Field>
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+              <input type="checkbox" checked={passwortGetrennterWeg} onChange={(e) => setPasswortGetrennterWeg(e.target.checked)} />
+              <span>Passwort wird über einen getrennten Kanal übermittelt (niemals hier eingeben).</span>
+            </label>
+            {archivUngueltig && (
+              <div role="alert" style={{ fontSize: 13, color: C.danger }}>
+                Für ein verschlüsseltes Archiv müssen Archiv- und Passwortkanal verschieden und der getrennte Weg bestätigt sein.
+              </div>
+            )}
+          </>)}
+        </div>
+
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 20 }}>
-          <Btn kind="primary" disabled={laeuft || istDemo} onClick={ausgeben}>
+          <Btn kind="primary" disabled={laeuft || istDemo || archivUngueltig} onClick={ausgeben}>
             {laeuft ? "Läuft …" : "Vollausgabe herunterladen"}</Btn>
           {istDemo && <span role="note" data-sk-demo-hinweis="" style={{ fontSize: 12.5, color: C.dim }}>
             Im Vorführbetrieb nicht verfügbar.</span>}

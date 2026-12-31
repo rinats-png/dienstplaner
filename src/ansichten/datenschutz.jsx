@@ -94,6 +94,62 @@ const ANONYM_HINWEIS = "Name und Kontaktdaten werden ersetzt; das lässt sich ni
   + "Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. "
   + "Planungsdaten bleiben als Statistik erhalten.";
 
+const PILOT_LOESCH_KANAELE = ["email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich", "centric_in_app"];
+const PILOT_ZWEITER_WEG = ["email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich"];
+
+function PilotLoeschfreigabe({ richtlinie }) {
+  const [personId, setPersonId] = useState("");
+  const [primaerKanal, setPrimaerKanal] = useState("centric_in_app");
+  const [bestaetigungsKanal, setBestaetigungsKanal] = useState(richtlinie.zweiterKontaktwegKanal || "telefon");
+  const [bestaetigt, setBestaetigt] = useState(false);
+  const [bestaetigungsRef, setBestaetigungsRef] = useState("");
+  const berechtigte = Array.isArray(richtlinie.loeschberechtigte) ? richtlinie.loeschberechtigte : [];
+  const ve = richtlinie.vertragsempfaenger && typeof richtlinie.vertragsempfaenger === "object" ? richtlinie.vertragsempfaenger : null;
+  const kanalKonflikt = primaerKanal === bestaetigungsKanal;
+  const gueltig = !!personId && bestaetigt && !kanalKonflikt && !!bestaetigungsRef.trim()
+    && PILOT_ZWEITER_WEG.includes(bestaetigungsKanal);
+  return (
+    <Card data-pilot-loeschfreigabe="">
+      <CardHead right={<Pill size="sm" tone={gueltig ? "ok" : "warn"}>{gueltig ? "Vorprüfung vollständig" : "2. Kontaktweg offen"}</Pill>}>
+        Pilot-Löschfreigabe (Richtlinien #28–#30)</CardHead>
+      <div style={{ padding: "var(--pad-y) var(--pad-x)", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
+        <div style={{ color: C.dim }}>
+          Für eine Löschung genügt eine ausdrücklich löschberechtigte Person mit Bestätigung über einen zweiten, getrennten Kontaktweg.
+          {ve ? ` Separater Vertragsempfänger: ${ve.id} (${ve.kanal}${ve.getrenntVonRechnungsempfaenger ? ", getrennt vom Rechnungsempfänger" : ""}).` : ""}
+        </div>
+        <Field label="Ausdrücklich löschberechtigte Person">
+          <Sel value={personId} onChange={(e) => setPersonId(e.target.value)} aria-label="Löschberechtigte Person">
+            <option value="">— Bitte wählen —</option>
+            {berechtigte.map((b) => <option key={b.id} value={b.id}>{b.id} ({b.kanal})</option>)}
+          </Sel>
+        </Field>
+        <Field label="Primärer Kanal">
+          <Sel value={primaerKanal} onChange={(e) => setPrimaerKanal(e.target.value)} aria-label="Primärer Kanal der Löschfreigabe">
+            {PILOT_LOESCH_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}
+          </Sel>
+        </Field>
+        <Field label="Zweiter, getrennter Kontaktweg">
+          <Sel value={bestaetigungsKanal} onChange={(e) => setBestaetigungsKanal(e.target.value)} aria-label="Zweiter Kontaktweg der Löschfreigabe">
+            {PILOT_ZWEITER_WEG.map((k) => <option key={k} value={k}>{k}</option>)}
+          </Sel>
+        </Field>
+        <Field label="Nachweiskennung des zweiten Kontaktwegs" hint="Neutrale Ticket- oder Gesprächsreferenz, kein Passwort.">
+          <Inp value={bestaetigungsRef} maxLength={120} onChange={(e) => setBestaetigungsRef(e.target.value)} />
+        </Field>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
+          <span>Bestätigung über den zweiten, getrennten Kontaktweg liegt vor.</span>
+        </label>
+        {kanalKonflikt && (
+          <div role="alert" style={{ fontSize: 13, color: C.danger }}>
+            Der zweite Kontaktweg muss sich vom primären Kanal unterscheiden.
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 /* ========================== DATENSCHUTZBETRIEB ========================== */
 export function Datenschutz({ sitz, akt }) {
   const m = sitz.mandant;
@@ -401,6 +457,8 @@ export function Datenschutz({ sitz, akt }) {
       {/* W36 (Referenz 41): Löschlauf und Auskunft stehen wie in der Referenz direkt unter den Fristen; die Lohnunterlagen
           (eigene Aufbewahrungsklasse, in der Referenz nicht gezeigt) folgen darunter. Inhalt und Aufruf unverändert. */}
       <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
+      {m && m.pilotRichtlinie && typeof m.pilotRichtlinie === "object" && (
+        <PilotLoeschfreigabe richtlinie={m.pilotRichtlinie} />)}
       <PlanhistorieVerwaltung m={m} akt={akt} />
       <LoeschProtokoll m={m} />
       {/* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigung nach Art. 16 als Nachtrag — nur, wenn der Server den Weg anbietet. */}

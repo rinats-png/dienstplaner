@@ -83,7 +83,13 @@ import { raeumeUeberSchwelle, groessterBestand } from "./bestandgroesse.mjs";
 import { kapazitaetPruefen } from "./kapazitaet.mjs";
 import { verwalterAblaufPruefen } from "./verwalter.mjs";
 import { historieAendern, historieFuehrer, eskalationen, tagesuebersicht } from "./alarm-historie.mjs";
-import { kanaeleSender } from "./alarm-kanaele.mjs";
+import { kanaeleSender, kundenAdressenAusStore } from "./alarm-kanaele.mjs";
+import { emailKonfig } from "./email-design/konfig.mjs";
+import {
+  alarmAllowlistAktiv,
+  pilotBetriebsKontaktePruefen,
+  pilotStoerungsmeldungBewerten,
+} from "./betriebs-richtlinien.mjs";
 
 export const STUFEN = ["ok", "warnung", "kritisch"];
 const rang = (s) => STUFEN.indexOf(s);
@@ -482,7 +488,12 @@ export function alarmEinstellungen() {
  * Zustandsmaschine des Alarms — rein, ohne Netz. `senden` wird mit der
  * Nachricht aufgerufen, wenn alarmiert werden soll.
  */
-export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
+export function alarmGeber({ entprellungMs, wiederholungMs, senden, pilotProfil = undefined }) {
+  const hatPilotRichtlinie = pilotProfil !== undefined && pilotProfil !== null;
+  const pilotGeprueft = hatPilotRichtlinie ? pilotBetriebsKontaktePruefen(pilotProfil) : null;
+  const pilotKontakte = pilotGeprueft && pilotGeprueft.ok
+    ? { hauptkontakt: pilotGeprueft.profil.hauptkontakt, vertretung: pilotGeprueft.profil.vertretung }
+    : null;
   /* Entprellt wird „ok“ gegen „nicht ok“, nicht die genaue Stufe — sonst
      gäbe ein Pendeln warnung ↔ kritisch nie einen Alarm (Review M1).
      Gemeldet wird die schlimmste Stufe der laufenden Störung.
@@ -499,6 +510,8 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
   let stoerungSeit = null;      // Beginn der laufenden Störung (oder null)
   let okSeit = null;            // seit wann ununterbrochen „ok“ (in einer Störung)
   let schlimmste = "ok";        // schlimmste Stufe seit Beginn der Störung
+  let erstinfoGesendet = false;
+  let pilotAktiveKlasse = "fortdauernd";
   /** @type {Set<string>} */
   let betroffenAlle = new Set();
   /* W174 (Betreiberentscheidung F24): Identität einer Warnung = Prüfung, Stufe und (wo die Prüfung sie nennt) Ursache.
@@ -520,23 +533,118 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
   };
 
   return {
-    /** @param {{stufe: string, pruefungen: Record<string, {stufe: string, ursachen?: string[]}>}} e */
+    /** @param {{stufe: string, pruefungen: Record<string, {stufe: string, ursachen?: string[]}>, behebungGeprueft?: boolean, geprueftAm?: string, geprueftDurch?: string}} e */
     async beobachten(e, jetzt = Date.now()) {
+      if (hatPilotRichtlinie && (!pilotGeprueft || !pilotGeprueft.ok || !pilotKontakte)) {
+        console.error(`Alarm: Pilot-Richtlinie ungültig (${(pilotGeprueft && pilotGeprueft.code) || "PROFIL_UNGUELTIG"})`);
+        return null;
+      }
       const schlecht = e.stufe !== "ok";
       if (schlecht) {
-        if (stoerungSeit === null) { stoerungSeit = jetzt; schlimmste = "ok"; betroffenAlle = new Set(); gesehen = new Set(); gemeldeteKennungen = new Set(); }
+        if (stoerungSeit === null) {
+          stoerungSeit = jetzt; schlimmste = "ok"; erstinfoGesendet = false; pilotAktiveKlasse = "fortdauernd";
+          betroffenAlle = new Set(); gesehen = new Set(); gemeldeteKennungen = new Set();
+        }
         okSeit = null;
         schlimmste = schlimmer(schlimmste, e.stufe);
+        if (hatPilotRichtlinie && schlimmste === "kritisch") pilotAktiveKlasse = "akut_blockade";
         for (const [n, p] of Object.entries(e.pruefungen || {})) if (p.stufe !== "ok") betroffenAlle.add(n);
         for (const k of kennungen(e.pruefungen)) gesehen.add(k);
       } else if (stoerungSeit !== null) {
         if (okSeit === null) okSeit = jetzt;
         if (jetzt - okSeit >= entprellungMs) stoerungSeit = null;   // erholt
       }
-      const nachricht = (art, stufe) => ({ dienst: "CENTRIC", art, stufe,
-        betroffen: art === "entwarnung" ? [] : [...betroffenAlle].sort(), zeit: new Date(jetzt).toISOString() });
+      const nachricht = (art, stufe, pilotMeldung = undefined) => ({ dienst: "CENTRIC", art, stufe,
+        betroffen: art === "entwarnung" ? [] : [...betroffenAlle].sort(), zeit: new Date(jetzt).toISOString(),
+        ...(pilotMeldung ? { pilotMeldung } : {}) });
+      const dauerMinuten = stoerungSeit !== null ? Math.max(0, (jetzt - stoerungSeit) / 60000) : 0;
       const gestoert = stoerungSeit !== null && jetzt - stoerungSeit >= entprellungMs && schlecht;
       const neueUrsache = [...gesehen].some((k) => !gemeldeteKennungen.has(k));
+      if (hatPilotRichtlinie) {
+        const klasse = schlimmste === "kritisch" ? "akut_blockade" : pilotAktiveKlasse;
+        if (schlecht && !erstinfoGesendet) {
+          const bew = pilotStoerungsmeldungBewerten({
+            stoerungKlasse: klasse,
+            dauerMinuten,
+            meldungArt: "erstinformation",
+            kontakte: pilotKontakte,
+          });
+          if (!bew.ok) return null;
+          gemeldet = schlimmer(gemeldet, schlimmste); gemeldetUm = jetzt; gemeldeteKennungen = new Set(gesehen);
+          erstinfoGesendet = true; pilotAktiveKlasse = klasse;
+          await senden(nachricht("alarm", schlimmste, {
+            meldungArt: "erstinformation",
+            stoerungKlasse: klasse,
+            dauerMinuten,
+            schwelleMinuten: bew.schwelleMinuten,
+            empfaenger: bew.empfaenger,
+            gleichzeitig: bew.gleichzeitig,
+            mandantId: pilotGeprueft.profil.mandantId,
+            kontakte: pilotKontakte,
+            autoVersand: false,
+          }));
+          return "alarm";
+        }
+        if (schlecht && erstinfoGesendet && (rang(schlimmste) > rang(gemeldet) || neueUrsache)) {
+          const grund = `Stufe ${schlimmste}; betroffen: ${[...betroffenAlle].sort().join(", ")}`;
+          const bew = pilotStoerungsmeldungBewerten({
+            stoerungKlasse: klasse,
+            dauerMinuten,
+            meldungArt: "zwischenmeldung",
+            kontakte: pilotKontakte,
+            wesentlicheAenderung: true,
+            aenderungsgrund: grund,
+          });
+          if (!bew.ok) return null;
+          gemeldet = schlimmer(gemeldet, schlimmste); gemeldetUm = jetzt; gemeldeteKennungen = new Set(gesehen);
+          pilotAktiveKlasse = klasse;
+          await senden(nachricht("alarm", schlimmste, {
+            meldungArt: "zwischenmeldung",
+            stoerungKlasse: klasse,
+            dauerMinuten,
+            schwelleMinuten: bew.schwelleMinuten,
+            empfaenger: bew.empfaenger,
+            gleichzeitig: bew.gleichzeitig,
+            wesentlicheAenderung: true,
+            aenderungsgrund: bew.aenderungsgrund,
+            mandantId: pilotGeprueft.profil.mandantId,
+            kontakte: pilotKontakte,
+            autoVersand: false,
+          }));
+          return "alarm";
+        }
+        if (stoerungSeit === null && gemeldet !== "ok") {
+          const bew = pilotStoerungsmeldungBewerten({
+            stoerungKlasse: pilotAktiveKlasse,
+            dauerMinuten: Math.max(0, (jetzt - gemeldetUm) / 60000),
+            meldungArt: "entwarnung",
+            erstinfoGesendet,
+            kontakte: pilotKontakte,
+            behebungGeprueft: e.behebungGeprueft === true,
+            geprueftAm: e.geprueftAm,
+            geprueftDurch: e.geprueftDurch,
+          });
+          if (!bew.ok) return null;
+          gemeldet = "ok"; gemeldetUm = jetzt; erstinfoGesendet = false; pilotAktiveKlasse = "fortdauernd";
+          await senden(nachricht("entwarnung", "ok", {
+            meldungArt: "entwarnung",
+            stoerungKlasse: bew.stoerungKlasse,
+            dauerMinuten: bew.dauerMinuten,
+            schwelleMinuten: bew.schwelleMinuten,
+            empfaenger: bew.empfaenger,
+            gleichzeitig: bew.gleichzeitig,
+            erstinfoGesendet: true,
+            behebungGeprueft: true,
+            geprueftAm: bew.geprueftAm,
+            geprueftDurch: bew.geprueftDurch,
+            mandantId: pilotGeprueft.profil.mandantId,
+            kontakte: pilotKontakte,
+            autoVersand: false,
+          }));
+          return "entwarnung";
+        }
+        return null;
+      }
       if (gestoert && (rang(schlimmste) > rang(gemeldet) || neueUrsache)) {
         gemeldet = schlimmer(gemeldet, schlimmste); gemeldetUm = jetzt; gemeldeteKennungen = new Set(gesehen);
         await senden(nachricht("alarm", schlimmste));
@@ -711,9 +819,9 @@ export function historienTakt({ store, fuehren, senden, eskalationMs }) {
 
 /**
  * Baut den gemeinsamen Alarmkanal-Sender (Webhook/Mail/Push) anhand der aktuellen Umgebung.
- * @param {{ store?: any, warnen?: boolean }} [o]
+ * @param {{ store?: any, warnen?: boolean, kundenAdressen?: Iterable<unknown>, nurAndroidPush?: boolean }} [o]
  */
-export function alarmSenderErstellen({ store = undefined, warnen = false } = {}) {
+export function alarmSenderErstellen({ store = undefined, warnen = false, kundenAdressen = undefined, nurAndroidPush = undefined } = {}) {
   const a = alarmEinstellungen();
   const webhookCheck = a.webhook ? alarmWebhookUrlPruefen(a.webhook) : { ok: false, grund: "URL_LEER" };
   const kanalAn = webhookCheck.ok === true;
@@ -725,10 +833,17 @@ export function alarmSenderErstellen({ store = undefined, warnen = false } = {})
     console.error(`Alarm: CENTRIC_ALARM_WEBHOOK ${hinweis} — Kanal aus.`);
   }
   const s = store || getStore({ name: "centric", consistency: "strong" });
+  const aktivAllowlist = alarmAllowlistAktiv(emailKonfig(process.env), process.env);
   return {
     einstellungen: a,
     kanalAn,
-    senden: kanaeleSender({ store: s, webhook: kanalAn && "url" in webhookCheck ? webhookSender(webhookCheck.url) : null }),
+    senden: kanaeleSender({
+      store: s,
+      webhook: kanalAn && "url" in webhookCheck ? webhookSender(webhookCheck.url) : null,
+      kundenAdressen: kundenAdressen ?? [],
+      kundenAdressenLaden: kundenAdressen === undefined ? () => kundenAdressenAusStore(s) : null,
+      nurAndroidPush: nurAndroidPush === undefined ? aktivAllowlist : nurAndroidPush,
+    }),
   };
 }
 

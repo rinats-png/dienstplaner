@@ -14,9 +14,9 @@ import { inventurMitUebergang } from "../lib/b3-uebergang.mjs";
 import { betreibercodesLage } from "../lib/betreibercodes-lage.mjs";
 import { zustand, webhookSender, alarmWebhookUrlPruefen } from "../lib/gesund.mjs";
 import { historieLesen, historieAendern, quittieren, vorfallAnlegen, vorfallStand, PUSH_GERAETE_MAX } from "../lib/alarm-historie.mjs";
-import { kanaeleSender, alarmMailAdresse } from "../lib/alarm-kanaele.mjs";
+import { kanaeleSender, alarmMailAdresse, kundenAdressenAusStore } from "../lib/alarm-kanaele.mjs";
 import { emailKonfig } from "../lib/email-design/konfig.mjs";
-import { alarmAllowlistAktiv, internerAlarmEmpfaengerPruefen } from "../lib/betriebs-richtlinien.mjs";
+import { ANDROID_PUSH_HOSTS, alarmAllowlistAktiv, internerAlarmEmpfaengerPruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pushEndpunktErlaubt } from "../lib/webpush.mjs";
 import { betriebZustand, protokollAuswahl, filterWert, protokollMenge } from "../lib/betrieb-lage.mjs";
 import { tarifShadowAuswertung, tarifShadowZaehler, tarifStriktZaehler } from "../lib/tarif-weg.mjs";
@@ -59,7 +59,14 @@ async function handeln(store, rumpf, jetzt) {
     if ("fehler" in r) return antwort({ fehler: r.fehler }, 422);
     /* Sofortmeldung; ein Fehler eines Kanals ändert an der Erfassung nichts. */
     const webhook = (process.env.CENTRIC_ALARM_WEBHOOK || "").trim();
-    await kanaeleSender({ store, webhook: alarmWebhookUrlPruefen(webhook).ok ? webhookSender(webhook) : null })({ dienst: "CENTRIC",
+    const aktivAllowlist = alarmAllowlistAktiv(emailKonfig(process.env), process.env);
+    const kundenAdressen = await kundenAdressenAusStore(store);
+    await kanaeleSender({
+      store,
+      webhook: alarmWebhookUrlPruefen(webhook).ok ? webhookSender(webhook) : null,
+      kundenAdressen,
+      nurAndroidPush: aktivAllowlist,
+    })({ dienst: "CENTRIC",
       art: "datenschutzvorfall", stufe: "kritisch", betroffen: ["datenschutzvorfall"], zeit: new Date(jetzt).toISOString() }).catch(() => {});
     return antwort({ ok: true, id: r.id });
   }
@@ -69,13 +76,16 @@ async function handeln(store, rumpf, jetzt) {
   if (a === "mail") {
     const adresse = rumpf.adresse === "" ? "" : alarmMailAdresse(rumpf.adresse);
     if (rumpf.adresse !== "" && !adresse) return antwort({ fehler: "Diese Adresse ist ungültig." }, 422);
-    if (adresse && alarmAllowlistAktiv(emailKonfig(process.env), process.env)) {
+    if (adresse) {
+      const allowlistAktiv = alarmAllowlistAktiv(emailKonfig(process.env), process.env);
+      const kundenAdressen = await kundenAdressenAusStore(store);
       const pruefung = internerAlarmEmpfaengerPruefen({
         kanal: "email",
         empfaenger: adresse,
+        kundenAdressen,
         konfig: emailKonfig(process.env),
         env: process.env,
-        allowlistPflicht: true,
+        allowlistPflicht: allowlistAktiv,
       });
       if (!pruefung.ok) return antwort({ fehler: "Diese Adresse ist nicht für interne Betreiber-Alarme freigegeben." }, 422);
     }
@@ -86,6 +96,14 @@ async function handeln(store, rumpf, jetzt) {
     const g = rumpf.anmeldung;
     if (!g || !pushEndpunktErlaubt(g.endpoint) || !g.keys || typeof g.keys.p256dh !== "string" || typeof g.keys.auth !== "string"
       || g.keys.p256dh.length > 200 || g.keys.auth.length > 100) return antwort({ fehler: "Diese Anmeldung ist ungültig." }, 422);
+    if (alarmAllowlistAktiv(emailKonfig(process.env), process.env)) {
+      let host = "";
+      try { host = new URL(g.endpoint).hostname.toLowerCase(); } catch { host = ""; }
+      if (!ANDROID_PUSH_HOSTS.includes(host)
+        || !internerAlarmEmpfaengerPruefen({ kanal: "android_push", endpoint: g.endpoint }).ok) {
+        return antwort({ fehler: "Bei aktiver Betreiber-Allowlist sind nur Android-Push-Endpunkte zulässig." }, 422);
+      }
+    }
     await historieAendern(store, (h) => {
       h.push = [{ endpoint: g.endpoint, keys: { p256dh: g.keys.p256dh, auth: g.keys.auth } },
         ...h.push.filter((x) => x.endpoint !== g.endpoint)].slice(0, PUSH_GERAETE_MAX);
