@@ -27,13 +27,14 @@ export function berechneMedian(werte) {
     : (sortiert[mitte - 1] + sortiert[mitte]) / 2;
 }
 
-/** Entfernt optionale äußere Anführungszeichen aus einem YAML-Skalar. */
+/** Entfernt optionale äußere Anführungszeichen und unquotierte Inline-YAML-Kommentare (` #...`) aus einem YAML-Skalar. */
 function entquoteYaml(text) {
   const t = String(text || "").trim();
   if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
     return t.slice(1, -1);
   }
-  return t;
+  const kommentar = t.search(/\s+#/);
+  return (kommentar >= 0 ? t.slice(0, kommentar) : t).trim();
 }
 
 /**

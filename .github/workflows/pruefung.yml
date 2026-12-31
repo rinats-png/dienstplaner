@@ -1,9 +1,9 @@
 # Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Aufbau (20 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
+# Aufbau (23 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
-#     actions-pins, build (+ dist/-Artefakt)
-#   - 9 global balancierte Vitest-Shards (vitest-1..9, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
+#     actions-pins, rechtstexte, v4-tokens, konsistenz, regeln, ci-phase2, inventur-konsole, build (+ dist/-Artefakt)
+#   - 12 global balancierte Vitest-Shards (vitest-1..12, Worst-Case-LPT auf Basis 7 Läufe 2026-12-31, Intelligence 3-Wege-Split)
 #   - 1 isolierte Performance-Lane (vitest-perf: zeit-/jitter-sensitive Performance-Suites, einzeln in <1 Min. wiederholbar)
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
@@ -59,6 +59,24 @@ jobs:
       - name: Actions-SHA-Pins prüfen (Schnellcheck)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: node werkzeug/sicherheit/actions-pins.mjs
+      - name: CI-Phase-2 Parität, Sharding und Verhaltensprüfung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:ci-phase2
+      - name: Konsistenz
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:konsistenz
+      - name: Rechtstexte, Social-Vorschau, Art.-9-Katalog
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:rechtstexte
+      - name: Regelwerk
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:regeln
+      - name: Design-Tokens V4
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:v4-tokens
+      - name: Inventur-Konsole (Allowlist, Mutationen, Shellcheck)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:inventur-konsole
       - name: Übersetzen
         id: build
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -124,102 +142,60 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Sitzungen (Kern, Rückkehr und Leitungscode-Frist)
+      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungen
-      - name: Sitzungen, Wiedererteilung (S1)
+        run: npm run pruefung:pr809-abschnittsplanung
+      - name: P0-A/B Automatisierung & 12 Branchenmodule
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungen-wiedererteilung
-      - name: Smoke-Tageswechsel
+        run: npm run pruefung:p0-automatisierung
+      - name: Branchenmodule, Schreibweg geschlossen bei „geplant“ (WP-19 B1)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:smoke-tageswechsel
-      - name: BE-1, Kontosperren und entzogene Mitgliedschaften nach Rücksprung wirksam
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:be1-konto-widerrufbuch
-      - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:g9
-      - name: Sicherung und Wiederherstellung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sicherung-ablage
-      - name: Schichtmodell-Vorschau im Import, ohne Schreiben (IMP-6)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-schichtmodell-vorschau
+        run: npm run pruefung:modul-b1
       - name: Synthetische Testdateien und Testmatrix des Imports (IMP-8)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:imp8-testmatrix
-      - name: Erkennung gestrandeter Betriebe, nur lesend, synthetische Sicherungen
+      - name: Mail und Push, Produktion (WP-30)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:erkennung
-      - name: Fachprüfungen Server
+        run: npm run pruefung:mail-push-produktion
+      - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:fachpruefung
-      - name: Selbststart
+        run: npm run pruefung:hilfe-assistent
+      - name: Selbstauskunft und Einbindung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:starten
-      - name: Provisionierung
+        run: npm run pruefung:selbstauskunft-ui
+      - name: QS-ZEIT, feste Zeitbasis
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:provisionierung
-      - name: Sicherungen in der Oberfläche
+        run: npm run pruefung:qs-zeitbasis
+      - name: Abnahme V4 Strang A, Geschäftsablauf über zwei Betriebe
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wiederherstellen-ui
-      - name: Erstbefüllung
+        run: npm run pruefung:abnahme-a-ablauf
+      - name: Unbekannte Rollen an Eintrittspunkten
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:erstbefuellung
-      - name: Design-Tokens V4
+        run: npm run pruefung:rollen-eintritt
+      - name: Session am Betrieb
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:v4-tokens
+        run: npm run pruefung:mandanten-session
       - name: Klärungsbedürftige Besetzung (RB-5)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:rb5-klaerung
-      - name: Schalter des Demozugangs
+      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:demo-schalter
-      - name: Verwaltungswege
+        run: npm run pruefung:w70-gesamt
+      - name: Modulprüfung, Kandidat-Wächter (W236)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:verwaltungswege
-      - name: Preisparität 2026-12-19 (W72)
+        run: npm run pruefung:modulpruefung-kandidat
+      - name: Vollausgabe
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w72-preisparitaet
-      - name: W62 Einrichtungszugriff
+        run: npm run pruefung:vollausgabe
+      - name: Bereich Tagesnotizen
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w62-einrichtungszugriff
-      - name: W73 Kundenweg-Vollregression
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w73-kundenweg
-      - name: Wiederherstellung schützt Verborgenes
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wiederherstellung-schutz
-      - name: E-Mail-Adressen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:adressen
+        run: npm run pruefung:bereich-tagesnotizen
       - name: Lenkzeiten
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:fahrzeit
-      - name: Schichtmodelle und Schichtzyklen (IMP-6)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-schichtmodelle
-      - name: W66 Pilot-Fixtures
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w66-pilot-fixtures
       - name: Scherben
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:scherben
-      - name: Zugangscodes
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:codes
-      - name: Skill centric-crystal (Designbestandsschutz & Guard)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:centric-crystal
-      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:fn-abnahme-belege
-      - name: P29 Härtungen (W01-W16)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p29-gesamt
-      - name: P30 Härtungen (W01-W12)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p30-gesamt
   vitest-2:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -235,105 +211,69 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
+      - name: Sitzungen, Wiedererteilung (S1)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-teilweg
-      - name: Teilspeicherung, Variante C Netz-Integration (W177)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-varc-netz
-      - name: Teilspeicherung, Kette WP-48.6
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-6-kette
-      - name: Teilspeicherung, Löschlauf (WP-48)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-loeschlauf
-      - name: Mail und Push, Produktion (WP-30)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mail-push-produktion
-      - name: Mail und Push, Anbieter (WP-30)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mail-push-anbieter
-      - name: Mail und Push, Handler (WP-30)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mail-push-handler
+        run: npm run pruefung:sitzungen-wiedererteilung
       - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:imp6-mehrfachmodelle
-      - name: Bremsen im Echtbetrieb (WP-47)
+      - name: E-M6, widerrufene Zugangscodes nach Rücksprung ungültig
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:bremse-wp47
-      - name: Selbsttest der Anwendung
+        run: npm run pruefung:em6-rollback-codes
+      - name: Betriebsrat-Auswertung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:selbst
-      - name: Account-Anmeldung
+        run: npm run pruefung:br-auswertung
+      - name: Sicherung und Wiederherstellung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:accountanmeldung
-      - name: Schichtverantwortung
+        run: npm run pruefung:sicherung-ablage
+      - name: Schichtmodell-Vorschau im Import, ohne Schreiben (IMP-6)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schichtverantwortung
-      - name: Personalimport, Endpunkt
+        run: npm run pruefung:import-schichtmodell-vorschau
+      - name: Oberfläche Selbstservice
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-endpunkt
-      - name: Branchenprofile
+        run: npm run pruefung:oberflaeche
+      - name: PERFORMANCE 2027 Phase 1-3 Prüfungen
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:branchen
-      - name: WP-16c Messung des Korrekturpfads (kleiner Maßstab)
+        run: npm run pruefung:p2027-gesamt
+      - name: Mail und Push, Handler (WP-30)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp16c-messung
-      - name: E-15 Bereiche
+        run: npm run pruefung:mail-push-handler
+      - name: Sicht der Schichtverantwortung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:e15-bereiche
+        run: npm run pruefung:sicht-schicht
       - name: Krankmeldung Benachrichtigung (RB-4)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:rb4-krankmeldung-benachrichtigung
-      - name: Zustellung-Rechte
+      - name: Integrationsabnahme Kette A + B
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:zustellung-rechte
-      - name: Kalenderfeed-Autorität
+        run: npm run pruefung:abnahme-ab
+      - name: Verwaltungswege
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:kalender-feed-autoritaet
-      - name: Prozesssperre der Ablage
+        run: npm run pruefung:verwaltungswege
+      - name: Branchenmodule, Oberfläche ohne Schreibaktionen bei Status geplant (WP-19 B5)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:prozesssperre
+        run: npm run pruefung:modul-altwege-oberflaeche
       - name: Rollenvergabe
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:rollen
-      - name: Stempeldaten unter Rollenschutz
+      - name: Preisparität 2026-12-19 (W72)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:stempeldaten
-      - name: Ist-Daten unter Rollenschutz
+        run: npm run pruefung:w72-preisparitaet
+      - name: P41 WP-48.9 Stream-/JSON-Bytes- & Integer-Index-IstEinfrieren-Parität
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:istdaten
-      - name: Fehlerzustände der Oberfläche
+        run: npm run pruefung:p41-gesamt
+      - name: W17A CR425-Niedrig-Minimalfixes und Doku-Abgleich
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:fehlerzustaende-ui
-      - name: Personalimport (IMP-1)
+        run: npm run pruefung:w17a-cr-niedrig-doku
+      - name: Beschäftigungsmodelle
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-bestand
-      - name: Unbekannte Rollen
+        run: npm run pruefung:beschaeftigung
+      - name: Telefon und Tablet, Bedienabläufe (WP-21 Teil 2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:rollen-failclosed
-      - name: Account-Isolation
+        run: npm run pruefung:geraete-ablaeufe
+      - name: Schutzregeln Ersatzsuche
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:account-isolation
-      - name: Barrierefreiheit WP-40, Browser-Abnahme ohne Browser
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wcag-wp40
-      - name: Einmal-Token
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:token
-      - name: Leserechte
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:leserechte
-      - name: Schutzmerkmale Sicht
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schutzmerkmale-sicht
-      - name: Querschnitt, Orakel und N14-Basis (W216/W218)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel
-      - name: Teilspeicherung, Variante C Rahmen, Kette und Orakel-Gegenproben
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-varc
+        run: npm run pruefung:schutzregeln-ersatzsuche
   vitest-3:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -349,685 +289,70 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Querschnitt, V4-Design, Oberfläche und Übersichten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-v4-ui
-      - name: Branchenmodule
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:branchenmodule
-      - name: Erstanmeldung der Leitung im leeren Betrieb (A-3, serverseitig)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:erstleitung
-      - name: E-M6, widerrufene Zugangscodes nach Rücksprung ungültig
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:em6-rollback-codes
-      - name: Datenintegrität bei gleichzeitigem Schreiben
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:datenintegritaet
-      - name: Branchenmodule, Abnahmematrix im Prüfmodus (WP-19.13 Teil)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:modulabnahme
-      - name: Selbstservice der Beschäftigten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:selbstservice
-      - name: Personalimport, Oberfläche
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-oberflaeche
-      - name: Oberfläche Selbstservice
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:oberflaeche
-      - name: W69 Qualitäts- und Sicherheitsprüfungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w69-gesamt
-      - name: Aufbewahrung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:aufbewahrung
-      - name: Standortprüfung beim Stempeln
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:geo
-      - name: Erstes Passwort über HTTP
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:passwort-http
-      - name: Schichtmodell-Ergebnis je Vorgang zwischengespeichert (IMP-6)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-analyse-cache
-      - name: Krankmeldung zweistufig (RB-2)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:rb2-krankmeldung
-      - name: PERFORMANCE 2027 Phase 1-3 Prüfungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p2027-gesamt
-      - name: Bremse im Prozess
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:bremse-lokal
-      - name: Kalender-Rechte
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:kalender-rechte
-      - name: Rechtstexte, Social-Vorschau, Art.-9-Katalog
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:rechtstexte
-      - name: W62 QA-Seed
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w62-qa-seed
-      - name: Ablage
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:ablage
-      - name: Accounts und Mitgliedschaften
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:accounts
-      - name: Bereich Ausschreibungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:bereich-ausschreibungen
-      - name: Gestalt
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:gestalt
-      - name: Pilot-Tagesbericht
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:pilot-tagesbericht
-      - name: Standorte
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:standorte
-      - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w71-gesamt
       - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:modulpruefung
-      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt
-      - name: Sitzungen, Widerrufstand und Widerrufprotokoll
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungen-widerruf
-  vitest-4:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-        id: deps
-      - name: BE-2 A1, Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach Rücksprung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:be2-a1-zweiter-faktor
-      - name: Intelligence Planer-Kern (planer-kern, testumgebung, rechenpool)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:intelligence-planer-kern
-      - name: Monatsabschluss segmentweise (WP-48.7)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-abschluss
-      - name: ACC45-Werkzeuge
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:acc45-werkzeuge
-      - name: Konto-Anmeldeweg mit zweitem Faktor
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:konto-anmeldeweg
-      - name: Öffnen des Plans schreibt nicht (WP-48-GB)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp48-gb-oeffnen
-      - name: Rennen um die Verlängerung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungsrennen
-      - name: Bereitstellungsskript
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:zugaenge
-      - name: Herkunft und X-Forwarded-For
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:herkunft
-      - name: Aufbau der Anwendung (WP-39)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:app-aufbau
-      - name: Objektbericht-Dienstzeit aus der bestätigten Ist-Zeit (WP-19.3, OB-2)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:objektbericht-dienstzeit
-      - name: ACC45-Status aus einer Quelle
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:acc45-status
-      - name: Abnahme V4 Strang A, Geschäftsablauf über zwei Betriebe
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:abnahme-a-ablauf
-      - name: Nachtdienst ohne Einstempeln, Dienstende stempeln
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:nachtdienst-ohne-einstempeln
-      - name: Schreibhalt unter Last
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schreibhalt-last
-      - name: Session am Betrieb
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mandanten-session
-      - name: Mail aus Testräumen (SI-P3)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:testraum-mail
-      - name: Beschäftigungsmodelle
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:beschaeftigung
-      - name: Betreiberrechte
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:betreiber
-      - name: Schalter der öffentlichen Registrierung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:registrierung-schalter
-      - name: Sicht der Beschäftigten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sicht
-      - name: W62 Rabatte & Aktionen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w62-rabatte-aktionen
-      - name: Bereich Tagesnotizen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:bereich-tagesnotizen
-      - name: Import KI-Schnittstelle ohne Aktivierung (IMP-9)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-ki
-      - name: Preisanzeige nach Rolle
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:preisanzeige
-      - name: Tarifwerke
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:tarife
-      - name: EGM-P1b Cold-Start-Preiscache (starten, zahlungsstatus, einrichtungszugriff)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:egm-p1b-rest-routes
-      - name: Intelligence Sonstige (übrige intelligence-* + 6 Begleitdateien)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:intelligence-sonstige
-      - name: Surge W2b Regressionen (W66–W105)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:surge-w2b
-      - name: Surge W112 Gemini Developer API Kostenfenster & Härtung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:surge-w112
-      - name: Betriebsauswahl
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:betriebsauswahl
-  vitest-5:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-        id: deps
-      - name: Mandanten-Integrität
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mandanten
-      - name: Einladungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:einladungen
-      - name: Zeiterfassung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:zeiterfassung
-      - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:zugaenge-faktor
-      - name: Entwürfe nicht an Beschäftigte
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:entwuerfe
-      - name: Abnahme V4 Strang C (Sicherung, Fehlerzustände, Module, KI/Import aus)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:abnahme-c
-      - name: Kalenderfeed live und gebunden
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:kalender-feed-live
-      - name: Konto-Wiederherstellung, Kern
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:konto-wiederherstellung
-      - name: Sitzungsbindung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungsbindung
-      - name: B-3 Zugänge
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:b3-zugaenge
-      - name: Pilot-Seeds
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:pilot-seeds
-      - name: Branchenmodule, Oberfläche ohne Schreibaktionen bei Status geplant (WP-19 B5)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:modul-altwege-oberflaeche
-      - name: Eintrittsdatum ohne stille Ersetzung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:person-eintritt
-      - name: PWA (Verknüpfungen, Dienstarbeiter, Zwischenspeicher)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:pwa
-      - name: Sicht der Schichtverantwortung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sicht-schicht
-      - name: Sicherungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sicherungen
-      - name: Passwörter
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:passwoerter
-      - name: Betreiberfelder
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:betreiberfelder
-      - name: CI-Phase-2 Parität, Sharding und Verhaltensprüfung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:ci-phase2
-      - name: Schutzregeln Ersatzsuche
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schutzregeln-ersatzsuche
-      - name: W63 Zahlungsstatus & Testrechnung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w63-zahlung-rechnung
-      - name: Import Oberfläche, Parser und Vertrag stimmen überein (IMP-11)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-abweichungen
-      - name: Betreibersicht
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:betreiber-sicht
-      - name: Konsistenz
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:konsistenz
-      - name: Psychiatrie-Personalvorgaben
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:ppprl
-      - name: Untergrenzen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:ppugv
-      - name: Betreiber-Passwortfelder (SI-P4)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:betreiber-passwortfelder
-      - name: WP-33 Rest, axe-Flächen der Browserabnahme
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:e2e-flaechen
-      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w70-gesamt
-      - name: P31/P32 Härtungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p31-gesamt
-      - name: Personalimport, Parser
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-parser
-  vitest-6:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-        id: deps
-      - name: Intelligence Planer-Rest (übrige intelligence-planer-*)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:intelligence-planer-rest
-      - name: Auslieferung ohne Entwürfe
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:auslieferung
-      - name: WP-ZEIT, Berlin-Tagesformeln über die zentrale Zeitbasis
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:zeit-tagesformeln
-      - name: DSGVO serverseitig
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:dsgvo-server
-      - name: Lohnvorbereitung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:lohnvorbereitung
-      - name: Betriebsrat-Auswertung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:br-auswertung
-      - name: Account-Anmeldung über HTTP
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:anmeldung-http
-      - name: Schalter des Selbststarts
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:selbststart-schalter
-      - name: QS-ZEIT, feste Zeitbasis
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:qs-zeitbasis
-      - name: QS-ZEIT, Grenzuhren (UTC)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:geo-uhren
-      - name: Sicherung, Alarm
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sicherung-alarm
-      - name: Arbeitssitzungsbindung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:arbeitssitzung
-      - name: Telefon, Schichtverantwortung Uebergabe und Krankmeldung (WP-21-SV)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:geraete-sv-uebergabe
-      - name: Dokumentation
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:doku
-      - name: ZEIT-E, Zuschläge in den Umstellungsnächten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:zeit-e
-      - name: Regelregister
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:register
-      - name: Crystal 1.5 R8 Runde-1 Prüfungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:crystal15-r8-runde1
-      - name: Kundenrolle ohne Freigabe und endgültige Krankmeldung (RB-3)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:rb3-kunde-ohne-publish
-      - name: Staging-Abnahme 3, Proben
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:staging-abnahme-3
-      - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-org
-      - name: Darstellung Telefon und Tablet (WP-35)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:darstellung
-      - name: Geräte Telefon und Tablet (WP-21)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:geraete
-      - name: Session-Kanal
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:session-kanal
-      - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:intelligence-browser
-      - name: Branch-Schutz (Prüfwerkzeug)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:branchschutz
-      - name: Kontrast
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:kontrast
-      - name: Rechtetabellen vergleichen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:matrix
-      - name: Vollausgabe
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:vollausgabe
-      - name: Inventar der Sitzungszugriffe
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungsinventar
-      - name: P0-A/B Automatisierung & 12 Branchenmodule
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p0-automatisierung
-      - name: P0-C Ausfallkette & Härtung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p0-ausfallkette
-      - name: Tablet Crystal 1.5 (Kernansichten, Monatsplan, A11y)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:tablet-gesamt
-      - name: P0-ABRECHNUNG-01/-02 Parität
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p0-abrechnung-paritaet
-      - name: Surge W2a Regressionen (W35–W63)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:surge-w2a
-      - name: Anmeldesperre (SI-P7)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:anmeldesperre
-  vitest-7:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-        id: deps
-      - name: Modulprüfung, Kandidat-Wächter (W236)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:modulpruefung-kandidat
-      - name: Kontowiederherstellung Verlustfall (WR-3)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:kontowiederherstellung-verlust
-      - name: Sicherungsschlüssel und Code-Sitzung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sicherungsschluessel
-      - name: Nachträge und Folgebefunde einzelner Pakete
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wp-nachtraege
-      - name: Überwachung (/gesund, Alarm)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:gesund
-      - name: Branchenmodule, modulAktiv nur Allowlist-Status (WP-19 B4)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:modulaktiv
-      - name: Oberfläche gerendert
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:render
-      - name: Server
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:server
-      - name: Schreib-Halt und Sicherung unter Last
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schreibhalt
-      - name: Personendaten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:personendaten
-      - name: MU2, Kern
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mu2-kern
-      - name: Rechtematrix
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:rechtematrix
-      - name: Registrierung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:registrierung
-      - name: Aufräumen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:aufraeumen
-      - name: Abnahme V4 Strang B, Wiederholung kritischer Vorgänge
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:abnahme-b
-      - name: Planfreigabe nur Leitung und Planung (RB-1)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:rb1-plan-publish
-      - name: Unbekannte Rollen an Eintrittspunkten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:rollen-eintritt
-      - name: Aufräumen von Sitzungen und Bremszählern
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sitzungsaufraeumen
-      - name: W67 QA-Testausgang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w67-qa-testausgang
-      - name: Bereich Dienstbuch und Übergaben
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:bereich-dienstbuch-uebergaben
-      - name: Mitgliedschaftsgeneration
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:generation
-      - name: Warnstufen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:warnen
-      - name: Browser-Abnahme V4, reine Bewertung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:browser-abnahme-kern
-      - name: Laufzeit
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:laufzeit
-      - name: Regelbaukasten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:baukasten
-      - name: W63 QA-Dokumente
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w63-qa-doks
-      - name: Mailversand
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:post
       - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-recht
-      - name: Querschnitt, N14 Orakel Modulzugang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel-zugang
-  vitest-8:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-        id: deps
-      - name: Staging O2, Vorbereitung offline
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:staging-o2
-      - name: BE-3, Sicherung und Vereinigung der Widerrufbücher
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:be3-widerrufbuch-sicherung
-      - name: Zwei-Faktor für Betreibercodes
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:betreiber-zweifaktor
-      - name: Branchenmodule, Schreibweg geschlossen bei „geplant“ (WP-19 B1)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:modul-b1
-      - name: Selbstauskunft und Einbindung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:selbstauskunft-ui
-      - name: Eine Schutzprüfung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schutz-eine
-      - name: Zwei-Faktor für Verwalterschlüssel
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:zweifaktor
-      - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:hilfe-assistent
-      - name: Kalender-Feed
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:kalender
-      - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schichtfolge-live
-      - name: Integrationsabnahme Kette A + B
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:abnahme-ab
-      - name: Personalimport Serverschalter aus (CENTRIC_IMPORT_AKTIV)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:import-schalter
-      - name: Telefon und Tablet, Abläufe gerendert (WP-21 Teil 3)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:geraete-ablaeufe-render
-      - name: Schutzdaten
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:schutzdaten
-      - name: Kontowiederherstellung Oberfläche (WR-6)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:verlustweg-oberflaeche
-      - name: Telefon und Tablet, Bedienabläufe (WP-21 Teil 2)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:geraete-ablaeufe
-      - name: W69 Website SEO, A11y und Tarif-Helfer
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:website-w69
-      - name: Sicht von Planung und Leitung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:sicht-pl
-      - name: Durchsatz-Werkzeug und Prozess-Wächter
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:durchsatz
-      - name: Lebendigkeit der Sitzungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:lebendigkeit
-      - name: Regelwerk
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:regeln
-      - name: Faktorpflicht je Konto (OPT-4)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:konto-faktor-pflicht
-      - name: W68 QA-Testausgang-Karte
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w68-qa-testausgang-karte
-      - name: W17A CR425-Niedrig-Minimalfixes und Doku-Abgleich
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w17a-cr-niedrig-doku
-      - name: W20 Defensive Integrity (NIGHT-E2/D2)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w20-defensive-integrity
-      - name: W-GB2 Sicherheit PUT /api/bestand & Tarifdurchsetzung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:gb2-put-tarif
-      - name: V4-03-A Gründungs-Gate, Status entwurf/pausiert und Vertragskennungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:v4-kata-gruendung-id
-      - name: QA-Abnahme-Matrix-Lücken (Abschnitt 10)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:qa-abnahme-luecken
-      - name: B-10 D-03 KI-Lücken Härtung
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:b10-d03-rest
-      - name: P2/P3 Härtung 13-Uhr-Funde
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p2-haertung-13uhr
-      - name: V4-09-A Vertragsannahme Hash-Anker
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:v4-09a-vertragsanker
-      - name: Fachliche Abnahmen 1-6 (synthetisch)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:fachabnahme-1-6
-      - name: Fachliche Abnahmen 7-12 (synthetisch)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:fachabnahme-7-12
-      - name: P34 Härtungen (F7B Sidecar/OCR, RO-3)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p34-gesamt
-      - name: P35 Härtungen (F7B Freigabe/Übernommen)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p35-gesamt
-      - name: P36 Härtungen (Live-Demo 25.02, F7B Hygiene/Client-Gate)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p36-gesamt
-      - name: P37 Härtungen (TOTP-Fenstergrenze & Nicht-Demo-Flags)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p37-gesamt
-      - name: P38 Härtungen (RO-1/RO-2 § 99 BetrVG, Sidecar-TCP & Klinik)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p38-gesamt
-      - name: P39 Gemini Developer API (Qualitätsprofil, global_pseudonymisiert & Monatsbudget-Deckel)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p39-gesamt
-      - name: P40 WP-48.9 Perf-Härtung (Parität, plandaten-frist O(N), abdruecke:false)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p40-gesamt
-      - name: P41 WP-48.9 Stream-/JSON-Bytes- & Integer-Index-IstEinfrieren-Parität
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p41-gesamt
-      - name: Surge B1 Regressionen (W01/W02/W03/W10/W12/W13/W14/W25/W26)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:surge-b1
       - name: Surge B2 P0/P42/DSGVO/Security/DATEV
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-b2
-      - name: Wiederherstellungscodes neu erzeugen (WR-2)
+      - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:wiederherstellung-neu
-      - name: Registrierung über HTTP
+        run: npm run pruefung:g9
+      - name: Selbsttest der Anwendung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:registrierung-http
-  vitest-9:
+        run: npm run pruefung:selbst
+      - name: Branchenmodule, Abnahmematrix im Prüfmodus (WP-19.13 Teil)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:modulabnahme
+      - name: Rechtematrix
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:rechtematrix
+      - name: Server
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:server
+      - name: Zwei-Faktor für Verwalterschlüssel
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:zweifaktor
+      - name: Surge W2b Regressionen (W66–W105)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w2b
+      - name: Sicherungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sicherungen
+      - name: Aufbewahrung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:aufbewahrung
+      - name: W63 QA-Dokumente
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w63-qa-doks
+      - name: Nachtdienst ohne Einstempeln, Dienstende stempeln
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:nachtdienst-ohne-einstempeln
+      - name: Unbekannte Rollen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:rollen-failclosed
+      - name: W69 Website SEO, A11y und Tarif-Helfer
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:website-w69
+      - name: Mailversand
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:post
+      - name: W20 Defensive Integrity (NIGHT-E2/D2)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w20-defensive-integrity
+      - name: Betreiber-Passwortfelder (SI-P4)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:betreiber-passwortfelder
+      - name: Gestalt
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:gestalt
+      - name: Inventar der Sitzungszugriffe
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungsinventar
+  vitest-4:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -1045,9 +370,732 @@ jobs:
       - name: Querschnitt, F34-Nachweis (W191)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-f34-nachweis
-      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+      - name: Zwei-Faktor für Betreibercodes
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:pr809-abschnittsplanung
+        run: npm run pruefung:betreiber-zweifaktor
+      - name: Branchenmodule
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:branchenmodule
+      - name: Bremsen im Echtbetrieb (WP-47)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:bremse-wp47
+      - name: Sitzungsbindung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungsbindung
+      - name: Surge W2a Regressionen (W35–W63)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w2a
+      - name: W62 Rabatte & Aktionen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w62-rabatte-aktionen
+      - name: Surge B1 Regressionen (W01/W02/W03/W10/W12/W13/W14/W25/W26)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-b1
+      - name: Selbststart
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:starten
+      - name: Crystal 1.5 R8 Runde-1 Prüfungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:crystal15-r8-runde1
+      - name: Kalender-Feed
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:kalender
+      - name: Skill centric-crystal (Designbestandsschutz & Guard)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:centric-crystal
+      - name: W73 Kundenweg-Vollregression
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w73-kundenweg
+      - name: P2/P3 Härtung 13-Uhr-Funde
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p2-haertung-13uhr
+      - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:schichtfolge-live
+      - name: Bereich Dienstbuch und Übergaben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:bereich-dienstbuch-uebergaben
+      - name: Fehlerzustände der Oberfläche
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:fehlerzustaende-ui
+      - name: Untergrenzen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:ppugv
+      - name: W68 QA-Testausgang-Karte
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w68-qa-testausgang-karte
+      - name: Import Oberfläche, Parser und Vertrag stimmen überein (IMP-11)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-abweichungen
+      - name: Einmal-Token
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:token
+  vitest-5:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: BE-2 A1, Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach Rücksprung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:be2-a1-zweiter-faktor
+      - name: Wiederherstellungscodes neu erzeugen (WR-2)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wiederherstellung-neu
+      - name: Teilspeicherung, Variante C Rahmen, Kette und Orakel-Gegenproben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-varc
+      - name: Mail und Push, Anbieter (WP-30)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mail-push-anbieter
+      - name: Querschnitt, V4-Design, Oberfläche und Übersichten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-v4-ui
+      - name: Abnahme V4 Strang C (Sicherung, Fehlerzustände, Module, KI/Import aus)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:abnahme-c
+      - name: Bereitstellungsskript
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:zugaenge
+      - name: MU2, Kern
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mu2-kern
+      - name: Aufräumen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:aufraeumen
+      - name: W69 Qualitäts- und Sicherheitsprüfungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w69-gesamt
+      - name: E-15 Bereiche
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:e15-bereiche
+      - name: Objektbericht-Dienstzeit aus der bestätigten Ist-Zeit (WP-19.3, OB-2)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:objektbericht-dienstzeit
+      - name: Schichtmodell-Ergebnis je Vorgang zwischengespeichert (IMP-6)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-analyse-cache
+      - name: Wiederherstellung schützt Verborgenes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wiederherstellung-schutz
+      - name: P35 Härtungen (F7B Freigabe/Übernommen)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p35-gesamt
+      - name: Schreibhalt unter Last
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:schreibhalt-last
+      - name: Durchsatz-Werkzeug und Prozess-Wächter
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:durchsatz
+      - name: W-GB2 Sicherheit PUT /api/bestand & Tarifdurchsetzung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:gb2-put-tarif
+      - name: QA-Abnahme-Matrix-Lücken (Abschnitt 10)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:qa-abnahme-luecken
+      - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w71-gesamt
+      - name: Kontrast
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:kontrast
+      - name: V4-09-A Vertragsannahme Hash-Anker
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:v4-09a-vertragsanker
+  vitest-6:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Einladungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:einladungen
+      - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-teilweg
+      - name: WP-ZEIT, Berlin-Tagesformeln über die zentrale Zeitbasis
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:zeit-tagesformeln
+      - name: Betriebsauswahl
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:betriebsauswahl
+      - name: Zugangsanlage mit frischem Faktor und Kundenraumschutz
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:zugaenge-faktor
+      - name: P30 Härtungen (W01-W12)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p30-gesamt
+      - name: Rennen um die Verlängerung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungsrennen
+      - name: Planfreigabe nur Leitung und Planung (RB-1)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:rb1-plan-publish
+      - name: Registrierung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:registrierung
+      - name: Passwörter
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:passwoerter
+      - name: WP-33 Rest, axe-Flächen der Browserabnahme
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:e2e-flaechen
+      - name: PWA (Verknüpfungen, Dienstarbeiter, Zwischenspeicher)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:pwa
+      - name: P0-ABRECHNUNG-01/-02 Parität
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p0-abrechnung-paritaet
+      - name: WP-16c Messung des Korrekturpfads (kleiner Maßstab)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp16c-messung
+      - name: P36 Härtungen (Live-Demo 25.02, F7B Hygiene/Client-Gate)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p36-gesamt
+      - name: Session-Kanal
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:session-kanal
+      - name: EGM-P1b Cold-Start-Preiscache (starten, zahlungsstatus, einrichtungszugriff)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:egm-p1b-rest-routes
+      - name: Mitgliedschaftsgeneration
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:generation
+      - name: Schalter der öffentlichen Registrierung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:registrierung-schalter
+      - name: Warnstufen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:warnen
+      - name: Laufzeit
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:laufzeit
+      - name: W66 Pilot-Fixtures
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w66-pilot-fixtures
+  vitest-7:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Teilspeicherung, Variante C Netz-Integration (W177)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-varc-netz
+      - name: BE-3, Sicherung und Vereinigung der Widerrufbücher
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:be3-widerrufbuch-sicherung
+      - name: Konto-Anmeldeweg mit zweitem Faktor
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:konto-anmeldeweg
+      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:fn-abnahme-belege
+      - name: ACC45-Werkzeuge
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:acc45-werkzeuge
+      - name: Datenintegrität bei gleichzeitigem Schreiben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:datenintegritaet
+      - name: Öffnen des Plans schreibt nicht (WP-48-GB)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-gb-oeffnen
+      - name: Oberfläche gerendert
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:render
+      - name: Sicherung, Alarm
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sicherung-alarm
+      - name: Teilspeicherung, Löschlauf (WP-48)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-loeschlauf
+      - name: Standortprüfung beim Stempeln
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geo
+      - name: Tarifwerke
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:tarife
+      - name: P34 Härtungen (F7B Sidecar/OCR, RO-3)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p34-gesamt
+      - name: Abnahme V4 Strang B, Wiederholung kritischer Vorgänge
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:abnahme-b
+      - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-org
+      - name: P38 Härtungen (RO-1/RO-2 § 99 BetrVG, Sidecar-TCP & Klinik)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p38-gesamt
+      - name: Aufräumen von Sitzungen und Bremszählern
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungsaufraeumen
+      - name: Geräte Telefon und Tablet (WP-21)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geraete
+      - name: Schutzdaten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:schutzdaten
+      - name: Ablage
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:ablage
+      - name: Betreibersicht
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:betreiber-sicht
+      - name: Lebendigkeit der Sitzungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:lebendigkeit
+      - name: Barrierefreiheit WP-40, Browser-Abnahme ohne Browser
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wcag-wp40
+  vitest-8:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Mandanten-Integrität
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mandanten
+      - name: Faktorpflicht je Konto (OPT-4)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:konto-faktor-pflicht
+      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt
+      - name: DSGVO serverseitig
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:dsgvo-server
+      - name: Nachträge und Folgebefunde einzelner Pakete
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp-nachtraege
+      - name: Überwachung (/gesund, Alarm)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:gesund
+      - name: P31/P32 Härtungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p31-gesamt
+      - name: Herkunft und X-Forwarded-For
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:herkunft
+      - name: Provisionierung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:provisionierung
+      - name: Eine Schutzprüfung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:schutz-eine
+      - name: Zustellung-Rechte
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:zustellung-rechte
+      - name: QS-ZEIT, Grenzuhren (UTC)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geo-uhren
+      - name: W62 Einrichtungszugriff
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w62-einrichtungszugriff
+      - name: Regelregister
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:register
+      - name: Telefon und Tablet, Abläufe gerendert (WP-21 Teil 3)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geraete-ablaeufe-render
+      - name: P37 Härtungen (TOTP-Fenstergrenze & Nicht-Demo-Flags)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p37-gesamt
+      - name: Sicht von Planung und Leitung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sicht-pl
+      - name: Fachliche Abnahmen 7-12 (synthetisch)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:fachabnahme-7-12
+      - name: Telefon, Schichtverantwortung Uebergabe und Krankmeldung (WP-21-SV)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geraete-sv-uebergabe
+      - name: Schutzmerkmale Sicht
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:schutzmerkmale-sicht
+      - name: Account-Isolation
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:account-isolation
+      - name: Betreiberfelder
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:betreiberfelder
+      - name: Leserechte
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:leserechte
+  vitest-9:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Intelligence Planer-Rest (übrige intelligence-planer-*)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:intelligence-planer-rest
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
+      - name: Sitzungen (Kern, Rückkehr und Leitungscode-Frist)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungen
+      - name: Account-Anmeldung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:accountanmeldung
+      - name: Querschnitt, Orakel und N14-Basis (W216/W218)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel
+      - name: Monatsabschluss segmentweise (WP-48.7)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-abschluss
+      - name: Entwürfe nicht an Beschäftigte
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:entwuerfe
+      - name: Schichtverantwortung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:schichtverantwortung
+      - name: Personalimport, Endpunkt
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-endpunkt
+      - name: Branchenprofile
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:branchen
+      - name: Aufbau der Anwendung (WP-39)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:app-aufbau
+      - name: Dokumentation
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:doku
+      - name: W62 QA-Seed
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w62-qa-seed
+      - name: P39 Gemini Developer API (Qualitätsprofil, global_pseudonymisiert & Monatsbudget-Deckel)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p39-gesamt
+      - name: B-10 D-03 KI-Lücken Härtung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:b10-d03-rest
+      - name: Personalimport Serverschalter aus (CENTRIC_IMPORT_AKTIV)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-schalter
+      - name: P40 WP-48.9 Perf-Härtung (Parität, plandaten-frist O(N), abdruecke:false)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p40-gesamt
+      - name: Staging-Abnahme 3, Proben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:staging-abnahme-3
+      - name: Personalimport (IMP-1)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-bestand
+      - name: Sicht der Beschäftigten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sicht
+      - name: Accounts und Mitgliedschaften
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:accounts
+      - name: Branch-Schutz (Prüfwerkzeug)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:branchschutz
+      - name: Rechtetabellen vergleichen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:matrix
+  vitest-10:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Registrierung über HTTP
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:registrierung-http
+      - name: Sitzungen, Widerrufstand und Widerrufprotokoll
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungen-widerruf
+      - name: Staging O2, Vorbereitung offline
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:staging-o2
+      - name: Erstanmeldung der Leitung im leeren Betrieb (A-3, serverseitig)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:erstleitung
+      - name: Kalenderfeed live und gebunden
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:kalender-feed-live
+      - name: Personalimport, Parser
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-parser
+      - name: P29 Härtungen (W01-W16)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p29-gesamt
+      - name: Schreib-Halt und Sicherung unter Last
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:schreibhalt
+      - name: Schalter des Selbststarts
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:selbststart-schalter
+      - name: Erkennung gestrandeter Betriebe, nur lesend, synthetische Sicherungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:erkennung
+      - name: B-3 Zugänge
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:b3-zugaenge
+      - name: Erstbefüllung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:erstbefuellung
+      - name: W67 QA-Testausgang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w67-qa-testausgang
+      - name: Eintrittsdatum ohne stille Ersetzung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:person-eintritt
+      - name: Bremse im Prozess
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:bremse-lokal
+      - name: Schichtmodelle und Schichtzyklen (IMP-6)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-schichtmodelle
+      - name: Personendaten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:personendaten
+      - name: Standorte
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:standorte
+      - name: Import KI-Schnittstelle ohne Aktivierung (IMP-9)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-ki
+      - name: Stempeldaten unter Rollenschutz
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:stempeldaten
+      - name: E-Mail-Adressen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:adressen
+      - name: Browser-Abnahme V4, reine Bewertung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:browser-abnahme-kern
+      - name: Pilot-Tagesbericht
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:pilot-tagesbericht
+  vitest-11:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Kontowiederherstellung Verlustfall (WR-3)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:kontowiederherstellung-verlust
+      - name: Auslieferung ohne Entwürfe
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:auslieferung
+      - name: Intelligence Planer-Kern (planer-kern, testumgebung, rechenpool)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:intelligence-planer-kern
+      - name: Smoke-Tageswechsel
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:smoke-tageswechsel
+      - name: Lohnvorbereitung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:lohnvorbereitung
+      - name: Branchenmodule, modulAktiv nur Allowlist-Status (WP-19 B4)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:modulaktiv
+      - name: W63 Zahlungsstatus & Testrechnung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w63-zahlung-rechnung
+      - name: Arbeitssitzungsbindung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:arbeitssitzung
+      - name: Teilspeicherung, Kette WP-48.6
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-6-kette
+      - name: Erstes Passwort über HTTP
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:passwort-http
+      - name: Betreiberrechte
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:betreiber
+      - name: Personalimport, Oberfläche
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:import-oberflaeche
+      - name: ZEIT-E, Zuschläge in den Umstellungsnächten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:zeit-e
+      - name: Krankmeldung zweistufig (RB-2)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:rb2-krankmeldung
+      - name: Schalter des Demozugangs
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:demo-schalter
+      - name: Kalenderfeed-Autorität
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:kalender-feed-autoritaet
+      - name: Prozesssperre der Ablage
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:prozesssperre
+      - name: Mail aus Testräumen (SI-P3)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:testraum-mail
+      - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:intelligence-browser
+      - name: Tablet Crystal 1.5 (Kernansichten, Monatsplan, A11y)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:tablet-gesamt
+      - name: Regelbaukasten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:baukasten
+      - name: Zugangscodes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:codes
+      - name: Psychiatrie-Personalvorgaben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:ppprl
+  vitest-12:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Intelligence Sonstige (übrige intelligence-* + 6 Begleitdateien)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:intelligence-sonstige
+      - name: Sicherungsschlüssel und Code-Sitzung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sicherungsschluessel
+      - name: Account-Anmeldung über HTTP
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:anmeldung-http
+      - name: Zeiterfassung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:zeiterfassung
+      - name: BE-1, Kontosperren und entzogene Mitgliedschaften nach Rücksprung wirksam
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:be1-konto-widerrufbuch
+      - name: Anmeldesperre (SI-P7)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:anmeldesperre
+      - name: P0-C Ausfallkette & Härtung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p0-ausfallkette
+      - name: Selbstservice der Beschäftigten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:selbstservice
+      - name: Surge W112 Gemini Developer API Kostenfenster & Härtung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w112
+      - name: Konto-Wiederherstellung, Kern
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:konto-wiederherstellung
+      - name: Fachprüfungen Server
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:fachpruefung
+      - name: Pilot-Seeds
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:pilot-seeds
+      - name: ACC45-Status aus einer Quelle
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:acc45-status
+      - name: Sicherungen in der Oberfläche
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wiederherstellen-ui
+      - name: Fachliche Abnahmen 1-6 (synthetisch)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:fachabnahme-1-6
+      - name: Kalender-Rechte
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:kalender-rechte
+      - name: Kundenrolle ohne Freigabe und endgültige Krankmeldung (RB-3)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:rb3-kunde-ohne-publish
+      - name: V4-03-A Gründungs-Gate, Status entwurf/pausiert und Vertragskennungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:v4-kata-gruendung-id
+      - name: Ist-Daten unter Rollenschutz
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:istdaten
+      - name: Kontowiederherstellung Oberfläche (WR-6)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:verlustweg-oberflaeche
+      - name: Bereich Ausschreibungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:bereich-ausschreibungen
+      - name: Darstellung Telefon und Tablet (WP-35)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:darstellung
+      - name: Preisanzeige nach Rolle
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:preisanzeige
   vitest-perf:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -1670,6 +1718,7 @@ jobs:
       - vitest-1
       - vitest-2
       - vitest-3
+      - vitest-10
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1682,6 +1731,7 @@ jobs:
           echo "  vitest-1: ${{ needs.vitest-1.result }}"; [ "${{ needs.vitest-1.result }}" = "success" ] || fehl=1
           echo "  vitest-2: ${{ needs.vitest-2.result }}"; [ "${{ needs.vitest-2.result }}" = "success" ] || fehl=1
           echo "  vitest-3: ${{ needs.vitest-3.result }}"; [ "${{ needs.vitest-3.result }}" = "success" ] || fehl=1
+          echo "  vitest-10: ${{ needs.vitest-10.result }}"; [ "${{ needs.vitest-10.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
             echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
             exit 1
@@ -1691,6 +1741,7 @@ jobs:
       - vitest-4
       - vitest-5
       - vitest-6
+      - vitest-11
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1702,6 +1753,7 @@ jobs:
           echo "  vitest-4: ${{ needs.vitest-4.result }}"; [ "${{ needs.vitest-4.result }}" = "success" ] || fehl=1
           echo "  vitest-5: ${{ needs.vitest-5.result }}"; [ "${{ needs.vitest-5.result }}" = "success" ] || fehl=1
           echo "  vitest-6: ${{ needs.vitest-6.result }}"; [ "${{ needs.vitest-6.result }}" = "success" ] || fehl=1
+          echo "  vitest-11: ${{ needs.vitest-11.result }}"; [ "${{ needs.vitest-11.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
             echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
             exit 1
@@ -1711,6 +1763,7 @@ jobs:
       - vitest-7
       - vitest-8
       - vitest-9
+      - vitest-12
       - vitest-perf
       - pruefen-c-container
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
@@ -1724,6 +1777,7 @@ jobs:
           echo "  vitest-7: ${{ needs.vitest-7.result }}"; [ "${{ needs.vitest-7.result }}" = "success" ] || fehl=1
           echo "  vitest-8: ${{ needs.vitest-8.result }}"; [ "${{ needs.vitest-8.result }}" = "success" ] || fehl=1
           echo "  vitest-9: ${{ needs.vitest-9.result }}"; [ "${{ needs.vitest-9.result }}" = "success" ] || fehl=1
+          echo "  vitest-12: ${{ needs.vitest-12.result }}"; [ "${{ needs.vitest-12.result }}" = "success" ] || fehl=1
           echo "  vitest-perf: ${{ needs.vitest-perf.result }}"; [ "${{ needs.vitest-perf.result }}" = "success" ] || fehl=1
           echo "  pruefen-c-container: ${{ needs.pruefen-c-container.result }}"; [ "${{ needs.pruefen-c-container.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
