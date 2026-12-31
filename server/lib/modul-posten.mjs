@@ -32,6 +32,8 @@
    ========================================================================== */
 import { modulAktiv, modulNurLesen, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
+import { inLuecke } from "./beschaeftigung.mjs";
+import { geteilteAbschnitte } from "./schutzpruefung.mjs";
 
 export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100, planEintraege: 200_000, tageSpanne: 731, sollMax: 99, textMax: 120, idMax: 60,
   /* Postenwechsel: höchstens so viele Abschnitte je Person und Tag (W13). */
@@ -70,6 +72,39 @@ const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? 
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const minuten = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
 const uhr = (n) => { const x = ((n % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
+const TAG_PLUS_CACHE = new Map();
+const tagPlus = (s, n) => {
+  const k = `${s}|${n}`;
+  const hit = TAG_PLUS_CACHE.get(k);
+  if (hit !== undefined) return hit;
+  const v = new Date(new Date(`${s}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+  if (TAG_PLUS_CACHE.size > 4096) TAG_PLUS_CACHE.clear();
+  TAG_PLUS_CACHE.set(k, v);
+  return v;
+};
+/** Dauer eines Bereitschaftsfensters in Minuten (über Mitternacht erlaubt, gleich = 0; ohne Importzyklus zu modul-bereitschaftsdienst.mjs). */
+const bereitschaftDauer = (beginn, ende) => {
+  if (typeof beginn !== "string" || typeof ende !== "string" || !UHRZEIT.test(beginn) || !UHRZEIT.test(ende)) return 0;
+  return (minuten(ende) - minuten(beginn) + 1440) % 1440;
+};
+const personNichtImDienst = (p, d) => {
+  if (p.eintritt === null || p.eintritt === "") return true;
+  if (typeof p.eintritt === "string" && p.eintritt && d < p.eintritt) return true;
+  if (typeof p.austritt === "string" && p.austritt && d > p.austritt) return true;
+  if (inLuecke(p, d)) return true;
+  return p.status === "gesperrt" || p.status === "archiviert" || p.status === "inaktiv";
+};
+/** Zeitabschnitte einer Dienstart in Minuten ab Mitternacht (geteilte Dienste ohne Pause/Lücke; null bei fehlenden/ungültigen Zeiten). */
+function dienstAbschnitte(da) {
+  if (!istObjekt(da)) return null;
+  const g = geteilteAbschnitte(da);
+  if (g) return "abschnitte" in g ? g.abschnitte.map((a) => [a.von, a.bis]) : null;
+  if (typeof da.start !== "string" || typeof da.ende !== "string" || !UHRZEIT.test(da.start) || !UHRZEIT.test(da.ende)) return null;
+  const s = minuten(da.start);
+  let e = minuten(da.ende);
+  if (e <= s) e += 1440;
+  return [[s, e]];
+}
 
 /**
  * Form eines Postenwechsels (ohne Prüfung, ob die Posten bekannt sind). W1: 2 bis POSTEN_GRENZEN.abschnitte Abschnitte;
@@ -373,11 +408,90 @@ export function postenPlanIndex(m) {
     const q = rawQ[i];
     if (istObjekt(q)) qualifikationen.set(q.id, q);
   }
+  const stufenMap = new Map();
+  const rawS = Array.isArray(m && m.bereitschaftStufen) ? m.bereitschaftStufen : [];
+  for (let i = 0; i < rawS.length; i += 1) {
+    const s = rawS[i];
+    const sid = istObjekt(s) ? idSchluessel(s.id) : null;
+    if (sid !== null) stufenMap.set(sid, s);
+  }
+  const personenMap = new Map();
+  const rawP = Array.isArray(m && m.personen) ? m.personen : [];
+  for (let i = 0; i < rawP.length; i += 1) {
+    const p = rawP[i];
+    const pid = istObjekt(p) ? idSchluessel(p.id) : null;
+    if (pid !== null) personenMap.set(pid, p);
+  }
+  const abwesenheiten = new Map();
+  const rawA = Array.isArray(m && m.abwesenheiten) ? m.abwesenheiten : [];
+  for (let i = 0; i < rawA.length; i += 1) {
+    const a = rawA[i];
+    const pid = istObjekt(a) ? idSchluessel(a.personId) : null;
+    if (pid === null || !echterTag(a.von) || !echterTag(a.bis)) continue;
+    let l = abwesenheiten.get(pid);
+    if (!l) { l = []; abwesenheiten.set(pid, l); }
+    l.push(a);
+  }
+  const plan = istObjekt(m && m.postenPlan) ? m.postenPlan : null;
+  /** @type {Map<string, { unbekannt: number, nichtImDienst: number, abwesend: number }>} */
+  const unstimmigkeitenCache = new Map();
+  if (plan && Array.isArray(m && m.personen)) {
+    for (const k in plan) {
+      if (!hat(plan, k)) continue;
+      const pids = postenIdsVon(plan[k]);
+      if (!pids.length) continue;
+      const sep = k.lastIndexOf("|");
+      if (sep <= 0) continue;
+      const pid = k.slice(0, sep);
+      const d = k.slice(sep + 1);
+      if (!idOk(pid) || !echterTag(d)) continue;
+      const p = personenMap.get(pid);
+      let art = null;
+      if (!p) art = "unbekannt";
+      else if (personNichtImDienst(p, d)) art = "nichtImDienst";
+      else {
+        const abws = abwesenheiten.get(pid);
+        if (abws) {
+          for (let j = 0; j < abws.length; j += 1) {
+            if (abws[j].von <= d && abws[j].bis >= d) {
+              art = "abwesend";
+              break;
+            }
+          }
+        }
+      }
+      if (!art) continue;
+      for (let j = 0; j < pids.length; j += 1) {
+        const uk = `${d}|${pids[j]}`;
+        let u = unstimmigkeitenCache.get(uk);
+        if (!u) {
+          u = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+          unstimmigkeitenCache.set(uk, u);
+        }
+        u[art] += 1;
+      }
+    }
+  }
+  const bereitschaftPersonen = new Set();
+  if (istObjekt(m && m.bereitschaft)) {
+    const bd = m.bereitschaft;
+    for (const k in bd) {
+      if (!hat(bd, k)) continue;
+      const sep = k.lastIndexOf("|");
+      if (sep > 0 && idOk(k.slice(0, sep))) bereitschaftPersonen.add(k.slice(0, sep));
+    }
+  }
   return {
     posten,
     dienstarten,
     qualifikationen,
-    plan: istObjekt(m && m.postenPlan) ? m.postenPlan : null,
+    stufenMap,
+    personenMap,
+    plan,
+    bereitschaftPersonen,
+    unstimmigkeitenCache,
+    unstimmigkeitBefundCache: new Map(),
+    dienstAbschnitteCache: new WeakMap(),
     idSetCache: new WeakMap(),
     besetzungCache: new WeakMap(),
     besetzungBefundCache: new WeakMap(),
@@ -569,6 +683,169 @@ const regelNach = (id) => {
 };
 
 /**
+ * Zählt Einteilungen in `postenPlan` für einen Posten am Tag `d`, deren
+ * Person unbekannt (gelöscht), nicht im Dienst (inLuecke/archiviert/inaktiv/ausgetreten)
+ * oder am Tag `d` abwesend ist. Ohne Personenliste oder ohne `postenPlan`
+ * nur Nullen. Liefert bewusst keine Namen, Kennungen oder Abwesenheitsarten.
+ * Bei Postenwechsel zählt die Person je betroffenem Posten höchstens einmal.
+ * @param {any} m
+ * @param {string} d
+ * @param {string} postenId
+ * @param {ReturnType<typeof postenPlanIndex> | null} [index]
+ * @returns {{ unbekannt: number, nichtImDienst: number, abwesend: number }}
+ */
+export function postenPlanUnstimmigkeiten(m, d, postenId, index = null) {
+  const pidZiel = idSchluessel(postenId);
+  if (pidZiel === null) return { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+  if (index) {
+    if (!index.plan || !echterTag(d) || !Array.isArray(m && m.personen)) return { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+    return index.unstimmigkeitenCache.get(`${d}|${pidZiel}`) || { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+  }
+  const aus = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
+  if (!m || !istObjekt(m.postenPlan) || !echterTag(d) || !Array.isArray(m.personen)) return aus;
+  const personen = new Map();
+  for (const p of liste(m.personen)) {
+    const pid = idSchluessel(p.id);
+    if (pid !== null) personen.set(pid, p);
+  }
+  const abwesend = new Set();
+  for (const a of liste(m.abwesenheiten)) {
+    const pid = idSchluessel(a.personId);
+    if (pid !== null && echterTag(a.von) && echterTag(a.bis) && a.von <= d && a.bis >= d)
+      abwesend.add(pid);
+  }
+  const suffix = `|${d}`;
+  for (const [k, v] of Object.entries(m.postenPlan)) {
+    if (!k.endsWith(suffix)) continue;
+    const pids = postenIdsVon(v);
+    if (!pids.includes(pidZiel)) continue;
+    const pid = k.slice(0, -suffix.length);
+    if (!idOk(pid)) continue;
+    const p = personen.get(pid);
+    if (!p) aus.unbekannt += 1;
+    else if (personNichtImDienst(p, d)) aus.nichtImDienst += 1;
+    else if (abwesend.has(pid)) aus.abwesend += 1;
+  }
+  return aus;
+}
+
+/** Zeitabschnitte (in Minuten ab Mitternacht) je Posten-Eintrag, geschnitten mit den Dienstabschnitten (ohne Lücke geteilter Dienste). */
+function postenFensterListe(wert, dienst, fenster, eintrag) {
+  if (!fenster) return null;
+  if (!Array.isArray(wert)) return fenster;
+  const zr = postenZeitraeume(wert, dienst);
+  const f = dienstFenster(dienst);
+  if (!zr || !f) return fenster;
+  const aus = [];
+  for (let i = 0; i < zr.length; i += 1) {
+    const s = zr[i];
+    if (s.posten !== eintrag.posten.id) continue;
+    const sv = f.start + s.von;
+    const sb = f.start + s.bis;
+    for (let j = 0; j < fenster.length; j += 1) {
+      const av = Math.max(sv, fenster[j][0]);
+      const ab = Math.min(sb, fenster[j][1]);
+      if (ab > av) aus.push([av, ab]);
+    }
+  }
+  return aus;
+}
+
+function postenBereitschaftAuswerten(m, dienst, d, person, wert, bekanntPosten, { module = BRANCHENMODULE, index = null } = {}) {
+  if (!bekanntPosten.length || !istObjekt(m.bereitschaft) || !modulAktiv(m, "bereitschaftsdienst", module)) return [];
+  const pid = String(person.id);
+  if (index && !index.bereitschaftPersonen.has(pid)) return [];
+  const tags = [tagPlus(d, -1), d];
+  const eintraege = [m.bereitschaft[`${pid}|${tags[0]}`], m.bereitschaft[`${pid}|${tags[1]}`]];
+  if (!istObjekt(eintraege[0]) && !istObjekt(eintraege[1])) return [];
+  let fenster;
+  if (index && istObjekt(dienst)) {
+    fenster = index.dienstAbschnitteCache.get(dienst);
+    if (fenster === undefined) {
+      fenster = dienstAbschnitte(dienst);
+      index.dienstAbschnitteCache.set(dienst, fenster);
+    }
+  } else {
+    fenster = dienstAbschnitte(dienst);
+  }
+  const stufen = index ? index.stufenMap : new Map(liste(m.bereitschaftStufen).map((s) => [String(s.id), s]));
+  const rb = regelNach("POSTEN-BESETZUNG-01");
+  const aus = [];
+  for (let pi = 0; pi < bekanntPosten.length; pi += 1) {
+    const eintrag = bekanntPosten[pi];
+    const wo = `Posten ${eintrag.posten.name} (${eintrag.objekt.name})`;
+    const pFenster = postenFensterListe(wert, dienst, fenster, eintrag);
+    for (let ti = 0; ti < 2; ti += 1) {
+      const vortag = ti === 0;
+      const offset = vortag ? -1440 : 0;
+      const e = eintraege[ti];
+      if (!istObjekt(e) || typeof e.beginn !== "string" || typeof e.ende !== "string" || !UHRZEIT.test(e.beginn) || !UHRZEIT.test(e.ende)) continue;
+      const dauer = bereitschaftDauer(e.beginn, e.ende);
+      if (dauer <= 0) continue;
+      const bVon = offset + minuten(e.beginn);
+      const bBis = bVon + dauer;
+      if (vortag && bBis <= 0) continue;
+      const stufe = e.stufe !== undefined && e.stufe !== null ? stufen.get(String(e.stufe)) : null;
+      const art = stufe && stufe.art === "rufbereitschaft" ? "Rufbereitschaft"
+        : stufe && stufe.art === "bereitschaft" ? "Bereitschaftsdienst" : "Bereitschaftseintrag (Stufe unbekannt)";
+      if (!pFenster) {
+        const f = alsEinteilungsBefund(rb, { zustand: "offen",
+          text: `${wo}: ${art} ${e.beginn}–${e.ende}${vortag ? " (Vortag)" : ""} am selben Tag — zeitliche Überschneidung nicht bewertbar (Dienstzeiten fehlen)` });
+        if (f) aus.push(f);
+        continue;
+      }
+      if (!pFenster.some(([v, bis]) => Math.min(bis, bBis) > Math.max(v, bVon))) continue;
+      const f = alsEinteilungsBefund(rb, { zustand: stufe ? "verletzt" : "offen",
+        text: `${wo}: zeitliche Überschneidung mit ${art} (${e.beginn}–${e.ende}${vortag ? ", Vortag" : ""}) — bitte prüfen` });
+      if (f) aus.push(f);
+    }
+  }
+  return aus;
+}
+
+/**
+ * Kreuzprüfung Posten ↔ Bereitschaftsdienst am selben Tag `d` (inkl.
+ * über Mitternacht laufender Bereitschaft vom Vortag mit Offset -1440 min).
+ * Nur wenn beide Module aktiv sind; erzeugt ausschließlich nicht-blockierende
+ * Hinweise (nie Sperren, keine Personennamen, keine erfundenen Grenzwerte).
+ * @param {any} m
+ * @param {any} da
+ * @param {string} d
+ * @param {any} person
+ * @param {{ module?: readonly any[], index?: ReturnType<typeof postenPlanIndex> | null }} [o]
+ */
+export function postenBereitschaftBefunde(m, da, d, person, { module = BRANCHENMODULE, index = null } = {}) {
+  if (!m || !istObjekt(person) || idSchluessel(person.id) === null || !da || !echterTag(d)
+    || !modulAktiv(m, "posten", module) || !modulAktiv(m, "bereitschaftsdienst", module)) return [];
+  if (!istObjekt(m.bereitschaft)) return [];
+  const plan = index ? index.plan : (istObjekt(m.postenPlan) ? m.postenPlan : null);
+  const pk = `${person.id}|${d}`;
+  const wert = plan && hat(plan, pk) ? plan[pk] : undefined;
+  if (wert === undefined) return [];
+  const ix = index ? index.posten : postenIndex(m);
+  const pids = postenIdsVon(wert);
+  const bekanntPosten = [];
+  for (let i = 0; i < pids.length; i += 1) {
+    const e = ix.get(pids[i]);
+    if (e) bekanntPosten.push(e);
+  }
+  if (!bekanntPosten.length) return [];
+  const daId = istObjekt(da) ? da.id : da;
+  const dienst = istObjekt(da) && typeof da.start === "string"
+    ? da
+    : (index ? (index.dienstarten.get(daId) || null) : dienstartVon(m, da));
+  return postenBereitschaftAuswerten(m, dienst, d, person, wert, bekanntPosten, { module, index });
+}
+
+function unstimmigkeitBefundText(wo, d, u) {
+  const teile = [];
+  if (u.unbekannt) teile.push(u.unbekannt === 1 ? "1 unbekannte Person" : `${u.unbekannt} unbekannte Personen`);
+  if (u.nichtImDienst) teile.push(u.nichtImDienst === 1 ? "1 Person nicht im Dienst" : `${u.nichtImDienst} Personen nicht im Dienst`);
+  if (u.abwesend) teile.push(u.abwesend === 1 ? "1 abwesende Person" : `${u.abwesend} abwesende Personen`);
+  return teile.length ? `${wo}: ${teile.join(", ")} im Postenplan am ${d} — bitte prüfen` : null;
+}
+
+/**
  * Befunde zur Einteilung einer Person auf einen Posten: Unterbesetzung des
  * Postens und fehlende Qualifikation der Person. Inaktives Modul → keine.
  * @param {any} m
@@ -612,16 +889,48 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
     eigeneOk = !!postenZeitraeume(wert, dienst);
     pids = postenIdsVon(wert);
   }
-  /* Posten der Person mit Soll in diesem Dienst (beim Wechsel jeder Abschnitt einmal, W6). */
+  /* Alle bekannten Posten der Person (für Kreuzprüfung Bereitschaft & Unstimmigkeiten auch ohne Soll)
+     sowie die mit Soll in diesem Dienst (für Besetzungs- & Qualifikationsprüfung, W6). */
+  const bekanntPosten = [];
   const betroffen = [];
   for (let i = 0; i < pids.length; i += 1) {
     const e = ix.get(pids[i]);
+    if (!e) continue;
+    bekanntPosten.push(e);
     if (sollVon(e) > 0) betroffen.push(e);
   }
-  if (!betroffen.length) return [];
-  if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("postenBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
+  if (!bekanntPosten.length) return [];
   const aus = [];
   const rbBasis = regelNach("POSTEN-BESETZUNG-01");
+
+  /* Kreuzprüfung Posten ↔ Bereitschaftsdienst (inkl. Vortag-Überhang -1440 min; nur wenn beide Module aktiv sind). */
+  const bdBef = postenBereitschaftAuswerten(m, dienst, d, person, wert, bekanntPosten, { module, index });
+  for (let i = 0; i < bdBef.length; i += 1) aus.push(bdBef[i]);
+
+  /* Nicht-blockierender Hinweis auf unbekannte, nicht im Dienst befindliche (inLuecke/ausgetreten) oder abwesende Personen im selben Posten. */
+  for (let i = 0; i < bekanntPosten.length; i += 1) {
+    const eintrag = bekanntPosten[i];
+    const wo = `Posten ${eintrag.posten.name} (${eintrag.objekt.name})`;
+    if (index) {
+      const uk = `${d}|${eintrag.posten.id}`;
+      let ub = index.unstimmigkeitBefundCache.get(uk);
+      if (ub === undefined) {
+        const text = unstimmigkeitBefundText(wo, d, postenPlanUnstimmigkeiten(m, d, eintrag.posten.id, index));
+        ub = text ? alsEinteilungsBefund(rbBasis, { zustand: "offen", text }) : null;
+        index.unstimmigkeitBefundCache.set(uk, ub);
+      }
+      if (ub) aus.push(ub);
+    } else {
+      const text = unstimmigkeitBefundText(wo, d, postenPlanUnstimmigkeiten(m, d, eintrag.posten.id));
+      if (text) {
+        const f = alsEinteilungsBefund(rbBasis, { zustand: "offen", text });
+        if (f) aus.push(f);
+      }
+    }
+  }
+
+  if (!betroffen.length) return aus;
+  if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("postenBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   /* W5: Ein Postenwechsel, der sich nicht dem Dienst zuordnen lässt, ist nicht bewertbar — nie „besetzt“, nie still. */
   if (!eigeneOk) {
     for (let i = 0; i < betroffen.length; i += 1) {

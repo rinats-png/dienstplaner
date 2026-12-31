@@ -201,7 +201,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     || (typeof qualGueltig === "function" && (postenAn || funktionAn)) || pflegeBrauchtVoll;
   const personen = brauchtBesetzung ? (personenImDienst(d, da.id) || []).filter((p) => p && typeof p === "object") : [];
   const auswerten = (r, kontext) => pruefeRegel(r, kontext);
-  const tag = heute || d;
+  /* W14-Sister: Qualifikationsabläufe am Einsatztag d prüfen, nicht an heute (wie tourenplan/lagerwellen). */
 
   const bereitschaft = [];
   if (person && person.id !== undefined && bdAn) {
@@ -296,11 +296,11 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     ...(maschinenNoetig ? maschinenqualBefunde(m, d, da.id, personen, { auswerten, stand: kompetenzStand, module, index: maschinenIdx }) : []),
     ...(geteiltAn !== false || da.zweiterAbschnitt ? geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module }) : []),
     ...(typeof einheitAm === "function" && bereichsAn ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module }) : []),
-    ...(typeof qualGueltig === "function" && postenAn ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
+    ...(typeof qualGueltig === "function" && postenAn ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: d, module }) : []),
     /* WP-19.8 (F2 a): Besetzung und Qualifikation im Funktionsbereich der Person — Hinweis, sperrt nie; ohne Einteilung der Person nichts. */
-    ...(typeof qualGueltig === "function" && funktionAn ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
+    ...(typeof qualGueltig === "function" && funktionAn ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: d, module }) : []),
     /* W21-P (Q3 b): Besetzung nach Qualifikationsniveau gegen die Mindestwerte des Betriebs — leer (0) = keine Prüfung, nur Hinweis. */
-    ...(typeof qualGueltig === "function" && pflegeAn ? pflegequalBefunde(m, da, d, person, pflegePersonen, { auswerten, qualGueltig, heute: tag, module, index: pflegeIdx }) : []),
+    ...(typeof qualGueltig === "function" && pflegeAn ? pflegequalBefunde(m, da, d, person, pflegePersonen, { auswerten, qualGueltig, heute: d || heute, module, index: pflegeIdx }) : []),
     ...bereitschaft,
     ...(rotationList || []),
     ...z3Befunde,
