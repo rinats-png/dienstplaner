@@ -373,6 +373,11 @@ describe("E7.2 / W205 JArbSchG § 13: harte 12-Stunden-Sperre für Jugendliche",
     expect(lies("server/funktionen/daten.mjs")).toMatch(/\.\.\.\(jugendfreizeitAn\(\) \? \{ jugendFreizeitHinweis: true \} : \{\}\)/);
     expect(lies("src/speicher.js")).toContain("jugendfreizeitSetzen(daten.jugendFreizeitHinweis === true);");
     expect(JSON.parse(lies("docs/acc45/RELEASE-SCHALTER.json")).variablen[S]).toMatchObject({ klasse: "schalter-aus" });
+    expect(lies("server/lib/schalter.mjs")).toContain("E7.2 (2026-12-31)");
+    expect(lies("server/lib/schalter.mjs")).not.toContain("Ob die Regel hart gilt");
+    expect(lies("server/lib/schalter.mjs")).not.toContain("Kein Sperren.");
+    expect(lies("server/lib/schalter.mjs")).toContain("CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe an)");
+    expect(lies("server/lib/schalter.mjs")).not.toContain("CENTRIC_SCHICHTMODELL_WIRKUNG=true");
     expect(lies("docs/BETRIEBSHANDBUCH.md")).toContain(`| \`${S}\` |`);
     expect(lies(".env.example")).toContain(`# ${S}=true`);
     expect(JSON.parse(lies("deploy/haertung-soll.json")).umgebung).toContain(S);
