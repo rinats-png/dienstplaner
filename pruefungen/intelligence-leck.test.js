@@ -302,6 +302,28 @@ describe("W27-05 (54-F5): fester Transport-Header Sprache: en|pl|tr kollidiert n
     Object.defineProperty(k1Getter, "text", { enumerable: true, get: () => "Sprache: pl" });
     expect(leckPruefen({ funktion: "F5", fakten: [], fremdtext: [{ kapselId: "k0", text: "Stichworte: Teamsitzung" }, k1Getter] }, SP_LANG).ok).toBe(false);
 
+    // Custom Symbol.iterator / Index-Getter auf fremdtext-Array dürfen den Header-Check nicht auslösen oder per TOCTOU umgehen.
+    let iteratorAufgerufen = false;
+    let indexGetterAufrufe = 0;
+    const ftManipuliert = [{ kapselId: "k0", text: "Stichworte: Teamsitzung" }, { kapselId: "k1", text: "Sprache: pl" }];
+    Object.defineProperty(ftManipuliert, Symbol.iterator, { value: () => { iteratorAufgerufen = true; throw new Error("iterator"); } });
+    Object.defineProperty(ftManipuliert, "1", {
+      enumerable: true,
+      get: () => {
+        indexGetterAufrufe += 1;
+        return indexGetterAufrufe === 1
+          ? { kapselId: "k1", text: "Sprache: pl" }
+          : { kapselId: "k1", text: "Stichworte: pl" };
+      },
+    });
+    const rFt = leckPruefen({ funktion: "F5", fakten: [], fremdtext: ftManipuliert }, SP_LANG);
+    expect(rFt.ok).toBe(false);
+    expect(rFt.befunde).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kategorie: "KENNUNG_ROH", pfad: "$.fremdtext[1].text" }),
+    ]));
+    expect(iteratorAufgerufen).toBe(false);
+    expect(indexGetterAufrufe).toBe(1);
+
     // Klarname "pl" bleibt selbst im Header blockiert (nur KENNUNG_ROH für den ISO-Sprachcode entfällt).
     const spKlar = sperrlisteBilden({ id: "b-klar", name: "Test", personen: [{ id: "pl", vorname: "Pl", nachname: "Qxnach" }] }, { raum: "raum-k" });
     const rKlar = leckPruefen({ funktion: "F5", fakten: [], fremdtext: fremdtextBloecke(["Stichworte: Teamsitzung", "Sprache: pl"]) }, spKlar);

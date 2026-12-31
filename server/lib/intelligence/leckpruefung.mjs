@@ -506,7 +506,11 @@ function istF5SpracheTransportPaket(wert) {
   if (!fn.ok || fn.value !== "F5") return false;
   if (!fk.ok || !Array.isArray(fk.value) || fk.value.length !== 0) return false;
   if (!ft.ok || !Array.isArray(ft.value) || ft.value.length !== 2) return false;
-  const [b0, b1] = ft.value;
+  const e0 = datenWert(ft.value, "0");
+  const e1 = datenWert(ft.value, "1");
+  if (!e0.ok || !e1.ok) return false;
+  const b0 = e0.value;
+  const b1 = e1.value;
   if (!b0 || typeof b0 !== "object" || Array.isArray(b0) || !b1 || typeof b1 !== "object" || Array.isArray(b1)) return false;
   if (!istFremdtextKapselBlock(b0, "$.fremdtext[0]") || !istFremdtextKapselBlock(b1, "$.fremdtext[1]")) return false;
   return b0.kapselId === "k0" && b0.text.startsWith("Stichworte: ")

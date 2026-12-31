@@ -79,6 +79,7 @@ const PAKET_FAKT_SCHLUESSEL_RE = /^[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+)+$/;
 const FUNKTION_ID_RE = /^F(?:1[0-8]|[1-9]|7[AB])$/;
 const KOMMA_LISTE_FORTSETZUNG = /^,\s+\p{L}(?:[^,.;!?\n]|\.(?=\S)){0,79}?(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*[-−–+]?\d/u;
 const KOMMA_LISTE_BOOL_FORTSETZUNG = /^,\s+([a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false)(?=[,.;!?)\s]|$)/iu;
+const BOOL_AUSSAGE_GLOBAL = /(?<![\p{L}\p{N}_.-])([a-zäöüß][a-z0-9äöüß_-]*(?:\.[a-z0-9äöüß_-]+)*)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false)(?=[,.;!?)\s]|$)/giu;
 const F16_ERLAUBTE_FOLGEWOERTER = new Set([
   "dienste", "dienst",
   "nachtdienste", "nachtdienst",
@@ -603,6 +604,13 @@ function zahlenPruefen(rest, erlaubt, codes) {
   }
   if (/(?<![\p{L}])(?:minus|plus)(?![\p{L}])/iu.test(vzPruef) || VORZEICHENWORT.test(vzPruef)) codes.add("P-02");
   if (/\d/.test(mitVz) && RICHTUNGSWORT.test(vzPruef)) codes.add("P-02");
+  if (!erlaubt.f5Freitext) {
+    for (const bm of mitVz.matchAll(BOOL_AUSSAGE_GLOBAL)) {
+      const bKey = bm[1].toLowerCase();
+      const bVal = bm[2].toLowerCase();
+      if (!erlaubt.boolSchluessel || !erlaubt.boolSchluessel.get(bKey)?.has(bVal)) codes.add("P-02");
+    }
+  }
   for (const m of mitVz.matchAll(ZAHL_MIT_VORZEICHEN)) {
     const [, vz, ziffern] = m;
     const z = normZahl(ziffern);
