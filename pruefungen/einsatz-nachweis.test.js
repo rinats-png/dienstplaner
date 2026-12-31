@@ -275,4 +275,50 @@ describe("Ab 72 Stunden: vollständig erfasst, schwerwiegender Befund, Prüfung 
     expect(bild("mitarbeiter", "a1")).not.toContain("ungeprüft");
     auswertungSchalterSetzen({});
   });
+
+  it("W19-02: Demo-/Support-/Sicherung-Sperren, Rollen-Whitelist, PersVG/MAV-Hinweis und Null-Sicherheit", async () => {
+    const { EinsatzAuswertungKarte } = await import("../src/komponenten/einsatz-auswertung.jsx");
+    auswertungSchalterSetzen({ einsatzAuswertung: true, einsatzNachweis: true });
+    try {
+      const m = { id: "m1", personen: [null, ...ZWEI()] };
+      const basisSitz = (rolle, extra = {}) => ({ person: { id: rolle === "leitung" ? "l1" : "a1", rolle }, ...extra });
+      for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+        expect(renderToStaticMarkup(createElement(EinsatzAuswertungKarte, { sitz: basisSitz("leitung", { [flag]: true }), personId: "a1", ym: "2026-12" })), flag).toBe("");
+        expect(renderToStaticMarkup(createElement(EinsatzNachweisKarte, { sitz: basisSitz("leitung", { [flag]: true }), m, personId: "a1", start: [] })), flag).toBe("");
+        expect(renderToStaticMarkup(createElement(LoeschlaufNachweise, { sitz: basisSitz("leitung", { [flag]: true }), stand: {}, start: { entfernt: 1, geleert: 0 } })), flag).toBe("");
+      }
+      // Unbekannte Rolle / Betreiber / fehlende Personen-ID -> fail-closed leer
+      for (const rolle of ["betreiber", "unbekannt", "freigabe"]) {
+        expect(renderToStaticMarkup(createElement(EinsatzNachweisKarte, { sitz: { zugangRolle: rolle, person: { id: "a1", rolle: "mitarbeiter" } }, m, personId: "a1", start: [] })), rolle).toBe("");
+      }
+      expect(renderToStaticMarkup(createElement(EinsatzNachweisKarte, { sitz: { zugangRolle: "", person: { id: "a1", rolle: "" } }, m, personId: "a1", start: [] }))).toBe("");
+      expect(renderToStaticMarkup(createElement(EinsatzNachweisKarte, { sitz: { person: { id: "  ", rolle: "leitung" } }, m, personId: "a1", start: [] }))).toBe("");
+      expect(renderToStaticMarkup(createElement(EinsatzNachweisKarte, { sitz: basisSitz("leitung"), m, personId: "", start: [] }))).toBe("");
+      // Selbst wenn weg="unabhaengig" am Eintrag steht, bekommt eine Nicht-Leitung keine Entscheidungsknöpfe
+      const fremdWeg = { id: "n2", personId: "a1", erfasstVon: "a1", startAm: "2026-12-05T05:00:00.000Z", endeAm: "2026-12-05T15:00:00.000Z",
+        pauseMin: 30, anlass: "sonstiges", begruendung: "Verlängert", status: "erfasst", weg: "unabhaengig", befunde: null };
+      const maHtml = renderToStaticMarkup(createElement(EinsatzNachweisKarte, { sitz: basisSitz("mitarbeiter"), m, personId: "a1", start: [fremdWeg] }));
+      expect(maHtml).not.toContain("Bestätigen");
+      expect(maHtml).not.toContain("Ablehnen");
+      // PersVG/MAV-Transparenz und Selbstbestätigungspflichtlabel
+      const auswHtml = renderToStaticMarkup(createElement(EinsatzAuswertungKarte, { sitz: basisSitz("leitung"), personId: "a1", ym: "2026-12", start: { person: "a1", monat: "2026-12", ok: false } }));
+      expect(auswHtml).toContain("PersVG");
+      expect(auswHtml).toContain("MAV");
+      expect(auswHtml).toContain("Die Auswertung ist gerade nicht verfügbar.");
+      expect(maHtml).toContain("PersVG");
+      expect(maHtml).toContain("MAV");
+      const selbstHtml = renderToStaticMarkup(createElement(EinsatzNachweisKarte, {
+        sitz: basisSitz("leitung"), m, personId: "a1", start: [{ ...fremdWeg, weg: "selbst" }],
+      }));
+      expect(selbstHtml).toContain("Begründung der Selbstbestätigung (Pflicht)");
+      // Null-fällige Vorschau bleibt verborgen
+      expect(renderToStaticMarkup(createElement(LoeschlaufNachweise, { sitz: basisSitz("leitung"), stand: {}, start: { entfernt: 0, geleert: 0 } }))).toBe("");
+      // Null-Einträge in EinsatzAuswertungKarte crashen nicht
+      const kaputtStart = { person: "a1", monat: "2026-12", einsaetze: [null, { tag: "2026-12-02", auswertung: { startAm: "2026-12-02T05:00:00.000Z", endeAm: "2026-12-02T13:00:00.000Z", jeMonat: {}, befunde: [null] } }], ruhe: [null], vorschlaege: null };
+      const robustHtml = renderToStaticMarkup(createElement(EinsatzAuswertungKarte, { sitz: basisSitz("leitung"), personId: "a1", ym: "2026-12", start: kaputtStart }));
+      expect(robustHtml).toContain('data-einsatz="2026-12-02"');
+    } finally {
+      auswertungSchalterSetzen({});
+    }
+  });
 });

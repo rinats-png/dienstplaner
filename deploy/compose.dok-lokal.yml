@@ -21,6 +21,11 @@
 # =====================================================================
 
 services:
+  # Hinweis: centric-dp-web besitzt bewusst kein profiles:-Feld. Wird
+  # -f deploy/compose.dok-lokal.yml OHNE --profile dok-lokal uebergeben,
+  # haengt Compose dennoch dok-isoliert und CENTRIC_ALTPLAN_* an
+  # centric-dp-web an (ohne clamav/ocr-lokal -> HTTP 503 bei
+  # CENTRIC_DOK_FAIL_CLOSED_SCANNER=true). Nur mit --profile dok-lokal nutzen!
   centric-dp-web:
     networks:
       - proxy

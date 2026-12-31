@@ -737,4 +737,54 @@ describe("W02a 54-F12 · Crystal-1.5-UI & Client-Helper", () => {
     const jsx = readFileSync(path.join(WURZEL, "src/komponenten/leitstand-hinweise.jsx"), "utf8");
     expect(jsx).not.toMatch(/style\s*=\s*\{/);
   });
+
+  it("W19-02: Demo-/Support-/Sicherung-Sperren, fehlendes funktion fail-closed, PersVG/MAV-Transparenz und Null-Sicherheit", () => {
+    auswertungSchalterSetzen({ leitstandHinweise: true, leitstandNachtlauf: true, leitstandNachtlaufF11: true, leitstandNachtlaufF4: true });
+    try {
+      for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+        expect(renderToStaticMarkup(h(LeitstandHinweise, { sitz: { ...sitz("leitung"), [flag]: true } })), flag).toBe("");
+      }
+      // Fehlendes `funktion` im Nachtlauf-Ergebnis muss fail-closed abgewiesen werden (kein F4-Bypass für Planer).
+      const ohneFn = renderToStaticMarkup(h(LeitstandHinweise, {
+        sitz: sitz("planer"),
+        nachtlaufStart: {
+          status: "geladen",
+          ergebnis: {
+            tag: TAG_NEU,
+            antwort: { text: "DarfOhneFunktionNichtErscheinen" },
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
+          },
+        },
+      }));
+      expect(ohneFn).not.toContain("DarfOhneFunktionNichtErscheinen");
+      expect(ohneFn).toContain("kein gespeicherter KI-Entwurf");
+
+      // PersVG/MAV-Hinweis vorhanden, keine Rollen-Leak-Begriffe für Planer
+      const planerHtml = renderToStaticMarkup(h(LeitstandHinweise, { sitz: sitz("planer") }));
+      expect(planerHtml).toContain("§ 87 Abs. 1 Nr. 6 BetrVG");
+      expect(planerHtml).toContain("PersVG/MAV");
+      expect(planerHtml).not.toContain("Wochenbriefing");
+
+      // Robustheit bei ok:false, null-Punkten, ungültigem Datum und Prototyp-Schlüssel in nichtBewertet
+      expect(renderToStaticMarkup(h(LeitstandHinweise, {
+        sitz: sitz("leitung"),
+        start: { art: "fruehwarnungen", ok: false, ereignisse: [] },
+      }))).toContain("Die Hinweise sind gerade nicht verfügbar.");
+      const robustHtml = renderToStaticMarkup(h(LeitstandHinweise, {
+        sitz: sitz("leitung"),
+        start: {
+          art: "fruehwarnungen",
+          von: "kaputt",
+          bis: "2026-12-31",
+          ereignisse: [null, { satz: "Hinweis ohne ID" }],
+          nichtBewertet: ["toString", "ueberstundengrenze"],
+        },
+      }));
+      expect(robustHtml).toContain("Hinweis ohne ID");
+      expect(robustHtml).toContain("Überstundengrenze");
+      expect(robustHtml).not.toContain("function toString()");
+    } finally {
+      auswertungSchalterSetzen({});
+    }
+  });
 });

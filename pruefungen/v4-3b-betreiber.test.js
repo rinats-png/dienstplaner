@@ -1518,12 +1518,99 @@ const NACHTRAG_INT3_W25F = {
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
+  /* W19-01 (Tarif Cutover UX): transparente Tarif-/Pilot-/Status-Anzeige & Datenraum-Hinweis in EigeneDatenraeume (0 Farb-/Formliterale). */
+  const rohW19 = datei === "src/ansichten/betreibermandanten.jsx"
+    ? (() => {
+        const quell = lies(datei);
+        const neuEig = `/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */
+function eigRaumStatusInfo(r) {
+  const roh = typeof r?.status === "string" ? r.status.trim() : "";
+  if (!roh) return { label: "Status im Datenraum", tone: undefined, vermerkt: false };
+  const bekannt = STATUS.find((x) => x.id === roh);
+  return bekannt ? { label: bekannt.label, tone: bekannt.tone, vermerkt: true } : { label: roh, tone: undefined, vermerkt: true };
+}
+function eigRaumTarifInfo(r) {
+  const roh = typeof r?.tarif === "string" ? r.tarif.trim() : "";
+  if (!roh) return { label: "Tarif im Datenraum", tone: "warn", vermerkt: false };
+  const pv = typeof r?.preisversion === "string" && r.preisversion.trim() ? r.preisversion.trim() : AKTUELLE_PREISVERSION;
+  let stufen = [];
+  try { stufen = stufenFuer(pv); } catch { stufen = []; }
+  const st = stufen.find((t) => t.id === roh);
+  return { label: st ? \`Tarif \${st.name}\` : \`Tarif \${roh}\`, tone: undefined, vermerkt: true };
+}
+function eigRaumPilot(r) {
+  return r?.pilot === true
+    || (!!r?.pilot && typeof r.pilot === "object"
+      && (r.pilot.aktiv === true || (typeof r.pilot.seit === "string" && r.pilot.seit.trim() !== "")));
+}
+function EigeneDatenraeume({ protokoll }) {
+  const raeume = eigeneDatenraeumeAusProtokoll(protokoll);
+  if (!raeume.length) return null;
+  return (
+    <Card style={{ marginTop: 20 }}>
+      <CardHead>Betriebe in eigenen Datenräumen</CardHead>
+      <div style={{ padding: "14px var(--pad-x)", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.
+        {" "}Tarif-, Pilot- und Statusdaten liegen isoliert im jeweiligen Datenraum und werden hier nur angezeigt, sofern sie im Protokollvermerk stehen — niemals geschätzt.
+      </div>
+      {raeume.map((r) => {
+        const st = eigRaumStatusInfo(r);
+        const tf = eigRaumTarifInfo(r);
+        const istPilot = eigRaumPilot(r);
+        const fehlend = [!tf.vermerkt ? "Tarif" : null, !st.vermerkt ? "Status" : null].filter(Boolean);
+        return (
+        <div key={r.raum} style={{ padding: "14px var(--pad-x)", borderTop: \`1px solid \${C.lineSoft}\` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</span>
+            <Pill size="sm" tone={st.tone}>{st.label}</Pill>
+            <Pill size="sm" tone={tf.tone}>{tf.label}</Pill>
+            {istPilot && <Pill size="sm" tone="warn">Pilot</Pill>}
+          </div>
+          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
+            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {typeof r.angelegt === "string" ? fDatum(r.angelegt.slice(0, 10)) : "—"} ·
+            {" "}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>
+          </div>
+          <div style={{ fontSize: 12, color: C.dimmer, marginTop: 4, lineHeight: 1.45 }}>
+            {fehlend.length > 0
+              ? <>Hinweis: {fehlend.join(" und ")} {fehlend.length === 1 ? "ist" : "sind"} im Protokollvermerk nicht hinterlegt. Für verbindliche Vertragsdaten oder eine Tarifzuweisung bitte direkt im Datenraum prüfen (mit Betreiber-Sitzung und zweitem Faktor).</>
+              : <>Aus Protokollvermerk; verbindliche Tarif-, Pilot- und Statusänderungen nur im Datenraum (mit Betreiber-Sitzung und zweitem Faktor).</>}
+          </div>
+          <RaumZugaenge raum={r.raum} />
+        </div>);
+      })}
+    </Card>);
+}`;
+        const altEig = `/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */
+function EigeneDatenraeume({ protokoll }) {
+  const raeume = eigeneDatenraeumeAusProtokoll(protokoll);
+  if (!raeume.length) return null;
+  return (
+    <Card style={{ marginTop: 20 }}>
+      <CardHead>Betriebe in eigenen Datenräumen</CardHead>
+      <div style={{ padding: "14px var(--pad-x)", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.
+      </div>
+      {raeume.map((r) => (
+        <div key={r.raum} style={{ padding: "14px var(--pad-x)", borderTop: \`1px solid \${C.lineSoft}\` }}>
+          <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>
+          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
+            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {typeof r.angelegt === "string" ? fDatum(r.angelegt.slice(0, 10)) : "—"} ·
+            {" "}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>
+          </div>
+          <RaumZugaenge raum={r.raum} />
+        </div>))}
+    </Card>);
+}`;
+        if (quell.split(neuEig).length !== 2) throw new Error("W19-01-Nachtrag in betreibermandanten.jsx nicht genau einmal");
+        return quell.replace(neuEig, () => altEig);
+      })()
+    : lies(datei);
   const rohInt3 = Object.hasOwn(NACHTRAG_INT3_W25F, datei)
     ? NACHTRAG_INT3_W25F[datei].reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`INT3-W25F-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
-    }, lies(datei))
-    : lies(datei);
+    }, rohW19)
+    : rohW19;
   const rohW25 = datei === NACHTRAG_W25_UI_RECHNUNGEN.datei
     ? NACHTRAG_W25_UI_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W25-UI-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);

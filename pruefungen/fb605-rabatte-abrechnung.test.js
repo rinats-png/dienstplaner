@@ -186,6 +186,21 @@ describe("FB6-05 (1): Gemeinsame Berechnungsbrücke server/lib/rabatt-abrechnung
     expect(alt.find((p) => p.art === "grundtarif").betragEuro).toBe(299);
   });
 
+  it("W19-01: vorschauPostenFuerMandant bricht bei preisErgebnis.tarifFehlt fail-closed mit [] ab (kein pro-Fallback)", () => {
+    const mitPro = vorschauPostenFuerMandant(
+      { id: "m-tarif-fehlt", tarif: "pro", preisversion: PREISVERSION_1219 },
+      "2027-02",
+      { tarifFehlt: true, rechnung: null },
+    );
+    expect(mitPro).toEqual([]);
+    const ohneTarif = vorschauPostenFuerMandant(
+      { id: "m-ohne-tarif", tarif: null, preisversion: PREISVERSION_1219 },
+      "2027-02",
+      { tarifFehlt: true, rechnung: null },
+    );
+    expect(ohneTarif).toEqual([]);
+  });
+
   it("übersetzt preisRechnen inkl. Intelligence (nicht rabattfähig) & validiert basisKonditionen streng", () => {
     const rechnung = preisRechnen(PREISVERSION_1219, {
       tarif: "pro",

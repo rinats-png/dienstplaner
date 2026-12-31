@@ -118,6 +118,45 @@ describe("FB6-09 Betreiber-Ansichten & bewusste Isolation", () => {
     expect(html).toContain("Nordwacht Eigenraum");
     expect(html).not.toContain("Älterer Name");
     expect(html).toMatch(/0[\s\u00a0]€/);
+    /* W19-01: ohne Tarif/Status/Pilot im Vermerk keine geschätzten Werte, sondern ehrlicher Datenraum-Hinweis. */
+    expect(html).toContain("Status im Datenraum");
+    expect(html).toContain("Tarif im Datenraum");
+    expect(html).toContain("Tarif und Status sind im Protokollvermerk nicht hinterlegt");
+    expect(html).toContain("r-eigen-fb609");
+    expect(html).not.toContain(">Pilot<");
+  });
+
+  it("W19-01: EigeneDatenraeume zeigt vermerkte Tarif-/Pilot-/Status-Werte ohne Isolation aufzubrechen", () => {
+    const html = renderToStaticMarkup(h(BetreiberMandanten, {
+      db: {
+        ...DB_GEMISCHT,
+        mandanten: [],
+        protokoll: [
+          {
+            id: "l-voll",
+            zeit: "30.12.2026",
+            text: "Neu",
+            datenraum: {
+              ...EIGEN_VERMERK,
+              raum: "r-eigen-voll",
+              status: "test",
+              tarif: "basis",
+              pilot: true,
+              preisversion: "unbekannt-pv",
+            },
+          },
+        ],
+      },
+      akt: {},
+      oeffne: () => {},
+    }));
+    expect(html).toContain("Tarif basis");
+    expect(html).toContain("Pilot");
+    expect(html).toContain("Testphase");
+    expect(html).toContain("Aus Protokollvermerk; verbindliche Tarif-, Pilot- und Statusänderungen nur im Datenraum");
+    expect(html).toContain("r-eigen-voll");
+    expect(html).not.toContain("Tarif im Datenraum");
+    expect(html).toMatch(/0[\s\u00a0]€/);
   });
 
   it("BetreiberRechnungen reicht eigene Datenräume an ZahlungsstatusKarte durch, KPI bleibt auf db.mandanten", () => {

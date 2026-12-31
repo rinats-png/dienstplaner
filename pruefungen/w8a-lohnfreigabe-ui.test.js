@@ -487,6 +487,11 @@ describe("W8-A (1+2): Lohnfreigabe-Einzelrecht durchgängig (Server, Aktion, UI,
     // Ungültiges Datum -> fail-closed
     expect(hatLohnfreigabeEinzelrecht(basisSitz({ lohnfreigabe: { am: "kein-datum", rolle: "planer" } }), "2027-04-15")).toBe(false);
     expect(hatLohnfreigabeEinzelrecht(basisSitz(), "kein-datum")).toBe(false);
+    // W18-05 P3: sitzRolle(sitz) (zugangRolle vor person.rolle)
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({}, { zugangRolle: "mitarbeiter" }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({}, { zugangRolle: "leitung" }), "2027-04-15")).toBe(false);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({}, { zugangRolle: "planer" }), "2027-04-15")).toBe(true);
+    expect(hatLohnfreigabeEinzelrecht(basisSitz({ rolle: "mitarbeiter" }, { zugangRolle: "planer" }), "2027-04-15")).toBe(false);
   });
 });
 

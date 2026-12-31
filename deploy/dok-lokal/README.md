@@ -40,13 +40,32 @@ docker build --no-cache --pull=false \
 
 *(Beim erstmaligen Ziehen der gepinnten Basisbilder auf einem vernetzten Staging-/CI-Build-Host wird `--pull=false` weggelassen; Docker verifiziert dabei kryptografisch den im `FROM` hinterlegten SHA-256-Digest. Hinweis: Die `apk upgrade`-/`apk add`-Aufrufe in beiden Dockerfiles pinnen derzeit keine APK-Paketversionen; Alpine `3.21` liefert laut `OP15-B6` ClamAV `1.4.2` statt empfohlen `1.4.7` — vor dem nächsten Digest-Rebuild auf dem Build-Host prüfen und ggf. Basisbild/Paketstände aktualisieren und pinnen.)*
 
-### 2.2 Offline-Transfer oder Registry-Digest ermitteln
+> **Rebuild-Pflicht nach `#1038` (`8780b9a88`, `2026-12-30`):** Ältere Sidecar-Builds vor `#1038` (z. B. Stand `4ffb255a2` vom `27.12.`) enthalten weder `MaxScanTime 25000` / `AlertExceedsMax yes` / `setze_bool()` (`clamav-lokal`) noch `OCR_MAX_RENDER_BYTES=67108864`, `OCR_MAX_SEITE_PX=12000`, `OCR_MAX_PIXEL=64000000` und die Polyglot-/SOF-/200-DPI-Guards (`ocr-lokal`) und dürfen **nicht** mehr gepinnt werden. Neubau stets ab einem Stand `>= d85d5a1dd` (inkl. `#1038` und Kommentar-Parität `544ce535e`).
+
+### 2.2 Offline-Transfer, `#1038`-Konfig-Prüfung & Registry-Digest ermitteln
 
 **Variante A — Gepinnter Registry-Push (GHCR):**
 
 ```bash
 CLAMAV_DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/rinats-png/clamav-lokal:lokal | cut -d@ -f2)"
 OCR_LOKAL_DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/rinats-png/ocr-lokal:lokal | cut -d@ -f2)"
+
+# Format- & #1038-Paritaetspruefung vor dem Eintragen in .env (ohne Container-Start):
+for d in "$CLAMAV_DIGEST" "$OCR_LOKAL_DIGEST"; do
+  printf '%s\n' "$d" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "FEHLER: ungueltiger Digest: $d" >&2; exit 1; }
+done
+clam_env="$(docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/clamav-lokal:lokal)" \
+  || { echo "FEHLER: clamav-lokal Image nicht inspizierbar" >&2; exit 1; }
+for kv in 'CLAMD_CONF_MaxScanTime=25000' 'CLAMD_CONF_AlertExceedsMax=yes'; do
+  printf '%s\n' "$clam_env" | grep -Fq "\"${kv}\"" \
+    || { echo "FEHLER: #1038-ENV fehlt in clamav-lokal: ${kv}" >&2; exit 1; }
+done
+ocr_env="$(docker image inspect --format '{{json .Config.Env}}' ghcr.io/rinats-png/ocr-lokal:lokal)" \
+  || { echo "FEHLER: ocr-lokal Image nicht inspizierbar" >&2; exit 1; }
+for kv in 'OCR_MAX_RENDER_BYTES=67108864' 'OCR_MAX_SEITE_PX=12000' 'OCR_MAX_PIXEL=64000000'; do
+  printf '%s\n' "$ocr_env" | grep -Fq "\"${kv}\"" \
+    || { echo "FEHLER: #1038-ENV fehlt in ocr-lokal: ${kv}" >&2; exit 1; }
+done
 ```
 
 Auf dem Zielhost werden die Abbilder vorab exakt per Digest gezogen (`docker pull ghcr.io/rinats-png/clamav-lokal@${CLAMAV_DIGEST}`), sodass der spätere Betrieb mit `pull_policy: never` keinerlei Registry-Kontakt benötigt.
@@ -99,21 +118,41 @@ Grundlage sind die offiziellen ClamAV-Dokumentationen ([Private Mirror Setup](ht
 
 - **Interne Clients mit `freshclam`** (nur falls künftig ein Update-Host nachgelagert wird, **niemals** im `clamav-lokal`-Sidecar): `PrivateMirror http://<interner-spiegel>` statt `DatabaseMirror`; in vollständig abgeschotteten Netzen zusätzlich `DNSDatabaseInfo no` (schaltet DNS-TXT-Abfragen ab und nutzt HTTP-Range-Requests) sowie bei Voll-DB-Spiegeln ohne `.cdiff` `ScriptedUpdates no`.
 - **CDN-Richtlinien (`database.clamav.net`):** HTTP `429 Too Many Requests` / `403 Forbidden` greifen bei zu häufigem Abruf (> 1×/Stunde), unkoordinierten Cloud-IPs oder End-of-Life-(EOL-)Versionen von ClamAV/`freshclam`. Ausnahmen auf dem öffentlichen CDN werden nicht gewährt; DNS-Prüfungen erfolgen über `current.cvd.clamav.net`.
-- **Kryptografische Integritätsprüfung & Frische (`O-3`):** Offizielle `.cvd`-Dateien sind digital signiert. Vor jeder Rotation im Staging-Verzeichnis:
+- **Kryptografische Integritätsprüfung & Frische (`O-3`):** Offizielle `.cvd`-Dateien sind digital signiert. Falls `sigtool` auf dem Host fehlt, ausschließlich `--no-install-recommends clamav` nachrüsten (ohne `clamav-freshclam.service`/`clamav-daemon.service`). Vor jeder Rotation im Staging-Verzeichnis:
   ```bash
-  # 1. Kopf-, Signatur- und Altersprüfung (main, daily, bytecode)
+  # 1. Kopf-, Signatur- und Build-time-Altersprüfung (main, daily, bytecode)
+  STAGING="/pfad/staging"
+  NOW_EPOCH="$(date -u +%s)"
   for db in main daily bytecode; do
-    f="$(ls /pfad/staging/${db}.c[vl]d 2>/dev/null | head -n1)"
-    [ -f "$f" ] || { echo "FEHLER: ${db}.c[vl]d fehlt" >&2; exit 1; }
-    head -c 11 "$f" | grep -q '^ClamAV-VDB:'
-    sigtool --info "$f"
+    f=""; anz=0
+    for cand in "$STAGING/${db}.cvd" "$STAGING/${db}.cld"; do
+      if [ -f "$cand" ]; then
+        f="$cand"
+        anz="$(( anz + 1 ))"
+      fi
+    done
+    [ "$anz" -eq 1 ] || { echo "FEHLER: ${db}.c[vl]d erwartet genau 1x (gefunden: ${anz})" >&2; exit 1; }
+    [ "$(head -c 11 "$f")" = "ClamAV-VDB:" ] || { echo "FEHLER: ungueltiger VDB-Header: $f" >&2; exit 1; }
+    info="$(sigtool --info "$f")" || { echo "FEHLER: sigtool --info fehlgeschlagen: $f" >&2; exit 1; }
+    build_raw="$(printf '%s\n' "$info" | sed -n 's/^Build time:[[:space:]]*//p' | head -n1)"
+    [ -n "$build_raw" ] || { echo "FEHLER: Build time fehlt in sigtool --info: $f" >&2; exit 1; }
+    build_epoch="$(date -u -d "$build_raw" +%s)" || { echo "FEHLER: Build time nicht parsbar ($f): $build_raw" >&2; exit 1; }
+    [ -n "$build_epoch" ] || { echo "FEHLER: Build time leer nach Parsing ($f): $build_raw" >&2; exit 1; }
+    alter_tage="$(( (NOW_EPOCH - build_epoch) / 86400 ))"
+    [ "$alter_tage" -ge 0 ] || { echo "FEHLER: Build time in der Zukunft (${alter_tage}d): $f" >&2; exit 1; }
+    printf '%s: Build="%s" (%sd)\n' "$(basename "$f")" "$build_raw" "$alter_tage"
+    if [ "$db" = "daily" ] && [ "$alter_tage" -gt 7 ]; then
+      echo "FEHLER: daily-Signatur > 7 Tage (${alter_tage}d)" >&2; exit 1
+    elif [ "$db" = "daily" ] && [ "$alter_tage" -gt 4 ]; then
+      echo "WARNUNG: daily-Signatur > 4 Tage (${alter_tage}d)" >&2
+    fi
   done
   # 2. Ladeprobe gegen das Staging-Verzeichnis (ohne Sidecar zu beeinflussen)
-  clamscan --version -d /pfad/staging
-  # 3. Frischegrenze prüfen (Datei-mtime): daily älter als 7 Tage -> Rollout/Alarm auslösen
-  find /pfad/staging -maxdepth 1 -name 'daily.c[vl]d' -mtime +7 | grep -q . && echo "FEHLER: daily > 7 Tage" >&2
+  clamscan --version -d "$STAGING"
+  # 3. Sicherstellen, dass auf dem Zielhost kein Freshclam-/Daemon-Dienst laeuft (0 Egress)
+  systemctl is-enabled clamav-freshclam.service clamav-daemon.service 2>&1 || true
   ```
-  *(Hinweis zur Altersprüfung: `find … -mtime +7` prüft nur die lokale Datei-Änderungszeit `mtime`, die beim Kopieren ohne `-p` zurückgesetzt werden kann; maßgeblich für das tatsächliche Signaturalter ist der von `sigtool --info "$f"` ausgegebene `Build time`-Zeitstempel aus dem signierten VDB-Header.)*
+  *(Maßgeblich für das tatsächliche Signaturalter ist der von `sigtool --info "$f"` gelieferte `Build time`-Zeitstempel aus dem signierten VDB-Header, nicht die beim Kopieren veränderbare Datei-`mtime`.)*
 - **Atomare Rotation & Überwachung:** Nach erfolgreicher Prüfung erfolgt der Wechsel atomar (wie oben via `clamav-db.neu` → `mv` → `docker restart centric-dok-clamav`, weil Bind-Mounts sonst auf das alte Inode zeigen). Nur die letzten 2 `clamav-db.alt-*`-Stände aufbewahren. Ein täglicher Host-Check überwacht das Alter von `daily.c[vl]d` (Warnung ab > 4 Tage, hartes Gate / Alarm ab > 7 Tage, übereinstimmend mit `CLAMAV_DB_MAX_ALTER_TAGE=7` in `RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh`).
 
 ---
@@ -159,7 +198,7 @@ Erwartetes Ergebnis:
 
 ## 5. Host-Härtung & Read-Only-Container-Checkliste (`O-2`)
 
-> `memswap_limit == mem_limit` sperrt containerseitig zusätzlichen Swap, verhindert auf einem Linux-Host mit aktivem unverschlüsseltem Swap jedoch nicht, dass der Kernel flüchtige Seiten (`tmpfs`/Prozessspeicher) auslagert. Die folgenden Punkte sind **vor** jedem Echtdatenbetrieb auf dem Ziel-VPS zu prüfen und in der DSFA (`O-2`) zu dokumentieren:
+> `memswap_limit == mem_limit` sperrt containerseitig zusätzlichen Swap, verhindert auf einem Linux-Host mit aktivem unverschlüsseltem Swap jedoch nicht, dass der Kernel flüchtige Seiten (`tmpfs`/Prozessspeicher) auslagert. Die folgenden Punkte sind **vor** jedem Echtdatenbetrieb auf dem Ziel-VPS zu prüfen und in der DSFA (`O-2`) zu dokumentieren (für die persönliche Root-Sitzung steht außerhalb des öffentlichen Repositories das Skript `centric-o2-o3-host-hardening.sh` mit Standardmodus `--trocken`, Backup und `--rollback` bereit):
 
 - [ ] **Swap deaktivieren oder verschlüsseln:** Status prüfen (`swapon --show`, `free -m`). Laut Host-Aufnahme (`W136`) war unverschlüsselter Swap vorbelastet (`385 MiB / 2047 MiB`). Entweder dauerhaft abschalten (`sudo swapoff -a` und Swap-Eintrag in `/etc/fstab` auskommentieren, sofern RAM-Puffer ausreicht) oder auf LUKS/`dm-crypt` mit ephemerem Zufallsschlüssel (`/dev/urandom`) umstellen.
 - [ ] **Core-Dumps systemweit und in Docker sperren:**

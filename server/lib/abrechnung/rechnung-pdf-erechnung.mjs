@@ -561,6 +561,9 @@ export function rechnungPdfErzeugen(rechnung, opt = {}) {
   const bt = istObj(r.betreiber) ? r.betreiber : {};
   const positionen = normalizePositionen(r);
   const summen = berechneSummen(r, positionen);
+  if (bt.kleinunternehmer === true && (summen.steuerCent !== 0n || summen.gruppen.some((g) => g.satzHundertstel !== 0n))) {
+    throw new Error("Bei Kleinunternehmerregelung (§ 19 UStG) darf keine Umsatzsteuer ausgewiesen werden (§ 14c UStG).");
+  }
   const wasserzeichen = istWasserzeichenAktiv(r, opt);
   const istEntwurf = r.status === "entwurf";
   const wasserzeichenText = wasserzeichen
@@ -873,6 +876,9 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   else if (!mandatsRefXml && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
   if (sellerGlaeubigerIdUngueltig) en16931Fehlend.push("BT-90 / Gläubiger-ID-Syntax (betreiber.glaeubigerId / PartyIdentification/ID)");
   if (debtorIbanUngueltig) en16931Fehlend.push("BT-91 / IBAN-Syntax (schuldnerIban / PayerFinancialAccount/ID)");
+  if (bt.kleinunternehmer === true && (summen.steuerCent !== 0n || summen.gruppen.some((g) => g.satzHundertstel !== 0n))) {
+    en16931Fehlend.push("BT-119 / § 19 / § 14c UStG (Kleinunternehmer darf keine Umsatzsteuer ausweisen)");
+  }
   if (!buyerAdr.ort) en16931Fehlend.push("BT-52 (ort / CityName)");
   if (!buyerAdr.plz) en16931Fehlend.push("BT-53 (plz / PostalZone)");
   if (buyerAdr.landUngueltig) en16931Fehlend.push("BT-55 (land / CountryCode)");

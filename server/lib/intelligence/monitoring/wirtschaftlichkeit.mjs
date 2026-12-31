@@ -161,16 +161,20 @@ function paketeAusPreisversion(v) {
 }
 
 function loesungsvorschlagErstellen(befund, standardVergleich) {
-  const benoetigtMikro = befund.apiBudgetMikro + befund.fehlendeMikroEuroFuerVolleCredits;
+  const benoetigtMikro = befund.apiBudgetMikro === null || befund.fehlendeMikroEuroFuerVolleCredits === null
+    ? null
+    : befund.apiBudgetMikro + befund.fehlendeMikroEuroFuerVolleCredits;
   const optionen = [
     {
       typ: "budget_anheben",
-      beschreibung: `API-Budget für ${befund.paketId} auf mindestens ${mikroZuEuro(benoetigtMikro).toFixed(2)} € erhöhen, damit alle ${befund.creditsGebucht} Credits nutzbar sind.`,
+      beschreibung: benoetigtMikro === null
+        ? `API-Budget für ${befund.paketId} manuell prüfen (Bedarf nicht als sichere Ganzzahl berechenbar).`
+        : `API-Budget für ${befund.paketId} auf mindestens ${mikroZuEuro(benoetigtMikro).toFixed(2)} € erhöhen, damit alle ${befund.creditsGebucht} Credits nutzbar sind.`,
       aktuellesBudgetEuro: befund.apiBudgetEuro,
-      vorgeschlagenesBudgetEuro: mikroZuEuro(benoetigtMikro),
+      vorgeschlagenesBudgetEuro: benoetigtMikro === null ? null : mikroZuEuro(benoetigtMikro),
       erhoehungEuro: befund.fehlendeEuroFuerVolleCredits,
       deckungsbeitragNachAnpassungEuro: befund.deckungsbeitragOhneBudgetDeckelEuro,
-      deckungsbeitragPositiv: befund.deckungsbeitragOhneBudgetDeckelEuro >= 0,
+      deckungsbeitragPositiv: befund.deckungsbeitragOhneBudgetDeckelEuro === null ? null : befund.deckungsbeitragOhneBudgetDeckelEuro >= 0,
     },
     {
       typ: "credits_anpassen",
@@ -340,16 +344,26 @@ export function analysiereWirtschaftlichkeit(opt = {}) {
               BigInt(paket.credits) * BigInt(kostenMikroJeAufruf),
               creditsJeAufruf,
             );
-            const fehlendeMikroEuroFuerVolleCredits = Math.max(0, (benoetigtesBudgetMikro ?? 0) - paket.apiBudgetMikro);
+            const fehlendeMikroEuroFuerVolleCredits = benoetigtesBudgetMikro === null
+              ? null
+              : Math.max(0, benoetigtesBudgetMikro - paket.apiBudgetMikro);
             /* Bei unteilbarem Rest (z. B. 500 Cr / 40 Cr = 12 Aufrufe = 480 Cr) zählt das Budget nur dann als
                vorzeitig erschöpft, wenn es proportional weniger als 100 % der Credits deckt ODER nicht einmal
                alle ganzzahligen Aufrufe innerhalb der Credits finanzieren kann (keine Fehl-P1 mit 0 € Fehlbetrag). */
-            const budgetDecktVolleCreditsAequivalent = fehlendeMikroEuroFuerVolleCredits === 0;
-            const budgetErschoepftVorCredits = !budgetDecktVolleCreditsAequivalent || maxAufrufeImBudget < maxAufrufeFuerCredits;
+            const budgetDecktVolleCreditsAequivalent = fehlendeMikroEuroFuerVolleCredits === null
+              ? null
+              : fehlendeMikroEuroFuerVolleCredits === 0;
+            const budgetErschoepftVorCredits = benoetigtesBudgetMikro === null
+              ? null
+              : (!budgetDecktVolleCreditsAequivalent || maxAufrufeImBudget < maxAufrufeFuerCredits);
             const p1Befund = budgetErschoepftVorCredits;
             const realisierteKostenMikro = Math.min(maxAufrufeImBudget, maxAufrufeFuerCredits) * kostenMikroJeAufruf;
-            const deckungsbeitragBeiVollauslastungMikro = (paket.preisNettoMikro ?? 0) - realisierteKostenMikro;
-            const deckungsbeitragOhneBudgetDeckelMikro = (paket.preisNettoMikro ?? 0) - (benoetigtesBudgetMikro ?? 0);
+            const deckungsbeitragBeiVollauslastungMikro = paket.preisNettoMikro === null
+              ? null
+              : paket.preisNettoMikro - realisierteKostenMikro;
+            const deckungsbeitragOhneBudgetDeckelMikro = paket.preisNettoMikro === null || benoetigtesBudgetMikro === null
+              ? null
+              : paket.preisNettoMikro - benoetigtesBudgetMikro;
 
             const e = {
               ...basisEintrag,
@@ -365,9 +379,9 @@ export function analysiereWirtschaftlichkeit(opt = {}) {
               p1Befund,
               benoetigtesBudgetMikro,
               fehlendeMikroEuroFuerVolleCredits,
-              fehlendeEuroFuerVolleCredits: mikroZuEuro(fehlendeMikroEuroFuerVolleCredits),
-              deckungsbeitragBeiVollauslastungEuro: mikroZuEuro(deckungsbeitragBeiVollauslastungMikro),
-              deckungsbeitragOhneBudgetDeckelEuro: mikroZuEuro(deckungsbeitragOhneBudgetDeckelMikro),
+              fehlendeEuroFuerVolleCredits: fehlendeMikroEuroFuerVolleCredits === null ? null : mikroZuEuro(fehlendeMikroEuroFuerVolleCredits),
+              deckungsbeitragBeiVollauslastungEuro: deckungsbeitragBeiVollauslastungMikro === null ? null : mikroZuEuro(deckungsbeitragBeiVollauslastungMikro),
+              deckungsbeitragOhneBudgetDeckelEuro: deckungsbeitragOhneBudgetDeckelMikro === null ? null : mikroZuEuro(deckungsbeitragOhneBudgetDeckelMikro),
               grund: null,
             };
             ergebnisse.push(e);

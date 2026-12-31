@@ -8,6 +8,13 @@
 import { isoKalendertag } from "../../server/lib/betriebszeit.mjs";
 import { heute } from "./datum.js";
 
+/** Die Rolle, nach der der Server entscheidet (ohne Import aus planer-oberflaeche.js wegen Laufzeitbild-Hülle). @param {any} sitz */
+const sitzRolle = (sitz) => {
+  if (!sitz) return null;
+  if (typeof sitz.zugangRolle === "string" && sitz.zugangRolle) return sitz.zugangRolle;
+  return sitz.person && typeof sitz.person.rolle === "string" ? sitz.person.rolle : null;
+};
+
 const BEKANNT = ["lohnartenEditor", "mehrarbeitWahl", "zuschlagsbasis", "zweiteFreigabe", "storno", "klaerung", "ausnahmeGesetzlich", "freigabePerson"];
 const LF_KARENZ_TAGE = 14;
 const LF_TAG_MS = 86400000;
@@ -37,7 +44,7 @@ export function hatLohnfreigabeEinzelrecht(sitz, heuteTag = heute()) {
   const tag = isoKalendertag(heuteTag);
   if (!tag) return false;
   const p = sitz.person;
-  if (!personAktiv(p, tag) || p.rolle !== "planer") return false;
+  if (!personAktiv(p, tag) || sitzRolle(sitz) !== "planer") return false;
   const r = p.lohnfreigabe;
   if (!istObjekt(r) || r.rolle !== p.rolle || !isoKalendertag(r.am)) return false;
   let ab = r.am;

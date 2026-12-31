@@ -371,6 +371,16 @@ describe("W62 Nr. 2: Tarifwechsel per Betreiber-PUT nur unter der aktuellen Prei
     expect(P.buchungPreisversionPruefen({ ...neu, tarif: "basis" }, neu, HEUTE)).toBeNull();
     /* neuer Betrieb (ohne gespeicherten Stand): kein Wechsel */
     expect(P.buchungPreisversionPruefen({ ...a, tarif: "basis" }, null, HEUTE)).toBeNull();
+    /* W19-01: Altvertrag mit tarif: null unter alter Preisversion bleibt fail-closed 422 (Versionsschutz W59/W62 unvermindert);
+       unverändertes tarif: null bleibt speicherbar; sicherer Reparaturweg ist erst versionWechseln, dann Tarif setzen. */
+    const altNull = alt({ tarif: null });
+    expect(P.buchungPreisversionPruefen(altNull, altNull, HEUTE)).toBeNull();
+    const rep = P.buchungPreisversionPruefen({ ...altNull, tarif: "basis" }, altNull, HEUTE);
+    expect(rep && rep.code).toBe("PREISVERSION_NICHT_AKTUELL");
+    const wechsel = P.versionWechseln(altNull, "Leitung (synthetisch)", HEUTE);
+    expect(wechsel.ok).toBe(true);
+    const umgestellt = { ...altNull, ...wechsel.felder };
+    expect(P.buchungPreisversionPruefen({ ...umgestellt, tarif: "basis" }, umgestellt, HEUTE)).toBeNull();
   });
   it("Betreiber-Zusammenführung: Tarifänderung unter der alten Version 422, Zusammenführung ohne Tarifänderung wie bisher", async () => {
     const R = await import("../server/lib/rechte.mjs");

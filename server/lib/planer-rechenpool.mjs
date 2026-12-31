@@ -140,7 +140,12 @@ export const RECHENPOOL_VORGABEN = Object.freeze({
   terminateMs: 5000,         // Frist für terminate(); danach gilt der Platz als frei (Review-Hinweis a, Schritt 2)
 });
 /* Schritt 2: Die Werte für den Betrieb (Containerlimit 2048m) setzt server/lib/planer-auftrag.mjs (PLANER_POOL_STANDARD, die Planer-Pool-Variablen der Umgebung);
-   diese Vorgaben bleiben die Werte des Moduls für sich (Prüfungen, Werkzeuge). */
+   diese Vorgaben bleiben die Werte des Moduls für sich (Prüfungen, Werkzeuge).
+   Hinweis R4 (SPEICHER_BUDGET-Rechnung ohne PRUEF_FADEN): 320 (Hauptprozess) + 128 (warteschlangeMb) + 256 (gehaltenMb) + 32 (ergebnisseMb)
+   + 1 × (616 Heap + 48 Grundlast) + 2 × 256 (Import-Parser) + 410 (Reserve) = 2322 MiB > 2048 MiB (+274 MiB); erst PLANER_POOL_STANDARD
+   (worker: 2, 192/24, 32, 8) passt mit 1882 MiB in den 2048-MiB-Container.
+   Hinweis R7: `jeRaum` (10) liegt im Modul-Default unter `warteschlange` (20); übernimmt ein Aufrufer eine kleinere `warteschlange` (Betrieb: 8),
+   kappt `rechenpoolGrenzen()` `jeRaum` automatisch auf `warteschlange` (und meldet `"jeRaum"` in `gekappt`). */
 
 /** Zulässiger Bereich je Grenze [min, max]; außerhalb oder keine ganze Zahl ⇒ Vorgabewert. */
 export const RECHENPOOL_BEREICH = Object.freeze({
@@ -204,8 +209,46 @@ export function rechenpoolGrenzen(roh = {}) {
   }
   if (g.wiederverwendenMs > g.haltenMs) g.wiederverwendenMs = g.haltenMs;
   if (g.ergebnisMb > g.gehaltenMb) g.ergebnisMb = g.gehaltenMb;
+  if (g.jeRaum > g.warteschlange) g.jeRaum = g.warteschlange;
   return /** @type {any} */ (Object.freeze(g));
 }
+
+/* Referenzwerte des 2048-MiB-Containers (Spiegel von `SPEICHER_BUDGET` in `server/lib/planer-auftrag.mjs`, ohne Zyklusimport). */
+const REF_CONTAINER_MB = 2048;
+const REF_HAUPTPROZESS_MB = 320;
+const REF_ERGEBNISSE_MB = 32;
+const REF_FADEN_GRUNDLAST_MB = 48;
+const REF_IMPORT_KINDER_MB = 2 * 256;
+const REF_RESERVE_MB = 410;
+
+/**
+ * Speicherbedarf der unveränderten Modul-Vorgaben `RECHENPOOL_VORGABEN` im 2048-MiB-Container-Referenzbudget (ohne `PRUEF_FADEN`, R4):
+ * 320 + 128 + 256 + 32 + 1 × (616 + 48) + 512 + 410 = 2322 MiB (+274 MiB über 2048 MiB).
+ */
+export const RECHENPOOL_MODUL_VORGABEN_BUDGET_MB = REF_HAUPTPROZESS_MB
+  + RECHENPOOL_VORGABEN.warteschlangeMb
+  + RECHENPOOL_VORGABEN.gehaltenMb
+  + REF_ERGEBNISSE_MB
+  + RECHENPOOL_VORGABEN.worker * (speicherHoechstMb(RECHENPOOL_VORGABEN) + REF_FADEN_GRUNDLAST_MB)
+  + REF_IMPORT_KINDER_MB
+  + REF_RESERVE_MB;
+
+/**
+ * Spiegel von `AUFTRAG_ABFRAGE.fristMs` (`src/lib/planer-aktionen.js`): Client-Wartezeit ohne Fortschritt/Positionswechsel (240 s).
+ */
+export const CLIENT_FRIST_OHNE_FORTSCHRITT_MS = 240_000;
+
+/**
+ * Worst-Case-Wartezeit bis zum Start des letzten Platzes einer vollen, hängenden Warteschlange (ms, R5):
+ * `floor((warteschlange - 1) / worker) * (laufzeitMs + terminateMs)`.
+ * Bei den Betriebswerten (8 Plätze, 2 Fäden, 90 s + 5 s terminate) sind das 3 × 95 s = 285 s > 240 s Client-Frist;
+ * im Betrieb mildert der Frist-Reset bei jedem Positionswechsel dies auf höchstens eine Runde (95 s <= 240 s) ab.
+ * @param {{ worker: number, warteschlange: number, laufzeitMs: number, terminateMs: number }} g
+ */
+export const maxWartezeitMs = (g) => {
+  const vorlauf = Math.max(0, Math.floor((g.warteschlange - 1) / Math.max(1, g.worker)));
+  return vorlauf * (g.laufzeitMs + g.terminateMs);
+};
 
 /**
  * Realistisches kumuliertes Faden-Heap-Budget im 2048-MiB-Container (Referenz: `SPEICHER_BUDGET` in
@@ -219,9 +262,10 @@ export const RECHENPOOL_FADEN_BUDGET_MAX_MB = 638;
 
 /**
  * Reine Vorprüfung der Rechenpool-Grenzen ohne Änderung von `RECHENPOOL_FREIGABE`
- * oder `RECHENPOOL_VORGABEN` (19.02). Bewertet Bereichsverstöße, Kappungen,
+ * oder `RECHENPOOL_VORGABEN` (19.02). Bewertet Bereichsverstöße, Kappungen (inkl. `jeRaum > warteschlange`, R7),
  * das kumulierte Faden-Heap-Budget (Referenz: `RECHENPOOL_FADEN_BUDGET_MAX_MB` = 638 MiB im
- * 2048-MiB-Container ohne gleichzeitigen `PRUEF_FADEN`) sowie offene Zielsystem-Messung und Betreiberfreigabe.
+ * 2048-MiB-Container ohne gleichzeitigen `PRUEF_FADEN`), die Worst-Case-Wartezeit ohne Fortschritt (R5,
+ * nicht blockierender Hinweis) sowie offene Zielsystem-Messung und Betreiberfreigabe.
  * @param {Record<string, any>} [roh]
  * @param {{ messungVorhanden?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
  */
@@ -254,10 +298,17 @@ export function rechenpoolVorpruefung(roh = {}, {
     if (rawE > rawG && RECHENPOOL_BEREICH.ergebnisMb[0] <= rawE && rawE <= RECHENPOOL_BEREICH.ergebnisMb[1]) {
       gekappt.push("ergebnisMb");
     }
+    const rawJ = Number.isInteger(roh.jeRaum) ? roh.jeRaum : RECHENPOOL_VORGABEN.jeRaum;
+    if (rawJ > g.warteschlange && RECHENPOOL_BEREICH.jeRaum[0] <= rawJ && rawJ <= RECHENPOOL_BEREICH.jeRaum[1]) {
+      gekappt.push("jeRaum");
+    }
   }
   const fadenHeapHoechstMb = speicherHoechstMb(g);
   const gesamtFadenHeapMb = g.worker * fadenHeapHoechstMb;
   const budgetMax = Number.isFinite(fadenBudgetMaxMb) && fadenBudgetMaxMb > 0 ? fadenBudgetMaxMb : RECHENPOOL_FADEN_BUDGET_MAX_MB;
+  const maxWarteMs = maxWartezeitMs(g);
+  const hinweise = [];
+  if (maxWarteMs > CLIENT_FRIST_OHNE_FORTSCHRITT_MS) hinweise.push("WARTEZEIT_UEBER_CLIENT_FRIST");
   const fehlend = [];
   if (abgelehnt.length > 0) fehlend.push("GRENZEN_UNGUELTIG");
   if (gesamtFadenHeapMb > budgetMax) fehlend.push("SPEICHER_LIMIT_RISIKO");
@@ -269,9 +320,11 @@ export function rechenpoolVorpruefung(roh = {}, {
     grenzen: g,
     fadenHeapHoechstMb,
     gesamtFadenHeapMb,
+    maxWarteMs,
     abgelehnt: Object.freeze(abgelehnt),
     gekappt: Object.freeze(gekappt),
     fehlend: Object.freeze(fehlend),
+    hinweise: Object.freeze(hinweise),
   });
 }
 
@@ -279,6 +332,8 @@ export function rechenpoolVorpruefung(roh = {}, {
  * Detaillierter Fail-Closed-Freigabebericht für 19.02 / B-4 anhand des gemessenen
  * IONOS-Nachweises (RECHENPOOL_WPI9_IONOS_NACHWEIS: App #132 400 MA „viele“ 0/1/2 Fäden
  * sowie App #137 400+1000 MA) und der explizit übergebenen Nachweis-/Freigabe-Flags.
+ * Vergleicht Speicher artgleich (R4): Einzelfaden-Heap gegen 1-Faden-RSS (App #132: 161.6 MiB),
+ * kumulierten Faden-Heap bei >= 2 Fäden gegen Gesamt-RSS (App #137: 401.8 MiB).
  * Öffnet keinerlei Schranke; `RECHENPOOL_FREIGABE` bleibt bis `BETREIBERFREIGABE_ENDWERTE`
  * unverändert „vorläufig, FREIGABE OFFEN“.
  * @param {Record<string, any>} [roh]
@@ -294,14 +349,31 @@ export function rechenpoolFreigabeBericht(roh = {}, opt = {}) {
     betreiberFreigabe: betreiberOk,
     fadenBudgetMaxMb: o.fadenBudgetMaxMb,
   });
+  const faden1RssMb = RECHENPOOL_WPI9_IONOS_NACHWEIS.paralleleLatenz.faden1RssMb;
+  const app132GesamtRssMb = RECHENPOOL_WPI9_IONOS_NACHWEIS.rssSpitzeMb;
+  const app137GesamtRssMb = RECHENPOOL_WPI9_IONOS_NACHWEIS.grossmandantApp137.maxRssGesamtMb;
+  const speicherVergleich = Object.freeze({
+    fadenHeapHoechstMb: vorpruefung.fadenHeapHoechstMb,
+    faden1RssMb,
+    faden1PufferMb: Number((vorpruefung.fadenHeapHoechstMb - faden1RssMb).toFixed(1)),
+    gesamtFadenHeapMb: vorpruefung.gesamtFadenHeapMb,
+    app132GesamtRssMb,
+    app137GesamtRssMb,
+    gesamtApp137PufferMb: Number((vorpruefung.gesamtFadenHeapMb - app137GesamtRssMb).toFixed(1)),
+    modulVorgabenBudgetMb: RECHENPOOL_MODUL_VORGABEN_BUDGET_MB,
+    modulVorgabenUeberContainerMb: Math.max(0, RECHENPOOL_MODUL_VORGABEN_BUDGET_MB - REF_CONTAINER_MB),
+  });
   const restNachweise = [];
   if (vorpruefung.abgelehnt.length > 0) restNachweise.push("GRENZEN_UNGUELTIG");
   if (vorpruefung.fehlend.includes("SPEICHER_LIMIT_RISIKO")) restNachweise.push("SPEICHER_LIMIT_RISIKO");
   if (vorpruefung.grenzen.laufzeitMs <= RECHENPOOL_WPI9_IONOS_NACHWEIS.planerEinstiegMs) {
     restNachweise.push("LAUFZEIT_UNTER_WPI9_MESSWERT");
   }
-  if (vorpruefung.fadenHeapHoechstMb <= RECHENPOOL_WPI9_IONOS_NACHWEIS.rssSpitzeMb) {
+  if (vorpruefung.fadenHeapHoechstMb <= faden1RssMb) {
     restNachweise.push("FADEN_HEAP_UNTER_WPI9_RSS");
+  }
+  if (vorpruefung.grenzen.worker >= 2 && vorpruefung.gesamtFadenHeapMb <= app137GesamtRssMb) {
+    restNachweise.push("GESAMT_HEAP_UNTER_APP137_RSS");
   }
   if (!vieleOk) restNachweise.push("SZENARIO_VIELE_UND_FADENLIMIT_2048M");
   if (!latenzOk) restNachweise.push("PARALLELE_ANFRAGELATENZ_0_1_2_FAEDEN");
@@ -312,6 +384,7 @@ export function rechenpoolFreigabeBericht(roh = {}, opt = {}) {
     bereitFuerFreigabe: restNachweise.length === 0,
     nachweis: RECHENPOOL_WPI9_IONOS_NACHWEIS,
     vorpruefung,
+    speicherVergleich,
     restNachweise: Object.freeze(restNachweise),
   });
 }

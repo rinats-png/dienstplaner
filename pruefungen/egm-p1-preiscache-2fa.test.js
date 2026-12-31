@@ -408,4 +408,56 @@ describe("EGM P1 — Cold-Start-Preiscache auf Live-Routen", { timeout: 120000 }
       spy.mockRestore();
     }
   });
+
+  it("W19-06: /api/monatsabschluss (Stufe b) führt preisCacheVorladen fail-closed vor teileSchreiben aus", async () => {
+    const vorherDurchsetzung = process.env.CENTRIC_TARIFDURCHSETZUNG;
+    const vorherSeg = process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE;
+    const vorherOhne = process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE;
+    const vorherTeil = process.env.CENTRIC_TEILSPEICHERUNG;
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE = "true";
+    process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE = "true";
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    try {
+      const { store, B, P, VERSION, anfrage, betrieb } = await kaltstartLaden();
+      const PV = await import("../server/lib/preisverwaltung.mjs");
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const m0 = betrieb("m1", { tarif: "pro", preisversion: P.AKTUELLE_PREISVERSION, monatsabschluss: {} });
+      m0.personen = [{ id: "l1", vorname: "L", nachname: "One", rolle: "leitung", eintritt: "2020-01-01" }];
+      await B.bestandSchreiben(store(), RAUM, { version: VERSION, mandanten: [m0] }, { durch: "Pruefung" });
+      const { token } = await sitzungAnlegen({
+        bestand: RAUM, name: "L One", rolle: "leitung", person: "l1",
+        betrieb: 0, mandantId: "m1", einheit: null, demo: false, zweifaktor: true,
+      }, 3600 * 1000);
+      const pcSpy = vi.spyOn(PV, "preisCacheAusStoreLaden")
+        .mockRejectedValue(new Error("EIO: /srv/private/preis-cache.json"));
+      const snapSpy = vi.spyOn(B, "bestandSchnappschussAuswahl");
+      const twSpy = vi.spyOn(B, "teileSchreiben");
+      try {
+        const erg = await anfrage("/api/monatsabschluss", {
+          token,
+          rumpf: { aktion: "abschliessen", monat: "2026-11" },
+        });
+        expect(erg.status).toBe(503);
+        expect(erg.code).toBe("TARIFPRUEFUNG_NICHT_VERFUEGBAR");
+        expect(snapSpy).not.toHaveBeenCalled();
+        expect(twSpy).not.toHaveBeenCalled();
+        const nach = await B.bestandLesen(store(), RAUM);
+        expect(nach.bestand.mandanten[0].monatsabschluss?.["2026-11"]).toBeUndefined();
+      } finally {
+        pcSpy.mockRestore();
+        snapSpy.mockRestore();
+        twSpy.mockRestore();
+      }
+    } finally {
+      if (vorherDurchsetzung === undefined) delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+      else process.env.CENTRIC_TARIFDURCHSETZUNG = vorherDurchsetzung;
+      if (vorherSeg === undefined) delete process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE;
+      else process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE = vorherSeg;
+      if (vorherOhne === undefined) delete process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE;
+      else process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE = vorherOhne;
+      if (vorherTeil === undefined) delete process.env.CENTRIC_TEILSPEICHERUNG;
+      else process.env.CENTRIC_TEILSPEICHERUNG = vorherTeil;
+    }
+  });
 });
