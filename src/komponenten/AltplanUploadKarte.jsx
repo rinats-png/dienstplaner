@@ -15,9 +15,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
+import { sitzungsToken } from "../speicher.js";
 
 const ERLAUBTE_TYPEN = Object.freeze(["application/pdf", "image/png", "image/jpeg"]);
 const MAX_BYTES = 10 * 1024 * 1024;
+const UPLOAD_TIMEOUT_MS = 45_000;
+
+function authKopf(basis) {
+  let token = "";
+  try { token = typeof sitzungsToken === "function" ? (sitzungsToken() || "") : ""; } catch { token = ""; }
+  return token ? { ...basis, authorization: `Bearer ${token}` } : basis;
+}
 
 const TOR_TEXTE = Object.freeze({
   schalter_aus: "Server-Schalter aus",
@@ -102,7 +110,7 @@ async function standardStatusLaden() {
   const res = await fetch("/api/altplan-upload/status", {
     method: "GET",
     credentials: "same-origin",
-    headers: { accept: "application/json" },
+    headers: authKopf({ accept: "application/json" }),
   });
   if (!res.ok) return null;
   return res.json();
@@ -134,16 +142,20 @@ function fehlerFuerAntwort(daten, standardText) {
 }
 
 export async function standardDateiHochladen(datei) {
+  const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(UPLOAD_TIMEOUT_MS)
+    : undefined;
   let res;
   try {
     res = await fetch("/api/altplan-upload", {
       method: "POST",
       credentials: "same-origin",
-      headers: {
+      headers: authKopf({
         "content-type": datei && datei.type ? datei.type : "application/octet-stream",
         accept: "application/json",
-      },
+      }),
       body: datei,
+      ...(signal ? { signal } : {}),
     });
   } catch (err) {
     const istTimeout = !!(err && (err.name === "TimeoutError" || err.name === "AbortError"));
@@ -176,7 +188,7 @@ export async function standardDateiVerwerfen(id) {
     res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
       method: "DELETE",
       credentials: "same-origin",
-      headers: { accept: "application/json" },
+      headers: authKopf({ accept: "application/json" }),
     });
   } catch {
     throw Object.assign(

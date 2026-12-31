@@ -322,7 +322,7 @@
 /* 24/25-KPI-Raster */
 .c15-kik-kpi-raster {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
   gap: var(--v4-abstand-3);
 }
 
@@ -481,6 +481,8 @@
   appearance: none;
   display: inline-flex;
   align-items: center;
+  min-width: 24px;
+  min-height: 24px;
   gap: 4px;
   padding: 0;
   border: 0;
@@ -492,6 +494,9 @@
 
 .c15-kik-zeilen-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   border: 0;
   background: transparent;
   color: var(--v4-accent);
@@ -525,7 +530,7 @@
 /* Kunden-Filterleiste */
 .c15-kik-kunden-filter {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
   gap: var(--v4-abstand-3);
   padding: var(--v4-abstand-3) var(--v4-abstand-5);
   border-bottom: 1px solid var(--v4-line-soft);
@@ -558,7 +563,7 @@
 .c15-kik-dl {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: var(--v4-abstand-2) var(--v4-abstand-3);
 }
 
@@ -789,6 +794,9 @@
 }
 
 .c15-kik-details summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   cursor: pointer;
   color: var(--v4-text);
   font-weight: 600;
@@ -1099,7 +1107,7 @@
   }
 
   .c15-kik-kpi-raster {
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   }
 
   .c15-kik-chart-raster {
@@ -1114,7 +1122,7 @@
   }
 
   .c15-kik-kpi-raster {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
     gap: var(--v4-abstand-2);
   }
 
@@ -1142,6 +1150,7 @@
     display: block;
     width: 100%;
     min-width: 0;
+    box-sizing: border-box;
   }
 
   .c15-kik-tabelle--stapel thead {

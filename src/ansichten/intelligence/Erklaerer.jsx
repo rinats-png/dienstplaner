@@ -46,9 +46,12 @@ export async function erklaerungHolen(anfrage, laden = erklaererLaden) {
     if (r && r.status === 404) return { ergebnis: null, meldung: ERKLAERER_TEXTE.aus };
     if (r && r.status === 403) return { ergebnis: null, meldung: ERKLAERER_TEXTE.verboten };
     if (r && r.status === 400) return { ergebnis: null, meldung: ERKLAERER_TEXTE.ungueltig };
-    if (r && r.status === 503) return { ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: ERKLAERER_TEXTE.fehler };
-  } catch { return { ergebnis: null, meldung: ERKLAERER_TEXTE.fehler }; }
+  } catch (err) {
+    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend };
+    return { ergebnis: null, meldung: ERKLAERER_TEXTE.fehler };
+  }
 }
 
 export function Erklaerung({ ergebnis }) {
@@ -85,13 +88,18 @@ export function Erklaerung({ ergebnis }) {
 function useAbruf(laden) {
   const [s, setS] = useState({ busy: false, ergebnis: null, meldung: "" });
   const nr = useRef(0);
+  const aktivRef = useRef(true);
+  useEffect(() => {
+    aktivRef.current = true;
+    return () => { aktivRef.current = false; nr.current += 1; };
+  }, []);
   const holen = async (anfrage) => {
     const meins = ++nr.current;
     setS({ busy: true, ergebnis: null, meldung: "" });
     const r = await erklaerungHolen(anfrage, laden);
-    if (nr.current === meins) setS({ busy: false, ...r });
+    if (aktivRef.current && nr.current === meins) setS({ busy: false, ...r });
   };
-  const leeren = () => { nr.current++; setS({ busy: false, ergebnis: null, meldung: "" }); };
+  const leeren = () => { nr.current++; if (aktivRef.current) setS({ busy: false, ergebnis: null, meldung: "" }); };
   return [s, holen, leeren];
 }
 
