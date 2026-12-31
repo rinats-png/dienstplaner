@@ -6,10 +6,16 @@
    (A2) weitergeben; dort gelten Prüfzeitraum, Arbeitszeitprüfung und ausdrückliche Bestätigung.
    ========================================================================== */
 import { fehlerText } from "./import-ablauf.js";
+import { csvText } from "../csvfeld.js";
 
 export const PLAN_FELD_TEXT = Object.freeze({ personalnummer: "Personalnummer", datum: "Datum", dienst: "Dienst" });
 
-const csv = (w) => `"${String(w).replace(/"/g, '""')}"`;
+const csv = (w) => {
+  const roh = String(w ?? "");
+  if (roh === "-") return '"-"';
+  const sicher = csvText(roh);
+  return /^"(?:[^"]|"")*"$/s.test(sicher) ? sicher : `"${sicher.replace(/"/g, '""')}"`;
+};
 
 /** Modelltabelle (CSV) aus den übernehmbaren Mustern; leer, wenn keines übernehmbar ist. Keine Personendaten. */
 export function modelltabelle(gruppen) {
