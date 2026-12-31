@@ -7,6 +7,9 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
+import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
+import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { hilfeGateway, erzeugeProduktivenGeminiDispatcher, laufenderKiDispatcher } from "../lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
@@ -34,6 +37,15 @@ const RUMPF_MAX = 4096;
 const istFremdSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 const f9DarfRolle = (r) => { const e = funktionEintrag("F9"); return !!e && rolleDarf(e, r); };
 const nurDeterministisch = (r) => r === "mitarbeiter" || r === "kunde";
+
+export function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
+  const b = kiBuchungAuswerten(mandant, monat);
+  if (b.quelle === "keine") return false;
+  if (b.gesperrt) return true;
+  if (b.quelle === "preisgestaltung") return false;
+  const stand = geminiKundenCreditStand(b.standEingabe);
+  return !stand || stand.gesperrt === true;
+}
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
@@ -123,9 +135,10 @@ export default async (req) => {
         return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
       if (!sitzungsRolleBekannt(nachRolle) || nachRolle === "betreiber") return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = nachBestand ? eigenerMandant(nachBestand, s) : null;
       if (!f9DarfRolle(nachRolle)) {
         r.modell = nurDeterministisch(nachRolle) ? { status: "aus" } : { status: "nicht_verfuegbar", text: "nicht verfügbar" };
-      } else if (notschalter(nachBestand) || hilfeModus() !== "an") {
+      } else if (notschalter(nachBestand) || hilfeModus() !== "an" || !nachMandant || creditsGesperrt(nachMandant)) {
         r.modell = { status: "nicht_verfuegbar", text: "nicht verfügbar" };
       }
     }

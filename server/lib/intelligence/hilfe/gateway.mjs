@@ -71,6 +71,9 @@ export { erzeugeProduktivesGeminiGateway, erzeugeProduktivenGeminiDispatcher };
 const HILFE_ENV_NAME = "CENTRIC_HILFE_ASSISTENT";
 const NOTSCHALTER_ENV_NAME = "CENTRIC" + "_KI_NOTSCHALTER";
 const MAX_ZUSATZPAKETE = 50;
+const PARALLEL_JE_BETRIEB_STANDARD = 2;
+const PARALLEL_JE_BETRIEB_MIN = 1;
+const PARALLEL_JE_BETRIEB_MAX = 6;
 const TARIFE_ERLAUBT = new Set(["intelligence", "plus", "max"]);
 const BE02_FUNKTIONS_CODES = Object.freeze(
   GEMINI_FUNKTIONS_KATALOG_19.filter((e) => e.code !== "GATEWAY").map((e) => e.code),
@@ -78,8 +81,18 @@ const BE02_FUNKTIONS_CODES = Object.freeze(
 
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
 
+/** Validiert `parallelJeBetrieb` inline (`1..6`, Default `2`; ohne Import aus `gateway/limits.mjs` wegen Import-Allowlist). */
+function parallelJeBetriebValidieren(wert) {
+  if (wert === undefined) return PARALLEL_JE_BETRIEB_STANDARD;
+  if (typeof wert !== "number" || !Number.isSafeInteger(wert)
+    || wert < PARALLEL_JE_BETRIEB_MIN || wert > PARALLEL_JE_BETRIEB_MAX) {
+    return null;
+  }
+  return wert;
+}
+
 /** Signatur der relevanten Konfigurationswerte (nur für Cache-Invalidierung im Speicher, nie geloggt/ausgegeben). */
-function envSignatur(env) {
+function envSignatur(env, parallelJeBetrieb = PARALLEL_JE_BETRIEB_STANDARD) {
   return JSON.stringify([
     eigen(env, GEMINI_ENV_NAMEN.liveSchalter) ?? "",
     eigen(env, GEMINI_ENV_NAMEN.schluessel) ?? "",
@@ -103,6 +116,7 @@ function envSignatur(env) {
     eigen(env, NOTSCHALTER_ENV_NAME) ?? "",
     eigen(env, "CENTRIC_DATEN") ?? "",
     eigen(env, "CENTRIC_ABLAGE") ?? "",
+    parallelJeBetrieb,
   ]);
 }
 
@@ -119,6 +133,29 @@ function schluesselbundAusEnvSicher(env) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Diagnostiziert fehlende oder ungültige Alias-/MAC-Schlüssel (Q-6), strikt ohne
+ * Geheimniswerte, Längen oder Präfixe. Verändert bestehende `null`-Rückgaben und
+ * `geminiGatePruefen()` nicht.
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {Readonly<{ ok: boolean, grund: null | "SCHLUESSELBUND_FEHLT" | "SCHLUESSELBUND_UNGUELTIG", fehlend: readonly string[] }>}
+ */
+export function kiSchluesselDiagnose(env = process.env) {
+  const quelle = env && typeof env === "object" ? env : {};
+  const fehlend = [];
+  const aliasWert = eigen(quelle, SCHLUESSEL_NAMEN.alias);
+  const macWert = eigen(quelle, SCHLUESSEL_NAMEN.mac);
+  if (aliasWert === undefined || aliasWert === "") fehlend.push("ALIAS_SCHLUESSEL_FEHLT");
+  if (macWert === undefined || macWert === "") fehlend.push("MAC_SCHLUESSEL_FEHLT");
+  if (schluesselbundAusEnvSicher(quelle)) {
+    return Object.freeze({ ok: true, grund: null, fehlend: Object.freeze([]) });
+  }
+  if (fehlend.length > 0) {
+    return Object.freeze({ ok: false, grund: "SCHLUESSELBUND_FEHLT", fehlend: Object.freeze(fehlend) });
+  }
+  return Object.freeze({ ok: false, grund: "SCHLUESSELBUND_UNGUELTIG", fehlend: Object.freeze([]) });
 }
 
 /** @type {{ sig: string, produkt: any, zaehler: any, verbrauch: any, kiLaufStore: any, praxistestSnapshotSpeicher: AsyncLocalStorage<any>, kontext: Map<string, { tarif: string|null, zusatzpakete: number, aktiv: boolean, mandantId: string, preisversion: string|null, vertragId: string|null, kategorie: string, refs: number }> } | null} */
@@ -434,8 +471,11 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
   return { faktenquelle, gegenrechnung };
 }
 
-async function ladeProduktFuerProzess(env) {
-  const sig = envSignatur(env);
+async function ladeProduktFuerProzess(env, optionen = undefined) {
+  if (optionen !== undefined && (!optionen || typeof optionen !== "object" || Array.isArray(optionen))) return null;
+  const parallelJeBetrieb = parallelJeBetriebValidieren(optionen ? optionen.parallelJeBetrieb : undefined);
+  if (parallelJeBetrieb === null) return null;
+  const sig = envSignatur(env, parallelJeBetrieb);
   if (prozessCache && prozessCache.sig === sig) return prozessCache;
   if (prozessLaden && prozessLaden.sig === sig) return prozessLaden.versprechen;
   if (prozessCache && prozessCache.sig !== sig) prozessCache = null;
@@ -479,6 +519,7 @@ async function ladeProduktFuerProzess(env) {
       faktenquelle,
       gegenrechnung,
       praxistestSteuerung,
+      parallelJeBetrieb,
       ladeBestand: async (raum) => {
         const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), raum);
         return gelesen && gelesen.bestand ? gelesen.bestand : null;
@@ -572,7 +613,7 @@ async function ladeProduktFuerProzess(env) {
 
     if (!produkt) return null;
     const neu = { sig, produkt, zaehler, verbrauch, kiLaufStore, praxistestSnapshotSpeicher, kontext };
-    if (envSignatur(process.env) === sig) prozessCache = neu;
+    if (envSignatur(process.env, parallelJeBetrieb) === sig) prozessCache = neu;
     return neu;
   })();
 
@@ -620,7 +661,10 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
   const heute = betriebstag(new Date());
   const { tarif, zusatzpakete } = mandantTarifErmitteln(mandant, heute);
 
-  const eintrag = await ladeProduktFuerProzess(process.env);
+  const eintrag = await ladeProduktFuerProzess(
+    process.env,
+    zusatz && zusatz.parallelJeBetrieb !== undefined ? { parallelJeBetrieb: zusatz.parallelJeBetrieb } : undefined,
+  );
   if (!eintrag) throw new GatewayFehler("KI_AUS", "Intelligence ist nicht verfügbar.");
 
   const sichtBestand = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
@@ -706,9 +750,14 @@ function laufendesHilfeGateway() {
  * geschlossen sind (0 Netzaufrufe, keine Attrappe).
  *
  * @param {Record<string, string | undefined>} [env]
+ * @param {{ parallelJeBetrieb?: number }} [optionen]
  * @returns {{ status: () => any, ausfuehren: (eingabe: any) => Promise<any>, hilfeGateway: () => any } | null}
  */
-export function laufenderKiDispatcher(env = process.env) {
+export function laufenderKiDispatcher(env = process.env, optionen = undefined) {
+  const hatOptionen = optionen !== undefined;
+  if (hatOptionen && (!optionen || typeof optionen !== "object" || Array.isArray(optionen))) return null;
+  const parallelJeBetrieb = parallelJeBetriebValidieren(hatOptionen ? optionen.parallelJeBetrieb : undefined);
+  if (parallelJeBetrieb === null) return null;
   const istProzessEnv = env === process.env;
   if (!geminiGatePruefen(env).offen) {
     if (istProzessEnv) {
@@ -724,7 +773,8 @@ export function laufenderKiDispatcher(env = process.env) {
   function status() {
     const envAktuell = istProzessEnv ? process.env : env;
     const gate = geminiGatePruefen(envAktuell);
-    const bundOk = Boolean(schluesselbundAusEnvSicher(envAktuell));
+    const schluesselDiag = kiSchluesselDiagnose(envAktuell);
+    const bundOk = schluesselDiag.ok;
     if (!gate.offen || !bundOk) {
       if (istProzessEnv) {
         prozessCache = null;
@@ -737,6 +787,10 @@ export function laufenderKiDispatcher(env = process.env) {
       bereit: Boolean(gate.offen && schalterAn && bundOk && paritaet.ok),
       fehlend: gate.fehlend,
       schluesselStatus: gate.status.schluesselStatus,
+      schluesselbundOk: schluesselDiag.ok,
+      schluesselbundGrund: schluesselDiag.grund,
+      schluesselbundFehlend: schluesselDiag.fehlend,
+      parallelJeBetrieb,
       authentifiziert: gate.status.authentifiziert,
       authentifizierungStatus: gate.status.authentifizierungStatus,
       anbieter: gate.status.anbieter,
@@ -814,7 +868,7 @@ export function laufenderKiDispatcher(env = process.env) {
           const ziel = funktion === "F9" ? eintrag.produkt.hilfeGateway() : eintrag.produkt.gateway;
           return ziel.ausfuehren(sitzungLokal, { ...anfrage, funktion });
         },
-        { ausfaelle, ausschluss, parameter, planvorschlag },
+        { ausfaelle, ausschluss, parameter, planvorschlag, ...(hatOptionen && optionen.parallelJeBetrieb !== undefined ? { parallelJeBetrieb } : {}) },
       );
       return Object.freeze({
         ok: true,
@@ -901,6 +955,9 @@ export async function ladeNachtlaufBatchBasis(env = process.env) {
 export function hilfeGateway(optionen) {
   if (optionen === undefined) return laufendesHilfeGateway();
   if (!optionen || typeof optionen !== "object" || Array.isArray(optionen)) return null;
+  if (Object.hasOwn(optionen, "parallelJeBetrieb") && parallelJeBetriebValidieren(optionen.parallelJeBetrieb) === null) {
+    return null;
+  }
   if (optionen.env && typeof optionen.env === "object" && Object.hasOwn(optionen.env, HILFE_ENV_NAME)
     && optionen.env[HILFE_ENV_NAME] !== "an") {
     return null;
