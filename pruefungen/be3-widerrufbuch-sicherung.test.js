@@ -28,7 +28,7 @@
 // zeit-ok: echte Serverprozesse und der Job laufen auf der echten Uhr (Status, Sitzungen); die Schwellen der Alterswarnung prüft Abschnitt 8 mit fester Uhr.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { createHash, randomBytes } from "node:crypto";
@@ -1402,5 +1402,252 @@ describe("BE-3: reine Bausteine (feste Uhr)", () => {
       const r = run(bad);
       expect(r.status, `bad=${JSON.stringify(bad)}`).toBe(4);
     }
+  });
+});
+
+describe("W26-02 / W23-01: lohnfreigabe-widerruf.json in ablage-sicherung.mjs (pruefen, vereinen, wiederherstellen)", () => {
+  const LF = "lohnfreigabe-widerruf.json";
+  const GEN1 = "g-0123456789abcdef";
+  const GEN2 = "g-fedcba9876543210";
+  const E1 = "a".repeat(64);
+  const E2 = "b".repeat(64);
+  const E3 = "c".repeat(64);
+  const lfPfad = (verz) => path.join(verz, LF);
+  const lfLesen = async (verz) => JSON.parse(await readFile(lfPfad(verz), "utf8"));
+  const frisch = async (name) => {
+    const d = path.join(T, `w26-02-${name}-${randomBytes(4).toString("hex")}`);
+    await mkdir(d, { recursive: true });
+    return d;
+  };
+
+  it("widerrufbuch-pruefen: Altbestand ohne Datei ok; strenge Validierung auch ohne --vorher (Exit 2); Generation/Teilmenge/Fehlen (Exit 3)", async () => {
+    const z = await frisch("pruefen-z");
+    const v = await frisch("pruefen-v");
+    const vNested = path.join(v, "var", "lib", "centric", "zustand");
+    await mkdir(vNested, { recursive: true });
+
+    /* Legacy workspace ohne lohnfreigabe-widerruf.json -> Exit 0 */
+    const leer = werkzeug(["widerrufbuch-pruefen", "--zustand", z]);
+    expect(leer.code, leer.aus).toBe(0);
+    expect(leer.aus).toMatch(/^WIDERRUFBUCH-PRUEFUNG ergebnis=ok buecher=0 codes=0 konten=0 fehlend=0 loeschungen=0$/m);
+
+    /* Leeres v1 (ohne generation, ohne eintraege) in --vorher bei fehlender Live-Datei -> Exit 0 */
+    await writeFile(lfPfad(vNested), JSON.stringify({ fassung: 1, eintraege: [] }));
+    expect(werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]).code).toBe(0);
+
+    /* Gültiges v1 (auch ohne Feld fassung) und v2 ohne --vorher -> Exit 0 */
+    for (const okText of [
+      JSON.stringify({ eintraege: [E1] }),
+      JSON.stringify({ fassung: 1, eintraege: [E1] }),
+      JSON.stringify({ fassung: 1, generation: GEN1, eintraege: [E1] }),
+      JSON.stringify({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T08:00:00.000Z", eintraege: [E2, E1] }),
+    ]) {
+      await writeFile(lfPfad(z), okText);
+      const r = werkzeug(["widerrufbuch-pruefen", "--zustand", z]);
+      expect(r.code, `ok=${okText}\n${r.aus}`).toBe(0);
+    }
+
+    /* Strenge Schema-, Typ-, JSON- und UTF-8-Prüfung ohne --vorher -> Exit 2 (fail-closed) */
+    for (const defekt of [
+      "",
+      "   ",
+      "{kaputt",
+      "null",
+      "[]",
+      "true",
+      JSON.stringify({}),
+      JSON.stringify({ fassung: 2, generation: GEN1, eintraege: "nicht-array" }),
+      JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [123] }),
+      JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [null] }),
+      JSON.stringify({ fassung: 3, generation: GEN1, eintraege: [E1] }),
+      JSON.stringify({ fassung: 0, eintraege: [E1] }),
+      JSON.stringify({ fassung: 1.5, eintraege: [E1] }),
+      JSON.stringify({ fassung: true, eintraege: [E1] }),
+      JSON.stringify({ fassung: "2", generation: GEN1, eintraege: [E1] }),
+      JSON.stringify({ fassung: null, eintraege: [E1] }),
+      JSON.stringify({ fassung: 2, eintraege: [E1] }),
+      JSON.stringify({ fassung: 2, generation: "g-kurz", eintraege: [E1] }),
+      JSON.stringify({ fassung: 2, generation: "g-0123456789ABCDEF", eintraege: [E1] }),
+      JSON.stringify({ fassung: 2, generation: null, eintraege: [E1] }),
+      JSON.stringify({ fassung: 1, generation: "ungueltig", eintraege: [E1] }),
+      JSON.stringify({ fassung: 1, generation: null, eintraege: [E1] }),
+      `{"fassung":2,"generation":"${GEN1}","eintraege":[],"extra":NaN}`,
+      `{"fassung":2,"generation":"${GEN1}","eintraege":[],"extra":Infinity}`,
+      `{"fassung":2,"generation":"${GEN1}","eintraege":[],"extra":-Infinity}`,
+      Buffer.from([0xff, 0xfe, 0x7b, 0x7d]),
+    ]) {
+      await writeFile(lfPfad(z), defekt);
+      const r = werkzeug(["widerrufbuch-pruefen", "--zustand", z]);
+      expect(r.code, `defekt=${String(defekt)}\n${r.aus}`).toBe(2);
+    }
+
+    /* Symlink im Zustand -> Exit 2 (fail-closed) */
+    if (!WIN) {
+      const echt = path.join(await frisch("pruefen-ziel"), LF);
+      await writeFile(echt, JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [E1] }));
+      await rm(lfPfad(z));
+      await symlink(echt, lfPfad(z));
+      expect(werkzeug(["widerrufbuch-pruefen", "--zustand", z]).code).toBe(2);
+      await rm(lfPfad(z));
+    }
+
+    /* v1 -> v2 Upgrade und Umsortierung (auch mit verschachtelter --vorher Kopie und direktem Dateipfad) -> Exit 0 */
+    await writeFile(lfPfad(vNested), JSON.stringify({ fassung: 1, eintraege: [E1] }));
+    await writeFile(lfPfad(z), JSON.stringify({ eintraege: [E2, E1], generation: GEN1, fassung: 2, angelegt: "2026-12-31T08:00:00.000Z" }));
+    expect(werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]).code).toBe(0);
+    expect(werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", lfPfad(vNested)]).code).toBe(0);
+
+    /* Gegen v2 in --vorher: fehlende Datei -> Exit 3, Teilmenge -> Exit 3, andere Generation -> Exit 3, Rückfall auf v1 -> Exit 3 */
+    await writeFile(lfPfad(vNested), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [E1, E2] }));
+    await rm(lfPfad(z));
+    let rs = werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]);
+    expect(rs.code, rs.aus).toBe(3);
+    expect(rs.aus).toMatch(/RÜCKSPRUNG \(JSON-Mengenbuch\): lohnfreigabe-widerruf\.json fehlt aktuell/);
+    expect(rs.aus).toMatch(/fehlend=2/);
+
+    /* Auch leeres v2 mit Generation fehlt -> Exit 3 */
+    await writeFile(lfPfad(vNested), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [] }));
+    rs = werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]);
+    expect(rs.code, rs.aus).toBe(3);
+    expect(rs.aus).toMatch(/fehlend=1/);
+
+    await writeFile(lfPfad(vNested), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [E1, E2] }));
+    await writeFile(lfPfad(z), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [E1] }));
+    rs = werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]);
+    expect(rs.code, rs.aus).toBe(3);
+    expect(rs.aus).toMatch(/verliert 1 Eintrag/);
+
+    await writeFile(lfPfad(z), JSON.stringify({ fassung: 2, generation: GEN2, eintraege: [E1, E2] }));
+    rs = werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]);
+    expect(rs.code, rs.aus).toBe(3);
+    expect(rs.aus).toMatch(/hat die Generation gewechselt/);
+
+    await writeFile(lfPfad(z), JSON.stringify({ fassung: 1, eintraege: [E1, E2] }));
+    rs = werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]);
+    expect(rs.code, rs.aus).toBe(3);
+    expect(rs.aus).toMatch(/hat die Generation gewechselt/);
+
+    /* Korrupte --vorher Kopie -> Exit 2 (fail-closed) */
+    await writeFile(lfPfad(z), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [E1, E2] }));
+    await writeFile(lfPfad(vNested), "{defekt");
+    expect(werkzeug(["widerrufbuch-pruefen", "--zustand", z, "--vorher", v]).code).toBe(2);
+  });
+
+  it("widerrufbuch-vereinen: Mengenvereinigung, v1→v2-Erhalt, Idempotenz, Hostverlust, Ablehnung bei Generationswechsel/Defekt", async () => {
+    const z = await frisch("vereinen-z");
+    const k1 = await frisch("vereinen-k1");
+    const k2 = await frisch("vereinen-k2");
+    const vRun = (kopien) => werkzeug(["widerrufbuch-vereinen", "--zustand", z, ...kopien.flatMap((k) => ["--kopie", k]),
+      "--daten", DATEN, "--ohne-serverpruefung"]);
+
+    /* 1. Hostverlust: fehlt in z, entsteht aus den Kopien (v1 ohne gen + v2 mit gen1) */
+    await writeFile(lfPfad(k1), JSON.stringify({ fassung: 1, eintraege: [E1] }));
+    await writeFile(lfPfad(k2), JSON.stringify({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T08:00:00.000Z", eintraege: [E2] }));
+    let r = vRun([k1, k2]);
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toMatch(/lohnfreigabe-widerruf\.json: 2 Kopie\(n\), 2 neu, 2 Einträge \(neu aus den Kopien\)/);
+    expect(await lfLesen(z)).toMatchObject({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T08:00:00.000Z", eintraege: [E1, E2] });
+
+    /* 2. Idempotent: umsortierte Kopie mit Duplikaten schreibt nichts */
+    await writeFile(lfPfad(k1), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [E2, E1, E2] }));
+    const vorRoh = await readFile(lfPfad(z));
+    const sichVor = (await readdir(path.join(z, "vereinen-sicherung"))).sort();
+    r = vRun([lfPfad(k1)]);
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toMatch(/Nichts geschrieben/);
+    expect((await readFile(lfPfad(z))).equals(vorRoh)).toBe(true);
+    expect((await readdir(path.join(z, "vereinen-sicherung"))).sort()).toEqual(sichVor);
+
+    /* 3. Vereinigung mit neuerem Eintrag aus v1-Kopie behält fassung 2 + generation gen1 */
+    await writeFile(lfPfad(k1), JSON.stringify({ fassung: 1, eintraege: [E3] }));
+    r = vRun([k1]);
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toMatch(/lohnfreigabe-widerruf\.json: 1 Kopie\(n\), 1 neu, 3 Einträge/);
+    expect(await lfLesen(z)).toMatchObject({ fassung: 2, generation: GEN1, eintraege: [E1, E2, E3] });
+
+    /* 4. v1 aktuell + v2 Kopie (Teilmenge) -> hebt auf v2 + gen1 an, verliert keinen Eintrag */
+    await writeFile(lfPfad(z), JSON.stringify({ fassung: 1, eintraege: [E1, E3] }));
+    await writeFile(lfPfad(k1), JSON.stringify({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T09:00:00.000Z", eintraege: [E1] }));
+    r = vRun([k1]);
+    expect(r.code, r.aus).toBe(0);
+    expect(await lfLesen(z)).toMatchObject({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T09:00:00.000Z", eintraege: [E1, E3] });
+
+    /* 5. Generationswechsel wird verweigert (Exit 2), nichts angefasst */
+    const festRoh = await readFile(lfPfad(z));
+    const sichFest = (await readdir(path.join(z, "vereinen-sicherung"))).sort();
+    await writeFile(lfPfad(k2), JSON.stringify({ fassung: 2, generation: GEN2, eintraege: [E1, E2, E3] }));
+    r = vRun([k2]);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toMatch(/unterschiedliche Generationen/);
+    expect(r.aus).toMatch(/Nichts wurde angefasst/);
+    expect((await readFile(lfPfad(z))).equals(festRoh)).toBe(true);
+    expect((await readdir(path.join(z, "vereinen-sicherung"))).sort()).toEqual(sichFest);
+
+    /* 6. Defekte Kopie wird verweigert (Exit 2), nichts angefasst (auch neben gültigen Büchern) */
+    await buecherNach(k2, ALT);
+    await writeFile(lfPfad(k2), `{"fassung":2,"generation":"${GEN1}","eintraege":[],"extra":NaN}`);
+    r = vRun([k2]);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toMatch(/Nichts wurde angefasst/);
+    expect((await readFile(lfPfad(z))).equals(festRoh)).toBe(true);
+    expect(existsSync(path.join(z, "zugang-widerrufe.json"))).toBe(false);
+
+    /* 7. Defektes aktuelles Buch wird verweigert (Exit 2), nichts angefasst */
+    await writeFile(lfPfad(z), "{kaputt");
+    r = vRun([k1]);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toMatch(/aktuelle lohnfreigabe-widerruf\.json ist nicht in Ordnung/);
+    expect(await readFile(lfPfad(z), "utf8")).toBe("{kaputt");
+  });
+
+  it("wiederherstellen --widerrufbuch-kopie: übernimmt/vereinigt lohnfreigabe-widerruf.json ohne Rücksprung; verweigert Generation-Mismatch und Defekt", async () => {
+    const z = await frisch("restore-z");
+    const ziel = await frisch("restore-daten");
+    const k = await frisch("restore-kopie");
+    await cp(path.join(S0, "daten"), ziel, { recursive: true });
+    await buecherNach(z, ALT);
+    await buecherNach(k, ALT);
+    const restore = (args = []) => werkzeug(["wiederherstellen", "--sicherung", S0, "--ziel", ziel, "--ersetzen",
+      "--ohne-serverpruefung", "--zustand", z, "--widerrufbuch-kopie", k, ...args]);
+
+    /* 1. Hostverlust: fehlt in z, Kopie bringt lohnfreigabe-widerruf.json ein */
+    await writeFile(lfPfad(k), JSON.stringify({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T08:00:00.000Z", eintraege: [E1] }));
+    let r = restore();
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toMatch(/lohnfreigabe-widerruf\.json: 1 Kopie\(n\), 1 neu, 1 Einträge \(neu aus den Kopien\)/);
+    expect(await lfLesen(z)).toMatchObject({ fassung: 2, generation: GEN1, eintraege: [E1] });
+
+    /* 2. Vereinigung ohne Rücksprung: z hat [E1, E2], Kopie hat [E1, E3] -> [E1, E2, E3] */
+    await writeFile(lfPfad(z), JSON.stringify({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T08:00:00.000Z", eintraege: [E1, E2] }));
+    await writeFile(lfPfad(k), JSON.stringify({ fassung: 2, generation: GEN1, angelegt: "2026-12-31T08:00:00.000Z", eintraege: [E1, E3] }));
+    r = restore();
+    expect(r.code, r.aus).toBe(0);
+    expect(await lfLesen(z)).toMatchObject({ fassung: 2, generation: GEN1, eintraege: [E1, E2, E3] });
+
+    /* 3. Ältere Kopie [E1] rollt z ([E1, E2, E3]) NIE zurück */
+    await writeFile(lfPfad(k), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [E1] }));
+    const vorRoh = await readFile(lfPfad(z));
+    r = restore();
+    expect(r.code, r.aus).toBe(0);
+    expect((await readFile(lfPfad(z))).equals(vorRoh)).toBe(true);
+
+    /* 4. Generationswechsel in der Kopie bricht ab (Exit 2), Daten und Zustand bleiben unberührt */
+    const ziel2 = await frisch("restore-daten-gen");
+    await cp(path.join(S0, "daten"), ziel2, { recursive: true });
+    await writeFile(lfPfad(k), JSON.stringify({ fassung: 2, generation: GEN2, eintraege: [E1, E2, E3] }));
+    r = werkzeug(["wiederherstellen", "--sicherung", S0, "--ziel", ziel2, "--ersetzen", "--ohne-serverpruefung",
+      "--zustand", z, "--widerrufbuch-kopie", k]);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toMatch(/unterschiedliche Generationen/);
+    expect((await readFile(lfPfad(z))).equals(vorRoh)).toBe(true);
+    expect(existsSync(path.join(ziel2, ".wiederhergestellt.json"))).toBe(false);
+
+    /* 5. Korrupte Kopie bricht ab (Exit 2), nichts angefasst */
+    await writeFile(lfPfad(k), JSON.stringify({ fassung: 2, generation: GEN1, eintraege: [42] }));
+    r = werkzeug(["wiederherstellen", "--sicherung", S0, "--ziel", ziel2, "--ersetzen", "--ohne-serverpruefung",
+      "--zustand", z, "--widerrufbuch-kopie", k]);
+    expect(r.code, r.aus).toBe(2);
+    expect((await readFile(lfPfad(z))).equals(vorRoh)).toBe(true);
+    expect(existsSync(path.join(ziel2, ".wiederhergestellt.json"))).toBe(false);
   });
 });
