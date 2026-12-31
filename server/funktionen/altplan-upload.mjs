@@ -24,8 +24,8 @@
      ohne externe Anbieter (vgl. `RECHTEMATRIX.md`).
    - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
    - DSFA (E-26) liest `CENTRIC_DOK_DSFA_FREIGABE` (Vorgabe `false`, `freigabepflichtig` in
-     `RELEASE-SCHALTER.json`) und reicht `dsfaFreigabe` an `ocrAdapter`/`lokalAdapter` weiter;
-     ohne `ocrFn`/`ocrEngine`/`be02`/`netzwerkIsoliert` bleiben beide Adapter `nicht_verbunden`.
+     `RELEASE-SCHALTER.json`); `ocrAdapter`/`lokalAdapter` bleiben fest `dsfaFreigabe: false`
+     (erst gemeinsam mit `ocrFn`/`be02` bzw. `ocrEngine`/`netzwerkIsoliert`/`klarnamenGate` öffnen).
    - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.
    - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
    - Quarantäne-Persistenz läuft über `ablage.mjs` (`f7b:<mandant>:<objekt>`, fail-closed ohne RAM-Rückfall).
@@ -76,6 +76,7 @@ import {
   LokaleVerarbeitungFehler,
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
 import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
+import { neutralisiereFormel } from "../lib/intelligence/lokal-dokument/tabellen.mjs";
 import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
 
 /** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
@@ -470,7 +471,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     : istFailClosedOhneScannerAktiv(process.env);
   const nutztUmgebungsLokalModus = typeof o.schalter !== "function"
     && o.lokalModus !== false
-    && !o.scannerAdapter;
+    && !o.scannerAdapter
+    && (erzwingeDsfaLokal || !("dsfaFreigabe" in o));
   const explizitLokalModus = o.lokalModus === true;
   const istLokalAktiv = () => explizitLokalModus || (nutztUmgebungsLokalModus && istAltplanUploadLokalAktiv());
   const schalterFn = typeof o.schalter === "function"
@@ -481,12 +483,16 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   const dsfaFreigabe = "dsfaFreigabe" in o
     ? o.dsfaFreigabe === true
     : istDokDsfaFreigabeAktiv(process.env);
+  /* Sicherheitsinvariante (W22-06/W32-T5/W33-F7B-58/PROD-37): ocrAdapter und lokalAdapter bleiben
+     bewusst fail-closed auf dsfaFreigabe: false, solange keine echte ocrFn/be02 bzw. ocrEngine/
+     netzwerkIsoliert/klarnamenGate verdrahtet sind; CENTRIC_DOK_DSFA_FREIGABE steuert nur den
+     lokalen Vorschaumodus (lokal_0eur). */
   const ocrAdapter = o.ocrAdapter || erzeugeOcrPipelineAdapter({
-    dsfaFreigabe,
+    dsfaFreigabe: false,
   });
   const lokalAdapter = o.lokalAdapter || erzeugeLokalenVerarbeitungsAdapter({
     scannerBereit,
-    dsfaFreigabe,
+    dsfaFreigabe: false,
     netzwerkIsoliert: false,
   });
   const speicher = o.speicher || erzeugeAblageQuarantaeneSpeicher(storeHolen);
@@ -642,13 +648,34 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     return { s, mandant, sitzungKern, notschalterAktiv };
   }
 
+  const SCOPE_ID_MUSTER = /^[A-Za-z0-9._-]{1,64}$/;
+  const neutralisiereTabelleZellen = (tab) => {
+    if (!tab || !Array.isArray(tab.kopfzeile)) return tab;
+    const kopfzeile = tab.kopfzeile.map((z) => neutralisiereFormel(z).wert);
+    const zeilen = Array.isArray(tab.zeilen)
+      ? tab.zeilen.map((r) => (Array.isArray(r) ? r.map((z) => neutralisiereFormel(z).wert) : r))
+      : [];
+    return { ...tab, kopfzeile, zeilen };
+  };
+
   async function gespeicherteZuordnungenAufloesen(req, { storeHolen: sh, sitzungKern, mandant, aktiverDienst, eintragId, tabelleErstellen }) {
     const standortHeader = (req.headers.get("x-altplan-standort") || "").trim();
     const vorlageHeader = (req.headers.get("x-altplan-vorlage") || "").trim();
-    if (!standortHeader || !vorlageHeader || standortHeader.length > 64 || vorlageHeader.length > 64) {
+    if (!standortHeader || !vorlageHeader) {
       return { gespeicherteZuordnungen: null };
     }
+    if (!SCOPE_ID_MUSTER.test(standortHeader) || !SCOPE_ID_MUSTER.test(vorlageHeader)
+      || standortHeader.includes("..") || vorlageHeader.includes("..")) {
+      try {
+        await aktiverDienst.verwerfen(sitzungKern, eintragId, { anlass: "abbruch" });
+      } catch {
+        /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach 400 */
+      }
+      return { fehlerAntwort: antwort({ fehler: "Ungültiger Standort- oder Vorlagen-Header.", code: "SCOPE_UNGUELTIG" }, 400) };
+    }
     let mappings;
+    let tabelle;
+    let entwurf;
     try {
       mappings = await altplanMappingsFuerScope({
         storeHolen: sh,
@@ -658,18 +685,18 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         vorlageId: vorlageHeader,
         nurAktiv: true,
       });
+      ({ tabelle, entwurf } = tabelleErstellen());
     } catch (e) {
       try {
         await aktiverDienst.verwerfen(sitzungKern, eintragId, { anlass: "abbruch" });
       } catch {
-        /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach 503 */
+        /* Best-Effort: verhindert verwaiste Quarantäne-Einträge nach Fehler/503 */
       }
       if (e instanceof AltplanMappingsFehler) {
         return { fehlerAntwort: antwort({ fehler: "Zuordnungsspeicher derzeit nicht verfügbar.", code: e.code }, 503) };
       }
       throw e;
     }
-    const { tabelle, entwurf } = tabelleErstellen();
     const aktLegendeHash = legendeAusTabelle(tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen : []).legendeHash;
     let aktiv = 0;
     let neuBestaetigen = 0;
@@ -1111,12 +1138,12 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               } else if (extr.art === "text") {
                 const textInhalt = typeof erg.inhalt === "string" ? erg.inhalt : "";
                 if (erg.hatTextlayer && textInhalt.trim().length > 0) {
-                  tab = erkenneTabellenStruktur({ format: "text", inhalt: textInhalt, monat });
+                  tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: "text", inhalt: textInhalt, monat }));
                 } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig" && ocrOk) {
-                  tab = erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat });
+                  tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat }));
                 }
               } else if (extr.art === "bild" && ocrOk) {
-                tab = erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat });
+                tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat }));
               }
               const ent = tab && Array.isArray(tab.kopfzeile) && tab.kopfzeile.length > 0
                 ? zuordnenDienstplanEntwurf(tab, mandant, { monat })
@@ -1250,7 +1277,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   }));
 }
 
-// Liest die DOK-Schalter (inkl. CENTRIC_DOK_DSFA_FREIGABE) einmalig beim Prozessstart.
+// Liest die DOK-Schalter (inkl. CENTRIC_DOK_DSFA_FREIGABE) einmalig beim Prozessstart (kein dsfaFreigabe in o → nutztUmgebungsLokalModus intakt).
 export default erzeugeAltplanUploadHandler();
 
 export const config = {
