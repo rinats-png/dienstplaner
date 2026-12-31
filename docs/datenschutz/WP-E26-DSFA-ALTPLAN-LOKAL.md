@@ -11,7 +11,7 @@
 |---|---|
 | Arbeitspaket / Funktions-IDs | `WP:E-26` · `55-F7B` / Funktion `58` (Lokaler Altplan-Dokumentenimport mit Quarantäne-, Malware- und OCR-Sidecars) |
 | Dokumentstatus | **ENTWURF — NICHT FREIGEGEBEN** (Freigabezeile in Abschnitt 7 unausgefüllt) |
-| Technischer Referenzstand | Branch `origin/liefer/folge` (Basis `2c2a1dcf8`, inkl. `PROD-37` / Wave 27–30, PR `#1038` / `8780b9a88`, `b5737805b`, PR `#1087` / `d3f1e0e24`; `ALTPLAN_UPLOAD_AN = false` unveränderlich; `CENTRIC_DOK_FAIL_CLOSED_SCANNER = false` und `CENTRIC_DOK_ERZWINGE_DSFA = false` jeweils als Code-Default `false` (per Server-Env auf `true` überschreibbar), ebenso `CENTRIC_ALTPLAN_UPLOAD_LOKAL` standardmäßig aus) |
+| Technischer Referenzstand | Branch `origin/liefer/folge` (Basis `f7bf86313`, inkl. `PROD-37` / Wave 27–30, PR `#1038` / `8780b9a88`, `b5737805b`, PR `#1087` / `d3f1e0e24`, PR `#1106` / `c86ab4d76`; `ALTPLAN_UPLOAD_AN = false` unveränderlich; Code-Defaults `CENTRIC_DOK_FAIL_CLOSED_SCANNER = false` und `CENTRIC_DOK_ERZWINGE_DSFA = false`, in der gehärteten Live-`.env` auf `CENTRIC_DOK_FAIL_CLOSED_SCANNER=true` und `CENTRIC_DOK_ERZWINGE_DSFA=true` gesetzt; `CENTRIC_ALTPLAN_UPLOAD_LOKAL` standardmäßig aus) |
 | Externe KI- / Cloud-Anbieter (`E-25`) | **Ausgeschlossen** (`keineExterneUebertragung: true`, `monatsbudget: 0 €`, `dok-isoliert` mit `internal: true`) |
 | Verwandte Unterlagen | [`../acc45/extern/DSFA-GLIEDERUNG.md`](../acc45/extern/DSFA-GLIEDERUNG.md), [`../../rechtliches/dsfa-screening.md`](../../rechtliches/dsfa-screening.md), [`../../rechtliches/loeschkonzept.md`](../../rechtliches/loeschkonzept.md), [`../legal/DATENFLUSSBERICHT.md`](../legal/DATENFLUSSBERICHT.md), [`../../deploy/dok-lokal/README.md`](../../deploy/dok-lokal/README.md) |
 
