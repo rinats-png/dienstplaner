@@ -223,4 +223,61 @@ describe("W-KIM Rollover-, Token- & Guthaben-Edge-Cases", () => {
     expect(envBudget.effektivesTagesBudgetEuro).toBe(2);
     expect(envBudget.fensterBudgetEuro).toBe(0.5);
   });
+
+  it("W19-06: 0 Live-Gemini-Calls / leerer Verlauf liefern keine NaN/Infinity und ehrliche null-Werte", async () => {
+    const store = speicherAus();
+    const hauptStore = speicherAus();
+    const dienst = erzeugeKiKostenDienst({ unterSperre: sofortSperre, hauptStore });
+    const jetzt = () => Date.parse("2026-12-30T10:00:00.000Z");
+
+    const ueb = await dienst.verbrauchSpeicher.verbrauchsUebersichtLesen({
+      store, zeitraum: "monat", von: null, bis: null, kategorie: null, jetzt,
+    });
+    const kunden = await dienst.kundenZuordnung.kundenKostenListe({
+      store, verbrauch: ueb, zeitraum: "monat", jetzt,
+    });
+    const guthaben = await dienst.guthabenStatus.guthabenStatusLesen({ store, jetzt });
+    const google = await dienst.googleAbgleich.googleAbgleichStatusLesen({
+      store, zeitraum: "monat", verbrauch: ueb, jetzt,
+    });
+    const budgetStatus = {
+      effektivesMonatsBudgetEuro: 10,
+      effektivesTagesBudgetEuro: 2,
+      fensterBudgetEuro: 0.5,
+      projektObergrenzeEuro: 70,
+    };
+    const wirt = await dienst.wirtschaftlichkeit.wirtschaftlichkeitBerechnen({
+      uebersicht: ueb, kunden, budgetStatus, guthaben, googleAbgleich: google, jetzt,
+    });
+    const budget = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
+      store, verbrauch: ueb, kunden, guthaben, budgetStatus, googleAbgleich: google, wirtschaftlichkeit: wirt, jetzt,
+    });
+
+    const pruefeEndlich = (wert, pfad = "root") => {
+      if (typeof wert === "number") {
+        expect(Number.isFinite(wert), `${pfad}=${wert}`).toBe(true);
+      } else if (Array.isArray(wert)) {
+        wert.forEach((item, idx) => pruefeEndlich(item, `${pfad}[${idx}]`));
+      } else if (wert && typeof wert === "object") {
+        for (const [k, v] of Object.entries(wert)) pruefeEndlich(v, `${pfad}.${k}`);
+      }
+    };
+    pruefeEndlich({ ueb, kunden, guthaben, google, wirt, budget });
+
+    expect(ueb.aufrufeGesamt).toBe(0);
+    expect(ueb.kostenGesamtEuro).toBe(0);
+    expect(ueb.durchschnittLatenzMs).toBeNull();
+    expect(guthaben.verfuegbarGesichertEuro).toBeNull();
+    expect(google.googleSynchronisiert).toBe(false);
+    expect(google.buckets.D.wertMikro).toBeNull();
+    expect(wirt.kpis.bestaetigteGoogleKostenEuro).toBeNull();
+    expect(wirt.kpis.fehlerquoteProzent).toBeNull();
+    expect(wirt.kpis.kostenProAufrufEuro).toBeNull();
+    expect(wirt.kpis.kostenProKundeEuro).toBeNull();
+    expect(wirt.kpis.apiKostenQuoteProzent).toBeNull();
+    expect(wirt.kpis.monatsendPrognoseEuro).toBeNull();
+    expect(budget.budgetEbenen.find((e) => e.id === "L1")?.verbrauchtEuro).toBe(0);
+    expect(budget.budgetEbenen.find((e) => e.id === "L1")?.prozent).toBe(0);
+    expect(budget.budgetEbenen.find((e) => e.id === "L8")?.verbrauchtEuro).toBeNull();
+  });
 });

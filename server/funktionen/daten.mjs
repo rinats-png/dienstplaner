@@ -3049,7 +3049,9 @@ async function behandeln(req, context, ctx) {
           && s.intelligence !== true && s.platzhalter !== true && s.support !== true
           && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzNachweis: true } : {}),
-        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
+        ...(s.rolle === "leitung" && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true && s.support !== true
+          && s.person !== null && s.person !== undefined && altplanVorschauAn()
           && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
           ? { altplanVorschau: true } : {}),
         /* W26/18.02: reiner boolescher Status des Betreiber-Notschalters für die Transparenzansicht (Verwaltung → Intelligence), ohne Env-Namen. */
@@ -6239,6 +6241,8 @@ async function behandeln(req, context, ctx) {
         const vzSperreM = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kM, wer, `monatsabschluss:${aktionM}`, antwort);
         if (vzSperreM) return vzSperreM;
       }
+      const pcM = await preisCacheVorladen(store, kM, wer, "/api/monatsabschluss");
+      if (pcM) return pcM;
       if (abschlussOhneSperreAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig") {
         const WIEDERHOLEN = Symbol("wiederholen"), RUECKFALL = Symbol("rückfall");
         for (let versuch = 0; versuch < ABSCHLUSS_VERSUCHE; versuch++) {
@@ -6272,8 +6276,6 @@ async function behandeln(req, context, ctx) {
           if (aus !== WIEDERHOLEN) return aus;
         }
       }
-      const pcM = await preisCacheVorladen(store, kM, wer, "/api/monatsabschluss");
-      if (pcM) return pcM;
       return await unterRaumsperre(s.bestand, async () => {
         /* WP-48.7 (Stufe a, Schalter CENTRIC_ABSCHLUSS_SEGMENTWEISE, lib/abschluss-segmentweise.mjs): nur Kern und die Monate
            des Jahres bis zum Monat lesen, Kern + Scherbe des Monats schreiben. Sonst — und bei laufender Korrekturrevision
@@ -7891,7 +7893,7 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kT, "konflikt", "Tarifwechsel", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
-        await protokoll("schreiben", kT, "erfolg", `Tarifwechsel ${w.eintrag.von_tarif} → ${w.eintrag.zu_tarif} ab ${w.eintrag.ab} · Betrieb ${mT.id}`, wer);
+        await protokoll("schreiben", kT, "erfolg", `Tarifwechsel ${w.eintrag.von_tarif || "ohne Tarif"} → ${w.eintrag.zu_tarif} ab ${w.eintrag.ab} · Betrieb ${mT.id}`, wer);
         return antwort({ ok: true, tarif: w.felder.tarif, ab: w.eintrag.ab, tarifVerlauf: w.felder.tarifVerlauf, etag: ergT.stand || null });
       });
     }

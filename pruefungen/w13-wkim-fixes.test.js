@@ -619,4 +619,111 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     expect(zRes.gesamtAlle.kostenUnvollstaendig).toBe(true);
     expect(zRes.kundengruppen.every((g) => g.kostenUnvollstaendig === true)).toBe(true);
   });
+
+  it("W19-06: unbekannte Kosten bleiben in Diagrammen, Detailansichten, Google-Abgleich, Zuordnung und Budget-Ebenen ehrlich null", async () => {
+    const kiStore = memStore();
+    const hauptStore = memStore();
+    const realHash = auditBetriebKennungFuer("w19-test", 0);
+    await bestandSchreiben(hauptStore, "w19-test", {
+      version: 9,
+      mandanten: [
+        {
+          id: "m-w19-unk",
+          name: "W19 Unbekannt GmbH",
+          status: "aktiv",
+          kategorie: "kunde",
+          preisversion: "2026-12-24",
+          preisgestaltung: { intelligence: { tarif: "max", ab: "2026-12", zustimmung: { von: "Leitung", datum: "2026-12-01" } } },
+          personen: [],
+          einheiten: [],
+          dienstarten: [],
+          qualifikationen: [],
+          abweichungen: {},
+        },
+      ],
+    }, { durch: "W19 Test" });
+
+    const vs = erzeugeVerbrauchSpeicher({ store: kiStore, unterSperre: noLock, jetzt: () => NOW_MS });
+    await vs.erfassen(baseEvent({
+      vorgangId: "w19-unk-1",
+      aufrufId: "w19-unk-1-1",
+      mandantId: "m-w19-unk",
+      betriebHash: realHash,
+      tarifId: "max",
+      kategorie: "kunde",
+      funktionId: "54-F2",
+      funktionCode: "F2",
+      funktionTitel: "Regel-Erklärer",
+      tokens: { eingabeUncached: 0, cache: 0, toolUse: 0, eingabeGesamt: 0, ausgabeKandidaten: 0, thinking: 0, ausgabeGesamt: 0, gesamt: 0 },
+      creditsReserviert: 1,
+      creditsVerbraucht: 0,
+      kostenReserviertMikro: 400_000,
+      kostenIstMikro: null,
+      kostenQuelle: "unbekannt",
+      status: "zeit",
+      httpStatus: null,
+      finishReason: null,
+      antwortzeitMs: 12000,
+    }));
+    await vs.zusammenfassen({ monat: MONAT });
+
+    const dienst = erzeugeKiKostenDienst({ unterSperre: noLock, hauptStore });
+    const ueb = await dienst.verbrauchSpeicher.verbrauchsUebersichtLesen({
+      store: kiStore, zeitraum: "monat", von: null, bis: null, kategorie: null, jetzt: () => NOW_MS,
+    });
+    const kListe = await dienst.kundenZuordnung.kundenKostenListe({
+      store: kiStore, verbrauch: ueb, zeitraum: "monat", jetzt: () => NOW_MS,
+    });
+    expect(kListe.gesamt.deckungsbeitragMikro).toBeNull();
+    expect(kListe.gesamt.apiKostenQuoteProzent).toBeNull();
+
+    const mUeb = await dienst.verbrauchSpeicher.verbrauchsEintraegeFuerMandant({
+      store: kiStore, mandantId: "m-w19-unk", zeitraum: "monat", von: null, bis: null, jetzt: () => NOW_MS,
+    });
+    const kDet = await dienst.kundenZuordnung.kundenKostenDetail({
+      store: kiStore, mandantId: "m-w19-unk", verbrauch: mUeb, zeitraum: "monat", jetzt: () => NOW_MS,
+    });
+    expect(kDet.kostenVerlaufTaeglich[0].kostenEuro).toBeNull();
+    expect(kDet.kostenVerlaufMonatlich[0].kostenEuro).toBeNull();
+    expect(kDet.nachFunktion[0].kostenEuro).toBeNull();
+    expect(kDet.nachModell[0].kostenEuro).toBeNull();
+
+    const wirt = await dienst.wirtschaftlichkeit.wirtschaftlichkeitBerechnen({
+      uebersicht: ueb,
+      kunden: kListe,
+      budgetStatus: { effektivesMonatsBudgetEuro: 10 },
+      jetzt: () => NOW_MS,
+    });
+    expect(wirt.diagramme.taeglicheKosten[0].kostenEuro).toBeNull();
+    expect(wirt.diagramme.monatlicheKosten[0].kostenEuro).toBeNull();
+    expect(wirt.diagramme.kostenNachTarif[0].kostenEuro).toBeNull();
+    expect(wirt.diagramme.kostenNachFunktion[0].kostenEuro).toBeNull();
+    expect(wirt.diagramme.kostenNachModell[0].kostenEuro).toBeNull();
+    expect(wirt.diagramme.entwicklungVsKunden[0].kostenEuro).toBeNull();
+
+    const google = await dienst.googleAbgleich.googleAbgleichStatusLesen({
+      store: kiStore, zeitraum: "monat", verbrauch: ueb, jetzt: () => NOW_MS,
+    });
+    expect(google.buckets.B.wertMikro).toBeNull();
+    expect(google.buckets.G.wertMikro).toBeNull();
+
+    const budget = await dienst.budgetUeberwachung.budgetUeberwachungAuswerten({
+      store: kiStore,
+      verbrauch: ueb,
+      kunden: kListe,
+      guthaben: { verfuegbarGesichertMikro: 20_000_000, entwicklungsReserveEuro: 5, quelle: "Beleg" },
+      budgetStatus: {
+        effektivesMonatsBudgetEuro: 10,
+        effektivesTagesBudgetEuro: 2,
+        fensterBudgetEuro: 0.5,
+        projektObergrenzeEuro: 70,
+      },
+      jetzt: () => NOW_MS,
+    });
+    for (const id of ["L1", "L2", "L3", "L4", "L5"]) {
+      expect(budget.budgetEbenen.find((e) => e.id === id)?.verbrauchtEuro, id).toBeNull();
+    }
+    expect(budget.kapazitaet.datenVollstaendig).toBe(false);
+    expect(budget.kapazitaet.summeVerbrauchtMikroEuro).toBeNull();
+  });
 });

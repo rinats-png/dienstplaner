@@ -409,6 +409,9 @@ describe("H — echter Handler POST /api/tarifwechsel", { timeout: 240000 }, () 
     expect(m1.tarifVerlauf[0].von_tarif).toBe("");
     expect(P.tarifImMonat(m1, "2026-12")).toBe("");
     expect(P.tarifImMonat(m1, "2027-01")).toBe("pro");
+    const spurErst = JSON.stringify(await schutz.spurLesen(1));
+    expect(spurErst).toContain("Tarifwechsel ohne Tarif → pro ab 2027-01 · Betrieb m1");
+    expect(spurErst).not.toContain("Tarifwechsel  →");
     vi.setSystemTime(new Date("2027-01-05T09:00:00Z"));
     const b2 = await betreiber(raum);
     const r2 = await wechseln(b2.t, { zu: "enterprise", zweifaktor: b2.code() });

@@ -254,6 +254,7 @@ describe("P37-W03 — Nicht-Demo-Flags & BR-Auswertung (08.02, 20.01, 20.03, 22.
       expect(res.httpStatus, flag).toBe(200);
       expect(res.einsatzAuswertung, flag).toBeUndefined();
       expect(res.einsatzNachweis, flag).toBeUndefined();
+      expect(res.altplanVorschau, flag).toBeUndefined();
     }
     const { token: skToken } = await sitzungAnlegen({
       bestand: "p37-echt",
@@ -270,5 +271,6 @@ describe("P37-W03 — Nicht-Demo-Flags & BR-Auswertung (08.02, 20.01, 20.03, 22.
     expect([401, 403]).toContain(skRes.httpStatus);
     expect(skRes.einsatzAuswertung).toBeUndefined();
     expect(skRes.einsatzNachweis).toBeUndefined();
+    expect(skRes.altplanVorschau).toBeUndefined();
   }, 60000);
 });

@@ -996,8 +996,9 @@ function aggregiereZeilen(zeilen, extras = {}) {
 
   const budgetBelegtMikro = kostenIstMikro + kostenReserviertMikro;
   const fakturierterNettoUmsatzMikro = betriebeMitRechnung > 0 ? fakturierterNettoUmsatzMikroSumme : null;
-  const deckungsbeitragMikro = erwarteterNettoUmsatzMikro - kostenIstMikro;
-  const deckungsbeitragFakturiertMikro = fakturierterNettoUmsatzMikro === null
+  const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0 || zeilen.some((z) => z.kostenUnvollstaendig === true);
+  const deckungsbeitragMikro = kostenUnvollstaendig ? null : erwarteterNettoUmsatzMikro - kostenIstMikro;
+  const deckungsbeitragFakturiertMikro = kostenUnvollstaendig || fakturierterNettoUmsatzMikro === null
     ? null
     : fakturierterNettoUmsatzMikro - kostenIstMikro;
 
@@ -1020,15 +1021,17 @@ function aggregiereZeilen(zeilen, extras = {}) {
     kostenReserviertMikro,
     kostenUnbekanntAnzahl,
     kostenReserviertBeiUnbekanntMikro,
-    kostenUnvollstaendig: kostenUnbekanntAnzahl > 0 || zeilen.some((z) => z.kostenUnvollstaendig === true),
+    kostenUnvollstaendig,
     budgetBelegtMikro,
     budgetRestMikro: betriebeMitBudget > 0 ? Math.max(0, apiBudgetMikro - budgetBelegtMikro) : null,
     budgetAuslastungProzent: betriebeMitBudget > 0 ? prozentZwei(budgetBelegtMikro, apiBudgetMikro) : null,
     deckungsbeitragMikro,
     deckungsbeitragFakturiertMikro,
-    apiKostenQuoteProzent: erwarteterNettoUmsatzMikro > 0
-      ? prozentZwei(kostenIstMikro, erwarteterNettoUmsatzMikro)
-      : (kostenIstMikro > 0 ? null : 0),
+    apiKostenQuoteProzent: kostenUnvollstaendig
+      ? null
+      : (erwarteterNettoUmsatzMikro > 0
+        ? prozentZwei(kostenIstMikro, erwarteterNettoUmsatzMikro)
+        : (kostenIstMikro > 0 ? null : 0)),
     prognoseMonatsendeMikro: betriebeMitPrognose > 0 ? prognoseSumme : null,
     gleichzeitigeNutzerGesamt: gleichzeitigeNutzerBetriebeBekannt > 0 ? gleichzeitigeNutzerGesamt : null,
     gleichzeitigeNutzerBetriebeBekannt,
@@ -1239,13 +1242,15 @@ export function zuordnungErstellen(eingabe = {}) {
       }
     }
 
-    const deckungsbeitragMikro = erwarteterNettoUmsatzMikro - kostenIstMikro;
-    const deckungsbeitragFakturiertMikro = fakturierterNettoUmsatzMikro === null
+    const deckungsbeitragMikro = kostenUnvollstaendig ? null : erwarteterNettoUmsatzMikro - kostenIstMikro;
+    const deckungsbeitragFakturiertMikro = kostenUnvollstaendig || fakturierterNettoUmsatzMikro === null
       ? null
       : fakturierterNettoUmsatzMikro - kostenIstMikro;
-    const apiKostenQuoteProzent = erwarteterNettoUmsatzMikro > 0
-      ? prozentZwei(kostenIstMikro, erwarteterNettoUmsatzMikro)
-      : (kostenIstMikro > 0 ? null : 0);
+    const apiKostenQuoteProzent = kostenUnvollstaendig
+      ? null
+      : (erwarteterNettoUmsatzMikro > 0
+        ? prozentZwei(kostenIstMikro, erwarteterNettoUmsatzMikro)
+        : (kostenIstMikro > 0 ? null : 0));
 
     // Prognose & ETA (ehrlich null bei unzureichender Historie!)
     let tagesrateMikro = null;

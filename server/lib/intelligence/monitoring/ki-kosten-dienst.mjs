@@ -582,7 +582,7 @@ async function monitoringEreignisseLaden(store, ms, bindung = null) {
 }
 
 function kostenMikroAusEreignis(ev) {
-  return Number.isSafeInteger(ev?.kostenIstMikro) && ev.kostenIstMikro >= 0 ? ev.kostenIstMikro : 0;
+  return Number.isSafeInteger(ev?.kostenIstMikro) && ev.kostenIstMikro >= 0 ? ev.kostenIstMikro : null;
 }
 
 function mikroeuroTextZuEuro(text) {
@@ -615,10 +615,14 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
   const fensterStartMs = ms - 10 * 60_000;
 
   let tagesKostenMikro = 0;
+  let tagesUnbekannt = 0;
   let tagesAufrufe = 0;
   let fenster10MinMikro = 0;
+  let fenster10MinUnbekannt = 0;
   let reserveVerbrauchtMikro = 0;
+  let reserveUnbekannt = 0;
   let monatKostenMikro = 0;
+  let monatUnbekannt = 0;
   let monatAufrufe = 0;
   let monatStufe23KostenMikro = 0;
   let monatWiederholungen = 0;
@@ -631,13 +635,17 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
   const wiederholungsEreignisse = [];
 
   for (const ev of ereignisse) {
-    const km = kostenMikroAusEreignis(ev);
+    const kmRaw = kostenMikroAusEreignis(ev);
+    const istUnbekannt = kmRaw === null;
+    const km = kmRaw ?? 0;
     const evMs = Date.parse(ev.zeitpunktIso);
     if (Number.isFinite(evMs) && evMs >= fensterStartMs && evMs <= ms) {
-      fenster10MinMikro += km;
+      if (istUnbekannt) fenster10MinUnbekannt += 1;
+      else fenster10MinMikro += km;
     }
     if (ev.datumBerlin === heuteTag) {
-      tagesKostenMikro += km;
+      if (istUnbekannt) tagesUnbekannt += 1;
+      else tagesKostenMikro += km;
       tagesAufrufe += 1;
       heuteEreignisse.push(ev);
     } else if (typeof ev.datumBerlin === "string" && ev.datumBerlin < heuteTag) {
@@ -645,10 +653,12 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
       vortageAufrufe.set(ev.datumBerlin, (vortageAufrufe.get(ev.datumBerlin) || 0) + 1);
     }
     if (ev.abrechnungsMonat === aktuellerMonat) {
-      monatKostenMikro += km;
+      if (istUnbekannt) monatUnbekannt += 1;
+      else monatKostenMikro += km;
       monatAufrufe += 1;
       if (ev.kategorie === "entwicklung" || ev.kategorie === "test") {
-        reserveVerbrauchtMikro += km;
+        if (istUnbekannt) reserveUnbekannt += 1;
+        else reserveVerbrauchtMikro += km;
       }
       if (ev.stufe === 2 || ev.stufe === 3) {
         monatStufe23KostenMikro += km;
@@ -673,15 +683,19 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
   const basisAufrufeSumme = [...vortageAufrufe.values()].reduce((a, b) => a + b, 0);
   const maxProSchluessel = [...wiederholungsSchluessel.values()].reduce((a, b) => Math.max(a, b), 0);
   const heuteMandanten = eindeutigeMandanten(heuteEreignisse);
+  const tagesKostenWert = tagesUnbekannt > 0 && tagesKostenMikro === 0 ? null : tagesKostenMikro;
+  const fenster10MinWert = fenster10MinUnbekannt > 0 && fenster10MinMikro === 0 ? null : fenster10MinMikro;
+  const reserveVerbrauchtWert = reserveUnbekannt > 0 && reserveVerbrauchtMikro === 0 ? null : reserveVerbrauchtMikro;
+  const monatKostenWert = monatUnbekannt > 0 && monatKostenMikro === 0 ? null : monatKostenMikro;
 
   return {
-    tagesKostenMikro,
-    fenster10MinMikro,
-    reserveVerbrauchtMikro,
-    monatKostenMikro,
-    kostenTrend: basisTage >= 3 && basisKostenSumme > 0
+    tagesKostenMikro: tagesKostenWert,
+    fenster10MinMikro: fenster10MinWert,
+    reserveVerbrauchtMikro: reserveVerbrauchtWert,
+    monatKostenMikro: monatKostenWert,
+    kostenTrend: basisTage >= 3 && basisKostenSumme > 0 && tagesKostenWert !== null
       ? {
-        aktuellMikroEuro: tagesKostenMikro,
+        aktuellMikroEuro: tagesKostenWert,
         basisMittelMikroEuro: Math.round(basisKostenSumme / basisTage),
         basisTage,
         betroffeneMandanten: heuteMandanten,
@@ -704,9 +718,9 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
         betroffeneMandanten: eindeutigeMandanten(wiederholungsEreignisse),
       }
       : null,
-    modellwahl: monatAufrufe > 0 && monatKostenMikro > 0
+    modellwahl: monatAufrufe > 0 && monatKostenWert !== null && monatKostenWert > 0
       ? {
-        gesamtKostenMikroEuro: monatKostenMikro,
+        gesamtKostenMikroEuro: monatKostenWert,
         stufe2Und3KostenMikroEuro: monatStufe23KostenMikro,
         aufrufe: monatAufrufe,
         betroffeneMandanten: eindeutigeMandanten(stufe23Ereignisse),
@@ -852,6 +866,7 @@ function summenAusEreignissen(ereignisse) {
   const nachTag = new Map();
   const nachMonat = new Map();
   const nachKategorie = new Map();
+  const nachKategorieUnbekannt = new Map();
   const nachMandant = new Map();
   const nachBetriebHash = new Map();
   let eingabeToken = 0;
@@ -892,24 +907,27 @@ function summenAusEreignissen(ereignisse) {
     toolUseToken += evTool;
 
     const fk = ev.funktionCode || ev.funktionId || "unbekannt";
-    const f = nachFunktion.get(fk) || { id: fk, funktion: ev.funktionTitel || fk, aufrufe: 0, credits: 0, kostenMikro: 0 };
+    const f = nachFunktion.get(fk) || { id: fk, funktion: ev.funktionTitel || fk, aufrufe: 0, credits: 0, kostenMikro: 0, kostenUnbekanntAnzahl: 0 };
     f.aufrufe += 1;
     f.credits += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
     f.kostenMikro += km;
+    if (!istKostenBekannt) f.kostenUnbekanntAnzahl += 1;
     nachFunktion.set(fk, f);
 
     const mk = ev.modell || "unbekannt";
-    const mod = nachModell.get(mk) || { modell: mk, aufrufe: 0, inputTokens: 0, outputTokens: 0, kostenMikro: 0 };
+    const mod = nachModell.get(mk) || { modell: mk, aufrufe: 0, inputTokens: 0, outputTokens: 0, kostenMikro: 0, kostenUnbekanntAnzahl: 0 };
     mod.aufrufe += 1;
     mod.inputTokens += evEin;
     mod.outputTokens += evAus;
     mod.kostenMikro += km;
+    if (!istKostenBekannt) mod.kostenUnbekanntAnzahl += 1;
     nachModell.set(mk, mod);
 
     const tag = ev.datumBerlin || (typeof ev.zeitpunktIso === "string" ? ev.zeitpunktIso.slice(0, 10) : null);
     if (tag) {
-      const t = nachTag.get(tag) || { datum: tag, kostenMikro: 0, aufrufe: 0, credits: 0 };
+      const t = nachTag.get(tag) || { datum: tag, kostenMikro: 0, kostenUnbekanntAnzahl: 0, aufrufe: 0, credits: 0 };
       t.kostenMikro += km;
+      if (!istKostenBekannt) t.kostenUnbekanntAnzahl += 1;
       t.aufrufe += 1;
       t.credits += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
       nachTag.set(tag, t);
@@ -917,8 +935,9 @@ function summenAusEreignissen(ereignisse) {
 
     const mon = ev.abrechnungsMonat || (tag ? tag.slice(0, 7) : null);
     if (mon) {
-      const mo = nachMonat.get(mon) || { monat: mon, kostenMikro: 0, aufrufe: 0, credits: 0 };
+      const mo = nachMonat.get(mon) || { monat: mon, kostenMikro: 0, kostenUnbekanntAnzahl: 0, aufrufe: 0, credits: 0 };
       mo.kostenMikro += km;
+      if (!istKostenBekannt) mo.kostenUnbekanntAnzahl += 1;
       mo.aufrufe += 1;
       mo.credits += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
       nachMonat.set(mon, mo);
@@ -926,6 +945,7 @@ function summenAusEreignissen(ereignisse) {
 
     const kat = ev.kategorie || "kunde";
     nachKategorie.set(kat, (nachKategorie.get(kat) || 0) + km);
+    if (!istKostenBekannt) nachKategorieUnbekannt.set(kat, (nachKategorieUnbekannt.get(kat) || 0) + 1);
 
     const mid = ev.mandantId || ev.betriebHash || "unbekannt";
     const mE = nachMandant.get(mid) || {
@@ -992,6 +1012,7 @@ function summenAusEreignissen(ereignisse) {
     nachTag: [...nachTag.values()].sort((a, b) => a.datum.localeCompare(b.datum)),
     nachMonat: [...nachMonat.values()].sort((a, b) => a.monat.localeCompare(b.monat)),
     nachKategorie: Object.fromEntries(nachKategorie.entries()),
+    nachKategorieUnbekannt: Object.fromEntries(nachKategorieUnbekannt.entries()),
     nachMandant,
     nachBetriebHash,
   };
@@ -1162,6 +1183,7 @@ function erzeugeAdapter(standardOpts = {}) {
         nachFunktion: detail.nachFunktion,
         nachModell: detail.nachModell,
         nachKategorie: detail.nachKategorie,
+        nachKategorieUnbekannt: detail.nachKategorieUnbekannt,
         nachMandant: Object.fromEntries(detail.nachMandant.entries()),
         nachBetriebHash: Object.fromEntries(detail.nachBetriebHash.entries()),
         historischeLuecken: auswertung.historischeLuecken || [],
@@ -1440,16 +1462,19 @@ function erzeugeAdapter(standardOpts = {}) {
       if (qaRaum && !kunde) return null;
       if (!kunde && (!verbrauch || !verbrauch.aufrufe)) return null;
 
+      const kostenEuroAusEimer = (eimer) => (
+        eimer && eimer.kostenUnbekanntAnzahl > 0 && eimer.kostenMikro === 0 ? null : mikroZuEuro(eimer?.kostenMikro)
+      );
       const taeglich = (verbrauch?.nachTag || []).map((t) => ({
         datum: t.datum,
         label: t.datum.slice(5),
-        kostenEuro: mikroZuEuro(t.kostenMikro),
+        kostenEuro: kostenEuroAusEimer(t),
         aufrufe: t.aufrufe,
       }));
       const monatlich = (verbrauch?.nachMonat || []).map((m) => ({
         monat: m.monat,
         label: m.monat,
-        kostenEuro: mikroZuEuro(m.kostenMikro),
+        kostenEuro: kostenEuroAusEimer(m),
         aufrufe: m.aufrufe,
       }));
       const funktionen = (verbrauch?.nachFunktion || []).map((f) => ({
@@ -1457,14 +1482,14 @@ function erzeugeAdapter(standardOpts = {}) {
         funktion: f.funktion,
         aufrufe: f.aufrufe,
         credits: f.credits,
-        kostenEuro: mikroZuEuro(f.kostenMikro),
+        kostenEuro: kostenEuroAusEimer(f),
       }));
       const modelle = (verbrauch?.nachModell || []).map((m) => ({
         modell: m.modell,
         aufrufe: m.aufrufe,
         inputTokens: m.inputTokens,
         outputTokens: m.outputTokens,
-        kostenEuro: mikroZuEuro(m.kostenMikro),
+        kostenEuro: kostenEuroAusEimer(m),
       }));
 
       return {
@@ -1592,24 +1617,38 @@ function erzeugeAdapter(standardOpts = {}) {
       const margListe = [];
       for (const k of liste) {
         if (k.tarif && k.tarif !== "—") {
-          kostenNachTarifMap.set(k.tarif, (kostenNachTarifMap.get(k.tarif) || 0) + (k.kalkulierteKostenEuro || 0));
+          const prev = kostenNachTarifMap.get(k.tarif) || { summe: 0, bekannt: 0, unbekannt: 0 };
+          if (typeof k.kalkulierteKostenEuro === "number") {
+            prev.summe += k.kalkulierteKostenEuro;
+            prev.bekannt += 1;
+          } else if (k.kostenUnvollstaendig) {
+            prev.unbekannt += 1;
+          }
+          kostenNachTarifMap.set(k.tarif, prev);
         }
         if (typeof k.kalkulierteKostenEuro === "number") topKosten.push({ label: k.mandantId, kostenEuro: k.kalkulierteKostenEuro });
         if (typeof k.deckungsbeitragEuro === "number") margListe.push({ label: k.mandantId, margeEuro: k.deckungsbeitragEuro });
       }
+      const kostenEuroAusEimer = (eimer) => (
+        eimer && eimer.kostenUnbekanntAnzahl > 0 && eimer.kostenMikro === 0 ? null : mikroZuEuro(eimer?.kostenMikro)
+      );
 
       const diagramme = {
         umsatzVsApi: erwarteterMonatsumsatzNettoEuro !== null || kalkulierteApiKostenEuro !== null
           ? [{ label: uebersicht?.monat || berlinMonatAusMs(ms), umsatzEuro: erwarteterMonatsumsatzNettoEuro, apiKostenEuro: kalkulierteApiKostenEuro }]
           : [],
-        taeglicheKosten: (uebersicht?.nachTag || []).map((t) => ({ label: t.datum.slice(5), datum: t.datum, kostenEuro: mikroZuEuro(t.kostenMikro) })),
-        monatlicheKosten: (uebersicht?.nachMonat || []).map((m) => ({ label: m.monat, monat: m.monat, kostenEuro: mikroZuEuro(m.kostenMikro) })),
+        taeglicheKosten: (uebersicht?.nachTag || []).map((t) => ({ label: t.datum.slice(5), datum: t.datum, kostenEuro: kostenEuroAusEimer(t) })),
+        monatlicheKosten: (uebersicht?.nachMonat || []).map((m) => ({ label: m.monat, monat: m.monat, kostenEuro: kostenEuroAusEimer(m) })),
         creditsVsKontingent: creditsGebuchtGesamt !== null
           ? [{ label: uebersicht?.monat || berlinMonatAusMs(ms), verbraucht: creditsVerbrauchtGesamt, kontingent: creditsGebuchtGesamt }]
           : [],
-        kostenNachTarif: [...kostenNachTarifMap.entries()].map(([t, w]) => ({ label: t, tarif: t, kostenEuro: Math.round(w * 10000) / 10000 })),
-        kostenNachFunktion: (uebersicht?.nachFunktion || []).map((f) => ({ label: f.funktion, funktion: f.id, kostenEuro: mikroZuEuro(f.kostenMikro) })),
-        kostenNachModell: (uebersicht?.nachModell || []).map((m) => ({ label: m.modell, modell: m.modell, kostenEuro: mikroZuEuro(m.kostenMikro) })),
+        kostenNachTarif: [...kostenNachTarifMap.entries()].map(([t, w]) => ({
+          label: t,
+          tarif: t,
+          kostenEuro: w.unbekannt > 0 && w.bekannt === 0 ? null : Math.round(w.summe * 10000) / 10000,
+        })),
+        kostenNachFunktion: (uebersicht?.nachFunktion || []).map((f) => ({ label: f.funktion, funktion: f.id, kostenEuro: kostenEuroAusEimer(f) })),
+        kostenNachModell: (uebersicht?.nachModell || []).map((m) => ({ label: m.modell, modell: m.modell, kostenEuro: kostenEuroAusEimer(m) })),
         kundenNachTarif: Object.entries(tv).filter(([, n]) => n > 0).map(([t, n]) => ({ label: t, tarif: t, anzahl: n })),
         topKostenKunden: topKosten.sort((a, b) => b.kostenEuro - a.kostenEuro).slice(0, 10),
         niedrigsteMarge: margListe.sort((a, b) => a.margeEuro - b.margeEuro).slice(0, 10),
@@ -1622,7 +1661,7 @@ function erzeugeAdapter(standardOpts = {}) {
         entwicklungVsKunden: Object.entries(uebersicht?.nachKategorie || {}).map(([kat, mikro]) => ({
           label: kat,
           kategorie: kat,
-          kostenEuro: mikroZuEuro(mikro),
+          kostenEuro: (uebersicht?.nachKategorieUnbekannt?.[kat] || 0) > 0 && mikro === 0 ? null : mikroZuEuro(mikro),
         })),
         centricVsGoogle: googleSync && bestaetigteGoogleKostenEuro !== null && kalkulierteApiKostenEuro !== null
           ? [{ label: uebersicht?.monat || berlinMonatAusMs(ms), centricEuro: kalkulierteApiKostenEuro, googleEuro: bestaetigteGoogleKostenEuro }]
@@ -1843,7 +1882,13 @@ function erzeugeAdapter(standardOpts = {}) {
       const ms = jetztMs(jetzt);
       const zr = zeitraumAufloesen(zeitraum, von, bis, ms);
       const stand = await ladeGoogleImportStand(store, { zeitraum: zr });
-      const internMikro = typeof verbrauch?.kostenIstMikro === "number" ? verbrauch.kostenIstMikro : null;
+      const kostenUnbekannt = Number.isInteger(verbrauch?.kostenUnbekanntAnzahl) && verbrauch.kostenUnbekanntAnzahl > 0;
+      const internMikro = typeof verbrauch?.kostenIstMikro === "number"
+        && Number.isSafeInteger(verbrauch.kostenIstMikro)
+        && !(kostenUnbekannt && verbrauch.kostenIstMikro === 0)
+        && verbrauch?.kostenGesamtEuro !== null
+        ? verbrauch.kostenIstMikro
+        : null;
       const reserviertMikro = typeof verbrauch?.kostenReserviertMikro === "number" ? verbrauch.kostenReserviertMikro : null;
       const normTokens = verbrauch?.tokens
         ? {
@@ -1977,7 +2022,14 @@ function erzeugeAdapter(standardOpts = {}) {
     }) {
       const ms = jetztMs(jetzt);
       const standIso = new Date(ms).toISOString();
-      const istMikro = typeof verbrauch?.kostenIstMikro === "number" ? verbrauch.kostenIstMikro : 0;
+      const verbrauchUnbekannt = Number.isInteger(verbrauch?.kostenUnbekanntAnzahl) && verbrauch.kostenUnbekanntAnzahl > 0;
+      const istMikro = typeof verbrauch?.kostenIstMikro === "number"
+        && Number.isSafeInteger(verbrauch.kostenIstMikro)
+        && verbrauch.kostenIstMikro >= 0
+        && !(verbrauchUnbekannt && verbrauch.kostenIstMikro === 0)
+        && verbrauch?.kostenGesamtEuro !== null
+        ? verbrauch.kostenIstMikro
+        : null;
       const bindung = qaRaum
         ? await raumBindungAufloesen({ hauptStore: hauptStore || standardOpts.hauptStore || null, qaRaum })
         : null;
@@ -2013,7 +2065,7 @@ function erzeugeAdapter(standardOpts = {}) {
         mandantId: k.mandantId,
         tarifId: k.tarif,
         budgetMikroEuro: euroZuMikro(k.apiBudgetEuro) ?? undefined,
-        verbrauchtMikroEuro: euroZuMikro(k.kalkulierteKostenEuro) ?? 0,
+        verbrauchtMikroEuro: euroZuMikro(k.kalkulierteKostenEuro),
       }));
       const deckungsbeitragKunden = aktiveKunden
         .map((k) => {
@@ -2029,12 +2081,13 @@ function erzeugeAdapter(standardOpts = {}) {
         0,
       );
 
+      const kundenGesamtUnvollst = Boolean(kunden?.gesamt?.kostenUnvollstaendig) && kunden?.gesamt?.kostenIstMikro === 0;
       const bewertung = achtEbenenBewerten({
         kundencredits: kunden?.gesamt
           ? { verbraucht: kunden.gesamt.creditsVerbraucht, limit: kunden.gesamt.creditsGebucht, quelle: "zuordnung" }
           : null,
         kundenApiBudget: kunden?.gesamt
-          ? { verbrauchtMikroEuro: kunden.gesamt.kostenIstMikro, limitMikroEuro: kunden.gesamt.apiBudgetMikro, quelle: "zuordnung" }
+          ? { verbrauchtMikroEuro: kundenGesamtUnvollst ? null : kunden.gesamt.kostenIstMikro, limitMikroEuro: kunden.gesamt.apiBudgetMikro, quelle: "zuordnung" }
           : null,
         globalesTagesbudget: tagesLimitMikro !== null
           ? { verbrauchtMikroEuro: tagesVerbrauchtMikro, limitMikroEuro: tagesLimitMikro, quelle: geladen.verfuegbar ? "verbrauch_speicher" : "env" }
@@ -2081,7 +2134,7 @@ function erzeugeAdapter(standardOpts = {}) {
           fehlerAufrufe: verbrauch?.fehlgeschlageneAufrufe ?? 0,
         },
         modellwahl: kenn?.modellwahl ?? null,
-        prognose: monatsLimitMikro !== null && monatsLimitMikro > 0 && prognoseVerbrauchtMikro > 0
+        prognose: monatsLimitMikro !== null && monatsLimitMikro > 0 && prognoseVerbrauchtMikro !== null && prognoseVerbrauchtMikro > 0
           ? {
             verbrauchtMikroEuro: prognoseVerbrauchtMikro,
             limitMikroEuro: monatsLimitMikro,
@@ -2101,6 +2154,7 @@ function erzeugeAdapter(standardOpts = {}) {
           ? { vorhanden: true, standIso: googleAbgleich.letzteAktualisierungIso, jetztMs: ms }
           : { vorhanden: false },
         googleAbgleich: googleAbgleich && googleAbgleich.googleSynchronisiert === true
+          && istMikro !== null
           && typeof googleAbgleich.googleKostenMikro === "number"
           && googleAbgleich.googleKostenMikro >= 0
           ? {
