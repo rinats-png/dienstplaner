@@ -410,6 +410,7 @@ describe("EGM P1 — Cold-Start-Preiscache auf Live-Routen", { timeout: 120000 }
   });
 
   it("W19-06: /api/monatsabschluss (Stufe b) führt preisCacheVorladen fail-closed vor teileSchreiben aus", async () => {
+    const vorherDurchsetzung = process.env.CENTRIC_TARIFDURCHSETZUNG;
     const vorherSeg = process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE;
     const vorherOhne = process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE;
     const vorherTeil = process.env.CENTRIC_TEILSPEICHERUNG;
@@ -449,6 +450,8 @@ describe("EGM P1 — Cold-Start-Preiscache auf Live-Routen", { timeout: 120000 }
         twSpy.mockRestore();
       }
     } finally {
+      if (vorherDurchsetzung === undefined) delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+      else process.env.CENTRIC_TARIFDURCHSETZUNG = vorherDurchsetzung;
       if (vorherSeg === undefined) delete process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE;
       else process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE = vorherSeg;
       if (vorherOhne === undefined) delete process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE;

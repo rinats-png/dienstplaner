@@ -629,6 +629,7 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
   let monatDuplikate = 0;
   const wiederholungsSchluessel = new Map();
   const vortageKosten = new Map();
+  const vortageUnbekannt = new Map();
   const vortageAufrufe = new Map();
   const heuteEreignisse = [];
   const stufe23Ereignisse = [];
@@ -649,7 +650,8 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
       tagesAufrufe += 1;
       heuteEreignisse.push(ev);
     } else if (typeof ev.datumBerlin === "string" && ev.datumBerlin < heuteTag) {
-      vortageKosten.set(ev.datumBerlin, (vortageKosten.get(ev.datumBerlin) || 0) + km);
+      if (istUnbekannt) vortageUnbekannt.set(ev.datumBerlin, (vortageUnbekannt.get(ev.datumBerlin) || 0) + 1);
+      else vortageKosten.set(ev.datumBerlin, (vortageKosten.get(ev.datumBerlin) || 0) + km);
       vortageAufrufe.set(ev.datumBerlin, (vortageAufrufe.get(ev.datumBerlin) || 0) + 1);
     }
     if (ev.abrechnungsMonat === aktuellerMonat) {
@@ -678,7 +680,8 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
     }
   }
 
-  const basisTage = vortageKosten.size;
+  const basisKostenTage = vortageKosten.size;
+  const basisAufrufeTage = vortageAufrufe.size;
   const basisKostenSumme = [...vortageKosten.values()].reduce((a, b) => a + b, 0);
   const basisAufrufeSumme = [...vortageAufrufe.values()].reduce((a, b) => a + b, 0);
   const maxProSchluessel = [...wiederholungsSchluessel.values()].reduce((a, b) => Math.max(a, b), 0);
@@ -693,19 +696,20 @@ function berechneMonitoringKennzahlen(ereignisse, ms) {
     fenster10MinMikro: fenster10MinWert,
     reserveVerbrauchtMikro: reserveVerbrauchtWert,
     monatKostenMikro: monatKostenWert,
-    kostenTrend: basisTage >= 3 && basisKostenSumme > 0 && tagesKostenWert !== null
+    vortageUnbekanntTage: [...vortageUnbekannt.keys()].filter((tag) => !vortageKosten.has(tag)).length,
+    kostenTrend: basisKostenTage >= 3 && basisKostenSumme > 0 && tagesKostenWert !== null
       ? {
         aktuellMikroEuro: tagesKostenWert,
-        basisMittelMikroEuro: Math.round(basisKostenSumme / basisTage),
-        basisTage,
+        basisMittelMikroEuro: Math.round(basisKostenSumme / basisKostenTage),
+        basisTage: basisKostenTage,
         betroffeneMandanten: heuteMandanten,
       }
       : null,
-    aufrufeTrend: basisTage >= 3 && basisAufrufeSumme > 0
+    aufrufeTrend: basisAufrufeTage >= 3 && basisAufrufeSumme > 0
       ? {
         aktuell: tagesAufrufe,
-        basisMittel: Math.round(basisAufrufeSumme / basisTage),
-        basisTage,
+        basisMittel: Math.round(basisAufrufeSumme / basisAufrufeTage),
+        basisTage: basisAufrufeTage,
         betroffeneMandanten: heuteMandanten,
       }
       : null,
