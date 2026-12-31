@@ -184,7 +184,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   const uebersHinweis = uebersNichtVerfuegbar
     ? WERKSTATT_TEXTE.uebersetzungFehlt
     : (fremdInfo || uebersObj
-      ? ((!uebersModellRoh || uebersModell ? text(uebersObj && uebersObj.hinweis) : "") || (!uebersGeprueft ? standardHinweis : ""))
+      ? (!uebersGeprueft ? standardHinweis : text(uebersObj && uebersObj.hinweis))
       : "");
   const fremdHinweisText = fremdInfo ? (uebersModell ? fremdInfo.modellHinweis : fremdInfo.hinweis) : "";
   const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
@@ -203,7 +203,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
         <textarea className="inp" rows={6} lang={fremdSprache} style={{ width: "100%", boxSizing: "border-box" }} value={aktuell} onChange={(ev) => onText && onText(ev.target.value)} />
       </Field>
       {h && h.text ? <p role="note">{h.text}</p> : null}
-      {modellFertig && modellKenn.geprueft === false ? <p role="note">{WERKSTATT_TEXTE.entwurfUngeprueft}</p> : null}
+      {modellFertig && modellKenn.geprueft !== true ? <p role="note">{WERKSTATT_TEXTE.entwurfUngeprueft}</p> : null}
       {uebersHinweis ? (
         <div
           role="note"
