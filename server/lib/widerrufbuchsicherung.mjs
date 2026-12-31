@@ -63,6 +63,8 @@ export const STATUS_VARIABLE = "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS";
 export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATEI, loeschungen: LOESCHBUCH_DATEI });
 /** Zusätzliche Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND (separat von `BUECHER`, ohne Anker-/ID-Schema). */
 export const ZUSATZ_BUECHER = Object.freeze({ wr4: WR4_VORGANGSBUCH, verlust: VERLUSTBUCH_DATEI });
+/** Zusätzliche JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (separat von `BUECHER`/`ZUSATZ_BUECHER`, ohne HMAC-Siegel/Anker). */
+export const JSON_SET_BUECHER = Object.freeze({ lohnfreigabe: "lohnfreigabe-widerruf.json" });
 
 /**
  * Prüft ein Append-Only-Protokoll (JSONL) auf fehlende/gekürzte/veränderte Zeilen gegenüber dem gesicherten Stand.
@@ -243,7 +245,7 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
   try {
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
     const verz = zustandsVerzeichnis();
-    for (const n of [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)]) {
+    for (const n of [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER), ...Object.values(JSON_SET_BUECHER)]) {
       try {
         const m = (await stat(path.join(verz, n))).mtimeMs;
         if (buchGeaendertMs === null || m > buchGeaendertMs) buchGeaendertMs = m;
@@ -423,7 +425,7 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
   const kopie = path.join(path.dirname(datei), LETZTE_KOPIE);
   /* Beglaubigung der Kopien (sicherungsstatus.mjs): in der Auslieferung zählt nur eine Kopie, deren Prüfsumme der Host gesiegelt
      hat — sonst ersetzte eine ältere, gültig gesiegelte Kopie die neue und verdeckte einen Rücksprung. */
-  const beglaubigung = await kopienPruefen(kopie, [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER)], { env });
+  const beglaubigung = await kopienPruefen(kopie, [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER), ...Object.values(JSON_SET_BUECHER)], { env });
   if (beglaubigung.fehler) return { fehlend: 0, buecher: [], fehler: beglaubigung.fehler };
   let fehlend = 0, kopien = 0;
   /** @type {string[]} */ const buecher = [];

@@ -457,6 +457,8 @@ export function BranchenregelwerkeEditor({
   const [arbzgGrenzen, setArbzgGrenzen] = useState(null);
   const [paketProfile, setPaketProfile] = useState(null);
   const [tarifdatenKatalogServer, setTarifdatenKatalogServer] = useState(null);
+  const [tarifdatenReferenzServer, setTarifdatenReferenzServer] = useState(null);
+  const [regelregisterStatusServer, setRegelregisterStatusServer] = useState(null);
   const [serverIntegritaetsWarnungen, setServerIntegritaetsWarnungen] = useState([]);
   const [serverPruefErgebnis, setServerPruefErgebnis] = useState(null);
   const effektiverStichtag = (typeof stichtag === "string" && TAG_RE.test(stichtag)) ? stichtag : heute();
@@ -534,6 +536,8 @@ export function BranchenregelwerkeEditor({
             setVersionsKetteServer(null);
             setVersionsAuswahlServer(null);
             setTarifdatenKatalogServer(null);
+            setTarifdatenReferenzServer(null);
+            setRegelregisterStatusServer(null);
             setMeldung({
               ton: "danger",
               quelle: "laden",
@@ -550,6 +554,8 @@ export function BranchenregelwerkeEditor({
             setVersionsKetteServer(null);
             setVersionsAuswahlServer(null);
             setTarifdatenKatalogServer(null);
+            setTarifdatenReferenzServer(null);
+            setRegelregisterStatusServer(null);
             setMeldung({
               ton: "danger",
               quelle: "laden",
@@ -569,6 +575,8 @@ export function BranchenregelwerkeEditor({
         if (d.arbzgGrenzen && typeof d.arbzgGrenzen === "object") setArbzgGrenzen(d.arbzgGrenzen);
         if (d.paketProfile && typeof d.paketProfile === "object") setPaketProfile(d.paketProfile);
         setTarifdatenKatalogServer(d.tarifdatenKatalog && typeof d.tarifdatenKatalog === "object" ? d.tarifdatenKatalog : null);
+        setTarifdatenReferenzServer(d.tarifdatenReferenz && typeof d.tarifdatenReferenz === "object" ? d.tarifdatenReferenz : null);
+        setRegelregisterStatusServer(d.regelregisterStatus && typeof d.regelregisterStatus === "object" ? d.regelregisterStatus : null);
         if (typeof d.darfSchreiben === "boolean") setDarfSchreibenServer(d.darfSchreiben);
         setMeldung((alt) => (alt && alt.quelle === "laden" ? null : alt));
       })
@@ -577,6 +585,8 @@ export function BranchenregelwerkeEditor({
           setVersionsKetteServer(null);
           setVersionsAuswahlServer(null);
           setTarifdatenKatalogServer(null);
+          setTarifdatenReferenzServer(null);
+          setRegelregisterStatusServer(null);
           setMeldung({
             ton: "danger",
             quelle: "laden",
@@ -1357,6 +1367,42 @@ export function BranchenregelwerkeEditor({
     || (pebemKonfig?.fundstelle && pebemKonfig.fundstelle !== PEBEM_STANDARD_VERSIONEN[0]?.fundstelle ? pebemKonfig.fundstelle : null);
   const pebemLrvHinweis = pebemPruefung?.landesrahmenvertrag || pebemLrvBasis;
   const pebemHinweisText = bereinigePebemHinweis(pebemUebersicht?.hinweis);
+  const istZahl = (v) => typeof v === "number" && Number.isFinite(v);
+  const audit25 = tarifdatenKatalogServer?.auditZusammenfassung25 && typeof tarifdatenKatalogServer.auditZusammenfassung25 === "object"
+    ? tarifdatenKatalogServer.auditZusammenfassung25
+    : null;
+  const auditBasisDetails = audit25
+    ? [
+      istZahl(audit25.basisAufgeloestPrimaer) ? `${audit25.basisAufgeloestPrimaer} Primärquelle` : null,
+      istZahl(audit25.basisOeffentlichVorlaeufig) ? `${audit25.basisOeffentlichVorlaeufig} vorläufig` : null,
+      istZahl(audit25.basisNochNull) ? `${audit25.basisNochNull} offen` : null,
+    ].filter(Boolean)
+    : [];
+  const auditRegelDetails = audit25
+    ? [
+      istZahl(audit25.regelnAufgeloestGesetzlich) ? `${audit25.regelnAufgeloestGesetzlich} gesetzlich` : null,
+      istZahl(audit25.regelnTeilaufgeloest) ? `${audit25.regelnTeilaufgeloest} teilweise` : null,
+      istZahl(audit25.regelnNochNull) ? `${audit25.regelnNochNull} offen` : null,
+    ].filter(Boolean)
+    : [];
+  const auditZusammenfassungText = audit25
+    ? [
+      istZahl(audit25.basisGesamt)
+        ? `${audit25.basisGesamt} Basiswerte${auditBasisDetails.length ? ` (${auditBasisDetails.join(", ")})` : ""}`
+        : (auditBasisDetails.length ? `Basiswerte (${auditBasisDetails.join(", ")})` : null),
+      istZahl(audit25.regeln25Gesamt)
+        ? `${audit25.regeln25Gesamt} Regelbereiche${auditRegelDetails.length ? ` (${auditRegelDetails.join(", ")})` : ""}`
+        : (auditRegelDetails.length ? `Regelbereiche (${auditRegelDetails.join(", ")})` : null),
+    ].filter(Boolean).join(" · ")
+    : "";
+  const pebemBundesversion = (tarifdatenReferenzServer?.pebem?.bundesversion && typeof tarifdatenReferenzServer.pebem.bundesversion === "object")
+    ? tarifdatenReferenzServer.pebem.bundesversion
+    : (tarifdatenKatalogServer?.pebem?.bundesversion && typeof tarifdatenKatalogServer.pebem.bundesversion === "object"
+      ? tarifdatenKatalogServer.pebem.bundesversion
+      : null);
+  const gesetzlicheBasisListe = Array.isArray(tarifdatenReferenzServer?.gesetzlicheBasis)
+    ? tarifdatenReferenzServer.gesetzlicheBasis.filter((e) => e && typeof e === "object" && typeof e.id === "string")
+    : [];
 
   if (!rolleDarfLesen) return null;
 
@@ -1558,28 +1604,96 @@ export function BranchenregelwerkeEditor({
           </CrystalEinlass>
         )}
 
-        {tarifdatenKatalogServer && (
+        {(tarifdatenKatalogServer || tarifdatenReferenzServer || regelregisterStatusServer) && (
           <CrystalEinlass className="p0-einlass">
-            <div className="p0-auto-pills">
-              <p className="p0-feldtag">Tarifdaten-Referenzregister (nur lesend)</p>
-              <Pill size="sm" tone="warn">
-                {tarifdatenKatalogServer.pruefstatus === "vorlaeufig" ? "vorläufig" : String(tarifdatenKatalogServer.pruefstatus || "vorläufig")}
-              </Pill>
-              {tarifdatenKatalogServer.sperrt === false && <Pill size="sm" tone="ok">nicht sperrend</Pill>}
-            </div>
-            <p className="p0-hinweis">
-              {`Erfasste Branchenpakete: ${tarifdatenKatalogServer.pakete && typeof tarifdatenKatalogServer.pakete === "object" ? Object.keys(tarifdatenKatalogServer.pakete).length : 0}`}
-              {istSicherheitsMandant && tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.laenderGesamt))
-                ? ` · Sicherheitsgewerbe-Länderregister: ${tarifdatenKatalogServer.bdsw.laenderGesamt} Länder`
-                : ""}
-              {istSicherheitsMandant && tarifdatenKatalogServer.bdsw && Number.isFinite(Number(tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt))
-                ? ` (${tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt} offen)`
-                : ""}
-              {istPflegeMandant && tarifdatenKatalogServer.avr && Number.isFinite(Number(tarifdatenKatalogServer.avr.regionenGesamt))
-                ? ` · AVR-Regionenregister: ${tarifdatenKatalogServer.avr.regionenGesamt} Regionen`
-                : ""}
-              {". Referenzdaten sind schreibgeschützt und ersetzen keine betriebliche Tarifprüfung."}
-            </p>
+            {tarifdatenKatalogServer && (
+              <>
+                <div className="p0-auto-pills">
+                  <p className="p0-feldtag">Tarifdaten-Referenzregister (nur lesend)</p>
+                  <Pill size="sm" tone="warn">
+                    {tarifdatenKatalogServer.pruefstatus === "vorlaeufig" ? "vorläufig" : String(tarifdatenKatalogServer.pruefstatus || "vorläufig")}
+                  </Pill>
+                  {tarifdatenKatalogServer.sperrt === false && <Pill size="sm" tone="ok">nicht sperrend</Pill>}
+                </div>
+                <p className="p0-hinweis">
+                  {`Erfasste Branchenpakete: ${tarifdatenKatalogServer.pakete && typeof tarifdatenKatalogServer.pakete === "object" ? Object.keys(tarifdatenKatalogServer.pakete).length : 0}`}
+                  {istSicherheitsMandant && tarifdatenKatalogServer.bdsw && istZahl(tarifdatenKatalogServer.bdsw.laenderGesamt)
+                    ? ` · Sicherheitsgewerbe-Länderregister: ${tarifdatenKatalogServer.bdsw.laenderGesamt} Länder`
+                    : ""}
+                  {istSicherheitsMandant && tarifdatenKatalogServer.bdsw && istZahl(tarifdatenKatalogServer.bdsw.verifizierteLaenderGesamt)
+                    ? ` (${tarifdatenKatalogServer.bdsw.verifizierteLaenderGesamt} mit verifizierten Quellen)`
+                    : ""}
+                  {istSicherheitsMandant && tarifdatenKatalogServer.bdsw && istZahl(tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt)
+                    ? ` (${tarifdatenKatalogServer.bdsw.offeneEintraegeGesamt} offen)`
+                    : ""}
+                  {istPflegeMandant && tarifdatenKatalogServer.avr && istZahl(tarifdatenKatalogServer.avr.regionenGesamt)
+                    ? ` · AVR-Regionenregister: ${tarifdatenKatalogServer.avr.regionenGesamt} Regionen`
+                    : ""}
+                  {istPflegeMandant && tarifdatenKatalogServer.avr && istZahl(tarifdatenKatalogServer.avr.anlagenGesamt)
+                    ? ` (${tarifdatenKatalogServer.avr.anlagenGesamt} Anlagen im Katalog)`
+                    : ""}
+                  {". Referenzdaten sind schreibgeschützt und ersetzen keine betriebliche Tarifprüfung."}
+                </p>
+              </>
+            )}
+            {auditZusammenfassungText && (
+              <p className="p0-hinweis">{`Quellenabdeckung (nur lesend): ${auditZusammenfassungText}.`}</p>
+            )}
+            {istPflegeMandant && pebemBundesversion && typeof pebemBundesversion.version === "string" && pebemBundesversion.version.trim() && (
+              <p className="p0-hinweis">
+                {`Bundeseinstufung Pflegepersonalbemessung: ${pebemBundesversion.version}`}
+                {typeof pebemBundesversion.gueltigVon === "string" && TAG_RE.test(pebemBundesversion.gueltigVon)
+                  ? ` · gültig ab ${fDatum(pebemBundesversion.gueltigVon)}`
+                  : ""}
+                {typeof pebemBundesversion.gueltigBis === "string" && TAG_RE.test(pebemBundesversion.gueltigBis)
+                  ? ` bis ${fDatum(pebemBundesversion.gueltigBis)}`
+                  : ""}
+                {pebemBundesversion.pruefstatus === "vorlaeufig" ? " (vorläufig, nur lesend)" : ""}
+              </p>
+            )}
+            {regelregisterStatusServer && (
+              <div className="p0-auto-pills">
+                <p className="p0-feldtag">Regelregister-Status (nur lesend)</p>
+                <Pill size="sm" tone={regelregisterStatusServer.wirksam === true ? "ok" : "warn"}>
+                  {regelregisterStatusServer.wirksam === true ? "aktiv" : "gesperrt"}
+                </Pill>
+                {typeof regelregisterStatusServer.paritaetOk === "boolean" && (
+                  <Pill size="sm" tone={regelregisterStatusServer.paritaetOk ? "ok" : "danger"}>
+                    {regelregisterStatusServer.paritaetOk ? "Abgleich synchron" : "Abgleich weicht ab"}
+                  </Pill>
+                )}
+                {regelregisterStatusServer.freigabeSperre === "compile_time_lock" && (
+                  <Pill size="sm" tone="warn">Freigabesperre aktiv</Pill>
+                )}
+              </div>
+            )}
+            {gesetzlicheBasisListe.length > 0 && (
+              <>
+                <p className="p0-feldtag">
+                  {`Gesetzliche Basisreferenzen${typeof tarifdatenReferenzServer?.paketId === "string" ? ` (${tarifdatenReferenzServer.paketId})` : ""} — ${gesetzlicheBasisListe.length} Einträge (nur lesend)`}
+                </p>
+                <ul className="p0-liste">
+                  {gesetzlicheBasisListe.map((e) => (
+                    <li key={e.id} className="p0-zeile">
+                      <div className="p0-reife-text">
+                        <div className="p0-auto-pills">
+                          <span>{typeof e.quelle === "string" && e.quelle.trim() ? e.quelle : e.id}</span>
+                          <Pill size="sm" tone={e.pruefstatus === "geprueft" ? "ok" : "warn"}>
+                            {e.pruefstatus === "geprueft" ? "geprüft" : "vorläufig"}
+                          </Pill>
+                        </div>
+                        <small>
+                          {e.id}
+                          {typeof e.fundstelle === "string" && e.fundstelle.trim() ? ` · ${e.fundstelle}` : ""}
+                          {typeof e.gueltigAb === "string" && TAG_RE.test(e.gueltigAb) ? ` · ab ${fDatum(e.gueltigAb)}` : ""}
+                          {typeof e.gueltigBis === "string" && TAG_RE.test(e.gueltigBis) ? ` bis ${fDatum(e.gueltigBis)}` : ""}
+                        </small>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </CrystalEinlass>
         )}
 
