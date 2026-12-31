@@ -242,8 +242,15 @@ function rechnungKlonen(r) {
     faelligAm,
     zahlungszielTage,
     nettoCent,
-    ...(Number.isSafeInteger(r.mwstCent) && r.mwstCent >= 0 ? { mwstCent: r.mwstCent } : {}),
-    ...(typeof r.ustSatzProzent === "number" && Number.isFinite(r.ustSatzProzent) ? { ustSatzProzent: r.ustSatzProzent } : {}),
+    ...(Number.isSafeInteger(r.mwstCent) && r.mwstCent >= 0
+      ? { mwstCent: r.mwstCent }
+      : (Number.isSafeInteger(r.steuerCent) && r.steuerCent >= 0 ? { mwstCent: r.steuerCent } : {})),
+    ...((() => {
+      const satz = r.ustSatzProzent ?? r.ustSatz ?? r.mwstSatz ?? r.steuersatz;
+      return typeof satz === "number" && Number.isFinite(satz) && satz >= 0 && satz <= 100
+        ? { ustSatzProzent: satz }
+        : {};
+    })()),
     bruttoCent,
     waehrung,
     ...(Array.isArray(r.positionen) ? { positionen: positionenSicherKlonen(r.positionen) } : {}),

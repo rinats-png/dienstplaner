@@ -1637,7 +1637,12 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
       if (!z || typeof z !== "object") continue;
       const betragCent = Number.isSafeInteger(z.betragCent)
         ? z.betragCent
-        : (Number.isFinite(Number(z.betragEuro)) ? Math.round(Number(z.betragEuro) * 100) : null);
+        : (() => {
+          const n = Number(z.betragEuro);
+          if (!Number.isFinite(n) || n === 0) return null;
+          const abs = Number(Math.abs(n).toPrecision(15));
+          return (n < 0 ? -1 : 1) * Math.floor(abs * 100 + 0.5 + 1e-12);
+        })();
       if (!betragCent || betragCent <= 0) continue;
       let zielRechnungId = z.rechnungId || null;
       if (!zielRechnungId && typeof z.referenz === "string" && z.referenz.trim()) {
@@ -1762,7 +1767,12 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     const scopedMandantId = filterMandant ? (rl.mandantId || filterMandant) : rl.mandantId;
     const betragCent = Number.isSafeInteger(rl.betragCent)
       ? rl.betragCent
-      : (Number.isFinite(Number(rl.betragEuro)) ? Math.round(Number(rl.betragEuro) * 100) : null);
+      : (() => {
+        const n = Number(rl.betragEuro);
+        if (!Number.isFinite(n) || n === 0) return null;
+        const abs = Number(Math.abs(n).toPrecision(15));
+        return (n < 0 ? -1 : 1) * Math.floor(abs * 100 + 0.5 + 1e-12);
+      })();
     if (!betragCent || betragCent <= 0) continue;
     if (!rl.rechnungId) {
       const gebCent = Number.isSafeInteger(rl.gebuehrenCent)

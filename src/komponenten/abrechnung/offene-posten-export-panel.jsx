@@ -495,7 +495,7 @@ export function OffenePostenExportPanel({
         }
       } else {
         const gewaehlt = auswahl.find((r) => String(r.id) === String(korrekturRechnungId));
-        const rechnungUst = gewaehlt ? zahlOderNull(gewaehlt.ustSatzProzent ?? gewaehlt.ustSatz ?? gewaehlt.mwstSatz) : null;
+        const rechnungUst = gewaehlt ? zahlOderNull(gewaehlt.ustSatzProzent ?? gewaehlt.ustSatz ?? gewaehlt.mwstSatz ?? gewaehlt.steuersatz) : null;
         if (rechnungUst !== null) ustSatzProzent = rechnungUst;
       }
     }

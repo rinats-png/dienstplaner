@@ -1254,6 +1254,15 @@ export function sepaXmlEscape(wert) {
     .replaceAll("'", "&apos;");
 }
 
+function sepaXmlUnescape(wert) {
+  return String(wert ?? "")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&");
+}
+
 function centZuIsoBetrag(betragCent) {
   const euro = Math.trunc(betragCent / 100);
   const cent = String(betragCent % 100).padStart(2, "0");
@@ -1906,7 +1915,7 @@ export function sepaPain008StrukturPruefen(xml) {
     }
 
     const mndtMatches = [...tx.matchAll(/<MndtId>([^<]*)<\/MndtId>/g)];
-    if (mndtMatches.length !== 1 || mndtMatches[0][1].trim() === "") {
+    if (mndtMatches.length !== 1 || !mandatsReferenzPruefen(sepaXmlUnescape(mndtMatches[0][1])).ok) {
       maengel.push(`DrctDbtTxInf[${i}]: Pflichtfeld MndtId fehlt oder ist ungültig.`);
     }
 
@@ -2682,8 +2691,8 @@ function pain008DateiDetailPruefen(xml, opt = {}) {
       }
 
       const mndtMatches = [...tx.matchAll(/<MndtId>([^<]*)<\/MndtId>/g)];
-      if (mndtMatches.length !== 1 || mndtMatches[0][1].trim() === "") {
-        maengel.push(`PmtInf[${pIdx}].Tx[${i}]: MndtId fehlt oder ist leer.`);
+      if (mndtMatches.length !== 1 || !mandatsReferenzPruefen(sepaXmlUnescape(mndtMatches[0][1])).ok) {
+        maengel.push(`PmtInf[${pIdx}].Tx[${i}]: MndtId fehlt oder ist ungültig.`);
       }
       const dtMatches = [...tx.matchAll(/<DtOfSgntr>([^<]*)<\/DtOfSgntr>/g)];
       if (dtMatches.length !== 1 || !datumGueltig(dtMatches[0][1])) {
