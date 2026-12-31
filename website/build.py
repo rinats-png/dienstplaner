@@ -4150,7 +4150,7 @@ __DEMO_JS__
       if (BAENDER[i].bis === null || personen <= BAENDER[i].bis) return BAENDER[i].zuschlag;
     return BAENDER[BAENDER.length - 1].zuschlag;
   }
-  function cent(n) { var v = Number(n) || 0; return (v < 0 ? -1 : 1) * Math.round(Number((Math.abs(v) * 100).toPrecision(12))); }
+  function cent(n) { var v = Number(n) || 0; var r = Math.round(Number((Math.abs(v) * 100).toPrecision(12))); return r === 0 ? 0 : (v < 0 ? -r : r); }
   function eur(n) {
     return (cent(n) / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }

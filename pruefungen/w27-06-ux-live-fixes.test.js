@@ -48,6 +48,7 @@ describe("W27-06 Live-E2E-Fixes", () => {
       expect(centFn(1.005)).toBe(101);
       expect(centFn(0.145)).toBe(15);
       expect(centFn(-4.975)).toBe(-498);
+      expect(Object.is(centFn(-0.0001), 0)).toBe(true);
       expect(centFn(249 / 80)).toBe(311);
     } finally {
       rmSync(out, { recursive: true, force: true });
