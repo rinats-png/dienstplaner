@@ -134,7 +134,8 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-29 (Datenschutz/AGB-Bereinigung): Env-Bezeichner in datenschutz.html und Vorlagen-Hinweis in agb.html kundengerecht formuliert.
    Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 4 Rechtsseiten sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1).
    Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI).
-   Pin-Nachzug 2026-12-31 (W26-08 B-04): agb.html (§ 4 netto zzgl. gesetzl. USt, Regelbesteuerung, derzeit 19 % im Inland). */
+   Pin-Nachzug 2026-12-31 (W26-08 B-04): agb.html (§ 4 netto zzgl. gesetzl. USt, Regelbesteuerung, derzeit 19 % im Inland).
+   Pin-Nachzug 2026-12-31 (W30 Website #57 / W16): impressum.html (B-04 Regelbesteuerung / USt-IdNr. in Beantragung) und datenschutz.html (#ki: OP-10 IONOS AVV V1.4, OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "7e1823a6f396446d377a6266e26d2e1121150ded39f434970a426570f42b0e8a",
   "datenschutz.html": "1edc5e1cbe8898d36db9a2ecc32854d7389b36eb8e0a586940857e54acb13290",
