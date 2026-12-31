@@ -35,11 +35,14 @@ import {
   sepaSammelEinzugErstellen,
 } from "../server/lib/sepa-mandat.mjs";
 import {
+  KONFORMITAETS_HINWEIS,
+  XRechnungValidierungsFehler,
   xmlEscape,
   centZuDezimal,
   rechnungPdfErzeugen,
   xrechnungXmlErzeugen,
 } from "../server/lib/abrechnung/rechnung-pdf-erechnung.mjs";
+import { ibanNormalisieren } from "../server/lib/zahlungsadapter.mjs";
 
 const SYNTH_CRE_ISO = "2026-12-01T08:00:00.000Z";
 const SYNTH_DUE = "2026-12-21"; // Montag, TARGET2-Bankarbeitstag
@@ -368,5 +371,475 @@ describe("W-R10 / SEPA-Mandat & pain.008 Edge-Cases", () => {
     const xxe = basisXml.replace("<Document ", '<!DOCTYPE x [<!ENTITY e "boom">]><Document ');
     expect(sepaPain008StrukturPruefen(xxe).ok).toBe(false);
     expect(sepaPain008LaufValidieren({ modus: "synthetisch", xml: xxe }).ok).toBe(false);
+  });
+});
+
+/* ---------- Lokale kostenfreie XRechnung-3.0-UBL-Struktur- & Geschäftsregelprüfung ----------
+   Kein Ersatz für eine externe KoSIT-/Java-Validator-Zertifizierung! Prüft lokal
+   XML-Wohlgeformtheit, UBL-2.1-Kindreihenfolge, BigInt-Cent-Rechenregeln sowie
+   EN-16931-/BR-DE-Regeln (u. a. BR-DE-16, BR-DE-23/24/25, BR-DE-29/PEPPOL-R061,
+   BR-DE-30/31, BR-27, BR-E-10, BR-Z-10, BR-CO-10..18, BR-CO-25, IBAN MOD-97). */
+function dezimalZuBigIntCent(str) {
+  const m = /^(-?)(\d+)\.(\d{2})$/.exec(String(str ?? "").trim());
+  if (!m) throw new Error(`Kein gültiger 2-Nachkommastellen-Betrag: ${str}`);
+  const wert = BigInt(m[2]) * 100n + BigInt(m[3]);
+  return m[1] === "-" ? -wert : wert;
+}
+
+function rundeSteuerHalfUp(basisCent, prozentStr) {
+  const satz = dezimalZuBigIntCent(prozentStr);
+  const neg = basisCent < 0n;
+  const abs = neg ? -basisCent : basisCent;
+  const steuer = (abs * satz + 5000n) / 10000n;
+  return neg && steuer !== 0n ? -steuer : steuer;
+}
+
+function parseXmlBaum(xml) {
+  if (!xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')) {
+    throw new Error("XML-Prolog fehlt.");
+  }
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
+    throw new Error("DOCTYPE/ENTITY nicht zulässig.");
+  }
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFE\uFFFF]/.test(xml)) {
+    throw new Error("Unzulässiges XML-Steuer- oder Nichtzeichen.");
+  }
+  const body = xml.replace(/^<\?xml[^>]*\?>\s*/, "");
+  const tokenRe = /<\/?([A-Za-z_][\w:.-]*)((?:\s+[A-Za-z_][\w:.-]*="[^"]*")*)\s*(\/?)>/g;
+  const root = { tag: "#root", attrs: {}, children: [], text: "" };
+  const stack = [root];
+  let lastIndex = 0;
+  let match;
+  while ((match = tokenRe.exec(body)) !== null) {
+    const zwischen = body.slice(lastIndex, match.index);
+    if (/[<>]/.test(zwischen)) throw new Error(`Unmaskiertes < oder > im Text: ${zwischen.slice(0, 30)}`);
+    if (/&(?!(?:amp|lt|gt|quot|apos|#39|#\d+|#x[0-9a-fA-F]+);)/.test(zwischen)) {
+      throw new Error(`Unmaskiertes & im Text: ${zwischen.slice(0, 30)}`);
+    }
+    stack[stack.length - 1].text += zwischen;
+    lastIndex = tokenRe.lastIndex;
+    const [gesamt, tag, attrStr, selfClose] = match;
+    if (gesamt.startsWith("</")) {
+      const top = stack.pop();
+      if (!top || top.tag !== tag) throw new Error(`Ungeschlossenes oder vertauschtes Tag: ${tag}`);
+      continue;
+    }
+    const attrs = {};
+    const attrRe = /([A-Za-z_][\w:.-]*)="([^"]*)"/g;
+    let am;
+    while ((am = attrRe.exec(attrStr)) !== null) {
+      if (Object.hasOwn(attrs, am[1])) throw new Error(`Doppeltes Attribut ${am[1]} auf ${tag}`);
+      attrs[am[1]] = am[2];
+    }
+    const node = { tag, attrs, children: [], text: "" };
+    stack[stack.length - 1].children.push(node);
+    if (!selfClose) stack.push(node);
+  }
+  if (/[<>]/.test(body.slice(lastIndex))) throw new Error("Unmaskiertes Zeichen nach Wurzeltag.");
+  if (stack.length !== 1 || root.children.length !== 1) {
+    throw new Error("XML-Baum nicht wohlgeformt oder mehr als ein Wurzelelement.");
+  }
+  return root.children[0];
+}
+
+const xmlKinder = (node, tag) => node.children.filter((c) => c.tag === tag);
+const xmlKind = (node, tag) => node.children.find((c) => c.tag === tag) || null;
+const xmlText = (node, tag) => {
+  const k = xmlKind(node, tag);
+  return k ? k.text.trim() : "";
+};
+
+function pruefeKindReihenfolge(node, erlaubteReihenfolge, kontext) {
+  const fehler = [];
+  let maxIdx = -1;
+  for (const child of node.children) {
+    const idx = erlaubteReihenfolge.indexOf(child.tag);
+    if (idx === -1) {
+      fehler.push(`${kontext}: unerwartetes Element <${child.tag}>`);
+    } else if (idx < maxIdx) {
+      fehler.push(`${kontext}: ungültige UBL-Reihenfolge bei <${child.tag}>`);
+    } else {
+      maxIdx = idx;
+    }
+  }
+  return fehler;
+}
+
+function pruefeXrechnungUblStruktur(xml) {
+  const fehler = [];
+  let root;
+  try {
+    root = parseXmlBaum(xml);
+  } catch (e) {
+    return { ok: false, fehler: [`XML: ${e.message}`] };
+  }
+  const istCredit = root.tag === "CreditNote";
+  if (root.tag !== "Invoice" && !istCredit) {
+    return { ok: false, fehler: [`Unerwartetes Wurzelelement ${root.tag}`] };
+  }
+  const typeTag = istCredit ? "cbc:CreditNoteTypeCode" : "cbc:InvoiceTypeCode";
+  const lineTag = istCredit ? "cac:CreditNoteLine" : "cac:InvoiceLine";
+  const qtyTag = istCredit ? "cbc:CreditedQuantity" : "cbc:InvoicedQuantity";
+
+  fehler.push(...pruefeKindReihenfolge(root, [
+    "cbc:CustomizationID",
+    "cbc:ProfileID",
+    "cbc:ID",
+    "cbc:IssueDate",
+    ...(istCredit ? [] : ["cbc:DueDate"]),
+    typeTag,
+    "cbc:Note",
+    "cbc:DocumentCurrencyCode",
+    "cbc:BuyerReference",
+    "cac:InvoicePeriod",
+    "cac:BillingReference",
+    "cac:AccountingSupplierParty",
+    "cac:AccountingCustomerParty",
+    "cac:PaymentMeans",
+    "cac:PaymentTerms",
+    "cac:AllowanceCharge",
+    "cac:TaxTotal",
+    "cac:LegalMonetaryTotal",
+    lineTag,
+  ], root.tag));
+
+  // BR-DE-21 & BR-DE-17 & BR-DE-15
+  if (xmlText(root, "cbc:CustomizationID") !== "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0") {
+    fehler.push("BR-DE-21: CustomizationID entspricht nicht XRechnung 3.0");
+  }
+  const typeCode = xmlText(root, typeTag);
+  if (!(istCredit ? ["381"].includes(typeCode) : ["380", "384"].includes(typeCode))) {
+    fehler.push(`BR-DE-17: unzulässiger TypeCode ${typeCode}`);
+  }
+  if (!xmlText(root, "cbc:BuyerReference")) fehler.push("BR-DE-15: BuyerReference fehlt");
+
+  // Seller (BR-DE-2..7, BR-DE-16) & Reihenfolge
+  const sellerParty = xmlKind(xmlKind(root, "cac:AccountingSupplierParty") || { children: [] }, "cac:Party");
+  if (!sellerParty) {
+    fehler.push("BG-4: AccountingSupplierParty/Party fehlt");
+  } else {
+    fehler.push(...pruefeKindReihenfolge(sellerParty, [
+      "cbc:EndpointID",
+      "cac:PartyIdentification",
+      "cac:PostalAddress",
+      "cac:PartyTaxScheme",
+      "cac:PartyLegalEntity",
+      "cac:Contact",
+    ], "Supplier/Party"));
+    const addr = xmlKind(sellerParty, "cac:PostalAddress");
+    if (!addr || !xmlText(addr, "cbc:CityName")) fehler.push("BR-DE-3: Seller CityName fehlt");
+    if (!addr || !xmlText(addr, "cbc:PostalZone")) fehler.push("BR-DE-4: Seller PostalZone fehlt");
+    if (addr) {
+      fehler.push(...pruefeKindReihenfolge(addr, ["cbc:StreetName", "cbc:CityName", "cbc:PostalZone", "cac:Country"], "Supplier/PostalAddress"));
+    }
+    const contact = xmlKind(sellerParty, "cac:Contact");
+    if (!contact) {
+      fehler.push("BR-DE-2: Seller Contact fehlt");
+    } else {
+      fehler.push(...pruefeKindReihenfolge(contact, ["cbc:Name", "cbc:Telephone", "cbc:ElectronicMail"], "Supplier/Contact"));
+      if (!xmlText(contact, "cbc:Name")) fehler.push("BR-DE-5: Contact/Name fehlt");
+      if (!xmlText(contact, "cbc:Telephone")) fehler.push("BR-DE-6: Contact/Telephone fehlt");
+      if (!xmlText(contact, "cbc:ElectronicMail")) fehler.push("BR-DE-7: Contact/ElectronicMail fehlt");
+    }
+    const taxSchemes = xmlKinder(sellerParty, "cac:PartyTaxScheme");
+    const hatSteuerId = taxSchemes.some((ts) => {
+      const scheme = xmlText(xmlKind(ts, "cac:TaxScheme") || { children: [] }, "cbc:ID");
+      return (scheme === "VAT" || scheme === "FC") && Boolean(xmlText(ts, "cbc:CompanyID"));
+    });
+    if (!hatSteuerId) fehler.push("BR-DE-16: Seller VAT- oder FC-Steuerkennung fehlt");
+  }
+
+  // Buyer (BR-DE-8/9)
+  const buyerParty = xmlKind(xmlKind(root, "cac:AccountingCustomerParty") || { children: [] }, "cac:Party");
+  if (!buyerParty) {
+    fehler.push("BG-7: AccountingCustomerParty/Party fehlt");
+  } else {
+    const addr = xmlKind(buyerParty, "cac:PostalAddress");
+    if (!addr || !xmlText(addr, "cbc:CityName")) fehler.push("BR-DE-8: Buyer CityName fehlt");
+    if (!addr || !xmlText(addr, "cbc:PostalZone")) fehler.push("BR-DE-9: Buyer PostalZone fehlt");
+  }
+
+  // PaymentMeans (BR-DE-1, BR-DE-23, BR-DE-24, BR-DE-25, BR-DE-29/PEPPOL-R061, IBAN MOD-97)
+  const pmList = xmlKinder(root, "cac:PaymentMeans");
+  if (pmList.length === 0) {
+    fehler.push("BR-DE-1: PaymentMeans fehlt");
+  } else {
+    for (const pm of pmList) {
+      fehler.push(...pruefeKindReihenfolge(pm, [
+        "cbc:PaymentMeansCode",
+        "cbc:PaymentID",
+        "cac:CardAccount",
+        "cac:PayeeFinancialAccount",
+        "cac:PaymentMandate",
+      ], "PaymentMeans"));
+      const code = xmlText(pm, "cbc:PaymentMeansCode");
+      const payeeAcc = xmlKind(pm, "cac:PayeeFinancialAccount");
+      const cardAcc = xmlKind(pm, "cac:CardAccount");
+      const mandate = xmlKind(pm, "cac:PaymentMandate");
+      if (code === "30" || code === "58") {
+        if (!payeeAcc) fehler.push("BR-DE-23-a: PayeeFinancialAccount fehlt bei Überweisung");
+        if (cardAcc || mandate) fehler.push("BR-DE-23-b: CardAccount/PaymentMandate verboten bei Überweisung");
+      } else if (["48", "54", "55"].includes(code)) {
+        if (!cardAcc) fehler.push("BR-DE-24-a: CardAccount fehlt bei Kartenzahlung");
+        if (payeeAcc || mandate) fehler.push("BR-DE-24-b: PayeeFinancialAccount/PaymentMandate verboten bei Kartenzahlung");
+      } else if (code === "59") {
+        if (!mandate) fehler.push("BR-DE-25-a: PaymentMandate fehlt bei Lastschrift (59)");
+        if (payeeAcc || cardAcc) fehler.push("BR-DE-25-b: PayeeFinancialAccount/CardAccount verboten bei Lastschrift (59)");
+      }
+      if (payeeAcc) {
+        const iban = xmlText(payeeAcc, "cbc:ID");
+        if (!ibanNormalisieren(iban)) fehler.push("IBAN: PayeeFinancialAccount/ID ungültig (MOD-97)");
+      }
+      if (mandate) {
+        if (!xmlText(mandate, "cbc:ID")) fehler.push("BR-DE-29/PEPPOL-EN16931-R061: PaymentMandate/ID fehlt");
+        const payerAcc = xmlKind(mandate, "cac:PayerFinancialAccount");
+        if (payerAcc && !ibanNormalisieren(xmlText(payerAcc, "cbc:ID"))) {
+          fehler.push("BR-DE-31/IBAN: PayerFinancialAccount/ID ungültig (MOD-97)");
+        }
+      }
+    }
+  }
+
+  // AllowanceCharge (BG-20)
+  let sumAllow = 0n;
+  for (const ac of xmlKinder(root, "cac:AllowanceCharge")) {
+    fehler.push(...pruefeKindReihenfolge(ac, [
+      "cbc:ChargeIndicator",
+      "cbc:AllowanceChargeReason",
+      "cbc:Amount",
+      "cac:TaxCategory",
+    ], "AllowanceCharge"));
+    const betrag = dezimalZuBigIntCent(xmlText(ac, "cbc:Amount"));
+    if (xmlText(ac, "cbc:ChargeIndicator") === "false") sumAllow += betrag;
+    else fehler.push("AllowanceCharge: unerwarteter ChargeIndicator");
+  }
+
+  // TaxTotal & TaxSubtotal (BR-CO-14, BR-CO-17, BR-CO-18, BR-E-10, BR-Z-10)
+  const taxTotal = xmlKind(root, "cac:TaxTotal");
+  let taxTotalCent = 0n;
+  if (!taxTotal) {
+    fehler.push("BR-CO-14: TaxTotal fehlt");
+  } else {
+    taxTotalCent = dezimalZuBigIntCent(xmlText(taxTotal, "cbc:TaxAmount"));
+    const subtotals = xmlKinder(taxTotal, "cac:TaxSubtotal");
+    if (subtotals.length === 0) fehler.push("BR-CO-18: Mindestens ein TaxSubtotal erforderlich");
+    let subTaxSum = 0n;
+    for (const st of subtotals) {
+      fehler.push(...pruefeKindReihenfolge(st, ["cbc:TaxableAmount", "cbc:TaxAmount", "cac:TaxCategory"], "TaxSubtotal"));
+      const basis = dezimalZuBigIntCent(xmlText(st, "cbc:TaxableAmount"));
+      const steuer = dezimalZuBigIntCent(xmlText(st, "cbc:TaxAmount"));
+      subTaxSum += steuer;
+      const cat = xmlKind(st, "cac:TaxCategory");
+      const catId = cat ? xmlText(cat, "cbc:ID") : "";
+      const pct = cat ? xmlText(cat, "cbc:Percent") : "0.00";
+      const reason = cat ? (xmlText(cat, "cbc:TaxExemptionReason") || xmlText(cat, "cbc:TaxExemptionReasonCode")) : "";
+      if (steuer !== rundeSteuerHalfUp(basis, pct)) {
+        fehler.push(`BR-CO-17: TaxSubtotal Steuer (${steuer}) != gerundet (${rundeSteuerHalfUp(basis, pct)}) für ${catId}/${pct}`);
+      }
+      if (catId === "E" && !reason) fehler.push("BR-E-10: TaxExemptionReason fehlt für Kategorie E");
+      if (catId === "Z" && reason) fehler.push("BR-Z-10: TaxExemptionReason verboten für Kategorie Z");
+    }
+    if (taxTotalCent !== subTaxSum) fehler.push(`BR-CO-14: TaxTotal (${taxTotalCent}) != Summe TaxSubtotal (${subTaxSum})`);
+  }
+
+  // Lines (BR-16, BR-27, BR-CO-10)
+  const lines = xmlKinder(root, lineTag);
+  let sumLines = 0n;
+  for (const ln of lines) {
+    fehler.push(...pruefeKindReihenfolge(ln, [
+      "cbc:ID",
+      qtyTag,
+      "cbc:LineExtensionAmount",
+      "cac:Item",
+      "cac:Price",
+    ], lineTag));
+    sumLines += dezimalZuBigIntCent(xmlText(ln, "cbc:LineExtensionAmount"));
+    const price = xmlKind(ln, "cac:Price");
+    if (price) {
+      const priceCent = dezimalZuBigIntCent(xmlText(price, "cbc:PriceAmount"));
+      if (priceCent < 0n) fehler.push("BR-27: negatives PriceAmount verboten");
+    }
+  }
+  if (lines.length === 0) fehler.push("BR-16: Mindestens eine Rechnungsposition erforderlich");
+
+  // LegalMonetaryTotal (BR-CO-10, 11, 13, 15, 16, 25)
+  const lmt = xmlKind(root, "cac:LegalMonetaryTotal");
+  if (!lmt) {
+    fehler.push("BG-22: LegalMonetaryTotal fehlt");
+  } else {
+    fehler.push(...pruefeKindReihenfolge(lmt, [
+      "cbc:LineExtensionAmount",
+      "cbc:TaxExclusiveAmount",
+      "cbc:TaxInclusiveAmount",
+      "cbc:AllowanceTotalAmount",
+      "cbc:PayableAmount",
+    ], "LegalMonetaryTotal"));
+    const lineExt = dezimalZuBigIntCent(xmlText(lmt, "cbc:LineExtensionAmount"));
+    const taxExcl = dezimalZuBigIntCent(xmlText(lmt, "cbc:TaxExclusiveAmount"));
+    const taxIncl = dezimalZuBigIntCent(xmlText(lmt, "cbc:TaxInclusiveAmount"));
+    const allowTot = xmlKind(lmt, "cbc:AllowanceTotalAmount") ? dezimalZuBigIntCent(xmlText(lmt, "cbc:AllowanceTotalAmount")) : 0n;
+    const payable = dezimalZuBigIntCent(xmlText(lmt, "cbc:PayableAmount"));
+    if (lineExt !== sumLines) fehler.push(`BR-CO-10: LineExtensionAmount (${lineExt}) != Summe Zeilen (${sumLines})`);
+    if (allowTot !== sumAllow) fehler.push(`BR-CO-11: AllowanceTotalAmount (${allowTot}) != Summe AllowanceCharge (${sumAllow})`);
+    if (taxExcl !== lineExt - allowTot) fehler.push(`BR-CO-13: TaxExclusiveAmount (${taxExcl}) != ${lineExt - allowTot}`);
+    if (taxIncl !== taxExcl + taxTotalCent) fehler.push(`BR-CO-15: TaxInclusiveAmount (${taxIncl}) != ${taxExcl + taxTotalCent}`);
+    if (payable !== taxIncl) fehler.push(`BR-CO-16: PayableAmount (${payable}) != TaxInclusiveAmount (${taxIncl})`);
+    if (!istCredit && payable > 0n && !xmlText(root, "cbc:DueDate") && !xmlKind(root, "cac:PaymentTerms")) {
+      fehler.push("BR-CO-25: DueDate oder PaymentTerms fehlt bei PayableAmount > 0");
+    }
+  }
+
+  return { ok: fehler.length === 0, fehler };
+}
+
+function vollXrechnung(overrides = {}) {
+  const baseBetreiber = {
+    firma: "CENTRIC Testbetrieb GmbH",
+    strasse: "Hauptweg 10",
+    plz: "28195",
+    ort: "Bremen",
+    land: "DE",
+    email: "abrechnung@example.invalid",
+    kontaktName: "Buchhaltung Team",
+    telefon: "+49 421 000000",
+    ustId: "DE123456789",
+    steuernummer: "30/123/45678",
+    iban: SYNTHETISCHE_TEST_IBANS[0],
+    bic: "COBADEFFXXX",
+    glaeubigerId: SYNTHETISCHE_TEST_GLAEUBIGER_IDS[0],
+    kleinunternehmer: false,
+  };
+  return {
+    ...basisRechnung({
+      istTestrechnung: false,
+      status: "offen",
+      vertragId: "vt-xr30-01",
+      ...overrides,
+    }),
+    betreiber: { ...baseBetreiber, ...(overrides.betreiber || {}) },
+  };
+}
+
+describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung", () => {
+  it("besteht alle lokalen UBL-/EN-16931-/BR-DE-Regeln für Überweisung (58), FC-Steuernummer, AllowanceCharge & Mischsteuersätze", () => {
+    const erg = xrechnungXmlErzeugen(vollXrechnung({
+      rabattCent: 101,
+      rabattText: "Sonderrabatt",
+      positionen: [
+        { text: "Hauptpaket 19%", menge: "1", einzelCent: 10000, steuersatz: 19 },
+        { text: "Zusatzpaket 7%", menge: "2", einzelCent: 150, steuersatz: 7 },
+        { text: "Nullsatz-Position", menge: "1", einzelCent: 5000, steuersatz: 0 },
+        { text: "Aktionsabzug 19%", menge: "1", einzelCent: -500, steuersatz: 19 },
+      ],
+    }), { strict: true });
+
+    expect(erg.konformitaetsHinweis).toBe(KONFORMITAETS_HINWEIS);
+    expect(erg.konformitaetsHinweis).toContain("keine externe Zertifizierungs-/Validierungsbehauptung");
+    expect(erg.xml).toContain(`<cbc:Note>${KONFORMITAETS_HINWEIS}</cbc:Note>`);
+    expect(erg.xml).toContain("<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>");
+    expect(erg.xml).toContain("<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
+    expect(erg.xml).toContain("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
+    expect(pruefeXrechnungUblStruktur(erg.xml)).toEqual({ ok: true, fehler: [] });
+  });
+
+  it("erfüllt BR-DE-25-b (kein PayeeFinancialAccount bei Lastschrift 59), BR-DE-29/PEPPOL-R061 sowie optionale BR-DE-30/31", () => {
+    const erg = xrechnungXmlErzeugen(vollXrechnung({
+      mandatsRef: "MREF-XR30-001",
+      schuldnerIban: SYNTHETISCHE_TEST_IBANS[1],
+    }), { strict: true });
+
+    expect(erg.xml).toContain("<cbc:PaymentMeansCode>59</cbc:PaymentMeansCode>");
+    expect(erg.xml).not.toContain("<cac:PayeeFinancialAccount>");
+    expect(erg.xml).toContain("<cac:PaymentMandate>");
+    expect(erg.xml).toContain("<cbc:ID>MREF-XR30-001</cbc:ID>");
+    expect(erg.xml).toMatch(new RegExp(`<cac:PartyIdentification>\\s*<cbc:ID schemeID="SEPA">${SYNTHETISCHE_TEST_GLAEUBIGER_IDS[0]}</cbc:ID>\\s*</cac:PartyIdentification>`));
+    expect(erg.xml).toMatch(new RegExp(`<cac:PayerFinancialAccount>\\s*<cbc:ID>${SYNTHETISCHE_TEST_IBANS[1]}</cbc:ID>\\s*</cac:PayerFinancialAccount>`));
+    expect(pruefeXrechnungUblStruktur(erg.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Ungültige Schuldner-IBAN wird bei Lastschrift fail-closed abgewiesen
+    let err = null;
+    try {
+      xrechnungXmlErzeugen(vollXrechnung({
+        mandatsRef: "MREF-XR30-002",
+        schuldnerIban: "DE00370400440532013000",
+      }), { strict: true });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(err.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("BT-91")]));
+
+    // Im Entwurf wird eine ungültige Schuldner-IBAN nicht emittiert
+    const entwurf = xrechnungXmlErzeugen(vollXrechnung({
+      istTestrechnung: true,
+      mandatsRef: "MREF-XR30-002",
+      schuldnerIban: "DE00370400440532013000",
+    }));
+    expect(entwurf.en16931.ok).toBe(false);
+    expect(entwurf.xml).not.toContain("<cac:PayerFinancialAccount>");
+    expect(entwurf.xml).not.toContain("<cac:PayeeFinancialAccount>");
+
+    // Ungültige Gläubiger-ID (MOD-97) wird bei Lastschrift fail-closed abgewiesen und im Entwurf nicht emittiert
+    let errGid = null;
+    try {
+      xrechnungXmlErzeugen(vollXrechnung({
+        mandatsRef: "MREF-XR30-003",
+        betreiber: { glaeubigerId: "DE00ZZZ09999999999" },
+      }), { strict: true });
+    } catch (e) {
+      errGid = e;
+    }
+    expect(errGid).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(errGid.fehlend).toEqual(expect.arrayContaining([expect.stringContaining("BT-90")]));
+
+    const entwurfBadGid = xrechnungXmlErzeugen(vollXrechnung({
+      istTestrechnung: true,
+      mandatsRef: "MREF-XR30-003",
+      betreiber: { glaeubigerId: "DE00ZZZ09999999999" },
+    }));
+    expect(entwurfBadGid.en16931.ok).toBe(false);
+    expect(entwurfBadGid.xml).not.toContain("<cac:PartyIdentification>");
+  });
+
+  it("besteht BR-E-10, BR-Z-10, Rundungs-Grenzfälle (0,5 Cent) und BR-DE-24-Negativprobe im lokalen Prüfer", () => {
+    const klein = xrechnungXmlErzeugen(vollXrechnung({
+      rabattCent: 250,
+      betreiber: { ustId: "", kleinunternehmer: true },
+      positionen: [{ text: "§ 19 Leistung", menge: "1", einzelCent: 2500, steuersatz: 0 }],
+    }), { strict: true });
+    expect(pruefeXrechnungUblStruktur(klein.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Exakte 0,5-Cent-Rundungen für 19% (50 -> 9,5 -> 10) und 7% (150 -> 10,5 -> 11)
+    const rundung = xrechnungXmlErzeugen(vollXrechnung({
+      positionen: [
+        { text: "Half-Up 19%", menge: "1", einzelCent: 50, steuersatz: 19 },
+        { text: "Half-Up 7%", menge: "1", einzelCent: 150, steuersatz: 7 },
+      ],
+    }), { strict: true });
+    expect(rundung.summen.steuer).toBe("0.21");
+    expect(pruefeXrechnungUblStruktur(rundung.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Negativprobe: BR-DE-24-a/b wird vom lokalen Prüfer zuverlässig erkannt
+    const kartenMutiert = rundung.xml.replace("<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>", "<cbc:PaymentMeansCode>54</cbc:PaymentMeansCode>");
+    const kartenRes = pruefeXrechnungUblStruktur(kartenMutiert);
+    expect(kartenRes.ok).toBe(false);
+    expect(kartenRes.fehler).toEqual(expect.arrayContaining([
+      expect.stringContaining("BR-DE-24-a"),
+      expect.stringContaining("BR-DE-24-b"),
+    ]));
+
+    // Negativprobe: BR-DE-25-b wird zuverlässig erkannt, wenn BG-17 bei Code 59 auftaucht
+    const mandatMitBg17 = kartenMutiert
+      .replace("<cbc:PaymentMeansCode>54</cbc:PaymentMeansCode>", "<cbc:PaymentMeansCode>59</cbc:PaymentMeansCode>")
+      .replace("</cac:PaymentMeans>", "    <cac:PaymentMandate><cbc:ID>M1</cbc:ID></cac:PaymentMandate>\n  </cac:PaymentMeans>");
+    const mandatRes = pruefeXrechnungUblStruktur(mandatMitBg17);
+    expect(mandatRes.ok).toBe(false);
+    expect(mandatRes.fehler).toEqual(expect.arrayContaining([expect.stringContaining("BR-DE-25-b")]));
+
+    // Negativprobe: BR-DE-16 wird vom lokalen Prüfer erkannt
+    const ohneSteuerId = rundung.xml.replace(/<cac:PartyTaxScheme>[\s\S]*?<\/cac:PartyTaxScheme>/g, "");
+    expect(pruefeXrechnungUblStruktur(ohneSteuerId).fehler).toEqual(expect.arrayContaining([
+      expect.stringContaining("BR-DE-16"),
+    ]));
   });
 });

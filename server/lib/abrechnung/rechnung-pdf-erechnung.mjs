@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { pdfText, WINANSI } from "../angebot-pdf.mjs";
 import { htmlEscape, euroFormat } from "../testrechnung-html.mjs";
 import { ustg14PflichtfelderPruefen, USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
-import { ibanNormalisieren } from "../zahlungsadapter.mjs";
+import { glaeubigerIdNormalisieren, ibanNormalisieren } from "../zahlungsadapter.mjs";
 
 export const KONFORMITAETS_HINWEIS = "Technisch vorbereitet — keine externe Zertifizierungs-/Validierungsbehauptung";
 
@@ -841,6 +841,12 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const sellerIbanUngueltig = Boolean(sellerIbanRoh && !sellerIban);
   const sellerBic = sauberText(bt.bic, 30).replace(/\s+/g, "").toUpperCase();
   const mandatsRefXml = sauberText(r.mandatsRef, 35);
+  const sellerGlaeubigerIdRoh = sauberText(bt.glaeubigerId, 35);
+  const sellerGlaeubigerId = sellerGlaeubigerIdRoh ? (glaeubigerIdNormalisieren(sellerGlaeubigerIdRoh) || "") : "";
+  const sellerGlaeubigerIdUngueltig = Boolean(mandatsRefXml && sellerGlaeubigerIdRoh && !sellerGlaeubigerId);
+  const debtorIbanRoh = sauberText(r.schuldnerIban ?? r.payerIban ?? r.mandatIban, 60);
+  const debtorIban = debtorIbanRoh ? (ibanNormalisieren(debtorIbanRoh) || "") : "";
+  const debtorIbanUngueltig = Boolean(mandatsRefXml && debtorIbanRoh && !debtorIban);
   const brauchtSteuerId = summen.gruppen.some((g) => ["S", "Z", "E", "AE", "K", "G", "L", "M"].includes(g.kategorie));
   const sellerEndpoint = endpointAufloesen({
     endpointId: opt.sellerEndpointId ?? bt.endpointId,
@@ -865,6 +871,8 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   if (!sellerEmail) en16931Fehlend.push("BT-43 / BR-DE-7 (betreiber.email / Contact/ElectronicMail)");
   if (sellerIbanUngueltig) en16931Fehlend.push("BT-84 / IBAN-Syntax (betreiber.iban / PayeeFinancialAccount/ID)");
   else if (!mandatsRefXml && !sellerIban) en16931Fehlend.push("BT-84 / BR-DE-23-a (betreiber.iban / PayeeFinancialAccount/ID)");
+  if (sellerGlaeubigerIdUngueltig) en16931Fehlend.push("BT-90 / Gläubiger-ID-Syntax (betreiber.glaeubigerId / PartyIdentification/ID)");
+  if (debtorIbanUngueltig) en16931Fehlend.push("BT-91 / IBAN-Syntax (schuldnerIban / PayerFinancialAccount/ID)");
   if (!buyerAdr.ort) en16931Fehlend.push("BT-52 (ort / CityName)");
   if (!buyerAdr.plz) en16931Fehlend.push("BT-53 (plz / PostalZone)");
   if (buyerAdr.landUngueltig) en16931Fehlend.push("BT-55 (land / CountryCode)");
@@ -1017,6 +1025,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(sellerEndpoint.id ? [
       `      <cbc:EndpointID schemeID="${xmlEscape(sellerEndpoint.schemeID)}">${xmlEscape(sellerEndpoint.id)}</cbc:EndpointID>`,
     ] : []),
+    ...(mandatsRefXml && sellerGlaeubigerId ? [
+      "      <cac:PartyIdentification>",
+      `        <cbc:ID schemeID="SEPA">${xmlEscape(sellerGlaeubigerId)}</cbc:ID>`,
+      "      </cac:PartyIdentification>",
+    ] : []),
     "      <cac:PostalAddress>",
     ...(sellerAdr.strasse ? [`        <cbc:StreetName>${xmlEscape(sellerAdr.strasse)}</cbc:StreetName>`] : []),
     ...(sellerAdr.ort ? [`        <cbc:CityName>${xmlEscape(sellerAdr.ort)}</cbc:CityName>`] : []),
@@ -1066,7 +1079,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     "  <cac:PaymentMeans>",
     `    <cbc:PaymentMeansCode>${mandatsRefXml ? "59" : "58"}</cbc:PaymentMeansCode>`,
     ...(paymentId ? [`    <cbc:PaymentID>${xmlEscape(paymentId)}</cbc:PaymentID>`] : []),
-    ...(sellerIban ? [
+    ...(!mandatsRefXml && sellerIban ? [
       "    <cac:PayeeFinancialAccount>",
       `      <cbc:ID>${xmlEscape(sellerIban)}</cbc:ID>`,
       ...(sellerBic ? [`      <cac:FinancialInstitutionBranch><cbc:ID>${xmlEscape(sellerBic)}</cbc:ID></cac:FinancialInstitutionBranch>`] : []),
@@ -1075,6 +1088,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(mandatsRefXml ? [
       "    <cac:PaymentMandate>",
       `      <cbc:ID>${xmlEscape(mandatsRefXml)}</cbc:ID>`,
+      ...(debtorIban ? [
+        "      <cac:PayerFinancialAccount>",
+        `        <cbc:ID>${xmlEscape(debtorIban)}</cbc:ID>`,
+        "      </cac:PayerFinancialAccount>",
+      ] : []),
       "    </cac:PaymentMandate>",
     ] : []),
     "  </cac:PaymentMeans>",
