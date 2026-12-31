@@ -247,7 +247,7 @@ function morgenVon(heuteTag) {
    ========================================================================== */
 test("1. Industrie (Desktop + Mobil): anlagen, maschinenqual, kontimodelle, KontiGruppenZuordnung & Preisrechner 2026-12-11", async ({ browser }) => {
   // Aktuelle Preisversion 2026-12-21 (server/lib/preise.mjs) + historischer Vertragstest 2026-12-11
-  expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+  expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
   const pv = preisversion(AKTUELLE_PREISVERSION);
   expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(89);
   expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(249);
@@ -438,13 +438,18 @@ test("2. Klinik (Desktop + Mobil): bereitschaftsdienst, Prüffilter Bereitschaft
   const mBdRuhe = await serverMandant(dPage, "m-pilot");
   expect(mBdRuhe.einstellungen.branchenmodule.bereitschaftsdienst.parameter?.ruhezeitNachEinsatzStunden).toBe(11);
 
-  // Arbeitszeit-Wert neben Ist im Rechenkern (W20 / W20-A2)
+  // Arbeitszeit-Wert neben Ist im Rechenkern (W20 / W20-A2) — am Monatsletzten (z. B. 31.12. 20:00–06:00) auf Monat + Folgemonat aufgeteilt (4 h + 6 h = 10 h)
   const mBd = await serverMandant(dPage, "m-pilot");
   const ym = META.heuteTag.slice(0, 7);
+  const [jj, mm, tt] = META.heuteTag.split("-").map(Number);
+  const folgeYm = new Date(Date.UTC(jj, mm - 1, tt + 1)).toISOString().slice(0, 7);
   const mp1Obj = mBd.personen.find((p) => p.id === "mp1");
   const istMp1 = istStunden(mBd, mp1Obj, ym);
-  expect(istMp1?.bereitschaftArbeitszeit, "bereitschaftArbeitszeit neben Ist").toBe(10);
+  const istMp1Folge = folgeYm !== ym ? istStunden(mBd, mp1Obj, folgeYm) : null;
+  const summeBereitschaft = (istMp1?.bereitschaftArbeitszeit ?? 0) + (istMp1Folge?.bereitschaftArbeitszeit ?? 0);
+  expect(summeBereitschaft, "bereitschaftArbeitszeit neben Ist (Summe über Mitternacht/Monatswechsel)").toBe(10);
   expect(istMp1?.bereitschaftKonto, "kontoModus=aus ändert Konto nicht").toBeUndefined();
+  expect(istMp1Folge?.bereitschaftKonto, "kontoModus=aus ändert Konto im Folgemonat nicht").toBeUndefined();
 
   // Prüfansicht: neuer Filter „Bereitschaft“ (W20-A2)
   await geheZu(dPage, "Prüfung");
@@ -561,7 +566,7 @@ test("3. Pflege (Desktop + Mobil): bereichsplan, pflegequal Q3 b Parameter + Liv
   const pqParamsNach = pqNach.getByRole("group", { name: "Moduleinstellungen" });
   await expect(pqParamsNach.getByLabel(/Mindestzahl Fachkräfte je Dienst/)).toHaveValue("2");
   await expect(pqParamsNach.getByLabel(/Mindestzahl Pflegekräfte je Dienst/)).toHaveValue("3");
-  const hinweis = pqNach.locator('[role="note"]').first();
+  const hinweis = pqNach.locator('[role="note"]').filter({ hasText: /^Hinweis:/ }).first();
   await expect(hinweis, "Pflegequal Live-Hinweis role=note").toBeVisible({ timeout: 10_000 });
   await expect(hinweis).toContainText(/Hinweis:/);
   const mPf = await serverMandant(dPage, "m-pilot");
@@ -582,7 +587,7 @@ test("3. Pflege (Desktop + Mobil): bereichsplan, pflegequal Q3 b Parameter + Liv
   const pqMob = oberflaeche(mPage, "Pflegeniveaus im Dienst");
   await expect(pqMob.getByRole("group", { name: "Moduleinstellungen" }).getByLabel(/Mindestzahl Fachkräfte je Dienst/)).toHaveAttribute("inputmode", "numeric");
   await expect(pqMob.getByRole("group", { name: "Moduleinstellungen" }).getByLabel(/Mindestzahl Pflegekräfte je Dienst/)).toHaveAttribute("inputmode", "numeric");
-  await expect(pqMob.locator('[role="note"]').first()).toBeVisible();
+  await expect(pqMob.locator('[role="note"]').filter({ hasText: /^Hinweis:/ }).first()).toBeVisible();
   await keinUeberlauf(mPage, "Pflege Mobil Betrieb");
   expect(mFehler, "Pflege Mobil Fehler").toEqual([]);
   await mCtx.close();

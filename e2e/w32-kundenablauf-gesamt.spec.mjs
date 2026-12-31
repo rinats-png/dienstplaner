@@ -706,7 +706,7 @@ for (const profil of PROFILE) {
       schritt("Start");
 
       // Produktions-Konstanten unverändert
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -779,7 +779,7 @@ for (const profil of PROFILE) {
       expect(neuRaum).toBeTruthy();
       const kernPfad = path.join(env.daten, "centric", `${encodeURIComponent(`kern:${neuRaum}`)}.json`);
       const kernDaten = JSON.parse(await readFile(kernPfad, "utf8")).daten;
-      expect(kernDaten.mandanten[0].preisversion).toBe("2026-12-21");
+      expect(kernDaten.mandanten[0].preisversion).toBe("2026-12-24");
       expect(kernDaten.mandanten[0].pakete ?? []).toEqual([]);
 
       // Login als personengebundene Erstleitung im echten Browser + Reload
@@ -793,7 +793,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(lPage, `${profil.label} Leitung nach Reload`);
       const lToken = await tokenVon(lPage);
       const nachLogin = (await mandantLesen(lPage, "m-kunde")).m;
-      expect(nachLogin.preisversion).toBe("2026-12-21");
+      expect(nachLogin.preisversion).toBe("2026-12-24");
       expect(nachLogin.pakete).toEqual([]);
       expect(nachLogin.personen.some((p) => p.id === "l-kunde" && p.rolle === "leitung")).toBe(true);
 
@@ -887,11 +887,11 @@ for (const profil of PROFILE) {
 
       const paketKarte = (titel) => btPage.locator(".karte").filter({ hasText: titel }).filter({ hasText: /\/Monat|Zustand 3|im Grundpreis|Im Pilot gebucht/ }).first();
       const kInd = paketKarte("Industrie, Technik und Anlagen");
-      const kPfl = paketKarte("Pflege und Rettungsdienst");
+      const kPfl = paketKarte("Pflege");
       await expect(kInd).toContainText("+99");
       await expect(kPfl).toContainText("+49");
       await expect(kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" })).toBeEnabled();
-      await expect(kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" })).toBeEnabled();
+      await expect(kPfl.getByRole("switch", { name: "Paket Pflege" })).toBeEnabled();
 
       await warteSpeichern(btPage, () => kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" }).click());
       await expect(kInd).toContainText("Zustimmung erforderlich – nicht berechnet.");

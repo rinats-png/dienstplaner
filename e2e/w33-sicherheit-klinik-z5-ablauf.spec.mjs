@@ -729,7 +729,7 @@ for (const profil of PROFILE) {
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert (Z5 ohne Pilot, reale Sperren).
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -801,7 +801,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(btPage, `${profil.label} bt-pakete Klinik`);
 
       const kKlin = paketKarte("Klinik");
-      const kPfl = paketKarte("Pflege und Rettungsdienst");
+      const kPfl = paketKarte("Pflege");
       await expect(kKlin).toContainText("+149");
       await expect(kPfl).toContainText("+49");
       await warteSpeichern(btPage, () => kKlin.getByRole("switch", { name: "Paket Klinik" }).click());
@@ -815,14 +815,14 @@ for (const profil of PROFILE) {
         });
       });
 
-      await warteSpeichern(btPage, () => kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click());
+      await warteSpeichern(btPage, () => kPfl.getByRole("switch", { name: "Paket Pflege" }).click());
       await expect(kPfl).toContainText("Zustimmung erforderlich – nicht berechnet.");
       await warteSpeichern(btPage, async () => {
         await kPfl.getByRole("button", { name: "Zustimmung festhalten" }).click();
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Pflege und Rettungsdienst", "49 €"],
+          text: ["Pflege", "49 €"],
         });
       });
 
@@ -837,7 +837,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(btPage, `${profil.label} bt-pakete Klinik Bestand`);
       await expect(aufpreisKarte).toContainText(/Monatlicher Aufpreis\s*50(?:,00)?[\s\u00a0]€/);
       await expect(aufpreisKarte).toContainText("Im Tarif Enterprise sind 2 Branchenpakete inklusive (werden direkt abgezogen).");
-      await expect(aufpreisKarte).not.toContainText("Pflege und Rettungsdienst");
+      await expect(aufpreisKarte).not.toContainText("Pflege");
 
       await neuLaden(btPage);
       const mKNachBuchung = await mandantLesen(btPage, "m-klinik");

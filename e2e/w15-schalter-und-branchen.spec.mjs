@@ -3,7 +3,7 @@
    2. <MonatsKlaerungZugang /> (src/ansichten/lohnausgabe.jsx)
    3. Aktive Schalter: ALTPLAN_VORSCHAU, VORGABEN_PROBELAUF, LEITSTAND_HINWEISE,
       SCHICHTMODELL_PFLEGE, PLAN_NACHTRAG, VERTRETUNG_ART
-   4. Alle 12 Branchenmodule im Pilotbetrieb über alle 4 Pakete (sicherheit, pflege,
+   4. Alle 16 Branchenmodule im Pilotbetrieb über alle 4 Pakete (sicherheit, pflege,
       klinik, industrie) mit PAKET_FREIGABEN = {} unverändert.
 
    Aufruf: node e2e/w15-lauf.mjs */
@@ -520,7 +520,7 @@ test("4a. Sicherheit: posten, wachbuch (Mitbestimmung), objektbericht (Mitbestim
 
   await geheZu(page, "Betrieb");
   await expect(bereich(page)).toBeVisible({ timeout: 20_000 });
-  await expect(bereich(page).getByRole("article")).toHaveCount(12);
+  await expect(bereich(page).getByRole("article")).toHaveCount(16);
 
   // 1) posten
   await modulEinschalten(page, "Objektbezogene Posten");
