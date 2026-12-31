@@ -33,6 +33,8 @@ import {
   KI_KOSTEN_SIM_SCHRITTE,
   KI_KOSTEN_UNSYNC_TEXT,
   KI_KOSTEN_TZ_GOOGLE_HINWEIS,
+  formatEuro,
+  formatProzent,
   formatWarnungsText,
 } from "../src/ansichten/betreiber-ki-kosten.jsx";
 import { KiGeminiStatusKarte } from "../src/komponenten/ki-gemini-status-karte.jsx";
@@ -1280,6 +1282,101 @@ describe("W30-W03c: Praxistest-Budget & Geschützte Reserve", () => {
       expect(html, `Status ${status}`).toContain("Historischer Verbrauch getrennt erhalten (1,35 €)");
       pruefeKeineLeaks(html);
     }
+  });
+
+  it("zeigt bei fehlendem praxistest (undefined) ehrlich „Noch nicht synchronisiert“ ohne Fake-Zahlen", () => {
+    const html = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: {},
+    }));
+    expect(html).toContain('data-testid="ki-praxistest-unsync"');
+    const karteMatch = html.match(/data-testid="ki-praxistest-karte"[\s\S]*?<\/section>/);
+    const karteHtml = karteMatch ? karteMatch[0] : html;
+    expect(karteHtml).not.toContain("40,00 €");
+    expect(karteHtml).not.toContain("54,75 €");
+    expect(karteHtml).not.toContain("0,00 €");
+    pruefeKeineLeaks(karteHtml);
+  });
+
+  it("verhindert -0,00 € / -0,0 % bei -0, -1 und Überlauf (gesamtBudgetMikro + 1), stuft negativen Verbrauch nicht als ok ein und setzt Progressbar-ARIA", () => {
+    expect(formatEuro(-0)).toBe("0,00 €");
+    expect(formatEuro(-0.000001)).toBe("0,00 €");
+    expect(formatProzent(-0)).toBe("0,0 %");
+    expect(formatProzent(-0.04)).toBe("0,0 %");
+
+    // Fall A: mikro = -0
+    const htmlNegZero = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: {
+        praxistest: mkPraxistest({
+          gesamtVerbrauchtMikro: -0,
+          proPhase: {
+            erstlauf: { limitMikro: 20_000_000, verbrauchtMikro: -0, restMikro: 20_000_000, auslastungProzent: -0, hardStopErreicht: false },
+            wiederholung: { limitMikro: 10_000_000, verbrauchtMikro: -0, restMikro: 10_000_000, auslastungProzent: -0, hardStopErreicht: false },
+            belastungstest: { limitMikro: 10_000_000, verbrauchtMikro: -0, restMikro: 10_000_000, auslastungProzent: -0, hardStopErreicht: false },
+          },
+          historischerVerbrauchMikro: -0,
+        }),
+      },
+    }));
+    const karteNegZero = htmlNegZero.match(/data-testid="ki-praxistest-karte"[\s\S]*?<\/section>/)?.[0] || htmlNegZero;
+    expect(karteNegZero).not.toContain("-0,00 €");
+    expect(karteNegZero).not.toContain("-0,0 %");
+    expect(karteNegZero).toContain('role="progressbar"');
+    expect(karteNegZero).toContain('aria-label="Zweckgebundenes Gesamttestbudget"');
+    expect(karteNegZero).toContain('aria-valuemin="0"');
+    expect(karteNegZero).toContain('aria-valuemax="100"');
+    expect(karteNegZero).toContain('aria-valuenow="0"');
+    expect(karteNegZero).toContain('aria-valuetext="0,00 € von 40,00 €"');
+    // P3-1: Phasen-Balken zeigen wie Gesamttestbudget 50/75/90 %-Marken
+    const phaseErstlauf = karteNegZero.match(/data-testid="ki-pt-phase-erstlauf"[\s\S]*?<\/article>/)?.[0] || "";
+    expect(phaseErstlauf).toContain('title="Warnschwelle 50 %"');
+    expect(phaseErstlauf).toContain('title="Warnschwelle 75 %"');
+    expect(phaseErstlauf).toContain('title="Warnschwelle 90 %"');
+    expect(phaseErstlauf).toContain('title="Hard-Stop 100 %"');
+    expect(phaseErstlauf).toContain('aria-valuetext="0,00 € von 20,00 €"');
+
+    // Fall B: korrupter negativer Verbrauch (-1 Mikro)
+    const htmlNegEins = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: {
+        praxistest: mkPraxistest({
+          gesamtVerbrauchtMikro: -1,
+          proPhase: {
+            erstlauf: { limitMikro: 20_000_000, verbrauchtMikro: -1, restMikro: 20_000_001, auslastungProzent: -0.000005, hardStopErreicht: false },
+            wiederholung: { limitMikro: 10_000_000, verbrauchtMikro: 0, restMikro: 10_000_000, auslastungProzent: 0, hardStopErreicht: false },
+            belastungstest: { limitMikro: 10_000_000, verbrauchtMikro: 0, restMikro: 10_000_000, auslastungProzent: 0, hardStopErreicht: false },
+          },
+          historischerVerbrauchMikro: -1,
+        }),
+      },
+    }));
+    const gesamtNegEins = htmlNegEins.match(/data-testid="ki-pt-gesamt"[\s\S]*?<\/div>\s*<\/div>/)?.[0] || "";
+    const phaseNegEins = htmlNegEins.match(/data-testid="ki-pt-phase-erstlauf"[\s\S]*?<\/article>/)?.[0] || "";
+    expect(htmlNegEins).not.toContain("-0,00 €");
+    expect(htmlNegEins).not.toContain("-0,0 %");
+    expect(gesamtNegEins).toContain("c15-kik-meter-fill--warn");
+    expect(gesamtNegEins).not.toContain("c15-kik-meter-fill--ok");
+    expect(phaseNegEins).toContain("c15-kik-meter-fill--warn");
+    expect(phaseNegEins).not.toContain("c15-kik-meter-fill--ok");
+
+    // Fall C: Überlauf gesamtBudgetMikro + 1
+    const htmlUeber = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: {
+        praxistest: mkPraxistest({
+          gesamtBudgetMikro: 40_000_000,
+          gesamtVerbrauchtMikro: 40_000_001,
+        }),
+      },
+    }));
+    const gesamtUeber = htmlUeber.match(/data-testid="ki-pt-gesamt"[\s\S]*?<\/div>\s*<\/div>/)?.[0] || "";
+    expect(gesamtUeber).not.toContain("-0,00 €");
+    expect(gesamtUeber).not.toContain("-0,0 %");
+    expect(gesamtUeber).toContain("c15-kik-meter-fill--danger");
+    expect(gesamtUeber).toContain('aria-valuenow="100"');
+    expect(gesamtUeber).toContain('aria-valuetext="40,00 € von 40,00 €"');
+    expect(gesamtUeber).toContain("Rest: 0,00 €");
   });
 });
 

@@ -887,6 +887,7 @@
 
 .c15-kik-budget-kopf {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--v4-abstand-2);
@@ -1300,6 +1301,15 @@
   .c15-kik-guthaben-status,
   .c15-kik-pt-hinweise {
     border-color: CanvasText;
+  }
+
+  .c15-kik-meter {
+    border-color: CanvasText;
+  }
+
+  .c15-kik-meter-mark {
+    background: CanvasText;
+    opacity: 1;
   }
 
   .c15-kik-meter-fill,

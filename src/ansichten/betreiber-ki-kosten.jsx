@@ -182,7 +182,8 @@ function istZahl(v) {
 
 export function formatEuro(v) {
   if (!istZahl(v)) return "—";
-  return `${v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  const normalisiert = Math.round(Math.abs(v) * 100) === 0 ? 0 : v;
+  return `${normalisiert.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
 export function formatEuroPraezise(v) {
@@ -206,7 +207,8 @@ export function formatZahl(v) {
 
 export function formatProzent(v) {
   if (!istZahl(v)) return "—";
-  return `${v.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+  const normalisiert = Math.abs(v) < 0.05 ? 0 : v;
+  return `${normalisiert.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
 }
 
 export function formatLatenz(v) {
@@ -909,7 +911,32 @@ export const PRAXISTEST_PHASEN = Object.freeze([
 ]);
 
 function mikroZuEuro(mikro) {
-  return istZahl(mikro) ? mikro / 1_000_000 : null;
+  if (!istZahl(mikro)) return null;
+  const e = mikro / 1_000_000;
+  return e === 0 ? 0 : e;
+}
+
+function normalisiereNull(v) {
+  return istZahl(v) && v === 0 ? 0 : v;
+}
+
+function PraxistestMeterMarken({ warnstufenProzent }) {
+  return (
+    <>
+      {warnstufenProzent
+        .filter((pct) => pct > 0 && pct < 100)
+        .map((pct, idx) => (
+          <span
+            key={`${pct}-${idx}`}
+            className="c15-kik-meter-mark"
+            style={{ left: `${begrenzeProzent(pct)}%` }}
+            title={`Warnschwelle ${formatGanzProzent(pct)}`}
+            aria-hidden="true"
+          />
+        ))}
+      <span className="c15-kik-meter-mark c15-kik-meter-mark--100" title="Hard-Stop 100 %" aria-hidden="true" />
+    </>
+  );
 }
 
 function formatGanzProzent(v) {
@@ -950,11 +977,13 @@ export function normalisierePraxistest(roh) {
   const gesamtBudgetEuro = mikroZuEuro(roh.gesamtBudgetMikro);
   const gesamtVerbrauchtEuro = mikroZuEuro(roh.gesamtVerbrauchtMikro);
   const gesamtRestEuro = (istZahl(roh.gesamtBudgetMikro) && istZahl(roh.gesamtVerbrauchtMikro))
-    ? (roh.gesamtBudgetMikro - roh.gesamtVerbrauchtMikro) / 1_000_000
+    ? mikroZuEuro(roh.gesamtBudgetMikro - roh.gesamtVerbrauchtMikro)
     : null;
   const gesamtProzent = (istZahl(roh.gesamtBudgetMikro) && roh.gesamtBudgetMikro > 0 && istZahl(roh.gesamtVerbrauchtMikro))
-    ? (roh.gesamtVerbrauchtMikro / roh.gesamtBudgetMikro) * 100
+    ? normalisiereNull((roh.gesamtVerbrauchtMikro / roh.gesamtBudgetMikro) * 100)
     : null;
+  const gesamtNegativ = (istZahl(roh.gesamtVerbrauchtMikro) && roh.gesamtVerbrauchtMikro < 0)
+    || (gesamtProzent !== null && gesamtProzent < 0);
 
   const phasenRoh = (roh.proPhase && typeof roh.proPhase === "object") ? roh.proPhase : {};
   const phasen = PRAXISTEST_PHASEN.map((def) => {
@@ -962,17 +991,19 @@ export function normalisierePraxistest(roh) {
     const limitEuro = mikroZuEuro(p.limitMikro);
     const verbrauchtEuro = mikroZuEuro(p.verbrauchtMikro);
     const restEuro = istZahl(p.restMikro)
-      ? p.restMikro / 1_000_000
-      : ((istZahl(p.limitMikro) && istZahl(p.verbrauchtMikro)) ? (p.limitMikro - p.verbrauchtMikro) / 1_000_000 : null);
+      ? mikroZuEuro(p.restMikro)
+      : ((istZahl(p.limitMikro) && istZahl(p.verbrauchtMikro)) ? mikroZuEuro(p.limitMikro - p.verbrauchtMikro) : null);
     const prozent = istZahl(p.auslastungProzent)
-      ? p.auslastungProzent
+      ? normalisiereNull(p.auslastungProzent)
       : ((istZahl(p.limitMikro) && p.limitMikro > 0 && istZahl(p.verbrauchtMikro))
-        ? (p.verbrauchtMikro / p.limitMikro) * 100
+        ? normalisiereNull((p.verbrauchtMikro / p.limitMikro) * 100)
         : null);
     const hardStopErreicht = p.hardStopErreicht === true;
+    const phaseNegativ = (istZahl(p.verbrauchtMikro) && p.verbrauchtMikro < 0)
+      || (prozent !== null && prozent < 0);
     const stufe = hardStopErreicht || (prozent !== null && prozent >= 100)
       ? "danger"
-      : (prozent !== null && prozent >= 75 ? "warn" : (prozent !== null ? "ok" : "neutral"));
+      : (phaseNegativ || (prozent !== null && prozent >= 75) ? "warn" : (prozent !== null ? "ok" : "neutral"));
     return {
       id: def.id,
       label: def.label,
@@ -1005,7 +1036,7 @@ export function normalisierePraxistest(roh) {
     gesamtProzent,
     gesamtStufe: statusKey === "hard_stop" || (gesamtProzent !== null && gesamtProzent >= 100)
       ? "danger"
-      : (gesamtProzent !== null && gesamtProzent >= 75 ? "warn" : (gesamtProzent !== null ? "ok" : "neutral")),
+      : (gesamtNegativ || (gesamtProzent !== null && gesamtProzent >= 75) ? "warn" : (gesamtProzent !== null ? "ok" : "neutral")),
     phasen,
     tagesGrenzeEuro: mikroZuEuro(roh.tagesGrenzeMikro),
     heuteVerbrauchtEuro: mikroZuEuro(roh.heuteVerbrauchtMikro),
@@ -1178,16 +1209,7 @@ function PraxistestBudgetKarte({ praxistest }) {
               aria-valuetext={`${formatEuro(pt.gesamtVerbrauchtEuro)} von ${formatEuro(pt.gesamtBudgetEuro)}`}
             >
               <div className={`c15-kik-meter-fill c15-kik-meter-fill--${pt.gesamtStufe}`} style={{ width: `${gesamtBreite}%` }} />
-              {pt.warnstufenProzent.map((pct) => (
-                <span
-                  key={pct}
-                  className="c15-kik-meter-mark"
-                  style={{ left: `${begrenzeProzent(pct)}%` }}
-                  title={`Warnschwelle ${formatGanzProzent(pct)}`}
-                  aria-hidden="true"
-                />
-              ))}
-              <span className="c15-kik-meter-mark c15-kik-meter-mark--100" title="Hard-Stop 100 %" aria-hidden="true" />
+              <PraxistestMeterMarken warnstufenProzent={pt.warnstufenProzent} />
             </div>
             <div className="c15-kik-budget-zahlen">
               <span>Verbraucht / Limit: {formatEuro(pt.gesamtVerbrauchtEuro)} / {formatEuro(pt.gesamtBudgetEuro)}</span>
@@ -1225,9 +1247,7 @@ function PraxistestBudgetKarte({ praxistest }) {
                     aria-valuetext={`${formatEuro(phase.verbrauchtEuro)} von ${formatEuro(phase.limitEuro)}`}
                   >
                     <div className={`c15-kik-meter-fill c15-kik-meter-fill--${phase.stufe}`} style={{ width: `${breite}%` }} />
-                    <span className="c15-kik-meter-mark c15-kik-meter-mark--75" title="Warnschwelle 75 %" aria-hidden="true" />
-                    <span className="c15-kik-meter-mark c15-kik-meter-mark--90" title="Kritische Schwelle 90 %" aria-hidden="true" />
-                    <span className="c15-kik-meter-mark c15-kik-meter-mark--100" title="Limit 100 %" aria-hidden="true" />
+                    <PraxistestMeterMarken warnstufenProzent={pt.warnstufenProzent} />
                   </div>
                   <div className="c15-kik-budget-zahlen">
                     <span>Verbraucht: {formatEuro(phase.verbrauchtEuro)}</span>
