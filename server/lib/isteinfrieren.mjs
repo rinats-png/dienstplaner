@@ -955,7 +955,7 @@ export function* istEinfrierenSchritte(m, monat) {
   const b = { v: FREEZE_SCHEMA, da: verzeichnis,
     /* Die wirksamen Lohnarten (WP-16, Nachtrag dritter Review M-1/N-d): ohne eigene die Standardnummern — nie null,
        sonst griffen später angelegte Lohnarten rückwirkend. Zuschlagsregeln ohne Regeln: [] statt null. */
-    la: objekt(m.lohnarten) ? m.lohnarten : LOHNARTEN_STD, zs: Array.isArray(m.zuschlaege) ? m.zuschlaege : [],
+    la: objekt(m.lohnarten) ? structuredClone(m.lohnarten) : structuredClone(LOHNARTEN_STD), zs: Array.isArray(m.zuschlaege) ? m.zuschlaege : [],
     rv: RECHEN_STAND, ...(vo.length ? { vo } : {}), ...(Object.keys(vs).length ? { vs } : {}),
     /* W9-Lohn 4: nur mit abweichender Zuschlagsbasis (sonst byte-gleich wie bisher). */
     ...(ctx.zb ? { zb: ctx.zb } : {}) };

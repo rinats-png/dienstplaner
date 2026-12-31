@@ -131,9 +131,10 @@ export async function planvorschlagErklaerungHolen(anfrage, laden = SP.planvorsc
     if (r && r.status === 403) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVerboten };
     if (r && r.status === 400) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungUngueltig };
     if (r && r.status === 429) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungZuViele };
-    if (r && r.status === 503) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend };
     return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungFehler };
-  } catch {
+  } catch (err) {
+    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend };
     return { ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungFehler };
   }
 }

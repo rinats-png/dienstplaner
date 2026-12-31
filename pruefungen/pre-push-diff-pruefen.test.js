@@ -11,6 +11,8 @@ import {
   planePruefungen,
   ermittleE2eVorschlaege,
   e2eBefehlFuerSpec,
+  win32ArgQuoten,
+  baueSpawnAufruf,
   haupt,
 } from "../werkzeug/ci/pre-push-diff-pruefen.mjs";
 import { zeilenDeltaMeldung } from "./v4-querschnitt-diagnose.mjs";
@@ -182,6 +184,29 @@ describe("pre-push-diff-pruefen: Ausführung und Exit-Codes", () => {
     expect(aufgerufen).toContain("npx vitest run pruefungen/ci-abdeckung.test.js pruefungen/ci-aufteilung.test.js");
     expect(zeilen.join("\n")).toContain("FEHLER");
     expect(zeilen.join("\n")).toContain("volle GitHub-CI");
+  });
+
+  it("quotiert win32-Spawn-Argumente sauber für cmd.exe und belässt POSIX ohne shell", () => {
+    expect(win32ArgQuoten("npx")).toBe("npx");
+    expect(win32ArgQuoten("--testTimeout=120000")).toBe("--testTimeout=120000");
+    expect(win32ArgQuoten("")).toBe('""');
+    expect(win32ArgQuoten("pfad mit leerzeichen/test.js")).toBe('"pfad mit leerzeichen/test.js"');
+    expect(win32ArgQuoten("a b\\")).toBe('"a b\\\\"');
+    expect(win32ArgQuoten("a&b|c")).toBe('"a&b|c"');
+    expect(win32ArgQuoten('a"b&calc')).toBe('^"a\\^"b^&calc^"');
+    expect(win32ArgQuoten("a%PATH%!X!")).toBe('^"a^%PATH^%^!X^!^"');
+    expect(() => win32ArgQuoten("a\nb")).toThrow(/Steuerzeichen/);
+    expect(() => win32ArgQuoten("a\0b")).toThrow(/Steuerzeichen/);
+    expect(baueSpawnAufruf(["npx", "vitest", "run", "a b/test.js"], "win32")).toEqual({
+      befehl: 'npx vitest run "a b/test.js"',
+      args: [],
+      optionen: { shell: true },
+    });
+    expect(baueSpawnAufruf(["npx", "vitest", "run", "a b/test.js"], "linux")).toEqual({
+      befehl: "npx",
+      args: ["vitest", "run", "a b/test.js"],
+      optionen: {},
+    });
   });
 
   it("gibt mit --nur-listen Exit 0 ohne Befehlsausführung zurück und funktioniert real per CLI", () => {

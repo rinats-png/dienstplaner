@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { e2eAusgabePfade, e2eAxeDir } from "../e2e/umgebung.mjs";
 import {
+  entquoteYaml,
   parseWorkflowShards,
   bewerteBalance,
   pruefeShardBalance,
@@ -362,6 +363,26 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
 
   describe("W73 Shard-Balance-Prüfer (werkzeug/ci/shard-balance-pruefen.mjs)", () => {
     const BALANCE_CLI = path.join(WURZEL, "werkzeug", "ci", "shard-balance-pruefen.mjs");
+
+    it("entfernt unquotierte Inline-YAML-Kommentare auch nach quotierten Skalaren und behält `#` in Anführungszeichen", () => {
+      expect(entquoteYaml('"Vitest #1" # kommentar')).toBe("Vitest #1");
+      expect(entquoteYaml("'it''s # ok' # kommentar")).toBe("it's # ok");
+      expect(entquoteYaml('"echo \\"hi #1\\"" # kommentar')).toBe('echo \\"hi #1\\"');
+      expect(entquoteYaml("wert # kommentar")).toBe("wert");
+      expect(entquoteYaml('"a" "b"')).toBe('"a" "b"');
+      const parsed = parseWorkflowShards([
+        "jobs:",
+        "  vitest-1:",
+        "    env:",
+        '      E2E_MODE: "shard #1" # aktiv',
+        "    steps:",
+        "      - name: 'Schritt #1' # hinweis",
+        '        run: "echo ok #1" # nachkommentar',
+        "",
+      ].join("\n"));
+      expect(parsed.jobs["vitest-1"].env.E2E_MODE).toBe("shard #1");
+      expect(parsed.jobs["vitest-1"].steps[0]).toEqual({ name: "Schritt #1", run: "echo ok #1" });
+    });
 
     it("parst reale CI-v2-Workflow-Struktur (12 Vitest- & 8 Playwright-Shards)", () => {
       const yml = readFileSync(path.join(WURZEL, ".github", "workflows", "pruefung.yml"), "utf8");

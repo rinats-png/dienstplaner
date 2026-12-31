@@ -409,6 +409,7 @@ html[data-v4-app] .p0-zeile-aktion .btn,
 
 .p0-auto-bestaetigung {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--v4-r-mittel);
@@ -459,6 +460,8 @@ html[data-v4-app] .p0-zeile-aktion .btn,
   line-height: 1.45;
   color: var(--v4-dim);
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Mobil >= 320 px: 0 px horizontaler Überlauf, daumenfreundliche Stapel */

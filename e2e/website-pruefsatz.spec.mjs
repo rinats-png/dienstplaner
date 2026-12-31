@@ -666,7 +666,7 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
     await maZahl.fill("501");
     await expect(page.locator("#stufe-praefix")).toBeEmpty();
     await expect(page.locator("#stufe")).toHaveText("Individual");
-    await expect(page.locator("#summe")).toHaveText("ab 1.299,00");
+    await expect(page.locator("#summe")).toHaveText("ab 1.299,00\u00a0€");
     await expect(page.locator("#zeilen")).toBeHidden();
     await expect(page.locator("#zeilen")).toBeEmpty();
     await expect(page.locator("#jekopf")).toContainText("Ab 501 aktiven Mitarbeitenden");

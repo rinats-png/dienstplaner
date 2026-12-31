@@ -241,6 +241,11 @@ describe("tabellen.mjs — leere, binäre, korrupte und übergroße Tabellen ohn
     expect(formeln.zeilen[0][1]).toBe("'=SUM(1)");
     expect(formeln.zeilen[0][2]).toBe("'+=cmd");
     expect(formeln.neutralisierteFormeln).toBe(2);
+
+    // Einzelnes Anführungszeichen mitten in einem unzitierten Feld darf Folgedatenzeilen nicht verschlucken
+    const mitteQuote = extrahiereCsvTabelle(Buffer.from('Name;2026-11-01\nA"B;F\nBen;S\n'));
+    expect(mitteQuote.zeilen).toEqual([['A"B', "F"], ["Ben", "S"]]);
+    expect(mitteQuote.hinweise.some((h) => h.includes("Anführungszeichen"))).toBe(true);
   });
 
   it("extrahierePdfText und extrahiereXlsxHinweise werfen bei korrupten Bytes keine Exceptions", () => {

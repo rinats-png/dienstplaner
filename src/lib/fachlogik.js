@@ -1883,7 +1883,9 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
       einzel: "", betrag: "" });
 
   const bt = { ...BETREIBER_LEER, ...(db.betreiber || {}) };
-  const steuersatz = bt.kleinunternehmer === true ? 0 : bt.steuersatz;
+  const steuersatz = bt.kleinunternehmer === true
+    ? 0
+    : (typeof bt.steuersatz === "number" && Number.isFinite(bt.steuersatz) ? bt.steuersatz : BETREIBER_LEER.steuersatz);
   const steuer = bt.kleinunternehmer === true
     ? 0
     : Number((BigInt(Math.round(Math.max(0, netto) * 100)) * BigInt(Math.round(Math.max(0, steuersatz) * 100)) + 5000n) / 10000n) / 100;
@@ -4053,10 +4055,11 @@ export function bereitschaftsplan(m, ab, tage = 14) {
  */
 /* Suchwörter der Schnellsuche je Sprungziel (klein geschrieben, Wortanfang zählt). */
 export const SUCHWOERTER = {
+  start: ["priorität", "prioritäten", "nachricht", "nachrichten"],
   antraege: ["urlaub", "abwesenheit", "antrag", "freizeitausgleich", "überstundenabbau", "sonderurlaub"],
   meine: ["krank", "krankmeldung", "meine dienste", "stundenkonto", "zeiten bestätigen"],
   boerse: ["tausch", "tauschen", "dienst tauschen", "abgeben"],
-  offene: ["lücke", "unbesetzt", "einspringen"],
+  offene: ["lücke", "unbesetzt", "einspringen", "ausfall", "ersatz"],
   plan: ["dienstplan", "schichtplan", "plan"],
   jahr: ["urlaubsplanung", "jahresplan", "abwesenheiten"],
   wuensche: ["wunsch", "sperrdienst", "frei wünschen"],
@@ -4068,7 +4071,7 @@ export const SUCHWOERTER = {
   uebergabe: ["schichtübergabe", "postenübergabe"],
   selbstplan: ["eintragen", "selbst planen"],
   nachweis: ["stundenzettel", "arbeitszeitnachweis"],
-  abrechnung: ["lohn", "zuschläge"],
+  abrechnung: ["lohn", "zuschläge", "konto", "konten", "zeitkonto", "zeitkonten"],
   einstellungen: ["benachrichtigung"],
   aushang: ["aushang", "brett", "mitteilung"],
 };

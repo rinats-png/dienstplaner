@@ -56,9 +56,12 @@ export async function gutachtenHolen(ym, laden = gutachtenLaden, opt = null) {
     if (r && r.status === 429) return { ergebnis: null, meldung: GUTACHTEN_UI.zuViele };
     if (r && r.status === 404) return { ergebnis: null, meldung: GUTACHTEN_UI.aus };
     if (r && r.status === 403) return { ergebnis: null, meldung: GUTACHTEN_UI.verboten };
-    if (r && r.status === 503) return { ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend };
     return { ergebnis: null, meldung: GUTACHTEN_UI.fehler };
-  } catch { return { ergebnis: null, meldung: GUTACHTEN_UI.fehler }; }
+  } catch (err) {
+    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend };
+    return { ergebnis: null, meldung: GUTACHTEN_UI.fehler };
+  }
 }
 
 /** Zahlen zum Verbessern-Modus aus dem Planer-Auftrag; null: nicht zustande gekommen oder überholt (`gilt`). Höchstens rund zwei Minuten. */

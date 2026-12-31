@@ -247,6 +247,7 @@ describe("P30-W05: Determinismus <-> Gemini-Adapter-Parität (F10..F18 & BE-02)"
     expect(kern18b).toEqual(r18Ohne);
     expect(z18b).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "Entwurf Gutachten.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });
