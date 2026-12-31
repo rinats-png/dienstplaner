@@ -180,13 +180,13 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
                     Alle ablehnen</Btn>
                   <Btn size="sm" kind="quiet" onClick={() => setGewaehlt([])}>Auswahl leeren</Btn>
                 </div>
-              ) : (
+              ) : alle.length > 0 ? (
                 <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 11.5, color: C.dim }}>
                   <span><kbd className="taste">J</kbd> <kbd className="taste">K</kbd> blättern</span>
                   <span><kbd className="taste">G</kbd> genehmigen</span>
                   <span><kbd className="taste">A</kbd> ablehnen</span>
                   <span><kbd className="taste">␣</kbd> wählen</span>
-                </div>)}
+                </div>) : null}
             </div>
 
             <div ref={liste} data-c15-liste="" style={{ maxHeight: "calc(100vh - 260px)", overflowY: "auto" }}>
@@ -313,7 +313,7 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
                         <div style={{ height: 12, borderRadius: "var(--v4-r-klein)", background: C.bg,
                           position: "relative", overflow: "hidden" }}>
                           <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${Math.min(100, w.quote)}%`,
-                            background: `${farbe}2E`, borderRight: `2px solid ${farbe}`,
+                            background: `${farbe}2E`, borderRight: w.quote > 0 || w.abwesend > 0 ? `2px solid ${farbe}` : "none",
                             transition: "width .25s" }} />
                         </div>
                       </div>
