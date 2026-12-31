@@ -7,6 +7,7 @@
    ========================================================================== */
 import { isoKalendertag } from "../../server/lib/betriebszeit.mjs";
 import { heute } from "./datum.js";
+import { sitzRolle } from "./planer-oberflaeche.js";
 
 const BEKANNT = ["lohnartenEditor", "mehrarbeitWahl", "zuschlagsbasis", "zweiteFreigabe", "storno", "klaerung", "ausnahmeGesetzlich", "freigabePerson"];
 const LF_KARENZ_TAGE = 14;
@@ -37,7 +38,7 @@ export function hatLohnfreigabeEinzelrecht(sitz, heuteTag = heute()) {
   const tag = isoKalendertag(heuteTag);
   if (!tag) return false;
   const p = sitz.person;
-  if (!personAktiv(p, tag) || p.rolle !== "planer") return false;
+  if (!personAktiv(p, tag) || sitzRolle(sitz) !== "planer") return false;
   const r = p.lohnfreigabe;
   if (!istObjekt(r) || r.rolle !== p.rolle || !isoKalendertag(r.am)) return false;
   let ab = r.am;

@@ -769,10 +769,7 @@ export async function epocheErhoehen(store, accountId) {
   /* SI-P1 / PB-41 (E-21): Ein Sicherheitsreset beendet die Sicherungsschlüssel und die eigenen Kalender-Feeds dauerhaft. */
   if (erg && erg.ok) {
     const sk = await schluesselDesKontosWiderrufen(accountId, "sicherheitsreset");
-    const kalenderFeeds = await accountFeedBindungen(store, accountId)
-      .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
-      .catch(() => ({ widerrufen: 0, fehler: 1 }));
-    kalenderFeedWarnung("sicherheitsreset", kalenderFeeds);
+    const kalenderFeeds = await accountFeedsBeiEpocheWiderrufen(store, accountId, "sicherheitsreset");
     return { ...erg, sicherungsschluessel: sk, kalenderFeeds };
   }
   return erg;
