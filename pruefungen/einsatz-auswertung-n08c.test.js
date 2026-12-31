@@ -230,4 +230,79 @@ describe("W19-02 Hardening: Sperren, aktive Leitung, beschädigte Ablage, UTF-8-
     const rohRes = await ruf(l.token, "nachweise=1");
     expect([rohRes.status, rohRes.daten.code]).toEqual([503, "ABLAGE_BESCHAEDIGT"]);
   }, LIMIT);
+
+  it("W21-01: Bremsen-Ausfall liefert 503 statt 429; numerische IDs in Nachweis-Ablage werden als String indiziert", async () => {
+    an();
+    const { vi } = await import("vitest");
+    const l = await Z.arbeitsbereich("w21-bremse-id");
+    await fuellen(l.raum);
+    vi.resetModules();
+    vi.doMock("../server/lib/schutz.mjs", async (orig) => {
+      const m = /** @type {any} */ (await orig());
+      return { ...m, bremse: async () => ({ frei: false, fehler: "ablage-ausfall", wartet: 60 }) };
+    });
+    try {
+      const freshMod = await import("../server/funktionen/einsatzauswertung.mjs");
+      const r503 = await Z.bearer(freshMod.default, "/api/einsatzauswertung?person=p_2&monat=2026-12", l.token);
+      expect(r503.status).toBe(503);
+    } finally {
+      vi.doUnmock("../server/lib/schutz.mjs");
+      vi.resetModules();
+    }
+
+    // Numerische erfasstVon-ID im Altbestand wird über String(id) in gruppe abgelegt (kein doppelter Lookup / kein Miss)
+    const { nachweisSchluessel } = await import("../server/lib/einsatz-nachweis.mjs");
+    const g = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    const lt = b.mandanten[0].personen.find((x) => x.rolle === "leitung");
+    const mandantId = b.mandanten[0].id;
+    const key = nachweisSchluessel(l.raum, mandantId);
+    const { id: ltId } = lt;
+    const verknuepftKey = `verknuepft:${l.raum}:${mandantId}`;
+    await Z.laden().setJSON(verknuepftKey, {});
+    await Z.laden().setJSON(key, {
+      v: 1,
+      mandantId,
+      eintraege: [{
+        id: "nw-num-1",
+        personId: "p_2",
+        erfasstVon: Number.isFinite(Number(ltId)) ? Number(ltId) : 42,
+        startAm: "2026-12-05T05:00:00.000Z",
+        endeAm: "2026-12-05T15:00:00.000Z",
+        pauseMin: 30,
+        anlass: "sonstiges",
+        begruendung: "Verlängerung numerisch",
+        status: "erfasst",
+      }],
+    });
+    const listRes = await ruf(l.token, "nachweise=1");
+    expect(listRes.status).toBe(200);
+    expect(listRes.daten.nachweise).toHaveLength(1);
+    const numId = Number.isFinite(Number(ltId)) ? Number(ltId) : 42;
+    const { vi: vi2 } = await import("vitest");
+    const gesammelt = [];
+    vi2.resetModules();
+    vi2.doMock("../server/lib/personenverknuepfung.mjs", async (orig) => {
+      const m = /** @type {any} */ (await orig());
+      return {
+        ...m,
+        verknuepfteImBetrieb: async (_st, _raum, _m, id) => {
+          gesammelt.push(id);
+          return String(id) === String(numId) ? new Set([String(lt.id)]) : new Set();
+        },
+      };
+    });
+    try {
+      const modStr = await import("../server/funktionen/einsatzauswertung.mjs");
+      const rStr = await Z.bearer(modStr.default, "/api/einsatzauswertung?nachweise=1", l.token);
+      expect(rStr.status).toBe(200);
+      expect(rStr.daten.nachweise[0].weg).toBe("selbst");
+      // Wenn numId und String(numId) dieselbe Person sind, bleibt die Map-Schlüsselung eindeutig (String)
+      const countNum = gesammelt.filter((x) => String(x) === String(numId)).length;
+      expect(countNum).toBe(1);
+    } finally {
+      vi2.doUnmock("../server/lib/personenverknuepfung.mjs");
+      vi2.resetModules();
+    }
+  }, LIMIT);
 });

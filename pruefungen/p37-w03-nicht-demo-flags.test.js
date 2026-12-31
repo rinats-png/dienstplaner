@@ -273,4 +273,46 @@ describe("P37-W03 — Nicht-Demo-Flags & BR-Auswertung (08.02, 20.01, 20.03, 22.
     expect(skRes.einsatzNachweis).toBeUndefined();
     expect(skRes.altplanVorschau).toBeUndefined();
   }, 60000);
+
+  it("W21-01: GET /api/bestand sperrt vorgabenProbelauf und mitbestimmungWorkflow bei Sperrflags", async () => {
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const prevVp = process.env.CENTRIC_VORGABEN_PROBELAUF;
+    const prevMb = process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW;
+    process.env.CENTRIC_VORGABEN_PROBELAUF = "true";
+    process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW = "true";
+    try {
+      const m0 = basis.mandanten[0];
+      const lt = m0.personen.find((p) => p.rolle === "leitung");
+      const okTok = (await sitzungAnlegen({
+        bestand: "p37-echt", name: "Test Leitung OK", rolle: "leitung",
+        person: lt.id, betrieb: 0, mandantId: m0.id, einheit: null, demo: false,
+      }, 60 * 60 * 1000)).token;
+      const okRes = await anfrage("/api/bestand", { methode: "GET", token: okTok });
+      expect(okRes.httpStatus).toBe(200);
+      expect(okRes.vorgabenProbelauf).toBe(true);
+      expect(okRes.mitbestimmungWorkflow).toBe(true);
+
+      for (const flag of ["intelligence", "platzhalter", "support"]) {
+        const { token } = await sitzungAnlegen({
+          bestand: "p37-echt", name: `Test ${flag}`, rolle: "leitung",
+          person: lt.id, betrieb: 0, mandantId: m0.id, einheit: null, demo: false, [flag]: true,
+        }, 60 * 60 * 1000);
+        const res = await anfrage("/api/bestand", { methode: "GET", token });
+        expect(res.httpStatus, flag).toBe(200);
+        expect(res.vorgabenProbelauf, flag).toBeUndefined();
+        expect(res.mitbestimmungWorkflow, flag).toBeUndefined();
+      }
+      const { token: skTok } = await sitzungAnlegen({
+        bestand: "p37-echt", name: "Test nurSicherung", rolle: "leitung",
+        person: lt.id, betrieb: 0, mandantId: m0.id, einheit: null, demo: false, nurSicherung: true,
+      }, 60 * 60 * 1000);
+      const skRes = await anfrage("/api/bestand", { methode: "GET", token: skTok });
+      expect([401, 403]).toContain(skRes.httpStatus);
+      expect(skRes.vorgabenProbelauf).toBeUndefined();
+      expect(skRes.mitbestimmungWorkflow).toBeUndefined();
+    } finally {
+      if (prevVp === undefined) delete process.env.CENTRIC_VORGABEN_PROBELAUF; else process.env.CENTRIC_VORGABEN_PROBELAUF = prevVp;
+      if (prevMb === undefined) delete process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW; else process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW = prevMb;
+    }
+  }, 60000);
 });

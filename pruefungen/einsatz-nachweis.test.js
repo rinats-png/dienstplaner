@@ -317,8 +317,85 @@ describe("Ab 72 Stunden: vollständig erfasst, schwerwiegender Befund, Prüfung 
       const kaputtStart = { person: "a1", monat: "2026-12", einsaetze: [null, { tag: "2026-12-02", auswertung: { startAm: "2026-12-02T05:00:00.000Z", endeAm: "2026-12-02T13:00:00.000Z", jeMonat: {}, befunde: [null] } }], ruhe: [null], vorschlaege: null };
       const robustHtml = renderToStaticMarkup(createElement(EinsatzAuswertungKarte, { sitz: basisSitz("leitung"), personId: "a1", ym: "2026-12", start: kaputtStart }));
       expect(robustHtml).toContain('data-einsatz="2026-12-02"');
+      // W21-01: Ablehnen-Button ist ohne mindestens 10 Zeichen Begründung deaktiviert (Parität zu einsatz-nachweis.mjs:192)
+      const ablehnenHtml = renderToStaticMarkup(createElement(EinsatzNachweisKarte, {
+        sitz: basisSitz("leitung"), m, personId: "a1", start: [fremdWeg],
+      }));
+      expect(ablehnenHtml).toMatch(/<button[^>]*disabled=""[^>]*>Ablehnen<\/button>/);
     } finally {
       auswertungSchalterSetzen({});
+    }
+  });
+
+  it("W21-01: Nachweis-Refresh-GET entfällt, wenn Komponente nach POST ausgehängt oder seq überholt wurde", async () => {
+    const slots = [];
+    const cleanups = [];
+    let idx = 0;
+    vi.resetModules();
+    vi.doMock("react", async (orig) => {
+      const R = /** @type {any} */ (await orig());
+      return {
+        ...R,
+        useState: (init) => {
+          const i = idx++;
+          if (!(i in slots)) slots[i] = typeof init === "function" ? init() : init;
+          return [slots[i], (v) => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }];
+        },
+        useRef: (init) => {
+          const i = idx++;
+          if (!(i in slots)) slots[i] = { current: init };
+          return slots[i];
+        },
+        useEffect: (fn) => {
+          const i = idx++;
+          if (!(i in cleanups)) cleanups[i] = fn() || null;
+        },
+      };
+    });
+    const erweitere = (n) => {
+      if (!n || typeof n !== "object") return n;
+      if (Array.isArray(n)) return n.map(erweitere);
+      if (typeof n.type === "function" && !["Btn", "Card", "Field", "Inp", "Sel"].includes(n.type.name)) {
+        return erweitere(n.type(n.props));
+      }
+      if (n.props && n.props.children !== undefined) {
+        return { ...n, props: { ...n.props, children: erweitere(n.props.children) } };
+      }
+      return n;
+    };
+    const findeBtn = (n, label) => {
+      if (!n || typeof n !== "object") return null;
+      if (Array.isArray(n)) {
+        for (const x of n) { const r = findeBtn(x, label); if (r) return r; }
+        return null;
+      }
+      if (n.props && n.props.children === label && typeof n.props.onClick === "function") return n;
+      return n.props ? findeBtn(n.props.children, label) : null;
+    };
+    try {
+      const { EinsatzNachweisKarte: KarteNeu } = await import("../src/komponenten/einsatz-auswertung.jsx");
+      const { auswertungSchalterSetzen: setSchalter } = await import("../src/lib/auswertung-schalter.js");
+      setSchalter({ einsatzNachweis: true });
+      let resolvePost;
+      const api = {
+        einsatzNachweis: vi.fn((rumpf) => (rumpf ? new Promise((res) => { resolvePost = res; }) : Promise.resolve({ nachweise: [] }))),
+      };
+      const m = { id: "m1", personen: ZWEI() };
+      const eintrag = { id: "n1", personId: "a1", erfasstVon: "a1", startAm: "2026-12-05T05:00:00.000Z", endeAm: "2026-12-05T15:00:00.000Z",
+        pauseMin: 30, anlass: "sonstiges", begruendung: "Verlängert", status: "erfasst", weg: "unabhaengig", befunde: [] };
+      idx = 0;
+      const baum = erweitere(KarteNeu({ sitz: { person: { id: "l1", rolle: "leitung" } }, m, personId: "a1", api, start: [eintrag] }));
+      const btn = findeBtn(baum, "Bestätigen");
+      expect(btn).toBeTruthy();
+      const lauf = btn.props.onClick();
+      // Simuliere Unmount während des laufenden POST
+      for (const c of cleanups) if (typeof c === "function") c();
+      resolvePost({ ok: true });
+      await lauf;
+      expect(api.einsatzNachweis).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock("react");
+      vi.resetModules();
     }
   });
 });

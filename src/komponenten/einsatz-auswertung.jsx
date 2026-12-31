@@ -193,7 +193,10 @@ function Nachweise({ sitz, m, personId, api, start, leitung }) {
     const seq = ++seqRef.current;
     setLaeuft(true); setFehler(null);
     try {
-      if (rumpf) await api.einsatzNachweis(rumpf);
+      if (rumpf) {
+        await api.einsatzNachweis(rumpf);
+        if (!aktivRef.current || seq !== seqRef.current) return false;
+      }
       const d = await api.einsatzNachweis();
       if (!aktivRef.current || seq !== seqRef.current) return false;
       if (!d || typeof d !== "object" || Array.isArray(d) || d.ok === false || !Array.isArray(d.nachweise)) {
@@ -271,7 +274,7 @@ function Eintrag({ e, name, leitung, laeuft, senden }) {
           {e.weg === "selbst" && <label><input type="checkbox" checked={selbst} onChange={(ev) => setSelbst(ev.target.checked)} />
             {" "}Selbstbestätigung: Es gibt keine zweite berechtigte Leitungsperson.</label>}
           <Btn kind="primary" disabled={laeuft || (e.weg === "selbst" && (!selbst || grund.trim().length < 10)) || (schwer(e) && grund.trim().length < 10)} onClick={() => entscheiden("bestaetigen")}>Bestätigen</Btn>
-          <Btn kind="danger" disabled={laeuft} onClick={() => entscheiden("ablehnen")}>Ablehnen</Btn>
+          <Btn kind="danger" disabled={laeuft || grund.trim().length < 10} onClick={() => entscheiden("ablehnen")}>Ablehnen</Btn>
         </div>)}
       {e.status === "erfasst" && !darfEntscheiden && leitung && <p>Darüber muss eine andere Leitungsperson entscheiden.</p>}
     </div>);

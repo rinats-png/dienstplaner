@@ -20,6 +20,9 @@ export const NICHT_BEWERTET = {
 
 const sitzGesperrt = (sitz) => !sitz || sitz.demo === true || sitz.nurSicherung === true
   || sitz.intelligence === true || sitz.platzhalter === true || sitz.support === true;
+const personVorhanden = (sitz) => !!sitz && !!sitz.person
+  && ((typeof sitz.person.id === "string" && sitz.person.id.trim().length > 0)
+    || (typeof sitz.person.id === "number" && Number.isFinite(sitz.person.id)));
 const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT = /^20\d{2}-(0[1-9]|1[0-2])$/;
 
@@ -184,7 +187,7 @@ function Ergebnis({ e }) {
 }
 
 export function LeitstandHinweise({ sitz, api = SP, start = null, nachtlaufStart = null }) {
-  if (!auswertungAn("leitstandHinweise") || sitzGesperrt(sitz) || !sitz.person || !["leitung", "planer"].includes(sitzRolle(sitz))) return null;
+  if (!auswertungAn("leitstandHinweise") || sitzGesperrt(sitz) || !personVorhanden(sitz) || !["leitung", "planer"].includes(sitzRolle(sitz))) return null;
   return <Karte sitz={sitz} api={api} start={start} nachtlaufStart={nachtlaufStart} leitung={sitzRolle(sitz) === "leitung"} />;
 }
 
