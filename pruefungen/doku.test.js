@@ -59,10 +59,18 @@ describe("Konfiguration im Betriebshandbuch", () => {
     const fehlt = [...namen].filter((n) => !handbuch.includes(`\`${n}\``)).sort();
     expect(fehlt).toEqual([]);
     expect(namen.size).toBeGreaterThan(20);
-    /* … und steht auch in .env.example (als Zuweisung, gern auskommentiert). */
+    /* … und steht auch in .env.example (als Zuweisung, gern auskommentiert),
+       außer reine Offline-CLI-Variablen, die nie in die Laufzeit-.env gehören (F14e). */
+    const NUR_OFFLINE_CLI = new Set(["CENTRIC_PFEFFER_ALT", "CENTRIC_PFEFFER_NEU"]);
     const vorlage = lies(".env.example");
-    const nichtInVorlage = [...namen].filter((n) => !new RegExp(`^#?\\s*${n}=`, "m").test(vorlage)).sort();
+    const nichtInVorlage = [...namen]
+      .filter((n) => !NUR_OFFLINE_CLI.has(n) && !new RegExp(`^#?\\s*${n}=`, "m").test(vorlage))
+      .sort();
     expect(nichtInVorlage).toEqual([]);
+    const offlineInVorlage = [...NUR_OFFLINE_CLI]
+      .filter((n) => new RegExp(`^#?\\s*${n}=`, "m").test(vorlage))
+      .sort();
+    expect(offlineInVorlage).toEqual([]);
   });
 
   it("CENTRIC_VERTRAUTE_PROXYS: überall nur Caddys feste Adresse empfohlen, kein Subnetz-Platzhalter", () => {

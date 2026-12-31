@@ -91,7 +91,7 @@ describe("Empfang und Verarbeitung", () => {
 describe("Wege mit eigener Lesegrenze", () => {
   it("Handler außerhalb von daten.mjs, die den Raum lesen, nennen config.lesegrenze", async () => {
     for (const n of ["altplan", "ausfallvorschlag", "einladung", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
-      "nachrichtenwerkstatt", "planaenderungen", "vertretung"])
+      "nachrichtenwerkstatt", "planaenderungen", "qa-testausgang", "vertretung"])
       expect((await import(`../server/funktionen/${n}.mjs`)).config.lesegrenze, n).toBe(true);
     const z = (await import("../server/funktionen/zustellung.mjs")).config.lesegrenze;
     expect(["/zustellung/senden", "/zustellung/anmelden", "/zustellung/schluessel", "/zustellung/abmelden"].map(z))

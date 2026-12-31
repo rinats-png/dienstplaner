@@ -67,6 +67,8 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_KONTAKT_POSTFACH` | Zieladresse der Kontaktanfragen; Pflicht, wenn das Formular an ist (sonst 503) | – | nur mit Formular |
 | `CENTRIC_KONTAKT_HERKUNFT` | zulässige Herkunft(en) des Formulars, kommagetrennt; nur von dort nimmt der Weg Anfragen an | `https://centric-dienstplanung.de` | nein |
 | `CENTRIC_PFEFFER` | Pfeffer für Code- und Konten-Prüfsummen, Schlüssel für Zwei-Faktor-Geheimnisse; **nie ändern** (siehe unten „Pfeffer: Start und Vorabprüfung“) | — (Pflicht) | ja |
+| `CENTRIC_PFEFFER_ALT` | **Nur temporär im Prozess-Env** für das Offline-Rotationswerkzeug `server/werkzeug/pfeffer-rotieren.mjs` (bisheriger Pfeffer; Ablauf: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md)); **nie** in die laufende App-`.env` eintragen | — | nein (nur Offline-CLI, nie in .env) |
+| `CENTRIC_PFEFFER_NEU` | **Nur temporär im Prozess-Env** für das Offline-Rotationswerkzeug `server/werkzeug/pfeffer-rotieren.mjs` (neuer Pfeffer, mind. 32 Zeichen; Ablauf: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md)); **nie** in die laufende App-`.env` eintragen | — | nein (nur Offline-CLI, nie in .env) |
 | `CENTRIC_VERTRAUTE_PROXYS` | wem X-Forwarded-For geglaubt wird: **nur Caddys feste Adresse** (das Subnetz ist nicht empfohlen); leer = niemandem, und `deploy.sh` liefert nicht aus; ungültig = kein Start | leer | ja |
 | `CENTRIC_ADMIN` | Ursprungsschlüssel für das erste Verwalterkonto. **Produktion:** nach dem ersten benannten Verwalterkonto entfernen. **Staging:** die Gate-Proben brauchen ihn — nur für deren Dauer setzen | — | ja |
 

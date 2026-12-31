@@ -79,7 +79,14 @@ describe("F14e Sollliste", () => {
   it("Umgebungsnamen = .env.example ∪ RELEASE-SCHALTER ∪ environment aus compose.yml ∪ Basisbild (keine stille Drift)", () => {
     const beispiel = readFileSync(path.join(WURZEL, ".env.example"), "utf8");
     const namen = new Set([...beispiel.matchAll(/^\s*#?\s*([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1]));
-    for (const n of Object.keys(JSON.parse(readFileSync(path.join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8")).variablen)) namen.add(n);
+    const relVars = JSON.parse(readFileSync(path.join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8")).variablen;
+    const nurOffline = [];
+    for (const [n, v] of Object.entries(relVars)) {
+      if (v?.nurOfflineCli === true) nurOffline.push(n);
+      else namen.add(n);
+    }
+    expect(nurOffline.sort()).toEqual(["CENTRIC_PFEFFER_ALT", "CENTRIC_PFEFFER_NEU"]);
+    for (const n of nurOffline) expect(soll.umgebung).not.toContain(n);
     const compose = readFileSync(path.join(DEPLOY, "compose.yml"), "utf8");
     const block = compose.split(/^ {4}environment:\n/m)[1].split(/^\n/m)[0];
     for (const m of block.matchAll(/^ {6}([A-Z][A-Z0-9_]+):/gm)) namen.add(m[1]);
