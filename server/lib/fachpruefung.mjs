@@ -32,7 +32,7 @@ import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKomp
   HOECHST_TAG, RUHEZEIT_GESETZ, JUGEND_FREIZEIT_STUNDEN, ruhezeitLage, ruhezeitLageFuer, ruhezeitWirksam, ruhezeitWirksamFuer, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
-import { branchenBefunde } from "./branchenbefunde.mjs";
+import { branchenBefunde, branchenAktivLeer } from "./branchenbefunde.mjs";
 import { s34aFehlt, S34A_REGEL } from "./s34a.mjs";
 import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_REGEL,
   abs2Entfaellt, ABS2_ENTFAELLT_REGEL } from "./ruhezeit-ausnahme.mjs";
@@ -980,9 +980,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
   if (k.branchen && typeof k.branchen.personenImDienst === "function") {
     const bAktiv = k.branchen.vorab && k.branchen.vorab.aktivByM && k.branchen.module === undefined
       && typeof k.branchen.nachtraege !== "function" ? k.branchen.vorab.aktivByM.get(m) : null;
-    const branchenLeer = !!bAktiv && !da.zweiterAbschnitt && !bAktiv.anlagenAn && !bAktiv.maschinenAn
-      && !bAktiv.bereichsAn && !bAktiv.postenAn && !bAktiv.funktionAn && !bAktiv.pflegeAn
-      && !bAktiv.bdAn && bAktiv.geteiltAn === false && bAktiv.rotationAn === false;
+    const branchenLeer = branchenAktivLeer(bAktiv, da);
     if (!branchenLeer) {
       for (const b of branchenBefunde(m, da, d, { ...k.branchen, person: p, dienstAm: k.dienstAm, qualGueltig, einheitAm, heute: k.heute })) g.push(b);
     }

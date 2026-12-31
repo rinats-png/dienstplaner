@@ -33,6 +33,8 @@
          Gesamtbedarf.
    - Rein: keine node:-Importe, keine Uhr, kein Zufall, Eingaben unverändert.
    ========================================================================== */
+import { modulAktiv } from "../branchenmodule.mjs";
+import { rotationWirksam } from "../modul-rotation.mjs";
 import { bereichsEinheiten, einheitHatBedarf } from "./bereich.mjs";
 import { einheitAm, landFuerEinheit } from "../fachpruefung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
@@ -161,12 +163,18 @@ function vorgabeEinzelPerson(v) {
   return null;
 }
 
-/** Prüft, ob das Rotationsmodul aktive Zuordnungen/Züge trägt. */
-function rotationAktiv(m) {
+/** Prüft, ob das Rotationsmodul aktive Zuordnungen/Züge trägt (echtes `m.rotationen` + Alt-Fixtures). */
+function rotationAktiv(m, startTag, endTag) {
   if (m && m.einstellungen && istObjekt(m.einstellungen.module) && m.einstellungen.module.rotation === true) return true;
   if (m && istObjekt(m.rotation)) {
     if (Array.isArray(m.rotation.einsaetze) && m.rotation.einsaetze.length > 0) return true;
     if (Array.isArray(m.rotation.zuege) && m.rotation.zuege.length > 0) return true;
+  }
+  if (m && istObjekt(m.rotationen) && modulAktiv(m, "rotation")) {
+    for (const e of Object.values(m.rotationen)) {
+      if (!rotationWirksam(e)) continue;
+      if (!startTag || !endTag || (e.von <= endTag && (e.bis === undefined || e.bis === null || e.bis >= startTag))) return true;
+    }
   }
   return false;
 }
@@ -201,7 +209,7 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
   if (!Array.isArray(angeboten) || !angeboten.length) return null;
   if (!m || !istObjekt(m.einstellungen)) return null; // fail-closed: fehlende/ungültige Einstellungen → monolithisch
   if (angeboten.some((da) => da && da.posten)) return null;
-  if (rotationAktiv(m)) return null;
+  if (rotationAktiv(m, tage[0], tage[tage.length - 1])) return null;
   if (hatTageszuordnungenImMonat(m, ym)) return null;
 
   /* Aktive Vorgaben: nur eindeutig personenbezogene Regeln bleiben sauber innerhalb einer Einheit. */

@@ -22,6 +22,7 @@
 import { modulAktiv, modulVon, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { branchenregel, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
+import { kompetenzGilt } from "./regelwerk.mjs";
 
 export const LAGERWELLEN_GRENZEN = Object.freeze({
   bereiche: 100,
@@ -664,19 +665,29 @@ function standardQualGueltig(m, person, qid, stichtag) {
   if (hatNachweisFeld && person.nachweise.some(eintragPasst)) return true;
   if (hatKompFeld) {
     const kompetenzen = Array.isArray(m && m.kompetenzen) ? m.kompetenzen : [];
+    const passendeKomp = new Map();
     const passendeKompIds = new Set([qid]);
     for (let i = 0; i < kompetenzen.length; i += 1) {
       const k = kompetenzen[i];
       if (!istObjekt(k)) continue;
       if (k.id === qid || k.art === qid || k.nachweis === qid) {
-        if (typeof k.id === "string") passendeKompIds.add(k.id);
+        if (typeof k.id === "string") {
+          passendeKompIds.add(k.id);
+          passendeKomp.set(k.id, k);
+        }
       }
     }
     for (let i = 0; i < person.kompetenzNachweise.length; i += 1) {
       const n = person.kompetenzNachweise[i];
       if (!istObjekt(n) || !passendeKompIds.has(n.kompetenzId)) continue;
-      if (n.status === "abgelaufen" || n.status === "fehlt") continue;
+      if (n.zurueckgenommen) continue;
+      if (n.vorhanden === false || n.status === "abgelaufen" || n.status === "fehlt") continue;
+      if (typeof n.ablauf === "string" && echterTag(n.ablauf) && n.ablauf < stichtag) continue;
       if (typeof n.gueltigBis === "string" && echterTag(n.gueltigBis) && n.gueltigBis < stichtag) continue;
+      if (typeof n.bis === "string" && echterTag(n.bis) && n.bis < stichtag) continue;
+      if (typeof n.ab === "string" && echterTag(n.ab) && passendeKomp.has(n.kompetenzId)) {
+        if (!kompetenzGilt(passendeKomp.get(n.kompetenzId), n, stichtag)) continue;
+      }
       return true;
     }
   }

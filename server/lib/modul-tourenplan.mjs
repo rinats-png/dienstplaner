@@ -585,7 +585,13 @@ function standardQualGueltig(m, person, qualId, heute) {
   const q = liste(m && m.qualifikationen).find((x) => x.id === qualId);
   if (!q) return false;
   const n = liste(person.qualNachweise).find((x) => x.qualId === qualId);
-  if (q.nurStatus) return !!(n && n.vorhanden);
+  if (q.nurStatus) {
+    if (!n || !n.vorhanden) return false;
+    if (n.ablauf !== undefined && n.ablauf !== null && n.ablauf !== "") {
+      return typeof n.ablauf === "string" && echterTag(n.ablauf) && n.ablauf >= heute;
+    }
+    return true;
+  }
   if (!q.gueltigMonate) return true;
   if (!n || typeof n.ablauf !== "string" || !echterTag(n.ablauf)) return false;
   return n.ablauf >= heute;

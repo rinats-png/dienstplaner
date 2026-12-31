@@ -582,11 +582,7 @@ function standardQualGueltig(m, person, qualId, tag) {
   if (!person || !Array.isArray(person.qualifikationen) || !person.qualifikationen.includes(qualId)) return false;
   const q = liste(m && m.qualifikationen).find((x) => x.id === qualId);
   const nachweis = liste(person.qualNachweise).find((x) => x.qualId === qualId);
-  if (!q) {
-    /* Ohne Stammdateneintrag zählt ein vorhandenes Ablaufdatum, sofern gesetzt. */
-    if (nachweis && typeof nachweis.ablauf === "string" && echterTag(nachweis.ablauf)) return nachweis.ablauf >= tag;
-    return true;
-  }
+  if (!q) return false;
   if (q.nurStatus) {
     if (!nachweis || !nachweis.vorhanden) return false;
     if (nachweis.ablauf !== undefined && nachweis.ablauf !== null && nachweis.ablauf !== "") {
@@ -628,7 +624,8 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
   const module = Array.isArray(opt.module) ? opt.module : /** @type {readonly any[]} */ (REVIERKONTROLLE_MODULE_LISTE);
   if (!istObjekt(m) || !echterTag(tag) || !modulAktiv(m, REVIERKONTROLLE_ID, module, undefined, opt.stichtag) || !revierkontrolleAktiv(m, module, opt.stichtag)) return [];
 
-  const qualPruefen = typeof opt.qualGueltig === "function" ? opt.qualGueltig : standardQualGueltig;
+  const hatCustomQual = typeof opt.qualGueltig === "function";
+  const qualPruefen = hatCustomQual ? opt.qualGueltig : standardQualGueltig;
   const reviere = liste(m.reviere);
   const plan = istObjekt(m.revierPlan) ? m.revierPlan : {};
   const personenMap = new Map(liste(m.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => [String(p.id), p]));
@@ -665,6 +662,25 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
     abschnitteJeRevier.set(rev.id, []);
   }
 
+  /* Nachtüberhang vom Vortag (`tag-1`, Ende > 24:00) nur für Überschneidungsprüfung erfassen. */
+  const vortag = tagPlus(tag, -1);
+  const vortagSuffix = `|${vortag}`;
+  /** @type {Map<string, { s: number, e: number }[]>} */
+  const ueberhangJePerson = new Map();
+  for (const [schluessel, wert] of Object.entries(plan)) {
+    if (!schluessel.endsWith(vortagSuffix) || !Array.isArray(wert)) continue;
+    const personId = schluessel.slice(0, -vortagSuffix.length);
+    if (!personId || (dienstFilter && !dienstFilter.has(personId))) continue;
+    for (const a of wert) {
+      if (!istObjekt(a) || !idOk(a.revier)) continue;
+      const iv = abschnittIntervall(a.von, a.bis);
+      if (!iv || iv.e <= 1440) continue;
+      let list = ueberhangJePerson.get(personId);
+      if (!list) { list = []; ueberhangJePerson.set(personId, list); }
+      list.push({ s: 0, e: iv.e - 1440 });
+    }
+  }
+
   const suffix = `|${tag}`;
   for (const [schluessel, wert] of Object.entries(plan)) {
     if (!schluessel.endsWith(suffix)) continue;
@@ -678,8 +694,9 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
     }
 
     if (!Array.isArray(wert)) continue;
-    /** @type {{ s: number, e: number, dauer: number }[]} */
+    /** @type {{ s: number, e: number, dauer?: number }[]} */
     const eigeneIntervalle = [];
+    const vortagUeberhang = ueberhangJePerson.get(personId) || [];
     let ueberschneidungGemeldet = false;
     for (const a of wert) {
       if (!istObjekt(a) || !idOk(a.revier)) continue;
@@ -690,7 +707,8 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
       }
       const iv = abschnittIntervall(a.von, a.bis);
       if (iv) {
-        if (!ueberschneidungGemeldet && eigeneIntervalle.some((vor) => ueberlappen(vor, iv))) {
+        if (!ueberschneidungGemeldet
+          && (eigeneIntervalle.some((vor) => ueberlappen(vor, iv)) || vortagUeberhang.some((vor) => ueberlappen(vor, iv)))) {
           ueberschneidungGemeldet = true;
           hinzu(rIntervall, {
             zustand: "verletzt",
@@ -744,7 +762,7 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
           continue;
         }
         for (const qid of quals) {
-          if (qualMap.size > 0 && !qualMap.has(String(qid))) {
+          if (!hatCustomQual && !qualMap.has(String(qid))) {
             hinzu(rQual, {
               zustand: "offen",
               text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}“ ist nicht bekannt — nicht bewertbar`,
