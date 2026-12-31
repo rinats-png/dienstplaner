@@ -242,12 +242,19 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
   if (!leckPruefen(paketGeprueft, sperrliste).ok) {
     return { ki: null, kiZeitfensterAbgeschnitten: false };
   }
+  /* Kanonische Neu-Serialisierung verhindert, dass doppelte JSON-Schlüssel
+     (z. B. {"ueberschrift":"max@example.com","ueberschrift":"Name"}) nach
+     JSON.parse unbemerkt im Rohtext an den Dispatcher durchgereicht werden. */
+  const kanonischesPaket = JSON.stringify(paketGeprueft);
+  if (!f7aPaketPruefen(kanonischesPaket)) {
+    return { ki: null, kiZeitfensterAbgeschnitten: false };
+  }
   const bisGekappt = gekappt ? addDays(von, F7A_ZEITRAUM_MAX_TAGE - 1) : bis;
   try {
     const erg = await dispatcher.ausfuehren({
       funktion: "F7A",
       sitzung,
-      anfrage: { funktion: "F7A", eingabe: { zeitraum: { von, bis: bisGekappt }, fremdtext: [maskiertesPaket] } },
+      anfrage: { funktion: "F7A", eingabe: { zeitraum: { von, bis: bisGekappt }, fremdtext: [kanonischesPaket] } },
       deterministischerRueckfall: () => null,
     });
     if (!erg || erg.ok !== true || erg.modus !== "gemini_gateway" || !erg.ergebnis) {

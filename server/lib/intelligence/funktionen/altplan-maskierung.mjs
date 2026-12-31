@@ -337,8 +337,11 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
        zu "1010" (bzw. 99/99 -> "9999", 100/100 -> "100100") verschmelzen und legitime
        31–128-Spalten-Matrizen fälschlich als PERSONALNUMMER abweisen. */
     if (!f7aPaketPruefen(json)) return nein("KI_LECK");
-    if (!bloecke.every((b) => b && typeof b === "object" && Object.keys(b).length === 2
-      && /^k(?:[0-9]|1[0-9])$/.test(b.kapselId) && typeof b.text === "string")) {
+    if (!bloecke.every((b) => {
+      if (!b || typeof b !== "object" || Object.keys(b).length !== 2 || typeof b.text !== "string") return false;
+      const kMatch = typeof b.kapselId === "string" && /^k(0|[1-9]\d*)$/.exec(b.kapselId);
+      return Boolean(kMatch && Number(kMatch[1]) < FREMDTEXT_GRENZEN.bloecke);
+    })) {
       return nein("KI_LECK");
     }
     return tief({

@@ -36,7 +36,7 @@ const nichtErkannt = (grund) => ({ status: "nicht_erkannt", grund });
 
 const UNSICHTBAR_RE = /(?:\uFEFF|\u200B|\u200C|\u200D|\u2060|\u00AD)/g;
 const SONDER_LEER_RE = /[\u00A0\u2007\u202F]/g;
-const FORMEL_ZELLE_RE = /^(?:'[=@+-]|[=@]|[+-](?!\s*$))/;
+const FORMEL_ZELLE_RE = /^(?:'\s*[=@+-]|[=@]|[+-](?!\s*$))/;
 const zellBereinigen = (roh) => String(roh ?? "")
   .replace(UNSICHTBAR_RE, "")
   .replace(SONDER_LEER_RE, " ")

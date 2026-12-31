@@ -589,6 +589,69 @@ describe("W13B HTTP-Endpunkt /api/altplan-vorschau (#1, #2, #5) & ALTPLAN_UPLOAD
     expect(dispatcherAufrufe).toBe(1);
     expect(vDisp.zusammenfassung.verfuegbar).toBe(true);
 
+    // 1b. Negativtests: echte PNR/E-Mail/Klarnamen in ueberschrift/proben, fehlende/unvollständige Sperrliste
+    //     und doppelte JSON-Schlüssel im maskiertesPaket dürfen niemals ungeprüft an den Dispatcher gelangen.
+    const leereSl = sperrlisteBilden({ id: "m-leer", personen: [] }, { raum: "r-leer" });
+    for (const schlecht of [null, undefined, {}, { ...leereSl, luecke: true }]) {
+      expect(altplanTabelleMaskieren({ tabelle: [tage31, ["1010", ...Array(31).fill("F")]], sperrliste: schlecht, proben: 0 }))
+        .toMatchObject({ ok: false, code: "KI_LECK" });
+    }
+    const mitLeck = async (paketStr, sl = slPnr) => {
+      let aufrufe = 0;
+      const gesehenePakete = [];
+      const res = await altplanVorschau({
+        sitzung: { rolle: "leitung", person: "p1", bestand: "w26-raum", betrieb: 0 },
+        anfrage: { zeilen: [{ personalnummer: "1010", datum: "2026-11-01", kuerzel: "F" }] },
+        heute: "2026-10-25",
+        ladeBestand: async () => ({ mandanten: [mPnr] }),
+        schalter: { prozess: () => "an", laufzeit: () => "an" },
+        funktionenFreigegeben: ["F7A"],
+        maskiertesPaket: paketStr,
+        sperrliste: sl,
+        dispatcher: {
+          status: () => ({ bereit: true }),
+          ausfuehren: async (e) => {
+            aufrufe += 1;
+            gesehenePakete.push(e.anfrage.eingabe.fremdtext[0]);
+            return {
+              ok: true,
+              modus: "gemini_gateway",
+              ergebnis: {
+                status: "fertig",
+                ergebnis: { text: "Zusammenfassung ohne Klarnamen." },
+                kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: false },
+              },
+            };
+          },
+        },
+      });
+      return { aufrufe, gesehenePakete, res };
+    };
+    const piiPakete = [
+      JSON.stringify({ schemaVersion: "1", funktion: "F7A", aufbau: "liste", spalten: [{ index: 0, ueberschrift: "1010", art: "feldname", personenSpalte: false }] }),
+      JSON.stringify({ schemaVersion: "1", funktion: "F7A", aufbau: "liste", spalten: [{ index: 0, ueberschrift: "max@example.com", art: "feldname", personenSpalte: false }] }),
+      JSON.stringify({ schemaVersion: "1", funktion: "F7A", aufbau: "liste", spalten: [{ index: 0, ueberschrift: "Anna Müller", art: "feldname", personenSpalte: true }] }),
+      JSON.stringify({ schemaVersion: "1", funktion: "F7A", aufbau: "liste", spalten: [{ index: 0, ueberschrift: "Datum", art: "feldname", personenSpalte: false, proben: ["1010"] }] }),
+      JSON.stringify({ schemaVersion: "1", funktion: "F7A", aufbau: "liste", spalten: [{ index: 0, ueberschrift: "Datum", art: "feldname", personenSpalte: false, proben: ["max@example.com"] }] }),
+      JSON.stringify({ schemaVersion: "1", funktion: "F7A", aufbau: "liste", spalten: [{ index: 0, ueberschrift: "Datum", art: "feldname", personenSpalte: false, proben: ["Anna Müller"] }] }),
+    ];
+    for (const pkt of piiPakete) {
+      expect(f7aPaketPruefen(pkt), pkt).toBe(false);
+      const neg = await mitLeck(pkt);
+      expect(neg.aufrufe, pkt).toBe(0);
+    }
+    for (const schlechtSl of [null, {}, { ...slPnr, luecke: true }]) {
+      const negSl = await mitLeck(JSON.stringify(r31.paket), schlechtSl);
+      expect(negSl.aufrufe).toBe(0);
+    }
+    // Doppelter JSON-Schlüssel: nur die kanonische, geprüfte Neu-Serialisierung darf den Dispatcher erreichen
+    const dupKeyPaket = '{"schemaVersion":"1","funktion":"F7A","aufbau":"liste","spalten":[{"index":0,"ueberschrift":"max@example.com","ueberschrift":"Name","art":"feldname","personenSpalte":true},{"index":1,"ueberschrift":"Datum","art":"feldname","personenSpalte":false,"proben":["1010"],"proben":[]}]}';
+    const dupRes = await mitLeck(dupKeyPaket);
+    expect(dupRes.aufrufe).toBe(1);
+    expect(dupRes.gesehenePakete[0]).not.toContain("max@example.com");
+    expect(dupRes.gesehenePakete[0]).not.toContain("1010");
+    expect(dupRes.gesehenePakete[0]).toBe(JSON.stringify(JSON.parse(dupKeyPaket)));
+
     // 2. f7aPaketPruefen lehnt doppelte kanonische Felder über Synonyme ("Name" + "Mitarbeiter") ab
     expect(f7aPaketPruefen(JSON.stringify({
       schemaVersion: "1",
@@ -623,14 +686,20 @@ describe("W13B HTTP-Endpunkt /api/altplan-vorschau (#1, #2, #5) & ALTPLAN_UPLOAD
       "'=F+S",
       "@SUM(1;2)",
     ]);
-    for (const payload of ["+F", "+F+S", "=F+S", "=1+1", "-2+3", "@SUM(1;2)", "'=F+S"]) {
+    for (const payload of ["+F", "+F+S", "=F+S", "=1+1", "-2+3", "@SUM(1;2)", "'=F+S", "'\t=F+S", "'\r=F+S"]) {
       expect(zelleAnalysieren(payload), payload).toMatchObject({ zellZustand: "nicht_lesbar", grund: "formel_inhalt", schichten: [] });
     }
+    const formelTab = altplanZeilenAusTabelle([
+      ["Personalnummer", "Datum", "Kürzel"],
+      ["1001", "01.11.2026", "'\t=F+S"],
+      ["1001", "02.11.2026", "'\r=F+S"],
+    ]);
+    expect(formelTab.zeilen.map((z) => z.kuerzel)).toEqual(["' =F+S", "'\n=F+S"]);
     expect(zelleAnalysieren("F&B").schichten.map((s) => s.kuerzel)).toEqual(["F&B"]);
     expect(zelleAnalysieren("M & A").schichten.map((s) => s.kuerzel)).toEqual(["M", "A"]);
     expect(zelleAnalysieren("-").zellZustand).toBe("dienstfrei");
 
-    // 4. Wochentagszeile ÜBER dem Kopf mit Widerspruch (02.11.2026 ist Mo, nicht Di) muss über HTTP abgewiesen werden
+    // 4. Wochentagszeile ÜBER dem Kopf (auch mit Leerzeile dazwischen) mit Widerspruch (02.11.2026 ist Mo, nicht Di) muss über HTTP abgewiesen werden
     const wtUeberBad = [
       ["", "Di", "Mi"],
       ["Personalnummer", "02.11.2026", "03.11.2026"],
@@ -640,6 +709,17 @@ describe("W13B HTTP-Endpunkt /api/altplan-vorschau (#1, #2, #5) & ALTPLAN_UPLOAD
     expect(rWtUeber.status).toBe(200);
     expect(rWtUeber.json.status).toBe("nicht_erkannt");
     expect(rWtUeber.json.grund).toBe("wochentag_konflikt");
+
+    const wtUeberLeer = [
+      ["", "Di", "Mi"],
+      [],
+      ["Personalnummer", "02.11.2026", "03.11.2026"],
+      ["1001", "F", "S"],
+    ];
+    const rWtUeberLeer = await post(altplanHandler, "/api/altplan-vorschau", { tabelle: wtUeberLeer }, tok);
+    expect(rWtUeberLeer.status).toBe(200);
+    expect(rWtUeberLeer.json.status).toBe("nicht_erkannt");
+    expect(rWtUeberLeer.json.grund).toBe("wochentag_konflikt");
 
     // 5. >100 Mitarbeitende (120 MA) mit Nachtwechsel, 24h-Dienst, gültigem/ungültigem Teildienst, Duplikat, fehlendem Namen/Kürzel
     const m120 = {
