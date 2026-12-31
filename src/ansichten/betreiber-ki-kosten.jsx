@@ -294,6 +294,92 @@ function StatusPill({ tone, label, icon }) {
   );
 }
 
+const STATUS_CODE_META = Object.freeze({
+  ok: { label: "Erfolgreich", tone: "ok" },
+  fehler: { label: "Fehler", tone: "danger" },
+  zeit: { label: "Zeitüberschreitung", tone: "warn" },
+  begrenzt: { label: "Begrenzt (Rate-/Budgetlimit)", tone: "warn" },
+  nicht_verfuegbar: { label: "Nicht verfügbar", tone: "danger" },
+  ungueltig: { label: "Ungültig", tone: "danger" },
+  schema: { label: "Schemafehler", tone: "danger" },
+  zu_gross: { label: "Zu groß", tone: "danger" },
+  nicht_freigegeben: { label: "Nicht freigegeben", tone: "danger" },
+  safety_block: { label: "Sicherheitsblock", tone: "warn" },
+  prompt_block: { label: "Prompt blockiert", tone: "warn" },
+  vor_transport: { label: "Vor Transport gestoppt", tone: "neutral" },
+  abgebrochen_vor_anbieter: { label: "Vor Anbieter abgebrochen", tone: "neutral" },
+  unbekannt: { label: "Unbekannt", tone: "neutral" },
+});
+
+const STATUS_CODE_RE = /^[a-z0-9_-]{1,48}$/;
+
+function normalisiereTokenAufschluesselung(uebersicht) {
+  const tok = (uebersicht && uebersicht.verbrauch && typeof uebersicht.verbrauch === "object"
+    && uebersicht.verbrauch.tokens && typeof uebersicht.verbrauch.tokens === "object"
+    && !Array.isArray(uebersicht.verbrauch.tokens))
+    ? uebersicht.verbrauch.tokens
+    : null;
+  if (!tok) return null;
+  const eingabe = ersterZahlWert(tok.eingabeToken, tok.eingabeGesamt, tok.eingabe);
+  const ausgabe = ersterZahlWert(tok.ausgabeToken, tok.ausgabeGesamt, tok.ausgabe);
+  const cache = ersterZahlWert(tok.cacheToken, tok.cache, tok.gecacht);
+  const thinking = ersterZahlWert(tok.thinkingToken, tok.thinking);
+  const toolUse = ersterZahlWert(tok.toolUseToken, tok.toolUse);
+  const gesamt = ersterZahlWert(
+    tok.gesamt,
+    (eingabe !== null && ausgabe !== null) ? eingabe + ausgabe : null,
+  );
+  if (eingabe === null && ausgabe === null && cache === null && thinking === null && toolUse === null && gesamt === null) {
+    return null;
+  }
+  return [
+    { id: "eingabe", label: "Eingabe", wert: formatZahl(eingabe) },
+    { id: "ausgabe", label: "Ausgabe", wert: formatZahl(ausgabe) },
+    { id: "cache", label: "Cache", wert: formatZahl(cache) },
+    { id: "thinking", label: "Thinking", wert: formatZahl(thinking) },
+    { id: "toolUse", label: "Tool-Use", wert: formatZahl(toolUse) },
+    { id: "gesamt", label: "Gesamt (Ein + Aus)", wert: formatZahl(gesamt), akzent: true },
+  ];
+}
+
+function normalisiereNachStatus(uebersicht) {
+  const roh = (uebersicht && uebersicht.verbrauch && typeof uebersicht.verbrauch === "object"
+    && uebersicht.verbrauch.nachStatus && typeof uebersicht.verbrauch.nachStatus === "object"
+    && !Array.isArray(uebersicht.verbrauch.nachStatus))
+    ? uebersicht.verbrauch.nachStatus
+    : null;
+  if (!roh) return null;
+  const zeilen = [];
+  for (const [rohKey, e] of Object.entries(roh)) {
+    const code = String(rohKey || "").trim().toLowerCase();
+    if (!code || code === "__proto__" || code === "constructor" || code === "prototype" || !STATUS_CODE_RE.test(code)) {
+      continue;
+    }
+    if (!e || typeof e !== "object" || Array.isArray(e)) continue;
+    const meta = Object.prototype.hasOwnProperty.call(STATUS_CODE_META, code)
+      ? STATUS_CODE_META[code]
+      : { label: code, tone: "neutral" };
+    const aufrufe = ersterZahlWert(e.aufrufe);
+    const credits = ersterZahlWert(e.creditsVerbraucht);
+    const kostenMikro = ersterZahlWert(e.kostenIstMikro);
+    const unbekanntAnzahl = ersterZahlWert(e.kostenUnbekanntAnzahl) ?? 0;
+    const kostenEuro = (kostenMikro === null || (unbekanntAnzahl > 0 && kostenMikro === 0))
+      ? null
+      : mikroZuEuro(kostenMikro);
+    zeilen.push({
+      code,
+      label: meta.label,
+      tone: meta.tone,
+      aufrufe,
+      credits,
+      kostenEuro,
+      unbekanntAnzahl,
+    });
+  }
+  zeilen.sort((a, b) => ((b.aufrufe ?? -1) - (a.aufrufe ?? -1)) || a.code.localeCompare(b.code));
+  return zeilen;
+}
+
 /* =========================== TABELLEN-HILFSWERK =========================== */
 
 function ermittleP1Warnung(uebersicht) {
@@ -1496,6 +1582,8 @@ export function BetreiberKiKostenAnsicht({
   const p1Warnung = useMemo(() => ermittleP1Warnung(uebersicht), [uebersicht]);
   const kpis = useMemo(() => normalisiereKpis(uebersicht), [uebersicht]);
   const buckets = useMemo(() => normalisiereBuckets(uebersicht), [uebersicht]);
+  const tokenZeilen = useMemo(() => normalisiereTokenAufschluesselung(uebersicht), [uebersicht]);
+  const statusZeilen = useMemo(() => normalisiereNachStatus(uebersicht), [uebersicht]);
   const budgetEbenen = useMemo(() => normalisiereBudgetEbenen(uebersicht), [uebersicht]);
   const aktiveWarnungen = useMemo(() => sichererArray(uebersicht?.warnungen), [uebersicht]);
   const importHistorie = useMemo(
@@ -1774,6 +1862,81 @@ export function BetreiberKiKostenAnsicht({
             <p className="c15-kik-tabellen-fussnote" data-testid="ki-datenwahrheit-tz-hinweis">
               Zeitzonenhinweis (Eimer D–G): {buckets.find((b) => b.code === "D")?.zeitzoneHinweis || KI_KOSTEN_TZ_GOOGLE_HINWEIS}
             </p>
+          </div>
+
+          <div className="c15-kik-karte" data-testid="ki-tokens-status-karte">
+            <div className="c15-kik-karte-kopf">
+              <div>
+                <h2 className="c15-kik-karte-titel">Token-Aufschlüsselung &amp; Status-Codes</h2>
+                <p className="c15-kik-karte-untertitel">
+                  Schreibgeschützte Aggregatsicht aus dem Server-Verbrauchsbuch — fehlende Felder werden ehrlich als „—“ angezeigt.
+                </p>
+              </div>
+            </div>
+            <div className="c15-kik-karte-inhalt c15-kik-form-stapel">
+              <div className="c15-kik-pt-block" aria-labelledby="kik-tokens-titel">
+                <h3 id="kik-tokens-titel" className="c15-kik-detail-block-titel">Tokens (Zeitraum)</h3>
+                {tokenZeilen ? (
+                  <div className="c15-kik-kpi-raster" data-testid="ki-token-raster">
+                    {tokenZeilen.map((t) => (
+                      <article
+                        key={t.id}
+                        className={`c15-kik-kpi${t.akzent ? " c15-kik-kpi--akzent" : ""}`}
+                        data-testid={`ki-token-${t.id}`}
+                      >
+                        <span className="c15-kik-kpi-label">{t.label}</span>
+                        <strong className="c15-kik-kpi-wert">{t.wert}</strong>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="c15-kik-leer" role="status" data-testid="ki-token-leer">
+                    <Icon n="info" size={16} />
+                    <span>Token-Aufschlüsselung nicht verfügbar (—).</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="c15-kik-pt-block" aria-labelledby="kik-status-titel">
+                <h3 id="kik-status-titel" className="c15-kik-detail-block-titel">Status- &amp; Fehlercode-Zusammenfassung (nachStatus)</h3>
+                {statusZeilen === null ? (
+                  <div className="c15-kik-leer" role="status" data-testid="ki-status-leer">
+                    <Icon n="info" size={16} />
+                    <span>Status-Aufschlüsselung vom Server nicht geliefert (—).</span>
+                  </div>
+                ) : statusZeilen.length === 0 ? (
+                  <div className="c15-kik-leer" role="status" data-testid="ki-status-keine">
+                    <Icon n="info" size={16} />
+                    <span>Keine Aufrufe im gewählten Zeitraum.</span>
+                  </div>
+                ) : (
+                  <div className="c15-kik-tabellen-wrap" role="region" tabIndex={0} aria-label="Status- und Fehlercodes">
+                    <table className="c15-kik-tabelle c15-kik-tabelle--stapel" data-testid="ki-nach-status-tabelle">
+                      <thead>
+                        <tr>
+                          <th scope="col">Status</th>
+                          <th scope="col">Code</th>
+                          <th scope="col" className="c15-kik-zahl">Aufrufe</th>
+                          <th scope="col" className="c15-kik-zahl">Credits</th>
+                          <th scope="col" className="c15-kik-zahl">Kalk. Kosten</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {statusZeilen.map((z) => (
+                          <tr key={z.code} data-testid={`ki-status-zeile-${z.code}`}>
+                            <td data-label="Status"><StatusPill tone={z.tone} label={z.label} /></td>
+                            <td data-label="Code"><code>{z.code}</code></td>
+                            <td data-label="Aufrufe" className="c15-kik-zahl">{formatZahl(z.aufrufe)}</td>
+                            <td data-label="Credits" className="c15-kik-zahl">{formatZahl(z.credits)}</td>
+                            <td data-label="Kalk. Kosten" className="c15-kik-zahl">{formatEuroPraezise(z.kostenEuro)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </section>
       )}
