@@ -66,7 +66,7 @@ const PEBEM_UEBERSICHT = Object.freeze({
   versorgungsformen: PEBEM_VERSORGUNGSFORMEN,
   standardVersionen: PEBEM_STANDARD_VERSIONEN,
   bundesanhaltswerte: PEBEM_BUNDESANHALTSWERTE_S113C,
-  hinweis: "Nur lesende Übersicht — gilt ausschließlich für vollstationäre Pflegeeinrichtungen (ambulante Pflege FN-12 strikt getrennt). Bundesrechtliche § 113c-VZÄ-Obergrenzen (bundesanhaltswerte, 0 null-Felder) sind KEINE Mindestpersonalausstattung und KEINE bundeseinheitliche Mindest-Fachkraftquote; landesrechtliche Mindestausstattungen, Fachkraft-Zielanteile und Landesrahmenverträge bleiben extern zu prüfen (null/vorläufig).",
+  hinweis: "Nur lesende Übersicht — gilt ausschließlich für vollstationäre Pflegeeinrichtungen (ambulante Pflege FN-12 strikt getrennt). Bundesrechtliche § 113c-VZÄ-Obergrenzen (alle 15 gesetzlichen Obergrenzen vollständig hinterlegt) sind KEINE Mindestpersonalausstattung und KEINE bundeseinheitliche Mindest-Fachkraftquote; landesrechtliche Mindestausstattungen, Fachkraft-Zielanteile und Landesrahmenverträge bleiben extern zu prüfen (null/vorläufig).",
 });
 
 const store = () => getStore({ name: "centric", consistency: "strong" });

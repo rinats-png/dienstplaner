@@ -81,6 +81,12 @@ describe("PB-35 W30 — AVR Diakonie Quellenregister 2026/2027", () => {
       expect(AVR_TARIFVORLAGE_ABWEICHUNGEN.length).toBeGreaterThanOrEqual(4);
       expect(Object.isFrozen(AVR_DD_ANLAGEN_KATALOG)).toBe(true);
       expect(Object.isFrozen(AVR_TARIFVORLAGE_ABWEICHUNGEN)).toBe(true);
+      const abwByFeld = Object.fromEntries(AVR_TARIFVORLAGE_ABWEICHUNGEN.map((a) => [a.feld, a]));
+      expect(abwByFeld["zuschlagssaetze[id=samstag].bedingung"].entwurfInTarifvorlagen).toMatch(/bereits angeglichen/);
+      expect(abwByFeld["zuschlagssaetze[id=feiertag-werktag].bedingung"].entwurfInTarifvorlagen).toMatch(/bereits angeglichen/);
+      expect(abwByFeld["zuschlagssaetze[id=bereitschaftsdienst-nacht]"].entwurfInTarifvorlagen).toMatch(/anlage9_ueberstundenentgelt/);
+      expect(abwByFeld["zuschlagssaetze[*].kumulativMitNacht"].entwurfInTarifvorlagen).toMatch(/bereits angeglichen/);
+      expect(abwByFeld["einstellungenVorlage (wochenstunden, urlaubsanspruch, ruhezeit, maxTagesstunden, ausgleichWochen)"].entwurfInTarifvorlagen).toMatch(/HOLD Item 5/);
     });
   });
 

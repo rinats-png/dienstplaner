@@ -176,6 +176,8 @@ describe("Wave 25Z: Regionale Entwürfe & Ehrlichkeit (PROD-39 #16)", () => {
     expect(html).toContain("Entwurf");
     expect(html).toContain("Grundgerüst");
     expect(html).toContain("wert: null");
+    expect(html).not.toContain("<code>wert: null</code>");
+    expect(html).not.toContain("tarifvorlageNeueVersion");
     expect(html).toContain(UNBESTIMMT_WERT_LABEL);
     expect(html).toContain(GRUNDGERUEST_LABEL);
 
@@ -452,6 +454,8 @@ describe("Wave 25Z: Regionale Entwürfe & Ehrlichkeit (PROD-39 #16)", () => {
     expect(schliessenFormBtn.props["aria-label"]).toContain("Formular schließen");
     const formular = findeAlle(baum, (n) => n.props?.["data-nachfolge-formular"] === "bdsw-nw-2025")[0];
     expect(formular).toBeDefined();
+    expect(textVon(formular)).not.toContain("tarifvorlageNeueVersion");
+    expect(textVon(formular)).not.toContain("wert: null");
 
     // Zu kurze Begründung muss am Begründungsfeld (aria-invalid="true"), nicht an Neue Fassung erscheinen
     const begrInp = findeAlle(formular, (n) => String(n.props?.["aria-label"] || "").startsWith("Begründung für"))[0];

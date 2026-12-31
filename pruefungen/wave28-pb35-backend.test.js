@@ -265,6 +265,8 @@ describe("W28-PB35-BACKEND #6-server: Prüfsumme auf GET & Versionsketten-Diagno
     expect(gClean.daten.pebem.hinweis).toMatch(/vollstationär/i);
     expect(gClean.daten.pebem.hinweis).toMatch(/KEINE Mindestpersonalausstattung/);
     expect(gClean.daten.pebem.hinweis).toMatch(/KEINE bundeseinheitliche Mindest-Fachkraftquote/);
+    expect(gClean.daten.pebem.hinweis).not.toContain("bundesanhaltswerte");
+    expect(gClean.daten.pebem.hinweis).not.toContain("0 null-Felder");
     expect(gClean.daten.pebem.bundesanhaltswerte.hilfskraftOhneAusbildung.pg1).toBe(0.0872);
     expect(JSON.stringify(gClean.daten.pebem.bundesanhaltswerte)).not.toContain(":null");
     expect(gClean.daten.tarifdatenKatalog.bdsw.laenderGesamt).toBe(16);
