@@ -3,7 +3,7 @@
 
    Bewusst getrennt von `server/lib/tarifvorlagen.mjs` und
    `server/lib/branchenregelwerke.mjs`, damit die umfangreichen
-   Primärquellenregister (BDSW, AVR Diakonie, 25er-Regeln; ~333 KB) niemals
+   Primärquellenregister (BDSW, AVR Diakonie, 25er-Regeln; ~496 KB) niemals
    in den Browser-Hauptchunk (`dist/assets/App-*.js`) gelangen. Die
    verifizierten § 113c-Bundesanhaltswerte (`PEBEM_BUNDESANHALTSWERTE_S113C`
    und zugehörige PeBeM-Metadaten) werden bewusst über

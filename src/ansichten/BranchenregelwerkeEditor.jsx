@@ -1670,7 +1670,7 @@ export function BranchenregelwerkeEditor({
             {gesetzlicheBasisListe.length > 0 && (
               <>
                 <p className="p0-feldtag">
-                  {`Gesetzliche Basisreferenzen${typeof tarifdatenReferenzServer?.paketId === "string" ? ` (${tarifdatenReferenzServer.paketId})` : ""} — ${gesetzlicheBasisListe.length} Einträge (nur lesend)`}
+                  {`Gesetzliche Basisreferenzen${typeof tarifdatenReferenzServer?.paketId === "string" ? ` (${effektivePaketProfile[tarifdatenReferenzServer.paketId]?.label || tarifdatenReferenzServer.paketId})` : ""} — ${gesetzlicheBasisListe.length} Einträge (nur lesend)`}
                 </p>
                 <ul className="p0-liste">
                   {gesetzlicheBasisListe.map((e) => (

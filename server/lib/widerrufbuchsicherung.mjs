@@ -42,7 +42,7 @@
    Geheimnis verlässt dieses Modul; /gesund bekommt nur Stufe, Text und Alter.
    ========================================================================== */
 
-import { readFile, stat } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
 import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
@@ -65,6 +65,56 @@ export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATE
 export const ZUSATZ_BUECHER = Object.freeze({ wr4: WR4_VORGANGSBUCH, verlust: VERLUSTBUCH_DATEI });
 /** Zusätzliche JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (separat von `BUECHER`/`ZUSATZ_BUECHER`, ohne HMAC-Siegel/Anker). */
 export const JSON_SET_BUECHER = Object.freeze({ lohnfreigabe: "lohnfreigabe-widerruf.json" });
+
+const JSON_SET_GEN_MUSTER = /^g-[0-9a-f]{16}$/;
+const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * Strenge Auswertung eines JSON-Mengen-Widerrufbuchs (wie werkzeug/ablage-sicherung.mjs lohnfreigabeParsen).
+ * Wirft Error bei jedem Struktur-, Typ-, UTF-8- oder JSON-Fehler.
+ * @param {Buffer} roh
+ */
+function jsonSetParsen(roh) {
+  let text;
+  try { text = UTF8_STRENG.decode(roh); }
+  catch { throw new Error("ungültiges UTF-8"); }
+  if (!text.trim()) throw new Error("leere Datei");
+  let daten;
+  try { daten = JSON.parse(text); }
+  catch { throw new Error("ungültiges JSON"); }
+  if (!istMap(daten)) throw new Error("kein JSON-Objekt");
+  if (!Object.hasOwn(daten, "eintraege") || !Array.isArray(daten.eintraege)
+    || !daten.eintraege.every((/** @type {any} */ x) => typeof x === "string"))
+    throw new Error("eintraege ist kein String-Array");
+  const hatFassung = Object.hasOwn(daten, "fassung");
+  const istV1 = !hatFassung || daten.fassung === 1;
+  const istV2 = hatFassung && daten.fassung === 2;
+  if (!istV1 && !istV2) throw new Error("ungültige fassung");
+  const hatGen = Object.hasOwn(daten, "generation");
+  const genGueltig = typeof daten.generation === "string" && JSON_SET_GEN_MUSTER.test(daten.generation);
+  if (istV2 && !genGueltig) throw new Error("ungültige oder fehlende generation bei fassung 2");
+  if (istV1 && hatGen && !genGueltig) throw new Error("ungültige generation bei fassung 1");
+  return {
+    fassung: istV2 ? 2 : 1,
+    generation: genGueltig ? /** @type {string} */ (daten.generation) : null,
+    menge: new Set(/** @type {string[]} */ (daten.eintraege)),
+  };
+}
+
+/**
+ * Prüft ein JSON-Mengen-Widerrufbuch auf Verlust, fehlende Datei oder Generationswechsel gegenüber der Kopie.
+ * @param {ReturnType<typeof jsonSetParsen>|null} aktuell
+ * @param {ReturnType<typeof jsonSetParsen>|null} vorher
+ * @returns {number} 0 = unversehrt (gleich, Superset oder v1→v2-Upgrade), >0 = Rücksprung
+ */
+function jsonSetFehlend(aktuell, vorher) {
+  if (!vorher) return 0;
+  if (!aktuell) return vorher.menge.size > 0 || vorher.generation !== null ? Math.max(1, vorher.menge.size) : 0;
+  let missing = 0;
+  for (const e of vorher.menge) if (!aktuell.menge.has(e)) missing += 1;
+  if (vorher.generation !== null && aktuell.generation !== vorher.generation) return 1 + missing;
+  return missing;
+}
 
 /**
  * Prüft ein Append-Only-Protokoll (JSONL) auf fehlende/gekürzte/veränderte Zeilen gegenüber dem gesicherten Stand.
@@ -479,6 +529,41 @@ async function zustandRuecksprungErheben({ nurLesen = false, env = process.env }
       }
       const zf = appendOnlyFehlend(aktRoh, vorRoh);
       if (zf > 0) { fehlend += zf; buecher.push(z); }
+    }
+    for (const j of Object.values(JSON_SET_BUECHER)) {
+      let vorRoh = null;
+      try { vorRoh = await readFile(path.join(kopie, j)); }
+      catch (e) {
+        if (/** @type {any} */ (e)?.code !== "ENOENT") return { fehlend: 0, buecher: [], fehler: `Kopie ${j} nicht prüfbar` };
+      }
+      if (vorRoh === null) continue;
+      let vor;
+      try { vor = jsonSetParsen(vorRoh); }
+      catch { return { fehlend: 0, buecher: [], fehler: `Kopie ${j} nicht prüfbar` }; }
+      const aktPfad = path.join(verz, j);
+      let akt = null;
+      let aktDa = true;
+      try {
+        const lst = await lstat(aktPfad);
+        if (!lst.isFile()) return { fehlend: 0, buecher: [], fehler: `Buch ${j} nicht prüfbar` };
+      } catch (e) {
+        if (/** @type {any} */ (e)?.code === "ENOENT") aktDa = false;
+        else return { fehlend: 0, buecher: [], fehler: `Buch ${j} nicht prüfbar` };
+      }
+      if (aktDa) {
+        let aktRoh;
+        try { aktRoh = await readFile(aktPfad); }
+        catch (e) {
+          if (/** @type {any} */ (e)?.code === "ENOENT") aktRoh = null;
+          else return { fehlend: 0, buecher: [], fehler: `Buch ${j} nicht prüfbar` };
+        }
+        if (aktRoh !== null) {
+          try { akt = jsonSetParsen(aktRoh); }
+          catch { return { fehlend: 0, buecher: [], fehler: `Buch ${j} nicht prüfbar` }; }
+        }
+      }
+      const jf = jsonSetFehlend(akt, vor);
+      if (jf > 0) { fehlend += jf; buecher.push(j); }
     }
   } catch (e) { return { fehlend: 0, buecher: [], fehler: String(/** @type {Error} */ (e).message || e).slice(0, 80) }; }
   /* Meldung des Jobs: Hat der Sicherungsjob gegen sein Repository außer Haus einen Rücksprung erkannt (Status „ruecksprung“,

@@ -1545,7 +1545,7 @@ const BUCH_SCHREIBER = { codes: (verz, b) => buchSchreiben(verz, b), konten: (ve
 const BUCH_ANKER = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER, loeschungen: LOESCHBUCH_ANKER };
 /* W23-01 / W26-02: JSON-Mengen-Widerrufbuch (server/lib/lohnfreigabe-zugang.mjs) — ohne HMAC-Siegel/Anker,
    geprüft über Schema (fassung 1/2, generation ^g-[0-9a-f]{16}$, eintraege String-Array), Generation und Teilmenge. */
-const LOHNFREIGABE_DATEI = "lohnfreigabe-widerruf.json";
+const LOHNFREIGABE_DATEI = JSON_SET_BUECHER.lohnfreigabe;
 const LOHNFREIGABE_GEN_MUSTER = /^g-[0-9a-f]{16}$/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 /** Unterordner des Zustandsverzeichnisses mit den Eingaben jeder Vereinigung (nie gelöscht). */
