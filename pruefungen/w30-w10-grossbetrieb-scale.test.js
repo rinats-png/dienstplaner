@@ -25,7 +25,7 @@ import { TEILANFRAGE_GRENZEN, TEILE_GRENZEN, teileFormFehler } from "../server/l
 import { Limits, LIMITS_SPEICHER_GRENZEN } from "../server/lib/intelligence/gateway/limits.mjs";
 import { AUSFALL_GRENZEN, ausfallVorschlag } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
 import { ketteAnlegen, zustandWechseln, AUSFALLKETTE_ZUSTAENDE as Z } from "../server/lib/ausfallkette.mjs";
-import { ausfallNachfassen, ketteSchluessel, warteSchluessel, ladeBetriebsketten } from "../server/lib/ausfallkette-takt.mjs";
+import { ausfallNachfassen, ketteSchluessel, warteSchluessel, ladeBetriebsketten, ketteSteuernAktion } from "../server/lib/ausfallkette-takt.mjs";
 import { bestandSchreiben } from "../server/lib/bestand.mjs";
 import { alleKonten, alleKontenStreng, kontoSchreiben } from "../server/lib/konten.mjs";
 import { tauschZustimmungFehler } from "../server/lib/tausch-gegenseite.mjs";
@@ -153,6 +153,8 @@ describe("W30-W10 Großbetriebs-Limits & Optimierungen", () => {
       abwesenheiten: [],
       anfragen: [],
       einstellungen: {
+        maxFolge: 6,
+        maxNachtFolge: 4,
         ausfallkette: {
           an: true,
           freigabeRef: "FG-TEST",
@@ -208,6 +210,168 @@ describe("W30-W10 Großbetriebs-Limits & Optimierungen", () => {
     expect(listKettenCalls).toBe(1);
     const geladen = await ladeBetriebsketten(store, raum, "m1");
     expect(geladen).toHaveLength(anzahl);
+  });
+
+  it("ausfallNachfassen: Write während Read und Write zwischen Schritten vergiften den Ketten-Cache nicht (gen-Guard + setJSON-catch)", async () => {
+    tempDaten();
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const raumA = "raum-ak-race-a";
+    const raumB = "raum-ak-race-b";
+    const bauMandant = (id) => ({
+      id,
+      name: `Race ${id}`,
+      bundesland: "NW",
+      einheiten: [{ id: "e1", name: "E1" }, { id: "e2", name: "E2" }],
+      dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }],
+      personen: Array.from({ length: 6 }, (_, i) => ({
+        id: `p${i + 1}`, vorname: `V${i + 1}`, nachname: `N${i + 1}`,
+        rolle: i === 0 ? "leitung" : "mitarbeiter",
+        bereich: i < 3 ? "e1" : "e2",
+        zugehoerigkeit: [{ ab: "2025-01-01", einheitId: i < 3 ? "e1" : "e2" }],
+        eintritt: "2025-01-01", wochenstunden: 40, imSchichtdienst: true,
+      })),
+      abweichungen: {},
+      abwesenheiten: [],
+      anfragen: [],
+      einstellungen: {
+        maxFolge: 6,
+        maxNachtFolge: 4,
+        ausfallkette: {
+          an: true,
+          freigabeRef: "FG-RACE",
+          zustellpruefungOk: true,
+          zustellpruefungAm: "2027-01-15T09:00:00.000Z",
+          zustellpruefungRef: "ZP-RACE",
+          notfallParallel: false,
+          notfallParallelMax: 3,
+          fristNormalMin: 60,
+          fristDringendMin: 30,
+          fristKritischMin: 15,
+        },
+      },
+    });
+    const t0 = new Date("2027-01-15T10:00:00.000Z");
+    const seedKette = async (raum, mandantId, kId, datum, einheitId, rangliste, offenPid, faellig) => {
+      let k = ketteAnlegen({
+        id: kId, raum, mandantId, datum, dienstId: "F", einheitId,
+        soll: 2, fehlt: 1, ausloeser: "bedarfserhoehung", dringlichkeit: "normal", freigabeRef: "FG-RACE", jetzt: t0,
+      });
+      k = zustandWechseln(k, Z.KANDIDATEN_GEPRUEFT, { jetzt: t0, grund: "seed", extra: { rangliste } });
+      k = zustandWechseln(k, Z.ANFRAGE_AUSSTEHEND, { jetzt: t0, grund: "seed" });
+      k = zustandWechseln(k, Z.WARTET_ANTWORT, {
+        jetzt: t0, grund: "runde_1",
+        extra: { cursor: 1, offeneAnfragen: [{ anfrageId: `a-${kId}`, personId: offenPid, fristBis: "2027-01-15T11:00:00.000Z" }], fristBis: "2027-01-15T11:00:00.000Z" },
+      });
+      await store.setJSON(ketteSchluessel(raum, mandantId, kId), k);
+      if (faellig) {
+        await store.setJSON(warteSchluessel(raum, mandantId, kId), {
+          raum, mandantId, ketteId: kId, faelligAt: "2027-01-15T11:00:00.000Z", erwarteteVersion: k.version, grund: "frist",
+        });
+      }
+    };
+
+    await bestandSchreiben(store, raumA, { version: 1, mandanten: [bauMandant("m1")] }, { durch: "test" });
+    await bestandSchreiben(store, raumB, { version: 1, mandanten: [bauMandant("m1")] }, { durch: "test" });
+
+    // kA1, kA2 & kA4 laufen deterministisch nacheinander in raumA; kA3 blockiert p2 am 2027-02-10 und wird VOR kA2 abgebrochen.
+    // kB1 in raumB wird während des ersten Ketten-Reads in raumA pausiert -> gen steigt -> Snapshot in raumA darf nicht gecacht werden!
+    // kA2 simuliert danach einen setJSON-Fehler -> catch muss Cache invalidieren -> kA4 im selben Lauf liest erneut (listKettenACalls === 3).
+    await seedKette(raumA, "m1", "ak-a1", "2027-02-10", "e1", [{ personId: "p2", punkte: 100, letzteAnfrageAm: null }, { personId: "p3", punkte: 90, letzteAnfrageAm: null }], "p2", true);
+    await seedKette(raumA, "m1", "ak-a2", "2027-02-10", "e1", [{ personId: "p3", punkte: 100, letzteAnfrageAm: null }, { personId: "p2", punkte: 90, letzteAnfrageAm: null }], "p3", true);
+    await seedKette(raumA, "m1", "ak-a3", "2027-02-10", "e1", [{ personId: "p2", punkte: 100, letzteAnfrageAm: null }], "p2", false);
+    await seedKette(raumA, "m1", "ak-a4", "2027-02-12", "e2", [{ personId: "p5", punkte: 100, letzteAnfrageAm: null }, { personId: "p6", punkte: 90, letzteAnfrageAm: null }], "p5", true);
+    await seedKette(raumB, "m1", "ak-b1", "2027-02-11", "e2", [{ personId: "p4", punkte: 100, letzteAnfrageAm: null }], "p4", false);
+
+    let listKettenACalls = 0;
+    let writeDuringReadDone = false;
+    let writeBetweenStepsDone = false;
+    let failSetOnce = true;
+    const origList = store.list.bind(store);
+    const origGet = store.get.bind(store);
+    const origSetJSON = store.setJSON.bind(store);
+
+    store.list = async (opt) => {
+      if (opt && opt.prefix === "ausfallwarte:") {
+        const res = await origList(opt);
+        if (res && Array.isArray(res.blobs)) {
+          return { ...res, blobs: [...res.blobs].sort((a, b) => String(a.key).localeCompare(String(b.key))) };
+        }
+        return Array.isArray(res) ? [...res].sort((a, b) => String(a.key || a).localeCompare(String(b.key || b))) : res;
+      }
+      if (opt && opt.prefix === `ausfallkette:${raumA}:m1:`) {
+        listKettenACalls++;
+        const res = await origList(opt);
+        // Write während Read: während der erste Snapshot in raumA geladen wird, schreibt ketteSteuernAktion in raumB (gen++).
+        if (!writeDuringReadDone) {
+          writeDuringReadDone = true;
+          const sr = await ketteSteuernAktion({
+            store,
+            sitzung: { bestand: raumB, mandantId: "m1", rolle: "leitung", person: "p1" },
+            ketteId: "ak-b1",
+            aktion: "pause",
+            jetzt: new Date("2027-01-15T11:30:00.000Z"),
+            opt: { an: true },
+          });
+          expect(sr.status).toBe(200);
+        }
+        return res;
+      }
+      return origList(opt);
+    };
+
+    store.get = async (key, opt) => {
+      // Write zwischen Schritten: unmittelbar vor Verarbeitung von ak-a2 wird ak-a3 abgebrochen (ENDZUSTAND, gibt p2 frei).
+      if (!writeBetweenStepsDone && key === warteSchluessel(raumA, "m1", "ak-a2")) {
+        writeBetweenStepsDone = true;
+        const sr = await ketteSteuernAktion({
+          store,
+          sitzung: { bestand: raumA, mandantId: "m1", rolle: "leitung", person: "p1" },
+          ketteId: "ak-a3",
+          aktion: "abbrechen",
+          jetzt: new Date("2027-01-15T11:45:00.000Z"),
+          opt: { an: true },
+        });
+        expect(sr.status).toBe(200);
+      }
+      return origGet(key, opt);
+    };
+
+    store.setJSON = async (key, val, opt) => {
+      // Defensiver P3: ein fehlschlagendes setJSON auf einer Kette muss den Cache ebenfalls invalidieren (kein stale Cache).
+      if (failSetOnce && key === ketteSchluessel(raumA, "m1", "ak-a2")) {
+        failSetOnce = false;
+        throw new Error("simulierter-schreibfehler");
+      }
+      return origSetJSON(key, val, opt);
+    };
+
+    const erg = await ausfallNachfassen(store, {
+      jetzt: new Date("2027-01-15T12:00:00.000Z"),
+      maxLaeufe: 10,
+      opt: { an: true, sendePush: async () => ({ ok: true }) },
+    });
+
+    store.list = origList;
+    store.get = origGet;
+    store.setJSON = origSetJSON;
+
+    expect(writeDuringReadDone).toBe(true);
+    expect(writeBetweenStepsDone).toBe(true);
+    // 1: ak-a1 (gen-Guard verwirft Snapshot), 2: ak-a2 (setJSON-catch invalidiert Cache), 3: ak-a4 (liest erneut).
+    expect(listKettenACalls).toBe(3);
+    expect(erg.bearbeitet).toBe(2);
+    expect(erg.uebersprungen).toBe(1);
+
+    // Nach erneutem Lauf (ak-a2 nun ohne injizierten Fehler) muss p2 aus dem abgebrochenen ak-a3 angefragt werden können!
+    const erg2 = await ausfallNachfassen(store, {
+      jetzt: new Date("2027-01-15T12:05:00.000Z"),
+      maxLaeufe: 10,
+      opt: { an: true, sendePush: async () => ({ ok: true }) },
+    });
+    expect(erg2.bearbeitet).toBe(1);
+    const kA2 = await store.get(ketteSchluessel(raumA, "m1", "ak-a2"), { type: "json" });
+    expect(kA2.status).toBe(Z.WARTET_ANTWORT);
+    expect(kA2.offeneAnfragen.map((x) => x.personId)).toContain("p2");
   });
 
   it("konten.mjs: begrenzt paralleles Lesen wahrt Sammelblob-Vorrang, beschaedigt und kleinsten Fehlerindex", async () => {

@@ -293,7 +293,9 @@ const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => String(a) === String(b);
 
 const KETTEN_LESEN_GLEICHZEITIG = 6;
-/** Aktive Durchlauf-Caches von `ausfallNachfassen` — bei jedem Schreiben/Löschen unter `ausfallkette:*` synchron aktualisiert/verworfen. */
+/** Aktive Durchlauf-Caches von `ausfallNachfassen` (Einzelprozess-Annahme via `prozesssperre.mjs`, kein Cross-Instanz-Cache).
+    Bei jedem Schreiben/Löschen unter `ausfallkette:*` synchron aktualisiert/verworfen und per monotonem `gen`-Zähler
+    gegen veraltete In-Flight-Snapshots abgesichert. */
 const aktiveKettenCaches = new Set();
 const kettenCacheMandantKey = (raum, mandantId) => `${String(raum)}\u0000${String(mandantId)}`;
 function kettenCacheAktualisieren(store, key, wert, geloescht = false) {
@@ -301,6 +303,7 @@ function kettenCacheAktualisieren(store, key, wert, geloescht = false) {
   const teile = key.split(":");
   for (const c of aktiveKettenCaches) {
     if (c.store !== store) continue;
+    c.gen += 1;
     if (teile.length !== 4 || geloescht) {
       c.byMandant.clear();
       continue;
@@ -322,7 +325,12 @@ async function liesJSON(store, key) {
 }
 async function schreibJSON(store, key, wert) {
   if (!store || typeof store.setJSON !== "function") throw new Error("Ablage unterstützt setJSON nicht.");
-  await store.setJSON(key, wert);
+  try {
+    await store.setJSON(key, wert);
+  } catch (e) {
+    kettenCacheAktualisieren(store, key, null, true);
+    throw e;
+  }
   kettenCacheAktualisieren(store, key, wert, false);
 }
 async function loeschSchluessel(store, key) {
@@ -345,6 +353,7 @@ export async function ladeBetriebsketten(store, raum, mandantId, kettenCache = n
     const cached = kettenCache.byMandant.get(rmKey);
     if (cached) return [...cached.values()];
   }
+  const startGen = kettenCache && kettenCache.store === store ? kettenCache.gen : -1;
   const keys = await listeKeys(store, kettePraefix(raum, mandantId));
   const map = new Map();
   let naechster = 0;
@@ -357,7 +366,7 @@ export async function ladeBetriebsketten(store, raum, mandantId, kettenCache = n
     }
   };
   await Promise.all(Array.from({ length: Math.min(KETTEN_LESEN_GLEICHZEITIG, keys.length) }, arbeiter));
-  if (kettenCache && kettenCache.store === store && rmKey) {
+  if (kettenCache && kettenCache.store === store && rmKey && kettenCache.gen === startGen) {
     kettenCache.byMandant.set(rmKey, map);
   }
   return [...map.values()];
@@ -1392,7 +1401,7 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
     } catch { /* Ablage/Sperre nicht erreichbar: Claim läuft über AUSFALL_CLAIM_FRIST_MS ab */ }
   };
 
-  const kettenCache = { store, byMandant: new Map() };
+  const kettenCache = { store, byMandant: new Map(), gen: 0 };
   const laufOpt = { ...opt, _kettenCache: kettenCache };
   aktiveKettenCaches.add(kettenCache);
   try {
