@@ -1,4 +1,4 @@
-import { rechtstextStand } from "../lib/einwilligung.mjs";
+import { rechtstextStand, freigegebenerStand, demoStandAktiv } from "../lib/einwilligung.mjs";
 import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbRoh, SCHICHTMODELL_WIRKUNG_FRUEHESTENS,
   schichtmodellWirkungBetriebStichtag } from "../lib/schalter.mjs";
 import { smtpStatus } from "../lib/post-smtp.mjs";
@@ -469,9 +469,15 @@ async function einrichtenNachAnmeldung(req, url, pfad, k, s0, body, wer, anteil)
     };
     if (schalterAn.registrierung && !mailweg)
       warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt): nicht betriebsbereit.");
-    /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand bleibt die öffentliche Anlage geschlossen (lib/einwilligung.mjs). */
-    if ((schalterAn.registrierung || process.env.CENTRIC_SELBSTSTART === "true") && rechtstextStand() === null)
-      warnungen.push("Selbststart oder Registrierung ist eingeschaltet, aber kein Rechtstextstand ist freigegeben (FREIGEGEBENER_STAND, server/lib/einwilligung.mjs): die öffentliche Anlage bleibt geschlossen.");
+    /* SELBSTSTART-1 / E8 Option 8A: Registrierung kennt den vorläufigen Demo-Stand (CENTRIC_DEMO_REGISTRIERUNG);
+       /starten öffnet ausschließlich mit freigegebenem Rechtstextstand (FREIGEGEBENER_STAND). Getrennt prüfen,
+       damit ein aktiver Demo-Stand einen weiter geschlossenen Selbststart nicht verdeckt. */
+    if (schalterAn.registrierung && rechtstextStand() === null)
+      warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber kein Rechtstextstand ist freigegeben (FREIGEGEBENER_STAND, server/lib/einwilligung.mjs) und kein Demo-Stand aktiv: die Registrierung bleibt geschlossen.");
+    else if (schalterAn.registrierung && demoStandAktiv())
+      warnungen.push("Die öffentliche Registrierung läuft im vorläufigen Demo-Stand (CENTRIC_DEMO_REGISTRIERUNG=true, keine Rechtsfreigabe; FREIGEGEBENER_STAND bleibt null).");
+    if (process.env.CENTRIC_SELBSTSTART === "true" && freigegebenerStand() === null)
+      warnungen.push("Der Selbststart (/starten) ist eingeschaltet, aber kein Rechtstextstand ist freigegeben (FREIGEGEBENER_STAND, server/lib/einwilligung.mjs): /starten bleibt geschlossen (CENTRIC_DEMO_REGISTRIERUNG öffnet diesen Weg nicht).");
     if (schalterAn.kontowiederherstellung && !mailweg)
       warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
     if (schalterAn.kontowiederherstellung && !abloesebuchAn)

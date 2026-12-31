@@ -1439,6 +1439,13 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
   }
 
   const flachStart = ersteTextAngabe(v.gueltigAb, v.beginnAm);
+  if (v.istPilot === true) {
+    return {
+      ok: false,
+      code: "PILOT_KEINE_ABRECHNUNG",
+      fehler: "Pilotvertrag (istPilot=true) wird ohne ausdrückliche Umwandlung nicht abgerechnet.",
+    };
+  }
   const flachSegVon = flachStart && istIsoDatum(flachStart) && flachStart > grenzen.von
     ? flachStart
     : grenzen.von;
@@ -1671,11 +1678,14 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
           || stand.version.geplanterStatus === "aktiv"
         );
     } else {
+      if (v.istPilot === true) continue;
       aktiv = v.status === "aktiv";
       const gueltigAb = ersteTextAngabe(v.gueltigAb, v.beginnAm) || null;
       const gueltigBis = typeof v.gueltigBis === "string" ? v.gueltigBis : null;
+      const gekuendigtZum = ersteTextAngabe(v.gekuendigtZum, v.kuendigungZum) || null;
       if (monatStart && gueltigAb && gueltigAb > monatStart) continue;
       if (monatStart && gueltigBis && gueltigBis < monatStart) continue;
+      if (monatStart && gekuendigtZum && gekuendigtZum <= monatStart) continue;
     }
     if (!aktiv) continue;
 

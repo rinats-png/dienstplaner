@@ -172,7 +172,10 @@ export function Pakete({ db, akt }) {
                     Vertrag weiter (Grundgebühr, Planer, Standorte — außer Status, Sonderpreis oder
                     Aussetzung greifen). Gebuchte Pakete erscheinen als „Pilot – freigeschaltet, nicht
                     berechnet“ mit nutzbaren und noch nicht nutzbaren Funktionen; im Pilot darf der
-                    Betreiber auch noch nicht regulär freigegebene Pakete zubuchen.
+                    Betreiber auch noch nicht regulär freigegebene Pakete zubuchen. Ab Preisversion
+                    2026-12-21 (D-07) sind im Pilotzeitraum zusätzlich Grundtarif, Intelligence-Paket,
+                    Zusatzplaner, Zusatzbetriebsleiter und Zusatzstandorte auf 0 € gesetzt; Altversionen
+                    bleiben im Bestandsschutz.
                     {pilotAktiv(m) && m?.preisgestaltung?.pilot?.seit && ` Aktiv seit ${m.preisgestaltung.pilot.seit}.`}
                   </div>
                 </div>
