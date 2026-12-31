@@ -67,9 +67,21 @@ import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, absc
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, kiNotschalterGreift, importAn, planmusterAn, mitbestimmungWorkflowSchalterAn } from "../lib/schalter.mjs";
 import { importRolleErlaubt } from "../lib/import-recht.mjs";
-import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
+import {
+  antragPruefen,
+  auswirkungsvorschau,
+  aenderungAnwenden,
+  registerAnsicht,
+  registerAnkerLesen,
+  wirksameRegeln,
+  RegelregisterAnkerFehler,
+  KARENZ_TAGE,
+  LOESCHWIRKUNG_FREIGEGEBEN,
+  REGELREGISTER_WIRKSAM,
+} from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
-import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
+import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
+import { exportUebergabePruefen } from "../lib/betriebs-richtlinien.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
@@ -114,8 +126,96 @@ import { zugaengeDerPersonZurueckziehen } from "../lib/wiedereintritt-zugaenge.m
 import { ZUGANG_NICHT_BEENDET } from "../lib/rueckkehr.mjs";
 import { monateMitAbschlussGeschichte } from "../lib/stundenkonto-beginn.mjs";
 import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
-import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
-import { stichtage } from "../lib/aufbewahrung.mjs";
+import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, loeschlaufTeilplan, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
+import { stichtage, aufbewahrungFehler, SPERR_CODES } from "../lib/aufbewahrung.mjs";
+
+const VOLLAUSGABE_GEHEIM_PARAM = new Set(["passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token"]);
+
+async function aktiveLoeschregeln(store, heute) {
+  if (REGELREGISTER_WIRKSAM !== true) return wirksameRegeln(LOESCHREGELN, null, heute);
+  const reg = await registerLesen(store, { mitAnker: true });
+  if (!reg.ok) throw new RegelregisterAnkerFehler(`Regelregister nicht lesbar (${reg.grund}).`);
+  const anker = await registerAnkerLesen();
+  return wirksameRegeln(LOESCHREGELN, reg.register, heute, { wirksam: true, anker });
+}
+
+function sperrenFuerVorschau(raeume, tag) {
+  /** @type {Set<string>[]} */
+  const betriebsMengen = [];
+  for (const r of Array.isArray(raeume) ? raeume : []) {
+    for (const m of r && Array.isArray(r.mandanten) ? r.mandanten : []) {
+      if (!m || typeof m !== "object" || !Array.isArray(m.personen) || aufbewahrungFehler(m.aufbewahrung)) continue;
+      /** @type {Set<string>} */
+      const lokal = new Set();
+      const gemerkt = m.aufbewahrung && Array.isArray(m.aufbewahrung.zuletztGesperrt) ? m.aufbewahrung.zuletztGesperrt : [];
+      for (const c of gemerkt) if (SPERR_CODES.includes(c)) lokal.add(c);
+      try {
+        const tp = loeschlaufTeilplan(m, tag, { roh: m });
+        if (tp && !("nichtZuordenbar" in tp) && tp.gesperrt instanceof Set) {
+          for (const c of tp.gesperrt) if (SPERR_CODES.includes(c)) lokal.add(c);
+        }
+      } catch { /* einzelner Sonderfall blockiert die Sperrenerhebung nicht */ }
+      betriebsMengen.push(lokal);
+    }
+  }
+  if (betriebsMengen.length === 0) return new Set();
+  if (betriebsMengen.length === 1) return betriebsMengen[0];
+  const erst = betriebsMengen[0];
+  const alleGleich = betriebsMengen.every((s) => s.size === erst.size && [...s].every((c) => erst.has(c)));
+  return alleGleich ? new Set(erst) : undefined;
+}
+
+async function pilotRichtlinieFuerMandant(store, raum, mandantId, mandant = null) {
+  if (raum && mandantId) {
+    const ev = await vertragLesen(store, raum, mandantId, { mitAnker: true });
+    if (!ev.ok) return { fehler: true, grund: ev.grund };
+    if (ev.vertrag && ev.vertrag.pilotRichtlinie) return { profil: ev.vertrag.pilotRichtlinie };
+  }
+  if (mandant && mandant.pilotRichtlinie && typeof mandant.pilotRichtlinie === "object") {
+    return { profil: mandant.pilotRichtlinie };
+  }
+  return null;
+}
+
+function vollausgabeAntragAusAnfrage(req, profil = null) {
+  const sp = new URL(req.url).searchParams;
+  /** @type {Record<string, any>} */
+  const antrag = {};
+  let hatGeheimParam = false;
+  for (const [k] of sp.entries()) {
+    if (VOLLAUSGABE_GEHEIM_PARAM.has(k.toLowerCase())) {
+      hatGeheimParam = true;
+      antrag[k] = true;
+    }
+  }
+  const boolParam = (name) => sp.get(name) === "true";
+  if (sp.has("betreiberAbwicklung")) antrag.betreiberAbwicklung = boolParam("betreiberAbwicklung");
+  if (sp.has("betreiberRef")) antrag.betreiberRef = sp.get("betreiberRef");
+  if (sp.has("berechtigtePersonId")) antrag.berechtigtePersonId = sp.get("berechtigtePersonId");
+  if (sp.has("primaerKanal")) antrag.primaerKanal = sp.get("primaerKanal");
+  if (sp.has("bestaetigungsKanal")) antrag.bestaetigungsKanal = sp.get("bestaetigungsKanal");
+  if (sp.has("zweiterKontaktwegBestaetigt")) antrag.zweiterKontaktwegBestaetigt = boolParam("zweiterKontaktwegBestaetigt");
+  if (sp.has("bestaetigtAm")) antrag.bestaetigtAm = sp.get("bestaetigtAm");
+  if (sp.has("bestaetigungsRef")) antrag.bestaetigungsRef = sp.get("bestaetigungsRef");
+  const hatUebergabeParam = sp.has("uebergabeModus") || sp.has("verschluesselung")
+    || sp.has("archivUebermittlungsKanal") || sp.has("passwortUebermittlungsKanal")
+    || sp.has("passwortGetrennterWeg");
+  if (hatUebergabeParam) {
+    /** @type {Record<string, any>} */
+    const u = { modus: sp.get("uebergabeModus") || "" };
+    if (sp.has("verschluesselung")) u.verschluesselung = sp.get("verschluesselung");
+    if (sp.has("archivUebermittlungsKanal")) u.archivUebermittlungsKanal = sp.get("archivUebermittlungsKanal");
+    if (sp.has("passwortUebermittlungsKanal")) u.passwortUebermittlungsKanal = sp.get("passwortUebermittlungsKanal");
+    if (sp.has("passwortGetrennterWeg")) u.passwortGetrennterWeg = boolParam("passwortGetrennterWeg");
+    for (const [k] of sp.entries()) {
+      if (VOLLAUSGABE_GEHEIM_PARAM.has(k.toLowerCase())) u[k] = true;
+    }
+    antrag.uebergabe = u;
+  } else if (profil && profil.exportUebergabe) {
+    antrag.uebergabe = profil.exportUebergabe;
+  }
+  return { antrag, hatUebergabeParam, hatGeheimParam };
+}
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom } from "../lib/nachgeben.mjs";
 import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
@@ -3517,12 +3617,31 @@ async function behandeln(req, context, ctx) {
               entscheidend: ichL !== null ? entscheidetL : null,
               entscheidetAlt: ichL !== null ? await sitzungEntscheidetAlt(store, altL, s, s0) : true };
           }
-          const l = sichtL ? loeschlaufVorbereiten(sichtL, rohL.id, heuteL, rumpf, ketteL, { teilweise: teilweiseL }) : { fehlt: true };
+          let pilotRichtlinieL = null;
+          if (rohL && rumpf && rumpf.vorschau !== true) {
+            const prL = await pilotRichtlinieFuerMandant(store, s.bestand, rohL.id, rohL);
+            if (prL && prL.fehler) {
+              await protokoll("loeschlauf", ks, "fehler", `Vertragsrichtlinie nicht lesbar (${prL.grund})`, wer);
+              return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden. Nichts gelöscht.", code: "VERTRAG_UNGUELTIG" }, 503);
+            }
+            if (prL && prL.profil) {
+              pilotRichtlinieL = { profil: prL.profil, antrag: rumpf.pilotFreigabe || {} };
+            }
+          }
+          const l = sichtL
+            ? loeschlaufVorbereiten(sichtL, rohL.id, heuteL, rumpf, ketteL,
+              { teilweise: teilweiseL, ...(pilotRichtlinieL ? { pilotRichtlinie: pilotRichtlinieL } : {}) })
+            : { fehlt: true };
           /* F23 (c): zurückgehaltene Kategorien (nur mit Teilausführung): Kategorie, Code, Anzahl, Monate, Grund — keine Schlüssel. */
           const gesperrtL = l && "gesperrt" in l && Array.isArray(l.gesperrt) ? { gesperrt: l.gesperrt } : {};
           /* F23: die von der Leitung gewählten Kategorien (nur Codes) — in Vorschau, Ergebnis und Protokoll. */
           const gewaehltL = l && "gewaehlt" in l && Array.isArray(l.gewaehlt) ? { gewaehlt: l.gewaehlt } : {};
           if ("fehlt" in l) return antwort({ fehler: "Keine Daten." }, 404);
+          if ("richtlinieAbgewiesen" in l) {
+            await protokoll("loeschlauf", ks, "abgewiesen", `Pilot-Richtlinie: ${l.code}`.slice(0, 300), wer);
+            return antwort({ fehler: "Die Löschfreigabe erfüllt die hinterlegte Pilot-Richtlinie nicht.",
+              code: l.code || "RICHTLINIE_ABGEWIESEN", hinweise: l.richtlinieAbgewiesen }, 403);
+          }
           if ("ungueltig" in l) {
             await protokoll("loeschlauf", ks, "abgewiesen", `Fristen ungültig: ${l.ungueltig}`.slice(0, 300), wer);
             return antwort({ fehler: "Die Aufbewahrungsfristen sind ungültig.", code: "LOESCHLAUF_FRISTEN",
@@ -4709,8 +4828,10 @@ async function behandeln(req, context, ctx) {
           const mNeu = (Array.isArray(zuSchreiben && zuSchreiben.mandanten) ? zuSchreiben.mandanten : []).find((x) => x && x.id === mAlt.id);
           if (!mNeu || !Array.isArray(mNeu.personen) || !Array.isArray(mAlt.personen)) continue;
           const vorher = anonymeKennungen(mAlt.personen);
+          const heuteN = heuteBerlin();
+          const regelnN = await aktiveLoeschregeln(store, heuteN);
           const lauf = String(mNeu.aufbewahrung?.zuletztGeraeumt || "") > String(mAlt.aufbewahrung?.zuletztGeraeumt || "")
-            && !gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan");
+            && !gesperrteArten(regelnN, heuteN).has("plan");
           if (!lauf && ![...anonymeKennungen(mNeu.personen)].some((id) => !vorher.has(id))) continue;
           /* 1B: historische Pläne anonymisierter Personen mit entfernen; ein Fehler hält die Nachweise nicht auf (beim Lesen ohnehin ausgeblendet). */
           await planhistorieNachfuehren(store, s.bestand, mNeu)
@@ -6848,7 +6969,12 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kR, "fehler", "Regelregister: ein Raum war für die Vorschau nicht lesbar", wer);
         return antwort({ fehler: "Nicht alle Räume sind lesbar; die Vorschau wäre unvollständig. Nichts geändert.", code: "RAUM_UNLESBAR" }, 503);
       }
-      const vorschauR = auswirkungsvorschau(raeumeR, pruefR.antrag, { regeln: LOESCHREGELN, heute: heuteR });
+      const sperrenR = sperrenFuerVorschau(raeumeR, pruefR.antrag.gueltigAb);
+      const vorschauR = auswirkungsvorschau(raeumeR, pruefR.antrag, {
+        regeln: LOESCHREGELN,
+        ...(sperrenR instanceof Set ? { sperren: sperrenR } : {}),
+        heute: heuteR,
+      });
       if (aktionR === "vorschau") return antwort({ ok: true, antrag: pruefR.antrag, vorschau: vorschauR });
       if (hashR !== vorschauR.hash) {
         await protokoll("schreiben", kR, "abgewiesen", "Regelregister aendern: Vorschau nicht mehr aktuell", wer);
@@ -7173,15 +7299,16 @@ async function behandeln(req, context, ctx) {
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_JE_AKTION_V = Object.freeze({
-        anlegen: ["kaufmaennischeRef", "kundenId", "vertragsId", "gruendungInVorbereitung", "startStatus"],
+        anlegen: ["kaufmaennischeRef", "kundenId", "vertragsId", "gruendungInVorbereitung", "startStatus", "pilotRichtlinie"],
         wechseln: ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk"],
         kennungen: ["kaufmaennischeRef", "kundenId", "vertragsId", "am", "vermerk"],
         gruendung: ["gruendungInVorbereitung", "am", "vermerk"],
+        richtlinie: ["pilotRichtlinie", "am", "vermerk"],
       });
       if (!Object.hasOwn(ERLAUBT_JE_AKTION_V, aktionV)
         || Object.keys(restV).some((k) => !ERLAUBT_JE_AKTION_V[aktionV].includes(k))
         || !kennungV(raumV) || !kennungV(mandantV))
-        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen oder gruendung), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
+        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen, gruendung oder richtlinie), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
       if (qaRaumVer && raumV !== qaRaumVer) {
         await protokoll("schreiben", kV, "abgewiesen", "QA-Raum-Bindung: Vertragsänderung verweigert", wer);
         return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
@@ -7197,6 +7324,7 @@ async function behandeln(req, context, ctx) {
               raum: raumV, mandantId: mandantV, heute: heuteV, durch,
               kaufmaennischeRef: restV.kaufmaennischeRef, kundenId: restV.kundenId, vertragsId: restV.vertragsId,
               gruendungInVorbereitung: restV.gruendungInVorbereitung, startStatus: restV.startStatus,
+              ...(Object.hasOwn(restV, "pilotRichtlinie") ? { pilotRichtlinie: restV.pilotRichtlinie } : {}),
             });
         }
         if (!alt) return { ok: false, code: "KEIN_VERTRAG", grund: "Es gibt noch keinen Vertragsdatensatz; zuerst anlegen.", status: 404 };
@@ -7211,6 +7339,15 @@ async function behandeln(req, context, ctx) {
             ...(Object.hasOwn(restV, "kundenId") ? { kundenId: restV.kundenId } : {}),
             ...(Object.hasOwn(restV, "vertragsId") ? { vertragsId: restV.vertragsId } : {}),
             am: restV.am === undefined ? heuteV : restV.am, heute: heuteV, durch, vermerk: restV.vermerk,
+          });
+        }
+        if (aktionV === "richtlinie") {
+          return pilotRichtlinieSetzen(alt, {
+            pilotRichtlinie: restV.pilotRichtlinie,
+            am: restV.am === undefined ? heuteV : restV.am,
+            heute: heuteV,
+            durch,
+            vermerk: restV.vermerk,
           });
         }
         return gruendungSetzen(alt, {
@@ -7273,7 +7410,9 @@ async function behandeln(req, context, ctx) {
           ? `Vertragsdaten kennungen · Felder ${Array.isArray(ergV.geaendert) ? ergV.geaendert.join(",") : ""}`
           : aktionV === "gruendung"
             ? `Vertragsdaten gruendung · aktiv=${ergV.vertrag.gruendungInVorbereitung === true}`
-            : `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`;
+            : aktionV === "richtlinie"
+              ? "Vertragsdaten richtlinie · aktualisiert"
+              : `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`;
         await protokoll("schreiben", kV, "erfolg", spurV, wer);
         return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag), fristen: vertragsendeFristen(ergV.vertrag.vertragsendeAm, heuteV) });
       });
@@ -8843,8 +8982,30 @@ async function behandeln(req, context, ctx) {
       if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
       /* Der eigene Betrieb, nicht der Raum. Bis Oktober 2026 bekam die
          Leitung eines Betriebs hier die Rohdaten aller Betriebe des Raums. */
-      const va = vollausgabeBetrieb(mit.bestand, s);
-      if (va.verweigert) return antwort({ fehler: va.verweigert }, va.status);
+      const zielMandantV = s.nurSicherung
+        ? (s.mandantId ? ((mit.bestand.mandanten || []).find((x) => x && x.id === s.mandantId) || null) : ((mit.bestand.mandanten || []).length === 1 ? mit.bestand.mandanten[0] : null))
+        : eigenerMandant(mit.bestand, s);
+      const prV = zielMandantV
+        ? await pilotRichtlinieFuerMandant(store, s.bestand, zielMandantV.id, zielMandantV)
+        : null;
+      if (prV && prV.fehler) {
+        await protokoll("vollausgabe", kennung(req, s), "fehler", `Vertragsrichtlinie nicht lesbar (${prV.grund})`);
+        return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden.", code: "VERTRAG_UNGUELTIG" }, 503);
+      }
+      const { antrag: antragV, hatUebergabeParam: hatUebergabeV, hatGeheimParam: hatGeheimV } = vollausgabeAntragAusAnfrage(req, prV ? prV.profil : null);
+      if (hatGeheimV) {
+        await protokoll("vollausgabe", kennung(req, s), "abgewiesen", "Klartext-Geheimparameter abgewiesen");
+        return antwort({ fehler: "Passwörter oder Geheimnisse dürfen nicht als Abfrageparameter übergeben werden.", code: "KLARTEXT_PASSWORT_VERBOTEN" }, 422);
+      }
+      if (!prV && hatUebergabeV) {
+        const uePrV = exportUebergabePruefen(antragV.uebergabe);
+        if (!uePrV.ok) {
+          await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Übergabe: ${uePrV.code}`);
+          return antwort({ fehler: "Der gewählte Export-Übergabeweg erfüllt die Richtlinie #32 nicht.", code: uePrV.code, hinweise: [...uePrV.fehler] }, 403);
+        }
+      }
+      const va = vollausgabeBetrieb(mit.bestand, s, prV && prV.profil ? { pilotRichtlinie: { profil: prV.profil, antrag: antragV } } : undefined);
+      if (va.verweigert) return antwort({ fehler: va.verweigert, ...(va.code ? { code: va.code } : {}), ...(va.fehler ? { hinweise: va.fehler } : {}) }, va.status);
       /* Nr. 46: Personaldaten nur mit dem Recht export.data der Rolle des Schlüssels (rechte.mjs). */
       if (va.modus === "sicherung" && !darf(s.rolle, "export.data")) {
         await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Schlüssel · ohne export.data · ${va.betrieb.id}`);
@@ -8870,6 +9031,7 @@ async function behandeln(req, context, ctx) {
         mandantId: va.betrieb.id,
         stand: mit.stand,
         bestand: { version: mit.bestand.version, stand: mit.bestand.stand, mandanten: [va.betrieb] },
+        ...(va.uebergabe ? { uebergabe: va.uebergabe } : {}),
         ...(nachweiseV.length ? { einsatzNachweise: nachweiseV } : {}),
         ...(historieV.length ? { planhistorie: historieV } : {}),
       }, 200, { "content-disposition": `attachment; filename="centric-${String(s.bestand).replace(/[^A-Za-z0-9_-]/g, "_")}-${marke}.json"` });
@@ -9539,8 +9701,10 @@ async function behandeln(req, context, ctx) {
         }
         /* N08C: Nachweise aus der Sicherung nur ergänzen (nie ersetzen oder entfernen), nach dem Tausch des Bestands. */
         try {
+          const heuteW = heuteBerlin();
+          const regelnW = await aktiveLoeschregeln(store, heuteW);
           const ergaenzt = await nachweiseWiederherstellen(store, s.bestand, { jetzt: unter.ortJetztW.betrieb, neu: ortNeuW.betrieb,
-            gesichert: unter.nachweiseGesichert, fristTag: gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan") ? null : heuteBerlin() });
+            gesichert: unter.nachweiseGesichert, fristTag: gesperrteArten(regelnW, heuteW).has("plan") ? null : heuteW });
           if (ergaenzt) await protokoll("schreiben", kW, "einsatznachweis", `wiederhergestellt aus ${marke}: ${ergaenzt} ergänzt`, wer);
         } catch (e) {
           await protokoll("schreiben", kW, "fehler", `wiederherstellen ${marke}: Einsatznachweise nicht ergänzt`, wer);

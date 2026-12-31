@@ -71,8 +71,30 @@ function nachBestaetigung(frage, opt, ausfuehren, bestaetigen = null, danach = n
 const ANONYM_TEXT = "Name und Kontaktdaten werden ersetzt; das lässt sich nicht rückgängig machen. Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. Planungsdaten bleiben als Statistik erhalten.";
 /** F23: Namen der wählbaren Kategorien (Rückfrage, Meldungen); die Codes kennt der Server (loeschlauf.mjs, WAHL_KATEGORIEN). */
 const KATEGORIE_TEXT = { plan: "Plan-, Zeit- und Stempeldaten", stamm: "Anonymisierung ausgeschiedener Personen", grund: "Abwesenheitsgründe und Standort-Ergebnisse" };
-async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = null, kategorien = null }) {
+const GEHEIM_SCHLUESSEL = new Set(["passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token"]);
+function hatGeheimFeld(wert, gesehen = new WeakSet(), tiefe = 0) {
+  if (!wert || typeof wert !== "object") return false;
+  if (tiefe > 16) return true;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) return wert.some((x) => hatGeheimFeld(x, gesehen, tiefe + 1));
+  for (const k of Object.keys(wert)) {
+    if (GEHEIM_SCHLUESSEL.has(k.toLowerCase()) || hatGeheimFeld(wert[k], gesehen, tiefe + 1)) return true;
+  }
+  return false;
+}
+async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = null, kategorien = null, pilotFreigabe = null }) {
   const wahl = kategorien ? { kategorien } : {};
+  const hatPf = pilotFreigabe !== null && pilotFreigabe !== undefined;
+  if (hatPf && (typeof pilotFreigabe !== "object" || Array.isArray(pilotFreigabe))) {
+    melde("Die Angabe zur Löschfreigabe ist ungültig. Es wurde nichts gelöscht.");
+    return { ergebnis: "fehler" };
+  }
+  if (hatPf && hatGeheimFeld(pilotFreigabe)) {
+    melde("Passwörter oder Geheimnisse dürfen nicht in der Löschfreigabe stehen. Es wurde nichts gelöscht.");
+    return { ergebnis: "fehler" };
+  }
+  const pf = hatPf ? { pilotFreigabe } : {};
   const nurText = kategorien ? ` Nur gewählt: ${kategorien.map((k) => KATEGORIE_TEXT[k] || k).join("; ")}.` : "";
   /* Erst alles Ausstehende speichern: Der Server rechnet auf dem gespeicherten Stand. */
   await SP.schreibenAbschliessen();
@@ -109,7 +131,7 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
     return { ergebnis: "unklar" };
   };
   let a;
-  try { a = await SP.loeschlaufServer({ bestaetigt: v.daten.kennung, ...wahl }); }
+  try { a = await SP.loeschlaufServer({ bestaetigt: v.daten.kennung, ...wahl, ...pf }); }
   catch (e) {
     /* Abgemeldet: abgewiesen, bevor etwas geschah. Sonst (Netz) ist der Ausgang unklar. */
     if (e && e.message === "nicht-angemeldet") { melde("Die Sitzung ist abgelaufen — es wurde nichts gelöscht."); return { ergebnis: "fehler" }; }
@@ -129,8 +151,14 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
     return { ergebnis: "ausgefuehrt" };
   }
   const basisMeldung = String(a.daten.text || a.daten.fehler || "Es wurde nichts gelöscht.");
+  const hinweiseText = a.status !== 200 && Array.isArray(a.daten.hinweise)
+    ? a.daten.hinweise.filter((h) => typeof h === "string" && h.trim()).join(" ")
+    : "";
   const zusatz = a.status === 200 ? standortHinweisText(a.daten) : "";
-  melde(zusatz && !basisMeldung.includes(zusatz.trim()) ? `${basisMeldung}${zusatz}` : basisMeldung);
+  const meldung = hinweiseText && !basisMeldung.includes(hinweiseText)
+    ? `${basisMeldung} (${hinweiseText})`
+    : (zusatz && !basisMeldung.includes(zusatz.trim()) ? `${basisMeldung}${zusatz}` : basisMeldung);
+  melde(meldung);
   return { ergebnis: a.status === 200 ? "ohneWirkung" : "fehler", status: a.status };
 }
 
@@ -157,6 +185,17 @@ export function aktionenAusgaben(k) {
          die Löschung, nicht die Absicht dazu. */
       loeschlauf: (kategorien, opt = {}) => {
         const dlgBestaetigen = opt && typeof opt.bestaetigen === "function" ? opt.bestaetigen : undefined;
+        const hatPilotFreigabe = !!opt && Object.prototype.hasOwnProperty.call(opt, "pilotFreigabe")
+          && opt.pilotFreigabe !== undefined && opt.pilotFreigabe !== null;
+        const pilotFreigabe = hatPilotFreigabe ? opt.pilotFreigabe : undefined;
+        if (hatPilotFreigabe && (typeof pilotFreigabe !== "object" || Array.isArray(pilotFreigabe))) {
+          melde("Die Angabe zur Löschfreigabe ist ungültig. Es wurde nichts gelöscht.");
+          return { ergebnis: "fehler" };
+        }
+        if (hatPilotFreigabe && hatGeheimFeld(pilotFreigabe)) {
+          melde("Passwörter oder Geheimnisse dürfen nicht in der Löschfreigabe stehen. Es wurde nichts gelöscht.");
+          return { ergebnis: "fehler" };
+        }
         /* F23: Eine Auswahl einzelner Kategorien (nur Array; der Klick reicht sonst ein Ereignis herein) gilt nur auf dem Weg über
            den Server. Auf dem alten Weg (Speichern) nie stillschweigend alles löschen. */
         const wahl = Array.isArray(kategorien) && kategorien.length && kategorien.length < 3 ? kategorien : null;
@@ -166,7 +205,12 @@ export function aktionenAusgaben(k) {
            sonst nähme das nächste Speichern den Teilweg wieder auf und die Löschung nur-serverseitiger Felder ginge verloren. */
         if (teilwegFuerLoeschlauf(SP) && (SP.zugangsdaten() || {}).rolle === "leitung")
           return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe,
-            ...(dlgBestaetigen ? { bestaetigen: dlgBestaetigen } : {}), ...(wahl ? { kategorien: wahl } : {}) });
+            ...(dlgBestaetigen ? { bestaetigen: dlgBestaetigen } : {}), ...(wahl ? { kategorien: wahl } : {}),
+            ...(hatPilotFreigabe ? { pilotFreigabe } : {}) });
+        if (hatPilotFreigabe) {
+          melde("Die Pilot-Löschfreigabe kann nur über den Server-Löschweg geprüft werden. Es wurde nichts gelöscht.");
+          return { ergebnis: "fehler" };
+        }
         if (wahl) { melde("Die Auswahl einzelner Kategorien ist hier nicht möglich. Es wurde nichts gelöscht."); return; }
         if (loeschlaufLaeuft) { melde("Der Löschlauf läuft bereits."); return; }
         const tagHeute = heute();

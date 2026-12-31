@@ -2372,9 +2372,116 @@ export async function auskunft(person) {
   return daten;
 }
 
-export async function vollausgabe() {
-  const { status, daten } = await ruf("vollausgabe");
-  if (status !== 200) throw new Error(satzBei503(status, daten) || daten?.fehler || "Ausgabe fehlgeschlagen.");
+const VOLLAUSGABE_GEHEIM_SCHLUESSEL = new Set([
+  "passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token",
+]);
+const VOLLAUSGABE_MODI = new Set(["centric_download", "verschluesseltes_archiv"]);
+const VOLLAUSGABE_ARCHIV = new Set(["aes-256", "7z-aes-256", "zip-aes-256", "age", "gpg"]);
+const VOLLAUSGABE_KANAELE = new Set([
+  "email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich", "centric_in_app",
+]);
+const VOLLAUSGABE_ZWEITKANAELE = new Set([
+  "email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich",
+]);
+const VOLLAUSGABE_BOOL_OPTIONEN = new Set([
+  "passwortGetrennterWeg", "betreiberAbwicklung", "zweiterKontaktwegBestaetigt",
+]);
+const VOLLAUSGABE_TEXT_OPTIONEN = new Set([
+  "betreiberRef", "berechtigtePersonId", "bestaetigtAm", "bestaetigungsRef",
+]);
+const VOLLAUSGABE_OPTIONEN = new Set([
+  "uebergabeModus",
+  "verschluesselung",
+  "archivUebermittlungsKanal",
+  "passwortUebermittlungsKanal",
+  "bestaetigungsKanal",
+  "primaerKanal",
+  ...VOLLAUSGABE_BOOL_OPTIONEN,
+  ...VOLLAUSGABE_TEXT_OPTIONEN,
+]);
+// eslint-disable-next-line no-control-regex -- Steuerzeichen in Query-Optionen gezielt abweisen
+const VOLLAUSGABE_STEUERZEICHEN = /[\u0000-\u001f\u007f-\u009f]/;
+
+function vollausgabeAbfrage(opt) {
+  if (opt === undefined || opt === null) return "";
+  if (typeof opt !== "object" || Array.isArray(opt)) {
+    throw Object.assign(new Error("Ungültige Übergabeangaben."), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+  }
+  const keys = Object.keys(opt);
+  for (const k of keys) {
+    if (VOLLAUSGABE_GEHEIM_SCHLUESSEL.has(k.toLowerCase())) {
+      throw Object.assign(
+        new Error("Passwörter oder Geheimnisse dürfen nicht an die Vollausgabe übergeben werden."),
+        { status: 422, code: "KLARTEXT_PASSWORT_VERBOTEN" },
+      );
+    }
+  }
+  const params = new URLSearchParams();
+  for (const k of keys) {
+    if (!VOLLAUSGABE_OPTIONEN.has(k)) {
+      throw Object.assign(new Error("Unbekannte Übergabeoption."), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+    }
+    const roh = opt[k];
+    if (roh === undefined || roh === null || roh === "") continue;
+    if (VOLLAUSGABE_BOOL_OPTIONEN.has(k)) {
+      if (typeof roh !== "boolean") {
+        throw Object.assign(new Error(`Ungültiger Schalterwert für ${k}.`), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+      }
+      params.set(k, roh ? "true" : "false");
+      continue;
+    }
+    if (typeof roh !== "string" || VOLLAUSGABE_STEUERZEICHEN.test(roh)) {
+      throw Object.assign(new Error(`Ungültiger Wert für ${k}.`), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+    }
+    const wert = roh.trim();
+    if (!wert) continue;
+    if (k === "uebergabeModus") {
+      const norm = wert.toLowerCase();
+      if (!VOLLAUSGABE_MODI.has(norm)) {
+        throw Object.assign(new Error("Ungültiger Übergabemodus."), { status: 422, code: "UEBERGABE_MODUS_UNGUELTIG" });
+      }
+      params.set(k, norm);
+    } else if (k === "verschluesselung") {
+      const norm = wert.toLowerCase();
+      if (!VOLLAUSGABE_ARCHIV.has(norm)) {
+        throw Object.assign(new Error("Ungültiges Archiv-Verschlüsselungsverfahren."), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+      }
+      params.set(k, norm);
+    } else if (k === "bestaetigungsKanal") {
+      const norm = wert.toLowerCase();
+      if (!VOLLAUSGABE_ZWEITKANAELE.has(norm)) {
+        throw Object.assign(new Error("Ungültiger zweiter Bestätigungskanal."), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+      }
+      params.set(k, norm);
+    } else if (k === "primaerKanal" || k === "archivUebermittlungsKanal" || k === "passwortUebermittlungsKanal") {
+      const norm = wert.toLowerCase();
+      if (!VOLLAUSGABE_KANAELE.has(norm)) {
+        throw Object.assign(new Error(`Ungültiger Kanal für ${k}.`), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+      }
+      params.set(k, norm);
+    } else if (VOLLAUSGABE_TEXT_OPTIONEN.has(k)) {
+      if (wert.length > 160) {
+        throw Object.assign(new Error(`Wert für ${k} ist zu lang.`), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+      }
+      params.set(k, wert);
+    }
+  }
+  return params.toString();
+}
+
+export async function vollausgabe(opt) {
+  const qs = vollausgabeAbfrage(opt);
+  const { status, daten } = await ruf(qs ? `vollausgabe?${qs}` : "vollausgabe");
+  if (status !== 200) {
+    const f = new Error(satzBei503(status, daten) || daten?.fehler || "Ausgabe fehlgeschlagen.");
+    f.status = status;
+    if (daten && typeof daten === "object") {
+      if (daten.code !== undefined) f.code = daten.code;
+      if (daten.grund !== undefined) f.grund = daten.grund;
+      f.daten = daten;
+    }
+    throw f;
+  }
   /* Eine leere Antwort ist keine Vollausgabe — sonst läge eine leere Datei als „Sicherung“ außer Haus. */
   if (daten?.centric !== "vollausgabe" || !daten.bestand) throw new Error("Die Antwort des Servers ist unvollständig — es wurde keine Datei erzeugt. Bitte erneut versuchen.");
   return daten;
@@ -3674,7 +3781,14 @@ export async function altplanVorschau({ tabelle, jahr, standortId, vorlageId }) 
   };
   const a = await fetch("/api/altplan-vorschau", { method: "POST", headers: kopf(), body: JSON.stringify(koerper) });
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Vorschau ist gerade nicht möglich."); f.status = a.status; throw f; }
+  if (!a.ok) {
+    const f = new Error(d.text || d.fehler || "Die Vorschau ist gerade nicht möglich.");
+    f.status = a.status;
+    if (d && d.code !== undefined) f.code = d.code;
+    if (d && d.grund !== undefined) f.grund = d.grund;
+    f.daten = d;
+    throw f;
+  }
   return d;
 }
 
@@ -3782,7 +3896,14 @@ export function altplanUploadUebernommen(id, status) {
 export async function leitstandHinweise({ art, ym }) {
   const a = await fetch("/api/leitstand-hinweise", { method: "POST", headers: kopf(), body: JSON.stringify({ art, ...(ym ? { ym } : {}) }) });
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) { const f = new Error(d.fehler || "Die Hinweise sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  if (!a.ok) {
+    const f = new Error(d.fehler || "Die Hinweise sind gerade nicht verfügbar.");
+    f.status = a.status;
+    f.code = d.code;
+    if (d && d.grund !== undefined) f.grund = d.grund;
+    f.daten = d;
+    throw f;
+  }
   return d;
 }
 
@@ -3794,7 +3915,14 @@ export async function leitstandNachtlauf({ funktion = "F12", tag, einheit } = {}
   if (einheit !== undefined && einheit !== "") params.set("einheit", String(einheit));
   const a = await fetch(`/api/leitstand-hinweise?${params.toString()}`, { headers: kopf(), cache: "no-store" });
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) { const f = new Error(d.fehler || "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  if (!a.ok) {
+    const f = new Error(d.fehler || "Der gespeicherte KI-Entwurf ist derzeit nicht verfügbar.");
+    f.status = a.status;
+    f.code = d.code;
+    if (d && d.grund !== undefined) f.grund = d.grund;
+    f.daten = d;
+    throw f;
+  }
   return d;
 }
 

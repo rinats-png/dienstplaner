@@ -24,6 +24,7 @@ import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
+import { REGELREGISTER_WIRKSAM, wirksameRegeln } from "./regelregister.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
@@ -303,14 +304,14 @@ function stempelNurSicherungMitIst(m, sicherE, jetztS) {
  * @param {any} sicherung
  * @param {any} sitzung
  * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
- *   befunde?: ({ sperrend: number, warnend: number }|null), istAusSicherung?: boolean }} [o]
+ *   befunde?: ({ sperrend: number, warnend: number }|null), istAusSicherung?: boolean, register?: any, anker?: any, pfeffer?: string }} [o]
  *   istAusSicherung: nur Datenrettung (W94 F13) — Ist-Zeiten aus der Sicherung statt aus dem jetzigen Stand
  *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
  */
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null,
-    istAusSicherung = false } = {}) {
+    istAusSicherung = false, register = null, anker = null, pfeffer = undefined } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -616,7 +617,8 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
-  const gesperrt = gesperrteArten(LOESCHREGELN, heuteIso);
+  const aktiveRegeln = wirksameRegeln(LOESCHREGELN, register, heuteIso, { wirksam: REGELREGISTER_WIRKSAM, anker, pfeffer });
+  const gesperrt = gesperrteArten(aktiveRegeln, heuteIso);
   let ergebnis = mitFristen;
   let fristen;
   if (ungueltig) {

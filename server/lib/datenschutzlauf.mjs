@@ -67,6 +67,8 @@ import { bestandLesenStreng, bestandKernLesenStreng, bestandSchreiben, unterRaum
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
 import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus, regelRegister } from "./loeschregeln.mjs";
+import { REGELREGISTER_WIRKSAM, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
+import { registerLesen } from "./regelregister-ablage.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { testansprueche } from "./provisionierung.mjs";
@@ -177,9 +179,9 @@ let laeuft = false;
  * @param {object} store  Ablage „centric"
  * S-8: Gelöscht wird nur, was an einer bestätigten Regel hängt (loeschregeln.mjs); Vorläufiges wird gezählt und als
  * zurückgehalten vermerkt (`zurueckgehalten`, `sicherungenZurueckgehalten`, `regelnVorlaeufig`). `regeln` nur für Prüfungen.
- * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any>, abbruch?: () => boolean }} [o]  modus: aus | vorschau | an
+ * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any>, register?: any, anker?: any, abbruch?: () => boolean }} [o]  modus: aus | vorschau | an
  */
-export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung(), regeln = LOESCHREGELN, abbruch = () => false } = {}) {
+export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung(), regeln = LOESCHREGELN, register = null, anker = null, abbruch = () => false } = {}) {
   const vermerk = { zeit: jetzt.toISOString(), modus, uebersprungen: false, raeume: 0, geaendert: [],
     faellig: [], sicherungenGeloescht: 0, sicherungenFaellig: 0, sicherungenOhneAlter: 0,
     /* T-15: In-App-Sicherungen älter als SICHERUNGS_PLAN.hoechstalterTage (90) — gezählt in jedem Modus;
@@ -204,15 +206,24 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
   try {
-    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, abbruch });
+    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, register, anker, abbruch });
   } finally { laeuft = false; }
 }
 
-async function lauf(store, { jetzt, spur, modus, vermerk, regeln, abbruch = () => false }) {
+async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = null, anker = null, abbruch = () => false }) {
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
-  const gesperrt = gesperrteArten(regeln, heute);
-  const darf = (/** @type {string} */ n) => loeschtRegel(regeln, n, heute);
+  let registerStand = register;
+  let ankerStand = anker;
+  if (REGELREGISTER_WIRKSAM === true && registerStand === null) {
+    const gel = await registerLesen(store, { mitAnker: true });
+    if (!gel.ok) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
+    registerStand = gel.register;
+    if (ankerStand === null) ankerStand = await registerAnkerLesen();
+  }
+  const aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand });
+  const gesperrt = gesperrteArten(aktiveRegeln, heute);
+  const darf = (/** @type {string} */ n) => loeschtRegel(aktiveRegeln, n, heute);
   if (abbruch()) { vermerk.abgebrochen = true; return vermerk; }
   let kerne = [];
   try { kerne = (await store.list({ prefix: "kern:" })).blobs.map((b) => b.key.slice("kern:".length)); }
