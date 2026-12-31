@@ -25,7 +25,7 @@ import { frageText } from "../app/teilkonflikt.js";
 import { ausstehendAnhaenge, ausstehendEintraege } from "../app/teilweg-steuerung.js";
 import { bezeichne } from "../app/feldbezeichnungen.js";
 import { lade } from "../lib/download.js";
-import { hintergrundInertSetzen } from "../ui/dialogfokus.js";
+import { hintergrundInertSetzen, merkeStelle, ersatzFokus } from "../ui/dialogfokus.js";
 
 /** Die ausstehenden Änderungen als JSON-Datei sichern — lokal, ohne Netz. Gibt zurück, ob die Datei angeboten wurde. */
 export function teilSichern(melde, inhalt = SP.teilSicherung()) {
@@ -98,6 +98,7 @@ export function Teilkonfliktfenster({ zustand, m, onEntscheiden, onSpaeter, onSi
     if (typeof document === "undefined") return undefined;
     const vorher = document.activeElement;
     const knoten = rahmen.current;
+    const spur = merkeStelle(vorher);
     const hintergrundFrei = hintergrundInertSetzen(knoten);
     if (knoten && typeof knoten.focus === "function") knoten.focus();
     const f = (e) => {
@@ -108,6 +109,7 @@ export function Teilkonfliktfenster({ zustand, m, onEntscheiden, onSpaeter, onSi
       document.removeEventListener("keydown", f, true);
       hintergrundFrei();
       if (vorher && vorher.isConnected && document.contains(vorher) && typeof vorher.focus === "function") vorher.focus();
+      if (!vorher || vorher === document.body || document.activeElement !== vorher) ersatzFokus(spur, knoten);
     };
   }, []);
   /* Fokusfalle (aria-modal): Tab bleibt im Fenster. */
