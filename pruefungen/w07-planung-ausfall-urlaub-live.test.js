@@ -9,7 +9,7 @@
    - PB-38: Demo-403-Schutz in AenderungenKarte, Server-403 für Demo, 409 bei veraltetem stand
    - 21.03: Demo-403-Schutz in AusfallKarte, Server-403 für Demo, Kandidatensuche ohne Abwesenheits-Leak
    - 76:    ETag als numerischer String im GET-/api/bestand-JSON-Body & optimistischer 409-Konfliktschutz
-   - 17.02: ArbZG-Ruhezeit (<11 h) & § 13 JArbSchG-Hinweis (<12 h, ohne Doppelbefund <11 h)
+   - 17.02: ArbZG-Ruhezeit (<11 h) & harte § 13 JArbSchG-Sperre (<12 h, E7.2, ohne Doppelbefund <11 h)
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import React, { createElement as h } from "react";
@@ -345,7 +345,7 @@ describe("76 ETag im GET-/api/bestand-JSON-Body & optimistischer 409-Konfliktsch
   });
 });
 
-describe("17.02 Planprüfung: ArbZG-Ruhezeit (<11 h) & § 13 JArbSchG-Hinweis (<12 h)", () => {
+describe("17.02 Planprüfung: ArbZG-Ruhezeit (<11 h) & § 13 JArbSchG harte 12-h-Sperre (E7.2)", () => {
   const mitJugend = (startFolgetag) => {
     const m = structuredClone(demobestand().mandanten[0]);
     m.dienstarten.push(

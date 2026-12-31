@@ -627,11 +627,52 @@ export function planePruefungen({
   return { dateien: liste, schritte, hinweise, e2eVorschlaege };
 }
 
+/** Quotiert ein einzelnes Argument sicher für Windows `cmd.exe` / `CommandLineToArgvW`. */
+export function win32ArgQuoten(arg) {
+  const s = String(arg);
+  if (/[\r\n\0]/.test(s)) {
+    throw new Error("Steuerzeichen im Argument sind unter Windows nicht zulässig.");
+  }
+  if (s.length === 0) return '""';
+  if (/^[A-Za-z0-9_./:=\\-]+$/.test(s)) return s;
+  const msvc = s
+    .replace(/(\\*)"/g, '$1$1\\"')
+    .replace(/(\\+)$/, "$1$1");
+  const zitiert = `"${msvc}"`;
+  return /["%!]/.test(s)
+    ? zitiert.replace(/([()%!^"<>&|])/g, "^$1")
+    : zitiert;
+}
+
+/** Baut den plattformgerechten `spawn`-Aufruf (auf Windows mit sauber quotierten Argumenten). */
+export function baueSpawnAufruf(befehl, platform = process.platform) {
+  if (platform === "win32") {
+    return {
+      befehl: befehl.map(win32ArgQuoten).join(" "),
+      args: [],
+      optionen: { shell: true },
+    };
+  }
+  return {
+    befehl: befehl[0],
+    args: befehl.slice(1),
+    optionen: {},
+  };
+}
+
 function befehlAusfuehren(befehl, cwd) {
   return new Promise((fertig) => {
-    const kind = process.platform === "win32"
-      ? spawn(befehl.join(" "), { cwd, stdio: "inherit", shell: true })
-      : spawn(befehl[0], befehl.slice(1), { cwd, stdio: "inherit" });
+    let aufruf;
+    try {
+      aufruf = baueSpawnAufruf(befehl);
+    } catch (err) {
+      console.error(`Startfehler (${befehl[0]}): ${err.message}`);
+      fertig(127);
+      return;
+    }
+    const kind = aufruf.optionen.shell
+      ? spawn(aufruf.befehl, { cwd, stdio: "inherit", ...aufruf.optionen })
+      : spawn(aufruf.befehl, aufruf.args, { cwd, stdio: "inherit", ...aufruf.optionen });
     kind.on("close", (code, signal) => fertig(code ?? (signal ? 1 : 0)));
     kind.on("error", (err) => {
       console.error(`Startfehler (${befehl[0]}): ${err.message}`);
