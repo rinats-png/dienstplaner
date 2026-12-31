@@ -1,6 +1,6 @@
 # Rechtsquellen
 
-**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.7, Stand 2026-12-30 (R3.6: 2026-12-30, R3.5: 2026-12-28; Prüfdatum 2026-11-07, Ergänzungen 2026-12-11 § 147 AO / § 257 HGB, 2026-12-28 DSGVO / VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744 und 2026-12-30 Google-Business-Vertragsstand sowie `7. PpUGVÄndV` / G-BA PPP-RL `17.12.2026`; frühere GmbHG-Vermerke vom 09.12.2026 durch Betreiberentscheidung Einzelunternehmen 30.12.2026 entfallen). Keine Rechtsberatung, kein Kanzleigutachten (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €). „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum über die genannte amtliche bzw. Anbieter-Primärseite (oder Webabfrage auf diese URL) abgerufen und die im Entwurf verwendete Aussage abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall rechtlich abschließend freigegeben ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: vor produktiver Verwendung manuell gegen den konsolidierten Volltext abgleichen.
+**Status: ENTWURF — wird in der Anwendung nicht angezeigt, liegt aber im öffentlichen Repository.** Revision R3.8, Stand 2026-12-31 (R3.7: 2026-12-30, R3.6: 2026-12-30, R3.5: 2026-12-28; Prüfdatum 2026-11-07, Ergänzungen 2026-12-11 § 147 AO / § 257 HGB, 2026-12-28 DSGVO / VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744, 2026-12-30 Google-Business-Vertragsstand sowie `7. PpUGVÄndV` / G-BA PPP-RL `17.12.2026` und 2026-12-31 Data Act Art. 25/29; frühere GmbHG-Vermerke vom 09.12.2026 durch Betreiberentscheidung Einzelunternehmen 30.12.2026 entfallen). Keine Rechtsberatung, kein Kanzleigutachten (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €). „Geprüft“ bedeutet ausschließlich: Die Fundstelle wurde am Prüfdatum über die genannte amtliche bzw. Anbieter-Primärseite (oder Webabfrage auf diese URL) abgerufen und die im Entwurf verwendete Aussage abgeglichen. Es bedeutet nicht, dass die Anwendung im Einzelfall rechtlich abschließend freigegeben ist. „Aus Dossier übernommen, nicht gegengeprüft“ heißt: vor produktiver Verwendung manuell gegen den konsolidierten Volltext abgleichen.
 
 ## A. In diesem Lauf gegengeprüft
 
@@ -31,12 +31,12 @@
 
 | Norm | Fundstelle (amtlich) | Verwendet in | Status |
 |---|---|---|---|
-| §§ 26, 38 BDSG | https://www.gesetze-im-internet.de/bdsg_2018/__26.html | VVT-Muster, Datenschutz | nicht gegengeprüft |
+| §§ 26, 38 BDSG | https://www.gesetze-im-internet.de/bdsg_2018/__26.html | VVT-Muster, Datenschutz (DSB-Pflichtprüfung inkl. § 38 BDSG bei DSFA-pflichtiger eigener Verarbeitung) | nicht gegengeprüft |
 | § 25 TDDDG | https://www.gesetze-im-internet.de/ttdsg/__25.html | Datenschutz Abschnitt 5 | nicht gegengeprüft |
 | § 87 BetrVG | https://www.gesetze-im-internet.de/betrvg/__87.html | AGB, VVT, DSFA | nicht gegengeprüft |
 | §§ 3 bis 7, 9 bis 11 ArbZG | https://www.gesetze-im-internet.de/arbzg/ | Arbeitszeitmatrix AZ-01 bis AZ-06 | nicht gegengeprüft (nur § 16 geprüft) |
 | §§ 305 ff. BGB, § 14 BGB, § 536a BGB, § 38 ZPO | https://www.gesetze-im-internet.de/bgb/ | AGB | nicht gegengeprüft |
-| Verordnung (EU) 2023/2854 (Data Act), Kapitel VI (insb. Art. 25, Art. 29: ab 12.01.2027 0,00 € Wechselentgelt) | https://eur-lex.europa.eu/eli/reg/2023/2854/oj | AGB § 5 und § 11, AVV § 11, Export | nicht gegengeprüft; Anwendbarkeit offen |
+| Verordnung (EU) 2023/2854 (Data Act), Kapitel VI (insb. Art. 25: höchstens 2 Monate Ankündigung, regulär 30 Tage Übergang, mind. 30 Tage Abruf; Art. 29: ab 12.01.2027 0,00 € Wechselentgelt) | https://eur-lex.europa.eu/eli/reg/2023/2854/oj | AGB § 5 und § 11, AVV § 11, Export | nicht gegengeprüft; Anwendbarkeit offen |
 | § 18 Abs. 2 MStV | über die zuständige Landesmedienanstalt | Impressum | nicht gegengeprüft |
 | Verbraucherstreitbeilegungsgesetz | https://www.gesetze-im-internet.de/vsbg/ | Impressum | nicht gegengeprüft |
 | § 34a GewO, BewachV §§ 16 bis 20 | https://www.gesetze-im-internet.de/gewo/__34a.html | Sicherheitsdienst | nicht gegengeprüft |
