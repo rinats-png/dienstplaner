@@ -245,7 +245,7 @@ export function abs2Entfaellt(einstellungen, p, vorher, nachher, d, heute) {
   const aus = [];
   for (const [i, ausgleich] of zAlt) {
     const v = alt[i];
-    if (!ausgleich || abs2PersonAusgeschlossen(p, v.tag)) continue;
+    if (!ausgleich || abs2PersonAusgeschlossen(p, v.vorTag) || abs2PersonAusgeschlossen(p, v.tag)) continue;
     const j = neu.findIndex((r) => schluessel(r) === schluessel(v));
     if (j < 0 || !zNeu.has(j) || zNeu.get(j)) continue;
     const ruhe = alt.find((r) => r.tag === ausgleich);

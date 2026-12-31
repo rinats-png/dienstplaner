@@ -30,7 +30,7 @@ import { ruheHinweiseIst } from "../src/lib/ruhe-ist.js";
 import { tauschKonflikte } from "../src/lib/tausch-konflikte.js";
 import { betriebsratAuswertung } from "../server/lib/br-auswertung.mjs";
 import { personenzuordnungPruefen, ARBGZ_MIN_RUHEZEIT_MIN, JUGEND_MIN_RUHEZEIT_MIN } from "../server/lib/intelligence/funktionen/personenzuordnung-pruefung.mjs";
-import { ABS2_FELD } from "../server/lib/ruhezeit-ausnahme.mjs";
+import { ABS2_FELD, abs2Entfaellt } from "../server/lib/ruhezeit-ausnahme.mjs";
 
 const S = "CENTRIC_JARBSCHG13_HINWEIS";
 afterEach(() => { delete process.env[S]; jugendfreizeitSetzen(undefined); });
@@ -289,6 +289,35 @@ describe("E7.2 / W205 JArbSchG § 13: harte 12-Stunden-Sperre für Jugendliche",
     ab18.m.abweichungen[`${ab18.p.id}|2026-12-08`] = "J1";
     ab18.m.abweichungen[`${ab18.p.id}|2026-12-09`] = "J2";
     expect(jugendBefund(ab18.m, ab18.p, "2026-12-08", "2026-12-09")).toEqual([]);
+
+    // Mitternachtsüberschreitende Schicht in den 18. Geburtstag (Beginn 07.12. 22:00 CET = 17, Ende 08.12. 02:00 CET = 18):
+    // ruheNachEinsatz / ruheFolge prüfen gegen bezugsTag ?? startAm ?? endeAm (Parität zu allen übrigen Modulen).
+    const p18 = { geburtstag: geb };
+    const startVor18 = "2026-12-07T21:00:00Z";
+    const endeAm18 = "2026-12-08T01:00:00Z";
+    const folge115 = "2026-12-08T12:30:00Z"; // 11,5 h
+    expect(ruheNachEinsatz(endeAm18, folge115, { person: p18, startAm: startVor18 })).toMatchObject({
+      unterschritten: true, noetigStunden: 12, befund: { art: "schutz", schwere: "danger", code: EINSATZ_BEFUND.JUGEND_FREIZEIT },
+    });
+    expect(ruheNachEinsatz(endeAm18, folge115, { person: p18, bezugsTag: "2026-12-07" })).toMatchObject({
+      unterschritten: true, noetigStunden: 12,
+    });
+    expect(ruheNachEinsatz(endeAm18, folge115, { person: p18 })).toMatchObject({ unterschritten: false, noetigStunden: 11 });
+    expect(ruheFolge([{ startAm: startVor18, endeAm: endeAm18 }, { startAm: folge115, endeAm: "2026-12-08T18:30:00Z" }], { person: p18 })[0])
+      .toMatchObject({ unterschritten: true, noetigStunden: 12, befund: { art: "schutz", schwere: "danger", code: EINSATZ_BEFUND.JUGEND_FREIZEIT } });
+
+    // abs2Entfaellt: 17->18-Grenze (vorTag 2026-12-07 = 17, tag 2026-12-08 = 18) schließt § 5 Abs. 2 ArbZG wie alle übrigen Module aus
+    const arten = new Map([
+      ["S", { id: "S", start: "11:30", ende: "19:30" }],
+      ["F", { id: "F", start: "06:00", ende: "14:00" }],
+      ["FR", { id: "FR", start: "01:00", ende: "09:00" }],
+    ]);
+    const art = (id) => arten.get(id) || null;
+    const planAlt = { "2026-12-07": "S", "2026-12-08": "F", "2026-12-09": "S" }; // 07->08: 10,5 h; 08->09: 21,5 h Ausgleich
+    const planNeu = { "2026-12-07": "S", "2026-12-08": "F", "2026-12-09": "FR" }; // 08->09: 11 h -> Ausgleich entfällt
+    expect(abs2Entfaellt(ABS2_GULTIG, { geburtstag: geb }, { dienstId: (t) => planAlt[t] || null, art }, { dienstId: (t) => planNeu[t] || null, art }, "2026-12-09", "2026-12-01")).toEqual([]);
+    expect(abs2Entfaellt(ABS2_GULTIG, { geburtstag: "1990-01-01" }, { dienstId: (t) => planAlt[t] || null, art }, { dienstId: (t) => planNeu[t] || null, art }, "2026-12-09", "2026-12-01"))
+      .toMatchObject([{ verkuerzt: "2026-12-08", ausgleich: "2026-12-09", zustand: "offen" }]);
   });
 
   it("J9 Mitternacht & Zeitumstellung (Europe/Berlin DST Frühjahr & Herbst)", () => {

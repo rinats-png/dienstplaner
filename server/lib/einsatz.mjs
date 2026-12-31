@@ -232,11 +232,12 @@ export function einsatzAuswerten(einsatz, opt = {}) {
  * Ruhezeit ab dem TATSÄCHLICHEN Dienstende bis zum nächsten Beginn (§ 5 ArbZG, nur Grundregel). Gerechnet in wirklich
  * verstrichener Zeit (Zeitumstellung, Kalendertagsgrenzen). Es gibt nie eine positive Rechtmäßigkeitsbewertung: Ausnahmen
  * (Opt-out, Tarif, § 5 Abs. 2/3 ArbZG) werden nicht unterstellt; `unterschritten` false heisst nur „Grundregel erfüllt“.
- * Bei Jugendlichen (`opt.jugendlich === true` oder `opt.person` unter 18 am Ende des vorigen Einsatzes in Europe/Berlin)
- * gilt nach E7.2 verbindlich die harte 12-Stunden-Grenze (§ 13 JArbSchG): `noetigStunden` ist mindestens 12,
- * `unterschritten` ist `true` unter 12 h, und der Befund ist `schwere: "danger"` — unabhängig vom Alt-Schalter.
+ * Bei Jugendlichen (`opt.jugendlich === true` oder `opt.person` unter 18 am Bezugstag bzw. Beginn des vorigen Einsatzes
+ * `opt.bezugsTag ?? opt.startAm ?? e` in Europe/Berlin) gilt nach E7.2 verbindlich die harte 12-Stunden-Grenze
+ * (§ 13 JArbSchG): `noetigStunden` ist mindestens 12, `unterschritten` ist `true` unter 12 h, und der Befund ist
+ * `schwere: "danger"` — unabhängig vom Alt-Schalter.
  * @param {string} endeAm tatsächliches Ende des vorigen Einsatzes @param {string} naechsterBeginnAm Beginn des nächsten (Ist oder Plan)
- * @param {{einstellung?: unknown, jugendlich?: boolean, person?: any}} [opt] einstellung = einstellungen.ruhezeit des Betriebs
+ * @param {{einstellung?: unknown, jugendlich?: boolean, person?: any, bezugsTag?: string | number | Date, startAm?: string | number | Date}} [opt] einstellung = einstellungen.ruhezeit des Betriebs
  * @returns {{bewertbar: false, grund: string, befund?: {art: string, code: string, text: string}} | {bewertbar: true, stunden: number, noetigStunden: number, unterschritten: boolean, hinweis: string, befund?: {art: string, schwere: string, code: string, text: string}}}
  */
 export function ruheNachEinsatz(endeAm, naechsterBeginnAm, opt = {}) {
@@ -244,12 +245,13 @@ export function ruheNachEinsatz(endeAm, naechsterBeginnAm, opt = {}) {
   if (e === null || n === null) return { bewertbar: false, grund: "Ende oder nächster Beginn fehlt als vollständiger Zeitpunkt." };
   if (n < e) return { bewertbar: false, grund: "Der nächste Beginn liegt vor dem Ende des vorigen Einsatzes (Überschneidung).",
     befund: { art: "warnung", code: EINSATZ_BEFUND.UEBERSCHNEIDUNG, text: "Zwei Einsätze derselben Person überschneiden sich; die Ruhezeit lässt sich nicht bewerten. Bitte durch die Leitung klären." } };
-  const istJugend = opt.jugendlich === true || (opt.person != null && istMinderjaehrigAm(opt.person, e));
-  const lage = ruhezeitLageFuer(opt.einstellung, opt.person, e, istJugend);
+  const bezug = opt.bezugsTag ?? opt.startAm ?? e;
+  const istJugend = opt.jugendlich === true || (opt.person != null && istMinderjaehrigAm(opt.person, bezug));
+  const lage = ruhezeitLageFuer(opt.einstellung, opt.person, bezug, istJugend);
   const stunden = (n - e) / 3600000;
   const gerundet = Math.round(stunden * 100) / 100;
   const unterschritten = stunden < lage.stunden;
-  /* E7.2 / PB-33 (§ 13 JArbSchG): harte 12-h-Sperre für Jugendliche (< 18 am Einsatzende in Europe/Berlin). */
+  /* E7.2 / PB-33 (§ 13 JArbSchG): harte 12-h-Sperre für Jugendliche (< 18 am Bezugstag/Beginn des vorigen Einsatzes). */
   const befund = istJugend && stunden < JUGEND_FREIZEIT_STUNDEN
     ? { art: "schutz", schwere: "danger", code: EINSATZ_BEFUND.JUGEND_FREIZEIT,
       text: `${gerundet.toLocaleString("de-DE")} h Ruhezeit. Sperre (§ 13 JArbSchG): Jugendliche (< 18) brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit.` }
@@ -263,14 +265,14 @@ export function ruheNachEinsatz(endeAm, naechsterBeginnAm, opt = {}) {
  * Ruhezeiten zwischen aufeinanderfolgenden Einsätzen einer Person (nach Beginn sortiert).
  * Ein Eintrag mit `endeUnbekannt`/`beginnUnbekannt` (Text in `unbekannt`) macht die Ruhezeit auf dieser Seite sichtbar unbekannt.
  * @param {Array<{startAm: string, endeAm: string|null, beginnUnbekannt?: boolean, endeUnbekannt?: boolean, unbekannt?: string, jugendlich?: boolean}>} einsaetze
- * @param {{einstellung?: unknown, jugendlich?: boolean, person?: any}} [opt]
+ * @param {{einstellung?: unknown, jugendlich?: boolean, person?: any, bezugsTag?: string | number | Date}} [opt]
  */
 export function ruheFolge(einsaetze, opt = {}) {
   const l = (Array.isArray(einsaetze) ? einsaetze : []).filter((x) => objekt(x) && lesen(x.startAm) !== null).sort((a, b) => lesen(a.startAm) - lesen(b.startAm));
   const aus = [];
   for (let i = 0; i + 1 < l.length; i++) {
     const a = l[i], b = l[i + 1], text = a.endeUnbekannt ? a.unbekannt : b.beginnUnbekannt ? b.unbekannt : null;
-    const ruheOpt = a.jugendlich === undefined ? opt : { ...opt, jugendlich: a.jugendlich };
+    const ruheOpt = a.jugendlich === undefined ? { ...opt, startAm: a.startAm } : { ...opt, jugendlich: a.jugendlich, startAm: a.startAm };
     aus.push(text
       ? { nach: a.endeUnbekannt ? null : a.endeAm, vor: b.beginnUnbekannt ? null : b.startAm, bewertbar: false, grund: "Ende oder nächster Beginn unbekannt.",
         befund: { art: "hinweis", code: EINSATZ_BEFUND.RUHE_UNBEKANNT, text } }
