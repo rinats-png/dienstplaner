@@ -156,7 +156,7 @@ export function EinsatzAuswertungAktivierung({ sitz, akt, api = SP }) {
   const m = sitz && sitz.mandant;
   if (!auswertungAn("einsatzAuswertungSchalter") || !m || !sitz.person || sitzGesperrt(sitz) || sitz.rolle === "betreiber") return null;
   if (!(darf(sitz, "org.edit") && darf(sitz, "plan.publish"))) return null;
-  return <Karte akt={akt} m={m} api={api} />;
+  return <Karte key={String(m.id)} akt={akt} m={m} api={api} />;
 }
 
 function Karte({ akt, m, api }) {
@@ -305,12 +305,6 @@ function Karte({ akt, m, api }) {
               {lage.dokumentationRef && <div>{`Dokumentationsreferenz: ${lage.dokumentationRef}`}</div>}
               {lage.vertretungsModus === "ohne_vertretung" && <div>Ohne Vertretung ausdrücklich erklärt.</div>}
               {lage.rechtsgrundlage && <div>{`Rechtsgrundlage: ${lage.rechtsgrundlage}`}</div>}
-              <Field label={T.deaktivierenGrund}>
-                <Inp value={deaktGrund} maxLength={500} className="c15-ea-feld" onChange={(ev) => setDeaktGrund(ev.target.value)} />
-              </Field>
-              <div className="c15-ea-aktionen">
-                <Btn kind="danger" disabled={laeuft} onClick={deaktivieren}>{T.deaktivieren}</Btn>
-              </div>
             </div>
           ) : (
             <div className="c15-ea-box">
@@ -336,6 +330,16 @@ function Karte({ akt, m, api }) {
                 <Btn kind="primary" disabled={laeuft || !aktivierenMoeglich} onClick={einschalten}>
                   {lage.neuZuBestaetigen ? T.neuBestaetigen : T.einschalten}
                 </Btn>
+              </div>
+            </div>
+          )}
+          {lage.aktiviert && (
+            <div className="c15-ea-meta">
+              <Field label={T.deaktivierenGrund}>
+                <Inp value={deaktGrund} maxLength={500} className="c15-ea-feld" onChange={(ev) => setDeaktGrund(ev.target.value)} />
+              </Field>
+              <div className="c15-ea-aktionen">
+                <Btn kind="danger" disabled={laeuft} onClick={deaktivieren}>{T.deaktivieren}</Btn>
               </div>
             </div>
           )}

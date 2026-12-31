@@ -100,8 +100,8 @@ export function gespeicherterNachweis(m) {
 
 /** Sitzung prüfen: Grundcode oder null. */
 export function sitzungFehler(s) {
-  if (!istObjekt(s) || s.nurSicherung === true || s.demo === true || s.intelligence === true || s.platzhalter === true || typeof s.rolle !== "string"
-    || typeof s.person !== "string" || !s.person || !darf(s.rolle, "org.edit") || !darfPlanFreigeben(s.rolle)) return "keine-berechtigung";
+  if (!istObjekt(s) || s.nurSicherung === true || s.demo === true || s.intelligence === true || s.platzhalter === true || s.support === true
+    || typeof s.rolle !== "string" || typeof s.person !== "string" || !s.person || !darf(s.rolle, "org.edit") || !darfPlanFreigeben(s.rolle)) return "keine-berechtigung";
   if (s.zweifaktor !== true) return "zweiter-faktor-noetig";
   return null;
 }
@@ -234,7 +234,6 @@ export async function einsatzAuswertungAktivierungAktion({ store, sitzung, rumpf
   const durch = "Einsatzauswertung Aktivierung";
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `${durch} · ${e.daten.code}` });
   if (an !== true) return ab(nein("einsatzauswertung-aus"));
-  if (istObjekt(sitzung) && sitzung.support === true) return ab(nein("keine-berechtigung"));
   const sf = sitzungFehler(sitzung);
   if (sf) return ab(nein(sf));
   const aktivieren = istObjekt(rumpf) && rumpf.aktion === "aktivieren"

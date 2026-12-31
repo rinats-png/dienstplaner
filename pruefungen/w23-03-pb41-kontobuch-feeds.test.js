@@ -22,12 +22,15 @@ import {
   kontowiderrufbuchVergessen,
   kontenEintragen,
   kontoKennung,
+  kontoFaktorPflichtVermerken,
   abschnittEintragen,
   passwortKennung,
   PASSWOERTER,
 } from "../server/lib/kontowiderrufbuch.mjs";
+import { kontoFaktorUebergeben } from "../server/lib/kontofaktor.mjs";
 import { passwortAblegen } from "../server/lib/passwoerter.mjs";
 import { kontobuchVorbereiten } from "../werkzeug/ablage-sicherung.mjs";
+import { ausfuehren as kontofaktorUebergebenCli } from "../werkzeug/kontofaktor-uebergeben.mjs";
 
 const LIMIT = 60000;
 const FEST = new Date("2026-12-31T08:00:00.000Z");
@@ -320,6 +323,44 @@ describe("W23-03 / PB-41: kontobuchNormalisieren und Feed-Widerruf bei passwort:
       await expect(readFile(path.join(stufeCentric, dateiname(`feed:${hCode}`)), "utf8")).resolves.toBeTruthy();
     } finally {
       await rm(tmp, { recursive: true, force: true });
+    }
+  }, LIMIT);
+
+  it("kontofaktor-uebergeben widerruft Konto-Feeds (mit/ohne Epoche) bei Epochenerhöhung und schont fremde Feeds", async () => {
+    const store = Z.laden();
+    for (const modus of ["mit-epoche", "ohne-epoche"]) {
+      const ich = await aktiv(`kf-ue-${modus}`, "leitung");
+      const g = await einrichten(ich.token);
+      const h = hash(g);
+      await store.setJSON(`feeddaten:${h}`, { alt: true });
+      if (modus === "ohne-epoche") {
+        const eintrag = await store.get(`feed:${h}`, { type: "json" });
+        await store.setJSON(`feed:${h}`, {
+          ...eintrag,
+          herkunft: { art: "account", accountId: ich.k.id, generation: eintrag.herkunft.generation },
+        });
+      }
+
+      const code = `PB41-KF-${modus.toUpperCase()}-0001`;
+      await codeAnlegen(ich.raum, code);
+      const gCode = await einrichten(await mitCode(code));
+
+      const fErg = await kontoFaktorUebergeben(store, ich.k.id, "Konto");
+      expect(fErg.ok).toBe(true);
+      const pErg = await kontoFaktorPflichtVermerken(store, ich.k.id);
+      expect(pErg.geschrieben).toBe(true);
+
+      const altKonto = await store.get(accountSchluessel(ich.k.email), { type: "json" });
+      const cli = await kontofaktorUebergebenCli(["--email", ich.k.email, "--ja"], { ...process.env });
+      expect(cli.ok, cli.text).toBe(true);
+
+      const nachKonto = await store.get(accountSchluessel(ich.k.email), { type: "json" });
+      expect(nachKonto.epoche).toBe((Number(altKonto.epoche) || 1) + 1);
+      expect(await store.get(`feed:${h}`, { type: "json" }), `${modus} feed geloescht`).toBeNull();
+      expect(await store.get(`feeddaten:${h}`, { type: "json" }), `${modus} feeddaten geloescht`).toBeNull();
+      expect(await store.get(`feedperson:${ich.raum}:m1:p_1`, { type: "json" }), `${modus} feedperson geloescht`).toBeNull();
+      expect((await feed(g)).status, `${modus} HTTP 404`).toBe(404);
+      expect((await feed(gCode)).status, `${modus} fremder Code-Feed bleibt 200`).toBe(200);
     }
   }, LIMIT);
 });

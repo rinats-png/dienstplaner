@@ -28,6 +28,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   einsatzAuswertungFreigegeben,
   einsatzAuswertungAktivierungAktion,
+  nachweisAktion,
+  sitzungFehler,
   EINSATZ_AUSWERTUNG_NICHT_AKTIVIERT,
 } from "../server/lib/entwurfsmodell-aktivierung.mjs";
 import { zusammenfuehren, entwurfsmodellVerwerfen } from "../server/lib/rechte.mjs";
@@ -393,6 +395,14 @@ describe("E7.3 RBAC, 2FA, Frische & Serverfeld-Schutz", () => {
       jetzt: new Date(JETZT_ISO),
     }, true);
     expect([direkterSupport.status, direkterSupport.daten.code]).toEqual([403, "keine-berechtigung"]);
+
+    const supportSitz = { rolle: "leitung", person: "l1", bestand: raum, betrieb: 0, mandantId: "m1", zweifaktor: true, support: true };
+    expect(sitzungFehler(supportSitz)).toBe("keine-berechtigung");
+    const supportNachweis = await nachweisAktion({ store: laden(), sitzung: supportSitz, rumpf: BR_NACHWEIS, jetzt: new Date(JETZT_ISO) }, true);
+    expect([supportNachweis.status, supportNachweis.daten.code]).toEqual([403, "keine-berechtigung"]);
+    const supportTok = await tokenFuer(raum, "l1", "leitung", { support: true });
+    const httpSupportNachweis = await ruf(daten, "/api/mitbestimmungsnachweis", { methode: "POST", token: supportTok, rumpf: BR_NACHWEIS });
+    expect([httpSupportNachweis.status, httpSupportNachweis.daten.code]).toEqual([403, "keine-berechtigung"]);
   }, LIMIT);
 
   it("PUT, Sicherung-Restore und Sicht schützen einstellungen.einsatzAuswertung", () => {
@@ -461,13 +471,20 @@ describe("E7.3 UI-Karte & Crystal-1.5-Token-Reinheit (320px-sicher)", () => {
     expect(htmlAktiv).toContain(EINSATZ_AUSWERTUNG_AKTIVIERUNG_TEXTE.modusMit);
     expect(htmlAktiv).toContain(EINSATZ_AUSWERTUNG_AKTIVIERUNG_TEXTE.deaktivieren);
 
-    // Nachweis geändert -> neu zu bestätigen
+    // Mandantenwechsel setzt lokale Formularzustände per key={String(m.id)} zurück
+    const m2 = { ...betrieb(), id: "m2" };
+    expect(EinsatzAuswertungAktivierung({ sitz: sitzLeit(mAktiv), akt })?.key).toBe("m1");
+    expect(EinsatzAuswertungAktivierung({ sitz: sitzLeit(m2), akt })?.key).toBe("m2");
+
+    // Nachweis geändert -> neu zu bestätigen (auch direkt deaktivierbar)
     const mAlt = betrieb(einsatzOptInEinstellungen());
     mAlt.einstellungen.mitbestimmungsnachweis.stand = 2;
     expect(einsatzAuswertungLage(mAlt).neuZuBestaetigen).toBe(true);
     const htmlNeu = renderToStaticMarkup(h(EinsatzAuswertungAktivierung, { sitz: sitzLeit(mAlt), akt }));
     expect(htmlNeu).toContain(">neu zu bestätigen<");
     expect(htmlNeu).toContain(EINSATZ_AUSWERTUNG_AKTIVIERUNG_TEXTE.standGeaendert);
+    expect(htmlNeu).toContain(EINSATZ_AUSWERTUNG_AKTIVIERUNG_TEXTE.deaktivierenGrund);
+    expect(htmlNeu).toContain(EINSATZ_AUSWERTUNG_AKTIVIERUNG_TEXTE.deaktivieren);
   });
 
   it("CSS nutzt nur --v4-* Tokens (0 Farb-/Form-Literale), 44px Tap-Ziele und kein unsicheres DOM/fetch", () => {

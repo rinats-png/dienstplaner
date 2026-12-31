@@ -79,7 +79,7 @@ export async function ausfuehren(argv, env = process.env, o = {}) {
   if (!sperre.ok) return nein(`${sperre.grund} Den Server zuerst stoppen.`);
   try {
     const { getStore } = await imp("server/lib/ablage.mjs");
-    const { accountLesenPerMail, accountLesenPerId, accountAendern } = await imp("server/lib/accounts.mjs");
+    const { accountLesenPerMail, accountLesenPerId, accountAendern, accountFeedsBeiEpocheWiderrufen } = await imp("server/lib/accounts.mjs");
     const { kontoFaktorStand, kontoFaktorUebergeben } = await imp("server/lib/kontofaktor.mjs");
     const { kontoFaktorPflichtImBuch, kontoFaktorPflichtVermerken } = await imp("server/lib/kontowiderrufbuch.mjs");
     const { ueberallAbmelden } = await imp("server/lib/accountanmeldung.mjs");
@@ -124,6 +124,17 @@ export async function ausfuehren(argv, env = process.env, o = {}) {
     if (!r.ok) return nein(`Kein neuer Faktor: ${"grund" in r ? r.grund : "abgelehnt"}. Sitzungen sind beendet, sonst nichts geändert.${zuvor}`);
     const k = await accountLesenPerId(store, konto.id);
     const epoche = k ? await accountAendern(store, konto.id, { epoche: (Number(k.epoche) || 1) + 1 }) : null;
+    const kalenderFeeds = epoche && epoche.ok
+      ? await accountFeedsBeiEpocheWiderrufen(store, konto.id, "kontofaktor-uebergeben").catch(() => {
+        console.warn(JSON.stringify({
+          ereignis: "kalender_feed_widerruf_fehler",
+          anlass: "kontofaktor-uebergeben",
+          widerrufen: 0,
+          fehler: 1,
+        }));
+        return { widerrufen: 0, fehler: 1 };
+      })
+      : null;
     const danach = await ueberallAbmelden(konto.id).catch(() => ({ beendet: 0, fehler: 1 }));
     const kennung = createHash("sha256").update(`kontofaktor-uebergabe:${konto.id}`).digest("hex").slice(0, 16);
     /* Review W14 L-7: Der Faktor ist schon geschrieben — scheitert die Protokollzeile, darf das Geheimnis nicht
@@ -141,6 +152,7 @@ export async function ausfuehren(argv, env = process.env, o = {}) {
       ...(protokolliert ? [] : ["WARNUNG: Protokollzeile nicht geschrieben — Vorgang außerhalb der Anwendung festhalten "
         + "(Datum, Prüfweg, Prüfender); der Faktor gilt trotzdem."]),
       `Sitzungen beendet: ${vorher.beendet + danach.beendet}${epoche && epoche.ok ? "" : " — WARNUNG: Epoche nicht erhöht"}`
+        + `${kalenderFeeds && kalenderFeeds.fehler > 0 ? " — WARNUNG: Kalender-Feeds nicht vollständig widerrufen" : ""}`
         + `${danach.fehler ? " — WARNUNG: nicht alle Sitzungen beendet" : ""}`,
       "",
       "!!! Geheimnis und Wiederherstellungscodes erscheinen NUR HIER, EINMAL. Nicht kopieren, nicht speichern,",

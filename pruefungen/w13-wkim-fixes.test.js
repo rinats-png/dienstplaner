@@ -492,6 +492,16 @@ describe("W13 W-KIM P1/P2 Fixes", () => {
     const uiSrc = readFileSync(join(WURZEL, "src/ansichten/betreiber-ki-kosten.jsx"), "utf8");
     expect(uiSrc).toContain("body: JSON.stringify(baueGuthabenSnapshotPayload(guthabenForm))");
     expect(uiSrc).toContain("uRes?.guthaben?.automatischeAufladungAktiv === true");
+
+    const htmlLaeuft = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "google",
+      guthabenLaeuft: true,
+    }));
+    const inputIdle = htmlUnset.match(/<input[^>]*id="kik-auto-aufladung"[^>]*>/)?.[0] || "";
+    const inputBusy = htmlLaeuft.match(/<input[^>]*id="kik-auto-aufladung"[^>]*>/)?.[0] || "";
+    expect(inputIdle).toContain('id="kik-auto-aufladung"');
+    expect(inputIdle).not.toContain("disabled=");
+    expect(inputBusy).toContain('disabled=""');
   });
 
   it("P2: simulationBerechnen liefert 0-Werte bei zusatzKunden=0 statt 1-Kunden-Werte", async () => {

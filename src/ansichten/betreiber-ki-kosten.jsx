@@ -2082,6 +2082,7 @@ export function BetreiberKiKostenAnsicht({
                       id="kik-auto-aufladung"
                       type="checkbox"
                       checked={guthabenForm.automatischeAufladungAktiv === true}
+                      disabled={guthabenLaeuft}
                       aria-describedby={guthabenForm.automatischeAufladungAktiv === true ? "kik-auto-aufladung-hinweis" : undefined}
                       onChange={(e) => onGuthabenFeldWechsel("automatischeAufladungAktiv", e.target.checked === true)}
                     />
