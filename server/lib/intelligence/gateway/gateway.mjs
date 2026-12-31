@@ -703,6 +703,10 @@ export function erzeugeGateway(o) {
                 kostenQuelle = "nicht_abgerechnet_vor_transport";
                 kostenIstMikro = 0;
               } else if (kostenQuelle === "nicht_abgerechnet_prompt_block" || kostenQuelle === "nicht_abgerechnet_fehler") {
+                /* Q-1: Alt-Test w-kim-01-verbrauchserfassung.test.js:368-369 erzwingt für HTTP 503
+                   kostenQuelle "nicht_abgerechnet_fehler" / kostenIstMikro 0; verbrauch-speicher.mjs
+                   weist unbekannte Quellen/Zusatzfelder fail-closed ab. Bei Abbruch nach Versuch bleibt
+                   kostenUnbekannt unten true (Worst-Case-Reservierung). */
                 kostenIstMikro = 0;
               } else if (kostenQuelle === "anbieter_usage" || kostenQuelle === "batch_usage") {
                 let ist;

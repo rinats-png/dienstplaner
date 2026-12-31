@@ -77,6 +77,16 @@ function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
   return !stand || stand.gesperrt === true;
 }
 
+function waehleDispatcher(opt, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const d = opt && opt.dispatcher && typeof opt.dispatcher.ausfuehren === "function"
+    && typeof opt.dispatcher.status === "function"
+    ? opt.dispatcher
+    : null;
+  if (!d) return null;
+  try { return d.status()?.bereit === true ? d : null; } catch { return null; }
+}
+
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AENDERUNGEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
 export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {}) {
   const url = new URL(req.url);
@@ -183,8 +193,9 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
       schalter: { prozess: () => "an", laufzeit: () => "an" },
     };
     const ladeStand = (raum, sitz, k) => standLesen(store(), { raum, person: sitz.person, betrieb: k.betrieb, art: k.art });
+    const dispatcherAktiv = PLANUNG.has(vorRolle) ? waehleDispatcher(opt, vorMandant) : null;
     const r = PLANUNG.has(vorRolle)
-      ? await aenderungsuebersicht({ ...frischGemeinsam, ladeStand, ...(!creditsGesperrt(vorMandant) && opt && opt.dispatcher ? { dispatcher: opt.dispatcher } : {}) })
+      ? await aenderungsuebersicht({ ...frischGemeinsam, ladeStand, ...(dispatcherAktiv ? { dispatcher: dispatcherAktiv } : {}) })
       : await meineAenderungen({ ...frischGemeinsam, ladeStand });
     /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
