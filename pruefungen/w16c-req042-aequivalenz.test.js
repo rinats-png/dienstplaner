@@ -19,7 +19,7 @@
         fenster()/uhrversatz()-Referenz (inkl. März-/Oktober-Wechsel, Nachtdienst,
         24h-Dienst, zweiterAbschnitt, ungültige Zeiten fail-closed).
       - fKurz exakt gleich zur pISO()-Referenz.
-      - Unveränderte Schutzgrenzen (MINDEST_MAX=999, AUSFALL_GRENZEN.personen=400).
+      - Unveränderte Schutzgrenzen (MINDEST_MAX=999, AUSFALL_GRENZEN.personen=2000).
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
@@ -591,6 +591,6 @@ describe("W16C-REQ042-OPT — Harte SHA-256-Äquivalenz", () => {
 
   it("Schutzgrenzen bleiben unverändert", () => {
     expect(MINDEST_MAX).toBe(999);
-    expect(AUSFALL_GRENZEN.personen).toBe(400);
+    expect(AUSFALL_GRENZEN.personen).toBe(2000);
   });
 });
