@@ -50,6 +50,7 @@ export const FAKTEN_MAX = 500;
 const EINHEIT_PERSONEN_FILTER_MAX = 50;
 const F3_KOMPAKT_AB_PERSONEN = 40;
 const F3_KANDIDATEN_FELDER = new Set(["kandidat.zulaessig", "kandidat.spielraum", "kandidat.hinderung"]);
+const F15_KOMPAKT_AB_PERSONEN = 40;
 const KENNUNG = new RegExp(KENNUNG_MUSTER_TEXT, "u");
 const ZEIT = new RegExp(ZEIT_MUSTER_TEXT);
 const KONTEXT = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -216,7 +217,7 @@ export function faktenAusSicht(eintrag, sicht, zr, opt = undefined) {
     allePersonen.set(String(p.id), p);
   }
 
-  /* Kompakter F3-Kandidatenmodus (nie alle 2.000 MA, nur geprüfte Top-Kandidaten + deren Dienste). */
+  /* Kompakter F3-/F15-Modus (nie alle 2.000 MA, nur Personen/Dienste aus berechneten Fakten). */
   if (opt && opt.personenFilter instanceof Set) {
     const dienste = opt.diensteFilter instanceof Set ? opt.diensteFilter : new Set();
     for (const d of liste(sicht.dienstarten)) {
@@ -262,7 +263,7 @@ export function faktenAusSicht(eintrag, sicht, zr, opt = undefined) {
       dienstFilter = new Set();
       if (b.schichtId !== undefined) dienstFilter.add(b.schichtId);
       abweichungsDiensteSammeln(sicht, personen, zr, tagFilter, alleDienste, dienstFilter);
-      if (tagFilter !== null) {
+      if (tagFilter !== null && (!zr || (tagFilter >= zr.von && tagFilter <= zr.bis))) {
         try {
           const sichtKopie = { ...sicht, personen: liste(sicht.personen), dienstarten: liste(sicht.dienstarten),
             abwesenheiten: liste(sicht.abwesenheiten), abweichungen: istObj(sicht.abweichungen) ? sicht.abweichungen : {} };
@@ -674,10 +675,33 @@ export async function faktenpaketBilden(o) {
     };
   };
 
+  const f15Aenderungen = funktion === "F15" && gepruefterBezug === undefined
+    ? berechnetErlaubt.filter((f) => f.feld === "aenderung.art")
+    : [];
+  const baueF15Kompakt = () => {
+    const geaendertePersonen = new Set();
+    const geaenderteDienste = new Set();
+    for (const f of f15Aenderungen) {
+      if (f.person !== undefined) geaendertePersonen.add(f.person);
+      if (f.ref !== undefined && umfang.dienste.has(String(f.ref))) geaenderteDienste.add(String(f.ref));
+    }
+    const sichtKompakt = faktenAusSicht(eintrag, sicht, zr, {
+      funktion: "F15",
+      personenFilter: geaendertePersonen,
+      diensteFilter: geaenderteDienste,
+    });
+    return {
+      nichtDarstellbar: sichtKompakt.nichtDarstellbar,
+      erlaubt: [...entkoppeln(posGeschnitten(sichtKompakt.fakten)), ...f15Aenderungen],
+    };
+  };
+
   let nichtDarstellbar = 0;
   let erlaubt;
   if (f3Kandidaten.length > 0 && aktivePersonen.size > F3_KOMPAKT_AB_PERSONEN) {
     ({ nichtDarstellbar, erlaubt } = baueF3Kompakt());
+  } else if (f15Aenderungen.length > 0 && aktivePersonen.size > F15_KOMPAKT_AB_PERSONEN) {
+    ({ nichtDarstellbar, erlaubt } = baueF15Kompakt());
   } else {
     const sichtOpt = gepruefterBezug !== undefined ? { funktion, bezug: gepruefterBezug } : undefined;
     const sichtErg = faktenAusSicht(eintrag, sicht, zr, sichtOpt);
@@ -685,6 +709,8 @@ export async function faktenpaketBilden(o) {
     erlaubt = [...entkoppeln(posGeschnitten(sichtErg.fakten)), ...berechnetErlaubt];
     if (erlaubt.length > FAKTEN_MAX && f3Kandidaten.length > 0) {
       ({ nichtDarstellbar, erlaubt } = baueF3Kompakt());
+    } else if (erlaubt.length > FAKTEN_MAX && f15Aenderungen.length > 0) {
+      ({ nichtDarstellbar, erlaubt } = baueF15Kompakt());
     }
   }
   if (erlaubt.length > FAKTEN_MAX) throw new KiFehler("KI_EINGABE", "Zu viele Fakten — Zeitraum oder Umfang verkleinern.");

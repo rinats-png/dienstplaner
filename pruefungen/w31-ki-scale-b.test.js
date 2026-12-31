@@ -31,7 +31,7 @@ import { pruefeFaktenpaket } from "../server/lib/intelligence/schemas.mjs";
 import { ERKLAERER_PERSONEN, erklaeren } from "../server/lib/intelligence/funktionen/erklaerer.mjs";
 import { AUSFALL_GRENZEN, ausfallVorschlag } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
 import { KANDIDATEN_MAX } from "../server/lib/engine/ersatzfakten.mjs";
-import { faktenquelleErzeugen } from "../server/lib/engine/rechenkern.mjs";
+import { faktenquelleErzeugen, AENDERUNG_FAKTEN_MAX } from "../server/lib/engine/rechenkern.mjs";
 import { offenePersonenAm } from "../server/lib/klaerung.mjs";
 import { pruefen } from "../server/lib/engine/befunde.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
@@ -337,6 +337,140 @@ describe("W31-02 faktenpaket.mjs bezug-Filter (1.200–2.000 MA)", () => {
     // 3-Argumente-Aufruf bleibt unverändert
     const voll = faktenAusSicht(FUNKTIONEN.F1, mA, ZR_TAG).fakten;
     expect(voll.filter((f) => f.feld === "person.vorhanden")).toHaveLength(50);
+
+    // P3: bezug.datum außerhalb des Zeitraums zieht keine Zyklus-Dienstart aus fremdem Tag ein
+    mA.anker = "2026-12-01";
+    mA.zyklus = { tage: ["F", "S", "N", "-", "-", "-", "-"] };
+    mA.abweichungen = {};
+    const ausserhalb = faktenAusSicht(FUNKTIONEN.F1, mA, ZR_TAG, { funktion: "F1", bezug: { personId: "p3", datum: "2026-12-02" } }).fakten;
+    expect(ausserhalb.filter((f) => f.feld.startsWith("dienstart."))).toHaveLength(0);
+  });
+
+  it("F15 kompakt bei 1.200 und 2.000 MA: nur geänderte Personen/Dienste (<= 500), Schutz-Entkopplung & Überlauf fail-closed", async () => {
+    const sitzung = { rolle: "planer", person: "p2", bestand: "raum-w31", betrieb: 0 };
+
+    // 1. 1.200 MA mit wenigen Änderungen
+    const m1200 = grossBetrieb(1200, { dienstartenZahl: 20 });
+    const r1200 = await faktenpaketBilden({
+      sitzung,
+      ladeBestand: () => ({ version: 1, stand: 1, mandanten: [m1200] }),
+      funktion: "F15",
+      eingabe: { zeitraum: ZR_TAG },
+      kontext: "w31-f15-1200",
+      aliasSchluessel: SCHLUESSEL,
+      versionen: VERSIONEN,
+      faktenquelle: () => [
+        { feld: "aenderung.art", person: "p3", ref: "F", datum: TAG, wert: "neu" },
+        { feld: "aenderung.art", person: "p7", ref: "S", datum: TAG, wert: "geaendert" },
+      ],
+    });
+    expect(pruefeFaktenpaket(r1200.paket).ok).toBe(true);
+    expect(r1200.paket.fakten.length).toBeLessThanOrEqual(FAKTEN_MAX);
+    expect(r1200.paket.fakten.filter((f) => f.feld === "aenderung.art")).toHaveLength(2);
+    expect(r1200.paket.fakten.filter((f) => f.feld === "person.vorhanden").map((f) => f.alias).sort()).toEqual([
+      r1200.aliasKarte.alias("person", "p3"),
+      r1200.aliasKarte.alias("person", "p7"),
+    ].sort());
+    const d1200 = [r1200.aliasKarte.alias("dienst", "F"), r1200.aliasKarte.alias("dienst", "S")].sort();
+    expect(r1200.paket.fakten.filter((f) => f.feld === "dienstart.beginn").map((f) => f.ref).sort()).toEqual(d1200);
+    expect(r1200.paket.fakten.filter((f) => f.feld === "dienstart.ende").map((f) => f.ref).sort()).toEqual(d1200);
+
+    // 2. 2.000 MA mit AENDERUNG_FAKTEN_MAX (200) Änderungen über 200 Personen und 10 Dienstarten → 420 <= 500
+    const m2000 = grossBetrieb(2000, { dienstartenZahl: 60 });
+    const bestand2000 = { version: 1, stand: 1, mandanten: [m2000] };
+    const r2000 = await faktenpaketBilden({
+      sitzung,
+      ladeBestand: () => bestand2000,
+      funktion: "F15",
+      eingabe: { zeitraum: ZR_TAG },
+      kontext: "w31-f15-2000",
+      aliasSchluessel: SCHLUESSEL,
+      versionen: VERSIONEN,
+      faktenquelle: () => Array.from({ length: AENDERUNG_FAKTEN_MAX }, (_, i) => ({
+        feld: "aenderung.art",
+        person: `p${i + 1}`,
+        ref: `D${(i % 10) + 1}`,
+        datum: TAG,
+        wert: i % 3 === 0 ? "neu" : i % 3 === 1 ? "geaendert" : "entfernt",
+      })),
+    });
+    expect(pruefeFaktenpaket(r2000.paket).ok).toBe(true);
+    expect(r2000.paket.fakten.length).toBe(420);
+    expect(r2000.paket.fakten.length).toBeLessThanOrEqual(FAKTEN_MAX);
+    expect(r2000.paket.fakten.filter((f) => f.feld === "aenderung.art")).toHaveLength(AENDERUNG_FAKTEN_MAX);
+    expect(r2000.paket.fakten.filter((f) => f.feld === "person.vorhanden")).toHaveLength(AENDERUNG_FAKTEN_MAX);
+    expect(r2000.paket.fakten.filter((f) => f.feld === "dienstart.beginn")).toHaveLength(10);
+    expect(r2000.paket.fakten.filter((f) => f.feld === "dienstart.ende")).toHaveLength(10);
+    expect(r2000.paket.fakten.some((f) => f.alias === r2000.aliasKarte.alias("person", "p201"))).toBe(false);
+
+    // 3. Schutz-Entkopplung bei modellOrt !== "lokal": geschützte Personen & nur dort genutzter Dienst fallen komplett weg
+    const schutzQuelle = () => [
+      { feld: "aenderung.art", person: "p10", ref: "F", datum: TAG, wert: "neu" },
+      { feld: "aenderung.art", person: "p11", ref: "S", datum: TAG, wert: "geaendert" },
+      { feld: "aenderung.art", person: "p12", ref: "D9", datum: TAG, wert: "entfernt", regel: { regelId: "keineNacht", pruefstatus: "geprueft" } },
+      { feld: "aenderung.art", person: "p13", ref: "D10", datum: TAG, wert: "neu", regel: { regelId: "R_MUSCHG_5", pruefstatus: "geprueft" } },
+    ];
+    for (const modellOrt of [undefined, "extern"]) {
+      const ereignisse = [];
+      const rExt = await faktenpaketBilden({
+        sitzung, ladeBestand: () => bestand2000, funktion: "F15", eingabe: { zeitraum: ZR_TAG },
+        kontext: `w31-f15-schutz-${modellOrt || "default"}`, aliasSchluessel: SCHLUESSEL, versionen: VERSIONEN,
+        modellOrt, faktenquelle: schutzQuelle, audit: (e) => ereignisse.push(e),
+      });
+      expect(rExt.paket.fakten.filter((f) => f.feld === "aenderung.art")).toHaveLength(2);
+      expect(rExt.paket.fakten.filter((f) => f.feld === "person.vorhanden").map((f) => f.alias).sort()).toEqual([
+        rExt.aliasKarte.alias("person", "p10"),
+        rExt.aliasKarte.alias("person", "p11"),
+      ].sort());
+      expect(rExt.paket.fakten.some((f) => f.alias === rExt.aliasKarte.alias("person", "p12"))).toBe(false);
+      expect(rExt.paket.fakten.some((f) => f.alias === rExt.aliasKarte.alias("person", "p13"))).toBe(false);
+      expect(rExt.paket.fakten.some((f) => f.ref === rExt.aliasKarte.alias("dienst", "D9"))).toBe(false);
+      expect(rExt.paket.fakten.some((f) => f.ref === rExt.aliasKarte.alias("dienst", "D10"))).toBe(false);
+      expect(ereignisse.at(-1)).toMatchObject({ art: "ki.faktenpaket.gebildet", entkoppelt: 2 });
+    }
+    const rLokal = await faktenpaketBilden({
+      sitzung, ladeBestand: () => bestand2000, funktion: "F15", eingabe: { zeitraum: ZR_TAG },
+      kontext: "w31-f15-schutz-lokal", aliasSchluessel: SCHLUESSEL, versionen: VERSIONEN,
+      modellOrt: "lokal", faktenquelle: schutzQuelle,
+    });
+    expect(rLokal.paket.fakten.filter((f) => f.feld === "aenderung.art")).toHaveLength(4);
+    expect(rLokal.paket.fakten.filter((f) => f.feld === "person.vorhanden")).toHaveLength(4);
+
+    // 4. Keine verbleibenden aenderung.art-Fakten (leer oder alle entkoppelt) → fail-closed KI_EINGABE
+    expect(await code(faktenpaketBilden({
+      sitzung, ladeBestand: () => bestand2000, funktion: "F15", eingabe: { zeitraum: ZR_TAG },
+      kontext: "w31-f15-leer", aliasSchluessel: SCHLUESSEL, versionen: VERSIONEN,
+    }))).toBe("KI_EINGABE");
+    expect(await code(faktenpaketBilden({
+      sitzung, ladeBestand: () => bestand2000, funktion: "F15", eingabe: { zeitraum: ZR_TAG },
+      kontext: "w31-f15-alle-schutz", aliasSchluessel: SCHLUESSEL, versionen: VERSIONEN,
+      modellOrt: "extern",
+      faktenquelle: () => [{ feld: "aenderung.art", person: "p12", ref: "D9", datum: TAG, wert: "entfernt", regel: { regelId: "keineNacht", pruefstatus: "geprueft" } }],
+    }))).toBe("KI_EINGABE");
+
+    // 5. Überlauf > FAKTEN_MAX (500) bleibt fail-closed KI_EINGABE (Dienstarten-Überlauf und aenderung.art-Überlauf)
+    expect(await code(faktenpaketBilden({
+      sitzung, ladeBestand: () => bestand2000, funktion: "F15", eingabe: { zeitraum: ZR_TAG },
+      kontext: "w31-f15-ueberlauf-dienste", aliasSchluessel: SCHLUESSEL, versionen: VERSIONEN,
+      faktenquelle: () => Array.from({ length: AENDERUNG_FAKTEN_MAX }, (_, i) => ({
+        feld: "aenderung.art",
+        person: `p${i + 1}`,
+        ref: `D${(i % 51) + 1}`,
+        datum: TAG,
+        wert: "neu",
+      })),
+    }))).toBe("KI_EINGABE");
+    expect(await code(faktenpaketBilden({
+      sitzung, ladeBestand: () => bestand2000, funktion: "F15", eingabe: { zeitraum: ZR_TAG },
+      kontext: "w31-f15-ueberlauf-art", aliasSchluessel: SCHLUESSEL, versionen: VERSIONEN,
+      faktenquelle: () => Array.from({ length: 251 }, (_, i) => ({
+        feld: "aenderung.art",
+        person: `p${i + 1}`,
+        ref: "F",
+        datum: TAG,
+        wert: "neu",
+      })),
+    }))).toBe("KI_EINGABE");
   });
 });
 
