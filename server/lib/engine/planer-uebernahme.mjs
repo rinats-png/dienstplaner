@@ -56,7 +56,7 @@ import { monatAbgeschlossen, sha256Hex } from "../monatsabschluss.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { PLANER_AN, planerModusWirksam, nachpruefen } from "./planer.mjs";
 import { anheftungenLesen, anheftungSperrt, ANGEHEFTET_FELD } from "./anheften.mjs";
-import { personTag, abwesenheitAm, besetzung } from "./plan.mjs";
+import { personTag, abwesenheitAm, besetzung, daByIdFuer, ptagLaufCacheSetzen } from "./plan.mjs";
 import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
 import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
@@ -411,7 +411,24 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       const neuAb = { ...ab };
       for (const e of a.eintraege) neuAb[e.schluessel] = e.dienstId;
       const budget = neuesVorgabenBudget();
-      const opt = { vorgabenBudget: budget, vorgabenAutomatisch: true };
+      const opt = { vorgabenBudget: budget, vorgabenAutomatisch: true, daById: daByIdFuer(m), heuteTag: tag };
+      const pById = new Map();
+      const idByStr = new Map();
+      let idEindeutig = true;
+      for (const x of m.personen) {
+        if (!x) continue;
+        if (!pById.has(x.id)) pById.set(x.id, x);
+        if (idEindeutig) {
+          if (typeof x.id !== "string" && typeof x.id !== "number") idEindeutig = false;
+          else {
+            const s = String(x.id);
+            if (idByStr.has(s) && idByStr.get(s) !== x.id) idEindeutig = false;
+            else idByStr.set(s, x.id);
+          }
+        }
+      }
+      const daById = new Map();
+      for (const x of m.dienstarten) if (x && !daById.has(x.id)) daById.set(x.id, x);
       const quoteInfo = fachkraftQuoteDienste(m);
       /* Bedarf je Einheit (planer-einheit.mjs): dieselbe Rechnung wie im Planer; ohne Einheitenbedarf aus. */
       /** @type {any} */
@@ -423,7 +440,7 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       const bestandZu = istObjekt(m.einsatzbereiche) ? m.einsatzbereiche : {};
       if (mitZuordnung) a.eintraege.forEach((e, index) => {
         if (!hat(e, "einheitId")) return;
-        const p = m.personen.find((x) => x && x.id === e.personId);
+        const p = pById.get(e.personId);
         const z = p ? einsatzZurechnungAm(m, p, e.datum) : null;
         const gut = einheitKennungOk(e.einheitId) && einheitenBasis.an === true && einheitenBasis.einheiten.includes(e.einheitId) && einheitenBasis.traegt(e.dienstId, e.datum)
           && !!z && z.einheit === null && z.art === "pool" && !hat(bestandZu, e.schluessel);
@@ -433,15 +450,43 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       /** @type {any} */
       const einheiten = zu.size ? einheitenRechner(mZ, quoteInfo) : einheitenBasis;
       const stand = { ...mZ, abweichungen: neuAb };
+      /* Gemeinsamer personTag-Lauf-Zwischenspeicher (wie planer.mjs): verhindert, dass besAbweichungenAm je Eintrag die gesamte
+         Abweichungstabelle neu nach Tag indiziert (sonst O(Einträge × Schlüssel)). Nur ohne Posten, ohne sichtEntwuerfe, bei schlichtem
+         Abweichungs-Objekt und ohne String-ID-Kollisionen (z. B. 1 vs. "1"). `ptagAbByPerson` bleibt bei abgelehnten Einträgen synchron
+         mit `ohneAb`; nachpruefen läuft nur ohne Ablehnungen und übernimmt den Cache direkt von `stand`. */
+      const abProto = Object.getPrototypeOf(ab);
+      const ptagAktiv = !mZ.dienstarten.some((x) => x && x.posten) && !mZ.sichtEntwuerfe && (abProto === Object.prototype || abProto === null) && idEindeutig;
+      const ptagBasis = ptagAktiv ? new Map() : null;
+      const ptagAbByPerson = ptagAktiv ? new Map() : null;
+      let ptagMinD = "\uffff", ptagMaxD = "";
+      if (ptagAktiv) {
+        const ks = Object.keys(neuAb);
+        for (let i = 0; i < ks.length; i += 1) {
+          const k = ks[i];
+          const val = neuAb[k];
+          if (val === undefined) continue;
+          const sep = k.lastIndexOf("|");
+          if (sep < 0) continue;
+          const pidStr = k.slice(0, sep);
+          const pid = idByStr.has(pidStr) ? idByStr.get(pidStr) : pidStr;
+          const d = k.slice(sep + 1);
+          let pm = ptagAbByPerson.get(pid);
+          if (!pm) { pm = new Map(); ptagAbByPerson.set(pid, pm); }
+          pm.set(d, val);
+          if (d < ptagMinD) ptagMinD = d;
+          if (d > ptagMaxD) ptagMaxD = d;
+        }
+        ptagLaufCacheSetzen(stand, { basis: ptagBasis, abByPerson: ptagAbByPerson, minD: ptagMinD, maxD: ptagMaxD, hasOverride: false, overridePid: null, overrideDay: "", overrideVal: undefined });
+      }
       /** Besteht ohne diesen Eintrag eine Lücke in der Einheit der Person (Springer: Netto-Lücke der Einheiten)? */
       const einheitLuecke = (ohne, p, d, da) => { if (!einheiten.an) return false; const k = einheiten.passt(ohne, p, d, da.id, 1, true, false); return k === EINHEIT_PASST.einheit || k === EINHEIT_PASST.pool; };
       const ohneAb = { ...neuAb };
       a.eintraege.forEach((e, index) => {
-        const p = m.personen.find((x) => x && x.id === e.personId);
-        const da = m.dienstarten.find((x) => x && x.id === e.dienstId);
+        const p = pById.get(e.personId);
+        const da = daById.get(e.dienstId);
         let abgelehntJetzt = false;
         const weg = (grund, regeln) => { abgelehntJetzt = true; abgelehnt.push({ index, grund, ...(regeln ? { regeln } : {}) }); };
-        if (vergangen(e.datum, kontext)) return weg("vergangen");
+        if (e.datum < tag) return weg("vergangen");
         if (!da) return weg("dienst-unbekannt");
         if (!p) return weg("person-unbekannt");
         const jetztTag = personTag(m, p, e.datum);
@@ -456,9 +501,11 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
            zurückgesetzt und am Ende der Runde nur dann wieder auf die Auswahl gestellt, wenn der Eintrag nicht abgelehnt wurde. Sonst würden
            zwei gegenseitig überflüssige Einträge auf demselben Dienst beide zugleich als „keine-luecke“ verworfen und eine echte Unterbesetzung
            zurücklassen (PR #809). Das Standobjekt ist je Eintrag neu (eigener Zwischenspeicher). */
+        const ov = hat(ab, e.schluessel) ? ab[e.schluessel] : undefined;
         if (hat(ab, e.schluessel)) ohneAb[e.schluessel] = ab[e.schluessel]; else delete ohneAb[e.schluessel];
         try {
           const ohne = { ...mZ, abweichungen: ohneAb };
+          if (ptagAktiv) ptagLaufCacheSetzen(ohne, { basis: ptagBasis, abByPerson: ptagAbByPerson, minD: ptagMinD, maxD: ptagMaxD, hasOverride: true, overridePid: e.personId, overrideDay: e.datum, overrideVal: ov });
           /* Tageszuordnung: Regel 1 für die Einheit des Vorschlags (der Einheit fehlt ohne diesen Eintrag jemand; nie über den Bedarf). */
           if (zuFalsch.has(index) || (zu.has(e.schluessel) && !zuordnungPasst(einheiten, ohne, p, e.datum, da.id))) return weg("einheit-zuordnung");
           const b = besetzung(ohne, e.datum)[da.id];
@@ -468,7 +515,16 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
           if (!b || !(b.diff < 0 || b.qualFehlt || (quoteInfo.size > 0 && fachkraftQuoteLuecke(ohne, b, quoteInfo.get(da.id)) > 0) || einheitLuecke(ohne, p, e.datum, da))) return weg("keine-luecke");
           const harte = hindernisBefunde(ohne, p, e.datum, da, opt).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2);
           if (harte.length) return weg("regel", [...new Set(harte.map((x) => String(x.regel)))].sort());
-        } finally { if (!abgelehntJetzt) ohneAb[e.schluessel] = e.dienstId; }
+        } finally {
+          if (!abgelehntJetzt) ohneAb[e.schluessel] = e.dienstId;
+          else if (ptagAktiv) {
+            let pm = ptagAbByPerson.get(e.personId);
+            if (ov !== undefined) {
+              if (!pm) { pm = new Map(); ptagAbByPerson.set(e.personId, pm); }
+              pm.set(e.datum, ov);
+            } else if (pm) pm.delete(e.datum);
+          }
+        }
       });
       if (abgelehnt.length) return nein("eintrag-abgelehnt", { abgelehnt });
       /* Nachprüfung des Planers über die ganze Auswahl (Bestandspersonen/Posten, Vorwärts, Planbefunde, Anheften). */
@@ -501,6 +557,7 @@ export function uebernahmeAnwenden(m, ym, vorschlag, auswahl, kontext) {
     if (!p.ok) return p;
     const t = zeitAus(kontext);
     const heute = betriebstag(t);
+    const zeit = zeitText(t);
     /** @type {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} */
     const patch = { abweichungen: {} };
     const eintraege = [];
@@ -514,7 +571,7 @@ export function uebernahmeAnwenden(m, ym, vorschlag, auswahl, kontext) {
       if (hat(e, "einheitId")) zuordnung[k] = e.einheitId;
       eintraege.push({ schluessel: k, vorher: p.vorwerte[k], nachher: e.dienstId, ...(hat(e, "einheitId") ? { einheit: e.einheitId } : {}) });
       aenderungen.push({ id: kennung("c-pu-", vorschlag.basis, kontext.jetzt, k, String(e.dienstId)), personId: e.personId, datum: e.datum, von: "-", nach: e.dienstId,
-        zeit: zeitText(t), vorlauf: between(heute, e.datum), quelle: "planer" });
+        zeit, vorlauf: between(heute, e.datum), quelle: "planer" });
     }
     const zuordnungen = Object.keys(zuordnung).length;
     if (zuordnungen) patch.einsatzbereiche = zuordnung;

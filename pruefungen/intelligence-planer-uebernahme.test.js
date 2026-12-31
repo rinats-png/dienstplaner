@@ -618,4 +618,49 @@ describe("9. Review #612: rückwirkend, abgeschlossen, Rohstand, Sichten, Rückg
     finally { delete globalThis.__kiCode; }
     expect(uebernahmeAnwenden(m, YM, v, v.gesetzt.slice(0, 1), LEIT).ok).toBe(true);
   });
+  it("W20-04 Äquivalenz: ptagLauf-Schnellweg = Rückfallweg (fremder Prototyp, String/Zahl-ID-Kollision, Null-Prototyp, Mehrfach-Ablehnung)", () => {
+    const m = klein();
+    m.abweichungen["p1|2026-12-03"] = "-";
+    const v = vorschlagFuer(m);
+    const teil = v.gesetzt.slice(0, Math.min(6, v.gesetzt.length));
+    const schnell = uebernahmeAnwenden(m, YM, v, teil, LEIT);
+    expect(schnell.ok).toBe(true);
+
+    const mNull = { ...m, abweichungen: Object.assign(Object.create(null), m.abweichungen) };
+    expect(uebernahmeAnwenden(mNull, YM, { ...v, basis: vorschlagBasis(mNull, YM) }, teil, LEIT)).toEqual(schnell);
+
+    const mProto = { ...m, abweichungen: Object.assign(Object.create({ _fremd: 1 }), m.abweichungen) };
+    const rProto = uebernahmeAnwenden(mProto, YM, { ...v, basis: vorschlagBasis(mProto, YM) }, teil, LEIT);
+    expect(rProto).toMatchObject({ ok: true, patch: schnell.patch, rueckgaengig: { eintraege: schnell.rueckgaengig.eintraege }, protokoll: schnell.protokoll });
+
+    const mKoll = { ...m, personen: [...m.personen, { id: 9, vorname: "A", nachname: "B", eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], wochenstunden: 40, status: "aktiv", qualifikationen: [] },
+      { id: "9", vorname: "C", nachname: "D", eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], wochenstunden: 40, status: "aktiv", qualifikationen: [] }] };
+    const rKoll = uebernahmeAnwenden(mKoll, YM, { ...v, basis: vorschlagBasis(mKoll, YM) }, teil, LEIT);
+    expect(rKoll).toMatchObject({ ok: true, patch: schnell.patch, rueckgaengig: { eintraege: schnell.rueckgaengig.eintraege }, protokoll: schnell.protokoll });
+
+    // Zwei gegenseitig überflüssige Einträge auf demselben Tag + ein vorher abgelehnter Eintrag: Schnellweg und Rückfallweg liefern identisches abgelehnt.
+    const d = "2026-12-10";
+    const mDop = klein();
+    mDop.abweichungen["p1|2026-12-10"] = "-";
+    const dop = [{ personId: "p1", datum: d, dienstId: "F" }, { personId: "p2", datum: d, dienstId: "F" }];
+    const dopFast = uebernahmePruefen(mDop, YM, fremd(mDop, dop), dop, { ...LEIT, bestaetigt: false });
+    const mDopProto = { ...mDop, abweichungen: Object.assign(Object.create({}), mDop.abweichungen) };
+    const dopSlow = uebernahmePruefen(mDopProto, YM, fremd(mDopProto, dop), dop, { ...LEIT, bestaetigt: false });
+    expect(dopFast.ok).toBe(false);
+    expect(dopFast).toEqual(dopSlow);
+    expect(dopFast.abgelehnt.length).toBe(1);
+    expect(dopFast.abgelehnt[0].grund).toBe("keine-luecke");
+
+    // Rückfall bei gültigem `m.abweichungen` mit vorherigem Ablehnen (ab[k] = "-" wird zurückgesetzt und für Folgeprüfung sichtbar).
+    const mAbw = klein();
+    mAbw.dienstarten = mAbw.dienstarten.map((x) => (x.id === "F" ? { ...x, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } } : x));
+    mAbw.abweichungen["p1|2026-12-10"] = "-";
+    const dreier = [{ personId: "p1", datum: d, dienstId: "F" }, { personId: "p2", datum: d, dienstId: "F" }, { personId: "p3", datum: d, dienstId: "F" }];
+    const d3Fast = uebernahmePruefen(mAbw, YM, fremd(mAbw, dreier), dreier, { ...LEIT, bestaetigt: false });
+    const mAbwProto = { ...mAbw, abweichungen: Object.assign(Object.create({}), mAbw.abweichungen) };
+    const d3Slow = uebernahmePruefen(mAbwProto, YM, fremd(mAbwProto, dreier), dreier, { ...LEIT, bestaetigt: false });
+    expect(d3Fast).toEqual(d3Slow);
+    expect(d3Fast.ok).toBe(false);
+    expect(d3Fast.abgelehnt.map((x) => x.grund)).toEqual(["keine-luecke", "keine-luecke"]);
+  });
 });
