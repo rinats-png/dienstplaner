@@ -543,7 +543,7 @@ for (const profil of PROFILE) {
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();

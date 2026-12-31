@@ -706,17 +706,23 @@ describe("W30-W11 [SIMULIERT-LOKAL-PROD]: Kundenreisen A–E & Rollenmatrix auf 
       expect([403, 404], `lohnfreigabe-wartend ${r}`).toContain(lf.status);
     }
 
-    // DATEV-CSV Formelinjektions-Schutz.
+    // DATEV-CSV Formelinjektions-Schutz (nicht-vakuum: ohne Monatsabschluss-Freeze, mit zuschlagspflichtigem Nachtdienst).
     const mStand = kopie((await lesen(T.leitung)).bestand.mandanten[0]);
     const vormTag = `${VORMONAT}-05`;
+    const vormFolgetag = `${VORMONAT}-06`;
     const csv = datevCSV({
       ...mStand,
-      personen: [{ ...mStand.personen.find((p) => p.id === "a1"), vorname: "=1+1", nachname: "@INJ" }],
-      abweichungen: { [`a1|${vormTag}`]: "F" },
+      monatsabschluss: {},
+      dienstarten: [...(mStand.dienstarten || []), { id: "N", kurz: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30 }],
+      personen: [{ ...mStand.personen.find((p) => p.id === "a1"), personalnummer: "PN-101", vorname: "=1+1", nachname: "@INJ" }],
+      abweichungen: { [`a1|${vormTag}`]: "N" },
       einstempeln: {
-        [`a1|${vormTag}`]: { start: "06:00", startAm: `${vormTag}T05:00:00.000Z`, ende: "14:00", endeAm: `${vormTag}T13:00:00.000Z` },
+        [`a1|${vormTag}`]: { start: "22:00", startAm: `${vormTag}T21:00:00.000Z`, ende: "06:00", endeAm: `${vormFolgetag}T05:00:00.000Z` },
       },
     }, VORMONAT).slice(1);
+    expect(csv.split("\r\n").length).toBeGreaterThan(1);
+    expect(csv).toContain("'=1+1");
+    expect(csv).toContain("'@INJ");
     expect(csv).not.toMatch(/(^|;)=1\+1(;|$)/);
     expect(csv).not.toMatch(/(^|;)@INJ(;|$)/);
   });
