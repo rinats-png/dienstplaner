@@ -14,7 +14,7 @@
    - Historische Ereignisse werden niemals gelöscht oder doppelt verrechnet.
    ========================================================================== */
 
-import { betriebstag } from "../../betriebszeit.mjs";
+import { betriebstag, kalendertagEcht } from "../../betriebszeit.mjs";
 import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 
 export { MIKRO_JE_EURO };
@@ -109,9 +109,16 @@ function jetztMs(jetzt) {
 
 function isoNormalisieren(wert) {
   if (typeof wert !== "string" || !MUSTER_ISO.test(wert)) return null;
+  if (!kalendertagEcht(wert.slice(0, 10))) return null;
   const ms = Date.parse(wert);
   if (!Number.isFinite(ms)) return null;
   return { iso: new Date(ms).toISOString(), ms };
+}
+
+function addiereSicher(a, b) {
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) return null;
+  const summe = a + b;
+  return Number.isSafeInteger(summe) ? summe : null;
 }
 
 function bereinigeObjekt(wert, tiefe = 0) {
@@ -185,14 +192,14 @@ function guthabenPrepaidMikroAuslesen(guthaben) {
   if (!istObjekt(guthaben)) return null;
   if (Object.hasOwn(guthaben, "prepaidMikro") && guthaben.prepaidMikro !== null && guthaben.prepaidMikro !== undefined) {
     if (!sicherInt(guthaben.prepaidMikro, 0)) return undefined;
-    return guthaben.prepaidMikro;
+    return guthaben.prepaidMikro === 0 ? 0 : guthaben.prepaidMikro;
   }
   if (Object.hasOwn(guthaben, "prepaidEuro") && guthaben.prepaidEuro !== null && guthaben.prepaidEuro !== undefined) {
     if (typeof guthaben.prepaidEuro !== "number" || !Number.isFinite(guthaben.prepaidEuro) || guthaben.prepaidEuro < 0) {
       return undefined;
     }
     const mikro = Math.round(guthaben.prepaidEuro * MIKRO_JE_EURO);
-    return Number.isSafeInteger(mikro) ? mikro : undefined;
+    return Number.isSafeInteger(mikro) ? (mikro === 0 ? 0 : mikro) : undefined;
   }
   return null;
 }
@@ -406,8 +413,8 @@ export function validierePraxistestKonfig(eingabe, { jetzt: _jetzt = undefined }
 
   let laufId = null;
   if (eingabe.laufId !== undefined && eingabe.laufId !== null) {
-    if (typeof eingabe.laufId !== "string" || !MUSTER_LAUF_ID.test(eingabe.laufId)) {
-      fehler.push("laufId muss /^[A-Za-z0-9_-]{1,64}$/ entsprechen.");
+    if (typeof eingabe.laufId !== "string" || !MUSTER_LAUF_ID.test(eingabe.laufId) || PROTO_SCHLUESSEL.has(eingabe.laufId)) {
+      fehler.push("laufId muss /^[A-Za-z0-9_-]{1,64}$/ entsprechen und darf kein reservierter Schlüssel sein.");
     } else {
       laufId = eingabe.laufId;
     }
@@ -664,7 +671,12 @@ export function berechnePraxistestStatus(
 
     const evMs = typeof ev.zeitpunktIso === "string" ? Date.parse(ev.zeitpunktIso) : NaN;
     const hatLaufMatch = k.laufId !== null && ev.praxistestLaufId === k.laufId;
+    const hatAbweichendeLaufId =
+      ev.praxistestLaufId !== null &&
+      ev.praxistestLaufId !== undefined &&
+      ev.praxistestLaufId !== k.laufId;
     const hatZeitMandantMatch =
+      !hatAbweichendeLaufId &&
       aktiviertAmMs !== null &&
       Number.isFinite(evMs) &&
       evMs >= aktiviertAmMs &&
@@ -675,16 +687,22 @@ export function berechnePraxistestStatus(
 
     if (!gehoertZuLauf) {
       if (ev.kategorie === "test") {
-        historischerVerbrauchMikro += kosten.mikro;
+        const nextHist = addiereSicher(historischerVerbrauchMikro, kosten.mikro);
+        if (nextHist === null) return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+        historischerVerbrauchMikro = nextHist;
         historischeEreignisseAnzahl += 1;
       } else {
-        nichtTestVerbrauchMikro += kosten.mikro;
+        const nextNichtTest = addiereSicher(nichtTestVerbrauchMikro, kosten.mikro);
+        if (nextNichtTest === null) return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+        nichtTestVerbrauchMikro = nextNichtTest;
         nichtTestAufrufe += 1;
       }
       continue;
     }
 
-    gesamtVerbrauchtMikro += kosten.mikro;
+    const nextGesamt = addiereSicher(gesamtVerbrauchtMikro, kosten.mikro);
+    if (nextGesamt === null) return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+    gesamtVerbrauchtMikro = nextGesamt;
     aufrufe += 1;
     if (kosten.unbekannt) kostenUnbekanntAnzahl += 1;
 
@@ -692,21 +710,29 @@ export function berechnePraxistestStatus(
       ? ev.praxistestPhase
       : (PHASEN_SET.has(k.aktivePhase) ? k.aktivePhase : null);
     if (zielPhase) {
-      phasenSammler[zielPhase].verbrauchtMikro += kosten.mikro;
+      const nextPhase = addiereSicher(phasenSammler[zielPhase].verbrauchtMikro, kosten.mikro);
+      if (nextPhase === null) return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+      phasenSammler[zielPhase].verbrauchtMikro = nextPhase;
       phasenSammler[zielPhase].aufrufe += 1;
     } else {
-      unzugeordnetPhaseMikro += kosten.mikro;
+      const nextUnzugeordnet = addiereSicher(unzugeordnetPhaseMikro, kosten.mikro);
+      if (nextUnzugeordnet === null) return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+      unzugeordnetPhaseMikro = nextUnzugeordnet;
     }
 
-    const evTag = typeof ev.datumBerlin === "string" && MUSTER_DATUM.test(ev.datumBerlin)
+    const evTag = typeof ev.datumBerlin === "string" && MUSTER_DATUM.test(ev.datumBerlin) && kalendertagEcht(ev.datumBerlin)
       ? ev.datumBerlin
       : (Number.isFinite(evMs) ? betriebstag(evMs) : null);
     if (evTag === heuteBerlin) {
-      heuteVerbrauchtMikro += kosten.mikro;
+      const nextHeute = addiereSicher(heuteVerbrauchtMikro, kosten.mikro);
+      if (nextHeute === null) return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+      heuteVerbrauchtMikro = nextHeute;
     }
 
     if (Number.isFinite(evMs) && evMs >= refMs - FENSTER_10_MIN_MS && evMs <= refMs) {
-      fenster10MinVerbrauchtMikro += kosten.mikro;
+      const nextFenster = addiereSicher(fenster10MinVerbrauchtMikro, kosten.mikro);
+      if (nextFenster === null) return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+      fenster10MinVerbrauchtMikro = nextFenster;
     }
   }
 
@@ -721,7 +747,13 @@ export function berechnePraxistestStatus(
 
   const restPrepaidMikro = prepaidBasisEffektivMikro - gesamtVerbrauchtMikro;
   const verfuegbarVorReserveMikro = Math.max(0, restPrepaidMikro - k.geschuetzteRestreserveMikro);
-  const projektVerbrauchtMikro = gesamtVerbrauchtMikro + historischerVerbrauchMikro + nichtTestVerbrauchMikro;
+  const projektZwischen = addiereSicher(gesamtVerbrauchtMikro, historischerVerbrauchMikro);
+  const projektVerbrauchtMikro = projektZwischen === null
+    ? null
+    : addiereSicher(projektZwischen, nichtTestVerbrauchMikro);
+  if (!Number.isSafeInteger(restPrepaidMikro) || projektVerbrauchtMikro === null) {
+    return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+  }
 
   const gesamtHardStop = gesamtVerbrauchtMikro >= k.gesamtBudgetMikro;
   const reserveHardStop =
@@ -762,9 +794,12 @@ export function berechnePraxistestStatus(
 
   const warnstufenMikro = {};
   const erreichteWarnstufen = [];
+  const gesamtVerbrauchtBig = BigInt(gesamtVerbrauchtMikro);
+  const gesamtBudgetBig = BigInt(k.gesamtBudgetMikro);
   for (const p of k.warnstufenProzent) {
-    warnstufenMikro[String(p)] = Math.floor((k.gesamtBudgetMikro * p) / 100);
-    if (gesamtVerbrauchtMikro * 100 >= k.gesamtBudgetMikro * p) {
+    const pBig = BigInt(p);
+    warnstufenMikro[String(p)] = Number((gesamtBudgetBig * pBig) / 100n);
+    if (gesamtVerbrauchtBig * 100n >= gesamtBudgetBig * pBig) {
       erreichteWarnstufen.push(p);
     }
   }
@@ -772,7 +807,7 @@ export function berechnePraxistestStatus(
     ? erreichteWarnstufen[erreichteWarnstufen.length - 1]
     : null;
   const auslastungProzent = k.gesamtBudgetMikro > 0
-    ? Math.floor((gesamtVerbrauchtMikro * 10_000) / k.gesamtBudgetMikro) / 100
+    ? Number((gesamtVerbrauchtBig * 10_000n) / gesamtBudgetBig) / 100
     : 100;
 
   const reg = istObjekt(regulaereGrenzen) && !hatProtoSchluessel(regulaereGrenzen)
@@ -832,6 +867,12 @@ function validiereStatusStand(statusStand) {
   if (!sicherInt(statusStand.gesamtVerbrauchtMikro, 0)) return false;
   if (!sicherInt(statusStand.heuteVerbrauchtMikro, 0)) return false;
   if (!sicherInt(statusStand.fenster10MinVerbrauchtMikro, 0)) return false;
+  if (!Object.hasOwn(statusStand, "historischerVerbrauchMikro") || !sicherInt(statusStand.historischerVerbrauchMikro, 0)) {
+    return false;
+  }
+  if (!Object.hasOwn(statusStand, "nichtTestVerbrauchMikro") || !sicherInt(statusStand.nichtTestVerbrauchMikro, 0)) {
+    return false;
+  }
   if (!Number.isSafeInteger(statusStand.restPrepaidMikro)) return false;
   if (typeof statusStand.hardStopErreicht !== "boolean") return false;
   if (typeof statusStand.abgelaufen !== "boolean") return false;
@@ -923,10 +964,8 @@ export function pruefePraxistestAufruf(konfig, eingabe = {}) {
   const heuteNachMikro = stand.heuteVerbrauchtMikro + kostenMaxMikro;
   const fenster10MinNachMikro = stand.fenster10MinVerbrauchtMikro + kostenMaxMikro;
   const restPrepaidNachMikro = stand.restPrepaidMikro - kostenMaxMikro;
-  const fremdVerbrauchMikro =
-    (sicherInt(stand.historischerVerbrauchMikro, 0) ? stand.historischerVerbrauchMikro : 0) +
-    (sicherInt(stand.nichtTestVerbrauchMikro, 0) ? stand.nichtTestVerbrauchMikro : 0);
-  const projektNachMikro = gesamtNachMikro + fremdVerbrauchMikro;
+  const fremdVerbrauchMikro = addiereSicher(stand.historischerVerbrauchMikro, stand.nichtTestVerbrauchMikro);
+  const projektNachMikro = fremdVerbrauchMikro === null ? null : addiereSicher(gesamtNachMikro, fremdVerbrauchMikro);
 
   if (
     !Number.isSafeInteger(gesamtNachMikro) ||
@@ -934,7 +973,7 @@ export function pruefePraxistestAufruf(konfig, eingabe = {}) {
     !Number.isSafeInteger(heuteNachMikro) ||
     !Number.isSafeInteger(fenster10MinNachMikro) ||
     !Number.isSafeInteger(restPrepaidNachMikro) ||
-    !Number.isSafeInteger(projektNachMikro)
+    projektNachMikro === null
   ) {
     return ablehnen("betrag_ueberlauf");
   }
@@ -1266,7 +1305,14 @@ export async function praxistestPhaseWechseln(store, unterSperre, { phase, jetzt
 export async function praxistestAbschliessen(
   store,
   unterSperre,
-  { grund = null, status = "abgeschlossen", zusammenfassung = null, jetzt = undefined } = {},
+  {
+    grund = null,
+    status = "abgeschlossen",
+    zusammenfassung = null,
+    jetzt = undefined,
+    nurWennAktiv = false,
+    erwarteteLaufId = undefined,
+  } = {},
 ) {
   storeSchreibPruefen(store, unterSperre);
 
@@ -1288,6 +1334,17 @@ export async function praxistestAbschliessen(
     let basis;
     if (bestandRoh === null || bestandRoh === undefined) {
       basis = standardKonfigObjekt();
+      if (nurWennAktiv) {
+        return {
+          ok: true,
+          uebersprungen: true,
+          grund: "bereits_beendet",
+          fehler: Object.freeze([]),
+          schluessel: PRAXISTEST_SCHLUESSEL,
+          konfig: basis,
+          status: berechnePraxistestStatus(basis, { jetzt: refMs }),
+        };
+      }
     } else {
       const bestandGeprueft = validierePraxistestKonfig(bestandRoh, { jetzt: refMs });
       if (!bestandGeprueft.ok) {
@@ -1299,6 +1356,28 @@ export async function praxistestAbschliessen(
         };
       }
       basis = bestandGeprueft.konfig;
+      if (nurWennAktiv && basis.status !== "aktiv") {
+        return {
+          ok: true,
+          uebersprungen: true,
+          grund: "bereits_beendet",
+          fehler: Object.freeze([]),
+          schluessel: PRAXISTEST_SCHLUESSEL,
+          konfig: basis,
+          status: berechnePraxistestStatus(basis, { jetzt: refMs }),
+        };
+      }
+      if (erwarteteLaufId !== undefined && erwarteteLaufId !== null && basis.laufId !== erwarteteLaufId) {
+        return {
+          ok: true,
+          uebersprungen: true,
+          grund: "lauf_id_abweichend",
+          fehler: Object.freeze([]),
+          schluessel: PRAXISTEST_SCHLUESSEL,
+          konfig: basis,
+          status: berechnePraxistestStatus(basis, { jetzt: refMs }),
+        };
+      }
     }
 
     const kandidat = {
@@ -1317,6 +1396,7 @@ export async function praxistestAbschliessen(
     const neuerStatus = berechnePraxistestStatus(geprueft.konfig, { jetzt: refMs });
     return {
       ok: true,
+      uebersprungen: false,
       fehler: Object.freeze([]),
       schluessel: PRAXISTEST_SCHLUESSEL,
       konfig: geprueft.konfig,
@@ -1327,8 +1407,9 @@ export async function praxistestAbschliessen(
 
 /**
  * Führt `arbeitFn` innerhalb eines aktivierten Praxistest-Profils aus und setzt
- * das Profil im `finally`-Block garantiert sowohl bei Erfolg als auch bei Fehler
- * zurück (bereits gesetzte Endstati wie `hard_stop` bleiben erhalten).
+ * das Profil im `finally`-Block garantiert und atomar unter Sperre sowohl bei
+ * Erfolg als auch bei Fehler zurück (ohne fremde Läufe oder bereits gesetzte
+ * Endstati wie `hard_stop` zu überschreiben).
  */
 export async function mitPraxistestProfil(store, unterSperre, aktivierungsEingabe, arbeitFn) {
   storeSchreibPruefen(store, unterSperre);
@@ -1353,26 +1434,16 @@ export async function mitPraxistestProfil(store, unterSperre, aktivierungsEingab
     throw err;
   } finally {
     const abschlussZeit = aktivierungsEingabe?.jetztAbschluss ?? aktivierungsEingabe?.jetzt;
-    let bereitsBeendet = false;
     try {
-      const aktuell = await store.get(PRAXISTEST_SCHLUESSEL, { type: "json" });
-      if (istObjekt(aktuell) && typeof aktuell.status === "string" && aktuell.status !== "aktiv") {
-        bereitsBeendet = true;
-      }
-    } catch {
-      bereitsBeendet = false;
-    }
-
-    if (!bereitsBeendet) {
-      try {
-        await praxistestAbschliessen(store, unterSperre, {
-          status: aufrufFehler ? "abgebrochen" : "abgeschlossen",
-          grund: aufrufFehler ? "lauf_fehler" : "lauf_beendet",
-          jetzt: abschlussZeit,
-        });
-      } catch (abschlussErr) {
-        if (!aufrufFehler) throw abschlussErr;
-      }
+      await praxistestAbschliessen(store, unterSperre, {
+        status: aufrufFehler ? "abgebrochen" : "abgeschlossen",
+        grund: aufrufFehler ? "lauf_fehler" : "lauf_beendet",
+        jetzt: abschlussZeit,
+        nurWennAktiv: true,
+        erwarteteLaufId: aktivierung.konfig.laufId,
+      });
+    } catch (abschlussErr) {
+      if (!aufrufFehler) throw abschlussErr;
     }
   }
 }

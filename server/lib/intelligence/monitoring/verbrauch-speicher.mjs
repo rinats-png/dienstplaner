@@ -251,7 +251,7 @@ export function aufrufEreignisPruefen(ev) {
 
   const hatPraxistestLaufId = Object.hasOwn(ev, "praxistestLaufId");
   const hatPraxistestPhase = Object.hasOwn(ev, "praxistestPhase");
-  if (hatPraxistestLaufId && !sicherOptionalText(ev.praxistestLaufId, MUSTER_VORGANG, 64)) {
+  if (hatPraxistestLaufId && (!sicherOptionalText(ev.praxistestLaufId, MUSTER_VORGANG, 64) || PROTO_SCHLUESSEL.has(ev.praxistestLaufId))) {
     return { ok: false, grund: "praxistestLaufId_ungueltig" };
   }
   if (

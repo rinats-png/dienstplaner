@@ -721,6 +721,244 @@ describe("W03a: verbrauch-speicher.mjs Erweiterung (rückwärtskompatibel)", () 
   });
 });
 
+describe("W03a: Review-Regressionen (P1 TOCTOU, P2-1..3, P3)", () => {
+  it("P1: praxistestAbschliessen prüft nurWennAktiv & erwarteteLaufId atomar unter Sperre (kein setJSON bei Abweichung)", async () => {
+    const store = speicherMem();
+    const { unterSperre } = sperrenProt();
+    const t0 = Date.parse("2026-12-31T10:00:00.000Z");
+
+    let schreibZaehler = 0;
+    const origSetJSON = store.setJSON.bind(store);
+    store.setJSON = async (k, v) => {
+      schreibZaehler += 1;
+      return origSetJSON(k, v);
+    };
+
+    const akt = await praxistestAktivieren(store, unterSperre, {
+      laufId: "lauf-a",
+      phase: "erstlauf",
+      erlaubteTestMandanten: ["pt-bau-01"],
+      jetzt: t0,
+    });
+    expect(akt.ok).toBe(true);
+    const nachAktivierung = schreibZaehler;
+
+    // Abweichende erwarteteLaufId -> kein setJSON, aktiver Lauf bleibt unangetastet
+    const fremd = await praxistestAbschliessen(store, unterSperre, {
+      status: "abgeschlossen",
+      grund: "fremd",
+      nurWennAktiv: true,
+      erwarteteLaufId: "lauf-b",
+      jetzt: t0 + 1000,
+    });
+    expect(fremd.ok).toBe(true);
+    expect(fremd.uebersprungen).toBe(true);
+    expect(fremd.grund).toBe("lauf_id_abweichend");
+    expect(fremd.konfig.status).toBe("aktiv");
+    expect(fremd.konfig.laufId).toBe("lauf-a");
+    expect(schreibZaehler).toBe(nachAktivierung);
+
+    // Nebenläufiger hard_stop vor Abschluss innerhalb von unterSperre
+    const hs = await praxistestAbschliessen(store, unterSperre, {
+      status: "hard_stop",
+      grund: "limit erreicht",
+      jetzt: t0 + 2000,
+    });
+    expect(hs.ok).toBe(true);
+    const nachHardStop = schreibZaehler;
+
+    const ueberschreibVersuch = await praxistestAbschliessen(store, unterSperre, {
+      status: "abgeschlossen",
+      grund: "spaetes finally",
+      nurWennAktiv: true,
+      erwarteteLaufId: "lauf-a",
+      jetzt: t0 + 3000,
+    });
+    expect(ueberschreibVersuch.ok).toBe(true);
+    expect(ueberschreibVersuch.uebersprungen).toBe(true);
+    expect(ueberschreibVersuch.grund).toBe("bereits_beendet");
+    expect(ueberschreibVersuch.konfig.status).toBe("hard_stop");
+    expect(schreibZaehler).toBe(nachHardStop);
+
+    // mitPraxistestProfil führt im finally kein ungesperrtes store.get vor unterSperre aus
+    let gesperrtTiefe = 0;
+    const ungesperrteGets = [];
+    const sperreTracked = async (raum, arbeit) => {
+      gesperrtTiefe += 1;
+      try {
+        return await arbeit();
+      } finally {
+        gesperrtTiefe -= 1;
+      }
+    };
+    const origGet = store.get.bind(store);
+    store.get = async (k, opt) => {
+      if (gesperrtTiefe === 0) ungesperrteGets.push(k);
+      return origGet(k, opt);
+    };
+
+    await mitPraxistestProfil(
+      store,
+      sperreTracked,
+      { laufId: "lauf-race", phase: "erstlauf", erlaubteTestMandanten: ["pt-bau-01"], jetzt: t0 + 10_000 },
+      async () => {
+        // Während arbeitFn simuliert ein anderer Writer hard_stop + fremden neuen Lauf
+        await origSetJSON(PRAXISTEST_SCHLUESSEL, aktiveKonfig({
+          laufId: "lauf-fremd",
+          status: "aktiv",
+          aktiviertAmIso: new Date(t0 + 10_500).toISOString(),
+          gueltigBisIso: new Date(t0 + 50_000).toISOString(),
+        }));
+      },
+    );
+    expect(ungesperrteGets).toEqual([]);
+    const danach = await origGet(PRAXISTEST_SCHLUESSEL, { type: "json" });
+    expect(danach.laufId).toBe("lauf-fremd");
+    expect(danach.status).toBe("aktiv");
+  });
+
+  it("P2-1: validiereStatusStand lehnt fehlende oder ungültige historischerVerbrauchMikro / nichtTestVerbrauchMikro fail-closed ab", () => {
+    const jetzt = Date.parse("2026-12-31T10:20:00.000Z");
+    const k = aktiveKonfig();
+    const sauber = berechnePraxistestStatus(k, { ereignisse: [], jetzt });
+
+    const ohneHist = { ...sauber };
+    delete ohneHist.historischerVerbrauchMikro;
+    expect(pruefePraxistestAufruf(k, { mandantId: "pt-bau-01", phase: "erstlauf", kostenMaxMikro: 1000, statusStand: ohneHist, jetzt })).toMatchObject({
+      erlaubt: false,
+      grund: "status_ungueltig",
+    });
+
+    const ohneNichtTest = { ...sauber };
+    delete ohneNichtTest.nichtTestVerbrauchMikro;
+    expect(pruefePraxistestAufruf(k, { mandantId: "pt-bau-01", phase: "erstlauf", kostenMaxMikro: 1000, statusStand: ohneNichtTest, jetzt })).toMatchObject({
+      erlaubt: false,
+      grund: "status_ungueltig",
+    });
+
+    expect(pruefePraxistestAufruf(k, {
+      mandantId: "pt-bau-01",
+      phase: "erstlauf",
+      kostenMaxMikro: 1000,
+      statusStand: { ...sauber, historischerVerbrauchMikro: -1 },
+      jetzt,
+    })).toMatchObject({ erlaubt: false, grund: "status_ungueltig" });
+
+    expect(pruefePraxistestAufruf(k, {
+      mandantId: "pt-bau-01",
+      phase: "erstlauf",
+      kostenMaxMikro: 1000,
+      statusStand: { ...sauber, nichtTestVerbrauchMikro: 12.5 },
+      jetzt,
+    })).toMatchObject({ erlaubt: false, grund: "status_ungueltig" });
+  });
+
+  it("P2-2: erkennt SafeInteger-Überlauf als fehlerStatus und berechnet Warnstufen / Auslastung exakt mit BigInt", () => {
+    const jetzt = Date.parse("2026-12-31T10:20:00.000Z");
+    const k = aktiveKonfig();
+    const riesig = Number.MAX_SAFE_INTEGER - 10;
+
+    const ueberlauf = berechnePraxistestStatus(k, {
+      ereignisse: [
+        basisEreignis({ aufrufId: "ov1", praxistestLaufId: k.laufId, kostenIstMikro: riesig }),
+        basisEreignis({ aufrufId: "ov2", praxistestLaufId: k.laufId, kostenIstMikro: 20 }),
+      ],
+      jetzt,
+    });
+    expect(ueberlauf.konfigGueltig).toBe(false);
+    expect(ueberlauf.hardStopErreicht).toBe(true);
+    expect(ueberlauf.fehler).toContain("betrag_ueberlauf");
+    expect(ueberlauf.erhoehteGrenzenWirksam).toBe(false);
+
+    // BigInt-Genauigkeit für sehr große Budgets (ohne Number-Multiplikations-Überlauf)
+    const grossBudget = 900_000_000_000_000; // 9e14 > MAX_SAFE_INTEGER / 100
+    const kGross = aktiveKonfig({
+      prepaidBasisMikro: grossBudget,
+      geschuetzteRestreserveMikro: 0,
+      gesamtBudgetMikro: grossBudget,
+      phasenMikro: { erstlauf: grossBudget, wiederholung: 0, belastungstest: 0 },
+      tagesGrenzeMikro: grossBudget,
+      fenster10MinGrenzeMikro: grossBudget,
+      projektObergrenzeMikro: grossBudget,
+    });
+    const exakt50 = berechnePraxistestStatus(kGross, {
+      ereignisse: [basisEreignis({ aufrufId: "bg1", praxistestLaufId: kGross.laufId, kostenIstMikro: grossBudget / 2 })],
+      jetzt,
+    });
+    expect(exakt50.konfigGueltig).toBe(true);
+    expect(exakt50.auslastungProzent).toBe(50);
+    expect(exakt50.erreichteWarnstufen).toEqual([50]);
+    expect(exakt50.warnstufenMikro["90"]).toBe(810_000_000_000_000);
+  });
+
+  it("P2-3: ordnet verspätete Ereignisse einer abweichenden praxistestLaufId auf demselben pt-*-Mandanten historisch zu", () => {
+    const jetzt = Date.parse("2026-12-31T10:20:00.000Z");
+    const k = aktiveKonfig({ laufId: "lauf-2" });
+    const st = berechnePraxistestStatus(k, {
+      ereignisse: [
+        basisEreignis({
+          aufrufId: "spaet-lauf-1",
+          mandantId: "pt-bau-01",
+          praxistestLaufId: "lauf-1",
+          zeitpunktIso: "2026-12-31T10:05:00.000Z", // nach aktiviertAmIso!
+          kostenIstMikro: 3_000_000,
+        }),
+        basisEreignis({
+          aufrufId: "ohne-lauf-id",
+          mandantId: "pt-bau-01",
+          praxistestLaufId: null,
+          zeitpunktIso: "2026-12-31T10:06:00.000Z",
+          kostenIstMikro: 400_000,
+        }),
+        basisEreignis({
+          aufrufId: "aktuell-lauf-2",
+          mandantId: "pt-bau-01",
+          praxistestLaufId: "lauf-2",
+          zeitpunktIso: "2026-12-31T10:15:00.000Z",
+          kostenIstMikro: 600_000,
+        }),
+      ],
+      jetzt,
+    });
+    expect(st.gesamtVerbrauchtMikro).toBe(1_000_000);
+    expect(st.historischerVerbrauchMikro).toBe(3_000_000);
+    expect(st.historischeEreignisseAnzahl).toBe(1);
+    expect(st.aufrufe).toBe(2);
+  });
+
+  it("P3: normalisiert -0, lehnt PROTO_SCHLUESSEL als laufId/praxistestLaufId ab und blockiert Kalender-Rollover (2026-02-31)", () => {
+    const k = aktiveKonfig();
+    const sNeg = berechnePraxistestStatus(k, {
+      ereignisse: [],
+      guthaben: { prepaidEuro: -0, automatischeAufladungAktiv: false },
+      jetzt: "2026-12-31T10:20:00.000Z",
+    });
+    expect(Object.is(sNeg.prepaidBasisEffektivMikro, 0)).toBe(true);
+    expect(Object.is(sNeg.restPrepaidMikro, 0)).toBe(true);
+
+    for (const proto of ["__proto__", "constructor", "prototype"]) {
+      expect(validierePraxistestKonfig({
+        status: "aktiv",
+        laufId: proto,
+        aktivePhase: "erstlauf",
+        aktiviertAmIso: "2026-12-31T10:00:00.000Z",
+        gueltigBisIso: "2027-01-01T10:00:00.000Z",
+        erlaubteTestMandanten: ["pt-bau-01"],
+      }).ok, proto).toBe(false);
+      expect(aufrufEreignisPruefen(basisEreignis({ praxistestLaufId: proto })).ok, proto).toBe(false);
+    }
+
+    expect(validierePraxistestKonfig({
+      status: "aktiv",
+      laufId: "lauf-datum",
+      aktivePhase: "erstlauf",
+      aktiviertAmIso: "2026-02-31T10:00:00.000Z",
+      gueltigBisIso: "2026-03-01T10:00:00.000Z",
+      erlaubteTestMandanten: ["pt-bau-01"],
+    }).ok).toBe(false);
+  });
+});
+
 describe("W03a: Strang-C-Importgrenze", () => {
   it("praxistest-budget.mjs und verbrauch-speicher.mjs verletzen keine Strang-C-Grenze", () => {
     for (const rel of [
