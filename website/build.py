@@ -322,7 +322,7 @@ def paket_status(p):
     if pr is None:
         return PAKET_VORB
     k = paket_kennz(p)
-    return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")
+    return f"+ {euro(pr)} netto je Monat und Betrieb" + (f" · {k}" if k else "")
 
 
 # E6-4 (Q-D): Umfang und Status eines Pakets aus der Registry (preise.json, je Paket `umfang`). Ein Modul mit Status
@@ -1560,7 +1560,7 @@ seiten["index.html"] = dict(
       '<ul class="pakete-liste">' + "".join(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
           + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'
-             f'<span class="pl-kennz">je Monat und Betrieb</span>'
+             f'<span class="pl-kennz">netto je Monat und Betrieb</span>'
              f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or ("Buchbar" if (BUCHUNG_FREIGABE and buchbar(TARIFE)) else "Geplantes Angebot")}</span></p>'
              if paket_preis(p) is not None else f'<p class="pl-preis"><span class="pl-kennz">{PAKET_VORB}</span></p>')
           + '</li>'
@@ -1595,7 +1595,7 @@ seiten["index.html"] = dict(
              + (f', {s["pakete_frei"]} Inkl.-Pakete' if s.get("pakete_frei") else "")
              + '</span></div>' for s in STUFEN)}
     {f'<div class="pt-zeile"><span class="pt-name">{INDIVIDUAL["name"]}</span><span class="pt-preis">ab {euro_de(INDIVIDUAL_AB)}<small class="pt-kennz">Preis auf Anfrage{f" · {TARIF_KENNZ}" if TARIF_KENNZ else ""}</small></span><span class="pt-bis">Ab {int(KONTAKT_AB_MITARBEITER)} aktiven MA oder bei Sonderanforderungen</span></div>' if INDIVIDUAL and INDIVIDUAL_AB is not None else ""}
-    <p class="klein">Je Monat und Betrieb, zuzüglich Umsatzsteuer. {hinweis(TARIFE)}</p>
+    <p class="klein">Alle Beträge netto je Monat und Betrieb, zzgl. gesetzl. USt (19 %). {hinweis(TARIFE)}</p>
   </div>
 </div>''')}
 
@@ -1755,7 +1755,8 @@ branchen_body = [sect(kopfzeile(
     "Stundenkonten, Qualifikationen, Auswertungen. Was darüber hinaus fachlich nötig ist, "
     "kommt als Paket. " + paket_branchen_einleitung()
     + (" Modulstatus: vorläufig — fachliche Abnahme offen."
-       if any(m.get("status") == "vorlaeufig" for p in _BUCHBARE_PAKETE for m in paket_module(p)) else ""), tag="h1")
+       if any(m.get("status") == "vorlaeufig" for p in _BUCHBARE_PAKETE for m in paket_module(p)) else "")
+    + " Alle Paketpreise netto zzgl. gesetzl. USt (19 %).", tag="h1")
     + hinweis_satz(*[paket_info(p["id"]) for p in PAKETE], vorne=paket_branchen_preise_vorne()), "sect-titel")]
 
 
@@ -1866,7 +1867,7 @@ def tarif_tafel():
         f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
         f'href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></div>'
         for s in STUFEN)
-    unten = '<p class="klein tf-fuss">Alle Beträge je Monat und Betrieb, zuzüglich Umsatzsteuer. Standortübergreifende Planung ab Basis.</p>'
+    unten = '<p class="klein tf-fuss">Alle Beträge netto je Monat und Betrieb, zzgl. gesetzl. USt (19 %). Standortübergreifende Planung ab Basis.</p>'
     return f'<div class="tarif-tafel">{sp}</div>{unten}'
 
 
@@ -1952,7 +1953,7 @@ def intelligence_abschnitt():
 
 
 def rechner_abschnitt():
-    """Statisches Rechner-Formular (§ 30) — centgenaue Parität zu preisRechnen("2026-12-21")."""
+    """Statisches Rechner-Formular (§ 30) — centgenaue Parität zu preisRechnen("2026-12-24")."""
     if not RECHNER_AN:
         return sect(kopfzeile("Rechner", "Ihr Preis für Ihren Betrieb",
                               "Den Preisrechner zeigen wir, sobald alle Preise der Quelle vorliegen. "
@@ -2004,7 +2005,7 @@ def rechner_abschnitt():
   </form>
   <aside class="rechner-aus dunkel" aria-live="polite"><div class="ra-innen">
     <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplantes Angebot (Monatsnetto)"}</p>
-    <p class="ra-stufe"><span id="stufe-praefix">Stufe </span><span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
+    <p class="ra-stufe"><span id="stufe-praefix">Stufe </span><span id="stufe">Basis</span>, netto zzgl. gesetzl. USt (19 %)</p>
     <p class="ra-summe"><span id="summe">—</span> <em>{chr(8364)}</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
@@ -2012,7 +2013,7 @@ def rechner_abschnitt():
     <a class="btn btn-primary btn-voll" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a>
   </div></aside>
 </div>
-<p class="klein">Keine personenbezogenen Eingaben erforderlich. Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Mitarbeitenden
+<p class="klein">Alle Beträge netto zzgl. gesetzl. USt (19 %); Einrichtung einmalig, nicht in der Monatssumme. Keine personenbezogenen Eingaben erforderlich. Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Mitarbeitenden
 gilt CENTRIC Individual (ab {euro_de(INDIVIDUAL_AB) if INDIVIDUAL_AB is not None else ""}, Preis auf Anfrage).
 Kostenpflichtige Online-Buchung ist deaktiviert.</p>''', "sect-hell", "rechner")
 
@@ -2137,7 +2138,8 @@ def preis_faq_liste():
     return [
         ("Was passiert, wenn ich Mitarbeiter einstelle?",
          f"Innerhalb Ihrer Tarifgrenze fällt kein Aufpreis an. Beispiel Basis: {tarif_faq_satz()} "
-         "Bei zwanzig statt fünfunddreißig aktiven Mitarbeitenden bleibt der Basis-Preis unverändert."),
+         "Bei zwanzig statt fünfunddreißig aktiven Mitarbeitenden bleibt der Basis-Preis unverändert. "
+         "Alle Beträge netto zzgl. gesetzl. USt (19 %)."),
         ("Was passiert bei Überschreitung der Tarifgrenze?",
          f"Bis {wt_tol} % über der Tarifgrenze greift der Wachstumsschutz ({wt} Tage). "
          "Darüber hinaus ist eine Tarifklärung vorgesehen — es erfolgt keine automatische Umstellung und keine Sperrung."),
@@ -2207,7 +2209,7 @@ seiten["preise.html"] = dict(
 {sect(kopfzeile("Preise", "Mehr Mitarbeiter. Gleicher Preis.",
                 "CENTRIC wächst mit Ihrem Unternehmen (Preisversion " + PREISQUELLE.get("version", "2026-12-24") + "): "
                 "Innerhalb Ihres Tarifs zahlen Sie einen festen Preis — unabhängig davon, wie viele Ihrer "
-                "verfügbaren Mitarbeiterplätze Sie nutzen. Alle Beträge zuzüglich Umsatzsteuer.", tag="h1")
+                "verfügbaren Mitarbeiterplätze Sie nutzen. Alle Beträge netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).", tag="h1")
       + hinweis_satz(TARIFE, STAFFEL, PLANER_BLOCK, ZUSATZ_STANDORT_BLOCK, ZUSATZ_BL_BLOCK, RECHNER_BLOCK,
                      *[b for b, _w, _x in konditionen_zeilen()], *[paket_info(p["id"]) for p in PAKETE]),
       "sect-titel")}
@@ -2257,14 +2259,14 @@ seiten["preise.html"] = dict(
 <tbody>{"".join(f"<tr><td>{was}</td><td><strong>{wert}</strong></td><td>{kennzeichnung(b) or 'buchbar'}</td></tr>"
                for b, was, wert in konditionen_zeilen())}</tbody>
 </table></div>
-<p class="klein">Was im Einzelfall gilt, steht im Vertrag.</p>''')}
+<p class="klein">Alle Beträge netto zzgl. gesetzl. USt (19 %). Was im Einzelfall gilt, steht im Vertrag.</p>''')}
 
 {sect(f'''{kopfzeile("Pakete", "Branchenpakete nach Kategorie",
       f"Stand der Pakete: {paket_stand_satz()}.")}
 <div class="grid-4">{"".join(
     f'<article class="karte"><h3>{p["name"]}</h3><p class="klein">{KAT_NAMEN[paket_kat(p)]}</p>'
     + (f'<p class="tarif-preis klein-preis"><strong>+ {euro_de(paket_preis(p))}</strong>'
-       f' <span>je Monat und Betrieb</span></p>' if paket_preis(p) is not None
+       f' <span>netto je Monat und Betrieb</span></p>' if paket_preis(p) is not None
        else f'<p class="preis-mini">{PAKET_VORB}</p>')
     + (kennz_html(paket_info(p["id"])) if (not paket_buchbar(p) or not BUCHUNG_FREIGABE) else "")
     + f'<p>{p["kurz"]}</p>'
@@ -3008,7 +3010,7 @@ Klinik enthält Pflege).</p>
 <p>Wachstumsschutz: {int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69} Tage rollierend
 (12 Monate je Tarif, {int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz);
 keine rückwirkenden Gebühren, keine automatische Umstellung. Wechsel frühestens zum Ersten
-des Folgemonats. Preise zzgl. USt., Rechnung monatlich im Voraus (SEPA geplant, noch aus).
+des Folgemonats. Alle Preise verstehen sich netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland), Rechnung monatlich im Voraus (SEPA geplant, noch aus).
 Kostenpflichtige Online-Buchung ist derzeit deaktiviert; Jahresvorauszahlung und Pilot
 (60 Tage frei, dann 20 % für 12 Monate) nicht kombinierbar.</p>
 
@@ -4129,7 +4131,7 @@ __DEMO_JS__
     };
   }
 
-  /* ── Preisrechner ── (PREISARCHITEKTUR 2027, 2026-12-21) */
+  /* ── Preisrechner ── (BE-02 / PREISARCHITEKTUR 2027, 2026-12-24) */
   var STUFEN = __STUFEN__;
   var BAENDER = __BAENDER__;
   var ZUSATZ_PLANER = __ZUSATZ_PLANER__;

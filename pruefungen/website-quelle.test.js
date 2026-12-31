@@ -343,7 +343,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     const faelle = [
       ['"und Specialized. " + paket_status_kurz() + " "', '"und Specialized. kosten 59 bis 129 Euro im Monat. "'],
       ['desc=paket_branchen_desc(),', 'desc="Branchenpakete ab 59 € für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen",'],
-      ['return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")', 'return f"+ {euro(pr)} je Monat und Betrieb"'],
+      ['return f"+ {euro(pr)} netto je Monat und Betrieb" + (f" · {k}" if k else "")', 'return f"+ {euro(pr)} netto je Monat und Betrieb"'],
     ];
     for (const [alt, neu] of faelle) {
       const r = bauenMitQuelle((roh) => {
