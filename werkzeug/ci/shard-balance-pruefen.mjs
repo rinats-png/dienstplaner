@@ -28,10 +28,30 @@ export function berechneMedian(werte) {
 }
 
 /** Entfernt optionale äußere Anführungszeichen und unquotierte Inline-YAML-Kommentare (` #...`) aus einem YAML-Skalar. */
-function entquoteYaml(text) {
+export function entquoteYaml(text) {
   const t = String(text || "").trim();
-  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
-    return t.slice(1, -1);
+  if (t.startsWith('"') || t.startsWith("'")) {
+    const anfuerung = t[0];
+    let inhalt = "";
+    for (let i = 1; i < t.length; i += 1) {
+      const ch = t[i];
+      if (anfuerung === '"' && ch === "\\" && i + 1 < t.length) {
+        inhalt += ch + t[i + 1];
+        i += 1;
+        continue;
+      }
+      if (anfuerung === "'" && ch === "'" && t[i + 1] === "'") {
+        inhalt += "'";
+        i += 1;
+        continue;
+      }
+      if (ch === anfuerung) {
+        const rest = t.slice(i + 1);
+        if (rest === "" || /^\s+#/.test(rest)) return inhalt;
+        break;
+      }
+      inhalt += ch;
+    }
   }
   const kommentar = t.search(/\s+#/);
   return (kommentar >= 0 ? t.slice(0, kommentar) : t).trim();

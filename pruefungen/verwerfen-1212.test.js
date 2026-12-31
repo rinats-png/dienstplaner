@@ -39,6 +39,7 @@ describe("Eingaben verwerfen", () => {
     expect(frage).toContain(">Verwerfen</button>");
     const blatt = renderToStaticMarkup(h(Sheet, { open: true, onClose() {}, titel: "Tag" }, h("input")));
     expect(blatt).not.toContain("Eingaben verwerfen?");
+    expect(blatt).toContain(">Fertig</button>");
   });
 
   it("Blatt: Escape und Hintergrund gehen über den Schutz, „Fertig“ schließt unmittelbar", () => {
@@ -46,7 +47,8 @@ describe("Eingaben verwerfen", () => {
     expect(blatt).toContain("schliessen.current = nurKnopf ? () => {} : schutz.schliessen;");
     expect(blatt).toContain('className="sheet-back" onClick={nurKnopf ? undefined : schutz.schliessen}');
     expect(blatt).toContain("onChange={schutz.merke}");
-    expect(blatt).toContain("onClick={onClose}>Fertig</Btn>");
+    expect(blatt).toContain('schliessLabel = "Fertig"');
+    expect(blatt).toContain("onClick={onClose}>{schliessLabel}</Btn>");
   });
 
   it("Telefon: „Frei beantragen“ ist geschützt; nach dem Absenden fragt die Krankmeldung nicht", () => {

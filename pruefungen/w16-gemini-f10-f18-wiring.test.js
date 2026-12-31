@@ -278,6 +278,7 @@ describe("F18 & F15 HTTP-Verdrahtung: Gate, BR-Pause, Notschalter und RBAC", () 
     expect(dOk.ausfuehren.mock.calls[0][0].funktion).toBe("F18");
     expect(r.json.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "<b>Gutachten</b>",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });

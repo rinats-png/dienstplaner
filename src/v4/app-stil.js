@@ -379,6 +379,14 @@ html[data-v4-app] .untertitel{max-width:820px;}
   :root[data-v4-app] table.raster-stapel td{height:auto; padding:var(--v4-abstand-2) var(--v4-abstand-3);}
 }
 
+/* W27-06 (Live-E2E Befund #1): Bei 1440×900 ließ die 480-px-Seitenkarte „Zuschlagsregeln“ für „Je Person“ (minWidth 760 px)
+   nur 602 px übrig (158 px Clipping). Unter 1640 px stapelt das Leitraster in Abrechnungsdaten auf volle Breite; der
+   Scrollhinweis bleibt dort bei tatsächlichem Überlauf auch über 1024 px sichtbar. Bestehende Tabellen-/Scroll-Struktur unverändert. */
+@media (max-width: 1640px){
+  :root[data-v4-app] main[data-ansicht="abrechnung"] .leitraster{grid-template-columns:minmax(0, 1fr);}
+}
+:root[data-v4-app] main[data-ansicht="abrechnung"] .scrollhinweis{display:block;}
+
 /* Einladen (einladungen.jsx): Zustimmung einer weiteren Leitung, nur auf Anforderung des Servers. Nur Tokens. */
 :root[data-v4-app] .zweite-leitung{display:flex; flex-wrap:wrap; gap:var(--v4-abstand-3); min-width:0;
   margin:var(--v4-abstand-3) 0 0; padding:var(--v4-abstand-3) var(--v4-abstand-4);

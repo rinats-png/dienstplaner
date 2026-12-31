@@ -35,6 +35,7 @@ import {
   MIKRO_JE_EURO,
   WARNSTUFEN_2027,
 } from "../credits-vorgaben.mjs";
+import { PRAXISTEST_MANDANT_PRAEFIX_RE } from "./praxistest-budget.mjs";
 
 export const BERLIN_ZEITZONE = "Europe/Berlin";
 export const KATEGORIEN = Object.freeze(["kunde", "pilot", "test", "demo", "entwicklung"]);
@@ -215,12 +216,24 @@ const datumGueltigIso = (tag) => {
  */
 export function ermittleKategorie(mandant) {
   if (!istObjekt(mandant)) return "kunde";
+  let explizitKunde = false;
   for (const feld of [mandant.kategorie, mandant.mandantTyp, mandant.typ]) {
     if (typeof feld === "string") {
       const n = feld.trim().toLowerCase();
-      if (KATEGORIEN.includes(n)) return /** @type {any} */ (n);
+      if (KATEGORIEN.includes(n)) {
+        if (n === "kunde") {
+          explizitKunde = true;
+          break;
+        }
+        return /** @type {any} */ (n);
+      }
     }
   }
+  const idRoh = typeof mandant.id === "string"
+    ? mandant.id.trim()
+    : (typeof mandant.mandantId === "string" ? mandant.mandantId.trim() : "");
+  if (idRoh && PRAXISTEST_MANDANT_PRAEFIX_RE.test(idRoh)) return "test";
+  if (explizitKunde) return "kunde";
   if (mandant.istEntwicklung === true || mandant.entwicklungsbetrieb === true) return "entwicklung";
   if (mandant.istDemo === true || mandant.demobetrieb === true) return "demo";
   if (mandant.istTest === true) return "test";

@@ -374,6 +374,7 @@ describe("Surge W34: Kern-Korrekturen der Intelligence-Schicht (CENTRIC_KI_ANBIE
       expect(t.limits.stand("w34-ok|0").credits.verbraucht).toBe(8);
       expect(rOk.json.zusammenfassung).toEqual({
         verfuegbar: true,
+        quelle: "gemini",
         text: "Das Monatsgutachten wurde geprueft.",
         kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
       });

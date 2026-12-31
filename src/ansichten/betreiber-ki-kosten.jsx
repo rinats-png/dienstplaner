@@ -182,7 +182,8 @@ function istZahl(v) {
 
 export function formatEuro(v) {
   if (!istZahl(v)) return "—";
-  return `${v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  const normalisiert = Math.round(Math.abs(v) * 100) === 0 ? 0 : v;
+  return `${normalisiert.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
 export function formatEuroPraezise(v) {
@@ -206,7 +207,8 @@ export function formatZahl(v) {
 
 export function formatProzent(v) {
   if (!istZahl(v)) return "—";
-  return `${v.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+  const normalisiert = Math.abs(v) < 0.05 ? 0 : v;
+  return `${normalisiert.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
 }
 
 export function formatLatenz(v) {
@@ -314,6 +316,28 @@ function normalisiereKpis(uebersicht) {
   const tv = (k.tarifVerteilung && typeof k.tarifVerteilung === "object") ? k.tarifVerteilung : {};
   const googleSyncVorhanden = k.googleSynchronisiert === true || istZahl(k.bestaetigteGoogleKostenEuro);
   const googleKosten = istZahl(k.bestaetigteGoogleKostenEuro) ? k.bestaetigteGoogleKostenEuro : null;
+  const googleAbgleich = (uebersicht && uebersicht.googleAbgleich && typeof uebersicht.googleAbgleich === "object")
+    ? uebersicht.googleAbgleich
+    : null;
+  const googleAbweichungMikro = ersterZahlWert(googleAbgleich?.abweichungMikro, googleAbgleich?.buckets?.G?.wertMikro);
+  const googleGutschriftMikro = ersterZahlWert(googleAbgleich?.googleGutschriftenMikro, googleAbgleich?.buckets?.E?.wertMikro);
+  const googleNettoMikro = ersterZahlWert(googleAbgleich?.zahlungswirksamMikro, googleAbgleich?.buckets?.F?.wertMikro);
+  const googleSubTeile = [];
+  if (googleSyncVorhanden) {
+    googleSubTeile.push("Aus Google-Billing-Import");
+    if (googleAbweichungMikro !== null) {
+      const abwEuro = googleAbweichungMikro / 1_000_000;
+      const vorz = abwEuro > 0 ? "+" : (abwEuro < 0 ? "-" : "");
+      googleSubTeile.push(`Differenz (D - B): ${vorz}${formatEuroPraezise(Math.abs(abwEuro))}`);
+    }
+    if (googleGutschriftMikro !== null) {
+      googleSubTeile.push(`Gutschriften (E): ${formatEuro(googleGutschriftMikro / 1_000_000)}`);
+    }
+    if (googleNettoMikro !== null) {
+      googleSubTeile.push(`Netto (F): ${formatEuro(googleNettoMikro / 1_000_000)}`);
+    }
+  }
+  const googleSub = googleSyncVorhanden ? googleSubTeile.join(" · ") : "Google-Billing-Export noch nicht importiert";
   const guthabenQuelle = k.guthabenQuelle || uebersicht?.guthaben?.quelle || null;
   const guthabenBetrag = ersterZahlWert(k.verfuegbaresGuthabenEuro, uebersicht?.guthaben?.verfuegbarEuro);
   const guthabenReserveEuro = ersterZahlWert(k.entwicklungsReserveEuro, uebersicht?.guthaben?.entwicklungsReserveEuro);
@@ -360,7 +384,7 @@ function normalisiereKpis(uebersicht) {
       label: "Bestätigte Google-Kosten",
       wert: googleSyncVorhanden && googleKosten !== null ? formatEuro(googleKosten) : KI_KOSTEN_UNSYNC_TEXT,
       unsync: !googleSyncVorhanden || googleKosten === null,
-      sub: googleSyncVorhanden ? "Aus Google-Billing-Import" : "Google-Billing-Export noch nicht importiert",
+      sub: googleSub,
     },
     { id: "creditsVerbraucht", label: "Credits verbraucht", wert: formatZahl(ersterZahlWert(k.creditsVerbraucht)) },
     { id: "creditsVerbleibend", label: "Credits verbleibend", wert: formatZahl(ersterZahlWert(k.creditsVerbleibend)) },
@@ -407,8 +431,29 @@ function normalisiereBuckets(uebersicht) {
     }
   }
 
+  const abgleichBuckets = (uebersicht && uebersicht.googleAbgleich && uebersicht.googleAbgleich.buckets && typeof uebersicht.googleAbgleich.buckets === "object")
+    ? uebersicht.googleAbgleich.buckets
+    : null;
+
   return KI_KOSTEN_BUCKETS.map((b) => {
     const d = karte.get(b.code) || {};
+    const rohBucket = abgleichBuckets ? (abgleichBuckets[b.code] || abgleichBuckets[b.code.toLowerCase()] || null) : null;
+    let wertAnzeige = "—";
+    if (b.code === "A") {
+      const tokens = ersterZahlWert(d.wert, rohBucket?.wert);
+      if (tokens !== null) wertAnzeige = `${formatZahl(tokens)} Tokens`;
+    } else {
+      const mikro = ersterZahlWert(d.wertMikro, rohBucket?.wertMikro);
+      const euro = mikro !== null ? (mikro / 1_000_000) : ersterZahlWert(d.wertEuro, rohBucket?.wertEuro);
+      if (euro !== null) {
+        if (b.code === "G") {
+          const vorz = euro > 0 ? "+" : (euro < 0 ? "-" : "");
+          wertAnzeige = `${vorz}${formatEuroPraezise(Math.abs(euro))}`;
+        } else {
+          wertAnzeige = formatEuroPraezise(euro);
+        }
+      }
+    }
     const letzteSync = d.letzteSync || d.lastSync || d.aktualisiertAm || null;
     const hatSync = Boolean(letzteSync) && d.status !== "unsynchronisiert" && d.status !== "nicht_synchronisiert";
     const statusLabel = d.statusLabel || d.syncStatus || d.status || (b.googleTz ? KI_KOSTEN_UNSYNC_TEXT : (hatSync ? "synchronisiert" : "keine Daten"));
@@ -421,6 +466,7 @@ function normalisiereBuckets(uebersicht) {
     return {
       code: b.code,
       name: d.bezeichnung || d.name || b.name,
+      wert: wertAnzeige,
       quelle: d.quelle || d.source || b.defaultQuelle,
       letzteSync: hatSync ? formatDatumZeit(letzteSync) : (b.googleTz ? KI_KOSTEN_UNSYNC_TEXT : "—"),
       zeitraum: d.zeitraum || d.period || "—",
@@ -902,6 +948,425 @@ function EinzelkundenAnalyse({ detail, laedt, fehler, onSchliessen }) {
   );
 }
 
+export const PRAXISTEST_PHASEN = Object.freeze([
+  { id: "erstlauf", label: "Erstlauf" },
+  { id: "wiederholung", label: "Wiederholungsprüfungen" },
+  { id: "belastungstest", label: "KI-Belastungstests" },
+]);
+
+function mikroZuEuro(mikro) {
+  if (!istZahl(mikro)) return null;
+  const e = mikro / 1_000_000;
+  return e === 0 ? 0 : e;
+}
+
+function normalisiereNull(v) {
+  return istZahl(v) && v === 0 ? 0 : v;
+}
+
+const PRAXISTEST_MARKEN_KLASSEN = Object.freeze({
+  50: "c15-kik-meter-mark--50",
+  75: "c15-kik-meter-mark--75",
+  90: "c15-kik-meter-mark--90",
+});
+
+function PraxistestMeterMarken({ warnstufenProzent }) {
+  return (
+    <>
+      {warnstufenProzent
+        .filter((pct) => Object.prototype.hasOwnProperty.call(PRAXISTEST_MARKEN_KLASSEN, pct))
+        .map((pct, idx) => (
+          <span
+            key={`${pct}-${idx}`}
+            className={`c15-kik-meter-mark ${PRAXISTEST_MARKEN_KLASSEN[pct]}`}
+            title={`Warnschwelle ${formatGanzProzent(pct)}`}
+            aria-hidden="true"
+          />
+        ))}
+      <span className="c15-kik-meter-mark c15-kik-meter-mark--100" title="Hard-Stop 100 %" aria-hidden="true" />
+    </>
+  );
+}
+
+function formatGanzProzent(v) {
+  if (!istZahl(v)) return "—";
+  if (Number.isInteger(v)) return `${v.toLocaleString("de-DE", { maximumFractionDigits: 0 })} %`;
+  return formatProzent(v);
+}
+
+function praxistestStatusMeta(statusKey, gesamtBudgetEuro) {
+  switch (statusKey) {
+    case "bereit":
+      return { tone: "info", label: "Bereit · nicht gestartet", icon: "uhr" };
+    case "aktiv":
+      return { tone: "ok", label: "Aktiv · nur Testmandanten", icon: "kreis-haken" };
+    case "abgeschlossen":
+      return { tone: "neutral", label: "Abgeschlossen · Regelgrenzen aktiv", icon: "kreis-haken" };
+    case "abgebrochen":
+      return { tone: "warn", label: "Abgebrochen · Regelgrenzen aktiv", icon: "warnung" };
+    case "abgelaufen":
+      return { tone: "warn", label: "Abgelaufen · Regelgrenzen aktiv", icon: "warnung" };
+    case "hard_stop":
+      return {
+        tone: "danger",
+        label: gesamtBudgetEuro !== null ? `Hard-Stop · ${formatEuro(gesamtBudgetEuro)}` : "Hard-Stop",
+        icon: "warnung",
+      };
+    default:
+      return { tone: "neutral", label: KI_KOSTEN_UNSYNC_TEXT, icon: "kreis-leer" };
+  }
+}
+
+export function normalisierePraxistest(roh) {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
+  const statusKey = String(roh.effektiverStatus || roh.status || "").trim().toLowerCase();
+  const prepaidBasisEuro = mikroZuEuro(roh.prepaidBasisMikro);
+  const gcpGuthabenEuro = mikroZuEuro(roh.gcpGuthabenMikro);
+  const geschuetzteRestreserveEuro = mikroZuEuro(roh.geschuetzteRestreserveMikro);
+  const gesamtBudgetEuro = mikroZuEuro(roh.gesamtBudgetMikro);
+  const gesamtVerbrauchtEuro = mikroZuEuro(roh.gesamtVerbrauchtMikro);
+  const gesamtRestEuro = (istZahl(roh.gesamtBudgetMikro) && istZahl(roh.gesamtVerbrauchtMikro))
+    ? mikroZuEuro(roh.gesamtBudgetMikro - roh.gesamtVerbrauchtMikro)
+    : null;
+  const gesamtProzent = (istZahl(roh.gesamtBudgetMikro) && roh.gesamtBudgetMikro > 0 && istZahl(roh.gesamtVerbrauchtMikro))
+    ? normalisiereNull((roh.gesamtVerbrauchtMikro / roh.gesamtBudgetMikro) * 100)
+    : null;
+  const gesamtNegativ = (istZahl(roh.gesamtVerbrauchtMikro) && roh.gesamtVerbrauchtMikro < 0)
+    || (gesamtProzent !== null && gesamtProzent < 0);
+
+  const phasenRoh = (roh.proPhase && typeof roh.proPhase === "object") ? roh.proPhase : {};
+  const phasen = PRAXISTEST_PHASEN.map((def) => {
+    const p = (phasenRoh[def.id] && typeof phasenRoh[def.id] === "object") ? phasenRoh[def.id] : {};
+    const limitEuro = mikroZuEuro(p.limitMikro);
+    const verbrauchtEuro = mikroZuEuro(p.verbrauchtMikro);
+    const restEuro = istZahl(p.restMikro)
+      ? mikroZuEuro(p.restMikro)
+      : ((istZahl(p.limitMikro) && istZahl(p.verbrauchtMikro)) ? mikroZuEuro(p.limitMikro - p.verbrauchtMikro) : null);
+    const prozent = istZahl(p.auslastungProzent)
+      ? normalisiereNull(p.auslastungProzent)
+      : ((istZahl(p.limitMikro) && p.limitMikro > 0 && istZahl(p.verbrauchtMikro))
+        ? normalisiereNull((p.verbrauchtMikro / p.limitMikro) * 100)
+        : null);
+    const hardStopErreicht = p.hardStopErreicht === true;
+    const phaseNegativ = (istZahl(p.verbrauchtMikro) && p.verbrauchtMikro < 0)
+      || (prozent !== null && prozent < 0);
+    const stufe = hardStopErreicht || (prozent !== null && prozent >= 100)
+      ? "danger"
+      : (phaseNegativ || (prozent !== null && prozent >= 75) ? "warn" : (prozent !== null ? "ok" : "neutral"));
+    return {
+      id: def.id,
+      label: def.label,
+      limitEuro,
+      verbrauchtEuro,
+      restEuro,
+      prozent,
+      hardStopErreicht,
+      stufe,
+    };
+  });
+
+  const warnstufenProzent = sichererArray(roh.warnstufenProzent).filter(istZahl);
+  const erreichteWarnstufen = sichererArray(roh.erreichteWarnstufen).filter(istZahl);
+  const regRoh = (roh.regulaereGrenzen && typeof roh.regulaereGrenzen === "object") ? roh.regulaereGrenzen : {};
+  const zielRoh = (roh.zielUmfang && typeof roh.zielUmfang === "object") ? roh.zielUmfang : {};
+
+  return {
+    statusKey,
+    statusMeta: praxistestStatusMeta(statusKey, gesamtBudgetEuro),
+    erhoehteGrenzenWirksam: roh.erhoehteGrenzenWirksam === true,
+    regulaereGrenzenAktiv: roh.regulaereGrenzenAktiv === true,
+    prepaidBasisEuro,
+    gcpGuthabenEuro,
+    automatischeAufladungAktiv: typeof roh.automatischeAufladungAktiv === "boolean" ? roh.automatischeAufladungAktiv : null,
+    geschuetzteRestreserveEuro,
+    gesamtBudgetEuro,
+    gesamtVerbrauchtEuro,
+    gesamtRestEuro,
+    gesamtProzent,
+    gesamtStufe: statusKey === "hard_stop" || (gesamtProzent !== null && gesamtProzent >= 100)
+      ? "danger"
+      : (gesamtNegativ || (gesamtProzent !== null && gesamtProzent >= 75) ? "warn" : (gesamtProzent !== null ? "ok" : "neutral")),
+    phasen,
+    tagesGrenzeEuro: mikroZuEuro(roh.tagesGrenzeMikro),
+    heuteVerbrauchtEuro: mikroZuEuro(roh.heuteVerbrauchtMikro),
+    fenster10MinGrenzeEuro: mikroZuEuro(roh.fenster10MinGrenzeMikro),
+    fenster10MinVerbrauchtEuro: mikroZuEuro(roh.fenster10MinVerbrauchtMikro),
+    projektObergrenzeEuro: mikroZuEuro(roh.projektObergrenzeMikro),
+    warnstufenProzent,
+    erreichteWarnstufen,
+    historischerVerbrauchEuro: mikroZuEuro(roh.historischerVerbrauchMikro),
+    zielUmfang: {
+      unternehmen: ersterZahlWert(zielRoh.unternehmen),
+      beschaeftigte: ersterZahlWert(zielRoh.beschaeftigte),
+      nutzerprofile: ersterZahlWert(zielRoh.nutzerprofile),
+    },
+    regulaereGrenzen: {
+      monatsBudgetEuro: mikroZuEuro(regRoh.monatsBudgetMikro),
+      tagesBudgetEuro: mikroZuEuro(regRoh.tagesBudgetMikro),
+      fenster10MinEuro: mikroZuEuro(regRoh.fenster10MinMikro),
+      projektObergrenzeEuro: mikroZuEuro(regRoh.projektObergrenzeMikro),
+    },
+  };
+}
+
+function PraxistestBudgetKarte({ praxistest }) {
+  const pt = normalisierePraxistest(praxistest);
+  if (!pt) {
+    return (
+      <section
+        className="c15-kik-karte"
+        aria-labelledby="kik-praxistest-titel"
+        data-testid="ki-praxistest-karte"
+      >
+        <div className="c15-kik-karte-kopf">
+          <div>
+            <h2 id="kik-praxistest-titel" className="c15-kik-karte-titel">
+              <Icon n="schild" size={18} />
+              Praxistest-Budget &amp; Geschützte Reserve
+            </h2>
+            <p className="c15-kik-karte-untertitel">
+              Isolierter Praxistest-Status wird ausschließlich aus verifizierten Serverdaten bezogen.
+            </p>
+          </div>
+          <span className="c15-kik-pt-status-wrap">
+            <StatusPill tone="neutral" label={KI_KOSTEN_UNSYNC_TEXT} icon="kreis-leer" />
+          </span>
+        </div>
+        <div className="c15-kik-karte-inhalt">
+          <div className="c15-kik-leer" role="status" data-testid="ki-praxistest-unsync">
+            <Icon n="info" size={16} />
+            <span>{KI_KOSTEN_UNSYNC_TEXT} — es liegen noch keine verifizierten Praxistest-Budgetdaten vom Server vor.</span>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const gesamtBreite = begrenzeProzent(pt.gesamtProzent);
+  const autoPill = pt.automatischeAufladungAktiv === true
+    ? { tone: "danger", label: "AN — Warnung", icon: "warnung" }
+    : (pt.automatischeAufladungAktiv === false
+      ? { tone: "ok", label: "AUS", icon: "kreis-haken" }
+      : { tone: "neutral", label: "—", icon: "kreis-leer" });
+
+  const warnschwellenText = pt.warnstufenProzent.length > 0
+    ? pt.warnstufenProzent
+      .map((pct) => `${formatGanzProzent(pct)}${pt.gesamtBudgetEuro !== null ? ` (${formatEuro(pt.gesamtBudgetEuro * (pct / 100))})` : ""}`)
+      .join(" / ")
+    : "—";
+
+  const hardStopText = pt.gesamtBudgetEuro !== null
+    ? `100 % (${formatEuro(pt.gesamtBudgetEuro)})`
+    : "100 %";
+
+  const umfangZusatz = pt.statusKey === "bereit"
+    ? "Praxistest wird erst nach expliziter Freigabe gestartet"
+    : (pt.statusKey === "aktiv"
+      ? "Praxistest aktiv — ausschließlich für Testmandanten (pt-*)"
+      : (pt.statusKey === "hard_stop"
+        ? "Hard-Stop erreicht — reguläre Betriebsgrenzen aktiv"
+        : (pt.regulaereGrenzenAktiv
+          ? "Reguläre Betriebsgrenzen aktiv"
+          : "Praxistest wird erst nach expliziter Freigabe gestartet")));
+
+  return (
+    <section
+      className="c15-kik-karte"
+      aria-labelledby="kik-praxistest-titel"
+      data-testid="ki-praxistest-karte"
+    >
+      <div className="c15-kik-karte-kopf">
+        <div>
+          <h2 id="kik-praxistest-titel" className="c15-kik-karte-titel">
+            <Icon n="schild" size={18} />
+            Praxistest-Budget &amp; Geschützte Reserve
+          </h2>
+          <p className="c15-kik-karte-untertitel">
+            Zweckgebundenes Teilbudget ohne Doppelverrechnung — ausschließlich für markierte Testmandanten (pt-*).
+          </p>
+        </div>
+        <span className="c15-kik-pt-status-wrap" data-testid="ki-praxistest-status">
+          <StatusPill tone={pt.statusMeta.tone} label={pt.statusMeta.label} icon={pt.statusMeta.icon} />
+        </span>
+      </div>
+
+      <div className="c15-kik-karte-inhalt c15-kik-form-stapel">
+        {pt.automatischeAufladungAktiv === true && (
+          <div className="c15-kik-banner c15-kik-banner--danger" role="alert" data-testid="ki-praxistest-autoreload-warnung">
+            <Icon n="warnung" size={18} />
+            <div className="c15-kik-banner-inhalt">
+              <span className="c15-kik-banner-titel">Auto-Reload ist aktiv — erhöhtes Kostenrisiko</span>
+              <span>Bei aktiver automatischer Aufladung können Nachbelastungen über das freigegebene Praxistestbudget hinaus entstehen.</span>
+            </div>
+          </div>
+        )}
+
+        {pt.statusKey === "hard_stop" && (
+          <div className="c15-kik-banner c15-kik-banner--danger" role="alert" data-testid="ki-praxistest-hardstop-banner">
+            <Icon n="warnung" size={18} />
+            <div className="c15-kik-banner-inhalt">
+              <span className="c15-kik-banner-titel">Hard-Stop erreicht</span>
+              <span>Das zweckgebundene Gesamttestbudget ist ausgeschöpft; weitere Praxistest-Aufrufe sind blockiert.</span>
+            </div>
+          </div>
+        )}
+
+        {/* Guthaben-Aufteilung ohne Doppelverrechnung */}
+        <div className="c15-kik-pt-block" aria-labelledby="kik-pt-guthaben-titel">
+          <h3 id="kik-pt-guthaben-titel" className="c15-kik-detail-block-titel">
+            Guthaben-Aufteilung ohne Doppelverrechnung
+          </h3>
+          <div className="c15-kik-pt-kpi-raster">
+            <article className="c15-kik-kpi" data-testid="ki-pt-prepaid">
+              <span className="c15-kik-kpi-label">Prepaid</span>
+              <strong className="c15-kik-kpi-wert">{formatEuro(pt.prepaidBasisEuro)}</strong>
+            </article>
+            <article className="c15-kik-kpi" data-testid="ki-pt-gcp">
+              <span className="c15-kik-kpi-label">GCP-Credits</span>
+              <strong className="c15-kik-kpi-wert">{formatEuro(pt.gcpGuthabenEuro)}</strong>
+            </article>
+            <article
+              className={`c15-kik-kpi${pt.automatischeAufladungAktiv === true ? " c15-kik-kpi--danger" : ""}`}
+              data-testid="ki-pt-autoreload"
+            >
+              <span className="c15-kik-kpi-label">Auto-Reload</span>
+              <div className="c15-kik-pt-pill-wert">
+                <StatusPill tone={autoPill.tone} label={autoPill.label} icon={autoPill.icon} />
+              </div>
+            </article>
+            <article className="c15-kik-kpi c15-kik-kpi--ok" data-testid="ki-pt-reserve">
+              <span className="c15-kik-kpi-label">Geschützte Restreserve</span>
+              <strong className="c15-kik-kpi-wert">{formatEuro(pt.geschuetzteRestreserveEuro)}</strong>
+            </article>
+          </div>
+
+          <div className="c15-kik-budget-karte" data-testid="ki-pt-gesamt">
+            <div className="c15-kik-budget-kopf">
+              <span className="c15-kik-budget-name">Zweckgebundenes Gesamttestbudget (Hard-Stop)</span>
+              <StatusPill
+                tone={pt.gesamtStufe}
+                label={pt.gesamtProzent !== null ? formatProzent(pt.gesamtProzent) : "—"}
+              />
+            </div>
+            <div className="c15-kik-meter">
+              <progress
+                className={`c15-kik-pt-progress c15-kik-pt-progress--${pt.gesamtStufe}`}
+                value={pt.gesamtProzent !== null ? Math.round(gesamtBreite) : undefined}
+                max={100}
+                aria-label="Zweckgebundenes Gesamttestbudget"
+                aria-valuetext={`${formatEuro(pt.gesamtVerbrauchtEuro)} von ${formatEuro(pt.gesamtBudgetEuro)}`}
+              />
+              <PraxistestMeterMarken warnstufenProzent={pt.warnstufenProzent} />
+            </div>
+            <div className="c15-kik-budget-zahlen">
+              <span>Verbraucht / Limit: {formatEuro(pt.gesamtVerbrauchtEuro)} / {formatEuro(pt.gesamtBudgetEuro)}</span>
+              <span>Rest: {formatEuro(pt.gesamtRestEuro)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Teilbudgets pro Phase */}
+        <div className="c15-kik-pt-block" aria-labelledby="kik-pt-phasen-titel">
+          <h3 id="kik-pt-phasen-titel" className="c15-kik-detail-block-titel">
+            Teilbudgets nach Testphase
+          </h3>
+          <div className="c15-kik-pt-phasen-liste">
+            {pt.phasen.map((phase) => {
+              const breite = begrenzeProzent(phase.prozent);
+              return (
+                <article key={phase.id} className="c15-kik-budget-karte" data-testid={`ki-pt-phase-${phase.id}`}>
+                  <div className="c15-kik-budget-kopf">
+                    <span className="c15-kik-budget-name">{phase.label}</span>
+                    <StatusPill
+                      tone={phase.stufe}
+                      label={phase.hardStopErreicht
+                        ? "Hard-Stop erreicht"
+                        : (phase.prozent !== null ? formatProzent(phase.prozent) : "—")}
+                    />
+                  </div>
+                  <div className="c15-kik-meter">
+                    <progress
+                      className={`c15-kik-pt-progress c15-kik-pt-progress--${phase.stufe}`}
+                      value={phase.prozent !== null ? Math.round(breite) : undefined}
+                      max={100}
+                      aria-label={`Teilbudget ${phase.label}`}
+                      aria-valuetext={`${formatEuro(phase.verbrauchtEuro)} von ${formatEuro(phase.limitEuro)}`}
+                    />
+                    <PraxistestMeterMarken warnstufenProzent={pt.warnstufenProzent} />
+                  </div>
+                  <div className="c15-kik-budget-zahlen">
+                    <span>Verbraucht: {formatEuro(phase.verbrauchtEuro)}</span>
+                    <span>Limit: {formatEuro(phase.limitEuro)}</span>
+                    <span>Rest: {formatEuro(phase.restEuro)}</span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Zeitfenster & Schwellen */}
+        <div className="c15-kik-detail-block" aria-labelledby="kik-pt-zeitfenster-titel" data-testid="ki-pt-zeitfenster">
+          <h3 id="kik-pt-zeitfenster-titel" className="c15-kik-detail-block-titel">Zeitfenster &amp; Schwellen</h3>
+          <dl className="c15-kik-dl">
+            <div className="c15-kik-dl-item">
+              <dt>Tagesgrenze</dt>
+              <dd>{formatEuro(pt.tagesGrenzeEuro)}</dd>
+              <dd className="c15-kik-pt-dd-sub">Heute verbraucht: {formatEuro(pt.heuteVerbrauchtEuro)}</dd>
+            </div>
+            <div className="c15-kik-dl-item">
+              <dt>10-Minuten-Grenze</dt>
+              <dd>{formatEuro(pt.fenster10MinGrenzeEuro)}</dd>
+              <dd className="c15-kik-pt-dd-sub">Aktuelles Fenster: {formatEuro(pt.fenster10MinVerbrauchtEuro)}</dd>
+            </div>
+            <div className="c15-kik-dl-item">
+              <dt>Projekt-Obergrenze</dt>
+              <dd>{formatEuro(pt.projektObergrenzeEuro)}</dd>
+            </div>
+            <div className="c15-kik-dl-item">
+              <dt>Hard-Stop</dt>
+              <dd>{hardStopText}</dd>
+            </div>
+            <div className="c15-kik-dl-item c15-kik-pt-dl-breit">
+              <dt>Warnschwellen</dt>
+              <dd>{warnschwellenText}</dd>
+              {pt.erreichteWarnstufen.length > 0 && (
+                <dd className="c15-kik-pt-warn-pills" data-testid="ki-pt-erreichte-warnungen">
+                  {pt.erreichteWarnstufen.map((pct) => (
+                    <StatusPill
+                      key={pct}
+                      tone={pct >= 90 ? "danger" : "warn"}
+                      label={`Erreicht: ${formatGanzProzent(pct)}`}
+                    />
+                  ))}
+                </dd>
+              )}
+            </div>
+          </dl>
+        </div>
+
+        {/* Geltungsbereich, Rücksetzung & Umfangshinweis */}
+        <div className="c15-kik-pt-hinweise" data-testid="ki-pt-hinweise">
+          <p className="c15-kik-pt-hinweis-zeile">
+            <strong>Geltungsbereich &amp; Rücksetzung:</strong>{" "}
+            Ausschließlich markierte Testmandanten (pt-*) · Automatische Rücksetzung auf Regelgrenzen (
+            {formatEuro(pt.regulaereGrenzen.monatsBudgetEuro)} / Monat,{" "}
+            {formatEuro(pt.regulaereGrenzen.tagesBudgetEuro)} / Tag,{" "}
+            {formatEuro(pt.regulaereGrenzen.fenster10MinEuro)} / 10 Min,{" "}
+            {formatEuro(pt.regulaereGrenzen.projektObergrenzeEuro)} Projekt) nach Abschluss · Historischer Verbrauch getrennt erhalten ({formatEuro(pt.historischerVerbrauchEuro)}).
+          </p>
+          <p className="c15-kik-pt-hinweis-zeile" data-testid="ki-pt-umfang">
+            <strong>Umfangshinweis:</strong>{" "}
+            Vorbereitet für {formatZahl(pt.zielUmfang.unternehmen)} Unternehmen,{" "}
+            {formatZahl(pt.zielUmfang.beschaeftigte)} Beschäftigte,{" "}
+            {formatZahl(pt.zielUmfang.nutzerprofile)} Nutzerprofile — {umfangZusatz}.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /* =========================== REINE ANSICHT (SSR) =========================== */
 
 export function BetreiberKiKostenAnsicht({
@@ -1221,6 +1686,7 @@ export function BetreiberKiKostenAnsicht({
                   <tr>
                     <th scope="col">Eimer</th>
                     <th scope="col">Bereich</th>
+                    <th scope="col" className="c15-kik-zahl">Wert</th>
                     <th scope="col">Quelle</th>
                     <th scope="col">Letzte Sync</th>
                     <th scope="col">Zeitraum</th>
@@ -1235,6 +1701,7 @@ export function BetreiberKiKostenAnsicht({
                     <tr key={b.code} data-testid={`ki-bucket-${b.code}`}>
                       <td data-label="Eimer"><span className="c15-kik-eimer-code">{b.code}</span></td>
                       <td data-label="Bereich">{b.name}</td>
+                      <td data-label="Wert" className="c15-kik-zahl">{b.wert}</td>
                       <td data-label="Quelle">{b.quelle}</td>
                       <td data-label="Letzte Sync">{b.letzteSync}</td>
                       <td data-label="Zeitraum">{b.zeitraum}</td>
@@ -1625,6 +2092,9 @@ export function BetreiberKiKostenAnsicht({
           className="c15-kik-panel"
           data-testid="ki-panel-budget"
         >
+          {/* Praxistest-Budget & Geschützte Reserve */}
+          <PraxistestBudgetKarte praxistest={uebersicht?.praxistest} />
+
           {/* 8 Budget-Ebenen L1-L8 */}
           <div className="c15-kik-karte">
             <div className="c15-kik-karte-kopf">
@@ -1999,6 +2469,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.prepaidEuro}
                       onChange={(e) => onGuthabenFeldWechsel("prepaidEuro", e.target.value)}
                     />
@@ -2007,6 +2478,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.gcpGuthabenEuro}
                       onChange={(e) => onGuthabenFeldWechsel("gcpGuthabenEuro", e.target.value)}
                     />
@@ -2047,6 +2519,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.entwicklungsReserveEuro}
                       onChange={(e) => onGuthabenFeldWechsel("entwicklungsReserveEuro", e.target.value)}
                     />
@@ -2055,6 +2528,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.reserviertAnderweitigEuro}
                       onChange={(e) => onGuthabenFeldWechsel("reserviertAnderweitigEuro", e.target.value)}
                     />
@@ -2070,6 +2544,7 @@ export function BetreiberKiKostenAnsicht({
                     <Inp
                       type="number"
                       step="0.01"
+                      min="0"
                       value={guthabenForm.projektObergrenzeEuro}
                       onChange={(e) => onGuthabenFeldWechsel("projektObergrenzeEuro", e.target.value)}
                     />
@@ -2290,7 +2765,20 @@ export async function kiKostenExportLaden({
     credentials: "same-origin",
     headers: authKopf(),
   });
-  if (!res.ok) throw new Error(`Export fehlgeschlagen (HTTP ${res.status})`);
+  if (!res.ok) {
+    let detail = "";
+    const typ = res.headers?.get?.("content-type") || "";
+    if (typ.includes("application/json")) {
+      try {
+        const daten = await res.json();
+        const roh = typeof daten?.fehler === "string" ? daten.fehler : (typeof daten?.message === "string" ? daten.message : "");
+        detail = roh.trim();
+      } catch {
+        detail = "";
+      }
+    }
+    throw new Error(`Export fehlgeschlagen (HTTP ${res.status})${detail ? `: ${detail}` : ""}`);
+  }
   return res.blob();
 }
 
@@ -2374,6 +2862,7 @@ export function BetreiberKiKosten({
         jsonAnfrage(`/api/betreiber/ki-kosten/uebersicht${qUebersicht}`, { signal }),
         jsonAnfrage(`/api/betreiber/ki-kosten/kunden${qKunden}`, { signal }),
       ]);
+      if (signal?.aborted) return;
       setUebersicht(uRes);
       if (!guthabenAutoDirtyRef.current) {
         const serverAutoAktiv = uRes?.guthaben?.automatischeAufladungAktiv === true;
@@ -2385,10 +2874,10 @@ export function BetreiberKiKosten({
       }
       setKunden(sichererArray(kRes?.kunden || kRes?.items || kRes));
     } catch (e) {
-      if (e && e.name === "AbortError") return;
+      if (signal?.aborted || (e && e.name === "AbortError")) return;
       setFehler(e?.message || "Unbekannter Fehler beim Laden der KI-Kostendaten.");
     } finally {
-      setLaedt(false);
+      if (!signal?.aborted) setLaedt(false);
     }
   }, [zeitraum, von, bis, kategorie, kundenFilter]);
 
@@ -2405,13 +2894,14 @@ export function BetreiberKiKosten({
     const q = baueQuery({ zeitraum, von: zeitraum === "individuell" ? von : "", bis: zeitraum === "individuell" ? bis : "" });
     try {
       const res = await jsonAnfrage(`/api/betreiber/ki-kosten/kunden/${encodeURIComponent(mandantId)}${q}`, { signal });
+      if (signal?.aborted) return;
       setKundenDetail(res);
     } catch (e) {
-      if (e && e.name === "AbortError") return;
+      if (signal?.aborted || (e && e.name === "AbortError")) return;
       setKundenDetailFehler(e?.message || "Einzelkundenanalyse konnte nicht geladen werden.");
       setKundenDetail(null);
     } finally {
-      setKundenDetailLaedt(false);
+      if (!signal?.aborted) setKundenDetailLaedt(false);
     }
   }, [zeitraum, von, bis]);
 
@@ -2632,7 +3122,7 @@ export function BetreiberKiKosten({
       importDateiname={importDateiname}
       importInhalt={importInhalt}
       importZweifaktor={importZweifaktor}
-      onImportFormatWechsel={setImportFormat}
+      onImportFormatWechsel={(val) => { setImportFormat(val); setImportVorschau(null); }}
       onImportDateinameWechsel={setImportDateiname}
       onImportInhaltWechsel={(val) => { setImportInhalt(val); setImportVorschau(null); }}
       onImportZweifaktorWechsel={setImportZweifaktor}

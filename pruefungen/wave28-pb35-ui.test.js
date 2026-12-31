@@ -28,7 +28,7 @@ import {
 } from "../src/lib/branchenregelwerk-ui-hilfen.js";
 import { BranchenregelwerkeEditor } from "../src/ansichten/BranchenregelwerkeEditor.jsx";
 import { betriebAnsichtErlaubt } from "../src/app/navigation.js";
-import { heute } from "../src/lib/datum.js";
+import { heute, fDatum } from "../src/lib/datum.js";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -81,7 +81,7 @@ describe("W28-PB35-UI — Gap #2: Stichtag-Standard, Versionskette & Integrität
       initialRegelwerk: f26,
       eingebettet: true,
     }));
-    expect(defaultHtml).toContain(`Stichtag: ${heute()}`);
+    expect(defaultHtml).toContain(`Stichtag: ${fDatum(heute())}`);
 
     // Geltungslücke + vorherige/nächste Fassung + abgelaufen + manipulierte Prüfsumme
     const f27Spaet = regelwerkFuerJahr("sicherheit", 2027, { gueltigAb: "2027-01-05" });

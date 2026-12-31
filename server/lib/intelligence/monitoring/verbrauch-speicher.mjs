@@ -111,7 +111,9 @@ const ERLAUBTE_EREIGNIS_FELDER = Object.freeze([
   "wiederholungen",
   "abgleichStatus",
 ]);
-const EREIGNIS_FELDER_SET = new Set(ERLAUBTE_EREIGNIS_FELDER);
+export const OPTIONALE_EREIGNIS_FELDER = Object.freeze(["praxistestLaufId", "praxistestPhase"]);
+const ALLE_EREIGNIS_FELDER_SET = new Set([...ERLAUBTE_EREIGNIS_FELDER, ...OPTIONALE_EREIGNIS_FELDER]);
+const PRAXISTEST_PHASEN_SET = new Set(["erstlauf", "wiederholung", "belastungstest"]);
 
 const FILTER_FELDER = Object.freeze([
   "mandantId",
@@ -186,7 +188,7 @@ function tokensPruefen(t) {
 export function aufrufEreignisPruefen(ev) {
   if (!istObjekt(ev)) return { ok: false, grund: "ereignis_kein_objekt" };
   for (const k of Object.keys(ev)) {
-    if (PROTO_SCHLUESSEL.has(k) || !EREIGNIS_FELDER_SET.has(k)) {
+    if (PROTO_SCHLUESSEL.has(k) || !ALLE_EREIGNIS_FELDER_SET.has(k)) {
       return { ok: false, grund: `feld_unbekannt_oder_verboten:${k}` };
     }
   }
@@ -247,6 +249,25 @@ export function aufrufEreignisPruefen(ev) {
   if (!sicherInt(ev.wiederholungen, 0, MAX_VERSUCH)) return { ok: false, grund: "wiederholungen_ungueltig" };
   if (typeof ev.abgleichStatus !== "string" || !ABGLEICH_SET.has(ev.abgleichStatus)) return { ok: false, grund: "abgleichStatus_ungueltig" };
 
+  const hatPraxistestLaufId = Object.hasOwn(ev, "praxistestLaufId");
+  const hatPraxistestPhase = Object.hasOwn(ev, "praxistestPhase");
+  if (hatPraxistestLaufId && (!sicherOptionalText(ev.praxistestLaufId, MUSTER_VORGANG, 64) || PROTO_SCHLUESSEL.has(ev.praxistestLaufId))) {
+    return { ok: false, grund: "praxistestLaufId_ungueltig" };
+  }
+  if (
+    hatPraxistestPhase &&
+    ev.praxistestPhase !== null &&
+    (typeof ev.praxistestPhase !== "string" || !PRAXISTEST_PHASEN_SET.has(ev.praxistestPhase))
+  ) {
+    return { ok: false, grund: "praxistestPhase_ungueltig" };
+  }
+  if (
+    ((hatPraxistestLaufId && ev.praxistestLaufId !== null) || (hatPraxistestPhase && ev.praxistestPhase !== null)) &&
+    ev.kategorie !== "test"
+  ) {
+    return { ok: false, grund: "praxistest_nur_fuer_kategorie_test" };
+  }
+
   const kopie = {
     v: 1,
     vorgangId: ev.vorgangId,
@@ -296,6 +317,8 @@ export function aufrufEreignisPruefen(ev) {
     wiederholungen: ev.wiederholungen,
     abgleichStatus: ev.abgleichStatus,
   };
+  if (hatPraxistestLaufId) kopie.praxistestLaufId = ev.praxistestLaufId;
+  if (hatPraxistestPhase) kopie.praxistestPhase = ev.praxistestPhase;
   return { ok: true, ereignis: Object.freeze(kopie) };
 }
 
@@ -344,6 +367,8 @@ function leerRollup(monat, jetztIso) {
     nachTarif: {},
     nachTag: {},
     nachStatus: {},
+    nachPraxistestLauf: {},
+    nachPraxistestPhase: {},
     historischeLuecken: {
       vorhanden: false,
       uebersprungeneEreignisse: 0,
@@ -443,6 +468,9 @@ function rollupGueltig(r, erwarteterMonat) {
   ]) {
     if (!gruppeGueltig(r[feld])) return false;
   }
+  for (const feld of ["nachPraxistestLauf", "nachPraxistestPhase"]) {
+    if (Object.hasOwn(r, feld) && r[feld] !== undefined && !gruppeGueltig(r[feld])) return false;
+  }
   if (!istObjekt(r.historischeLuecken)) return false;
   if (typeof r.historischeLuecken.vorhanden !== "boolean") return false;
   if (!sicherInt(r.historischeLuecken.uebersprungeneEreignisse)) return false;
@@ -470,6 +498,8 @@ function rollupKlonen(r) {
     nachTarif: klonGruppe(r.nachTarif),
     nachTag: klonGruppe(r.nachTag),
     nachStatus: klonGruppe(r.nachStatus),
+    nachPraxistestLauf: klonGruppe(istObjekt(r.nachPraxistestLauf) ? r.nachPraxistestLauf : {}),
+    nachPraxistestPhase: klonGruppe(istObjekt(r.nachPraxistestPhase) ? r.nachPraxistestPhase : {}),
     historischeLuecken: {
       vorhanden: r.historischeLuecken.vorhanden,
       uebersprungeneEreignisse: r.historischeLuecken.uebersprungeneEreignisse,
@@ -510,6 +540,14 @@ function ereignisInRollupFalten(roll, ev) {
   eimerSummieren(gruppeEimer(roll.nachTarif, ev.tarifId ?? "ohne"), ev);
   eimerSummieren(gruppeEimer(roll.nachTag, ev.datumBerlin), ev);
   eimerSummieren(gruppeEimer(roll.nachStatus, ev.status), ev);
+  if (!istObjekt(roll.nachPraxistestLauf)) roll.nachPraxistestLauf = {};
+  if (!istObjekt(roll.nachPraxistestPhase)) roll.nachPraxistestPhase = {};
+  if (ev.praxistestLaufId) {
+    eimerSummieren(gruppeEimer(roll.nachPraxistestLauf, ev.praxistestLaufId), ev);
+  }
+  if (ev.praxistestPhase) {
+    eimerSummieren(gruppeEimer(roll.nachPraxistestPhase, ev.praxistestPhase), ev);
+  }
 }
 
 function ereignisSchluessel(ev) {

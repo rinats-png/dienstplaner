@@ -78,6 +78,8 @@ const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i;
 const PAKET_FAKT_SCHLUESSEL_RE = /^[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+)+$/;
 const FUNKTION_ID_RE = /^F(?:1[0-8]|[1-9]|7[AB])$/;
 const KOMMA_LISTE_FORTSETZUNG = /^,\s+\p{L}(?:[^,.;!?\n]|\.(?=\S)){0,79}?(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*[-−–+]?\d/u;
+const KOMMA_LISTE_BOOL_FORTSETZUNG = /^,\s+([a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false)(?=[,.;!?)\s]|$)/iu;
+const BOOL_AUSSAGE_GLOBAL = /(?<![\p{L}\p{N}_.-])([a-zäöüß][a-z0-9äöüß_-]*(?:\.[a-z0-9äöüß_-]+)*)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false)(?=[,.;!?)\s]|$)/giu;
 const F16_ERLAUBTE_FOLGEWOERTER = new Set([
   "dienste", "dienst",
   "nachtdienste", "nachtdienst",
@@ -254,6 +256,7 @@ export function erlaubtAusPaket(paket) {
   const paketSchluessel = new Set();
   const paketSchluesselMitZiffern = new Set();
   const paketFaktSchluessel = new Set();
+  const boolSchluessel = new Map();
   const kennzahlSegmente = new Set();
   const f16Folgewoerter = new Map();
   const f9BelegteZahlwoerter = new Set();
@@ -327,6 +330,11 @@ export function erlaubtAusPaket(paket) {
     } else if (f.art === "zeit") zeiten.add(normZeit(f.wert));
     else if (f.art === "datum") datum(f.wert);
     else if (f.art === "kennung") alle(f.wert);
+    else if (f.art === "wahr" && typeof f.wert === "boolean" && typeof f.feld === "string") {
+      const k = f.feld.toLowerCase();
+      if (!boolSchluessel.has(k)) boolSchluessel.set(k, new Set());
+      boolSchluessel.get(k).add(String(f.wert));
+    }
     datum(f.datum); datum(f.bis);
     for (const k of ["alias", "bezugAlias", "ref"]) alle(f[k]);
     if (f.regel) {
@@ -438,7 +446,7 @@ export function erlaubtAusPaket(paket) {
       }
     }
   }
-  return { zahlen, zahlenExakt, zeiten, daten, monate, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, paketSchluesselMitZiffern, paketFaktSchluessel, kennzahlSegmente, f16Folgewoerter, funktionId, f9EinmalErlaubt, f9BelegteZahlwoerter };
+  return { zahlen, zahlenExakt, zeiten, daten, monate, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, paketSchluesselMitZiffern, paketFaktSchluessel, boolSchluessel, kennzahlSegmente, f16Folgewoerter, funktionId, f9EinmalErlaubt, f9BelegteZahlwoerter };
 }
 
 /**
@@ -566,8 +574,13 @@ const VORZEICHENWORT = /(?<![\p{L}])(?:defizit\p{L}*|[üu]e?berschuss\p{L}*|nega
 
 /** Das erste Wort nach einer Zahl — Satzzeichen, Klammern, Bindestriche und Schrägstrich werden übersprungen,
     am Satzende oder vor der nächsten Ziffer ist Schluss. */
-function einheitNach(text, ende) {
-  if (KOMMA_LISTE_FORTSETZUNG.test(text.slice(ende, ende + 120))) return null;
+function einheitNach(text, ende, erlaubt = null) {
+  const folge = text.slice(ende, ende + 120);
+  if (KOMMA_LISTE_FORTSETZUNG.test(folge)) return null;
+  if (erlaubt && erlaubt.boolSchluessel && erlaubt.boolSchluessel.size > 0) {
+    const bm = KOMMA_LISTE_BOOL_FORTSETZUNG.exec(folge);
+    if (bm && erlaubt.boolSchluessel.get(bm[1].toLowerCase())?.has(bm[2].toLowerCase())) return null;
+  }
   let nach = text.slice(ende, ende + 80);
   const satz = nach.search(/[.!?;](?:\s|$)|\n|\d/u);
   if (satz >= 0) nach = nach.slice(0, satz);
@@ -591,6 +604,13 @@ function zahlenPruefen(rest, erlaubt, codes) {
   }
   if (/(?<![\p{L}])(?:minus|plus)(?![\p{L}])/iu.test(vzPruef) || VORZEICHENWORT.test(vzPruef)) codes.add("P-02");
   if (/\d/.test(mitVz) && RICHTUNGSWORT.test(vzPruef)) codes.add("P-02");
+  if (!erlaubt.f5Freitext) {
+    for (const bm of mitVz.matchAll(BOOL_AUSSAGE_GLOBAL)) {
+      const bKey = bm[1].toLowerCase();
+      const bVal = bm[2].toLowerCase();
+      if (!erlaubt.boolSchluessel || !erlaubt.boolSchluessel.get(bKey)?.has(bVal)) codes.add("P-02");
+    }
+  }
   for (const m of mitVz.matchAll(ZAHL_MIT_VORZEICHEN)) {
     const [, vz, ziffern] = m;
     const z = normZahl(ziffern);
@@ -606,7 +626,7 @@ function zahlenPruefen(rest, erlaubt, codes) {
     if (vz === "+" && !erlaubt.zahlenExakt.has(z)) codes.add("P-02");
     /* F5-Freitext/Übersetzung besitzt keine Kennzahl-Einheiten im Faktenpaket; Wert- und Vorzeichenbindung oben gelten weiter. */
     if (erlaubt.f5Freitext) continue;
-    const einheitWort = einheitNach(mitVz, m.index + (vz ? vz.length : 0) + ziffern.length);
+    const einheitWort = einheitNach(mitVz, m.index + (vz ? vz.length : 0) + ziffern.length, erlaubt);
     const code = einheitWort ? einheitCode(einheitWort) : null;
     if (code) { if (!erlaubt.einheiten[code].has(z)) codes.add("P-02"); continue; }
     /* Fundstelle („§ 5 ArbZG“, „Art. 9“, „Artikel 15“): die Zahl stammt aus regel.fundstelle bzw. F9-Handbuchtext. */

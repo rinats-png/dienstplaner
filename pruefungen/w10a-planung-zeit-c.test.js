@@ -348,7 +348,7 @@ describe("3. urlaubsverfall (VERFALL_FESTSTELLUNG_AN=true)", () => {
 });
 
 describe("4. jarbschg13 (CENTRIC_JARBSCHG13_HINWEIS=true)", () => {
-  it("meldet Schalter im Server-GET, erzeugt Hinweis (info) nur für Jugendliche <12h und blendet ihn für unberechtigte Rollen aus", async () => {
+  it("meldet Schalter im Server-GET, erzeugt harte 12-h-Sperre (§ 13 JArbSchG, E7.2) nur für Jugendliche <12h und blendet sie für unberechtigte Rollen aus", async () => {
     const { jugendfreizeitSetzen } = await import("../server/lib/jarbschg13.mjs");
     const { pruefBefunde, Pruefung } = await import("../src/ansichten/pruefung.jsx");
     const raum = "w10a-jarb-1";

@@ -3,7 +3,7 @@
   "status": "geplant",
   "preisversion": "2026-12-24",
   "buchungAktiv": false,
-  "buchungHinweis": "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss.",
+  "buchungHinweis": "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss. Alle Beträge netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).",
   "zusatzPlanerNetto": 29,
   "zusatzStandortNetto": 49,
   "zusatzBetriebsleiterNetto": 39,
@@ -78,5 +78,5 @@
     { "id": "max", "name": "Intelligence Max", "preis": 89, "credits": 5000, "einheiten": 5000 }
   ],
   "creditZusatzpaket": { "id": "zusatz_500", "preis": 15, "credits": 500, "einheiten": 500 },
-  "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden: CENTRIC Individual (ab 1.299 €/Mon., Preis auf Anfrage). Zusätzliche Standorte 49 €, Zusatz-Planer 29 €, Zusatz-Betriebsleiter 39 € netto/Monat."
+  "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden: CENTRIC Individual (ab 1.299 €/Mon., Preis auf Anfrage). Zusätzliche Standorte 49 €, Zusatz-Planer 29 €, Zusatz-Betriebsleiter 39 € netto/Monat zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland)."
 }

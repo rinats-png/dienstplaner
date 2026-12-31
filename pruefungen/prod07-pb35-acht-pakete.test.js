@@ -929,7 +929,7 @@ describe("PROD-07 (7): P1-Regressionen (Multi-Branch, Stichtag-UI, Nachfolge/Lö
       stichtag: "2027-01-01",
       eingebettet: true,
     }));
-    expect(lueckeHtml).toContain("Stichtag: 2027-01-01");
+    expect(lueckeHtml).toContain("Stichtag: 01.01.2027");
     expect(lueckeHtml).toContain("Geltungslücke");
     expect(lueckeHtml).toContain("Gesetzliche ArbZG-Unter- und Obergrenzen");
     expect(lueckeHtml).toContain("Kennung (ID)");

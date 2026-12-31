@@ -510,6 +510,7 @@ export function extrahiereCsvTabelle(bytes) {
   let aktuelleZeile = [];
   let feld = "";
   let inQuotes = false;
+  let unerwartetesZitat = false;
   let gekuerzt = false;
   let zeilenLimitErreicht = false;
   let neutralisierteFormeln = 0;
@@ -548,7 +549,12 @@ export function extrahiereCsvTabelle(bytes) {
       }
       continue;
     }
-    if (ch === '"') { inQuotes = true; continue; }
+    if (ch === '"') {
+      if (feld.length === 0) { inQuotes = true; continue; }
+      unerwartetesZitat = true;
+      feld += ch;
+      continue;
+    }
     if (ch === trenner) { feldAbschliessen(); continue; }
     if (ch === "\r") {
       if (text[i + 1] === "\n") i += 1;
@@ -575,6 +581,9 @@ export function extrahiereCsvTabelle(bytes) {
   }
   if (inQuotes) {
     hinweise.push("Nicht geschlossene Anführungszeichen in CSV erkannt.");
+  }
+  if (unerwartetesZitat) {
+    hinweise.push("Unerwartete Anführungszeichen in einem unzitierten CSV-Feld erkannt.");
   }
   if (neutralisierteFormeln > 0) {
     hinweise.push(`${neutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);

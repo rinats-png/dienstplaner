@@ -62,7 +62,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
     (darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, heute())) || (!!sitz.person && p.id === sitz.person.id)));
 
   return (
-    <Sheet open onClose={onClose} titel="Krankmeldung" width={720} erledigt={schritt > 2}>
+    <Sheet open onClose={onClose} titel="Krankmeldung" width={720} erledigt={schritt > 2} schliessLabel={schritt === 3 ? "Schließen" : null}>
       {schritt <= 2 && (
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Person">
@@ -81,8 +81,8 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
             {vorlaeufig
               ? "Die Meldung geht an Planung und Leitung. Wirksam wird sie mit deren endgültiger Bestätigung; bis dahin bleibt der Plan unverändert."
               : eigene
-              ? "Die Meldung wirkt sofort. Betroffene Dienste erscheinen für die Planung in der Prüfung."
-              : "Die Meldung wirkt sofort. Anschließend zeigt die App jede entstandene Lücke und schlägt Ersatz vor."}
+              ? "Die Meldung wirkt sofort (als endgültige Bestätigung). Betroffene Dienste erscheinen für die Planung in der Prüfung."
+              : "Die Meldung wirkt sofort (Planung und Leitung bestätigen damit endgültig). Anschließend zeigt die App jede entstandene Lücke und schlägt Ersatz vor."}
           </div>
           {fehler && <div id="krank-fehler" role="alert" style={{ fontSize: 13, color: C.danger }}>{fehler}</div>}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>

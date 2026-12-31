@@ -33,6 +33,12 @@ import {
   ausfallAusfuehren,
 } from "../src/ansichten/intelligence/AusfallVorschlag.jsx";
 import {
+  FRAGEN_TEXTE,
+  FragenFormular,
+  FragenAntwort,
+  fragenAusfuehren,
+} from "../src/ansichten/intelligence/FragenAnDaten.jsx";
+import {
   Personalansatz,
   PERSONALANSATZ_SERVER_TEXTE,
   personalansatzVomServer,
@@ -592,5 +598,67 @@ describe("KI-Funktionen UX: Fehlercodes, Leerzustand & Rückfall-Hinweis bei Cre
     const gutachtenSrc = readFileSync(path.join(wurzelDir, "src/ansichten/intelligence/Gutachten.jsx"), "utf8");
     expect(gutachtenSrc).toMatch(/busy:\s*true[\s\S]{0,180}istKi \? \{ verbessert: prev\.verbessert, ohneZahlen: prev\.ohneZahlen \} : \{\}/);
     expect(gutachtenSrc).toMatch(/r\.ergebnis === null && istKi \? \{ verbessert: prev\.verbessert, ohneZahlen: prev\.ohneZahlen \} : \{\}/);
+  });
+
+  it("W26-03: 504/TimeoutError/AbortError liefern vorübergehend-Meldung, FragenFormular nutzt <form> & Tabellen-Region, AltplanUploadKarte sendet Bearer & Timeout", async () => {
+    const mkErr = (name) => Object.assign(new Error(name), { name });
+    const bericht = { ok: true, ym: "2026-11", kategorien: [] };
+    const anfrage = { ausfaelle: [{ personId: "p1", von: "2026-11-04" }] };
+
+    for (const laden of [
+      async () => ({ status: 504 }),
+      async () => { throw mkErr("TimeoutError"); },
+      async () => { throw mkErr("AbortError"); },
+    ]) {
+      expect(await erklaerungHolen({}, laden)).toEqual({ ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend });
+      expect(await fragenAusfuehren({ frage: "Wer fehlt heute?" }, laden)).toEqual({ ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar });
+      expect(await ausfallAusfuehren(anfrage, laden)).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend });
+      expect(await gutachtenHolen("2026-12", laden)).toEqual({ ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend });
+      expect(await planvorschlagErklaerungHolen({ bericht }, laden)).toEqual({ ergebnis: null, meldung: VORSCHLAG_TEXTE.erklaerungVoruebergehend });
+    }
+
+    const formHtml = renderToStaticMarkup(h(FragenFormular, {
+      rolle: "leitung",
+      katalog: [],
+      frage: "",
+      busy: false,
+      meldung: "",
+      ergebnis: null,
+      onFrage: () => {},
+      onLos: () => {},
+    }));
+    expect(formHtml).toContain("<form");
+    expect(formHtml).toContain('type="submit"');
+
+    const antwortHtml = renderToStaticMarkup(h(FragenAntwort, {
+      rolle: "leitung",
+      ergebnis: {
+        status: "ok",
+        abfrage: { id: "besetzung_tag", titel: "Besetzung am Tag" },
+        antwort: { dienste: [{ dienst: "Früh", beginn: "06:00", ende: "14:00", ist: 1, soll: 2 }] },
+      },
+    }));
+    expect(antwortHtml).toContain('role="region"');
+    expect(antwortHtml).toContain('tabindex="0"');
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "u1" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k) => (k === "centric:token" ? "tok-synth-altplan-123456" : null),
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    vi.resetModules();
+    const { standardDateiHochladen, standardDateiVerwerfen } = await import("../src/komponenten/AltplanUploadKarte.jsx");
+    await standardDateiHochladen(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+    const [, uploadInit] = fetchMock.mock.calls[0];
+    expect(uploadInit.headers.authorization).toBe("Bearer tok-synth-altplan-123456");
+    expect(uploadInit.signal).toBeDefined();
+    await standardDateiVerwerfen("upload_id_1234567890");
+    const [, delInit] = fetchMock.mock.calls[1];
+    expect(delInit.headers.authorization).toBe("Bearer tok-synth-altplan-123456");
   });
 });
