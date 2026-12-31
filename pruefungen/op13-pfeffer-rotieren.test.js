@@ -915,5 +915,34 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
       expect(codes.has("wiedererteilung_buch_ungueltig")).toBe(true);
       expect(codes.has("support_audit_ungueltig")).toBe(true);
     });
+
+    it("weist korrupte Nicht-Objekt-Anker (String/Array/Zahl) für alle drei Bücher fail-closed mit Exit 1 ab", async () => {
+      const fx = await bestandAufbauen();
+      const origWb = await fx.store.get(ANKER_SCHLUESSEL, { type: "json" });
+      const origKb = await fx.store.get(KONTOBUCH_ANKER, { type: "json" });
+      const origLb = await fx.store.get(LOESCHBUCH_ANKER, { type: "json" });
+
+      for (const defekt of ["corrupt", [], 123]) {
+        await fx.store.setJSON(ANKER_SCHLUESSEL, defekt);
+        await fx.store.setJSON(KONTOBUCH_ANKER, defekt);
+        await fx.store.setJSON(LOESCHBUCH_ANKER, defekt);
+        const r = await ausfuehren(["--trocken", "--json", "--daten", daten, "--zustand", zustand], { CENTRIC_PFEFFER: altPfeffer });
+        expect(r.code).toBe(1);
+        expect(r.bericht.kategorien.neuSiegelnAnker.widerrufbuch.status).toBe("fehler");
+        expect(r.bericht.kategorien.neuSiegelnAnker.kontowiderrufbuch.status).toBe("fehler");
+        expect(r.bericht.kategorien.neuSiegelnAnker.loeschbuch.status).toBe("fehler");
+        const codes = new Set(r.bericht.befunde.map((b) => b.code));
+        expect(codes.has("widerrufbuch_anker_abweichend")).toBe(true);
+        expect(codes.has("kontowiderrufbuch_anker_abweichend")).toBe(true);
+        expect(codes.has("loeschbuch_anker_abweichend")).toBe(true);
+      }
+
+      // Gegenprobe: wiederhergestellte Anker liefern Exit 0
+      await fx.store.setJSON(ANKER_SCHLUESSEL, origWb);
+      await fx.store.setJSON(KONTOBUCH_ANKER, origKb);
+      await fx.store.setJSON(LOESCHBUCH_ANKER, origLb);
+      const ok = await ausfuehren(["--trocken", "--json", "--daten", daten, "--zustand", zustand], { CENTRIC_PFEFFER: altPfeffer });
+      expect(ok.code, ok.text).toBe(0);
+    });
   });
 });

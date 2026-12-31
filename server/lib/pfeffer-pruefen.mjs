@@ -37,14 +37,22 @@ const schluessel = (pfeffer) => Buffer.from(hkdfSync("sha256", Buffer.from(pfeff
 function oeffnet(s, kapsel, id) {
   if (!kapsel || typeof kapsel !== "object" || (kapsel.v !== 1 && kapsel.v !== 2)) return null;
   if (typeof kapsel.iv !== "string" || typeof kapsel.tag !== "string" || typeof kapsel.daten !== "string") return null;
+  /** @type {Buffer | null} */
+  let p1 = null;
+  /** @type {Buffer | null} */
+  let p2 = null;
   try {
     const d = createDecipheriv("aes-256-gcm", s, Buffer.from(kapsel.iv, "base64"));
     if (kapsel.v === 2) d.setAAD(Buffer.from(`zweifaktor:${id}`));
     d.setAuthTag(Buffer.from(kapsel.tag, "base64"));
-    const klar = Buffer.concat([d.update(Buffer.from(kapsel.daten, "base64")), d.final()]);
-    klar.fill(0);
+    p1 = d.update(Buffer.from(kapsel.daten, "base64"));
+    p2 = d.final();
     return true;
   } catch { return false; }
+  finally {
+    if (p1) p1.fill(0);
+    if (p2) p2.fill(0);
+  }
 }
 
 /**
@@ -80,7 +88,11 @@ export async function pfefferGegenpruefen(store, pfeffer) {
 /**
  * Prüft 100 % aller `zweifaktor:*`-Kapseln (inkl. `wechsel.geheimnis`) — ohne
  * 500er-Kappung und ohne Abbruch beim ersten Treffer. Rein lesend; Klartexte
- * werden sofort nach dem GCM-Check genullt und verlassen diese Funktion nie.
+ * und der abgeleitete AES-Schlüssel werden sofort genullt und verlassen diese
+ * Funktion nie.
+ *
+ * Hinweis zu `pfade`: Enthält rohe `zweifaktor:<id>`-Schlüsselpfade für interne
+ * Auswertung — darf nicht ungefiltert in Logs oder CLI-Ausgaben erscheinen.
  *
  * @param {any} store Ablage „centric“ (get, list)
  * @param {string} pfeffer
@@ -121,99 +133,103 @@ export async function pfefferAllePruefen(store, pfeffer) {
     return leerErgebnis("Pfeffer fehlt oder enthält unzulässige Steuerzeichen.");
   }
   const s = schluessel(pfeffer);
-  let liste;
-  try { liste = await store.list({ prefix: VORSATZ }); }
-  catch { return leerErgebnis("Ablage nicht lesbar — vollständige Kapselprüfung abgebrochen."); }
-  const keys = ((liste && liste.blobs) || [])
-    .map((b) => b && b.key)
-    .filter((k) => typeof k === "string" && k.startsWith(VORSATZ))
-    .sort();
+  try {
+    let liste;
+    try { liste = await store.list({ prefix: VORSATZ }); }
+    catch { return leerErgebnis("Ablage nicht lesbar — vollständige Kapselprüfung abgebrochen."); }
+    const keys = ((liste && liste.blobs) || [])
+      .map((b) => b && b.key)
+      .filter((k) => typeof k === "string" && k.startsWith(VORSATZ))
+      .sort();
 
-  let gesamt = 0;
-  let ok = 0;
-  let fehlgeschlagen = 0;
-  let lesefehler = 0;
-  let eintraege = 0;
-  let platzhalter = 0;
-  let wechselKapseln = 0;
+    let gesamt = 0;
+    let ok = 0;
+    let fehlgeschlagen = 0;
+    let lesefehler = 0;
+    let eintraege = 0;
+    let platzhalter = 0;
+    let wechselKapseln = 0;
 
-  for (const key of keys) {
-    eintraege++;
-    let e;
-    try { e = await store.get(key, { type: "json" }); }
-    catch {
-      lesefehler++;
-      pfade.fehlgeschlagen.push(key);
-      continue;
-    }
-    if (e === null || e === undefined) continue;
-    if (typeof e !== "object" || Array.isArray(e)) {
-      gesamt++;
-      fehlgeschlagen++;
-      versionen.unbekannt++;
-      pfade.fehlgeschlagen.push(key);
-      continue;
-    }
-    const id = key.slice(VORSATZ.length);
-    let hatKapsel = false;
-    /** @type {Array<[string, any]>} */
-    const teile = [["geheimnis", e.geheimnis]];
-    if (e.wechsel !== undefined && e.wechsel !== null) {
-      if (typeof e.wechsel !== "object" || Array.isArray(e.wechsel)) {
-        hatKapsel = true;
+    for (const key of keys) {
+      eintraege++;
+      let e;
+      try { e = await store.get(key, { type: "json" }); }
+      catch {
+        lesefehler++;
+        pfade.fehlgeschlagen.push(key);
+        continue;
+      }
+      if (e === null || e === undefined) continue;
+      if (typeof e !== "object" || Array.isArray(e)) {
         gesamt++;
         fehlgeschlagen++;
-        wechselKapseln++;
         versionen.unbekannt++;
-        pfade.fehlgeschlagen.push(`${key}#wechsel`);
-      } else if (e.wechsel.geheimnis !== undefined && e.wechsel.geheimnis !== null) {
-        wechselKapseln++;
-        teile.push(["wechsel.geheimnis", e.wechsel.geheimnis]);
+        pfade.fehlgeschlagen.push(key);
+        continue;
       }
-    }
-    for (const [feld, kapsel] of teile) {
-      if (kapsel === null || kapsel === undefined) continue;
-      hatKapsel = true;
-      gesamt++;
-      if (kapsel && typeof kapsel === "object" && kapsel.v === 1) versionen.v1++;
-      else if (kapsel && typeof kapsel === "object" && kapsel.v === 2) versionen.v2++;
-      else versionen.unbekannt++;
-      const pfad = `${key}#${feld}`;
-      const r = oeffnet(s, kapsel, id);
-      if (r === true) {
-        ok++;
-        pfade.ok.push(pfad);
-      } else {
-        fehlgeschlagen++;
-        pfade.fehlgeschlagen.push(pfad);
+      const id = key.slice(VORSATZ.length);
+      let hatKapsel = false;
+      /** @type {Array<[string, any]>} */
+      const teile = [["geheimnis", e.geheimnis]];
+      if (e.wechsel !== undefined && e.wechsel !== null) {
+        if (typeof e.wechsel !== "object" || Array.isArray(e.wechsel)) {
+          hatKapsel = true;
+          gesamt++;
+          fehlgeschlagen++;
+          wechselKapseln++;
+          versionen.unbekannt++;
+          pfade.fehlgeschlagen.push(`${key}#wechsel`);
+        } else if (e.wechsel.geheimnis !== undefined && e.wechsel.geheimnis !== null) {
+          wechselKapseln++;
+          teile.push(["wechsel.geheimnis", e.wechsel.geheimnis]);
+        }
       }
+      for (const [feld, kapsel] of teile) {
+        if (kapsel === null || kapsel === undefined) continue;
+        hatKapsel = true;
+        gesamt++;
+        if (kapsel && typeof kapsel === "object" && kapsel.v === 1) versionen.v1++;
+        else if (kapsel && typeof kapsel === "object" && kapsel.v === 2) versionen.v2++;
+        else versionen.unbekannt++;
+        const pfad = `${key}#${feld}`;
+        const r = oeffnet(s, kapsel, id);
+        if (r === true) {
+          ok++;
+          pfade.ok.push(pfad);
+        } else {
+          fehlgeschlagen++;
+          pfade.fehlgeschlagen.push(pfad);
+        }
+      }
+      if (!hatKapsel) platzhalter++;
     }
-    if (!hatKapsel) platzhalter++;
-  }
 
-  const pruefbar = gesamt > 0;
-  const bestanden = fehlgeschlagen === 0 && lesefehler === 0;
-  const aus = {
-    bestanden,
-    pruefbar,
-    gesamt,
-    ok,
-    fehlgeschlagen,
-    lesefehler,
-    eintraege,
-    platzhalter,
-    wechselKapseln,
-    versionen,
-    pfade,
-  };
-  if (!bestanden) {
-    return {
-      ...aus,
-      text: `Vollständige Kapselprüfung fehlgeschlagen: ${fehlgeschlagen} von ${gesamt} Kapsel(n) nicht prüfbar`
-        + (lesefehler ? `, ${lesefehler} Lesefehler` : "") + ".",
+    const pruefbar = gesamt > 0;
+    const bestanden = fehlgeschlagen === 0 && lesefehler === 0;
+    const aus = {
+      bestanden,
+      pruefbar,
+      gesamt,
+      ok,
+      fehlgeschlagen,
+      lesefehler,
+      eintraege,
+      platzhalter,
+      wechselKapseln,
+      versionen,
+      pfade,
     };
+    if (!bestanden) {
+      return {
+        ...aus,
+        text: `Vollständige Kapselprüfung fehlgeschlagen: ${fehlgeschlagen} von ${gesamt} Kapsel(n) nicht prüfbar`
+          + (lesefehler ? `, ${lesefehler} Lesefehler` : "") + ".",
+      };
+    }
+    return aus;
+  } finally {
+    s.fill(0);
   }
-  return aus;
 }
 
 /** Hinweiszeile, wenn nicht gegenprüfbar. */

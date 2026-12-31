@@ -305,6 +305,9 @@ async function dateiLesenMitStatOhneSymlink(datei) {
     if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
       throw new CliFehler("Datei wurde während des Lesens verändert oder ersetzt.", 2);
     }
+    if (st.size > MAX_DATEI_BYTES) {
+      throw new CliFehler("Datei überschreitet die zulässige Lesegröße.", 1);
+    }
     return { buf: await fh.readFile(), mtimeMs: st.mtimeMs };
   } finally {
     if (fh) await fh.close();
@@ -850,8 +853,10 @@ export async function ausfuehren(argv, env = process.env) {
           regime: Object.keys(wb.regime || {}).length,
           wiederherstellungen: wb.wiederherstellungen.length,
         };
-        if (wbAnker === "FEHLER") befund("widerrufbuch_anker_unlesbar", "Widerrufbuch-Anker im Store ist nicht lesbar.");
-        else if (istObjekt(wbAnker) && !wb.ids.includes(wbAnker.id)) {
+        if (wbAnker === "FEHLER") {
+          wbStatus.status = "fehler";
+          befund("widerrufbuch_anker_unlesbar", "Widerrufbuch-Anker im Store ist nicht lesbar.");
+        } else if (wbAnker !== null && (!istObjekt(wbAnker) || typeof wbAnker.id !== "string" || !wb.ids.includes(wbAnker.id))) {
           wbStatus.status = "fehler";
           befund("widerrufbuch_anker_abweichend", "Widerrufbuch-Anker passt nicht zu zugang-widerrufe.json.");
         }
@@ -904,8 +909,10 @@ export async function ausfuehren(argv, env = process.env) {
           personfrei: len(kb.personfrei),
           wiederherstellungen: kb.wiederherstellungen.length,
         };
-        if (kbAnker === "FEHLER") befund("kontowiderrufbuch_anker_unlesbar", "Konto-Widerrufbuch-Anker im Store ist nicht lesbar.");
-        else if (istObjekt(kbAnker) && !kb.ids.includes(kbAnker.id)) {
+        if (kbAnker === "FEHLER") {
+          kbStatus.status = "fehler";
+          befund("kontowiderrufbuch_anker_unlesbar", "Konto-Widerrufbuch-Anker im Store ist nicht lesbar.");
+        } else if (kbAnker !== null && (!istObjekt(kbAnker) || typeof kbAnker.id !== "string" || !kb.ids.includes(kbAnker.id))) {
           kbStatus.status = "fehler";
           befund("kontowiderrufbuch_anker_abweichend", "Konto-Widerrufbuch-Anker passt nicht zu konto-widerrufe.json.");
         }
@@ -941,8 +948,10 @@ export async function ausfuehren(argv, env = process.env) {
       if (lb) {
         for (const e of lb.eintraege) lbNachArt[e.art] = (lbNachArt[e.art] || 0) + 1;
         lbStatus = { status: "ok", eintraege: lb.eintraege.length, staende: lbStaende, ausnahmeVorhanden: lbAusnahmenBuf !== null, nachArt: lbNachArt };
-        if (lbAnker === "FEHLER") befund("loeschbuch_anker_unlesbar", "Löschbuch-Anker im Store ist nicht lesbar.");
-        else if (istObjekt(lbAnker) && !lb.ids.includes(lbAnker.id)) {
+        if (lbAnker === "FEHLER") {
+          lbStatus.status = "fehler";
+          befund("loeschbuch_anker_unlesbar", "Löschbuch-Anker im Store ist nicht lesbar.");
+        } else if (lbAnker !== null && (!istObjekt(lbAnker) || typeof lbAnker.id !== "string" || !lb.ids.includes(lbAnker.id))) {
           lbStatus.status = "fehler";
           befund("loeschbuch_anker_abweichend", "Löschbuch-Anker passt nicht zu loeschungen.json.");
         }
