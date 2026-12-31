@@ -2387,13 +2387,10 @@ const VOLLAUSGABE_BOOL_OPTIONEN = new Set([
   "passwortGetrennterWeg", "betreiberAbwicklung", "zweiterKontaktwegBestaetigt",
 ]);
 const VOLLAUSGABE_TEXT_OPTIONEN = new Set([
-  "empfaengerRolle", "betreiberRef", "berechtigtePersonId", "bestaetigtAm", "bestaetigungsRef",
+  "betreiberRef", "berechtigtePersonId", "bestaetigtAm", "bestaetigungsRef",
 ]);
 const VOLLAUSGABE_OPTIONEN = new Set([
   "uebergabeModus",
-  "bestaetigungKanal",
-  "empfaengerRolle",
-  "archivVerfahren",
   "verschluesselung",
   "archivUebermittlungsKanal",
   "passwortUebermittlungsKanal",
@@ -2421,7 +2418,9 @@ function vollausgabeAbfrage(opt) {
   }
   const params = new URLSearchParams();
   for (const k of keys) {
-    if (!VOLLAUSGABE_OPTIONEN.has(k)) continue;
+    if (!VOLLAUSGABE_OPTIONEN.has(k)) {
+      throw Object.assign(new Error("Unbekannte Übergabeoption."), { status: 422, code: "UEBERGABE_UNGUELTIG" });
+    }
     const roh = opt[k];
     if (roh === undefined || roh === null || roh === "") continue;
     if (VOLLAUSGABE_BOOL_OPTIONEN.has(k)) {
@@ -2442,13 +2441,13 @@ function vollausgabeAbfrage(opt) {
         throw Object.assign(new Error("Ungültiger Übergabemodus."), { status: 422, code: "UEBERGABE_MODUS_UNGUELTIG" });
       }
       params.set(k, norm);
-    } else if (k === "archivVerfahren" || k === "verschluesselung") {
+    } else if (k === "verschluesselung") {
       const norm = wert.toLowerCase();
       if (!VOLLAUSGABE_ARCHIV.has(norm)) {
         throw Object.assign(new Error("Ungültiges Archiv-Verschlüsselungsverfahren."), { status: 422, code: "UEBERGABE_UNGUELTIG" });
       }
       params.set(k, norm);
-    } else if (k === "bestaetigungKanal" || k === "bestaetigungsKanal") {
+    } else if (k === "bestaetigungsKanal") {
       const norm = wert.toLowerCase();
       if (!VOLLAUSGABE_ZWEITKANAELE.has(norm)) {
         throw Object.assign(new Error("Ungültiger zweiter Bestätigungskanal."), { status: 422, code: "UEBERGABE_UNGUELTIG" });
