@@ -41,6 +41,7 @@ function anfangsZustand(wert) {
 }
 
 export function TarifbindungKarte({ sitz, akt }) {
+  const [meldung, setMeldung] = useState(null);
   const m = sitz && sitz.mandant;
   if (!m) return null;
   const hatEintrag = !!(m.einstellungen && Object.prototype.hasOwnProperty.call(m.einstellungen, "tarifbindung"));
@@ -64,12 +65,15 @@ export function TarifbindungKarte({ sitz, akt }) {
       kannBearbeiten={kannBearbeiten}
       istDemo={istDemo}
       istSupport={istSupport}
+      istSonder={istSonder}
+      meldung={meldung}
+      setMeldung={setMeldung}
       akt={akt}
     />
   );
 }
 
-function TarifbindungFormular({ gespeichert, hatEintrag, kannBearbeiten, istDemo, istSupport, akt }) {
+function TarifbindungFormular({ gespeichert, hatEintrag, kannBearbeiten, istDemo, istSupport, istSonder, meldung, setMeldung, akt }) {
   const titelId = useId();
   const start = anfangsZustand(gespeichert);
   const [status, setStatus] = useState(start.status);
@@ -79,22 +83,25 @@ function TarifbindungFormular({ gespeichert, hatEintrag, kannBearbeiten, istDemo
   const [gueltigVon, setGueltigVon] = useState(start.gueltigVon);
   const [gueltigBis, setGueltigBis] = useState(start.gueltigBis);
   const [fehler, setFehler] = useState(null);
-  const [meldung, setMeldung] = useState(null);
 
   const info = statusInfo(gespeichert);
   const sperrgrund = istDemo
     ? "Im Demo-Modus kann die Tarifbindung nicht geändert werden."
     : istSupport
       ? "Im Support-Zugang ist die Tarifbindung schreibgeschützt."
-      : "Nur die Leitung kann die Tarifbindung ändern.";
+      : istSonder
+        ? "In diesem Sonderzugang ist die Tarifbindung schreibgeschützt."
+        : "Nur die Leitung kann die Tarifbindung ändern.";
 
   const speichern = () => {
     setMeldung(null);
     if (!kannBearbeiten) return;
     if (status === "") {
       setFehler(null);
-      akt.setzeTarifbindung(null);
-      setMeldung("Angabe zur Tarifbindung entfernt.");
+      if (hatEintrag) {
+        akt.setzeTarifbindung(null);
+        setMeldung("Angabe zur Tarifbindung entfernt.");
+      }
       return;
     }
     const entwurf = status === "nein"
@@ -125,7 +132,7 @@ function TarifbindungFormular({ gespeichert, hatEintrag, kannBearbeiten, istDemo
   };
 
   return (
-    <CrystalKarte as="section" className="c15-tb-karte" aria-labelledby={titelId}>
+    <CrystalKarte als="section" className="c15-tb-karte" aria-labelledby={titelId}>
       <CardHead right={<Pill tone={info.tone}>{info.label}</Pill>}>
         <span id={titelId}>Tarifbindung (Dokumentation)</span>
       </CardHead>

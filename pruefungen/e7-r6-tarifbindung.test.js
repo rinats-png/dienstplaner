@@ -314,6 +314,7 @@ describe("E7.1 R-6 UI: Crystal 1.5, Pflichthinweis, Barrierefreiheit, 16px & 320
     expect(html).toContain('role="note"');
     expect(html).toContain("c15f-karte");
     expect(html).toContain("c15-tb-karte");
+    expect(html).not.toContain('as="section"');
     expect(html).toContain("Status der Tarifbindung");
     expect(html).toContain("Art des Tarifvertrags");
     expect(html).toContain("Bezeichnung");
@@ -323,12 +324,13 @@ describe("E7.1 R-6 UI: Crystal 1.5, Pflichthinweis, Barrierefreiheit, 16px & 320
     expect(html).toContain("Haustarif");
     expect(html).toContain("Angabe entfernen");
 
-    // Demo & Support & Nicht-Leitung: schreibgeschützt (disabled)
-    for (const extra of [{ demo: true }, { support: true }, { rolle: "kunde", person: { id: "k1", rolle: "kunde" } }]) {
+    // Demo, Support, Sonderzugang & Nicht-Leitung: schreibgeschützt (disabled)
+    for (const extra of [{ demo: true }, { support: true }, { platzhalter: true }, { rolle: "kunde", person: { id: "k1", rolle: "kunde" } }]) {
       const restricted = { ...sitzLeitung, ...extra };
       const htmlR = renderToStaticMarkup(h(TarifbindungKarte, { sitz: restricted, akt }));
       expect(htmlR).toContain("disabled");
       expect(htmlR).toContain(PFLICHT_HINWEIS);
+      if (extra.platzhalter) expect(htmlR).toContain("In diesem Sonderzugang ist die Tarifbindung schreibgeschützt.");
     }
 
     // Altstand: klarer Hinweis ohne Absturz
