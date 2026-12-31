@@ -429,7 +429,7 @@ describe("WR-3 Kern: Faktor nach dem Einlösen (zweifaktorNachVerlustNeu)", () =
   async function aktiverFaktor(s, id) {
     const b = await ZF.zweifaktorBeginnen(s, id, "Probe");
     const roh = ZF.base32Dekodieren(b.geheimnis);
-    const r = await ZF.zweifaktorBestaetigen(s, id, ZF.hotp(roh, ZF.schrittZu(Date.now())));
+    const r = await ZF.zweifaktorBestaetigen(s, id, ZF.hotp(roh, ZF.schrittZu(T0)), T0);
     expect(r.ok).toBe(true);
     return (await ZF.zweifaktorStand(s, id)).faktorKennung;
   }

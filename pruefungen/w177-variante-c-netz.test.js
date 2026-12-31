@@ -30,7 +30,9 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALTFEHLER, ROLLEN, FEST, ausgang, ausgangsbestand, bestandUnterschiede, inhaltGleich, kopie, lauf, unterschiede } from "./hilfen/w177-orakel.mjs";
+import { ALTFEHLER, ROLLEN, FEST, ausgang, ausgangsbestand, bestandUnterschiede, inhaltGleich, kopie, lauf as laufRoh, unterschiede } from "./hilfen/w177-orakel.mjs";
+/* Module innerhalb dieser Datei wiederverwenden statt vi.resetModules() ~140-mal (Zwischenspeicher werden je Lauf geleert). */
+const lauf = (v, l, b, s) => laufRoh(v, { ...l, moduleHalten: true }, b, s);
 import { SZENARIEN, bestandW147 } from "./hilfen/w147-teilput-rahmen.mjs";
 import { stichtage } from "../server/lib/aufbewahrung.mjs";
 
@@ -71,6 +73,13 @@ const stempelWeg = vi.hoisted(() => ({ segmentweise: 0 }));
 vi.mock("../server/lib/stempel-segmentweise.mjs", async (orig) => {
   const o = await orig();
   return { ...o, stempelTeile: (...a) => { const t = o.stempelTeile(...a); if (t) stempelWeg.segmentweise += 1; return t; } };
+});
+
+/* Da die Module innerhalb dieser Datei wiederverwendet werden, trennen wir den In-Memory-Zähler von strukturBremse je Lauf,
+   ohne STRUKTUR_JE_MINUTE zu lockern oder Produktcode anzufassen. */
+vi.mock("../server/lib/schutzdurchsetzung.mjs", async (orig) => {
+  const o = await orig();
+  return { ...o, strukturBremse: (k, t) => o.strukturBremse(globalThis.__w147?.lauf ? `${k}#${globalThis.__w147.lauf}` : k, t) };
 });
 
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });

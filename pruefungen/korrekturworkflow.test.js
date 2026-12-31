@@ -12,7 +12,7 @@
    sieht keine fremden.
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -49,7 +49,11 @@ const stempel = (start, ende, extra = {}) => ({ start, startAm: `${tag(-1)}T05:0
   innerhalbEnde: null, geprueftEnde: false, ...extra });
 const antrag = (datum, start, ende, grund = "Ich habe vergessen auszustempeln", extra = {}) => ({ datum, start, ende, grund, ...extra });
 
+const FESTE_ZEIT_MS = Date.parse("2026-12-15T10:00:00.000Z"); // 11:00 Europe/Berlin, fern von Mitternacht
+
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(FESTE_ZEIT_MS);
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp14-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -89,7 +93,10 @@ beforeAll(async () => {
       person("a2", "mitarbeiter"), person("a3", "mitarbeiter"), person("r1", "betriebsrat")],
     abweichungen, abwesenheiten: [], erfassung, einstempeln, anfragen: [], nachrichten: [] }] }, { durch: "Pruefung" });
 }, 60000);
-afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => {
+  vi.useRealTimers();
+  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+});
 
 describe("Antrag stellen", { timeout: 120000 }, () => {
   it("die eigene Person, ihr Stempel: 200, offener Antrag am Stempel mit Original und bisheriger Ist-Zeit; Stempel und Ist unverändert", async () => {

@@ -48,8 +48,8 @@ vi.mock("../server/lib/bestand.mjs", async (original) => {
 
 const WIRT = "127.0.0.1:3000";
 const RAUM = "stempel-probe";
-let wurzel, laden, daten, kontoSchreiben, ablageSchluessel, B;
-const HEUTE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+let wurzel, laden, daten, kontoSchreiben, ablageSchluessel, B, HEUTE;
+const FESTE_ZEIT_MS = Date.parse("2026-12-15T10:00:00.000Z"); // 11:00 Europe/Berlin, fern von Mitternacht
 
 let nr = 0;
 const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
@@ -85,6 +85,9 @@ const leitungAendertMonat = (schluessel) => async (echt, store, raum) => {
 
 let tA, tS, tB, tX;
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(FESTE_ZEIT_MS);
+  HEUTE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-stempeln-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -106,7 +109,10 @@ beforeAll(async () => {
   tB = await sitzung("STMP-BBBB-0003", "mitarbeiter", "b1");
   tX = await sitzung("STMP-XXXX-0004", "mitarbeiter", "a2");
 });
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => {
+  vi.useRealTimers();
+  await rm(wurzel, { recursive: true, force: true });
+});
 
 describe("Konflikt beim Stempeln: kein falscher Erfolg", () => {
   it("C. Einstempeln mit bei jedem Versuch gleichzeitiger Änderung desselben Monats: 409, nichts gespeichert", async () => {

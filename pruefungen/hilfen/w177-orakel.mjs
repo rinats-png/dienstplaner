@@ -123,10 +123,57 @@ export function bestandUnterschiede(a, b) {
   return aus.sort();
 }
 
+let gehalteneModule = null;
+let laufZaehler = 0;
+
+async function moduleLaden(vi, halten) {
+  if (halten && gehalteneModule) return gehalteneModule;
+  vi.resetModules();
+  const schutz = await import("../../server/lib/schutz.mjs");
+  for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+  const ablage = await import("../../server/lib/ablage.mjs");
+  const daten = (await import("../../server/funktionen/daten.mjs")).default;
+  const B = await import("../../server/lib/bestand.mjs");
+  const G = await import("../../server/lib/gestalt.mjs");
+  const { sitzungAnlegen } = await import("../../server/lib/sitzungen.mjs");
+  let leeren = () => {};
+  if (halten) {
+    const [
+      { groesseLeeren },
+      { loeschbuchVergessen },
+      { widerrufbuchVergessen },
+      { kontowiderrufbuchVergessen },
+      { widerrufstandRuecksprungVergessen },
+      { widerrufbuchVergessen: lohnWiderrufVergessen },
+    ] = await Promise.all([
+      import("../../server/lib/bestandgroesse.mjs"),
+      import("../../server/lib/loeschbuch.mjs"),
+      import("../../server/lib/widerrufbuch.mjs"),
+      import("../../server/lib/kontowiderrufbuch.mjs"),
+      import("../../server/lib/widerrufstand.mjs"),
+      import("../../server/lib/lohnfreigabe-zugang.mjs"),
+    ]);
+    leeren = () => {
+      ablage.geteiltLeeren();
+      B.geteilterStandLeeren();
+      groesseLeeren();
+      loeschbuchVergessen();
+      widerrufbuchVergessen();
+      kontowiderrufbuchVergessen();
+      widerrufstandRuecksprungVergessen();
+      lohnWiderrufVergessen();
+    };
+  }
+  const m = { getStore: ablage.getStore, daten, B, G, sitzungAnlegen, leeren };
+  if (halten) gehalteneModule = m;
+  return m;
+}
+
 /**
- * Ein Lauf mit frischen Modulen, fester Uhr (FEST.uhr, wahlweise laeufer.uhr), eigener Ablage und demselben Raumnamen.
+ * Ein Lauf mit frischen Modulen (oder bei `moduleHalten: true` mit wiederverwendeten Modulen und geleerten
+ * Zwischenspeichern), fester Uhr (FEST.uhr, wahlweise laeufer.uhr), eigener Ablage und demselben Raumnamen.
  * @param {any} vi  vitest-`vi` der Testdatei (Module zurücksetzen, Uhr)
- * @param {{umgebung: Record<string,string|undefined>, uhr?: number}} laeufer
+ * @param {{umgebung: Record<string,string|undefined>, uhr?: number, moduleHalten?: boolean}} laeufer
  * @param {object} bestand  Ausgangsbestand
  * @param {(api: any) => Promise<void>} schritte
  * @returns {Promise<{antworten: any[], dateien: Record<string,string>, gespeichert: any}>}
@@ -139,19 +186,15 @@ export async function lauf(vi, laeufer, bestand, schritte) {
   for (const [k, v] of Object.entries(laeufer.umgebung)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(laeufer.uhr ?? FEST.uhr);
-  globalThis.__w147 = { zufall: 0, budget: null, scherbenGelesen: 0, verfaelschen: false };
+  globalThis.__w147 = { zufall: 0, budget: null, scherbenGelesen: 0, verfaelschen: false, lauf: ++laufZaehler };
   let nr = 0;
+  let mod = null;
   const antworten = [];
   try {
-    vi.resetModules();
-    const schutz = await import("../../server/lib/schutz.mjs");
-    for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
-    const { getStore } = await import("../../server/lib/ablage.mjs");
+    mod = await moduleLaden(vi, !!laeufer.moduleHalten);
+    if (laeufer.moduleHalten) mod.leeren();
+    const { getStore, daten, B, G, sitzungAnlegen } = mod;
     const laden = () => getStore({ name: "centric", consistency: "strong" });
-    const daten = (await import("../../server/funktionen/daten.mjs")).default;
-    const B = await import("../../server/lib/bestand.mjs");
-    const G = await import("../../server/lib/gestalt.mjs");
-    const { sitzungAnlegen } = await import("../../server/lib/sitzungen.mjs");
     await B.bestandSchreiben(laden(), RAUM, G.personenAngleichen(G.uebergabenAngleichen(kopie(bestand))), { durch: "Pruefung" });
     const token = {};
     for (const [k, r] of Object.entries(ROLLEN))
@@ -220,6 +263,7 @@ export async function lauf(vi, laeufer, bestand, schritte) {
     const gespeichert = (await B.bestandLesenStreng(laden(), RAUM)).bestand;
     return { antworten, dateien: await baum(wurzel), gespeichert };
   } finally {
+    if (laeufer.moduleHalten && mod) mod.leeren();
     globalThis.__w147 = null;
     vi.useRealTimers();
     for (const [k, v] of Object.entries(vorher)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
