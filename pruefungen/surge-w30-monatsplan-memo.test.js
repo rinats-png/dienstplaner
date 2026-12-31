@@ -570,10 +570,12 @@ describe("Surge W30: 400-MA Monatsplan-Personenzeilen (Fensterung & React.memo)"
   });
 });
 
-describe("Surge W30: docs/BETRIEBSHANDBUCH.md:274 Sync (PR #964 / W20 P2-3)", () => {
+describe("Surge W30: docs/BETRIEBSHANDBUCH.md Default-Schaltertabelle Sync (PR #964 / W20 P2-3)", () => {
   it("dokumentiert CENTRIC_AUSFALLKETTE_AN=false in Prod-.env samt weiter zwingendem Betriebs-Opt-in mit freigabeRef und allen 13 geschlossenen Sperren", () => {
     const zeilen = lies("docs/BETRIEBSHANDBUCH.md").split("\n");
-    const umfeld = zeilen.slice(268, 278).join("\n");
+    const abschnittIdx = zeilen.findIndex((z) => z.startsWith("### Tatsächliche Default-Schaltertabelle"));
+    expect(abschnittIdx).toBeGreaterThanOrEqual(0);
+    const umfeld = zeilen.slice(abschnittIdx, abschnittIdx + 6).join("\n");
     expect(umfeld).toContain("Sämtliche 13 Rechts-, Kommerz-, Paket- und Upload-Sperren");
     expect(umfeld).not.toContain("Die 6 Rechts-/Kommerzsperren");
     expect(umfeld).not.toContain("sowie `AUSFALLKETTE_AN=false` bleiben unverändert geschlossen");
