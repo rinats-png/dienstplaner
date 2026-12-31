@@ -4776,6 +4776,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           gesehen.add(id);
           const vorher = altNachId.get(id);
           if (!vorher) {
+            if (!eigeneNutzbar) return nein("Ohne eigenen Bereich (oder im Pool) keine Ausschreibung.");
             if (typeof x.datum !== "string" || !TAG.test(x.datum) || !dienste.has(String(x.dienstId)))
               return nein("Eine Ausschreibung braucht Tag und bekannte Dienstart.");
             if ((x.status || "offen") !== "offen" || (Array.isArray(x.bewerbungen) && x.bewerbungen.length) || (x.vergebenAn ?? null) !== null)
@@ -4790,7 +4791,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           const bewerbungen = bewerbungenZusammen(vorher, x);
           const kopfGleich = gleich(ohne(vorher, ["bewerbungen"]), ohne(x, ["bewerbungen"]));
           if (kopfGleich) { ersetzt.set(id, gleich(bewerbungen, vorher.bewerbungen || []) ? vorher : { ...vorher, bewerbungen }); continue; }
-          if (!ausschreibungDerEinheit(vorher, eigene))
+          if (!eigeneNutzbar || !ausschreibungDerEinheit(vorher, eigene))
             return nein("Diese Ausschreibung verantwortet eine andere Einheit oder die Planung.");
           /* Eigene Einheit: nur zurückziehen oder vergeben, aus „offen“. */
           const kopf = ["status", "vergebenAn", "vergebenZeit"];

@@ -18,6 +18,9 @@ export function aktionenAusschreibung(k) {
       /* --- Offene Schichten --- */
       schreibeAus: (datum, dienstId, hinweis) => mUpd((m) => {
         const eigene = darf(sitz, "plan.edit.all") ? null : eigeneEinheitVon(sitz);
+        if (!darf(sitz, "plan.edit.all") && (!eigene || (m.einheiten || []).some((e) => e && e.pool && String(e.id) === String(eigene)))) {
+          melde("Ohne eigenen Bereich (oder im Pool) keine Ausschreibung."); return m;
+        }
         if ((m.ausschreibungen || []).some((a) => a.datum === datum
           && a.dienstId === dienstId && a.status === "offen"
           && (eigene === null || ausschreibungDerEinheit(a, eigene)))) {

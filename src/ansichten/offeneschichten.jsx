@@ -27,18 +27,19 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
   const darfAlle = darf(sitz, "plan.edit.all");
-  const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
   const poolIds = useMemo(() => new Set((m.einheiten || []).filter((e) => e && e.pool).map((e) => String(e.id))), [m.einheiten]);
+  const eigeneEinheit = darfAlle ? null : eigeneEinheitVon(sitz);
+  const eigeneNutzbar = !!eigeneEinheit && !poolIds.has(String(eigeneEinheit));
+  const darfVergeben = darfAlle || (darf(sitz, "plan.edit.unit") && eigeneNutzbar);
   const darfPersonVergeben = (b, ausschreibung) => {
     if (darfAlle) return true;
     if (!sitz.person || !b || !b.person || !ausschreibung) return false;
-    const eigenE = eigeneEinheitVon(sitz);
-    if (!eigenE || poolIds.has(String(eigenE))) return false;
+    if (!eigeneNutzbar) return false;
     if (ausschreibung.einheitId === null || ausschreibung.einheitId === undefined
-      || String(ausschreibung.einheitId) !== String(eigenE)) return false;
+      || String(ausschreibung.einheitId) !== String(eigeneEinheit)) return false;
     if (String(b.personId) === String(sitz.person.id)) return true;
     const zielE = einheitAm(b.person, ausschreibung.datum);
-    return !!zielE && !poolIds.has(String(zielE)) && String(zielE) === String(eigenE);
+    return !!zielE && !poolIds.has(String(zielE)) && String(zielE) === String(eigeneEinheit);
   };
   const [gewaehlt, setGewaehlt] = useState(null);
   const [neu, setNeu] = useState(null);
@@ -51,8 +52,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
     .sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, 20);
   const a = offen.find((x) => x.id === gewaehlt) || offen[0] || null;
   const lage = a ? ausschreibungLage(m, a) : null;
-  const eigeneEinheit = darfAlle ? null : eigeneEinheitVon(sitz);
-  const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));
+  const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && eigeneNutzbar && ausschreibungDerEinheit(x, eigeneEinheit));
   const verwaltetAktuelle = !!a && kannVerwalten(a);
 
   /* Lücken der nächsten vierzehn Tage, die noch nicht ausgeschrieben sind */
