@@ -1422,28 +1422,34 @@ export async function mitPraxistestProfil(store, unterSperre, aktivierungsEingab
     throw new Error(`Praxistest-Budget: Aktivierung fehlgeschlagen (${aktivierung.fehler.join("; ")})`);
   }
 
+  let ergebnis;
+  let hatAufrufFehler = false;
   let aufrufFehler = null;
+  let abschlussFehler = null;
   try {
-    return await arbeitFn({
+    ergebnis = await arbeitFn({
       konfig: aktivierung.konfig,
       status: aktivierung.status,
       laufId: aktivierung.konfig.laufId,
     });
   } catch (err) {
+    hatAufrufFehler = true;
     aufrufFehler = err;
-    throw err;
   } finally {
     const abschlussZeit = aktivierungsEingabe?.jetztAbschluss ?? aktivierungsEingabe?.jetzt;
     try {
       await praxistestAbschliessen(store, unterSperre, {
-        status: aufrufFehler ? "abgebrochen" : "abgeschlossen",
-        grund: aufrufFehler ? "lauf_fehler" : "lauf_beendet",
+        status: hatAufrufFehler ? "abgebrochen" : "abgeschlossen",
+        grund: hatAufrufFehler ? "lauf_fehler" : "lauf_beendet",
         jetzt: abschlussZeit,
         nurWennAktiv: true,
         erwarteteLaufId: aktivierung.konfig.laufId,
       });
     } catch (abschlussErr) {
-      if (!aufrufFehler) throw abschlussErr;
+      abschlussFehler = abschlussErr;
     }
   }
+  if (hatAufrufFehler) throw aufrufFehler;
+  if (abschlussFehler) throw abschlussFehler;
+  return ergebnis;
 }
