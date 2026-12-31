@@ -227,7 +227,7 @@ describe("W13B Fix 3 (P2): String-Stundenübertrag wird numerisch eingefroren", 
 });
 
 describe("W13B Fix 4 (P2): JArbSchG § 13 prüft Alter am Vortag (Ende der täglichen Arbeitszeit)", () => {
-  it("2026-12-31 (17 J.) → 2027-01-01 (18. Geburtstag) mit 11,5 h Freizeit meldet den Hinweis", () => {
+  it("2026-12-31 (17 J.) → 2027-01-01 (18. Geburtstag) mit 11,5 h Freizeit meldet die harte §-13-Sperre (E7.2)", () => {
     jugendfreizeitSetzen(true);
     const m = basisMandant({
       zyklus: { tage: ["-", "-", "-", "-", "-", "-", "-"] },
@@ -245,15 +245,15 @@ describe("W13B Fix 4 (P2): JArbSchG § 13 prüft Alter am Vortag (Ende der tägl
     const befunde = pruefen(m, "2026-12-31", "2027-01-01").filter((b) => String(b.ref || "").includes("jarbschg13"));
     expect(befunde).toHaveLength(1);
     expect(befunde[0]).toMatchObject({
-      art: "schutz",
-      schwere: "info",
+      art: "ruhezeit",
+      schwere: "danger",
       datum: "2027-01-01",
       ref: "p-turn18|jarbschg13",
       personId: "p-turn18",
     });
   });
 
-  it("Schalter AUS bleibt ohne § 13 Hinweis", () => {
+  it("Schalter AUS ändert die verbindliche 12-h-Sperre für Jugendliche nicht mehr (E7.2)", () => {
     jugendfreizeitSetzen(false);
     const m = basisMandant({
       zyklus: { tage: ["-", "-", "-", "-", "-", "-", "-"] },
@@ -262,6 +262,14 @@ describe("W13B Fix 4 (P2): JArbSchG § 13 prüft Alter am Vortag (Ende der tägl
       ],
       abweichungen: { "p-turn18|2026-12-31": "D1", "p-turn18|2027-01-01": "D2" },
     });
-    expect(pruefen(m, "2026-12-31", "2027-01-01").filter((b) => String(b.ref || "").includes("jarbschg13"))).toHaveLength(0);
+    const befunde = pruefen(m, "2026-12-31", "2027-01-01").filter((b) => String(b.ref || "").includes("jarbschg13"));
+    expect(befunde).toHaveLength(1);
+    expect(befunde[0]).toMatchObject({
+      art: "ruhezeit",
+      schwere: "danger",
+      datum: "2027-01-01",
+      ref: "p-turn18|jarbschg13",
+      personId: "p-turn18",
+    });
   });
 });

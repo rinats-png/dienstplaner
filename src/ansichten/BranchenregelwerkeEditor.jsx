@@ -227,7 +227,7 @@ function RegelFeldZeile({
   const fundstelleId = `${pfadId}-fundstelle`;
   const metaFehler = [];
   if (!gesetzlich && feld.quellenUrl && !httpsUrlGueltig(feld.quellenUrl)) {
-    metaFehler.push("Quellen-URL muss mit https:// beginnen (ohne Leerzeichen oder Zugangsdaten).");
+    metaFehler.push("Quellen-URL muss mit HTTPS beginnen (ohne Leerzeichen oder Zugangsdaten).");
   }
   if (!gesetzlich && feld.gueltigAb && !TAG_RE.test(feld.gueltigAb)) {
     metaFehler.push("Gültig ab muss im Format JJJJ-MM-TT angegeben werden.");
@@ -277,19 +277,19 @@ function RegelFeldZeile({
         {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}
         {zeitraumInfo && <small>{zeitraumInfo}</small>}
         {uhrzeitInfo && <small>{uhrzeitInfo}</small>}
-        {httpsUrlGueltig(feld.quellenUrl) && <small> <a href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">{gesetzlich ? "Gesetzliche Quelle" : "Hinterlegte Quelle"}</a></small>}
+        {httpsUrlGueltig(feld.quellenUrl) && <small> <a className="p0-quellenlink" href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">{gesetzlich ? "Gesetzliche Quelle" : "Hinterlegte Quelle"}</a></small>}
         {kombinierterFehler && <small id={errId} role="alert" className="p0-regel-hinweis">{kombinierterFehler}</small>}
         {!gesetzlich && onMetaChange && (
           <details className="p0-details">
             <summary>Nachweis &amp; Zeitraum</summary>
             <CrystalEinlass className="p0-einlass">
               <div className="p0-raster">
-                <Field label={`Quellen-URL für ${label}`} hint="Optionaler https://-Verweis auf den Tarifvertrag oder Beschluss.">
+                <Field label={`Quellen-URL für ${label}`} hint="Optionaler HTTPS-Verweis auf den Tarifvertrag oder Beschluss.">
                   <Inp
                     id={`${pfadId}-quellenUrl`}
                     type="url"
                     aria-label={`Quellen-URL für ${label}`}
-                    placeholder="https://"
+                    placeholder="HTTPS-Adresse eingeben"
                     value={feld.quellenUrl || ""}
                     disabled={disabled}
                     onChange={(e) => onMetaChange({ quellenUrl: e.target.value })}
@@ -1296,7 +1296,7 @@ export function BranchenregelwerkeEditor({
     });
   }, [zeigePebem, pebemEingabe, regelwerk, sitz, effektiverStichtag]);
   const pebemUrlFehler = pebemKonfigAktiv && pebemKonfig?.quellenUrl && !httpsUrlGueltig(pebemKonfig.quellenUrl)
-    ? "Die Quellen-URL muss mit https:// beginnen (ohne Leerzeichen oder Zugangsdaten)."
+    ? "Die Quellen-URL muss mit HTTPS beginnen (ohne Leerzeichen oder Zugangsdaten)."
     : "";
   const pebemGeltungFehler = pebemKonfigAktiv && pebemKonfig?.gueltigVon && pebemKonfig?.gueltigBis && pebemKonfig.gueltigBis < pebemKonfig.gueltigVon
     ? "LRV gültig bis liegt vor LRV gültig ab."
@@ -2217,7 +2217,7 @@ export function BranchenregelwerkeEditor({
             {regelwerk.pflegePersonalbemessungS113c.hinweis}{" "}
             {pebemHinweisText ? `${pebemHinweisText} ` : ""}
             {httpsUrlGueltig(regelwerk.pflegePersonalbemessungS113c.quellenUrl) && (
-              <a href={regelwerk.pflegePersonalbemessungS113c.quellenUrl} target="_blank" rel="noopener noreferrer">
+              <a className="p0-quellenlink" href={regelwerk.pflegePersonalbemessungS113c.quellenUrl} target="_blank" rel="noopener noreferrer">
                 Gesetzliche Quelle (§ 113c SGB XI)
               </a>
             )}
@@ -2344,12 +2344,12 @@ export function BranchenregelwerkeEditor({
                         onChange={(e) => aktualisierePebemMeta("stand", e.target.value)}
                       />
                     </Field>
-                    <Field label="Quellen-URL (LRV)" hint="Optionaler https://-Verweis auf den Landesrahmenvertrag." fehler={pebemUrlFehler || undefined}>
+                    <Field label="Quellen-URL (LRV)" hint="Optionaler HTTPS-Verweis auf den Landesrahmenvertrag." fehler={pebemUrlFehler || undefined}>
                       <Inp
                         id={`${uid}-pebem-quellenUrl`}
                         type="url"
                         aria-label="Quellen-URL Landesrahmenvertrag"
-                        placeholder="https://"
+                        placeholder="HTTPS-Adresse eingeben"
                         value={pebemKonfig?.quellenUrl || ""}
                         disabled={!darfSchreiben || laeuft}
                         onChange={(e) => aktualisierePebemMeta("quellenUrl", e.target.value)}

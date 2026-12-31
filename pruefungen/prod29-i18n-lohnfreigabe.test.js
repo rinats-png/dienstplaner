@@ -261,8 +261,8 @@ describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028
   });
 });
 
-describe("PROD-29 PB-33: § 13 JArbSchG Default-AUS und Hinweis-ohne-Sperre-Verhalten", () => {
-  it("CENTRIC_JARBSCHG13_HINWEIS ist standardmäßig AUS und erzeugt aktiviert nur schwere: info (keine Sperre)", () => {
+describe("PROD-29 PB-33: § 13 JArbSchG harte 12-h-Sperre (E7.2) unabhängig vom Alt-Schalter", () => {
+  it("erzwingt 12 h als harte Sperre für Jugendliche (< 18) unabhängig von CENTRIC_JARBSCHG13_HINWEIS; Erwachsene bleiben bei 11 h", () => {
     expect(JUGEND_FREIZEIT_STUNDEN).toBe(12);
     expect(jugendfreizeitAn({})).toBe(false);
 
@@ -286,14 +286,16 @@ describe("PROD-29 PB-33: § 13 JArbSchG Default-AUS und Hinweis-ohne-Sperre-Verh
     m.abweichungen = { "p-jug|2027-02-02": "S1", "p-jug|2027-02-03": "F1" }; // 11.5 h Freizeit
 
     delete process.env.CENTRIC_JARBSCHG13_HINWEIS;
-    expect(pruefen(m, "2027-02-01", "2027-02-07").some((b) => String(b.ref || "").includes("jarbschg13"))).toBe(false);
+    const h13Aus = pruefen(structuredClone(m), "2027-02-01", "2027-02-07").filter((b) => String(b.ref || "").includes("jarbschg13"));
+    expect(h13Aus).toHaveLength(1);
+    expect(h13Aus[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", ref: "p-jug|jarbschg13" });
 
     process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
     expect(jugendfreizeitAn()).toBe(true);
     const alleBefunde = pruefen(structuredClone(m), "2027-02-01", "2027-02-07");
     const h13 = alleBefunde.filter((b) => String(b.ref || "").includes("jarbschg13"));
     expect(h13, JSON.stringify(alleBefunde.filter((b) => b.personId === "p-jug"))).toHaveLength(1);
-    expect(h13[0]).toMatchObject({ art: "schutz", schwere: "info", ref: "p-jug|jarbschg13" });
+    expect(h13[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", ref: "p-jug|jarbschg13" });
     expect(ruhezeitStufe(11.5, 11)).toBeNull();
     expect(schutzBefunde(m.personen.at(-1), m.dienstarten[1], "2027-02-03", m.einstellungen).some((b) => String(b.regel).includes("13"))).toBe(false);
   });

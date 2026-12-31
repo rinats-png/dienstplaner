@@ -469,7 +469,7 @@ describe("N1 / WP-22: Laufzeit der Nachrechnung", () => {
     for (let i = 0; i < anzahl; i++)
       personen.push(person(`x${i}`, "mitarbeiter", `e${i % 20}`, i < geschuetzt ? (i % 2 ? { mutterschutz: true } : J17_MESS) : {}));
     const altM = { id: "m1", einheiten: Array.from({ length: 20 }, (_, i) => ({ id: `e${i}`, versatzTage: i % 7 })),
-      dienstarten: [{ id: "F", start: "06:00", ende: "14:00" }, { id: "S", start: "12:00", ende: "19:00" }, { id: "N", start: "22:00", ende: "06:00" }],
+      dienstarten: [{ id: "F", start: "06:00", ende: "14:00" }, { id: "S", start: "10:00", ende: "18:00" }, { id: "N", start: "22:00", ende: "06:00" }],
       zyklus: { tage: ["F", "F", "S", "S", "-", "-", "-"] }, anker: "2026-01-05", personen, abweichungen: {}, einstellungen: { ...MEHR, ruhezeit: 11, maxFolge: 6 },
       qualifikationen: [] };
     /* Abweichungen: jede Person an zehn Tagen im Horizont. */
@@ -507,7 +507,7 @@ describe("Review B2: die Nachrechnung blockiert den gemeinsamen Prozess nicht", 
     for (let i = 0; i < 2000; i++)
       personen.push(person(`x${i}`, "mitarbeiter", `e${i % 20}`, i < 300 ? (i % 2 ? { mutterschutz: true } : J17_MESS) : {}));
     const altM = { id: "m1", einheiten: Array.from({ length: 20 }, (_, i) => ({ id: `e${i}`, versatzTage: i % 7 })),
-      dienstarten: [{ id: "F", start: "06:00", ende: "14:00" }, { id: "S", start: "12:00", ende: "19:00" }, { id: "N", start: "22:00", ende: "06:00" }],
+      dienstarten: [{ id: "F", start: "06:00", ende: "14:00" }, { id: "S", start: "10:00", ende: "18:00" }, { id: "N", start: "22:00", ende: "06:00" }],
       zyklus: { tage: ["F", "F", "S", "S", "-", "-", "-"] }, anker: "2026-01-05", personen, abweichungen: {}, einstellungen: { ...MEHR, ruhezeit: 11, maxFolge: 6 },
       qualifikationen: [] };
     return { altM, neuM: { ...altM, zyklus: { tage: ["F", "S", "S", "F", "-", "-", "-"] } } };

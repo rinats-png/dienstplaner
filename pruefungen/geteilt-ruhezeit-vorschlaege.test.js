@@ -21,8 +21,8 @@ const betrieb = (g = G, extra = {}) => ({
 
 describe("Ersatzkandidaten", () => {
   it("Ruhezeit ab dem zweiten Abschnitt: 8 h statt 20 h; die Gegenrichtung zählt ab Beginn des ersten", () => {
-    expect(ruheZuNachbarn(betrieb(), p, TAG, F)).toEqual({ vor: 480, kuerzeste: 480 });
-    expect(ruheZuNachbarn(betrieb(OHNE), p, TAG, F)).toEqual({ vor: 1200, kuerzeste: 1200 });
+    expect(ruheZuNachbarn(betrieb(), p, TAG, F)).toEqual({ vor: 480, kuerzeste: 480, verletzt: true, gesetzVerletzt: true, spielraumMin: 180 });
+    expect(ruheZuNachbarn(betrieb(OHNE), p, TAG, F)).toEqual({ vor: 1200, kuerzeste: 1200, verletzt: false, gesetzVerletzt: false, spielraumMin: 0 });
     const spaet = { id: "S", start: "14:00", ende: "22:00" };
     expect(ruheZuNachbarn(betrieb(G, { abweichungen: { [`p1|${TAG}`]: "GZ" } }), p, VOR, spaet).kuerzeste).toBe(480);
   });

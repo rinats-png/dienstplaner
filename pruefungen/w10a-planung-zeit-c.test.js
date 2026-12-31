@@ -382,7 +382,7 @@ describe("4. jarbschg13 (CENTRIC_JARBSCHG13_HINWEIS=true)", () => {
     const bL = pruefBefunde({ mandant: mGeladen, person: mGeladen.personen[0] }, null, "2026-12-07", "2026-12-08");
     const treffer = bL.filter((x) => String(x.ref).includes("jarbschg13"));
     expect(treffer).toHaveLength(1);
-    expect(treffer[0]).toMatchObject({ art: "schutz", schwere: "info", personId: "j1" });
+    expect(treffer[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", personId: "j1" });
 
     const bBrGet = await lese(await daten(new Request(`http://${WIRT}/api/bestand`, { headers: kopf(tB) }), {}));
     const mBr = bBrGet.bestand.mandanten[0];

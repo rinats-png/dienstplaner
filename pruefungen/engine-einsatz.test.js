@@ -167,9 +167,9 @@ describe("E5: Near-Miss — Spielraum und Hinderung", () => {
     const { m } = mitSpaetdienstAmVortag(demo());
     const p = m.personen.find((x) => m.abweichungen[`${x.id}|2026-11-16`] === "S");
     const rb = m.dienstarten.find((x) => x.id === "RB");
-    expect(Ersatz.ruheZuNachbarn(m, p, D, rb)).toEqual({ vor: null, kuerzeste: null });
-    expect(Ersatz.ruheZuNachbarn(m, p, D, m.dienstarten.find((x) => x.id === "F"))).toEqual({ vor: 390, kuerzeste: 390 });
-    expect(Ersatz.ruheZuNachbarn(m, p, D, null)).toEqual({ vor: null, kuerzeste: null });
+    expect(Ersatz.ruheZuNachbarn(m, p, D, rb)).toEqual({ vor: null, kuerzeste: null, verletzt: false, gesetzVerletzt: false, spielraumMin: 0 });
+    expect(Ersatz.ruheZuNachbarn(m, p, D, m.dienstarten.find((x) => x.id === "F"))).toEqual({ vor: 390, kuerzeste: 390, verletzt: true, gesetzVerletzt: true, spielraumMin: 270 });
+    expect(Ersatz.ruheZuNachbarn(m, p, D, null)).toEqual({ vor: null, kuerzeste: null, verletzt: false, gesetzVerletzt: false, spielraumMin: 0 });
   });
   it("unbekannte Dienstart: leere Antwort, kein Absturz; Mutation der Eingabe ausgeschlossen (tief eingefroren)", () => {
     const m = demo();

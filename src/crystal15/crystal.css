@@ -1836,3 +1836,10 @@ html[data-v4-aktiv] input[type="checkbox"],
     padding: 16px;
   }
 }
+
+/* W22-07 / WCAG 2.5.8: externe Quellenlinks im Branchenregelwerke-Editor erfüllen mindestens 24 px Zielhöhe. */
+.p0-quellenlink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}

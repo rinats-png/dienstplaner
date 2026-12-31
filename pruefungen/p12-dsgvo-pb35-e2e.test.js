@@ -336,7 +336,7 @@ describe("P12 E2E — Harte Sperren & 05.01 / PB-33", () => {
     expect(JSON.stringify(pruefen(m1, "2026-12-01", "2026-12-31"))).toBe(JSON.stringify(pruefen(m0, "2026-12-01", "2026-12-31")));
   }, 120_000);
 
-  it("PB-33 § 13 JArbSchG: Vorgabe aus, genau true an, 12-h-Hinweis ohne Doppelung und GET-Flag", async () => {
+  it("PB-33 § 13 JArbSchG: harte 12-h-Sperre (E7.2) unabhängig vom Alt-Schalter, ohne Doppelung und GET-Flag", async () => {
     expect(JUGEND_FREIZEIT_STUNDEN).toBe(12);
     expect(jugendfreizeitAn({})).toBe(false);
     expect(jugendfreizeitAn({ CENTRIC_JARBSCHG13_HINWEIS: "1" })).toBe(false);
@@ -357,19 +357,23 @@ describe("P12 E2E — Harte Sperren & 05.01 / PB-33", () => {
     };
     const finde = (m, p) => pruefen(m, "2026-12-07", "2026-12-08").filter((b) => b.personId === p.id && String(b.ref).includes("jarbschg13"));
 
-    expect(finde(...Object.values(baueJugend("06:00")))).toEqual([]);
+    const kAus = baueJugend("06:00");
+    const trefferAus = finde(kAus.m, kAus.p);
+    expect(trefferAus).toHaveLength(1);
+    expect(trefferAus[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2026-12-08" });
     process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
     const k1 = baueJugend("06:00");
     const treffer = finde(k1.m, k1.p);
     expect(treffer).toHaveLength(1);
-    expect(treffer[0]).toMatchObject({ art: "schutz", schwere: "info", datum: "2026-12-08" });
+    expect(treffer[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2026-12-08" });
     expect(treffer[0].titel).toContain("§ 13 JArbSchG");
     expect(treffer[0].text).toContain("11,5 h");
     expect(finde(...Object.values(baueJugend("06:30")))).toEqual([]);
     expect(finde(...Object.values(baueJugend("06:00", "1990-01-01")))).toEqual([]);
     const unter11 = baueJugend("05:00");
-    expect(finde(unter11.m, unter11.p)).toEqual([]);
-    expect(pruefen(unter11.m, "2026-12-07", "2026-12-08").some((b) => b.personId === unter11.p.id && b.art === "ruhezeit")).toBe(true);
+    const befundeUnter11 = pruefen(unter11.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === unter11.p.id && b.art === "ruhezeit");
+    expect(befundeUnter11).toHaveLength(1);
+    expect(befundeUnter11[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", ref: `${unter11.p.id}|jarbschg13` });
 
     const raum = "p12-jarb";
     await B.bestandSchreiben(laden(), raum, {
