@@ -45,6 +45,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 import {
   PREISVERSION_1219,
   PREISVERSION_2027,
@@ -219,6 +220,7 @@ const mandantBauen = (id, extra = {}) => ({
     ruhezeit: 11,
     maxFolge: 6,
     kiSteuerung: kiAllesAn(),
+    ...einsatzOptInEinstellungen(),
   },
   personen: [
     person("l1", "leitung"),

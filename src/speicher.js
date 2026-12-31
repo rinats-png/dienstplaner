@@ -3805,6 +3805,12 @@ export async function einsatzNachweis(rumpf = null) {
   return d;
 }
 
+/* E7.3: PB-37-analoge Aktivierung/Deaktivierung der Einsatzauswertung & Nachweise je Betrieb (2FA, frisch). */
+export async function einsatzAuswertungAktivierungSenden(rumpf) {
+  const { status, daten } = await ruf("einsatzauswertung-aktivierung", { method: "POST", body: JSON.stringify(rumpf || {}) });
+  return { status, daten: daten || {} };
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const gesendet = token;

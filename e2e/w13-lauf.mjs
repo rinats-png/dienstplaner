@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { einsatzOptInEinstellungen } from "../pruefungen/hilfen/einsatzauswertung-optin.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.E2E_W13_PORT || process.env.E2E_PORT || 3247);
@@ -174,6 +175,7 @@ try {
     branchenmodule: { posten: { an: false, eingeschaltetAm: ein, geaendertAm: ein, geaendertVon: "l1" } },
     kiSteuerung: kiF5,
     urlaubsfristen: { ab: 2025, hinweisVorlaufTage: 60 },
+    ...einsatzOptInEinstellungen({ von: "l5", am: ein }),
   };
   mA.personen = [
     person("l1", "Laura", "Berg", "leitung", "e1", { personalnummer: "W13-L1", angelegtAm: alt }),

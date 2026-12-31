@@ -204,7 +204,7 @@ import { zusagenAktion, absagenAktion, sitzungKannZusagen } from "../lib/einsatz
 import { AUSFALLKETTE_AN, MAX_KETTEN_PRO_SPEICHERN, erkenneUnterbesetzungen, ausfallketteAusloeserAusSpeichern, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
 import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette, ausfallStatusPlanungBenachrichtigen } from "../lib/ausfallkette-takt.mjs";
 import { istSystemAngebot } from "../lib/einsatzangebot.mjs";
-import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
+import { nachweisAktion, aktivierungAktion, einsatzAuswertungAktivierungAktion, einsatzAuswertungFreigegeben } from "../lib/entwurfsmodell-aktivierung.mjs";
 import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-migration.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
@@ -3045,11 +3045,17 @@ async function behandeln(req, context, ctx) {
         ...(s.rolle === "leitung" && s.demo !== true && s.nurSicherung !== true
           && s.intelligence !== true && s.platzhalter !== true && s.support !== true
           && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
+          ? { einsatzAuswertungSchalter: true } : {}),
+        ...(s.rolle === "leitung" && s.demo !== true && s.nurSicherung !== true
+          && s.intelligence !== true && s.platzhalter !== true && s.support !== true
+          && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
+          && !!eigenerBestandG && einsatzAuswertungFreigegeben(eigenerBestandG)
           ? { einsatzAuswertung: true } : {}),
-        /* Nachweise verlängerter Einsätze (selber Schalter): auch für die eigene Person ohne Leitungsrolle. */
+        /* Nachweise verlängerter Einsätze (selber Schalter + PB-37-analoges Betriebs-Opt-in): auch für die eigene Person ohne Leitungsrolle. */
         ...(s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && s.demo !== true && s.nurSicherung !== true
           && s.intelligence !== true && s.platzhalter !== true && s.support !== true
           && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
+          && !!eigenerBestandG && einsatzAuswertungFreigegeben(eigenerBestandG)
           ? { einsatzNachweis: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.nurSicherung !== true
           && s.intelligence !== true && s.platzhalter !== true && s.support !== true
@@ -8249,6 +8255,16 @@ async function behandeln(req, context, ctx) {
       const eA2 = await aktivierungAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kA2, eA2.ausgang, eA2.spur, wer);
       return antwort(eA2.daten, eA2.status);
+    }
+    /* E7.3: Freischaltung der Einsatzauswertung & Nachweise (20.03 & 22.02) je Betrieb (PB-37-Analog, 2FA, frisch). */
+    if (einsatzAuswertungAn() && pfad === "einsatzauswertung-aktivierung" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kEA = kennung(req, s);
+      const bEA = await bremse("schreiben", kEA);
+      if (!bEA.frei) return zuVielAntwort(bEA.wartet);
+      const eEA = await einsatzAuswertungAktivierungAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kEA, eEA.ausgang, eEA.spur, wer);
+      return antwort(eEA.daten, eEA.status);
     }
 
     /* ------ Migration des Entwurfsmodells je Betrieb (P18-11, W33) ------

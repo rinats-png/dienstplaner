@@ -24,6 +24,7 @@
      entwurfsmodellAusGespeichert), aus einer Sicherung ebenso (sicherungen.mjs).
    ========================================================================== */
 import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
+import { einsatzAuswertungAn } from "./schalter.mjs";
 import { darf, darfPlanFreigeben } from "./rechte.mjs";
 import { eigenerBetrieb } from "./plan-veroeffentlichen.mjs";
 import { aktivePerson } from "./plan-entwurf.mjs";
@@ -33,14 +34,17 @@ import { betriebstag } from "./betriebszeit.mjs";
 import { createHash } from "node:crypto";
 
 export const NACHWEIS_FELD = "mitbestimmungsnachweis";
+export const EINSATZ_AUSWERTUNG_FELD = "einsatzAuswertung";
+export const EINSATZ_AUSWERTUNG_NICHT_AKTIVIERT = "EINSATZAUSWERTUNG_NICHT_AKTIVIERT";
 export const VERTRETUNGEN = Object.freeze(["betriebsrat", "personalrat", "mav", "keine"]);
 export const VEREINBARUNG_ARTEN = Object.freeze(["betriebsvereinbarung", "dienstvereinbarung", "regelungsabrede", "sonstige"]);
 export const RUECKWEG_TAGE = 14;
 export const NACHWEIS_HINWEIS = "Dieser Nachweis dokumentiert, welche Arbeitnehmervertretung besteht und welche Vereinbarungen "
   + "die Dienstplanung regeln. Er ersetzt keine Rechtsgrundlage, keine Beteiligung der Vertretung und keine Vereinbarung.";
-const STATUS = Object.freeze({ "keine-berechtigung": 403, "zweiter-faktor-noetig": 403, "entwurfsmodell-aus": 409, "betrieb-unbekannt": 404,
+const STATUS = Object.freeze({ "keine-berechtigung": 403, "zweiter-faktor-noetig": 403, "entwurfsmodell-aus": 409, "einsatzauswertung-aus": 409, "betrieb-unbekannt": 404,
   "nachweis-ungueltig": 422, "anfrage-ungueltig": 400, "nachweis-fehlt": 409, "nachweis-geaendert": 409, "schon-aktiv": 409,
-  "nicht-aktiv": 409, "rueckweg-zu": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-unklar": 500 });
+  "nicht-aktiv": 409, "rueckweg-zu": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-unklar": 500,
+  "dokumentation-fehlt": 422, "erklaerung-fehlt": 422 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -189,5 +193,97 @@ export async function aktivierungAktion({ store, sitzung, rumpf, jetzt }, an = E
     /* Nichts überschrieben: die Angaben der Aktivierung bleiben, dazu der Verlaufseintrag. */
     const neu = { ...e, aktiv: false, verlauf: [...verlauf, { aktion: "zurueckgenommen", am, von }] };
     return { mandant: { ...m, einstellungen: { ...ein, entwurfsmodell: neu } }, daten: { aktiv: false } };
+  });
+}
+
+/**
+ * Ist die Einsatzauswertung (20.03 & 22.02, inkl. Nachweise verlängerter Einsätze)
+ * für Betrieb `m` per PB-37-analogem 2-Schritt-Opt-in freigegeben? Fail-closed:
+ * verlangt globalen Schalter, aktiv === true, gültigen Mitbestimmungsnachweis im
+ * exakt referenzierten Stand, konsistenten Vertretungsmodus und dokumentierte Grundlage.
+ * @param {any} m Betrieb (Mandant) @param {any} [an] globaler Schalter
+ */
+export function einsatzAuswertungFreigegeben(m, an = einsatzAuswertungAn()) {
+  if (an !== true || !istObjekt(m) || !istObjekt(m.einstellungen)) return false;
+  const e = m.einstellungen[EINSATZ_AUSWERTUNG_FELD];
+  if (!istObjekt(e) || e.aktiv !== true) return false;
+  if (!Number.isInteger(e.nachweisStand) || e.nachweisStand < 1) return false;
+  if (!text(e.rechtsgrundlage, 10, 1000)) return false;
+  const n = gespeicherterNachweis(m);
+  if (!n || n.stand !== e.nachweisStand) return false;
+  if (n.vertretung === "keine") {
+    return e.vertretungsModus === "ohne_vertretung"
+      && e.ohneVertretungBestaetigt === true
+      && text(n.keineVertretungGrund, 10, 500);
+  }
+  return e.vertretungsModus === "mit_vertretung"
+    && text(e.dokumentationRef, 3, 300)
+    && Array.isArray(n.vereinbarungen)
+    && n.vereinbarungen.length >= 1
+    && n.vereinbarungen.every((v) => istObjekt(v) && text(v.fundstelle, 3, 300));
+}
+
+/**
+ * POST /api/einsatzauswertung-aktivierung (PB-37-Analog für 20.03 & 22.02).
+ * Nutzt denselben Mitbestimmungsnachweis (`einstellungen.mitbestimmungsnachweis`),
+ * unterstützt `mit_vertretung` (Dokumentationsreferenz Pflicht) und `ohne_vertretung`
+ * (ausdrückliche Erklärung Pflicht). Deaktivierung ist jederzeit ohne Fristsperre möglich.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a @param {any} [an] Schalter — nur für Prüfungen
+ */
+export async function einsatzAuswertungAktivierungAktion({ store, sitzung, rumpf, jetzt }, an = einsatzAuswertungAn()) {
+  const durch = "Einsatzauswertung Aktivierung";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `${durch} · ${e.daten.code}` });
+  if (an !== true) return ab(nein("einsatzauswertung-aus"));
+  if (istObjekt(sitzung) && sitzung.support === true) return ab(nein("keine-berechtigung"));
+  const sf = sitzungFehler(sitzung);
+  if (sf) return ab(nein(sf));
+  const aktivieren = istObjekt(rumpf) && rumpf.aktion === "aktivieren"
+    && nurFelder(rumpf, ["aktion", "nachweisStand", "rechtsgrundlage", "dokumentationRef", "ohneVertretungBestaetigt"])
+    && Number.isInteger(rumpf.nachweisStand) && rumpf.nachweisStand >= 1
+    && text(rumpf.rechtsgrundlage, 10, 1000);
+  const grundOk = !istObjekt(rumpf) || rumpf.grund === undefined || (typeof rumpf.grund === "string" && rumpf.grund.length <= 500);
+  const deaktivieren = istObjekt(rumpf) && rumpf.aktion === "deaktivieren" && nurFelder(rumpf, ["aktion", "grund"]) && grundOk;
+  if (!aktivieren && !deaktivieren) return ab(nein("anfrage-ungueltig"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const von = String(sitzung.person);
+  return schreibenMit({ store, sitzung, heute, ab, durch }, (m) => {
+    const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};
+    const e = istObjekt(ein[EINSATZ_AUSWERTUNG_FELD]) ? ein[EINSATZ_AUSWERTUNG_FELD] : {};
+    const verlauf = Array.isArray(e.verlauf) ? e.verlauf : [];
+    if (aktivieren) {
+      const n = gespeicherterNachweis(m);
+      if (!n) return { absage: nein("nachweis-fehlt") };
+      if (n.stand !== rumpf.nachweisStand) return { absage: nein("nachweis-geaendert") };
+      if (e.aktiv === true && einsatzAuswertungFreigegeben(m, true)) return { absage: nein("schon-aktiv") };
+      const rechtsgrundlage = rumpf.rechtsgrundlage.trim();
+      if (n.vertretung === "keine") {
+        if (!text(n.keineVertretungGrund, 10, 500)) return { absage: nein("nachweis-ungueltig") };
+        if (rumpf.dokumentationRef !== undefined) return { absage: nein("anfrage-ungueltig") };
+        if (rumpf.ohneVertretungBestaetigt !== true) return { absage: nein("erklaerung-fehlt") };
+        const eintrag = { aktion: "aktiviert", am, von, nachweisStand: n.stand, vertretungsModus: "ohne_vertretung",
+          ohneVertretungBestaetigt: true, rechtsgrundlage };
+        const neu = { aktiv: true, am, von, nachweisStand: n.stand, vertretungsModus: "ohne_vertretung",
+          ohneVertretungBestaetigt: true, rechtsgrundlage, verlauf: [...verlauf, eintrag] };
+        return { mandant: { ...m, einstellungen: { ...ein, [EINSATZ_AUSWERTUNG_FELD]: neu } },
+          daten: { aktiv: true, vertretungsModus: "ohne_vertretung", nachweisStand: n.stand } };
+      }
+      if (!Array.isArray(n.vereinbarungen) || !n.vereinbarungen.length
+        || !n.vereinbarungen.every((v) => istObjekt(v) && text(v.fundstelle, 3, 300))) return { absage: nein("nachweis-ungueltig") };
+      if (rumpf.ohneVertretungBestaetigt !== undefined) return { absage: nein("anfrage-ungueltig") };
+      if (!text(rumpf.dokumentationRef, 3, 300)) return { absage: nein("dokumentation-fehlt") };
+      const dokumentationRef = rumpf.dokumentationRef.trim();
+      const eintrag = { aktion: "aktiviert", am, von, nachweisStand: n.stand, vertretungsModus: "mit_vertretung",
+        dokumentationRef, rechtsgrundlage };
+      const neu = { aktiv: true, am, von, nachweisStand: n.stand, vertretungsModus: "mit_vertretung",
+        dokumentationRef, rechtsgrundlage, verlauf: [...verlauf, eintrag] };
+      return { mandant: { ...m, einstellungen: { ...ein, [EINSATZ_AUSWERTUNG_FELD]: neu } },
+        daten: { aktiv: true, vertretungsModus: "mit_vertretung", nachweisStand: n.stand } };
+    }
+    if (e.aktiv !== true) return { absage: nein("nicht-aktiv") };
+    const grund = typeof rumpf.grund === "string" ? rumpf.grund.trim() : "";
+    const neu = { ...e, aktiv: false, verlauf: [...verlauf, { aktion: "deaktiviert", am, von, ...(grund ? { grund } : {}) }] };
+    return { mandant: { ...m, einstellungen: { ...ein, [EINSATZ_AUSWERTUNG_FELD]: neu } }, daten: { aktiv: false } };
   });
 }

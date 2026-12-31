@@ -1347,6 +1347,9 @@ export function entwurfsmodellAusGespeichert(altM, neuM) {
     if (hat(altE, f)) e[f] = altE[f];
     else delete e[f];
   }
+  /* E7.3: einsatzAuswertung ebenso — nur über POST /api/einsatzauswertung-aktivierung (PB-37-Analog). */
+  if (hat(altE, "einsatzAuswertung")) e.einsatzAuswertung = altE.einsatzAuswertung;
+  else delete e.einsatzAuswertung;
   return { ...neuM, einstellungen: e };
 }
 /**
@@ -1368,8 +1371,8 @@ export function entwurfsmodellVerwerfen(m) {
   if (!istObjekt(m)) return m;
   const aus = { ...m };
   for (const f of ENTWURFSMODELL_SERVERFELDER) delete aus[f];
-  if (istObjekt(aus.einstellungen) && (hat(aus.einstellungen, ENTWURFSMODELL_MARKE) || hat(aus.einstellungen, "mitbestimmungsnachweis"))) {
-    const { [ENTWURFSMODELL_MARKE]: _weg, mitbestimmungsnachweis: _mw, ...rest } = aus.einstellungen; // eslint-disable-line no-unused-vars
+  if (istObjekt(aus.einstellungen) && (hat(aus.einstellungen, ENTWURFSMODELL_MARKE) || hat(aus.einstellungen, "mitbestimmungsnachweis") || hat(aus.einstellungen, "einsatzAuswertung"))) {
+    const { [ENTWURFSMODELL_MARKE]: _weg, mitbestimmungsnachweis: _mw, einsatzAuswertung: _ea, ...rest } = aus.einstellungen; // eslint-disable-line no-unused-vars
     aus.einstellungen = rest;
   }
   return aus;

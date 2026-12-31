@@ -23,6 +23,7 @@ import { zufallscode } from "../werkzeug/qa-abnahme/seed-qa.mjs";
 import { VERSION as BESTAND_VERSION } from "../server/lib/leerbetrieb.mjs";
 import { betriebstag, montagDerWoche } from "../server/lib/betriebszeit.mjs";
 import { addDays } from "../src/regelwerk.js";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 import { hotp, base32Dekodieren, schrittZu, verschluesseln } from "../server/lib/zweifaktor.mjs";
 import { rollenZweifaktorId } from "../server/lib/betreiber-zweifaktor.mjs";
 import { bestaetigtSchluessel, codeSchluessel } from "../server/lib/mailbestaetigung.mjs";
@@ -150,6 +151,7 @@ function baueSynthetischenMandanten() {
       wochenbeginn: "montag",
       ruhezeitStunden: 11,
       urlaubsanspruch: 30,
+      ...einsatzOptInEinstellungen({ von: "p-leit" }),
     },
     module: { klinik: { aktiv: false }, pflege: { aktiv: true } },
     standorte: [

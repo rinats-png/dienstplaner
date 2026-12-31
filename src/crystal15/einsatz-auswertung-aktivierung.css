@@ -1,0 +1,95 @@
+/* Crystal 1.5 — 2-Schritt-Opt-in-Karte für Einsatzauswertung & Nachweise (E7.3, PB-37-Analog).
+   Ausschließlich --v4-* Tokens, 0 Farb-Literale, 0 Form-Literale, 320px-sicher. */
+
+.c15-ea-akt {
+  padding: 18px;
+  font-size: 13.5px;
+  color: var(--v4-dim);
+  line-height: 1.55;
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.c15-ea-abschnitt {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--v4-line);
+}
+
+.c15-ea-ueberschrift {
+  margin: 0;
+  color: var(--v4-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.c15-ea-status {
+  color: var(--v4-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.c15-ea-warn {
+  color: var(--v4-text);
+  padding: 10px 12px;
+  border-left: 3px solid var(--v4-warn);
+  background: var(--v4-flaeche);
+  border-radius: var(--v4-r-klein);
+  overflow-wrap: anywhere;
+}
+
+.c15-ea-box {
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  padding: 12px;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.c15-ea-feld {
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.c15-ea-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--v4-text);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.c15-ea-check input[type="checkbox"] {
+  min-width: 24px;
+  min-height: 24px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.c15-ea-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.c15-ea-aktionen > button {
+  min-height: 44px;
+}
+
+.c15-ea-meta {
+  display: grid;
+  gap: 4px;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}

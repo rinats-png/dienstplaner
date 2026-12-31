@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { umgebung, stab } from "./hilfen/auswertung-raum.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 import { auswertungSchalterSetzen, auswertungAn } from "../src/lib/auswertung-schalter.js";
 import { VorgabenProbelauf } from "../src/komponenten/vorgaben-probelauf.jsx";
 import { LeitstandHinweise, NICHT_BEWERTET } from "../src/komponenten/leitstand-hinweise.jsx";
@@ -159,7 +160,8 @@ describe("GET /api/bestand meldet die Kennzeichen (echter Handler)", () => {
     U = await umgebung();
     daten = (await import("../server/funktionen/daten.mjs")).default;
     const g = baueLeerenBetrieb({ name: "T", branche: "pflege", email: "x@example.org", land: "HE", raum: "r" });
-    g.mandanten[0] = { ...g.mandanten[0], id: "m1", status: "aktiv", personen: stab(g.mandanten[0].einheiten[0].id) };
+    g.mandanten[0] = { ...g.mandanten[0], id: "m1", status: "aktiv", personen: stab(g.mandanten[0].einheiten[0].id),
+      einstellungen: { ...(g.mandanten[0].einstellungen || {}), ...einsatzOptInEinstellungen() } };
     r = await U.raum("auswertungskarten", g);
   }, 180000);
   afterAll(async () => { for (const s of SCHALTER) delete process.env[s]; await U?.aufraeumen(); });

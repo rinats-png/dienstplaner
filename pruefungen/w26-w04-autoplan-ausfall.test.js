@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 
 globalThis.React = React;
 vi.setConfig({ testTimeout: 30000 });
@@ -126,6 +127,7 @@ const bauBestand = (modus = "knopfdruck") => ({
     vorgaben: [],
     anfragen: [],
     einstellungen: {
+      ...einsatzOptInEinstellungen(),
       kiSteuerung: {
         ...kiSteuerungAn(),
         planerModus: { modus, am: AM, vonRolle: "leitung" },

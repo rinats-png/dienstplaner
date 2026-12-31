@@ -15,6 +15,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mappe } from "./import-parser-hilfen.mjs";
+import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
 
 const sperrHaken = vi.hoisted(() => ({ vor: null }));
 vi.mock("../server/lib/raumsperre.mjs", async (original) => {
@@ -60,7 +61,7 @@ const basisBetrieb = (id, personen, mehr = {}) => ({
   id, name: `Testbetrieb ${id}`, status: "aktiv", einheiten: [{ id: "e1", name: "Bereich 1", versatz: 0 }],
   standorte: [], zyklus: { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"] },
   dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
-  qualifikationen: [], einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 }, personen,
+  qualifikationen: [], einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, ...einsatzOptInEinstellungen() }, personen,
   abweichungen: {}, abwesenheiten: [], erfassung: {}, einstempeln: {}, anfragen: [], nachrichten: [], bestaetigungen: [], ...mehr,
 });
 const tokenFuer = async (raum, personId, rolle, mandantId = "m1") =>
