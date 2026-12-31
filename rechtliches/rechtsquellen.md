@@ -47,7 +47,7 @@
 | ADR (Gefahrgutrecht Straße) | BMDV / UNECE (noch nicht abgerufen) | Branchenpaket Logistik (Prüfpunkt) | nicht gegengeprüft |
 | BetrSichV | https://www.gesetze-im-internet.de/betrsichv_2015/ | Branchenpakete Industrie / Technik (Prüfpunkt) | nicht gegengeprüft |
 | § 43b SGB XI | https://www.gesetze-im-internet.de/sgb_11/__43b.html | Pflege / Betreuungskräfte (Prüfpunkt) | nicht gegengeprüft |
-| §§ 14b, 19 UStG | https://www.gesetze-im-internet.de/ustg_1980/ | AGB § 4, Abrechnung / Aufbewahrung (B-04) | nicht gegengeprüft |
+| §§ 14b, 15, 19 UStG | https://www.gesetze-im-internet.de/ustg_1980/ | AGB § 4, Abrechnung / Vorsteuerabzug / Aufbewahrung (B-04 entschieden 31.12.2026: Regelbesteuerung, keine Kleinunternehmerregelung nach § 19 UStG) | nicht gegengeprüft |
 | § 312j BGB | https://www.gesetze-im-internet.de/bgb/__312j.html | Online-Buchung / Bestellfluss (derzeit deaktiviert) | nicht gegengeprüft |
 | § 393 SGB V | https://www.gesetze-im-internet.de/sgb_5/__393.html | Cloud-Nutzung im Gesundheitswesen (Klinik/Pflege, P-25) | nicht gegengeprüft |
 

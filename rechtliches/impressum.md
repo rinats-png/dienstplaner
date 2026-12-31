@@ -31,7 +31,7 @@ Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS 
 
 Eine Eintragung in das Handelsregister besteht nicht (Betreiberangabe 09.12.2026); Registergericht und Registernummer entfallen.
 
-Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Betreiberangabe 09.12.2026).
+Eine Umsatzsteuer-Identifikationsnummer wurde noch nicht zugeteilt (in Beantragung; Regelbesteuerung ab steuerlichem Unternehmensbeginn gemäß Betreiberentscheidung vom 31.12.2026, keine Kleinunternehmerregelung nach § 19 UStG).
 
 ## Inhaltlich Verantwortliche nach § 18 Abs. 2 MStV
 
@@ -55,6 +55,6 @@ Die von uns erstellten Inhalte und Werke unterliegen dem deutschen Urheberrecht.
 
 - Name, Geschäftsbezeichnung (`CENTRIC Dienstplanung`) und Anschrift des Einzelunternehmens gegen die tatsächlichen Verhältnisse abgleichen. [OFFEN: persönliche Abzeichnung bei Gewerbeanmeldung nach § 14 GewO]
 - Erreichbarkeit von Telefon (E-Mail-Empfang am 29.12.2026 real bestätigt) tatsächlich testen (B-02). [OFFEN: Testanruf durch Betreiber nicht protokolliert]
-- Aktuellen Stand von Handelsregister, USt-IdNr., Wirtschafts-Identifikationsnummer (§ 5 Abs. 1 Nr. 6 DDG, B-03) und etwaiger Aufsichtsbehörde/berufsrechtlicher Pflichtangaben (§ 5 Abs. 1 Nr. 3, 5 DDG) bestätigen; keine Finanzamt-Steuernummer, IBAN/BIC oder pauschale Kleinunternehmerangabe ins Impressum. [OFFEN: steuerliche/registerrechtliche Rückmeldung nach Gründung und ELSTER-Erfassung ausstehend]
+- Aktuellen Stand von Handelsregister, USt-IdNr. ([OFFEN: USt-IdNr. nach amtlicher Zuteilung eintragen]; B-04 entschieden 31.12.2026: Regelbesteuerung ab steuerlichem Unternehmensbeginn, 19 % USt DE SaaS, keine Kleinunternehmerregelung nach § 19 UStG, Vorsteuerabzug soweit zulässig), Wirtschafts-Identifikationsnummer (§ 5 Abs. 1 Nr. 6 DDG, B-03) und etwaiger Aufsichtsbehörde/berufsrechtlicher Pflichtangaben (§ 5 Abs. 1 Nr. 3, 5 DDG) bestätigen; keine Finanzamt-Steuernummer, IBAN/BIC oder pauschale Kleinunternehmerangabe ins Impressum. [OFFEN: steuerliche/registerrechtliche Rückmeldung nach ELSTER-Erfassung ausstehend]
 - Rechtliche Prüfung: Pflichtangaben Einzelunternehmen nach § 5 DDG, Entfallen des Abschnitts „Aufsichtsbehörde“, Verbraucherstreitbeilegung (P-04) und § 18 Abs. 2 MStV (P-06) (`docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`). [OFFEN: interne Betreiber-Abschlussprüfung ohne externe Rechtsberatung]
 - Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar. Das Website-Impressum und dieser Text müssen denselben Anbieter ausweisen.

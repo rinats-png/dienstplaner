@@ -4,7 +4,7 @@
 
 ## Teil 1 — Bestellformular
 
-**Anbieter:** CENTRIC Dienstplanung — Rinat Schmidt (Einzelunternehmen, handelnd im eigenen Namen), Berliner Straße 49, 64839 Münster, Deutschland (siehe `impressum.md` und `agb.md` § 1). Keine Handelsregistereintragung und keine Umsatzsteuer-Identifikationsnummer (Betreiberangabe 09.12.2026; `[OFFEN: aktueller Stand HR/USt-IdNr., W-IdNr. B-03 und USt-Status B-04 nach Gründung/ELSTER bestätigen]`).
+**Anbieter:** CENTRIC Dienstplanung — Rinat Schmidt (Einzelunternehmen, handelnd im eigenen Namen), Berliner Straße 49, 64839 Münster, Deutschland (siehe `impressum.md` und `agb.md` § 1). Keine Handelsregistereintragung (Betreiberangabe 09.12.2026); Regelbesteuerung ab steuerlichem Unternehmensbeginn, keine Kleinunternehmerregelung nach § 19 UStG, sämtliche B2B-Preise netto zzgl. gesetzlicher Umsatzsteuer (19 % für deutsche SaaS-Abonnements; Vorsteuerabzug soweit zulässig; B-04 entschieden am 31.12.2026). Umsatzsteuer-Identifikationsnummer in Beantragung (`[OFFEN: USt-IdNr. nach amtlicher Zuteilung eintragen]`; `[OFFEN: aktueller Stand HR und W-IdNr. B-03 nach ELSTER bestätigen]`).
 
 **Kunde:** [vom Kunden auszufüllen: Firma, Rechtsform, Anschrift, vertretungsberechtigte Person] — Der Kunde bestätigt hier, Unternehmer im Sinne des § 14 BGB zu sein (AGB § 1 Abs. 2): ☐ ja.
 
