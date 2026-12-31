@@ -849,7 +849,7 @@
     },
     "CENTRIC_KI_MODUS": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (Wave-25H: optionaler Modus für KI-Gateway/Batch-Nachtlauf; nur exaktes an zusammen mit CENTRIC_KI_NACHTLAUF_AN=1 und offenem Gemini-Gate wirksam; Vorgabe aus)"
+      "quelle": "server/lib/intelligence/gateway/schalter.mjs, server/lib/intelligence/hilfe/gateway.mjs, server/funktionen/hilfe.mjs, server/funktionen/daten.mjs, server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (nur exaktes an erforderlich für alle 19 KI-Funktionen über laufenderKiDispatcher(), hilfeGateway() und POST /api/leitstand-hinweise sowie — zusammen mit CENTRIC_KI_NACHTLAUF_AN=1 — für den Batch-Nachtlauf; jeweils zusätzlich offenes Gemini-Gate und Notschalter; Vorgabe aus)"
     },
     "CENTRIC_KI_NACHTLAUF_AN": {
       "klasse": "schalter-aus",

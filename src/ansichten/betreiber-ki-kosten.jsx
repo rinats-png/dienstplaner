@@ -1022,7 +1022,33 @@ export function normalisierePraxistest(roh) {
   const statusKey = String(roh.effektiverStatus || roh.status || "").trim().toLowerCase();
   const prepaidBasisEuro = mikroZuEuro(roh.prepaidBasisMikro);
   const gcpGuthabenEuro = mikroZuEuro(roh.gcpGuthabenMikro);
-  const geschuetzteRestreserveEuro = mikroZuEuro(roh.geschuetzteRestreserveMikro);
+  const konfigRoh = (roh.konfig && typeof roh.konfig === "object" && !Array.isArray(roh.konfig)) ? roh.konfig : {};
+  const geschuetzteRestreserveMikro = istZahl(roh.geschuetzteRestreserveMikro)
+    ? roh.geschuetzteRestreserveMikro
+    : konfigRoh.geschuetzteRestreserveMikro;
+  const geschuetzteRestreserveEuro = mikroZuEuro(geschuetzteRestreserveMikro);
+  const technischeKiPruefungBudgetMikro = istZahl(roh.technischeKiPruefungBudgetMikro)
+    ? roh.technischeKiPruefungBudgetMikro
+    : konfigRoh.technischeKiPruefungBudgetMikro;
+  const technischeKiPruefungBudgetEuro = mikroZuEuro(technischeKiPruefungBudgetMikro);
+  const techZulMikro = istZahl(roh.technischeKiPruefungZulaessigerVerbrauchMikro)
+    ? roh.technischeKiPruefungZulaessigerVerbrauchMikro
+    : (istZahl(konfigRoh.technischeKiPruefungZulaessigerVerbrauchMikro)
+      ? konfigRoh.technischeKiPruefungZulaessigerVerbrauchMikro
+      : null);
+  const technischeKiPruefungZulaessigerVerbrauchEuro = techZulMikro !== null ? mikroZuEuro(techZulMikro) : 0;
+  const technischeKiPruefungStatus = typeof roh.technischeKiPruefungStatus === "string" && roh.technischeKiPruefungStatus
+    ? roh.technischeKiPruefungStatus
+    : (typeof konfigRoh.technischeKiPruefungStatus === "string" && konfigRoh.technischeKiPruefungStatus
+      ? konfigRoh.technischeKiPruefungStatus
+      : "gesperrt_teststopp");
+  const technischeKiPruefungFreigegeben = roh.technischeKiPruefungFreigegeben === true
+    || konfigRoh.technischeKiPruefungFreigegeben === true;
+  const geschuetzterGesamtSockelEuro = istZahl(roh.geschuetzterGesamtSockelMikro)
+    ? mikroZuEuro(roh.geschuetzterGesamtSockelMikro)
+    : ((istZahl(geschuetzteRestreserveMikro) && istZahl(technischeKiPruefungBudgetMikro))
+      ? mikroZuEuro(geschuetzteRestreserveMikro + technischeKiPruefungBudgetMikro)
+      : geschuetzteRestreserveEuro);
   const gesamtBudgetEuro = mikroZuEuro(roh.gesamtBudgetMikro);
   const gesamtVerbrauchtEuro = mikroZuEuro(roh.gesamtVerbrauchtMikro);
   const gesamtRestEuro = (istZahl(roh.gesamtBudgetMikro) && istZahl(roh.gesamtVerbrauchtMikro))
@@ -1079,6 +1105,11 @@ export function normalisierePraxistest(roh) {
     gcpGuthabenEuro,
     automatischeAufladungAktiv: typeof roh.automatischeAufladungAktiv === "boolean" ? roh.automatischeAufladungAktiv : null,
     geschuetzteRestreserveEuro,
+    technischeKiPruefungBudgetEuro,
+    technischeKiPruefungStatus,
+    technischeKiPruefungFreigegeben,
+    technischeKiPruefungZulaessigerVerbrauchEuro,
+    geschuetzterGesamtSockelEuro,
     gesamtBudgetEuro,
     gesamtVerbrauchtEuro,
     gesamtRestEuro,
@@ -1218,7 +1249,7 @@ function PraxistestBudgetKarte({ praxistest }) {
           </h3>
           <div className="c15-kik-pt-kpi-raster">
             <article className="c15-kik-kpi" data-testid="ki-pt-prepaid">
-              <span className="c15-kik-kpi-label">Prepaid</span>
+              <span className="c15-kik-kpi-label">Summe Business Prepaid</span>
               <strong className="c15-kik-kpi-wert">{formatEuro(pt.prepaidBasisEuro)}</strong>
             </article>
             <article className="c15-kik-kpi" data-testid="ki-pt-gcp">
@@ -1233,6 +1264,17 @@ function PraxistestBudgetKarte({ praxistest }) {
               <div className="c15-kik-pt-pill-wert">
                 <StatusPill tone={autoPill.tone} label={autoPill.label} icon={autoPill.icon} />
               </div>
+            </article>
+            <article className="c15-kik-kpi" data-testid="ki-pt-budget">
+              <span className="c15-kik-kpi-label">Praxistest-Budget</span>
+              <strong className="c15-kik-kpi-wert">{formatEuro(pt.gesamtBudgetEuro)}</strong>
+            </article>
+            <article className="c15-kik-kpi" data-testid="ki-pt-techpruefung">
+              <span className="c15-kik-kpi-label">Technische KI-Prüfung</span>
+              <strong className="c15-kik-kpi-wert">{formatEuro(pt.technischeKiPruefungBudgetEuro)}</strong>
+              <span className="c15-kik-kpi-sub">
+                gesperrt bis Testfreigabe · zulässiger Verbrauch {formatEuro(pt.technischeKiPruefungZulaessigerVerbrauchEuro)}
+              </span>
             </article>
             <article className="c15-kik-kpi c15-kik-kpi--ok" data-testid="ki-pt-reserve">
               <span className="c15-kik-kpi-label">Geschützte Restreserve</span>

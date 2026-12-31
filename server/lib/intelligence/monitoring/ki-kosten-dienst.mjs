@@ -1113,10 +1113,26 @@ function praxistestWarnungenErzeugen(pt, standIso) {
       if (typeof w === "number" && Number.isFinite(w)) stufen.add(w);
     }
   }
-  const reserveFloorMikro = Number.isSafeInteger(pt.konfig?.geschuetzteRestreserveMikro)
-    && pt.konfig.geschuetzteRestreserveMikro >= 0
-    ? pt.konfig.geschuetzteRestreserveMikro
-    : PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+  const reserveFloorMikro = Number.isSafeInteger(pt.geschuetzterGesamtSockelMikro)
+    && pt.geschuetzterGesamtSockelMikro >= 0
+    ? pt.geschuetzterGesamtSockelMikro
+    : (() => {
+      const rest = Number.isSafeInteger(pt.konfig?.geschuetzteRestreserveMikro)
+        && pt.konfig.geschuetzteRestreserveMikro >= 0
+        ? pt.konfig.geschuetzteRestreserveMikro
+        : null;
+      const tech = Number.isSafeInteger(pt.konfig?.technischeKiPruefungBudgetMikro)
+        && pt.konfig.technischeKiPruefungBudgetMikro >= 0
+        ? pt.konfig.technischeKiPruefungBudgetMikro
+        : (Number.isSafeInteger(pt.technischeKiPruefungBudgetMikro) && pt.technischeKiPruefungBudgetMikro >= 0
+          ? pt.technischeKiPruefungBudgetMikro
+          : 0);
+      if (rest !== null) {
+        const summe = rest + tech;
+        return Number.isSafeInteger(summe) ? summe : PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+      }
+      return PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+    })();
   const restPrepaidMikro = Number.isSafeInteger(pt.restPrepaidMikro) ? pt.restPrepaidMikro : null;
   const reserveErreicht = pt.hardStopGrund === "restreserve_erreicht"
     || (restPrepaidMikro !== null
