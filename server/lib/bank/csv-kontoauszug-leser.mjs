@@ -10,7 +10,8 @@
    - RFC-4180-konformer linearer Tokenizer (BOM, `;`/`,` Auto-Erkennung,
      quotierte Felder inkl. eingebetteter Trennzeichen/Zeilenumbrüche, `""`).
    - Exakte Ganzzahl-Cent-Arithmetik per BigInt (keine Gleitkomma-Rundung).
-   - Neutralisierung von CSV-Formel-Injection (`=`, `+`, `-`, `@`, `\t`, `\r`)
+   - Neutralisierung von CSV-Formel-Injection (`=`, `+`, `-`, `@`, `\t`, `\r`
+     sowie Vollbreiten-Varianten `\uFF1D`/`\uFF0B`/`\uFF0D`/`\uFF20`)
      ausschließlich auf Text-Anzeigefeldern; Vorzeichen numerischer Beträge
      bleiben beim Parsen unverändert erhalten.
    - Deterministischer SHA-256-Inhaltshash für Duplikat-Erkennung.

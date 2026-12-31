@@ -462,14 +462,27 @@ function batchSchluessel(ntry, sha256, idx, scope) {
   return `${scope}|${basis}`;
 }
 
+function betragEuroZuCentHalfUp(betragEuro) {
+  const n = Number(betragEuro);
+  if (!Number.isFinite(n) || n === 0) return null;
+  const abs = Number(Math.abs(n).toPrecision(15));
+  const cent = (n < 0 ? -1 : 1) * Math.floor(abs * 100 + 0.5 + 1e-12);
+  return Number.isSafeInteger(cent) ? cent : null;
+}
+
 function einzelTxKeys(ntry, tx, txIdx, sha256, ntryIdx, scope, istEinzelBuchung) {
+  const hatBankRef = Boolean(tx.acctSvcrRef || ntry.acctSvcrRef || ntry.ntryRef);
   const basis = tx.acctSvcrRef || ntry.acctSvcrRef || ntry.ntryRef || `${sha256.slice(0, 16)}:${ntryIdx}`;
   const fein = tx.txId || (istEchteEndToEnd(tx.endToEndId) ? tx.endToEndId : `idx${txIdx}`);
   const keys = [`${scope}|${ntry.cdtDbtInd}|${basis}|${fein}|${tx.betragCent}`];
   const stabileRef = tx.acctSvcrRef || ntry.acctSvcrRef || null;
+  const ccy = waehrungNorm(tx.waehrung || ntry.waehrung) || "";
   if (istEinzelBuchung && stabileRef) {
-    const ccy = waehrungNorm(tx.waehrung || ntry.waehrung) || "";
     keys.push(`${scope}|single|${ntry.cdtDbtInd}|${stabileRef}|${tx.betragCent}|${ccy}`);
+  }
+  if (!hatBankRef && istEchteEndToEnd(tx.endToEndId)) {
+    const buchungsDatum = typeof ntry.buchungsDatum === "string" ? ntry.buchungsDatum : "";
+    keys.push(`${scope}|e2e|${ntry.cdtDbtInd}|${tx.endToEndId}|${tx.betragCent}|${ccy}|${buchungsDatum}`);
   }
   return keys;
 }
@@ -1637,12 +1650,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
       if (!z || typeof z !== "object") continue;
       const betragCent = Number.isSafeInteger(z.betragCent)
         ? z.betragCent
-        : (() => {
-          const n = Number(z.betragEuro);
-          if (!Number.isFinite(n) || n === 0) return null;
-          const abs = Number(Math.abs(n).toPrecision(15));
-          return (n < 0 ? -1 : 1) * Math.floor(abs * 100 + 0.5 + 1e-12);
-        })();
+        : betragEuroZuCentHalfUp(z.betragEuro);
       if (!betragCent || betragCent <= 0) continue;
       let zielRechnungId = z.rechnungId || null;
       if (!zielRechnungId && typeof z.referenz === "string" && z.referenz.trim()) {
@@ -1767,12 +1775,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     const scopedMandantId = filterMandant ? (rl.mandantId || filterMandant) : rl.mandantId;
     const betragCent = Number.isSafeInteger(rl.betragCent)
       ? rl.betragCent
-      : (() => {
-        const n = Number(rl.betragEuro);
-        if (!Number.isFinite(n) || n === 0) return null;
-        const abs = Number(Math.abs(n).toPrecision(15));
-        return (n < 0 ? -1 : 1) * Math.floor(abs * 100 + 0.5 + 1e-12);
-      })();
+      : betragEuroZuCentHalfUp(rl.betragEuro);
     if (!betragCent || betragCent <= 0) continue;
     if (!rl.rechnungId) {
       const gebCent = Number.isSafeInteger(rl.gebuehrenCent)

@@ -23,6 +23,7 @@ import {
 import { testrechnungSummenBerechnen } from "../server/lib/testrechnung-html.mjs";
 import { xrechnungXmlErzeugen } from "../server/lib/abrechnung/rechnung-pdf-erechnung.mjs";
 import {
+  bankImportVerarbeiten,
   abgleichMitAbrechnungSynchronisieren,
   ABRECHNUNG_ZUSTAND_KEY,
 } from "../server/lib/bank/bank-abgleich.mjs";
@@ -280,5 +281,57 @@ describe("W30-W07 Track-B Restlücken-Regressionen", () => {
     const nach = mem.get(ABRECHNUNG_ZUSTAND_KEY);
     expect(nach.buchungen).toHaveLength(1);
     expect(nach.buchungen[0].betragCent).toBe(101);
+  });
+
+  it("W-R14: camt.053-Re-Export mit neuer MsgId ohne AcctSvcrRef/NtryRef dedupliziert über EndToEndId", async () => {
+    const mem = new Map();
+    const store = {
+      async get(k) { return mem.get(k) ?? null; },
+      async setJSON(k, v) { mem.set(k, v); },
+    };
+    const makeCamt = (msgId) => `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>${msgId}</MsgId><CreDtTm>2027-02-10T08:00:00Z</CreDtTm></GrpHdr>
+    <Stmt><Id>S1</Id><Acct><Id><IBAN>DE89370400440532013000</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2027-02-10</Dt></BookgDt>
+        <NtryDtls><TxDtls><Refs><EndToEndId>E2E-W30-DEDUP-1</EndToEndId></Refs><RmtInf><Ustrd>RE-2027-W30</Ustrd></RmtInf></TxDtls></NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>`;
+    const rechnungen = [{
+      id: "re-w30-camt",
+      mandantId: "m-w30-camt",
+      rechnungsNummer: "RE-2027-W30",
+      endToEndId: "E2E-W30-DEDUP-1",
+      bruttoCent: 11900,
+      waehrung: "EUR",
+      ausgestelltAm: "2027-02-01",
+      faelligAm: "2027-02-15",
+    }];
+    const erst = await bankImportVerarbeiten({
+      store,
+      xml: makeCamt("MSG-W30-CAMT-1"),
+      rechnungen,
+      mandantId: "m-w30-camt",
+      jetzt: "2027-02-10T09:00:00Z",
+    });
+    expect(erst.ok).toBe(true);
+    expect(erst.status).toBe("abgeschlossen");
+    expect(erst.zusammenfassung.duplikateUebersprungen).toBe(0);
+
+    const zweit = await bankImportVerarbeiten({
+      store,
+      xml: makeCamt("MSG-W30-CAMT-2"),
+      rechnungen,
+      mandantId: "m-w30-camt",
+      jetzt: "2027-02-10T09:05:00Z",
+    });
+    expect(zweit.ok).toBe(true);
+    expect(zweit.status).toBe("abgeschlossen");
+    expect(zweit.zusammenfassung.duplikateUebersprungen).toBe(1);
+    expect(zweit.zusammenfassung.klaerungen).toBe(0);
   });
 });
