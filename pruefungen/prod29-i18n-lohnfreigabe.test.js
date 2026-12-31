@@ -3,7 +3,7 @@
 
    1. ID 82: Vollständigkeit, Platzhalter-Parität (2026/2027/Schaltjahr 2028),
       HTML/BiDi-Schutz & UI-geprueft: false-Hinweis in en/pl/tr.
-   2. PB-33: § 13 JArbSchG Default-AUS & nicht-sperrender Hinweis (A-7).
+   2. PB-33: § 13 JArbSchG verbindliche 12-h-Sperre (E7.2, A-7) unabhängig vom Alt-Schalter.
    3. ID 08.04: Einzelrecht Lohnfreigabe >= 2027-02, Europe/Berlin-Mitternacht
       (2027-01-31T23:30Z = 2027-02-01T00:30+01:00) bei Karenz, Verfall,
       lohnfreigabeAusGespeichert, lohnStandardJetzt und UI-Anzeige sowie

@@ -4,8 +4,8 @@
    Prüft:
    - 82: F5-Vorlagen (en, pl, tr): Schlüssel- & Platzhalter-Parität, keine leeren Texte,
          keine fehlerhaften HTML-Escapes, konsistente Höflichkeitsform (tr), lang-Attribute (WCAG 3.1.2).
-   - PB-33: JArbSchG § 13 als klarer Hinweis ohne Sperre („rechtlich noch offen“),
-         Info-Darstellung statt Warnfarbe in Prüfung/Übersicht/Lagebild, Zählung in Monatskopf & Startkachel.
+   - PB-33: JArbSchG § 13 als harte 12-h-Sperre (E7.2),
+         Sperr-Darstellung in Prüfung, Info-Stil in Übersicht/Lagebild, Zählung in Monatskopf & Startkachel.
    - 01.03 / 70: konsistente Kontaktadresse & Anliegen-Labels in App/Kontakt-Eingang,
          GOOGLE_ADS_ENABLED=false und buchung_aktiv/buchungAktiv=false unverändert.
    ========================================================================== */
@@ -118,7 +118,7 @@ describe("82: F5-Sprachvorlagen (en, pl, tr) und A11y-Sprachkennzeichnung", () =
   });
 });
 
-describe("PB-33: JArbSchG § 13 UI-Klarheit (Hinweis ohne Sperre)", () => {
+describe("PB-33: JArbSchG § 13 UI-Klarheit (harte 12-h-Sperre, E7.2)", () => {
   const jugendBetrieb = () => {
     const m = structuredClone(demobestand().mandanten[0]);
     m.dienstarten = [
