@@ -1,14 +1,17 @@
 /* ==========================================================================
-   JArbSchG § 13 — FREIZEIT DER JUGENDLICHEN (W205, A-7) — dunkel, Vorgabe AUS
+   JArbSchG § 13 — FREIZEIT DER JUGENDLICHEN (W205, A-7; E7.2 verbindlich hart)
 
    „Nach Beendigung der täglichen Arbeitszeit dürfen Jugendliche nicht vor Ablauf einer ununterbrochenen Freizeit von
-   mindestens 12 Stunden beschäftigt werden.“ Die Planprüfung (engine/befunde.mjs) meldet eine kürzere Freizeit als
-   HINWEIS (schwere „info“, Gruppe „Schutzvorschriften“), nur mit Schalter:
+   mindestens 12 Stunden beschäftigt werden.“
 
-   CENTRIC_JARBSCHG13_HINWEIS  Nur genau `true` schaltet ein. Der Server meldet ihn im GET /api/bestand
-                 (`jugendFreizeitHinweis: true`); die Oberfläche setzt ihn daraus (src/speicher.js) — fehlt die Angabe,
-                 bleibt er dort aus. Ob die Regel hart gilt (Sperre der Einteilung) oder als Hinweis, ist NICHT
-                 entschieden (Betreiberfrage); bis dahin nur der Hinweis, auch eingeschaltet erst nach Freigabe.
+   Betreiberentscheidung E7.2 (2026-12-31): Die konservative 12-Stunden-Grenze (720 min) gilt als verbindliche
+   Produkteinstellung dauerhaft HART für alle Personen unter 18 Jahren am Schichttag (Europe/Berlin) — über alle
+   Planungs-, Prüf-, Tausch-, Ersatz-, Selbstplanungs- und Übernahmepfade hinweg, unabhängig vom Alt-Schalter
+   CENTRIC_JARBSCHG13_HINWEIS.
+
+   CENTRIC_JARBSCHG13_HINWEIS  Alt-/Kompatibilitätsschalter (nur genau `true`). Der Server meldet ihn weiter im
+                 GET /api/bestand (`jugendFreizeitHinweis: true`), die Oberfläche übernimmt ihn (src/speicher.js).
+                 Er steuert NICHT mehr die 12-h-Sperre; diese wirkt nach E7.2 immer.
 
    Läuft auf Server und in der Oberfläche (dieselbe Engine): process.env nur, wenn es ihn gibt.
    ========================================================================== */

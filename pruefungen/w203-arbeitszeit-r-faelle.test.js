@@ -118,21 +118,24 @@ describe("R-10 Verhältnis zu JArbSchG und MuSchG", () => {
     expect(ruhezeitVerletzt({}, MO, SPAET_1830, FRUEH)).toBe(false);
   });
   afterEach(() => { delete process.env.CENTRIC_JARBSCHG13_HINWEIS; jugendfreizeitSetzen(undefined); });
-  it("heute (PB-33, einsatz.mjs): ruheNachEinsatz/ruheFolge melden 11 bis < 12 h für Jugendliche konsistent zu befunde.mjs nur als Hinweis (ohne Sperre, hinter Schalter)", () => {
+  it("heute (PB-33 / E7.2, einsatz.mjs): ruheNachEinsatz/ruheFolge sperren 11 bis < 12 h für Jugendliche hart (unabhängig vom Alt-Schalter)", () => {
     const ende = "2026-12-07T17:30:00Z", start115 = "2026-12-08T05:00:00Z", start105 = "2026-12-08T04:00:00Z";
-    expect(ruheNachEinsatz(ende, start115, { jugendlich: true }).befund).toBeUndefined();
+    expect(ruheNachEinsatz(ende, start115, { jugendlich: true })).toMatchObject({
+      bewertbar: true, stunden: 11.5, noetigStunden: 12, unterschritten: true,
+      befund: { art: "schutz", schwere: "danger", code: EINSATZ_BEFUND.JUGEND_FREIZEIT },
+    });
     process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
     expect(ruheNachEinsatz(ende, start115, { jugendlich: true })).toMatchObject({
-      bewertbar: true, stunden: 11.5, noetigStunden: 11, unterschritten: false,
-      befund: { art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT },
+      bewertbar: true, stunden: 11.5, noetigStunden: 12, unterschritten: true,
+      befund: { art: "schutz", schwere: "danger", code: EINSATZ_BEFUND.JUGEND_FREIZEIT },
     });
     expect(ruheNachEinsatz(ende, start105, { jugendlich: true })).toMatchObject({
-      bewertbar: true, stunden: 10.5, noetigStunden: 11, unterschritten: true,
+      bewertbar: true, stunden: 10.5, noetigStunden: 12, unterschritten: true,
+      befund: { art: "schutz", schwere: "danger", code: EINSATZ_BEFUND.JUGEND_FREIZEIT },
     });
-    expect(ruheNachEinsatz(ende, start105, { jugendlich: true }).befund).toBeUndefined();
     expect(ruheNachEinsatz(ende, start115, { jugendlich: false }).befund).toBeUndefined();
     expect(ruheFolge([{ startAm: "2026-12-07T09:30:00Z", endeAm: ende }, { startAm: start115, endeAm: "2026-12-08T13:00:00Z" }], { jugendlich: true })[0])
-      .toMatchObject({ unterschritten: false, befund: { art: "schutz", schwere: "info", code: EINSATZ_BEFUND.JUGEND_FREIZEIT } });
+      .toMatchObject({ unterschritten: true, noetigStunden: 12, befund: { art: "schutz", schwere: "danger", code: EINSATZ_BEFUND.JUGEND_FREIZEIT } });
   });
   it.todo("offen R-10: Bestätigung, dass Ausnahmen nach ArbZG die Schutzgesetze nie lockern (nichtFuer-Voraussetzungen genügen)");
   it.todo("Befund W203 (zur Entscheidung, kein R-Punkt): eigene Freizeitgrenze für Jugendliche nach JArbSchG § 13 in der Ruhezeitprüfung");

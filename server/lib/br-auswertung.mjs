@@ -55,7 +55,7 @@
    blockierten Prozess. Dauerhaft gespeichert wird nur das einmal ausgegebene
    Ist je Monat (brist:<raum>:<betrieb>:<monat>, siehe EINGEFROREN).
    ========================================================================== */
-import { addDays, between, dow, dauerAm, ruhezeitStunden, AUSGLEICH_WOCHEN, DURCHSCHNITT_TAG, HOECHST_TAG, ausgleichszeitraum, tagesgrenzeVerletzt } from "./regelwerk.mjs";
+import { addDays, between, dow, dauerAm, ruhezeitStunden, ruhezeitLageFuer, AUSGLEICH_WOCHEN, DURCHSCHNITT_TAG, HOECHST_TAG, ausgleichszeitraum, tagesgrenzeVerletzt } from "./regelwerk.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { dienstAm, einheitAm, imDienst, nachtAnteil, nachtschwelle, rufbereitschaft } from "./fachpruefung.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
@@ -256,9 +256,9 @@ export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
         if (nachtAnteil(x, einst) >= nachtschwelle(einst)) z.nachtdienste++;
         if (dow(d) === 6) z.sonntagsdienste++;
         if (!ruf && dauerAm(d, x) > 10) z.langeDienste++;                     // mit Zeitumstellung (2026-11-29)
-        /* Wie befunde.mjs (ruhezeitStunden, mit Zeitumstellung): ab Ende des letzten Abschnitts; abgeschlossen wie bisher. */
+        /* Wie befunde.mjs (ruhezeitStunden, mit Zeitumstellung; Jugendliche < 18: mind. 12 h nach E7.2 / § 13 JArbSchG). */
         if (vorher && !ruf && ruhezeitStunden(vorher.d, fz === undefined ? vorher.da : { ...vorher.da, zweiterAbschnitt: null }, x,
-          between(vorher.d, d)) < 11) z.ruhezeitUnter11++;
+          between(vorher.d, d)) < ruhezeitLageFuer(einst.ruhezeit, p, vorher.d).gesetzlich) z.ruhezeitUnter11++;
       }
       if (d < heute && ist && ist.bestaetigt) istZaehlen(p, d, x, eid);
       vorher = ruf ? vorher : { d, da: x };

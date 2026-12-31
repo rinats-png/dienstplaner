@@ -698,7 +698,7 @@ describe("P21 — 6. ArbZG § 5 (inkl. DST-Übergang) & JArbSchG § 13 (05.01, P
     expect(befunde[0].text).toContain("10");
   });
 
-  it("hält JArbSchG § 13 Vorgabe aus und meldet bei Aktivierung 12 h Freizeit nur für Minderjährige", () => {
+  it("hält JArbSchG § 13 nach E7.2 immer hart für Minderjährige (12 h); Alt-Schalter bleibt kompatibel", () => {
     expect(JUGEND_FREIZEIT_STUNDEN).toBe(12);
     expect(jugendfreizeitAn({})).toBe(false);
     expect(jugendfreizeitAn({ CENTRIC_JARBSCHG13_HINWEIS: "1" })).toBe(false);
@@ -717,16 +717,18 @@ describe("P21 — 6. ArbZG § 5 (inkl. DST-Übergang) & JArbSchG § 13 (05.01, P
       return { m, p };
     };
 
+    // Seit E7.2 (2026-12-31) immer hart gesperrt — auch ohne Alt-Schalter.
     const jungAus = bauen("2010-06-01");
-    expect(pruefen(jungAus.m, "2026-12-07", "2026-12-08").filter((b) => String(b.ref).includes("jarbschg13"))).toEqual([]);
+    const sperreOhne = pruefen(jungAus.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === jungAus.p.id && String(b.ref).includes("jarbschg13"));
+    expect(sperreOhne).toHaveLength(1);
+    expect(sperreOhne[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2026-12-08" });
 
     process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
     expect(jugendfreizeitAn()).toBe(true);
-    // Frisches Modellobjekt nach Schalterwechsel (pruefen() kann je Modellobjekt cachen).
     const jungAn = bauen("2010-06-01");
-    const hinweis = pruefen(jungAn.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === jungAn.p.id && String(b.ref).includes("jarbschg13"));
-    expect(hinweis).toHaveLength(1);
-    expect(hinweis[0]).toMatchObject({ art: "schutz", schwere: "info", datum: "2026-12-08" });
+    const sperreMit = pruefen(jungAn.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === jungAn.p.id && String(b.ref).includes("jarbschg13"));
+    expect(sperreMit).toHaveLength(1);
+    expect(sperreMit[0]).toMatchObject({ art: "ruhezeit", schwere: "danger", datum: "2026-12-08" });
 
     const erwachsen = bauen("1990-01-01");
     expect(pruefen(erwachsen.m, "2026-12-07", "2026-12-08").filter((b) => String(b.ref).includes("jarbschg13"))).toEqual([]);

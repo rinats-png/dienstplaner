@@ -26,8 +26,8 @@
    ersatzVorschlaege (Eignung), Near-Miss nach kleinstem Spielraum, dann nach
    Eignung. Rein: keine Uhr außer heute(), kein Zufall, keine Mutation.
    ========================================================================== */
-import { addDays, arbeitsEnde, fenster, uhrversatz, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
-import { rufbereitschaft, ruhezeitWirksam } from "../fachpruefung.mjs";
+import { addDays, arbeitsEnde, fenster, uhrversatz, ruhezeitLageFuer } from "../regelwerk.mjs";
+import { rufbereitschaft } from "../fachpruefung.mjs";
 import { daByIdFuer, personTag } from "./plan.mjs";
 import { ersatzVorschlaege, hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
@@ -48,12 +48,13 @@ const dienstart = (m, id) => (m.dienstarten || []).find((x) => x.id === id) || n
  * davor (null: keiner), `kuerzeste` = die kürzeste über alle Nachbarn (null: keiner).
  * Zeitumstellung (2026-11-29): Vorgabe `true` — wie Planprüfung und Einsatzsperre (fachpruefung.mjs); vorher rechneten
  * Near-Miss, Spielraum und Ausfall-Vorschlag nach der Uhr. `{ zeitumstellung: false }` nur noch ausdrücklich.
- * @returns {{ vor: number|null, kuerzeste: number|null }}
+ * @returns {{ vor: number|null, kuerzeste: number|null, verletzt: boolean, gesetzVerletzt: boolean, spielraumMin: number }}
  */
 export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = true } = {}) {
-  let vor = null, kuerzeste = null;
-  if (!da || !da.start || !da.ende || rufbereitschaft(da)) return { vor, kuerzeste };
+  let vor = null, kuerzeste = null, verletzt = false, gesetzVerletzt = false, spielraumMin = 0;
+  if (!da || !da.start || !da.ende || rufbereitschaft(da)) return { vor, kuerzeste, verletzt, gesetzVerletzt, spielraumMin };
   const daById = daByIdFuer(m);
+  const einstellung = (m && m.einstellungen) ? m.einstellungen.ruhezeit : undefined;
   /* Die Ruhezeit läuft ab dem Ende der täglichen Arbeitszeit (arbeitsEnde: beim geteilten Dienst der letzte Abschnitt)
      bis zum Beginn des ersten Abschnitts. */
   const [nStart] = fenster(d, da), nEnde = arbeitsEnde(d, da);
@@ -65,12 +66,24 @@ export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = true } = {}) {
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
     const [oStart] = fenster(dd, other), oEnde = arbeitsEnde(dd, other);
     const davor = oStart <= nStart;
+    const tagDavor = davor ? dd : d;
     let ruhe = davor ? nStart - oEnde : oStart - nEnde;
     if (zeitumstellung) ruhe += davor ? uhrversatz(oEnde, nStart) : uhrversatz(nEnde, oStart);
+    const lage = ruhezeitLageFuer(einstellung, p, tagDavor);
+    const grenzeMin = lage.stunden * 60;
+    const gesetzMin = lage.gesetzlich * 60;
+    if (!(ruhe >= grenzeMin)) {
+      verletzt = true;
+      if (Number.isFinite(ruhe)) {
+        const sp = Math.round(grenzeMin - ruhe);
+        if (sp > spielraumMin) spielraumMin = sp;
+      }
+    }
+    if (!(ruhe >= gesetzMin)) gesetzVerletzt = true;
     if (davor && (vor === null || ruhe < vor)) vor = ruhe;
     if (kuerzeste === null || ruhe < kuerzeste) kuerzeste = ruhe;
   }
-  return { vor, kuerzeste };
+  return { vor, kuerzeste, verletzt, gesetzVerletzt, spielraumMin };
 }
 
 /**
@@ -102,7 +115,6 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   const da = dienstart(m, dienstId);
   const aus = { datum: d, dienst: dienstId, direkt: [], nahe: [], andere: 0 };
   if (!da) return aus;
-  const grenzeMin = ruhezeitWirksam((m.einstellungen || {}).ruhezeit) * 60;   // dieselbe Grenze wie die Einsatzprüfung
   /* WP-I5: EIN Budget für Suche und Nachprüfung; der äußere Einstieg (mehrere Dienste) übergibt seines in opt.vorgabenBudget. */
   const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
   const nachtraege = (opt && opt.nachtraege) || undefined;   // W94: Nachträge nach Art. 16 als Wert vom Rand
@@ -123,15 +135,15 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
        ist hier kein direkter Vorschlag, sondern Near-Miss (nur Vorschlag — nichts sperrt, nichts ändert sich). */
     const sonstFrei = k.moeglich || (k.ruheGeteilt === true && k.hindernisse.length === 1);
     const rn = sonstFrei ? ruheZuNachbarn(m, k.person, d, da) : null;
-    const zuKurz = sonstFrei && (rn.kuerzeste ?? grenzeMin) < grenzeMin;
+    const zuKurz = sonstFrei && rn.verletzt;
     if (sonstFrei && !zuKurz) { aus.direkt.push({ personId: String(k.person.id), punkte: k.punkte }); continue; }
     const ernst = zuKurz
-      ? [{ regel: rn.kuerzeste < RUHEZEIT_GESETZ * 60 ? "ruhezeitGesetz" : "ruhezeitBetrieb" }]
+      ? [{ regel: rn.gesetzVerletzt ? "ruhezeitGesetz" : "ruhezeitBetrieb" }]
       : hindernisBefunde(m, k.person, d, da, { vorgabenBudget, nachtraege, branchenVorab }).filter((b) => stufeRang(b.stufe) >= 2);
     const nurRuhe = ernst.length > 0 && ernst.every((b) => RUHE_REGELN.includes(b.regel));
     if (!nurRuhe) { aus.andere++; continue; }
-    const { vor, kuerzeste } = rn || ruheZuNachbarn(m, k.person, d, da);
-    const spielraum = kuerzeste === null ? 0 : Math.round(grenzeMin - kuerzeste);
+    const { vor, spielraumMin } = rn || ruheZuNachbarn(m, k.person, d, da);
+    const spielraum = spielraumMin;
     if (!(spielraum > 0)) { aus.andere++; continue; }   // nicht in Minuten bezifferbar: kein Near-Miss
     const hinderung = ernst.some((b) => b.regel === "ruhezeitGesetz") ? "ruhezeitGesetz" : "ruhezeitBetrieb";
     aus.nahe.push({ personId: String(k.person.id), hinderung, spielraumMin: spielraum, ruheVorMin: vor === null ? null : Math.round(vor), punkte: k.punkte });

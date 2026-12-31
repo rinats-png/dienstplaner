@@ -95,9 +95,9 @@
     },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/jarbschg13.mjs (W205, A-7: Hinweis „Freizeit unter 12 h“ für Jugendliche, § 13 JArbSchG; hart oder Hinweis nicht entschieden)",
+      "quelle": "server/lib/jarbschg13.mjs (W205/E7.2, A-7: Alt-/Kompatibilitätsschalter für GET-Feld jugendFreizeitHinweis; 12-h-Ruhezeitsperre für Jugendliche < 18 nach § 13 JArbSchG gilt seit E7.2 immer hart)",
       "produktionsStand": "aktiv-env",
-      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (rechtliche Einordnung hart vs. Hinweis offen, gepinnt in w205-jarbschg13.test.js)."
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in w205-jarbschg13.test.js). Seit Betreiberentscheidung E7.2 (2026-12-31) ist die harte 12-h-Sperre für Jugendliche (< 18) unabhängig von diesem Schalter dauerhaft aktiv."
     },
     "CENTRIC_KORREKTUR_KLAERUNGSFRIST": {
       "klasse": "standard-an",

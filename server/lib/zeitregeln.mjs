@@ -12,7 +12,7 @@
    { code, text }.
    ========================================================================== */
 
-import { brutto, bruttoAm, dauerAm, fenster, pausePflicht, pausenAnwesenheit, pausenAnwesenheitAm, pausenLuecke, ruhezeitStunden, ruhezeitLage, toMin, uhrversatz, HOECHST_TAG } from "./regelwerk.mjs";
+import { brutto, bruttoAm, dauerAm, fenster, pausePflicht, pausenAnwesenheit, pausenAnwesenheitAm, pausenLuecke, ruhezeitStunden, ruhezeitLageFuer, toMin, uhrversatz, HOECHST_TAG } from "./regelwerk.mjs";
 import { alterAm, zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { giltAlsIst } from "./pruefstand.mjs";
@@ -159,10 +159,8 @@ export function regelHinweise(m, personId, datum, ist) {
 
   /* C3: Ruhezeit (§ 5 ArbZG) zu den bestätigten Zeiten des Vor- und Folgetags. */
   const erf = objekt(m && m.erfassung) ? m.erfassung : {};
-  /* Grenze nie unter 11 h, fehlend oder ungültig 11 h (ruhezeitLage, wie jede Ruhezeitprüfung). */
-  const ruheLage = ruhezeitLage(m && m.einstellungen ? m.einstellungen.ruhezeit : undefined);
-  const noetigRuhe = ruheLage.stunden;
-  const ruheHinweis = ruheLage.hinweis ? ` ${ruheLage.hinweis}.` : "";
+  /* Grenze nie unter 11 h (Jugendliche < 18: mind. 12 h, § 13 JArbSchG), fehlend oder ungültig 11 h. */
+  const einstellungRuhe = m && m.einstellungen ? m.einstellungen.ruhezeit : undefined;
   const nachbar = (t) => {
     let e = erf[`${personId}|${t}`];
     if (!giltAlsIst(e)) return null;
@@ -177,15 +175,22 @@ export function regelHinweise(m, personId, datum, ist) {
     return objekt(e.zweiterAbschnitt) ? { start: e.start, ende: e.ende, zweiterAbschnitt: { start: e.zweiterAbschnitt.start, ende: e.zweiterAbschnitt.ende } }
       : { start: e.start, ende: e.ende };
   };
-  const davor = nachbar(tagPlus(datum, -1));
+  const davorTag = tagPlus(datum, -1);
+  const davor = nachbar(davorTag);
   if (davor) {
-    const h = ruhezeitStunden(tagPlus(datum, -1), davor, dienst, 1);
-    if (h < noetigRuhe) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit seit dem Dienst am Vortag (nötig: ${noetigRuhe} h, § 5 ArbZG).${ruheHinweis}` });
+    const h = ruhezeitStunden(davorTag, davor, dienst, 1);
+    const lage = ruhezeitLageFuer(einstellungRuhe, p, davorTag);
+    const hinw = lage.hinweis && lage.angehoben !== "jugendschutz" ? ` ${lage.hinweis}.` : "";
+    const normRuhe = lage.jugendlich ? "§ 13 JArbSchG" : "§ 5 ArbZG";
+    if (!(h >= lage.stunden)) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit seit dem Dienst am Vortag (nötig: ${lage.stunden} h, ${normRuhe}).${hinw}` });
   }
   const danach = nachbar(tagPlus(datum, 1));
   if (danach) {
     const h = ruhezeitStunden(datum, dienst, danach, 1);
-    if (h < noetigRuhe) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit bis zum Dienst am Folgetag (nötig: ${noetigRuhe} h, § 5 ArbZG).${ruheHinweis}` });
+    const lage = ruhezeitLageFuer(einstellungRuhe, p, datum);
+    const hinw = lage.hinweis && lage.angehoben !== "jugendschutz" ? ` ${lage.hinweis}.` : "";
+    const normRuhe = lage.jugendlich ? "§ 13 JArbSchG" : "§ 5 ArbZG";
+    if (!(h >= lage.stunden)) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit bis zum Dienst am Folgetag (nötig: ${lage.stunden} h, ${normRuhe}).${hinw}` });
   }
 
   /* C3: Mutterschutz und Jugendschutz — Zeiten vor 6 und nach 20 Uhr. */

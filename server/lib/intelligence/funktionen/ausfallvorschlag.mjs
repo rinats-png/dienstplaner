@@ -44,7 +44,7 @@
    ========================================================================== */
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { addDays, toMin, pad, dauer, dauerAm } from "../../regelwerk.mjs";
-import { rufbereitschaft, einheitAm, ruhezeitWirksam } from "../../fachpruefung.mjs";
+import { rufbereitschaft, einheitAm } from "../../fachpruefung.mjs";
 import { bereitschaftIndex } from "../../modul-bereitschaftsdienst.mjs";
 import { mehrarbeitWirksam, MEHRARBEIT } from "../../planer-mehrarbeit.mjs";
 import { kontoGrenzen } from "../../kontogrenzen.mjs";
@@ -425,7 +425,6 @@ function mehrarbeitWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege, imFall
   if (obergrenze === null) return wege;
   const ym = d.slice(0, 7);
   const anh = anheftungenLesen(gedacht);
-  const ruheGrenzeMin = ruhezeitWirksam((gedacht.einstellungen || {}).ruhezeit) * 60;
   for (const q of gedacht.personen) {
     if (wege.length >= maxWege) break;
     if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || imFall.has(String(q.id)) || q.imSchichtdienst === false) continue;
@@ -434,7 +433,7 @@ function mehrarbeitWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege, imFall
     if (!ernst.length || !ernst.every((b) => b.regel === "maxDiensteWocheBetrieb")) continue;
     /* Geteilte Nachbardienste wie in ersatzfakten.mjs gegen die volle Ruhezeit (Minuten) prüfen (§ 5 ArbZG, fail-closed). */
     const rn = ruheZuNachbarn(gedacht, q, d, da);
-    if (!Number.isFinite(rn.kuerzeste) ? rn.kuerzeste !== null : rn.kuerzeste < ruheGrenzeMin) continue;
+    if (rn.verletzt) continue;
     if (wochenStundenGeplant(gedacht, q, d) + daDauer > MEHRARBEIT.gesetzWoche + 1e-9) continue;
     const kto = kontoPrognose(gedacht, q, ym);
     if (typeof kto !== "number" || !Number.isFinite(kto)) continue;

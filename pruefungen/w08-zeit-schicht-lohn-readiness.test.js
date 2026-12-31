@@ -621,14 +621,14 @@ describe("W08 Abnahme: 07.03, 08.02, 08.04, 12.03, 12.04, PB-32, PB-33", () => {
     pj.geburtstag = "2010-06-01";
     for (const d of ["2026-12-05", "2026-12-06", "2026-12-09"]) dm.abweichungen[`${pj.id}|${d}`] = "-";
     dm.abweichungen[`${pj.id}|2026-12-07`] = "J1";
-    dm.abweichungen[`${pj.id}|2026-12-08`] = "J2"; // 11,5 h Freizeit -> Hinweis
+    dm.abweichungen[`${pj.id}|2026-12-08`] = "J2"; // 11,5 h Freizeit -> seit E7.2 harte Sperre (danger)
     const hinweise = pruefen(dm, "2026-12-07", "2026-12-08").filter((b) => b.personId === pj.id && String(b.ref).includes("jarbschg13"));
     expect(hinweise).toHaveLength(1);
-    expect(hinweise[0]).toMatchObject({ art: "schutz", schwere: "info" });
+    expect(hinweise[0]).toMatchObject({ art: "ruhezeit", schwere: "danger" });
 
     const dm2 = structuredClone(dm);
-    dm2.abweichungen[`${pj.id}|2026-12-08`] = "J3"; // 10,5 h -> Ruhezeit-Verstoß, kein doppelter Hinweis
-    expect(pruefen(dm2, "2026-12-07", "2026-12-08").filter((b) => b.personId === pj.id && String(b.ref).includes("jarbschg13"))).toEqual([]);
+    dm2.abweichungen[`${pj.id}|2026-12-08`] = "J3"; // 10,5 h -> genau ein Ruhezeit-Verstoß (kein doppelter Befund)
+    expect(pruefen(dm2, "2026-12-07", "2026-12-08").filter((b) => b.personId === pj.id && b.art === "ruhezeit")).toHaveLength(1);
     expect(pruefen(dm2, "2026-12-07", "2026-12-08").some((b) => b.personId === pj.id && b.art === "ruhezeit" && b.schwere === "danger")).toBe(true);
   });
 });

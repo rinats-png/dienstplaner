@@ -14,10 +14,11 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, tagNr, tagAus, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, tagNr, tagAus, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, istMinderjaehrigAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { JUGEND_FREIZEIT_STUNDEN } from "./jarbschg13.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
-export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
+export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, istMinderjaehrigAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig, JUGEND_FREIZEIT_STUNDEN };
 
 /* --------------------------------------------------------------------------
    DATUM UND ZEIT
@@ -405,6 +406,36 @@ export function ruhezeitLage(einstellung) {
 export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunden;
 
 /**
+ * Wirksame Ruhezeit für eine konkrete Person am Schichttag (E7.2, § 13 JArbSchG):
+ * Erwachsene (>= 18) bzw. fehlendes Geburtsdatum bleiben bei ruhezeitLage (mind. 11 h / 660 min);
+ * Jugendliche (< 18 am Schichttag in Europe/Berlin oder `jugendlich === true`) unterliegen verbindlich
+ * mindestens 12 h (720 min). Eine strengere Betriebsgrenze (> 12 h) bleibt als Warnstufe erhalten.
+ * @param {unknown} einstellung
+ * @param {any} [person]
+ * @param {string | number | Date} [datum] Schichttag der vorangehenden Schicht bzw. Zeitpunkt
+ * @param {boolean} [jugendlich]
+ * @returns {{ stunden: number, angehoben: null | "fehlt" | "ungueltig" | "unter" | "jugendschutz", hinweis: string | null, jugendlich: boolean, gesetzlich: number }}
+ */
+export function ruhezeitLageFuer(einstellung, person = null, datum = undefined, jugendlich = false) {
+  const basis = ruhezeitLage(einstellung);
+  const istJugend = jugendlich === true || (person !== null && person !== undefined && istMinderjaehrigAm(person, datum));
+  const gesetzlich = istJugend ? JUGEND_FREIZEIT_STUNDEN : RUHEZEIT_GESETZ;
+  if (!istJugend || basis.stunden >= JUGEND_FREIZEIT_STUNDEN) {
+    return { ...basis, jugendlich: istJugend, gesetzlich };
+  }
+  return {
+    stunden: JUGEND_FREIZEIT_STUNDEN,
+    angehoben: "jugendschutz",
+    hinweis: `Jugendliche (< 18): gesetzliche ${JUGEND_FREIZEIT_STUNDEN} h Freizeit angewendet (§ 13 JArbSchG)`,
+    jugendlich: true,
+    gesetzlich,
+  };
+}
+/** Nur die wirksame Grenze in Stunden für eine Person am Schichttag (ruhezeitLageFuer). */
+export const ruhezeitWirksamFuer = (einstellung, person = null, datum = undefined, jugendlich = false) =>
+  ruhezeitLageFuer(einstellung, person, datum, jugendlich).stunden;
+
+/**
  * Reifeprüfung für `einstellungen.ruhezeit` (streng fail-closed, keine still erfundene Vorgabe):
  * Zulässig ist nur eine endliche Zahl (Typ `number`) zwischen `RUHEZEIT_GESETZ` (11 h) und `RUHEZEIT_EINSTELLUNG_MAX` (24 h).
  * Fehlt der Wert oder ist er nicht-numerisch, `NaN`, `Infinity`, negativ, 0, unter 11 oder über 24, gilt er als blockierend unzulässig.
@@ -613,8 +644,8 @@ export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaet
   return (start - ende + uhrversatz(ende, start)) / 60;
 }
 
-export function ruhezeitVerletzt(einstellungen, datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
-  const noetig = ruhezeitWirksam(einstellungen && einstellungen.ruhezeit);
+export function ruhezeitVerletzt(einstellungen, datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1, person = null) {
+  const noetig = ruhezeitWirksamFuer(einstellungen && einstellungen.ruhezeit, person, datumDavor);
   /* Negierter >=-Vergleich: NaN gilt fail-closed als verletzt, Infinity (ohneZeiten, geprüfter Vertrag) bleibt unverletzt. */
   return !(ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter) >= noetig);
 }

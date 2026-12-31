@@ -141,7 +141,7 @@ export function folgenPruefen(m, person, datum, dienstId) {
     /* Dieselbe Bewertung wie in hindernisBefunde (ruhezeitStufe): Gesetz
        unterschritten → danger, nur Betriebsgrenze → warn. Bis WP-11 rechnete
        folgenPruefen mit eigener Grenze und meldete beides als danger. */
-    const rs = ruhezeitStufe(ruhe, m.einstellungen.ruhezeit);
+    const rs = ruhezeitStufe(ruhe, m.einstellungen.ruhezeit, person, off > 0 ? datum : dd);
     hinweise.push({ art: rs === "recht" ? "danger" : rs ? "warn" : "info",
       text: off > 0
         ? `Am Folgetag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}${zweiterZeiten(other)}) — Ruhezeit ${n1(Math.max(0, ruhe))} h`

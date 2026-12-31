@@ -960,9 +960,12 @@ export function rechtsquelleDirekt(b) {
   if (!b) return null;
   /* Einsatzregeln ohne Rohdaten (S1): keine Fundstelle — sie verriete den Grund. */
   if (b.neutral) return null;
+  if (b.art === "ruhezeit" && String(b.ref || "").includes("jarbschg13")) {
+    return { norm: "JArbSchG § 13", satz: "Ununterbrochene Freizeit von mindestens 12 Stunden für Jugendliche (harte Sperre)." };
+  }
   if (b.art === "schutz") {
     if (String(b.ref || "").includes("jarbschg13")) {
-      return { norm: "JArbSchG § 13", satz: "Planungshinweis ohne Sperre — ob die Regel hart sperrt, ist rechtlich noch offen." };
+      return { norm: "JArbSchG § 13", satz: "Ununterbrochene Freizeit von mindestens 12 Stunden für Jugendliche (harte Sperre)." };
     }
     return { norm: String(b.titel || "").split(" — ")[0], satz: null };
   }

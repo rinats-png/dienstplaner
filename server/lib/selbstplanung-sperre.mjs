@@ -11,7 +11,7 @@
    einer offenen Runde. Bestand wird nicht nachgeprüft, die Planung für andere
    und der Dienstplan selbst bleiben unberührt.
    ========================================================================== */
-import { addDays, ruhezeitStunden, ruhezeitWirksam } from "./regelwerk.mjs";
+import { addDays, ruhezeitStunden, ruhezeitWirksamFuer, JUGEND_FREIZEIT_STUNDEN, istMinderjaehrigAm } from "./regelwerk.mjs";
 import { imDienst, ruhezeitStufe } from "./fachpruefung.mjs";
 import { sperrtBefund } from "./bestaetigungen.mjs";
 import { hindernisBefunde } from "./engine/einsatz.mjs";
@@ -25,11 +25,11 @@ import { entwurfVerbergenFuer, laufenderTag } from "./planfreigabe.mjs";
  * Nutzt dasselbe Zeitfenster wie die Prüfung — sonst würden Selbstplanung
  * und Prüfung zu verschiedenen Ergebnissen kommen.
  */
-export function ruhezeitVerletzt(m, davor, danach, datumDavor) {
+export function ruhezeitVerletzt(m, davor, danach, datumDavor, person = null) {
   const d1 = datumDavor || heute();
   /* Die eine Rechnung (regelwerk.mjs ruhezeitStunden): ab Ende des letzten Abschnitts, über Mitternacht, mit Zeitumstellung. */
   const ruhe = ruhezeitStunden(d1, davor, danach, 1);
-  return ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit);   // nie unter 11 h (regelwerk.mjs)
+  return !(ruhe >= ruhezeitWirksamFuer((m.einstellungen || {}).ruhezeit, person, d1));   // Erwachsene mind. 11 h, < 18 mind. 12 h
 }
 
 /**
@@ -66,24 +66,30 @@ export function selbstEintragPruefen(m, runde, personId, datum, dienstId) {
   const vortag = eigene.find((e) => e.datum === addDays(datum, -1));
   if (vortag) {
     const dv = m.dienstarten.find((x) => x.id === vortag.dienstId);
-    if (dv && ruhezeitVerletzt(m, dv, da, addDays(datum, -1)))
+    if (dv && ruhezeitVerletzt(m, dv, da, addDays(datum, -1), p))
       hinweise.push("zu wenig Ruhezeit nach dem Vortag");
   }
   const folgetag = eigene.find((e) => e.datum === addDays(datum, 1));
   if (folgetag) {
     const df = m.dienstarten.find((x) => x.id === folgetag.dienstId);
-    if (df && ruhezeitVerletzt(m, da, df, datum))
+    if (df && ruhezeitVerletzt(m, da, df, datum, p))
       hinweise.push("zu wenig Ruhezeit vor dem Folgetag");
   }
 
-  /* Unter 11 Stunden zu den eigenen Eintragungen sperrt (SPERR_REGELN.ruhezeitGesetz,
+  /* Unter 11 Stunden (Jugendliche unter 12 h, § 13 JArbSchG) zu den eigenen Eintragungen sperrt (SPERR_REGELN.ruhezeitGesetz,
      Review H1): Bei der Übernahme wird gegen den Plan geprüft, nicht gegen die
      übrigen Eintragungen derselben Runde. */
-  const ruheGesetz = (dA, daA, daB) => ruhezeitStufe(ruhezeitStunden(dA, daA, daB, 1), (m.einstellungen || {}).ruhezeit) === "recht";
+  const ruheGesetz = (dA, daA, daB) => ruhezeitStufe(ruhezeitStunden(dA, daA, daB, 1), (m.einstellungen || {}).ruhezeit, p, dA) === "recht";
   const dvG = vortag && m.dienstarten.find((x) => x.id === vortag.dienstId);
   const dfG = folgetag && m.dienstarten.find((x) => x.id === folgetag.dienstId);
-  if (sperrtBefund("ruhezeitGesetz") && ((dvG && ruheGesetz(addDays(datum, -1), dvG, da)) || (dfG && ruheGesetz(datum, da, dfG))))
-    return { grund: "weniger als 11 Stunden Ruhezeit zu deiner anderen Eintragung (§ 5 ArbZG)" };
+  const vorVerletzt = !!(dvG && ruheGesetz(addDays(datum, -1), dvG, da));
+  const nachVerletzt = !!(dfG && ruheGesetz(datum, da, dfG));
+  if (sperrtBefund("ruhezeitGesetz") && (vorVerletzt || nachVerletzt)) {
+    const jugend = (vorVerletzt && istMinderjaehrigAm(p, addDays(datum, -1))) || (nachVerletzt && istMinderjaehrigAm(p, datum));
+    return { grund: jugend
+      ? `weniger als ${JUGEND_FREIZEIT_STUNDEN} Stunden Ruhezeit zu deiner anderen Eintragung (§ 13 JArbSchG)`
+      : "weniger als 11 Stunden Ruhezeit zu deiner anderen Eintragung (§ 5 ArbZG)" };
+  }
 
   /* Abwesenheit, Qualifikationen, Ruhezeit zum Plan — dieselbe Prüfung wie
      sonst. Ein sperrender Befund (SPERR_REGELN) hindert die Eintragung. */

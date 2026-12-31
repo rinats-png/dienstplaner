@@ -23,7 +23,6 @@ import { aktivePerson } from "./personengueltig.mjs";
 import { besetzung, personTag } from "./engine/plan.mjs";
 import { folgeHinderung, hindernisBefunde, stufeRang } from "./engine/einsatz.mjs";
 import { ruheZuNachbarn } from "./engine/ersatzfakten.mjs";
-import { ruhezeitWirksam } from "./fachpruefung.mjs";
 import { nachtraegeAmRand } from "./berichtigung-rand.mjs";
 import { neuesVorgabenBudget } from "./vorgabenwirkung.mjs";
 import { offenePersonenAm } from "./klaerung.mjs";
@@ -510,7 +509,6 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
     .map((a) => String(a.personId)));
   const vorgabenBudget = neuesVorgabenBudget();
   const nachtraege = nachtraegeAmRand();
-  const ruheGrenzeMin = ruhezeitWirksam((m.einstellungen || {}).ruhezeit) * 60;
   const rundenGroesse = waehleRundenGroesse(kette, konfig);
   const systemAkteur = systemAkteurFuer(raum, mandantId, konfig.freigabeRef);
   const am = jetzt.toISOString();
@@ -565,7 +563,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
         const befunde = hindernisBefunde(m, p, aktiveKette.datum, da, { vorgabenBudget, nachtraege });
         if (befunde.some((b) => stufeRang(b.stufe) >= 2)) continue;
         const rn = ruheZuNachbarn(m, p, aktiveKette.datum, da);
-        if (rn.kuerzeste !== null && rn.kuerzeste < ruheGrenzeMin) continue;
+        if (rn.verletzt) continue;
         if (folgeHinderung(m, p, aktiveKette.datum, da)) continue;
       }
 

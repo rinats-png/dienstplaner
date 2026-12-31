@@ -72,32 +72,34 @@ describe("W26-W05 Arbeitszeit & Mitarbeiterverwaltung", () => {
     expect(jugendfreizeitAn({ CENTRIC_JARBSCHG13_HINWEIS: "true" })).toBe(true);
     expect(abs2PersonAusgeschlossen({ geburtsdatum: "2010-06-01" }, "2026-12-08")).toMatch(/§ 13 JArbSchG/);
 
-    // Ausgeschaltet: weder Server-Hinweis noch §-13-Behauptung in der Regelaufzählung der Ansicht Prüfung
+    // Seit E7.2 (2026-12-31): auch ohne Schalter (jugendfreizeitSetzen(false)) harte 12-h-Sperre und sichtbare §-13-Regel
     process.env.CENTRIC_JARBSCHG13_HINWEIS = "true";
     jugendfreizeitSetzen(false);
     const aus = jugendBetrieb("06:00");
-    expect(pruefen(aus.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === aus.p.id && String(b.ref).includes("jarbschg13"))).toEqual([]);
+    const sperreAus = pruefen(aus.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === aus.p.id && String(b.ref).includes("jarbschg13"));
+    expect(sperreAus).toHaveLength(1);
+    expect(sperreAus[0]).toMatchObject({ art: "ruhezeit", schwere: "danger" });
     const htmlAus = textAusHtml(renderToStaticMarkup(h(Pruefung, { sitz: sitzVon(aus.m), ym: "2026-12", oeffneTag: () => {}, akt: aktNoop })));
-    expect(htmlAus).toContain("JArbSchG §§ 8, 14, 16–17");
-    expect(htmlAus).not.toContain("JArbSchG § 13");
+    expect(htmlAus).toContain("JArbSchG § 13");
+    expect(htmlAus).toContain("12 h ununterbrochene Freizeit nach Schichtende");
 
-    // Eingeschaltet: Server-Hinweis (11,5 h -> info) UND explizite Nennung von JArbSchG § 13 in Prüfung
+    // Eingeschaltet: identisches Verhalten (harte Sperre)
     jugendfreizeitSetzen(true);
     const an = jugendBetrieb("06:00");
     const hinweise = pruefen(an.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === an.p.id && String(b.ref).includes("jarbschg13"));
     expect(hinweise).toHaveLength(1);
-    expect(hinweise[0]).toMatchObject({ art: "schutz", schwere: "info" });
+    expect(hinweise[0]).toMatchObject({ art: "ruhezeit", schwere: "danger" });
     expect(hinweise[0].titel).toContain("§ 13 JArbSchG");
 
     const htmlAn = textAusHtml(renderToStaticMarkup(h(Pruefung, { sitz: sitzVon(an.m), ym: "2026-12", oeffneTag: () => {}, akt: aktNoop })));
     expect(htmlAn).toContain("JArbSchG § 13");
     expect(htmlAn).toContain("12 h ununterbrochene Freizeit nach Schichtende");
 
-    // Unter 11 h greift der Ruhezeit-Verstoß statt eines doppelten §-13-Hinweises
+    // Unter 11 h greift genau ein harter Ruhezeit-Verstoß (kein doppelter Befund)
     const kurz = jugendBetrieb("05:00");
-    const bKurz = pruefen(kurz.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === kurz.p.id);
-    expect(bKurz.filter((b) => String(b.ref).includes("jarbschg13"))).toEqual([]);
-    expect(bKurz.some((b) => b.art === "ruhezeit" && b.schwere === "danger")).toBe(true);
+    const bKurz = pruefen(kurz.m, "2026-12-07", "2026-12-08").filter((b) => b.personId === kurz.p.id && b.art === "ruhezeit");
+    expect(bKurz).toHaveLength(1);
+    expect(bKurz[0].schwere).toBe("danger");
 
     // Server -> Client Handlauf
     expect(lies("server/funktionen/daten.mjs")).toMatch(/\.\.\.\(jugendfreizeitAn\(\) \? \{ jugendFreizeitHinweis: true \} : \{\}\)/);
