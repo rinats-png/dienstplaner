@@ -61,7 +61,14 @@ export function ersatzFokus(spur, knoten) {
   const gleichstelle = spur && spur.eltern.isConnected ? spur.eltern.children[spur.platz] : null;
   const blaetter = [...document.querySelectorAll('[aria-modal="true"][tabindex="-1"], [aria-modal="true"] [tabindex="-1"]')]
     .filter((x) => x.isConnected && !(knoten && (knoten === x || knoten.contains(x))));
-  const kandidaten = [gleichstelle && gleichstelle.tagName === spur.tag ? gleichstelle : null, blaetter.pop()];
+  const hauptbereich = typeof document.querySelector === "function"
+    ? document.querySelector('main[tabindex="-1"], [role="main"][tabindex="-1"], #inhalt, #m-inhalt')
+    : null;
+  const hauptOk = hauptbereich && hauptbereich.isConnected !== false
+    && !(knoten && (knoten === hauptbereich || knoten.contains(hauptbereich)))
+    && !hauptbereich.inert && !hauptbereich.closest?.("[inert]")
+    ? hauptbereich : null;
+  const kandidaten = [gleichstelle && gleichstelle.tagName === spur.tag ? gleichstelle : null, blaetter.pop(), hauptOk];
   for (const k of kandidaten) {
     if (!k || typeof k.focus !== "function") continue;
     k.focus({ preventScroll: true });
