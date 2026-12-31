@@ -33,7 +33,7 @@ function baueUnternehmen(idx, raum) {
   const rollen = ["leitung", "planer", "subplaner", "mitarbeiter", "betriebsrat"];
   const profile = rollen.map((rolle, rIdx) => {
     const id = `u-${cid}-${rolle}`;
-    const einheit = rolle === "subplaner" || rolle === "mitarbeiter" ? "e0" : "e0";
+    const einheit = "e0";
     return {
       id,
       vorname: `V${idx}_${rIdx}`,
@@ -543,6 +543,7 @@ describe("2. QA-Raum-Isolation (Regression für alle behobenen Lücken in daten/
     expect((await call(lageHandler, "/lage", { token: sup.token })).status).toBe(403);
     expect((await call(wr4Handler, "/api/betreiber/wr4/status", { token: sup.token })).status).toBe(403);
     expect((await call(datenHandler, "/api/zugaenge", { methode: "POST", token: sup.token, rumpf: { bestand: RAEUME[0], eintraege: [{ rolle: "mitarbeiter", personId: "w-c-00-00" }] } })).status).toBe(403);
+    expect((await call(datenHandler, `/api/zugaenge-uebersicht?bestand=${RAEUME[0]}`, { token: sup.token })).status).toBe(403);
     expect((await call(datenHandler, "/api/vertraege", { token: sup.token })).status).toBe(403);
     expect((await call(datenHandler, "/api/regelregister", { token: sup.token })).status).toBe(403);
     expect((await call(datenHandler, "/api/identitaetsklaerungen", { token: sup.token })).status).toBe(403);

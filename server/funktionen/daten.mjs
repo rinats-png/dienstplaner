@@ -1432,7 +1432,7 @@ async function behandeln(req, context, ctx) {
       const sB = lB.sitzung;
       if (!sB) return antwort({ fehler: "Nicht angemeldet." }, 401);
       if (sB.rolle !== "betreiber"
-        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true || sB.support === true) {
         await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Übersicht ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
