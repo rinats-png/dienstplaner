@@ -128,6 +128,7 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
   const zweckText = (id) => { const z = (info.zwecke || []).find((x) => x.id === id); return z ? ` · ${z.text}` : ""; };
 
   const ausgeben = async () => {
+    if (istDemo) return;
     setLaeuft(true);
     try {
       const d = await SP.vollausgabe();
@@ -183,9 +184,11 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
           und ist deshalb zur Wiederherstellung unvollständig.
         </p>
 
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 20 }}>
-          <Btn kind="primary" disabled={laeuft} onClick={ausgeben}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 20 }}>
+          <Btn kind="primary" disabled={laeuft || istDemo} onClick={ausgeben}>
             {laeuft ? "Läuft …" : "Vollausgabe herunterladen"}</Btn>
+          {istDemo && <span role="note" data-sk-demo-hinweis="" style={{ fontSize: 12.5, color: C.dim }}>
+            Im Vorführbetrieb nicht verfügbar.</span>}
         </div>
 
         <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 18 }}>

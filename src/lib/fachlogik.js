@@ -1307,11 +1307,11 @@ export const WINANSI = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "�
 const PDF_ERSATZ = { "→": "->", "≥": ">=", "≤": "<=" };
 export function pdfText(s) {
   let out = "";
-  for (const ch of String(s ?? "")) {
+  for (const ch of String(s ?? "").normalize("NFC")) {
     if (PDF_ERSATZ[ch] !== undefined) { out += PDF_ERSATZ[ch]; continue; }
     if (ch === "\r" || ch === "\n" || ch === "\t") { out += " "; continue; }
     if (ch === "\u202f") { out += "\u00a0"; continue; }
-    const code = ch.charCodeAt(0);
+    const code = ch.codePointAt(0);
     if (WINANSI[ch] === undefined && (code < 32 || (code >= 127 && code <= 159))) continue;
     const c = WINANSI[ch] !== undefined ? WINANSI[ch] : code;
     if (ch === "(" || ch === ")" || ch === "\\") out += "\\" + ch;
@@ -5286,6 +5286,15 @@ export function vollExport(m0) {
     abwesenheiten: objekte("abwesenheiten", roh.abwesenheiten), anfragen: objekte("anfragen", roh.anfragen) };
   const ym = heute().slice(0, 7);
   const jahr = Number(ym.slice(0, 4));
+  const ersteZuordnung = (arr) => {
+    const map = new Map();
+    for (const x of arr) if (!map.has(x.id)) map.set(x.id, x);
+    return map;
+  };
+  const personById = ersteZuordnung(m.personen);
+  const einheitById = ersteZuordnung(m.einheiten);
+  const dienstById = ersteZuordnung(m.dienstarten);
+  const qualById = ersteZuordnung(m.qualifikationen);
   const tabellen = {};
 
   tabellen.personen = m.personen.map((p) => ({
@@ -5293,10 +5302,9 @@ export function vollExport(m0) {
     funktion: p.funktion, email: p.email || "", eintritt: p.eintritt, austritt: p.austritt || "",
     wochenstunden: typeof p.wochenstunden === "number" && Number.isFinite(p.wochenstunden) ? String(p.wochenstunden).replace(".", ",") : p.wochenstunden,
     urlaubsanspruch: typeof p.urlaubsanspruch === "number" && Number.isFinite(p.urlaubsanspruch) ? String(p.urlaubsanspruch).replace(".", ",") : p.urlaubsanspruch,
-    einheit: (m.einheiten.find((e) => e.id === einheitAm(p, heute())) || {}).name || "",
+    einheit: (einheitById.get(einheitAm(p, heute())) || {}).name || "",
     rolle: p.rolle, springer: p.springer ? "ja" : "nein",
-    qualifikationen: p.qualifikationen.map((q) =>
-      (m.qualifikationen.find((x) => x.id === q) || {}).name).filter(Boolean).join(", "),
+    qualifikationen: p.qualifikationen.map((q) => (qualById.get(q) || {}).name).filter(Boolean).join(", "),
   }));
 
   // Der gerechnete Plan wird ausgeschrieben — sonst wäre er ohne CENTRIC wertlos
@@ -5307,7 +5315,7 @@ export function vollExport(m0) {
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const t = personTag(m, p, d);
       if (!t.dienstId && !t.abwesenheit) continue;
-      const da = t.dienstId && m.dienstarten.find((x) => x.id === t.dienstId);
+      const da = t.dienstId && dienstById.get(t.dienstId);
       tabellen.dienstplan.push({ personId: p.id, nachname: p.nachname, vorname: p.vorname, datum: d,
         dienst: da ? da.name : "", kurz: da ? da.kurz : "",
         start: da ? da.start : "", ende: da ? da.ende : "",
@@ -5319,7 +5327,7 @@ export function vollExport(m0) {
   }
 
   tabellen.abwesenheiten = m.abwesenheiten.map((a) => {
-    const p = m.personen.find((x) => x.id === a.personId);
+    const p = personById.get(a.personId);
     return { personId: a.personId, nachname: p ? p.nachname : "", vorname: p ? p.vorname : "",
       art: abwArt(a.art).label, von: a.von, bis: a.bis,
       tage: between(a.von, a.bis) + 1, notiz: a.notiz || "" };
@@ -5332,7 +5340,7 @@ export function vollExport(m0) {
   const geteilt = erfassung.some(([, v]) => zweiterZeiten(v));
   tabellen.erfassung = erfassung.map(([k, v]) => {
     const [pid, datum] = k.split("|");
-    const p = m.personen.find((x) => x.id === pid);
+    const p = personById.get(pid);
     return { personId: pid, nachname: p ? p.nachname : "", datum,
       start: v.start || "", ende: v.ende || "",
       ...(geteilt ? { zweiterStart: v.zweiterAbschnitt?.start || "", zweiterEnde: v.zweiterAbschnitt?.ende || "" } : {}),
@@ -5342,7 +5350,7 @@ export function vollExport(m0) {
   });
 
   tabellen.anfragen = m.anfragen.map((a) => {
-    const p = m.personen.find((x) => x.id === a.personId);
+    const p = personById.get(a.personId);
     return { id: a.id, personId: a.personId, nachname: p ? p.nachname : "",
       typ: a.typ, art: a.art ? abwArt(a.art).label : "", von: a.von, bis: a.bis,
       status: a.status, erstellt: a.erstellt, entschieden: a.entschieden || "",

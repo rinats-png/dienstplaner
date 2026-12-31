@@ -21,6 +21,7 @@ import {
   datumGueltig,
   funktionErlaubtFuerBetrieb,
   inklusivPaketeAuswaehlen,
+  istPrioritySupportId,
   jahresVorauszahlungBerechnen,
   overrideImZeitraum,
   pilotrabattZulaessig,
@@ -725,13 +726,15 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     }
   }
 
-  /* Support-Stufe prüfen (Blocker 1: Priority ist hart deaktiviert — auch über override.supportPaket!) */
+  /* Support-Stufe prüfen (Blocker 1: Priority ist hart deaktiviert — inkl. Alias-Schreibweisen und override.supportPaket!) */
   let effSupport = "standard";
   let priorityAngefragt = false;
-  const ovSupportKey = ov && typeof ov.supportPaket === "string" ? schluesselNormalisieren(ov.supportPaket) : "";
-  if (supportStufe === "priority" || ovSupportKey === "priority") {
+  const ovSupportRoh = ov && typeof ov.supportPaket === "string" ? ov.supportPaket : "";
+  const supportIstPriority = istPrioritySupportId(eingabe.supportStufe) || istPrioritySupportId(supportStufe);
+  const ovSupportIstPriority = istPrioritySupportId(ovSupportRoh);
+  if (supportIstPriority || ovSupportIstPriority) {
     priorityAngefragt = true;
-    const sup = Array.isArray(v.support) ? v.support.find((s) => s.id === "priority") : null;
+    const sup = Array.isArray(v.support) ? v.support.find((s) => istPrioritySupportId(s.id)) : null;
     optionaleZusatzleistungen.push({
       art: "support",
       id: "priority",

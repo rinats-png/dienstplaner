@@ -683,8 +683,48 @@ const abwesenheitSignatur = (a) => (istObj(a)
   ? `${String(a.personId ?? "")}|${String(a.von ?? "")}|${String(a.bis ?? "")}|${String(a.art ?? "")}`
   : "");
 
-const abwesenheitDecktTag = (liste, personId, tag) =>
-  liste.some((a) => istObj(a) && gleich(a.personId, personId) && typeof a.von === "string" && typeof a.bis === "string" && a.von <= tag && a.bis >= tag);
+/** Baut je Person sortierte, verschmolzene Intervalle für O(log k)-Abdeckungstests (vermeidet O(n^2) bei Großbetrieben). */
+function baueAbwesenheitIndex(liste) {
+  const nachPerson = new Map();
+  for (const a of liste) {
+    if (!istObj(a) || a.personId === undefined || a.personId === null || typeof a.von !== "string" || typeof a.bis !== "string" || a.von > a.bis) continue;
+    const pid = String(a.personId);
+    let ivs = nachPerson.get(pid);
+    if (!ivs) { ivs = []; nachPerson.set(pid, ivs); }
+    ivs.push({ von: a.von, bis: a.bis });
+  }
+  for (const [pid, ivs] of nachPerson) {
+    if (ivs.length <= 1) continue;
+    ivs.sort((x, y) => (x.von < y.von ? -1 : x.von > y.von ? 1 : x.bis < y.bis ? -1 : x.bis > y.bis ? 1 : 0));
+    const merged = [ivs[0]];
+    for (let i = 1; i < ivs.length; i++) {
+      const prev = merged[merged.length - 1];
+      const cur = ivs[i];
+      if (cur.von <= prev.bis) {
+        if (cur.bis > prev.bis) prev.bis = cur.bis;
+      } else {
+        merged.push(cur);
+      }
+    }
+    nachPerson.set(pid, merged);
+  }
+  return nachPerson;
+}
+
+const abwesenheitIndexDecktTag = (index, personId, tag) => {
+  const ivs = index.get(personId);
+  if (!ivs) return false;
+  let lo = 0;
+  let hi = ivs.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const iv = ivs[mid];
+    if (tag < iv.von) hi = mid - 1;
+    else if (tag > iv.bis) lo = mid + 1;
+    else return true;
+  }
+  return false;
+};
 
 /**
  * Erkennt nach einem Speichervorgang (PUT /api/bestand, POST /api/bestand/teile) gezielt
@@ -728,110 +768,135 @@ export function ausfallketteAusloeserAusSpeichern(mAlt, mNeu, {
 
   const pAltList = Array.isArray(mAlt.personen) ? mAlt.personen.filter(istObj) : [];
   const pNeuList = Array.isArray(mNeu.personen) ? mNeu.personen.filter(istObj) : [];
-  const pAltMap = new Map(pAltList.map((p) => [String(p.id), p]));
-  const pNeuMap = new Map(pNeuList.map((p) => [String(p.id), p]));
+  let pAltMap = null;
+  let pNeuMap = null;
+  const holePAltMap = () => {
+    if (!pAltMap) pAltMap = new Map(pAltList.map((p) => [String(p.id), p]));
+    return pAltMap;
+  };
+  const holePNeuMap = () => {
+    if (!pNeuMap) pNeuMap = new Map(pNeuList.map((p) => [String(p.id), p]));
+    return pNeuMap;
+  };
 
   // 1. austritt_oder_quali (entfernt, inaktiv, Austritt neu/früher, Qualifikation verloren)
-  for (const pAlt of pAltList) {
-    const pid = String(pAlt.id);
-    const pNeu = pNeuMap.get(pid) || null;
-    const entfernt = !pNeu;
-    const warAktiv = pAlt.status === undefined || pAlt.status === null || pAlt.status === "aktiv";
-    const wurdeInaktiv = !!pNeu && warAktiv && pNeu.status !== undefined && pNeu.status !== null && pNeu.status !== "aktiv";
-    const austrittFrueher = !!pNeu && typeof pNeu.austritt === "string" && tagGueltig(pNeu.austritt)
-      && (typeof pAlt.austritt !== "string" || !tagGueltig(pAlt.austritt) || pNeu.austritt < pAlt.austritt);
-    let qualiEntfernt = false;
-    if (pNeu) {
-      const neuQ = qualIdSet(pNeu);
-      for (const q of qualIdSet(pAlt)) {
-        if (!neuQ.has(q)) { qualiEntfernt = true; break; }
+  if (mAlt.personen !== mNeu.personen) {
+    const neuMap = holePNeuMap();
+    for (const pAlt of pAltList) {
+      const pid = String(pAlt.id);
+      const pNeu = neuMap.get(pid) || null;
+      const entfernt = !pNeu;
+      const warAktiv = pAlt.status === undefined || pAlt.status === null || pAlt.status === "aktiv";
+      const wurdeInaktiv = !!pNeu && warAktiv && pNeu.status !== undefined && pNeu.status !== null && pNeu.status !== "aktiv";
+      const austrittFrueher = !!pNeu && typeof pNeu.austritt === "string" && tagGueltig(pNeu.austritt)
+        && (typeof pAlt.austritt !== "string" || !tagGueltig(pAlt.austritt) || pNeu.austritt < pAlt.austritt);
+      let qualiEntfernt = false;
+      if (pNeu) {
+        const neuQ = qualIdSet(pNeu);
+        for (const q of qualIdSet(pAlt)) {
+          if (!neuQ.has(q)) { qualiEntfernt = true; break; }
+        }
       }
-    }
-    if (!entfernt && !wurdeInaktiv && !austrittFrueher && !qualiEntfernt) continue;
-    const startTag = austrittFrueher && !entfernt && !wurdeInaktiv && !qualiEntfernt && pNeu.austritt > heute && pNeu.austritt <= maxAbwTag
-      ? pNeu.austritt
-      : heute;
-    for (let i = 0; i < dauerTage; i++) {
-      const d = addDays(startTag, i);
-      if (monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
-      const dienstId = personGeplanterDienst(mAlt, pAlt, d);
-      if (!dienstId) continue;
-      const bNeu = besNeu(d)[dienstId];
-      if (!istLueckeOffen(bNeu)) continue;
-      const bAlt = besAlt(d)[dienstId];
-      const verschlechtert = !bAlt || !Number.isFinite(bAlt.diff) || bNeu.diff < bAlt.diff || (qualiEntfernt && bNeu.qualFehlt && !bAlt.qualFehlt);
-      if (!verschlechtert) continue;
-      merke({
-        datum: d,
-        dienstId,
-        einheitId: personEinheitAm(pAlt, d) || "ALLE",
-        ausloeser: "austritt_oder_quali",
-        ausfallPersonId: pid,
-      });
+      if (!entfernt && !wurdeInaktiv && !austrittFrueher && !qualiEntfernt) continue;
+      const startTag = austrittFrueher && !entfernt && !wurdeInaktiv && !qualiEntfernt && pNeu.austritt > heute && pNeu.austritt <= maxAbwTag
+        ? pNeu.austritt
+        : heute;
+      for (let i = 0; i < dauerTage; i++) {
+        const d = addDays(startTag, i);
+        if (monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
+        const dienstId = personGeplanterDienst(mAlt, pAlt, d);
+        if (!dienstId) continue;
+        const bNeu = besNeu(d)[dienstId];
+        if (!istLueckeOffen(bNeu)) continue;
+        const bAlt = besAlt(d)[dienstId];
+        const verschlechtert = !bAlt || !Number.isFinite(bAlt.diff) || bNeu.diff < bAlt.diff || (qualiEntfernt && bNeu.qualFehlt && !bAlt.qualFehlt);
+        if (!verschlechtert) continue;
+        merke({
+          datum: d,
+          dienstId,
+          einheitId: personEinheitAm(pAlt, d) || "ALLE",
+          ausloeser: "austritt_oder_quali",
+          ausfallPersonId: pid,
+        });
+      }
     }
   }
 
   // 2. abwesenheit (neu angelegte oder geänderte/verlängerte Abwesenheiten in mNeu.abwesenheiten)
-  const abwAlt = Array.isArray(mAlt.abwesenheiten) ? mAlt.abwesenheiten.filter(istObj) : [];
-  const abwNeu = Array.isArray(mNeu.abwesenheiten) ? mNeu.abwesenheiten.filter(istObj) : [];
-  const abwAltSigs = new Set(abwAlt.map(abwesenheitSignatur));
-  const abwAltById = new Map(abwAlt.filter((a) => a.id !== undefined).map((a) => [String(a.id), a]));
-  for (const a of abwNeu) {
-    if (a.personId === undefined || a.personId === null || typeof a.von !== "string" || typeof a.bis !== "string") continue;
-    if (!tagGueltig(a.von) || !tagGueltig(a.bis) || a.bis < a.von || a.bis < heute) continue;
-    const altById = a.id !== undefined ? abwAltById.get(String(a.id)) : null;
-    if (altById ? abwesenheitSignatur(altById) === abwesenheitSignatur(a) : abwAltSigs.has(abwesenheitSignatur(a))) continue;
-    const pid = String(a.personId);
-    const pNeu = pNeuMap.get(pid) || null;
-    const pAlt = pAltMap.get(pid) || null;
-    if (!pNeu && !pAlt) continue;
-    const von = a.von < heute ? heute : a.von;
-    const bis = a.bis > maxAbwTag ? maxAbwTag : a.bis;
-    for (let d = von; d <= bis; d = addDays(d, 1)) {
-      if (monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
-      if (abwesenheitDecktTag(abwAlt, pid, d)) continue;
-      const dienstId = (pNeu && personGeplanterDienst(mNeu, pNeu, d)) || (pAlt && personGeplanterDienst(mAlt, pAlt, d));
-      if (!dienstId) continue;
-      const bNeu = besNeu(d)[dienstId];
-      if (!istLueckeOffen(bNeu)) continue;
-      const bAlt = besAlt(d)[dienstId];
-      if (bAlt && Number.isFinite(bAlt.diff) && bNeu.diff >= bAlt.diff) continue;
-      merke({
-        datum: d,
-        dienstId,
-        einheitId: personEinheitAm(pNeu || pAlt, d) || "ALLE",
-        ausloeser: "abwesenheit",
-        ausfallPersonId: pid,
-      });
+  if (mAlt.abwesenheiten !== mNeu.abwesenheiten) {
+    const abwAlt = Array.isArray(mAlt.abwesenheiten) ? mAlt.abwesenheiten.filter(istObj) : [];
+    const abwNeu = Array.isArray(mNeu.abwesenheiten) ? mNeu.abwesenheiten.filter(istObj) : [];
+    const abwAltSigs = new Set(abwAlt.map(abwesenheitSignatur));
+    const abwAltById = new Map(abwAlt.filter((a) => a.id !== undefined).map((a) => [String(a.id), a]));
+    let abwAltIndex = null;
+    for (const a of abwNeu) {
+      if (a.personId === undefined || a.personId === null || typeof a.von !== "string" || typeof a.bis !== "string") continue;
+      if (!tagGueltig(a.von) || !tagGueltig(a.bis) || a.bis < a.von || a.bis < heute) continue;
+      const altById = a.id !== undefined ? abwAltById.get(String(a.id)) : null;
+      if (altById ? abwesenheitSignatur(altById) === abwesenheitSignatur(a) : abwAltSigs.has(abwesenheitSignatur(a))) continue;
+      const pid = String(a.personId);
+      const pNeu = holePNeuMap().get(pid) || null;
+      const pAlt = holePAltMap().get(pid) || null;
+      if (!pNeu && !pAlt) continue;
+      if (!abwAltIndex) abwAltIndex = baueAbwesenheitIndex(abwAlt);
+      const von = a.von < heute ? heute : a.von;
+      const bis = a.bis > maxAbwTag ? maxAbwTag : a.bis;
+      for (let d = von; d <= bis; d = addDays(d, 1)) {
+        if (monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
+        if (abwesenheitIndexDecktTag(abwAltIndex, pid, d)) continue;
+        const dienstId = (pNeu && personGeplanterDienst(mNeu, pNeu, d)) || (pAlt && personGeplanterDienst(mAlt, pAlt, d));
+        if (!dienstId) continue;
+        const bNeu = besNeu(d)[dienstId];
+        if (!istLueckeOffen(bNeu)) continue;
+        const bAlt = besAlt(d)[dienstId];
+        if (bAlt && Number.isFinite(bAlt.diff) && bNeu.diff >= bAlt.diff) continue;
+        merke({
+          datum: d,
+          dienstId,
+          einheitId: personEinheitAm(pNeu || pAlt, d) || "ALLE",
+          ausloeser: "abwesenheit",
+          ausfallPersonId: pid,
+        });
+      }
     }
   }
 
   // 3. planaenderung (geänderte oder entfernte Abweichung in mNeu.abweichungen)
   const devAlt = istObj(mAlt.abweichungen) ? mAlt.abweichungen : {};
   const devNeu = istObj(mNeu.abweichungen) ? mNeu.abweichungen : {};
-  const devKeys = new Set([...Object.keys(devAlt), ...Object.keys(devNeu)]);
-  for (const key of devKeys) {
-    if (devAlt[key] === devNeu[key]) continue;
-    const sep = key.lastIndexOf("|");
-    if (sep <= 0) continue;
-    const pid = key.slice(0, sep);
-    const d = key.slice(sep + 1);
-    if (!tagGueltig(d) || d < heute || monatAbgeschlossen(mNeu, d.slice(0, 7))) continue;
-    const pAlt = pAltMap.get(pid) || null;
-    if (!pAlt) continue;
-    const dienstAlt = personGeplanterDienst(mAlt, pAlt, d);
-    if (!dienstAlt) continue;
-    const bNeu = besNeu(d)[dienstAlt];
-    if (!istLueckeOffen(bNeu)) continue;
-    const bAlt = besAlt(d)[dienstAlt];
-    if (bAlt && Number.isFinite(bAlt.diff) && bNeu.diff >= bAlt.diff) continue;
-    merke({
-      datum: d,
-      dienstId: dienstAlt,
-      einheitId: personEinheitAm(pAlt, d) || "ALLE",
-      ausloeser: "planaenderung",
-      ausfallPersonId: pid,
-    });
+  if (devAlt !== devNeu) {
+    const own = Object.prototype.hasOwnProperty;
+    const pruefeDevKey = (key) => {
+      const sep = key.lastIndexOf("|");
+      if (sep <= 0) return;
+      const pid = key.slice(0, sep);
+      const d = key.slice(sep + 1);
+      if (!tagGueltig(d) || d < heute || monatAbgeschlossen(mNeu, d.slice(0, 7))) return;
+      const pAlt = holePAltMap().get(pid) || null;
+      if (!pAlt) return;
+      const dienstAlt = personGeplanterDienst(mAlt, pAlt, d);
+      if (!dienstAlt) return;
+      const bNeu = besNeu(d)[dienstAlt];
+      if (!istLueckeOffen(bNeu)) return;
+      const bAlt = besAlt(d)[dienstAlt];
+      if (bAlt && Number.isFinite(bAlt.diff) && bNeu.diff >= bAlt.diff) return;
+      merke({
+        datum: d,
+        dienstId: dienstAlt,
+        einheitId: personEinheitAm(pAlt, d) || "ALLE",
+        ausloeser: "planaenderung",
+        ausfallPersonId: pid,
+      });
+    };
+    for (const key in devAlt) {
+      if (!own.call(devAlt, key)) continue;
+      const vNeu = own.call(devNeu, key) ? devNeu[key] : undefined;
+      if (devAlt[key] !== vNeu) pruefeDevKey(key);
+    }
+    for (const key in devNeu) {
+      if (!own.call(devNeu, key) || own.call(devAlt, key)) continue;
+      if (devNeu[key] !== undefined) pruefeDevKey(key);
+    }
   }
 
   // 4. bedarfserhoehung (neue Dienstart oder erhöhter/geänderter Bedarf)

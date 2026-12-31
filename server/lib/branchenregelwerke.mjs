@@ -881,6 +881,9 @@ export function vorlageFuerBranchenpaket(paketId) {
     klon.branchen = [paketId];
     klon.pruefstatus = "vorlaeufig";
     klon.grundgeruest = true;
+    if (paketId === "pflege" && klon.pflegePersonalbemessungS113c) {
+      klon.pflegePersonalbemessungS113c.versorgungsform = "vollstationaer";
+    }
     if (paketId === "ambulante_pflege" && klon.pflegePersonalbemessungS113c) {
       klon.pflegePersonalbemessungS113c.versorgungsform = "ambulant";
       klon.pflegePersonalbemessungS113c.anwendbar = false;

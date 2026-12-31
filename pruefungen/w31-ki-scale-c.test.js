@@ -111,7 +111,7 @@ describe("Harte Nicht-Änderungs-Garantien", () => {
   it("EINGABE_GRENZEN, FAKTEN_MAX, ereignisse, tage und paketBytes bleiben unverändert", () => {
     expect(EINGABE_GRENZEN).toEqual({ klein: 20000, mittel: 60000, gross: 150000 });
     expect(FAKTEN_MAX).toBe(500);
-    expect(AENDERUNGEN_GRENZEN).toEqual({ tage: 62, personen: 2000, ereignisse: 5000 });
+    expect(AENDERUNGEN_GRENZEN).toEqual({ tage: 62, personen: 3000, ereignisse: 5000 });
     expect(ALTPLAN_GRENZEN).toMatchObject({ zeilen: 1500, chunkZeilen: 1500, gesamtZeilen: 20_000, evalFensterTage: 31, personen: 2000, tage: 93 });
     expect(F7A_MASKIERUNG_GRENZEN.paketBytes).toBe(32_768);
   });
@@ -120,7 +120,7 @@ describe("Harte Nicht-Änderungs-Garantien", () => {
 describe("54-F15 Skalierung auf 2.000 MA", () => {
   const kopf = { raum: "r-gross", person: "p0000", betrieb: "m1", art: "voll" };
 
-  it("planZellen und planAenderungen arbeiten für 1.200 und 2.000 MA; 2.001 MA wird fail-closed abgewiesen", () => {
+  it("planZellen und planAenderungen arbeiten für 1.200 und 2.000 MA; 3.001 MA wird fail-closed abgewiesen", () => {
     const b1200 = makeGrossbetrieb(1200, { abweichungen: { "p0001|2026-11-05": "F" } });
     const z1200 = planZellen(b1200, { ...ZR62, heute: HEUTE });
     expect(z1200.personen).toHaveLength(1200);
@@ -132,15 +132,15 @@ describe("54-F15 Skalierung auf 2.000 MA", () => {
     expect(diff.zaehler).toEqual({ neu: 1, geaendert: 1, entfernt: 0 });
     expect(diff.gekuerzt).toBe(false);
 
-    const b2001 = makeGrossbetrieb(2001);
-    expect(() => planZellen(b2001, { ...ZR62, heute: HEUTE })).toThrow();
-    const z2001 = { ...z1200, personen: Array.from({ length: 2001 }, (_, i) => `p${i}`) };
-    expect(zellenGueltig(z2001)).toBe(false);
+    const b3001 = makeGrossbetrieb(AENDERUNGEN_GRENZEN.personen + 1);
+    expect(() => planZellen(b3001, { ...ZR62, heute: HEUTE })).toThrow();
+    const z3001 = { ...z1200, personen: Array.from({ length: AENDERUNGEN_GRENZEN.personen + 1 }, (_, i) => `p${i}`) };
+    expect(zellenGueltig(z3001)).toBe(false);
   });
 
   it("aenderungsstand: 2.000 MA × 62 d (124.000 Zellen) wird kompakt (RLE, <= 512 kB) gespeichert und verlustfrei gelesen", async () => {
     expect(STAND_ZELLEN_MAX).toBe(30_000);
-    expect(STAND_ZELLEN_VOLL_MAX).toBe(130_000);
+    expect(STAND_ZELLEN_VOLL_MAX).toBe(200_000);
     expect(STAND_JSON_BYTES_MAX).toBe(512 * 1024);
 
     const st = speicher();

@@ -85,7 +85,7 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): seitenweiter Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 11 Seiten, Kontakt-Anschriftkarte (kontakt.html) sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1).
    Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), preise.html (Vor-Ort-Schulung nach Angebot), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI).
    Pin-Nachzug 2026-12-31 (W26-08 B-04): branchen.html, preise.html, faq.html, agb.html (§ 4) — alle B2B-Preise netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland); Rechner-Hinweis zu einmaliger Einrichtung ergänzt.
-   Pin-Nachzug 2026-12-31 (W30 Website #57 / W16): impressum.html (B-04: USt-IdNr. noch nicht zugeteilt / in Beantragung, Regelbesteuerung 19 %, kein § 19 UStG), datenschutz.html (#ki: OP-10 IONOS AVV V1.4 / offene Anbieterantwort, OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage), sicherheit.html & preise.html (OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage). */
+   Pin-Nachzug 2026-12-31 (W30 Website #57 / W16): impressum.html (B-04: USt-IdNr. noch nicht zugeteilt / in Beantragung, Regelbesteuerung 19 %, kein § 19 UStG), datenschutz.html (Abschnitt 8: OP-10 IONOS AVV V1.4 / offene Anbieterantwort; #ki: OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage), sicherheit.html & preise.html (OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage). */
 const Z5_TEXT_SHA = {
   "impressum.html": "37759155b92d168407ab2d7218b6488674efae7d562b1320ecda47127365abf6",
   "datenschutz.html": "c10956d901f483b62b9087722b3b5c41b116a89eb7646a65ae8a116514294ec4",
@@ -135,7 +135,7 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-30 (W10-06 OP-08 Einzelunternehmen): Footer (CENTRIC Dienstplanung / Einzelunternehmen) auf allen 4 Rechtsseiten sowie UG-Bereinigung in impressum.html, datenschutz.html (§ 1) und agb.html (§ 1).
    Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI).
    Pin-Nachzug 2026-12-31 (W26-08 B-04): agb.html (§ 4 netto zzgl. gesetzl. USt, Regelbesteuerung, derzeit 19 % im Inland).
-   Pin-Nachzug 2026-12-31 (W30 Website #57 / W16): impressum.html (B-04 Regelbesteuerung / USt-IdNr. in Beantragung) und datenschutz.html (#ki: OP-10 IONOS AVV V1.4, OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage). */
+   Pin-Nachzug 2026-12-31 (W30 Website #57 / W16): impressum.html (B-04 Regelbesteuerung / USt-IdNr. in Beantragung) und datenschutz.html (Abschnitt 8: OP-10 IONOS AVV V1.4; #ki: OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "7e1823a6f396446d377a6266e26d2e1121150ded39f434970a426570f42b0e8a",
   "datenschutz.html": "1edc5e1cbe8898d36db9a2ecc32854d7389b36eb8e0a586940857e54acb13290",

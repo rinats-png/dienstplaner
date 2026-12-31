@@ -54,6 +54,9 @@
 const FASSUNG = "__CENTRIC_BUILD__";
 const SCHALE = `centric-schale-${FASSUNG}`;
 const DATEN = `centric-daten-${FASSUNG}`;
+/* Zählt Löschläufe (Abmelden, 401/403, offline-verboten), damit eine laufende
+   /api/bestand-Antwort oder eine Migration keinen geräumten Bestand zurückschreibt. */
+let datenLoeschStand = 0;
 /* ID 74: Nachgeladene Kernbauteile (App-*.js, App-*.css) und Schriften (*.woff2) aus dem Bau. */
 const BAU_BAUTEILE = /* __CENTRIC_BAUTEILE__ */ [];
 
@@ -160,6 +163,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
+    const stand = datenLoeschStand;
     const namen = await caches.keys();
     /* Der jüngste Bestand zieht in die neue Fassung um (er bleibt an seine
        Sitzung gebunden). Sonst wäre nach jeder Auslieferung offline kein
@@ -173,9 +177,16 @@ self.addEventListener("activate", (e) => {
       const t = Date.parse(alt.headers.get("x-centric-geholt") || "") || 0;
       if (!juengster || t > juengsterZeit) { juengster = alt; juengsterZeit = t; }
     }
-    if (juengster) {
+    if (juengster && datenLoeschStand === stand) {
       const neu = await caches.open(DATEN);
-      if (!(await neu.match("bestand"))) await neu.put("bestand", juengster);
+      const sitzung = juengster.headers.get(SITZUNGSKOPF);
+      if (datenLoeschStand === stand && !(await neu.match("bestand"))) {
+        await neu.put("bestand", juengster);
+        if (datenLoeschStand !== stand && typeof neu.delete === "function") {
+          const aktuell = await neu.match("bestand").catch(() => null);
+          if (aktuell && aktuell.headers.get(SITZUNGSKOPF) === sitzung) await neu.delete("bestand").catch(() => {});
+        }
+      }
     }
     for (const name of namen)
       if (name.startsWith("centric-") && name !== SCHALE && name !== DATEN)
@@ -185,6 +196,7 @@ self.addEventListener("activate", (e) => {
 });
 
 async function datenCachesLoeschen() {
+  datenLoeschStand += 1;
   if (typeof caches.keys === "function" && typeof caches.delete === "function") {
     const namen = await caches.keys();
     await Promise.all(namen.filter((n) => n.startsWith("centric-daten-")).map((n) => caches.delete(n)));
@@ -322,26 +334,38 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname === "/api/bestand") {
     e.respondWith((async () => {
       const sitzung = await sitzungsmarke(req);
+      const stand = datenLoeschStand;
       const offlineWert = req.headers ? String(req.headers.get("x-centric-offline-erlaubt") || "").trim().toLowerCase() : "";
       const offlineGesperrt = offlineWert === "nein";
       try {
         const netz = await fetch(req);
-        /* SI-P9: Ohne „Zugang merken“ (geteilter Stationsrechner) oder bei abgewiesener Sitzung (401) keinen Bestand offline halten. */
-        if (offlineGesperrt || netz.status === 401) {
+        /* SI-P9: Ohne „Zugang merken“ (geteilter Stationsrechner) oder bei abgewiesener Sitzung (401/403) keinen Bestand offline halten. */
+        if (offlineGesperrt || netz.status === 401 || netz.status === 403) {
           await datenCachesLoeschen().catch(() => {});
           return netz;
         }
-        /* Nur eine erfolgreiche, nicht weitergeleitete Nicht-HTML-Antwort auf eine Anfrage mit Sitzung.
+        /* Nur eine vollständige 200-Antwort (kein 204/206), nicht weitergeleitet, kein HTML, auf eine Anfrage mit Sitzung
+           und ohne zwischenzeitliches Abmelden/Löschen (datenLoeschStand).
            WP-48.8: nie ein Abruf über das Lesefenster (von/bis) — er ist ein Ausschnitt und darf offline nie als Bestand erscheinen. */
         const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
-        if (netz.ok && !netz.redirected && !/text\/html/i.test(typ) && sitzung && !url.searchParams.has("von") && !url.searchParams.has("bis")) {
-          const c = await caches.open(DATEN);
-          const kopie = netz.clone();
-          const kopf = new Headers(kopie.headers);
-          kopf.set("x-centric-geholt", new Date().toISOString());
-          kopf.set(SITZUNGSKOPF, sitzung);
-          c.put("bestand", new Response(await kopie.blob(), {
-            status: kopie.status, headers: kopf })).catch(() => {});
+        if (netz.status === 200 && !netz.redirected && !/text\/html/i.test(typ) && sitzung && !url.searchParams.has("von") && !url.searchParams.has("bis") && datenLoeschStand === stand) {
+          try {
+            const kopie = netz.clone();
+            const kopf = new Headers(kopie.headers);
+            kopf.set("x-centric-geholt", new Date().toISOString());
+            kopf.set(SITZUNGSKOPF, sitzung);
+            const rumpf = await kopie.blob();
+            if (datenLoeschStand === stand) {
+              const c = await caches.open(DATEN);
+              if (datenLoeschStand === stand) {
+                await c.put("bestand", new Response(rumpf, { status: 200, headers: kopf }));
+                if (datenLoeschStand !== stand && typeof c.delete === "function") {
+                  const aktuell = await c.match("bestand").catch(() => null);
+                  if (aktuell && aktuell.headers.get(SITZUNGSKOPF) === sitzung) await c.delete("bestand").catch(() => {});
+                }
+              }
+            }
+          } catch { /* Speicherfehler darf die frische Netzantwort nicht stören */ }
         }
         return netz;
       } catch (fehler) {

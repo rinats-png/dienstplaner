@@ -84,13 +84,13 @@ export function strukturiertenFehlerText(antwort, status, texte = {}) {
     return t.zuViele || FEHLER_GRUENDE_TEXTE.zuViele;
   }
   if (status === 403) {
-    if (code === "KI_PAUSIERT" || code === "KI_NICHT_FREIGEGEBEN") {
+    if (AUS_CODES.has(code)) {
       return t.aus || FEHLER_GRUENDE_TEXTE.aus;
     }
     return t.verboten || FEHLER_GRUENDE_TEXTE.verboten;
   }
   if (status === 404) {
-    if (AUS_CODES.has(code)) return t.aus || FEHLER_GRUENDE_TEXTE.aus;
+    // Aktuelle Routen liefern bei abgeschalteten/pausierten Funktionen 404 (teils ohne `code`).
     return t.aus || FEHLER_GRUENDE_TEXTE.aus;
   }
   return null;

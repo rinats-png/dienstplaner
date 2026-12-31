@@ -14,11 +14,11 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, tagNr, tagAus, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, istMinderjaehrigAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, tagNr, tagAus, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, alterFuerPerson, istMinderjaehrigAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 import { JUGEND_FREIZEIT_STUNDEN } from "./jarbschg13.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
-export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, istMinderjaehrigAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig, JUGEND_FREIZEIT_STUNDEN };
+export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, alterFuerPerson, istMinderjaehrigAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig, JUGEND_FREIZEIT_STUNDEN };
 
 /* --------------------------------------------------------------------------
    DATUM UND ZEIT
@@ -297,7 +297,7 @@ export function pauseGenuegt(d, jugendlich = false, datum = null) {
   if (d.pause !== undefined && d.pause !== null && (typeof d.pause !== "number" || !Number.isFinite(d.pause) || d.pause < 0)) return false;
   const anwesend = datum ? pausenAnwesenheitAm(datum, d) : pausenAnwesenheit(d);
   const noetig = pausePflicht(anwesend - (d.pause || 0) / 60, jugendlich);
-  return (d.pause || 0) + pausenLuecke(d) >= noetig;
+  return (d.pause || 0) + pausenLuecke(d, datum) >= noetig;
 }
 
 /** Lage des gültigen zweiten Abschnitts relativ zum ersten: { s1, e1, von, bis } in Minuten, sonst null. */
@@ -313,11 +313,16 @@ function geteiltLage(d) {
 /**
  * Lücke eines geteilten Dienstes, die als Ruhepause zählt (W13 L-3): ihre Länge in Minuten, wenn sie mindestens
  * 15 Minuten lang ist, sonst 0 (dann ist sie Arbeitszeit, W13 L-1). Ohne zweiten Abschnitt 0.
+ * Mit `datum` (JJJJ-MM-TT) wird ein Uhrsprung (Sommer-/Winterzeit) innerhalb der Lücke berücksichtigt.
  */
-export function pausenLuecke(d) {
+export function pausenLuecke(d, datum = null) {
   const g = geteiltLage(d);
   if (!g) return 0;
-  const luecke = g.von - g.e1;
+  let luecke = g.von - g.e1;
+  if (typeof datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(datum)) {
+    const basis = between("2000-01-01", datum) * 1440;
+    luecke += uhrversatz(basis + g.e1, basis + g.von);
+  }
   return luecke >= GETEILT_LUECKE_PAUSE_MIN ? luecke : 0;
 }
 
@@ -345,8 +350,10 @@ export function pausenAnwesenheitAm(datum, d) {
   if (!g) return Math.max(0, bruttoAm(datum, d));
   const [von, bis] = fenster(datum, d);
   const basis = between("2000-01-01", datum) * 1440;
-  const versatz = uhrversatz(von, bis) + uhrversatz(basis + g.von, basis + g.bis);
-  const min = (pausenLuecke(d) > 0 ? g.e1 - g.s1 + g.bis - g.von : g.bis - g.s1) + versatz;
+  /* Zählt die Lücke nicht als Ruhepause (< 15 min real), umfasst die Arbeitszeit den Sprung innerhalb der Lücke mit. */
+  const min = pausenLuecke(d, datum) > 0
+    ? (g.e1 - g.s1 + uhrversatz(von, bis)) + (g.bis - g.von + uhrversatz(basis + g.von, basis + g.bis))
+    : (g.bis - g.s1 + uhrversatz(basis + g.s1, basis + g.bis));
   return Math.max(0, min) / 60;
 }
 

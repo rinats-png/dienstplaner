@@ -67,7 +67,7 @@ export function smtpKonfig(env = process.env) {
   if (sicherRoh && sicherRoh !== "tls" && sicherRoh !== "starttls") return fehler("CENTRIC_SMTP_SICHER muss tls oder starttls sein.");
   const sicher = /** @type {"tls"|"starttls"} */ (sicherRoh || (port === 587 ? "starttls" : "tls"));
   const absender = g("CENTRIC_SMTP_ABSENDER");
-  if (/[\r\n]/.test(absender) || !zerlegeAbsender(absender)) return fehler("CENTRIC_SMTP_ABSENDER ist keine gültige Absenderadresse.");
+  if (/[\r\n\0]/.test(absender) || !zerlegeAbsender(absender)) return fehler("CENTRIC_SMTP_ABSENDER ist keine gültige Absenderadresse.");
   // Benutzer/Passwort: unverändert (kein trim des Passworts über g() hinaus ist nötig; Zeilenumbrüche nie)
   const benutzer = g("CENTRIC_SMTP_BENUTZER");
   const passwort = String(env.CENTRIC_SMTP_PASSWORT);
@@ -99,7 +99,7 @@ function zerlegeAbsender(roh) {
   const m = /^(.*)<([^<>]*)>\s*$/.exec(roh);
   const adresse = (m ? m[2] : roh).trim();
   const name = m ? m[1].trim().replace(/^"(.*)"$/, "$1") : "";
-  if (!adresseGueltig(adresse) || /["\\]/.test(name)) return null;
+  if (!adresseGueltig(adresse) || /["\\\r\n\0]/.test(name)) return null;
   return { adresse, name };
 }
 
@@ -824,13 +824,17 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
   }
 }
 
-/** SMTP-Antwort → Fehlerklasse (kompatibel zu mailFehler). Bei der Anmeldung nie Servertext. */
+const EMAIL_TEXT_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+/** SMTP-Antwort → Fehlerklasse (kompatibel zu mailFehler). Bei der Anmeldung nie Servertext; keine Adressen/Passwörter in Fehlertexten. */
 function antwortFehler(a, stufe, geheimnisse = []) {
-  const roh = stufe === "auth" ? "" : schwaerze(a.zeilen.join(" "), geheimnisse).slice(0, 120);
-  const meldung = stufe === "auth" ? `SMTP ${a.code} bei Anmeldung` : `SMTP ${a.code} bei ${stufe}: ${roh}`;
+  const voll = a.zeilen.join(" ");
+  const roh = stufe === "auth" ? "" : schwaerze(voll, geheimnisse);
+  const sauber = roh.slice(0, 512).replace(/[\r\n\0]+/g, " ").replace(EMAIL_TEXT_RE, "[adresse]").slice(0, 120);
+  const meldung = stufe === "auth" ? `SMTP ${a.code} bei Anmeldung` : `SMTP ${a.code} bei ${stufe}: ${sauber}`;
   if (a.code >= 400 && a.code < 500) return new SmtpFehler(meldung, "temporaer");
-  const erweitert = /^(\d\.\d{1,3}\.\d{1,3})\b/.exec(a.zeilen.join(" "))?.[1] || "";
-  const richtlinie = erweitert.startsWith("5.7.") || /relay|spam|block|reputation|policy|authenticat/i.test(roh);
+  const erweitert = /^(\d\.\d{1,3}\.\d{1,3})\b/.exec(voll)?.[1] || "";
+  const richtlinie = erweitert.startsWith("5.7.") || /relay|spam|block|reputation|policy|authenticat/i.test(voll);
   if (stufe === "auth") return new SmtpFehler(meldung, "konfiguration");
   if (stufe === "absender") return new SmtpFehler(meldung, "konfiguration", "absender");
   if (stufe === "empfaenger") {

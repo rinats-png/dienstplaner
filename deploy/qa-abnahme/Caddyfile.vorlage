@@ -40,13 +40,34 @@
 		-X-Powered-By
 	}
 
-	reverse_proxy 127.0.0.1:3099 {
-		header_up X-Forwarded-For {remote_host}
-		header_up X-Forwarded-Proto {scheme}
-		header_up X-Forwarded-Host {host}
-		transport http {
-			dial_timeout 5s
-			response_header_timeout 60s
+	# Aktive KI-Antwortrouten (POST; Gateway deadlineMs = 120s + 10s Puffer);
+	# globaler Default bleibt bei 60s.
+	@ki_routen {
+		method POST
+		path /api/erklaerer /api/ausfallvorschlag /api/leitstand-hinweise /api/nachrichtenwerkstatt /api/fragendaten /api/altplan-vorschau /api/schichtmodell-analyse /api/hilfe/frage /api/personalansatz /api/planvorschlag-erklaerung /api/planaenderungen /api/regel-uebersetzen /api/regel-konflikte /api/gutachten
+	}
+
+	handle @ki_routen {
+		reverse_proxy 127.0.0.1:3099 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 130s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3099 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
 		}
 	}
 }

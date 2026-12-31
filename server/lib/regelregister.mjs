@@ -308,6 +308,8 @@ export function wirksameRegeln(regeln, register, heute, { wirksam = REGELREGISTE
   const prAnker = registerAnkerPruefen(register, anker, { pfeffer });
   if (prAnker.ok !== true)
     throw new RegelregisterAnkerFehler(`Regelregister-Anker ungültig (${prAnker.grund}).`);
+  if (register.historie.length !== anker.anzahl)
+    throw new RegelregisterAnkerFehler("Regelregister-Anker deckt nicht alle Einträge ab (unverankerte Folgefassungen).");
   let geaendert = false;
   let aktuell = { ...regeln };
   for (const name of Object.keys(regeln || {})) {

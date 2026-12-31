@@ -95,8 +95,8 @@ const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i;
 const PAKET_FAKT_SCHLUESSEL_RE = /^[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+)+$/;
 const FUNKTION_ID_RE = /^F(?:1[0-8]|[1-9]|7[AB])$/;
 const KOMMA_LISTE_FORTSETZUNG = /^,\s+\p{L}(?:[^,.;!?\n]|\.(?=\S)){0,79}?(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*[-−–+]?\d/u;
-const KOMMA_LISTE_BOOL_FORTSETZUNG = /^,\s+([a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false)(?=[,.;!?)\s]|$)/iu;
-const BOOL_AUSSAGE_GLOBAL = /(?<![\p{L}\p{N}_.-])([a-zäöüß][a-z0-9äöüß_-]*(?:\.[a-z0-9äöüß_-]+)*)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false)(?=[,.;!?)\s]|$)/giu;
+const KOMMA_LISTE_BOOL_FORTSETZUNG = /^,\s+([a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false|wahr|falsch)(?=[,.;!?)\s]|$)/iu;
+const BOOL_AUSSAGE_GLOBAL = /(?<![\p{L}\p{N}_.-])([a-zäöüß][a-z0-9äöüß_-]*(?:\.[a-z0-9äöüß_-]+)*)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false|wahr|falsch)(?=[,.;!?)\s]|$)/giu;
 const F16_ERLAUBTE_FOLGEWOERTER = new Set([
   "dienste", "dienst",
   "nachtdienste", "nachtdienst",
@@ -609,7 +609,11 @@ function einheitNach(text, ende, erlaubt = null) {
   if (KOMMA_LISTE_FORTSETZUNG.test(folge)) return null;
   if (erlaubt && erlaubt.boolSchluessel && erlaubt.boolSchluessel.size > 0) {
     const bm = KOMMA_LISTE_BOOL_FORTSETZUNG.exec(folge);
-    if (bm && erlaubt.boolSchluessel.get(bm[1].toLowerCase())?.has(bm[2].toLowerCase())) return null;
+    if (bm) {
+      const bRoh = bm[2].toLowerCase();
+      const bVal = bRoh === "wahr" ? "true" : bRoh === "falsch" ? "false" : bRoh;
+      if (erlaubt.boolSchluessel.get(bm[1].toLowerCase())?.has(bVal)) return null;
+    }
   }
   let nach = text.slice(ende, ende + 80);
   const satz = nach.search(/[.!?;](?:\s|$)|\n|\d/u);
@@ -637,7 +641,8 @@ function zahlenPruefen(rest, erlaubt, p02) {
   if (!erlaubt.f5Freitext) {
     for (const bm of mitVz.matchAll(BOOL_AUSSAGE_GLOBAL)) {
       const bKey = bm[1].toLowerCase();
-      const bVal = bm[2].toLowerCase();
+      const bRoh = bm[2].toLowerCase();
+      const bVal = bRoh === "wahr" ? "true" : bRoh === "falsch" ? "false" : bRoh;
       if (!erlaubt.boolSchluessel || !erlaubt.boolSchluessel.get(bKey)?.has(bVal)) p02("bool");
     }
   }

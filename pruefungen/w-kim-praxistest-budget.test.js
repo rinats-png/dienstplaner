@@ -284,7 +284,7 @@ describe("W03a: berechnePraxistestStatus (0 Doppelverrechnung, Warnstufen 50/75/
     expect(st.heuteVerbrauchtMikro).toBe(1_700_000);
     // a2 liegt 15 min zurück -> nicht im 10-Min-Fenster, nur a1 (5 min zurück)!
     expect(st.fenster10MinVerbrauchtMikro).toBe(1_200_000);
-    expect(st.restPrepaidMikro).toBe(54_750_000 - 1_700_000);
+    expect(st.restPrepaidMikro).toBe(54_750_000 - 5_600_000);
     expect(st.erreichteWarnstufen).toEqual([]);
     expect(st.hoechsteWarnstufe).toBeNull();
     expect(st.hardStopErreicht).toBe(false);
@@ -447,14 +447,15 @@ describe("W03a: pruefePraxistestAufruf (atomare Prüfung & BE-10B-Immunität)", 
     expect(resBlock.erlaubt).toBe(false);
     expect(resBlock.verletzt).toContain("restreserve_verletzt");
 
-    // Projektobergrenze <= 70 € (inkl. historischer/nicht-Test-Last)
-    const standProjekt = berechnePraxistestStatus(k, {
+    // Projektobergrenze <= 70 € (inkl. historischer/nicht-Test-Last; höhere Prepaid-Basis isoliert Projektdeckel vor Reserve-Hard-Stop)
+    const kProj = aktiveKonfig({ prepaidBasisMikro: 90_000_000 });
+    const standProjekt = berechnePraxistestStatus(kProj, {
       ereignisse: [
         basisEreignis({ aufrufId: "p1", kategorie: "kunde", mandantId: "kunde-prod", kostenIstMikro: 69_500_000, zeitpunktIso: "2026-12-31T09:00:00.000Z" }),
       ],
       jetzt,
     });
-    const projBlock = pruefePraxistestAufruf(k, {
+    const projBlock = pruefePraxistestAufruf(kProj, {
       mandantId: "pt-bau-01",
       phase: "erstlauf",
       kostenMaxMikro: 600_000,

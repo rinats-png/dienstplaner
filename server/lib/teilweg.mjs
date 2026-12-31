@@ -652,8 +652,9 @@ export function teileAnwenden(sicht, mandantId, delta) {
   for (const [feld, t] of Object.entries(delta.kern || {})) {
     const aktuell = m[feld];
     /* Basis passt, oder der Wert ist schon der aktuelle (Wiederholung ohne Wirkung). */
-    if (t.basis !== version(aktuell) && !gleich(t.wert, aktuell)) {
-      konfliktKern.push({ feld, aktuell: aktuell === undefined ? null : aktuell, version: version(aktuell) });
+    const aktVer = version(aktuell);
+    if (t.basis !== aktVer && !gleich(t.wert, aktuell)) {
+      konfliktKern.push({ feld, aktuell: aktuell === undefined ? null : aktuell, version: aktVer });
       continue;
     }
     neu[feld] = t.wert;
@@ -664,11 +665,14 @@ export function teileAnwenden(sicht, mandantId, delta) {
   for (const z of delta.zellen || []) {
     const quelle = m[z.feld] && typeof m[z.feld] === "object" && !Array.isArray(m[z.feld]) ? m[z.feld] : {};
     const aktuell = Object.prototype.hasOwnProperty.call(quelle, z.k) ? quelle[z.k] : undefined;
-    if (!gleich(z.alt, aktuell) && !gleich(z.neu, aktuell)) {
+    const sAkt = stabil(aktuell === undefined ? null : aktuell);
+    const sAlt = stabil(z.alt === undefined ? null : z.alt);
+    const sNeu = stabil(z.neu === undefined ? null : z.neu);
+    if (sAlt !== sAkt && sNeu !== sAkt) {
       konfliktZellen.push({ feld: z.feld, k: z.k, aktuell: aktuell === undefined ? null : aktuell });
       continue;
     }
-    if (gleich(z.neu, aktuell)) continue;
+    if (sNeu === sAkt) continue;
     if (!kopiert.has(z.feld)) { neu[z.feld] = { ...quelle }; kopiert.add(z.feld); }
     if (z.neu === null) delete neu[z.feld][z.k];
     else neu[z.feld][z.k] = z.neu;
@@ -681,24 +685,71 @@ export function teileAnwenden(sicht, mandantId, delta) {
   for (const [feld, liste] of Object.entries(delta.eintraege || {})) {
     let ziel = Array.isArray(m[feld]) ? m[feld] : [];
     const index = new Map();
-    ziel.forEach((x, i) => { if (x && typeof x === "object" && typeof x.id === "string" && !index.has(x.id)) index.set(x.id, i); });
+    /** @type {Set<string> | null} */
+    let duplikate = null;
+    const indexAufbauen = (arr) => {
+      index.clear();
+      duplikate = null;
+      for (let j = 0; j < arr.length; j++) {
+        const x = arr[j];
+        if (!x || typeof x !== "object" || typeof x.id !== "string") continue;
+        if (!index.has(x.id)) index.set(x.id, j);
+        else { if (!duplikate) duplikate = new Set(); duplikate.add(x.id); }
+      }
+    };
+    indexAufbauen(ziel);
     let kopie = null;
+    /** Neue Einträge (unshift-Reihenfolge: zuletzt eingefügter steht am Ende, beim Zusammenbauen rückwärts vorn angefügt). */
+    const kopf = [];
+    const geloescht = new Set();
+    const geseheneIds = new Set();
+    const flushen = () => {
+      if (!kopf.length && !geloescht.size) return;
+      const basis = kopie || ziel;
+      const neuListe = [];
+      for (let j = kopf.length - 1; j >= 0; j--) neuListe.push(kopf[j]);
+      for (let j = 0; j < basis.length; j++) if (!geloescht.has(j)) neuListe.push(basis[j]);
+      kopf.length = 0;
+      geloescht.clear();
+      kopie = neuListe;
+      ziel = kopie;
+      indexAufbauen(kopie);
+    };
     for (const z of liste) {
+      if (geseheneIds.has(z.id)) flushen();
+      geseheneIds.add(z.id);
       const i = index.has(z.id) ? index.get(z.id) : -1;
       const aktuell = i >= 0 ? ziel[i] : null;
-      if (!gleich(z.alt, aktuell)) {
-        if (!gleich(z.neu, aktuell)) konfliktEintraege.push({ feld, id: z.id, aktuell });
+      const sAkt = stabil(aktuell === undefined ? null : aktuell);
+      const sAlt = stabil(z.alt === undefined ? null : z.alt);
+      const sNeu = stabil(z.neu === undefined ? null : z.neu);
+      if (sAlt !== sAkt) {
+        if (sNeu !== sAkt) konfliktEintraege.push({ feld, id: z.id, aktuell });
         continue;
       }
-      if (gleich(z.neu, aktuell)) continue;
+      if (sNeu === sAkt) continue;
       if (!kopie) { kopie = ziel.slice(); ziel = kopie; }
-      if (z.neu === null) kopie.splice(i, 1);
-      else if (i >= 0) kopie[i] = z.neu;
-      else kopie.unshift(z.neu);
-      /* Die Plätze verschieben sich bei Anlegen und Entfernen: Index neu aufbauen (je Eintrag höchstens EINTRAG_GRENZEN.jeFeld). */
-      index.clear();
-      kopie.forEach((x, j) => { if (x && typeof x === "object" && typeof x.id === "string" && !index.has(x.id)) index.set(x.id, j); });
+      if (z.neu === null) {
+        if (duplikate && duplikate.has(z.id)) {
+          flushen();
+          const idx = index.has(z.id) ? index.get(z.id) : -1;
+          if (idx >= 0) { kopie.splice(idx, 1); indexAufbauen(kopie); }
+        } else {
+          geloescht.add(i);
+          index.delete(z.id);
+        }
+      } else if (i >= 0) {
+        kopie[i] = z.neu;
+        if (!z.neu || typeof z.neu !== "object" || z.neu.id !== z.id) {
+          flushen();
+          indexAufbauen(kopie);
+        }
+      } else {
+        kopf.push(z.neu);
+        if (z.neu && typeof z.neu === "object" && typeof z.neu.id === "string" && z.neu.id !== z.id) flushen();
+      }
     }
+    if (kopf.length || geloescht.size) flushen();
     if (kopie) neu[feld] = kopie;
     if (!beruehrt.kern.includes(feld)) beruehrt.kern.push(feld);
   }

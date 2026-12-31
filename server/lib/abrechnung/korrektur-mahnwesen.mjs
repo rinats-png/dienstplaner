@@ -946,7 +946,7 @@ function korrekturBelegErstellen(zustand, art, eingabe) {
         return { ok: false, code: "UST_SATZ_UNGUELTIG", fehler: "Ungültiger Umsatzsteuersatz." };
       }
       ustSatzProzent = explizitSatz;
-      const satzBp = BigInt(Math.round(explizitSatz * 100));
+      const satzBp = BigInt(Math.floor(Number(explizitSatz.toPrecision(15)) * 100 + 0.5 + 1e-12));
       const nenner = 10000n + satzBp;
       const erwartetesOrigBrutto = (2n * origNetto * nenner + 10000n) / 20000n;
       const satzPasstZuRechnung = origBrutto === erwartetesOrigBrutto
@@ -1036,7 +1036,7 @@ export function offenePostenBerechnen(zustand, opt = {}) {
   if (!stichtag) throw new TypeError("stichtag muss JJJJ-MM-TT sein.");
   const stufen = Array.isArray(opt.stufen) && opt.stufen.length ? opt.stufen : STANDARD_MAHNSTUFEN;
   const kulanzTage = Number.isInteger(opt.kulanzTage) && opt.kulanzTage >= 0 ? opt.kulanzTage : KULANZ_TAGE;
-  const sortierteStufen = [...stufen].sort((a, b) => a.tagNachFaelligkeit - b.tagNachFaelligkeit);
+  const sortierteStufen = [...stufen].sort((a, b) => (a.tagNachFaelligkeit - b.tagNachFaelligkeit) || (a.stufe - b.stufe));
 
   const posten = [];
   let summeOffen = 0n;
@@ -1058,9 +1058,10 @@ export function offenePostenBerechnen(zustand, opt = {}) {
     });
     if (saldo.offenerSaldoCent <= 0) continue;
 
-    const bereitsGesendet = new Set(
-      zustand.mahnverlauf.filter((m) => m.rechnungId === r.id).map((m) => m.stufe),
-    );
+    const gesendeteStufen = zustand.mahnverlauf
+      .filter((m) => m.rechnungId === r.id && Number.isFinite(m.stufe))
+      .map((m) => m.stufe);
+    const maxBereitsGesendet = gesendeteStufen.length > 0 ? Math.max(...gesendeteStufen) : -Infinity;
     const gestoppt = r.mahnstopp === true
       || r.inKlaerung === true
       || r.istTestrechnung === true
@@ -1071,7 +1072,7 @@ export function offenePostenBerechnen(zustand, opt = {}) {
     let naechsteMahnstufe = null;
     if (!gestoppt && saldo.tageUeberfaellig > 0) {
       const faellige = sortierteStufen.filter(
-        (s) => saldo.tageUeberfaellig >= s.tagNachFaelligkeit && !bereitsGesendet.has(s.stufe),
+        (s) => saldo.tageUeberfaellig >= s.tagNachFaelligkeit && s.stufe > maxBereitsGesendet,
       );
       if (faellige.length > 0) {
         const ziel = faellige[faellige.length - 1];
@@ -1162,6 +1163,9 @@ export function mahnungAusloesen(zustand, eingabe) {
   if (!ziel) return { ok: false, code: "MAHNSTUFE_UNGUELTIG", fehler: "Unbekannte Mahnstufe." };
   if (zustand.mahnverlauf.some((m) => m.rechnungId === r.id && m.stufe === ziel.stufe)) {
     return { ok: false, code: "MAHNSTUFE_BEREITS_AUSGELOEST", fehler: "Diese Mahnstufe wurde für die Rechnung bereits ausgelöst." };
+  }
+  if (zustand.mahnverlauf.some((m) => m.rechnungId === r.id && Number.isFinite(m.stufe) && m.stufe > ziel.stufe)) {
+    return { ok: false, code: "MAHNSTUFE_RUECKSCHRITT", fehler: "Eine höhere Mahnstufe wurde für die Rechnung bereits ausgelöst (Monotonie)." };
   }
   if (saldo.tageUeberfaellig < ziel.tagNachFaelligkeit) {
     return { ok: false, code: "MAHNSTUFE_NOCH_NICHT_FAELLIG", fehler: "Mahnstufe ist zeitlich noch nicht erreicht." };

@@ -427,7 +427,7 @@ function normalizePositionen(rechnung) {
       posNr: String(idx + 1),
       beschreibung: sauberText(pos.text ?? pos.beschreibung ?? `Position ${idx + 1}`, 300),
       menge: sauberText(menge.text, 20),
-      einheitCode: sauberText(pos.einheitCode || "C62", 10),
+      einheitCode: sauberText(pos.einheitCode, 10) || "C62",
       einzelCent,
       gesamtCent,
       steuersatzHundertstel: satzH,
@@ -956,8 +956,19 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const periode = periodenGrenzenAufloesen(r);
 
   const en16931Fehlend = [];
-  const buyerName = sauberText(r.mandant || r.empfaengerName, 200);
-  if (!gueltigesIsoDatum(r.datum)) en16931Fehlend.push("BT-2 (datum / IssueDate)");
+  const rechnungNummer = sauberText(r.nummer, 80);
+  const issueDate = gueltigesIsoDatum(r.datum);
+  const faelligGesetzt = r.faellig !== undefined && r.faellig !== null && (typeof r.faellig !== "string" || r.faellig.trim() !== "");
+  const faelligIso = typeof r.faellig === "string" ? gueltigesIsoDatum(r.faellig) : "";
+  const buyerName = sauberText(r.mandant, 200) || sauberText(r.empfaengerName, 200);
+  const sellerFirma = sauberText(bt.firma, 200);
+  const bezugXml = sauberText(r.bezug, 80);
+  if (!rechnungNummer) en16931Fehlend.push("BT-1 / BR-2 (nummer / ID)");
+  if (!issueDate) en16931Fehlend.push("BT-2 (datum / IssueDate)");
+  if (faelligGesetzt && !faelligIso) en16931Fehlend.push("BT-9 (faellig / DueDate ungültiges ISO-Datum)");
+  else if (!istStorno && !faelligIso && summen.bruttoCent > 0n) {
+    en16931Fehlend.push("BT-9 / BT-20 / BR-CO-25 (faellig / DueDate oder PaymentTerms erforderlich)");
+  }
   if (!buyerName) en16931Fehlend.push("BT-44 (mandant|empfaengerName / Buyer RegistrationName)");
   if (positionen.length === 0) en16931Fehlend.push("BG-25 / BR-16 (positionen)");
   if (!sellerAdr.ort) en16931Fehlend.push("BT-37 (betreiber.ort / CityName)");
@@ -1054,7 +1065,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const typeCode = istStorno ? "381" : "380";
   const lineTag = istStorno ? "CreditNoteLine" : "InvoiceLine";
   const qtyTag = istStorno ? "CreditedQuantity" : "InvoicedQuantity";
-  const buyerRef = sauberText(opt.leitwegId || r.leitwegId || r.vertragId || r.mandantId || "OHNE-REFERENZ", 80);
+  const buyerRef = sauberText(opt.leitwegId, 80)
+    || sauberText(r.leitwegId, 80)
+    || sauberText(r.vertragId, 80)
+    || sauberText(r.mandantId, 80)
+    || "OHNE-REFERENZ";
   const waehrung = "EUR";
 
   // Negative Einzelpreise (EN 16931 BR-27) dürfen nicht als <cbc:PriceAmount> erscheinen:
@@ -1191,15 +1206,15 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(periode.beschreibung ? [`Leistungszeitraum: ${periode.beschreibung}`] : []),
   ];
 
-  const paymentId = sauberText(r.endToEndId, 35) || sauberText(r.nummer, 80);
+  const paymentId = sauberText(r.endToEndId, 35) || rechnungNummer;
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<${rootTag} xmlns="${ns}" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">`,
     "  <cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>",
     "  <cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>",
-    `  <cbc:ID>${xmlEscape(r.nummer || "OFFEN")}</cbc:ID>`,
-    `  <cbc:IssueDate>${xmlEscape(r.datum || "")}</cbc:IssueDate>`,
-    ...(!istStorno && r.faellig ? [`  <cbc:DueDate>${xmlEscape(r.faellig)}</cbc:DueDate>`] : []),
+    ...(rechnungNummer ? [`  <cbc:ID>${xmlEscape(rechnungNummer)}</cbc:ID>`] : []),
+    ...(issueDate ? [`  <cbc:IssueDate>${xmlEscape(issueDate)}</cbc:IssueDate>`] : []),
+    ...(!istStorno && faelligIso ? [`  <cbc:DueDate>${xmlEscape(faelligIso)}</cbc:DueDate>`] : []),
     `  <cbc:${typeCodeTag}>${typeCode}</cbc:${typeCodeTag}>`,
     ...notizen.map((n) => `  <cbc:Note>${xmlEscape(n)}</cbc:Note>`),
     `  <cbc:DocumentCurrencyCode>${waehrung}</cbc:DocumentCurrencyCode>`,
@@ -1210,10 +1225,10 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
       ...(periode.endDate ? [`    <cbc:EndDate>${xmlEscape(periode.endDate)}</cbc:EndDate>`] : []),
       "  </cac:InvoicePeriod>",
     ] : []),
-    ...(istStorno && r.bezug ? [
+    ...(istStorno && bezugXml ? [
       "  <cac:BillingReference>",
       "    <cac:InvoiceDocumentReference>",
-      `      <cbc:ID>${xmlEscape(r.bezug)}</cbc:ID>`,
+      `      <cbc:ID>${xmlEscape(bezugXml)}</cbc:ID>`,
       "    </cac:InvoiceDocumentReference>",
       "  </cac:BillingReference>",
     ] : []),
@@ -1245,9 +1260,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
       "        <cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>",
       "      </cac:PartyTaxScheme>",
     ] : []),
-    "      <cac:PartyLegalEntity>",
-    `        <cbc:RegistrationName>${xmlEscape(bt.firma || "CENTRIC")}</cbc:RegistrationName>`,
-    "      </cac:PartyLegalEntity>",
+    ...(sellerFirma ? [
+      "      <cac:PartyLegalEntity>",
+      `        <cbc:RegistrationName>${xmlEscape(sellerFirma)}</cbc:RegistrationName>`,
+      "      </cac:PartyLegalEntity>",
+    ] : []),
     ...((sellerKontaktName || sellerTelefon || sellerEmail) ? [
       "      <cac:Contact>",
       ...(sellerKontaktName ? [`        <cbc:Name>${xmlEscape(sellerKontaktName)}</cbc:Name>`] : []),
@@ -1268,9 +1285,11 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(buyerAdr.plz ? [`        <cbc:PostalZone>${xmlEscape(buyerAdr.plz)}</cbc:PostalZone>`] : []),
     ...(buyerAdr.land ? [`        <cac:Country><cbc:IdentificationCode>${xmlEscape(buyerAdr.land)}</cbc:IdentificationCode></cac:Country>`] : []),
     "      </cac:PostalAddress>",
-    "      <cac:PartyLegalEntity>",
-    `        <cbc:RegistrationName>${xmlEscape(r.mandant || r.empfaengerName || "")}</cbc:RegistrationName>`,
-    "      </cac:PartyLegalEntity>",
+    ...(buyerName ? [
+      "      <cac:PartyLegalEntity>",
+      `        <cbc:RegistrationName>${xmlEscape(buyerName)}</cbc:RegistrationName>`,
+      "      </cac:PartyLegalEntity>",
+    ] : []),
     "    </cac:Party>",
     "  </cac:AccountingCustomerParty>",
     "  <cac:PaymentMeans>",
@@ -1293,9 +1312,9 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
       "    </cac:PaymentMandate>",
     ] : []),
     "  </cac:PaymentMeans>",
-    ...(!istStorno && r.faellig ? [
+    ...(!istStorno && faelligIso ? [
       "  <cac:PaymentTerms>",
-      `    <cbc:Note>Zahlbar bis ${xmlEscape(r.faellig)}</cbc:Note>`,
+      `    <cbc:Note>Zahlbar bis ${xmlEscape(faelligIso)}</cbc:Note>`,
       "  </cac:PaymentTerms>",
     ] : []),
     ...(allowanceXml ? [allowanceXml] : []),

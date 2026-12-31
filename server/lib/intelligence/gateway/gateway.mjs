@@ -124,6 +124,9 @@ const NULL_TOKENS = Object.freeze({
 });
 const PROTOK_KATEGORIEN = new Set(["kunde", "pilot", "demo", "test", "entwicklung"]);
 const PROTOK_VERARBEITUNG = new Set(["synchron", "batch", "nachtlauf", "sonst"]);
+const PRAXISTEST_PHASEN_GW = new Set(["erstlauf", "wiederholung", "belastungstest"]);
+const PRAXISTEST_LAUF_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const PRAXISTEST_PROTO_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const PROTOK_STATUS_ERLAUBT = new Set([
   "ok",
   "fehler",
@@ -726,6 +729,17 @@ export function erzeugeGateway(o) {
               const mandantRoh = typeof metaKontext.mandantId === "string" && metaKontext.mandantId
                 ? metaKontext.mandantId
                 : (typeof sitzung.mandantId === "string" && sitzung.mandantId ? sitzung.mandantId : null);
+              const praxistestLaufId = kategorie === "test"
+                && typeof metaKontext.praxistestLaufId === "string"
+                && PRAXISTEST_LAUF_ID_RE.test(metaKontext.praxistestLaufId)
+                && !PRAXISTEST_PROTO_SCHLUESSEL.has(metaKontext.praxistestLaufId)
+                ? metaKontext.praxistestLaufId
+                : null;
+              const praxistestPhase = kategorie === "test"
+                && typeof metaKontext.praxistestPhase === "string"
+                && PRAXISTEST_PHASEN_GW.has(metaKontext.praxistestPhase)
+                ? metaKontext.praxistestPhase
+                : null;
               versuchProtokolle.push({
                 v: 1,
                 vorgangId: auftragId,
@@ -739,6 +753,8 @@ export function erzeugeGateway(o) {
                   ? metaKontext.zusatzpaketeAnzahl
                   : null,
                 kategorie,
+                ...(praxistestLaufId !== null ? { praxistestLaufId } : {}),
+                ...(praxistestPhase !== null ? { praxistestPhase } : {}),
                 funktionId: funktionInfo.id,
                 funktionCode: funktionInfo.code,
                 funktionTitel: funktionInfo.titel,

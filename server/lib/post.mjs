@@ -182,7 +182,7 @@ export async function sendeMail(an, betreff, text, opt = {}) {
         : undefined;
       return {
         ok: false,
-        fehler: fehler.slice(0, 200),
+        fehler: fehler.slice(0, 512).replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[adresse]").slice(0, 200),
         status: a.status,
         klasse,
         ...(ursache ? { ursache } : {}),

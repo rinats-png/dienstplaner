@@ -2933,6 +2933,9 @@ export async function offlineEinrichten() {
 
 /** Beim Abmelden: den gespeicherten Bestand wegräumen. */
 export async function offlineDatenLoeschen(inhaber = stempelInhaber()) {
+  /* Sofort starten: IndexedDB (Stempelpuffer) kann beim Neuladen nach dem Abmelden noch hängen;
+     Personaldaten im Dienstarbeiter-Speicher dürfen nicht darauf warten. */
+  const cacheLoeschen = offlineCacheLeeren();
   /* Der Stempelpuffer gehört dazu (Review A2): Bestätigtes der Person wird
      entfernt, Wartendes und Abgelehntes bleiben (kein stiller Verlust), ohne
      Standort, sobald quittiert oder abgelehnt. */
@@ -2940,7 +2943,7 @@ export async function offlineDatenLoeschen(inhaber = stempelInhaber()) {
     try { await PUF.abmeldenAufraeumen(await pufferSpeicher(), inhaber); } catch { /* weiter */ }
     stempelPufferMelden().catch(() => {});
   }
-  await offlineCacheLeeren();
+  await cacheLoeschen;
 }
 
 /** Den gespeicherten Bestand wegräumen — beim Abmelden und bei jeder
@@ -3501,8 +3504,14 @@ export async function betreiberPushEinschalten(vapid) {
     throw new Error("Du hast Mitteilungen abgelehnt. Das lässt sich in den Browsereinstellungen wieder ändern.");
   await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   const reg = await navigator.serviceWorker.ready;
-  const anmeldung = await reg.pushManager.getSubscription()
-    || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapid) });
+  const zielSchluessel = b64(vapid);
+  const vorhanden = await reg.pushManager.getSubscription();
+  const passt = vorhanden && pushSchluesselGleich(vorhanden, zielSchluessel);
+  if (vorhanden && !passt) {
+    try { await vorhanden.unsubscribe(); } catch { /* trotzdem neu anmelden */ }
+  }
+  const anmeldung = passt ? vorhanden : await reg.pushManager.subscribe({
+    userVisibleOnly: true, applicationServerKey: zielSchluessel });
   return lageHandlung({ aktion: "push-anmelden", anmeldung: anmeldung.toJSON() });
 }
 

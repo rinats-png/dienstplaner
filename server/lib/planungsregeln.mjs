@@ -57,7 +57,7 @@ const folgetag = (tag) => new Date(Date.parse(`${tag}T00:00:00Z`) + 86400000).to
 export function planungsregelnAbleiten(p, fenster = {}) {
   const aus = [];
   if (!p || typeof p !== "object") return aus;
-  const geb = p.geburtstag || p.geburtsdatum;
+  const geb = gueltigesDatum(p.geburtstag) ? p.geburtstag : gueltigesDatum(p.geburtsdatum) ? p.geburtsdatum : null;
   /* Fehlt das Geburtsdatum oder gibt es den Tag nicht (30.02.), ist das Alter
      nicht bewertbar (Kette A, WP-11): Für Jugendliche wären Nacht, Beginn vor
      6 Uhr und über acht Stunden unzulässig. Ein Hinweis, keine Sperre —

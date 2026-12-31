@@ -387,6 +387,20 @@ export function alterAm(geburtstag, datum) {
 }
 
 /**
+ * Alter einer Person in Jahren am Stichtag: prüft zuerst `geburtstag`, dann `geburtsdatum` als Rückfallwert
+ * bei fehlendem oder ungültigem Erstfeld. Ohne gültiges Geburtsdatum: null.
+ * @param {any} person
+ * @param {string} datum Kalendertag JJJJ-MM-TT
+ * @returns {number | null}
+ */
+export function alterFuerPerson(person, datum) {
+  if (!person || typeof person !== "object") return null;
+  let alter = alterAm(person.geburtstag, datum);
+  if (alter === null) alter = alterAm(person.geburtsdatum, datum);
+  return alter;
+}
+
+/**
  * Ist die Person am Schichttag (Kalendertag in Europe/Berlin) minderjährig (< 18 Jahre)?
  * Prüft zuerst `geburtstag`, dann `geburtsdatum` als Rückfallwert bei fehlendem oder ungültigem
  * Erstfeld. Fehlt das Geburtsdatum oder ist es ungültig, liefert die Funktion fail-safe `false`,
@@ -404,8 +418,7 @@ export function istMinderjaehrigAm(person, datum) {
     try { tag = betriebstag(datum, BETRIEBSZONE); } catch { return false; }
   }
   if (!tag) return false;
-  let alter = alterAm(person.geburtstag, tag);
-  if (alter === null) alter = alterAm(person.geburtsdatum, tag);
+  const alter = alterFuerPerson(person, tag);
   return alter !== null && alter < 18;
 }
 
@@ -422,7 +435,7 @@ export function istMinderjaehrigAm(person, datum) {
  */
 export function schutzBefunde(person, dienstart, datum, einst) {
   const aus = [];
-  const alter = alterAm(person.geburtstag || person.geburtsdatum, datum);
+  const alter = alterFuerPerson(person, datum);
 
   /* --- Jugendarbeitsschutzgesetz --- */
   /* Fehlt das Geburtsdatum (oder ist es ungültig), lässt sich nicht sagen, ob

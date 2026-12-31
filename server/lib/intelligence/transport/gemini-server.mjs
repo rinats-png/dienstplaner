@@ -186,6 +186,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     gleicheAnfrageJe10Min: optionen.gleicheAnfrageJe10Min,
     tageslimitAnteil: optionen.tageslimitAnteil,
     tageslimitMinCredits: optionen.tageslimitMinCredits,
+    ...(optionen.praxistestSteuerung !== undefined ? { praxistestSteuerung: optionen.praxistestSteuerung } : {}),
     ausgabeTokenMax: optionen.ausgabeTokenMax,
     fristMs: optionen.fristMs,
     zeiten: optionen.zeiten,

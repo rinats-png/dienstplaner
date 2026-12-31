@@ -1036,6 +1036,10 @@ export function erzeugeSidecarAdapterHook(o = {}) {
       }
       return lokalRueckfall(kopie, mime, SIDECAR_CODES.FEHLER);
     }
+    const hatSidecarHash = Object.hasOwn(sidecarErg, "sha256") && sidecarErg.sha256 !== undefined;
+    if (hatSidecarHash && (typeof sidecarErg.sha256 !== "string" || sidecarErg.sha256 !== sollHash)) {
+      return scannerFehltFailClosed(SIDECAR_CODES.FEHLER, "SCAN_HASH_ABWEICHUNG");
+    }
 
     if (sidecarErg.urteil === "befall") {
       return Object.freeze({
@@ -1406,6 +1410,10 @@ export function erzeugeFailClosedSidecarScannerAdapter(o = {}) {
     }
     if (!istObjekt(sidecarErg) || (sidecarErg.urteil !== "sauber" && sidecarErg.urteil !== "befall")) {
       throw new Error("SCAN_FEHLER");
+    }
+    const hatSidecarHash = Object.hasOwn(sidecarErg, "sha256") && sidecarErg.sha256 !== undefined;
+    if (hatSidecarHash && (typeof sidecarErg.sha256 !== "string" || sidecarErg.sha256 !== sollHash)) {
+      throw new Error("SCAN_HASH_ABWEICHUNG");
     }
     if (sidecarErg.urteil === "befall") {
       return Object.freeze({ urteil: "befall", sha256: sollHash });

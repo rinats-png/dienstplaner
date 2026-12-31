@@ -31,13 +31,13 @@ const PDF_ERSATZ = { "→": "->", "≥": ">=", "≤": "<=", "\r": " ", "\n": " "
 
 export function pdfText(s) {
   let out = "";
-  for (const ch of String(s ?? "")) {
+  for (const ch of String(s ?? "").normalize("NFC")) {
     if (PDF_ERSATZ[ch] !== undefined) {
       out += PDF_ERSATZ[ch];
       continue;
     }
-    const code = ch.charCodeAt(0);
-    if (code < 32 || (code >= 127 && code <= 159)) continue;
+    const code = ch.codePointAt(0);
+    if (WINANSI[ch] === undefined && (code < 32 || (code >= 127 && code <= 159))) continue;
     const c = WINANSI[ch] !== undefined ? WINANSI[ch] : code;
     if (ch === "(" || ch === ")" || ch === "\\") out += "\\" + ch;
     else if (c < 256) out += String.fromCharCode(c);

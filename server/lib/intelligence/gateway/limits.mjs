@@ -119,9 +119,9 @@ const STUNDE = 3600_000;
 const TAG = 24 * STUNDE;
 const ZEHN_MIN = 10 * 60_000;
 const MAX_SCHLUESSEL = 5000;
-const MAX_PERSONEN = 20000;
-const MAX_GLEICH = 20000;
-/** Begrenzte Zählerkapazitäten im Prozessspeicher (Betriebe bleiben strikt bei 5.000; Personen & Gleichzeitigkeit für Großbetriebe >= 7.390 MA). */
+const MAX_PERSONEN = 30000;
+const MAX_GLEICH = 30000;
+/** Begrenzte Zählerkapazitäten im Prozessspeicher (Betriebe bleiben strikt bei 5.000; Personen & Gleichzeitigkeit auf 30.000 für Großbetriebe >= 7.390 MA / 131.083 Dienste). */
 export const LIMITS_SPEICHER_GRENZEN = Object.freeze({
   betriebe: MAX_SCHLUESSEL,
   personen: MAX_PERSONEN,

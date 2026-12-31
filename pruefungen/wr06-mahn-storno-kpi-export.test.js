@@ -179,13 +179,19 @@ describe("WR-06: Zahlungsstatus, Korrekturen & Mahnwesen", () => {
     expect(p1.naechsteMahnstufe.tagNachFaelligkeit).toBe(14);
     expect(op.posten.find((p) => p.rechnungId === "re-5")).toMatchObject({ mahnungGestoppt: true, stoppGrund: "in_klaerung", naechsteMahnstufe: null });
 
-    // Bereits vermerkte Mahnstufe wird in offenePostenBerechnen übersprungen
+    // Bereits vermerkte höchste Mahnstufe verhindert Rückschritt in offenePostenBerechnen (Monotonie)
     const zMitVerlauf = {
       ...z,
       mahnverlauf: [{ id: "mv-1", rechnungId: "re-1", mandantId: "m-a", stufe: 3, schluessel: "lesen_export_hinweis", datum: "2027-02-01", mahngebuehrCent: 0 }],
     };
     const opNachStufe = offenePostenBerechnen(zMitVerlauf, { stichtag: "2027-02-10", verzugAuswertenFn: verzugFn });
-    expect(opNachStufe.posten.find((p) => p.rechnungId === "re-1").naechsteMahnstufe.schluessel).toBe("erinnerung_2");
+    expect(opNachStufe.posten.find((p) => p.rechnungId === "re-1").naechsteMahnstufe).toBeNull();
+    const zMitStufe1 = {
+      ...z,
+      mahnverlauf: [{ id: "mv-2", rechnungId: "re-1", mandantId: "m-a", stufe: 1, schluessel: "erinnerung_1", datum: "2027-02-01", mahngebuehrCent: 0 }],
+    };
+    const opNachStufe1 = offenePostenBerechnen(zMitStufe1, { stichtag: "2027-02-10", verzugAuswertenFn: verzugFn });
+    expect(opNachStufe1.posten.find((p) => p.rechnungId === "re-1").naechsteMahnstufe.schluessel).toBe("lesen_export_hinweis");
 
     // Nach Zahlung verschwindet re-1 aus offenen Posten
     z = zahlungVerbuchen(z, { ereignisId: "mz-1", rechnungId: "re-1", betragCent: 11900, datum: "2027-02-09", referenz: "BANK-OK", urheber: "ops" }).zustand;

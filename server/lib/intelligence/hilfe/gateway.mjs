@@ -45,7 +45,16 @@ import { modusAusUmgebung } from "../gateway/schalter.mjs";
 import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../gateway/schluessel.mjs";
 import { erzeugeZaehlerSpeicher } from "../gateway/zaehlerspeicher.mjs";
 import { ermittleKategorie } from "../monitoring/kunden-zuordnung.mjs";
-import { erzeugeVerbrauchSpeicher } from "../monitoring/verbrauch-speicher.mjs";
+import { aufrufEreignisPruefen, erzeugeVerbrauchSpeicher } from "../monitoring/verbrauch-speicher.mjs";
+import { ladeGuthabenStatus } from "../monitoring/guthaben-status.mjs";
+import {
+  PRAXISTEST_SCHLUESSEL,
+  PRAXISTEST_MANDANT_PRAEFIX_RE,
+  validierePraxistestKonfig,
+  berechnePraxistestStatus,
+  istPraxistestMandant,
+  pruefePraxistestAufruf,
+} from "../monitoring/praxistest-budget.mjs";
 import { STARTSTUFE, startstufe } from "../gateway/router.mjs";
 import { GEMINI_ENV_NAMEN, GEMINI_FUNKTIONS_KATALOG_19 } from "../transport/gemini-status.mjs";
 import {
@@ -112,7 +121,7 @@ function schluesselbundAusEnvSicher(env) {
   }
 }
 
-/** @type {{ sig: string, produkt: any, zaehler: any, verbrauch: any, kontext: Map<string, { tarif: string|null, zusatzpakete: number, aktiv: boolean, mandantId: string, preisversion: string|null, vertragId: string|null, kategorie: string, refs: number }> } | null} */
+/** @type {{ sig: string, produkt: any, zaehler: any, verbrauch: any, kiLaufStore: any, praxistestSnapshotSpeicher: AsyncLocalStorage<any>, kontext: Map<string, { tarif: string|null, zusatzpakete: number, aktiv: boolean, mandantId: string, preisversion: string|null, vertragId: string|null, kategorie: string, refs: number }> } | null} */
 let prozessCache = null;
 /** @type {{ sig: string, versprechen: Promise<any> } | null} */
 let prozessLaden = null;
@@ -122,6 +131,144 @@ const aufrufKontext = new WeakMap();
 const tarifKontextSpeicher = new AsyncLocalStorage();
 /** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] }, ausfaelle?: Array<{ datum: string, dienst: string | number }>, ausschluss?: Array<{ datum: string, personId: string | number }> }>} */
 const aufrufFaktenSpeicher = new AsyncLocalStorage();
+
+/**
+ * Erzeugt die synchrone Laufzeit-Praxistest-Steuerung für `Limits` und
+ * `gemini-laufzeit` aus dem pro-Aufruf geladenen Store-Snapshot (`AsyncLocalStorage`).
+ * Strikt fail-closed: löst `betriebKey` (`${raum}|${idx}`) nur über den aktiven
+ * `kontext`-Eintrag auf `mandantId` + `kategorie === "test"` auf; ohne gültigen
+ * aktiven Snapshot, bei Widersprüchen, `kategorie === "kunde"`, Hard-Stop oder
+ * abgelaufener TTL gilt immer `false` (reguläre Grenzen).
+ * @param {{
+ *   kontext: Map<string, { mandantId: string, kategorie: string, aktiv: boolean }>,
+ *   snapshotSpeicher: AsyncLocalStorage<{ konfig: any, status: any, betriebKey: string, mandantId: string, kategorie: string } | null>,
+ * }} opt
+ */
+export function erzeugeLaufzeitPraxistestSteuerung({ kontext, snapshotSpeicher }) {
+  const aufloesen = (kennung, snap) => {
+    if (!snap || typeof kennung !== "string") return null;
+    const k = kennung.trim();
+    if (!k) return null;
+    if (snap.betriebKey && k === snap.betriebKey) {
+      const eintrag = kontext.get(k);
+      if (!eintrag || eintrag.aktiv !== true || eintrag.mandantId !== snap.mandantId) return null;
+      if (eintrag.kategorie !== snap.kategorie || eintrag.kategorie !== "test") return null;
+      return { mandantId: eintrag.mandantId, betriebMeta: { kategorie: eintrag.kategorie } };
+    }
+    if (k === snap.mandantId && PRAXISTEST_MANDANT_PRAEFIX_RE.test(k)) {
+      if (snap.kategorie !== "test") return null;
+      if (snap.betriebKey) {
+        const eintrag = kontext.get(snap.betriebKey);
+        if (!eintrag || eintrag.aktiv !== true || eintrag.mandantId !== k || eintrag.kategorie !== "test") {
+          return null;
+        }
+      }
+      for (const e of kontext.values()) {
+        if (e && e.mandantId === k && e.kategorie !== "test") return null;
+      }
+      return { mandantId: k, betriebMeta: { kategorie: "test" } };
+    }
+    return null;
+  };
+
+  return Object.freeze({
+    istTestMandant(kennung, t) {
+      const snap = snapshotSpeicher.getStore();
+      if (!snap || !snap.konfig || !snap.status || snap.status.erhoehteGrenzenWirksam !== true) return false;
+      const auf = aufloesen(kennung, snap);
+      if (!auf) return false;
+      return istPraxistestMandant(auf.mandantId, auf.betriebMeta, snap.konfig, { jetzt: t }) === true;
+    },
+    pruefeUndGrenzen(kennung, kostenMaxMikro, t) {
+      const snap = snapshotSpeicher.getStore();
+      if (!snap || !snap.konfig || !snap.status || snap.status.erhoehteGrenzenWirksam !== true) {
+        return { ok: false, grund: "praxistest_nicht_aktiv" };
+      }
+      const auf = aufloesen(kennung, snap);
+      if (!auf) return { ok: false, grund: "mandant_nicht_freigegeben" };
+      const pr = pruefePraxistestAufruf(snap.konfig, {
+        mandantId: auf.mandantId,
+        betriebMeta: auf.betriebMeta,
+        phase: snap.konfig.aktivePhase,
+        kostenMaxMikro,
+        statusStand: snap.status,
+        jetzt: t,
+      });
+      if (!pr.erlaubt) {
+        return { ok: false, grund: pr.grund || "praxistest_hard_stop" };
+      }
+      return {
+        ok: true,
+        tagesKostenMikro: snap.konfig.tagesGrenzeMikro,
+        monatsKostenMikro: Math.min(snap.konfig.gesamtBudgetMikro, snap.konfig.projektObergrenzeMikro),
+      };
+    },
+  });
+}
+
+export async function ladePraxistestSnapshot(store, { mandantId, kategorie, betriebKey, jetztMs }) {
+  if (kategorie !== "test" || typeof mandantId !== "string" || !PRAXISTEST_MANDANT_PRAEFIX_RE.test(mandantId)) {
+    return null;
+  }
+  if (!store || typeof store.get !== "function") return null;
+  let roh;
+  try {
+    roh = await store.get(PRAXISTEST_SCHLUESSEL, { type: "json" });
+  } catch {
+    return null;
+  }
+  if (roh === null || roh === undefined) return null;
+  const geprueft = validierePraxistestKonfig(roh, { jetzt: jetztMs });
+  if (!geprueft.ok) return null;
+  const konfig = geprueft.konfig;
+  if (konfig.status !== "aktiv") return null;
+  const gueltigBisMs = Date.parse(konfig.gueltigBisIso);
+  if (!Number.isFinite(gueltigBisMs) || jetztMs >= gueltigBisMs) return null;
+  if (!konfig.erlaubteTestMandanten.includes(mandantId)) return null;
+  if (typeof store.list !== "function") return null;
+
+  let guthaben = null;
+  try {
+    guthaben = await ladeGuthabenStatus(store, { jetzt: () => jetztMs });
+  } catch {
+    return null;
+  }
+  if (guthaben && guthaben.status === "fehler") return null;
+
+  const gesehen = new Set();
+  const ereignisse = [];
+  let blobs = [];
+  try {
+    const res = await store.list({ prefix: "ki:kosten:ev:" });
+    blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+  } catch {
+    return null;
+  }
+  for (const b of blobs) {
+    if (!b || typeof b.key !== "string") continue;
+    let rohEv;
+    try {
+      rohEv = await store.get(b.key, { type: "json" });
+    } catch {
+      return null;
+    }
+    const evGeprueft = aufrufEreignisPruefen(rohEv);
+    if (!evGeprueft.ok) return null;
+    const ev = evGeprueft.ereignis;
+    if (gesehen.has(ev.aufrufId)) continue;
+    gesehen.add(ev.aufrufId);
+    ereignisse.push(ev);
+  }
+
+  const status = berechnePraxistestStatus(konfig, {
+    ereignisse,
+    guthaben,
+    jetzt: jetztMs,
+  });
+  if (!status || status.erhoehteGrenzenWirksam !== true) return null;
+  if (istPraxistestMandant(mandantId, { kategorie }, konfig, { jetzt: jetztMs }) !== true) return null;
+  return { konfig, status, betriebKey, mandantId, kategorie };
+}
 
 function mandantTarifErmitteln(mandant, heute) {
   if (!mandant || typeof mandant !== "object"
@@ -312,6 +459,11 @@ async function ladeProduktFuerProzess(env) {
     }
     const startStand = await zaehler.laden();
     const kontext = new Map();
+    const praxistestSnapshotSpeicher = new AsyncLocalStorage();
+    const praxistestSteuerung = erzeugeLaufzeitPraxistestSteuerung({
+      kontext,
+      snapshotSpeicher: praxistestSnapshotSpeicher,
+    });
     const audit = erzeugeAudit({
       senke: (ereignis) => {
         void protokoll("ki", "system", "hilfe-gateway", JSON.stringify(ereignis)).catch(() => {});
@@ -326,6 +478,7 @@ async function ladeProduktFuerProzess(env) {
       funktionenFreigegeben: BE02_FUNKTIONS_CODES,
       faktenquelle,
       gegenrechnung,
+      praxistestSteuerung,
       ladeBestand: async (raum) => {
         const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), raum);
         return gelesen && gelesen.bestand ? gelesen.bestand : null;
@@ -381,16 +534,36 @@ async function ladeProduktFuerProzess(env) {
         }),
         aufrufMetaKontext: (sitzung) => {
           const ak = sitzung && typeof sitzung === "object" ? aufrufKontext.get(sitzung) : null;
-          const k = sitzung && typeof sitzung.bestand === "string"
-            ? kontext.get(`${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`)
-            : null;
+          const betriebKey = sitzung && typeof sitzung.bestand === "string"
+            ? `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`
+            : "";
+          const k = betriebKey ? kontext.get(betriebKey) : null;
+          const kat = k && k.kategorie ? k.kategorie : "kunde";
+          const mandantId = ak ? ak.mandantId : (k ? k.mandantId : null);
+          const snap = praxistestSnapshotSpeicher.getStore();
+          const ptAktiv = Boolean(
+            kat === "test"
+            && snap
+            && snap.konfig
+            && snap.status
+            && snap.status.erhoehteGrenzenWirksam === true
+            && snap.betriebKey === betriebKey
+            && snap.mandantId === mandantId
+            && snap.kategorie === "test"
+            && typeof snap.konfig.laufId === "string"
+            && typeof snap.konfig.aktivePhase === "string",
+          );
           return {
-            mandantId: ak ? ak.mandantId : (k ? k.mandantId : null),
+            mandantId,
             vertragId: k ? (k.vertragId ?? null) : null,
             preisversion: k ? (k.preisversion ?? null) : null,
             tarifId: k ? (k.tarif ?? null) : null,
             zusatzpaketeAnzahl: k ? (k.zusatzpakete ?? 0) : 0,
-            kategorie: k && k.kategorie ? k.kategorie : "kunde",
+            kategorie: kat,
+            ...(ptAktiv ? {
+              praxistestLaufId: snap.konfig.laufId,
+              praxistestPhase: snap.konfig.aktivePhase,
+            } : {}),
           };
         },
       } : {}),
@@ -398,7 +571,7 @@ async function ladeProduktFuerProzess(env) {
     });
 
     if (!produkt) return null;
-    const neu = { sig, produkt, zaehler, verbrauch, kontext };
+    const neu = { sig, produkt, zaehler, verbrauch, kiLaufStore, praxistestSnapshotSpeicher, kontext };
     if (envSignatur(process.env) === sig) prozessCache = neu;
     return neu;
   })();
@@ -482,9 +655,18 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
   const parameter = funktion === "F14" && zusatz && typeof zusatz === "object" ? zusatz.parameter : undefined;
   const planvorschlag = funktion === "F13" && zusatz && typeof zusatz === "object" ? zusatz.planvorschlag : undefined;
   try {
-    return await mitAufrufFaktenKontext(
-      { sicht, heute, imTarif, ausfaelle, ausschluss, parameter, planvorschlag },
-      () => arbeit(eintrag, sitzungLokal),
+    const praxistestSnapshot = await ladePraxistestSnapshot(eintrag.kiLaufStore, {
+      mandantId,
+      kategorie,
+      betriebKey,
+      jetztMs: Date.now(),
+    });
+    return await eintrag.praxistestSnapshotSpeicher.run(
+      praxistestSnapshot,
+      () => mitAufrufFaktenKontext(
+        { sicht, heute, imTarif, ausfaelle, ausschluss, parameter, planvorschlag },
+        () => arbeit(eintrag, sitzungLokal),
+      ),
     );
   } finally {
     aufrufKontext.delete(sitzungLokal);
