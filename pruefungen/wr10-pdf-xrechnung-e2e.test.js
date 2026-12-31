@@ -91,10 +91,10 @@ function pruefeXrechnungPflichtelemente(xml, erwartet) {
     "<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>",
     `<cbc:DocumentCurrencyCode>${erwartet.waehrung}</cbc:DocumentCurrencyCode>`,
     `<cbc:BuyerReference>${erwartet.buyerRef}</cbc:BuyerReference>`,
-    "<cac:InvoicePeriod>",
+    `<cbc:Note>Leistungszeitraum: ${erwartet.zeitraum}</cbc:Note>`,
+    ...(erwartet.startDate || erwartet.endDate ? ["<cac:InvoicePeriod>"] : []),
     ...(erwartet.startDate ? [`<cbc:StartDate>${erwartet.startDate}</cbc:StartDate>`] : []),
     ...(erwartet.endDate ? [`<cbc:EndDate>${erwartet.endDate}</cbc:EndDate>`] : []),
-    `<cbc:Description>${erwartet.zeitraum}</cbc:Description>`,
     "<cac:AccountingSupplierParty>",
     "<cac:AccountingCustomerParty>",
     `<cbc:RegistrationName>${erwartet.mandant}</cbc:RegistrationName>`,
@@ -116,6 +116,7 @@ function pruefeXrechnungPflichtelemente(xml, erwartet) {
   ]) {
     expect(xml, `XRechnung-Element fehlt: ${teil}`).toContain(teil);
   }
+  expect(xml).not.toMatch(/<cac:InvoicePeriod>[\s\S]*?<cbc:Description>/);
 }
 
 beforeAll(async () => {

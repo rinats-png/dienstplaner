@@ -1367,4 +1367,83 @@ describe("PR929 Abrechnung Härtung (W-C1)", () => {
       ok: true,
     });
   });
+
+  it("W27-04: Rollback nach Idempotenz-Kollision löscht nur die eigene vorläufige Nummer und warnt bei Delete-Fehler ohne PII", async () => {
+    const map = new Map();
+    let deleteModus = "ok";
+    let ersterIdem = true;
+    const geloeschte = [];
+    const fakeStore = {
+      async get(key) {
+        return map.has(key) ? structuredClone(map.get(key)) : null;
+      },
+      async setJSON(key, value) {
+        map.set(key, structuredClone(value));
+      },
+      async setJSONWennNeu(key, value) {
+        if (key.startsWith("abrechnung:idempotenz:") && ersterIdem) {
+          ersterIdem = false;
+          // Simuliert parallelen Writer, der den Idempotenz-Marker zwischen Check und Write belegt hat.
+          map.set(key, { nummer: "TEST-2026-000001", eingabeHash: "fremd" });
+          return false;
+        }
+        if (map.has(key)) return false;
+        map.set(key, structuredClone(value));
+        return true;
+      },
+      async delete(key) {
+        geloeschte.push(key);
+        if (deleteModus === "throw") {
+          const err = new Error("IO fail geheim@example.invalid");
+          err.code = "EIO";
+          throw err;
+        }
+        map.delete(key);
+      },
+    };
+
+    // Vorhandene konkurrierende Rechnung unter Nr. 1 bleibt unantastbar; wir reservieren Nr. 2.
+    map.set("abrechnung:rechnung:TEST-2026-000001", { nummer: "TEST-2026-000001", siegel: "bestand" });
+    const eingabe = {
+      modus: "test",
+      art: "monatlich",
+      mandantId: "m-rollback",
+      vertragId: "vt-rollback",
+      abrechnungsMonat: "2026-12",
+      ausstellungsDatum: "2026-12-28",
+      mandantName: "Geheime Klinik GmbH",
+      mandantAnschrift: "Musterstraße 1, 10115 Berlin",
+      betreiber: volleBetreiberFelder(),
+      ustSatz: 19,
+      positionen: [{ text: "Test", mengeZahl: 1, einzelCent: 1000 }],
+      jetztIso: "2026-12-28T10:00:00.000Z",
+    };
+
+    const ergOk = await rechnungErstellen(fakeStore, eingabe);
+    expect(ergOk).toMatchObject({ ok: false, code: "IDEMPOTENZ_KONFLIKT" });
+    expect(geloeschte).toEqual(["abrechnung:rechnung:TEST-2026-000002"]);
+    expect(map.get("abrechnung:rechnung:TEST-2026-000001")).toEqual({ nummer: "TEST-2026-000001", siegel: "bestand" });
+    expect(map.has("abrechnung:rechnung:TEST-2026-000002")).toBe(false);
+    expect(map.has("abrechnung:zaehler:TEST:2026")).toBe(false);
+
+    // Bei werfendem store.delete bleibt IDEMPOTENZ_KONFLIKT maßgeblich und console.warn loggt ohne PII.
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      ersterIdem = true;
+      deleteModus = "throw";
+      const mapKeysBefore = [...map.keys()].filter((k) => k.startsWith("abrechnung:idempotenz:"));
+      for (const k of mapKeysBefore) map.delete(k);
+      const ergThrow = await rechnungErstellen(fakeStore, eingabe);
+      expect(ergThrow).toMatchObject({ ok: false, code: "IDEMPOTENZ_KONFLIKT" });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const warnText = String(warnSpy.mock.calls[0][0]);
+      expect(warnText).toContain("TEST-2026-000002");
+      expect(warnText).toContain("EIO");
+      expect(warnText).not.toContain("Geheime Klinik");
+      expect(warnText).not.toContain("geheim@example.invalid");
+      expect(map.get("abrechnung:rechnung:TEST-2026-000001")).toEqual({ nummer: "TEST-2026-000001", siegel: "bestand" });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

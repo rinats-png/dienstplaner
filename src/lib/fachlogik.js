@@ -1883,7 +1883,9 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
       einzel: "", betrag: "" });
 
   const bt = { ...BETREIBER_LEER, ...(db.betreiber || {}) };
-  const steuersatz = bt.kleinunternehmer === true ? 0 : bt.steuersatz;
+  const steuersatz = bt.kleinunternehmer === true
+    ? 0
+    : (typeof bt.steuersatz === "number" && Number.isFinite(bt.steuersatz) ? bt.steuersatz : BETREIBER_LEER.steuersatz);
   const steuer = bt.kleinunternehmer === true
     ? 0
     : Number((BigInt(Math.round(Math.max(0, netto) * 100)) * BigInt(Math.round(Math.max(0, steuersatz) * 100)) + 5000n) / 10000n) / 100;
