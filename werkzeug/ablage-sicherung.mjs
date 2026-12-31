@@ -176,6 +176,7 @@ import { SPERRDATEI, VERALTET_MS } from "../server/lib/prozesssperre.mjs";
 import { KONTOBUCH_ANKER, KONTOBUCH_NACHTRAG, ACCOUNT_PRAEFIX, MITGLIED_PRAEFIX, MITGLIEDLAUF_PRAEFIX, kontobuchLesen,
   kontobuchNeu, kontobuchSchreiben, kontobuchEinsammeln, kontobuchNormalisieren, kontoFaktorSchluessel,
   faktorZahlen, passwortZahlen } from "../server/lib/kontowiderrufbuch.mjs";
+import { accountFeedsWiderrufen } from "../server/lib/feedwiderruf.mjs";
 import { BUECHER, ZUSATZ_BUECHER, HOECHSTSTAND, appendOnlyFehlend, vereinen as vereinenNach, fehlendeEintraege, eintragZahl, gemeinsameHerkunft }
   from "../server/lib/widerrufbuchsicherung.mjs";
 import { wr4BuchLesen } from "../server/lib/betreiber-wiederherstellung.mjs";
@@ -1420,6 +1421,31 @@ export async function kontobuchVorbereiten({ zustandsVerz, stufe, ziel, manifest
      zurückgelegt), verbrauchter Wiederherstellungscode → als verbraucht vermerkt. */
   for (const x of [...n.konten, ...n.laeufe, ...n.mitglieder, ...n.faktoren])
     await umschlagSchreiben(path.join(stufe, "centric", dateiname(x.schluessel)), x.wert);
+  /* PB-41 (E-21): Passwortentfernung + Epochenerhöhung widerruft auch in der Wiederherstellungsstufe die betroffenen
+     Kalender-Feeds (sonst sieht kontobuchStart beim anschließenden Serverstart schon `passwort: null`). */
+  if (n.passwortKonten.length) {
+    const stufeDir = path.join(stufe, "centric");
+    const stufeStore = {
+      get: (/** @type {string} */ k) => umschlagDaten(path.join(stufeDir, dateiname(k))),
+      delete: (/** @type {string} */ k) => rm(path.join(stufeDir, dateiname(k)), { force: true }),
+    };
+    for (const accountId of n.passwortKonten) {
+      const bindungen = stufeStand.mitglieder
+        .map((x) => x.wert)
+        .filter((m) => m && m.accountId === accountId && m.person !== null && m.person !== undefined && typeof m.mandantId === "string")
+        .map((m) => ({ raum: m.raum, mandantId: m.mandantId, personId: String(m.person) }));
+      const erg = await accountFeedsWiderrufen(stufeStore, accountId, bindungen)
+        .catch(() => ({ widerrufen: 0, fehler: 1 }));
+      if (erg.fehler > 0) {
+        console.warn(JSON.stringify({
+          ereignis: "kalender_feed_widerruf_fehler",
+          anlass: "kontobuch-passwort-abgeloest",
+          widerrufen: Number(erg.widerrufen) || 0,
+          fehler: Number(erg.fehler) || 0,
+        }));
+      }
+    }
+  }
   if (!anker) await umschlagSchreiben(ankerDatei, { id: buch.id });
   buch.wiederherstellungen.push({ zeit: jetzt.toISOString(), sicherungErstellt: String(manifest.erstellt) });
   await kontobuchSchreiben(zustandsVerz, buch);

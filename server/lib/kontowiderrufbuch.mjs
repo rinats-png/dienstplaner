@@ -468,10 +468,12 @@ export function kontobuchVereinen(ziel, quelle) {
  * `gesperrt` und `passwoerter` zählen die Konten je Grund (ein Konto kann beides sein und steht einmal in `konten`).
  * @returns {{konten: Array<{schluessel: string, wert: any}>, laeufe: Array<{schluessel: string, wert: any}>,
  *   mitglieder: Array<{schluessel: string, wert: any}>, faktoren: Array<{schluessel: string, wert: any}>,
- *   gesperrt: number, passwoerter: number}}
+ *   gesperrt: number, passwoerter: number, passwortKonten: string[]}}
  */
 export function kontobuchNormalisieren(b, stand, { pfeffer, am = new Date().toISOString() } = {}) {
   const konten = [];
+  /** @type {string[]} */
+  const passwortKonten = [];
   let gesperrt = 0, passwoerter = 0;
   for (const { schluessel, wert: a } of stand.konten || []) {
     if (!istMap(a) || typeof a.id !== "string") continue;
@@ -481,6 +483,7 @@ export function kontobuchNormalisieren(b, stand, { pfeffer, am = new Date().toIS
     if (!sperren && !abgeloest) continue;
     gesperrt += sperren ? 1 : 0;
     passwoerter += abgeloest ? 1 : 0;
+    if (abgeloest && !passwortKonten.includes(a.id)) passwortKonten.push(a.id);
     /* Review MITTEL-1: zusammen mit `passwort: null` die Kontoepoche erhöhen. Ein VM-/Verzeichnis-Image bringt Epoche
        UND Kontositzungen zurück; eine Sitzung, die mit dem abgelösten Passwort entstand, passte sonst wieder. */
     konten.push({ schluessel, wert: { ...a, ...(sperren ? { status: "gesperrt" } : {}),
@@ -511,7 +514,7 @@ export function kontobuchNormalisieren(b, stand, { pfeffer, am = new Date().toIS
     if (m.status !== "entzogen" && !(ganz(m.generation) && m.generation >= g))
       mitglieder.push({ schluessel, wert: { ...m, status: "entzogen", entzogenAm: m.entzogenAm || am } });
   }
-  return { konten, laeufe, mitglieder, faktoren: faktorenNormalisieren(b, stand, { pfeffer, am }), gesperrt, passwoerter };
+  return { konten, laeufe, mitglieder, faktoren: faktorenNormalisieren(b, stand, { pfeffer, am }), gesperrt, passwoerter, passwortKonten };
 }
 
 /**
@@ -1124,8 +1127,34 @@ export async function kontobuchStart(store) {
     zwischen = marke ? { marke, buch: geschrieben } : null;
     await nachtragAbraeumen(store, a);
     const n = kontobuchNormalisieren(geschrieben, a);
-    /* Reihenfolge wie beim Entzug (accounts.mjs, statusSetzen): erst der Lauf, dann der Status. */
-    for (const x of n.konten) await store.setJSON(x.schluessel, x.wert);
+    /* Reihenfolge wie beim Entzug (accounts.mjs, statusSetzen): erst der Lauf, dann der Status.
+       PB-41 (E-21): Jede Passwortentfernung mit Epochenerhöhung widerruft auch die Kalender-Feeds des Kontos
+       (dynamischer Import vermeidet statischen Importzyklus mit accounts.mjs). */
+    const passwortSet = new Set(n.passwortKonten);
+    /** @type {string[]} */
+    const passwortZurueckgesetzt = [];
+    try {
+      for (const x of n.konten) {
+        await store.setJSON(x.schluessel, x.wert);
+        if (passwortSet.has(x.wert.id) && !passwortZurueckgesetzt.includes(x.wert.id)) passwortZurueckgesetzt.push(x.wert.id);
+      }
+    } finally {
+      if (passwortZurueckgesetzt.length) {
+        try {
+          const { accountFeedsBeiEpocheWiderrufen } = await import("./accounts.mjs");
+          for (const accountId of passwortZurueckgesetzt) {
+            await accountFeedsBeiEpocheWiderrufen(store, accountId, "kontobuch-passwort-abgeloest");
+          }
+        } catch {
+          console.warn(JSON.stringify({
+            ereignis: "kalender_feed_widerruf_fehler",
+            anlass: "kontobuch-passwort-abgeloest",
+            widerrufen: 0,
+            fehler: passwortZurueckgesetzt.length,
+          }));
+        }
+      }
+    }
     for (const x of n.laeufe) await store.setJSON(x.schluessel, x.wert);
     for (const x of n.mitglieder) await store.setJSON(x.schluessel, x.wert);
     /* BE-2 A1: Faktoren (Platzhalter bzw. verbrauchte Codes) — kein Geheimnis wird zurückgelegt. */
