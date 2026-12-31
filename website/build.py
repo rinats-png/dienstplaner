@@ -2739,14 +2739,115 @@ seiten["kontakt.html"] = dict(
 </div>''')}
 """)
 
+_IMPRESSUM_EU_UST_PREFIXE = frozenset({
+    "AT", "BE", "BG", "CY", "CZ", "DK", "EE", "EL", "ES", "FI",
+    "FR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL",
+    "PL", "PT", "RO", "SE", "SI", "SK", "XI",
+})
+
+
+def _impressum_platzhalter(wert):
+    if re.search(r"(?:\b(?:platzhalter|muster|beispiel|synthetisch|dummy|d-13|zu_klaeren|tbd|todo)\b|\[(?:d-13|zu_klaeren|offen)|in\s+beantragung)", wert, re.I):
+        return True
+    kompakt = re.sub(r"\s+", "", wert).upper()
+    return bool(re.match(r"^(?:DE0{6,}|DE0{9}-\d{5}|DE\d{9}-0{5}|[A-Z]{2}0{5,}|XX)", kompakt, re.I))
+
+
+def _impressum_ist_glaeubiger_id(kompakt):
+    if "-" in kompakt or "/" in kompakt or re.fullmatch(r"DE\d{9}", kompakt):
+        return False
+    if re.fullmatch(r"[A-Z]{2}\d{2}ZZZ[A-Z0-9]{1,28}", kompakt):
+        return True
+    if re.fullmatch(r"DE\d{2}[A-Z0-9]{3}[A-Z0-9]{11}", kompakt):
+        return True
+    m = re.fullmatch(r"[A-Z]{2}(\d{2})[A-Z0-9]{3}([A-Z0-9]{1,28})", kompakt)
+    if not m or not (2 <= int(m.group(1)) <= 98):
+        return False
+    bereich = m.group(2) + kompakt[:4]
+    rest = 0
+    for ch in bereich:
+        o = ord(ch)
+        if 48 <= o <= 57:
+            rest = (rest * 10 + (o - 48)) % 97
+        elif 65 <= o <= 90:
+            rest = (rest * 100 + (o - 55)) % 97
+        else:
+            return False
+    if rest != 1:
+        return False
+    if len(kompakt) > 14:
+        return True
+    return not bool(
+        re.fullmatch(r"[A-Z]{2}\d{8,12}", kompakt)
+        or re.fullmatch(r"ATU\d{8}", kompakt)
+        or re.fullmatch(r"NL\d{9}B\d{2}", kompakt)
+        or re.fullmatch(r"ES[A-Z0-9]\d{7}[A-Z0-9]", kompakt)
+        or re.fullmatch(r"IE\d{7}[A-Z]{1,2}", kompakt)
+        or re.fullmatch(r"CY\d{8}[A-Z]", kompakt)
+    )
+
+
+def _impressum_ist_steuer_id_oder_stnr(roh):
+    s = roh.strip()
+    if re.fullmatch(r"\d[\d\s-]*\d", s) and "/" not in s and len(re.sub(r"[\s-]", "", s)) == 11:
+        return True
+    kompakt = re.sub(r"\s+", "", s)
+    if re.fullmatch(r"\d{13}", kompakt):
+        return True
+    sauber = re.sub(r"\s*/\s*", "/", s)
+    if re.fullmatch(r"\d+(?:/\d+){1,3}", sauber) and 10 <= len(sauber.replace("/", "")) <= 13:
+        return True
+    return False
+
+
+def impressum_oeffentliche_kennungen():
+    """Explizite Positivliste fuer oeffentliche Steuerkennungen im Impressum.
+    Liest ausschliesslich CENTRIC_IMPRESSUM_UST_ID (+ _BESTAETIGT=true) und
+    CENTRIC_IMPRESSUM_W_ID_NR (+ _BESTAETIGT=true). Gibt ohne gueltige,
+    bestaetigte Kennung nichts aus (keine Platzhalter, keine Steuernummer).
+    """
+    _esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#x27;")
+    zeilen = []
+    if os.environ.get("CENTRIC_IMPRESSUM_UST_ID_BESTAETIGT") == "true":
+        roh_ust = os.environ.get("CENTRIC_IMPRESSUM_UST_ID", "").strip()
+        k_ust = re.sub(r"\s+", "", roh_ust).upper()
+        if (
+            k_ust
+            and not _impressum_platzhalter(roh_ust)
+            and not re.fullmatch(r"DE\d{9}-\d+", k_ust)
+            and not _impressum_ist_glaeubiger_id(k_ust)
+            and not _impressum_ist_steuer_id_oder_stnr(roh_ust)
+            and (
+                re.fullmatch(r"DE\d{9}", k_ust)
+                if k_ust.startswith("DE")
+                else bool(k_ust[:2] in _IMPRESSUM_EU_UST_PREFIXE and re.fullmatch(r"[A-Z]{2}[0-9A-Z+*]{2,12}", k_ust))
+            )
+        ):
+            zeilen.append(f"<p>Umsatzsteuer-Identifikationsnummer (§ 27a UStG): {_esc(k_ust)}</p>")
+    if os.environ.get("CENTRIC_IMPRESSUM_W_ID_NR_BESTAETIGT") == "true":
+        roh_w = os.environ.get("CENTRIC_IMPRESSUM_W_ID_NR", "").strip()
+        k_w = re.sub(r"\s+", "", roh_w).upper()
+        if (
+            k_w
+            and not _impressum_platzhalter(roh_w)
+            and not _impressum_ist_glaeubiger_id(k_w)
+            and not _impressum_ist_steuer_id_oder_stnr(roh_w)
+            and re.fullmatch(r"DE\d{9}-(?!00000)\d{5}", k_w)
+        ):
+            zeilen.append(f"<p>Wirtschafts-Identifikationsnummer (§ 139c AO): {_esc(k_w)}</p>")
+    return "\n".join(zeilen)
+
+
 # ── Rechtstexte ─────────────────────────────────────────────────────────────
+_IMPRESSUM_KENNUNGEN_HTML = impressum_oeffentliche_kennungen()
 seiten["impressum.html"] = dict(
     title="Impressum — CENTRIC",
     desc="Anbieterkennzeichnung nach § 5 DDG.",
-    body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect('''<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect(f'''<div class="recht">
 <h2>Angaben nach § 5 DDG</h2>
 <p>CENTRIC Dienstplanung<br>Einzelunternehmen — Inhaber: Rinat Schmidt (handelnd im eigenen Namen)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
-<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht (Stand 09.12.2026). Eine Umsatzsteuer-Identifikationsnummer wurde noch nicht zugeteilt (in Beantragung; Regelbesteuerung ab steuerlichem Unternehmensbeginn gemäß Betreiberentscheidung vom 31.12.2026, keine Kleinunternehmerregelung nach § 19 UStG).</p>
+<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht.</p>
+{_IMPRESSUM_KENNUNGEN_HTML}
 <h2>Kontakt</h2>
 <p>Telefon: <a href="tel:+4917663872955">0176 63872955</a><br>
 E-Mail: <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>

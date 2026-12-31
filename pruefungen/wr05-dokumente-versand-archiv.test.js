@@ -57,6 +57,8 @@ function musterRechnung(extra = {}) {
       firma: "CENTRIC Dienstplanung",
       anschrift: "Hauptstraße 10, 10115 Berlin",
       ustId: "DE123456789",
+      ustIdBestaetigt: true,
+      ustIdHerkunft: "BZSt-Mitteilung 2026-01-01 (synthetischer Test)",
       iban: "DE89370400440532013000",
       bic: "COBADEFFXXX",
       glaeubigerId: "DE98ZZZ09999999999",
@@ -357,6 +359,8 @@ describe("W-R10: Mehrseitiges PDF & XRechnung 3.0 XML", () => {
         firma: "CENTRIC Dienstplanung",
         anschrift: "Nur Absenderstraße 1",
         ustId: "DE123456789",
+      ustIdBestaetigt: true,
+      ustIdHerkunft: "BZSt-Mitteilung 2026-01-01 (synthetischer Test)",
         telefon: "-",
       },
     });

@@ -20,8 +20,14 @@ const LEER = {
   geschaeftsfuehrung: "",
   registergericht: "",
   registernummer: "",
+  ustIdBestaetigt: false,
+  ustIdHerkunft: "",
   steuernummer: "",
+  steuernummerBestaetigt: false,
+  steuernummerHerkunft: "",
   wirtschaftsIdNr: "",
+  wirtschaftsIdNrBestaetigt: false,
+  wirtschaftsIdNrHerkunft: "",
   kleinunternehmer: false,
   bankname: "",
   bic: "",
@@ -70,7 +76,16 @@ export function BetreiberStammdatenKarte({ daten = null, headers = null, onGespe
     }
   }, [daten]);
 
-  const setz = (feld, wert) => setForm((alt) => ({ ...alt, [feld]: wert }));
+  const STEUER_BESTAETIGT_ZU = {
+    ustId: "ustIdBestaetigt",
+    steuernummer: "steuernummerBestaetigt",
+    wirtschaftsIdNr: "wirtschaftsIdNrBestaetigt",
+  };
+  const setz = (feld, wert) => setForm((alt) => {
+    const flagFeld = STEUER_BESTAETIGT_ZU[feld];
+    if (flagFeld && alt[feld] !== wert) return { ...alt, [feld]: wert, [flagFeld]: false };
+    return { ...alt, [feld]: wert };
+  });
 
   const speichern = async (ev) => {
     ev.preventDefault();
@@ -176,17 +191,57 @@ export function BetreiberStammdatenKarte({ daten = null, headers = null, onGespe
             <Field label="USt-IdNr.">
               <Inp aria-label="Betreiber USt-IdNr." value={form.ustId} onChange={(e) => setz("ustId", e.target.value)} />
             </Field>
+            <Field label="USt-IdNr. Herkunft / Bescheid-Referenz">
+              <Inp aria-label="USt-IdNr. Herkunft" placeholder="z. B. BZSt-Schreiben vom …"
+                value={form.ustIdHerkunft} onChange={(e) => setz("ustIdHerkunft", e.target.value)} />
+            </Field>
+            <label className="c15-zahl-check">
+              <input type="checkbox" aria-label="USt-IdNr. amtlich bestätigt" checked={form.ustIdBestaetigt === true}
+                onChange={(e) => setz("ustIdBestaetigt", e.target.checked)} />
+              USt-IdNr. amtlich zugeteilt &amp; bestätigt
+            </label>
+          </div>
+
+          <div className="c15-zahl-form-reihe">
             <Field label="Steuernummer">
               <Inp aria-label="Steuernummer" value={form.steuernummer} onChange={(e) => setz("steuernummer", e.target.value)} />
             </Field>
+            <Field label="Steuernummer Herkunft / Bescheid-Referenz">
+              <Inp aria-label="Steuernummer Herkunft" placeholder="z. B. Finanzamts-Mitteilung vom …"
+                value={form.steuernummerHerkunft} onChange={(e) => setz("steuernummerHerkunft", e.target.value)} />
+            </Field>
+            <label className="c15-zahl-check">
+              <input type="checkbox" aria-label="Steuernummer amtlich bestätigt" checked={form.steuernummerBestaetigt === true}
+                onChange={(e) => setz("steuernummerBestaetigt", e.target.checked)} />
+              Steuernummer amtlich zugeteilt &amp; bestätigt
+            </label>
+          </div>
+
+          <div className="c15-zahl-form-reihe">
             <Field label="Wirtschafts-IdNr.">
               <Inp aria-label="Wirtschafts-IdNr." value={form.wirtschaftsIdNr} onChange={(e) => setz("wirtschaftsIdNr", e.target.value)} />
             </Field>
+            <Field label="W-IdNr. Herkunft / Bescheid-Referenz">
+              <Inp aria-label="Wirtschafts-IdNr. Herkunft" placeholder="z. B. BZSt-Mitteilung vom …"
+                value={form.wirtschaftsIdNrHerkunft} onChange={(e) => setz("wirtschaftsIdNrHerkunft", e.target.value)} />
+            </Field>
+            <label className="c15-zahl-check">
+              <input type="checkbox" aria-label="Wirtschafts-IdNr. amtlich bestätigt" checked={form.wirtschaftsIdNrBestaetigt === true}
+                onChange={(e) => setz("wirtschaftsIdNrBestaetigt", e.target.checked)} />
+              W-IdNr. amtlich zugeteilt &amp; bestätigt
+            </label>
+          </div>
+
+          <div className="c15-zahl-form-reihe">
             <Field label="USt.-Satz (%)">
               <Inp type="number" min="0" max="100" step="0.1" aria-label="Standard USt.-Satz"
                 value={form.steuersatz} onChange={(e) => setz("steuersatz", e.target.value)} />
             </Field>
           </div>
+
+          <span className="c15-zahl-hinweis">
+            Hinweis: Eine bestandene Formatprüfung belegt keine amtliche Zuteilung. Keine Dateinamen oder Dateipfade als Herkunft verwenden; persönliche Steuer-ID (§ 139b AO), W-IdNr. und SEPA-Gläubiger-ID ersetzen weder USt-IdNr. noch Steuernummer.
+          </span>
 
           <label className="c15-zahl-check">
             <input type="checkbox" checked={form.kleinunternehmer === true}

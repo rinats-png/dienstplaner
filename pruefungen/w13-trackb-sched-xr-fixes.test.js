@@ -55,7 +55,9 @@ function vollRechnung(extra = {}) {
     ort: "Berlin",
     land: "DE",
     ustId: "DE123456789",
+    ustIdBestaetigt: true,
     steuernummer: "30/123/45678",
+    steuernummerBestaetigt: true,
     iban: "DE89370400440532013000",
     bic: "COBADEFFXXX",
     email: "abrechnung@betrieb.example",
@@ -414,10 +416,14 @@ describe("Wave 13B #5–#6: Rechnungslauf-Planer (Stale Worker & Empty Month)", 
 });
 
 describe("Wave 13B #7–#10: XRechnung 3.0 Fixes", () => {
-  it("#7 XRECHNUNG-STEUERNR: gibt PartyTaxScheme FC neben VAT aus", () => {
-    const erg = xrechnungXmlErzeugen(vollRechnung(), { modus: "produktiv" });
-    expect(erg.xml).toContain("<cbc:CompanyID>DE123456789</cbc:CompanyID>\n        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
-    expect(erg.xml).toContain("<cbc:CompanyID>30/123/45678</cbc:CompanyID>\n        <cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
+  it("#7 XRECHNUNG-STEUERNR: gibt bei beiden Kennungen im Inland nur VAT (BT-31) und ohne USt-IdNr. nur FC (BT-32) aus", () => {
+    const beide = xrechnungXmlErzeugen(vollRechnung(), { modus: "produktiv" });
+    expect(beide.xml).toContain("<cbc:CompanyID>DE123456789</cbc:CompanyID>\n        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
+    expect(beide.xml).not.toContain("<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
+    const nurStNr = xrechnungXmlErzeugen(vollRechnung({ betreiber: { ustId: "", steuernummer: "30/123/45678" } }), { modus: "produktiv" });
+    expect(nurStNr.xml).toContain("<cbc:CompanyID>30/123/45678</cbc:CompanyID>\n        <cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
+    const supplierBlock = nurStNr.xml.match(/<cac:AccountingSupplierParty>[\s\S]*?<\/cac:AccountingSupplierParty>/)[0];
+    expect(supplierBlock).not.toContain("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
   });
 
   it("#8 XRECHNUNG-ALLOWANCE: emittiert BG-20 AllowanceCharge je rabattierter Steuergruppe in gültiger UBL-Reihenfolge", () => {

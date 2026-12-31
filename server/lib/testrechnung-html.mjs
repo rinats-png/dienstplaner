@@ -10,6 +10,7 @@
 
 import { CRYSTAL_DRUCK_CSP_STRENG, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "./crystal-druckmarke.mjs";
 import { kanonischesPaket } from "./paketstand.mjs";
+import { rechnungsSteuerkennungAuswaehlen } from "./steuerkennungen.mjs";
 
 const EURO_DE = new Intl.NumberFormat("de-DE", {
   style: "currency",
@@ -198,9 +199,12 @@ export function testrechnungSummenBerechnen(rechnung) {
 /**
  * Erzeugt ein eigenständiges, druckbares und vollständig XSS-escaped HTML-Dokument
  * für eine Rechnung oder Testrechnung.
+ * @param {Record<string, any>} rechnung
+ * @param {{ nurBestaetigt?: boolean }} [opt]
  */
-export function testrechnungHtmlErzeugen(rechnung) {
+export function testrechnungHtmlErzeugen(rechnung, opt = {}) {
   const r = rechnung && typeof rechnung === "object" ? rechnung : {};
+  const o = opt && typeof opt === "object" ? opt : {};
   const summen = testrechnungSummenBerechnen(r);
   const istTest = r.istTestrechnung === true;
   const nr = htmlEscape(r.rechnungsNummer || r.id || "ENTWURF");
@@ -215,12 +219,16 @@ export function testrechnungHtmlErzeugen(rechnung) {
   const betreiberAnschriftHtml = bt && bt.anschrift
     ? `<div class="meta">${htmlEscape(bt.anschrift).replaceAll("\n", "<br>")}</div>`
     : "";
+  const steuerAuswahl = bt
+    ? rechnungsSteuerkennungAuswaehlen(r, {
+      nurBestaetigt: !istTest && o.nurBestaetigt !== false,
+    })
+    : null;
   const betreiberZusatzTeile = bt ? [
     bt.geschaeftsfuehrung ? `Geschäftsführung: ${bt.geschaeftsfuehrung}` : "",
     bt.registergericht || bt.registernummer ? `Register: ${[bt.registergericht, bt.registernummer].filter(Boolean).join(" ")}` : "",
-    bt.ustId ? `USt-IdNr.: ${bt.ustId}` : "",
-    bt.steuernummer ? `St.-Nr.: ${bt.steuernummer}` : "",
-    bt.wirtschaftsIdNr ? `W-IdNr.: ${bt.wirtschaftsIdNr}` : "",
+    steuerAuswahl && steuerAuswahl.ok && steuerAuswahl.art === "ustId" ? `USt-IdNr.: ${steuerAuswahl.wert}` : "",
+    steuerAuswahl && steuerAuswahl.ok && steuerAuswahl.art === "steuernummer" ? `Steuernummer: ${steuerAuswahl.wert}` : "",
     bt.email ? `E-Mail: ${bt.email}` : "",
     bt.telefon ? `Tel.: ${bt.telefon}` : "",
   ].filter(Boolean) : [];

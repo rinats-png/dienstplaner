@@ -37,6 +37,13 @@ import {
   glaeubigerIdNormalisieren,
   ibanNormalisieren,
 } from "../zahlungsadapter.mjs";
+import {
+  ustIdPruefen,
+  steuernummerPruefen,
+  wirtschaftsIdNrPruefen,
+  herkunftPruefen,
+  rechnungsSteuerkennungAuswaehlen,
+} from "../steuerkennungen.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
 import {
   AbrechnungPreisFehler,
@@ -436,6 +443,59 @@ function betreiberNormalisieren(roh) {
   const bic = optionaleBic(roh.bic, "betreiber.bic");
   const bankname = optionalerBankname(roh.bankname, "betreiber.bankname");
   const glaeubigerId = optionaleGlaeubigerId(roh.glaeubigerId, "betreiber.glaeubigerId");
+  let ustIdNorm = null;
+  let ustIdPruef = null;
+  if (wertGesetzt(roh.ustId)) {
+    if (!saubererText(roh.ustId, 60)) throw eingabeFehler("betreiber.ustId ist ungültig.");
+    ustIdPruef = ustIdPruefen(roh.ustId);
+    if (!ustIdPruef.ok && ustIdPruef.code === "FALSCHER_TYP") throw eingabeFehler(ustIdPruef.grund);
+    ustIdNorm = ustIdPruef.ok ? ustIdPruef.wert : roh.ustId.trim();
+  }
+  let steuernummerNorm = null;
+  let steuernummerPruef = null;
+  if (wertGesetzt(roh.steuernummer)) {
+    if (!saubererText(roh.steuernummer, 60)) throw eingabeFehler("betreiber.steuernummer ist ungültig.");
+    steuernummerPruef = steuernummerPruefen(roh.steuernummer);
+    if (!steuernummerPruef.ok && steuernummerPruef.code === "FALSCHER_TYP") throw eingabeFehler(steuernummerPruef.grund);
+    steuernummerNorm = steuernummerPruef.ok ? steuernummerPruef.wert : roh.steuernummer.trim();
+  }
+  let wirtschaftsIdNrNorm = null;
+  let wirtschaftsIdNrPruef = null;
+  if (wertGesetzt(roh.wirtschaftsIdNr)) {
+    if (!saubererText(roh.wirtschaftsIdNr, 60)) throw eingabeFehler("betreiber.wirtschaftsIdNr ist ungültig.");
+    wirtschaftsIdNrPruef = wirtschaftsIdNrPruefen(roh.wirtschaftsIdNr);
+    if (!wirtschaftsIdNrPruef.ok && wirtschaftsIdNrPruef.code === "FALSCHER_TYP") throw eingabeFehler(wirtschaftsIdNrPruef.grund);
+    wirtschaftsIdNrNorm = wirtschaftsIdNrPruef.ok ? wirtschaftsIdNrPruef.wert : roh.wirtschaftsIdNr.trim();
+  }
+  const bestaetigtFlags = {};
+  const herkunftFelder = {};
+  for (const [bKey, hKey, wertNorm, wertPruef, label] of [
+    ["ustIdBestaetigt", "ustIdHerkunft", ustIdNorm, ustIdPruef, "USt-IdNr."],
+    ["steuernummerBestaetigt", "steuernummerHerkunft", steuernummerNorm, steuernummerPruef, "Steuernummer"],
+    ["wirtschaftsIdNrBestaetigt", "wirtschaftsIdNrHerkunft", wirtschaftsIdNrNorm, wirtschaftsIdNrPruef, "Wirtschafts-IdNr."],
+  ]) {
+    if (roh[bKey] !== undefined && roh[bKey] !== null) {
+      if (typeof roh[bKey] !== "boolean") throw eingabeFehler(`betreiber.${bKey} muss ein Wahrheitswert sein.`);
+      bestaetigtFlags[bKey] = roh[bKey];
+    }
+    if (roh[bKey] === true) {
+      if (!wertNorm || !wertPruef || !wertPruef.ok || wertPruef.istPlatzhalter) {
+        throw eingabeFehler(
+          wertPruef && !wertPruef.ok
+            ? wertPruef.grund
+            : `${label} darf ohne gültigen Nicht-Platzhalter-Wert nicht als bestätigt gespeichert werden.`,
+        );
+      }
+    }
+    if (wertGesetzt(roh[hKey])) {
+      if (!saubererText(roh[hKey], 300)) throw eingabeFehler(`betreiber.${hKey} ist ungültig.`);
+      const hp = herkunftPruefen(roh[hKey], { pflicht: roh[bKey] === true });
+      if (!hp.ok) throw eingabeFehler(hp.grund);
+      herkunftFelder[hKey] = hp.wert;
+    } else if (roh[bKey] === true) {
+      throw eingabeFehler(`Für betreiber.${bKey} ist eine Herkunfts-/Bescheid-Referenz erforderlich.`);
+    }
+  }
   return {
     ...(saubererText(roh.firma, 160) ? { firma: roh.firma.trim() } : {}),
     ...(saubererText(roh.anschrift, 300) ? { anschrift: roh.anschrift.trim() } : {}),
@@ -448,8 +508,11 @@ function betreiberNormalisieren(roh) {
     ...(saubererText(roh.kontaktName, 120) ? { kontaktName: roh.kontaktName.trim() } : {}),
     ...(endpointId ? { endpointId } : {}),
     ...(endpointScheme ? { endpointScheme } : {}),
-    ...(saubererText(roh.steuernummer, 60) ? { steuernummer: roh.steuernummer.trim() } : {}),
-    ...(saubererText(roh.ustId, 60) ? { ustId: roh.ustId.trim() } : {}),
+    ...(steuernummerNorm ? { steuernummer: steuernummerNorm } : {}),
+    ...(ustIdNorm ? { ustId: ustIdNorm } : {}),
+    ...(wirtschaftsIdNrNorm ? { wirtschaftsIdNr: wirtschaftsIdNrNorm } : {}),
+    ...bestaetigtFlags,
+    ...herkunftFelder,
     ...(iban ? { iban } : {}),
     ...(bic ? { bic } : {}),
     ...(bankname ? { bankname } : {}),
@@ -467,12 +530,33 @@ function kaeuferFelderNormalisieren(eingabe) {
   const { endpointId, endpointScheme } = optionalerEndpoint(eingabe.endpointId, eingabe.endpointScheme, "");
   const mandatsRef = optionaleSepaRef(eingabe.mandatsRef, SEPA_MANDATSREF_RE, "mandatsRef");
   const endToEndId = optionaleSepaRef(eingabe.endToEndId, SEPA_E2E_RE, "endToEndId");
+  let empfaengerUstId = null;
+  const rohEmpfUst = wertGesetzt(eingabe.empfaengerUstId)
+    ? { wert: eingabe.empfaengerUstId, feld: "empfaengerUstId" }
+    : (wertGesetzt(eingabe.buyerUstId) ? { wert: eingabe.buyerUstId, feld: "buyerUstId" } : null);
+  if (rohEmpfUst) {
+    if (!saubererText(rohEmpfUst.wert, 40)) {
+      throw eingabeFehler(`${rohEmpfUst.feld} ist ungültig (max. 40 Zeichen, keine Steuerzeichen).`);
+    }
+    const bp = ustIdPruefen(rohEmpfUst.wert);
+    if (!bp.ok || bp.istPlatzhalter) {
+      throw eingabeFehler(
+        bp.ok
+          ? `${rohEmpfUst.feld} darf kein Platzhalter-/Testwert sein.`
+          : `${rohEmpfUst.feld} ist ungültig: ${bp.grund}`,
+      );
+    }
+    empfaengerUstId = bp.wert;
+  }
   return {
     ...(saubererText(eingabe.strasse, 200) ? { strasse: eingabe.strasse.trim() } : {}),
     ...(saubererText(eingabe.plz, 20) ? { plz: eingabe.plz.trim() } : {}),
     ...(saubererText(eingabe.ort, 120) ? { ort: eingabe.ort.trim() } : {}),
     ...(land ? { land } : {}),
     ...(empfaengerEmail ? { empfaengerEmail } : {}),
+    ...(empfaengerUstId ? { empfaengerUstId } : {}),
+    ...(eingabe.euLeistung === true ? { euLeistung: true } : {}),
+    ...(eingabe.reverseCharge === true ? { reverseCharge: true } : {}),
     ...(endpointId ? { endpointId } : {}),
     ...(endpointScheme ? { endpointScheme } : {}),
     ...(saubererText(eingabe.leitwegId, 80) ? { leitwegId: eingabe.leitwegId.trim() } : {}),
@@ -620,6 +704,46 @@ function positionenAusPreisSnapshot(snapshot) {
     rabattHistorie: snapshot.rabattHistorie,
     preisberechnung: snapshot,
   };
+}
+
+/**
+ * Serverseitiges Abschluss-Tor vor der finalen Rechnungsausstellung:
+ * prüft verbindlich Bestätigung, Typabgrenzung, EU-/§-14a-UStG-Pflicht und §-14-UStG-Felder.
+ * Verändert keine bestehenden/versiegelten Rechnungen.
+ */
+export function finaleRechnungsFreigabePruefen(rechnung, opt = {}) {
+  const o = istObjekt(opt) ? opt : {};
+  const nurBestaetigt = o.nurBestaetigt !== false;
+  const steuerkennung = rechnungsSteuerkennungAuswaehlen(rechnung, { ...o, nurBestaetigt });
+  if (!steuerkennung.ok) {
+    return tiefEinfrieren({
+      ok: false,
+      code: steuerkennung.code,
+      grund: steuerkennung.grund,
+      feld: steuerkennung.feld || "betreiber.ustId|steuernummer",
+      steuerkennung,
+      ustg14: null,
+    });
+  }
+  const ustg14 = ustg14PflichtfelderPruefen(rechnung, { ...o, nurBestaetigt });
+  if (!ustg14.ok) {
+    return tiefEinfrieren({
+      ok: false,
+      code: "USTG14_PFLICHTFELDER_FEHLEN",
+      grund: `Pflichtangaben fehlen oder sind ungültig: ${ustg14.fehlend.join(", ")}`,
+      feld: null,
+      steuerkennung,
+      ustg14,
+    });
+  }
+  return tiefEinfrieren({
+    ok: true,
+    code: null,
+    grund: null,
+    feld: null,
+    steuerkennung,
+    ustg14,
+  });
 }
 
 /**
@@ -792,6 +916,30 @@ export async function rechnungErstellen(store, eingabe) {
     return fehlerErgebnis(code, err instanceof Error ? err.message : "Ungültige Käufer- oder SEPA-Felder.");
   }
   const zeitraum = `${leistungszeitraumVon} bis ${leistungszeitraumBis}`;
+
+  if (modus === "produktiv") {
+    const freigabe = finaleRechnungsFreigabePruefen({
+      nummer: `${NUMMERNKREIS_PRAEFIX.produktiv}-${ausstellungsDatum.slice(0, 4)}-000001`,
+      art: "rechnung",
+      datum: ausstellungsDatum,
+      zeitraum,
+      monat: abrechnungsMonat,
+      mandantId,
+      mandant: mandantName || "",
+      anschrift: mandantAnschrift || "",
+      betreiber,
+      ...kaeuferExtras,
+      positionen: posErgebnis.positionen,
+      steuersatz: ustSatz,
+      netto: sichereCentZahl(summen.nettoCentBig, "nettoCent") / 100,
+      steuer: sichereCentZahl(summen.steuerCentBig, "steuerCent") / 100,
+      brutto: sichereCentZahl(summen.bruttoCentBig, "bruttoCent") / 100,
+      bruttoCent: sichereCentZahl(summen.bruttoCentBig, "bruttoCent"),
+    }, { istErechnung: eingabe.istErechnung === true, nurBestaetigt: true });
+    if (!freigabe.ok) {
+      return fehlerErgebnis(freigabe.code || RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG, freigabe.grund || "Finale Rechnungsfreigabe abgewiesen.");
+    }
+  }
 
   const hinweise = [];
   if (modus === "entwurf") hinweise.push("ENTWURF — keine produktive Rechnung, kein Live-Nummernkreis.");

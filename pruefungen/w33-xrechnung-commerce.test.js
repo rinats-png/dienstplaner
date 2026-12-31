@@ -528,7 +528,9 @@ function basisRechnung(overrides = {}) {
       kontaktName: "Buchhaltung Test",
       telefon: "+49 421 000000",
       ustId: "DE123456789",
+      ustIdBestaetigt: true,
       steuernummer: "30/123/45678",
+      steuernummerBestaetigt: true,
       iban: SYNTH_IBAN_SELLER,
       bic: "COBADEFFXXX",
       glaeubigerId: SYNTH_GID,
@@ -555,7 +557,7 @@ describe("W33-XR-COMMERCE: Offline EN 16931 / XRechnung 3.0 UBL 2.1 Vollprüfung
     expect(erg.xml).toContain("<cac:ContractDocumentReference>\n    <cbc:ID>VT-2027-0033</cbc:ID>\n  </cac:ContractDocumentReference>");
     expect(erg.xml).toContain("<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>");
     expect(erg.xml).toContain("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
-    expect(erg.xml).toContain("<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
+    expect(erg.xml).not.toContain("<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
     expect(erg.xml).toContain(KONFORMITAETS_HINWEIS);
     expect(erg.xml).not.toContain("<cbc:Description>");
     expect(validiereXRechnungOffline(erg.xml)).toEqual({ ok: true, fehler: [] });
@@ -599,11 +601,13 @@ describe("W33-XR-COMMERCE: Offline EN 16931 / XRechnung 3.0 UBL 2.1 Vollprüfung
   });
 
   it("prüft BR-S/Z/E/AE, BR-CO-09, BR-25 (kein leeres Item/Name), BIC-Syntax und Steuersatz-Grenzen", () => {
-    // Reverse Charge AE (0 %) mit VATEX-EU-AE (BR-AE-10)
+    // Reverse Charge AE (0 %) mit VATEX-EU-AE (BR-AE-10) und BT-48 Empfänger-USt-IdNr.
     const ae = xrechnungXmlErzeugen(basisRechnung({
+      empfaengerUstId: "ATU12345678",
       steuerBefreiungsGrund: "Steuerschuldumkehr gemäß § 13b UStG",
       positionen: [{ text: "EU-B2B SaaS", menge: "1", einzelCent: 10000, steuersatz: 0, steuerKategorie: "AE" }],
     }), { strict: true });
+    expect(ae.xml).toContain("<cbc:CompanyID>ATU12345678</cbc:CompanyID>");
     expect(ae.xml).toContain("<cbc:TaxExemptionReasonCode>VATEX-EU-AE</cbc:TaxExemptionReasonCode>");
     expect(ae.xml).toContain("<cbc:TaxExemptionReason>Steuerschuldumkehr gemäß § 13b UStG</cbc:TaxExemptionReason>");
     expect(validiereXRechnungOffline(ae.xml)).toEqual({ ok: true, fehler: [] });

@@ -48,6 +48,7 @@ import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkma
 import { kanonischesPaket } from "../../server/lib/paketstand.mjs";
 import { gestaltung, monatspreis, nachlassProzentText } from "../preisgestaltung.js";
 import { rabattKurztextAusErgebnis } from "../../server/lib/rabatt-abrechnung.mjs";
+import { rechnungsSteuerkennungAuswaehlen } from "../../server/lib/steuerkennungen.mjs";
 /** W9-Lohn 5 Nachtrag: Vermerk am Lohnexport, den die einzige freigabeberechtigte Person selbst bestätigt hat. */
 export const OHNE_ZWEITE_FREIGABE_TEXT = "ohne zweite Freigabe";
 import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer, ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
@@ -94,7 +95,10 @@ export const gemeindeHinweis = (land) => GEMEINDE_FEIERTAGE[land] || null;
 export const BETREIBER_LEER = {
   firma: "", anschrift: "", ustId: "", iban: "", steuersatz: 19, zahlungsziel: 14,
   rechtsform: "", gruendungsstatus: "offen", geschaeftsfuehrung: "", registergericht: "", registernummer: "",
-  steuernummer: "", wirtschaftsIdNr: "", kleinunternehmer: false,
+  ustIdBestaetigt: false, ustIdHerkunft: "",
+  steuernummer: "", steuernummerBestaetigt: false, steuernummerHerkunft: "",
+  wirtschaftsIdNr: "", wirtschaftsIdNrBestaetigt: false, wirtschaftsIdNrHerkunft: "",
+  kleinunternehmer: false,
   bankname: "", bic: "", glaeubigerId: "",
   email: "", telefon: "", website: "", meldewegSicherheit: "", gerichtsstand: "",
   kulanzTage: 14, kuendigungsfristTage: 30, kuendigungsfristText: "1 Monat zum Monatsende", waehrung: "EUR",
@@ -1439,7 +1443,7 @@ function pdfUmbruch(text, maxZeichen = 50) {
 }
 
 /** Baut die Rechnungsseite (mehrseitig bei Bedarf, ohne Fußzeilen-Überlauf) und liefert PDF-Bytes. */
-export function rechnungPDF(rg) {
+export function rechnungPDF(rg, opt = {}) {
   const SEITE_INHALT_MAX_Y = 262;
   const FUSS_LINIE_Y = 272;
   const FUSS_TEXT_Y = 278;
@@ -1526,15 +1530,19 @@ export function rechnungPDF(rg) {
   if (rg.betreiber.bankname) { T.push({ x: 20, y, text: `Bank ${rg.betreiber.bankname}`, size: 9.5, farbe: "#302721" }); y += 5.5; }
   if (rg.betreiber.glaeubigerId) { T.push({ x: 20, y, text: `Gläubiger-ID ${rg.betreiber.glaeubigerId}`, size: 9.5, farbe: "#302721" }); y += 5.5; }
   T.push({ x: 20, y, text: `Verwendungszweck ${rg.nummer}`, size: 9.5, farbe: "#302721" }); y += 10;
-  const ustIdPdf = String(rg.betreiber.ustId || "").trim();
+  const istEntwurfPdf = rg?.istTestrechnung === true || rg?.status === "entwurf";
+  const steuerAuswahlPdf = rechnungsSteuerkennungAuswaehlen(rg, {
+    nurBestaetigt: !istEntwurfPdf && opt.nurBestaetigt !== false,
+  });
   if (rg.betreiber.kleinunternehmer === true) {
     T.push({ x: 20, y, text: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", size: 8.5, farbe: "#625950" }); y += 4.5;
-  } else if (ustIdPdf) {
-    T.push({ x: 20, y, text: `Umsatzsteuer-Identifikationsnummer ${ustIdPdf}`, size: 8.5, farbe: "#625950" }); y += 4.5;
+  }
+  if (steuerAuswahlPdf.ok && (steuerAuswahlPdf.art === "ustId" || steuerAuswahlPdf.art === "steuernummer")) {
+    pdfUmbruch(`${steuerAuswahlPdf.langLabel} ${steuerAuswahlPdf.wert}`, 88).forEach((zl) => {
+      T.push({ x: 20, y, text: zl, size: 8.5, farbe: "#625950" }); y += 4.5;
+    });
   }
   const zusatzPdf = [
-    rg.betreiber.steuernummer ? `St.-Nr. ${rg.betreiber.steuernummer}` : "",
-    rg.betreiber.wirtschaftsIdNr ? `W-IdNr. ${rg.betreiber.wirtschaftsIdNr}` : "",
     rg.betreiber.registergericht || rg.betreiber.registernummer ? `${[rg.betreiber.registergericht, rg.betreiber.registernummer].filter(Boolean).join(" ")}` : "",
     rg.betreiber.geschaeftsfuehrung ? `Geschäftsführung: ${rg.betreiber.geschaeftsfuehrung}` : "",
   ].filter(Boolean).join(" · ");
@@ -1570,13 +1578,15 @@ const escHtml = (s) => String(s ?? "")
 export function rechnungHTML(rg) {
   const z = (p) => `<tr><td>${escHtml(p.text)}</td><td style="text-align:right">${escHtml(p.menge || "")}</td>
     <td style="text-align:right">${escHtml(p.einzel || "")}</td><td style="text-align:right">${escHtml(p.betrag)}</td></tr>`;
-  const ustId = String(rg.betreiber.ustId || "").trim();
+  const istEntwurfHtml = rg?.istTestrechnung === true || rg?.status === "entwurf";
+  const steuerAuswahlHtml = rechnungsSteuerkennungAuswaehlen(rg, {
+    nurBestaetigt: !istEntwurfHtml,
+  });
   const fussZeilen = [
-    rg.betreiber.kleinunternehmer === true
-      ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."
-      : (ustId ? `Umsatzsteuer-Identifikationsnummer ${escHtml(ustId)}` : ""),
-    rg.betreiber.steuernummer ? `Steuernummer ${escHtml(rg.betreiber.steuernummer)}` : "",
-    rg.betreiber.wirtschaftsIdNr ? `Wirtschafts-IdNr. ${escHtml(rg.betreiber.wirtschaftsIdNr)}` : "",
+    rg.betreiber.kleinunternehmer === true ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : "",
+    steuerAuswahlHtml.ok && (steuerAuswahlHtml.art === "ustId" || steuerAuswahlHtml.art === "steuernummer")
+      ? `${steuerAuswahlHtml.langLabel} ${escHtml(steuerAuswahlHtml.wert)}`
+      : "",
     rg.betreiber.registergericht || rg.betreiber.registernummer ? `Register ${escHtml([rg.betreiber.registergericht, rg.betreiber.registernummer].filter(Boolean).join(" "))}` : "",
     rg.betreiber.geschaeftsfuehrung ? `Geschäftsführung ${escHtml(rg.betreiber.geschaeftsfuehrung)}` : "",
     rg.betreiber.email || rg.betreiber.telefon ? escHtml([rg.betreiber.email, rg.betreiber.telefon].filter(Boolean).join(" · ")) : "",

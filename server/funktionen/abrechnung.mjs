@@ -74,6 +74,7 @@ import {
   angebotInVertragUebernehmen,
 } from "../lib/abrechnung/angebote-uebernahme.mjs";
 import {
+  finaleRechnungsFreigabePruefen,
   rechnungErstellen,
   rechnungLesen,
 } from "../lib/abrechnung/rechnung-erstellung.mjs";
@@ -910,6 +911,10 @@ function rechnungZuDokumentInput(rechnung, istTestrechnung = true) {
     ...(typeof rechnung.ort === "string" && rechnung.ort ? { ort: rechnung.ort } : {}),
     ...(typeof rechnung.land === "string" && rechnung.land ? { land: rechnung.land } : {}),
     ...(typeof rechnung.empfaengerEmail === "string" && rechnung.empfaengerEmail ? { empfaengerEmail: rechnung.empfaengerEmail } : {}),
+    ...(typeof rechnung.empfaengerUstId === "string" && rechnung.empfaengerUstId ? { empfaengerUstId: rechnung.empfaengerUstId } : {}),
+    ...(typeof rechnung.buyerUstId === "string" && rechnung.buyerUstId ? { buyerUstId: rechnung.buyerUstId } : {}),
+    ...(rechnung.euLeistung === true ? { euLeistung: true } : {}),
+    ...(rechnung.reverseCharge === true ? { reverseCharge: true } : {}),
     ...(typeof rechnung.endpointId === "string" && rechnung.endpointId ? { endpointId: rechnung.endpointId } : {}),
     ...(typeof rechnung.endpointScheme === "string" && rechnung.endpointScheme ? { endpointScheme: rechnung.endpointScheme } : {}),
     ...(typeof rechnung.bezug === "string" && rechnung.bezug ? { bezug: rechnung.bezug } : {}),
@@ -992,6 +997,17 @@ function rechnungDokumenteErzeugenUndPruefen(rechnung, { istTestrechnung = true 
     return { ok: false, status: 422, code: "WAEHRUNG_UNGUELTIG", fehler: "XRechnung unterstützt ausschließlich EUR." };
   }
   const dokRechnung = rechnungZuDokumentInput(rechnung, istTestrechnung);
+  if (!dokRechnung.istTestrechnung) {
+    const freigabe = finaleRechnungsFreigabePruefen(dokRechnung, { istErechnung: true, nurBestaetigt: true });
+    if (!freigabe.ok) {
+      return {
+        ok: false,
+        status: 422,
+        code: freigabe.code || "STEUERKENNUNG_UNGUELTIG",
+        fehler: freigabe.grund || "Finale Rechnungsfreigabe abgewiesen.",
+      };
+    }
+  }
   const genOpt = {
     istTestrechnung: dokRechnung.istTestrechnung,
     modus: dokRechnung.modus,
@@ -1211,7 +1227,11 @@ async function betreiberStandardAusStoreLaden(store) {
     ...(bt.firma ? { firma: bt.firma } : {}),
     ...(bt.anschrift ? { anschrift: bt.anschrift } : {}),
     ...(bt.ustId ? { ustId: bt.ustId } : {}),
+    ustIdBestaetigt: bt.ustIdBestaetigt === true,
     ...(bt.steuernummer ? { steuernummer: bt.steuernummer } : {}),
+    steuernummerBestaetigt: bt.steuernummerBestaetigt === true,
+    ...(bt.wirtschaftsIdNr ? { wirtschaftsIdNr: bt.wirtschaftsIdNr } : {}),
+    wirtschaftsIdNrBestaetigt: bt.wirtschaftsIdNrBestaetigt === true,
     ...(bt.email ? { email: bt.email } : {}),
     ...(bt.telefon ? { telefon: bt.telefon } : {}),
     ...(bt.bankname ? { bankname: bt.bankname } : {}),
@@ -1230,7 +1250,13 @@ async function betreiberStandardAusStoreLaden(store) {
   };
 }
 
-function betreiberZusammenfuehren(storeBetreiber, explizitBetreiber) {
+const STEUER_WERT_FLAG_PAARE = Object.freeze([
+  ["ustId", "ustIdBestaetigt", (v) => String(v ?? "").replace(/\s+/g, "").toUpperCase()],
+  ["steuernummer", "steuernummerBestaetigt", (v) => String(v ?? "").trim().replace(/\s*\/\s*/g, "/").replace(/\s+/g, " ")],
+  ["wirtschaftsIdNr", "wirtschaftsIdNrBestaetigt", (v) => String(v ?? "").replace(/\s+/g, "").toUpperCase()],
+]);
+
+export function betreiberZusammenfuehren(storeBetreiber, explizitBetreiber) {
   if (explizitBetreiber === undefined) {
     return storeBetreiber || undefined;
   }
@@ -1238,7 +1264,14 @@ function betreiberZusammenfuehren(storeBetreiber, explizitBetreiber) {
     return explizitBetreiber;
   }
   if (!storeBetreiber) return explizitBetreiber;
-  return { ...storeBetreiber, ...explizitBetreiber };
+  const zusammen = { ...storeBetreiber, ...explizitBetreiber };
+  for (const [wertKey, flagKey, normFn] of STEUER_WERT_FLAG_PAARE) {
+    if (!Object.hasOwn(explizitBetreiber, wertKey) || Object.hasOwn(explizitBetreiber, flagKey)) continue;
+    if (normFn(explizitBetreiber[wertKey]) !== normFn(storeBetreiber[wertKey])) {
+      zusammen[flagKey] = false;
+    }
+  }
+  return zusammen;
 }
 
 function flachesKuendigungsDatum(v) {

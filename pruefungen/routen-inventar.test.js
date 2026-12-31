@@ -244,6 +244,8 @@ export const INVENTAR = {
   "/api/zahlungsstatus": ["w63-zahlung-rechnung.test.js"],
   "/api/zahlungsstatus/ruecklastschrift": ["w63-zahlung-rechnung.test.js"],
   "/api/zahlungsstatus/rechnung-html": ["w63-zahlung-rechnung.test.js"],
+  // W34-IMPRESSUM-RECHNUNGEN (anonyme Positivliste, rein lesend)
+  "/api/impressum": ["w34-impressum-rechnungen.test.js"],
   // W11-UI / W-R14 Bank- und SEPA-Abgleich (5 Wege, nur Betreiber + 2FA)
   "/api/bank-abgleich/uebersicht": ["w11-betreiber-bank-ui.test.js"],
   "/api/bank-abgleich/status": ["w11-betreiber-bank-ui.test.js"],

@@ -66,7 +66,9 @@ const betreiber = {
   ...BETREIBER_LEER,
   firma: "Synth Betreiber GmbH",
   anschrift: "Musterstraße 1\n00000 Prüfstadt",
-  ustId: "DE000000000",
+  ustId: "DE123456789",
+  ustIdBestaetigt: true,
+  ustIdHerkunft: "BZSt-Testbescheid 2027-01-01",
   iban: "DE00000000000000000000",
   steuersatz: 19,
   zahlungsziel: 14,
@@ -659,7 +661,7 @@ describe("W35-PARITÄT 3: rechnungPDF (Mehrseitigkeit, Umbruch, WinAnsi) & rechn
     // Pflichtangaben sind vorhanden (nicht abgeschnitten)
     const alleTexte = seiten.flat().map((z) => z.text).join("\n");
     expect(alleTexte).toContain("Gesamtbetrag");
-    expect(alleTexte).toContain("Umsatzsteuer-Identifikationsnummer DE000000000");
+    expect(alleTexte).toContain("Umsatzsteuer-Identifikationsnummer DE123456789");
     expect(alleTexte).toContain(`Verwendungszweck ${rgBig.nummer}`);
 
     // Lange Positionstexte sind auf <= 50 Zeichen je Zeile umbrochen (kein Überlappen in Menge/Einzel)

@@ -25,6 +25,7 @@ import { Icon } from "./gestalt/icons.jsx";
 import { RECHTSTEXTE_ANGEZEIGT } from "./rechtstexte-anzeige.js";
 import { useDialogFokus } from "./ui/dialogfokus.js";
 import { KI_DATENSCHUTZ_HINWEIS } from "./lib/ki-datenschutz-hinweis.js";
+import { oeffentlichesImpressumAusBetreiberdaten } from "../server/lib/steuerkennungen.mjs";
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
@@ -297,6 +298,37 @@ export function markdown(quelle) {
 /** Ein einzelner Text, gesetzt für ruhiges Lesen. */
 export function Rechtstext({ id }) {
   const eintrag = RECHTSTEXTE.find((t) => t.id === id) || RECHTSTEXTE[0];
+  const [impressumDaten, setImpressumDaten] = useState(null);
+
+  useEffect(() => {
+    if (eintrag.id !== "impressum" || typeof fetch !== "function") {
+      setImpressumDaten(null);
+      return undefined;
+    }
+    let aktiv = true;
+    fetch("/api/impressum", { credentials: "omit", cache: "no-store" })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((json) => {
+        if (!aktiv || !json || json.ok !== true || !json.impressum || typeof json.impressum !== "object") return;
+        const proj = oeffentlichesImpressumAusBetreiberdaten({
+          ustId: json.impressum.ustId,
+          ustIdBestaetigt: typeof json.impressum.ustId === "string" && json.impressum.ustId !== "",
+          wirtschaftsIdNr: json.impressum.wirtschaftsIdNr,
+          wirtschaftsIdNrBestaetigt: typeof json.impressum.wirtschaftsIdNr === "string" && json.impressum.wirtschaftsIdNr !== "",
+        });
+        setImpressumDaten(proj);
+      })
+      .catch(() => {});
+    return () => { aktiv = false; };
+  }, [eintrag.id]);
+
+  const impressumKennungen = eintrag.id === "impressum" && impressumDaten
+    ? [
+      impressumDaten.ustId ? `- **Umsatzsteuer-Identifikationsnummer (§ 27a UStG):** ${impressumDaten.ustId}` : "",
+      impressumDaten.wirtschaftsIdNr ? `- **Wirtschafts-Identifikationsnummer (§ 139c AO):** ${impressumDaten.wirtschaftsIdNr}` : "",
+    ].filter(Boolean)
+    : [];
+
   return (
     <div style={{ maxWidth: 760 }}>
       {hatPlatzhalter(eintrag.text) && (
@@ -310,6 +342,7 @@ export function Rechtstext({ id }) {
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}
       {markdown(oeffentlicherRechtstext(eintrag.text, eintrag.id))}
+      {impressumKennungen.length > 0 && markdown(`## Steuerliche Kennungen\n\n${impressumKennungen.join("\n")}`)}
     </div>);
 }
 

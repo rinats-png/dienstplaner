@@ -1199,6 +1199,9 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
               kleinunternehmer: pruef.daten.kleinunternehmer,
               zahlungsziel: pruef.daten.zahlungsziel,
               kulanzTage: pruef.daten.kulanzTage,
+              ustIdBestaetigt: pruef.daten.ustIdBestaetigt === true,
+              steuernummerBestaetigt: pruef.daten.steuernummerBestaetigt === true,
+              wirtschaftsIdNrBestaetigt: pruef.daten.wirtschaftsIdNrBestaetigt === true,
             },
           });
           return { ok: true, status: 200, betreiberdaten: pruef.daten };

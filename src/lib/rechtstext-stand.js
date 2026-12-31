@@ -14,7 +14,7 @@
 /** Revision der Textsammlung (rechtliches/README.md). */
 export const RECHTSTEXT_REVISION = "R3";
 /** Die ersten acht Hexzeichen der SHA-256-Prüfsumme der ausgespielten Texte (RECHTSTEXTE). */
-export const RECHTSTEXT_PRUEFSUMME = "b48d0543";
+export const RECHTSTEXT_PRUEFSUMME = "59a408a3";
 /** Der Stand, dem die Oberfläche zustimmen lässt. */
 export const RECHTSTEXT_STAND = `${RECHTSTEXT_REVISION}-${RECHTSTEXT_PRUEFSUMME}`;
 /** Diese Texte müssen angenommen werden (Gleichlauf mit RECHTSTEXTE_PFLICHT in server/lib/einwilligung.mjs). */

@@ -233,14 +233,14 @@ describe("W13 P2-Fixes: Datenexport & Kalender", () => {
     expect(htmlStr).not.toContain("Umsatzsteuer-Identifikationsnummer");
     expect(htmlStr).not.toMatch(/<p[^>]*><br>/);
 
-    const rgLeer = { ...rgOhne, betreiber: { ...rgOhne.betreiber, ustId: "   ", steuernummer: "12/345/67890" } };
+    const rgLeer = { ...rgOhne, betreiber: { ...rgOhne.betreiber, ustId: "   ", steuernummer: "12/345/67890", steuernummerBestaetigt: true } };
     expect(Buffer.from(rechnungPDF(rgLeer)).toString("latin1")).not.toContain("Umsatzsteuer-Identifikationsnummer");
     const htmlLeer = rechnungHTML(rgLeer);
     expect(htmlLeer).not.toContain("Umsatzsteuer-Identifikationsnummer");
     expect(htmlLeer).not.toMatch(/<p[^>]*><br>/);
     expect(htmlLeer).toContain(">Steuernummer 12/345/67890<br>");
 
-    const rgMit = { ...rgOhne, betreiber: { ...rgOhne.betreiber, ustId: "DE123456789" } };
+    const rgMit = { ...rgOhne, betreiber: { ...rgOhne.betreiber, ustId: "DE123456789", ustIdBestaetigt: true } };
     expect(Buffer.from(rechnungPDF(rgMit)).toString("latin1")).toContain("Umsatzsteuer-Identifikationsnummer DE123456789");
     expect(rechnungHTML(rgMit)).toContain("Umsatzsteuer-Identifikationsnummer DE123456789");
   });
