@@ -31,7 +31,7 @@ const XLSX_MAX_MERGE_BEREICHE_HINWEIS = 50;
 const XLSX_MAX_BLATT_SCAN = 25;
 const XLSX_MAX_ROW_NUM = 1_048_576;
 const MIME_ODS = "application/vnd.oasis.opendocument.spreadsheet";
-const KOPF_SUCH_GRENZE = 10;
+const KOPF_SUCH_GRENZE = 40;
 const MAX_KOPFZEILEN = 3;
 const WOCHENTAG_MUSTER = /^(?:mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\.?$/i;
 const PERSON_KOPF_EXAKT_MUSTER = /^(?:name|mitarbeiter(?:in|ende)?|person|vollname|nachname(?:[,\s]+vorname)?|personal(?:nr|nummer|-nr|\.nr)?|pers\.?\s*nr\.?|pnr|ma-nr|manr)$/i;
@@ -56,7 +56,7 @@ const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 
-export const FORMEL_GEFAHR_MUSTER = /^(?:[\t\r]|[\s\p{Cf}\p{Cc}]*(?:[=@]|-(?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|\+(?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)))/u;
+export const FORMEL_GEFAHR_MUSTER = /^(?:[\t\r]|[\s\p{Cf}\p{Cc}]*(?:[=@\uFF1D\uFF20]|[-\uFF0D](?!(?:-*|\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)|[+\uFF0B](?!(?:\d+(?:[.,]\d+)*|\d{1,3}:\d{2}(?::\d{2})?)\s*$)))/u;
 
 function sichereBytes(bytes, maxBytes = LOKAL_BYTES_MAX) {
   if (!(bytes instanceof Uint8Array)) return null;
@@ -453,27 +453,56 @@ export function extrahiereCsvTabelle(bytes) {
   if (!buf) {
     return leereCsvAntwort("CSV-Datei konnte lokal nicht gelesen werden (leer, ungültig oder zu groß).");
   }
-  if (hatBinaereSteuerzeichen(buf)) {
-    return leereCsvAntwort("CSV-Datei enthält binäre Inhalte und wurde nicht ausgewertet.");
+  const istUtf32 = buf.length >= 4 && (
+    (buf[0] === 0xff && buf[1] === 0xfe && buf[2] === 0x00 && buf[3] === 0x00)
+    || (buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0xfe && buf[3] === 0xff)
+  );
+  if (istUtf32) {
+    return leereCsvAntwort("CSV-Datei enthält eine nicht unterstützte UTF-32-Kodierung.");
   }
-  const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
-    ? buf.subarray(3)
-    : buf;
-  if (nutz.length < 1) {
-    return leereCsvAntwort("Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden.");
-  }
+  const istUtf16Le = buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe;
+  const istUtf16Be = buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff;
   let text;
   let zeichensatzErsatz = false;
-  try {
-    text = UTF8_STRENG.decode(nutz);
-  } catch {
-    const hatUndefWin1252 = nutz.some((b) => b === 0x81 || b === 0x8d || b === 0x8f || b === 0x90 || b === 0x9d);
-    const kandidat = hatUndefWin1252 ? "" : new TextDecoder("windows-1252").decode(nutz);
-    if (!kandidat || !/[;,\t|]/.test(kandidat) || !/[\r\n]/.test(kandidat)) {
-      return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-8 und wurde nicht ausgewertet.");
+  if (istUtf16Le || istUtf16Be) {
+    if (buf.length < 4 || buf.length % 2 !== 0) {
+      return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-16 und wurde nicht ausgewertet.");
     }
-    text = kandidat;
-    zeichensatzErsatz = true;
+    try {
+      text = new TextDecoder(istUtf16Le ? "utf-16le" : "utf-16be", { fatal: true }).decode(buf);
+    } catch {
+      return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-16 und wurde nicht ausgewertet.");
+    }
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i);
+      if (c === 0x00 || (c >= 0x01 && c <= 0x08) || c === 0x0b || c === 0x0c || (c >= 0x0e && c <= 0x1f)) {
+        return leereCsvAntwort("CSV-Datei enthält binäre Inhalte und wurde nicht ausgewertet.");
+      }
+    }
+    if (text.trim().length < 1) {
+      return leereCsvAntwort("Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden.");
+    }
+  } else {
+    if (hatBinaereSteuerzeichen(buf)) {
+      return leereCsvAntwort("CSV-Datei enthält binäre Inhalte und wurde nicht ausgewertet.");
+    }
+    const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
+      ? buf.subarray(3)
+      : buf;
+    if (nutz.length < 1) {
+      return leereCsvAntwort("Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden.");
+    }
+    try {
+      text = UTF8_STRENG.decode(nutz);
+    } catch {
+      const hatUndefWin1252 = nutz.some((b) => b === 0x81 || b === 0x8d || b === 0x8f || b === 0x90 || b === 0x9d);
+      const kandidat = hatUndefWin1252 ? "" : new TextDecoder("windows-1252").decode(nutz);
+      if (!kandidat || !/[;,\t|]/.test(kandidat)) {
+        return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-8 und wurde nicht ausgewertet.");
+      }
+      text = kandidat;
+      zeichensatzErsatz = true;
+    }
   }
   const trenner = erkenneCsvTrennzeichen(text);
 
@@ -587,11 +616,25 @@ export function extrahiereCsvTabelle(bytes) {
   };
 }
 
+const WIN1252_C1 = Object.freeze({
+  0x80: "\u20ac", 0x82: "\u201a", 0x83: "\u0192", 0x84: "\u201e", 0x85: "\u2026",
+  0x86: "\u2020", 0x87: "\u2021", 0x88: "\u02c6", 0x89: "\u2030", 0x8a: "\u0160",
+  0x8b: "\u2039", 0x8c: "\u0152", 0x8e: "\u017d", 0x91: "\u2018", 0x92: "\u2019",
+  0x93: "\u201c", 0x94: "\u201d", 0x95: "\u2022", 0x96: "\u2013", 0x97: "\u2014",
+  0x98: "\u02dc", 0x99: "\u2122", 0x9a: "\u0161", 0x9b: "\u203a", 0x9c: "\u0153",
+  0x9e: "\u017e", 0x9f: "\u0178",
+});
+const winAnsiCode = (c) => (Object.hasOwn(WIN1252_C1, c) ? WIN1252_C1[c] : String.fromCharCode(c));
+
 function pdfStringDekodieren(roh) {
   let out = "";
   for (let i = 0; i < roh.length; i += 1) {
     const ch = roh[i];
-    if (ch !== "\\") { out += ch; continue; }
+    if (ch !== "\\") {
+      const code = ch.charCodeAt(0);
+      out += code >= 0x80 && code <= 0x9f ? winAnsiCode(code) : ch;
+      continue;
+    }
     i += 1;
     if (i >= roh.length) break;
     const esc = roh[i];
@@ -605,7 +648,8 @@ function pdfStringDekodieren(roh) {
       let okt = esc;
       if (i + 1 < roh.length && roh[i + 1] >= "0" && roh[i + 1] <= "7") { okt += roh[++i]; }
       if (i + 1 < roh.length && roh[i + 1] >= "0" && roh[i + 1] <= "7") { okt += roh[++i]; }
-      out += String.fromCharCode(parseInt(okt, 8));
+      const code = parseInt(okt, 8);
+      out += code >= 0x80 && code <= 0x9f ? winAnsiCode(code) : String.fromCharCode(code);
     } else if (esc === "\r") {
       if (roh[i + 1] === "\n") i += 1;
     } else if (esc === "\n") {
@@ -628,7 +672,12 @@ function pdfHexDekodieren(hex) {
     }
     return u;
   }
-  return bytes.toString("latin1");
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    const c = bytes[i];
+    out += c >= 0x80 && c <= 0x9f ? winAnsiCode(c) : String.fromCharCode(c);
+  }
+  return out;
 }
 
 function istGueltigeBbox(bbox) {
@@ -943,7 +992,7 @@ function extrahiereTextAusPdfStreamMitKoordinaten(streamText, opt = {}) {
   let hatTextOperatorMitDaten = false;
 
   const abschliessen = () => {
-    const sauber = aktuelle.replace(/[^\t\x20-\x7e\u00a0-\u024f]/g, "").trimEnd();
+    const sauber = aktuelle.replace(/[^\t\x20-\x7e\u00a0-\u024f\u2010-\u2015\u2018-\u201e\u2026\u20ac]/g, "").trimEnd();
     if (sauber.trim().length > 0) zeilen.push(sauber);
     aktuelle = "";
   };
@@ -961,7 +1010,7 @@ function extrahiereTextAusPdfStreamMitKoordinaten(streamText, opt = {}) {
   let letztesY = null;
 
   const erfasseWort = (rohWert) => {
-    const sauber = rohWert.replace(/[^\t\x20-\x7e\u00a0-\u024f]/g, "").trim();
+    const sauber = rohWert.replace(/[^\t\x20-\x7e\u00a0-\u024f\u2010-\u2015\u2018-\u201e\u2026\u20ac]/g, "").trim();
     if (!sauber) return;
     const gesamt = matrixMul(tm, ctm);
     const x = gesamt[4];
@@ -2116,6 +2165,8 @@ function leseXmlAttr(attrs, name) {
   return m ? xmlEntitaetenAufloesen(m[1] ?? m[2] ?? "") : null;
 }
 
+const XLSX_RUBY_MUSTER = /<(?:[A-Za-z_][\w.-]*:)?rPh\b[^>]*(?:\/>|>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?rPh>)/g;
+
 function leseSharedStrings(xml) {
   const ergebnis = [];
   let gekuerzt = false;
@@ -2126,10 +2177,11 @@ function leseSharedStrings(xml) {
       gekuerzt = true;
       break;
     }
+    const ohneRuby = m[1].replace(XLSX_RUBY_MUSTER, "");
     let text = "";
     const tMuster = /<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t>/g;
     let tm;
-    while ((tm = tMuster.exec(m[1])) !== null) {
+    while ((tm = tMuster.exec(ohneRuby)) !== null) {
       text += xmlEntitaetenAufloesen(tm[1]);
     }
     ergebnis.push(text);
@@ -2147,11 +2199,17 @@ function normalisiereWorkbookRelPfad(targetRoh) {
   return /^xl\/worksheets\/[^/]+\.xml$/i.test(pfad) ? pfad : null;
 }
 
-function leseArbeitsmappenBlaetter(archiv) {
-  const hatRels = archiv.eintraege.has("xl/_rels/workbook.xml.rels");
+function leseArbeitsmappenBlaetter(archiv, pfadLowMap = null) {
+  const loesePfad = (p) => {
+    if (!p) return null;
+    if (archiv.eintraege.has(p)) return p;
+    return pfadLowMap ? (pfadLowMap.get(p.toLowerCase()) || null) : null;
+  };
+  const relsPfad = loesePfad("xl/_rels/workbook.xml.rels");
+  const hatRels = relsPfad !== null;
   const relMap = new Map();
   if (hatRels) {
-    const relsXml = leseUtf8Streng(archiv.eintraege.get("xl/_rels/workbook.xml.rels")());
+    const relsXml = leseUtf8Streng(archiv.eintraege.get(relsPfad)());
     const relMuster = /<(?:[A-Za-z_][\w.-]*:)?Relationship\b([^>]*?)\/?>/g;
     let rm;
     while ((rm = relMuster.exec(relsXml)) !== null) {
@@ -2160,13 +2218,14 @@ function leseArbeitsmappenBlaetter(archiv) {
       const id = leseXmlAttr(rm[1], "Id");
       const target = leseXmlAttr(rm[1], "Target");
       if (!id || !target) continue;
-      const pfad = normalisiereWorkbookRelPfad(target);
-      if (pfad && archiv.eintraege.has(pfad)) relMap.set(id, pfad);
+      const pfad = loesePfad(normalisiereWorkbookRelPfad(target));
+      if (pfad) relMap.set(id, pfad);
     }
   }
   const liste = [];
-  if (archiv.eintraege.has("xl/workbook.xml")) {
-    const wbXml = leseUtf8Streng(archiv.eintraege.get("xl/workbook.xml")());
+  const wbPfad = loesePfad("xl/workbook.xml");
+  if (wbPfad) {
+    const wbXml = leseUtf8Streng(archiv.eintraege.get(wbPfad)());
     const sheetMuster = /<(?:[A-Za-z_][\w.-]*:)?sheet\b([^>]*?)\/?>/g;
     let sm;
     while ((sm = sheetMuster.exec(wbXml)) !== null) {
@@ -2182,15 +2241,13 @@ function leseArbeitsmappenBlaetter(archiv) {
   }
   if (liste.length === 0) {
     if (!hatRels) {
-      const fallbackPfad = archiv.eintraege.has("xl/worksheets/sheet1.xml")
-        ? "xl/worksheets/sheet1.xml"
-        : (archiv.namen.find((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)) || null);
+      const fallbackPfad = loesePfad("xl/worksheets/sheet1.xml")
+        || (archiv.namen.find((n) => /^xl\/worksheets\/[^/]+\.xml$/i.test(n)) || null);
       if (fallbackPfad) liste.push({ name: "Tabelle1", sichtbarkeit: "visible", pfad: fallbackPfad });
     }
   } else if (!hatRels && !liste.some((b) => b.pfad)) {
-    const fallbackPfad = archiv.eintraege.has("xl/worksheets/sheet1.xml")
-      ? "xl/worksheets/sheet1.xml"
-      : (archiv.namen.find((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)) || null);
+    const fallbackPfad = loesePfad("xl/worksheets/sheet1.xml")
+      || (archiv.namen.find((n) => /^xl\/worksheets\/[^/]+\.xml$/i.test(n)) || null);
     if (fallbackPfad) liste[0].pfad = fallbackPfad;
   }
   return liste;
@@ -2256,10 +2313,11 @@ function parseXlsxBlatt(sheetXml, sharedStrings) {
       if (/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>|\/)/.test(body)) formelAnzahl += 1;
       let wert = "";
       if (typ === "inlineStr") {
+        const ohneRuby = body.replace(XLSX_RUBY_MUSTER, "");
         const tParts = [];
         const tm = /<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t>/g;
         let th;
-        while ((th = tm.exec(body)) !== null) tParts.push(xmlEntitaetenAufloesen(th[1]));
+        while ((th = tm.exec(ohneRuby)) !== null) tParts.push(xmlEntitaetenAufloesen(th[1]));
         wert = tParts.join("");
       } else {
         const vM = /<(?:[A-Za-z_][\w.-]*:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?v>/.exec(body);
@@ -2398,9 +2456,13 @@ export function extrahiereXlsxHinweise(bytes) {
   const blattZeilen = new Map();
 
   try {
-    blattListe = leseArbeitsmappenBlaetter(archiv);
-    if (archiv.eintraege.has("xl/sharedStrings.xml")) {
-      const ss = leseSharedStrings(leseUtf8Streng(archiv.eintraege.get("xl/sharedStrings.xml")()));
+    const pfadLowMap = new Map(archiv.namen.map((n) => [n.toLowerCase(), n]));
+    blattListe = leseArbeitsmappenBlaetter(archiv, pfadLowMap);
+    const ssPfad = archiv.eintraege.has("xl/sharedStrings.xml")
+      ? "xl/sharedStrings.xml"
+      : (pfadLowMap.get("xl/sharedstrings.xml") || null);
+    if (ssPfad) {
+      const ss = leseSharedStrings(leseUtf8Streng(archiv.eintraege.get(ssPfad)()));
       sharedStrings = ss.werte;
       sharedStringsGekuerzt = ss.gekuerzt;
     } else {
