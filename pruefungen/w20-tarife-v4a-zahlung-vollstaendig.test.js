@@ -639,6 +639,8 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
           gruendungsstatus: "in_vorbereitung",
           steuernummer: "11/222/33334",
           ustId: "DE123456789",
+          ustIdBestaetigt: true,
+          ustIdHerkunft: "BZSt-Testbescheid 2027-01-01",
           kleinunternehmer: false,
           steuersatz: 7,
           zahlungsziel: 14,
@@ -680,7 +682,7 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
     const html7 = await html7Res.text();
     expect(html7).toContain("UG (haftungsbeschränkt)");
     expect(html7).toContain("DE123456789");
-    expect(html7).toContain("11/222/33334");
+    expect(html7).not.toContain("11/222/33334");
     expect(html7).toContain(SYNTH_CREDITOR_OK);
     expect(html7).toContain("7 %");
 

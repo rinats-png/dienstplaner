@@ -760,7 +760,9 @@ function vollXrechnung(overrides = {}) {
     kontaktName: "Buchhaltung Team",
     telefon: "+49 421 000000",
     ustId: "DE123456789",
+    ustIdBestaetigt: true,
     steuernummer: "30/123/45678",
+    steuernummerBestaetigt: true,
     iban: SYNTHETISCHE_TEST_IBANS[0],
     bic: "COBADEFFXXX",
     glaeubigerId: SYNTHETISCHE_TEST_GLAEUBIGER_IDS[0],
@@ -794,9 +796,15 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
     expect(erg.konformitaetsHinweis).toContain("keine externe Zertifizierungs-/Validierungsbehauptung");
     expect(erg.xml).toContain(`<cbc:Note>${KONFORMITAETS_HINWEIS}</cbc:Note>`);
     expect(erg.xml).toContain("<cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>");
-    expect(erg.xml).toContain("<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
+    expect(erg.xml).not.toContain("<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
     expect(erg.xml).toContain("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
     expect(pruefeXrechnungUblStruktur(erg.xml)).toEqual({ ok: true, fehler: [] });
+    const nurStNr = xrechnungXmlErzeugen(vollXrechnung({
+      betreiber: { ustId: "", steuernummer: "30/123/45678" },
+    }), { strict: true });
+    expect(nurStNr.xml).toContain("<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme>");
+    expect(nurStNr.xml.match(/<cac:AccountingSupplierParty>[\s\S]*?<\/cac:AccountingSupplierParty>/)[0]).not.toContain("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
+    expect(pruefeXrechnungUblStruktur(nurStNr.xml)).toEqual({ ok: true, fehler: [] });
   });
 
   it("erfüllt BR-DE-25-b (kein PayeeFinancialAccount bei Lastschrift 59), BR-DE-29/PEPPOL-R061 sowie verpflichtende BR-DE-30/31", () => {

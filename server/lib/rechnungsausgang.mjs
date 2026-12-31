@@ -45,6 +45,13 @@ import { addDays } from "./schutzpruefung.mjs";
 import { tagGueltig, kanonischesPaket, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { preisversion, preisversionFuer, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketeVon, istHistorischePreisversion, paketIstGekuendigt } from "./preise.mjs";
+import {
+  ustIdPruefen,
+  steuernummerPruefen,
+  wirtschaftsIdNrPruefen,
+  herkunftPruefen,
+  rechnungsSteuerkennungAuswaehlen,
+} from "./steuerkennungen.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -76,7 +83,10 @@ const RECHNUNG_FELDER = new Set(["nummer", "art", "bezug", "datum", "faellig", "
 const BETREIBER_FELDER = new Set([
   "firma", "anschrift", "ustId", "iban", "steuersatz", "zahlungsziel",
   "rechtsform", "gruendungsstatus", "geschaeftsfuehrung", "registergericht", "registernummer",
-  "steuernummer", "wirtschaftsIdNr", "kleinunternehmer",
+  "ustIdBestaetigt", "ustIdHerkunft",
+  "steuernummer", "steuernummerBestaetigt", "steuernummerHerkunft",
+  "wirtschaftsIdNr", "wirtschaftsIdNrBestaetigt", "wirtschaftsIdNrHerkunft",
+  "kleinunternehmer",
   "bankname", "bic", "glaeubigerId",
   "email", "telefon", "website", "meldewegSicherheit", "gerichtsstand",
   "kulanzTage", "kuendigungsfristTage", "kuendigungsfristText", "waehrung",
@@ -138,9 +148,33 @@ function betreiberFehler(b, feld) {
   const u = unbekannt(b, BETREIBER_FELDER);
   if (u !== undefined) return fehler(RECHNUNG_CODE.FORM, "Die Betreiberangaben enthalten ein unbekanntes Feld.", feld);
   for (const k of ["firma", "ustId", "iban", "rechtsform", "geschaeftsfuehrung", "registergericht", "registernummer",
-    "steuernummer", "wirtschaftsIdNr", "bankname", "bic", "glaeubigerId", "email", "telefon", "website",
+    "steuernummer", "wirtschaftsIdNr", "ustIdHerkunft", "steuernummerHerkunft", "wirtschaftsIdNrHerkunft",
+    "bankname", "bic", "glaeubigerId", "email", "telefon", "website",
     "meldewegSicherheit", "gerichtsstand", "kuendigungsfristText"])
     if (b[k] !== undefined && !text(b[k], RECHNUNG_GRENZEN.text)) return fehler(RECHNUNG_CODE.FORM, "Eine Betreiberangabe ist kein gültiger Text.", `${feld}.${k}`);
+  for (const k of ["ustIdBestaetigt", "steuernummerBestaetigt", "wirtschaftsIdNrBestaetigt"]) {
+    if (b[k] !== undefined && b[k] !== null && typeof b[k] !== "boolean") {
+      return fehler(RECHNUNG_CODE.FORM, "Eine Steuer-Bestätigung muss ein Wahrheitswert sein.", `${feld}.${k}`);
+    }
+  }
+  /** @type {readonly (readonly [string, (wert: unknown) => import("./steuerkennungen.mjs").SteuerkennungPruefung])[]} */
+  const steuerPruefer = [
+    ["ustId", ustIdPruefen],
+    ["steuernummer", steuernummerPruefen],
+    ["wirtschaftsIdNr", wirtschaftsIdNrPruefen],
+  ];
+  for (const [k, pruefen] of steuerPruefer) {
+    if (typeof b[k] === "string" && b[k].trim() !== "") {
+      const p = pruefen(b[k]);
+      if (!p.ok && p.code === "FALSCHER_TYP") return fehler(RECHNUNG_CODE.FORM, p.grund, `${feld}.${k}`);
+    }
+  }
+  for (const [hk, bk] of [["ustIdHerkunft", "ustIdBestaetigt"], ["steuernummerHerkunft", "steuernummerBestaetigt"], ["wirtschaftsIdNrHerkunft", "wirtschaftsIdNrBestaetigt"]]) {
+    if (b[hk] !== undefined) {
+      const hp = herkunftPruefen(b[hk], { pflicht: b[bk] === true });
+      if (!hp.ok) return fehler(RECHNUNG_CODE.FORM, hp.grund, `${feld}.${hk}`);
+    }
+  }
   if (b.anschrift !== undefined && !text(b.anschrift, RECHNUNG_GRENZEN.anschrift))
     return fehler(RECHNUNG_CODE.FORM, "Eine Betreiberangabe ist kein gültiger Text.", `${feld}.anschrift`);
   if (b.gruendungsstatus !== undefined && b.gruendungsstatus !== null && !GRUENDUNGSSTATUS.has(b.gruendungsstatus))
@@ -478,7 +512,7 @@ function istPlatzhalter(wert) {
  * nach § 14 Abs. 4 Nr. 1–10 UStG (sowie § 19 UStG, § 14c UStG, § 27 Abs. 38 UStG und
  * § 14b UStG BEG IV). Verändert keine Eingaben und leakt keine Feldwerte in Meldungen.
  * @param {any} rechnung
- * @param {{ vorjahresUmsatzEuro?: number, jahr?: number, istErechnung?: boolean, kleinbetragGrenzeEuro?: number }} [optionen]
+ * @param {{ vorjahresUmsatzEuro?: number, jahr?: number, istErechnung?: boolean, kleinbetragGrenzeEuro?: number, nurBestaetigt?: boolean }} [optionen]
  */
 export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
   const fehlend = [];
@@ -531,16 +565,30 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
   pruefePflichtText("mandant", rechnung.mandant, "§ 14 Abs. 4 Nr. 1 UStG", !istKleinbetragsrechnung);
   pruefePflichtText("anschrift", rechnung.anschrift, "§ 14 Abs. 4 Nr. 1 UStG", !istKleinbetragsrechnung);
 
-  // § 14 Abs. 4 Nr. 2: Steuernummer oder USt-IdNr. (bei Kleinbetrag bis 250 € entbehrlich nach § 33 UStDV)
-  const hatStNr = typeof bt.steuernummer === "string" && bt.steuernummer.trim() !== "";
-  const hatUstId = typeof bt.ustId === "string" && bt.ustId.trim() !== "";
-  if (!istKleinbetragsrechnung && !hatStNr && !hatUstId) {
-    fehlend.push("betreiber.steuernummer|ustId (§ 14 Abs. 4 Nr. 2 UStG)");
-  } else {
-    if (hatStNr && (istPlatzhalter(bt.steuernummer) || DUMMY_STEUER_MUSTER.test(bt.steuernummer.trim()))) {
+  // § 14 Abs. 4 Nr. 2 & § 14a UStG: genau eine bestätigte/gültige Steuerkennung (EU erzwingt USt-IdNr.; Kleinbetrag nur Inland & nicht E-Rechnung)
+  const steuerkennung = rechnungsSteuerkennungAuswaehlen(rechnung, {
+    ...opt,
+    kleinbetragGrenzeEuro: grenze,
+    nurBestaetigt: opt.nurBestaetigt === true,
+  });
+  if (!steuerkennung.ok) {
+    if (steuerkennung.code === "STEUERKENNUNG_PLATZHALTER") {
+      platzhalterGefunden.push(steuerkennung.feld || "betreiber.ustId|steuernummer");
+      fehlend.push(`${steuerkennung.feld || "betreiber.steuernummer|ustId"} (${steuerkennung.grund})`);
+    } else if (steuerkennung.code === "STEUERKENNUNG_FEHLT") {
+      fehlend.push("betreiber.steuernummer|ustId (§ 14 Abs. 4 Nr. 2 UStG)");
+      hinweise.push(steuerkennung.grund);
+    } else {
+      fehlend.push(`${steuerkennung.feld || "betreiber.ustId|steuernummer"} (${steuerkennung.code}: ${steuerkennung.grund})`);
+    }
+  } else if (steuerkennung.art === "ustId" || steuerkennung.art === "steuernummer") {
+    // Keine unzulässigen Platzhalter im jeweils ungenutzten Feld verschweigen, sofern gesetzt.
+    if (typeof bt.steuernummer === "string" && bt.steuernummer.trim() !== ""
+      && (istPlatzhalter(bt.steuernummer) || DUMMY_STEUER_MUSTER.test(bt.steuernummer.trim()))) {
       platzhalterGefunden.push("betreiber.steuernummer");
     }
-    if (hatUstId && (istPlatzhalter(bt.ustId) || DUMMY_STEUER_MUSTER.test(bt.ustId.trim()))) {
+    if (typeof bt.ustId === "string" && bt.ustId.trim() !== ""
+      && (istPlatzhalter(bt.ustId) || DUMMY_STEUER_MUSTER.test(bt.ustId.trim()))) {
       platzhalterGefunden.push("betreiber.ustId");
     }
   }
@@ -677,6 +725,7 @@ export function ustg14PflichtfelderPruefen(rechnung, optionen = {}) {
     istKleinbetragsrechnung,
     fehlend: fehlendEindeutig,
     platzhalterGefunden: platzhalterEindeutig,
+    steuerkennung,
     aufbewahrungJahre: USTG_AUFBEWAHRUNG_JAHRE,
     eRechnungPflicht,
     eRechnungHinweis,

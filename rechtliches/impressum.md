@@ -4,7 +4,7 @@
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 
-Anschrift und Kontaktwege entsprechen dem Website-Impressum (`website/build.py`). Rechtsform (verbindliche Betreiberentscheidung 30.12.2026): **Einzelunternehmen** unter der Geschäftsbezeichnung **CENTRIC Dienstplanung**.
+Anschrift und Kontaktwege entsprechen dem Website-Impressum (`website/build.py`). Rechtsform: **Einzelunternehmen** unter der Geschäftsbezeichnung **CENTRIC Dienstplanung**.
 
 ## Diensteanbieter
 
@@ -25,13 +25,13 @@ Entfällt: Anbieter ist ein Einzelunternehmen (natürliche Person).
     E-Mail: info@centric-dienstplanung.de
     Telefon: 0176 63872955
 
-Das Postfach wird nach Betreiberangabe vom 09.12.2026 ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet.
+Das Postfach wird ausschließlich bei IONOS geführt und nicht an andere Anbieter weitergeleitet.
 
 ## Register und Steuer
 
-Eine Eintragung in das Handelsregister besteht nicht (Betreiberangabe 09.12.2026); Registergericht und Registernummer entfallen.
+Eine Eintragung in das Handelsregister besteht nicht; Registergericht und Registernummer entfallen.
 
-Eine Umsatzsteuer-Identifikationsnummer wurde noch nicht zugeteilt (in Beantragung; Regelbesteuerung ab steuerlichem Unternehmensbeginn gemäß Betreiberentscheidung vom 31.12.2026, keine Kleinunternehmerregelung nach § 19 UStG).
+Es gilt die Regelbesteuerung; die Kleinunternehmerregelung nach § 19 UStG wird nicht angewendet.
 
 ## Inhaltlich Verantwortliche nach § 18 Abs. 2 MStV
 

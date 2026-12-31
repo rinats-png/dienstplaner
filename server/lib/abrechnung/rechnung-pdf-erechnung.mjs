@@ -18,6 +18,7 @@ import { pdfText, WINANSI } from "../angebot-pdf.mjs";
 import { htmlEscape, euroFormat } from "../testrechnung-html.mjs";
 import { ustg14PflichtfelderPruefen, USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
 import { bicNormalisieren, glaeubigerIdNormalisieren, ibanNormalisieren } from "../zahlungsadapter.mjs";
+import { rechnungsSteuerkennungAuswaehlen, ustIdPruefen } from "../steuerkennungen.mjs";
 
 export const KONFORMITAETS_HINWEIS = "Technisch vorbereitet — keine externe Zertifizierungs-/Validierungsbehauptung";
 
@@ -97,6 +98,22 @@ function periodenGrenzenAufloesen(rechnung) {
   }
 
   return { startDate: "", endDate: "", beschreibung, fehler: null };
+}
+
+/** Strukturierter Fehler bei ungültigen oder fehlenden Pflichtangaben im Rechnungs-PDF. */
+export class RechnungValidierungsFehler extends Error {
+  /**
+   * @param {string} code
+   * @param {string} grund
+   * @param {Record<string, any>} [details]
+   */
+  constructor(code, grund, details = {}) {
+    super(grund);
+    this.name = "RechnungValidierungsFehler";
+    this.code = code;
+    this.grund = grund;
+    this.details = details;
+  }
 }
 
 /** Strukturierter Fehler bei fehlenden EN-16931-/XRechnung-3.0-BR-DE-Pflichtangaben (ohne Werte-Leak). */
@@ -680,6 +697,24 @@ export function rechnungPdfErzeugen(rechnung, opt = {}) {
     throw new Error("Bei Kleinunternehmerregelung (§ 19 UStG) darf keine Umsatzsteuer ausgewiesen werden (§ 14c UStG).");
   }
   const wasserzeichen = istWasserzeichenAktiv(r, opt);
+  const empfObjPdf = istObj(r.empfaenger) ? r.empfaenger : (istObj(r.kunde) ? r.kunde : {});
+  const buyerAdrPdf = anschriftZerlegen(r.anschrift || r.mandantAnschrift, {
+    strasse: r.strasse ?? r.streetName ?? r.empfaengerStrasse ?? empfObjPdf.strasse,
+    plz: r.plz ?? r.postalZone ?? r.empfaengerPlz ?? empfObjPdf.plz,
+    ort: r.ort ?? r.cityName ?? r.empfaengerOrt ?? empfObjPdf.ort,
+    land: r.land ?? r.countryCode ?? r.empfaengerLand ?? empfObjPdf.land,
+  });
+  const steuerKategorienPdf = new Set(summen.gruppen.map((g) => g.kategorie));
+  const steuerAuswahl = rechnungsSteuerkennungAuswaehlen(r, {
+    ...opt,
+    buyerLand: buyerAdrPdf.land,
+    buyerUstId: r.empfaengerUstId ?? r.buyerUstId ?? empfObjPdf.ustId,
+    steuerKategorien: steuerKategorienPdf,
+    nurBestaetigt: !wasserzeichen && opt.nurBestaetigt !== false,
+  });
+  if (!wasserzeichen && !steuerAuswahl.ok) {
+    throw new RechnungValidierungsFehler(steuerAuswahl.code, steuerAuswahl.grund, { steuerAuswahl });
+  }
   const istEntwurf = r.status === "entwurf";
   const wasserzeichenText = wasserzeichen
     ? (istEntwurf ? "ENTWURF / TESTRECHNUNG" : "TESTRECHNUNG")
@@ -729,6 +764,11 @@ export function rechnungPdfErzeugen(rechnung, opt = {}) {
       for (const ez of empfZeilen) {
         zeilen.push({ x: RAND_L_MM, y: ey, size: 9.5, bold: ey === y + 6, text: ez });
         ey += 4.6;
+      }
+
+      if (steuerAuswahl.ok && steuerAuswahl.buyerUstId) {
+        zeilen.push({ x: RAND_L_MM, y: ey, size: 8.2, farbe: CRYSTAL_FARBEN.muted, text: `USt-IdNr. Empfänger: ${steuerAuswahl.buyerUstId}` });
+        ey += 4.2;
       }
 
       const meta = [
@@ -866,17 +906,34 @@ export function rechnungPdfErzeugen(rechnung, opt = {}) {
   ].filter(Boolean).join(" · ");
   if (bankZeile) zahlInfo.push(bankZeile);
   for (const zi of zahlInfo) {
+    if (aktuell.y + 4.5 > seitenUntergrenze + 8) {
+      aktuell = neueSeite(false);
+      seiten.push(aktuell);
+    }
     aktuell.zeilen.push({ x: RAND_L_MM, y: aktuell.y, size: 8, farbe: CRYSTAL_FARBEN.muted, text: zi });
     aktuell.y += 4.2;
   }
 
-  // Fußzeile auf jeder Seite mit X / Y
+  // Eigene, umbrochfähige und niemals abgeschnittene Zeile für genau eine ausgewählte Steuerkennung (unabhängig vom Firmennamen).
+  if (steuerAuswahl.ok && (steuerAuswahl.art === "ustId" || steuerAuswahl.art === "steuernummer")) {
+    const steuerZeilen = pdfUmbruch(`${steuerAuswahl.label}: ${steuerAuswahl.wert}`, 86);
+    if (aktuell.y + steuerZeilen.length * 4.2 + 2 > seitenUntergrenze + 8) {
+      aktuell = neueSeite(false);
+      seiten.push(aktuell);
+    }
+    aktuell.y += 1.5;
+    for (const sz of steuerZeilen) {
+      aktuell.zeilen.push({ x: RAND_L_MM, y: aktuell.y, size: 8.2, bold: true, farbe: CRYSTAL_FARBEN.ink, text: sz });
+      aktuell.y += 4.2;
+    }
+  }
+
+  // Fußzeile auf jeder Seite mit X / Y (ohne Steuerkennung, damit lange Firmennamen sie nie abschneiden).
   const gesamtSeiten = seiten.length;
   seiten.forEach((s, idx) => {
     s.linien.push({ x1: RAND_L_MM, y1: 277, x2: RAND_R_MM, y2: 277, farbe: CRYSTAL_FARBEN.line, dicke: 0.4 });
     const fussLinks = sauberText([
       bt.firma || "CENTRIC",
-      bt.ustId ? `USt-IdNr.: ${bt.ustId}` : "",
       bt.email || "",
       KONFORMITAETS_HINWEIS,
     ].filter(Boolean).join(" · "), 115);
@@ -955,10 +1012,29 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const sellerEmail = RE_EMAIL_EINFACH.test(sellerEmailRoh) ? sellerEmailRoh : "";
   const sellerTelefon = telefonBereinigen(bt.telefon ?? bt.phone ?? bt.tel);
   const sellerKontaktName = sauberText(bt.kontaktName ?? bt.ansprechpartner ?? bt.contactName, 120);
+  const steuerKategorien = new Set(summen.gruppen.map((g) => g.kategorie));
+  const buyerUstIdRoh = sauberText(r.empfaengerUstId ?? r.buyerUstId ?? empfObj.ustId, 60);
+  const buyerUstIdPruef = buyerUstIdRoh ? ustIdPruefen(buyerUstIdRoh) : null;
+  const buyerUstIdXml = buyerUstIdPruef && buyerUstIdPruef.ok && !buyerUstIdPruef.istPlatzhalter
+    ? buyerUstIdPruef.wert
+    : "";
+  const strikt = opt.strict === true || !wasserzeichen;
+  const steuerAuswahl = rechnungsSteuerkennungAuswaehlen(r, {
+    ...opt,
+    istErechnung: true,
+    buyerLand: buyerAdr.land,
+    buyerUstId: buyerUstIdRoh,
+    steuerKategorien,
+    nurBestaetigt: strikt && opt.nurBestaetigt !== false,
+  });
+  const sellerUstId = steuerAuswahl.ok && steuerAuswahl.art === "ustId" ? steuerAuswahl.wert : "";
+  const sellerSteuernummer = steuerAuswahl.ok && steuerAuswahl.art === "steuernummer" ? steuerAuswahl.wert : "";
   const sellerUstIdRoh = sauberText(bt.ustId, 60).replace(/\s+/g, "").toUpperCase();
-  const sellerUstId = sellerUstIdRoh && RE_UST_ID_BR_CO_09.test(sellerUstIdRoh) ? sellerUstIdRoh : "";
-  const sellerUstIdUngueltig = Boolean(sellerUstIdRoh && !sellerUstId);
-  const sellerSteuernummer = sauberText(bt.steuernummer, 60);
+  const sellerUstIdUngueltig = Boolean(
+    sellerUstIdRoh
+    && !RE_UST_ID_BR_CO_09.test(sellerUstIdRoh)
+    && !(steuerAuswahl.code === "STEUERKENNUNG_FALSCHER_TYP"),
+  );
   const sellerIbanRoh = sauberText(bt.iban, 60);
   const sellerIban = sellerIbanRoh ? (ibanNormalisieren(sellerIbanRoh) || "") : "";
   const sellerIbanUngueltig = Boolean(sellerIbanRoh && !sellerIban);
@@ -1012,7 +1088,17 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   if (sellerEndpoint.fehler) en16931Fehlend.push("BT-34 (betreiber.endpointScheme / EndpointID)");
   else if (!sellerEndpoint.id) en16931Fehlend.push("BT-34 (betreiber.endpointId|email / EndpointID)");
   if (sellerUstIdUngueltig) en16931Fehlend.push("BT-31 / BR-CO-09 (betreiber.ustId muss mit 2-stelligem ISO-Ländercode beginnen)");
-  if (brauchtSteuerId && !sellerUstId && !sellerSteuernummer) en16931Fehlend.push("BT-31 / BT-32 / BR-DE-16 (betreiber.ustId|steuernummer)");
+  if (!steuerAuswahl.ok) {
+    if (steuerAuswahl.code === "STEUERKENNUNG_EU_USTID_FEHLT") {
+      en16931Fehlend.push(`BT-31 / § 14a UStG (${steuerAuswahl.grund})`);
+    } else if (steuerAuswahl.code === "STEUERKENNUNG_EMPFAENGER_USTID_FEHLT" || steuerAuswahl.code === "STEUERKENNUNG_EMPFAENGER_USTID_UNGUELTIG") {
+      en16931Fehlend.push(`BT-48 / § 14a UStG (${steuerAuswahl.grund})`);
+    } else if (brauchtSteuerId || steuerAuswahl.code === "STEUERKENNUNG_FALSCHER_TYP" || steuerAuswahl.code === "STEUERKENNUNG_PLATZHALTER" || steuerAuswahl.code === "STEUERKENNUNG_UNBESTAETIGT") {
+      en16931Fehlend.push(`BT-31 / BT-32 / BR-DE-16 (${steuerAuswahl.code}: ${steuerAuswahl.grund})`);
+    }
+  } else if (brauchtSteuerId && !sellerUstId && !sellerSteuernummer) {
+    en16931Fehlend.push("BT-31 / BT-32 / BR-DE-16 (betreiber.ustId|steuernummer)");
+  }
   if (!sellerKontaktName) en16931Fehlend.push("BT-41 / BR-DE-5 (betreiber.kontaktName / Contact/Name)");
   if (!sellerTelefon) en16931Fehlend.push("BT-42 / BR-DE-6 (betreiber.telefon / Contact/Telephone)");
   if (!sellerEmail) en16931Fehlend.push("BT-43 / BR-DE-7 (betreiber.email / Contact/ElectronicMail)");
@@ -1064,6 +1150,8 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const ustg14PruefObj = {
     ...r,
     mandant: r.mandant || r.empfaengerName,
+    land: buyerAdr.land,
+    ...(buyerUstIdRoh ? { empfaengerUstId: buyerUstIdRoh } : {}),
     anschrift: r.anschrift || r.mandantAnschrift || [buyerAdr.strasse, [buyerAdr.plz, buyerAdr.ort].filter(Boolean).join(" ")].filter(Boolean).join(", "),
     zeitraum: r.zeitraum || (periode.startDate || periode.endDate ? [periode.startDate, periode.endDate].filter(Boolean).join(" bis ") : ""),
     betreiber: {
@@ -1093,6 +1181,7 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ]);
     for (const f of ustg14Eff.fehlend) {
       if (bereitsGeprueft.has(f)) continue;
+      if (f.includes("STEUERKENNUNG_") && !steuerAuswahl.ok) continue;
       if (f === "summenabgleich (§ 14 Abs. 4 Nr. 7-8 UStG)" && summenKonsistent && hatAbweichendenPositionsSteuersatz) continue;
       if (!en16931Fehlend.includes(f)) en16931Fehlend.push(f);
     }
@@ -1106,7 +1195,6 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ok: en16931Fehlend.length === 0,
     fehlend: en16931Fehlend,
   };
-  const strikt = opt.strict === true || !wasserzeichen;
   if (strikt && !en16931.ok) {
     throw new XRechnungValidierungsFehler(en16931.fehlend, { en16931, ustg14 });
   }
@@ -1356,6 +1444,12 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
     ...(buyerAdr.plz ? [`        <cbc:PostalZone>${xmlEscape(buyerAdr.plz)}</cbc:PostalZone>`] : []),
     ...(buyerAdr.land ? [`        <cac:Country><cbc:IdentificationCode>${xmlEscape(buyerAdr.land)}</cbc:IdentificationCode></cac:Country>`] : []),
     "      </cac:PostalAddress>",
+    ...(buyerUstIdXml ? [
+      "      <cac:PartyTaxScheme>",
+      `        <cbc:CompanyID>${xmlEscape(buyerUstIdXml)}</cbc:CompanyID>`,
+      "        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>",
+      "      </cac:PartyTaxScheme>",
+    ] : []),
     ...(buyerName ? [
       "      <cac:PartyLegalEntity>",
       `        <cbc:RegistrationName>${xmlEscape(buyerName)}</cbc:RegistrationName>`,

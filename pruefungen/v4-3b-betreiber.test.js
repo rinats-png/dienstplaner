@@ -353,6 +353,60 @@ const NACHTRAG_P29_W03 = {
   ],
 };
 
+/* W34-IMPRESSUM-RECHNUNGEN (31.12.2026): Steuerkennungen-/Bestätigungs-/Herkunftsfelder in betreiberrechnungen.jsx vor W25/W71-Rückrechnung exakt einmal zurückrollen. */
+const W34_IMPRESSUM_RECHNUNGEN = {
+  datei: "src/ansichten/betreiberrechnungen.jsx",
+  stellen: [
+    [
+      `          <Field label="Firma"><Inp value={betreiber.firma} onChange={(e) => akt.setzeBetreiber("firma", e.target.value)} /></Field>
+          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={betreiber.ustId} onChange={(e) => {
+            const w = e.target.value;
+            akt.setzeBetreiber("ustId", w);
+            if (betreiber.ustId !== w && betreiber.ustIdBestaetigt) akt.setzeBetreiber("ustIdBestaetigt", false);
+          }} /></Field>
+          <Field label="USt-IdNr. Herkunft / Bescheid-Referenz"><Inp value={betreiber.ustIdHerkunft || ""} onChange={(e) => akt.setzeBetreiber("ustIdHerkunft", e.target.value)} /></Field>
+          <Field label="Steuernummer"><Inp value={betreiber.steuernummer || ""} onChange={(e) => {
+            const w = e.target.value;
+            akt.setzeBetreiber("steuernummer", w);
+            if ((betreiber.steuernummer || "") !== w && betreiber.steuernummerBestaetigt) akt.setzeBetreiber("steuernummerBestaetigt", false);
+          }} /></Field>
+          <Field label="Steuernummer Herkunft / Bescheid-Referenz"><Inp value={betreiber.steuernummerHerkunft || ""} onChange={(e) => akt.setzeBetreiber("steuernummerHerkunft", e.target.value)} /></Field>
+          <Field label="Wirtschafts-IdNr."><Inp value={betreiber.wirtschaftsIdNr || ""} onChange={(e) => {
+            const w = e.target.value;
+            akt.setzeBetreiber("wirtschaftsIdNr", w);
+            if ((betreiber.wirtschaftsIdNr || "") !== w && betreiber.wirtschaftsIdNrBestaetigt) akt.setzeBetreiber("wirtschaftsIdNrBestaetigt", false);
+          }} /></Field>
+          <Field label="W-IdNr. Herkunft / Bescheid-Referenz"><Inp value={betreiber.wirtschaftsIdNrHerkunft || ""} onChange={(e) => akt.setzeBetreiber("wirtschaftsIdNrHerkunft", e.target.value)} /></Field>
+          <Field label="SEPA-Gläubiger-ID"><Inp value={betreiber.glaeubigerId || ""} onChange={(e) => akt.setzeBetreiber("glaeubigerId", e.target.value)} /></Field>
+          <Field label="IBAN"><Inp value={betreiber.iban} onChange={(e) => akt.setzeBetreiber("iban", e.target.value)} /></Field>
+          <Field label="Umsatzsteuersatz in Prozent"><Inp type="number" value={betreiber.steuersatz}
+            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) akt.setzeBetreiber("steuersatz", v); }} /></Field>
+          <Field label="Zahlungsziel in Tagen"><Inp type="number" value={betreiber.zahlungsziel}
+            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) akt.setzeBetreiber("zahlungsziel", v); }} /></Field>
+          <Field label="Anschrift"><textarea className="inp" rows={3} value={betreiber.anschrift}
+            onChange={(e) => akt.setzeBetreiber("anschrift", e.target.value)} /></Field>
+          <label className="c15-zahl-check"><input type="checkbox" checked={betreiber.ustIdBestaetigt === true}
+            onChange={(e) => akt.setzeBetreiber("ustIdBestaetigt", e.target.checked)} />USt-IdNr. amtlich bestätigt</label>
+          <label className="c15-zahl-check"><input type="checkbox" checked={betreiber.steuernummerBestaetigt === true}
+            onChange={(e) => akt.setzeBetreiber("steuernummerBestaetigt", e.target.checked)} />Steuernummer amtlich bestätigt</label>
+          <label className="c15-zahl-check"><input type="checkbox" checked={betreiber.wirtschaftsIdNrBestaetigt === true}
+            onChange={(e) => akt.setzeBetreiber("wirtschaftsIdNrBestaetigt", e.target.checked)} />W-IdNr. amtlich bestätigt</label>
+          <p className="c15-zahl-hinweis" style={{ gridColumn: "1 / -1", margin: 0 }}>
+            Maßgebliche, amtlich bestätigte Steuerkennungen für Impressum und Track B werden in der 2FA-geschützten Stammdatenkarte unten gepflegt. Formatprüfung ersetzt keinen Zuteilungsnachweis; keine Dateinamen als Herkunft eintragen.
+          </p>`,
+      `          <Field label="Firma"><Inp value={(db?.betreiber || BETREIBER_LEER).firma} onChange={(e) => akt.setzeBetreiber("firma", e.target.value)} /></Field>
+          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db?.betreiber || BETREIBER_LEER).ustId} onChange={(e) => akt.setzeBetreiber("ustId", e.target.value)} /></Field>
+          <Field label="IBAN"><Inp value={(db?.betreiber || BETREIBER_LEER).iban} onChange={(e) => akt.setzeBetreiber("iban", e.target.value)} /></Field>
+          <Field label="Umsatzsteuersatz in Prozent"><Inp type="number" value={(db?.betreiber || BETREIBER_LEER).steuersatz}
+            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) akt.setzeBetreiber("steuersatz", v); }} /></Field>
+          <Field label="Zahlungsziel in Tagen"><Inp type="number" value={(db?.betreiber || BETREIBER_LEER).zahlungsziel}
+            onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) akt.setzeBetreiber("zahlungsziel", v); }} /></Field>
+          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db?.betreiber || BETREIBER_LEER).anschrift}
+            onChange={(e) => akt.setzeBetreiber("anschrift", e.target.value)} /></Field>`,
+    ],
+  ],
+};
+
 /* W25-UI (25.12.2026): Demo-Absturzfix in betreiberrechnungen.jsx (Array.isArray-Guards für db?.rechnungen / db?.mandanten / db?.betreiber; kein Radius, keine Farbe). */
 const NACHTRAG_W25_UI_RECHNUNGEN = {
   datei: "src/ansichten/betreiberrechnungen.jsx",
@@ -1613,12 +1667,18 @@ function EigeneDatenraeume({ protokoll }) {
       return acc.replace(neu, () => alt);
     }, rohW19)
     : rohW19;
+  const rohW34 = datei === W34_IMPRESSUM_RECHNUNGEN.datei
+    ? W34_IMPRESSUM_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
+      if (acc.split(neu).length !== 2) throw new Error(`W34-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      return acc.replace(neu, () => alt);
+    }, rohInt3)
+    : rohInt3;
   const rohW25 = datei === NACHTRAG_W25_UI_RECHNUNGEN.datei
     ? NACHTRAG_W25_UI_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W25-UI-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
-    }, rohInt3)
-    : rohInt3;
+    }, rohW34)
+    : rohW34;
   const rohW26VorTarif = Object.hasOwn(NACHTRAG_W26_W13, datei)
     ? NACHTRAG_W26_W13[datei].reduce((acc, [neu, alt]) => (acc.split(neu).length === 2 ? acc.replace(neu, () => alt) : acc), rohW25)
     : rohW25;

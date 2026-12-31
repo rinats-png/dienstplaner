@@ -14,6 +14,15 @@ import {
   bicNormalisieren,
   glaeubigerIdNormalisieren,
 } from "./zahlungsadapter.mjs";
+import {
+  ustIdPruefen,
+  steuernummerPruefen,
+  wirtschaftsIdNrPruefen,
+  herkunftPruefen,
+  oeffentlichesImpressumAusBetreiberdaten,
+} from "./steuerkennungen.mjs";
+
+export { oeffentlichesImpressumAusBetreiberdaten };
 
 export const GRUENDUNGSSTATUS_WERTE = Object.freeze(["offen", "in_vorbereitung", "gegruendet"]);
 
@@ -32,8 +41,14 @@ export const BETREIBER_STAMMDATEN_LEER = Object.freeze({
   registergericht: "",
   registernummer: "",
   // Steuerliche Angaben
+  ustIdBestaetigt: false,
+  ustIdHerkunft: "",
   steuernummer: "",
+  steuernummerBestaetigt: false,
+  steuernummerHerkunft: "",
   wirtschaftsIdNr: "",
+  wirtschaftsIdNrBestaetigt: false,
+  wirtschaftsIdNrHerkunft: "",
   kleinunternehmer: false,
   // Bank & SEPA
   bankname: "",
@@ -69,6 +84,9 @@ const TEXT_LAENGEN = Object.freeze({
   registernummer: 80,
   steuernummer: 80,
   wirtschaftsIdNr: 80,
+  ustIdHerkunft: 300,
+  steuernummerHerkunft: 300,
+  wirtschaftsIdNrHerkunft: 300,
   bankname: 160,
   bic: 20,
   glaeubigerId: 40,
@@ -158,6 +176,37 @@ export function betreiberstammdatenPruefen(eingabe) {
     erg.kleinunternehmer = roh.kleinunternehmer;
   }
 
+  for (const [feld, bestaetigtFeld, herkunftFeld, pruefenFn, label] of STEUER_FELD_META) {
+    if (Object.hasOwn(roh, bestaetigtFeld) && roh[bestaetigtFeld] !== undefined && roh[bestaetigtFeld] !== null) {
+      if (typeof roh[bestaetigtFeld] !== "boolean") {
+        return { ok: false, fehler: `Bestätigungsfeld für ${label} muss ein Wahrheitswert sein.`, feld: bestaetigtFeld };
+      }
+      erg[bestaetigtFeld] = roh[bestaetigtFeld];
+    }
+    const wertVorhanden = erg[feld] !== "";
+    let wertPruef = null;
+    if (wertVorhanden) {
+      wertPruef = pruefenFn(erg[feld]);
+      if (!wertPruef.ok) {
+        return { ok: false, fehler: wertPruef.grund, feld };
+      }
+      erg[feld] = wertPruef.wert;
+    }
+    const herkPruef = herkunftPruefen(erg[herkunftFeld], { pflicht: erg[bestaetigtFeld] === true });
+    if (!herkPruef.ok) {
+      return { ok: false, fehler: herkPruef.grund, feld: herkunftFeld };
+    }
+    erg[herkunftFeld] = herkPruef.wert;
+    if (erg[bestaetigtFeld] === true) {
+      if (!wertVorhanden) {
+        return { ok: false, fehler: `${label} kann ohne gültige Angabe nicht als bestätigt gespeichert werden.`, feld };
+      }
+      if (wertPruef && wertPruef.istPlatzhalter) {
+        return { ok: false, fehler: `Platzhalter oder Testwerte für ${label} dürfen nicht als amtlich bestätigt gespeichert werden.`, feld };
+      }
+    }
+  }
+
   if (Object.hasOwn(roh, "steuersatz") && roh.steuersatz !== undefined && roh.steuersatz !== null) {
     if (
       typeof roh.steuersatz !== "number"
@@ -193,6 +242,13 @@ export function betreiberstammdatenPruefen(eingabe) {
   return { ok: true, daten: erg };
 }
 
+/** @type {readonly (readonly [string, string, string, (wert: unknown) => any, string])[]} */
+const STEUER_FELD_META = Object.freeze([
+  ["ustId", "ustIdBestaetigt", "ustIdHerkunft", ustIdPruefen, "USt-IdNr."],
+  ["steuernummer", "steuernummerBestaetigt", "steuernummerHerkunft", steuernummerPruefen, "Steuernummer"],
+  ["wirtschaftsIdNr", "wirtschaftsIdNrBestaetigt", "wirtschaftsIdNrHerkunft", wirtschaftsIdNrPruefen, "Wirtschafts-IdNr."],
+]);
+
 /** @type {readonly (readonly [string, (roh: unknown) => string])[]} */
 const BANK_FELD_VALIDATOREN = Object.freeze([
   ["iban", ibanNormalisieren],
@@ -202,8 +258,8 @@ const BANK_FELD_VALIDATOREN = Object.freeze([
 
 /**
  * Normalisiert gespeicherte Betreiberstammdaten mit sicheren Standardwerten.
- * Ungültige Legacy-Werte in `iban`, `bic` oder `glaeubigerId` leeren nur das
- * jeweilige Einzelfeld, damit übrige Stammdaten erhalten bleiben.
+ * Ungültige Legacy-Werte in Bank- oder Steuerfeldern leeren nur das jeweilige
+ * Einzelfeld (sowie dessen Bestätigungsflag), damit übrige Stammdaten erhalten bleiben.
  * @param {unknown} roh
  */
 export function betreiberstammdatenNormalisieren(roh) {
@@ -218,6 +274,47 @@ export function betreiberstammdatenNormalisieren(roh) {
     const wert = gefiltert[feld];
     if (!textOk(wert, TEXT_LAENGEN[feld]) || (wert.trim() !== "" && !normalisieren(wert))) {
       gefiltert[feld] = "";
+    }
+  }
+  for (const [feld, bestaetigtFeld, herkunftFeld, pruefenFn] of STEUER_FELD_META) {
+    let wertOk = false;
+    let wertIstPlatzhalter = false;
+    if (Object.hasOwn(gefiltert, feld) && gefiltert[feld] !== undefined && gefiltert[feld] !== null) {
+      const wert = gefiltert[feld];
+      if (!textOk(wert, TEXT_LAENGEN[feld])) {
+        gefiltert[feld] = "";
+        gefiltert[bestaetigtFeld] = false;
+      } else if (wert.trim() !== "") {
+        const p = pruefenFn(wert);
+        if (!p.ok) {
+          gefiltert[feld] = "";
+          gefiltert[bestaetigtFeld] = false;
+        } else {
+          gefiltert[feld] = p.wert;
+          wertOk = true;
+          wertIstPlatzhalter = p.istPlatzhalter === true;
+        }
+      }
+    }
+    let herkunftOk = false;
+    if (Object.hasOwn(gefiltert, herkunftFeld) && gefiltert[herkunftFeld] !== undefined && gefiltert[herkunftFeld] !== null) {
+      const h = gefiltert[herkunftFeld];
+      if (!textOk(h, TEXT_LAENGEN[herkunftFeld])) {
+        gefiltert[herkunftFeld] = "";
+        gefiltert[bestaetigtFeld] = false;
+      } else {
+        const hp = herkunftPruefen(h);
+        if (!hp.ok) {
+          gefiltert[herkunftFeld] = "";
+          gefiltert[bestaetigtFeld] = false;
+        } else {
+          gefiltert[herkunftFeld] = hp.wert;
+          herkunftOk = hp.wert.length >= 3;
+        }
+      }
+    }
+    if (gefiltert[bestaetigtFeld] !== true || !wertOk || wertIstPlatzhalter || !herkunftOk) {
+      gefiltert[bestaetigtFeld] = false;
     }
   }
   const p = betreiberstammdatenPruefen(gefiltert);

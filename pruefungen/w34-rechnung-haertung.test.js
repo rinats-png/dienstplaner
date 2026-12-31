@@ -183,7 +183,8 @@ describe("W34-RECHNUNG-FIX 1: rechnungHTML HTML-Escaping (XSS-Schutz)", () => {
     expect(html).toContain("Rabatt Sonder &lt;script&gt;r&lt;/script&gt;");
     expect(html).toContain("Umsatzsteuer 19&lt;y&gt; %");
     expect(html).toContain("IBAN DE00&lt;b onmouseover=&quot;x()&quot;&gt;1234");
-    expect(html).toContain("DE99&lt;script&gt;u&lt;/script&gt;");
+    expect(html).not.toContain("DE99<script>u</script>");
+    expect(html).not.toContain("DE99&lt;script&gt;u&lt;/script&gt;");
     expect(html).toContain(eur(rg.brutto));
   });
 

@@ -108,6 +108,8 @@ describe("Wave-25Z ID 66 — Harte Sperren & HTML-Betreiberdaten", () => {
       htmlHerunterladen(rechnung, {
         firma: "CENTRIC Synth GmbH",
         ustId: "DE123456789",
+        ustIdBestaetigt: true,
+        ustIdHerkunft: "BZSt-Mitteilung 2026-01-01 (synthetischer Test)",
         bankname: "Musterbank",
         iban: SYNTH_IBAN_DE_KOMPAKT,
         bic: SYNTH_BIC_11,
