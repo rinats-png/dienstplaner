@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Inp, Sel, Field } from "../../ui/bausteine.jsx";
 import { werkstattStatus, werkstattLaden, zugangsdaten } from "../../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./fehler-meldungen.js";
 
 export const istDemoWerkstatt = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
@@ -66,9 +67,9 @@ export const WERKSTATT_TEXTE = Object.freeze({
   freitextUebersetzungVorab: "Eigene Stichworte werden nur automatisch übersetzt, wenn die automatische Übersetzung aktiviert und verfügbar ist; sonst bleibt die deutsche Fassung erhalten.",
   entwurfVeraltet: "Die Sprache wurde geändert. Bitte den Entwurf neu erstellen.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
-  kontingent: "Das monatliche Kontingent ist ausgeschöpft. Bitte die Leitung oder Verwaltung prüfen lassen.",
-  keineBerechtigung: "Keine Berechtigung für diese Funktion. Bitte die Anmeldung oder Rolle prüfen.",
-  nichtVerfuegbar: "Diese Funktion ist für den Betrieb derzeit nicht verfügbar oder pausiert.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
+  keineBerechtigung: "Diese Funktion steht für deine Rolle oder deinen Tarif derzeit nicht zur Verfügung.",
+  nichtVerfuegbar: "Diese Funktion ist derzeit nicht freigeschaltet oder pausiert.",
   nichtVerarbeitbar: "Die Anfrage konnte nicht verarbeitet werden. Bitte die Angaben prüfen und erneut versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   zeitueberschreitung: "Der Dienst ist gerade nicht erreichbar oder hat zu lange gebraucht. Bitte gleich noch einmal versuchen.",
@@ -106,16 +107,20 @@ export const werkstattFrei = (s) => !!s && typeof s === "object" && s.verfuegbar
 
 /** Bildet HTTP-Fehlercodes und Zeitüberschreitungen verständlich auf deutsche Meldungen ab (ohne Rohcodes oder Budgets). */
 export function werkstattFehlerText(antwort, fehlerObj = null) {
-  if (fehlerObj && (fehlerObj.name === "TimeoutError" || fehlerObj.name === "AbortError")) {
+  if (istZeitfehler(fehlerObj)) {
     return WERKSTATT_TEXTE.zeitueberschreitung;
   }
   const status = antwort && typeof antwort.status === "number" ? antwort.status : 0;
+  /* Aktuelle Server-Routen melden Credit-Sperren mit 404; 402 und strukturierte Codes (z. B. KI_KONTINGENT) bleiben kompatibel abgebildet. */
+  const strukt = strukturiertenFehlerText(antwort, status, {
+    zuViele: WERKSTATT_TEXTE.zuViele,
+    kontingent: WERKSTATT_TEXTE.kontingent,
+    verboten: WERKSTATT_TEXTE.keineBerechtigung,
+    aus: WERKSTATT_TEXTE.nichtVerfuegbar,
+  });
+  if (strukt) return strukt;
   if (status === 400) return WERKSTATT_TEXTE.eingabe;
-  if (status === 402) return WERKSTATT_TEXTE.kontingent;
-  if (status === 403) return WERKSTATT_TEXTE.keineBerechtigung;
-  if (status === 404) return WERKSTATT_TEXTE.nichtVerfuegbar;
   if (status === 422) return WERKSTATT_TEXTE.nichtVerarbeitbar;
-  if (status === 429) return WERKSTATT_TEXTE.zuViele;
   if (status === 503 || status === 504) return WERKSTATT_TEXTE.zeitueberschreitung;
   return WERKSTATT_TEXTE.fehler;
 }

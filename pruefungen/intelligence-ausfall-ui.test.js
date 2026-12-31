@@ -105,7 +105,7 @@ describe("AusfallKarte und Einhängepunkt", () => {
     expect(await ausfallAusfuehren(A, ok)).toEqual({ ergebnis: ANTWORT, meldung: "" });
     expect(ok).toHaveBeenCalledWith(A);
     for (const [antwort, erwartet] of [[{ status: 400 }, AUSFALL_TEXTE.eingabe], [{ status: 429 }, AUSFALL_TEXTE.zuViele], [{ status: 500 }, AUSFALL_TEXTE.fehler],
-      [{ status: 404 }, AUSFALL_TEXTE.fehler], [{ status: 200, daten: { ergebnisse: "x" } }, AUSFALL_TEXTE.fehler], [{ status: 200 }, AUSFALL_TEXTE.fehler], [undefined, AUSFALL_TEXTE.fehler]])
+      [{ status: 404 }, AUSFALL_TEXTE.aus], [{ status: 200, daten: { ergebnisse: "x" } }, AUSFALL_TEXTE.fehler], [{ status: 200 }, AUSFALL_TEXTE.fehler], [undefined, AUSFALL_TEXTE.fehler]])
       expect(await ausfallAusfuehren(A, async () => antwort), JSON.stringify(antwort)).toEqual({ ergebnis: null, meldung: erwartet });
     expect(await ausfallAusfuehren(A, async () => { throw new Error("Netz"); })).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.fehler });
     const nie = vi.fn();

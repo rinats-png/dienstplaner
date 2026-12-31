@@ -82,7 +82,7 @@ describe("„Gesehen“ (WP-I24 M3) und ehrliche Texte (N1)", () => {
       expect(r.text).toBe(erwartet);
       expect(r.lesen).not.toHaveBeenCalled();
     }
-    expect(new Set(Object.values(GESEHEN_TEXTE)).size).toBe(5);
+    expect(new Set(Object.values(GESEHEN_TEXTE)).size).toBe(9);
   });
   it("ohne gezeigte Liste (kein Abdruck) wird nichts gesendet", async () => {
     const merken = vi.fn(); const lesen = vi.fn();

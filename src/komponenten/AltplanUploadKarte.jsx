@@ -32,7 +32,7 @@ const TOR_TEXTE = Object.freeze({
   ki_notschalter: "Intelligence-Notschalter aktiv",
   scanner_daemon: "Schadsoftware-Scanner ausstehend",
   "E-26": "DSFA E-26 ausstehend",
-  "BE-02": "BE-02 (Vision-AVV/ZDR/Budget) ausstehend",
+  "BE-02": "BE-02 (Vision-AVV/Datenhaltung/Budget) ausstehend",
 });
 
 const FEHLERCODE_TEXTE = Object.freeze({

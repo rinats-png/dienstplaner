@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Inp, Field } from "../../ui/bausteine.jsx";
 import { fragenStatus, fragenLaden, zugangsdaten } from "../../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./fehler-meldungen.js";
 
 export const istDemoFragen = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
@@ -26,8 +27,9 @@ export const FRAGEN_TEXTE = Object.freeze({
   frage: "Deine Frage", knopf: "Frage stellen", wartet: "Wird berechnet …", beispiele: "Das kannst du fragen",
   eingabe: "Bitte eine Frage von 3 bis 300 Zeichen eingeben.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
-  nichtBerechtigt: "Für diese Rolle ist diese Abfrage nicht freigegeben.",
-  nichtFreigeschaltet: "Diese Funktion ist derzeit nicht freigeschaltet.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
+  nichtBerechtigt: "Diese Abfrage steht für deine Rolle oder deinen Tarif derzeit nicht zur Verfügung.",
+  nichtFreigeschaltet: "Diese Funktion ist derzeit nicht freigeschaltet oder pausiert.",
   geradeNichtVerfuegbar: "Die Abfrage ist gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   fehler: "Die Frage konnte nicht beantwortet werden. Bitte noch einmal versuchen.",
   keineZeilen: "Keine Einträge.", gekuerzt: "Die Liste ist gekürzt.", nichtVerfuegbar: "nicht verfügbar", entwurf: "noch nicht veröffentlicht",
@@ -69,14 +71,18 @@ export async function fragenAusfuehren(anfrage, laden) {
   try {
     const r = await laden(anfrage);
     if (r && r.status === 200 && r.daten && typeof r.daten === "object" && typeof r.daten.status === "string") return { ergebnis: r.daten, meldung: "" };
-    if (r && r.status === 429) return { ergebnis: null, meldung: FRAGEN_TEXTE.zuViele };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, {
+      zuViele: FRAGEN_TEXTE.zuViele,
+      kontingent: FRAGEN_TEXTE.kontingent,
+      verboten: FRAGEN_TEXTE.nichtBerechtigt,
+      aus: FRAGEN_TEXTE.nichtFreigeschaltet,
+    }) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
     if (r && r.status === 400) return { ergebnis: null, meldung: FRAGEN_TEXTE.eingabe };
-    if (r && r.status === 403) return { ergebnis: null, meldung: FRAGEN_TEXTE.nichtBerechtigt };
-    if (r && r.status === 404) return { ergebnis: null, meldung: FRAGEN_TEXTE.nichtFreigeschaltet };
     if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar };
     return { ergebnis: null, meldung: FRAGEN_TEXTE.fehler };
   } catch (err) {
-    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar };
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: FRAGEN_TEXTE.geradeNichtVerfuegbar };
     return { ergebnis: null, meldung: FRAGEN_TEXTE.fehler };
   }
 }

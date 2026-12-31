@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Inp, Sel, Field } from "../../ui/bausteine.jsx";
 import { heute } from "../../lib/datum.js";
 import { ausfallStatus, ausfallLaden, zugangsdaten } from "../../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./fehler-meldungen.js";
 
 export const AUSFALL_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const AUSFALL_SPRACHVORSCHLAG_CREDITS = 8;
@@ -51,7 +52,9 @@ export const AUSFALL_TEXTE = Object.freeze({
   sprachFreigeben: `Mit ${AUSFALL_SPRACHVORSCHLAG_CREDITS} Credits freigeben`,
   sprachAbbrechen: "Abbrechen",
   sprachRueckfall: "Der Sprachvorschlag ist derzeit nicht verfügbar. Die berechneten Kandidaten bleiben gültig.",
+  aus: "Diese Funktion ist derzeit nicht freigeschaltet oder pausiert.",
   verboten: "Diese Funktion steht für deine Rolle oder deinen Tarif derzeit nicht zur Verfügung.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
   voruebergehend: "Die Berechnung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Kandidaten konnten nicht berechnet werden. Bitte noch einmal versuchen.",
@@ -173,13 +176,13 @@ export async function ausfallAusfuehren(anfrage, laden, opt = null) {
         meldung: freigabe !== undefined && freigabe > 0 && !hatEntwurf ? AUSFALL_TEXTE.sprachRueckfall : "",
       };
     }
-    if (r && r.status === 429) return { ergebnis: null, meldung: AUSFALL_TEXTE.zuViele };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, AUSFALL_TEXTE) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
     if (r && r.status === 400) return { ergebnis: null, meldung: AUSFALL_TEXTE.eingabe };
-    if (r && r.status === 403) return { ergebnis: null, meldung: AUSFALL_TEXTE.verboten };
     if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler };
   } catch (err) {
-    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend };
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: AUSFALL_TEXTE.fehler };
   }
 }

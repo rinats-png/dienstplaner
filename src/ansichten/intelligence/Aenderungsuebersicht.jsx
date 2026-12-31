@@ -18,6 +18,7 @@ import { Btn } from "../../ui/bausteine.jsx";
 import { heute } from "../../lib/datum.js";
 import { addDays } from "../../regelwerk.js";
 import { aenderungenStatus, aenderungenLaden, aenderungenGesehen, zugangsdaten } from "../../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./fehler-meldungen.js";
 import "../../crystal15/aenderungen.css";
 
 export const AENDERUNG_TEXTE = Object.freeze({
@@ -324,6 +325,10 @@ export const GESEHEN_TEXTE = Object.freeze({
   geaendert: "Der Plan hat sich inzwischen geändert. Die Liste wurde neu geladen; bitte prüfe sie und wähle dann noch einmal „Gesehen“.",
   zuGross: "Der Stand ist zu groß, um ihn abzulegen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
+  verboten: FEHLER_GRUENDE_TEXTE.verboten,
+  aus: FEHLER_GRUENDE_TEXTE.aus,
+  voruebergehend: "Das Speichern ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   fehler: "Das hat nicht geklappt. Versuch es noch einmal.",
 });
 
@@ -334,12 +339,18 @@ export async function gesehenAusfuehren(u, zeitraum, merken, lesen) {
   let text = GESEHEN_TEXTE.fehler;
   try {
     const r = await merken(zeitraum, u.stand);
-    if (r.status === 200) text = GESEHEN_TEXTE.ok;
-    else if (r.status === 409) text = GESEHEN_TEXTE.geaendert;
-    else if (r.status === 422) text = GESEHEN_TEXTE.zuGross;
-    else if (r.status === 429) text = GESEHEN_TEXTE.zuViele;
-    if (r.status === 200 || r.status === 409) await lesen();
-  } catch { /* der Stand bleibt, wie er war */ }
+    const status = r && typeof r.status === "number" ? r.status : 0;
+    const strukt = r ? strukturiertenFehlerText(r, status, GESEHEN_TEXTE) : null;
+    if (status === 200) text = GESEHEN_TEXTE.ok;
+    else if (status === 409) text = GESEHEN_TEXTE.geaendert;
+    else if (status === 422) text = GESEHEN_TEXTE.zuGross;
+    else if (strukt) text = strukt;
+    else if (status === 503 || status === 504) text = GESEHEN_TEXTE.voruebergehend;
+    if (status === 200 || status === 409) await lesen();
+  } catch (err) {
+    if (istZeitfehler(err)) text = GESEHEN_TEXTE.voruebergehend;
+    /* sonst bleibt der Stand, wie er war */
+  }
   return text;
 }
 

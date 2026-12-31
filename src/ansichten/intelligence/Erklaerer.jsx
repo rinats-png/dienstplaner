@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Btn, Sel, Field } from "../../ui/bausteine.jsx";
 import { erklaererStatus, erklaererLaden, zugangsdaten } from "../../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./fehler-meldungen.js";
 
 export const istDemoErklaerer = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
@@ -17,8 +18,9 @@ export const ERKLAERER_TEXTE = Object.freeze({
   befund: "Erklären", befundZu: "Erklärung ausblenden", zelle: "Warum steht das so?", person: "Person", wahl: "Bitte wählen",
   knopf: "Erklärung anzeigen", wartet: "Wird berechnet …", ist: "Stand", soll: "Vorgabe", schritt: "Möglicher Schritt",
   leer: "Dazu liegen derzeit keine weiteren Befunde oder Erklärungen vor.",
-  aus: "Diese Erklärung ist derzeit nicht freigeschaltet.",
+  aus: "Diese Erklärung ist derzeit nicht freigeschaltet oder pausiert.",
   verboten: "Diese Erklärung steht für deine Rolle oder deinen Tarif derzeit nicht zur Verfügung.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
   ungueltig: "Diese Anfrage konnte nicht erklärt werden. Bitte die Auswahl prüfen.",
   voruebergehend: "Die Erklärung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
@@ -42,14 +44,13 @@ export async function erklaerungHolen(anfrage, laden = erklaererLaden) {
   try {
     const r = await laden(anfrage);
     if (r && r.status === 200 && r.daten && Array.isArray(r.daten.befunde)) return { ergebnis: r.daten, meldung: "" };
-    if (r && r.status === 429) return { ergebnis: null, meldung: ERKLAERER_TEXTE.zuViele };
-    if (r && r.status === 404) return { ergebnis: null, meldung: ERKLAERER_TEXTE.aus };
-    if (r && r.status === 403) return { ergebnis: null, meldung: ERKLAERER_TEXTE.verboten };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, ERKLAERER_TEXTE) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
     if (r && r.status === 400) return { ergebnis: null, meldung: ERKLAERER_TEXTE.ungueltig };
     if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: ERKLAERER_TEXTE.fehler };
   } catch (err) {
-    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend };
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: ERKLAERER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: ERKLAERER_TEXTE.fehler };
   }
 }

@@ -9,6 +9,7 @@ import { Btn, Card } from "../../ui/bausteine.jsx";
 import { fLang } from "../../lib/datum.js";
 import { VERBESSERN_OEFFNEN } from "../../komponenten/planer-verbessern.jsx";
 import { gutachtenStatus, gutachtenLaden, planerAuftragSenden, zugangsdaten } from "../../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "./fehler-meldungen.js";
 
 export const istDemoGutachten = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
@@ -28,8 +29,10 @@ export const GUTACHTEN_UI = Object.freeze({
   kiTransparenz: "KI-gestützter Entwurf · nicht veröffentlicht · rechtlich nicht geprüft · keine Personenbewertung.",
   verbessern: "Weg zum verbesserten Plan", verbessernLaeuft: "Verbesserungen werden berechnet …",
   verbessernFehlt: "Die Verbesserungen konnten nicht berechnet werden.", ansehen: "Optimierten Vorschlag ansehen",
-  aus: "Das Plan-Gutachten ist derzeit nicht freigeschaltet.",
-  verboten: "Das Plan-Gutachten steht für diese Rolle oder diesen Tarif derzeit nicht zur Verfügung.",
+  aus: "Das Plan-Gutachten ist derzeit nicht freigeschaltet oder pausiert.",
+  verboten: "Das Plan-Gutachten steht für deine Rolle oder deinen Tarif derzeit nicht zur Verfügung.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
+  ungueltig: "Die Anfrage konnte nicht verarbeitet werden. Bitte den gewählten Monat prüfen.",
   voruebergehend: "Das Plan-Gutachten ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.", fehler: "Das Gutachten konnte nicht erstellt werden. Bitte noch einmal versuchen.",
 });
@@ -53,13 +56,13 @@ export async function gutachtenHolen(ym, laden = gutachtenLaden, opt = null) {
         meldung: freigabe !== undefined && freigabe > 0 && !hatKi ? GUTACHTEN_UI.kiRueckfall : "",
       };
     }
-    if (r && r.status === 429) return { ergebnis: null, meldung: GUTACHTEN_UI.zuViele };
-    if (r && r.status === 404) return { ergebnis: null, meldung: GUTACHTEN_UI.aus };
-    if (r && r.status === 403) return { ergebnis: null, meldung: GUTACHTEN_UI.verboten };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, GUTACHTEN_UI) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
+    if (r && r.status === 400) return { ergebnis: null, meldung: GUTACHTEN_UI.ungueltig };
     if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend };
     return { ergebnis: null, meldung: GUTACHTEN_UI.fehler };
   } catch (err) {
-    if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return { ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend };
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: GUTACHTEN_UI.voruebergehend };
     return { ergebnis: null, meldung: GUTACHTEN_UI.fehler };
   }
 }

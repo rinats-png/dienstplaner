@@ -532,10 +532,10 @@ describe("KI-Funktionen UX: Fehlercodes, Leerzustand & Rückfall-Hinweis bei Cre
     expect(leerHtml).toContain(ERKLAERER_TEXTE.leer);
   });
 
-  it("F3 AusfallVorschlag: differenziert 403/503 (404 bleibt generisch), meldet Rückfall bei 8 Credits ohne KI-Texte", async () => {
+  it("F3 AusfallVorschlag: differenziert 403/404/503, meldet Rückfall bei 8 Credits ohne KI-Texte", async () => {
     const anfrage = { ausfaelle: [{ personId: "p1", von: "2026-11-04" }] };
     expect(await ausfallAusfuehren(anfrage, async () => ({ status: 403 }))).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.verboten });
-    expect(await ausfallAusfuehren(anfrage, async () => ({ status: 404 }))).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.fehler });
+    expect(await ausfallAusfuehren(anfrage, async () => ({ status: 404 }))).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.aus });
     expect(await ausfallAusfuehren(anfrage, async () => ({ status: 503 }))).toEqual({ ergebnis: null, meldung: AUSFALL_TEXTE.voruebergehend });
 
     const rueckfall = await ausfallAusfuehren(
