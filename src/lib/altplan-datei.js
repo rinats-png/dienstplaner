@@ -96,12 +96,12 @@ export function altplanTabelleAusText(text) {
   return { tabelle: zeilen };
 }
 
-const TAG = /^\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})?|\d{1,2}\.\s*(?:jan(?:uar|\.)?|j(?:ä|ae|a)nner|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|mrz\.?|mar\.?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*\d{4})\s*$/i;
+const TAG = /^\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})?|\d{1,2}\.\s*(?:jan(?:uar|\.)?|j(?:ä|ae|a)n(?:ner|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|mrz\.?|mar\.?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)\s*\d{4})\s*$/i;
 const WT_VORNE_RE = /^(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?,?\s+(.+)$/i;
-const WT_HINTEN_RE = /^(.+?)\s*\(?\s*(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\s*\)?$/i;
+const WT_HINTEN_RE = /^(\S.*?)(?:\s*\((?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\)|\s+(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?)$/i;
 const istTagZelle = (wert) => {
   const s = String(wert || "").normalize("NFC").trim();
-  if (!s) return false;
+  if (!s || s.length > 64) return false;
   if (TAG.test(s)) return true;
   const v = WT_VORNE_RE.exec(s);
   if (v) return TAG.test(v[1]);

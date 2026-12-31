@@ -149,26 +149,47 @@ function spaltenIndexAusRef(ref) {
 
 function erkenneCsvTrennzeichen(text) {
   const kandidaten = ["\t", ";", "|", ","];
-  const stichprobe = String(text ?? "").split(/\r\n?|\n/).filter((z) => z.trim()).slice(0, 30);
+  const src = String(text ?? "");
   let best = ";";
   let bestScore = -1;
   for (const t of kandidaten) {
     const zaehler = [];
-    for (const z of stichprobe) {
-      let n = 0;
-      let inQ = false;
-      for (let i = 0; i < z.length; i += 1) {
-        const c = z[i];
+    let inQ = false;
+    let n = 0;
+    let hatZeichen = false;
+    let records = 0;
+    for (let i = 0; i < src.length && records < 30; i += 1) {
+      const c = src[i];
+      if (inQ) {
         if (c === '"') {
-          if (inQ && z[i + 1] === '"') i += 1;
-          else inQ = !inQ;
-        } else if (!inQ && c === t) n += 1;
+          if (src[i + 1] === '"') i += 1;
+          else inQ = false;
+        }
+        continue;
       }
-      if (n > 0) zaehler.push(n);
+      if (c === '"') {
+        inQ = true;
+        hatZeichen = true;
+      } else if (c === "\r" || c === "\n") {
+        if (c === "\r" && src[i + 1] === "\n") i += 1;
+        if (hatZeichen) {
+          records += 1;
+          if (n > 0) zaehler.push(n);
+        }
+        n = 0;
+        hatZeichen = false;
+      } else {
+        if (c !== " " && c !== "\t") hatZeichen = true;
+        if (c === t) {
+          hatZeichen = true;
+          n += 1;
+        }
+      }
     }
+    if (records < 30 && hatZeichen && n > 0) zaehler.push(n);
     if (!zaehler.length) continue;
     const freq = new Map();
-    for (const n of zaehler) freq.set(n, (freq.get(n) || 0) + 1);
+    for (const z of zaehler) freq.set(z, (freq.get(z) || 0) + 1);
     const maxKonsistenz = Math.max(...freq.values());
     const score = maxKonsistenz * 1000 + zaehler.length * 10 + (t === "\t" ? 3 : t === ";" ? 2 : t === "|" ? 1 : 0);
     if (score > bestScore) { bestScore = score; best = t; }
@@ -188,11 +209,11 @@ function istGueltigerIsoTag(s) {
 }
 
 const DATUM_WT_VORNE_RE = /^(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?,?\s+(.+)$/i;
-const DATUM_WT_HINTEN_RE = /^(.+?)\s*\(?\s*(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\s*\)?$/i;
+const DATUM_WT_HINTEN_RE = /^(\S.*?)(?:\s*\((?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\)|\s+(?:mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?)$/i;
 
 function istDatumZelle(wert) {
   const roh = String(wert ?? "").normalize("NFC").trim();
-  if (!roh) return false;
+  if (!roh || roh.length > 64) return false;
   const v = DATUM_WT_VORNE_RE.exec(roh);
   const h = !v ? DATUM_WT_HINTEN_RE.exec(roh) : null;
   const s = (v ? v[1] : (h ? h[1] : roh)).trim();

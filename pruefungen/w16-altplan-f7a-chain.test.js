@@ -66,17 +66,20 @@ describe("W16-05 Altplanimport F7A/F7B Regressionen", () => {
     expect(datumAusZelle("15. Mar. 2026")).toEqual({ wert: "2026-03-15" });
     expect(datumAusZelle("15. Jänner 2026")).toEqual({ wert: "2026-01-15" });
     expect(datumAusZelle("15. Ja\u0308nner 2026")).toEqual({ wert: "2026-01-15" });
+    expect(datumAusZelle("15. Jän. 2026")).toEqual({ wert: "2026-01-15" });
+    expect(datumAusZelle("15. Ja\u0308n. 2026")).toEqual({ wert: "2026-01-15" });
     expect(datumAusZelle("15. Sept. 2026")).toEqual({ wert: "2026-09-15" });
     expect(datumAusZelle("15. Mrz. 26").ungueltig).toBe(true);
+    expect(datumAusZelle("15. Jän. 26").ungueltig).toBe(true);
   });
 
-  it("altplanZeilenAusTabelle splittet Mehrfachschichten mit '&' in Matrix/Transponiert und alle Trenner in Listen", async () => {
+  it("altplanZeilenAusTabelle splittet Mehrfachschichten mit ' & ' (behält F&B/B&B/R&D) und alle Trenner in Listen", async () => {
     const mat = altplanZeilenAusTabelle([
-      ["Personalnummer", "01.11.2026", "02.11.2026"],
-      ["5001", "M & A", "M/A"],
+      ["Personalnummer", "01.11.2026", "02.11.2026", "03.11.2026", "04.11.2026", "05.11.2026"],
+      ["5001", "M & A", "M/A", "F&B", "B&B", "R&D"],
     ]);
     expect(mat.status).toBe("ok");
-    expect(mat.zeilen.map((z) => z.kuerzel)).toEqual(["M", "A", "M", "A"]);
+    expect(mat.zeilen.map((z) => z.kuerzel)).toEqual(["M", "A", "M", "A", "F&B", "B&B", "R&D"]);
 
     const liste = altplanZeilenAusTabelle([
       ["Personalnummer", "Datum", "Kürzel", "Beginn", "Ende"],
@@ -102,17 +105,26 @@ describe("W16-05 Altplanimport F7A/F7B Regressionen", () => {
       funktionenFreigegeben: ["F7A"],
     });
     expect(v.zahlen.zugeordnet).toBe(6);
-    expect(v.zahlen.unbekanntKuerzel).toBe(0);
+    expect(v.zahlen.unbekanntKuerzel).toBe(3);
   });
 
-  it("altplanStelle erkennt Wochentags-Präfix/-Suffix und NFD-Umlaute in Tagesköpfen", () => {
+  it("altplanStelle erkennt Wochentags-Präfix/-Suffix und NFD-Umlaute in Tagesköpfen und weist unbalancierte/überlange Köpfe ab", () => {
     const tab = [
-      ["Name", "Mo 02.11.2026", "03.11.2026 (Di)", "15. Ma\u0308rz 2026"],
-      ["Müller, Anna", "F", "S", "F"],
+      ["Name", "Mo 02.11.2026", "03.11.2026 (Di)", "15. Ma\u0308rz 2026", "15. Jän. 2026"],
+      ["Müller, Anna", "F", "S", "F", "S"],
     ];
     expect(altplanStelle(tab, { zeile: 2, spalte: 2 })).toEqual({ person: "Müller, Anna", datum: "Mo 02.11.2026" });
     expect(altplanStelle(tab, { zeile: 2, spalte: 3 })).toEqual({ person: "Müller, Anna", datum: "03.11.2026 (Di)" });
     expect(altplanStelle(tab, { zeile: 2, spalte: 4 })).toEqual({ person: "Müller, Anna", datum: "15. Ma\u0308rz 2026" });
+    expect(altplanStelle(tab, { zeile: 2, spalte: 5 })).toEqual({ person: "Müller, Anna", datum: "15. Jän. 2026" });
+
+    const schlecht = [
+      ["Name", "03.11.2026 (Di", "03.11.2026 Di)", `03.11.2026 ${" ".repeat(80)}x`],
+      ["Müller, Anna", "F", "S", "F"],
+    ];
+    expect(altplanStelle(schlecht, { zeile: 2, spalte: 2 }).datum).toBe("");
+    expect(altplanStelle(schlecht, { zeile: 2, spalte: 3 }).datum).toBe("");
+    expect(altplanStelle(schlecht, { zeile: 2, spalte: 4 }).datum).toBe("");
   });
 
   it("lokal-dokument verarbeitet deutsche Monatsnamen (Sept./März/NFD), (FK, OP)-Köpfe ohne Art.-9-Leck, Titelzeilen & Pipe-CSV bis zum nutzbaren Plan", () => {
@@ -190,5 +202,38 @@ describe("W16-05 Altplanimport F7A/F7B Regressionen", () => {
     expect(eOk.zuordnungen).toHaveLength(2);
     expect(eOk.unbekanntePersonen).toEqual([]);
     expect(pruefeAltplanPlausibilitaet(eOk, klinik).plausibel).toBe(true);
+
+    // Transponiert: Summenspalte überspringen, echte Person bleibt zugeordnet
+    const transSum = zuordnenDienstplanEntwurf({
+      format: "csv",
+      kopfzeile: ["Datum", "Müller, Anna ((FK))", "Summe"],
+      zeilen: [["Mon 02.11.2026", "F", "1"], ["03.11.2026 (Die)", "S", "1"]],
+    }, klinik, { monat: "2026-11" });
+    expect(transSum.zuordnungen).toHaveLength(2);
+    expect(transSum.unbekanntePersonen).toEqual([]);
+    expect(transSum.ungueltigeDaten).toEqual([]);
+
+    // Gemischte Klammern "(FK]" werden nicht gefälscht; doppelte "((FK))" hinterlassen kein "()"
+    const klammern = zuordnenDienstplanEntwurf({
+      format: "csv",
+      kopfzeile: ["Name", "02.11.2026"],
+      zeilen: [["Müller, Anna ((FK))", "F"], ["Unbekannt, Clara (FK]", "F"]],
+    }, klinik, { monat: "2026-11" });
+    expect(klammern.zuordnungen).toHaveLength(1);
+    expect(klammern.unbekanntePersonen).toEqual(["Unbekannt, Clara (FK]"]);
+
+    // Multiline-Quoted-CSV: ";" und "," innerhalb mehrzeiliger Anführungszeichen dürfen Trennzeichen nicht kippen
+    const multiQuoted = 'Name,Notiz,01.11.2026\r\n"Müller, Anna","Bemerkung;\r\nTeil A, Teil B",F\r\n"Schäfer, Jürgen","X;Y",S\r\n';
+    const mqExtr = extrahiereLokalDokument({ mime: "text/csv", bytes: new TextEncoder().encode(multiQuoted) });
+    expect(mqExtr.ergebnis.trennzeichen).toBe(",");
+    expect(mqExtr.ergebnis.kopfzeile).toEqual(["Name", "Notiz", "01.11.2026"]);
+    expect(mqExtr.ergebnis.zeilen).toHaveLength(2);
+    const mqEntw = zuordnenDienstplanEntwurf(mqExtr.ergebnis, klinik, { monat: "2026-11" });
+    expect(mqEntw.zuordnungen).toHaveLength(2);
+
+    // tabellen.mjs: unbalancierte/überlange Datumsangaben werden nicht als Matrix-Kopf fehlgedeutet
+    const badHeaderCsv = `Name;03.11.2026 (Di;03.11.2026 Di);03.11.2026 ${" ".repeat(80)}x\r\nMüller, Anna;F;S;F\r\n`;
+    const bhExtr = extrahiereLokalDokument({ mime: "text/csv", bytes: new TextEncoder().encode(badHeaderCsv) });
+    expect(bhExtr.ergebnis.tabellenLayout).not.toBe("matrix");
   });
 });

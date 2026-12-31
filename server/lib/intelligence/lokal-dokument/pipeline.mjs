@@ -90,16 +90,16 @@ const TAG_DE_MUSTER = /^(\d{1,2})\.(\d{1,2})\.(?:(\d{4}|\d{2}))?$/;
 const TAG_NUR_MUSTER = /^(\d{1,2})(\.)?$/;
 const MONAT_MUSTER = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const WOCHENTAG_MAP = Object.freeze({
-  so: 0, sonntag: 0,
-  mo: 1, montag: 1,
-  di: 2, dienstag: 2,
-  mi: 3, mittwoch: 3,
-  do: 4, donnerstag: 4,
-  fr: 5, freitag: 5,
-  sa: 6, samstag: 6,
+  so: 0, son: 0, sonntag: 0,
+  mo: 1, mon: 1, montag: 1,
+  di: 2, die: 2, dienstag: 2,
+  mi: 3, mit: 3, mittwoch: 3,
+  do: 4, don: 4, donnerstag: 4,
+  fr: 5, fre: 5, freitag: 5,
+  sa: 6, sam: 6, samstag: 6,
 });
-const WOCHENTAG_PRAEFIX_MUSTER = /^(so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?,?\s+(.+)$/i;
-const WOCHENTAG_SUFFIX_MUSTER = /^(.+?)(?:\s*\((so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?\)|,\s*(so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?|\s+(so|sonntag|mo|montag|di|dienstag|mi|mittwoch|do|donnerstag|fr|freitag|sa|samstag)\.?)$/i;
+const WOCHENTAG_PRAEFIX_MUSTER = /^(so|son|sonntag|mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag)\.?,?\s+(.+)$/i;
+const WOCHENTAG_SUFFIX_MUSTER = /^(\S.*?)(?:\s*\((so|son|sonntag|mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag)\.?\)|,\s*(so|son|sonntag|mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag)\.?|\s+(so|son|sonntag|mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag)\.?)$/i;
 const MAX_UEBERLAPP_TAGE = 14;
 const ZEIT_EXAKT_MUSTER = /^([0-9]{1,2}):([0-5][0-9])$/;
 const ZEIT_BEREICH_EXAKT_MUSTER = /^([0-9]{1,2})(?::([0-5][0-9]))?\s*(?:[-–—]|\bbis\b)\s*([0-9]{1,2})(?::([0-5][0-9]))?(?:\s*uhr)?$/i;
@@ -2003,25 +2003,34 @@ function teileMehrfachDienst(codeRoh, dienstIndex, zeitIndex, dienstMeta) {
 }
 
 const SUMMENZEILE_PERSON_RE = /^(?:summe|gesamt(?:stunden|besetzung|zeit)?|total|zwischensumme|kontrollsumme|übertrag|uebertrag|besetzung)$/i;
-const KLAMMER_TAG_MUSTER = /([([]([^()[\]]+)[)\]])/g;
+const KLAMMER_TAG_PAAR_MUSTER = /\(([^()]*)\)|\[([^[\]]*)\]/g;
 function bereinigePersonenName(roh) {
-  const s = String(roh ?? "").trim();
+  let s = String(roh ?? "").trim();
   if (!s) return "";
-  return s.replace(KLAMMER_TAG_MUSTER, (gesamt, _voll, innen) => {
-    const oeffn = gesamt[0];
-    const schliess = gesamt[gesamt.length - 1];
-    const teile = innen.split(/[,;/+|&]+/).map((t) => t.trim()).filter(Boolean);
-    const behalten = [];
-    let entfernt = false;
-    for (const teil of teile) {
-      if (istAbwesenheitOderGesundheit(teil)) { entfernt = true; continue; }
-      const res = erkenneQualifikationsMarker(teil);
-      if (res.marker.length || res.abwesenheitOderSchutzEntfernt) { entfernt = true; continue; }
-      behalten.push(teil);
-    }
-    if (!entfernt) return gesamt;
-    return behalten.length ? `${oeffn}${behalten.join(", ")}${schliess}` : " ";
-  }).replace(/[ \t]+/g, " ").trim();
+  let hatteEntfernung = false;
+  for (let pass = 0; pass < 4; pass += 1) {
+    const neu = s.replace(KLAMMER_TAG_PAAR_MUSTER, (gesamt, runde, eckig) => {
+      const oeffn = gesamt[0];
+      const schliess = gesamt[gesamt.length - 1];
+      const innen = runde ?? eckig;
+      if (!innen.trim()) return hatteEntfernung ? " " : gesamt;
+      const teile = innen.split(/[,;/+|&]+/).map((t) => t.trim()).filter(Boolean);
+      const behalten = [];
+      let entfernt = false;
+      for (const teil of teile) {
+        if (istAbwesenheitOderGesundheit(teil)) { entfernt = true; continue; }
+        const res = erkenneQualifikationsMarker(teil);
+        if (res.marker.length || res.abwesenheitOderSchutzEntfernt) { entfernt = true; continue; }
+        behalten.push(teil);
+      }
+      if (!entfernt) return gesamt;
+      hatteEntfernung = true;
+      return behalten.length ? `${oeffn}${behalten.join(", ")}${schliess}` : " ";
+    }).replace(/[ \t]+/g, " ").trim();
+    if (neu === s) break;
+    s = neu;
+  }
+  return s;
 }
 
 function zerlegeDatumsKopf(kopf) {
@@ -2703,6 +2712,19 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       const treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(kn);
       const viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
       if (!treffer || treffer.size === 0) {
+        if (SUMMENZEILE_PERSON_RE.test(roh)) {
+          merkeRef({
+            format: quellFormat,
+            ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+            zeile: 1,
+            spalte: c + 1,
+            bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+            erkannteRolle: "summenzeile",
+            zuordnungsgrund: "summenzeile",
+            status: ZELLEN_STATUS.LEER,
+          });
+          continue;
+        }
         unbekanntePersonen.push(roh);
         merkeVerwechslung(
           erkenneOcrVerwechslungen(roh, { kontext: "personalnummer", bekannteWerte: bekanntePersonalnummern, exaktBekannt: false }),

@@ -383,7 +383,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     const t = zellBereinigen(roh);
     if (!t) return [];
     if (abwesend(bezNorm(t))) return [t];
-    const teile = t.split(/(?:[\r\n/;+&]+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
+    const teile = t.split(/(?:[\r\n/;+]+|\s+&\s+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
     return teile.length > 1 && teile.every((s) => s.length <= 24) ? teile : [t];
   };
   if (kopf.transponiert) {
