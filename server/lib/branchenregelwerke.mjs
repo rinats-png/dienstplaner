@@ -2972,8 +2972,8 @@ export function regelwerkFreigabeBereitschaft(regelwerk, {
   const val = validiereBranchenregelwerk(regelwerk);
   const felderOhneFundstelle = felderOhneFundstelleAuflisten(regelwerk);
   const blockierer = [];
-  if (!wirksam) blockierer.push("Zentrale Regelregister-Überlagerung ist im Build noch gesperrt.");
-  if (!anker) blockierer.push("Externer Hash-Anker des Regelregisters ist noch nicht hinterlegt.");
+  if (!wirksam) blockierer.push("Zentrale Übernahme der Tarif- und Branchenregeln ist derzeit noch nicht freigegeben.");
+  if (!anker) blockierer.push("Unabhängige Prüfsicherung (Hash-Anker) des Regelregisters ist noch nicht eingerichtet.");
   if (!val.ok) blockierer.push(`Validierungsfehler vorhanden (${val.fehler.length}).`);
   if (wirkung.offeneFelder > 0) blockierer.push(`${wirkung.offeneFelder} Pflegefeld(er) stehen noch offen („noch zu pflegen“).`);
   if (felderOhneFundstelle.length > 0) blockierer.push(`${felderOhneFundstelle.length} gepflegter Wert(e) ohne Fundstelle oder Stand-Datum.`);
@@ -3015,7 +3015,7 @@ export function regelwerkWirkungStatus(regelwerk, { regelregisterWirksam = REGEL
   const darfProduktivAktivieren = wirksam && geltung.gueltig && !grundgeruest && offene === 0 && val.ok && regelwerk?.pruefstatus === "geprueft";
   const tarifWirkung = darfProduktivAktivieren ? "hinweis" : "keine";
   const grund = !wirksam
-    ? "Die Regelregister-Überlagerung ist derzeit nicht aktiv: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unwirksam."
+    ? "Die zentrale Regelprüfung für Tarif- und Branchenwerte ist derzeit noch nicht freigegeben: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unverändert unwirksam."
     : !geltung.gueltig
       ? geltung.grund
       : grundgeruest || offene > 0

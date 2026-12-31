@@ -117,6 +117,7 @@ export const startStil = () => `
 .st-leute{margin-left:auto; display:flex; padding-left:6px;}
 .st-ava{width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:600;
   margin-left:-6px; background:var(--st-hero-an); color:var(--st-hero-ink); box-shadow:0 0 0 2px var(--st-hero);}
+.st-ava-mehr{min-width:30px; width:auto; padding:0 5px; border-radius:var(--v4-r-pille); font-size:10.5px; font-weight:700; font-variant-numeric:tabular-nums; background:var(--st-still); color:var(--st-text);}
 .st-anz{padding:3px 9px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12px; font-weight:600;
   font-variant-numeric:tabular-nums; flex:none;}
 .st-anz.leise{color:var(--v4-text, var(--c-text));}

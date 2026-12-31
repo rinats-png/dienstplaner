@@ -105,6 +105,7 @@ import { ohneMeldung1213 } from "./meldung-1213-nachtrag.mjs";   // Meldung und 
 import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfrage „Eingaben verwerfen?“ (Kommentar dort)
 import { ohneBedienbarkeit } from "./bedienbarkeit-nachtrag.mjs";   // Fokusrückgabe an ersetzte Auslöser (17.12., Kommentar dort)
 import { ohneW42SheetA11y } from "./w42-sheet-a11y-nachtrag.mjs";   // W42-SHEET-INERT-A11Y: Hintergrund-Inerting in ui/leisten.jsx, Kommentar dort
+import { ohneW2706Nachtrag } from "./w27-06-nachtrag.mjs";   // W27-06: optionale Prop schliessLabel am Sheet (ui/leisten.jsx), Kommentar dort
 import { ohneFb703Dialogfokus } from "./fb703-dialogfokus-nachtrag.mjs";   // FB7-03 (20.12.): hintergrundInertSetzen in ui/dialogfokus.js
 import { ohneFb704Inert } from "./fb704-inert-nachtrag.mjs";   // FB7-04 (20.12.): hintergrundInertSetzen in kommandoleiste.jsx
 import { ohneTelefonFreigabe } from "./telefon-freigabe-nachtrag.mjs";   // WP-21 Teil 6: Stilblock in ui/geraete.js (17.12., Kommentar dort)
@@ -424,7 +425,7 @@ const ohneHilfeNeutral = (d, t) => (d !== "src/ansichten/hilfe.jsx" ? t : t.repl
   + '        </Hinweisband>)}',
 ));
 function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = ohneHilfeNeutral(datei, ohneW4P14CtrlK(datei, ohneP28C04InfoTon(datei, ohneW26W11HilfeFrage(datei, ohneW1106HilfeFrage(datei, ohneCrystalSchale(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneW4VisPolish(datei, ohneW1111App(datei, ohneB01Pb3605App(datei, ohneCrystalIconsLandscape(datei, ohneC16W03(datei, ohneSurgeW43Stil(datei, ohnePr927App(datei, ohnePr953DemoSitz(datei, ohneW13BrSitz(datei, ohneW2910D06(datei, ohneWave8ThemeColor(datei, ohneW12MobileA11y(datei, lies(datei))))))))))))))))))))))))))))))) {
-  text = ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text));
+  text = ohneW2706Nachtrag(datei, ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text)));
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];
   let i = 0;

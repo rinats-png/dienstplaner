@@ -4055,10 +4055,11 @@ export function bereitschaftsplan(m, ab, tage = 14) {
  */
 /* Suchwörter der Schnellsuche je Sprungziel (klein geschrieben, Wortanfang zählt). */
 export const SUCHWOERTER = {
+  start: ["priorität", "prioritäten", "nachricht", "nachrichten"],
   antraege: ["urlaub", "abwesenheit", "antrag", "freizeitausgleich", "überstundenabbau", "sonderurlaub"],
   meine: ["krank", "krankmeldung", "meine dienste", "stundenkonto", "zeiten bestätigen"],
   boerse: ["tausch", "tauschen", "dienst tauschen", "abgeben"],
-  offene: ["lücke", "unbesetzt", "einspringen"],
+  offene: ["lücke", "unbesetzt", "einspringen", "ausfall", "ersatz"],
   plan: ["dienstplan", "schichtplan", "plan"],
   jahr: ["urlaubsplanung", "jahresplan", "abwesenheiten"],
   wuensche: ["wunsch", "sperrdienst", "frei wünschen"],
@@ -4070,7 +4071,7 @@ export const SUCHWOERTER = {
   uebergabe: ["schichtübergabe", "postenübergabe"],
   selbstplan: ["eintragen", "selbst planen"],
   nachweis: ["stundenzettel", "arbeitszeitnachweis"],
-  abrechnung: ["lohn", "zuschläge"],
+  abrechnung: ["lohn", "zuschläge", "konto", "konten", "zeitkonto", "zeitkonten"],
   einstellungen: ["benachrichtigung"],
   aushang: ["aushang", "brett", "mitteilung"],
 };

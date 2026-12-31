@@ -4150,7 +4150,7 @@ __DEMO_JS__
       if (BAENDER[i].bis === null || personen <= BAENDER[i].bis) return BAENDER[i].zuschlag;
     return BAENDER[BAENDER.length - 1].zuschlag;
   }
-  function cent(n) { return Math.round((Number(n) || 0) * 100); }
+  function cent(n) { var v = Number(n) || 0; var r = Math.round(Number((Math.abs(v) * 100).toPrecision(12))); return r === 0 ? 0 : (v < 0 ? -r : r); }
   function eur(n) {
     return (cent(n) / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
@@ -4361,7 +4361,7 @@ __DEMO_JS__
       });
       if (elStufePraefix) elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";
       if (elStufe) elStufe.textContent = r.kontakt ? "Individual" : stufe.name;
-      elSumme.textContent = r.kontakt ? "ab " + eur(INDIVIDUAL_AB) : eur(r.gesamt);
+      elSumme.textContent = r.kontakt ? "ab " + eur(INDIVIDUAL_AB) + String.fromCharCode(160, 8364) : eur(r.gesamt);
       if (elSumme.parentNode) elSumme.parentNode.classList.toggle("ist-text", !!r.kontakt);
       if (r.kontakt) {
         elZeilen.innerHTML = "";

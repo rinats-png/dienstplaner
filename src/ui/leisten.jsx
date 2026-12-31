@@ -120,7 +120,7 @@ export const BlattHinweis = createContext(/** @type {any} */ (null));
 export const BLATT_ZU = "centric-blatt-zu";
 const BLATT_STAPEL = "centric-blatt-stapel";   // ANW-T03-1 (B1): der Hinweis steht nur im obersten Blatt
 
-export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false, nurKnopf = false }) {
+export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false, nurKnopf = false, schliessLabel = "Fertig" }) {
   const blatt = useRef(null);
   const vorher = useRef(null);
   /* onClose steht in einer Ref, nicht in den Abhängigkeiten des Effekts.
@@ -220,7 +220,7 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 24px",
         borderBottom: `1px solid ${C.lineSoft}` }}>
         <div style={{ fontSize: 18, fontWeight: 650, letterSpacing: "-.02em" }}>{titel}</div>
-        <Btn size="sm" kind="quiet" onClick={onClose}>Fertig</Btn>
+        {schliessLabel ? <Btn size="sm" kind="quiet" onClick={onClose}>{schliessLabel}</Btn> : null}
       </div>
       <div style={{ padding: 24 }}>{oben ? hinweis : null}{children}</div>
     </div></div>
