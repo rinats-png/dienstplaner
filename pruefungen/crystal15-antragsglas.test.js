@@ -322,6 +322,73 @@ describe("kerbeAnbinden: Steuerung mit nachgebildetem DOM", () => {
     expect(remAttr).toBe(0);
     expect(remProp).toBe(0);
   });
+
+  it("Timer-Ende der Wanderung löscht data-c15-gleitet und misst neu, damit Drift sauber einrastet", () => {
+    const t = aufbau();
+    const s = t.anbinden();
+    s.messen();
+    t.waehle(3);
+    s.messen({ gleiten: true });
+    expect(t.wurzel.hasAttribute("data-c15-gleitet")).toBe(true);
+    const yVorDrift = parseFloat(t.wurzel.props.get("--c15-y"));
+    t.zeilen[3].rect = { ...t.zeilen[3].rect, top: t.zeilen[3].rect.top + 5.02, bottom: t.zeilen[3].rect.bottom + 5.02 };
+    expect(parseFloat(t.wurzel.props.get("--c15-y"))).toBe(yVorDrift);
+
+    t.timer.shift()();
+    expect(t.wurzel.hasAttribute("data-c15-gleitet")).toBe(false);
+    expect(parseFloat(t.wurzel.props.get("--c15-y"))).toBeCloseTo(yVorDrift + 5.02, 2);
+  });
+
+  it("nicht-gleitendes messen() mit geändertem --c15-y während aktiver Wanderung bricht Timer und data-c15-gleitet sofort ab", () => {
+    const t = aufbau();
+    const geloescht = [];
+    t.fenster.clearTimeout = (id) => geloescht.push(id);
+    const s = t.anbinden();
+    s.messen();
+    t.waehle(3);
+    s.messen({ gleiten: true });
+    expect(t.wurzel.hasAttribute("data-c15-gleitet")).toBe(true);
+    expect(t.timer).toHaveLength(1);
+    const yAlt = parseFloat(t.wurzel.props.get("--c15-y"));
+
+    t.zeilen[3].rect = { ...t.zeilen[3].rect, top: t.zeilen[3].rect.top + 12, bottom: t.zeilen[3].rect.bottom + 12 };
+    s.messen();
+    expect(geloescht).toEqual([1]);
+    expect(t.wurzel.hasAttribute("data-c15-gleitet")).toBe(false);
+    expect(parseFloat(t.wurzel.props.get("--c15-y"))).toBe(yAlt + 12);
+  });
+
+  it("nicht-gleitendes messen() mit unverändertem --c15-y während aktiver Wanderung erhält data-c15-gleitet und Timer", () => {
+    const t = aufbau();
+    const geloescht = [];
+    t.fenster.clearTimeout = (id) => geloescht.push(id);
+    const s = t.anbinden();
+    s.messen();
+    t.waehle(3);
+    s.messen({ gleiten: true });
+    expect(t.wurzel.hasAttribute("data-c15-gleitet")).toBe(true);
+
+    s.messen();
+    expect(geloescht).toHaveLength(0);
+    expect(t.wurzel.hasAttribute("data-c15-gleitet")).toBe(true);
+
+    t.timer.shift()();
+    expect(t.wurzel.hasAttribute("data-c15-gleitet")).toBe(false);
+  });
+
+  it("nachfuehren plant eine Folgemessung, nur wenn scrollTop tatsächlich geändert wurde", () => {
+    const t = aufbau();
+    const s = t.anbinden();
+    s.messen({ nachfuehren: true });
+    expect(t.liste.scrollTop).toBe(0);
+    expect(t.rafs).toHaveLength(0);
+
+    t.zeilen[4].rect = { top: 600, bottom: 700, left: 0, right: 700 };
+    t.waehle(4);
+    s.messen({ nachfuehren: true });
+    expect(t.liste.scrollTop).toBe(70 + 8);
+    expect(t.rafs).toHaveLength(1);
+  });
 });
 
 /* ------------------------------------------------------------------------------------------------------------------ */

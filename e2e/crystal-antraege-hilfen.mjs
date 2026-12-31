@@ -17,8 +17,19 @@ export const VIEWPORTS = {
 };
 
 export const warte = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+export const auswahlIst = (page, index, timeout = 5000) => expect.poll(
+  () => page.evaluate(() => [...document.querySelectorAll(".c15-antrag")].findIndex((e) => e.getAttribute("data-c15-aktuell") === "ja")),
+  { timeout },
+).toBe(index);
 export const gleitenFertig = (page) => expect.poll(
-  () => page.evaluate(() => !document.querySelector(".c15-antragsglas")?.hasAttribute("data-c15-gleitet")),
+  () => page.evaluate(() => {
+    const w = document.querySelector(".c15-antragsglas");
+    if (!w || w.hasAttribute("data-c15-gleitet")) return false;
+    const laufend = typeof w.getAnimations === "function"
+      ? w.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition && a.transitionProperty === "--c15-y" && a.playState === "running")
+      : [];
+    return laufend.length === 0;
+  }),
   { timeout: 5000 },
 ).toBe(true);
 
@@ -131,6 +142,7 @@ export async function pruefeAussparungFolgt(page, testInfo, thema, breiten = ["1
     /* Klick auf die zweite Zeile: Auswahl und Aussparung wandern (relativ zur Liste, weil der Klick bei 1280×800 die Seite scrollt). */
     const vorher = l.pfeil.cy - l.liste.top;
     await page.locator(".c15-antrag").nth(1).locator('[role="button"]').click();
+    await auswahlIst(page, 1);
     await gleitenFertig(page);
     l = await lage(page);
     expect(l.gewaehlt, `${wo}: Auswahl per Klick`).toBe(1);
@@ -139,10 +151,12 @@ export async function pruefeAussparungFolgt(page, testInfo, thema, breiten = ["1
 
     /* Tastatur: j/k und Pfeiltasten. */
     for (const [taste, soll] of [["j", 2], ["ArrowDown", Math.min(3, anzahl - 1)], ["k", Math.min(3, anzahl - 1) - 1], ["ArrowUp", Math.min(3, anzahl - 1) - 2]]) {
+      const ziel = Math.max(0, soll);
       await page.keyboard.press(taste);
+      await auswahlIst(page, ziel);
       await gleitenFertig(page);
       l = await lage(page);
-      expect(l.gewaehlt, `${wo}: Taste ${taste}`).toBe(Math.max(0, soll));
+      expect(l.gewaehlt, `${wo}: Taste ${taste}`).toBe(ziel);
       pfeilAufZeile(l, `${wo} Taste ${taste}`);
     }
     await page.screenshot({ path: path.join(BILDER, `antraege-${thema}-${breite}-taste.png`) });
