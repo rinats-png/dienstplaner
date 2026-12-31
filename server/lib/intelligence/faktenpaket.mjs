@@ -696,6 +696,39 @@ export async function faktenpaketBilden(o) {
     };
   };
 
+  const dedupliziereUnpersoenlicheBefunde = (listeFakten) => {
+    const gesehen = new Set();
+    const aus = [];
+    for (const f of listeFakten) {
+      if (f.person === undefined && (f.feld === "befund.regel" || f.feld === "befund.stufe")) {
+        const key = [
+          f.feld, f.einheit ?? "", f.ref ?? "", f.datum ?? "", f.bis ?? "",
+          String(f.wert), f.regel ? `${f.regel.regelId}|${f.regel.pruefstatus}|${f.regel.fundstelle ?? ""}` : "",
+        ].join("\u0001");
+        if (gesehen.has(key)) continue;
+        gesehen.add(key);
+      }
+      aus.push(f);
+    }
+    return aus;
+  };
+  const baueF18Kompakt = () => {
+    const referenzierteDienste = new Set();
+    const berKompakt = dedupliziereUnpersoenlicheBefunde(berechnetErlaubt);
+    for (const f of berKompakt) {
+      if (f.ref !== undefined && umfang.dienste.has(String(f.ref))) referenzierteDienste.add(String(f.ref));
+    }
+    const sichtKompakt = faktenAusSicht(eintrag, sicht, zr, {
+      funktion: "F18",
+      personenFilter: new Set(),
+      diensteFilter: referenzierteDienste,
+    });
+    return {
+      nichtDarstellbar: sichtKompakt.nichtDarstellbar,
+      erlaubt: [...entkoppeln(posGeschnitten(sichtKompakt.fakten)), ...berKompakt],
+    };
+  };
+
   let nichtDarstellbar = 0;
   let erlaubt;
   if (f3Kandidaten.length > 0 && aktivePersonen.size > F3_KOMPAKT_AB_PERSONEN) {
@@ -706,11 +739,17 @@ export async function faktenpaketBilden(o) {
     const sichtOpt = gepruefterBezug !== undefined ? { funktion, bezug: gepruefterBezug } : undefined;
     const sichtErg = faktenAusSicht(eintrag, sicht, zr, sichtOpt);
     nichtDarstellbar = sichtErg.nichtDarstellbar;
-    erlaubt = [...entkoppeln(posGeschnitten(sichtErg.fakten)), ...berechnetErlaubt];
+    const sichtErlaubt = entkoppeln(posGeschnitten(sichtErg.fakten));
+    erlaubt = [...sichtErlaubt, ...berechnetErlaubt];
     if (erlaubt.length > FAKTEN_MAX && f3Kandidaten.length > 0) {
       ({ nichtDarstellbar, erlaubt } = baueF3Kompakt());
     } else if (erlaubt.length > FAKTEN_MAX && f15Aenderungen.length > 0) {
       ({ nichtDarstellbar, erlaubt } = baueF15Kompakt());
+    } else if (erlaubt.length > FAKTEN_MAX && funktion === "F18" && gepruefterBezug === undefined && berechnetErlaubt.length > 0) {
+      ({ nichtDarstellbar, erlaubt } = baueF18Kompakt());
+    } else if (erlaubt.length > FAKTEN_MAX && funktion === "F2" && gepruefterBezug !== undefined
+      && gepruefterBezug.personId === undefined && gepruefterBezug.einheitId === undefined) {
+      erlaubt = [...sichtErlaubt, ...dedupliziereUnpersoenlicheBefunde(berechnetErlaubt)];
     }
   }
   if (erlaubt.length > FAKTEN_MAX) throw new KiFehler("KI_EINGABE", "Zu viele Fakten — Zeitraum oder Umfang verkleinern.");

@@ -319,7 +319,14 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
   const nachNummer = new Map();
   const nachSchluessel = new Map();
   const nachOcr = new Map();
+  const nachName = new Map();
   for (const p of personen) {
+    const nnKey = p.nachname && p.vorname ? namensSchluessel(p.nachname, p.vorname) : "";
+    if (nnKey) {
+      let l = nachName.get(nnKey);
+      if (!l) { l = []; nachName.set(nnKey, l); }
+      l.push(p);
+    }
     const nr = vergleich(p.personalnummer);
     if (!nr) continue;
     nachNummer.set(nr, [...(nachNummer.get(nr) || []), p]);
@@ -400,7 +407,7 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
       if (nrOcr) ocrInDatei.set(nrOcr, [...(ocrInDatei.get(nrOcr) || []), nr]);
     }
     if (!dublette && nameNorm) {
-      const treffer = personen.filter((x) => namensSchluessel(x.nachname, x.vorname) === nameNorm);
+      const treffer = nachName.get(nameNorm) || [];
       if (treffer.length) {
         const mitAbwNr = nrNorm ? treffer.filter((x) => vergleich(x.personalnummer) && vergleich(x.personalnummer) !== nrNorm) : [];
         if (mitAbwNr.length) {

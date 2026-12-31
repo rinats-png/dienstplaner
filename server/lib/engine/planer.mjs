@@ -1294,7 +1294,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const aufbauTm = !hatPostenPlan ? tagMerkVon(stand) : null;
     const aufbauAm = !hatPostenPlan ? new Map() : null;
     if (aufbauAm) ALT_MERK.set(stand, aufbauAm);
-    const aufbauInPlaceDirekt = kannAufbauInPlace && !eAn;
+    const aufbauInPlaceDirekt = kannAufbauInPlace;
     /* Die Besetzung des Bestands ist für die Kapazität schon gerechnet (und angemeldet): derselbe Plan, dieselben Werte. */
     if (vorPlan) { const von = besMapFuer(vorPlan); for (const d of tage) { const tk = besSchluessel(d); const v = von.get(tk); if (v !== undefined) aufbauBes.set(tk, v); } }
     const besKostenAufbau = (d) => (sollModus && aufbauBes.has(besSchluessel(d)) ? 0 : P);
@@ -1327,6 +1327,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         }
       }
       aufbauBes.delete(besSchluessel(d));
+      if (eAn) ER.tagVerwerfen(stand, d);
       if (aufbauAm && aufbauAm.size) aufbauAm.delete(pid);
       if (zuletzt && zuletzt.stand === stand && zuletzt.pid === pid && zuletzt.d === d && zuletzt.daId === wert && zuletzt.neuAus.size && pVon.has(pid)) {
         const a = altAuf(stand, pVon.get(pid));
@@ -1639,7 +1640,124 @@ export function planeVorschlag(m, ym, opt = {}) {
      werden nie verändert. Wer wo übernehmen könnte, wird je (Tag, Dienst) einmal mit der Ersatzsuche bestimmt (Auswahl der Versuche; die
      Prüfung selbst ist immer frisch). Kosten vorab angemeldet; höchstens KETTEN_VERSUCHE Versuche. Deterministisch (feste Reihenfolge). */
   const umbesetzenGezielt = (r0) => {
+    const ueberInPlace = kannAufbauInPlace;
     let stand = r0.stand;
+    let workStand = stand;
+    let workPtag = null, workIst = null, workBes = null, workTm = null, workAm = null;
+    if (ueberInPlace) {
+      workStand = { ...r0.stand, abweichungen: { ...r0.stand.abweichungen } };
+      branchenVorabPlan.aktivByM.set(workStand, aktivPlan);
+      if (ptagBasis) {
+        const altPtag = ptagLaufCacheLesen(r0.stand);
+        const abCopy = new Map();
+        if (altPtag) for (const [k, v] of altPtag.abByPerson) abCopy.set(k, new Map(v));
+        workPtag = { basis: ptagBasis, abByPerson: abCopy, minD: altPtag?.minD ?? "\uffff", maxD: altPtag?.maxD ?? "", hasOverride: false, overridePid: null, overrideDay: "", overrideVal: undefined, lastAbPid: KEIN_AB_CACHE, lastAbMap: undefined };
+        ptagLaufCacheSetzen(workStand, workPtag);
+      }
+      if (istCacheAktiv) {
+        const altLauf = istLaufCacheLesen(r0.stand);
+        workIst = { revs: altLauf ? altLauf.revs.slice() : new Int32Array(m.personen.length) };
+        istNeuAnbinden(workStand, workIst.revs);
+      }
+      workBes = besMapFuer(workStand);
+      const oldBes = besMapFuer(r0.stand);
+      for (const [k, v] of oldBes) workBes.set(k, v);
+      if (eAn) ER.erben(r0.stand, workStand, "\u0000");
+      if (!hatPostenPlan) {
+        const oldTm = TAG_MERK.get(r0.stand);
+        workTm = new Map();
+        if (oldTm) {
+          for (const [k, oldEntry] of oldTm) {
+            workTm.set(k, { arr: oldEntry.arr.slice(), extra: oldEntry.extra ? new Map(oldEntry.extra) : null, stand: null, fn: null });
+          }
+        }
+        TAG_MERK.set(workStand, workTm);
+        const oldAm = ALT_MERK.get(r0.stand);
+        workAm = oldAm ? new Map(oldAm) : new Map();
+        ALT_MERK.set(workStand, workAm);
+      }
+      stand = workStand;
+    }
+    const trialSet = (undo, pid, d, wert) => {
+      if (!ueberInPlace) return null;
+      const k = `${pid}|${d}`;
+      const ab = workStand.abweichungen;
+      const hadAb = hat.call(ab, k);
+      const oldAb = ab[k];
+      const neuVal = wert === undefined ? (hat.call(basis, k) ? basis[k] : undefined) : wert;
+      if (neuVal === undefined) delete ab[k]; else ab[k] = neuVal;
+      let hadPAb = false, oldPAb = undefined, oldMinD = "", oldMaxD = "", pAbCreated = false;
+      if (workPtag) {
+        oldMinD = workPtag.minD;
+        oldMaxD = workPtag.maxD;
+        let pAb = workPtag.abByPerson.get(pid);
+        if (!pAb) { pAb = new Map(); workPtag.abByPerson.set(pid, pAb); pAbCreated = true; workPtag.lastAbPid = KEIN_AB_CACHE; workPtag.lastAbMap = undefined; }
+        hadPAb = pAb.has(d);
+        oldPAb = pAb.get(d);
+        if (neuVal === undefined) pAb.delete(d); else pAb.set(d, neuVal);
+        if (neuVal !== undefined) {
+          if (d < workPtag.minD) workPtag.minD = d;
+          if (d > workPtag.maxD) workPtag.maxD = d;
+        }
+      }
+      let istIdx = -1, oldIstRev = 0;
+      if (workIst && d.slice(0, 7) === ym) {
+        const idx = istPIdx.get(pid);
+        if (idx !== undefined) { istIdx = idx; oldIstRev = workIst.revs[idx]; workIst.revs[idx] = ++istNextRev; }
+      }
+      let tmEntry = null, tmArrIdx = -1, oldTmVal = 0, tmHadExtra = false, oldTmExtra = undefined;
+      if (workTm) {
+        tmEntry = workTm.get(pid) || null;
+        if (tmEntry) {
+          const dNr = tagNr(d);
+          const dIdx = Number.isInteger(dNr) ? dNr - arbeitWinStart : -1;
+          if (dIdx >= 0 && dIdx < ARBEIT_WIN_LEN) { tmArrIdx = dIdx; oldTmVal = tmEntry.arr[dIdx]; tmEntry.arr[dIdx] = -1; }
+          else if (tmEntry.extra) { tmHadExtra = tmEntry.extra.has(d); oldTmExtra = tmEntry.extra.get(d); tmEntry.extra.delete(d); }
+        }
+      }
+      const tk = besSchluessel(d);
+      const hadBes = workBes.has(tk);
+      const oldBes = workBes.get(tk);
+      workBes.delete(tk);
+      const oldEr = eAn ? ER.tagVerwerfen(workStand, d) : null;
+      const hadAm = !!(workAm && workAm.has(pid));
+      const oldAm = workAm ? workAm.get(pid) : undefined;
+      if (workAm && workAm.size) workAm.delete(pid);
+      if (zuletzt && zuletzt.stand === workStand && zuletzt.pid === pid && zuletzt.d === d && zuletzt.daId === wert && zuletzt.neuAus.size && pVon.has(pid)) {
+        const a = altAuf(workStand, pVon.get(pid));
+        for (const [f, tageMitBefund] of zuletzt.neuAus) a.set(f, tageMitBefund);
+      }
+      zuletzt = null;
+      undo.push({ k, pid, d, hadAb, oldAb, hadPAb, oldPAb, oldMinD, oldMaxD, pAbCreated, istIdx, oldIstRev, tmEntry, tmArrIdx, oldTmVal, tmHadExtra, oldTmExtra, tk, hadBes, oldBes, oldEr, hadAm, oldAm });
+      return workStand;
+    };
+    const trialUndo = (undo) => {
+      zuletzt = null;
+      const ab = workStand.abweichungen;
+      for (let i = undo.length - 1; i >= 0; i--) {
+        const u = undo[i];
+        if (u.hadAb) ab[u.k] = u.oldAb; else delete ab[u.k];
+        if (workPtag) {
+          if (u.pAbCreated) { workPtag.abByPerson.delete(u.pid); workPtag.lastAbPid = KEIN_AB_CACHE; workPtag.lastAbMap = undefined; }
+          else {
+            const pAb = workPtag.abByPerson.get(u.pid);
+            if (pAb) { if (u.hadPAb) pAb.set(u.d, u.oldPAb); else pAb.delete(u.d); }
+          }
+          workPtag.minD = u.oldMinD;
+          workPtag.maxD = u.oldMaxD;
+        }
+        if (workIst && u.istIdx >= 0) workIst.revs[u.istIdx] = u.oldIstRev;
+        if (workTm) {
+          if (!u.tmEntry) workTm.delete(u.pid);
+          else if (u.tmArrIdx >= 0) u.tmEntry.arr[u.tmArrIdx] = u.oldTmVal;
+          else if (u.tmEntry.extra) { if (u.tmHadExtra) u.tmEntry.extra.set(u.d, u.oldTmExtra); else u.tmEntry.extra.delete(u.d); }
+        }
+        if (u.hadBes) workBes.set(u.tk, u.oldBes); else workBes.delete(u.tk);
+        if (eAn) ER.tagWiederherstellen(workStand, u.d, u.oldEr);
+        if (workAm) { if (u.hadAm) workAm.set(u.pid, u.oldAm); else workAm.delete(u.pid); }
+      }
+      undo.length = 0;
+    };
     const eigene = new Map(r0.eigene), jeP = { ...r0.jeP }, gekappt = new Map(r0.gekappt);
     const kontenVorher = new Map(ctx.konten), medianVorher = ctx.median;
     const zurueckKonten = () => { ctx.konten = kontenVorher; ctx.median = medianVorher; };
@@ -1693,12 +1811,13 @@ export function planeVorschlag(m, ym, opt = {}) {
               if (!leisten(9 * P + VERSUCHE, eigene.size + 1)) { ende = true; break aussen; }
               const vorher = lueckeWert(stand, d) + lueckeWert(stand, E.datum);
               const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
-              let s1 = setze(stand, p.id, E.datum, undefined);
+              const undo = ueberInPlace ? [] : null;
+              let s1 = ueberInPlace ? trialSet(undo, p.id, E.datum, undefined) : setze(stand, p.id, E.datum, undefined);
               const schritte = [{ pid: p.id, d: E.datum }];
-              const zurueck = (x) => vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d })));
+              const zurueck = (x) => { if (ueberInPlace) trialUndo(undo); else vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d }))); };
               const lst = (k) => leisten(k, eigene.size + 1), lstP = pbLeisten(eigene.size + 1);
               if (!einsetzbar(s1, p, d, da, jeP2, lst, lstP)) { zurueck(s1); continue; }
-              s1 = setze(s1, p.id, d, da.id);
+              s1 = ueberInPlace ? trialSet(undo, p.id, d, da.id) : setze(s1, p.id, d, da.id);
               schritte.push({ pid: p.id, d });
               jeP2[p.id] += 1;
               let q = null, n = 0;
@@ -1708,7 +1827,7 @@ export function planeVorschlag(m, ym, opt = {}) {
                 q = x; break;
               }
               if (!q) { zurueck(s1); continue; }
-              s1 = setze(s1, q.id, E.datum, daE.id);
+              s1 = ueberInPlace ? trialSet(undo, q.id, E.datum, daE.id) : setze(s1, q.id, E.datum, daE.id);
               schritte.push({ pid: q.id, d: E.datum });
               jeP2[q.id] = (jeP2[q.id] || 0) + 1;
               const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${E.datum}`));
@@ -1751,14 +1870,15 @@ export function planeVorschlag(m, ym, opt = {}) {
                   if (!leisten(9 * P + 1, eigene.size + 1)) { ende = true; break tagTausch; }
                   const vorher = lueckeWert(stand, d);
                   const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1, [yp.id]: jeP[yp.id] - 1 };
-                  let s1 = setze(setze(stand, p.id, d, undefined), yp.id, d, undefined);
+                  const undo = ueberInPlace ? [] : null;
+                  let s1 = ueberInPlace ? (trialSet(undo, p.id, d, undefined), trialSet(undo, yp.id, d, undefined)) : setze(setze(stand, p.id, d, undefined), yp.id, d, undefined);
                   const schritte = [{ pid: p.id, d }, { pid: yp.id, d }];
-                  const zurueck = (x) => vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d })));
+                  const zurueck = (x) => { if (ueberInPlace) trialUndo(undo); else vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d }))); };
                   const lst = (k) => leisten(k, eigene.size + 1), lstP = pbLeisten(eigene.size + 1);
                   if (!einsetzbar(s1, p, d, da, jeP2, lst, lstP)) { zurueck(s1); continue; }
-                  s1 = setze(s1, p.id, d, da.id); schritte.push({ pid: p.id, d }); jeP2[p.id] += 1;
+                  s1 = ueberInPlace ? trialSet(undo, p.id, d, da.id) : setze(s1, p.id, d, da.id); schritte.push({ pid: p.id, d }); jeP2[p.id] += 1;
                   if (!einsetzbar(s1, yp, d, daE, jeP2, lst, lstP)) { zurueck(s1); continue; }
-                  s1 = setze(s1, yp.id, d, daE.id); schritte.push({ pid: yp.id, d }); jeP2[yp.id] += 1;
+                  s1 = ueberInPlace ? trialSet(undo, yp.id, d, daE.id) : setze(s1, yp.id, d, daE.id); schritte.push({ pid: yp.id, d }); jeP2[yp.id] += 1;
                   const schl = new Set([...eigene.keys()]);
                   const sauber = !verdraengt(bestand, s1, d, schl);
                   const nachher = lueckeWert(s1, d);
@@ -1789,14 +1909,15 @@ export function planeVorschlag(m, ym, opt = {}) {
                   if (!leisten(13 * P + 1, eigene.size + 1)) { ende = true; break tausch; }
                   const vorher = lueckeWert(stand, d) + lueckeWert(stand, E.datum);
                   const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1, [yp.id]: jeP[yp.id] - 1 };
-                  let s1 = setze(setze(stand, p.id, E.datum, undefined), yp.id, d, undefined);
+                  const undo = ueberInPlace ? [] : null;
+                  let s1 = ueberInPlace ? (trialSet(undo, p.id, E.datum, undefined), trialSet(undo, yp.id, d, undefined)) : setze(setze(stand, p.id, E.datum, undefined), yp.id, d, undefined);
                   const schritte = [{ pid: p.id, d: E.datum }, { pid: yp.id, d }];
-                  const zurueck = (x) => vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d })));
+                  const zurueck = (x) => { if (ueberInPlace) trialUndo(undo); else vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d }))); };
                   const lst = (k) => leisten(k, eigene.size + 1), lstP = pbLeisten(eigene.size + 1);
                   if (!einsetzbar(s1, p, d, da, jeP2, lst, lstP)) { zurueck(s1); continue; }
-                  s1 = setze(s1, p.id, d, da.id); schritte.push({ pid: p.id, d }); jeP2[p.id] += 1;
+                  s1 = ueberInPlace ? trialSet(undo, p.id, d, da.id) : setze(s1, p.id, d, da.id); schritte.push({ pid: p.id, d }); jeP2[p.id] += 1;
                   if (!einsetzbar(s1, yp, E.datum, daE, jeP2, lst, lstP)) { zurueck(s1); continue; }
-                  s1 = setze(s1, yp.id, E.datum, daE.id); schritte.push({ pid: yp.id, d: E.datum }); jeP2[yp.id] += 1;
+                  s1 = ueberInPlace ? trialSet(undo, yp.id, E.datum, daE.id) : setze(s1, yp.id, E.datum, daE.id); schritte.push({ pid: yp.id, d: E.datum }); jeP2[yp.id] += 1;
                   const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${E.datum}` && k !== `${yp.id}|${d}`));
                   schl.add(`${p.id}|${d}`); schl.add(`${yp.id}|${E.datum}`);
                   const sauber = !verdraengt(bestand, s1, d, schl) && !verdraengt(bestand, s1, E.datum, schl);
@@ -1840,12 +1961,13 @@ export function planeVorschlag(m, ym, opt = {}) {
               if (!leisten(9 * P + VERSUCHE, eigene.size + 1)) { ende = true; break rep; }
               const vorher = lueckeWert(stand, d) + lueckeWert(stand, E.datum);
               const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
-              let s1 = setze(stand, p.id, E.datum, undefined);
+              const undo = ueberInPlace ? [] : null;
+              let s1 = ueberInPlace ? trialSet(undo, p.id, E.datum, undefined) : setze(stand, p.id, E.datum, undefined);
               const schritte = [{ pid: p.id, d: E.datum }];
-              const zurueck = (x) => vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d })));
+              const zurueck = (x) => { if (ueberInPlace) trialUndo(undo); else vorgabenPlanFortschreiben(ctx.vorgabenBudget, x, stand, schritte.map((c) => ({ personId: c.pid, tag: c.d }))); };
               const lst = (k) => leisten(k, eigene.size + 1), lstP = pbLeisten(eigene.size + 1);
               if (!einsetzbar(s1, p, d, da, jeP2, lst, lstP)) { zurueck(s1); continue; }
-              s1 = setze(s1, p.id, d, da.id);
+              s1 = ueberInPlace ? trialSet(undo, p.id, d, da.id) : setze(s1, p.id, d, da.id);
               schritte.push({ pid: p.id, d });
               jeP2[p.id] += 1;
               let q = null, n = 0;
@@ -1855,7 +1977,7 @@ export function planeVorschlag(m, ym, opt = {}) {
                 q = x; break;
               }
               if (!q) { zurueck(s1); continue; }
-              s1 = setze(s1, q.id, E.datum, daE.id);
+              s1 = ueberInPlace ? trialSet(undo, q.id, E.datum, daE.id) : setze(s1, q.id, E.datum, daE.id);
               schritte.push({ pid: q.id, d: E.datum });
               jeP2[q.id] = (jeP2[q.id] || 0) + 1;
               const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${E.datum}`));
@@ -2256,8 +2378,9 @@ export function planeVorschlag(m, ym, opt = {}) {
     const je = (r) => { const t = eigeneTageJe(r.eigene), x = {}; for (const [pid, l] of t) { const u = taktUeberhang(pid, l); if (u > 0) x[pid] = u; } return x; };
     try { o.diagnose({ takt: { aufbau: je(aufgebaut), ergebnis: je(ergebnis), abgelehnt: taktAbgelehnt }, gezielt: { ...gezielt } }); } catch { /* nur Anzeige */ }
   }
+  const daSortIdx = new Map(m.dienstarten.map((x, idx) => [x.id, idx]));
   const gesetzt = [...ergebnis.eigene.values()].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)
-    || m.dienstarten.findIndex((x) => x.id === a.dienstId) - m.dienstarten.findIndex((x) => x.id === b.dienstId)
+    || (daSortIdx.get(a.dienstId) ?? -1) - (daSortIdx.get(b.dienstId) ?? -1)
     || (String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0));
   /* Einheitenmodus: Tageszuordnung der Springerdienste (planer-einheit.mjs Regel 3a) — die Einheit, deren Lücke der Springer füllt, als
      eigene Liste `tageszuordnungen` (Reihenfolge wie `gesetzt`; die Form der Einträge in `gesetzt` bleibt). Ohne Springerdienst mit

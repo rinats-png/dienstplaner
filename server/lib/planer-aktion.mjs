@@ -232,12 +232,15 @@ function unterbesetztNach(m, eintraege, heute) {
       const aus = [];
       const gesehen = new Set();
       const quote = fachkraftQuoteDienste(m);
+      const besByTag = new Map();
       for (const e of eintraege) {
         const datum = e.schluessel.slice(-10);
         const k = `${datum}|${e.nachher}`;
         if (gesehen.has(k)) continue;
         gesehen.add(k);
-        const b = besetzung(m, datum)[e.nachher];
+        let tagBes = besByTag.get(datum);
+        if (!tagBes) { tagBes = besetzung(m, datum); besByTag.set(datum, tagBes); }
+        const b = tagBes[e.nachher];
         const quoteFehlt = b && quote.size ? fachkraftQuoteLuecke(m, b, quote.get(e.nachher)) : 0;
         if (b && (b.diff < 0 || b.qualFehlt || quoteFehlt > 0)) aus.push({ datum, dienstId: e.nachher, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt, ...(quoteFehlt > 0 ? { quoteFehlt } : {}) });
       }

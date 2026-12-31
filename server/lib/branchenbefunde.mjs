@@ -31,16 +31,16 @@ import { ohneZeiten } from "./schutzpruefung.mjs";
 import { anlagenBefunde, anlagenBedarf, anlagenIndex } from "./modul-anlagen.mjs";
 import { maschinenqualBefunde, maschinenqualIndex } from "./modul-maschinenqual.mjs";
 import { geteilterdienstBefunde } from "./modul-geteilterdienst.mjs";
-import { postenBefunde } from "./modul-posten.mjs";
-import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
-import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
+import { postenBefunde, postenPlanIndex } from "./modul-posten.mjs";
+import { bereichsplanBefunde, bereichsplanIndex } from "./modul-bereichsplan.mjs";
+import { funktionsBefunde, funktionsdienstIndex } from "./modul-funktionsdienst.mjs";
 import { pflegequalBefunde, pflegequalIndex } from "./modul-pflegequal.mjs";
-import { rotationBefunde, rotationWirksam } from "./modul-rotation.mjs";
+import { rotationBefunde, rotationUeberschneidungenIndex, rotationWirksam } from "./modul-rotation.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "./modul-bereitschaftsdienst.mjs";
-import { tourenplanBefunde } from "./modul-tourenplan.mjs";
-import { lagerwellenBefunde } from "./modul-lagerwellen.mjs";
-import { revierkontrolleBefunde } from "./modul-revierkontrolle.mjs";
-import { wechselschichtBefunde } from "./modul-wechselschicht.mjs";
+import { tourenplanBefunde, tourenplanIndex } from "./modul-tourenplan.mjs";
+import { lagerwellenBefunde, lagerwellenIndex } from "./modul-lagerwellen.mjs";
+import { revierkontrolleBefunde, revierkontrolleIndex } from "./modul-revierkontrolle.mjs";
+import { wechselschichtBefunde, wechselschichtIndex } from "./modul-wechselschicht.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -148,12 +148,33 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
      weder schalter.mjs noch modul-berichtigung.mjs (Importzyklus, Umgebung des Fadens). Ohne `nachtraege` dasselbe Objekt;
      in der Sicht der Oberfläche sind sie schon angewandt. */
   const m = typeof nachtraege === "function" ? nachtraege(m0) : m0;
+  const vorabIndex = (cacheName, bauen) => {
+    if (!vorab) return null;
+    let byM = vorab[cacheName];
+    if (!byM) { byM = new WeakMap(); vorab[cacheName] = byM; }
+    let idx = byM.get(m);
+    if (!idx) { idx = bauen(); byM.set(m, idx); }
+    return idx;
+  };
   let aktiv;
-  if (vorab && vorab.aktivByM && module === BRANCHENMODULE) {
-    aktiv = vorab.aktivByM.get(m);
-    if (!aktiv) {
-      aktiv = modulAktivSatz(m, module);
-      vorab.aktivByM.set(m, aktiv);
+  if (vorab) {
+    if (module === BRANCHENMODULE) {
+      if (!vorab.aktivByM) vorab.aktivByM = new WeakMap();
+      aktiv = vorab.aktivByM.get(m);
+      if (!aktiv) {
+        aktiv = modulAktivSatz(m, module);
+        vorab.aktivByM.set(m, aktiv);
+      }
+    } else {
+      let byMod = vorab.aktivByModByM;
+      if (!byMod) { byMod = new WeakMap(); vorab.aktivByModByM = byMod; }
+      let byM = byMod.get(module);
+      if (!byM) { byM = new WeakMap(); byMod.set(module, byM); }
+      aktiv = byM.get(m);
+      if (!aktiv) {
+        aktiv = modulAktivSatz(m, module);
+        byM.set(m, aktiv);
+      }
     }
   } else {
     aktiv = modulAktivSatz(m, module);
@@ -168,13 +189,9 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
   let anlagenIdx = null;
   let anlagenNoetig = false;
   if (anlagenAn) {
-    if (vorab && vorab.anlagenIdxByM) {
-      anlagenIdx = vorab.anlagenIdxByM.get(m);
-      if (!anlagenIdx) { anlagenIdx = anlagenIndex(m); vorab.anlagenIdxByM.set(m, anlagenIdx); }
-    } else {
-      anlagenIdx = anlagenIndex(m);
-    }
-    if (vorab && vorab.anlagenBedarfByMD) {
+    anlagenIdx = vorab ? vorabIndex("anlagenIdxByM", () => anlagenIndex(m)) : anlagenIndex(m);
+    if (vorab) {
+      if (!vorab.anlagenBedarfByMD) vorab.anlagenBedarfByMD = new WeakMap();
       let byD = vorab.anlagenBedarfByMD.get(m);
       if (!byD) { byD = new Map(); vorab.anlagenBedarfByMD.set(m, byD); }
       const bk = `${d}|${da.id}`;
@@ -188,39 +205,49 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
   let maschinenIdx = null;
   let maschinenNoetig = false;
   if (maschinenAn) {
-    if (vorab && vorab.maschinenIdxByM) {
-      maschinenIdx = vorab.maschinenIdxByM.get(m);
-      if (!maschinenIdx) { maschinenIdx = maschinenqualIndex(m); vorab.maschinenIdxByM.set(m, maschinenIdx); }
-    } else {
-      maschinenIdx = maschinenqualIndex(m);
-    }
+    maschinenIdx = vorab ? vorabIndex("maschinenIdxByM", () => maschinenqualIndex(m)) : maschinenqualIndex(m);
     maschinenNoetig = maschinenIdx.anlagen.length > 0;
   }
   const pflegeBrauchtVoll = typeof qualGueltig === "function" && pflegeAn && typeof personenImDienstBasis !== "function";
   const brauchtBesetzung = anlagenNoetig || maschinenNoetig || (typeof einheitAm === "function" && bereichsAn)
     || (typeof qualGueltig === "function" && (postenAn || funktionAn)) || pflegeBrauchtVoll;
-  const personen = brauchtBesetzung ? (personenImDienst(d, da.id) || []).filter((p) => p && typeof p === "object") : [];
-  const auswerten = (r, kontext) => pruefeRegel(r, kontext);
+  let personen = [];
+  if (brauchtBesetzung) {
+    const rohPersonen = personenImDienst(d, da.id) || [];
+    if (vorab && Array.isArray(rohPersonen)) {
+      if (!vorab.gefiltertByArr) vorab.gefiltertByArr = new WeakMap();
+      let gefiltert = vorab.gefiltertByArr.get(rohPersonen);
+      if (!gefiltert) {
+        gefiltert = rohPersonen.filter((p) => p && typeof p === "object");
+        vorab.gefiltertByArr.set(rohPersonen, gefiltert);
+      }
+      personen = gefiltert;
+    } else {
+      personen = rohPersonen.filter((p) => p && typeof p === "object");
+    }
+  }
+  const auswerten = pruefeRegel;
   /* W14-Sister: Qualifikationsabläufe am Einsatztag d prüfen, nicht an heute (wie tourenplan/lagerwellen). */
 
+  let bIndex = null;
   const bereitschaft = [];
   if (person && person.id !== undefined && bdAn) {
-    let bIndex = null;
-    if (vorab && vorab.bdIndexByM) {
-      bIndex = vorab.bdIndexByM.get(m);
-      if (!bIndex) { bIndex = bereitschaftIndex(m); vorab.bdIndexByM.set(m, bIndex); }
-    } else {
-      bIndex = bereitschaftIndex(m);
-    }
+    bIndex = vorab ? vorabIndex("bdIndexByM", () => bereitschaftIndex(m)) : bereitschaftIndex(m);
     const pid = String(person.id);
     if (bIndex.nachPerson.has(pid)) {
       const daById = typeof dienstAm === "function"
-        ? new Map((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter(Boolean).map((x) => [x.id, x]))
+        ? (vorab
+          ? vorabIndex("daByIdByM", () => new Map((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter(Boolean).map((x) => [x.id, x])))
+          : new Map((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter(Boolean).map((x) => [x.id, x])))
         : null;
+      const tagCache = daById ? new Map() : null;
       const regTag = daById
         ? (_pid, tag) => {
+          if (tagCache.has(tag)) return tagCache.get(tag);
           const xx = tag === d ? da : (() => { const sid = dienstAm(person, tag); return sid ? daById.get(sid) : null; })();
-          return xx && !ohneZeiten(xx) && !ruhezeitAusgenommen(xx) ? Math.max(0, Math.round(dauerAm(tag, xx) * 60)) : 0;
+          const min = xx && !ohneZeiten(xx) && !ruhezeitAusgenommen(xx) ? Math.max(0, Math.round(dauerAm(tag, xx) * 60)) : 0;
+          tagCache.set(tag, min);
+          return min;
         }
         : undefined;
       const regWoche = regTag
@@ -247,20 +274,38 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
   }
 
   let pflegeIdx = null;
-  if (typeof qualGueltig === "function" && pflegeAn && vorab && vorab.pflegeIdxByM) {
-    pflegeIdx = vorab.pflegeIdxByM.get(m);
-    if (!pflegeIdx) { pflegeIdx = pflegequalIndex(m); vorab.pflegeIdxByM.set(m, pflegeIdx); }
+  if (typeof qualGueltig === "function" && pflegeAn && vorab) {
+    if (vorab.pflegeIdxByM) {
+      pflegeIdx = vorab.pflegeIdxByM.get(m);
+      if (!pflegeIdx) { pflegeIdx = pflegequalIndex(m); vorab.pflegeIdxByM.set(m, pflegeIdx); }
+    } else {
+      pflegeIdx = vorabIndex("pflegeIdxByM", () => pflegequalIndex(m));
+    }
   }
+  const bereichsIdx = typeof einheitAm === "function" && bereichsAn && vorab ? vorabIndex("bereichsIdxByM", () => bereichsplanIndex(m)) : null;
+  const postenIdx = typeof qualGueltig === "function" && postenAn && vorab ? vorabIndex("postenIdxByM", () => postenPlanIndex(m)) : null;
+  const funktionsIdx = typeof qualGueltig === "function" && funktionAn && vorab ? vorabIndex("funktionsIdxByM", () => funktionsdienstIndex(m)) : null;
+
   let rotationList = null;
   if (rotationAn !== false && person && person.id !== undefined && typeof d === "string" && d) {
-    if (vorab && vorab.rotationByM && module === BRANCHENMODULE) {
-      let byKey = vorab.rotationByM.get(m);
-      if (!byKey) { byKey = new Map(); vorab.rotationByM.set(m, byKey); }
+    const rotUeberIdx = vorab ? vorabIndex("rotationUeberByM", () => rotationUeberschneidungenIndex(m.rotationen)) : null;
+    if (vorab) {
+      let rotMap;
+      if (module === BRANCHENMODULE) {
+        if (!vorab.rotationByM) vorab.rotationByM = new WeakMap();
+        rotMap = vorab.rotationByM;
+      } else {
+        if (!vorab.rotationByModByM) vorab.rotationByModByM = new WeakMap();
+        rotMap = vorab.rotationByModByM.get(module);
+        if (!rotMap) { rotMap = new WeakMap(); vorab.rotationByModByM.set(module, rotMap); }
+      }
+      let byKey = rotMap.get(m);
+      if (!byKey) { byKey = new Map(); rotMap.set(m, byKey); }
       const rk = `${person.id}|${d}`;
       rotationList = byKey.get(rk);
-      if (!rotationList) { rotationList = rotationBefunde(m, { module, personId: person.id, tag: d }); byKey.set(rk, rotationList); }
+      if (!rotationList) { rotationList = rotationBefunde(m, { module, personId: person.id, tag: d, index: rotUeberIdx }); byKey.set(rk, rotationList); }
     } else {
-      rotationList = rotationBefunde(m, { module, personId: person.id, tag: d });
+      rotationList = rotationBefunde(m, { module, personId: person.id, tag: d, index: rotUeberIdx });
     }
   }
 
@@ -273,9 +318,18 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     const norm = (liste) => (Array.isArray(liste) ? liste : [])
       .filter((b) => b && typeof b === "object")
       .map((b) => ({ ...b, art: "branche", regel: b.regel || "branche", stufe: "hinweis" }));
-    if (vorab && module === BRANCHENMODULE) {
-      let byM = vorab[cacheName];
-      if (!byM) { byM = new Map(); vorab[cacheName] = byM; }
+    if (vorab) {
+      let byM;
+      if (module === BRANCHENMODULE) {
+        byM = vorab[cacheName];
+        if (!byM) { byM = new WeakMap(); vorab[cacheName] = byM; }
+      } else {
+        const modCacheName = `${cacheName}ByMod`;
+        let byMod = vorab[modCacheName];
+        if (!byMod) { byMod = new WeakMap(); vorab[modCacheName] = byMod; }
+        byM = byMod.get(module);
+        if (!byM) { byM = new WeakMap(); byMod.set(module, byM); }
+      }
       let byD = byM.get(m);
       if (!byD) { byD = new Map(); byM.set(m, byD); }
       let cached = byD.get(d);
@@ -284,21 +338,25 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     }
     return norm(rechnen());
   };
+  const tourenIdx = tourenAn && vorab ? vorabIndex("tourenIdxByM", () => tourenplanIndex(m)) : null;
+  const lagerIdx = lagerAn && vorab ? vorabIndex("lagerIdxByM", () => lagerwellenIndex(m)) : null;
+  const revierIdx = revierAn && vorab ? vorabIndex("revierIdxByM", () => revierkontrolleIndex(m)) : null;
+  const wechselIdx = wechselAn && vorab ? vorabIndex("wechselIdxByM", () => wechselschichtIndex(m)) : null;
   const z3Befunde = [
-    ...tagesModulBefunde(tourenAn, "tourenByM", () => tourenplanBefunde(m, d, { module, qualGueltig })),
-    ...tagesModulBefunde(lagerAn, "lagerByM", () => lagerwellenBefunde(m, d, { module, qualGueltig })),
-    ...tagesModulBefunde(revierAn, "revierByM", () => revierkontrolleBefunde(m, d, { module, qualGueltig })),
-    ...tagesModulBefunde(wechselAn, "wechselByM", () => wechselschichtBefunde(m, d, { module })),
+    ...tagesModulBefunde(tourenAn, "tourenByM", () => tourenplanBefunde(m, d, { module, qualGueltig, index: tourenIdx })),
+    ...tagesModulBefunde(lagerAn, "lagerByM", () => lagerwellenBefunde(m, d, { module, qualGueltig, index: lagerIdx })),
+    ...tagesModulBefunde(revierAn, "revierByM", () => revierkontrolleBefunde(m, d, { module, qualGueltig, index: revierIdx })),
+    ...tagesModulBefunde(wechselAn, "wechselByM", () => wechselschichtBefunde(m, d, { module, index: wechselIdx })),
   ];
 
   const basisBefunde = [
     ...(anlagenNoetig ? anlagenBefunde(m, d, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten, module, index: anlagenIdx }) : []),
     ...(maschinenNoetig ? maschinenqualBefunde(m, d, da.id, personen, { auswerten, stand: kompetenzStand, module, index: maschinenIdx }) : []),
     ...(geteiltAn !== false || da.zweiterAbschnitt ? geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module }) : []),
-    ...(typeof einheitAm === "function" && bereichsAn ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module }) : []),
-    ...(typeof qualGueltig === "function" && postenAn ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: d, module }) : []),
+    ...(typeof einheitAm === "function" && bereichsAn ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module, index: bereichsIdx }) : []),
+    ...(typeof qualGueltig === "function" && postenAn ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: d, module, index: postenIdx }) : []),
     /* WP-19.8 (F2 a): Besetzung und Qualifikation im Funktionsbereich der Person — Hinweis, sperrt nie; ohne Einteilung der Person nichts. */
-    ...(typeof qualGueltig === "function" && funktionAn ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: d, module }) : []),
+    ...(typeof qualGueltig === "function" && funktionAn ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: d, module, index: funktionsIdx }) : []),
     /* W21-P (Q3 b): Besetzung nach Qualifikationsniveau gegen die Mindestwerte des Betriebs — leer (0) = keine Prüfung, nur Hinweis. */
     ...(typeof qualGueltig === "function" && pflegeAn ? pflegequalBefunde(m, da, d, person, pflegePersonen, { auswerten, qualGueltig, heute: d || heute, module, index: pflegeIdx }) : []),
     ...bereitschaft,

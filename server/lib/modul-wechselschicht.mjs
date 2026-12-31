@@ -546,6 +546,39 @@ const personInaktivAm = (p, d) => {
 };
 
 /**
+ * Einmaliger Index für Wechselschicht-Prüfungen (gruppiert aktive `wechselPlan`-Einträge je Tag in O(E)).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function wechselschichtIndex(m) {
+  const gruppen = Array.isArray(m && m.wechselgruppen) ? m.wechselgruppen.filter(istObjekt) : [];
+  const personenMap = new Map((Array.isArray(m && m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  /** @type {Map<string, { pid: string, gruppe: string, phase: number }[]>} */
+  const nachTag = new Map();
+  const plan = istObjekt(m && m.wechselPlan) ? m.wechselPlan : null;
+  if (plan) {
+    const keys = Object.keys(plan);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      const sep = k.lastIndexOf("|");
+      if (sep < 1) continue;
+      const pid = k.slice(0, sep);
+      const d = k.slice(sep + 1);
+      if (!echterWechselschichtTag(d)) continue;
+      const e = wechselPlanEintrag(plan[k]);
+      if (!e) continue;
+      const p = personenMap.get(pid);
+      if (personenMap.size && !p) continue;
+      if (personInaktivAm(p, d)) continue;
+      let l = nachTag.get(d);
+      if (!l) { l = []; nachTag.set(d, l); }
+      l.push({ pid, gruppe: e.gruppe, phase: e.phase });
+    }
+  }
+  return { mandant: m, gruppen, personenMap, nachTag };
+}
+
+/**
  * Erzeugt vorläufige, nicht-blockierende Hinweise für das Modul `wechselschicht`:
  *   - Rückwärtswechsel (`N→S`, `N→F`, `S→F`)
  *   - Überschreitung der betrieblichen Nachtschichtfolge (`maxNachtschichtfolge`)
@@ -555,13 +588,14 @@ const personInaktivAm = (p, d) => {
  * Inaktives Modul → `[]` (fail-closed). Keine PII in den Meldungstexten.
  * @param {any} m
  * @param {string} tag Kalendertag JJJJ-MM-TT
- * @param {{ module?: readonly any[], periodeTage?: number, toleranzProzentpunkte?: number }} [opt]
+ * @param {{ module?: readonly any[], periodeTage?: number, toleranzProzentpunkte?: number, index?: ReturnType<typeof wechselschichtIndex> | null }} [opt]
  * @returns {any[]}
  */
 export function wechselschichtBefunde(m, tag, opt = {}) {
   const registry = opt.module === undefined ? BRANCHENMODULE : opt.module;
   if (!m || !echterWechselschichtTag(tag) || !modulAktiv(m, "wechselschicht", registry)) return [];
-  const gruppen = Array.isArray(m.wechselgruppen) ? m.wechselgruppen.filter(istObjekt) : [];
+  const idx = opt && opt.index && opt.index.mandant === m ? opt.index : null;
+  const gruppen = idx ? idx.gruppen : (Array.isArray(m.wechselgruppen) ? m.wechselgruppen.filter(istObjekt) : []);
   if (!gruppen.length) return [];
 
   const periodeRoh = opt.periodeTage === undefined ? WECHSELSCHICHT_STANDARD_PERIODE : opt.periodeTage;
@@ -572,9 +606,6 @@ export function wechselschichtBefunde(m, tag, opt = {}) {
     ? opt.toleranzProzentpunkte
     : WECHSELSCHICHT_STANDARD_TOLERANZ;
 
-  const plan = istObjekt(m.wechselPlan) ? m.wechselPlan : {};
-  const personenMap = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
-
   const rRotation = REGEL_MAP.get("WECHSEL-ROTATION-01");
   const rGruppe = REGEL_MAP.get("WECHSEL-GRUPPE-01");
   const rNacht = REGEL_MAP.get("WECHSEL-NACHTBLOCK-01");
@@ -582,29 +613,53 @@ export function wechselschichtBefunde(m, tag, opt = {}) {
   /* Zuordnungen einmal nach Gruppe und Tag indexieren. */
   const besetztAmTag = new Map();
   const personenJeGruppePeriode = new Map();
-  const periodeEnde = addDays(tag, periodeTage - 1);
-  for (const [k, v] of Object.entries(plan)) {
-    const sep = k.lastIndexOf("|");
-    if (sep < 1) continue;
-    const pid = k.slice(0, sep);
-    const d = k.slice(sep + 1);
-    if (!echterWechselschichtTag(d)) continue;
-    const e = wechselPlanEintrag(v);
-    if (!e) continue;
-    const p = personenMap.get(pid);
-    if (personenMap.size && !p) continue;
-    if (personInaktivAm(p, d)) continue;
-    if (d === tag) {
-      let set = besetztAmTag.get(e.gruppe);
-      if (!set) { set = new Set(); besetztAmTag.set(e.gruppe, set); }
-      set.add(pid);
+  if (idx) {
+    for (let i = 0; i < periodeTage; i += 1) {
+      const d = addDays(tag, i);
+      const list = idx.nachTag.get(d);
+      if (!list) continue;
+      const istStichtag = i === 0;
+      for (let j = 0; j < list.length; j += 1) {
+        const entry = list[j];
+        if (istStichtag) {
+          let set = besetztAmTag.get(entry.gruppe);
+          if (!set) { set = new Set(); besetztAmTag.set(entry.gruppe, set); }
+          set.add(entry.pid);
+        }
+        let pMap = personenJeGruppePeriode.get(entry.gruppe);
+        if (!pMap) { pMap = new Map(); personenJeGruppePeriode.set(entry.gruppe, pMap); }
+        let tMap = pMap.get(entry.pid);
+        if (!tMap) { tMap = new Map(); pMap.set(entry.pid, tMap); }
+        tMap.set(d, entry.phase);
+      }
     }
-    if (d >= tag && d <= periodeEnde) {
-      let pMap = personenJeGruppePeriode.get(e.gruppe);
-      if (!pMap) { pMap = new Map(); personenJeGruppePeriode.set(e.gruppe, pMap); }
-      let tMap = pMap.get(pid);
-      if (!tMap) { tMap = new Map(); pMap.set(pid, tMap); }
-      tMap.set(d, e.phase);
+  } else {
+    const plan = istObjekt(m.wechselPlan) ? m.wechselPlan : {};
+    const personenMap = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+    const periodeEnde = addDays(tag, periodeTage - 1);
+    for (const [k, v] of Object.entries(plan)) {
+      const sep = k.lastIndexOf("|");
+      if (sep < 1) continue;
+      const pid = k.slice(0, sep);
+      const d = k.slice(sep + 1);
+      if (!echterWechselschichtTag(d)) continue;
+      const e = wechselPlanEintrag(v);
+      if (!e) continue;
+      const p = personenMap.get(pid);
+      if (personenMap.size && !p) continue;
+      if (personInaktivAm(p, d)) continue;
+      if (d === tag) {
+        let set = besetztAmTag.get(e.gruppe);
+        if (!set) { set = new Set(); besetztAmTag.set(e.gruppe, set); }
+        set.add(pid);
+      }
+      if (d >= tag && d <= periodeEnde) {
+        let pMap = personenJeGruppePeriode.get(e.gruppe);
+        if (!pMap) { pMap = new Map(); personenJeGruppePeriode.set(e.gruppe, pMap); }
+        let tMap = pMap.get(pid);
+        if (!tMap) { tMap = new Map(); pMap.set(pid, tMap); }
+        tMap.set(d, e.phase);
+      }
     }
   }
 
@@ -702,8 +757,12 @@ export function wechselschichtBefunde(m, tag, opt = {}) {
           if (bf) befunde.push(bf);
         }
         if (quoten.length >= 2) {
-          const minQ = Math.min(...quoten);
-          const maxQ = Math.max(...quoten);
+          let minQ = quoten[0];
+          let maxQ = quoten[0];
+          for (let qi = 1; qi < quoten.length; qi += 1) {
+            if (quoten[qi] < minQ) minQ = quoten[qi];
+            if (quoten[qi] > maxQ) maxQ = quoten[qi];
+          }
           if (maxQ - minQ > toleranz) {
             const bf = alsEinteilungsBefund(rGruppe, {
               zustand: "verletzt",

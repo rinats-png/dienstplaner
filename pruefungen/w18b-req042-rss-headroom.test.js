@@ -444,7 +444,7 @@ describe("W18B — Goldene SHA-256-Äquivalenz (W18A) & unveränderte Schutzgren
     expect(sha256(r5k)).toBe("7270e41db91057043e19eaa2606ef4d0da6a63a98f617eb51acd2bf3c3c52931");
 
     expect(MINDEST_MAX).toBe(999);
-    expect(AUSFALL_GRENZEN.personen).toBe(2000);
+    expect(AUSFALL_GRENZEN.personen).toBe(3000);
     expect(KANDIDATEN_MAX).toBe(10);
   }, 60000);
 });

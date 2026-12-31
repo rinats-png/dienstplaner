@@ -5,6 +5,7 @@
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
 import { ausgabePruefen, P02_GRUENDE } from "../server/lib/intelligence/gateway/pruefer.mjs";
+import { GEMINI_SYSTEM_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { erzeugeAudit, ereignisBereinigen } from "../server/lib/intelligence/gateway/audit.mjs";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
@@ -226,9 +227,16 @@ describe("W31-09: 54-F10 Diagnose-Matrix (len ≈ 68, hasCommaSep: true, keine b
       "kapazitaetStunden beträgt 140,8 h, qualOhneReserve beträgt 0.",
       "kapazitaetStunden beträgt 140,8 Stunden, qualOhneReserve beträgt 0.",
       "qualOhneReserve beträgt 0, kapazitaetStunden beträgt 140,8 Stunden.",
+      "kapazitaetStunden beträgt 140,8 h. qualOhneReserve beträgt 0.",
+      "kapazitaetStunden betragen 140,8 h. qualOhneReserve beträgt 0.",
+      "kapazitaetStunden betragen 140,8, qualOhneReserve beträgt 0.",
+      "qualOhneReserve beträgt 0, kapazitaetStunden betragen 140,8 h.",
     ]) {
       expect(ausgabePruefen({ ausgabe: { text: okText }, paket: F10_PAKET, sperrliste: SPERR }).ok, okText).toBe(true);
     }
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("Punkt oder Semikolon");
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("qualOhneReserve");
+    expect(GEMINI_SYSTEM_ANWEISUNG).toContain("unterbesetzt");
   });
 
   it("klassifiziert wahrscheinliche 54-F10 P-02-Kandidaten präzise und blockiert Komma-Einheiten-Bypässe weiter", () => {
@@ -237,10 +245,16 @@ describe("W31-09: 54-F10 Diagnose-Matrix (len ≈ 68, hasCommaSep: true, keine b
       ["einheit", "kapazitaetStunden beträgt 140,8, qualOhneReserve beträgt 0, einheit."],
       ["einheit", "kapazitaetStunden beträgt 140,8, qualOhneReserve beträgt 0, einheit.pool ist nein."],
       ["einheit", "kapazitaetStunden beträgt 140,8, qualOhneReserve liegt bei 0."],
+      ["einheit", "qualOhneReserve beträgt 0 Stunden."],
+      ["einheit", "qualOhneReserve beträgt 0 Dienste."],
+      ["einheit", "qualOhneReserve beträgt 0, kein Pool."],
       ["feldbindung", "Die Kapazität beträgt 140,8, qualOhneReserve beträgt 0."],
+      ["feldbindung", "Die Kapazität betragen 140,8."],
+      ["feldbindung", "Es betragen 140,8."],
       ["einheit", "140,8, Euro."],
       ["einheit", "0, Sekunden."],
       ["bool", "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.pool: true."],
+      ["bool", "einheit.pool betragen true."],
       ["vorzeichenwort", "kapazitaetStunden beträgt 140,8, qualOhneReserve beträgt 0, positiv."],
     ];
     for (const [grund, t] of kandidaten) {

@@ -94,9 +94,9 @@ const MONAT_EXAKT_RE = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const PAKET_SCHLUESSEL_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/i;
 const PAKET_FAKT_SCHLUESSEL_RE = /^[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+)+$/;
 const FUNKTION_ID_RE = /^F(?:1[0-8]|[1-9]|7[AB])$/;
-const KOMMA_LISTE_FORTSETZUNG = /^,\s+\p{L}(?:[^,.;!?\n]|\.(?=\S)){0,79}?(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*[-−–+]?\d/u;
-const KOMMA_LISTE_BOOL_FORTSETZUNG = /^,\s+([a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false|wahr|falsch)(?=[,.;!?)\s]|$)/iu;
-const BOOL_AUSSAGE_GLOBAL = /(?<![\p{L}\p{N}_.-])([a-zäöüß][a-z0-9äöüß_-]*(?:\.[a-z0-9äöüß_-]+)*)(?::|\s+(?:beträgt|betraegt|ist|sind)\b)\s*(true|false|wahr|falsch)(?=[,.;!?)\s]|$)/giu;
+const KOMMA_LISTE_FORTSETZUNG = /^,\s+\p{L}(?:[^,.;!?\n]|\.(?=\S)){0,79}?(?::|\s+(?:beträgt|betraegt|betragen|ist|sind)\b)\s*[-−–+]?\d/u;
+const KOMMA_LISTE_BOOL_FORTSETZUNG = /^,\s+([a-z][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+)(?::|\s+(?:beträgt|betraegt|betragen|ist|sind)\b)\s*(true|false|wahr|falsch)(?=[,.;!?)\s]|$)/iu;
+const BOOL_AUSSAGE_GLOBAL = /(?<![\p{L}\p{N}_.-])([a-zäöüß][a-z0-9äöüß_-]*(?:\.[a-z0-9äöüß_-]+)*)(?::|\s+(?:beträgt|betraegt|betragen|ist|sind)\b)\s*(true|false|wahr|falsch)(?=[,.;!?)\s]|$)/giu;
 const F16_ERLAUBTE_FOLGEWOERTER = new Set([
   "dienste", "dienst",
   "nachtdienste", "nachtdienst",
@@ -597,7 +597,7 @@ export function ausgabePruefen(o) {
 }
 
 /* Wörter, die nach einer Zahl stehen dürfen, ohne eine Einheit zu sein. */
-const FUNKTIONSWORT = new Set(["und", "oder", "bis", "sowie", "zu", "von", "am", "im", "um", "nach", "vor", "auf", "ab", "in", "laut", "bei", "für", "fuer", "ist", "war", "sind", "beträgt", "betraegt"]);
+const FUNKTIONSWORT = new Set(["und", "oder", "bis", "sowie", "zu", "von", "am", "im", "um", "nach", "vor", "auf", "ab", "in", "laut", "bei", "für", "fuer", "ist", "war", "sind", "beträgt", "betraegt", "betragen"]);
 /* Schwache Richtungswörter (Überstunden, Mehrarbeit, unter/über Soll, fehlen, zu wenig …): nur zusammen mit einer Zahl verdächtig. */
 const RICHTUNGSWORT = /(?<![\p{L}])(?:[üu]e?berstunden|minusstunden|plusstunden|mehrstunden|minderstunden|mehrarbeit|minderarbeit|unterdeckung|[üu]e?berdeckung|(?:[üu]e?ber|unter)\s+(?:dem\s+)?soll|soll\s+(?:unter|über|ueber)\w*|fehl\p{L}*|zu\s+(?:wenig|viel)|rote[nr]?\s+zahlen|unterschritt\p{L}*|[üu]e?berschritt\p{L}*|unterschreit\p{L}*|[üu]e?berschreit\p{L}*|abbau|aufbau|ausgleich\p{L}*|abgebaut|aufgebaut)(?![\p{L}])/iu;
 const VORZEICHENWORT = /(?<![\p{L}])(?:defizit\p{L}*|[üu]e?berschuss\p{L}*|negativ\p{L}*|positiv\p{L}*|guthaben|fehlbetrag|r[üu]e?ckstand|schulden)(?![\p{L}])/iu;
@@ -674,7 +674,7 @@ function zahlenPruefen(rest, erlaubt, p02) {
     /* Eine Zahl, die im Paket eine Einheit hat, steht entweder mit dieser Einheit oder direkt hinter dem Feldnamen
        („ruhezeit.ist 660“, „plan.stunden: 30“, „Plan.Stunden beträgt 30“, „Legalitaet wochenstunden: 30“) — nie nackt („Alter 660“). */
     if (erlaubt.feldZahlen.has(z) && !erlaubt.ohneEinheit.has(z)) {
-      const vor = mitVz.slice(0, m.index).replace(/\s+(?:beträgt|betraegt|ist|sind)\s*$/iu, " ");
+      const vor = mitVz.slice(0, m.index).replace(/\s+(?:beträgt|betraegt|betragen|ist|sind)\s*$/iu, " ");
       const felder = erlaubt.feldZahlen.get(z);
       const davor = (vor.match(/(\S+)\s*$/) || ["", ""])[1].replace(/[:,;]+$/, "").toLowerCase();
       const paarM = vor.match(/(\S+)\s+(\S+)\s*$/);

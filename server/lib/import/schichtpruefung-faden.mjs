@@ -21,8 +21,11 @@
    ========================================================================== */
 import { Worker } from "node:worker_threads";
 import { SCHICHTPRUEFUNG_MARKE } from "./schichtpruefung-worker.mjs";
+import { fadenSlotNehmen, idleFadenRaeumen, FADEN_GRUNDLAST_MB } from "../faden-budget.mjs";
 
 export const PRUEF_FADEN = Object.freeze({ gleichzeitig: 1, laufzeitMs: 15000, speicherMb: 128, jungMb: 16 });
+/** Sicherheitsfrist (ms) für die Freigabe des Speicherbudgets, falls `w.terminate()` in nativem Code hängt. */
+const PRUEF_BUDGET_TERMINATE_MS = 5000;
 /** Schalter, die die Importkette der Prüfung liest (sonst nichts). */
 export const UMGEBUNG_ERLAUBT = Object.freeze(["CENTRIC_NOTRUF_JE_STUNDE"]);
 export const PRUEF_WORKER_DATEI = new URL("./schichtpruefung-worker.mjs", import.meta.url);
@@ -47,21 +50,42 @@ const umgebung = () => {
 export function schichtPruefungImFaden(eingabe) {
   const g = { ...PRUEF_FADEN, ...(_pruefhaken.grenzen || {}) };
   if (laufend >= g.gleichzeitig) return Promise.resolve({ ok: false, code: "ZU_VIEL_GLEICHZEITIG" });
+  const pruefMb = g.speicherMb + 1.5 * g.jungMb + 8 + FADEN_GRUNDLAST_MB;
+  const budgetFrei = fadenSlotNehmen("pruef", pruefMb);
+  if (!budgetFrei) {
+    idleFadenRaeumen();
+    return Promise.resolve({ ok: false, code: "ZU_VIEL_GLEICHZEITIG" });
+  }
   laufend += 1;
   return new Promise((loesen) => {
-    let fertig = false, w = null, uhr = null, freigegeben = false;
+    let fertig = false, w = null, uhr = null, freigegeben = false, budgetTerminiert = false;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let budgetTimer = null;
     const frei = () => { if (freigegeben) return; freigegeben = true; laufend = Math.max(0, laufend - 1); };
-    /* CI #690: Der Platz wird VOR der Antwort frei, wenn der Faden nicht mehr rechnet (Ergebnis, eigene Fehlermeldung,
+    const speicherFrei = () => {
+      if (budgetTimer) { clearTimeout(budgetTimer); budgetTimer = null; }
+      budgetFrei();
+    };
+    const terminieren = () => {
+      if (budgetTerminiert) return;
+      budgetTerminiert = true;
+      if (!w) { frei(); speicherFrei(); return; }
+      budgetTimer = setTimeout(speicherFrei, PRUEF_BUDGET_TERMINATE_MS);
+      budgetTimer.unref();
+      w.terminate().then(() => { frei(); speicherFrei(); }, () => { frei(); speicherFrei(); });
+    };
+    /* CI #690: Der Platz `laufend` wird VOR der Antwort frei, wenn der Faden nicht mehr rechnet (Ergebnis, eigene Fehlermeldung,
        Absturz, Speicherabbruch). Vorher erst nach terminate() (asynchron): eine Anfrage direkt nach einer fertigen Prüfung
-       bekam 503 ZU_VIEL_GLEICHZEITIG. Nur beim Zeitlimit rechnet der Faden noch — dann bleibt der Platz belegt, bis er
-       beendet ist (sonst liefen zwei rechnende Fäden). */
+       bekam 503 ZU_VIEL_GLEICHZEITIG. Nur beim Zeitlimit rechnet der Faden noch — dann bleibt `laufend` belegt, bis er
+       beendet ist (sonst liefen zwei rechnende Fäden). Das gemeinsame Speicherbudget (`faden-budget.mjs`) wird erst nach
+       terminate() (oder nach 5 s Sicherheitsfrist) freigegeben. */
     const ende = (r, { rechnetNoch = false } = {}) => {
       if (fertig) return;
       fertig = true;
       if (uhr) clearTimeout(uhr);
       if (!rechnetNoch) frei();
       loesen(r);
-      if (w) w.terminate().then(frei, frei); else frei();
+      terminieren();
     };
     try {
       w = new Worker(_pruefhaken.datei || PRUEF_WORKER_DATEI, {
@@ -80,6 +104,6 @@ export function schichtPruefungImFaden(eingabe) {
       else ende({ ok: false, code: n && typeof n.code === "string" && /^PRUEFUNG_[A-Z_]+$/.test(n.code) ? n.code : "PRUEFUNG_FEHLGESCHLAGEN" });
     });
     w.on("error", (e) => ende({ ok: false, code: e && e.code === "ERR_WORKER_OUT_OF_MEMORY" ? "PRUEFUNG_SPEICHERLIMIT" : "PRUEFUNG_FEHLGESCHLAGEN" }));
-    w.on("exit", () => { if (!fertig) { fertig = true; if (uhr) clearTimeout(uhr); frei(); loesen({ ok: false, code: "PRUEFUNG_FEHLGESCHLAGEN" }); } });
+    w.on("exit", () => { if (!fertig) { fertig = true; if (uhr) clearTimeout(uhr); frei(); loesen({ ok: false, code: "PRUEFUNG_FEHLGESCHLAGEN" }); terminieren(); } });
   });
 }

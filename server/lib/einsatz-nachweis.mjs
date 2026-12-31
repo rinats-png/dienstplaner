@@ -88,11 +88,21 @@ export function nachweiseRaeumen(liste, { stichtag = null, anonym = new Set() } 
  */
 export function nachweiseErgaenzen(liste, gesichert, { stichtag = null, anonym = new Set(), personen }) {
   const da = new Set(liste.map((e) => e.id));
-  const fehlend = (Array.isArray(gesichert) ? gesichert : []).filter((e) => e && typeof e.id === "string" && !da.has(e.id)
-    && personen.has(String(e.personId)) && Number.isFinite(Date.parse(e.endeAm))
+  const aktivNachPerson = new Map();
+  for (const x of liste) {
+    if (!x || x.status === "abgelehnt") continue;
+    const pid = String(x.personId);
+    let arr = aktivNachPerson.get(pid);
+    if (!arr) { arr = []; aktivNachPerson.set(pid, arr); }
+    arr.push(x);
+  }
+  const fehlend = (Array.isArray(gesichert) ? gesichert : []).filter((e) => {
+    if (!e || typeof e.id !== "string" || da.has(e.id) || !personen.has(String(e.personId)) || !Number.isFinite(Date.parse(e.endeAm))) return false;
+    if (e.status === "abgelehnt") return true;
     /* Inzwischen für dieselbe Zeit neu erfasst: der heutige Eintrag gilt. */
-    && !liste.some((x) => x.personId === e.personId && x.status !== "abgelehnt" && e.status !== "abgelehnt"
-      && x.startAm < e.endeAm && e.startAm < x.endeAm));
+    const arr = aktivNachPerson.get(String(e.personId));
+    return !arr || !arr.some((x) => x.startAm < e.endeAm && e.startAm < x.endeAm);
+  });
   const neu = nachweiseRaeumen(fehlend, { stichtag, anonym }).liste.slice(0, Math.max(0, NACHWEISE_MAX - liste.length));
   return { liste: neu.length ? [...liste, ...neu] : liste, ergaenzt: neu.length };
 }

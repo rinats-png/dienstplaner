@@ -13,7 +13,7 @@
    2  Sitzung: Rolle, Person, Raum, Betrieb nur aus der Sitzung.
    3  Funktion (F1/F2) und Rolle gegen die Positivliste (leitung, planer), dann Freigabe der Funktion.
    4  Anfrage: genau { art: "zelle", personId, datum } oder { art: "befund", befundId, datum, einheit? }.
-   5  Bestand nur über bestandFuerRolle (Rollensicht). Höchstens 2000 Personen.
+   5  Bestand nur über bestandFuerRolle (Rollensicht). Höchstens 3000 Personen.
    6  Ausgabe: feste Sätze. Aus Befunden wird der Wortlaut nur für die Arten in MIT_WORTLAUT übernommen; Schutz-,
       Einschränkungs-, Vorsorge- und Abwesenheitsbefunde nennen nie Art oder Grund.
    ========================================================================== */
@@ -35,7 +35,7 @@ class AusFehler extends KiFehler {
   constructor() { super("KI_INTERN", "Intelligence ist ausgeschaltet."); this.name = "GatewayFehler"; this.code = "KI_AUS"; }
 }
 
-export const ERKLAERER_PERSONEN = 2000;
+export const ERKLAERER_PERSONEN = 3000;
 export const ERKLAERER_HINWEIS = "Diese Erklärung ist aus den hinterlegten Planregeln berechnet und rechtlich nicht geprüft.";
 export const ERKLAERER_TEXT = `${ERKLAERER_HINWEIS} Eine ausformulierte Fassung ist derzeit nicht verfügbar.`;
 

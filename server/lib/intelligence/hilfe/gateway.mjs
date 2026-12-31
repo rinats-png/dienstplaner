@@ -307,7 +307,7 @@ function mitTarifKontext(sitzung, mandant, arbeit) {
 }
 
 const F3_TAG_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
-const F3_AUSSCHLUSS_MAX = 2000;
+const F3_AUSSCHLUSS_MAX = 3000;
 const F3_AUSSCHLUSS_FELDER = new Set(["kandidat.zulaessig", "kandidat.hinderung", "kandidat.spielraum", "ruhezeit.ist"]);
 
 const istTag = (s) => typeof s === "string" && F3_TAG_ISO_RE.test(s)

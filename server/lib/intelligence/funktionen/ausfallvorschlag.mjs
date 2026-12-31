@@ -19,7 +19,7 @@
    5  Anfrage: nur { ausfaelle: [{ personId, von, bis? }] } — höchstens AUSFALL_GRENZEN.ausfaelle Ausfälle (30), je höchstens
       14 Tage, zusammen höchstens 100 Personentage (eine Grippewelle: 15 Ausfälle über je 5 Tage = 75); kein weiterer Schlüssel
       (kein Grund, keine Art, keine Rolle, kein Raum).
-   6  Bestand nur über bestandFuerRolle (Rollensicht). Höchstens 2000 Personen.
+   6  Bestand nur über bestandFuerRolle (Rollensicht). Höchstens 3000 Personen.
    7  Rechnung auf einer GEDACHTEN Kopie: die genannte Person fehlt an den genannten Tagen (neutral, ohne Grund,
       nur im Speicher), ebenso — nur als „fehlt“, nie als Kandidat — wer an dem Tag laut
       `ausgeschlossenAm` (Aufrufer, Pflicht; die Intelligence-Schicht liest keine Krankmeldungsfälle selbst,
@@ -53,7 +53,7 @@ import { personTag, kontoPrognose, personenSpeicherUebernehmen, abwesenheitAm } 
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { mitMerkmalen } from "../../engine/befunde.mjs";
 import { ersatzKandidaten, ruheIst, ruheZuNachbarn, KANDIDATEN_MAX } from "../../engine/ersatzfakten.mjs";
-import { nachtJahr, folgeHinderung, hindernisBefunde, stufeRang, wochenStundenGeplant } from "../../engine/einsatz.mjs";
+import { nachtJahr, folgeHinderung, hindernisBefunde, istRuheGeteilt, stufeRang, wochenStundenGeplant } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget, vorgabenBefunde } from "../../vorgabenwirkung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -75,7 +75,7 @@ class AusFehler extends KiFehler {
 
 export const F3_TEXT = "Der erklärende Text ist derzeit nicht verfügbar. Die Kandidaten unten sind vollständig und geprüft.";
 export const F3_HINWEIS = "Vorschlag, noch keine Änderung";
-export const AUSFALL_GRENZEN = Object.freeze({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 2000 });
+export const AUSFALL_GRENZEN = Object.freeze({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 3000 });
 /** Obergrenzen der Wegesuche je Ausfalltag (zählend statt nach der Uhr: gleiche Eingabe, gleiche Ausgabe). */
 export const WEGE_GRENZEN = Object.freeze({ tauschpartner: 6, wege: 3 });
 export const WEGE_ARTEN = Object.freeze(["tauschkette", "bereitschaft", "standortwechsel", "teilung", "verschiebung", "mehrarbeit"]);
@@ -274,10 +274,11 @@ function standortWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
   const zielStandort = zielEinheit && zielEinheit.standortId !== undefined && zielEinheit.standortId !== null
     ? String(zielEinheit.standortId) : null;
   const anh = anheftungenLesen(gedacht);
-  for (const q of gedacht.personen) {
+  for (let qi = 0; qi < gedacht.personen.length; qi++) {
     if (wege.length >= maxWege) break;
+    const q = gedacht.personen[qi];
     if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || q.imSchichtdienst === false) continue;
-    if (anheftungSperrt(anh, q.id, d) || dienstOhneTag(gedacht, q, d)) continue;
+    if (anheftungSperrt(anh, q.id, d) || abwesenheitAm(gedacht, q.id, d) || dienstOhneTag(gedacht, q, d)) continue;
     const qEinheitRaw = (() => { try { return einheitAm(q, d); } catch { return q.bereich ?? null; } })();
     const qEinheitId = qEinheitRaw !== null && qEinheitRaw !== undefined ? String(qEinheitRaw) : null;
     const qEinheit = qEinheitId ? einheitById.get(qEinheitId) || null : null;
@@ -287,19 +288,26 @@ function standortWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
     const istPool = !!(q.springer === true || (qEinheit && qEinheit.pool === true));
     if (!andererStandort && !istPool) continue;
     if (qEinheitId === zielEinheitId) continue;
+    /* Warme Einzelprüfungen (O(1)) vor Kopie von `mitZiel` / folgeHinderung / Gesamtsuche. */
+    if (ruheZuNachbarn(gedacht, q, d, da).verletzt) continue;
     const qKopie = { ...q, zugehoerigkeit: zugehoerigkeitFuerTag(q.zugehoerigkeit, d, zielEinheitId, qEinheitId) };
     const planOhne = istObj(gedacht.bereichsPlan) ? (() => {
       const bp = { ...gedacht.bereichsPlan };
       delete bp[`${q.id}|${d}`];
       return bp;
     })() : gedacht.bereichsPlan;
+    const personenKopie = gedacht.personen.slice();
+    personenKopie[qi] = qKopie;
     const mitZiel = {
       ...gedacht,
-      personen: gedacht.personen.map((x) => (gleich(x.id, q.id) ? qKopie : x)),
+      personen: personenKopie,
       ...(planOhne !== undefined ? { bereichsPlan: planOhne } : {}),
     };
+    if (ruheZuNachbarn(mitZiel, qKopie, d, da).verletzt) continue;
+    if (hindernisBefunde(mitZiel, qKopie, d, da, opt).some((b) => !istRuheGeteilt(b) && stufeRang(b.stufe) >= 2)) continue;
+    if (folgeHinderung(mitZiel, qKopie, d, da)) continue;
     personenSpeicherUebernehmen(gedacht, mitZiel, new Set([String(q.id)]));
-    if (!direktUndFolgeOk(mitZiel, qKopie, d, da, opt)) continue;
+    if (!ersatzKandidaten(mitZiel, d, String(da.id), opt).direkt.some((c) => gleich(c.personId, qKopie.id))) continue;
     wege.push({ weg: "standortwechsel", pool: istPool, schritte: [
       { personId: String(q.id), name: name(q), uebernimmt: dienstInfo(da), ruheIstMin: ruheIst(mitZiel, qKopie, d, da) }] });
   }
@@ -468,7 +476,7 @@ function loesungswege(gedacht, ausfallP, d, da, opt, vergeben = new Set(), imFal
 
 const F3_GEMINI_TEXT_MAX = 4000;
 const F3_ZEITRAUM_MAX_TAGE = 62;
-const F3_AUSSCHLUSS_MAX = 2000;
+const F3_AUSSCHLUSS_MAX = 3000;
 
 function ausgabeLeckfrei(text, sperrliste, sicht) {
   if (!sperrliste) return false;

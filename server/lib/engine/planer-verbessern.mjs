@@ -514,7 +514,7 @@ function verbessernPartitionPruefen(m, ym, tage, aufwandOpt) {
     }
   }
   const angeboten = m.dienstarten.filter((d) => !(d && d.archiviert === true));
-  const opt = aufwandOpt !== undefined ? { aufwand: aufwandOpt } : {};
+  const opt = { ...(aufwandOpt !== undefined ? { aufwand: aufwandOpt } : {}), einsatzFenster: { von: uStart, bis: uEnde } };
   const part = einheitenPartitionPruefen(m, ym, tage, opt, angeboten, PLANER_STANDARD.aufwand);
   if (!part) return null;
   /* Fail-closed: keine Person (z. B. in einer Einheit ausschließlich mit imSchichtdienst === false) darf aus der Partition fallen. */
@@ -777,6 +777,7 @@ function verbessernRechnen(m, ym, o, anh, istTeilbetrieb = false) {
   const vorherGenau = (stand, a, b, L) => (schonGeprueft(stand, a, b) ? 0 : pruefKosten(P, L, st));
   const dIndex = new Map(m.dienstarten.map((d, i) => [d.id, i]));
   const dienstVon = new Map(m.dienstarten.map((d) => [d.id, d]));
+  const dienstVonStr = new Map(m.dienstarten.map((d) => [String(d.id), d]));
   const personVon = new Map(m.personen.map((p) => [p.id, p]));
   const basis = m.abweichungen;
   const S0 = { ...pruefstand(m), abweichungen: { ...basis } };
@@ -800,7 +801,7 @@ function verbessernRechnen(m, ym, o, anh, istTeilbetrieb = false) {
     if (s === "nichtBewertbar" || !VERBESSERN_GRUENDE.includes(b.art) || typeof b.datum !== "string" || b.datum < von || b.datum > bis) continue;
     if (amDienst(b)) {
       const daId = String(b.ref).split("|")[0];
-      const da = m.dienstarten.find((x) => String(x.id) === daId);
+      const da = dienstVonStr.get(daId);
       if (!da) continue;
       /* Quote: Konflikt sind nur die Personen ohne Fachkraft-Qualifikation (Kopf „FACHKRAFTQUOTE“). */
       const qi = b.art === "fachkraft" ? quoteInfo.get(da.id) : undefined;
@@ -1065,9 +1066,12 @@ function verbessernRechnen(m, ym, o, anh, istTeilbetrieb = false) {
     else if (keinKandidat.has(K) && keinPartner.has(K) && !aenderungen.length) ohneZulaessige++;
   }
   const nichtBewertet = [...(nichtBewertetSoll ? ["soll"] : []), ...(nichtBewertetVt ? ["verteilung"] : []), "ausgleichszeitraum", "wunsch"];
-  A.rest -= schlussKosten(P, Lmax, W, neue);
-  G.rest -= schlussKosten(P, Lmax, W, neue, st);
-  PB.rest -= 2 * neue * pbHoechst;
+  /* Bei 0 Konflikten und 0 Änderungen entfällt die Schlussprüfung (abgleichRechnen kehrt sofort zurück). */
+  if (alleK.length > 0 || neue > 0) {
+    A.rest -= schlussKosten(P, Lmax, W, neue);
+    G.rest -= schlussKosten(P, Lmax, W, neue, st);
+    PB.rest -= 2 * neue * pbHoechst;
+  }
   /* Die pauschale Reserve hält die gerade gesuchte Änderung nicht vor; reicht sie am Ende nicht, zählt das Gerechnete. Passt auch das
      nicht, ist es ein Abbruch an der Grenze, kein unstimmiges Ergebnis. */
   if (A.rest < 0) G.gilt = true;

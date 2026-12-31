@@ -275,8 +275,8 @@ export function einheitAm(w, personId, tag, index = null) {
  * null. Die Modulabfrage bleibt hier im Modul (G10, pruefungen/modul-kern-nachtrag.test.js N7).
  * @param {any} m Betrieb @param {string} personId @param {string} tag
  */
-export function einsatzEinheitRotation(m, personId, tag) {
-  return m && modulAktiv(m, "rotation") ? einheitAm(m.rotationen, personId, tag) : null;
+export function einsatzEinheitRotation(m, personId, tag, index = null) {
+  return m && modulAktiv(m, "rotation") ? einheitAm(m.rotationen, personId, tag, index) : null;
 }
 
 export const UEBER_JE_PERSON_MAX = 400;
@@ -358,6 +358,61 @@ function rotationUeberschneidungenIntern(w, { personId, tag } = {}) {
 }
 
 /**
+ * Einmaliger O(E log k)-Index aller zeitlichen Überschneidungen je Person.
+ * Enthält das exakte Schnittintervall `[von, bis]`, sodass Tagesabfragen in
+ * `rotationBefunde(..., { index })` in O(k_p) statt O(E) laufen.
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} w
+ * @returns {{ nachPerson: Map<string, { personId: any, von: string, bis: string, einheiten: string[] }[]> }}
+ */
+export function rotationUeberschneidungenIndex(w) {
+  /** @type {Map<string, { personId: any, von: string, bis: string, einheiten: string[] }[]>} */
+  const nachPerson = new Map();
+  if (!istObjekt(w)) return { nachPerson };
+  /** @type {Map<string, any[]>} */
+  const jePerson = new Map();
+  const werte = Object.values(w);
+  for (let i = 0; i < werte.length; i += 1) {
+    const e = werte[i];
+    if (!istObjekt(e) || e.art !== "einsatz") continue;
+    const pid = idSchluessel(e.personId);
+    if (pid === null || !idOk(e.einheitId) || !echterTag(e.von) || !echterTag(e.bis) || e.bis < e.von) continue;
+    let l = jePerson.get(pid);
+    if (!l) {
+      l = [];
+      jePerson.set(pid, l);
+    }
+    l.push(e);
+  }
+  for (const [pid, einsaetze] of jePerson.entries()) {
+    if (einsaetze.length < 2) continue;
+    einsaetze.sort((a, b) => (a.von < b.von ? -1 : a.von > b.von ? 1 : 0));
+    /** @type {{ personId: any, von: string, bis: string, einheiten: string[] }[]} */
+    const ueber = [];
+    for (let i = 0; i < einsaetze.length; i += 1) {
+      const a = einsaetze[i];
+      for (let j = i + 1; j < einsaetze.length; j += 1) {
+        const b = einsaetze[j];
+        if (b.von > a.bis) break;
+        const von = a.von > b.von ? a.von : b.von;
+        const bis = a.bis < b.bis ? a.bis : b.bis;
+        if (von <= bis) {
+          const e0 = a.einheitId;
+          const e1 = b.einheitId;
+          ueber.push({ personId: a.personId, von, bis, einheiten: e0 <= e1 ? [e0, e1] : [e1, e0] });
+        }
+      }
+    }
+    if (ueber.length) {
+      ueber.sort((x, y) => (x.von < y.von ? -1 : x.von > y.von ? 1
+        : x.einheiten.join("|") < y.einheiten.join("|") ? -1 : x.einheiten.join("|") > y.einheiten.join("|") ? 1 : 0));
+      nachPerson.set(pid, ueber);
+    }
+  }
+  return { nachPerson };
+}
+
+/**
  * Überschneidungen: je Person zwei Einsätze, die sich an einem Tag überlappen.
  * Gruppiert nach Person und sortiert nach Beginn: O(E log k) statt O(E²).
  * @param {any} w
@@ -372,13 +427,45 @@ export function rotationUeberschneidungen(w) {
  * Mit `personId`/`tag` nur Überschneidungen dieser Person bzw. an diesem Tag; ohne beide Filter
  * alle Überschneidungen des Betriebs. Der Text nennt keine Person, nur Tag und Sachverhalt.
  * @param {any} m
- * @param {{ module?: readonly any[], personId?: string | number | null, tag?: string | null }} [o]
+ * @param {{ module?: readonly any[], personId?: string | number | null, tag?: string | null, index?: ReturnType<typeof rotationUeberschneidungenIndex> | null }} [o]
  * @returns {any[]}
  */
-export function rotationBefunde(m, { module = BRANCHENMODULE, personId, tag } = {}) {
+export function rotationBefunde(m, { module = BRANCHENMODULE, personId, tag, index = null } = {}) {
   if (!modulAktiv(m, "rotation", module)) return [];
   const regel = rotationBasisRegel();
-  return rotationUeberschneidungenIntern(m.rotationen, { personId, tag })
+  let treffer;
+  if (index && index.nachPerson instanceof Map) {
+    if (tag !== undefined && !echterTag(tag)) return [];
+    const pidFilter = personId !== undefined ? idSchluessel(personId) : undefined;
+    if (personId !== undefined && pidFilter === null) return [];
+    if (pidFilter !== undefined) {
+      const listeP = index.nachPerson.get(pidFilter);
+      if (!listeP || !listeP.length) return [];
+      treffer = [];
+      for (let i = 0; i < listeP.length; i += 1) {
+        const u = listeP[i];
+        if (tag === undefined || (u.von <= tag && tag <= u.bis)) {
+          treffer.push({ personId: u.personId, datum: u.von, einheiten: u.einheiten });
+        }
+      }
+    } else {
+      treffer = [];
+      for (const listeP of index.nachPerson.values()) {
+        for (let i = 0; i < listeP.length; i += 1) {
+          const u = listeP[i];
+          if (tag === undefined || (u.von <= tag && tag <= u.bis)) {
+            treffer.push({ personId: u.personId, datum: u.von, einheiten: u.einheiten });
+          }
+        }
+      }
+      treffer.sort((x, y) => (x.personId < y.personId ? -1 : x.personId > y.personId ? 1
+        : x.datum < y.datum ? -1 : x.datum > y.datum ? 1
+        : x.einheiten.join("|") < y.einheiten.join("|") ? -1 : x.einheiten.join("|") > y.einheiten.join("|") ? 1 : 0));
+    }
+  } else {
+    treffer = rotationUeberschneidungenIntern(m.rotationen, { personId, tag });
+  }
+  return treffer
     .map((u) => {
       const datum = typeof tag === "string" ? tag : u.datum;
       return alsEinteilungsBefund(regel, { zustand: "verletzt",

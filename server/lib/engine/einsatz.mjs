@@ -288,10 +288,11 @@ export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
   if (!tage.length) return null;
   if (!leisten(2 * tage.length)) return "aufwand";
   const ptagV = !stand ? ptagLaufCacheLesen(vorher) : null;
+  /* `vorgaben` liest ausschließlich über `personTag` (ptagLaufCache), nutzt hier ein eigenes verworfenes Budget 0, und
+     `vorgabe*`-Befunde werden unten ohnehin herausgefiltert — deshalb muss `abweichungen` auch mit Vorgaben nicht kopiert werden. */
   const ohneAbwKopie = !stand && ptagV && !ptagV.hasOverride
     && !memo(vorher, "pfHatPosten", () => Array.isArray(vorher.dienstarten) && vorher.dienstarten.some((y) => y && y.posten))
-    && !vorher.sichtEntwuerfe
-    && !(Array.isArray(vorher.vorgaben) && vorher.vorgaben.length > 0);
+    && !vorher.sichtEntwuerfe;
   const neu = stand || (ohneAbwKopie ? { ...vorher } : { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } });
   if (ohneAbwKopie) {
     ptagLaufCacheSetzen(neu, { basis: ptagV.basis, abByPerson: ptagV.abByPerson, hasOverride: true, overridePid: p.id, overrideDay: d, overrideVal: da.id });

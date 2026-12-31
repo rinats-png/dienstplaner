@@ -184,7 +184,34 @@ export function einheitenRechner(m, qInfo = new Map()) {
     for (const [k, v] of a) if (!k.startsWith(vorn)) n.set(k, v);
     LAGE.set(neu, n);
   };
-  return { an: true, einheiten: eids, traegt, lage, offen, passt, fkVor, tagWert, konto, erben, zurechnung: zu, istFk: fk };
+  /** Verwirft nur Tag `d` aus der gespeicherten Lage von `stand` (für In-Place-Aufbau / Undo) und liefert die alten Einträge zurück. */
+  const tagVerwerfen = (stand, d) => {
+    const a = LAGE.get(stand);
+    if (!a || !a.size) return null;
+    const vorn = `${d}|`;
+    /** @type {[string, any][] | null} */
+    let alt = null;
+    for (const [k, v] of a) {
+      if (k.startsWith(vorn)) {
+        if (!alt) alt = [];
+        alt.push([k, v]);
+        a.delete(k);
+      }
+    }
+    return alt;
+  };
+  /** Stellt zuvor mit `tagVerwerfen` entfernte Tageseinträge wieder her (Undo eines fehlgeschlagenen Versuchs). */
+  const tagWiederherstellen = (stand, d, eintraege) => {
+    let a = LAGE.get(stand);
+    if (a && a.size) {
+      const vorn = `${d}|`;
+      for (const k of [...a.keys()]) if (k.startsWith(vorn)) a.delete(k);
+    }
+    if (!eintraege || !eintraege.length) return;
+    if (!a) { a = new Map(); LAGE.set(stand, a); }
+    for (let i = 0; i < eintraege.length; i++) a.set(eintraege[i][0], eintraege[i][1]);
+  };
+  return { an: true, einheiten: eids, traegt, lage, offen, passt, fkVor, tagWert, konto, erben, tagVerwerfen, tagWiederherstellen, zurechnung: zu, istFk: fk };
 }
 
 /**

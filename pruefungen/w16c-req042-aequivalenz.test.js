@@ -591,6 +591,6 @@ describe("W16C-REQ042-OPT — Harte SHA-256-Äquivalenz", () => {
 
   it("Schutzgrenzen bleiben unverändert", () => {
     expect(MINDEST_MAX).toBe(999);
-    expect(AUSFALL_GRENZEN.personen).toBe(2000);
+    expect(AUSFALL_GRENZEN.personen).toBe(3000);
   });
 });

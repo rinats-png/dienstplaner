@@ -152,9 +152,16 @@ const REGEL_MAP = new Map(LAGERWELLEN_REGELN.map((r) => [r.id, r]));
  * @param {any} eintrag
  * @param {any} m
  */
-function welleAufloesen(eintrag, m) {
+function welleAufloesen(eintrag, m, bereichMap = null) {
   if (!istObjekt(eintrag) || hatVerboteneSchluessel(eintrag) || hatUnbekannteFelder(eintrag, EINTRAG_FELDER)) return null;
   if (!idOk(eintrag.bereich) || !idOk(eintrag.welle)) return null;
+  if (bereichMap) {
+    const be = bereichMap.get(eintrag.bereich);
+    if (!be) return null;
+    const we = be.wellenMap.get(eintrag.welle);
+    if (!we) return null;
+    return we;
+  }
   const bereiche = Array.isArray(m && m.lagerbereiche) ? m.lagerbereiche : [];
   const b = bereiche.find((x) => istObjekt(x) && x.id === eintrag.bereich);
   if (!b || !Array.isArray(b.wellen)) return null;
@@ -164,6 +171,59 @@ function welleAufloesen(eintrag, m) {
   const bisMin = uhrMinuten(w.bis, true);
   if (vonMin === null || bisMin === null || bisMin <= vonMin) return null;
   return { bereich: b, welle: w, vonMin, bisMin };
+}
+
+/**
+ * Einmaliger Index für Lagerwellen-Prüfungen (gruppiert `wellenPlan` je Tag in O(E)).
+ * Nur für unveränderte Bestands-Schnappschüsse verwenden.
+ * @param {any} m
+ */
+export function lagerwellenIndex(m) {
+  const bereiche = Array.isArray(m && m.lagerbereiche) ? m.lagerbereiche.filter(istObjekt) : [];
+  const bereichMap = new Map();
+  for (let i = 0; i < bereiche.length; i += 1) {
+    const b = bereiche[i];
+    if (!idOk(b.id) || bereichMap.has(b.id)) continue;
+    const wellenMap = new Map();
+    const wellen = Array.isArray(b.wellen) ? b.wellen : [];
+    for (let j = 0; j < wellen.length; j += 1) {
+      const w = wellen[j];
+      if (!istObjekt(w) || !idOk(w.id) || wellenMap.has(w.id)) continue;
+      const vonMin = uhrMinuten(w.von, false);
+      const bisMin = uhrMinuten(w.bis, true);
+      if (vonMin === null || bisMin === null || bisMin <= vonMin) continue;
+      wellenMap.set(w.id, { bereich: b, welle: w, vonMin, bisMin });
+    }
+    bereichMap.set(b.id, { bereich: b, wellenMap });
+  }
+  const personenListe = Array.isArray(m && m.personen) ? m.personen.filter(istObjekt) : [];
+  const personenMap = new Map(personenListe.map((p) => [String(p.id), p]));
+  const qualNameMap = new Map();
+  const qRaw = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
+  for (let i = 0; i < qRaw.length; i += 1) {
+    const q = qRaw[i];
+    if (istObjekt(q) && q.id !== undefined && !qualNameMap.has(q.id) && typeof q.name === "string" && q.name.trim()) {
+      qualNameMap.set(q.id, q.name.trim().slice(0, 60));
+    }
+  }
+  /** @type {Map<string, [string, any][]>} */
+  const nachTag = new Map();
+  const plan = istObjekt(m && m.wellenPlan) ? m.wellenPlan : null;
+  if (plan) {
+    const keys = Object.keys(plan);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      const sep = k.lastIndexOf("|");
+      if (sep <= 0) continue;
+      const pid = k.slice(0, sep);
+      if (!idOk(pid)) continue;
+      const d = k.slice(sep + 1);
+      let l = nachTag.get(d);
+      if (!l) { l = []; nachTag.set(d, l); }
+      l.push([pid, plan[k]]);
+    }
+  }
+  return { mandant: m, bereiche, bereichMap, personenMap, qualNameMap, nachTag };
 }
 
 /**
@@ -714,8 +774,9 @@ function standardQualGueltig(m, person, qid, stichtag) {
  * @param {string} qid
  * @returns {string}
  */
-function nachweisLabel(m, qid) {
+function nachweisLabel(m, qid, qualNameMap = null) {
   if (hat(LAGERWELLEN_STANDARD_NACHWEISE, qid)) return LAGERWELLEN_STANDARD_NACHWEISE[qid];
+  if (qualNameMap) return qualNameMap.get(qid) || String(qid).slice(0, 60);
   const liste = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
   const treffer = liste.find((q) => istObjekt(q) && q.id === qid);
   if (treffer && typeof treffer.name === "string" && treffer.name.trim()) return treffer.name.trim().slice(0, 60);
@@ -749,7 +810,7 @@ function maxParalleleWellen(wellen) {
  * Berechnet den Tagesüberblick und sämtliche vorläufigen `branche`-Hinweise.
  * @param {any} m Betrieb
  * @param {string} tag JJJJ-MM-TT
- * @param {{ auswerten?: (r: any, k: any) => any, qualGueltig?: (m: any, p: any, qid: string, tag: string) => boolean | null, heute?: string, module?: readonly any[], personen?: any[] }} [opt]
+ * @param {{ auswerten?: (r: any, k: any) => any, qualGueltig?: (m: any, p: any, qid: string, tag: string) => boolean | null, heute?: string, module?: readonly any[], personen?: any[], index?: ReturnType<typeof lagerwellenIndex> | null }} [opt]
  */
 function berechneLagerwellen(m, tag, opt = {}) {
   const leer = { tag, bereiche: [], doppelbuchungen: 0, unbekannteWellen: 0, befunde: [] };
@@ -758,12 +819,14 @@ function berechneLagerwellen(m, tag, opt = {}) {
   const auswerten = typeof opt.auswerten === "function" ? opt.auswerten : pruefeRegel;
   const qualFn = typeof opt.qualGueltig === "function" ? opt.qualGueltig : standardQualGueltig;
   const stichtag = typeof opt.heute === "string" && echterTag(opt.heute) ? opt.heute : tag;
-  const bereiche = Array.isArray(m.lagerbereiche) ? m.lagerbereiche.filter(istObjekt) : [];
+  const idx = opt && opt.index && opt.index.mandant === m ? opt.index : null;
+  const bereiche = idx ? idx.bereiche : (Array.isArray(m.lagerbereiche) ? m.lagerbereiche.filter(istObjekt) : []);
+  const bereichMap = idx ? idx.bereichMap : null;
+  const qualNameMap = idx ? idx.qualNameMap : null;
   const plan = istObjekt(m.wellenPlan) ? m.wellenPlan : {};
-  const personenListe = Array.isArray(opt.personen)
-    ? opt.personen.filter(istObjekt)
-    : (Array.isArray(m.personen) ? m.personen.filter(istObjekt) : []);
-  const personenMap = new Map(personenListe.map((p) => [String(p.id), p]));
+  const personenMap = Array.isArray(opt.personen)
+    ? new Map(opt.personen.filter(istObjekt).map((p) => [String(p.id), p]))
+    : (idx ? idx.personenMap : new Map((Array.isArray(m.personen) ? m.personen.filter(istObjekt) : []).map((p) => [String(p.id), p])));
 
   const rBesetzung = REGEL_MAP.get("LAGER-BESETZUNG-01");
   const rQual = REGEL_MAP.get("LAGER-QUAL-01");
@@ -778,17 +841,27 @@ function berechneLagerwellen(m, tag, opt = {}) {
   let unbekannteWellen = 0;
 
   /* 1. Plan-Einträge für `tag` einlesen. */
-  const suffix = `|${tag}`;
-  const planKeys = Object.keys(plan);
-  for (let i = 0; i < planKeys.length; i += 1) {
-    const k = planKeys[i];
-    if (!k.endsWith(suffix)) continue;
-    const pid = k.slice(0, -suffix.length);
-    if (!idOk(pid)) continue;
-    const raw = plan[k];
+  /** @type {[string, any][]} */
+  let tagesEintraege;
+  if (idx) {
+    tagesEintraege = idx.nachTag.get(tag) || [];
+  } else {
+    tagesEintraege = [];
+    const suffix = `|${tag}`;
+    const planKeys = Object.keys(plan);
+    for (let i = 0; i < planKeys.length; i += 1) {
+      const k = planKeys[i];
+      if (!k.endsWith(suffix)) continue;
+      const pid = k.slice(0, -suffix.length);
+      if (!idOk(pid)) continue;
+      tagesEintraege.push([pid, plan[k]]);
+    }
+  }
+  for (let i = 0; i < tagesEintraege.length; i += 1) {
+    const [pid, raw] = tagesEintraege[i];
     const items = Array.isArray(raw) ? raw : (istObjekt(raw) ? [raw] : []);
     for (let j = 0; j < items.length; j += 1) {
-      const res = welleAufloesen(items[j], m);
+      const res = welleAufloesen(items[j], m, bereichMap);
       if (!res) {
         unbekannteWellen += 1;
         continue;
@@ -835,6 +908,7 @@ function berechneLagerwellen(m, tag, opt = {}) {
       for (let j = i + 1; j < zuweisungen.length; j += 1) {
         const a = zuweisungen[i];
         const b = zuweisungen[j];
+        if (b.vonMin >= a.bisMin) break;
         if (!ueberlappt(a.vonMin, a.bisMin, b.vonMin, b.bisMin)) continue;
         doppelbuchungen += 1;
         const f = alsEinteilungsBefund(rBesetzung, {
@@ -900,7 +974,7 @@ function berechneLagerwellen(m, tag, opt = {}) {
       if (istAnzahl > 0 && erforderlich.length > 0) {
         for (let qi = 0; qi < erforderlich.length; qi += 1) {
           const qid = erforderlich[qi];
-          const label = nachweisLabel(m, qid);
+          const label = nachweisLabel(m, qid, qualNameMap);
           let mit = 0;
           let ohne = 0;
           let unb = 0;
@@ -979,7 +1053,7 @@ function berechneLagerwellen(m, tag, opt = {}) {
  * Strukturierte Tageslage für UI und HTTP-Antwort (ohne Personennamen).
  * @param {any} m Betrieb
  * @param {string} tag JJJJ-MM-TT
- * @param {{ auswerten?: (r: any, k: any) => any, qualGueltig?: (m: any, p: any, qid: string, tag: string) => boolean | null, heute?: string, module?: readonly any[], personen?: any[] }} [opt]
+ * @param {{ auswerten?: (r: any, k: any) => any, qualGueltig?: (m: any, p: any, qid: string, tag: string) => boolean | null, heute?: string, module?: readonly any[], personen?: any[], index?: ReturnType<typeof lagerwellenIndex> | null }} [opt]
  */
 export function lagerwellenLage(m, tag, opt = {}) {
   return berechneLagerwellen(m, tag, opt);
@@ -990,7 +1064,7 @@ export function lagerwellenLage(m, tag, opt = {}) {
  * Inaktives Modul → `[]` (fail-closed).
  * @param {any} m Betrieb
  * @param {string} tag JJJJ-MM-TT
- * @param {{ auswerten?: (r: any, k: any) => any, qualGueltig?: (m: any, p: any, qid: string, tag: string) => boolean | null, heute?: string, module?: readonly any[], personen?: any[] }} [opt]
+ * @param {{ auswerten?: (r: any, k: any) => any, qualGueltig?: (m: any, p: any, qid: string, tag: string) => boolean | null, heute?: string, module?: readonly any[], personen?: any[], index?: ReturnType<typeof lagerwellenIndex> | null }} [opt]
  */
 export function lagerwellenBefunde(m, tag, opt = {}) {
   if (!m || !echterTag(tag) || !modulAktiv(m, "lagerwellen", Array.isArray(opt.module) ? opt.module : BRANCHENMODULE, undefined, tag)) return [];

@@ -504,7 +504,7 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
         if (istPfleg) pfleg.push({ id: p.id });
       }
       const befunde = pruefePflegeBesetzung(rb, wo, ix, minF, minP, fach, pfleg, auswerten, d);
-      cached = { qualGueltig, auswerten, idSet, fach, pfleg, befunde };
+      cached = { qualGueltig, auswerten, idSet, fach, pfleg, befunde, vorschauCache: new Map() };
       nachSchluessel.set(cacheKey, cached);
     }
     const pKey = person.id !== undefined && person.id !== null ? String(person.id) : null;
@@ -526,9 +526,14 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
       }
     }
     if (!pFach && !pPfleg) return cached.befunde;
+    const istStandardAuswerten = /** @type {any} */ (auswerten).istStandardRegelpruefung === true;
+    const vKey = istStandardAuswerten ? `${pFach ? 1 : 0}|${pPfleg ? 1 : 0}` : null;
+    if (vKey !== null && cached.vorschauCache.has(vKey)) return cached.vorschauCache.get(vKey);
     const fachMit = pFach ? [...cached.fach, { id: person.id }] : cached.fach;
     const pflegMit = pPfleg ? [...cached.pfleg, { id: person.id }] : cached.pfleg;
-    return pruefePflegeBesetzung(rb, wo, nutzeIndex.ix, minF, minP, fachMit, pflegMit, auswerten, d);
+    const erg = pruefePflegeBesetzung(rb, wo, nutzeIndex.ix, minF, minP, fachMit, pflegMit, auswerten, d);
+    if (vKey !== null) cached.vorschauCache.set(vKey, erg);
+    return erg;
   }
 
   /* Pfad ohne Index (einzelner Aufruf): ein einziger Durchlauf ohne mehrfache Zwischenlisten. */

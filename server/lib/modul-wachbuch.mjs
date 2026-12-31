@@ -281,13 +281,23 @@ export function wachbuchAusgabe(w, o) {
   if (tage > WACHBUCH_GRENZEN.spanneTage) return { grund: `Zeitraum: höchstens ${WACHBUCH_GRENZEN.spanneTage} Tage.` };
   const sichtbar = wachbuchSicht(w, o);
   const ids = new Set(sichtbar.map((x) => x.id));
+  /** @type {Map<string, any[]>} */
+  const nachtraegeByZiel = new Map();
+  for (let i = 0; i < sichtbar.length; i += 1) {
+    const n = sichtbar[i];
+    if (n.nachtragZu === undefined || n.nachtragZu === null || !ids.has(n.id)) continue;
+    let l = nachtraegeByZiel.get(n.nachtragZu);
+    if (!l) { l = []; nachtraegeByZiel.set(n.nachtragZu, l); }
+    l.push(n);
+  }
   const basis = sichtbar
     .filter((x) => x.objektId === o.objektId && x.datum >= o.von && x.datum <= o.bis && (x.nachtragZu === undefined || x.nachtragZu === null))
     .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.uhrzeit < b.uhrzeit ? -1 : a.uhrzeit > b.uhrzeit ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const eintraege = basis.map((x) => ({
-    ...x,
-    nachtraege: sichtbar.filter((n) => n.nachtragZu === x.id && ids.has(n.id)).sort((a, b) => (a.erfasst < b.erfasst ? -1 : a.erfasst > b.erfasst ? 1 : 0)),
-  }));
+  const eintraege = basis.map((x) => {
+    const nList = nachtraegeByZiel.get(x.id);
+    if (nList && nList.length > 1) nList.sort((a, b) => (a.erfasst < b.erfasst ? -1 : a.erfasst > b.erfasst ? 1 : 0));
+    return { ...x, nachtraege: nList || [] };
+  });
   return { eintraege };
 }
 

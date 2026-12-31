@@ -169,7 +169,7 @@ function stufenMapBauen(stufen) {
 /**
  * Einmaliger O(E)-Index für einen unveränderten Betrieb `m` (vermeidet O(P × E)-Scans in Schleifen über alle Personen).
  * @param {any} m
- * @returns {{ stufenMap: Map<string, any>, nachPerson: Map<string, { tag: string, eintrag: any }[]>, mandant: any, metaByModule: Map<any, { aktiv: boolean, params: any, kontoModus: string, grenzeCache: Map<string, any> }> }}
+ * @returns {{ stufenMap: Map<string, any>, nachPerson: Map<string, { tag: string, eintrag: any }[]>, personById: Map<string, any>, mandant: any, metaByModule: Map<any, { aktiv: boolean, params: any, kontoModus: string, grenzeCache: Map<string, any> }> }}
  */
 export function bereitschaftIndex(m) {
   const stufenMap = stufenMapBauen(m && m.bereitschaftStufen);
@@ -186,7 +186,14 @@ export function bereitschaftIndex(m) {
       liste.push({ tag, eintrag });
     }
   }
-  return { stufenMap, nachPerson, mandant: m, metaByModule: new Map() };
+  const personById = new Map();
+  if (Array.isArray(m && m.personen)) {
+    for (let i = 0; i < m.personen.length; i += 1) {
+      const p = m.personen[i];
+      if (istObjekt(p) && p.id !== undefined) personById.set(String(p.id), p);
+    }
+  }
+  return { stufenMap, nachPerson, personById, mandant: m, metaByModule: new Map() };
 }
 
 /**
@@ -370,7 +377,7 @@ const naechsterMonatYm = (ym) => {
  * Grundlage (E-3) „offen“ (einmal je Woche/Monat, nur wenn ein Wert eingetragen ist), nie eine Prüfung.
  * Bei gespeicherter Doppelsetzung (ausgleichsKalendermonate > 0 UND ausgleichsWochen > 1) fail-closed als ausgleichsOffen: true mit Rückfall auf Einzelwoche.
  * @param {any} m
- * @param {{ module?: readonly any[], personId?: string, von?: string, bis?: string, regulaerMinuten?: (personId: string, montag: string) => number, regulaerTagMinuten?: (personId: string, tag: string) => number, index?: { stufenMap: Map<string, any>, nachPerson: Map<string, { tag: string, eintrag: any }[]> } }} [o]
+ * @param {{ module?: readonly any[], personId?: string, von?: string, bis?: string, regulaerMinuten?: (personId: string, montag: string) => number, regulaerTagMinuten?: (personId: string, tag: string) => number, index?: { stufenMap: Map<string, any>, nachPerson: Map<string, { tag: string, eintrag: any }[]>, personById?: Map<string, any> } }} [o]
  *   personId: nur diese Person; von/bis: nur Wochen/Monate, die den Zeitraum berühren (Tage JJJJ-MM-TT).
  * @returns {{ personId: string, montag: string, monat?: string, vonTag?: string, bisTag?: string, tage?: number, zustand: "offen" | "verletzt", minuten: number, grenze: number | null, ausgleichsWochen?: number, ausgleichsKalendermonate?: number, ausgleichsOffen?: boolean, befund: any }[]}
  */
@@ -391,9 +398,14 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
   const standAm = (tag) => standFuer("hoechstArbeitszeitStunden", tag);
   const optOutStandAm = (tag) => standFuer("optOutHoechstArbeitszeitStunden", tag);
   if (standAm("2000-01-03").zustand === "keine") return [];
-  const personById = new Map();
-  if (Array.isArray(m && m.personen)) {
-    for (const p of m.personen) if (istObjekt(p) && p.id !== undefined) personById.set(String(p.id), p);
+  let personById;
+  if (gIndex && gIndex.personById instanceof Map) {
+    personById = gIndex.personById;
+  } else {
+    personById = new Map();
+    if (Array.isArray(m && m.personen)) {
+      for (const p of m.personen) if (istObjekt(p) && p.id !== undefined) personById.set(String(p.id), p);
+    }
   }
   const effektiveGrenzeFuer = (pid, basisStand, vonTag, bisTag) => {
     const basisGrenze = /** @type {number} */ (basisStand.wert);

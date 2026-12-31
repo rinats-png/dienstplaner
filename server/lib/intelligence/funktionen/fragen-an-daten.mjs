@@ -48,7 +48,7 @@ import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { frageBereinigen, frageGesundheit, FRAGE_MAX, FRAGE_MIN } from "../hilfe/suche.mjs";
 
-export const FRAGEN_GRENZEN = Object.freeze({ frage: FRAGE_MAX, zeilen: 100, personen: 2000, urlaubTage: 62, dienstTage: 14 });
+export const FRAGEN_GRENZEN = Object.freeze({ frage: FRAGE_MAX, zeilen: 100, personen: 3000, urlaubTage: 62, dienstTage: 14 });
 const F6_GEMINI_TEXT_MAX = 4000;
 export const F6_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeiter"]);
 export const F6_TEXT_NICHT_VERFUEGBAR = "nicht verfügbar";

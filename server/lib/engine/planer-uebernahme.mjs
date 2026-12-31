@@ -105,10 +105,32 @@ const kennungOk = (x) => (typeof x === "string" && x.length > 0 && x.length <= 8
 const einheitKennungOk = (x) => typeof x === "string" && x.length > 0 && x.length <= 120 && !x.startsWith("~");
 
 /** Stabile JSON-Form (Schlüssel sortiert), Grundlage des Fingerprints. */
+const setOwn = (o, k, v) => {
+  if (k === "__proto__") Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+  else o[k] = v;
+};
+function stabilSchreiben(x, out) {
+  if (x === null || typeof x !== "object") { out.push(JSON.stringify(x === undefined ? null : x)); return; }
+  if (Array.isArray(x)) {
+    out.push("[");
+    for (let i = 0; i < x.length; i++) { if (i > 0) out.push(","); stabilSchreiben(x[i], out); }
+    out.push("]");
+    return;
+  }
+  const keys = Object.keys(x).sort();
+  out.push("{");
+  for (let i = 0; i < keys.length; i++) {
+    if (i > 0) out.push(",");
+    const k = keys[i];
+    out.push(JSON.stringify(k), ":");
+    stabilSchreiben(x[k], out);
+  }
+  out.push("}");
+}
 function stabil(x) {
-  if (x === null || typeof x !== "object") return JSON.stringify(x === undefined ? null : x);
-  if (Array.isArray(x)) return `[${x.map(stabil).join(",")}]`;
-  return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${stabil(x[k])}`).join(",")}}`;
+  const out = [];
+  stabilSchreiben(x, out);
+  return out.join("");
 }
 
 /** Felder des Betriebs, die Regeln, Besetzung und Personentag tragen (ganz in den Fingerprint; `personen` projiziert, s. u.). */
@@ -167,7 +189,15 @@ export const PLANER_VERSCHACHTELT_OHNE = Object.freeze(["durch", "notiz", "notiz
  * (Aufzeichnung wie oben). Gilt für Faden UND Fingerabdruck (sonst wiche die Basis der Projektion vom vollen Betrieb ab).
  */
 export const PLANER_ABWESENHEIT_OHNE = Object.freeze(["notiz", "grund", "anmerkung", "nachweis"]);
-const ohneSchluessel = (o, ohne) => Object.fromEntries(Object.entries(o).filter(([k]) => !ohne.includes(k)));
+const ohneSchluessel = (o, ohne) => {
+  const aus = {};
+  const keys = Object.keys(o);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (!ohne.includes(k)) setOwn(aus, k, o[k]);
+  }
+  return aus;
+};
 /** `abwesenheiten` für Planer und Fingerprint: jeder Eintrag ohne PLANER_ABWESENHEIT_OHNE. Unlesbares bleibt. Rein. */
 export function abwesenheitenFuerPlaner(liste) {
   return Array.isArray(liste) ? liste.map((a) => (istObjekt(a) ? ohneSchluessel(a, PLANER_ABWESENHEIT_OHNE) : a)) : liste;
@@ -219,9 +249,20 @@ const personenWert = (v, k) => (Array.isArray(v) ? v.map((x) => {
  */
 export function personenFuerPlaner(personen, liste = PLANER_PERSONENFELDER) {
   const erlaubt = liste === PLANER_PERSONENFELDER ? PLANER_FELD : new Set(liste);
-  return Array.isArray(personen)
-    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k)).map(([k, v]) => [k, personenWert(v, k)])) : p))
-    : personen;
+  if (!Array.isArray(personen)) return personen;
+  const out = new Array(personen.length);
+  for (let i = 0; i < personen.length; i++) {
+    const p = personen[i];
+    if (!istObjekt(p)) { out[i] = p; continue; }
+    const obj = {};
+    const keys = Object.keys(p);
+    for (let j = 0; j < keys.length; j++) {
+      const k = keys[j];
+      if (erlaubt.has(k)) setOwn(obj, k, personenWert(p[k], k));
+    }
+    out[i] = obj;
+  }
+  return out;
 }
 
 /**
@@ -236,9 +277,18 @@ export function vorschlagBasis(m, ym) {
     const z = zeitraumVon(ym);
     const von = addDays(z.von, -UEBERNAHME_GRENZE.fensterTage), bis = addDays(z.bis, UEBERNAHME_GRENZE.fensterTage);
     const imFenster = (k) => { const d = typeof k === "string" ? k.slice(-10) : ""; return TAG.test(d) && d >= von && d <= bis; };
-    const ab = istObjekt(m.abweichungen) ? Object.fromEntries(Object.entries(m.abweichungen).filter(([k]) => imFenster(k))) : { _form: typeof m.abweichungen };
+    const filterFenster = (src) => {
+      const out = {};
+      const keys = Object.keys(src);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (imFenster(k)) setOwn(out, k, src[k]);
+      }
+      return out;
+    };
+    const ab = istObjekt(m.abweichungen) ? filterFenster(m.abweichungen) : { _form: typeof m.abweichungen };
     const roh = hat(m, ANGEHEFTET_FELD) ? m[ANGEHEFTET_FELD] : undefined;
-    const anh = roh === undefined ? null : istObjekt(roh) ? Object.fromEntries(Object.entries(roh).filter(([k]) => imFenster(k))) : { _unlesbar: stabil(roh) };
+    const anh = roh === undefined ? null : istObjekt(roh) ? filterFenster(roh) : { _unlesbar: stabil(roh) };
     const abw = Array.isArray(m.abwesenheiten)
       ? abwesenheitenFuerPlaner(m.abwesenheiten).filter((a) => !istObjekt(a) || typeof a.von !== "string" || typeof a.bis !== "string" || (a.von <= bis && a.bis >= von)).map(stabil).sort()
       : { _form: typeof m.abwesenheiten };
@@ -261,7 +311,7 @@ export function vorschlagBasis(m, ym) {
        (sonst bleibt die Basis exakt die bisherige). */
     const zuordnung = {};
     if (hat(m, "einsatzbereiche")) {
-      const w = istObjekt(m.einsatzbereiche) ? Object.fromEntries(Object.entries(einsatzbereicheFuerPlaner(m.einsatzbereiche)).filter(([k]) => imFenster(k))) : { _form: typeof m.einsatzbereiche };
+      const w = istObjekt(m.einsatzbereiche) ? filterFenster(einsatzbereicheFuerPlaner(m.einsatzbereiche)) : { _form: typeof m.einsatzbereiche };
       if (Object.keys(w).length) zuordnung.einsatzbereiche = w;
     }
     if (hat(m, "rotationen")) {
@@ -480,7 +530,8 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       }
       /** Besteht ohne diesen Eintrag eine Lücke in der Einheit der Person (Springer: Netto-Lücke der Einheiten)? */
       const einheitLuecke = (ohne, p, d, da) => { if (!einheiten.an) return false; const k = einheiten.passt(ohne, p, d, da.id, 1, true, false); return k === EINHEIT_PASST.einheit || k === EINHEIT_PASST.pool; };
-      const ohneAb = { ...neuAb };
+      /* Gemeinsame Tabelle `neuAb` statt einer zweiten Kopie von `abweichungen`; nur dieser Schlüssel wird temporär zurückgesetzt
+         und am Ende der Runde wieder auf die Auswahl gestellt (bei Ablehnung wird `stand` nicht weiterverwendet). */
       a.eintraege.forEach((e, index) => {
         const p = pById.get(e.personId);
         const da = daById.get(e.dienstId);
@@ -497,14 +548,10 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
         if (jetztTag.dienstId || (hat(ab, e.schluessel) && ab[e.schluessel] !== "-")) return weg("schluessel-belegt");
         vorwerte[e.schluessel] = hat(ab, e.schluessel) ? ab[e.schluessel] : null;
         /* Stand ohne diesen Eintrag (übrige Auswahl bleibt): Lücke muss noch bestehen, keine harte Regel. */
-        /* Eine gemeinsame Tabelle statt einer Kopie je Eintrag (bei rund 12 000 Schlüsseln 3 bis 9 ms je Kopie); nur dieser Schlüssel wird
-           zurückgesetzt und am Ende der Runde nur dann wieder auf die Auswahl gestellt, wenn der Eintrag nicht abgelehnt wurde. Sonst würden
-           zwei gegenseitig überflüssige Einträge auf demselben Dienst beide zugleich als „keine-luecke“ verworfen und eine echte Unterbesetzung
-           zurücklassen (PR #809). Das Standobjekt ist je Eintrag neu (eigener Zwischenspeicher). */
         const ov = hat(ab, e.schluessel) ? ab[e.schluessel] : undefined;
-        if (hat(ab, e.schluessel)) ohneAb[e.schluessel] = ab[e.schluessel]; else delete ohneAb[e.schluessel];
+        if (hat(ab, e.schluessel)) neuAb[e.schluessel] = ab[e.schluessel]; else delete neuAb[e.schluessel];
         try {
-          const ohne = { ...mZ, abweichungen: ohneAb };
+          const ohne = { ...mZ, abweichungen: neuAb };
           if (ptagAktiv) ptagLaufCacheSetzen(ohne, { basis: ptagBasis, abByPerson: ptagAbByPerson, minD: ptagMinD, maxD: ptagMaxD, hasOverride: true, overridePid: e.personId, overrideDay: e.datum, overrideVal: ov });
           /* Tageszuordnung: Regel 1 für die Einheit des Vorschlags (der Einheit fehlt ohne diesen Eintrag jemand; nie über den Bedarf). */
           if (zuFalsch.has(index) || (zu.has(e.schluessel) && !zuordnungPasst(einheiten, ohne, p, e.datum, da.id))) return weg("einheit-zuordnung");
@@ -516,7 +563,7 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
           const harte = hindernisBefunde(ohne, p, e.datum, da, opt).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2);
           if (harte.length) return weg("regel", [...new Set(harte.map((x) => String(x.regel)))].sort());
         } finally {
-          if (!abgelehntJetzt) ohneAb[e.schluessel] = e.dienstId;
+          if (!abgelehntJetzt) neuAb[e.schluessel] = e.dienstId;
           else if (ptagAktiv) {
             let pm = ptagAbByPerson.get(e.personId);
             if (ov !== undefined) {
@@ -662,6 +709,9 @@ export function rueckgaengigAnwenden(m, ym, rueckgaengig, kontext) {
     if (!p.ok) return p;
     const t = zeitAus(kontext);
     const heute = betriebstag(t);
+    const zeit = zeitText(t);
+    const personIdMap = new Map();
+    for (const x of m.personen) if (x && x.id !== undefined && x.id !== null) { const s = String(x.id); if (!personIdMap.has(s)) personIdMap.set(s, x.id); }
     /** @type {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} */
     const patch = { abweichungen: {} };
     const aenderungen = [];
@@ -673,9 +723,9 @@ export function rueckgaengigAnwenden(m, ym, rueckgaengig, kontext) {
       const i = e.schluessel.lastIndexOf("|");
       const datum = e.schluessel.slice(i + 1);
       const roh = e.schluessel.slice(0, i);
-      const person = (m.personen.find((x) => x && String(x.id) === roh) || { id: roh }).id;
+      const person = personIdMap.has(roh) ? personIdMap.get(roh) : roh;
       aenderungen.push({ id: kennung("c-pr-", rueckgaengig.basis || "", kontext.jetzt, e.schluessel), personId: person, datum, von: e.nachher, nach: e.vorher === null ? "-" : e.vorher,
-        zeit: zeitText(t), vorlauf: between(heute, datum), quelle: "planer-rueckgaengig" });
+        zeit, vorlauf: between(heute, datum), quelle: "planer-rueckgaengig" });
     }
     const zuordnungen = Object.keys(zuordnung).length;
     if (zuordnungen) patch.einsatzbereiche = zuordnung;
@@ -744,6 +794,7 @@ export function ersetzenAnwenden(m, ym, liste, kontext, o) {
     const ab = m.abweichungen;
     const t = /** @type {Date} */ (zeitAus(kontext));
     const heute = betriebstag(t);
+    const zeit = zeitText(t);
     const patch = { abweichungen: {} };
     const eintraege = [];
     const aenderungen = [];
@@ -775,8 +826,8 @@ export function ersetzenAnwenden(m, ym, liste, kontext, o) {
         { schluessel: kn, vorher: vorN, nachher: x.dienstId });
       const prov = { quelle: "planer-verbessern", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer };
       aenderungen.push(
-        { id: kennung("c-vu-", o.basis, kontext.jetzt, kv), personId: x.vonPersonId, datum: x.datum, von: x.dienstId, nach: nachV, zeit: zeitText(t), vorlauf: between(heute, x.datum), ...prov },
-        { id: kennung("c-vu-", o.basis, kontext.jetzt, kn), personId: x.nachPersonId, datum: zielTag, von: vorN === null ? "-" : vorN, nach: x.dienstId, zeit: zeitText(t), vorlauf: between(heute, zielTag), ...prov });
+        { id: kennung("c-vu-", o.basis, kontext.jetzt, kv), personId: x.vonPersonId, datum: x.datum, von: x.dienstId, nach: nachV, zeit, vorlauf: between(heute, x.datum), ...prov },
+        { id: kennung("c-vu-", o.basis, kontext.jetzt, kn), personId: x.nachPersonId, datum: zielTag, von: vorN === null ? "-" : vorN, nach: x.dienstId, zeit, vorlauf: between(heute, zielTag), ...prov });
     }
     const tage = liste.flatMap((x) => (x.typ === "verschieben" ? [x.datum, x.zielDatum] : [x.datum])).sort();
     const personen = new Set(liste.flatMap((x) => [String(x.vonPersonId), String(x.nachPersonId)]));
@@ -868,6 +919,9 @@ export function ersetzenRueckgaengigAnwenden(m, ym, satz, kontext, o) {
     if (!p.ok) return p;
     const t = /** @type {Date} */ (zeitAus(kontext));
     const heute = betriebstag(t);
+    const zeit = zeitText(t);
+    const personIdMap = new Map();
+    for (const x of m.personen) if (x && x.id !== undefined && x.id !== null) { const s = String(x.id); if (!personIdMap.has(s)) personIdMap.set(s, x.id); }
     /** @type {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} */
     const patch = { abweichungen: {} };
     /** @type {Record<string, any>} */
@@ -879,9 +933,9 @@ export function ersetzenRueckgaengigAnwenden(m, ym, satz, kontext, o) {
       const i = e.schluessel.lastIndexOf("|");
       const datum = e.schluessel.slice(i + 1);
       const roh = e.schluessel.slice(0, i);
-      const person = (m.personen.find((x) => x && String(x.id) === roh) || { id: roh }).id;
+      const person = personIdMap.has(roh) ? personIdMap.get(roh) : roh;
       aenderungen.push({ id: kennung("c-vr-", satz.zustand, kontext.jetzt, e.schluessel), personId: person, datum, von: e.nachher, nach: e.vorher === null ? "-" : e.vorher,
-        zeit: zeitText(t), vorlauf: between(heute, datum), quelle: "planer-verbessern-rueckgaengig", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer });
+        zeit, vorlauf: between(heute, datum), quelle: "planer-verbessern-rueckgaengig", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer });
     }
     if (Object.keys(zuordnung).length) patch.einsatzbereiche = zuordnung;
     const tage = p.eintraege.map((e) => e.schluessel.slice(-10)).sort();
