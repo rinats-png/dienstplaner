@@ -10,7 +10,8 @@
    - RFC-4180-konformer linearer Tokenizer (BOM, `;`/`,` Auto-Erkennung,
      quotierte Felder inkl. eingebetteter Trennzeichen/Zeilenumbrüche, `""`).
    - Exakte Ganzzahl-Cent-Arithmetik per BigInt (keine Gleitkomma-Rundung).
-   - Neutralisierung von CSV-Formel-Injection (`=`, `+`, `-`, `@`, `\t`, `\r`)
+   - Neutralisierung von CSV-Formel-Injection (`=`, `+`, `-`, `@`, `\t`, `\r`
+     sowie Vollbreiten-Varianten `\uFF1D`/`\uFF0B`/`\uFF0D`/`\uFF20`)
      ausschließlich auf Text-Anzeigefeldern; Vorzeichen numerischer Beträge
      bleiben beim Parsen unverändert erhalten.
    - Deterministischer SHA-256-Inhaltshash für Duplikat-Erkennung.
@@ -22,7 +23,7 @@ export const CSV_MAX_BYTES = 8 * 1024 * 1024;
 export const CSV_MAX_ZEILEN = 25_000;
 
 const FORMEL_TAB_RE = /^[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r\n]/u; // eslint-disable-line no-control-regex
-const FORMEL_PRAEFIX_RE = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r\n])/u; // eslint-disable-line no-control-regex
+const FORMEL_PRAEFIX_RE = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085"]*[\t\r\n])/u; // eslint-disable-line no-control-regex
 const WAEHRUNG_MUSTER = /^[A-Z]{3}$/;
 const IBAN_BASIS_MUSTER = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
 const ISO_DATUM_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/;
