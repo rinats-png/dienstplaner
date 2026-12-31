@@ -23,7 +23,8 @@
      Dev-/Test-Opt-in `CENTRIC_ALTPLAN_UPLOAD_LOKAL=true` öffnet den lokalen 0-€-Verarbeitungsweg
      ohne externe Anbieter (vgl. `RECHTEMATRIX.md`).
    - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
-   - DSFA (E-26) ist fest `false`.
+   - DSFA (E-26) liest `CENTRIC_DOK_DSFA_FREIGABE` (Vorgabe `false`, `freigabepflichtig` in
+     `RELEASE-SCHALTER.json`); `ocrAdapter`/`lokalAdapter` bleiben fest `dsfaFreigabe: false`.
    - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.
    - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
    - Quarantäne-Persistenz läuft über `ablage.mjs` (`f7b:<mandant>:<objekt>`, fail-closed ohne RAM-Rückfall).
@@ -85,10 +86,13 @@ export const istAltplanUploadLokalAktiv = () => process.env.CENTRIC_ALTPLAN_UPLO
 /** Explizite Fail-Closed-Laufzeitschalter für den `dok-lokal`-Betrieb (Vorgabe: false; nur exakt "true"). */
 export const DOK_FAIL_CLOSED_SCANNER_SCHALTER = "CENTRIC_DOK_FAIL_CLOSED_SCANNER";
 export const DOK_ERZWINGE_DSFA_SCHALTER = "CENTRIC_DOK_ERZWINGE_DSFA";
+export const DOK_DSFA_FREIGABE_SCHALTER = "CENTRIC_DOK_DSFA_FREIGABE";
 export const istFailClosedOhneScannerAktiv = (env = process.env) =>
   Boolean(env && env.CENTRIC_DOK_FAIL_CLOSED_SCANNER === "true");
 export const istErzwingeDsfaLokalAktiv = (env = process.env) =>
   Boolean(env && env.CENTRIC_DOK_ERZWINGE_DSFA === "true");
+export const istDokDsfaFreigabeAktiv = (env = process.env) =>
+  Boolean(env && env.CENTRIC_DOK_DSFA_FREIGABE === "true");
 
 /** Transparenter Vorbehaltshinweis im lokalen Vorschaumodus ohne technisch hinterlegte DSFA-Freigabe (O-5). */
 export const DSFA_LOKAL_VORBEHALT_HINWEIS =
@@ -270,6 +274,8 @@ const QUARANTAENE_AUFRAEUM_INTERVALL_MS = 15 * 60_000;
 const QUARANTAENE_AUFRAEUM_INTERVALL_MAX_MS = 86_400_000;
 const OCR_SEITENLIMIT_HINWEIS =
   "PDF überschreitet das lokale OCR-Seitenlimit (20 Seiten) — OCR-Sidecar wurde übersprungen.";
+const OCR_METADATEN_HINWEIS =
+  "Bild-Metadaten konnten nicht bereinigt werden — OCR-Sidecar wurde aus Sicherheitsgründen übersprungen.";
 const ERLAUBTE_SIDECAR_CODES = new Set(Object.values(SIDECAR_CODES));
 
 const sidecarCodeSauber = (code) =>
@@ -470,7 +476,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     : () => (ALTPLAN_UPLOAD_AN === true || istLokalAktiv());
   const scannerAdapter = o.scannerAdapter || erzeugeStandardMalwareScannerAdapter();
   const scannerBereit = istMalwareScannerBereit(scannerAdapter);
-  const dsfaFreigabe = o.dsfaFreigabe === true;
+  const dsfaFreigabe = "dsfaFreigabe" in o
+    ? o.dsfaFreigabe === true
+    : istDokDsfaFreigabeAktiv(process.env);
   const ocrAdapter = o.ocrAdapter || erzeugeOcrPipelineAdapter({
     dsfaFreigabe: false,
   });
@@ -941,12 +949,14 @@ export function erzeugeAltplanUploadHandler(o = {}) {
                   },
                 };
               }
+              const istMetadatenFehler = Boolean(ocrErg && ocrErg.code === "UPLOAD_METADATEN");
               return {
                 ocrErgebnis: null,
                 meta: {
                   ocrSidecarVerwendet: false,
                   ocrSidecarRueckfall: true,
                   ocrSidecarCode: sidecarCodeSauber(ocrErg && ocrErg.sidecarCode) || SIDECAR_CODES.FEHLER,
+                  ...(istMetadatenFehler ? { ocrMetadatenBereinigt: false, ocrFehlerCode: "UPLOAD_METADATEN" } : {}),
                 },
               };
             } catch {
@@ -1012,9 +1022,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             clamavAktiv: sidecarMeta.clamavAktiv,
           });
           const gesamtHinweis = sidecarMeta.sidecarHinweis
-            || (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarCode === SIDECAR_CODES.SEITENLIMIT
-              ? OCR_SEITENLIMIT_HINWEIS
-              : (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null));
+            || (ocrSidecarMeta && ocrSidecarMeta.ocrFehlerCode === "UPLOAD_METADATEN"
+              ? OCR_METADATEN_HINWEIS
+              : (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarCode === SIDECAR_CODES.SEITENLIMIT
+                ? OCR_SEITENLIMIT_HINWEIS
+                : (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null)));
           return antwort({
             ...geprueft,
             scanStatus: "geprueft",
@@ -1127,6 +1139,13 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       if (aktionMatch) {
         const id = aktionMatch[1];
         const aktion = aktionMatch[2];
+        if (aktion === "freigeben" && lokalModus && erzwingeDsfaLokal && !dsfaFreigabe) {
+          return antwort({
+            fehler: "Upload ist derzeit nicht freigegeben.",
+            code: "UPLOAD_DSFA_AUSSTEHEND",
+            dsfaFreigabe,
+          }, 503);
+        }
         const ergebnis = aktion === "freigeben"
           ? await aktiverDienst.freigeben(sitzungKern, id)
           : await aktiverDienst.uebernommen(sitzungKern, id);
@@ -1161,6 +1180,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   }));
 }
 
+// Liest die DOK-Schalter (inkl. CENTRIC_DOK_DSFA_FREIGABE) einmalig beim Prozessstart (kein dsfaFreigabe in o → nutztUmgebungsLokalModus intakt).
 export default erzeugeAltplanUploadHandler();
 
 export const config = {

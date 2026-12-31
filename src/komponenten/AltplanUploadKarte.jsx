@@ -108,33 +108,86 @@ async function standardStatusLaden() {
   return res.json();
 }
 
-export async function standardDateiHochladen(datei) {
-  const res = await fetch("/api/altplan-upload", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "content-type": datei && datei.type ? datei.type : "application/octet-stream",
-      accept: "application/json",
-    },
-    body: datei,
-  });
-  if (!res.ok) {
-    throw new Error("Das Hochladen ist derzeit nicht möglich.");
+const FEHLER_CODE_MELDUNGEN = Object.freeze({
+  UPLOAD_AUS: "Der Altplan-Upload ist derzeit deaktiviert (Schalter aus).",
+  UPLOAD_ROLLE: "Keine Berechtigung für den Altplan-Upload.",
+  UPLOAD_GROESSE: "Die Datei ist leer oder überschreitet das Limit von 10 MB.",
+  UPLOAD_TYP: "Dateityp wird nicht unterstützt oder stimmt nicht mit dem Dateiinhalt überein.",
+  UPLOAD_FORMAT_NICHT_DEKODIERBAR: "Bildformat erkannt, aber lokal nicht dekodierbar. Bitte als PNG, JPEG oder PDF hochladen.",
+  UPLOAD_AKTIV: "Die Datei enthält gesperrte aktive Inhalte oder Makros und wurde abgewiesen.",
+  UPLOAD_SEITEN: "Die PDF-Datei überschreitet die zulässige Seitenzahl.",
+  UPLOAD_METADATEN: "Bild-Metadaten konnten nicht bereinigt werden.",
+  UPLOAD_LIMIT: "Upload-Limit erreicht. Bitte offene Entwürfe verwerfen und später erneut versuchen.",
+  UPLOAD_ZUSTAND: "Diese Aktion ist im aktuellen Dokumentzustand nicht zulässig.",
+  SCANNER_NICHT_KONFIGURIERT: "Upload ist derzeit nicht freigegeben (Schadsoftware-Scanner ausstehend).",
+  UPLOAD_DSFA_AUSSTEHEND: "Upload ist derzeit nicht freigegeben (DSFA E-26 ausstehend).",
+  UPLOAD_AUDIT: "Pflichtprotokollierung derzeit nicht verfügbar. Bitte später erneut versuchen.",
+  UPLOAD_INTERN: "Lokale Sicherheitsprüfung nicht abgeschlossen. Bitte später erneut versuchen.",
+});
+
+function fehlerFuerAntwort(daten, standardText) {
+  const code = istObjekt(daten) && typeof daten.code === "string" && daten.code.trim() ? daten.code.trim() : "";
+  if (code && Object.hasOwn(FEHLER_CODE_MELDUNGEN, code)) {
+    return Object.assign(new Error(FEHLER_CODE_MELDUNGEN[code]), { code });
   }
-  return res.json();
+  return Object.assign(new Error(standardText), code ? { code } : {});
+}
+
+export async function standardDateiHochladen(datei) {
+  let res;
+  try {
+    res = await fetch("/api/altplan-upload", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "content-type": datei && datei.type ? datei.type : "application/octet-stream",
+        accept: "application/json",
+      },
+      body: datei,
+    });
+  } catch (err) {
+    const istTimeout = !!(err && (err.name === "TimeoutError" || err.name === "AbortError"));
+    throw Object.assign(
+      new Error(istTimeout
+        ? "Zeitüberschreitung beim Hochladen. Bitte später erneut versuchen."
+        : "Verbindung zum Server fehlgeschlagen. Bitte später erneut versuchen."),
+      { code: istTimeout ? "UPLOAD_TIMEOUT" : "UPLOAD_NETZ" },
+    );
+  }
+  if (!res.ok) {
+    let daten = null;
+    try { daten = await res.json(); } catch { daten = null; }
+    throw fehlerFuerAntwort(daten, "Das Hochladen ist derzeit nicht möglich.");
+  }
+  let erg = null;
+  try { erg = await res.json(); } catch { erg = null; }
+  if (!istObjekt(erg)) {
+    throw new Error("Die Serverantwort konnte nicht verarbeitet werden.");
+  }
+  return erg;
 }
 
 export async function standardDateiVerwerfen(id) {
   if (typeof id !== "string" || !id) {
     throw new Error("Ungültige Kennung.");
   }
-  const res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
+  let res;
+  try {
+    res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+    });
+  } catch {
+    throw Object.assign(
+      new Error("Verbindung zum Server fehlgeschlagen. Das Verwerfen konnte nicht bestätigt werden."),
+      { code: "UPLOAD_NETZ" },
+    );
+  }
   if (!res.ok) {
-    throw new Error("Das Verwerfen ist fehlgeschlagen.");
+    let daten = null;
+    try { daten = await res.json(); } catch { daten = null; }
+    throw fehlerFuerAntwort(daten, "Das Verwerfen ist fehlgeschlagen.");
   }
   return res.json();
 }
@@ -354,9 +407,11 @@ export function AltplanUploadKarte({
       const erg = await hochladen(datei);
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setEintrag(erg && typeof erg === "object" ? erg : null);
-    } catch {
+    } catch (err) {
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
-      setFehler("Das Hochladen ist derzeit nicht möglich.");
+      setFehler(err && typeof err.message === "string" && err.message.trim()
+        ? err.message.trim()
+        : "Das Hochladen ist derzeit nicht möglich.");
     } finally {
       if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
@@ -388,9 +443,11 @@ export function AltplanUploadKarte({
       await abbrechen(sichtbarerEintrag.id);
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setEintrag(null);
-    } catch {
+    } catch (err) {
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
-      setFehler("Das Verwerfen ist fehlgeschlagen.");
+      setFehler(err && typeof err.message === "string" && err.message.trim()
+        ? err.message.trim()
+        : "Das Verwerfen ist fehlgeschlagen.");
     } finally {
       if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
@@ -536,6 +593,23 @@ export function AltplanUploadKarte({
         </div>
 
         {fehler && <Feldfehler id={fehlerId} text={fehler} />}
+
+        {bereit && status && status.dsfaLokalVorbehalt === true && typeof status.dsfaHinweis === "string" && status.dsfaHinweis.trim() && (
+          <div
+            role="note"
+            style={{
+              padding: "var(--v4-abstand-2, 8px) var(--v4-abstand-3, 12px)",
+              borderRadius: "var(--v4-r-klein, 8px)",
+              border: "1px solid var(--v4-warn)",
+              background: "var(--v4-flaeche-still)",
+              color: "var(--v4-text)",
+              fontSize: 12.5,
+              lineHeight: 1.5,
+            }}
+          >
+            <strong>DSFA-Vorbehalt:</strong> {status.dsfaHinweis.trim()}
+          </div>
+        )}
 
         {sichtbarerEintrag && sichtbarerEintrag.id && (() => {
           const bewertung = uploadBewertungsHinweis(sichtbarerEintrag);

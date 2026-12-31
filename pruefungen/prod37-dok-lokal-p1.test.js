@@ -64,6 +64,7 @@ const ENV_SCHLUESSEL = Object.freeze([
   "CENTRIC_ALTPLAN_UPLOAD_LOKAL",
   "CENTRIC_DOK_FAIL_CLOSED_SCANNER",
   "CENTRIC_DOK_ERZWINGE_DSFA",
+  "CENTRIC_DOK_DSFA_FREIGABE",
   SIDECAR_KONFIG_ENV.clamavHost,
   SIDECAR_KONFIG_ENV.clamavPort,
   SIDECAR_KONFIG_ENV.ocrUrl,
@@ -368,15 +369,19 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
     expect(uploadMod.config.aktiv("/api/altplan-upload")).toBe(false);
     expect(uploadMod.DOK_FAIL_CLOSED_SCANNER_SCHALTER).toBe("CENTRIC_DOK_FAIL_CLOSED_SCANNER");
     expect(uploadMod.DOK_ERZWINGE_DSFA_SCHALTER).toBe("CENTRIC_DOK_ERZWINGE_DSFA");
+    expect(uploadMod.DOK_DSFA_FREIGABE_SCHALTER).toBe("CENTRIC_DOK_DSFA_FREIGABE");
 
     expect(uploadMod.istFailClosedOhneScannerAktiv({})).toBe(false);
     expect(uploadMod.istErzwingeDsfaLokalAktiv({})).toBe(false);
+    expect(uploadMod.istDokDsfaFreigabeAktiv({})).toBe(false);
     for (const falsch of ["", "false", "1", "TRUE", " true", "true ", "ja", "on"]) {
       expect(uploadMod.istFailClosedOhneScannerAktiv({ CENTRIC_DOK_FAIL_CLOSED_SCANNER: falsch }), falsch).toBe(false);
       expect(uploadMod.istErzwingeDsfaLokalAktiv({ CENTRIC_DOK_ERZWINGE_DSFA: falsch }), falsch).toBe(false);
+      expect(uploadMod.istDokDsfaFreigabeAktiv({ CENTRIC_DOK_DSFA_FREIGABE: falsch }), falsch).toBe(false);
     }
     expect(uploadMod.istFailClosedOhneScannerAktiv({ CENTRIC_DOK_FAIL_CLOSED_SCANNER: "true" })).toBe(true);
     expect(uploadMod.istErzwingeDsfaLokalAktiv({ CENTRIC_DOK_ERZWINGE_DSFA: "true" })).toBe(true);
+    expect(uploadMod.istDokDsfaFreigabeAktiv({ CENTRIC_DOK_DSFA_FREIGABE: "true" })).toBe(true);
   });
 
   it("aktiviert Fail-Closed-503 per CENTRIC_DOK_FAIL_CLOSED_SCANNER=true und lässt explizite Option gewinnen", async () => {
@@ -492,5 +497,219 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
       sidecarRueckfall: false,
       sidecarCode: SIDECAR_CODES.FRIST,
     });
+  });
+
+  it("W22-06 O-5 Option B: CENTRIC_DOK_DSFA_FREIGABE wirkt strikt fail-closed und hält ALTPLAN_UPLOAD_AN sowie Adapter-Tore geschlossen", async () => {
+    // 1. Default-Handler bleibt 404 UPLOAD_AUS auch wenn CENTRIC_DOK_DSFA_FREIGABE="true" (Lokalmodus ungesetzt)
+    process.env.CENTRIC_DOK_DSFA_FREIGABE = "true";
+    process.env.CENTRIC_DOK_ERZWINGE_DSFA = "true";
+    delete process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL;
+    const defPost = await anfrage(uploadMod.default, "/api/altplan-upload", {
+      methode: "POST",
+      token: ltToken,
+      contentType: "application/pdf",
+      body: SAUBER_PDF,
+    });
+    expect(defPost.http).toBe(404);
+    expect(defPost.daten.code).toBe("UPLOAD_AUS");
+    expect(uploadMod.ALTPLAN_UPLOAD_AN).toBe(false);
+
+    // 2. Lokalmodus + ERZWINGE_DSFA="true" + ungültige DSFA-Freigabe -> 503 UPLOAD_DSFA_AUSSTEHEND, 0 Quarantäne
+    process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL = "true";
+    for (const schlecht of ["", "false", "1", "TRUE", " true", "true ", "ja", "on"]) {
+      process.env.CENTRIC_DOK_DSFA_FREIGABE = schlecht;
+      const sp = erzeugeSpeicherAttrappe();
+      const hBad = uploadMod.erzeugeAltplanUploadHandler({
+        store: laden,
+        speicher: sp,
+        werkzeugProbe: null,
+        audit: () => {},
+        jetzt: () => FESTE_ZEIT_MS,
+      });
+      const st = await anfrage(hBad, "/api/altplan-upload/status", { token: ltToken });
+      expect(st.http, schlecht).toBe(200);
+      expect(st.daten, schlecht).toMatchObject({
+        dsfaFreigabe: false,
+        dsfaPflichtLokal: true,
+        uploadBereit: false,
+        lokalBereit: false,
+      });
+      expect(st.daten.offeneTore, schlecht).toContain("E-26");
+      const post = await anfrage(hBad, "/api/altplan-upload", {
+        methode: "POST",
+        token: ltToken,
+        contentType: "application/pdf",
+        body: SAUBER_PDF,
+      });
+      expect(post.http, schlecht).toBe(503);
+      expect(post.daten.code, schlecht).toBe("UPLOAD_DSFA_AUSSTEHEND");
+      expect(sp.schluessel("f7b:"), schlecht).toEqual([]);
+    }
+
+    // 3. Exakt "true" entsperrt DSFA-Tor (aber ocrAdapter/lokalAdapter bleiben fest gesperrt)
+    process.env.CENTRIC_DOK_DSFA_FREIGABE = "true";
+    const spOk = erzeugeSpeicherAttrappe();
+    const hOk = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      speicher: spOk,
+      werkzeugProbe: null,
+      audit: () => {},
+      jetzt: () => FESTE_ZEIT_MS,
+    });
+    const stOk = await anfrage(hOk, "/api/altplan-upload/status", { token: ltToken });
+    expect(stOk.http).toBe(200);
+    expect(stOk.daten).toMatchObject({
+      dsfaFreigabe: true,
+      dsfaPflichtLokal: true,
+      dsfaLokalVorbehalt: false,
+      dsfaHinweis: null,
+      uploadBereit: true,
+      lokalBereit: true,
+      ocrStatus: "nicht_verbunden",
+    });
+    expect(stOk.daten.offeneTore).not.toContain("E-26");
+    const postOk = await anfrage(hOk, "/api/altplan-upload", {
+      methode: "POST",
+      token: ltToken,
+      contentType: "application/pdf",
+      body: SAUBER_PDF,
+    });
+    expect(postOk.http).toBe(201);
+    expect(postOk.daten).toMatchObject({
+      zustand: "geprueft",
+      dsfaLokalVorbehalt: false,
+      dsfaHinweis: null,
+    });
+
+    // 4. Explizite Option { dsfaFreigabe: false } überschreibt Env und sperrt sowohl Upload als auch /:id/freigeben (DELETE bleibt offen!)
+    const hOverride = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      speicher: spOk,
+      dsfaFreigabe: false,
+      werkzeugProbe: null,
+      audit: () => {},
+      jetzt: () => FESTE_ZEIT_MS,
+    });
+    const stOv = await anfrage(hOverride, "/api/altplan-upload/status", { token: ltToken });
+    expect(stOv.daten).toMatchObject({ dsfaFreigabe: false, uploadBereit: false, lokalBereit: false });
+    const postOv = await anfrage(hOverride, "/api/altplan-upload", {
+      methode: "POST",
+      token: ltToken,
+      contentType: "application/pdf",
+      body: SAUBER_PDF,
+    });
+    expect(postOv.http).toBe(503);
+    expect(postOv.daten.code).toBe("UPLOAD_DSFA_AUSSTEHEND");
+    const freigOv = await anfrage(hOverride, `/api/altplan-upload/${postOk.daten.id}/freigeben`, {
+      methode: "POST",
+      token: ltToken,
+    });
+    expect(freigOv.http).toBe(503);
+    expect(freigOv.daten.code).toBe("UPLOAD_DSFA_AUSSTEHEND");
+    const delOv = await anfrage(hOverride, `/api/altplan-upload/${postOk.daten.id}`, {
+      methode: "DELETE",
+      token: ltToken,
+    });
+    expect(delOv.http).toBe(200);
+    expect(delOv.daten.zustand).toBe("verworfen");
+
+    // 5. Subtile Falle ausgeschlossen: nutztUmgebungsLokalModus bleibt intakt wenn ERZWINGE_DSFA aus und DSFA_FREIGABE="true"
+    delete process.env.CENTRIC_DOK_ERZWINGE_DSFA;
+    const hLokal = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      speicher: erzeugeSpeicherAttrappe(),
+      werkzeugProbe: null,
+      audit: () => {},
+      jetzt: () => FESTE_ZEIT_MS,
+    });
+    const postLokal = await anfrage(hLokal, "/api/altplan-upload", {
+      methode: "POST",
+      token: ltToken,
+      contentType: "application/pdf",
+      body: SAUBER_PDF,
+    });
+    expect(postLokal.http).toBe(201);
+    expect(postLokal.daten.dsfaHinweis).toBeNull();
+  });
+
+  it("W22-06 Audit-Abschlüsse: OCR_METADATEN_HINWEIS, Polyglot-Parität und AltplanUploadKarte-Fehlerbehandlung", async () => {
+    // 1. Bild-Metadaten-Abbruch vor OCR wird transparent statt als 'Sidecar nicht erreichbar' gemeldet
+    process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL = "true";
+    const hMeta = uploadMod.erzeugeAltplanUploadHandler({
+      store: laden,
+      lokalModus: true,
+      speicher: erzeugeSpeicherAttrappe(),
+      werkzeugProbe: null,
+      audit: () => {},
+      jetzt: () => FESTE_ZEIT_MS,
+      sidecarAdapter: {
+        konfig: { clamavKonfiguriert: false, ocrKonfiguriert: true, ocrFehler: false },
+        pruefeStatus: () => ({ konfiguriert: true, clamavKonfiguriert: false, ocrKonfiguriert: true, ocrFehler: false }),
+        pruefeDokument: async ({ bytes }) => {
+          const { createHash } = await import("node:crypto");
+          return {
+            urteil: "sauber",
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+            pruefart: "lokal_struktur",
+            clamavAktiv: false,
+            sidecarVerwendet: false,
+            rueckfall: false,
+            sidecarCode: null,
+            hinweis: null,
+          };
+        },
+        extrahiereDokument: async () => ({
+          verwendet: false,
+          rueckfall: true,
+          code: "UPLOAD_METADATEN",
+          metadatenBereinigt: false,
+          sidecarCode: SIDECAR_CODES.FEHLER,
+          ergebnis: null,
+        }),
+      },
+    });
+    const metaRes = await anfrage(hMeta, "/api/altplan-upload", {
+      methode: "POST",
+      token: ltToken,
+      contentType: "image/png",
+      body: SAUBER_PNG,
+    });
+    expect(metaRes.http).toBe(201);
+    expect(metaRes.daten).toMatchObject({
+      ocrSidecarVerwendet: false,
+      ocrSidecarRueckfall: true,
+      ocrMetadatenBereinigt: false,
+      ocrFehlerCode: "UPLOAD_METADATEN",
+    });
+    expect(metaRes.daten.sidecarHinweis).toContain("Bild-Metadaten konnten nicht bereinigt werden");
+
+    // 2. grenzen.mjs Polyglot-Parität (<?php, <!ENTITY, vbscript:, #!/bin/sh)
+    const { dateiPruefen } = await import("../server/lib/intelligence/upload/grenzen.mjs");
+    for (const payload of ["<?php echo 1;", "<!ENTITY x SYSTEM 'file:///etc/passwd'>", "vbscript:msgbox(1)", "#!/bin/sh\nid"]) {
+      const pdf = Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n% ${payload}\n%%EOF\n`, "latin1");
+      expect(dateiPruefen({ mime: "application/pdf", bytes: pdf }), payload).toEqual({ ok: false, code: "UPLOAD_AKTIV" });
+    }
+
+    // 3. AltplanUploadKarte.jsx gibt feste Meldungen für DSFA/Aktiv/Metadaten/Format zurück und fällt bei {} sauber zurück
+    const { standardDateiHochladen } = await import("../src/komponenten/AltplanUploadKarte.jsx");
+    const origFetch = globalThis.fetch;
+    try {
+      for (const [status, code, teil] of [
+        [503, "UPLOAD_DSFA_AUSSTEHEND", "DSFA E-26 ausstehend"],
+        [503, "SCANNER_NICHT_KONFIGURIERT", "Schadsoftware-Scanner ausstehend"],
+        [422, "UPLOAD_AKTIV", "aktive Inhalte"],
+        [422, "UPLOAD_METADATEN", "Bild-Metadaten"],
+        [415, "UPLOAD_FORMAT_NICHT_DEKODIERBAR", "lokal nicht dekodierbar"],
+      ]) {
+        globalThis.fetch = async () => new Response(JSON.stringify({ code, fehler: "Servertext" }), { status });
+        await expect(standardDateiHochladen({ type: "application/pdf", size: 12 }), code).rejects.toThrow(teil);
+      }
+      globalThis.fetch = async () => new Response(JSON.stringify({ code: "UNBEKANNT", fehler: "Interner Detailtext" }), { status: 500 });
+      await expect(standardDateiHochladen({ type: "application/pdf", size: 12 })).rejects.toThrow("Das Hochladen ist derzeit nicht möglich.");
+      globalThis.fetch = async () => new Response("{}", { status: 503 });
+      await expect(standardDateiHochladen({ type: "application/pdf", size: 12 })).rejects.toThrow("Das Hochladen ist derzeit nicht möglich.");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
