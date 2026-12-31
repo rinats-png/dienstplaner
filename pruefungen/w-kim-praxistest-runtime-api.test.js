@@ -859,3 +859,188 @@ describe("W03b HTTP-API: GET /uebersicht & POST /praxistest-budget", () => {
     expect(depsOk.logs.filter((l) => l[0] === "ki-kosten" && l[2] === "ok")).toHaveLength(5);
   });
 });
+
+describe("W03-Integration (ungemockt): kiKostenBehandeln -> ki-kosten-dienst -> praxistest-budget & K-1", () => {
+  it("durchläuft vorbereiten -> aktivieren -> phase -> 40€ Hard-Stop -> beenden -> zuruecksetzen ohne Mocks", async () => {
+    vi.doUnmock("../server/lib/intelligence/monitoring/praxistest-budget.mjs");
+    vi.resetModules();
+    const { erzeugeKiKostenDienst } = await import("../server/lib/intelligence/monitoring/ki-kosten-dienst.mjs");
+    const { aufrufEreignisPruefen } = await import("../server/lib/intelligence/monitoring/verbrauch-speicher.mjs");
+    const store = mkMapStore();
+    const sperre = async (_r, fn) => fn();
+    const dienst = erzeugeKiKostenDienst({ unterSperre: sperre, hauptStore: store });
+    const deps = {
+      sitzungStore: store,
+      kiStore: store,
+      sitzungPruefen: async () => ({
+        sitzung: { rolle: "betreiber", person: "op-int", zweifaktor: true, seit: T0_MONATS_MITTE - 60_000, demo: false },
+      }),
+      betreiberFaktorFrischFn: async ({ code }) => (
+        code === "123456"
+          ? { aktiv: true }
+          : { antwort: new Response(JSON.stringify({ fehler: "Zweiter Faktor ungültig." }), { status: 403, headers: { "content-type": "application/json" } }) }
+      ),
+      bremsePruefen: false,
+      protokollFn: async () => true,
+      unterSperre: sperre,
+      jetzt: () => T0_MONATS_MITTE,
+      env: {
+        CENTRIC_KI_MONATSBUDGET_GESAMT: "10",
+        CENTRIC_KI_TAGESBUDGET_GESAMT: "2",
+        CENTRIC_KI_FENSTER_BUDGET_EURO: "0.50",
+        CENTRIC_KI_PROJEKT_OBERGRENZE_EURO: "70",
+      },
+      ...dienst,
+    };
+
+    const postAktion = (body) => kiKostenBehandeln(
+      mkAnfrage(`${KI_KOSTEN_BASIS}/praxistest-budget`, {
+        methode: "POST",
+        body: { zweifaktor: "123456", ...body },
+      }),
+      deps,
+    );
+
+    const rVorb = await postAktion({
+      aktion: "vorbereiten",
+      erlaubteTestMandanten: ["pt-alpha-01"],
+      gesamtBudgetMikro: 40_000_000,
+      phasenMikro: { erstlauf: 20_000_000, wiederholung: 10_000_000, belastungstest: 10_000_000 },
+      tagesGrenzeMikro: 20_000_000,
+      fenster10MinGrenzeMikro: 2_000_000,
+      automatischeAufladungAktiv: false,
+    });
+    expect(rVorb.status).toBe(200);
+    expect((await rVorb.json()).praxistest.status.effektiverStatus).toBe("bereit");
+
+    const rAkt = await postAktion({
+      aktion: "aktivieren",
+      laufId: "pt-e2e-vitest",
+      phase: "erstlauf",
+      maxDauerStunden: 24,
+    });
+    expect(rAkt.status).toBe(200);
+    expect((await rAkt.json()).praxistest.status.aktiv).toBe(true);
+
+    const rPhase = await postAktion({ aktion: "phase", phase: "wiederholung" });
+    expect(rPhase.status).toBe(200);
+    expect((await rPhase.json()).praxistest.status.konfig.aktivePhase).toBe("wiederholung");
+
+    // Echtes 40-€-Ereignis mit praxistestLaufId + praxistestPhase (durch verbrauch-speicher validiert)
+    const ev = {
+      v: 1,
+      vorgangId: "v-pt-vitest",
+      aufrufId: "pt-aufruf-vitest-1",
+      mandantId: "pt-alpha-01",
+      betriebHash: "a".repeat(16),
+      vertragId: null,
+      preisversion: "2026-12-24",
+      tarifId: "max",
+      zusatzpaketeAnzahl: 0,
+      kategorie: "test",
+      praxistestLaufId: "pt-e2e-vitest",
+      praxistestPhase: "wiederholung",
+      zeitpunktIso: new Date(T0_MONATS_MITTE).toISOString(),
+      datumBerlin: "2026-12-20",
+      abrechnungsMonat: "2026-12",
+      funktionId: "F9",
+      funktionCode: "F9",
+      funktionTitel: "Hilfe",
+      anbieter: "google_gemini",
+      protokoll: "vertex_gemini",
+      modell: "gemini-3.5-flash-lite",
+      modellVersion: null,
+      stufe: 1,
+      verarbeitungsArt: "synchron",
+      tokens: {
+        eingabeUncached: 100,
+        cache: 0,
+        toolUse: 0,
+        eingabeGesamt: 100,
+        ausgabeKandidaten: 50,
+        thinking: 0,
+        ausgabeGesamt: 50,
+        gesamt: 150,
+      },
+      creditsReserviert: 1,
+      creditsVerbraucht: 1,
+      kostenReserviertMikro: 40_000_000,
+      kostenIstMikro: 40_000_000,
+      kostenQuelle: "anbieter_usage",
+      preisKatalogStand: "2026-12-20",
+      wechselkursEuroJeUsd: 1,
+      regionalFaktor: 1,
+      status: "ok",
+      httpStatus: 200,
+      finishReason: "STOP",
+      antwortzeitMs: 100,
+      versuchNr: 1,
+      wiederholungen: 0,
+      abgleichStatus: "offen",
+    };
+    expect(aufrufEreignisPruefen(ev).ok).toBe(true);
+    await store.setJSON("ki:kosten:ev:2026-12:pt-vitest-1", ev);
+
+    const rUeb = await kiKostenBehandeln(mkAnfrage(`${KI_KOSTEN_BASIS}/uebersicht`), deps);
+    expect(rUeb.status).toBe(200);
+    const jUeb = await rUeb.json();
+    expect(jUeb.praxistest.hardStopErreicht).toBe(true);
+    expect(jUeb.praxistest.gesamtVerbrauchtMikro).toBe(40_000_000);
+    expect(jUeb.praxistest.restPrepaidMikro).toBe(14_750_000);
+    expect(jUeb.praxistest.proPhase.wiederholung.verbrauchtMikro).toBe(40_000_000);
+    expect(jUeb.warnungen.filter((w) => w.originalCode.startsWith("PRAXISTEST_")).map((w) => w.originalCode).sort()).toEqual([
+      "PRAXISTEST_HARD_STOP",
+      "PRAXISTEST_RESERVE_SCHUTZ",
+      "PRAXISTEST_WARN_50",
+      "PRAXISTEST_WARN_75",
+      "PRAXISTEST_WARN_90",
+    ]);
+
+    const rEnde = await postAktion({ aktion: "beenden", abschlussGrund: "Integrationstest abgeschlossen" });
+    expect(rEnde.status).toBe(200);
+    const jEnde = await rEnde.json();
+    expect(jEnde.praxistest.status.effektiverStatus).toBe("abgeschlossen");
+    expect(jEnde.praxistest.status.konfig.abschlussGrund).toBe("Integrationstest abgeschlossen");
+
+    const rReset = await postAktion({ aktion: "zuruecksetzen", abschlussGrund: "Zurueck auf bereit" });
+    expect(rReset.status).toBe(200);
+    expect((await rReset.json()).praxistest.status.effektiverStatus).toBe("bereit");
+  });
+
+  it("K-1: klassifiziert pt-*-Mandanten fail-safe als test und hält sie aus Kunden-gesamt/Deckungsbeitrag heraus", async () => {
+    const { ermittleKategorie, zuordnungErstellen } = await import("../server/lib/intelligence/monitoring/kunden-zuordnung.mjs");
+    expect(ermittleKategorie({ id: "pt-alpha-01" })).toBe("test");
+    expect(ermittleKategorie({ id: "pt-alpha-01", kategorie: "kunde" })).toBe("test");
+    expect(ermittleKategorie({ id: "pt-alpha-01", istTest: false })).toBe("test");
+    expect(ermittleKategorie({ id: "reg-alpha-01" })).toBe("kunde");
+    expect(ermittleKategorie({ id: "pt-demo-01", kategorie: "demo" })).toBe("demo");
+
+    const zuo = zuordnungErstellen({
+      monat: "2026-12",
+      heuteTagBerlin: "2026-12-20",
+      jetztMs: T0_MONATS_MITTE,
+      mandanten: [
+        {
+          id: "pt-alpha-01",
+          preisversion: "2026-12-24",
+          preisgestaltung: {
+            version: "2026-12-24",
+            intelligence: { tarif: "max", ab: "2026-12", zustimmung: { von: "Test", datum: "2026-12-01" } },
+          },
+        },
+        {
+          id: "reg-kunde-01",
+          preisversion: "2026-12-24",
+          preisgestaltung: {
+            version: "2026-12-24",
+            intelligence: { tarif: "intelligence", ab: "2026-12", zustimmung: { von: "Kunde", datum: "2026-12-01" } },
+          },
+        },
+      ],
+    });
+    const ptRow = zuo.betriebe.find((b) => b.mandantId === "pt-alpha-01");
+    expect(ptRow.kategorie).toBe("test");
+    expect(zuo.gesamt.anzahlBetriebe).toBe(1);
+    expect(zuo.gesamt.erwarteterNettoUmsatzMikro).toBe(19 * MIKRO_JE_EURO);
+  });
+});
