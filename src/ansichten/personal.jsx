@@ -154,9 +154,13 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   const kennzahlen = useMemo(() => {
     const bestand = m.personen.filter((p) => imDienst(p, d0) && personAmStandort(m, p, standortId, d0));
     const mitKonto = zeigt ? bestand.filter((p) => kontoSichtbar(sitz, p)) : [];
-    const soll = mitKonto.reduce((s, p) => s + (sollStunden(m, p, ym) || 0), 0);
-    const plus = mitKonto.map((p) => stundenkonto(m, p, ym)).filter((k) => typeof k === "number" && k > 0);
-    const plusSumme = plus.reduce((s, k) => s + k, 0);
+    let soll = 0, plusSumme = 0, plusAnzahl = 0;
+    for (let i = 0; i < mitKonto.length; i += 1) {
+      const p = mitKonto[i];
+      soll += sollStunden(m, p, ym) || 0;
+      const k = stundenkonto(m, p, ym);
+      if (typeof k === "number" && k > 0) { plusSumme += k; plusAnzahl += 1; }
+    }
     const abw = bestand.map((p) => abwesenheitAm(m, p.id, d0)).filter(Boolean);
     const arten = {};
     for (const a of abw) { const l = abwArt(a.art).label; arten[l] = (arten[l] || 0) + 1; }
@@ -164,7 +168,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     const nl = nachweisLage(m);
     const bald = nl.bald.filter((x) => ids.has(x.person.id)).length;
     const ab = nl.abgelaufen.filter((x) => ids.has(x.person.id)).length;
-    return { mitKonto: mitKonto.length, soll, plus, plusSumme, abw: abw.length, arten, bald, ab };
+    return { mitKonto: mitKonto.length, soll, plus: { length: plusAnzahl }, plusSumme, abw: abw.length, arten, bald, ab };
   }, [m, ym, standortId, zeigt, sitz, d0]);
 
   /* Tarifstand des Betriebs für ehrliche Rollen-Kostenhinweise (keine pauschale „ohne Zusatzkosten“-Behauptung über Kontingent). */

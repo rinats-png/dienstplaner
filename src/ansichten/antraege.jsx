@@ -16,6 +16,7 @@ import { tauschKonflikte } from "../lib/tausch-konflikte.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { Icon } from "../gestalt/icons.jsx";
 import { zeitText } from "../lib/format.js";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 
 /** Stand einer Einsatzanfrage der Planung („Wer kann einspringen?“) in Worten für die Planung. */
 export const einsatzanfrageStand = (a, wer) => (a.status === "offen" ? `wartet auf Zusage von ${wer}`
@@ -47,7 +48,9 @@ export function Antraege({ sitz, akt }) {
     () => alle.filter((a) => f === "alle" || a.status === f).sort((a, b) => ((a.erstellt || "") < (b.erstellt || "") ? 1 : -1)),
     [alle, f],
   );
-  const vorgabenBudget = useMemo(() => neuesVorgabenBudget(), [m, gezeigt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fenster = useListenFenster(gezeigt.length, LISTEN_SCHWELLE, `${reiter}|${f}`);
+  const sichtbare = useMemo(() => gezeigt.slice(0, fenster.zeigen), [gezeigt, fenster.zeigen]);
+  const vorgabenBudget = useMemo(() => neuesVorgabenBudget(), [m, sichtbare]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -67,7 +70,7 @@ export function Antraege({ sitz, akt }) {
       <Card>
         {gezeigt.length === 0
           ? <Leer titel="Nichts zu entscheiden" text="In dieser Ansicht liegen derzeit keine Vorgänge." />
-          : gezeigt.map((a, i) => {
+          : sichtbare.map((a, i) => {
             const p = personMap.get(a.personId);
             const partner = a.partnerId ? personMap.get(a.partnerId) || null : null;
             const eh = einheitMap.get(einheitAm(p, a.von));
@@ -79,7 +82,7 @@ export function Antraege({ sitz, akt }) {
             const edienst = einsatz ? map[a.dienstId] : null;
             return (
               <div key={a.id} className="row" style={{ display: "flex", gap: 16, padding: "17px 22px",
-                borderBottom: i < gezeigt.length - 1 ? `1px solid ${C.lineSoft}` : "none", alignItems: "flex-start", flexWrap: "wrap" }}>
+                borderBottom: i < sichtbare.length - 1 ? `1px solid ${C.lineSoft}` : "none", alignItems: "flex-start", flexWrap: "wrap" }}>
                 <span style={{ width: 4, alignSelf: "stretch", borderRadius: "var(--v4-r-pille)", flexShrink: 0,
                   background: a.status === "offen" ? C.warn : a.status === "genehmigt" ? C.ok : C.danger }} />
                 <div style={{ flex: 1, minWidth: 220 }}>
@@ -121,6 +124,7 @@ export function Antraege({ sitz, akt }) {
                 ) : <Pill style={{ flexShrink: 0 }} tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status === "genehmigt" ? (einsatz ? "zugesagt" : "genehmigt") : (einsatz ? "nicht zugesagt" : "abgelehnt")}</Pill>}
               </div>);
           })}
+        <ListenFensterLeiste fenster={fenster} gesamt={gezeigt.length} einheit="Anträge" />
       </Card>
       </>)}
     </div>);

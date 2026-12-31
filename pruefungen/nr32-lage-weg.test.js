@@ -7,8 +7,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const WIRT = "pruef.invalid";
-let wurzel, lage;
+let wurzel, lage, btGeheim, btJetzt;
 const tokens = {};
+const naechsterCode = async () => {
+  const ZF = await import("../server/lib/zweifaktor.mjs");
+  btJetzt += 30_000;
+  vi.setSystemTime(btJetzt);
+  return ZF.hotp(btGeheim, ZF.schrittZu(btJetzt));
+};
 const ruf = async (token, rumpf) => {
   const headers = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": "10.32.0.1", ...(token ? { authorization: `Bearer ${token}` } : {}) };
   const a = await lage(new Request(`http://${WIRT}/lage?tage=1`, rumpf
@@ -17,21 +23,40 @@ const ruf = async (token, rumpf) => {
 };
 
 beforeAll(async () => {
+  btJetzt = Date.parse("2026-12-20T10:00:15.000Z");
+  vi.useFakeTimers({ now: btJetzt, toFake: ["Date"] });
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-nr32-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
   lage = (await import("../server/funktionen/lage.mjs")).default;
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  const K = await import("../server/lib/konten.mjs");
+  const ZF = await import("../server/lib/zweifaktor.mjs");
+  const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
   const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+  const store = getStore({ name: "centric", consistency: "strong" });
+  const btSchluessel = "pruef-nr32-bt";
+  await K.kontoSchreiben(store, btSchluessel, {
+    bestand: "raum-nr32", name: "betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+    angelegt: new Date(btJetzt).toISOString(),
+  });
+  const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+  const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "betreiber" });
+  btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+  await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(btJetzt)), btJetzt);
   const sitz = (rolle, extra = {}) => sitzungAnlegen({ bestand: "raum-nr32", name: rolle, rolle, person: `p_${rolle}`,
     betrieb: 0, mandantId: "m-a", ...extra }, 600000).then((x) => x.token);
-  tokens.betreiber = await sitz("betreiber", { person: null, mandantId: null });
+  tokens.betreiber = await sitz("betreiber", { person: null, mandantId: null, konto: btSchluessel, zweifaktor: true });
   tokens.leitung = await sitz("leitung");
   for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter"]) {
     tokens[flag] = await sitz("betreiber", { person: null, mandantId: null, [flag]: true });
   }
 }, 120000);
-afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => {
+  vi.useRealTimers();
+  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+});
 
 describe("/lage: Meldungen", { timeout: 120000 }, () => {
   it("ohne Sitzung 401, andere Rollen 403, lesend wie handelnd", async () => {
@@ -86,20 +111,20 @@ describe("/lage: Meldungen", { timeout: 120000 }, () => {
     expect((await ruf(tokens.betreiber)).meldungen.vorfaelle).toEqual([]);
   });
   it("Vorfall erfassen, fortschreiben; unbekannte und ungültige Handlungen werden abgewiesen", async () => {
-    const r = await ruf(tokens.betreiber, { aktion: "vorfall-anlegen" });
+    const r = await ruf(tokens.betreiber, { aktion: "vorfall-anlegen", zweifaktor: await naechsterCode() });
     expect(r).toMatchObject({ status: 200, ok: true });
-    expect((await ruf(tokens.betreiber, { aktion: "vorfall-stand", id: r.id, status: "gemeldet" })).status).toBe(409);
-    expect((await ruf(tokens.betreiber, { aktion: "vorfall-stand", id: r.id, status: "bewertet" })).status).toBe(200);
-    expect((await ruf(tokens.betreiber, { aktion: "quittieren", id: "fehlt" })).status).toBe(404);
+    expect((await ruf(tokens.betreiber, { aktion: "vorfall-stand", id: r.id, status: "gemeldet", zweifaktor: await naechsterCode() })).status).toBe(409);
+    expect((await ruf(tokens.betreiber, { aktion: "vorfall-stand", id: r.id, status: "bewertet", zweifaktor: await naechsterCode() })).status).toBe(200);
+    expect((await ruf(tokens.betreiber, { aktion: "quittieren", id: "fehlt", zweifaktor: await naechsterCode() })).status).toBe(404);
     expect((await ruf(tokens.betreiber, "kein json")).status).toBe(400);
     expect((await ruf(tokens.betreiber, { aktion: "push-anmelden", anmeldung: { endpoint: "https://intern.invalid/x",
-      keys: { p256dh: "a", auth: "b" } } })).status).toBe(422);
+      keys: { p256dh: "a", auth: "b" } }, zweifaktor: await naechsterCode() })).status).toBe(422);
     const g = await ruf(tokens.betreiber);
     expect(g.meldungen.vorfaelle).toMatchObject([{ id: r.id, status: "bewertet" }]);
     expect(g.meldungen.kapazitaet.stufe).toBeDefined();
     expect(g.meldungen.kanaele).toMatchObject({ pushGeraete: 0, mail: null });
-    expect((await ruf(tokens.betreiber, { aktion: "mail", adresse: "kein" })).status).toBe(422);
-    expect((await ruf(tokens.betreiber, { aktion: "mail", adresse: "betrieb@example.invalid" })).status).toBe(200);
+    expect((await ruf(tokens.betreiber, { aktion: "mail", adresse: "kein", zweifaktor: await naechsterCode() })).status).toBe(422);
+    expect((await ruf(tokens.betreiber, { aktion: "mail", adresse: "betrieb@example.invalid", zweifaktor: await naechsterCode() })).status).toBe(200);
     expect((await ruf(tokens.betreiber)).meldungen.kanaele.mail).toBe("betrieb@example.invalid");
   });
 });

@@ -215,14 +215,17 @@ const schichtfolgeKopf = () => (schichtfolgeServerAktiv() ? { "x-centric-schicht
 const rumpfVerwerfen = (a) => a.text?.().catch(() => {});
 
 async function ruf(pfad, opt = {}) {
+  const { faktorBleibtOffen = false, ...fetchOpt } = opt;
   const gesendet = token;
-  if (opt.keepalive && typeof opt.body === "string" && new TextEncoder().encode(opt.body).length > KEEPALIVE_MAX)
-    opt = { ...opt, keepalive: false };
-  const a = await fetch(`/api/${pfad}`, { ...opt, headers: { ...kopf(), ...(opt.headers || {}) } });
+  if (fetchOpt.keepalive && typeof fetchOpt.body === "string" && new TextEncoder().encode(fetchOpt.body).length > KEEPALIVE_MAX)
+    fetchOpt.keepalive = false;
+  const a = await fetch(`/api/${pfad}`, { ...fetchOpt, headers: { ...kopf(), ...(fetchOpt.headers || {}) } });
   kontaktMerken(a);
   let d = null;
   try { d = await a.json(); } catch { /* leere Antwort */ }
-  if (a.status === 401) { sitzungEndet(gesendet); throw new Error("nicht-angemeldet"); }
+  if (a.status === 401 && !(faktorBleibtOffen && d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch"))) {
+    sitzungEndet(gesendet); throw new Error("nicht-angemeldet");
+  }
   /* Der Dienstarbeiter kennzeichnet eine Antwort, die aus seinem Speicher
      kommt. Ohne dieses Kennzeichen sähe ein drei Tage alter Plan aus wie
      der aktuelle — und das wäre schlimmer als gar keiner. */
@@ -2542,7 +2545,7 @@ export async function rueckmeldungenHolen() {
   throw new Error(`rueckmeldungen-ladefehler-${r.status}`);
 }
 export async function rueckmeldungSenden(rumpf) {
-  const r = await ruf("rueckmeldungen", { method: "POST", body: JSON.stringify(rumpf) });
+  const r = await ruf("rueckmeldungen", { method: "POST", body: JSON.stringify(rumpf), faktorBleibtOffen: true });
   return { status: r.status, daten: r.daten };
 }
 
@@ -3496,7 +3499,7 @@ export async function lageHandlung(rumpf) {
 }
 
 /** Push der Betreiberalarme auf diesem Gerät einschalten; der öffentliche VAPID-Schlüssel kommt aus /lage. */
-export async function betreiberPushEinschalten(vapid) {
+export async function betreiberPushEinschalten(vapid, zweifaktor = undefined) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window))
     throw new Error("Dieses Gerät unterstützt keine Mitteilungen.");
   if (!vapid) throw new Error("Push ist auf dem Server noch nicht eingerichtet.");
@@ -3512,7 +3515,7 @@ export async function betreiberPushEinschalten(vapid) {
   }
   const anmeldung = passt ? vorhanden : await reg.pushManager.subscribe({
     userVisibleOnly: true, applicationServerKey: zielSchluessel });
-  return lageHandlung({ aktion: "push-anmelden", anmeldung: anmeldung.toJSON() });
+  return lageHandlung({ aktion: "push-anmelden", anmeldung: anmeldung.toJSON(), ...(zweifaktor ? { zweifaktor } : {}) });
 }
 
 /* WP-18: Einladungen. Die Leitung stellt für eine Person ihres Betriebs eine Einladung aus (mit Sitzung); die Person
@@ -3911,7 +3914,11 @@ async function grosskundenRuf(pfad, opt = {}) {
   if (a.status === 401) {
     const d401 = await a.json().catch(() => ({}));
     if (d401 && (d401.zweifaktor === "erforderlich" || d401.zweifaktor === "falsch")) {
-      throw Object.assign(new Error(d401.fehler || "Zweiter Faktor erforderlich."), { status: 401 });
+      throw Object.assign(new Error(d401.fehler || "Zweiter Faktor erforderlich."), {
+        status: 401,
+        zweifaktor: d401.zweifaktor,
+        code: d401.code,
+      });
     }
     sitzungEndet(gesendet);
     throw Object.assign(new Error(d401.fehler || "Nicht angemeldet."), { status: 401 });
@@ -3921,6 +3928,7 @@ async function grosskundenRuf(pfad, opt = {}) {
     const f = new Error(satzBei503(a.status, d) || d.fehler || "Anfrage fehlgeschlagen.");
     f.status = a.status;
     f.code = d.code;
+    if (d && d.zweifaktor) f.zweifaktor = d.zweifaktor;
     throw f;
   }
   return d;
@@ -3933,8 +3941,11 @@ export const grosskundenPreislisteAnlegen = (rumpf) =>
   grosskundenRuf("/api/grosskunden/preisliste", { method: "POST", body: JSON.stringify(rumpf) });
 export const grosskundenPreislisteAktualisieren = (rumpf) =>
   grosskundenRuf("/api/grosskunden/preisliste", { method: "PUT", body: JSON.stringify(rumpf) });
-export const grosskundenPreislisteLoeschen = (id) =>
-  grosskundenRuf(`/api/grosskunden/preisliste?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+export const grosskundenPreislisteLoeschen = (id, zweifaktor = undefined) =>
+  grosskundenRuf(`/api/grosskunden/preisliste?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    ...(zweifaktor ? { body: JSON.stringify({ id, zweifaktor }) } : {}),
+  });
 export const grosskundenRechner = (rumpf) =>
   grosskundenRuf("/api/grosskunden/rechner", { method: "POST", body: JSON.stringify(rumpf) });
 export const grosskundenAngeboteLesen = () => grosskundenRuf("/api/grosskunden/angebote");
@@ -3942,10 +3953,10 @@ export const grosskundenAngebotAnlegen = (rumpf) =>
   grosskundenRuf("/api/grosskunden/angebote", { method: "POST", body: JSON.stringify(rumpf) });
 export const grosskundenAngebotAktualisieren = (rumpf) =>
   grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify(rumpf) });
-export const grosskundenAngebotStatus = (id, status, notiz = "") =>
-  grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify({ id, aktion: "status", status, notiz }) });
-export const grosskundenAngebotDuplizieren = (id) =>
-  grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify({ id, aktion: "duplizieren" }) });
+export const grosskundenAngebotStatus = (id, status, notiz = "", zweifaktor = undefined) =>
+  grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify({ id, aktion: "status", status, notiz, ...(zweifaktor ? { zweifaktor } : {}) }) });
+export const grosskundenAngebotDuplizieren = (id, zweifaktor = undefined) =>
+  grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify({ id, aktion: "duplizieren", ...(zweifaktor ? { zweifaktor } : {}) }) });
 export const grosskundenAngebotUebernehmen = (id, zweifaktor) =>
   grosskundenRuf("/api/grosskunden/angebote/uebernehmen", { method: "POST", body: JSON.stringify({ id, zweifaktor }) });
 export async function grosskundenAngebotPdfBlob(id) {
@@ -3991,8 +4002,11 @@ export const grosskundenWiedervorlageAnlegen = (rumpf) =>
   grosskundenRuf("/api/grosskunden/wiedervorlagen", { method: "POST", body: JSON.stringify(rumpf) });
 export const grosskundenWiedervorlageAktualisieren = (rumpf) =>
   grosskundenRuf("/api/grosskunden/wiedervorlagen", { method: "PUT", body: JSON.stringify(rumpf) });
-export const grosskundenWiedervorlageLoeschen = (id) =>
-  grosskundenRuf(`/api/grosskunden/wiedervorlagen?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+export const grosskundenWiedervorlageLoeschen = (id, zweifaktor = undefined) =>
+  grosskundenRuf(`/api/grosskunden/wiedervorlagen?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    ...(zweifaktor ? { body: JSON.stringify({ id, zweifaktor }) } : {}),
+  });
 
 /* P27-2: Zentrale Preisverwaltung, 7-Zustände-Workflow, Overrides, Individual-Staffeln (nur Betreiber) & Wachstumsschutz. */
 export const preisverwaltungUebersicht = () => grosskundenRuf("/api/preisverwaltung/uebersicht");
@@ -4080,13 +4094,16 @@ async function ezAnfrage(pfad, init = {}) {
   const headers = { ...kopf(), ...(init.headers || {}) };
   if (init.body && !headers["content-type"]) headers["content-type"] = "application/json";
   const a = await fetch(`/api/einrichtungszugriff/${pfad}`, { ...init, headers });
-  if (a.status === 401) sitzungEndet(gesendet);
   let daten = {};
   try { daten = await a.json(); } catch { daten = {}; }
+  if (a.status === 401 && !(daten && (daten.zweifaktor === "erforderlich" || daten.zweifaktor === "falsch"))) {
+    sitzungEndet(gesendet);
+  }
   if (!a.ok) {
     const err = new Error(daten.fehler || `Fehler ${a.status}`);
     err.status = a.status;
     err.code = daten.code;
+    if (daten && daten.zweifaktor) err.zweifaktor = daten.zweifaktor;
     err.daten = daten;
     throw err;
   }
@@ -4101,7 +4118,8 @@ export const einrichtungszugriffEntscheiden = (rumpf) => ezAnfrage("entscheiden"
 export const einrichtungszugriffPersonalUpload = (rumpf) => ezAnfrage("personal", { method: "POST", body: JSON.stringify(rumpf) });
 export const einrichtungszugriffSchichtplanUpload = (rumpf) => ezAnfrage("schichtplan", { method: "POST", body: JSON.stringify(rumpf) });
 export const einrichtungszugriffRollen = (rumpf) => ezAnfrage("rollen", { method: "POST", body: JSON.stringify(rumpf) });
-export const einrichtungszugriffUebergeben = (id) => ezAnfrage("uebergeben", { method: "POST", body: JSON.stringify({ id }) });
+export const einrichtungszugriffUebergeben = (id, zweifaktor = undefined) =>
+  ezAnfrage("uebergeben", { method: "POST", body: JSON.stringify({ id, ...(zweifaktor ? { zweifaktor } : {}) }) });
 export const einrichtungszugriffBearbeiten = (rumpf) => ezAnfrage("bearbeiten", { method: "POST", body: JSON.stringify(rumpf) });
 export const einrichtungszugriffUebernehmen = (id, hashes = {}) => ezAnfrage("uebernehmen", { method: "POST", body: JSON.stringify({ id, ...(hashes && typeof hashes === "object" ? hashes : {}) }) });
 export const einrichtungszugriffWiderrufen = (id, grund) => ezAnfrage("widerrufen", { method: "POST", body: JSON.stringify({ id, grund }) });

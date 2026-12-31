@@ -20,6 +20,7 @@ import { NUM } from "../ui/thema.js";
 import { sitzungsKopf } from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { mitFrischemBetreiberFaktor } from "../lib/betreiber-faktor-prompt.js";
 import "../crystal15/betreiber-mobil.css";
 
 export const QA_FILTER_OPTIONEN = Object.freeze(["alle", "mail", "rechnung", "zahlung", "benachrichtigung"]);
@@ -56,7 +57,7 @@ export async function qaTestausgangLaden({ art = "alle", fetchImpl = fetch, head
   };
 }
 
-export async function qaTestausgangErzeugen({ art = "mail", fetchImpl = fetch, headers = authKopf() } = {}) {
+export async function qaTestausgangErzeugen({ art = "mail", zweifaktor = undefined, fetchImpl = fetch, headers = authKopf() } = {}) {
   const zielArt = art && art !== "alle" ? art : "mail";
   const res = await fetchImpl("/api/qa/testausgang/test-eintrag", {
     method: "POST",
@@ -66,27 +67,30 @@ export async function qaTestausgangErzeugen({ art = "mail", fetchImpl = fetch, h
       betreff: `QA-Test (${zielArt})`,
       empfaenger: "qa-test@example.invalid",
       hinweis: "Manuell im isolierten QA-Testausgang erzeugt.",
+      ...(zweifaktor ? { zweifaktor } : {}),
     }),
   });
   const daten = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(daten.fehler || `Fehler ${res.status}`);
     err.status = res.status;
+    if (daten && daten.zweifaktor) err.zweifaktor = daten.zweifaktor;
     throw err;
   }
   return daten;
 }
 
-export async function qaTestausgangLeeren({ fetchImpl = fetch, headers = authKopf() } = {}) {
+export async function qaTestausgangLeeren({ zweifaktor = undefined, fetchImpl = fetch, headers = authKopf() } = {}) {
   const res = await fetchImpl("/api/qa/testausgang/leeren", {
     method: "POST",
     headers,
-    body: JSON.stringify({}),
+    body: JSON.stringify({ ...(zweifaktor ? { zweifaktor } : {}) }),
   });
   const daten = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(daten.fehler || `Fehler ${res.status}`);
     err.status = res.status;
+    if (daten && daten.zweifaktor) err.zweifaktor = daten.zweifaktor;
     throw err;
   }
   return daten;
@@ -148,7 +152,10 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null, akt
     setFehler(null);
     setMeldung(null);
     try {
-      await qaTestausgangErzeugen({ art: filter, fetchImpl });
+      await mitFrischemBetreiberFaktor(
+        (zweifaktor) => qaTestausgangErzeugen({ art: filter, zweifaktor, fetchImpl }),
+        { aktion: "Das Erzeugen eines QA-Test-Eintrags" },
+      );
       setMeldung("Test-Eintrag erzeugt (kein realer Versand).");
       await laden(filter);
     } catch (e) {
@@ -162,7 +169,10 @@ export function QaTestausgangKarte({ fetchImpl = fetch, initialState = null, akt
     setFehler(null);
     setMeldung(null);
     try {
-      const erg = await qaTestausgangLeeren({ fetchImpl });
+      const erg = await mitFrischemBetreiberFaktor(
+        (zweifaktor) => qaTestausgangLeeren({ zweifaktor, fetchImpl }),
+        { aktion: "Das Leeren des QA-Testausgangs" },
+      );
       setMeldung(`Testausgang geleert (${Number(erg.entfernt || 0)} entfernt).`);
       await laden(filter);
     } catch (e) {

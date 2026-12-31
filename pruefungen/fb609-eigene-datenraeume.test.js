@@ -197,7 +197,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
   const WIRT = "127.0.0.1:3000";
   const JETZT = "2026-12-20T12:00:00.000Z";
   const altEnv = {};
-  let wurzel, store, rabatteBehandeln, zahlungsstatusBehandeln, ezHandler, btFrei, btFreiCode, btQa;
+  let wurzel, store, rabatteBehandeln, zahlungsstatusBehandeln, ezHandler, btFrei, btFreiCode, btQa, btQaCode;
 
   const rufen = (pfad, { method = "GET", token, body } = {}) => {
     const headers = {
@@ -264,7 +264,22 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
       return ZF.hotp(btGeheim, btSchritt);
     };
     btFrei = (await sitzungAnlegen({ bestand: "r-betreiber-fb609", name: "BT", rolle: "betreiber", person: null, betrieb: 0, konto: btSchluessel, zweifaktor: true }, 600000)).token;
-    btQa = (await sitzungAnlegen({ bestand: "qa-raum-fb609", name: "BT-QA", rolle: "betreiber", person: null, betrieb: 0, zweifaktor: true }, 600000)).token;
+    const btQaSchluessel = "pruef-fb609-bt-qa";
+    await K.kontoSchreiben(store(), btQaSchluessel, {
+      bestand: "qa-raum-fb609", name: "BT-QA", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const btQaFid = BZ.betreiberZweifaktorId(btQaSchluessel);
+    const btQaEin = await ZF.zweifaktorBeginnen(store(), btQaFid, { name: "BT-QA" });
+    const btQaGeheim = ZF.base32Dekodieren(btQaEin.geheimnis);
+    await ZF.zweifaktorBestaetigen(store(), btQaFid, ZF.hotp(btQaGeheim, ZF.schrittZu(vorMs)), vorMs);
+    let btQaSchritt = ZF.schrittZu(vorMs);
+    btQaCode = () => {
+      const minSchritt = ZF.schrittZu(Date.now()) - 1; // zeit-ok: verhindert 401-Randfehler bei 30s-Taktwechsel
+      btQaSchritt = Math.max(btQaSchritt + 1, minSchritt);
+      return ZF.hotp(btQaGeheim, btQaSchritt);
+    };
+    btQa = (await sitzungAnlegen({ bestand: "qa-raum-fb609", name: "BT-QA", rolle: "betreiber", person: null, betrieb: 0, konto: btQaSchluessel, zweifaktor: true }, 600000)).token;
   }, 60000);
 
   afterAll(async () => {
@@ -318,6 +333,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
         mandantId: "m-eigen",
         grund: "Ersteinrichtung FB6-09",
         umfang: "Personal, Schichtplan",
+        zweifaktor: btFreiCode(),
       },
     }));
     expect(rEz.status).toBe(201);
@@ -336,6 +352,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
           prozent: 10,
           anwendungsbereich: "grundtarif",
           begruendung: "Unzulässig",
+          zweifaktor: btQaCode(),
         },
       }), { store: store(), jetztIso: JETZT });
       expect(rRab.status).toBe(403);
@@ -352,6 +369,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
           positionen: [{ text: "Grundtarif Basis", art: "grundtarif", betragEuro: 69 }],
           rabattBetragEuro: 0,
           steuersatz: 19,
+          zweifaktor: btQaCode(),
         },
       }), { store: store(), jetztIso: JETZT });
       expect(rZahl.status).toBe(403);
@@ -364,6 +382,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
           mandantId: "m-eigen",
           grund: "Unzulässiger Fremdzugriff",
           umfang: "Personal",
+          zweifaktor: btQaCode(),
         },
       }));
       expect(rEz.status).toBe(403);

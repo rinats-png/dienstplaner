@@ -289,8 +289,9 @@ describe("W69 P3-Rechen-Parität: Großkunden, Mutex & XSS", () => {
   });
 
   it("verhindert doppelte Angebotsnummern bei parallelen POST /api/grosskunden/angebote (Mutex)", async () => {
-    const { default: grosskundenBehandeln } = await import("../server/funktionen/grosskunden.mjs");
+    const { grosskundenBehandeln } = await import("../server/funktionen/grosskunden.mjs");
     await mockStore.setJSON("grosskunden:angebote", { jahr: 2026, laufendeNr: 0, items: [] });
+    const faktorOk = async () => ({ aktiv: true });
 
     const antworten = await Promise.all(
       Array.from({ length: 5 }, (_, i) =>
@@ -307,7 +308,7 @@ describe("W69 P3-Rechen-Parität: Großkunden, Mutex & XSS", () => {
             standortPersonen: [200, 200, 200, 200, 100],
             pakete: ["klinik", "pflege"],
           },
-        })),
+        }), { betreiberFaktorFrischFn: faktorOk }),
       ),
     );
 

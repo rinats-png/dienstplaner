@@ -5,6 +5,7 @@ import * as SP from "../speicher.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { BetriebszustandKarte, BetreiberProtokoll } from "../komponenten/betreiber-lage.jsx";
+import { mitFrischemBetreiberFaktor } from "../lib/betreiber-faktor-prompt.js";
 
 const PRUEFUNG = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz", sicherung: "Sicherung", loeschlauf: "Löschlauf",
   loeschbuch: "Löschbuch",
@@ -126,8 +127,15 @@ export function BetreiberMeldungen() {
   return (<div>
     <H1 rubrik="Betreiber" sub="Ereignisse der Überwachung. Unbestätigte kritische Meldungen werden erneut gesendet.">Meldungen</H1>
     {fehler && <div role="alert" style={{ color: C.danger, marginBottom: 12, fontSize: 13.5 }}>{fehler}</div>}
-    {m ? <MeldungenInhalt m={m} laeuft={laeuft} handeln={(r) => tun(() => SP.lageHandlung(r))}
-      pushAn={() => tun(() => SP.betreiberPushEinschalten(m?.kanaele?.vapid))} />
+    {m ? <MeldungenInhalt m={m} laeuft={laeuft}
+      handeln={(r) => tun(() => mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.lageHandlung(zweifaktor ? { ...r, zweifaktor } : r),
+        { aktion: "Diese Meldungsaktion" },
+      ))}
+      pushAn={() => tun(() => mitFrischemBetreiberFaktor(
+        (zweifaktor) => SP.betreiberPushEinschalten(m?.kanaele?.vapid, zweifaktor),
+        { aktion: "Das Aktivieren von Push-Meldungen" },
+      ))} />
       : !fehler && <Leer titel="Wird geladen." />}
     {m && <BetreiberProtokoll />}
   </div>);

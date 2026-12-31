@@ -28,7 +28,7 @@ import { aktiveImZeitraum, besetzung, personTag, teamAuslastung, freigabeStand, 
 import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
-import { monatsLage } from "../lib/planhilfen.js";
+import { monatsLage, monatsIndexBereich, zaehleAenderungenImMonat } from "../lib/planhilfen.js";
 import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
 import { useTouchPlanung } from "../tablet/useTouchPlanung.js";
 import { TabletMonatsplanWerkzeugleiste } from "../tablet/TabletMonatsplanWerkzeugleiste.jsx";
@@ -205,7 +205,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
         if (!a || !a.von || !a.bis || a.bis < von || a.von > bis) continue;
         const p = personById.get(a.personId);
         if (!p) continue;
-        for (let ti = 0; ti < tage.length; ti += 1) {
+        const [startIdx, endIdx] = monatsIndexBereich(a, von, bis, tage.length);
+        for (let ti = startIdx; ti <= endIdx; ti += 1) {
           const d = tage[ti];
           if (d < a.von || d > a.bis || !imDienst(p, d)) continue;
           const pk = `${p.id}|${d}`;
@@ -265,9 +266,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const stName = standortId === ALLE_STANDORTE ? null
     : ((m.standorte || []).find((s) => s.id === standortId) || {}).name;
   const freigabe = freigabeStand(m, ym);
-  const aenderungenImMonat = Array.isArray(m.aenderungen)
-    ? m.aenderungen.filter((a) => a && typeof a.datum === "string" && a.datum.startsWith(`${ym}-`)).length
-    : 0;
+  const aenderungenImMonat = useMemo(
+    () => zaehleAenderungenImMonat(m.aenderungen, ym), [m.aenderungen, ym]);
   const unveroeffentlichteAnzahl = freigabe ? 0 : Math.max(1, aenderungenImMonat);
 
   const hatNebenAktionen = darf(sitz, "plan.view.unit") || darf(sitz, "org.edit") || darf(sitz, "plan.edit.unit") || darf(sitz, "pattern.edit");

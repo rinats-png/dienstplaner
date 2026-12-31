@@ -141,7 +141,7 @@ describe("Betreiber", () => {
   it("sieht alle Betriebe ohne Personenkennung, setzt Status und antwortet; Kunden dürfen das nicht", async () => {
     const { raum, t } = await neuerRaum();
     const a = await melden(t.MA, { art: "wunsch", text: "Bitte mehr Farben." });
-    const betreiber = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null }, 3600 * 1000)).token;
+    const betreiber = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, konto: "rm-106-bt" }, 3600 * 1000)).token;
     const sicht = await api(betreiber);
     const b = sicht.betriebe.find((x) => x.raum === raum);
     expect(b).toMatchObject({ betrieb: "Haus m1", mandantId: "m1" });
@@ -279,8 +279,8 @@ describe("FB6-03: qaBetreiberRaum-Isolation im QA-Modus", () => {
     expect(gespeichert.ok).toBe(true);
     const kontaktId = gespeichert.ok ? gespeichert.id : "";
 
-    const qaBetreiber = (await sitzungAnlegen({ bestand: raumQa, name: "QA-Betreiber", rolle: "betreiber" }, 2 * 3600 * 1000)).token;
-    const normalBetreiber = (await sitzungAnlegen({ name: "Normal-Betreiber", rolle: "betreiber" }, 2 * 3600 * 1000)).token;
+    const qaBetreiber = (await sitzungAnlegen({ bestand: raumQa, name: "QA-Betreiber", rolle: "betreiber", konto: "rm-106-qa-bt" }, 2 * 3600 * 1000)).token;
+    const normalBetreiber = (await sitzungAnlegen({ name: "Normal-Betreiber", rolle: "betreiber", konto: "rm-106-normal-bt" }, 2 * 3600 * 1000)).token;
     const vorQaModus = process.env.CENTRIC_QA_MODUS;
     process.env.CENTRIC_QA_MODUS = "1";
     try {

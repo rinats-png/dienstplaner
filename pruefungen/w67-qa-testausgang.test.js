@@ -85,6 +85,7 @@ async function tokenFuer({ raum, mandantId, personId, rolle, name, demo = false 
       betrieb: rolle === "betreiber" ? null : 0,
       mandantId: mandantId || null,
       einheit: null,
+      ...(rolle === "betreiber" ? { konto: `w67-bt-${nr}` } : {}),
       zweifaktor: true,
       ...(demo ? { demo: true } : {}),
     },

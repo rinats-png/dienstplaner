@@ -40,6 +40,85 @@ export function offeneSchichten(m, abDatum) {
     .sort((a, b) => a.datum.localeCompare(b.datum));
 }
 
+function personByIdMap(m) {
+  const map = new Map();
+  for (const p of (m && m.personen) || []) {
+    if (p && !map.has(p.id)) map.set(p.id, p);
+  }
+  return map;
+}
+
+function daByIdMap(m) {
+  const map = new Map();
+  for (const d of (m && m.dienstarten) || []) {
+    if (d && !map.has(d.id)) map.set(d.id, d);
+  }
+  return map;
+}
+
+function kontoMittelFuerTag(m, datum) {
+  const ym = datum.slice(0, 7);
+  let summe = 0, anzahl = 0;
+  for (const x of (m && m.personen) || []) {
+    if (!imDienst(x, datum) || x.imSchichtdienst === false) continue;
+    const k = kontoPrognose(m, x, ym);
+    if (k !== null) { summe += k; anzahl += 1; }
+  }
+  return summe / (anzahl || 1);
+}
+
+function vergebenSeitMap(m, ab) {
+  const map = new Map();
+  for (const x of (m && m.ausschreibungen) || []) {
+    if (x && x.status === "vergeben" && x.datum >= ab && x.vergebenAn !== undefined && x.vergebenAn !== null) {
+      map.set(x.vergebenAn, (map.get(x.vergebenAn) || 0) + 1);
+    }
+  }
+  return map;
+}
+
+function bewerbungsVorpruefung(m, personId, p, a, daMap) {
+  if (!p) return { fertig: { darf: false, grund: "Person unbekannt" } };
+  if (a.status !== "offen") return { fertig: { darf: false, grund: "nicht mehr offen" } };
+  if (a.datum < heute()) return { fertig: { darf: false, grund: "liegt in der Vergangenheit" } };
+  if (!imDienst(p, a.datum)) return { fertig: { darf: false, grund: "an diesem Tag nicht beschäftigt" } };
+  if ((a.bewerbungen || []).some((b) => b.personId === personId))
+    return { fertig: { darf: false, grund: "bereits beworben" } };
+
+  /* Wer an dem Tag schon eingeteilt ist, kann nicht zusätzlich. Geprüft wird
+     gegen die Dienstarten des Betriebs — eine feste Kennung wie „F" wäre
+     falsch, weil sie in vielen Betrieben der Frühdienst ist. Das ist keine
+     Regel, sondern technisch: Eine Person hat je Tag einen Planeintrag. */
+  const eigen = personTag(m, p, a.datum);
+  if (eigen && eigen.dienstId && (daMap ? daMap.has(eigen.dienstId) : m.dienstarten.some((x) => x.id === eigen.dienstId)))
+    return { fertig: { darf: false, grund: "an diesem Tag bereits eingeteilt" } };
+
+  /* Dieselbe Prüfung wie bei der Ersatzsuche. Seit E-19 hindert ein
+     warnender Befund die Bewerbung nicht: Die Person sieht den Hinweis und
+     darf sich trotzdem melden; die Planung entscheidet mit dem Warndialog.
+     Ein sperrender Befund (SPERR_REGELN) hindert — wie im Integrationsstand. */
+  const da = daMap ? daMap.get(a.dienstId) : m.dienstarten.find((x) => x.id === a.dienstId);
+  return { bef: da ? hindernisBefunde(m, p, a.datum, da) : [] };
+}
+
+/** Indizierte Schnellvariante für Hot-Loops (ausschreibungKandidaten, meineOffenenSchichten). */
+export function darfSichBewerbenMitIndex(m, personId, a, opt = null) {
+  const p = opt && opt.person !== undefined
+    ? opt.person
+    : opt && opt.personById ? opt.personById.get(personId) : m.personen.find((x) => x.id === personId);
+  const daMap = opt && opt.daById ? opt.daById : null;
+  const vor = bewerbungsVorpruefung(m, personId, p, a, daMap);
+  if (vor.fertig) return vor.fertig;
+  const { bef } = vor;
+  const sperre = bef.find((b) => b.sperrt);
+  if (sperre) return { darf: false, grund: sperre.text, hindernisse: [sperre.text] };
+  const hoechstzahl = bef.find((b) => b.regel === "maxDiensteWocheBetrieb");
+  if (hoechstzahl) return { darf: false, grund: hoechstzahl.text, hindernisse: [hoechstzahl.text] };
+  const h = bef.map((b) => b.text);
+  const ohneWarnung = !bef.some(hindertVorschlag);
+  return h.length ? { darf: true, hinweise: h, ohneWarnung } : { darf: true, ohneWarnung: true };
+}
+
 /**
  * Darf diese Person sich auf diese Ausschreibung bewerben?
  * Gibt den Grund zurück, wenn nicht — die Person soll erfahren, warum ein
@@ -47,27 +126,9 @@ export function offeneSchichten(m, abDatum) {
  */
 export function darfSichBewerben(m, personId, a) {
   const p = m.personen.find((x) => x.id === personId);
-  if (!p) return { darf: false, grund: "Person unbekannt" };
-  if (a.status !== "offen") return { darf: false, grund: "nicht mehr offen" };
-  if (a.datum < heute()) return { darf: false, grund: "liegt in der Vergangenheit" };
-  if (!imDienst(p, a.datum)) return { darf: false, grund: "an diesem Tag nicht beschäftigt" };
-  if ((a.bewerbungen || []).some((b) => b.personId === personId))
-    return { darf: false, grund: "bereits beworben" };
-
-  /* Wer an dem Tag schon eingeteilt ist, kann nicht zusätzlich. Geprüft wird
-     gegen die Dienstarten des Betriebs — eine feste Kennung wie „F" wäre
-     falsch, weil sie in vielen Betrieben der Frühdienst ist. Das ist keine
-     Regel, sondern technisch: Eine Person hat je Tag einen Planeintrag. */
-  const eigen = personTag(m, p, a.datum);
-  if (eigen && eigen.dienstId && m.dienstarten.some((x) => x.id === eigen.dienstId))
-    return { darf: false, grund: "an diesem Tag bereits eingeteilt" };
-
-  /* Dieselbe Prüfung wie bei der Ersatzsuche. Seit E-19 hindert ein
-     warnender Befund die Bewerbung nicht: Die Person sieht den Hinweis und
-     darf sich trotzdem melden; die Planung entscheidet mit dem Warndialog.
-     Ein sperrender Befund (SPERR_REGELN) hindert — wie im Integrationsstand. */
-  const da = m.dienstarten.find((x) => x.id === a.dienstId);
-  const bef = da ? hindernisBefunde(m, p, a.datum, da) : [];
+  const vor = bewerbungsVorpruefung(m, personId, p, a, null);
+  if (vor.fertig) return vor.fertig;
+  const { bef } = vor;
   const sperre = bef.find((b) => b.sperrt);
   if (sperre) return { darf: false, grund: sperre.text, hindernisse: [sperre.text] };
   /* Die Höchstzahl bindet auch die eigene Bewerbung; überschreiten kann nur die Leitung beim Einteilen. */
@@ -84,7 +145,7 @@ export function darfSichBewerben(m, personId, a) {
 export const bewerbbarOhneHinweis = (m, personId, a) => {
   const p = (m.personen || []).find((x) => x.id === personId);
   if (!p || p.imSchichtdienst === false) return false;
-  const r = darfSichBewerben(m, personId, a);
+  const r = darfSichBewerbenMitIndex(m, personId, a, { person: p });
   return r.darf && r.ohneWarnung === true;
 };
 
@@ -97,12 +158,13 @@ export const bewerbbarOhneHinweis = (m, personId, a) => {
  */
 export function ausschreibungKandidaten(m, a) {
   const probe = { ...a, status: "offen", bewerbungen: [] };
+  const daById = daByIdMap(m);
   let moeglich = 0;
   let mitPruefhinweis = 0;
   let mitWarnung = 0;
   for (const p of m.personen || []) {
     if (!imDienst(p, a.datum) || p.imSchichtdienst === false) continue;
-    const r = darfSichBewerben(m, p.id, probe);
+    const r = darfSichBewerbenMitIndex(m, p.id, probe, { person: p, daById });
     if (!r.darf) continue;
     if (r.ohneWarnung) {
       moeglich += 1;
@@ -115,8 +177,14 @@ export function ausschreibungKandidaten(m, a) {
 }
 
 /** Die Ausschreibungen, die einer Person offenstehen. */
-export const meineOffenenSchichten = (m, personId) =>
-  offeneSchichten(m).filter((a) => darfSichBewerben(m, personId, a).darf);
+export const meineOffenenSchichten = (m, personId) => {
+  const liste = offeneSchichten(m);
+  if (!liste.length) return [];
+  const person = (m.personen || []).find((x) => x.id === personId) || null;
+  if (!person) return [];
+  const opt = { person, daById: daByIdMap(m) };
+  return liste.filter((a) => darfSichBewerbenMitIndex(m, personId, a, opt).darf);
+};
 
 /**
  * Reihenfolge der Bewerbungen. Wer zuerst kommt, steht nicht automatisch
@@ -125,29 +193,34 @@ export const meineOffenenSchichten = (m, personId) =>
  * wie oft jemand zuletzt eingesprungen ist.
  */
 export function bewerbungenGeordnet(m, a) {
-  const liste = (a.bewerbungen || []).map((b) => {
-    const p = m.personen.find((x) => x.id === b.personId);
+  const roh = a.bewerbungen || [];
+  if (!roh.length) return [];
+  const personById = personByIdMap(m);
+  const mittel = kontoMittelFuerTag(m, a.datum);
+  const vergebenMap = vergebenSeitMap(m, addDays(heute(), -90));
+  const liste = roh.map((b) => {
+    const p = personById.get(b.personId);
     if (!p) return null;
     return { ...b, person: p, gruende: rangGruende(m, { person: p }, a.datum, a.dienstId),
-      punkte: bewerbungsPunkte(m, p, a) };
+      punkte: bewerbungsPunkte(m, p, a, { mittel, letzte: vergebenMap.get(p.id) || 0 }) };
   }).filter(Boolean);
   return liste.sort((x, y) => y.punkte - x.punkte);
 }
 
 /** Je höher, desto eher sollte diese Person den Zuschlag bekommen. */
-export function bewerbungsPunkte(m, p, a) {
+export function bewerbungsPunkte(m, p, a, opt = null) {
   const ym = a.datum.slice(0, 7);
   let punkte = 0;
   const konto = kontoPrognose(m, p, ym);
-  const alle = m.personen.filter((x) => imDienst(x, a.datum) && x.imSchichtdienst !== false);
-  const konten = alle.map((x) => kontoPrognose(m, x, ym)).filter((k) => k !== null);
-  const mittel = konten.reduce((s, k) => s + k, 0) / (konten.length || 1);
+  const mittel = opt && typeof opt.mittel === "number" ? opt.mittel : kontoMittelFuerTag(m, a.datum);
   /* Wer unter dem Mittel liegt, hat Vorrang — das gleicht die Konten aus.
      Ohne Ist-Daten (Rollenschutz) zählt das Konto nicht. */
   if (konto !== null) punkte += Math.max(-40, Math.min(40, (mittel - konto) * 0.8));
   /* Wer zuletzt oft eingesprungen ist, tritt zurück. */
-  const letzte = (m.ausschreibungen || []).filter((x) => x.status === "vergeben"
-    && x.vergebenAn === p.id && x.datum >= addDays(heute(), -90)).length;
+  const letzte = opt && typeof opt.letzte === "number"
+    ? opt.letzte
+    : (m.ausschreibungen || []).filter((x) => x.status === "vergeben"
+      && x.vergebenAn === p.id && x.datum >= addDays(heute(), -90)).length;
   punkte -= letzte * 12;
   /* Ein hinterlegter Wunsch zählt positiv. */
   const w = wunschAm(m, p.id, a.datum);

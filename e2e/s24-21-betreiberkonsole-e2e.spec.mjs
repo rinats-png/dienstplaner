@@ -438,8 +438,21 @@ async function starteProduktionsServer(profilId, { extraEnv = {}, kennung = "hau
 }
 
 /* Nur bewusst abgeschaltete Vorab-Abfragen (analog w40/w69) sowie die erwartete
-   401-Herausforderung im ersten Schritt der Betreiber-2FA-Anmeldung.
+   401-Herausforderung im ersten Schritt der Betreiber-2FA-Anmeldung bzw. der
+   frischen 2FA-Bestätigung auf den 5 Betreiber-Schreibrouten (W32-T1).
    /api/tarifwechsel ist bewusst NICHT enthalten (FB6-18). */
+const ERLAUBTE_2FA_CHALLENGE_PFADE = new Set([
+  "/api/grosskunden/status",
+  "/api/grosskunden/preisliste",
+  "/api/grosskunden/angebote",
+  "/api/grosskunden/wiedervorlagen",
+  "/api/einrichtungszugriff/anfragen",
+  "/api/einrichtungszugriff/personal",
+  "/api/einrichtungszugriff/schichtplan",
+  "/api/einrichtungszugriff/rollen",
+  "/api/einrichtungszugriff/uebergeben",
+]);
+
 const ERLAUBTE_VORAB_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
@@ -458,13 +471,25 @@ function fehlerUeberwachen(page, label) {
   const pageErrors = [];
   const consoleErrors = [];
   const httpFehler = [];
+  const offen = [];
+  const urlPfad = (roh) => {
+    try { return new URL(roh).pathname; } catch { return ""; }
+  };
   page.on("pageerror", (e) => pageErrors.push(String(e.message || e)));
   page.on("response", (r) => {
     const status = r.status();
-    const pfad = new URL(r.url()).pathname;
+    const pfad = urlPfad(r.url());
     if (status < 400) return;
     if (pfad.includes("favicon")) return;
     if (status === 401 && r.request().method() === "POST" && pfad === "/api/anmelden") return;
+    if (status === 401 && ["POST", "PUT", "DELETE"].includes(r.request().method()) && ERLAUBTE_2FA_CHALLENGE_PFADE.has(pfad)) {
+      offen.push(
+        r.json().then((d) => {
+          if (!d || d.zweifaktor !== "erforderlich") httpFehler.push(`${status} ${r.request().method()} ${pfad}`);
+        }).catch(() => { httpFehler.push(`${status} ${r.request().method()} ${pfad}`); }),
+      );
+      return;
+    }
     if (status === 404 && ERLAUBTE_VORAB_404.has(pfad)) return;
     httpFehler.push(`${status} ${r.request().method()} ${pfad}`);
   });
@@ -472,12 +497,14 @@ function fehlerUeberwachen(page, label) {
     if (m.type() !== "error") return;
     const t = m.text();
     const loc = m.location()?.url || "";
+    const locPfad = urlPfad(loc);
     if (/favicon/i.test(t) || /favicon/i.test(loc)) return;
-    if (/Failed to load resource.*401/i.test(t) && loc.includes("/api/anmelden")) return;
-    if (/Failed to load resource.*404/i.test(t) && [...ERLAUBTE_VORAB_404].some((p) => loc.endsWith(p))) return;
+    if (/Failed to load resource.*401/i.test(t) && (locPfad === "/api/anmelden" || ERLAUBTE_2FA_CHALLENGE_PFADE.has(locPfad))) return;
+    if (/Failed to load resource.*404/i.test(t) && ERLAUBTE_VORAB_404.has(locPfad)) return;
     consoleErrors.push(`${t}${loc ? ` (${loc})` : ""}`);
   });
-  return () => {
+  return async () => {
+    await Promise.all(offen);
     expect(pageErrors, `${label}: pageerror`).toEqual([]);
     expect(httpFehler, `${label}: HTTP >= 400`).toEqual([]);
     expect(consoleErrors, `${label}: console.error`).toEqual([]);
@@ -613,6 +640,14 @@ test.describe("S24-21 Betreiberkonsole", () => {
       return ZF.hotp(b, s);
     };
 
+    const frischer2FADialog = async (page, schluessel, zielEnv = env) => {
+      const dialog = page.getByRole("dialog", { name: "Frischer 2FA-Code erforderlich" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel("Code aus der App (TOTP) oder Wiederherstellungscode").fill(await frischerCode(schluessel, zielEnv));
+      await dialog.getByRole("button", { name: "Bestätigen" }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+
     const neuerKontext = async (browser, zielEnv = env) => browser.newContext({
       baseURL: zielEnv.basis,
       viewport: profil.viewport,
@@ -704,13 +739,14 @@ test.describe("S24-21 Betreiberkonsole", () => {
           await expect(page.locator("nav button, aside button, .seitenleiste .slink").filter({ hasText: new RegExp(`^\\s*${betreiberNav}\\s*$`) })).toHaveCount(0);
         }
         await pruefeKeinUeberlauf(page, `auth-sperre-leitung-${profil.id}`);
-        assertFehler();
+        await assertFehler();
       } finally {
         await ctx.close();
       }
     });
 
     test("2. Großkundenverwaltung: Hinweise, Status, Preisliste & Reload-Persistenz", async ({ browser }) => {
+      test.setTimeout(90_000);
       const ctx = await neuerKontext(browser);
       const page = await ctx.newPage();
       const assertFehler = fehlerUeberwachen(page, `grosskunden-${profil.id}`);
@@ -723,17 +759,19 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await expect(page.getByText(/Altverträge ≤ 2026-12-19: > 4 Standorte/).first()).toBeVisible();
         await pruefeKeinUeberlauf(page, `grosskunden-uebersicht-${profil.id}`);
 
-        // Bearbeitungsstatus ändern & speichern
+        // Bearbeitungsstatus ändern & speichern (W32-T1: frischer 2FA-Code)
         const statusSel = page.getByLabel("Status für S24 Nordverbund Großklinik GmbH");
         await statusSel.selectOption("in_bearbeitung");
         await page.getByRole("button", { name: "Status speichern" }).first().click();
+        await frischer2FADialog(page, "btGk");
         await expect(page.getByRole("status").filter({ hasText: /gespeichert/i }).first()).toBeVisible();
 
-        // Preisliste: Position anlegen
+        // Preisliste: Position anlegen (W32-T1: frischer 2FA-Code)
         await page.getByRole("tab", { name: "Preisliste" }).click();
         await page.getByPlaceholder("z. B. Rahmenvertrag").fill("S24 Rahmenvertrag 5+ Standorte");
         await page.getByPlaceholder("0.00").fill("49.00");
         await page.getByRole("button", { name: "Position anlegen" }).click();
+        await frischer2FADialog(page, "btGk");
         await expect(page.getByText("S24 Rahmenvertrag 5+ Standorte", { exact: true })).toBeVisible();
         await pruefeKeinUeberlauf(page, `grosskunden-preisliste-${profil.id}`);
 
@@ -744,13 +782,14 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await page.getByRole("tab", { name: "Preisliste" }).click();
         await expect(page.getByText("S24 Rahmenvertrag 5+ Standorte", { exact: true })).toBeVisible();
 
-        assertFehler();
+        await assertFehler();
       } finally {
         await ctx.close();
       }
     });
 
     test("3. Angebotsrechner, Angebots-Lebenszyklus, Wiedervorlage & Reload-Persistenz", async ({ browser }) => {
+      test.setTimeout(180_000);
       const ctx = await neuerKontext(browser);
       const page = await ctx.newPage();
       const assertFehler = fehlerUeberwachen(page, `angebote-${profil.id}`);
@@ -770,10 +809,13 @@ test.describe("S24-21 Betreiberkonsole", () => {
         expect(rechnerJson.berechnung.gesamtBrutto).toBeGreaterThan(rechnerJson.berechnung.gesamtNetto);
 
         await page.getByRole("button", { name: "Als Angebot speichern" }).click();
+        await frischer2FADialog(page, "btAng");
         await expect(page.getByRole("button", { name: "→ Gesendet" }).first()).toBeVisible();
         await page.getByRole("button", { name: "→ Gesendet" }).first().click();
+        await frischer2FADialog(page, "btAng");
         await expect(page.getByRole("button", { name: "→ Angenommen" }).first()).toBeVisible();
         await page.getByRole("button", { name: "→ Angenommen" }).first().click();
+        await frischer2FADialog(page, "btAng");
         await expect(page.getByText("Angenommen").first()).toBeVisible();
         await pruefeKeinUeberlauf(page, `grosskunden-angebote-${profil.id}`);
 
@@ -781,6 +823,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await page.getByRole("button", { name: "+ Wiedervorlage" }).first().click();
         await page.getByPlaceholder("z. B. Nachfassen Angebot").fill("S24 Nachfassen Rahmenvertrag");
         await page.getByRole("button", { name: "Wiedervorlage speichern" }).click();
+        await frischer2FADialog(page, "btAng");
         await expect(page.getByText("S24 Nachfassen Rahmenvertrag")).toBeVisible();
         await pruefeKeinUeberlauf(page, `grosskunden-wiedervorlagen-${profil.id}`);
 
@@ -792,7 +835,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await page.getByRole("tab", { name: /Wiedervorlagen/i }).click();
         await expect(page.getByText("S24 Nachfassen Rahmenvertrag")).toBeVisible();
 
-        assertFehler();
+        await assertFehler();
       } finally {
         await ctx.close();
       }
@@ -835,7 +878,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await navigiereZu(btPage, "Rabatte", profil.id === "tablet");
         await expect(btPage.getByText("S24 Pilotrabatt Q1")).toBeVisible();
         await expect(btPage.getByText(/15 % auf Grundtarif/).first()).toBeVisible();
-        assertBt();
+        await assertBt();
 
         // Kundensicht in Einstellungen prüfen
         await anmelden(kdPage, "kunde");
@@ -844,7 +887,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await expect(kdPage.getByText(/15 % Nachlass/).first()).toBeVisible();
         await expect(kdPage.getByText(/läuft in \d+ Tag/i).first()).toBeVisible();
         await pruefeKeinUeberlauf(kdPage, `rabatte-kunde-${profil.id}`);
-        assertKd();
+        await assertKd();
       } finally {
         await btCtx.close();
         await kdCtx.close();
@@ -852,6 +895,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
     });
 
     test("5. Einrichtungszugriff-UI: Anfrage, Reload-Persistenz, Zustimmung, Entwurf, Übergabe & Übernahme/Audit", async ({ browser }) => {
+      test.setTimeout(240_000);
       const btCtx = await neuerKontext(browser);
       const kdCtx = await neuerKontext(browser);
       const btPage = await btCtx.newPage();
@@ -863,13 +907,14 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await navigiereZu(btPage, "Einrichtungszugriff", profil.id === "tablet");
         await expect(btPage.getByRole("heading", { name: "Einrichtungszugriff" })).toBeVisible();
 
-        // Anfrage durch Betreiber
+        // Anfrage durch Betreiber (W32-T1: frischer 2FA-Code)
         await btPage.getByLabel("Datenraum").fill(env.raum);
         await btPage.getByLabel("Mandant auswählen").selectOption("m-kunde");
         await btPage.getByLabel("Grund").fill("S24 Einrichtungsprobe");
         await btPage.getByLabel("Umfang").fill("Personal & Schichtplan");
-        const anfrageRespP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/einrichtungszugriff/anfragen" && r.request().method() === "POST");
+        const anfrageRespP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/einrichtungszugriff/anfragen" && r.request().method() === "POST" && r.status() !== 401);
         await btPage.getByRole("button", { name: "Einrichtung beantragen" }).click();
+        await frischer2FADialog(btPage, "btEinr");
         const anfrageResp = await anfrageRespP;
         expect(anfrageResp.status()).toBeLessThan(300);
         await expect(btPage.getByText("S24 Einrichtungsprobe").first()).toBeVisible();
@@ -889,23 +934,27 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await expect(kdPage.getByText(/Aktiv \(max\. 4h\)/i).first()).toBeVisible();
         await pruefeKeinUeberlauf(kdPage, `einrichtung-kunde-aktiv-${profil.id}`);
 
-        // Betreiber lädt Personal & Schichtplan hoch, speichert Rollen & übergibt
+        // Betreiber lädt Personal & Schichtplan hoch, speichert Rollen & übergibt (W32-T1: frischer 2FA-Code)
         await btPage.getByRole("button", { name: "Aktualisieren" }).click();
         const personalFeld = btPage.getByLabel("Personaldaten Inhalt");
         await expect(personalFeld).toBeVisible();
         await personalFeld.fill("personalnummer;vorname;nachname;email;einheit;rolle;schichtmodell\nP241;Anna;Testmann;anna.s24@example.invalid;Team A;mitarbeiter;normal");
         await btPage.getByRole("button", { name: "Personal hochladen" }).click();
+        await frischer2FADialog(btPage, "btEinr");
         await expect(btPage.getByText("Anna Testmann").first()).toBeVisible();
 
         await btPage.getByLabel("Schichtplandaten Inhalt").fill(`personalnummer;datum;dienst;schichtmodell\nP241;${env.heuteTag};F;normal`);
         await btPage.getByRole("button", { name: "Schichtplan hochladen" }).click();
+        await frischer2FADialog(btPage, "btEinr");
         await expect(btPage.getByText("Schichtplan sicher geprüft und gespeichert.")).toBeVisible();
 
         await btPage.getByRole("button", { name: "Rollen speichern" }).click();
+        await frischer2FADialog(btPage, "btEinr");
         await expect(btPage.getByText("9. Konflikte & Dubletten")).toBeVisible();
         await pruefeKeinUeberlauf(btPage, `einrichtung-betreiber-entwurf-${profil.id}`);
 
         await btPage.getByRole("button", { name: "Entwurf übergeben & Zugriff beenden" }).click();
+        await frischer2FADialog(btPage, "btEinr");
         await expect(btPage.getByText("Entwurf übergeben — Betreiberzugriff sofort atomar beendet.")).toBeVisible();
 
         // Kunde prüft, ändert Rolle & übernimmt
@@ -924,8 +973,8 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await expect(kdPage.getByText("14. Übernahme abgeschlossen")).toBeVisible();
         await expect(kdPage.getByText("16. Unveränderliches Audit-Protokoll")).toBeVisible();
 
-        assertBt();
-        assertKd();
+        await assertBt();
+        await assertKd();
       } finally {
         await btCtx.close();
         await kdCtx.close();
@@ -1008,7 +1057,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await expect(page.getByText(`vereinbart ${AKTUELLE_PREISVERSION}, gilt ab dem Folgemonat`)).toBeVisible();
         await expect(page.getByRole("button", { name: "Preisversion wechseln" })).toHaveCount(0);
 
-        assertFehler();
+        await assertFehler();
       } finally {
         await ctx.close();
       }
@@ -1110,7 +1159,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await expect(page.getByText("Nicht eingeführt")).toBeVisible();
         await pruefeKeinUeberlauf(page, `schalter-abschluss-${profil.id}`);
 
-        assertFehler();
+        await assertFehler();
       } finally {
         await ctx.close();
       }

@@ -19,12 +19,12 @@
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, darf, wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
-import { herkunftErlaubt, bremse, kennung, zuVielAntwort } from "../lib/schutz.mjs";
+import { herkunftErlaubt, bremse, kennung, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaModusAktiv, qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 
@@ -134,7 +134,7 @@ async function sitzungPruefen(req, store) {
         ),
       };
     }
-    return { ok: true, istBetreiber: true, raum: qaBetreiberRaum(s), mandantId: null };
+    return { ok: true, istBetreiber: true, sitzung: s, raum: qaBetreiberRaum(s), mandantId: null };
   }
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { ok: false, antwort: tor };
@@ -173,6 +173,19 @@ async function jsonLesen(req, maxBytes = 64 * 1024) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return { fehler: fehlerAntwort(400, "UNGUELTIGES_JSON", "JSON-Objekt erwartet.") };
   if (zuTief(d)) return { fehler: jsonAntwort(zuTiefRumpf(), 400) };
   return { daten: d };
+}
+
+async function betreiberSchreibFaktorPruefen(auth, store, code, aktionHinweis) {
+  if (!auth.istBetreiber) return null;
+  const faktor = await betreiberFaktorFrisch({ store, k: kennungPerson(auth.sitzung), sitzung: auth.sitzung, code });
+  if (faktor && faktor.antwort) return faktor.antwort;
+  if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
+    return jsonAntwort(
+      { ok: false, code: "ZWEIFAKTOR_PFLICHT", fehler: `${aktionHinweis} braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.`, zweifaktor: "einrichten" },
+      403
+    );
+  }
+  return null;
 }
 
 export default async function handler(req) {
@@ -245,6 +258,8 @@ export default async function handler(req) {
         return fehlerAntwort(403, "MANDANT_GESPERRT", "Dieser Betreiberzugang ist auf die Betriebe seines Datenraums begrenzt.");
       }
     }
+    const faktorFehler = await betreiberSchreibFaktorPruefen(auth, store, parsed.daten.zweifaktor, "Das Erzeugen eines QA-Test-Eintrags");
+    if (faktorFehler) return faktorFehler;
     const eintrag = await qaTestausgangVermerken(art, parsed.daten, { store, raum, mandantId });
     return jsonAntwort({ ok: true, eintrag }, 201);
   }
@@ -259,6 +274,8 @@ export default async function handler(req) {
       return fehlerAntwort(403, "RAUM_GESPERRT", "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.");
     }
     const zielRaum = auth.istBetreiber ? (auth.raum || angefragterRaum) : auth.raum;
+    const faktorFehler = await betreiberSchreibFaktorPruefen(auth, store, parsed.daten.zweifaktor, "Das Leeren des QA-Testausgangs");
+    if (faktorFehler) return faktorFehler;
     const ergebnis = await unterRaumsperre(LOCK_KEY, async () => {
       const alt = await ringLesen(store);
       const behalten = alt.filter((e) => {

@@ -3,7 +3,7 @@ import { spurLesen, spurFuerBetreiber, GRENZEN, herkunftErlaubt, bremse, kennung
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { spurGelegentlichAufraeumen } from "../lib/spurfrist.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { betreiberPflicht } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
@@ -105,6 +105,8 @@ export default async (req) => {
     return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
   }
 
+  const ERLAUBTE_AKTIONEN = new Set(["quittieren", "vorfall-anlegen", "vorfall-stand", "mail", "push-anmelden", "push-entfernen"]);
+
   if (req.method === "POST") {
     const b = await bremse("schreiben", kennungPerson(s));
     if (!b.frei) return zuVielAntwort(b.wartet);
@@ -113,7 +115,15 @@ export default async (req) => {
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf))
       return antwort({ fehler: "Unbekannte Handlung." }, 400);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
-    return handeln(getStore({ name: "centric", consistency: "strong" }), rumpf, Date.now());
+    if (!ERLAUBTE_AKTIONEN.has(rumpf.aktion))
+      return antwort({ fehler: "Unbekannte Handlung." }, 400);
+    const lageStore = getStore({ name: "centric", consistency: "strong" });
+    const faktor = await betreiberFaktorFrisch({ store: lageStore, k: kennungPerson(s), sitzung: s, code: rumpf.zweifaktor });
+    if (faktor && faktor.antwort) return faktor.antwort;
+    if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
+      return antwort({ fehler: "Diese Handlung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+    }
+    return handeln(lageStore, rumpf, Date.now());
   }
 
   const bLesen = await bremse("lesen", kennungPerson(s));

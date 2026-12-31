@@ -394,7 +394,26 @@ describe("5. Rollen- und Cross-Tenant-Schutz (rueckmeldung.mjs & stempelpuffer.j
     const tL1 = (await sitzungAnlegen({ bestand: raum, name: "L1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" }, 3600_000)).token;
     const tA1 = (await sitzungAnlegen({ bestand: raum, name: "A1", rolle: "mitarbeiter", person: "a1", betrieb: 0, mandantId: "m1" }, 3600_000)).token;
     const tL2 = (await sitzungAnlegen({ bestand: raum, name: "L2", rolle: "leitung", person: "l2", betrieb: 1, mandantId: "m2" }, 3600_000)).token;
-    const tBetr = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", zweifaktor: true }, 3600_000)).token;
+    const K = await import("../server/lib/konten.mjs");
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const btSchluessel = "pruef-s24-17-bt";
+    await K.kontoSchreiben(laden(), btSchluessel, {
+      bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(laden(), btFid, { name: "Betreiber" });
+    const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+    const vorMs = Date.now() - 60_000;
+    let btSchritt = ZF.schrittZu(vorMs);
+    await ZF.zweifaktorBestaetigen(laden(), btFid, ZF.hotp(btGeheim, btSchritt), vorMs);
+    const btCode = () => {
+      const minSchritt = ZF.schrittZu(Date.now()) - 1;
+      btSchritt = Math.max(btSchritt + 1, minSchritt);
+      return ZF.hotp(btGeheim, btSchritt);
+    };
+    const tBetr = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", konto: btSchluessel, zweifaktor: true }, 3600_000)).token;
     const tL1Ohne2FA = (await sitzungAnlegen({ bestand: raum, name: "L1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", zweifaktor: false }, 3600_000)).token;
 
     const erstellt = await apiRm(tA1, { aktion: "melden", art: "fehler", text: "Prüfe Isolation." });
@@ -423,7 +442,7 @@ describe("5. Rollen- und Cross-Tenant-Schutz (rueckmeldung.mjs & stempelpuffer.j
     process.env.CENTRIC_LOESCHBUCH = "true";
     try {
       expect((await apiRm(tBetr)).betriebe).toEqual([]);
-      const gesperrt = await apiRm(tBetr, { aktion: "bearbeiten", raum, mandantId: "m1", id: eintragId, status: "erledigt" });
+      const gesperrt = await apiRm(tBetr, { aktion: "bearbeiten", raum, mandantId: "m1", id: eintragId, status: "erledigt", zweifaktor: btCode() });
       expect(gesperrt.http).toBe(503);
       expect(gesperrt.code).toBe("VORUEBERGEHEND");
     } finally {
@@ -433,7 +452,7 @@ describe("5. Rollen- und Cross-Tenant-Schutz (rueckmeldung.mjs & stempelpuffer.j
     }
 
     // Nach Freigabe darf Betreiber mit 2FA bearbeiten
-    const ok = await apiRm(tBetr, { aktion: "bearbeiten", raum, mandantId: "m1", id: eintragId, status: "in_arbeit", antwort: "In Prüfung." });
+    const ok = await apiRm(tBetr, { aktion: "bearbeiten", raum, mandantId: "m1", id: eintragId, status: "in_arbeit", antwort: "In Prüfung.", zweifaktor: btCode() });
     expect(ok.http).toBe(200);
     expect((await apiRm(tA1)).eintraege[0]).toMatchObject({ id: eintragId, status: "in_arbeit", antwort: "In Prüfung." });
   });

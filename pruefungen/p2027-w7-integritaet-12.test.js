@@ -322,7 +322,7 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
     const anfrage = await call(ezHandler, "/api/einrichtungszugriff/anfragen", {
       method: "POST",
       token: t.betreiber,
-      body: { raum: "int-s9", mandantId: "m1", grund: "Ersteinrichtung P2027", umfang: ["personal"] },
+      body: { raum: "int-s9", mandantId: "m1", grund: "Ersteinrichtung P2027", umfang: ["personal"], zweifaktor: t.betreiberCode() },
     });
     expect(anfrage.status).toBe(201);
     const id = anfrage.json.vorgang.id;
@@ -340,7 +340,7 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
       call(ezHandler, "/api/einrichtungszugriff/personal", {
         method: "POST",
         token: t.betreiber,
-        body: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;rolle\n9001;Neu;Nach;neu@test.example;mitarbeiter" },
+        body: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;rolle\n9001;Neu;Nach;neu@test.example;mitarbeiter", zweifaktor: t.betreiberCode() },
       }),
     ]);
     expect(wid.status).toBe(200);
@@ -350,7 +350,7 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
     const danach = await call(ezHandler, "/api/einrichtungszugriff/personal", {
       method: "POST",
       token: t.betreiber,
-      body: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;rolle\n9002;Verboten;Test;v@test.example;mitarbeiter" },
+      body: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;rolle\n9002;Verboten;Test;v@test.example;mitarbeiter", zweifaktor: t.betreiberCode() },
     });
     expect(danach.status).toBe(403);
     const bestand = (await B.bestandLesenStreng(store, "int-s9")).bestand.mandanten[0];

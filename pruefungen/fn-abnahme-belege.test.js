@@ -265,7 +265,20 @@ describe("Kategorie (a): aktiv/nutzbar ohne Schalter", () => {
     const verboten = await http(lageHandler, "/lage", { token: maTok });
     expect(verboten.status).toBe(403);
 
-    const btTok = await sitzungAnlegen({ bestand: "fn-b9", rolle: "betreiber", zweifaktor: true });
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const btSchluessel = "pruef-fn-b9-betreiber";
+    await K.kontoSchreiben(store, btSchluessel, {
+      name: "betreiber-sys", bestand: "fn-b9", betrieb: 0, mandantId: null, rolle: "betreiber", person: null,
+      angelegt: new Date(jetzt).toISOString(), gesperrt: false,
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "betreiber-sys" });
+    await ZF.zweifaktorBestaetigen(store, btFid, totp(btEin.geheimnis), jetzt);
+    const { token: btTok } = await S.sitzungAnlegen({
+      name: "betreiber-sys", bestand: "fn-b9", betrieb: 0, mandantId: null, rolle: "betreiber", person: null,
+      konto: btSchluessel, zweifaktor: true,
+    });
     const ok = await http(lageHandler, "/lage?tage=7&zeilen=25", { token: btTok });
     expect(ok.status).toBe(200);
     expect(ok.json).toMatchObject({ tage: 7 });
@@ -277,47 +290,53 @@ describe("Kategorie (a): aktiv/nutzbar ohne Schalter", () => {
     expect(ok.json.zugangsinventur).toBeTruthy();
     expect(ok.json.meldungen).toBeTruthy();
 
+    vor(30);
     const fremdOrigin = await http(lageHandler, "/lage", {
       method: "POST",
       token: btTok,
-      body: { aktion: "vorfall-anlegen", kenntnis: new Date(jetzt).toISOString() },
+      body: { aktion: "vorfall-anlegen", kenntnis: new Date(jetzt).toISOString(), zweifaktor: totp(btEin.geheimnis) },
       headers: { origin: "https://evil.example" },
     });
     expect(fremdOrigin.status).toBe(403);
 
+    vor(30);
     const neu = await http(lageHandler, "/lage", {
       method: "POST",
       token: btTok,
-      body: { aktion: "vorfall-anlegen", kenntnis: new Date(jetzt).toISOString() },
+      body: { aktion: "vorfall-anlegen", kenntnis: new Date(jetzt).toISOString(), zweifaktor: totp(btEin.geheimnis) },
     });
     expect(neu.status).toBe(200);
     expect(typeof neu.json.id).toBe("string");
 
     // Unzulässiger Übergang ("behoben" existiert in VORFALL_FOLGE nicht) -> 409.
+    vor(30);
     const ungueltig = await http(lageHandler, "/lage", {
       method: "POST",
       token: btTok,
-      body: { aktion: "vorfall-stand", id: neu.json.id, status: "behoben" },
+      body: { aktion: "vorfall-stand", id: neu.json.id, status: "behoben", zweifaktor: totp(btEin.geheimnis) },
     });
     expect(ungueltig.status).toBe(409);
 
     // Gültige Folge laut VORFALL_FOLGE: erfasst -> bewertet -> nicht-meldepflichtig -> abgeschlossen.
+    vor(30);
     const bewertet = await http(lageHandler, "/lage", {
       method: "POST",
       token: btTok,
-      body: { aktion: "vorfall-stand", id: neu.json.id, status: "bewertet" },
+      body: { aktion: "vorfall-stand", id: neu.json.id, status: "bewertet", zweifaktor: totp(btEin.geheimnis) },
     });
     expect(bewertet.status).toBe(200);
+    vor(30);
     const nichtMelde = await http(lageHandler, "/lage", {
       method: "POST",
       token: btTok,
-      body: { aktion: "vorfall-stand", id: neu.json.id, status: "nicht-meldepflichtig" },
+      body: { aktion: "vorfall-stand", id: neu.json.id, status: "nicht-meldepflichtig", zweifaktor: totp(btEin.geheimnis) },
     });
     expect(nichtMelde.status).toBe(200);
+    vor(30);
     const abgeschlossen = await http(lageHandler, "/lage", {
       method: "POST",
       token: btTok,
-      body: { aktion: "vorfall-stand", id: neu.json.id, status: "abgeschlossen" },
+      body: { aktion: "vorfall-stand", id: neu.json.id, status: "abgeschlossen", zweifaktor: totp(btEin.geheimnis) },
     });
     expect(abgeschlossen.status).toBe(200);
   });

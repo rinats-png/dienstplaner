@@ -11,7 +11,7 @@
    ohne fremden Bereich und Springer-Pool); alles Weitere entscheidet der Bestand der Rolle (server/lib/rechte.mjs, sicht.mjs).
    Fehlt ein Wert, bleibt die Zelle leer bzw. „–“, nie 0. Nichts wird gebucht oder verändert.
    ========================================================================== */
-import { aktiveImZeitraum, istStunden, sollStunden, stundenkonto, urlaubskonto, kontoSichtbar } from "./fachlogik.js";
+import { aktiveImZeitraum, istStunden, sollStunden, stundenkonto, urlaubskonto, kontoSichtbar, abwMonateFuer } from "./fachlogik.js";
 import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { csvText, csvFeld, csvDatei } from "../csvfeld.js";
 import { dateiZahl, rund1, rund2, grenzeUrteil, grenzeVon, grenzenVon } from "./zeitkonten.js";
@@ -51,6 +51,7 @@ export function jahresuebersichtZeilen(sitz, m, jahr, einheitId) {
   if (!sitz || !sitz.person || !m || !JAHR.test(String(jahr)) || !einheitErlaubt(sitz, m, einheitId)) return [];
   const j = Number(jahr), grenze = grenzenVon(m), monate = Array.from({ length: 12 }, (_, i) => `${j}-${pad(i + 1)}`);
   const hy = heute().slice(0, 7);
+  const kontoOpt = { abwMonate: abwMonateFuer(m) };
   return jahresPersonen(m, j, einheitId).filter((p) => kontoSichtbar(sitz, p)).map((p) => {
     const u = urlaubskonto(m, p, j);
     const hinweise = [];
@@ -65,7 +66,7 @@ export function jahresuebersichtZeilen(sitz, m, jahr, einheitId) {
     const istJe = monate.map((ym) => { const i = istStunden(m, p, ym); return i ? fin(i.gesamt) : null; });
     const soll = sollJe.some((x) => x === null) ? null : rund2(sollJe.reduce((a, x) => a + x, 0));
     const ist = istJe.some((x) => x === null) ? null : rund2(istJe.reduce((a, x) => a + x, 0));
-    const k = fin(stundenkonto(m, p, `${j}-12`));
+    const k = fin(stundenkonto(m, p, `${j}-12`, kontoOpt));
     const konto = k === null ? null : rund1(k);
     if (soll === null || ist === null) hinweise.push("Soll oder Ist nicht in allen Monaten verfügbar");
     if (konto === null) hinweise.push("kein Stundenkonto (vor Kontobeginn oder nicht verfügbar)");

@@ -4,7 +4,7 @@ import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
-import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { erfassungAn, loeschungenVermerken, raumFreigabe } from "../lib/loeschbuch.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
@@ -154,6 +154,18 @@ export default async function rueckmeldungBehandeln(req) {
   }
 }
 
+async function betreiberSchreibFaktorPruefen(s, code, aktionHinweis) {
+  const faktor = await betreiberFaktorFrisch({ store: store(), k: kennungPerson(s), sitzung: s, code });
+  if (faktor && faktor.antwort) return faktor.antwort;
+  if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
+    return antwort({
+      fehler: `${aktionHinweis} braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.`,
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  return null;
+}
+
 /** Betreiber: Status setzen und antworten. Raum und Betrieb müssen zu einer vorhandenen Meldung passen. */
 async function bearbeiten(s, r, qaRaum = null) {
   /* Eingang des Kontaktformulars: erledigt setzen oder löschen. Nur der Betreiber, nur über die Kennung eines Eintrags.
@@ -162,6 +174,8 @@ async function bearbeiten(s, r, qaRaum = null) {
     if (qaRaum) return fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
     if (typeof r.id !== "string" || (r.loeschen !== true && r.status !== "erledigt" && r.status !== "neu"))
       return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
+    const faktorFehler = await betreiberSchreibFaktorPruefen(s, r.zweifaktor, "Die Bearbeitung des Kontakteingangs");
+    if (faktorFehler) return faktorFehler;
     if (!(await eingangAendern(store(), { id: r.id, status: r.status, loeschen: r.loeschen === true }))) return nichtGefunden();
     await protokoll("rueckmeldung", kennungPerson(s), "kontakt", r.loeschen === true ? "geloescht" : r.status);
     return antwort({ ok: true });
@@ -176,6 +190,8 @@ async function bearbeiten(s, r, qaRaum = null) {
   if (r.status !== undefined && !STATUS.includes(r.status)) return fehler(400, "EINGABE", "Unbekannter Status.");
   const text = r.antwort === undefined ? undefined : typeof r.antwort === "string" ? r.antwort.trim() : null;
   if (text === null || (text && text.length > GRENZEN.antwort)) return fehler(400, "EINGABE", `Die Antwort darf höchstens ${GRENZEN.antwort} Zeichen haben.`);
+  const faktorFehler = await betreiberSchreibFaktorPruefen(s, r.zweifaktor, "Die Bearbeitung der Rückmeldung");
+  if (faktorFehler) return faktorFehler;
   /* Nur über die aufgelisteten Ablagen: Ein frei gewählter Raum erzeugt weder Schlüssel noch Sperre. */
   const ziel = (await rueckmeldungenAlle(store())).find((b) => b.raum === r.raum && String(b.mandantId) === r.mandantId);
   if (!ziel) return nichtGefunden();

@@ -397,7 +397,7 @@ describe("L-P1-05 & L-P2-04: Angebotsstatus archiviert & Vertragsübernahme-Här
           maxMitarbeiterOverride: -5,
         },
       },
-    }));
+    }), { betreiberFaktorFrischFn: faktorOk });
     expect(badOv.status).toBe(422);
 
     /* Priority-Support wird bei Übernahme hart mit HTTP 422 abgelehnt. */
@@ -416,15 +416,15 @@ describe("L-P1-05 & L-P2-04: Angebotsstatus archiviert & Vertragsübernahme-Här
           support: "priority",
         },
       },
-    }));
+    }), { betreiberFaktorFrischFn: faktorOk });
     expect(prioCreate.status).toBe(201);
     const prioId = (await prioCreate.json()).angebot.id;
     await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
       methode: "PUT", rumpf: { id: prioId, aktion: "status", status: "gesendet" },
-    }));
+    }), { betreiberFaktorFrischFn: faktorOk });
     await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
       methode: "PUT", rumpf: { id: prioId, aktion: "status", status: "angenommen" },
-    }));
+    }), { betreiberFaktorFrischFn: faktorOk });
     const prioUeb = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
       methode: "POST", rumpf: { id: prioId, zweifaktor: "123456" },
     }), { betreiberFaktorFrischFn: faktorOk });
@@ -450,15 +450,15 @@ describe("L-P1-05 & L-P2-04: Angebotsstatus archiviert & Vertragsübernahme-Här
           individuelleEinheiten: 7500,
         },
       },
-    }));
+    }), { betreiberFaktorFrischFn: faktorOk });
     expect(kiCreate.status).toBe(201);
     const kiId = (await kiCreate.json()).angebot.id;
     await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
       methode: "PUT", rumpf: { id: kiId, aktion: "status", status: "gesendet" },
-    }));
+    }), { betreiberFaktorFrischFn: faktorOk });
     await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
       methode: "PUT", rumpf: { id: kiId, aktion: "status", status: "angenommen" },
-    }));
+    }), { betreiberFaktorFrischFn: faktorOk });
     const kiUeb = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
       methode: "POST", rumpf: { id: kiId, zweifaktor: "654321" },
     }), { betreiberFaktorFrischFn: faktorOk });

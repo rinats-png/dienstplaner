@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { zeitText } from "../lib/format.js";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { abwArt, darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays } from "../regelwerk.js";
@@ -162,30 +163,51 @@ export function Tauschboerse({ sitz, akt }) {
   const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
   const ich = sitz.person;
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+  const map = useMemo(() => Object.fromEntries((m.dienstarten || []).map((d) => [d.id, d])), [m.dienstarten]);
+  const personMap = useMemo(() => {
+    const out = new Map();
+    for (const x of m.personen || []) {
+      if (!x) continue;
+      const key = String(x.id);
+      if (!out.has(key)) out.set(key, x);
+    }
+    return out;
+  }, [m.personen]);
   const [neu, setNeu] = useState(false);
   const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
   const [sendet, setSendet] = useState(false);
   const sendetRef = useRef(false);
   const [fehler, setFehler] = useState(null);
-  const boerse = offeneGesuche(m.anfragen, heute());
+  const d0 = heute();
+  const boerse = useMemo(() => offeneGesuche(m.anfragen, d0), [m.anfragen, d0]);
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
      Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Der Server
      filtert m.anfragen bereits je Rolle (server/lib/sicht.mjs: anfragen
      für Beschäftigte, schichtAnfragen für Schichtverantwortung, WEG für
      Betriebsrat); diese Funktion grenzt die Anzeige im Betrieb weiter auf
      eigene, an mich gerichtete und entscheidbare Vorgänge ein. */
-  const imUmfang = (a) => {
-    if (String(a.personId) === String(ich.id) || (a.partnerId && String(a.partnerId) === String(ich.id))) return true;
-    const pp = m.personen.find((x) => String(x.id) === String(a.personId));
-    return !!pp && darfEntscheiden(sitz, einheitAm(pp, a.von));
-  };
-  const meine = m.anfragen.filter((a) => a.typ === "tausch" && imUmfang(a))
-    .sort((a, b) => (a.von < b.von ? 1 : a.von > b.von ? -1 : 0));
-  const fremde = meine.some((a) => String(a.personId) !== String(ich.id));
-  const eigeneDienste = Array.from({ length: 45 }, (_, i) => addDays(heute(), i))
-    .filter((d) => personTag(m, ich, d).dienstId);
-  const partnerKandidaten = tauschPartnerKandidaten(m, ich, f.datum || heute());
+  const { meine, fremde } = useMemo(() => {
+    const imUmfang = (a) => {
+      if (String(a.personId) === String(ich.id) || (a.partnerId && String(a.partnerId) === String(ich.id))) return true;
+      const pp = personMap.get(String(a.personId));
+      return !!pp && darfEntscheiden(sitz, einheitAm(pp, a.von));
+    };
+    const liste = (m.anfragen || []).filter((a) => a.typ === "tausch" && imUmfang(a))
+      .sort((a, b) => (a.von < b.von ? 1 : a.von > b.von ? -1 : 0));
+    return { meine: liste, fremde: liste.some((a) => String(a.personId) !== String(ich.id)) };
+  }, [m.anfragen, personMap, sitz, ich.id]);
+  const boerseFenster = useListenFenster(boerse.length, LISTEN_SCHWELLE, d0);
+  const meineFenster = useListenFenster(meine.length, LISTEN_SCHWELLE, String(ich.id));
+  const sichtbareBoerse = useMemo(() => boerse.slice(0, boerseFenster.zeigen), [boerse, boerseFenster.zeigen]);
+  const sichtbareMeine = useMemo(() => meine.slice(0, meineFenster.zeigen), [meine, meineFenster.zeigen]);
+  const eigeneDienste = useMemo(
+    () => (neu ? Array.from({ length: 45 }, (_, i) => addDays(d0, i)).filter((d) => personTag(m, ich, d).dienstId) : []),
+    [neu, m, ich, d0],
+  );
+  const partnerKandidaten = useMemo(
+    () => (neu ? tauschPartnerKandidaten(m, ich, f.datum || heute()) : []),
+    [neu, m, ich, f.datum, d0],
+  );
   const schliessen = () => { if (sendetRef.current || sendet) return; setFehler(null); setNeu(false); };
   const einstellen = async () => {
     if (!f.datum || sendetRef.current || sendet) return;
@@ -219,8 +241,8 @@ export function Tauschboerse({ sitz, akt }) {
       {boerse.length === 0
         ? <Card><Leer titel="Keine offenen Gesuche" text="Sobald jemand einen Dienst zum Tausch anbietet, erscheint er hier für alle sichtbar." /></Card>
         : <div className="kartenraster" role="list" aria-label={`Offene Gesuche, ${boerse.length} offen`}>
-          {boerse.map((a) => {
-            const p = m.personen.find((x) => String(x.id) === String(a.personId));
+          {sichtbareBoerse.map((a) => {
+            const p = personMap.get(String(a.personId));
             const t = p ? personTag(m, p, a.von) : null;
             const da = t && map[t.dienstId];
             const eigen = String(a.personId) === String(ich.id);
@@ -249,7 +271,7 @@ export function Tauschboerse({ sitz, akt }) {
                   {(a.interessenten || []).length > 0 && p && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
                     <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                       {a.interessenten.map((iid) => {
-                        const ip = m.personen.find((x) => String(x.id) === String(iid));
+                        const ip = personMap.get(String(iid));
                         if (!ip) return null;
                         const konflikt = da ? hindernisse(m, ip, a.von, da, { vorgabenBudget }).length > 0 : false;
                         return (
@@ -290,6 +312,7 @@ export function Tauschboerse({ sitz, akt }) {
               </div>);
           })}
         </div>}
+      <ListenFensterLeiste fenster={boerseFenster} gesamt={boerse.length} einheit="Gesuche" />
 
         </>}
         seite={<>
@@ -298,9 +321,9 @@ export function Tauschboerse({ sitz, akt }) {
           <CardHead right={fremde ? <Lab>Stand der Entscheidung</Lab> : undefined}>
             {fremde ? "Tauschvorgänge" : "Meine Tauschvorgänge"}</CardHead>
           <div className="zeilenkacheln">
-          {meine.map((a) => {
-            const wer = String(a.personId) === String(ich.id) ? null : m.personen.find((x) => String(x.id) === String(a.personId));
-            const partner = a.partnerId ? m.personen.find((x) => String(x.id) === String(a.partnerId)) : null;
+          {sichtbareMeine.map((a) => {
+            const wer = String(a.personId) === String(ich.id) ? null : personMap.get(String(a.personId));
+            const partner = a.partnerId ? personMap.get(String(a.partnerId)) || null : null;
             const stand = gegenseiteStand(a, partner ? partner.nachname : "der Partner", String(a.partnerId) === String(ich.id));
             return (
               <div key={a.id} className="zeilenkachel">
@@ -315,6 +338,7 @@ export function Tauschboerse({ sitz, akt }) {
               </div>);
           })}
           </div>
+          <ListenFensterLeiste fenster={meineFenster} gesamt={meine.length} einheit="Vorgänge" />
         </Card>)}
 
         </>} />

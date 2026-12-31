@@ -532,6 +532,11 @@ test.describe("W3B-E2E-2 (FB7-20): Dark-Startbild & Fokusfallen der 3 Dialoge + 
       await page.getByLabel("Mandant wählen").selectOption({ index: 1 });
       await page.getByRole("button", { name: "Neu berechnen" }).click();
       await page.getByRole("button", { name: "Als Angebot speichern" }).click();
+      const zfDialog = page.getByRole("dialog", { name: "Frischer 2FA-Code erforderlich" });
+      await expect(zfDialog).toBeVisible();
+      await zfDialog.getByLabel("Code aus der App (TOTP) oder Wiederherstellungscode").fill(await frischerCode(env.zugaenge.bt));
+      await zfDialog.getByRole("button", { name: "Bestätigen" }).click();
+      await expect(zfDialog).toHaveCount(0);
       const vorschauBtn = page.getByRole("button", { name: "Druckvorschau" }).first();
       await expect(vorschauBtn).toBeVisible();
       await vorschauBtn.focus();

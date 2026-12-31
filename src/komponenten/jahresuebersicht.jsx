@@ -10,6 +10,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Btn, Card, CardHead, Leer, Pill } from "../ui/bausteine.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { jahresuebersichtZeilen, jahresuebersichtSumme, jahresuebersichtAusgabe } from "../lib/jahresuebersicht.js";
+import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { lade } from "../lib/download.js";
 import { grenzenText } from "../lib/zeitkonten.js";
 import { n1, n2, sgn } from "../lib/format.js";
@@ -29,7 +30,9 @@ const tage = (v) => (Number.isInteger(v) ? String(v) : n1(v));
 export function JahresUebersicht({ sitz, m, jahr, einheitId }) {
   const [meldung, setMeldung] = useState("");
   const zeilen = useMemo(() => jahresuebersichtZeilen(sitz, m, jahr, einheitId), [sitz, m, jahr, einheitId]);
-  const s = jahresuebersichtSumme(zeilen);
+  const s = useMemo(() => jahresuebersichtSumme(zeilen), [zeilen]);
+  const fenster = useListenFenster(zeilen.length, 60, `${jahr}|${einheitId}`);
+  const sichtbareZeilen = useMemo(() => zeilen.slice(0, fenster.zeigen), [zeilen, fenster.zeigen]);
   const ausgeben = () => {
     const a = jahresuebersichtAusgabe(sitz, m, jahr, einheitId);
     if (!a.ok) { setMeldung(a.meldung); return; }
@@ -52,7 +55,7 @@ export function JahresUebersicht({ sitz, m, jahr, einheitId }) {
               <thead><tr><th scope="col">Person</th><th scope="col" style={{ textAlign: "right" }}>Anspruch</th><th scope="col" style={{ textAlign: "right" }}>Genommen</th>
                 <th scope="col" style={{ textAlign: "right" }}>Resturlaub</th><th scope="col" style={{ textAlign: "right" }}>Soll</th><th scope="col" style={{ textAlign: "right" }}>Ist</th>
                 <th scope="col" style={{ textAlign: "right" }}>Ist − Soll</th><th scope="col" style={{ textAlign: "right" }}>Konto Jahresende</th><th scope="col">Stand zur Grenze</th></tr></thead>
-              <tbody>{zeilen.map((z) => (
+              <tbody>{sichtbareZeilen.map((z) => (
                 <tr key={z.id}>
                   <td style={{ fontSize: 13.5, fontWeight: 600 }}>{z.nachname}, {z.vorname}
                     {z.hinweis && <div style={{ fontSize: 11.5, fontWeight: 400, color: C.dim, marginTop: 3 }}>{z.hinweis}</div>}</td>
@@ -67,6 +70,7 @@ export function JahresUebersicht({ sitz, m, jahr, einheitId }) {
                 </tr>))}</tbody>
             </table>
           </Scrollbereich>)}
+        {zeilen.length > 0 && <ListenFensterLeiste fenster={fenster} gesamt={zeilen.length} schwelle={60} einheit="Personen" />}
         {meldung && <div role="status" data-jahresuebersicht-meldung style={{ padding: "12px 20px 0", fontSize: 13.5, lineHeight: 1.55 }}>{meldung}</div>}
         <div style={{ padding: "12px 20px 16px", fontSize: 12.5, color: C.dim, lineHeight: 1.6 }}>
           Anspruch, genommen und Rest stammen aus dem Urlaubskonto der Person (mit Übertrag, Fristen und Austritt, wie in der Personalliste).
