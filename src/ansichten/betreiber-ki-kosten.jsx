@@ -920,16 +920,21 @@ function normalisiereNull(v) {
   return istZahl(v) && v === 0 ? 0 : v;
 }
 
+const PRAXISTEST_MARKEN_KLASSEN = Object.freeze({
+  50: "c15-kik-meter-mark--50",
+  75: "c15-kik-meter-mark--75",
+  90: "c15-kik-meter-mark--90",
+});
+
 function PraxistestMeterMarken({ warnstufenProzent }) {
   return (
     <>
       {warnstufenProzent
-        .filter((pct) => pct > 0 && pct < 100)
+        .filter((pct) => Object.prototype.hasOwnProperty.call(PRAXISTEST_MARKEN_KLASSEN, pct))
         .map((pct, idx) => (
           <span
             key={`${pct}-${idx}`}
-            className="c15-kik-meter-mark"
-            style={{ left: `${begrenzeProzent(pct)}%` }}
+            className={`c15-kik-meter-mark ${PRAXISTEST_MARKEN_KLASSEN[pct]}`}
             title={`Warnschwelle ${formatGanzProzent(pct)}`}
             aria-hidden="true"
           />
@@ -1199,16 +1204,14 @@ function PraxistestBudgetKarte({ praxistest }) {
                 label={pt.gesamtProzent !== null ? formatProzent(pt.gesamtProzent) : "—"}
               />
             </div>
-            <div
-              className="c15-kik-meter"
-              role="progressbar"
-              aria-label="Zweckgebundenes Gesamttestbudget"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={pt.gesamtProzent !== null ? Math.round(gesamtBreite) : undefined}
-              aria-valuetext={`${formatEuro(pt.gesamtVerbrauchtEuro)} von ${formatEuro(pt.gesamtBudgetEuro)}`}
-            >
-              <div className={`c15-kik-meter-fill c15-kik-meter-fill--${pt.gesamtStufe}`} style={{ width: `${gesamtBreite}%` }} />
+            <div className="c15-kik-meter">
+              <progress
+                className={`c15-kik-pt-progress c15-kik-pt-progress--${pt.gesamtStufe}`}
+                value={pt.gesamtProzent !== null ? Math.round(gesamtBreite) : undefined}
+                max={100}
+                aria-label="Zweckgebundenes Gesamttestbudget"
+                aria-valuetext={`${formatEuro(pt.gesamtVerbrauchtEuro)} von ${formatEuro(pt.gesamtBudgetEuro)}`}
+              />
               <PraxistestMeterMarken warnstufenProzent={pt.warnstufenProzent} />
             </div>
             <div className="c15-kik-budget-zahlen">
@@ -1237,16 +1240,14 @@ function PraxistestBudgetKarte({ praxistest }) {
                         : (phase.prozent !== null ? formatProzent(phase.prozent) : "—")}
                     />
                   </div>
-                  <div
-                    className="c15-kik-meter"
-                    role="progressbar"
-                    aria-label={`Teilbudget ${phase.label}`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={phase.prozent !== null ? Math.round(breite) : undefined}
-                    aria-valuetext={`${formatEuro(phase.verbrauchtEuro)} von ${formatEuro(phase.limitEuro)}`}
-                  >
-                    <div className={`c15-kik-meter-fill c15-kik-meter-fill--${phase.stufe}`} style={{ width: `${breite}%` }} />
+                  <div className="c15-kik-meter">
+                    <progress
+                      className={`c15-kik-pt-progress c15-kik-pt-progress--${phase.stufe}`}
+                      value={phase.prozent !== null ? Math.round(breite) : undefined}
+                      max={100}
+                      aria-label={`Teilbudget ${phase.label}`}
+                      aria-valuetext={`${formatEuro(phase.verbrauchtEuro)} von ${formatEuro(phase.limitEuro)}`}
+                    />
                     <PraxistestMeterMarken warnstufenProzent={pt.warnstufenProzent} />
                   </div>
                   <div className="c15-kik-budget-zahlen">

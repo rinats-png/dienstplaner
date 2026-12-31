@@ -1322,17 +1322,20 @@ describe("W30-W03c: Praxistest-Budget & Geschützte Reserve", () => {
     const karteNegZero = htmlNegZero.match(/data-testid="ki-praxistest-karte"[\s\S]*?<\/section>/)?.[0] || htmlNegZero;
     expect(karteNegZero).not.toContain("-0,00 €");
     expect(karteNegZero).not.toContain("-0,0 %");
-    expect(karteNegZero).toContain('role="progressbar"');
+    expect(karteNegZero).toContain("<progress");
     expect(karteNegZero).toContain('aria-label="Zweckgebundenes Gesamttestbudget"');
-    expect(karteNegZero).toContain('aria-valuemin="0"');
-    expect(karteNegZero).toContain('aria-valuemax="100"');
-    expect(karteNegZero).toContain('aria-valuenow="0"');
+    expect(karteNegZero).toContain('max="100"');
+    expect(karteNegZero).toContain('value="0"');
     expect(karteNegZero).toContain('aria-valuetext="0,00 € von 40,00 €"');
     // P3-1: Phasen-Balken zeigen wie Gesamttestbudget 50/75/90 %-Marken
     const phaseErstlauf = karteNegZero.match(/data-testid="ki-pt-phase-erstlauf"[\s\S]*?<\/article>/)?.[0] || "";
+    expect(phaseErstlauf).toContain("c15-kik-meter-mark--50");
     expect(phaseErstlauf).toContain('title="Warnschwelle 50 %"');
+    expect(phaseErstlauf).toContain("c15-kik-meter-mark--75");
     expect(phaseErstlauf).toContain('title="Warnschwelle 75 %"');
+    expect(phaseErstlauf).toContain("c15-kik-meter-mark--90");
     expect(phaseErstlauf).toContain('title="Warnschwelle 90 %"');
+    expect(phaseErstlauf).toContain("c15-kik-meter-mark--100");
     expect(phaseErstlauf).toContain('title="Hard-Stop 100 %"');
     expect(phaseErstlauf).toContain('aria-valuetext="0,00 € von 20,00 €"');
 
@@ -1355,10 +1358,10 @@ describe("W30-W03c: Praxistest-Budget & Geschützte Reserve", () => {
     const phaseNegEins = htmlNegEins.match(/data-testid="ki-pt-phase-erstlauf"[\s\S]*?<\/article>/)?.[0] || "";
     expect(htmlNegEins).not.toContain("-0,00 €");
     expect(htmlNegEins).not.toContain("-0,0 %");
-    expect(gesamtNegEins).toContain("c15-kik-meter-fill--warn");
-    expect(gesamtNegEins).not.toContain("c15-kik-meter-fill--ok");
-    expect(phaseNegEins).toContain("c15-kik-meter-fill--warn");
-    expect(phaseNegEins).not.toContain("c15-kik-meter-fill--ok");
+    expect(gesamtNegEins).toContain("c15-kik-pt-progress--warn");
+    expect(gesamtNegEins).not.toContain("c15-kik-pt-progress--ok");
+    expect(phaseNegEins).toContain("c15-kik-pt-progress--warn");
+    expect(phaseNegEins).not.toContain("c15-kik-pt-progress--ok");
 
     // Fall C: Überlauf gesamtBudgetMikro + 1
     const htmlUeber = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
@@ -1373,8 +1376,8 @@ describe("W30-W03c: Praxistest-Budget & Geschützte Reserve", () => {
     const gesamtUeber = htmlUeber.match(/data-testid="ki-pt-gesamt"[\s\S]*?<\/div>\s*<\/div>/)?.[0] || "";
     expect(gesamtUeber).not.toContain("-0,00 €");
     expect(gesamtUeber).not.toContain("-0,0 %");
-    expect(gesamtUeber).toContain("c15-kik-meter-fill--danger");
-    expect(gesamtUeber).toContain('aria-valuenow="100"');
+    expect(gesamtUeber).toContain("c15-kik-pt-progress--danger");
+    expect(gesamtUeber).toContain('value="100"');
     expect(gesamtUeber).toContain('aria-valuetext="40,00 € von 40,00 €"');
     expect(gesamtUeber).toContain("Rest: 0,00 €");
   });
