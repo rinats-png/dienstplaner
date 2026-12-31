@@ -33,6 +33,11 @@ import {
   AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
 } from "../server/funktionen/abrechnung.mjs";
 import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import {
+  vertragStandAm,
+  vertragsAenderungPlanen,
+  vertragsLebenszyklusAnlegen,
+} from "../server/lib/abrechnung/vertrags-lebenszyklus.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const ORIGIN = `http://${WIRT}`;
@@ -450,5 +455,272 @@ describe("W22-09 E8 Option 8A: Harte Sperren & Entkopplung", () => {
     const norm = src.replace(/\s+/g, " ");
     expect(norm).toMatch(/Branchenpakete werden im Pilot nicht berechnet; alle übrigen Positionen laufen laut Vertrag weiter/);
     expect(norm).toMatch(/Ab Preisversion 2026-12-21 \(D-07\) sind im Pilotzeitraum zusätzlich Grundtarif, Intelligence-Paket, Zusatzplaner, Zusatzbetriebsleiter und Zusatzstandorte auf 0 € gesetzt/);
+  });
+
+  it("W23-04: versionierter Zweig von abrechnungsDatenAusVertrag & vertragStandAm sperren Pilot-/Nicht-Aktiv-Verträge fail-closed", async () => {
+    const NACHWEIS_OK = {
+      art: "angebot_bestaetigung",
+      referenz: "ANG-BEST-W23-04",
+      bestaetigtAm: "2026-12-20",
+      bestaetigtDurch: "betriebsleitung-w23",
+      vermerk: "Synthetischer Nachweis W23-04",
+    };
+    const basisFelder = {
+      erstelltAm: "2026-12-20",
+      gueltigAb: "2027-01-01",
+      durch: "betreiber-w23-04",
+      preisversion: AKTUELLE_PREISVERSION,
+      tarifId: "basis",
+      standorte: 1,
+      planer: 1,
+    };
+
+    const lzAktiv = vertragsLebenszyklusAnlegen({
+      ...basisFelder,
+      erstelltAm: "2027-01-01",
+      raum: "r-v-aktiv",
+      mandantId: "m-v-aktiv",
+      vertragsId: "v-v-aktiv",
+      startStatus: "aktiv",
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(lzAktiv.ok).toBe(true);
+    expect(vertragStandAm(lzAktiv.lebenszyklus, "2027-01-15").version.vertragBasis.status).toBe("aktiv");
+
+    const lzPilotTest = vertragsLebenszyklusAnlegen({
+      ...basisFelder,
+      raum: "r-v-pilot-tb",
+      mandantId: "m-v-pilot-tb",
+      vertragsId: "v-v-pilot-tb",
+      startStatus: "testbetrieb",
+      phase: { modus: "pilot", startDatum: "2027-01-01" },
+    });
+    expect(lzPilotTest.ok).toBe(true);
+
+    // Kritischer Bypass-Fall A: geplanterStatus: "aktiv" + vertraglicheGrundlage + aktive Pilotphase
+    const lzPilotAktiv = vertragsLebenszyklusAnlegen({
+      ...basisFelder,
+      raum: "r-v-pilot-akt",
+      mandantId: "m-v-pilot-akt",
+      vertragsId: "v-v-pilot-akt",
+      startStatus: "aktiv",
+      phase: { modus: "pilot", startDatum: "2027-01-01" },
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(lzPilotAktiv.ok).toBe(true);
+    expect(vertragStandAm(lzPilotAktiv.lebenszyklus, "2027-01-15").version.geplanterStatus).toBe("aktiv");
+    expect(vertragStandAm(lzPilotAktiv.lebenszyklus, "2027-01-15").abrechnungErlaubt).toBe(false);
+    // Tag 64 ohne pilot_umwandlung: ebenfalls false
+    expect(vertragStandAm(lzPilotAktiv.lebenszyklus, "2027-03-05").abrechnungErlaubt).toBe(false);
+
+    // Kritischer Bypass-Fall B: vertragBasis.status === "aktiv" + aktive Pilotphase (abrechnungPruefen().ok === true!)
+    const lzPilotAktivSofort = vertragsLebenszyklusAnlegen({
+      ...basisFelder,
+      erstelltAm: "2027-01-01",
+      raum: "r-v-pilot-akt-sof",
+      mandantId: "m-v-pilot-akt-sof",
+      vertragsId: "v-v-pilot-akt-sof",
+      startStatus: "aktiv",
+      phase: { modus: "pilot", startDatum: "2027-01-01" },
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(lzPilotAktivSofort.ok).toBe(true);
+    expect(vertragStandAm(lzPilotAktivSofort.lebenszyklus, "2027-01-15").version.vertragBasis.status).toBe("aktiv");
+    expect(vertragStandAm(lzPilotAktivSofort.lebenszyklus, "2027-01-15").abrechnungErlaubt).toBe(false);
+    expect(vertragStandAm(lzPilotAktivSofort.lebenszyklus, "2027-03-05").abrechnungErlaubt).toBe(false);
+
+    // Pilotphase startet erst am 2027-01-10 -> auch am 2027-01-01 vor Phasenbeginn nicht abrechenbar
+    const lzPilotVorStart = vertragsLebenszyklusAnlegen({
+      ...basisFelder,
+      raum: "r-v-pilot-vor",
+      mandantId: "m-v-pilot-vor",
+      vertragsId: "v-v-pilot-vor",
+      startStatus: "aktiv",
+      phase: { modus: "pilot", startDatum: "2027-01-10" },
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(lzPilotVorStart.ok).toBe(true);
+    expect(vertragStandAm(lzPilotVorStart.lebenszyklus, "2027-01-01").abrechnungErlaubt).toBe(false);
+
+    // Ausdrückliche Pilotumwandlung mit vertraglicheGrundlage erlaubt Abrechnung ab Umwandlungsmonat
+    const lzPilotUmgewandelt = vertragsAenderungPlanen(lzPilotTest.lebenszyklus, {
+      heute: "2027-03-02",
+      gueltigAb: "2027-03-02",
+      durch: "betreiber-w23-04",
+      grund: "pilot_umwandlung",
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(lzPilotUmgewandelt.ok).toBe(true);
+    expect(vertragStandAm(lzPilotUmgewandelt.lebenszyklus, "2027-04-01").abrechnungErlaubt).toBe(true);
+
+    // Geplante zukünftige Pilotumwandlung (vertragBasis.status === "testbetrieb", geplanterStatus === "aktiv")
+    const lzPilotGeplant = vertragsAenderungPlanen(lzPilotTest.lebenszyklus, {
+      heute: "2027-01-20",
+      gueltigAb: "2027-03-01",
+      durch: "betreiber-w23-04",
+      grund: "pilot_umwandlung",
+      vertraglicheGrundlage: NACHWEIS_OK,
+    });
+    expect(lzPilotGeplant.ok).toBe(true);
+    expect(vertragStandAm(lzPilotGeplant.lebenszyklus, "2027-03-01").abrechnungErlaubt).toBe(true);
+    expect(vertragStandAm(lzPilotGeplant.lebenszyklus, "2027-03-01").version.vertragBasis.status).toBe("testbetrieb");
+    expect(vertragStandAm(lzPilotGeplant.lebenszyklus, "2027-03-01").version.geplanterStatus).toBe("aktiv");
+
+    const lzEntwurf = vertragsLebenszyklusAnlegen({
+      ...basisFelder,
+      raum: "r-v-entwurf",
+      mandantId: "m-v-entwurf",
+      vertragsId: "v-v-entwurf",
+      startStatus: "entwurf",
+    });
+    expect(lzEntwurf.ok).toBe(true);
+
+    const lzTestbetrieb = vertragsLebenszyklusAnlegen({
+      ...basisFelder,
+      raum: "r-v-testbetrieb",
+      mandantId: "m-v-testbetrieb",
+      vertragsId: "v-v-testbetrieb",
+      startStatus: "testbetrieb",
+    });
+    expect(lzTestbetrieb.ok).toBe(true);
+
+    const lzGekuendigt = vertragsAenderungPlanen(lzAktiv.lebenszyklus, {
+      heute: "2027-02-01",
+      gueltigAb: "2027-02-01",
+      vertragsendeAm: "2027-02-28",
+      durch: "betreiber-w23-04",
+      grund: "kuendigung",
+    });
+    expect(lzGekuendigt.ok).toBe(true);
+    expect(vertragStandAm(lzGekuendigt.lebenszyklus, "2027-02-01").version.vertragBasis.status).toBe("gekuendigt");
+    expect(vertragStandAm(lzGekuendigt.lebenszyklus, "2027-02-01").abrechnungErlaubt).toBe(false);
+
+    const store = erstelleStore({
+      "zahlung:zustand": {
+        version: 1,
+        rechnungen: [],
+        audit: [],
+        betreiberdaten: {
+          firma: "Testbetrieb Betreiber",
+          anschrift: "Musterstraße 1, 12345 Musterstadt",
+          steuersatz: 19,
+          zahlungsziel: 14,
+        },
+      },
+      "abrechnung:kunden:zustand": [
+        { raum: "r-v-aktiv", mandantId: "m-v-aktiv", firma: "Versioniert Aktiv GmbH" },
+        { raum: "r-v-pilot-akt", mandantId: "m-v-pilot-akt", firma: "Versioniert Pilot Aktiv GmbH" },
+      ],
+      "abrechnung:vertraege:zustand": [
+        lzAktiv.lebenszyklus,
+        lzPilotAktiv.lebenszyklus,
+      ],
+    });
+    const deps = {
+      store,
+      jetztIso: FESTER_ZEITPUNKT,
+      sitzungLesenFn: async () => ({
+        sitzung: {
+          rolle: "betreiber",
+          konto: "k-w23-04-betreiber",
+          akteur: "betreiber:w23-04-test",
+          zweifaktor: true,
+        },
+      }),
+      sitzungBeendenFn: async () => {},
+      merkmalAusFn: () => "merkmal-w23-04",
+      betreiberPflichtFn: () => true,
+      faktorPruefFn: async () => ({ aktiv: true }),
+      herkunftFn: () => true,
+      bremseFn: async () => ({ frei: true, wartet: 0 }),
+      protokollFn: async () => {},
+    };
+
+    // Vorschau über laufKundenAusStoreLaden muss lzPilotAktiv ebenfalls ausschließen
+    const rVorschau = await abrechnungBehandeln(baueAbrReq("/api/abrechnung/rechnungslauf", {
+      methode: "POST",
+      body: { modus: "vorschau", monat: "2027-01" },
+    }), deps);
+    expect(rVorschau.status).toBe(200);
+    const jVorschau = await rVorschau.json();
+    expect((jVorschau.daten?.monate?.[0]?.eintraege || []).map((e) => e.mandantId)).toEqual(["m-v-aktiv"]);
+
+    const aufrufen = (aktion, monat, raum, mandantId, vertragDaten) => abrechnungBehandeln(
+      baueAbrReq("/api/abrechnung/rechnungslauf", {
+        methode: "POST",
+        body: {
+          aktion,
+          modus: "test",
+          monat,
+          kunde: { raum, mandantId, vertragId: vertragDaten.vertragsId, vertragDaten },
+        },
+      }),
+      deps,
+    );
+
+    // Positivfall: regulärer aktiver versionierter Vertrag -> 200 erstellt
+    const rAktiv = await aufrufen("einzelkunde", "2027-01", "r-v-aktiv", "m-v-aktiv", lzAktiv.lebenszyklus);
+    expect(rAktiv.status).toBe(200);
+    const jAktiv = await rAktiv.json();
+    expect(jAktiv.daten?.status).toBe("erstellt");
+    expect(String(jAktiv.daten?.rechnungsNr || "")).toMatch(/^TEST-/);
+
+    // Aktiver Pilot (testbetrieb) -> 422 PILOT_KEINE_ABRECHNUNG
+    const rPilotTb = await aufrufen("einzelkunde", "2027-01", "r-v-pilot-tb", "m-v-pilot-tb", lzPilotTest.lebenszyklus);
+    expect(rPilotTb.status).toBe(422);
+    expect((await rPilotTb.json()).code).toBe("PILOT_KEINE_ABRECHNUNG");
+
+    // Aktiver Pilot (trotz startStatus: "aktiv" + vertraglicheGrundlage) -> 422 PILOT_KEINE_ABRECHNUNG
+    const rPilotAkt = await aufrufen("einzelkunde", "2027-01", "r-v-pilot-akt", "m-v-pilot-akt", lzPilotAktiv.lebenszyklus);
+    expect(rPilotAkt.status).toBe(422);
+    expect((await rPilotAkt.json()).code).toBe("PILOT_KEINE_ABRECHNUNG");
+
+    // Aktiver Pilot (trotz vertragBasis.status === "aktiv"!) -> 422 PILOT_KEINE_ABRECHNUNG
+    const rPilotAktSof = await aufrufen("einzelkunde", "2027-01", "r-v-pilot-akt-sof", "m-v-pilot-akt-sof", lzPilotAktivSofort.lebenszyklus);
+    expect(rPilotAktSof.status).toBe(422);
+    expect((await rPilotAktSof.json()).code).toBe("PILOT_KEINE_ABRECHNUNG");
+
+    // Tag 60 (2027-03-01, da 2027 kein Schaltjahr) -> noch aktiver letzter Pilottag -> 422 PILOT_KEINE_ABRECHNUNG
+    const rPilotAktSofTag60 = await aufrufen("wiederholen", "2027-03", "r-v-pilot-akt-sof", "m-v-pilot-akt-sof", lzPilotAktivSofort.lebenszyklus);
+    expect(rPilotAktSofTag60.status).toBe(422);
+    expect((await rPilotAktSofTag60.json()).code).toBe("PILOT_KEINE_ABRECHNUNG");
+
+    // Abgelaufener, nicht umgewandelter Pilot in 2027-04 (trotz vertragBasis.status === "aktiv") -> 422 VERTRAG_NICHT_AKTIV
+    const rPilotAktSofAbg = await aufrufen("wiederholen", "2027-04", "r-v-pilot-akt-sof", "m-v-pilot-akt-sof", lzPilotAktivSofort.lebenszyklus);
+    expect(rPilotAktSofAbg.status).toBe(422);
+    expect((await rPilotAktSofAbg.json()).code).toBe("VERTRAG_NICHT_AKTIV");
+
+    // Abgelaufener, nicht umgewandelter Pilot in 2027-04 (trotz geplanterStatus: "aktiv") -> 422 VERTRAG_NICHT_AKTIV
+    const rPilotAbg = await aufrufen("wiederholen", "2027-04", "r-v-pilot-akt", "m-v-pilot-akt", lzPilotAktiv.lebenszyklus);
+    expect(rPilotAbg.status).toBe(422);
+    expect((await rPilotAbg.json()).code).toBe("VERTRAG_NICHT_AKTIV");
+
+    // Pilot vor Phasenstart (ohne Umwandlung) -> 422 VERTRAG_NICHT_AKTIV
+    const rPilotVor = await aufrufen("einzelkunde", "2027-01", "r-v-pilot-vor", "m-v-pilot-vor", lzPilotVorStart.lebenszyklus);
+    expect(rPilotVor.status).toBe(422);
+    expect((await rPilotVor.json()).code).toBe("VERTRAG_NICHT_AKTIV");
+
+    // Ausdrücklich umgewandelter Pilot -> 200 erstellt
+    const rPilotUmw = await aufrufen("einzelkunde", "2027-04", "r-v-pilot-tb", "m-v-pilot-tb-umw", lzPilotUmgewandelt.lebenszyklus);
+    expect(rPilotUmw.status).toBe(200);
+    expect((await rPilotUmw.json()).daten?.status).toBe("erstellt");
+
+    // Geplante Pilotumwandlung ab Stichtag (vertragBasis=testbetrieb, geplanterStatus=aktiv) -> 200 erstellt
+    const rPilotGepl = await aufrufen("einzelkunde", "2027-03", "r-v-pilot-tb", "m-v-pilot-tb-gepl", lzPilotGeplant.lebenszyklus);
+    expect(rPilotGepl.status).toBe(200);
+    expect((await rPilotGepl.json()).daten?.status).toBe("erstellt");
+
+    // Nicht-aktive Status (entwurf, testbetrieb ohne Umwandlung, gekuendigt) -> 422 VERTRAG_NICHT_AKTIV
+    const rEntwurf = await aufrufen("wiederholen", "2027-01", "r-v-entwurf", "m-v-entwurf", lzEntwurf.lebenszyklus);
+    expect(rEntwurf.status).toBe(422);
+    expect((await rEntwurf.json()).code).toBe("VERTRAG_NICHT_AKTIV");
+
+    const rTestbetrieb = await aufrufen("wiederholen", "2027-01", "r-v-testbetrieb", "m-v-testbetrieb", lzTestbetrieb.lebenszyklus);
+    expect(rTestbetrieb.status).toBe(422);
+    expect((await rTestbetrieb.json()).code).toBe("VERTRAG_NICHT_AKTIV");
+
+    const rGek = await aufrufen("einzelkunde", "2027-02", "r-v-aktiv", "m-v-gek", lzGekuendigt.lebenszyklus);
+    expect(rGek.status).toBe(422);
+    expect((await rGek.json()).code).toBe("VERTRAG_NICHT_AKTIV");
   });
 });

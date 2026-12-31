@@ -1043,9 +1043,11 @@ export function vertragStandAm(lz, datum) {
     phaseStatus,
     summen,
     fristen,
-    abrechnungErlaubt: phaseStatus.hatPhase && phaseStatus.abgelaufen
-      ? (abrechnungPruefen(v.vertragBasis).ok || (v.geplanterStatus === "aktiv" && !!v.vertraglicheGrundlage))
-      : (v.geplanterStatus === "aktiv" ? !!v.vertraglicheGrundlage : abrechnungPruefen(v.vertragBasis).ok),
+    abrechnungErlaubt: (v.phase?.modus === "pilot" && !v.phase.beendetDurchUmwandlungAm)
+      ? false
+      : (phaseStatus.hatPhase && phaseStatus.abgelaufen
+        ? (abrechnungPruefen(v.vertragBasis).ok || (v.geplanterStatus === "aktiv" && !!v.vertraglicheGrundlage))
+        : (v.geplanterStatus === "aktiv" ? !!v.vertraglicheGrundlage : abrechnungPruefen(v.vertragBasis).ok)),
     loeschung: LOESCHUNG_DURCH_VERTRAGSENDE,
     hinweis: FRIST_S9_HINWEIS,
   });

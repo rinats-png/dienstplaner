@@ -1303,6 +1303,23 @@ function abrechnungsDatenAusVertrag(v, zielMonat) {
       };
     }
     const ver = stand.version;
+    if (stand.phaseStatus?.aktiv && stand.phaseStatus?.modus === "pilot") {
+      return {
+        ok: false,
+        code: "PILOT_KEINE_ABRECHNUNG",
+        fehler: `Vertrag befindet sich im Monat ${zielMonat} in einer aktiven Pilotphase und wird ohne ausdrückliche Umwandlung nicht abgerechnet.`,
+      };
+    }
+    const basisStatus = istObjekt(ver.vertragBasis) ? ver.vertragBasis.status : "";
+    const versionIstAktiv = basisStatus === "aktiv"
+      || (basisStatus === "testbetrieb" && ver.geplanterStatus === "aktiv");
+    if (stand.abrechnungErlaubt !== true || !versionIstAktiv) {
+      return {
+        ok: false,
+        code: "VERTRAG_NICHT_AKTIV",
+        fehler: `Vertrag ist im Monat ${zielMonat} nicht abrechenbar bzw. nicht aktiv.`,
+      };
+    }
     const segVon = stand.effektivGueltigAb && stand.effektivGueltigAb > grenzen.von ? stand.effektivGueltigAb : grenzen.von;
     const segBis = stand.effektivGueltigBis && stand.effektivGueltigBis < grenzen.bis ? stand.effektivGueltigBis : grenzen.bis;
     const teilMonat = segVon > grenzen.von || segBis < grenzen.bis;
