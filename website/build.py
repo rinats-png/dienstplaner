@@ -1932,10 +1932,10 @@ def intelligence_abschnitt():
     warn = "/".join(f"{int(w)} %" for w in INTEL_WARN) if INTEL_WARN else "75/90/100 %"
     ki_ds_hinweis = (
         '<p class="klein"><strong>Datenschutzhinweis (optionale KI):</strong> '
-        'Produktivlaufzeit über Google Ireland Limited / Google LLC (Gemini Developer API, Paid Services; '
+        'Produktivlaufzeit über Google Cloud EMEA Limited (DE-Ländertabelle) / Google LLC (Gemini Developer API, Paid Services; '
         'Entwicklungswerkzeuge strikt getrennt). 55 Tage Aufbewahrung ausschließlich zur Missbrauchs- und '
         'Richtlinienprüfung (Betreiberentscheidung 28.12.2026); optionales API-Logging ausgeschaltet '
-        '(optionale Aufbewahrung 7 Tage); kein Modelltraining; keine Zero-Data-Retention- oder reine '
+        '(bei Aktivierung 7, 14, 28 oder 55 Tage wählbar); kein Modelltraining; keine Zero-Data-Retention- oder reine '
         'EU-Datenresidenz-Zusage (internationale Verarbeitung möglich). Grundlage: '
         '<a href="https://business.safety.google/processorterms/" rel="noopener noreferrer">Google DPA</a>, '
         'EU-US DPF / EU-SCCs, standardmäßige Pseudonymisierung, keine Gesundheits-, Diagnose-, Patienten- oder Bankdaten. '
@@ -2345,7 +2345,7 @@ seiten["sicherheit.html"] = dict(
       <li>AV-Vertrag nach Artikel 28 DSGVO (derzeit im Entwurf)</li>
       <li>Verzeichnis der technischen und organisatorischen Maßnahmen (derzeit im Entwurf)</li>
       <li>Unterauftragsverarbeiter: IONOS-AVV (09.12.2026, Anhang 2 V4.6; eigene AV im Entwurf)</li>
-      <li>Optionale KI (CENTRIC Intelligence): Google Ireland Limited / Google LLC (Gemini Developer API, Paid Services; internationale Verarbeitung möglich, 55 Tage Missbrauchs- und Richtlinienprüfung, optionales API-Logging aus, kein Modelltraining, keine ZDR-Zusage; Entwicklungswerkzeuge strikt getrennt; kein unterzeichnetes Google-AVV-Datum unterstellt)</li>
+      <li>Optionale KI (CENTRIC Intelligence): Google Cloud EMEA Limited (DE-Ländertabelle) / Google LLC (Gemini Developer API, Paid Services; internationale Verarbeitung möglich, 55 Tage Missbrauchs- und Richtlinienprüfung, optionales API-Logging aus, kein Modelltraining, keine ZDR-Zusage; Entwicklungswerkzeuge strikt getrennt; kein unterzeichnetes Google-AVV-Datum unterstellt)</li>
       <li>Meldewege und Fristen bei Vorfällen (derzeit im Entwurf)</li>
       <li>Löschkonzept (derzeit im Entwurf)</li>
     </ul>
@@ -2746,7 +2746,7 @@ seiten["impressum.html"] = dict(
     body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>Angaben nach § 5 DDG</h2>
 <p>CENTRIC Dienstplanung<br>Einzelunternehmen — Inhaber: Rinat Schmidt (handelnd im eigenen Namen)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
-<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht (Stand 09.12.2026). Eine Umsatzsteuer-Identifikationsnummer besteht nicht (Stand 09.12.2026).</p>
+<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht (Stand 09.12.2026). Eine Umsatzsteuer-Identifikationsnummer wurde noch nicht zugeteilt (in Beantragung; Regelbesteuerung ab steuerlichem Unternehmensbeginn gemäß Betreiberentscheidung vom 31.12.2026, keine Kleinunternehmerregelung nach § 19 UStG).</p>
 <h2>Kontakt</h2>
 <p>Telefon: <a href="tel:+4917663872955">0176 63872955</a><br>
 E-Mail: <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
@@ -2924,7 +2924,7 @@ Arsys Internet S.L.U., Spanien; Acronis Germany GmbH, Cloud Backup, Region unbes
 1&amp;1 Mail &amp; Media GmbH, E-Mail; Open-Xchange GmbH, Webmail soweit genutzt). Das
 restic-Repository lag laut Prüfung 10.12.2026 auf dem Produktionsserver (kein externes Ziel
 belegt).</p>
-<p>E-Mail: IONOS SMTP (Anhang-1-Abgleich offen). Push: Browserhersteller (Abschnitt 6,
+<p>E-Mail: IONOS SMTP (AVV V1.4 inkl. Anhang 1 § 2 und Anhang 2 V4.6 dokumentiert; offene Anbieterantwort zu Backup-Ländern, Supportwegen und Löschzusagen). Push: Browserhersteller (Abschnitt 6,
 Drittland möglich). Google Ads (nur öffentliche Marketingwebsite, derzeit deaktiviert;
 ausschließlich nach Einwilligung gemäß Abschnitt 3): Google Ireland Limited / Google LLC
 (USA, Drittland möglich). Die Anwendung CENTRIC bleibt hiervon vollständig frei.</p>
@@ -2932,7 +2932,7 @@ ausschließlich nach Einwilligung gemäß Abschnitt 3): Google Ireland Limited /
 <p>Im Standardzustand ist die externe KI-Live-Anbindung in der Anwendung deaktiviert; ohne
 ausdrückliche Aktivierung und Freigabe werden keine Daten an einen KI-Anbieter übermittelt.
 Bei aktivierter Nutzung erfolgt die KI-Verarbeitung über die <strong>Google Gemini Developer API
-(Paid Services)</strong> von <strong>Google Ireland Limited</strong> (Irland) mit möglicher
+(Paid Services)</strong> von <strong>Google Cloud EMEA Limited</strong> (DE-Ländertabelle) mit möglicher
 Übermittlung an <strong>Google LLC</strong> (USA) — nicht über Anthropic/Claude.
 Entwicklungswerkzeuge (Claude Code von Anthropic und Google Antigravity von Google) sind strikt
 von der produktiven Kundendatenverarbeitung getrennt und keine Produktiv-KI-Anbieter der
@@ -2940,7 +2940,7 @@ Anwendung.</p>
 <p>Für die Gemini Developer API (Paid Services) gilt: <strong>55 Tage</strong> Aufbewahrung
 ausschließlich zur dokumentierten Missbrauchs- und Richtlinienprüfung durch Google (durch
 Betreiberentscheidung vom 28.12.2026 akzeptiert); optionales API-Logging ist
-<strong>ausgeschaltet</strong> (optionale Aufbewahrung 7 Tage bei projektseitiger Aktivierung);
+<strong>ausgeschaltet</strong> (bei Aktivierung 7, 14, 28 oder 55 Tage wählbar);
 <strong>kein Modelltraining</strong> mit Eingaben oder Ausgaben unter Paid Services. Es besteht
 <strong>keine Zero-Data-Retention-Zusage</strong> (keine 0-Tage-Löschzusage) und
 <strong>keine ausschließliche EU-Datenresidenz-Zusage</strong> (internationale Verarbeitung
