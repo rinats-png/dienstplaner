@@ -1096,6 +1096,70 @@ describe("W-KIM-04: Statische Crystal-1.5-, Sicherheits- & Hygieneprüfung", () 
     });
     expect(erg.diagramme.prognoseMonatsende).toEqual([]);
   });
+
+  it("W26-03: zeigt Google-vs-intern Differenz, Gutschriften, Netto und Bucket-Werte (A–G) ohne falsche 0,00 €", () => {
+    const syncHtml = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "uebersicht",
+      uebersicht: {
+        kpis: {
+          googleSynchronisiert: true,
+          bestaetigteGoogleKostenEuro: 4.5,
+        },
+        googleAbgleich: {
+          googleSynchronisiert: true,
+          googleKostenMikro: 4_500_000,
+          googleGutschriftenMikro: -500_000,
+          zahlungswirksamMikro: 4_000_000,
+          abweichungMikro: 1_250_000,
+          buckets: {
+            A: { wert: 12345 },
+            B: { wertMikro: 3_250_000 },
+            C: { wertMikro: 0 },
+            D: { wertMikro: 4_500_000 },
+            E: { wertMikro: -500_000 },
+            F: { wertMikro: 4_000_000 },
+            G: { wertMikro: 1_250_000 },
+          },
+        },
+      },
+    }));
+    expect(syncHtml).toContain("Differenz (D - B): +1,25 €");
+    expect(syncHtml).toContain("Gutschriften (E): -0,50 €");
+    expect(syncHtml).toContain("Netto (F): 4,00 €");
+    expect(syncHtml).toContain("12.345 Tokens");
+    expect(syncHtml).toContain("+1,25 €");
+
+    const leerHtml = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "uebersicht",
+      uebersicht: null,
+    }));
+    expect(leerHtml).not.toContain("Differenz (D - B)");
+    expect(leerHtml).not.toContain("0,00 €");
+  });
+
+  it("W26-03: Export-Fehler übernimmt JSON-Fehlertext und hält Präfix stabil; UI/CSS sichern 24px-Targets, box-sizing, min=0, Abort- & Formatwechsel-Schutz", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ fehler: "Zeitraum gesperrt" }), {
+      status: 422,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const mod = await import("../src/ansichten/betreiber-ki-kosten.jsx");
+    await expect(mod.kiKostenExportLaden({ format: "csv", zeitraum: "monat" }))
+      .rejects.toThrow("Export fehlgeschlagen (HTTP 422): Zeitraum gesperrt");
+
+    const jsxSrc = lies("src/ansichten/betreiber-ki-kosten.jsx");
+    expect(jsxSrc).toContain("onImportFormatWechsel={(val) => { setImportFormat(val); setImportVorschau(null); }}");
+    expect(jsxSrc).toContain("if (!signal?.aborted) setLaedt(false);");
+    expect(jsxSrc).toContain("if (!signal?.aborted) setKundenDetailLaedt(false);");
+    expect((jsxSrc.match(/min="0"/g) || []).length).toBeGreaterThanOrEqual(6);
+
+    const cssSrc = lies("src/crystal15/betreiber-ki-kosten.css");
+    expect(cssSrc).toMatch(/\.c15-kik-sort-btn\s*\{[^}]*min-height:\s*24px/);
+    expect(cssSrc).toMatch(/\.c15-kik-zeilen-btn\s*\{[^}]*min-height:\s*24px/);
+    expect(cssSrc).toMatch(/\.c15-kik-details summary\s*\{[^}]*min-height:\s*24px/);
+    expect(cssSrc).toMatch(/\.c15-kik-tabelle--stapel td\s*\{[^}]*box-sizing:\s*border-box/);
+    expect(cssSrc).toContain("minmax(min(100%, 185px), 1fr)");
+  });
 });
 
 describe("W30-W03c: Praxistest-Budget & Geschützte Reserve", () => {

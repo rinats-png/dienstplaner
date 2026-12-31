@@ -704,6 +704,7 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     if (!textPruefen(pruefText, sperrliste).ok) return null;
     return {
       verfuegbar: true,
+      quelle: "gemini",
       text,
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
     };

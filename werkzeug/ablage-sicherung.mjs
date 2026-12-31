@@ -1543,6 +1543,11 @@ const BUCH_SCHREIBER = { codes: (verz, b) => buchSchreiben(verz, b), konten: (ve
   loeschungen: (verz, b) => loeschbuchSchreiben(verz, b) };
 /* S-4: das Löschbuch (loeschungen.json) geht denselben Weg — eigene Sicherung, Vereinigen nur als Fortsetzung der Kette. */
 const BUCH_ANKER = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER, loeschungen: LOESCHBUCH_ANKER };
+/* W23-01 / W26-02: JSON-Mengen-Widerrufbuch (server/lib/lohnfreigabe-zugang.mjs) — ohne HMAC-Siegel/Anker,
+   geprüft über Schema (fassung 1/2, generation ^g-[0-9a-f]{16}$, eintraege String-Array), Generation und Teilmenge. */
+const LOHNFREIGABE_DATEI = "lohnfreigabe-widerruf.json";
+const LOHNFREIGABE_GEN_MUSTER = /^g-[0-9a-f]{16}$/;
+const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 /** Unterordner des Zustandsverzeichnisses mit den Eingaben jeder Vereinigung (nie gelöscht). */
 export const VEREINEN_SICHERUNG = "vereinen-sicherung";
 
@@ -1553,12 +1558,169 @@ function pfefferPflicht() {
 }
 
 /**
- * Kopien finden: eine Datei mit dem Namen eines Buchs (zugang-widerrufe.json, konto-widerrufe.json) oder ein Ordner,
+ * Strenge Auswertung von lohnfreigabe-widerruf.json (wie deploy/sicherung/widerrufbuch-sicherung.sh und
+ * server/lib/lohnfreigabe-zugang.mjs). Wirft Error bei jedem Struktur-, Typ-, UTF-8- oder JSON-Fehler.
+ * @param {Buffer} roh
+ */
+function lohnfreigabeParsen(roh) {
+  let text;
+  try { text = UTF8_STRENG.decode(roh); }
+  catch { throw new Error("ungültiges UTF-8"); }
+  if (!text.trim()) throw new Error("leere Datei");
+  let daten;
+  try { daten = JSON.parse(text); }
+  catch { throw new Error("ungültiges JSON"); }
+  if (!daten || typeof daten !== "object" || Array.isArray(daten))
+    throw new Error("kein JSON-Objekt");
+  if (!Object.hasOwn(daten, "eintraege") || !Array.isArray(daten.eintraege)
+    || !daten.eintraege.every((/** @type {any} */ x) => typeof x === "string"))
+    throw new Error("eintraege ist kein String-Array");
+  const hatFassung = Object.hasOwn(daten, "fassung");
+  const istV1 = !hatFassung || daten.fassung === 1;
+  const istV2 = hatFassung && daten.fassung === 2;
+  if (!istV1 && !istV2) throw new Error("ungültige fassung");
+  const hatGen = Object.hasOwn(daten, "generation");
+  const genGueltig = typeof daten.generation === "string" && LOHNFREIGABE_GEN_MUSTER.test(daten.generation);
+  if (istV2 && !genGueltig) throw new Error("ungültige oder fehlende generation bei fassung 2");
+  if (istV1 && hatGen && !genGueltig) throw new Error("ungültige generation bei fassung 1");
+  return {
+    daten: /** @type {Record<string, any>} */ (daten),
+    fassung: istV2 ? 2 : 1,
+    generation: genGueltig ? /** @type {string} */ (daten.generation) : null,
+    angelegt: typeof daten.angelegt === "string" ? /** @type {string} */ (daten.angelegt) : null,
+    menge: new Set(/** @type {string[]} */ (daten.eintraege)),
+    roh,
+  };
+}
+
+/**
+ * lohnfreigabe-widerruf.json lesen und streng prüfen. Fehlt die Datei (ENOENT) und `!erforderlich`: null.
+ * Symbolische Verweise und Ordner werden im Zustand abgewiesen (`linkErlaubt: false`).
+ * @param {string} datei
+ * @param {{erforderlich?: boolean, linkErlaubt?: boolean}} [o]
+ */
+async function lohnfreigabeLesen(datei, { erforderlich = false, linkErlaubt = false } = {}) {
+  let st;
+  try { st = linkErlaubt ? await stat(datei) : await lstat(datei); }
+  catch (e) {
+    if (/** @type {any} */ (e)?.code === "ENOENT" && !erforderlich) return null;
+    throw new SicherungsFehler(`${path.basename(datei)}: nicht lesbar (${/** @type {any} */ (e)?.code || e})`, 2);
+  }
+  if (!st.isFile())
+    throw new SicherungsFehler(`${path.basename(datei)}: keine reguläre Datei`, 2);
+  let roh;
+  try { roh = await readFile(datei); }
+  catch (e) {
+    if (/** @type {any} */ (e)?.code === "ENOENT" && !erforderlich) return null;
+    throw new SicherungsFehler(`${path.basename(datei)}: nicht lesbar (${/** @type {any} */ (e)?.code || e})`, 2);
+  }
+  try { return lohnfreigabeParsen(roh); }
+  catch (e) { throw new SicherungsFehler(`${path.basename(datei)}: ${/** @type {Error} */ (e).message}`, 2); }
+}
+
+/**
+ * Rücksprungprüfung eines JSON-Mengenbuchs: fehlende Datei (wenn vorher nicht leer oder mit Generation),
+ * geänderte Generation (inkl. Rückfall auf v1 ohne Generation) oder verlorene Einträge → fehlend > 0.
+ * @param {ReturnType<typeof lohnfreigabeParsen>|null} aktuell
+ * @param {ReturnType<typeof lohnfreigabeParsen>|null} vorher
+ */
+function lohnfreigabeVergleichen(aktuell, vorher) {
+  if (!vorher) return { fehlend: 0, grund: /** @type {string|null} */ (null) };
+  if (!aktuell) {
+    if (vorher.menge.size > 0 || vorher.generation !== null) {
+      return {
+        fehlend: Math.max(1, vorher.menge.size),
+        grund: `RÜCKSPRUNG (JSON-Mengenbuch): ${LOHNFREIGABE_DATEI} fehlt aktuell, war aber in der letzten Sicherung enthalten`,
+      };
+    }
+    return { fehlend: 0, grund: null };
+  }
+  if (vorher.generation !== null && aktuell.generation !== vorher.generation) {
+    let missing = 0;
+    for (const e of vorher.menge) if (!aktuell.menge.has(e)) missing += 1;
+    return {
+      fehlend: 1 + missing,
+      grund: `RÜCKSPRUNG (JSON-Mengenbuch): ${LOHNFREIGABE_DATEI} hat die Generation gewechselt — möglicher Rücksprung/Hostverlust`,
+    };
+  }
+  let missing = 0;
+  for (const e of vorher.menge) if (!aktuell.menge.has(e)) missing += 1;
+  if (missing > 0) {
+    return {
+      fehlend: missing,
+      grund: `RÜCKSPRUNG (JSON-Mengenbuch): ${LOHNFREIGABE_DATEI} verliert ${missing} Eintrag/Einträge gegenüber der letzten Sicherung`,
+    };
+  }
+  return { fehlend: 0, grund: null };
+}
+
+/**
+ * Vereinigungsplan für lohnfreigabe-widerruf.json: Mengenvereinigung unter Erhalt der höchsten gültigen Fassung
+ * und genau einer gemeinsamen Generation; abweichende Generationen werden verweigert (Code 2).
+ * @param {ReturnType<typeof lohnfreigabeParsen>|null} aktuell
+ * @param {Array<{datei: string, buch: ReturnType<typeof lohnfreigabeParsen>}>} quellen
+ */
+function lohnfreigabeVereinenPlan(aktuell, quellen) {
+  const alle = [...(aktuell ? [aktuell] : []), ...quellen.map((q) => q.buch)];
+  const generationen = [...new Set(alle.map((b) => b.generation).filter((g) => g !== null))];
+  if (generationen.length > 1) {
+    throw new SicherungsFehler(
+      `Das JSON-Mengenbuch ${LOHNFREIGABE_DATEI} hat unterschiedliche Generationen (${generationen.join(" vs. ")}) `
+      + "— möglicher Rücksprung/Hostverlust. Es wird nicht vereinigt. Nichts wurde angefasst.", 2);
+  }
+  const zielGen = generationen[0] ?? null;
+  const zielFassung = alle.some((b) => b.fassung === 2) ? 2 : 1;
+  /** @type {Set<string>} */ const menge = new Set();
+  for (const b of alle) for (const e of b.menge) menge.add(e);
+  const basis = (aktuell && aktuell.fassung === zielFassung && aktuell.generation === zielGen ? aktuell : null)
+    || alle.find((b) => b.fassung === zielFassung && b.generation === zielGen && b.angelegt !== null)
+    || alle.find((b) => b.fassung === zielFassung && b.generation === zielGen)
+    || aktuell
+    || alle[0];
+  const angelegt = basis.angelegt || alle.find((b) => b.angelegt !== null)?.angelegt || null;
+  /** @type {Record<string, any>} */
+  const daten = { ...basis.daten, fassung: zielFassung, eintraege: [...menge] };
+  if (zielGen !== null) daten.generation = zielGen;
+  else delete daten.generation;
+  if (angelegt !== null) daten.angelegt = angelegt;
+  const ergebnis = {
+    daten,
+    fassung: zielFassung,
+    generation: zielGen,
+    angelegt,
+    menge,
+    roh: Buffer.from(JSON.stringify(daten), "utf8"),
+  };
+  for (const e of alle) {
+    if (lohnfreigabeVergleichen(ergebnis, e).fehlend > 0)
+      throw new SicherungsFehler(`Vereinigung von ${LOHNFREIGABE_DATEI} unvollständig (interner Fehler). Nichts wurde angefasst.`);
+  }
+  let neu = 0;
+  if (aktuell) {
+    for (const e of menge) if (!aktuell.menge.has(e)) neu += 1;
+  } else {
+    neu = menge.size;
+  }
+  const fassungUpgrade = !!aktuell && zielFassung > aktuell.fassung;
+  const genUpgrade = !!aktuell && zielGen !== null && aktuell.generation === null;
+  return {
+    art: "lohnfreigabe",
+    datei: LOHNFREIGABE_DATEI,
+    aktuell,
+    quellen,
+    ergebnis,
+    neu,
+    schreiben: !aktuell || neu > 0 || fassungUpgrade || genUpgrade,
+  };
+}
+
+/**
+ * Kopien finden: eine Datei mit dem Namen eines Buchs (optional auch lohnfreigabe-widerruf.json) oder ein Ordner,
  * der rekursiv durchsucht wird (z. B. das Ziel von `restic restore`; symbolische Verweise unterhalb werden übergangen).
- * @param {string[]} pfade @param {{leerErlaubt?: boolean}} [o]
+ * @param {string[]} pfade @param {{leerErlaubt?: boolean, auchLohnfreigabe?: boolean}} [o]
  * @returns {Promise<Array<{art: string, datei: string}>>}
  */
-async function kopienFinden(pfade, { leerErlaubt = false } = {}) {
+async function kopienSammeln(pfade, { leerErlaubt = false, auchLohnfreigabe = false } = {}) {
   /** @type {Array<{art: string, datei: string}>} */ const aus = [];
   const besuchen = async (/** @type {string} */ p, /** @type {number} */ tiefe) => {
     let st;
@@ -1570,17 +1732,23 @@ async function kopienFinden(pfade, { leerErlaubt = false } = {}) {
       for (const n of (await readdir(p)).sort()) await besuchen(path.join(p, n), tiefe + 1);
       return;
     }
-    const art = ART_VON_DATEI[path.basename(p)];
+    const base = path.basename(p);
+    const art = ART_VON_DATEI[base] || (auchLohnfreigabe && base === LOHNFREIGABE_DATEI ? "lohnfreigabe" : undefined);
     if (st.isFile() && art) aus.push({ art, datei: p });
   };
   for (const p of pfade) {
     const vorher = aus.length;
     await besuchen(path.resolve(p), 0);
-    if (aus.length === vorher && !leerErlaubt)
-      throw new SicherungsFehler(`In ${p} liegt kein Widerrufbuch (${Object.values(BUECHER).join(", ")}). Nichts wurde angefasst.`, 2);
+    if (aus.length === vorher && !leerErlaubt) {
+      const namen = [...Object.values(BUECHER), ...(auchLohnfreigabe ? [LOHNFREIGABE_DATEI] : [])].join(", ");
+      throw new SicherungsFehler(`In ${p} liegt kein Widerrufbuch (${namen}). Nichts wurde angefasst.`, 2);
+    }
   }
   return aus;
 }
+
+/** @param {string[]} pfade @param {{leerErlaubt?: boolean}} [o] */
+const kopienFinden = (pfade, opts = {}) => kopienSammeln(pfade, { ...opts, auchLohnfreigabe: false });
 
 /** Eine Kopie mit Siegelprüfung lesen (der Name der Datei ist der des Buchs, also liest der Leser ihr Verzeichnis). */
 async function kopieLesen(/** @type {{art: string, datei: string}} */ k) {
@@ -1629,9 +1797,24 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
     }
     zusatzRoh[zName] = roh;
   }
+  const lohnfreigabeAktuell = await lohnfreigabeLesen(path.join(z, LOHNFREIGABE_DATEI));
   let fehlend = 0;
+  /** @type {string[]} */ const hinweise = [];
   if (vorher) {
-    for (const k of await kopienFinden([vorher], { leerErlaubt: true })) {
+    for (const k of await kopienSammeln([vorher], { leerErlaubt: true, auchLohnfreigabe: true })) {
+      if (k.art === "lohnfreigabe") {
+        let alt;
+        try { alt = await lohnfreigabeLesen(k.datei, { erforderlich: true, linkErlaubt: true }); }
+        catch (e) {
+          throw new SicherungsFehler(`Kopie ${k.datei}: ${/** @type {Error} */ (e).message} Es wird nicht verglichen. Nichts wurde angefasst.`, 2);
+        }
+        const vgl = lohnfreigabeVergleichen(lohnfreigabeAktuell, alt);
+        if (vgl.fehlend > 0) {
+          fehlend += vgl.fehlend;
+          if (vgl.grund) hinweise.push(vgl.grund);
+        }
+        continue;
+      }
       const alt = await kopieLesen(k);
       if (aktuell[k.art] && !gemeinsameHerkunft(aktuell[k.art], alt))
         throw new SicherungsFehler(`Die Kopie ${k.datei} stammt aus einer anderen Umgebung (keine gemeinsame Kennung).`, 2);
@@ -1648,7 +1831,8 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
   }
   return { ergebnis: fehlend ? "ruecksprung" : "ok", buecher: Object.values(aktuell).filter(Boolean).length,
     codes: eintragZahl(aktuell.codes, "codes"), konten: eintragZahl(aktuell.konten, "konten"),
-    loeschungen: eintragZahl(aktuell.loeschungen, "loeschungen"), fehlend };
+    loeschungen: eintragZahl(aktuell.loeschungen, "loeschungen"), fehlend,
+    ...(hinweise.length ? { hinweise } : {}) };
 }
 
 /**
@@ -1660,7 +1844,8 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
  */
 async function vereinenKern({ z, kopien, anker, jetzt }) {
   pfefferPflicht();
-  const gefunden = await kopienFinden(kopien);
+  const gefunden = await kopienSammeln(kopien, { auchLohnfreigabe: true });
+  /** @type {Array<{art: string, datei: string, aktuell: any, quellen: Array<{datei: string, buch: any}>, ergebnis: any, neu: number, schreiben: boolean}>} */
   const plan = [];
   for (const art of Object.keys(BUECHER)) {
     let aktuell;
@@ -1688,8 +1873,24 @@ async function vereinenKern({ z, kopien, anker, jetzt }) {
     for (const e of [aktuell, ...quellen.map((q) => q.buch)])
       if (e && fehlendeEintraege(ergebnis, e, /** @type {any} */ (art)))
         throw new SicherungsFehler("Vereinigung unvollständig (interner Fehler). Nichts wurde angefasst.");
-    plan.push({ art, aktuell, quellen, ergebnis, neu, schreiben: !aktuell || neu > 0 });
+    plan.push({ art, datei: BUECHER[art], aktuell, quellen, ergebnis, neu, schreiben: !aktuell || neu > 0 });
   }
+  let lfAktuell;
+  try { lfAktuell = await lohnfreigabeLesen(path.join(z, LOHNFREIGABE_DATEI)); }
+  catch (e) {
+    throw new SicherungsFehler(`Das aktuelle ${LOHNFREIGABE_DATEI} ist nicht in Ordnung (${/** @type {Error} */ (e).message}) `
+      + "— ein beschädigtes Buch wird nicht vereinigt. Erst klären (BEREITSTELLUNG.md §5.4). Nichts wurde angefasst.", 2);
+  }
+  const lfQuellen = [];
+  for (const k of gefunden.filter((x) => x.art === "lohnfreigabe")) {
+    let buch;
+    try { buch = await lohnfreigabeLesen(k.datei, { erforderlich: true, linkErlaubt: true }); }
+    catch (e) {
+      throw new SicherungsFehler(`Kopie ${k.datei}: ${/** @type {Error} */ (e).message} Es wird nicht vereinigt. Nichts wurde angefasst.`, 2);
+    }
+    lfQuellen.push({ datei: k.datei, buch: /** @type {NonNullable<typeof buch>} */ (buch) });
+  }
+  if (lfQuellen.length) plan.push(lohnfreigabeVereinenPlan(lfAktuell, lfQuellen));
   const zuSchreiben = plan.filter((p) => p.schreiben);
   let sicherung = null;
   if (zuSchreiben.length) {
@@ -1703,15 +1904,32 @@ async function vereinenKern({ z, kopien, anker, jetzt }) {
       try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
     };
     for (const p of zuSchreiben) {
-      if (p.aktuell) await ablegen(`aktuell-${BUECHER[p.art]}`, await readFile(path.join(z, BUECHER[p.art])));
-      let i = 0;
-      for (const q of p.quellen) await ablegen(`kopie-${++i}-${BUECHER[p.art]}`, await readFile(q.datei));
+      if (p.art === "lohnfreigabe") {
+        if (p.aktuell) await ablegen(`aktuell-${p.datei}`, p.aktuell.roh);
+        let i = 0;
+        for (const q of p.quellen) await ablegen(`kopie-${++i}-${p.datei}`, q.buch.roh);
+      } else {
+        if (p.aktuell) await ablegen(`aktuell-${p.datei}`, await readFile(path.join(z, p.datei)));
+        let i = 0;
+        for (const q of p.quellen) await ablegen(`kopie-${++i}-${p.datei}`, await readFile(q.datei));
+      }
     }
     await ordnerFest(sicherung);
-    for (const p of zuSchreiben) await BUCH_SCHREIBER[p.art](z, p.ergebnis);
+    for (const p of zuSchreiben) {
+      if (p.art === "lohnfreigabe") {
+        const ziel = path.join(z, LOHNFREIGABE_DATEI);
+        const tmp = `${ziel}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+        await schreibenFest(tmp, p.ergebnis.roh);
+        try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+        await ordnerFest(z);
+      } else {
+        await BUCH_SCHREIBER[p.art](z, p.ergebnis);
+      }
+    }
   }
-  return { sicherung, buecher: plan.map((p) => ({ art: p.art, datei: BUECHER[p.art], neu: p.neu, geschrieben: p.schreiben,
-    neuAngelegt: !p.aktuell, kopien: p.quellen.length, eintraege: eintragZahl(p.ergebnis, /** @type {"codes"|"konten"} */ (p.art)) })) };
+  return { sicherung, buecher: plan.map((p) => ({ art: p.art, datei: p.datei, neu: p.neu, geschrieben: p.schreiben,
+    neuAngelegt: !p.aktuell, kopien: p.quellen.length,
+    eintraege: p.art === "lohnfreigabe" ? p.ergebnis.menge.size : eintragZahl(p.ergebnis, /** @type {"codes"|"konten"} */ (p.art)) })) };
 }
 
 /**
@@ -2093,9 +2311,11 @@ export async function main(/** @type {string[]} */ argv) {
       const r = await widerrufbuchPruefen({ zustand, vorher: typeof o.vorher === "string" ? o.vorher : null });
       /* Eine Zeile zum Auswerten (Job, Status): nur Anzahlen, nie eine Kennung. */
       console.log(`WIDERRUFBUCH-PRUEFUNG ergebnis=${r.ergebnis} buecher=${r.buecher} codes=${r.codes} konten=${r.konten} fehlend=${r.fehlend} loeschungen=${r.loeschungen}`);
-      if (r.ergebnis === "ruecksprung")
+      if (r.ergebnis === "ruecksprung") {
+        for (const h of r.hinweise || []) say(h);
         say(`RÜCKSPRUNG ERKANNT: ${r.fehlend} Einträge der Vergleichskopie fehlen im aktuellen Widerrufbuch. Server stoppen und `
           + "`widerrufbuch-vereinen` mit der Kopie ausführen (BEREITSTELLUNG.md §5.4).");
+      }
       return r.ergebnis === "ok" ? 0 : 3;
     }
     if (befehl === "sicherungsstatus-veroeffentlichen") {

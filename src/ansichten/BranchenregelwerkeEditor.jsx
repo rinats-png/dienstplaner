@@ -45,7 +45,7 @@ import {
   regelwerkGueltigAbAnzeige,
   setzeGueltigAbNormalisiert,
 } from "../lib/branchenregelwerk-ui-hilfen.js";
-import { heute } from "../lib/datum.js";
+import { heute, fDatum } from "../lib/datum.js";
 import { brancheVon } from "../../server/lib/branchen.mjs";
 import "../crystal15/automatisierung-ui.css";
 
@@ -1394,7 +1394,7 @@ export function BranchenregelwerkeEditor({
             {geltungStatus.status === "abgelaufen" && <Pill size="sm" tone="danger">abgelaufen</Pill>}
             {geltungStatus.status === "noch_nicht_gueltig" && <Pill size="sm" tone="warn">noch nicht gültig</Pill>}
             {istDemo && <Pill size="sm" tone="accent">Demo · schreibgeschützt</Pill>}
-            <Pill size="sm" tone="accent">Stichtag: {effektiverStichtag}</Pill>
+            <Pill size="sm" tone="accent">Stichtag: {fDatum(effektiverStichtag)}</Pill>
             {istGeaendert && <Pill size="sm" tone="accent">ungespeicherte Änderungen</Pill>}
           </div>
         </div>
@@ -1512,7 +1512,7 @@ export function BranchenregelwerkeEditor({
         {(versionsAuswahl || versionsKette) && (
           <CrystalEinlass className="p0-einlass">
             <div className="p0-auto-pills">
-              <p className="p0-feldtag">Geltungskette am Stichtag {effektiverStichtag}</p>
+              <p className="p0-feldtag">Geltungskette am Stichtag {fDatum(effektiverStichtag)}</p>
               {versionsAuswahl && (
                 <Pill
                   size="sm"
@@ -1751,6 +1751,32 @@ export function BranchenregelwerkeEditor({
                   </li>
                 ))}
               </ul>
+            )}
+            {serverPruefErgebnis.freigabeBereitschaft && (
+              <div role="note" className="p0-auto-bestaetigung">
+                <b>
+                  {serverPruefErgebnis.aktion === "importieren"
+                    ? "Aktivierungsbereitschaft (Servervorschau)"
+                    : "Aktivierungsbereitschaft (Serverprüfung)"}
+                </b>
+                <p className="p0-hinweis">
+                  {serverPruefErgebnis.freigabeBereitschaft.bereitZurAktivierung
+                    ? "Alle Aktivierungsvoraussetzungen laut Server erfüllt."
+                    : "Aktivierung noch nicht möglich — offene Voraussetzungen laut Server."}
+                </p>
+                {serverPruefErgebnis.freigabeBereitschaft.blockierer.length > 0 && (
+                  <ul className="p0-liste">
+                    {serverPruefErgebnis.freigabeBereitschaft.blockierer.map((b, i) => (
+                      <li key={i} className="p0-zeile">{b}</li>
+                    ))}
+                  </ul>
+                )}
+                {serverPruefErgebnis.freigabeBereitschaft.felderOhneFundstelle.length > 0 && (
+                  <p className="p0-hinweis">
+                    Felder ohne Fundstelle/Stand: {serverPruefErgebnis.freigabeBereitschaft.felderOhneFundstelle.join(", ")}
+                  </p>
+                )}
+              </div>
             )}
           </CrystalEinlass>
         )}

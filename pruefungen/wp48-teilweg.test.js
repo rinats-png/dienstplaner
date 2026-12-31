@@ -854,3 +854,88 @@ describe("A-4: Dienstart und mindest — Teilweg wie Vollweg", { timeout: 300000
     }
   });
 });
+
+describe("W28-01: idempotente Zellen ohne Klon/Schreibvorgang", { timeout: 30000 }, () => {
+  it("teileAnwenden: identische, wiederholte, bereits fehlende und schlüsselgleiche Zellen klonen und schreiben nicht", async () => {
+    const { teileAnwenden } = await import("../server/lib/teilweg.mjs");
+    const zaehler = { ownKeys: 0, set: 0, deleteProperty: 0 };
+    const ziel = {
+      "a1|2026-12-01": "F",
+      "a1|2026-12-02": { start: "06:00", ende: "14:00" },
+    };
+    const proxy = new Proxy(ziel, {
+      ownKeys(t) { zaehler.ownKeys += 1; return Reflect.ownKeys(t); },
+      set(t, k, v) { zaehler.set += 1; return Reflect.set(t, k, v); },
+      deleteProperty(t, k) { zaehler.deleteProperty += 1; return Reflect.deleteProperty(t, k); },
+    });
+    const sicht = { mandanten: [{ id: "m1", abweichungen: proxy }] };
+    const res = teileAnwenden(sicht, "m1", {
+      zellen: [
+        { feld: "abweichungen", k: "a1|2026-12-01", alt: "F", neu: "F" },
+        { feld: "abweichungen", k: "a1|2026-12-01", alt: "N", neu: "F" },
+        { feld: "abweichungen", k: "a1|2026-12-02", alt: { ende: "14:00", start: "06:00" }, neu: { ende: "14:00", start: "06:00" } },
+        { feld: "abweichungen", k: "a1|2026-12-03", alt: null, neu: null },
+        { feld: "abweichungen", k: "a1|2026-12-04", alt: "S", neu: null },
+      ],
+    });
+    expect(res.konflikt).toBeUndefined();
+    expect(res.virtuell.mandanten[0].abweichungen).toBe(proxy);
+    expect(res.beruehrt).toEqual({ kern: [], monate: [] });
+    expect(zaehler).toEqual({ ownKeys: 0, set: 0, deleteProperty: 0 });
+  });
+
+  it("teileAnwenden: fehlendes Zellfeld bleibt bei Löschung einer nicht vorhandenen Zelle unberührt", async () => {
+    const { teileAnwenden } = await import("../server/lib/teilweg.mjs");
+    const m = { id: "m1" };
+    const res = teileAnwenden({ mandanten: [m] }, "m1", {
+      zellen: [{ feld: "abweichungen", k: "a1|2026-12-05", alt: null, neu: null }],
+    });
+    expect(res.konflikt).toBeUndefined();
+    expect(Object.hasOwn(res.virtuell.mandanten[0], "abweichungen")).toBe(false);
+    expect(res.beruehrt).toEqual({ kern: [], monate: [] });
+  });
+
+  it("teileAnwenden: gemischtes Delta (idempotent + geändert) klont einmal und berührt nur den geänderten Monat", async () => {
+    const { teileAnwenden } = await import("../server/lib/teilweg.mjs");
+    const abw = { "a1|2026-11-10": "F", "a1|2026-12-10": "S" };
+    const res = teileAnwenden({ mandanten: [{ id: "m1", abweichungen: abw }] }, "m1", {
+      zellen: [
+        { feld: "abweichungen", k: "a1|2026-11-10", alt: "F", neu: "F" },
+        { feld: "abweichungen", k: "a1|2026-12-10", alt: "S", neu: "N" },
+      ],
+    });
+    expect(res.konflikt).toBeUndefined();
+    expect(res.virtuell.mandanten[0].abweichungen).not.toBe(abw);
+    expect(res.virtuell.mandanten[0].abweichungen).toEqual({ "a1|2026-11-10": "F", "a1|2026-12-10": "N" });
+    expect(abw["a1|2026-12-10"]).toBe("S");
+    expect(res.beruehrt).toEqual({ kern: [], monate: ["2026-12"] });
+  });
+
+  it("Handler: identische Zelle liefert 200 ohne berührtes Segment; kollidierende Zelle liefert 409 TEILE_KONFLIKT", async () => {
+    const { raum, token } = await neuerRaum({ rollen: ["PL"] });
+    const k = `a1|${tag(21)}`;
+    const g0 = await anfrage("/api/bestand", { token: token.PL });
+    expect((await teile(token.PL, deltaAus(g0, { zellen: [{ feld: "abweichungen", k, neu: "-" }] }))).status).toBe(200);
+    const gleichAntwort = await teile(token.PL, {
+      format: 1,
+      epoche: g0.teile.epoche,
+      zellen: [{ feld: "abweichungen", k, alt: "-", neu: "-" }],
+    });
+    expect(gleichAntwort.status).toBe(200);
+    expect(gleichAntwort.ok).toBe(true);
+    expect(gleichAntwort.versionen).toEqual({});
+    expect((await gespeichert(raum)).bestand.mandanten[0].abweichungen[k]).toBe("-");
+
+    const vorher = await gespeichert(raum);
+    const konfliktAntwort = await teile(token.PL, {
+      format: 1,
+      epoche: g0.teile.epoche,
+      zellen: [{ feld: "abweichungen", k, alt: "F", neu: "N" }],
+    });
+    expect(konfliktAntwort.status).toBe(409);
+    expect(konfliktAntwort.code).toBe("TEILE_KONFLIKT");
+    expect(konfliktAntwort.konflikt.zellen).toEqual([{ feld: "abweichungen", k, aktuell: "-" }]);
+    expect((await gespeichert(raum)).stand).toBe(vorher.stand);
+    expect((await gespeichert(raum)).bestand.mandanten[0].abweichungen[k]).toBe("-");
+  });
+});

@@ -668,6 +668,7 @@ export function teileAnwenden(sicht, mandantId, delta) {
       konfliktZellen.push({ feld: z.feld, k: z.k, aktuell: aktuell === undefined ? null : aktuell });
       continue;
     }
+    if (gleich(z.neu, aktuell)) continue;
     if (!kopiert.has(z.feld)) { neu[z.feld] = { ...quelle }; kopiert.add(z.feld); }
     if (z.neu === null) delete neu[z.feld][z.k];
     else neu[z.feld][z.k] = z.neu;

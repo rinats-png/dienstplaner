@@ -220,7 +220,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
           {fremdInfo && !uebersGeprueft ? <p lang={fremdSprache}>{fremdHinweisText}</p> : null}
         </div>
       ) : null}
-      {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p lang="de">{text(e.original.betreff)}</p><p lang="de">{text(e.original.text)}</p></details> : null}
+      {e.original && typeof e.original === "object" ? <details><summary style={{ minHeight: 24, padding: "4px 0", cursor: "pointer" }}>{WERKSTATT_TEXTE.original}</summary><p lang="de">{text(e.original.betreff)}</p><p lang="de">{text(e.original.text)}</p></details> : null}
       <Btn style={KNOPF_STIL} onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
       {kopierFehler || kopiert
         ? <span role="status" aria-live="polite"> {kopierFehler ? WERKSTATT_TEXTE.kopierenFehler : WERKSTATT_TEXTE.kopiert}</span>
@@ -348,7 +348,7 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
     return () => { aktiv.current = false; laufIdRef.current += 1; };
   }, [status, rolle]);
   const los = useCallback(async () => {
-    const vorlage = katalog && katalog.vorlagen.find((v) => v && v.id === eingaben.vorlage);
+    const vorlage = katalog && Array.isArray(katalog.vorlagen) ? katalog.vorlagen.find((v) => v && v.id === eingaben.vorlage) : null;
     const a = werkstattAnfrage(vorlage, katalog && katalog.stichworte, eingaben);
     const id = laufIdRef.current + 1;
     laufIdRef.current = id;

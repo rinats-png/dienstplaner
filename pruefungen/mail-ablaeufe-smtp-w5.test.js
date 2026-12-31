@@ -180,9 +180,10 @@ function gemeinsam(m, an, { links = 0, idempotent = false, multipart = false } =
   for (const u of urls) expect(u.startsWith(`${APP}/`) || u === APP, u).toBe(true);
   expect(m.text).not.toMatch(/http:\/\//);
   expect(urls.filter((u) => u.replace(/\/$/, "") !== APP)).toHaveLength(links);
-  /* Keine Personendaten außer der Empfängeradresse im Kopf. */
+  /* Keine Personendaten außer der Empfängeradresse im Kopf (Kryptotoken im Fragment ausblenden, um Zufallstreffer zu vermeiden). */
+  const textOhneToken = m.text.replace(/#token=[A-Za-z0-9_-]+/g, "#token=<TOKEN>");
   for (const d of PERSONENDATEN) {
-    expect(m.text, d).not.toContain(d);
+    expect(textOhneToken, d).not.toContain(d);
     expect(m.betreff, d).not.toContain(d);
   }
   for (const c of Object.values(ZUGANG)) expect(m.text).not.toContain(c);

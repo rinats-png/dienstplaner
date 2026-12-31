@@ -16,7 +16,8 @@ const bauprobe = MODUS === "lauf" ? it
 const KB = 1024;
 /* W-WEB-03: +danke.html (~9 KB), Consent-UI in crystal.css (~4 KB) und Datenschutzabgleich; Grenzen eng über dem Ist (69 KB / 429 KB). */
 /* W-KI-02B: +0.7 KB durch ehrlichen Gemini-/55-Tage-/DPA-Hinweis auf 5 Seiten (443060 B = 432.68 KB); Grenze eng auf 440 KB. */
-const GRENZE = { seite: 80 * KB, stil: 70 * KB, skript: 32 * KB, schrift: 40 * KB, startseiteGz: 16 * KB, gesamt: 440 * KB };
+/* W26-08 (B-04): +0.6 KB (451126 B = 440.55 KB) durch Regelbesteuerung/19-%-USt-/netto-Hinweise auf 5 Seiten; Grenze eng auf 442 KB. */
+const GRENZE = { seite: 80 * KB, stil: 70 * KB, skript: 32 * KB, schrift: 40 * KB, startseiteGz: 16 * KB, gesamt: 442 * KB };
 
 describe("website-leistung: Gewicht und Kopfangaben im Bau", () => {
   bauprobe("Größen innerhalb der Grenzen; Startseite komprimiert klein", () => {

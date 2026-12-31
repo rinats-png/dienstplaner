@@ -325,6 +325,7 @@ describe("54-F15, 54-F18 & 55-F7A: Kern- und UI-Pflichtkennzeichnung", () => {
     });
     expect(rOk.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "Zusammenfassung ohne Personenbezug.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });

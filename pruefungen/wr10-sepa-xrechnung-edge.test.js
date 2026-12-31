@@ -42,7 +42,7 @@ import {
   rechnungPdfErzeugen,
   xrechnungXmlErzeugen,
 } from "../server/lib/abrechnung/rechnung-pdf-erechnung.mjs";
-import { ibanNormalisieren } from "../server/lib/zahlungsadapter.mjs";
+import { glaeubigerIdNormalisieren, ibanNormalisieren } from "../server/lib/zahlungsadapter.mjs";
 
 const SYNTH_CRE_ISO = "2026-12-01T08:00:00.000Z";
 const SYNTH_DUE = "2026-12-21"; // Montag, TARGET2-Bankarbeitstag
@@ -533,13 +533,12 @@ function pruefeXrechnungUblStruktur(xml) {
   }
   if (!xmlText(root, "cbc:BuyerReference")) fehler.push("BR-DE-15: BuyerReference fehlt");
 
-  // InvoicePeriod (BG-14: BT-73 StartDate, BT-74 EndDate, Description; BR-CO-19)
+  // InvoicePeriod (BG-14: BT-73 StartDate, BT-74 EndDate; ohne cbc:Description wegen UBL-CR-015; BR-CO-19)
   const period = xmlKind(root, "cac:InvoicePeriod");
   if (period) {
     fehler.push(...pruefeKindReihenfolge(period, [
       "cbc:StartDate",
       "cbc:EndDate",
-      "cbc:Description",
     ], "InvoicePeriod"));
     const startDate = xmlText(period, "cbc:StartDate");
     const endDate = xmlText(period, "cbc:EndDate");
@@ -633,8 +632,15 @@ function pruefeXrechnungUblStruktur(xml) {
       }
       if (mandate) {
         if (!xmlText(mandate, "cbc:ID")) fehler.push("BR-DE-29/PEPPOL-EN16931-R061: PaymentMandate/ID fehlt");
+        const partyId = sellerParty ? xmlKind(sellerParty, "cac:PartyIdentification") : null;
+        const partyIdEl = partyId ? xmlKind(partyId, "cbc:ID") : null;
+        if (!partyIdEl || partyIdEl.attrs.schemeID !== "SEPA" || !glaeubigerIdNormalisieren(partyIdEl.text.trim())) {
+          fehler.push("BR-DE-30: Seller PartyIdentification/ID (schemeID=SEPA) fehlt oder ungültig");
+        }
         const payerAcc = xmlKind(mandate, "cac:PayerFinancialAccount");
-        if (payerAcc && !ibanNormalisieren(xmlText(payerAcc, "cbc:ID"))) {
+        if (!payerAcc) {
+          fehler.push("BR-DE-31: PayerFinancialAccount fehlt bei Lastschrift (59)");
+        } else if (!ibanNormalisieren(xmlText(payerAcc, "cbc:ID"))) {
           fehler.push("BR-DE-31/IBAN: PayerFinancialAccount/ID ungültig (MOD-97)");
         }
       }
@@ -792,7 +798,7 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
     expect(pruefeXrechnungUblStruktur(erg.xml)).toEqual({ ok: true, fehler: [] });
   });
 
-  it("erfüllt BR-DE-25-b (kein PayeeFinancialAccount bei Lastschrift 59), BR-DE-29/PEPPOL-R061 sowie optionale BR-DE-30/31", () => {
+  it("erfüllt BR-DE-25-b (kein PayeeFinancialAccount bei Lastschrift 59), BR-DE-29/PEPPOL-R061 sowie verpflichtende BR-DE-30/31", () => {
     const erg = xrechnungXmlErzeugen(vollXrechnung({
       mandatsRef: "MREF-XR30-001",
       schuldnerIban: SYNTHETISCHE_TEST_IBANS[1],
@@ -805,6 +811,22 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
     expect(erg.xml).toMatch(new RegExp(`<cac:PartyIdentification>\\s*<cbc:ID schemeID="SEPA">${SYNTHETISCHE_TEST_GLAEUBIGER_IDS[0]}</cbc:ID>\\s*</cac:PartyIdentification>`));
     expect(erg.xml).toMatch(new RegExp(`<cac:PayerFinancialAccount>\\s*<cbc:ID>${SYNTHETISCHE_TEST_IBANS[1]}</cbc:ID>\\s*</cac:PayerFinancialAccount>`));
     expect(pruefeXrechnungUblStruktur(erg.xml)).toEqual({ ok: true, fehler: [] });
+
+    // Fehlende Gläubiger-ID (BR-DE-30) und fehlende Schuldner-IBAN (BR-DE-31) werden im strikten Modus abgewiesen
+    let errFehlendMandat = null;
+    try {
+      xrechnungXmlErzeugen(vollXrechnung({
+        mandatsRef: "MREF-XR30-004",
+        betreiber: { glaeubigerId: "" },
+      }), { strict: true });
+    } catch (e) {
+      errFehlendMandat = e;
+    }
+    expect(errFehlendMandat).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(errFehlendMandat.fehlend).toEqual(expect.arrayContaining([
+      expect.stringContaining("BR-DE-30"),
+      expect.stringContaining("BR-DE-31"),
+    ]));
 
     // Ungültige Schuldner-IBAN wird bei Lastschrift fail-closed abgewiesen
     let err = null;
@@ -1034,21 +1056,64 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
     expect(pruefeXrechnungUblStruktur(inv380.xml)).toEqual({ ok: true, fehler: [] });
   });
 
-  it("emittiert BT-73 StartDate und BT-74 EndDate in cac:InvoicePeriod in gültiger UBL-Reihenfolge und prüft BR-CO-19", () => {
-    // Aus zeitraum-Spanne ("YYYY-MM-DD bis YYYY-MM-DD") inkl. Description
+  it("weist fehlende EN-16931-Kernfelder (BT-2, BT-44, BG-25/BR-16) und §-14-UStG-Lücken im strikten Modus ab", () => {
+    let errKern = null;
+    try {
+      xrechnungXmlErzeugen(vollXrechnung({
+        datum: "2026-02-30",
+        mandant: "",
+        empfaengerName: "",
+        positionen: [],
+        nummer: "",
+        betreiber: { firma: "" },
+      }), { strict: true });
+    } catch (e) {
+      errKern = e;
+    }
+    expect(errKern).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(errKern.fehlend).toEqual(expect.arrayContaining([
+      expect.stringContaining("BT-2"),
+      expect.stringContaining("BT-44"),
+      expect.stringContaining("BR-16"),
+      expect.stringContaining("betreiber.firma"),
+    ]));
+
+    // Rechnung > 250 EUR ohne Zeitraum/Monat/Leistungszeitraum wird über § 14 Abs. 4 Nr. 6 UStG abgewiesen
+    let errUstg = null;
+    try {
+      xrechnungXmlErzeugen(vollXrechnung({
+        nummer: "",
+        positionen: [{ text: "Jahrespaket", menge: "1", einzelCent: 30000, steuersatz: 19 }],
+      }), { strict: true });
+    } catch (e) {
+      errUstg = e;
+    }
+    expect(errUstg).toBeInstanceOf(XRechnungValidierungsFehler);
+    expect(errUstg.fehlend).toEqual(expect.arrayContaining([
+      expect.stringContaining("nummer (§ 14 Abs. 4 Nr. 4 UStG)"),
+      expect.stringContaining("zeitraum|monat (§ 14 Abs. 4 Nr. 6 UStG)"),
+    ]));
+  });
+
+  it("emittiert BT-73 StartDate und BT-74 EndDate in cac:InvoicePeriod ohne cbc:Description (UBL-CR-015) und prüft BR-CO-19", () => {
+    // Aus zeitraum-Spanne ("YYYY-MM-DD bis YYYY-MM-DD") -> Periode ohne Description + Note
     const ausSpanne = xrechnungXmlErzeugen(vollXrechnung({
       monat: "2026-12",
       zeitraum: "2026-12-01 bis 2026-12-31",
     }), { strict: true });
-    expect(ausSpanne.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-31<\/cbc:EndDate>\s*<cbc:Description>2026-12-01 bis 2026-12-31<\/cbc:Description>\s*<\/cac:InvoicePeriod>/);
+    expect(ausSpanne.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-31<\/cbc:EndDate>\s*<\/cac:InvoicePeriod>/);
+    expect(ausSpanne.xml).toContain("<cbc:Note>Leistungszeitraum: 2026-12-01 bis 2026-12-31</cbc:Note>");
+    expect(ausSpanne.xml).not.toContain("<cbc:Description>");
     expect(pruefeXrechnungUblStruktur(ausSpanne.xml)).toEqual({ ok: true, fehler: [] });
 
-    // Aus expliziten leistungszeitraumVon/Bis ohne monat/zeitraum -> kein leeres Description
+    // Aus expliziten leistungszeitraumVon/Bis ohne monat/zeitraum -> keine Leistungszeitraum-Note
     const ausExplizit = xrechnungXmlErzeugen(vollXrechnung({
       leistungszeitraumVon: "2026-12-01",
       leistungszeitraumBis: "2026-12-31",
     }), { strict: true });
     expect(ausExplizit.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-31<\/cbc:EndDate>\s*<\/cac:InvoicePeriod>/);
+    expect(ausExplizit.xml).not.toContain("<cbc:Note>Leistungszeitraum:");
+    expect(ausExplizit.xml).not.toContain("<cbc:Description>");
     expect(pruefeXrechnungUblStruktur(ausExplizit.xml)).toEqual({ ok: true, fehler: [] });
 
     // Aus zeitraumVon/Bis zusammen mit Freitext-zeitraum
@@ -1057,7 +1122,9 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
       zeitraumBis: "2026-12-15",
       zeitraum: "Erste Dezemberhälfte",
     }), { strict: true });
-    expect(mitFreitext.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-15<\/cbc:EndDate>\s*<cbc:Description>Erste Dezemberhälfte<\/cbc:Description>\s*<\/cac:InvoicePeriod>/);
+    expect(mitFreitext.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<cbc:EndDate>2026-12-15<\/cbc:EndDate>\s*<\/cac:InvoicePeriod>/);
+    expect(mitFreitext.xml).toContain("<cbc:Note>Leistungszeitraum: Erste Dezemberhälfte</cbc:Note>");
+    expect(mitFreitext.xml).not.toContain("<cbc:Description>");
     expect(pruefeXrechnungUblStruktur(mitFreitext.xml)).toEqual({ ok: true, fehler: [] });
 
     // Nur einzelnes StartDate (ohne EndDate)
@@ -1065,14 +1132,17 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
       leistungszeitraumVon: "2026-12-01",
     }), { strict: true });
     expect(nurStart.xml).toMatch(/<cac:InvoicePeriod>\s*<cbc:StartDate>2026-12-01<\/cbc:StartDate>\s*<\/cac:InvoicePeriod>/);
+    expect(nurStart.xml).not.toContain("<cbc:Description>");
     expect(pruefeXrechnungUblStruktur(nurStart.xml)).toEqual({ ok: true, fehler: [] });
 
-    // Nur Monat / Freitext ohne konkrete ISO-Daten -> keine erfundenen Start-/Enddaten
+    // Nur Monat / Freitext ohne konkrete ISO-Daten -> keine erfundenen Start-/Enddaten, kein leeres InvoicePeriod, Note gesetzt
     const nurText = xrechnungXmlErzeugen(vollXrechnung({
       monat: "2026-12",
       zeitraum: "Dezember 2026",
     }), { strict: true });
-    expect(nurText.xml).toContain("<cbc:Description>Dezember 2026</cbc:Description>");
+    expect(nurText.xml).toContain("<cbc:Note>Leistungszeitraum: Dezember 2026</cbc:Note>");
+    expect(nurText.xml).not.toContain("<cac:InvoicePeriod>");
+    expect(nurText.xml).not.toContain("<cbc:Description>");
     expect(nurText.xml).not.toContain("<cbc:StartDate>");
     expect(nurText.xml).not.toContain("<cbc:EndDate>");
     expect(pruefeXrechnungUblStruktur(nurText.xml)).toEqual({ ok: true, fehler: [] });
@@ -1104,12 +1174,17 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
       zeitraum: "2026-02-30 bis 2026-03-01",
     }), { strict: true })).toThrow(XRechnungValidierungsFehler);
 
-    // Negativprobe im lokalen Prüfer: falsche Reihenfolge & invertierte Periode erkannt
+    // Negativprobe im lokalen Prüfer: falsche Reihenfolge, cbc:Description (UBL-CR-015) & invertierte Periode erkannt
     const falschReihenfolge = ausSpanne.xml.replace(
       /<cac:InvoicePeriod>[\s\S]*?<\/cac:InvoicePeriod>/,
-      "<cac:InvoicePeriod>\n    <cbc:Description>X</cbc:Description>\n    <cbc:StartDate>2026-12-01</cbc:StartDate>\n  </cac:InvoicePeriod>",
+      "<cac:InvoicePeriod>\n    <cbc:EndDate>2026-12-31</cbc:EndDate>\n    <cbc:StartDate>2026-12-01</cbc:StartDate>\n  </cac:InvoicePeriod>",
     );
     expect(pruefeXrechnungUblStruktur(falschReihenfolge).ok).toBe(false);
+    const mitDescription = ausSpanne.xml.replace(
+      "</cac:InvoicePeriod>",
+      "    <cbc:Description>X</cbc:Description>\n  </cac:InvoicePeriod>",
+    );
+    expect(pruefeXrechnungUblStruktur(mitDescription).ok).toBe(false);
     const invertiertMutiert = ausSpanne.xml.replace("<cbc:StartDate>2026-12-01</cbc:StartDate>", "<cbc:StartDate>2026-12-31</cbc:StartDate>").replace("<cbc:EndDate>2026-12-31</cbc:EndDate>", "<cbc:EndDate>2026-12-01</cbc:EndDate>");
     expect(pruefeXrechnungUblStruktur(invertiertMutiert).fehler).toEqual(expect.arrayContaining([
       expect.stringContaining("BR-CO-19"),

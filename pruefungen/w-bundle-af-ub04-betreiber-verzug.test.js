@@ -388,3 +388,148 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
     expect(putFrei.status).toBe(200);
   });
 });
+
+describe("W26-09 — B-04 Regelbesteuerung & Track-B-Härtung", () => {
+  it("testrechnungHtmlErzeugen nutzt B-04-Regelbesteuerungstext statt Platzhalter und erhält § 19 UStG bei expliziter Konfiguration", () => {
+    const standardHtml = testrechnungHtmlErzeugen({
+      rechnungsNummer: "TR-B04-1",
+      istTestrechnung: true,
+      steuersatz: 19,
+      positionen: [{ text: "Basis", menge: "1", betragEuro: 100 }],
+    });
+    expect(standardHtml).not.toContain("Platzhalter bis zur finalen steuerlichen Prüfung");
+    expect(standardHtml).toContain("Regelbesteuerung");
+    expect(standardHtml).toContain("19 %");
+
+    const nullSatzHtml = testrechnungHtmlErzeugen({
+      rechnungsNummer: "TR-B04-0",
+      istTestrechnung: true,
+      steuersatz: 0,
+      positionen: [{ text: "Steuerfreie Leistung", menge: "1", betragEuro: 100 }],
+    });
+    expect(nullSatzHtml).not.toContain("Platzhalter bis zur finalen steuerlichen Prüfung");
+    expect(nullSatzHtml).toContain("0 %");
+
+    const kleinHtml = testrechnungHtmlErzeugen({
+      rechnungsNummer: "TR-B04-K",
+      istTestrechnung: true,
+      betreiber: { kleinunternehmer: true },
+      positionen: [{ text: "Basis", menge: "1", betragEuro: 100 }],
+    });
+    expect(kleinHtml).toContain("§ 19 UStG");
+    expect(kleinHtml).not.toContain("Regelbesteuerung");
+  });
+
+  it("baueRechnung fällt bei null/undefined steuersatz auf 19 % zurück und wahrt kleinunternehmer: true", () => {
+    const tarife = [{ id: "basis", name: "Basis", grund: 89, jePlaner: 29, inklPlaner: 2, jeStandort: 49, inklStandorte: 1, maxPersonen: 50 }];
+    const mandant = { id: "m-b04", name: "Kunde", tarif: "basis", standorte: [{ id: "s1" }], personen: [] };
+    const rNull = baueRechnung(
+      { tarife, betreiber: { ...BETREIBER_LEER, firma: "Synth", steuersatz: null, zahlungsziel: 14, kleinunternehmer: false } },
+      mandant,
+      "2026-12",
+      "RE-B04-1",
+    );
+    expect(rNull.steuersatz).toBe(19);
+    expect(rNull.steuer).toBeGreaterThan(0);
+
+    const rKlein = baueRechnung(
+      { tarife, betreiber: { ...BETREIBER_LEER, firma: "Synth", steuersatz: 19, zahlungsziel: 14, kleinunternehmer: true } },
+      mandant,
+      "2026-12",
+      "RE-B04-2",
+    );
+    expect(rKlein.steuersatz).toBe(0);
+    expect(rKlein.steuer).toBe(0);
+  });
+
+  it("rechnungErstellen rollt die Rechnungsnummer zurück, wenn der Idempotenz-Marker in Schritt 4 fehlschlägt", async () => {
+    const { rechnungErstellen } = await import("../server/lib/abrechnung/rechnung-erstellung.mjs");
+    const map = new Map();
+    const store = {
+      async get(k, opt) {
+        if (!map.has(k)) return null;
+        return opt?.type === "json" ? structuredClone(map.get(k)) : map.get(k);
+      },
+      async setJSON(k, v) {
+        map.set(k, structuredClone(v));
+      },
+      async setJSONWennNeu(k, v) {
+        if (k.startsWith("abrechnung:idempotenz:")) return false;
+        if (map.has(k)) return false;
+        map.set(k, structuredClone(v));
+        return true;
+      },
+      async delete(k) {
+        map.delete(k);
+      },
+      async list({ prefix = "" } = {}) {
+        return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+      },
+    };
+    const erg = await rechnungErstellen(store, {
+      art: "monatlich",
+      modus: "test",
+      mandantId: "m-rb",
+      vertragId: "v-rb",
+      abrechnungsMonat: "2026-12",
+      ausstellungsDatum: "2026-12-28",
+      ustSatz: 19,
+      jetztIso: "2026-12-28T12:00:00.000Z",
+      positionen: [{ text: "Basis", menge: "1", einzelCent: 10000 }],
+    });
+    expect(erg.ok).toBe(false);
+    expect(erg.code).toBe("IDEMPOTENZ_KONFLIKT");
+    const verwaisteRechnungen = [...map.keys()].filter((k) => k.includes("TEST-"));
+    expect(verwaisteRechnungen).toEqual([]);
+  });
+
+  it("rechnungslaufAdapterErzeugen lässt ustSatz: undefined nicht 19 % überschreiben und nutzt 19 % bei kleinunternehmer: false Override", async () => {
+    const { rechnungslaufAdapterErzeugen } = await import("../server/funktionen/abrechnung.mjs");
+    const map = new Map();
+    const store = {
+      async get(k, opt) {
+        if (!map.has(k)) return null;
+        return opt?.type === "json" ? structuredClone(map.get(k)) : map.get(k);
+      },
+      async setJSON(k, v) {
+        map.set(k, structuredClone(v));
+      },
+      async setJSONWennNeu(k, v) {
+        if (map.has(k)) return false;
+        map.set(k, structuredClone(v));
+        return true;
+      },
+      async delete(k) {
+        map.delete(k);
+      },
+      async list({ prefix = "" } = {}) {
+        return { blobs: [...map.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+      },
+    };
+    await store.setJSON("zahlung:zustand", {
+      betreiberdaten: {
+        firma: "Synth Betreiber",
+        kleinunternehmer: true,
+        steuersatz: 0,
+        zahlungsziel: 14,
+      },
+    });
+    const adapter = rechnungslaufAdapterErzeugen(store, {
+      erlaubterModus: "test",
+      vorlage: {
+        ustSatz: undefined,
+        betreiber: { kleinunternehmer: false },
+        positionen: [{ text: "Basis", menge: "1", einzelCent: 10000 }],
+      },
+    });
+    const erg = await adapter.rechnungErstellenFn({
+      mandantId: "m-lauf",
+      vertragId: "v-lauf",
+      raum: "test",
+      mandantName: "Kunde GmbH",
+    }, { monat: "2026-12", stichtag: "2026-12-28", modus: "test", jetztIso: "2026-12-28T12:00:00.000Z" });
+    expect(erg.ok).toBe(true);
+    expect(erg.rechnung.ustSatz).toBe(19);
+    expect(erg.rechnung.steuerCent).toBe(1900);
+  });
+});
