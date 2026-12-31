@@ -109,6 +109,7 @@ html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{to
 .c16-preise-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--v4-ziel);padding:8px 10px;box-sizing:border-box;border:none;background:transparent;color:var(--v4-accent);font-family:inherit;font-size:13.5px;font-weight:600;cursor:pointer;border-radius:var(--v4-r-klein);}
 .c16-betreiber-wrap{max-width:430px;margin:6px auto 0;text-align:center;}
 .c16-fuss-wrap{max-width:430px;margin:0 auto;}
+html[data-v4-aktiv] .c15-hintergrund input.v4-feld-eingabe[type="number"]{font-size:14px;}
 @media (max-width: 480px){
   .c16-einstieg-karte{padding:20px 18px;}
   .c16-demo-summary{padding:10px 12px;}
@@ -125,6 +126,7 @@ html[data-v4-aktiv] a.sprung:focus,html[data-v4-aktiv] a.sprung:focus-visible{to
   html[data-v4-aktiv] .c15-hintergrund summary{min-height:var(--v4-ziel) !important;min-width:var(--v4-ziel);box-sizing:border-box;}
   html[data-v4-aktiv] .c15-hintergrund label:has(input[type="checkbox"]),
   html[data-v4-aktiv] .c15-hintergrund [data-einwilligung] > div:first-child{min-height:var(--v4-ziel);box-sizing:border-box;}
+  html[data-v4-aktiv] .c15-hintergrund input.v4-feld-eingabe:not([type="checkbox"]):not([type="radio"]){font-size:16px;}
   html[data-v4-aktiv] nav[aria-label="Rechtliche Hinweise"]{align-items:center;}
 }`;
 const Sprunglink = () => (
@@ -455,7 +457,7 @@ function Preise({ onZurueck, onStarten }) {
                   aria-label={`Personen an Standort ${i + 1}`}
                   onChange={(e) => aendereStandort(i, Number(e.target.value))}
                   style={{ width: 76, padding: "8px 10px", borderRadius: "var(--v4-r-klein)",
-                    border: `1px solid ${C.steuer}`, fontFamily: "inherit", fontSize: 14 }} />
+                    border: `1px solid ${C.steuer}`, fontFamily: "inherit" }} />
                 <span style={{ fontSize: 13, color: C.dim }}>Personen</span>
                 <span style={{ flex: 1 }} />
                 {standorte.length > 1 && (

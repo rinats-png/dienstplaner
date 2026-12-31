@@ -57,13 +57,22 @@
   min-width: 0;
 }
 
-.p0-einlass {
+.p0-einlass,
+.c15f-einlass.p0-einlass {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
   padding: 12px 14px;
   border-radius: var(--v4-r-gross);
   border: var(--c15-kantenbreite, 1px) solid var(--v4-line-soft);
   background: var(--v4-flaeche-still);
   min-width: 0;
   box-sizing: border-box;
+}
+
+.p0-einlass > * {
+  min-width: 0;
 }
 
 .p0-kennzahlen {
