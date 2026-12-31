@@ -22,6 +22,7 @@
 import { modulAktiv, modulVon, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { branchenregel, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
+import { kompetenzGilt } from "./regelwerk.mjs";
 
 export const LAGERWELLEN_GRENZEN = Object.freeze({
   bereiche: 100,
@@ -664,19 +665,43 @@ function standardQualGueltig(m, person, qid, stichtag) {
   if (hatNachweisFeld && person.nachweise.some(eintragPasst)) return true;
   if (hatKompFeld) {
     const kompetenzen = Array.isArray(m && m.kompetenzen) ? m.kompetenzen : [];
+    const passendeKomp = new Map();
     const passendeKompIds = new Set([qid]);
     for (let i = 0; i < kompetenzen.length; i += 1) {
       const k = kompetenzen[i];
       if (!istObjekt(k)) continue;
       if (k.id === qid || k.art === qid || k.nachweis === qid) {
-        if (typeof k.id === "string") passendeKompIds.add(k.id);
+        if (typeof k.id === "string") {
+          passendeKompIds.add(k.id);
+          passendeKomp.set(k.id, k);
+        }
       }
     }
+    const gesetzt = (v) => v !== undefined && v !== null && v !== "";
     for (let i = 0; i < person.kompetenzNachweise.length; i += 1) {
       const n = person.kompetenzNachweise[i];
       if (!istObjekt(n) || !passendeKompIds.has(n.kompetenzId)) continue;
-      if (n.status === "abgelaufen" || n.status === "fehlt") continue;
-      if (typeof n.gueltigBis === "string" && echterTag(n.gueltigBis) && n.gueltigBis < stichtag) continue;
+      if (n.zurueckgenommen) continue;
+      if (n.vorhanden === false || n.status === "abgelaufen" || n.status === "fehlt") continue;
+      let enddatumOk = true;
+      let hatGueltigesEnddatum = false;
+      for (const feld of [n.ablauf, n.gueltigBis, n.bis]) {
+        if (!gesetzt(feld)) continue;
+        if (typeof feld !== "string" || !echterTag(feld) || feld < stichtag) {
+          enddatumOk = false;
+          break;
+        }
+        hatGueltigesEnddatum = true;
+      }
+      if (!enddatumOk) continue;
+      if (passendeKomp.has(n.kompetenzId)) {
+        const k = passendeKomp.get(n.kompetenzId);
+        if (gesetzt(n.ab)) {
+          if (typeof n.ab !== "string" || !echterTag(n.ab) || !kompetenzGilt(k, n, stichtag)) continue;
+        } else if (k.wiederholungMonate && !hatGueltigesEnddatum) {
+          continue;
+        }
+      }
       return true;
     }
   }

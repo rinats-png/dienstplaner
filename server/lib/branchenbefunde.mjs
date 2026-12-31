@@ -101,6 +101,22 @@ export function modulAktivSatz(m, module = BRANCHENMODULE) {
 }
 
 /**
+ * Prüft, ob für den übergebenen Aktiv-Satz und Dienst kein einziges in `branchenBefunde`
+ * ausgewertetes Branchenmodul (inkl. der vier BE-12-Module) greifen kann.
+ * Zentrale Quelle für alle Kurzschlüsse (`branchenBefunde`, `einteilungsBefunde`, `hindernisBefunde`).
+ * @param {ReturnType<typeof modulAktivSatz> | null | undefined} aktiv
+ * @param {any} [da]
+ * @returns {boolean}
+ */
+export function branchenAktivLeer(aktiv, da = null) {
+  if (!aktiv) return false;
+  return !aktiv.anlagenAn && !aktiv.maschinenAn && !aktiv.bereichsAn && !aktiv.postenAn
+    && !aktiv.funktionAn && !aktiv.pflegeAn && !aktiv.bdAn
+    && aktiv.geteiltAn === false && aktiv.rotationAn === false && !(da && da.zweiterAbschnitt)
+    && !aktiv.tourenAn && !aktiv.lagerAn && !aktiv.revierAn && !aktiv.wechselAn;
+}
+
+/**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
  * @param {any} m0 Betrieb
  * @param {any} da Dienstart
@@ -129,9 +145,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn, geteiltAn, rotationAn,
     tourenAn, lagerAn, revierAn, wechselAn,
   } = aktiv;
-  if (!anlagenAn && !maschinenAn && !bereichsAn && !postenAn && !funktionAn && !pflegeAn && !bdAn
-    && geteiltAn === false && rotationAn === false && !da.zweiterAbschnitt
-    && !tourenAn && !lagerAn && !revierAn && !wechselAn) {
+  if (branchenAktivLeer(aktiv, da)) {
     return [];
   }
   let anlagenIdx = null;
@@ -254,8 +268,8 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     return norm(rechnen());
   };
   const z3Befunde = [
-    ...tagesModulBefunde(tourenAn, "tourenByM", () => tourenplanBefunde(m, d, { module, qualGueltig, heute: tag })),
-    ...tagesModulBefunde(lagerAn, "lagerByM", () => lagerwellenBefunde(m, d, { module, qualGueltig, heute: tag })),
+    ...tagesModulBefunde(tourenAn, "tourenByM", () => tourenplanBefunde(m, d, { module, qualGueltig })),
+    ...tagesModulBefunde(lagerAn, "lagerByM", () => lagerwellenBefunde(m, d, { module, qualGueltig })),
     ...tagesModulBefunde(revierAn, "revierByM", () => revierkontrolleBefunde(m, d, { module, qualGueltig })),
     ...tagesModulBefunde(wechselAn, "wechselByM", () => wechselschichtBefunde(m, d, { module })),
   ];
