@@ -224,6 +224,7 @@ describe("P30-W05: Determinismus <-> Gemini-Adapter-Parität (F10..F18 & BE-02)"
     expect(z15a.verfuegbar).toBe(false);
     expect(z15b).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "Eine Änderung erkannt.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true },
     });

@@ -323,6 +323,9 @@ function jpegEntfernenIntern(bytes) {
 
     if (istSof) {
       if (segLen < 8) return fehler("JPEG_SEGMENT_LAENGE_UNGUELTIG", "jpeg");
+      const hoehe = (bytes[pos + 3] << 8) | bytes[pos + 4];
+      const breite = (bytes[pos + 5] << 8) | bytes[pos + 6];
+      if (hoehe < 1 || breite < 1) return fehler("JPEG_SOF_UNGUELTIG", "jpeg");
       const nf = bytes[pos + 7];
       if (nf < 1 || segLen !== 8 + 3 * nf) return fehler("JPEG_SEGMENT_LAENGE_UNGUELTIG", "jpeg");
       if (nf !== 1 && nf !== 3) return fehler("JPEG_FARBRAUM_NICHT_UNTERSTUETZT", "jpeg");

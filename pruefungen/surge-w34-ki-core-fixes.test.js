@@ -500,6 +500,7 @@ describe("Surge W34: Kern-Korrekturen der Intelligence-Schicht (CENTRIC_KI_ANBIE
       expect(t.erzeugeSpy).toHaveBeenCalledTimes(1);
       expect(erg.zusammenfassung).toEqual({
         verfuegbar: true,
+        quelle: "gemini",
         text: erwarteterText,
         kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
       });

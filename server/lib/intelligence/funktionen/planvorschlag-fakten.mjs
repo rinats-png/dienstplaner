@@ -771,6 +771,7 @@ export async function planvorschlagMitDispatcher(o) {
       ...basis,
       zusammenfassung: {
         verfuegbar: true,
+        quelle: "gemini",
         text,
         kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
       },

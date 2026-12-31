@@ -468,6 +468,7 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
     expect(mitCr.e17Gesperrt).toBe(false);
     expect(mitCr.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "Anzahl der Varianten im Vergleich: 2. Neue Einteilungen: 12. Offene Konflikte: 2.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });

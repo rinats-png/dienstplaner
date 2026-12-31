@@ -31,6 +31,7 @@ import { erzeugeSchluesselbund } from "../gateway/schluessel.mjs";
 import { erzeugeAudit } from "../gateway/audit.mjs";
 import { modusAusUmgebung } from "../gateway/schalter.mjs";
 import { NAMENSPOLITIK_WERTE } from "../gateway/namenspolitik.mjs";
+import { parallelJeBetriebAufloesen } from "../gateway/limits.mjs";
 
 export {
   GEMINI_FUNKTIONS_KATALOG_19,
@@ -100,11 +101,17 @@ export function geminiLaufzeitFuerServer(deps) {
   if (typeof deps.ladeBestand !== "function" || !deps.schluesselbund || !deps.audit || !deps.versionen || typeof deps.tarifFuer !== "function") {
     return null;
   }
+  let parallelJeBetrieb;
+  try {
+    parallelJeBetrieb = parallelJeBetriebAufloesen(deps.parallelJeBetrieb);
+  } catch {
+    return null;
+  }
   const env = deps.env && typeof deps.env === "object" ? deps.env : process.env;
   const gate = geminiGatePruefen(env, deps.jetzt);
   const trockenTest = deps.erlaubeTrockenlauf === true && typeof deps.fetchFn === "function";
   if (!gate.offen && !trockenTest) return null;
-  return erzeugeGeminiLaufzeit({ ...deps, env });
+  return erzeugeGeminiLaufzeit({ ...deps, env, parallelJeBetrieb });
 }
 
 /**
@@ -119,6 +126,12 @@ export function geminiLaufzeitFuerServer(deps) {
  */
 export function erzeugeProduktivesGeminiGateway(optionen = {}) {
   if (!optionen || typeof optionen !== "object" || Array.isArray(optionen)) return null;
+  let parallelJeBetrieb;
+  try {
+    parallelJeBetrieb = parallelJeBetriebAufloesen(optionen.parallelJeBetrieb);
+  } catch {
+    return null;
+  }
   const env = optionen.env && typeof optionen.env === "object" ? optionen.env : process.env;
   const gate = geminiGatePruefen(env, optionen.jetzt);
   if (!gate.offen) return null;
@@ -182,7 +195,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     circuitBreaker: optionen.circuitBreaker,
     personJeStunde: optionen.personJeStunde,
     personJeTag: optionen.personJeTag,
-    parallelJeBetrieb: optionen.parallelJeBetrieb,
+    parallelJeBetrieb,
     gleicheAnfrageJe10Min: optionen.gleicheAnfrageJe10Min,
     tageslimitAnteil: optionen.tageslimitAnteil,
     tageslimitMinCredits: optionen.tageslimitMinCredits,

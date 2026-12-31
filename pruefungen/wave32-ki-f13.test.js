@@ -403,6 +403,7 @@ describe("Wave-32 54-F13: Gate an mit Mock-Dispatcher, Mandantentrennung & Fehle
     expect(rLt.daten.variantenVergleich.vergleichbar).toBe(true);
     expect(rLt.daten.zusammenfassung).toEqual({
       verfuegbar: true,
+      quelle: "gemini",
       text: "Anzahl der Varianten im Vergleich: 2. Neue Einteilungen: 12. Offene Konflikte: 2.",
       kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });

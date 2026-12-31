@@ -225,6 +225,7 @@ export async function leitstandMitDispatcher(o) {
       ...basis,
       zusammenfassung: {
         verfuegbar: true,
+        quelle: "gemini",
         text,
         kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
       },

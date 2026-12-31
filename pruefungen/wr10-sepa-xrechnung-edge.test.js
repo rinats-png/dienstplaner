@@ -513,6 +513,7 @@ function pruefeXrechnungUblStruktur(xml) {
     "cbc:BuyerReference",
     "cac:InvoicePeriod",
     "cac:BillingReference",
+    "cac:ContractDocumentReference",
     "cac:AccountingSupplierParty",
     "cac:AccountingCustomerParty",
     "cac:PaymentMeans",

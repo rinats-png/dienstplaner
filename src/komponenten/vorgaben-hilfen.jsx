@@ -16,6 +16,7 @@ import { kiBetriebsEntscheidung } from "../../server/lib/ki-steuerung.mjs";
 import { satzUebersetzen, SATZ_MAX } from "../../server/lib/regel-satz.mjs";
 import { vorgabenKonflikte } from "../../server/lib/vorgaben-konflikte.mjs";
 import { regelUebersetzenLaden, regelKonflikteLaden, zugangsdaten } from "../speicher.js";
+import { FEHLER_GRUENDE_TEXTE, istZeitfehler, strukturiertenFehlerText } from "../ansichten/intelligence/fehler-meldungen.js";
 
 const an = (m, funktion) => kiBetriebsEntscheidung(m && m.einstellungen, funktion) === "OK";
 const KASTEN = { borderRadius: "var(--r)", padding: 16, display: "grid", gap: 8 };
@@ -30,6 +31,8 @@ export const REGEL_SERVER_TEXTE = Object.freeze({
   demo: "Im Demo-Modus ist die Server-Prüfung nicht verfügbar.",
   aus: "Die Server-Prüfung ist derzeit nicht freigeschaltet.",
   verboten: "Diese Server-Prüfung ist für diese Rolle oder diesen Tarif nicht freigeschaltet.",
+  kontingent: FEHLER_GRUENDE_TEXTE.kontingent,
+  voruebergehend: "Die Server-Prüfung ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Server-Prüfung konnte nicht ausgeführt werden. Bitte später noch einmal versuchen.",
   okF17Leer: "Server-Prüfung bestätigt: Keine Widersprüche gefunden.",
@@ -58,11 +61,17 @@ export async function regelUebersetzenVomServer(satz, id, laden = regelUebersetz
         || (d.status === "vorschlag" && !!d.vorgabe && typeof d.vorgabe === "object" && !Array.isArray(d.vorgabe) && !!d.test && typeof d.test === "object" && !Array.isArray(d.test));
       return gueltig ? { ergebnis: d, meldung: "" } : { ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler };
     }
-    if (r && r.status === 404) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.aus };
-    if (r && r.status === 403) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.verboten };
-    if (r && r.status === 429) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.zuViele };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, {
+      aus: REGEL_SERVER_TEXTE.aus,
+      verboten: REGEL_SERVER_TEXTE.verboten,
+      kontingent: REGEL_SERVER_TEXTE.kontingent,
+      zuViele: REGEL_SERVER_TEXTE.zuViele,
+    }) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler };
-  } catch {
+  } catch (err) {
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler };
   }
 }
@@ -79,11 +88,17 @@ export async function regelKonflikteVomServer(laden = regelKonflikteLaden) {
         meldung: n === 0 ? REGEL_SERVER_TEXTE.okF17Leer : REGEL_SERVER_TEXTE.okF17Anzahl(n),
       };
     }
-    if (r && r.status === 404) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.aus };
-    if (r && r.status === 403) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.verboten };
-    if (r && r.status === 429) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.zuViele };
+    const strukt = r ? strukturiertenFehlerText(r, r.status, {
+      aus: REGEL_SERVER_TEXTE.aus,
+      verboten: REGEL_SERVER_TEXTE.verboten,
+      kontingent: REGEL_SERVER_TEXTE.kontingent,
+      zuViele: REGEL_SERVER_TEXTE.zuViele,
+    }) : null;
+    if (strukt) return { ergebnis: null, meldung: strukt };
+    if (r && (r.status === 503 || r.status === 504)) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler };
-  } catch {
+  } catch (err) {
+    if (istZeitfehler(err)) return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.voruebergehend };
     return { ergebnis: null, meldung: REGEL_SERVER_TEXTE.fehler };
   }
 }

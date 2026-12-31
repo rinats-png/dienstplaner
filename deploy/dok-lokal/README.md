@@ -96,8 +96,8 @@ Da `centric-dok-clamav` kein Netz nach außen besitzt (`dok-isoliert` mit `inter
    ```bash
    install -d -m 0755 deploy/clamav-db.neu
    install -m 0644 /pfad/zu/geprueften-signaturen/*.c[vl]d deploy/clamav-db.neu/
-   # mv -T auf ein vorhandenes, nicht leeres Verzeichnis scheitert (ENOTEMPTY): altes zuerst wegrotieren
-   [ -d deploy/clamav-db ] && mv deploy/clamav-db deploy/clamav-db.alt
+   # mv -T auf ein vorhandenes, nicht leeres Verzeichnis scheitert (ENOTEMPTY): altes zuerst mit Zeitstempel wegrotieren
+   [ -d deploy/clamav-db ] && mv deploy/clamav-db "deploy/clamav-db.alt-$(date -u +%Y%m%dT%H%M%SZ)"
    mv deploy/clamav-db.neu deploy/clamav-db
    # Der Bind-Mount hält das alte Verzeichnis: Sidecar neu starten
    docker restart centric-dok-clamav
