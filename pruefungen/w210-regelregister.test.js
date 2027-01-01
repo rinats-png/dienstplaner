@@ -220,8 +220,8 @@ describe("W210 keine Löschwirkung (gesonderte Freigabe fehlt)", () => {
       expect(lies(p), p).not.toMatch(/regelregister/);
     for (const p of ["server/lib/datenschutzlauf.mjs", "server/lib/sicherungen.mjs"]) {
       const q = lies(p);
-      expect(q, p).toMatch(/import \{ REGELREGISTER_WIRKSAM, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
-      expect(q, p).toMatch(/wirksameRegeln\([^)]*wirksam: REGELREGISTER_WIRKSAM/);
+      expect(q, p).toMatch(/import \{ regelregisterWirksam, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
+      expect(q, p).toMatch(/wirksameRegeln\([^)]*wirksam:\s*(?:rrWirksam|regelregisterWirksam\(\))/);
     }
   });
 });

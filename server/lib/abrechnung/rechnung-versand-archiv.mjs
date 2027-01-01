@@ -20,8 +20,10 @@ import { createHash } from "node:crypto";
 import net from "node:net";
 import { deflateRawSync } from "node:zlib";
 import {
-  AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
-} from "./korrektur-mahnwesen.mjs";
+  autoRechnungsversandLiveFreigegeben,
+  pruefeAutoMahnungLive,
+  pruefeAutoRechnungsversandLive,
+} from "./abrechnung-freigaben.mjs";
 import {
   rendereAbrechnungVorlage,
 } from "../email-design/vorlagen-abrechnung.mjs";
@@ -43,7 +45,7 @@ import {
 import { USTG_AUFBEWAHRUNG_JAHRE } from "../rechnungsausgang.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
 
-/** Harte Code-Sperre für automatisierten Live-Rechnungsversand (niemals per Env übersteuerbar). */
+/** Rückwärtskompatible Default-Konstante (`false`). Maßgeblich zur Laufzeit ist `betreiber-freigaben.mjs`. */
 export const AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false;
 export const ARCHIV_AUFBEWAHRUNG_JAHRE = USTG_AUFBEWAHRUNG_JAHRE;
 export const RECHNUNG_VERSAND_MAX_VERSUCHE = 3;
@@ -825,7 +827,7 @@ export function versandKonfigVoraussetzungen(env = process.env) {
     aktiverMailweg,
     smtpStatus: smtpZustand,
     konflikt: smtpZustand === "fehlerhaft",
-    liveSchalterOffen: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN === true,
+    liveSchalterOffen: autoRechnungsversandLiveFreigegeben(),
     erforderlicheUmgebungsvariablen: {
       alternativResend: ["RESEND_API_KEY", "CENTRIC_ABSENDER"],
       alternativSmtp: [
@@ -1309,10 +1311,17 @@ export async function rechnungVersenden(store, auftrag, opt = {}) {
   const mandantId = typeof a.mandantId === "string" ? a.mandantId.trim() : "";
   const rechnungNummer = typeof a.rechnungNummer === "string" ? a.rechnungNummer.trim() : "";
   const version = a.version === undefined || a.version === null ? 1 : a.version;
+  const versandPruef = pruefeAutoRechnungsversandLive({
+    rechnungsDatum: a.rechnungsDatum ?? a.ausgestelltAm ?? undefined,
+    stichtag: a.zeit ?? undefined,
+    datum: a.datum ?? undefined,
+  });
   return nachrichtIdempotentVersenden(store, a, opt, {
-    liveSperreOffen: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN === true,
-    sperreCode: "VERSAND_GESPERRT",
-    sperreFehler: "Automatisierter Rechnungsversand ist gesperrt (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false).",
+    liveSperreOffen: versandPruef.aktiv === true,
+    sperreCode: versandPruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "VERSAND_GESPERRT",
+    sperreFehler: versandPruef.code === "RUECKWIRKUNG_GESPERRT" || versandPruef.code === "NOTAUS_AKTIV" || versandPruef.code === "AKTIVIERT_AM_UNGUELTIG"
+      ? versandPruef.grund
+      : "Automatisierter Rechnungsversand ist gesperrt (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false).",
     pdfPflicht: true,
     standardText: "Anbei erhalten Sie Ihre Rechnung im PDF-Format.",
     defaultIdempotenzKey: `${mandantId}:${rechnungNummer}:v${version}`,
@@ -1391,10 +1400,18 @@ export async function mahnungVersenden(store, auftrag, opt = {}) {
     };
   }
 
+  const mahnPruef = pruefeAutoMahnungLive({
+    faelligAm: a.faelligAm ?? undefined,
+    rechnungsDatum: a.rechnungsDatum ?? undefined,
+    stichtag: a.zeit ?? undefined,
+    datum: a.datum ?? undefined,
+  });
   return nachrichtIdempotentVersenden(store, auftragEff, opt, {
-    liveSperreOffen: AUTO_MAHNUNG_LIVE_FREIGEGEBEN === true,
-    sperreCode: "AUTO_MAHNUNG_GESPERRT",
-    sperreFehler: "Automatisches Mahnwesen ist gesperrt (AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false).",
+    liveSperreOffen: mahnPruef.aktiv === true,
+    sperreCode: mahnPruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "AUTO_MAHNUNG_GESPERRT",
+    sperreFehler: mahnPruef.code === "RUECKWIRKUNG_GESPERRT" || mahnPruef.code === "NOTAUS_AKTIV" || mahnPruef.code === "AKTIVIERT_AM_UNGUELTIG"
+      ? mahnPruef.grund
+      : "Automatisches Mahnwesen ist gesperrt (AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false).",
     pdfPflicht: false,
     standardText: stufe === 0
       ? "Freundliche Zahlungserinnerung zu Ihrer offenen Rechnung."

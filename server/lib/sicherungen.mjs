@@ -24,7 +24,7 @@ import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
 import { LOESCHREGELN, gesperrteArten, regelnFuer, mandantMitRegelfristen, aufbewahrungNachRaeumen } from "./loeschregeln.mjs";
-import { REGELREGISTER_WIRKSAM, wirksameRegeln } from "./regelregister.mjs";
+import { regelregisterWirksam, wirksameRegeln } from "./regelregister.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
@@ -313,7 +313,7 @@ function stempelNurSicherungMitIst(m, sicherE, jetztS) {
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null,
     istAusSicherung = false, register = null, anker = null, pfeffer = undefined, regeln = LOESCHREGELN,
-    registerWirksam = REGELREGISTER_WIRKSAM, loeschwirkungFreigegeben = undefined } = {}) {
+    registerWirksam = undefined, loeschwirkungFreigegeben = undefined } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -620,9 +620,13 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
   const basisRegeln = regeln || LOESCHREGELN;
-  const aktiveRegeln = basisRegeln === LOESCHREGELN && registerWirksam === REGELREGISTER_WIRKSAM && loeschwirkungFreigegeben === undefined
-    ? wirksameRegeln(LOESCHREGELN, register, heuteIso, { wirksam: REGELREGISTER_WIRKSAM, anker, pfeffer })
-    : wirksameRegeln(basisRegeln, register, heuteIso, { wirksam: registerWirksam, loeschwirkungFreigegeben, anker, pfeffer });
+  const rrWirksam = registerWirksam !== undefined ? Boolean(registerWirksam) : regelregisterWirksam();
+  const aktiveRegeln = wirksameRegeln(basisRegeln, register, heuteIso, {
+    wirksam: rrWirksam,
+    loeschwirkungFreigegeben,
+    anker,
+    pfeffer,
+  });
   const gesperrt = gesperrteArten(aktiveRegeln, heuteIso);
   const laufMandant = aktiveRegeln === LOESCHREGELN ? mitFristen : mandantMitRegelfristen(mitFristen, aktiveRegeln);
   const quellenRegeln = aktiveRegeln === LOESCHREGELN ? null : regelnFuer(aktiveRegeln);

@@ -9,7 +9,7 @@
    ========================================================================== */
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { preisversion, AKTUELLE_PREISVERSION } from "./preise.mjs";
-import { PAKET_MERKMALE, PAKET_FREIGABEN, kanonischesPaket, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand.mjs";
+import { PAKET_MERKMALE, PAKET_FREIGABEN, kanonischesPaket, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand-basis.mjs";
 
 /* Paketpreise aus der Preisquelle (server/lib/preise.mjs, aktuelle Version; Betreiberentscheidung 03.12.2026 P-4).
    Ein Vertrag rechnet mit seiner eigenen Version (paketlogik.js mandantPaketkosten); `aufpreis` hier ist der Angebotspreis. */

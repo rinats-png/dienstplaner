@@ -454,7 +454,7 @@ describe("Grenzen des Moduls (statisch): dunkel, ohne Netz, ohne Datei, ohne Anb
     }
     const routeQ = readFileSync(erlaubt, "utf8");
     expect(routeQ).not.toMatch(/scan-attrappe|erzeugeTestMalwareScannerAdapter|erzeugeTestOcrPipelineAdapter/);
-    expect(routeQ).toMatch(/export const ALTPLAN_UPLOAD_AN = false;/);
+    expect(routeQ).toMatch(/export const ALTPLAN_UPLOAD_AN = altplanUploadFreigegeben\(\);/);
   });
   it("F7B ist weder in der Positivliste noch im Router noch im Gateway-Schema: das Modell erreicht ein Dokument auf diesem Weg nie", async () => {
     const { FUNKTIONEN } = await import("../server/lib/intelligence/positivliste.mjs");
@@ -638,5 +638,40 @@ describe("W-OP-84: Seitengrenze, SCANNER_NICHT_KONFIGURIERT, TOCTOU-Schutz und B
     await tKaputt.dienst.pruefen(LT, pngKap.id);
     await tKaputt.dienst.freigeben(LT, pngKap.id);
     expect(await code(tKaputt.dienst.bereinigtenInhalt(LT, pngKap.id, { schwaerzungsBoxen: [{ x: 0.1, y: 0.1, breite: 0.2, hoehe: 0.2 }] }))).toBe("UPLOAD_METADATEN");
+  });
+});
+
+describe("P0-Sperre 11: Dynamische Auswertung von ALTPLAN_UPLOAD_AN gegen betreiber-freigaben.mjs", () => {
+  it("bleibt default fail-closed false, reagiert auf CENTRIC_ALTPLAN_UPLOAD_AN/Not-Aus und lässt DSFA geschlossen", async () => {
+    const mod = await import("../server/funktionen/altplan-upload.mjs");
+    const keys = [
+      "CENTRIC_ALTPLAN_UPLOAD_AN",
+      "CENTRIC_ALTPLAN_UPLOAD_LOKAL",
+      "CENTRIC_BETREIBER_FREIGABEN_NOTAUS",
+      "CENTRIC_DOK_DSFA_FREIGABE",
+    ];
+    const alt = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    for (const k of keys) delete process.env[k];
+    try {
+      expect(mod.ALTPLAN_UPLOAD_AN).toBe(false);
+      expect(mod.altplanUploadFreigegeben()).toBe(false);
+      expect(mod.config.aktiv("/api/altplan-upload")).toBe(false);
+      expect(mod.config.aktiv("/api/altplan-upload/status")).toBe(true);
+      expect(mod.istDokDsfaFreigabeAktiv(process.env)).toBe(false);
+
+      process.env.CENTRIC_ALTPLAN_UPLOAD_AN = "true";
+      expect(mod.altplanUploadFreigegeben()).toBe(true);
+      expect(mod.config.aktiv("/api/altplan-upload")).toBe(true);
+      expect(mod.istDokDsfaFreigabeAktiv(process.env)).toBe(false);
+
+      process.env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS = "true";
+      expect(mod.altplanUploadFreigegeben()).toBe(false);
+      expect(mod.config.aktiv("/api/altplan-upload")).toBe(false);
+    } finally {
+      for (const k of keys) {
+        if (alt[k] === undefined) delete process.env[k];
+        else process.env[k] = alt[k];
+      }
+    }
   });
 });

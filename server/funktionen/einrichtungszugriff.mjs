@@ -37,7 +37,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { erstleitungMarkeLesen } from "../lib/erstleitung.mjs";
-import { LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
+import { loeschwirkungFreigegeben } from "../lib/regelregister.mjs";
 import { eigenerMandant, darf, wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
 import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -1187,12 +1187,13 @@ async function vorgangPiiBereinigen(store, vorgang, ms, fristTage, hinweis = nul
  * - Offene Entwürfe: Frist läuft ab letzter Kundenaktivität (Betreiberaktivität verlängert NICHT!).
  * - Erinnerung 7 Tage vor Ablauf (Tag 23 von 30): deterministischer/idempotenter Marker `erinnerung7dAm`
  *   + Audit-Vermerk (0 E-Mails an Dritte, keine Löschwirkung).
- * - Solange LOESCHWIRKUNG_FREIGEGEBEN false ist, erfolgt keinerlei irreversible Löschung (nur Zählvorschau).
+ * - Solange loeschwirkungFreigegeben() false ist, erfolgt keinerlei irreversible Löschung (nur Zählvorschau).
  */
 export async function einrichtungsAufbewahrungPruefen(
   store,
   { ms = jetztMs(), fristTage = ENTWURF_FRIST_TAGE, erinnerungVorherTage = ENTWURF_ERINNERUNG_VORHER_TAGE } = {},
 ) {
+  const loeschFrei = loeschwirkungFreigegeben();
   const rohTage = Number(fristTage);
   const tage = Number.isFinite(rohTage) && rohTage >= 1 ? rohTage : ENTWURF_FRIST_TAGE;
   const rohErinn = erinnerungVorherTage !== null && erinnerungVorherTage !== undefined
@@ -1206,8 +1207,8 @@ export async function einrichtungsAufbewahrungPruefen(
   const erinnAbMs = (tage - erinnTage) * 86400_000;
   if (!Number.isFinite(ms)) {
     return {
-      modus: LOESCHWIRKUNG_FREIGEGEBEN ? "aktiv" : "vorschau",
-      loeschwirkungFreigegeben: LOESCHWIRKUNG_FREIGEGEBEN,
+      modus: loeschFrei ? "aktiv" : "vorschau",
+      loeschwirkungFreigegeben: loeschFrei,
       fristTage: tage,
       erinnerungVorherTage: erinnTage,
       geprueft: 0,
@@ -1235,12 +1236,13 @@ export async function einrichtungsAufbewahrungPruefen(
       const fristBisIso = new Date(refMs + fristMs).toISOString();
 
       if (alterMs > fristMs) {
-        if (!LOESCHWIRKUNG_FREIGEGEBEN) {
+        if (!loeschFrei || !loeschwirkungFreigegeben()) {
           kandidaten.push(v.id);
           offeneKandidaten.push(v.id);
           continue;
         }
         const aktion = await unterRaumsperre(LOCK_KEY(id), async () => {
+          if (!loeschwirkungFreigegeben()) return "skip";
           const aktuell = await vorgangLesen(store, id);
           if (!aktuell || aktuell.piiBereinigtAm || !OFFENE_ENTWURF_STATUS.has(aktuell.status)) return "skip";
           if (aktuell.zugriffAktiv && (typeof aktuell.gueltigBis !== "number" || ms < aktuell.gueltigBis)) return "skip";
@@ -1324,11 +1326,12 @@ export async function einrichtungsAufbewahrungPruefen(
     if (v.zugriffAktiv || !BEENDETE_VORGANG_STATUS.has(v.status)) continue;
     const zeit = Date.parse(v.beendetAm || v.uebernommenAm || v.aktualisiertAm || "");
     if (!Number.isFinite(zeit) || ms - zeit <= fristMs) continue;
-    if (!LOESCHWIRKUNG_FREIGEGEBEN) {
+    if (!loeschFrei || !loeschwirkungFreigegeben()) {
       kandidaten.push(v.id);
       continue;
     }
     const bereinigt = await unterRaumsperre(LOCK_KEY(id), async () => {
+      if (!loeschwirkungFreigegeben()) return false;
       const aktuell = await vorgangLesen(store, id);
       if (!aktuell || aktuell.zugriffAktiv || aktuell.piiBereinigtAm) return false;
       if (!BEENDETE_VORGANG_STATUS.has(aktuell.status)) return false;
@@ -1342,9 +1345,10 @@ export async function einrichtungsAufbewahrungPruefen(
       geloescht++;
     }
   }
+  const aktivAmEnde = loeschFrei && loeschwirkungFreigegeben();
   return {
-    modus: LOESCHWIRKUNG_FREIGEGEBEN ? "aktiv" : "vorschau",
-    loeschwirkungFreigegeben: LOESCHWIRKUNG_FREIGEGEBEN,
+    modus: aktivAmEnde ? "aktiv" : "vorschau",
+    loeschwirkungFreigegeben: aktivAmEnde,
     fristTage: tage,
     erinnerungVorherTage: erinnTage,
     geprueft: ids.length,

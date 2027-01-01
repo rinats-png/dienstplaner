@@ -28,7 +28,7 @@ function dateien(ordner, aus = []) {
 }
 const NAMEN_IM_CODE = new Set();
 for (const d of [...dateien(path.join(WURZEL, "server")), path.join(WURZEL, "server.mjs"), ...dateien(path.join(WURZEL, "src"))])
-  for (const m of readFileSync(d, "utf8").matchAll(/CENTRIC_[A-Z0-9_]+/g)) NAMEN_IM_CODE.add(m[0]);
+  for (const m of readFileSync(d, "utf8").matchAll(/(?<![A-Za-z0-9_])CENTRIC_[A-Z0-9_]+/g)) NAMEN_IM_CODE.add(m[0]);
 
 /** Alle CENTRIC_-Variablen aus der Umgebung nehmen; nachher zurücklegen. */
 let gesichert = {};

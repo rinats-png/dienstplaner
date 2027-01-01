@@ -77,8 +77,8 @@ import {
   wirksameRegeln,
   RegelregisterAnkerFehler,
   KARENZ_TAGE,
-  LOESCHWIRKUNG_FREIGEGEBEN,
-  REGELREGISTER_WIRKSAM,
+  loeschwirkungFreigegeben,
+  regelregisterWirksam,
 } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -140,7 +140,7 @@ import { kanonischerRechnungsausgangZusammenfuehren } from "../lib/abrechnung/re
 const VOLLAUSGABE_GEHEIM_PARAM = new Set(["passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token"]);
 
 async function aktiveLoeschregeln(store, heute) {
-  if (REGELREGISTER_WIRKSAM !== true) return wirksameRegeln(LOESCHREGELN, null, heute);
+  if (regelregisterWirksam() !== true) return wirksameRegeln(LOESCHREGELN, null, heute);
   const reg = await registerLesen(store, { mitAnker: true });
   if (!reg.ok) throw new RegelregisterAnkerFehler(`Regelregister nicht lesbar (${reg.grund}).`);
   const anker = await registerAnkerLesen();
@@ -7156,7 +7156,7 @@ async function behandeln(req, context, ctx) {
       }
       if (pfad === "regelregister") {
         return antwort({ regeln: registerAnsicht(registerR.register, LOESCHREGELN, heuteR), historie: registerR.register.historie,
-          loeschwirkung: { freigegeben: LOESCHWIRKUNG_FREIGEGEBEN }, karenzTage: KARENZ_TAGE });
+          loeschwirkung: { freigegeben: loeschwirkungFreigegeben() }, karenzTage: KARENZ_TAGE });
       }
       const { aktion: aktionR, antrag: antragR, vorschauHash: hashR, zweifaktor: codeR, ...restR } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       if (Object.keys(restR).length || (aktionR !== "vorschau" && aktionR !== "aendern"))
@@ -7215,7 +7215,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Das Register ließ sich nicht schreiben. Nichts geändert." }, 503);
         }
         await protokoll("schreiben", kR, "erfolg", `Regelregister · ${ergR.eintrag.regel} · Fassung ${ergR.version.nr} · gültig ab ${ergR.version.gueltigAb}`, wer);
-        return antwort({ ok: true, version: ergR.version, eintrag: ergR.eintrag, loeschwirkung: { freigegeben: LOESCHWIRKUNG_FREIGEGEBEN } });
+        return antwort({ ok: true, version: ergR.version, eintrag: ergR.eintrag, loeschwirkung: { freigegeben: loeschwirkungFreigegeben() } });
       });
     }
 

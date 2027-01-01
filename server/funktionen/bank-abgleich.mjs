@@ -31,9 +31,8 @@ import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifa
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV, auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../lib/zahlungsadapter.mjs";
-import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
-import { SELBSTBUCHUNG_FREIGEGEBEN } from "../lib/selbstbuchung.mjs";
+import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../lib/zahlungsadapter.mjs";
+import { istFreigegeben } from "../lib/betreiber-freigaben-leser.mjs";
 import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
 import {
   qaBetreiberRaum,
@@ -103,10 +102,10 @@ export const BANK_FORMATE = Object.freeze([
 ]);
 
 export const BANK_SPERREN = Object.freeze({
-  LIVE_ZAHLUNG_FREIGEGEBEN: LIVE_ZAHLUNG_FREIGEGEBEN === true,
-  SEPA_AUTO_EINZUG_ERLAUBT: SEPA_AUTO_EINZUG_ERLAUBT === true,
-  BUCHUNG_AKTIV: BUCHUNG_AKTIV === true,
-  SELBSTBUCHUNG_FREIGEGEBEN: SELBSTBUCHUNG_FREIGEGEBEN === true,
+  get LIVE_ZAHLUNG_FREIGEGEBEN() { return istFreigegeben("LIVE_ZAHLUNG_FREIGEGEBEN") === true; },
+  get SEPA_AUTO_EINZUG_ERLAUBT() { return istFreigegeben("SEPA_AUTO_EINZUG_ERLAUBT") === true; },
+  get BUCHUNG_AKTIV() { return istFreigegeben("BUCHUNG_AKTIV") === true; },
+  get SELBSTBUCHUNG_FREIGEGEBEN() { return istFreigegeben("SELBSTBUCHUNG_FREIGEGEBEN") === true; },
 });
 
 export const JSON_MAX_BYTES = 64 * 1024;
@@ -443,13 +442,13 @@ function akteurHash(sitzung) {
   return "betreiber";
 }
 
-/* Harte Sperren können über `deps` niemals geöffnet werden (fail-closed). */
+/* Dynamische Laufzeit-Auswertung gegen betreiber-freigaben.mjs (Default fail-closed false). */
 function sperrenStand() {
   return {
-    LIVE_ZAHLUNG_FREIGEGEBEN: BANK_SPERREN.LIVE_ZAHLUNG_FREIGEGEBEN === true,
-    SEPA_AUTO_EINZUG_ERLAUBT: BANK_SPERREN.SEPA_AUTO_EINZUG_ERLAUBT === true,
-    BUCHUNG_AKTIV: BANK_SPERREN.BUCHUNG_AKTIV === true,
-    SELBSTBUCHUNG_FREIGEGEBEN: BANK_SPERREN.SELBSTBUCHUNG_FREIGEGEBEN === true,
+    LIVE_ZAHLUNG_FREIGEGEBEN: istFreigegeben("LIVE_ZAHLUNG_FREIGEGEBEN") === true,
+    SEPA_AUTO_EINZUG_ERLAUBT: istFreigegeben("SEPA_AUTO_EINZUG_ERLAUBT") === true,
+    BUCHUNG_AKTIV: istFreigegeben("BUCHUNG_AKTIV") === true,
+    SELBSTBUCHUNG_FREIGEGEBEN: istFreigegeben("SELBSTBUCHUNG_FREIGEGEBEN") === true,
   };
 }
 

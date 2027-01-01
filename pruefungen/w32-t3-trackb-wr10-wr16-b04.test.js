@@ -7,9 +7,6 @@
    ausschließlich synthetische Testdaten (keine echten IDs/IBANs/Steuerdaten).
    ========================================================================== */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   xrechnungXmlErzeugen,
   rechnungPdfErzeugen,
@@ -367,18 +364,9 @@ describe("W32-T3 / W-R16: Mahn-Monotonie, Teilzahlungen, Rückbuchungen, Stichta
     })).toMatchObject({ ok: false, code: "AUTO_MAHNUNG_GESPERRT" });
   });
 
-  it("weist MAHNSTUFE_RUECKSCHRITT direkt ab (isolierte In-Memory-Prüfung ohne Lock-Änderung im Repo)", async () => {
+  it("weist MAHNSTUFE_RUECKSCHRITT direkt ab (dynamische Freigabe per Env im try/finally, Default bleibt false)", () => {
     expect(MAHN_LIVE_LOCK).toBe(false);
-    const dir = path.dirname(fileURLToPath(import.meta.url));
-    const modulPfad = path.resolve(dir, "../server/lib/abrechnung/korrektur-mahnwesen.mjs");
-    const adapterUrl = pathToFileURL(path.resolve(dir, "../server/lib/zahlungsadapter.mjs")).href;
-    const quelle = readFileSync(modulPfad, "utf8");
-    const gepatcht = quelle
-      .replace("../zahlungsadapter.mjs", adapterUrl)
-      .replace("export const AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false;", "export const AUTO_MAHNUNG_LIVE_FREIGEGEBEN = true;");
-    expect(gepatcht).not.toBe(quelle);
-    const mod = await import(`data:text/javascript;base64,${Buffer.from(gepatcht, "utf8").toString("base64")}`);
-    const z = mod.zustandErstellen({
+    const z = zustandErstellen({
       rechnungen: [{
         id: "r-rueck",
         mandantId: "m-rueck",
@@ -394,20 +382,27 @@ describe("W32-T3 / W-R16: Mahn-Monotonie, Teilzahlungen, Rückbuchungen, Stichta
         { id: "mv-2", rechnungId: "r-rueck", mandantId: "m-rueck", stufe: 2, schluessel: "erinnerung_2", datum: "2027-02-22", mahngebuehrCent: 0 },
       ],
     });
-    expect(mod.mahnungAusloesen(z, {
-      rechnungId: "r-rueck",
-      stichtag: "2027-03-05",
-      stufe: 2,
-      urheber: "ops",
-      liveFreigegeben: true,
-    })).toMatchObject({ ok: false, code: "MAHNSTUFE_BEREITS_AUSGELOEST" });
-    expect(mod.mahnungAusloesen(z, {
-      rechnungId: "r-rueck",
-      stichtag: "2027-03-05",
-      stufe: 1,
-      urheber: "ops",
-      liveFreigegeben: true,
-    })).toMatchObject({ ok: false, code: "MAHNSTUFE_RUECKSCHRITT" });
+    const prevEnv = process.env.CENTRIC_AUTO_MAHNUNG_LIVE;
+    process.env.CENTRIC_AUTO_MAHNUNG_LIVE = "true";
+    try {
+      expect(mahnungAusloesen(z, {
+        rechnungId: "r-rueck",
+        stichtag: "2027-03-05",
+        stufe: 2,
+        urheber: "ops",
+        liveFreigegeben: true,
+      })).toMatchObject({ ok: false, code: "MAHNSTUFE_BEREITS_AUSGELOEST" });
+      expect(mahnungAusloesen(z, {
+        rechnungId: "r-rueck",
+        stichtag: "2027-03-05",
+        stufe: 1,
+        urheber: "ops",
+        liveFreigegeben: true,
+      })).toMatchObject({ ok: false, code: "MAHNSTUFE_RUECKSCHRITT" });
+    } finally {
+      if (prevEnv === undefined) delete process.env.CENTRIC_AUTO_MAHNUNG_LIVE;
+      else process.env.CENTRIC_AUTO_MAHNUNG_LIVE = prevEnv;
+    }
     expect(MAHN_LIVE_LOCK).toBe(false);
   });
 

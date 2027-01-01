@@ -18,7 +18,9 @@
    ========================================================================== */
 
 import { auditDetailsBereinigen, RUECKLASTSCHRIFT_R_CODES } from "../zahlungsadapter.mjs";
+import { autoMahnungLiveFreigegeben, pruefeAutoMahnungLive } from "./abrechnung-freigaben.mjs";
 
+/** Rückwärtskompatible Default-Konstante (`false`). Maßgeblich zur Laufzeit ist `betreiber-freigaben.mjs`. */
 export const AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false;
 export const ZAHLUNGSZIEL_STANDARD_TAGE = 14;
 export const KULANZ_TAGE = 14;
@@ -1131,7 +1133,7 @@ export function offenePostenBerechnen(zustand, opt = {}) {
 
   return tief({
     stichtag,
-    autoMahnungLiveFreigegeben: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
+    autoMahnungLiveFreigegeben: autoMahnungLiveFreigegeben({ stichtag }),
     summeOffenCent: ausBigIntCent(summeOffen),
     summeUeberfaelligCent: ausBigIntCent(summeUeberfaellig),
     alterung,
@@ -1141,22 +1143,42 @@ export function offenePostenBerechnen(zustand, opt = {}) {
 
 /**
  * Löst eine Mahnstufe streng fail-closed aus (solange
- * `AUTO_MAHNUNG_LIVE_FREIGEGEBEN !== true` bzw. `liveFreigegeben !== true`,
- * erfolgt keinerlei Versand oder Eskalation).
+ * `pruefeAutoMahnungLive(...)` nicht aktiv ist bzw. `liveFreigegeben !== true`,
+ * erfolgt keinerlei Versand oder Eskalation; keine rückwirkende Mahnung vor `aktiviertAm`).
  * Der Mailversand läuft über `mahnungVersenden()` in `./rechnung-versand-archiv.mjs`
  * (gemeinsamer fail-closed `post.mjs`/`post-smtp.mjs`-Transportadapter).
  */
 export function mahnungAusloesen(zustand, eingabe) {
   if (!eingabe || typeof eingabe !== "object") return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "Mahndaten fehlen." };
-  const liveFrei = eingabe.liveFreigegeben === true && Boolean(AUTO_MAHNUNG_LIVE_FREIGEGEBEN);
+  const mahnPruef = pruefeAutoMahnungLive({
+    stichtag: eingabe.stichtag,
+  });
+  const liveFrei = eingabe.liveFreigegeben === true && mahnPruef.aktiv === true;
   if (!liveFrei) {
-    return { ok: false, code: "AUTO_MAHNUNG_GESPERRT", fehler: "Automatisches Mahnwesen ist nicht freigegeben." };
+    return {
+      ok: false,
+      code: mahnPruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "AUTO_MAHNUNG_GESPERRT",
+      fehler: mahnPruef.code === "RUECKWIRKUNG_GESPERRT" || mahnPruef.code === "NOTAUS_AKTIV" || mahnPruef.code === "AKTIVIERT_AM_UNGUELTIG"
+        ? mahnPruef.grund
+        : "Automatisches Mahnwesen ist nicht freigegeben.",
+    };
   }
   const r = zustand.rechnungen.find((x) => x.id === String(eingabe.rechnungId));
   if (!r) return { ok: false, code: "RECHNUNG_NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
   const kontextCheck = mandantUndWaehrungPruefen(eingabe, r);
   if (!kontextCheck.ok) return kontextCheck;
   if (!istIsoDatum(eingabe.stichtag)) return { ok: false, code: "DATUM_UNGUELTIG", fehler: "stichtag muss JJJJ-MM-TT sein." };
+  const mahnRechPruef = pruefeAutoMahnungLive({
+    stichtag: eingabe.stichtag,
+    faelligAm: r.faelligAm,
+  });
+  if (!mahnRechPruef.aktiv) {
+    return {
+      ok: false,
+      code: mahnRechPruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "AUTO_MAHNUNG_GESPERRT",
+      fehler: mahnRechPruef.grund || "Rückwirkende automatische Mahnung ist gesperrt.",
+    };
+  }
   const urheber = sauberText(eingabe.urheber, 120);
   if (!urheber) return { ok: false, code: "URHEBER_FEHLT", fehler: "urheber ist Pflicht." };
 

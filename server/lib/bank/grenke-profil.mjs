@@ -13,8 +13,8 @@
    ========================================================================== */
 
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
+  liveZahlungFreigegeben,
+  buchungAktiv,
   ibanMaskieren,
   bicNormalisieren,
   glaeubigerIdNormalisieren,
@@ -539,8 +539,8 @@ export function grenkeProfilStatusLesen(profil = GRENKE_BANK_PROFIL) {
   }
   const unbestaetigt = aktivProfil.unbestaetigt !== false || unbestaetigteFelder.length > 0;
   const liveZulaessig = Boolean(
-    LIVE_ZAHLUNG_FREIGEGEBEN === true
-    && BUCHUNG_AKTIV === true
+    liveZahlungFreigegeben() === true
+    && buchungAktiv() === true
     && !unbestaetigt
     && aktivProfil.liveZulaessig === true,
   );

@@ -47,6 +47,7 @@ import { leseAnteil, LESEN_BELEGT } from "./server/lib/lesegrenze.mjs";
 import { oeffentlicheRegistrierungOffen } from "./server/lib/registrierung-schalter.mjs";
 import { ablageBelegen, VERLUST_WARTEN_MS } from "./server/lib/prozesssperre.mjs";
 import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zweifaktor.mjs";
+import { ladeFreigabenSnapshot } from "./server/lib/betreiber-freigaben.mjs";
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
 import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
@@ -605,6 +606,14 @@ try {
   const r = await betreiberSitzungenOhneFaktorBeenden(getStore({ name: "centric", consistency: "strong" }));
   if (r.beendet || r.fehler) console.log(`Betreibersitzungen ohne zweiten Faktor: ${r.beendet} beendet, ${r.fehler} Fehler`);
 } catch (e) { console.error("Betreibersitzungen ohne zweiten Faktor ließen sich nicht prüfen:", e && e.message); }
+
+/* P0-Sperren (Bereich H): Zentralen Freigaben-Snapshot mit Hashkettenprüfung vor Annahme der ersten Anfrage laden. */
+try {
+  const fg = await ladeFreigabenSnapshot(getStore({ name: "centric", consistency: "strong" }));
+  if (!fg.ok) console.error(`KRITISCH Betreiber-Freigaben: ${fg.fehler} — alle 13 Schalter fail-closed gesperrt (Not-Aus).`);
+  else if (fg.notAus) console.log("Betreiber-Freigaben: Not-Aus ist aktiv — alle 13 Schalter gesperrt.");
+  else if (fg.vorhanden) console.log(`Betreiber-Freigaben: Snapshot geladen (${fg.historie.length} Einträge, Hashkette ok).`);
+} catch (e) { console.error("KRITISCH Betreiber-Freigaben ließen sich nicht laden (fail-closed):", e && e.message); }
 
 /* P0 (server/lib/widerrufstand.mjs, Betreiberentscheidung 3 vom 15.12.2026): Rücksprung des Widerrufstands. VOR dem Start
    der Bücher (die sammeln aus der Ablage nach und verdeckten den Befund). Erkannt oder festgehalten: kein Zugang außer dem

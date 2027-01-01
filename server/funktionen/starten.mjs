@@ -17,6 +17,7 @@ import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { selbststartPersonengebundenAn } from "../lib/schalter.mjs";
+import { selbststartBuchtPaket } from "../lib/paketstand.mjs";
 
 /* ==========================================================================
    SELBST STARTEN
@@ -106,7 +107,11 @@ export default async (req) => {
     if (pfad === "modus") {
       if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
       if (!selbststartOffen()) return antwort({ ok: false, fehler: NICHT_FREIGESCHALTET }, 403);
-      return antwort({ personengebunden: selbststartPersonengebundenAn(), rechtstextStand: freigegebenerStand() });
+      return antwort({
+        personengebunden: selbststartPersonengebundenAn(),
+        rechtstextStand: freigegebenerStand(),
+        ...(selbststartBuchtPaket() ? { buchtPaket: true } : {}),
+      });
     }
     if (pfad !== "" && pfad !== "neu") return antwort({ fehler: "Unbekannter Pfad." }, 404);
     if (req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);

@@ -31,6 +31,7 @@ const ZENTRAL = ["altplan", "altplan-upload", "altplan-zuordnungen", "ausfallvor
 const OFFEN = {
   abrechnung: "Nur-Betreiber-Rechnungsautomatisierung (WR-07 / Track B) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   "bank-abgleich": "Nur-Betreiber-Bankabgleich (W11-UI / W-R14) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
+  "betreiber-freigaben": "Nur-Betreiber-Route (P0-Sperren Bereich H, zentrale 13 Freigabeschalter) mit unbedingter 2FA-Pflicht (zweifaktor === true), frischer Sitzung und frischem Code auf POST, liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   "betreiber-wr4-status": "Nur-Betreiber-Statusroute (WR-4, rein lesend) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   grosskunden: "Betreiber-Großkundenverwaltung, liest keinen Kunden-Sitzungsraum (nur Betreiber, sonst 403)",
   "ki-kosten": "Nur-Betreiber-Route (W-KIM-07 KI-Kosten-Monitoring) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",

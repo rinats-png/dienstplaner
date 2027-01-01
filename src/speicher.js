@@ -552,6 +552,27 @@ export async function wr4StatusLesen() {
 }
 
 /**
+ * Zentrale Betreiber-Freigaben (P0-Sperren, Bereich H): liest Status aller
+ * 13 Schalter samt Not-Aus, Integritätsprüfung und hashkettengeprüfter Historie.
+ */
+export async function betreiberFreigabenLesen() {
+  return betreiberSenden("/api/betreiber/freigaben", { method: "GET" },
+    { gueltig: (d) => d && typeof d.notAus === "boolean" && d.schalter && typeof d.schalter === "object",
+      vorgabe: "Freigabeschalter ließen sich nicht laden.", offen: "Freigabeschalter konnten nicht geprüft werden (fail-closed)." });
+}
+
+/**
+ * Ändert einen der 13 zentralen Freigabeschalter (2FA-Code, frische Sitzung und Begründung Pflicht).
+ * @param {{ aktion: "setzen" | "zuruecknehmen" | "notaus", schalter?: string, wert?: any, aktiv?: boolean, begruendung: string, referenz?: string | null, code: string }} eingabe
+ */
+export async function betreiberFreigabeSenden(eingabe) {
+  return betreiberSenden("/api/betreiber/freigaben", { method: "POST", body: JSON.stringify(eingabe || {}) },
+    { gueltig: (d) => d && d.ok === true && typeof d.notAus === "boolean" && d.schalter && typeof d.schalter === "object",
+      vorgabe: "Änderung des Freigabeschalters fehlgeschlagen.",
+      offen: "Ob die Freigabeänderung gespeichert wurde, ist offen. Bitte den Status neu laden." });
+}
+
+/**
  * Was die Löschung eines Datenraums mitnähme (W14): Art (demo | test | kunde), Umfang, die verlangte Eingabe und
  * `stand`, an den die Löschung gebunden ist. Liest nur.
  */

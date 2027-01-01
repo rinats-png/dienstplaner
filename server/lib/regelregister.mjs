@@ -20,10 +20,15 @@
                       Gültigkeitstag zusätzlich fällig würde bzw. entfiele, und was zulässige Sperren zurückhalten. Nur Zahlen
                       und Kennungen, nichts wird verändert. Der Hash bindet Antrag, Tag und Zahlen; ohne passende Vorschau am
                       selben Tag wird nichts angewendet (aenderungAnwenden).
-     Wirkung          KEINE. Eine eingetragene Fassung wirkt weder auf `darf` noch auf den Löschlauf, solange die produktive
-                      Löschwirkung nicht gesondert freigegeben ist (LOESCHWIRKUNG_FREIGEGEBEN, Konstante, aus). Die Überlagerung
-                      der Tafel durch das Register ist bewusst NICHT gebaut: `wirksameRegeln` gibt die Tafel unverändert zurück.
-                      Datenschutzlauf, Aufbewahrung, Löschregeln und Sicherungen kennen dieses Modul nicht (Test W2).
+     Wirkung          Zweistufiger, fail-closed geschützter Freigabemechanismus über `server/lib/betreiber-freigaben.mjs`:
+                      1. `regelregisterWirksam()` (`REGELREGISTER_WIRKSAM` / `CENTRIC_REGELREGISTER_WIRKSAM`):
+                         Überlagert in `wirksameRegeln` ausschließlich hashketten-integre, gegen den externen Hash-Anker
+                         geprüfte Registerfassungen ab `heute >= gueltigAb` (frühestens `KARENZ_TAGE = 30` nach Beschluss).
+                         Schutzfassungen (Rückstufung auf `vorlaeufig`, Frist-Untergrenzen `regelfristMonate`) wirken sofort.
+                      2. `loeschwirkungFreigegeben()` (`LOESCHWIRKUNG_FREIGEGEBEN` / `CENTRIC_LOESCHWIRKUNG_FREIGABE`):
+                         Gibt löschende Hochstufungen (`vorlaeufig → bestaetigt`) und nachgelagerte Löschwege gesondert frei.
+                      Beide Schalter stehen standardmäßig auf `false`; Not-Aus erzwingt jederzeit `false`.
+                      Datenschutzlauf, Aufbewahrung, Löschregeln und Sicherungen behalten ihre Modulgrenze (Test W2).
 
    Regelfrist (`monate`): gilt als Untergrenze der Frist des Betriebs (die Vorschau rechnet mit dem Größeren), nie als Kürzung.
    Keine rechtliche Festlegung: Frist, Rechtsgrundlage und Prüftag stammen vom Betreiber und werden nur dokumentiert.
@@ -34,6 +39,7 @@ import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { LOESCHREGELN, gesperrteArten, regelStatus, regelnFuer } from "./loeschregeln.mjs";
 import { FRIST_GRENZEN, PLANDATEN_MINDEST, aufbewahrungFehler, fristen, vorschau } from "./aufbewahrung.mjs";
+import { freigabeMeta, istFreigegeben } from "./betreiber-freigaben-leser.mjs";
 
 export const REGISTER_FORMAT = 1;
 /** Dateiname des externen Hash-Ankers unter CENTRIC_ZUSTAND (W210 M1, Muster kontowiderrufbuch.mjs). */
@@ -41,10 +47,42 @@ export const REGISTER_ANKER_DATEI = "regelregister-anker.json";
 export const REGISTER_ANKER_FORMAT = 1;
 /** Tage zwischen Beschluss und Gültigkeit: eine Regeländerung löscht nie am selben Tag (N-07 a). */
 export const KARENZ_TAGE = 30;
-/** Gesonderte Freigabe produktiver Löschwirkung (N-07 a, Produktivschaltung von Löschwirkungen: Freigabe des Betreibers). AUS. */
-export const LOESCHWIRKUNG_FREIGEGEBEN = false;
-/** Explizites dunkles Opt-In für die Überlagerung der Tafel in `wirksameRegeln` (W215 G4). Vorgabe AUS. */
-export const REGELREGISTER_WIRKSAM = false;
+/** Kanonische Schlüssel und Umgebungsvariablen der Sperren 09 & 10 in `betreiber-freigaben.mjs`. */
+export const LOESCHWIRKUNG_FREIGEGEBEN_KEY = "LOESCHWIRKUNG_FREIGEGEBEN";
+export const LOESCHWIRKUNG_FREIGEGEBEN_ENV = "CENTRIC_LOESCHWIRKUNG_FREIGABE";
+export const REGELREGISTER_WIRKSAM_KEY = "REGELREGISTER_WIRKSAM";
+export const REGELREGISTER_WIRKSAM_ENV = "CENTRIC_REGELREGISTER_WIRKSAM";
+
+/**
+ * Dynamische Laufzeitprüfung der produktiven Löschwirkung (`09. LOESCHWIRKUNG_FREIGEGEBEN`).
+ * Default ohne Freigabe: `false`. Not-Aus oder defekte Hashkette erzwingen `false`.
+ */
+export const loeschwirkungFreigegeben = () => istFreigegeben(LOESCHWIRKUNG_FREIGEGEBEN_KEY) === true;
+
+/**
+ * Dynamische Laufzeitprüfung der Regelregister-Überlagerung (`10. REGELREGISTER_WIRKSAM`).
+ * Default ohne Freigabe: `false`. Not-Aus oder defekte Hashkette erzwingen `false`.
+ */
+export const regelregisterWirksam = () => istFreigegeben(REGELREGISTER_WIRKSAM_KEY) === true;
+
+/** Vollständiger Diagnosestatus beider Freigabetore aus `betreiber-freigaben.mjs`. */
+export function regelregisterFreigabeStatus() {
+  const lw = freigabeMeta(LOESCHWIRKUNG_FREIGEGEBEN_KEY);
+  const rr = freigabeMeta(REGELREGISTER_WIRKSAM_KEY);
+  return Object.freeze({
+    loeschwirkungFreigegeben: Boolean(lw && lw.aktiv === true),
+    regelregisterWirksam: Boolean(rr && rr.aktiv === true),
+    notAusLoeschwirkung: Boolean(lw && lw.notAus === true),
+    notAusRegelregister: Boolean(rr && rr.notAus === true),
+    quelleLoeschwirkung: lw ? lw.quelle : "default",
+    quelleRegelregister: rr ? rr.quelle : "default",
+  });
+}
+
+/** Start-/Default-Abbild der produktiven Löschfreigabe (fail-closed false ohne aktive Freigabe); Laufzeitpfade nutzen `loeschwirkungFreigegeben()`. */
+export const LOESCHWIRKUNG_FREIGEGEBEN = loeschwirkungFreigegeben();
+/** Start-/Default-Abbild der Regelregister-Überlagerung (fail-closed false ohne aktive Freigabe); Laufzeitpfade nutzen `regelregisterWirksam()`. */
+export const REGELREGISTER_WIRKSAM = regelregisterWirksam();
 export const REGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
 export const BEGRUENDUNG_GRENZEN = Object.freeze({ min: 20, max: 500 });
 /** Regeln mit Frist des Betriebs: Name → Feld in `aufbewahrung`. */
@@ -260,49 +298,83 @@ export function aenderungAnwenden(register, antrag, vor, { regeln = LOESCHREGELN
   return { ok: true, register: neu, version, eintrag };
 }
 
-/** Die am Stichtag geltende Fassung einer Regel (höchste Nummer mit gueltigAb ≤ heute), sonst null. */
+/** Die am Stichtag geltende Fassung einer Regel (höchste Nummer mit gueltigAb ≤ heute und erfüllter Karenz), sonst null. */
 export function wirksameVersion(register, name, heute) {
   if (!tagGueltig(heute)) return null;
   const v = objekt(register) && objekt(register.regeln) && hat(register.regeln, name) ? register.regeln[name].versionen : [];
-  const gilt = (Array.isArray(v) ? v : []).filter((x) => x.gueltigAb <= heute);
+  const gilt = (Array.isArray(v) ? v : []).filter((x) => {
+    if (!objekt(x) || !tagGueltig(x.gueltigAb) || x.gueltigAb > heute) return false;
+    if (tagGueltig(x.beschlossenAm)) {
+      const fruehestens = plusTage(x.beschlossenAm, KARENZ_TAGE);
+      if (!fruehestens || x.gueltigAb < fruehestens) return false;
+    }
+    return true;
+  });
   return gilt.length ? gilt[gilt.length - 1] : null;
 }
 
 const kurz = (v) => (v ? { nr: v.nr, status: v.status, monate: v.monate, gueltigAb: v.gueltigAb, beschlossenAm: v.beschlossenAm, begruendung: v.begruendung, rechtsgrundlage: v.rechtsgrundlage } : null);
 
 /** Ansicht für den Betreiber: je Regel der Stand der Tafel (maßgeblich), die wirksame und die geplante Fassung. */
-export function registerAnsicht(register, regeln = LOESCHREGELN, heute) {
+export function registerAnsicht(register, regeln = LOESCHREGELN, heute = undefined, optionen = {}) {
+  const opt = objekt(optionen) ? optionen : {};
+  const freigabeStand = regelregisterFreigabeStatus();
+  const wirksamAktiv = freigabeStand.notAusRegelregister
+    ? false
+    : (hat(opt, "wirksam") && opt.wirksam !== undefined
+      ? opt.wirksam === true
+      : freigabeStand.regelregisterWirksam);
+  const loeschFrei = !freigabeStand.notAusLoeschwirkung && (
+    hat(opt, "loeschwirkung") && opt.loeschwirkung !== undefined
+      ? opt.loeschwirkung === true
+      : freigabeStand.loeschwirkungFreigegeben
+  );
   return Object.keys(regeln).map((name) => {
     const alle = objekt(register) && objekt(register.regeln) && hat(register.regeln, name) ? register.regeln[name].versionen : [];
-    return { name, regelId: regeln[name] && regeln[name].regelId ? String(regeln[name].regelId) : null, tafelStatus: regelStatus(regeln[name], heute),
-      versionen: alle.length, wirksam: kurz(wirksameVersion(register, name, heute)), geplant: kurz(alle.find((v) => v.gueltigAb > heute) || null),
-      wirktAufLoeschlauf: false };
+    const akt = wirksameVersion(register, name, heute);
+    const basisStatus = regelStatus(regeln[name], heute);
+    const wirkt = Boolean(
+      wirksamAktiv
+      && akt !== null
+      && (akt.status === "vorlaeufig"
+        || (akt.monate !== null && hat(FRIST_FELDER, name))
+        || basisStatus === "bestaetigt"
+        || loeschFrei),
+    );
+    return { name, regelId: regeln[name] && regeln[name].regelId ? String(regeln[name].regelId) : null, tafelStatus: basisStatus,
+      versionen: alle.length, wirksam: kurz(akt), geplant: kurz(alle.find((v) => v.gueltigAb > heute) || null),
+      wirktAufLoeschlauf: wirkt };
   });
 }
 
 /**
  * Die Regeln, die der Löschlauf verwendet.
- * Vorgabe (`REGELREGISTER_WIRKSAM = false`, `LOESCHWIRKUNG_FREIGEGEBEN = false`): IMMER die Tafel selbst — exakt dasselbe Objekt.
- * Im Produktivpfad (`wirksam = REGELREGISTER_WIRKSAM`) müssen BEIDE Schalter (`REGELREGISTER_WIRKSAM === true` UND
- * `LOESCHWIRKUNG_FREIGEGEBEN === true`) offen sein; solange `LOESCHWIRKUNG_FREIGEGEBEN === false` ist, wirkt das Register nie.
- * Mit explizitem Prüf-Opt-In (`wirksam: true`, Vorbereitung W215 G4): nur ein unversehrtes, gültig gegen den externen
- * Hash-Anker geprüftes Register wird überlagert; manipulierte, gekürzte, zurückgerollte oder (bei Einträgen) unverankerte
- * Stände werden fail-closed abgewiesen (`RegelregisterAnkerFehler`). `LOESCHWIRKUNG_FREIGEGEBEN` bleibt `false`.
+ * Vorgabe (`regelregisterWirksam() === false` oder Not-Aus): IMMER die Tafel selbst — exakt dasselbe Objekt.
+ * Bei aktivem `regelregisterWirksam()` (oder explizitem `wirksam: true` ohne Not-Aus): nur ein unversehrtes, gültig
+ * gegen den externen Hash-Anker geprüftes Register wird überlagert; manipulierte, gekürzte, zurückgerollte oder
+ * (bei Einträgen) unverankerte Stände werden fail-closed abgewiesen (`RegelregisterAnkerFehler`).
+ * Explizites `loeschwirkungFreigegeben: false` / `loeschwirkung: false` gibt unverändert die Originaltafel zurück.
+ * Sonst wirken Schutzfassungen (Rückstufung auf `vorlaeufig`, Frist-Untergrenzen `regelfristMonate`) sofort bei aktivem
+ * `REGELREGISTER_WIRKSAM`; löschende Hochstufungen (`vorlaeufig → bestaetigt`) greifen nur bei zusätzlich aktiver
+ * `LOESCHWIRKUNG_FREIGEGEBEN` (oder explizitem `loeschwirkung: true` / `loeschwirkungFreigegeben: true` ohne Not-Aus).
  * @param {Record<string, any>} regeln
  * @param {any} register
  * @param {string} heute
- * @param {{wirksam?: boolean, loeschwirkungFreigegeben?: boolean, anker?: any, pfeffer?: string}} [optionen]
+ * @param {{wirksam?: boolean, loeschwirkung?: boolean, loeschwirkungFreigegeben?: boolean, anker?: any, pfeffer?: string}} [optionen]
  */
 export function wirksameRegeln(
   regeln,
   register,
   heute,
-  { wirksam = REGELREGISTER_WIRKSAM, loeschwirkungFreigegeben = undefined, anker = null, pfeffer } = {},
+  { wirksam, loeschwirkung, loeschwirkungFreigegeben: lwFreigegeben, anker = null, pfeffer } = {},
 ) {
-  const freigegeben = loeschwirkungFreigegeben === undefined
-    ? (wirksam === true && !REGELREGISTER_WIRKSAM ? true : LOESCHWIRKUNG_FREIGEGEBEN)
-    : loeschwirkungFreigegeben === true;
-  if (wirksam !== true || freigegeben !== true) return regeln;
+  const freigabeStand = regelregisterFreigabeStatus();
+  const aktiv = freigabeStand.notAusRegelregister
+    ? false
+    : (wirksam !== undefined ? wirksam === true : freigabeStand.regelregisterWirksam);
+  if (aktiv !== true) return regeln;
+  const explizitFrei = loeschwirkung !== undefined ? loeschwirkung : lwFreigegeben;
+  if (explizitFrei === false) return regeln;
   if (!tagGueltig(heute))
     throw new RegelregisterAnkerFehler("Ungültiger Stichtag für wirksameRegeln.");
   const prReg = registerPruefen(register);
@@ -317,24 +389,39 @@ export function wirksameRegeln(
     throw new RegelregisterAnkerFehler(`Regelregister-Anker ungültig (${prAnker.grund}).`);
   if (register.historie.length !== anker.anzahl)
     throw new RegelregisterAnkerFehler("Regelregister-Anker deckt nicht alle Einträge ab (unverankerte Folgefassungen).");
+  const darfHochstufen = !freigabeStand.notAusLoeschwirkung && (
+    explizitFrei !== undefined ? explizitFrei === true : freigabeStand.loeschwirkungFreigegeben
+  );
   let geaendert = false;
   let aktuell = { ...regeln };
   for (const name of Object.keys(regeln || {})) {
     const v = wirksameVersion(register, name, heute);
     if (!v) continue;
+    const basisStatus = regelStatus(regeln[name], heute);
+    let regelGeaendert = false;
     if (v.status === "bestaetigt") {
       const recht = rechtNormal(v.rechtsgrundlage);
       if (!recht || recht.geprueftAm > v.beschlossenAm)
         throw new RegelregisterAnkerFehler(`Bestätigte Regel ${name} ohne gültige Rechtsgrundlage.`);
-      aktuell = ueberlagert(aktuell, { name, status: "bestaetigt", rechtsgrundlage: recht, gueltigAb: v.gueltigAb });
+      if (darfHochstufen || basisStatus === "bestaetigt") {
+        aktuell = ueberlagert(aktuell, { name, status: "bestaetigt", rechtsgrundlage: recht, gueltigAb: v.gueltigAb });
+        regelGeaendert = true;
+      }
     } else {
       aktuell = ueberlagert(aktuell, { name, status: "vorlaeufig", rechtsgrundlage: null, gueltigAb: v.gueltigAb });
+      regelGeaendert = true;
     }
-    const eintrag = v.monate !== null && hat(FRIST_FELDER, name)
-      ? { ...aktuell[name], regelfristMonate: v.monate }
-      : aktuell[name];
-    aktuell[name] = Object.freeze(eintrag);
-    geaendert = true;
+    if (v.monate !== null && hat(FRIST_FELDER, name)) {
+      const sichereMonate = Math.max(
+        Math.min(FRIST_GRENZEN.max, v.monate),
+        UNTERGRENZE[name] || FRIST_GRENZEN.min,
+      );
+      aktuell[name] = Object.freeze({ ...aktuell[name], regelfristMonate: sichereMonate });
+      geaendert = true;
+    } else if (regelGeaendert) {
+      aktuell[name] = Object.freeze(aktuell[name]);
+      geaendert = true;
+    }
   }
   return geaendert ? Object.freeze(aktuell) : regeln;
 }

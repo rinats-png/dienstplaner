@@ -77,7 +77,7 @@ import {
   mandantMitRegelfristen,
   aufbewahrungNachRaeumen,
 } from "./loeschregeln.mjs";
-import { REGELREGISTER_WIRKSAM, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
+import { regelregisterWirksam, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
 import { registerLesen } from "./regelregister-ablage.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
@@ -198,7 +198,7 @@ export async function datenschutzLauf(store, {
   regeln = LOESCHREGELN,
   register = null,
   anker = null,
-  registerWirksam = REGELREGISTER_WIRKSAM,
+  registerWirksam = undefined,
   loeschwirkungFreigegeben = undefined,
   pfeffer = undefined,
   abbruch = () => false,
@@ -239,24 +239,28 @@ async function lauf(store, {
   regeln,
   register = null,
   anker = null,
-  registerWirksam = REGELREGISTER_WIRKSAM,
+  registerWirksam = undefined,
   loeschwirkungFreigegeben = undefined,
   pfeffer = undefined,
   abbruch = () => false,
 }) {
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
+  const rrWirksam = registerWirksam !== undefined ? Boolean(registerWirksam) : regelregisterWirksam();
   let registerStand = register;
   let ankerStand = anker;
-  if (Boolean(registerWirksam) && registerStand === null) {
+  if (rrWirksam && registerStand === null) {
     const gel = await registerLesen(store, { mitAnker: true });
     if (gel.ok === false) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
     registerStand = gel.register;
     if (ankerStand === null) ankerStand = await registerAnkerLesen();
   }
-  const aktiveRegeln = registerWirksam === REGELREGISTER_WIRKSAM && loeschwirkungFreigegeben === undefined && pfeffer === undefined
-    ? wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand })
-    : wirksameRegeln(regeln, registerStand, heute, { wirksam: registerWirksam, loeschwirkungFreigegeben, anker: ankerStand, pfeffer });
+  const aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, {
+    wirksam: rrWirksam,
+    loeschwirkungFreigegeben,
+    anker: ankerStand,
+    pfeffer,
+  });
   vermerk.regelnVorlaeufig = vorlaeufigeRegeln(aktiveRegeln, heute);
   vermerk.regelnStand = Object.entries(aktiveRegeln || {}).map(([name, r]) => ({
     name,
