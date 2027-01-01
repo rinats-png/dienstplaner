@@ -65,13 +65,18 @@ async function pushBibliothek() {
  * @param {string} titel
  * @param {string} text
  * @param {string|null} ziel
- * @param {{topic?: string, dringend?: boolean}} [opt]  dringend: Urgency „high“ (Notruf, dringende Arten — Nachtrag 2, F4)
+ * @param {{topic?: string, dringend?: boolean, jetzt?: number}} [opt]  dringend: Urgency „high“ (Notruf, dringende Arten — Nachtrag 2, F4)
  * @returns {Promise<{ok: boolean, trocken?: boolean, erloschen?: boolean, klasse?: string, status?: number, fehler?: string}>}
  */
 export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
   /* PUSH-1: Sicherheitsabschaltung — kein Web Push verlässt den Server, für keinen Aufrufer (lib/push-betrieb.mjs).
      Kein Netz, keine Bibliothek; „gesperrt“ ist weder Trockenlauf noch Zustellung. */
   if (pushBetriebBeobachten().zustellungGesperrt) return { ok: false, erloschen: false, klasse: "gesperrt", fehler: "push-gesperrt" };
+  const jetztMs = typeof opt.jetzt === "number" && Number.isFinite(opt.jetzt) ? opt.jetzt : Date.now();
+  if (anmeldung && typeof anmeldung === "object" && anmeldung.expirationTime !== undefined && anmeldung.expirationTime !== null
+    && (!Number.isFinite(anmeldung.expirationTime) || anmeldung.expirationTime <= jetztMs)) {
+    return { ok: false, erloschen: true, klasse: "erloschen", fehler: "push-abo-abgelaufen" };
+  }
   const oeff = (process.env.VAPID_PUBLIC || "").trim(), priv = (process.env.VAPID_PRIVATE || "").trim();
   if (!oeff && !priv) return { ok: true, trocken: true };
   if (!oeff || !priv) return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" };

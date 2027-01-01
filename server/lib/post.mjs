@@ -90,6 +90,7 @@ export const MAIL_FRIST_MS = 15_000;
  *   inlineBilder?: Array<{ cid: string, contentType: string, dateiname: string, daten: Buffer | Uint8Array }>,
  *   anhaenge?: Array<{ contentType: string, dateiname: string, daten?: Buffer | Uint8Array, inhaltBase64?: string }>,
  *   replyTo?: string,
+ *   autoSubmitted?: "auto-generated" | "auto-replied" | "no" | false,
  * }} [opt]
  * @returns {Promise<{ok: boolean, trocken?: boolean, id?: string, fehler?: string,
  *                    klasse?: string, ursache?: string, status?: number, an?: string, betreff?: string}>}
@@ -106,6 +107,13 @@ export async function sendeMail(an, betreff, text, opt = {}) {
     return { ok: false, fehler: "Empfängeradresse enthält unzulässige Steuerzeichen.", klasse: "dauerhaft", ursache: "empfaenger" };
   if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
     return { ok: false, fehler: "Betreff enthält unzulässige Zeilenumbrüche.", klasse: "dauerhaft" };
+  let autoSubmittedWert = "auto-generated";
+  if (opt && (opt.autoSubmitted === false || opt.autoSubmitted === "no")) {
+    autoSubmittedWert = null;
+  } else if (opt && opt.autoSubmitted !== undefined && opt.autoSubmitted !== "auto-generated") {
+    if (opt.autoSubmitted === "auto-replied") autoSubmittedWert = "auto-replied";
+    else return { ok: false, fehler: "Auto-Submitted-Kopfzeile ungültig.", klasse: "dauerhaft" };
+  }
   let erw;
   try {
     erw = validiereMailErweiterungen(opt);
@@ -161,6 +169,7 @@ export async function sendeMail(an, betreff, text, opt = {}) {
       text,
       ...(htmlSauber !== undefined ? { html: htmlSauber } : {}),
       ...(erw.replyTo ? { reply_to: erw.replyTo.adresse } : {}),
+      ...(autoSubmittedWert ? { headers: { "Auto-Submitted": autoSubmittedWert } } : {}),
       ...(anhangPayload.length > 0 ? { attachments: anhangPayload } : {}),
     };
     const a = await fetch("https://api.resend.com/emails", {

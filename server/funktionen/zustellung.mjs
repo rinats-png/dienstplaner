@@ -204,10 +204,11 @@ export default async (req) => {
          Form und Größe begrenzt. Sonst wäre das ein Weg für Anfragen des
          Servers an beliebige Ziele. */
       const k = anmeldung && typeof anmeldung.keys === "object" && anmeldung.keys && !Array.isArray(anmeldung.keys) ? anmeldung.keys : {};
-      const schluesselOk = (v, max) => v === undefined || (typeof v === "string" && v.length <= max && /^[A-Za-z0-9_=-]*$/.test(v));
+      const schluesselOk = (v, max) => v === undefined || (typeof v === "string" && v.length >= 1 && v.length <= max && /^[A-Za-z0-9_=-]+$/.test(v));
       if (!anmeldung || !pushEndpunktErlaubt(anmeldung.endpoint)
         || !schluesselOk(k.p256dh, 128) || !schluesselOk(k.auth, 64)
-        || (anmeldung.expirationTime !== undefined && anmeldung.expirationTime !== null && !Number.isFinite(anmeldung.expirationTime))
+        || (anmeldung.expirationTime !== undefined && anmeldung.expirationTime !== null
+          && (!Number.isFinite(anmeldung.expirationTime) || anmeldung.expirationTime <= Date.now()))
         || JSON.stringify(anmeldung).length > 4000)
         return antwort({ fehler: "Ungültig." }, 400);
       if (!da) return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);

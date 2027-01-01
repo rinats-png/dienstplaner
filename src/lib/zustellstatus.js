@@ -54,5 +54,9 @@ export function statusJeMitteilung(stand) {
   return aus;
 }
 
-/** Hat ein Weg eine Zustellung verfehlt, die die Person erwartet hätte (fehlgeschlagen oder zurückgestellt)? */
-export const zustellProblem = (eintraege) => (eintraege || []).some((x) => x.stand === "fehlgeschlagen" || x.stand === "zurueckgestellt");
+/** Hat ein Weg eine Zustellung verfehlt, die die Person erwartet hätte (fehlgeschlagen, zurückgestellt, erloschene Geräteanmeldung oder unzustellbare Adresse)? */
+export const zustellProblem = (eintraege) => (eintraege || []).some(
+  (x) => x.stand === "fehlgeschlagen"
+    || x.stand === "zurueckgestellt"
+    || (x.stand === "uebersprungen" && (x.grund === "erloschen" || x.grund === "unzustellbar")),
+);

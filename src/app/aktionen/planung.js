@@ -301,8 +301,10 @@ export function aktionenPlanung(k) {
         const pid = (ref.current.session || {}).personId;
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pp = mm && mm.personen.find((x) => x.id === pid);
-        /* Ohne Bestätigung des Servers bleibt der Verweis gültig — dann bleibt er sichtbar, „Entfernen“ lässt sich wiederholen. */
-        try { if (pp && pp.kalenderGeheim) await SP.kalenderLoeschen(pp.kalenderGeheim); }
+        /* Ohne Bestätigung des Servers bleibt der Verweis gültig — dann bleibt er sichtbar, „Entfernen“ lässt sich wiederholen.
+           Auch ohne lokal gespeichertes `kalenderGeheim` (z. B. Mitarbeiter nach Neuladen oder Altfeed über `feedperson:`)
+           muss der Server-Widerruf zwingend ausgelöst werden. */
+        try { await SP.kalenderLoeschen((pp && pp.kalenderGeheim) || null); }
         catch (e) { melde("Der Kalender ist noch nicht abgeschaltet, der Verweis bleibt gültig. Bitte erneut versuchen."); return false; }
         mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
           ? { ...x, kalenderVerweis: null, kalenderGeheim: null } : x) }), null);

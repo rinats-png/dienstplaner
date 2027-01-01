@@ -187,7 +187,7 @@
     "pruefung:sitzungen": "vitest run pruefungen/sitzungen.test.js pruefungen/sitzungsende-anmeldung.test.js pruefungen/rueckkehr-zugang-s1.test.js pruefungen/leitungscode-frist-s1.test.js",
     "pruefung:sitzungen-wiedererteilung": "vitest run pruefungen/wiedererteilung-s1.test.js",
     "pruefung:sitzungen-widerruf": "vitest run pruefungen/widerrufstand-s1.test.js pruefungen/widerrufstand-start-s1e.test.js pruefungen/widerrufbuch-neu-abbruch-s1e.test.js pruefungen/widerrufstand-wiederholung-f2.test.js pruefungen/widerrufstand-raumsperre-sm.test.js pruefungen/widerrufstand-aufrufer-sm.test.js pruefungen/widerrufstand-ohne-umkehrbarkeit-f2.test.js pruefungen/widerrufprotokoll-reparatur-pz.test.js pruefungen/widerrufprotokoll-dateizeit-be-e5.test.js pruefungen/widerrufstand-ruecksprung-p0r.test.js",
-    "pruefung:post": "vitest run pruefungen/post.test.js pruefungen/wave32-versand-trim.test.js pruefungen/email-design-kern.test.js",
+    "pruefung:post": "vitest run pruefungen/post.test.js pruefungen/wave32-versand-trim.test.js pruefungen/email-design-kern.test.js pruefungen/w42-pb39-pb41-zustellung.test.js",
     "pruefung:mail-push-produktion": "vitest run pruefungen/mail-push-produktion.test.js --testTimeout=60000",
     "pruefung:testraum-mail": "vitest run pruefungen/testraum-mail.test.js",
     "pruefung:mail-push-anbieter": "vitest run pruefungen/mail-push-anbieter.test.js pruefungen/webpush-echt.test.js pruefungen/mail-ablaeufe-smtp-w5.test.js",

@@ -17,7 +17,8 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
-import { merkmalAus } from "../lib/sitzungen.mjs";
+import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 
 /* ==========================================================================
    KALENDER-FEED
@@ -302,6 +303,9 @@ const DATUM = /^\d{4}-\d{2}-\d{2}$/;
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const KENNUNG = /^[A-Za-z0-9_.:-]{1,120}$/;
 const TEXT_MAX = 200;
+const ICS_STATUS = new Set(["CONFIRMED", "TENTATIVE", "CANCELLED"]);
+const sequenzGueltig = (v) => v === undefined || (Number.isInteger(v) && v >= 0 && v <= 2147483647);
+const statusGueltig = (v) => v === undefined || (typeof v === "string" && ICS_STATUS.has(v));
 
 /* Rundreise über Date: „2026-02-30" wird zum 2. März und fällt durch;
    „2026-13-01" ist gar kein Datum (getTime NaN) und darf nicht werfen. */
@@ -326,6 +330,8 @@ export function terminFehler(t) {
   if (!textGueltig(t.titel, true)) return "titel";
   if (!textGueltig(t.text, false)) return "text";
   if (!textGueltig(t.ort, false)) return "ort";
+  if (!sequenzGueltig(t.sequence)) return "sequence";
+  if (!statusGueltig(t.status)) return "status";
   if (t.ganztags === true) {
     if (!datumGueltig(t.bis) || t.bis <= t.datum) return "bis";
     return null;
@@ -374,8 +380,8 @@ const esc = (s) => String(s || "")
 const stempel = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
 
 const istForm = (wert, muster) => typeof wert === "string" && muster.test(wert);
-/** Kennung, Tag(e) und, bei Diensten mit Uhrzeit, Beginn und Ende in der erwarteten Form? */
-const terminFormGueltig = (t) => !!t && istForm(t.id, KENNUNG) && (t.ganztags
+/** Kennung, Tag(e), optionale SEQUENCE/STATUS und, bei Diensten mit Uhrzeit, Beginn und Ende in der erwarteten Form? */
+const terminFormGueltig = (t) => !!t && istForm(t.id, KENNUNG) && sequenzGueltig(t.sequence) && statusGueltig(t.status) && (t.ganztags
   ? datumGueltig(t.datum) && datumGueltig(t.bis)
   : datumGueltig(t.datum) && datumGueltig(t.endDatum) && istForm(t.von, DIENSTART_BEGINN) && istForm(t.bisZeit, DIENSTART_ENDE));
 
@@ -423,7 +429,11 @@ export function baueICS(betrieb, termine, stempelZeit) {
     z.push(zeile(`SUMMARY:${esc(t.titel)}`));
     if (t.text) z.push(zeile(`DESCRIPTION:${esc(t.text)}`));
     if (t.ort) z.push(zeile(`LOCATION:${esc(t.ort)}`));
-    z.push("TRANSP:OPAQUE");
+    const seq = Number.isInteger(t.sequence) && t.sequence >= 0 ? t.sequence : 0;
+    const status = typeof t.status === "string" && ICS_STATUS.has(t.status) ? t.status : "CONFIRMED";
+    z.push(`SEQUENCE:${seq}`);
+    z.push(`STATUS:${status}`);
+    z.push(status === "CANCELLED" ? "TRANSP:TRANSPARENT" : "TRANSP:OPAQUE");
     z.push("END:VEVENT");
   }
   z.push("END:VCALENDAR");
@@ -565,6 +575,17 @@ async function behandeln(req, anteil) {
     }
 
     /* Alle Wege ab hier: nur für die eigene Person. */
+    const brauchtFaktorPruefung = (pfad === "umstellung" && req.method === "GET" && kalenderUmstellungAn())
+      || ((pfad === "einrichten" || pfad === "daten") && req.method === "POST");
+    if (brauchtFaktorPruefung) {
+      const bestandPruef = (await lesen(s))?.bestand;
+      if (rollenSitzungOhneFaktor(s, wirksameRolle(s, bestandPruef))) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, s), "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Kalender)");
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+          zweifaktor: "neu-anmelden" }, 401);
+      }
+    }
     /* W80 F6: Stand der Umstellung — nur mit Schalter; aus: wie ein unbekannter Pfad. */
     if (pfad === "umstellung" && req.method === "GET" && kalenderUmstellungAn()) {
       /* Nacharbeit (2): gebremst je Person (Art „lesen“), vor jedem Lesen der Ablage. */
