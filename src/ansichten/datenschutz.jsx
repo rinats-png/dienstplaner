@@ -125,7 +125,11 @@ function pilotFreigabeStatus(richtlinie, freigabe) {
 function PilotLoeschfreigabe({ richtlinie, freigabe, onChange, status }) {
   const berechtigte = Array.isArray(richtlinie.loeschberechtigte) ? richtlinie.loeschberechtigte : [];
   const ve = richtlinie.vertragsempfaenger && typeof richtlinie.vertragsempfaenger === "object" ? richtlinie.vertragsempfaenger : null;
-  const setzen = (feld, wert) => onChange((alt) => ({ ...alt, [feld]: wert }));
+  const setzen = (feld, wert) => onChange((alt) => {
+    if (feld === "zweiterKontaktwegBestaetigt") return { ...alt, zweiterKontaktwegBestaetigt: wert };
+    return { ...alt, [feld]: wert, zweiterKontaktwegBestaetigt: false,
+      bestaetigungsRef: feld === "bestaetigungsRef" ? wert : "" };
+  });
   return (
     <Card data-pilot-loeschfreigabe="">
       <CardHead right={<Pill size="sm" tone={status.ok ? "ok" : "warn"}>{status.ok ? "Freigabe vollständig" : "Freigabe erforderlich"}</Pill>}>
@@ -199,8 +203,11 @@ export function Datenschutz({ sitz, akt }) {
     bestaetigungsRef: "",
     zweiterKontaktwegBestaetigt: false,
   }));
-  const pilotMandantId = m && m.id ? m.id : "";
-  const pilotKey = pilotRichtlinie ? `${pilotMandantId}|${standardZweiterKanal}` : "";
+  const kategorien = auswertungAn("loeschlaufKategorien");
+  // Nur im Arbeitsspeicher vergleichen. Auch eine Neubenennung mit gleicher Kennung
+  // oder ein Wechsel der Leitung macht die bisherige Bestätigung ungültig.
+  const pilotKey = JSON.stringify([m.id, sitz.person?.id, sitz.rolle, kategorien,
+    standardZweiterKanal, pilotRichtlinie?.loeschberechtigte, !!pilotRichtlinie]);
   const pilotKeyRef = useRef(pilotKey);
   useEffect(() => {
     if (pilotKeyRef.current === pilotKey) return;
@@ -214,20 +221,34 @@ export function Datenschutz({ sitz, akt }) {
     });
   }, [pilotKey, standardZweiterKanal]);
   const pilotStatus = pilotRichtlinie ? pilotFreigabeStatus(pilotRichtlinie, pilotFreigabe) : { ok: true, fehler: [] };
-  const kategorien = auswertungAn("loeschlaufKategorien");
-  useEffect(() => () => {
-    if (rueckfrageRef.current) { rueckfrageRef.current(false); rueckfrageRef.current = null; }
-  }, []);
+  const nachweisVerwerfen = () => setPilotFreigabe((alt) => ({
+    ...alt, bestaetigungsRef: "", zweiterKontaktwegBestaetigt: false,
+  }));
+  // Eine verspätete Servervorschau darf nach dem Verlassen oder Ändern
+  // der Auswahl keinen Bestätigungsdialog mehr öffnen.
+  const vorschauStand = useMemo(() => ({ pilotKey, pilotFreigabe, wahl }), [pilotKey, pilotFreigabe, wahl]);
+  const aktuellerStand = useRef(vorschauStand);
+  useEffect(() => {
+    aktuellerStand.current = vorschauStand;
+    setRueckfrage(null);
+    return () => {
+      aktuellerStand.current = null;
+      if (rueckfrageRef.current) { rueckfrageRef.current(false); rueckfrageRef.current = null; }
+    };
+  }, [vorschauStand]);
   const schliesseRueckfrage = (ja) => {
     const loesen = rueckfrageRef.current;
     rueckfrageRef.current = null;
     setRueckfrage(null);
-    if (loesen) loesen(!!ja);
+    if (loesen) loesen(!!ja && rueckfrage?.stand === vorschauStand);
+    if (ja && pilotRichtlinie) nachweisVerwerfen();
   };
   const fragBestaetigung = (text, opt = {}) => new Promise((resolve) => {
+    if (aktuellerStand.current !== vorschauStand) { resolve(false); return; }
     if (rueckfrageRef.current) rueckfrageRef.current(false);
     rueckfrageRef.current = resolve;
     setRueckfrage({
+      stand: vorschauStand,
       text,
       titel: opt.titel || "Bestätigung",
       jaText: opt.jaText || "Bestätigen",
@@ -402,12 +423,16 @@ export function Datenschutz({ sitz, akt }) {
                   was="Übergabe- und Dienstbucheinträge werden gelöscht" />}
                 {v.planerRueckgaengig > 0 && <Posten zahl={v.planerRueckgaengig} ab={v.stichtage.plan}
                   was="Rückgängig-Datensätze der Planvorschlag-Übernahme werden entfernt" />}
-                <LoeschKategorien v={v} wahl={wahl} setWahl={setWahl} standortServer={standortServer} />
+                <LoeschKategorien v={v} wahl={wahl} setWahl={(neu) => {
+                  setWahl(neu);
+                  if (pilotRichtlinie) nachweisVerwerfen();
+                }} standortServer={standortServer} />
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
                   <Btn kind="danger" disabled={blockiert || (kategorien && wahl.length === 0) || !pilotStatus.ok}
                     onClick={() => {
                       if (pilotRichtlinie) {
                         const pf = {
+                          mandantId: m.id,
                           berechtigtePersonId: pilotFreigabe.berechtigtePersonId,
                           primaerKanal: pilotFreigabe.primaerKanal,
                           bestaetigungsKanal: pilotFreigabe.bestaetigungsKanal,
@@ -541,7 +566,7 @@ export function Datenschutz({ sitz, akt }) {
       </p>
       {darf(sitz, "org.edit") && !sitz?.demo && !(typeof zugangsdaten === "function" && zugangsdaten()?.demo === true) && !sitz?.nurSicherung && !sitz?.intelligence && !sitz?.platzhalter && !nurPruefzugang(sitz) && sitz?.rolle !== "betreiber" && <Supportzugriff eingebettet sitz={sitz} />}
 
-      {rueckfrage && (
+      {rueckfrage && rueckfrage.stand === vorschauStand && (
         <Fenster titel={rueckfrage.titel} breit={520} onClose={() => schliesseRueckfrage(false)}>
           <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
             {String(rueckfrage.text).split("\n\n").map((absatz, i) => (
