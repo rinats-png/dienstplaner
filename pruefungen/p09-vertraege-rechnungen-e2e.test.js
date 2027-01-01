@@ -600,10 +600,11 @@ describe("P09 ID 65: Unveränderliche Rechnungen (GoBD), Storno, § 14/§ 19/§ 
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("<img src=x");
 
-    // B-20-Fristen und Laufzeit ohne automatische erneute Jahresbindung
+    // B-20-Fristen und Laufzeit ohne automatische erneute Jahresbindung (Tag 30 einschließlich)
     expect(EXPORT_BIS_TAG).toBe(30);
     expect(vertragsendeFristen("2027-01-31", "2027-03-01")).toMatchObject({ tageSeitEnde: 29, lage: "export_vorgesehen" });
-    expect(vertragsendeFristen("2027-01-31", "2027-03-02")).toMatchObject({ tageSeitEnde: 30, lage: "export_beendet" });
+    expect(vertragsendeFristen("2027-01-31", "2027-03-02")).toMatchObject({ tageSeitEnde: 30, lage: "export_vorgesehen" });
+    expect(vertragsendeFristen("2027-01-31", "2027-03-03")).toMatchObject({ tageSeitEnde: 31, lage: "export_beendet" });
     expect(vertragsendeFristen("2027-01-31", "2027-04-01")).toMatchObject({ tageSeitEnde: 60, lage: "loeschpruefung" });
     expect(laufzeitAm({ vertragsbeginn: "2027-01-01", jahresAb: "2027-01-01" }, "2027-12-31"))
       .toMatchObject({ art: "jahr", jahresbindungAbgelaufen: false });

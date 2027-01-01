@@ -1,6 +1,6 @@
 # Allgemeine Geschäftsbedingungen
 
-**Status: ENTWURF · Interner Vertragsentwurf OP-09 · Stand 01.01.2027 · keine Rechts- oder Produktivfreigabe.** Die Fassung wird erst nach persönlicher Freigabe und ausdrücklicher Einbeziehung Vertragsbestandteil. Bis dahin bleibt jede bisher vereinbarte Fassung maßgeblich.
+**Status: ENTWURF · Interner Vertragsentwurf OP-09 · Stand 01.01.2027 · Preisversion `2026-12-24` (BE-02) · keine Rechts- oder Produktivfreigabe.** Die Fassung wird erst nach persönlicher Freigabe und ausdrücklicher Einbeziehung Vertragsbestandteil. Bis dahin bleibt jede bisher vereinbarte Fassung maßgeblich.
 
 ## § 1 Geltungsbereich und Vertragspartner
 
@@ -47,7 +47,7 @@ Die Verarbeitung kann weltweit einschließlich der USA stattfinden. CENTRIC gara
 
 (1) Abgerechnet wird nach gebuchtem Tarif und vereinbarter Preisversion. Alle Preise sind Nettopreise zuzüglich gesetzlicher Umsatzsteuer. Für die vorgesehenen steuerpflichtigen deutschen SaaS-Leistungen gilt die Regelbesteuerung mit 19 %. Abweichende steuerliche Sachverhalte werden gesondert behandelt. Die tatsächlich zutreffenden Rechnungsangaben sind vor Rechnungsausstellung zu prüfen.
 
-(2) **Preisblatt 2027, Stand 24.12.2026.** Monatliche Grundpreise in Euro einschließlich eines Betriebsleiters
+(2) **Preisblatt 2027, Stand 24.12.2026 (Preisversion `2026-12-24`).** Monatliche Grundpreise in Euro einschließlich eines Betriebsleiters
 
 | Tarif | Netto | Aktive Mitarbeitende | Standorte | Planer | Enthaltene Branchenpakete |
 |---|---:|---:|---:|---:|---:|
@@ -57,11 +57,11 @@ Die Verarbeitung kann weltweit einschließlich der USA stattfinden. CENTRIC gara
 | Corporate | 999 | bis 500 | 6 | 10 | 3 |
 | Individual | ab 1.299 | ab 501 oder Sonderbedarf | nach Angebot | nach Angebot | nach Angebot |
 
-Weitere Planer kosten je 29 €, weitere Standorte je 49 € und zusätzliche Betriebsleiter je 39 € im Monat. Ab 501 aktiven Beschäftigten oder 16 gezählten Planern wird ein individuelles Angebot erstellt. Der erste Betriebsleiter zählt bei dieser Schwelle nicht mit. Die Grenze gilt für das Unternehmen insgesamt. Historische Verträge behalten die vereinbarte Version. Änderungen gelten nur für die Zukunft.
+Weitere Planer kosten je 29 €, weitere Standorte je 49 € und zusätzliche Betriebsleiter je 39 € im Monat. Ab 501 aktiven Beschäftigten oder 16 gezählten Planern wird ein individuelles Angebot erstellt. Der erste Betriebsleiter zählt bei dieser Schwelle nicht mit. Die Grenze gilt für das Unternehmen insgesamt. Historische Verträge behalten die vereinbarte Version (`2026-12-21`, `2026-12-19`, `2026-12-11`, Bestandsschutz). Neue Verträge werden unter `2026-12-24` erfasst. Änderungen gelten nur für die Zukunft.
 
 Archivierte Beschäftigte zählen nicht mit. Bei Reaktivierung wird das Limit erneut berücksichtigt. Hinweise erfolgen bei 90 und 100 %. Vorübergehend sind für 14 Tage bis zu 10 % zusätzliche Beschäftigte, auf ganze Personen abgerundet, mindestens aber zwei Personen, bei voller Nutzung möglich. Nach Ablauf der 14 Tage sind Neuanlagen über das Limit hinaus ausgeschlossen. Der Bestand bleibt nutzbar. Individuelle Vereinbarungen bleiben gewahrt. Es erfolgt kein automatischer kostenpflichtiger Tarifwechsel.
 
-Intelligence kostet 19 € für 1.000, Plus 39 € für 2.500 und Max 89 € für 5.000 monatliche Credits. Das Zusatzpaket mit 500 Credits kostet 15 €. Einmalige Nachbuchungen von 1.000, 2.500, 5.000 oder 10.000 Credits kosten 25 €, 49 €, 89 € oder 159 €. Eine automatische Nachbuchung erfolgt nicht. Standard-Support ist enthalten. Premium kostet 149 € pro Monat. Weitere Leistungen bedürfen einer ausdrücklichen Vereinbarung.
+Unter der Preisversion `2026-12-24` kostet Intelligence 19 € für 1.000, Plus 39 € für 2.500 und Max 89 € für 5.000 monatliche Credits. Das Zusatzpaket mit 500 Credits (`zusatz_500`) kostet 15 €. Einmalige Nachbuchungen von 1.000, 2.500, 5.000 oder 10.000 Credits kosten 25 €, 49 €, 89 € oder 159 €. Eine automatische Nachbuchung erfolgt nicht. Standard-Support ist enthalten. Premium kostet 149 € pro Monat. Weitere Leistungen bedürfen einer ausdrücklichen Vereinbarung.
 
 (3) Vor einem Wechsel sieht der Kunde den neuen Gesamtpreis, die Preisdifferenz und den Wirksamkeitszeitpunkt. Ein bestätigtes Upgrade gilt sofort. Die Differenz wird taggenau unter Anrechnung bereits bezahlter Zeiträume nur einmal berechnet. Der Abrechnungsstichtag bleibt unverändert. Erweiterungen und anteilige KI-Kontingente stehen ab dem Wechsel zur Verfügung. Ein Downgrade erfolgt nur auf Kundenwunsch zum Ende des vereinbarten Abrechnungszeitraums. Vorhandene Pläne, Auswertungen und Berichte bleiben im vereinbarten Umfang zugänglich und exportierbar. Nicht mehr gebuchte Automatik wird deaktiviert. Eine Rückwirkung ist ausgeschlossen.
 
@@ -149,7 +149,7 @@ Intelligence kostet 19 € für 1.000, Plus 39 € für 2.500 und Max 89 € fü
 
 (2) Soweit Kapitel VI der Verordnung (EU) 2023/2854 anwendbar ist, richten sich Wechsel, Fristen, Unterstützung und anschließende Löschung nach diesen zwingenden Vorgaben; abweichende Regelungen beschneiden diese Rechte nicht.
 
-(3) Nach Vertragsende bleiben Lesen und Export für 30 Kalendertage möglich. Der Betreiber kann auf begründete Anfrage einmal kostenlos um bis zu 14 Tage verlängern. Bei einem Wechsel bleiben längere zwingende Übergangs- und Abruffristen erhalten. CENTRIC bestätigt den Eingang der Kündigung und das wirksame Vertragsende. Erinnerungen erfolgen 14 und drei Tage vor dem gegebenenfalls verlängerten Exportende und sieben Tage vor der tatsächlich zulässigen Löschung. Nach Vollzug wird die Löschung bestätigt. Die Löschung aktiver Bestände ist für Tag 60 vorgesehen. Sie setzt eine zulässige Weisung, eine freigegebene Frist und die Prüfung von Aufbewahrungs- und Sperrpflichten voraus. Bei Widerspruch oder ungeklärter Zuordnung wird die Löschung angehalten. Sicherungen laufen gemäß Sicherungskonzept aus. Bei einer Wiederherstellung werden zwischenzeitlich wirksame Sperren und Löschungen erneut berücksichtigt.
+(3) Nach Vertragsende bleiben Lesen und Export für 30 Kalendertage möglich. Der Betreiber kann auf begründete Anfrage einmal kostenlos um bis zu 14 Tage verlängern. Bei einem Wechsel bleiben längere zwingende Übergangs- und Abruffristen erhalten. CENTRIC bestätigt den Eingang der Kündigung und das wirksame Vertragsende. Erinnerungen erfolgen 14 und drei Tage vor dem gegebenenfalls verlängerten Exportende und sieben Tage vor der tatsächlich zulässigen Löschung. Nach Vollzug wird die Löschung bestätigt. Die Löschung aktiver Bestände ist für Tag 60 vorgesehen. Sie setzt eine zulässige Weisung, eine freigegebene Frist und die Prüfung von Aufbewahrungs- und Sperrpflichten voraus. Bei Widerspruch oder ungeklärter Zuordnung wird die Löschung angehalten. Sicherungen laufen gemäß Sicherungskonzept aus. Eine Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben. Bei einer Wiederherstellung werden zwischenzeitlich wirksame Sperren und Löschungen erneut berücksichtigt.
 
 (3a) Vollständige Exporte vermittelt der Betreiber nach Abgleich der je Betrieb benannten Berechtigten und Bestätigung über einen zweiten Kontaktweg. Eine berechtigte Person genügt. Die Übergabe erfolgt vorzugsweise in CENTRIC, ersatzweise als verschlüsseltes Archiv mit getrennt übermitteltem Passwort. Der Betrieb benennt seinen Vertragsempfänger ausdrücklich.
 

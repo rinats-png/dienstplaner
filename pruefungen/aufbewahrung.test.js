@@ -352,17 +352,19 @@ describe("T-08: BewachV-Fristtyp vor Löschung von Wachbuch-/Objektberichtsdaten
   });
 });
 
-describe("B-13 / S3: Datenschutz-Gates, 9 vorläufige Regeln, Art.-9-Freitext und Datumsprüfung", () => {
-  it("hält alle 3 Datenschutz-Gates strikt geschlossen und alle 9 vorläufigen Regeln wirkungslos", () => {
+describe("B-13 / S3: Datenschutz-Gates, 12 vorläufige Regeln, Art.-9-Freitext und Datumsprüfung", () => {
+  it("hält alle 3 Datenschutz-Gates strikt geschlossen und alle 12 vorläufigen Regeln wirkungslos", () => {
     expect(LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
     expect(REGELREGISTER_WIRKSAM).toBe(false);
     expect(FREIGEGEBENER_STAND).toBeNull();
     expect(wirksameRegeln(LOESCHREGELN, null, HEUTE)).toBe(LOESCHREGELN);
 
     const vorlaeufig = vorlaeufigeRegeln(LOESCHREGELN, HEUTE);
+    /* OP09 W4-2: + vertragsAlarmStand, vertragsKommunikation, vorfallErstinformation (alle vorläufig; löschen nichts). */
     expect(vorlaeufig).toEqual([
       "inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll",
       "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben",
+      "vertragsAlarmStand", "vertragsKommunikation", "vorfallErstinformation",
     ]);
     for (const name of vorlaeufig) expect(regelStatus(LOESCHREGELN[name], HEUTE), name).toBe("vorlaeufig");
 

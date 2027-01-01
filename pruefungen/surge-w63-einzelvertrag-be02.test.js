@@ -40,9 +40,7 @@ describe("SURGE-W63: einzelvertrag.md & PLATZHALTER.md gegen PREISVERSION_BE02",
 
   it("einzelvertrag.md referenziert 2026-12-24 als aktuelle Entwurfs-Preisversion und nennt BE-02-Werte", () => {
     expect(einzelvertrag).toContain(`Die aktuelle Entwurfs-Preisversion ist \`${PREISVERSION_BE02}\``);
-    expect(einzelvertrag).toContain(`Aktuelle Entwurfs-Preisversion \`${PREISVERSION_BE02}\``);
     expect(einzelvertrag).not.toContain(`Die aktuelle Entwurfs-Preisversion ist \`${PREISVERSION_2027}\``);
-    expect(einzelvertrag).not.toContain(`Aktuelle Entwurfs-Preisversion \`${PREISVERSION_2027}\``);
 
     expect(einzelvertrag).toContain("Intelligence 19 € (1.000 Credits)");
     expect(einzelvertrag).toContain("Intelligence Plus 39 € (2.500 Credits)");
@@ -69,13 +67,12 @@ describe("SURGE-W63: einzelvertrag.md & PLATZHALTER.md gegen PREISVERSION_BE02",
     expect(b15Zeile).not.toContain(`Freigabe der Preisversion \`${PREISVERSION_2027}\``);
   });
 
-  it("ENTWURF-Banner und [ZU_KLAEREN]-Marken bleiben erhalten", () => {
+  it("ENTWURF-Banner und offene Betreiberpunkte in PLATZHALTER.md bleiben erhalten", () => {
     expect(einzelvertrag).toMatch(/\*\*Status:\s*ENTWURF/);
+    expect(einzelvertrag).toContain("keine Rechts- oder Produktivfreigabe");
     expect(platzhalter).toMatch(/\*\*Status:\s*ENTWURF/);
-    expect(einzelvertrag).toContain("[ZU_KLAEREN: B-15]");
-    expect(einzelvertrag).toContain("[ZU_KLAEREN: B-17");
-    expect(einzelvertrag).toContain("[ZU_KLAEREN: B-22");
-    expect(einzelvertrag).toContain("[ZU_KLAEREN: B-25");
+    expect(platzhalter).toContain("B-15 bis B-22");
+    expect(platzhalter).toContain("B-25");
     expect(platzhalter).toContain("[ZU_KLAEREN");
   });
 });

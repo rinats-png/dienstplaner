@@ -941,6 +941,8 @@ export async function lies() {
       einsatzAuswertungSchalter: false,
       einsatzNachweis: false,
       leitstandHinweise: false,
+      slaWartung: false,
+      preiswiedervorlage: false,
     });
   } else {
     auswertungSchalterSetzen(daten);

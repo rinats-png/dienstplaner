@@ -114,7 +114,7 @@ Die Marken in den fünf angezeigten Texten tragen eine Kennung. Sie bezeichnen n
 | B-12 | IONOS-Vertragsunterlagen: AVV V1.4 (09.12.2026), Anhänge 1/2 V4.6, VPS Linux L+ Spanien, Mail Basic & Webmail (01.01.2027 bestätigt) dokumentiert; offen: TOM/ISO-27001, Drittlandzugriffe (Q3), Vertragskette (Q1), Ziff. 10.4/12.6/Art. 9 (Q6/Q8) | Datenschutz § 10, AVV, VVT, TOM T-23 |
 | B-13 | Acronis-Sicherung (`Starter 100`, AES-256, 14 Vers. / 14d Governance-Modus dokumentiert); offen: geografische Standorte/Replikate (Q4), maximale Löschdauer (Q5), Supportzugriffseinschränkung (Q7), Schlüssel/Wiederherstellungsprobe (OP-02/OP-03); Roh-IP-Protokolle von Caddy und Hoster | Datenschutz § 3, § 10, AVV, VVT, Löschkonzept, Einzelvertrag |
 | B-14 | Betriebsmodus des Datenschutzlaufs in der Produktion | Löschkonzept |
-| B-15 bis B-22 | Preisstand 24.12.2026, Altbestand schützen. Zahlungsziel und Kulanz je 14 Kalendertage. Kein Nachteil durch Schweigen. Haftungsprüfung und Gerichtsstand vorbehalten. Export- und Verfügbarkeitsregeln im Vertragsentwurf. | AGB und Anlage S |
+| B-15 bis B-22 | Preisstand 24.12.2026 (BE-02, `2026-12-24`); Bestandsschutz für `2026-12-21`, `2026-12-19` und `2026-12-11`. Zahlungsziel und Kulanz je 14 Kalendertage. Kein Nachteil durch Schweigen. Haftungsprüfung und Gerichtsstand vorbehalten. Export- und Verfügbarkeitsregeln im Vertragsentwurf. | AGB und Anlage S |
 | B-23 | Ankündigung von Unterauftragnehmern 28 Tage, Erinnerung 14 und 3 Tage. Regelprüfung 28 Tage, Anlassprüfung kurzfristig | AVV § 6 und § 10 |
 | B-24 | Freiwillige, anonymisierte und widerrufliche Vergleiche | AVV § 1 |
 | B-25 | Elektronische Annahme durch Berechtigte mit Fassungs- und Preisnachweis | Einzelvertrag |

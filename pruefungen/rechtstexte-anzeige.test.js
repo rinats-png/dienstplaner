@@ -161,10 +161,12 @@ describe("Rechtstexte: Anzeigeliste", () => {
     expect(dsHtml).toContain("Google LLC");
     expect(dsHtml).toContain("Gemini Developer API");
     expect(dsHtml).toContain("55 Tage");
-    expect(dsHtml).toMatch(/optionale[\s\S]{0,400}7 Tage/i);
-    expect(dsHtml).toMatch(/kein Zero Data Retention|keine Zero-Data-Retention-Zusage/i);
-    expect(dsHtml).toMatch(/kein EU-Datenresidenz-Versprechen|keine ausschließliche EU-Datenresidenz-Zusage/i);
-    expect(dsHtml).toContain("business.safety.google/processorterms/");
+    /* OP-09: datenschutz.md beschreibt den tatsächlichen Paid-Services-Stand ohne 7-Tage-Löschzusage. */
+    expect(dsHtml).toMatch(/Interactions API bleibt aus/i);
+    expect(dsHtml).toMatch(/bis zu 55 Tage aufbewahren/i);
+    expect(dsHtml).toMatch(/nicht für allgemeines Modelltraining/i);
+    expect(dsHtml).toMatch(/ausschließliche Verarbeitung im EWR ist nicht zugesichert/i);
+    expect(dsHtml).toMatch(/Google-Auftragsverarbeitungszusatz/i);
     expect(dsHtml).not.toContain("Höchstspeicherfrist von 7 Tagen (bevorzugt Zero Data Retention mit 0 Tagen)");
     expect(dsHtml).not.toContain("Tag-6-Erinnerung und Tag-7-Auto-Pause");
 

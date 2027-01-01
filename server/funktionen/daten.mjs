@@ -1,6 +1,7 @@
 import { preisversionImMonat as vertragsPreisstand } from "../lib/preise.mjs";
 import { pruefePersonalzuwachs } from "../lib/personal-kulanz.mjs";
 import { exportantragStand, exportantragEinreichen } from "../lib/exportantrag.mjs";
+import { preisAktiv } from "../lib/preiswiedervorlage.mjs";
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
 import { csvExportAuditPruefen } from "../lib/csv-export-audit.mjs";
 import { FAHRZEIT_UNGUELTIG_CODE } from "../lib/fahrzeiten-wert.mjs";
@@ -3282,6 +3283,16 @@ async function behandeln(req, context, ctx) {
       /* W-B20 (FINDING-01): Angebot der Betreiberfreigabe-Liste über GET /api/bestand statt HTTP-404-Probe bei jedem Seitenwechsel. */
       const lohnfreigabeWartendG = s.rolle === "betreiber" && s.demo !== true && s.nurSicherung !== true
         && s.intelligence !== true && s.platzhalter !== true && s0.zweifaktor === true && lohnfreigabePersonAn();
+      /* OP-09: Angebot von SLA-Wartung & Preiswiedervorlage über GET /api/bestand statt 404-Probe beim Mounten. */
+      const slaWartungG = s.demo !== true && s.nurSicherung !== true && s.intelligence !== true
+        && s.platzhalter !== true && s.support !== true && sitzungsRolleBekannt(s.rolle)
+        && !(s.rolle === "betreiber" && (qaBetreiberRaum(s) || s0.zweifaktor !== true))
+        && vertragsdatenAn();
+      const preiswiedervorlageG = s0.zweifaktor === true && s.demo !== true && s.platzhalter !== true
+        && s.support !== true && s.nurSicherung !== true && s.intelligence !== true && !qaBetreiberRaum(s)
+        && ((s.rolle === "betreiber" && !!s.konto)
+          || (s.rolle === "leitung" && !!s.mandantId && s.person !== null && s.person !== undefined && darf(s.rolle, "org.edit")))
+        && preisAktiv();
       if (!mit && lesenMonat) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
       if (!mit) return antwort({ bestand: null, etag: null,
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
@@ -3289,7 +3300,9 @@ async function behandeln(req, context, ctx) {
         zweifaktor: s0.zweifaktor === true,
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
         ...(qaTestausgangG ? { qaTestausgang: true } : {}),
-        ...(lohnfreigabeWartendG ? { lohnfreigabeWartend: true } : {}) });
+        ...(lohnfreigabeWartendG ? { lohnfreigabeWartend: true } : {}),
+        ...(slaWartungG ? { slaWartung: true } : {}),
+        ...(preiswiedervorlageG ? { preiswiedervorlage: true } : {}) });
       /* Ein gespeicherter Altbestand ohne gültige qualifikationen-Liste wird
          nur in der Antwort angeglichen — kein Schreibvorgang beim Lesen. */
       const angeglichenG0 = personenAngleichen(mit.bestand);
@@ -3444,6 +3457,8 @@ async function behandeln(req, context, ctx) {
             } : {}),
         ...(qaTestausgangG ? { qaTestausgang: true } : {}),
         ...(lohnfreigabeWartendG ? { lohnfreigabeWartend: true } : {}),
+        ...(slaWartungG ? { slaWartung: true } : {}),
+        ...(preiswiedervorlageG ? { preiswiedervorlage: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerBestandG) ? { lohn: lohnSchalterFuer(s.rolle, eigenerBestandG) } : {}),
@@ -7333,8 +7348,6 @@ async function behandeln(req, context, ctx) {
         }
         const amU = new Date().toISOString();
         let rU;
-        if (aktionU === "annehmen" && preisU !== vertragsPreisstand(mU,heuteBerlin().slice(0,7)))
-          return antwort({fehler:"Die Preisfassung hat sich geändert. Bitte neu laden."},409);
         if (aktionU === "annehmen") rU = annehmen(lU.kette, { preisversion:preisU, person: String(s.person), am: amU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU });
         else if (aktionU === "kuendigen") {
           const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
@@ -7346,6 +7359,8 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kU, "abgewiesen", `Vertragsunterlagen ${aktionU}: ${rU.code}`, wer);
           return antwort({ fehler: rU.grund, code: rU.code }, rU.status);
         }
+        if (aktionU === "annehmen" && preisU !== vertragsPreisstand(mU,heuteBerlin().slice(0,7)))
+          return antwort({fehler:"Die Preisfassung hat sich geändert. Bitte neu laden.",code:"PREISVERSION"},409);
         try { await annahmeSchreibenVerankert(store, s.bestand, betriebU, rU.kette, ankerOptU); } catch {
           await protokoll("schreiben", kU, "fehler", `Vertragsunterlagen ${aktionU}: nicht schreibbar`, wer);
           return antwort({ fehler: "Das ließ sich nicht speichern. Nichts geändert." }, 503);
@@ -7412,19 +7427,16 @@ async function behandeln(req, context, ctx) {
             ...(kiDatenschutzZustimmung ? { kiDatenschutzZustimmung } : {}),
           })) });
         if (!schreibtS) return antwort(ansichtS(mS, hS.kette));
+        let annahmeKetteS = null;
         if (schreibtS && anfrageS !== true) {
           const lS = await annahmeLesenVerankert(store, s.bestand, betriebS, { mitAnker: true });
           if (!lS.ok)
             return antwort({ fehler: "Die gespeicherten Vertragsunterlagen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
-          const aktuell = freigegebeneUnterlagen();
-          if (!aktuell || !lS.kette.some(e => e.art === "annahme" && e.fassung === aktuell.fassung
-            && aktuell.dokumente.every((d,i) => e.dokumente?.[i]?.id === d.id && e.dokumente[i].sha256 === d.sha256))) {
-            return antwort({fehler:"Bitte zuerst die aktuellen Vertragsunterlagen prüfen und annehmen.",code:"ANNAHME_FEHLT"},409);
-          }
           if (offeneKuendigung(lS.kette, vS.vertrag, kontextS.heute))
             return antwort({ fehler: "Es liegt eine offene Kündigung vor. Selbstbuchung ist nicht möglich.", code: "OFFENE_KUENDIGUNG" }, 409);
           if (typeof vS.vertrag.vertragsendeAm === "string" && kontextS.heute >= vS.vertrag.vertragsendeAm)
             return antwort({ fehler: "Der Vertrag ist beendet. Selbstbuchung ist nicht möglich.", code: "VERTRAG_BEENDET" }, 409);
+          annahmeKetteS = lS.kette;
         }
         const kiDsPflichtS = bereichS === "intelligence" && zuS !== null && anfrageS !== true;
         const auftragS = {
@@ -7460,6 +7472,12 @@ async function behandeln(req, context, ctx) {
         }
         if (preisS !== rS.preisNeu)
           return antwort({ fehler: "Der Preis hat sich geändert. Bitte prüfe ihn neu. Nichts gebucht.", code: "PREIS_GEAENDERT" }, 409);
+        const aktuell = freigegebeneUnterlagen();
+        if (!aktuell || !annahmeKetteS || !annahmeKetteS.some((e) => e.art === "annahme" && e.fassung === aktuell.fassung
+          && Array.isArray(e.dokumente) && e.dokumente.length === aktuell.dokumente.length
+          && aktuell.dokumente.every((d, i) => e.dokumente[i]?.id === d.id && e.dokumente[i].sha256 === d.sha256))) {
+          return antwort({ fehler: "Bitte zuerst die aktuellen Vertragsunterlagen prüfen und annehmen.", code: "ANNAHME_FEHLT" }, 409);
+        }
         const ketteS = historieAnhaengen(hS.kette, {
           ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu,
           ...(kiDsWertS ? { kiDatenschutzZustimmung: kiDsWertS } : {}),

@@ -226,6 +226,7 @@ beforeEach(() => {
 afterAll(async () => {
   storeHook.intercept = null;
   if (E) E.standFuerPruefungen(null);
+  if (VA_MOD) VA_MOD.unterlagenFuerPruefungen(null);
   if (SB) SB.selbstbuchungFuerPruefungen(false);
   vi.useRealTimers();
   await hintergrundAbwarten?.();
@@ -566,6 +567,12 @@ describe("Selbstbedienungs-Kette E2E (02.04 -> 02.03 -> 02.05/03.03 -> 05.02)", 
       nach: "aktiv", am: heuteTag, heute: heuteTag, durch: "betreiber-synth", vertragsbeginn: heuteTag,
     }).vertrag;
     await VA.vertragSchreiben(laden(), v, { mitAnker: true });
+    const FREI_W9 = { fassung: "W9-SB-1", dokumente: [{ id: "agb", sha256: "a".repeat(64) }, { id: "avv", sha256: "b".repeat(64) }] };
+    VA_MOD.unterlagenFuerPruefungen(FREI_W9);
+    const { annahmeSchreibenVerankert } = await import("../server/lib/vertragsannahme-anker.mjs");
+    const aKW9 = VA_MOD.annehmen([], { person: mandant1.personen[0].id, am: new Date().toISOString(), fassung: FREI_W9.fassung, dokumente: FREI_W9.dokumente, vertretungsberechtigt: true });
+    if (!aKW9.ok) throw new Error(`Annahme-Seed fehlgeschlagen: ${aKW9.code}`);
+    await annahmeSchreibenVerankert(laden(), raum1, mandant1.id, aKW9.kette, { mitAnker: true });
     await B.bestandSchreiben(
       laden(),
       raum1,

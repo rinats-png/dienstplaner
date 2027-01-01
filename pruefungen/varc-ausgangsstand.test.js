@@ -78,7 +78,7 @@ const KETTE = Object.freeze({
   c2Rueckfall: "R", protokollDirekt: "R", cFreigeben: "R",
   /* A */
   anfrageMerken: "A", anfragePruefen: "A", bestandLesenStreng: "A", bestandSchreiben: "A", erstleitungRegimeVermerken: "A",
-  platzhalterPersonen: "A", sicherungAnlegen: "A", unveraenderteScherben: "A", istNachfolger: "A", schreibvorgangMerken: "A",
+  platzhalterPersonen: "A", pruefePersonalzuwachs: "A", sicherungAnlegen: "A", unveraenderteScherben: "A", istNachfolger: "A", schreibvorgangMerken: "A",
   zustellpruefungImStoreBelegt: "A",
   /* A, C2: Auswahl lesen und über den Segmentschreiber mit Parität schreiben */
   teilwegAuswahl: "A", bestandLesenAuswahlStreng: "A", teilwegTeile: "A", teileSchreiben: "A",

@@ -23,10 +23,10 @@ const TOR_MUSTER = /\b(raumTor|raumBedienbar|raumFreigabe|bestandVorFreigabe)\b/
 const ZENTRAL_MUSTER = /\bsitzungsRaumTor\b/;
 
 /** Mit eigener Freigabe-Prüfung (Löschbuch). */
-const TOR = ["daten", "einladung", "kalender", "planhistorie", "rueckmeldung", "zustellung"];
+const TOR = ["daten", "einladung", "kalender", "planhistorie", "rueckmeldung", "sla-wartung", "zustellung"];
 /** BE-E7b: mit der zentralen Prüfung `sitzungsRaumTor` (seit der Betreiberentscheidung 16.12.2026, Variante B). */
 const ZENTRAL = ["altplan", "altplan-upload", "altplan-zuordnungen", "ausfallvorschlag", "branchenregelwerke", "dienstmodell", "einladung-stapel", "einrichtungszugriff", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
-  "import", "lagerwellen", "mitbestimmung", "nachrichtenwerkstatt", "personalansatz", "planaenderungen", "planvorschlag-erklaerung", "preisverwaltung", "qa-testausgang", "rabatte", "regel-erklaerer", "revierkontrolle", "schichtmodell-analyse", "supportzugriff", "tarifwechsel", "tourenplan", "vertretung", "wechselschicht", "zahlungsstatus"];
+  "import", "lagerwellen", "mitbestimmung", "nachrichtenwerkstatt", "personalansatz", "planaenderungen", "planvorschlag-erklaerung", "preisverwaltung", "preiswiedervorlage", "qa-testausgang", "rabatte", "regel-erklaerer", "revierkontrolle", "schichtmodell-analyse", "supportzugriff", "tarifwechsel", "tourenplan", "vertretung", "wechselschicht", "zahlungsstatus"];
 /** Ohne Prüfung; je Eintrag der Grund. */
 const OFFEN = {
   abrechnung: "Nur-Betreiber-Rechnungsautomatisierung (WR-07 / Track B) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",

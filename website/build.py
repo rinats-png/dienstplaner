@@ -5,7 +5,7 @@ CENTRIC — Website-Generator.
 Erzeugt die vollständige statische Website nach dist/.
 Aufruf:  python3 build.py
 """
-import datetime, json, math, os, re, shutil, sys
+import datetime, hashlib, json, math, os, re, shutil, sys
 
 # Quelle und Ergebnis liegen getrennt: Hier neben build.py stehen nur die
 # Eingaben (Schrift Geist, Marken-SVGs, Icons, horizont.svg), unter dist/ entsteht alles, was
@@ -3357,7 +3357,7 @@ Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.
 [Entwurfshinweis: Vertragslaufzeit und Kündigungsfrist unterliegen der abschließenden Festlegung vor Vertragsaufnahme]</p>
 
 <h2>§ 6 Verfügbarkeit</h2>
-<p>Für entsprechend vereinbarte Verträge sind 99,5 % Verfügbarkeit je Betrieb und Kalenderjahr vorgesehen, anteilig während der Vertragslaufzeit. Reguläre Wartung wird mindestens 48 Stunden vorher angekündigt. Höchstens vier Stunden tatsächlicher geplanter Ausfall pro Kalendermonat sind ausgenommen. Dringende Sicherheitsmaßnahmen werden unverzüglich mitgeteilt. Keine automatische Vertragsstrafe oder Gutschrift. Bestehende Kundenrechte bleiben erhalten.</p>
+<p>Verfügbarkeit und Wartung werden im Einzelvertrag vereinbart. Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet. Keine RPO-/RTO-Zusage.</p>
 
 <h2>§ 7 Pflichten des Kunden</h2>
 <p>Verantwortung für Daten, Zugänge, Arbeits-, Tarif- und Mitbestimmungsrecht liegt beim
@@ -3379,18 +3379,18 @@ Google-AVV-Abschlussdatum unterstellt.</p>
 
 <h2>§ 10 Änderungen</h2>
 <p>Wesentliche Vertrags- oder Preisänderungen nur mit ausdrücklicher Zustimmung;
-Schweigen führt weder zu Zustimmung noch zu Verzug, Sperrung oder Kündigung. Ungeklärte Vorgänge besprechen wir persönlich.</p>
+Zustimmungsfiktion AGB-rechtlich zu prüfen.</p>
 
 <h2>§ 11 Export und Vertragsende</h2>
 <p>Export in CSV/JSON; Data-Act-Rechte bleiben unberührt. Löschung nach Weisung, soweit
 belegt (Bestätigung nur über erfolgte Löschungen mit Ausnahmen). Sicherungskopien bis
-zwölf monatliche Stände nach tatsächlichem Sicherungsplan. Regulär 30 Tage Lesen und Export, nach persönlicher Genehmigung einmalig bis zu 14 zusätzliche Tage kostenfrei. Löschziel Tag 60, vorbehaltlich zulässiger Fristen. Erinnerungen 14 und drei Tage vor Exportende, Warnung sieben Tage vor zulässiger Löschung. Aufbewahrungspflichten unberührt.</p>
+zwölf monatliche Stände; keine 60-Tage-Zusage. Aufbewahrungspflichten unberührt.</p>
 
 <h2>§ 12 Nutzungsrechte</h2>
 <p>Nicht ausschließliches Nutzungsrecht für die Vertragslaufzeit; Daten bleiben beim Kunden.</p>
 
 <h2>§ 13 Schlussbestimmungen</h2>
-<p>Deutsches Recht ohne UN-Kaufrecht; Gerichtsstand am Unternehmenssitz nur soweit gesetzlich zulässig.
+<p>Deutsches Recht ohne UN-Kaufrecht; Gerichtsstand Sitz des Anbieters (Kaufleute).
 Salvatorische Regelung.</p>
 <p class="klein muster">Hinweis: Diese Vertragsbedingungen werden derzeit abschließend
 geprüft und gelten erst mit ausdrücklicher Einbeziehung bei Vertragsschluss.</p>
@@ -5618,26 +5618,33 @@ def main():
 
     # OP-09. Nur die ausdrücklich redaktionell veröffentlichte Ausgabe übernehmen.
     # Vorher bleiben die bisherigen öffentlichen Seiten einschließlich B-04 bestehen.
-    from pathlib import Path as RechtPfad
-    from hashlib import sha256 as recht_sha
-    from html import escape as text_html
-    quelle_recht = RechtPfad(QUELLE).parent
-    ausgabe = json.loads((quelle_recht / "src/lib/rechtstext-ausgabe.json").read_text(encoding="utf-8"))
-    stand = ausgabe["stand"]
+    quelle_recht = os.path.dirname(QUELLE)
+    ausgabe_pfad = os.path.join(quelle_recht, "src", "lib", "rechtstext-ausgabe.json")
+    if os.path.lexists(ausgabe_pfad):
+        with open(ausgabe_pfad, encoding="utf-8") as _rf:
+            ausgabe = json.load(_rf)
+        stand = ausgabe["stand"]
+    else:
+        ausgabe = {}
+        stand = None
     if stand is not None:
-        if not re.fullmatch(r"R[0-9][0-9.]{0,20}-[0-9a-f]{8}", stand):
+        if not isinstance(stand, str) or not re.fullmatch(r"R[0-9][0-9.]{0,20}-[0-9a-f]{8}", stand):
             raise ValueError("Ungültige Rechtstextfassung")
         namen = {"impressum": "Impressum", "datenschutz": "Datenschutzerklärung",
                  "agb": "Allgemeine Geschäftsbedingungen", "avv": "Auftragsverarbeitung"}
         recht_links = " · ".join(f'<a href="{k}.html">{v}</a>' for k, v in namen.items())
+        text_html = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#x27;")
         for kennung, titel in namen.items():
             datei = "auftragsverarbeitung" if kennung == "avv" else kennung
-            roh = (quelle_recht / "rechtliches" / (datei + ".md")).read_bytes()
-            if (recht_sha(roh).hexdigest() != ausgabe["dateien"][kennung]["sha256"]
-                    or roh != (quelle_recht / "rechtliches/fassungen" / stand / (kennung + ".md")).read_bytes()):
+            with open(os.path.join(quelle_recht, "rechtliches", datei + ".md"), "rb") as _rf:
+                roh = _rf.read()
+            with open(os.path.join(quelle_recht, "rechtliches", "fassungen", stand, kennung + ".md"), "rb") as _ff:
+                fassung_roh = _ff.read()
+            if hashlib.sha256(roh).hexdigest() != ausgabe["dateien"][kennung]["sha256"] or roh != fassung_roh:
                 raise ValueError("Nicht abgezeichnete Änderung an " + kennung)
             download = kennung + "-" + stand + ".md"
-            (RechtPfad(OUT) / download).write_bytes(roh)
+            with open(os.path.join(OUT, download), "wb") as _df:
+                _df.write(roh)
             inhalt = []
             for zeile in roh.decode("utf-8").splitlines():
                 h = re.match(r"^(#{1,4}) (.+)$", zeile)

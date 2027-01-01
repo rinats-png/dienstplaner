@@ -98,17 +98,15 @@
     },
     "CENTRIC_SLA_WARTUNGSMAIL": {
       "klasse": "schalter-aus",
-      "werteform": "genau true (sonst aus; benötigt CENTRIC_VERTRAGSDATEN=true und !qaModusAktiv())",
       "typ": "boolean",
       "default": false,
-      "quelle": "server/lib/sla-ablage.mjs (OP-09: Mailversand für SLA-Wartungsankündigungen und Störungshinweise; Vorgabe false, nur genau true)"
+      "quelle": "server/lib/sla-ablage.mjs (OP-09: Mailversand für SLA-Wartungsankündigungen und Störungshinweise; Vorgabe false, nur genau true; benötigt CENTRIC_VERTRAGSDATEN=true und !qaModusAktiv())"
     },
     "CENTRIC_VERTRAGSBENACHRICHTIGUNG": {
       "klasse": "schalter-aus",
-      "werteform": "genau true (sonst aus; benötigt CENTRIC_VERTRAGSDATEN=true und !qaModusAktiv())",
       "typ": "boolean",
       "default": false,
-      "quelle": "server/lib/vertragsereignis-anschluss.mjs, server/lib/vertrags-benachrichtigung.mjs (OP-09: automatischer Versand vertragsbezogener Ereignisse; Vorgabe false, nur genau true)"
+      "quelle": "server/lib/vertragsereignis-anschluss.mjs, server/lib/vertrags-benachrichtigung.mjs (OP-09: automatischer Versand vertragsbezogener Ereignisse; Vorgabe false, nur genau true; benötigt CENTRIC_VERTRAGSDATEN=true und !qaModusAktiv())"
     },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",

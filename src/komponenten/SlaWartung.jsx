@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Btn, Card, CardHead, Field, Inp, Sel, Laden, Leer } from "../ui/bausteine.jsx";
 import { slaRuf, zugangsdaten } from "../speicher.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { mitFrischemBetreiberFaktorAntwort } from "../lib/betreiber-faktor-prompt.js";
 
 const namen = { wartung: "Wartung", sicherheit: "Dringende Sicherheitswartung", ohne: "Unterbrechungsfreie Aktualisierung",
@@ -17,8 +18,10 @@ function zeitraum(e) {
 }
 
 export function Wartungshinweis() {
+  const aktivSchalter = auswertungAn("slaWartung");
   const [liste, setzen] = useState([]);
   useEffect(() => {
+    if (!aktivSchalter) { setzen([]); return; }
     let aktiv = true, lauf = false;
     const sitzung = zugangsdaten();
     async function laden() {
@@ -34,8 +37,8 @@ export function Wartungshinweis() {
     const takt = setInterval(laden, 60000);
     document.addEventListener("visibilitychange", laden);
     return () => { aktiv = false; clearInterval(takt); document.removeEventListener("visibilitychange", laden); };
-  }, []);
-  return liste.length ? <aside aria-label="Betriebshinweise" aria-live="polite">
+  }, [aktivSchalter]);
+  return aktivSchalter && liste.length ? <aside aria-label="Betriebshinweise" aria-live="polite">
     {liste.map((e) => <p key={e.id}>{zeitraum(e)}{e.beginn ? " · läuft" : ""}</p>)}
   </aside> : null;
 }
@@ -132,6 +135,7 @@ function Eingabe({ daten, alarme, speichern, laeuft }) {
 }
 
 export function SlaWartung({ betreiber = false, alarme = [] }) {
+  const aktivSchalter = auswertungAn("slaWartung");
   const [jahr, setJahr] = useState(aktuell);
   const [ziele, setZiele] = useState(null);
   const [wahl, setWahl] = useState("");
@@ -162,9 +166,11 @@ export function SlaWartung({ betreiber = false, alarme = [] }) {
     finally { if (n === nummer.current) setLaeuft(false); }
   }
   useEffect(() => {
+    if (!aktivSchalter) return;
     void laden(null, "", aktuell());
     return () => { nummer.current++; };
-  }, []);
+  }, [aktivSchalter]);
+  if (!aktivSchalter) return null;
   return <Card still>
     <CardHead right={<Btn disabled={laeuft} onClick={() => laden(null)}>Neu laden</Btn>}>Verfügbarkeit und Wartung</CardHead>
     {betreiber && ziele && <>

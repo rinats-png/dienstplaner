@@ -113,7 +113,7 @@ describe("EinwilligungFeld (Barrierefreiheit)", () => {
     const h = feld();
     expect(h).toMatch(/<input id="t" type="checkbox"/);
     expect(h).toContain('aria-required="true"');
-    expect(h).toMatch(/<label for="t"[^>]*>Ich habe die Allgemeinen Geschäftsbedingungen und die Datenschutzerklärung gelesen und nehme sie an\./);
+    expect(h).toMatch(/<label for="t"[^>]*>Ich akzeptiere die Allgemeinen Geschäftsbedingungen und habe die Datenschutzerklärung zur Kenntnis genommen\./);
     expect(h).toMatch(/width:20px;height:20px/);
     expect(h).not.toContain("aria-invalid");
   });

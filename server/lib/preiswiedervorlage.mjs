@@ -25,8 +25,15 @@ export class PreisFehler extends Error {}
 export function voraus(ok, text) {
   if (!ok) throw new PreisFehler(text);
 }
+const hatSteuerOderKlammer = (s) => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f || c === 0x3c || c === 0x3e) return true;
+  }
+  return false;
+};
 const eingabe = (wert, max = 500) => {
-  voraus(typeof wert === "string" && wert.trim() && wert.length <= max && !/[\x00-\x1f<>]/.test(wert),
+  voraus(typeof wert === "string" && wert.trim() && wert.length <= max && !hatSteuerOderKlammer(wert),
     "Bitte alle benötigten Angaben ohne Steuerzeichen ausfüllen.");
   return wert.trim();
 };
@@ -40,9 +47,10 @@ export async function preisKontext(store, raum, mandantId) {
   const heute = betriebstag();
   const v = await vertragLesen(store, raum, mandantId, { mitAnker: true });
   const a = await annahmeLesenVerankert(store, raum, mandantId, { mitAnker: true });
-  const vertrag = v.vertrag;
   const frei = freigegebeneUnterlagen();
-  voraus(frei && v.ok && a.ok && vertrag?.status === "aktiv" && vertrag.vertragsbeginn && vertrag.vertragsbeginn <= heute
+  if (!frei || !v.ok || !a.ok) throw new PreisFehler("Kein offener, aktiver Vertrag.");
+  const vertrag = v.vertrag;
+  voraus(vertrag?.status === "aktiv" && vertrag.vertragsbeginn && vertrag.vertragsbeginn <= heute
     && !vertrag.vertragsendeAm && !offeneKuendigung(a.kette, vertrag, heute), "Kein offener, aktiver Vertrag.");
   const { bestand } = await bestandLesenStreng(store, raum);
   const liste = bestand?.mandanten?.filter(m => String(m.id) === mandantId);

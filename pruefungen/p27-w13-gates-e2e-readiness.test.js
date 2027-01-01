@@ -45,7 +45,7 @@ const pngSynthetisch = () => Buffer.concat([
 
 let wurzel, zustand, laden, daten, regHandler, uploadMod;
 let B, K, ZF, BZ, sitzungAnlegen, schutz, grenzenAlt, A;
-let EW, REG_SCHALTER, VA_M, SB, RR, RRA, VS, VSA, L, ZA, PL, KS, SCHEMAS;
+let EW, REG_SCHALTER, VA_M, VAA, SB, RR, RRA, VS, VSA, L, ZA, PL, KS, SCHEMAS;
 let UPLOAD_ADAPTER, UPLOAD_DIENST, UPLOAD_SCAN_TEST, QUAR_SPEICHER, LOKAL_PIPE;
 let nr = 0;
 
@@ -195,6 +195,7 @@ beforeAll(async () => {
   EW = await import("../server/lib/einwilligung.mjs");
   REG_SCHALTER = await import("../server/lib/registrierung-schalter.mjs");
   VA_M = await import("../server/lib/vertragsannahme.mjs");
+  VAA = await import("../server/lib/vertragsannahme-anker.mjs");
   SB = await import("../server/lib/selbstbuchung.mjs");
   RR = await import("../server/lib/regelregister.mjs");
   RRA = await import("../server/lib/regelregister-ablage.mjs");
@@ -233,13 +234,14 @@ afterEach(async () => {
   VA_M.unterlagenFuerPruefungen(null);
   SB.selbstbuchungFuerPruefungen(false);
   vi.setSystemTime(new Date(JETZT));
-  for (const praefix of ["vertrag", "selbstbuchung:", "regelregister:"]) {
+  for (const praefix of ["vertrag", "vertragsannahme:", "selbstbuchung:", "regelregister:"]) {
     for (const b of (await laden().list({ prefix: praefix })).blobs) {
       await laden().delete(b.key);
     }
   }
   await rm(path.join(zustand, RR.REGISTER_ANKER_DATEI), { force: true });
   await rm(path.join(zustand, VSA.VERTRAG_ANKER_DATEI), { force: true });
+  await rm(path.join(zustand, VAA.ANNAHME_ANKER_DATEI), { force: true });
 });
 
 describe("P27-W13 Teil 1: Produktions-Defaults strikt geschlossen (fail-closed)", () => {
@@ -444,9 +446,11 @@ describe("P27-W13 Teil 3: Vertragsannahme-Kette & Vertragsanker (/api/vertragsun
     expect(manipuliert.json.code).toBe("FASSUNG");
 
     // Gueltige Annahme -> Kuendigung -> Duplikat abgewiesen -> Ruecknahme
+    const vaStand = await anfrage(daten, "/api/vertragsunterlagen", { methode: "GET", token: tL });
+    expect(vaStand.status).toBe(200);
     const ok1 = await anfrage(daten, "/api/vertragsunterlagen", {
       token: tL,
-      rumpf: { aktion: "annehmen", ...FREI, vertretungsberechtigt: true },
+      rumpf: { aktion: "annehmen", preisversion: vaStand.json.preisversion, ...FREI, vertretungsberechtigt: true },
     });
     expect(ok1.status).toBe(200);
     expect(ok1.json.historie).toHaveLength(1);
@@ -454,7 +458,7 @@ describe("P27-W13 Teil 3: Vertragsannahme-Kette & Vertragsanker (/api/vertragsun
 
     const dup = await anfrage(daten, "/api/vertragsunterlagen", {
       token: tL,
-      rumpf: { aktion: "annehmen", ...FREI, vertretungsberechtigt: true },
+      rumpf: { aktion: "annehmen", preisversion: vaStand.json.preisversion, ...FREI, vertretungsberechtigt: true },
     });
     expect(dup.status).toBe(409);
     expect(dup.json.code).toBe("SCHON_ANGENOMMEN");
@@ -597,7 +601,12 @@ describe("P27-W13 Teil 5: Selbstbuchung (/api/selbstbuchung)", () => {
 
     process.env.CENTRIC_VERTRAGSDATEN = "true";
     process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG = "true";
+    const FREI_SB = { fassung: "W13-SB-1", dokumente: [{ id: "agb", sha256: HASH_AGB }, { id: "avv", sha256: HASH_AVV }] };
+    VA_M.unterlagenFuerPruefungen(FREI_SB);
     SB.selbstbuchungFuerPruefungen(true);
+    const aK = VA_M.annehmen([], { person: "l1", am: new Date().toISOString(), fassung: FREI_SB.fassung, dokumente: FREI_SB.dokumente, vertretungsberechtigt: true });
+    if (!aK.ok) throw new Error(`Annahme-Seed fehlgeschlagen: ${aK.code}`);
+    await VAA.annahmeSchreibenVerankert(laden(), "w13-sb", "m1", aK.kette, { mitAnker: true });
 
     expect((await anfrage(daten, "/api/selbstbuchung", { methode: "GET" })).status).toBe(401);
     expect((await anfrage(daten, "/api/selbstbuchung", { methode: "GET", token: tP })).status).toBe(403);

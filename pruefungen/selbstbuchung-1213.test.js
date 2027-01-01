@@ -14,7 +14,11 @@ import { AKTUELLE_PREISVERSION, PREISVERSION_2027 } from "../server/lib/preise.m
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-12T09:00:00Z";
-let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, VS, VA, SB, IB, FL;
+let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, VS, VA, VA_M, VAA, SB, IB, FL;
+const FREI_SB = Object.freeze({
+  fassung: "SB-1",
+  dokumente: [{ id: "agb", sha256: "a".repeat(64) }, { id: "avv", sha256: "b".repeat(64) }],
+});
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-sb-"));
@@ -35,6 +39,8 @@ beforeAll(async () => {
   A = await import("../src/App.jsx");
   VS = await import("../server/lib/vertragsstatus.mjs");
   VA = await import("../server/lib/vertragsstatus-ablage.mjs");
+  VA_M = await import("../server/lib/vertragsannahme.mjs");
+  VAA = await import("../server/lib/vertragsannahme-anker.mjs");
   SB = await import("../server/lib/selbstbuchung.mjs");
   IB = await import("../server/lib/intelligence-buchung.mjs");
   FL = await import("../src/ansichten/lohnfreigabe-freigaben.jsx");
@@ -48,11 +54,13 @@ afterEach(async () => {
   delete process.env.CENTRIC_VERTRAGSDATEN;
   delete process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG;
   delete process.env.CENTRIC_SELBSTBUCHUNG_FREIGABE;
+  VA_M.unterlagenFuerPruefungen(null);
   SB.selbstbuchungFuerPruefungen(false);
   vi.setSystemTime(new Date(JETZT));
-  for (const praefix of ["vertrag", "selbstbuchung:"])
+  for (const praefix of ["vertrag", "vertragsannahme:", "selbstbuchung:"])
     for (const b of (await laden().list({ prefix: praefix })).blobs) await laden().delete(b.key);
   await rm(path.join(zustand, VA.VERTRAG_ANKER_DATEI), { force: true });
+  await rm(path.join(zustand, VAA.ANNAHME_ANKER_DATEI), { force: true });
 });
 
 let nr = 0;
@@ -84,10 +92,15 @@ const haus = async (raum, aendern = {}, { vertrag = true } = {}) => {
     let v = VS.vertragAnlegen({ raum, mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
     v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
     await VA.vertragSchreiben(laden(), v, { mitAnker: true });
+    if (VA_M.freigegebeneUnterlagen()) {
+      const aK = VA_M.annehmen([], { person: "l1", am: new Date().toISOString(), fassung: FREI_SB.fassung, dokumente: FREI_SB.dokumente, vertretungsberechtigt: true });
+      if (!aK.ok) throw new Error(`Annahme-Seed fehlgeschlagen: ${aK.code}`);
+      await VAA.annahmeSchreibenVerankert(laden(), raum, "m1", aK.kette, { mitAnker: true });
+    }
   }
 };
 const gespeichert = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0];
-const offen = () => { process.env.CENTRIC_VERTRAGSDATEN = "true"; process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG = "true"; SB.selbstbuchungFuerPruefungen(true); };
+const offen = () => { process.env.CENTRIC_VERTRAGSDATEN = "true"; process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG = "true"; VA_M.unterlagenFuerPruefungen(FREI_SB); SB.selbstbuchungFuerPruefungen(true); };
 const holen = (t) => anfrage("/api/selbstbuchung", { methode: "GET", token: t });
 const senden = (t, rumpf) => anfrage("/api/selbstbuchung", { token: t, rumpf });
 const option = (r, bereich, zu) => r.optionen.find((o) => o.bereich === bereich && o.zu === zu);
@@ -229,6 +242,8 @@ describe("Selbstbuchung", () => {
       vi.resetModules();
       const origBestand = await import("../server/lib/bestand.mjs");
       const origSB = await import("../server/lib/selbstbuchung.mjs");
+      const origVA = await import("../server/lib/vertragsannahme.mjs");
+      origVA.unterlagenFuerPruefungen(FREI_SB);
       origSB.selbstbuchungFuerPruefungen(true);
       vi.doMock("../server/lib/bestand.mjs", () => ({
         ...origBestand,
@@ -259,6 +274,7 @@ describe("Selbstbuchung", () => {
       expect(logs).toContain("bereich=intelligence");
       expect(logs).toContain("ROLLBACK_IO_ERROR");
       expect(logs).not.toContain(t);
+      origVA.unterlagenFuerPruefungen(null);
       origSB.selbstbuchungFuerPruefungen(false);
     } finally {
       vi.doUnmock("../server/lib/bestand.mjs");

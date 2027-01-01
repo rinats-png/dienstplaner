@@ -547,10 +547,31 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
        Registrierung und Passwortlink), nur nach einladungAusstellen (Rolle, Mandant, Bremse); das Token liegt nie in der Ablage und wird der Leitung nie gezeigt.
        Rechnungsversand (PR #924, geprüft 28.12.): abrechnung/rechnung-versand-archiv.mjs versendet ausschließlich Kundenrechnungen an die im
        Kundenstamm hinterlegte Rechnungsadresse (nie person.email, nie Zugangsdaten/Codes), hinter harter Sperre AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false,
-       mit empfaengerAdressePruefen(), Header-Injection-Schutz, Idempotenz- und Retry-Limit. */
+       mit empfaengerAdressePruefen(), Header-Injection-Schutz, Idempotenz- und Retry-Limit.
+       OP-09 (geprüft 01.01.): preiserinnerungen.mjs (nur über preiswiedervorlage.mjs kontaktAdresse()/adresseBestaetigt + adressBindung bzw.
+       internerAlarmEmpfaengerPruefen mit Allowlist), sla-ablage.mjs (Schalter CENTRIC_SLA_WARTUNGSMAIL, nur kontaktPaar() mit bestaetigtAm()),
+       vertragsereignis-lauf.mjs (nur kontaktPaar() mit bestaetigtAm(), Abgleich vor Versand) und vertragsereignis-anschluss.mjs
+       (Schalter CENTRIC_VERTRAGSBENACHRICHTIGUNG, interne Alarme nur über internerAlarmEmpfaengerPruefen mit Allowlist ohne Vertragsdaten). */
     expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/abrechnung/rechnung-versand-archiv.mjs", "server/lib/alarm-kanaele.mjs", "server/lib/einladung-stapel.mjs",
       "server/lib/kontofaktor-benachrichtigung.mjs", "server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
-      "server/lib/registrierung.mjs", "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs"]);
+      "server/lib/preiserinnerungen.mjs", "server/lib/registrierung.mjs", "server/lib/sla-ablage.mjs",
+      "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs", "server/lib/vertragsereignis-anschluss.mjs",
+      "server/lib/vertragsereignis-lauf.mjs"]);
+    /* OP-09 Mail-Wächter: nie person.email/p.email, immer Bestätigungs- oder Allowlist-Prüfung. */
+    for (const op09Datei of [
+      "server/lib/preiserinnerungen.mjs",
+      "server/lib/sla-ablage.mjs",
+      "server/lib/vertragsereignis-anschluss.mjs",
+      "server/lib/vertragsereignis-lauf.mjs",
+    ]) {
+      const code = (await readFile(path.join(WURZEL, op09Datei), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      expect(code, op09Datei).not.toMatch(/\bperson\.email\b|\bp\.email\b/);
+    }
+    expect(await readFile(path.join(WURZEL, "server/lib/sla-ablage.mjs"), "utf8")).toContain("bestaetigtAm(");
+    expect(await readFile(path.join(WURZEL, "server/lib/preiserinnerungen.mjs"), "utf8")).toContain("internerAlarmEmpfaengerPruefen(");
+    expect(await readFile(path.join(WURZEL, "server/lib/preiserinnerungen.mjs"), "utf8")).toContain("kontaktAdresse(");
+    expect(await readFile(path.join(WURZEL, "server/lib/vertragsereignis-anschluss.mjs"), "utf8")).toContain("internerAlarmEmpfaengerPruefen(");
+    expect(await readFile(path.join(WURZEL, "server/lib/vertragsereignis-lauf.mjs"), "utf8")).toContain("kontakte(v)");
     /* Rechnungsversand: nie person.email, harte Live-Sperre false, Empfängerprüfung Pflicht. */
     const rvCode = (await readFile(path.join(WURZEL, "server/lib/abrechnung/rechnung-versand-archiv.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(rvCode).not.toMatch(/\bperson\.email\b|\bp\.email\b/);

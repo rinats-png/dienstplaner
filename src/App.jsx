@@ -2173,8 +2173,8 @@ function AppInnen() {
       <div>
         {/* B-P2: Auch am Telefon sagt die Leiste, dass ein gespeicherter Stand ohne Verbindung gezeigt wird.
             B-P3: ebenso die Leiste „Nicht gespeichert“ (gescheitertes Speichern). */}
-        <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
-          hinweise={<>{!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />} <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
+        {!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />}<MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
+          hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
           aufRechner={(ziel) => { setRechnerAnsicht(true); if (typeof ziel === "string") setView(ziel); }} />
       </div>
       {konfliktBlock}<AnsichtFehlerSchutz kompakt resetKey={einf ? "einf" : ""}><Suspense fallback={<AnsichtLadehinweis kompakt />}>{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}</Suspense></AnsichtFehlerSchutz>

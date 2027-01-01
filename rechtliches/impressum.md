@@ -4,7 +4,7 @@
 
 Angaben nach § 5 Digitale-Dienste-Gesetz (DDG; Norm am 2026-11-07 über gesetze-im-internet.de gegengeprüft, siehe `rechtsquellen.md`).
 
-CENTRIC Dienstplanung wird als Einzelunternehmen in Münster (Hessen) geführt. Das Angebot richtet sich an Unternehmer einschließlich Einzelunternehmern für ihre geschäftliche Tätigkeit.
+Anschrift und Kontaktwege entsprechen dem Website-Impressum (`website/build.py`). CENTRIC Dienstplanung wird als Einzelunternehmen in Münster (Hessen) geführt. Das Angebot richtet sich an Unternehmer einschließlich Einzelunternehmern für ihre geschäftliche Tätigkeit.
 
 ## Diensteanbieter
 
@@ -54,7 +54,7 @@ Die von uns erstellten Inhalte und Werke unterliegen dem deutschen Urheberrecht.
 ## Prüfliste vor Veröffentlichung
 
 - [OFFEN: Inhaber, Anschrift, Geschäftsbeginn und gegebenenfalls Zulassungs- oder Berufsangaben vor Veröffentlichung persönlich bestätigen.]
-- Der Empfang von E-Mails ist belegt. [OFFEN: Erreichbarkeit der angegebenen Telefonnummer mit Datum und Ergebnis bestätigen.]
+- Der Empfang von E-Mails ist belegt. [OFFEN: Erreichbarkeit der angegebenen Telefonnummer mit Datum und Ergebnis bestätigen (B-02).]
 - Register und amtliche Kennungen im Abschnitt „Register und Steuer“ nachtragen. Die persönliche Steuernummer gehört nicht ins Impressum.
 - [OFFEN: Anwendbarkeit von § 18 Abs. 2 MStV und § 36 VSBG sowie Pflichtangaben nach § 5 DDG für die freizugebende Fassung abschließend prüfen.]
 - Impressum auf der Marketingwebsite und in der Anwendung getrennt prüfen: beide Flächen brauchen es leicht erkennbar und ständig verfügbar. Das Website-Impressum und dieser Text müssen denselben Anbieter ausweisen.

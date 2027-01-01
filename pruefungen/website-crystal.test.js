@@ -106,13 +106,14 @@ const RECHNER = {
   anzahl: 144000,
   /* Pin-Neubasierung 2026-12-24 (W-OP-93 EX-05: individuellAb.planer = 16).
      Pin-Neubasierung 2026-12-31 (W27-06): kaufmännische half-up Rundung in cent() via toPrecision(12);
-     über alle 144 000 Eingaben totalDiff=0, ausschließlich 47 exakte .xx5-IEEE-754-Rundungsfälle in jeMa korrigiert (z. B. 398/80 = 4,98 €, 138/240 = 0,58 €). */
+     über alle 144 000 Eingaben totalDiff=0, ausschließlich 47 exakte .xx5-IEEE-754-Rundungsfälle in jeMa korrigiert (z. B. 398/80 = 4,98 €, 138/240 = 0,58 €).
+     Pin-Nachzug 2027-01-01 (BE27): wachstumTage 69 -> 14 in Preisversion 2026-12-24 (sha256 unverändert). */
   sha256: "3c42d286c69c7813de7e7289cf9da17fb754983c474799959c3b6846bdee859e",
   stufen: [
-    { id: "basis", name: "Basis", grund: 89, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 50, wachstumMax: 55, wachstumTage: 69, blInkl: 1 },
-    { id: "pro", name: "Business", grund: 249, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 150, wachstumMax: 165, wachstumTage: 69, blInkl: 1 },
-    { id: "enterprise", name: "Enterprise", grund: 599, planerInkl: 6, standorteInkl: 4, paketeFrei: 2, maxMA: 300, wachstumMax: 330, wachstumTage: 69, blInkl: 1 },
-    { id: "corporate", name: "Corporate", grund: 999, planerInkl: 10, standorteInkl: 6, paketeFrei: 3, maxMA: 500, wachstumMax: 550, wachstumTage: 69, blInkl: 1 },
+    { id: "basis", name: "Basis", grund: 89, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 50, wachstumMax: 55, wachstumTage: 14, blInkl: 1 },
+    { id: "pro", name: "Business", grund: 249, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 150, wachstumMax: 165, wachstumTage: 14, blInkl: 1 },
+    { id: "enterprise", name: "Enterprise", grund: 599, planerInkl: 6, standorteInkl: 4, paketeFrei: 2, maxMA: 300, wachstumMax: 330, wachstumTage: 14, blInkl: 1 },
+    { id: "corporate", name: "Corporate", grund: 999, planerInkl: 10, standorteInkl: 6, paketeFrei: 3, maxMA: 500, wachstumMax: 550, wachstumTage: 14, blInkl: 1 },
   ],
   baender: [],
 };

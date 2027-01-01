@@ -264,19 +264,20 @@ describe("P30-W07 — IDs 70/72: Datenschutzlauf, LOESCHWIRKUNG_FREIGEGEBEN & Au
 });
 
 describe("P30-W07 — B-20: 30T Lese-/Exportzugriff + 60T Löschfrist & Schaltjahr-Randfälle", () => {
-  it("exakte Tagesgrenzen 0 / 14 / 25 / 29 / 30 / 55 / 59 / 60", () => {
+  it("exakte Tagesgrenzen 0 / 29 / 30 / 31 / 59 / 60 (Tag 30 einschließlich, BE18/19)", () => {
     const ende = "2026-06-01";
     expect(VF.EXPORT_BIS_TAG).toBe(30);
     expect(VF.vertragsendeFristen(ende, "2026-05-31").lage).toBe("vor_ende");
     expect(VF.vertragsendeFristen(ende, "2026-06-01").lage).toBe("export_vorgesehen");
     expect(VF.vertragsendeFristen(ende, "2026-06-30").lage).toBe("export_vorgesehen"); // Tag 29
-    expect(VF.vertragsendeFristen(ende, "2026-07-01").lage).toBe("export_beendet"); // Tag 30
+    expect(VF.vertragsendeFristen(ende, "2026-07-01").lage).toBe("export_vorgesehen"); // Tag 30 (letzter Exporttag)
+    expect(VF.vertragsendeFristen(ende, "2026-07-02").lage).toBe("export_beendet"); // Tag 31
     expect(VF.vertragsendeFristen(ende, "2026-07-30").lage).toBe("export_beendet"); // Tag 59
     expect(VF.vertragsendeFristen(ende, "2026-07-31").lage).toBe("loeschpruefung"); // Tag 60
 
     const tag55 = VF.vertragsendeFristen(ende, "2026-07-26");
     expect(tag55.tageSeitEnde).toBe(55);
-    expect(tag55.termine.filter((t) => t.erreicht).map((t) => t.tag)).toEqual([0, 14, 25, 30, 55]);
+    expect(tag55.termine.filter((t) => t.erreicht).map((t) => t.tag)).toEqual([0, 30]);
     expect(tag55.hinweis).toBe(VF.FRISTEN_HINWEIS);
   });
 
@@ -284,7 +285,8 @@ describe("P30-W07 — B-20: 30T Lese-/Exportzugriff + 60T Löschfrist & Schaltja
     // Schaltjahr 2024: 29.02. + 30T = 30.03., + 60T = 29.04.
     const sj = VF.vertragsendeFristen("2024-02-29", "2024-03-30");
     expect(sj.tageSeitEnde).toBe(30);
-    expect(sj.lage).toBe("export_beendet");
+    expect(sj.lage).toBe("export_vorgesehen");
+    expect(VF.vertragsendeFristen("2024-02-29", "2024-03-31").lage).toBe("export_beendet");
     expect(sj.termine.find((t) => t.tag === 60).datum).toBe("2024-04-29");
 
     // 31.01. im Schaltjahr vs. Nicht-Schaltjahr

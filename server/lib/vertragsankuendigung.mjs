@@ -53,6 +53,7 @@ export function preisankuendigungVorschau(a) {
  * Ankündigungen neuer oder geänderter Unterauftragsverarbeiter zum Stichtag. `vollstaendig` nur mit allen Angaben und
  * mindestens 28 Tagen Vorlauf. Ungültige Daten: keine Termine.
  * @param {readonly any[]} liste @param {string} heute
+ * @returns {Array<Record<string, any> & { fehlt: string[], vorlaufEingehalten: boolean, vollstaendig: boolean, stufen: Array<{ tageVorher: number, datum: string, erreicht: boolean }> }>}
  */
 export function unterauftragAnkuendigungen(liste, heute) {
   return liste.map((e) => {

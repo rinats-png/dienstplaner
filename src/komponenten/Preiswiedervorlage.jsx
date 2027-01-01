@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Card, Btn, Inp, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 const geld = cent => (cent / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 const zeit = iso => new Date(iso).toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
@@ -22,6 +23,7 @@ function Angebot({ a }) {
 }
 
 export function Preiswiedervorlage({ intern = false }) {
+  const aktivSchalter = auswertungAn("preiswiedervorlage");
   const [liste, listeSetzen] = useState([]);
   const [wahl, waehlen] = useState("");
   const [daten, setzen] = useState(null);
@@ -75,9 +77,10 @@ export function Preiswiedervorlage({ intern = false }) {
     } finally { if (!id.signal.aborted) starten(false); }
   }
   useEffect(() => {
+    if (!aktivSchalter) return;
     laden("");
     return () => lauf.current?.abort();
-  }, []);
+  }, [aktivSchalter]);
   function senden(e) {
     e.preventDefault();
     if (laeuft || unklar) return;
@@ -91,7 +94,7 @@ export function Preiswiedervorlage({ intern = false }) {
     } else b.art = e.nativeEvent.submitter?.value;
     laden(wahl, b);
   }
-  if (inaktiv || (!intern && !a && !status)) return null;
+  if (!aktivSchalter || inaktiv || (!intern && !a && !status)) return null;
   return <Card style={{ padding: 18, marginBottom: 18, overflowWrap: "anywhere", lineHeight: 1.5 }}>
     <section aria-label="Preisangebot" aria-busy={laeuft} style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
       <h2 style={{ margin: 0, fontSize: 18 }}>{intern ? "Preisangebote und Wiedervorlagen" : "Ihr Preisangebot"}</h2>

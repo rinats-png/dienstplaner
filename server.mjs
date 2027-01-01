@@ -1202,10 +1202,10 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
        und Push haben eigene Fristen. Der Merker fällt in jedem Fall (finally). */
     return jobVerfolgen((async () => {
       try {
-        const store = getStore({ name: "centric", consistency: "strong" });
-        const lauf = { bis: Date.now() + 50_000, abbruch: () => beendet };
-        await nachfassen(store, lauf);
-        await preisErinnerungen(store, lauf);
+        const bis = Date.now() + 50_000;
+        const abbruch = () => beendet;
+        await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis, abbruch });
+        await preisErinnerungen(getStore({ name: "centric", consistency: "strong" }), { bis, abbruch });
       }
       catch (e) { console.error("Zustell-Warteschlange fehlgeschlagen:", e && e.message ? e.message : e); }
       finally { nachfassenLaeuft = false; }

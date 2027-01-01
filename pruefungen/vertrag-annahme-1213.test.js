@@ -128,13 +128,14 @@ describe("Nr. 75 Vertragsunterlagen", () => {
   it("Zustimmung: nur genau die freigegebene Fassung, mit Erklärung, einmal", async () => {
     offen(); await raumAnlegen("va-r");
     const t = await leitung("va-r");
-    expect((await senden(t, { ...zustimmen, vertretungsberechtigt: "ja" })).code).toBe("VERTRETUNG");
-    expect((await senden(t, { ...zustimmen, fassung: "P0" })).code).toBe("FASSUNG");
-    expect((await senden(t, { ...zustimmen, mandantId: "m2" })).status).toBe(400);
-    const r = await senden(t, zustimmen);
+    const preisversion = (await holen(t)).preisversion;
+    expect((await senden(t, { ...zustimmen, preisversion, vertretungsberechtigt: "ja" })).code).toBe("VERTRETUNG");
+    expect((await senden(t, { ...zustimmen, preisversion, fassung: "P0" })).code).toBe("FASSUNG");
+    expect((await senden(t, { ...zustimmen, preisversion, mandantId: "m2" })).status).toBe(400);
+    const r = await senden(t, { ...zustimmen, preisversion });
     expect(r.status, r.roh).toBe(200);
     expect(r.historie).toMatchObject([{ art: "annahme", fassung: "P1", person: "l1", vertretung: true, am: JETZT.replace("Z", ".000Z") }]);
-    expect((await senden(t, zustimmen)).code).toBe("SCHON_ANGENOMMEN");
+    expect((await senden(t, { ...zustimmen, preisversion })).code).toBe("SCHON_ANGENOMMEN");
     expect((await holen(t)).historie).toHaveLength(1);
   });
   it("Kündigung: nur beim aktiven Vertrag, einmal, ändert den Status nicht; der Betreiber sieht sie ohne Personenkennung", async () => {
@@ -156,12 +157,13 @@ describe("Nr. 75 Vertragsunterlagen", () => {
   it("veränderte Kette: 503, nichts überschrieben", async () => {
     offen(); await raumAnlegen("va-r");
     const t = await leitung("va-r");
-    await senden(t, zustimmen);
+    const preisversion = (await holen(t)).preisversion;
+    await senden(t, { ...zustimmen, preisversion });
     const roh = await laden().get("vertragsannahme:va-r:m1", { type: "json" });
     roh.eintraege[0].person = "p9";
     await laden().setJSON("vertragsannahme:va-r:m1", roh);
     expect((await holen(t)).status).toBe(503);
-    expect((await senden(t, zustimmen)).status).toBe(503);
+    expect((await senden(t, { ...zustimmen, preisversion })).status).toBe(503);
     expect(await laden().get("vertragsannahme:va-r:m1", { type: "json" })).toEqual(roh);
   });
   it("W46: GET /api/vertragsunterlagen liefert non-PII vertrag-Zusammenfassung und offeneKuendigung", async () => {

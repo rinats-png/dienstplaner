@@ -485,9 +485,10 @@ describe("4. Art. 16 Berichtigung als Nachtrag & Auskunft (Art. 15)", () => {
 
 describe("5. Sicherung vs. Aktivbestand (B-20), Löschbuch & Data-Act-Export", () => {
   it("trennt Sicherung von aktivem Bestand, verhindert Wiederaufleben von Anonymisierungen und hält Exporte geheimnisfrei", async () => {
-    // B-20: Reine Terminberechnung ohne automatische Löschwirkung.
+    // B-20: Reine Terminberechnung ohne automatische Löschwirkung (Tag 30 einschließlich).
     expect(vertragsendeFristen("2026-12-31", "2027-01-29")?.lage).toBe("export_vorgesehen");
-    expect(vertragsendeFristen("2026-12-31", "2027-01-30")?.lage).toBe("export_beendet");
+    expect(vertragsendeFristen("2026-12-31", "2027-01-30")?.lage).toBe("export_vorgesehen");
+    expect(vertragsendeFristen("2026-12-31", "2027-01-31")?.lage).toBe("export_beendet");
     expect(vertragsendeFristen("2026-12-31", "2027-03-01")?.lage).toBe("loeschpruefung");
 
     const store = memoryStore();

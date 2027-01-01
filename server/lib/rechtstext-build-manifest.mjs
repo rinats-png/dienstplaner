@@ -26,9 +26,9 @@ const tiefEinfrieren = (wert) => {
 
 export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
   "revision": "R3.9",
-  "pruefsummeAngezeigt": "a70a1c9f",
-  "angezeigtSha256": "a70a1c9f8004677582cd5446552e07a93db438476560e0fedd5de18712038b98",
-  "rechtstextStand": "R3.9-a70a1c9f",
+  "pruefsummeAngezeigt": "cb305c35",
+  "angezeigtSha256": "cb305c357e90a18e7e2f0e4301dfa0d9453583a427b7f5975b8764843fd51173",
+  "rechtstextStand": "R3.9-cb305c35",
   "angezeigt": [
     "impressum",
     "datenschutz"
@@ -45,8 +45,8 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "impressum": {
       "id": "impressum",
       "datei": "rechtliches/impressum.md",
-      "bytes": 3946,
-      "sha256": "4c9927817bda1f52e770547a1b6a0530ff77bff4ef622dc2ca7fb157c4f884ce",
+      "bytes": 4035,
+      "sha256": "1002be679a48ca8292d95cef3343693dbb3e06803f91707194e0e0f2d5980dcb",
       "platzhalterFrei": false,
       "offeneMarkenAnzahl": 6,
       "fundstellen": [
@@ -78,7 +78,7 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
           "zeile": 57,
           "spalte": 39,
           "art": "OFFEN",
-          "marke": "[OFFEN: Erreichbarkeit der angegebenen Telefonnummer mit Datum und Ergebnis bestätigen.]"
+          "marke": "[OFFEN: Erreichbarkeit der angegebenen Telefonnummer mit Datum und Ergebnis bestätigen (B-02).]"
         },
         {
           "zeile": 59,
@@ -119,8 +119,8 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "agb": {
       "id": "agb",
       "datei": "rechtliches/agb.md",
-      "bytes": 23949,
-      "sha256": "3c29e182c10da57650ca2a4c490d70d1d4bb2e14f4817cdc7c6cfc5321f9be30",
+      "bytes": 24245,
+      "sha256": "0b401179a5627d428d0e7be4caabb6bd168058db2b54cf092f54dafb1e9f30ba",
       "platzhalterFrei": false,
       "offeneMarkenAnzahl": 1,
       "fundstellen": [

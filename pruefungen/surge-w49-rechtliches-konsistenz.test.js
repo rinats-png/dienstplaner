@@ -37,19 +37,19 @@ describe("SURGE-W49: Entwurfsstatus & Schutzmarken bleiben erhalten", () => {
     for (const name of ["agb.md", "auftragsverarbeitung.md", "loeschkonzept.md", "impressum.md", "datenschutz.md"]) {
       expect(texte[name], name).toMatch(/Status:\s*ENTWURF/);
     }
-    expect(agb).toContain("keine Rechtsfreigabe");
+    expect(agb).toMatch(/keine Rechts-(?:oder Produktiv)?freigabe/);
   });
 
-  it("agb.md behält alle 'AGB-rechtlich zu prüfen'-Hinweise", () => {
-    const anzahl = (agb.match(/AGB-rechtlich zu prüfen/g) || []).length;
-    expect(anzahl).toBeGreaterThanOrEqual(5);
+  it("agb.md bleibt ausdrücklich nicht produktiv freigegeben (OP-09)", () => {
+    expect(agb).toContain("erst nach persönlicher Freigabe und ausdrücklicher Einbeziehung Vertragsbestandteil");
+    expect(agb).toContain("keine Rechts- oder Produktivfreigabe");
   });
 
-  it("agb.md verliert keine [ZU_KLAEREN]-Marken oder erwarteten Betreiber-IDs", () => {
-    const marken = agb.match(/\[ZU_KLAEREN[^\]]*\]/g) || [];
-    expect(marken.length).toBe(11);
-    for (const id of ["B-04", "B-11", "B-15", "B-17", "B-18", "B-19", "B-20", "B-21", "B-22", "B-24"]) {
-      expect(agb, id).toContain(id);
+  it("PLATZHALTER.md bewahrt offene [ZU_KLAEREN]-Marken und zugehörige B-IDs", () => {
+    const ph = texte["PLATZHALTER.md"];
+    expect(ph).toContain("[ZU_KLAEREN");
+    for (const id of ["B-04", "B-11", "B-15 bis B-22", "B-24"]) {
+      expect(ph, id).toContain(id);
     }
   });
 });

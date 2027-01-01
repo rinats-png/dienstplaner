@@ -331,6 +331,8 @@ describe("4. POST /api/selbstbuchung Komplettzyklus (selbstbuchungFuerPruefungen
     process.env.CENTRIC_VERTRAGSDATEN = "true";
     process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG = "true";
     SB.selbstbuchungFuerPruefungen(true);
+    const FREI_SB = { fassung: "W32-SB-1", dokumente: [{ id: "agb", sha256: "a".repeat(64) }, { id: "avv", sha256: "b".repeat(64) }] };
+    VA.unterlagenFuerPruefungen(FREI_SB);
 
     const s = laden();
     await B.bestandSchreiben(s, RAUM, {
@@ -338,10 +340,16 @@ describe("4. POST /api/selbstbuchung Komplettzyklus (selbstbuchungFuerPruefungen
       mandanten: [mandantObj(mandantExtra)],
     }, { durch: "W32" });
     const { vertragSchreiben } = await import("../server/lib/vertragsstatus-ablage.mjs");
+    const { annahmeSchreibenVerankert, ANNAHME_ANKER_DATEI } = await import("../server/lib/vertragsannahme-anker.mjs");
     const v1 = VS.vertragAnlegen({ raum: RAUM, mandantId: "m1", heute: "2026-10-01", durch: "betreiber-1" }).vertrag;
     const vAktiv = VS.statusWechseln(v1, { nach: "aktiv", am: "2026-10-01", heute: HEUTE, durch: "betreiber-1", vertragsbeginn: "2026-10-01" }).vertrag;
     await vertragSchreiben(s, vAktiv, { mitAnker: true });
     await s.delete(`selbstbuchung:${RAUM}:m1`).catch(() => {});
+    await s.delete(`vertragsannahme:${RAUM}:m1`).catch(() => {});
+    await rm(path.join(zustand, ANNAHME_ANKER_DATEI), { force: true });
+    const aK = VA.annehmen([], { person: "l1", am: new Date().toISOString(), fassung: FREI_SB.fassung, dokumente: FREI_SB.dokumente, vertretungsberechtigt: true });
+    if (!aK.ok) throw new Error(`Annahme-Seed fehlgeschlagen: ${aK.code}`);
+    await annahmeSchreibenVerankert(s, RAUM, "m1", aK.kette, { mitAnker: true });
 
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
     ipNr += 1;

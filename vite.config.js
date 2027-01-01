@@ -135,6 +135,11 @@ function statischeHuellen(meta) {
       /* W43-A1: Exportverlängerung gehört zu lohnfreigabe-freigaben in App-tarifwechsel, nicht in App-kern (<370 Module). */
       "/src/komponenten/exportverlaengerung-karte.jsx",
       "/src/lib/datenmitnahme-exportverlaengerung.js",
+      /* OP09: Exklusive Untermodule von lohnfreigabe-freigaben gehören in App-tarifwechsel, nicht in App-kern (<370 Module). */
+      "/src/komponenten/exportantrag.jsx",
+      "/src/komponenten/vertragsfassung.jsx",
+      "/src/komponenten/pilot-berechtigte.jsx",
+      "/server/lib/vertragsfristen.mjs",
       "/server/lib/tarifempfehlung.mjs",
     ].map(finde).filter(Boolean),
   );

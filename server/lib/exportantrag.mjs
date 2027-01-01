@@ -14,11 +14,19 @@ export async function exportantragStand(store, v) {
     entscheidung: e?.vorgangId === vorgangId ? {tage:e.tage,am:e.genehmigtAm} : null };
 }
 
+const hatSteuerzeichen = (s) => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return true;
+  }
+  return false;
+};
+
 // Aufruf unter betreiber:vertrag und mit serverseitig bestimmter Identität.
 export async function exportantragEinreichen(store,v,a,person) {
   if (!a || !v || !Number.isInteger(a.tage) || a.tage < 1 || a.tage > 14
       || typeof a.grund !== "string" || a.grund.trim().length < 5 || a.grund.length > 300
-      || /[\x00-\x1f]/.test(a.grund) || Object.keys(a).some(k => !["tage","grund","vorgangId"].includes(k))) {
+      || hatSteuerzeichen(a.grund) || Object.keys(a).some(k => !["tage","grund","vorgangId"].includes(k))) {
     return {fehler:"Bitte 1 bis 14 Tage und einen kurzen Grund ohne sensible Daten angeben."};
   }
   return unterRaumsperre("@vertragsbenachr:"+v.raum+":"+v.mandantId, async () => {

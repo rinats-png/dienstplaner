@@ -92,14 +92,23 @@ describe("P28-C05 BE-02 Preisversion 2026-12-24", () => {
     ]);
 
     for (const feld of [
-      "tarife", "pakete", "paketKategorien", "paketAliase", "paketEnthaelt",
+      "pakete", "paketKategorien", "paketAliase", "paketEnthaelt",
       "inklusivAnrechnung", "zusatzPlaner", "zusatzStandort", "zusatzBetriebsleiter",
-      "standortStaffel", "addons", "individuellAb", "wachstumsschutz",
+      "standortStaffel", "addons", "individuellAb",
       "intelligenceWarnstufen", "support", "einrichtung", "services",
       "rabatte", "testbetrieb", "funktionen",
     ]) {
       expect(v24[feld], feld).toEqual(v27[feld]);
     }
+    // BE27: wachstumsschutzTage 69 -> 14, hinweisTage [1, 14, 15] nur in 2026-12-24
+    expect(v24.tarife, "tarife (BE27 wachstumsschutzTage: 14)").toEqual(
+      v27.tarife.map((t) => ({ ...t, wachstumsschutzTage: 14 })),
+    );
+    expect(v24.wachstumsschutz, "wachstumsschutz (BE27)").toEqual({
+      ...v27.wachstumsschutz,
+      tage: 14,
+      hinweisTage: [1, 14, 15],
+    });
     expect(v24.tarife.map((t) => t.grund)).toEqual([89, 249, 599, 999, 1299]);
   });
 
