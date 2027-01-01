@@ -1,3 +1,5 @@
+import { pilotEntwurf } from "../lib/pilot-stoerung-hilfe.mjs";
+import { vertragsdatenAn } from "../lib/schalter.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { spurLesen, spurFuerBetreiber, GRENZEN, herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -42,6 +44,7 @@ async function meldungen(store) {
     ? process.env.VAPID_PUBLIC.trim() : null;
   const allowlistAktiv = alarmAllowlistAktiv(emailKonfig(process.env), process.env);
   return {
+    pilotEntwurfAktiv: vertragsdatenAn(),
     ereignisse: h.ereignisse, vorfaelle: h.vorfaelle, kapazitaet: k,
     /* Sicherungsstatus und übrige Prüfungen der Überwachung: nur Stufe und freigegebene Zahlen (lib/betrieb-lage.mjs). */
     betrieb: betriebZustand(z),
@@ -136,7 +139,7 @@ export default async (req) => {
     return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
   }
 
-  const ERLAUBTE_AKTIONEN = new Set(["quittieren", "vorfall-anlegen", "vorfall-stand", "mail", "push-anmelden", "push-entfernen"]);
+  const ERLAUBTE_AKTIONEN = new Set(["quittieren", "vorfall-anlegen", "vorfall-stand", "mail", "push-anmelden", "push-entfernen", "pilot-entwurf"]);
 
   if (req.method === "POST") {
     const b = await bremse("schreiben", kennungPerson(s));
@@ -153,6 +156,15 @@ export default async (req) => {
     if (faktor && faktor.antwort) return faktor.antwort;
     if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
       return antwort({ fehler: "Diese Handlung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+    }
+    if (rumpf.aktion === "pilot-entwurf") {
+      if (!vertragsdatenAn()) return antwort({ fehler: "Vertragsdaten sind nicht freigeschaltet." }, 404);
+      if (s.zweifaktor !== true || !faktor || faktor.aktiv !== true)
+        return antwort({ fehler: "Bitte mit zweitem Faktor anmelden und einen frischen Code verwenden." }, 403);
+      try {
+        const r = await pilotEntwurf(lageStore, rumpf, kennungPerson(s));
+        return antwort(r.daten, r.status);
+      } catch { return antwort({ fehler: "Die Störung konnte nicht geprüft werden." }, 503); }
     }
     return handeln(lageStore, rumpf, Date.now());
   }

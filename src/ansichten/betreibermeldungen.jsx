@@ -2,6 +2,7 @@
    Datenschutzvorfälle und Push für dieses Gerät. Der Server liefert nur Prüfungsnamen, Stufen, Zeiten und Zahlen. */
 import { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
+import { PilotStoerungHilfe } from "../komponenten/pilot-stoerung-hilfe.jsx";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { BetriebszustandKarte, BetreiberProtokoll } from "../komponenten/betreiber-lage.jsx";
@@ -55,6 +56,7 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
       <CardHead>Offene Meldungen</CardHead>
       {offen.length ? liste(offen) : <div style={{ ...zeile(), color: C.dim }}>Keine offenen Meldungen.</div>}
     </Card>
+    {m?.pilotEntwurfAktiv && <PilotStoerungHilfe ereignisse={ereignisse} name={meldungName} zeit={zeit} gesperrt={laeuft} />}
     <BetriebszustandKarte b={m?.betrieb} />
     {k && <Card style={{ marginBottom: 20 }}>
       <CardHead>Kapazität</CardHead>
