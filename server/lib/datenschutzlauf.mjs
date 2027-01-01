@@ -67,7 +67,7 @@ import { bestandLesenStreng, bestandKernLesenStreng, bestandSchreiben, unterRaum
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
 import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus, regelRegister } from "./loeschregeln.mjs";
-import { REGELREGISTER_WIRKSAM, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
+import { regelregisterWirksam, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
 import { registerLesen } from "./regelregister-ablage.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
@@ -213,15 +213,16 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
 async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = null, anker = null, abbruch = () => false }) {
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
+  const rrWirksam = regelregisterWirksam();
   let registerStand = register;
   let ankerStand = anker;
-  if (Boolean(REGELREGISTER_WIRKSAM) && registerStand === null) {
+  if (rrWirksam && registerStand === null) {
     const gel = await registerLesen(store, { mitAnker: true });
     if (gel.ok === false) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
     registerStand = gel.register;
     if (ankerStand === null) ankerStand = await registerAnkerLesen();
   }
-  const aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand });
+  const aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: rrWirksam, anker: ankerStand });
   const gesperrt = gesperrteArten(aktiveRegeln, heute);
   const darf = (/** @type {string} */ n) => loeschtRegel(aktiveRegeln, n, heute);
   if (abbruch()) { vermerk.abgebrochen = true; return vermerk; }

@@ -19,7 +19,7 @@ import { unterRaumsperre } from "./raumsperre.mjs";
 import { mailwegBereit } from "./registrierung-bereit.mjs";
 import { pruefLinkErlaubt } from "./post.mjs";
 import { istDemoStand } from "./einwilligung.mjs";
-import { LOESCHWIRKUNG_FREIGEGEBEN } from "./regelregister.mjs";
+import { loeschwirkungFreigegeben } from "./regelregister.mjs";
 
 /** Aufbewahrungsfrist individuell erzeugter Demodaten in Tagen (B-08 / Beschluss Nr. 83, rechtliches/datenschutz.md § 6). */
 export const DEMO_AUFBEWAHRUNG_TAGE = 14;
@@ -33,9 +33,9 @@ const SCHLUESSEL = "demo-registrierung-tag";
 
 /**
  * Darf eine automatische Löschung individuell erzeugter Demodaten erfolgen?
- * Fail-closed streng an LOESCHWIRKUNG_FREIGEGEBEN gekoppelt (Vorgabe: false → nur Vorschau).
+ * Fail-closed dynamisch an loeschwirkungFreigegeben() gekoppelt (Vorgabe: false → nur Vorschau).
  */
-export const demoLoeschungFreigegeben = () => /** @type {boolean} */ (LOESCHWIRKUNG_FREIGEGEBEN) === true;
+export const demoLoeschungFreigegeben = () => loeschwirkungFreigegeben() === true;
 
 /** Ist der Raumname ein geteilter/geseedeter Demoraum (`demo-…`)? Diese dürfen niemals automatisch gelöscht werden. */
 export const istGeteilterDemoraum = (raum) => typeof raum === "string" && /^demo-/i.test(raum);

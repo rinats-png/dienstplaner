@@ -6,7 +6,7 @@
 import { nachweisSchluessel, nachweiseRaeumen, nachweiseErgaenzen } from "./einsatz-nachweis.mjs";
 import { stichtage, aufbewahrungFehler, raeumen } from "./aufbewahrung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
-import { REGELREGISTER_WIRKSAM, wirksameRegeln } from "./regelregister.mjs";
+import { regelregisterWirksam, wirksameRegeln } from "./regelregister.mjs";
 import { anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 
@@ -65,7 +65,7 @@ export function nachweiseNachfuehren(store, raum, m, { fristTag = null, zaehlen 
  */
 export async function nachweiseFaellig(store, raum, m, heute, { register = null, anker = null } = {}) {
   if (aufbewahrungFehler(m.aufbewahrung)) return { entfernt: 0, geleert: 0 };
-  const aktiveRegeln = wirksameRegeln(LOESCHREGELN, register, heute, { wirksam: REGELREGISTER_WIRKSAM, anker });
+  const aktiveRegeln = wirksameRegeln(LOESCHREGELN, register, heute, { wirksam: regelregisterWirksam(), anker });
   return nachweiseNachfuehren(store, raum, raeumen(m, heute).mandant,
     { fristTag: gesperrteArten(aktiveRegeln, heute).has("plan") ? null : heute, zaehlen: true });
 }

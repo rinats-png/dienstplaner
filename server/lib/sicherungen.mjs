@@ -24,7 +24,7 @@ import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
-import { REGELREGISTER_WIRKSAM, wirksameRegeln } from "./regelregister.mjs";
+import { regelregisterWirksam, wirksameRegeln } from "./regelregister.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
@@ -617,7 +617,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
-  const aktiveRegeln = wirksameRegeln(LOESCHREGELN, register, heuteIso, { wirksam: REGELREGISTER_WIRKSAM, anker, pfeffer });
+  const aktiveRegeln = wirksameRegeln(LOESCHREGELN, register, heuteIso, { wirksam: regelregisterWirksam(), anker, pfeffer });
   const gesperrt = gesperrteArten(aktiveRegeln, heuteIso);
   let ergebnis = mitFristen;
   let fristen;

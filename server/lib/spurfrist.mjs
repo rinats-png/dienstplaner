@@ -33,7 +33,7 @@
 
 import { spurAufraeumen, SPUR_TAGE } from "./schutz.mjs";
 import { LOESCHREGELN, loeschtRegel } from "./loeschregeln.mjs";
-import { REGELREGISTER_WIRKSAM, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
+import { regelregisterWirksam, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
 import { registerLesen } from "./regelregister-ablage.mjs";
 import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
@@ -105,15 +105,16 @@ export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCH
   const heute = heuteBerlin(jetzt);
   let aktiveRegeln = regeln;
   try {
+    const rrWirksam = regelregisterWirksam();
     let registerStand = register;
     let ankerStand = anker;
-    if (Boolean(REGELREGISTER_WIRKSAM) && registerStand === null) {
+    if (rrWirksam && registerStand === null) {
       const gel = await registerLesen(store, { mitAnker: true });
       if (gel.ok === false) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
       registerStand = gel.register;
       if (ankerStand === null) ankerStand = await registerAnkerLesen();
     }
-    aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand });
+    aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: rrWirksam, anker: ankerStand });
   } catch (e) {
     const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160);
     const vermerkFehler = { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
