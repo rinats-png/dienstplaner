@@ -796,6 +796,32 @@ export function abmelden(still = false) {
   } catch { /* egal */ }
 }
 
+/**
+ * 03.03 / Z21: Beendet ausschließlich die aktuelle Arbeitssitzung (POST /api/abmelden) und räumt
+ * lokale Bestands-/Offlinedaten, ohne die Kontositzung (__Host-centric_konto) abzumelden.
+ */
+export function arbeitsbereichVerlassen() {
+  if (token) {
+    try {
+      fetch("/api/abmelden", { method: "POST", headers: kopf(), body: geraetRumpf(geraetGemerkt()), keepalive: true })
+        .catch(() => {});
+    } catch { /* ohne Netz: die Arbeitssitzung läuft serverseitig ab */ }
+  }
+  offlineDatenLoeschen(stempelInhaber());
+  gelesenerEtag = undefined;
+  token = null; etag = null; name = null; zugang = null;
+  vorSitzungsende = null; vorgaengerVerworfen = false;
+  zeitHinweiseZuruecksetzen(); gelesen = gelesenNeu = null;
+  if (pufferUhr) { clearTimeout(pufferUhr); pufferUhr = null; }
+  stempelPufferMelden().catch(() => {});
+  try {
+    sessionStorage.removeItem(SCHLUESSEL);
+    localStorage.removeItem(SCHLUESSEL);
+    localStorage.removeItem(GEMERKT);
+    sessionStorage.setItem(ANMELDEWEG_SCHLUESSEL, "konto");
+  } catch { /* egal */ }
+}
+
 /* ------------------------------- Lesen ----------------------------------- */
 /* WP-48.8 Lesefenster (src/app/lesefenster.js): Nur wenn eine frische Antwort des Servers das Fenster angeboten hat
    (`fensterAngebot`, Schalter CENTRIC_BESTAND_FENSTER), liest lies() über das Fenster und lädt den Rest nach — die
@@ -3582,35 +3608,57 @@ export async function brAuswertung() {
 
 /* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel hinter CENTRIC_LOHN_FREIGABE_PERSON; ohne Schalter 404 → null).
    Die Liste kommt ohne Namen; Name und Kontakte nur aus der Freigabeansicht (frischer Code, nur „wartet“). */
-const lohnfreigabeAntwort = async (a) => {
+const lohnfreigabeAntwort = async (a, gesendet = token) => {
   const d = await a.json().catch(() => ({}));
   if (!a.ok) {
-    const e = new Error(satzBei503(a.status, d) || d.fehler || "Das hat nicht geklappt.");
+    if (a.status === 401 && !(d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch"))) {
+      sitzungEndet(gesendet);
+    }
+    const nachricht = satzBei503(a.status, d)
+      || (a.status === 429 && d && typeof d.text === "string" && d.text.trim() ? `Zu viele Versuche. ${d.text.trim()}` : null)
+      || (d && d.neuAnmelden === true && typeof d.text === "string" && d.text.trim()
+        ? `${d.fehler ? `${d.fehler} ` : ""}${d.text.trim()}`
+        : null)
+      || (d && d.fehler)
+      || (d && d.text)
+      || "Das hat nicht geklappt.";
+    const e = new Error(nachricht);
     /** @type {any} */ (e).status = a.status;
     if (d.code) /** @type {any} */ (e).code = d.code;
     if (d.vertretung) /** @type {any} */ (e).vertretung = d.vertretung;
     if (d.zweifaktor) /** @type {any} */ (e).zweifaktor = d.zweifaktor;
+    if (d.neuAnmelden === true) /** @type {any} */ (e).neuAnmelden = true;
     throw e;
   }
   return d;
 };
+const lohnfreigabeRuf = async (pfad, opt = null) => {
+  const gesendet = token;
+  let a;
+  try { a = await fetch(pfad, opt ? { ...opt, headers: kopf() } : { headers: kopf() }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
+  return lohnfreigabeAntwort(a, gesendet);
+};
 export async function lohnfreigabeWartend() {
-  const a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() });
+  const gesendet = token;
+  let a;
+  try { a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
   if (a.status === 404) { await rumpfVerwerfen(a); return null; }
-  return lohnfreigabeAntwort(a);
+  return lohnfreigabeAntwort(a, gesendet);
 }
 export async function lohnfreigabeAnsicht(mandantId, kennung, zweifaktor) {
-  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-freigabeansicht", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ mandantId, kennung, zweifaktor }) }));
+  return lohnfreigabeRuf("/api/lohnfreigabe-freigabeansicht", { method: "POST",
+    body: JSON.stringify({ mandantId, kennung, zweifaktor }) });
 }
 export async function lohnfreigabeEntscheiden(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-betreiberfreigabe", { method: "POST", headers: kopf(),
-    body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/lohnfreigabe-betreiberfreigabe", { method: "POST",
+    body: JSON.stringify(rumpf) });
 }
 /** Einzelrecht „Lohnfreigabe“ erteilen oder entziehen (nur Leitung persönlich mit 2FA und frischer Anmeldung; ohne Schalter 404). */
 export async function lohnfreigabeRecht({ personId, erteilen }) {
-  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-recht", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, erteilen }) }));
+  return lohnfreigabeRuf("/api/lohnfreigabe-recht", { method: "POST",
+    body: JSON.stringify({ personId, erteilen }) });
 }
 /** Dokumentierter Datenrettungsauftrag der Leitung an einem offenen Klärungsfall (ohne Schalter 404). */
 export async function korrekturDatenrettungsauftrag({ art = "antrag", personId, datum, antragId, grund }) {
@@ -3832,16 +3880,16 @@ export const vertretungWegBestaetigen = (id, bestaetigung) => vertretungSenden("
 /* W8-B: Betreiber-Notwege (Rückrufweg hinterlegen, verifizierten Rückruf vermerken, Notweg Datenrettung).
    Über lohnfreigabeAntwort, damit 401 bei falschem/fehlendem frischem 2FA-Code die Sitzung nicht beendet. */
 export async function vertretungRueckrufwegHinterlegen({ bestand, mandantId, bezug, person, zweifaktor }) {
-  return lohnfreigabeAntwort(await fetch("/api/vertretung/rueckrufweg-hinterlegen", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ bestand, mandantId, bezug, person, zweifaktor }) }));
+  return lohnfreigabeRuf("/api/vertretung/rueckrufweg-hinterlegen", { method: "POST",
+    body: JSON.stringify({ bestand, mandantId, bezug, person, zweifaktor }) });
 }
 export async function vertretungRueckrufVermerken({ id, rueckrufweg, zweifaktor }) {
-  return lohnfreigabeAntwort(await fetch("/api/vertretung/rueckruf-vermerken", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ id, rueckrufweg, zweifaktor }) }));
+  return lohnfreigabeRuf("/api/vertretung/rueckruf-vermerken", { method: "POST",
+    body: JSON.stringify({ id, rueckrufweg, zweifaktor }) });
 }
 export async function korrekturBetreiberfreigabe(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/korrektur-betreiberfreigabe", { method: "POST", headers: kopf(),
-    body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/korrektur-betreiberfreigabe", { method: "POST",
+    body: JSON.stringify(rumpf) });
 }
 
 /* WP-I4: Plan-Probelauf einer gespeicherten Vorgabe — nur lesend (nur mit CENTRIC_VORGABEN_PROBELAUF; der Server prüft). */
@@ -4095,33 +4143,36 @@ export async function einladungAnnehmen(einladung) {
 /** @param {string} monat JJJJ-MM @param {string|null} [abdruck] Exportstand, den die Oberfläche zeigt (anderer: 409) */
 export async function klaerungsberichtLesen(monat, abdruck) {
   const q = `monat=${encodeURIComponent(monat)}${abdruck ? `&abdruck=${encodeURIComponent(abdruck)}` : ""}`;
-  return (await lohnfreigabeAntwort(await fetch(`/api/klaerungsbericht?${q}`, { headers: kopf() }))).bericht;
+  return (await lohnfreigabeRuf(`/api/klaerungsbericht?${q}`)).bericht;
 }
 
 /* W215: Vertragsdaten und Aufbewahrungsregister in der Betreiberkonsole (beide dunkel; ohne Schalter 404 → null). */
 const dunkelLesen = async (pfad) => {
-  const a = await fetch(pfad, { headers: kopf() });
+  const gesendet = token;
+  let a;
+  try { a = await fetch(pfad, { headers: kopf() }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
   if (a.status === 404) { await rumpfVerwerfen(a); return null; }
-  return lohnfreigabeAntwort(a);
+  return lohnfreigabeAntwort(a, gesendet);
 };
 export const vertraegeLesen = () => dunkelLesen("/api/vertraege");
 export const vertragLesenEinzeln = (raum, mandantId) => dunkelLesen(`/api/vertraege?raum=${encodeURIComponent(raum)}&mandantId=${encodeURIComponent(mandantId)}`);
 export async function vertragAendern(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/vertrag-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/vertrag-aendern", { method: "POST", body: JSON.stringify(rumpf) });
 }
 /* Nr. 75: Vertragsunterlagen der Leitung; aus: null. */
 export const vertragsunterlagenLesen = () => dunkelLesen("/api/vertragsunterlagen");
 export async function vertragsunterlagenSenden(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/vertragsunterlagen", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/vertragsunterlagen", { method: "POST", body: JSON.stringify(rumpf) });
 }
 /* Nr. 67 / WP-I35: Selbstbuchung der Leitung; aus: null. */
 export const selbstbuchungLesen = () => dunkelLesen("/api/selbstbuchung");
 export async function selbstbuchungSenden(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/selbstbuchung", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/selbstbuchung", { method: "POST", body: JSON.stringify(rumpf) });
 }
 export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/regelregister-aendern", { method: "POST", body: JSON.stringify(rumpf) });
 }
 
 /* W62: Großkundenverwaltung, Preisliste, Angebotsrechner, Angebote & Wiedervorlagen (nur Betreiber). */

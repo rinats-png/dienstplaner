@@ -15,6 +15,7 @@ import { DEMO_STAND, DEMO_KONTAKT } from "./lib/demo-rechtstexte.js";
 import { FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
   from "./komponenten/faktor-assistent.jsx";
 import { KontoFaktorStatusKarte } from "./komponenten/konto-faktor-karte.jsx";
+import { arbeitsbereichWechselAbholen } from "./app/sitzungsende.js";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
@@ -238,7 +239,9 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     try {
       const mitCode = !!(zf && zf.trim());
       await api.anmelden(email.trim(), passwort, mitCode ? zf.trim() : undefined);
-      await bereiche(email.trim(), mitCode);
+      const sitzStand = typeof api.sitzung === "function" ? await api.sitzung().catch(() => null) : null;
+      const faktorAktiv = sitzStand && sitzStand.angemeldet === true ? sitzStand.zweifaktor === true : mitCode;
+      await bereiche(email.trim(), faktorAktiv);
       /* Erst leeren, wenn die Arbeitsbereiche da sind — sonst wären die Eingaben bei einem Fehler weg. */
       setPasswort(""); setZf(null); setMeldung(null);
     } catch (x) {
@@ -634,7 +637,7 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
 /* ------------------------------- Anmeldeseite ------------------------------- */
 /** Aufklappbarer Bereich unter der Code-Anmeldung: Anmelden mit E-Mail oder Registrieren. */
 export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, onCode = null }) {
-  const [modus, setModus] = useState(start === "registrieren" ? null : start);   // null | "anmelden" | "registrieren"
+  const [modus, setModus] = useState(() => (start === "registrieren" ? null : (start || (arbeitsbereichWechselAbholen() ? "anmelden" : null))));   // null | "anmelden" | "registrieren"
   const [anmeldeTitel, setAnmeldeTitel] = useState("Mit E-Mail anmelden");
   useEffect(() => {
     if (modus !== "anmelden") setAnmeldeTitel("Mit E-Mail anmelden");

@@ -20,6 +20,8 @@ import { ansichtVorNeuladenLeeren } from "../lib/demo-auswahl.js";
 
 /** Merker im Speicher des Reiters über das Neuladen hinweg (nur „ja", kein Inhalt). */
 export const SITZUNGSENDE_MERKER = "centric:sitzungsende";
+/** Einmal-Merker für den bewussten Arbeitsbereich-/Betriebswechsel ohne Konto-Abmeldung (03.03 / Z21). */
+export const ARBEITSBEREICH_WECHSEL_MERKER = "centric:arbeitsbereich-wechsel";
 export const SITZUNGSENDE_HINWEIS = "Deine Sitzung ist beendet — abgelaufen oder an anderer Stelle abgemeldet. "
   + "Bitte melde dich erneut an.";
 
@@ -67,4 +69,23 @@ export function sitzungsendeHinweisAbholen(ablage = ablageDesReiters()) {
     ablage.removeItem(SITZUNGSENDE_MERKER);
     return SITZUNGSENDE_HINWEIS;
   } catch { return null; }
+}
+
+/** Merkt den bewussten Rücksprung in die Konto-Arbeitsbereichsauswahl (03.03 / Z21) für das direkt folgende Neuladen. */
+export function arbeitsbereichWechselMerken(ablage = ablageDesReiters()) {
+  try {
+    if (!ablage) return false;
+    ablage.setItem(ANMELDEWEG_SCHLUESSEL, "konto");
+    ablage.setItem(ARBEITSBEREICH_WECHSEL_MERKER, "ja");
+    return true;
+  } catch { return false; }
+}
+
+/** Prüft und verbraucht den Einmal-Merker des Arbeitsbereichswechsels — öffnet KontoEinstieg direkt im Anmelde-/Auswahlmodus. */
+export function arbeitsbereichWechselAbholen(ablage = ablageDesReiters()) {
+  try {
+    if (!ablage || ablage.getItem(ARBEITSBEREICH_WECHSEL_MERKER) !== "ja") return false;
+    ablage.removeItem(ARBEITSBEREICH_WECHSEL_MERKER);
+    return sitzungsendeKontoweg(ablage);
+  } catch { return false; }
 }

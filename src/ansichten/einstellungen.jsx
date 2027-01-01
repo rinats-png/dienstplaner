@@ -45,6 +45,8 @@ import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, PREISVERSION
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
 import { VertragsunterlagenKarte, SelbstbuchungKarte } from "./lohnfreigabe-freigaben.jsx";
 import { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";
+import { sitzungsendeKontoweg } from "../app/sitzungsende.js";
+import { arbeitsbereichWechselnMitHinweis } from "../app/abmelden.js";
 
 
 /* ==========================================================================
@@ -388,12 +390,22 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           text="Dienste, Zeiten, Anträge, Qualifikationen und Nachweise. Beim Stempeln werden Ergebnis, grob gerundete Entfernung, Messgenauigkeit und Prüfort festgehalten — keine Koordinate, kein Verlauf.">
           <Btn size="sm" kind="quiet" onClick={() => gehZu("handbuch")}>Im Handbuch</Btn>
         </Zeile>
+        {sitzungsendeKontoweg() && (
+          <Zeile titel="Arbeitsbereich wechseln"
+            text="Kehrt zur Konto-Übersicht zurück (Betriebswechsel, Testbetrieb und Zwei-Faktor-Schutz), ohne dich vom Konto abzumelden.">
+            <Btn size="sm" data-arbeitsbereich-wechseln="" onClick={() => arbeitsbereichWechselnMitHinweis()}>Wechseln</Btn>
+          </Zeile>)}
         <Zeile titel="Verbindung trennen"
           text="Meldet dich auf diesem Gerät ab. Der Zugangscode bleibt gültig.">
           <Btn size="sm" onClick={() => akt.verbindungTrennen()}>Abmelden</Btn>
         </Zeile>
       </Card>) : (<Card>
         <CardHead>Zugang</CardHead>
+        {sitzungsendeKontoweg() && (
+          <Zeile titel="Arbeitsbereich wechseln"
+            text="Kehrt zur Konto-Übersicht zurück, ohne dich vom Konto abzumelden.">
+            <Btn size="sm" data-arbeitsbereich-wechseln="" onClick={() => arbeitsbereichWechselnMitHinweis()}>Wechseln</Btn>
+          </Zeile>)}
         <Zeile titel="Verbindung trennen"
           text="Meldet dich auf diesem Gerät ab.">
           <Btn size="sm" onClick={() => akt.verbindungTrennen()}>Abmelden</Btn>

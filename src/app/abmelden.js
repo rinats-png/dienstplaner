@@ -2,6 +2,8 @@
 import * as SP from "../speicher.js";
 import { vergissSchutzkonflikte } from "../schutzkonflikte-hook.js";
 import { sitzungsResteLeeren, ansichtVorNeuladenLeeren } from "../lib/demo-auswahl.js";
+import { arbeitsbereichWechselMerken } from "./sitzungsende.js";
+import { bestaetigeDialog, rueckfrageVerfuegbar } from "../ui/rueckfrage.jsx";
 
 
 /* WP-07 (Review A2): Abmelden mit Hinweis, wenn Stempel noch auf das Netz
@@ -30,4 +32,31 @@ function abmeldenJetzt() {
   sitzungsResteLeeren();
   ansichtVorNeuladenLeeren();
   window.location.reload();
+}
+
+/* 03.03 / Z21: Verlässt den aktuell geöffneten Betrieb mit Stempel- und Speicher-Schutzprüfungen
+   über Crystal-1.5-Dialoge (<Fenster> via bestaetigeDialog), lässt aber die Kontositzung
+   (__Host-centric_konto) aktiv und öffnet nach dem Neuladen direkt die Konto-Arbeitsbereichsauswahl. */
+export async function arbeitsbereichWechselnMitHinweis() {
+  const n = SP.stempelWartendAnzahl();
+  if (n && rueckfrageVerfuegbar() && !(await bestaetigeDialog(
+    `${n === 1 ? "Ein Stempel wartet" : `${n} Stempel warten`} noch auf das Netz. `
+      + "Er bleibt auf diesem Gerät gespeichert und wird gesendet, sobald du dich wieder anmeldest. Trotzdem den Arbeitsbereich wechseln?",
+    { titel: "Arbeitsbereich wechseln?", jaText: "Trotzdem wechseln" },
+  ))) return false;
+  if (SP.schreibenAusstehend() || SP.ausstehend()) await SP.schreibenAbschliessen().catch(() => {});
+  if (SP.schreibenAusstehend() || SP.ausstehend()) {
+    if (!rueckfrageVerfuegbar() || !(await bestaetigeDialog(
+      "Nicht alle Änderungen sind gespeichert. Beim Wechsel des Arbeitsbereichs gehen sie verloren — vorher kannst du sie "
+        + "in der Leiste „Nicht gespeichert“ als Datei sichern. Trotzdem wechseln?",
+      { titel: "Ungespeicherte Änderungen", jaText: "Verwerfen und wechseln", gefahr: true },
+    ))) return false;
+    SP.allesAusstehendeVerwerfen();
+  }
+  vergissSchutzkonflikte();
+  SP.arbeitsbereichVerlassen();
+  arbeitsbereichWechselMerken();
+  ansichtVorNeuladenLeeren();
+  window.location.reload();
+  return true;
 }

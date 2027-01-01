@@ -140,6 +140,7 @@ export function sitzungsResteLeeren(ablage) {
   try {
     speicher.removeItem(ANMELDEWEG_SCHLUESSEL);
     speicher.removeItem("centric:sitzungsende");
+    speicher.removeItem("centric:arbeitsbereich-wechsel");
   } catch { /* privater Modus */ }
 }
 
