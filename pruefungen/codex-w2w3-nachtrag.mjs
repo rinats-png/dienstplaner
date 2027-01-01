@@ -25,7 +25,7 @@ const NACHTRAG = Object.freeze({
       "/* zuoberst: für Fenster, die über einem offenen Blatt liegen — Escape schließt dann nur das Fenster, nicht auch das Blatt. */"
     ],
     [
-      "    const eintrag = { knoten };\n    const taste = (e) => {\n      if (e.key !== \"Escape\" && e.key !== \"Tab\") return;\n      const oben = dialogStapel.slice().reverse().find(({ knoten: el }) => el && el.isConnected !== false && !el.closest?.(\"[inert]\"));\n      if (oben !== eintrag) return;\n      if (e.key === \"Escape\") {",
+      "    const eintrag = { knoten };\n    const taste = (e) => {\n      if (e.key !== \"Escape\" && e.key !== \"Tab\") return;\n      const oben = dialogStapel.slice().reverse().find(({ knoten: el }) => !el || (el.isConnected !== false && !el.closest?.(\"[inert]\")));\n      if (oben !== eintrag) return;\n      if (e.key === \"Escape\") {",
       "    const taste = (e) => {\n      if (e.key === \"Escape\") {"
     ],
     [

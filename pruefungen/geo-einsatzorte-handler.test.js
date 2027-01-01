@@ -321,9 +321,13 @@ describe("M1: Änderungen der Ortsangaben tragen Wann/Wer vom Server", () => {
     const h = await gespeichert();
     expect([h.einsatzorteGeaendertAm, h.einsatzorteGeaendertVon]).toEqual(stand);
   });
-  it("die Beschäftigten bekommen weder Einsatzorte noch den Vermerk dazu", async () => {
+  it("die Beschäftigten bekommen weder den Ortskatalog noch den Vermerk dazu — nur den eigenen neutralen Einsatzort ohne Koordinaten", async () => {
     const r = await lies(T.a3);
+    const m = r.bestand.mandanten[0];
     expect(r.roh).not.toContain("einsatzorteGeaendert");
-    expect(r.roh).not.toContain("Kunde Süd");
+    expect(r.roh).not.toContain("Kunde Nord");
+    expect(m.einsatzorte).toBeUndefined();
+    expect(m.eigeneEinsatzorte).toEqual({ es2: { id: "es2", name: "Kunde Süd", art: "sonstiger" } });
+    expect(JSON.stringify(m.eigeneEinsatzorte)).not.toMatch(/lat|lon|radius|49\.5|geaendert/i);
   });
 });

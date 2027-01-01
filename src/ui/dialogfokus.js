@@ -140,7 +140,7 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
     const eintrag = { knoten };
     const taste = (e) => {
       if (e.key !== "Escape" && e.key !== "Tab") return;
-      const oben = dialogStapel.slice().reverse().find(({ knoten: el }) => el && el.isConnected !== false && !el.closest?.("[inert]"));
+      const oben = dialogStapel.slice().reverse().find(({ knoten: el }) => !el || (el.isConnected !== false && !el.closest?.("[inert]")));
       if (oben !== eintrag) return;
       if (e.key === "Escape") {
         e.stopPropagation();

@@ -172,7 +172,7 @@ export const Personenzeile = memo(function Personenzeile({
             style={{ padding: "3px 1px", textAlign: "center", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
               ...(aktion ? { height: 44, minWidth: 44, cursor: aktion.gesperrt ? "default" : "pointer" } : {}),
               ...(aktion?.zeiger ? { touchAction: "pinch-zoom", userSelect: "none", WebkitTouchCallout: "none" } : {}),
-              ...(aktion?.markiert ? { boxShadow: `inset 0 0 0 2px ${C.accent}` } : {}),
+              ...(aktion?.markiert ? { outline: `2px solid ${C.accent}`, outlineOffset: -2 } : {}),
               background: d === d0 ? C.accentLight : ruhig ? C.flaecheStill : "transparent" }}>
             <div style={{ display: "flex", justifyContent: "center" }}>
               {hier ? <SchichtChip da={da} abw={abw} size={23} stumm /> : <span style={{ width: 23, height: 23 }} />}</div>

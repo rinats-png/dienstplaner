@@ -224,9 +224,11 @@ function Fristen({ f, vertrag }) {
         <li>Vorwarnung am {plan.vorwarnung} nur bei zulässiger Löschung zum Zieltermin {plan.loeschziel}</li>
         <li>Abschlussmeldung erst nach belegter Löschung im tatsächlich ausgeführten Umfang</li>
       </ul>
-      <div style={{ color: C.dim }}>Eine einmalige Freigabe um bis zu 14 Tage verschiebt Exportende und Exporterinnerungen.
-        Aufbewahrung und Sperren bleiben wirksam. Die Vorschau löst weder Versand noch Löschung aus.</div>
-      {f?.hinweis && <div style={{ color: C.dim }}>{f.hinweis}</div>}
+      <div style={{ color: C.dim }}>
+        <div>Eine einmalige Freigabe um bis zu 14 Tage verschiebt Exportende und Exporterinnerungen.
+          Aufbewahrung und Sperren bleiben wirksam. Die Vorschau löst weder Versand noch Löschung aus.</div>
+        {f?.hinweis && <div>{f.hinweis}</div>}
+      </div>
     </div>);
 }
 
