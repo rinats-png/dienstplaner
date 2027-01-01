@@ -334,7 +334,9 @@ describe("W18A L4 — heuteTag einmal je Lauf durchreichen (mit/ohne opt.heuteTa
     const hAbgelaufenOpt = mitTagesdatum(HEUTE, () => hindernisBefunde(m, p1, d, da, { heuteTag: "2027-02-01" }));
     expect(hAbgelaufenOpt).toEqual(hAbgelaufen);
     expect(hAbgelaufenOpt.some((b) => b.regel === "qualifikationGesetzlich")).toBe(true);
-    expect(hOhne.some((b) => b.regel === "qualifikationGesetzlich")).toBe(false);
+    // Betreiberentscheidung 01.01.2027: Qualifikation zählt zum Schichtdatum (d=2027-02-03 > ablauf 2027-01-10),
+    // nicht zum Tagesdatum -> sperrt auch bei heute=2026-12-20.
+    expect(hOhne.some((b) => b.regel === "qualifikationGesetzlich")).toBe(true);
 
     const eOhne = mitTagesdatum(HEUTE, () => ersatzVorschlaege(m, d, "F"));
     const eMit = mitTagesdatum("2026-01-01", () => ersatzVorschlaege(m, d, "F", undefined, { heuteTag: HEUTE }));
@@ -351,8 +353,13 @@ describe("W18A L4 — heuteTag einmal je Lauf durchreichen (mit/ohne opt.heuteTa
     const pvRef = mitTagesdatum(HEUTE, () => planeVorschlag(mAblauf, YM, { freigabe: true, sollOrientiert: true, zuege: 0 }));
     const pvIgnoriertOHeute = mitTagesdatum(HEUTE, () => planeVorschlag(mAblauf, YM, { freigabe: true, sollOrientiert: true, zuege: 0, heute: "2027-02-01" }));
     expect(pvIgnoriertOHeute).toEqual(pvRef);
+    // Schichtdatum maßgeblich: das Tagesdatum ändert das Ergebnis nicht mehr (alle Schichten liegen nach dem Ablauf 2027-01-10),
+    // gegenüber gültigen Nachweisen (ablauf 2030) werden weniger Dienste gesetzt.
     const pvAbgelaufen = mitTagesdatum("2027-02-01", () => planeVorschlag(mAblauf, YM, { freigabe: true, sollOrientiert: true, zuege: 0 }));
-    expect(pvAbgelaufen.gesetzt.length).toBeLessThan(pvRef.gesetzt.length);
+    expect(pvAbgelaufen).toEqual(pvRef);
+    const mGueltig = { ...mAblauf, personen: mAblauf.personen.map((p) => ({ ...p, qualNachweise: [{ qualId: "fk", ablauf: "2030-01-01" }] })) };
+    const pvGueltig = mitTagesdatum(HEUTE, () => planeVorschlag(mGueltig, YM, { freigabe: true, sollOrientiert: true, zuege: 0 }));
+    expect(pvRef.gesetzt.length).toBeLessThan(pvGueltig.gesetzt.length);
 
     // nachpruefen mit vs. ohne opt.heuteTag
     const standMini = { ...m, abweichungen: { [`p1|${d}`]: "F" } };

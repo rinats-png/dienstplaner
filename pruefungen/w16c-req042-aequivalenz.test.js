@@ -82,7 +82,8 @@ const GOLDEN_PLANER = Object.freeze({
   basis: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   partitioned: "51d3ac999ae8ab752b6aa289b4941ac0de62927a13b8b01d8fe408a594c7f145",
   nullproto: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
-  einheitenbedarf: "550d1a7ac0ee7f6e563598fe76f67e46c4b8108299deaaa80788230343540789",
+  // Hash neu festgelegt 01.01.2027: Besetzung/Mindestqualifikation wird zum Schichtdatum bewertet (Betreiberentscheidung P0), nicht zum Tagesdatum.
+  einheitenbedarf: "b222f1f2800c4fe8239ea7fe2c8df004b020d23694d4f396259791162dffff9d",
   posten: "216df19fa196af3baf984246e9f2ad8b97d692e6d3ed59ebbb6cd77857d4b893",
   vorgaben: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   erfassung_empty: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
