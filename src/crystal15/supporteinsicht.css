@@ -1,0 +1,25 @@
+.c15-support-uebergabe {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.c15-support-einsicht {
+  padding: var(--pad-x, 20px);
+  overflow-wrap: anywhere;
+}
+
+.c15-support-abruf,
+.c15-support-felder {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.c15-support-abruf {
+  margin-top: 12px;
+}
+
+.c15-support-felder {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}

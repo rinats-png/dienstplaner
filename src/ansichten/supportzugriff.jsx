@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { C } from "../farben.js";
+import "../crystal15/supporteinsicht.css";
 import {
   Abschnitt,
   Btn,
@@ -389,7 +390,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
                     <div style={{ fontSize: 12, color: C.dim, display: "flex", gap: 12, flexWrap: "wrap" }}>
                       <span>Berechtigung: {g.berechtigung}</span>
                       {g.status === "aktiv" && (
-                        <details style={{ flexBasis: "100%", overflowWrap: "anywhere" }}>
+                        <details className="c15-support-uebergabe">
                           <summary>Angaben für den berechtigten Support</summary>
                           <p>Teilen Sie nur diese Angaben über den vereinbarten Supportkanal. Geben Sie weder Passwort noch Bestätigungscode weiter.</p>
                           <div>Datenraum: <code>{g.raum}</code></div>
@@ -467,7 +468,7 @@ function Supportdaten({ daten }) {
   const plan = daten.planstruktur;
   const meta = daten.protokoll_meta;
   return (
-    <div style={{ overflowWrap: "anywhere" }}>
+    <div>
       {daten.umfang.includes("konfiguration") && konfig && (
         <section>
           <h3>Konfiguration</h3>
@@ -607,7 +608,7 @@ export function Supporteinsicht({ zweifaktor }) {
   };
 
   return (
-    <Card still style={{ padding: "var(--pad-x, 20px)" }}>
+    <Card still className="c15-support-einsicht">
       <details onToggle={(e) => { if (!e.currentTarget.open) schliessen(); }}>
         <summary>Support-Einsicht · nur lesen</summary>
         {!zweifaktor ? <p>Bitte melden Sie sich mit zweitem Faktor an.</p> : sicht ? (
@@ -617,12 +618,12 @@ export function Supporteinsicht({ zweifaktor }) {
             <Supportdaten daten={sicht.daten} />
           </>
         ) : (
-          <div style={{ display: "grid", gap: 12, marginTop: 12 }} aria-busy={laedt}>
+          <div className="c15-support-abruf" aria-busy={laedt}>
             <div>
               <Btn onClick={() => abrufen(true)} disabled={laedt}>Eigene Support-Kennung anzeigen</Btn>
               {kennung && <p role="status">Geben Sie diese Kennung an die Leitung weiter. <code>{kennung}</code></p>}
             </div>
-            <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))" }}>
+            <div className="c15-support-felder">
               {Object.entries(SUPPORT_FELDER).map(([name, label]) => (
                 <Field key={name} label={label}>
                   <Inp value={ziel[name]} disabled={laedt} autoComplete="off" spellCheck={false}
