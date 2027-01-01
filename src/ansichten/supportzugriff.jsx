@@ -9,7 +9,7 @@
    - Vollständiges, unveränderliches Zugriffs-Audit-Protokoll
    ========================================================================== */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { C } from "../farben.js";
 import {
   Abschnitt,
@@ -38,10 +38,12 @@ const UMFAENGE = [
 ];
 
 const DAUER_OPTIONEN = [
+  { wert: "30", label: "30 Minuten" },
   { wert: "60", label: "1 Stunde" },
   { wert: "240", label: "4 Stunden (Standard)" },
   { wert: "480", label: "8 Stunden" },
   { wert: "1440", label: "24 Stunden (Maximum)" },
+  { wert: "individuell", label: "Individuell" },
 ];
 
 const STATUS_META = {
@@ -108,6 +110,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
   const [zweck, setZweck] = useState("");
   const [umfang, setUmfang] = useState(["konfiguration"]);
   const [dauerMinuten, setDauerMinuten] = useState("240");
+  const [eigeneDauer, setEigeneDauer] = useState("");
   const [zweifaktor, setZweifaktor] = useState("");
   const [formFehler, setFormFehler] = useState("");
 
@@ -156,6 +159,11 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
       setFormFehler("Bitte den Zweck konkret beschreiben (ohne Gesundheitsdaten).");
       return;
     }
+    const minuten = Number(dauerMinuten === "individuell" ? eigeneDauer : dauerMinuten);
+    if (!Number.isInteger(minuten) || minuten < 1 || minuten > 1440) {
+      setFormFehler("Bitte geben Sie eine ganze Zahl zwischen 1 und 1440 Minuten ein.");
+      return;
+    }
     if (!umfang.length) {
       setFormFehler("Bitte mindestens einen erlaubten Bereich auswählen.");
       return;
@@ -173,7 +181,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
           berechtigung: berechtigung.trim(),
           zweck: zweck.trim(),
           umfang,
-          dauerMinuten: Number(dauerMinuten),
+          dauerMinuten: minuten,
           zweifaktor: zweifaktor.replace(/\s+/g, ""),
         }),
       });
@@ -291,6 +299,12 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
                 ))}
               </Sel>
             </Field>
+            {dauerMinuten === "individuell" && (
+              <Field label="Dauer in Minuten" hint="1 bis 1440 Minuten">
+                <Inp type="number" min={1} max={1440} step={1} inputMode="numeric"
+                  value={eigeneDauer} onChange={(e) => setEigeneDauer(e.target.value)} />
+              </Field>
+            )}
           </div>
 
           <Field label="Zweck der Einsicht" hint="Keine Gesundheits-, Krankheits-, Lohn- oder Bankdaten eintragen.">
@@ -374,6 +388,15 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
                     <div style={{ fontSize: 13.5, color: C.text }}>{g.zweck}</div>
                     <div style={{ fontSize: 12, color: C.dim, display: "flex", gap: 12, flexWrap: "wrap" }}>
                       <span>Berechtigung: {g.berechtigung}</span>
+                      {g.status === "aktiv" && (
+                        <details style={{ flexBasis: "100%", overflowWrap: "anywhere" }}>
+                          <summary>Angaben für den berechtigten Support</summary>
+                          <p>Teilen Sie nur diese Angaben über den vereinbarten Supportkanal. Geben Sie weder Passwort noch Bestätigungscode weiter.</p>
+                          <div>Datenraum: <code>{g.raum}</code></div>
+                          <div>Betrieb: <code>{g.mandantId}</code></div>
+                          <div>Freigabe: <code>{g.id}</code></div>
+                        </details>
+                      )}
                       <span>Gültig: {zeitFormat(g.beginnIso)} – {zeitFormat(g.ablaufIso)}</span>
                       {g.entzugGrund && <span>Grund: {g.entzugGrund}</span>}
                     </div>
@@ -435,5 +458,190 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false,
         </>
       )}
     </section>
+  );
+}
+
+/** Ausgabe nur für die Bereiche der freigegebenen Projektion. */
+function Supportdaten({ daten }) {
+  const konfig = daten.konfiguration;
+  const plan = daten.planstruktur;
+  const meta = daten.protokoll_meta;
+  return (
+    <div style={{ overflowWrap: "anywhere" }}>
+      {daten.umfang.includes("konfiguration") && konfig && (
+        <section>
+          <h3>Konfiguration</h3>
+          <p>{[konfig.name, konfig.branche, konfig.bundesland, konfig.tarif, konfig.preisversion,
+            konfig.aktiv ? "aktiv" : "inaktiv"].filter(Boolean).join(" · ")}</p>
+          {[["Einstellungen", konfig.einstellungen], ["Module", konfig.aktiveModule]].map(([titel, werte]) => (
+            <details key={titel}>
+              <summary>{titel} ({Object.keys(werte).length})</summary>
+              <ul>{Object.entries(werte).map(([name, wert]) => (
+                <li key={name}>{name} · {typeof wert === "boolean" ? (wert ? "an" : "aus") : String(wert)}</li>
+              ))}</ul>
+            </details>
+          ))}
+        </section>
+      )}
+      {daten.umfang.includes("planstruktur") && plan && (
+        <section>
+          <h3>Planstruktur</h3>
+          {[["Einheiten", plan.einheiten], ["Standorte", plan.standorte], ["Dienstarten", plan.dienstarten],
+            ["Schichtmodelle", plan.schichtmodelle]].map(([titel, liste]) => (
+            <details key={titel}>
+              <summary>{titel} ({liste.length})</summary>
+              <ul>{liste.map((e, i) => (
+                <li key={i}>{[e.bezeichnung || e.name || e.id, e.typ, e.bundesland, e.zeitzone, e.kurz,
+                  e.beginn && e.ende && `${e.beginn}–${e.ende}`, e.pauseMin != null && `${e.pauseMin} Min. Pause`,
+                  e.aktiv === false && "inaktiv"].filter(Boolean).join(" · ")}</li>
+              ))}</ul>
+            </details>
+          ))}
+        </section>
+      )}
+      {daten.umfang.includes("protokoll_meta") && meta && (
+        <details>
+          <summary>Protokoll-Metadaten ({meta.eintraege.length} von {meta.gesamtEintraege})</summary>
+          <ol>{meta.eintraege.map((e, i) => (
+            <li key={i}>{[zeitFormat(e.zeit), e.art, e.bereich].filter(Boolean).join(" · ")}</li>
+          ))}</ol>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const SUPPORT_FELDER = { raum: "Datenraum", mandantId: "Betrieb", grantId: "Freigabe" };
+
+export function Supporteinsicht({ zweifaktor }) {
+  const [ziel, setZiel] = useState({ raum: "", mandantId: "", grantId: "" });
+  const [kennung, setKennung] = useState("");
+  const [sicht, setSicht] = useState(null);
+  const [fehler, setFehler] = useState("");
+  const [laedt, setLaedt] = useState(false);
+  const anfrage = useRef(null);
+
+  const schliessen = useCallback((grund = "") => {
+    anfrage.current?.abort();
+    anfrage.current = null;
+    setLaedt(false);
+    setSicht(null);
+    setZiel({ raum: "", mandantId: "", grantId: "" });
+    setKennung("");
+    setFehler(grund);
+  }, []);
+
+  useEffect(() => {
+    const ausblenden = () => schliessen();
+    const sichtbarkeit = () => { if (document.hidden) ausblenden(); };
+    window.addEventListener("pagehide", ausblenden);
+    document.addEventListener("visibilitychange", sichtbarkeit);
+    return () => {
+      anfrage.current?.abort();
+      window.removeEventListener("pagehide", ausblenden);
+      document.removeEventListener("visibilitychange", sichtbarkeit);
+    };
+  }, [schliessen]);
+
+  useEffect(() => {
+    if (!sicht) return undefined;
+    const controller = new AbortController();
+    const ende = setTimeout(() => schliessen("Die Freigabe ist abgelaufen."), sicht.bis - Date.now());
+    // Nur den Status nachfragen. Jeder Inhaltsabruf erzeugt eine Mitteilung an die Leitung.
+    let timer;
+    let frist;
+    const stoppen = () => schliessen("Die Freigabe ist nicht mehr aktiv oder lässt sich nicht prüfen.");
+    const pruefen = async () => {
+      frist = setTimeout(stoppen, 5000);
+      try {
+        const res = await standardAbruf(`${sicht.pfad}&ansicht=status`, { cache: "no-store", signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (res.aktiv !== true) stoppen();
+        else timer = setTimeout(pruefen, 10000);
+      } catch {
+        if (!controller.signal.aborted) stoppen();
+      } finally {
+        clearTimeout(frist);
+      }
+    };
+    timer = setTimeout(pruefen, 10000);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      clearTimeout(frist);
+      clearTimeout(ende);
+    };
+  }, [sicht, schliessen]);
+
+  const abrufen = async (nurKennung) => {
+    if (!zweifaktor || anfrage.current) return;
+    const controller = new AbortController();
+    anfrage.current = controller;
+    setFehler("");
+    setLaedt(true);
+    const pfad = "/api/support-einsicht?" + (nurKennung ? "ansicht=kennung" : new URLSearchParams(ziel).toString());
+    try {
+      const res = await standardAbruf(pfad, { cache: "no-store", signal: controller.signal });
+      if (controller.signal.aborted || document.hidden) return;
+      if (res.ok !== true) throw new Error("Die Antwort war unvollständig. Bitte versuchen Sie es erneut.");
+      if (nurKennung) {
+        setKennung(res.kennung);
+        return;
+      }
+      const { grant, daten } = res;
+      if (grant?.status !== "aktiv" || grant.id !== ziel.grantId || grant.raum !== ziel.raum ||
+          grant.mandantId !== ziel.mandantId || daten?.mandantId !== ziel.mandantId ||
+          daten.nurLesen !== true || !Array.isArray(daten.umfang) || !Number.isFinite(grant.ablaufMs) ||
+          grant.ablaufMs <= Date.now()) {
+        throw new Error("Die Freigabe ist abgelaufen oder passt nicht zum Betrieb.");
+      }
+      setSicht({ pfad, daten, bis: grant.ablaufMs, fall: grant.supportfallId });
+    } catch (e) {
+      if (!controller.signal.aborted) setFehler(e.message || "Bitte prüfen Sie die Angaben und versuchen Sie es erneut.");
+    } finally {
+      if (anfrage.current === controller) {
+        anfrage.current = null;
+        setLaedt(false);
+      }
+    }
+  };
+
+  return (
+    <Card still style={{ padding: "var(--pad-x, 20px)" }}>
+      <details onToggle={(e) => { if (!e.currentTarget.open) schliessen(); }}>
+        <summary>Support-Einsicht · nur lesen</summary>
+        {!zweifaktor ? <p>Bitte melden Sie sich mit zweitem Faktor an.</p> : sicht ? (
+          <>
+            <p role="status">Supportfall {sicht.fall} · Nur lesen · Freigabe bis spätestens {zeitFormat(sicht.bis)} Uhr (Berlin)</p>
+            <Btn onClick={() => schliessen()}>Einsicht schließen</Btn>
+            <Supportdaten daten={sicht.daten} />
+          </>
+        ) : (
+          <div style={{ display: "grid", gap: 12, marginTop: 12 }} aria-busy={laedt}>
+            <div>
+              <Btn onClick={() => abrufen(true)} disabled={laedt}>Eigene Support-Kennung anzeigen</Btn>
+              {kennung && <p role="status">Geben Sie diese Kennung an die Leitung weiter. <code>{kennung}</code></p>}
+            </div>
+            <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))" }}>
+              {Object.entries(SUPPORT_FELDER).map(([name, label]) => (
+                <Field key={name} label={label}>
+                  <Inp value={ziel[name]} disabled={laedt} autoComplete="off" spellCheck={false}
+                    onChange={(e) => setZiel({ ...ziel, [name]: e.target.value.trim() })} />
+                </Field>
+              ))}
+            </div>
+            <div>Verwenden Sie die Angaben aus der Freigabe. Jeder Abruf wird protokolliert und der Leitung mitgeteilt.</div>
+            <Feldfehler id="support-abruf-fehler" text={fehler} />
+            {laedt && <Laden text="Support-Anfrage läuft …" zeilen={1} />}
+            <div>
+              <Btn kind="primary" onClick={() => abrufen(false)} disabled={laedt || !Object.values(ziel).every(Boolean)}>
+                Freigegebene Daten abrufen
+              </Btn>
+              {laedt && <Btn onClick={() => schliessen()}>Anzeige abbrechen</Btn>}
+            </div>
+          </div>
+        )}
+      </details>
+    </Card>
   );
 }
