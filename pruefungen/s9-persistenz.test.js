@@ -53,6 +53,7 @@ function pilotProfil(mandantId) {
       ausdruecklichBenannt: true,
       benanntAm: "2026-11-01",
       benanntDurch: "betreiber-synth",
+      getrenntVonRechnungsempfaenger: true,
     },
     exportberechtigte: [{
       id: "p-haupt",

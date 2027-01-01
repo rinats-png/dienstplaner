@@ -103,7 +103,7 @@ function hatSteuerzeichen(s) {
 
 function textKurz(wert, maxLen) {
   if (typeof wert !== "string") return "";
-  const sauber = wert.replace(/[\x00-\x1f\x7f]/g, " ").trim();
+  const sauber = [...wert].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c)).join("").trim();
   return sauber.slice(0, maxLen);
 }
 

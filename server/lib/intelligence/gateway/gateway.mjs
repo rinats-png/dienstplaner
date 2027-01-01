@@ -146,7 +146,7 @@ const PILOT_INTERN_LECK_RE = /(€|\bEUR\b|\beuro\b|mikroeuro|marge|ek-?preis|de
 
 function kundenHinweisSicher(wert) {
   if (typeof wert !== "string") return PILOT_HINWEIS_STANDARD;
-  const sauber = wert.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 300);
+  const sauber = [...wert].map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c)).join("").trim().slice(0, 300);
   if (!sauber || PILOT_INTERN_LECK_RE.test(sauber)) return PILOT_HINWEIS_STANDARD;
   return sauber;
 }

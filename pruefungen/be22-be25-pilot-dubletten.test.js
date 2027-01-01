@@ -424,6 +424,7 @@ describe("BE-22 / BE-25: pilotStartNachPruefung, Fail-Closed & Betreiber-Endpunk
     const r2 = await PROV.testbetriebAnlegen(laden(), {
       name: "Klinik Beta GmbH", branche: "klinik", email: "hallo@klinik-beta.de",
       raum: "t-be25-op-2", durch: "Test", jetzt: () => Date.parse(T0_ISO),
+      personenBauen: (m) => [{ id: "p1", vorname: "L", nachname: "Leitung", name: "L Leitung", rolle: "leitung", bereich: "ALLE", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: m.einheiten[0].id }] }],
     });
     const s2 = await PROV.pilotStartNachPruefung(laden(), {
       raum: r2.raum, mandantId: r2.mandantId, email: "hallo@klinik-beta.de",
