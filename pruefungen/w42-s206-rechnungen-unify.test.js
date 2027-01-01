@@ -696,13 +696,24 @@ describe("W42-S206: Server-Endpunkte, Synchronisationsbrücke & Mandantentrennun
     expect(betaRes.status).toBe(200);
     expect((await betaRes.json()).rechnungen).toEqual([]);
 
-    for (const fremdNr of [tbNummer, "R-BESTAND-ALPHA-1", "R-BESTAND-SHARED-R1"]) {
+    for (const fremdNr of [tbNummer, "R-BESTAND-ALPHA-1"]) {
       const fremdHtml = await zahlungsstatusBehandeln(
         baueReq(`/api/zahlungsstatus/rechnung-html?id=${encodeURIComponent(fremdNr)}`, { token: leitungBetaToken }),
         { store, jetztIso: FEST_ISO },
       );
       expect(fremdHtml.status).toBe(403);
     }
+
+    // R-BESTAND-SHARED-R1 existiert ausschließlich in kern:s206-raum-1 (nicht in Track B);
+    // Raum-2-Abfragen lesen kern:s206-raum-1 nie und liefern fail-closed 404 ohne Existenz-Orakel.
+    const fremdBestandHtml = await zahlungsstatusBehandeln(
+      baueReq(`/api/zahlungsstatus/rechnung-html?id=${encodeURIComponent("R-BESTAND-SHARED-R1")}`, { token: leitungBetaToken }),
+      { store, jetztIso: FEST_ISO },
+    );
+    expect(fremdBestandHtml.status).toBe(404);
+    const fremdBestandText = await fremdBestandHtml.text();
+    expect(fremdBestandText).not.toContain("R-BESTAND-SHARED-R1");
+    expect(fremdBestandText).not.toContain("Shared Raum 1");
 
     // Gleiche mandantId "m-shared" in Raum 2 darf NICHTS aus Raum 1 sehen!
     const sharedR2Res = await zahlungsstatusBehandeln(baueReq("/api/zahlungsstatus", { token: leitungSharedRaum2Token }), { store, jetztIso: FEST_ISO });
@@ -712,7 +723,10 @@ describe("W42-S206: Server-Endpunkte, Synchronisationsbrücke & Mandantentrennun
       baueReq("/api/zahlungsstatus/rechnung-html?id=R-BESTAND-SHARED-R1", { token: leitungSharedRaum2Token }),
       { store, jetztIso: FEST_ISO },
     );
-    expect(sharedR2Html.status).toBe(403);
+    expect(sharedR2Html.status).toBe(404);
+    const sharedR2Text = await sharedR2Html.text();
+    expect(sharedR2Text).not.toContain("R-BESTAND-SHARED-R1");
+    expect(sharedR2Text).not.toContain("Shared Raum 1");
 
     // 7. mandantVerzugLesen erkennt überfällige Bestandsrechnung in Raum 1 ohne list()-Aufruf und hält Raum 2 frei
     let listZaehler = 0;
