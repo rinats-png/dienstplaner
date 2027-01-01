@@ -7,8 +7,10 @@
    Zeitpunkt, Kennung der Person, Erklärung der Vertretungsberechtigung. Ob diese Selbsterklärung als Prüfung genügt, ist
    nicht entschieden.
 
-   Der ganze Weg (Zustimmen und Kündigen) öffnet erst, wenn nach der rechtlichen Freigabe die Fassung in
-   FREIGEGEBENE_UNTERLAGEN eingetragen und CENTRIC_VERTRAGSDATEN eingeschaltet ist.
+   Der ganze Weg (Zustimmen und Kündigen) öffnet erst, wenn eine echte, platzhalterfreie und
+   SHA-256-verifizierte Unterlagenfassung über server/lib/betreiber-freigaben.mjs
+   (FREIGEGEBENE_UNTERLAGEN / CENTRIC_FREIGEGEBENE_UNTERLAGEN) freigegeben und
+   CENTRIC_VERTRAGSDATEN eingeschaltet ist. Globaler/einzelner Not-Aus schließt sofort.
    Die Kündigung ändert den Vertragsstatus NICHT (das tut der Betreiber, vertragsstatus.mjs); nichts wird versendet,
    gesperrt oder gelöscht.
 
@@ -18,30 +20,261 @@ import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
 import { kuendigungZum } from "./vertragslaufzeit.mjs";
 import { vertragPruefen } from "./vertragsstatus.mjs";
+import { freigabeWert, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben.mjs";
+import {
+  istFreigabeNotAus,
+  istPlatzhalterSha256,
+  pruefeRechtstextFreigabeReife,
+} from "./rechtstext-integritaet.mjs";
 
 export const ANNAHME_HINWEIS = "Ungeprüfter Entwurf: Vertragsbestätigung per E-Mail, Fristen und Prüfung der Vertretungsberechtigung sind noch nicht festgelegt. Nichts wird versendet.";
 
-/** Freigegebene Fassung, Form `{ fassung, dokumente: [{ id: "agb", sha256 }, { id: "avv", sha256 }] }`. null = nicht freigegeben. */
-export const FREIGEGEBENE_UNTERLAGEN = null;
+export const FREIGEGEBENE_UNTERLAGEN_ENV = "CENTRIC_FREIGEGEBENE_UNTERLAGEN";
+export const FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY = "FREIGEGEBENE_UNTERLAGEN";
 
 const DOKUMENT_IDS = ["agb", "avv"];
 const NULL_HASH = "0".repeat(64);
 const HEX = /^[0-9a-f]{64}$/;
-let wirksam = FREIGEGEBENE_UNTERLAGEN;
+const FASSUNG_FORM = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const standardEnv = () => (typeof process !== "undefined" && process && process.env ? process.env : undefined);
+const istVitest = () => Boolean(typeof process !== "undefined" && process && process.env && process.env.VITEST);
+const istPlainObject = (x) => {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return false;
+  const proto = Object.getPrototypeOf(x);
+  return proto === Object.prototype || proto === null;
+};
+
+/** Synthetischer Prüf-Override: nur unter VITEST über unterlagenFuerPruefungen() setzbar. */
+/** @type {any} */
+let pruefUnterlagenOverride = null;
 
 const dokumenteGueltig = (d) => Array.isArray(d) && d.length === DOKUMENT_IDS.length
   && d.every((x, i) => x && x.id === DOKUMENT_IDS[i] && typeof x.sha256 === "string" && HEX.test(x.sha256));
 
-export function freigegebeneUnterlagen() {
-  const w = /** @type {any} */ (wirksam);
-  return w && typeof w.fassung === "string" && w.fassung && dokumenteGueltig(w.dokumente)
-    ? { fassung: w.fassung, dokumente: w.dokumente.map((x) => ({ id: x.id, sha256: x.sha256 })) } : null;
+const dokumenteStrengGueltig = (d) => Array.isArray(d) && d.length === DOKUMENT_IDS.length
+  && d.every((x, i) => istPlainObject(x)
+    && Object.keys(x).every((k) => k === "id" || k === "sha256")
+    && x.id === DOKUMENT_IDS[i]
+    && typeof x.sha256 === "string"
+    && !istPlatzhalterSha256(x.sha256));
+
+function jsonObjektAusEnvString(roh) {
+  const getrimmt = roh.trim();
+  if (!getrimmt.startsWith("{")) return { ok: false, wert: null };
+  try {
+    const parsed = JSON.parse(getrimmt);
+    return istPlainObject(parsed) ? { ok: true, wert: parsed } : { ok: false, wert: null };
+  } catch {
+    return { ok: false, wert: null };
+  }
 }
+
+/**
+ * Validiert die dynamische Freigabe von AGB/AVV (Sperre 12) kryptografisch gegen die
+ * tatsächlich ausgelieferten, platzhalterfreien Rechtstexte (rechtstext-integritaet.mjs).
+ * Fail-closed `null` bei fehlender Freigabe, Not-Aus, Platzhalter-Hashes, Manifest-Drift,
+ * offenen Entwurfs-/Platzhaltermarken oder SHA-256-Abweichung.
+ *
+ * @param {{ env?: Record<string, string|undefined>, betreiberFreigaben?: any, rechtstextQuelle?: any }} [opt]
+ * @returns {{
+ *   ok: boolean,
+ *   unterlagen: { fassung: string, dokumente: { id: string, sha256: string }[] } | null,
+ *   quelle: "notaus"|"snapshot"|"env"|"vitest_override"|"default"|"keine",
+ *   code: string,
+ *   grund: string|null,
+ *   aktiviertAm: string|null,
+ *   reife: any,
+ * }}
+ */
+export function freigegebeneUnterlagenPruefen(opt = {}) {
+  const stdEnv = standardEnv();
+  const env = opt.env !== undefined ? opt.env : stdEnv;
+  const meta = freigabeMeta(FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY);
+  const aktiviertAm = freigabeAktiviertAm(FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY) ?? null;
+  const envRoh = env && typeof env === "object" && Object.hasOwn(env, FREIGEGEBENE_UNTERLAGEN_ENV)
+    ? env[FREIGEGEBENE_UNTERLAGEN_ENV]
+    : undefined;
+
+  if (meta?.notAus === true || meta?.quelle === "notaus"
+    || (env && typeof env === "object" && env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS === "true")) {
+    return { ok: false, unterlagen: null, quelle: "notaus", code: "NOT_AUS", grund: "Globaler Not-Aus aktiv.", aktiviertAm, reife: null };
+  }
+  if (envRoh !== undefined && typeof envRoh === "string" && envRoh.trim() !== "" && istFreigabeNotAus(envRoh)) {
+    return { ok: false, unterlagen: null, quelle: "notaus", code: "NOT_AUS", grund: "Not-Aus über CENTRIC_FREIGEGEBENE_UNTERLAGEN aktiv.", aktiviertAm, reife: null };
+  }
+  if (envRoh === false) {
+    return { ok: false, unterlagen: null, quelle: "notaus", code: "NOT_AUS", grund: "Not-Aus aktiv.", aktiviertAm, reife: null };
+  }
+
+  if (pruefUnterlagenOverride !== null && pruefUnterlagenOverride !== undefined) {
+    const w = pruefUnterlagenOverride;
+    if (istPlainObject(w) && typeof w.fassung === "string" && w.fassung && dokumenteGueltig(w.dokumente)) {
+      return {
+        ok: true,
+        unterlagen: { fassung: w.fassung, dokumente: w.dokumente.map((x) => ({ id: x.id, sha256: x.sha256 })) },
+        quelle: "vitest_override",
+        code: "OK_VITEST",
+        grund: null,
+        aktiviertAm: null,
+        reife: null,
+      };
+    }
+    return { ok: false, unterlagen: null, quelle: "vitest_override", code: "FORMAT_UNGUELTIG", grund: "Ungültige Prüfunterlagen.", aktiviertAm: null, reife: null };
+  }
+
+  /** @type {"snapshot"|"env"|"default"|"keine"} */
+  let quelle = "keine";
+  /** @type {unknown} */
+  let kandidat = null;
+
+  if (opt.betreiberFreigaben !== undefined) {
+    const snapRoot = opt.betreiberFreigaben;
+    if (istPlainObject(snapRoot)) {
+      if (snapRoot.notAus === true) {
+        return { ok: false, unterlagen: null, quelle: "notaus", code: "NOT_AUS", grund: "Snapshot-Not-Aus aktiv.", aktiviertAm, reife: null };
+      }
+      const schalter = istPlainObject(snapRoot.schalter) ? snapRoot.schalter : null;
+      if (schalter && Object.hasOwn(schalter, FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY)) {
+        const eintrag = schalter[FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY];
+        if (eintrag === null || eintrag === undefined || eintrag === "") {
+          return { ok: false, unterlagen: null, quelle: "keine", code: "NICHT_GESETZT", grund: "Keine Unterlagenfassung freigegeben.", aktiviertAm, reife: null };
+        }
+        if (istFreigabeNotAus(eintrag)) {
+          return { ok: false, unterlagen: null, quelle: "notaus", code: "DEAKTIVIERT", grund: "Betreiber-Freigabe ist deaktiviert.", aktiviertAm, reife: null };
+        }
+        if (istPlainObject(eintrag) && (eintrag.notAus === true || eintrag.aktiv === false)) {
+          return { ok: false, unterlagen: null, quelle: "notaus", code: "DEAKTIVIERT", grund: "Betreiber-Freigabe ist deaktiviert.", aktiviertAm, reife: null };
+        }
+        kandidat = istPlainObject(eintrag) && !Object.hasOwn(eintrag, "fassung") && Object.hasOwn(eintrag, "wert")
+          ? eintrag.wert
+          : eintrag;
+        quelle = "snapshot";
+      }
+    }
+    if (quelle === "keine" && typeof envRoh === "string" && envRoh.trim() !== "") {
+      const parsed = jsonObjektAusEnvString(envRoh);
+      if (!parsed.ok) {
+        return { ok: false, unterlagen: null, quelle: "env", code: "FORMAT_UNGUELTIG", grund: "CENTRIC_FREIGEGEBENE_UNTERLAGEN ist kein gültiges JSON-Objekt.", aktiviertAm, reife: null };
+      }
+      kandidat = parsed.wert;
+      quelle = "env";
+    }
+  } else if (env !== stdEnv) {
+    if (meta?.quelle === "snapshot") {
+      kandidat = freigabeWert(FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY);
+      quelle = "snapshot";
+    } else if (typeof envRoh === "string" && envRoh.trim() !== "") {
+      const parsed = jsonObjektAusEnvString(envRoh);
+      if (!parsed.ok) {
+        return { ok: false, unterlagen: null, quelle: "env", code: "FORMAT_UNGUELTIG", grund: "CENTRIC_FREIGEGEBENE_UNTERLAGEN ist kein gültiges JSON-Objekt.", aktiviertAm, reife: null };
+      }
+      kandidat = parsed.wert;
+      quelle = "env";
+    } else if (envRoh !== undefined && envRoh !== null && envRoh !== "") {
+      return { ok: false, unterlagen: null, quelle: "env", code: "FORMAT_UNGUELTIG", grund: "Ungültiger Typ für CENTRIC_FREIGEGEBENE_UNTERLAGEN.", aktiviertAm, reife: null };
+    }
+  } else {
+    quelle = meta?.quelle === "snapshot" || meta?.quelle === "env" ? meta.quelle : "default";
+    kandidat = freigabeWert(FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY);
+  }
+
+  if (kandidat === null || kandidat === undefined || kandidat === "") {
+    return { ok: false, unterlagen: null, quelle, code: "NICHT_GESETZT", grund: "Keine Unterlagenfassung freigegeben.", aktiviertAm, reife: null };
+  }
+  if (typeof kandidat === "string") {
+    const parsed = jsonObjektAusEnvString(kandidat);
+    if (!parsed.ok) {
+      return { ok: false, unterlagen: null, quelle, code: "FORMAT_UNGUELTIG", grund: "Freigabe muss ein gültiges Unterlagen-Objekt mit fassung und dokumente sein.", aktiviertAm, reife: null };
+    }
+    kandidat = parsed.wert;
+  }
+  if (!istPlainObject(kandidat)) {
+    return { ok: false, unterlagen: null, quelle, code: "FORMAT_UNGUELTIG", grund: "Freigabe muss ein Objekt { fassung, dokumente } sein.", aktiviertAm, reife: null };
+  }
+  if (kandidat.notAus === true || kandidat.aktiv === false) {
+    return { ok: false, unterlagen: null, quelle, code: "DEAKTIVIERT", grund: "Unterlagen-Freigabe ist deaktiviert.", aktiviertAm, reife: null };
+  }
+
+  const fassung = typeof kandidat.fassung === "string" ? kandidat.fassung.trim() : "";
+  if (!fassung || !FASSUNG_FORM.test(fassung)) {
+    return { ok: false, unterlagen: null, quelle, code: "FASSUNG_UNGUELTIG", grund: "Fassungskennung fehlt oder entspricht nicht der erlaubten Form.", aktiviertAm, reife: null };
+  }
+  if (fassung.startsWith("DEMO-")) {
+    return { ok: false, unterlagen: null, quelle, code: "DEMO_FASSUNG_UNZULAESSIG", grund: "Eine DEMO-Fassung ist keine freigegebene Vertragsunterlage.", aktiviertAm, reife: null };
+  }
+  if (!dokumenteStrengGueltig(kandidat.dokumente)) {
+    return { ok: false, unterlagen: null, quelle, code: "DOKUMENTE_UNGUELTIG", grund: "Erwartet genau agb und avv mit echten, nicht-trivialen 64-Hex-SHA-256-Prüfsummen.", aktiviertAm, reife: null };
+  }
+
+  const reife = pruefeRechtstextFreigabeReife(
+    opt.rechtstextQuelle !== undefined ? { rechtstextQuelle: opt.rechtstextQuelle } : undefined,
+  );
+  if (reife.manifestDrift) {
+    return {
+      ok: false,
+      unterlagen: null,
+      quelle,
+      code: "MANIFEST_DRIFT",
+      grund: reife.driftGruende.join("; ") || "Rechtstext-Manifest weicht vom ausgelieferten Build ab.",
+      aktiviertAm,
+      reife,
+    };
+  }
+  if (!reife.unterlagenFreigabeReif) {
+    return {
+      ok: false,
+      unterlagen: null,
+      quelle,
+      code: "PLATZHALTER_OFFEN",
+      grund: reife.unterlagenBlockierendeGruende.join("; "),
+      aktiviertAm,
+      reife,
+    };
+  }
+
+  for (const dok of kandidat.dokumente) {
+    const istDok = reife.dokumente?.[dok.id];
+    if (!istDok || !istDok.vorhanden || istDok.bytes <= 0 || istPlatzhalterSha256(istDok.sha256)) {
+      return { ok: false, unterlagen: null, quelle, code: "DOKUMENT_UNGUELTIG", grund: `Dokument ${dok.id} fehlt oder hat keinen gültigen SHA-256.`, aktiviertAm, reife };
+    }
+    if (dok.sha256 !== istDok.sha256) {
+      return {
+        ok: false,
+        unterlagen: null,
+        quelle,
+        code: "SHA256_ABWEICHUNG",
+        grund: `SHA-256 für ${dok.id} stimmt nicht mit der ausgelieferten Rechtstextdatei überein.`,
+        aktiviertAm,
+        reife,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    unterlagen: {
+      fassung,
+      dokumente: kandidat.dokumente.map((x) => ({ id: x.id, sha256: x.sha256 })),
+    },
+    quelle,
+    code: "OK",
+    grund: null,
+    aktiviertAm,
+    reife,
+  };
+}
+
+export function freigegebeneUnterlagen(opt) {
+  return freigegebeneUnterlagenPruefen(opt).unterlagen;
+}
+
+/** Initialer Auswertungs-Snapshot beim Modulladen; Laufzeitpfade werten freigegebeneUnterlagen() dynamisch aus. */
+export const FREIGEGEBENE_UNTERLAGEN = freigegebeneUnterlagen();
 
 /** NUR FÜR PRÜFUNGEN (wie einwilligung.mjs): wirft außerhalb von vitest. */
 export function unterlagenFuerPruefungen(wert) {
-  if (!process.env.VITEST) throw new Error("unterlagenFuerPruefungen: nur unter vitest");
-  wirksam = wert;
+  if (!istVitest()) throw new Error("unterlagenFuerPruefungen: nur unter vitest");
+  pruefUnterlagenOverride = wert ?? null;
 }
 
 /* Feste Feldfolge: Der Hash hängt nicht von der Reihenfolge der Schlüssel in der Ablage ab.
