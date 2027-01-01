@@ -116,6 +116,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
     const pz = pauseZumStempel(art, st, pause);
     positionHolen(geoAn, (koord, grund) => {
       const ort = koordMitGrund(koord, grund);
+      setOrtung(false);
       try { Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); }
       catch { setLaeuft(false); }
     });
