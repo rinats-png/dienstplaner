@@ -179,14 +179,16 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
     ? fremdSpracheRoh
     : undefined;
   const fremdInfo = fremdSprache ? FREMDSPRACHEN_HINWEISE[fremdSprache] : null;
-  const uebersGeprueft = uebersObj && fremdInfo
+  const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
+  const bearbeitet = aktuell !== text(e.entwurf.text);
+  const uebersGeprueft = !bearbeitet && uebersObj && fremdInfo
     && !!e.vorlage && typeof e.vorlage === "object" && e.vorlage.id !== "freitext"
     && uebersObj.status === "vorformuliert"
     && !modellFertig
     && !uebersModell && !uebersModellRoh && !uebersNichtVerfuegbar
     ? uebersObj.geprueft === true && UEBERSETZUNG_PRUEFSTAND.geprueft === true
     : false;
-  const uebersMuttersprachlich = uebersObj && fremdInfo
+  const uebersMuttersprachlich = uebersGeprueft && uebersObj && fremdInfo
     && !modellFertig
     && !uebersModell && !uebersModellRoh && !uebersNichtVerfuegbar
     ? uebersObj.muttersprachlichFreigegeben === true && UEBERSETZUNG_PRUEFSTAND.muttersprachlichFreigegeben === true
@@ -198,8 +200,6 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
       ? (!uebersGeprueft ? standardHinweis : UEBERSETZUNG_PRUEFSTAND.hinweis)
       : "");
   const fremdHinweisText = fremdInfo ? (uebersModell ? fremdInfo.modellHinweis : fremdInfo.hinweis) : "";
-  const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
-  const bearbeitet = aktuell !== text(e.entwurf.text);
   const h = e.herkunft && typeof e.herkunft === "object" ? herkunftKennzeichnung({ herkunft: e.herkunft.herkunft, bearbeitet }) : null;
   const liste = Array.isArray(e.empfaenger) ? e.empfaenger : [];
   const tagesvorlage = !!e.vorlage && ["schichtwechsel", "planaenderung", "dienstbeginn_erinnerung"].includes(e.vorlage.id);
@@ -254,7 +254,8 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
     : null;
   const auswahlInfo = auswahlFremd ? FREMDSPRACHEN_HINWEISE[auswahlFremd] : null;
   const auswahlFreitext = eingaben.vorlage === "freitext";
-  const katalogGeprueft = !auswahlFreitext && UEBERSETZUNG_PRUEFSTAND.geprueft === true;
+  const manuellGeaendert = typeof bearbeitetText === "string" && bearbeitetText !== ergebnis?.entwurf?.text;
+  const katalogGeprueft = !manuellGeaendert && !auswahlFreitext && UEBERSETZUNG_PRUEFSTAND.geprueft === true;
   const entwurfVeraltet = !!ergebnis && typeof ergebnis === "object" && ergebnis.status === "ok"
     && spracheAufloesen(ergebnis.sprache) !== spracheAufloesen(eingaben.sprache);
   const hatModellUebersetzung = hatGueltigeModellUebersetzung(ergebnis, eingaben.sprache);
@@ -345,6 +346,13 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
   const [kopierFehler, setKopierFehler] = useState(false);
   const aktiv = useRef(true);
   const laufIdRef = useRef(0);
+  const kopierIdRef = useRef(0);
+  const textAendern = useCallback((wert) => {
+    kopierIdRef.current += 1;
+    setBearbeitet(wert);
+    setKopiert(false);
+    setKopierFehler(false);
+  }, []);
   useEffect(() => {
     aktiv.current = true;
     if (istDemoWerkstatt()) return () => { aktiv.current = false; laufIdRef.current += 1; };
@@ -357,23 +365,26 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
     const a = werkstattAnfrage(vorlage, katalog && katalog.stichworte, eingaben);
     const id = laufIdRef.current + 1;
     laufIdRef.current = id;
-    setBusy(true); setMeldung(""); setAntwort(null); setBearbeitet(null); setKopiert(false); setKopierFehler(false);
+    setBusy(true); setMeldung(""); setAntwort(null); textAendern(null);
     const r = await werkstattAusfuehren(a, laden);
     if (aktiv.current && laufIdRef.current === id) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
-  }, [katalog, eingaben, laden]);
+  }, [katalog, eingaben, laden, textAendern]);
   const eingabeAendern = useCallback((k, w) => {
     setEingaben((x) => ({ ...x, [k]: w }));
     if (k === "sprache" || k === "vorlage") {
       laufIdRef.current += 1;
       setBusy(false);
-      setAntwort(null);
-      setBearbeitet(null);
-      setKopiert(false);
-      setKopierFehler(false);
-      setMeldung("");
+    } else if (busy) {
+      // Auch Datum, Monat, Dienst, Bereich und Stichworte bestimmen Entwurf und Empfänger.
+      laufIdRef.current += 1;
+      setBusy(false);
     }
-  }, []);
+    setAntwort(null);
+    textAendern(null);
+    setMeldung("");
+  }, [busy, textAendern]);
   const kopieren = useCallback((t) => {
+    const id = ++kopierIdRef.current;
     /* Nur auf Knopfdruck und nur in die Zwischenablage; ohne Erlaubnis oder Zugriff bleibt es beim Text im Feld mit ehrlichem Hinweis. */
     setKopiert(false);
     setKopierFehler(false);
@@ -386,10 +397,10 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
     }
     try {
       Promise.resolve(schreib(t))
-        .then(() => { if (aktiv.current) { setKopiert(true); setKopierFehler(false); } })
-        .catch(() => { if (aktiv.current) { setKopiert(false); setKopierFehler(true); } });
+        .then(() => { if (aktiv.current && kopierIdRef.current === id) { setKopiert(true); setKopierFehler(false); } })
+        .catch(() => { if (aktiv.current && kopierIdRef.current === id) { setKopiert(false); setKopierFehler(true); } });
     } catch {
-      if (aktiv.current) { setKopiert(false); setKopierFehler(true); }
+      if (aktiv.current && kopierIdRef.current === id) { setKopiert(false); setKopierFehler(true); }
     }
   }, []);
   if (!katalog || !WERKSTATT_ROLLEN.includes(rolle)) return null;
@@ -397,6 +408,6 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
     <div className="abschnitt">
       <WerkstattFormular rolle={rolle} katalog={katalog} einheiten={einheiten} dienstarten={dienstarten} eingaben={eingaben} busy={busy} meldung={meldung}
         ergebnis={antwort} bearbeitetText={bearbeitet} kopiert={kopiert} kopierFehler={kopierFehler} onEingabe={eingabeAendern} onLos={los}
-        onText={setBearbeitet} onKopieren={kopieren} />
+        onText={textAendern} onKopieren={kopieren} />
     </div>);
 }
