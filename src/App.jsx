@@ -1,5 +1,6 @@
 import { Component, Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import * as SP from "./speicher.js";
+import { SlaWartung, Wartungshinweis } from "./komponenten/SlaWartung.jsx";
 
 import { MARKIERUNG_TEXT, stempelSchluessel } from "./stempelvorgang.js";
 
@@ -882,6 +883,7 @@ function Betrieb({ sitz, akt }) {
       <AnsichtFehlerSchutz kompakt>
       <Suspense fallback={<AnsichtLadehinweis />}>
         <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />
+        {SP.zugangsdaten() && !SP.zugangsdaten().demo && <SlaWartung key={JSON.stringify([m.id, sitz.person?.id, sitz.person?.rolle])} />}
       </Suspense>
       </AnsichtFehlerSchutz>
 
@@ -2171,7 +2173,7 @@ function AppInnen() {
       <div>
         {/* B-P2: Auch am Telefon sagt die Leiste, dass ein gespeicherter Stand ohne Verbindung gezeigt wird.
             B-P3: ebenso die Leiste „Nicht gespeichert“ (gescheitertes Speichern). */}
-        <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
+        {!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />}<MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
           hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
           aufRechner={(ziel) => { setRechnerAnsicht(true); if (typeof ziel === "string") setView(ziel); }} />
       </div>
@@ -2485,6 +2487,7 @@ function AppInnen() {
           data-ansicht={aktiveView}
           aria-label={`Ansicht ${aktNavLabel}`}>
           {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
+          {!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />}
           <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
           {nichtGespeichertLeiste}
           {hauptInhalt}

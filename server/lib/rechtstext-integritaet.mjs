@@ -310,6 +310,14 @@ function baueReifeErgebnis({
     .filter((id) => !geordnetAngezeigt.includes(id));
 
   const standBlockierendeGruende = [];
+  for (const id of nichtAngezeigtePflichttexte) {
+    standBlockierendeGruende.push("Pflichttext nicht angezeigt: " + id);
+  }
+  for (const id of geordnetAngezeigt) {
+    if (id === "vvz" || !dokumente[id]?.platzhalterFrei || (texteRoh && !texteRoh[id]?.trim())) {
+      standBlockierendeGruende.push("Anzeige nicht veröffentlichungsfähig: " + id);
+    }
+  }
   if (manifestDrift) standBlockierendeGruende.push(...driftGruende);
   if (!pruefsummeStimmt) {
     standBlockierendeGruende.push(
@@ -335,6 +343,12 @@ function baueReifeErgebnis({
   }
 
   const unterlagenBlockierendeGruende = [];
+  for (const id of pflichtUnterlagen ?? []) {
+    if (!geordnetAngezeigt.includes(id)) unterlagenBlockierendeGruende.push("Unterlage nicht angezeigt: " + id);
+  }
+  if (!pruefsummeStimmt || geordnetAngezeigt.includes("vvz")) {
+    unterlagenBlockierendeGruende.push("Die öffentliche Fassung ist nicht eindeutig.");
+  }
   if (manifestDrift) unterlagenBlockierendeGruende.push(...driftGruende);
   if (!Array.isArray(pflichtUnterlagen) || pflichtUnterlagen.length === 0) {
     unterlagenBlockierendeGruende.push("Pflichtdokumentliste für Vertragsunterlagen ist leer");
@@ -474,6 +488,7 @@ export function pruefeRechtstextFreigabeReife(opt = {}) {
     const standDatei = path.join(REPO_WURZEL, "src", "lib", "rechtstext-stand.js");
     const anzeigeDatei = path.join(REPO_WURZEL, "src", "rechtstexte-anzeige.js");
     const pfade = [
+      path.join(REPO_WURZEL,"src","lib","rechtstext-ausgabe.json"),
       ...RECHTSTEXT_REIHENFOLGE.map((id) => path.join(rechtlichesOrdner, RECHTSTEXT_DATEIEN[id])),
       path.join(rechtlichesOrdner, "avv.md"),
       standDatei,
@@ -532,11 +547,21 @@ export function pruefeRechtstextFreigabeReife(opt = {}) {
     }
 
     let angezeigt = [...RECHTSTEXT_BUILD_MANIFEST.angezeigt];
+    if (!existsSync(anzeigeDatei) || !existsSync(standDatei)) zusatzDriftGruende.push("Rechtstextquelle fehlt");
+    if (angezeigt.includes("agb") || RECHTSTEXT_BUILD_MANIFEST.angezeigt.includes("avv")) {
+      try {
+        const ausgabe = JSON.parse(readFileSync(path.join(REPO_WURZEL,"src","lib","rechtstext-ausgabe.json"),"utf8"));
+        if (ausgabe.stand !== gebauterStand || ausgabe.agb !== texteRoh.agb || ausgabe.avv !== texteRoh.avv || angezeigt.some(id => ausgabe.dateien[id]?.sha256 !== dokumente[id]?.sha256)) {
+          zusatzDriftGruende.push("Öffentliche Ausgabe weicht von den Unterlagen ab");
+        }
+      } catch { zusatzDriftGruende.push("Öffentliche Ausgabe fehlt"); }
+    }
     if (existsSync(anzeigeDatei)) {
       try {
         const anzeigeQuelltext = readFileSync(anzeigeDatei, "utf8");
         const anz = parseKonstanteListe(anzeigeQuelltext, "RECHTSTEXTE_ANGEZEIGT");
         if (anz) angezeigt = anz;
+        else zusatzDriftGruende.push("Anzeigeliste fehlt");
       } catch {
         zusatzDriftGruende.push("src/rechtstexte-anzeige.js konnte nicht gelesen werden");
       }

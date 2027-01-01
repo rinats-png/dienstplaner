@@ -41,6 +41,9 @@ import { Readable } from "node:stream";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
+import { slaTakt } from "./server/lib/sla-ablage.mjs";
+import { vertragsereignisTakt } from "./server/lib/vertragsereignis-anschluss.mjs";
+import { erstelleVertragsereignisS9Leser } from "./server/lib/vertragsereignis-s9-leser.mjs";
 import { sitzungBekannt, sitzungsRaum } from "./server/lib/sitzungen.mjs";
 import { rumpfPlatz, RUMPFGRENZE } from "./server/lib/rumpfgrenze.mjs";
 import { leseAnteil, LESEN_BELEGT } from "./server/lib/lesegrenze.mjs";
@@ -54,6 +57,7 @@ import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.
 import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
 import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter } from "./server/lib/gesund.mjs";
+import { preisErinnerungen } from "./server/lib/preiserinnerungen.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
 import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
@@ -1175,13 +1179,34 @@ pushBetriebBeobachten();
 let ZUSTELL_INTERVALL_TIMER = null;
 if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   let nachfassenLaeuft = false;
+  let slaLaeuft = false;
+  let vertragLaeuft = false;
   const takt = () => {
+    if (!beendet && !vertragLaeuft) {
+      vertragLaeuft = true;
+      const s9Store = getStore({ name: "centric", consistency: "strong" });
+      const s9Leser = erstelleVertragsereignisS9Leser(s9Store);
+      jobVerfolgen(vertragsereignisTakt(s9Store, s9Leser)
+        .catch(() => console.error("Vertragsereignisse zurückgestellt."))
+        .finally(() => { vertragLaeuft = false; }));
+    }
+    if (!beendet && !slaLaeuft) {
+      slaLaeuft = true;
+      jobVerfolgen(slaTakt(getStore({ name: "centric", consistency: "strong" }), () => beendet)
+        .catch(() => console.error("Wartungsversand nicht verfügbar."))
+        .finally(() => { slaLaeuft = false; }));
+    }
     if (nachfassenLaeuft || beendet) return;
     nachfassenLaeuft = true;
     /* Nachtrag 2 (F2): Ein Durchgang beginnt nach 50 s keinen Satz mehr; Mail
        und Push haben eigene Fristen. Der Merker fällt in jedem Fall (finally). */
     return jobVerfolgen((async () => {
-      try { await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 50_000, abbruch: () => beendet }); }
+      try {
+        const bis = Date.now() + 50_000;
+        const abbruch = () => beendet;
+        await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: bis, abbruch });
+        await preisErinnerungen(getStore({ name: "centric", consistency: "strong" }), { bis, abbruch });
+      }
       catch (e) { console.error("Zustell-Warteschlange fehlgeschlagen:", e && e.message ? e.message : e); }
       finally { nachfassenLaeuft = false; }
     })());

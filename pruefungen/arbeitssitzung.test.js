@@ -678,7 +678,7 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
       "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
       "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-kosten.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "personalansatz.mjs", "planaenderungen.mjs",
-      "planhistorie.mjs", "planvorschlag-erklaerung.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "regel-erklaerer.mjs", "revierkontrolle.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "tourenplan.mjs", "vertretung.mjs",
+      "planhistorie.mjs", "planvorschlag-erklaerung.mjs", "preisverwaltung.mjs", "preiswiedervorlage.mjs", "qa-testausgang.mjs", "rabatte.mjs", "regel-erklaerer.mjs", "revierkontrolle.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "sla-wartung.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "tourenplan.mjs", "vertretung.mjs",
       "wechselschicht.mjs", "zahlungsstatus.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */

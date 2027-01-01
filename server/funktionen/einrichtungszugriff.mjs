@@ -34,6 +34,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { pruefePersonalzuwachs } from "../lib/personal-kulanz.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { erstleitungMarkeLesen } from "../lib/erstleitung.mjs";
@@ -2329,6 +2330,10 @@ export default async function handler(req) {
           ergebnis,
         });
 
+        const kulanz = await pruefePersonalzuwachs(store, v.raum, g.bestand, kopieBestand, heuteTag)
+          .catch(() => ({ ok: false, code: "KULANZ_UNLESBAR", fehler: "Mitarbeitergrenze nicht prüfbar." }));
+        if (!kulanz.ok) return fehlerAntwort(kulanz.code === "PERSONAL_GRENZE" ? 422 : 503, kulanz.code, kulanz.fehler);
+        let nachfuehren = false;
         const schreibErg = await bestandSchreiben(store, v.raum, kopieBestand, { durch: `Einrichtungsübernahme (${auth.wer.name})`, erwarteterStand: g.stand });
         if (!schreibErg || schreibErg.ok !== true) {
           if (schreibErg && schreibErg.grund === "konflikt") {
@@ -2337,6 +2342,9 @@ export default async function handler(req) {
           return fehlerAntwort(503, "SPEICHER_FEHLER", "Der Mandantenbestand konnte gerade nicht gespeichert werden. Bitte erneut versuchen.");
         }
 
+        if ("nachSpeichern" in kulanz && kulanz.nachSpeichern) {
+          await kulanz.nachSpeichern().catch(() => { nachfuehren = true; });
+        }
         v.preisVorschau = aktuelleVorschau;
         v.status = "uebernommen";
         v.zugriffAktiv = false;
@@ -2351,7 +2359,8 @@ export default async function handler(req) {
           wer: auth.wer,
           aktion: "entwurf_uebernommen",
           anzahl: personenAngelegt + schichtplaeneAngelegt,
-          hinweis: `${personenAngelegt} Person(en), ${schichtplaeneAngelegt} Schicht(en), ${einheitenAngelegt} Einheit(en) atomar übernommen.`,
+          hinweis: `${personenAngelegt} Person(en), ${schichtplaeneAngelegt} Schicht(en), ${einheitenAngelegt} Einheit(en) atomar übernommen.` +
+            (nachfuehren ? " Wachstumsschutz im Tageslauf nachführen." : ""),
         });
         if (entfernt.hatteUploads) {
           audit = await auditAnhaengen(store, id, {

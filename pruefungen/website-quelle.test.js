@@ -101,7 +101,7 @@ describe("website-quelle: Dateien", () => {
     const q = readFileSync(join(WEB, "build.py"), "utf8");
     const module = [...q.matchAll(/^\s*(?:import|from)\s+([A-Za-z0-9_., ]+?)(?:\s+import\b.*)?$/gm)]
       .flatMap((t) => t[1].split(",").map((s) => s.trim().split(".")[0]));
-    const erlaubt = new Set(["base64", "datetime", "json", "math", "os", "re", "shutil", "sys"]);
+    const erlaubt = new Set(["base64", "datetime", "hashlib", "json", "math", "os", "re", "shutil", "sys"]);
     expect(module.filter((x) => !erlaubt.has(x))).toEqual([]);
     expect(/urllib|socket|http\.client|requests|subprocess/.test(q)).toBe(false);
   });

@@ -65,7 +65,7 @@ function fristenZeilenAusMitnahme(termine) {
     { id: "erinnerung14", label: "Erinnerung Datenmitnahme (14 Tage vor Exportende)", datum: termine.erinnerung14, hinweis: "Berechnet nur aus bestätigten Verlängerungstagen." },
     { id: "erinnerung3", label: "Letzte Export-Erinnerung (3 Tage vor Exportende)", datum: termine.erinnerung3, hinweis: "Berechnet nur aus bestätigten Verlängerungstagen." },
     { id: "exportEnde", label: "Ende des Exportfensters", datum: termine.exportEnde, hinweis: "30 Tage regulär zuzüglich bestätigter Verlängerung." },
-    { id: "vorwarnung", label: "Vorwarnung vor Zieltermin (Tag 53)", datum: termine.vorwarnung, hinweis: "Nur Planungsdatum, kein automatischer Versand aktiv." },
+    { id: "vorwarnung", label: "Löschwarnung bei zulässigem Zieltermin", datum: termine.vorwarnung, hinweis: "Nur bei belegter Zulässigkeit zum Zieltermin. Sonst sieben Tage vor dem verschobenen zulässigen Termin." },
     { id: "loeschziel", label: `Zieltermin Löschprüfung (Tag ${LOESCHZIEL_TAG})`, datum: termine.loeschziel, hinweis: "Zieltermin — belegt keine erfolgte Löschung." },
   ];
 }
@@ -471,6 +471,10 @@ export function ExportverlaengerungKarte({
 
   const speichern = async () => {
     if (sendeRef.current || !vertrag || !kannEntscheiden) return;
+    if (akt?.gebunden && (vertrag.raum !== raumVorgabe || vertrag.mandantId !== mandantIdVorgabe)) {
+      setFormFehler("Vertragsauswahl geändert. Bitte das Detail erneut öffnen.");
+      return;
+    }
     setFormFehler(null);
     setMeldung(null);
     const pruefung = exportverlaengerungEingabePruefen({
@@ -523,6 +527,7 @@ export function ExportverlaengerungKarte({
       setGrund("");
       setVermerk("");
       if (akt && typeof akt.melde === "function") akt.melde(text);
+      if (aktivRef.current) akt?.gespeichert?.();
       benachrLaden(vertrag.raum, vertrag.mandantId);
     } finally {
       sendeRef.current = false;
@@ -572,7 +577,7 @@ export function ExportverlaengerungKarte({
           </Hinweisband>
         )}
 
-        {!vorgabe && (
+        {!vorgabe && !akt?.gebunden && (
           <div style={{ display: "grid", gap: 12 }}>
             {listeStand.eintraege.length > 0 && (
               <Field label="Vorhandenen Vertrag auswählen">

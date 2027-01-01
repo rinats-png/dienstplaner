@@ -186,10 +186,11 @@ const NACHTRAG_S7 = {
 /* Nachtrag P27-3 (21.12.2026): betreiber-tarife.jsx Preisversion 2026-12-21 Standardanzeige mit Null-Guards (0 Farb-/Formliterale). */
 /* Nachtrag BE-02 (25.12.2026): betreiber-tarife.jsx BE-02-Credits/API-Budget/Zusatzpaket & archivierte PREISVERSION_2027 (0 Farb-/Formliterale). */
 /* Nachtrag P0-PB33 (28.12.2026): betreiber-tarife.jsx Kundenstatus & Bestandsschutz (0 Farb-/Formliterale). */
+/* Nachtrag OP09 (01.01.2027): betreiber-tarife.jsx bindet Preiswiedervorlage intern ein (0 Farb-/Formliterale, 0 Inline-Stile). */
 const NACHTRAG_PREISQUELLE = {
   datei: "src/ansichten/betreiber-tarife.jsx",
   basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
-  neu: "ea13d650d56a5773814df79b68225590b15c24fb0e7bb7dd2a9235d0aec6aedb",
+  neu: "e26003b66131720c9b07ace0d103f2a3f98e4c0e1c0219a402a56a2b4a51ec48",
 };
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
    Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext.

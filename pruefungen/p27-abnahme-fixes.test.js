@@ -265,8 +265,8 @@ describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent, fail-closed & race-sa
       stichtag: "2027-02-11",
       wachstumsschutz: d1.eintraege[0].bewertung.zustand,
     }));
-    expect(html).toContain("68 Resttage");
-    expect(html).toContain("Verbraucht: <strong>1</strong> von <strong>69</strong> Tagen");
+    expect(html).toContain("13 Resttage");
+    expect(html).toContain("Verbraucht: <strong>1</strong> von <strong>14</strong> Tagen");
 
     /* Race-Schutz: Override entsteht zwischen Erstlesen und Sperre -> wird im Lock respektiert, nicht überschrieben. */
     const wsKey = "preisverwaltung:wachstumsschutz:haupt:m-ws";

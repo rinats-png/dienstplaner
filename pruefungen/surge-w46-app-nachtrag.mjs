@@ -194,9 +194,29 @@ function stelleErsetzen(text, [neu, alt], bezeichnung) {
   return text.replace(neu, () => alt);
 }
 
+const NACHTRAG_OP09_APP = Object.freeze([
+  [
+    "import { Component, Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from \"react\";\nimport * as SP from \"./speicher.js\";\nimport { SlaWartung, Wartungshinweis } from \"./komponenten/SlaWartung.jsx\";\n",
+    "import { Component, Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from \"react\";\nimport * as SP from \"./speicher.js\";\n",
+  ],
+  [
+    "      <AnsichtFehlerSchutz kompakt>\n      <Suspense fallback={<AnsichtLadehinweis />}>\n        <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />\n        {SP.zugangsdaten() && !SP.zugangsdaten().demo && <SlaWartung key={JSON.stringify([m.id, sitz.person?.id, sitz.person?.rolle])} />}\n      </Suspense>\n      </AnsichtFehlerSchutz>",
+    "      <AnsichtFehlerSchutz kompakt>\n      <Suspense fallback={<AnsichtLadehinweis />}>\n        <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />\n      </Suspense>\n      </AnsichtFehlerSchutz>",
+  ],
+  [
+    "        {!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />}<MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}",
+    "        <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}",
+  ],
+  [
+    "          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, \"org.edit\")} />}\n          {!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />}\n          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />",
+    "          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, \"org.edit\")} />}\n          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />",
+  ],
+]);
+
 export function ohneSurgeW46App(datei, text) {
   if (datei !== "src/App.jsx") return text;
-  const ohneW2203 = NACHTRAG_W22_03_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `W22-03-Stelle #${i}`), text);
+  const ohneOp09 = NACHTRAG_OP09_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `OP09-Stelle #${i}`), text);
+  const ohneW2203 = NACHTRAG_W22_03_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `W22-03-Stelle #${i}`), ohneOp09);
   const ohneWKim04 = NACHTRAG_W_KIM_04_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `W-KIM-04-Stelle #${i}`), ohneW2203);
   const ohnePb35P1 = NACHTRAG_PB35_P1_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `PB35-P1-Stelle #${i}`), ohneWKim04);
   const ohneProd20 = NACHTRAG_PROD20_APP.reduce((t, eintrag, i) => stelleErsetzen(t, eintrag, `PROD-20-Stelle #${i}`), ohnePb35P1);

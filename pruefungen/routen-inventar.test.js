@@ -321,6 +321,8 @@ export const INVENTAR = {
   // W05c / ID 68 (PR #907): WR-4 Status (rein lesend, Betreiber + unbedingte 2FA, 0 Secrets/Rohdaten)
   "/api/betreiber/wr4/status": ["wave33-wr4-status.test.js"],
   "/api/betreiber/freigaben": ["p0-betreiber-freigaben.test.js"],   // P0-Sperren Bereich H: zentrale 13 Freigabeschalter, nur regulärer Betreiber, frische Sitzung + 2FA, Hashkette, Not-Aus
+  "/api/preiswiedervorlage": ["vertrag-ankuendigung-1213.test.js"], // OP-09: persönliche Preisangebote und Wiedervorlagen (404 wenn inaktiv)
+  "/api/sla-wartung": ["vertrag-ankuendigung-1213.test.js"],        // OP-09: SLA-Zeiten und Wartungshinweise (404 ohne CENTRIC_VERTRAGSDATEN)
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

@@ -1,3 +1,5 @@
+import { Exportantrag } from "../komponenten/exportantrag.jsx";
+import { Vertragsfassung, fassungLesbar } from "../komponenten/vertragsfassung.jsx";
 /* ==========================================================================
    W72 — BETREIBERFREIGABE DES LOHNFREIGABERECHTS (Betreiberkonsole, in „Selbststarts“)
 
@@ -212,17 +214,17 @@ function Laufzeit({ l }) {
 /** BE18/19/21: Termine der Vorschau sind keine Versand- oder Löschbelege. */
 function Fristen({ f, vertrag }) {
   if (!vertrag?.vertragsendeAm) return null;
-  const plan = mitnahmeTermine(vertrag);
+  const plan = mitnahmeTermine(vertrag,vertrag?.exportVerlaengerung?.tage ?? 0);
   if (!plan) return <p role="alert">Die Vertragsfristen sind widersprüchlich. Bitte den Vertragsstand prüfen.</p>;
   return (
     <div data-fristen="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
-      <div>Erinnerungen und Datenmitnahme · regulärer Verlauf ohne Verlängerung</div>
+      <div>Erinnerungen und Datenmitnahme · mit genehmigten Verlängerungen</div>
       <ul aria-label="Termine nach Vertragsende" style={{ margin: 0, paddingLeft: 20 }}>
         <li>Kündigungseingang {plan.eingang || "nicht dokumentiert"}</li>
         <li>Vertragsende {plan.ende}</li>
         <li>Erinnerungen 14 und 3 Tage vor Exportende am {plan.erinnerung14} und {plan.erinnerung3}</li>
-        <li>Reguläres Exportende {plan.exportEnde}</li>
-        <li>Vorwarnung am {plan.vorwarnung} nur bei zulässiger Löschung zum Zieltermin {plan.loeschziel}</li>
+        <li>Wirksames Exportende {plan.exportEnde}</li>
+        <li>Vorwarnung sieben Tage vor der tatsächlich zulässigen Löschung. Zieltermin {plan.loeschziel} vorbehaltlich der Aufbewahrungsprüfung.</li>
         <li>Abschlussmeldung erst nach belegter Löschung im tatsächlich ausgeführten Umfang</li>
       </ul>
       <div style={{ color: C.dim }}>
@@ -557,7 +559,7 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
     setFehler(null); setMeldung(null); setLaeuft(true);
     try {
       const neu = await SP.vertragsunterlagenSenden({ ...rumpf, vertretungsberechtigt: erklaert });
-      setDaten(neu); setErklaert(false); setMeldung(vertragsunterlagenMeldung(rumpf.aktion, neu));
+      setDaten(neu); setErklaert(false); setMeldung(rumpf.aktion === "exportantrag" ? "Antrag gespeichert." : vertragsunterlagenMeldung(rumpf.aktion, neu));
     }
     catch (e) { setFehler(e.message); }
     finally { setLaeuft(false); }
@@ -575,6 +577,9 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
               ? ` Bei Kündigung heute rechnerisch zum ${vertragInfo.kuendigungZum}.`
               : vertragInfo.kuendigungGrund ? ` ${vertragInfo.kuendigungGrund}` : ""}
         </div>)}
+        <Exportantrag key={daten.exportstand?.vorgangId} stand={daten.exportstand} senden={senden} laeuft={laeuft} />
+        <div>Preisfassung {daten.preisversion}</div>
+        <Vertragsfassung frei={frei} />
         <ul aria-label="Freigegebene Unterlagen" style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }}>
           {frei.dokumente.map((d) => <li key={d.id}>{d.id.toUpperCase()}, Fassung {frei.fassung}, Prüfwert {d.sha256}</li>)}</ul>
         <Erklaerungen liste={historie} />
@@ -582,10 +587,10 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
         <Fehler text={fehler} />
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
           <input type="checkbox" checked={erklaert} onChange={(e) => setErklaert(e.target.checked)} />
-          <span>Ich erkläre, dass ich den Betrieb vertreten darf (Entwurf, rechtlich ungeprüft).</span></label>
+          <span>Ich erkläre, dass ich den Betrieb für diesen Vorgang vertreten darf.</span></label>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
           {historie.length > 0 && <Btn kind="quiet" onClick={() => lade("vertragsnachweis.json", JSON.stringify({ historie }, null, 2), "application/json")}>Nachweis herunterladen</Btn>}
-          <Btn kind="primary" disabled={laeuft || !erklaert || schonAngenommen} onClick={() => senden({ aktion: "annehmen", fassung: frei.fassung, dokumente: frei.dokumente })}>AGB und AVV zustimmen</Btn>
+          <Btn kind="primary" disabled={laeuft || !erklaert || schonAngenommen || !fassungLesbar(frei)} onClick={() => senden({ aktion: "annehmen", preisversion:daten.preisversion, fassung: frei.fassung, dokumente: frei.dokumente })}>AGB und AVV zustimmen</Btn>
           <Btn disabled={laeuft || !erklaert || kuendigungGesperrt} onClick={() => senden({ aktion: "kuendigen" })}>Vertrag kündigen</Btn>
           {ruecknahmeMoeglich && <Btn disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "kuendigungZuruecknehmen" })}>Kündigung zurücknehmen</Btn>}
         </div>
@@ -649,6 +654,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const fehler = m.fehler || fehlerVorgabe || null;
   const detailZusammen = (d) => d && {
     ...d.vertrag,
+    exportstand: d.exportstand,
     laufzeit: d.laufzeit,
     preisankuendigung: d.preisankuendigung,
     erklaerungen: d.erklaerungen,
@@ -757,7 +763,6 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
     && (pilot.uebergabeModus !== "verschluesseltes_archiv" || (pilot.passwortGetrennterWeg && pilot.archivKanal !== pilot.passwortKanal));
   const moeglich = detail ? FOLGE[detail.status] || [] : [];
   return (
-    <>
     <Card style={{ marginBottom: 20 }} data-vertragsdaten="">
       <CardHead right={<Pill size="sm">{vertraege.length} Verträge</Pill>}>Vertragsdaten je Kundenbetrieb</CardHead>
       <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 14 }}>
@@ -793,6 +798,20 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
             <Erklaerungen liste={detail.erklaerungen} />
             <Buchungen liste={detail.buchungen} label="Buchungen und Anfragen der Leitung" />
             <Fristen f={detail.fristen} vertrag={detail} />
+            {detail.exportstand && <>
+              <Exportantrag stand={detail.exportstand} />
+              <ExportverlaengerungKarte key={JSON.stringify([detail.raum,detail.mandantId])}
+                raumVorgabe={detail.raum} mandantIdVorgabe={detail.mandantId}
+                akt={{gebunden:true, melde: text => m.setHinweis(text), gespeichert: async () => {
+                  const nr = leseNr.current;
+                  try {
+                    const neu = await einzelvertrag(detail);
+                    if (nr === leseNr.current) setDetail(alt => alt === detail ? neu : alt);
+                  } catch {
+                    if (nr === leseNr.current) m.setFehler("Entscheidung gespeichert. Bitte die Vertragsansicht erneut öffnen.");
+                  }
+                }}} />
+            </>}
             {["vertragsende", "abwicklung", "pruefung"].includes(detail.status) && (
               <div role="note" data-s9-hinweis="">{S9} Vor dem Abschluss den Datenexport über die Betriebsleitung sichern (kein automatischer Löschlauf).</div>)}
             {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>{detail.status === "abgeschlossen" ? "Abgeschlossen; kein weiterer Übergang." : "Kein weiterer Übergang verfügbar."}</div> : (
@@ -864,16 +883,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
             <Btn kind="primary" disabled={m.laeuft || liest || !neu.raum.trim() || !neu.mandantId.trim()} onClick={anlegen}>Anlegen</Btn></div>
         </section>
       </div>
-    </Card>
-    {detail && detail.raum && detail.mandantId && (
-      <ExportverlaengerungKarte
-        key={`${detail.raum}/${detail.mandantId}/${detail.status || ""}/${detail.kuendigungsVorgangId || ""}/${detail.genehmigteExportVerlaengerungTage ?? ""}`}
-        vorgabe={detail.vertrag ? detail : { ...detail, vertrag: detail }}
-        raumVorgabe={detail.raum}
-        mandantIdVorgabe={detail.mandantId}
-      />
-    )}
-    </>);
+    </Card>);
 }
 
 const LEER_ANTRAG = { name: "", status: "vorlaeufig", monate: "", gueltigAb: "", begruendung: "", quelle: "", fundstelle: "", fassung: "", geprueftAm: "" };

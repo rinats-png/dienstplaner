@@ -188,7 +188,7 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
 describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", () => {
   const WIRT = "127.0.0.1:3000";
   const JETZT = "2026-12-12T09:00:00Z";
-  let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, VS, VA;
+  let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, VS, VA, VA_M, VAA;
   let nr = 0;
 
   beforeAll(async () => {
@@ -210,15 +210,20 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
     A = await import("../src/App.jsx");
     VS = await import("../server/lib/vertragsstatus.mjs");
     VA = await import("../server/lib/vertragsstatus-ablage.mjs");
+    VA_M = await import("../server/lib/vertragsannahme.mjs");
+    VAA = await import("../server/lib/vertragsannahme-anker.mjs");
   }, 120000);
   afterAll(async () => {
     vi.useRealTimers();
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
     if (zustand) await rm(zustand, { recursive: true, force: true });
   });
-  afterEach(() => {
+  afterEach(async () => {
     delete process.env.CENTRIC_VERTRAGSDATEN;
+    VA_M.unterlagenFuerPruefungen(null);
     selbstbuchungFuerPruefungen(false);
+    for (const b of (await laden().list({ prefix: "vertragsannahme:" })).blobs) await laden().delete(b.key);
+    await rm(path.join(zustand, VAA.ANNAHME_ANKER_DATEI), { force: true });
   });
 
   const senden = async (token, rumpf) => {
@@ -233,6 +238,8 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
 
   it("lässt bereich paket passieren (klinik auf Zustand 5 buchbar; weist unbekannte aktion ab (400))", async () => {
     process.env.CENTRIC_VERTRAGSDATEN = "true";
+    const FREI_SBP = { fassung: "SBP-1", dokumente: [{ id: "agb", sha256: "a".repeat(64) }, { id: "avv", sha256: "b".repeat(64) }] };
+    VA_M.unterlagenFuerPruefungen(FREI_SBP);
     selbstbuchungFuerPruefungen(true);
     const m = A.leererMandant("Klinik (erfunden)", "klinik");
     Object.assign(m, { id: "m1", status: "aktiv", tarif: "basis", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [], pakete: [],
@@ -241,6 +248,9 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
     let v = VS.vertragAnlegen({ raum: "sbp-1", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
     v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
     await VA.vertragSchreiben(laden(), v, { mitAnker: true });
+    const aK = VA_M.annehmen([], { person: "l1", am: new Date().toISOString(), fassung: FREI_SBP.fassung, dokumente: FREI_SBP.dokumente, vertretungsberechtigt: true });
+    if (!aK.ok) throw new Error(`Annahme-Seed fehlgeschlagen: ${aK.code}`);
+    await VAA.annahmeSchreibenVerankert(laden(), "sbp-1", "m1", aK.kette, { mitAnker: true });
     const token = (await sitzungAnlegen({ bestand: "sbp-1", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null, konto: "k-sbp-1", zweifaktor: true }, 3600000)).token;
 
     expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 238, zugestimmt: true })).status).toBe(200);

@@ -351,7 +351,7 @@ describe("Wave-25X P1/P2 Cleanup", () => {
     expect(readme.split("\n")[2]).toContain("`2026-12-21`");
     expect(readme).toContain("Inklusivplatzes (Enterprise/Corporate)");
     expect(einzel).toContain("Status: ENTWURF");
-    expect(einzel).toContain("[ZU_KLAEREN");
+    expect(einzel).toContain("keine Rechts- oder Produktivfreigabe");
     expect(einzel).toContain("Enterprise-/Corporate-Inklusivplatz");
   });
 

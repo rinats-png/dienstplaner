@@ -6,14 +6,11 @@
    keinem Zugriffs-, Export- oder Löschweg gelesen. Tag 0 ist das Vertragsende. Rein: keine Ablage, keine Uhr.
    ========================================================================== */
 
-export const FRISTEN_HINWEIS = "Ungeprüfter Entwurf: Implementierungsziele. Nichts wird automatisch gesperrt, gelöscht oder versendet.";
+export const FRISTEN_HINWEIS = "Die Terminübersicht allein löst weder Sperren noch Löschung oder Versand aus.";
 export const EXPORT_BIS_TAG = 30;
 export const VERTRAGSENDE_TERMINE = Object.freeze([
   [0, "Reguläre Nutzung endet; Lesen und Export vorgesehen"],
-  [14, "Erste Erinnerung an die Datenmitnahme"],
-  [25, "Zweite Erinnerung an die Datenmitnahme"],
-  [30, "Regulärer Exportzugriff endet"],
-  [55, "Letzte Benachrichtigung vor der vorgesehenen Löschung"],
+  [30, "Letzter Tag des regulären Exportzugriffs"],
   [60, "Vorgesehene Löschung aktiver Kundendaten, soweit rechtlich zulässig"],
 ].map(([tag, text]) => Object.freeze({ tag: /** @type {number} */ (tag), text: /** @type {string} */ (text) })));
 
@@ -27,13 +24,14 @@ const zeit = (t) => (typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.
  * @returns {{tageSeitEnde: number, lage: "vor_ende"|"export_vorgesehen"|"export_beendet"|"loeschpruefung",
  *   termine: {tag: number, datum: string, text: string, erreicht: boolean}[], hinweis: string} | null}
  */
-export function vertragsendeFristen(vertragsendeAm, heute) {
+export function vertragsendeFristen(vertragsendeAm, heute, zusaetzlich = 0) {
+  if (!Number.isInteger(zusaetzlich) || zusaetzlich < 0 || zusaetzlich > 14) return null;
   const ende = zeit(vertragsendeAm), jetzt = zeit(heute);
   if (ende === null || jetzt === null) return null;
   if (new Date(ende + VERTRAGSENDE_TERMINE[VERTRAGSENDE_TERMINE.length - 1].tag * 86400000).getUTCFullYear() > 9999) return null;
   const tageSeitEnde = Math.round((jetzt - ende) / 86400000);
-  const lage = tageSeitEnde < 0 ? "vor_ende" : tageSeitEnde < EXPORT_BIS_TAG ? "export_vorgesehen" : tageSeitEnde < 60 ? "export_beendet" : "loeschpruefung";
-  const termine = VERTRAGSENDE_TERMINE.map((t) => ({ ...t, datum: new Date(ende + t.tag * 86400000).toISOString().slice(0, 10), erreicht: tageSeitEnde >= t.tag }));
+  const lage = tageSeitEnde < 0 ? "vor_ende" : tageSeitEnde <= EXPORT_BIS_TAG + zusaetzlich ? "export_vorgesehen" : tageSeitEnde < 60 ? "export_beendet" : "loeschpruefung";
+  const termine = VERTRAGSENDE_TERMINE.map(t => t.tag === EXPORT_BIS_TAG && zusaetzlich ? {tag: t.tag + zusaetzlich, text:"Letzter Tag des verlängerten Exportzugriffs"} : t).map((t) => ({ ...t, datum: new Date(ende + t.tag * 86400000).toISOString().slice(0, 10), erreicht: tageSeitEnde >= t.tag }));
   return { tageSeitEnde, lage, termine, hinweis: FRISTEN_HINWEIS };
 }
 

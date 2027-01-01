@@ -12,7 +12,7 @@ import { laufzeitAm } from "./vertragslaufzeit.mjs";
 export const PREIS_STUFEN = Object.freeze([90, 60, 30, 7]);
 export const UNTERAUFTRAG_STUFEN = Object.freeze([28, 14, 3]);
 export const PREIS_HINWEIS = "Ungeprüfter Entwurf: Die Preisanpassungsklausel ist rechtlich zu prüfen. Keine Preisänderung ist angekündigt; es wird nichts geändert, versendet oder gekündigt.";
-export const UNTERAUFTRAG_HINWEIS = "Ungeprüfter Entwurf: Es wird nichts versendet. Einsprüche werden hier noch nicht erfasst.";
+export const UNTERAUFTRAG_HINWEIS = "Versand nur bei dokumentierter Rechtsfreigabe und ausdrücklicher Vertragszuordnung. Einsprüche über den angegebenen Weg persönlich klären.";
 /** Angaben, die eine Ankündigung nach Nr. 73 braucht. */
 export const UNTERAUFTRAG_ANGABEN = Object.freeze(["dienstleister", "zweck", "verarbeitung", "speicherregion", "datenschutzgrundlage", "einspruch"]);
 /** Vom Betreiber freigegebene Ankündigungen `{ kennung, angekuendigtAm, geplantAm, …UNTERAUFTRAG_ANGABEN }`; nur im Code, heute keine. */
@@ -53,13 +53,30 @@ export function preisankuendigungVorschau(a) {
  * Ankündigungen neuer oder geänderter Unterauftragsverarbeiter zum Stichtag. `vollstaendig` nur mit allen Angaben und
  * mindestens 28 Tagen Vorlauf. Ungültige Daten: keine Termine.
  * @param {readonly any[]} liste @param {string} heute
+ * @returns {Array<Record<string, any> & { fehlt: string[], vorlaufEingehalten: boolean, vollstaendig: boolean, stufen: Array<{ tageVorher: number, datum: string, erreicht: boolean }> }>}
  */
 export function unterauftragAnkuendigungen(liste, heute) {
   return liste.map((e) => {
     const fehlt = UNTERAUFTRAG_ANGABEN.filter((k) => !(typeof e[k] === "string" && e[k].trim()));
     const daten = tagGueltig(e.angekuendigtAm) && tagGueltig(e.geplantAm) && tagGueltig(heute);
     const vorlauf = daten && e.angekuendigtAm <= plus(e.geplantAm, -UNTERAUFTRAG_STUFEN[0]);
-    return { ...e, fehlt, vorlaufEingehalten: vorlauf, vollstaendig: vorlauf && !fehlt.length,
+    // Vertragsbindungen und Freigabeakten gehören nicht in die Übersicht.
+    const anzeige = Object.fromEntries(["kennung", "angekuendigtAm", "geplantAm", ...UNTERAUFTRAG_ANGABEN].map(k => [k, e[k]]));
+    return { ...anzeige, fehlt, vorlaufEingehalten: vorlauf, vollstaendig: vorlauf && !fehlt.length,
       stufen: daten ? stufen(UNTERAUFTRAG_STUFEN, e.geplantAm, heute) : [] };
   });
+}
+
+/** OP-09. Der Drei-Monats-Termin ist nur eine Planungshilfe, keine neue Frist. */
+export function preisTermine(heute, jahresAb, wirksamAm) {
+  const basis = preisankuendigungVorschau({ heute, jahresAb });
+  if (!basis) return null;
+  const [jahr, monat, tag] = heute.split("-").map(Number);
+  const ende = new Date(Date.UTC(jahr, monat + 3, 0)).getUTCDate();
+  const dreiMonate = new Date(Date.UTC(jahr, monat + 2, Math.min(tag, ende))).toISOString().slice(0, 10);
+  const vorschlag = dreiMonate > basis.fruehestensAb ? dreiMonate : basis.fruehestensAb;
+  const ziel = wirksamAm ?? vorschlag;
+  if (!tagGueltig(ziel) || ziel < basis.fruehestensAb) return null;
+  return { vorschlag, fruehestensAb: basis.fruehestensAb, sonderkuendigungBis: plus(ziel, -1),
+    kunde: stufen(PREIS_STUFEN.slice(1), ziel, heute), betreiber: stufen([14, 7], ziel, heute) };
 }

@@ -252,7 +252,8 @@ const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-30 (W13, F-02 / 01.04): oeffentlicherRechtstext() entfernt interne Repo-Dateiverweise (rechtsquellen.md, website/build.py) aus der öffentlichen Impressum-Anzeige; Rohdatei und Status: ENTWURF unverändert, keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-31 (W34 Impressum & Rechnungen): Rechtstext(id="impressum") lädt optional bestätigte öffentliche Steuerkennungen über GET /api/impressum und rendert sie via markdown(); keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2027-01-01 (KN-1): src/rechtstexte.jsx ersetzt „standardmäßige Pseudonymisierung“ in den 3 KI-Hinweisabsätzen durch die ehrliche Klarnamen-Bedingungsklausel (7-Tage-Löschfrist, Interactions-API-Speicherung aus, Gesundheitsdaten ausnahmslos ausgeschlossen); 0 neue Zeilen, Form-/Farbliterale oder Inline-Stile. */
-  "src/rechtstexte.jsx": "a16893fc116b061765ac3dba6f2587be71aca80d4caaf0b01f4ef17c077766bf",
+  /* Pin-Neubasierung 2027-01-01 (OP09): src/rechtstexte.jsx lädt agb/avv aus ./lib/rechtstext-ausgabe.json (vvz nicht öffentlich, standgeprüfter Download-Link bei aktuellem RECHTSTEXT_STAND); 0 neue Form-/Farbliterale, 0 neue Inline-Stile. */
+  "src/rechtstexte.jsx": "8ec737e4d17db958adb40d8d0afe2edaaf849c15303f8c190864165e8cb6d27f",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
   /* Pin-Neubasierung 2026-12-20 (PR #757, P0-ABRECHNUNG-01): src/main.jsx:377 übergibt a.stufe.paketeFrei an leistungenAnzeige(...)

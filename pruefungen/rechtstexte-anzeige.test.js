@@ -1,5 +1,9 @@
 /* D-01 Vorschlag A: Die Anwendung zeigt nur die in src/rechtstexte-anzeige.js freigegebenen Rechtstexte.
    Die Prüfung ist unabhängig von der gewählten Liste: Wird ein Text wieder freigegeben, bleibt sie grün. */
+import agbQuelle from "../rechtliches/agb.md?raw";
+import avvQuelle from "../rechtliches/auftragsverarbeitung.md?raw";
+import vvzQuelle from "../rechtliches/verarbeitungsverzeichnis.md?raw";
+const original = t => ({ agb:agbQuelle, avv:avvQuelle, vvz:vvzQuelle }[t.id] ?? t.text);
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,7 +13,7 @@ import { ALLE_RECHTSTEXTE, RECHTSTEXTE, RECHTSTEXTE_ZURUECKGEHALTEN, Rechtliches
 import { KI_DATENSCHUTZ_HINWEIS, KI_DATENSCHUTZ_HINWEIS_VERSION } from "../src/lib/ki-datenschutz-hinweis.js";
 
 /* Eine Zeile, die nur im jeweiligen Text vorkommt: die erste Abschnittsüberschrift (## …). */
-const ueberschrift = (t) => /^##\s+(.+)$/m.exec(t.text)[1];
+const ueberschrift = (t) => /^##\s+(.+)$/m.exec(original(t))[1];
 
 describe("Rechtstexte: Anzeigeliste", () => {
   it("die Liste nennt nur bekannte Kennungen, jede höchstens einmal; Impressum bleibt angezeigt (§ 5 DDG)", () => {
@@ -157,15 +161,17 @@ describe("Rechtstexte: Anzeigeliste", () => {
     expect(dsHtml).toContain("Google LLC");
     expect(dsHtml).toContain("Gemini Developer API");
     expect(dsHtml).toContain("55 Tage");
-    expect(dsHtml).toMatch(/optionale[\s\S]{0,400}7 Tage/i);
-    expect(dsHtml).toMatch(/kein Zero Data Retention|keine Zero-Data-Retention-Zusage/i);
-    expect(dsHtml).toMatch(/kein EU-Datenresidenz-Versprechen|keine ausschließliche EU-Datenresidenz-Zusage/i);
-    expect(dsHtml).toContain("business.safety.google/processorterms/");
+    /* OP-09: datenschutz.md beschreibt den tatsächlichen Paid-Services-Stand ohne 7-Tage-Löschzusage. */
+    expect(dsHtml).toMatch(/Interactions API bleibt aus/i);
+    expect(dsHtml).toMatch(/bis zu 55 Tage aufbewahren/i);
+    expect(dsHtml).toMatch(/nicht für allgemeines Modelltraining/i);
+    expect(dsHtml).toMatch(/ausschließliche Verarbeitung im EWR ist nicht zugesichert/i);
+    expect(dsHtml).toMatch(/Google-Auftragsverarbeitungszusatz/i);
     expect(dsHtml).not.toContain("Höchstspeicherfrist von 7 Tagen (bevorzugt Zero Data Retention mit 0 Tagen)");
     expect(dsHtml).not.toContain("Tag-6-Erinnerung und Tag-7-Auto-Pause");
 
     for (const id of ["datenschutz", "agb", "avv"]) {
-      const roh = ALLE_RECHTSTEXTE.find((t) => t.id === id).text;
+      const roh = original(ALLE_RECHTSTEXTE.find((t) => t.id === id));
       const einmal = oeffentlicherRechtstext(roh, id);
       const zweimal = oeffentlicherRechtstext(einmal, id);
       expect(zweimal, `${id} idempotent`).toBe(einmal);

@@ -16,7 +16,7 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import {
-  cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -131,6 +131,8 @@ describe("W14 — FEHL-04: website/build.py Buchungsgate (fail-closed Default vs
   bauprobe("Default und ungenaue Env-Werte weisen aktivierte Buchung in preise.json ab", () => {
     const tmp = mkdtempSync(join(tmpdir(), "w14-fehl04-preise-"));
     try {
+      mkdirSync(join(tmp, "src", "lib"), { recursive: true });
+      cpSync(join(WURZEL, "src", "lib", "rechtstext-ausgabe.json"), join(tmp, "src", "lib", "rechtstext-ausgabe.json"));
       for (const feld of ["buchungAktiv", "buchung_aktiv"]) {
         const webKopie = join(tmp, `web-${feld}`);
         cpSync(WEBSITE, webKopie, { recursive: true });
@@ -162,6 +164,8 @@ describe("W14 — FEHL-04: website/build.py Buchungsgate (fail-closed Default vs
   bauprobe("tarife-vorschau.json ist ohne Opt-in auch bei fehlendem buchungAktiv oder buchung_aktiv=true gesperrt", () => {
     const tmp = mkdtempSync(join(tmpdir(), "w14-fehl04-vorschau-"));
     try {
+      mkdirSync(join(tmp, "src", "lib"), { recursive: true });
+      cpSync(join(WURZEL, "src", "lib", "rechtstext-ausgabe.json"), join(tmp, "src", "lib", "rechtstext-ausgabe.json"));
       // 1. buchungAktiv: true -> Default abgewiesen, Opt-in="1" erlaubt
       const webTrue = join(tmp, "web-true");
       cpSync(WEBSITE, webTrue, { recursive: true });

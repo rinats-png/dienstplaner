@@ -70,9 +70,14 @@ export function laufzeitAm(a, tag) {
   return { art: "monat", von: m.von, bis: m.bis < jahresAb ? m.bis : vortag(jahresAb), jahresbindungAbgelaufen: false };
 }
 
+/** Kein Wechsel durch bloße Veröffentlichung oder das heutige Datum. */
+export function monatsendeVereinbart(kette) {
+  return Array.isArray(kette) && kette.some(e => e?.art === "annahme" && /^R4\.\d+-[a-f0-9]{8}$/.test(e.fassung));
+}
+
 /**
  * Frühestes Vertragsende bei Eingang der Kündigung am Tag `eingang` (ohne Kündigungsfrist, siehe Kopf).
- * @param {{vertragsbeginn: string, jahresAb?: string|null}} a @param {string} eingang
+ * @param {{vertragsbeginn: string, jahresAb?: string|null, zumMonatsende?: boolean}} a @param {string} eingang
  * @returns {{ok: true, wirksamZum: string, abschnitt: any, restTage: number} | {ok: false, code: string, grund: string}}
  */
 export function kuendigungZum(a, eingang) {
@@ -80,5 +85,13 @@ export function kuendigungZum(a, eingang) {
   if (!abschnitt) return { ok: false, code: "ANGABEN", grund: "Vertragsbeginn und Eingang: gültig, Eingang nicht vor dem Vertragsbeginn." };
   if (a.jahresAb && eingang < a.jahresAb)
     return { ok: false, code: "VORAUSJAHR_OFFEN", grund: "Ein Vorausjahr ist vereinbart, aber noch nicht begonnen. Wie es gekündigt wird, ist vertraglich nicht festgelegt." };
+  if (a.zumMonatsende === true && abschnitt.art === "monat") {
+    const [jahr, monat] = eingang.split("-").map(Number);
+    const bis = new Date(Date.UTC(jahr, monat, 0)).toISOString().slice(0, 10);
+    const anfang = eingang.slice(0, 8) + "01";
+    const von = a.jahresAb ? abschnittBeginn(a.jahresAb, JAHRES_MONATE) : a.vertragsbeginn;
+    return { ok: true, wirksamZum: bis, abschnitt: { ...abschnitt, von: von && von > anfang ? von : anfang, bis },
+      restTage: tageBis(eingang, bis) };
+  }
   return { ok: true, wirksamZum: abschnitt.bis, abschnitt, restTage: tageBis(eingang, abschnitt.bis) };
 }

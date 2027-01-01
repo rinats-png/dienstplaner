@@ -21,7 +21,7 @@
         "paketeInklusive": 0,
         "standortuebergreifend": true,
         "testTage": 30,
-        "wachstumsschutzTage": 69,
+        "wachstumsschutzTage": 14,
         "selbsteinrichtungKostenlos": true
       },
       {
@@ -38,7 +38,7 @@
         "paketeInklusive": 0,
         "standortuebergreifend": true,
         "testTage": 30,
-        "wachstumsschutzTage": 69,
+        "wachstumsschutzTage": 14,
         "selbsteinrichtungKostenlos": true
       },
       {
@@ -55,7 +55,7 @@
         "paketeInklusive": 2,
         "standortuebergreifend": true,
         "testTage": 30,
-        "wachstumsschutzTage": 69,
+        "wachstumsschutzTage": 14,
         "selbsteinrichtungKostenlos": true
       },
       {
@@ -72,7 +72,7 @@
         "paketeInklusive": 3,
         "standortuebergreifend": true,
         "testTage": 30,
-        "wachstumsschutzTage": 69,
+        "wachstumsschutzTage": 14,
         "selbsteinrichtungKostenlos": true
       }
     ]
@@ -655,18 +655,14 @@
     "stufe": "technisch verfügbar",
     "alsPreis": false,
     "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
-    "tage": 69,
+    "tage": 14,
     "toleranzProzent": 10,
     "rollierendeMonate": 12,
     "jeTarif": true,
     "hinweisTage": [
       1,
-      30,
-      55,
-      62,
-      68,
-      69,
-      70
+      14,
+      15
     ]
   },
   "intelligence": {

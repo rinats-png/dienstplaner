@@ -102,7 +102,9 @@ export function EinwilligungFeld({ F = C, id = "einwilligung", angenommen, onAen
           aria-required="true" aria-invalid={fehler ? "true" : undefined}
           aria-describedby={fehler ? `${id}-fehler` : undefined} style={einwKaestchenStil(F)} />
         <label htmlFor={id} style={einwBeschriftungStil(F)}>
-          Ich habe die {pflicht.map((t) => EINW_IM_SATZ[t] || t).join(" und die ")} gelesen und nehme sie an.
+          {pflicht.includes("agb") && pflicht.includes("datenschutz")
+            ? "Ich akzeptiere die Allgemeinen Geschäftsbedingungen und habe die Datenschutzerklärung zur Kenntnis genommen."
+            : <>Ich habe die {pflicht.map((t) => EINW_IM_SATZ[t] || t).join(" und die ")} gelesen und nehme sie an.</>}
         </label>
       </div>
       <div style={einwLesenZeileStil()}>

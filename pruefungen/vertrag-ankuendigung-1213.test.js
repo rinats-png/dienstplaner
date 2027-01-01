@@ -48,10 +48,38 @@ describe("Nr. 73 Unterauftragsverarbeiter", () => {
 });
 
 describe("Nr. 69/73 ohne Wirkung", () => {
-  it("nur daten.mjs bindet das Modul ein", () => {
+  it("nur daten.mjs und die gesperrten OP-09-Wiedervorlage-Bibliotheken binden das Modul ein", () => {
     const wurzel = path.join(import.meta.dirname, "..", "server");
     const treffer = readdirSync(wurzel, { recursive: true }).map(String).filter((p) => p.endsWith(".mjs") && !p.endsWith("vertragsankuendigung.mjs")
       && /vertragsankuendigung\.mjs"/.test(readFileSync(path.join(wurzel, p), "utf8")));
-    expect(treffer).toEqual([path.join("funktionen", "daten.mjs")]);
+    expect(treffer.sort()).toEqual([
+      path.join("funktionen", "daten.mjs"),
+      path.join("lib", "preiserinnerungen.mjs"),
+      path.join("lib", "preiswiedervorlage.mjs"),
+    ]);
+  });
+});
+
+describe("OP-09 Routen-Sonden (fail-closed bei deaktivierten Schaltern)", () => {
+  it("weist /api/preiswiedervorlage und /api/sla-wartung ohne Freigabe mit 404 ab", async () => {
+    const altV = process.env.CENTRIC_VERTRAGSDATEN;
+    const altB = process.env.CENTRIC_BUCHUNG_AKTIV;
+    const altN = process.env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS;
+    process.env.CENTRIC_VERTRAGSDATEN = "false";
+    process.env.CENTRIC_BUCHUNG_AKTIV = "false";
+    process.env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS = "true";
+    try {
+      const { default: preiswiedervorlage } = await import("../server/funktionen/preiswiedervorlage.mjs");
+      const { default: sla } = await import("../server/funktionen/sla-wartung.mjs");
+      const headers = { host: "127.0.0.1", origin: "http://127.0.0.1" };
+      const rPreis = await preiswiedervorlage(new Request("http://127.0.0.1/api/preiswiedervorlage", { method: "GET", headers }));
+      const rSla = await sla(new Request("http://127.0.0.1/api/sla-wartung", { method: "GET", headers }));
+      expect(rPreis.status).toBe(404);
+      expect(rSla.status).toBe(404);
+    } finally {
+      if (altV === undefined) delete process.env.CENTRIC_VERTRAGSDATEN; else process.env.CENTRIC_VERTRAGSDATEN = altV;
+      if (altB === undefined) delete process.env.CENTRIC_BUCHUNG_AKTIV; else process.env.CENTRIC_BUCHUNG_AKTIV = altB;
+      if (altN === undefined) delete process.env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS; else process.env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS = altN;
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { datenschutzErstinformation } from "../lib/datenschutz-erstinformation.mjs";
 import { pilotEntwurf } from "../lib/pilot-stoerung-hilfe.mjs";
 import { vertragsdatenAn } from "../lib/schalter.mjs";
 import { getStore } from "../lib/ablage.mjs";
@@ -5,7 +6,7 @@ import { spurLesen, spurFuerBetreiber, GRENZEN, herkunftErlaubt, bremse, kennung
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { spurGelegentlichAufraeumen } from "../lib/spurfrist.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch, betreiberZweifaktorId } from "../lib/betreiber-zweifaktor.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
@@ -139,7 +140,7 @@ export default async (req) => {
     return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
   }
 
-  const ERLAUBTE_AKTIONEN = new Set(["quittieren", "vorfall-anlegen", "vorfall-stand", "mail", "push-anmelden", "push-entfernen", "pilot-entwurf"]);
+  const ERLAUBTE_AKTIONEN = new Set(["quittieren", "vorfall-anlegen", "vorfall-stand", "mail", "push-anmelden", "push-entfernen", "pilot-entwurf", "vorfall-information"]);
 
   if (req.method === "POST") {
     const b = await bremse("schreiben", kennungPerson(s));
@@ -156,6 +157,18 @@ export default async (req) => {
     if (faktor && faktor.antwort) return faktor.antwort;
     if (betreiberPflicht() && (!faktor || faktor.aktiv !== true)) {
       return antwort({ fehler: "Diese Handlung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+    }
+    if (rumpf.aktion === "vorfall-information") {
+      if (!vertragsdatenAn()) return antwort({ fehler: "Vertragsdaten sind nicht freigeschaltet." }, 404);
+      if (s.zweifaktor !== true || faktor?.aktiv !== true || !s.konto)
+        return antwort({ fehler: "Betreiberzugang und frischer zweiter Faktor erforderlich." }, 403);
+      try {
+        const akteur = betreiberZweifaktorId(String(s.konto)).slice(0, 16);
+        const r = await datenschutzErstinformation(lageStore, rumpf, akteur);
+        return antwort(r.daten, r.status);
+      } catch {
+        return antwort({ fehler: "Ergebnis offen. Bitte den Verlauf neu laden und den Verantwortlichen unverzüglich über den vereinbarten Weg informieren." }, 503);
+      }
     }
     if (rumpf.aktion === "pilot-entwurf") {
       if (!vertragsdatenAn()) return antwort({ fehler: "Vertragsdaten sind nicht freigeschaltet." }, 404);

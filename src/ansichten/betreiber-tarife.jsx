@@ -2,6 +2,7 @@
    Preisquelle (Betreiberentscheidung 03.12.2026 P-1, P-7): Tarife sind hier nur lesbar. Die Zahlen stehen allein in der
    versionierten Preisquelle server/lib/preise.mjs; ein Vertrag rechnet mit seiner eigenen Version. Die frühere, hier
    editierbare Kopie `db.tarife` bleibt im Bestand (nicht gelöscht), bestimmt aber keinen Preis mehr (Migrationshinweis). */
+import { Preiswiedervorlage } from "../komponenten/Preiswiedervorlage.jsx";
 import { H1, Card, CardHead, Lab, Pill } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { leistungenAnzeige, stufenFuer } from "../stufen.js";
@@ -50,6 +51,7 @@ export function BetreiberTarife({ db }) {
   return (
     <div>
       <H1 sub={`Preisversion ${v.id} (gültig ab ${v.gueltigAb}) — nur lesbar. Neue Verträge rechnen mit dieser Version, bestehende mit ihrer eigenen.`}>Tarife</H1>
+      <Preiswiedervorlage intern />
       <Card style={{ marginBottom: 18 }}>
         <div style={{ padding: "14px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
           Die Tarife sind hier nur lesbar. Die Zahlen stehen in der versionierten Preisquelle

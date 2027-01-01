@@ -1,6 +1,6 @@
 # Rechtstexte CENTRIC — Index
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R3.8, Stand 2026-12-31 (R3.7: 2026-12-30, R3.6: 2026-12-30, R3.5: 2026-12-28, R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €): keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]` bzw. `[OFFEN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet `[ZU_KLAEREN: …]` nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Aktuelle Entwurfs-Preisversion ist `2026-12-24` (BE-02 auf Basis PREISARCHITEKTUR 2027); historische Preisversionen (`2026-12-21`, `2026-12-19` und älter) bleiben unverändert unter Bestandsschutz.
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3.9, Stand 01.01.2027 (R3.8: 2026-12-31, R3.7: 2026-12-30, R3.6: 2026-12-30, R3.5: 2026-12-28, R3.4: 2026-12-22, R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). Alle Dateien sind KI-gestützt vorbereitete Arbeitsentwürfe ohne anwaltliche Prüfung (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €): keine Rechtsberatung, kein Kanzleigutachten, keine Rechtsfreigabe, keine Aussage über DSGVO-Konformität oder Sicherheit des Produkts. Offene Tatsachen stehen als `[ZU_KLAEREN: …]` bzw. `[OFFEN: …]`; sie dürfen nicht erraten werden. Seit R3.2 kennzeichnet `[ZU_KLAEREN: …]` nur noch Angaben, die der Betreiber liefern oder entscheiden muss (Kennungen B-nn in `PLATZHALTER.md`); offene Rechtsfragen stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`. Aktuelle Entwurfs-Preisversion ist `2026-12-24` (BE-02 auf Basis PREISARCHITEKTUR 2027); historische Preisversionen (`2026-12-21`, `2026-12-19` und älter) bleiben unverändert unter Bestandsschutz.
 
 Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFLUSSBERICHT.md` mit dem Abgleich vom 09.12.2026).
 
@@ -8,20 +8,24 @@ Der Ordner `docs/legal/` enthält Prüf- und Abgleichsunterlagen (u. a. `DATENFL
 
 | Datei | Inhalt | In der Anwendung ausgespielt | Revision |
 |---|---|---|---|
-| `impressum.md` | Anbieterkennzeichnung, ohne ODR-Link | ja | R3.8 |
-| `datenschutz.md` | Datenschutzerklärung, Rechtsgrundlagen je Prozess | ja | R3.8 |
-| `agb.md` | AGB für Unternehmer; Haftung und Änderungsklausel als „zu prüfen“ | nein (`src/rechtstexte-anzeige.js`) | R3.8 |
-| `auftragsverarbeitung.md` | AVV mit Anlagen 1 (TOM), 2 (Unterauftragnehmer), 3 (Module) | nein (`src/rechtstexte-anzeige.js`) | R3.8 |
-| `verarbeitungsverzeichnis.md` | Art. 30 Abs. 1 (eigenes Verzeichnis) und Abs. 2, Kundenmuster | nein (`src/rechtstexte-anzeige.js`) | R3.8 |
-| `einzelvertrag.md` | Bestellformular und Anlage S (Service, Support, keine Verfügbarkeitszusage) | nein | R3.8 |
-| `PLATZHALTER.md` | offene Betreiberangaben O-01 bis O-18, Stand 31.12.2026, Umgebungsvariablen | nein | R3.8 |
-| `tom-register.md` | Maßnahmen: Ist, Soll, Nachweis | nein | R3.8 |
-| `loeschkonzept.md` | Aufbewahrung und Löschung, Matrix als Vorschlag | nein | R3.8 |
-| `dsfa-screening.md` | Schwellenprüfung nach Art. 35 inkl. E-26-Vermerk | nein | R3.8 |
-| `ki-verordnung-intelligence.md` | KI-Einordnung, Freigabestufen, K03-Abgrenzung | nein | R3.8 |
+| `impressum.md` | Anbieterkennzeichnung, ohne ODR-Link | ja | R3.9 |
+| `datenschutz.md` | Datenschutzerklärung, Rechtsgrundlagen je Prozess | ja | R3.9 |
+| `agb.md` | AGB für Unternehmer; Haftung und Änderungsklausel als „zu prüfen“ | nein (`src/rechtstexte-anzeige.js`) | R3.9 |
+| `auftragsverarbeitung.md` | AVV mit Anlagen 1 (TOM), 2 (Unterauftragnehmer), 3 (Module) | nein (`src/rechtstexte-anzeige.js`) | R3.9 |
+| `verarbeitungsverzeichnis.md` | Art. 30 Abs. 1 (eigenes Verzeichnis) und Abs. 2, Kundenmuster | nein (`src/rechtstexte-anzeige.js`) | R3.9 |
+| `einzelvertrag.md` | Bestellformular und Anlage S mit Verfügbarkeit und Wartungsregel | nein | R3.9 |
+| `PLATZHALTER.md` | offene Betreiberangaben O-01 bis O-18, Stand 01.01.2027, Umgebungsvariablen | nein | R3.9 |
+| `tom-register.md` | Maßnahmen: Ist, Soll, Nachweis | nein | R3.9 |
+| `loeschkonzept.md` | Aufbewahrung und Löschung, Matrix als Vorschlag | nein | R3.9 |
+| `dsfa-screening.md` | Schwellenprüfung nach Art. 35 inkl. E-26-Vermerk | nein | R3.9 |
+| `ki-verordnung-intelligence.md` | KI-Einordnung, Freigabestufen, K03-Abgrenzung | nein | R3.9 |
 | `branchen-arbeitszeitrecht.md` | Arbeitszeit- und Branchenmatrix, D-20 (8 Pakete / 13 zurückgestellt), Industrie `q2`, Fachtests | nein | R3.8 |
-| `data-act-wechsel-export.md` | Exportfunktionen, Data Act Art. 25/29, Lücken | nein | R3.8 |
+| `data-act-wechsel-export.md` | Exportfunktionen, Data Act Art. 25/29, Lücken | nein | R3.9 |
 | `rechtsquellen.md` | Normen, Fundstellen, Prüfstatus | nein | R3.8 (GmbHG entfallen) |
+
+## Revision R3.9 vom 01.01.2027
+
+Für diese Arbeitsfassung gelten die Beschlüsse zu Verfügbarkeit, Wartung, individueller Preisentscheidung, Datenmitnahme und Unteraufträgen. Der Betreiber zeichnet Anbieterangaben und Datenschutz sowie Vertragsunterlagen getrennt ab. Rechtsstand, Anzeigeauswahl und Integritätsmanifest sind vor der Veröffentlichung gemeinsam nachzuführen. Die folgenden historischen Einträge dokumentieren frühere Fassungen.
 
 ## Revision R3.8 (2026-12-31): Konsolidierung OP-08/09, BE-04/BE-13, B-20, D-20, E-26 und K03
 

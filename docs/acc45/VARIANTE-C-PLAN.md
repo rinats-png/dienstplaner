@@ -370,7 +370,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   (Protokollzeilen des Versuchs auf der Auswahl warten bis zum Schreiben bzw. zur Antwort).
 - **A, Ablage** (in C ersetzt oder auf die Auswahl beschränkt): `anfrageMerken`, `anfragePruefen`,
   `bestandLesenStreng` (→ `bestandLesenAuswahlStreng`), `bestandSchreiben` (→ `teileSchreiben` mit Parität),
-  `erstleitungRegimeVermerken`, `platzhalterPersonen`, `sicherungAnlegen` (nur Stufe 1), `unveraenderteScherben`
+  `erstleitungRegimeVermerken`, `platzhalterPersonen`, `pruefePersonalzuwachs` (OP-09 BE-27: liest `preisverwaltung:wachstumsschutz:<raum>:<mandantId>` im Store und führt es nach dem Speichern nach, kein Scherbenzugriff), `sicherungAnlegen` (nur Stufe 1), `unveraenderteScherben`
   (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`);
   seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität); `pilotNummernGlobalPruefen` (Helfer in `daten.mjs`, Klasse `A`, kapselt `bestandKernLesenStreng` + `pilotNummernDoppeltGlobal` auf fremden Raumkernen `kern:*` ausschließlich auf Betreiber-Vollweg bei geänderter Pilotnummer, nie auf Teil-PUT); `zustellpruefungImStoreBelegt` (D-01/L1: liest `zustellung:<raum>:<mandantId>:*` im Store ausschließlich bei Aktivierung oder Änderung der Ausfallketten-Zustellprüfung, kein Scherbenzugriff).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,

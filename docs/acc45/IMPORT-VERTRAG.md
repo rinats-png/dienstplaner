@@ -323,6 +323,7 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 500 | `UEBERNAHME_ABGEBROCHEN`, `INTERNE_PRUEFUNG`, `SCHREIBEN_UNKLAR` | uebernahme | Übernahme nicht ausgeführt; `SCHREIBEN_UNKLAR`: Bestand vor erneutem Versuch prüfen |
 | 503 | `SCHREIBEN_FEHLGESCHLAGEN` | uebernahme | Schreiben fehlgeschlagen, nichts geändert |
 | 503 | `WIEDERHOLSCHUTZ_UNLESBAR` | uebernahme | Wiederholschutz nicht lesbar, nichts übernommen (Personal- und Schichtmodellimport) |
+| 503 | `KULANZ_UNLESBAR` | uebernahme | Mitarbeitergrenze / Wachstumsschutz (BE-27) nicht prüfbar; nichts übernommen (bei Überschreitung 422 `PERSONAL_GRENZE`) |
 | 200 | – | analyse, vorschau, uebernahme | Erfolg (Übernahme: `{ ok, zaehler, etag }`) |
 | 503 | `VORUEBERGEHEND` | alle | Speicher vorübergehend nicht verfügbar |
 | 500 | `INTERNER_FEHLER` | alle | unerwarteter Fehler, nichts übernommen, kein Stacktrace |

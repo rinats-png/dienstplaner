@@ -90,29 +90,30 @@ const bauprobe = MODUS === "lauf" ? it
 const Z5_TEXT_SHA = {
   "impressum.html": "ad62b2bddb16f0ae507dbbf39a9bd3c0017bed3155eb5f90db8532f6bd6ea12a",
   "datenschutz.html": "c10956d901f483b62b9087722b3b5c41b116a89eb7646a65ae8a116514294ec4",
-  "agb.html": "230a6487ad3512b1bf2e1856eed80dbf7980617160c22214c0d45508e65e86cf",
+  "agb.html": "87d6f816fa7a0a2aae826d64fb88344f4e1a4d062f14af79d48a3f021d030414",
   "barrierefreiheit.html": "f0e7861727848b2b0afd723d2d77f94d935185ce607342430067b590602747be",
   "kontakt.html": "9b86979b259a10df577aba9a97e10a3c6cb088a7d13967c3b5ef5568c7603364",
   "sicherheit.html": "94a79f1e9b18f2925e06ff29fcbcc0f9748595da6cb6727baf242f5f49880d48",
   "wissen.html": "eea4cc0d2cf052d24c0d11ebe5232e534b55566dbdda76fe6c026b41d722cb2f",
   /* PR #963 (R-6): Paket-Kennzeichnung bei BUCHUNG_FREIGABE=0 sichtbar. */
-  "preise.html": "547bf58a291c393534980dd53958d64ddcd608e98e4fbf3709ded8c46926a231",
+  "preise.html": "c53acd42520acc7182f109d5f001fa27c08f23b189d5976376c11cf90f9a6732",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
   "branchen.html": "db1bf82381c3084272d731cbf9fa51b7b18085753bb0d2fbc0fe7627a49a3cc1",
-  "faq.html": "5975a591b1d541cdab9e92b0a825877d9a33cac2d3f1f75d518331b2cba83bdc",
+  "faq.html": "8c442afcb72457e329e41e246a62532414e6ffd010242fe10fae766b48d35ac9",
   "404.html": "8e6e728abda66d4684c495974eb2d3cf3b1c722db3f54b11d4230b3c8e38909e",
 };
 const RECHNER = {
   anzahl: 144000,
   /* Pin-Neubasierung 2026-12-24 (W-OP-93 EX-05: individuellAb.planer = 16).
      Pin-Neubasierung 2026-12-31 (W27-06): kaufmännische half-up Rundung in cent() via toPrecision(12);
-     über alle 144 000 Eingaben totalDiff=0, ausschließlich 47 exakte .xx5-IEEE-754-Rundungsfälle in jeMa korrigiert (z. B. 398/80 = 4,98 €, 138/240 = 0,58 €). */
+     über alle 144 000 Eingaben totalDiff=0, ausschließlich 47 exakte .xx5-IEEE-754-Rundungsfälle in jeMa korrigiert (z. B. 398/80 = 4,98 €, 138/240 = 0,58 €).
+     Pin-Nachzug 2027-01-01 (BE27): wachstumTage 69 -> 14 in Preisversion 2026-12-24 (sha256 unverändert). */
   sha256: "3c42d286c69c7813de7e7289cf9da17fb754983c474799959c3b6846bdee859e",
   stufen: [
-    { id: "basis", name: "Basis", grund: 89, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 50, wachstumMax: 55, wachstumTage: 69, blInkl: 1 },
-    { id: "pro", name: "Business", grund: 249, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 150, wachstumMax: 165, wachstumTage: 69, blInkl: 1 },
-    { id: "enterprise", name: "Enterprise", grund: 599, planerInkl: 6, standorteInkl: 4, paketeFrei: 2, maxMA: 300, wachstumMax: 330, wachstumTage: 69, blInkl: 1 },
-    { id: "corporate", name: "Corporate", grund: 999, planerInkl: 10, standorteInkl: 6, paketeFrei: 3, maxMA: 500, wachstumMax: 550, wachstumTage: 69, blInkl: 1 },
+    { id: "basis", name: "Basis", grund: 89, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 50, wachstumMax: 55, wachstumTage: 14, blInkl: 1 },
+    { id: "pro", name: "Business", grund: 249, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 150, wachstumMax: 165, wachstumTage: 14, blInkl: 1 },
+    { id: "enterprise", name: "Enterprise", grund: 599, planerInkl: 6, standorteInkl: 4, paketeFrei: 2, maxMA: 300, wachstumMax: 330, wachstumTage: 14, blInkl: 1 },
+    { id: "corporate", name: "Corporate", grund: 999, planerInkl: 10, standorteInkl: 6, paketeFrei: 3, maxMA: 500, wachstumMax: 550, wachstumTage: 14, blInkl: 1 },
   ],
   baender: [],
 };
@@ -141,7 +142,7 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "9328cc962a256fd5c7c75101a0265da8b5bbfb59293ba7a312df3e13af7909e7",
   "datenschutz.html": "1edc5e1cbe8898d36db9a2ecc32854d7389b36eb8e0a586940857e54acb13290",
-  "agb.html": "6cc0733a811e7a82ae3c22456e115f9fccaf22e0d0163815b7a1571e1978fa65",
+  "agb.html": "b7f2cbaa60bc1aa20bec17d7bd1f9d4ad9bb3654edb33a0bf1f58d3fdd198f0e",
   "barrierefreiheit.html": "0ae6bd0012499a164dc5999aff689a65235ac4d617baf2a79cdf170f79b3b23e",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");

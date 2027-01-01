@@ -99,14 +99,14 @@ describe("T-05: Herkunftskürzel und Hoster-Protokolle", () => {
     expect(texte["datenschutz.md"]).toMatch(/nicht anonym/);
   });
 
-  it("Roh-IP in Caddy-, Container- und Hoster-Protokollen bleibt als [ZU_KLAEREN] offen", () => {
+  it("Roh-IP in Caddy-, Container- und Hoster-Protokollen bleibt als [ZU_KLAEREN] oder [OFFEN:] offen", () => {
     for (const name of ["auftragsverarbeitung.md", "datenschutz.md"]) {
       const t = texte[name];
       expect(t, name).toMatch(/Roh-IP/);
       expect(t, name).toMatch(/Caddy/);
       expect(t, name).toMatch(/Hoster/);
     }
-    expect(avv).toContain("[ZU_KLAEREN: Roh-IP-Inventar je Ebene");
+    expect(avv).toMatch(/\[(?:ZU_KLAEREN|OFFEN):[^\]]*Roh-IP/);
   });
 });
 
@@ -126,9 +126,9 @@ describe("T-07: Fristen nur bei aktiviertem Datenschutzlauf", () => {
 
 describe("T-16: Sicherungskopien und Zusage", () => {
   it("keine Zusage „Sicherungskopien binnen 60 Tagen“; die Abweichung zur restic-Aufbewahrung ist benannt", () => {
-    expect(avv).toMatch(/nicht vereinbar und wird deshalb nicht gegeben/);
+    expect(avv).toMatch(/keine Zusage für sämtliche Sicherungskopien|nicht vereinbar und wird deshalb nicht gegeben/);
     expect(texte["agb.md"]).toMatch(/Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben/);
-    expect(texte["loeschkonzept.md"]).toMatch(/\*\*Abweichung:\*\*/);
+    expect(texte["loeschkonzept.md"]).toMatch(/\*\*Abweichung:\*\*|Abweichung zur älteren S3-/);
   });
 
   it("die Aufbewahrung im Text entspricht Skript und Betriebsanleitung", () => {
@@ -152,11 +152,13 @@ describe("S-9: Ist und Ziel der Sicherungsaufbewahrung getrennt", () => {
 });
 
 describe("Entwurfsstatus bleibt", () => {
-  it("die geänderten Texte tragen weiter ENTWURF und offene [ZU_KLAEREN]-Punkte", () => {
-    for (const name of ["auftragsverarbeitung.md", "agb.md", "loeschkonzept.md"]) {
+  it("die geänderten Texte tragen weiter ENTWURF und offene Hinweise", () => {
+    for (const name of ["auftragsverarbeitung.md", "loeschkonzept.md"]) {
       expect(texte[name], name).toMatch(/ENTWURF/);
       expect(texte[name], name).toContain("[ZU_KLAEREN");
     }
+    expect(texte["agb.md"], "agb.md").toMatch(/Status:\s*ENTWURF/);
+    expect(texte["agb.md"], "agb.md").toContain("keine Rechts- oder Produktivfreigabe");
   });
 
   /* REL-APP-3 (Betreiber 11.12.2026, D-01 A): Impressum und Datenschutzerklärung werden angezeigt und tragen keine
@@ -169,14 +171,20 @@ describe("Entwurfsstatus bleibt", () => {
   });
 });
 
-describe("SLA: keine garantierte Verfügbarkeit (Betreiberentscheidung 2026-11-07)", () => {
-  it("kein „99 %“-Verfügbarkeitsversprechen in rechtliches/; AGB § 6 (1) nennt keine garantierte Verfügbarkeit", () => {
+describe("SLA: vertragliche Verfügbarkeit gemäß OP-09 ohne automatische Vertragsstrafe", () => {
+  it("keine garantierte 99,9-%-Zusage; AGB § 6 (1) und Einzelvertrag Anlage S nennen 99,5 % ohne Vertragsstrafe", () => {
     for (const [name, t] of Object.entries(texte)) {
-      expect(t, name).not.toMatch(/99\s*(?:,\d+\s*)?(?:%|\s?Prozent)/);
+      if (name === "PLATZHALTER.md" || name === "tom-register.md") {
+        expect(t, name).toMatch(/internes Ziel mindestens 99,9 %/);
+        continue;
+      }
+      expect(t, name).not.toMatch(/99,9\s*(?:%|\s?Prozent)/);
     }
     const agb = texte["agb.md"];
     const abs = agb.slice(agb.indexOf("## § 6"), agb.indexOf("## § 7"));
-    expect(abs).toMatch(/Eine bestimmte Verfügbarkeit wird nicht garantiert/);
-    expect(abs).toContain("[ZU_KLAEREN");
+    expect(abs).toContain("99,5 %");
+    expect(abs).toMatch(/keine automatische Vertragsstrafe oder pauschale Gutschrift/);
+    expect(texte["einzelvertrag.md"]).toContain("99,5 %");
+    expect(texte["PLATZHALTER.md"]).toMatch(/O-10.*99,5 %.*internes Ziel mindestens 99,9 %/);
   });
 });

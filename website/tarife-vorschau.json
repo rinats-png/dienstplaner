@@ -7,7 +7,7 @@
   "zusatzPlanerNetto": 29,
   "zusatzStandortNetto": 49,
   "zusatzBetriebsleiterNetto": 39,
-  "wachstumsschutzTage": 69,
+  "wachstumsschutzTage": 14,
   "standortStaffel": [],
   "jahresvorauszahlungProzent": 10,
   "jahresvorauszahlungHinweis": "10 % Nachlass bei Jahresvorauszahlung auf rabattfähige Bestandteile; 20 % für ausgewählte Pilotkunden. Rabatte werden nicht automatisch kombiniert.",
@@ -36,7 +36,7 @@
       "planerInklusive": 3,
       "betriebsleiterInklusive": 1,
       "paketeInklusive": 0,
-      "hinweis": "Kundenweite Zählung über alle Standorte (kein Standort-Cap); Wachstumsschutz 69 Tage bis 165 MA."
+      "hinweis": "Kundenweite Zählung über alle Standorte (kein Standort-Cap); Wachstumsschutz 14 Tage bis 165 MA."
     },
     {
       "id": "enterprise",

@@ -29,7 +29,7 @@
         ab `2026-12-21` über `FUNKTIONEN_2027_MINDESTTARIF` sowie Paketprüfung
         (`PAKET_GEKUENDIGT` vs. `PAKET_NICHT_GEBUCHT`).
 
-   Wachstumsschutz (69 Tage / 10 %): führt NIEMALS zu HTTP 403.
+   Wachstumsschutz (14 Tage / 10 %): führt NIEMALS zu HTTP 403.
    ========================================================================== */
 
 import {
@@ -488,7 +488,7 @@ export function tarifShadowEreignis(ergebnis, { pfad = null, rolle = null } = {}
 /**
  * Zentrale, fail-closed Tarif- und Paketzugriffsprüfung (§ 12 D-08).
  *
- * Wachstumsschutz (69 Tage / 10 %) wird hier bewusst NICHT geprüft und führt
+ * Wachstumsschutz (14 Tage / 10 %) wird hier bewusst NICHT geprüft und führt
  * niemals zu HTTP 403.
  *
  * @param {{

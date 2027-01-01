@@ -707,7 +707,7 @@ export function TarifwechselKarte({
                 {wsAnzeige.naechsterHinweisTag ? ` · Nächster Hinweispunkt: Tag ${wsAnzeige.naechsterHinweisTag}` : ""}
               </div>
               <div className="c15-tw-hinweise">
-                {WACHSTUMSSCHUTZ_STANDARD.hinweisTage.map((tag) => (
+                {(preisversion(versionId)?.wachstumsschutz?.hinweisTage || WACHSTUMSSCHUTZ_STANDARD.hinweisTage).map((tag) => (
                   <Pill key={tag} size="sm" ton={wsAnzeige.verbrauchtTage >= tag ? "warn" : "neutral"}>
                     Tag {tag}
                   </Pill>

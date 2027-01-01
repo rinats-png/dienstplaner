@@ -295,7 +295,7 @@ describe("Nr. 65/66: Laufzeit in der Einzelansicht", () => {
     const b2 = await betreiber("w215-r");
     const r = await liste(b2.t, "?raum=w215-r&mandantId=m1");
     expect(r.fristen.lage).toBe("loeschpruefung");
-    expect(r.fristen.termine.map((t) => t.tag)).toEqual([0, 14, 25, 30, 55, 60]);
+    expect(r.fristen.termine.map((t) => t.tag)).toEqual([0, 30, 60]);
     expect(await bestandText("w215-r")).toBe(vorher);
   });
 });

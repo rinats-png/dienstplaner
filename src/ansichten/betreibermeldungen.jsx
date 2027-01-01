@@ -2,10 +2,12 @@
    Datenschutzvorfälle und Push für dieses Gerät. Der Server liefert nur Prüfungsnamen, Stufen, Zeiten und Zahlen. */
 import { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
+import { SlaWartung } from "../komponenten/SlaWartung.jsx";
 import { PilotStoerungHilfe } from "../komponenten/pilot-stoerung-hilfe.jsx";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { BetriebszustandKarte, BetreiberProtokoll } from "../komponenten/betreiber-lage.jsx";
+import { DatenschutzErstinformation } from "../komponenten/datenschutz-erstinformation.jsx";
 import { mitFrischemBetreiberFaktor } from "../lib/betreiber-faktor-prompt.js";
 
 const PRUEFUNG = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz", sicherung: "Sicherung", loeschlauf: "Löschlauf",
@@ -72,9 +74,10 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
     </Card>}
     <Card style={{ marginBottom: 20 }}>
       <CardHead>Datenschutzvorfälle</CardHead>
+      <p>Betroffene Verantwortliche unverzüglich informieren. Ein internes 24-Stunden-Ziel ist keine Wartefrist. Die Meldung an die Aufsichtsbehörde getrennt beurteilen.</p>
       <div style={zeile()}>
         <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "vorfall-anlegen" })}>Vorfall jetzt erfassen</Btn>
-        <span style={{ color: C.dim }}>Nur Zeitpunkt und Stand, keine Inhalte. Meldefrist 72 Stunden ab Kenntnis (Art. 33 DSGVO).</span>
+        <span style={{ color: C.dim }}>Nur Zeitpunkt und Stand, keine Inhalte. Behördenmeldung bei Meldepflicht möglichst binnen 72 Stunden ab Kenntnis (Art. 33 DSGVO).</span>
       </div>
       {vorfaelle.map((v) => {
         const kenntnisMs = Date.parse(v.kenntnis);
@@ -82,7 +85,9 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
         return (
         <div key={v.id} style={zeile()}>
           <Pill size="sm" tone={["erfasst", "bewertet"].includes(v.status) ? "danger" : undefined}>{STAND[v.status] || v.status}</Pill>
-          <span>{`Kenntnis ${zeit(v.kenntnis)}, Frist ${fristIso ? zeit(fristIso) : "—"}`}</span>
+          <span>{`Kenntnis ${zeit(v.kenntnis)}, Behördenmeldung bis ${fristIso ? zeit(fristIso) : "—"}`}</span>
+          {m?.pilotEntwurfAktiv && <DatenschutzErstinformation
+            key={JSON.stringify([v.id, v.kenntnis, v.status])} vorfall={v} gesperrt={laeuft} />}
           {(SCHRITTE[v.status] || []).map((s) => (
             <Btn key={s} size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "vorfall-stand", id: v.id, status: s })}>
               {`Als ${STAND[s]} vermerken`}</Btn>))}
@@ -130,6 +135,7 @@ export function BetreiberMeldungen() {
   };
   return (<div>
     <H1 rubrik="Betreiber" sub="Ereignisse der Überwachung. Unbestätigte kritische Meldungen werden erneut gesendet.">Meldungen</H1>
+    <SlaWartung betreiber alarme={m?.ereignisse || []} />
     {fehler && <div role="alert" style={{ color: C.danger, marginBottom: 12, fontSize: 13.5 }}>{fehler}</div>}
     {m ? <MeldungenInhalt m={m} laeuft={laeuft}
       handeln={(r) => tun(() => mitFrischemBetreiberFaktor(

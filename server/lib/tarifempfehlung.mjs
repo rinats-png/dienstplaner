@@ -541,7 +541,7 @@ function leistungenFuerTarif(v, t, kostenloseBL = 1) {
     }
     rahmen.push("Persönliche Konditionen auf Anfrage");
   } else {
-    rahmen.push(`Bis ${t.maxMitarbeiter} aktive Mitarbeitende (Wachstumsschutz: ${t.wachstumsschutzToleranzProzent ?? 10} % bis ${t.wachstumsschutzMaxMitarbeiter ?? t.maxMitarbeiter} MA für ${t.wachstumsschutzTage ?? 69} Tage)`);
+    rahmen.push(`Bis ${t.maxMitarbeiter} aktive Mitarbeitende (Wachstumsschutz: ${t.wachstumsschutzToleranzProzent ?? 10} % bis ${t.wachstumsschutzMaxMitarbeiter ?? t.maxMitarbeiter} MA für ${t.wachstumsschutzTage ?? 14} Tage)`);
     rahmen.push(`${t.standorteInklusive} ${t.standorteInklusive === 1 ? "Standort" : "Standorte"} inklusive (weitere Standorte ${v.zusatzStandort} € netto/Monat)`);
     rahmen.push(`${t.planerInklusive} Planer inklusive (weitere Planer ${v.zusatzPlaner} € netto/Monat)`);
     if (kostenloseBL > 0) {
@@ -1325,7 +1325,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       kostenloseBetriebsleitungen: kostenloseBL,
       zusatzBetriebsleitungen,
       gezaehltePlaner,
-      wachstumsschutzTage: gewaehlt.tarif.wachstumsschutzTage ?? 69,
+      wachstumsschutzTage: gewaehlt.tarif.wachstumsschutzTage ?? 14,
       wachstumsschutzMaxMitarbeiter: gewaehlt.tarif.wachstumsschutzMaxMitarbeiter ?? null,
     },
     posten: gewaehlt.posten,

@@ -435,6 +435,34 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   /* Dienstbuch (M-8b, Koordinator 2026-12-03): append-only wie die Übergaben — eine Sicherung entfernt keinen neueren
      Eintrag und keine Berichtigung, ändert keinen und holt keinen im Löschlauf entfernten zurück (Datenschutz). */
   if (hat(alt, "dienstbuch")) zurueck.dienstbuch = alt.dienstbuch; else delete zurueck.dienstbuch;
+  /* Vertragsereignis-Mitteilungen (OP09 W4-2): nur vom Server erzeugt, überleben Wiederherstellungen.
+     Vereinigung nach Kennung; der aktuelle Stand (alt.nachrichten) gewinnt bei gleicher Kennung, ohne Duplikate. */
+  {
+    const istVertragsNachricht = (n) => !!n && typeof n === "object"
+      && n.art === "vertragsereignis" && typeof n.id === "string" && n.id.startsWith("n-vertrag-");
+    const aktuelleVertrag = new Map();
+    for (const n of Array.isArray(alt.nachrichten) ? alt.nachrichten : []) {
+      if (istVertragsNachricht(n) && !aktuelleVertrag.has(n.id)) aktuelleVertrag.set(n.id, n);
+    }
+    if (aktuelleVertrag.size) {
+      const weg = Symbol("weg");
+      const gesehen = new Set();
+      const basis = Array.isArray(zurueck.nachrichten) ? zurueck.nachrichten : [];
+      const gemerged = basis.map((n) => {
+        if (istVertragsNachricht(n) || (n && typeof n === "object" && typeof n.id === "string" && aktuelleVertrag.has(n.id))) {
+          if (gesehen.has(n.id)) return weg;
+          gesehen.add(n.id);
+          return aktuelleVertrag.has(n.id) ? aktuelleVertrag.get(n.id) : n;
+        }
+        return n;
+      }).filter((n) => n !== weg);
+      const fehlend = [];
+      for (const [id, n] of aktuelleVertrag) {
+        if (!gesehen.has(id)) fehlend.push(n);
+      }
+      zurueck.nachrichten = fehlend.length ? [...fehlend, ...gemerged] : gemerged;
+    }
+  }
   /* Zuschlagsbasis (W9-Lohn 4, W10 M-14): entsteht nur über POST /api/zuschlagsbasis (mit Verlauf) — eine Sicherung dreht sie
      nicht zurück; sie bleibt, wie sie heute ist. */
   if (hat(alt, "zuschlagsbasis")) zurueck.zuschlagsbasis = alt.zuschlagsbasis; else delete zurueck.zuschlagsbasis;

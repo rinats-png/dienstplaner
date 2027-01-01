@@ -130,8 +130,12 @@ describe("3. rechtliches (Anzeige/Entwurfskennzeichnung; B-03 bleibt geschlossen
       expect(ansicht).toContain(t.titel);
       const fenster = renderToStaticMarkup(h(RechtFenster, { start: t.id, onClose() {} }));
       expect(fenster).toContain("Entwurf — öffentlich einsehbar, nicht rechtlich geprüft.");
-      const ersteUeberschrift = /^##\s+(.+)$/m.exec(t.text)[1];
-      expect(fenster, t.id).not.toContain(ersteUeberschrift);
+      const ueberschriftTreffer = /^##\s+(.+)$/m.exec(t.text);
+      if (ueberschriftTreffer) {
+        expect(fenster, t.id).not.toContain(ueberschriftTreffer[1]);
+      } else {
+        expect(t.text, t.id).toBe("");
+      }
     }
   });
 });

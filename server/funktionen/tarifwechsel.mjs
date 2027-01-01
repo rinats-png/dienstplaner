@@ -431,6 +431,7 @@ function wachstumsschutzBewertungKompakt(wsDoc, { versionId, tarifId, aktiveMita
       schutzTage: bewertung.schutzTage,
       regulaerMax: bewertung.regulaerMax,
       toleranzMax: bewertung.toleranzMax,
+      toleranzProzent: bewertung.toleranzProzent,
       sofortKlaerung: bewertung.sofortKlaerung,
       hinweisArt: bewertung.hinweisArt,
       letzterTarifWechselAm: bewertung.zustand ? bewertung.zustand.letzterTarifWechselAm : null,

@@ -43,6 +43,7 @@ import { TarifwechselKarte } from "../komponenten/tarifwechsel-karte.jsx";
 import { personAktivAm, planerEingabenFuerTarif } from "../../server/lib/planer-zaehlung.mjs";
 import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, PREISVERSION_1219 } from "../../server/lib/preise.mjs";
 import { ZahlungsstatusKarte } from "../komponenten/zahlungsstatus-karte.jsx";
+import { Preiswiedervorlage } from "../komponenten/Preiswiedervorlage.jsx";
 import { VertragsunterlagenKarte, SelbstbuchungKarte } from "./lohnfreigabe-freigaben.jsx";
 import { v4GlasGemerkt, v4GlasMerken, v4GlasAufloesen, v4GlasAnwenden } from "../v4/thema.js";
 import { sitzungsendeKontoweg } from "../app/sitzungsende.js";
@@ -287,6 +288,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         <KalenderUmstellung titel="Kalender-Links" demo={istDemo} />)}
 
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <VertragsunterlagenKarte />}
+      {sitz.mandant && !istDemo && serverRolle === "leitung" && SP.angemeldet() && <Preiswiedervorlage key={JSON.stringify([sitz.mandant.id, sitz.person?.id])} />}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <SelbstbuchungKarte />}
 
       {/* ------------------- Kalender und Weckzeiten ------------------- */}
