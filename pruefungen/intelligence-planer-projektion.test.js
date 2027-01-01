@@ -183,7 +183,7 @@ describe("2. Lesezugriffe der Rechenkette ⊆ Positivliste (Drift)", { timeout: 
        Seit W23-09 (rechtetabelle.mjs) zieht planer-uebernahme.mjs rechte.mjs nicht mehr in den Rechenbaum, sodass rollenvergabe.mjs
        und teilweg.mjs gar nicht mehr in der Importkette liegen. */
     expect(treffer).toEqual({ personalnummer: ["server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs"],
-      notiz: ["server/lib/krankmeldung.mjs", "server/lib/paketstand.mjs"] });
+      notiz: ["server/lib/krankmeldung.mjs", "server/lib/paketstand-basis.mjs"] });
   });
 });
 

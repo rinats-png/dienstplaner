@@ -310,7 +310,7 @@ describe("Negativtests: der Client kann Zustand, Preis und Freigabe nicht setzen
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual([...PAKET_IDS, ...BE12_Z3_IDS].sort());
     for (const f of Object.values(PAKET_FREIGABEN)) expect(Object.isFrozen(f)).toBe(true);
-    const server = quelle("../server/lib/paketstand.mjs");
+    const server = quelle("../server/lib/paketstand-basis.mjs");
     expect(server).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{/);
   });
 });

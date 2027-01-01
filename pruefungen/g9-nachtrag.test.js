@@ -365,8 +365,8 @@ describe("F1: serverseitige Paketregel im Betreiber-PUT", () => {
 
   it("rechte.mjs ruft die Regel im Betreiberpfad auf (Quelltext)", () => {
     const r = quelle("../server/lib/rechte.mjs");
-    /* Nachtrag 2: die Regel steht in paketstand.mjs (paketfelderGeprueft), rechte.mjs ruft sie auf. */
-    expect(quelle("../server/lib/paketstand.mjs")).toMatch(/paketeNachServerregel\(altM \? altM\.pakete : \[\], m\.pakete, pilotAktiv\(m\)\)/);
+    /* Nachtrag 2: die Regel steht in paketstand-basis.mjs (re-exportiert über paketstand.mjs, P0-Trennung ohne node:*/process.env). */
+    expect(quelle("../server/lib/paketstand-basis.mjs")).toMatch(/paketeNachServerregel\(altM \? altM\.pakete : \[\], m\.pakete, pilotAktiv\(m\)\)/);
     expect(r).toMatch(/const paketeGeprueft = \(m0, altM\) => paketfelderGeprueft\(m0, altM\);/);
     expect(r).toMatch(/return paketeGeprueft\(zusammen, alt\);/);
   });
@@ -639,7 +639,7 @@ describe("Eine verbindliche Freigabequelle für alle Pfade (PAKET_FREIGABEN, ser
     expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     for (const [id, f] of Object.entries(PAKET_FREIGABEN)) expect(Object.isFrozen(f), id).toBe(true);
-    expect(quelle("../server/lib/paketstand.mjs")).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{/);
+    expect(quelle("../server/lib/paketstand-basis.mjs")).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{/);
   });
 
   it("jeder Pfad liest den Stand über dasselbe Modul (Import oder die Module, die es importieren)", () => {
