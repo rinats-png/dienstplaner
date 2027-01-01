@@ -63,3 +63,17 @@ export function unterauftragAnkuendigungen(liste, heute) {
       stufen: daten ? stufen(UNTERAUFTRAG_STUFEN, e.geplantAm, heute) : [] };
   });
 }
+
+/** OP-09. Der Drei-Monats-Termin ist nur eine Planungshilfe, keine neue Frist. */
+export function preisTermine(heute, jahresAb, wirksamAm) {
+  const basis = preisankuendigungVorschau({ heute, jahresAb });
+  if (!basis) return null;
+  const [jahr, monat, tag] = heute.split("-").map(Number);
+  const ende = new Date(Date.UTC(jahr, monat + 3, 0)).getUTCDate();
+  const dreiMonate = new Date(Date.UTC(jahr, monat + 2, Math.min(tag, ende))).toISOString().slice(0, 10);
+  const vorschlag = dreiMonate > basis.fruehestensAb ? dreiMonate : basis.fruehestensAb;
+  const ziel = wirksamAm ?? vorschlag;
+  if (!tagGueltig(ziel) || ziel < basis.fruehestensAb) return null;
+  return { vorschlag, fruehestensAb: basis.fruehestensAb, sonderkuendigungBis: plus(ziel, -1),
+    kunde: stufen(PREIS_STUFEN.slice(1), ziel, heute), betreiber: stufen([14, 7], ziel, heute) };
+}
