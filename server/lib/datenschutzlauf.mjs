@@ -145,6 +145,9 @@ function zeitVon(e) {
  * ihres Kontingents behält (`behaltenTrotzAlter`). Nur zur Anzeige: In der
  * Vorschau wird gezählt und berichtet, gelöscht wird weiter nur `weg` und nur
  * im Modus „an“.
+ * @param {any} eintraege
+ * @param {Date} [jetzt]
+ * @param {any} [plan]
  * @returns {{ weg: string[], ohneAlter: string[], aelterAlsHoechstalter: string[], behaltenTrotzAlter: string[], letzteVerwendbareGeschuetzt: string[], alterWarnung: boolean }}
  */
 export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_PLAN) {
@@ -478,7 +481,7 @@ async function lauf(store, {
           eintraege.push({ key: b.key, marke: b.key.split(":").pop(), meta: (meta && meta.metadata) || {} });
         }
         const plan0 = sicherungsPlan(eintraege, jetzt, sicherungsplan);
-        const planV1 = sicherungsplan === SICHERUNGS_PLAN_VARIANTE_1
+        const planV1 = /** @type {any} */ (sicherungsplan) === SICHERUNGS_PLAN_VARIANTE_1
           ? plan0
           : sicherungsPlan(eintraege, jetzt, SICHERUNGS_PLAN_VARIANTE_1);
         sicherungenGesamt += eintraege.length;

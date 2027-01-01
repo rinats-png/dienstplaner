@@ -120,6 +120,7 @@ export async function herkunftKuerzen(store, { jetzt, trocken, abbruch = () => f
  * Der tägliche Lauf. Wirft nie; Fehler stehen im Ergebnis und im Vermerk.
  * @param {any} store  Ablage „centric“ (für Nachfassliste und Vermerk)
  * @param {{ jetzt?: Date, regeln?: Record<string, any>, register?: any, anker?: any, untersuchungAktiv?: boolean, abbruch?: () => boolean }} [o]  regeln nur für Prüfungen; untersuchungAktiv hält Einträge während einer Sicherheitsuntersuchung zurück
+ * @returns {Promise<{ abgebrochen?: boolean, untersuchungAktiv?: boolean, zeit: string, tage: number, spur: { faellig: number, geloescht: number, fehler: any, loescht: boolean, abgebrochen?: boolean }, herkunft: { faellig: number, entfernt: number, ohneDatum: number, fehler: any, loescht: boolean, abgebrochen?: boolean } }>}
  */
 export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN, register = null, anker = null, untersuchungAktiv = false, abbruch = () => false } = {}) {
   const heute = heuteBerlin(jetzt);

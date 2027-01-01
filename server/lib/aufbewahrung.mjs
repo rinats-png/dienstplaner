@@ -1095,7 +1095,7 @@ export function erweiterteFristen(m) {
   const a = istObjekt(m && m.aufbewahrung) ? m.aufbewahrung : {};
   /** @type {Record<string, any>} */
   const aus = {};
-  for (const [k, def] of Object.entries(BETRIEB_FRIST_KLASSEN)) {
+  for (const [k, def] of Object.entries(/** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN))) {
     if (def.typ === "boolean_fix") {
       aus[k] = true;
       continue;

@@ -495,7 +495,14 @@ const METADATEN_FELDER = new Set([
 ]);
 
 const GEFAHR_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
-const STEUERZEICHEN = /[\u0000-\u001F\u007F-\u009F]/g;
+const ersetzeSteuerzeichen = (s) => {
+  let out = "";
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    out += (c <= 0x1f || (c >= 0x7f && c <= 0x9f)) ? " " : s[i];
+  }
+  return out;
+};
 const EMAIL_MUSTER = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const GEHEIMNIS_MUSTER = /\b(?:bearer\s+\S+|sk_[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{10,}|token\s*[:=]\s*\S+|secret\s*[:=]\s*\S+|passwort\s*[:=]\s*\S+)\b/gi;
 const ZWEI = (n) => String(n).padStart(2, "0");
@@ -570,8 +577,8 @@ function einheitText(einheit) {
 
 function textOhnePii(wert, maxLen, ersatz = "") {
   if (typeof wert !== "string") return ersatz;
-  const sauber = wert
-    .replace(STEUERZEICHEN, " ")
+  const sauber = ersetzeSteuerzeichen(wert)
+    .replace(/\s+/g, " ")
     .replace(EMAIL_MUSTER, "[redigiert]")
     .replace(GEHEIMNIS_MUSTER, "[redigiert]")
     .replace(/@/g, "")
@@ -645,7 +652,7 @@ export function validiereBetriebsFristen(eingabe, { bisher = null, mandant = nul
     }
   }
 
-  for (const [k, def] of Object.entries(BETRIEB_FRIST_KLASSEN)) {
+  for (const [k, def] of Object.entries(/** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN))) {
     if (def.typ === "boolean_fix") {
       if (hatEigen(eingabe, k) && eingabe[k] !== undefined && eingabe[k] !== true) {
         fehler.push(`${k}: Diese Bindung ist fest aktiviert und darf nicht abgeschaltet werden.`);
@@ -1075,7 +1082,7 @@ export function fristenAenderungVorschau(mandant, neuFristen, heuteIso) {
   let gesamtZusaetzlichFaellig = 0;
   let gesamtGesperrt = 0;
 
-  for (const [k, def] of Object.entries(BETRIEB_FRIST_KLASSEN)) {
+  for (const [k, def] of Object.entries(/** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN))) {
     if (def.typ === "boolean_fix") {
       klassen[k] = {
         klasse: k,

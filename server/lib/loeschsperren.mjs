@@ -35,7 +35,21 @@ export const SPERR_ARTEN = Object.freeze([
 ]);
 
 const ID_MUSTER = /^[A-Za-z0-9._:-]{1,80}$/;
-const STEUERZEICHEN = /[\u0000-\u001F\u007F-\u009F]/;
+const hatSteuerzeichen = (s) => {
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c <= 0x1f || (c >= 0x7f && c <= 0x9f)) return true;
+  }
+  return false;
+};
+const ersetzeSteuerzeichen = (s) => {
+  let out = "";
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    out += (c <= 0x1f || (c >= 0x7f && c <= 0x9f)) ? " " : s[i];
+  }
+  return out;
+};
 const GEFAHR_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const ERLAUBT_AKTUALISIERUNG = new Set([
   "grund",
@@ -77,7 +91,7 @@ function pruefeNeutralText(wert, feld, { min = 1, max = 400 } = {}, fehler) {
     fehler.push(`${feld} muss ein Text sein.`);
     return null;
   }
-  if (STEUERZEICHEN.test(wert)) {
+  if (hatSteuerzeichen(wert)) {
     fehler.push(`${feld} darf keine Steuerzeichen enthalten.`);
     return null;
   }
@@ -98,7 +112,7 @@ function pruefeNeutralText(wert, feld, { min = 1, max = 400 } = {}, fehler) {
 }
 
 function pruefeKennung(wert, feld, fehler) {
-  if (typeof wert !== "string" || STEUERZEICHEN.test(wert) || wert.includes("@") || !ID_MUSTER.test(wert.trim())) {
+  if (typeof wert !== "string" || hatSteuerzeichen(wert) || wert.includes("@") || !ID_MUSTER.test(wert.trim())) {
     fehler.push(`${feld} ist keine gültige Kennung (erlaubt: Buchstaben, Ziffern, . _ : -, max. 80 Zeichen, ohne „@“).`);
     return null;
   }
@@ -141,8 +155,7 @@ function pruefeIdListe(wert, feld, { pflicht = false } = {}, fehler) {
  */
 export function sperreZusammenfassung(sperre) {
   if (!istObjekt(sperre)) return "Sperre (ungültig)";
-  const sauber = (x) => String(x || "")
-    .replace(/[\u0000-\u001F\u007F-\u009F]/g, " ")
+  const sauber = (x) => ersetzeSteuerzeichen(String(x || ""))
     .replace(/@/g, "")
     .trim();
   const klassen = Array.isArray(sperre.datenklassen) && sperre.datenklassen.length

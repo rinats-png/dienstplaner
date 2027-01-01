@@ -10,6 +10,10 @@ import { loeschVorschau } from "./loeschvorschau.mjs";
 import { vertragLesen } from "./vertragsstatus-ablage.mjs";
 
 const frist = DEMO_AUFBEWAHRUNG_TAGE * 86400000;
+/**
+ * @param {any} store
+ * @param {{ raum: string, eintraege: any[], betriebe: any[], mitgliederStatus: string, jetztMs: number, modus: string, regeln?: Record<string, any> }} o
+ */
 export async function demoFriststatus(store, { raum, eintraege, betriebe, mitgliederStatus, jetztMs, modus, regeln = LOESCHREGELN }) {
   // Konto-Demo: Genauer Zeitpunkt aus der Nachfassliste, serverseitig
   // nach Anlage geschrieben. Das Tagesdatum allein wäre zu früh.

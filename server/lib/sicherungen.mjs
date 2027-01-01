@@ -353,7 +353,7 @@ function stempelNurSicherungMitIst(m, sicherE, jetztS) {
  * @param {any} sitzung
  * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
  *   befunde?: ({ sperrend: number, warnend: number }|null), istAusSicherung?: boolean, register?: any, anker?: any, pfeffer?: string,
- *   regeln?: Record<string, any>, registerWirksam?: boolean, loeschwirkungFreigegeben?: (boolean|undefined) }} [o]
+ *   regeln?: Record<string, any>, registerWirksam?: boolean, loeschwirkungFreigegeben?: (boolean|undefined), schutzNachweis?: any }} [o]
  *   istAusSicherung: nur Datenrettung (W94 F13) — Ist-Zeiten aus der Sicherung statt aus dem jetzigen Stand
  *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
