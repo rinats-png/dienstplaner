@@ -6,6 +6,7 @@ import { Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { SicherungAusserHaus } from "./sicherungausserhaus.jsx";
 import { DatenKacheln } from "../komponenten/uebersichten-2.jsx";
+import { ExportverlaengerungKarte } from "../komponenten/exportverlaengerung-karte.jsx";
 
 export function Datenmitnahme({ sitz, akt }) {
   const m = sitz.mandant;
@@ -31,6 +32,8 @@ export function Datenmitnahme({ sitz, akt }) {
         <DatenKacheln tabellen={tabellen} namen={namen} akt={akt} />
         <div className="dm-sicherung"><SicherungAusserHaus sitz={sitz} melde={akt.melde} /></div>
       </div>
+
+      <ExportverlaengerungKarte sitz={sitz} akt={akt} />
 
       <Seitenkarte titel="Was das bedeutet">
         <Haken punkte={[
