@@ -61,6 +61,36 @@ const NACHTRAG = Object.freeze({
       "    </Card>\n    {gemeinsam.length > 1 && (\n      <Card>\n        <h3>Eindeutige Zuordnungen</h3>\n        <p>Für diese ausgewählten Zeilen stimmen Personalnummer, Vorname und Nachname mit dem Bestand überein.\n          Die Bestätigung gilt nur für die folgenden Personen. Die Änderungen prüfst du anschließend in der Vorschau.</p>\n        <ul>{gemeinsam.map((d) => (\n          <li key={d.datensatz}>Datensatz {d.datensatz} · Nr. {d.werte.personalnummer} · {d.werte.vorname} {d.werte.nachname} · {d.werte.einheit}</li>\n        ))}</ul>\n        <Btn disabled={z.laeuft} onClick={() => a.gemeinsamBestaetigen(gemeinsam)}>\n          Aktualisierung für diese {gemeinsam.length} Personen bestätigen\n        </Btn>\n      </Card>)}\n    {z.sammelZeilen?.length > 0 && <p role=\"status\">{z.sammelZeilen.length} Zuordnungen gemeinsam bestätigt.\n      Entferne bei Bedarf das Häkchen in der jeweiligen Zeile.</p>}\n    {klaeren > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 10 }}>",
       "    </Card>\n    {klaeren > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 10 }}>"
     ]
+  ],
+  "src/ansichten/mobil.jsx": [
+    [
+      "import { istUngeplant } from \"../istdaten.js\";\nimport { positionHolen, stempelVorgang, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from \"../stempelvorgang.js\";\nimport { nachtschwelle, nachtAnteil, einheitAm, landFuerEinheit } from \"../../server/lib/fachpruefung.mjs\";",
+      "import { istUngeplant } from \"../istdaten.js\";\nimport { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from \"../stempelvorgang.js\";\nimport { nachtschwelle, nachtAnteil, einheitAm, landFuerEinheit } from \"../../server/lib/fachpruefung.mjs\";"
+    ],
+    [
+      "import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from \"./selbstauskunft.jsx\";\nimport { AufgabeSymbol, GEO_HINWEIS, stempelOrtungNoetig, pauseVorgabe, PauseFeld, pauseZumStempel } from \"./stempeluhr.jsx\";\nimport { KorrekturKarte } from \"./korrekturen.jsx\";",
+      "import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from \"./selbstauskunft.jsx\";\nimport { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from \"./stempeluhr.jsx\";\nimport { KorrekturKarte } from \"./korrekturen.jsx\";"
+    ],
+    [
+      "  const { datum, st, vortag, veraltet, nachtEnde, abschnitt } = vorgang || stempelVorgang(m, p, heute());\n  const [ortung, setOrtung] = useState(false);\n  const [laeuft, setLaeuft] = useState(false);",
+      "  const { datum, st, vortag, veraltet, nachtEnde, abschnitt } = vorgang || stempelVorgang(m, p, heute());\n  const geoAn = geoPruefungAn(m);\n  const [laeuft, setLaeuft] = useState(false);"
+    ],
+    [
+      "    if (laeuft) return;\n    const geoAn = stempelOrtungNoetig(m, p, art, tag);\n    setOrtung(geoAn);\n    setLaeuft(true);",
+      "    if (laeuft) return;\n    setLaeuft(true);"
+    ],
+    [
+      "    const pz = pauseZumStempel(art, st, pause);\n    positionHolen(geoAn, (k, grund) => {\n      const ort = koordMitGrund(k, grund);\n      setOrtung(false);\n      try { Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); }\n      catch { setLaeuft(false); }\n    });\n  };",
+      "    const pz = pauseZumStempel(art, st, pause);\n    positionHolen(geoAn, (k, grund) => { const ort = koordMitGrund(k, grund); Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); });\n  };"
+    ],
+    [
+      "      style={{ width: \"100%\", height: 56, fontSize: 16.5, fontWeight: 650, borderRadius: \"var(--v4-r-gross)\" }}>\n      {laeuft ? (ortung ? \"Standort wird geprüft …\" : \"Wird gespeichert …\") : children}</button>);\n",
+      "      style={{ width: \"100%\", height: 56, fontSize: 16.5, fontWeight: 650, borderRadius: \"var(--v4-r-gross)\" }}>\n      {laeuft ? (geoAn ? \"Standort wird geprüft …\" : \"Wird gespeichert …\") : children}</button>);\n"
+    ],
+    [
+      "    <Flaeche kind=\"primary\" onClick={() => stempeln(\"start\")}>Einstempeln</Flaeche>\n    {stempelOrtungNoetig(m, p, \"start\", datum) && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 9, lineHeight: 1.45 }}>{GEO_HINWEIS}</div>}</>);\n  /* Beginn über 20 Stunden alt: kein normaler Abschluss. Das Ende lässt sich",
+      "    <Flaeche kind=\"primary\" onClick={() => stempeln(\"start\")}>Einstempeln</Flaeche>\n    {geoAn && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 9, lineHeight: 1.45 }}>{GEO_HINWEIS}</div>}</>);\n  /* Beginn über 20 Stunden alt: kein normaler Abschluss. Das Ende lässt sich"
+    ]
   ]
 });
 
