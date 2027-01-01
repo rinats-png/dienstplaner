@@ -79,19 +79,19 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
       /* W5 I-1: Die Rumpfgrenze in server.mjs antwortet 413 ohne Code, noch vor dem Importweg. */
       return !r.ok && r.status === 413 && r.code === "FEHLER" ? ZU_GROSS : r; },
     analyse: ({ vorgang, blatt, zuordnung }) => json(IMPORT_PFADE.analyse, { vorgang, blatt, zuordnung }),
-    vorschau: ({ vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }) =>
-      json(IMPORT_PFADE.vorschau, { vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }),
+    vorschau: ({ vorgang, entscheidungen, bestaetigungen, einheitenAnlegen, planRevision, analyseNr, sammelZeilen }) =>
+      json(IMPORT_PFADE.vorschau, { vorgang, entscheidungen, bestaetigungen, einheitenAnlegen, planRevision, analyseNr, sammelZeilen }),
     /** A2, Art schichtzyklus: Vorschau mit Prüfzeitraum (arbeitszeitrechtliche Prüfung am Server) und Wahlen je Modell und Zeile. */
     schichtVorschau: ({ vorgang, von, bis, modelle, entscheidungen }) =>
       json(IMPORT_PFADE.vorschau, { vorgang, von, bis, modelle, entscheidungen }),
     /** IMP-7, Art planhistorie: Auswertung eines gewählten Zeitraums (ohne von/bis: alle vergangenen Tage). Nur lesend. */
     zeitraumVorschau: ({ vorgang, von, bis }) => json(IMPORT_PFADE.vorschau, { vorgang, von, bis }),
-    uebernahme: async ({ vorgang, bestaetigung }) => {
+    uebernahme: async ({ vorgang, bestaetigung, planRevision }) => {
       const abbruch = new AbortController();
       const uhr = setTimeout(() => abbruch.abort(), UEBERNAHME_ZEITGRENZE);
       try {
         const r = await senden(IMPORT_PFADE.uebernahme, { headers: { "content-type": "application/json" },
-          body: JSON.stringify({ vorgang, bestaetigung }), signal: abbruch.signal });
+          body: JSON.stringify({ vorgang, bestaetigung, planRevision }), signal: abbruch.signal });
         return !r.ok && r.code === "NETZ" && abbruch.signal.aborted ? UEBERNAHME_TIMEOUT : r;
       } finally { clearTimeout(uhr); }
     },

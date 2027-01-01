@@ -8,7 +8,7 @@ import { Card, Lab, Btn, Sel, Kpi, KpiRow, Pill } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ENDUNGEN_ANGEBOT } from "../../server/lib/import/formate.mjs";
 import { erzeugeAblauf, aktionenFuer, AKTION_TEXT, dublettenText, istNamensVorschlag, unbestaetigteAktualisierungen, qualifikationenText } from "../lib/import-ablauf.js";
-import { dateiHinweiseText } from "../lib/import-ablauf.js";
+import { dateiHinweiseText, eindeutigeAktualisierungen } from "../lib/import-ablauf.js";
 import { IMPORT_AUS_TEXT } from "../lib/import-schnittstelle.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { ImportVorlage } from "../komponenten/import-vorlage.jsx";
@@ -126,6 +126,14 @@ function Datensatz({ d, z, a }) {
 }
 
 function Pruefen({ z, a, darfAnlegen = false }) {
+  if (z.veraltet) return (
+    <Card>
+      <Meldung z={z} />
+      <p>Die bisherigen Zuordnungen und Bestätigungen sind verfallen. Gleiche die Datei erneut mit dem Personalbestand ab.</p>
+      <Btn kind="primary" disabled={z.laeuft} onClick={() => a.neuPruefen()}>{z.laeuft ? "Wird geprüft …" : "Erneut abgleichen"}</Btn>
+      <Btn kind="quiet" disabled={z.laeuft} onClick={() => a.verwerfen()}>Andere Datei wählen</Btn>
+    </Card>);
+  const gemeinsam = eindeutigeAktualisierungen(z);
   const offen = unbestaetigteAktualisierungen(z.entscheidungen, z.bestaetigungen);
   const klaeren = Object.values(z.entscheidungen).filter((x) => x === "klaeren").length;
   const mehrEinheiten = z.datensaetze.some((d) => (d.konflikte || []).some((k) => k.art === "einheit-unbekannt" || k.art === "standort-unbekannt" || k.art === "qualifikation-unbekannt"));
@@ -162,6 +170,20 @@ function Pruefen({ z, a, darfAnlegen = false }) {
         <tbody>{z.datensaetze.map((d) => <Datensatz key={d.datensatz} d={d} z={z} a={a} />)}</tbody>
       </table>
     </Card>
+    {gemeinsam.length > 1 && (
+      <Card>
+        <h3>Eindeutige Zuordnungen</h3>
+        <p>Für diese ausgewählten Zeilen stimmen Personalnummer, Vorname und Nachname mit dem Bestand überein.
+          Die Bestätigung gilt nur für die folgenden Personen. Die Änderungen prüfst du anschließend in der Vorschau.</p>
+        <ul>{gemeinsam.map((d) => (
+          <li key={d.datensatz}>Datensatz {d.datensatz} · Nr. {d.werte.personalnummer} · {d.werte.vorname} {d.werte.nachname} · {d.werte.einheit}</li>
+        ))}</ul>
+        <Btn disabled={z.laeuft} onClick={() => a.gemeinsamBestaetigen(gemeinsam)}>
+          Aktualisierung für diese {gemeinsam.length} Personen bestätigen
+        </Btn>
+      </Card>)}
+    {z.sammelZeilen?.length > 0 && <p role="status">{z.sammelZeilen.length} Zuordnungen gemeinsam bestätigt.
+      Entferne bei Bedarf das Häkchen in der jeweiligen Zeile.</p>}
     {klaeren > 0 && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 10 }}>
       {klaeren} Datensätze stehen auf „Noch klären“ und werden nicht übernommen.</div>}
     <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
