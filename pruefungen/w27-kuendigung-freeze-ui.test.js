@@ -131,11 +131,16 @@ describe("W27-UI: SelbstbuchungKarte mit und ohne paketKuendigungen", () => {
     expect(html).not.toContain("__proto__");
   });
 
-  it("hält alle Quellcode-Regeln für lohnfreigabe-freigaben.jsx ein (keine Literale, kein „monate“)", () => {
+  it("hält alle Quellcode-Regeln für lohnfreigabe-freigaben.jsx ein (keine Literale; „monate“ nur optional/gegated im Regelregister R-3)", () => {
     const q = readFileSync(path.resolve("src/ansichten/lohnfreigabe-freigaben.jsx"), "utf8");
     expect(q).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
     expect(q).not.toMatch(/borderRadius:\s*\d/);
-    expect(q).not.toMatch(/monate/i);
+    expect(q).toMatch(/\{hatFristFeld && \(\s*<Field label="Regelfrist in Monaten \(optional\)"/);
+    expect(q).toMatch(/min=\{a\.name === "plandaten" \? 24 : 1\} max=\{600\}/);
+    const vorRegelregister = q.slice(0, q.indexOf("const LEER_ANTRAG ="));
+    const nachRegelregister = q.slice(q.indexOf("export function Identitaetsklaerung"));
+    expect(vorRegelregister).not.toMatch(/monate/i);
+    expect(nachRegelregister).not.toMatch(/monate/i);
   });
 });
 

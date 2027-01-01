@@ -160,8 +160,14 @@ describe("W03a: Konstanten & Vorgabe 2026-12-31", () => {
     expect(v.prepaidBasisMikro).toBe(54_750_000);
     expect(v.gcpGuthabenMikro).toBe(0);
     expect(v.automatischeAufladungAktiv).toBe(false);
-    expect(v.geschuetzteRestreserveMikro).toBe(14_750_000);
+    // 3-Topf-Split (Wave 36 W-KIM, aa01e5981): 40,00 € Praxistest + 3,00 € technische KI-Prüfung (gesperrt) + 11,75 € Restreserve = 54,75 €
+    expect(v.geschuetzteRestreserveMikro).toBe(11_750_000);
+    expect(v.technischeKiPruefungBudgetMikro).toBe(3_000_000);
+    expect(v.technischeKiPruefungStatus).toBe("gesperrt_teststopp");
+    expect(v.technischeKiPruefungFreigegeben).toBe(false);
+    expect(v.technischeKiPruefungZulaessigerVerbrauchMikro).toBe(0);
     expect(v.gesamtBudgetMikro).toBe(40_000_000);
+    expect(v.gesamtBudgetMikro + v.technischeKiPruefungBudgetMikro + v.geschuetzteRestreserveMikro).toBe(54_750_000);
     expect(v.phasenMikro).toEqual({
       erstlauf: 20_000_000,
       wiederholung: 10_000_000,
@@ -876,6 +882,7 @@ describe("W03a: Review-Regressionen (P1 TOCTOU, P2-1..3, P3)", () => {
     const kGross = aktiveKonfig({
       prepaidBasisMikro: grossBudget,
       geschuetzteRestreserveMikro: 0,
+      technischeKiPruefungBudgetMikro: 0,
       gesamtBudgetMikro: grossBudget,
       phasenMikro: { erstlauf: grossBudget, wiederholung: 0, belastungstest: 0 },
       tagesGrenzeMikro: grossBudget,

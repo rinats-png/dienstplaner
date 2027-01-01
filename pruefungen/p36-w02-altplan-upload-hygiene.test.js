@@ -16,7 +16,7 @@
         inaktivem Status, fehlendem Status, Notschalter, Demo-Sitzung oder
         ungültiger ID; korrekter POST-Aufruf bei aktivem Status + Nicht-Demo.
      5. `AltplanUploadPanel.jsx`: Delegiert an `src/speicher.js`, zeigt
-        zustandsabhängig `Freigeben` (`geprueft`) bzw. `Übernahme bestätigen`
+        zustandsabhängig `Freigeben` (`geprueft`) bzw. `Vorschau abschließen & Upload löschen`
         (`freigegeben`), sperrt im Demo-Modus und bei `aktiviert !== true`
         mit 0 Netzanfragen und wahrt Crystal-1.5-/Touch-/WCAG-2.5.3-Invarianten.
    ========================================================================== */
@@ -209,7 +209,7 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
     }));
     expect(html).toContain("Deaktiviert");
     expect(html).toMatch(/aria-disabled="true"/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[\s\S]*?Übernahme bestätigen/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[\s\S]*?Vorschau abschließen &amp; Upload löschen/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -253,7 +253,7 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
 });
 
 describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 1.5", () => {
-  it("rendert Freigeben nur bei geprueft (initial gesperrt) und Übernahme bestätigen nur bei freigegeben", () => {
+  it("rendert Freigeben nur bei geprueft (initial gesperrt) und Vorschau abschließen & Upload löschen nur bei freigegeben", () => {
     const htmlGeprueft = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
@@ -262,15 +262,15 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
     expect(htmlGeprueft).toContain("Freigeben");
     expect(htmlGeprueft).toContain('aria-label="Freigeben für die bestätigte Übernahme"');
     expect(htmlGeprueft).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Freigeben für die bestätigte Übernahme"/);
-    expect(htmlGeprueft).not.toContain("Übernahme bestätigen");
+    expect(htmlGeprueft).not.toContain("Vorschau abschließen &amp; Upload löschen");
 
     const htmlFreigegeben = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
-    expect(htmlFreigegeben).toContain("Übernahme bestätigen");
-    expect(htmlFreigegeben).toContain('aria-label="Übernahme bestätigen und Originaldatei sofort löschen"');
+    expect(htmlFreigegeben).toContain("Vorschau abschließen &amp; Upload löschen");
+    expect(htmlFreigegeben).toContain('aria-label="Vorschau abschließen &amp; Upload löschen (Originaldatei sofort entfernen, kein Produktivplan geändert)"');
     expect(htmlFreigegeben).not.toContain('aria-label="Freigeben für die bestätigte Übernahme"');
 
     const htmlInaktiv = renderToStaticMarkup(h(AltplanUploadPanel, {
@@ -278,11 +278,11 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
       initialStatus: { aktiviert: false, bereit: true, lokalBereit: true },
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
-    expect(htmlInaktiv).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Übernahme bestätigen und Originaldatei sofort löschen"/);
+    expect(htmlInaktiv).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Vorschau abschließen &amp; Upload löschen \(Originaldatei sofort entfernen, kein Produktivplan geändert\)"/);
     for (const [markup, sichtbar, minTreffer] of [
       [htmlGeprueft, "Freigeben", 1],
       [htmlGeprueft, "Verwerfen", 2],
-      [htmlFreigegeben, "Übernahme bestätigen", 1],
+      [htmlFreigegeben, "Vorschau abschließen &amp; Upload löschen", 1],
     ]) {
       const treffer = [...markup.matchAll(new RegExp(`<button[^>]*aria-label="([^"]+)"[^>]*>(?:(?!</button>).)*?<span>${sichtbar}</span>`, "g"))];
       expect(treffer.length, `Button ${sichtbar} braucht aria-label (${minTreffer}x)`).toBe(minTreffer);

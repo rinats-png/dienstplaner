@@ -278,7 +278,7 @@ describe("W11-10: AltplanUploadPanel.jsx — keine falsche Sicherheit & explizit
         lokaleAuswertung: { plausibel: false, plausibilitaet: { fehlerCodes: ["UNBEKANNTE_PERSON"], warnungCodes: [] } },
       },
     }));
-    expect(htmlFreigegebenFehler).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Übernahme bestätigen und Originaldatei sofort löschen"/);
+    expect(htmlFreigegebenFehler).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Vorschau abschließen &amp; Upload löschen \(Originaldatei sofort entfernen, kein Produktivplan geändert\)"/);
   });
 
   it("wahrt ALTPLAN_UPLOAD_AN=false, Art.-9-Hinweise, Bestätigungs-Reset bei Sammelkorrektur und Crystal-1.5-Grenzen", () => {
