@@ -35,7 +35,7 @@
    gemessen (fehlt ein Feld, ist es leer oder ungültig). Es gibt keine
    fachliche Mindestgröße; Fachfragen: docs/acc45/wp-i3-i6-fragen.md.
    ========================================================================== */
-import { addDays, iso, pISO, maxFolgeLage, maxNachtFolgeLage, ruhezeitReifeLage } from "../regelwerk.mjs";
+import { addDays, iso, pISO, maxFolgeLage, maxNachtFolgeLage, ruhezeitReifeLage, HOECHST_TAG, AUSGLEICH_WOCHEN } from "../regelwerk.mjs";
 import { kontoGrenzeHartFehler } from "../kontogrenzen.mjs";
 import { REGELARTEN_ALLE } from "../regelbaukasten-erweitert.mjs";
 import { nachtFenster } from "../schutzpruefung.mjs";
@@ -492,13 +492,21 @@ export function planungsreife(daten, optionen = {}) {
     luecke(p.regeln, "Die Einstellung „sollWochenstunden“ ist ungültig.", ["sollWochenstunden"], false,
       `In den Betriebseinstellungen eine gültige Soll-Wochenarbeitszeit (> 0 bis ${MAX_WOCHENSTUNDEN} h) eintragen.`,
       { prioritaet: "kritisch", ziel: { ansicht: "einstellungen", bereich: "sollWochenstunden" } });
-  if (einst.maxTagesstunden !== undefined && (!zahl(einst.maxTagesstunden) || einst.maxTagesstunden <= 0 || einst.maxTagesstunden > 24))
-    luecke(p.regeln, "Die Einstellung „maxTagesstunden“ ist ungültig.", ["maxTagesstunden"], false,
-      "In den Betriebseinstellungen eine gültige Tageshöchstarbeitszeit (> 0 bis 24 h) eintragen.",
+  if (einst.maxTagesstunden !== undefined && (!zahl(einst.maxTagesstunden) || einst.maxTagesstunden <= 0 || einst.maxTagesstunden > HOECHST_TAG))
+    luecke(p.regeln,
+      zahl(einst.maxTagesstunden) && einst.maxTagesstunden > HOECHST_TAG
+        ? `Die Einstellung „maxTagesstunden“ (${einst.maxTagesstunden} h) überschreitet die gesetzliche Höchstarbeitszeit von ${HOECHST_TAG} h (§ 3 Satz 2 ArbZG; ohne wirksame Öffnung nach § 7 Abs. 1, 3 ArbZG).`
+        : "Die Einstellung „maxTagesstunden“ ist ungültig.",
+      ["maxTagesstunden"], false,
+      `In den Betriebseinstellungen eine gültige Tageshöchstarbeitszeit (> 0 bis ${HOECHST_TAG} h nach § 3 Satz 2 ArbZG) eintragen.`,
       { prioritaet: "kritisch", ziel: { ansicht: "einstellungen", bereich: "maxTagesstunden" } });
-  if (einst.ausgleichWochen !== undefined && (!zahl(einst.ausgleichWochen) || !Number.isInteger(einst.ausgleichWochen) || einst.ausgleichWochen < 1 || einst.ausgleichWochen > 52))
-    luecke(p.regeln, "Die Einstellung „ausgleichWochen“ ist ungültig.", ["ausgleichWochen"], false,
-      "In den Betriebseinstellungen eine ganze Zahl zwischen 1 und 52 Wochen eintragen.",
+  if (einst.ausgleichWochen !== undefined && (!zahl(einst.ausgleichWochen) || !Number.isInteger(einst.ausgleichWochen) || einst.ausgleichWochen < 1 || einst.ausgleichWochen > AUSGLEICH_WOCHEN))
+    luecke(p.regeln,
+      zahl(einst.ausgleichWochen) && Number.isInteger(einst.ausgleichWochen) && einst.ausgleichWochen > AUSGLEICH_WOCHEN
+        ? `Die Einstellung „ausgleichWochen“ (${einst.ausgleichWochen} Wochen) überschreitet den gesetzlichen Ausgleichszeitraum von ${AUSGLEICH_WOCHEN} Wochen (§ 3 Satz 2 ArbZG; ohne wirksame Öffnung nach § 7 Abs. 1, 3 ArbZG).`
+        : "Die Einstellung „ausgleichWochen“ ist ungültig.",
+      ["ausgleichWochen"], false,
+      `In den Betriebseinstellungen eine ganze Zahl zwischen 1 und ${AUSGLEICH_WOCHEN} Wochen (§ 3 Satz 2 ArbZG) eintragen.`,
       { prioritaet: "kritisch", ziel: { ansicht: "einstellungen", bereich: "ausgleichWochen" } });
   if (einst.ausgleichFristMonate !== undefined && (!zahl(einst.ausgleichFristMonate) || !Number.isInteger(einst.ausgleichFristMonate) || einst.ausgleichFristMonate < 1 || einst.ausgleichFristMonate > 24))
     luecke(p.regeln, "Die Einstellung „ausgleichFristMonate“ ist ungültig.", ["ausgleichFristMonate"], false,

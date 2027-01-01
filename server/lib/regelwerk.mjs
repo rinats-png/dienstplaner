@@ -681,6 +681,57 @@ export const HOECHST_TAG = 10;          // § 3 Satz 2
 export const DURCHSCHNITT_TAG = 8;      // § 3 Satz 1
 export const AUSGLEICH_WOCHEN = 24;     // § 3 Satz 2, zweite Möglichkeit
 
+/**
+ * Wirksamer Ausgleichszeitraum aus `einstellungen.ausgleichWochen` (fail-closed nach § 3 Satz 2 / § 7 Abs. 1, 3 ArbZG):
+ * fehlt (undefined, null, leer) → 24 Wochen, „fehlt“;
+ * keine ganze Zahl >= 1 → 24 Wochen, „ungueltig“;
+ * > 24 Wochen → 24 Wochen, „ueber“ (ohne wirksame Öffnung nach § 7 Abs. 1, 3 ArbZG gilt die gesetzliche Obergrenze);
+ * ganze Zahl 1..24 → die Einstellung (strengerer/kürzerer Bezugszeitraum bleibt zulässig).
+ * @param {unknown} einstellung
+ * @returns {{ wochen: number, gekappt: null | "fehlt" | "ungueltig" | "ueber", hinweis: string | null }}
+ */
+export function ausgleichWochenLage(einstellung) {
+  const G = AUSGLEICH_WOCHEN;
+  if (einstellung === undefined || einstellung === null || (typeof einstellung === "string" && einstellung.trim() === ""))
+    return { wochen: G, gekappt: "fehlt", hinweis: `Einstellung Ausgleichszeitraum fehlt; gesetzliche ${G} Wochen (§ 3 Satz 2 ArbZG) angewendet` };
+  if (typeof einstellung !== "number" || !Number.isInteger(einstellung) || einstellung < 1)
+    return { wochen: G, gekappt: "ungueltig", hinweis: `Einstellung Ausgleichszeitraum ungültig; gesetzliche ${G} Wochen (§ 3 Satz 2 ArbZG) angewendet` };
+  if (einstellung > G)
+    return {
+      wochen: G,
+      gekappt: "ueber",
+      hinweis: `Einstellung Ausgleichszeitraum (${einstellung} Wochen) überschreitet § 3 Satz 2 ArbZG; ohne wirksame Öffnung nach § 7 Abs. 1, 3 ArbZG gelten gesetzliche ${G} Wochen`,
+    };
+  return { wochen: einstellung, gekappt: null, hinweis: null };
+}
+/** Nur die wirksame Länge des Ausgleichszeitraums in Wochen (1..24, ausgleichWochenLage). */
+export const ausgleichWochenWirksam = (einstellung) => ausgleichWochenLage(einstellung).wochen;
+
+/**
+ * Wirksame tägliche Höchstarbeitszeit aus `einstellungen.maxTagesstunden` (fail-closed nach § 3 Satz 2 / § 7 Abs. 1, 3 ArbZG):
+ * fehlt → 10 h, „fehlt“; nicht numerisch oder <= 0 → 10 h, „ungueltig“;
+ * > 10 h → 10 h, „ueber“ (ohne wirksame Öffnung nach § 7 Abs. 1, 3 ArbZG gilt die gesetzliche 10-h-Grenze);
+ * > 0 bis 10 h → die Einstellung.
+ * @param {unknown} einstellung
+ * @returns {{ stunden: number, gekappt: null | "fehlt" | "ungueltig" | "ueber", hinweis: string | null }}
+ */
+export function maxTagesstundenLage(einstellung) {
+  const G = HOECHST_TAG;
+  if (einstellung === undefined || einstellung === null || (typeof einstellung === "string" && einstellung.trim() === ""))
+    return { stunden: G, gekappt: "fehlt", hinweis: `Einstellung Tageshöchstarbeitszeit fehlt; gesetzliche ${G} h (§ 3 Satz 2 ArbZG) angewendet` };
+  if (typeof einstellung !== "number" || !Number.isFinite(einstellung) || einstellung <= 0)
+    return { stunden: G, gekappt: "ungueltig", hinweis: `Einstellung Tageshöchstarbeitszeit ungültig; gesetzliche ${G} h (§ 3 Satz 2 ArbZG) angewendet` };
+  if (einstellung > G)
+    return {
+      stunden: G,
+      gekappt: "ueber",
+      hinweis: `Einstellung Tageshöchstarbeitszeit (${ruheZahl(einstellung)} h) überschreitet § 3 Satz 2 ArbZG; ohne wirksame Öffnung nach § 7 Abs. 1, 3 ArbZG gelten gesetzliche ${G} h`,
+    };
+  return { stunden: einstellung, gekappt: null, hinweis: null };
+}
+/** Nur die wirksame tägliche Höchstarbeitszeit in Stunden (> 0..10, maxTagesstundenLage). */
+export const maxTagesstundenWirksam = (einstellung) => maxTagesstundenLage(einstellung).stunden;
+
 /** Werktage (Mo–Sa) im Zeitraum, beide Enden eingeschlossen. */
 export function werktage(von, bis) {
   let n = 0;

@@ -11,7 +11,7 @@ import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/li
 import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
 import { einstellungVon as urlaubsfristenEinstellung, urlaubsfristenRechnen, KONTEN_FELD as URLAUBSKONTEN_FELD } from "../../server/lib/urlaubsfristen.mjs";
 import { stempelAbgleich } from "../../server/lib/selbstauskunft.mjs";
-import { addDays, montag, isoKw, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow, pauseGenuegt } from "../regelwerk.js";
+import { addDays, montag, isoKw, toMin, dim_, pad, ausgleichWochenWirksam, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow, pauseGenuegt } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -747,13 +747,13 @@ export function modellPruefen(modell) {
    selbst steht in src/regelwerk.js und ist dort geprüft.
    -------------------------------------------------------------------------- */
 export function ausgleichPruefen(m, p, bis) {
-  const ausglWochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
+  const ausglWochen = ausgleichWochenWirksam((m.einstellungen || {}).ausgleichWochen);
   if (!istVerfuegbar(m, p, { von: addDays(bis, -(ausglWochen * 7 - 1)), bis })) return { nichtVerfuegbar: true, eingehalten: null };
   /* Ein abgeschlossener Monat im Zeitraum ohne Freeze dieser Person (N3): nicht bewertbar statt 0 h. */
   for (let ym = addDays(bis, -(ausglWochen * 7 - 1)).slice(0, 7); ym <= bis.slice(0, 7); ym = addDays(`${ym}-01`, 32).slice(0, 7))
     if (abschlussLuecke(m, p, ym)) return { nichtVerfuegbar: true, eingehalten: null, abschlussLuecke: true };
   return memo(m, `ausgl|${p.id}|${bis}`, () => {
-    const wochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
+    const wochen = ausgleichWochenWirksam((m.einstellungen || {}).ausgleichWochen);
     const stundenAmTag = (d) => {
       const t = istTag(m, p, d);                       // abgeschlossener Monat: eingefroren (WP-16, H1)
       if (t.abwesenheit || !t.da) return 0;
@@ -767,7 +767,7 @@ export function ausgleichPruefen(m, p, bis) {
 
 /** Erster Tag des Ausgleichszeitraums, der am Tag `bis` endet. */
 export function ausgleichVon(m, bis) {
-  return addDays(bis, -(((m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN) * 7 - 1));
+  return addDays(bis, -(ausgleichWochenWirksam((m.einstellungen || {}).ausgleichWochen) * 7 - 1));
 }
 
 /** Wer im Ausgleichszeitraum bis `bis` an irgendeinem Tag beschäftigt war (Folgeauftrag zu Befund 3/4: auch wer im Zeitraum
