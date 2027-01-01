@@ -26,9 +26,9 @@ const tiefEinfrieren = (wert) => {
 
 export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
   "revision": "R3.9",
-  "pruefsummeAngezeigt": "d8e71235",
-  "angezeigtSha256": "d8e71235cc56e52c9afe076a78735f98881cfa7619bd25f02eac7414a6f45bbc",
-  "rechtstextStand": "R3.9-d8e71235",
+  "pruefsummeAngezeigt": "a70a1c9f",
+  "angezeigtSha256": "a70a1c9f8004677582cd5446552e07a93db438476560e0fedd5de18712038b98",
+  "rechtstextStand": "R3.9-a70a1c9f",
   "angezeigt": [
     "impressum",
     "datenschutz"
@@ -91,8 +91,8 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "datenschutz": {
       "id": "datenschutz",
       "datei": "rechtliches/datenschutz.md",
-      "bytes": 32062,
-      "sha256": "47453ab0cae7f32d3b26ca359f4e3d3e41354e5e5ac796e2e961973bebbafa5d",
+      "bytes": 32594,
+      "sha256": "76cbeef4b4962fd3cf8143d1ed98084cac1dd641e7a11454d130c1215695ad5b",
       "platzhalterFrei": false,
       "offeneMarkenAnzahl": 3,
       "fundstellen": [
@@ -135,10 +135,10 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "avv": {
       "id": "avv",
       "datei": "rechtliches/auftragsverarbeitung.md",
-      "bytes": 35114,
-      "sha256": "f690578c6170a317d48280fc43032236f08c49dbb6c2a5bd265036556a3a9e9a",
+      "bytes": 37279,
+      "sha256": "3b2f36cdff429ac299212ed745acb6794184df6dff7e9b905a269ef0e0969213",
       "platzhalterFrei": false,
-      "offeneMarkenAnzahl": 8,
+      "offeneMarkenAnzahl": 7,
       "fundstellen": [
         {
           "zeile": 3,
@@ -160,43 +160,37 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
         },
         {
           "zeile": 147,
-          "spalte": 463,
+          "spalte": 796,
           "art": "ZU_KLAEREN",
-          "marke": "[ZU_KLAEREN: B-12 Verbindliche TOM-Nachweise für die gebuchten Dienste und den Geltungsbereich der Maßnahmen.]"
+          "marke": "[ZU_KLAEREN: B-12 Verbindliche TOM-Nachweise und ISO-27001-Bestätigung für die gebuchten Dienste sowie offene Antworten zu Q1, Q6 und Q8.]"
         },
         {
           "zeile": 165,
-          "spalte": 553,
+          "spalte": 1017,
           "art": "ZU_KLAEREN",
-          "marke": "[ZU_KLAEREN: B-13 Genaue Speicher- und Replikatstandorte, Löschablauf, Vollständigkeit des Sicherungsumfangs und externe Wiederherstellungsprobe.]"
+          "marke": "[ZU_KLAEREN: B-13 Verbindliche geografische Speicher- und Replikatstandorte (Q4), maximale endgültige Löschdauer inkl. Replikaten (Q5), Auswirkungen der Supportzugriffseinschränkung (Q7) sowie OP-02/OP-03-Schlüssel- und Wiederherstellungsnachweis.]"
         },
         {
           "zeile": 193,
-          "spalte": 219,
+          "spalte": 777,
           "art": "OFFEN",
-          "marke": "[OFFEN: Je Dienst tatsächliche Rollen, Speicher-, Log-, Support- und Replikatländer, Fernzugriffe, endgültige Löschung, Geltung von Ziffer 12.6 und Eignung für besondere Datenkategorien vom Anbieter belegen lassen.]"
+          "marke": "[OFFEN: IONOS-Antwort zu den verbleibenden 8 Fragen (Q1–Q8, versandt 29.12.2026 00:02 MEZ): Q1 Vertragskette (Art. 28 Abs. 2/4, Ziff. 1.1/4.1) & Ziff.-10.4-Abgleich, Q2 übrige Verarbeitungs-/Log-/Replikatländer, Q3 Drittland-/Supportzugriffe (Ziff. 4.3), Q4 geografische Acronis-Standorte inkl. Replikate, Q5 maximale Löschdauer inkl. Replikate (Ziff. 5.7/Governance), Q6 praktische Anwendung von Ziff. 12.6, Q7 Auswirkungen der Supportzugriffseinschränkung, Q8 besondere Datenkategorien nach Art. 9 DSGVO.]"
         },
         {
           "zeile": 199,
-          "spalte": 147,
+          "spalte": 204,
           "art": "ZU_KLAEREN",
-          "marke": "[ZU_KLAEREN: B-13 Speicherstandorte einschließlich Replikaten]"
-        },
-        {
-          "zeile": 201,
-          "spalte": 197,
-          "art": "OFFEN",
-          "marke": "[OFFEN: Einsatz von Webmail für das betroffene Postfach vor Aufnahme in den konkreten Auftrag bestätigen.]"
+          "marke": "[ZU_KLAEREN: B-13 Verbindliche geografische Speicher- und Replikatstandorte (Q4) sowie maximale Löschdauer (Q5).]"
         }
       ]
     },
     "vvz": {
       "id": "vvz",
       "datei": "rechtliches/verarbeitungsverzeichnis.md",
-      "bytes": 18882,
-      "sha256": "daac4182eb10247480ffecc486c440b0acc95ee133c27029db59ba6bdc7712f1",
+      "bytes": 19441,
+      "sha256": "c819543a9f18a5fda98bc07b23cee5a07771614dbe67ae558c7501ebd1b0c4ae",
       "platzhalterFrei": false,
-      "offeneMarkenAnzahl": 10,
+      "offeneMarkenAnzahl": 9,
       "fundstellen": [
         {
           "zeile": 3,
@@ -218,21 +212,15 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
         },
         {
           "zeile": 37,
-          "spalte": 98,
+          "spalte": 240,
           "art": "OFFEN",
-          "marke": "[OFFEN: Je Dienst tatsächliche Fernzugriffe, Konzernempfänger und Replikatländer aus dem IONOS-Vorgang ergänzen.]"
+          "marke": "[OFFEN: IONOS-Antwort zu Q1–Q8 (versandt 29.12.2026, 00:02 MEZ): Q1 Vertragskette & Ziff. 10.4, Q2 übrige Länder, Q3 Drittland-/Supportzugriffe, Q4 geografische Acronis-Standorte inkl. Replikate, Q5 maximale Löschdauer inkl. Replikate, Q6 Ziff. 12.6, Q7 Auswirkungen Supportzugriffseinschränkung, Q8 Art. 9 DSGVO.]"
         },
         {
           "zeile": 38,
           "spalte": 169,
           "art": "OFFEN",
           "marke": "[OFFEN: Für Caddy, Container und Hoster Feldliste einschließlich Roh-IP, Rotation und tatsächliche Vorhaltezeit dokumentieren.]"
-        },
-        {
-          "zeile": 60,
-          "spalte": 142,
-          "art": "OFFEN",
-          "marke": "[OFFEN: Tatsächliche Nutzung des Webmailzugangs bestätigen.]"
         },
         {
           "zeile": 93,

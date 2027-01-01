@@ -33,8 +33,8 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Betroffene** | Besucher, Nutzer |
 | **Daten** | aufgerufene Adresse, Zeitpunkt, Statuscode, Datenmenge, Browserkennung, IP-Adresse |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f DSGVO (Interessenabwägung zu dokumentieren) |
-| **Empfänger** | IONOS SE (Hosting, Produktionsserver in Spanien, EU laut Betreiberangabe); Unterauftragnehmer von IONOS nach AVV Anlage 2 (Arsys Internet S.L.U., Spanien; Acronis Germany GmbH, München, Anhang 2 Nr. 25, für Cloud Backup). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
-| **Drittland** | Der Standort des VPS in Spanien belegt keine ausschließliche EWR-Verarbeitung. [OFFEN: Je Dienst tatsächliche Fernzugriffe, Konzernempfänger und Replikatländer aus dem IONOS-Vorgang ergänzen.] |
+| **Empfänger** | IONOS SE (Hosting `VPS Linux L+`, Produktionsserver in Spanien, EU laut übermitteltem Prüfvermerk); Unterauftragnehmer von IONOS nach AVV V1.4 / Anhang 2 V4.6 (Nr. 24 Arsys Internet S.L.U., Spanien; Nr. 25 Acronis Germany GmbH, München, für Cloud Backup `Starter 100`, AES-256, 14 Versionen / 14 Tage Governance-Modus). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
+| **Drittland** | Der Standort des VPS in Spanien und die EU-Listung in Anhang 2 V4.6 belegen keine ausschließliche EWR-Verarbeitung. IONOS AVV Ziff. 10.4 sieht 14 Tage Einspruchsfrist vor (Konflikt mit 28-Tage-Kundenzusage dokumentiert). [OFFEN: IONOS-Antwort zu Q1–Q8 (versandt 29.12.2026, 00:02 MEZ): Q1 Vertragskette & Ziff. 10.4, Q2 übrige Länder, Q3 Drittland-/Supportzugriffe, Q4 geografische Acronis-Standorte inkl. Replikate, Q5 maximale Löschdauer inkl. Replikate, Q6 Ziff. 12.6, Q7 Auswirkungen Supportzugriffseinschränkung, Q8 Art. 9 DSGVO.] |
 | **Löschfrist** | Für die Anwendungsspur mit pseudonymisierter Herkunft sind 30 Tage als vorläufige Regel vorgesehen. Die regelmäßige Löschung ist nicht nachgewiesen. [OFFEN: Für Caddy, Container und Hoster Feldliste einschließlich Roh-IP, Rotation und tatsächliche Vorhaltezeit dokumentieren.] |
 | **Maßnahmen** | `tom-register.md` |
 
@@ -57,7 +57,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Betroffene** | Anfragende |
 | **Daten** | Name, E-Mail, Inhalt |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b (vorvertraglich/Vertrag) oder lit. f |
-| **Empfänger** | IONOS SE, Mail Basic über SMTP mit 1&1 Mail & Media. Keine Weiterleitung an andere Anbieter. Open-Xchange nur bei Webmail. [OFFEN: Tatsächliche Nutzung des Webmailzugangs bestätigen.] |
+| **Empfänger** | IONOS SE, Mail Basic (Anhang 1 Abschnitt 2) über SMTP mit `1&1 Mail & Media GmbH` (Anhang 2 Nr. 13, V4.6). Keine Weiterleitung an andere Anbieter. `Open-Xchange GmbH` (Anhang 2 Nr. 14, V4.6) als aktiver Unterauftragnehmer für Webmail (Zugriff am 01.01.2027 bestätigt; übermittelter Prüfvermerk). |
 | **Löschfrist** | nach Abschluss der Bearbeitung der Anfrage, soweit keine Aufbewahrungspflicht entgegensteht (der Altbestand nannte 24 Monate ohne Begründung; nicht übernommen) |
 
 ## A4 Testzugang, Selbststart, Demo, Registrierung
