@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WACHSTUMSSCHUTZ — 69 Tage, 10 % Toleranz, rollierendes 12-Monatsfenster
+   WACHSTUMSSCHUTZ — 14 Tage, 10 % Toleranz, rollierendes 12-Monatsfenster
    (PREISARCHITEKTUR 2027 § 11, § 25)
 
    Rein, deterministisch, ohne Systemuhr (`stichtag` JJJJ-MM-TT injiziert).
@@ -15,10 +15,10 @@
 import { datumGueltig, preisversion, tarifVon } from "./preise.mjs";
 
 export const WACHSTUMSSCHUTZ_STANDARD = Object.freeze({
-  tage: 69,
+  tage: 14,
   toleranzProzent: 10,
   rollierendeMonate: 12,
-  hinweisTage: Object.freeze([1, 30, 55, 62, 68, 69, 70]),
+  hinweisTage: Object.freeze([1, 14, 15]),
 });
 
 export const TOLERANZ_GRENZEN_2027 = Object.freeze({
@@ -145,7 +145,10 @@ export function wachstumsschutzGrenzen(versionId, tarifId, override = null) {
       && t && typeof t.wachstumsschutzMaxMitarbeiter === "number") {
       toleranzMax = t.wachstumsschutzMaxMitarbeiter;
     } else {
-      toleranzMax = Math.floor(regulaerMax * (100 + toleranzProzent) / 100);
+      // Ganze Personen abrunden. Eine vertraglich bestimmte Quote hat Vorrang.
+      const zusatz = Math.floor(regulaerMax * toleranzProzent / 100);
+      toleranzMax = regulaerMax + (ov.toleranzProzent !== undefined || versionId !== "2026-12-24"
+        ? zusatz : Math.max(2, zusatz));
     }
   }
 
@@ -276,13 +279,19 @@ export function wachstumsschutzBewerten(zustand, eingabe) {
 
   /* Im regulären Tarif: verbrauchte Tage im rollierenden 12-Monatsfenster bleiben erhalten (KEIN Reset!). */
   if (ma <= grenzen.regulaerMax) {
+    const warnung = ma >= grenzen.regulaerMax ? "grenze_100"
+      : ma * 10 >= grenzen.regulaerMax * 9 ? "grenze_90" : null;
+    const letzter = bisherHinweise.at(-1);
+    if (warnung && letzter?.art !== warnung && !bisherHinweise.some(h => h.art === warnung && h.stichtag === stichtag)) {
+      bisherHinweise.push({ art: warnung, stichtag, tagNr: tageImFensterVorher.length });
+    }
     return {
       ...basis,
       status: "im_tarif",
       verbrauchtTage: tageImFensterVorher.length,
       restTage: Math.max(0, grenzen.schutzTage - tageImFensterVorher.length),
       sofortKlaerung: false,
-      hinweisArt: null,
+      hinweisArt: warnung,
       zustand: {
         tarif: tarifId,
         ...(ovPr.override ? { override: ovPr.override } : {}),
@@ -323,12 +332,13 @@ export function wachstumsschutzBewerten(zustand, eingabe) {
   const tageImFenster = alleTage.filter((t) => t > fensterStart && t <= stichtag);
   const verbrauchtTage = tageImFenster.length;
   const restTage = Math.max(0, grenzen.schutzTage - verbrauchtTage);
-  const hinweisArt = Object.hasOwn(HINWEIS_ARTEN, verbrauchtTage)
-    ? HINWEIS_ARTEN[verbrauchtTage]
-    : (verbrauchtTage > grenzen.schutzTage ? "tarifklaerung_70" : null);
-
+  const hinweisArt = grenzen.schutzTage === 69
+    ? (HINWEIS_ARTEN[verbrauchtTage] ?? (verbrauchtTage > 69 ? "tarifklaerung_70" : null))
+    : verbrauchtTage > grenzen.schutzTage ? "tarifklaerung"
+      : verbrauchtTage === grenzen.schutzTage ? "letzter_schutztag"
+        : verbrauchtTage === 1 ? "hinweis_1" : null;
   const neuHinweise = [...bisherHinweise];
-  if (hinweisArt && !neuHinweise.some((h) => h.tagNr === verbrauchtTage && h.art === hinweisArt)) {
+  if (hinweisArt && !neuHinweise.some((h) => h.stichtag === stichtag && h.art === hinweisArt)) {
     neuHinweise.push({ tagNr: verbrauchtTage, stichtag, art: hinweisArt });
   }
 
@@ -363,7 +373,9 @@ export function wachstumsschutzAnzeige(bewertung) {
         bewertung.schutzTage + 1,
       ])].sort((a, b) => a - b);
   const naechsterHinweisTag = hinweisListe.find((t) => t > bewertung.verbrauchtTage) ?? null;
-  let text = "Innerhalb der regulären Tarifgrenze.";
+  let text = bewertung.hinweisArt === "grenze_100" ? "100 % der vereinbarten Mitarbeiterzahl erreicht."
+    : bewertung.hinweisArt === "grenze_90" ? "Mindestens 90 % der vereinbarten Mitarbeiterzahl erreicht."
+      : "Innerhalb der regulären Tarifgrenze.";
   if (bewertung.status === "kulanz_override") {
     text = bewertung.kulanzBis
       ? `Kulanz-/Sonderregelung aktiv bis ${bewertung.kulanzBis}.`
@@ -373,7 +385,7 @@ export function wachstumsschutzAnzeige(bewertung) {
   } else if (bewertung.status === "toleranz_ueberschritten") {
     text = `Toleranzgrenze (${bewertung.toleranzMax}) überschritten: unmittelbare Tarifklärung erforderlich. Der laufende Betrieb bleibt uneingeschränkt.`;
   } else if (bewertung.status === "tarifklaerung_erforderlich") {
-    text = `Wachstumsschutz (${bewertung.schutzTage} Tage) ausgeschöpft: Tarifklärung erforderlich. Keine automatische Umstellung oder Sperrung.`;
+    text = `Wachstumsschutz (${bewertung.schutzTage} Tage) ausgeschöpft: Tarifklärung erforderlich. Keine weitere Neuanlage über der Grenze. Bestehende Daten und Dienstpläne bleiben nutzbar.`;
   } else if (bewertung.status === "wachstumsschutz_aktiv") {
     text = `Wachstumsschutz aktiv: Tag ${bewertung.verbrauchtTage} von ${bewertung.schutzTage} (${bewertung.restTage} Resttage). Keine rückwirkenden Gebühren.`;
   }
