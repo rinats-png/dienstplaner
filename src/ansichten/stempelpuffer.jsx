@@ -1,11 +1,35 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { pufferZustandText } from "../stempelvorgang.js";
 import { zeitPlausibilitaetGemeldet, PLAUS_INFO_TITEL, PLAUS_INFO_TEXT } from "../lib/zeit-hinweise.js";
 import { Btn } from "../ui/bausteine.jsx";
+
+/* An freien Tagen und außerhalb der Startseite fehlt die Stempeluhr. Nur dann
+   bietet der globale Hinweis die gleichen Aktionen für eigene Ablehnungen an. */
+const uhrBeobachter = new Set();
+let uhren = 0;
+const uhrSichtbar = () => uhren > 0;
+function uhrBeobachten(fn) {
+  uhrBeobachter.add(fn);
+  return () => uhrBeobachter.delete(fn);
+}
+function uhrMelden(delta) {
+  uhren += delta;
+  for (const fn of uhrBeobachter) fn();
+}
+
+function eigenerSchichtdienst() {
+  const zugang = SP.zugangsdaten();
+  if (!zugang?.inhaber || zugang.person == null || zugang.demo || zugang.rolle === "betreiber" || zugang.schreiben === "nein") return false;
+  const betriebe = SP.gelesenerStand()?.mandanten;
+  const betrieb = betriebe?.length === 1 ? betriebe[0] : betriebe?.[zugang.betrieb];
+  if (!Array.isArray(betrieb?.personen)) return false;
+  const person = betrieb.personen.find((p) => p && String(p.id) === String(zugang.person));
+  return !!person && person.rolle === zugang.rolle && person.imSchichtdienst !== false;
+}
 
 /* WP-07: Stempel im Puffer des Geräts — vorläufig (offline gespeichert),
    bestätigt oder abgelehnt mit Grund. Nur die eigenen (Inhaber der Sitzung);
@@ -16,6 +40,7 @@ export function StempelPuffer({ akt }) {
   const [dauerhaft, setDauerhaft] = useState(true);
   const [fehler, setFehler] = useState(null);
   useEffect(() => {
+    uhrMelden(1);
     let lebt = true;
     Promise.resolve(SP.stempelEreignisse())
       .then((l) => { if (lebt) setListe(Array.isArray(l) ? l : []); })
@@ -24,23 +49,32 @@ export function StempelPuffer({ akt }) {
       .then((d) => { if (lebt) setDauerhaft(!!d); })
       .catch(() => { if (lebt) setDauerhaft(false); });
     const ab = SP.stempelBeobachten((l) => { if (lebt) { setListe(Array.isArray(l) ? l : []); setFehler(null); } });
-    return () => { lebt = false; ab(); };
+    return () => { lebt = false; ab(); uhrMelden(-1); };
   }, []);
+  /* ZEIT-D (E5): Informationstext nur, wenn der Server die Prüfung meldet. */
+  return (<>
+    {fehler && <div role="alert">{fehler}</div>}
+    {liste.length > 0 && <PufferListe akt={akt} liste={liste} dauerhaft={dauerhaft} />}
+    {zeitPlausibilitaetGemeldet() && (
+      <details style={{ marginTop: 8, fontSize: 12, color: C.dim, lineHeight: 1.45, textAlign: "left" }}>
+        <summary>{PLAUS_INFO_TITEL}</summary>
+        {PLAUS_INFO_TEXT.map((t) => <p key={t} style={{ margin: "6px 0 0" }}>{t}</p>)}
+      </details>)}
+  </>);
+}
+
+function PufferListe({ akt, liste, dauerhaft = true }) {
+  const [fehler, setFehler] = useState(null);
   const aktion = (fn) => {
     setFehler(null);
     try {
-      Promise.resolve(fn()).catch((e) => setFehler(String((e && e.message) || "Die Aktion konnte nicht ausgeführt werden.")));
+      Promise.resolve(fn())
+        .then((ok) => { if (ok === false) setFehler("Dieser Stempel ist nicht mehr verfügbar. Bitte lade die Ansicht neu."); })
+        .catch((e) => setFehler(String((e && e.message) || "Die Aktion konnte nicht ausgeführt werden.")));
     } catch (e) {
       setFehler(String((e && e.message) || "Die Aktion konnte nicht ausgeführt werden."));
     }
   };
-  /* ZEIT-D (E5): Informationstext nur, wenn der Server die Prüfung meldet; sonst Ausgabe wie bisher. */
-  const info = zeitPlausibilitaetGemeldet() ? (
-    <details style={{ marginTop: 8, fontSize: 12, color: C.dim, lineHeight: 1.45, textAlign: "left" }}>
-      <summary>{PLAUS_INFO_TITEL}</summary>
-      {PLAUS_INFO_TEXT.map((t) => <p key={t} style={{ margin: "6px 0 0" }}>{t}</p>)}
-    </details>) : null;
-  if (!liste.length) return (<>{fehler && <div role="alert">{fehler}</div>}{info}</>);
   return (<>
     {fehler && <div role="alert">{fehler}</div>}
     <div role="status" aria-live="polite" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.45, textAlign: "left" }}>
@@ -57,7 +91,6 @@ export function StempelPuffer({ akt }) {
       {!dauerhaft && liste.some((e) => e.zustand === "wartet") && <div style={{ color: C.warn }}>
         Dieses Gerät kann den Stempel nicht dauerhaft ablegen — bitte die Anwendung offen lassen, bis das Netz zurück ist.</div>}
     </div>
-    {info}
   </>);
 }
 
@@ -73,8 +106,9 @@ export function stempelHinweisText(liste) {
 /** So lange bleibt ein bloß Wartendes ungemeldet: Ein gewöhnliches Stempeln mit Netz soll die Ansicht nicht verschieben. */
 export const HINWEIS_NACH_MS = 3000;
 
-/* Dieselben Ereignisse wie an der Stempeluhr, nur gezählt — ändert nichts am Senden. */
+/* Dieselben Ereignisse wie an der Stempeluhr. Erneut senden nur nach ausdrücklichem Klick. */
 export function StempelHinweis() {
+  const mitUhr = useSyncExternalStore(uhrBeobachten, uhrSichtbar, () => false);
   const [liste, setListe] = useState([]);
   const [reif, setReif] = useState(false);
   useEffect(() => {
@@ -91,9 +125,17 @@ export function StempelHinweis() {
   }, [wartet]);
   const text = stempelHinweisText(reif ? liste : liste.filter((e) => e.zustand !== "wartet"));
   if (!text) return null;
+  const inhaber = SP.stempelInhaber();
+  const abgelehnt = liste.filter((e) => e.zustand === "abgelehnt" && e.inhaber === inhaber);
   return (
-    <div role="status" style={{ marginBottom: 12, fontSize: 12.5, lineHeight: 1.45, textAlign: "left",
-      color: liste.some((e) => e.zustand === "abgelehnt") ? C.danger : C.warn, fontWeight: 600 }}>
-      {text} <span style={{ color: C.dim, fontWeight: 400 }}>— Einzelheiten an der Stempeluhr.</span>
+    <div style={{ marginBottom: 12, fontSize: 12.5, lineHeight: 1.45, textAlign: "left" }}>
+      <div role="status" style={{ color: abgelehnt.length ? C.danger : C.warn, fontWeight: 600 }}>
+        {text} {mitUhr && <span style={{ color: C.dim, fontWeight: 400 }}>— Einzelheiten an der Stempeluhr.</span>}
+      </div>
+      {!mitUhr && abgelehnt.length > 0 && eigenerSchichtdienst() && (
+        <details>
+          <summary style={{ minHeight: "var(--v4-ziel)", cursor: "pointer", color: C.text }}>Abgelehnte Stempel ansehen</summary>
+          <PufferListe akt={SP} liste={abgelehnt} />
+        </details>)}
     </div>);
 }
