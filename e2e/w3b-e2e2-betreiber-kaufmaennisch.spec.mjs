@@ -775,7 +775,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
     }
   });
 
-  test("3. FB6-18/FB2-20: Preisversion wechseln, Lohn-Standard (einführen/zurücknehmen), Tarifwechsel (2FA) & 403-Sperren", async ({ browser }) => {
+  test("3. FB6-18/FB2-20: Preisversion wechseln, Variante-C Lohnfreigabe (Betreiber lesend, 409 STANDARD_KUNDENWEG, Leitung-Karte), Tarifwechsel (2FA) & 403-Sperren", async ({ browser }) => {
     test.setTimeout(180_000);
     const ip = naechsteIp();
     const kdLogin = await apiJson(hauptEnv.basis, "/api/anmelden", {
@@ -789,6 +789,26 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
     expect((await apiJson(hauptEnv.basis, "/api/lohnfreigabe-standard", { methode: "POST", token: kdToken, rumpf: { mandantId: "m-alt", ab: hauptEnv.lohnStart }, ip })).status).toBe(403);
     expect((await apiJson(hauptEnv.basis, "/api/tarifwechsel", { methode: "POST", token: kdToken, rumpf: { mandantId: "m-alt", zu: "enterprise", zustimmung: "x", ab: monatPlus(hauptEnv.heuteMonat, 1), zweifaktor: "000000" }, ip })).status).toBe(403);
 
+    // Variante C (01.01.2027): Auch der Betreiber (2FA, frisch) darf das Vier-Augen-Prinzip nicht mehr einführen/zurücknehmen.
+    const btIp = naechsteIp();
+    const btLogin = await apiJson(hauptEnv.basis, "/api/anmelden", {
+      methode: "POST",
+      rumpf: {
+        zugangscode: hauptEnv.zugaenge.bt3.code,
+        zweifaktor: await frischerTotp("bt3", hauptEnv.zugaenge.bt3),
+      },
+      ip: btIp,
+    });
+    expect(btLogin.status).toBe(200);
+    const lsKundenweg = await apiJson(hauptEnv.basis, "/api/lohnfreigabe-standard", {
+      methode: "POST",
+      token: btLogin.json.token,
+      rumpf: { mandantId: "m-alt", ab: hauptEnv.lohnStart },
+      ip: btIp,
+    });
+    expect(lsKundenweg.status).toBe(409);
+    expect(lsKundenweg.json?.code).toBe("STANDARD_KUNDENWEG");
+
     const ctx = await neuerKontext(browser, hauptEnv);
     const page = await ctx.newPage();
     const assertFehler = fehlerUeberwachen(page, "preisversion-lohn-tarifwechsel");
@@ -797,7 +817,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await anmelden(page, hauptEnv.zugaenge.bt3, frischerTotp, "bt3");
       await navigiereZu(page, "Mandanten");
 
-      // 1) Details: Preisversion wechseln (Voraussetzung für Tarifwechsel auf aktueller Preisversion) + Lohn-Standard einführen
+      // 1) Details: Preisversion wechseln (Voraussetzung für Tarifwechsel auf aktueller Preisversion) + rein lesende Variante-C-Sicht
       const altKarte = page.locator(".karte").filter({ hasText: "W3B Altversion GmbH" }).first();
       await altKarte.getByRole("button", { name: "Details" }).click();
       await expect(page.getByText(`Preisversion ${ALTE_PREISVERSION}`)).toBeVisible();
@@ -812,17 +832,12 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await expect(page.getByText(`vereinbart ${AKTUELLE_PREISVERSION}, gilt ab dem Folgemonat`)).toBeVisible();
       await expect(page.getByRole("button", { name: "Preisversion wechseln" })).toHaveCount(0);
 
-      // Lohn-Standard einführen
-      await page.getByRole("button", { name: "Lohn-Standard einführen" }).click();
-      const lsEinSec = page.getByRole("region", { name: "Lohn-Standard einführen" });
-      await lsEinSec.getByLabel("Wirkungsmonat (JJJJ-MM)").fill(hauptEnv.lohnStart);
-      await lsEinSec.getByPlaceholder("6-stelliger Code").fill(await frischerTotp("bt3", hauptEnv.zugaenge.bt3));
-      await lsEinSec.locator('input[type="checkbox"]').check();
-      const lsEinP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
-      await lsEinSec.getByRole("button", { name: "Einführung bestätigen" }).click();
-      expect((await lsEinP).status()).toBe(200);
-      await expect(page.getByText("angekündigt")).toBeVisible();
-      await expect(page.getByText(/Einführungsquittung/)).toBeVisible();
+      // Variante C: Betreiber sieht nur lesenden Status + Wiederherstellungsweg (keine Einführungs-/Rücknahmeknöpfe)
+      await expect(page.getByText("Vier-Augen-Prinzip Lohnabrechnung (lesend)")).toBeVisible();
+      await expect(page.getByText("Deaktiviert · Version 0")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Lohn-Standard einführen" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Einführung zurücknehmen" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Nach Datenverlust wiederherstellen" })).toBeVisible();
 
       // 2) Reload → Tarifwechsel mit Zustimmung & frischem 2FA-Code (jetzt auf aktueller Preisversion)
       await page.reload({ waitUntil: "load" });
@@ -841,7 +856,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       expect(twRes.status()).toBe(200);
       expect((await twRes.json()).ab).toBe(folgemonat);
 
-      // 3) Reload-Persistenz für Tarifwechsel, Preisversion & Lohn-Standard prüfen
+      // 3) Reload-Persistenz für Tarifwechsel, Preisversion & rein lesenden Vier-Augen-Status prüfen
       await page.reload({ waitUntil: "load" });
       await navigiereZu(page, "Mandanten");
       const altKarteNach = page.locator(".karte").filter({ hasText: "W3B Altversion GmbH" }).first();
@@ -850,26 +865,32 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await altKarteNach.getByRole("button", { name: "Details" }).click();
       await expect(page.getByText(`vereinbart ${AKTUELLE_PREISVERSION}, gilt ab dem Folgemonat`)).toBeVisible();
       await expect(page.getByRole("button", { name: "Preisversion wechseln" })).toHaveCount(0);
-      await expect(page.getByText("angekündigt")).toBeVisible();
-
-      // Lohn-Standard zurücknehmen
-      await page.getByRole("button", { name: "Einführung zurücknehmen" }).click();
-      const lsZurSec = page.getByRole("region", { name: "Lohn-Standard zurücknehmen" });
-      await lsZurSec.getByPlaceholder("6-stelliger Code").fill(await frischerTotp("bt3", hauptEnv.zugaenge.bt3));
-      await lsZurSec.locator('input[type="checkbox"]').check();
-      const lsZurP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
-      await lsZurSec.getByRole("button", { name: "Rücknahme bestätigen" }).click();
-      expect((await lsZurP).status()).toBe(200);
-      await expect(page.getByText("Nicht eingeführt")).toBeVisible();
-
-      await page.reload({ waitUntil: "load" });
-      await navigiereZu(page, "Mandanten");
-      await page.locator(".karte").filter({ hasText: "W3B Altversion GmbH" }).first().getByRole("button", { name: "Details" }).click();
-      await expect(page.getByText("Nicht eingeführt")).toBeVisible();
+      await expect(page.getByText("Vier-Augen-Prinzip Lohnabrechnung (lesend)")).toBeVisible();
+      await expect(page.getByText("Deaktiviert · Version 0")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Lohn-Standard einführen" })).toHaveCount(0);
 
       await assertFehler();
     } finally {
       await ctx.close();
+    }
+
+    // 4) Gegenprobe Kundenseite: Leitung sieht in Abrechnungsdaten → Lohnausgabe die Selbstverwaltungskarte (m-rabatt hat <2 Berechtigte)
+    const kdCtx = await neuerKontext(browser, hauptEnv);
+    const kdPage = await kdCtx.newPage();
+    const assertKdFehler = fehlerUeberwachen(kdPage, "vieraugen-leitung");
+    try {
+      await anmelden(kdPage, hauptEnv.zugaenge.kunde, frischerTotp, "kunde");
+      await navigiereZu(kdPage, "Abrechnungsdaten");
+      const vaP = kdPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-vieraugen" && r.request().method() === "GET");
+      await kdPage.getByRole("tab", { name: "Lohnausgabe" }).click();
+      expect((await vaP).status()).toBe(200);
+      await expect(kdPage.locator("[data-vier-augen]")).toBeVisible();
+      await expect(kdPage.getByText("Vier-Augen-Prinzip bei der Lohnabrechnung")).toBeVisible();
+      await expect(kdPage.locator("[data-vier-augen-status]")).toContainText("deaktiviert");
+      await expect(kdPage.locator("[data-vier-augen-fehlend]")).toBeVisible();
+      await assertKdFehler();
+    } finally {
+      await kdCtx.close();
     }
   });
 

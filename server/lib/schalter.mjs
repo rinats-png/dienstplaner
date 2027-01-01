@@ -709,13 +709,10 @@ export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
 /* --------------------------------------------------------------------------
    S7 NACH BETREIBERENTSCHEIDUNG 04.12.2026 NR. 8 (W47) UND 04.12.2026 09:00 NR. 1 (W52) — zweite Freigabe als Standard
 
-   CENTRIC_LOHN_FREIGABE_STANDARD_AB  Frühester Abrechnungsmonat JJJJ-MM, ab dem ein Betrieb den Standard (zweite Freigabe
-                 des ersten Lohnexports, Storno und Neubuchung, Kennzeichnung veralteter Folgemonate) bekommen KANN — und
-                 Notaus. Seit W52 stellt der Wert allein keinen Betrieb um: Wirksam wird der Standard je Betrieb erst mit der
-                 Einführung durch den Betreiber (einstellungen.lohnFreigabeStandard, standardEinfuehren) und nur für
-                 Abrechnungsmonate ab deren Wirkungsmonat. Ohne gültigen Wert (oder vor LOHN_FREIGABE_STANDARD_FRUEHESTENS)
-                 wirkt keine Einführung. Ein später geänderter Wert verschiebt eingeführte Betriebe nicht (keine
-                 rückwirkende Änderung). Die Einzelschalter (genau `true`) wirken daneben unverändert für alle Monate.
+   CENTRIC_LOHN_FREIGABE_STANDARD_AB  (Variante C, 01.01.2027: OHNE WIRKUNG, wird nicht mehr gelesen; erzeugt keine Frist.) Das
+                 Vier-Augen-Prinzip (zweite Freigabe des ersten Lohnexports, Storno und Neubuchung, Kennzeichnung veralteter
+                 Folgemonate) verwaltet der Betrieb selbst — siehe unten. Die Einzelschalter (genau `true`) wirken daneben
+                 unverändert für alle Monate.
    CENTRIC_LOHN_AUSNAHME_GESETZLICH  Ausnahmeweg bei genau einer freigabeberechtigten Person: nur für Korrekturrevisionen mit
                  Anlass „gesetzlich“, mit Pflichtbegründung und Protokoll (lib/monatsabschluss.mjs abschliessen). Nur genau
                  `true`; vor der Aktivierung gesonderte sicherheitliche und fachliche Prüfung (Nr. 8).
@@ -724,35 +721,163 @@ export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
                  korrektur-freigeben) und zählt zu den Freigabeberechtigten. Nur genau `true`; aus: kein Weg, gespeicherte
                  Rechte wirken nicht.
    -------------------------------------------------------------------------- */
-/** Frühester zulässiger Wirkungsmonat (NEU-3B 24.12.2026: von 2027-02 auf 2027-01 vorgezogen; Vorankündigung & Nicht-Rückwirkung unverändert). */
-export const LOHN_FREIGABE_STANDARD_FRUEHESTENS = "2027-01";
+/* Betreiberentscheidung 01.01.2027 (Variante C, ersetzt W52 vom 04.12.2026 Nr. 1): Das Vier-Augen-Prinzip bei der Lohnabrechnung
+   verwaltet der Kundenbetrieb selbst (POST /api/lohnfreigabe-vieraugen, lib/lohn-standard.mjs). Es gibt keine Mindestvorankündigung,
+   keine Beschränkung auf den 1. Kalendertag, keine Verschiebung auf den übernächsten Monat und keinen Betreiberweg im Kundenprozess.
+   Der Umgebungswert CENTRIC_LOHN_FREIGABE_STANDARD_AB erzeugt KEINE Frist mehr und wird nicht mehr gelesen.
+
+   Datenformat (einstellungen.lohnFreigabeStandard, Serverfeld — der Client setzt es nie; lohnfreigabeAusGespeichert):
+     { schema: 2, regeln: [{ version, aktiv, wirksamAb (ISO), wirksam, ab?, am, von?, begruendung? }], protokoll: [...], verlauf?: [altes W52-Protokoll] }
+   Altformat (lesend weiter gültig): { ab: "JJJJ-MM", eingefuehrtAm, von, verlauf, zurueckgenommen? } = eine Regel „aktiv“ ab dem ersten
+   Tag des Monats `ab` (Berlin), Regelversion 0. Eine Regel gilt für Abschlussvorgänge, die ab ihrem Wirksamkeitszeitpunkt BEGINNEN. */
 const MONAT_JJJJ_MM = /^\d{4}-(0[1-9]|1[0-2])$/;
-/** Der gesetzte früheste Monat aus der Umgebung, wenn der Form nach zulässig (JJJJ-MM, ab dem frühesten Wert), sonst null. */
-export const lohnStichtagRoh = () => {
-  const v = process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
-  return typeof v === "string" && MONAT_JJJJ_MM.test(v) && v >= LOHN_FREIGABE_STANDARD_FRUEHESTENS ? v : null;
+const istObjekt_ = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/** Beginn (00:00 Europe/Berlin) des Kalendertags JJJJ-MM-TT in ms seit 1970 (UTC); NaN bei ungültigem Tag. @param {string} tag */
+export function berlinTagBeginnMs(tag) {
+  const t = typeof tag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(tag) ? tag.split("-").map(Number) : null;
+  if (!t) return NaN;
+  for (const stunden of [1, 2]) {
+    const ms = Date.UTC(t[0], t[1] - 1, t[2], 0) - stunden * 3600000;
+    if (new Date(ms).toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).startsWith(`${tag} 00:00`)) return ms;
+  }
+  return NaN;
+}
+/**
+ * Die Regeln des Betriebs (Vier-Augen-Prinzip), aufsteigend nach Wirksamkeitszeitpunkt: { version, aktiv, wirksamAbMs, wirksamAb, am, alt? }.
+ * Liest das neue Format (regeln) und das Altformat (ab/zurueckgenommen). Ungültige Einträge zählen nicht.
+ * @param {any} m
+ * @returns {{version: number, aktiv: boolean, wirksamAbMs: number, wirksamAb: string, am: string|null, alt?: boolean, ab?: string}[]}
+ */
+export function lohnRegeln(m) {
+  const e = m && typeof m === "object" && istObjekt_(m.einstellungen) ? m.einstellungen.lohnFreigabeStandard : null;
+  if (!istObjekt_(e)) return [];
+  if (Array.isArray(e.regeln)) {
+    return e.regeln.filter((r) => istObjekt_(r) && Number.isInteger(r.version) && r.version >= 0 && typeof r.aktiv === "boolean"
+      && typeof r.wirksamAb === "string" && Number.isFinite(Date.parse(r.wirksamAb)))
+      .map((r) => ({ version: r.version, aktiv: r.aktiv, wirksamAbMs: Date.parse(r.wirksamAb), wirksamAb: r.wirksamAb, am: typeof r.am === "string" ? r.am : null,
+        ...(r.wirksam === "altformat" && typeof r.ab === "string" && MONAT_JJJJ_MM.test(r.ab) ? { alt: true, ab: r.ab } : {}) }))
+      .sort((a, b) => a.wirksamAbMs - b.wirksamAbMs || a.version - b.version);
+  }
+  if (istObjekt_(e.zurueckgenommen) || typeof e.ab !== "string" || !MONAT_JJJJ_MM.test(e.ab)) return [];
+  const ms = berlinTagBeginnMs(`${e.ab}-01`);
+  return Number.isFinite(ms)
+    ? [{ version: 0, aktiv: true, wirksamAbMs: ms, wirksamAb: new Date(ms).toISOString(), am: typeof e.eingefuehrtAm === "string" ? e.eingefuehrtAm : null, alt: true, ab: e.ab }]
+    : [];
+}
+/** Die Regel, die zum Zeitpunkt `ms` (ms seit 1970) galt: { aktiv, version, seit }. Ohne Regel: nicht aktiv, Version 0.
+    Eine Einführung im Altformat (W52, `ab`) gilt wie bisher für Abrechnungsmonate ab `ab` (mit `monat`); ohne Monat nach dem Zeitpunkt.
+    @param {any} m @param {number} ms @param {any} [monat] Abrechnungsmonat JJJJ-MM, wenn bekannt */
+function lohnRegelEintragZu(m, ms, monat) {
+  let gilt = null;
+  for (const r of lohnRegeln(m)) {
+    const wirkt = r.alt === true && typeof monat === "string" && MONAT_JJJJ_MM.test(monat) && r.ab ? monat >= r.ab : r.wirksamAbMs <= ms;
+    if (wirkt) gilt = r;
+  }
+  return gilt;
+}
+export function lohnRegelZu(m, ms, monat) {
+  const gilt = lohnRegelEintragZu(m, ms, monat);
+  return gilt ? { aktiv: gilt.aktiv, version: gilt.version, seit: gilt.wirksamAb } : { aktiv: false, version: 0, seit: null };
+}
+/**
+ * Hat der Betrieb eine bereits wirksame, explizite Variante-C-Regel (`einstellungen.lohnFreigabeStandard.regeln`, kein Altformat)?
+ * Dann bestimmt diese kundenseitige Entscheidung neue Abschlussvorgänge — globale Einzelschalter (ZWEITE_FREIGABE, STORNO,
+ * FOLGEMONATE) erzeugen keine Zwangssperre dagegen. Ohne explizite Kundenregel bleiben Einzelschalter abwärtskompatibel wirksam.
+ * @param {any} m @param {Date|number} [jetzt] @param {any} [monat]
+ */
+export function hatExpliziteWirksameLohnRegel(m, jetzt = new Date(), monat) {
+  const ms = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
+  const gilt = lohnRegelEintragZu(m, ms, monat);
+  return !!gilt && gilt.alt !== true;
+}
+/**
+ * Effektiv für neue Vorgänge geltender Stand (Variante C + Abwärtskompatibilität für Betriebe ohne explizite Regel):
+ * { aktiv, version, seit, explizit }.
+ * @param {any} m @param {Date} [jetzt] @param {any} [monat]
+ */
+export function lohnRegelEffektiv(m, jetzt = new Date(), monat) {
+  const ms = jetzt.getTime();
+  const gilt = lohnRegelEintragZu(m, ms, monat);
+  if (gilt && gilt.alt !== true) return { aktiv: gilt.aktiv, version: gilt.version, seit: gilt.wirksamAb, explizit: true };
+  const basis = gilt ? { aktiv: gilt.aktiv, version: gilt.version, seit: gilt.wirksamAb } : { aktiv: false, version: 0, seit: null };
+  return { ...basis, aktiv: basis.aktiv || zweiteFreigabeAn(), explizit: false };
+}
+/** Die heute (jetzt) geltende Regel. @param {any} m @param {Date} [jetzt] @param {any} [monat] */
+export const lohnRegelJetzt = (m, jetzt = new Date(), monat = undefined) => lohnRegelZu(m, jetzt.getTime(), monat);
+/** Gilt das Vier-Augen-Prinzip im Betrieb für NEUE Abschlussvorgänge jetzt? (Die Regel hängt am Vorgangsbeginn; `monat` zählt nur für Einführungen im Altformat, die wie bisher nach Abrechnungsmonat wirken.)
+    @param {any} m @param {any} [monat] @param {Date} [jetzt] */
+export const lohnStandardFuer = (m, monat, jetzt = new Date()) => lohnRegelJetzt(m, jetzt, monat).aktiv;
+const abschlussEintragVon = (m, monat) => {
+  const a = m && typeof m === "object" && istObjekt_(m.monatsabschluss) && typeof monat === "string" ? m.monatsabschluss[monat] : null;
+  return istObjekt_(a) ? a : null;
 };
-/** Die gültige, nicht zurückgenommene Einführung des Betriebs ({ ab }) oder null. @param {any} m */
-export const lohnStandardEinfuehrung = (m) => {
-  const e = m && typeof m === "object" && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.lohnFreigabeStandard : null;
-  if (!e || typeof e !== "object" || Array.isArray(e) || (e.zurueckgenommen && typeof e.zurueckgenommen === "object")) return null;
-  return typeof e.ab === "string" && MONAT_JJJJ_MM.test(e.ab) && e.ab >= LOHN_FREIGABE_STANDARD_FRUEHESTENS ? { ab: e.ab } : null;
+/**
+ * Die Regel eines bestehenden Abschlussvorgangs: die beim Beginn festgeschriebene (eintrag.regel); ein Vorgang ohne Festschreibung
+ * (vor Variante C begonnen) bekommt die Regel, die zu seinem Beginn galt (Zeitpunkt des Eintrags). Null ohne Vorgang.
+ * @param {any} m @param {any} monat @returns {{zweiteFreigabe: boolean, version: number, festgeschrieben: boolean}|null}
+ */
+export function vorgangsRegel(m, monat) {
+  const e = abschlussEintragVon(m, monat);
+  if (!e) return null;
+  if (istObjekt_(e.regel) && typeof e.regel.zweiteFreigabe === "boolean")
+    return { zweiteFreigabe: e.regel.zweiteFreigabe, version: Number.isInteger(e.regel.version) ? e.regel.version : 0, festgeschrieben: true };
+  const t = Date.parse(String(e.am));
+  const r = Number.isFinite(t) ? lohnRegelZu(m, t, monat) : { aktiv: true, version: 0 };   // ohne lesbaren Beginn: streng
+  return { zweiteFreigabe: r.aktiv, version: r.version, festgeschrieben: false };
+}
+/**
+ * Läuft im Betrieb ein Vorgang, der die zweite Freigabe verlangt (abgeschlossen oder offen, Lohnexport noch nicht bestätigt)?
+ * Solange das so ist, darf der Rangschutz nicht fallen (Rollenwechsel, Austritte) — auch nach einer Deaktivierung.
+ * @param {any} m
+ */
+export function zweiteFreigabeLaeuft(m) {
+  const a = m && typeof m === "object" && istObjekt_(m.monatsabschluss) ? m.monatsabschluss : {};
+  return Object.keys(a).some((monat) => {
+    const e = a[monat];
+    if (!istObjekt_(e) || istObjekt_(e.lohnexport) || e.lohnexportiert === true) return false;
+    const v = vorgangsRegel(m, monat);
+    return v !== null && v.zweiteFreigabe === true;
+  });
+}
+/** Gilt das Vier-Augen-Prinzip im Betrieb jetzt oder trägt es ein laufender Vorgang? Für monatsunabhängige Wege (Oberfläche, Personenpflege). @param {any} m */
+export const lohnStandardJetzt = (m) => lohnStandardFuer(m, undefined) || zweiteFreigabeLaeuft(m);
+/**
+ * Verlangt der BESTEHENDE Vorgang des Monats (Lohnexport bestätigen/freigeben) die zweite Freigabe? Die festgeschriebene Regel
+ * des Vorgangs hat Vorrang (Umgehungsschutz: eine spätere Deaktivierung nimmt die zweite Freigabe nie; eine explizite Kundenregel
+ * wird durch globale Einzelschalter nicht nachträglich übersteuert). Ohne Vorgang gilt bei expliziter wirksamer Kundenregel diese,
+ * sonst Einzelschalter oder Altformat.
+ * @param {any} m @param {any} monat
+ */
+export const zweiteFreigabeFuer = (m, monat) => {
+  const v = vorgangsRegel(m, monat);
+  if (v !== null) {
+    if (v.festgeschrieben && (v.zweiteFreigabe === true || v.version > 0)) return v.zweiteFreigabe;
+    return zweiteFreigabeAn() ? true : v.zweiteFreigabe;
+  }
+  if (hatExpliziteWirksameLohnRegel(m, new Date(), monat)) return lohnStandardFuer(m, monat);
+  return zweiteFreigabeAn() || lohnStandardFuer(m, monat);
 };
-/** Gilt der Standard im Betrieb `m` für den Abrechnungsmonat `monat` (JJJJ-MM)? Umgebungswert gesetzt UND eingeführt UND
-    Monat ab dem Wirkungsmonat. @param {any} m @param {any} monat */
-export const lohnStandardFuer = (m, monat) => {
-  if (lohnStichtagRoh() === null) return false;
-  const e = lohnStandardEinfuehrung(m);
-  return e !== null && typeof monat === "string" && MONAT_JJJJ_MM.test(monat) && monat >= e.ab;
+/**
+ * Beginnt jetzt ein Abschluss: Ein noch nicht exportierter, wiedergeöffneter Vorgang mit zweiter Freigabe behält sie immer
+ * (nie absenkbar). Sonst gilt eine explizite wirksame Kundenregel vor dem globalen Einzelschalter; ohne sie bleibt der Einzelschalter
+ * abwärtskompatibel wirksam. @param {any} m @param {any} monat @param {Date} [jetzt]
+ */
+export const zweiteFreigabeBeiAbschluss = (m, monat, jetzt = new Date()) => {
+  const v = vorgangsRegel(m, monat);
+  if (v !== null && v.zweiteFreigabe === true) return true;
+  if (hatExpliziteWirksameLohnRegel(m, jetzt, monat)) return lohnStandardFuer(m, monat, jetzt);
+  return zweiteFreigabeAn() || lohnStandardFuer(m, monat, jetzt);
 };
-/** Gilt der Standard im Betrieb für den laufenden Monat (Berlin)? Für monatsunabhängige Wege (Oberfläche, Personenpflege). @param {any} m */
-export const lohnStandardJetzt = (m) => lohnStandardFuer(m, new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }).slice(0, 7));
+/** Die Regel, die ein Abschluss/eine Korrektur beim Beginn festschreibt: { version, zweiteFreigabe, am }. @param {any} m @param {any} monat @param {Date} [jetzt] */
+export function regelFuerBeginn(m, monat, jetzt = new Date()) {
+  return { version: lohnRegelJetzt(m, jetzt, monat).version, zweiteFreigabe: zweiteFreigabeBeiAbschluss(m, monat, jetzt), am: jetzt.toISOString() };
+}
 /** @param {any} m @param {any} monat */
-export const zweiteFreigabeFuer = (m, monat) => zweiteFreigabeAn() || lohnStandardFuer(m, monat);
+export const stornoFuer = (m, monat) => (hatExpliziteWirksameLohnRegel(m, new Date(), monat)
+  ? lohnStandardFuer(m, monat) : (stornoAn() || lohnStandardFuer(m, monat)));
 /** @param {any} m @param {any} monat */
-export const stornoFuer = (m, monat) => stornoAn() || lohnStandardFuer(m, monat);
-/** @param {any} m @param {any} monat */
-export const folgemonateFuer = (m, monat) => folgemonateAn() || lohnStandardFuer(m, monat);
+export const folgemonateFuer = (m, monat) => (hatExpliziteWirksameLohnRegel(m, new Date(), monat)
+  ? lohnStandardFuer(m, monat) : (folgemonateAn() || lohnStandardFuer(m, monat)));
 /** Ausnahmeweg für gesetzliche Berichtigungen (Nr. 8). Nur genau "true"; Vorgabe aus. */
 export const ausnahmeGesetzlichAn = () => process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH === "true";
 /** Einzelrecht „Lohnfreigabe“ (W52). Nur genau "true"; Vorgabe aus. */
@@ -770,11 +895,14 @@ export function lohnSchalterFuer(rolle, m = null) {
   if (!["leitung", "planer", "kunde"].includes(String(rolle))) return null;
   /** @type {Record<string, true>} */
   const aus = {};
+  const explizit = m ? hatExpliziteWirksameLohnRegel(m) : false;
   if (lohnartenEditorAn()) aus.lohnartenEditor = true;
   if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
   if (zuschlagsbasisAn()) aus.zuschlagsbasis = true;
-  if (zweiteFreigabeAn() || lohnStandardJetzt(m)) aus.zweiteFreigabe = true;
-  if (stornoAn() || lohnStandardJetzt(m)) aus.storno = true;
+  if (explizit ? lohnStandardJetzt(m) : (zweiteFreigabeAn() || lohnStandardJetzt(m))) aus.zweiteFreigabe = true;
+  if (explizit ? lohnStandardFuer(m) : (stornoAn() || lohnStandardFuer(m))) aus.storno = true;
+  /* Variante C: Die Verwaltung des Vier-Augen-Prinzips steht Rollen mit org.edit immer offen (kein Umgebungsschalter). */
+  if (rolle === "leitung" || rolle === "kunde") aus.vierAugen = true;
   if (klaerungAn()) aus.klaerung = true;
   if (ausnahmeGesetzlichAn()) aus.ausnahmeGesetzlich = true;
   if (lohnfreigabePersonAn()) aus.freigabePerson = true;

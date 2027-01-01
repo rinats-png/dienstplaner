@@ -108,9 +108,11 @@ describe("Sicht des Betreibers", () => {
   it("beide Betriebe, jeder nur mit Katalogfeldern", () => {
     const b = sicht();
     expect(b.mandanten.map((m) => m.id)).toEqual(["m1", "m2"]);
+    /* Variante C (01.01.2027): lohnFreigabeStandard ist immer rein lesend und ohne Personenbezug sichtbar (Support-Sicht). */
     expect(Object.keys(b.mandanten[0]).sort()).toEqual(["adressAenderungen", "anschrift", "branche", "dienstarten", "einheitLabel",
-      "einheiten", "id", "kontakt", "kontaktName", "name", "pakete", "personen", "preisgestaltung", "protokoll", "rabattGrund",
+      "einheiten", "id", "kontakt", "kontaktName", "lohnFreigabeStandard", "name", "pakete", "personen", "preisgestaltung", "protokoll", "rabattGrund",
       "raum", "rollennamen", "seit", "standorte", "status", "stichtag", "tarif", "testTage", "ustId"].sort());
+    expect(b.mandanten[0].lohnFreigabeStandard).toEqual({ aktiv: false, version: 0, seit: null, vorgemerkt: null });
   });
   it("Personengerüst: genau die erlaubten Felder", () => {
     for (const p of sicht().mandanten.flatMap((m) => m.personen)) {

@@ -40,7 +40,7 @@ import { freezeStatus } from "../server/lib/isteinfrieren.mjs";
 import { ablageSchluessel } from "../server/lib/codes.mjs";
 import { selbeIdentitaet, betreiberFreigabeRumpf } from "../server/lib/lohnfreigabe-vergabe.mjs";
 import { widerrufeSetzen, imBuch } from "../server/lib/lohnfreigabe-person.mjs";
-import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../server/lib/lohn-standard.mjs";
+import { vierAugenAendern, standardWiederherstellen, quittungAusstellen } from "../server/lib/lohn-standard.mjs";
 import { STARTWERT_TEXT, lohnartenFehler, lohnartenSetzen, mehrarbeitFormDunkel } from "../server/lib/lohnarten.mjs";
 import { zuschlagsbasisFehler } from "../server/lib/zuschlagsbasis.mjs";
 import { klaerungsbericht, berichtPasst, GENEHMIGT_DURCH_ZEITABLAUF } from "../server/lib/klaerungsbericht.mjs";
@@ -599,7 +599,7 @@ describe("B-07 / 2: E22-VLOHN-CPLUS — fail-closed Freigaben, Identität & Wide
       await writeFile(buchPfad, JSON.stringify({ fassung: 2, generation: "g-1111111111111111", angelegt: "2026-11-15T10:00:00.000Z", eintraege: [] }), "utf8");
       LZ.widerrufbuchVergessen();
       await LZ.widerrufbuchLaden();
-      const ein = standardEinfuehren(m0, { ab: "2027-03" }, JETZT, HEUTE);
+      const ein = vierAugenAendern(m0, { aktiv: true, wirksam: "monat", ab: "2027-03" }, { personId: "l1", name: "L1" }, JETZT, HEUTE, { verfuegbar: 2 });
       expect("status" in ein).toBe(false);
       const q = quittungAusstellen({ mandantId: "m-gate", raum: "r1", ab: "2027-03", eingefuehrtAm: "2026-11-15T09:00:00.000Z" });
       expect(standardWiederherstellen(m0, { wiederherstellen: { ...q, ab: "2027-02" } }, "r1", JETZT, HEUTE).code).toBe("STANDARD_QUITTUNG");

@@ -49,8 +49,7 @@ import {
   testphaseZustand,
 } from "../server/lib/preise.mjs";
 import { PAKET_FREIGABEN, PAKET_MERKMALE } from "../server/lib/paketstand.mjs";
-import { LOHN_FREIGABE_STANDARD_FRUEHESTENS, lohnStandardFuer } from "../server/lib/schalter.mjs";
-import { fruehesterWirkungsmonat } from "../server/lib/lohn-standard.mjs";
+import { berlinTagBeginnMs, lohnStandardFuer } from "../server/lib/schalter.mjs";
 import { rabatteAufPostenAnwenden, rabattfaehigeArtenFuerPreisversion } from "../server/funktionen/rabatte.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { LIVE_ZAHLUNG_FREIGEGEBEN } from "../server/lib/zahlungsadapter.mjs";
@@ -358,21 +357,21 @@ describe("Wave 30: /lage Audit- & Shadow-Sichtbarkeit (05.04, FB5-02, 08.03)", (
 });
 
 describe("Wave 30: Stichtag 08.04, Rabatte 62 (PROD-23) & Pilot 63", () => {
-  it("08.04: LOHN_FREIGABE_STANDARD_FRUEHESTENS=2027-01, Vorankündigung ab heute -> 2027-02, RELEASE-SCHALTER konsistent", async () => {
+  it("08.04: Variante C — Altformat ab wirkt ohne Kundenfrist/Env, RELEASE-SCHALTER konsistent", async () => {
     const prev = process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01";
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-09";
     try {
-      expect(LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
       const m = { einstellungen: { lohnFreigabeStandard: { ab: "2027-01" } } };
       expect(lohnStandardFuer(m, "2026-12")).toBe(false);
       expect(lohnStandardFuer(m, "2027-01")).toBe(true);
-      expect(fruehesterWirkungsmonat("2026-12-27")).toBe("2027-02");
+      expect(new Date(berlinTagBeginnMs("2027-02-01")).toISOString()).toBe("2027-01-31T23:00:00.000Z");
     } finally {
       if (prev === undefined) delete process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
       else process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = prev;
     }
     const rs = JSON.parse(await readFile(path.resolve("docs/acc45/RELEASE-SCHALTER.json"), "utf8"));
-    expect(rs.variablen.CENTRIC_LOHN_FREIGABE_STANDARD_AB.quelle).toContain("frühestens 2027-01");
+    expect(rs.variablen.CENTRIC_LOHN_FREIGABE_STANDARD_AB.quelle).toContain("Variante C");
+    expect(rs.variablen.CENTRIC_LOHN_FREIGABE_STANDARD_AB.quelle).toContain("OHNE WIRKUNG");
   });
 
   it("62 (PROD-23) & 63 (60-Tage-Pilot): rabattfähige Arten & Pilotgrenze Tag 60/61", () => {

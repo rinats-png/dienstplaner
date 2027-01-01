@@ -476,8 +476,16 @@ describe("Monatsabschluss über den Handler in Häppchen (voller Weg und Stufe a
         const alt = AltMA.abschliessen(vorher.mandanten[0], { aktion: "abschliessen", monat: "2026-11", trotzPrueffaellen: true }, a.ereignis.wer,
           new Date(a.ereignis.am), a.ereignis.id, HEUTE, { einzelrechtNoch: () => false });
         const nachher = (await B.bestandLesenStreng(laden(), raum)).bestand;
-        expect(nachher.mandanten[0]).toStrictEqual(kopie(alt.mandant));
-        expect(a.eintrag).toStrictEqual(kopie(alt.eintrag));
+        /* Variante C (01.01.2027): Der Handler schreibt `regel` am Abschlussmonat fest; die eingefrorene AltMA kennt das Feld nicht. */
+        const erwartetRegel = { version: 0, zweiteFreigabe: false, am: a.ereignis.am };
+        expect(nachher.mandanten[0].monatsabschluss["2026-11"].regel).toStrictEqual(erwartetRegel);
+        expect(a.eintrag.regel).toStrictEqual(erwartetRegel);
+        const nachherOhneRegel = kopie(nachher.mandanten[0]);
+        delete nachherOhneRegel.monatsabschluss["2026-11"].regel;
+        const eintragOhneRegel = kopie(a.eintrag);
+        delete eintragOhneRegel.regel;
+        expect(nachherOhneRegel).toStrictEqual(kopie(alt.mandant));
+        expect(eintragOhneRegel).toStrictEqual(kopie(alt.eintrag));
         expect(nachher.mandanten.slice(1)).toStrictEqual(vorher.mandanten.slice(1));
         return luecke;
       }, 3);

@@ -64,7 +64,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
   from "../lib/konten.mjs";
 import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
-  zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
+  zweiteFreigabeFuer, zweiteFreigabeBeiAbschluss, regelFuerBeginn, stornoFuer, folgemonateFuer, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, kiNotschalterGreift, importAn, planmusterAn, mitbestimmungWorkflowSchalterAn } from "../lib/schalter.mjs";
 import { importRolleErlaubt } from "../lib/import-recht.mjs";
 import {
@@ -316,7 +316,7 @@ import { vorgangBelegen } from "../lib/betreiber-vorgang.mjs";
 import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
-import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
+import { vierAugenAendern, vierAugenAnsicht, personName, standardWiederherstellen, quittungAusstellen, quittungMonat } from "../lib/lohn-standard.mjs";
 import { selbeIdentitaet, gleicheIdentitaet, eigenIdentitaeten, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
   trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
@@ -325,7 +325,7 @@ import { klaerraumPruefen, klaerListe, klaerBetriebOeffnen } from "../lib/klaerr
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert, personAktiv } from "../lib/lohnfreigabe-person.mjs";
-import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, widerrufbuchLaden, widerrufEintragen,
+import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAltenZugang, personHatZugang, widerrufbuchLaden, widerrufEintragen,
   rechtMeldungen, buchStand } from "../lib/lohnfreigabe-zugang.mjs";
 
 /* ==========================================================================
@@ -6447,7 +6447,7 @@ async function behandeln(req, context, ctx) {
          (Umgebungswert), ob er für Betrieb und Monat gilt, prüft rechnenRoh am frischen Stand (zweiteFreigabeFuer). */
       const monatRohM = rumpf && typeof rumpf.monat === "string" ? rumpf.monat : "";
       if (!["abschliessen", "wiederoeffnen", "lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"].includes(aktionM)
-        && !(aktionM === "lohnexport-freigeben" && (zweiteFreigabeAn() || lohnStichtagRoh() !== null))
+        && aktionM !== "lohnexport-freigeben"
         && !(KLAERUNG_AKTIONEN.includes(aktionM) && klaerungAn()))
         return antwort({ fehler: "aktion: abschliessen, wiederoeffnen, lohnexport, korrektur-beginnen, korrektur-freigeben oder korrektur-verwerfen." }, 400);
       /* Nur ein gültiger Monat JJJJ-MM kommt in die Spur (WP-16, Nachtrag N2) — nie Freitext aus dem Rumpf. */
@@ -6558,16 +6558,18 @@ async function behandeln(req, context, ctx) {
         }
         return r;
       };
-      const rechnenRoh = (m) => (!aktivePersonF1(m, s.person, heuteBerlin())
+      const rechnenRoh = (m, jetztA = new Date()) => (!aktivePersonF1(m, s.person, heuteBerlin())
         /* W79 F1: die Person der Sitzung muss im Betrieb gelten (eindeutig, nicht anonymisiert, nicht ausgetreten). */
         ? { status: 403, code: ABSCHLUSS_PERSON_FEHLT, grund: ABSCHLUSS_PERSON_TEXT }
         : einzelrechtWegM && einzelrechtAbsage(m)
         ? einzelrechtAbsage(m)
         : aktionM === "lohnexport-freigeben" && !zweiteFreigabeFuer(m, monatRohM)
-          ? { status: 400, grund: "Eine zweite Freigabe gibt es für diesen Monat im Betrieb nicht (Standard nicht eingeführt)." }
+          ? { status: 400, grund: "Für diesen Abschlussvorgang gilt keine zweite Freigabe (das Vier-Augen-Prinzip galt bei seinem Beginn nicht)." }
         : aktionM === "abschliessen"
-        ? inHaeppchen(abschliessenSchritte(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
-          { ...(zweiteFreigabeFuer(m, monatRohM) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(m, monatRohM) ? { folgemonate: true } : {}),
+        ? inHaeppchen(abschliessenSchritte(m, rumpfM, werM, jetztA, idM, heuteBerlin(),
+          { ...(zweiteFreigabeBeiAbschluss(m, monatRohM, jetztA) ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateFuer(m, monatRohM) ? { folgemonate: true } : {}),
+            /* Variante C: die beim Beginn geltende Regel wird am Abschlusseintrag festgeschrieben (nie gesenkt, nie nachträglich aufgelegt). */
+            regel: regelFuerBeginn(m, monatRohM, jetztA),
             /* Nr. 8: Ausnahmeweg nur mit Schalter; gezählt wird heute, am frischen Stand unter der Raumsperre. */
             ...(ausnahmeGesetzlichAn() ? { ausnahmeGesetzlich: { berechtigte: freigabeBerechtigte(m, heuteBerlin()) } } : {}),
             /* GD-B2: fehlendes zweites Paar am geteilten Dienst als Prüffall (nur bei wirkendem Modul). */
@@ -6577,7 +6579,7 @@ async function behandeln(req, context, ctx) {
           einzelrechtNoch: einzelrechtNochM(m), ...identitaetM })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM, { einzelrechtNoch: einzelrechtNochM(m) })
           : KLAERUNG_AKTIONEN.includes(aktionM) ? klaerung(m, rumpfM, aktionM, werM, new Date(), idM)
-          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoFuer(m, monatRohM), ...(folgemonateFuer(m, monatRohM) ? { konten: true } : {}),
+          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, jetztA, idM, { storno: stornoFuer(m, monatRohM), regel: regelFuerBeginn(m, monatRohM, jetztA), ...(folgemonateFuer(m, monatRohM) ? { konten: true } : {}),
             /* Nr. 8, Review-Befund 1b: die Freigabeberechtigten beim Beginn festhalten — gezählt wird der Ausnahmeweg gegen sie. */
             ...(ausnahmeGesetzlichAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}) })
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin(), identitaetM)
@@ -8146,16 +8148,134 @@ async function behandeln(req, context, ctx) {
       });
     }
 
-    /* ------ Lohn-Standard je Betrieb einführen (S7, W52; Entscheidung 04.12.2026 09:00 Nr. 1) ------
-       Keine globale Aktivierung: CENTRIC_LOHN_FREIGABE_STANDARD_AB ist nur der früheste Monat (ohne ihn 404, Notaus). Einführen
-       und (vor dem Wirkungsmonat) zurücknehmen nur der Betreiber mit bestandenem zweitem Faktor, frisch angemeldet; mindestens
-       ein voller Monat Vorankündigung, nie rückwirkend, Hinweis an die Leitungen nur in der App (lib/lohn-standard.mjs). */
+    /* ------ Vier-Augen-Prinzip bei der Lohnabrechnung (Betreiberentscheidung 01.01.2027, Variante C) ------
+       Der Kundenbetrieb verwaltet es selbst (lib/lohn-standard.mjs): GET zeigt Stand, Vormerkung, Berechtigte, Voraussetzungen und
+       Protokoll; POST aktiviert/deaktiviert (sofort, ab nächstem Monat oder ab einem frei gewählten künftigen Monat) oder nimmt eine
+       Vormerkung zurück. Nur Rollen mit org.edit (Leitung, Kundenrolle) als erkennbare Person mit bestandenem zweitem Faktor; POST
+       zusätzlich frisch angemeldet (wie andere sicherheitsrelevante Einstellungen). Serverseitig und je Betrieb (eigenerMandant):
+       der Betrieb kommt nie aus dem Rumpf. Kein Umgebungsschalter (CENTRIC_LOHN_FREIGABE_STANDARD_AB erzeugt keine Frist mehr). */
+    if (pfad === "lohnfreigabe-vieraugen" && (req.method === "GET" || req.method === "POST")) {
+      const schreibenV = req.method === "POST";
+      const kV = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport") || s.person === null || s.person === undefined || s.person === ""
+        || s.demo === true || s.platzhalter === true || s.intelligence === true || s.nurSicherung === true || s.support === true) {
+        await protokoll("lohnfreigabe", kV, "abgewiesen", `Vier-Augen-Prinzip ${schreibenV ? "ändern" : "lesen"} · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Das Vier-Augen-Prinzip bei der Lohnabrechnung verwaltet die Leitung persönlich.", text: absageText(s.rolle) }, 403);
+      }
+      /* wie der Monatsabschluss (W79 F1): kein Platzhaltercode, keine Sitzung ohne erkennbare Person; nicht lesbar = nicht zuordenbar. */
+      let zugangPlatzhalterV = false;
+      if (typeof s0.konto === "string" && s0.konto) {
+        const zV = await kontoLesen(store, s0.konto).catch(() => null);
+        zugangPlatzhalterV = !zV || platzhalterZugang(zV);
+      }
+      if (abschlussPersonFehlt(s, { zugangPlatzhalter: zugangPlatzhalterV })) {
+        await protokoll("lohnfreigabe", kV, "abgewiesen", `Vier-Augen-Prinzip ${schreibenV ? "ändern" : "lesen"}: keine personengebundene Sitzung`, wer);
+        return antwort({ fehler: ABSCHLUSS_PERSON_TEXT, code: ABSCHLUSS_PERSON_FEHLT }, 403);
+      }
+      if (schreibenV && s0.zweifaktor !== true) {
+        await protokoll("lohnfreigabe", kV, "abgewiesen", "Vier-Augen-Prinzip ändern: ohne zweiten Faktor", wer);
+        return antwort({ fehler: "Das Vier-Augen-Prinzip ändert die Leitung nur mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (schreibenV && !frisch(s)) return neuAnmelden();
+      const bV = await bremse(schreibenV ? "schreiben" : "bestandlesen", kV);
+      if (!bV.frei) return zuVielAntwort(bV.wartet);
+      if (schreibenV) await widerrufbuchLaden();
+      /* Freigabeberechtigte mit tatsächlich bestehendem eigenem Zugang (Status aktiv, nicht ausgetreten, kein Platzhalter-/Demozugang),
+         je verschiedene Person (gleiche Personalnummer zählt einmal). */
+      const kontextV = async (mV, heuteV) => {
+        const ids = new Set(freigabeBerechtigte(mV, heuteV));
+        const berechtigte = [];
+        const gezaehlt = [];
+        for (const p of (Array.isArray(mV.personen) ? mV.personen : [])) {
+          if (!p || typeof p !== "object" || !ids.has(String(p.id)) || p.demo === true) continue;
+          const hat = await personHatZugang(store, { raum: s.bestand, person: p.id, mandantId: mV.id });
+          const doppelt = gezaehlt.some((q) => String(q.id) === String(p.id) || selbeIdentitaet(mV, q.id, p.id));
+          const ok = hat && !doppelt;
+          if (ok) gezaehlt.push(p);
+          berechtigte.push({ id: p.id, name: personName(p), rolle: String(p.rolle),
+            verfuegbar: ok, ...(ok ? {} : { grund: doppelt ? "Gleiche Person wie eine bereits gezählte." : "Für diese Person ist noch kein eigener Zugang eingerichtet." }) });
+        }
+        return { berechtigte, verfuegbar: gezaehlt.length };
+      };
+      const ansichtV = async (mV, jetztV, heuteV) => {
+        const k = await kontextV(mV, heuteV);
+        return vierAugenAnsicht(mV, jetztV, heuteV, { berechtigte: k.berechtigte, darfAendern: s0.zweifaktor === true && frisch(s) });
+      };
+      if (!schreibenV) {
+        const mitV = await bestandLesenStreng(store, s.bestand);
+        const mV = mitV ? eigenerMandant(mitV.bestand, s) : null;
+        if (!mV) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        return antwort(await ansichtV(mV, new Date(), heuteBerlin()));
+      }
+      const rumpfV = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { zweifaktor: _zf, mandantId: _mid, ...angabenV } = rumpfV; // eslint-disable-line no-unused-vars
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitV = await bestandLesenStreng(store, s.bestand);
+        if (!mitV) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mV = eigenerMandant(mitV.bestand, s);
+        if (!mV) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const heuteV = heuteBerlin();
+        if (!aktivePersonF1(mV, s.person, heuteV)) {
+          await protokoll("lohnfreigabe", kV, "abgewiesen", "Vier-Augen-Prinzip: Person gilt im Betrieb nicht", wer);
+          return antwort({ fehler: ABSCHLUSS_PERSON_TEXT, code: ABSCHLUSS_PERSON_FEHLT }, 403);
+        }
+        const tarifV = await tarifZugriffPruefen({
+          store, s, betrieb: mV, funktionsNr: "S6",
+          modus: angabenV.zuruecknehmen === true || angabenV.aktiv === false ? "entfernen" : "nutzen",
+          pfad: "/api/lohnfreigabe-vieraugen", art: "schreiben", k: kV, wer,
+        });
+        if (tarifV.blockiert) {
+          await protokoll("lohnfreigabe", kV, "abgewiesen", `Tarifzugriff S6 (${tarifV.code || tarifV.status})`, wer);
+          const fV = tarifAntwortAus(tarifV);
+          return antwort(fV.koerper, fV.status);
+        }
+        const personV = (Array.isArray(mV.personen) ? mV.personen : []).find((p) => p && String(p.id) === String(s.person));
+        const jetztV = new Date();
+        const ctxV = await kontextV(mV, heuteV);
+        const r = vierAugenAendern(mV, angabenV, { personId: s.person, name: personV ? personName(personV) : (s.name || null) }, jetztV, heuteV, { verfuegbar: ctxV.verfuegbar });
+        if ("status" in r) {
+          await protokoll("lohnfreigabe", kV, "abgewiesen", `Vier-Augen-Prinzip: ${r.code || r.status}`, wer);
+          const ansichtErrV = r.code === "VIERAUGEN_VORAUSSETZUNG"
+            ? vierAugenAnsicht(mV, jetztV, heuteV, { berechtigte: ctxV.berechtigte, darfAendern: true }) : null;
+          const loesungErrV = ansichtErrV && Array.isArray(ansichtErrV.voraussetzungen.fehlend) && ansichtErrV.voraussetzungen.fehlend[0]
+            ? ansichtErrV.voraussetzungen.fehlend[0].loesung : null;
+          return mitTarifHinweis(antwort({
+            fehler: r.grund,
+            text: r.grund,
+            ...(r.code ? { code: r.code } : {}),
+            ...(ansichtErrV ? { voraussetzungen: ansichtErrV.voraussetzungen, ...(loesungErrV ? { loesung: loesungErrV } : {}), ansicht: ansichtErrV } : {}),
+          }, r.status), tarifV);
+        }
+        /* Widerrufbuch zuerst: eine sofort beendete oder zurückgenommene Aktivierung kommt mit einer alten Quittung nicht wieder. */
+        for (const eingefuehrtAm of r.widerruf) {
+          try { await widerrufEintragen(widerrufPruefwert(["standard", s.bestand, mV.id, eingefuehrtAm])); } catch {
+            return antwort({ fehler: "Die Änderung ließ sich nicht dauerhaft vermerken. Nichts geändert — bitte den Support verständigen." }, 503);
+          }
+        }
+        const ergV = await bestandSchreiben(store, s.bestand,
+          { ...mitV.bestand, mandanten: mitV.bestand.mandanten.map((x) => (x === mV ? r.mandant : x)) },
+          { erwarteterStand: mitV.stand, durch: s.name || "Vier-Augen-Prinzip" });
+        if (!ergV.ok) {
+          await protokoll("lohnfreigabe", kV, "konflikt", "Vier-Augen-Prinzip", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        /* Betriebsspur (ohne Begründung, ohne Namen): Vorgang, Version, alt → neu, Wirksamkeit. */
+        await protokoll("lohnfreigabe", kV, "erfolg", `Vier-Augen-Prinzip ${r.ereignis.aktion} · Betrieb ${mV.id} · Version ${r.ereignis.version} · ${r.ereignis.alt === null ? "?" : r.ereignis.alt ? "aktiv" : "aus"} → ${r.ereignis.neu ? "aktiv" : "aus"} · ab ${r.ereignis.wirksamAb}`, wer);
+        const quittungV = r.neueRegel && r.neueRegel.aktiv === true && process.env.CENTRIC_PFEFFER
+          ? quittungAusstellen({ mandantId: mV.id, raum: s.bestand, ab: quittungMonat(r.neueRegel), eingefuehrtAm: r.neueRegel.am }) : null;
+        return mitTarifHinweis(antwort({ ok: true, ansicht: await ansichtV(r.mandant, jetztV, heuteV), ...(quittungV ? { quittung: quittungV } : {}), etag: ergV.stand || null }), tarifV);
+      });
+    }
+
+    /* ------ Lohn-Standard: nur noch die Wiederherstellung durch den Betreiber (Variante C, 01.01.2027) ------
+       Einführen und Zurücknehmen gibt es für den Betreiber nicht mehr (409 STANDARD_KUNDENWEG) — das Vier-Augen-Prinzip verwaltet der
+       Betrieb selbst (POST /api/lohnfreigabe-vieraugen). Geblieben ist der Weg nach einem Hostverlust: Mit der signierten Quittung einer
+       Aktivierung stellt der Betreiber (zweiter Faktor, frische Anmeldung, frischer Code) sie wieder her — nur Schutz, nie weniger. */
     if (pfad === "lohnfreigabe-standard" && req.method === "POST") {
-      if (lohnStichtagRoh() === null) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kS = kennung(req, s);
       if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
-        await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard einführen · Rolle ${s.rolle}`, wer);
-        return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit zweitem Faktor ein.", text: absageText(s.rolle) }, 403);
+        await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard wiederherstellen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Das Vier-Augen-Prinzip stellt nach einem Datenverlust nur der Betreiber mit zweitem Faktor wieder her.", text: absageText(s.rolle) }, 403);
       }
       if (betreiberPflicht() && s0.zweifaktor !== true) {
         await sitzungBeenden(merkmalAus(req));
@@ -8163,30 +8283,27 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
       if (s0.zweifaktor !== true) {
-        await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard einführen · Rolle ${s.rolle}`, wer);
-        return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit zweitem Faktor ein.", text: absageText(s.rolle) }, 403);
+        await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard wiederherstellen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Das Vier-Augen-Prinzip stellt nur der Betreiber mit zweitem Faktor wieder her.", text: absageText(s.rolle) }, 403);
       }
       if (!frisch(s)) return neuAnmelden();
       const bS = await bremse("schreiben", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
       const { mandantId: zielS, zweifaktor: codeS, ...rumpfS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
-      /* Erst die Grundform prüfen, dann den Code — eine 400 kostet keinen Code. */
-      const wiederS = Object.prototype.hasOwnProperty.call(rumpfS, "wiederherstellen");
-      const zurueckS = rumpfS.zuruecknehmen === true;
-      const formOkS = wiederS
-        ? Object.keys(rumpfS).every((k) => k === "wiederherstellen" || k === "bestaetigt")
-        : zurueckS
-          ? Object.keys(rumpfS).every((k) => k === "zuruecknehmen")
-          : Object.keys(rumpfS).every((k) => k === "ab") && typeof rumpfS.ab === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(rumpfS.ab);
-      if (!formOkS) {
+      if (!Object.prototype.hasOwnProperty.call(rumpfS, "wiederherstellen")) {
+        await protokoll("schreiben", kS, "abgewiesen", "Lohn-Standard: Kundenweg", wer);
+        return antwort({ fehler: "Das Vier-Augen-Prinzip verwaltet der Betrieb selbst in den Einstellungen der Lohnabrechnung. Der Betreiber führt es nicht mehr ein und nimmt es nicht mehr zurück.",
+          code: "STANDARD_KUNDENWEG" }, 409);
+      }
+      if (!Object.keys(rumpfS).every((k) => k === "wiederherstellen" || k === "bestaetigt")) {
         await protokoll("schreiben", kS, "abgewiesen", "Lohn-Standard: 400", wer);
-        return antwort({ fehler: "Angaben: ab (Wirkungsmonat JJJJ-MM) oder zuruecknehmen: true." }, 400);
+        return antwort({ fehler: "Angaben: wiederherstellen (die Quittung der Aktivierung), optional bestaetigt: true." }, 400);
       }
       const faktorS = await betreiberFaktorFrisch({ store, k: kS, sitzung: s0, code: codeS });
       if (faktorS.antwort) return faktorS.antwort;
       if (faktorS.aktiv !== true) {
         await protokoll("schreiben", kS, "abgewiesen", "Lohn-Standard: kein zweiter Faktor eingerichtet", wer);
-        return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit eingerichtetem zweitem Faktor und frischem Code aus der App ein.",
+        return antwort({ fehler: "Das Vier-Augen-Prinzip stellt nur der Betreiber mit eingerichtetem zweitem Faktor und frischem Code aus der App wieder her.",
           zweifaktor: "einrichten" }, 403);
       }
       await widerrufbuchLaden();
@@ -8196,18 +8313,10 @@ async function behandeln(req, context, ctx) {
         const liste = Array.isArray(mitS.bestand.mandanten) ? mitS.bestand.mandanten : [];
         const mS = typeof zielS === "string" ? liste.find((x) => x && typeof x === "object" && x.id === zielS) : null;
         if (!mS) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const r = wiederS ? standardWiederherstellen(mS, rumpfS, s.bestand, new Date(), heuteBerlin())
-          : standardEinfuehren(mS, rumpfS, new Date(), heuteBerlin());
+        const r = standardWiederherstellen(mS, rumpfS, s.bestand, new Date(), heuteBerlin());
         if ("status" in r) {
           await protokoll("schreiben", kS, "abgewiesen", `Lohn-Standard: ${r.code || r.status}`, wer);
           return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
-        }
-        /* W52-Review: eine Rücknahme steht zuerst im Widerrufbuch — eine alte Quittung stellt sie nach dem Zurückspielen
-           des Datenbestands nicht wieder her. */
-        if (r.ereignis.aktion === "zurueckgenommen") {
-          try { await widerrufEintragen(widerrufPruefwert(["standard", s.bestand, mS.id, r.ereignis.eingefuehrtAm])); } catch {
-            return antwort({ fehler: "Die Rücknahme ließ sich nicht dauerhaft vermerken. Nichts geändert." }, 503);
-          }
         }
         const ergS = await bestandSchreiben(store, s.bestand,
           { ...mitS.bestand, mandanten: liste.map((x) => (x === mS ? r.mandant : x)) },
@@ -8216,11 +8325,8 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kS, "konflikt", "Lohn-Standard", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
-        await protokoll("schreiben", kS, "erfolg", `Lohn-Standard ${r.ereignis.aktion} ab ${r.ereignis.ab}${r.mitteilungen ? ` · Vorankündigung an ${r.mitteilungen} Leitungen (nur in der App)` : ""}`, wer);
-        /* Quittung der Einführung (signiert, ohne Personenbezug): Nachweis für die Wiederherstellung nach dem Zurückspielen. */
-        const quittungS = r.ereignis.aktion === "eingefuehrt" ? quittungAusstellen({ mandantId: mS.id, raum: s.bestand, ab: r.ereignis.ab,
-          eingefuehrtAm: r.ereignis.am }) : null;
-        return antwort({ ok: true, ereignis: r.ereignis, ...(quittungS ? { quittung: quittungS } : {}), etag: ergS.stand || null });
+        await protokoll("schreiben", kS, "erfolg", `Lohn-Standard wiederhergestellt ab ${r.ereignis.ab}${r.mitteilungen ? ` · Hinweis an ${r.mitteilungen} Leitungen (nur in der App)` : ""}`, wer);
+        return antwort({ ok: true, ereignis: r.ereignis, etag: ergS.stand || null });
       });
     }
 

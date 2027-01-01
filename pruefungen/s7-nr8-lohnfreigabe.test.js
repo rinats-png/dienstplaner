@@ -157,7 +157,7 @@ describe("Nr. 8: Schalter", () => {
     const hb = await readFile(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8");
     for (const v of ["CENTRIC_LOHN_FREIGABE_STANDARD_AB", "CENTRIC_LOHN_AUSNAHME_GESETZLICH", "CENTRIC_LOHN_FREIGABE_PERSON"]) expect(hb).toContain(`\`${v}\``);
     const env = await readFile(new URL("../.env.example", import.meta.url), "utf8");
-    expect(env).toContain("# CENTRIC_LOHN_FREIGABE_STANDARD_AB=");
+    expect(env).toContain("CENTRIC_LOHN_FREIGABE_STANDARD_AB");
     expect(env).toContain("# CENTRIC_LOHN_AUSNAHME_GESETZLICH=true");
     expect(env).toContain("# CENTRIC_LOHN_FREIGABE_PERSON=true");
   });

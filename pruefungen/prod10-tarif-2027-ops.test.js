@@ -34,14 +34,12 @@ import { kundenOverrideSpeichern } from "../server/lib/preisverwaltung.mjs";
 import { TEILWEG_FORMAT } from "../server/lib/teilweg.mjs";
 
 import {
-  LOHN_FREIGABE_STANDARD_FRUEHESTENS,
   lohnStandardFuer,
-  lohnStichtagRoh,
   zweiteFreigabeAn,
   zweiteFreigabeFuer,
   lohnfreigabePersonAn,
 } from "../server/lib/schalter.mjs";
-import { fruehesterWirkungsmonat, standardEinfuehren } from "../server/lib/lohn-standard.mjs";
+import { vierAugenAendern } from "../server/lib/lohn-standard.mjs";
 import { bruttoAm, dauerAm, ruhezeitStunden } from "../server/lib/regelwerk.mjs";
 import { regelHinweise } from "../server/lib/zeitregeln.mjs";
 import {
@@ -770,31 +768,27 @@ describe("PROD-10 Gruppe 2 (08.04, 05.01, PB-33): Jahreswechsel 2026->2027, Lohn
     expect(freezeDez.std).toBe(7.5);
   });
 
-  it("08.04 Gate: LOHN_FREIGABE_STANDARD_FRUEHESTENS='2027-01', Standard aus, keine Rückwirkung auf 2026-12 & Vorankündigung", () => {
-    expect(LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
-    expect(lohnStichtagRoh()).toBeNull();
+  it("08.04 Gate (Variante C): Standard aus, Selbstverwaltung ohne Frist, keine Rückwirkung auf abgeschlossene/frühere Vorgänge & Altformat", () => {
     expect(zweiteFreigabeAn()).toBe(false);
     expect(lohnfreigabePersonAn()).toBe(false);
 
-    // Vorankündigung: Einführung im Dezember 2026 -> frühestens 2027-02 (ein voller Kalendermonat dazwischen); im Nov 2026 -> 2027-01
-    expect(fruehesterWirkungsmonat("2026-11-30")).toBe("2027-01");
-    expect(fruehesterWirkungsmonat("2026-12-31")).toBe("2027-02");
+    // Altformat (Bestandskunde ab 2027-01): 2026-12 bleibt unberührt, 2027-01 verlangt zweite Freigabe — unabhängig von Env.
+    const mAlt = { ...synthBetrieb("m-lohn-alt", { tarif: "pro" }), einstellungen: { lohnFreigabeStandard: { ab: "2027-01" } } };
+    expect(lohnStandardFuer(mAlt, "2026-12")).toBe(false);
+    expect(zweiteFreigabeFuer(mAlt, "2026-12")).toBe(false);
+    expect(lohnStandardFuer(mAlt, "2027-01")).toBe(true);
+    expect(zweiteFreigabeFuer(mAlt, "2027-01")).toBe(true);
 
-    // Selbst wenn Betreiber CENTRIC_LOHN_FREIGABE_STANDARD_AB=2027-01 setzt und ab 2027-01 einführt:
-    // Abrechnungsmonat 2026-12 (im Januar 2027 abgeschlossen) verlangt NIEMALS rückwirkend eine zweite Freigabe!
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01";
+    // Variante C: ohne Wartefrist sofort aktivierbar (nur mit >=2 verfügbaren Personen), Env erzeugt keine Sperre.
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-09";
     const m = synthBetrieb("m-lohn-2027", { tarif: "pro" });
-    const eingef = standardEinfuehren(m, { ab: "2027-01" }, new Date("2026-11-25T10:00:00.000Z"), "2026-11-25");
+    const jetzt = new Date("2026-12-31T10:00:00.000Z");
+    const eingef = vierAugenAendern(m, { aktiv: true, wirksam: "sofort" }, { personId: "l1", name: "L1" }, jetzt, "2026-12-31", { verfuegbar: 2 });
     expect("mandant" in eingef).toBe(true);
-    expect(lohnStandardFuer(eingef.mandant, "2026-12")).toBe(false);
-    expect(zweiteFreigabeFuer(eingef.mandant, "2026-12")).toBe(false);
-    expect(lohnStandardFuer(eingef.mandant, "2027-01")).toBe(true);
-    expect(zweiteFreigabeFuer(eingef.mandant, "2027-01")).toBe(true);
-
-    // Notaus: ohne CENTRIC_LOHN_FREIGABE_STANDARD_AB wirkt auch ein gespeicherter Betriebseintrag nicht
+    expect(lohnStandardFuer(eingef.mandant, "2027-01", jetzt)).toBe(true);
+    expect(zweiteFreigabeFuer({ ...eingef.mandant, monatsabschluss: { "2026-12": { abgeschlossen: true, am: "2026-12-30T10:00:00.000Z", regel: { version: 0, zweiteFreigabe: false, am: "2026-12-30T10:00:00.000Z" } } } }, "2026-12")).toBe(false);
     delete process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
-    expect(lohnStandardFuer(eingef.mandant, "2027-01")).toBe(false);
-    expect(zweiteFreigabeFuer(eingef.mandant, "2027-01")).toBe(false);
+    expect(lohnStandardFuer(eingef.mandant, "2027-01", jetzt)).toBe(true);
   });
 
   it("Zeitumstellung 2027 (Frühjahr 2027-03-28 & Herbst 2027-10-31), § 13 JArbSchG (A-7), geburtsdatum in regelHinweise & § 7 Abs. 3 ArbZG (R-6)", () => {

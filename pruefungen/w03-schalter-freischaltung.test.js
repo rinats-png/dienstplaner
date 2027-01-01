@@ -41,7 +41,6 @@ import {
 } from "../server/lib/planer-rechenpool.mjs";
 import {
   KALENDER_UMSTELLUNG_FRUEHESTENS,
-  LOHN_FREIGABE_STANDARD_FRUEHESTENS,
   SCHICHTMODELL_WIRKUNG_FRUEHESTENS,
   kalenderUmstellungAn,
   klaerungsberichtAn,
@@ -274,7 +273,6 @@ describe("W03 / § 11 & BE-09: Faktenabgleich überholter Sperr-Meldungen und ha
     expect(mitbestimmungWorkflowAktiv({ CENTRIC_MITBESTIMMUNG_WORKFLOW: "true" })).toBe(true);
 
     expect(KALENDER_UMSTELLUNG_FRUEHESTENS).toBe("2026-12-25");
-    expect(LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
     expect(SCHICHTMODELL_WIRKUNG_FRUEHESTENS).toBe("2027-01-01");
   });
 

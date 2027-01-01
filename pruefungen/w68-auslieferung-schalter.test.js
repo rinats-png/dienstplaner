@@ -110,7 +110,8 @@ describe("W68 Schalter der Auslieferung", () => {
        nur explizites „aus“ schaltet ab; Stichtag-/Freigabelisten bleiben fail-closed. */
     expect(an).toEqual(["zugangZweiteLeitungAn", "kiBetriebsratPauseAn", "gutachtenSchalterAn", "klaerungsfristAn", "klaerungsberichtAn",
       "bestandFensterAn", "schichtmodellWirkungAn", "kalenderUmstellungAn"]);
-    expect(s.lohnStichtagRoh()).toBe(null);
+    expect(s.lohnStichtagRoh).toBeUndefined();
+    expect(s.LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBeUndefined();
   });
 
   it("keine Vorlage der Auslieferung schaltet einen schalter-aus ein", () => {

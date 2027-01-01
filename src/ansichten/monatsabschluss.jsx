@@ -98,6 +98,12 @@ export function Monatsabschluss({ sitz, ym, akt }) {
           {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert${x.revision != null && typeof x.revision !== "boolean" && String(x.revision).trim() !== "" && Number.isFinite(Number(x.revision)) ? ` (Revision ${x.revision})` : ""}`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}
       </div>
       <VeralteteFolgemonate m={m} />
+      {e && e.regel && typeof e.regel === "object" && typeof e.regel.zweiteFreigabe === "boolean" && (
+        <div data-abschluss-regel="" style={{ fontSize: 12.5, color: C.dim, marginTop: 4, ...NUM }}>
+          Vier-Augen-Prinzip bei Beginn: {e.regel.zweiteFreigabe ? "Aktiviert" : "Deaktiviert"}
+          {Number.isInteger(e.regel.version) ? ` · Regelversion ${e.regel.version}` : ""}
+          {typeof e.regel.am === "string" && e.regel.am ? ` · festgeschrieben am ${zeitpunktText(e.regel.am)}` : ""}
+        </div>)}
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         Der Lohnexport ist bestätigt — der Abschluss lässt sich nicht mehr einfach wiederöffnen; eine Änderung braucht den Korrekturprozess.</div>}
       {selbst > 0 && <div data-vermerk="selbstfreigaben" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>{SELBSTFREIGABE_HINWEIS(selbst)}</div>}

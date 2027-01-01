@@ -3336,6 +3336,29 @@ export async function lohnartenSetzen(lohnarten) {
   return d;
 }
 
+/** Variante C: Vier-Augen-Prinzip der Lohnabrechnung (GET/POST /api/lohnfreigabe-vieraugen). 401 beendet die Sitzung
+ *  (neu anmelden, wie bei anderen Einstellungen); 409/403 tragen Ursache, Lösung und Ziel des Servers. */
+export async function vierAugenLaden() {
+  const r = await ruf("lohnfreigabe-vieraugen");
+  if (r.status !== 200 || !r.daten) throw new Error((r.daten && (r.daten.text || r.daten.fehler)) || "Die Einstellung ließ sich nicht laden.");
+  return r.daten;
+}
+export async function vierAugenSetzen(rumpf) {
+  const r = await ruf("lohnfreigabe-vieraugen", { method: "POST", body: JSON.stringify(rumpf) });
+  if (r.status < 200 || r.status >= 300) {
+    const d = r.daten || {};
+    const e = new Error(d.text || d.fehler || "Die Änderung ließ sich nicht speichern.");
+    /** @type {any} */ (e).status = r.status;
+    if (d.code) /** @type {any} */ (e).code = d.code;
+    const vs = d.voraussetzungen || (d.ansicht && d.ansicht.voraussetzungen);
+    if (vs) /** @type {any} */ (e).voraussetzungen = vs;
+    if (d.ansicht) /** @type {any} */ (e).ansicht = d.ansicht;
+    if (d.loesung) /** @type {any} */ (e).loesung = d.loesung;
+    throw e;
+  }
+  return r.daten;
+}
+
 /** W71 S6: Zuschlagsregeln mit Quelle und gültig ab (POST /api/zuschlagsregeln, nur mit CENTRIC_LOHNARTEN_EDITOR). */
 export async function zuschlagsregelnSetzen(zuschlaege) {
   const a = await fetch("/api/zuschlagsregeln", { method: "POST", headers: kopf(), body: JSON.stringify({ zuschlaege }) });
@@ -3574,8 +3597,8 @@ export async function preisversionWechseln(rumpf) {
       offen: "Ob die Preisversion gewechselt wurde, ist offen. Bitte die Seite neu laden und prüfen, bevor du erneut sendest." });
 }
 
-/* FB6-10: Lohn-Standard (zweite Freigabe) je Betrieb einführen oder vor dem Wirkungsmonat zurücknehmen —
-   { mandantId, ab } oder { mandantId, zuruecknehmen: true }; dunkel hinter CENTRIC_LOHN_FREIGABE_STANDARD_AB. */
+/* Variante C (01.01.2027): Wiederherstellung des Vier-Augen-Prinzips nach Hostverlust aus signierter Quittung —
+   { mandantId, wiederherstellen: Quittung, bestaetigt?, zweifaktor }. Einführen/Zurücknehmen läuft über POST /api/lohnfreigabe-vieraugen. */
 export async function lohnfreigabeStandard(rumpf) {
   return betreiberSenden("/api/lohnfreigabe-standard", { method: "POST", body: JSON.stringify(rumpf) },
     { gueltig: (d) => d.ok === true && !!d.ereignis && typeof d.ereignis.aktion === "string" && typeof d.ereignis.ab === "string",

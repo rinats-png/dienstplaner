@@ -15,7 +15,7 @@ const sitzRolle = (sitz) => {
   return sitz.person && typeof sitz.person.rolle === "string" ? sitz.person.rolle : null;
 };
 
-const BEKANNT = ["lohnartenEditor", "mehrarbeitWahl", "zuschlagsbasis", "zweiteFreigabe", "storno", "klaerung", "ausnahmeGesetzlich", "freigabePerson"];
+const BEKANNT = ["lohnartenEditor", "mehrarbeitWahl", "zuschlagsbasis", "zweiteFreigabe", "storno", "klaerung", "ausnahmeGesetzlich", "freigabePerson", "vierAugen"];
 const LF_KARENZ_TAGE = 14;
 const LF_TAG_MS = 86400000;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);

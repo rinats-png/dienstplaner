@@ -16,6 +16,10 @@
    Eine Abweichung ist ein Befund, keine Basis zum Nachziehen. Nur synthetische Daten.
    Nachtrag W-OP-48 (23.12.2026): orakel-nebenspuren-2026-12-07.json um genau die 2 beabsichtigten
    tarif-shadow-Protokollzeilen (S4 abschluss/abschliessen, S6 abschluss/lohnexport) ergänzt; orakel-schreibwege unverändert.
+   Nachtrag Variante C (01.01.2027, ID 08.04 Lohnfreigabe): Jeder Monatsabschluss schreibt `regel` am Monatseintrag fest;
+   in orakel-schreibwege-2026-12-07.json wurden ausschließlich `antwort` (3 abschluss/*-Fälle) und `platte.kern`
+   (10 Abschluss-/409-Fälle, identisch in W218 und varc-c6) nachgeführt. Alle Monatsscherben, Statuscodes und Nebenspuren
+   bleiben unverändert.
    ========================================================================== */
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";

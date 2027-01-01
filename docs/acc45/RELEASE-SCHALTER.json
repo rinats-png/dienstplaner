@@ -233,7 +233,7 @@
     },
     "CENTRIC_LOHN_FREIGABE_STANDARD_AB": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/schalter.mjs (S7 Nr. 8, W52 Entscheidung 04.12.2026 09:00 Nr. 1: frühester Monat JJJJ-MM, ab dem ein Betrieb den Standard zweite Freigabe, Storno, Folgemonate bekommen kann, frühestens 2027-01 (NEU-3B 24.12.2026); stellt allein keinen Betrieb um — wirksam nur nach Einführung je Betrieb durch den Betreiber (POST /api/lohnfreigabe-standard, zweiter Faktor, mindestens ein Monat Vorankündigung, nie rückwirkend; einstellungen.lohnFreigabeStandard, lib/lohn-standard.mjs); ohne gültigen Wert wirkt keine Einführung (Notaus); setzt nur der Koordinator nach Prüfung)"
+      "quelle": "server/lib/schalter.mjs (Variante C, Betreiberentscheidung 01.01.2027, ersetzt S7 Nr. 8 und W52 vom 04.12.2026 09:00 Nr. 1): OHNE WIRKUNG, wird nicht mehr gelesen und erzeugt keine Frist (keine Mindestvorankündigung, kein 1.-Kalendertag-Zwang, keine Verschiebung auf den übernächsten Monat). Das Vier-Augen-Prinzip bei der Lohnabrechnung verwaltet der Kundenbetrieb selbst (POST /api/lohnfreigabe-vieraugen, lib/lohn-standard.mjs; einstellungen.lohnFreigabeStandard, Regel je Abschlussvorgang am Monatseintrag festgeschrieben). Der Eintrag bleibt als Altlast in der Vorlagenliste, bis er aus den Umgebungen entfernt ist)"
     },
     "CENTRIC_LOHN_FREIGABE_PERSON": {
       "klasse": "schalter-aus",

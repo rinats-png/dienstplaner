@@ -198,26 +198,30 @@ describe("C09: POST /api/preisversion und POST /api/lohnfreigabe-standard (fail-
   });
 
   it("POST /api/lohnfreigabe-standard erzwingt frisches TOTP fail-closed und lehnt Replay sowie abgelaufene Codes ab", async () => {
-    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: leitungToken, body: { mandantId: "m1", ab: "2027-03" } })).status).toBe(403);
+    const { quittungAusstellen } = await import("../server/lib/lohn-standard.mjs");
+    const q = quittungAusstellen({ mandantId: "m1", raum: RAUM, ab: "2027-03", eingefuehrtAm: new Date().toISOString() });
+    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: leitungToken, body: { mandantId: "m1", wiederherstellen: q } })).status).toBe(403);
     const ohneFaktor = await betreiberMitFaktor({ eingerichtet: false, zweifaktor: true });
-    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: ohneFaktor.token, body: { mandantId: "m1", ab: "2027-03" } })).status).toBe(403);
+    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: ohneFaktor.token, body: { mandantId: "m1", wiederherstellen: q } })).status).toBe(403);
 
     const bt = await betreiberMitFaktor();
-    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", ab: "2027-03" } })).status).toBe(401);
-    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", ab: "2027-03", zweifaktor: bt.expiredCode() } })).status).toBe(401);
+    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", wiederherstellen: q } })).status).toBe(401);
+    expect((await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", wiederherstellen: q, zweifaktor: bt.expiredCode() } })).status).toBe(401);
     expect((await B.bestandLesen(store, RAUM)).bestand.mandanten[0].einstellungen.lohnFreigabeStandard).toBeUndefined();
 
     const code1 = bt.freshCode();
-    const ok = await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", ab: "2027-03", zweifaktor: code1 } });
+    const kundenweg = await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", ab: "2027-03", zweifaktor: code1 } });
+    expect([kundenweg.status, kundenweg.code]).toEqual([409, "STANDARD_KUNDENWEG"]);
+
+    const ok = await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", wiederherstellen: q, bestaetigt: true, zweifaktor: code1 } });
     expect(ok.status, ok.roh).toBe(200);
     expect(ok.ereignis.aktion).toBe("eingefuehrt");
 
-    const replay = await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", zuruecknehmen: true, zweifaktor: code1 } });
+    const replay = await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", wiederherstellen: q, bestaetigt: true, zweifaktor: code1 } });
     expect(replay.status).toBe(401);
 
-    const zur = await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", zuruecknehmen: true, zweifaktor: bt.freshCode() } });
-    expect(zur.status, zur.roh).toBe(200);
-    expect(zur.ereignis.aktion).toBe("zurueckgenommen");
+    const schon = await aufruf(daten, "/api/lohnfreigabe-standard", { token: bt.token, body: { mandantId: "m1", wiederherstellen: q, bestaetigt: true, zweifaktor: bt.freshCode() } });
+    expect([schon.status, schon.code]).toEqual([409, "STANDARD_SCHON_EINGEFUEHRT"]);
   });
 });
 

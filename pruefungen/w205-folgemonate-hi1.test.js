@@ -20,6 +20,7 @@ import { ohneW15bAusnahmeGrund } from "./w15b-ausnahme-grund-nachtrag.mjs";
 import { ohneW8aMonatsabschluss } from "./w8a-monatsabschluss-nachtrag.mjs";
 import { ohneW70Nachtrag } from "./w70-nachtrag.mjs";   // W70: Doppel-Submit-Sperre in monatsabschluss.jsx
 import { ohneCr425LandscapePolish } from "./cr425-landscape-polish-nachtrag.mjs";   // CR425-LANDSCAPE-POLISH: kein (Revision undefined)
+import { ohneLohnVarianteC } from "./lohn-variante-c-nachtrag.mjs";   // Variante C (01.01.2027): Anzeige der festgeschriebenen Regel
 
 const mit = (ma) => ({ id: "m1", monatsabschluss: ma });
 
@@ -58,7 +59,7 @@ describe("W205 Nachtrag: Rückrechnung ergibt die Basis byte-gleich", () => {
   it("N1 je Datei", () => {
     for (const d of W205_DATEIEN) {
       const jetzt = readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
-      const rueck = ohneW205(d, ohneGdB3(d, ohneUngeprueftKennzeichnung(d, ohneNutzerablaeufe2(d, ohneW15bAusnahmeGrund(d, ohneW8aMonatsabschluss(d, ohneW70Nachtrag(d, ohneCr425LandscapePolish(d, jetzt))))))));
+      const rueck = ohneW205(d, ohneGdB3(d, ohneUngeprueftKennzeichnung(d, ohneNutzerablaeufe2(d, ohneW15bAusnahmeGrund(d, ohneW8aMonatsabschluss(d, ohneW70Nachtrag(d, ohneCr425LandscapePolish(d, ohneLohnVarianteC(d, jetzt)))))))));
       expect(blobKennung(rueck), d).toBe(W205_BASIS_BLOBS[d]);                 // byte-gleich, ohne Verlauf prüfbar
       const basis = basisAusVerlauf(W205_BASIS, d);                              // mit Verlauf zusätzlich: Pin = Basis
       if (basis !== null) { expect(blobKennung(basis), d).toBe(W205_BASIS_BLOBS[d]); expect(rueck, d).toBe(basis); }

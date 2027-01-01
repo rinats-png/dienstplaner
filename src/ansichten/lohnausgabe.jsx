@@ -5,7 +5,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, mehrarbeitForm, betriebMitKonten, monatUnvollendet, lohnZwischenstandHinweis, personAktivInLohnausgabe } from "../lib/fachlogik.js";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
-import { MON, fDatum } from "../lib/datum.js";
+import { MON, fDatum, zeitpunktText } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { zahl, n2 } from "../lib/format.js";
 
@@ -122,6 +122,11 @@ export function Lohnausgabe({ sitz, ym, akt, onOeffneKlaerung }) {
      bestätigten Ausgabe, Freeze nach Frist gelöscht, Übertrag, Austritt im Monat. Mehrarbeit heißt Kontostand (A-6). */
   const hinweise = useMemo(() => [...freezeZeilen(mk, ym), ...ohneZeilenText(mk, ym)].filter(Boolean), [mk, ym]);
   const maNr = useMemo(() => mehrarbeitNr(m, ym), [m, ym]);
+  const abschlussRegel = useMemo(() => {
+    const e = m && m.monatsabschluss && typeof m.monatsabschluss === "object" ? m.monatsabschluss[ym] : null;
+    const r = e && typeof e === "object" && e.regel && typeof e.regel === "object" && typeof e.regel.zweiteFreigabe === "boolean" ? e.regel : null;
+    return r;
+  }, [m, ym]);
 
   return (
     <div>
@@ -130,6 +135,12 @@ export function Lohnausgabe({ sitz, ym, akt, onOeffneKlaerung }) {
         <Kpi label="Lohnarten" value={nachLohnart.length} />
         <Kpi label="Betroffene Personen" value={new Set(saetze.map((z) => z.personalnummer)).size} />
       </KpiRow>
+      {abschlussRegel && (
+        <div data-abschluss-regel="" style={{ fontSize: 12.5, color: C.dim, marginTop: 12, ...NUM }}>
+          Vier-Augen-Prinzip bei Beginn ({monatText(ym)}): {abschlussRegel.zweiteFreigabe ? "Aktiviert" : "Deaktiviert"}
+          {Number.isInteger(abschlussRegel.version) ? ` · Regelversion ${abschlussRegel.version}` : ""}
+          {typeof abschlussRegel.am === "string" && abschlussRegel.am ? ` · festgeschrieben am ${zeitpunktText(abschlussRegel.am)}` : ""}
+        </div>)}
 
       {hinweise.length > 0 && (
         <Card style={{ marginTop: 18, borderLeft: `3px solid ${C.warn}` }}>

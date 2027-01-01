@@ -27,6 +27,9 @@
       Nachtrag P8 (14.12.2026, Prüfzustand der Ist-Zeit): Referenz neu geschrieben. Geändert hat sich nur die Folge
       „stempel-korrektur“ (Antworten und Dateien mit neu geschriebenen Ist-Zeiten, Feld `pruefstand`). Gegenprobe: ohne
       das Feld stimmt die alte Referenz.
+      Nachtrag Variante C (01.01.2027, ID 08.04 Lohnfreigabe): Geändert hat sich ausschließlich die Folge „monatsabschluss“
+      (Text der Antwort von POST /api/monatsabschluss LT sowie Kern und Stände 2–4 durch die festgeschriebene `regel`).
+      Alle Statuscodes, Monatsscherben, Stand 1, stand:aktuell und alle übrigen Folgen bleiben unverändert.
       Diagnose: W147_ZEIGEN=<Datei> hängt die schreibenden ALT-Antworten an diese Datei an.
 
    Bewusste Abweichungen, etwa für Altfehler nach Betreiberfrage 1, stehen als benannte Einträge in ERLAUBT und

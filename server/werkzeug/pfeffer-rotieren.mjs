@@ -212,6 +212,8 @@ const legacySha256 = (text) => sha256Hex(String(text));
 
 /** @param {any} x */
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/** Hat der Betrieb eine Aktivierung des Vier-Augen-Prinzips, zu der eine Quittung gehört (Variante C: regeln; Altformat: nicht zurückgenommen)? */
+const lohnStandardMitQuittung = (std) => istObjekt(std) && (Array.isArray(std.regeln) ? std.regeln.some((r) => istObjekt(r) && r.aktiv === true) : !std.zurueckgenommen);
 
 /** @param {string} zeit */
 function utcStempel(zeit = new Date().toISOString()) {
@@ -1548,7 +1550,7 @@ async function bestandPruefen({
             }
           }
         }
-        if (istObjekt(ein.lohnFreigabeStandard) && !ein.lohnFreigabeStandard.zurueckgenommen) {
+        if (lohnStandardMitQuittung(ein.lohnFreigabeStandard)) {
           lohnStandardQuittungen++;
         }
         if (Array.isArray(m.personen)) {
@@ -2696,7 +2698,7 @@ async function stagingReKeyen({
                 einGeaendert = true;
               }
             }
-            if (istObjekt(ein.lohnFreigabeStandard) && !ein.lohnFreigabeStandard.zurueckgenommen) {
+            if (lohnStandardMitQuittung(ein.lohnFreigabeStandard)) {
               zaehler.lohnfreigabeQuittungenNeu++;
               zaehler.einwegUnmigrierbar.lohnStandardQuittungen++;
             }
