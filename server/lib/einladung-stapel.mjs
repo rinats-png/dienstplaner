@@ -168,7 +168,7 @@ const jeStapel = (raum, arbeit) => unterRaumsperre(sperreName(raum), arbeit);
 /**
  * Wie weit ist jede einladbare Person? Nur lesend, keine Bremse, nichts wird ausgestellt.
  * Stand: einladbar | hat-zugang | offene-einladung | keine-adresse | adresse-unbestaetigt.
- * @returns {Promise<{ok: true, personen: Array<{id: string, name: string, rolle: string, stand: string}>, vorschau: string|null}
+ * @returns {Promise<{ok: true, personen: Array<{id: string, name: string, rolle: string, stand: string}>, vorschau: string|null, auswahlStand: string}
  *   | {ok: false, status: number, fehler: string, grund: string}>}
  */
 export async function kandidaten(store, { sitzung: s, bestand, jetzt = Date.now }) {
@@ -198,7 +198,11 @@ export async function kandidaten(store, { sitzung: s, bestand, jetzt = Date.now 
     }
     aus.push({ id, name: personName(p), rolle: String(p.rolle), stand });
   }
-  return { ok: true, personen: aus, vorschau: vorschauGrund(s.bestand, m) };
+  const vorschau = vorschauGrund(s.bestand, m);
+  // Bei „alle außer …“ darf eine spätere Änderung keine weiteren Empfänger hinzufügen.
+  // Auch Änderungen von Rolle, Zugangsstand oder Versandmodus erfordern eine neue Auswahl.
+  const auswahlStand = h(s.bestand, m.id, s.person, vorschau, JSON.stringify(aus));
+  return { ok: true, personen: aus, vorschau, auswahlStand };
 }
 
 /** Grund, warum der Link nicht an die Adresse dieser Person gehen darf, oder null. Wirft, wenn die Ablage nicht antwortet. */
@@ -216,16 +220,19 @@ const neueKennung = () => randomBytes(9).toString("base64url");
 /**
  * Einen Stapel anlegen. Rechte und frische Bestätigung prüft der Aufrufer (Handler); hier gilt die Auswahl.
  * @param {any} store
- * @param {{ sitzung: any, bestand: any, personIds?: unknown, alle?: unknown, ausgenommen?: unknown, ersetzen?: unknown,
+ * @param {{ sitzung: any, bestand: any, personIds?: unknown, auswahlStand?: unknown, alle?: unknown, ausgenommen?: unknown, ersetzen?: unknown,
  *   k?: string, jetzt?: () => number }} o
  */
-export async function stapelStarten(store, { sitzung: s, bestand, personIds, alle, ausgenommen, ersetzen, k = "", jetzt = Date.now }) {
+export async function stapelStarten(store, { sitzung: s, bestand, personIds, auswahlStand, alle, ausgenommen, ersetzen, k = "", jetzt = Date.now }) {
   const v = einladungRechtePruefen(s, bestand);
   if (!v.ok) return v;
   const { m } = v;
   const nein = (status, fehler, grund) => ({ ok: false, status, fehler, grund });
   const kand = await kandidaten(store, { sitzung: s, bestand, jetzt });
   if (!kand.ok) return kand;
+  if (auswahlStand !== undefined && auswahlStand !== kand.auswahlStand) {
+    return nein(409, "Die Auswahl hat sich geändert. Bitte zur Übersicht zurückkehren und die Personen erneut auswählen.", "auswahl veraltet");
+  }
   const nachId = new Map(kand.personen.map((p) => [p.id, p]));
   let ids;
   if (alle === true) {
@@ -324,7 +331,7 @@ export async function stapelStand(store, { sitzung: s, bestand, jetzt = Date.now
 /* ------------------------------ Steuerung ---------------------------------- */
 
 /** Fehler wiederholen, abbrechen, fortsetzen. Rechte prüft der Handler (Sitzung, Rolle) und hier einladungRechtePruefen. */
-export async function stapelSteuern(store, { aktion, sitzung: s, bestand, k = "", jetzt = Date.now }) {
+export async function stapelSteuern(store, { aktion, stapelId = undefined, sitzung: s, bestand, k = "", jetzt = Date.now }) {
   const v = einladungRechtePruefen(s, bestand);
   if (!v.ok) return v;
   const { m } = v;
@@ -335,6 +342,9 @@ export async function stapelSteuern(store, { aktion, sitzung: s, bestand, k = ""
     let e;
     try { e = await lesen(store, schluessel); } catch { return nein(503, "Der Stapel lässt sich gerade nicht lesen. Bitte später erneut versuchen.", "stapel nicht lesbar"); }
     if (!objekt(e) || e.raum !== s.bestand || e.mandantId !== m.id || !Array.isArray(e.posten)) return nein(404, "Es gibt keinen Stapel.", "kein stapel");
+    if (stapelId !== undefined && stapelId !== e.id) {
+      return nein(409, "Ein anderer Stapel liegt vor. Bitte aktualisieren Sie die Übersicht.", "stapel gewechselt");
+    }
     const nun = jetzt();
     if (aktion === "abbrechen") {
       if (e.status !== "laeuft" && e.status !== "angehalten") return { ok: true, geaendert: 0 };

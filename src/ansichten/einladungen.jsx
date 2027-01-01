@@ -229,6 +229,12 @@ export function ZugangDerPerson({ zugaenge }) {
 /* `personId`: dieselbe Maske für genau eine Person (Personalakte > Zugang): Die Person ist gewählt, die Liste zeigt nur ihre
    Einladungen, dazu steht ihr Zugangsstand aus der Zugangsliste. Wer einladen darf, entscheidet weiter der Server. */
 export function Einladungen({ sitz, api = SP, personId = null }) {
+  // Andere Person, Rolle oder anderer Betrieb: auch den Stapel und laufende Antworten der alten Maske verwerfen.
+  const key = JSON.stringify([sitz?.mandant?.id, sitz?.person?.id, sitz?.person?.rolle, sitz?.rolle, personId]);
+  return <Einladungsmaske key={key} sitz={sitz} api={api} personId={personId} />;
+}
+
+function Einladungsmaske({ sitz, api, personId }) {
   const einzeln = personId !== null && personId !== undefined && personId !== "";
   const personen = einladbarePersonen(sitz).filter((p) => !einzeln || String(p.id) === String(personId));
   const [wahl, setWahl] = useState(einzeln ? String(personId) : "");
@@ -247,10 +253,9 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
   const [zweit, setZweit] = useState(null);             // null: der Server verlangt keine zweite Leitung
   const aktiv = useRef(true);
   const ladeNr = useRef(0);
-  const sitzKey = `${personId ?? ""}|${sitz && sitz.mandant ? sitz.mandant.id : ""}|${sitz && sitz.person ? sitz.person.id : ""}`;
-  const letzterKey = useRef(sitzKey);
 
   const laden = async () => {
+    if (!aktiv.current) return;
     const nr = ++ladeNr.current;
     if (api.zugangsliste && einzeln) {
       try {
@@ -267,23 +272,19 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
       setListeFehler(null);
     } catch (e) {
       if (!aktiv.current || ladeNr.current !== nr) return;
-      if (e && (e.status === 403 || e.status === 404)) setListeFehler(null);
-      else setListeFehler(String((e && e.message) || "Die Einladungsliste konnte gerade nicht geladen werden."));
+      if (e && (e.status === 401 || e.status === 403 || e.status === 404)) {
+        setListe(null); setZugaenge(null); setListeFehler(null); setErgebnis(null); setFaktorcode(null);
+      } else setListeFehler(String((e && e.message) || "Die Einladungsliste konnte gerade nicht geladen werden."));
     }
   };
   useEffect(() => {
     aktiv.current = true;
     return () => { aktiv.current = false; };
   }, []);
+  const hatPersonen = personen.length > 0;
   useEffect(() => {
-    if (letzterKey.current !== sitzKey) {
-      letzterKey.current = sitzKey;
-      setWahl(einzeln ? String(personId) : "");
-      setZugaenge(null); setFehler(null); setErgebnis(null); setKopierStand(""); setFrage(null); setAntwort("");
-      setListe(null); setListeFehler(null); setHinweis(null); setFaktorcode(null); setZweit(null);
-    }
-    if (personen.length) laden();
-  }, [sitzKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+    if (hatPersonen) laden();
+  }, [hatPersonen]);   // eslint-disable-line react-hooks/exhaustive-deps
   /* Review W14 L-3: Der Faktorcode steht nur, solange die Maske offen ist und dieselbe Person gewählt bleibt. */
   useEffect(() => () => setFaktorcode(null), []);
 

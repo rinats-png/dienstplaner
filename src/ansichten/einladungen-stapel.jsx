@@ -104,6 +104,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
   const personen = vorschau && Array.isArray(vorschau.personen) ? vorschau.personen : [];
   const waehlbar = personen.filter((p) => p && p.stand !== "hat-zugang" && (ersetzen || p.stand !== "offene-einladung"));
   const n = waehlbar.filter((p) => gewaehlt.has(p.id)).length;
+  const zuViele = Number.isInteger(vorschau?.hoechstens) && n > vorschau.hoechstens;
   return (
     <div data-stapel-auswahl="">
       {vorschau && vorschau.vorschau && <p className="leise" data-stapel-vorschau="">
@@ -143,7 +144,8 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
           aria-label={BESTAETIGUNG[frage].label} placeholder={BESTAETIGUNG[frage].label} autoComplete="off" />
       </>)}
       <div className="stapel-aktionen">
-        <Btn kind="primary" size="sm" disabled={laeuft || !n || (!!frage && !antwort.trim())} onClick={onStart} data-stapel-start="">
+        {zuViele && <span role="alert">Höchstens {vorschau.hoechstens} Personen pro Stapel. Bitte die Auswahl verkleinern.</span>}
+        <Btn kind="primary" size="sm" disabled={laeuft || !n || zuViele || (!!frage && !antwort.trim())} onClick={onStart} data-stapel-start="">
           {laeuft ? "Wird gestartet …" : `${n} ${n === 1 ? "Person" : "Personen"} einladen`}</Btn>
         <Btn size="sm" disabled={laeuft} onClick={onZurueck}>Zurück</Btn>
       </div>
@@ -164,32 +166,47 @@ export function EinladungenStapel({ api = SP, aktiv: aktivVorgabe }) {
   const laeuftRef = useRef(false);
   const aktiv = useRef(true);
   const sichtbarRef = useRef(false);
+  const ladeNr = useRef(0);
+
+  const ausblenden = () => {
+    ladeNr.current += 1;
+    sichtbarRef.current = false;
+    setSichtbar(false); setStapel(null); setVorschau(null);
+    setGewaehlt(new Set()); setErsetzen(false); setFrage(null); setAntwort(""); setFehler(null);
+  };
 
   const laden = async (vonNutzer = false) => {
+    const nr = ++ladeNr.current;
     try {
       const d = await api.einladungStapel({ aktion: "status" });
-      if (!aktiv.current) return;
+      if (!aktiv.current || nr !== ladeNr.current) return;
       sichtbarRef.current = true;
       setSichtbar(true); setStapel((d && d.stapel) || null); setFehler(null);
     } catch (e) {
-      if (!aktiv.current) return;
-      if (vonNutzer || (sichtbarRef.current && !(e && (e.status === 403 || e.status === 404)))) {
+      if (!aktiv.current || nr !== ladeNr.current) return;
+      if ([401, 403, 404].includes(e?.status)) { ausblenden(); return; }
+      if (vonNutzer || sichtbarRef.current) {
         setFehler(String((e && e.message) || "Der Stand der Stapeleinladung konnte nicht geladen werden."));
       }
-      /* Weg abgeschaltet (404) oder keine Berechtigung vor der ersten Anzeige: die Karte bleibt weg */
+      /* Vor der ersten erfolgreichen Antwort bleibt die Karte verborgen. */
     }
   };
   useEffect(() => {
     aktiv.current = true;
     if (api.einladungStapel && aktivSchalter) laden(false);
-    return () => { aktiv.current = false; };
+    return () => { aktiv.current = false; ladeNr.current += 1; };
   }, [aktivSchalter]);   // eslint-disable-line react-hooks/exhaustive-deps
   /* Solange der Stapel läuft, alle paar Sekunden nachsehen. */
-  const arbeitet = !!stapel && stapel.status === "laeuft";
+  const arbeitet = aktivSchalter && sichtbar && !!stapel && stapel.status === "laeuft";
   useEffect(() => {
     if (!arbeitet) return undefined;
-    const t = setInterval(() => laden(false), 8000);
-    return () => clearInterval(t);
+    let beendet = false;
+    const abfragen = async () => {
+      if (!laeuftRef.current) await laden(false);
+      if (!beendet) timer = setTimeout(abfragen, 8000);
+    };
+    let timer = setTimeout(abfragen, 8000);
+    return () => { beendet = true; clearTimeout(timer); };
   }, [arbeitet]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!api.einladungStapel || !aktivSchalter || !sichtbar) return null;
@@ -197,16 +214,26 @@ export function EinladungenStapel({ api = SP, aktiv: aktivVorgabe }) {
   const senden = async (rumpf, wennGut) => {
     if (laeuftRef.current || laeuft) return;
     laeuftRef.current = true;
+    ladeNr.current += 1;
     setLaeuft(true); setFehler(null);
-    try { const d = await api.einladungStapel(rumpf); await wennGut(d); }
+    try { const d = await api.einladungStapel(rumpf); if (aktiv.current && sichtbarRef.current) await wennGut(d); }
     catch (e) {
-      if (e && e.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
+      if (!aktiv.current || !sichtbarRef.current) return;
+      if (e?.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
+      else if ([401, 403, 404].includes(e?.status)) { ausblenden(); return; }
+      else if (e?.status === 409) {
+        setVorschau(null); setFrage(null); await laden(true);
+      }
       setFehler(String((e && e.message) || e));
     } finally { laeuftRef.current = false; setLaeuft(false); setAntwort(""); }
   };
 
   const vorbereiten = () => senden({ aktion: "vorschau" }, (d) => {
-    setVorschau({ personen: d.personen || [], vorschau: d.vorschau || null });
+    if (!d.auswahlStand) {
+      setFehler("Die Auswahl konnte nicht bestätigt werden. Bitte die Seite neu laden.");
+      return;
+    }
+    setVorschau({ personen: d.personen || [], vorschau: d.vorschau || null, hoechstens: d.hoechstens, auswahlStand: d.auswahlStand });
     setGewaehlt(new Set((d.personen || []).filter((p) => p.stand === "einladbar").map((p) => p.id)));
     setErsetzen(false);
   });
@@ -216,13 +243,13 @@ export function EinladungenStapel({ api = SP, aktiv: aktivVorgabe }) {
     if (!r) { setFehler("Bitte mindestens eine Person wählen."); return; }
     if (r.zuViel) { setFehler("Bitte weniger Personen abwählen oder einzeln höchstens 200 wählen."); return; }
     const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
-    senden({ aktion: "start", ...r, ...(best ? { bestaetigung: best } : {}) }, async () => {
+    senden({ aktion: "start", auswahlStand: vorschau.auswahlStand, ...r, ...(best ? { bestaetigung: best } : {}) }, async () => {
       setVorschau(null); setFrage(null); await laden(true);
     });
   };
-  const steuern = (aktion) => senden({ aktion }, () => laden(true));
+  const steuern = (aktion) => senden({ aktion, stapelId: stapel.id }, () => laden(true));
   const umschalten = (id) => setGewaehlt((alt) => { const n = new Set(alt); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const einladbare = () => (vorschau ? vorschau.personen.filter((p) => p.stand === "einladbar").map((p) => p.id) : []);
+  const einladbare = () => (vorschau ? vorschau.personen.filter((p) => p.stand === "einladbar" || (ersetzen && p.stand === "offene-einladung")).map((p) => p.id) : []);
   const aktivStapel = !!stapel && (stapel.status === "laeuft" || stapel.status === "angehalten");
 
   return (

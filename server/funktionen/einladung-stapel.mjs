@@ -82,7 +82,7 @@ export default async (req) => {
     if (aktion === "vorschau") {
       const d = await kandidaten(ablage, { sitzung: s, bestand });
       if (!d.ok) return antwort({ fehler: d.fehler }, d.status);
-      return antwort({ ok: true, personen: d.personen, vorschau: d.vorschau, hoechstens: STAPEL_MAX });
+      return antwort({ ok: true, personen: d.personen, vorschau: d.vorschau, auswahlStand: d.auswahlStand, hoechstens: STAPEL_MAX });
     }
     if (aktion === "status") {
       const d = await stapelStand(ablage, { sitzung: s, bestand });
@@ -90,7 +90,7 @@ export default async (req) => {
       return antwort({ ok: true, stapel: d.stapel });
     }
     if (STEUERN.has(aktion)) {
-      const d = await stapelSteuern(ablage, { aktion, sitzung: s, bestand, k });
+      const d = await stapelSteuern(ablage, { aktion, stapelId: rumpf.stapelId, sitzung: s, bestand, k });
       if (!d.ok) { await protokoll("einladung", k, "abgewiesen", `stapel ${aktion}: ${d.grund}`, wer); return antwort({ fehler: d.fehler }, d.status); }
       return antwort({ ok: true, geaendert: d.geaendert });
     }
@@ -144,7 +144,7 @@ export default async (req) => {
       return antwort({ fehler: f.fehler, ...("bestaetigung" in f ? { bestaetigung: f.bestaetigung } : {}) }, f.status);
     }
     const d = await stapelStarten(ablage, { sitzung: s, bestand, personIds: rumpf.personIds, alle: rumpf.alle,
-      ausgenommen: rumpf.ausgenommen, ersetzen: rumpf.ersetzen, k });
+      auswahlStand: rumpf.auswahlStand, ausgenommen: rumpf.ausgenommen, ersetzen: rumpf.ersetzen, k });
     if (!d.ok) { await protokoll("einladung", k, "abgewiesen", `stapel start: ${d.grund}`, wer); return antwort({ fehler: d.fehler }, d.status); }
     return antwort({ ok: true, id: d.id });
   } catch {
