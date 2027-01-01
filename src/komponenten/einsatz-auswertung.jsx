@@ -138,7 +138,11 @@ export function EinsatzNachweisKarte({ sitz, m, personId, api = SP, start = null
   if (!auswertungAn("einsatzNachweis") || sitzGesperrt(sitz) || !personVorhanden(sitz) || !NACHWEIS_ROLLEN.has(rolle)) return null;
   if (personId === null || personId === undefined || String(personId).trim() === "") return null;
   if (rolle !== "leitung" && String(sitz.person.id) !== String(personId)) return null;
-  return <Nachweise key={String(personId)} sitz={sitz} m={m} personId={personId} api={api} start={start} leitung={rolle === "leitung"} />;
+  if (sitz.mandant && m && String(sitz.mandant.id) !== String(m.id)) return null;
+  /* Personen-IDs können in mehreren Betrieben vorkommen. Beim Wechsel der Sicht
+     auch Entwürfe, Entscheidungsfelder und ausstehende Antworten verwerfen. */
+  const sicht = JSON.stringify([sitz.mandant?.id, m?.id, sitz.person.id, rolle, personId]);
+  return <Nachweise key={sicht} sitz={sitz} m={m} personId={personId} api={api} start={start} leitung={rolle === "leitung"} />;
 }
 
 /* Löschlauf-Vorschau der Leitung: Die Nachweise liegen neben dem Bestand — was davon fällig ist, zählt der Server.
@@ -169,6 +173,8 @@ const LEER = { beginn: "", ende: "", pauseMin: "", anlass: "sonstiges", begruend
 
 function Nachweise({ sitz, m, personId, api, start, leitung }) {
   const [liste, setListe] = useState(start);
+  const [meldung, setMeldung] = useState("");
+  const gesperrt = useRef(false);
   const [form, setForm] = useState(LEER);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
@@ -190,33 +196,59 @@ function Nachweise({ sitz, m, personId, api, start, leitung }) {
   const senden = async (rumpf) => {
     if (sitzGesperrt(sitzRef.current) || !personVorhanden(sitzRef.current) || !NACHWEIS_ROLLEN.has(sitzRolle(sitzRef.current))) return false;
     if (rumpf && rumpf.aktion === "entscheiden" && !leitungRef.current) return false;
+    if (!aktivRef.current || gesperrt.current) return false;
+    gesperrt.current = true;
     const seq = ++seqRef.current;
-    setLaeuft(true); setFehler(null);
+    let quittung = null;
+    setLaeuft(true); setFehler(null); setMeldung("");
     try {
       if (rumpf) {
-        await api.einsatzNachweis(rumpf);
+        const antwort = await api.einsatzNachweis(rumpf);
         if (!aktivRef.current || seq !== seqRef.current) return false;
+        const n = antwort?.nachweis;
+        const status = rumpf.aktion === "erfassen" ? "erfasst"
+          : rumpf.entscheidung === "bestaetigen" ? "bestaetigt" : "abgelehnt";
+        if (antwort?.ok !== true || !n?.id || String(n.personId) !== String(personId)
+          || n.status !== status || (rumpf.aktion === "entscheiden" && n.id !== rumpf.id)) {
+          setListe(null);
+          setFehler("Der Speicherstand ist unklar. Bitte zuerst die Nachweise erneut laden.");
+          return false;
+        }
+        quittung = n;
+        if (rumpf.aktion === "erfassen") setForm(LEER);
       }
       const d = await api.einsatzNachweis();
       if (!aktivRef.current || seq !== seqRef.current) return false;
       if (!d || typeof d !== "object" || Array.isArray(d) || d.ok === false || !Array.isArray(d.nachweise)) {
-        setFehler("Die Nachweise sind gerade nicht verfügbar.");
-        return false;
+        throw new Error("Die Nachweise sind gerade nicht verfügbar.");
       }
-      setListe(d.nachweise.filter((e) => e && typeof e === "object"));
+      const neu = d.nachweise.filter((e) => e && typeof e === "object");
+      if (quittung) {
+        const aktuell = neu.find((e) => e.id === quittung.id && String(e.personId) === String(personId));
+        if (!aktuell) throw new Error("Der gespeicherte Nachweis fehlt in der Liste.");
+        setMeldung(aktuell.status === quittung.status
+          ? "Gespeichert. Die Nachweise sind aktualisiert."
+          : "Gespeichert. Der Status hat sich inzwischen geändert. Angezeigt wird der aktuelle Stand.");
+      }
+      setListe(neu);
       return true;
     } catch (e) {
       if (!aktivRef.current || seq !== seqRef.current) return false;
-      setFehler(fehlerText(e, "Die Nachweise sind gerade nicht verfügbar."));
+      /* Bei einem verlorenen Schreibresultat keine erneute Übermittlung anbieten,
+         bevor die Liste wieder vom Server gelesen wurde. */
+      if (quittung || !rumpf || e?.status !== 422) setListe(null);
+      if (quittung) setFehler("Gespeichert. Die Liste konnte nicht aktualisiert werden. Bitte erneut laden.");
+      else if (rumpf && (!e?.status || e.status >= 500)) setFehler("Der Speicherstand ist unklar. Bitte zuerst die Nachweise erneut laden.");
+      else setFehler(fehlerText(e, "Die Nachweise sind gerade nicht verfügbar."));
       return false;
     } finally {
-      if (aktivRef.current && seq === seqRef.current) setLaeuft(false);
+      if (aktivRef.current && seq === seqRef.current) {
+        gesperrt.current = false;
+        setLaeuft(false);
+      }
     }
   };
-  const erfassen = async () => {
-    const ok = await senden({ aktion: "erfassen", person: personId, ...form, pauseMin: form.pauseMin === "" ? 0 : Number(form.pauseMin) });
-    if (ok && aktivRef.current) setForm(LEER);
-  };
+  const erfassen = () => senden({ aktion: "erfassen", person: personId, ...form, pauseMin: form.pauseMin === "" ? 0 : Number(form.pauseMin) });
   const feld = (k) => (ev) => setForm({ ...form, [k]: ev.target.value });
   const gueltigeListe = Array.isArray(liste) ? liste.filter((e) => e && typeof e === "object") : [];
   const eigene = gueltigeListe.filter((e) => String(e.personId) === String(personId));
@@ -228,20 +260,23 @@ function Nachweise({ sitz, m, personId, api, start, leitung }) {
     <Card className="kachel-karte auswertung-karte" data-einsatz-nachweis>
       <div className="kachel-karte-kopf"><strong>Verlängerte Einsätze nachweisen</strong></div>
       <div>{`Hält einen ungeplant verlängerten Einsatz mit Beginn und Ende fest. Der Nachweis ändert keine Ist-Zeit, kein Stundenkonto und keine Lohnausgabe. Die Nachweiserfassung kann zur Leistungs- oder Verhaltenskontrolle geeignet sein und ist nach § 87 Abs. 1 Nr. 6 BetrVG mitbestimmungspflichtig: vor dem Einsatz den Betriebsrat beteiligen.${MITBESTIMMUNG_HINWEIS}`}</div>
-      {!Array.isArray(liste) && <Btn kind="primary" disabled={laeuft} onClick={() => senden(null)}>{laeuft ? "Lädt …" : "Nachweise anzeigen"}</Btn>}
+      <Btn kind={Array.isArray(liste) ? "quiet" : "primary"} disabled={laeuft} aria-busy={laeuft} onClick={() => senden(null)}>
+        {laeuft ? "Bitte warten …" : Array.isArray(liste) ? "Nachweise aktualisieren" : "Nachweise anzeigen"}
+      </Btn>
+      {meldung && <p role="status">{meldung}</p>}
       {Array.isArray(liste) && (<>
         {anderswo.length > 0 && <p role="status">{`Schwerwiegender Befund noch ungeprüft bei: ${anderswo.join(", ")}.`}</p>}
         {eigene.length === 0 && <p>Noch keine Nachweise.</p>}
         {eigene.map((e) => <Eintrag key={e.id} e={e} name={name} leitung={leitung} laeuft={laeuft} senden={senden} />)}
         <div data-entwurf="" className="zeilenkachel">
-          <Field label="Beginn"><Inp type="datetime-local" value={form.beginn} onChange={feld("beginn")} /></Field>
-          <Field label="Ende"><Inp type="datetime-local" value={form.ende} onChange={feld("ende")} /></Field>
-          <Field label="Pause (Minuten)"><Inp type="number" min="0" value={form.pauseMin} onChange={feld("pauseMin")} /></Field>
-          <Field label="Anlass"><Sel value={form.anlass} onChange={feld("anlass")}>
+          <Field label="Beginn"><Inp disabled={laeuft} type="datetime-local" value={form.beginn} onChange={feld("beginn")} /></Field>
+          <Field label="Ende"><Inp disabled={laeuft} type="datetime-local" value={form.ende} onChange={feld("ende")} /></Field>
+          <Field label="Pause (Minuten)"><Inp disabled={laeuft} type="number" min="0" value={form.pauseMin} onChange={feld("pauseMin")} /></Field>
+          <Field label="Anlass"><Sel disabled={laeuft} value={form.anlass} onChange={feld("anlass")}>
             <option value="sonstiges">ungeplante Verlängerung</option>
             <option value="notlage">akute Notlage (nachträglich prüfen)</option></Sel></Field>
-          <Field label="Begründung"><Inp value={form.begruendung} maxLength={300} onChange={feld("begruendung")} /></Field>
-          <Btn kind="primary" disabled={laeuft || !form.beginn || !form.ende} onClick={erfassen}>Erfassen</Btn>
+          <Field label="Begründung (10 bis 300 Zeichen)"><Inp disabled={laeuft} value={form.begruendung} maxLength={300} onChange={feld("begruendung")} /></Field>
+          <Btn kind="primary" disabled={laeuft || !form.beginn || !form.ende || form.begruendung.trim().length < 10} onClick={erfassen}>Erfassen</Btn>
         </div>
       </>)}
       {fehler && <p role="alert">{fehler}</p>}
@@ -270,11 +305,11 @@ function Eintrag({ e, name, leitung, laeuft, senden }) {
       {schwer(e) && <p>Eine Bestätigung hält nur fest, was geleistet wurde. Sie genehmigt keine Planung und bewertet nicht die Rechtmäßigkeit.</p>}
       {darfEntscheiden && (
         <div data-entwurf="" className="zeilenkachel">
-          <Field label={schwer(e) ? "Ergebnis der Prüfung (Pflicht)" : e.weg === "selbst" ? "Begründung der Selbstbestätigung (Pflicht)" : "Begründung der Entscheidung"}><Inp value={grund} maxLength={300} onChange={(ev) => setGrund(ev.target.value)} /></Field>
-          {e.weg === "selbst" && <label><input type="checkbox" checked={selbst} onChange={(ev) => setSelbst(ev.target.checked)} />
+          <Field label={schwer(e) ? "Ergebnis der Prüfung (Pflicht)" : e.weg === "selbst" ? "Begründung der Selbstbestätigung (Pflicht)" : "Begründung der Entscheidung"}><Inp disabled={laeuft} value={grund} maxLength={300} onChange={(ev) => setGrund(ev.target.value)} /></Field>
+          {e.weg === "selbst" && <label><input type="checkbox" disabled={laeuft} checked={selbst} onChange={(ev) => setSelbst(ev.target.checked)} />
             {" "}Selbstbestätigung: Es gibt keine zweite berechtigte Leitungsperson.</label>}
           <Btn kind="primary" disabled={laeuft || (e.weg === "selbst" && (!selbst || grund.trim().length < 10)) || (schwer(e) && grund.trim().length < 10)} onClick={() => entscheiden("bestaetigen")}>Bestätigen</Btn>
-          <Btn kind="danger" disabled={laeuft || grund.trim().length < 10} onClick={() => entscheiden("ablehnen")}>Ablehnen</Btn>
+          <Btn kind="danger" disabled={laeuft || grund.trim().length < 10 || (e.weg === "selbst" && !selbst)} onClick={() => entscheiden("ablehnen")}>Ablehnen</Btn>
         </div>)}
       {e.status === "erfasst" && !darfEntscheiden && leitung && <p>Darüber muss eine andere Leitungsperson entscheiden.</p>}
     </div>);
