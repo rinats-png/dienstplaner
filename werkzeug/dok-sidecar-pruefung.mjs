@@ -26,6 +26,7 @@
         `server/funktionen/altplan-upload.mjs` (kompatibel vor #219 mit
         `export const ALTPLAN_UPLOAD_AN = false;` und nach #219 mit
         `altplanUploadFreigegeben()` gegen `server/lib/betreiber-freigaben.mjs`
+        bzw. `server/lib/betreiber-freigaben-leser.mjs`
         mit `default: false`, `typ: "boolean"`, `env: "CENTRIC_ALTPLAN_UPLOAD_AN"`
         und Not-Aus `CENTRIC_BETREIBER_FREIGABEN_NOTAUS`).
 
@@ -46,6 +47,7 @@ export const REPO_WURZEL = path.resolve(WERKZEUG_VERZEICHNIS, "..");
 export const STANDARD_COMPOSE_PFAD = "deploy/compose.dok-lokal.yml";
 export const STANDARD_ALTPLAN_UPLOAD_PFAD = "server/funktionen/altplan-upload.mjs";
 export const STANDARD_BETREIBER_FREIGABEN_PFAD = "server/lib/betreiber-freigaben.mjs";
+export const STANDARD_BETREIBER_FREIGABEN_LESER_PFAD = "server/lib/betreiber-freigaben-leser.mjs";
 
 export const EICAR_SHA256 = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
 
@@ -382,10 +384,11 @@ const ALTPLAN_DYNAMISCH_MUSTER = /^\s*export\s+const\s+ALTPLAN_UPLOAD_AN\s*=\s*a
 const ALTPLAN_FREIGABE_FN_KEY_MUSTER = /^\s*export\s+const\s+altplanUploadFreigegeben\s*=\s*\(\s*\)\s*=>\s*istFreigegeben\(\s*ALTPLAN_UPLOAD_AN_KEY\s*\)\s*===\s*true\s*;\s*$/m;
 const ALTPLAN_FREIGABE_FN_LITERAL_MUSTER = /^\s*export\s+const\s+altplanUploadFreigegeben\s*=\s*\(\s*\)\s*=>\s*istFreigegeben\(\s*(["'])ALTPLAN_UPLOAD_AN\1\s*\)\s*===\s*true\s*;\s*$/m;
 const ALTPLAN_KEY_MUSTER = /^\s*export\s+const\s+ALTPLAN_UPLOAD_AN_KEY\s*=\s*(["'])ALTPLAN_UPLOAD_AN\1\s*;\s*$/m;
-const ALTPLAN_IMPORT_MUSTER = /\bimport\s*\{([^}]*)\}\s*from\s*(["'])\.\.\/lib\/betreiber-freigaben\.mjs\2\s*;/g;
+const ALTPLAN_IMPORT_MUSTER = /\bimport\s*\{([^}]*)\}\s*from\s*(["'])(\.\.\/lib\/betreiber-freigaben(?:-leser)?\.mjs)\2\s*;/g;
 const ALTPLAN_DIREKT_ENV_MUSTER = /\bprocess\.env\s*(?:\.\s*CENTRIC_ALTPLAN_UPLOAD_AN\b|\[\s*(["'])CENTRIC_ALTPLAN_UPLOAD_AN\1\s*\])/;
 const FREIGABEN_EXPORT_MUSTER = /\bexport\s+(?:function\s+istFreigegeben\s*\(|const\s+istFreigegeben\s*=)/;
 const FREIGABEN_NOTAUS_MUSTER = /\bexport\s+const\s+FREIGABEN_NOTAUS_ENV\s*=\s*(["'])CENTRIC_BETREIBER_FREIGABEN_NOTAUS\1\s*;/;
+const FREIGABEN_REEXPORT_LESER_MUSTER = /\bimport\s*\{([^}]*)\}\s*from\s*(["'])\.\/betreiber-freigaben-leser\.mjs\2\s*;[\s\S]*?\bexport\s*\{([^}]*)\}\s*;/;
 const FREIGABEN_ALTPLAN_BLOCK_MUSTER = /\bALTPLAN_UPLOAD_AN\s*:\s*(?:eintragDefinieren\s*\(\s*)?\{([^}]*)\}/;
 
 function hatAktiviertesAltplanUpload(service) {
@@ -412,14 +415,32 @@ function hatAktiviertesAltplanUpload(service) {
   return false;
 }
 
-function importiertIstFreigegebenUnaliased(quelltext) {
+function istFreigegebenImportQuellen(quelltext) {
+  const quellen = [];
   ALTPLAN_IMPORT_MUSTER.lastIndex = 0;
   let treffer;
   while ((treffer = ALTPLAN_IMPORT_MUSTER.exec(quelltext)) !== null) {
     const namen = treffer[1].split(",").map((s) => s.trim()).filter(Boolean);
-    if (namen.includes("istFreigegeben")) return true;
+    if (namen.includes("istFreigegeben") && !quellen.includes(treffer[3])) {
+      quellen.push(treffer[3]);
+    }
   }
-  return false;
+  return quellen;
+}
+
+function importiertIstFreigegebenUnaliased(quelltext) {
+  return istFreigegebenImportQuellen(quelltext).length === 1;
+}
+
+function reexportiertLeserUnveraendert(quelltext) {
+  const treffer = FREIGABEN_REEXPORT_LESER_MUSTER.exec(quelltext);
+  if (!treffer) return false;
+  const importNamen = treffer[1].split(",").map((s) => s.trim()).filter(Boolean);
+  const exportNamen = treffer[3].split(",").map((s) => s.trim()).filter(Boolean);
+  return importNamen.includes("istFreigegeben")
+    && importNamen.includes("FREIGABEN_NOTAUS_ENV")
+    && exportNamen.includes("istFreigegeben")
+    && exportNamen.includes("FREIGABEN_NOTAUS_ENV");
 }
 
 /**
@@ -454,7 +475,7 @@ export function pruefeAltplanUploadSchalterQuelle(altplanQuelle, freigabenQuelle
   }
   if (hatDynamisch && !hatStatischFalse) {
     if (!importiertIstFreigegebenUnaliased(altplanQuelle)) {
-      return fail("Dynamisches ALTPLAN_UPLOAD_AN muss istFreigegeben unverändert aus ../lib/betreiber-freigaben.mjs importieren.", "betreiber_freigabe_dynamisch");
+      return fail("Dynamisches ALTPLAN_UPLOAD_AN muss istFreigegeben unverändert aus ../lib/betreiber-freigaben.mjs oder ../lib/betreiber-freigaben-leser.mjs importieren.", "betreiber_freigabe_dynamisch");
     }
     const hatFnMitKey = ALTPLAN_FREIGABE_FN_KEY_MUSTER.test(altplanQuelle);
     const hatFnMitLiteral = ALTPLAN_FREIGABE_FN_LITERAL_MUSTER.test(altplanQuelle);
@@ -462,26 +483,26 @@ export function pruefeAltplanUploadSchalterQuelle(altplanQuelle, freigabenQuelle
       return fail("altplanUploadFreigegeben() muss istFreigegeben(\"ALTPLAN_UPLOAD_AN\") === true strikt prüfen.", "betreiber_freigabe_dynamisch");
     }
     if (typeof freigabenQuelle !== "string" || !freigabenQuelle.trim()) {
-      return fail("server/lib/betreiber-freigaben.mjs fehlt oder ist leer — dynamisches ALTPLAN_UPLOAD_AN nicht fail-closed bestätigt.", "betreiber_freigabe_dynamisch");
+      return fail("server/lib/betreiber-freigaben(-leser).mjs fehlt oder ist leer — dynamisches ALTPLAN_UPLOAD_AN nicht fail-closed bestätigt.", "betreiber_freigabe_dynamisch");
     }
     if (!FREIGABEN_EXPORT_MUSTER.test(freigabenQuelle) || !FREIGABEN_NOTAUS_MUSTER.test(freigabenQuelle)) {
-      return fail("betreiber-freigaben.mjs muss istFreigegeben und FREIGABEN_NOTAUS_ENV (CENTRIC_BETREIBER_FREIGABEN_NOTAUS) exportieren.", "betreiber_freigabe_dynamisch");
+      return fail("betreiber-freigaben(-leser).mjs muss istFreigegeben und FREIGABEN_NOTAUS_ENV (CENTRIC_BETREIBER_FREIGABEN_NOTAUS) exportieren.", "betreiber_freigabe_dynamisch");
     }
     const blockMatch = FREIGABEN_ALTPLAN_BLOCK_MUSTER.exec(freigabenQuelle);
     if (!blockMatch) {
-      return fail("Katalogeintrag ALTPLAN_UPLOAD_AN fehlt in betreiber-freigaben.mjs.", "betreiber_freigabe_dynamisch");
+      return fail("Katalogeintrag ALTPLAN_UPLOAD_AN fehlt in betreiber-freigaben(-leser).mjs.", "betreiber_freigabe_dynamisch");
     }
     const block = blockMatch[1];
     if (!/\benv\s*:\s*(["'])CENTRIC_ALTPLAN_UPLOAD_AN\1/.test(block)
       || !/\btyp\s*:\s*(["'])boolean\1/.test(block)
       || !/\bdefault\s*:\s*false\b/.test(block)) {
-      return fail("ALTPLAN_UPLOAD_AN in betreiber-freigaben.mjs muss env=CENTRIC_ALTPLAN_UPLOAD_AN, typ=boolean und default=false behalten.", "betreiber_freigabe_dynamisch");
+      return fail("ALTPLAN_UPLOAD_AN in betreiber-freigaben(-leser).mjs muss env=CENTRIC_ALTPLAN_UPLOAD_AN, typ=boolean und default=false behalten.", "betreiber_freigabe_dynamisch");
     }
     return Object.freeze({
       ok: true,
       modus: "betreiber_freigabe_dynamisch",
       code: null,
-      meldung: "ALTPLAN_UPLOAD_AN nutzt altplanUploadFreigegeben() mit fail-closed default: false in betreiber-freigaben.mjs.",
+      meldung: "ALTPLAN_UPLOAD_AN nutzt altplanUploadFreigegeben() mit fail-closed default: false in betreiber-freigaben(-leser).mjs.",
     });
   }
   return fail("ALTPLAN_UPLOAD_AN entspricht weder statisch false noch dem fail-closed #219-Vertrag (altplanUploadFreigegeben()).");
@@ -894,9 +915,13 @@ export async function pruefeAltplanUploadSchalter(opts = {}) {
   const pfad = typeof opts.altplanUploadPfad === "string" && opts.altplanUploadPfad.trim()
     ? path.resolve(opts.altplanUploadPfad)
     : path.join(REPO_WURZEL, STANDARD_ALTPLAN_UPLOAD_PFAD);
-  const freigabenPfad = typeof opts.betreiberFreigabenPfad === "string" && opts.betreiberFreigabenPfad.trim()
+  const expliziterFreigabenPfad = typeof opts.betreiberFreigabenPfad === "string" && opts.betreiberFreigabenPfad.trim();
+  const freigabenPfad = expliziterFreigabenPfad
     ? path.resolve(opts.betreiberFreigabenPfad)
     : path.join(REPO_WURZEL, STANDARD_BETREIBER_FREIGABEN_PFAD);
+  const freigabenLeserPfad = typeof opts.betreiberFreigabenLeserPfad === "string" && opts.betreiberFreigabenLeserPfad.trim()
+    ? path.resolve(opts.betreiberFreigabenLeserPfad)
+    : path.join(REPO_WURZEL, STANDARD_BETREIBER_FREIGABEN_LESER_PFAD);
 
   let altplanQuelle;
   try {
@@ -929,8 +954,22 @@ export async function pruefeAltplanUploadSchalter(opts = {}) {
 
   let freigabenQuelle = null;
   if (ALTPLAN_DYNAMISCH_MUSTER.test(altplanQuelle)) {
+    const importQuellen = istFreigegebenImportQuellen(altplanQuelle);
+    const zielPfad = !expliziterFreigabenPfad
+      && importQuellen.length === 1
+      && importQuellen[0] === "../lib/betreiber-freigaben-leser.mjs"
+      ? freigabenLeserPfad
+      : freigabenPfad;
     try {
-      freigabenQuelle = await readFile(freigabenPfad, "utf8");
+      freigabenQuelle = await readFile(zielPfad, "utf8");
+      if (zielPfad === freigabenPfad
+        && !FREIGABEN_EXPORT_MUSTER.test(freigabenQuelle)
+        && reexportiertLeserUnveraendert(freigabenQuelle)) {
+        const siblingLeserPfad = expliziterFreigabenPfad
+          ? path.join(path.dirname(zielPfad), "betreiber-freigaben-leser.mjs")
+          : freigabenLeserPfad;
+        freigabenQuelle = await readFile(siblingLeserPfad, "utf8");
+      }
     } catch (err) {
       if (!(err && typeof err === "object" && err.code === "ENOENT")) {
         return Object.freeze({
@@ -938,13 +977,14 @@ export async function pruefeAltplanUploadSchalter(opts = {}) {
           uebersprungen: false,
           ok: false,
           status: "lesefehler",
-          pfad: freigabenPfad,
+          pfad: zielPfad,
           fehler: err instanceof Error ? err.message : "Datei nicht lesbar.",
           modus: "betreiber_freigabe_dynamisch",
           code: null,
           meldung: null,
         });
       }
+      freigabenQuelle = null;
     }
   }
 

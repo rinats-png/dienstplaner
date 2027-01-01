@@ -42,7 +42,7 @@ import {
   vertragExportStandLaden,
   exportverlaengerungEntscheiden,
   vertragsBenachrichtigungenStatusLaden,
-} from "../app/aktionen/datenmitnahme.js";
+} from "../lib/datenmitnahme-exportverlaengerung.js";
 
 const S9_STANDARD =
   "Das Vertragsende löst keine automatische Löschung aus. Welche Frist danach gilt (S-9), ist eine rechtliche Prüfung und keine Festlegung dieser Ansicht.";

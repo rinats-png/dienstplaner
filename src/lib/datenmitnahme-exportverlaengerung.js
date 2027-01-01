@@ -13,8 +13,8 @@
    Versand. Die fachliche und rechtliche Prüfung bleibt allein auf dem Server.
    ========================================================================== */
 
-import { sitzungsKopf } from "../../speicher.js";
-import { grundUndHinweis, satzBei503 } from "../../lib/fehlertext.js";
+import { sitzungsKopf } from "../speicher.js";
+import { grundUndHinweis, satzBei503 } from "./fehlertext.js";
 
 export const EXPORT_VERLAENGERUNG_MAX_TAGE = 14;
 export const EXPORT_VERLAENGERUNG_STATUS = Object.freeze(["gekuendigt", "vertragsende", "abwicklung"]);
