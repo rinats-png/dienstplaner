@@ -12,7 +12,7 @@
      - Zwei-Finger-Zoom-Grenzen ohne Browser-Zoom zu blockieren
        (kein bedingungsloses preventDefault, `touch-action` bleibt mit pinch-zoom).
    ========================================================================== */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 export const ZOOM_MIN = 0.65;
 export const ZOOM_MAX = 1.6;
@@ -403,6 +403,8 @@ export function useTouchPlanung({
   langdruckMs = LONG_PRESS_MS,
   dragSchwellePx = DRAG_SCHWELLE_PX,
   verlaufLimit = VERLAUF_LIMIT,
+  verlaufsKontext = null,
+  uebernahmeLaeuft = false,
 } = {}) {
   const [geste, setGeste] = useState(zeigerZustandAnfang);
   const gesteRef = useRef(geste);
@@ -415,7 +417,14 @@ export function useTouchPlanung({
 
   const timerRef = useRef(null);
   const aktiveFingerRef = useRef(new Map());
-  const ablagenRef = useRef(new Map());
+  const [verlaufLaeuft, setVerlaufLaeuft] = useState(false);
+  /* Eigene Identität auch bei Rückkehr von A über B nach A. Alte Zusagen
+     dürfen weder eine Buchung noch einen Stapelwechsel auslösen. */
+  const sicht = useMemo(() => ({ verlaufsKontext, verlaufLimit, ablagen: new Map(), ziele: new WeakMap() }), [verlaufsKontext, verlaufLimit]);
+  const aktivRef = useRef(null);
+  const verlaufRef = useRef(verlauf);
+  const belegtRef = useRef(false);
+  const uebernahmeRef = useRef(uebernahmeLaeuft);
 
   const timerStoppen = useCallback(() => {
     if (timerRef.current != null) {
@@ -424,7 +433,27 @@ export function useTouchPlanung({
     }
   }, []);
 
-  useEffect(() => () => timerStoppen(), [timerStoppen]);
+  useLayoutEffect(() => {
+    uebernahmeRef.current = uebernahmeLaeuft;
+  }, [uebernahmeLaeuft]);
+
+  useLayoutEffect(() => {
+    aktivRef.current = sicht;
+    belegtRef.current = false;
+    verlaufRef.current = verlaufAnfang(verlaufLimit);
+    setVerlauf(verlaufRef.current);
+    setVerlaufLaeuft(false);
+    setTippQuelle(null);
+    setAuswahl(auswahlAnfang());
+    gesteRef.current = zeigerZustandAnfang();
+    setGeste(gesteRef.current);
+    const finger = aktiveFingerRef.current;
+    return () => {
+      aktivRef.current = null;
+      timerStoppen();
+      finger.clear();
+    };
+  }, [sicht, verlaufLimit, timerStoppen]);
 
   const zoomSetzen = useCallback((wert) => {
     const neu = zoomBegrenzen(wert, zoomMin, zoomMax);
@@ -452,6 +481,7 @@ export function useTouchPlanung({
   const zoomZuruecksetzen = useCallback(() => zoomSetzen(ZOOM_STANDARD), [zoomSetzen]);
 
   const uebergangAusfuehren = useCallback((ereignis, zusatzOptionen) => {
+    if (aktivRef.current !== sicht) return { zustand: zeigerZustandAnfang(), aktion: null };
     const ergebnis = zeigerUebergang(gesteRef.current, ereignis, {
       dragSchwellePx,
       zoomMin,
@@ -473,30 +503,38 @@ export function useTouchPlanung({
       if (onZoomChange) onZoomChange(aktion.zoom);
     }
     return ergebnis;
-  }, [dragSchwellePx, zoomMin, zoomMax, onTap, onLangdruck, onAblegen, onZoomChange]);
+  }, [sicht, dragSchwellePx, zoomMin, zoomMax, onTap, onLangdruck, onAblegen, onZoomChange]);
 
   const ablageAnmelden = useCallback((id, el, zielDaten) => {
-    if (!el) {
-      ablagenRef.current.delete(id);
-      return undefined;
+    const alt = sicht.ablagen.get(id);
+    if (alt) {
+      sicht.ziele.delete(alt.el);
+      sicht.ablagen.delete(id);
     }
-    ablagenRef.current.set(id, { el, zielDaten });
-    return () => { ablagenRef.current.delete(id); };
-  }, []);
+    if (!el) return undefined;
+    const eintrag = { el, zielDaten };
+    sicht.ablagen.set(id, eintrag);
+    sicht.ziele.set(el, eintrag);
+    return () => {
+      if (sicht.ablagen.get(id) === eintrag) sicht.ablagen.delete(id);
+      if (sicht.ziele.get(el) === eintrag) sicht.ziele.delete(el);
+    };
+  }, [sicht]);
 
   const zielUnterZeiger = useCallback((x, y) => {
-    for (const [, eintrag] of ablagenRef.current) {
-      if (!eintrag?.el?.getBoundingClientRect) continue;
-      const r = eintrag.el.getBoundingClientRect();
-      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
-        return eintrag.zielDaten;
-      }
+    /* Pointer-Capture meldet die Quelle. Die tatsächlich sichtbare Zelle
+       ermitteln, damit verdeckte Ziele unter fixierten Spalten ausscheiden. */
+    if (typeof document === "undefined" || !document.elementFromPoint) return null;
+    for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+      const treff = sicht.ziele.get(el);
+      if (treff) return treff.zielDaten;
     }
     return null;
-  }, []);
+  }, [sicht]);
 
   const erzeugeZeigerProps = useCallback((schluessel, nutzlast, { direktZiehen = false } = {}) => ({
     onPointerDown: (e) => {
+      if (aktivRef.current !== sicht) return;
       if (e.button != null && e.button !== 0 && e.pointerType === "mouse") return;
       aktiveFingerRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -531,6 +569,7 @@ export function useTouchPlanung({
       }, langdruckMs);
     },
     onPointerMove: (e) => {
+      if (aktivRef.current !== sicht) return;
       if (aktiveFingerRef.current.has(e.pointerId)) {
         aktiveFingerRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
@@ -555,16 +594,19 @@ export function useTouchPlanung({
       }
     },
     onPointerUp: (e) => {
-      aktiveFingerRef.current.delete(e.pointerId);
+      if (aktivRef.current !== sicht || !aktiveFingerRef.current.delete(e.pointerId)) return null;
       timerStoppen();
       if (gesteRef.current.phase === "pinch") {
         if (aktiveFingerRef.current.size < 2) uebergangAusfuehren({ typ: "PINCH_END" });
-        return;
+        return "abbruch";
       }
-      const ziel = gesteRef.current.phase === "ziehen" ? zielUnterZeiger(e.clientX, e.clientY) : undefined;
-      uebergangAusfuehren({ typ: "POINTER_UP", zeigerId: e.pointerId, ziel });
+      const phase = gesteRef.current.phase;
+      const ziel = phase === "ziehen" ? zielUnterZeiger(e.clientX, e.clientY) : null;
+      const { aktion } = uebergangAusfuehren({ typ: "POINTER_UP", zeigerId: e.pointerId, ziel });
+      return aktion?.typ ?? (phase === "langdruck" ? "langdruck" : "abbruch");
     },
     onPointerCancel: (e) => {
+      if (aktivRef.current !== sicht) return;
       aktiveFingerRef.current.delete(e.pointerId);
       timerStoppen();
       if (gesteRef.current.phase === "pinch") {
@@ -573,7 +615,7 @@ export function useTouchPlanung({
       }
       uebergangAusfuehren({ typ: "POINTER_CANCEL", zeigerId: e.pointerId });
     },
-  }), [langdruckMs, timerStoppen, uebergangAusfuehren, zielUnterZeiger, zoom]);
+  }), [sicht, langdruckMs, timerStoppen, uebergangAusfuehren, zielUnterZeiger, zoom]);
 
   /* --- Mehrfachauswahl-Aktionen --- */
   const dienstUmschalten = useCallback((id, ersetzen = false) => {
@@ -602,41 +644,61 @@ export function useTouchPlanung({
 
   /* --- Reine Tippen-Alternative ohne Drag --- */
   const tippVerschiebenStarten = useCallback((quelle) => {
-    setTippQuelle(quelle || null);
-  }, []);
+    if (aktivRef.current === sicht) setTippQuelle(quelle || null);
+  }, [sicht]);
 
   const tippVerschiebenAbbrechen = useCallback(() => {
-    setTippQuelle(null);
-  }, []);
+    if (aktivRef.current === sicht) setTippQuelle(null);
+  }, [sicht]);
 
   const tippZielAnwenden = useCallback((ziel) => {
     const vorgang = tippAblegen(tippQuelle, ziel);
-    if (!vorgang) return false;
+    if (!vorgang || aktivRef.current !== sicht) return false;
     setTippQuelle(null);
     if (onAblegen) onAblegen(vorgang);
     return true;
-  }, [tippQuelle, onAblegen]);
+  }, [sicht, tippQuelle, onAblegen]);
 
   /* --- Undo/Redo --- */
   const planAenderungBuchen = useCallback((eintrag) => {
-    setVerlauf((alt) => verlaufBuchen(alt, eintrag));
-  }, []);
+    if (aktivRef.current !== sicht || belegtRef.current || !eintrag) return false;
+    verlaufRef.current = verlaufBuchen(verlaufRef.current, eintrag);
+    setVerlauf(verlaufRef.current);
+    return true;
+  }, [sicht]);
 
-  const undo = useCallback(() => {
-    const { verlauf: neu, eintrag } = verlaufUndo(verlauf);
-    if (!eintrag) return null;
-    setVerlauf(neu);
-    if (typeof eintrag.rueckgaengig === "function") eintrag.rueckgaengig();
-    return eintrag;
-  }, [verlauf]);
+  const verlaufAnwenden = useCallback((richtung) => {
+    if (aktivRef.current !== sicht || belegtRef.current || uebernahmeRef.current) return null;
+    const schritt = richtung === "rueckgaengig" ? verlaufUndo : verlaufRedo;
+    const { verlauf: neu, eintrag } = schritt(verlaufRef.current);
+    const anwenden = eintrag?.[richtung];
+    if (typeof anwenden !== "function") return null;
+    belegtRef.current = true;
+    const abschliessen = (ok) => {
+      if (aktivRef.current !== sicht) return null;
+      belegtRef.current = false;
+      setVerlaufLaeuft(false);
+      if (!ok) return null;
+      verlaufRef.current = neu;
+      setVerlauf(neu);
+      return eintrag;
+    };
+    try {
+      const antwort = anwenden();
+      if (typeof antwort?.then === "function") {
+        setVerlaufLaeuft(true);
+        return Promise.resolve(antwort).then((ok) => abschliessen(ok === true), () => abschliessen(false));
+      }
+      /* Ältere synchrone Aktionen liefern keinen Wert. Bei asynchronen
+         Schreibwegen zählt ausschließlich die ausdrückliche Bestätigung. */
+      return abschliessen(antwort === undefined || antwort === true);
+    } catch {
+      return abschliessen(false);
+    }
+  }, [sicht]);
 
-  const redo = useCallback(() => {
-    const { verlauf: neu, eintrag } = verlaufRedo(verlauf);
-    if (!eintrag) return null;
-    setVerlauf(neu);
-    if (typeof eintrag.wiederholen === "function") eintrag.wiederholen();
-    return eintrag;
-  }, [verlauf]);
+  const undo = useCallback(() => verlaufAnwenden("rueckgaengig"), [verlaufAnwenden]);
+  const redo = useCallback(() => verlaufAnwenden("wiederholen"), [verlaufAnwenden]);
 
   const auswahlGroesse = useMemo(() => auswahlAnzahl(auswahl), [auswahl]);
   const undoEintrag = verlauf.rueckgaengig[verlauf.rueckgaengig.length - 1] || null;
@@ -666,8 +728,9 @@ export function useTouchPlanung({
     zoomVerkleinern,
     zoomZuruecksetzen,
     verlauf,
-    kannUndo: verlauf.rueckgaengig.length > 0,
-    kannRedo: verlauf.wiederholen.length > 0,
+    verlaufLaeuft,
+    kannUndo: !verlaufLaeuft && !uebernahmeLaeuft && verlauf.rueckgaengig.length > 0,
+    kannRedo: !verlaufLaeuft && !uebernahmeLaeuft && verlauf.wiederholen.length > 0,
     undoTitel: undoEintrag?.beschreibung || "",
     redoTitel: redoEintrag?.beschreibung || "",
     planAenderungBuchen,
