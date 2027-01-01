@@ -365,7 +365,7 @@ describe("F1: serverseitige Paketregel im Betreiber-PUT", () => {
 
   it("rechte.mjs ruft die Regel im Betreiberpfad auf (Quelltext)", () => {
     const r = quelle("../server/lib/rechte.mjs");
-    /* Nachtrag 2: die Regel steht in paketstand-basis.mjs (re-exportiert über paketstand.mjs, P0-Trennung ohne node:*/process.env). */
+    /* Nachtrag 2: die Regel steht in paketstand-basis.mjs (re-exportiert über paketstand.mjs, P0-Trennung ohne Node- oder Env-Abhängigkeit). */
     expect(quelle("../server/lib/paketstand-basis.mjs")).toMatch(/paketeNachServerregel\(altM \? altM\.pakete : \[\], m\.pakete, pilotAktiv\(m\)\)/);
     expect(r).toMatch(/const paketeGeprueft = \(m0, altM\) => paketfelderGeprueft\(m0, altM\);/);
     expect(r).toMatch(/return paketeGeprueft\(zusammen, alt\);/);
