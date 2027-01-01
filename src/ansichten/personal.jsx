@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { kuenftigerBeginn } from "../../server/lib/beschaeftigung.mjs";
+import { ausgetretenAm, kommenderEintritt } from "../lib/personal-stichtag.js";
 import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage, preis } from "../lib/fachlogik.js";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
@@ -94,10 +94,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
 
   /* ANW-T03-2: Wer erst später eintritt, steht schon in der Liste (sonst wirkt er nicht angelegt und wird doppelt
      erfasst); Einheit und Standort gelten dann am Eintrittstag. */
-  const kuenftig = useCallback((p) => !eintrittFehlt(p) && !!kuenftigerBeginn(p, d0) && !p.austritt && p.status !== "gesperrt", [d0]);
-  const stichtag = useCallback((p) => (kuenftig(p) ? kuenftigerBeginn(p, d0) : d0), [kuenftig, d0]);
+  const kuenftig = useCallback((p) => kommenderEintritt(p, d0), [d0]);
+  const stichtag = useCallback((p) => kuenftig(p) || d0, [kuenftig, d0]);
   const gelistet = useCallback((p) => imDienst(p, d0) || !!p.austritt || eintrittFehlt(p) || kuenftig(p), [d0, kuenftig]);
-  const eintrittText = useCallback((p) => (kuenftig(p) ? `Eintritt am ${kuenftigerBeginn(p, d0).split("-").reverse().join(".")}` : ""), [kuenftig, d0]);
+  const eintrittText = useCallback((p) => (kuenftig(p) ? `Eintritt am ${kuenftig(p).split("-").reverse().join(".")}` : ""), [kuenftig]);
 
   /* O(1)-Nachschlage-Maps statt O(N·E) / O(N·Q) inside Render-Schleifen. */
   const einheitMap = useMemo(() => new Map((m.einheiten || []).map((x) => [x.id, x])), [m.einheiten]);
@@ -132,7 +132,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   /* Bestandskennzahlen einmalig memoisieren (statt mehrfachem Filter auf 500–5000 MA je Render). */
   const anzahlImDienst = useMemo(() => m.personen.filter((p) => imDienst(p, d0)).length, [m.personen, d0]);
   const gelistetePersonen = useMemo(() => m.personen.filter(gelistet), [m.personen, gelistet]);
-  const anzahlAktiveGelistet = useMemo(() => gelistetePersonen.filter((p) => !p.austritt).length, [gelistetePersonen]);
+  const anzahlAktiveGelistet = useMemo(() => gelistetePersonen.filter((p) => !ausgetretenAm(p, d0)).length, [gelistetePersonen, d0]);
 
   /* Datenreview PR #130 (1): Ohne Eintritt ist eine Person an keinem Tag im Dienst — sie bleibt trotzdem in
      der Liste (sonst wäre sie unauffindbar und ihr Eintritt nicht nachzutragen).
@@ -141,9 +141,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     const s = such.trim().toLowerCase();
     return gelistetePersonen
       .filter((p) => personAmStandort(m, p, standortId, stichtag(p)))
-      .filter((p) => filter === "alle" ? true : filter === "aus" ? !!p.austritt : einheitAm(p, stichtag(p)) === filter)
+      .filter((p) => filter === "alle" ? true : filter === "aus" ? ausgetretenAm(p, d0) : einheitAm(p, stichtag(p)) === filter)
       .filter((p) => (s ? `${p.vorname} ${p.nachname}`.toLowerCase().includes(s) : true));
-  }, [m, gelistetePersonen, filter, such, standortId, stichtag]);
+  }, [m, gelistetePersonen, filter, such, standortId, stichtag, d0]);
   const fenster = useListenFenster(gefiltert.length, LISTEN_SCHWELLE, `${standortId}|${filter}|${such}`);
   const zeilen = useMemo(() => gefiltert.slice(0, fenster.zeigen)
     .map((p) => ({ p, url: urlaubskonto(m, p, jahr), kto: stundenkonto(m, p, ym), nacht: nachtJahr(m, p, jahr) })),
@@ -306,10 +306,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             return (
               <div key={p.id} className="karte kachel-karte karte-hover" {...klickbar(() => oeffnePerson(p.id))} style={{ cursor: "pointer" }}>
                 <div className="kachel-karte-kopf">
-                  <Avatar person={p} style={{ opacity: p.austritt ? .45 : 1 }} />
+                  <Avatar person={p} style={{ opacity: ausgetretenAm(p, d0) ? .45 : 1 }} />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 15, fontWeight: 640 }}>{p.vorname} {p.nachname}</div>
-                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ${p.austritt < d0 ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}{kuenftig(p) ? ` · ${eintrittText(p)}` : ""}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ${ausgetretenAm(p, d0) ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}{kuenftig(p) ? ` · ${eintrittText(p)}` : ""}</div>
                   </div>
                   <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
                 </div>
@@ -339,11 +339,11 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
               <td {...klickbar(() => oeffnePerson(p.id))}
                 style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  <Avatar person={p} style={{ opacity: p.austritt ? .45 : 1 }} />
+                  <Avatar person={p} style={{ opacity: ausgetretenAm(p, d0) ? .45 : 1 }} />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 550, opacity: p.austritt ? .5 : 1 }}>
+                    <div style={{ fontSize: 14, fontWeight: 550, opacity: ausgetretenAm(p, d0) ? .5 : 1 }}>
                       {p.nachname}, {p.vorname}</div>
-                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ${p.austritt < d0 ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}{kuenftig(p) ? `${p.funktion ? " · " : ""}${eintrittText(p)}` : ""}</div>
+                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ${ausgetretenAm(p, d0) ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}{kuenftig(p) ? `${p.funktion ? " · " : ""}${eintrittText(p)}` : ""}</div>
                   </div>
                 </div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</td>
