@@ -54,7 +54,7 @@ export const HINWEIS_TITEL = {
   offeneSchicht: "Offene Schicht",
   tauschAngebot: "Tauschangebot",
   urlaubVerfaellt: "Hinweis zum Urlaub",
-  nachweisLaeuftAb: "Nachweis läuft ab",
+  /* Datenschutz (mail-push-produktion): nachweisLaeuftAb bleibt auf „Neue Mitteilung“ (kein Qualifikationshinweis nach außen). */
   zeitFehlt: "Zeiten offen",
   aushang: "Neuer Aushang",
   uebergabeFehlt: "Übergabe fehlt",

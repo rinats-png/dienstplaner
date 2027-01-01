@@ -57,7 +57,7 @@ function refBesetzung(m, d) {
       e.qual = Object.entries(mq || {}).flatMap(([qid, n]) => {
         if (n === undefined || n === null || n === 0) return [];
         if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return [{ qid, noetig: n, ist: 0, ok: false, offen: true }];
-        const ist = e.personen.filter((p) => qualGueltig(m, p, qid, d)).length;
+        const ist = e.personen.filter((p) => qualGueltig(m, p, qid)).length;
         return [{ qid, noetig: n, ist, ok: ist >= n }];
       });
     }

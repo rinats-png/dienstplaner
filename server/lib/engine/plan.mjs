@@ -355,7 +355,7 @@ export function besetzung(m, d) {
       e.qual = Object.entries(mq || {}).flatMap(([qid, n]) => {
         if (n === undefined || n === null || n === 0) return [];
         if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist: 0, ok: false, offen: true }]);
-        const ist = e.personen.filter((p) => qualGueltig(m, p, qid, d)).length;
+        const ist = e.personen.filter((p) => qualGueltig(m, p, qid)).length;
         return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist, ok: ist >= n }]);
       });
     }

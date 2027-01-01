@@ -34,7 +34,7 @@ const zahlVon = (s) => { const t = String(s ?? "").trim().replace(",", "."); ret
 const datumVon = (s) => (typeof s === "string" && s.length >= 10 ? fDatum(s.slice(0, 10)) : "—");
 const artText = (a) => ART_TEXT[a] || "Urlaub";
 const ereignisseVon = (m, pid) => { const k = m[KONTEN_FELD] && m[KONTEN_FELD][pid]; return k && Array.isArray(k.ereignisse) ? k.ereignisse : []; };
-const fuerAlle = (rolle) => rolle !== "betriebsrat";
+const fuerAlle = (rolle) => rolle !== "betriebsrat" && rolle !== "subplaner";
 /* Stand über alle Posten: mehr genommen als vorhanden zählt ab (r.rest summiert nur die offenen Posten). */
 const saldo = (r) => r.posten.reduce((s, p) => s + p.rest, 0);
 

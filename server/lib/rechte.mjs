@@ -4648,10 +4648,10 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
               : (meinName && typeof e.von === "string" && e.von.trim() === meinName)));
           if (fN.length > fV.length && bereitsFreigegeben)
             return nein("Jede Genehmigungsstufe muss von einer anderen Person erteilt werden.");
-          const eigeneFreigabe = { von: meinName, ...(ichId ? { vonId: ichId } : {}), zeit: jetztText() };
+          const eigeneFreigabe = { von: meinName, zeit: jetztText() };
           const freigaben = fN.length > fV.length
             ? [...fV, eigeneFreigabe]
-            : (vorher.typ === "tausch" && noetig === 1 && fV.length === 0 && x.status === "genehmigt" && vorher.status !== "genehmigt"
+            : (noetig === 1 && fV.length === 0 && x.status === "genehmigt" && vorher.status !== "genehmigt"
               ? [eigeneFreigabe]
               : fV);
           const eindeutigePersonen = new Set(freigaben.map((e) => e && typeof e === "object"

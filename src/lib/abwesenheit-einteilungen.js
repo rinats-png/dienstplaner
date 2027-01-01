@@ -51,6 +51,7 @@ function hindernis(sitz, m, p, tag) {
 export function einteilungenImZeitraum(sitz, m, pid, von, bis, { amBefund = false } = {}) {
   const p = (m.personen || []).find((x) => String(x.id) === String(pid));
   if (!p) return [];
+  const s = sitz && !sitz.mandant && m ? { ...sitz, mandant: m } : sitz;
   const vorne = `${pid}|`;
   return Object.entries(m.abweichungen || {})
     .filter(([key, wert]) => wert && wert !== "-" && key.startsWith(vorne))
@@ -58,7 +59,7 @@ export function einteilungenImZeitraum(sitz, m, pid, von, bis, { amBefund = fals
     .filter((z) => z.tag >= von && z.tag <= bis)
     .sort((a, b) => (a.tag < b.tag ? -1 : 1))
     .map((z) => ({ pid, tag: z.tag, dienstId: z.dienstId, danach: planDienst(m, p, z.tag, einheitAm(p, z.tag)) || "-",
-      hindernis: hindernis(sitz, m, p, z.tag) || (!amBefund && vorGestern(z.tag) ? "vergangen" : null) }));
+      hindernis: hindernis(s, m, p, z.tag) || (!amBefund && vorGestern(z.tag) ? "vergangen" : null) }));
 }
 
 /** Entfernt genau diese Einteilungen (rein). Was inzwischen anders ist oder in einem abgeschlossenen Monat liegt, bleibt. */

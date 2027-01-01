@@ -170,7 +170,7 @@ export function AusfallketteLeitstand({ sitz, akt, gehZu = null, initialKetten =
 
       {ketten.length === 0 ? (
         <CrystalHinweisKompakt
-          titel={!ausfallketteAktiv && initialKetten === null ? "Automatische Ausfallkette ausgeschaltet" : "Keine automatische Kette aktiv"}
+          titel="Keine automatische Kette aktiv"
           detailsLabel="Ablauf"
         >
           {!ausfallketteAktiv && initialKetten === null

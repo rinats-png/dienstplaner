@@ -144,6 +144,51 @@ function nurS34aKonfliktNachrichten(altM, neuM, neueIds, optionen = {}) {
   return true;
 }
 
+const ADRESS_AEND_KEYS = Object.freeze(["nach", "personId", "von", "zeit"]);
+const ADRESS_AEND_MAX = 200;
+const normMailImport = (v) => (typeof v === "string" ? v.trim() || null : null);
+
+/** SI-01: Erlaubt in `adressAenderungen` ausschließlich vorangestellte Serververmerke aus geplanten E-Mail-Aktualisierungen. */
+function nurGeplanteAdressAenderungen(altM, neuM, plan) {
+  const altRoh = altM && altM.adressAenderungen;
+  const neuRoh = neuM && neuM.adressAenderungen;
+  if (altRoh !== undefined && altRoh !== null && !Array.isArray(altRoh)) return false;
+  if (!Array.isArray(neuRoh)) return false;
+  const geplanteMailIds = new Set(
+    ((plan && Array.isArray(plan.aktualisieren)) ? plan.aktualisieren : [])
+      .filter((a) => a && Array.isArray(a.aenderungen) && a.aenderungen.some((ae) => ae && ae.feld === "email"))
+      .map((a) => String(a.personId)),
+  );
+  if (geplanteMailIds.size === 0) return false;
+  const altNachId = new Map(((altM && Array.isArray(altM.personen)) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const erwartet = [];
+  for (const p of ((neuM && Array.isArray(neuM.personen)) ? neuM.personen : [])) {
+    if (!istObjekt(p)) continue;
+    const altP = altNachId.get(String(p.id));
+    if (!altP || altP.anonym === true || p.anonym === true) continue;
+    const altMail = normMailImport(altP.email);
+    const neuMail = normMailImport(p.email);
+    if (altMail !== neuMail) {
+      if (!geplanteMailIds.has(String(altP.id))) return false;
+      erwartet.push({ personId: altP.id, von: altMail, nach: neuMail });
+    }
+  }
+  if (erwartet.length === 0) return false;
+  const altList = Array.isArray(altRoh) ? altRoh : [];
+  const sollLen = Math.min(ADRESS_AEND_MAX, erwartet.length + altList.length);
+  if (neuRoh.length !== sollLen) return false;
+  const vorabLen = Math.min(ADRESS_AEND_MAX, erwartet.length);
+  for (let i = 0; i < vorabLen; i++) {
+    const e = neuRoh[i];
+    const s = erwartet[i];
+    if (!istObjekt(e) || !gleicherSchluesselSatz(e, ADRESS_AEND_KEYS)) return false;
+    if (e.personId !== s.personId || e.von !== s.von || e.nach !== s.nach) return false;
+    if (typeof e.zeit !== "string" || !ISO_Z_MUSTER.test(e.zeit) || Number.isNaN(Date.parse(e.zeit))) return false;
+  }
+  const j = (x) => JSON.stringify(x ?? null);
+  return j(neuRoh.slice(vorabLen)) === j(altList.slice(0, ADRESS_AEND_MAX - vorabLen));
+}
+
 /** Hat sich im Betrieb nur geändert, was der Plan vorsieht? */
 export function nurGeplant(altM, neuM, plan, neueIds, optionen = {}) {
   const j = (x) => JSON.stringify(x ?? null);
@@ -151,6 +196,7 @@ export function nurGeplant(altM, neuM, plan, neueIds, optionen = {}) {
   for (const k of schluessel) {
     if (BETRIEB_GEAENDERT_ERLAUBT.has(k) || j(altM[k]) === j(neuM[k])) continue;
     if (k === "nachrichten" && nurS34aKonfliktNachrichten(altM, neuM, neueIds, optionen)) continue;
+    if (k === "adressAenderungen" && nurGeplanteAdressAenderungen(altM, neuM, plan)) continue;
     return `Feld ${k}`;
   }
   const erlaubtP = new Set([...neueIds, ...plan.aktualisieren.map((a) => a.personId)]);
