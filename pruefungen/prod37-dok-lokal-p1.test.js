@@ -635,7 +635,7 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
     expect(postLokal.daten.dsfaHinweis).toBeNull();
   });
 
-  it("W22-06 Audit-Abschlüsse: OCR_METADATEN_HINWEIS, Polyglot-Parität und AltplanUploadKarte-Fehlerbehandlung", async () => {
+  it("W22-06 Audit-Abschlüsse: OCR_METADATEN_HINWEIS, Polyglot-Parität und AltplanUploadPanel-Fehlerbehandlung", async () => {
     // 1. Bild-Metadaten-Abbruch vor OCR wird transparent statt als 'Sidecar nicht erreichbar' gemeldet
     process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL = "true";
     const hMeta = uploadMod.erzeugeAltplanUploadHandler({
@@ -693,8 +693,8 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
       expect(dateiPruefen({ mime: "application/pdf", bytes: pdf }), payload).toEqual({ ok: false, code: "UPLOAD_AKTIV" });
     }
 
-    // 3. AltplanUploadKarte.jsx gibt feste Meldungen für DSFA/Aktiv/Metadaten/Format zurück und fällt bei {} sauber zurück
-    const { standardDateiHochladen } = await import("../src/komponenten/AltplanUploadKarte.jsx");
+    // 3. AltplanUploadPanel.jsx gibt feste Meldungen für DSFA/Aktiv/Metadaten/Format zurück und fällt bei {} sauber zurück
+    const { standardDateiHochladen } = await import("../src/ansichten/AltplanUploadPanel.jsx");
     const origFetch = globalThis.fetch;
     try {
       for (const [status, code, teil] of [
@@ -716,7 +716,7 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
     }
   });
 
-  it("W23-02 #7: CENTRIC_DOK_DSFA_FREIGABE-Vertrag (Adapter dsfaFreigabe=false) & DSFA-Vorbehalt-Banner (320px-sicher) auf AltplanUploadKarte & AltplanUploadPanel", async () => {
+  it("W23-02 #7: CENTRIC_DOK_DSFA_FREIGABE-Vertrag (Adapter dsfaFreigabe=false) & DSFA-Vorbehalt-Banner (320px-sicher) auf AltplanUploadPanel", async () => {
     // 1. Nicht-lokaler Handler bei CENTRIC_DOK_DSFA_FREIGABE="true": ALTPLAN_UPLOAD_AN=false, Adapter bleiben dsfaFreigabe=false, POST -> 404
     process.env.CENTRIC_DOK_DSFA_FREIGABE = "true";
     delete process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL;
@@ -748,10 +748,9 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
     expect(postAus.http).toBe(404);
     expect(postAus.daten.code).toBe("UPLOAD_AUS");
 
-    // 2. DSFA-Vorbehalt-Banner in AltplanUploadKarte & AltplanUploadPanel (SSR + 320px-Umbruchschutz)
+    // 2. DSFA-Vorbehalt-Banner in AltplanUploadPanel (SSR + 320px-Umbruchschutz)
     const { createElement: h } = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
-    const { AltplanUploadKarte } = await import("../src/komponenten/AltplanUploadKarte.jsx");
     const { AltplanUploadPanel } = await import("../src/ansichten/AltplanUploadPanel.jsx");
     const statusVorbehalt = {
       aktiviert: true,
@@ -766,30 +765,24 @@ describe("PROD-37 (3): altplan-upload.mjs Env-Schalter & Timeout-Verdrahtung", (
       clamavAktiv: false,
       ocrBereit: false,
     };
-    const htmlKarte = renderToStaticMarkup(h(AltplanUploadKarte, { initialStatus: statusVorbehalt, rolle: "leitung" }));
-    expect(htmlKarte).toContain("DSFA-Vorbehalt:");
-    expect(htmlKarte).toContain(uploadMod.DSFA_LOKAL_VORBEHALT_HINWEIS);
-    expect(htmlKarte).toContain("overflow-wrap:anywhere");
-    expect(htmlKarte).toContain("max-width:100%");
-    expect(htmlKarte).toContain("box-sizing:border-box");
-
-    const htmlKarteFrei = renderToStaticMarkup(h(AltplanUploadKarte, {
-      initialStatus: { ...statusVorbehalt, dsfaFreigabe: true, dsfaLokalVorbehalt: false, dsfaHinweis: null },
-      rolle: "leitung",
-    }));
-    expect(htmlKarteFrei).not.toContain("DSFA-Vorbehalt:");
-
-    const htmlKarteGesperrt = renderToStaticMarkup(h(AltplanUploadKarte, {
-      initialStatus: { ...statusVorbehalt, bereit: false, uploadBereit: false, lokalBereit: false, offeneTore: ["E-26"] },
-      rolle: "leitung",
-    }));
-    expect(htmlKarteGesperrt).toContain("DSFA E-26 ausstehend");
-    expect(htmlKarteGesperrt).not.toContain("DSFA-Vorbehalt:");
-
     const htmlPanel = renderToStaticMarkup(h(AltplanUploadPanel, { initialStatus: statusVorbehalt, rolle: "leitung" }));
     expect(htmlPanel).toContain("DSFA-Vorbehalt:");
+    expect(htmlPanel).toContain(uploadMod.DSFA_LOKAL_VORBEHALT_HINWEIS);
     expect(htmlPanel).toContain("overflow-wrap:anywhere");
     expect(htmlPanel).toContain("max-width:100%");
     expect(htmlPanel).toContain("box-sizing:border-box");
+
+    const htmlPanelFrei = renderToStaticMarkup(h(AltplanUploadPanel, {
+      initialStatus: { ...statusVorbehalt, dsfaFreigabe: true, dsfaLokalVorbehalt: false, dsfaHinweis: null },
+      rolle: "leitung",
+    }));
+    expect(htmlPanelFrei).not.toContain("DSFA-Vorbehalt:");
+
+    const htmlPanelGesperrt = renderToStaticMarkup(h(AltplanUploadPanel, {
+      initialStatus: { ...statusVorbehalt, bereit: false, uploadBereit: false, lokalBereit: false, offeneTore: ["E-26"] },
+      rolle: "leitung",
+    }));
+    expect(htmlPanelGesperrt).toContain("DSFA E-26 ausstehend");
+    expect(htmlPanelGesperrt).not.toContain("DSFA-Vorbehalt:");
   });
 });

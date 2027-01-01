@@ -30,10 +30,10 @@ vi.mock("../src/icons/CentricIcon.jsx", () => ({
 }));
 
 import {
-  AltplanUploadKarte,
+  AltplanUploadPanel,
   standardDateiHochladen,
   standardDateiVerwerfen,
-} from "../src/komponenten/AltplanUploadKarte.jsx";
+} from "../src/ansichten/AltplanUploadPanel.jsx";
 
 const WIRT = "127.0.0.1:3000";
 const pdf = () => Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF", "latin1");
@@ -319,13 +319,13 @@ describe("POST /api/altplan-upload mit lokalem 0-€-Adapter & Werkzeugsonde", (
   });
 });
 
-describe("AltplanUploadKarte — Werkzeugmeldungen & Standard-HTTP-Transport", () => {
+describe("AltplanUploadPanel — Werkzeugmeldungen & Standard-HTTP-Transport", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it("rendert feste Werkzeugmeldungen bei fehlenden lokalen Hilfsprogrammen", () => {
-    const html = renderToStaticMarkup(h(AltplanUploadKarte, {
+    const html = renderToStaticMarkup(h(AltplanUploadPanel, {
       initialStatus: {
         aktiviert: false,
         bereit: false,

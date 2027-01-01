@@ -21,7 +21,6 @@ import {
 import { AltplanVorschau, altplanGruppen, NICHT_ERKANNT } from "../src/komponenten/altplan-vorschau.jsx";
 import { AltplanVergleich, baueSammelkorrekturVorschau } from "../src/komponenten/altplan-vergleich.jsx";
 import { AltplanUploadPanel } from "../src/ansichten/AltplanUploadPanel.jsx";
-import { AltplanUploadKarte } from "../src/komponenten/AltplanUploadKarte.jsx";
 import { altplanVorschau } from "../src/speicher.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -364,10 +363,10 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(panelOhneRolle).not.toContain("data-altplan-ergebnis");
     expect(panelOhneRolle).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
 
-    const karteOhneRolle = renderToStaticMarkup(h(AltplanUploadKarte, {
+    const panelBereitOhneRolle = renderToStaticMarkup(h(AltplanUploadPanel, {
       initialStatus: { aktiviert: true, bereit: true, offeneTore: [] },
     }));
-    expect(karteOhneRolle).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
+    expect(panelBereitOhneRolle).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
 
     const panelMitAbgelaufenemEntwurf = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
@@ -377,14 +376,12 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
     expect(panelMitAbgelaufenemEntwurf).not.toContain("data-altplan-ergebnis");
     expect(panelMitAbgelaufenemEntwurf).not.toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
 
-    for (const rel of ["src/ansichten/AltplanUploadPanel.jsx", "src/komponenten/AltplanUploadKarte.jsx"]) {
-      const src = readFileSync(path.join(wurzel, rel), "utf8");
-      expect(src, rel).toContain("genRef.current !== meinGen");
-      expect(src, rel).toContain("statusGenRef.current !== meinStatusGen");
-      expect(src, rel).toContain("uploadAbgelaufen");
-      expect(src, rel).toContain("sitzungAbgelaufen");
-      expect(src, rel).toContain('effektiveRolle === "leitung"');
-    }
+    const panelSrc = readFileSync(path.join(wurzel, "src/ansichten/AltplanUploadPanel.jsx"), "utf8");
+    expect(panelSrc).toContain("genRef.current !== meinGen");
+    expect(panelSrc).toContain("statusGenRef.current !== meinStatusGen");
+    expect(panelSrc).toContain("uploadAbgelaufen");
+    expect(panelSrc).toContain("sitzungAbgelaufen");
+    expect(panelSrc).toContain('effektiveRolle === "leitung"');
   });
 
   it("ALT-06 § 5: AltplanVorschau zeigt opt-in Merken-Schalter (aus) sowie neuBestaetigen-Warnung und ausMapping-Zähler", () => {
@@ -513,7 +510,7 @@ describe("ALT-07 Crystal-Vergleich, Datenschutz, Vollständigkeit & Zugriffsschu
 
   it("ALT-07: Mobile 390px Reflow- & Crystal-1.5-Regeln sowie handler-wegfall-sichere Aktionsnormalisierung", () => {
     const vergleichSrc = readFileSync(path.join(wurzel, "src/komponenten/altplan-vergleich.jsx"), "utf8");
-    const uploadSrc = readFileSync(path.join(wurzel, "src/komponenten/AltplanUploadKarte.jsx"), "utf8");
+    const uploadSrc = readFileSync(path.join(wurzel, "src/ansichten/AltplanUploadPanel.jsx"), "utf8");
     const vorschauSrc = readFileSync(path.join(wurzel, "src/komponenten/altplan-vorschau.jsx"), "utf8");
     expect(vergleichSrc).toContain("@media (max-width: 599px)");
     expect(vergleichSrc).toContain(".apv-sammel-feld{flex:1 1 100%;}");

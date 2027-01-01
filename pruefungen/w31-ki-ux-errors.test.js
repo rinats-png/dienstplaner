@@ -6,7 +6,7 @@
      429 (mit und ohne strukturierten `code`/`grund`), 503, 504
    - AbortError / TimeoutError (inkl. gesehenAusfuehren)
    - GATE_GESCHLOSSEN und KI_KONTINGENT ohne Daten-/Code-Leaks
-   - Doku-/Text-Hygiene (AltplanUploadKarte ohne ZDR, gemini-katalog-Kommentar)
+   - Doku-/Text-Hygiene (AltplanUploadPanel ohne ZDR, gemini-katalog-Kommentar)
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -179,8 +179,8 @@ describe("W31-04: Einheitliches Fehlermapping aller 6 aktiven KI-Karten", () => 
 });
 
 describe("W31-04: Doku- & Text-Hygiene", () => {
-  it("AltplanUploadKarte TOR_TEXTE['BE-02'] suggeriert kein ZDR", () => {
-    const src = readFileSync(path.join(WURZEL, "src/komponenten/AltplanUploadKarte.jsx"), "utf8");
+  it("AltplanUploadPanel TOR_TEXTE['BE-02'] suggeriert kein ZDR", () => {
+    const src = readFileSync(path.join(WURZEL, "src/ansichten/AltplanUploadPanel.jsx"), "utf8");
     const m = /"BE-02":\s*"([^"]+)"/.exec(src);
     expect(m).not.toBeNull();
     expect(m[1]).not.toMatch(/\bZDR\b/i);
