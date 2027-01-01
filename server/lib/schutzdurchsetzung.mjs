@@ -82,6 +82,8 @@ import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDi
   landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder,
   imSchichtdienstAm } from "./fachpruefung.mjs";
 import { hatVerbindlicheModulregeln } from "./branchenbefunde.mjs";
+import { vorgabenBefunde, neuesVorgabenBudget } from "./vorgabenwirkung.mjs";
+import { abwArt } from "./engine/plan.mjs";
 
 /** Wie weit der Server mittelbare Änderungen voraus nachrechnet (Tage ab heute). */
 export const SCHUTZ_HORIZONT_TAGE = 120;
@@ -229,9 +231,23 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
   };
   const alleinOhnePartner = (p, d, daId) => !(tag(d).get(String(daId)) || [])
     .some((x) => String(x.id) !== String(p.id) && !(x.einschraenkungen && x.einschraenkungen.keinAlleindienst));
+  /** Art der vorrangigen Abwesenheit am Tag (oder null) — wie abwesenheitAm in engine/plan.mjs für vorgabenBefunde. */
+  const abwesendAm = (p, d) => {
+    const l = fehlt.get(String(p.id));
+    if (!l) return null;
+    let best = null, bestRang = -1;
+    for (let i = 0; i < l.length; i += 1) {
+      const a = l[i];
+      if (a.von <= d && a.bis >= d) {
+        const r = abwArt(a.art).rang;
+        if (!best || r > bestRang) { best = a; bestRang = r; }
+      }
+    }
+    return best ? best.art : null;
+  };
   /** Die Tage mit ausdrücklicher Einteilung einer Person (aufsteigend). */
   const abwTage = (p) => [...((abw.get(String(p.id)) || new Map()).keys())].sort();
-  return { am, geplant, tag, alleinOhnePartner, abwTage };
+  return { am, geplant, tag, alleinOhnePartner, abwTage, abwesendAm };
 }
 
 /**
@@ -657,6 +673,11 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
   const rN = yield* planrechner(mNeu, personenNeu, zeitUm, weiter);
   const hatVerbAlt = hatVerbindlicheModulregeln(mAlt);
   const hatVerbNeu = hatVerbindlicheModulregeln(mNeu);
+  /* S2-19: Aktive interne Muss-Vorgaben serverseitig autoritativ mit festem Rechenbudget prüfen (bestätigungspflichtige Achtung). */
+  const hatMussVorgaben = (m) => Array.isArray(m.vorgaben) && m.vorgaben.some((v) => istObjekt(v) && v.status === "aktiv" && v.staerke === "muss");
+  const hatMussAlt = hatMussVorgaben(mAlt);
+  const hatMussNeu = hatMussVorgaben(mNeu);
+  const vorgabenBudget = hatMussAlt || hatMussNeu ? neuesVorgabenBudget() : undefined;
   const personenImDienstVon = (rechner, menge) => (tag, daId) => {
     const out = [];
     for (const px of menge) if (String(rechner.am(px, tag) || "") === String(daId)) out.push(px);
@@ -766,7 +787,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       /* je Tag des Umfelds: derselbe Dienst mit derselben Dienstart? */
       /* je Tag nachgeben können (Review HOCH 2): eine Person kostet sonst bis zu 20 ms */
       let gleichAm = null;
-      if (personGleich && vorgabenGleich && !allein) {
+      if (personGleich && vorgabenGleich && !allein && !hatMussNeu) {
         gleichAm = [];
         for (const d of umfeld) {
           if (zeitUm()) { yield; weiter(); }
@@ -848,13 +869,27 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     }
     if (!hatZeiten(da)) return null;
     zaehler.geprueft++;
-    const neu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehltBefund(b) && b.regel !== S34A_REGEL);
-    if (!neu.length) return null;
+    const fachNeu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehltBefund(b) && b.regel !== S34A_REGEL);
+    const vorgNeu = hatMussNeu
+      ? vorgabenBefunde(mNeu, p, d, da, { dienstAm: rN.am, einheitAm, abwesendAm: rN.abwesendAm, budget: vorgabenBudget })
+          .filter((b) => zaehltBefund(b))
+      : [];
+    if (!fachNeu.length && !vorgNeu.length) return null;
     const pid = String(p.id);
     const pA = altNach.get(pid);
     const idA = pA ? rA.am(pA, d) : null;
     const daA = idA ? daAlt.get(String(idA)) : null;
-    const vorher = new Set(pA && daA && hatZeiten(daA) ? einteilungsBefunde(mAlt, pA, daA, d, kA).map((b) => b.regel) : []);
+    const altHatDienst = !!(pA && daA && hatZeiten(daA));
+    const vorher = new Set(altHatDienst ? einteilungsBefunde(mAlt, pA, daA, d, kA).map((b) => b.regel) : []);
+    let vorgNeuOffen = vorgNeu;
+    if (vorgNeu.length && altHatDienst && hatMussAlt) {
+      const vorgVorher = new Set(vorgabenBefunde(mAlt, pA, d, daA, { dienstAm: rA.am, einheitAm, abwesendAm: rA.abwesendAm, budget: vorgabenBudget })
+        .filter((b) => zaehltBefund(b))
+        .map((b) => b.regelId || b.regel));
+      vorgNeuOffen = vorgNeu.filter((b) => !vorgVorher.has(b.regelId || b.regel));
+    }
+    const neu = vorgNeuOffen.length ? [...fachNeu, ...vorgNeuOffen] : fachNeu;
+    if (!neu.length) return null;
     /* Nachprüfung 9717ddf (M2, Schutzpflicht): Dieselbe Einteilung wie vorher,
        nur die Schutzangaben der Person haben sich geändert — gespeichert wird
        immer; die Einteilung kommt in die Konfliktliste (Mitteilung an Planung
@@ -866,7 +901,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe,
       text: b.regel === ABS2_ENTFAELLT_REGEL ? b.text   // dort: welcher Ausgleich (nur Tage)
         : (b.regel === "ruhezeitGesetz" && b.quelle === "§ 13 JArbSchG" ? "gesetzliche Mindestruhezeit unterschritten" : neutralerText(b.regel))
-          + (b.ausgleichFehlt ? ` — ${b.ausgleichFehlt}` : "") });
+          + ("ausgleichFehlt" in b && b.ausgleichFehlt ? ` — ${b.ausgleichFehlt}` : "") });
     /* Review M2: dieselbe Einteilung wie vorher, die Person hat sich (nicht nur im Schutz) geändert. */
     if (pA && String(idA) === String(id) && !gleich(pA, p) && funde.has(`${pid}|${d}`)) funde.get(`${pid}|${d}`).bestehend = true;
     return null;

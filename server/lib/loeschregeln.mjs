@@ -23,7 +23,7 @@
    ========================================================================== */
 import { MODULDATEN_AUFBEWAHRUNG, MODULPROTOKOLL_FRIST } from "./branchenmodule.mjs";
 import { regelGeprueft } from "./regelstatus.mjs";
-import { LOHNUNTERLAGEN_AUFBEWAHRUNG, UEBERGABEN_AUFBEWAHRUNG } from "./aufbewahrung.mjs";
+import { LOHNUNTERLAGEN_AUFBEWAHRUNG, UEBERGABEN_AUFBEWAHRUNG, fristen } from "./aufbewahrung.mjs";
 
 export const LOESCHREGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
 
@@ -209,4 +209,79 @@ export function regelRegister(regeln, heute) {
 /** Alle Regeln bestätigt — nur für Prüfungen und die Zählvorschau („was löschte der Lauf, wäre alles bestätigt?“). */
 export function alleBestaetigt(regeln = LOESCHREGELN) {
   return Object.freeze(Object.fromEntries(Object.entries(regeln).map(([n, r]) => [n, Object.freeze({ ...r, status: "bestaetigt" })])));
+}
+
+const QUELLEN_REGELNAMEN = Object.freeze(["moduldaten", "modulprotokoll", "lohnunterlagen", "uebergaben"]);
+const REGELFRIST_ZUORDNUNG = Object.freeze([
+  ["plandaten", "plandatenMonate"],
+  ["stammdaten", "stammdatenMonate"],
+  ["gruende", "gruendeMonate"],
+]);
+
+/**
+ * Extrahiert die Regelstatus-Quellen (`moduldaten`, `modulprotokoll`, `lohnunterlagen`, `uebergaben`) einer Tafel
+ * für `vorschau(..., { regeln })` und `raeumen(..., { regeln })`.
+ * Ist ein Eintrag explizit auf `status === "vorlaeufig"` zurückgestuft, wird `pruefstatus: "vorlaeufig"` erzwungen.
+ * @param {Record<string, any>} tafel
+ */
+export function regelnFuer(tafel) {
+  const t = tafel && typeof tafel === "object" ? tafel : {};
+  /** @type {Record<string, any>} */
+  const aus = {};
+  for (const name of QUELLEN_REGELNAMEN) {
+    const r = t[name];
+    if (!r || typeof r !== "object" || !r.quelle || typeof r.quelle !== "object") continue;
+    aus[name] = r.status === "vorlaeufig" && r.quelle.pruefstatus !== "vorlaeufig"
+      ? { ...r.quelle, pruefstatus: "vorlaeufig" }
+      : r.quelle;
+  }
+  return aus;
+}
+
+/**
+ * Wendet optionale `regelfristMonate`-Untergrenzen einer Tafel (`plandaten`, `stammdaten`, `gruende`) temporär für
+ * die Berechnung in `vorschau()`/`raeumen()` an (nie als Kürzung, immer `Math.max(betriebFrist, regelfristMonate)`).
+ * Hat keine Regel eine höhere Untergrenze, wird exakt dieselbe Referenz `m` zurückgegeben.
+ * @param {any} m
+ * @param {Record<string, any>} tafel
+ */
+export function mandantMitRegelfristen(m, tafel) {
+  if (!m || typeof m !== "object" || !tafel || typeof tafel !== "object") return m;
+  const basis = fristen(m);
+  let geaendert = false;
+  const altAufb = m.aufbewahrung && typeof m.aufbewahrung === "object" && !Array.isArray(m.aufbewahrung) ? m.aufbewahrung : {};
+  const aufb = { ...altAufb, ...basis };
+  for (const [regelName, feld] of REGELFRIST_ZUORDNUNG) {
+    const r = tafel[regelName];
+    const minMonate = r && typeof r === "object" && Number.isInteger(r.regelfristMonate) && r.regelfristMonate >= 1
+      ? r.regelfristMonate
+      : null;
+    if (minMonate !== null && minMonate > basis[feld]) {
+      aufb[feld] = minMonate;
+      geaendert = true;
+    }
+  }
+  return geaendert ? { ...m, aufbewahrung: aufb } : m;
+}
+
+/**
+ * Stellt nach `raeumen(mandantMitRegelfristen(m, tafel), ...)` die ursprünglichen Fristeinstellungen des Betriebs
+ * wieder her, während `zuletztGeraeumt` und `zuletztGesperrt` aus dem Räumlauf erhalten bleiben.
+ * @param {any} geraeumtMandant
+ * @param {any} originalMandant
+ */
+export function aufbewahrungNachRaeumen(geraeumtMandant, originalMandant) {
+  if (!geraeumtMandant || !originalMandant || geraeumtMandant === originalMandant) return geraeumtMandant;
+  const origFristen = fristen(originalMandant);
+  const gAufb = geraeumtMandant.aufbewahrung && typeof geraeumtMandant.aufbewahrung === "object"
+    ? geraeumtMandant.aufbewahrung
+    : {};
+  return {
+    ...geraeumtMandant,
+    aufbewahrung: {
+      ...origFristen,
+      ...(gAufb.zuletztGeraeumt ? { zuletztGeraeumt: gAufb.zuletztGeraeumt } : {}),
+      ...(Array.isArray(gAufb.zuletztGesperrt) && gAufb.zuletztGesperrt.length ? { zuletztGesperrt: gAufb.zuletztGesperrt } : {}),
+    },
+  };
 }

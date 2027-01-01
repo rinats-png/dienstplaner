@@ -12,6 +12,7 @@ import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { jahresuebersichtZeilen, jahresuebersichtSumme, jahresuebersichtAusgabe } from "../lib/jahresuebersicht.js";
 import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { lade } from "../lib/download.js";
+import { csvExportAudit } from "../speicher.js";
 import { grenzenText } from "../lib/zeitkonten.js";
 import { n1, n2, sgn } from "../lib/format.js";
 import { C } from "../farben.js";
@@ -36,7 +37,9 @@ export function JahresUebersicht({ sitz, m, jahr, einheitId }) {
   const ausgeben = () => {
     const a = jahresuebersichtAusgabe(sitz, m, jahr, einheitId);
     if (!a.ok) { setMeldung(a.meldung); return; }
-    setMeldung(lade(a.name, a.inhalt, "text/csv;charset=utf-8") ? a.meldung : "Die Datei konnte auf diesem Gerät nicht gespeichert werden.");
+    const ok = lade(a.name, a.inhalt, "text/csv;charset=utf-8");
+    if (ok) void csvExportAudit({ art: "jahresuebersicht", zeitraum: /^\d{4}$/.test(String(jahr)) ? String(jahr) : null, zeilen: zeilen.length });
+    setMeldung(ok ? a.meldung : "Die Datei konnte auf diesem Gerät nicht gespeichert werden.");
   };
   return (
     <div data-jahresuebersicht>

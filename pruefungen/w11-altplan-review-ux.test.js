@@ -8,8 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AltplanUploadPanel } from "../src/ansichten/AltplanUploadPanel.jsx";
-import { AltplanUploadKarte, uploadBewertungsHinweis } from "../src/komponenten/AltplanUploadKarte.jsx";
+import { AltplanUploadPanel, berechneUploadPruefstatus } from "../src/ansichten/AltplanUploadPanel.jsx";
 import { baueAltplanAnalyse } from "../server/funktionen/altplan.mjs";
 import { ALTPLAN_UPLOAD_AN } from "../server/funktionen/altplan-upload.mjs";
 
@@ -345,64 +344,101 @@ describe("W11-10: server/funktionen/altplan.mjs — baueAltplanAnalyse Vollstän
   });
 });
 
-describe("W11-10: AltplanUploadKarte.jsx — Render, Live-Region-Trennung & flache Zähler", () => {
+describe("W11-10: AltplanUploadPanel.jsx — Render, Live-Region-Trennung & flache Zähler", () => {
   it("rendert fail-closed für leitung ohne verschachtelte Live-Region und bewertet flache Zähler/quellreferenzenGekuerzt", () => {
-    const htmlGesperrt = renderToStaticMarkup(h(AltplanUploadKarte, {
+    const htmlGesperrt = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
       initialStatus: { aktiviert: false, bereit: false, offeneTore: ["scanner_daemon", "E-26", "BE-02"] },
     }));
-    expect(htmlGesperrt).toContain("Upload fail-closed gesperrt");
+    expect(htmlGesperrt).toContain("Upload derzeit gesperrt");
     expect(htmlGesperrt).toContain("Gesundheitsangaben");
     expect(htmlGesperrt).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
 
-    const htmlBereit = renderToStaticMarkup(h(AltplanUploadKarte, {
+    const htmlBereit = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
       initialStatus: { aktiviert: true, bereit: true, offeneTore: [] },
     }));
-    expect(htmlBereit).toContain("Bereit — Prüfung und Freigabe aktiv");
+    expect(htmlBereit).toContain("Lokal bereit — kein externer Dienst");
     expect(htmlBereit).not.toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
 
-    const karteSrc = lies("src/komponenten/AltplanUploadKarte.jsx");
-    expect(karteSrc).toContain("Es erfolgt keine automatische Übernahme in den Dienstplan.");
-    const eintragBlock = karteSrc.slice(karteSrc.indexOf("const bewertung = uploadBewertungsHinweis"));
-    expect(eintragBlock.indexOf('role="status"')).toBeGreaterThan(-1);
-    expect(eintragBlock.indexOf("</div>", eintragBlock.indexOf('role="status"'))).toBeLessThan(eintragBlock.indexOf("data-altplan-karte-befund"));
-    expect(karteSrc).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(karteSrc).not.toMatch(/transition\s*:\s*all/i);
-    expect(karteSrc).not.toMatch(/window\.(confirm|alert|prompt)\s*\(/);
+    const panelSrc = lies("src/ansichten/AltplanUploadPanel.jsx");
+    expect(panelSrc).toContain("Ein Produktivplan wird erst");
+    expect(panelSrc).toContain("nach ausdrücklicher Prüfung und Übernahme geändert.");
+    const ergebnisBlock = panelSrc.slice(panelSrc.indexOf("data-altplan-ergebnis"));
+    const statusStart = ergebnisBlock.indexOf('role="status"');
+    const ersterInnerClose = ergebnisBlock.indexOf("</div>", statusStart);
+    const statusEnde = ergebnisBlock.indexOf("</div>", ersterInnerClose + 6);
+    expect(statusStart).toBeGreaterThan(-1);
+    expect(statusEnde).toBeLessThan(ergebnisBlock.indexOf("data-altplan-fehler-hinweis"));
+    expect(statusEnde).toBeLessThan(ergebnisBlock.indexOf("data-altplan-warnung-hinweis"));
+    expect(panelSrc).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(panelSrc).not.toMatch(/transition\s*:\s*all/i);
+    expect(panelSrc).not.toMatch(/window\.(confirm|alert|prompt)\s*\(/);
 
-    expect(uploadBewertungsHinweis({
-      lokaleAuswertung: { plausibel: true, plausibilitaet: { plausibel: true, fehlerCodes: [], warnungCodes: [] } },
-    })).toBeNull();
-
-    expect(uploadBewertungsHinweis({
-      lokaleAuswertung: { plausibel: true, fehlerAnzahl: 1, warnungenAnzahl: 0 },
-    })).toEqual({ hatFehler: true, texte: [] });
-
-    expect(uploadBewertungsHinweis({
-      lokaleAuswertung: { plausibel: true, fehlerAnzahl: 0, warnungenAnzahl: 2 },
-    })).toEqual({ hatFehler: false, texte: [] });
-
-    expect(uploadBewertungsHinweis({
-      lokaleAuswertung: {
-        plausibel: false,
-        unbekanntePersonenAnzahl: 2,
-        plausibilitaet: { fehlerCodes: ["MEHRDEUTIGE_PERSON"], warnungCodes: [] },
-      },
-    })).toEqual({
-      hatFehler: true,
-      texte: ["Mehrdeutige Namenszuordnung(en)", "2 unbekannte Person(en)"],
+    expect(berechneUploadPruefstatus(
+      { plausibel: true },
+      { plausibel: true, fehlerCodes: [], warnungCodes: [] },
+      null,
+      [],
+      [],
+    )).toMatchObject({
+      hatFehler: false,
+      hatWarnung: false,
+      hatWarnungsPruefbedarf: false,
+      fehlerTexte: [],
+      warnungTexte: [],
     });
 
-    expect(uploadBewertungsHinweis({
-      lokaleAuswertung: {
-        plausibel: true,
-        quellreferenzenGekuerzt: true,
-        plausibilitaet: { fehlerCodes: [], warnungCodes: ["NIEDRIGE_KONFIDENZ"], unsichereZellen: 2 },
-      },
-    })).toEqual({
+    expect(berechneUploadPruefstatus(
+      { plausibel: true, fehlerAnzahl: 1, warnungenAnzahl: 0 },
+      null,
+      null,
+      [],
+      [],
+    )).toMatchObject({
+      hatFehler: true,
+      hatWarnung: false,
+      fehlerAnzahl: 1,
+      fehlerTexte: ["Plausibilitätsprüfung nicht bestanden"],
+    });
+
+    expect(berechneUploadPruefstatus(
+      { plausibel: true, fehlerAnzahl: 0, warnungenAnzahl: 2 },
+      null,
+      null,
+      [],
+      [],
+    )).toMatchObject({
       hatFehler: false,
-      texte: ["Niedrige Erkennungssicherheit", "2 unsichere Zelle(n)", "Vorschau unvollständig (abgeschnitten)"],
+      hatWarnung: true,
+      hatWarnungsPruefbedarf: true,
+      warnungenAnzahl: 2,
+      warnungTexte: ["Hinweise aus der Plausibilitätsprüfung bitte manuell prüfen"],
+    });
+
+    expect(berechneUploadPruefstatus(
+      { plausibel: false, unbekanntePersonenAnzahl: 2 },
+      { fehlerCodes: ["MEHRDEUTIGE_PERSON"], warnungCodes: [] },
+      null,
+      ["MEHRDEUTIGE_PERSON"],
+      [],
+    )).toMatchObject({
+      hatFehler: true,
+      fehlerTexte: ["Mehrdeutige Namenszuordnung(en)", "2 unbekannte Person(en)"],
+    });
+
+    expect(berechneUploadPruefstatus(
+      { plausibel: true, quellreferenzenGekuerzt: true },
+      { fehlerCodes: [], warnungCodes: ["NIEDRIGE_KONFIDENZ"], unsichereZellen: 2 },
+      null,
+      [],
+      ["NIEDRIGE_KONFIDENZ"],
+    )).toMatchObject({
+      hatFehler: false,
+      hatWarnung: true,
+      hatWarnungsPruefbedarf: true,
+      gekappt: true,
+      warnungTexte: ["Zellen mit niedriger Erkennungssicherheit prüfen", "2 unsichere Zelle(n) zur manuellen Prüfung"],
     });
   });
 });

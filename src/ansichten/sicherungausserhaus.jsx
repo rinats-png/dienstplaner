@@ -43,6 +43,42 @@ const UMFANG_KURZ = { betrieb: "ohne Bank- und Lohnangaben", personal: "mit Bank
   bisher: "mit Bank- und Lohnangaben (älterer Schlüssel)" };
 const ARCHIV_FORMATE = ["aes-256", "7z-aes-256", "zip-aes-256", "age", "gpg"];
 const UEBERGABE_KANAELE = ["email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich", "centric_in_app"];
+const ZWEITER_WEG_KANAELE = ["email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich"];
+const FREIGABE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const GEHEIM_HINWEIS_RE = /\b(?:passwort|password|kennwort|passphrase|secret|geheimnis|token)\s*[:=]/i;
+
+function pilotExportFreigabeStatus(richtlinie, freigabe) {
+  if (!richtlinie || typeof richtlinie !== "object") return { ok: true, fehler: [] };
+  const fehler = [];
+  const berechtigte = Array.isArray(richtlinie.exportberechtigte) ? richtlinie.exportberechtigte : [];
+  const personId = String(freigabe.berechtigtePersonId || "").trim();
+  if (!personId || !berechtigte.some((b) => b && b.id === personId)) {
+    fehler.push("Bitte eine ausdrücklich exportberechtigte Person auswählen.");
+  }
+  const betreiberRef = String(freigabe.betreiberRef || "").trim();
+  if (freigabe.betreiberAbwicklung !== true || !betreiberRef || !FREIGABE_ID_RE.test(betreiberRef)) {
+    fehler.push("Bitte die Betreiber-Abwicklung (#31) bestätigen und eine gültige Betreiber-Referenz angeben.");
+  } else if (GEHEIM_HINWEIS_RE.test(betreiberRef)) {
+    fehler.push("Die Betreiber-Referenz darf keine Passwörter oder Geheimnisse enthalten.");
+  }
+  const primaer = String(freigabe.primaerKanal || "").trim().toLowerCase();
+  const zweit = String(freigabe.bestaetigungsKanal || "").trim().toLowerCase();
+  if (!UEBERGABE_KANAELE.includes(primaer)) fehler.push("Bitte den primären Kanal wählen.");
+  if (!ZWEITER_WEG_KANAELE.includes(zweit)) fehler.push("Bitte den zweiten Kontaktweg wählen.");
+  if (primaer && zweit && primaer === zweit) {
+    fehler.push("Der zweite Kontaktweg muss sich vom primären Kanal unterscheiden.");
+  }
+  const ref = String(freigabe.bestaetigungsRef || "").trim();
+  if (!ref || !FREIGABE_ID_RE.test(ref)) {
+    fehler.push("Bitte eine gültige Nachweiskennung des zweiten Kontaktwegs angeben.");
+  } else if (GEHEIM_HINWEIS_RE.test(ref)) {
+    fehler.push("Die Nachweiskennung darf keine Passwörter oder Geheimnisse enthalten.");
+  }
+  if (freigabe.zweiterKontaktwegBestaetigt !== true) {
+    fehler.push("Bitte die Bestätigung über den zweiten Kontaktweg abhaken.");
+  }
+  return { ok: fehler.length === 0, fehler };
+}
 
 function Wahl({ wert, aktiv, onWahl, children }) {
   return (
@@ -106,6 +142,35 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
     ? sitz.mandant.pilotRichtlinie : null;
   const vorgabeUebergabe = pilotRichtlinie && pilotRichtlinie.exportUebergabe && typeof pilotRichtlinie.exportUebergabe === "object"
     ? pilotRichtlinie.exportUebergabe : null;
+  const standardZweiterKanal = pilotRichtlinie && ZWEITER_WEG_KANAELE.includes(pilotRichtlinie.zweiterKontaktwegKanal)
+    ? pilotRichtlinie.zweiterKontaktwegKanal : "telefon";
+  const [pilotFreigabe, setPilotFreigabe] = useState(() => ({
+    betreiberAbwicklung: false,
+    betreiberRef: "",
+    berechtigtePersonId: "",
+    primaerKanal: "centric_in_app",
+    bestaetigungsKanal: standardZweiterKanal,
+    bestaetigungsRef: "",
+    zweiterKontaktwegBestaetigt: false,
+  }));
+  const pilotMandantId = sitz && sitz.mandant && sitz.mandant.id ? sitz.mandant.id : "";
+  const pilotKey = pilotRichtlinie ? `${pilotMandantId}|${standardZweiterKanal}` : "";
+  const pilotKeyRef = useRef(pilotKey);
+  useEffect(() => {
+    if (pilotKeyRef.current === pilotKey) return;
+    pilotKeyRef.current = pilotKey;
+    setPilotFreigabe({
+      betreiberAbwicklung: false,
+      betreiberRef: "",
+      berechtigtePersonId: "",
+      primaerKanal: "centric_in_app",
+      bestaetigungsKanal: standardZweiterKanal,
+      bestaetigungsRef: "",
+      zweiterKontaktwegBestaetigt: false,
+    });
+  }, [pilotKey, standardZweiterKanal]);
+  const pilotStatus = pilotRichtlinie ? pilotExportFreigabeStatus(pilotRichtlinie, pilotFreigabe) : { ok: true, fehler: [] };
+  const setzePilotFeld = (feld, wert) => setPilotFreigabe((alt) => ({ ...alt, [feld]: wert }));
   const [uebergabeModus, setUebergabeModus] = useState((vorgabeUebergabe && vorgabeUebergabe.modus) || "centric_download");
   const [verschluesselung, setVerschluesselung] = useState((vorgabeUebergabe && vorgabeUebergabe.verschluesselung) || "age");
   const [archivKanal, setArchivKanal] = useState((vorgabeUebergabe && vorgabeUebergabe.archivUebermittlungsKanal) || "email");
@@ -148,7 +213,7 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
   );
 
   const ausgeben = async () => {
-    if (istDemo || archivUngueltig || archivNichtVerfuegbar) {
+    if (istDemo || archivUngueltig || archivNichtVerfuegbar || !pilotStatus.ok) {
       if (archivNichtVerfuegbar) {
         melde("Ein verschlüsseltes Archiv wird derzeit ausschließlich separat durch den Betreiber bereitgestellt.");
       }
@@ -156,10 +221,22 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
     }
     setLaeuft(true);
     try {
-      const opt = vorgabeUebergabe && vorgabeUebergabe.modus && vorgabeUebergabe.modus !== "centric_download"
+      const basisOpt = vorgabeUebergabe && vorgabeUebergabe.modus && vorgabeUebergabe.modus !== "centric_download"
         ? { uebergabeModus: "centric_download" }
-        : undefined;
-      const d = opt ? await SP.vollausgabe(opt) : await SP.vollausgabe();
+        : {};
+      const freigabeOpt = pilotRichtlinie
+        ? {
+          betreiberAbwicklung: pilotFreigabe.betreiberAbwicklung === true,
+          betreiberRef: pilotFreigabe.betreiberRef.trim(),
+          berechtigtePersonId: pilotFreigabe.berechtigtePersonId,
+          primaerKanal: pilotFreigabe.primaerKanal,
+          bestaetigungsKanal: pilotFreigabe.bestaetigungsKanal,
+          bestaetigungsRef: pilotFreigabe.bestaetigungsRef.trim(),
+          zweiterKontaktwegBestaetigt: pilotFreigabe.zweiterKontaktwegBestaetigt === true,
+        }
+        : {};
+      const opt = { ...basisOpt, ...freigabeOpt };
+      const d = Object.keys(opt).length ? await SP.vollausgabe(opt) : await SP.vollausgabe();
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       if (lade(`centric-vollausgabe-${marke}.json`, JSON.stringify(d, null, 2),
         "application/json;charset=utf-8")) melde("Vollausgabe heruntergeladen (unverschlüsseltes JSON).");
@@ -221,11 +298,57 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
         <div data-export-uebergabe="" style={{ display: "grid", gap: 10, maxWidth: 480, marginBottom: 16 }}>
           <Lab>Übergabeweg für die Vollausgabe (#31–#32)</Lab>
           {pilotRichtlinie && (
-            <div role="note" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
-              Exportberechtigte: {Array.isArray(pilotRichtlinie.exportberechtigte) ? pilotRichtlinie.exportberechtigte.map((b) => b.id).join(", ") : "—"}
-              {pilotRichtlinie.zweiterKontaktwegKanal ? ` · 2. Kontaktweg: ${pilotRichtlinie.zweiterKontaktwegKanal}` : ""}
-              {pilotRichtlinie.vertragsempfaenger ? ` · Vertragsempfänger: ${pilotRichtlinie.vertragsempfaenger.id}` : ""}
-              {" — Bei Pilot-Richtlinie verlangt der Server zusätzlich die Betreiber-Abwicklung (#31) und weist unbestätigte Selbstabrufe mit 403 ab."}
+            <div data-pilot-vollausgabe-freigabe="" style={{ display: "grid", gap: 10 }}>
+              <div role="note" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+                Exportberechtigte: {Array.isArray(pilotRichtlinie.exportberechtigte) ? pilotRichtlinie.exportberechtigte.map((b) => b.id).join(", ") : "—"}
+                {pilotRichtlinie.zweiterKontaktwegKanal ? ` · 2. Kontaktweg: ${pilotRichtlinie.zweiterKontaktwegKanal}` : ""}
+                {pilotRichtlinie.vertragsempfaenger ? ` · Vertragsempfänger: ${pilotRichtlinie.vertragsempfaenger.id}` : ""}
+                {" — Bei Pilot-Richtlinie verlangt der Server die Betreiber-Abwicklung (#31) und Bestätigung über einen zweiten Kontaktweg. Den maßgeblichen Zeitstempel bestaetigtAm setzt der Server."}
+              </div>
+              <Field label="Ausdrücklich exportberechtigte Person">
+                <Sel value={pilotFreigabe.berechtigtePersonId} onChange={(e) => setzePilotFeld("berechtigtePersonId", e.target.value)}
+                  aria-label="Exportberechtigte Person">
+                  <option value="">{Array.isArray(pilotRichtlinie.exportberechtigte) && pilotRichtlinie.exportberechtigte.length ? "— Person wählen —" : "— Keine hinterlegt —"}</option>
+                  {(Array.isArray(pilotRichtlinie.exportberechtigte) ? pilotRichtlinie.exportberechtigte : []).map((b) => (
+                    <option key={b.id} value={b.id}>{`${b.id} (${b.kanal})`}</option>
+                  ))}
+                </Sel>
+              </Field>
+              <Field label="Betreiber-Abwicklungsreferenz (#31)" hint="Neutrale Vorgangs- oder Ticketkennung der Betreiber-Abwicklung, kein Passwort.">
+                <Inp value={pilotFreigabe.betreiberRef} onChange={(e) => setzePilotFeld("betreiberRef", e.target.value)}
+                  maxLength={120} placeholder="z. B. export-2027-01" aria-label="Betreiber-Abwicklungsreferenz" />
+              </Field>
+              <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+                <input type="checkbox" checked={pilotFreigabe.betreiberAbwicklung === true}
+                  onChange={(e) => setzePilotFeld("betreiberAbwicklung", e.target.checked)} />
+                <span>Abwicklung über den Betreiber liegt vor (#31).</span>
+              </label>
+              <Field label="Primärer Kanal">
+                <Sel value={pilotFreigabe.primaerKanal} onChange={(e) => setzePilotFeld("primaerKanal", e.target.value)}
+                  aria-label="Primärer Kanal der Exportfreigabe">
+                  {UEBERGABE_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}
+                </Sel>
+              </Field>
+              <Field label="Zweiter, getrennter Kontaktweg">
+                <Sel value={pilotFreigabe.bestaetigungsKanal} onChange={(e) => setzePilotFeld("bestaetigungsKanal", e.target.value)}
+                  aria-label="Zweiter Kontaktweg der Exportfreigabe">
+                  {ZWEITER_WEG_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}
+                </Sel>
+              </Field>
+              <Field label="Nachweiskennung des zweiten Kontaktwegs" hint="Neutrale Ticket- oder Gesprächsreferenz, kein Passwort.">
+                <Inp value={pilotFreigabe.bestaetigungsRef} onChange={(e) => setzePilotFeld("bestaetigungsRef", e.target.value)}
+                  maxLength={120} placeholder="z. B. rueckruf-2027-01" aria-label="Nachweiskennung des zweiten Kontaktwegs" />
+              </Field>
+              <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+                <input type="checkbox" checked={pilotFreigabe.zweiterKontaktwegBestaetigt === true}
+                  onChange={(e) => setzePilotFeld("zweiterKontaktwegBestaetigt", e.target.checked)} />
+                <span>Bestätigung über den zweiten, getrennten Kontaktweg liegt vor.</span>
+              </label>
+              {!pilotStatus.ok && (
+                <div role="note" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+                  Solange diese Angaben unvollständig sind, bleibt „Vollausgabe herunterladen“ deaktiviert. {pilotStatus.fehler[0]}
+                </div>
+              )}
             </div>
           )}
           <Field label="Übergabeart">
@@ -268,7 +391,7 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 20 }}>
-          <Btn kind="primary" disabled={laeuft || istDemo || archivUngueltig || archivNichtVerfuegbar} onClick={ausgeben}>
+          <Btn kind="primary" disabled={laeuft || istDemo || archivUngueltig || archivNichtVerfuegbar || !pilotStatus.ok} onClick={ausgeben}>
             {laeuft ? "Läuft …" : archivNichtVerfuegbar ? "Verschlüsseltes Archiv nur über Betreiber" : "Vollausgabe herunterladen"}</Btn>
           {istDemo && <span role="note" data-sk-demo-hinweis="" style={{ fontSize: 12.5, color: C.dim }}>
             Im Vorführbetrieb nicht verfügbar.</span>}

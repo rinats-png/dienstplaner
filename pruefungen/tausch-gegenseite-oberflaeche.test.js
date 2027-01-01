@@ -11,7 +11,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAnliegen } from "../src/ansichten/mobil.jsx";
 import { Tauschboerse } from "../src/ansichten/tauschboerse.jsx";
-import { Antraege } from "../src/ansichten/antraege.jsx";
+import { AntraegeGeteilt } from "../src/ansichten/antraegegeteilt.jsx";
 import { anfragenAnMich, gegenseiteStand } from "../src/lib/tauschgesuche.js";
 import { genehmigungVeraltet } from "../src/lib/veraltet.js";
 import { heute } from "../src/lib/datum.js";
@@ -104,13 +104,13 @@ describe("Anliegen (Telefon)", () => {
 
 describe("Anträge der Planung", () => {
   it("Genehmigen ist gesperrt, solange die Gegenseite nicht zugestimmt hat; der Stand steht am Antrag", () => {
-    const html = zeige(Antraege, betrieb({}), "p9", "planer");
+    const html = zeige(AntraegeGeteilt, betrieb({}), "p9", "planer");
     expect(html).toContain("wartet auf Zustimmung von Birke");
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Genehmigen/);
     expect(html).toContain("Ablehnen");
   });
   it("nach der Zustimmung ist Genehmigen frei", () => {
-    const html = zeige(Antraege, betrieb({ partnerAntwort: "zugestimmt" }), "p9", "planer");
+    const html = zeige(AntraegeGeteilt, betrieb({ partnerAntwort: "zugestimmt" }), "p9", "planer");
     expect(html).toContain("Birke hat zugestimmt");
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Genehmigen/);
   });

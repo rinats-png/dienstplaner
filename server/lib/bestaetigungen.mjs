@@ -129,7 +129,7 @@ export const BEFUND_KATALOG = Object.freeze({
     ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
 export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
   "maxDiensteWocheBetrieb", "qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
-  "ruhezeitAbs2", "ruhezeitAbs2Ausgleich", "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
+  "ruhezeitAbs2", "ruhezeitAbs2Ausgleich", "untergrenze", "vorgabeMuss"]);                                              // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
 /** Setzt der Server diesen Befund durch (sperrend oder nur mit Bestätigung)? Wie `zaehlt` in schutzdurchsetzung.mjs. */
 export const serverSetztDurch = (regel) => SERVER_REGELN.includes(regel)
   && (sperrtBefund(regel) || ["recht", "achtung"].includes(BEFUND_KATALOG[regel].stufe));

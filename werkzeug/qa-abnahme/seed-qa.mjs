@@ -566,7 +566,7 @@ export function baueBasisMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = mulber
   };
   roh.planstaende = {};
 
-  /* Offene Anträge (exaktes Schema aus src/ansichten/antraege.jsx: typ, art, von, bis, partnerAntwort, text) */
+  /* Offene Anträge (exaktes Schema aus src/ansichten/antraegegeteilt.jsx: typ, art, von, bis, partnerAntwort, text) */
   const ma1 = roh.personen.find((p) => p.rolle === "mitarbeiter");
   const ma2 = roh.personen.filter((p) => p.rolle === "mitarbeiter")[1];
   const ma3 = roh.personen.filter((p) => p.rolle === "mitarbeiter")[2];

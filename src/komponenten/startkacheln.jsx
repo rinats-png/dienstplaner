@@ -20,7 +20,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { PlanGlas } from "../crystal15/PlanGlas.jsx";
 import { CrystalAussparung } from "../crystal15/CrystalFormen.jsx";
 import { Btn } from "../ui/bausteine.jsx";
-import { addDays, dow } from "../regelwerk.js";
+import { addDays, dow, ausgleichWochenWirksam } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
 import { dauerAm } from "../regelwerk.js";
 import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ausgleichVon, ersatzVorschlaege, eigeneEinheitVon, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
@@ -691,7 +691,7 @@ export function ausgleichSpitze(m, d0, einheit = null) {
       daById = new Map();
       const das = Array.isArray(m.dienstarten) ? m.dienstarten : [];
       for (let i = 0; i < das.length; i += 1) if (das[i]) daById.set(das[i].id, das[i]);
-      const wochen = (m.einstellungen || {}).ausgleichWochen || 24;
+      const wochen = ausgleichWochenWirksam((m.einstellungen || {}).ausgleichWochen);
       werktageGesamt = wochen * 6;
     }
   }

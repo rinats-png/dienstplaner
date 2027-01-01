@@ -5,6 +5,9 @@ import { stempelFehlen, stempelWarteMeldung } from "../../stempelvorgang.js";
 import { s34aArten, s34aEinrichten } from "../../../server/lib/s34a.mjs";
 import { heute } from "../../lib/datum.js";
 import { nachweisErinnerung } from "../../lib/nachweiserinnerung.js";
+import { uebergabeErinnerung, offeneZeitenErinnerung } from "../../lib/betriebserinnerungen.js";
+import { eigeneEinheitVon, waehltEinheit, darfEinheit } from "../../lib/fachlogik.js";
+import { darf } from "../../lib/berechtigung.js";
 import { betriebJetzt } from "../../lib/veraltet.js";
 import { behalten } from "../../lib/mitteilungsliste.js";
 
@@ -93,6 +96,25 @@ export function aktionenZeiterfassung(k) {
         if (!r0.ok) { melde(r0.grund); return; }
         mUpd((m) => { const r = nachweisErinnerung(m, pid, qid);
           return r.ok ? { ...m, nachrichten: [r.nachricht, ...(m.nachrichten || [])].filter(behalten) } : m; }, "Erinnerung an die Person gesendet");
+      },
+      /* Erinnerung an eine fehlende Schichtübergabe: Mitteilung `uebergabeFehlt` (src/lib/betriebserinnerungen.js). */
+      erinnereUebergabe: (datum, dienstId, einheitWahl = null) => {
+        const eid = waehltEinheit(sitz) ? einheitWahl : (sitz && sitz.person ? eigeneEinheitVon(sitz) : null);
+        if (!darf(sitz, "plan.edit.all") && !(eid && darfEinheit(sitz, eid))) { melde("Keine Berechtigung für diesen Bereich."); return; }
+        const m0 = betriebJetzt(k);
+        const r0 = m0 ? uebergabeErinnerung(m0, sitz, datum, dienstId, eid) : { ok: false, grund: "Kein Betrieb geladen." };
+        if (!r0.ok) { melde(r0.grund); return; }
+        mUpd((m) => { const r = uebergabeErinnerung(m, sitz, datum, dienstId, eid);
+          return r.ok ? { ...m, nachrichten: [...r.nachrichten, ...(m.nachrichten || [])].filter(behalten) } : m; }, "Erinnerung zur Übergabe gesendet");
+      },
+      /* Erinnerung an offene vergangene Schichtzeiten: Mitteilung `zeitFehlt` (src/lib/betriebserinnerungen.js). */
+      erinnereOffeneZeiten: (pid) => {
+        if (!darf(sitz, "staff.edit")) { melde("Keine Berechtigung."); return; }
+        const m0 = betriebJetzt(k);
+        const r0 = m0 ? offeneZeitenErinnerung(m0, pid) : { ok: false, grund: "Kein Betrieb geladen." };
+        if (!r0.ok) { melde(r0.grund); return; }
+        mUpd((m) => { const r = offeneZeitenErinnerung(m, pid);
+          return r.ok ? { ...m, nachrichten: [r.nachricht, ...(m.nachrichten || [])].filter(behalten) } : m; }, "Erinnerung zu offenen Zeiten gesendet");
       },
       /* § 34a GewO (server/lib/s34a.mjs): aktivieren, einordnen, Nachweise — der Server prüft das Leitungsrecht. */
       legeS34aArtenAn: () => mUpd((m) => s34aArten(m), "Nachweisarten angelegt"),

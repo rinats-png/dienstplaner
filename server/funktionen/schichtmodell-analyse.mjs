@@ -7,7 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle }
 import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { betriebstag, kalendertagEcht, zeitpunktAusWanduhr } from "../lib/betriebszeit.mjs";
@@ -301,13 +301,22 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
       }
       if (!F8_ROLLEN_SET.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
       const nachMandant = eigenerMandant(nachBestand, s);
-      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
-        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F8") === "OK"
-        && !creditsGesperrt(nachMandant)
-        && f8ImTarif(nachMandant, betriebstag(heute))
-        && f8ImTarif(nachMandant, ergebnis.stichtag)
-        && liveGateOffen();
-      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+      if (!nachMandant) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      if (kiNotschalterGreift(s.bestand, nachMandant.id)
+        || kiBetriebsEntscheidung(nachMandant.einstellungen, "F8") !== "OK"
+        || !liveGateOffen()) {
+        return antwort({ fehler: "Gibt es nicht." }, 404);
+      }
+      if (!f8ImTarif(nachMandant, betriebstag(heute)) || !f8ImTarif(nachMandant, ergebnis.stichtag)) {
+        return tarifAbweisung();
+      }
+      if (creditsGesperrt(nachMandant)) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
       return antwort({ ...ergebnis, erklaerung }, 200);
     }
     return antwort(ergebnis, 200);

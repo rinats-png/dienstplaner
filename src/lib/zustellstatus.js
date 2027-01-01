@@ -48,11 +48,20 @@ export function statusJeMitteilung(stand) {
   for (const e of Array.isArray(stand) ? stand : []) {
     const satz = statusSatz(e);
     if (!satz || typeof e.nachricht !== "string") continue;
-    (aus.get(e.nachricht) || aus.set(e.nachricht, []).get(e.nachricht)).push({ kanal: e.kanal, satz, stand: e.stand });
+    (aus.get(e.nachricht) || aus.set(e.nachricht, []).get(e.nachricht)).push({
+      kanal: e.kanal,
+      satz,
+      stand: e.stand,
+      ...(typeof e.grund === "string" && e.grund ? { grund: e.grund } : {}),
+    });
   }
   for (const liste of aus.values()) liste.sort((a, b) => (a.kanal === "mail" ? 0 : 1) - (b.kanal === "mail" ? 0 : 1));
   return aus;
 }
 
-/** Hat ein Weg eine Zustellung verfehlt, die die Person erwartet hätte (fehlgeschlagen oder zurückgestellt)? */
-export const zustellProblem = (eintraege) => (eintraege || []).some((x) => x.stand === "fehlgeschlagen" || x.stand === "zurueckgestellt");
+/** Hat ein Weg eine Zustellung verfehlt, die die Person erwartet hätte (fehlgeschlagen, zurückgestellt, erloschene Geräteanmeldung oder unzustellbare Adresse)? */
+export const zustellProblem = (eintraege) => (eintraege || []).some(
+  (x) => x.stand === "fehlgeschlagen"
+    || x.stand === "zurueckgestellt"
+    || (x.stand === "uebersprungen" && (x.grund === "erloschen" || x.grund === "unzustellbar")),
+);

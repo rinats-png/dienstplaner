@@ -417,6 +417,10 @@ const REF_IST_DIENST = new Set(["dienstart.beginn", "dienstart.ende", "dienstart
 const WERT_IST_DIENST = new Set(["schicht.dienst", "zyklus.tag"]);
 const STUFEN = ["hinweis", "achtung", "recht"];
 const AENDERUNGEN = ["neu", "geaendert", "entfernt"];
+/* Maßeinheiten auf unpersönlichen `kennzahl.wert`-Fakten ("%" wird auf den Schema-Code "prozent" abgebildet). */
+const MASSEINHEIT_KENNZAHL = Object.freeze({
+  min: "min", h: "h", tage: "tage", personen: "personen", prozent: "prozent", "%": "prozent", anzahl: "anzahl",
+});
 
 /** Ein berechneter Fakt — geprüft und neutralisiert, oder null (verworfen). */
 function berechnetPruefen(x, eintrag, umfang, zr) {
@@ -437,10 +441,17 @@ function berechnetPruefen(x, eintrag, umfang, zr) {
     f.person = String(x.person);
   }
   const mitEinheit = x.einheit !== undefined && x.einheit !== null;
-  if (def.subjekt === "einheit" && !mitEinheit) return null;
-  if (mitEinheit) {
-    if (!umfang.einheiten.has(String(x.einheit))) return null;
-    f.einheit = String(x.einheit);
+  if (feld === "kennzahl.wert") {
+    if (mitEinheit) {
+      if (typeof x.einheit !== "string" || !Object.hasOwn(MASSEINHEIT_KENNZAHL, x.einheit)) return null;
+      f.masseinheit = MASSEINHEIT_KENNZAHL[x.einheit];
+    }
+  } else {
+    if (def.subjekt === "einheit" && !mitEinheit) return null;
+    if (mitEinheit) {
+      if (!umfang.einheiten.has(String(x.einheit))) return null;
+      f.einheit = String(x.einheit);
+    }
   }
   let wert = x.wert;
   if (feld === "befund.regel" && (typeof wert === "string")) wert = befundNeutral(wert);
@@ -766,6 +777,7 @@ export async function faktenpaketBilden(o) {
     if (WERT_IST_DIENST.has(f.feld) || (def.art === "kennung" && typeof wert === "string" && umfang.dienste.has(wert))) wert = dienstAlias(wert);
     const a = { feld: f.feld, art: def.art, wert };
     if (def.einheit && def.art === "zahl") a.einheit = def.einheit;
+    else if (f.masseinheit && def.art === "zahl") a.einheit = f.masseinheit;
     if (f.person !== undefined) a.alias = karte.alias("person", f.person);
     if (f.einheit !== undefined) {
       if (def.subjekt === "einheit") a.alias = karte.alias("einheit", f.einheit);

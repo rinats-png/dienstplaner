@@ -8,11 +8,12 @@ import { faktenquelleErzeugen } from "../lib/engine/rechenkern.mjs";
 import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
 import { SATZ_MAX, satzUebersetzen } from "../lib/regel-satz.mjs";
 import { vorgabenKonflikte, regelKonflikteFakten } from "../lib/vorgaben-konflikte.mjs";
@@ -189,7 +190,7 @@ async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrlis
   }
 }
 
-async function nachPruefungRegel(s, funktion, req) {
+async function nachPruefungRegel(s, funktion, req, pfad) {
   const nachTor = await sitzungsRaumTor(store(), s);
   if (nachTor) return nachTor;
   const nachGelesen = await bestandLesenStreng(store(), s.bestand);
@@ -201,11 +202,39 @@ async function nachPruefungRegel(s, funktion, req) {
   }
   if (!rolleDarf(funktionEintrag(funktion), nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
   const nachMandant = eigenerMandant(nachBestand, s);
-  const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
-    && kiBetriebsEntscheidung(nachMandant.einstellungen, funktion) === "OK"
-    && !creditsGesperrt(nachMandant)
-    && liveGateOffen();
-  return nachOk ? null : antwort({ fehler: "Gibt es nicht." }, 404);
+  if (!nachMandant) return antwort({ fehler: "Keine Berechtigung." }, 403);
+  if (kiNotschalterGreift(s.bestand, nachMandant.id)
+    || kiBetriebsEntscheidung(nachMandant.einstellungen, funktion) !== "OK"
+    || !liveGateOffen()) {
+    return antwort({ fehler: "Gibt es nicht." }, 404);
+  }
+  const nachTarif = await tarifZugriffPruefen({
+    store: store(),
+    s: { ...s, rolle: nachRolle },
+    betrieb: nachMandant,
+    funktionsNr: "R16",
+    pfad,
+    art: "lesen",
+    k: kennungPerson(s),
+  });
+  if (nachTarif.blockiert) {
+    if (nachTarif.status === 503) {
+      return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    }
+    return antwort({
+      ok: false,
+      code: TARIF_FEHLERCODES.NICHT_ENTHALTEN,
+      fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
+    }, 403);
+  }
+  if (creditsGesperrt(nachMandant)) {
+    return antwort(mitKiHinweis({
+      ok: false,
+      code: "KI_KONTINGENT",
+      fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+    }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+  }
+  return null;
 }
 
 export default (req, kontext) => regelErklaererBehandeln(req, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
@@ -371,7 +400,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
             },
           );
           if (zusammenfassung) {
-            const sperre = await nachPruefungRegel(s, "F16", req);
+            const sperre = await nachPruefungRegel(s, "F16", req, pfad);
             if (sperre) return sperre;
           }
         }
@@ -435,7 +464,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
         },
       );
       if (zusammenfassung) {
-        const sperre = await nachPruefungRegel(s, "F17", req);
+        const sperre = await nachPruefungRegel(s, "F17", req, pfad);
         if (sperre) return sperre;
       }
     }

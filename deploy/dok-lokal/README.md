@@ -91,9 +91,10 @@ In der `.env` auf dem Zielsystem werden ausschließlich geprüfte `sha256:<64-He
 
 Da `centric-dok-clamav` kein Netz nach außen besitzt (`dok-isoliert` mit `internal: true`), `CLAMAV_NO_FRESHCLAM=true` erzwingt und `/usr/bin/freshclam` im Abbild entfernt ist, werden Virensignaturen **niemals** aus dem Sidecar heraus geladen:
 
-1. **Separater Signatur-Abruf außerhalb des Sidecars:** Auf einem getrennten Update-Host oder in einem dedizierten, zeitlich begrenzten Host-Wartungsjob ohne Zugriff auf Mandantendaten werden die offiziellen Datenbankdateien (`main.cvd` bzw. `main.cld`, `daily.cvd` bzw. `daily.cld`, `bytecode.cvd` bzw. `bytecode.cld`) bezogen und mittels `sigtool --info` bzw. `clamscan --version -d <staging-verzeichnis>` auf Integrität geprüft.
+1. **Separater Signatur-Abruf außerhalb des Sidecars:** Auf einem getrennten Update-Host oder in einem dedizierten, zeitlich begrenzten Host-Wartungsjob ohne Zugriff auf Mandantendaten werden die offiziellen Datenbankdateien (`main.cvd` bzw. `main.cld`, `daily.cvd` bzw. `daily.cld`, `bytecode.cvd` bzw. `bytecode.cld`) bezogen und ohne Host-`sigtool` / ohne `sudo` mittels [`../../werkzeug/clamav-db-pruefen.mjs`](../../werkzeug/clamav-db-pruefen.mjs) (bzw. optional ergänzend per `sigtool --info` oder luftisoliertem Container-`clamscan --version -d <staging-verzeichnis>`) fail-closed auf Integrität und Frische geprüft.
 2. **Atomare Bereitstellung mit Leserechten für `100:101`:**
    ```bash
+   node werkzeug/clamav-db-pruefen.mjs --verzeichnis /pfad/zu/geprueften-signaturen --max-alter-tage 7 --json
    install -d -m 0755 deploy/clamav-db.neu
    install -m 0644 /pfad/zu/geprueften-signaturen/*.c[vl]d deploy/clamav-db.neu/
    # mv -T auf ein vorhandenes, nicht leeres Verzeichnis scheitert (ENOTEMPTY): altes zuerst mit Zeitstempel wegrotieren
@@ -102,7 +103,7 @@ Da `centric-dok-clamav` kein Netz nach außen besitzt (`dok-isoliert` mit `inter
    # Der Bind-Mount hält das alte Verzeichnis: Sidecar neu starten
    docker restart centric-dok-clamav
    ```
-3. **Schreibgeschützte Einbindung (`:ro`):** [`../compose.dok-lokal.yml`](../compose.dok-lokal.yml) bindet `./clamav-db:/var/lib/clamav:ro` nur lesend ein. Fehlt beim Containerstart eine `.cvd`-/`cld`-Datei unter `/var/lib/clamav`, bricht `clamd-start.sh` sofort fail-closed mit Exit-Code `1` ab.
+3. **Schreibgeschützte Einbindung (`:ro`):** [`../compose.dok-lokal.yml`](../compose.dok-lokal.yml) bindet `./clamav-db:/var/lib/clamav:ro` nur lesend ein. Fehlt beim Containerstart eine der 3 Pflichtfamilien (`main`, `daily`, `bytecode`), liegt eine Familie doppelt (`.cvd` + `.cld`) oder ohne gültigen `ClamAV-VDB:`-Kopf (`> 512` Bytes, kein Symlink) unter `/var/lib/clamav` vor, bricht `clamd-start.sh` sofort fail-closed mit Exit-Code `1` ab.
 
 ### 3.1 Offizieller Offline-CVD-Spiegel- & Versorgungsplan (`O-3`)
 
@@ -118,41 +119,23 @@ Grundlage sind die offiziellen ClamAV-Dokumentationen ([Private Mirror Setup](ht
 
 - **Interne Clients mit `freshclam`** (nur falls künftig ein Update-Host nachgelagert wird, **niemals** im `clamav-lokal`-Sidecar): `PrivateMirror http://<interner-spiegel>` statt `DatabaseMirror`; in vollständig abgeschotteten Netzen zusätzlich `DNSDatabaseInfo no` (schaltet DNS-TXT-Abfragen ab und nutzt HTTP-Range-Requests) sowie bei Voll-DB-Spiegeln ohne `.cdiff` `ScriptedUpdates no`.
 - **CDN-Richtlinien (`database.clamav.net`):** HTTP `429 Too Many Requests` / `403 Forbidden` greifen bei zu häufigem Abruf (> 1×/Stunde), unkoordinierten Cloud-IPs oder End-of-Life-(EOL-)Versionen von ClamAV/`freshclam`. Ausnahmen auf dem öffentlichen CDN werden nicht gewährt; DNS-Prüfungen erfolgen über `current.cvd.clamav.net`.
-- **Kryptografische Integritätsprüfung & Frische (`O-3`):** Offizielle `.cvd`-Dateien sind digital signiert. Falls `sigtool` auf dem Host fehlt, ausschließlich `--no-install-recommends clamav` nachrüsten (ohne `clamav-freshclam.service`/`clamav-daemon.service`). Vor jeder Rotation im Staging-Verzeichnis:
+- **Kryptografische Integritätsprüfung & Frische ohne Host-`sigtool` / ohne `sudo` (`O-3` / `L-06`):** Das Zero-Dependency-Werkzeug [`../../werkzeug/clamav-db-pruefen.mjs`](../../werkzeug/clamav-db-pruefen.mjs) ersetzt bzw. ergänzt `sigtool --info` auf Hosts ohne installiertes `clamav`-Hostpaket: Es prüft für alle 3 Pflichtdatenbanken (`main`, `daily`, `bytecode`) deterministisch den 512-Byte-`ClamAV-VDB:`-Header (9 Felder inkl. Version, Signaturen, F-Level, MD5, `<dsig>`, Builder, Konsistenz `<build_time>` ↔ `<stime>` mit `|Δ| <= 60 s`), die Zukunftssperre und `daily`-Frische (`> 4` Tage Warnung, `> 7` Tage Fail-Closed-Abbruch Exit `1` — unabhängig von manipulierbarer Datei-`mtime`) sowie bei `.cvd` `gzip`-Magic an Offset `512`, exakten MD5-Hash über `bytes[512..EOF]` und Streaming-Entpackbarkeit des TAR-Archivs im Speicher. Optional startet `--container-image` zusätzlich die native Ladeprobe luftisoliert im gepinnten Sidecar-Abbild. Vor jeder Rotation im Staging-Verzeichnis:
   ```bash
-  # 1. Kopf-, Signatur- und Build-time-Altersprüfung (main, daily, bytecode)
   STAGING="/pfad/staging"
-  NOW_EPOCH="$(date -u +%s)"
-  for db in main daily bytecode; do
-    f=""; anz=0
-    for cand in "$STAGING/${db}.cvd" "$STAGING/${db}.cld"; do
-      if [ -f "$cand" ]; then
-        f="$cand"
-        anz="$(( anz + 1 ))"
-      fi
-    done
-    [ "$anz" -eq 1 ] || { echo "FEHLER: ${db}.c[vl]d erwartet genau 1x (gefunden: ${anz})" >&2; exit 1; }
-    [ "$(head -c 11 "$f")" = "ClamAV-VDB:" ] || { echo "FEHLER: ungueltiger VDB-Header: $f" >&2; exit 1; }
-    info="$(sigtool --info "$f")" || { echo "FEHLER: sigtool --info fehlgeschlagen: $f" >&2; exit 1; }
-    build_raw="$(printf '%s\n' "$info" | sed -n 's/^Build time:[[:space:]]*//p' | head -n1)"
-    [ -n "$build_raw" ] || { echo "FEHLER: Build time fehlt in sigtool --info: $f" >&2; exit 1; }
-    build_epoch="$(date -u -d "$build_raw" +%s)" || { echo "FEHLER: Build time nicht parsbar ($f): $build_raw" >&2; exit 1; }
-    [ -n "$build_epoch" ] || { echo "FEHLER: Build time leer nach Parsing ($f): $build_raw" >&2; exit 1; }
-    alter_tage="$(( (NOW_EPOCH - build_epoch) / 86400 ))"
-    [ "$alter_tage" -ge 0 ] || { echo "FEHLER: Build time in der Zukunft (${alter_tage}d): $f" >&2; exit 1; }
-    printf '%s: Build="%s" (%sd)\n' "$(basename "$f")" "$build_raw" "$alter_tage"
-    if [ "$db" = "daily" ] && [ "$alter_tage" -gt 7 ]; then
-      echo "FEHLER: daily-Signatur > 7 Tage (${alter_tage}d)" >&2; exit 1
-    elif [ "$db" = "daily" ] && [ "$alter_tage" -gt 4 ]; then
-      echo "WARNUNG: daily-Signatur > 4 Tage (${alter_tage}d)" >&2
-    fi
-  done
-  # 2. Ladeprobe gegen das Staging-Verzeichnis (ohne Sidecar zu beeinflussen)
-  clamscan --version -d "$STAGING"
+  # 1. Zero-Dependency-Prüfung (512-Byte-VDB-Header, <stime>-Frische <= 7d, Gzip+MD5+TAR-Stream)
+  node werkzeug/clamav-db-pruefen.mjs --verzeichnis "$STAGING" --max-alter-tage 7 --json
+
+  # 2. Optionale luftisolierte native Ladeprobe im gepinnten Sidecar-Abbild (ohne Host-sigtool, ohne sudo, --network=none)
+  node werkzeug/clamav-db-pruefen.mjs \
+    --verzeichnis "$STAGING" \
+    --max-alter-tage 7 \
+    --container-image "ghcr.io/rinats-png/clamav-lokal@${CLAMAV_DIGEST}" \
+    --json
+
   # 3. Sicherstellen, dass auf dem Zielhost kein Freshclam-/Daemon-Dienst laeuft (0 Egress)
   systemctl is-enabled clamav-freshclam.service clamav-daemon.service 2>&1 || true
   ```
-  *(Maßgeblich für das tatsächliche Signaturalter ist der von `sigtool --info "$f"` gelieferte `Build time`-Zeitstempel aus dem signierten VDB-Header, nicht die beim Kopieren veränderbare Datei-`mtime`.)*
+  *(Maßgeblich für das tatsächliche Signaturalter ist ausschließlich `<stime>` / `<build_time>` aus dem 512-Byte-`ClamAV-VDB:`-Header — wie auch bei `sigtool --info` — und niemals die beim Kopieren veränderbare Datei-`mtime`.)*
 - **Atomare Rotation & Überwachung:** Nach erfolgreicher Prüfung erfolgt der Wechsel atomar (wie oben via `clamav-db.neu` → `mv` → `docker restart centric-dok-clamav`, weil Bind-Mounts sonst auf das alte Inode zeigen). Nur die letzten 2 `clamav-db.alt-*`-Stände aufbewahren. Ein täglicher Host-Check überwacht das Alter von `daily.c[vl]d` (Warnung ab > 4 Tage, hartes Gate / Alarm ab > 7 Tage, übereinstimmend mit `CLAMAV_DB_MAX_ALTER_TAGE=7` in `RUN-DOK-LOKAL-DEPLOY-W113-2026-12-26.sh`).
 
 ---
@@ -162,8 +145,9 @@ Grundlage sind die offiziellen ClamAV-Dokumentationen ([Private Mirror Setup](ht
 ### 4.1 Statische & vertragliche Prüfung (ohne Docker-Daemon, ohne Netz)
 
 ```bash
-# 1. Compose-Isolationsinvarianten & dynamische EICAR-Ablehnung prüfen
+# 1. Compose-Isolationsinvarianten, dynamische EICAR-Ablehnung & Offline-CVD/CLD-Prüfer
 node werkzeug/dok-sidecar-pruefung.mjs --compose deploy/compose.dok-lokal.yml --overlay
+node werkzeug/clamav-db-pruefen.mjs --verzeichnis deploy/clamav-db --max-alter-tage 7 --json
 
 # 2. Dockerfile-, OCR-Server-, P1-Schalter- & DSFA-Vertragstests ausführen
 npx vitest run --maxWorkers=1 \
@@ -244,7 +228,7 @@ Alle oben genannten Runtime-Variablen sind in [`../haertung-soll.json`](../haert
 
 | Schutzebene | Modul / Datei | Garantierter Vertrag |
 |---|---|---|
-| **Mandantenisolierte Quarantäne & Zustandsautomat** | [`../../server/funktionen/altplan-upload.mjs`](../../server/funktionen/altplan-upload.mjs), [`../../server/lib/intelligence/quarantaene/speicher.mjs`](../../server/lib/intelligence/quarantaene/speicher.mjs), [`../../server/lib/intelligence/upload/dienst.mjs`](../../server/lib/intelligence/upload/dienst.mjs) | Produktiv im HTTP-Handler persistiert über `erzeugeAblageQuarantaeneSpeicher` / `ablage.mjs` (`CENTRIC_DATEN`, `f7b:<mandantHash24>:<objektId>`, fail-closed ohne RAM-Rückfall; bis zur Löschung ggf. im Backup-/Restic-Umfang zu berücksichtigen). `quarantaene/speicher.mjs` stellt nur den Schlüsselpräfix und die In-Memory-Attrappe für Tests/Entwicklung bereit. Zustände `neu → geprueft → freigegeben → verworfen`, SHA-256-Inhaltsbindung (`U6`). Sofortiges Nullen (`bytes: null`) bei `scan_befall`, `scan_unmoeglich` (ab `3` Fehlversuchen), `inhalt_veraendert`, `abbruch`, `uebernommen` und Fristablauf (Vorgabe `24 h`, harter Deckel `7 Tage` = `fristMaxMs`); Verwerfungsnachweis wird nach `7 Tagen` gelöscht. |
+| **Mandantenisolierte Quarantäne & Zustandsautomat** | [`../../server/funktionen/altplan-upload.mjs`](../../server/funktionen/altplan-upload.mjs), [`../../server/lib/intelligence/quarantaene/speicher.mjs`](../../server/lib/intelligence/quarantaene/speicher.mjs), [`../../server/lib/intelligence/upload/dienst.mjs`](../../server/lib/intelligence/upload/dienst.mjs) | Produktiv im HTTP-Handler persistiert über `erzeugeAblageQuarantaeneSpeicher` / `ablage.mjs` (`CENTRIC_DATEN`, `f7b:<mandantHash24>:<objektId>`, fail-closed ohne RAM-Rückfall; über `STORES.centric.ohne` `["f7b:"]` in [`../../werkzeug/ablage-sicherung.mjs`](../../werkzeug/ablage-sicherung.mjs) strikt von Restic-Sicherungen und Wiederherstellungen ausgeschlossen, Regel `U7`). `quarantaene/speicher.mjs` stellt nur den Schlüsselpräfix und die In-Memory-Attrappe für Tests/Entwicklung bereit. Zustände `neu → geprueft → freigegeben → verworfen`, SHA-256-Inhaltsbindung (`U6`). Sofortiges Nullen (`bytes: null`) bei `scan_befall`, `scan_unmoeglich` (ab `3` Fehlversuchen), `inhalt_veraendert`, `abbruch`, `uebernommen` und Fristablauf (Vorgabe `24 h`, harter Deckel `7 Tage` = `fristMaxMs`); Verwerfungsnachweis wird nach `7 Tagen` gelöscht. |
 | **PDF-Aktivinhalt-Sperre (Parität App ↔ OCR)** | [`../../server/lib/intelligence/upload/grenzen.mjs`](../../server/lib/intelligence/upload/grenzen.mjs), [`../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs`](../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs), [`ocr-lokal/server.mjs`](ocr-lokal/server.mjs) | Alle drei Prüfschichten blockieren exakt dieselben **19 aktiven PDF-Schlüsselwörter** inkl. `#xx`-Hex-Maskierung (`/JavaScript`, `/JS`, `/Launch`, `/EmbeddedFile`, `/EmbeddedFiles`, `/OpenAction`, `/AA`, `/RichMedia`, `/XFA`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`, `/ResetForm`, `/Rendition`, `/Sound`, `/Movie`, `/Filespec`, `/GoTo3DView`) sowie Script-/HTML-Polyglots und überhöhte Seitenzahlen (`50` im Parser, `20` in `ocr-lokal`). |
 | **XLSX-/CSV-Sicherheitsgrenzen** | [`../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs`](../../server/lib/intelligence/lokal-dokument/strukturpruefung.mjs) | Begrenzter ZIP-Leser (kein ZIP64, keine Verschlüsselung, max. `512` Einträge, `20 MiB` entpackt, Faktor `100:1`), Sperre gegen Makros (`vbaProject.bin`, `activeX`, `oleObject`, `externalLinks`) und XXE (`<!DOCTYPE`, `<!ENTITY`); CSV-Sperre gegen Binär-/HTML-/Script-/DDE-Ausdrücke. |
 | **EXIF-/Metadaten-Bereinigung (JPEG/PNG)** | [`../../server/lib/intelligence/upload/metadaten.mjs`](../../server/lib/intelligence/upload/metadaten.mjs), [`../../server/lib/intelligence/lokal-dokument/tabellen.mjs`](../../server/lib/intelligence/lokal-dokument/tabellen.mjs), [`../../server/lib/intelligence/lokal-dokument/sidecar.mjs`](../../server/lib/intelligence/lokal-dokument/sidecar.mjs) | Entfernt binär auf privatem Puffer-Schnappschuss JPEG `APP0`(Zusatz/Thumbnail)/`APP1..APP15`/`COM` und PNG-Hilfschunks außerhalb der Allowlist (`tEXt`, `zTXt`, `iTXt`, `eXIf`, `tIME`, `iCCP`, `caBX`, `sPLT`), fail-closed bei nicht normalisierter EXIF-Orientation (`!== 1`) oder CMYK/YCCK. *Hinweis:* Vor dem optionalen `ocr-lokal`-Aufruf (`extrahiereDokument`) werden Metadaten gültiger PNG-/JPEG-Dateien fail-closed bereinigt (`bildMetadatenBereinigen`; schlägt dies fehl, bricht `extrahiereDokument` mit `UPLOAD_METADATEN` ab, ohne unbereinigte Bytes an den Sidecar zu senden). Die bereinigten Daten erreichen den isolierten Sidecar über `dok-isoliert` (`internal: true`) nur im flüchtigen `/tmp`-`tmpfs`-Ordner (sofortige `finally`-Löschung, 0 Speicherung/Logging). |

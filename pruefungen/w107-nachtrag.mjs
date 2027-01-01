@@ -147,8 +147,48 @@ export function befundeNeuW107(zeile, inv, fx, lies, schnitt = zeile) {
   return befunde;
 }
 
-/** Rückrechnung der früheren Schnitte der Fixture auf den Stand vor W107: die Verschiebung von schichtmodelle.jsx
- *  zurücknehmen (genau einmal in „nach“, in keinem „von“; sonst Fehler), Schlüsselreihenfolge wie im Erzeugnis (sortiert). */
+/** W42 T1-5 (S2-28): Drei tote Altkomponenten entfernt (teamauslastungleiste.jsx, antraege.jsx, ansichtleiste.jsx).
+ *  Ihre historischen Basis-Einträge werden bei der Prüfsummen-Rückrechnung auf fd9dea35 exakt wieder eingesetzt,
+ *  damit FRUEHERE_SCHNITTE_SHA256 in v4-3b-selbsttest.test.js unverändert streng für alle übrigen Dateien gilt. */
+export const ENTFERNT_W42_T15 = Object.freeze({
+  "Plan/Dienstplan": Object.freeze({
+    "src/ansichten/teamauslastungleiste.jsx": Object.freeze({
+      sha256: "b356e733f5d4dc8cebdfbdd45cd1a0c358779d35ee8b145b40aac9b569a308c4",
+      literale: Object.freeze([Object.freeze({
+        wert: "6",
+        kontext: '{{ padding: "13px 16px", background: C.flaecheStill, borderRadius: 6,\n      marginBottom: 12, fontSize: 13.5, color: C.dim }}',
+      })]),
+      literaleSha256: "9c7254321c23163c1feb8b391588639d981971af5d5fef15b3492b891f3469c7",
+    }),
+  }),
+  "Zeit/Abrechnung": Object.freeze({
+    "src/ansichten/antraege.jsx": Object.freeze({
+      sha256: "e05087d702c65b3c8342b72d7047b6d6426f1951b8b5f8962fad9a0815c72484",
+      literale: Object.freeze([Object.freeze({
+        wert: "2",
+        kontext: '{{ width: 4, alignSelf: "stretch", borderRadius: 2, flexShrink: 0,\n                  background: a.status === "offen" ? C.warn : a.status === "genehmigt" ? C.ok : C.danger }}',
+      })]),
+      literaleSha256: "7a93cd1af61e69b0bf00d3ca1572d6e9b9fe0a742ed8455d962c3457c34a0940",
+    }),
+  }),
+  "Querschnitt/Bausteine (Teil 1)": Object.freeze({
+    "src/ansichten/ansichtleiste.jsx": Object.freeze({
+      sha256: "1510c26232b7a1a35b33b9238aa66e680feb1d15083cd3c500877e9e061a67fd",
+      literale: Object.freeze([]),
+      literaleSha256: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    }),
+  }),
+  "Querschnitt/Bausteine (Teil 2)": Object.freeze({
+    "src/ansichten/ansichtleiste.jsx": Object.freeze({
+      sha256: "1510c26232b7a1a35b33b9238aa66e680feb1d15083cd3c500877e9e061a67fd",
+      literale: Object.freeze([]),
+      literaleSha256: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    }),
+  }),
+});
+
+/** Rückrechnung der früheren Schnitte der Fixture auf den Stand vor W107 (und W42 T1-5): die Verschiebung von schichtmodelle.jsx
+ *  zurücknehmen (genau einmal in „nach“, in keinem „von“; sonst Fehler), entfernte tote Altdateien wieder einsetzen, Schlüsselreihenfolge sortiert. */
 export function fruehereOhneW107(frueher) {
   const { datei, von, nach } = VERSCHOBEN_W107;
   if (!frueher[nach] || !(datei in frueher[nach].dateien)) throw new Error("W107: Verschiebung nicht in der Fixture");
@@ -160,6 +200,15 @@ export function fruehereOhneW107(frueher) {
     if (!frueher[s]) continue;
     if (datei in frueher[s].dateien) throw new Error(`W107: ${datei} steht noch in ${s}`);
     r[s] = { ...frueher[s], dateien: sortiert({ ...frueher[s].dateien, [datei]: eintrag }) };
+  }
+  for (const [s, eintraege] of Object.entries(ENTFERNT_W42_T15)) {
+    if (!r[s]) continue;
+    const kopie = { ...r[s].dateien };
+    for (const [d, alt] of Object.entries(eintraege)) {
+      if (d in kopie) throw new Error(`W42 T1-5: entfernte Altdatei ${d} steht noch in ${s}`);
+      kopie[d] = alt;
+    }
+    r[s] = { ...r[s], dateien: sortiert(kopie) };
   }
   return r;
 }

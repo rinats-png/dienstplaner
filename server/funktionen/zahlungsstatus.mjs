@@ -59,6 +59,7 @@ import {
   SEPA_AUTO_EINZUG_ERLAUBT,
   mandatStatusUebergangErlaubt,
 } from "../lib/sepa-mandat.mjs";
+import { kanonischeZahlungsstatusListeLaden } from "../lib/abrechnung/rechnungen-bruecke.mjs";
 
 export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
 export const ZAHLUNG_VERSION = 1;
@@ -281,6 +282,7 @@ function kundenRechnungBereinigen(r) {
     bruttoEuro: r.bruttoEuro,
     ...(typeof r.kulanzVerlaengertBis === "string" ? { kulanzVerlaengertBis: r.kulanzVerlaengertBis } : {}),
     ...(typeof r.preisversion === "string" && r.preisversion ? { preisversion: r.preisversion } : {}),
+    ...(r.quelle === "abrechnung" || r.quelle === "bestand" ? { quelle: r.quelle } : {}),
   };
 }
 
@@ -693,12 +695,19 @@ export async function mandantVerzugLesen(store, mandantId, heute, optionen = {})
   const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
   const opt = optionen && typeof optionen === "object" ? optionen : {};
   const raum = typeof opt.raum === "string" && opt.raum.trim() ? opt.raum.trim() : null;
+  const kanErg = await kanonischeZahlungsstatusListeLaden(s, {
+    depotRechnungen: depot.rechnungen,
+    heute,
+    nurRaum: raum,
+    einschliesslichBestand: Boolean(raum),
+  });
+  const kandidaten = kanErg.ok === true ? kanErg.rechnungen : depot.rechnungen;
   let einzelRaum = false;
-  if (brauchtEinzelRaumPruefung(depot.rechnungen, raum, String(mandantId))) {
+  if (brauchtEinzelRaumPruefung(kandidaten, raum, String(mandantId))) {
     const raeume = await raeumeMitMandant(s, String(mandantId));
     einzelRaum = istEinzelRaum(s, raeume, raum);
   }
-  return mandantVerzugAuswerten(depot.rechnungen, mandantId, heute, { kulanzTage: bt.kulanzTage, ...(raum ? { raum, einzelRaum } : {}) });
+  return mandantVerzugAuswerten(kandidaten, mandantId, heute, { kulanzTage: bt.kulanzTage, ...(raum ? { raum, einzelRaum } : {}) });
 }
 
 export function rechnungValidieren(eingabe, {
@@ -870,7 +879,7 @@ async function sitzungAufloesen(req, store) {
     }
     const qaRaum = qaBetreiberRaum(s);
     const qaMandanten = qaRaum ? await qaRaumMandanten(store, qaRaum) : null;
-    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber", qaRaum, qaMandanten };
+    return { sitzung: s, istBetreiber: true, mandantId: null, rolle: "betreiber", qaRaum, qaMandanten, bestand: null };
   }
   const tor = await sitzungsRaumTor(store, s);
   if (tor) return { fehler: tor };
@@ -890,7 +899,7 @@ async function sitzungAufloesen(req, store) {
   if (!KUNDEN_LESEROLLEN.has(rolle) || !s.mandantId) {
     return { fehler: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
   }
-  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, raum: String(s.bestand), rolle };
+  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, raum: String(s.bestand), rolle, bestand };
 }
 
 const FRISCH_MS = 20 * 60 * 1000;
@@ -954,7 +963,15 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
   try {
     const auth = await sitzungAufloesen(req, store);
     if (auth.fehler) return auth.fehler;
-    const { sitzung: s, istBetreiber, mandantId: eigeneMandantId, raum: eigenerRaum = null, qaRaum = null, qaMandanten = null } = auth;
+    const {
+      sitzung: s,
+      istBetreiber,
+      mandantId: eigeneMandantId,
+      raum: eigenerRaum = null,
+      bestand: kundenBestand = null,
+      qaRaum = null,
+      qaMandanten = null,
+    } = auth;
     const urheber = benutzerBezeichner(s);
     const qaEinzelRaum = new Map();
     if (qaRaum && qaMandanten) {
@@ -984,6 +1001,21 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       const heute = betriebstag(jetztIso);
       const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
       const kulanzTage = bt.kulanzTage;
+      const einschliesslichBestandParam = url.searchParams.get("einschliesslichBestand");
+      const mitBestand = !istBetreiber
+        || einschliesslichBestandParam === "1"
+        || einschliesslichBestandParam === "true";
+      const kanErg = await kanonischeZahlungsstatusListeLaden(store, {
+        depotRechnungen: depot.rechnungen,
+        heute,
+        nurRaum: !istBetreiber ? eigenerRaum : qaRaum,
+        bestandDirekt: !istBetreiber ? kundenBestand : null,
+        einschliesslichBestand: mitBestand,
+      });
+      if (kanErg.ok !== true) {
+        return jsonAntwort({ fehler: kanErg.fehler, code: kanErg.code }, kanErg.status || 503);
+      }
+      const kanonischeRechnungen = kanErg.rechnungen;
       const mitVerzug = (r) => {
         if (
           !["offen", "ueberfaellig", "ruecklastschrift"].includes(r.status)
@@ -1011,11 +1043,11 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
         }
         let einzelRaum = false;
-        if (brauchtEinzelRaumPruefung(depot.rechnungen, eigenerRaum, eigeneMandantId)) {
+        if (brauchtEinzelRaumPruefung(kanonischeRechnungen, eigenerRaum, eigeneMandantId)) {
           const raeume = await raeumeMitMandant(store, eigeneMandantId);
           einzelRaum = istEinzelRaum(store, raeume, eigenerRaum);
         }
-        const rechnungen = depot.rechnungen
+        const rechnungen = kanonischeRechnungen
           .filter((r) => eintragPasstZuRaum(r, eigenerRaum, eigeneMandantId, einzelRaum))
           .filter((r) => !filterStatus || r.status === filterStatus)
           .map(kundenRechnungBereinigen)
@@ -1023,7 +1055,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         return jsonAntwort({
           mandantId: eigeneMandantId,
           rechnungen,
-          verzugStatus: mandantVerzugAuswerten(depot.rechnungen, eigeneMandantId, heute, { kulanzTage, raum: eigenerRaum, einzelRaum }),
+          verzugStatus: mandantVerzugAuswerten(kanonischeRechnungen, eigeneMandantId, heute, { kulanzTage, raum: eigenerRaum, einzelRaum }),
           betreiberdaten: betreiberstammdatenFuerKunde(bt),
         });
       }
@@ -1031,7 +1063,15 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       if (filterMandant && qaMandanten && !qaMandanten.has(filterMandant)) {
         return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
-      const sichtbareRechnungen = depot.rechnungen.filter(eintragErlaubtQa);
+      if (qaRaum && qaMandanten) {
+        for (const mid of qaMandanten) {
+          if (!qaEinzelRaum.has(mid) && brauchtEinzelRaumPruefung(kanonischeRechnungen, qaRaum, mid)) {
+            const raeume = await raeumeMitMandant(store, mid);
+            qaEinzelRaum.set(mid, istEinzelRaum(store, raeume, qaRaum));
+          }
+        }
+      }
+      const sichtbareRechnungen = kanonischeRechnungen.filter(eintragErlaubtQa);
       const rechnungen = sichtbareRechnungen
         .filter((r) => !filterMandant || r.mandantId === filterMandant)
         .filter((r) => !filterStatus || r.status === filterStatus)
@@ -1060,21 +1100,35 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       const id = textSauber(url.searchParams.get("id") || "", 80);
       if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
       const depot = await zahlungLesen(store);
-      const ziel = depot.rechnungen.find((r) => r.id === id)
-        || depot.rechnungen.find((r) => r.rechnungsNummer === id);
-      if (!ziel) return jsonAntwort({ fehler: "Rechnung nicht gefunden." }, 404);
+      const heute = betriebstag(jetztIso);
+      const kanHtmlErg = await kanonischeZahlungsstatusListeLaden(store, {
+        depotRechnungen: depot.rechnungen,
+        heute,
+        nurRaum: !istBetreiber ? eigenerRaum : null,
+        bestandDirekt: !istBetreiber ? kundenBestand : null,
+        einschliesslichBestand: true,
+      });
+      if (kanHtmlErg.ok !== true) {
+        return jsonAntwort({ fehler: kanHtmlErg.fehler, code: kanHtmlErg.code }, kanHtmlErg.status || 503);
+      }
+      const trefferListe = kanHtmlErg.rechnungen.filter((r) => r.id === id || r.rechnungsNummer === id);
+      if (trefferListe.length === 0) return jsonAntwort({ fehler: "Rechnung nicht gefunden." }, 404);
+      let ziel = null;
       if (!istBetreiber) {
         let einzelRaum = false;
-        if (brauchtEinzelRaumPruefung([ziel], eigenerRaum, eigeneMandantId)) {
+        if (brauchtEinzelRaumPruefung(trefferListe, eigenerRaum, eigeneMandantId)) {
           const raeume = await raeumeMitMandant(store, eigeneMandantId);
           einzelRaum = istEinzelRaum(store, raeume, eigenerRaum);
         }
-        if (!eintragPasstZuRaum(ziel, eigenerRaum, eigeneMandantId, einzelRaum)) {
+        ziel = trefferListe.find((r) => eintragPasstZuRaum(r, eigenerRaum, eigeneMandantId, einzelRaum)) || null;
+        if (!ziel) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
         }
-      }
-      if (istBetreiber && !eintragErlaubtQa(ziel)) {
-        return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      } else {
+        ziel = trefferListe.find((r) => eintragErlaubtQa(r)) || null;
+        if (!ziel) {
+          return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+        }
       }
       const html = testrechnungHtmlErzeugen({
         ...ziel,

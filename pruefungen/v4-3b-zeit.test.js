@@ -49,7 +49,6 @@ const NEU_SEIT_BASIS = ["src/ansichten/personalansatz.jsx"];
 
 const ZEIT_ZUORDNUNG = {
   "src/ansichten/abrechnungsdaten.jsx": [],
-  "src/ansichten/antraege.jsx": [{ wo: "Statusleiste Breite 4", alt: 2, kante: 4, stufe: "pille" }],
   "src/ansichten/antraegegeteilt.jsx": [{ wo: "Wochenzeile", alt: 9, stufe: "klein" },
     { wo: "Auslastungsbalken Höhe 22", alt: 6, kante: 22, stufe: "klein" }],
   "src/ansichten/auftraggeberbericht.jsx": [],
@@ -102,7 +101,7 @@ describe("V4-3b Zeit/Abrechnung: Messung", () => {
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
       expect(stufenIn(ohneW291402Kapazitaet(datei, ohneWCrystalB(datei, lies(datei)))), datei).toEqual(stellen.map((s) => s.stufe));
     }
-    expect(Object.values(ZEIT_ZUORDNUNG).flat()).toHaveLength(13);
+    expect(Object.values(ZEIT_ZUORDNUNG).flat()).toHaveLength(12); /* W42 T1-5 (S2-28): tote Altkomponente antraege.jsx (-1 Stelle) entfernt; vorher 13. */
   }, 60000);
 
   /* Review #443 (B1): immer gegen die eingecheckte Fixture (auch im flachen CI-Checkout); git show nur als Gegenprobe. */

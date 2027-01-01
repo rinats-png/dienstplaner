@@ -26,7 +26,12 @@ const KEINE_RUECKMELDUNG = "Der Server hat nicht geantwortet. Die Änderung ist 
 /** Text zu einer Absage des Speicherwegs: nie „gespeichert“, möglichst mit dem Grund des Servers. */
 export function planerFehlerText(lage) {
   if (lage && lage.art === "bestaetigung") return "Der Server verlangt eine Bestätigung zu dieser Einteilung (Regelhinweis). Bitte die Einteilung im Tagesdetail prüfen; es wurde nichts geändert.";
-  const t = lage && typeof lage.text === "string" ? lage.text.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+  const roh = lage && typeof lage.text === "string" && lage.text.trim() ? lage.text
+    : lage && typeof lage.grund === "string" && lage.grund.trim() ? lage.grund
+      : lage && typeof lage.fehler === "string" && lage.fehler.trim() ? lage.fehler
+        : lage && lage.fehler && typeof lage.fehler.text === "string" && lage.fehler.text.trim() ? lage.fehler.text
+          : "";
+  const t = roh.replace(/\s+/g, " ").trim().slice(0, 240);
   return t ? `Die Änderung konnte nicht gespeichert werden: ${t}` : "Die Änderung konnte nicht gespeichert werden.";
 }
 
@@ -36,7 +41,7 @@ export function planerFehlerText(lage) {
  *   bei: { bestaetigt: (m: any) => void, abgelehnt: (m: any | null) => void, zurueck: () => void } }} a
  * @returns {Promise<{ ok: boolean, text: string }>}
  */
-function schreibenBestaetigt(a) {
+export function schreibenBestaetigt(a) {
   const { neu, id, durch, bestaetigt, textOk, melde, bei } = a;
   return new Promise((aufloesen) => {
     let fertig = false, uhr = null;
@@ -63,6 +68,7 @@ function schreibenBestaetigt(a) {
       r = SP.schreib(neu, { durch, sofort: true,
         onFehler: (lage) => ende(false, planerFehlerText(lage), bei.zurueck),
         onKonflikt: () => ende(false, KONFLIKT, bei.zurueck),
+        onTeilLage: () => ende(false, KONFLIKT, bei.zurueck),
         onGespeichert: () => { pruefen(); } });
     } catch { ende(false, planerFehlerText(null), bei.zurueck); return; }
     Promise.resolve(r).then((x) => { if (x && x.gesperrt) ende(false, planerFehlerText(null), bei.zurueck); }, () => ende(false, planerFehlerText(null), bei.zurueck));

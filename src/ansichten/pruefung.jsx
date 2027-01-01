@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { pad, dim_, AUSGLEICH_WOCHEN, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND, ruhezeitWirksam } from "../regelwerk.js";
+import { pad, dim_, ausgleichWochenLage, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND, ruhezeitWirksam } from "../regelwerk.js";
 import { useState, useMemo, Fragment } from "react";
 import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { befundeFuer, pruefen, ausgleichListe, rechtsquelle } from "../lib/fachlogik.js";
@@ -98,7 +98,8 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const nbText = nichtBewertbar.map((v) => `${v.person.nachname}, ${v.person.vorname} (${v.grund})`).join("; ");
   /* WP-27: Ohne Ist-Daten (Betriebsrat) ist der Ausgleichszeitraum nicht bewertbar — nie „eingehalten". */
   const ohneIstAusgleich = !!(m.sichtIstDaten && m.sichtIstDaten.umfang === "keine");
-  const ausgleichWochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
+  const ausgleichLage = ausgleichWochenLage((m.einstellungen || {}).ausgleichWochen);
+  const ausgleichWochen = ausgleichLage.wochen;
 
   /* W14 L-3: ohne gültige eigene Einheit keine betriebsweiten Befunde (wie die Startseite, W14 L-1). */
   if (ohneBereich) return (
@@ -169,6 +170,9 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
             zulässig aussehen und den Zeitraum trotzdem reißen. Gerechnet wird gleitend
             bis zum {fKurz(bis)}, Sonntage zählen nicht als Werktage.
           </p>
+          {ausgleichLage.hinweis && ausgleichLage.gekappt !== "fehlt" && (
+            <p role="status" className="p0-regel-hinweis">{ausgleichLage.hinweis}.</p>
+          )}
           {ohneIstAusgleich
             ? <div style={{ fontSize: 13.5, color: C.dim }}>{ISTDATEN_TEXT} Der Durchschnitt braucht die tatsächlichen Arbeitszeiten.</div>
             : ausgleich.length === 0

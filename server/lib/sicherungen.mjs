@@ -23,7 +23,7 @@ import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
-import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
+import { LOESCHREGELN, gesperrteArten, regelnFuer, mandantMitRegelfristen, aufbewahrungNachRaeumen } from "./loeschregeln.mjs";
 import { REGELREGISTER_WIRKSAM, wirksameRegeln } from "./regelregister.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
@@ -304,14 +304,16 @@ function stempelNurSicherungMitIst(m, sicherE, jetztS) {
  * @param {any} sicherung
  * @param {any} sitzung
  * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
- *   befunde?: ({ sperrend: number, warnend: number }|null), istAusSicherung?: boolean, register?: any, anker?: any, pfeffer?: string }} [o]
+ *   befunde?: ({ sperrend: number, warnend: number }|null), istAusSicherung?: boolean, register?: any, anker?: any, pfeffer?: string,
+ *   regeln?: Record<string, any>, registerWirksam?: boolean, loeschwirkungFreigegeben?: (boolean|undefined) }} [o]
  *   istAusSicherung: nur Datenrettung (W94 F13) — Ist-Zeiten aus der Sicherung statt aus dem jetzigen Stand
  *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
  */
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null,
-    istAusSicherung = false, register = null, anker = null, pfeffer = undefined } = {}) {
+    istAusSicherung = false, register = null, anker = null, pfeffer = undefined, regeln = LOESCHREGELN,
+    registerWirksam = REGELREGISTER_WIRKSAM, loeschwirkungFreigegeben = undefined } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -617,18 +619,27 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
-  const aktiveRegeln = wirksameRegeln(LOESCHREGELN, register, heuteIso, { wirksam: REGELREGISTER_WIRKSAM, anker, pfeffer });
+  const basisRegeln = regeln || LOESCHREGELN;
+  const aktiveRegeln = basisRegeln === LOESCHREGELN && registerWirksam === REGELREGISTER_WIRKSAM && loeschwirkungFreigegeben === undefined
+    ? wirksameRegeln(LOESCHREGELN, register, heuteIso, { wirksam: REGELREGISTER_WIRKSAM, anker, pfeffer })
+    : wirksameRegeln(basisRegeln, register, heuteIso, { wirksam: registerWirksam, loeschwirkungFreigegeben, anker, pfeffer });
   const gesperrt = gesperrteArten(aktiveRegeln, heuteIso);
+  const laufMandant = aktiveRegeln === LOESCHREGELN ? mitFristen : mandantMitRegelfristen(mitFristen, aktiveRegeln);
+  const quellenRegeln = aktiveRegeln === LOESCHREGELN ? null : regelnFuer(aktiveRegeln);
   let ergebnis = mitFristen;
   let fristen;
   if (ungueltig) {
     fristen = { modus: datenschutz, geloescht: false, faellig: null, text: `Nicht nach Fristen bereinigt: ${ungueltig}` };
   } else if (datenschutz === "an") {
-    const r = raeumen(mitFristen, heuteIso, { gesperrt });
-    ergebnis = r.mandant;
+    const r = quellenRegeln
+      ? raeumen(laufMandant, heuteIso, { gesperrt, regeln: quellenRegeln })
+      : raeumen(mitFristen, heuteIso, { gesperrt });
+    ergebnis = laufMandant === mitFristen ? r.mandant : aufbewahrungNachRaeumen(r.mandant, mitFristen);
     fristen = { modus: datenschutz, geloescht: r.bericht.gesamt > 0, faellig: r.bericht.gesamt, text: berichtstext(r.bericht) };
   } else {
-    const plan = vorschau(mitFristen, heuteIso, { gesperrt });
+    const plan = quellenRegeln
+      ? vorschau(laufMandant, heuteIso, { gesperrt, regeln: quellenRegeln })
+      : vorschau(mitFristen, heuteIso, { gesperrt });
     fristen = { modus: datenschutz, geloescht: false, faellig: plan.gesamt,
       text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan, { faellig: true })}`
         : berichtstext(plan) };

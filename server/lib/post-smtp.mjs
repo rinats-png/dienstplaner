@@ -67,11 +67,20 @@ export function smtpKonfig(env = process.env) {
   if (sicherRoh && sicherRoh !== "tls" && sicherRoh !== "starttls") return fehler("CENTRIC_SMTP_SICHER muss tls oder starttls sein.");
   const sicher = /** @type {"tls"|"starttls"} */ (sicherRoh || (port === 587 ? "starttls" : "tls"));
   const absender = g("CENTRIC_SMTP_ABSENDER");
-  if (/[\r\n\0]/.test(absender) || !zerlegeAbsender(absender)) return fehler("CENTRIC_SMTP_ABSENDER ist keine gültige Absenderadresse.");
+  const zerlegterAbsender = /[\r\n\0]/.test(absender) ? null : zerlegeAbsender(absender);
+  if (!zerlegterAbsender) return fehler("CENTRIC_SMTP_ABSENDER ist keine gültige Absenderadresse.");
   // Benutzer/Passwort: unverändert (kein trim des Passworts über g() hinaus ist nötig; Zeilenumbrüche nie)
   const benutzer = g("CENTRIC_SMTP_BENUTZER");
   const passwort = String(env.CENTRIC_SMTP_PASSWORT);
   if (/[\r\n\0]/.test(benutzer) || /[\r\n\0]/.test(passwort)) return fehler("SMTP-Zugangsdaten enthalten unzulässige Steuerzeichen.");
+  if (benutzer.includes("@")) {
+    if (!adresseGueltig(benutzer)) return fehler("CENTRIC_SMTP_BENUTZER ist keine gültige Postfachadresse.");
+    const benutzerDomain = benutzer.slice(benutzer.lastIndexOf("@") + 1).toLowerCase();
+    const absenderDomain = zerlegterAbsender.adresse.slice(zerlegterAbsender.adresse.lastIndexOf("@") + 1).toLowerCase();
+    if (benutzerDomain !== absenderDomain) {
+      return fehler("CENTRIC_SMTP_ABSENDER und CENTRIC_SMTP_BENUTZER müssen für DMARC dieselbe Domain tragen.");
+    }
+  }
   return { zustand: "smtp", host, port: port ?? (sicher === "starttls" ? 587 : 465), sicher, benutzer, passwort, absender };
 }
 
@@ -89,25 +98,34 @@ export function smtpStatus(env = process.env) {
 
 /* ------------------------------------------------------------ Kodierung */
 
-const ADRESSE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
+const LOKAL_TEIL = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+const DOMAIN_TEIL = /^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]{2,59})$/;
 
-/** Reine Adresse prüfen: ASCII, genau ein At-Zeichen, keine Steuer-/Trennzeichen. */
-export const adresseGueltig = (a) => typeof a === "string" && a.length <= 254 && ADRESSE.test(a);
+/** Reine Adresse prüfen: RFC-5321/5322-Dot-Atom (<= 64 Oktette) + mehrteilige FQDN-Domain, genau ein At-Zeichen, keine Steuerzeichen. */
+export const adresseGueltig = (a) => {
+  if (typeof a !== "string" || a.length < 5 || a.length > 254) return false;
+  const at = a.indexOf("@");
+  if (at < 1 || at > 64 || a.indexOf("@", at + 1) !== -1) return false;
+  return LOKAL_TEIL.test(a.slice(0, at)) && DOMAIN_TEIL.test(a.slice(at + 1));
+};
 
-/** „Name <adresse>“ oder „adresse“ zerlegen. */
+/** „Name <adresse>“ oder „adresse“ zerlegen (Domain kanonisch kleingeschrieben für exakte DMARC-Ausrichtung). */
 function zerlegeAbsender(roh) {
   const m = /^(.*)<([^<>]*)>\s*$/.exec(roh);
-  const adresse = (m ? m[2] : roh).trim();
+  const rohAdresse = (m ? m[2] : roh).trim();
   const name = m ? m[1].trim().replace(/^"(.*)"$/, "$1") : "";
-  if (!adresseGueltig(adresse) || /["\\\r\n\0]/.test(name)) return null;
+  // eslint-disable-next-line no-control-regex
+  if (!adresseGueltig(rohAdresse) || name.length > 200 || /["\\\u0000-\u001f\u007f]/.test(name)) return null;
+  const at = rohAdresse.indexOf("@");
+  const adresse = `${rohAdresse.slice(0, at)}@${rohAdresse.slice(at + 1).toLowerCase()}`;
   return { adresse, name };
 }
 
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 
-/** RFC 2047: Betreff (oder Anzeigename) als encoded-words, wenn nötig. */
+/** RFC 2047: Betreff (oder Anzeigename) als encoded-words, wenn nötig (auch bei rohem „=?“-Token). */
 export function kodiereKopfzeile(text) {
-  if (/^[\x20-\x7e]*$/.test(text) && text.length <= 60) return text;
+  if (/^[\x20-\x7e]*$/.test(text) && !text.includes("=?") && text.length <= 60) return text;
   const worte = [];
   let aktuell = "";
   for (const zeichen of text) {
@@ -254,9 +272,20 @@ function formatAdresseKopf(roh, fehlerLabel) {
   const zerlegt = zerlegeAbsender(roh.trim());
   if (!zerlegt) throw new SmtpFehler(`${fehlerLabel} ungültig.`, fehlerLabel === "Absenderadresse" ? "konfiguration" : "dauerhaft",
     fehlerLabel === "Absenderadresse" ? "absender" : undefined);
-  const sonder = /^[\x20-\x7e]*$/.test(zerlegt.name) && /[^A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]/.test(zerlegt.name);
+  const sonder = /^[\x20-\x7e]*$/.test(zerlegt.name)
+    && !zerlegt.name.includes("=?")
+    && /[^A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]/.test(zerlegt.name)
+    && (zerlegt.name.length + zerlegt.adresse.length + 12 <= 76);
   const anzeige = sonder ? `"${zerlegt.name}"` : kodiereKopfzeile(zerlegt.name);
-  const kopfWert = zerlegt.name ? `${anzeige} <${zerlegt.adresse}>` : zerlegt.adresse;
+  let kopfWert = zerlegt.adresse;
+  if (zerlegt.name) {
+    const addrTeil = `<${zerlegt.adresse}>`;
+    const umbruch = anzeige.lastIndexOf("\r\n");
+    const letzteZeile = umbruch < 0 ? anzeige : anzeige.slice(umbruch + 2);
+    const prefixReserve = umbruch < 0 ? (fehlerLabel === "Reply-To-Adresse" ? 10 : 6) : 0;
+    const zusammenBytes = prefixReserve + Buffer.byteLength(letzteZeile, "utf8") + 1 + Buffer.byteLength(addrTeil, "utf8");
+    kopfWert = zusammenBytes <= 76 ? `${anzeige} ${addrTeil}` : `${anzeige}\r\n ${addrTeil}`;
+  }
   if (!headerFrei(kopfWert.replace(/\r\n /g, " "))) {
     throw new SmtpFehler(`${fehlerLabel} enthält unzulässige Steuerzeichen.`, "dauerhaft");
   }
@@ -341,6 +370,7 @@ function idempotenzHash(idempotenz) {
  *   anhaenge?: Array<{ contentType: string, dateiname: string, daten?: Buffer | Uint8Array, inhaltBase64?: string }>,
  *   replyTo?: string,
  *   idempotenz?: string,
+ *   autoSubmitted?: "auto-generated" | "auto-replied" | "no" | false,
  *   jetzt?: Date, id?: string,
  * }} args
  */
@@ -354,6 +384,7 @@ export function baueNachricht({
   anhaenge = undefined,
   replyTo = undefined,
   idempotenz = undefined,
+  autoSubmitted = "auto-generated",
   jetzt = new Date(),
   id = randomUUID(),
 }) {
@@ -364,8 +395,18 @@ export function baueNachricht({
   if (!headerFrei(betreff)) {
     throw new SmtpFehler("Betreff enthält unzulässige Steuerzeichen.", "dauerhaft");
   }
+  if (!(jetzt instanceof Date) || Number.isNaN(jetzt.getTime())) {
+    throw new SmtpFehler("Versanddatum ungültig.", "dauerhaft");
+  }
   if (!headerFrei(String(id)) || !/^[A-Za-z0-9._-]+$/.test(String(id))) {
     throw new SmtpFehler("Message-ID-Kennung ungültig.", "dauerhaft");
+  }
+  let autoSubmittedHeader = "Auto-Submitted: auto-generated";
+  if (autoSubmitted === false || autoSubmitted === "no") {
+    autoSubmittedHeader = null;
+  } else if (autoSubmitted !== undefined && autoSubmitted !== "auto-generated") {
+    if (autoSubmitted === "auto-replied") autoSubmittedHeader = "Auto-Submitted: auto-replied";
+    else throw new SmtpFehler("Auto-Submitted-Kopfzeile ungültig.", "dauerhaft");
   }
   let idempotenzHeader = null;
   if (idempotenz !== undefined && idempotenz !== null && String(idempotenz).trim() !== "") {
@@ -376,7 +417,7 @@ export function baueNachricht({
     idempotenzHeader = idempotenzHash(rohIdem) || null;
   }
   const erw = validiereMailErweiterungen({ replyTo, inlineBilder, anhaenge });
-  const domain = absender.adresse.split("@")[1];
+  const domain = absender.adresse.split("@")[1].toLowerCase();
   const messageId = `<${id}@${domain}>`;
   const textQp = kodiereQp(String(text ?? ""));
 
@@ -399,9 +440,9 @@ export function baueNachricht({
     `Date: ${jetzt.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: ${messageId}`,
     ...(idempotenzHeader ? [`X-Idempotency-Key: ${idempotenzHeader}`] : []),
-    /* W5 (Live-Vorbereitung): Jede Mail dieses Wegs ist eine Systemmail. Gekennzeichnet nach RFC 3834, damit
+    /* W5 (Live-Vorbereitung): Jede Systemmail wird nach RFC 3834 gekennzeichnet, damit
        Abwesenheitsassistenten der Empfänger nicht an das Absenderpostfach (info@) antworten. */
-    "Auto-Submitted: auto-generated",
+    ...(autoSubmittedHeader ? [autoSubmittedHeader] : []),
     "MIME-Version: 1.0",
   ];
 
@@ -636,7 +677,16 @@ const platzGeben = () => {
  * @param {string} an
  * @param {string} betreff
  * @param {string} text
- * @param {{idempotenz?: string, dringend?: boolean}} [opt]
+ * @param {{
+ *   idempotenz?: string,
+ *   dringend?: boolean,
+ *   html?: string | null,
+ *   htmlErzeugen?: () => { html?: string | null, inlineBilder?: any[] },
+ *   inlineBilder?: Array<{ cid: string, contentType: string, dateiname: string, daten: Buffer | Uint8Array }>,
+ *   anhaenge?: Array<{ contentType: string, dateiname: string, daten?: Buffer | Uint8Array, inhaltBase64?: string }>,
+ *   replyTo?: string,
+ *   autoSubmitted?: "auto-generated" | "auto-replied" | "no" | false,
+ * }} [opt]
  * @param {{konfig?: any, frist?: number, verbinden?: Function, aufruesten?: Function, env?: any}} [ctx]
  */
 export async function sendeSmtp(an, betreff, text, opt = {}, ctx = {}) {
@@ -707,6 +757,7 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
       anhaenge: erw.anhaenge,
       replyTo: opt && opt.replyTo,
       idempotenz: idempotenzRoh,
+      autoSubmitted: opt && opt.autoSubmitted,
       id,
     });
   } catch (e) {
@@ -720,6 +771,7 @@ async function versende(an, betreff, text, konfig, ctx, geheimnisse, opt = {}) {
         anhaenge: erw.anhaenge,
         replyTo: opt && opt.replyTo,
         idempotenz: idempotenzRoh,
+        autoSubmitted: opt && opt.autoSubmitted,
         id,
       });
     } else {
@@ -833,15 +885,35 @@ function antwortFehler(a, stufe, geheimnisse = []) {
   const sauber = roh.slice(0, 512).replace(/[\r\n\0]+/g, " ").replace(EMAIL_TEXT_RE, "[adresse]").slice(0, 120);
   const meldung = stufe === "auth" ? `SMTP ${a.code} bei Anmeldung` : `SMTP ${a.code} bei ${stufe}: ${sauber}`;
   if (a.code >= 400 && a.code < 500) return new SmtpFehler(meldung, "temporaer");
-  const erweitert = /^(\d\.\d{1,3}\.\d{1,3})\b/.exec(voll)?.[1] || "";
-  const richtlinie = erweitert.startsWith("5.7.") || /relay|spam|block|reputation|policy|authenticat/i.test(voll);
+  let erweitert = "";
+  for (const z of a.zeilen) {
+    const m = /^\s*([245]\.\d{1,3}\.\d{1,3})\b/.exec(z);
+    if (m) { erweitert = m[1]; break; }
+  }
+  if (!erweitert) erweitert = /\b([245]\.\d{1,3}\.\d{1,3})\b/.exec(voll)?.[1] || "";
+  if (erweitert.startsWith("4.")) return new SmtpFehler(meldung, "temporaer");
+  const richtlinie = erweitert.startsWith("5.7.")
+    || /relay|spam|block|reputation|policy|authenticat|\b(dmarc|spf|dkim|alignment)\b/i.test(voll);
   if (stufe === "auth") return new SmtpFehler(meldung, "konfiguration");
   if (stufe === "absender") return new SmtpFehler(meldung, "konfiguration", "absender");
+  const groesseUeberschritten = erweitert === "5.2.3" || erweitert === "5.3.4"
+    || /message\s+(size|too\s+large|length)|exceeds\s+size/i.test(voll);
+  const postfachVoll = !groesseUeberschritten && (
+    erweitert === "5.2.2"
+    || /mailbox\s+full|over\s+quota|quota\s+exceeded|insufficient\s+system\s+storage|storage\s+allocation/i.test(voll)
+  );
+  if (postfachVoll) return new SmtpFehler(meldung, "temporaer");
   if (stufe === "empfaenger") {
     if (richtlinie) return new SmtpFehler(meldung, "konfiguration");
+    if (/^5\.[234]\./.test(erweitert)) {
+      return new SmtpFehler(meldung, erweitert.startsWith("5.3.") || erweitert.startsWith("5.4.") ? "temporaer" : "dauerhaft");
+    }
     if ([550, 551, 553, 501].includes(a.code)) return new SmtpFehler(meldung, "dauerhaft", "empfaenger");
     return new SmtpFehler(meldung, "dauerhaft");
   }
   if (stufe === "daten" && richtlinie) return new SmtpFehler(meldung, "konfiguration");
+  if (stufe === "daten" && (erweitert.startsWith("5.3.") || erweitert.startsWith("5.4.")) && !groesseUeberschritten) {
+    return new SmtpFehler(meldung, "temporaer");
+  }
   return new SmtpFehler(meldung, "dauerhaft");
 }

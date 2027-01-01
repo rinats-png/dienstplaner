@@ -55,7 +55,7 @@
    blockierten Prozess. Dauerhaft gespeichert wird nur das einmal ausgegebene
    Ist je Monat (brist:<raum>:<betrieb>:<monat>, siehe EINGEFROREN).
    ========================================================================== */
-import { addDays, between, dow, dauerAm, ruhezeitStunden, ruhezeitLageFuer, AUSGLEICH_WOCHEN, DURCHSCHNITT_TAG, HOECHST_TAG, ausgleichszeitraum, tagesgrenzeVerletzt } from "./regelwerk.mjs";
+import { addDays, between, dow, dauerAm, ruhezeitStunden, ruhezeitLageFuer, ausgleichWochenWirksam, DURCHSCHNITT_TAG, HOECHST_TAG, ausgleichszeitraum, tagesgrenzeVerletzt } from "./regelwerk.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { dienstAm, einheitAm, imDienst, nachtAnteil, nachtschwelle, rufbereitschaft } from "./fachpruefung.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
@@ -129,8 +129,7 @@ export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
   const bis = addDays(`${monatPlus(bisMonat, 1)}-01`, -1);
   const einst = (m && m.einstellungen) || {};
   const mindest = kleingruppeK(m);                                           // zentrale Mindestgruppe, je Betrieb nur erhöhbar
-  const ausglWochen = Number.isInteger(einst.ausgleichWochen) && einst.ausgleichWochen >= 1 && einst.ausgleichWochen <= AUSGLEICH_WOCHEN
-    ? einst.ausgleichWochen : AUSGLEICH_WOCHEN;
+  const ausglWochen = ausgleichWochenWirksam(einst.ausgleichWochen);
   const da = new Map(liste(m && m.dienstarten).map((x) => [String(x.id), x]));
   const erfassung = m && m.erfassung && typeof m.erfassung === "object" ? m.erfassung : {};
   /* Zuordnung Einheit → Standort wie in fachlogik.js (einheitenAmStandort): ohne standortId zählt der erste Standort, sonst „ohne“. */

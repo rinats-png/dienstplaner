@@ -534,6 +534,7 @@ async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
   const satz = satzBei503(a.status, d) || (d && (d.text || d.fehler)) || vorgabe;
   const f = Object.assign(new Error(a.status === 429 && d && d.text ? `Zu viele Versuche. ${d.text}` : satz), { status: a.status, offen: false });
   for (const k of ["code", "grund", "zweifaktor"]) if (d && d[k]) /** @type {any} */ (f)[k] = d[k];
+  if (d && Array.isArray(d.hinweise)) /** @type {any} */ (f).hinweise = d.hinweise;
   /* Sperre wirksam, aber nicht vollständig festgehalten (503 „Widerruf wirksam, Widerrufbuch nicht beschrieben“): Die Maske
      muss wissen, dass der Zugang trotz der Fehlermeldung gesperrt ist. */
   if (d && d.widerrufWirksam === true) /** @type {any} */ (f).widerrufWirksam = true;
@@ -560,13 +561,54 @@ export async function raumLoeschVorschau(raum) {
       vorgabe: "Die Vorschau ließ sich nicht laden.", offen: "Die Vorschau ließ sich nicht laden. Es wurde nichts gelöscht." });
 }
 
+const RAUM_LOESCHEN_GEHEIM_FELDER = new Set([
+  "passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token",
+]);
+
+function hatRaumLoeschenGeheimFeld(wert, gesehen = new WeakSet(), tiefe = 0) {
+  if (!wert || typeof wert !== "object") return false;
+  if (tiefe > 16) return true;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) return wert.some((x) => hatRaumLoeschenGeheimFeld(x, gesehen, tiefe + 1));
+  for (const k of Object.keys(wert)) {
+    if (RAUM_LOESCHEN_GEHEIM_FELDER.has(k.toLowerCase()) || hatRaumLoeschenGeheimFeld(wert[k], gesehen, tiefe + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Einen Datenraum endgültig löschen — Betreiber, mit frischer Anmeldung.
  * `bestaetigung` ist die Eingabe des Menschen, `vorschau` der `stand` der gezeigten Vorschau; beides prüft der Server.
+ * Optional (`opt`): `pilotFreigabe` bzw. `pilotFreigabeJeMandant` für Räume mit hinterlegter Pilot-Richtlinie (#30).
  */
-export async function raumLoeschen(raum, bestaetigung, vorschau) {
+export async function raumLoeschen(raum, bestaetigung, vorschau, opt = undefined) {
+  const zusatz = {};
+  if (opt !== undefined && opt !== null) {
+    if (typeof opt !== "object" || Array.isArray(opt)) {
+      throw Object.assign(new Error("Ungültige Angaben zur Pilot-Löschfreigabe."), { status: 422, code: "ANTRAG_UNGUELTIG" });
+    }
+    if (hatRaumLoeschenGeheimFeld(opt)) {
+      throw Object.assign(new Error("Passwörter oder Geheimnisse dürfen nicht in der Löschfreigabe stehen."), {
+        status: 422,
+        code: "KLARTEXT_PASSWORT_VERBOTEN",
+      });
+    }
+    const hatWrapper = Object.prototype.hasOwnProperty.call(opt, "pilotFreigabe")
+      || Object.prototype.hasOwnProperty.call(opt, "pilotFreigabeJeMandant");
+    if (hatWrapper) {
+      if (opt.pilotFreigabe !== undefined && opt.pilotFreigabe !== null) zusatz.pilotFreigabe = opt.pilotFreigabe;
+      if (opt.pilotFreigabeJeMandant !== undefined && opt.pilotFreigabeJeMandant !== null) {
+        zusatz.pilotFreigabeJeMandant = opt.pilotFreigabeJeMandant;
+      }
+    } else if (Object.keys(opt).length > 0) {
+      zusatz.pilotFreigabe = opt;
+    }
+  }
   return betreiberSenden("/api/raum-loeschen", { method: "POST",
-    body: JSON.stringify({ bestand: raum, bestaetigung, vorschau }) },
+    body: JSON.stringify({ bestand: raum, bestaetigung, vorschau, ...zusatz }) },
   { gueltig: (d) => d.ok === true && Number.isFinite(d.geloescht), vorgabe: "Löschen fehlgeschlagen.",
     offen: `Ob der Datenraum „${raum}“ gelöscht wurde, ist offen. Bitte die Löschung erneut ausführen — sie ist gefahrlos wiederholbar.` });
 }
@@ -751,6 +793,32 @@ export function abmelden(still = false) {
     sessionStorage.removeItem(SCHLUESSEL);
     localStorage.removeItem(SCHLUESSEL);
     localStorage.removeItem(GEMERKT);
+  } catch { /* egal */ }
+}
+
+/**
+ * 03.03 / Z21: Beendet ausschließlich die aktuelle Arbeitssitzung (POST /api/abmelden) und räumt
+ * lokale Bestands-/Offlinedaten, ohne die Kontositzung (__Host-centric_konto) abzumelden.
+ */
+export function arbeitsbereichVerlassen() {
+  if (token) {
+    try {
+      fetch("/api/abmelden", { method: "POST", headers: kopf(), body: geraetRumpf(geraetGemerkt()), keepalive: true })
+        .catch(() => {});
+    } catch { /* ohne Netz: die Arbeitssitzung läuft serverseitig ab */ }
+  }
+  offlineDatenLoeschen(stempelInhaber());
+  gelesenerEtag = undefined;
+  token = null; etag = null; name = null; zugang = null;
+  vorSitzungsende = null; vorgaengerVerworfen = false;
+  zeitHinweiseZuruecksetzen(); gelesen = gelesenNeu = null;
+  if (pufferUhr) { clearTimeout(pufferUhr); pufferUhr = null; }
+  stempelPufferMelden().catch(() => {});
+  try {
+    sessionStorage.removeItem(SCHLUESSEL);
+    localStorage.removeItem(SCHLUESSEL);
+    localStorage.removeItem(GEMERKT);
+    sessionStorage.setItem(ANMELDEWEG_SCHLUESSEL, "konto");
   } catch { /* egal */ }
 }
 
@@ -2372,6 +2440,32 @@ export async function auskunft(person) {
   return daten;
 }
 
+/**
+ * S3-11: Rein protokollierendes Audit-Ereignis nach erfolgreichem clientseitigem CSV-Download.
+ * Sendet ausschließlich typisierte Metadaten (keine Nutzdaten, keine Dateinamen, keine Personenkennungen)
+ * und blockiert den lokalen Download weder offline noch bei Netzfehlern.
+ * @param {{ art: string, zeitraum?: string|null, layout?: string|null, tabelle?: string|null, zeilen?: number|null, dateien?: number|null, vorlaeufig?: boolean }} ereignis
+ * @returns {Promise<boolean>}
+ */
+export async function csvExportAudit(ereignis) {
+  if (!token || (zugang && (zugang.demo === true || zugang.rolle === "betriebsrat"))) return false;
+  if (!ereignis || typeof ereignis !== "object" || Array.isArray(ereignis) || typeof ereignis.art !== "string") return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  try {
+    const a = await fetch("/api/csv-export-audit", {
+      method: "POST",
+      keepalive: true,
+      headers: { ...kopf(), "content-type": "application/json" },
+      body: JSON.stringify(ereignis),
+    });
+    void rumpfVerwerfen(a);
+    return a.status === 200;
+  } catch {
+    /* Offline- oder Netzfehler blockiert niemals den bereits erfolgten CSV-Download. */
+    return false;
+  }
+}
+
 const VOLLAUSGABE_GEHEIM_SCHLUESSEL = new Set([
   "passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token",
 ]);
@@ -3514,35 +3608,57 @@ export async function brAuswertung() {
 
 /* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel hinter CENTRIC_LOHN_FREIGABE_PERSON; ohne Schalter 404 → null).
    Die Liste kommt ohne Namen; Name und Kontakte nur aus der Freigabeansicht (frischer Code, nur „wartet“). */
-const lohnfreigabeAntwort = async (a) => {
+const lohnfreigabeAntwort = async (a, gesendet = token) => {
   const d = await a.json().catch(() => ({}));
   if (!a.ok) {
-    const e = new Error(satzBei503(a.status, d) || d.fehler || "Das hat nicht geklappt.");
+    if (a.status === 401 && !(d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch"))) {
+      sitzungEndet(gesendet);
+    }
+    const nachricht = satzBei503(a.status, d)
+      || (a.status === 429 && d && typeof d.text === "string" && d.text.trim() ? `Zu viele Versuche. ${d.text.trim()}` : null)
+      || (d && d.neuAnmelden === true && typeof d.text === "string" && d.text.trim()
+        ? `${d.fehler ? `${d.fehler} ` : ""}${d.text.trim()}`
+        : null)
+      || (d && d.fehler)
+      || (d && d.text)
+      || "Das hat nicht geklappt.";
+    const e = new Error(nachricht);
     /** @type {any} */ (e).status = a.status;
     if (d.code) /** @type {any} */ (e).code = d.code;
     if (d.vertretung) /** @type {any} */ (e).vertretung = d.vertretung;
     if (d.zweifaktor) /** @type {any} */ (e).zweifaktor = d.zweifaktor;
+    if (d.neuAnmelden === true) /** @type {any} */ (e).neuAnmelden = true;
     throw e;
   }
   return d;
 };
+const lohnfreigabeRuf = async (pfad, opt = null) => {
+  const gesendet = token;
+  let a;
+  try { a = await fetch(pfad, opt ? { ...opt, headers: kopf() } : { headers: kopf() }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
+  return lohnfreigabeAntwort(a, gesendet);
+};
 export async function lohnfreigabeWartend() {
-  const a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() });
+  const gesendet = token;
+  let a;
+  try { a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
   if (a.status === 404) { await rumpfVerwerfen(a); return null; }
-  return lohnfreigabeAntwort(a);
+  return lohnfreigabeAntwort(a, gesendet);
 }
 export async function lohnfreigabeAnsicht(mandantId, kennung, zweifaktor) {
-  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-freigabeansicht", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ mandantId, kennung, zweifaktor }) }));
+  return lohnfreigabeRuf("/api/lohnfreigabe-freigabeansicht", { method: "POST",
+    body: JSON.stringify({ mandantId, kennung, zweifaktor }) });
 }
 export async function lohnfreigabeEntscheiden(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-betreiberfreigabe", { method: "POST", headers: kopf(),
-    body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/lohnfreigabe-betreiberfreigabe", { method: "POST",
+    body: JSON.stringify(rumpf) });
 }
 /** Einzelrecht „Lohnfreigabe“ erteilen oder entziehen (nur Leitung persönlich mit 2FA und frischer Anmeldung; ohne Schalter 404). */
 export async function lohnfreigabeRecht({ personId, erteilen }) {
-  return lohnfreigabeAntwort(await fetch("/api/lohnfreigabe-recht", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, erteilen }) }));
+  return lohnfreigabeRuf("/api/lohnfreigabe-recht", { method: "POST",
+    body: JSON.stringify({ personId, erteilen }) });
 }
 /** Dokumentierter Datenrettungsauftrag der Leitung an einem offenen Klärungsfall (ohne Schalter 404). */
 export async function korrekturDatenrettungsauftrag({ art = "antrag", personId, datum, antragId, grund }) {
@@ -3764,16 +3880,16 @@ export const vertretungWegBestaetigen = (id, bestaetigung) => vertretungSenden("
 /* W8-B: Betreiber-Notwege (Rückrufweg hinterlegen, verifizierten Rückruf vermerken, Notweg Datenrettung).
    Über lohnfreigabeAntwort, damit 401 bei falschem/fehlendem frischem 2FA-Code die Sitzung nicht beendet. */
 export async function vertretungRueckrufwegHinterlegen({ bestand, mandantId, bezug, person, zweifaktor }) {
-  return lohnfreigabeAntwort(await fetch("/api/vertretung/rueckrufweg-hinterlegen", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ bestand, mandantId, bezug, person, zweifaktor }) }));
+  return lohnfreigabeRuf("/api/vertretung/rueckrufweg-hinterlegen", { method: "POST",
+    body: JSON.stringify({ bestand, mandantId, bezug, person, zweifaktor }) });
 }
 export async function vertretungRueckrufVermerken({ id, rueckrufweg, zweifaktor }) {
-  return lohnfreigabeAntwort(await fetch("/api/vertretung/rueckruf-vermerken", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ id, rueckrufweg, zweifaktor }) }));
+  return lohnfreigabeRuf("/api/vertretung/rueckruf-vermerken", { method: "POST",
+    body: JSON.stringify({ id, rueckrufweg, zweifaktor }) });
 }
 export async function korrekturBetreiberfreigabe(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/korrektur-betreiberfreigabe", { method: "POST", headers: kopf(),
-    body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/korrektur-betreiberfreigabe", { method: "POST",
+    body: JSON.stringify(rumpf) });
 }
 
 /* WP-I4: Plan-Probelauf einer gespeicherten Vorgabe — nur lesend (nur mit CENTRIC_VORGABEN_PROBELAUF; der Server prüft). */
@@ -4027,33 +4143,36 @@ export async function einladungAnnehmen(einladung) {
 /** @param {string} monat JJJJ-MM @param {string|null} [abdruck] Exportstand, den die Oberfläche zeigt (anderer: 409) */
 export async function klaerungsberichtLesen(monat, abdruck) {
   const q = `monat=${encodeURIComponent(monat)}${abdruck ? `&abdruck=${encodeURIComponent(abdruck)}` : ""}`;
-  return (await lohnfreigabeAntwort(await fetch(`/api/klaerungsbericht?${q}`, { headers: kopf() }))).bericht;
+  return (await lohnfreigabeRuf(`/api/klaerungsbericht?${q}`)).bericht;
 }
 
 /* W215: Vertragsdaten und Aufbewahrungsregister in der Betreiberkonsole (beide dunkel; ohne Schalter 404 → null). */
 const dunkelLesen = async (pfad) => {
-  const a = await fetch(pfad, { headers: kopf() });
+  const gesendet = token;
+  let a;
+  try { a = await fetch(pfad, { headers: kopf() }); }
+  catch { throw Object.assign(new Error(KEIN_NETZ), { status: 0 }); }
   if (a.status === 404) { await rumpfVerwerfen(a); return null; }
-  return lohnfreigabeAntwort(a);
+  return lohnfreigabeAntwort(a, gesendet);
 };
 export const vertraegeLesen = () => dunkelLesen("/api/vertraege");
 export const vertragLesenEinzeln = (raum, mandantId) => dunkelLesen(`/api/vertraege?raum=${encodeURIComponent(raum)}&mandantId=${encodeURIComponent(mandantId)}`);
 export async function vertragAendern(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/vertrag-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/vertrag-aendern", { method: "POST", body: JSON.stringify(rumpf) });
 }
 /* Nr. 75: Vertragsunterlagen der Leitung; aus: null. */
 export const vertragsunterlagenLesen = () => dunkelLesen("/api/vertragsunterlagen");
 export async function vertragsunterlagenSenden(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/vertragsunterlagen", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/vertragsunterlagen", { method: "POST", body: JSON.stringify(rumpf) });
 }
 /* Nr. 67 / WP-I35: Selbstbuchung der Leitung; aus: null. */
 export const selbstbuchungLesen = () => dunkelLesen("/api/selbstbuchung");
 export async function selbstbuchungSenden(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/selbstbuchung", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/selbstbuchung", { method: "POST", body: JSON.stringify(rumpf) });
 }
 export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return lohnfreigabeRuf("/api/regelregister-aendern", { method: "POST", body: JSON.stringify(rumpf) });
 }
 
 /* W62: Großkundenverwaltung, Preisliste, Angebotsrechner, Angebote & Wiedervorlagen (nur Betreiber). */

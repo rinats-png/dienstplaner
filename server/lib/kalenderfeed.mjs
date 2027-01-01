@@ -59,6 +59,22 @@ export const HINWEIS_ENTWURF = "Plan noch nicht veröffentlicht";
 const sicher = (s) => String(s).replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80);
 const stunden = (v) => v.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+/** Deterministische RFC-5545-SEQUENCE (>= 0) aus veröffentlichter Monatsversion und Änderungsverlauf für Person und Tag. */
+export function terminSequenz(m, personId, tag) {
+  if (!m || typeof m !== "object" || typeof tag !== "string") return 0;
+  const pid = String(personId);
+  const ym = tag.slice(0, 7);
+  const v = m.veroeffentlichung && typeof m.veroeffentlichung === "object" ? m.veroeffentlichung[ym] : null;
+  const basis = v && Number.isInteger(v.version) && v.version > 1 ? v.version - 1 : 0;
+  const aend = Array.isArray(m.aenderungen)
+    ? m.aenderungen.filter((x) => x && typeof x === "object"
+      && (x.datum === tag || x.tag === tag)
+      && (String(x.personId ?? "") === pid || String(x.person ?? "") === pid
+        || String(x.vonPersonId ?? "") === pid || String(x.nachPersonId ?? "") === pid)).length
+    : 0;
+  return Math.min(2147483647, basis + aend);
+}
+
 /**
  * @param {any} m Betrieb (vollständig, aus dem aktuellen Bestand)
  * @param {string|number} personId
@@ -87,7 +103,8 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
     const abw = meineAbw.find((a) => a.von <= d && a.bis >= d);
     if (abw) {
       out.push({ id: sicher(`abw-${p.id}-${d}`), datum: d, bis: tagePlus(d, 1), ganztags: true,
-        titel: ABWESENHEIT_OEFFENTLICH[abw.art] || NEUTRAL, text: "" });
+        titel: ABWESENHEIT_OEFFENTLICH[abw.art] || NEUTRAL, text: "",
+        sequence: terminSequenz(m, p.id, d), status: "CONFIRMED" });
       continue;
     }
 
@@ -96,7 +113,8 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
       const monat = d.slice(0, 7);
       if (!hinweisMonate.has(monat)) {
         hinweisMonate.add(monat);
-        out.push({ id: sicher(`entwurf-${p.id}-${monat}`), datum: d, bis: tagePlus(d, 1), ganztags: true, titel: HINWEIS_ENTWURF, text: "" });
+        out.push({ id: sicher(`entwurf-${p.id}-${monat}`), datum: d, bis: tagePlus(d, 1), ganztags: true,
+          titel: HINWEIS_ENTWURF, text: "", sequence: 0, status: "TENTATIVE" });
       }
       continue;
     }
@@ -105,11 +123,13 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
     if (!id || id === "F0") continue;                                  // „F0": wie bisher in der Oberfläche kein Dienst
     const da = daNach.get(String(id));
     if (!da) continue;
+    const seq = terminSequenz(m, p.id, d);
     const ort = String(da.ort || (m.standorte && m.standorte[0] ? m.standorte[0].name : "") || "").slice(0, 200);
     /* Dienstart ohne Uhrzeiten: Ganztagstermin, nie erfundene Zeiten. */
     if (!da.start || !da.ende) {
       out.push({ id: sicher(`d-${p.id}-${d}`), datum: d, bis: tagePlus(d, 1), ganztags: true,
-        titel: `${String(da.name || id).slice(0, 180)} (ohne Uhrzeit)`, text: "ohne Uhrzeit", ort });
+        titel: `${String(da.name || id).slice(0, 180)} (ohne Uhrzeit)`, text: "ohne Uhrzeit", ort,
+        sequence: seq, status: "CONFIRMED" });
       continue;
     }
     if (typeof da.start !== "string" || typeof da.ende !== "string") continue;
@@ -119,6 +139,8 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
       titel: String(da.name || id).slice(0, 200),
       text: `${stunden(dauer(da))} Stunden${da.pause ? ` · ${da.pause} Min Pause` : ""}`,
       ort,
+      sequence: seq,
+      status: "CONFIRMED",
     });
     termin(`d-${p.id}-${d}`, d, da.start, da.ende);
     /* Geteilter Dienst: der zweite Abschnitt als eigener Termin (er kann erst nach Mitternacht beginnen); die Kennung des ersten bleibt. */

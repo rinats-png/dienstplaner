@@ -75,7 +75,7 @@ const TOR_TEXTE = Object.freeze({
   ki_notschalter: "Intelligence-Notschalter aktiv",
   scanner_daemon: "Externer Scanner-Daemon nicht aktiv",
   "E-26": "DSFA E-26 ausstehend",
-  "BE-02": "Externe Texterkennung nicht freigegeben",
+  "BE-02": "Externe Texterkennung nicht freigegeben (BE-02: AVV/Datenhaltung/Budget, 55-Tage-Missbrauchskontrolle / keine Zero-Data-Retention-Zusage)",
 });
 
 const KATEGORIE_LABEL = Object.freeze({
@@ -176,12 +176,12 @@ export async function standardStatusLaden() {
 }
 
 function fehlerFuerAntwort(daten, standardText) {
+  /* W22-06 / T1-4: Feste Code-Meldungen bevorzugen; unbekannte Codes fallen ohne Roh-Servertext auf standardText zurück. */
   const code = istObjekt(daten) && typeof daten.code === "string" && daten.code.trim() ? daten.code.trim() : "UPLOAD_FEHLER";
-  const rohText = istObjekt(daten) && typeof daten.fehler === "string" && daten.fehler.trim() ? daten.fehler.trim() : "";
   const hatMeldung = Object.hasOwn(FEHLER_CODE_MELDUNGEN, code);
-  const nachricht = (code === "UPLOAD_AUS" || !rohText) && hatMeldung
+  const nachricht = hatMeldung
     ? FEHLER_CODE_MELDUNGEN[code]
-    : (rohText || standardText);
+    : standardText;
   return Object.assign(new Error(nachricht), { code });
 }
 
@@ -289,7 +289,7 @@ const BEFUND_LISTE_STYLE = Object.freeze({
   color: "var(--v4-text)",
 });
 
-const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzung, fehlerCodes, warnungCodes) => {
+export const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzung, fehlerCodes = [], warnungCodes = []) => {
   const unbekanntePersonen = sichereAnzahl(auswertung && auswertung.unbekanntePersonenAnzahl);
   const unbekannteDienste = sichereAnzahl(auswertung && auswertung.unbekannteDiensteAnzahl);
   const unsichereZellen = sichereAnzahl(
@@ -966,7 +966,7 @@ export function AltplanUploadPanel({
               Nicht verfügbar — Scan-PDFs und Bilder werden lokal strukturgeprüft, jedoch ohne automatische Texterkennung.
             </div>
           )}
-          {dsfaHinweisText && (
+          {lokalBereit && dsfaHinweisText && (
             <div style={{ color: "var(--v4-warn)" }}>
               <strong>DSFA-Vorbehalt:</strong> {dsfaHinweisText}
             </div>

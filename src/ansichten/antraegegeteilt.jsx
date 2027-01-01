@@ -19,9 +19,10 @@ import { tauschKonflikte } from "../lib/tausch-konflikte.js";
 import { abwesenheitHinweis } from "../lib/veraltet.js";
 import { einteilungenImZeitraum } from "../lib/abwesenheit-einteilungen.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
-import { einsatzanfrageStand } from "./antraege.jsx";
+import { einsatzanfrageStand } from "../lib/einsatzanfrage.js";
 import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
 import { Antragsglas } from "../crystal15/Antragsglas.jsx";
+import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 
 
 export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
@@ -35,21 +36,28 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
   notizRef.current = notizen;
   const liste = useRef(null);
 
-  const personen = Array.isArray(m.personen) ? m.personen : [];
-  const einheiten = Array.isArray(m.einheiten) ? m.einheiten : [];
-  const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
-  /* Einsatzanfragen („Wer kann einspringen?“) stehen hier mit eigenem Stand und Rücknahme; entscheiden kann sie nur die angefragte Person. */
-  const sichtbar = useMemo(() => {
-    const afr = Array.isArray(m.anfragen) ? m.anfragen : [];
+  const { personMap, personStrMap, einheitMap, dienstMap, sichtbar } = useMemo(() => {
     const pers = Array.isArray(m.personen) ? m.personen : [];
-    return afr.filter((a) => {
-      const p = a && pers.find((x) => x.id === a.personId);
-      return p && (darf(sitz, "req.approve.all") || darfEntscheiden(sitz, einheitAm(p, a.von)));
+    const eh = Array.isArray(m.einheiten) ? m.einheiten : [];
+    const da = Array.isArray(m.dienstarten) ? m.dienstarten : [];
+    const afr = Array.isArray(m.anfragen) ? m.anfragen : [];
+    const pMap = new Map(pers.map((x) => [x.id, x]));
+    const pStrMap = new Map(pers.map((x) => [String(x.id), x]));
+    const eMap = new Map(eh.map((x) => [x.id, x]));
+    const dMap = new Map(da.map((x) => [x.id, x]));
+    const darfAlle = darf(sitz, "req.approve.all");
+    /* Einsatzanfragen („Wer kann einspringen?“) stehen hier mit eigenem Stand und Rücknahme; entscheiden kann sie nur die angefragte Person. */
+    const gefiltert = afr.filter((a) => {
+      const p = a && pMap.get(a.personId);
+      return p && (darfAlle || darfEntscheiden(sitz, einheitAm(p, a.von)));
     });
+    return { personMap: pMap, personStrMap: pStrMap, einheitMap: eMap, dienstMap: dMap, sichtbar: gefiltert };
   }, [m, sitz]);
   const alle = useMemo(() => sichtbar
     .filter((a) => filter === "alle" ? true : a.status === filter)
     .sort((a, b) => ((a.von || "") < (b.von || "") ? -1 : 1)), [sichtbar, filter]);
+  const fenster = useListenFenster(alle.length, LISTEN_SCHWELLE, `${reiter}|${filter}`);
+  const sichtbare = useMemo(() => alle.slice(0, fenster.zeigen), [alle, fenster.zeigen]);
 
   const probe = useMemo(() => alle.filter((a) => gewaehlt.includes(a.id) && a.typ === "abwesenheit"),
     [alle, gewaehlt]);
@@ -72,7 +80,7 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
   const konflikteMap = useMemo(() => {
     const vorgabenBudget = neuesVorgabenBudget();
     const map = new Map();
-    for (const a of alle) {
+    for (const a of sichtbare) {
       if (a && a.status === "offen" && a.typ === "tausch" && !!a.partnerId
         && a.partnerAntwort !== "offen" && a.partnerAntwort !== "abgelehnt") {
         const k = tauschKonflikte(m, a, { vorgabenBudget });
@@ -80,8 +88,17 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
       }
     }
     return map;
-  }, [m, alle]);
-  const konfliktSperre = (a) => !!(a && konflikteMap.get(a.id) && konflikteMap.get(a.id).sperre);
+  }, [m, sichtbare]);
+  const konfliktSperre = (a) => {
+    if (!a) return false;
+    if (konflikteMap.has(a.id)) return !!konflikteMap.get(a.id).sperre;
+    if (a.status === "offen" && a.typ === "tausch" && !!a.partnerId
+      && a.partnerAntwort !== "offen" && a.partnerAntwort !== "abgelehnt") {
+      const k = tauschKonflikte(m, a);
+      return !!(k && k.sperre);
+    }
+    return false;
+  };
   const waehlbar = (a) => !!a && a.status === "offen" && a.typ !== "einsatz"
     && darfStufe(sitz, a, genehmigungsStand(m, a));
 
@@ -93,7 +110,14 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       const k = e.key.toLowerCase();
-      if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(Math.max(0, alle.length - 1), z + 1)); }
+      if (k === "j" || e.key === "ArrowDown") {
+        e.preventDefault();
+        setZeiger((z) => {
+          const neu = Math.min(Math.max(0, alle.length - 1), z + 1);
+          if (neu >= fenster.zeigen && fenster.hatMehr) fenster.mehrZeigen();
+          return neu;
+        });
+      }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }
       else if (k === "g" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz"
         && !tauschGesperrt(aktueller) && !konfliktSperre(aktueller)
@@ -204,15 +228,15 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
             <div ref={liste} data-c15-liste="" style={{ maxHeight: "calc(100vh - 260px)", overflowY: "auto" }}>
               {alle.length === 0
                 ? <Leer titel="Keine Anträge" text="In dieser Kategorie liegt derzeit nichts vor." />
-                : alle.map((a, i) => {
-                  const p = personen.find((x) => x.id === a.personId);
-                  const e = p && einheiten.find((x) => x.id === einheitAm(p, a.von));
+                : sichtbare.map((a, i) => {
+                  const p = personMap.get(a.personId);
+                  const e = p && einheitMap.get(einheitAm(p, a.von));
                   const anGewaehlt = gewaehlt.includes(a.id);
                   const amZeiger = i === zeiger;
                   const tage = a.von && a.bis ? between(a.von, a.bis) + 1 : 1;
-                  const partner = a.typ === "tausch" && a.partnerId ? personen.find((x) => String(x.id) === String(a.partnerId)) : null;
+                  const partner = a.typ === "tausch" && a.partnerId ? personStrMap.get(String(a.partnerId)) || null : null;
                   const gegenseite = gegenseiteStand(a, partner ? partner.nachname : "der Gegenseite");
-                  const dienst = a.typ === "einsatz" ? dienstarten.find((x) => x.id === a.dienstId) : null;
+                  const dienst = a.typ === "einsatz" ? dienstMap.get(a.dienstId) || null : null;
                   /* Ein Tausch mit benannter Gegenseite wird erst nach deren Zustimmung entschieden (Server und akt.entscheideAntrag sperren sonst). */
                   const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && a.partnerAntwort !== undefined && a.partnerAntwort !== "zugestimmt";
                   const ohnePartner = a.typ === "tausch" && !a.partnerId;
@@ -294,6 +318,8 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
                           {a.antwort ? ` Anmerkung: ${a.antwort}` : ""}</div>)}
                     </div>);
                 })}
+              {(alle.length > LISTEN_SCHWELLE || fenster.hatMehr) && (
+                <ListenFensterLeiste fenster={fenster} gesamt={alle.length} einheit="Anträge" />)}
             </div>
           </Card>
           </Antragsglas>
@@ -348,7 +374,7 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
               <Card style={{ marginTop: 14, padding: 16 }}>
                 <Rubrik style={{ marginBottom: 9 }}>Markierter Antrag</Rubrik>
                 {(() => {
-                  const p = personen.find((x) => x.id === aktueller.personId);
+                  const p = personMap.get(aktueller.personId);
                   if (!p) return null;
                   const vonStr = String(aktueller.von || "");
                   const jahr = Number(vonStr.slice(0, 4));

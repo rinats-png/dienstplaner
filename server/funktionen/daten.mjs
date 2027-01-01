@@ -1,4 +1,5 @@
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
+import { csvExportAuditPruefen } from "../lib/csv-export-audit.mjs";
 import { FAHRZEIT_UNGUELTIG_CODE } from "../lib/fahrzeiten-wert.mjs";
 import { vorgangAusKopf, istNachfolger, schreibvorgangMerken } from "../lib/put-vermerk.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
@@ -130,6 +131,11 @@ import { monateMitAbschlussGeschichte } from "../lib/stundenkonto-beginn.mjs";
 import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, loeschlaufTeilplan, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage, aufbewahrungFehler, SPERR_CODES } from "../lib/aufbewahrung.mjs";
+import {
+  bestandRechnungenInTrackBSynchronisieren,
+  kanonischenAbrechnungZustandLaden,
+} from "../lib/abrechnung/rechnungen-bruecke.mjs";
+import { kanonischerRechnungsausgangZusammenfuehren } from "../lib/abrechnung/rechnungen-kanonisch.mjs";
 
 const VOLLAUSGABE_GEHEIM_PARAM = new Set(["passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token"]);
 
@@ -186,6 +192,7 @@ function vollausgabeAntragAusAnfrage(req, profil = null) {
   if (sp.has("bestaetigungsKanal")) antrag.bestaetigungsKanal = sp.get("bestaetigungsKanal");
   if (sp.has("zweiterKontaktwegBestaetigt")) antrag.zweiterKontaktwegBestaetigt = boolParam("zweiterKontaktwegBestaetigt");
   if (sp.has("bestaetigtAm")) antrag.bestaetigtAm = sp.get("bestaetigtAm");
+  else if (profil) antrag.bestaetigtAm = new Date().toISOString();
   if (sp.has("bestaetigungsRef")) antrag.bestaetigungsRef = sp.get("bestaetigungsRef");
   const hatUebergabeParam = sp.has("uebergabeModus") || sp.has("verschluesselung")
     || sp.has("archivUebermittlungsKanal") || sp.has("passwortUebermittlungsKanal")
@@ -1563,13 +1570,14 @@ async function behandeln(req, context, ctx) {
          und Standvermerke ab — Waisen ohne Kern. Der Löschlauf für
          abgelaufene Testbetriebe (aufraeumen.mjs) geht noch ohne sie. */
       /* Vergleich mit der Vorschau und Löschung unter derselben Sperre — dazwischen schreibt niemand in den Raum. */
-      const { v, ergebnis, richtlinie } = await unterRaumsperre(raum, async () => {
+      const { v, ergebnis, richtlinie, pilotBestaetigtAm } = await unterRaumsperre(raum, async () => {
         const v = await loeschVorschau(store, raum);
         const passt = v.stand === vorschau && v.bestaetigung === bestaetigung;
-        if (!passt) return { v, ergebnis: null, richtlinie: null };
-        /* L-10 (#30): Symmetrisch zu POST /api/loeschlauf — bei hinterlegter Pilot-Richtlinie fail-closed prüfen. */
+        if (!passt) return { v, ergebnis: null, richtlinie: null, pilotBestaetigtAm: null };
+        /* L-10 / L-01 (#30): Symmetrisch zu POST /api/loeschlauf — bei hinterlegter Pilot-Richtlinie fail-closed prüfen,
+           mit serverseitiger bestaetigtAm-Vergabe und mandantenweiser Zuordnung für Mehr-Betriebs-Räume. */
         if (v.s9Hinweis && v.s9Hinweis.nichtLesbar > 0) {
-          return { v, ergebnis: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
+          return { v, ergebnis: null, pilotBestaetigtAm: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
             grund: "Vertragsrichtlinie nicht lesbar" } };
         }
         /** @type {Map<string, any>} */
@@ -1578,7 +1586,7 @@ async function behandeln(req, context, ctx) {
         try {
           kernLesbar = await bestandKernLesenStreng(store, raum);
         } catch {
-          return { v, ergebnis: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
+          return { v, ergebnis: null, pilotBestaetigtAm: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
             grund: "Bestandskern für Pilot-Richtlinie nicht lesbar" } };
         }
         const kernMandanten = kernLesbar && kernLesbar.bestand && Array.isArray(kernLesbar.bestand.mandanten)
@@ -1593,31 +1601,65 @@ async function behandeln(req, context, ctx) {
             mandantMap.set(vt.mandantId, null);
           }
         }
-        const antragR = rumpf.pilotFreigabe ?? {};
+        const serverBestaetigtAm = new Date().toISOString();
+        let richtlinieGeprueftAm = null;
+        const jeMandantRoh = rumpf.pilotFreigabeJeMandant;
+        const hatJeMandant = Object.prototype.hasOwnProperty.call(rumpf, "pilotFreigabeJeMandant")
+          && jeMandantRoh !== undefined && jeMandantRoh !== null;
+        const istJeMandantMap = hatJeMandant && typeof jeMandantRoh === "object" && !Array.isArray(jeMandantRoh);
+        const freigabeFuerMandant = (mandantId) => {
+          if (hatJeMandant) {
+            if (!istJeMandantMap) return jeMandantRoh;
+            if (Object.prototype.hasOwnProperty.call(jeMandantRoh, mandantId)) return jeMandantRoh[mandantId];
+          }
+          const pf = rumpf.pilotFreigabe;
+          if (Array.isArray(pf)) {
+            return pf.find((e) => e && typeof e === "object" && !Array.isArray(e) && e.mandantId === mandantId);
+          }
+          if (pf && typeof pf === "object") {
+            const hatDirektFeld = Object.prototype.hasOwnProperty.call(pf, "berechtigtePersonId")
+              || Object.prototype.hasOwnProperty.call(pf, "primaerKanal")
+              || Object.prototype.hasOwnProperty.call(pf, "bestaetigungsKanal")
+              || Object.prototype.hasOwnProperty.call(pf, "bestaetigungsRef");
+            if (!hatDirektFeld && Object.prototype.hasOwnProperty.call(pf, mandantId)) {
+              return pf[mandantId];
+            }
+          }
+          return pf;
+        };
         for (const mandantId of [...mandantMap.keys()].sort()) {
           const prR = await pilotRichtlinieLesen(store, raum, mandantId, mandantMap.get(mandantId));
           if (prR && prR.fehler) {
-            return { v, ergebnis: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
+            return { v, ergebnis: null, pilotBestaetigtAm: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
               grund: `Vertragsrichtlinie nicht lesbar (${prR.grund})` } };
           }
           if (prR && prR.profil) {
+            richtlinieGeprueftAm = serverBestaetigtAm;
+            const rohAntrag = freigabeFuerMandant(mandantId);
+            const antragR = rohAntrag === undefined || rohAntrag === null
+              ? { bestaetigtAm: serverBestaetigtAm }
+              : (typeof rohAntrag === "object" && !Array.isArray(rohAntrag)
+                ? { ...rohAntrag, bestaetigtAm: serverBestaetigtAm }
+                : rohAntrag);
             const frR = loeschfreigabePruefen(prR.profil, antragR);
             if (!frR.ok || frR.mandantId !== mandantId) {
               const codeR = !frR.ok ? (frR.code || "RICHTLINIE_ABGEWIESEN") : "MANDANT_ABWEICHUNG";
               return {
                 v,
                 ergebnis: null,
+                pilotBestaetigtAm: null,
                 richtlinie: {
                   status: 403,
                   code: codeR,
+                  mandantId,
                   hinweise: !frR.ok ? [...frR.fehler] : ["Kontaktprofil passt nicht zu diesem Betrieb."],
-                  grund: `Pilot-Richtlinie: ${codeR}`.slice(0, 300),
+                  grund: `Pilot-Richtlinie (${mandantId}): ${codeR}`.slice(0, 300),
                 },
               };
             }
           }
         }
-        return { v, richtlinie: null, ergebnis: await raumLoeschen(store, sitzungen(), raum, {
+        return { v, richtlinie: null, pilotBestaetigtAm: richtlinieGeprueftAm, ergebnis: await raumLoeschen(store, sitzungen(), raum, {
           kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
         }) };
       }).catch(async (e) => { await protokoll("loeschen", kR, "fehler", `${raum}: abgebrochen`); throw e; });
@@ -1646,8 +1688,10 @@ async function behandeln(req, context, ctx) {
           text: "Bitte noch einmal versuchen. Was liegen blieb, steht in der Antwort.",
           raum, geloescht: ergebnis.geloescht, offen: ergebnis.fehler }, 500);
       }
-      await protokoll("loeschen", kR, "erfolg", `${raum}: ${v.art}, ${ergebnis.geloescht} Einträge`);
-      return antwort({ ok: true, raum, geloescht: ergebnis.geloescht });
+      await protokoll("loeschen", kR, "erfolg",
+        `${raum}: ${v.art}, ${ergebnis.geloescht} Einträge${pilotBestaetigtAm ? ` [bestätigtAm=${pilotBestaetigtAm}]` : ""}`);
+      return antwort({ ok: true, raum, geloescht: ergebnis.geloescht,
+        ...(pilotBestaetigtAm ? { bestaetigtAm: pilotBestaetigtAm } : {}) });
     }
 
     /* ------------------ Die Zugänge eines Raums einsehen --------------
@@ -2404,6 +2448,15 @@ async function behandeln(req, context, ctx) {
       if (anlageErg && anlageErg.antwort) return anlageErg.antwort;
       if (anlageErg && anlageErg.art === "belegt") return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
       if (!(anlageErg && anlageErg.ok)) return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
+      if (vorlage !== "demo" && Array.isArray(neuerBestand.rechnungen) && neuerBestand.rechnungen.length > 0) {
+        await bestandRechnungenInTrackBSynchronisieren(store, {
+          raum: ziel,
+          rechnungen: neuerBestand.rechnungen,
+          mandanten: neuerBestand.mandanten,
+        }).catch(async (e) => {
+          await protokoll("fehler", kennung(req, sB), "rechnung-trackb-sync", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        });
+      }
       await protokoll("zugaenge", kennung(req, sB), "erfolg",
         `Raum ${ziel} eingerichtet (${vorlage || "eigener Inhalt"}, ${neuerBestand.mandanten.length} Betrieb(e))`);
       const angelegtB = { ok: true, bestand: ziel, vorlage: vorlage || null,
@@ -3266,7 +3319,24 @@ async function behandeln(req, context, ctx) {
       const rolleBytesG = lesenMonat ? undefined : antwortBytesVon(String(s.bestand), s.rolle);
       const merkenG = lesenMonat || fensterAktiv ? undefined : (/** @type {number} */ n) => antwortBytesMerken(String(s.bestand), s.rolle, n);
       const eigenerBestandG = eigenerMandant(angeglichenG, s);
-      return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand), kontoG, rolleBytesG === undefined ? groesseG : Math.min(groesseG, rolleBytesG), merkenG) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
+      let bestandAntwortG = fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG;
+      /* L-03 (#28–#32): Für berechtigte Leitungssitzungen die hinterlegte Pilot-Richtlinie des eigenen Betriebs
+         auf sitz.mandant.pilotRichtlinie projizieren (ohne Mutation des gecachten Bestands oder der Teilweg-Versionen). */
+      if (s.rolle === "leitung" && darf(s.rolle, "org.edit") && s.demo !== true && s.nurSicherung !== true
+        && s.intelligence !== true && s.platzhalter !== true && s.support !== true
+        && eigenerBestandG && typeof eigenerBestandG.id === "string"
+        && bestandAntwortG && Array.isArray(bestandAntwortG.mandanten)) {
+        const prG = await pilotRichtlinieLesen(store, s.bestand, eigenerBestandG.id, eigenerBestandG);
+        if (prG && prG.profil) {
+          bestandAntwortG = {
+            ...bestandAntwortG,
+            mandanten: bestandAntwortG.mandanten.map((m) => (m && m.id === eigenerBestandG.id
+              ? { ...m, pilotRichtlinie: prG.profil }
+              : m)),
+          };
+        }
+      }
+      return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand), kontoG, rolleBytesG === undefined ? groesseG : Math.min(groesseG, rolleBytesG), merkenG) : antwort)({ bestand: bestandAntwortG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
         /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
            und Vollständigkeit prüft; `fensterAngebot` = das Fenster steht dieser Sitzung zur Verfügung (nur mit Schalter). */
@@ -4828,7 +4898,7 @@ async function behandeln(req, context, ctx) {
             await protokoll("fehler", ks, "teilanfrage-vermerk", String(e && e.message || e).slice(0, 200)).catch(() => {});
           });
         }
-        return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };
+        return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort, rechnungenNeu };
       };
       const raumLauf = () => unterRaumsperre(s.bestand, async () => {
         if (!cAn) return kette(null);
@@ -4856,7 +4926,16 @@ async function behandeln(req, context, ctx) {
       if (gesperrt.wiederholt) return antwort({ ...gesperrt.wiederholt, wiederholt: true });
       /* Abgelaufene Wiederholvermerke außerhalb der Sperre, begrenzt je Lauf (teilweg.mjs). */
       if (teilweg) await anfragenAufraeumen(store, s.bestand).catch(() => 0);
-      const { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort } = gesperrt;
+      const { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort, rechnungenNeu: rechnungenNeuSync } = gesperrt;
+      if (rechnungenNeuSync && Array.isArray(zuSchreiben && zuSchreiben.rechnungen)) {
+        await bestandRechnungenInTrackBSynchronisieren(store, {
+          raum: s.bestand,
+          rechnungen: zuSchreiben.rechnungen,
+          mandanten: zuSchreiben.mandanten,
+        }).catch(async (e) => {
+          await protokoll("fehler", ks, "rechnung-trackb-sync", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        });
+      }
 
       /* Notruf- und Tauschmitteilungen, die der Server eben erzeugt hat,
          stellt er selbst zu (Commit 4) — nach dem Speichern, aus dem
@@ -7420,8 +7499,24 @@ async function behandeln(req, context, ctx) {
         /* Nr. 65/66: nur Anzeige. Die Jahresvorauszahlung steht in der Preisgestaltung des Betriebs; ist er nicht lesbar, wird nichts gerechnet. */
         let laufzeit = null, preisankuendigung = null;
         const gL = await bestandLesenStreng(store, raumV).catch(() => null);
-        /* Nr. 63: Stufen zu den Rechnungen dieses Betriebs — nur Anzeige, ohne Beträge. */
-        const zahlung = zahlungsTermine(gL && gL.bestand ? gL.bestand.rechnungen : null, mandantV, heuteV);
+        /* Nr. 63 / S2-06: Stufen zu den kanonisch vereinheitlichten Rechnungen dieses Betriebs — nur Anzeige, ohne Beträge. */
+        const abrKanV = await kanonischenAbrechnungZustandLaden(store, { nurRaum: raumV }).catch(() => null);
+        const trackBFuerTermineV = abrKanV && abrKanV.ok && abrKanV.zustand && Array.isArray(abrKanV.zustand.rechnungen)
+          ? abrKanV.zustand.rechnungen.filter((r) => (
+              r && String(r.mandantId || "").trim() === mandantV
+              && (!r.raum || String(r.raum).trim() === raumV)
+              && r.istTestrechnung !== true
+              && r.istEntwurf !== true
+              && !(Array.isArray(abrKanV.zustand.korrekturBelege)
+                && abrKanV.zustand.korrekturBelege.some((kb) => kb && kb.art === "storno" && String(kb.ursprungsRechnungId) === String(r.id)))
+            ))
+          : [];
+        const kanonischeTermineQuelleV = kanonischerRechnungsausgangZusammenfuehren({
+          bestandRechnungen: gL && gL.bestand && Array.isArray(gL.bestand.rechnungen) ? gL.bestand.rechnungen : [],
+          trackBRechnungen: trackBFuerTermineV,
+          mandanten: gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten : [],
+        });
+        const zahlung = zahlungsTermine(kanonischeTermineQuelleV, mandantV, heuteV);
         if (eV.vertrag.vertragsbeginn && eV.vertrag.status === "aktiv") {
           const mL = gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten.find((x) => x && String(x.id) === mandantV) : null;
           if (mL) {
@@ -10051,6 +10146,22 @@ async function behandeln(req, context, ctx) {
           ...(wirkungsbeginnBehaltenW ? { wirkungsbeginnBehalten: true } : {}), ...hinweisW });
       });
       } finally { platzFreigeben(); }
+    }
+
+    /* ------ Clientseitiges CSV-Audit (S3-11, ohne Export-Nutzdaten/PII) ------ */
+    if (pfad === "csv-export-audit" && req.method === "POST") {
+      const kC = kennung(req, s);
+      const bC = await bremse("vollausgabe", kC);
+      if (!bC.frei) return zuVielAntwort(bC.wartet);
+      const mitC = s.rolle === "betreiber" || s.rolle === "betriebsrat" || s.demo ? null : await bestandJetzt();
+      if (!mitC && s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && !s.demo)
+        return antwort({ fehler: "Kein Bestand vorhanden.", code: "betrieb-unbekannt" }, 404);
+      const ergC = csvExportAuditPruefen({ sitzung: s, bestand: mitC ? mitC.bestand : null, rumpf });
+      if (!ergC.ohneSpur && ergC.spur) {
+        await protokoll("csv-export", kC, ergC.ok ? "erfolg" : "abgewiesen", ergC.spur,
+          { ...wer, ...(ergC.mandantId ? { mandantId: ergC.mandantId } : {}) });
+      }
+      return antwort(ergC.daten, ergC.status);
     }
 
     return antwort({ fehler: "Unbekannter Pfad." }, 404);

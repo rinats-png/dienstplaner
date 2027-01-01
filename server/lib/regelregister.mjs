@@ -32,7 +32,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { LOESCHREGELN, gesperrteArten, regelStatus } from "./loeschregeln.mjs";
+import { LOESCHREGELN, gesperrteArten, regelStatus, regelnFuer } from "./loeschregeln.mjs";
 import { FRIST_GRENZEN, PLANDATEN_MINDEST, aufbewahrungFehler, fristen, vorschau } from "./aufbewahrung.mjs";
 
 export const REGISTER_FORMAT = 1;
@@ -143,8 +143,6 @@ function ueberlagert(regeln, antrag) {
   } else neu = { ...r, status: antrag.status };
   return { ...regeln, [antrag.name]: neu };
 }
-const regelnFuer = (t) => Object.fromEntries(["moduldaten", "modulprotokoll", "lohnunterlagen", "uebergaben"]
-  .filter((n) => t[n] && t[n].quelle).map((n) => [n, t[n].quelle]));
 
 /**
  * Auswirkungsvorschau: Was würde am Gültigkeitstag des Antrags zusätzlich fällig, was entfiele, was halten zulässige Sperren zurück?
@@ -284,18 +282,27 @@ export function registerAnsicht(register, regeln = LOESCHREGELN, heute) {
 
 /**
  * Die Regeln, die der Löschlauf verwendet.
- * Vorgabe (`REGELREGISTER_WIRKSAM = false`): IMMER die Tafel selbst — exakt dasselbe Objekt.
- * Mit explizitem Opt-In (`wirksam: true`, Vorbereitung W215 G4): nur ein unversehrtes, gültig gegen den externen
+ * Vorgabe (`REGELREGISTER_WIRKSAM = false`, `LOESCHWIRKUNG_FREIGEGEBEN = false`): IMMER die Tafel selbst — exakt dasselbe Objekt.
+ * Im Produktivpfad (`wirksam = REGELREGISTER_WIRKSAM`) müssen BEIDE Schalter (`REGELREGISTER_WIRKSAM === true` UND
+ * `LOESCHWIRKUNG_FREIGEGEBEN === true`) offen sein; solange `LOESCHWIRKUNG_FREIGEGEBEN === false` ist, wirkt das Register nie.
+ * Mit explizitem Prüf-Opt-In (`wirksam: true`, Vorbereitung W215 G4): nur ein unversehrtes, gültig gegen den externen
  * Hash-Anker geprüftes Register wird überlagert; manipulierte, gekürzte, zurückgerollte oder (bei Einträgen) unverankerte
  * Stände werden fail-closed abgewiesen (`RegelregisterAnkerFehler`). `LOESCHWIRKUNG_FREIGEGEBEN` bleibt `false`.
  * @param {Record<string, any>} regeln
  * @param {any} register
  * @param {string} heute
- * @param {{wirksam?: boolean, anker?: any, pfeffer?: string}} [optionen]
+ * @param {{wirksam?: boolean, loeschwirkungFreigegeben?: boolean, anker?: any, pfeffer?: string}} [optionen]
  */
-export function wirksameRegeln(regeln, register, heute, { wirksam = REGELREGISTER_WIRKSAM, anker = null, pfeffer } = {}) {
-  void LOESCHWIRKUNG_FREIGEGEBEN;
-  if (wirksam !== true) return regeln;
+export function wirksameRegeln(
+  regeln,
+  register,
+  heute,
+  { wirksam = REGELREGISTER_WIRKSAM, loeschwirkungFreigegeben = undefined, anker = null, pfeffer } = {},
+) {
+  const freigegeben = loeschwirkungFreigegeben === undefined
+    ? (wirksam === true && !REGELREGISTER_WIRKSAM ? true : LOESCHWIRKUNG_FREIGEGEBEN)
+    : loeschwirkungFreigegeben === true;
+  if (wirksam !== true || freigegeben !== true) return regeln;
   if (!tagGueltig(heute))
     throw new RegelregisterAnkerFehler("Ungültiger Stichtag für wirksameRegeln.");
   const prReg = registerPruefen(register);

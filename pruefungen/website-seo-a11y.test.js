@@ -2,7 +2,7 @@
 // auf allen 17 gebauten Seiten (Standard & --tarifvorschau) ohne Browser/Playwright.
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pythonFinden, bauModus, PYTHON_FEHLT_TEXT } from "../e2e/website.mjs";
@@ -78,10 +78,9 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
     expect(metaInhalt(html, "property", "og:image"), `${f}: og:image`).toBe(`${BASIS}/assets/vorschau.png`);
     expect(metaInhalt(html, "property", "og:image:width"), `${f}: og:image:width`).toBe("1200");
     expect(metaInhalt(html, "property", "og:image:height"), `${f}: og:image:height`).toBe("630");
-    if (f === "index.html") {
-      expect(metaInhalt(html, "property", "og:image:alt"), `${f}: og:image:alt`).toBe("CENTRIC — Dienstplanung für rotierende Schichtbetriebe");
-    }
+    expect(metaInhalt(html, "property", "og:image:alt"), `${f}: og:image:alt`).toBe("CENTRIC — Dienstplanung für rotierende Schichtbetriebe");
     expect(metaInhalt(html, "name", "twitter:image"), `${f}: twitter:image`).toBe(`${BASIS}/assets/vorschau.png`);
+    expect(metaInhalt(html, "name", "twitter:image:alt"), `${f}: twitter:image:alt`).toBe("CENTRIC — Dienstplanung für rotierende Schichtbetriebe");
     expect(metaInhalt(html, "name", "twitter:title"), `${f}: twitter:title`).toBe(title);
     expect(metaInhalt(html, "name", "twitter:description"), `${f}: twitter:description`).toBe(desc);
 
@@ -170,10 +169,32 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
     expect(/see-[a-z0-9_-]*\.webp/i.test(html), `${f}: see-webp`).toBe(false);
   }
 
+  const impressum = readFileSync(join(dir, "impressum.html"), "utf8");
+  expect(impressum).not.toContain("Umsatzsteuer-Identifikationsnummer (§ 27a UStG):");
+  expect(impressum).not.toContain("Wirtschafts-Identifikationsnummer (§ 139c AO):");
+  for (const verboten of [
+    /in\s+Beantragung/i,
+    /Betreiberentscheidung/i,
+    /noch\s+nicht\s+zugeteilt/i,
+    /Steuernummer/i,
+    /Steuer-ID/i,
+    /Gläubiger-ID/i,
+    /Platzhalter/i,
+    /\bTODO\b/i,
+    /XXX/i,
+  ]) {
+    expect(impressum, `impressum.html verbotenes B-04-Muster ${verboten}`).not.toMatch(verboten);
+  }
+
   const preise = readFileSync(join(dir, "preise.html"), "utf8");
   expect(preise.includes('id="tarifstruktur-vorschau"')).toBe(vorschauErwartet);
   const css = readFileSync(join(dir, "assets", "style.css"), "utf8");
   expect(css).toContain("@media (min-width:601px){.rechner-ein{padding:24px 0}}");
+  expect(css).toContain(".feld{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}");
+  expect(css).toContain("fieldset.feld{border:0;margin:0;padding:0;min-width:0}");
+  expect(css).toContain(".rechner-ein{grid-template-columns:minmax(0,1fr);padding:8px 0 24px;gap:0}");
+  expect(css).toContain(".ra-zeilen dt{color:var(--text-dim);min-width:0;overflow-wrap:anywhere}");
+  expect(css).toContain(".rechner-aus .btn,.individual-band .btn,.tf-sp .btn,.vorschau-karte .btn{white-space:normal;padding-block:8px;max-width:100%}");
   expect(css).toContain(".ring-lab{grid-column:1;grid-row:1;min-height:0;min-width:0;overflow-wrap:break-word}");
   expect(css).toContain(".rechner-ein>.feld:not(.ringfeld):not(.feld-voll){padding-top:16px}");
   const optikCss = readFileSync(join(dir, "assets", "optik.css"), "utf8");
@@ -228,6 +249,45 @@ describe("website-seo-a11y: Produktionsreife über alle 17 Seiten", () => {
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
+    }
+  });
+
+  bauprobe("B-04 Impressum-Parität weist alle 9 verbotenen Platzhalter-/Kennungsmuster fail-closed ab", () => {
+    const tmpJson = mkdtempSync(join(tmpdir(), "web-b04-imp-"));
+    const out = mkdtempSync(join(tmpdir(), "web-b04-out-"));
+    try {
+      const env = { ...process.env, CENTRIC_OUT: out, PYTHONDONTWRITEBYTECODE: "1" };
+      delete env.CENTRIC_APP;
+      delete env.CENTRIC_WEBSITE;
+      for (const verbotenWert of [
+        "in Beantragung",
+        "Betreiberentscheidung offen",
+        "noch nicht zugeteilt",
+        "Steuernummer folgt",
+        "Steuer-ID folgt",
+        "Gläubiger-ID folgt",
+        "Platzhalter",
+        "TODO",
+        "CENTRIC XXX",
+      ]) {
+        const badPfad = join(tmpJson, "bad.json");
+        writeFileSync(badPfad, JSON.stringify({
+          ok: true,
+          impressum: {
+            rechtsform: verbotenWert,
+          },
+        }), "utf8");
+        const rBad = spawnSync(PY, ["-B", "-I", join(WEBSITE, "build.py"), "--impressum-api-json", badPfad], {
+          env,
+          cwd: tmpdir(),
+          encoding: "utf8",
+        });
+        expect(rBad.status, `Muster muss abgewiesen werden: ${verbotenWert}`).not.toBe(0);
+        expect(rBad.stderr).toContain("rechtsform");
+      }
+    } finally {
+      rmSync(tmpJson, { recursive: true, force: true });
+      rmSync(out, { recursive: true, force: true });
     }
   });
 });

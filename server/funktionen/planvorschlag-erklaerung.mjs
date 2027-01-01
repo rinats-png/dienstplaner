@@ -11,7 +11,9 @@ import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
+import { KI_HINWEIS_CODES, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
 import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { PLANERTEXT_AN } from "../lib/planer-erklaerung.mjs";
@@ -322,11 +324,36 @@ export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, 
       return antwort({ ok: false, fehler: grund }, 400);
     }
 
-    /* Nach optionalem KI-Aufruf Gate, Raumtor, Pflicht-2FA, Rolle, Betrieb, Notschalter und Credits erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Gate, Raumtor, Pflicht-2FA, Rolle, Betrieb, Notschalter, Tarif und Credits erneut prüfen (fail-closed). */
     if (ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true) {
       const nach = await frischFrei(s, an, req);
       if (!nach.ok) return nach.response || antwort(nach.daten, nach.status);
-      if (creditsGesperrt(nach.mandant)) return antwort({ fehler: "Gibt es nicht." }, 404);
+      const nachTarif = await tarifZugriffPruefen({
+        store: store(),
+        s: { ...s, rolle: nach.rolleWirksam },
+        betrieb: nach.mandant,
+        funktionsNr: "R16",
+        pfad: PFAD,
+        art: "lesen",
+        k: kennungPerson(s),
+      });
+      if (nachTarif.blockiert) {
+        if (nachTarif.status === 503) {
+          return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+        }
+        return antwort({
+          ok: false,
+          code: TARIF_FEHLERCODES.NICHT_ENTHALTEN,
+          fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
+        }, 403);
+      }
+      if (creditsGesperrt(nach.mandant)) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
     }
 
     return mitTarifHinweis(antwort(ergebnis, 200), tarifPE.erg);

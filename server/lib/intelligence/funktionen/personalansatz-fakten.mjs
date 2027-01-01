@@ -10,14 +10,16 @@ import { between } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { sperrlisteBilden, textPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 
-const fakt = (ref, wert) => ({ feld: "kennzahl.wert", ref, wert });
+const fakt = (ref, wert, einheit) => (einheit === "h" || einheit === "%"
+  ? { feld: "kennzahl.wert", ref, wert, einheit }
+  : { feld: "kennzahl.wert", ref, wert });
 
 /**
  * Rechnet F10/F14-Kennzahlen geprüft: gibt `null` ohne Tarif, bei ungültiger Eingabe oder bei Rechenfehler zurück
  * (fail closed für P-10-Gegenrechnung, unterscheidet Fehler von leeren gültigen Kennzahlen).
  * @param {string} funktion @param {any} sicht @param {{ von: string, bis: string }} zeitraum @param {string} heute
  * @param {{ parameter?: any, imTarif?: boolean }} [opt]
- * @returns {Array<{ feld: string, ref: string, wert: number }> | null}
+ * @returns {Array<{ feld: string, ref: string, wert: number, einheit?: "h" | "%" }> | null}
  */
 export function personalansatzKennzahlenGeprueft(funktion, sicht, zeitraum, heute, opt = {}) {
   if (!istObj(opt) || opt.imTarif !== true || (funktion !== "F10" && funktion !== "F14")
@@ -28,12 +30,17 @@ export function personalansatzKennzahlenGeprueft(funktion, sicht, zeitraum, heut
   return /** @type {any[] | null} */ (mitTagesdatum(heute, () => {
     if (funktion === "F10") {
       const r = personalansatz(sicht, bereich);
-      return r && r.ok ? PERSONALANSATZ_KENNZAHLEN.filter((k) => r.gesamt[k.id] !== null).map((k) => fakt(k.id, r.gesamt[k.id])) : null;
+      return r && r.ok
+        ? PERSONALANSATZ_KENNZAHLEN.filter((k) => r.gesamt[k.id] !== null).map((k) => fakt(k.id, r.gesamt[k.id], k.einheit))
+        : null;
     }
     const r = szenarioVergleich(sicht, opt.parameter, bereich);
     if (!r || !r.ok) return null;
     return SZENARIO_KENNZAHLEN.flatMap((k, i) => (r.unterschiede[i].differenz === null ? [] : [
-      fakt(`basis_${k.id}`, r.basis[k.id]), fakt(`variante_${k.id}`, r.variante[k.id]), fakt(`differenz_${k.id}`, r.unterschiede[i].differenz)]));
+      fakt(`basis_${k.id}`, r.basis[k.id], k.einheit),
+      fakt(`variante_${k.id}`, r.variante[k.id], k.einheit),
+      fakt(`differenz_${k.id}`, r.unterschiede[i].differenz, k.einheit),
+    ]));
   }));
 }
 
@@ -69,6 +76,7 @@ const PROZENT_IDS = new Set(["deckungsgrad"]);
 const NICHT_NEGATIV_IDS = new Set(["bedarfStunden", "kapazitaetStunden", "kapazitaetsgrad"]);
 const PERSONALANSATZ_IDS = new Set(PERSONALANSATZ_KENNZAHLEN.map((k) => k.id));
 const SZENARIO_IDS = new Set(SZENARIO_KENNZAHLEN.map((k) => k.id));
+const EINHEIT_JE_ID = new Map(SZENARIO_KENNZAHLEN.map((k) => [k.id, k.einheit]));
 
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const nurSchluessel = (obj, erlaubt) => {
@@ -92,6 +100,14 @@ function grenzeOk(id, wert) {
   if (GANZZAHL_IDS.has(id)) return Number.isInteger(wert) && wert >= 0;
   if (NICHT_NEGATIV_IDS.has(id)) return wert >= 0;
   return true;
+}
+
+function einheitOk(id, einheit) {
+  if (einheit === undefined) return true;
+  const soll = EINHEIT_JE_ID.get(id);
+  if (soll === "h") return einheit === "h";
+  if (soll === "%") return einheit === "%" || einheit === "prozent";
+  return false;
 }
 
 const UHRZEIT_MUSTER = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -247,10 +263,13 @@ export const personalansatzGegenrechnung = (eingabe) => {
       if (typeof f.wert !== "number" || !Number.isFinite(f.wert) || Math.abs(f.wert) > WERT_BETRAG_MAX) return { ok: false };
       if (jeRef.has(f.ref)) return { ok: false };
       const wert = normNull(f.wert);
-      if (paket.funktion === "F10" && PERSONALANSATZ_IDS.has(f.ref) && !grenzeOk(f.ref, wert)) return { ok: false };
+      if (paket.funktion === "F10" && PERSONALANSATZ_IDS.has(f.ref) && (!grenzeOk(f.ref, wert) || !einheitOk(f.ref, f.einheit))) {
+        return { ok: false };
+      }
       if (paket.funktion === "F14") {
         const m = /^(basis|variante|differenz)_(.+)$/.exec(f.ref);
         if (m && SZENARIO_IDS.has(m[2])) {
+          if (!einheitOk(m[2], f.einheit)) return { ok: false };
           if (m[1] === "differenz") {
             if (GANZZAHL_IDS.has(m[2]) && !Number.isInteger(wert)) return { ok: false };
           } else if (!grenzeOk(m[2], wert)) return { ok: false };

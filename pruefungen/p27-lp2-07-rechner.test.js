@@ -49,6 +49,8 @@ describe("L-P2-07: Website-Rechner (Add-ons, Jahresrabatt, Betriebsleiter-Formul
       expect(html).toContain('name="addon" value="sso" data-preis="99" data-ab="1"');
       expect(html).not.toContain('name="addon" value="dediziert"');
       expect(html).toMatch(/<option value="priority"[^>]*disabled>/);
+      expect(html).toContain("Alle Beträge netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).");
+      expect(html).toContain("Alle Beträge netto zzgl. gesetzl. USt (19 %); Einrichtung einmalig");
       expect(html).toContain("Kostenpflichtige Online-Buchung ist deaktiviert");
       const { js } = rechnerAusSiteJs(w);
       expect(js).toContain("Jahresrabatt \"+JAHRES_RABATT+\" % (12 Mon.)");
@@ -157,6 +159,8 @@ describe("L-P2-07 / L-P3-01 / L-P3-04: App-Mandantenrechner & geschlossene Gates
     expect(html).toContain(`Preisversion ${AKTUELLE_PREISVERSION}`);
     expect(html).toContain("Zentrale Preisquelle");
     expect(html).not.toContain("server/lib/preise.mjs");
+    expect(html).toContain("Zuzüglich gesetzlicher Umsatzsteuer (19 %, Regelbesteuerung).");
+    expect(html).not.toContain("Zuzüglich Umsatzsteuer.");
     expect(html).toContain("Kostenpflichtige Online-Buchung ist deaktiviert");
     expect(html).toContain('data-testid="tarifempfehlung-karte"');
     expect(html).toContain("Unverbindliche Empfehlung — keine automatische Buchung");

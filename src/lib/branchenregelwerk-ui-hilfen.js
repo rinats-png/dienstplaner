@@ -22,9 +22,14 @@ import { kanonischerStatus } from "../../server/lib/regelstatus.mjs";
 import {
   AKTIVE_Z5_BRANCHENPAKETE,
   ARBZG_HARTE_GRENZEN,
+  BRANCHENREGELWERK_SCHEMA,
   QUELLE_BETRIEBLICH,
   berechneRegelwerkPruefsumme,
   bereinigeBranchenregelwerkVorlaeufig,
+  felderOhneFundstelleAuflisten,
+  istRegelwerkGrundgeruest,
+  offenePflegefelderZaehlen,
+  validiereBranchenregelwerk,
 } from "../../server/lib/branchenregelwerke.mjs";
 
 const PFLICHT_EINSTELLUNGEN = Object.freeze([
@@ -54,7 +59,22 @@ const istTag = (s) => typeof s === "string" && ISO_TAG.test(s)
   && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
-const istTarifvorlage = (x) => istObjekt(x) && (
+const istBranchenregelwerk = (x) => istObjekt(x) && (
+  x.schema === BRANCHENREGELWERK_SCHEMA
+  || (
+    !Object.prototype.hasOwnProperty.call(x, "einstellungenVorlage")
+    && !Object.prototype.hasOwnProperty.call(x, "zuschlagssaetze")
+    && !Object.prototype.hasOwnProperty.call(x, "bereitschaftsVorlage")
+    && !Object.prototype.hasOwnProperty.call(x, "pausenVorlage")
+    && (
+      Object.prototype.hasOwnProperty.call(x, "schichtKorridore")
+      || Object.prototype.hasOwnProperty.call(x, "pausenUndRuhezeit")
+      || Object.prototype.hasOwnProperty.call(x, "zuschlaege")
+    )
+  )
+);
+
+const istTarifvorlage = (x) => istObjekt(x) && !istBranchenregelwerk(x) && (
   Object.prototype.hasOwnProperty.call(x, "einstellungenVorlage")
   || Object.prototype.hasOwnProperty.call(x, "zuschlagssaetze")
   || Object.prototype.hasOwnProperty.call(x, "bereitschaftsVorlage")
@@ -117,13 +137,139 @@ function zaehleVorlagenSlots(vorlage) {
   return slots;
 }
 
+function zaehleBranchenregelwerkSlots(rw) {
+  let slots = 0;
+  const zaehleGruppe = (g) => {
+    if (!istObjekt(g)) return;
+    for (const f of Object.values(g)) {
+      if (istObjekt(f) && "wert" in f && f.quelle === QUELLE_BETRIEBLICH) slots += 1;
+    }
+  };
+  zaehleGruppe(rw.zuschlaege);
+  zaehleGruppe(rw.schichtKorridore);
+  zaehleGruppe(rw.pausenUndRuhezeit);
+  zaehleGruppe(rw.rufbereitschaft);
+  zaehleGruppe(rw.ausgleich);
+  if (Array.isArray(rw.bereitschaftsdienstStufen)) {
+    for (const s of rw.bereitschaftsdienstStufen) zaehleGruppe(s);
+  }
+  if (istObjekt(rw.qualifikationS34a) && istObjekt(rw.qualifikationS34a.pruefungAktivieren)) {
+    if (rw.qualifikationS34a.pruefungAktivieren.quelle === QUELLE_BETRIEBLICH) slots += 1;
+  }
+  const pb = rw.pflegePersonalbemessungS113c;
+  if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
+    slots += 2; // anhaltswerte + fachkraftAnteilZiel
+  }
+  slots += 1; // Freigabe
+  return slots;
+}
+
+function offeneAktivierungenBranchenregelwerk(rw) {
+  const fehler = [];
+  const pruefeGruppe = (bereich, gruppe) => {
+    if (!istObjekt(gruppe)) return;
+    for (const [k, f] of Object.entries(gruppe)) {
+      if (!istObjekt(f) || f.wert !== null) continue;
+      if (f.aktiv === true || f.pruefstatus === "geprueft") {
+        fehler.push({
+          bereich,
+          schluessel: k,
+          feld: `${bereich}.${k}`,
+          hinweis: `Pflichtparameter fehlt: „${bereich}.${k}“ steht auf offenem Wert (${UNBESTIMMT_WERT_LABEL}) und darf ohne hinterlegten Betriebsparameter weder aktiviert noch als geprüft geführt werden.`,
+        });
+      }
+    }
+  };
+  pruefeGruppe("zuschlaege", rw.zuschlaege);
+  pruefeGruppe("schichtKorridore", rw.schichtKorridore);
+  pruefeGruppe("pausenUndRuhezeit", rw.pausenUndRuhezeit);
+  pruefeGruppe("rufbereitschaft", rw.rufbereitschaft);
+  pruefeGruppe("ausgleich", rw.ausgleich);
+  if (Array.isArray(rw.bereitschaftsdienstStufen)) {
+    for (const s of rw.bereitschaftsdienstStufen) {
+      if (istObjekt(s)) pruefeGruppe(`bereitschaftsdienstStufen.${String(s.stufe || "?")}`, s);
+    }
+  }
+  if (istObjekt(rw.qualifikationS34a) && istObjekt(rw.qualifikationS34a.pruefungAktivieren)) {
+    pruefeGruppe("qualifikationS34a", { pruefungAktivieren: rw.qualifikationS34a.pruefungAktivieren });
+  }
+  return fehler;
+}
+
 /**
- * Zusammenfassung der Vollständigkeit einer Tarifvorlage (fail-closed, rein).
+ * Zusammenfassung der Vollständigkeit einer Tarifvorlage oder eines Branchenregelwerks (fail-closed, rein).
  * @param {any} vorlage
  * @param {{ heute?: string }} [optionen]
  */
 export function vollstaendigkeitZusammenfassen(vorlage, optionen = {}) {
   const opt = istObjekt(optionen) ? optionen : {};
+  if (istBranchenregelwerk(vorlage)) {
+    const val = validiereBranchenregelwerk(vorlage);
+    if (!val.ok) {
+      return {
+        status: "ungueltig",
+        vollstaendig: false,
+        bereitZurFreigabe: false,
+        prozent: 0,
+        gesamt: 0,
+        erledigt: 0,
+        offen: val.fehler.length,
+        werteOffen: val.offenePflegefelder.anzahl,
+        belegeOffen: 0,
+        freigabenOffen: 0,
+        ungueltig: Math.max(1, val.fehler.length),
+        bereiche: [],
+        hinweis: val.fehler[0] || "Branchenregelwerk ist ungültig.",
+      };
+    }
+    const offeneFelder = offenePflegefelderZaehlen(vorlage).felder;
+    const ohneFundstelle = felderOhneFundstelleAuflisten(vorlage);
+    const freigabeOffen = vorlage.pruefstatus !== "geprueft" || istRegelwerkGrundgeruest(vorlage);
+    const bereichMap = new Map();
+    const merke = (bRoh, art) => {
+      const b = voll(bRoh) ? bRoh : "sonstige";
+      const akt = bereichMap.get(b) || { bereich: b, offen: 0, wertOffen: 0, belegOffen: 0, freigabeOffen: 0 };
+      akt.offen += 1;
+      if (art === "wert") akt.wertOffen += 1;
+      else if (art === "beleg") akt.belegOffen += 1;
+      else if (art === "freigabe") akt.freigabeOffen += 1;
+      bereichMap.set(b, akt);
+    };
+    for (const f of offeneFelder) merke(String(f.pfad || "").split(".")[0], "wert");
+    for (const pfad of ohneFundstelle) merke(String(pfad).split(".")[0], "beleg");
+    const werteOffen = offeneFelder.length;
+    const belegeOffen = ohneFundstelle.length;
+    const freigabenOffen = freigabeOffen ? 1 : 0;
+    if (freigabenOffen > 0) merke("freigabe", "freigabe");
+    const offen = werteOffen + belegeOffen + freigabenOffen;
+    const gesamt = Math.max(zaehleBranchenregelwerkSlots(vorlage), offen);
+    const erledigt = Math.max(0, gesamt - offen);
+    const rohProzent = gesamt > 0 ? Math.floor((erledigt / gesamt) * 100) : 0;
+    const prozent = offen === 0 && gesamt > 0 ? 100 : Math.min(99, rohProzent);
+    const vollstaendig = offen === 0 && gesamt > 0;
+    const bereitZurFreigabe = !vollstaendig && werteOffen === 0 && belegeOffen === 0;
+    const status = vollstaendig ? "vollstaendig" : (bereitZurFreigabe ? "bereit_zur_freigabe" : "unvollstaendig");
+    const hinweis = vollstaendig
+      ? "Alle Werte, Belege und Freigaben liegen vor."
+      : (bereitZurFreigabe
+        ? "Alle Werte und Belege sind eingetragen; die Freigabe steht noch aus."
+        : `${offen} Punkt(e) offen (${werteOffen} Wert(e), ${belegeOffen} Beleg(e), ${freigabenOffen} Freigabe(n)).`);
+    return {
+      status,
+      vollstaendig,
+      bereitZurFreigabe,
+      prozent,
+      gesamt,
+      erledigt,
+      offen,
+      werteOffen,
+      belegeOffen,
+      freigabenOffen,
+      ungueltig: 0,
+      bereiche: [...bereichMap.values()].sort((a, b) => a.bereich.localeCompare(b.bereich)),
+      hinweis,
+    };
+  }
   const punkte = tarifvorlageOffenePunkte(vorlage, { heute: opt.heute });
   const ungueltig = punkte.filter((p) => p.grund === "vorlage_ungueltig").length;
   if (ungueltig > 0 || !istObjekt(vorlage)) {
@@ -587,7 +733,58 @@ export function fehlendeFelderWarnungen(eintrag, optionen = {}) {
     return warnungen;
   }
 
-  if (istTarifvorlage(eintrag)) {
+  if (istBranchenregelwerk(eintrag)) {
+    for (const err of offeneAktivierungenBranchenregelwerk(eintrag)) {
+      addWarnung(warnungen, {
+        code: "AKTIV_OHNE_WERT",
+        bereich: err.bereich,
+        schluessel: err.schluessel,
+        feld: err.feld,
+        schwere: "recht",
+        hinweis: err.hinweis,
+        wert: null,
+      });
+    }
+    const aktivOhneWertFelder = new Set(warnungen.map((w) => w.feld));
+    for (const f of offenePflegefelderZaehlen(eintrag).felder) {
+      if (aktivOhneWertFelder.has(f.pfad)) continue;
+      const teile = String(f.pfad || "").split(".");
+      const bereich = teile[0] || "regelwerk";
+      const schluessel = teile.slice(1).join(".") || f.schluessel || "wert";
+      addWarnung(warnungen, {
+        code: "WERT_OFFEN",
+        bereich,
+        schluessel,
+        feld: f.pfad,
+        schwere: "achtung",
+        hinweis: `Betrieblicher oder tariflicher Parameter „${f.pfad}“ ist offen (${UNBESTIMMT_WERT_LABEL}) — vor Anwendung im Betrieb festlegen.`,
+        wert: null,
+      });
+    }
+    for (const pfad of felderOhneFundstelleAuflisten(eintrag)) {
+      const teile = String(pfad).split(".");
+      const bereich = teile[0] || "regelwerk";
+      const schluessel = teile.slice(1).join(".") || pfad;
+      addWarnung(warnungen, {
+        code: "BELEG_FEHLT",
+        bereich,
+        schluessel,
+        feld: pfad,
+        schwere: "hinweis",
+        hinweis: `Fundstelle oder Stand-Datum für „${pfad}“ fehlt (Tarifvertrag, Dienst- oder Betriebsvereinbarung dokumentieren).`,
+      });
+    }
+    if (eintrag.pruefstatus !== "geprueft" || istRegelwerkGrundgeruest(eintrag)) {
+      addWarnung(warnungen, {
+        code: "FREIGABE_OFFEN",
+        bereich: "freigabe",
+        schluessel: "pruefstatus",
+        feld: "pruefstatus",
+        schwere: "hinweis",
+        hinweis: "Branchenregelwerk ist als vorläufiges Grundgerüst eingestuft (Freigabe offen).",
+      });
+    }
+  } else if (istTarifvorlage(eintrag)) {
     const punkte = tarifvorlageOffenePunkte(eintrag, { heute: opt.heute });
     for (const p of punkte) {
       const code = p.grund === "wert_offen" ? "WERT_OFFEN"
@@ -658,8 +855,10 @@ export function sichereSchemaVorschau(eintrag, optionen = {}) {
     };
   }
 
-  const art = istTarifvorlage(eintrag) ? "tarifvorlage" : (regelartVon(eintrag) ? "regel" : "unbekannt");
-  const herkunft = art === "tarifvorlage" ? "kanonisch" : "regelregister";
+  const art = istBranchenregelwerk(eintrag)
+    ? "branchenregelwerk"
+    : (istTarifvorlage(eintrag) ? "tarifvorlage" : (regelartVon(eintrag) ? "regel" : "unbekannt"));
+  const herkunft = art === "tarifvorlage" || art === "branchenregelwerk" ? "kanonisch" : "regelregister";
   const pruefstatus = kanonischerStatus(eintrag, { herkunft, heute: opt.heute });
   const hinweise = new Set();
   const felder = [];

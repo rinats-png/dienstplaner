@@ -7,11 +7,33 @@ import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kiSteuerungAktionen } from "../../lib/ki-steuerung-aktionen.js";
-import { planerAktionen } from "../../lib/planer-aktionen.js";
+import { planerAktionen, schreibenBestaetigt } from "../../lib/planer-aktionen.js";
+import { sitzRolleText } from "../../lib/planer-oberflaeche.js";
+import { STEUERUNG_NOCH_UNTERWEGS, steuerungSperreBelegen, steuerungSperreFreigeben } from "../../lib/steuerung-sperre.js";
 import { nachSpeichernNachladen } from "../../lib/nachspeichern.js";
+import { ausfallketteBestaetigt } from "../../lib/ausfallkette-bestaetigt.js";
+
+const mitAusfallkette = (m, naechstAk) => ({
+  ...m,
+  einstellungen: {
+    ...(m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {}),
+    ausfallkette: naechstAk,
+  },
+});
+
+const ersetzeMandant = (d, id, fn) => {
+  let geaendert = false;
+  const mandanten = d.mandanten.map((m) => {
+    if (!m || m.id !== id) return m;
+    const next = fn(m);
+    if (next !== m) geaendert = true;
+    return next;
+  });
+  return geaendert ? { ...d, mandanten } : d;
+};
 
 export function aktionenEinstellungen(k) {
-  const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
+  const { mUpd, melde, ref, sitz, serverstandNachladen, upd } = k;
   const planer = planerAktionen(k);
   return {
       /* Interne Vorgaben (WP-I4): nur org.edit; Form, Stufengrenze und Wann/Wer/Version prüft und setzt der Server. */
@@ -95,9 +117,10 @@ export function aktionenEinstellungen(k) {
         if (eingabe.planerGewichte && typeof eingabe.planerGewichte === "object" && !Array.isArray(eingabe.planerGewichte)) {
           absicht.planerGewichte = eingabe.planerGewichte;
         }
+        let planerErg = null;
         if (Object.keys(absicht).length > 0) {
-          const erg = await planer.setzePlanerSteuerung(absicht);
-          if (erg && erg.ok === false) return erg;
+          planerErg = await planer.setzePlanerSteuerung(absicht);
+          if (planerErg && planerErg.ok === false) return planerErg;
         }
         if (hatAusfallAn || hatNotfall || hatFreigabeRef || hatZpOk || hatZpRef || hatZpAm) {
           const refRoh = typeof eingabe.freigabeRef === "string" ? eingabe.freigabeRef.trim() : "";
@@ -111,8 +134,8 @@ export function aktionenEinstellungen(k) {
           } else if (hatNotfall) {
             meldungAk = "Ausfallkette-Einstellung gespeichert (Opt-in bleibt unverändert).";
           }
-          mUpd((m) => {
-            const altE = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {};
+          const berechneAusfallkette = (m) => {
+            const altE = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {};
             const altAk = altE.ausfallkette && typeof altE.ausfallkette === "object" ? altE.ausfallkette : {};
             const altRef = typeof altAk.freigabeRef === "string" ? altAk.freigabeRef.trim() : "";
             const naechsteRef = hatFreigabeRef ? refRoh : altRef;
@@ -140,16 +163,86 @@ export function aktionenEinstellungen(k) {
             else delete naechstAk.zustellpruefungRef;
             if (zpAmGueltig(naechstZpAm)) naechstAk.zustellpruefungAm = naechstZpAm;
             else delete naechstAk.zustellpruefungAm;
-            return {
-              ...m,
-              einstellungen: {
-                ...altE,
-                ausfallkette: naechstAk,
-              },
-            };
-          }, meldungAk);
+            return naechstAk;
+          };
+          /* L-08: Mit Server-Bestätigungskontext (`upd` + Bestand in `ref.current`, wie in App.jsx) schreibt
+             `setzeAutomatisierung` sofort über `schreibenBestaetigt` und rollt bei Server-Ablehnung (z. B.
+             422 AUSFALLKETTE_ZUSTELLPRUEFUNG_FEHLT) inkl. Ausstandsbereinigung sauber zurück. In reinen
+             Unit-Harnesses ohne `upd` bleibt der synchrone `mUpd`-Rückfall kompatibel erhalten. */
+          const s = ref && ref.current;
+          const id = (s && s.session && s.session.mandantId) || (sitz && sitz.mandant && sitz.mandant.id) || null;
+          if (typeof upd === "function" && s && Array.isArray(s.mandanten) && id) {
+            const m0 = s.mandanten.find((x) => x && x.id === id);
+            if (!m0) {
+              const text = "Der Betrieb ist nicht geladen.";
+              melde(text, null);
+              return { ok: false, text };
+            }
+            if (!steuerungSperreBelegen()) {
+              melde(STEUERUNG_NOCH_UNTERWEGS, null);
+              return { ok: false, text: STEUERUNG_NOCH_UNTERWEGS };
+            }
+            try {
+              const ohneOffenesVorher = typeof SP.schreibenAusstehend === "function" && typeof SP.ausstehend === "function"
+                ? (!SP.schreibenAusstehend() && !SP.ausstehend())
+                : true;
+              const vorherHatAk = !!(m0.einstellungen && typeof m0.einstellungen === "object"
+                && Object.prototype.hasOwnProperty.call(m0.einstellungen, "ausfallkette"));
+              const vorherAk = vorherHatAk ? m0.einstellungen.ausfallkette : undefined;
+              const naechstAk = berechneAusfallkette(m0);
+              const neuBestand = ersetzeMandant(s, id, (m) => mitAusfallkette(m, naechstAk));
+              const ausstandBereinigen = () => {
+                if (ohneOffenesVorher && typeof SP.allesAusstehendeVerwerfen === "function") {
+                  SP.allesAusstehendeVerwerfen();
+                }
+              };
+              const zurueckSetzen = (d) => ersetzeMandant(d, id, (m) => {
+                const e = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : null;
+                const hat = !!e && Object.prototype.hasOwnProperty.call(e, "ausfallkette");
+                if (vorherHatAk ? (hat && e.ausfallkette === vorherAk) : !hat) return m;
+                const naechstE = { ...(e || {}) };
+                if (vorherHatAk) naechstE.ausfallkette = vorherAk;
+                else delete naechstE.ausfallkette;
+                return { ...m, einstellungen: naechstE };
+              });
+              const mitServer = (sm) => (d) => ersetzeMandant(d, id, (m) => {
+                const sE = sm && sm.einstellungen && typeof sm.einstellungen === "object" ? sm.einstellungen : null;
+                const hatS = !!sE && Object.prototype.hasOwnProperty.call(sE, "ausfallkette");
+                if (hatS) return mitAusfallkette(m, sE.ausfallkette);
+                const e = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : null;
+                if (!e || !Object.prototype.hasOwnProperty.call(e, "ausfallkette")) return m;
+                const naechstE = { ...e };
+                delete naechstE.ausfallkette;
+                return { ...m, einstellungen: naechstE };
+              });
+              return await schreibenBestaetigt({
+                neu: neuBestand,
+                id,
+                durch: sitzRolleText(sitz),
+                melde,
+                textOk: meldungAk,
+                bestaetigt: (sm) => ausfallketteBestaetigt(naechstAk, sm && sm.einstellungen ? sm.einstellungen.ausfallkette : null),
+                bei: {
+                  bestaetigt: (sm) => upd(mitServer(sm)),
+                  abgelehnt: (sm) => { ausstandBereinigen(); upd(sm ? mitServer(sm) : zurueckSetzen); },
+                  zurueck: () => {
+                    if (ohneOffenesVorher && typeof k.standZuruecknehmen === "function") {
+                      k.standZuruecknehmen(s);
+                    } else {
+                      ausstandBereinigen();
+                      upd(zurueckSetzen);
+                    }
+                  },
+                },
+              });
+            } finally {
+              steuerungSperreFreigeben();
+            }
+          }
+          mUpd((m) => mitAusfallkette(m, berechneAusfallkette(m)), meldungAk);
+          return { ok: true, text: meldungAk };
         }
-        return { ok: true };
+        return planerErg || { ok: true };
       },
       /* --- Tour und Einstellungen --- */
       /* Wer die Tour ausdrücklich startet, hebt damit auch das frühere

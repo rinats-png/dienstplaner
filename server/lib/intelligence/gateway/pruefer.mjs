@@ -328,7 +328,8 @@ export function erlaubtAusPaket(paket) {
         zahlen.add(z);
         const refKey = f.feld === "kennzahl.wert" && typeof f.ref === "string" ? f.ref.toLowerCase() : "";
         const kEinheit = refKey && Object.hasOwn(KENNZAHL_EINHEIT, refKey) ? KENNZAHL_EINHEIT[refKey] : null;
-        const effEinheit = f.einheit || kEinheit;
+        const rohEinheit = f.einheit === "%" ? "prozent" : f.einheit;
+        const effEinheit = (rohEinheit && Object.hasOwn(einheiten, rohEinheit) ? rohEinheit : null) || kEinheit;
         if (effEinheit && einheiten[effEinheit]) einheiten[effEinheit].add(z);
         if (effEinheit && effEinheit !== "anzahl" && einheiten[effEinheit]) {
           if (!feldZahlen.has(z)) feldZahlen.set(z, new Set());

@@ -200,7 +200,9 @@ describe("Darstellung: nie 0, nie Plan als Ist", () => {
     expect(lage).toContain("!istVerfuegbar(m, p, kontenZeitraum)");
     expect(lage).toContain("kontenOhneIst === kontenMit.length ? null");
     expect(lage).toContain("(Ist-Daten nicht verfügbar)");
-    expect(funktion("TeamAuslastungLeiste")).toContain("ta.nichtVerfuegbar");
+    const monatskopf = readFileSync(new URL("../src/komponenten/monatskopf.jsx", import.meta.url), "utf8");
+    expect(monatskopf).toContain("taWert.nichtVerfuegbar");
+    expect(monatskopf).toContain("Ist-Daten für diese Rolle nicht verfügbar");
     expect(funktion("teamAuslastung")).toContain("nichtVerfuegbar: true");
   });
   it("Begründungen sagen „nicht verfügbar\" statt „im Mittel\"", () => {

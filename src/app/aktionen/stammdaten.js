@@ -274,17 +274,21 @@ export function aktionenStammdaten(k) {
         const inhalt = tabelleCSV(zeilen);
         /* W5 (Exportwege): Dateiname mit Umlauten (dateiTeil), Zeichensatz ausdrücklich. */
         const datei = `${dateiTeil(sitz.mandant.name)}_${dateiTeil(name)}.csv`;
-        if (lade(datei, inhalt, "text/csv;charset=utf-8")) melde(`${zeilen.length} Zeilen ausgegeben.`);
-        else setAusgabe({ titel: name, inhalt });
+        if (lade(datei, inhalt, "text/csv;charset=utf-8")) {
+          const tabelle = ["personen", "dienstplan", "abwesenheiten", "erfassung", "anfragen", "qualifikationen", "protokoll"].includes(name) ? name : "sonstige";
+          void SP.csvExportAudit({ art: "datenmitnahme-tabelle", tabelle, zeilen: zeilen.length });
+          melde(`${zeilen.length} Zeilen ausgegeben.`);
+        } else setAusgabe({ titel: name, inhalt });
       },
       exportAlles: () => {
         const t = vollExport(sitz.mandant);
-        let n = 0;
+        let n = 0, zeilenGesamt = 0;
         for (const [k, zeilen] of Object.entries(t)) {
           if (!zeilen.length) continue;
-          lade(`${dateiTeil(sitz.mandant.name)}_${k}.csv`, tabelleCSV(zeilen), "text/csv;charset=utf-8");
+          if (lade(`${dateiTeil(sitz.mandant.name)}_${k}.csv`, tabelleCSV(zeilen), "text/csv;charset=utf-8")) zeilenGesamt += zeilen.length;
           n++;
         }
+        if (n > 0) void SP.csvExportAudit({ art: "datenmitnahme-alles", dateien: n, zeilen: zeilenGesamt });
         melde(`${n} Dateien ausgegeben. Sie enthalten nicht alle gespeicherten Daten; mehr enthält die Vollausgabe unter „Sicherung außer Haus“.`);
       },
 
@@ -330,6 +334,7 @@ export function aktionenStammdaten(k) {
         const b = lohnBegleitdatei(m, ym, name, saetze);
         const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
         if (lade(name, andere && andere.bytes ? andere.bytes : inhalt, andere ? andere.typ : "text/csv;charset=utf-8")) {
+          void SP.csvExportAudit({ art: "lohnausgabe", zeitraum: ym, layout, zeilen: z, vorlaeufig: mitPlan });
           melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
           if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
         } else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt, begleit: b ? b.inhalt : undefined });

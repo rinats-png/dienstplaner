@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { bestandKernLesenStreng, journalSchluessel } from "./bestand.mjs";
 import { raeumeMitMandant, istEinzelRaum, eintragPasstZuRaum } from "./qa-raum.mjs";
 import { FRIST_S9_HINWEIS, LOESCHUNG_DURCH_VERTRAGSENDE, VERTRAG_STATUS_ALLE, vertragPruefen } from "./vertragsstatus.mjs";
+import { pilotRichtlinieLesen } from "./pilot-richtlinie-ablage.mjs";
 import { f7bQuarantaenePraefix, altplanMappingsSchluesselRein } from "./mandant-schluessel.mjs";
 import { preisverwaltungVertragKey } from "./preisverwaltung.mjs";
 import { wachstumsschutzSchluessel } from "./wachstumsschutz.mjs";
@@ -102,11 +103,15 @@ export async function loeschVorschau(store, raum) {
 
   /** @type {Array<{name: string, status: string, personen: number, selbstAngelegt: boolean}>} */ let betriebe = [];
   /** @type {Set<string>} */ const mandantIds = new Set();
+  /** @type {Map<string, any>} */ const kernMandantMap = new Map();
   const mandantIdsSammeln = (liste) => {
     for (const m of (Array.isArray(liste) ? liste : [])) {
       if (!m || typeof m !== "object") continue;
       const mid = typeof m.id === "string" ? m.id : (typeof m.id === "number" && Number.isFinite(m.id) ? String(m.id) : "");
-      if (mid) mandantIds.add(mid);
+      if (mid) {
+        mandantIds.add(mid);
+        if (!kernMandantMap.has(mid)) kernMandantMap.set(mid, m);
+      }
     }
   };
   try {
@@ -289,6 +294,7 @@ export async function loeschVorschau(store, raum) {
      nur Kennung, Status und ggf. validiertes UTC-Enddatum (ohne PII). */
   const vertraege = [];
   let vertraegeUnlesbar = 0;
+  const vertragBereitsUnlesbar = new Set();
   const vertragPraefix = `vertrag:${raum}:`;
   let vertragKeys = [];
   try {
@@ -302,6 +308,7 @@ export async function loeschVorschau(store, raum) {
     const mandantId = key.slice(vertragPraefix.length);
     if (!MANDANT_ID_MUSTER.test(mandantId) || /^\.+$/.test(mandantId)) {
       vertraegeUnlesbar += 1;
+      vertragBereitsUnlesbar.add(key);
       vermerkeUnlesbar(key);
       continue;
     }
@@ -311,6 +318,7 @@ export async function loeschVorschau(store, raum) {
         || v.raum !== raum || v.mandantId !== mandantId
         || vertragPruefen(v).ok !== true) {
         vertraegeUnlesbar += 1;
+        vertragBereitsUnlesbar.add(key);
         vermerkeUnlesbar(key);
         continue;
       }
@@ -319,7 +327,42 @@ export async function loeschVorschau(store, raum) {
       vertraege.push({ mandantId, status, vertragsendeAm });
     } catch {
       vertraegeUnlesbar += 1;
+      vertragBereitsUnlesbar.add(key);
       vermerkeUnlesbar(key);
+    }
+  }
+
+  /* L-01 (#30, rein lesend, ohne PII): Meldet je Betrieb, ob eine Pilot-Richtlinie eine Löschfreigabe verlangt.
+     `stand` bleibt bei unversehrten Verträgen unverändert; korrupte Vertragsanker fließen fail-closed in `nichtLesbar` ein. */
+  /** @type {Array<{mandantId: string, loeschberechtigte: Array<{id: string, kanal?: string}>, zweiterKontaktwegKanal: string|null}>} */
+  const pilotRichtlinien = [];
+  const alleRichtlinienMandanten = new Set([
+    ...mandantIds,
+    ...vertraege.map((vt) => vt.mandantId).filter((mid) => typeof mid === "string" && mid.length > 0),
+  ]);
+  for (const mandantId of [...alleRichtlinienMandanten].sort()) {
+    const vertragKey = `${vertragPraefix}${mandantId}`;
+    if (vertragBereitsUnlesbar.has(vertragKey)) continue;
+    const pr = await pilotRichtlinieLesen(store, raum, mandantId, kernMandantMap.get(mandantId) || null);
+    if (pr && pr.fehler) {
+      vertraegeUnlesbar += 1;
+      vertragBereitsUnlesbar.add(vertragKey);
+      vermerkeUnlesbar(vertragKey);
+      continue;
+    }
+    if (pr && pr.profil) {
+      const loeschberechtigte = Array.isArray(pr.profil.loeschberechtigte)
+        ? pr.profil.loeschberechtigte
+          .filter((b) => b && typeof b === "object" && typeof b.id === "string" && b.id)
+          .map((b) => ({
+            id: b.id,
+            ...(typeof b.kanal === "string" && b.kanal ? { kanal: b.kanal } : {}),
+          }))
+        : [];
+      const zweiterKontaktwegKanal = typeof pr.profil.zweiterKontaktwegKanal === "string" && pr.profil.zweiterKontaktwegKanal
+        ? pr.profil.zweiterKontaktwegKanal
+        : null;
+      pilotRichtlinien.push({ mandantId, loeschberechtigte, zweiterKontaktwegKanal });
     }
   }
 
@@ -334,6 +377,10 @@ export async function loeschVorschau(store, raum) {
       hinweis: FRIST_S9_HINWEIS,
       vertraege,
       nichtLesbar: vertraegeUnlesbar,
+    },
+    pilotRichtlinie: {
+      erforderlich: pilotRichtlinien.length > 0,
+      mandanten: pilotRichtlinien,
     },
   };
 }

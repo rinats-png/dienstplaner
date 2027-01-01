@@ -124,6 +124,16 @@ export function MindestgruppeFeld({ wert, setze }) {
 /* Harte Grenze des Stundenkontos und Feiertagsregel des Solls (Betreiberentscheidung 15.12.2026). Dieselben Regeln wie der
    Schreibweg des Servers (server/lib/kontogrenzen.mjs, server/lib/monatssoll.mjs); eine ungültige Eingabe wird nicht übernommen,
    sondern am Feld erklärt. Leer bzw. „Standard“: nichts hinterlegt — es gilt das bisherige Verhalten. */
+/** Eingabe der Warnschwelle (Ausgleichsgrenze): leer = Vorgabe 40 h (null), sonst positive Zahl bis hartMax; `fehler` bei ungültiger Eingabe. @param {string} roh */
+export function kontoGrenzeWarnEingabe(roh) {
+  const t = String(roh ?? "").trim().replace(",", ".");
+  if (t === "") return { wert: null, fehler: null };
+  const z = Number(t);
+  return Number.isFinite(z) && z > 0 && z <= KONTOGRENZE.hartMax
+    ? { wert: z, fehler: null }
+    : { wert: undefined, fehler: `Ausgleichsgrenze des Stundenkontos: eine Zahl über 0 und höchstens ${KONTOGRENZE.hartMax} Stunden, oder leer.` };
+}
+
 /** Eingabe der harten Grenze: leer = keine (null), sonst die Zahl; `fehler` bei ungültiger Eingabe. @param {string} roh */
 export function kontoGrenzeHartEingabe(roh) {
   const t = String(roh ?? "").trim().replace(",", ".");
@@ -138,6 +148,17 @@ export const FEIERTAG_FREI_TEXT = Object.freeze({ keine: "keine Wirkung (Standar
 
 export function KontoregelnFelder({ m, setze }) {
   const g = kontoGrenzen(m);
+  const rohAusgleich = m && m.einstellungen && m.einstellungen.ausgleichGrenze !== undefined && m.einstellungen.ausgleichGrenze !== null
+    ? m.einstellungen.ausgleichGrenze : null;
+  const [rohWarn, setRohWarn] = useState(rohAusgleich !== null && g.warnHinterlegt ? String(g.warn) : "");
+  const warnFehlerId = useId(), warnHinweisId = useId();
+  const warnFehler = kontoGrenzeWarnEingabe(rohWarn).fehler;
+  const warnUngueltigBestand = rohAusgleich !== null && !g.warnHinterlegt;
+  useEffect(() => {
+    if (kontoGrenzeWarnEingabe(rohWarn).fehler) return;
+    const ziel = rohAusgleich !== null && g.warnHinterlegt ? String(g.warn) : "";
+    if (kontoGrenzeWarnEingabe(rohWarn).wert !== (g.warnHinterlegt ? g.warn : null)) setRohWarn(ziel);
+  }, [rohAusgleich, g.warn, g.warnHinterlegt]);
   const [roh, setRoh] = useState(g.hart === null ? "" : String(g.hart));
   const fehlerId = useId();
   const fehler = kontoGrenzeHartEingabe(roh).fehler;
@@ -147,6 +168,25 @@ export function KontoregelnFelder({ m, setze }) {
     setze(FEIERTAGSREGEL_FELD, neu.diensttag === "soll-entfaellt" && neu.freierTag === "keine" ? null : neu);
   };
   return (<>
+    <div id="regel-ausgleichGrenze" className="p0-anker">
+      <Field label="Ausgleichsgrenze des Stundenkontos in Stunden"
+        hint={`Warnschwelle in beide Richtungen (± Stunden) für Ausgleichshinweise, Zeitkonten und Abrechnungsdaten. Leer: Standard ${KONTOGRENZE.warnStandard} h. Wirksam: ± ${String(g.warn).replace(".", ",")} h.`}>
+        <Inp type="number" step="0.5" min="0.5" max={KONTOGRENZE.hartMax} value={rohWarn} placeholder={String(KONTOGRENZE.warnStandard)}
+          aria-invalid={warnFehler ? "true" : undefined}
+          aria-describedby={[warnFehler ? warnFehlerId : null, warnUngueltigBestand ? warnHinweisId : null].filter(Boolean).join(" ") || undefined}
+          onChange={(e) => {
+            const r = e.target.value;
+            setRohWarn(r);
+            const ein = kontoGrenzeWarnEingabe(r);
+            if (!ein.fehler) setze("ausgleichGrenze", ein.wert);
+          }} />
+      </Field>
+      {warnFehler && <div id={warnFehlerId}><Feldfehler text={`${warnFehler} Nicht übernommen.`} /></div>}
+      {warnUngueltigBestand && (
+        <div id={warnHinweisId} role="status" className="p0-regel-hinweis">
+          <strong>Warnschwelle ungültig.</strong> Gespeicherter Wert ist keine positive Stundenzahl — bis zur Korrektur wirkt der Standard ({KONTOGRENZE.warnStandard} h).
+        </div>)}
+    </div>
     <div>
       <Field label="Harte Grenze des Stundenkontos in Stunden"
         hint={`Leer: keine harte Grenze. Der Planvorschlag plant keine Mehrarbeit, die ein Konto am Monatsende darüber höbe; ein Konto darüber wird als Überschreitung gezeigt. Die Ausgleichsgrenze (${String(g.warn).replace(".", ",")} h) bleibt ein Hinweis ohne Sperre. Geleistete Arbeit wird immer gezählt.`}>

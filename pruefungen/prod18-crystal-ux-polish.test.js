@@ -145,7 +145,7 @@ describe("PROD-18 (02.01 / 02.02) — Login, Logout & Sitzungsende UX", () => {
     const entfernt = [];
     const ablage = { removeItem: (k) => entfernt.push(k) };
     sitzungsResteLeeren(ablage);
-    expect(entfernt).toEqual(["centric:anmeldeweg", "centric:sitzungsende"]);
+    expect(entfernt).toEqual(["centric:anmeldeweg", "centric:sitzungsende", "centric:arbeitsbereich-wechsel"]);
 
     const attrs = {};
     const wurzel = {

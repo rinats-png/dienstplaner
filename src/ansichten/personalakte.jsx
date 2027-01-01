@@ -7,7 +7,9 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../lib/zugangstexte.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
-import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen, FENSTER } from "../lib/fachlogik.js";
+import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, offeneErfassung, ABW, eintrittUebernehmen, FENSTER } from "../lib/fachlogik.js";
+import { monatsgrenzeUeberschritten } from "../lib/zeitkonten.js";
+import { letzteOffeneZeitenErinnerung } from "../lib/betriebserinnerungen.js";
 import { darf, krankRolle, nurPruefzugang } from "../lib/berechtigung.js";
 import { pad, alterAm, addDays } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
@@ -357,6 +359,13 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           <Kpi label={`Nachtstunden ${jahr}`} value={n1Ist(nacht.stunden)} unit="h" sub={`${stundenText(nacht.anzahl, String)} Nachtdienste`} />
         </KpiRow>
         {kto !== null && <KontobeginnHinweis sitz={sitz} akt={akt} person={p} ym={ym} onWeg={onClose} style={{ marginTop: 14 }} />}
+        {(() => {
+          const mg = !ist.nichtVerfuegbar ? monatsgrenzeUeberschritten(p, ist.gesamt) : null;
+          return mg && (
+            <Hinweisband ton="warn" titel={`Zulässige Monatsstunden überschritten · ${MON[mAkt]} ${jahr}`}>
+              {n1(mg.ist)} h von zulässigen {n1(mg.grenze)} h ({n1(mg.ueberschreitung)} h darüber).
+            </Hinweisband>);
+        })()}
         <div style={{ margin: "24px 0" }}>
           <Lab style={{ marginBottom: 11 }}>Nachtarbeit im Jahresverlauf</Lab>
           {/* A11Y-2: eine Grafik mit Namen (alle Monatswerte); die Spalten sind aria-hidden (keine doppelte Ansage).
@@ -576,6 +585,20 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
               {eigene.map((f) => fKurz(f.datum)).join(", ")} ({PAUSE_ANWESENHEIT_TEXT}). Bitte prüfen und über die Korrektur berichtigen.
             </span>
           </Hinweisband>); })()}
+        {zeigt && !istEigenePerson && !!akt && typeof akt.erinnereOffeneZeiten === "function" && (() => {
+          const offen = offeneErfassung(m, p, addDays(d0, -1));
+          if (!offen.length) return null;
+          const letzte = letzteOffeneZeitenErinnerung(m, p.id);
+          return (
+            <Hinweisband ton="warn"
+              titel={`${offen.length} vergangene ${offen.length === 1 ? "Schicht ohne Zeitbestätigung" : "Schichten ohne Zeitbestätigung"}`}
+              aktion={<Btn size="sm" kind="quiet" disabled={!!(letzte && letzte.gesperrt)}
+                onClick={() => akt.erinnereOffeneZeiten(p.id)}>Erinnern</Btn>}>
+              {letzte
+                ? `Die Zeitbestätigung durch die Person steht noch aus (zuletzt erinnert am ${fDatum(letzte.datum)}).`
+                : "Die Zeitbestätigung durch die Person steht noch aus."}
+            </Hinweisband>);
+        })()}
         <UngeprueftHinweis m={m} ym={ym} personId={p.id} style={{ marginBottom: 14 }} />
       <Card style={{ padding: 22, marginBottom: 22 }}>
         {(() => {

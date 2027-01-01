@@ -2782,8 +2782,18 @@ _IMPRESSUM_EU_UST_PREFIXE = frozenset({
 })
 
 
+_IMPRESSUM_VERBOTENE_MUSTER_RE = re.compile(
+    r"(?:in\s+beantragung|betreiberentscheidung|noch\s+nicht\s+zugeteilt|steuernummer|steuer[-\s]?id\b|gl(?:ä|ae)ubiger[-\s]?id\b|\bplatzhalter\b|\btodo\b|xxx)",
+    re.I,
+)
+
+
 def _impressum_platzhalter(wert):
-    if re.search(r"(?:\b(?:platzhalter|muster|beispiel|synthetisch|dummy|d-13|zu_klaeren|tbd|todo)\b|\[(?:d-13|zu_klaeren|offen)|in\s+beantragung)", wert, re.I):
+    if _IMPRESSUM_VERBOTENE_MUSTER_RE.search(wert) or re.search(
+        r"(?:\b(?:muster|beispiel|synthetisch|dummy|d-13|zu_klaeren|tbd)\b|\[(?:d-13|zu_klaeren|offen))",
+        wert,
+        re.I,
+    ):
         return True
     kompakt = re.sub(r"\s+", "", wert).upper()
     return bool(re.match(r"^(?:DE0{6,}|DE0{9}-\d{5}|DE\d{9}-0{5}|[A-Z]{2}0{5,}|XX)", kompakt, re.I))
@@ -3814,17 +3824,18 @@ h2.tf-name{margin:0 0 12px; font-size:1.375rem}
 
 /* ══ Rechner ═══════════════════════════════════════════════════════════ */
 .rechner{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); align-items:start; column-gap:var(--spalt);
-  border-top:1px solid var(--linie-stark)}
+  border-top:1px solid var(--linie-stark); min-width:0; max-width:100%}
 .rechner-ein{padding:28px 0; display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:32px var(--spalt); align-content:start}
-.feld{display:grid; gap:8px}
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:32px var(--spalt); align-content:start; min-width:0; max-width:100%}
+.feld{display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0}
 .feld[hidden]{display:none}
 .feld-voll{grid-column:1/-1}
-.feld label,.feld legend{font-size:.9375rem; font-weight:600; color:var(--text); padding:0}
-fieldset.feld{border:0; margin:0; padding:0}
+.feld label,.feld legend{font-size:.9375rem; font-weight:600; color:var(--text); padding:0; max-width:100%; overflow-wrap:break-word}
+fieldset.feld{border:0; margin:0; padding:0; min-width:0}
 input:not([type=checkbox]):not([type=radio]),select,textarea{font-family:var(--schrift); font-size:1rem;
   min-height:var(--ziel); padding:8px 12px; border:1px solid var(--steuer); border-radius:var(--r-mittel);
-  background:var(--flaeche); color:var(--text); width:100%}
+  background:var(--flaeche); color:var(--text); width:100%; min-width:0; max-width:100%}
+select{text-overflow:ellipsis}
 textarea{min-height:112px}
 input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--fokus); outline-offset:2px;
   border-color:var(--akzent)}
@@ -3853,13 +3864,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 .rr-tasten button:disabled{border-style:dashed; color:var(--text-schwach); background:transparent; cursor:not-allowed}
 .rr-tasten span{grid-column:1/-1; grid-row:2; text-align:center; font-size:.8125rem; color:var(--text-schwach)}
 
-.checks{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:8px}
-.checks .check{position:relative; cursor:pointer}
+.checks{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:8px; min-width:0; max-width:100%}
+.checks .check{position:relative; cursor:pointer; min-width:0; max-width:100%}
 .checks .check input{position:absolute; opacity:0; width:1px; height:1px}
-.check-feld{display:flex; align-items:baseline; justify-content:space-between; gap:12px; width:100%; padding:12px;
+.check-feld{display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 12px; width:100%; min-width:0; padding:12px;
   border:1px solid var(--steuer); border-radius:var(--r-mittel); background:var(--flaeche)}
-.check-feld b{font-weight:400; font-size:.9375rem}
-.check-feld em{font-style:normal; font-size:.875rem; color:var(--text-schwach)}
+.check-feld b{font-weight:400; font-size:.9375rem; min-width:0; overflow-wrap:break-word}
+.check-feld em{font-style:normal; font-size:.875rem; color:var(--text-schwach); margin-left:auto; white-space:nowrap}
 .checks .check input:focus-visible + .check-feld{outline:3px solid var(--fokus); outline-offset:2px}
 .checks .check input:checked + .check-feld{border-color:var(--akzent); background:var(--akzent-flaeche)}
 .feld .check,.check{display:flex; align-items:flex-start; gap:12px; font-size:.9375rem; line-height:1.45;
@@ -3867,16 +3878,17 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 .check input{margin-top:-1px; accent-color:var(--akzent); width:24px; height:24px; flex-shrink:0}
 
 #rechner{scroll-margin-top:88px}
-.rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; margin-top:28px; align-self:start}
+.rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; margin-top:28px; align-self:start; min-width:0; max-width:100%}
+.ra-innen{min-width:0}
 .ra-lab{font-size:.9375rem; font-weight:600; color:var(--text); margin:0}
 .ra-stufe{font-size:.875rem; color:var(--text-dim); margin:4px 0 16px}
 .ra-summe{font-weight:600; font-size:clamp(2.75rem,2rem + 3vw,4rem); line-height:1; letter-spacing:-.03em;
   color:var(--text); margin:0 0 24px}
 .ra-summe em{font-style:normal; font-size:.4em; font-weight:400; color:var(--text-dim)}
 .ra-zeilen{margin:0 0 16px; padding-top:16px; border-top:1px solid var(--linie); display:grid;
-  grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; font-size:.9375rem}
+  grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; font-size:.9375rem; min-width:0}
 .ra-zeilen[hidden]{display:none}
-.ra-zeilen dt{color:var(--text-dim)}
+.ra-zeilen dt{color:var(--text-dim); min-width:0; overflow-wrap:anywhere}
 .ra-zeilen dd{margin:0; text-align:right; color:var(--text); font-weight:600; white-space:nowrap}
 .ra-kopf{font-size:.875rem; line-height:1.55; color:var(--text-dim); margin:0 0 20px}
 .rechner-aus .btn-voll{margin-top:0}
@@ -4032,7 +4044,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 @media (max-width:600px){
   .hero-akt .btn{width:100%}
   /* Rechner: je Wert eine Zeile, Bezeichnung links, Stepper rechts */
-  .rechner-ein{padding:8px 0 24px; gap:0}
+  .rechner-ein{grid-template-columns:minmax(0,1fr); padding:8px 0 24px; gap:0}
   .ringfeld{grid-column:1/-1; grid-template-columns:minmax(0,1fr) var(--ziel) 84px var(--ziel); align-items:center; gap:0 4px;
     min-height:56px; padding:8px 0; border-bottom:1px solid var(--linie)}
   .ringfeld .ring{display:contents}
@@ -4048,7 +4060,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .rechner-ein>.feld:not(.ringfeld):not(.feld-voll){padding-top:16px}
   .feld-voll{padding-top:16px}
   .rechner-aus{padding:20px 16px; margin-top:0}
-  .ra-summe{font-size:2.5rem; margin-bottom:16px}
+  .rechner-aus .btn,.individual-band .btn,.tf-sp .btn,.vorschau-karte .btn{white-space:normal; padding-block:8px; max-width:100%}
+  .ra-summe{font-size:clamp(2rem,1.4rem + 3vw,2.5rem); margin-bottom:16px; overflow-wrap:anywhere}
+  .ra-zeilen{gap:8px 12px}
   .ra-stufe{margin-bottom:8px}
   /* Tafeln: jede Zeile ein Block, die Kennzeichnung klein unter dem Betrag */
   .tabelle-w{overflow:visible}
@@ -4073,6 +4087,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .wortmarke .bildmarke{width:24px; height:24px}
   .kopf .wortmarke .wm{height:11px}
   .btn-kopf{padding:0 8px; font-size:.8125rem}
+  .ringfeld{grid-template-columns:minmax(0,1fr) var(--ziel) 76px var(--ziel)}
+  .rr-scheibe{width:76px}
+  .rechner-aus,.individual-band,.vorschau-band,.vorschau-karte,.tf-sp{padding-inline:14px}
 }
 """
 
@@ -5602,6 +5619,8 @@ def main():
         html = re.sub(r"(<meta[^>]*>|<link[^>]*>|<title>[^<]*</title>)\n", r"\1", html)
         if slug == "404.html":
             html = re.sub(r'(\s(?:href|src)=")(?:\./)?(?!/|https?:|mailto:|data:|#|tel:)([^"]+)"', r'\1/\2"', html)
+        if slug == "impressum.html" and _IMPRESSUM_VERBOTENE_MUSTER_RE.search(_impressum_klartext(html)):
+            raise SystemExit("impressum.html enthält ein verbotenes B-04-/Platzhaltermuster.")
         schreibe(os.path.join(OUT, slug), html)
 
     # Sitemap und robots

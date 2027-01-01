@@ -83,7 +83,7 @@ export default async (req) => {
       const rolleStatus = wirksameRolle(s, bSt);
       if (!f9DarfRolle(rolleStatus)) return antwort({ modus, modell: false, art: HILFE_ART });
       const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleStatus }, betrieb: mSt, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
-      if (tarifStatus.blockiert) return antwort({ modus, modell: false, art: HILFE_ART });
+      if (tarifStatus.blockiert || creditsGesperrt(mSt)) return antwort({ modus, modell: false, art: HILFE_ART });
       return mitTarifHinweis(antwort({ modus, modell: true, art: HILFE_ART }), tarifStatus);
     }
     if (modus === "aus") return antwort({ fehler: "Gibt es nicht." }, 404);
@@ -138,8 +138,14 @@ export default async (req) => {
       const nachMandant = nachBestand ? eigenerMandant(nachBestand, s) : null;
       if (!f9DarfRolle(nachRolle)) {
         r.modell = nurDeterministisch(nachRolle) ? { status: "aus" } : { status: "nicht_verfuegbar", text: "nicht verfügbar" };
-      } else if (notschalter(nachBestand) || hilfeModus() !== "an" || !nachMandant || creditsGesperrt(nachMandant)) {
-        r.modell = { status: "nicht_verfuegbar", text: "nicht verfügbar" };
+      } else {
+        const nachTarif = nachMandant
+          ? await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: nachRolle }, betrieb: nachMandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) })
+          : null;
+        if (nachTarif) tarifH = nachTarif;
+        if (notschalter(nachBestand) || hilfeModus() !== "an" || !nachMandant || (nachTarif && nachTarif.blockiert) || creditsGesperrt(nachMandant)) {
+          r.modell = { status: "nicht_verfuegbar", text: "nicht verfügbar" };
+        }
       }
     }
     return mitTarifHinweis(antwort(r), tarifH);

@@ -61,6 +61,7 @@ import {
 } from "../lib/bank/bank-abgleich.mjs";
 import { csvKontoauszugParsen } from "../lib/bank/csv-kontoauszug-leser.mjs";
 import { rechnungSaldoBerechnen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
+import { kanonischenAbrechnungZustandLaden } from "../lib/abrechnung/rechnungen-bruecke.mjs";
 import { ABRECHNUNG_ZUSTAND_SPERRE } from "./abrechnung.mjs";
 
 /**
@@ -1574,7 +1575,7 @@ async function standardRechnungenLesen(store, stichtagRoh) {
   const stichtag = datumKurz(stichtagRoh) || jetztIsoStandard().slice(0, 10);
   const zahlung = await zahlungLesen(store);
   const legacyListe = Array.isArray(zahlung && zahlung.rechnungen) ? zahlung.rechnungen.filter(istObjekt) : [];
-  const abrErg = await abrechnungStoreVorabPruefen(store);
+  const abrErg = await kanonischenAbrechnungZustandLaden(store);
   if (!abrErg.ok) {
     throw new StoreBeschaedigtFehler(abrErg.fehler, abrErg.code || "STORE_BESCHAEDIGT");
   }

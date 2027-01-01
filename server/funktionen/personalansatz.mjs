@@ -6,6 +6,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { KI_HINWEIS_CODES, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
@@ -300,13 +301,25 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
         await sitzungBeenden(sitzungsToken);
         return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
-      if (!ROLLEN_SET.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      if (!ROLLEN_SET.has(nachRolle) || !rolleDarf(funktionEintrag(funktion), nachRolle)) {
+        return antwort({ fehler: "Keine Berechtigung." }, 403);
+      }
       const nachMandant = eigenerMandant(nachBestand, s);
-      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
-        && kiBetriebsEntscheidung(nachMandant.einstellungen, funktion) === "OK"
-        && personalansatzImTarif(nachMandant, betriebstag(new Date()))
-        && !creditsGesperrt(nachMandant);
-      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+      if (!nachMandant) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      if (kiNotschalterGreift(s.bestand, nachMandant.id)
+        || kiBetriebsEntscheidung(nachMandant.einstellungen, funktion) !== "OK") {
+        return antwort({ fehler: "Gibt es nicht." }, 404);
+      }
+      if (!personalansatzImTarif(nachMandant, betriebstag(new Date()))) {
+        return tarifAbweisung();
+      }
+      if (creditsGesperrt(nachMandant)) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
     }
     return antwort({ ...ergebnis, funktion, kiGestuetzt, hinweis: kiGestuetzt ? HINWEIS_KI : HINWEIS }, 200);
   } catch (e) {

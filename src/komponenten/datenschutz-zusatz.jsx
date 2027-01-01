@@ -12,7 +12,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Card, CardHead, Btn, Field, Inp } from "../ui/bausteine.jsx";
 import { PlanhistorieListe, dienstText } from "../ansichten/import-schicht.jsx";
-import { planhistorie } from "../speicher.js";
+import { planhistorie, csvExportAudit } from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { csvFeld, csvText, csvDatei } from "../csvfeld.js";
 import { lade } from "../lib/download.js";
@@ -132,6 +132,7 @@ export function PlanhistorieVerwaltung({ m, akt, dienst = planhistorie, ausgeben
       {eintraege && liste.length > 0 && (
         <p>
           <Btn disabled={laeuft} onClick={() => { const ok = ausgeben(`historische-plaene_${heuteTag}.csv`, planhistorieCsv(liste, m.personen), "text/csv;charset=utf-8");
+            if (ok) void csvExportAudit({ art: "planhistorie", zeilen: liste.length });
             setMeldung(ok ? { text: "Datei ausgegeben (enthält Namen und Dienste; vertraulich behandeln)." } : { fehler: true, text: "Die Datei konnte nicht ausgegeben werden." }); }}>
             Als Datei ausgeben (CSV)</Btn>{" "}
           {faellig.length > 0 && (!sicher

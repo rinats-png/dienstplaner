@@ -66,7 +66,17 @@ import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs
 import { bestandLesenStreng, bestandKernLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
-import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelStatus, regelRegister } from "./loeschregeln.mjs";
+import {
+  LOESCHREGELN,
+  loeschtRegel,
+  gesperrteArten,
+  vorlaeufigeRegeln,
+  regelStatus,
+  regelRegister,
+  regelnFuer,
+  mandantMitRegelfristen,
+  aufbewahrungNachRaeumen,
+} from "./loeschregeln.mjs";
 import { REGELREGISTER_WIRKSAM, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
 import { registerLesen } from "./regelregister-ablage.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
@@ -179,9 +189,20 @@ let laeuft = false;
  * @param {object} store  Ablage „centric"
  * S-8: Gelöscht wird nur, was an einer bestätigten Regel hängt (loeschregeln.mjs); Vorläufiges wird gezählt und als
  * zurückgehalten vermerkt (`zurueckgehalten`, `sicherungenZurueckgehalten`, `regelnVorlaeufig`). `regeln` nur für Prüfungen.
- * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any>, register?: any, anker?: any, abbruch?: () => boolean }} [o]  modus: aus | vorschau | an
+ * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any>, register?: any, anker?: any, registerWirksam?: boolean, loeschwirkungFreigegeben?: boolean, pfeffer?: string, abbruch?: () => boolean }} [o]  modus: aus | vorschau | an
  */
-export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung(), regeln = LOESCHREGELN, register = null, anker = null, abbruch = () => false } = {}) {
+export async function datenschutzLauf(store, {
+  jetzt = new Date(),
+  spur = true,
+  modus = modusAusUmgebung(),
+  regeln = LOESCHREGELN,
+  register = null,
+  anker = null,
+  registerWirksam = REGELREGISTER_WIRKSAM,
+  loeschwirkungFreigegeben = undefined,
+  pfeffer = undefined,
+  abbruch = () => false,
+} = {}) {
   const vermerk = { zeit: jetzt.toISOString(), modus, uebersprungen: false, raeume: 0, geaendert: [],
     faellig: [], sicherungenGeloescht: 0, sicherungenFaellig: 0, sicherungenOhneAlter: 0,
     /* T-15: In-App-Sicherungen älter als SICHERUNGS_PLAN.hoechstalterTage (90) — gezählt in jedem Modus;
@@ -206,23 +227,45 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
   try {
-    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, register, anker, abbruch });
+    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, register, anker, registerWirksam, loeschwirkungFreigegeben, pfeffer, abbruch });
   } finally { laeuft = false; }
 }
 
-async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = null, anker = null, abbruch = () => false }) {
+async function lauf(store, {
+  jetzt,
+  spur,
+  modus,
+  vermerk,
+  regeln,
+  register = null,
+  anker = null,
+  registerWirksam = REGELREGISTER_WIRKSAM,
+  loeschwirkungFreigegeben = undefined,
+  pfeffer = undefined,
+  abbruch = () => false,
+}) {
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
   let registerStand = register;
   let ankerStand = anker;
-  if (Boolean(REGELREGISTER_WIRKSAM) && registerStand === null) {
+  if (Boolean(registerWirksam) && registerStand === null) {
     const gel = await registerLesen(store, { mitAnker: true });
     if (gel.ok === false) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
     registerStand = gel.register;
     if (ankerStand === null) ankerStand = await registerAnkerLesen();
   }
-  const aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand });
+  const aktiveRegeln = registerWirksam === REGELREGISTER_WIRKSAM && loeschwirkungFreigegeben === undefined && pfeffer === undefined
+    ? wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand })
+    : wirksameRegeln(regeln, registerStand, heute, { wirksam: registerWirksam, loeschwirkungFreigegeben, anker: ankerStand, pfeffer });
+  vermerk.regelnVorlaeufig = vorlaeufigeRegeln(aktiveRegeln, heute);
+  vermerk.regelnStand = Object.entries(aktiveRegeln || {}).map(([name, r]) => ({
+    name,
+    regelId: r && r.regelId ? String(r.regelId) : null,
+    status: regelStatus(r, heute),
+  }));
+  vermerk.regelRegister = regelRegister(aktiveRegeln, heute);
   const gesperrt = gesperrteArten(aktiveRegeln, heute);
+  const quellenRegeln = regelnFuer(aktiveRegeln);
   const darf = (/** @type {string} */ n) => loeschtRegel(aktiveRegeln, n, heute);
   if (abbruch()) { vermerk.abgebrochen = true; return vermerk; }
   let kerne = [];
@@ -261,10 +304,11 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = nul
             }
             /* N08C: Nachweise verlängerter Einsätze liegen neben dem Bestand — auch dran, wenn dort nichts fällig ist. */
             nachweisZiele.push(m);
-            const plan = vorschau(m, heute, { gesperrt });
+            const mLauf = mandantMitRegelfristen(m, aktiveRegeln);
+            const plan = vorschau(mLauf, heute, { gesperrt, regeln: quellenRegeln });
             /* S-8: was nur an vorläufigen Regeln hängt — gezählt, nicht gelöscht. */
             if (gesperrt.size) {
-              const frei = vorschau(m, heute);
+              const frei = vorschau(mLauf, heute, { regeln: quellenRegeln });
               const z = { raum, betrieb: m.id, planSumme: frei.planSumme - plan.planSumme, personen: frei.personen.length - plan.personen.length,
                 gruende: frei.gruende - plan.gruende, planerRueckgaengig: frei.planerRueckgaengig - plan.planerRueckgaengig };
               if (z.planSumme + z.personen + z.gruende + z.planerRueckgaengig > 0) vermerk.zurueckgehalten.push(z);
@@ -286,7 +330,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = nul
             /* F23 (d), W179: Mit CENTRIC_LOESCHWEG_KONTROLLIERT steht die Sperrmenge (S-8) am Betrieb und damit im Löschbuch
                (`ohne`): Das Nachspielen nach einer Wiederherstellung löscht dann nicht mehr als dieser Lauf. */
             /* F23 (a), W183: Standort-Ergebnisse mit Prüfvermerk und neu gebundener Prüfsumme abgeschlossener Monate (gleicher Schalter). */
-            const geraeumt = raeumen(m, heute, { gesperrt, sperrVermerk: loeschwegKontrolliertAn(), standortKontrolliert: loeschwegKontrolliertAn() });
+            const geraeumtRoh = raeumen(mLauf, heute, { gesperrt, regeln: quellenRegeln, sperrVermerk: loeschwegKontrolliertAn(), standortKontrolliert: loeschwegKontrolliertAn() });
+            const geraeumt = mLauf === m ? geraeumtRoh : { ...geraeumtRoh, mandant: aufbewahrungNachRaeumen(geraeumtRoh.mandant, m) };
             /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
             const ps = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant);
             const mandant = ps.mandant, bericht = geraeumt.bericht;
@@ -304,9 +349,10 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = nul
           const nachweisArbeit = [];
           for (const m of nachweisZiele) {
             const stand = mandanten.find((x) => x && x.id === m.id) || m;
+            const standMitFrist = mandantMitRegelfristen(stand, aktiveRegeln);
             const fristTag = darf("plandaten") ? heute : null;
-            const r = await nachweiseNachfuehren(store, raum, stand, { fristTag, zaehlen: true });
-            if (r.entfernt || r.geleert) nachweisArbeit.push({ m, stand, fristTag, r });
+            const r = await nachweiseNachfuehren(store, raum, standMitFrist, { fristTag, zaehlen: true });
+            if (r.entfernt || r.geleert) nachweisArbeit.push({ m, stand: standMitFrist, fristTag, r });
           }
           const zuSichern = loeschen ? [...new Set([...berichte.map((x) => x.m), ...nachweisArbeit.map((x) => x.m)])] : [];
           if (zuSichern.length) {
@@ -369,7 +415,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = nul
         /* Eigener Fehlerweg (Review W10 I-1): ein Fehler hier steht im Vermerk und hält die übrigen Schritte des Raums nicht auf. */
         try {
           await abbilderRaeumen(store, raum, g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : null,
-            heute, { loeschen, vermerk, darf: darf("plandaten"), abbruch });
+            heute, { loeschen, vermerk, darf: darf("plandaten"), aktiveRegeln, abbruch });
         } catch (e) {
           vermerk.fehler.push({ raum, grund: `abbilder: ${String((e && e.message) || e).slice(0, 160)}` });
         }
@@ -461,8 +507,14 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln, register = nul
 }
 
 /** feeddaten:* zählen (Vorschau) oder löschen (an). Ein Fehler beim Auflisten oder Löschen wird gemeldet, nie verschluckt. */
-/** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed). */
-async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk, darf = true, abbruch = () => false }) {
+/** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed).
+ * @param {any} store
+ * @param {string} raum
+ * @param {any[]|null} mandanten
+ * @param {string} heute
+ * @param {{ loeschen: boolean, vermerk: any, darf?: boolean, aktiveRegeln?: Record<string, any>, abbruch?: () => boolean }} o
+ */
+async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk, darf = true, aktiveRegeln = LOESCHREGELN, abbruch = () => false }) {
   if (!mandanten) return;
   const { blobs } = await store.list({ prefix: `veroeffentlicht:${raum}:` });
   if (!blobs.length) return;
@@ -475,7 +527,7 @@ async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermer
     if (aufbewahrungFehler(m.aufbewahrung)) continue;
     const [j, mo] = teile[1].split("-").map(Number);
     const ende = new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
-    if (ende < stichtage(m, heute).plan) weg.push(b.key);
+    if (ende < stichtage(mandantMitRegelfristen(m, aktiveRegeln), heute).plan) weg.push(b.key);
   }
   if (!loeschen || !darf) { vermerk.abbilderFaellig += weg.length; if (loeschen) vermerk.abbilderZurueckgehalten += weg.length; return; }
   for (const k of weg) {

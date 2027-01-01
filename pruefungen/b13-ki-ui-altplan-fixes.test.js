@@ -600,7 +600,7 @@ describe("KI-Funktionen UX: Fehlercodes, Leerzustand & Rückfall-Hinweis bei Cre
     expect(gutachtenSrc).toMatch(/r\.ergebnis === null && istKi \? \{ verbessert: prev\.verbessert, ohneZahlen: prev\.ohneZahlen \} : \{\}/);
   });
 
-  it("W26-03: 504/TimeoutError/AbortError liefern vorübergehend-Meldung, FragenFormular nutzt <form> & Tabellen-Region, AltplanUploadKarte sendet Bearer & Timeout", async () => {
+  it("W26-03: 504/TimeoutError/AbortError liefern vorübergehend-Meldung, FragenFormular nutzt <form> & Tabellen-Region, AltplanUploadPanel sendet Bearer & Timeout", async () => {
     const mkErr = (name) => Object.assign(new Error(name), { name });
     const bericht = { ok: true, ym: "2026-11", kategorien: [] };
     const anfrage = { ausfaelle: [{ personId: "p1", von: "2026-11-04" }] };
@@ -652,7 +652,7 @@ describe("KI-Funktionen UX: Fehlercodes, Leerzustand & Rückfall-Hinweis bei Cre
       removeItem: () => {},
     });
     vi.resetModules();
-    const { standardDateiHochladen, standardDateiVerwerfen } = await import("../src/komponenten/AltplanUploadKarte.jsx");
+    const { standardDateiHochladen, standardDateiVerwerfen } = await import("../src/ansichten/AltplanUploadPanel.jsx");
     await standardDateiHochladen(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
     const [, uploadInit] = fetchMock.mock.calls[0];
     expect(uploadInit.headers.authorization).toBe("Bearer tok-synth-altplan-123456");

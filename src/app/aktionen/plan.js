@@ -204,8 +204,20 @@ export function aktionenPlan(k) {
       krankBestaetigen: async (id, schritt) => {
         try {
           const erg = await SP.krankmeldung(schritt, { id });
-          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
-            : { ...m, krankmeldungen: (m.krankmeldungen || []).map((f) => (f && f.id === id ? { ...f, status: erg.fall.status } : f)) }) }));
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => {
+            if (m.id !== (s2.session || {}).mandantId) return m;
+            const fall = (m.krankmeldungen || []).find((f) => f && f.id === id);
+            if (schritt !== "endgueltig" || !fall)
+              return { ...m, krankmeldungen: (m.krankmeldungen || []).map((f) => (f && f.id === id ? { ...f, status: erg.fall.status } : f)) };
+            const abw = Array.isArray(m.abwesenheiten) ? m.abwesenheiten : [];
+            const abwId = `a-${fall.id}`;
+            const gleiche = abw.find((x) => x && (x.id === abwId || (gleichId(x.personId, fall.personId) && x.art === "krank" && x.von === fall.von && x.bis === fall.bis)));
+            const zielId = gleiche ? gleiche.id : abwId;
+            const abwNeu = gleiche ? abw : [...abw, { id: abwId, personId: fall.personId, art: "krank", von: fall.von, bis: fall.bis,
+              notiz: typeof fall.notiz === "string" ? fall.notiz : "" }];
+            return { ...m, abwesenheiten: abwNeu,
+              krankmeldungen: (m.krankmeldungen || []).map((f) => (f && f.id === id ? { ...f, status: erg.fall.status, abwesenheitId: zielId } : f)) };
+          }) }));
           melde(schritt === "endgueltig" ? "Krankmeldung endgültig bestätigt · im Plan eingetragen."
             : schritt === "ablehnen" ? "Krankmeldung abgelehnt · ohne Wirkung auf den Plan."
               : schritt === "zurueckziehen" ? "Krankmeldung zurückgezogen."

@@ -37,12 +37,12 @@ import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/
 import { klarnamenLiveGate } from "../server/lib/intelligence/gateway/anbieter-live.mjs";
 
 /* Lokaler Worktree-Symlink (dienstplaner-phaseb/node_modules) enthält @tabler/icons-react nicht;
-   CentricIcon wird nur im SSR-Test ersetzt, sodass Icon/ICON_ALIAS und AltplanUploadKarte echt laufen. */
+   CentricIcon wird nur im SSR-Test ersetzt, sodass Icon/ICON_ALIAS und AltplanUploadPanel echt laufen. */
 vi.mock("../src/icons/CentricIcon.jsx", () => ({
   CentricIcon: ({ name }) => h("span", { "data-icon": name, "aria-hidden": "true" }),
 }));
 
-import { AltplanUploadKarte } from "../src/komponenten/AltplanUploadKarte.jsx";
+import { AltplanUploadPanel } from "../src/ansichten/AltplanUploadPanel.jsx";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WIRT = "127.0.0.1:3000";
@@ -585,31 +585,33 @@ describe("Steckbare Scanner- und OCR-Adapter (fail-closed)", () => {
   });
 });
 
-describe("Crystal-1.5-Frontend-Komponente AltplanUploadKarte.jsx", () => {
+describe("Crystal-1.5-Frontend-Komponente AltplanUploadPanel.jsx", () => {
   it("rendert fail-closed Deaktiviert-Status mit DSGVO-Hinweisen und gesperrtem Input", () => {
-    const html = renderToStaticMarkup(h(AltplanUploadKarte, {
+    const html = renderToStaticMarkup(h(AltplanUploadPanel, {
       initialStatus: {
         aktiviert: false,
         bereit: false,
         offeneTore: ["scanner_daemon", "E-26", "BE-02"],
       },
     }));
-    expect(html).toContain("Deaktiviert — Scanner/DSFA/BE-02 ausstehend");
+    expect(html).toContain("Deaktiviert — Freigabe ausstehend");
+    expect(html).toContain("Upload derzeit gesperrt:");
     expect(html).toContain("DSFA E-26 ausstehend");
-    expect(html).toContain("BE-02 (Vision-AVV/Datenhaltung/Budget) ausstehend");
+    expect(html).toContain("AVV/Datenhaltung/Budget");
     expect(html).not.toContain("ZDR"); // kollision-ok: fester Fachbegriff ZDR im statischen UI-Label
     expect(html).toContain("55-Tage-Missbrauchskontrolle");
     expect(html).toContain("keine Zero-Data-Retention-Zusage");
     expect(html).not.toContain("(AVV, Zero-Data-Retention, Budget)");
-    expect(html).toContain("Datenschutz");
-    expect(html).toContain("Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten.");
-    expect(html).toContain("höchstens 7 Tage");
+    expect(html).toContain("Art. 9 DSGVO");
+    expect(html).toContain("mandantenisolierte Quarantäne");
+    expect(html).toContain("Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten");
+    expect(html).toContain("Obergrenze 7 Tage");
     expect(html).toContain('aria-disabled="true"');
     expect(html).toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
   });
 
   it("aktiviert Upload-Vorbereitung nur bei Server-Status bereit === true", () => {
-    const html = renderToStaticMarkup(h(AltplanUploadKarte, {
+    const html = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
       initialStatus: {
         aktiviert: true,
@@ -617,13 +619,13 @@ describe("Crystal-1.5-Frontend-Komponente AltplanUploadKarte.jsx", () => {
         offeneTore: [],
       },
     }));
-    expect(html).toContain("Bereit — Prüfung und Freigabe aktiv");
+    expect(html).toContain("Lokal bereit — kein externer Dienst");
     expect(html).not.toMatch(/<input[^>]*type="file"[^>]*disabled=""/);
     expect(html).not.toContain('aria-disabled="true"');
   });
 
   it("hält 0 Hex-Literale und alle Crystal-1.5-Pflichtgrenzen ein", () => {
-    const src = readFileSync(path.join(WURZEL, "src/komponenten/AltplanUploadKarte.jsx"), "utf8");
+    const src = readFileSync(path.join(WURZEL, "src/ansichten/AltplanUploadPanel.jsx"), "utf8");
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(code).not.toMatch(/transition\s*:\s*all|transitionProperty\s*:\s*["']all["']/i);

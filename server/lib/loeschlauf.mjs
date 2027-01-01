@@ -49,6 +49,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { vorschau, raeumen, berichtstext, aufbewahrungFehler, anonymisiere, faelligePersonen as zurAnonymisierungFaellig } from "./aufbewahrung.mjs";
+import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { abgeschlosseneMonate } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
 import { darf, rolleBekannt, schreibumfang, SCHREIBEN_VOLL } from "./rechte.mjs";
@@ -210,7 +211,7 @@ export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
  * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null,
  *   entscheidetAlt?: boolean }} [kette]  W151: gespeicherter Betrieb und Sitzungsangaben für die übrigen Absagen
  *   der Schreibkette (loeschlaufKettenSperre); ohne roh nur die Stempelprüfung (W149).
- * @param {{ teilweise?: boolean, pilotRichtlinie?: { profil: any, antrag: any } }} [o]  F23 (c), W179: Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer
+ * @param {{ teilweise?: boolean, pilotRichtlinie?: { profil: any, antrag: any }, regeln?: Record<string, any> }} [o]  F23 (c), W179: Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer
  *   gelesen). Gesperrte Kategorien werden zurückgehalten und gemeldet (`gesperrt`), das Übrige gelöscht. Vorschau und
  *   Ausführung brauchen dieselbe `kette`. Nicht zuordenbare Absagen: wie ohne Teilausführung.
  *   Mit `auftrag.kategorien` (nur bei Teilausführung) läuft nur die Auswahl; die übrigen Kategorien kommen von vornherein in
@@ -240,12 +241,18 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
   /* Ungültige Fristen: nichts löschen, nie mit einem Ersatzwert (wie der Datenschutzlauf, Review WP-26 H1). */
   const ungueltig = aufbewahrungFehler(m.aufbewahrung);
   if (ungueltig) return { ungueltig };
-  const plan0 = vorschau(m, heute);
+  /* S-8 (L-05): Vorläufige Regeln (z. B. AUFB-PLANER-RUECK-01) löschen auch über POST /api/loeschlauf nichts —
+     exakte Parität zur Oberflächenvorschau in datenschutz.jsx. */
+  const aktiveRegeln = o && o.regeln && typeof o.regeln === "object" ? o.regeln : LOESCHREGELN;
+  const basisSperren = gesperrteArten(aktiveRegeln, heute);
+  const plan0 = vorschau(m, heute, { gesperrt: basisSperren });
   if (o.teilweise === true && plan0.gesamt > 0) {
     const wahl = Array.isArray(auftrag.kategorien) ? auftrag.kategorien : null;
     const abgewaehlt = new Set(wahl ? WAHL_KATEGORIEN.filter((c) => !wahl.includes(c)) : []);
-    const tp = loeschlaufTeilplan(m, heute, kette, abgewaehlt);
-    if (!("nichtZuordenbar" in tp) && (tp.liste.length || abgewaehlt.size)) return teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp, abgewaehlt);
+    const tp = loeschlaufTeilplan(m, heute, kette, new Set([...basisSperren, ...abgewaehlt]));
+    if (!("nichtZuordenbar" in tp) && (tp.liste.length || abgewaehlt.size)) {
+      return teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp, abgewaehlt, basisSperren);
+    }
     /* Eine Auswahl, die sich nicht sicher umsetzen lässt (nicht zuordenbare Absage der Schreibkette): nichts unbemerkt ausweiten. */
     if (abgewaehlt.size) {
       const kennungAuswahl = vorschauKennung(heute, mandantId, plan0, ["auswahl"]);
@@ -258,7 +265,11 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
       if (auftrag.bestaetigt !== kennungAuswahl) {
         return { veraltet: true, bericht: berichtAuswahl, zahlen: zahlenAuswahl, kennung: kennungAuswahl };
       }
-      const { mandant, bericht: ausgefuehrt } = raeumen(m, heute, { gesperrt: abgewaehlt, sperrVermerk: true });
+      const { mandant, bericht: ausgefuehrt } = raeumen(m, heute, {
+        gesperrt: new Set([...basisSperren, ...abgewaehlt]),
+        sperrVermerk: true,
+        vermerkAus: abgewaehlt,
+      });
       const gewaehlt = WAHL_KATEGORIEN.filter((c) => !abgewaehlt.has(c));
       const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
         text: `Löschlauf: ${berichtstext(ausgefuehrt)} Nur gewählt: ${gewaehlt.join(", ")}.` };
@@ -277,7 +288,7 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
     /* W149: Die Vorschau zeigt, was die Bestätigung tatsächlich tut. Würde die Schreibkette den Rumpf abweisen
        (Stempelprüfung), sagt sie das und nennt das Gesperrte. Kennung und Bestätigung bleiben unverändert. */
     /* W151: wie in der Ausführung — Stempelprüfung, dann eigene Ist-Zeit, entscheidende Person, abgeschlossener Monat. */
-    const sp = loeschlaufSperre(m, raeumen(m, heute).mandant, heute, plan, berichtstext(plan, { faellig: true }), kette);
+    const sp = loeschlaufSperre(m, raeumen(m, heute, { gesperrt: basisSperren }).mandant, heute, plan, berichtstext(plan, { faellig: true }), kette);
     if (sp) return { vorschau: true, bericht: sp.bericht, zahlen: { ...zahlen, gesperrt: sp.gesperrt }, kennung,
       warnung: [sp.warnung, plan.warnung].filter(Boolean).join("\n\n") };
     return { vorschau: true, bericht, zahlen, kennung, warnung: plan.warnung || null, personen: faelligePersonen(plan.personen) };
@@ -285,7 +296,7 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
   /* Wie die Oberfläche: raeumen auf den eigenen Betrieb der Sicht, dann der Eintrag im Betriebsprotokoll (mUpd:
      vorn anhängen, höchstens 200 Einträge, Text „Löschlauf: <Bericht der Vorschau>"). */
-  const { mandant } = raeumen(m, heute);
+  const { mandant } = raeumen(m, heute, { gesperrt: basisSperren });
   const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text: `Löschlauf: ${bericht}` };
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };
   const virtuell = { ...sicht, mandanten: mandanten.map((x, j) => (j === i ? neu : x)) };
@@ -300,13 +311,14 @@ export function gesperrtText(liste) {
 
 /** F23 (c): Vorschau und Rumpf der Teilausführung — wie loeschlaufVorbereiten, mit der Sperrmenge des Teilplans.
     Zusätzlich `gesperrt` (Liste) und bei der Ausführung `sperrmenge`. @returns {any} */
-function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp, abgewaehlt = new Set()) {
+function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag, tp, abgewaehlt = new Set(), basisSperren = new Set()) {
   /* F23 (a), W183: Standort-Ergebnisse hält die Kette zurück (Stempel-Unveränderlichkeit); sie löscht danach der eigene
      Schritt des Servers (standortLoeschen, daten.mjs) — gemeldet als gelöscht, nicht als zurückgehalten, und nicht in der
      Sperrmenge (das Nachspielen löscht sie dann ebenso). Die Kette rechnet weiter mit tp.gesperrt. */
   const standortSchritt = tp.gesperrt.has("standort");
-  const gesperrtRest = new Set([...tp.gesperrt].filter((c) => c !== "standort"));
-  const plan = vorschau(m, heute, { gesperrt: gesperrtRest });
+  const gesperrtVorschau = new Set([...tp.gesperrt].filter((c) => c !== "standort"));
+  const gesperrtRest = new Set([...gesperrtVorschau].filter((c) => !basisSperren.has(c) || abgewaehlt.has(c)));
+  const plan = vorschau(m, heute, { gesperrt: gesperrtVorschau });
   const liste = tp.liste.filter((g) => g.kategorie !== "standort")
     .map((g) => ({ kategorie: g.kategorie, code: g.code, anzahl: g.anzahl, monate: g.monate, grund: g.grund }));
   const bericht = berichtstext(plan);
@@ -323,7 +335,7 @@ function teilweiseVorbereiten(sicht, mandanten, i, m, mandantId, heute, auftrag,
       personen: faelligePersonen(plan.personen) };
   if (auftrag.bestaetigt !== kennung) return { veraltet: true, bericht, zahlen, kennung };
   /* F23 (d): Sperrmenge vermerken, damit das Löschbuch sie übernimmt (Nachspielen nach Wiederherstellung). */
-  const { mandant, bericht: ausgefuehrt } = raeumen(m, heute, { gesperrt: tp.gesperrt, sperrVermerk: true });
+  const { mandant, bericht: ausgefuehrt } = raeumen(m, heute, { gesperrt: tp.gesperrt, sperrVermerk: true, vermerkAus: gesperrtRest });
   const text = `Löschlauf: ${bericht}${gewaehlt ? ` Nur gewählt: ${gewaehlt.join(", ")}.` : ""}${liste.length ? ` ${gesperrtText(liste)}` : ""}`;
   const eintrag = { id: `l${randomBytes(6).toString("hex")}`, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), text };
   const neu = { ...mandant, protokoll: [eintrag, ...(Array.isArray(mandant.protokoll) ? mandant.protokoll : [])].slice(0, 200) };

@@ -22,7 +22,9 @@ import { personTag } from "../lib/engine/plan.mjs";
 import { mitTagesdatum } from "../lib/engine/zeit.mjs";
 import { addDays } from "../lib/regelwerk.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
+import { KI_HINWEIS_CODES, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 
 /* ==========================================================================
    ALTPLAN-TABELLE: NUR VORSCHAU (WP-I19 Teil 3, F7A ohne Modell)
@@ -523,7 +525,7 @@ export async function altplanBehandeln(req, optionen = {}) {
     const mandantAnalyse = (sichtAnalyse && Array.isArray(sichtAnalyse.mandanten)
       && sichtAnalyse.mandanten.find((x) => x && String(x.id) === String(vorMandant.id))) || vorMandant;
     const analyse = baueAltplanAnalyse({ mandant: mandantAnalyse, mandantSchutz: vorMandant, vorschau, uebersprungen: t.uebersprungen, heute });
-    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credit-Sperre erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung, Tarif und Credit-Sperre erneut prüfen (fail-closed). */
     if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
       const nachTor = await sitzungsRaumTor(store(), s);
       if (nachTor) return nachTor;
@@ -536,10 +538,36 @@ export async function altplanBehandeln(req, optionen = {}) {
       }
       if (nachRolle !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
       const nachMandant = eigenerMandant(nachBestand, s);
-      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
-        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F7A") === "OK"
-        && !creditsGesperrt(nachMandant);
-      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+      if (!nachMandant || kiNotschalterGreift(s.bestand, nachMandant.id)
+        || kiBetriebsEntscheidung(nachMandant.einstellungen, "F7A") !== "OK") {
+        return antwort({ fehler: "Gibt es nicht." }, 404);
+      }
+      const nachTarif = await tarifZugriffPruefen({
+        store: store(),
+        s: { ...s, rolle: nachRolle },
+        betrieb: nachMandant,
+        funktionsNr: "R16",
+        pfad: "/api/altplan-vorschau",
+        art: "lesen",
+        k: kennungPerson(s),
+      });
+      if (nachTarif.blockiert) {
+        if (nachTarif.status === 503) {
+          return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
+        }
+        return antwort({
+          ok: false,
+          code: TARIF_FEHLERCODES.NICHT_ENTHALTEN,
+          fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
+        }, 403);
+      }
+      if (creditsGesperrt(nachMandant)) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
     }
     return mitTarifHinweis(antwort({
       status: "ok",
