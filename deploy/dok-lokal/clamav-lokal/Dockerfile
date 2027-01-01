@@ -69,17 +69,34 @@ if [ "${CLAMAV_NO_FRESHCLAM:-true}" != "true" ] || [ "${CLAMAV_NO_MILTERD:-true}
   exit 1
 fi
 
-hat_db=0
-for db in /var/lib/clamav/*.cvd /var/lib/clamav/*.cld; do
-  if [ -f "$db" ]; then
-    hat_db=1
-    break
+for familie in main daily bytecode; do
+  db_pfad=""
+  db_anzahl=0
+  for kandidat in "/var/lib/clamav/${familie}.cvd" "/var/lib/clamav/${familie}.cld"; do
+    if [ -L "$kandidat" ]; then
+      echo "FEHLER: Symlink fuer ClamAV-Signaturdatenbank unzulaessig: $kandidat" >&2
+      exit 1
+    fi
+    if [ -f "$kandidat" ]; then
+      db_pfad="$kandidat"
+      db_anzahl=$((db_anzahl + 1))
+    fi
+  done
+  if [ "$db_anzahl" -ne 1 ]; then
+    echo "FEHLER: Pflicht-Signaturdatenbank ${familie}.c[vl]d unter /var/lib/clamav:ro muss genau 1x vorliegen (gefunden: ${db_anzahl})." >&2
+    exit 1
+  fi
+  db_bytes="$(wc -c < "$db_pfad" | tr -d '[:space:]')"
+  if [ -z "$db_bytes" ] || [ "$db_bytes" -le 512 ]; then
+    echo "FEHLER: ClamAV-Signaturdatenbank zu klein (<= 512 Bytes): $db_pfad" >&2
+    exit 1
+  fi
+  db_praefix="$(head -c 11 "$db_pfad")"
+  if [ "$db_praefix" != "ClamAV-VDB:" ]; then
+    echo "FEHLER: Ungueltiger ClamAV-VDB-Header in Signaturdatenbank: $db_pfad" >&2
+    exit 1
   fi
 done
-if [ "$hat_db" -ne 1 ]; then
-  echo "FEHLER: Keine ClamAV-Signaturdatenbank unter /var/lib/clamav:ro gefunden." >&2
-  exit 1
-fi
 
 LAUFZEIT_KONFIG="/run/clamav/clamd.conf"
 cp /etc/clamav/clamd.conf "$LAUFZEIT_KONFIG"

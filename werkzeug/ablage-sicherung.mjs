@@ -48,7 +48,9 @@
                                           und `ki:kosten:` (unveränderliches
                                           KI-Aufrufs-/Kostenbuch)
    C  flüchtig       centric-accountsitzungen, centric-takt,
-                     centric-sitzungen `t:`, centric `token:` / `tokencode:`,
+                     centric-sitzungen `t:`, centric `token:` / `tokencode:` /
+                     `zweifaktor-nachweis:` / `f7b:` (ungeschwärzte Quarantäne-
+                     Rohbytes, Regel U7: nie in Restic-Snapshots/Restores),
                      centric-ki-lauf `ki:erg:` / `ki:ktx:` (Zwischenspeicher,
                      dürfen gelöschte KI-Ausgaben nicht wiederbeleben)
 
@@ -192,7 +194,7 @@ const FORMAT = 1;
  * Ohne Angabe wird der Store ganz gesichert; `klasse: "C"` heißt: gar nicht.
  */
 export const STORES = {
-  "centric":                  { klasse: "A", ohne: ["token:", "tokencode:", "zweifaktor-nachweis:"] },
+  "centric":                  { klasse: "A", ohne: ["token:", "tokencode:", "zweifaktor-nachweis:", "f7b:"] },
   "centric-sitzungen":        { klasse: "B", nur: ["sk:", "skw:", "skraum:"] },
   "centric-spur":             { klasse: "B" },
   "centric-accountsitzungen": { klasse: "C" },
@@ -698,9 +700,11 @@ export function gehoertInSicherung(/** @type {string} */ pfad) {
   let schluessel;
   try { schluessel = decodeURIComponent(datei.slice(0, -5)); } catch { return false; }
   if (store === "centric-sitzungen" && schluessel === BINDUNG_SCHLUESSEL) return false;
-  /* `ohne` wird hier nicht geprüft: Ältere Sicherungen enthielten Präfixe, die erst später ausgeschlossen wurden
-     (z. B. zweifaktor-nachweis:), und sollen sich weiter zurückspielen lassen. Die Sitzungsablage dagegen nur mit
-     ihrer festen Positivliste. */
+  if (store === "centric" && schluessel.startsWith("f7b:")) return false;
+  /* `ohne` wird hier nicht allgemein geprüft: Ältere Sicherungen enthielten Präfixe, die erst später ausgeschlossen
+     wurden (z. B. zweifaktor-nachweis:), und sollen sich weiter zurückspielen lassen. Flüchtige Quarantäne-Rohbytes
+     (`f7b:`, Regel U7; vor produktiver Öffnung von ALTPLAN_UPLOAD_AN ausgeschlossen) sowie die Sitzungsablage mit
+     ihrer festen Positivliste werden auch beim Zurückspielen abgewiesen. */
   return !regel.nur || regel.nur.some((/** @type {string} */ p) => schluessel.startsWith(p));
 }
 
