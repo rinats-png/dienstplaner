@@ -138,10 +138,10 @@ export const LOESCHREGELN = Object.freeze({
     wiederherstellung: "–" }),
   /* OP09 W4-2: Vorläufige Regeln für vertrags- und vorfallsbezogene Nebenablagen — bis zur Bestätigung im Regelregister keine Löschung. */
   vertragsKommunikation: regel({ regelId: "AUFB-VERTRAG-KOMM-01", status: "vorlaeufig",
-    arten: ["SLA-Vertragsablage (sla:vertrag:*)", "Preiswiedervorlagen (preiswiedervorlage:vertrag:*)", "Vertragsbenachrichtigungen inkl. Exportanträge (vertragsbenachr:*, antraege)"],
+    arten: ["SLA-Vertragsablage (sla:vertrag:*)", "Preiswiedervorlagen (preiswiedervorlage:vertrag:*)", "Vertragsbenachrichtigungen inkl. Exportanträge (vertragsbenachr:*, antraege)", "S-9-Löschfreigaben, Sperren und Nachweise (s9:*)", "zweckgebundene S-9-Kontaktsnapshots für bestätigte Löschungen (s9kontakt:*)"],
     frist: "offen — rechtliche Prüfung (S-9 / Vertrags- und Nachweispflichten) ausstehend",
     gesetzlich: null,
-    beleg: "OP09 W4-2: vorläufig; keine Löschung bis zur Bestätigung und Freigabe über das Regelregister",
+    beleg: "OP09 W4-2: vorläufig; keine Löschung bis zur Bestätigung und Freigabe über das Regelregister (um s9:* und s9kontakt:* ergänzt)",
     wiederherstellung: "nicht angewandt, solange vorläufig (Nebenablagen bleiben bei Raumlöschung erhalten)" }),
   vorfallErstinformation: regel({ regelId: "AUFB-VORFALL-INFO-01", status: "vorlaeufig",
     arten: ["Vermerke zur Datenschutz-Vorfallerstinformation (vorfallinformation:*)"],

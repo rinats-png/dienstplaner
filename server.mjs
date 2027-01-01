@@ -44,6 +44,7 @@ import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
 import { slaTakt } from "./server/lib/sla-ablage.mjs";
 import { vertragsereignisTakt } from "./server/lib/vertragsereignis-anschluss.mjs";
 import { erstelleVertragsereignisS9Leser } from "./server/lib/vertragsereignis-s9-leser.mjs";
+import { erstelleS9AblageQuelle } from "./server/lib/s9-ablage.mjs";
 import { sitzungBekannt, sitzungsRaum } from "./server/lib/sitzungen.mjs";
 import { rumpfPlatz, RUMPFGRENZE } from "./server/lib/rumpfgrenze.mjs";
 import { leseAnteil, LESEN_BELEGT } from "./server/lib/lesegrenze.mjs";
@@ -1185,7 +1186,7 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
     if (!beendet && !vertragLaeuft) {
       vertragLaeuft = true;
       const s9Store = getStore({ name: "centric", consistency: "strong" });
-      const s9Leser = erstelleVertragsereignisS9Leser(s9Store);
+      const s9Leser = erstelleVertragsereignisS9Leser(s9Store, { quelle: erstelleS9AblageQuelle(s9Store) });
       jobVerfolgen(vertragsereignisTakt(s9Store, s9Leser)
         .catch(() => console.error("Vertragsereignisse zurückgestellt."))
         .finally(() => { vertragLaeuft = false; }));
