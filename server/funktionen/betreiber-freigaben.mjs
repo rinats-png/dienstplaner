@@ -69,6 +69,15 @@ function historieKuerzen(historie) {
   return { historie: ausschnitt, historieGesamt: liste.length };
 }
 
+function steuerzeichenDurchLeerzeichen(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    out += (code <= 0x1f || code === 0x7f) ? " " : text[i];
+  }
+  return out;
+}
+
 function statusAntwortBauen(stand, zusatz = {}) {
   const status = freigabenStatus();
   const { historie, historieGesamt } = historieKuerzen(stand && stand.historie);
@@ -173,8 +182,8 @@ export async function betreiberFreigabenBehandeln(req, optionen = {}) {
     return antwort({ fehler: "Unbekannte Aktion. Erlaubt: setzen, zuruecknehmen, notaus." }, 400);
   }
 
-  const begruendung = typeof rumpf.begruendung === "string" ? rumpf.begruendung.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
-  const referenz = typeof rumpf.referenz === "string" ? rumpf.referenz.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120) : null;
+  const begruendung = typeof rumpf.begruendung === "string" ? steuerzeichenDurchLeerzeichen(rumpf.begruendung).trim() : "";
+  const referenz = typeof rumpf.referenz === "string" ? steuerzeichenDurchLeerzeichen(rumpf.referenz).trim().slice(0, 120) : null;
 
   if (aktion === "notaus") {
     if (typeof rumpf.aktiv !== "boolean") {

@@ -12,10 +12,15 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (rel) => fs.readFileSync(path.join(WURZEL, rel), "utf8");
 
 const GEPINNT = [
+  "CENTRIC_ALTPLAN_UPLOAD_AN",                // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
   "CENTRIC_AUFRAEUMEN",
+  "CENTRIC_AUTO_MAHNUNG_LIVE",                // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
+  "CENTRIC_AUTO_RECHNUNGSLAUF_LIVE",          // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
+  "CENTRIC_AUTO_RECHNUNGSVERSAND_LIVE",       // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
   "CENTRIC_BESTAND_FENSTER",                 // § 7.1 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_BETREIBER_WR4_FREIGABE",          // § 20 (W13): WR-4-Zweitfreigabe nur bei genau 1 (getrimmt)
   "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT",
+  "CENTRIC_BUCHUNG_AKTIV",                    // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
   "CENTRIC_DATENSCHUTZLAUF",
   "CENTRIC_GUTACHTEN_AN",
   "CENTRIC_HILFE_ASSISTENT",
@@ -30,6 +35,8 @@ const GEPINNT = [
   "CENTRIC_KLAERUNGSBERICHT",               // § 6.6 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_KONTOWIEDERHERSTELLUNG",
   "CENTRIC_KORREKTUR_KLAERUNGSFRIST",       // § 6.6 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
+  "CENTRIC_LIVE_ZAHLUNG_FREIGABE",            // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
+  "CENTRIC_LOESCHWIRKUNG_FREIGABE",           // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
   "CENTRIC_MAILBESTAETIGUNG",
   "CENTRIC_PLANER_AUTO_SCHEDULER",          // P0-A: Hintergrund-Scheduler der autonomen Planung (Vorgabe an; nur aus schaltet ab)
   "CENTRIC_PROBECONTAINER",
@@ -38,9 +45,13 @@ const GEPINNT = [
   "CENTRIC_PUSH_ANMELDUNG_SPERRE",   // PUSH-1 (11.12.2026): Notschalter, jede Angabe außer unbelegt/leer/false sperrt
   "CENTRIC_PUSH_ZUSTELLUNG_SPERRE",
   "CENTRIC_QA_MODUS",
+  "CENTRIC_REGELREGISTER_WIRKSAM",            // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
   "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT",
   "CENTRIC_SCHICHTMODELL_WIRKUNG",           // § 7.3 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE",
+  "CENTRIC_SELBSTBUCHUNG_FREIGABE",           // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
+  "CENTRIC_SELBSTSTART_BUCHT_PAKET",          // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
+  "CENTRIC_SEPA_AUTO_EINZUG",                 // P0 Bereich H: dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort
   "CENTRIC_TESTRAUM_MAIL",
   "CENTRIC_UEBERWACHUNG",
   "CENTRIC_ZEITMODELL",                     // ZEIT-B Stufe 1: Zeitmodell 2 nur bei genau 2

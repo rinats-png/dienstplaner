@@ -316,7 +316,7 @@ export function wirksameVersion(register, name, heute) {
 const kurz = (v) => (v ? { nr: v.nr, status: v.status, monate: v.monate, gueltigAb: v.gueltigAb, beschlossenAm: v.beschlossenAm, begruendung: v.begruendung, rechtsgrundlage: v.rechtsgrundlage } : null);
 
 /** Ansicht für den Betreiber: je Regel der Stand der Tafel (maßgeblich), die wirksame und die geplante Fassung. */
-export function registerAnsicht(register, regeln = LOESCHREGELN, heute, optionen = {}) {
+export function registerAnsicht(register, regeln = LOESCHREGELN, heute = undefined, optionen = {}) {
   const opt = objekt(optionen) ? optionen : {};
   const freigabeStand = regelregisterFreigabeStatus();
   const wirksamAktiv = freigabeStand.notAusRegelregister

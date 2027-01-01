@@ -337,7 +337,12 @@ function istPlatzhalterOderDemo(text) {
 
 function bereinigeText(wert, maxLaenge) {
   if (typeof wert !== "string") return "";
-  return wert.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, maxLaenge);
+  let out = "";
+  for (let i = 0; i < wert.length; i += 1) {
+    const code = wert.charCodeAt(i);
+    out += (code <= 0x1f || code === 0x7f) ? " " : wert[i];
+  }
+  return out.trim().slice(0, maxLaenge);
 }
 
 function isoGueltig(wert) {

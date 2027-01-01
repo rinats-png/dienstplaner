@@ -65,6 +65,17 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_PUSH_ZUSTELLUNG_SPERRE: "unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv)",
   CENTRIC_KI_NACHTLAUF_AN: "nur genau 1 (ohne Leerraum; sonst aus)",
   CENTRIC_PSP_WEBHOOK_AN: "nur genau 1 (sonst aus)",
+  CENTRIC_ALTPLAN_UPLOAD_AN: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_AUTO_MAHNUNG_LIVE: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_AUTO_RECHNUNGSLAUF_LIVE: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_AUTO_RECHNUNGSVERSAND_LIVE: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_BUCHUNG_AKTIV: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_LIVE_ZAHLUNG_FREIGABE: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_LOESCHWIRKUNG_FREIGABE: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_REGELREGISTER_WIRKSAM: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_SELBSTBUCHUNG_FREIGABE: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_SELBSTSTART_BUCHT_PAKET: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+  CENTRIC_SEPA_AUTO_EINZUG: "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
 });
 
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";

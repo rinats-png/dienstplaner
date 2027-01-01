@@ -359,6 +359,17 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_PUSH_ZUSTELLUNG_SPERRE` | unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv) |
 | `CENTRIC_KI_NACHTLAUF_AN` | nur genau 1 (ohne Leerraum; sonst aus) |
 | `CENTRIC_PSP_WEBHOOK_AN` | nur genau 1 (sonst aus) |
+| `CENTRIC_ALTPLAN_UPLOAD_AN` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_AUTO_MAHNUNG_LIVE` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_AUTO_RECHNUNGSLAUF_LIVE` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_AUTO_RECHNUNGSVERSAND_LIVE` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_BUCHUNG_AKTIV` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_LIVE_ZAHLUNG_FREIGABE` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_LOESCHWIRKUNG_FREIGABE` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_REGELREGISTER_WIRKSAM` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_SELBSTBUCHUNG_FREIGABE` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_SELBSTSTART_BUCHT_PAKET` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
+| `CENTRIC_SEPA_AUTO_EINZUG` | genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort) |
 
 ### Weitere Produkt- und Sicherheitsschalter (M22)
 
@@ -2062,7 +2073,7 @@ Modul: `server/lib/abrechnung/excel-v4-import.mjs` hinter `POST /api/abrechnung/
 Alle 13 kommerziellen, zahlungsbezogenen und rechtlichen Freigabeschalter werden zentral über `server/lib/betreiber-freigaben.mjs` dynamisch zur Laufzeit ausgewertet — mit unverändertem Fail-Closed-Default (`false` bzw. `null`, keine erfundenen Freigaben). Der globale Snapshot (`globalThis.__CENTRIC_BETREIBER_FREIGABEN__`) wird beim Serverstart sowie bei jedem Aufruf von `GET`/`POST /api/betreiber/freigaben` aus dem Store-Schlüssel `"betreiber-freigaben"` geladen und gegen die SHA-256-Hashkette samt Replay-Prüfung verifiziert.
 
 **Auswertungsrangfolge (immer dynamisch zur Laufzeit):**
-1. **Not-Aus** (`snapshot.notAus === true`, `CENTRIC_BETREIBER_FREIGABEN_NOTAUS=true` oder beschädigte Hashkette / Lesefehler) → immer `false` bzw. `null`.
+1. **Not-Aus** (`snapshot.notAus === true`, `CENTRIC_BETREIBER_FREIGABEN_NOTAUS` = `true` oder beschädigte Hashkette / Lesefehler) → immer `false` bzw. `null`.
 2. **Betreiber-Snapshot** (`globalThis.__CENTRIC_BETREIBER_FREIGABEN__`, gesetzt über `POST /api/betreiber/freigaben` mit frischer Betreibersitzung + 2FA-Code + Begründung, speichert `aktiviertAm` gegen rückwirkende Geschäftsvorgänge).
 3. **Umgebungsvariable** (`CENTRIC_*`, boolesch nur bei exakt `"true"`, JSON/String nur bei echter 64-Hex-SHA-256-Fassung ohne Platzhalter/`DEMO-`).
 4. **Fail-Closed-Default** (`false` bzw. `null`).
@@ -2085,7 +2096,7 @@ Alle 13 Schalter sind unter `kommerzielle_quelltext_sperren` in `docs/acc45/RELE
 | `FREIGEGEBENE_UNTERLAGEN` | `CENTRIC_FREIGEGEBENE_UNTERLAGEN` | `null` | `server/lib/betreiber-freigaben.mjs`, `server/lib/vertragsannahme.mjs` |
 | `FREIGEGEBENER_STAND` | `CENTRIC_FREIGEGEBENER_STAND` | `null` | `server/lib/betreiber-freigaben.mjs`, `server/lib/einwilligung.mjs` |
 
-Für `FREIGEGEBENE_UNTERLAGEN` und `FREIGEGEBENER_STAND` werden ausschließlich echte 64-stellige SHA-256-Fassungen akzeptiert (keine `DEMO-` oder Platzhalterwerte). Ein globaler Not-Aus über `CENTRIC_BETREIBER_FREIGABEN_NOTAUS=true` sperrt sämtliche 13 Schalter sofort und unabhängig vom gespeicherten Snapshot; eine kontrollierte Rücknahme einzelner Schalter auf `false`/`null` erfolgt über `aktion: "zuruecknehmen"` in `POST /api/betreiber/freigaben`.
+Für `FREIGEGEBENE_UNTERLAGEN` und `FREIGEGEBENER_STAND` werden ausschließlich echte 64-stellige SHA-256-Fassungen akzeptiert (keine `DEMO-` oder Platzhalterwerte). Ein globaler Not-Aus über `CENTRIC_BETREIBER_FREIGABEN_NOTAUS` = `true` sperrt sämtliche 13 Schalter sofort und unabhängig vom gespeicherten Snapshot; eine kontrollierte Rücknahme einzelner Schalter auf `false`/`null` erfolgt über `aktion: "zuruecknehmen"` in `POST /api/betreiber/freigaben`.
 
 ### 13.4 Externe/bankseitige Voraussetzungen & Übergangsbetrieb
 

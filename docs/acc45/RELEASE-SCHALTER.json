@@ -91,7 +91,10 @@
     },
     "CENTRIC_SELBSTBUCHUNG_FREIGABE": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/selbstbuchung.mjs (W-KI-06: explizite Freigabe für GET/POST /api/selbstbuchung zusätzlich zu CENTRIC_VERTRAGSDATEN; Vorgabe false, nur genau true)"
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/selbstbuchung.mjs, server/lib/betreiber-freigaben.mjs (W-KI-06: explizite Freigabe für GET/POST /api/selbstbuchung zusätzlich zu CENTRIC_VERTRAGSDATEN; Vorgabe false, nur genau true)"
     },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",
@@ -1036,6 +1039,94 @@
     "CENTRIC_ALARM_MAIL": {
       "klasse": "konfiguration",
       "quelle": "server/lib/email-design/vorlagen-betrieb.mjs, server/lib/betriebs-richtlinien.mjs (optionale kommagetrennte Allowlist freigegebener Alarm-Empfängeradressen für interne KI-Kostenwarnungen und interne Ausfallalarme gemäß Richtlinie #24; Default ungesetzt = fail-closed blockiert)"
+    },
+    "CENTRIC_BETREIBER_FREIGABEN_NOTAUS": {
+      "klasse": "sicher-aktiv",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/selbstbuchung.mjs, server/lib/einwilligung.mjs, server/lib/paketstand.mjs, server/lib/vertragsannahme.mjs (P0-Sperren Bereich H: globaler Not-Aus für alle 13 zentralen Betreiber-Freigabeschalter; Vorgabe false, nur genau true sperrt sofort und übersteuert Snapshot und Umgebungsvariablen)"
+    },
+    "CENTRIC_AUTO_RECHNUNGSLAUF_LIVE": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/abrechnung/abrechnung-freigaben.mjs, server/funktionen/abrechnung.mjs, server/lib/abrechnung/abrechnung-modell.mjs, server/lib/abrechnung/rechnung-erstellung.mjs, server/lib/abrechnung/rechnungslauf-planer.mjs (P0-Sperren Bereich H: automatischer Live-Rechnungslauf, Vorgabe false)"
+    },
+    "CENTRIC_AUTO_RECHNUNGSVERSAND_LIVE": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/abrechnung/abrechnung-freigaben.mjs, server/funktionen/abrechnung.mjs, server/lib/abrechnung/abrechnung-modell.mjs, server/lib/abrechnung/rechnung-versand-archiv.mjs (P0-Sperren Bereich H: automatischer Live-Rechnungsversand, Vorgabe false)"
+    },
+    "CENTRIC_AUTO_MAHNUNG_LIVE": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/abrechnung/abrechnung-freigaben.mjs, server/funktionen/abrechnung.mjs, server/lib/abrechnung/abrechnung-modell.mjs, server/lib/abrechnung/korrektur-mahnwesen.mjs (P0-Sperren Bereich H: automatisches Live-Mahnwesen, Vorgabe false)"
+    },
+    "CENTRIC_LIVE_ZAHLUNG_FREIGABE": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/zahlungsadapter.mjs (P0-Sperren Bereich H: Live-Zahlungsabwicklung über PSP, Vorgabe false)"
+    },
+    "CENTRIC_SEPA_AUTO_EINZUG": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/sepa-mandat.mjs (P0-Sperren Bereich H: automatischer SEPA-Lastschrifteinzug, Vorgabe false)"
+    },
+    "CENTRIC_BUCHUNG_AKTIV": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/zahlungsadapter.mjs (P0-Sperren Bereich H: kostenpflichtige Buchungen aktiv, Vorgabe false)"
+    },
+    "CENTRIC_SELBSTSTART_BUCHT_PAKET": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/paketstand.mjs (P0-Sperren Bereich H: automatische Paketbuchung beim Selbststart, Vorgabe false)"
+    },
+    "CENTRIC_LOESCHWIRKUNG_FREIGABE": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/regelregister.mjs (P0-Sperren Bereich H: produktive Löschwirkung bestätigter Aufbewahrungsregeln, Vorgabe false)"
+    },
+    "CENTRIC_REGELREGISTER_WIRKSAM": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/regelregister.mjs (P0-Sperren Bereich H: Wirksamkeit des Aufbewahrungs-Regelregisters, Vorgabe false)"
+    },
+    "CENTRIC_ALTPLAN_UPLOAD_AN": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; dynamisch über betreiber-freigaben.mjs, Not-Aus sperrt sofort)",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/funktionen/altplan-upload.mjs (P0-Sperren Bereich H: erweiterter Altplan-Upload über die lokale 0-EUR-Vorschau hinaus, Vorgabe false)"
+    },
+    "CENTRIC_FREIGEGEBENE_UNTERLAGEN": {
+      "klasse": "konfiguration",
+      "typ": "json",
+      "default": null,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/vertragsannahme.mjs (P0-Sperren Bereich H: JSON-Fassung freigegebener Vertragsunterlagen AGB/AVV mit echten 64-Hex-SHA-256-Prüfsummen ohne Platzhalter/DEMO-; Vorgabe null)"
+    },
+    "CENTRIC_FREIGEGEBENER_STAND": {
+      "klasse": "konfiguration",
+      "typ": "json",
+      "default": null,
+      "quelle": "server/lib/betreiber-freigaben.mjs, server/lib/einwilligung.mjs (P0-Sperren Bereich H: JSON-Objekt oder 64-Hex-SHA-256-String des freigegebenen Rechtstextstands ohne Platzhalter/DEMO-; Vorgabe null)"
     }
   },
   "kommerzielle_quelltext_sperren": {
