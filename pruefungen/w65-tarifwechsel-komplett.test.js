@@ -75,10 +75,8 @@ const personenAuf = async (raum, token, zielAnzahl) => {
   m.personen = [
     ...basis.map((p) => ({
       ...p,
-      eintritt: p.eintritt || "2026-01-01",
-      zugehoerigkeit: Array.isArray(p.zugehoerigkeit) && p.zugehoerigkeit.length
-        ? p.zugehoerigkeit
-        : [{ ab: "2026-01-01", einheitId: eid }],
+      eintritt: "2026-01-01",
+      zugehoerigkeit: [{ ab: "2026-01-01", einheitId: eid }],
     })),
     ...Array.from({ length: extra }, (_, i) => ({
       id: `p-${raum}-${basis.length + i + 1}`,

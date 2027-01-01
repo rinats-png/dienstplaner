@@ -18,7 +18,7 @@
    Wechselwirkungen (WP-16, WP-26, WP-43, WP-45, Backup, WP-16c):
    docs/acc45/wp19-0-nachweis.md, Abschnitt „Nachtrag zweiter Opus-Delta-Review".
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -295,6 +295,13 @@ describe("Q5 — Monatsabschluss (WP-16): Moduldaten verändern das Ist nicht", 
 
 /* ======================================================================== */
 describe("Q6 — Rollenwechsel und Versetzung: keine fremden Moduldaten", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(HEUTE);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("Beschäftigte sehen nur die eigene Postenzuordnung, der Betriebsrat keine; nach einem Rollenwechsel gilt die neue Rolle", () => {
     const g = gesamt({});
     const ma = bestandFuerRolle(g, SITZUNGEN.MA).mandanten[0];

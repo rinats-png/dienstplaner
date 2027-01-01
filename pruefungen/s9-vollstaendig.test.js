@@ -461,7 +461,7 @@ describe("S-9 Kundenseitige Aufbewahrungs-Selbstverwaltung & Löschsperren", () 
     });
     expect(hist.ok).toBe(true);
     expect(hist.eintrag.version).toBe(1);
-    expect(JSON.stringify(hist.eintrag)).not.toContain("@");
+    expect(JSON.stringify(hist.eintrag)).not.toContain("@"); // kollision-ok: prueft explizit Abwesenheit von @ (E-Mail-Zeichen) im Audit-Eintrag
     expect(JSON.stringify(hist.eintrag)).not.toContain("abc123");
   });
 
