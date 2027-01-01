@@ -141,6 +141,8 @@ function statischeHuellen(meta) {
       "/src/komponenten/pilot-berechtigte.jsx",
       "/server/lib/vertragsfristen.mjs",
       "/server/lib/tarifempfehlung.mjs",
+      /* S-9: Exklusives Untermodul von tarifwechsel-karte.jsx gehört in App-tarifwechsel, nicht in App-kern (<370 Module). */
+      "/server/lib/wachstumsschutz.mjs",
     ].map(finde).filter(Boolean),
   );
   const tarifKernSet = new Set();
