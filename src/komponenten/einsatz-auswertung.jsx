@@ -70,10 +70,14 @@ function Ergebnis({ d }) {
     </div>);
 }
 
+/* Derselbe Personenschlüssel kann in einer anderen Betriebssicht vorkommen. */
+const sichtSchluessel = (sitz, personId, m = sitz.mandant) =>
+  JSON.stringify([sitz.mandant?.id, m?.id, sitz.person.id, sitzRolle(sitz), personId]);
+
 export function EinsatzAuswertungKarte({ sitz, personId, ym, api = SP, start = null }) {
   if (!auswertungAn("einsatzAuswertung") || sitzGesperrt(sitz) || !personVorhanden(sitz) || sitzRolle(sitz) !== "leitung") return null;
   if (personId === null || personId === undefined || String(personId).trim() === "") return null;
-  return <Karte key={String(personId)} sitz={sitz} personId={personId} ym={ym} api={api} start={start} />;
+  return <Karte key={sichtSchluessel(sitz, personId)} sitz={sitz} personId={personId} ym={ym} api={api} start={start} />;
 }
 
 function Karte({ sitz, personId, ym, api, start }) {
@@ -141,8 +145,7 @@ export function EinsatzNachweisKarte({ sitz, m, personId, api = SP, start = null
   if (sitz.mandant && m && String(sitz.mandant.id) !== String(m.id)) return null;
   /* Personen-IDs können in mehreren Betrieben vorkommen. Beim Wechsel der Sicht
      auch Entwürfe, Entscheidungsfelder und ausstehende Antworten verwerfen. */
-  const sicht = JSON.stringify([sitz.mandant?.id, m?.id, sitz.person.id, rolle, personId]);
-  return <Nachweise key={sicht} sitz={sitz} m={m} personId={personId} api={api} start={start} leitung={rolle === "leitung"} />;
+  return <Nachweise key={sichtSchluessel(sitz, personId, m)} sitz={sitz} m={m} personId={personId} api={api} start={start} leitung={rolle === "leitung"} />;
 }
 
 /* Löschlauf-Vorschau der Leitung: Die Nachweise liegen neben dem Bestand — was davon fällig ist, zählt der Server.
@@ -171,8 +174,22 @@ export function LoeschlaufNachweise({ sitz, stand, api = SP, start = null }) {
 const STATUS = { erfasst: "erfasst, noch nicht bestätigt", bestaetigt: "bestätigt", abgelehnt: "abgelehnt" };
 const LEER = { beginn: "", ende: "", pauseMin: "", anlass: "sonstiges", begruendung: "" };
 
+function nachweisSicht(eintraege, personId, leitung) {
+  if (!Array.isArray(eintraege)) return null;
+  /* Fremde Einträge braucht nur die Leitung für die offenen Warnungen.
+     Dafür genügen die Personen-IDs, ohne Begründung und Einsatzzeiten. */
+  const eigene = [];
+  const warnungen = new Set();
+  for (const e of eintraege) {
+    if (!e || typeof e !== "object" || Array.isArray(e) || e.personId == null) continue;
+    if (String(e.personId) === String(personId)) eigene.push(e);
+    else if (leitung && e.status === "erfasst" && schwer(e)) warnungen.add(String(e.personId));
+  }
+  return { eigene, warnungen: [...warnungen] };
+}
+
 function Nachweise({ sitz, m, personId, api, start, leitung }) {
-  const [liste, setListe] = useState(start);
+  const [liste, setListe] = useState(() => nachweisSicht(start, personId, leitung));
   const [meldung, setMeldung] = useState("");
   const gesperrt = useRef(false);
   const [form, setForm] = useState(LEER);
@@ -222,9 +239,9 @@ function Nachweise({ sitz, m, personId, api, start, leitung }) {
       if (!d || typeof d !== "object" || Array.isArray(d) || d.ok === false || !Array.isArray(d.nachweise)) {
         throw new Error("Die Nachweise sind gerade nicht verfügbar.");
       }
-      const neu = d.nachweise.filter((e) => e && typeof e === "object");
+      const neu = nachweisSicht(d.nachweise, personId, leitung);
       if (quittung) {
-        const aktuell = neu.find((e) => e.id === quittung.id && String(e.personId) === String(personId));
+        const aktuell = neu?.eigene.find((e) => e.id === quittung.id && String(e.personId) === String(personId));
         if (!aktuell) throw new Error("Der gespeicherte Nachweis fehlt in der Liste.");
         setMeldung(aktuell.status === quittung.status
           ? "Gespeichert. Die Nachweise sind aktualisiert."
@@ -250,21 +267,18 @@ function Nachweise({ sitz, m, personId, api, start, leitung }) {
   };
   const erfassen = () => senden({ aktion: "erfassen", person: personId, ...form, pauseMin: form.pauseMin === "" ? 0 : Number(form.pauseMin) });
   const feld = (k) => (ev) => setForm({ ...form, [k]: ev.target.value });
-  const gueltigeListe = Array.isArray(liste) ? liste.filter((e) => e && typeof e === "object") : [];
-  const eigene = gueltigeListe.filter((e) => String(e.personId) === String(personId));
-  /* Offene schwerwiegende Befunde anderer Personen: sonst fände die Leitung sie nur, wenn sie deren Akte öffnet. */
-  const anderswo = leitung ? [...new Set(gueltigeListe.filter((e) => String(e.personId) !== String(personId)
-    && e.status === "erfasst" && schwer(e)).map((e) => name(e.personId)))] : [];
+  const eigene = liste?.eigene ?? [];
+  const anderswo = leitung && liste ? [...new Set(liste.warnungen.map(name))] : [];
 
   return (
     <Card className="kachel-karte auswertung-karte" data-einsatz-nachweis>
       <div className="kachel-karte-kopf"><strong>Verlängerte Einsätze nachweisen</strong></div>
       <div>{`Hält einen ungeplant verlängerten Einsatz mit Beginn und Ende fest. Der Nachweis ändert keine Ist-Zeit, kein Stundenkonto und keine Lohnausgabe. Die Nachweiserfassung kann zur Leistungs- oder Verhaltenskontrolle geeignet sein und ist nach § 87 Abs. 1 Nr. 6 BetrVG mitbestimmungspflichtig: vor dem Einsatz den Betriebsrat beteiligen.${MITBESTIMMUNG_HINWEIS}`}</div>
-      <Btn kind={Array.isArray(liste) ? "quiet" : "primary"} disabled={laeuft} aria-busy={laeuft} onClick={() => senden(null)}>
-        {laeuft ? "Bitte warten …" : Array.isArray(liste) ? "Nachweise aktualisieren" : "Nachweise anzeigen"}
+      <Btn kind={liste ? "quiet" : "primary"} disabled={laeuft} aria-busy={laeuft} onClick={() => senden(null)}>
+        {laeuft ? "Bitte warten …" : liste ? "Nachweise aktualisieren" : "Nachweise anzeigen"}
       </Btn>
       {meldung && <p role="status">{meldung}</p>}
-      {Array.isArray(liste) && (<>
+      {liste && (<>
         {anderswo.length > 0 && <p role="status">{`Schwerwiegender Befund noch ungeprüft bei: ${anderswo.join(", ")}.`}</p>}
         {eigene.length === 0 && <p>Noch keine Nachweise.</p>}
         {eigene.map((e) => <Eintrag key={e.id} e={e} name={name} leitung={leitung} laeuft={laeuft} senden={senden} />)}
