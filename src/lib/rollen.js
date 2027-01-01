@@ -146,6 +146,13 @@ export const FESTE_RECHTE = Object.freeze(["plan.publish"]);
    eskalieren darf. Entzug für die Leitung bleibt in der Anzeige möglich (p0b-dienstmodelle.test.js),
    FESTE_RECHTE bleibt exakt ["plan.publish"] (rb1-plan-publish.test.js). */
 export const NICHT_ESKALIERBARE_RECHTE = Object.freeze(["org.edit", "roles.assign", "billing.view"]);
+/* Die Matrix darf nur Rechte umschalten, die beim nächsten Lesen auch wirken.
+   Ein gespeicherter Entzug bei der Leitung bleibt unverändert sichtbar. */
+export function matrixRechtFest(rolleId, recht) {
+  return rolleId === "leitung" || !Object.hasOwn(MATRIX_STD, rolleId) || !ALLE_RECHTE.includes(recht)
+    || FESTE_RECHTE.includes(recht)
+    || (NICHT_ESKALIERBARE_RECHTE.includes(recht) && !MATRIX_STD[rolleId].includes(recht));
+}
 /** Die Rechte einer Rolle, wie sie wirken: betriebseigene Tabelle ohne Eskalation, feste Rechte aus MATRIX_STD (RB-1). */
 export function rechteDerRolle(matrix, rolleId) {
   const std = MATRIX_STD[rolleId] || [];

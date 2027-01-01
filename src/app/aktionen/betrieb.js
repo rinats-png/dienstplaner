@@ -12,7 +12,7 @@ import { PALETTE } from "../../lib/fachlogik.js";
 import { einheitAm, imDienst, dienstAm, eintrittFehlt } from "../../../server/lib/fachpruefung.mjs";
 import { geteiltAbschaltRueckfrage } from "../../../server/lib/modul-geteilterdienst.mjs";
 import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
-import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
+import { MATRIX_STD, matrixRechtFest } from "../../lib/rollen.js";
 import { lohnSchalter } from "../../lib/lohn-schalter.js";
 import { qualLoeschFolgen, qualLoeschText, einheitLoeschHindernis } from "../../lib/struktur-loeschen.js";
 import { rueckfrageVerfuegbar, mitBestaetigung } from "../../ui/rueckfrage.jsx";
@@ -206,14 +206,20 @@ export function aktionenBetrieb(k) {
         }
         ausfuehren();
       },
-      /* RB-1: feste Rechte (plan.publish) schaltet die betriebseigene Tabelle nicht um. */
-      toggleRecht: (r, recht) => FESTE_RECHTE.includes(recht) ? undefined : mUpd((m) => {
-        /* Ohne eigene Matrix gilt die Vorgabe — der erste Klick macht sie
-           zur betrieblichen Matrix, statt auf undefined zu greifen. */
-        const basis = m.matrix || JSON.parse(JSON.stringify(MATRIX_STD));
-        const cur = basis[r] || [];
-        return { ...m, matrix: { ...basis, [r]: cur.includes(recht) ? cur.filter((x) => x !== recht) : [...cur, recht] } };
-      }, "Rechtematrix geändert"),
+      /* RB-1 und W13B: keine Scheinänderung an festen Rechten speichern. */
+      toggleRecht: (r, recht) => {
+        if (matrixRechtFest(r, recht)) {
+          melde("Dieses Recht ist für die Rolle festgelegt. Die Rechtematrix bleibt unverändert.");
+          return;
+        }
+        return mUpd((m) => {
+          /* Ohne eigene Matrix gilt die Vorgabe — der erste Klick macht sie
+             zur betrieblichen Matrix, statt auf undefined zu greifen. */
+          const basis = m.matrix || JSON.parse(JSON.stringify(MATRIX_STD));
+          const cur = basis[r] || [];
+          return { ...m, matrix: { ...basis, [r]: cur.includes(recht) ? cur.filter((x) => x !== recht) : [...cur, recht] } };
+        }, "Rechtematrix geändert");
+      },
       matrixZuruecksetzen: () => mUpd((m) => ({ ...m, matrix: JSON.parse(JSON.stringify(MATRIX_STD)) }), "Rechtematrix zurückgesetzt"),
 
       /* --------------------- Eigene Rollenbezeichnungen ----------------
