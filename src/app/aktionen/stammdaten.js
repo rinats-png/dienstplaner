@@ -282,13 +282,22 @@ export function aktionenStammdaten(k) {
       },
       exportAlles: () => {
         const t = vollExport(sitz.mandant);
-        let n = 0, zeilenGesamt = 0;
+        let n = 0, zeilenGesamt = 0, fehlgeschlagen = 0;
         for (const [k, zeilen] of Object.entries(t)) {
           if (!zeilen.length) continue;
-          if (lade(`${dateiTeil(sitz.mandant.name)}_${k}.csv`, tabelleCSV(zeilen), "text/csv;charset=utf-8")) zeilenGesamt += zeilen.length;
+          if (!lade(`${dateiTeil(sitz.mandant.name)}_${k}.csv`, tabelleCSV(zeilen), "text/csv;charset=utf-8")) {
+            fehlgeschlagen++;
+            continue;
+          }
+          zeilenGesamt += zeilen.length;
           n++;
         }
         if (n > 0) void SP.csvExportAudit({ art: "datenmitnahme-alles", dateien: n, zeilen: zeilenGesamt });
+        if (fehlgeschlagen) {
+          melde(`${n} von ${n + fehlgeschlagen} Downloads gestartet. Bitte die fehlenden Tabellen einzeln über „CSV“ öffnen.`);
+          return;
+        }
+        if (!n) { melde("Keine Tabellen mit Daten vorhanden."); return; }
         melde(`${n} Dateien ausgegeben. Sie enthalten nicht alle gespeicherten Daten; mehr enthält die Vollausgabe unter „Sicherung außer Haus“.`);
       },
 

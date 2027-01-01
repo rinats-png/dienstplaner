@@ -3,16 +3,16 @@
 import { ruhezeitVermerk } from "../../../server/lib/ruhezeit-freigabe.mjs";
 import { einheitAm, einheitDienst, imDienst, imDienstZeitraum, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../../lib/zugangstexte.js";
-import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, planstaendeBegrenzen, EXPORT_STAND, lohnexportRueckfrage, ungepruefteIstZeiten, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
+import { anBereichErlaubt, befundeFuerEinteilung, darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, planstaendeBegrenzen, EXPORT_STAND, lohnexportRueckfrage, ungepruefteIstZeiten, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
 import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import { bestaetigeDialog, rueckfrageVerfuegbar, mitBestaetigung } from "../../ui/rueckfrage.jsx";
 import * as SP from "../../speicher.js";
-import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { sofortOderKlassisch, sofortwegFuer, betriebDer } from "../../lib/sofortweg.js";
 import { genehmigungVeraltet, abwesenheitHinweis, eintragHinweis, bewusstBestaetigt } from "../../lib/veraltet.js";
-import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
+import { einsatzBeantworten, zelleSetzen, entwurfswegFuer, eigenesSpeichernAbschliessen, FOLGE_MEHRFACH } from "../../lib/entwurfsweg.js";
 import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { planMitteilungFehlertext } from "../../ansichten/nachrichten.jsx";
@@ -25,7 +25,7 @@ import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
 import { PRUEFSTAND } from "../../../server/lib/pruefstand.mjs";
 import { rollenName } from "../../lib/rollen.js";
 import { krankSchrittErlaubt, KRANK_HINWEIS_TITEL, KRANK_HINWEIS_TEXT } from "../../../server/lib/krankmeldung.mjs";
-import { krankRolle } from "../../lib/berechtigung.js";
+import { darf, krankRolle } from "../../lib/berechtigung.js";
 import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
 import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
@@ -33,6 +33,10 @@ import { darfHoechstzahlUeberschreiten } from "../../../server/lib/bestaetigunge
 import { behalten } from "../../lib/mitteilungsliste.js";
 import { tauschEntscheidungMitteilungen } from "../../lib/tauschgesuche.js";
 import { tauschKonflikte } from "../../lib/tausch-konflikte.js";
+import { kalendertagEcht, betriebstag } from "../../../server/lib/betriebszeit.mjs";
+import { anheftungenLesen, anheftungSperrt } from "../../../server/lib/engine/anheften.mjs";
+import { planungsStand } from "../../lib/entwurfsansicht.js";
+import { stufeRang } from "../../warnstufen.js";
 import { personalnummerFehler } from "../../lib/stammdaten-person.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
@@ -81,6 +85,133 @@ const antragAntwort = (lauf) => new Promise((ja) => {
   lauf.warten.add(f);
 });
 const antragMelden = (lauf, r) => { for (const f of [...lauf.warten]) f(r); };
+
+// Anders als eine Mehrfachauswahl darf ein Verschieben nie nach Weg, Monat
+// oder einer Ablehnung des Sofortwegs auf zwei Schreibvorgänge verteilt werden.
+async function tabletDienstVerschieben(k, quelle, ziel) {
+  const fehler = (text) => ({ ok: false, fehler: text });
+  const unklar = () => fehler("Speicherstand unklar. Bitte den Plan neu laden und beide Tage prüfen.");
+  const veraltet = () => fehler("Die Auswahl ist nicht mehr aktuell. Bitte Quelle und freies Ziel erneut wählen.");
+  const m = betriebDer(k);
+  const sitz = k.sitz;
+  if (!m || !quelle || !ziel || !sitz?.person || sitz.mandant?.id !== m.id
+    || quelle.mandantId !== m.id || ziel.mandantId !== m.id
+    || !kalendertagEcht(quelle.datum) || !kalendertagEcht(ziel.datum)
+    || !quelle.dienstart || quelle.dienstart === "-" || ziel.dienstart !== "-"
+    || (quelle.mitarbeiterId === ziel.mitarbeiterId && quelle.datum === ziel.datum)) return veraltet();
+  const ym = quelle.datum.slice(0, 7);
+  if (ziel.datum.slice(0, 7) !== ym || monatAbgeschlossen(m, ym))
+    return fehler("Verschieben ist nur innerhalb eines offenen Monats möglich.");
+  const gleicheSitzung = () => k.ref.current?.session?.personId === sitz.person.id
+    && k.ref.current.session.mandantId === m.id && k.ref.current.session.rolle !== "betreiber";
+  if (!gleicheSitzung() || typeof navigator !== "undefined" && navigator.onLine === false)
+    return fehler("Bitte den Plan mit aktiver Verbindung erneut öffnen.");
+  if (SP.regelSperre()) return fehler("Bitte zuerst die abgewiesene Einteilung im Tagesdetail klären.");
+  const jetzt = new Date();
+  const zellen = [quelle, ziel].map((x, i) => ({
+    person: x.mitarbeiterId, tag: x.datum, wert: i === 0 ? "-" : quelle.dienstart,
+  }));
+  const wege = zellen.map((z) => {
+    const entwurf = entwurfswegFuer(m, [z], jetzt);
+    if (entwurf) return { art: "entwurf", daten: entwurf };
+    const sofort = sofortwegFuer(m, [z], jetzt);
+    return sofort ? { art: "sofort", daten: sofort } : { art: "klassisch", daten: null };
+  });
+  const weg = wege[0];
+  if (weg.art !== wege[1].art)
+    return fehler("Diese Tage haben unterschiedliche Speicherwege. Bitte die Tagesdetails öffnen.");
+  const stand = weg.art === "entwurf" ? planungsStand(m, ym) : m;
+  const ich = m.personen.find((p) => p.id === sitz.person.id);
+  if (!ich) return veraltet();
+  const rechte = { ...sitz, db: k.ref.current, person: ich, mandant: m };
+  const vorher = [quelle.dienstart, "-"];
+  const abweichungen = { ...stand.abweichungen };
+  const folge = [];
+  for (const [i, z] of zellen.entries()) {
+    const p = stand.personen.find((x) => x.id === z.person);
+    if (!p || p.anonym || !imDienst(p, z.tag) || schichtfolgeOffen(p, z.tag)) return veraltet();
+    const eid = einheitAm(p, z.tag);
+    if (!darfEinheit(rechte, eid) || (!eid && !darf(rechte, "plan.edit.all"))
+      || anheftungSperrt(anheftungenLesen(stand), p.id, z.tag))
+      return fehler("Für diese beiden Tage fehlt die Bearbeitungsberechtigung.");
+    const t = personTag(stand, p, z.tag);
+    if (t.abwesenheit || t.quelle === "entwurf" || (t.dienstId || "-") !== vorher[i]) return veraltet();
+    const key = `${z.person}|${z.tag}`;
+    folge[i] = FOLGE_MEHRFACH.folge(stand, p, z.tag, z.wert);
+    if (folge[i]) delete abweichungen[key];
+    else abweichungen[key] = z.wert;
+  }
+  const passt = (betrieb) => zellen.every((z) => {
+    const p = betrieb?.personen?.find((x) => x.id === z.person);
+    if (!p || !imDienst(p, z.tag)) return false;
+    const t = personTag(betrieb, p, z.tag);
+    return !t.abwesenheit && t.quelle !== "entwurf" && (t.dienstId || "-") === z.wert;
+  });
+  const nachher = { ...stand, abweichungen };
+  if (!passt(nachher)) return veraltet();
+  const pruefung = befundeFuerEinteilung(nachher, ziel.mitarbeiterId, ziel.datum, quelle.dienstart);
+  if (!pruefung.da || pruefung.befunde.some((b) => b.sperrt || stufeRang(b.stufe) >= 2))
+    return fehler("Bitte die Einteilung im Tagesdetail prüfen. Der Dienst wurde nicht verschoben.");
+  try {
+    if (!(await eigenesSpeichernAbschliessen())) return fehler("Bitte zuerst die offenen Änderungen klären.");
+    if (!gleicheSitzung() || betriebDer(k) !== m || betriebstag() !== betriebstag(jetzt)) return veraltet();
+    if (weg.art !== "klassisch") {
+      const entwurf = weg.art === "entwurf";
+      const daten = { ...weg.daten, zellen: zellen.map((z, i) => {
+        if (!folge[i]) return z;
+        return entwurf ? { person: z.person, tag: z.tag, folge: true } : { ...z, wert: null };
+      }) };
+      const r = await (entwurf ? SP.planEntwurfSenden(daten) : SP.planSofortSenden(daten));
+      if (!gleicheSitzung()) return unklar();
+      const geladen = await k.serverstandNachladen(null);
+      if (!r?.status || r.status >= 500) return unklar();
+      if (r.status !== 200 || r.daten?.ok !== true)
+        return fehler(r.daten?.text || r.daten?.fehler || "Änderung abgewiesen. Bitte den Plan neu laden.");
+      if (!geladen || !gleicheSitzung()) return unklar();
+      // serverstandNachladen setzt den neuen Bestand per React. Auf dessen Übernahme
+      // warten, bevor die Oberfläche eine inverse Verschiebung anbieten kann.
+      for (let i = 0; i < 40 && betriebDer(k) === m; i++)
+        await new Promise((ok) => setTimeout(ok, 50));
+      const aktuell = betriebDer(k);
+      if (!gleicheSitzung() || !aktuell || !passt(entwurf ? planungsStand(aktuell, ym) : aktuell)) return unklar();
+      if (entwurf) {
+        const h = r.daten.hinweise;
+        k.melde("Im Entwurf gespeichert. Erst die Veröffentlichung ändert den Dienstplan."
+          + (h?.sperrend || h?.warnend ? " Bitte die offenen Befunde im Entwurf prüfen." : ""));
+      }
+      return { ok: true, entwurf };
+    }
+
+    // Beide Zellen, Protokoll und ggf. Mitteilungen als ein einziger Zustand.
+    const zeit = jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+    const protokoll = zellen.map((z, i) => ({ id: uid("c"), personId: z.person, datum: z.tag,
+      von: vorher[i], nach: z.wert, zeit, regelstand: REGELSTAND.version, vorlauf: vorlauf(z.tag) }));
+    const neu = { ...nachher, aenderungen: [...protokoll, ...(m.aenderungen || [])].slice(0, 800) };
+    if (istFreigegeben(m, ym)) {
+      const name = pruefung.da.name || quelle.dienstart;
+      const hinweise = zellen.map((z, i) => anBereichErlaubt(rechte, m.personen.find((p) => p.id === z.person))
+        ? baueMitteilung(neu, z.person, "planGeaendert",
+        `Dienst am ${fKurz(z.tag)} geändert`, i ? `frei → ${name}` : `${name} → frei`, "meine", z.tag) : null);
+      neu.nachrichten = [...hinweise.filter(Boolean), ...(m.nachrichten || [])].filter(behalten);
+    }
+    k.mUpd((alt) => alt === m && gleicheSitzung() ? neu : alt, null);
+    // Der React-Speichereffekt kann verzögert laufen. Ein leerer Puffer allein
+    // bestätigt keinen PUT. Erst beide Dienstwerte aus dem Serverbestand zählen.
+    for (let i = 0; i < 40 && !SP.schreibenAusstehend(); i++)
+      await new Promise((ok) => setTimeout(ok, 50));
+    if (!gleicheSitzung() || !(await eigenesSpeichernAbschliessen())) {
+      const sperre = SP.regelSperre();
+      return sperre ? fehler(sperre.text) : unklar();
+    }
+    const gelesen = await SP.liesZumVergleich();
+    const gespeichert = gelesen?.mandanten?.find((x) => x.id === m.id);
+    if (!gleicheSitzung() || !passt(gespeichert) || !passt(betriebDer(k))
+      || !protokoll.every((a) => gespeichert?.aenderungen?.some((x) => x.id === a.id))) return unklar();
+    return { ok: true, entwurf: false };
+  } catch {
+    return unklar();
+  }
+}
 
 export function aktionenPlan(k) {
   const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, wer } = k;
@@ -133,6 +264,7 @@ export function aktionenPlan(k) {
   const gewaehlt = (wahl) => ((wahl && wahl.freigeben) || []).filter((z) => !vorGestern(z.tag));
   return {
       /* --- Plan --- */
+      verschiebeTabletDienst: (quelle, ziel) => tabletDienstVerschieben(k, quelle, ziel),
       /* ANW-T03-1: `best` aus dem Warndialog (Tagesfenster) — die Bestätigungen gehen mit derselben Änderung zum Server
          (bisheriger Weg und Sofortweg); der Entwurf prüft erst bei der Veröffentlichung. */
       setzeAbweichung: (pid, d, dienstId, best) => zelleSetzen(k, { pid, d, wert: dienstId, ...(best ? { best } : {}) }, () => mUpd((m) => {

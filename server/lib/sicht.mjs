@@ -42,7 +42,8 @@ import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggr
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { urlaubskontoEigenes, urlaubskontenSichtVoll } from "./urlaubskonto.mjs";
 import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
-import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
+import { RUECKBLICK_TAGE, geplanterDienst, stempelZiel } from "./zeiterfassung.mjs";
+import { einsatzortAm, einsatzortAmSchluessel } from "./geo.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { kalendertagEcht } from "./betriebszeit.mjs";
@@ -1259,8 +1260,7 @@ export function bestandSicht(bestand, sitzung, eigener, optionen) {
     /* Neutrale Bezeichnung eigener Einsatzorte (Geo P2, ISSUE:12): nur id, name, art (und aktiv: false) —
        nie Koordinate, Umkreis, Quelle oder Prüfdatum; nie für Betriebsrat oder Betreiber; nie gespeichert. */
     if (sitzung && (sitzung.rolle === "mitarbeiter" || sitzung.rolle === "subplaner")) {
-      const eigeneOrte = eigeneEinsatzorteSicht(eigener, aus.mandanten[0]);
-      if (Object.keys(eigeneOrte).length) aus.mandanten[0].eigeneEinsatzorte = eigeneOrte;
+      eigeneOrteAnzeigen(eigener, aus.mandanten[0], sitzung.person);
     }
   }
   return aus;
@@ -1443,26 +1443,45 @@ export function brGeltungFiltern(sicht, roh, einheit) {
  */
 /**
  * Eigene Tageszuordnungen in m.einsatzortAm (Geo P2, ISSUE:12) — nur eigene Schlüssel, ohne Wann/Wer.
- * @param {any} w @param {{ ich: any }} ctx
+ * @param {any} w @param {any} ctx
  */
 function einsatzortAmEigen(w, ctx) {
-  if (!istObj(w)) return {};
+  if (!istObj(w) || ohnePersonWert(ctx.ich)) return {};
   const aus = {};
+  const praefix = String(ctx.ich) + "|";
+  const regel = entwurfstagPruefer(ctx.betrieb, ctx.laufenderTag || ctx.heute);
   for (const [k, v] of Object.entries(w)) {
-    if (!eigenerSchluessel(k, ctx.ich) || !istObj(v)) continue;
-    const eintrag = nimm(v, ["ortModus", "einsatzortId", "dienstId"]);
+    if (!k.startsWith(praefix)) continue;
+    const schluessel = einsatzortAmSchluessel(k);
+    if (!schluessel || !gleich(schluessel.pid, ctx.ich) || !istObj(v)) continue;
+    if (regel.istEntwurf(schluessel.tag)) continue;
+    const eintrag = {};
+    for (const feld of ["ortModus", "einsatzortId", "dienstId"]) {
+      if (typeof v[feld] === "string") eintrag[feld] = v[feld];
+    }
     Object.defineProperty(aus, k, { value: eintrag, enumerable: true, writable: true, configurable: true });
   }
   return aus;
 }
 
+/* WEG liefert bei Listen ein leeres Array. Der Client würde es für den vollständigen
+   Ortskatalog halten und den eigenen neutralen Namen nie lesen. */
+function eigeneOrteAnzeigen(roh, sicht, ich) {
+  delete sicht.einsatzorte;
+  if (ohnePersonWert(ich)) return;
+  const person = liste(roh.personen).find((p) => p && gleich(p.id, ich));
+  if (!person || person.anonym) return;
+  const eigene = eigeneEinsatzorteSicht(roh, sicht, person);
+  if (Object.keys(eigene).length) sicht.eigeneEinsatzorte = eigene;
+}
+
 /**
- * Neutrale Projektion der Einsatzorte, auf die eigene Tageszuordnungen in m.einsatzortAm zeigen (Geo P2, ISSUE:12):
+ * Neutrale Projektion eigener Tageszuordnungen und der aktuell wirksamen Dienstorte (Geo P2, ISSUE:12):
  * nur `{ id, name, art }` (und `aktiv: false`, falls inaktiv) — nie Koordinaten, Umkreis, Quelle oder Prüfdatum,
  * und nie unzugeordnete Einsatzorte des Betriebs (WP-20-Handler-Test: Beschäftigte bekommen keine fremden Einsatzorte).
- * @param {any} roh @param {any} sichtBetrieb
+ * @param {any} roh @param {any} sichtBetrieb @param {any} [person]
  */
-export function eigeneEinsatzorteSicht(roh, sichtBetrieb) {
+export function eigeneEinsatzorteSicht(roh, sichtBetrieb, person = null) {
   const aus = {};
   const orte = liste(roh && roh.einsatzorte).filter(istObj);
   if (!orte.length) return aus;
@@ -1470,6 +1489,32 @@ export function eigeneEinsatzorteSicht(roh, sichtBetrieb) {
   const ea = sichtBetrieb && istObj(sichtBetrieb.einsatzortAm) ? sichtBetrieb.einsatzortAm : {};
   for (const e of Object.values(ea)) {
     if (istObj(e) && e.ortModus === "einsatzort" && typeof e.einsatzortId === "string" && e.einsatzortId) ids.add(e.einsatzortId);
+  }
+  // Nur der eigene Dienst von heute, andernfalls der nächste veröffentlichte
+  // Dienst der Heute-Karte. Das zuordenbare Nachtende zählt zusätzlich.
+  if (person) {
+    const jetzt = new Date();
+    const heute = laufenderTag(jetzt);
+    const regel = entwurfstagPruefer(roh, heute);
+    const dienste = liste(roh.dienstarten);
+    const eigenerDienst = (tag) => {
+      if (regel.istEntwurf(tag)) return false;
+      const id = geplanterDienst(roh, person, tag);
+      const da = id && dienste.find((d) => d && d.id === id);
+      if (!da) return false;
+      if (da.ortModus === "einsatzort" && typeof da.einsatzortId === "string" && da.einsatzortId
+        && !einsatzortAm(roh, person, tag, String(id))) ids.add(da.einsatzortId);
+      return true;
+    };
+    if (dienste.some((d) => d?.ortModus === "einsatzort")) {
+      try {
+        const ende = stempelZiel(roh, person, "ende", jetzt);
+        if (ende.datum === tagPlus(heute, -1)) eigenerDienst(ende.datum);
+        for (let i = 0; i <= 14; i += 1) {
+          if (eigenerDienst(tagPlus(heute, i))) break;
+        }
+      } catch { /* Bei unlesbarer Planung keine weiteren Ortsnamen ergänzen. */ }
+    }
   }
   for (const o of orte) {
     if (typeof o.id !== "string" || !ids.has(o.id)) continue;
@@ -1830,6 +1875,7 @@ export function betriebSichtSchicht(m, ctx) {
     zeitraeume[id] = z.filter((x) => x.einheitId === String(c.eigene) && x.von <= x.bis).map((x) => ({ von: x.von, bis: x.bis }));
   }
   aus.sichtIstDaten = { umfang: "personen", personen, ...(Object.keys(zeitraeume).length ? { zeitraeume } : {}) };
+  if (c.rolle === "subplaner") eigeneOrteAnzeigen(m, aus, c.ich);
   return aus;
 }
 

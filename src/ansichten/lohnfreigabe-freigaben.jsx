@@ -18,6 +18,7 @@
    Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): Am Ende die Karte „Identitätsklärung der Leitungen“ (ohne Schalter).
    ========================================================================== */
 import { useState, useEffect, useRef } from "react";
+import { mitnahmeTermine } from "../../server/lib/vertragsfristen.mjs";
 import { PilotBerechtigte, personenLaden, personenSpeichern, personenBereit } from "../komponenten/pilot-berechtigte.jsx";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Btn, Pill, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
@@ -192,7 +193,7 @@ function useMitCode() {
   const codeFeld = (
     <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Für jede Änderung ein neuer Code.">
       <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" style={{ maxWidth: 220 }} /></Field>);
-  return { fehler, setFehler, hinweis, setHinweis, laeuft, mitCode, codeFeld };
+  return { fehler, setFehler, hinweis, setHinweis, laeuft, mitCode, codeFeld, codeLeeren: () => setCode("") };
 }
 
 /** Nr. 65/66: laufender Abschnitt und frühestes Ende bei Kündigung heute (nur Anzeige, ohne Beträge). */
@@ -207,16 +208,25 @@ function Laufzeit({ l }) {
     </div>);
 }
 
-/** Nr. 70: Termine nach dem Vertragsende (nur Anzeige). */
-function Fristen({ f }) {
-  if (!f || !Array.isArray(f.termine)) return null;
+/** BE18/19/21: Termine der Vorschau sind keine Versand- oder Löschbelege. */
+function Fristen({ f, vertrag }) {
+  if (!vertrag?.vertragsendeAm) return null;
+  const plan = mitnahmeTermine(vertrag);
+  if (!plan) return <p role="alert">Die Vertragsfristen sind widersprüchlich. Bitte den Vertragsstand prüfen.</p>;
   return (
     <div data-fristen="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
-      <div>Nach Vertragsende (Tag 0 = Vertragsende)</div>
+      <div>Erinnerungen und Datenmitnahme · regulärer Verlauf ohne Verlängerung</div>
       <ul aria-label="Termine nach Vertragsende" style={{ margin: 0, paddingLeft: 20 }}>
-        {f.termine.map((t) => <li key={t.tag}>Tag {t.tag}, {t.datum}: {t.text}{t.erreicht ? " (Termin erreicht)" : ""}</li>)}
+        <li>Kündigungseingang {plan.eingang || "nicht dokumentiert"}</li>
+        <li>Vertragsende {plan.ende}</li>
+        <li>Erinnerungen 14 und 3 Tage vor Exportende am {plan.erinnerung14} und {plan.erinnerung3}</li>
+        <li>Reguläres Exportende {plan.exportEnde}</li>
+        <li>Vorwarnung am {plan.vorwarnung} nur bei zulässiger Löschung zum Zieltermin {plan.loeschziel}</li>
+        <li>Abschlussmeldung erst nach belegter Löschung im tatsächlich ausgeführten Umfang</li>
       </ul>
-      <div style={{ color: C.dim }}>{f.hinweis}</div>
+      <div style={{ color: C.dim }}>Eine einmalige Freigabe um bis zu 14 Tage verschiebt Exportende und Exporterinnerungen.
+        Aufbewahrung und Sperren bleiben wirksam. Die Vorschau löst weder Versand noch Löschung aus.</div>
+      {f?.hinweis && <div style={{ color: C.dim }}>{f.hinweis}</div>}
     </div>);
 }
 
@@ -623,6 +633,8 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const [neu, setNeu] = useState({ raum: "", mandantId: "", ref: "" });
   const [wechsel, setWechsel] = useState({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" });
   const [pilot, setPilot] = useState(() => leerePilotEingabe(detailVorgabe && detailVorgabe.pilotRichtlinie, heute()));
+  const leseNr = useRef(0);
+  const [liest, setLiest] = useState(false);
   const m = useMitCode();
   const laden = async () => {
     try { setDaten(await SP.vertraegeLesen()); }
@@ -633,30 +645,51 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const vertraege = Array.isArray(daten.vertraege) ? daten.vertraege : [];
   const fehler = m.fehler || fehlerVorgabe || null;
   const detailZusammen = (d) => d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, buchungen: d.buchungen, zahlung: d.zahlung, fristen: d.fristen };
-  const detailNachladen = async (v, fristenFallback = undefined) => {
-    try {
-      const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId);
-      const zusammen = d ? detailZusammen(d) : v;
-      setDetail(zusammen);
-      setPilot(leerePilotEingabe(zusammen && zusammen.pilotRichtlinie, heute()));
-    } catch {
-      setDetail(fristenFallback !== undefined ? { ...v, fristen: fristenFallback } : v);
-      setPilot(leerePilotEingabe(v && v.pilotRichtlinie, heute()));
+  const einzelvertrag = async (v) => {
+    const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId);
+    if (!d?.vertrag || d.vertrag.raum !== v.raum || d.vertrag.mandantId !== v.mandantId) {
+      throw new Error("Der gewählte Vertragsdatensatz ist nicht verfügbar. Bitte die Liste neu laden.");
     }
+    return detailZusammen(d);
+  };
+  const detailNachladen = async (v, fristenFallback = undefined) => {
+    let zusammen;
+    try {
+      zusammen = await einzelvertrag(v);
+    } catch {
+      // Nur den vom Schreibweg bestätigten Stand anzeigen, nie Daten aus der vorigen Auswahl.
+      zusammen = fristenFallback !== undefined ? { ...v, fristen: fristenFallback } : v;
+      m.setFehler("Gespeichert. Zusätzliche Vertragsdaten konnten nicht nachgeladen werden. Bitte den Vertrag erneut öffnen.");
+    }
+    setDetail(zusammen);
+    setPilot(leerePilotEingabe(zusammen.pilotRichtlinie, heute()));
   };
   const oeffnen = async (v) => {
+    if (m.laeuft) return;
+    const nr = ++leseNr.current;
+    setLiest(true);
     m.setFehler(null);
+    m.setHinweis(null);
+    m.codeLeeren();
+    setDetail(null);
+    setPilot(leerePilotEingabe(null, heute()));
+    setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" });
     try {
-      const zusammen = detailZusammen(await SP.vertragLesenEinzeln(v.raum, v.mandantId));
+      const zusammen = await einzelvertrag(v);
+      if (nr !== leseNr.current) return;
       setDetail(zusammen);
-      setPilot(leerePilotEingabe(zusammen && zusammen.pilotRichtlinie, heute()));
-      setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" });
-    } catch (e) { m.setFehler(e.message); }
+      setPilot(leerePilotEingabe(zusammen.pilotRichtlinie, heute()));
+    } catch (e) {
+      if (nr === leseNr.current) m.setFehler(e?.message || "Vertragsdaten konnten nicht geladen werden.");
+    } finally {
+      if (nr === leseNr.current) setLiest(false);
+    }
   };
   const anlegen = () => m.mitCode(async (c) => {
     const r = await SP.vertragAendern({ aktion: "anlegen", raum: neu.raum.trim(), mandantId: neu.mandantId.trim(),
       ...(neu.ref.trim() ? { kaufmaennischeRef: neu.ref.trim() } : {}), zweifaktor: c });
-    setNeu({ raum: "", mandantId: "", ref: "" }); await detailNachladen(r.vertrag); m.setHinweis("Vertragsdatensatz angelegt."); await laden();
+    setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" });
+    setNeu({ raum: "", mandantId: "", ref: "" }); await detailNachladen(r.vertrag, r.fristen); m.setHinweis("Vertragsdatensatz angelegt."); await laden();
   });
   const setzen = () => m.mitCode(async (c) => {
     const r = await SP.vertragAendern({ aktion: "wechseln", raum: detail.raum, mandantId: detail.mandantId, nach: wechsel.nach, am: wechsel.am,
@@ -719,6 +752,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
         {m.codeFeld}
         <Fehler text={fehler} />
         {m.hinweis && <div role="status" style={{ fontSize: 14 }}>{m.hinweis}</div>}
+        {liest && <div role="status">Vertragsdaten werden geladen …</div>}
         <Unterauftraege u={daten.unterauftraege} />
         {daten.unlesbar ? <div style={{ fontSize: 13.5, color: C.warn }}>{daten.unlesbar} Datensatz/Datensätze nicht unversehrt; nichts wird überschrieben.</div> : null}
         {vertraege.length === 0 ? <Leer titel="Noch kein Vertragsdatensatz" text="Unten einen Betrieb anlegen." /> : (
@@ -727,7 +761,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
               <li key={`${v.raum}/${v.mandantId}`} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
                 <span style={{ fontSize: 14, fontWeight: 550 }}>{v.raum} / {v.mandantId}</span>
                 <Pill size="sm">{STATUS_TEXT[v.status] || v.status}</Pill>
-                <Btn size="sm" kind="quiet" style={{ marginLeft: "auto" }} onClick={() => oeffnen(v)} aria-label={`Vertrag ${v.raum} ${v.mandantId} öffnen`}>Öffnen</Btn>
+                <Btn size="sm" kind="quiet" style={{ marginLeft: "auto" }} disabled={m.laeuft} onClick={() => oeffnen(v)} aria-label={`Vertrag ${v.raum} ${v.mandantId} öffnen`}>Öffnen</Btn>
               </li>))}
           </ul>)}
         {detail && (
@@ -742,7 +776,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
             <Zahlung z={detail.zahlung} />
             <Erklaerungen liste={detail.erklaerungen} />
             <Buchungen liste={detail.buchungen} label="Buchungen und Anfragen der Leitung" />
-            <Fristen f={detail.fristen} />
+            <Fristen f={detail.fristen} vertrag={detail} />
             {["vertragsende", "abwicklung", "pruefung"].includes(detail.status) && (
               <div role="note" data-s9-hinweis="">{S9} Vor dem Abschluss den Datenexport über die Betriebsleitung sichern (kein automatischer Löschlauf).</div>)}
             {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>{detail.status === "abgeschlossen" ? "Abgeschlossen; kein weiterer Übergang." : "Kein weiterer Übergang verfügbar."}</div> : (
@@ -811,7 +845,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
           <Field label="Betrieb (Kennung)"><Inp value={neu.mandantId} maxLength={120} onChange={(e) => setNeu({ ...neu, mandantId: e.target.value })} /></Field>
           <Field label="Kaufmännische Referenz (optional)" hint="Nur eine neutrale Kennung, keine Namen."><Inp value={neu.ref} maxLength={80} onChange={(e) => setNeu({ ...neu, ref: e.target.value })} /></Field>
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <Btn kind="primary" disabled={m.laeuft || !neu.raum.trim() || !neu.mandantId.trim()} onClick={anlegen}>Anlegen</Btn></div>
+            <Btn kind="primary" disabled={m.laeuft || liest || !neu.raum.trim() || !neu.mandantId.trim()} onClick={anlegen}>Anlegen</Btn></div>
         </section>
       </div>
     </Card>);

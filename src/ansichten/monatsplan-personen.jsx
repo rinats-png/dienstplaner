@@ -89,7 +89,8 @@ function dienstGleich(a, b) {
 
 function personenzeileGleich(alt, neu) {
   if (
-    alt.einheitId !== neu.einheitId
+    alt.zellenAktion !== neu.zellenAktion
+    || alt.einheitId !== neu.einheitId
     || alt.einheitLabel !== neu.einheitLabel
     || alt.tagMeta !== neu.tagMeta
     || alt.d0 !== neu.d0
@@ -135,7 +136,7 @@ function personenzeileGleich(alt, neu) {
 
 /** Einzelne memoisierte Personenzeile (React.memo mit zellgenauer Gleichheitsprüfung). */
 export const Personenzeile = memo(function Personenzeile({
-  m, p, einheitId, einheitLabel, tagMeta, map, d0, stunden, ym, farbBg,
+  m, p, einheitId, einheitLabel, tagMeta, map, d0, stunden, ym, farbBg, zellenAktion,
 }) {
   void farbBg; /* Erzwingt Neuaufbau bei Themenwechsel (global mutiertes C). */
   const ist = stunden ? istStunden(m, p, ym) : null;
@@ -161,9 +162,17 @@ export const Personenzeile = memo(function Personenzeile({
           : t.quelle === "entwurf" && !abw ? "Entwurf, nicht sichtbar"
             : abw ? abwArt(abw.art).label : da ? da.name : "frei";
         const kurz = abw ? abwArt(abw.art).kurz : da ? da.kurz : "";
+        const aktion = hier && zellenAktion ? zellenAktion(p, d, einheitId, t, da) : null;
+        const name = `${kurz ? `${kurz} · ` : ""}${pName} am ${tagKurz}: ${was}${aktion ? " · " + aktion.text : ""}`;
+        const bedienung = aktion?.gesperrt
+          ? { role: "gridcell", "aria-disabled": true, "aria-label": name }
+          : zelleBedienbar(aktion?.waehle || oeffne, name);
         return (
-          <td key={d} {...zelleBedienbar(oeffne, `${kurz ? `${kurz} · ` : ""}${pName} am ${tagKurz}: ${was}`)}
+          <td key={d} ref={aktion?.ref} {...aktion?.zeiger} {...bedienung}
             style={{ padding: "3px 1px", textAlign: "center", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
+              ...(aktion ? { height: 44, minWidth: 44, cursor: aktion.gesperrt ? "default" : "pointer" } : {}),
+              ...(aktion?.zeiger ? { touchAction: "pinch-zoom", userSelect: "none", WebkitTouchCallout: "none" } : {}),
+              ...(aktion?.markiert ? { boxShadow: `inset 0 0 0 2px ${C.accent}` } : {}),
               background: d === d0 ? C.accentLight : ruhig ? C.flaecheStill : "transparent" }}>
             <div style={{ display: "flex", justifyContent: "center" }}>
               {hier ? <SchichtChip da={da} abw={abw} size={23} stumm /> : <span style={{ width: 23, height: 23 }} />}</div>
@@ -211,7 +220,7 @@ function useDruckModus(druckProp) {
 
 /** Zeilen je Person unter dem Kopf einer Einheit. `stunden`: Spalte „Std.“ am Ende. */
 const PersonenzeilenInnen = memo(function PersonenzeilenInnen({
-  m, e, personen, tage, map, d0, oeffneTag, stunden, ym, farbBg,
+  m, e, personen, tage, map, d0, oeffneTag, stunden, ym, farbBg, zellenAktion,
   schwelle = PERSONEN_FENSTER_SCHWELLE, fenster: fensterModus = "auto", druck: druckProp = false,
 }) {
   const einheitId = String(e.id);
@@ -266,6 +275,7 @@ const PersonenzeilenInnen = memo(function PersonenzeilenInnen({
         stunden={stundenAktiv}
         ym={ym}
         farbBg={farbBg}
+        zellenAktion={druck ? null : zellenAktion}
       />
     ))}
     {fensterAktiv && !druck && personen.length > wirksameSchwelle && (

@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo, Fragment } from "react";
-import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell, imDienst, schichtmodellWirkungAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
+import { useState, useMemo, useCallback, Fragment } from "react";
+import { monatAbgeschlossen } from "../../server/lib/monatsabschluss-stand.mjs";
+import { einheitAm, schichtfolgeOffen, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell, imDienst, schichtmodellWirkungAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer, addDays, montag, isoKw } from "../regelwerk.js";
 import { C } from "../farben.js";
@@ -11,7 +12,7 @@ import { DOW, DOW_LANG, MON, heute, fLang } from "../lib/datum.js";
 import { n1, dienstZeiten } from "../lib/format.js";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx"; import { entwurfAktiv } from "../lib/entwurfsansicht.js";
+import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx"; import { entwurfAktiv, planungsStand } from "../lib/entwurfsansicht.js";
 import { Wochenliste, wochenAnkerFuerMonat, wochenTage, wochenBereichText } from "./wochenliste.jsx";
 import { RegelsperreHinweis } from "./tagesdetail.jsx";   // ANW-T03-1
 import { Monatskennzahlen, monatsPruefstand } from "../komponenten/monatskopf.jsx";
@@ -24,7 +25,7 @@ import { Personenzeilen, personenSichtbar, stundenSichtbar } from "./monatsplan-
 import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste } from "../ui/leisten.jsx"; import { PlanGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
-import { aktiveImZeitraum, besetzung, personTag, teamAuslastung, freigabeStand, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { aktiveImZeitraum, besetzung, personTag, darfEinheit, teamAuslastung, freigabeStand, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
@@ -69,45 +70,125 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
     return () => document.removeEventListener("pointerdown", aufAussenKlick);
   }, [aktionenOffen, hilfeOffen]);
   const [tabletDichte, setTabletDichte] = useState("kompakt");
-  const planBuchRef = useRef(null);
   const m = sitz.mandant;
-  const dienstStand = (pid, datum) => {
-    const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && x.id === pid);
-    return p ? (personTag(m, p, datum).dienstId || "-") : "-";
+  const darfVerschieben = istTablet && !schmal && !woche && !monatAbgeschlossen(m, ym) && typeof akt?.verschiebeTabletDienst === "function"
+    && (darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all"));
+  const entwurfsbetrieb = entwurfAktiv(m);
+  const sichtSchluessel = JSON.stringify([m.id, sitz.person?.id, sitz.person?.rolle, sitz.person?.bereich,
+    sitz.zugangRolle, ym, entwurfsbetrieb, darfVerschieben]);
+  const verlaufsKontext = useMemo(() => ({ sichtSchluessel }), [sichtSchluessel]);
+  const [modus, setModus] = useState(false);
+  const [vorschau, setVorschau] = useState(null);
+  const [meldung, setMeldung] = useState("");
+  const [speichert, setSpeichert] = useState(false);
+  const sperre = useRef(false);
+  const kontextRef = useRef(verlaufsKontext);
+  kontextRef.current = verlaufsKontext;
+  const verschiebeRef = useRef(null);
+  const keinKlick = useRef(false);
+  const aktiv = modus && darfVerschieben && personen;
+  const arbeitsstand = useMemo(() => aktiv ? planungsStand(m, ym) : m, [aktiv, m, ym]);
+  const onAblegen = useCallback(({ quelle, ziel }) => {
+      if (!aktiv || sperre.current || vorschau || !quelle || !ziel || quelle.dienstart === "-" || ziel.dienstart !== "-") return;
+      setMeldung("");
+      setVorschau({ quelle, ziel });
+  }, [aktiv, vorschau]);
+  const touch = useTouchPlanung({ verlaufsKontext, uebernahmeLaeuft: speichert, onAblegen });
+  const { tippQuelle, dragZiel, ablageAnmelden, erzeugeZeigerProps, tippVerschiebenAbbrechen,
+    tippVerschiebenStarten, tippZielAnwenden } = touch;
+  const gesperrt = speichert || touch.verlaufLaeuft;
+  const abbrechen = () => {
+    tippVerschiebenAbbrechen();
+    setVorschau(null);
+    setModus(false);
+    setMeldung("");
   };
-  const touch = useTouchPlanung({
-    onAblegen: ({ quelle, ziel }) => {
-      if (!quelle || !ziel || !akt || typeof akt.setzeAbweichung !== "function") return;
-      if (!darf(sitz, "plan.edit.unit")) return;
-      const pid = quelle.mitarbeiterId || quelle.personId;
-      const zielPid = ziel.mitarbeiterId || pid;
-      const dienstId = quelle.dienstart || quelle.dienstId;
-      if (!pid || !ziel.datum || !dienstId) return;
-      const altZiel = dienstStand(zielPid, ziel.datum);
-      akt.setzeAbweichung(zielPid, ziel.datum, dienstId);
-      if (quelle.datum && (quelle.datum !== ziel.datum || pid !== zielPid)) {
-        akt.setzeAbweichung(pid, quelle.datum, "-");
+  useEffect(() => {
+    setModus(false);
+    setMeldung("");
+  }, [verlaufsKontext]);
+  useEffect(() => {
+    if (!personen) setModus(false);
+    if (vorschau) tippVerschiebenAbbrechen();
+  }, [personen, vorschau, tippVerschiebenAbbrechen]);
+  useEffect(() => {
+    setVorschau(null);
+    tippVerschiebenAbbrechen();
+  }, [verlaufsKontext, personen, standortId, suche, filterQual, filterTeam, tippVerschiebenAbbrechen]);
+
+  // Die Umkehrung verwendet dieselbe bestätigte Doppeländerung mit dem aktuellen Aktionskontext.
+  verschiebeRef.current = async (quelle, ziel, kontext, buchen) => {
+    if (sperre.current || !darfVerschieben || kontext !== verlaufsKontext) return false;
+    sperre.current = true;
+    setSpeichert(true);
+    setVorschau(null);
+    setMeldung("");
+    const unklar = "Speicherung nicht bestätigt. Bitte vor einer weiteren Änderung den Plan neu laden.";
+    try {
+      const antwort = await akt.verschiebeTabletDienst(quelle, ziel);
+      if (kontext !== kontextRef.current) return false;
+      if (antwort?.ok !== true) {
+        setMeldung(antwort?.fehler || unklar);
+        return false;
       }
-      if (typeof planBuchRef.current === "function") {
-        planBuchRef.current({
-          beschreibung: `Verschoben nach ${ziel.datum}`,
-          rueckgaengig: () => {
-            akt.setzeAbweichung(zielPid, ziel.datum, altZiel);
-            if (quelle.datum && (quelle.datum !== ziel.datum || pid !== zielPid)) {
-              akt.setzeAbweichung(pid, quelle.datum, dienstId);
-            }
-          },
-          wiederholen: () => {
-            akt.setzeAbweichung(zielPid, ziel.datum, dienstId);
-            if (quelle.datum && (quelle.datum !== ziel.datum || pid !== zielPid)) {
-              akt.setzeAbweichung(pid, quelle.datum, "-");
-            }
-          },
-        });
-      }
-    },
-  });
-  planBuchRef.current = touch.planAenderungBuchen;
+      if (buchen) buchen({
+        beschreibung: "Dienst vom " + fLang(quelle.datum) + " nach " + fLang(ziel.datum),
+        rueckgaengig: () => verschiebeRef.current({ ...ziel, dienstart: quelle.dienstart }, { ...quelle, dienstart: "-" }, kontext),
+        wiederholen: () => verschiebeRef.current(quelle, ziel, kontext),
+      });
+      setMeldung(antwort.entwurf ? "Im Entwurf gespeichert. Die Veröffentlichung steht aus." : "Dienstverschiebung gespeichert.");
+      return true;
+    } catch {
+      if (kontext === kontextRef.current) setMeldung(unklar);
+      return false;
+    } finally {
+      sperre.current = false;
+      setSpeichert(false);
+    }
+  };
+
+  const zellenAktion = useMemo(() => aktiv ? (p, datum, einheit, tag, da) => {
+    if (gesperrt || vorschau) return { text: "Auswahl gesperrt", gesperrt: true };
+    if (p.anonym || !einheit || !einheitAm(p, datum) || !darfEinheit(sitz, einheitAm(p, datum))
+      || tag.abwesenheit || tag.quelle === "entwurf" || schichtfolgeOffen(p, datum) || (tag.dienstId && !da)) return null;
+    const daten = { mitarbeiterId: p.id, datum, dienstart: da?.id ?? "-", mandantId: m.id };
+    const id = JSON.stringify([p.id, datum]);
+    const q = tippQuelle;
+    const markiert = q?.mitarbeiterId === p.id && q.datum === datum;
+    if (!da) return {
+      ref: (el) => { ablageAnmelden(id, el, daten); },
+      text: "als Ziel wählen",
+      waehle: () => {
+        if (q) tippZielAnwenden(daten);
+        else setMeldung("Zuerst einen Dienst wählen.");
+      },
+      markiert: dragZiel?.mitarbeiterId === p.id && dragZiel.datum === datum,
+    };
+    const zeiger = erzeugeZeigerProps(id, daten);
+    return {
+      text: markiert ? "Auswahl aufheben" : "zum Verschieben wählen",
+      markiert,
+      waehle: (ev) => {
+        if (ev?.detail && keinKlick.current) return;
+        setMeldung("");
+        if (markiert) tippVerschiebenAbbrechen();
+        else tippVerschiebenStarten(daten);
+      },
+      zeiger: {
+        ...zeiger,
+        onPointerDown: (ev) => {
+          if (ev.button !== 0) return;
+          keinKlick.current = false;
+          ev.currentTarget.setPointerCapture?.(ev.pointerId);
+          zeiger.onPointerDown(ev);
+        },
+        onPointerCancel: (ev) => { keinKlick.current = true; zeiger.onPointerCancel(ev); },
+        onPointerUp: (ev) => { keinKlick.current = zeiger.onPointerUp(ev) !== "tap"; },
+        onContextMenu: (ev) => ev.preventDefault(),
+      },
+    };
+  } : null, [aktiv, gesperrt, vorschau, sitz, m.id, tippQuelle, dragZiel, ablageAnmelden, erzeugeZeigerProps,
+    tippVerschiebenAbbrechen, tippVerschiebenStarten, tippZielAnwenden]);
   const dienstarten = useMemo(() => (Array.isArray(m.dienstarten) ? m.dienstarten : []), [m.dienstarten]);
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
@@ -256,6 +337,33 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       return { ...x, leute: teil };
     });
   }, [personen, zeilenFenster.hatMehr, zeilenFenster.zeigen, gefilterteEinheiten]);
+  // Auch eine bereits gewählte Quelle kann durch Filter, Rollen- oder Standwechsel entfallen.
+  const sichtbarePerson = (daten) => {
+    if (!aktiv || daten.mandantId !== m.id || !tage.includes(daten.datum)) return null;
+    for (const { e, leute } of gerenderteEinheiten) {
+      const p = leute.find((x) => x.id === daten.mitarbeiterId);
+      if (!p || p.anonym || p.sichtbereich === "fremd" || !e.id || einheitAm(p, daten.datum) !== e.id
+        || !personenSichtbar(sitz, e.id) || !darfEinheit(sitz, e.id) || schichtfolgeOffen(p, daten.datum)) continue;
+      const t = personTag(arbeitsstand, p, daten.datum);
+      if (t.quelle === "extern" || t.quelle === "entwurf" || t.abwesenheit
+        || (t.dienstId || "-") !== daten.dienstart || (t.dienstId && !map[t.dienstId])) return null;
+      return p;
+    }
+    return null;
+  };
+  const auswahlGueltig = (!tippQuelle || !!sichtbarePerson(tippQuelle))
+    && (!vorschau || (!!sichtbarePerson(vorschau.quelle) && !!sichtbarePerson(vorschau.ziel)));
+  useEffect(() => {
+    if (!auswahlGueltig) {
+      setVorschau(null);
+      tippVerschiebenAbbrechen();
+      setMeldung("Auswahl nicht mehr verfügbar. Bitte erneut wählen.");
+    }
+  }, [auswahlGueltig, tippVerschiebenAbbrechen]);
+  const zellenName = (daten) => {
+    const p = sichtbarePerson(daten);
+    return p ? [p.vorname, p.nachname].filter(Boolean).join(" ") + " · " + fLang(daten.datum) : "";
+  };
   const hatSchichtmodellWirkung = useMemo(
     () => !!(tage.length && (schichtmodellWirkungAm(tage[0], m) || schichtmodellWirkungAm(tage[tage.length - 1], m))),
     [m, tage],
@@ -367,6 +475,24 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           am Rechner wählbar über „Woche“. Team-Auslastung steht als Kachel oben (monatskopf.jsx). */}
       {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={wochenDaten.bes} lage={wochenDaten.lage} stufe={!schmal} wochenAnker={wochenAnker} onWochenAnkerChange={setzeWochenAnker} onHeute={geheZuHeute} heuteSignal={heuteSignal} standortId={standortId} /> : <>
       {/* Crystal 1.5: PlanGlas legt die Filterleiste in die Stufe über der Karte; das Raster bleibt (Tastaturgitter). */}
+      {darfVerschieben && (
+        <div className="noprint" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 8 }}>
+          {!aktiv && <Btn disabled={gesperrt} onClick={() => { setPersonen(true); setModus(true); setMeldung(""); }}>
+            Dienst verschieben</Btn>}
+          <span role="status">
+            {gesperrt ? "Speicherung läuft …" : meldung || (aktiv && auswahlGueltig && (
+              vorschau ? <>{map[vorschau.quelle.dienstart]?.name} · {zellenName(vorschau.quelle)} → {zellenName(vorschau.ziel)}</>
+                : touch.tippQuelle ? <>{zellenName(touch.tippQuelle)} · Freies Feld wählen.</>
+                  : "Dienst antippen oder gedrückt halten und auf ein freies Feld ziehen."))}
+          </span>
+          {aktiv && entwurfAktiv(m) && <span>Personenzeilen mit Entwurfsstand</span>}
+          {aktiv && auswahlGueltig && vorschau && <Btn disabled={gesperrt} onClick={() => {
+            if (sperre.current || !auswahlGueltig) return;
+            void verschiebeRef.current(vorschau.quelle, vorschau.ziel, verlaufsKontext, touch.planAenderungBuchen);
+          }}>Verschiebung bestätigen</Btn>}
+          {aktiv && <Btn disabled={gesperrt} onClick={abbrechen}>{vorschau || touch.tippQuelle ? "Abbrechen" : "Beenden"}</Btn>}
+        </div>
+      )}
       <PlanGlas filter={<Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}
         rechts={<>
           <Sel value={filterDienst} aria-label="Nach Dienstart filtern"
@@ -453,15 +579,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                   const da = map[einheitDienst(m, e.id, d)];
                   const fehlt = abwesendJeTagEinheit.get(`${e.id}|${d}`) || 0;
                   return (<td key={d}
-                    {...zelleBedienbar(() => {
-                      if (istTablet && touch.tippQuelle) {
-                        touch.tippZielAnwenden({ mitarbeiterId: touch.tippQuelle.mitarbeiterId, datum: d, einsatzbereich: e.id });
-                        return;
-                      }
-                      oeffneTag(d);
-                    },
+                    {...zelleBedienbar(() => oeffneTag(d),
                       `${da ? `${da.kurz}${fehlt > 0 ? ` ${fehlt} ab` : ""} · ` : ""}${fLang(d)} · ${e.name}${da ? ` · ${da.name}` : " · frei"}${fehlt > 0 ? ` · ${fehlt} abwesend` : ""}`)}
-                    {...(istTablet ? touch.erzeugeZeigerProps(`${e.id}|${d}`, { datum: d, einsatzbereich: e.id, dienstart: da ? da.id : "" }) : {})}
                     style={{ padding: "6px 2px", textAlign: "center",
                     borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                     background: d === d0 ? C.accentLight
@@ -474,7 +593,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                   </td>); })}
                 {zeigeStunden && <td style={{ borderBottom: `1px solid ${C.lineSoft}` }} />}
               </tr>
-              <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}
+              <Personenzeilen m={arbeitsstand} zellenAktion={zellenAktion} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}
                 stunden={zeigeStunden} /></Fragment>))}
             {sichtbareDienstarten.map((da, i) => (
               <tr key={da.id}>
@@ -583,12 +702,12 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           onPlanFreigeben={() => { if (akt && typeof akt.freigeben === "function") akt.freigeben(ym); }}
           freigabeErlaubt={darf(sitz, "plan.publish") && !entwurfAktiv(m)}
           zeigeFreigabeKnopf={false}
-          kannUndo={touch.kannUndo}
-          kannRedo={touch.kannRedo}
+          kannUndo={!gesperrt && !vorschau && !touch.tippQuelle && touch.kannUndo}
+          kannRedo={!gesperrt && !vorschau && !touch.tippQuelle && touch.kannRedo}
           undoTitel={touch.undoTitel}
           redoTitel={touch.redoTitel}
-          onUndo={touch.undo}
-          onRedo={touch.redo}
+          onUndo={() => { if (!sperre.current && !vorschau && !touch.tippQuelle) touch.undo(); }}
+          onRedo={() => { if (!sperre.current && !vorschau && !touch.tippQuelle) touch.redo(); }}
           auswahlAnzahl={touch.auswahlAnzahl}
           onAuswahlLeeren={touch.auswahlLeeren}
         />

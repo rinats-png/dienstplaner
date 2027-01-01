@@ -952,7 +952,11 @@ export async function lies() {
     if (istGemerkt()) offlineCacheLeeren();
     gemerktZuruecknehmen();
   }
-  if (ueberFenster && !ausSpeicher) await offlineStandAuffrischen(daten, gelesenFuer);
+  if (ueberFenster && !ausSpeicher) {
+    await offlineStandAuffrischen(daten, gelesenFuer);
+    // Während des Cache-Schreibens kann die Anmeldung gewechselt haben.
+    if (token !== gelesenFuer) throw Object.assign(new Error("nicht-angemeldet"), { gewechselt: true });
+  }
   zugang = { rolle: daten.rolle, person: daten.person, betrieb: daten.betrieb,
     ...(typeof daten.einheit === "string" && daten.einheit.trim() ? { einheit: daten.einheit } : {}),
     name: daten.name, demo: daten.demo === true, schreiben: daten.schreiben || "voll",
@@ -1337,7 +1341,12 @@ export const stempelInhaber = () => (zugang && zugang.inhaber) || null;
 
 /** Die eigenen Ereignisse (wartend, bestätigt, abgelehnt), in Erfassungsreihenfolge. */
 export async function stempelEreignisse() {
-  try { return await PUF.ereignisseVon(await pufferSpeicher(), stempelInhaber()); } catch { return []; }
+  const inhaber = stempelInhaber();
+  if (!inhaber) return [];
+  try {
+    const liste = await PUF.ereignisseVon(await pufferSpeicher(), inhaber);
+    return inhaber === stempelInhaber() ? liste : [];
+  } catch { return []; }
 }
 
 /** Wie viele eigene Stempel warten noch auf das Netz? (Hinweis beim Abmelden) */
@@ -1355,7 +1364,11 @@ export function stempelBeobachten(fn) {
 }
 
 async function stempelPufferMelden() {
-  const liste = await stempelEreignisse();
+  const inhaber = stempelInhaber();
+  const liste = inhaber ? await stempelEreignisse() : [];
+  // Eine alte IndexedDB-Antwort darf weder die Anzeige noch den Timer
+  // des inzwischen angemeldeten Inhabers ersetzen.
+  if (inhaber !== stempelInhaber()) return null;
   PUF.vorlaeufigeSetzen(liste);
   for (const f of pufferBeobachter) { try { f(liste); } catch { /* Anzeige */ } }
   return liste;
@@ -1393,6 +1406,7 @@ async function ereignisSenden(ev) {
 
 /** Nächsten Versuch planen, solange etwas wartet. */
 function pufferPlanen(liste) {
+  if (!liste) return;
   if (pufferUhr) { clearTimeout(pufferUhr); pufferUhr = null; }
   const wartend = liste.filter((e) => e.zustand === "wartet");
   if (!wartend.length || !stempelInhaber()) return;
@@ -1428,6 +1442,7 @@ export function stempelSenden({ sofort = false } = {}) {
     const erg = locks && typeof locks.request === "function"
       ? await locks.request("centric-stempelpuffer", arbeit) : await arbeit();
     const liste = await stempelPufferMelden();
+    if (!liste || stempelInhaber() !== inhaber) return erg;
     /* Abgemeldet ohne dauerhaften Puffer: kein Zeitgeber (sonst 401 im Sekundentakt); nach der Anmeldung sendet lies(). */
     if (sp.dauerhaft || erg.angehalten !== "abgemeldet") pufferPlanen(liste);
     if (quittungen.length && quittungsAbnehmer && stempelInhaber() === inhaber) { try { quittungsAbnehmer(quittungen); } catch { /* Anzeige */ } }
