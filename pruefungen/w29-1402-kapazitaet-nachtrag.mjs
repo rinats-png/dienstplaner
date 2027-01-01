@@ -9,7 +9,7 @@
 const NACHTRAG = Object.freeze({
   "src/ansichten/antraegegeteilt.jsx": [
     [
-      'import { einsatzanfrageStand } from "./antraege.jsx";\nimport { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";\nimport { Antragsglas } from "../crystal15/Antragsglas.jsx";',
+      'import { einsatzanfrageStand } from "../lib/einsatzanfrage.js";\nimport { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";\nimport { Antragsglas } from "../crystal15/Antragsglas.jsx";',
       'import { einsatzanfrageStand } from "./antraege.jsx";\nimport { Antragsglas } from "../crystal15/Antragsglas.jsx";',
     ],
     [

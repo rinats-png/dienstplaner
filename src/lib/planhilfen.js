@@ -7,7 +7,7 @@ import { n1, sgn, zweiterZeiten } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
 import { pruefeSchicht as ppugvPruefen } from "../ppugv.js";
 import { brancheVon } from "../../server/lib/branchen.mjs";
-import { abwesenheitAm, personTag, kontoPrognose, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
+import { abwesenheitAm, besetzung, personTag, kontoPrognose, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -42,20 +42,47 @@ export function wochenQuote(m, von, probeAnfragen) {
 /** Quote als Text: „unter 1 %“, solange jemand fehlt — eine gerundete 0 läse sich wie „niemand“. */
 export const abwesendText = ({ quote, abwesend }) => (abwesend > 0 && quote === 0 ? "unter 1 %" : `${quote} %`);
 
+function zaehleBesetzungsBefunde(m, d) {
+  const b = besetzung(m, d);
+  let anzahl = 0;
+  for (const k of Object.keys(b)) {
+    const e = b[k];
+    if (e.diff < 0) anzahl += 1;
+    const qual = e.qual;
+    if (Array.isArray(qual)) {
+      for (let i = 0; i < qual.length; i += 1) {
+        if (!qual[i].ok) anzahl += 1;
+      }
+    }
+  }
+  return anzahl;
+}
+
 /** Kapazität einer Woche mit und ohne die ausgewählten Anträge. */
 export function wochenKapazitaet(m, wochen, probeAnfragen) {
   const start = montag(heute());
-  const mitProbe = mitProbeAnfragen(m, probeAnfragen);
+  const probe = Array.isArray(probeAnfragen) ? probeAnfragen : [];
+  const mitProbe = mitProbeAnfragen(m, probe);
   const out = [];
   for (let w = 0; w < wochen; w++) {
     const von = addDays(start, w * 7), bis = addDays(von, 6);
-    const jetzt = pruefen(m, von, bis).filter((x) => x.art === "besetzung" || x.art === "qualifikation");
-    const dann = pruefen(mitProbe, von, bis).filter((x) => x.art === "besetzung" || x.art === "qualifikation");
+    const betroffen = probe.filter((a) => a.von <= bis && a.bis >= von);
+    let jetzt = 0, dann = 0;
+    for (let i = 0; i < 7; i += 1) {
+      const d = addDays(von, i);
+      const jTag = zaehleBesetzungsBefunde(m, d);
+      jetzt += jTag;
+      if (betroffen.length && betroffen.some((a) => a.von <= d && a.bis >= d)) {
+        dann += zaehleBesetzungsBefunde(mitProbe, d);
+      } else {
+        dann += jTag;
+      }
+    }
     // Auslastungsgrad: wie viele Personen sind in dieser Woche abwesend?
-    const { abwesend, quote } = wochenQuote(m, von, probeAnfragen);
-    out.push({ kw: w, von, bis, jetzt: jetzt.length, dann: dann.length,
-      neu: Math.max(0, dann.length - jetzt.length), quote, abwesend,
-      stand: dann.length > jetzt.length ? "kippt" : dann.length ? "eng" : "frei" });
+    const { abwesend, quote } = wochenQuote(m, von, probe);
+    out.push({ kw: w, von, bis, jetzt, dann,
+      neu: Math.max(0, dann - jetzt), quote, abwesend,
+      stand: dann > jetzt ? "kippt" : dann ? "eng" : "frei" });
   }
   return out;
 }

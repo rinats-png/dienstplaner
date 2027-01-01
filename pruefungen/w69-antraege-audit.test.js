@@ -1,6 +1,6 @@
 /* ==========================================================================
    W69-ANTRAEGE-AUDIT: Gezielte Umbruch- (320–390 px) & A11y-Tests für
-   antraege.jsx, antraegegeteilt.jsx, offeneschichten.jsx & wunschdienste.jsx.
+   antraegegeteilt.jsx, offeneschichten.jsx & wunschdienste.jsx.
    Rein deterministisch: kein Browser, kein Netz.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { demobestand } from "../src/lib/fachlogik.js";
-import { Antraege } from "../src/ansichten/antraege.jsx";
 import { AntraegeGeteilt } from "../src/ansichten/antraegegeteilt.jsx";
 import { OffeneSchichten } from "../src/ansichten/offeneschichten.jsx";
 import { Wunschdienste } from "../src/ansichten/wunschdienste.jsx";
@@ -23,14 +22,14 @@ beforeAll(() => {
 afterAll(() => { vi.useRealTimers(); });
 
 describe("W69 Anträge, Offene Schichten & Wunschdienste: Umbruch & A11y", () => {
-  it("antraege.jsx: Entscheidungsknöpfe umbrechen, Sperrhinweis mit role=alert", () => {
-    const q = lies("src/ansichten/antraege.jsx");
-    expect(q).toContain('style={{ display: "flex", gap: 9, flexWrap: "wrap" }}');
+  it("antraegegeteilt.jsx: Entscheidungsknöpfe umbrechen, Sperrhinweis mit role=alert", () => {
+    const q = lies("src/ansichten/antraegegeteilt.jsx");
+    expect(q).toContain('style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}');
     expect(q).toContain('className="hinweisfeld warn" role="alert"');
 
     const m = demobestand().mandanten[0];
     const person = m.personen.find((p) => p.rolle === "leitung" && p.status === "aktiv");
-    const html = renderToStaticMarkup(h(Antraege, { sitz: { rolle: "leitung", mandant: m, person }, akt }));
+    const html = renderToStaticMarkup(h(AntraegeGeteilt, { sitz: { rolle: "leitung", mandant: m, person }, akt }));
     expect(html).toContain("Anträge");
   });
 

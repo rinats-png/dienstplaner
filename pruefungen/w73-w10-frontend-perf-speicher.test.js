@@ -16,8 +16,8 @@ import {
 const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 describe("W73-W10 Frontend-Perf & Speicher (Memoization/Lookups)", () => {
-  it("antraege.jsx: O(1)-Maps & useMemo statt wiederholter .find()-Scans", () => {
-    const src = lies("src/ansichten/antraege.jsx");
+  it("antraegegeteilt.jsx: O(1)-Maps & useMemo statt wiederholter .find()-Scans", () => {
+    const src = lies("src/ansichten/antraegegeteilt.jsx");
     expect(src).toContain("useMemo");
     expect(src).toContain("new Map(");
     expect(src).not.toMatch(/personen\.find\(/);

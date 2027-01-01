@@ -4,7 +4,7 @@
      1. Monatsplan (monatsplan.jsx, wochenliste.jsx)
      2. Tagesdetail (tagesdetail.jsx, ersatzliste.jsx)
      3. Stempeluhr (stempeluhr.jsx, stempelpuffer.jsx, stempelvorgang.js)
-     4. Anträge (antraege.jsx, antraegegeteilt.jsx)
+     4. Anträge (antraegegeteilt.jsx)
      5. Einladungen (einladungen.jsx, einladungen-stapel.jsx, speicher.js)
      6. Import (import.jsx, import-schicht.jsx, import-schnittstelle.js,
                 import-ablauf.js, import-schicht-ablauf.js, speicher.js)
@@ -21,7 +21,6 @@ import { Ersatzliste } from "../src/ansichten/ersatzliste.jsx";
 import { positionHolen } from "../src/stempelvorgang.js";
 import { Stempeluhr } from "../src/ansichten/stempeluhr.jsx";
 import { stempelHinweisText } from "../src/ansichten/stempelpuffer.jsx";
-import { Antraege } from "../src/ansichten/antraege.jsx";
 import { AntraegeGeteilt } from "../src/ansichten/antraegegeteilt.jsx";
 import { EinladungAnnehmen, EinladungEinstieg, OffeneKlaerungen } from "../src/ansichten/einladungen.jsx";
 import { StapelAnzeige, StapelAuswahl } from "../src/ansichten/einladungen-stapel.jsx";
@@ -153,11 +152,11 @@ describe("3. Stempeluhr & Stempelpuffer: Geo-Ausfall, Status-Live-Region, Null-S
 });
 
 describe("4. Anträge: Null-Sicherheit, Bereichszähler, Tastaturschutz", () => {
-  it("Antraege und AntraegeGeteilt stürzen bei fehlenden Listen oder Daten nicht ab", () => {
+  it("AntraegeGeteilt stürzt bei fehlenden Listen oder Daten nicht ab", () => {
     const s = basisSitz();
     const leerM = { ...s.mandant, anfragen: null, personen: null, einheiten: null, dienstarten: null };
-    expect(renderToStaticMarkup(h(Antraege, { sitz: { ...s, mandant: leerM }, akt: aktLeer }))).toContain("Nichts zu entscheiden");
     expect(renderToStaticMarkup(h(AntraegeGeteilt, { sitz: { ...s, mandant: leerM }, akt: aktLeer }))).toContain("Keine Anträge");
+    expect(renderToStaticMarkup(h(AntraegeGeteilt, { sitz: { ...s, mandant: leerM }, akt: aktLeer, startFilter: "alle" }))).toContain("Keine Anträge");
   });
 
   it("offeneZahl zählt in AntraegeGeteilt nur im eigenen Entscheidungsbereich", () => {

@@ -13,7 +13,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { tauschKonflikte } from "../src/lib/tausch-konflikte.js";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
-import { Antraege } from "../src/ansichten/antraege.jsx";
+import { AntraegeGeteilt } from "../src/ansichten/antraegegeteilt.jsx";
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2099-05-10T10:00:00Z")); });
 afterAll(() => { vi.useRealTimers(); });
@@ -52,7 +52,7 @@ describe("tauschKonflikte", () => {
 });
 
 describe("Anträge: Anzeige", () => {
-  const zeige = (m) => renderToStaticMarkup(h(Antraege, { sitz: sitz(m), akt: {}, gehZu: () => {} }));
+  const zeige = (m) => renderToStaticMarkup(h(AntraegeGeteilt, { sitz: sitz(m), akt: {}, startFilter: "alle" }));
   it("harter Befund: Hinweis auf den Konflikt, Genehmigen gesperrt, Ablehnen frei", () => {
     const html = zeige(betrieb({ spaetVortag: true }));
     expect(html).toContain("Der Tausch ist nicht möglich: Vb Nb: ");

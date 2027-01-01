@@ -247,16 +247,6 @@
           ],
           "literaleSha256": "d4da5de2675b0ca172df1760e338ebe144f64162935e8c66935a7289389c2ae6"
         },
-        "src/ansichten/teamauslastungleiste.jsx": {
-          "sha256": "b356e733f5d4dc8cebdfbdd45cd1a0c358779d35ee8b145b40aac9b569a308c4",
-          "literale": [
-            {
-              "wert": "6",
-              "kontext": "{{ padding: \"13px 16px\", background: C.flaecheStill, borderRadius: 6,\n      marginBottom: 12, fontSize: 13.5, color: C.dim }}"
-            }
-          ],
-          "literaleSha256": "9c7254321c23163c1feb8b391588639d981971af5d5fef15b3492b891f3469c7"
-        },
         "src/ansichten/wochenliste.jsx": {
           "sha256": "def00a269699a8b9d8c3dca73eba945553d2ccbb36c82681498a52ccd632c5bd",
           "literale": [
@@ -381,16 +371,6 @@
           "sha256": "04ac615624fe0fc309a2ad5ec62b95b9255f349ee5cd0fafb530dae73563d454",
           "literale": [],
           "literaleSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
-        },
-        "src/ansichten/antraege.jsx": {
-          "sha256": "e05087d702c65b3c8342b72d7047b6d6426f1951b8b5f8962fad9a0815c72484",
-          "literale": [
-            {
-              "wert": "2",
-              "kontext": "{{ width: 4, alignSelf: \"stretch\", borderRadius: 2, flexShrink: 0,\n                  background: a.status === \"offen\" ? C.warn : a.status === \"genehmigt\" ? C.ok : C.danger }}"
-            }
-          ],
-          "literaleSha256": "7a93cd1af61e69b0bf00d3ca1572d6e9b9fe0a742ed8455d962c3457c34a0940"
         },
         "src/ansichten/antraegegeteilt.jsx": {
           "sha256": "acef9b2f8ec6a7e0c6fe56cb6d21ea4fe0b6811a3df3cc20e94c264e1cf9fb14",
@@ -1525,11 +1505,6 @@
           ],
           "literaleSha256": "6f700d1f3efc50e165c7e0a1a57b12a5f353c5a6a8f459077d3720648fd0a717"
         },
-        "src/ansichten/ansichtleiste.jsx": {
-          "sha256": "1510c26232b7a1a35b33b9238aa66e680feb1d15083cd3c500877e9e061a67fd",
-          "literale": [],
-          "literaleSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
-        },
         "src/ansichten/bestaetigungsfrage.jsx": {
           "sha256": "2bf054b764e3ffba85ff51adb00b9d99387e5387b3afdbe79ce8c86cff6c06e8",
           "literale": [],
@@ -1825,11 +1800,6 @@
             }
           ],
           "literaleSha256": "76824313848a0e7a48f6b8434a90771a6e3988f900e490cad7ea63c9b90e6328"
-        },
-        "src/ansichten/ansichtleiste.jsx": {
-          "sha256": "1510c26232b7a1a35b33b9238aa66e680feb1d15083cd3c500877e9e061a67fd",
-          "literale": [],
-          "literaleSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
         },
         "src/ansichten/bestaetigungsfrage.jsx": {
           "sha256": "2bf054b764e3ffba85ff51adb00b9d99387e5387b3afdbe79ce8c86cff6c06e8",

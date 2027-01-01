@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const HEUTE = "2026-11-04";
 let F, U2, ABL;
@@ -683,19 +683,8 @@ describe("Enter während der IME-Komposition löst nichts aus", () => {
   };
   const aufraeumen = (pfade) => { vi.doUnmock("react"); for (const p of pfade) vi.doUnmock(p); vi.resetModules(); };
 
-  it("AnsichtLeiste: Komposition sichert nicht, normales Enter sichert", async () => {
-    try {
-      const A = await mitZustand([true, "Frühdienst"], "../src/ansichten/ansichtleiste.jsx");
-      const speichere = vi.fn();
-      const baum = A.AnsichtLeiste({ sitz: { mandant: { ansichten: [] }, person: { id: "p1" } }, akt: { speichereAnsicht: speichere },
-        bereich: "plan", aktuell: { filter: 1 }, anwenden: () => {} });
-      const feld = finde(baum, (p) => p.placeholder === "Name der Ansicht");
-      feld.props.onKeyDown(taste({ nativeEvent: { isComposing: true } }));
-      feld.props.onKeyDown(taste({ keyCode: 229 }));
-      expect(speichere).not.toHaveBeenCalled();
-      feld.props.onKeyDown(taste());
-      expect(speichere).toHaveBeenCalledTimes(1);
-    } finally { aufraeumen([]); }
+  it("tote Altkomponente ansichtleiste.jsx ist bereinigt (T1-5 / S2-28)", () => {
+    expect(existsSync(new URL("../src/ansichten/ansichtleiste.jsx", import.meta.url))).toBe(false);
   });
 
   it("NichtGespeichert: Komposition im Zugangscode meldet nicht an, normales Enter schon", async () => {

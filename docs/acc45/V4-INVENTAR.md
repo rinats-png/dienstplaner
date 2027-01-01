@@ -248,7 +248,6 @@ Dateien: 172, Zeilen: 34844, geroutete Ansichten in App.jsx: 55, Navigationseint
 | ansichten/selbstplanung.jsx | Selbstplanung | leitung, planer, subplaner (Navigation) | Palette | 0 | 0/0 | 0 | 25 | 0 | 0+0 | 0 | 1 | – | S |
 | ansichten/sondereinsaetze.jsx | Sondereinsätze | leitung, planer, subplaner, mitarbeiter (Navigation) | Palette | 0 | 0/0 | 0 | 17 | 0 | 0+0 | 0 | 1 | – | S |
 | ansichten/tagesdetail.jsx | Tagesdetail | Schale/Dialog | Palette | 0 | 1/0 | 2 | 33 | 0 | 0+0 | 0 | 0 | – | S |
-| ansichten/teamauslastungleiste.jsx | Leiste Teamauslastung | leitung, planer, betriebsrat (geerbt) | Palette | 0 | 0/0 | 1 | 3 | 0 | 0+0 | 0 | 0 | – | S |
 | ansichten/wochenliste.jsx | Wochenliste | leitung, planer, betriebsrat (geerbt) | Palette | 0 | 0/0 | 0 | 22 | 0 | 0+0 | 0 | 0 | wcag-wp40 | S |
 | module/bereichsplan.jsx | Branchenmodul Bereichsplan | Branchenmodul | keine | 0 | 0/0 | 0 | 4 | 0 | 1+0 | 0 | 0 | – | S |
 | module/bereitschaftsdienst.jsx | Branchenmodul Bereitschaftsdienst | Branchenmodul | keine | 0 | 0/0 | 0 | 5 | 0 | 1+0 | 0 | 0 | – | S |
@@ -296,7 +295,6 @@ Dateien: 172, Zeilen: 34844, geroutete Ansichten in App.jsx: 55, Navigationseint
 
 | Datei | Zweck | Rollen (Art) | Tokens | V4-Bst. | rgb/hex | Overlay | Inline | Glas o. R. | aria+role | Dialog | Zustand | Tests | Aufwand |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| ansichten/antraege.jsx | Anträge bearbeiten | nicht importiert | Palette | 0 | 0/0 | 0 | 11 | 0 | 0+0 | 0 | 1 | – | S |
 | ansichten/antraegegeteilt.jsx | Anträge, Liste und Detail | leitung, planer, subplaner (Navigation) | Palette | 0 | 0/0 | 0 | 39 | 0 | 2+0 | 0 | 1 | e2e-flaechen/axe, wp40-browser | M |
 | ansichten/kontoblatt.jsx | Stundenkonto-Blatt | mitarbeiter (Telefon) (geerbt) | Palette | 0 | 0/0 | 0 | 14 | 0 | 1+0 | 0 | 0 | – | S |
 | ansichten/korrekturantraege.jsx | Korrekturanträge | leitung, planer, subplaner, mitarbeiter, betriebsrat, mitarbeiter (Telefon) (geerbt) | Palette | 0 | 0/0 | 0 | 12 | 0 | 1+0 | 0 | 0 | – | S |
@@ -391,7 +389,6 @@ Keine Datei im App-Repository.
 | Datei | Zweck | Rollen (Art) | Tokens | V4-Bst. | rgb/hex | Overlay | Inline | Glas o. R. | aria+role | Dialog | Zustand | Tests | Aufwand |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | App.jsx | Anwendungsschale: Navigation, Ansichtswahl, Dialogblock, Stil | alle (Schale) | direkt | 0 | 25/9 | 7 | 87 | 1 | 15+3 | 5 | 3 | wcag-wp40, wp40-browser | XL |
-| ansichten/ansichtleiste.jsx | Leiste zur Ansichtswahl | nicht importiert | Palette | 0 | 0/0 | 0 | 5 | 0 | 1+0 | 0 | 0 | – | S |
 | ansichten/bestaetigungsfrage.jsx | Bestätigungsdialog | Schale/Dialog | Palette | 0 | 0/0 | 2 | 11 | 1 | 2+1 | 1 | 0 | – | S |
 | ansichten/bestaetigungstext.jsx | Bestätigung per Texteingabe | leitung, planer, subplaner, mitarbeiter, betriebsrat (geerbt) | keine | 0 | 0/0 | 0 | 4 | 0 | 0+0 | 0 | 0 | – | S |
 | ansichten/einheitwahl.jsx | Einheitenwahl | leitung, planer, subplaner (geerbt) | Bausteine | 0 | 0/0 | 0 | 1 | 0 | 0+0 | 0 | 0 | – | S |

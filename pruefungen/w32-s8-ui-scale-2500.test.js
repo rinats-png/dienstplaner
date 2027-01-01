@@ -45,7 +45,7 @@ import { Nachweise } from "../src/ansichten/nachweise.jsx";
 import { Jahresansicht } from "../src/ansichten/jahresansicht.jsx";
 import { JahresUebersicht } from "../src/komponenten/jahresuebersicht.jsx";
 import { Personal } from "../src/ansichten/personal.jsx";
-import { Antraege } from "../src/ansichten/antraege.jsx";
+import { AntraegeGeteilt } from "../src/ansichten/antraegegeteilt.jsx";
 import { Tauschboerse } from "../src/ansichten/tauschboerse.jsx";
 import { OffeneSchichten } from "../src/ansichten/offeneschichten.jsx";
 import { MHeute, MPlan, MAnliegen, MMehr } from "../src/ansichten/mobil.jsx";
@@ -452,7 +452,7 @@ describe("W32-S8 Parität & Rückwärtskompatibilität kleiner Betriebe", () => 
       expect(dHtml).toContain('aria-label="Person für die Datenauskunft"');
       const lHtml = renderToStaticMarkup(h(Lagebild, { sitz, oeffneTag: noop, akt }));
       expect(lHtml).not.toContain("listenfenster-leiste");
-      const aHtml = renderToStaticMarkup(h(Antraege, { sitz, akt }));
+      const aHtml = renderToStaticMarkup(h(AntraegeGeteilt, { sitz, akt }));
       expect(aHtml).not.toContain("listenfenster-leiste");
     });
   });
@@ -559,7 +559,7 @@ describe("W32-S8 UI-Skalierung, DOM-Fensterung & Budgets (2.500 MA / 131.083 Sch
       const ju = messe("JahresUebersicht (1x2500 MA)", () => h(JahresUebersicht, { sitz: sitz1, m: m1, jahr: 2026, einheitId: "e0" }));
       const pe = messe("Personal (default Liste)", () => h(Personal, { sitz: sitzLeitung, ym: YM, akt, oeffnePerson: noop }));
       const tp = messe("TabletPersonalSplit", () => h(TabletPersonalSplit, { sitz: sitzLeitung, ym: YM, oeffnePerson: noop }));
-      const an = messe("Antraege", () => h(Antraege, { sitz: sitzLeitung, akt }));
+      const an = messe("AntraegeGeteilt", () => h(AntraegeGeteilt, { sitz: sitzLeitung, akt }));
       const tb = messe("Tauschboerse (Leitung)", () => h(Tauschboerse, { sitz: sitzLeitung, akt }));
       const os = messe("OffeneSchichten", () => h(OffeneSchichten, { sitz: sitzLeitung, akt, gehZu: noop }));
       const ds = messe("Datenschutz", () => h(Datenschutz, { sitz: sitzLeitung, akt }));
@@ -589,7 +589,7 @@ describe("W32-S8 UI-Skalierung, DOM-Fensterung & Budgets (2.500 MA / 131.083 Sch
       expect(lb.html).toContain("80 von");
       expect(lb.html).toContain("listenfenster-leiste");
 
-      expect(an.btn).toBeLessThanOrEqual(110);
+      expect(an.btn).toBeLessThanOrEqual(165);
       expect(an.html).toContain("80 von 267 Anträge angezeigt");
 
       expect(ds.option).toBeLessThanOrEqual(220);

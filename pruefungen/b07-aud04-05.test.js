@@ -20,8 +20,8 @@ describe("W-B07 Quell- und Oberflächenprüfungen", () => {
     expect(q).toContain('className="zweispaltig" style={{ display: "grid", gridTemplateColumns: "minmax(240px,300px) minmax(0,1fr)"');
   });
 
-  it("24.01: antraege.jsx prüft und zeigt einheitAm(p, a.von) statt heute()", () => {
-    const q = lies("src/ansichten/antraege.jsx");
+  it("24.01: antraegegeteilt.jsx prüft und zeigt einheitAm(p, a.von) statt heute()", () => {
+    const q = lies("src/ansichten/antraegegeteilt.jsx");
     expect(q).toContain("einheitAm(p, a.von)");
     expect(q).not.toContain("einheitAm(p, d0)");
     expect(q).not.toContain("einheitAm(p, heute())");

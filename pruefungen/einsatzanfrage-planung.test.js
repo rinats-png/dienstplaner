@@ -12,7 +12,8 @@
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Antraege, einsatzanfrageStand } from "../src/ansichten/antraege.jsx";
+import { AntraegeGeteilt } from "../src/ansichten/antraegegeteilt.jsx";
+import { einsatzanfrageStand } from "../src/lib/einsatzanfrage.js";
 import { heute } from "../src/lib/datum.js";
 import { addDays } from "../src/regelwerk.js";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
@@ -26,7 +27,7 @@ const betrieb = (anfrage) => ({ id: "b1", bundesland: "BY", personen: [person("p
   einheiten: [{ id: "e1", name: "E" }], nachrichten: [],
   anfragen: [{ id: "r1", personId: "p1", typ: "einsatz", status: "offen", von: TAG, bis: TAG, dienstId: "F", erstellt: "x",
     antwort: "", text: "Einsatzanfrage der Planung", ...anfrage }] });
-const zeige = (m) => renderToStaticMarkup(h(Antraege, { sitz: { mandant: m, person: m.personen[1], rolle: "planer" }, akt: {} }));
+const zeige = (m) => renderToStaticMarkup(h(AntraegeGeteilt, { sitz: { mandant: m, person: m.personen[1], rolle: "planer" }, akt: {} }));
 
 describe("Anzeige für die Planung", () => {
   it("offen: Beschriftung, Stand und Rücknahme statt Genehmigen und Ablehnen", () => {
