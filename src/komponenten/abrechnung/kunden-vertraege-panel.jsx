@@ -43,6 +43,50 @@ function sperrenNormalisieren(sperrenRoh) {
   return basis;
 }
 
+function schalterEintragAktiv(wert) {
+  if (wert === true) return true;
+  if (istObjekt(wert)) {
+    return wert.aktiv === true && wert.freigegeben !== false && wert.wert !== false;
+  }
+  return false;
+}
+
+function freigabenNotAusAktiv(freigabenRoh) {
+  return istObjekt(freigabenRoh) && (freigabenRoh.notAus === true || freigabenRoh.integritaetOk === false);
+}
+
+function sperrenAusFreigaben(freigabenRoh) {
+  if (!istObjekt(freigabenRoh)) return null;
+  if (freigabenNotAusAktiv(freigabenRoh)) return { ...SPERREN_STANDARD };
+  if (istObjekt(freigabenRoh.schalter)) {
+    const basis = { ...SPERREN_STANDARD };
+    for (const k of Object.keys(SPERREN_STANDARD)) {
+      basis[k] = schalterEintragAktiv(freigabenRoh.schalter[k]);
+    }
+    for (const [k, v] of Object.entries(freigabenRoh.schalter)) {
+      if (/^AUTO_[A-Z0-9_]+_LIVE_FREIGEGEBEN$/.test(k)) {
+        basis[k] = schalterEintragAktiv(v);
+      }
+    }
+    return basis;
+  }
+  return sperrenNormalisieren(freigabenRoh);
+}
+
+function sperrenQuellenZusammenfuehren(sperrenRoh, freigabenRoh) {
+  const a = istObjekt(sperrenRoh) ? sperrenNormalisieren(sperrenRoh) : null;
+  const b = istObjekt(freigabenRoh) ? sperrenAusFreigaben(freigabenRoh) : null;
+  if (a && b) {
+    const ergebnis = { ...SPERREN_STANDARD };
+    const schluessel = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const k of schluessel) {
+      ergebnis[k] = a[k] === true && b[k] === true;
+    }
+    return ergebnis;
+  }
+  return a || b || null;
+}
+
 function istLiveGesperrt(sperren) {
   const s = istObjekt(sperren) ? sperren : SPERREN_STANDARD;
   for (const k of Object.keys(SPERREN_STANDARD)) {
@@ -308,7 +352,8 @@ function sperrenZusammenfuehren(liste) {
   const ergebnis = { ...SPERREN_STANDARD };
   for (const s of liste) {
     if (!istObjekt(s)) continue;
-    const norm = sperrenNormalisieren(s);
+    const norm = sperrenAusFreigaben(s);
+    if (!norm) continue;
     if (!hat) {
       for (const [k, v] of Object.entries(norm)) ergebnis[k] = v === true;
       hat = true;
@@ -354,16 +399,17 @@ export async function kundenVertraegeLaden({
         credentials: "same-origin",
       });
       const json = await res.json().catch(() => null);
+      const sperrenAntwort = sperrenQuellenZusammenfuehren(json?.sperren, json?.freigaben);
       if (!res || !res.ok || !json || json.ok === false) {
         const grund = (json && json.fehler) || (res && !res.ok ? `HTTP ${res.status}` : "Ungültige Serverantwort.");
-        return { key: ep.key, ok: false, fehler: `${ep.label}: ${grund}`, sperren: json?.sperren || null, umwandlungFreigegeben: false };
+        return { key: ep.key, ok: false, fehler: `${ep.label}: ${grund}`, sperren: sperrenAntwort, umwandlungFreigegeben: false };
       }
       const liste = apiListeExtrahieren(json, ep.key);
       if (!liste) {
-        return { key: ep.key, ok: false, fehler: `${ep.label}: Unerwartetes Antwortformat.`, sperren: json.sperren || null, umwandlungFreigegeben: false };
+        return { key: ep.key, ok: false, fehler: `${ep.label}: Unerwartetes Antwortformat.`, sperren: sperrenAntwort, umwandlungFreigegeben: false };
       }
-      const umwFlag = ep.key === "angebote" && istObjekt(json.daten) && json.daten.umwandlungFreigegeben === true;
-      return { key: ep.key, ok: true, liste, sperren: json.sperren || null, umwandlungFreigegeben: umwFlag };
+      const umwFlag = ep.key === "angebote" && istObjekt(json.daten) && json.daten.umwandlungFreigegeben === true && !freigabenNotAusAktiv(json.freigaben);
+      return { key: ep.key, ok: true, liste, sperren: sperrenAntwort, umwandlungFreigegeben: umwFlag };
     } catch (e) {
       return { key: ep.key, ok: false, fehler: `${ep.label}: ${(e && e.message) || "Abruf fehlgeschlagen."}`, sperren: null, umwandlungFreigegeben: false };
     }
@@ -442,6 +488,7 @@ export function KundenVertraegePanel({
   demo = false,
   headers = null,
   sperren = null,
+  freigaben = null,
   umwandlungFreigegeben = null,
   initialTab = "kunden",
   maxImportBytes = EXCEL_IMPORT_MAX_BYTES,
@@ -458,14 +505,19 @@ export function KundenVertraegePanel({
 
   const [geladenDaten, setGeladenDaten] = useState(null);
   const [serverSperren, setServerSperren] = useState(null);
+  const [serverFreigaben, setServerFreigaben] = useState(null);
   const [serverUmwandlungFrei, setServerUmwandlungFrei] = useState(false);
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : (hatQuelle ? "geladen" : "bereit"));
   const [ladeFehler, setLadeFehler] = useState(null);
 
   const basis = normalisiereDaten(hatQuelle ? quelle : geladenDaten);
-  const effSperren = sperren !== null ? sperrenNormalisieren(sperren) : sperrenNormalisieren(serverSperren);
+  const propSperren = sperrenQuellenZusammenfuehren(sperren, freigaben);
+  const effSperren = propSperren
+    || sperrenQuellenZusammenfuehren(serverSperren, serverFreigaben)
+    || { ...SPERREN_STANDARD };
   const liveGesperrt = istLiveGesperrt(effSperren);
-  const effUmwandlungFrei = angebotUmwandlungErlaubt({
+  const notAusGesperrt = freigabenNotAusAktiv(freigaben) || freigabenNotAusAktiv(serverFreigaben);
+  const effUmwandlungFrei = !notAusGesperrt && angebotUmwandlungErlaubt({
     serverFlag: serverUmwandlungFrei,
     propFlag: umwandlungFreigegeben,
     demo: istDemo,
@@ -512,7 +564,23 @@ export function KundenVertraegePanel({
       headers: headersRef.current,
     });
     if (lauf !== ladeLaufRef.current || !istMontiertRef.current) return;
-    if (erg.sperren) setServerSperren(erg.sperren);
+    if (erg.sperren) {
+      setServerSperren(erg.sperren);
+      setServerFreigaben(null);
+    } else if (sperren === null && freigaben === null) {
+      try {
+        const frRes = await fetch("/api/betreiber/freigaben", {
+          headers: sitzungsKopf(headersRef.current),
+          credentials: "same-origin",
+        });
+        const frJson = frRes && frRes.ok ? await frRes.json().catch(() => null) : null;
+        if (lauf !== ladeLaufRef.current || !istMontiertRef.current) return;
+        setServerFreigaben(frJson && frJson.ok !== false ? frJson : null);
+      } catch {
+        if (lauf !== ladeLaufRef.current || !istMontiertRef.current) return;
+        setServerFreigaben(null);
+      }
+    }
     setServerUmwandlungFrei(erg.umwandlungFreigegeben === true);
     if (!erg.ok) {
       setLadeStatus("fehler");
@@ -521,7 +589,7 @@ export function KundenVertraegePanel({
     }
     setGeladenDaten(erg.daten);
     setLadeStatus("geladen");
-  }, [istDemo, hatQuelle, effApiBase]);
+  }, [istDemo, hatQuelle, effApiBase, sperren, freigaben]);
 
   useEffect(() => {
     if (!istDemo && !hatQuelle) laden();

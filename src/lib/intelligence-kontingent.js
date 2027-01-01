@@ -6,9 +6,10 @@
    ohne Rückwirkung), server/lib/intelligence-buchung.mjs und intelligence/credits-vorgaben.mjs.
 
    Streng rein & browserfähig (keine node:-Importe, kein Netz, kein Speicher,
-   keine Buchungs- oder Schreibfunktion). Der Zukauf bleibt hinter allen Sperren
-   deaktiviert (SELBSTBUCHUNG_FREIGEGEBEN = false, ZUSATZPAKET.buchbar = false,
-   FREIGABE_STAND = "geplant").
+   keine Buchungs- oder Schreibfunktion). Der Zukauf bleibt fail-closed gesperrt,
+   solange nicht alle Freigaben ausdrücklich über Server-Status (`freigabenStatus` /
+   `sperren` / `selbstbuchungFreigegeben`) als aktiv übermittelt wurden
+   (Standard: `false`, `ZUSATZPAKET.buchbar = false`, `FREIGABE_STAND = "geplant"`).
    ========================================================================== */
 import {
   PREISVERSION_1219,
@@ -53,10 +54,68 @@ export const ZUKAUF_SPERRGRUENDE = Object.freeze({
 });
 
 /**
+ * Ermittelt `SELBSTBUCHUNG_FREIGEGEBEN` fail-closed aus direktem Boolean,
+ * `sperren`-Objekt oder einer `/api/betreiber/freigaben`-Antwort (`freigabenStatus` / `betreiberFreigaben` / `freigaben`).
+ * Bei `notAus === true`, `integritaetOk === false`, explizitem `false` oder fehlenden Angaben immer `false`.
+ * @param {{ selbstbuchungFreigegeben?: boolean, sperren?: any, freigabenStatus?: any, betreiberFreigaben?: any, freigaben?: any }} [opt]
+ * @returns {boolean}
+ */
+export function selbstbuchungAusStatus(opt = {}) {
+  if (!istObjekt(opt)) return false;
+  if (opt.selbstbuchungFreigegeben === false) return false;
+  const statusQuelle = istObjekt(opt.freigabenStatus)
+    ? opt.freigabenStatus
+    : (istObjekt(opt.betreiberFreigaben)
+      ? opt.betreiberFreigaben
+      : (istObjekt(opt.freigaben) ? opt.freigaben : null));
+  const sperrenQuelle = istObjekt(opt.sperren) ? opt.sperren : null;
+  if (statusQuelle && (statusQuelle.notAus === true || statusQuelle.integritaetOk === false)) return false;
+  if (sperrenQuelle && (sperrenQuelle.notAus === true || sperrenQuelle.integritaetOk === false)) return false;
+
+  const hatStatus = statusQuelle !== null && (
+    istObjekt(statusQuelle.schalter)
+    || Object.prototype.hasOwnProperty.call(statusQuelle, "SELBSTBUCHUNG_FREIGEGEBEN")
+  );
+  const hatSperren = sperrenQuelle !== null
+    && Object.prototype.hasOwnProperty.call(sperrenQuelle, "SELBSTBUCHUNG_FREIGEGEBEN");
+
+  if (!hatStatus && !hatSperren) return opt.selbstbuchungFreigegeben === true;
+
+  let aktiv = true;
+  if (hatStatus) {
+    if (istObjekt(statusQuelle.schalter)) {
+      const eintrag = statusQuelle.schalter.SELBSTBUCHUNG_FREIGEGEBEN;
+      aktiv = aktiv && (
+        eintrag === true
+        || (istObjekt(eintrag) && eintrag.aktiv === true && eintrag.freigegeben !== false && eintrag.wert !== false)
+      );
+    } else {
+      aktiv = aktiv && statusQuelle.SELBSTBUCHUNG_FREIGEGEBEN === true;
+    }
+  }
+  if (hatSperren) {
+    aktiv = aktiv && sperrenQuelle.SELBSTBUCHUNG_FREIGEGEBEN === true;
+  }
+  return aktiv;
+}
+
+function freigabeOptionenAus(o) {
+  return {
+    selbstbuchungFreigegeben: selbstbuchungAusStatus(o),
+    ...(istObjekt(o.freigabe) ? { freigabe: o.freigabe } : {}),
+    ...(istObjekt(o.zusatzpaket) ? { zusatzpaket: o.zusatzpaket } : {}),
+    ...(istObjekt(o.freigabenStatus) ? { freigabenStatus: o.freigabenStatus } : {}),
+    ...(istObjekt(o.betreiberFreigaben) ? { betreiberFreigaben: o.betreiberFreigaben } : {}),
+    ...(istObjekt(o.freigaben) ? { freigaben: o.freigaben } : {}),
+    ...(istObjekt(o.sperren) ? { sperren: o.sperren } : {}),
+  };
+}
+
+/**
  * Prüft alle Sperren für einen Zukauf von Zusatzcredits (fail closed).
- * Gibt niemals `erlaubt: true`, solange auch nur eine Freigabe fehlt.
- * `selbstbuchungFreigegeben` wird mangels browserfähigem Server-Import standardmäßig auf `false` gesetzt.
- * @param {{ selbstbuchungFreigegeben?: boolean, freigabe?: { intelligence?: string, creditZusatzpaket?: string }, zusatzpaket?: { buchbar?: boolean } }} [opt]
+ * Gibt niemals `erlaubt: true`, solange auch nur eine Freigabe fehlt oder Not-Aus aktiv ist.
+ * Ohne Server-Status bleibt `selbstbuchungFreigegeben` standardmäßig `false`.
+ * @param {{ selbstbuchungFreigegeben?: boolean, sperren?: any, freigabenStatus?: any, betreiberFreigaben?: any, freigaben?: any, freigabe?: { intelligence?: string, creditZusatzpaket?: string }, zusatzpaket?: { buchbar?: boolean } }} [opt]
  * @returns {{ erlaubt: boolean, gruende: string[] }}
  */
 export function zukaufGuard(opt = {}) {
@@ -64,7 +123,7 @@ export function zukaufGuard(opt = {}) {
   const freigabe = istObjekt(o.freigabe) ? o.freigabe : FREIGABE_STAND;
   const zp = istObjekt(o.zusatzpaket) ? o.zusatzpaket : ZUSATZPAKET;
   const gruende = [];
-  if (o.selbstbuchungFreigegeben !== true) gruende.push(ZUKAUF_SPERRGRUENDE.selbstbuchung);
+  if (selbstbuchungAusStatus(o) !== true) gruende.push(ZUKAUF_SPERRGRUENDE.selbstbuchung);
   if (zp.buchbar !== true) gruende.push(ZUKAUF_SPERRGRUENDE.zusatzpaket);
   if (freigabe.creditZusatzpaket !== "buchbar") gruende.push(ZUKAUF_SPERRGRUENDE.freigabePaket);
   if (freigabe.intelligence !== "buchbar") gruende.push(ZUKAUF_SPERRGRUENDE.freigabeIntelligence);
@@ -75,15 +134,17 @@ export function zukaufGuard(opt = {}) {
  * Lesende Tarif- und Zusatzpaket-Vorschau aus `server/lib/preise.mjs` (Standard: „2026-12-19“).
  * Interne Größen (API-Budget) werden nur bei ausdrücklichem `mitInternBudget: true` ausgegeben.
  * @param {string} [versionId]
- * @param {{ mitInternBudget?: boolean, selbstbuchungFreigegeben?: boolean }} [opt]
+ * @param {{ mitInternBudget?: boolean, selbstbuchungFreigegeben?: boolean, sperren?: any, freigabenStatus?: any, betreiberFreigaben?: any, freigaben?: any, freigabe?: { intelligence?: string, creditZusatzpaket?: string }, zusatzpaket?: { buchbar?: boolean, status?: string } }} [opt]
  */
 export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {}) {
   const o = istObjekt(opt) ? opt : {};
   const v = preisversion(versionId);
   const mitIntern = o.mitInternBudget === true;
-  const guard = zukaufGuard({ selbstbuchungFreigegeben: o.selbstbuchungFreigegeben === true });
-  const intelStufe = FREIGABE_STAND.intelligence;
-  const paketStufe = FREIGABE_STAND.creditZusatzpaket;
+  const freigabe = istObjekt(o.freigabe) ? o.freigabe : FREIGABE_STAND;
+  const zpMeta = istObjekt(o.zusatzpaket) ? o.zusatzpaket : ZUSATZPAKET;
+  const guard = zukaufGuard(freigabeOptionenAus(o));
+  const intelStufe = freigabe.intelligence || FREIGABE_STAND.intelligence;
+  const paketStufe = freigabe.creditZusatzpaket || FREIGABE_STAND.creditZusatzpaket;
   const zp = v.creditZusatzpaket;
   const zusatzMoeglich = !!zp && typeof zp.apiBudgetErhoehung === "number" && Number.isFinite(zp.apiBudgetErhoehung) && zp.apiBudgetErhoehung > 0;
   const warnstufen = Array.isArray(v.intelligenceWarnstufen) && v.intelligenceWarnstufen.length > 0
@@ -106,7 +167,7 @@ export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {
     version: v.id,
     gueltigAb: v.gueltigAb,
     nurLesend: true,
-    buchbar: false,
+    buchbar: guard.erlaubt,
     tarifStufe: intelStufe,
     tarifHinweis: KONTINGENT_STUFEN_HINWEIS[intelStufe] || KONTINGENT_STUFEN_HINWEIS.geplant,
     paketStufe,
@@ -126,8 +187,8 @@ export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {
       credits: zp.credits,
       preisNetto: zp.preis,
       verfuegbarInVersion: zusatzMoeglich,
-      status: ZUSATZPAKET.status,
-      buchbar: false,
+      status: zpMeta.status || ZUSATZPAKET.status,
+      buchbar: zpMeta.buchbar === true && guard.erlaubt,
       ...(mitIntern && zusatzMoeglich ? { apiBudgetErhoehungNetto: zp.apiBudgetErhoehung } : {}),
     } : null,
     nachbuchungen,
@@ -141,11 +202,12 @@ export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {
  * ohne Betrieb (`null`) wird die verbindliche Version „2026-12-19“ als Angebotsvorschau gezeigt.
  * @param {any} m Betrieb oder null
  * @param {string} monat JJJJ-MM
- * @param {{ verbrauchtCredits?: number, verbrauchtMikroEuro?: number, aktionCredits?: number, mitInternBudget?: boolean, selbstbuchungFreigegeben?: boolean }} [opt]
+ * @param {{ verbrauchtCredits?: number, verbrauchtMikroEuro?: number, aktionCredits?: number, mitInternBudget?: boolean, selbstbuchungFreigegeben?: boolean, sperren?: any, freigabenStatus?: any, betreiberFreigaben?: any, freigaben?: any, freigabe?: any, zusatzpaket?: any }} [opt]
  */
 export function kontingentVorschau(m, monat, opt = {}) {
   const o = istObjekt(opt) ? opt : {};
-  const guard = zukaufGuard({ selbstbuchungFreigegeben: o.selbstbuchungFreigegeben === true });
+  const freigabeOpt = freigabeOptionenAus(o);
+  const guard = zukaufGuard(freigabeOpt);
   if (typeof monat !== "string" || !MONAT.test(monat)) {
     return { ok: false, grund: "monat-ungueltig", zukaufMoeglich: false, sperre: guard };
   }
@@ -159,7 +221,7 @@ export function kontingentVorschau(m, monat, opt = {}) {
   }
   const preisvorschau = intelligencePreisvorschau(versionId, {
     mitInternBudget: o.mitInternBudget === true,
-    selbstbuchungFreigegeben: o.selbstbuchungFreigegeben === true,
+    ...freigabeOpt,
   });
   const gebucht = m && typeof m === "object" ? intelligenceImMonat(versionId, m, monat) : null;
   const verbrauchtRaw = o.verbrauchtCredits === undefined ? 0 : o.verbrauchtCredits;
@@ -244,7 +306,7 @@ export function kontingentVorschau(m, monat, opt = {}) {
     anteilProzent: Math.min(100, Math.round(anteil * 100)),
     warnstufe: warnstufe(anteil, preisvorschau.warnstufen),
     vorab,
-    zukaufMoeglich: false,
+    zukaufMoeglich: zusatzSperren.length === 0,
     zukaufSperrgruende: zusatzSperren,
     preisvorschau,
   };
@@ -252,15 +314,15 @@ export function kontingentVorschau(m, monat, opt = {}) {
 
 /**
  * Unverbindliche, rein lesende Preisvorschau eines Credit-Zukaufs über `preisRechnen` (keine zweite Arithmetik).
- * Führt niemals eine Buchung aus; liefert immer `nurVorschau: true, buchbar: false, ausfuehrbar: false`.
+ * Führt niemals eine Buchung aus (`nurVorschau: true, ausfuehrbar: false`); `buchbar` spiegelt nur den Guard-Status (Standard: `false`).
  * @param {any} m Betrieb
  * @param {string} monat JJJJ-MM
  * @param {number} [anzahl]
- * @param {{ selbstbuchungFreigegeben?: boolean }} [opt]
+ * @param {{ selbstbuchungFreigegeben?: boolean, sperren?: any, freigabenStatus?: any, betreiberFreigaben?: any, freigaben?: any, freigabe?: any, zusatzpaket?: any }} [opt]
  */
 export function zukaufVorschauRechnen(m, monat, anzahl = 1, opt = {}) {
   const o = istObjekt(opt) ? opt : {};
-  const guard = zukaufGuard({ selbstbuchungFreigegeben: o.selbstbuchungFreigegeben === true });
+  const guard = zukaufGuard(freigabeOptionenAus(o));
   const basis = { nurVorschau: true, buchbar: false, ausfuehrbar: false, sperre: guard };
   if (!m || typeof m !== "object") return { ok: false, grund: "betrieb-fehlt", ...basis };
   if (typeof monat !== "string" || !MONAT.test(monat)) return { ok: false, grund: "monat-ungueltig", ...basis };
@@ -303,6 +365,7 @@ export function zukaufVorschauRechnen(m, monat, anzahl = 1, opt = {}) {
   return {
     ok: true,
     ...basis,
+    buchbar: guard.erlaubt,
     version: versionId,
     monat,
     anzahl,
@@ -312,6 +375,6 @@ export function zukaufVorschauRechnen(m, monat, anzahl = 1, opt = {}) {
     aufpreisNetto: Math.round((neu.festbetrag - alt.festbetrag) * 100) / 100,
     nichtRabattfaehig: true,
     sperrgruende: [...guard.gruende],
-    hinweis: `Unverbindliche Vorschau (nicht buchbar): ${anzahl} × ${zp.credits} Zusatzcredits für ${monat} (+${(anzahl * einzelBetrag).toFixed(2).replace(".", ",")} € netto, nicht rabattfähig, kein Übertrag).`,
+    hinweis: `Unverbindliche Vorschau (${guard.erlaubt ? "freigegeben, reine Preisvorschau" : "nicht buchbar"}): ${anzahl} × ${zp.credits} Zusatzcredits für ${monat} (+${(anzahl * einzelBetrag).toFixed(2).replace(".", ",")} € netto, nicht rabattfähig, kein Übertrag).`,
   };
 }

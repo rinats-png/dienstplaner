@@ -75,24 +75,50 @@ function paketUmfangErgaenzen(w) {
   } : w.pakete;
 }
 
-function hatOffenesBuchungsGate(obj) {
-  return !!obj && typeof obj === "object" && (
-    (obj.buchungAktiv !== undefined && obj.buchungAktiv !== false)
-    || (obj.buchung_aktiv !== undefined && obj.buchung_aktiv !== false)
-    || (obj.SELBSTBUCHUNG_FREIGEGEBEN !== undefined && obj.SELBSTBUCHUNG_FREIGEGEBEN !== false)
-  );
+/**
+ * Ermittelt die kommerziellen Buchungsschalter dynamisch aus Umgebung/Optionen (streng fail-closed, Default `false`).
+ * Bei `CENTRIC_BETREIBER_FREIGABEN_NOTAUS === "true"` oder `opt.notAus === true` bleiben beide Schalter immer `false`.
+ * @param {Record<string, string | undefined>} [env]
+ * @param {{ buchungAktiv?: boolean, selbstbuchungFreigegeben?: boolean, notAus?: boolean }} [opt]
+ */
+export function buchungsGatesAusUmgebung(env = process.env, opt = {}) {
+  const e = env && typeof env === "object" ? env : {};
+  const o = opt && typeof opt === "object" ? opt : {};
+  const notAus = e.CENTRIC_BETREIBER_FREIGABEN_NOTAUS === "true" || o.notAus === true;
+  if (notAus) {
+    return Object.freeze({ buchungAktiv: false, selbstbuchungFreigegeben: false, notAus: true });
+  }
+  const buchungAktiv = o.buchungAktiv !== undefined
+    ? o.buchungAktiv === true
+    : e.CENTRIC_BUCHUNG_AKTIV === "true";
+  const selbstbuchungFreigegeben = o.selbstbuchungFreigegeben !== undefined
+    ? o.selbstbuchungFreigegeben === true
+    : e.CENTRIC_SELBSTBUCHUNG_FREIGABE === "true";
+  return Object.freeze({ buchungAktiv, selbstbuchungFreigegeben, notAus: false });
+}
+
+function hatOffenesBuchungsGate(obj, gates = {}) {
+  if (!obj || typeof obj !== "object") return false;
+  const buchungErlaubt = gates.notAus !== true && gates.buchungAktiv === true;
+  const selbstbuchungErlaubt = gates.notAus !== true && gates.selbstbuchungFreigegeben === true;
+  const buchungFeldOffen = (wert) => wert !== undefined && wert !== false && !(buchungErlaubt && wert === true);
+  const selbstbuchungFeldOffen = (wert) => wert !== undefined && wert !== false && !(selbstbuchungErlaubt && wert === true);
+  return buchungFeldOffen(obj.buchungAktiv)
+    || buchungFeldOffen(obj.buchung_aktiv)
+    || selbstbuchungFeldOffen(obj.SELBSTBUCHUNG_FREIGEGEBEN);
 }
 
 /** Validiert & baut Website-Preisdaten aus einem öffentlichen Snapshot-Objekt (`oeffentlichenSnapshotErstellen`). */
-export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
+export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id), opt = {}) {
   if (!snapshotDaten || typeof snapshotDaten !== "object" || Array.isArray(snapshotDaten)) {
     throw new Error("Snapshot-Daten fehlen oder sind kein Objekt.");
   }
-  if (hatOffenesBuchungsGate(snapshotDaten)) {
+  const gates = buchungsGatesAusUmgebung(process.env, opt);
+  if (hatOffenesBuchungsGate(snapshotDaten, gates)) {
     throw new Error("Snapshot abgelehnt: buchungAktiv/buchung_aktiv muss false bleiben.");
   }
   const quelle = snapshotDaten.snapshot && typeof snapshotDaten.snapshot === "object" ? snapshotDaten.snapshot : snapshotDaten;
-  if (hatOffenesBuchungsGate(quelle) || (Array.isArray(quelle.support) && quelle.support.some((s) => hatOffenesBuchungsGate(s)))) {
+  if (hatOffenesBuchungsGate(quelle, gates) || (Array.isArray(quelle.support) && quelle.support.some((s) => hatOffenesBuchungsGate(s, gates)))) {
     throw new Error("Snapshot abgelehnt: buchungAktiv/buchung_aktiv muss false bleiben.");
   }
   /* Fail-closed: verbotene/vertrauliche Schlüssel sowohl im Hüll- als auch im Inhalts-Snapshot sofort ablehnen. */
@@ -101,8 +127,13 @@ export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_
   const paketeMap = snapshotPaketeMapErstellen(quelle.pakete);
   const validiert = oeffentlichenSnapshotErstellen({ ...quelle, pakete: paketeMap });
   pruefeKeineLecks(validiert);
+  const effBuchungAktiv = gates.buchungAktiv === true
+    && gates.selbstbuchungFreigegeben === true
+    && quelle.buchungAktiv === true;
   return {
-    _hinweis: "Erzeugt aus validiertem öffentlichem Preis-Snapshot (oeffentlichenSnapshotErstellen, buchungAktiv: false). Nicht von Hand ändern.",
+    _hinweis: effBuchungAktiv
+      ? "Erzeugt aus validiertem öffentlichem Preis-Snapshot (oeffentlichenSnapshotErstellen, buchungAktiv: true)."
+      : "Erzeugt aus validiertem öffentlichem Preis-Snapshot (oeffentlichenSnapshotErstellen, buchungAktiv: false). Nicht von Hand ändern.",
     ...validiert,
     tarife: { stufe: freigabe.grundtarife, alsPreis: freigabe.grundtarife === "freigegeben" || freigabe.grundtarife === "buchbar", liste: validiert.tarife },
     pakete: paketUmfangErgaenzen({
@@ -114,16 +145,18 @@ export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_
         })),
       }),
     }),
-    buchungAktiv: false,
+    buchungAktiv: effBuchungAktiv,
   };
 }
 
 /** Die Daten der Website: Ableitung der Preisquelle plus Leistungszeilen der Tarife. Die Argumente nur für Prüfungen
  *  (Gegenproben mit freigegebenen Blöcken); erzeugt wird immer mit dem echten Stand.
- *  @param {any} [freigabe] @param {(id: string) => number} [zustand] */
-export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
+ *  @param {any} [freigabe] @param {(id: string) => number} [zustand] @param {{ buchungAktiv?: boolean, selbstbuchungFreigegeben?: boolean, notAus?: boolean }} [opt] */
+export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id), opt = {}) {
   /* P27-5 / L-P1-03: Validierung gegen denselben Snapshot-Builder (`oeffentlichenSnapshotErstellen`) ohne Änderung
      des byte-exakten Standardformats von website/preise.json. */
+  const gates = buchungsGatesAusUmgebung(process.env, opt);
+  const effBuchungAktiv = gates.buchungAktiv === true && gates.selbstbuchungFreigegeben === true;
   const snapCheck = oeffentlichenSnapshotErstellen(preisversion(AKTUELLE_PREISVERSION));
   pruefeKeineLecks(snapCheck);
   const w = websitePreise(freigabe, zustand);
@@ -134,6 +167,7 @@ export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => p
       + "FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
     ...w,
     pakete,
+    ...(effBuchungAktiv ? { buchungAktiv: true } : {}),
   };
 }
 
@@ -151,10 +185,12 @@ function tarifVorschauHinweis(t, w, anrechnung) {
 }
 
 /** Erzeugt website/tarife-vorschau.json konsistent aus derselben Quelle (server/lib/preise.mjs) inkl. pakete & support.
- *  Strikt leckfrei und mit buchungAktiv: false (keine Drift gegenüber website/preise.json).
- *  @param {any} [freigabe] @param {(id: string) => number} [zustand] */
-export function websiteTarifVorschauDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
-  const w = websitePreisDaten(freigabe, zustand);
+ *  Strikt leckfrei und fail-closed (Standard `buchungAktiv: false`, dynamisch nur bei expliziten Env-/Opt-Flags ohne Not-Aus).
+ *  @param {any} [freigabe] @param {(id: string) => number} [zustand] @param {{ buchungAktiv?: boolean, selbstbuchungFreigegeben?: boolean, notAus?: boolean }} [opt] */
+export function websiteTarifVorschauDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id), opt = {}) {
+  const gates = buchungsGatesAusUmgebung(process.env, opt);
+  const effBuchungAktiv = gates.buchungAktiv === true && gates.selbstbuchungFreigegeben === true;
+  const w = websitePreisDaten(freigabe, zustand, opt);
   const v = preisversion(w.version);
   const anrechnung = typeof v.inklusivAnrechnung === "number" ? v.inklusivAnrechnung : null;
   const jv = w.rabatte.jahresvorauszahlungProzent;
@@ -162,11 +198,15 @@ export function websiteTarifVorschauDaten(freigabe = FREIGABE_STAND, zustand = (
   const abPreisText = w.individual.grund.toLocaleString("de-DE");
   const abMa = w.individuellAb.aktiveMitarbeiter;
   const vorschau = {
-    _hinweis: `Geplantes Angebot zum Kundenstart auf Basis der Preisversion ${w.version} (erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs). Kostenpflichtige Online-Buchung bleibt deaktiviert.`,
-    status: "geplant",
+    _hinweis: effBuchungAktiv
+      ? `Angebot auf Basis der Preisversion ${w.version} (erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs). Online-Buchung gemäß Umgebung/Flag freigegeben.`
+      : `Geplantes Angebot zum Kundenstart auf Basis der Preisversion ${w.version} (erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs). Kostenpflichtige Online-Buchung bleibt deaktiviert.`,
+    status: effBuchungAktiv ? "buchbar" : "geplant",
     preisversion: w.version,
-    buchungAktiv: false,
-    buchungHinweis: "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss. Alle Beträge netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).",
+    buchungAktiv: effBuchungAktiv,
+    buchungHinweis: effBuchungAktiv
+      ? "Kostenpflichtige Online-Buchung ist gemäß aktiver Betreiberfreigabe (BUCHUNG_AKTIV + SELBSTBUCHUNG_FREIGEGEBEN) freigegeben. Alle Beträge netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland)."
+      : "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss. Alle Beträge netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).",
     zusatzPlanerNetto: w.zusatzPlaner.preis,
     zusatzStandortNetto: w.zusatzStandort.preis,
     zusatzBetriebsleiterNetto: w.zusatzBetriebsleiter.preis,
@@ -227,7 +267,7 @@ export function websiteTarifVorschauDaten(freigabe = FREIGABE_STAND, zustand = (
     },
     grosskundenHinweis: `Ab ${abMa} aktiven Mitarbeitenden: CENTRIC ${w.individual.name} (ab ${abPreisText} €/Mon., Preis auf Anfrage). Zusätzliche Standorte ${w.zusatzStandort.preis} €, Zusatz-Planer ${w.zusatzPlaner.preis} €, Zusatz-Betriebsleiter ${w.zusatzBetriebsleiter.preis} € netto/Monat zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).`,
   };
-  if (hatOffenesBuchungsGate(vorschau)) {
+  if (hatOffenesBuchungsGate(vorschau, gates)) {
     throw new Error("website/tarife-vorschau.json Sperre: buchungAktiv muss false bleiben.");
   }
   pruefeKeineLecks(vorschau);
@@ -240,8 +280,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const snapArg = process.argv.find((a) => a.startsWith("--snapshot="));
   const nurVorschau = process.argv.includes("--vorschau");
   const pruefen = process.argv.includes("--pruefen");
+  const cliOpt = {
+    ...(process.argv.includes("--buchung-aktiv") ? { buchungAktiv: true } : {}),
+    ...(process.argv.includes("--selbstbuchung-freigegeben") ? { selbstbuchungFreigegeben: true } : {}),
+  };
   if (snapArg) {
-    const soll = alsText(websitePreisDatenAusSnapshot(JSON.parse(readFileSync(path.resolve(snapArg.slice("--snapshot=".length)), "utf8"))));
+    const soll = alsText(websitePreisDatenAusSnapshot(JSON.parse(readFileSync(path.resolve(snapArg.slice("--snapshot=".length)), "utf8")), FREIGABE_STAND, (id) => paketZustand(id), cliOpt));
     if (pruefen) {
       let ist = "";
       try { ist = readFileSync(ZIEL, "utf8"); } catch { /* fehlt */ }
@@ -253,10 +297,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   } else {
     const ziele = nurVorschau
-      ? [[ZIEL_VORSCHAU, alsText(websiteTarifVorschauDaten()), "website/tarife-vorschau.json"]]
+      ? [[ZIEL_VORSCHAU, alsText(websiteTarifVorschauDaten(FREIGABE_STAND, (id) => paketZustand(id), cliOpt)), "website/tarife-vorschau.json"]]
       : [
-        [ZIEL, alsText(websitePreisDaten()), "website/preise.json"],
-        [ZIEL_VORSCHAU, alsText(websiteTarifVorschauDaten()), "website/tarife-vorschau.json"],
+        [ZIEL, alsText(websitePreisDaten(FREIGABE_STAND, (id) => paketZustand(id), cliOpt)), "website/preise.json"],
+        [ZIEL_VORSCHAU, alsText(websiteTarifVorschauDaten(FREIGABE_STAND, (id) => paketZustand(id), cliOpt)), "website/tarife-vorschau.json"],
       ];
     if (pruefen) {
       let fehler = false;

@@ -41,6 +41,48 @@ function sperrenNormalisieren(sperrenRoh) {
   return basis;
 }
 
+function schalterEintragAktiv(wert) {
+  if (wert === true) return true;
+  if (istObjekt(wert)) {
+    return wert.aktiv === true && wert.freigegeben !== false && wert.wert !== false;
+  }
+  return false;
+}
+
+function sperrenAusFreigaben(freigabenRoh) {
+  if (!istObjekt(freigabenRoh)) return null;
+  if (freigabenRoh.notAus === true || freigabenRoh.integritaetOk === false) {
+    return { ...SPERREN_STANDARD };
+  }
+  if (istObjekt(freigabenRoh.schalter)) {
+    const basis = { ...SPERREN_STANDARD };
+    for (const k of Object.keys(SPERREN_STANDARD)) {
+      basis[k] = schalterEintragAktiv(freigabenRoh.schalter[k]);
+    }
+    for (const [k, v] of Object.entries(freigabenRoh.schalter)) {
+      if (/^AUTO_[A-Z0-9_]+_LIVE_FREIGEGEBEN$/.test(k)) {
+        basis[k] = schalterEintragAktiv(v);
+      }
+    }
+    return basis;
+  }
+  return sperrenNormalisieren(freigabenRoh);
+}
+
+function sperrenQuellenZusammenfuehren(sperrenRoh, freigabenRoh) {
+  const a = istObjekt(sperrenRoh) ? sperrenNormalisieren(sperrenRoh) : null;
+  const b = istObjekt(freigabenRoh) ? sperrenAusFreigaben(freigabenRoh) : null;
+  if (a && b) {
+    const ergebnis = { ...SPERREN_STANDARD };
+    const schluessel = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const k of schluessel) {
+      ergebnis[k] = a[k] === true && b[k] === true;
+    }
+    return ergebnis;
+  }
+  return a || b || null;
+}
+
 function istLiveGesperrt(sperren) {
   const s = istObjekt(sperren) ? sperren : SPERREN_STANDARD;
   for (const k of Object.keys(SPERREN_STANDARD)) {
@@ -130,14 +172,20 @@ function entwicklungAusMonaten(monate) {
 
 function normalisiereDaten(eingang) {
   const roh = istObjekt(eingang) ? eingang : {};
-  const d = istObjekt(roh.daten) ? { ...roh.daten, sperren: roh.sperren ?? roh.daten.sperren } : roh;
+  const d = istObjekt(roh.daten)
+    ? {
+      ...roh.daten,
+      sperren: roh.sperren ?? roh.daten.sperren,
+      freigaben: roh.freigaben ?? roh.daten.freigaben,
+    }
+    : roh;
   const prognose = istObjekt(d.prognose) ? d.prognose : {};
   const vertragsprognose = istObjekt(d.vertragsprognose) ? d.vertragsprognose : {};
   const fakturiert = istObjekt(d.fakturiert) ? d.fakturiert : {};
   const zahlung = istObjekt(d.zahlungseingang) ? d.zahlungseingang : {};
   const forderungen = istObjekt(d.forderungen) ? d.forderungen : {};
   const vertraege = istObjekt(d.vertraege) ? d.vertraege : {};
-  const sperrenRoh = istObjekt(d.sperren) ? d.sperren : {};
+  const aufgeloesteSperren = sperrenQuellenZusammenfuehren(d.sperren, d.freigaben);
   const zeitraumAusGrenzen = (typeof d.zeitraumVon === "string" && typeof d.zeitraumBis === "string" && d.zeitraumVon && d.zeitraumBis)
     ? `${d.zeitraumVon} bis ${d.zeitraumBis}`
     : "";
@@ -170,7 +218,8 @@ function normalisiereDaten(eingang) {
     pilotListe: Array.isArray(d.pilotListe) ? d.pilotListe.filter(istObjekt) : [],
     handlungenListe: Array.isArray(d.handlungenListe) ? d.handlungenListe.filter(istObjekt) : [],
     zeitraum: typeof d.zeitraum === "string" && d.zeitraum.trim() ? d.zeitraum.trim() : zeitraumAusGrenzen,
-    sperren: sperrenNormalisieren(sperrenRoh),
+    sperren: aufgeloesteSperren || { ...SPERREN_STANDARD },
+    hatSperrenQuelle: aufgeloesteSperren !== null,
   };
 }
 
@@ -191,6 +240,8 @@ function fordAnzahl(betrag, anzahl) {
 export function AbrechnungDashboard({
   daten = null,
   initialDaten = null,
+  sperren: sperrenProp = null,
+  freigaben = null,
   demo = false,
   headers = null,
   stichtag = "",
@@ -202,6 +253,7 @@ export function AbrechnungDashboard({
   const hatQuelle = quelle !== null && quelle !== undefined;
   const effApiBase = sichereApiBase(apiBase);
   const [zustand, setZustand] = useState(() => (hatQuelle ? normalisiereDaten(quelle) : null));
+  const [serverFreigaben, setServerFreigaben] = useState(null);
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : (hatQuelle ? "geladen" : "bereit"));
   const [fehler, setFehler] = useState(null);
 
@@ -224,13 +276,28 @@ export function AbrechnungDashboard({
       if (!res.ok || !json || json.ok === false) {
         throw new Error((json && json.fehler) || "Abrechnungs-Dashboard konnte nicht geladen werden.");
       }
-      setZustand(normalisiereDaten(json));
+      const normalisiert = normalisiereDaten(json);
+      setZustand(normalisiert);
+      if (!normalisiert.hatSperrenQuelle && sperrenProp === null && freigaben === null) {
+        try {
+          const frRes = await fetch("/api/betreiber/freigaben", {
+            headers: sitzungsKopf(headersRef.current),
+            credentials: "same-origin",
+          });
+          const frJson = frRes && frRes.ok ? await frRes.json().catch(() => null) : null;
+          setServerFreigaben(frJson && frJson.ok !== false ? frJson : null);
+        } catch {
+          setServerFreigaben(null);
+        }
+      } else {
+        setServerFreigaben(null);
+      }
       setLadeStatus("geladen");
     } catch (e) {
       setLadeStatus("fehler");
       setFehler((e && e.message) || "Abrechnungs-Dashboard konnte nicht geladen werden.");
     }
-  }, [istDemo, hatQuelle, effApiBase, anzeigeStichtag]);
+  }, [istDemo, hatQuelle, effApiBase, anzeigeStichtag, sperrenProp, freigaben]);
 
   useEffect(() => {
     if (!istDemo && !hatQuelle) laden();
@@ -238,7 +305,10 @@ export function AbrechnungDashboard({
 
   const ansicht = hatQuelle ? normalisiereDaten(quelle) : (zustand || normalisiereDaten(null));
   const hatDaten = hatQuelle || zustand !== null;
-  const sperren = ansicht.sperren;
+  const propSperren = sperrenQuellenZusammenfuehren(sperrenProp, freigaben);
+  const sperren = propSperren
+    || (ansicht.hatSperrenQuelle ? ansicht.sperren : sperrenAusFreigaben(serverFreigaben))
+    || { ...SPERREN_STANDARD };
   const liveGesperrt = istLiveGesperrt(sperren);
 
   return (
