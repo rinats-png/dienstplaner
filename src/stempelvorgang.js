@@ -36,7 +36,11 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
       const k = `${pid}|${heuteBerlin(am)}`;
       if (!t[k]) t[k] = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true, ...last };
       /* Zweites Paar am geteilten Dienst (W56 D-2): angeboten wird es nur, wenn der Server es annimmt. */
-      else if (t[k].start && t[k].ende && !t[k].abschnitt2) t[k] = { ...t[k], abschnitt2: { start: zeit, startAm: ev.erfasstAm }, vorlaeufig: true, ...last };
+      else if (t[k].start && t[k].ende && !t[k].abschnitt2) {
+        /* Die Stempeluhr liest beim offenen zweiten Abschnitt auch über Mitternacht nur abschnitt2. */
+        const abschnitt2 = { start: zeit, startAm: ev.erfasstAm, vorlaeufig: true, ...last };
+        t[k] = { ...t[k], abschnitt2, vorlaeufig: true, ...last };
+      }
     } else {
       const k = `${pid}|${typeof ev.datum === "string" && ev.datum ? ev.datum : heuteBerlin(am)}`;
       const e = t[k];
@@ -44,7 +48,10 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
          zweiten Ausstempelns damit vor (pauseVorgabe), statt die erste Angabe still durch die Pause der Dienstart zu ersetzen. */
       const pz = typeof ev.pause === "number" && Number.isFinite(ev.pause) ? { pause: ev.pause } : {};
       if (e && e.start && !e.ende) t[k] = { ...e, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...pz, ...last };
-      else if (e && offenerBeginn(e)) t[k] = { ...e, abschnitt2: { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm }, vorlaeufig: true, ...last };
+      else if (e && offenerBeginn(e)) {
+        const abschnitt2 = { ...e.abschnitt2, ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...pz, ...last };
+        t[k] = { ...e, abschnitt2, vorlaeufig: true, ...last };
+      }
       else if (!e) t[k] = { ende: zeit, endeAm: ev.erfasstAm, vorlaeufig: true, ...last };
     }
   }
@@ -253,7 +260,12 @@ export function stempelWarteMeldung(art, r) {
 export function pufferZustandText(ev) {
   if (!ev) return "";
   if (ev.zustand === "wartet") return wartetWegenLast(ev) ? VORLAEUFIG_LAST : wartetWegenStoerung(ev) ? VORLAEUFIG_STOERUNG : VORLAEUFIG_OFFLINE;
-  if (ev.zustand === "bestaetigt") return "übertragen";      // Quittung des Servers, keine Prüfung der Zeit
+  if (ev.zustand === "bestaetigt") {
+    /* Bei mehreren Quittungen nennt die Sammelmeldung nur den letzten Stempel. */
+    const markierungen = ev.quittung?.markierungen;
+    return Array.isArray(markierungen) && markierungen.includes("KONFLIKT")
+      ? `übertragen · ${MARKIERUNG_TEXT.KONFLIKT}` : "übertragen";
+  }
   if (ev.zustand === "abgelehnt") return `abgelehnt: ${(ev.fehler && ev.fehler.grund) || "ohne Angabe"}`;
   return "";
 }
