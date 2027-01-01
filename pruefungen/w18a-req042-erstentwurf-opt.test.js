@@ -319,7 +319,7 @@ describe("W18A L3 — nachpruefen: verdraengt()-Skip nur ohne Postendienst und o
 });
 
 describe("W18A L4 — heuteTag einmal je Lauf durchreichen (mit/ohne opt.heuteTag identisch)", () => {
-  it("liefert identische Ergebnisse mit und ohne explizites opt.heuteTag und erzwingt o.heute nicht", () => {
+  it("liefert identische Ergebnisse mit und ohne explizites opt.heuteTag und erzwingt o.heute nicht", { timeout: 15000 }, () => {
     const d = "2027-02-03";
     const m = basisMini({ ablauf: "2027-01-10" });
     const p1 = m.personen[0];

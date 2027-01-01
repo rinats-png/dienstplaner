@@ -1204,7 +1204,7 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
       try {
         const bis = Date.now() + 50_000;
         const abbruch = () => beendet;
-        await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis, abbruch });
+        await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: bis, abbruch });
         await preisErinnerungen(getStore({ name: "centric", consistency: "strong" }), { bis, abbruch });
       }
       catch (e) { console.error("Zustell-Warteschlange fehlgeschlagen:", e && e.message ? e.message : e); }

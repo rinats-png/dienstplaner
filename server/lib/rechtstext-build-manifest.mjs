@@ -26,9 +26,9 @@ const tiefEinfrieren = (wert) => {
 
 export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
   "revision": "R3.9",
-  "pruefsummeAngezeigt": "cb305c35",
-  "angezeigtSha256": "cb305c357e90a18e7e2f0e4301dfa0d9453583a427b7f5975b8764843fd51173",
-  "rechtstextStand": "R3.9-cb305c35",
+  "pruefsummeAngezeigt": "f2941962",
+  "angezeigtSha256": "f294196282ec468c5fb2d2e218c26631d5218437bed88aabd619fb6994b0419d",
+  "rechtstextStand": "R3.9-f2941962",
   "angezeigt": [
     "impressum",
     "datenschutz"
@@ -91,8 +91,8 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "datenschutz": {
       "id": "datenschutz",
       "datei": "rechtliches/datenschutz.md",
-      "bytes": 32594,
-      "sha256": "76cbeef4b4962fd3cf8143d1ed98084cac1dd641e7a11454d130c1215695ad5b",
+      "bytes": 32789,
+      "sha256": "ab248360b5f75f344ada7a134806e9bcd27e29d982403f49e1cba6c7f5924b14",
       "platzhalterFrei": false,
       "offeneMarkenAnzahl": 3,
       "fundstellen": [
@@ -135,8 +135,8 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "avv": {
       "id": "avv",
       "datei": "rechtliches/auftragsverarbeitung.md",
-      "bytes": 37279,
-      "sha256": "3b2f36cdff429ac299212ed745acb6794184df6dff7e9b905a269ef0e0969213",
+      "bytes": 37474,
+      "sha256": "a6c94f14ca57671dbbb2307cb2786d761cfa215c889182e06dbb244207231ece",
       "platzhalterFrei": false,
       "offeneMarkenAnzahl": 7,
       "fundstellen": [
@@ -187,8 +187,8 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "vvz": {
       "id": "vvz",
       "datei": "rechtliches/verarbeitungsverzeichnis.md",
-      "bytes": 19441,
-      "sha256": "c819543a9f18a5fda98bc07b23cee5a07771614dbe67ae558c7501ebd1b0c4ae",
+      "bytes": 19636,
+      "sha256": "5d75b3a63b5c2b626e549d4750f5b91b71dfc186ab157a9233907da0862ea6b0",
       "platzhalterFrei": false,
       "offeneMarkenAnzahl": 9,
       "fundstellen": [

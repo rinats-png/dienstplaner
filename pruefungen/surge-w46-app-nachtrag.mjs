@@ -204,8 +204,8 @@ const NACHTRAG_OP09_APP = Object.freeze([
     "      <AnsichtFehlerSchutz kompakt>\n      <Suspense fallback={<AnsichtLadehinweis />}>\n        <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />\n      </Suspense>\n      </AnsichtFehlerSchutz>",
   ],
   [
-    "          hinweise={<>{!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />} <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}",
-    "          hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}",
+    "        {!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />}<MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}",
+    "        <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}",
   ],
   [
     "          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, \"org.edit\")} />}\n          {!istBetreiber && !SP.zugangsdaten()?.demo && <Wartungshinweis key={JSON.stringify([sitz.mandant?.id, sitz.person?.id, sitz.person?.rolle])} />}\n          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />",

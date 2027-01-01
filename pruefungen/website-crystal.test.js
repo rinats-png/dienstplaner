@@ -90,7 +90,7 @@ const bauprobe = MODUS === "lauf" ? it
 const Z5_TEXT_SHA = {
   "impressum.html": "ad62b2bddb16f0ae507dbbf39a9bd3c0017bed3155eb5f90db8532f6bd6ea12a",
   "datenschutz.html": "c10956d901f483b62b9087722b3b5c41b116a89eb7646a65ae8a116514294ec4",
-  "agb.html": "230a6487ad3512b1bf2e1856eed80dbf7980617160c22214c0d45508e65e86cf",
+  "agb.html": "87d6f816fa7a0a2aae826d64fb88344f4e1a4d062f14af79d48a3f021d030414",
   "barrierefreiheit.html": "f0e7861727848b2b0afd723d2d77f94d935185ce607342430067b590602747be",
   "kontakt.html": "9b86979b259a10df577aba9a97e10a3c6cb088a7d13967c3b5ef5568c7603364",
   "sicherheit.html": "94a79f1e9b18f2925e06ff29fcbcc0f9748595da6cb6727baf242f5f49880d48",

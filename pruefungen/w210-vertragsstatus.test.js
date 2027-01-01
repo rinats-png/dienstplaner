@@ -202,7 +202,16 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     // W46/W47: GET (!schreibtU) und POST (unter Raumsperre) lesen je genau einmal, schließen sich aus und schreiben nie.
     expect(annahme.match(/vertragLesen\(store, s\.bestand, betriebU, \{ mitAnker: true \}\)/g)).toHaveLength(2);
     expect(annahme).not.toMatch(/vertragsstatus|vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|bestandSchreiben\(/);
-    const rest = (q.slice(0, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
+    /* OP-09: zahlungsverzugSchreibsperre liest den Vertragsstand ebenfalls genau einmal (VERTRAGSENDE_NUR_LESEN) und schreibt ihn nie. */
+    const vsStart = q.indexOf("async function zahlungsverzugSchreibsperre(");
+    const vsEnde = q.indexOf("async function tarifZugriffPruefen(", vsStart);
+    expect(vsStart).toBeGreaterThan(0);
+    expect(vsEnde).toBeGreaterThan(vsStart);
+    expect(vsEnde).toBeLessThan(n);
+    const vsBlock = q.slice(vsStart, vsEnde);
+    expect(vsBlock.match(/vertragLesen\(store,\s*s\.bestand,\s*String\(mandantId\),\s*\{\s*mitAnker:\s*true\s*\}\)/g)).toHaveLength(1);
+    expect(vsBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
+    const rest = (q.slice(0, vsStart) + q.slice(vsEnde, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
     expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
   });
 });

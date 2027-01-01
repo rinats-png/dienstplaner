@@ -37,7 +37,7 @@ describe("SURGE-W49: Entwurfsstatus & Schutzmarken bleiben erhalten", () => {
     for (const name of ["agb.md", "auftragsverarbeitung.md", "loeschkonzept.md", "impressum.md", "datenschutz.md"]) {
       expect(texte[name], name).toMatch(/Status:\s*ENTWURF/);
     }
-    expect(agb).toMatch(/keine Rechts-(?:oder Produktiv)?freigabe/);
+    expect(agb).toMatch(/keine Rechts-(?: oder Produktiv)?freigabe/);
   });
 
   it("agb.md bleibt ausdrücklich nicht produktiv freigegeben (OP-09)", () => {
