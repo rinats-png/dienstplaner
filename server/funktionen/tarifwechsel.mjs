@@ -69,8 +69,7 @@ import {
 } from "../lib/wachstumsschutz.mjs";
 import { auditDetailsBereinigen } from "../lib/zahlungsadapter.mjs";
 import { zustandErstellen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
-import { ABRECHNUNG_ZUSTAND_KEY, abrechnungZustandValidieren } from "../lib/bank/bank-abgleich.mjs";
-import { ABRECHNUNG_ZUSTAND_SPERRE } from "./abrechnung.mjs";
+import { ABRECHNUNG_ZUSTAND_KEY, ABRECHNUNG_ZUSTAND_SPERRE, abrechnungZustandValidieren } from "../lib/bank/bank-abgleich.mjs";
 
 export const TARIFWECHSEL_ZUSTAND_KEY = "tarifwechsel:zustand";
 export const TARIFWECHSEL_STATUS = Object.freeze({
@@ -1166,7 +1165,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
     const satz = ergebnis.angewendet[upd.index];
     if (satz) {
       satz.buchhaltungMetadatenSync = bhErg.ok === true;
-      if (bhErg.ereignisId) {
+      if ("ereignisId" in bhErg && bhErg.ereignisId) {
         satz.buchhaltungEreignisId = bhErg.ereignisId;
       }
     }

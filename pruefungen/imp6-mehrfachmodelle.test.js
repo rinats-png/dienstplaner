@@ -956,12 +956,14 @@ describe("10. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG am Server (IMP-6 Planwirkun
       delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);
       for (const k of Object.keys(token)) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkung, `ohne AB ${k}`).toBeUndefined();
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+      const [j, m] = heuteBerlin().slice(0, 7).split("-").map(Number);
+      const wirkungsAb = new Date(Date.UTC(j, m, 1)).toISOString().slice(0, 10);
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = wirkungsAb;
       /* W71 P6 (1): ohne Freigabe des Betriebs (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE) kein Beginn (fail-closed), mit ihr der Stichtag. */
       delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE;
       for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkungAb, `ohne Freigabe ${k}`).toBeNull();
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `${raum}/m1=2027-01-01`;
-      for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkungAb, k).toBe("2027-01-01");
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `${raum}/m1=${wirkungsAb}`;
+      for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkungAb, k).toBe(wirkungsAb);
       /* Der Server-Einstieg (daten.mjs → schichtmodell-wirkung.mjs) hat die Quelle gesetzt: die Planrechnung des Servers folgt. */
       expect(FP.schichtmodellWirkungAktiv()).toBe(true);
       for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkung, k).toBe(true);

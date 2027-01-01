@@ -142,6 +142,7 @@ import {
 } from "../lib/abrechnung/betreiber-kpi-export.mjs";
 import {
   ABRECHNUNG_ZUSTAND_KEY,
+  ABRECHNUNG_ZUSTAND_SPERRE,
   abrechnungZustandValidieren,
 } from "../lib/bank/bank-abgleich.mjs";
 
@@ -172,7 +173,7 @@ const UNVERAENDERLICHE_KUNDEN_FELDER = Object.freeze([
 ]);
 
 export const ABRECHNUNG_SPERRE = "@abrechnung";
-export const ABRECHNUNG_ZUSTAND_SPERRE = "@abrechnung-zustand";
+export { ABRECHNUNG_ZUSTAND_SPERRE };
 
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
 export const AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false;
@@ -2243,7 +2244,7 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
     const { ustSatz: vorlageUstSatz, ...vorlageOhneUndefinedUst } = vorlageSauber;
     const rohPreisEingabe = vorlageOhneUndefinedUst.preisEingabe !== undefined
       ? vorlageOhneUndefinedUst.preisEingabe
-      : (abgeleitet && abgeleitet.preisEingabe);
+      : (abgeleitet ? abgeleitet.preisEingabe : undefined);
     const preisEingabeEff = (
       vorlageOhneUndefinedUst.preisBerechnung === undefined
       && vorlageOhneUndefinedUst.positionen === undefined
@@ -2269,7 +2270,7 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
       ...(typeof kunde.endToEndId === "string" && kunde.endToEndId ? { endToEndId: kunde.endToEndId } : {}),
       ...(abgeleitet && abgeleitet.positionen ? { positionen: abgeleitet.positionen } : {}),
       ...vorlageOhneUndefinedUst,
-      ...(preisEingabeEff !== undefined ? { preisEingabe: preisEingabeEff } : {}),
+      ...(preisEingabeEff !== undefined && preisEingabeEff !== null ? { preisEingabe: preisEingabeEff } : {}),
       ...(vorlageUstSatz !== undefined && vorlageUstSatz !== null ? { ustSatz: vorlageUstSatz } : {}),
       ...(betreiberEff !== undefined ? { betreiber: betreiberEff } : {}),
       ...(typeof kunde.vertragId === "string" && kunde.vertragId ? { vertragId: kunde.vertragId } : {}),

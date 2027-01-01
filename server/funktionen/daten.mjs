@@ -82,6 +82,7 @@ import {
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { exportUebergabePruefen } from "../lib/betriebs-richtlinien.mjs";
+import { pilotRichtlinieLesen } from "../lib/pilot-richtlinie-ablage.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
@@ -163,18 +164,6 @@ function sperrenFuerVorschau(raeume, tag) {
   const erst = betriebsMengen[0];
   const alleGleich = betriebsMengen.every((s) => s.size === erst.size && [...s].every((c) => erst.has(c)));
   return alleGleich ? new Set(erst) : undefined;
-}
-
-async function pilotRichtlinieFuerMandant(store, raum, mandantId, mandant = null) {
-  if (raum && mandantId) {
-    const ev = await vertragLesen(store, raum, mandantId, { mitAnker: true });
-    if (!ev.ok) return { fehler: true, grund: ev.grund };
-    if (ev.vertrag && ev.vertrag.pilotRichtlinie) return { profil: ev.vertrag.pilotRichtlinie };
-  }
-  if (mandant && mandant.pilotRichtlinie && typeof mandant.pilotRichtlinie === "object") {
-    return { profil: mandant.pilotRichtlinie };
-  }
-  return null;
 }
 
 function vollausgabeAntragAusAnfrage(req, profil = null) {
@@ -3619,7 +3608,7 @@ async function behandeln(req, context, ctx) {
           }
           let pilotRichtlinieL = null;
           if (rohL && rumpf && rumpf.vorschau !== true) {
-            const prL = await pilotRichtlinieFuerMandant(store, s.bestand, rohL.id, rohL);
+            const prL = await pilotRichtlinieLesen(store, s.bestand, rohL.id, rohL);
             if (prL && prL.fehler) {
               await protokoll("loeschlauf", ks, "fehler", `Vertragsrichtlinie nicht lesbar (${prL.grund})`, wer);
               return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden. Nichts gelöscht.", code: "VERTRAG_UNGUELTIG" }, 503);
@@ -8986,7 +8975,7 @@ async function behandeln(req, context, ctx) {
         ? (s.mandantId ? ((mit.bestand.mandanten || []).find((x) => x && x.id === s.mandantId) || null) : ((mit.bestand.mandanten || []).length === 1 ? mit.bestand.mandanten[0] : null))
         : eigenerMandant(mit.bestand, s);
       const prV = zielMandantV
-        ? await pilotRichtlinieFuerMandant(store, s.bestand, zielMandantV.id, zielMandantV)
+        ? await pilotRichtlinieLesen(store, s.bestand, zielMandantV.id, zielMandantV)
         : null;
       if (prV && prV.fehler) {
         await protokoll("vollausgabe", kennung(req, s), "fehler", `Vertragsrichtlinie nicht lesbar (${prV.grund})`);

@@ -107,9 +107,9 @@ export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCH
   try {
     let registerStand = register;
     let ankerStand = anker;
-    if (REGELREGISTER_WIRKSAM === true && registerStand === null) {
+    if (Boolean(REGELREGISTER_WIRKSAM) && registerStand === null) {
       const gel = await registerLesen(store, { mitAnker: true });
-      if (!gel.ok) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
+      if (gel.ok === false) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
       registerStand = gel.register;
       if (ankerStand === null) ankerStand = await registerAnkerLesen();
     }

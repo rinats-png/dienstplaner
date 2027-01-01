@@ -57,6 +57,7 @@ export { rCodeNormalisieren };
  */
 export const BANK_ABGLEICH_SPEICHER_KEY = "bank:abgleich:konto";
 export const ABRECHNUNG_ZUSTAND_KEY = "abrechnung:buchhaltung:zustand";
+export const ABRECHNUNG_ZUSTAND_SPERRE = "@abrechnung-zustand";
 const ABRECHNUNG_PFLICHTLISTEN = Object.freeze([
   "rechnungen",
   "korrekturBelege",
@@ -1221,6 +1222,8 @@ export async function bankImportVerarbeiten(o) {
     zeit,
     unterbrechenNach: o.unterbrechenNach,
     unterzahlungMaxCent: o.unterzahlungMaxCent,
+    basisZusammenfassung: undefined,
+    basisKlaerungen: undefined,
   });
 }
 

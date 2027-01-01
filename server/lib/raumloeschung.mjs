@@ -501,7 +501,12 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   for (const quellKey of [`bestand:${raum}`, `kern:${raum}`]) {
     let dok = null;
     try { dok = await store.get(quellKey, { type: "json" }); }
-    catch (e) { fehler.push({ schluessel: quellKey, grund: grundVon(e) }); continue; }
+    catch (e) {
+      const msg = e && typeof e.message === "string" ? e.message : "";
+      if (e instanceof SyntaxError || /^Ablage: .*(?:kein gültiger Umschlag|unbekannte Fassung)/.test(msg)) continue;
+      fehler.push({ schluessel: quellKey, grund: grundVon(e) });
+      continue;
+    }
     for (const m of (dok && Array.isArray(dok.mandanten) ? dok.mandanten : [])) {
       if (!m || typeof m !== "object") continue;
       const mid = typeof m.id === "string" ? m.id : (typeof m.id === "number" && Number.isFinite(m.id) ? String(m.id) : "");
@@ -518,8 +523,7 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
     const gueltig64 = (v) => /^[A-Za-z0-9._-]{1,64}$/.test(v) && !v.includes("..");
     const gueltig120 = (v) => /^[A-Za-z0-9_.-]{1,120}$/.test(v) && !v.includes("..");
     try {
-      const { praefixFuer } = await import("./intelligence/quarantaene/speicher.mjs");
-      const { altplanMappingsSchluessel } = await import("./import/altplan-mappings-store.mjs");
+      const { f7bQuarantaenePraefix, altplanMappingsSchluesselRein } = await import("./mandant-schluessel.mjs");
       const { preisverwaltungVertragKey } = await import("./preisverwaltung.mjs");
       const { wachstumsschutzSchluessel } = await import("./wachstumsschutz.mjs");
       for (const mandantId of mandantIds) {
@@ -527,9 +531,9 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
           .update(JSON.stringify([raum, mandantId]))
           .digest("hex")
           .slice(0, 24);
-        await praefixWeg(praefixFuer(mandantHash));
+        await praefixWeg(f7bQuarantaenePraefix(mandantHash));
         if (gueltig64(raum) && gueltig64(mandantId) && raum.length + mandantId.length + 18 <= 160) {
-          await einzelSchluesselWeg(altplanMappingsSchluessel(raum, mandantId));
+          await einzelSchluesselWeg(altplanMappingsSchluesselRein(raum, mandantId));
         }
         if (gueltig120(raum) && raum !== "." && gueltig120(mandantId)) {
           if (mandantId !== ".") await einzelSchluesselWeg(preisverwaltungVertragKey(raum, mandantId));

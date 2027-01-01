@@ -32,6 +32,41 @@ import { mkdirSync, readdirSync, writeFileSync, chmodSync, realpathSync, existsS
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { heuteBerlin, monatVor } from "./netz-szenarien.mjs";
+
+const GENERATOR_HEUTE = "2026-11-03";
+const ZYKLUS = ["F", "F", "S", "S", "N", "N", "-", "-", "-"];
+const DIENSTE = {
+  F: { start: "06:00", ende: "14:00" }, S: { start: "13:30", ende: "21:30" }, N: { start: "21:15", ende: "06:15" },
+};
+
+/** Ergänzt Ist-/Stempelhistorie nach GENERATOR_HEUTE (wp48-messung.mjs), damit L2 im Vormonat Ist-Zeiten vorfindet. */
+function istHistorieNachfuellen(roh, monate, heute) {
+  const m0 = roh.mandanten[0];
+  for (const monat of monate) {
+    if (monat < GENERATOR_HEUTE.slice(0, 7)) continue;
+    const [j, mo] = monat.split("-").map(Number);
+    const nTage = new Date(Date.UTC(j, mo, 0)).getUTCDate();
+    for (let tagNr = 1; tagNr <= nTage; tagNr += 1) {
+      const d = `${monat}-${String(tagNr).padStart(2, "0")}`;
+      if (d < GENERATOR_HEUTE || d >= heute) continue;
+      const tag = Math.floor(Date.UTC(j, mo - 1, tagNr) / 86400000);
+      for (let i = 0; i < m0.personen.length; i += 1) {
+        const k = `${m0.personen[i].id}|${d}`;
+        const dienst = Object.hasOwn(m0.abweichungen, k)
+          ? m0.abweichungen[k]
+          : ZYKLUS[((tag + (i % 8)) % ZYKLUS.length + ZYKLUS.length) % ZYKLUS.length];
+        if (dienst === "-" || !DIENSTE[dienst] || m0.erfassung[k]) continue;
+        const da = DIENSTE[dienst];
+        m0.erfassung[k] = { start: da.start, ende: da.ende, bestaetigt: true, grund: "" };
+        m0.einstempeln[k] = { start: da.start, startAm: `${d}T05:00:00.000Z`, ortStart: "innerhalb", innerhalbStart: true,
+          geprueftStart: true, abstandStart: 42, ende: da.ende, endeAm: `${d}T13:00:00.000Z`, ortEnde: "innerhalb",
+          innerhalbEnde: true, geprueftEnde: true, abstandEnde: 37, markierungen: [] };
+      }
+    }
+  }
+  return roh;
+}
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const RAUM_GROSS = "wegwerf-gross";
@@ -85,7 +120,9 @@ export async function einspielen(o) {
   const { ablageSchluessel } = await import("../../server/lib/codes.mjs");
   const store = getStore({ name: "centric", consistency: "strong" });
 
-  const LAUFEND = "2026-11";   // Ende der Historie wie im Generator (HEUTE 2026-11-03)
+  const heute = heuteBerlin();
+  const vormonat = monatVor(1);
+  const LAUFEND = vormonat < "2026-11" ? "2026-11" : vormonat;   // mindestens bis GENERATOR_HEUTE, sonst Berliner Vormonat für L2
   const ohneMindest = (b) => { for (const d of b.mandanten[0].dienstarten) { d.mindest = { mo_do: 0, fr: 0, sa: 0, so: 0 }; d.mindestQual = {}; } return b; };
   const codes = { hinweis: "Synthetische Zugangscodes NUR für die Wegwerfinstanz. Nicht ins Repository, mit der Instanz löschen.",
     gross: RAUM_GROSS, raeume: {} };
@@ -96,7 +133,8 @@ export async function einspielen(o) {
     const liste = [[RAUM_GROSS, personen, monate, zugaenge], [RAUM_B, 25, 12, Math.min(zugaenge, 20)]];
     for (let i = 1; i <= planraeume; i++) liste.push([`wegwerf-plan-${i}`, 25, 12, Math.min(zugaenge, 5)]);
     for (const [raum, n, m, z] of liste) {
-      const roh = ohneMindest(bestandErzeugen(n, monateBis(LAUFEND, m)));
+      const monateListe = monateBis(LAUFEND, m);
+      const roh = ohneMindest(istHistorieNachfuellen(bestandErzeugen(n, monateListe), monateListe, heute));
       if (raum === RAUM_GROSS) {
         const m0 = roh.mandanten[0];
         if (m0.personen[1]) m0.personen[1].rolle = "leitung";   // p2: zweite Leitung (L2)

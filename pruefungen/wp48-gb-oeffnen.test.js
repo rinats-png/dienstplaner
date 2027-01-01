@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen } from "../src/app/oeffnen.js";
 import { urlaubshinweiseAnlegen } from "../src/app/navigation.js";
 import { migriere } from "../src/migration.js";
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const WIRT = "127.0.0.1:3000";
@@ -155,8 +156,9 @@ beforeAll(async () => {
 });
 afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
-const FAELLIG = "2026-11-13";      // ab Oktober: Hinweis fällig
-const NICHT_FAELLIG = "2026-06-01";
+const JAHR = heuteBerlin().slice(0, 4);
+const FAELLIG = `${JAHR}-11-13`;   // ab Oktober: Hinweis fällig
+const NICHT_FAELLIG = `${JAHR}-06-01`;
 
 describe("WP-48-GB: Öffnen schreibt nicht", { timeout: 120000 }, () => {
   it("A Reproduktion: alter Ablauf — zwei Sitzungen öffnen ohne Eingabe, eine bekommt 409", async () => {

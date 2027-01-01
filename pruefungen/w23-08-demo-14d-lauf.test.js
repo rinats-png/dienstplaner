@@ -17,7 +17,7 @@
      oder nicht lesbarer Vertragsliste
    - Keine E-Mail, kein Betriebsname, kein Personenname, kein Herkunftskürzel und keine
      Klartext-Raumkennung in Vorschau, Vermerk oder Protokoll
-   - Keine Abhängigkeit zu „regelregister“ im Quelltext von datenschutzlauf.mjs (W210 W2)
+   - datenschutzlauf.mjs nur inaktiv (REGELREGISTER_WIRKSAM=false) verdrahtet; aufbewahrung/loeschregeln ohne „regelregister“ (W210 W2 / R-1)
 
    Nur synthetische Daten, Temp-Ordner, feste Uhr.
    ========================================================================== */
@@ -25,7 +25,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { LOESCHWIRKUNG_FREIGEGEBEN } from "../server/lib/regelregister.mjs";
+import { LOESCHWIRKUNG_FREIGEGEBEN, REGELREGISTER_WIRKSAM } from "../server/lib/regelregister.mjs";
 import { DEMO_STAND } from "../server/lib/einwilligung.mjs";
 import { alleBestaetigt } from "../server/lib/loeschregeln.mjs";
 import {
@@ -372,8 +372,15 @@ describe("W23-08: 14-Tage-Frist (Europe/Berlin), Abgrenzung und Vorschau", () =>
     expect(zeitFehler.fehler.length).toBe(1);
   });
 
-  it("datenschutzlauf.mjs bleibt ohne „regelregister“-Referenz (W210 W2)", async () => {
-    const quelle = await readFile(path.join(import.meta.dirname, "..", "server", "lib", "datenschutzlauf.mjs"), "utf8");
-    expect(quelle).not.toMatch(/regelregister/);
+  it("datenschutzlauf.mjs ist nur inaktiv (REGELREGISTER_WIRKSAM=false) verdrahtet; aufbewahrung/loeschregeln bleiben ohne „regelregister“-Referenz (W210 W2 / R-1)", async () => {
+    expect(REGELREGISTER_WIRKSAM).toBe(false);
+    expect(LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
+    const wurzel = path.join(import.meta.dirname, "..");
+    for (const rel of ["server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs"]) {
+      expect(await readFile(path.join(wurzel, rel), "utf8"), rel).not.toMatch(/regelregister/);
+    }
+    const quelle = await readFile(path.join(wurzel, "server", "lib", "datenschutzlauf.mjs"), "utf8");
+    expect(quelle).toMatch(/import \{ REGELREGISTER_WIRKSAM, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
+    expect(quelle).toMatch(/wirksameRegeln\([^)]*wirksam:\s*REGELREGISTER_WIRKSAM/);
   });
 });

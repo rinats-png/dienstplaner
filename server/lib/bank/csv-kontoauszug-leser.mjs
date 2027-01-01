@@ -171,6 +171,7 @@ const SPALTEN_ALIASE = Object.freeze({
   ]),
 });
 
+/** @returns {{ ok: false, code: string, fehler: string }} */
 const fehlerAntwort = (code, fehler) => ({ ok: false, fehler, code });
 
 function formelNeutralisieren(roh) {
@@ -608,7 +609,7 @@ export function csvKontoauszugParsen(eingabe, opt = {}) {
     }
 
     const betragRes = betragParsen(leseRoh("betrag"));
-    if (!betragRes.ok) {
+    if (betragRes.ok === false) {
       return fehlerAntwort(betragRes.code, `Zeile ${zeileNr}: ${betragRes.fehler}`);
     }
 

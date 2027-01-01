@@ -19,6 +19,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 
 import {
   TARIF_DURCHSETZUNG_MODI,
@@ -528,9 +529,11 @@ describe("P31-W10 § 7 — Schalter, Stichtage & Tarifdurchsetzung", () => {
     });
 
     it("reproduziert Demo1 fail-closed: schichtmodellPflege=true, schichtmodellWirkung=true, schichtmodellWirkungAb=null ohne _BETRIEBE-Eintrag", async () => {
+      const [jahrHeute, monatHeute] = heuteBerlin().slice(0, 7).split("-").map(Number);
+      const wirkungsAb = new Date(Date.UTC(jahrHeute, monatHeute, 1)).toISOString().slice(0, 10);
       process.env.CENTRIC_SCHICHTMODELL_PFLEGE = "true";
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = "echt-raum/m-echt=2027-01-01";
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = wirkungsAb;
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `echt-raum/m-echt=${wirkungsAb}`;
 
       const demoRaum = "demo-p31-w10";
       const echtRaum = "echt-raum";
@@ -561,32 +564,32 @@ describe("P31-W10 § 7 — Schalter, Stichtage & Tarifdurchsetzung", () => {
       const demoBestand = { version: 9, mandanten: [basisBetrieb("demo-1")] };
       const nachDemo = wirkungsbeginnFestschreiben(demoBestand, demoBestand, {
         wirksam: true,
-        stichtag: "2027-01-01",
+        stichtag: wirkungsAb,
         heute: "2026-12-25",
         raum: demoRaum,
       });
       expect(nachDemo).toBe(demoBestand);
       expect(nachDemo.mandanten[0][WIRKUNG_AB_FELD]).toBeUndefined();
       expect(nachDemo.mandanten[0][NACHWEIS_FELD]).toBeUndefined();
-      expect(wirkungsbeginnServer(nachDemo.mandanten[0], "2027-01-01", { raum: demoRaum })).toBe(false);
+      expect(wirkungsbeginnServer(nachDemo.mandanten[0], wirkungsAb, { raum: demoRaum })).toBe(false);
 
-      /* 2. Freigegebener Betrieb im passenden Raum wird ab 2027-01-01 festgeschrieben */
+      /* 2. Freigegebener Betrieb im passenden Raum wird ab wirkungsAb festgeschrieben */
       expect(schichtmodellWirkungBetriebe().eintraege.size).toBe(1);
       expect(schichtmodellWirkungBetriebStichtag(demoRaum, "demo-1")).toBeNull();
-      expect(schichtmodellWirkungBetriebStichtag(echtRaum, "m-echt")).toBe("2027-01-01");
+      expect(schichtmodellWirkungBetriebStichtag(echtRaum, "m-echt")).toBe(wirkungsAb);
 
       const echtBestand = { version: 9, mandanten: [basisBetrieb("m-echt")] };
       const nachEcht = wirkungsbeginnFestschreiben(echtBestand, echtBestand, {
         wirksam: true,
-        stichtag: "2027-01-01",
+        stichtag: wirkungsAb,
         heute: "2026-12-25",
         raum: echtRaum,
         durch: "P31-W10 Test",
       });
-      expect(nachEcht.mandanten[0][WIRKUNG_AB_FELD]).toBe("2027-01-01");
+      expect(nachEcht.mandanten[0][WIRKUNG_AB_FELD]).toBe(wirkungsAb);
       expect(nachEcht.mandanten[0][NACHWEIS_FELD]).toBeTruthy();
-      expect(wirkungsbeginnServer(nachEcht.mandanten[0], "2027-01-01", { raum: echtRaum })).toBe("2027-01-01");
-      expect(wirkungsbeginnServer(nachEcht.mandanten[0], "2027-01-01", { raum: "fremd-raum" })).toBe(false);
+      expect(wirkungsbeginnServer(nachEcht.mandanten[0], wirkungsAb, { raum: echtRaum })).toBe(wirkungsAb);
+      expect(wirkungsbeginnServer(nachEcht.mandanten[0], wirkungsAb, { raum: "fremd-raum" })).toBe(false);
 
       /* 3. HTTP GET /api/bestand über daten.mjs: Demo1-Symptom exakt reproduziert */
       await B.bestandSchreiben(store, demoRaum, demoBestand, { durch: "P31-W10 Demo" });
@@ -619,7 +622,7 @@ describe("P31-W10 § 7 — Schalter, Stichtage & Tarifdurchsetzung", () => {
       expect(resEcht.status, resEcht.text).toBe(200);
       expect(resEcht.json.schichtmodellPflege).toBe(true);
       expect(resEcht.json.schichtmodellWirkung).toBe(true);
-      expect(resEcht.json.schichtmodellWirkungAb).toBe("2027-01-01");
+      expect(resEcht.json.schichtmodellWirkungAb).toBe(wirkungsAb);
     });
   });
 

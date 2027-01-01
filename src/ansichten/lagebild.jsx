@@ -199,7 +199,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
           onVerworfen={verwerfeAltplanVorschau} />
         {altplanVorschauBestaetigt && (
           <div role="status" aria-live="polite" style={{ marginTop: 8, fontSize: 13, color: C.dim }}>
-            Vorschau ausdrücklich bestätigt (nur Vorschau, kein Produktivplan geändert; keine Übernahme in „Altplan prüfen“)
+            Vorschau ausdrücklich bestätigt (nur Vorschau, kein Produktivplan geändert) — keine Übernahme in „Altplan prüfen“
             {altplanVorschauBestaetigt.vorschauHash
               ? ` · Prüfsumme ${altplanVorschauBestaetigt.vorschauHash.slice(0, 12)}`
               : ""}

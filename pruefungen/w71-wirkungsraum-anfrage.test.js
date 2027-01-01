@@ -10,6 +10,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aufbauen } from "./hilfen/szenario.mjs";
 import { serverStarten } from "./hilfen/port.mjs";
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
+
+const naechsterMonatErster = () => {
+  const [j, m] = heuteBerlin().slice(0, 7).split("-").map(Number);
+  return new Date(Date.UTC(j, m, 1)).toISOString().slice(0, 10);
+};
+const monatsEnde = (erster) => {
+  const [j, m] = erster.slice(0, 7).split("-").map(Number);
+  return new Date(Date.UTC(j, m, 0)).toISOString().slice(0, 10);
+};
+const NAECHSTER_MONAT_ERSTER = naechsterMonatErster();
+const NAECHSTER_MONAT_ENDE = monatsEnde(NAECHSTER_MONAT_ERSTER);
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LIMIT = 90_000;
@@ -48,8 +60,8 @@ beforeAll(async () => {
   A = await Z.arbeitsbereich("w71ra");
   Bn = await Z.arbeitsbereich("w71rb");
   process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
-  process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
-  process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `${A.raum}/m1=2027-01-01,${Bn.raum}/m1=2027-01-01`;
+  process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = NAECHSTER_MONAT_ERSTER;
+  process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = `${A.raum}/m1=${NAECHSTER_MONAT_ERSTER},${Bn.raum}/m1=${NAECHSTER_MONAT_ERSTER}`;
   SW.schichtmodellWirkungVerbinden();
   for (const r of [A, Bn]) {
     const e = await Z.B.bestandSchreiben(Z.laden(), r.raum, betrieb(), { durch: "Pruefung" });
@@ -69,8 +81,8 @@ beforeAll(async () => {
     CENTRIC_STATIK: statik, CENTRIC_DATEN: Z.wurzel, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
     NODE_ENV: "test", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus",
     CENTRIC_ZUSTAND: path.join(Z.wurzel, "..", path.basename(Z.wurzel) + "-zustand"),
-    CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: "2027-01-01",
-    CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: `${A.raum}/m1=2027-01-01`,
+    CENTRIC_SCHICHTMODELL_WIRKUNG: "true", CENTRIC_SCHICHTMODELL_WIRKUNG_AB: NAECHSTER_MONAT_ERSTER,
+    CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: `${A.raum}/m1=${NAECHSTER_MONAT_ERSTER}`,
     CENTRIC_VERTRAUTE_PROXYS: undefined, RESEND_API_KEY: undefined, CENTRIC_ALARM_WEBHOOK: undefined } });
 }, LIMIT);
 
@@ -96,7 +108,7 @@ async function vergleich(r) {
   const m = d.bestand.mandanten[0];
   const p = m.personen.find((x) => x.id === "p_1");
   const name = new Map(DA.map((x) => [x.id, x.name]));
-  const tage = [...feed.keys()].filter((t) => t >= "2027-01-01" && t <= "2027-01-31").sort();
+  const tage = [...feed.keys()].filter((t) => t >= NAECHSTER_MONAT_ERSTER && t <= NAECHSTER_MONAT_ENDE).sort();
   expect(tage.length).toBeGreaterThan(20);
   for (const t of tage) expect(feed.get(t), t).toBe(name.get(FP.planDienst(m, p, t)));
   return { ab, titel: new Set(tage.map((t) => feed.get(t))) };

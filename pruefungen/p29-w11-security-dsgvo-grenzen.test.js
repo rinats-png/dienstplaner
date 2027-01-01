@@ -521,8 +521,13 @@ describe("4. LOESCHWIRKUNG_FREIGEGEBEN=false: Fail-Closed-Invariante", () => {
     const dsSrc = await readFile(path.join(WURZEL, "src/ansichten/datenschutz.jsx"), "utf8");
     expect(dsSrc).toContain("export const ART17_VORZEITIG_FREIGEGEBEN = false;");
 
-    for (const rel of ["server/lib/datenschutzlauf.mjs", "server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs", "server/lib/sicherungen.mjs"]) {
+    for (const rel of ["server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs"]) {
       expect(await readFile(path.join(WURZEL, rel), "utf8"), rel).not.toMatch(/regelregister/);
+    }
+    for (const rel of ["server/lib/datenschutzlauf.mjs", "server/lib/sicherungen.mjs"]) {
+      const src = await readFile(path.join(WURZEL, rel), "utf8");
+      expect(src, rel).toMatch(/import \{ REGELREGISTER_WIRKSAM, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
+      expect(src, rel).toMatch(/wirksameRegeln\([^)]*wirksam:\s*REGELREGISTER_WIRKSAM/);
     }
   });
 

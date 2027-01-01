@@ -63,6 +63,7 @@ export class Iso20022Fehler extends Error {
   }
 }
 
+/** @returns {never} */
 const fehler = (code, text) => {
   throw new Iso20022Fehler(code, text);
 };

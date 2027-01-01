@@ -65,11 +65,13 @@ describe("W13 Fix 2 [P1]: Ehrliche Rollen-Preisauskunft nach Tarifkontingent", (
   });
 
   it("rechnet 0 € im Kontingent, +29 € ab dem 3. Planer und +39 € ab der 2. Leitung", () => {
-    expect(rollenAufpreisVorschau(basisMandant(1), "mitarbeiter", "2026-12", "2026-12-30")).toBe(0);
-    expect(rollenAufpreisVorschau(basisMandant(1), "betriebsrat", "2026-12", "2026-12-30")).toBe(0);
-    expect(rollenAufpreisVorschau(basisMandant(1), "planer", "2026-12", "2026-12-30")).toBe(0);
-    expect(rollenAufpreisVorschau(basisMandant(2), "planer", "2026-12", "2026-12-30")).toBe(29);
-    expect(rollenAufpreisVorschau(basisMandant(1), "leitung", "2026-12", "2026-12-30")).toBe(39);
+    mitTagesdatum("2026-12-30", () => {
+      expect(rollenAufpreisVorschau(basisMandant(1), "mitarbeiter", "2026-12", "2026-12-30")).toBe(0);
+      expect(rollenAufpreisVorschau(basisMandant(1), "betriebsrat", "2026-12", "2026-12-30")).toBe(0);
+      expect(rollenAufpreisVorschau(basisMandant(1), "planer", "2026-12", "2026-12-30")).toBe(0);
+      expect(rollenAufpreisVorschau(basisMandant(2), "planer", "2026-12", "2026-12-30")).toBe(29);
+      expect(rollenAufpreisVorschau(basisMandant(1), "leitung", "2026-12", "2026-12-30")).toBe(39);
+    });
   });
 
   it("liefert null bei Individual / auf Anfrage und nutzt keine hardcoded () => 0 mehr", () => {

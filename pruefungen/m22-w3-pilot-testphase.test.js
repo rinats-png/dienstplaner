@@ -571,6 +571,8 @@ describe("W3-Core § 11 D-07 C: Bestandsschutz historischer Versionen & Schutzgr
     const db = demobestand();
     const basisTest = {
       ...db.mandanten.find((m) => m.status === "test"),
+      seit: "2026-07-10",
+      stichtag: "2026-08-24",
       preisversion: V27,
       preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } },
       personen: [],

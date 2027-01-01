@@ -18,8 +18,7 @@
 import { createHash } from "node:crypto";
 import { bestandKernLesenStreng, journalSchluessel } from "./bestand.mjs";
 import { FRIST_S9_HINWEIS, LOESCHUNG_DURCH_VERTRAGSENDE, VERTRAG_STATUS_ALLE, vertragPruefen } from "./vertragsstatus.mjs";
-import { praefixFuer } from "./intelligence/quarantaene/speicher.mjs";
-import { altplanMappingsSchluessel } from "./import/altplan-mappings-store.mjs";
+import { f7bQuarantaenePraefix, altplanMappingsSchluesselRein } from "./mandant-schluessel.mjs";
 import { preisverwaltungVertragKey } from "./preisverwaltung.mjs";
 import { wachstumsschutzSchluessel } from "./wachstumsschutz.mjs";
 
@@ -183,13 +182,13 @@ export async function loeschVorschau(store, raum) {
         .update(JSON.stringify([raum, mandantId]))
         .digest("hex")
         .slice(0, 24);
-      const qKeys = (await schluessel(praefixFuer(mandantHash))).sort();
+      const qKeys = (await schluessel(f7bQuarantaenePraefix(mandantHash))).sort();
       for (const key of qKeys) {
         umfang.weitere++;
         abdruck.push(key);
       }
       if (gueltig64(raum) && gueltig64(mandantId) && raum.length + mandantId.length + 18 <= 160) {
-        await einzelSchluesselBinden(altplanMappingsSchluessel(raum, mandantId));
+        await einzelSchluesselBinden(altplanMappingsSchluesselRein(raum, mandantId));
       }
       if (gueltig120(raum) && raum !== "." && gueltig120(mandantId)) {
         if (mandantId !== ".") await einzelSchluesselBinden(preisverwaltungVertragKey(raum, mandantId));

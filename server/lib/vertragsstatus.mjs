@@ -132,6 +132,7 @@ function hatVerboteneGeheimFelder(wert, gesehen = new WeakSet(), tiefe = 0) {
  * Validiert und normiert optionale Pilot-Richtlinienfelder (Beschlüsse #28–#32).
  * Keine Klartext-Passwörter, keine unbekannten Felder, strikt mandantengebunden.
  * @param {any} roh @param {string} mandantId
+ * @returns {{ ok: true, pilotRichtlinie: Record<string, any> } | { ok: false, code: string, grund: string, status: number }}
  */
 export function pilotRichtlinieNormalisieren(roh, mandantId) {
   if (!objekt(roh)) return absage("RICHTLINIE_UNGUELTIG", "Die Pilot-Richtlinie fehlt oder ist ungültig.", 422);
@@ -277,7 +278,7 @@ export function vertragAnlegen(a) {
     return absage("STATUS", "Startstatus darf nur „entwurf“ oder „testbetrieb“ sein.", 400);
   const hatRichtlinie = a.pilotRichtlinie !== undefined && a.pilotRichtlinie !== null;
   const richtlinieP = hatRichtlinie ? pilotRichtlinieNormalisieren(a.pilotRichtlinie, a.mandantId) : null;
-  if (richtlinieP && !richtlinieP.ok) return richtlinieP;
+  if (richtlinieP && richtlinieP.ok === false) return richtlinieP;
   const istV2 = a.kundenId !== undefined || a.vertragsId !== undefined || a.gruendungInVorbereitung !== undefined || a.startStatus !== undefined;
   if (!istV2 && !hatRichtlinie) {
     const e0 = { nr: 1, von: null, nach: "testbetrieb", am: a.heute, durch: a.durch, vermerk: null, beginn: null, ende: null, ref: refP.wert, vorher: NULL_HASH };
@@ -286,7 +287,7 @@ export function vertragAnlegen(a) {
   }
   const gruendung = a.gruendungInVorbereitung === true;
   const startStatus = a.startStatus ?? (gruendung ? "entwurf" : "testbetrieb");
-  if (hatRichtlinie) {
+  if (hatRichtlinie && richtlinieP && richtlinieP.ok === true) {
     const e0 = {
       nr: 1, art: "status", von: null, nach: startStatus, am: a.heute, durch: a.durch, vermerk: null,
       beginn: null, ende: null, ref: refP.wert, kundenId: kundenP.wert, vertragsId: vertragsP.wert,
