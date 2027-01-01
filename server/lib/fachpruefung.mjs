@@ -836,7 +836,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
       if (!q || typeof q !== "object" || !q.harteSperre) continue;
       if (land === undefined) land = landFuerEinheit(m, einheitAm(p, d));
       const v = sperreWirkt(m, q, land);
-      if (!v || qualGueltig(m, p, q.id, k.heute)) continue;
+      if (!v || qualGueltig(m, p, q.id, d)) continue;
       push(v.gesetzlich ? "qualifikationGesetzlich" : "qualifikationBetrieblich",
         `${q.name} fehlt oder ist abgelaufen — ${v.gesetzlich ? v.label : v.label + ", keine Rechtsvorschrift"}`,
         q.grundlage || v.label, "qualifikation", v.gesetzlich ? "recht" : "achtung");

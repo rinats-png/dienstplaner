@@ -639,12 +639,12 @@ export function planeVorschlag(m, ym, opt = {}) {
   }
   const qualAufsparenAn = verlangteQuals.size > 0;
   let qualFairAn = false;
-  const qualAuswahl = (stand, b, liste) => {
+  const qualAuswahl = (stand, b, liste, d) => {
     if (!qualFairAn || !sollModus || !qualAufsparenAn || liste.length < 2) return liste;
     const fehl = b.qualFehlt ? b.qual.filter((q) => !q.ok).map((q) => q.qid) : [];
     if (fehl.length) {
       const mit = [], ohne = [];
-      for (const x of liste) (fehl.some((q) => qualGueltig(stand, x.person, q)) ? mit : ohne).push(x);
+      for (const x of liste) (fehl.some((q) => qualGueltig(stand, x.person, q, d)) ? mit : ohne).push(x);
       /* Gleichverteilung innerhalb der qualifizierten Gruppe im Rückfall-Lauf: verhindert Sättigung der
          relKto-Begrenzung (±28) in ersatzVorschlaege, durch die sonst die lexikographisch erste
          Fachkraft erschöpft wird, während gleich qualifizierte Kolleginnen frei bleiben. */
@@ -657,7 +657,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const ohneKnapp = [], mitKnapp = [];
     for (const x of liste) {
       let knapp = false;
-      for (const q of verlangteQuals) if (qualGueltig(stand, x.person, q)) { knapp = true; break; }
+      for (const q of verlangteQuals) if (qualGueltig(stand, x.person, q, d)) { knapp = true; break; }
       (knapp ? mitKnapp : ohneKnapp).push(x);
     }
     return ohneKnapp.length && mitKnapp.length ? [...ohneKnapp, ...mitKnapp] : liste;
@@ -1396,7 +1396,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         Ersatzsuche und der Tageswünsche bleibt innerhalb der Gruppen. */
     const einheitAuswahl = (d, da, b, anteil, liste, fehlQ) => {
       const vorn = [], mitte = [], betrieb = [], quali = [], poolVorn = [], pool = [];
-      const bringt = (x) => !fehlQ || fehlQ.some((q) => qualGueltig(stand, x.person, q));
+      const bringt = (x) => !fehlQ || fehlQ.some((q) => qualGueltig(stand, x.person, q, d));
       for (const x of liste) {
         const k = ER.passt(stand, x.person, d, da.id, anteil, poolAn, fkReserve);
         if (k === EINHEIT_PASST.einheit) (ER.fkVor(stand, x.person, d, da.id) ? vorn : mitte).push(x);
@@ -1431,7 +1431,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           const roh = ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich);
           moeglich = einheitAuswahl(d, da, b, anteil, wunschReihung(d, roh), fehlQ);
           ohneEinheit = roh.length > 0 && !moeglich.length;
-        } else moeglich = quoteAuswahl(b, qualAuswahl(stand, b, wunschReihung(d, ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x.person, q)))))));
+        } else moeglich = quoteAuswahl(b, qualAuswahl(stand, b, wunschReihung(d, ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x.person, q, d))))), d));
         const kand = moeglich.filter((x) => darf(x.person.id, d));
         if (!kand.length) {
           if (ctx.vorgabenBudget.ausgeschoepft) gekappt.set(`${d}|${da.id}`, "vorgabe");
@@ -1794,7 +1794,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           const zulaessig = ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (tageJe.get(x.person.id) || []).length
             && (!nurQuote || istFachkraftQuote(m, x.person, qInfo.get(da.id)))).map((x) => x.person);
           /* Zulässige Personen, die nur an ihrer Höchstzahl scheitern und eigene Einteilungen haben. */
-          const anGrenze = luft ? zulaessig.filter((x) => !unter(x.id) && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x, q)))) : [];
+          const anGrenze = luft ? zulaessig.filter((x) => !unter(x.id) && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x, q, d)))) : [];
           let gefunden = false;
           aussen: for (const p of anGrenze) {
             const eigeneVonP = [...eigene.values()].filter((e) => e.personId === p.id && e.datum !== d).sort((x, y) => (x.datum < y.datum ? -1 : x.datum > y.datum ? 1 : 0));
@@ -1854,7 +1854,7 @@ export function planeVorschlag(m, ym, opt = {}) {
              2) Tagesübergreifender Tausch (E.datum !== d, P aus zulaessig).
              Die Zahl der Dienste bleibt bei beiden gleich, die Besetzung nach Köpfen auch; behalten nur bei strikt kleinerer Lücke. */
           if (!gefunden && !ende && fehlQAlle.length) {
-            const bringt = (x) => fehlQAlle.some((q) => qualGueltig(stand, x, q));
+            const bringt = (x) => fehlQAlle.some((q) => qualGueltig(stand, x, q, d));
             const ohneQ = [...eigene.values()].filter((e) => e.datum === d && e.dienstId === da.id && pVon.has(e.personId) && !bringt(pVon.get(e.personId)))
               .sort((x, y) => (String(x.personId) < String(y.personId) ? -1 : String(x.personId) > String(y.personId) ? 1 : 0)).slice(0, VERSUCHE);
             if (ohneQ.length) {
@@ -1945,7 +1945,7 @@ export function planeVorschlag(m, ym, opt = {}) {
             const fenster = Math.max(2, W, mnfLage.gueltig ? /** @type {number} */ (mnfLage.wert) : 0);
             const vonF = addDays(d, -fenster), bisF = addDays(d, fenster);
             const nah = [...eigene.values()].filter((e) => e.datum !== d && e.datum >= vonF && e.datum <= bisF && pVon.has(e.personId)
-              && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, pVon.get(e.personId), q))))
+              && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, pVon.get(e.personId), q, d))))
               .sort((x, y) => (x.datum < y.datum ? -1 : x.datum > y.datum ? 1 : String(x.personId) < String(y.personId) ? -1 : String(x.personId) > String(y.personId) ? 1 : 0));
             rep: for (const E of nah) {
               const p = pVon.get(E.personId);
@@ -2432,7 +2432,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       const bx = besetzung(ergebnis.stand, x.datum)[x.dienstId];
       const fq = bx.diff >= 0 && bx.qualFehlt ? bx.qual.filter((q) => !q.ok).map((q) => q.qid) : null;
       const frei = ersatzVorschlaege(ergebnis.stand, x.datum, x.dienstId, { ...ctx, vorgabenBudget: ursVorgaben })
-        .filter((k) => k.moeglich && (!fq || fq.some((q) => qualGueltig(ergebnis.stand, k.person, q))));
+        .filter((k) => k.moeglich && (!fq || fq.some((q) => qualGueltig(ergebnis.stand, k.person, q, x.datum))));
       if (frei.length && frei.every((k) => (ergebnis.jeP[k.person.id] || 0) >= hoechst(k.person.id))) return { ...x, grund: "hoechstzahl" };
     }
     return { ...x, ursache: r.ursache, regeln: r.kleinste ? [...r.kleinste.regeln] : [], ...(r.vorgabenUnvollstaendig ? { vorgabenUnvollstaendig: true } : {}) };

@@ -2,10 +2,11 @@
    P32-W07 — Mitternachts-Cache-Regression für besetzung() (Option A)
 
    Prüft, dass cache(m).bes unter dem Schlüssel `${d}|${heute()}` arbeitet:
-   - Dasselbe Mandanten-Objekt `m` liefert vor Mitternacht (heute = 2026-12-31,
-     Qualifikationsnachweis läuft am 2026-12-31 ab → gültig) und nach
-     Mitternacht (heute = 2027-01-01 → abgelaufen) frische, nicht veraltete
-     Besetzungsergebnisse, während qualGueltig() unverändert auf heute() bleibt.
+   - Betreiberentscheidung 01.01.2027 (P0-Zusatzauftrag § 5): besetzung() bewertet eine Qualifikation zum
+     Schichtdatum d, nicht zu heute(). Der Nachweis läuft am 2026-12-31 ab und gilt für d = 2026-12-31 vor UND nach
+     Mitternacht; für d = 2027-01-02 gilt er vor UND nach Mitternacht nicht.
+   - Dasselbe Mandanten-Objekt `m` liefert je Betriebstag ein eigenes, frisches Ergebnisobjekt (Schlüssel
+     `${d}|${heute()}`), dessen Inhalt vom Schichtdatum abhängt.
    - Innerhalb desselben Betriebstags wird der Cache-Eintrag wiederverwendet;
      beim Tageswechsel entsteht ein neuer Eintrag unter `${d}|${heute()}`
      (auch bei echter Systemuhr über Europe/Berlin-Mitternacht).
@@ -94,14 +95,15 @@ describe("P32-W07 — cache(m).bes Schlüssel `${d}|${heute()}` über Mitternach
     const besVorWieder = mitTagesdatum("2026-12-31", () => besetzung(m, d));
     expect(besVorWieder).toBe(besVor);
 
-    // Nach Mitternacht auf demselben m-Objekt -> Qualifikation abgelaufen -> frisches Ergebnis
+    // Nach Mitternacht auf demselben m-Objekt -> frisches Ergebnisobjekt; die Schicht am 2026-12-31 bleibt qualifiziert,
+    // weil der Nachweis an diesem Schichtdatum noch gilt (nicht heute(), sondern d ist maßgeblich).
     const besNach = mitTagesdatum("2027-01-01", () => besetzung(m, d));
     expect(besNach).not.toBe(besVor);
     expect(besNach.F.anzahl).toBe(1);
     expect(besNach.F.diff).toBe(0);
-    expect(besNach.F.qual).toEqual([{ qid: "fk", noetig: 1, ist: 0, ok: false }]);
-    expect(besNach.F.qualFehlt).toBe(true);
-    expect(besNach.F.status).toBe("warn");
+    expect(besNach.F.qual).toEqual([{ qid: "fk", noetig: 1, ist: 1, ok: true }]);
+    expect(besNach.F.qualFehlt).toBe(false);
+    expect(besNach.F.status).toBe("ok");
 
     // Gleiches neues heute() -> neuer Cache-Eintrag wird wiederverwendet
     const besNachWieder = mitTagesdatum("2027-01-01", () => besetzung(m, d));
@@ -124,8 +126,9 @@ describe("P32-W07 — cache(m).bes Schlüssel `${d}|${heute()}` über Mitternach
     vi.setSystemTime(new Date("2026-12-31T22:59:30Z"));
     expect(heute()).toBe("2026-12-31");
     const vor = besetzung(m, d);
-    expect(vor.F.qualFehlt).toBe(false);
-    expect(vor.F.status).toBe("ok");
+    // Schichtdatum 2027-01-02 liegt nach Ablauf (2026-12-31): nicht qualifiziert, unabhängig vom heutigen Tag.
+    expect(vor.F.qualFehlt).toBe(true);
+    expect(vor.F.status).toBe("warn");
 
     // 2027-01-01 00:00:30 CET = 2026-12-31T23:00:30Z
     vi.setSystemTime(new Date("2026-12-31T23:00:30Z"));
@@ -134,6 +137,8 @@ describe("P32-W07 — cache(m).bes Schlüssel `${d}|${heute()}` über Mitternach
     expect(nach).not.toBe(vor);
     expect(nach.F.qualFehlt).toBe(true);
     expect(nach.F.status).toBe("warn");
+    // Gleiche Schicht, gleiche Bewertung vor und nach dem Tageswechsel der Systemuhr.
+    expect(nach.F.qual).toEqual(vor.F.qual);
   });
 
   it("hält besMapFuer() in planeVorschlag() mit dem Schlüssel `${d}|${heute()}` konsistent", () => {

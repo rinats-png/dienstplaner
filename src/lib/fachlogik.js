@@ -2599,7 +2599,7 @@ export function planeMonat(m, ym, grenzen = {}) {
         const gereiht = tageswunschReihung(tw, d, kand);
         if (gereiht !== kand) {
           const fehlQ = b.qualFehlt ? b.qual.filter((q) => !q.ok).map((q) => q.qid) : [];
-          const bringt = (x) => fehlQ.some((q) => qualGueltig(arbeit, x.person, q));
+          const bringt = (x) => fehlQ.some((q) => qualGueltig(arbeit, x.person, q, d));
           kand = fehlQ.length ? [...gereiht.filter(bringt), ...gereiht.filter((x) => !bringt(x))] : gereiht;
         }
         if (!kand.length) {
@@ -5302,7 +5302,7 @@ export function rangGruende(m, x, datum, dienstId) {
 
   const da = m.dienstarten.find((d) => d.id === dienstId);
   const noetig = Object.keys(da && da.mindestQual || {});
-  const hat = noetig.filter((q) => qualGueltig(m, p, q));
+  const hat = noetig.filter((q) => qualGueltig(m, p, q, datum));
   if (noetig.length && hat.length === noetig.length)
     g.push({ art: "plus", text: `bringt alle geforderten Qualifikationen mit` });
 
