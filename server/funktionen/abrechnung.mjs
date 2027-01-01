@@ -44,7 +44,7 @@ import {
   buchungAktiv,
   pruefeZahlungsFreigabe,
 } from "../lib/zahlungsadapter.mjs";
-import { istFreigegeben } from "../lib/betreiber-freigaben.mjs";
+import { istFreigegeben } from "../lib/betreiber-freigaben-leser.mjs";
 import {
   autoRechnungslaufLiveFreigegeben,
   autoRechnungsversandLiveFreigegeben,

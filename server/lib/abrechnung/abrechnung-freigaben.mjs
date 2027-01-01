@@ -20,7 +20,7 @@ import {
   istFreigegeben,
   freigabeMeta,
   freigabeAktiviertAm,
-} from "../betreiber-freigaben.mjs";
+} from "../betreiber-freigaben-leser.mjs";
 
 export const ENV_AUTO_RECHNUNGSLAUF_LIVE = "CENTRIC_AUTO_RECHNUNGSLAUF_LIVE";
 export const ENV_AUTO_RECHNUNGSVERSAND_LIVE = "CENTRIC_AUTO_RECHNUNGSVERSAND_LIVE";

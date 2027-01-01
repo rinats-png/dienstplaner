@@ -42,7 +42,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../li
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
-import { istFreigegeben } from "../lib/betreiber-freigaben.mjs";
+import { istFreigegeben } from "../lib/betreiber-freigaben-leser.mjs";
 import { AltplanMappingsFehler, altplanMappingsFuerScope, mappingAufloesen } from "../lib/import/altplan-mappings-store.mjs";
 import { legendeAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";

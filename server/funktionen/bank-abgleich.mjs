@@ -32,7 +32,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../lib/zahlungsadapter.mjs";
-import { istFreigegeben } from "../lib/betreiber-freigaben.mjs";
+import { istFreigegeben } from "../lib/betreiber-freigaben-leser.mjs";
 import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
 import {
   qaBetreiberRaum,

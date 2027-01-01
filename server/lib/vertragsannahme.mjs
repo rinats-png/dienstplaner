@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
 import { kuendigungZum } from "./vertragslaufzeit.mjs";
 import { vertragPruefen } from "./vertragsstatus.mjs";
-import { freigabeWert, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben.mjs";
+import { freigabeWert, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben-leser.mjs";
 import {
   istFreigabeNotAus,
   istPlatzhalterSha256,
@@ -38,6 +38,7 @@ const HEX = /^[0-9a-f]{64}$/;
 const FASSUNG_FORM = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const standardEnv = () => (typeof process !== "undefined" && process && process.env ? process.env : undefined);
 const istVitest = () => Boolean(typeof process !== "undefined" && process && process.env && process.env.VITEST);
+/** @param {unknown} x @returns {x is Record<string, any>} */
 const istPlainObject = (x) => {
   if (!x || typeof x !== "object" || Array.isArray(x)) return false;
   const proto = Object.getPrototypeOf(x);
@@ -102,7 +103,7 @@ export function freigegebeneUnterlagenPruefen(opt = {}) {
   if (envRoh !== undefined && typeof envRoh === "string" && envRoh.trim() !== "" && istFreigabeNotAus(envRoh)) {
     return { ok: false, unterlagen: null, quelle: "notaus", code: "NOT_AUS", grund: "Not-Aus über CENTRIC_FREIGEGEBENE_UNTERLAGEN aktiv.", aktiviertAm, reife: null };
   }
-  if (envRoh === false) {
+  if (/** @type {unknown} */ (envRoh) === false) {
     return { ok: false, unterlagen: null, quelle: "notaus", code: "NOT_AUS", grund: "Not-Aus aktiv.", aktiviertAm, reife: null };
   }
 

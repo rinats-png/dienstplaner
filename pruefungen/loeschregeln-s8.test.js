@@ -130,7 +130,8 @@ describe("L3/L4 — Datenschutzlauf und Zurückspielen mit der Tafel", () => {
 
   it("L4: Zurückspielen wendet nur bestätigte Regeln an (Quelle)", async () => {
     const q = await readFile("server/lib/sicherungen.mjs", "utf8");
-    expect(q).toMatch(/wirksameRegeln\(LOESCHREGELN,[^)]*wirksam:\s*regelregisterWirksam\(\)/);
+    expect(q).toMatch(/const rrWirksam = registerWirksam !== undefined \? Boolean\(registerWirksam\) : regelregisterWirksam\(\);/);
+    expect(q).toMatch(/wirksameRegeln\(basisRegeln, register, heuteIso, \{\s*wirksam: rrWirksam,/);
     expect(q).toMatch(/gesperrteArten\(aktiveRegeln, heuteIso\)/);
     expect(q).toMatch(/raeumen\(mitFristen, heuteIso, \{ gesperrt \}\)/);
     expect(q).toMatch(/vorschau\(mitFristen, heuteIso, \{ gesperrt \}\)/);

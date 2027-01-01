@@ -48,8 +48,8 @@ import { altmoduldatenVerwerfen } from "./modul-altwege.mjs";
 /* Gegenseitiger Import (nur in Funktionen gelesen): die Form eines Postenwechsels für das Wertschema der Berichtigung. */
 import { postenAbschnitte } from "./modul-posten.mjs";
 import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
-/* Gegenseitiger Import mit paketstand.mjs: beide lesen einander nur in Funktionen, nie beim Laden. */
-import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
+/* Gegenseitiger Import mit paketstand-basis.mjs: beide lesen einander nur in Funktionen, nie beim Laden. */
+import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand-basis.mjs";
 
 const stichtagGueltig = (s) => typeof s === "string"
   && (tagGueltig(s) || (/^\d{4}-(0[1-9]|1[0-2])$/.test(s) && tagGueltig(`${s}-01`)));

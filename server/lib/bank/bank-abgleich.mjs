@@ -27,6 +27,7 @@ import { createHash } from "node:crypto";
 import { iso20022XmlParsen } from "./iso20022-leser.mjs";
 import { csvKontoauszugParsen } from "./csv-kontoauszug-leser.mjs";
 import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../zahlungsadapter.mjs";
+import { autoMahnungLiveFreigegeben } from "../abrechnung/abrechnung-freigaben.mjs";
 import {
   rCodeNormalisieren,
   zustandErstellen,

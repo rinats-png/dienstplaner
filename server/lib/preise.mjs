@@ -13,7 +13,7 @@
    ========================================================================== */
 
 import { tarifLeistungen, leistungFuerWebsite } from "./leistungen.mjs";
-import { kanonischesPaket, paketZustand, paketTag, paketGekuendigtZum } from "./paketstand.mjs";
+import { kanonischesPaket, paketZustand, paketTag, paketGekuendigtZum } from "./paketstand-basis.mjs";
 import { TESTTAGE, PILOT_FREITAGE, testphaseRegel, testphaseZustand } from "./testbetrieb.mjs";
 
 export { PILOT_FREITAGE, testphaseRegel, testphaseZustand };

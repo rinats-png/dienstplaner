@@ -103,6 +103,8 @@ function jsonReq(method, body = undefined) {
 }
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-01T10:30:00.000Z"));
   envAufraeumen();
   delete globalThis.__CENTRIC_BETREIBER_FREIGABEN__;
   sitzungAttrappe = null;
@@ -112,6 +114,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   envAufraeumen();
   delete globalThis.__CENTRIC_BETREIBER_FREIGABEN__;
 });

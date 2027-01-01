@@ -21,7 +21,7 @@ import {
   istFreigegeben,
   freigabeMeta,
   freigabeAktiviertAm,
-} from "./betreiber-freigaben.mjs";
+} from "./betreiber-freigaben-leser.mjs";
 
 /* ---------- Kanonische Freigabe- und Sicherheitsgrenzen (04–06) ---------- */
 

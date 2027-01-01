@@ -22,7 +22,7 @@ import {
   ibanNormalisieren,
   ibanMaskieren,
 } from "../zahlungsadapter.mjs";
-import { istFreigegeben } from "../betreiber-freigaben.mjs";
+import { istFreigegeben } from "../betreiber-freigaben-leser.mjs";
 
 export const BANK_MODI = Object.freeze(["aus", "test", "produktiv"]);
 export const BANK_PROFILE = Object.freeze(["grenke_business"]);

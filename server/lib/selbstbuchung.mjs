@@ -28,7 +28,7 @@ import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, istPaketAlias, kanonischesPaket,
   zustimmungenBereinigen, grundlageBereinigen, paketKuendigung } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { einheitAm } from "./fachpruefung.mjs";
-import { istFreigegeben, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben.mjs";
+import { istFreigegeben, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben-leser.mjs";
 
 export const SELBSTBUCHUNG_ENV = "CENTRIC_SELBSTBUCHUNG_FREIGABE";
 export const SELBSTBUCHUNG_SNAPSHOT_KEY = "SELBSTBUCHUNG_FREIGEGEBEN";

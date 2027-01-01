@@ -39,7 +39,7 @@ import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { LOESCHREGELN, gesperrteArten, regelStatus, regelnFuer } from "./loeschregeln.mjs";
 import { FRIST_GRENZEN, PLANDATEN_MINDEST, aufbewahrungFehler, fristen, vorschau } from "./aufbewahrung.mjs";
-import { freigabeMeta, istFreigegeben } from "./betreiber-freigaben.mjs";
+import { freigabeMeta, istFreigegeben } from "./betreiber-freigaben-leser.mjs";
 
 export const REGISTER_FORMAT = 1;
 /** Dateiname des externen Hash-Ankers unter CENTRIC_ZUSTAND (W210 M1, Muster kontowiderrufbuch.mjs). */

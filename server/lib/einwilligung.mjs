@@ -32,7 +32,7 @@
    Dann gilt ein eigener, ausdrücklich vorläufiger Stand (DEMO_STAND) mit zwei kurzen Demotexten (src/lib/demo-rechtstexte.js)
    statt der Rechtstexte. Das ist KEINE Rechtsfreigabe. Ein wirksam freigegebener Stand hat immer Vorrang.
    ========================================================================== */
-import { freigabeWert, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben.mjs";
+import { freigabeWert, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben-leser.mjs";
 import {
   istFreigabeNotAus,
   istPlatzhalterSha256,
@@ -61,6 +61,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const PRAEFIX_HEX64 = /^([A-Za-z0-9][A-Za-z0-9._-]{0,39})-([0-9a-f]{64})$/;
 const STANDARD_ENV = () => (typeof process !== "undefined" && process && process.env ? process.env : undefined);
 const IST_VITEST = () => Boolean(typeof process !== "undefined" && process && process.env && process.env.VITEST);
+/** @param {unknown} x @returns {x is Record<string, any>} */
 const istPlainObject = (x) => {
   if (!x || typeof x !== "object" || Array.isArray(x)) return false;
   const proto = Object.getPrototypeOf(x);
@@ -123,7 +124,7 @@ export function freigegebenerStandPruefen(opt = {}) {
   if (envRoh !== undefined && typeof envRoh === "string" && envRoh.trim() !== "" && istFreigabeNotAus(envRoh)) {
     return { ok: false, stand: null, quelle: "notaus", code: "NOT_AUS", grund: "Not-Aus über CENTRIC_FREIGEGEBENER_STAND aktiv.", aktiviertAm, reife: null };
   }
-  if (envRoh === false) {
+  if (/** @type {unknown} */ (envRoh) === false) {
     return { ok: false, stand: null, quelle: "notaus", code: "NOT_AUS", grund: "Not-Aus aktiv.", aktiviertAm, reife: null };
   }
 

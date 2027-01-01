@@ -267,7 +267,10 @@ describe("P0-AB: Nicht-Rückwirkung (aktiviertAm / wirksamAb)", () => {
   });
 
   it("weist rückwirkenden SEPA-Einzug vor wirksamAb sowie inaktive Verträge im Mock-Adapter ab", async () => {
-    const adapter = erzeugeMockZahlungsadapter({ anbieterId: "test-mock-p0ab" });
+    const adapter = erzeugeMockZahlungsadapter({
+      anbieterId: "test-mock-p0ab",
+      jetzt: () => "2027-01-20T10:00:00.000Z",
+    });
     const m = await adapter.mandatErstellen({
       mandantId: "m-p0ab",
       mandatReferenz: "MDT-P0AB-01",

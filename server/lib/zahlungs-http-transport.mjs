@@ -738,11 +738,12 @@ export function erzeugePspHttpAdapter(o = {}) {
   }
 
   async function senden(aktion, methode, pfad, { body = undefined, idempotenzKey = null, mandantId = null } = {}) {
-    if (!darfAufrufen()) {
+    if (!darfAufrufen() || !urlPruef.ok) {
       const g = gesperrtErgebnis();
       protokollieren(aktion, g);
       return g;
     }
+    const basisUrl = urlPruef.url;
     const header = {
       accept: "application/json",
     };
@@ -846,7 +847,7 @@ export function erzeugePspHttpAdapter(o = {}) {
         inArbeitGesetzt = true;
       }
       fetchGestartet = true;
-      const res = await fetchImpl(`${urlPruef.url}${pfad}`, {
+      const res = await fetchImpl(`${basisUrl}${pfad}`, {
         method: methode,
         headers: header,
         body: body !== undefined ? JSON.stringify(body) : undefined,
