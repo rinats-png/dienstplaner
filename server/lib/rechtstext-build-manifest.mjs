@@ -26,9 +26,9 @@ const tiefEinfrieren = (wert) => {
 
 export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
   "revision": "R3.9",
-  "pruefsummeAngezeigt": "f2941962",
-  "angezeigtSha256": "f294196282ec468c5fb2d2e218c26631d5218437bed88aabd619fb6994b0419d",
-  "rechtstextStand": "R3.9-f2941962",
+  "pruefsummeAngezeigt": "945d8e78",
+  "angezeigtSha256": "945d8e78632a005eaddfcaea4ed635a88bb0712756a4358137e520105ace904c",
+  "rechtstextStand": "R3.9-945d8e78",
   "angezeigt": [
     "impressum",
     "datenschutz"
@@ -91,8 +91,8 @@ export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren({
     "datenschutz": {
       "id": "datenschutz",
       "datei": "rechtliches/datenschutz.md",
-      "bytes": 32789,
-      "sha256": "ab248360b5f75f344ada7a134806e9bcd27e29d982403f49e1cba6c7f5924b14",
+      "bytes": 32760,
+      "sha256": "3b6653f7b8d5ec273228d56898dff9780f06225e29212bb6bff0a8b02d21f930",
       "platzhalterFrei": false,
       "offeneMarkenAnzahl": 3,
       "fundstellen": [

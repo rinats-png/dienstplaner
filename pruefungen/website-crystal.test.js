@@ -96,7 +96,7 @@ const Z5_TEXT_SHA = {
   "sicherheit.html": "94a79f1e9b18f2925e06ff29fcbcc0f9748595da6cb6727baf242f5f49880d48",
   "wissen.html": "eea4cc0d2cf052d24c0d11ebe5232e534b55566dbdda76fe6c026b41d722cb2f",
   /* PR #963 (R-6): Paket-Kennzeichnung bei BUCHUNG_FREIGABE=0 sichtbar. */
-  "preise.html": "547bf58a291c393534980dd53958d64ddcd608e98e4fbf3709ded8c46926a231",
+  "preise.html": "c53acd42520acc7182f109d5f001fa27c08f23b189d5976376c11cf90f9a6732",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
   "branchen.html": "db1bf82381c3084272d731cbf9fa51b7b18085753bb0d2fbc0fe7627a49a3cc1",
   "faq.html": "5975a591b1d541cdab9e92b0a825877d9a33cac2d3f1f75d518331b2cba83bdc",
