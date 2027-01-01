@@ -508,6 +508,13 @@ export function BetreiberRechnungen({ db, akt, initialHubTab = "uebersicht" }) {
 
       <Card style={{ marginTop: 20 }}>
         <CardHead>Rechnungsausgang</CardHead>
+        <div className="c15-abr-bereich" role="note">
+          <p className="c15-abr-hinweis">
+            <strong>Altbestand (lokale Bestandsvorschau, db.rechnungen):</strong>{" "}
+            „Rechnungslauf starten“, dieser Rechnungsausgang sowie Zahlungsstatus und Bankabgleich arbeiten auf dem lokalen Bestands- und Testpfad (ohne GoBD-Siegel oder Live-Einzug).
+            Die führende Track-B-Buchhaltung mit GoBD-Rechnungsliste liegt unten im Bereich <strong>„Abrechnung &amp; Kundenverwaltung“</strong> (Tab „Rechnungen“, /api/abrechnung/rechnungen).
+          </p>
+        </div>
         {rechnungen.length === 0
           ? <Leer titel="Noch keine Rechnungen" text="Der Rechnungslauf erzeugt für jeden abzurechnenden Mandanten eine Rechnung aus dem aktuellen Zugangsbestand." />
           : <Scrollbereich label="Rechnungsausgang, Tabelle der Rechnungen">

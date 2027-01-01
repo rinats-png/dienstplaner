@@ -181,12 +181,15 @@ export function einheitAm(p, d) {
   }
   return t ? t.einheitId : null;
 }
+/** Bundesland eines Standorts — ältere Bestände nennen das Feld „land" (lokal, um den Importzyklus über geo.mjs/zeiterfassung.mjs zu vermeiden). */
+const standortBundeslandLokal = (st) => (st && (st.bundesland || st.land)) || null;
 /** Bundesland einer Einheit — Betriebe mit mehreren Standorten rechnen sonst falsch. */
 export function landFuerEinheit(m, einheitId) {
   const e = findeNachId(m.einheiten, einheitId);
   if (e && e.standortId && m.standorte) {
     const st = findeNachId(m.standorte, e.standortId);
-    if (st && st.bundesland) return st.bundesland;
+    const land = standortBundeslandLokal(st);
+    if (land) return land;
   }
   return m.bundesland;
 }

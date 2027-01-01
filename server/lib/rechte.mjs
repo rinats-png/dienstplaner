@@ -702,6 +702,7 @@ export function eigenesZusammen(alt, geschickt, ich) {
   if (hat("erfassung")) aus.erfassung = erfassungZusammen(alt, geschickt.erfassung, ich).erfassung;
   if (hat("wuensche")) aus.wuensche = eigeneEintraege(alt.wuensche, geschickt.wuensche, ich);
   if (hat("einspruenge")) aus.einspruenge = eigeneEintraege(alt.einspruenge, ohneEinsatzEinspruenge(alt, geschickt.einspruenge, ich), ich);
+  if (hat("ansichten")) aus.ansichten = eigeneEintraege(alt.ansichten, geschickt.ansichten, ich);
   if (hat("anfragen")) aus.anfragen = anfragenZusammen(alt.anfragen, geschickt.anfragen, ich, alt.personen);
   if (hat("nachrichten")) aus.nachrichten = nachrichtenZusammen(alt.nachrichten, geschickt.nachrichten, ich);
   if (hat("ausschreibungen")) aus.ausschreibungen = ausschreibungenZusammen(alt.ausschreibungen, geschickt.ausschreibungen, ich);
@@ -4635,11 +4636,12 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           /* S2-04: Mehrstufige Genehmigung auch serverseitig erzwingen (identische Standardstufen wie src/lib/fachlogik.js). */
           const STUFEN_STD = { urlaub: 1, tausch: 1, schulung: 2, sonder: 2, krank: 0, ausgleich: 1 };
           const stufenQuelle = altM && altM.genehmigungsstufen && typeof altM.genehmigungsstufen === "object"
+            && !Array.isArray(altM.genehmigungsstufen)
             ? altM.genehmigungsstufen : STUFEN_STD;
           const stufenSchluessel = vorher.art || vorher.typ;
           const rawNoetig = Object.hasOwn(stufenQuelle, stufenSchluessel)
             ? stufenQuelle[stufenSchluessel]
-            : (STUFEN_STD[stufenSchluessel] ?? 1);
+            : (Object.hasOwn(STUFEN_STD, stufenSchluessel) ? STUFEN_STD[stufenSchluessel] : 1);
           const noetig = Number.isInteger(rawNoetig) && rawNoetig >= 0 ? rawNoetig : 1;
           const hatVonId = (e) => e.vonId !== undefined && e.vonId !== null && String(e.vonId) !== "";
           const bereitsFreigegeben = fV.some((e) => e && typeof e === "object"
@@ -4886,6 +4888,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
 
       /* --- Selbstservice: nur die eigenen Einträge, Fremdes aus dem Stand --- */
       case "wuensche":
+      case "ansichten":
       case "urlaubsrunde":
       case "selbstplanung":
         Object.assign(aus, eigenesZusammen(altM, { [feld]: n }, ichId));

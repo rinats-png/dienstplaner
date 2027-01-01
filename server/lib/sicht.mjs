@@ -1708,7 +1708,7 @@ const schichtNotizen = (w, ctx) => objektFilter(w, (k, v) => {
 
 /* Schlüsselformat „einheitId|…“ (belegung, therapie): nur die eigene, nutzbare Einheit (nie Pool, nie fremd, nie ohne Einheit). */
 const schichtEigeneEinheitSchluessel = (w, ctx) => (
-  eigeneEinheitNutzbar(ctx.eigene, ctx.pool)
+  istObj(w) && eigeneEinheitNutzbar(ctx.eigene, ctx.pool)
     ? objektFilter(w, (k, v) => (String(k).split("|")[0] === String(ctx.eigene) ? v : undefined))
     : {}
 );

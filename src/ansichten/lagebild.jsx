@@ -81,7 +81,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const aktiv = useMemo(() => aktive(m, d0), [m, d0]);
   const abwesend = useMemo(() => aktiv.filter((p) => abwesenheitAm(m, p.id, d0)).length, [m, aktiv, d0]);
   const kritisch = useMemo(() => kommend.filter((b) => b.schwere === "danger").length, [kommend]);
-  const offen = useMemo(() => (Array.isArray(m.anfragen) ? m.anfragen.filter((a) => a.status === "offen").length : null), [m.anfragen]);
+  const offen = useMemo(() => (Array.isArray(m.anfragen) ? m.anfragen.filter((a) => a && a.status === "offen" && a.typ !== "einsatz").length : null), [m.anfragen]);
   /* Ohne Ist-Daten (Rollenschutz, src/istdaten.js) gibt es keine Konten — „0 über der Grenze" wäre falsch.
      Gezählt wird weiterhin nur, wessen Konto die Rolle sehen darf (kontoSichtbar). */
   /* WP-43 (N1): Konten, die für den Kontozeitraum nicht verfügbar sind (etwa nach

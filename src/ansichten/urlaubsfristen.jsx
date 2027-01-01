@@ -468,6 +468,10 @@ function Einstellung({ m, sende }) {
         {f.halb && <Field label="Rechtsgrundlage für halbe Tage" hint="Nur tariflicher und vertraglicher Mehrurlaub. Selbst zu klären: Trägt die Grundlage halbe Tage, ist der Betriebsrat beteiligt? Arbeitszeit und Entgelt des halben Tages werden nicht gerechnet.">
           <Inp value={f.halbGrundlage} onChange={(x) => setF({ ...f, halbGrundlage: x.target.value })} /></Field>}
       </div>
+      <Hinweisband ton="accent" role="note" titel="Abweichende Mehrurlaubsregeln">
+        Bereits hinterlegte Regeln für tariflichen oder vertraglichen Mehrurlaub (tarif/vertrag) werden beim Speichern unverändert übernommen und können derzeit noch nicht über dieses Formular gepflegt werden.
+        {e && Object.keys(e.regeln).length > 0 && ` Derzeit hinterlegt: ${Object.keys(e.regeln).map((k) => `${artText(k)} (${k}: ${e.regeln[k].verfallMonate} Monate, Fundstelle: ${e.regeln[k].fundstelle})`).join("; ")}.`}
+      </Hinweisband>
       {e && roh.verlauf && <ul aria-label="Verlauf der Anrechnung" style={{ ...text(), margin: 0, paddingLeft: 18 }}>
         {anrechnungsVerlauf(roh, e.tilgung, e.ab).map((z) => <li key={z}>{z}</li>)}</ul>}
       <div><Btn size="sm" disabled={laeuft} onClick={speichern}>{e ? "Einstellung speichern" : "Fristenkonto einschalten"}</Btn></div>

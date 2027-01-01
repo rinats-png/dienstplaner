@@ -554,14 +554,100 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       }
       einteilungen.sort((a, b) => ((a.tag >= heute) !== (b.tag >= heute) ? (a.tag >= heute ? -1 : 1)
         : a.tag >= heute ? a.tag.localeCompare(b.tag) || a.pid.localeCompare(b.pid) : b.tag.localeCompare(a.tag) || a.pid.localeCompare(b.pid)));
+      /* SI-08: Weitere Referenzen auf gelöschte Dienstarten prüfen (einheiten[].bedarf inkl. unveränderter Schlüssel,
+         offene ausschreibungen/selbstplanung/anfragen, einsatzortAm, aufgaben[].dienstarten[], kompetenzen[].pflichtFuer[]).
+         Bei aktiven Referenzen darf nie archivierbar: true gemeldet werden. */
+      /** @type {Array<{ bezug: any, wert: string, text: string }>} */
+      const weitere = [];
+      for (const e of /** @type {any[]} */ (liste(mNeu.einheiten))) {
+        if (!istObjekt(e.bedarf)) continue;
+        for (const k of Object.keys(e.bedarf)) {
+          if (!hat(e.bedarf, k) || !weg.has(String(k))) continue;
+          weitere.push({
+            bezug: { art: "einheitBedarf", einheitId: String(e.id || "") },
+            wert: String(k),
+            text: `Bedarf der Einheit „${e.name || e.id || "unbenannt"}"`,
+          });
+        }
+      }
+      for (const a of /** @type {any[]} */ (liste(mNeu.ausschreibungen))) {
+        if (a.status !== "offen" || a.dienstId === undefined || a.dienstId === null || !weg.has(String(a.dienstId))) continue;
+        const tag = typeof a.datum === "string" && a.datum ? a.datum : "";
+        weitere.push({
+          bezug: { art: "ausschreibung", id: String(a.id || ""), ...(tag ? { tag } : {}) },
+          wert: String(a.dienstId),
+          text: `offene Ausschreibung${tag ? `, ${tag}` : ""}`,
+        });
+      }
+      for (const r of /** @type {any[]} */ (liste(mNeu.selbstplanung))) {
+        if (r.status !== "offen" || !Array.isArray(r.eintraege)) continue;
+        for (const e of /** @type {any[]} */ (liste(r.eintraege))) {
+          if (e.dienstId === undefined || e.dienstId === null || !weg.has(String(e.dienstId))) continue;
+          const tag = typeof e.datum === "string" && e.datum ? e.datum : "";
+          weitere.push({
+            bezug: { art: "selbstplanung", id: String(r.id || r.monat || ""), ...(tag ? { tag } : {}) },
+            wert: String(e.dienstId),
+            text: `offene Selbstplanung${r.monat ? ` ${r.monat}` : ""}${tag ? `, ${tag}` : ""}`,
+          });
+        }
+      }
+      for (const a of /** @type {any[]} */ (liste(mNeu.anfragen))) {
+        if (a.status !== "offen" || a.dienstId === undefined || a.dienstId === null || !weg.has(String(a.dienstId))) continue;
+        const tag = typeof a.von === "string" && a.von ? a.von : "";
+        weitere.push({
+          bezug: { art: "anfrage", id: String(a.id || ""), ...(tag ? { tag } : {}) },
+          wert: String(a.dienstId),
+          text: `offene Anfrage${tag ? `, ${tag}` : ""}`,
+        });
+      }
+      if (istObjekt(mNeu.einsatzortAm)) {
+        for (const k in mNeu.einsatzortAm) {
+          if (zeitUm()) { yield; weiter(); }
+          if (!hat(mNeu.einsatzortAm, k)) continue;
+          const e = /** @type {any} */ (mNeu.einsatzortAm[k]);
+          if (!istObjekt(e) || typeof e.dienstId !== "string" || !weg.has(String(e.dienstId))) continue;
+          const sep = String(k).lastIndexOf("|");
+          const pid = sep > 0 ? k.slice(0, sep) : "";
+          const tag = sep > 0 ? k.slice(sep + 1) : "";
+          weitere.push({
+            bezug: { art: "einsatzortAm", ...(pid ? { personId: pid } : {}), ...(TAG.test(tag) ? { tag } : {}) },
+            wert: String(e.dienstId),
+            text: `Tageszuordnung Einsatzort${tag ? ` (${tag})` : ""}`,
+          });
+        }
+      }
+      for (const a of /** @type {any[]} */ (liste(mNeu.aufgaben))) {
+        if (!Array.isArray(a.dienstarten)) continue;
+        const treffer = a.dienstarten.find((dk) => dk !== undefined && dk !== null && weg.has(String(dk)));
+        if (treffer === undefined) continue;
+        weitere.push({
+          bezug: { art: "aufgabe", id: String(a.id || "") },
+          wert: String(treffer),
+          text: `Aufgabe „${a.name || a.titel || a.id || "unbenannt"}"`,
+        });
+      }
+      for (const k of /** @type {any[]} */ (liste(mNeu.kompetenzen))) {
+        if (!Array.isArray(k.pflichtFuer)) continue;
+        const treffer = k.pflichtFuer.find((dk) => dk !== undefined && dk !== null && weg.has(String(dk)));
+        if (treffer === undefined) continue;
+        weitere.push({
+          bezug: { art: "kompetenz", id: String(k.id || "") },
+          wert: String(treffer),
+          text: `Kompetenz „${k.name || k.id || "unbenannt"}"`,
+        });
+      }
       const bezuege = [...(inFolge !== undefined ? [{ art: "schichtfolge" }] : []),
-        ...einteilungen.map((e) => ({ art: "einteilung", personId: e.pid, tag: e.tag }))].slice(0, DIENSTART_BEZUEGE_MAX);
+        ...einteilungen.filter((e) => e.tag >= heute).map((e) => ({ art: "einteilung", personId: e.pid, tag: e.tag })),
+        ...weitere.map((w) => w.bezug),
+        ...einteilungen.filter((e) => e.tag < heute).map((e) => ({ art: "einteilung", personId: e.pid, tag: e.tag }))].slice(0, DIENSTART_BEZUEGE_MAX);
       const verwendet = { code: DIENSTART_VERWENDET_CODE, bezuege };
       if (inFolge !== undefined)
         return { sperre: `Die Dienstart „${name(inFolge)}" wird noch verwendet (Schichtfolge). Erst die Schichtfolge ändern, dann löschen.`, ...verwendet };
       const erster = einteilungen[0];
       if (erster && erster.tag >= heute)
         return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}). Erst umplanen, dann löschen.`, ...verwendet };
+      if (weitere.length > 0)
+        return { sperre: `Die Dienstart „${name(weitere[0].wert)}" wird noch verwendet (${weitere[0].text}). Erst dort ändern oder entfernen, dann löschen.`, ...verwendet };
       if (erster)
         return { sperre: `Die Dienstart „${name(erster.wert)}" wird noch verwendet (${nameVon(neuNach.get(String(erster.pid)) || altNach.get(String(erster.pid)))}, ${erster.tag}, vergangen). Vergangene Dienste bleiben als Nachweis stehen; die Dienstart bleibt bestehen. Stattdessen archivieren: Dann wird sie für neue Einteilungen nicht mehr angeboten.`, ...verwendet, archivierbar: true };
     }

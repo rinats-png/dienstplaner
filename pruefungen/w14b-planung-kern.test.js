@@ -258,6 +258,41 @@ describe("W14-B Urlaubsrunde, Tauschbörse & Wunschdienste", () => {
     expect(m.urlaubsrunde.wuensche).toHaveLength(2);
   });
 
+  it("S2-13: wunschEintragen prüft r.jahr, Kalenderdatum und durchgehenden Beschäftigungszeitraum", () => {
+    const neu = person("neu", "mitarbeiter", { eintritt: "2099-06-01" });
+    const alt = person("alt", "mitarbeiter", { austritt: "2099-05-31" });
+    const ohneEintritt = person("leer", "mitarbeiter", { eintritt: null });
+    const mitLuecke = person("luecke", "mitarbeiter", { unterbrechungen: [{ von: "2099-07-04", ab: "2099-07-07" }] });
+    let m = basisBetrieb({
+      personen: [person("a1"), neu, alt, ohneEintritt, mitLuecke],
+      urlaubsrunde: { jahr: 2099, phase: "offen", vorjahrZurueck: [], wuensche: [] },
+    });
+    const macheAkt = (p) => aktionenAssistenz({
+      sitz: { person: p, rolle: "mitarbeiter" },
+      ref: { current: { mandanten: [m], session: { mandantId: "m1" } } },
+      melde: vi.fn(),
+      mUpd: (f) => { m = f(m); },
+    });
+    const a1 = macheAkt(m.personen[0]);
+    a1.wunschEintragen({ von: "2098-07-01", bis: "2098-07-05", prio: 1 });
+    a1.wunschEintragen({ von: "2099-12-28", bis: "2100-01-02", prio: 1 });
+    a1.wunschEintragen({ von: "2099-02-30", bis: "2099-03-02", prio: 1 });
+    a1.wunschEintragen({ von: "2099-07-10", bis: "2099-07-05", prio: 1 });
+    macheAkt(neu).wunschEintragen({ von: "2099-05-20", bis: "2099-06-05", prio: 1 });
+    macheAkt(alt).wunschEintragen({ von: "2099-05-28", bis: "2099-06-02", prio: 1 });
+    macheAkt(ohneEintritt).wunschEintragen({ von: "2099-07-01", bis: "2099-07-05", prio: 1 });
+    macheAkt(mitLuecke).wunschEintragen({ von: "2099-07-01", bis: "2099-07-10", prio: 1 });
+    expect(m.urlaubsrunde.wuensche).toHaveLength(0);
+    macheAkt(neu).wunschEintragen({ von: "2099-06-01", bis: "2099-06-05", prio: 1 });
+    macheAkt(alt).wunschEintragen({ von: "2099-05-20", bis: "2099-05-25", prio: 2 });
+    macheAkt(mitLuecke).wunschEintragen({ von: "2099-07-07", bis: "2099-07-10", prio: 3 });
+    expect(m.urlaubsrunde.wuensche.map((x) => [x.personId, x.von, x.bis])).toEqual([
+      ["neu", "2099-06-01", "2099-06-05"],
+      ["alt", "2099-05-20", "2099-05-25"],
+      ["luecke", "2099-07-07", "2099-07-10"],
+    ]);
+  });
+
   it("tauschZustimmungFehler sperrt Partnerwechsel auf sich selbst, Betriebsfremde, übernommene Zustimmung und sofortige Genehmigung", () => {
     const m = basisBetrieb({
       anfragen: [{ id: "t1", typ: "tausch", personId: "a1", partnerId: "a2", partnerAntwort: "zugestimmt", status: "offen", von: "2099-07-10", bis: "2099-07-10" }],

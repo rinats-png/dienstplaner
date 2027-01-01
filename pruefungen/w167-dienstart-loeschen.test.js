@@ -273,4 +273,35 @@ describe("W167: verwendete Dienstart per API löschen (Stand belegt)", () => {
     expect(String(t.text)).toMatch(ABGEWIESEN("Früh", "Schichtfolge\\)"));
     expect((await gespeichert(raum)).bestand).toEqual(vorher.bestand);
   });
+  it("SI-08: weitere Referenzen sperren das Löschen mit DIENSTART_VERWENDET (ohne archivierbar); geschlossene sperren nicht", async () => {
+    const { fachpruefungUebermittlung } = await import("../server/lib/schutzdurchsetzung.mjs");
+    const basis = () => vorbereiten(bestand({ mit: false })).mandanten[0];
+    const faelle = [
+      ["einheitBedarf", (m) => { m.einheiten[0].bedarf = { X: { mo_do: 0, fr: 0, sa: 0, so: 0 } }; }],
+      ["ausschreibung", (m) => { m.ausschreibungen = [{ id: "au1", datum: M2, dienstId: "X", status: "offen" }]; }],
+      ["selbstplanung", (m) => { m.selbstplanung = [{ id: "sp1", monat: M2.slice(0, 7), status: "offen", eintraege: [{ personId: "m0", datum: M2, dienstId: "X" }] }]; }],
+      ["anfrage", (m) => { m.anfragen = [{ id: "an1", typ: "einsatz", status: "offen", von: M2, dienstId: "X" }]; }],
+      ["einsatzortAm", (m) => { m.einsatzortAm = { [`m0|${M2}`]: { ortModus: "standort", dienstId: "X" } }; }],
+      ["aufgabe", (m) => { m.aufgaben = [{ id: "af1", name: "Schichtleitung", dienstarten: ["X"] }]; }],
+      ["kompetenz", (m) => { m.kompetenzen = [{ id: "ko1", name: "Anlage A", pflichtFuer: ["X"] }]; }],
+    ];
+    for (const [art, setzen] of faelle) {
+      const altM = basis();
+      setzen(altM);
+      const neuM = kopie(altM);
+      ohne("X")(neuM);
+      const erg = fachpruefungUebermittlung(altM, neuM, HEUTE);
+      expect(erg, art).toBeTruthy();
+      expect(erg.code, art).toBe("DIENSTART_VERWENDET");
+      expect(erg.archivierbar, art).toBeUndefined();
+      expect(erg.bezuege[0].art, art).toBe(art);
+    }
+    const geschlossenAlt = basis();
+    geschlossenAlt.ausschreibungen = [{ id: "au2", datum: M2, dienstId: "X", status: "zurueckgezogen" }];
+    geschlossenAlt.selbstplanung = [{ id: "sp2", monat: M2.slice(0, 7), status: "geschlossen", eintraege: [{ personId: "m0", datum: M2, dienstId: "X" }] }];
+    geschlossenAlt.anfragen = [{ id: "an2", typ: "einsatz", status: "abgelehnt", von: M2, dienstId: "X" }];
+    const geschlossenNeu = kopie(geschlossenAlt);
+    ohne("X")(geschlossenNeu);
+    expect(fachpruefungUebermittlung(geschlossenAlt, geschlossenNeu, HEUTE)).toBeNull();
+  });
 });

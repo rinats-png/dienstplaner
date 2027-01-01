@@ -4,7 +4,7 @@
    Zeigt je Person die Bereitschaft oder Rufbereitschaft des Tages mit Stufe,
    Arbeitszeit und Vergütungsbewertung. Arbeitszeit und Vergütung stehen
    getrennt (R2 c). Ohne Tarifwert der Stufe steht „ungeklärt“, nie „0“.
-   Eingetragen wird über den Schreibweg (in Vorbereitung); diese Ansicht rechnet nur.
+   Eingetragen wird über src/module/bereitschaft-pflege.js (BereitschaftErgaenzung); diese Ansicht rechnet nur.
    Keine feste Breite (360 px).
    ========================================================================== */
 import { bereitschaftAnrechnung } from "../../server/lib/modul-bereitschaftsdienst.mjs";

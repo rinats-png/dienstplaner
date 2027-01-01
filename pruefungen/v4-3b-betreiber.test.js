@@ -353,6 +353,24 @@ const NACHTRAG_P29_W03 = {
   ],
 };
 
+/* W41-S206-RECHNUNGEN (01.01.2027): Ruhiger role="note"-Hinweis direkt unter CardHead „Rechnungsausgang“ zur klaren Abgrenzung Altbestand (db.rechnungen) vs. führender Track-B-Buchhaltung (vor W38-C06/W34/W25/W71 exakt einmal zurückrollen; 0 neue Inline-Stile/Farb-/Formliterale). */
+const W41_S206_RECHNUNGEN = {
+  datei: "src/ansichten/betreiberrechnungen.jsx",
+  stellen: [
+    [
+      `        <CardHead>Rechnungsausgang</CardHead>
+        <div className="c15-abr-bereich" role="note">
+          <p className="c15-abr-hinweis">
+            <strong>Altbestand (lokale Bestandsvorschau, db.rechnungen):</strong>{" "}
+            „Rechnungslauf starten“, dieser Rechnungsausgang sowie Zahlungsstatus und Bankabgleich arbeiten auf dem lokalen Bestands- und Testpfad (ohne GoBD-Siegel oder Live-Einzug).
+            Die führende Track-B-Buchhaltung mit GoBD-Rechnungsliste liegt unten im Bereich <strong>„Abrechnung &amp; Kundenverwaltung“</strong> (Tab „Rechnungen“, /api/abrechnung/rechnungen).
+          </p>
+        </div>`,
+      `        <CardHead>Rechnungsausgang</CardHead>`,
+    ],
+  ],
+};
+
 /* W38-C06-RECHNUNGEN (01.01.2027): Echten Server-Sperrstatus aus /api/abrechnung/uebersicht (fail-closed Rückfall SPERREN_STANDARD) laden, optionales initialHubTab durchreichen und BankAbgleichKarte direkt in zahlungenSlot einhängen (vor W34/W25/W71 exakt einmal zurückrollen; 0 neue Inline-Stile/Farb-/Formliterale). */
 const W38_C06_RECHNUNGEN = {
   datei: "src/ansichten/betreiberrechnungen.jsx",
@@ -1841,12 +1859,18 @@ function EigeneDatenraeume({ protokoll }) {
       return acc.replace(neu, () => alt);
     }, rohW19)
     : rohW19;
+  const rohW41 = datei === W41_S206_RECHNUNGEN.datei
+    ? W41_S206_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
+      if (acc.split(neu).length !== 2) throw new Error(`W41-S206-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      return acc.replace(neu, () => alt);
+    }, rohInt3)
+    : rohInt3;
   const rohW38 = datei === W38_C06_RECHNUNGEN.datei
     ? W38_C06_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W38-C06-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
-    }, rohInt3)
-    : rohInt3;
+    }, rohW41)
+    : rohW41;
   const rohW34 = datei === W34_IMPRESSUM_RECHNUNGEN.datei
     ? W34_IMPRESSUM_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W34-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
