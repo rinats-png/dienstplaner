@@ -245,10 +245,9 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
 
 
       {/* ------------------------ Mein Dienst ------------------------ */}
-      {/* Bisher nur Anzeige und Verweis — am Rechner gab es keine Stempeluhr
-          (Tagesstart, die sie trug, ist nicht eingebunden). Jetzt dieselbe
-          Karte wie dort: geplanter Dienst oder offener Beginn, mit Stempeluhr. */}
-      {(meineDa || (vorgang && vorgang.offen)) && (
+      {/* Auch nach einem Nachtdienst ohne erfassten Beginn kann das Dienstende
+          am Folgetag ohne eigenen Dienst noch gestempelt werden. */}
+      {(meineDa || (vorgang && (vorgang.offen || vorgang.nachtEnde))) && (
         <div className="abschnitt">
           <h2 className="abschnitt-titel">Mein Dienst heute</h2>
           <p className="abschnitt-sub">Was für dich persönlich ansteht.</p>
