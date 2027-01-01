@@ -19,6 +19,7 @@ import { leseZipArchivBegrenzt, LOKAL_BYTES_MAX, MIME_CSV, MIME_XLSX } from "./s
 import { ERWEITERTE_BILDTYPEN, erkenneUndPruefeBildformat } from "../upload/grenzen.mjs";
 import { bildMetadatenBereinigen } from "../upload/metadaten.mjs";
 import { datumAusZelle } from "../../import/personen.mjs";
+import { tagMonatOhneJahrLesen } from "../funktionen/altplan-tabelle.mjs";
 import {
   CHUNK_MAX_BYTES,
   CHUNK_MAX_ZEILEN_STANDARD,
@@ -40,9 +41,10 @@ const MIME_ODS = "application/vnd.oasis.opendocument.spreadsheet";
 const KOPF_SUCH_GRENZE = 40;
 const MAX_KOPFZEILEN = 3;
 const WOCHENTAG_MUSTER = /^(?:mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\.?$/i;
-const PERSON_KOPF_EXAKT_MUSTER = /^(?:name|mitarbeiter(?:in|ende)?|person|vollname|nachname(?:[,\s]+vorname)?|personal(?:nr|nummer|-nr|\.nr)?|pers\.?\s*nr\.?|pnr|ma-nr|manr)$/i;
-const DATUM_KOPF_EXAKT_MUSTER = /^(?:datum|tag|date)$/i;
-const KOPF_LABEL_MUSTER = /^(?:name|mitarbeiter(?:in|ende)?|person|vollname|nachname(?:[,\s]+vorname)?|personal(?:nr|nummer|-nr|\.nr)?|pers\.?\s*nr\.?|pnr|ma-nr|manr|datum|tag|date|wochentag|kw|kal\.?\s*woche|bereich|team|abteilung|objekt|station|schicht|dienst|nr\.?|lfd\.?\s*nr\.?)$/i;
+const PERSON_KOPF_EXAKT_MUSTER = /^(?:name|mitarbeiter(?:in|innen|ende)?|person|vollname|vorname|vorn\.?|nachname(?:[,\s/]+vorname)?|nachn\.?|vorname[,\s/]+nachname|familienname|zuname|beschäftigte(?:r)?|beschaeftigte(?:r)?|personal(?:nr|nummer|-nr|\.nr|-id|id)?|pers\.?\s*-?\s*nr\.?|pnr\.?|mitarbeiter(?:nr|nummer|-nr|\.nr|-id|id)|ma[\s.-]*(?:nr|id)\.?)$/i;
+const DATUM_KOPF_EXAKT_MUSTER = /^(?:datum|tag|date|dienstdatum|einsatzdatum|schichtdatum|kalendertag|arbeitstag)$/i;
+const SCHICHT_KOPF_EXAKT_MUSTER = /^(?:dienst|schicht|kuerzel|kürzel|dienstart|schichtart|schichtkuerzel|schichtkürzel|dienstkuerzel|dienstkürzel|schichtcode|dienstcode)$/i;
+const KOPF_LABEL_MUSTER = /^(?:name|mitarbeiter(?:in|innen|ende)?|person|vollname|vorname|vorn\.?|nachname(?:[,\s/]+vorname)?|nachn\.?|familienname|zuname|beschäftigte(?:r)?|beschaeftigte(?:r)?|personal(?:nr|nummer|-nr|\.nr|-id|id)?|pers\.?\s*-?\s*nr\.?|pnr\.?|mitarbeiter(?:nr|nummer|-nr|\.nr|-id|id)|ma[\s.-]*(?:nr|id)\.?|datum|tag|date|dienstdatum|einsatzdatum|schichtdatum|kalendertag|arbeitstag|wochentag|wt|kw|kal\.?\s*woche|bereich|team|abteilung|objekt|station|schicht|dienst|kuerzel|kürzel|dienstart|schichtart|beginn|von|start|ende|bis|pause|pausenzeit|ruhepause|nr\.?|lfd\.?\s*nr\.?)$/i;
 const GRUPPEN_KOPF_MUSTER = /^(?:kw\s*\d{1,2}(?:\/\d{2,4})?|woche\s*\d{1,2}|(?:jan(?:uar)?|feb(?:ruar)?|mär(?:z)?|maerz|apr(?:il)?|mai|jun(?:i)?|jul(?:i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dez(?:ember)?)(?:\s+\d{2,4})?|team(?:\s+|$).*|objekt(?:\s+|$).*|bereich(?:\s+|$).*|abteilung(?:\s+|$).*|station(?:\s+|$).*|schichtgruppe(?:\s+|$).*|gruppe(?:\s+|$).*)$/i;
 const TAG_ZAHL_MUSTER = /^(?:0?[1-9]|[12]\d|3[01])$/;
 const PDF_MAX_STREAMS = 200;
@@ -226,6 +228,7 @@ function istDatumZelle(wert) {
   if (istGueltigerIsoTag(s)) return true;
   const de = /^(\d{1,2})\.(\d{1,2})\.(?:(\d{4}|\d{2}))?$/.exec(s);
   if (!de) {
+    if (tagMonatOhneJahrLesen(s)) return true;
     return Boolean(datumAusZelle(s).wert);
   }
   const t = Number(de[1]);
@@ -251,6 +254,7 @@ function bewerteKopfZeile(reihe) {
   let datenAlleWt = true;
   let hatPersonKopf = false;
   let hatDatumKopf = -1;
+  let hatSchichtKopf = false;
   const alleEindeutig = new Set();
 
   for (let c = 0; c < reihe.length; c += 1) {
@@ -260,6 +264,7 @@ function bewerteKopfZeile(reihe) {
     alleEindeutig.add(s.toLowerCase());
     if (PERSON_KOPF_EXAKT_MUSTER.test(s)) hatPersonKopf = true;
     if (hatDatumKopf < 0 && DATUM_KOPF_EXAKT_MUSTER.test(s)) hatDatumKopf = c;
+    if (SCHICHT_KOPF_EXAKT_MUSTER.test(s)) hatSchichtKopf = true;
     if (istDatumZelle(s)) datumTreffer += 1;
     if (c >= 1) {
       datenSpaltenNichtLeer += 1;
@@ -287,6 +292,7 @@ function bewerteKopfZeile(reihe) {
     datenAlleWt: datenSpaltenNichtLeer >= 2 && datenAlleWt,
     hatPersonKopf,
     hatDatumKopf,
+    hatSchichtKopf,
     einheitlichesBanner,
   };
 }
@@ -313,6 +319,7 @@ function normalisiereTabellenKopf(rohReihen) {
   const istTransponiertAn = (idx, datumColOverride = -1) => {
     const e = evals[idx];
     if (!e) return false;
+    if (e.hatPersonKopf && e.hatSchichtKopf) return false;
     const datumCol = datumColOverride >= 0 ? datumColOverride : e.hatDatumKopf;
     if (datumCol < 0 || e.datumTreffer > 0 || e.nichtLeer < 2) return false;
     const verfuegbar = alle.length - idx - 1;
@@ -352,6 +359,7 @@ function normalisiereTabellenKopf(rohReihen) {
     if (!e || e.einheitlichesBanner) return false;
     if (e.datumTreffer >= 2) return true;
     if (e.datumTreffer >= 1 && e.hatPersonKopf) return true;
+    if (e.hatPersonKopf && e.hatDatumKopf >= 0 && e.hatSchichtKopf) return true;
     if (istTransponiertAn(i)) return true;
     if (i + 1 < evals.length && istKopfPaar(i, i + 1)) return true;
     return false;
@@ -381,17 +389,22 @@ function normalisiereTabellenKopf(rohReihen) {
   // Prüfe, ob ein transponierter Tabellenkopf (ggf. mehrzeilig) vorliegt
   let kopfDatumCol = -1;
   let kopfHatDatumInKopf = false;
+  let kopfHatPerson = false;
+  let kopfHatSchicht = false;
   for (const kz of kopfzeilen) {
     for (let c = 0; c < kz.length; c += 1) {
       const s = String(kz[c] ?? "").trim();
       if (kopfDatumCol < 0 && DATUM_KOPF_EXAKT_MUSTER.test(s)) kopfDatumCol = c;
+      if (PERSON_KOPF_EXAKT_MUSTER.test(s)) kopfHatPerson = true;
+      if (SCHICHT_KOPF_EXAKT_MUSTER.test(s)) kopfHatSchicht = true;
       if (istDatumZelle(s)) kopfHatDatumInKopf = true;
     }
   }
-  const transTrefferVorab = (!kopfHatDatumInKopf && kopfDatumCol >= 0)
+  const istListeVorab = kopfHatPerson && kopfDatumCol >= 0 && kopfHatSchicht;
+  const transTrefferVorab = (!kopfHatDatumInKopf && !istListeVorab && kopfDatumCol >= 0)
     ? zeilen.filter((z) => istDatumZelle(z[kopfDatumCol])).length
     : 0;
-  const istTransponiertVorab = !kopfHatDatumInKopf && kopfDatumCol >= 0 && zeilen.length > 0
+  const istTransponiertVorab = !kopfHatDatumInKopf && !istListeVorab && kopfDatumCol >= 0 && zeilen.length > 0
     && transTrefferVorab >= Math.min(2, zeilen.length);
 
   // Kopfzellen zusammenführen, ohne Datumstoken oder Personennamen (transponiert) für Downstream-Parser zu zerstören
@@ -405,7 +418,7 @@ function normalisiereTabellenKopf(rohReihen) {
     if (teile.length === 1) return teile[0];
     const datumTeil = teile.find((v) => istDatumZelle(v));
     if (datumTeil) return datumTeil;
-    const schluesselTeil = teile.find((v) => PERSON_KOPF_EXAKT_MUSTER.test(v) || DATUM_KOPF_EXAKT_MUSTER.test(v));
+    const schluesselTeil = teile.find((v) => PERSON_KOPF_EXAKT_MUSTER.test(v) || DATUM_KOPF_EXAKT_MUSTER.test(v) || SCHICHT_KOPF_EXAKT_MUSTER.test(v));
     if (schluesselTeil) return schluesselTeil;
     if (istTransponiertVorab && c !== kopfDatumCol) {
       return teile[teile.length - 1];
@@ -429,13 +442,14 @@ function normalisiereTabellenKopf(rohReihen) {
 
   const kopfEval = bewerteKopfZeile(kopfzeile);
   const istMatrix = kopfEval.datumTreffer >= 2 || (kopfEval.datumTreffer >= 1 && kopfEval.hatPersonKopf);
+  const istListe = !istMatrix && kopfEval.hatPersonKopf && kopfEval.hatDatumKopf >= 0 && kopfEval.hatSchichtKopf;
   const datumSpalte = istMatrix ? -1 : kopfEval.hatDatumKopf;
-  const transTreffer = (!istMatrix && datumSpalte >= 0)
+  const transTreffer = (!istMatrix && !istListe && datumSpalte >= 0)
     ? zeilen.filter((z) => istDatumZelle(z[datumSpalte])).length
     : 0;
-  const transponiert = !istMatrix && datumSpalte >= 0 && zeilen.length > 0
+  const transponiert = !istMatrix && !istListe && datumSpalte >= 0 && zeilen.length > 0
     && transTreffer >= Math.min(2, zeilen.length);
-  const tabellenLayout = istMatrix ? "matrix" : (transponiert ? "transponiert" : "tabelle");
+  const tabellenLayout = istMatrix ? "matrix" : (istListe ? "liste" : (transponiert ? "transponiert" : "tabelle"));
 
   return {
     kopfzeile,

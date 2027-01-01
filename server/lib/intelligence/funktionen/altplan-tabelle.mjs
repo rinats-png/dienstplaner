@@ -20,18 +20,57 @@ import { DIENSTFREI_MARKER, FEIERTAG_MARKER, istAbwesenheitsHinweis, erkenneQual
 
 export const KOPF_SUCHE = 40; // Titel-/Legendenzeilen vor dem Kopf (einheitlich mit altplanStrukturAusTabelle & Maskierung)
 const SYN = Object.freeze({
-  personalnummer: FELD_SYNONYME.personalnummer,
+  personalnummer: [...FELD_SYNONYME.personalnummer, "manr", "personalid", "mitarbeiterid"],
   vorname: [...FELD_SYNONYME.vorname, "vorn"],
   nachname: [...FELD_SYNONYME.nachname.filter((s) => s !== "name"), "nachn"],
-  name: ["name", "mitarbeiter", "mitarbeiterin", "person", "beschaeftigte", "beschaeftigter"],
-  datum: ["datum", "dienstdatum", "kalendertag", "tag", "date"],
-  kuerzel: ["kuerzel", "dienst", "schicht", "dienstart", "schichtkuerzel", "dienstkuerzel"],
-  beginn: ["beginn", "von", "start", "dienstbeginn"],
-  ende: ["ende", "bis", "dienstende"],
+  name: ["name", "mitarbeiter", "mitarbeiterin", "mitarbeitende", "mitarbeiterinnen", "person", "vollname", "beschaeftigte", "beschaeftigter", "nachnamevorname", "vornameundnachname", "namevorname"],
+  datum: ["datum", "dienstdatum", "kalendertag", "tag", "date", "einsatzdatum", "schichtdatum", "arbeitstag"],
+  kuerzel: ["kuerzel", "dienst", "schicht", "dienstart", "schichtkuerzel", "dienstkuerzel", "schichtart", "schichtcode", "dienstcode"],
+  beginn: ["beginn", "von", "start", "dienstbeginn", "schichtbeginn", "arbeitsbeginn", "startzeit", "uhrzeitvon"],
+  ende: ["ende", "bis", "dienstende", "schichtende", "arbeitsende", "endzeit", "uhrzeitbis"],
+  pause: ["pause", "pausen", "pausenzeit", "ruhepause", "pausendauer", "pausemin", "pauseminuten", "pausenminuten"],
 });
 export const ALTPLAN_SYN = SYN;
 const PERSONENFELDER = ["personalnummer", "vorname", "nachname", "name"];
 const TAG_OHNE_JAHR = /^(\d{1,2})\.(\d{1,2})\.$/;
+const TAG_ZWEISTELLIG_OHNE_PUNKT = /^(\d{1,2})\.(0[1-9]|1[0-2])$/;
+const TAG_DE_MONAT_OHNE_JAHR = /^(\d{1,2})\.\s*(jan(?:uar|\.)?|j(?:ä|ae|a)n(?:ner|\.)?|feb(?:ruar|\.)?|m(?:ä|ae)r(?:z|\.)?|mrz\.?|mar\.?|apr(?:il|\.)?|mai\.?|jun(?:i|\.)?|jul(?:i|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember|\.)?|\.)?|okt(?:ober|\.)?|nov(?:ember|\.)?|dez(?:ember|\.)?)$/i;
+const MONAT_OHNE_JAHR_MAP = Object.freeze({
+  jan: 1, januar: 1, jaen: 1, janner: 1, jaenner: 1,
+  feb: 2, februar: 2,
+  mar: 3, maer: 3, mrz: 3, marz: 3, maerz: 3,
+  apr: 4, april: 4,
+  mai: 5,
+  jun: 6, juni: 6,
+  jul: 7, juli: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  okt: 10, oktober: 10,
+  nov: 11, november: 11,
+  dez: 12, dezember: 12,
+});
+export function tagMonatOhneJahrLesen(datumText) {
+  const s = String(datumText ?? "").normalize("NFC").trim();
+  if (!s) return null;
+  const m1 = TAG_OHNE_JAHR.exec(s);
+  if (m1) return { tag: Number(m1[1]), monat: Number(m1[2]) };
+  const m2 = TAG_ZWEISTELLIG_OHNE_PUNKT.exec(s);
+  if (m2) {
+    const tag = Number(m2[1]), monat = Number(m2[2]);
+    const maxTag = new Date(Date.UTC(2024, monat, 0)).getUTCDate();
+    return tag >= 1 && tag <= maxTag ? { tag, monat } : null;
+  }
+  const m3 = TAG_DE_MONAT_OHNE_JAHR.exec(s);
+  if (m3) {
+    const tag = Number(m3[1]);
+    const key = m3[2].toLowerCase().replace(/\.$/, "").replace(/ä/g, "ae");
+    const monat = MONAT_OHNE_JAHR_MAP[key];
+    if (!monat) return null;
+    const maxTag = new Date(Date.UTC(2024, monat, 0)).getUTCDate();
+    return tag >= 1 && tag <= maxTag ? { tag, monat } : null;
+  }
+  return null;
+}
 const nichtErkannt = (grund) => ({ status: "nicht_erkannt", grund });
 
 const UNSICHTBAR_RE = /(?:\uFEFF|\u200B|\u200C|\u200D|\u2060|\u00AD)/g;
@@ -175,7 +214,7 @@ export function tabelleAusText(eingabe, o = {}) {
 
 const KOMBI_WT_VORNE_RE = /^(mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?,?\s+(.+)$/i;
 const KOMBI_WT_HINTEN_RE = /^(.+?)\s*\(?\s*(mo|mon|montag|di|die|dienstag|mi|mit|mittwoch|do|don|donnerstag|fr|fre|freitag|sa|sam|samstag|so|son|sonntag)\.?\s*\)?$/i;
-function kombiDatumUndWochentag(roh) {
+export function kombiDatumUndWochentag(roh) {
   const t = zellBereinigen(roh);
   if (!t) return { datumText: "", wtTxt: null };
   const vorne = KOMBI_WT_VORNE_RE.exec(t);
@@ -201,10 +240,10 @@ function tagVon(zelle, jahr) {
   const { datumText, wtTxt } = kombiDatumUndWochentag(roh);
   const d = datumAusZelle(datumText);
   if (d.wert) return { datum: d.wert, wtTxt };
-  const m = TAG_OHNE_JAHR.exec(datumText);
+  const m = tagMonatOhneJahrLesen(datumText);
   if (!m) return null;
   if (!jahr) return { ohneJahr: true, wtTxt };
-  const w = datumAusZelle(`${m[1]}.${m[2]}.${jahr}`);
+  const w = datumAusZelle(`${m.tag}.${m.monat}.${jahr}`);
   return w.wert ? { datum: w.wert, wtTxt } : null;
 }
 
@@ -243,6 +282,259 @@ function personVon(zeile, felder) {
   return personUndQualifikationAusPerson(p).person;
 }
 const zeit = (zelle) => { const m = /^([01]?\d|2[0-3]):([0-5]\d)(:00)?$/.exec(bereinigterZellText(zelle)); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null; };
+
+/**
+ * Parst eine Pausenangabe deterministisch in Minuten (0..360):
+ * - leer → `{ leer: true }`
+ * - `"0"`, `"-"`, `"–"`, `"—"`, `"keine"`, `"ohne"` → `{ wert: 0 }`
+ * - `"30"`, `"30 Min."`, `"45m"`, `"0:30"`, `"0,5 h"`, `"0.75 Std"` → `{ wert: number }`
+ * - unlesbar, negativ oder > 360 Min. → `{ ungueltig: true }` (fail-closed)
+ */
+export function parsePauseMinuten(roh) {
+  const s = zellBereinigen(roh);
+  if (!s) return { leer: true };
+  if (/^(?:-|–|—|keine|ohne|0(?:\s*(?:m|min\.?|minuten?|h|std\.?))?)$/i.test(s)) return { wert: 0 };
+  const mMin = /^(\d{1,3})\s*(?:m|min\.?|minuten?)?$/i.exec(s);
+  if (mMin) {
+    const n = Number(mMin[1]);
+    return n >= 0 && n <= 360 ? { wert: n } : { ungueltig: true };
+  }
+  const mHhMm = /^0?([0-6]):([0-5]\d)\s*(?:h|std\.?|uhr)?$/i.exec(s);
+  if (mHhMm) {
+    const n = Number(mHhMm[1]) * 60 + Number(mHhMm[2]);
+    return n >= 0 && n <= 360 ? { wert: n } : { ungueltig: true };
+  }
+  const mStd = /^(\d{1,2})[.,](\d{1,2})\s*(?:h|std\.?|stunden?)$/i.exec(s);
+  if (mStd) {
+    const f = Number(`${mStd[1]}.${mStd[2]}`);
+    const n = Math.round(f * 60);
+    return Number.isFinite(n) && n >= 0 && n <= 360 ? { wert: n } : { ungueltig: true };
+  }
+  return { ungueltig: true };
+}
+
+/**
+ * Zerlegt Mehrfach-/Teilschicht-Zellen außerhalb balancierter runder/eckiger Klammern,
+ * damit eingebettete Angaben wie `"F (06:00-14:30, 30 Min. Pause)"` niemals am Komma/Schrägstrich
+ * innerhalb der Klammer zerrissen werden, während `"F, S"`, `"M & A"`, `"06:00-10:00 / 16:00-20:00"`
+ * und Dezimalzahlen (`"7,5"`, `"-7,5"`) exakt erhalten bleiben.
+ */
+export function spalteMehrfachSchichten(text) {
+  const s = zellBereinigen(text);
+  if (!s) return [];
+  const balanciert = (() => {
+    const stapel = [];
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "(" || c === "[") stapel.push(c === "(" ? ")" : "]");
+      else if (c === ")" || c === "]") {
+        if (!stapel.length || stapel.pop() !== c) return false;
+      }
+    }
+    return stapel.length === 0;
+  })();
+  const teile = [];
+  let akt = "";
+  let tiefe = 0;
+  const istZiffer = (ch) => ch >= "0" && ch <= "9";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (balanciert && (c === "(" || c === "[")) {
+      tiefe++;
+      akt += c;
+      continue;
+    }
+    if (balanciert && (c === ")" || c === "]") && tiefe > 0) {
+      tiefe--;
+      akt += c;
+      continue;
+    }
+    if (tiefe === 0) {
+      if (c === "\r" || c === "\n" || c === "/" || c === ";" || c === "+") {
+        if (akt.trim()) teile.push(akt.trim());
+        akt = "";
+        continue;
+      }
+      if (c === ",") {
+        const vor = i > 0 ? s[i - 1] : "";
+        const nach = i + 1 < s.length ? s[i + 1] : "";
+        if (!(istZiffer(vor) && istZiffer(nach))) {
+          if (akt.trim()) teile.push(akt.trim());
+          akt = "";
+          continue;
+        }
+      }
+      if (c === "&" && i > 0 && i + 1 < s.length && /\s/.test(s[i - 1]) && /\s/.test(s[i + 1])) {
+        if (akt.trim()) teile.push(akt.trim());
+        akt = "";
+        continue;
+      }
+    }
+    akt += c;
+  }
+  if (akt.trim()) teile.push(akt.trim());
+  return teile;
+}
+
+const PAUSE_TOKEN_VORNE_RE = /^(?:pause|ruhepause|p)\s*[:=]?\s*(.+)$/i;
+const PAUSE_TOKEN_HINTEN_RE = /^(.+?)\s+(?:pause|ruhepause)$/i;
+function extrahierePauseAusZusatz(zusatzRoh) {
+  const s = zellBereinigen(zusatzRoh);
+  if (!s) return null;
+  const vorne = PAUSE_TOKEN_VORNE_RE.exec(s);
+  if (vorne) {
+    const p = parsePauseMinuten(vorne[1]);
+    return p.ungueltig ? { ungueltig: true } : (p.leer ? null : { pauseMin: p.wert });
+  }
+  const hinten = PAUSE_TOKEN_HINTEN_RE.exec(s);
+  if (hinten) {
+    const p = parsePauseMinuten(hinten[1]);
+    return p.ungueltig ? { ungueltig: true } : (p.leer ? null : { pauseMin: p.wert });
+  }
+  return null;
+}
+
+const ZEIT_SPANNE_ANKER_RE = /^([01]?\d|2[0-3]):([0-5]\d)(?::00)?\s*(?:[-–—]|\bbis\b)\s*([01]?\d|2[0-3]):([0-5]\d)(?::00)?(?:\s*uhr)?$/i;
+function zeitSpanneLesen(roh) {
+  const m = ZEIT_SPANNE_ANKER_RE.exec(zellBereinigen(roh));
+  if (!m) return null;
+  const bh = Number(m[1]), bm = Number(m[2]);
+  const eh = Number(m[3]), em = Number(m[4]);
+  const bMin = bh * 60 + bm;
+  const eMin = eh * 60 + em;
+  if (bMin === 0 && eMin === 0) return { ungueltig: true };
+  const beginn = `${pad2(bh)}:${m[2]}`;
+  const ende = `${pad2(eh)}:${m[4]}`;
+  const ueberMitternacht = eMin <= bMin;
+  const dauerMinuten = ueberMitternacht ? (1440 - bMin) + eMin : eMin - bMin;
+  return { beginn, ende, ueberMitternacht, endTagOffset: ueberMitternacht ? 1 : 0, dauerMinuten };
+}
+
+/**
+ * Analysiert ein einzelnes Schichtsegment strikt verankert auf Kürzel, Zeitspanne und optionale Pausenangabe.
+ * Nachsätze wie `"F (06:00-14:00) Zusatz"` oder `"F (06:00-14:00)?"` werden NICHT still abgeschnitten (`verankert: false`).
+ */
+export function analysiereSchichtSegment(teilRoh) {
+  const teil = zellBereinigen(teilRoh);
+  if (!teil) return null;
+  /* 1) Reiner Zeitbereich, z. B. "06:00-14:00" oder "22:00–06:00 Uhr" */
+  const direktZr = zeitSpanneLesen(teil);
+  if (direktZr) {
+    if (direktZr.ungueltig) return { kuerzel: teil, verankert: false, zeitUngueltig: true };
+    return {
+      kuerzel: `${direktZr.beginn}-${direktZr.ende}`,
+      nurZeitbereich: true,
+      ...direktZr,
+      pauseMin: null,
+      verankert: true,
+    };
+  }
+  /* 2) Geklammerter Zusatz am Ende: "F (06:00-14:30, 30 Min. Pause)", "06:00-14:30 (Pause 30 Min)", "F (Pause 30 Min)" */
+  const klammerEnde = /^(.*?)\s*\(([^()]+)\)$/.exec(teil);
+  if (klammerEnde) {
+    const kopfTeil = klammerEnde[1].trim();
+    const innenTeile = klammerEnde[2].split(/\s*[,;/]\s*/).map((x) => x.trim()).filter(Boolean);
+    let zr = kopfTeil ? zeitSpanneLesen(kopfTeil) : null;
+    let code = zr ? "" : kopfTeil;
+    let pauseInfo = null;
+    let alleErkannt = innenTeile.length > 0;
+    for (const it of innenTeile) {
+      const iz = !zr ? zeitSpanneLesen(it) : null;
+      if (iz) {
+        zr = iz;
+        continue;
+      }
+      const ip = !pauseInfo ? extrahierePauseAusZusatz(it) : null;
+      if (ip) {
+        pauseInfo = ip;
+        continue;
+      }
+      alleErkannt = false;
+      break;
+    }
+    if (alleErkannt && (zr || pauseInfo)) {
+      if (zr && zr.ungueltig) return { kuerzel: teil, verankert: false, zeitUngueltig: true };
+      if (pauseInfo && pauseInfo.ungueltig) return { kuerzel: code || teil, verankert: false, pauseUngueltig: true };
+      const pauseMin = pauseInfo ? pauseInfo.pauseMin : null;
+      if (zr && pauseMin !== null && pauseMin >= zr.dauerMinuten) {
+        return { kuerzel: code || `${zr.beginn}-${zr.ende}`, ...zr, pauseMin, verankert: false, pauseWiderspruch: true };
+      }
+      return {
+        kuerzel: code || (zr ? `${zr.beginn}-${zr.ende}` : teil),
+        nurZeitbereich: !code && Boolean(zr),
+        beginn: zr ? zr.beginn : null,
+        ende: zr ? zr.ende : null,
+        ueberMitternacht: zr ? zr.ueberMitternacht : false,
+        endTagOffset: zr ? zr.endTagOffset : 0,
+        dauerMinuten: zr ? zr.dauerMinuten : null,
+        pauseMin,
+        verankert: true,
+      };
+    }
+  }
+  /* 3) Ungeklammerte Kombination: "F 06:00-14:00", "F 06:00-14:30 P:30", "06:00-14:30 P:30" */
+  const mitPauseHinten = /^(.+?)\s+((?:pause|ruhepause|p)\s*[:=]\s*\S+(?:\s*(?:m|min\.?|minuten?|h|std\.?))?)$/i.exec(teil);
+  const basisTeil = mitPauseHinten ? mitPauseHinten[1].trim() : teil;
+  const pauseHinten = mitPauseHinten ? extrahierePauseAusZusatz(mitPauseHinten[2]) : null;
+  if (pauseHinten && pauseHinten.ungueltig) {
+    return { kuerzel: basisTeil || teil, verankert: false, pauseUngueltig: true };
+  }
+  const zrBasis = zeitSpanneLesen(basisTeil);
+  if (zrBasis && pauseHinten) {
+    if (zrBasis.ungueltig) return { kuerzel: teil, verankert: false, zeitUngueltig: true };
+    if (pauseHinten.pauseMin >= zrBasis.dauerMinuten) {
+      return { kuerzel: `${zrBasis.beginn}-${zrBasis.ende}`, ...zrBasis, pauseMin: pauseHinten.pauseMin, verankert: false, pauseWiderspruch: true };
+    }
+    return {
+      kuerzel: `${zrBasis.beginn}-${zrBasis.ende}`,
+      nurZeitbereich: true,
+      ...zrBasis,
+      pauseMin: pauseHinten.pauseMin,
+      verankert: true,
+    };
+  }
+  const codeUndZeit = /^(\S.*?)\s+([01]?\d|2[0-3]):([0-5]\d)(?::00)?\s*(?:[-–—]|\bbis\b)\s*([01]?\d|2[0-3]):([0-5]\d)(?::00)?(?:\s*uhr)?$/i.exec(basisTeil);
+  if (codeUndZeit) {
+    const code = codeUndZeit[1].trim();
+    const zr = zeitSpanneLesen(basisTeil.slice(codeUndZeit[1].length).trim());
+    if (!zr || zr.ungueltig) return { kuerzel: teil, verankert: false, zeitUngueltig: true };
+    const pauseMin = pauseHinten ? pauseHinten.pauseMin : null;
+    if (pauseMin !== null && pauseMin >= zr.dauerMinuten) {
+      return { kuerzel: code, ...zr, pauseMin, verankert: false, pauseWiderspruch: true };
+    }
+    return {
+      kuerzel: code,
+      nurZeitbereich: false,
+      ...zr,
+      pauseMin,
+      verankert: true,
+    };
+  }
+  if (pauseHinten && basisTeil) {
+    return {
+      kuerzel: basisTeil,
+      nurZeitbereich: false,
+      beginn: null,
+      ende: null,
+      ueberMitternacht: false,
+      endTagOffset: 0,
+      dauerMinuten: null,
+      pauseMin: pauseHinten.pauseMin,
+      verankert: true,
+    };
+  }
+  return {
+    kuerzel: teil,
+    nurZeitbereich: false,
+    beginn: null,
+    ende: null,
+    ueberMitternacht: false,
+    endTagOffset: 0,
+    dauerMinuten: null,
+    pauseMin: null,
+    verankert: false,
+  };
+}
 
 /**
  * @param {unknown} tabelle Zeilen mit Zellen (erste gefundene Kopfzeile zählt)
@@ -383,9 +675,26 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
   const kuerzelTeile = (roh) => {
     const t = zellBereinigen(roh);
     if (!t) return [];
-    if (abwesend(bezNorm(t)) || FORMEL_ZELLE_RE.test(t)) return [t];
-    const teile = t.split(/(?:[\r\n/;+]+|\s+&\s+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
-    return teile.length > 1 && teile.every((s) => s.length <= 24) ? teile : [t];
+    if (abwesend(bezNorm(t)) || istAbwesenheitsHinweis(t) || FORMEL_ZELLE_RE.test(t)) return [t];
+    const teile = spalteMehrfachSchichten(t);
+    return teile.length > 1 && teile.every((s) => s.length <= 48) ? teile : [t];
+  };
+  const baueZeileAusSegment = (basisPerson, datum, rohSegment) => {
+    if (!rohSegment) return { ok: true, zl: { ...basisPerson, datum, kuerzel: "" } };
+    const seg = analysiereSchichtSegment(rohSegment);
+    if (seg && (seg.zeitUngueltig || seg.pauseUngueltig || seg.pauseWiderspruch)) {
+      return { ok: false, grund: seg.zeitUngueltig ? "zeit" : "pause" };
+    }
+    const kuerzel = seg && seg.verankert ? seg.kuerzel : rohSegment;
+    const zl = { ...basisPerson, datum, kuerzel };
+    if (seg && seg.verankert) {
+      if (seg.beginn && seg.ende && !seg.nurZeitbereich) {
+        zl.beginn = seg.beginn;
+        zl.ende = seg.ende;
+      }
+      if (seg.pauseMin !== null) zl.pause = seg.pauseMin;
+    }
+    return { ok: true, zl, seg };
   };
   if (kopf.transponiert) {
     const seenDaten = new Set();
@@ -411,9 +720,14 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
       for (const ps of kopf.personenSpalten) {
         const roh = bereinigterZellText(z[ps.spalte]);
         if (!roh) continue;
-        for (const kuerzel of kuerzelTeile(roh)) {
-          const zl = { ...ps.person, datum: t.datum, kuerzel };
-          if (zuLang(zl)) { uebersprungen.push({ zeile: nr, grund: "zu_lang" }); continue; }
+        for (const kuerzelRoh of kuerzelTeile(roh)) {
+          const gebaut = baueZeileAusSegment(ps.person, t.datum, kuerzelRoh);
+          if (!gebaut.ok) { uebersprungen.push({ zeile: nr, grund: gebaut.grund }); continue; }
+          const { zl } = gebaut;
+          if (zuLang(Object.fromEntries(Object.entries(zl).filter(([, v]) => typeof v === "string")))) {
+            uebersprungen.push({ zeile: nr, grund: "zu_lang" });
+            continue;
+          }
           zeilen.push(zl); herkunft.push({ zeile: nr, spalte: ps.spalte + 1 });
         }
       }
@@ -421,6 +735,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     }
     return { status: "ok", aufbau: "matrix", ...kopfIdxFeld, zeilen, herkunft, uebersprungen, ...(hinweise.length ? { hinweise } : {}) };
   }
+  const matrixPersonZeilen = kopf.aufbau === "matrix" ? new Map() : null;
   for (let i = ab; i < tabelle.length; i++) {
     const z = tabelle[i], nr = i + 1;
     if (!Array.isArray(z) || z.every((c) => !bereinigterZellText(c))) continue;
@@ -443,23 +758,91 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
           if (pr && !pr.ok) return nichtErkannt("wochentag_konflikt");
         }
       }
+      const begRoh = "beginn" in kopf.felder ? bereinigterZellText(z[kopf.felder.beginn]) : "";
+      const endRoh = "ende" in kopf.felder ? bereinigterZellText(z[kopf.felder.ende]) : "";
+      const begVal = begRoh ? zeit(z[kopf.felder.beginn]) : null;
+      const endVal = endRoh ? zeit(z[kopf.felder.ende]) : null;
+      if ((begRoh && !begVal) || (endRoh && !endVal)) {
+        uebersprungen.push({ zeile: nr, grund: "zeit" });
+        continue;
+      }
+      const pauseRoh = "pause" in kopf.felder ? bereinigterZellText(z[kopf.felder.pause]) : "";
+      const pauseParsed = pauseRoh ? parsePauseMinuten(pauseRoh) : { leer: true };
+      if (pauseParsed.ungueltig) {
+        uebersprungen.push({ zeile: nr, grund: "pause" });
+        continue;
+      }
       const rohK = bereinigterZellText(z[kopf.felder.kuerzel]);
+      const istFreiOderAbw = !rohK || FREI_MARKER.has(rohK.toLowerCase()) || FREI_MARKER.has(bezNorm(rohK)) || abwesend(bezNorm(rohK)) || istAbwesenheitsHinweis(rohK);
+      if (!istFreiOderAbw && (Boolean(begVal) !== Boolean(endVal) || (begVal === "00:00" && endVal === "00:00"))) {
+        uebersprungen.push({ zeile: nr, grund: "zeit" });
+        continue;
+      }
       const teile = rohK ? kuerzelTeile(rohK) : [""];
-      for (const kuerzel of teile) {
-        const zl = { ...person, datum: d.wert, kuerzel };
-        if (zuLang(zl)) { uebersprungen.push({ zeile: nr, grund: "zu_lang" }); continue; }
+      let zeileFehlerGrund = null;
+      const gebauteZeilen = [];
+      for (const kuerzelRoh of teile) {
+        const gebaut = baueZeileAusSegment(person, d.wert, kuerzelRoh);
+        if (!gebaut.ok) { zeileFehlerGrund = gebaut.grund; break; }
+        const { zl, seg } = gebaut;
         if (teile.length === 1) {
-          for (const f of ["beginn", "ende"]) { const w = f in kopf.felder ? zeit(z[kopf.felder[f]]) : null; if (w) zl[f] = w; }
+          if (begVal && zl.beginn && zl.beginn !== begVal) { zeileFehlerGrund = "zeit"; break; }
+          if (endVal && zl.ende && zl.ende !== endVal) { zeileFehlerGrund = "zeit"; break; }
+          if (begVal) zl.beginn = begVal;
+          if (endVal) zl.ende = endVal;
+          if (!pauseParsed.leer) {
+            if (zl.pause !== undefined && zl.pause !== pauseParsed.wert) { zeileFehlerGrund = "pause"; break; }
+            zl.pause = pauseParsed.wert;
+          }
+          if (zl.beginn && zl.ende && zl.pause !== undefined) {
+            const sp = zeitSpanneLesen(`${zl.beginn}-${zl.ende}`);
+            if (!sp || sp.ungueltig || zl.pause >= sp.dauerMinuten) { zeileFehlerGrund = "pause"; break; }
+          }
         }
+        if (zuLang(Object.fromEntries(Object.entries(zl).filter(([, v]) => typeof v === "string")))) {
+          zeileFehlerGrund = "zu_lang";
+          break;
+        }
+        if (seg && seg.nurZeitbereich && teile.length === 1 && ((begVal && begVal !== seg.beginn) || (endVal && endVal !== seg.ende))) {
+          zeileFehlerGrund = "zeit";
+          break;
+        }
+        gebauteZeilen.push(zl);
+      }
+      if (zeileFehlerGrund) {
+        uebersprungen.push({ zeile: nr, grund: zeileFehlerGrund });
+        continue;
+      }
+      for (const zl of gebauteZeilen) {
         zeilen.push(zl); herkunft.push({ zeile: nr });
       }
     } else {
+      const pKey = personAnSchluessel(person);
+      if (pKey && matrixPersonZeilen) {
+        const vorZeile = matrixPersonZeilen.get(pKey);
+        if (vorZeile !== undefined) {
+          hinweise.push({
+            code: "DOPPELTE_PERSONENZEILE",
+            zeile: nr,
+            ersteZeile: vorZeile,
+            zeilen: [vorZeile, nr],
+            hinweis: `Zeile ${nr} nennt dieselbe Personenkennung wie Zeile ${vorZeile}. Bitte auf Namensgleichheit oder geteilte Zeilen prüfen.`,
+          });
+        } else {
+          matrixPersonZeilen.set(pKey, nr);
+        }
+      }
       for (const t of kopf.tage) {
         const roh = bereinigterZellText(z[t.spalte]);
         if (!roh) continue;
-        for (const kuerzel of kuerzelTeile(roh)) {
-          const zl = { ...person, datum: t.datum, kuerzel };
-          if (zuLang(zl)) { uebersprungen.push({ zeile: nr, grund: "zu_lang" }); continue; }
+        for (const kuerzelRoh of kuerzelTeile(roh)) {
+          const gebaut = baueZeileAusSegment(person, t.datum, kuerzelRoh);
+          if (!gebaut.ok) { uebersprungen.push({ zeile: nr, grund: gebaut.grund }); continue; }
+          const { zl } = gebaut;
+          if (zuLang(Object.fromEntries(Object.entries(zl).filter(([, v]) => typeof v === "string")))) {
+            uebersprungen.push({ zeile: nr, grund: "zu_lang" });
+            continue;
+          }
           zeilen.push(zl); herkunft.push({ zeile: nr, spalte: t.spalte + 1 });
         }
       }
@@ -781,17 +1164,17 @@ export function zeitraumAusKontext(texte = [], o = {}) {
   };
 }
 
-/** Einzelne Schichtzeit/-kombination in Segmente zerlegen (Nacht über Mitternacht, Teildienste, Mehrfachschichten). */
+/** Einzelne Schichtzeit/-kombination in Segmente zerlegen (Nacht über Mitternacht, Teildienste, Mehrfachschichten, Pausen). */
 export function schichtEintraegeAusText(rohText, o = {}) {
   const text = zellBereinigen(rohText);
   if (!text) return [];
   const normText = bezNorm(text);
   const bekannterDienst = Boolean(o.dIdx instanceof Map && normText && o.dIdx.has(normText));
   if (!bekannterDienst && (abwesend(normText) || istAbwesenheitsHinweis(text))) return [];
-  /* Mehrfach-/Teildienst-Trenner: Zeilenumbruch, /, ;, +, „ & “ (bewahrt F&B/B&B/R&D), Komma (kein Dezimalkomma zwischen Ziffern); Formelpräfixe bleiben unzerlegt. */
+  /* Mehrfach-/Teildienst-Trenner außerhalb balancierter Klammern: Zeilenumbruch, /, ;, +, „ & “ (bewahrt F&B/B&B/R&D), Komma (kein Dezimalkomma zwischen Ziffern); Formelpräfixe bleiben unzerlegt. */
   const rohTeile = (!bekannterDienst && FORMEL_ZELLE_RE.test(text))
     ? [text]
-    : text.split(/(?:[\r\n/;+]+|\s+&\s+|(?<!\d),(?!\d))/).map((s) => s.trim()).filter(Boolean);
+    : spalteMehrfachSchichten(text);
   let feiertagsMarker = false;
   const teile = [];
   for (const rt of rohTeile) {
@@ -808,6 +1191,26 @@ export function schichtEintraegeAusText(rohText, o = {}) {
   const geteilt = aktiveTeile.length > 1;
   const aus = [];
   for (const teil of aktiveTeile) {
+    const unsicherFragezeichen = teil.includes("?");
+    const ana = analysiereSchichtSegment(teil);
+    if (ana && (ana.verankert || ana.zeitUngueltig || ana.pauseUngueltig || ana.pauseWiderspruch)) {
+      if (!ana.kuerzel && !ana.beginn) continue;
+      aus.push({
+        kuerzel: ana.kuerzel,
+        beginn: ana.beginn || null,
+        ende: ana.ende || null,
+        ueberMitternacht: Boolean(ana.ueberMitternacht),
+        endTagOffset: ana.endTagOffset || 0,
+        geteilt,
+        ...(ana.pauseMin !== null && ana.pauseMin !== undefined ? { pauseMin: ana.pauseMin } : {}),
+        ...(ana.zeitUngueltig ? { zeitUngueltig: true } : {}),
+        ...(ana.pauseUngueltig ? { pauseUngueltig: true } : {}),
+        ...(ana.pauseWiderspruch ? { pauseWiderspruch: true } : {}),
+        ...(unsicherFragezeichen ? { unsicherFragezeichen: true } : {}),
+        ...(feiertagsMarker && teile.length > 0 ? { feiertagsMarker: true } : {}),
+      });
+      continue;
+    }
     const z = ZEITBEREICH_RE.exec(teil);
     let beginn = null, ende = null, ueberMitternacht = false, endTagOffset = 0, rest = teil;
     if (z) {
@@ -827,6 +1230,7 @@ export function schichtEintraegeAusText(rohText, o = {}) {
       ueberMitternacht,
       endTagOffset,
       geteilt,
+      ...(unsicherFragezeichen ? { unsicherFragezeichen: true } : {}),
       ...(feiertagsMarker && teile.length > 0 ? { feiertagsMarker: true } : {}),
     });
   }
@@ -890,7 +1294,7 @@ export function legendeAusTabelle(tabelle, o = {}) {
   const bedeutungZuRolle = (text) => {
     const n = bezNorm(text);
     if (!n) return "unbekannt";
-    if (abwesend(n)) return "abwesenheit";
+    if (abwesend(n) || istAbwesenheitsHinweis(text)) return "abwesenheit";
     if (/\b(frei|dienstfrei|off|ruhetag|freier tag)\b/.test(n)) return "dienstfrei";
     if (/\b(frueh|fruh|spat|spaet|nacht|dienst|schicht|tagdienst|bereitschaft|teildienst)\b/.test(n) || ZEITBEREICH_RE.test(text)) return "dienst";
     return "unbekannt";
@@ -932,7 +1336,8 @@ export function legendeAusTabelle(tabelle, o = {}) {
       continue;
     }
     const normCode = kuerzel ? bezNorm(kuerzel) : "";
-    const rolle = bedeutungZuRolle(bedeutung);
+    const kuerzelIstAbw = Boolean(kuerzel && (abwesend(normCode) || istAbwesenheitsHinweis(kuerzel)));
+    const rolle = kuerzelIstAbw ? "abwesenheit" : bedeutungZuRolle(bedeutung);
     const zB = ZEITBEREICH_RE.exec(bedeutung);
     const beginn = zB ? `${pad2(Number(zB[1]))}:${zB[2]}` : null;
     const ende = zB ? `${pad2(Number(zB[3]))}:${zB[4]}` : null;
@@ -1186,10 +1591,10 @@ function spaltenDatumKandidat(info, kontext, tagHint = null) {
   const wtEff = tagHint || inlineWt || null;
   const d = datumAusZelle(datumText);
   if (d.wert) return { typ: "datum", datum: d.wert, ...(wtEff ? { wtTxt: wtEff } : {}) };
-  const dm = TAG_OHNE_JAHR.exec(datumText);
+  const dm = tagMonatOhneJahrLesen(datumText);
   if (dm) {
-    if (!kontext.jahr || kontext.jahrKonflikt) return { typ: "jahr_fehlt", tag: Number(dm[1]), monat: Number(dm[2]), ...(wtEff ? { wtTxt: wtEff } : {}) };
-    const iso = istGueltigesDatum(kontext.jahr, Number(dm[2]), Number(dm[1]));
+    if (!kontext.jahr || kontext.jahrKonflikt) return { typ: "jahr_fehlt", tag: dm.tag, monat: dm.monat, ...(wtEff ? { wtTxt: wtEff } : {}) };
+    const iso = istGueltigesDatum(kontext.jahr, dm.monat, dm.tag);
     return iso ? { typ: "datum", datum: iso, ...(wtEff ? { wtTxt: wtEff } : {}) } : { typ: "ungueltig" };
   }
   const nt = NUR_TAG_RE.exec(datumText);
@@ -1390,12 +1795,62 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       if (s === "sicher" || s === "pruefen") eintraege[k].quelle.status = "klaeren";
     }
   };
-  const schichtBewerten = (analysiert, seg, extraStatus = null) => {
+  const pruefePauseGegenDienstart = (da, segBeginn, segEnde, pauseMin) => {
+    if (pauseMin === null || pauseMin === undefined || !Number.isFinite(pauseMin)) return { ok: true };
+    const b = segBeginn || (da ? zeit(da.start) : null);
+    const e = segEnde || (da ? zeit(da.ende) : null);
+    if (b && e) {
+      const [bh, bm] = b.split(":").map(Number);
+      const [eh, em] = e.split(":").map(Number);
+      let bMin = bh * 60 + bm;
+      let eMin = eh * 60 + em;
+      if (eMin <= bMin) eMin += 1440;
+      const dauerMin = eMin - bMin;
+      if (pauseMin >= dauerMin) return { widerspruch: true };
+      const nettoMin = dauerMin - pauseMin;
+      const gesetzlichZuKurz = (nettoMin > 540 && pauseMin < 45) || (nettoMin > 360 && pauseMin < 30);
+      const daAbweichung = Number.isFinite(da?.pause) && da.pause !== pauseMin;
+      if (gesetzlichZuKurz || daAbweichung) return { abweichung: true, gesetzlichZuKurz, daAbweichung };
+    } else if (Number.isFinite(da?.pause) && da.pause !== pauseMin) {
+      return { abweichung: true, gesetzlichZuKurz: false, daAbweichung: true };
+    }
+    return { ok: true };
+  };
+  const pruefeDienstartAbweichung = (basisRes, seg) => {
+    if (!seg || basisRes.status !== "sicher" || !basisRes.dienstId || basisRes.dienstId === "-" || !daById.has(basisRes.dienstId)) {
+      return basisRes;
+    }
+    const da = daById.get(basisRes.dienstId);
+    let akt = basisRes;
+    if (seg.beginn && seg.ende) {
+      const daStart = zeit(da.start);
+      const daEnde = zeit(da.ende);
+      if (daStart && daEnde && (seg.beginn !== daStart || seg.ende !== daEnde)) {
+        akt = { ...akt, status: "pruefen", zuordnungsgrund: "dienstart_zeitabweichung", zeitAbweichung: true };
+      }
+    }
+    if (seg.pauseMin !== null && seg.pauseMin !== undefined) {
+      const pRes = pruefePauseGegenDienstart(da, seg.beginn, seg.ende, seg.pauseMin);
+      if (pRes.widerspruch) {
+        return { status: "klaeren", zuordnungsgrund: "pause_widerspruch", dienstId: null };
+      }
+      if (pRes.abweichung) {
+        akt = {
+          ...akt,
+          status: "pruefen",
+          zuordnungsgrund: akt.zeitAbweichung ? akt.zuordnungsgrund : "dienstart_pausenabweichung",
+          pauseAbweichung: true,
+        };
+      }
+    }
+    return akt;
+  };
+  const schichtBewerten = (analysiert, seg, extraStatus = null, extraGrund = null) => {
     /* Abwesenheit, unsichtbare und unlesbare Zellen behalten ihren Zustand/Status auch in geschützten Blöcken. */
     if (analysiert.zellZustand === "abwesenheit") return { status: "ausgeschlossen", zuordnungsgrund: "abwesenheit_ohne_art", dienstId: null };
     if (analysiert.zellZustand === "nicht_sichtbar") return { status: "nicht_sichtbar", zuordnungsgrund: analysiert.grund, dienstId: null };
     if (analysiert.zellZustand === "nicht_lesbar") return { status: "nicht_lesbar", zuordnungsgrund: analysiert.grund, dienstId: null };
-    if (extraStatus === "klaeren") return { status: "klaeren", zuordnungsgrund: "block_geschuetzt", dienstId: null };
+    if (extraStatus === "klaeren") return { status: "klaeren", zuordnungsgrund: extraGrund || "block_geschuetzt", dienstId: null };
     if (analysiert.zellZustand === "dienstfrei") return { status: "sicher", zuordnungsgrund: "frei_markierung", dienstId: "-" };
     if (analysiert.zellZustand === "leer") {
       if (analysiert.farbHinweis) {
@@ -1416,6 +1871,18 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         return { status: "pruefen", zuordnungsgrund: "farbe_ohne_legende_nur_hinweis", dienstId: null };
       }
       return { status: "leer", zuordnungsgrund: "leer", dienstId: null };
+    }
+
+    if (seg && (seg.zeitUngueltig || seg.pauseUngueltig || seg.pauseWiderspruch || seg.unsicherFragezeichen)) {
+      const grund = seg.zeitUngueltig
+        ? "zeit_ungueltig"
+        : seg.pauseWiderspruch
+          ? "pause_widerspruch"
+          : seg.pauseUngueltig
+            ? "pause_ungueltig"
+            : "kuerzel_unbekannt";
+      const ubCode = seg.unsicherFragezeichen ? bezNorm(seg.kuerzel) : null;
+      return { status: "klaeren", zuordnungsgrund: grund, dienstId: null, ...(ubCode ? { unbekanntCode: ubCode } : {}) };
     }
 
     const codeNorm = bezNorm(seg ? seg.kuerzel : analysiert.rohKuerzel);
@@ -1456,16 +1923,17 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       return { status: "klaeren", zuordnungsgrund: "konflikt_dienst_oder_frei", dienstId: null };
     }
     if (mapRes.status === "treffer") {
-      return {
+      const trefferRes = {
         status: "sicher",
         zuordnungsgrund: "bestaetigte_zuordnung_scope",
         dienstId: mapRes.ziel.rolle === "dienstfrei" ? "-" : (mapRes.ziel.dienstId || null),
         mappingId: mapRes.eintragId,
         zellZustandOverride: mapRes.ziel.rolle === "abwesenheit" ? "abwesenheit" : mapRes.ziel.rolle === "dienstfrei" ? "dienstfrei" : "dienst",
       };
+      return trefferRes.zellZustandOverride === "dienst" ? pruefeDienstartAbweichung(trefferRes, seg) : trefferRes;
     }
     if (daIds.length === 1) {
-      return { status: "sicher", zuordnungsgrund: "dienstart_eindeutig", dienstId: daIds[0] };
+      return pruefeDienstartAbweichung({ status: "sicher", zuordnungsgrund: "dienstart_eindeutig", dienstId: daIds[0] }, seg);
     }
     if (legRollen.length === 1 && legRollen[0] === "dienstfrei") {
       return { status: "pruefen", zuordnungsgrund: "legende_dienstfrei", dienstId: "-", zellZustandOverride: "dienstfrei" };
@@ -1478,7 +1946,14 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       return { status: "klaeren", zuordnungsgrund: "kuerzel_mehrdeutig_f", dienstId: null };
     }
     if (seg && seg.beginn && seg.ende) {
-      return { status: "pruefen", zuordnungsgrund: "zeitbereich_ohne_dienstart", dienstId: null };
+      const pRes = pruefePauseGegenDienstart(null, seg.beginn, seg.ende, seg.pauseMin);
+      if (pRes.widerspruch) return { status: "klaeren", zuordnungsgrund: "pause_widerspruch", dienstId: null };
+      return {
+        status: "pruefen",
+        zuordnungsgrund: "zeitbereich_ohne_dienstart",
+        dienstId: null,
+        ...(pRes.abweichung ? { pauseAbweichung: true } : {}),
+      };
     }
     const ocrGrund = ocrMehrdeutigGrund(seg ? seg.kuerzel : analysiert.rohKuerzel, dIdx);
     if (ocrGrund) {
@@ -1514,7 +1989,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
 
       /* 1) Transponierte Matrix (Tage × Personen): Datumsspalte links, Personenköpfe rechts (optional 2. Zeile für PNR/Name). */
       const datumSpalte = "datum" in felder ? felder.datum : null;
-      if (datumSpalte !== null && !("kuerzel" in felder) && !("personalnummer" in felder) && !("name" in felder)) {
+      if (datumSpalte !== null && !("kuerzel" in felder) && !PERSONENFELDER.some((f) => f in felder)) {
         const datenStart = (() => {
           for (let r = i + 1; r < Math.min(tabelle.length, i + 4); r++) {
             const c = zeilenInfos[r]?.[datumSpalte];
@@ -1961,6 +2436,9 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                     ueberMitternacht: zt.ueberMitternacht,
                     endTagOffset: zt.endTagOffset,
                     geteilt: sh.geteilt,
+                    ...(sh.pauseMin !== null && sh.pauseMin !== undefined ? { pause: sh.pauseMin } : {}),
+                    ...(bew.zeitAbweichung ? { zeitAbweichung: true } : {}),
+                    ...(bew.pauseAbweichung ? { pauseAbweichung: true } : {}),
                   }),
                   ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
                   quelle: q,
@@ -2119,7 +2597,15 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
                 personAbgleich: pm.pAbgl ? { art: pm.pAbgl.art, sicher: pm.pAbgl.sicher } : null,
                 zellZustand: zustand,
                 ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
-                  dienstId: bew.dienstId, beginn: zt.beginn, ende: zt.ende, ueberMitternacht: zt.ueberMitternacht, endTagOffset: zt.endTagOffset, geteilt: sh.geteilt,
+                  dienstId: bew.dienstId,
+                  beginn: zt.beginn,
+                  ende: zt.ende,
+                  ueberMitternacht: zt.ueberMitternacht,
+                  endTagOffset: zt.endTagOffset,
+                  geteilt: sh.geteilt,
+                  ...(sh.pauseMin !== null && sh.pauseMin !== undefined ? { pause: sh.pauseMin } : {}),
+                  ...(bew.zeitAbweichung ? { zeitAbweichung: true } : {}),
+                  ...(bew.pauseAbweichung ? { pauseAbweichung: true } : {}),
                 }),
                 ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
                 quelle: q,
@@ -2213,16 +2699,36 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
         const personGeschuetzt = Boolean(pAbgl && !pAbgl.sicher && pAbgl.art !== "unbekannt");
         const kRoh = tabelle[r]?.[kopf.felder.kuerzel];
         const zAna = zelleAnalysieren(kRoh, { maxLaenge: ALTPLAN_GRENZEN.feldLaenge, dIdx });
-        const begSp = "beginn" in kopf.felder ? zeit(tabelle[r]?.[kopf.felder.beginn]) : null;
-        const endSp = "ende" in kopf.felder ? zeit(tabelle[r]?.[kopf.felder.ende]) : null;
+        const begRoh = "beginn" in kopf.felder ? bereinigterZellText(tabelle[r]?.[kopf.felder.beginn]) : "";
+        const endRoh = "ende" in kopf.felder ? bereinigterZellText(tabelle[r]?.[kopf.felder.ende]) : "";
+        const begSp = begRoh ? zeit(tabelle[r]?.[kopf.felder.beginn]) : null;
+        const endSp = endRoh ? zeit(tabelle[r]?.[kopf.felder.ende]) : null;
+        const pauseRoh = "pause" in kopf.felder ? bereinigterZellText(tabelle[r]?.[kopf.felder.pause]) : "";
+        const pauseSp = pauseRoh ? parsePauseMinuten(pauseRoh) : { leer: true };
+        let spaltenBasisFehler = null;
+        if ((begRoh && !begSp) || (endRoh && !endSp)) spaltenBasisFehler = "zeit_ungueltig";
+        else if (pauseSp.ungueltig) spaltenBasisFehler = "pause_ungueltig";
+        else if (zAna.zellZustand === "dienst" && (Boolean(begSp) !== Boolean(endSp))) spaltenBasisFehler = "zeit_unvollstaendig";
+        else if (zAna.zellZustand === "dienst" && begSp === "00:00" && endSp === "00:00") spaltenBasisFehler = "zeit_ungueltig";
         const rowStandort = kopf.extraSpalten.standortSp >= 0 ? infos[kopf.extraSpalten.standortSp]?.text || block.standort : block.standort;
         const rowGruppe = kopf.extraSpalten.gruppeSp >= 0 ? infos[kopf.extraSpalten.gruppeSp]?.text || block.gruppe : block.gruppe;
         const rowBlock = kopf.extraSpalten.blockSp >= 0 ? infos[kopf.extraSpalten.blockSp]?.text || block.schichtblock : block.schichtblock;
 
         if (zAna.zellZustand === "dienst") {
           for (const sh of zAna.schichten) {
+            let zeilenFehler = spaltenBasisFehler;
+            if (!zeilenFehler && zAna.schichten.length === 1) {
+              if ((begSp && sh.beginn && sh.beginn !== begSp) || (endSp && sh.ende && sh.ende !== endSp)) {
+                zeilenFehler = "zeit_widerspruch";
+              } else if (!pauseSp.leer && sh.pauseMin !== null && sh.pauseMin !== undefined && sh.pauseMin !== pauseSp.wert) {
+                zeilenFehler = "pause_widerspruch";
+              }
+            }
             const beginn = sh.beginn || begSp;
             const ende = sh.ende || endSp;
+            const pauseMin = sh.pauseMin !== null && sh.pauseMin !== undefined
+              ? sh.pauseMin
+              : (!pauseSp.leer && zAna.schichten.length === 1 ? pauseSp.wert : null);
             let ueberMitternacht = sh.ueberMitternacht;
             let endTagOffset = sh.endTagOffset;
             if (!sh.beginn && beginn && ende) {
@@ -2230,8 +2736,16 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               const [eh, em] = ende.split(":").map(Number);
               if (eh * 60 + em <= bh * 60 + bm) { ueberMitternacht = true; endTagOffset = 1; }
             }
-            const segMitZeit = { ...sh, beginn, ende, ueberMitternacht, endTagOffset };
-            const bew = schichtBewerten(zAna, segMitZeit, (!datum || block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
+            const segMitZeit = { ...sh, beginn, ende, ueberMitternacht, endTagOffset, ...(pauseMin !== null ? { pauseMin } : {}) };
+            const mussKlaeren = !datum || block.blockGeschuetzt || personGeschuetzt || Boolean(zeilenFehler);
+            const extraGrund = !datum
+              ? "datum_ungueltig"
+              : zeilenFehler
+                ? zeilenFehler
+                : personGeschuetzt && !block.blockGeschuetzt
+                  ? `person_${pAbgl.art}`
+                  : "block_geschuetzt";
+            const bew = schichtBewerten(zAna, segMitZeit, mussKlaeren ? "klaeren" : null, extraGrund);
             const zustand = bew.zellZustandOverride || zAna.zellZustand;
             const q = quelleBauen({
               format, blatt: o.blatt, seite: o.seite, zeile: r + 1, spalte: kopf.felder.kuerzel + 1, bbox: zAna.bbox,
@@ -2248,14 +2762,24 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
               personAbgleich: pAbgl ? { art: pAbgl.art, sicher: pAbgl.sicher } : null,
               zellZustand: zustand,
               ...(zustand === "abwesenheit" ? { hinweis: ABW_TEXT } : {
-                dienstId: bew.dienstId, beginn: zt.beginn, ende: zt.ende, ueberMitternacht: zt.ueberMitternacht, endTagOffset: zt.endTagOffset, geteilt: sh.geteilt,
+                dienstId: bew.dienstId,
+                beginn: zt.beginn,
+                ende: zt.ende,
+                ueberMitternacht: zt.ueberMitternacht,
+                endTagOffset: zt.endTagOffset,
+                geteilt: sh.geteilt,
+                ...(pauseMin !== null ? { pause: pauseMin } : {}),
+                ...(bew.zeitAbweichung ? { zeitAbweichung: true } : {}),
+                ...(bew.pauseAbweichung ? { pauseAbweichung: true } : {}),
               }),
               ...(zAna.farbHinweis ? { farbHinweis: zAna.farbHinweis } : {}),
               quelle: q,
             });
           }
         } else {
-          const bew = schichtBewerten(zAna, null, (!datum || block.blockGeschuetzt || personGeschuetzt) ? "klaeren" : null);
+          const mussKlaeren = !datum || block.blockGeschuetzt || personGeschuetzt || Boolean(spaltenBasisFehler);
+          const extraGrund = !datum ? "datum_ungueltig" : (spaltenBasisFehler || "block_geschuetzt");
+          const bew = schichtBewerten(zAna, null, mussKlaeren ? "klaeren" : null, extraGrund);
           fuegeEintragHinzu({
             blockId, datum, standort: rowStandort, gruppe: rowGruppe, schichtblock: rowBlock,
             ...(qualifikationHinweis ? { qualifikationHinweis } : {}),
