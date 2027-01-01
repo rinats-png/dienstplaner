@@ -32,7 +32,7 @@ import {
   validiereBranchenregelwerk,
   waehleRegelwerkFuerStichtag,
 } from "../lib/branchenregelwerke.mjs";
-import { REGELREGISTER_WIRKSAM } from "../lib/regelregister.mjs";
+import { regelregisterWirksam } from "../lib/regelregister.mjs";
 import { registerLesen } from "../lib/regelregister-ablage.mjs";
 import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
 import { PEBEM_BUNDESANHALTSWERTE_S113C, branchenTarifdatenReferenz, tarifdatenKatalogReferenz } from "../lib/tarifdaten/index.mjs";
@@ -296,12 +296,15 @@ export default async function branchenregelwerke(req) {
         pebem: PEBEM_UEBERSICHT,
         tarifdatenKatalog: tarifdatenKatalogReferenz({ stichtag: stichtagParam }),
         tarifdatenReferenz,
-        regelregisterStatus: {
-          wirksam: REGELREGISTER_WIRKSAM,
-          standardSpiegel: REGELREGISTER_WIRKSAM_STANDARD,
-          paritaetOk: REGELREGISTER_WIRKSAM === REGELREGISTER_WIRKSAM_STANDARD,
-          freigabeSperre: REGELREGISTER_WIRKSAM ? null : "compile_time_lock",
-        },
+        regelregisterStatus: (() => {
+          const rrWirksam = regelregisterWirksam();
+          return {
+            wirksam: rrWirksam,
+            standardSpiegel: REGELREGISTER_WIRKSAM_STANDARD,
+            paritaetOk: rrWirksam === REGELREGISTER_WIRKSAM_STANDARD,
+            freigabeSperre: rrWirksam ? null : "compile_time_lock",
+          };
+        })(),
         darfSchreiben: rolle === "leitung" && darf(rolle, "org.edit") && s.demo !== true,
       }, 200);
     }
@@ -387,7 +390,7 @@ export default async function branchenregelwerke(req) {
           konfliktErklaerung,
           offenePflegefelder: val.offenePflegefelder,
           freigabeBereitschaft: regelwerkFreigabeBereitschaft(rumpf.regelwerk, {
-            regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            regelregisterWirksam: regelregisterWirksam(),
             ankerVorhanden,
             stichtag: stichtagRoh,
           }),
@@ -439,7 +442,7 @@ export default async function branchenregelwerke(req) {
           konfliktErklaerung: erklaereRegelwerkKonflikte(bereinigt, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: val.offenePflegefelder,
           freigabeBereitschaft: regelwerkFreigabeBereitschaft(bereinigt, {
-            regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            regelregisterWirksam: regelregisterWirksam(),
             ankerVorhanden,
             stichtag: stichtagOpt,
           }),
@@ -486,7 +489,7 @@ export default async function branchenregelwerke(req) {
           konfliktErklaerung: erklaereRegelwerkKonflikte(imp.regelwerk, mandant, { stichtag: stichtagOpt }),
           offenePflegefelder: imp.validierung.offenePflegefelder,
           freigabeBereitschaft: regelwerkFreigabeBereitschaft(imp.regelwerk, {
-            regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            regelregisterWirksam: regelregisterWirksam(),
             ankerVorhanden,
             stichtag: stichtagOpt,
           }),

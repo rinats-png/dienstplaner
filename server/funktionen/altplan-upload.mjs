@@ -19,9 +19,10 @@
                                          (`grund: "uebernommen"`, Bytes sofort null; nur Metadaten).
 
    Keine Aufhebung externer Tore:
-   - ALTPLAN_UPLOAD_AN bleibt fest `false` (Vorgabe AUS, 404 außer `/status`); nur der
-     Dev-/Test-Opt-in `CENTRIC_ALTPLAN_UPLOAD_LOKAL=true` öffnet den lokalen 0-€-Verarbeitungsweg
-     ohne externe Anbieter (vgl. `RECHTEMATRIX.md`).
+   - ALTPLAN_UPLOAD_AN (`CENTRIC_ALTPLAN_UPLOAD_AN`) wird dynamisch gegen
+     `server/lib/betreiber-freigaben.mjs` geprüft (Vorgabe AUS `false`, 404 außer `/status`);
+     der Dev-/Test-Opt-in `CENTRIC_ALTPLAN_UPLOAD_LOKAL=true` öffnet weiterhin nur den lokalen
+     0-€-Verarbeitungsweg ohne externe Anbieter (vgl. `RECHTEMATRIX.md`).
    - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
    - DSFA (E-26) liest `CENTRIC_DOK_DSFA_FREIGABE` (Vorgabe `false`, `freigabepflichtig` in
      `RELEASE-SCHALTER.json`); `ocrAdapter`/`lokalAdapter` bleiben fest `dsfaFreigabe: false`
@@ -41,6 +42,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../li
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
+import { istFreigegeben } from "../lib/betreiber-freigaben.mjs";
 import { AltplanMappingsFehler, altplanMappingsFuerScope, mappingAufloesen } from "../lib/import/altplan-mappings-store.mjs";
 import { legendeAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
@@ -79,8 +81,13 @@ import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/side
 import { neutralisiereFormel } from "../lib/intelligence/lokal-dokument/tabellen.mjs";
 import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
 
-/** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
-export const ALTPLAN_UPLOAD_AN = false;
+/** Kanonischer Schlüssel und Umgebungsvariable der Sperre 11 in `betreiber-freigaben.mjs`. */
+export const ALTPLAN_UPLOAD_AN_KEY = "ALTPLAN_UPLOAD_AN";
+export const ALTPLAN_UPLOAD_AN_ENV = "CENTRIC_ALTPLAN_UPLOAD_AN";
+/** Dynamische Laufzeitprüfung für das externe Upload-Tor (`11. ALTPLAN_UPLOAD_AN`). Vorgabe AUS (404), Not-Aus → `false`. */
+export const altplanUploadFreigegeben = () => istFreigegeben(ALTPLAN_UPLOAD_AN_KEY) === true;
+/** Start-/Default-Abbild für das externe Upload-Tor (fail-closed `false` ohne aktive Freigabe); Laufzeitpfade nutzen `altplanUploadFreigegeben()`. */
+export const ALTPLAN_UPLOAD_AN = altplanUploadFreigegeben();
 
 /** Expliziter Laufzeitschalter für die lokale 0-€-Verarbeitung (ohne externen KI-Anbieter). */
 export const LOKAL_MODUS_SCHALTER = "CENTRIC_ALTPLAN_UPLOAD_LOKAL";
@@ -477,7 +484,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   const istLokalAktiv = () => explizitLokalModus || (nutztUmgebungsLokalModus && istAltplanUploadLokalAktiv());
   const schalterFn = typeof o.schalter === "function"
     ? o.schalter
-    : () => (ALTPLAN_UPLOAD_AN === true || istLokalAktiv());
+    : () => (altplanUploadFreigegeben() || istLokalAktiv());
   const scannerAdapter = o.scannerAdapter || erzeugeStandardMalwareScannerAdapter();
   const scannerBereit = istMalwareScannerBereit(scannerAdapter);
   const dsfaFreigabe = "dsfaFreigabe" in o
@@ -1289,5 +1296,5 @@ export const config = {
   },
   ohneSitzungMax: 4 * 1024,
   lesegrenze: true,
-  aktiv: (pfad) => (pfad === STATUS_PFAD ? true : (ALTPLAN_UPLOAD_AN === true || istAltplanUploadLokalAktiv())),
+  aktiv: (pfad) => (pfad === STATUS_PFAD ? true : (altplanUploadFreigegeben() || istAltplanUploadLokalAktiv())),
 };

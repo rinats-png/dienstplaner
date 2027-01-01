@@ -380,7 +380,7 @@ describe("W23-08: 14-Tage-Frist (Europe/Berlin), Abgrenzung und Vorschau", () =>
       expect(await readFile(path.join(wurzel, rel), "utf8"), rel).not.toMatch(/regelregister/);
     }
     const quelle = await readFile(path.join(wurzel, "server", "lib", "datenschutzlauf.mjs"), "utf8");
-    expect(quelle).toMatch(/import \{ REGELREGISTER_WIRKSAM, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
-    expect(quelle).toMatch(/wirksameRegeln\([^)]*wirksam:\s*REGELREGISTER_WIRKSAM/);
+    expect(quelle).toMatch(/import \{ regelregisterWirksam, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
+    expect(quelle).toMatch(/wirksameRegeln\([^)]*wirksam:\s*(?:rrWirksam|regelregisterWirksam\(\))/);
   });
 });

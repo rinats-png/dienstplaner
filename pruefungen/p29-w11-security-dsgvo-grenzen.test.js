@@ -526,8 +526,8 @@ describe("4. LOESCHWIRKUNG_FREIGEGEBEN=false: Fail-Closed-Invariante", () => {
     }
     for (const rel of ["server/lib/datenschutzlauf.mjs", "server/lib/sicherungen.mjs"]) {
       const src = await readFile(path.join(WURZEL, rel), "utf8");
-      expect(src, rel).toMatch(/import \{ REGELREGISTER_WIRKSAM, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
-      expect(src, rel).toMatch(/wirksameRegeln\([^)]*wirksam:\s*REGELREGISTER_WIRKSAM/);
+      expect(src, rel).toMatch(/import \{ regelregisterWirksam, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
+      expect(src, rel).toMatch(/wirksameRegeln\([^)]*wirksam:\s*(?:rrWirksam|regelregisterWirksam\(\))/);
     }
   });
 

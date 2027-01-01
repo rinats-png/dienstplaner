@@ -295,8 +295,12 @@ describe("W22-M1: wirksameRegeln() dunkles Opt-In (W215 G4)", () => {
     const vorher = RR.wirksameRegeln(L.LOESCHREGELN, r1, "2027-01-14", { wirksam: true, anker: anker1, pfeffer: PFEFFER });
     expect(vorher).toBe(L.LOESCHREGELN);
 
-    // Ab gueltigAb mit gültigem Anker: uebergaben wird wirksam, Originaltafel bleibt unverändert
-    const aktiv = RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { wirksam: true, anker: anker1, pfeffer: PFEFFER });
+    // Ohne LOESCHWIRKUNG_FREIGEGEBEN wird eine vorläufige Regel nicht löschend hochgestuft (fail-closed)
+    const ohneLoesch = RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { wirksam: true, anker: anker1, pfeffer: PFEFFER });
+    expect(L.loeschtRegel(ohneLoesch, "uebergaben", AB1)).toBe(false);
+
+    // Ab gueltigAb mit gültigem Anker und Löschfreigabe: uebergaben wird wirksam, Originaltafel bleibt unverändert
+    const aktiv = RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { wirksam: true, loeschwirkung: true, anker: anker1, pfeffer: PFEFFER });
     expect(aktiv).not.toBe(L.LOESCHREGELN);
     expect(Object.isFrozen(aktiv)).toBe(true);
     expect(L.loeschtRegel(aktiv, "uebergaben", AB1)).toBe(true);
@@ -386,5 +390,73 @@ describe("W22-M1: Vertragsstatus-Ablage externer Hash-Anker (W215 G4)", () => {
     const abwRes = await VA.vertragLesen(store, "raum-geheim-1", "betrieb-geheim-1", { zustandVerz: verz, pfeffer: PFEFFER });
     expect(abwRes.ok).toBe(false);
     expect(abwRes.grund).toMatch(/Hash-Abweichung/);
+  });
+});
+
+describe("P0-Sperren 09/10: Dynamische Auswertung gegen betreiber-freigaben.mjs", () => {
+  it("trennt REGELREGISTER_WIRKSAM (10) und LOESCHWIRKUNG_FREIGEGEBEN (09) dynamisch und respektiert Not-Aus", async () => {
+    const { demoLoeschungFreigegeben } = await import("../server/lib/demo-registrierung.mjs");
+    const keys = [
+      "CENTRIC_LOESCHWIRKUNG_FREIGABE",
+      "CENTRIC_REGELREGISTER_WIRKSAM",
+      "CENTRIC_BETREIBER_FREIGABEN_NOTAUS",
+    ];
+    const alt = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    for (const k of keys) delete process.env[k];
+    try {
+      const { r1 } = registerMitZweiFassungen("uebergaben");
+      const anker1 = RR.registerAnkerErzeugen(r1, { pfeffer: PFEFFER });
+      const aRunter = RR.antragPruefen(
+        { name: "gruende", status: "vorlaeufig", monate: null, begruendung: GRUND2, rechtsgrundlage: null, gueltigAb: AB1 },
+        { register: RR.registerLeer(), regeln: L.LOESCHREGELN, heute: HEUTE },
+      ).antrag;
+      const vRunter = RR.auswirkungsvorschau(raeume(), aRunter, { regeln: L.LOESCHREGELN, heute: HEUTE });
+      const regRunter = RR.aenderungAnwenden(RR.registerLeer(), aRunter, vRunter, { regeln: L.LOESCHREGELN, heute: HEUTE, durch: "betreiber-ab12" }).register;
+      const ankerRunter = RR.registerAnkerErzeugen(regRunter, { pfeffer: PFEFFER });
+
+      // Default: fail-closed false
+      expect(RR.loeschwirkungFreigegeben()).toBe(false);
+      expect(RR.regelregisterWirksam()).toBe(false);
+      expect(demoLoeschungFreigegeben()).toBe(false);
+      expect(RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { anker: anker1, pfeffer: PFEFFER })).toBe(L.LOESCHREGELN);
+
+      // Nur REGELREGISTER_WIRKSAM=true: Schutz (Rückstufung) wirkt, löschende Hochstufung bleibt gesperrt
+      process.env.CENTRIC_REGELREGISTER_WIRKSAM = "true";
+      expect(RR.regelregisterWirksam()).toBe(true);
+      expect(RR.loeschwirkungFreigegeben()).toBe(false);
+      const ohneLoesch = RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { anker: anker1, pfeffer: PFEFFER });
+      expect(L.loeschtRegel(ohneLoesch, "uebergaben", AB1)).toBe(false);
+      const geschuetzt = RR.wirksameRegeln(L.LOESCHREGELN, regRunter, AB1, { anker: ankerRunter, pfeffer: PFEFFER });
+      expect(L.loeschtRegel(geschuetzt, "gruende", AB1)).toBe(false);
+      expect(() => RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { anker: null, pfeffer: PFEFFER }))
+        .toThrow(RR.RegelregisterAnkerFehler);
+
+      // Beide aktiv: Hochstufung auf gefrorener Kopie
+      process.env.CENTRIC_LOESCHWIRKUNG_FREIGABE = "true";
+      expect(RR.loeschwirkungFreigegeben()).toBe(true);
+      expect(demoLoeschungFreigegeben()).toBe(true);
+      const mitLoesch = RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { anker: anker1, pfeffer: PFEFFER });
+      expect(Object.isFrozen(mitLoesch)).toBe(true);
+      expect(L.loeschtRegel(mitLoesch, "uebergaben", AB1)).toBe(true);
+      expect(L.loeschtRegel(L.LOESCHREGELN, "uebergaben", AB1)).toBe(false);
+
+      // Not-Aus übersteuert sofort beide Tore
+      process.env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS = "true";
+      expect(RR.loeschwirkungFreigegeben()).toBe(false);
+      expect(RR.regelregisterWirksam()).toBe(false);
+      expect(demoLoeschungFreigegeben()).toBe(false);
+      expect(RR.wirksameRegeln(L.LOESCHREGELN, r1, AB1, { anker: anker1, pfeffer: PFEFFER })).toBe(L.LOESCHREGELN);
+      expect(RR.regelregisterFreigabeStatus()).toMatchObject({
+        loeschwirkungFreigegeben: false,
+        regelregisterWirksam: false,
+        notAusLoeschwirkung: true,
+        notAusRegelregister: true,
+      });
+    } finally {
+      for (const k of keys) {
+        if (alt[k] === undefined) delete process.env[k];
+        else process.env[k] = alt[k];
+      }
+    }
   });
 });

@@ -1623,7 +1623,10 @@ describe("FB5-01 & FB5-03 — Sonderflags, 2FA, Upload-Limit, Expiry-Race & PII-
     let EZAktiv;
     try {
       vi.resetModules();
-      vi.doMock("../server/lib/regelregister.mjs", () => ({ LOESCHWIRKUNG_FREIGEGEBEN: true }));
+      vi.doMock("../server/lib/regelregister.mjs", () => ({
+        LOESCHWIRKUNG_FREIGEGEBEN: true,
+        loeschwirkungFreigegeben: () => true,
+      }));
       EZAktiv = await import("../server/funktionen/einrichtungszugriff.mjs");
     } finally {
       vi.doUnmock("../server/lib/regelregister.mjs");
@@ -2050,7 +2053,10 @@ describe("P12 — Originaluploads entfernen, 30d-Inaktivität ohne Betreiberverl
       let EZAktiv;
       try {
         vi.resetModules();
-        vi.doMock("../server/lib/regelregister.mjs", () => ({ LOESCHWIRKUNG_FREIGEGEBEN: true }));
+        vi.doMock("../server/lib/regelregister.mjs", () => ({
+        LOESCHWIRKUNG_FREIGEGEBEN: true,
+        loeschwirkungFreigegeben: () => true,
+      }));
         EZAktiv = await import("../server/funktionen/einrichtungszugriff.mjs");
       } finally {
         vi.doUnmock("../server/lib/regelregister.mjs");

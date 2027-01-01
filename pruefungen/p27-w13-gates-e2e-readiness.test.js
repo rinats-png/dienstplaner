@@ -541,8 +541,15 @@ describe("P27-W13 Teil 4: Regelregister & Loesch-Anker-Schutz (/api/regelregiste
     expect(gelesen.verankert).toBe(true);
     const anker = await RR.registerAnkerLesen();
     expect(anker).not.toBeNull();
+    const effOhneLoesch = RR.wirksameRegeln(L.LOESCHREGELN, gelesen.register, "2027-02-01", {
+      wirksam: true,
+      anker,
+      pfeffer: PFEFFER,
+    });
+    expect(effOhneLoesch.uebergaben.quelle.pruefstatus).not.toBe("geprueft");
     const eff = RR.wirksameRegeln(L.LOESCHREGELN, gelesen.register, "2027-02-01", {
       wirksam: true,
+      loeschwirkung: true,
       anker,
       pfeffer: PFEFFER,
     });
