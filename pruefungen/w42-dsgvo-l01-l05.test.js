@@ -601,7 +601,8 @@ describe("W42 L-03 (70, 72): Pilot-Richtlinie in GET /api/bestand, Datenschutz &
     const vaMit = await rufen(`/api/vollausgabe?${qs}`, { token: tokLeitung });
     expect(vaMit.status).toBe(200);
     expect(vaMit.d.centric).toBe("vollausgabe");
-    expect(vaMit.d.bestand.id).toBe("m-pilot-1");
+    expect(vaMit.d.mandantId).toBe("m-pilot-1");
+    expect(vaMit.d.bestand.mandanten.map((x) => x.id)).toEqual(["m-pilot-1"]);
   });
 });
 

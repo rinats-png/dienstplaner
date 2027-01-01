@@ -659,7 +659,6 @@ describe("W42-S206: Server-Endpunkte, Synchronisationsbrücke & Mandantentrennun
     const bankJson = await bankRes.json();
     const bankNummern = [
       ...(bankJson.rechnungen?.offen || []),
-      ...(bankJson.rechnungen?.ueberfaellig || []),
       ...(bankJson.rechnungen?.bezahlt || []),
     ].map((r) => r.rechnungsNummer);
     expect(bankNummern).toContain(tbNummer);

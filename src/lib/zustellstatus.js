@@ -48,7 +48,12 @@ export function statusJeMitteilung(stand) {
   for (const e of Array.isArray(stand) ? stand : []) {
     const satz = statusSatz(e);
     if (!satz || typeof e.nachricht !== "string") continue;
-    (aus.get(e.nachricht) || aus.set(e.nachricht, []).get(e.nachricht)).push({ kanal: e.kanal, satz, stand: e.stand });
+    (aus.get(e.nachricht) || aus.set(e.nachricht, []).get(e.nachricht)).push({
+      kanal: e.kanal,
+      satz,
+      stand: e.stand,
+      ...(typeof e.grund === "string" && e.grund ? { grund: e.grund } : {}),
+    });
   }
   for (const liste of aus.values()) liste.sort((a, b) => (a.kanal === "mail" ? 0 : 1) - (b.kanal === "mail" ? 0 : 1));
   return aus;

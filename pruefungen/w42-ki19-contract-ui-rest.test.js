@@ -570,7 +570,7 @@ describe("W42 · Post-Call-Vertragsparität (402 KI_KONTINGENT & 403 Tarif), 55-
         anfrage: { vorlage: "dienstplan_veroeffentlicht", monat: "2026-12", sprache },
         heute: "2026-11-20",
         ladeBestand: async () => bestandF5,
-        schalter: { prozess: () => "aus", laufzeit: () => "aus" },
+        schalter: { prozess: () => "an", laufzeit: () => "an" },
         funktionenFreigegeben: ["F5"],
         dispatcher: null,
       });
