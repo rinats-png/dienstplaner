@@ -142,7 +142,7 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "9328cc962a256fd5c7c75101a0265da8b5bbfb59293ba7a312df3e13af7909e7",
   "datenschutz.html": "1edc5e1cbe8898d36db9a2ecc32854d7389b36eb8e0a586940857e54acb13290",
-  "agb.html": "6cc0733a811e7a82ae3c22456e115f9fccaf22e0d0163815b7a1571e1978fa65",
+  "agb.html": "b7f2cbaa60bc1aa20bec17d7bd1f9d4ad9bb3654edb33a0bf1f58d3fdd198f0e",
   "barrierefreiheit.html": "0ae6bd0012499a164dc5999aff689a65235ac4d617baf2a79cdf170f79b3b23e",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
