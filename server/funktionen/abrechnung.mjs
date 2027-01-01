@@ -3335,6 +3335,8 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const gesamt = zustand.rechnungen.length;
     const eintraege = [];
     let anzahlGeprueft = 0;
+    let geprueftBis = Math.min(siegelOffset, gesamt);
+    let limitErreicht = false;
     let gueltig = 0;
     let ungueltig = 0;
     let nichtGefunden = 0;
@@ -3348,14 +3350,17 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       if (r.quelle === "bestand" && !r.siegel) {
         eintraege.push({ ...r, siegelStatus: "altbestand" });
+        if (!limitErreicht) geprueftBis = i + 1;
         continue;
       }
       if (anzahlGeprueft >= siegelLimit) {
+        limitErreicht = true;
         nichtGeprueftLimit += 1;
         eintraege.push({ ...r, siegelStatus: "nicht_geprueft_limit" });
         continue;
       }
       anzahlGeprueft += 1;
+      geprueftBis = i + 1;
       const nummer = r.rechnungsNummer || r.id;
       if (qaRaum && qaMandanten) {
         const erlaubtVorab = await qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, r.mandantId, einzelRaumCache);
@@ -3391,7 +3396,6 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         eintraege.push({ ...r, siegelStatus: "fehler" });
       }
     }
-    const geprueftBis = Math.min(siegelOffset + anzahlGeprueft, gesamt);
     const hatWeitere = geprueftBis < gesamt;
     const vollstaendig = siegelOffset === 0 && !hatWeitere;
     return {

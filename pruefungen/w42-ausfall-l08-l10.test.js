@@ -47,7 +47,8 @@ vi.mock("../src/speicher.js", async (importOriginal) => {
   };
 });
 
-import { aktionenEinstellungen, ausfallketteBestaetigt } from "../src/app/aktionen/einstellungen.js";
+import { aktionenEinstellungen } from "../src/app/aktionen/einstellungen.js";
+import { ausfallketteBestaetigt } from "../src/lib/ausfallkette-bestaetigt.js";
 import { zustellpruefungImStoreBelegt, statusSchluessel } from "../server/lib/versand.mjs";
 import { betriebSicht, betriebSichtSchicht } from "../server/lib/sicht.mjs";
 import { einsatzAuswertungFreigegeben } from "../server/lib/entwurfsmodell-aktivierung.mjs";

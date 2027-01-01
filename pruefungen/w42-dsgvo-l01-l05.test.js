@@ -535,7 +535,7 @@ describe("W42 L-03 (70, 72): Pilot-Richtlinie in GET /api/bestand, Datenschutz &
       loeschberechtigte: [expect.objectContaining({ id: "loesch-person-1" })],
       exportberechtigte: [expect.objectContaining({ id: "export-person-1" })],
     });
-    expect(m2Lt.pilotRichtlinie).toBeUndefined();
+    expect(m2Lt).toBeUndefined();
 
     // 2) Nicht-Leitung, Demo-Leitung und Support-Leitung erhalten keine pilotRichtlinie
     for (const [label, tok] of [

@@ -211,7 +211,7 @@ export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
  * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null,
  *   entscheidetAlt?: boolean }} [kette]  W151: gespeicherter Betrieb und Sitzungsangaben für die übrigen Absagen
  *   der Schreibkette (loeschlaufKettenSperre); ohne roh nur die Stempelprüfung (W149).
- * @param {{ teilweise?: boolean, pilotRichtlinie?: { profil: any, antrag: any } }} [o]  F23 (c), W179: Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer
+ * @param {{ teilweise?: boolean, pilotRichtlinie?: { profil: any, antrag: any }, regeln?: Record<string, any> }} [o]  F23 (c), W179: Teilausführung (CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer
  *   gelesen). Gesperrte Kategorien werden zurückgehalten und gemeldet (`gesperrt`), das Übrige gelöscht. Vorschau und
  *   Ausführung brauchen dieselbe `kette`. Nicht zuordenbare Absagen: wie ohne Teilausführung.
  *   Mit `auftrag.kategorien` (nur bei Teilausführung) läuft nur die Auswahl; die übrigen Kategorien kommen von vornherein in

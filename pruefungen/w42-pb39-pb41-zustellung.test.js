@@ -27,6 +27,7 @@
           (401 „neu-anmelden“), lässt POST /kalender/loeschen zum Eigenwiderruf aber offen.
    ========================================================================== */
 
+// zeit-ok: lokaler Fake-SMTP-Test mit relativen expirationTime-Abständen (Date.now() ± Offset) und echten TCP-Fristen.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

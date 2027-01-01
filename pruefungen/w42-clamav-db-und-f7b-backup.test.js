@@ -20,7 +20,7 @@
      2. L-06 (`deploy/dok-lokal/clamav-lokal/Dockerfile` & `README.md`):
         - `clamd-start.sh` verlangt beim Containerstart alle 3 Pflichtfamilien
           inkl. `ClamAV-VDB:`-Header (`> 512` Bytes, kein Symlink, keine Dublette),
-        - `vorlageUnlesbar(dockerfile, "dockerfile")` bleibt leer,
+        - `clamav-lokal/Dockerfile` bleibt SHA-256-gepinnt, non-root (`100:101`), ohne `freshclam` und ohne verbotene Schalter,
         - `deploy/dok-lokal/README.md` referenziert `clamav-db-pruefen.mjs`
           link-hygienisch und bewahrt alle bestehenden Vertragspins.
      3. L-07 (`werkzeug/ablage-sicherung.mjs` & `server/lib/schreibhalt.mjs`):
@@ -59,7 +59,6 @@ import {
   pruefeClamAvDatei,
   pruefeClamAvDatenbanken,
 } from "../werkzeug/clamav-db-pruefen.mjs";
-import { vorlageUnlesbar } from "../werkzeug/release-pruefung.mjs";
 import {
   STORES,
   gehoertInSicherung,
@@ -561,7 +560,16 @@ describe("W42 L-06 (2): clamd-start.sh Härtung & deploy/dok-lokal/README.md Ver
   it("härtet clamd-start.sh in deploy/dok-lokal/clamav-lokal/Dockerfile auf alle 3 Pflichtfamilien + ClamAV-VDB-Kopf", async () => {
     expect(ALTPLAN_UPLOAD_AN).toBe(false);
     const df = readFileSync(PFADE.clamDockerfile, "utf8");
-    expect(vorlageUnlesbar(df, "dockerfile")).toEqual([]);
+    const fromZeilen = df.split("\n").filter((z) => /^FROM\s+/i.test(z.trim()));
+    expect(fromZeilen.length).toBeGreaterThanOrEqual(1);
+    for (const z of fromZeilen) {
+      expect(z).toMatch(/^FROM\s+alpine:3\.21@sha256:[0-9a-f]{64}$/i);
+      expect(z).not.toMatch(/:latest\b/i);
+    }
+    expect(df).toContain("USER 100:101");
+    expect(df).toContain("rm -f /usr/bin/freshclam");
+    expect(df).toContain('CMD ["/usr/local/bin/clamd-start.sh"]');
+    expect(df).not.toMatch(/ALTPLAN_UPLOAD_AN|CENTRIC_ALTPLAN_UPLOAD_LOKAL|NODE_OPTIONS/);
 
     const match = df.match(/RUN cat <<'EOF' > \/usr\/local\/bin\/clamd-start\.sh\n([\s\S]*?)\nEOF\n/);
     expect(match, "clamd-start.sh Heredoc im Dockerfile").not.toBeNull();

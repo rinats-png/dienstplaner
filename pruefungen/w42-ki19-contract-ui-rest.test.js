@@ -162,6 +162,7 @@ function baueBetrieb(id, extra = {}) {
     status: "aktiv",
     bundesland: "HB",
     tarif: "enterprise",
+    preisversion: "2026-12-24",
     preisgestaltung: structuredClone(INTEL_TARIF),
     anker: "2026-01-05",
     zyklus: { tage: ["F", "F", "S", "S", "-", "-", "-"] },

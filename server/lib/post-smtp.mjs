@@ -277,7 +277,15 @@ function formatAdresseKopf(roh, fehlerLabel) {
     && /[^A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]/.test(zerlegt.name)
     && (zerlegt.name.length + zerlegt.adresse.length + 12 <= 76);
   const anzeige = sonder ? `"${zerlegt.name}"` : kodiereKopfzeile(zerlegt.name);
-  const kopfWert = zerlegt.name ? `${anzeige} <${zerlegt.adresse}>` : zerlegt.adresse;
+  let kopfWert = zerlegt.adresse;
+  if (zerlegt.name) {
+    const addrTeil = `<${zerlegt.adresse}>`;
+    const umbruch = anzeige.lastIndexOf("\r\n");
+    const letzteZeile = umbruch < 0 ? anzeige : anzeige.slice(umbruch + 2);
+    const prefixReserve = umbruch < 0 ? (fehlerLabel === "Reply-To-Adresse" ? 10 : 6) : 0;
+    const zusammenBytes = prefixReserve + Buffer.byteLength(letzteZeile, "utf8") + 1 + Buffer.byteLength(addrTeil, "utf8");
+    kopfWert = zusammenBytes <= 76 ? `${anzeige} ${addrTeil}` : `${anzeige}\r\n ${addrTeil}`;
+  }
   if (!headerFrei(kopfWert.replace(/\r\n /g, " "))) {
     throw new SmtpFehler(`${fehlerLabel} enthält unzulässige Steuerzeichen.`, "dauerhaft");
   }

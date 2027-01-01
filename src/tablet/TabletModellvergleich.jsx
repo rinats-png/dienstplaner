@@ -14,10 +14,24 @@ import { n1, n2 } from "../lib/format.js";
 import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import { bestandAlsModell, modellById } from "../../server/lib/engine/dienstmodell-bibliothek.mjs";
 import { kiBetriebsEntscheidung } from "../../server/lib/ki-steuerung.mjs";
-import { F8_ROLLEN, f8ImTarif } from "../../server/lib/schichtmodell-analyse.mjs";
-import { TARIF_FEHLERCODES } from "../../server/lib/tarifzugriff.mjs";
+import { tarifImMonat, TARIF_RANG_VOLL } from "../../server/lib/preise.mjs";
 import { istZeitfehler, strukturiertenFehlerText } from "../ansichten/intelligence/fehler-meldungen.js";
 import "./tablet-kernansichten.css";
+
+/* Browser-sichere Spiegelung von F8_TARIF, F8_ROLLEN, f8ImTarif (server/lib/schichtmodell-analyse.mjs)
+   und TARIF_FEHLERCODES.NICHT_ENTHALTEN (server/lib/tarifzugriff.mjs), damit der Frontend-Bundle-Pfad
+   weder server/lib/sicht.mjs noch server/lib/urlaubskonto.mjs / server/lib/bestand.mjs (node:crypto) zieht. */
+const F8_TARIF = "enterprise";
+const F8_ROLLEN = Object.freeze(["leitung"]);
+const TARIF_NICHT_ENTHALTEN = "TARIF_FUNKTION_NICHT_ENTHALTEN";
+function f8ImTarif(m, tag) {
+  try {
+    const t = tarifImMonat(m, String(tag).slice(0, 7));
+    const ist = TARIF_RANG_VOLL.indexOf(t);
+    const soll = TARIF_RANG_VOLL.indexOf(F8_TARIF);
+    return ist >= 0 && soll >= 0 && ist >= soll;
+  } catch { return false; }
+}
 
 export const AUSFALL_STUFEN_PCT = Object.freeze([0, 5, 10, 20, 30]);
 export const HORIZONT_OPTIONEN = Object.freeze([
@@ -413,7 +427,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
           });
           return;
         }
-        if (r.status === 403 && d && d.code === TARIF_FEHLERCODES.NICHT_ENTHALTEN) {
+        if (r.status === 403 && d && d.code === TARIF_NICHT_ENTHALTEN) {
           setF8Fehler({
             mandantId: mId,
             istTarif: true,

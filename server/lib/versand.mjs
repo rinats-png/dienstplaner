@@ -696,7 +696,7 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   /* Nachtrag 2 (F4): Notrufe und dringende Arten mit hoher Dringlichkeit
      (Web Push „Urgency: high“ — das Gerät stellt sie auch im Ruhezustand zu). */
   const dringend = istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend;
-  const r = /** @type {any} */ (await sendePush(anmeldung, t.titel, t.text, pushZiel(n), { topic: h(n.id), dringend })
+  const r = /** @type {any} */ (await sendePush(anmeldung, t.titel, t.text, pushZiel(n), { topic: h(n.id), dringend, jetzt })
     .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer" })));
   if (r.ok) {
     if (!r.trocken) zustellEreignis("push", "zugestellt");

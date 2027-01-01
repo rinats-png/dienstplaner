@@ -901,7 +901,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe,
       text: b.regel === ABS2_ENTFAELLT_REGEL ? b.text   // dort: welcher Ausgleich (nur Tage)
         : (b.regel === "ruhezeitGesetz" && b.quelle === "§ 13 JArbSchG" ? "gesetzliche Mindestruhezeit unterschritten" : neutralerText(b.regel))
-          + (b.ausgleichFehlt ? ` — ${b.ausgleichFehlt}` : "") });
+          + ("ausgleichFehlt" in b && b.ausgleichFehlt ? ` — ${b.ausgleichFehlt}` : "") });
     /* Review M2: dieselbe Einteilung wie vorher, die Person hat sich (nicht nur im Schutz) geändert. */
     if (pA && String(idA) === String(id) && !gleich(pA, p) && funde.has(`${pid}|${d}`)) funde.get(`${pid}|${d}`).bestehend = true;
     return null;

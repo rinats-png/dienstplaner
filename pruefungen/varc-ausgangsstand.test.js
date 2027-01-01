@@ -120,7 +120,7 @@ const KETTE = Object.freeze({
 function ketteAus(text) {
   /* C2: Die Kette ist die Funktion `kette` (Versuch auf der Auswahl und Stufe 1 laufen dieselbe Kette). */
   const anfang = text.indexOf("const kette = async (c) => {");
-  const ende = text.indexOf("return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };", anfang);
+  const ende = text.indexOf("return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort, rechnungenNeu };", anfang);
   if (anfang < 0 || ende < 0) return null;
   const importiert = new Map();
   for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"(\.\.\/lib\/[^"]+)"/g))

@@ -105,10 +105,10 @@ describe("1. Regelwerk → Planungsreife → Arbeitszeitkonto (ausgleichGrenze)"
 
     const m = demo();
     m.einstellungen.ausgleichGrenze = 0; // ungültiger Alt-/Fehlwert
-    const reifeVorher = PR.planungsreifePruefen(m);
-    const luecke = reifeVorher.luecken.find((l) => Array.isArray(l.felder) && l.felder.includes("ausgleichGrenze"));
+    const reifeVorher = PR.planungsreife(m, { von: "2026-12-01", bis: "2026-12-31" });
+    const luecke = reifeVorher.luecken.find((l) => Array.isArray(l.ids) && l.ids.includes("ausgleichGrenze"));
     expect(luecke).toBeTruthy();
-    expect(PK.lueckenKonfigZiel(luecke)).toMatchObject({ view: "betrieb", anker: "betrieb-regelwerk", feld: "ausgleichGrenze" });
+    expect(PK.zielFuerReifeLuecke(luecke)).toMatchObject({ view: "betrieb", anker: "betrieb-regelwerk", feld: "ausgleichGrenze" });
 
     const html = renderToStaticMarkup(h(Regelwerk, { m, akt: { setzeEinstellung: () => {} } }));
     expect(html).toContain('id="betrieb-regelwerk"');
@@ -121,7 +121,7 @@ describe("1. Regelwerk → Planungsreife → Arbeitszeitkonto (ausgleichGrenze)"
     const akt = aktionenBetrieb({ mUpd: (fn) => { stand = fn(stand); }, melde: () => {}, sitz: sitzLeitung(m) });
     akt.setzeEinstellung("ausgleichGrenze", 15);
     expect(stand.einstellungen.ausgleichGrenze).toBe(15);
-    expect(PR.planungsreifePruefen(stand).luecken.some((l) => (l.felder || []).includes("ausgleichGrenze"))).toBe(false);
+    expect(PR.planungsreife(stand, { von: "2026-12-01", bis: "2026-12-31" }).luecken.some((l) => (l.ids || []).includes("ausgleichGrenze"))).toBe(false);
     expect(ZK.grenzeVon(stand)).toBe(15);
     expect(ZK.grenzenText(stand)).toContain("15,0 h");
 
@@ -385,7 +385,7 @@ describe("5. Krankmeldung → Endgültige Bestätigung → Dienstplan / Besetzun
 
     /* Nachgelagerte Stufen (Dienstplanung & Besetzung) sehen die Krankheit sofort */
     expect(F.personTag(mDanach, p, dienstTag).dienstId).toBeNull();
-    expect(F.personTag(mDanach, p, dienstTag).abw?.art).toBe("krank");
+    expect(F.personTag(mDanach, p, dienstTag).abwesenheit?.art).toBe("krank");
     const besetztIds = (F.besetzung(mDanach, dienstTag)[urspruenglicherDienst]?.personen || []).map((x) => x.id);
     expect(besetztIds).not.toContain(p.id); // kollision-ok: echte Personen-ID aus dem Demobestand, kein Kurzliteral-Zufallstest
 

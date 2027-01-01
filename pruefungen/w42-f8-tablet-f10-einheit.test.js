@@ -561,8 +561,8 @@ describe("Wave 42 T1-7 (54-F8 / 79): TabletModellvergleich — vollständige F8-
 
     const sitz = tabletSitz({
       tarifVerlauf: [
-        { ab: "2026-01", von_tarif: "pro", zu_tarif: "pro" },
-        { ab: "2026-10", von_tarif: "pro", zu_tarif: "enterprise" },
+        { ab: "2026-01", von_tarif: "pro", zu_tarif: "pro", datum: "2026-01-01", von: "lt", zustimmung: "bestaetigt" },
+        { ab: "2026-10", von_tarif: "pro", zu_tarif: "enterprise", datum: "2026-09-15", von: "lt", zustimmung: "bestaetigt" },
       ],
     });
     let tree = renderMitHooks(TabletModellvergleich, { sitz, initialRangfolge: beispielRangfolge() });

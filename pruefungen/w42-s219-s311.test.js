@@ -312,17 +312,21 @@ describe("S2-19 — vorgabenBefunde Server-Prüfung", () => {
     };
     const raum = await neuerRaum([m1]);
     const plSitz = { bestand: raum, name: "VorP1 NachP1", rolle: "planer", person: "p1", betrieb: 0, mandantId: "m1" };
-    const plToken = (await sitzungAnlegen(plSitz, 3600000)).token;
 
-    // 1. PUT /api/bestand: Planer versucht vorgaben: [] mitzuschicken, um vorgabeMuss ohne Bestätigung zu umgehen → 409!
-    const gelesen = await anfrage("/api/bestand", { token: plToken });
+    // 1. PUT /api/bestand (unveröffentlichter Betrieb): Planer versucht vorgaben: [] mitzuschicken, um vorgabeMuss ohne Bestätigung zu umgehen → 409!
+    const mPut = baueBetrieb("m1", "Haus Eins", {
+      abweichungen: { "a1|2099-05-12": "S" },
+    });
+    const raumPut = await neuerRaum([mPut]);
+    const plPutToken = (await sitzungAnlegen({ bestand: raumPut, name: "VorP1 NachP1", rolle: "planer", person: "p1", betrieb: 0, mandantId: "m1" }, 3600000)).token;
+    const gelesen = await anfrage("/api/bestand", { token: plPutToken });
     expect(gelesen.status).toBe(200);
     const putManipuliert = kopie(gelesen.daten.bestand);
     putManipuliert.mandanten[0].vorgaben = [];
     putManipuliert.mandanten[0].abweichungen["a1|2099-05-13"] = "F";
     const abgewiesenPut = await anfrage("/api/bestand", {
       methode: "PUT",
-      token: plToken,
+      token: plPutToken,
       rumpf: { bestand: putManipuliert, etag: gelesen.daten.etag, durch: "Pruefung" },
     });
     expect(abgewiesenPut.status).toBe(409);

@@ -507,7 +507,13 @@ async function lauf(store, {
 }
 
 /** feeddaten:* zählen (Vorschau) oder löschen (an). Ein Fehler beim Auflisten oder Löschen wird gemeldet, nie verschluckt. */
-/** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed). */
+/** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed).
+ * @param {any} store
+ * @param {string} raum
+ * @param {any[]|null} mandanten
+ * @param {string} heute
+ * @param {{ loeschen: boolean, vermerk: any, darf?: boolean, aktiveRegeln?: Record<string, any>, abbruch?: () => boolean }} o
+ */
 async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk, darf = true, aktiveRegeln = LOESCHREGELN, abbruch = () => false }) {
   if (!mandanten) return;
   const { blobs } = await store.list({ prefix: `veroeffentlicht:${raum}:` });
