@@ -387,7 +387,7 @@ describe("W18A L4 — heuteTag einmal je Lauf durchreichen (mit/ohne opt.heuteTa
     // planerEinstieg verwirft opt.heuteTag (kein Split-Brain zu planungsreife)
     const mReif = synthetischerBetrieb(60);
     const mReifAblauf = { ...mReif, qualifikationen: [{ id: "fk", name: "Fachkraft", gueltigMonate: 12, harteSperre: true, ebene: "bund" }],
-      personen: mReif.personen.map((p) => ({ ...p, qualNachweise: [{ qualId: "fk", ablauf: "2027-01-10" }] })) };
+      personen: mReif.personen.map((p) => ({ ...p, qualNachweise: [{ qualId: "fk", ablauf: "2027-02-10" }] })) }; // Ablauf mitten im Planmonat: Schichten bis 10.02. sind qualifiziert, danach gesperrt (Schichtdatum maßgeblich)
     const peRef = mitTagesdatum(HEUTE, () => planerEinstieg(mReifAblauf, YM, { knopf: false, heute: HEUTE, sollOrientiert: true, zuege: 0 }));
     const peDrop = mitTagesdatum(HEUTE, () => planerEinstieg(mReifAblauf, YM, { knopf: false, heute: HEUTE, heuteTag: "2027-02-01", sollOrientiert: true, zuege: 0 }));
     expect(peDrop).toEqual(peRef);
