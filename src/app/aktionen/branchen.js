@@ -3,6 +3,8 @@
 import { AUFGABEN_PFLBG } from "../../regelwerk.js";
 import { uid } from "../../lib/format.js";
 import { heute } from "../../lib/datum.js";
+import { aushangMitteilungen } from "../../lib/betriebserinnerungen.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 import * as SP from "../../speicher.js";
 
 export function aktionenBranchen(k) {
@@ -170,9 +172,14 @@ export function aktionenBranchen(k) {
         p.id === sitz.person.id ? { ...p, kontrastmodus: an } : p) }), null),
 
       /* --- Schwarzes Brett --- */
-      neuerAushang: (f) => mUpd((m) => ({ ...m, aushang: [{ id: uid("ah"), titel: f.titel, text: f.text,
-        wichtig: !!f.wichtig, bis: f.bis || null, von: `${sitz.person.vorname} ${sitz.person.nachname}`,
-        zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) }, ...(m.aushang || [])] }), "Aushang angeschlagen"),
+      neuerAushang: (f) => mUpd((m) => {
+        const eintrag = { id: uid("ah"), titel: f.titel, text: f.text,
+          wichtig: !!f.wichtig, bis: f.bis || null, von: `${sitz.person.vorname} ${sitz.person.nachname}`,
+          zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) };
+        const nachr = aushangMitteilungen(m, sitz, f);
+        return { ...m, aushang: [eintrag, ...(m.aushang || [])],
+          ...(nachr.length ? { nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) } : {}) };
+      }, "Aushang angeschlagen"),
       loescheAushang: (id) => mUpd((m) => ({ ...m, aushang: (m.aushang || []).filter((x) => x.id !== id) }), "Aushang abgenommen"),
 
       /* --- Betriebsmittel --- */

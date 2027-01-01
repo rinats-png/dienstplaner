@@ -13,8 +13,9 @@
    ========================================================================== */
 import { aktiveImZeitraum, istStunden, sollStunden, stundenkonto, urlaubskonto, kontoSichtbar, abwMonateFuer } from "./fachlogik.js";
 import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
+import { n1 } from "../../server/lib/engine/textformat.mjs";
 import { csvText, csvFeld, csvDatei } from "../csvfeld.js";
-import { dateiZahl, rund1, rund2, grenzeUrteil, grenzeVon, grenzenVon } from "./zeitkonten.js";
+import { dateiZahl, rund1, rund2, grenzeUrteil, grenzeVon, grenzenVon, monatsgrenzeUeberschritten } from "./zeitkonten.js";
 import { heute } from "./datum.js";
 import { dateiTeil } from "./dateiname.js";
 import { pad } from "../regelwerk.js";
@@ -72,6 +73,8 @@ export function jahresuebersichtZeilen(sitz, m, jahr, einheitId) {
     if (konto === null) hinweise.push("kein Stundenkonto (vor Kontobeginn oder nicht verfügbar)");
     if (j === Number(hy.slice(0, 4))) hinweise.push("Jahr läuft: Ist enthält geplante Stunden, Konto bis heute");
     else if (j > Number(hy.slice(0, 4))) hinweise.push("Jahr liegt in der Zukunft: nur Planzeit");
+    const ueberMonate = istJe.filter((x) => monatsgrenzeUeberschritten(p, x)).length;
+    if (ueberMonate > 0) hinweise.push(`Monatsstundengrenze (${n1(p.stundenGrenzeMonat)} h) in ${ueberMonate} ${ueberMonate === 1 ? "Monat" : "Monaten"} überschritten`);
     return { id: p.id, nachname: p.nachname, vorname: p.vorname, personalnummer: p.personalnummer || "", anspruch, genommen, rest, soll, ist,
       differenz: soll !== null && ist !== null ? rund2(ist - soll) : null, konto, status: grenzeUrteil(konto, grenze), hinweis: hinweise.join("; ") };
   });

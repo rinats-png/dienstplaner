@@ -144,7 +144,7 @@
     "pruefung:register": "vitest run pruefungen/regelregister.test.js pruefungen/w29-dst-pause-und-anker.test.js",
     "pruefung:baukasten": "vitest run pruefungen/regelbaukasten.test.js",
     "pruefung:beschaeftigung": "vitest run pruefungen/beschaeftigung.test.js",
-    "pruefung:konsistenz": "vitest run pruefungen/konsistenz.test.js",
+    "pruefung:konsistenz": "vitest run pruefungen/konsistenz.test.js pruefungen/w42-modul-datenfluss.test.js",
     "pruefung:laufzeit": "vitest run pruefungen/laufzeit.test.js",
     "pruefung:schutzdaten": "vitest run pruefungen/datenschutz-schutz.test.js pruefungen/fehlerweg-nutzdaten.test.js",
     "pruefung:warnen": "vitest run pruefungen/warnen.test.js pruefungen/kette-a-rundreise.test.js pruefungen/review-wp10.test.js",

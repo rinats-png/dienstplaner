@@ -3,11 +3,13 @@ import { useState, useEffect, useMemo } from "react";
 import { C } from "../farben.js";
 import { Card, CardHead, Rubrik, Btn, Inp, Field, H1, Pill, Seg } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
-import { heute, fLang, fKurz } from "../lib/datum.js";
+import { heute, fLang, fKurz, fDatum } from "../lib/datum.js";
 import { Fortschritt } from "../gestalt/bausteine.jsx";
 import { Leitraster, Hinweisband } from "../gestalt/ansichten.jsx";
 import { EinheitWahl } from "./einheitwahl.jsx";
-import { besetzung, darfEinheit, eigeneEinheitVon, waehltEinheit, kann, begriff, fachkraftLage, UEBERGABE_FELDER, uebergabeAm, offeneUebergaben } from "../lib/fachlogik.js";
+import { besetzung, darfEinheit, eigeneEinheitVon, waehltEinheit, kann, begriff, fachkraftLage, UEBERGABE_FELDER, uebergabeAm, offeneUebergaben, anBereichErlaubt } from "../lib/fachlogik.js";
+import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { letzteUebergabeErinnerung } from "../lib/betriebserinnerungen.js";
 import { darf } from "../lib/berechtigung.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
@@ -37,6 +39,12 @@ export function Schichtuebergabe({ sitz, akt }) {
   const istPoolEinheit = !!(zielEinheitId && (m.einheiten || []).some((e) => e && String(e.id) === String(zielEinheitId) && e.pool));
   const darfSchreiben = darf(sitz, "plan.edit.all")
     || (!!zielEinheitId && !istPoolEinheit && darfEinheit(sitz, zielEinheitId));
+  const erinnerbareBeteiligte = !vorhanden && darfSchreiben && datum < heute()
+    && !!akt && typeof akt.erinnereUebergabe === "function"
+    && (b ? (zielEinheitId ? b.personen.filter((x) => einheitAm(x, datum) === zielEinheitId) : b.personen) : [])
+      .some((x) => x && !x.anonym && (!sitz.person || String(x.id) !== String(sitz.person.id))
+        && (darf(sitz, "org.edit") || anBereichErlaubt(sitz, x)));
+  const letzteUeb = erinnerbareBeteiligte ? letzteUebergabeErinnerung(m, datum, dienstId, zielEinheitId) : null;
 
   useEffect(() => {
     setF(vorhanden ? { lage: vorhanden.lage || "", offen: vorhanden.offen || "",
@@ -117,7 +125,11 @@ export function Schichtuebergabe({ sitz, akt }) {
                 </div>)}
             </>) : darfSchreiben && (
               <div className="uv-ueb-fuss">
-                <small className="uv-leise">Nach dem Abschließen nicht mehr änderbar. Ergänzungen werden angehängt.</small>
+                <small className="uv-leise">Nach dem Abschließen nicht mehr änderbar. Ergänzungen werden angehängt.{letzteUeb ? ` Zuletzt erinnert am ${fDatum(letzteUeb.datum)}.` : ""}</small>
+                {erinnerbareBeteiligte && (
+                  <Btn size="sm" kind="quiet" disabled={!!(letzteUeb && letzteUeb.gesperrt)}
+                    onClick={() => akt.erinnereUebergabe(datum, dienstId, einheitId)}>
+                    Beteiligte erinnern</Btn>)}
                 <Btn kind="primary" disabled={!f.lage.trim()}
                   onClick={() => akt.uebergabeSpeichern(datum, dienstId, f, einheitId)}>
                   Übergabe abschließen</Btn>

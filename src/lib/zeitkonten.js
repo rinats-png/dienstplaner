@@ -45,8 +45,23 @@ export const dateiZahl = (v, stellen) => {
 
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 
+/**
+ * Prüft, ob die monatlichen Ist-Stunden die hinterlegte Monatsstundengrenze (`p.stundenGrenzeMonat`)
+ * bei Minijob oder Midijob überschreiten. Für andere Beschäftigungsmodelle oder fehlende/ungültige Grenze: null.
+ * @param {any} p Person @param {number|null|undefined} ist Ist-Stunden des Monats
+ * @returns {null | { grenze: number, ist: number, ueberschreitung: number }}
+ */
+export function monatsgrenzeUeberschritten(p, ist) {
+  if (!p || (p.beschaeftigungsmodell !== "minijob" && p.beschaeftigungsmodell !== "midijob")) return null;
+  const g = typeof p.stundenGrenzeMonat === "number" && Number.isFinite(p.stundenGrenzeMonat) && p.stundenGrenzeMonat > 0
+    ? p.stundenGrenzeMonat : null;
+  const i = fin(ist);
+  if (g === null || i === null || i <= g + 1e-9) return null;
+  return { grenze: rund2(g), ist: rund2(i), ueberschreitung: rund2(i - g) };
+}
+
 /** Kurze Kennzeichnung dessen, was die Zahlen eines Monats einschränkt (leer, wenn nichts). */
-function monatsHinweise(m, p, ym, konto, zeitraum, pruef, ungeprueft) {
+function monatsHinweise(m, p, ym, konto, zeitraum, pruef, ungeprueft, ist = null) {
   const t = [];
   if (p && p.imSchichtdienst === false) t.push("kein Schichtdienst");
   if (zeitraum && typeof zeitraum.kontobeginn === "string" && zeitraum.kontobeginn.startsWith(`${ym}-`) && zeitraum.kontobeginn !== `${ym}-01`) {
@@ -57,6 +72,8 @@ function monatsHinweise(m, p, ym, konto, zeitraum, pruef, ungeprueft) {
   if (laufend && konto !== null) t.push(zeitraum.zukunft ? "Monat liegt nach heute, Stand von heute" : "laufender Monat, Konto bis heute, Soll und Ist mit Planzeit");
   if (pruef) t.push(`${pruef} ${pruef === 1 ? "Ist-Zeit" : "Ist-Zeiten"} zur Prüfung, bis dahin Planzeit`);
   if (ungeprueft) t.push(`${ungeprueft} ${ungeprueft === 1 ? "Ist-Zeit" : "Ist-Zeiten"} nicht geprüft`);
+  const mg = monatsgrenzeUeberschritten(p, ist);
+  if (mg) t.push(`Monatsstundengrenze (${n1(mg.grenze)} h) um ${n1(mg.ueberschreitung)} h überschritten`);
   return t.join("; ");
 }
 
@@ -78,8 +95,9 @@ export function kontoVerlaufZeilen(m, p, bisYm, monate = 12) {
     const veraenderung = konto !== null && vorKonto !== null && vor.ym.slice(0, 4) === x.ym.slice(0, 4) ? rund1(konto - vorKonto) : null;
     const ph = pruefHinweis(m, x.ym, p.id);
     const ug = ungepruefteIstZeiten(m, x.ym, p.id);
-    return { ym: x.ym, monat: monatText(x.ym), soll: fin(x.soll) === null ? null : rund2(x.soll), ist: fin(x.ist) === null ? null : rund2(x.ist),
-      veraenderung, konto, hinweis: monatsHinweise(m, p, x.ym, konto, kontoZeitraum(m, p, x.ym), ph ? ph.anzahl : 0, ug ? ug.anzahl : 0) };
+    const ist = fin(x.ist) === null ? null : rund2(x.ist);
+    return { ym: x.ym, monat: monatText(x.ym), soll: fin(x.soll) === null ? null : rund2(x.soll), ist,
+      veraenderung, konto, hinweis: monatsHinweise(m, p, x.ym, konto, kontoZeitraum(m, p, x.ym), ph ? ph.anzahl : 0, ug ? ug.anzahl : 0, ist) };
   });
 }
 
@@ -115,7 +133,7 @@ export function zeitkontenZeilen(sitz, m, ym) {
     return { id: p.id, nachname: p.nachname, vorname: p.vorname, personalnummer: p.personalnummer || "",
       soll: soll === null ? null : rund2(soll), ist: ist === null ? null : rund2(ist),
       differenz: soll !== null && ist !== null ? rund2(ist - soll) : null, konto, status,
-      hinweis: monatsHinweise(mk, p, ym, konto, kontoZeitraum(mk, p, ym), pruef.get(String(p.id)) || 0, ungeprueft.get(String(p.id)) || 0) };
+      hinweis: monatsHinweise(mk, p, ym, konto, kontoZeitraum(mk, p, ym), pruef.get(String(p.id)) || 0, ungeprueft.get(String(p.id)) || 0, ist) };
   });
 }
 
