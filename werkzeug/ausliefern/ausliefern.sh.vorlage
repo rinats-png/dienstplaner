@@ -70,10 +70,8 @@ readonly SCHALTER=(@SCHALTER_LISTE@)
 readonly SCHALTER_NACHWEIS="CENTRIC_LOESCHBUCH CENTRIC_LOESCHWEG_KONTROLLIERT"
 readonly FAEHIG_JS='const W=process.env.FAEHIG_WURZEL||"/app",M=process.env.FAEHIG_MODUS||"",P="faehigkeitsprobe",aus=(o)=>console.log("CENTRIC-FAEHIGKEIT 1 "+JSON.stringify(o)),ja=(x)=>x?"ja":"nein";(async()=>{try{const L=await import(W+"/server/lib/loeschbuch.mjs"),S=await import(W+"/server/lib/schalter.mjs");const sb=L.loeschbuchAn({CENTRIC_LOESCHBUCH:"true"})===true&&L.loeschbuchAn({})===false;process.env.CENTRIC_LOESCHWEG_KONTROLLIERT="true";const w1=S.loeschwegKontrolliertAn()===true;delete process.env.CENTRIC_LOESCHWEG_KONTROLLIERT;const sw=w1&&S.loeschwegKontrolliertAn()===false;const kopf={modus:M,schalter_buch:ja(sb),schalter_weg:ja(sw),arten:[...L.ARTEN].sort().join(","),ohne:[...L.OHNE_CODES].sort().join(",")};if(M==="schreiben"){const b=L.loeschbuchNeu(),e={raum:"r",mandantId:"m",personId:"p",tag:"2026-01-01",accountId:"a",eintragId:"e"};for(const art of L.ARTEN)L.eintragAnhaengen(b,{...e,art},"2026-01-01",P);L.eintragAnhaengen(b,{...e,art:"loeschlauf",tag:"2026-01-02",serverweg:true,ohne:[...L.OHNE_CODES]},"2026-01-02",P);b.siegel=L.loeschbuchSiegel(b,P);L.loeschbuchPruefen(b,P);aus({ok:"ja",...kopf,eintraege:b.eintraege.length,mit_ohne:b.eintraege.filter((x)=>x.ohne).length});console.log("CENTRIC-BUCH "+JSON.stringify(b));return}if(M==="lesen"){const b=JSON.parse(process.env.FAEHIG_BUCH||"");L.loeschbuchPruefen(b,P);aus({ok:"ja",...kopf,eintraege:b.eintraege.length});return}if(M==="echt"){const b=await L.loeschbuchLesen(process.env.FAEHIG_VERZ||"/zustand",{pfeffer:process.env.CENTRIC_PFEFFER});aus({ok:"ja",...kopf,buch:b?"ja":"keins",eintraege:b?b.eintraege.length:0});return}aus({ok:"nein",modus:M,fehler:"modus"})}catch(e){aus({ok:"nein",modus:M,fehler:String(e&&e.name||"Fehler").slice(0,40)});process.exit(1)}})()'
 KOMPAT_BUCH=0; KOMPAT_WEG=0; KOMPAT_INFO=""; KOMPAT_GRUND=""
-# Cron der Sicherung (UTC): täglich 02:30 Sicherung, am 3. um 04:15 Probe.
-readonly CRON_ABSTAND_START=60   # Minuten frei vor dem nächsten Cronlauf beim Start
-readonly CRON_ABSTAND_WECHSEL=20 # Minuten frei vor dem nächsten Cronlauf vor dem Anhalten
-readonly CRON_NACHLAUF=30        # Minuten nach einem Cronstart gesperrt
+# Sicherungs-/Wiederherstellungs-Koordination (§ 3): keine pauschale Uhrzeitsperre (24/7-Freigabe),
+# sondern ausschließlich Prüfung auf tatsächlich laufende Sicherungs-/Probe-/Wiederherstellungsprozesse und aktive flock-Locks.
 
 APP=/opt/apps/centric-dienstplanung
 SICH="$HOME/centric-sicherung"
@@ -132,24 +130,99 @@ dienst_laeuft() { # Container läuft wirklich und ist healthy
 }
 override_zeile() { grep -E '^    image: ' "$APP/compose.override.yml" 2>/dev/null || true; }
 
-# Nächster Cronstart (Epoche) ab $1 und letzter Cronstart vor $1.
-cron_naechster() {
-  local t="$1" best="" d s
-  for d in -1 0 1 2 31 32; do
-    s=$(date -u -d "@$((t + d * 86400))" +%Y-%m-%d)
-    for c in "$(date -u -d "$s 02:30" +%s)" "$( [[ "${s:8:2}" == 03 ]] && date -u -d "$s 04:15" +%s || echo 0)"; do
-      [[ "$c" -gt 0 ]] || continue
-      if [[ "$2" == vor && "$c" -ge "$t" ]] && { [[ -z "$best" ]] || [[ "$c" -lt "$best" ]]; }; then best="$c"; fi
-      if [[ "$2" == nach && "$c" -le "$t" ]] && { [[ -z "$best" ]] || [[ "$c" -gt "$best" ]]; }; then best="$c"; fi
-    done
+# Koordination gegen laufende Sicherungen, Wiederherstellungen und Proben (§ 3, 24/7-Freigabe ohne Uhrzeitsperre).
+# Funktioniert ohne root/sudo: prüft lesbare reguläre Lock-Dateien nicht-blockierend per flock -n (eigener FD, nie FD 9)
+# sowie laufende Sicherungs-/Probe-/restic-Prozesse über /proc/<pid>/cmdline.
+CRON_INFO=""
+cron_frei() {
+  local -a sperren=("$STATUSV/lauf.lock" "$STATUSV/sicherung.lock" "$STATUSV/widerrufbuch.lock") aktiv=()
+  local -A gesehen=()
+  if [[ -f "$SICH_ENV" && ! -L "$SICH_ENV" && -r "$SICH_ENV" ]]; then
+    local sp_zeile=""
+    sp_zeile="$(grep -E '^[[:space:]]*SPERRDATEI=' "$SICH_ENV" 2>/dev/null | tail -n 1 || true)"
+    sp_zeile="${sp_zeile#*=}"
+    sp_zeile="${sp_zeile%\"}"; sp_zeile="${sp_zeile#\"}"
+    sp_zeile="${sp_zeile%\'}"; sp_zeile="${sp_zeile#\'}"
+    if [[ "$sp_zeile" =~ ^/[A-Za-z0-9._/+-]+$ ]]; then
+      sperren+=("$sp_zeile")
+    fi
+  fi
+  local lock fd=""
+  for lock in "${sperren[@]}"; do
+    [[ -n "${gesehen[$lock]:-}" ]] && continue
+    gesehen[$lock]=1
+    if [[ -f "$lock" && ! -L "$lock" && -r "$lock" ]]; then
+      if exec {fd}<"$lock" 2>/dev/null; then
+        if ! flock -n "$fd" 2>/dev/null; then
+          aktiv+=("Lock $(basename "$lock")")
+        fi
+        exec {fd}<&-
+      fi
+    fi
   done
-  echo "${best:-0}"
+  local procs="" p
+  procs="$(python3 -I -c '
+import os
+ziele = {
+    "sicherung-ausser-haus.sh",
+    "wiederherstellung-probe.sh",
+    "widerrufbuch-sicherung.sh",
+    "widerrufbuch-probe.sh",
+    "widerrufbuch-init.sh",
+    "regelregister-anker-export.sh",
 }
-cron_frei() { # $1 Minuten Abstand nach vorn; gibt 0 zurück, wenn frei
-  local t n l
-  t=$(jetzt); n=$(cron_naechster "$t" vor); l=$(cron_naechster "$t" nach)
-  CRON_INFO="nächster Sicherungs-Cron $(date -u -d "@$n" +%d.%m.%H:%M) UTC (in $(((n - t) / 60)) min)"
-  [[ $((n - t)) -ge $(($1 * 60)) && $((t - l)) -ge $((CRON_NACHLAUF * 60)) ]]
+shells = {"bash", "sh", "dash"}
+skip = {os.getpid(), os.getppid()}
+gefunden = set()
+try:
+    eintraege = os.listdir("/proc")
+except OSError:
+    eintraege = []
+for e in eintraege:
+    if not e.isdigit():
+        continue
+    pid = int(e)
+    if pid in skip:
+        continue
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            raw = f.read(65536)
+    except OSError:
+        continue
+    if not raw:
+        continue
+    argv = [t.decode("utf-8", "ignore") for t in raw.split(b"\0") if t]
+    if not argv:
+        continue
+    b0 = os.path.basename(argv[0])
+    if b0 == "restic" or b0 in ziele:
+        gefunden.add(b0)
+    elif b0 in shells:
+        for arg in argv[1:]:
+            if arg == "-c" or (arg.startswith("-") and "c" in arg[1:] and not arg.startswith("--")):
+                break
+            if arg == "--" or arg.startswith("-"):
+                continue
+            bn = os.path.basename(arg)
+            if bn in ziele:
+                gefunden.add(bn)
+            break
+for name in sorted(gefunden):
+    print(name)
+' 2>/dev/null || true)"
+  if [[ -n "$procs" ]]; then
+    while IFS= read -r p; do
+      [[ -n "$p" ]] && aktiv+=("Prozess $p")
+    done <<<"$procs"
+  fi
+  if ((${#aktiv[@]} > 0)); then
+    local out_info="" a
+    for a in "${aktiv[@]}"; do out_info+="${out_info:+, }$a"; done
+    CRON_INFO="aktiv: $out_info"
+    return 1
+  fi
+  CRON_INFO="24/7-Freigabe § 3"
+  return 0
 }
 
 
@@ -349,7 +422,7 @@ vorpruefen() { # $1 = erwarteter Zustand: vor | neu
   frei=$(df -Pk "$APP" | awk 'NR==2{print $4}')
   bedarf=$(( $(du -sk "$APP/data" "$APP/zustand" | awk '{s+=$1} END{print s}') * 3 + 524288 ))
   vp "Platz: frei ${frei} KiB >= Bedarf ${bedarf} KiB (3x data+zustand + 512 MiB)" '[[ "$frei" -ge "$bedarf" ]]'
-  if cron_frei "$CRON_ABSTAND_START"; then meld "  ok      Cron-Fenster frei ($CRON_INFO)"; else meld "  FEHLER  Cron-Fenster nicht frei ($CRON_INFO; Abstand >= $CRON_ABSTAND_START min nötig)"; vp_fehler "Cron-Fenster nicht frei"; fi
+  if cron_frei; then meld "  ok      Keine laufende Sicherung/Probe ($CRON_INFO)"; else meld "  FEHLER  Laufende Sicherung/Probe oder aktiver Lock ($CRON_INFO)"; vp_fehler "Laufende Sicherung/Probe oder aktiver Lock"; fi
   if [[ -z "${IM_LAUF:-}" && -e "$SPERRE" ]] && ! flock -n "$SPERRE" true 2>/dev/null; then meld "  FEHLER  ein Lauf hält die Sperre"; vp_fehler "ein Lauf hält die Sperre"; else meld "  ok      kein laufender Auslieferungslauf"; fi
   if [[ $VP_FEHLER -gt 0 ]]; then
     local i=0 f
@@ -638,7 +711,7 @@ lauf_ausliefern() {
   meld "Sicherung VORHER (Bild VOR)"
   sicherung_pruefen "$D_VOR" || stopp "Sicherung vorher nicht ok"
   probe_pruefen "$D_VOR" "$SNAP" || stopp "Wiederherstellungsprobe vorher nicht ok"
-  cron_frei "$CRON_ABSTAND_WECHSEL" || stopp "Cron-Fenster vor dem Wechsel nicht frei ($CRON_INFO)"
+  cron_frei || stopp "Laufende Sicherung/Probe oder aktiver Lock vor dem Wechsel ($CRON_INFO)"
   { bilder_ok && [[ "$(override_zeile)" == "$ZEILE_VOR" ]]; } || stopp "Stand hat sich seit der Vorprüfung geändert (Bild per Digest-Referenz oder Tag, Bildzeile)"
   haertung_trocken "$BUILD_VOR" || stopp "Härtung config (trocken, VOR-Prüfer) vor dem Wechsel nicht OK (ein Wiederanlauf ließe sich nicht starten)"
   schutz_gate ausliefern "$D_NEU" || stopp "Rücksprungschutz: das neue Abbild besteht die Prüfung vor der Auslieferung nicht ($GATE_AUS)"

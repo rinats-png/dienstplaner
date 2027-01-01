@@ -265,6 +265,7 @@ describe("Bereich 6 — Qualifikationen: qualMatrix, nachweisLage, nachweisVerla
     expect(sQ1.schwaechsteAnzahl).toBe(0);
     expect(sQ1.kritisch).toBe(true);
     expect(sQ1.engpass).toBe(true);
+    expect(sQ1.bedarfArt).toBe("betriebsweites_max");
 
     const sQ2 = qm.spalten.find((s) => s.qual.id === "q2");
     expect(sQ2.anzahl).toBe(2);

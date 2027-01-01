@@ -16,6 +16,8 @@ import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.j
 import { gegenseiteStand } from "../lib/tauschgesuche.js";
 import { zeitText } from "../lib/format.js";
 import { tauschKonflikte } from "../lib/tausch-konflikte.js";
+import { abwesenheitHinweis } from "../lib/veraltet.js";
+import { einteilungenImZeitraum } from "../lib/abwesenheit-einteilungen.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { einsatzanfrageStand } from "./antraege.jsx";
 import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
@@ -162,13 +164,23 @@ export function AntraegeGeteilt({ sitz, akt, startFilter = "offen" }) {
                   <span role="status" style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{gewaehlt.length} gewählt</span>
                   <Btn size="sm" kind="ok" onClick={() => {
                     let uebersprungen = 0;
+                    let rueckfrageUebersprungen = 0;
                     for (const id of gewaehlt) {
                       const a = alle.find((x) => x.id === id);
                       if (!waehlbar(a) || tauschGesperrt(a) || konfliktSperre(a)) { uebersprungen += 1; continue; }
+                      const letzteStufe = genehmigungsStand(m, { ...a, freigaben: [...(a.freigaben || []), {}] }).fertig;
+                      if (a.typ === "abwesenheit" && letzteStufe
+                        && (Boolean(abwesenheitHinweis(m, a)) || einteilungenImZeitraum(sitz, m, a.personId, a.von, a.bis).length > 0)) {
+                        rueckfrageUebersprungen += 1;
+                        continue;
+                      }
                       entscheide(id, true);
                     }
-                    if (uebersprungen > 0 && akt && typeof akt.melde === "function") {
-                      akt.melde(`${uebersprungen} ${uebersprungen === 1 ? "Antrag wurde" : "Anträge wurden"} übersprungen (Tausch gesperrt, nicht zuständig oder bereits entschieden).`);
+                    if ((uebersprungen > 0 || rueckfrageUebersprungen > 0) && akt && typeof akt.melden === "function") {
+                      const teile = [];
+                      if (uebersprungen > 0) teile.push(`${uebersprungen} ${uebersprungen === 1 ? "Antrag wurde" : "Anträge wurden"} übersprungen (Tausch gesperrt, nicht zuständig oder bereits entschieden)`);
+                      if (rueckfrageUebersprungen > 0) teile.push(`${rueckfrageUebersprungen} ${rueckfrageUebersprungen === 1 ? "Antrag erfordert" : "Anträge erfordern"} eine Rückfrage — bitte einzeln genehmigen`);
+                      akt.melden(`${teile.join("; ")}.`);
                     }
                     setGewaehlt([]);
                   }}>

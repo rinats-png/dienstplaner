@@ -34,7 +34,7 @@ import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
 import { fachlich, eigenerBetrieb, abbildSchluessel } from "./plan-veroeffentlichen.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
 import { SCHREIBEN_EINHEIT, schichtBereich, planMitteilungStufe, darfPlanFreigeben } from "./rechte.mjs";
-import { alsVorlaeufig } from "./mitteilungen.mjs";
+import { alsVorlaeufig, servermitteilung } from "./mitteilungen.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
@@ -61,7 +61,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
-const RUMPF_FELDER = ["ym", "basisVersion", "zellen", "bestaetigungen", "tausch"];
+const RUMPF_FELDER = ["ym", "basisVersion", "zellen", "bestaetigungen", "tausch", "tauschAnfrageId", "interessentId"];
 const ZELLE_FELDER = ["person", "tag", "wert"];
 const nein = (code, mehr = {}) => ({ status: SOFORT_STATUS[code], daten: { ok: false, code, ...mehr } });
 const vortag = (d) => new Date(Date.parse(`${d}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
@@ -72,6 +72,9 @@ function rumpfOk(r) {
   if (!Number.isInteger(r.basisVersion) || r.basisVersion < 1) return false;
   if (r.bestaetigungen !== undefined && !(Array.isArray(r.bestaetigungen) && r.bestaetigungen.length <= BESTAETIGUNGEN_JE_SPEICHERN)) return false;
   if (r.tausch !== undefined && r.tausch !== true) return false;
+  const hatTauschId = r.tauschAnfrageId !== undefined || r.interessentId !== undefined;
+  if (hatTauschId && (r.tausch !== true || typeof r.tauschAnfrageId !== "string" || !KENNUNG.test(r.tauschAnfrageId)
+    || typeof r.interessentId !== "string" || !KENNUNG.test(r.interessentId))) return false;
   if (!Array.isArray(r.zellen) || r.zellen.length < 1 || r.zellen.length > SOFORT_ZELLEN_JE_ANFRAGE) return false;
   return r.zellen.every((z) => istObjekt(z) && Object.keys(z).every((k) => ZELLE_FELDER.includes(k))
     && typeof z.person === "string" && KENNUNG.test(z.person) && typeof z.tag === "string" && TAG.test(z.tag)
@@ -216,6 +219,48 @@ function mitTauschHistorie(m, zellen, { vorher, nachher }, heute, jetzt) {
   return { ...m, aenderungen: [...eintraege, ...(Array.isArray(m.aenderungen) ? m.aenderungen : [])].slice(0, 800) };
 }
 
+/** S2-16: Schließt ein offenes Tauschgesuch samt Mitteilung atomar im selben Bestand-Schreiben wie die Sofortänderung. */
+function tauschAbschliessen(m, neuM, r, { sitzung, heute, version, jetzt }) {
+  const anfragen = Array.isArray(neuM.anfragen) ? neuM.anfragen : [];
+  const a = anfragen.find((x) => istObjekt(x) && String(x.id) === r.tauschAnfrageId);
+  const interessent = a && Array.isArray(a.interessenten) ? a.interessenten.find((x) => String(x) === r.interessentId) : undefined;
+  if (!a || a.typ !== "tausch" || a.status !== "offen"
+    || (a.partnerId !== null && a.partnerId !== undefined && a.partnerId !== "")
+    || interessent === undefined || String(a.personId) === r.interessentId) {
+    return { absage: nein("konflikt", { text: "Das Tauschgesuch ist nicht mehr offen oder die Meldung wurde zurückgenommen." }) };
+  }
+  const erwartete = new Set([`${String(a.personId)}|${a.von}`, `${r.interessentId}|${a.von}`]);
+  const gelieferte = new Set(r.zellen.map((z) => `${z.person}|${z.tag}`));
+  if (r.zellen.length !== 2 || gelieferte.size !== 2 || ![...erwartete].every((k) => gelieferte.has(k))) {
+    return { absage: nein("anfrage-ungueltig") };
+  }
+  const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const pA = personen.get(String(a.personId));
+  const pI = personen.get(r.interessentId);
+  if (!pA || pA.anonym === true || !pI || pI.anonym === true) return { absage: nein("anfrage-ungueltig") };
+  const ich = aktivePerson(m, personDerSitzung(sitzung), heute);
+  const ichName = ich ? [ich.vorname, ich.nachname].filter(Boolean).join(" ") || String(ich.id) : "";
+  const interName = [pI.vorname, pI.nachname].filter(Boolean).join(" ") || "?";
+  const zeit = jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+  const tagKurz = `${a.von.slice(8, 10)}.${a.von.slice(5, 7)}.`;
+  const meldung = servermitteilung({
+    id: `n-tausch-best-${randomUUID()}`,
+    personId: a.personId,
+    art: "antragEntschieden",
+    titel: `Tausch am ${tagKurz} bestätigt`,
+    text: `Getauscht mit ${interName}.`,
+    ziel: "meine",
+    quelle: { art: "sofortaenderung", ym: r.ym, version, von: ich ? ich.id : null },
+  });
+  const mandant = {
+    ...mitteilungenAnhaengen(neuM, [meldung]),
+    anfragen: anfragen.map((x) => (istObjekt(x) && String(x.id) === r.tauschAnfrageId
+      ? { ...x, status: "genehmigt", partnerId: interessent, antwort: `getauscht mit ${interName}`, entschieden: zeit, durch: ichName }
+      : x)),
+  };
+  return { mandant, meldungId: meldung.id };
+}
+
 /**
  * Die Aktion hinter POST /api/plan-sofort.
  * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
@@ -240,14 +285,24 @@ export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWUR
     /* Review W10 M-2: Bestätigungen und Fachprüfung im Bereich der Schichtverantwortung, wie der PUT. */
     const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false, imBereich: umfangDer(sitzung) === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null });
     if (f.absage) return ab(f.absage);
-    const neuM = rumpf.tausch === true ? mitTauschHistorie(f.mandant, rumpf.zellen, /** @type {any} */ (b), heute, jetzt) : f.mandant;
+    let neuM = rumpf.tausch === true ? mitTauschHistorie(f.mandant, rumpf.zellen, /** @type {any} */ (b), heute, jetzt) : f.mandant;
+    let zustellen = b.neueIds;
+    let tauschAbgeschlossen = false;
+    if (rumpf.tausch === true && rumpf.tauschAnfrageId !== undefined) {
+      const t = tauschAbschliessen(m, neuM, rumpf, { sitzung, heute, version: b.version, jetzt });
+      if (t.absage) return ab(t.absage);
+      neuM = t.mandant;
+      zustellen = [t.meldungId, ...b.neueIds];
+      tauschAbgeschlossen = true;
+    }
     const w = await sofortSchreiben({ store, sitzung, raum, mit, m, neuM, b, am, durch: "Sofortänderung" });
     if (w) return ab(w);
     const betroffene = new Set(b.diff.map((d) => d.person)).size;
     const neueBest = Array.isArray(neuM.bestaetigungen) ? neuM.bestaetigungen.length - (Array.isArray(m.bestaetigungen) ? m.bestaetigungen.length : 0) : 0;
     return { status: 200, ausgang: "erfolg",
-      spur: `Sofortänderung · Monat ${b.ym} · Version ${b.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Betroffene ${betroffene} · Bestätigungen ${neueBest} · Mitteilungen ${b.neueIds.length}`,
-      daten: { ok: true, geschrieben: true, ym: b.ym, version: b.version, aenderungen: b.diff.length, betroffene, mitteilungen: b.neueIds.length },
-      zustellen: b.neueIds };
+      spur: `Sofortänderung · Monat ${b.ym} · Version ${b.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Betroffene ${betroffene} · Bestätigungen ${neueBest} · Mitteilungen ${zustellen.length}`,
+      daten: { ok: true, geschrieben: true, ym: b.ym, version: b.version, aenderungen: b.diff.length, betroffene, mitteilungen: zustellen.length,
+        ...(tauschAbgeschlossen ? { tauschAbgeschlossen: true } : {}) },
+      zustellen };
   });
 }

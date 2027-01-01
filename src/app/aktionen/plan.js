@@ -887,7 +887,11 @@ export function aktionenPlan(k) {
         mUpd((m) => ({ ...m, anfragen: [{ id: lauf.id, personId: sitz.person.id, status: "offen",
           erstellt: jetzt(), antwort: "", ...a, ...(a.typ === "tausch" && a.partnerId ? { partnerAntwort: "offen" } : {}) }, ...m.anfragen] }), "Antrag gestellt");
         return antwort; },
-      zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
+      zieheAntragZurueck: (id) => {
+        const a0 = (stand().anfragen || []).find((a) => a.id === id);
+        if (!a0 || (a0.status !== undefined && a0.status !== "offen")) { melde("Der Antrag ist bereits entschieden und kann nicht zurückgezogen werden."); return; }
+        mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id || (a.status !== undefined && a.status !== "offen")) }), "Antrag zurückgezogen");
+      },
       /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
          PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */
       beantworteEinsatz: (id, ja) => einsatzBeantworten(k, id, ja === true),
@@ -918,7 +922,10 @@ export function aktionenPlan(k) {
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         mUpd((m) => {
           const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
-          melde("Einsatzanfrage zurückgezogen.");
+          const istSystem = a.angebotTyp === "system" && a.angebotDienst === "ausfallkette";
+          melde(istSystem
+            ? "System-Einsatzanfrage zurückgezogen. Die Ausfallkette wird beim Speichern automatisch weitergeleitet."
+            : "Einsatzanfrage zurückgezogen.");
           return { ...m, anfragen: m.anfragen.map((x) => (x.id === id
             ? { ...x, status: "abgelehnt", antwort: "Von der Planung zurückgezogen", entschieden: jetzt, durch: wer } : x)),
             nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", `Einsatzanfrage für ${fKurz(a.von)} zurückgezogen`,

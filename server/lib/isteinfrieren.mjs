@@ -100,25 +100,27 @@ export function mindestUngueltig(da) {
     Mit `mindest` genau die bisherige Rechnung (auch für Altwerte als Text: Math.max wandelt "2" in 2) — Planung,
     Monatsabschluss und Prüfung bleiben gleich. Ohne `mindest` (Altstand, A-4) 0 statt Absturz; gemeldet wird das
     Fehlen von der Planungsreife und der Oberfläche, nicht hier. */
-export function mindestFuer(m, da, d) {
+export function mindestFuer(m, da, d, einheitId = undefined) {
   if (!mindestVorhanden(da)) return 0;
   const w = dow(d);
   const md = da.mindest;
   const wt = w === 6 ? md.so : w === 5 ? md.sa : w === 4 ? md.fr : md.mo_do;
-  return Math.max(wt, feiertag(d, m.bundesland) ? md.so : 0);
+  const land = landFuerEinheit(m, einheitId ?? (da && da.einheitId));
+  return Math.max(wt, feiertag(d, land) ? md.so : 0);
 }
 
 /** Ist der Bedarf einer Dienstart an einem Tag NICHT festgelegt (A-4, ABN-A4)? Ja, wenn `mindest` fehlt oder der
     Tageswert, den mindestFuer liest (am Feiertag auch der So-Wert), nach mindestFeldStatus nicht "ok" ist (fehlt,
     null, leer, negativ, Kommazahl, kein Zahlwert). 0 und ein Altwert als Text ("2") sind festgelegt. Nur für die
     Kennzeichnung in der Anzeige; mindestFuer und alles, was damit rechnet, bleiben unverändert. */
-export function mindestTagOffen(m, da, d) {
+export function mindestTagOffen(m, da, d, einheitId = undefined) {
   if (!mindestVorhanden(da)) return true;
   const w = dow(d);
   const md = da.mindest;
   const feld = w === 6 ? "so" : w === 5 ? "sa" : w === 4 ? "fr" : "mo_do";
   if (mindestFeldStatus(md[feld]) !== "ok") return true;
-  return !!feiertag(d, m.bundesland) && mindestFeldStatus(md.so) !== "ok";
+  const land = landFuerEinheit(m, einheitId ?? (da && da.einheitId));
+  return !!feiertag(d, land) && mindestFeldStatus(md.so) !== "ok";
 }
 
 /* Abwesenheiten je Person, einmal je Zwischenspeicher (merk) — sonst liefe jeder Tag jeder Person über die ganze Liste. */
@@ -344,7 +346,7 @@ export function postenBesatzung(m, eid, d, pid, merk = new Map()) {
   if (merk.has(k)) return merk.get(k);
   const ab = objekt(m.abweichungen) ? m.abweichungen : {};
   const posten = liste(m.dienstarten).find((x) => x.id === pid);
-  const soll = posten ? mindestFuer(m, posten, d) : 0;
+  const soll = posten ? mindestFuer(m, posten, d, eid) : 0;
   const manuell = liste(m.personen).filter((p) => imDienst(p, d) && ab[`${p.id}|${d}`] === pid).map((p) => p.id);
   const rest = Math.max(0, soll - manuell.length);
   const out = new Set(manuell);

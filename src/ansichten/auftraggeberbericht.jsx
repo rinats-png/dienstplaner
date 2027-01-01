@@ -13,6 +13,7 @@ import { darf } from "../lib/berechtigung.js";
 import { uebergabenVon, darfEinheit } from "../lib/fachlogik.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { auftraggeberBericht } from "../lib/auftraggeber.js";
+import { lade } from "../lib/download.js";
 
 
 /* ==========================================================================
@@ -73,11 +74,9 @@ export function Auftraggeberbericht({ sitz, akt }) {
     catch { akt.melden("Kopieren nicht möglich. Bitte „Herunterladen“ verwenden."); }
   };
   const herunterladen = () => {
-    const blob = new Blob([alsText()], { type: "text/plain;charset=utf-8" });
-    const u = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = u; a.download = `leistungsnachweis-${von}-${bis}.txt`; a.click();
-    setTimeout(() => URL.revokeObjectURL(u), 1000);
+    if (!lade(`leistungsnachweis-${von}-${bis}.txt`, alsText(), "text/plain;charset=utf-8")) {
+      akt.melden("Herunterladen nicht möglich. Bitte „Kopieren“ verwenden.");
+    }
   };
   const blatt = b ? alsText().split("\n") : [];
 

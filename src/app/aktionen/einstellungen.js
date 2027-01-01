@@ -8,9 +8,10 @@ import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kiSteuerungAktionen } from "../../lib/ki-steuerung-aktionen.js";
 import { planerAktionen } from "../../lib/planer-aktionen.js";
+import { nachSpeichernNachladen } from "../../lib/nachspeichern.js";
 
 export function aktionenEinstellungen(k) {
-  const { mUpd, melde, ref, sitz } = k;
+  const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
   const planer = planerAktionen(k);
   return {
       /* Interne Vorgaben (WP-I4): nur org.edit; Form, Stufengrenze und Wann/Wer/Version prüft und setzt der Server. */
@@ -196,8 +197,8 @@ export function aktionenEinstellungen(k) {
       setzeMeineEinstellung: (feld, wert) => mUpd((m) => ({ ...m, personen: m.personen.map((x) =>
         x.id === sitz.person.id ? { ...x, [feld]: wert } : x) }), null),
 
-      /* Eine geänderte Anmeldeadresse wird vermerkt — der Betreiber sieht
-         daran, wenn ein Zugang den Besitzer wechselt. */
+      /* Eine geänderte Anmeldeadresse wird serverseitig vermerkt (`emailGeaendert`,
+         `emailVorher`, `adressAenderungen` — SI-01); der Client sendet nur `email`. */
       setzeAnmeldeadresse: (wert) => {
         if (!sitz.person || !sitz.mandant) return false;
         const neu = wert || null;
@@ -213,11 +214,9 @@ export function aktionenEinstellungen(k) {
           const alt = (m.personen.find((x) => x.id === sitz.person.id) || sitz.person).email || null;
           if (alt === neu) return m;
           return { ...m, personen: m.personen.map((x) => x.id === sitz.person.id
-            ? { ...x, email: neu, emailGeaendert: new Date().toISOString(),
-                emailVorher: alt } : x),
-            adressAenderungen: [{ personId: sitz.person.id, von: alt, nach: neu,
-              zeit: new Date().toISOString() }, ...(m.adressAenderungen || [])].slice(0, 200) };
+            ? { ...x, email: neu } : x) };
         }, "Anmeldeadresse geändert");
+        if (typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
         return true;
       },
 

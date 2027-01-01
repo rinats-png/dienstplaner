@@ -94,6 +94,11 @@ export function partnerAntwortAnwenden(vorher, gewuenscht, name, jetzt = new Dat
 export function tauschZustimmungFehler(altM, neuM, ich) {
   if (!objekt(neuM) || !Array.isArray(neuM.anfragen)) return null;
   const alt = new Map((objekt(altM) && Array.isArray(altM.anfragen) ? altM.anfragen : []).filter(objekt).map((a) => [String(a.id), a]));
+  const neuIds = new Set(neuM.anfragen.filter(objekt).map((x) => String(x.id)));
+  for (const vorher of alt.values()) {
+    if (vorher.typ === "tausch" && vorher.status === "genehmigt" && !neuIds.has(String(vorher.id)))
+      return "Ein bereits genehmigter Tausch lässt sich nicht mehr löschen.";
+  }
   const personen = new Set((Array.isArray(neuM.personen) ? neuM.personen : (objekt(altM) && Array.isArray(altM.personen) ? altM.personen : []))
     .filter(objekt).map((p) => String(p.id)));
   for (const x of neuM.anfragen) {

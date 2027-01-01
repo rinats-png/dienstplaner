@@ -8,7 +8,7 @@ import { tagesband, aktive, personTag, abwArt, sollAnzeige, besetztText } from "
 import { klickbar, H1, Seg, Card, Lab, Leer, Avatar, Filterleiste, Schalter, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { lesbar, NUM } from "../ui/thema.js";
-import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { ZeitachseWoche } from "../komponenten/uebersichten-3.jsx";
@@ -220,7 +220,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
           <div style={{ display: "flex", marginBottom: 10 }}>
             <div style={{ width: 58, flexShrink: 0 }} />
             {(modus === "tag" ? [datum] : woche).map((d) => {
-              const fei = feiertag(d, m.bundesland);
+              const fei = feiertag(d, landFuerEinheit(m, (sitz.person && sitz.person.bereich && sitz.person.bereich !== "ALLE") ? sitz.person.bereich : (Array.isArray(m.einheiten) && m.einheiten.length === 1 && m.einheiten[0] ? m.einheiten[0].id : undefined)));
               const eintrag = spuren.find((x) => x.d === d);
               const eng = eintrag && knapp(eintrag.b);
               const aus = nurKnapp && !eng;

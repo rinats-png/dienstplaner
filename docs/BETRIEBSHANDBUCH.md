@@ -1,6 +1,6 @@
 # Betriebshandbuch CENTRIC
 
-Stand 2026-11-03, Integrationsstand b84de34 (WP-41). Einstieg für den Betrieb des Dienstes. Dieses
+Stand 2027-01-01, Integrationsstand `77a1dc408` (Wave-39-Doku-Parität; ursprüngliche Basis `b84de34`, WP-41). Einstieg für den Betrieb des Dienstes. Dieses
 Handbuch verknüpft die Einzeldokumente, statt sie zu wiederholen — maßgeblich ist jeweils das
 verlinkte Dokument. Es enthält keine Adressen, Zugangsdaten, Codes oder Schlüssel.
 
@@ -67,8 +67,8 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_KONTAKT_POSTFACH` | Zieladresse der Kontaktanfragen; Pflicht, wenn das Formular an ist (sonst 503) | – | nur mit Formular |
 | `CENTRIC_KONTAKT_HERKUNFT` | zulässige Herkunft(en) des Formulars, kommagetrennt; nur von dort nimmt der Weg Anfragen an | `https://centric-dienstplanung.de` | nein |
 | `CENTRIC_PFEFFER` | Pfeffer für Code- und Konten-Prüfsummen, Schlüssel für Zwei-Faktor-Geheimnisse; **nie ändern** (siehe unten „Pfeffer: Start und Vorabprüfung“) | — (Pflicht) | ja |
-| `CENTRIC_PFEFFER_ALT` | **Nur temporär im Prozess-Env** für das Offline-Rotationswerkzeug `server/werkzeug/pfeffer-rotieren.mjs` (bisheriger Pfeffer; Ablauf: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md)); **nie** in die laufende App-`.env` eintragen | — | nein (nur Offline-CLI, nie in .env) |
-| `CENTRIC_PFEFFER_NEU` | **Nur temporär im Prozess-Env** für das Offline-Rotationswerkzeug `server/werkzeug/pfeffer-rotieren.mjs` (neuer Pfeffer, mind. 32 Zeichen; Ablauf: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md)); **nie** in die laufende App-`.env` eintragen | — | nein (nur Offline-CLI, nie in .env) |
+| `CENTRIC_PFEFFER_ALT` | **Nur temporär im Prozess-Env** für das Offline-Rotationswerkzeug `server/werkzeug/pfeffer-rotieren.mjs` (OP-13: bisheriger Pfeffer, ausschließlich Offline-Modus `--modus hart-schnitt --bestaetigung JA`; `--modus dual-uebergang` / PR-3 ist deaktiviert, Exit `2`; Ablauf: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md)); **nie** in die laufende App-`.env` eintragen | — | nein (nur Offline-CLI, nie in .env) |
+| `CENTRIC_PFEFFER_NEU` | **Nur temporär im Prozess-Env** für das Offline-Rotationswerkzeug `server/werkzeug/pfeffer-rotieren.mjs` (OP-13: neuer Pfeffer, mind. 32 Zeichen, ausschließlich Offline-Modus `--modus hart-schnitt --bestaetigung JA`; `--modus dual-uebergang` / PR-3 ist deaktiviert; Ablauf: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md)); **nie** in die laufende App-`.env` eintragen | — | nein (nur Offline-CLI, nie in .env) |
 | `CENTRIC_VERTRAUTE_PROXYS` | wem X-Forwarded-For geglaubt wird: **nur Caddys feste Adresse** (das Subnetz ist nicht empfohlen); leer = niemandem, und `deploy.sh` liefert nicht aus; ungültig = kein Start | leer | ja |
 | `CENTRIC_ADMIN` | Ursprungsschlüssel für das erste Verwalterkonto. **Produktion:** nach dem ersten benannten Verwalterkonto entfernen. **Staging:** die Gate-Proben brauchen ihn — nur für deren Dauer setzen | — | ja |
 
@@ -590,6 +590,8 @@ Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
 | monatlich (automatisch) | Probe-Restore am 3. um 04:15 | [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) |
 | monatlich | Ergebnis der Probe lesen (`probe-status.json`); Verwalterkonten und Betreibercodes durchsehen (wer hat Zugang, Zwei-Faktor eingerichtet?) | [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §4 |
 | je Release | Freigabeliste pflegen (aktiv / vorherig / gesperrt mit Grund) | [deploy/FREIGEGEBENE-IMAGES.md](../deploy/FREIGEGEBENE-IMAGES.md) |
+
+**Betriebsfenster und Sperren-Koordination (24/7/365):** Auslieferungen, Wartungseingriffe und manuelle Sicherungsläufe unterliegen keinem pauschalen Uhrzeit-Sperrfenster (die Cron-Zeiten `02:30` und `04:15` sind reguläre Automatiktermine). Nebenläufige Läufe werden ausschließlich über `flock`-Sperren (`lauf.lock`, `widerrufbuch.lock`) koordiniert: Ist eine Sperre belegt, wird der laufende Job abgewartet oder sauber abgebrochen.
 
 ### Betriebsregel: frische Betreibersitzung vor Eingriffen (ABN-S2 S2-e)
 
@@ -1231,7 +1233,12 @@ Bücher und den Höchststand-Spiegel an, je nach Einrichtung auch die Schlüssel
 dann schon erneuert; auch eine leere Protokolldatei zählt als benutzt). Weist `wiederherstellen` im Fall (1) ab („gehört
 nicht zu dieser Ablage“), die vom Server selbst angelegten Bücher und den Spiegel (`zugang-widerrufe.json`,
 `konto-widerrufe.json`, `widerrufstand-hoechststand.json`) **beiseitelegen, nicht löschen**, und den Aufruf wiederholen; danach
-gilt Fall (2). Ausweg bei gestopptem Dienst, in dieser Reihenfolge:
+gilt Fall (2). Die Widerrufbuch-Sicherung (`server/lib/widerrufbuchsicherung.mjs`, `deploy/sicherung/widerrufbuch-sicherung.sh`)
+umfasst insgesamt **6 Bücher** (Querverweis: im Kern die 3 siegelgebundenen Bücher `zugang-widerrufe.json`, `konto-widerrufe.json`, `loeschungen.json`; `widerrufbuch-sicherung.sh` sichert zusätzlich die 2 Append-Only-Zusatzprotokolle `betreiber-wiederherstellungen.jsonl`, `verlust-eingeloest.jsonl` sowie das JSON-Mengen-Widerrufbuch `lohnfreigabe-widerruf.json`). Weitere Dateien unter `zustand/` außerhalb dieser 6 Bücher sind
+`widerrufstand-hoechststand.json`, `widerrufstand-protokoll.jsonl`, `widerrufstand-sperre.json` und `schluessel-epoche.json`
+(die Schlüsselepoche liegt bewusst **nie** in der Widerrufbuch-Sicherung). Zu unterscheiden sind die beiden Spiegelordner:
+`~/sicherung/widerrufbuch-letzte/` (`$STATUS_VERZEICHNIS/widerrufbuch-letzte/`) enthält nur die bis zu 6 kopierten Bücher (**ohne** `kopien.json`);
+das Siegel-Manifest `kopien.json` liegt ausschließlich unter `<CENTRIC_ZUSTAND>/sicherung-status/widerrufbuch-letzte/kopien.json` (dort bis zu 6 Bücher + Manifest = bis zu 7 Dateien). Ausweg bei gestopptem Dienst, in dieser Reihenfolge:
 
 1. Jüngste Kopie der Bücher außer Haus holen und `widerrufstand-freigeben --zustand … --daten … --aktenzeichen <AZ> --kopie <Kopie>`
    (wie oben). Die Freigabe prüft vollständig und weist ab, wenn etwas fehlt (dann erst `widerrufbuch-vereinen`).
@@ -1797,9 +1804,8 @@ Tarifwechsel nur unter der aktuellen Preisversion, als konservative Auslegung de
 Bestehende Verträge mit unverändertem Tarif bleiben unberührt; ein neuer Betrieb hat ohnehin die aktuelle Version. Vorgehen bei einem Vertrag unter
 der alten Version: zuerst `POST /api/preisversion` (Wechsel mit Zustimmung), dann den Tarif ändern.
 
-Seit dem Betreiberbeschluss 11.12.2026 ist die aktuelle Preisversion **2026-12-11** (Jahresrabatt 15 %, Pilotrabatt 20 % für zwölf Vertragsmonate, nie kombiniert,
-Tarifzuordnung T6/R7/R8). Verträge unter 2026-12-03 oder 2026-11-24 behalten ihre Version; neue Buchungen und Tarifwechsel verlangen vorher den Wechsel mit
-Zustimmung (`POST /api/preisversion`, wirkt ab dem Folgemonat). Rabatteingaben je Betrieb stehen in der Preisgestaltung (nur der Betreiber schreibt sie):
+Seit `PREISVERSION_BE02` (**`2026-12-24`**, `server/lib/preise.mjs`: `AKTUELLE_PREISVERSION`) ist **`2026-12-24`** die aktuell gültige Preisversion für neue Verträge und Angebote (aktualisiert die Intelligence-Tarife auf Basis von `PREISVERSION_2027` = `2026-12-21`, laut Kommentar in `server/lib/preise.mjs` ab `BE-02` historisch). Die früheren Fassungen `2026-12-11` (Betreiberbeschluss 11.12.2026: Jahresrabatt 15 %, Pilotrabatt 20 % für zwölf Vertragsmonate, nie kombiniert, Tarifzuordnung T6/R7/R8) und `2026-12-19` sowie `2026-12-03` und `2026-11-24` sind historisch eingefroren (`HISTORISCHE_PREISVERSIONEN`); Verträge unter älteren Versionen behalten ihre Version, neue Buchungen und Tarifwechsel verlangen vorher den Wechsel mit
+Zustimmung (`POST /api/preisversion`, wirkt ab dem Folgemonat). **Marktstart und Umsatzsteuer (`B-04`):** Geplanter Marktstart ist der **`01.02.2027`**. Steuerliche Vorgabe im Code ist die **Regelbesteuerung (`19 %` USt)** (`kleinunternehmer: false` in `server/lib/betreiberstammdaten.mjs` und `server/lib/rechnungsausgang.mjs`); `§ 19 UStG`-Zweige greifen nur noch bei ausdrücklich gesetztem `kleinunternehmer: true`. Rabatteingaben je Betrieb stehen in der Preisgestaltung (nur der Betreiber schreibt sie):
 `preisgestaltung.jahresvorauszahlung = { ab }` (Jahresrabatt in den zwölf Monaten ab `ab`), `preisgestaltung.pilotrabatt = { nummer, seit }`,
 `preisgestaltung.intelligence` (Tarif, Zustimmung, Zusatzpakete je Monat; `server/lib/intelligence-buchung.mjs`). Aufbau und Rechenwege:
 `docs/acc45/PREISQUELLE-RECHENWEGE.md`. Es gibt weiterhin keinen Schreibweg, der Pakete oder Intelligence buchbar macht (`PAKET_FREIGABEN` leer).
@@ -2109,10 +2115,10 @@ Für den kontrollierten Test-/Startbetrieb gelten gestaffelte Budgetgrenzen ohne
 |---|---|---|
 | Monatliches Gesamtbudget (`CENTRIC_KI_MONATSBUDGET_GESAMT`) | `10,00 €` | Deckel je Kalendermonat |
 | Tagesbudget (`CENTRIC_KI_TAGESBUDGET_GESAMT`) | `2,00 €` | Deckel je Betriebstag (`Europe/Berlin`) |
-| Kurzfrist-Kostenfenster (`CENTRIC_KI_FENSTER_BUDGET_EURO`) | `0,50 €` | Bremse gegen Bursts/Schleifen |
+| Kurzfrist-Kostenfenster (`CENTRIC_KI_FENSTER_BUDGET_EURO`) | `0,50 €` | Bremse gegen Bursts/Schleifen (Betriebsvorgabe; Code-Default bei ungesetzter Variable `2,50 €` in `server/lib/intelligence/limits/kostenfenster.mjs`) |
 | Projekt-Obergrenze (`CENTRIC_KI_PROJEKT_OBERGRENZE_EURO`) | `70,00 €` | Absoluter Projektdeckel (abzüglich Reserve/Fenster) |
 
-Ungültige Zahlenwerte oder fehlende Entwicklungsreserve bei gesetztem Guthaben führen fail-closed zu einem effektiven Budget von `0,00 €`. Die regulären Betriebsgrenzen bleiben unverändert `10,00 €` / Monat, `2,00 €` / Tag, `0,50 €` / 10 Min, `70,00 €` Projekt-Obergrenze bei `autoReload=false` sowie **`3,00 €`** für reguläre Kleinproben. **Sonderfall Praxistest (Stand `2026-12-31`, noch nicht gestartet):** Bei einem verifizierten Guthaben von `54,75 €` Prepaid (`0,00 €` GCP-Guthaben, `14,75 €` geschützte Restreserve) gilt für den ausdrücklich freigegebenen Praxistest **ausschließlich** für eindeutig markierte Testmandanten (`pt-*`) das isolierte Praxistestbudget von **`40,00 €`** (`Erstlauf 20,00 €`, `Wiederholungsprüfungen 10,00 €`, `KI-Belastungstests 10,00 €`, Tagesgrenze `20,00 €`, 10-Minuten-Grenze `2,00 €`, Warnschwellen `50 % / 75 % / 90 %`, Hard-Stop `100 % / 40,00 €`) mit automatischer Rücksetzung auf die regulären Betriebsgrenzen nach Abschluss; der historische Verbrauch bleibt getrennt erhalten. **Wichtige Abgrenzung (`W-KIM / K03`):** Sowohl die regulären Grenzwerte (`10,00 €` / `2,00 €` / `0,50 €` / `70,00 €` / `3,00 €`) als auch das Praxistestbudget (`40,00 €`) sind **CENTRIC-interne Betriebsgrenzen und keine Garantie des Anbieters**; sie sind getrennt von Google-Billing-Budgetwarnungen zu führen. Der tatsächliche Verbrauch ist regelmäßig über die Google-Billing-Ansicht und das `W-KIM`-Kostenmonitoring abzugleichen.
+Ungültige Zahlenwerte oder fehlende Entwicklungsreserve bei gesetztem Guthaben führen fail-closed zu einem effektiven Budget von `0,00 €`. Die regulären Betriebsgrenzen bleiben unverändert `10,00 €` / Monat, `2,00 €` / Tag, `0,50 €` / 10 Min, `70,00 €` Projekt-Obergrenze bei `autoReload=false` sowie **`3,00 €`** als historische Grenze für reguläre Kleinproben. **Sonderfall Praxistest (Stand `2026-12-31`, noch nicht gestartet):** Bei einem verifizierten Guthaben von `54,75 €` Prepaid (`0,00 €` GCP-Guthaben) gilt der **3-Topf-Split** (`server/lib/intelligence/monitoring/praxistest-budget.mjs`): **`40,00 €`** isoliertes Praxistestbudget (`Erstlauf 20,00 €`, `Wiederholungsprüfungen 10,00 €`, `KI-Belastungstests 10,00 €`, Tagesgrenze `20,00 €`, 10-Minuten-Grenze `2,00 €`, Warnschwellen `50 % / 75 % / 90 %`, Hard-Stop `100 % / 40,00 €`), **`3,00 €`** gesperrter Topf für technische KI-Prüfung (`technischeKiPruefungBudgetMikro`, Status `gesperrt_teststopp`, `freigegeben: false`, **`0,00 €`** zulässiger Verbrauch) sowie **`11,75 €`** geschützte Restreserve (`geschuetzteRestreserveMikro`; Summe `40,00 + 3,00 + 11,75 = 54,75 €`). Das Praxistestbudget gilt **ausschließlich** für eindeutig markierte Testmandanten (`pt-*`) mit automatischer Rücksetzung auf die regulären Betriebsgrenzen nach Abschluss; der historische Verbrauch bleibt getrennt erhalten. **Wichtige Abgrenzung (`W-KIM / K03`):** Sowohl die regulären Grenzwerte (`10,00 €` / `2,00 €` / `0,50 €` / `70,00 €` / `3,00 €`) als auch das Praxistestbudget (`40,00 €`) sind **CENTRIC-interne Betriebsgrenzen und keine Garantie des Anbieters**; sie sind getrennt von Google-Billing-Budgetwarnungen zu führen. Der tatsächliche Verbrauch ist regelmäßig über die Google-Billing-Ansicht und das `W-KIM`-Kostenmonitoring abzugleichen.
 
 ### 14.3 Google Billing CSV-Export und optionaler BigQuery-Abgleich (0 € Free Tier)
 
@@ -2132,7 +2138,7 @@ Das Kosten-Monitoring verarbeitet ausschließlich nicht-personenbezogene Metadat
 
 ### 14.5 Optionale E-Mail-Design-Konfiguration (`server/lib/email-design/konfig.mjs`)
 
-Alle sieben Variablen sind rein optionale Konfigurationswerte (`klasse: "konfiguration"` in `docs/acc45/RELEASE-SCHALTER.json`, auskommentiert in `.env.example`, gelistet in `deploy/haertung-soll.json`). Es sind keine Gesellschafts-, Register- oder Steuerdaten im Quelltext hinterlegt; `betreiberAngabe` und `pflichtAngaben` bleiben `null`, solange sie nicht ausdrücklich über die Server-`.env` gesetzt werden.
+Alle elf Variablen sind rein optionale Konfigurations- bzw. Schalterwerte (`docs/acc45/RELEASE-SCHALTER.json`, auskommentiert in `.env.example`, gelistet in `deploy/haertung-soll.json`). Es sind keine Gesellschafts-, Register- oder Steuerdaten im Quelltext hinterlegt; `betreiberAngabe` und `pflichtAngaben` bleiben `null`, solange sie nicht ausdrücklich über die Server-`.env` gesetzt werden.
 
 | Variable | Wirkung | Vorgabe | In `.env.example` |
 |---|---|---|---|
@@ -2144,6 +2150,8 @@ Alle sieben Variablen sind rein optionale Konfigurationswerte (`klasse: "konfigu
 | `CENTRIC_EMAIL_BETREIBER_ANGABE` | optionale Betreiberangabe für die E-Mail-Fußzeile (höchstens 300 Zeichen; keine erfundenen Gesellschaftsdaten im Code) | leer (`null`) | ja (auskommentiert) |
 | `CENTRIC_EMAIL_PFLICHTANGABEN` | optionale gesetzliche Pflichtangaben für die E-Mail-Fußzeile (höchstens 600 Zeichen; keine erfundenen Register-/Steuerdaten im Code) | leer (`null`) | ja (auskommentiert) |
 | `CENTRIC_KONTAKT_BESTAETIGUNG_AN` | optionale externe Eingangsbestätigung an den Absender nach echter interner Zustellung (`server/funktionen/kontakt.mjs`, `klasse: "schalter-aus"`); an nur bei genau `true`, dedupliziert per HMAC, strikt ohne Echo freier Formularwerte | aus (`false`) | ja (auskommentiert) |
-| `CENTRIC_ALARM_EMPFAENGER` | optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen (`server/lib/email-design/vorlagen-betrieb.mjs`, fail-closed; `klasse: "konfiguration"`) | leer (blockiert) | ja (auskommentiert) |
-| `CENTRIC_BETREIBER_MAIL` | optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen (`server/lib/email-design/vorlagen-betrieb.mjs`, fail-closed; `klasse: "konfiguration"`) | leer (blockiert) | ja (auskommentiert) |
-| `CENTRIC_ALARM_MAIL` | optionale kommagetrennte Allowlist freigegebener Alarm-Empfängeradressen für interne KI-Kostenwarnungen (`server/lib/email-design/vorlagen-betrieb.mjs`, fail-closed; `klasse: "konfiguration"`) | leer (blockiert) | ja (auskommentiert) |
+| `CENTRIC_ALARM_EMPFAENGER` | optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen (`server/lib/email-design/vorlagen-betrieb.mjs`) und interne Ausfallalarme gemäß Betriebsrichtlinie `#24` (`server/lib/betriebs-richtlinien.mjs`, fail-closed; `klasse: "konfiguration"`) | leer (blockiert) | ja (auskommentiert) |
+| `CENTRIC_BETREIBER_MAIL` | optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen (`server/lib/email-design/vorlagen-betrieb.mjs`) und interne Ausfallalarme gemäß Betriebsrichtlinie `#24` (`server/lib/betriebs-richtlinien.mjs`, fail-closed; `klasse: "konfiguration"`) | leer (blockiert) | ja (auskommentiert) |
+| `CENTRIC_ALARM_MAIL` | optionale kommagetrennte Allowlist freigegebener Alarm-Empfängeradressen für interne KI-Kostenwarnungen (`server/lib/email-design/vorlagen-betrieb.mjs`) und interne Ausfallalarme gemäß Betriebsrichtlinie `#24` (`server/lib/betriebs-richtlinien.mjs`, fail-closed; `klasse: "konfiguration"`) | leer (blockiert) | ja (auskommentiert) |
+
+**Betriebsrichtlinien `#24–#32` (`server/lib/betriebs-richtlinien.mjs`):** Die Richtlinienfunktionen erzwingen serverseitig die Allowlist und Kanalbeschränkung interner Ausfallalarme (`#24`, `internerAlarmEmpfaengerPruefen`: nur E-Mail oder Android-Push an Betreiber, nie Kundenadressen), die Bewertung von Pilot-Störungsmeldungen (`pilotStoerungsmeldungBewerten`), die Prüfung von Pilot-Betriebskontakten (`pilotBetriebsKontaktePruefen`), die Freigabeprüfung für Lösch- und Vollausgabevorgänge (`loeschfreigabePruefen`, `vollausgabeFreigabePruefen`) sowie den Übergabeweg vollständiger Exporte (`#32`, `exportUebergabePruefen`: `centric_download` oder `verschluesseltes_archiv`).

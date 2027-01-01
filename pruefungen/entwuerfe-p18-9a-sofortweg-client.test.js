@@ -114,7 +114,8 @@ describe("P18-9a Tausch über den Sofortweg", () => {
     expect(klassisch).not.toHaveBeenCalled();
     /* 14.: a1 Früh (F), b1 Spät (S) → getauscht. */
     expect(SPM.planSofortSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3,
-      zellen: [{ person: "a1", tag: "2099-05-14", wert: "S" }, { person: "b1", tag: "2099-05-14", wert: "F" }], tausch: true });
+      zellen: [{ person: "a1", tag: "2099-05-14", wert: "S" }, { person: "b1", tag: "2099-05-14", wert: "F" }],
+      tausch: true, tauschAnfrageId: "t1", interessentId: "b1" });
     expect(k.serverstandNachladen).toHaveBeenCalledTimes(1);
     const m = mand(k);
     expect(m.abweichungen).toEqual({ "a1|2099-05-14": "S", "b1|2099-05-14": "F" });
@@ -142,6 +143,34 @@ describe("P18-9a Tausch über den Sofortweg", () => {
       entschieden: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
       durch: "Paula Plan",
     });
+  });
+
+  it("S2-16 atomar: bestätigt der Server tauschAbgeschlossen: true, entfällt der zweite PUT (mUpd)", async () => {
+    const k = kontext(betrieb());
+    k.serverstandNachladen = vi.fn(async (spiegeln) => {
+      const s = k.ref.current;
+      const nachServer = { ...s, mandanten: s.mandanten.map((x) => (x.id !== "m1" ? x : {
+        ...x,
+        anfragen: x.anfragen.map((a) => (a.id === "t1" ? { ...a, status: "genehmigt", partnerId: "b1" } : a)),
+      })) };
+      k.ref.current = spiegeln(nachServer);
+    });
+    SPM.planSofortSenden.mockResolvedValue(ok({ tauschAbgeschlossen: true }));
+    await W.sofortOderKlassisch(k, "tausch", { id: "t1", interessentId: "b1", best: null }, vi.fn(), true);
+    expect(k.mUpd).not.toHaveBeenCalled();
+    expect(k.melde).toHaveBeenCalledWith("Tausch bestätigt: Va1 Na1 und Vb1 Nb1.");
+  });
+
+  it("S2-16 Fallback: scheitert das Folgeschreiben ohne tauschAbgeschlossen, wird neu geladen und gewarnt", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockImplementationOnce(async () => {
+      SPM.gescheitert = new Error("409");
+      return ok();
+    });
+    await W.sofortOderKlassisch(k, "tausch", { id: "t1", interessentId: "b1", best: null }, vi.fn(), true);
+    expect(k.mUpd).toHaveBeenCalledTimes(1);
+    expect(k.serverstandNachladen).toHaveBeenCalledTimes(2);
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/Antragsstatus ist noch nicht gespeichert/);
   });
 
   for (const code of ["keine-version", "vergangen"])

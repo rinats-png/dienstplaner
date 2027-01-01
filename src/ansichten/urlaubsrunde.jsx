@@ -51,8 +51,8 @@ export function Urlaubsrunde({ sitz, akt }) {
   return (
     <div>
       <Card style={{ marginBottom: 20, padding: "16px 22px", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-        <Pill tone={r.phase === "offen" ? "accent" : r.phase === "entschieden" ? "ok" : "neutral"}>
-          {r.phase === "offen" ? "Wunschphase läuft" : r.phase === "entschieden" ? "entschieden" : "geschlossen"}</Pill>
+        <Pill tone={r.phase === "offen" ? "accent" : "neutral"}>
+          {r.phase === "offen" ? "Wunschphase läuft" : "geschlossen"}</Pill>
         <div style={{ flex: 1, minWidth: 200, fontSize: 13.5, color: C.dim }}>
           Urlaubsjahr {r.jahr} · {r.frist ? `Frist ${fDatum(r.frist)} · ` : ""} {r.wuensche.length} Wünsche · {konflikte.length} Überschneidungstage
         </div>

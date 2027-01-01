@@ -828,3 +828,90 @@ describe("website-quelle: Referenzbereich (Beschluss 102)", () => {
     }
   });
 });
+
+describe("website-quelle S3-06/S3-07/S3-08: tarife-vorschau, APP_EINSTIEG-Allowlist & Impressum-Parität", () => {
+  it("S3-07: website/tarife-vorschau.json entspricht websiteTarifVorschauDaten() inkl. pakete & support, buchungAktiv=false", async () => {
+    const { websiteTarifVorschauDaten, alsText } = await import("../werkzeug/website-preise.mjs");
+    const roh = readFileSync(join(WEB, "tarife-vorschau.json"), "utf8");
+    expect(roh, "tarife-vorschau.json veraltet: node werkzeug/website-preise.mjs").toBe(alsText(websiteTarifVorschauDaten()));
+    const d = JSON.parse(roh);
+    expect(d.buchungAktiv).toBe(false);
+    expect(Array.isArray(d.pakete)).toBe(true);
+    expect(d.pakete.length).toBeGreaterThan(0);
+    expect(Array.isArray(d.support)).toBe(true);
+    expect(d.support.find((s) => s.id === "priority")?.aktiv).toBe(false);
+    expect(roh).not.toMatch(/"(?:apiBudget|apiBudgetErhoehung|gilt|hoechstKunden|staffeln|individualStaffeln|bisMitarbeiter|kostenloseTage)"/);
+  });
+
+  bauprobe("S3-08: app_einstieg_url erlaubt nur ?anliegen=/?tarif=/?demo=1 und ist opt-in (--app-uebergabe)", () => {
+    const q = readFileSync(join(WEB, "build.py"), "utf8");
+    expect(q).toContain("APP_EINSTIEG_ANLIEGEN_ALLOWLIST");
+    expect(q).toContain("APP_EINSTIEG_TARIF_ALLOWLIST");
+    const o = tmp("web-s308-");
+    try {
+      const env = { ...process.env, CENTRIC_OUT: o, PYTHONDONTWRITEBYTECODE: "1" };
+      delete env.CENTRIC_APP;
+      delete env.CENTRIC_WEBSITE;
+      const r = spawnSync(PY, ["-B", "-I", join(WEB, "build.py"), "--app-uebergabe"], { env, cwd: tmpdir(), encoding: "utf8" });
+      expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+      const preise = readFileSync(join(o, "preise.html"), "utf8");
+      const demo = readFileSync(join(o, "demo.html"), "utf8");
+      expect(preise).toContain("https://app.centric-dienstplanung.de/?anliegen=angebot&amp;tarif=basis");
+      expect(preise).toContain("https://app.centric-dienstplanung.de/?anliegen=angebot&amp;tarif=individual");
+      expect(demo).toContain("https://app.centric-dienstplanung.de/?anliegen=vorfuehrung&amp;demo=1");
+    } finally {
+      rmSync(o, { recursive: true, force: true });
+    }
+  });
+
+  bauprobe("S3-06: --impressum-api-json prüft offline gegen Allowlist-Schema ohne vertrauliche IDs oder Werte-Leaks", () => {
+    const d = tmp("web-s306-");
+    const o = tmp("web-s306o-");
+    try {
+      const okPfad = join(d, "ok.json");
+      writeFileSync(okPfad, JSON.stringify({
+        ok: true,
+        impressum: {
+          firma: "CENTRIC Dienstplanung",
+          anschrift: "Berliner Straße 49\n64839 Münster",
+          email: "info@centric-dienstplanung.de",
+          telefon: "+49 176 63872955",
+        },
+      }), "utf8");
+      const env = { ...process.env, CENTRIC_OUT: o, PYTHONDONTWRITEBYTECODE: "1" };
+      const rOk = spawnSync(PY, ["-B", "-I", join(WEB, "build.py"), "--impressum-api-json", okPfad], { env, cwd: tmpdir(), encoding: "utf8" });
+      expect(rOk.status, `${rOk.stdout}\n${rOk.stderr}`).toBe(0);
+      expect(rOk.stdout).toContain("Impressum-Parität OK");
+
+      // Vertrauliche Felder werden fail-closed abgewiesen, ohne den Wert auszugeben
+      const leakPfad = join(d, "leak.json");
+      const geheimWert = "99/888/77777";
+      writeFileSync(leakPfad, JSON.stringify({
+        ok: true,
+        impressum: {
+          firma: "CENTRIC Dienstplanung",
+          steuernummer: geheimWert,
+        },
+      }), "utf8");
+      const rLeak = spawnSync(PY, ["-B", "-I", join(WEB, "build.py"), "--impressum-api-json", leakPfad], { env, cwd: tmpdir(), encoding: "utf8" });
+      expect(rLeak.status).not.toBe(0);
+      expect(rLeak.stderr).toContain("steuernummer");
+      expect(rLeak.stderr).not.toContain(geheimWert);
+
+      // „in Beantragung“ und Paritätsabweichung werden abgewiesen
+      const beantragPfad = join(d, "beantrag.json");
+      writeFileSync(beantragPfad, JSON.stringify({
+        ok: true,
+        impressum: {
+          ustId: "in Beantragung",
+        },
+      }), "utf8");
+      const rBeantrag = spawnSync(PY, ["-B", "-I", join(WEB, "build.py"), "--impressum-api-json", beantragPfad], { env, cwd: tmpdir(), encoding: "utf8" });
+      expect(rBeantrag.status).not.toBe(0);
+      expect(rBeantrag.stderr).toContain("ustId");
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+      rmSync(o, { recursive: true, force: true });
+    }
+  });
+});

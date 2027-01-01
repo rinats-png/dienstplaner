@@ -5,7 +5,7 @@ import { istStunden, sollStunden, urlaubskonto, stundenkonto, kontoZeitraum, off
 import { kontoStandText } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { addDays, dauer, dow } from "../regelwerk.js";
-import { einheitAm, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, nachtAnteil, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf, darfKrankMelden, nurPruefzugang } from "../lib/berechtigung.js";
@@ -264,7 +264,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
         <CardHead right={<Pill size="sm" tone={frei ? "ok" : "warn"}>{standHinweis(m, ym) || (frei ? "freigegeben" : "Entwurf")}</Pill>}>
           Kommende Dienste</CardHead>
         <div>{tage.map((d) => {
-          const t = personTag(m, ich, d), da = map[t.dienstId], fei = feiertag(d, m.bundesland);
+          const t = personTag(m, ich, d), da = map[t.dienstId], fei = feiertag(d, ich ? landFuerEinheit(m, einheitAm(ich, d)) : m.bundesland);
           return (
             /* flexWrap: Bei 320 px passten Datum, Dienst und die Marken
                „Nacht" und „geändert" nicht in eine Zeile und schoben die

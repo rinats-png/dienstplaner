@@ -11,7 +11,8 @@ import { HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
 /** Die beantwortete Frage an die Aktion zurückgeben, die sie gestellt hat. */
 export function einteilungsfrageAntworten(akt, frage, freigeben) {
   const wahl = { freigeben };
-  if (frage.antragId) akt.entscheideAntrag(frage.antragId, true, frage.text, wahl);
+  if (frage.wunschId) akt.wunschEntscheiden(frage.wunschId, true, wahl);
+  else if (frage.antragId) akt.entscheideAntrag(frage.antragId, true, frage.text, wahl);
   else akt.neueAbwesenheit(frage.pid, frage.art, frage.von, frage.bis, wahl);
 }
 

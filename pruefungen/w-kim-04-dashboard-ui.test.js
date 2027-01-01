@@ -33,6 +33,8 @@ import {
   KI_KOSTEN_SIM_SCHRITTE,
   KI_KOSTEN_UNSYNC_TEXT,
   KI_KOSTEN_TZ_GOOGLE_HINWEIS,
+  PRAXISTEST_AKTIONEN,
+  bauePraxistestBudgetPayload,
   formatEuro,
   formatProzent,
   formatWarnungsText,
@@ -1444,6 +1446,68 @@ describe("W30-W03c: Praxistest-Budget & Geschützte Reserve", () => {
     expect(gesamtUeber).toContain('value="100"');
     expect(gesamtUeber).toContain('aria-valuetext="40,00 € von 40,00 €"');
     expect(gesamtUeber).toContain("Rest: 0,00 €");
+  });
+
+  it("S3-05: Praxistest-Steuerung ist 2FA-geschützt, niemals automatisch und überträgt keine Budget-Überschreibungen", () => {
+    expect(PRAXISTEST_AKTIONEN.map((a) => a.id)).toEqual([
+      "vorbereiten", "aktivieren", "phase", "beenden", "zuruecksetzen",
+    ]);
+
+    // Unsync-Karte zeigt weiterhin keine Steueraktion
+    const unsyncHtml = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: { praxistest: null },
+    }));
+    expect(unsyncHtml).not.toContain('data-testid="ki-praxistest-steuerung"');
+
+    // Mit Serverdaten ist Submit ohne Aktion/2FA deaktiviert und niemals „Praxistest starten“
+    const htmlDeaktiviert = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: { praxistest: mkPraxistest() },
+    }));
+    expect(htmlDeaktiviert).toContain('data-testid="ki-praxistest-steuerung"');
+    expect(htmlDeaktiviert).toContain('id="kik-pt-zweifaktor"');
+    expect(htmlDeaktiviert).toContain("Praxistest-Aktion ausführen");
+    expect(htmlDeaktiviert).toMatch(/data-testid="ki-praxistest-submit"[^>]*disabled=""|disabled=""[^>]*data-testid="ki-praxistest-submit"/);
+    pruefeKeineLeaks(htmlDeaktiviert);
+
+    // Mit gültiger Aktion, laufId und frischem 2FA-Code ist Submit aktiv
+    const htmlAktiv = renderToStaticMarkup(h(BetreiberKiKostenAnsicht, {
+      aktiverTab: "budget",
+      uebersicht: { praxistest: mkPraxistest() },
+      praxistestForm: {
+        aktion: "aktivieren",
+        laufId: "pt-lauf-01",
+        phase: "erstlauf",
+        erlaubteTestMandanten: "pt-01, pt-02, pt-01",
+        maxDauerStunden: "24",
+        abschlussGrund: "",
+        zweifaktor: "123456",
+      },
+    }));
+    const submitTag = htmlAktiv.match(/<button[^>]*data-testid="ki-praxistest-submit"[^>]*>/)?.[0] || "";
+    expect(submitTag).not.toContain("disabled");
+
+    // Payload enthält exakt die erlaubten Steuerfelder, niemals Budget-Überschreibungen
+    const payload = bauePraxistestBudgetPayload({
+      aktion: "aktivieren",
+      laufId: " pt-lauf-01 ",
+      phase: "erstlauf",
+      erlaubteTestMandanten: "pt-01, pt-02; pt-01",
+      maxDauerStunden: "24",
+      zweifaktor: " 123456 ",
+      gesamtBudgetMikro: 99_000_000,
+      geschuetzteRestreserveMikro: 0,
+      automatischeAufladungAktiv: true,
+    });
+    expect(payload).toEqual({
+      aktion: "aktivieren",
+      laufId: "pt-lauf-01",
+      phase: "erstlauf",
+      erlaubteTestMandanten: ["pt-01", "pt-02"],
+      maxDauerStunden: 24,
+      zweifaktor: "123456",
+    });
   });
 });
 

@@ -4,8 +4,8 @@
    Zeigt den Bericht aus objektberichtDaten: Soll, Ist und Fehlbestand je Tag,
    Dienst und Posten, ohne Namen. Wo die Dienstzeit unbekannt ist, steht
    „ungeklärt“, nie „0“. Ohne Rolle „voll“ (Planung, Leitung) erscheint kein
-   Bericht. Keine feste Breite (360 px). Ausgabe als CSV ist gebaut
-   (objektberichtCsv), hier noch nicht eingehängt.
+   Bericht. Keine feste Breite (360 px). Die CSV-Ausgabe hängt separat in
+   src/module/objektbericht-ausgabe.js (objektberichtCsv, vorrangig GET /api/objektbericht).
    ========================================================================== */
 import { objektberichtDaten } from "../../server/lib/modul-objektbericht.mjs";
 

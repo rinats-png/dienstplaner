@@ -4,7 +4,7 @@ import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { dim_, pad, dow, pISO } from "../regelwerk.js";
 import { heute, MON, DOW, fKurz } from "../lib/datum.js";
 import { darfEinheit, offeneAbweichungen, useSchutzkonflikte, aktiveImZeitraum, abwesenheitAm, istStunden, sollStunden, personTag, abwArt } from "../lib/fachlogik.js";
-import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
+import { einheitenImZeitraum, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { H1, Seg, Lab, Card, klickbar } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { darf } from "../lib/berechtigung.js";
@@ -131,7 +131,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
           <thead><tr>
             <th scope="col" style={{ position: "sticky", left: 0, background: C.flaeche, zIndex: 2, textAlign: "left",
               padding: "15px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 200 }}><Lab>Person</Lab></th>
-            {tage.map((d) => { const fei = feiertag(d, m.bundesland);
+            {tage.map((d) => { const fei = feiertag(d, landFuerEinheit(m, eid));
               return (<th key={d} scope="col" style={{ padding: "9px 0 8px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 29,
                 background: d === d0 ? C.accentLight : fei ? C.dangerLight : dow(d) >= 5 ? C.flaecheStill : "transparent" }}>
                 <div style={{ fontSize: 9.5, color: C.dimmer }}>{DOW[dow(d)]}</div>

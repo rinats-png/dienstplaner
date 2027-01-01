@@ -37,7 +37,7 @@ export function BetreibercodesHinweis({ lage }) {
     </Card>);
 }
 
-export function Selbststarts({ db, akt }) {
+export function Selbststarts() {
   const [stand, setStand] = useState(null);
   const [laeuft, setLaeuft] = useState(true);
   const [fehler, setFehler] = useState(null);
@@ -87,7 +87,6 @@ export function Selbststarts({ db, akt }) {
   const frisch = liste.filter((s) => tageSeit(s.angelegt) <= 3);
   const laeuftAus = liste.filter((s) => { const r = restTage(s.laeuftAb);
     return r > 0 && r <= 7; });
-  const abgelaufen = liste.filter((s) => restTage(s.laeuftAb) <= 0);
   const mitMail = liste.filter((s) => s.email);
 
   return (

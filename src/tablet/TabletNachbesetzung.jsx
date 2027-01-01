@@ -10,6 +10,7 @@ import { CrystalKarte, CrystalHinweisKompakt } from "../crystal15/CrystalFormen.
 import { Icon } from "../gestalt/icons.jsx";
 import { Btn, Pill } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { fLang, zeitpunktText } from "../lib/datum.js";
 import { zeitText } from "../lib/format.js";
 import { sitzungsKopf, zugangsdaten } from "../speicher.js";
@@ -160,6 +161,11 @@ export function baueAnfragekette(kette, personenMap, anfragenMap) {
   const cursor = Number.isInteger(kette.cursor) ? kette.cursor : 0;
   const status = kette.status || kette.zustand || "";
   const istBesetzt = status === "BESETZT" || status === "UEBERNOMMEN" || status === "besetzt";
+  const besetztSet = new Set(
+    (Array.isArray(kette.besetztDurchListe) ? kette.besetztDurchListe : [])
+      .concat(kette.besetztDurch !== undefined && kette.besetztDurch !== null ? [kette.besetztDurch] : [])
+      .map(String),
+  );
 
   if (rangliste.length > 0) {
     return rangliste.slice(0, 10).map((kandidat, idx) => {
@@ -171,7 +177,7 @@ export function baueAnfragekette(kette, personenMap, anfragenMap) {
 
       let stand = "naechster";
       let detail = "Wartet in der fairen Reihenfolge";
-      if (istBesetzt && (kandidat.besetzt || (anf && anf.status === "angenommen"))) {
+      if (istBesetzt && (kandidat.besetzt || besetztSet.has(pid) || (anf && anf.status === "genehmigt"))) {
         stand = "besetzt";
         detail = "Schicht übernommen";
       } else if (kandidat.status === "abgelehnt" || (anf && anf.status === "abgelehnt")) {
@@ -270,8 +276,10 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
   const darfSteuern = !!(sitz && !istDemo && !istSicherung && !istSonder
     && serverRolle !== "mitarbeiter" && serverRolle !== "betriebsrat"
     && (darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit")));
-  /* Ohne Betriebs-Opt-in (ausfallkette.an === true) gibt es serverseitig keine aktiven Ketten; vermeidet unnötige 404. */
+  /* Ohne Betriebs-Opt-in (ausfallkette.an === true) und Server-Master gibt es keine aktiven Ketten; vermeidet unnötige 404. */
   const ausfallketteOptIn = !!(m && m.einstellungen && m.einstellungen.ausfallkette && m.einstellungen.ausfallkette.an === true);
+  const ausfallketteMaster = auswertungAn("ausfallketteMaster");
+  const ausfallketteAktiv = ausfallketteOptIn && ausfallketteMaster;
 
   const [serverKetten, setServerKetten] = useState(
     () => (Array.isArray(initialKetten) ? initialKetten.map(bereinigeKetteDatenschutz).filter(Boolean) : null),
@@ -283,10 +291,11 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
   const [meldung, setMeldung] = useState("");
   const [fehler, setFehler] = useState("");
   const [ladend, setLadend] = useState(false);
+  const [antwortLaeuft, setAntwortLaeuft] = useState(null);
   const offsetRef = useRef(0);
 
   const ladeStatus = useCallback(async () => {
-    if (!mId || !darfSteuern || !ausfallketteOptIn || typeof fetch !== "function") return;
+    if (!mId || !darfSteuern || !ausfallketteAktiv || typeof fetch !== "function") return;
     setLadend(true);
     try {
       const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin", headers: sitzungsKopf() });
@@ -305,11 +314,11 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
     } finally {
       setLadend(false);
     }
-  }, [mId, darfSteuern, ausfallketteOptIn]);
+  }, [mId, darfSteuern, ausfallketteAktiv]);
 
   useEffect(() => {
-    if (darfSteuern && ausfallketteOptIn && initialKetten === null) ladeStatus();
-  }, [darfSteuern, ausfallketteOptIn, initialKetten, ladeStatus]);
+    if (darfSteuern && ausfallketteAktiv && initialKetten === null) ladeStatus();
+  }, [darfSteuern, ausfallketteAktiv, initialKetten, ladeStatus]);
 
   // Countdown tickt gegen echte Serverzeit (überlebt Reload & Orientierungswechsel!)
   useEffect(() => {
@@ -356,6 +365,27 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
 
   // Mitarbeiteransicht (strikt anonymisiert: niemals Name, ID oder Grund der ausgefallenen Person!)
   if (!m) return null;
+
+  const antwortenAufAngebot = async (id, ja) => {
+    if (!akt || typeof akt.beantworteEinsatz !== "function" || antwortLaeuft !== null) return;
+    setAntwortLaeuft(id);
+    setFehler("");
+    setMeldung("");
+    try {
+      const erg = await akt.beantworteEinsatz(id, ja);
+      if (erg === false || (erg && typeof erg === "object" && erg.ok === false)) {
+        setFehler((erg && (erg.text || erg.fehler)) || "Die Antwort konnte nicht gespeichert werden.");
+      } else if (erg === true || (erg && typeof erg === "object" && erg.ok === true)) {
+        setMeldung((erg && erg.text) || (ja
+          ? "Zusage erfasst, du bist eingeteilt."
+          : "Angebot abgelehnt — die Anfrage wird bei Bedarf automatisch weitergeleitet."));
+      }
+    } catch (e) {
+      setFehler((e && e.message) || "Die Antwort konnte nicht gespeichert werden.");
+    } finally {
+      setAntwortLaeuft(null);
+    }
+  };
 
   if (!darfSteuern) {
     const meineAngebote = (Array.isArray(m.anfragen) ? m.anfragen : [])
@@ -416,20 +446,15 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
                   <div className="tnb-aktionen">
                     <Btn
                       kind="primary"
-                      disabled={rest.abgelaufen}
-                      onClick={() => {
-                        if (akt && typeof akt.beantworteEinsatz === "function") akt.beantworteEinsatz(a.id, true);
-                        setMeldung("Zusage wird live gegen Ruhezeit und Planstatus geprüft.");
-                      }}
+                      disabled={rest.abgelaufen || antwortLaeuft !== null}
+                      onClick={() => antwortenAufAngebot(a.id, true)}
                     >
                       Annehmen
                     </Btn>
                     <Btn
                       kind="quiet"
-                      onClick={() => {
-                        if (akt && typeof akt.beantworteEinsatz === "function") akt.beantworteEinsatz(a.id, false);
-                        setMeldung("Angebot abgelehnt.");
-                      }}
+                      disabled={antwortLaeuft !== null}
+                      onClick={() => antwortenAufAngebot(a.id, false)}
                     >
                       Ablehnen
                     </Btn>
@@ -442,6 +467,7 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
               );
             })
           )}
+          {fehler && <p className="tk-fehler" role="alert">{fehler}</p>}
           {meldung && <p className="tk-status" role="status" aria-live="polite">{meldung}</p>}
         </div>
       </section>
@@ -459,9 +485,6 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
     if (!kette) return;
     setFehler("");
     setMeldung("");
-    if (aktion === "uebernehmen" && typeof onManuellBesetzen === "function") {
-      onManuellBesetzen(kette);
-    }
     if (akt && typeof akt.ketteAktion === "function") {
       akt.ketteAktion(kette.id, aktion);
       setMeldung(textOk);
@@ -484,6 +507,18 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
     } catch {
       setFehler("Server derzeit nicht erreichbar.");
     }
+  };
+
+  /* S2-01: Öffnen von Schnellbesetzung beendet die Kette nicht vorzeitig; Übernahme erfolgt erst explizit. */
+  const manuellOeffnen = (kette) => {
+    if (!kette) return;
+    setFehler("");
+    if (typeof onManuellBesetzen === "function") {
+      onManuellBesetzen(kette);
+      setMeldung("Schnellbesetzung geöffnet — die Kette bleibt aktiv, bis besetzt oder manuell beendet wird.");
+      return;
+    }
+    steuern(kette, "uebernehmen", "Manuelle Übernahme erfasst.");
   };
 
   const renderKette = (k) => {
@@ -558,9 +593,14 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
                   Suche pausieren
                 </Btn>
               )}
-              <Btn kind="primary" onClick={() => steuern(k, "uebernehmen", "Manuelle Besetzung eingeleitet.")}>
+              <Btn kind="primary" onClick={() => manuellOeffnen(k)}>
                 Manuell besetzen
               </Btn>
+              {typeof onManuellBesetzen === "function" && (
+                <Btn kind="quiet" onClick={() => steuern(k, "uebernehmen", "Manuelle Übernahme erfasst.")}>
+                  Übernahme bestätigen
+                </Btn>
+              )}
               <Btn kind="danger" onClick={() => steuern(k, "abbrechen", "Nachbesetzung abgebrochen.")}>
                 Abbruch
               </Btn>
@@ -636,8 +676,10 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
         </div>
         <div className="tk-badge-zeile">
           {ladend && <Pill tone="info" size="sm">Aktualisiert …</Pill>}
-          <Pill tone={ketten.length > 0 ? "warn" : "ok"} size="sm">
-            {ketten.length} {ketten.length === 1 ? "Kette" : "Ketten"}
+          <Pill tone={ketten.length > 0 ? "warn" : (!ausfallketteAktiv && initialKetten === null ? "neutral" : "ok")} size="sm">
+            {ketten.length > 0
+              ? `${ketten.length} ${ketten.length === 1 ? "Kette" : "Ketten"}`
+              : (!ausfallketteAktiv && initialKetten === null ? "Ausgeschaltet" : "0 Ketten")}
           </Pill>
         </div>
       </div>
@@ -647,7 +689,13 @@ export function TabletNachbesetzung({ sitz, akt, initialKetten = null, onManuell
 
       {!aktivKette ? (
         <CrystalKarte>
-          <p className="tk-leer">Aktuell laufen keine Nachbesetzungsketten.</p>
+          <p className="tk-leer">
+            {!ausfallketteAktiv && initialKetten === null
+              ? (!ausfallketteMaster
+                ? "Automatische Nachbesetzung ist serverseitig ausgeschaltet."
+                : "Automatische Nachbesetzung ist für diesen Betrieb nicht aktiviert.")
+              : "Aktuell laufen keine Nachbesetzungsketten."}
+          </p>
         </CrystalKarte>
       ) : (
         <div className="tnb-layout">

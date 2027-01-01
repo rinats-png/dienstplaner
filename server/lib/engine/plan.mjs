@@ -355,7 +355,7 @@ export function besetzung(m, d) {
       e.qual = Object.entries(mq || {}).flatMap(([qid, n]) => {
         if (n === undefined || n === null || n === 0) return [];
         if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist: 0, ok: false, offen: true }]);
-        const ist = e.personen.filter((p) => qualGueltig(m, p, qid)).length;
+        const ist = e.personen.filter((p) => qualGueltig(m, p, qid, d)).length;
         return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist, ok: ist >= n }]);
       });
     }
@@ -1420,8 +1420,8 @@ export function gutschriftStunden(t) {
 }
 /* --------------------------- Nachweise und Ablauf ------------------------ */
 /* Gültigkeitsstand eines Nachweises: server/lib/fachpruefung.mjs (WP-22),
-   dort mit dem Tag als Argument — hier immer heute. */
-export const nachweisStand = (m, p, qualId) => fpNachweisStand(m, p, qualId, heute());
+   dort mit dem Tag als Argument — hier optional (SI-03), Vorgabe heute. */
+export const nachweisStand = (m, p, qualId, tag = heute()) => fpNachweisStand(m, p, qualId, tag || heute());
 /* sperreWirkt: server/lib/fachpruefung.mjs (WP-22). Seit E-21 warnen eigene
    Vorgaben in jeder Stufe; die Verbindlichkeit bestimmt nur die Warnstufe. */
-export const qualGueltig = (m, p, qualId) => fpQualGueltig(m, p, qualId, heute());
+export const qualGueltig = (m, p, qualId, tag = heute()) => fpQualGueltig(m, p, qualId, tag || heute());

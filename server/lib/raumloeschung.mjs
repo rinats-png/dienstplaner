@@ -35,6 +35,7 @@ import { createHash } from "node:crypto";
 import { unterRaumsperre, KONTEN_SPERRE, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { journalSchluessel } from "./bestand.mjs";
 import { fehlerBereinigen } from "./fehlertext.mjs";
+import { raeumeMitMandant, istEinzelRaum, eintragPasstZuRaum } from "./qa-raum.mjs";
 
 export { KONTEN_SPERRE };
 
@@ -541,6 +542,138 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
         }
       }
     } catch (e) { fehler.push({ schluessel: "mandant-operativ:*", grund: grundVon(e) }); }
+  }
+
+  /* 5d. DSGVO Art. 17 (S2-24): Raum-/Mandanteneinträge aus den 4 nicht GoBD-aufbewahrungspflichtigen
+         operativen Depots fail-closed bereinigen (`tarifwechsel:zustand`, `rabatte:zustand`, `grosskunden:angebote`,
+         `grosskunden:wiedervorlagen`). Fehlendes Raumfeld löscht nur bei eindeutiger Einzelraum-Zuordnung
+         (`raeumeMitMandant` + `istEinzelRaum` + `eintragPasstZuRaum`); explizite fremde oder mehrdeutige Einträge
+         sind auch vor Kaskadenlöschung geschützt. GoBD-Rechnungen in `abrechnung:buchhaltung:zustand` bleiben unberührt. */
+  {
+    const einzelRaumCache = new Map();
+    const istEindeutigerRaum = async (mid) => {
+      if (!einzelRaumCache.has(mid)) {
+        const raeume = await raeumeMitMandant(store, mid);
+        einzelRaumCache.set(mid, istEinzelRaum(store, raeume, raum));
+      }
+      return einzelRaumCache.get(mid) === true;
+    };
+    const trifftDepot = async (e, raumFeld) => {
+      if (!e || typeof e !== "object") return false;
+      const rWert = typeof e[raumFeld] === "string" && e[raumFeld].trim() ? e[raumFeld].trim() : null;
+      if (rWert) return rWert === raum;
+      if (e.mandantId === null || e.mandantId === undefined) return false;
+      const mid = String(e.mandantId);
+      if (!mid || !mandantIds.has(mid)) return false;
+      const norm = raumFeld === "raum" ? e : { ...e, raum: null };
+      return eintragPasstZuRaum(norm, raum, mid, await istEindeutigerRaum(mid));
+    };
+    const trifftKaskade = async (e, raumFeld, idFeld, entfernteIds) => {
+      if (!e || typeof e !== "object") return false;
+      const rWert = typeof e[raumFeld] === "string" && e[raumFeld].trim() ? e[raumFeld].trim() : null;
+      if (rWert) return rWert === raum;
+      if (e.mandantId !== null && e.mandantId !== undefined && String(e.mandantId) !== "") {
+        const mid = String(e.mandantId);
+        if (!mandantIds.has(mid)) return false;
+        const norm = raumFeld === "raum" ? e : { ...e, raum: null };
+        return eintragPasstZuRaum(norm, raum, mid, await istEindeutigerRaum(mid));
+      }
+      return Boolean(e[idFeld] && entfernteIds.has(e[idFeld]));
+    };
+    const entfernteAngebote = new Set();
+    try {
+      const tw = await store.get("tarifwechsel:zustand", { type: "json" });
+      if (tw && typeof tw === "object" && !Array.isArray(tw)) {
+        let entf = 0;
+        const neuMandanten = {};
+        if (tw.mandanten && typeof tw.mandanten === "object" && !Array.isArray(tw.mandanten)) {
+          for (const [k, v] of Object.entries(tw.mandanten)) {
+            const trifft = k.startsWith(`${raum}::`) || (v && typeof v === "object" && v.bestand === raum);
+            if (trifft) entf++;
+            else neuMandanten[k] = v;
+          }
+        }
+        const altAudit = Array.isArray(tw.audit) ? tw.audit : [];
+        const neuAudit = altAudit.filter((e) => {
+          const trifft = e && typeof e === "object" && e.bestand === raum;
+          if (trifft) entf++;
+          return !trifft;
+        });
+        if (entf > 0) {
+          await store.setJSON("tarifwechsel:zustand", { ...tw, mandanten: neuMandanten, audit: neuAudit });
+          geloescht += entf;
+        }
+      }
+    } catch (e) { fehler.push({ schluessel: "tarifwechsel:zustand", grund: grundVon(e) }); }
+    try {
+      const rab = await store.get("rabatte:zustand", { type: "json" });
+      if (rab && typeof rab === "object" && !Array.isArray(rab)) {
+        let entf = 0;
+        const entfernteKonditionen = new Set();
+        const neuKonditionen = [];
+        for (const k of (Array.isArray(rab.konditionen) ? rab.konditionen : [])) {
+          if (await trifftDepot(k, "raum")) {
+            if (k && typeof k.id === "string" && k.id) entfernteKonditionen.add(k.id);
+            entf++;
+          } else {
+            neuKonditionen.push(k);
+          }
+        }
+        const neuBenachr = [];
+        for (const b of (Array.isArray(rab.benachrichtigungen) ? rab.benachrichtigungen : [])) {
+          if (await trifftKaskade(b, "raum", "konditionId", entfernteKonditionen)) entf++;
+          else neuBenachr.push(b);
+        }
+        const neuAudit = [];
+        for (const a of (Array.isArray(rab.audit) ? rab.audit : [])) {
+          if (await trifftKaskade(a, "raum", "konditionId", entfernteKonditionen)) entf++;
+          else neuAudit.push(a);
+        }
+        if (entf > 0) {
+          await store.setJSON("rabatte:zustand", {
+            ...rab,
+            konditionen: neuKonditionen,
+            benachrichtigungen: neuBenachr,
+            audit: neuAudit,
+          });
+          geloescht += entf;
+        }
+      }
+    } catch (e) { fehler.push({ schluessel: "rabatte:zustand", grund: grundVon(e) }); }
+    try {
+      const ang = await store.get("grosskunden:angebote", { type: "json" });
+      if (ang && typeof ang === "object" && !Array.isArray(ang) && Array.isArray(ang.items)) {
+        let entf = 0;
+        const neuItems = [];
+        for (const a of ang.items) {
+          if (await trifftDepot(a, "mandantRaum")) {
+            if (a && typeof a.id === "string" && a.id) entfernteAngebote.add(a.id);
+            entf++;
+          } else {
+            neuItems.push(a);
+          }
+        }
+        if (entf > 0) {
+          await store.setJSON("grosskunden:angebote", { ...ang, items: neuItems });
+          geloescht += entf;
+        }
+      }
+    } catch (e) { fehler.push({ schluessel: "grosskunden:angebote", grund: grundVon(e) }); }
+    try {
+      const wv = await store.get("grosskunden:wiedervorlagen", { type: "json" });
+      if (wv && typeof wv === "object" && !Array.isArray(wv) && Array.isArray(wv.items)) {
+        let entf = 0;
+        const neuItems = [];
+        for (const w of wv.items) {
+          if (await trifftKaskade(w, "raum", "angebotId", entfernteAngebote)) entf++;
+          else neuItems.push(w);
+        }
+        if (entf > 0) {
+          await store.setJSON("grosskunden:wiedervorlagen", { ...wv, items: neuItems });
+          geloescht += entf;
+        }
+      }
+    } catch (e) { fehler.push({ schluessel: "grosskunden:wiedervorlagen", grund: grundVon(e) }); }
   }
 
   /* 6. Zuletzt der alte Ganzbestand, dann der Kern — jeder Schritt nur,

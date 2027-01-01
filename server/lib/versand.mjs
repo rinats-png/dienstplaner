@@ -325,22 +325,41 @@ function planungVorlageId(n) {
   }
 }
 
+const ERINNERUNG_THEMA_JE_ART = Object.freeze({
+  urlaubVerfaellt: "fristen",
+  nachweisLaeuftAb: "fristen",
+  planBestaetigen: "planung",
+  zeitFehlt: "rueckmeldung",
+  aushang: "allgemein",
+  uebergabeFehlt: "rueckmeldung",
+  einsatzZugesagt: "planung",
+  kiPauseVerlangt: "rueckmeldung",
+});
+
 /** Der Hinweis — nie der gespeicherte Titel oder Text (zustellregeln.mjs).
     Der Betriebsname ist eine Zeile ohne Steuerzeichen (B2: keine Kopfzeilen-Injektion). */
 function mailInhalt(m, n) {
   const t = hinweis(n);
   const name = einzeilig(m.name);
+  const vorlageId = planungVorlageId(n);
+  const thema = vorlageId === "erinnerung" && n && Object.prototype.hasOwnProperty.call(ERINNERUNG_THEMA_JE_ART, n.art)
+    ? ERINNERUNG_THEMA_JE_ART[n.art]
+    : undefined;
   const monat = typeof n?.tag === "string" && /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(n.tag)
     ? n.tag.slice(0, 7)
     : undefined;
-  const gerendert = vorlageRendern(planungVorlageId(n), {
+  const gerendert = vorlageRendern(vorlageId, {
     betrieb: name || undefined,
     vorlaeufig: n?.art === "planVorlaeufig",
     monat,
+    ...(thema ? { thema } : {}),
     appUrl: anwendungsAdresse(),
   });
+  const betreff = vorlageId === "erinnerung" && t.titel && t.titel !== "Neue Mitteilung"
+    ? einzeilig(`${t.titel} — ${name || "CENTRIC"}`, 180)
+    : (gerendert.betreff || `${t.titel} — ${name || "CENTRIC"}`);
   return {
-    betreff: gerendert.betreff || `${t.titel} — ${name || "CENTRIC"}`,
+    betreff,
     text: gerendert.text,
     html: gerendert.html,
     inlineBilder: gerendert.inlineBilder,

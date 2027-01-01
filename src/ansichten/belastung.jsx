@@ -16,7 +16,7 @@ import { ERMUEDUNG_STUFEN, belastungNurBereich, belastungsBildFuerSitz } from ".
    Wer trägt gerade zu viel? Nicht als Sperre, sondern als Hinweis vor der
    nächsten Planungsrunde.
    ========================================================================== */
-export function Belastung({ sitz, akt, gehZu }) {
+export function Belastung({ sitz }) {
   const nurBereich = belastungNurBereich(sitz);
   const [tage, setTage] = useState(28);
   const bild = useMemo(() => belastungsBildFuerSitz(sitz, tage), [sitz, tage]);

@@ -72,6 +72,8 @@ export function KorrekturOffene({ sitz, ym, akt, offenStart = null }) {
   if (!fehlend.length && !laufend.length && !altbestand.length) return null;
   const zeile = ({ pid, datum, e, ist, fehlt2 }, art) => {
     const kennung = `${art}|${pid}|${datum}`;
+    const zu = monatGesperrt(m, datum);
+    const eigen = !!sitz.person && String(sitz.person.id) === String(pid);
     return (
       <div key={kennung} style={{ padding: "6px 0", borderTop: `1px solid ${C.lineSoft}` }}>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
@@ -82,11 +84,14 @@ export function KorrekturOffene({ sitz, ym, akt, offenStart = null }) {
           {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {uhrzeitText(ist.start)}–{uhrzeitText(ist.ende)}</span>}
           {(e.markierungen || []).map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
           {art === "altbestand" && <Pill size="sm" tone="warn">früher ohne Prüfung bestätigt — zählt nicht</Pill>}
-          {darfKorrigieren && akt && offen !== kennung &&
-            <Btn size="sm" onClick={() => setOffen(kennung)}>{art === "altbestand" ? "Prüfen und bestätigen" : "Korrigieren"}</Btn>}
+          {darfKorrigieren && akt && (zu
+            ? <Pill size="sm" tone="neutral">Monat abgeschlossen — Korrektur nur nach Wiederöffnen durch die Leitung</Pill>
+            : eigen
+              ? <Pill size="sm" tone="neutral">Eigene Zeit — korrigiert eine andere Person</Pill>
+              : offen !== kennung && <Btn size="sm" onClick={() => setOffen(kennung)}>{art === "altbestand" ? "Prüfen und bestätigen" : "Korrigieren"}</Btn>)}
         </div>
-        {offen === kennung && fehlt2 && <div style={{ fontSize: 12.5, color: C.dim, margin: "6px 0", lineHeight: 1.45 }}>{ZWEITES_FEHLT_HINWEIS}</div>}
-        {offen === kennung && (
+        {offen === kennung && !zu && !eigen && fehlt2 && <div style={{ fontSize: 12.5, color: C.dim, margin: "6px 0", lineHeight: 1.45 }}>{ZWEITES_FEHLT_HINWEIS}</div>}
+        {offen === kennung && !zu && !eigen && (
           <ZeitFormular start={(ist && ist.start) || e.start || ""} ende={(ist && ist.ende) || e.ende || ""} pause={ist && ist.pause !== undefined ? ist.pause : ""}
             zweiter={zweiterVorgabe(e, ist, fehlt2)}
             knopf={art === "altbestand" ? "Als geprüft bestätigen" : "Korrektur speichern"} onAbbrechen={() => setOffen(null)}

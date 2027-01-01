@@ -42,17 +42,32 @@ describe("W-B07 Quell- und Oberflächenprüfungen", () => {
     }))).toContain("data-urlaubsanspruch");
   });
 
-  it("PB-32: planeFreischicht verhindert Dubletten, setzeZuschlag weist negative/NaN Prozentwerte ab", async () => {
+  it("PB-32: planeFreischicht verhindert Dubletten, prüft Beschäftigung/Abwesenheit/Monatsabschluss; setzeZuschlag weist negative/NaN Prozentwerte ab", async () => {
     const { aktionenAssistenz } = await import("../src/app/aktionen/assistenz.js");
-    const m0 = { id: "m1", abwesenheiten: [], zuschlaege: [{ id: "z1", name: "Nacht", art: "nacht", prozent: 25, aktiv: true }] };
+    const m0 = { id: "m1", personen: [{ id: "p1", eintritt: "2020-01-01" }, { id: "pEx", eintritt: "2020-01-01", austritt: "2026-12-01" }],
+      abwesenheiten: [{ id: "k1", personId: "p1", art: "krank", von: "2026-12-12", bis: "2026-12-14" }],
+      monatsabschluss: { "2026-11": { abgeschlossen: true } },
+      zuschlaege: [{ id: "z1", name: "Nacht", art: "nacht", prozent: 25, aktiv: true }] };
     let zustand = m0;
     const melde = vi.fn();
     const mUpd = (fn) => { zustand = fn(zustand); };
     const akt = aktionenAssistenz({ mUpd, melde, sitz: { person: { vorname: "Ada", nachname: "Test" } }, setAusgl: () => {}, k: {} });
 
-    akt.planeFreischicht("p1", "2026-12-10");
-    akt.planeFreischicht("p1", "2026-12-10");
+    akt.planeFreischicht("p1", "2026-11-10");
     expect(zustand.abwesenheiten).toHaveLength(1);
+    expect(melde).toHaveBeenLastCalledWith("Dieser Monat ist abgeschlossen. Es wurde keine Freischicht eingetragen.");
+
+    akt.planeFreischicht("pEx", "2026-12-10");
+    expect(zustand.abwesenheiten).toHaveLength(1);
+    expect(melde).toHaveBeenLastCalledWith("Die Person ist an diesem Tag nicht beschäftigt. Es wurde keine Freischicht eingetragen.");
+
+    akt.planeFreischicht("p1", "2026-12-13");
+    expect(zustand.abwesenheiten).toHaveLength(1);
+    expect(melde).toHaveBeenLastCalledWith("Für diesen Tag ist bereits eine Abwesenheit eingetragen.");
+
+    akt.planeFreischicht("p1", "2026-12-10");
+    akt.planeFreischicht("p1", "2026-12-10");
+    expect(zustand.abwesenheiten).toHaveLength(2);
     expect(melde).toHaveBeenLastCalledWith("Für diesen Tag ist bereits eine Freischicht eingetragen.");
 
     akt.setzeZuschlag("z1", "prozent", -10);

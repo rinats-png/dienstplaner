@@ -1149,15 +1149,21 @@ const NACHTRAG_SURGE_W84_PREISGESTALTUNG = {
 };
 const NACHTRAG_SURGE_W85_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
-  stellen: [[
-    '                {tarif.id === "individual"\n'
-    + '                  ? "Individuelles Angebot nach Bedarf (über 500 MA oder ab 16 gezählten Planern) nach Preisversion 2026-12-24"\n'
-    + '                  : `Enthält ${zahl(tarif.planerInklusive)} ${tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und ${zahl(tarif.standorteInklusive)} Standort${tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-24`}\n'
-    + '                {" "}(Basis bis 50 MA / 1 St., Business bis 150 MA / 2 St., Enterprise bis 300 MA / 4 St., Corporate bis 500 MA / 6 St., Individual nach Angebot).',
-    '                Enthält {zahl(tarif.planerInklusive)} {tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und\n'
-    + '                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-19\n'
-    + '                (Basis bis 100 MA / 1 St., Business bis 200 MA / max. 100 je St. bei 2 St., Enterprise bis 500 MA / 4 St.).',
-  ]],
+  stellen: [
+    [
+      'import { AKTUELLE_PREISVERSION, testbetriebRegeln } from "../../server/lib/preise.mjs";',
+      'import { testbetriebRegeln } from "../../server/lib/preise.mjs";',
+    ],
+    [
+      '                {tarif.id === "individual"\n'
+      + '                  ? `Individuelles Angebot nach Bedarf (über 500 MA oder ab 16 gezählten Planern) nach Preisversion ${AKTUELLE_PREISVERSION}`\n'
+      + '                  : `Enthält ${zahl(tarif.planerInklusive)} ${tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und ${zahl(tarif.standorteInklusive)} Standort${tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion ${AKTUELLE_PREISVERSION}`}\n'
+      + '                {" "}(Basis bis 50 MA / 1 St., Business bis 150 MA / 2 St., Enterprise bis 300 MA / 4 St., Corporate bis 500 MA / 6 St., Individual nach Angebot).',
+      '                Enthält {zahl(tarif.planerInklusive)} {tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und\n'
+      + '                {" "}{zahl(tarif.standorteInklusive)} Standort{tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-19\n'
+      + '                (Basis bis 100 MA / 1 St., Business bis 200 MA / max. 100 je St. bei 2 St., Enterprise bis 500 MA / 4 St.).',
+    ],
+  ],
 };
 const NACHTRAG_S24_28_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
@@ -1720,10 +1726,32 @@ const NACHTRAG_INT3_W25F = {
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
+  /* S2-38 (W39b): entfernte ungenutzte Variablen/Props in betreibermandanten.jsx & selbststarts.jsx exakt zurücksetzen. */
+  const rohS238 = (() => {
+    const q = lies(datei);
+    if (datei === "src/ansichten/betreibermandanten.jsx") {
+      const neu = 'export function BetreiberMandanten({ db, akt, oeffne }) {\n  const [neu, setNeu] = useState(false);\n  const monat = paketTag().slice(0, 7);';
+      const alt = 'export function BetreiberMandanten({ db, akt, oeffne }) {\n  const [neu, setNeu] = useState(false);\n  const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });\n  const monat = paketTag().slice(0, 7);';
+      if (q.split(neu).length !== 2) throw new Error("S2-38-Nachtrag in betreibermandanten.jsx nicht genau einmal");
+      return q.replace(neu, () => alt);
+    }
+    if (datei === "src/ansichten/selbststarts.jsx") {
+      const paare = [
+        ['export function Selbststarts() {', 'export function Selbststarts({ db, akt }) {'],
+        ['  const laeuftAus = liste.filter((s) => { const r = restTage(s.laeuftAb);\n    return r > 0 && r <= 7; });\n  const mitMail = liste.filter((s) => s.email);',
+          '  const laeuftAus = liste.filter((s) => { const r = restTage(s.laeuftAb);\n    return r > 0 && r <= 7; });\n  const abgelaufen = liste.filter((s) => restTage(s.laeuftAb) <= 0);\n  const mitMail = liste.filter((s) => s.email);'],
+      ];
+      return paare.reduce((acc, [neu, alt]) => {
+        if (acc.split(neu).length !== 2) throw new Error("S2-38-Nachtrag in selbststarts.jsx nicht genau einmal");
+        return acc.replace(neu, () => alt);
+      }, q);
+    }
+    return q;
+  })();
   /* W19-01 (Tarif Cutover UX): transparente Tarif-/Pilot-/Status-Anzeige & Datenraum-Hinweis in EigeneDatenraeume (0 Farb-/Formliterale). */
   const rohW19 = datei === "src/ansichten/betreibermandanten.jsx"
     ? (() => {
-        const quell = lies(datei);
+        const quell = rohS238;
         const neuEig = `/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */
 function eigRaumStatusInfo(r) {
   const roh = typeof r?.status === "string" ? r.status.trim() : "";
@@ -1806,7 +1834,7 @@ function EigeneDatenraeume({ protokoll }) {
         if (quell.split(neuEig).length !== 2) throw new Error("W19-01-Nachtrag in betreibermandanten.jsx nicht genau einmal");
         return quell.replace(neuEig, () => altEig);
       })()
-    : lies(datei);
+    : rohS238;
   const rohInt3 = Object.hasOwn(NACHTRAG_INT3_W25F, datei)
     ? NACHTRAG_INT3_W25F[datei].reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`INT3-W25F-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);

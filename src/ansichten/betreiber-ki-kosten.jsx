@@ -1040,6 +1040,111 @@ export const PRAXISTEST_PHASEN = Object.freeze([
   { id: "belastungstest", label: "KI-Belastungstests" },
 ]);
 
+export const PRAXISTEST_AKTIONEN = Object.freeze([
+  { id: "vorbereiten", label: "Profil vorbereiten (status: bereit)" },
+  { id: "aktivieren", label: "Testlauf aktivieren (befristet)" },
+  { id: "phase", label: "Aktive Phase wechseln" },
+  { id: "beenden", label: "Testlauf beenden (Regelgrenzen aktiv)" },
+  { id: "zuruecksetzen", label: "Auf bereit zurücksetzen" },
+]);
+
+const PRAXISTEST_AKTION_IDS = new Set(PRAXISTEST_AKTIONEN.map((a) => a.id));
+const PRAXISTEST_PHASE_IDS = new Set(PRAXISTEST_PHASEN.map((p) => p.id));
+const PRAXISTEST_LAUF_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const PRAXISTEST_MANDANT_RE = /^pt-[a-z0-9][a-z0-9_-]{1,50}$/;
+const PRAXISTEST_VERBOTENE_IDS = new Set(["__proto__", "constructor", "prototype"]);
+const PRAXISTEST_MAX_DAUER_STUNDEN = 72;
+const PRAXISTEST_MAX_MANDANTEN = 500;
+const PRAXISTEST_GRUND_MAX = 300;
+
+export function bauePraxistestBudgetPayload(praxistestForm) {
+  const f = praxistestForm && typeof praxistestForm === "object" ? praxistestForm : {};
+  const aktion = typeof f.aktion === "string" ? f.aktion.trim() : "";
+  const zweifaktor = typeof f.zweifaktor === "string" ? f.zweifaktor.trim() : "";
+  const payload = { aktion, zweifaktor };
+
+  const laufId = typeof f.laufId === "string" ? f.laufId.trim() : "";
+  if (laufId && (aktion === "aktivieren" || aktion === "vorbereiten")) {
+    payload.laufId = laufId;
+  }
+
+  const phase = typeof f.phase === "string" ? f.phase.trim() : "";
+  if (phase && (aktion === "phase" || aktion === "aktivieren")) {
+    payload.phase = phase;
+  }
+
+  const mandantenRoh = typeof f.erlaubteTestMandanten === "string"
+    ? f.erlaubteTestMandanten.split(/[\s,;]+/).map((m) => m.trim()).filter(Boolean)
+    : (Array.isArray(f.erlaubteTestMandanten)
+      ? f.erlaubteTestMandanten.map((m) => (typeof m === "string" ? m.trim() : "")).filter(Boolean)
+      : []);
+  if (mandantenRoh.length > 0 && (aktion === "aktivieren" || aktion === "vorbereiten")) {
+    payload.erlaubteTestMandanten = [...new Set(mandantenRoh)];
+  }
+
+  const dauer = optionalZahl(f.maxDauerStunden);
+  if (dauer !== null && (aktion === "aktivieren" || aktion === "vorbereiten")) {
+    payload.maxDauerStunden = dauer;
+  }
+
+  const grund = typeof f.abschlussGrund === "string" ? f.abschlussGrund.trim() : "";
+  if (grund && (aktion === "beenden" || aktion === "zuruecksetzen")) {
+    payload.abschlussGrund = grund;
+  }
+
+  return payload;
+}
+
+function validierePraxistestForm(form) {
+  const payload = bauePraxistestBudgetPayload(form);
+  if (!PRAXISTEST_AKTION_IDS.has(payload.aktion)) {
+    return { ok: false, fehler: "Bitte eine gültige Praxistest-Aktion wählen." };
+  }
+  if (payload.zweifaktor.length < 6) {
+    return { ok: false, fehler: "Bitte einen frischen Betreiber-2FA-Code (mind. 6 Zeichen) eingeben." };
+  }
+  if (payload.aktion === "aktivieren" && !payload.laufId) {
+    return { ok: false, fehler: "Für das Aktivieren eines Testlaufs ist eine Lauf-ID erforderlich." };
+  }
+  if (payload.laufId && (!PRAXISTEST_LAUF_ID_RE.test(payload.laufId) || PRAXISTEST_VERBOTENE_IDS.has(payload.laufId))) {
+    return { ok: false, fehler: "Ungültige Lauf-ID (erlaubt: A–Z, a–z, 0–9, _ und -, max. 64 Zeichen)." };
+  }
+  if (payload.aktion === "phase" && (!payload.phase || !PRAXISTEST_PHASE_IDS.has(payload.phase))) {
+    return { ok: false, fehler: "Bitte eine gültige Praxistest-Phase wählen." };
+  }
+  if (payload.phase && !PRAXISTEST_PHASE_IDS.has(payload.phase)) {
+    return { ok: false, fehler: "Ungültige Praxistest-Phase." };
+  }
+  if (payload.erlaubteTestMandanten) {
+    if (payload.erlaubteTestMandanten.length > PRAXISTEST_MAX_MANDANTEN) {
+      return { ok: false, fehler: `Maximal ${PRAXISTEST_MAX_MANDANTEN} Testmandanten erlaubt.` };
+    }
+    const ungueltig = payload.erlaubteTestMandanten.find((m) => !PRAXISTEST_MANDANT_RE.test(m));
+    if (ungueltig) {
+      return { ok: false, fehler: "Testmandanten-IDs müssen mit „pt-“ beginnen (z. B. pt-01)." };
+    }
+  }
+  if (Object.hasOwn(payload, "maxDauerStunden")) {
+    if (!(payload.maxDauerStunden > 0 && payload.maxDauerStunden <= PRAXISTEST_MAX_DAUER_STUNDEN)) {
+      return { ok: false, fehler: `Maximale Laufzeit muss größer als 0 und höchstens ${PRAXISTEST_MAX_DAUER_STUNDEN} Stunden sein.` };
+    }
+  }
+  if (payload.abschlussGrund && payload.abschlussGrund.length > PRAXISTEST_GRUND_MAX) {
+    return { ok: false, fehler: `Begründung darf höchstens ${PRAXISTEST_GRUND_MAX} Zeichen lang sein.` };
+  }
+  return { ok: true, payload };
+}
+
+const STANDARD_PRAXISTEST_FORM = Object.freeze({
+  aktion: "",
+  laufId: "",
+  phase: "erstlauf",
+  erlaubteTestMandanten: "",
+  maxDauerStunden: "",
+  abschlussGrund: "",
+  zweifaktor: "",
+});
+
 function mikroZuEuro(mikro) {
   if (!istZahl(mikro)) return null;
   const e = mikro / 1_000_000;
@@ -1235,8 +1340,21 @@ export function normalisierePraxistest(roh) {
   };
 }
 
-function PraxistestBudgetKarte({ praxistest }) {
+function PraxistestBudgetKarte({
+  praxistest,
+  praxistestForm = STANDARD_PRAXISTEST_FORM,
+  onPraxistestFeldWechsel = () => {},
+  onPraxistestAktion = () => {},
+  praxistestLaeuft = false,
+  praxistestFehler = null,
+}) {
   const pt = normalisierePraxistest(praxistest);
+  const ptForm = praxistestForm && typeof praxistestForm === "object"
+    ? { ...STANDARD_PRAXISTEST_FORM, ...praxistestForm }
+    : STANDARD_PRAXISTEST_FORM;
+  const ptCodeKurz = String(ptForm.zweifaktor || "").trim().length < 6;
+  const ptAktionGueltig = PRAXISTEST_AKTION_IDS.has(String(ptForm.aktion || "").trim());
+  const ptLaufIdFehlt = ptForm.aktion === "aktivieren" && !String(ptForm.laufId || "").trim();
   if (!pt) {
     return (
       <section
@@ -1503,6 +1621,159 @@ function PraxistestBudgetKarte({ praxistest }) {
             {formatZahl(pt.zielUmfang.nutzerprofile)} Nutzerprofile — {umfangZusatz}.
           </p>
         </div>
+
+        {/* 2FA-geschützte Steueraktion (niemals automatisch, POST /api/betreiber/ki-kosten/praxistest-budget) */}
+        <form
+          className="c15-kik-detail-block c15-kik-form-stapel c15-kik-noprint"
+          aria-labelledby="kik-pt-steuerung-titel"
+          data-testid="ki-praxistest-steuerung"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ptAktionGueltig || ptCodeKurz || ptLaufIdFehlt || praxistestLaeuft) return;
+            onPraxistestAktion();
+          }}
+        >
+          <h3 id="kik-pt-steuerung-titel" className="c15-kik-detail-block-titel">
+            Praxistest-Steuerung (2FA-geschützt)
+          </h3>
+          <div className="c15-kik-banner c15-kik-banner--info" role="note">
+            <Icon n="schild" size={16} />
+            <span>
+              Änderungen erfolgen ausschließlich nach bewusstem Klick und frischem Betreiber-2FA-Code.
+              Es wird nichts automatisch ausgelöst; konfigurierte Budgetgrenzen und geschützte Reserven bleiben unverändert.
+            </span>
+          </div>
+
+          <div className="c15-kik-form-raster">
+            <Field label="Steueraktion">
+              <Sel
+                id="kik-pt-aktion"
+                value={ptForm.aktion}
+                disabled={praxistestLaeuft}
+                onChange={(e) => onPraxistestFeldWechsel("aktion", e.target.value)}
+              >
+                <option value="">Bitte Aktion wählen …</option>
+                {PRAXISTEST_AKTIONEN.map((a) => (
+                  <option key={a.id} value={a.id}>{a.label}</option>
+                ))}
+              </Sel>
+            </Field>
+
+            {(ptForm.aktion === "aktivieren" || ptForm.aktion === "vorbereiten") && (
+              <Field
+                label={ptForm.aktion === "aktivieren" ? "Lauf-ID (Pflichtfeld)" : "Lauf-ID (optional)"}
+                hint="A–Z, a–z, 0–9, Unterstrich oder Bindestrich (max. 64 Zeichen)."
+              >
+                <Inp
+                  id="kik-pt-lauf-id"
+                  value={ptForm.laufId}
+                  maxLength={64}
+                  disabled={praxistestLaeuft}
+                  placeholder="z. B. pt-lauf-01"
+                  onChange={(e) => onPraxistestFeldWechsel("laufId", e.target.value)}
+                />
+              </Field>
+            )}
+
+            {(ptForm.aktion === "phase" || ptForm.aktion === "aktivieren") && (
+              <Field label="Testphase">
+                <Sel
+                  id="kik-pt-phase"
+                  value={ptForm.phase}
+                  disabled={praxistestLaeuft}
+                  onChange={(e) => onPraxistestFeldWechsel("phase", e.target.value)}
+                >
+                  {PRAXISTEST_PHASEN.map((p) => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                  ))}
+                </Sel>
+              </Field>
+            )}
+
+            {(ptForm.aktion === "aktivieren" || ptForm.aktion === "vorbereiten") && (
+              <>
+                <Field
+                  label="Erlaubte Testmandanten (optional)"
+                  hint="Kommagetrennte Kennungen mit Präfix „pt-“."
+                >
+                  <Inp
+                    id="kik-pt-mandanten"
+                    value={ptForm.erlaubteTestMandanten}
+                    disabled={praxistestLaeuft}
+                    placeholder="z. B. pt-01, pt-02"
+                    onChange={(e) => onPraxistestFeldWechsel("erlaubteTestMandanten", e.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="Maximale Dauer in Stunden (optional)"
+                  hint="Höchstens 72 Stunden."
+                >
+                  <Inp
+                    id="kik-pt-dauer"
+                    type="number"
+                    min="0.25"
+                    max={String(PRAXISTEST_MAX_DAUER_STUNDEN)}
+                    step="0.25"
+                    value={ptForm.maxDauerStunden}
+                    disabled={praxistestLaeuft}
+                    placeholder="z. B. 24"
+                    onChange={(e) => onPraxistestFeldWechsel("maxDauerStunden", e.target.value)}
+                  />
+                </Field>
+              </>
+            )}
+
+            {(ptForm.aktion === "beenden" || ptForm.aktion === "zuruecksetzen") && (
+              <Field
+                label="Begründung / Notiz (optional)"
+                hint="Ohne Geheimnisse oder Zugangsdaten (max. 300 Zeichen)."
+              >
+                <Inp
+                  id="kik-pt-grund"
+                  value={ptForm.abschlussGrund}
+                  maxLength={PRAXISTEST_GRUND_MAX}
+                  disabled={praxistestLaeuft}
+                  placeholder="z. B. Manuell beendet"
+                  onChange={(e) => onPraxistestFeldWechsel("abschlussGrund", e.target.value)}
+                />
+              </Field>
+            )}
+          </div>
+
+          <Field
+            label="2FA-Code für Praxistest-Steuerung"
+            hint="Frischer Einmalcode aus der Authenticator-App (Pflichtfeld)."
+          >
+            <Inp
+              {...CODEFELD}
+              id="kik-pt-zweifaktor"
+              value={ptForm.zweifaktor}
+              maxLength={16}
+              disabled={praxistestLaeuft}
+              placeholder="6-stelliger Code"
+              onChange={(e) => onPraxistestFeldWechsel("zweifaktor", e.target.value)}
+            />
+          </Field>
+
+          {praxistestFehler && (
+            <div className="c15-kik-banner c15-kik-banner--danger" role="alert" data-testid="ki-praxistest-fehler">
+              <Icon n="warnung" size={16} />
+              <span>{praxistestFehler}</span>
+            </div>
+          )}
+
+          <div className="c15-kik-schritt-leiste">
+            <Btn
+              type="submit"
+              kind="primary"
+              data-testid="ki-praxistest-submit"
+              disabled={praxistestLaeuft || !ptAktionGueltig || ptCodeKurz || ptLaufIdFehlt}
+            >
+              <Icon n="schild" size={14} />{" "}
+              {praxistestLaeuft ? "Führe Aktion aus …" : "Praxistest-Aktion ausführen"}
+            </Btn>
+          </div>
+        </form>
       </div>
     </section>
   );
@@ -1577,6 +1848,11 @@ export function BetreiberKiKostenAnsicht({
   onGuthabenSpeichern = () => {},
   guthabenLaeuft = false,
   guthabenFehler = null,
+  praxistestForm = STANDARD_PRAXISTEST_FORM,
+  onPraxistestFeldWechsel = () => {},
+  onPraxistestAktion = () => {},
+  praxistestLaeuft = false,
+  praxistestFehler = null,
 }) {
   const tabRefListe = useRef([]);
   const p1Warnung = useMemo(() => ermittleP1Warnung(uebersicht), [uebersicht]);
@@ -2311,7 +2587,14 @@ export function BetreiberKiKostenAnsicht({
           data-testid="ki-panel-budget"
         >
           {/* Praxistest-Budget & Geschützte Reserve */}
-          <PraxistestBudgetKarte praxistest={uebersicht?.praxistest} />
+          <PraxistestBudgetKarte
+            praxistest={uebersicht?.praxistest}
+            praxistestForm={praxistestForm}
+            onPraxistestFeldWechsel={onPraxistestFeldWechsel}
+            onPraxistestAktion={onPraxistestAktion}
+            praxistestLaeuft={praxistestLaeuft}
+            praxistestFehler={praxistestFehler}
+          />
 
           {/* 8 Budget-Ebenen L1-L8 */}
           <div className="c15-kik-karte">
@@ -3060,6 +3343,10 @@ export function BetreiberKiKosten({
   const [guthabenLaeuft, setGuthabenLaeuft] = useState(false);
   const [guthabenFehler, setGuthabenFehler] = useState(null);
 
+  const [praxistestForm, setPraxistestForm] = useState(() => ({ ...STANDARD_PRAXISTEST_FORM }));
+  const [praxistestLaeuft, setPraxistestLaeuft] = useState(false);
+  const [praxistestFehler, setPraxistestFehler] = useState(null);
+
   const ladeDaten = useCallback(async (signal) => {
     setLaedt(true);
     setFehler(null);
@@ -3301,6 +3588,41 @@ export function BetreiberKiKosten({
     }
   }, [guthabenForm, ladeDaten]);
 
+  const handlePraxistestAktion = useCallback(async () => {
+    setPraxistestLaeuft(true);
+    setPraxistestFehler(null);
+    setMeldung(null);
+    const pruefung = validierePraxistestForm(praxistestForm);
+    if (!pruefung.ok) {
+      setPraxistestFehler(pruefung.fehler);
+      setPraxistestLaeuft(false);
+      return;
+    }
+    try {
+      const res = await jsonAnfrage("/api/betreiber/ki-kosten/praxistest-budget", {
+        method: "POST",
+        body: JSON.stringify(pruefung.payload),
+      });
+      const ausgefuehrteAktion = typeof res?.aktion === "string" && res.aktion ? res.aktion : pruefung.payload.aktion;
+      const uebersprungen = res?.praxistest?.uebersprungen === true;
+      setPraxistestForm((prev) => ({
+        ...prev,
+        ...((ausgefuehrteAktion === "beenden" || ausgefuehrteAktion === "zuruecksetzen") ? { abschlussGrund: "" } : {}),
+        zweifaktor: "",
+      }));
+      setMeldung(
+        uebersprungen
+          ? `Praxistest-Aktion „${ausgefuehrteAktion}“ ohne Änderung abgeschlossen.`
+          : `Praxistest-Aktion „${ausgefuehrteAktion}“ ausgeführt.`,
+      );
+      ladeDaten();
+    } catch (e) {
+      setPraxistestFehler(e?.message || "Praxistest-Aktion fehlgeschlagen.");
+    } finally {
+      setPraxistestLaeuft(false);
+    }
+  }, [praxistestForm, ladeDaten]);
+
   return (
     <BetreiberKiKostenAnsicht
       aktiverTab={aktiverTab}
@@ -3361,6 +3683,14 @@ export function BetreiberKiKosten({
       onGuthabenSpeichern={handleGuthabenSpeichern}
       guthabenLaeuft={guthabenLaeuft}
       guthabenFehler={guthabenFehler}
+      praxistestForm={praxistestForm}
+      onPraxistestFeldWechsel={(feld, wert) => {
+        setPraxistestFehler(null);
+        setPraxistestForm((prev) => ({ ...prev, [feld]: wert }));
+      }}
+      onPraxistestAktion={handlePraxistestAktion}
+      praxistestLaeuft={praxistestLaeuft}
+      praxistestFehler={praxistestFehler}
     />
   );
 }

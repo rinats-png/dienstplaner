@@ -744,7 +744,7 @@ if fall "Gesammelte Vorprüfung: mehrere Mängel auf einmal (Härtung NEU und VO
   pruefe "VORPRUEFUNG FEHLER, Ausgang 1" '[[ "$(tail -1 <<<"$out")" == "VORPRUEFUNG FEHLER" && $rc -eq 1 ]]'
   pruefe "Härtung NEU und VOR: je FEHLER mit den Namen der Abweichung (Namen, keine Werte)" 'grep -q "FEHLER  Härtung config (trocken, NEU-Prüfer" <<<"$out" && grep -q "FEHLER  Härtung config (trocken, VOR-Prüfer" <<<"$out" && grep -q "ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_neu" <<<"$out" && grep -q "ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_vor" <<<"$out"'
   pruefe "Rücksprungschutz-Verweigerung und Nachweis und Schalter im selben Bericht" 'grep -q "FEHLER  Rücksprungschutz: Bild NEU besteht die Prüfung vor der Auslieferung" <<<"$out" && grep -q "Kompatibilitätsnachweis VOR/NEU (Löschbuch): NICHT erbracht" <<<"$out" && grep -q "Schalter CENTRIC_LOESCHBUCH: GESETZT in:.*MUSS AUS" <<<"$out" && grep -q "Schalter CENTRIC_PLAN_NACHTRAG: GESETZT in:.*MUSS AUS" <<<"$out"'
-  pruefe "alle Prüfungen nach dem ersten Fehler liefen weiter (Platz, Cron, Sperre, Sicherungskonfiguration, Marke)" 'grep -q "ok      Platz:" <<<"$out" && grep -q "ok      Cron-Fenster frei" <<<"$out" && grep -q "ok      kein laufender Auslieferungslauf" <<<"$out" && grep -q "ok      Sicherungskonfiguration CENTRIC_PROD_IMAGE" <<<"$out" && grep -q "ok      Marke neu-gestartet" <<<"$out"'
+  pruefe "alle Prüfungen nach dem ersten Fehler liefen weiter (Platz, Sicherung/Probe, Sperre, Sicherungskonfiguration, Marke)" 'grep -q "ok      Platz:" <<<"$out" && grep -q "ok      Keine laufende Sicherung/Probe (24/7-Freigabe § 3)" <<<"$out" && grep -q "ok      kein laufender Auslieferungslauf" <<<"$out" && grep -q "ok      Sicherungskonfiguration CENTRIC_PROD_IMAGE" <<<"$out" && grep -q "ok      Marke neu-gestartet" <<<"$out"'
   pruefe "Liste aller nicht erfüllten Voraussetzungen (4) und der auszuschaltenden Schalter" 'grep -q "Nicht erfüllte Voraussetzungen (4):" <<<"$out" && grep -q "  1\. " <<<"$out" && grep -q "  4\. " <<<"$out" && grep -q "Vor dem Wechsel auszuschalten: CENTRIC_PLAN_NACHTRAG CENTRIC_LOESCHBUCH" <<<"$out" && grep -q "Vorprüfung: 4 Fehler" <<<"$out"'
   pruefe "nichts verändert (rein lesend), kein stop/up" '[[ "$(cd "$T" && find . -path ./mock -prune -o -printf "%p %s %T@\n" | sort | sha256sum)" == "$vorher" ]] && ! grep -qE "compose.* (stop|up) " "$T/mock/aufrufe"'
   abschluss
@@ -754,6 +754,40 @@ if fall "Härtung nur im Trockenlauf des bisherigen Stands mit unbekanntem Namen
   ARGS=(ausliefern "$DN"); aufruf env FEHL_HAERTUNG_TROCKEN=vor >/dev/null; warten
   pruefe "Vorprüfung nennt den Namen, kein Eingriff" 'grep -q "ABWEICHUNG  Umgebung — unerwartete Namen: CENTRIC_UNBEKANNT_vor" "$T"/rel/lauf-*.log'
   abbruch_vorher
+  abschluss
+fi
+
+if fall "24/7-Freigabe (§ 3): keine pauschale Uhrzeitsperre, aber echte Sperre bei aktivem Lock oder laufendem Sicherungsprozess" echt; then
+  JETZT=$(date -u -d "2026-12-03 02:35" +%s)
+  ARGS=(vorpruefen); out=$(aufruf env); rc=$?
+  pruefe "02:35 UTC ohne laufende Sicherung/Lock: VORPRUEFUNG OK" '[[ $rc -eq 0 ]] && grep -q "ok      Keine laufende Sicherung/Probe (24/7-Freigabe § 3)" <<<"$out"'
+  JETZT=$(date -u -d "2026-12-03 04:10" +%s)
+  ARGS=(vorpruefen); out=$(aufruf env); rc=$?
+  pruefe "03. 04:10 UTC ohne laufende Sicherung/Lock: VORPRUEFUNG OK" '[[ $rc -eq 0 ]] && grep -q "ok      Keine laufende Sicherung/Probe (24/7-Freigabe § 3)" <<<"$out"'
+  for lf in lauf.lock sicherung.lock widerrufbuch.lock; do
+    lp="$T/status/$lf"; : >"$lp"
+    ( exec 7>>"$lp" && flock -x 7 && exec /bin/sleep 30 ) &
+    lpid=$!
+    for _ in $(seq 1 50); do flock -n "$lp" true 2>/dev/null || break; /bin/sleep 0.05; done
+    ARGS=(vorpruefen); out=$(aufruf env); rc=$?
+    kill "$lpid" 2>/dev/null || true; wait "$lpid" 2>/dev/null || true
+    pruefe "aktiver Lock $lf blockiert vorpruefen fail-closed" '[[ $rc -eq 1 ]] && grep -q "FEHLER  Laufende Sicherung/Probe oder aktiver Lock.*Lock $lf" <<<"$out"'
+  done
+  cat >"$T/mock/sicherung-ausser-haus.sh" <<'EOF'
+#!/bin/bash
+cpid=""
+trap '[ -n "$cpid" ] && kill "$cpid" 2>/dev/null; exit 0' TERM
+/bin/sleep 30 &
+cpid=$!
+wait "$cpid"
+EOF
+  chmod +x "$T/mock/sicherung-ausser-haus.sh"
+  bash "$T/mock/sicherung-ausser-haus.sh" &
+  ppid_test=$!
+  for _ in $(seq 1 20); do grep -qs 'sicherung-ausser-haus\.sh' "/proc/$ppid_test/cmdline" && break; /bin/sleep 0.05; done
+  ARGS=(vorpruefen); out=$(aufruf env); rc=$?
+  kill "$ppid_test" 2>/dev/null || true; wait "$ppid_test" 2>/dev/null || true
+  pruefe "laufender Prozess sicherung-ausser-haus.sh blockiert vorpruefen fail-closed" '[[ $rc -eq 1 ]] && grep -q "FEHLER  Laufende Sicherung/Probe oder aktiver Lock.*Prozess sicherung-ausser-haus.sh" <<<"$out"'
   abschluss
 fi
 

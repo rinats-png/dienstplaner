@@ -10,8 +10,10 @@ import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
 import { sofortOderKlassisch, eigenesSpeichernAbschliessen } from "../../lib/sofortweg.js";
 import * as SP from "../../speicher.js";
-import { zuteilungVeraltet, wunschBestaetigt } from "../../lib/veraltet.js";
-import { imDienstZeitraum } from "../../../server/lib/fachpruefung.mjs";
+import { zuteilungVeraltet, wunschBestaetigt, betriebJetzt } from "../../lib/veraltet.js";
+import { imDienst, imDienstZeitraum } from "../../../server/lib/fachpruefung.mjs";
+import { monatAbgeschlossen } from "../../../server/lib/monatsabschluss-stand.mjs";
+import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern } from "../../lib/abwesenheit-einteilungen.js";
 import { behalten } from "../../lib/mitteilungsliste.js";
 import { warteAufSpeicherAck } from "../../lib/nachspeichern.js";
 
@@ -21,6 +23,17 @@ const EINRICHTUNG_EIGENES_OFFEN = "Eine frühere Änderung ist noch nicht gespei
 
 export function aktionenAssistenz(k) {
   const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setView, setWarnung, setWizard, sitz, wer } = k;
+  const stand = () => betriebJetzt(k) || (sitz && sitz.mandant) || null;
+  const erstFragen = (f) => {
+    if (typeof k.setEinteilungsfragen !== "function") return false;
+    const m = stand();
+    if (!m) return false;
+    const zellen = einteilungenImZeitraum(sitz, m, f.pid, f.von, f.bis);
+    if (!zellen.length) return false;
+    const frage = { ...f, zellen, mandantId: m.id, schluessel: f.wunschId || f.antragId || `${f.pid}|${f.art}|${f.von}|${f.bis}` };
+    k.setEinteilungsfragen((q) => (q.some((x) => x.schluessel === frage.schluessel) ? q : [...q, frage]));
+    return true;
+  };
   return {
       /* --- Aushangplan als PDF im Kalenderlook --- */
       aushangPDF: (ym2, einheitId) => {
@@ -234,8 +247,21 @@ export function aktionenAssistenz(k) {
       planeFreischicht: (pid, d) => {
         if (!pid || !d) return;
         return mUpd((m) => {
-          if ((m.abwesenheiten || []).some((a) => a && a.personId === pid && a.art === "ausgleich" && a.von === d && a.bis === d)) {
+          if (monatAbgeschlossen(m, d)) {
+            melde("Dieser Monat ist abgeschlossen. Es wurde keine Freischicht eingetragen.");
+            return m;
+          }
+          const p = (m.personen || []).find((x) => x && x.id === pid);
+          if (!p || !imDienst(p, d)) {
+            melde("Die Person ist an diesem Tag nicht beschäftigt. Es wurde keine Freischicht eingetragen.");
+            return m;
+          }
+          if ((m.abwesenheiten || []).some((a) => a && a.personId === pid && a.art === "ausgleich" && a.von <= d && a.bis >= d)) {
             melde("Für diesen Tag ist bereits eine Freischicht eingetragen.");
+            return m;
+          }
+          if ((m.abwesenheiten || []).some((a) => a && a.personId === pid && a.von <= d && a.bis >= d)) {
+            melde("Für diesen Tag ist bereits eine Abwesenheit eingetragen.");
             return m;
           }
           melde("Freischicht eingetragen, das Konto sinkt entsprechend.");
@@ -270,26 +296,44 @@ export function aktionenAssistenz(k) {
         return { ...m, urlaubsrunde: { ...m.urlaubsrunde,
           wuensche: (m.urlaubsrunde.wuensche || []).filter((x) => !(x.id === id && x.status === "offen" && (!sitz.person || x.personId === sitz.person.id))) } };
       }, null),
-      wunschEntscheiden: (id, ja) => wunschBestaetigt(k, id, ja) && mUpd((m) => {
-        if (!m.urlaubsrunde || !Array.isArray(m.urlaubsrunde.wuensche)) return m;
-        const w = m.urlaubsrunde.wuensche.find((x) => x.id === id);
-        if (!w || w.status !== "offen") { melde("Der Wunsch ist inzwischen entschieden oder zurückgezogen. Nichts geändert."); return m; }
-        const p = m.personen.find((x) => x.id === w.personId);
-        if (ja && !(p && imDienstZeitraum(p, w.von, w.bis))) { melde("Die Person ist in diesem Zeitraum nicht beschäftigt. Nichts geändert."); return m; }
-        const wer = p ? p.nachname : "Unbekannt";
-        const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-        let next = { ...m, urlaubsrunde: { ...m.urlaubsrunde,
-          wuensche: m.urlaubsrunde.wuensche.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x),
-          vorjahrZurueck: ja ? (m.urlaubsrunde.vorjahrZurueck || []).filter((x) => x !== w.personId)
-            : [...new Set([...(m.urlaubsrunde.vorjahrZurueck || []), w.personId])] },
-          nachrichten: [baueMitteilung(m, w.personId, "antragEntschieden", `Urlaubswunsch ${ja ? "zugesagt" : "abgesagt"}`,
-            `${fDatum(w.von)} bis ${fDatum(w.bis)}${ja ? "" : " · du hast bei der nächsten Runde Vorrang"}`, "antraege"),
-            ...(m.nachrichten || [])].filter(behalten) };
-        if (ja) next = { ...next, abwesenheiten: [...next.abwesenheiten,
-          { id: uid("a"), personId: w.personId, art: "urlaub", von: w.von, bis: w.bis, notiz: "aus der Jahresrunde" }] };
-        melde(ja ? `Zugesagt und eingetragen: ${wer}.` : `Abgesagt — ${wer} erhält Vorrang bei der nächsten Runde.`);
-        return next;
-      }, "Urlaubswunsch entschieden"),
+      wunschEntscheiden: (id, ja, wahl) => {
+        const m0 = stand();
+        if (!m0 || !m0.urlaubsrunde || !Array.isArray(m0.urlaubsrunde.wuensche)) return;
+        const w0 = m0.urlaubsrunde.wuensche.find((x) => x.id === id);
+        if (!w0 || w0.status !== "offen") {
+          melde("Der Wunsch ist inzwischen entschieden oder zurückgezogen. Nichts geändert.");
+          return;
+        }
+        const p0 = (m0.personen || []).find((x) => x.id === w0.personId);
+        if (ja && !(p0 && imDienstZeitraum(p0, w0.von, w0.bis))) {
+          melde("Die Person ist in diesem Zeitraum nicht beschäftigt. Nichts geändert.");
+          return;
+        }
+        if (ja && !wahl) {
+          if (!wunschBestaetigt(k, id, ja)) return;
+          if (erstFragen({ wunschId: id, pid: w0.personId, art: "urlaub", von: w0.von, bis: w0.bis })) return;
+        }
+        const gewaehlt = ((wahl && wahl.freigeben) || []).filter((z) => !vorGestern(z.tag));
+        return mitFreigabeSchreiben(k, (m) => {
+          if (!m.urlaubsrunde || !Array.isArray(m.urlaubsrunde.wuensche)) return m;
+          const w = m.urlaubsrunde.wuensche.find((x) => x.id === id);
+          if (!w || w.status !== "offen") { melde("Der Wunsch ist inzwischen entschieden oder zurückgezogen. Nichts geändert."); return m; }
+          const p = (m.personen || []).find((x) => x.id === w.personId);
+          if (ja && !(p && imDienstZeitraum(p, w.von, w.bis))) { melde("Die Person ist in diesem Zeitraum nicht beschäftigt. Nichts geändert."); return m; }
+          const wer = p ? p.nachname : "Unbekannt";
+          let next = { ...m, urlaubsrunde: { ...m.urlaubsrunde,
+            wuensche: m.urlaubsrunde.wuensche.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x),
+            vorjahrZurueck: ja ? (m.urlaubsrunde.vorjahrZurueck || []).filter((x) => x !== w.personId)
+              : [...new Set([...(m.urlaubsrunde.vorjahrZurueck || []), w.personId])] },
+            nachrichten: [baueMitteilung(m, w.personId, "antragEntschieden", `Urlaubswunsch ${ja ? "zugesagt" : "abgesagt"}`,
+              `${fDatum(w.von)} bis ${fDatum(w.bis)}${ja ? "" : " · du hast bei der nächsten Runde Vorrang"}`, "antraege"),
+              ...(m.nachrichten || [])].filter(behalten) };
+          if (ja) next = { ...next, abwesenheiten: [...(next.abwesenheiten || []),
+            { id: uid("a"), personId: w.personId, art: "urlaub", von: w.von, bis: w.bis, notiz: "aus der Jahresrunde" }] };
+          melde(ja ? `Zugesagt und eingetragen: ${wer}.` : `Abgesagt — ${wer} erhält Vorrang bei der nächsten Runde.`);
+          return next;
+        }, gewaehlt, "Urlaubswunsch entschieden");
+      },
 
   };
 }

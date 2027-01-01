@@ -69,6 +69,7 @@ import { warteSchluessel as zustellWarteSchluessel, statusSchluessel as zustellS
 import { ausfallketteZusammen, ausfallketteVerwerfen, eigeneEinheit, schichtBereich } from "../server/lib/rechte.mjs";
 import { aktivePerson } from "../server/lib/personengueltig.mjs";
 import { AusfallketteLeitstand } from "../src/ansichten/automatisierung/AusfallketteLeitstand.jsx";
+import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
 
 const DATUM = "2099-05-15";
 const JETZT = new Date("2099-05-10T08:00:00Z");
@@ -810,17 +811,22 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
       extra: { nachbesetzungsketten: [{ id: "dead-1", datum: DATUM, dienstId: "F", status: "WARTET_ANTWORT" }] },
     });
     const sitzOhne = { mandant: mOhneParallel, rolle: "planer", person: { id: "p1", rolle: "planer", bereich: "ALLE" } };
-    const htmlLeer = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzOhne }));
-    expect(htmlLeer).not.toContain("dead-1");
-    expect(htmlLeer).toContain("Keine automatische Kette aktiv");
+    auswertungSchalterSetzen({ ausfallketteMaster: true });
+    try {
+      const htmlLeer = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzOhne }));
+      expect(htmlLeer).not.toContain("dead-1");
+      expect(htmlLeer).toContain("Keine automatische Kette aktiv");
 
-    const ketteOffen = { id: "ak-ui-1", datum: DATUM, dienstId: "F", status: "WARTET_ANTWORT", modus: "sequenziell", verlauf: [] };
-    const htmlOhneBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzOhne, initialKetten: [ketteOffen] }));
-    expect(htmlOhneBtn).not.toContain("Notfall parallel öffnen");
+      const ketteOffen = { id: "ak-ui-1", datum: DATUM, dienstId: "F", status: "WARTET_ANTWORT", modus: "sequenziell", verlauf: [] };
+      const htmlOhneBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzOhne, initialKetten: [ketteOffen] }));
+      expect(htmlOhneBtn).not.toContain("Notfall parallel öffnen");
 
-    const mMitParallel = basisBetrieb({ akKonfig: { an: true, freigabeRef: "FG-1", ...ZP_TEST, notfallParallel: true } });
-    const sitzMit = { mandant: mMitParallel, rolle: "planer", person: { id: "p1", rolle: "planer", bereich: "ALLE" } };
-    const htmlMitBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzMit, initialKetten: [ketteOffen] }));
-    expect(htmlMitBtn).toContain("Notfall parallel öffnen");
+      const mMitParallel = basisBetrieb({ akKonfig: { an: true, freigabeRef: "FG-1", ...ZP_TEST, notfallParallel: true } });
+      const sitzMit = { mandant: mMitParallel, rolle: "planer", person: { id: "p1", rolle: "planer", bereich: "ALLE" } };
+      const htmlMitBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzMit, initialKetten: [ketteOffen] }));
+      expect(htmlMitBtn).toContain("Notfall parallel öffnen");
+    } finally {
+      auswertungSchalterSetzen(null);
+    }
   });
 });

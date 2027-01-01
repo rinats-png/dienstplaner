@@ -45,8 +45,8 @@ export function Verteilung({ sitz, ym }) {
   const spanne = (f) => {
     const z = v.zeilen;
     if (!z.length) return 0;
-    let max = 0, min = 0;
-    for (let i = 0; i < z.length; i += 1) {
+    let max = z[0][f], min = z[0][f];
+    for (let i = 1; i < z.length; i += 1) {
       const val = z[i][f];
       if (val > max) max = val;
       if (val < min) min = val;
@@ -154,7 +154,7 @@ export function Verteilung({ sitz, ym }) {
           </div>);
       })()}
       <Card>
-        <CardHead right={<Lab>Abweichung vom Mittel</Lab>}>Wochenendnächte je Person</CardHead>
+        <CardHead right={<Lab>{v.zeilen.length > 24 ? `erste 24 von ${v.zeilen.length} Personen · Abweichung` : "Abweichung vom Mittel"}</Lab>}>Wochenendnächte je Person</CardHead>
         <div role="region" aria-label="Wochenendnächte je Person, blätterbar" tabIndex={0} style={{ padding: "22px 24px 18px", maxHeight: 420, overflowY: "auto" }}>
           <AbweichungsDiagramm zeilen={v.zeilen.slice(0, 24).map((z) => ({ ...z, abwWeNacht: z.abw.weNacht }))}
             wert="abwWeNacht" name={(z) => `${z.person.nachname}, ${z.person.vorname}`} />
@@ -167,7 +167,7 @@ export function Verteilung({ sitz, ym }) {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(280px,100%),1fr))", gap: 28 }}>
           {spalten.slice(0, 4).map(([f, l]) => (
             <div key={f}>
-              <Lab style={{ marginBottom: 10 }}>{l}</Lab>
+              <Lab style={{ marginBottom: 10 }}>{v.zeilen.length > 14 ? `${l} (erste 14 von ${v.zeilen.length})` : l}</Lab>
               <AbweichungsDiagramm wert="abw" name={(z) => z.nm}
                 zeilen={v.zeilen.slice(0, 14).map((z) => ({
                   nm: `${z.person.nachname}, ${z.person.vorname}`, abw: z.abw[f] }))} />

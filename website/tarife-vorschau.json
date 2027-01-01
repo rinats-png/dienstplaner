@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der Preisversion 2026-12-24 (BE-02 auf Basis PREISARCHITEKTUR 2027, server/lib/preise.mjs / website/preise.json). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
+  "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der Preisversion 2026-12-24 (erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
   "status": "geplant",
   "preisversion": "2026-12-24",
   "buchungAktiv": false,
@@ -72,11 +72,151 @@
     "aufAnfrage": true,
     "hinweis": "ab 1.299 €/Mon., Preis auf Anfrage ab 501 aktiven Mitarbeitenden (ohne öffentliche Staffeln)."
   },
-  "intelligence": [
-    { "id": "intelligence", "name": "Intelligence", "preis": 19, "credits": 1000, "einheiten": 1000 },
-    { "id": "plus", "name": "Intelligence Plus", "preis": 39, "credits": 2500, "einheiten": 2500 },
-    { "id": "max", "name": "Intelligence Max", "preis": 89, "credits": 5000, "einheiten": 5000 }
+  "pakete": [
+    {
+      "id": "pflegeeinrichtungen",
+      "preis": 49,
+      "kategorie": "standard",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": [],
+      "aliasVon": "pflege"
+    },
+    {
+      "id": "ambulante_pflege",
+      "preis": 49,
+      "kategorie": "standard",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": []
+    },
+    {
+      "id": "pflege",
+      "preis": 49,
+      "kategorie": "standard",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": [],
+      "aliasFuer": "pflegeeinrichtungen"
+    },
+    {
+      "id": "sicherheit",
+      "preis": 99,
+      "kategorie": "professional",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": []
+    },
+    {
+      "id": "industrie",
+      "preis": 99,
+      "kategorie": "professional",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": []
+    },
+    {
+      "id": "logistik",
+      "preis": 99,
+      "kategorie": "professional",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": []
+    },
+    {
+      "id": "werk_objektschutz",
+      "preis": 99,
+      "kategorie": "professional",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": []
+    },
+    {
+      "id": "komplexe_wechselschicht",
+      "preis": 99,
+      "kategorie": "professional",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "enthaelt": []
+    },
+    {
+      "id": "krankenhaus",
+      "preis": 149,
+      "kategorie": "specialized",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "anrechnung": 99,
+      "enthaelt": [
+        "pflegeeinrichtungen",
+        "pflege"
+      ],
+      "aliasVon": "klinik"
+    },
+    {
+      "id": "klinik",
+      "preis": 149,
+      "kategorie": "specialized",
+      "stufe": "buchbar",
+      "alsPreis": true,
+      "anrechnung": 99,
+      "enthaelt": [
+        "pflegeeinrichtungen",
+        "pflege"
+      ],
+      "aliasFuer": "krankenhaus"
+    }
   ],
-  "creditZusatzpaket": { "id": "zusatz_500", "preis": 15, "credits": 500, "einheiten": 500 },
+  "support": [
+    {
+      "id": "standard",
+      "name": "Standard",
+      "preis": 0,
+      "reaktionsziel": "2 Werktage",
+      "aktiv": true
+    },
+    {
+      "id": "premium",
+      "name": "Premium",
+      "preis": 149,
+      "reaktionsziel": "1 Werktag",
+      "aktiv": true
+    },
+    {
+      "id": "priority",
+      "name": "Priority",
+      "preis": 349,
+      "reaktionsziel": "4 Geschäftsstunden",
+      "aktiv": false
+    }
+  ],
+  "intelligence": [
+    {
+      "id": "intelligence",
+      "name": "Intelligence",
+      "preis": 19,
+      "credits": 1000,
+      "einheiten": 1000
+    },
+    {
+      "id": "plus",
+      "name": "Intelligence Plus",
+      "preis": 39,
+      "credits": 2500,
+      "einheiten": 2500
+    },
+    {
+      "id": "max",
+      "name": "Intelligence Max",
+      "preis": 89,
+      "credits": 5000,
+      "einheiten": 5000
+    }
+  ],
+  "creditZusatzpaket": {
+    "id": "zusatz_500",
+    "preis": 15,
+    "credits": 500,
+    "einheiten": 500
+  },
   "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden: CENTRIC Individual (ab 1.299 €/Mon., Preis auf Anfrage). Zusätzliche Standorte 49 €, Zusatz-Planer 29 €, Zusatz-Betriebsleiter 39 € netto/Monat zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland)."
 }

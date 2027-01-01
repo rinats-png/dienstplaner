@@ -53,7 +53,7 @@ export function ZeitnachweisKarte({ sitz, m, p, ym, akt, start = false }) {
               <thead><tr><th scope="col">Tag</th><th scope="col">Dienst</th><th scope="col">Zeit</th><th scope="col" style={{ textAlign: "right" }}>Pause</th>
                 <th scope="col" style={{ textAlign: "right" }}>Dauer</th><th scope="col" style={{ textAlign: "right" }}>Zählt</th><th scope="col">Status</th></tr></thead>
               <tbody>{zeilen.map((z) => (
-                <tr key={z.datum} data-tag={z.datum}>
+                <tr key={z.art === "sondereinsatz" ? `se:${z.id || z.datum}` : z.datum} data-tag={z.datum}>
                   <td style={{ fontWeight: 600, ...NUM }}>{z.tag}
                     {z.hinweis && <div style={{ fontSize: 12, fontWeight: 400, color: z.lang ? C.warn : C.dim, marginTop: 3 }}>{z.hinweis}</div>}</td>
                   <td data-label="Dienst">{z.bezeichnung}</td>

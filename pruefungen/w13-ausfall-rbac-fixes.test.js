@@ -148,12 +148,21 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
       anfragen: [
         svGenehmigt,
         { ...svOffen, status: "zurueckgezogen" },
-        { ...maOffen, status: "genehmigt", antwort: "ok" },
+        { ...maOffen, status: "genehmigt", antwort: "ok", freigaben: [{ von: "Sven Schicht", zeit: `${HEUTE} 10:00` }] },
       ],
     }, sitz);
     expect(ok.ok).toBe(true);
     expect(ok.mandant.anfragen.find((a) => a.id === "sv-open").status).toBe("zurueckgezogen");
     expect(ok.mandant.anfragen.find((a) => a.id === "ma-open").status).toBe("genehmigt");
+
+    // S2-04: mehrstufige Genehmigung (schulung = 2) lässt sich nicht mit 0 oder 1 Freigabe genehmigen
+    const schulungOffen = {
+      id: "ma-sch", typ: "abwesenheit", art: "schulung", personId: "ma1", von: D3, bis: D3,
+      status: "offen", erstellt: `${HEUTE}T06:00:00.000Z`,
+    };
+    const mSch = { ...m, anfragen: [svGenehmigt, svOffen, maOffen, schulungOffen] };
+    expect(einheitZusammen(mSch, { ...mSch, anfragen: [svGenehmigt, svOffen, maOffen, { ...schulungOffen, status: "genehmigt", freigaben: [{ von: "Sven Schicht", zeit: `${HEUTE} 10:00` }] }] }, sitz).ok).toBe(false);
+    expect(einheitZusammen(mSch, { ...mSch, anfragen: [svGenehmigt, svOffen, maOffen, { ...schulungOffen, status: "genehmigt" }] }, sitz).ok).toBe(false);
   });
 
   it("P1-1c: tauschZustimmungFehler blockiert Änderungen an typ/personId/partnerId/dienstId/von/bis/status eines bereits genehmigten Tauschs", () => {
@@ -183,6 +192,8 @@ describe("W13-B Ausfallmanagement RBAC & Integritäts-Fixes", () => {
     expect(tauschZustimmungFehler(m, {
       ...m, anfragen: [{ ...m.anfragen[0], status: "offen" }],
     }, "pl")).toMatch(/genehmigt/);
+    // S2-17: Löschen eines bereits genehmigten Tauschs wird blockiert
+    expect(tauschZustimmungFehler(m, { ...m, anfragen: [] }, "pl")).toMatch(/löschen/);
     expect(tauschZustimmungFehler(m, m, "pl")).toBeNull();
   });
 

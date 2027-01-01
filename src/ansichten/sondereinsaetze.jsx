@@ -143,7 +143,7 @@ export function Sondereinsaetze({ sitz, akt }) {
   return (
     <div className="plan-kompakt se-kompakt">
       <H1 rubrik="Planung"
-        sub="Einsätze außerhalb des Regelplans: Veranstaltungen, zusätzlicher Objektschutz, Begleitungen. Mit eigener Kostenstelle, weil sie gesondert berechnet werden."
+        sub="Einsätze außerhalb des Regelplans: Veranstaltungen, zusätzlicher Objektschutz, Begleitungen. Mit eigener Kostenstelle, weil sie gesondert berechnet werden. Sie erscheinen getrennt im Zeitnachweis (nicht im Regelarbeitszeitkonto)."
         right={darfAendern && <Btn kind="primary" className="mit-plus" onClick={() => oeffneNeu(null)}>
           Einsatz anlegen</Btn>}>
         Sondereinsätze</H1>
@@ -162,7 +162,7 @@ export function Sondereinsaetze({ sitz, akt }) {
       <div>
       {liste.length === 0 ? (
         <Card><Leer titel="Noch keine Sondereinsätze" symbol="stern"
-          text="Zum Beispiel ein Sommerfest, eine Begleitung zum Facharzt oder eine Zusatzwache. Die Stunden erscheinen getrennt im Nachweis."
+          text="Zum Beispiel ein Sommerfest, eine Begleitung zum Facharzt oder eine Zusatzwache. Die Stunden erscheinen getrennt im Zeitnachweis (nicht im Regelarbeitszeitkonto)."
           aktion={darfAendern && <Btn kind="primary" onClick={() => oeffneNeu(null)}>Ersten Einsatz anlegen</Btn>} /></Card>
       ) : (
         <Card>

@@ -208,12 +208,15 @@ export function AbrechnungDashboard({
   const headersRef = useRef(headers);
   headersRef.current = headers;
 
+  const anzeigeStichtag = typeof stichtag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(stichtag) ? stichtag : "";
+
   const laden = useCallback(async () => {
     if (istDemo || hatQuelle) return;
     setLadeStatus("laedt");
     setFehler(null);
     try {
-      const res = await fetch(`${effApiBase}/uebersicht`, {
+      const qs = anzeigeStichtag ? `?stichtag=${encodeURIComponent(anzeigeStichtag)}` : "";
+      const res = await fetch(`${effApiBase}/uebersicht${qs}`, {
         headers: sitzungsKopf(headersRef.current),
         credentials: "same-origin",
       });
@@ -227,7 +230,7 @@ export function AbrechnungDashboard({
       setLadeStatus("fehler");
       setFehler((e && e.message) || "Abrechnungs-Dashboard konnte nicht geladen werden.");
     }
-  }, [istDemo, hatQuelle, effApiBase]);
+  }, [istDemo, hatQuelle, effApiBase, anzeigeStichtag]);
 
   useEffect(() => {
     if (!istDemo && !hatQuelle) laden();
@@ -237,7 +240,6 @@ export function AbrechnungDashboard({
   const hatDaten = hatQuelle || zustand !== null;
   const sperren = ansicht.sperren;
   const liveGesperrt = istLiveGesperrt(sperren);
-  const anzeigeStichtag = typeof stichtag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(stichtag) ? stichtag : "";
 
   return (
     <Card className="c15-abr-karte" aria-busy={ladeStatus === "laedt" ? "true" : undefined}>

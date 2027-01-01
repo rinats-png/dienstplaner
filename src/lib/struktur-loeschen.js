@@ -13,16 +13,17 @@ const liste = (x) => (Array.isArray(x) ? x : []);
 /**
  * Was ein Entfernen der Qualifikation betrifft.
  * @param {any} m Betrieb @param {string} id Kennung der Qualifikation
- * @returns {{ name: string, personen: number, dienstarten: number, nachweise: number, s34a: boolean } | null} null: unbekannt
+ * @returns {{ name: string, personen: number, dienstarten: number, aufgaben: number, nachweise: number, s34a: boolean } | null} null: unbekannt
  */
 export function qualLoeschFolgen(m, id) {
   const q = liste(m && m.qualifikationen).find((x) => x && String(x.id) === String(id));
   if (!q) return null;
   const personen = liste(m.personen).filter((p) => p && !p.anonym && liste(p.qualifikationen).some((x) => String(x) === String(id))).length;
   const dienstarten = liste(m.dienstarten).filter((d) => d && d.mindestQual && Number(d.mindestQual[id]) > 0).length;
+  const aufgaben = liste(m.aufgaben).filter((a) => a && a.qualifikationId !== null && a.qualifikationId !== undefined && String(a.qualifikationId) === String(id)).length;
   const nachweise = liste(m.personen).filter((p) => p && liste(p.qualNachweise)
     .some((n) => n && String(n.qualId) === String(id) && (n.vorhanden === true || n.ablauf || String(n.datei || "").trim()))).length;
-  return { name: String(q.name || q.kurz || id), personen, dienstarten, nachweise, s34a: S34A_MARKEN.includes(q.s34a) };
+  return { name: String(q.name || q.kurz || id), personen, dienstarten, aufgaben, nachweise, s34a: S34A_MARKEN.includes(q.s34a) };
 }
 
 /** Der Satz der Rückfrage vor dem Entfernen. */
@@ -31,6 +32,7 @@ export function qualLoeschText(f) {
   const teile = [];
   if (f.personen) teile.push(`sie wird bei ${z(f.personen, "Person", "Personen")} entfernt`);
   if (f.dienstarten) teile.push(`sie entfällt als Mindestanforderung in ${z(f.dienstarten, "Dienstart", "Dienstarten")}`);
+  if (f.aufgaben) teile.push(`sie entfällt als Zuordnung in ${z(f.aufgaben, "Aufgabe", "Aufgaben")}`);
   return [`Die Qualifikation „${f.name}" entfernen?`,
     teile.length ? `Folgen: ${teile.join("; ")}. Die Planung und die Prüfung rechnen danach ohne sie.` : "Sie ist keiner Person und keiner Dienstart zugeordnet.",
     f.nachweise ? `Gespeicherte Nachweise von ${z(f.nachweise, "Person", "Personen")} bleiben als Daten erhalten, sind aber nicht mehr zu sehen.` : "",

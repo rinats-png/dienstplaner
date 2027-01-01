@@ -186,10 +186,16 @@ export function aktionenBetrieb(k) {
       loescheQual: (id) => {
         const folgen = qualLoeschFolgen(sitz && sitz.mandant, id);
         const ausfuehren = () => {
-          mUpd((m) => ({ ...m, qualifikationen: m.qualifikationen.filter((q) => q.id !== id),
+          mUpd((m) => ({
+            ...m,
+            qualifikationen: m.qualifikationen.filter((q) => q.id !== id),
             personen: m.personen.map((p) => ({ ...p, qualifikationen: p.qualifikationen.filter((x) => x !== id) })),
-            dienstarten: m.dienstarten.map((d) => { const mq = { ...d.mindestQual }; delete mq[id]; return { ...d, mindestQual: mq }; }) }), "Qualifikation gelöscht");
-          melde(folgen ? `Die Qualifikation „${folgen.name}" wurde entfernt${folgen.personen ? ` (bei ${folgen.personen} ${folgen.personen === 1 ? "Person" : "Personen"})` : ""}.` : "Die Qualifikation wurde entfernt.");
+            dienstarten: m.dienstarten.map((d) => { const mq = { ...d.mindestQual }; delete mq[id]; return { ...d, mindestQual: mq }; }),
+            ...(Array.isArray(m.aufgaben)
+              ? { aufgaben: m.aufgaben.map((a) => (a && a.qualifikationId !== null && a.qualifikationId !== undefined && String(a.qualifikationId) === String(id) ? { ...a, qualifikationId: null } : a)) }
+              : {}),
+          }), "Qualifikation gelöscht");
+          melde(folgen ? `Die Qualifikation „${folgen.name}" wurde entfernt${folgen.personen ? ` (bei ${folgen.personen} ${folgen.personen === 1 ? "Person" : "Personen"})` : ""}${folgen.aufgaben ? ` (aus ${folgen.aufgaben} ${folgen.aufgaben === 1 ? "Aufgabe" : "Aufgaben"} gelöst)` : ""}.` : "Die Qualifikation wurde entfernt.");
         };
         if (folgen && rueckfrageVerfuegbar()) {
           return mitBestaetigung(qualLoeschText(folgen),

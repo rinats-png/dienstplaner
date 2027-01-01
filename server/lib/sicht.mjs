@@ -1015,7 +1015,10 @@ export const BETRIEB = {
 
   /* Der Plan selbst. */
   abweichungen: [R(planOhneEntwurf), R(brPlanOhneEntwurf)], planstaende: [VOLL, VOLL], freigaben: [VOLL, VOLL],
-  unterschreitungen: [R(unterschreitungenOhneEntwurf), R(unterschreitungenOhneEntwurf)], belegung: [VOLL, VOLL], therapie: [VOLL, VOLL],
+  /* Patientenbelegung und Therapieminuten (S2-21): Beschäftigte erhalten keine Stationsbelegung;
+     die Schichtverantwortung sieht nur die eigene, nutzbare Einheit (SCHICHT unten); der Betriebsrat
+     behält die betriebliche Aggregatsicht ohne Personenbezug (BR_GELTUNG_REGELN). */
+  unterschreitungen: [R(unterschreitungenOhneEntwurf), R(unterschreitungenOhneEntwurf)], belegung: [WEG, VOLL], therapie: [WEG, VOLL],
   aushang: [VOLL, VOLL],
   standorte: [R(standorte), R(standorte)],
   /* Einsatzorte (WP-20): Koordinaten und Umkreis gehen nur an Planung und Leitung; ob ein Stempel am
@@ -1703,12 +1706,21 @@ const schichtNotizen = (w, ctx) => objektFilter(w, (k, v) => {
   return sichtbar.length ? sichtbar : undefined;
 });
 
+/* Schlüsselformat „einheitId|…“ (belegung, therapie): nur die eigene, nutzbare Einheit (nie Pool, nie fremd, nie ohne Einheit). */
+const schichtEigeneEinheitSchluessel = (w, ctx) => (
+  eigeneEinheitNutzbar(ctx.eigene, ctx.pool)
+    ? objektFilter(w, (k, v) => (String(k).split("|")[0] === String(ctx.eigene) ? v : undefined))
+    : {}
+);
+
 /** Je Betriebsfeld die Regel für die Schichtverantwortung. Ausgangspunkt
     ist die Spalte der Beschäftigten, wo sie Vollständiges oder nichts
     vorsieht; personenbezogene Sammlungen haben eigene Regeln. */
 export const SCHICHT = Object.fromEntries(Object.entries(BETRIEB).map(([feld, [ma]]) => [feld, ma]));
 Object.assign(SCHICHT, {
   personen: "personen",
+  belegung: R(schichtEigeneEinheitSchluessel),
+  therapie: R(schichtEigeneEinheitSchluessel),
   einheiten: R((w, c) => einheitenBedarfNurEigene(w, c.eigene)),
   /* Fall B (Koordinatorentscheidung): Marker für den eigenen Bereich und für Springer/Pool am Tag. */
   einsatzbereiche: R((w, c) => einsatzbereicheSchichtSicht(w, { eigene: c.eigene, ich: c.ich,

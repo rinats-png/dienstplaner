@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import { H1, Card, CardHead, Lab, Leer, klickbar, Pill } from "../ui/bausteine.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
+import { einheitAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { fKurz, heute, DOW } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -36,7 +37,8 @@ export function Bereitschaft({ sitz, akt, oeffneTag }) {
       <Card>
         <CardHead right={<Lab>Erreichbar und Rückfallebene</Lab>}>Die nächsten drei Wochen</CardHead>
         {plan.tage.map((t, i) => {
-          const fei = feiertag(t.datum, m.bundesland);
+          const p0 = t.eintraege.flatMap((x) => x.personen || [])[0] || null;
+          const fei = feiertag(t.datum, landFuerEinheit(m, p0 ? einheitAm(p0, t.datum) : ((sitz.person && sitz.person.bereich && sitz.person.bereich !== "ALLE") ? sitz.person.bereich : (Array.isArray(m.einheiten) && m.einheiten.length === 1 && m.einheiten[0] ? m.einheiten[0].id : undefined))));
           return (
             /* WP-40 (WCAG 2.5.3): kein eigener Name; die Zeile heißt, was sichtbar in ihr steht (Tag, Einträge). */
             <div key={t.datum} className="row" {...klickbar(() => oeffneTag(t.datum))}

@@ -26,7 +26,7 @@ import { mehrarbeitText } from "../src/lib/planer-bericht.js";
 import { planerMehrarbeitZustand } from "../src/lib/planer-oberflaeche.js";
 import { grenzeUrteil, grenzeVon, grenzenVon, grenzenText, zeitkontenSumme } from "../src/lib/zeitkonten.js";
 import { jahresuebersichtSumme } from "../src/lib/jahresuebersicht.js";
-import { ausgleichBedarf, tagesaufgaben } from "../src/lib/fachlogik.js";
+import { ausgleichBedarf, ausgleichTage, tagesaufgaben } from "../src/lib/fachlogik.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { KontoregelnFelder, kontoGrenzeHartEingabe } from "../src/ansichten/regelwerk.jsx";
@@ -256,6 +256,21 @@ describe("5. Konto und Anzeige", () => {
       expect(a0.ueberHart).toBe(Math.round((a0.kto - 60) * 10) / 10);
       expect(a1).toMatchObject({ hart: 60, ueberHart: 0, faellig: true });          // über der Warnschwelle, unter der harten Grenze
       expect(a2).toMatchObject({ hart: 60, ueberHart: 0, faellig: false });
+    });
+    const mOhneIst = betrieb({ hart: 60 });
+    mOhneIst.sichtIstDaten = { umfang: "eigene", person: "fremd" };
+    mitTagesdatum("2027-03-01", () => {
+      expect(ausgleichBedarf(mOhneIst, mOhneIst.personen[0], YM)).toMatchObject({
+        kto: null, ueber: null, schichten: null, faellig: false, nichtVerfuegbar: true, hart: 60, ueberHart: null,
+      });
+    });
+    const mOffen = betrieb();
+    mOffen.dienstarten = [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }];
+    mOffen.abweichungen = { "p00|2027-03-01": "F" };
+    mitTagesdatum("2027-03-01", () => {
+      expect(ausgleichTage(mOffen, mOffen.personen[0], "2027-03-01", 1)).toEqual([
+        { datum: "2027-03-01", dienstId: "F", puffer: null, moeglich: false },
+      ]);
     });
   });
   it("Aufgaben des Tages: Überschreitung der harten Grenze dringend und eigens genannt, Warnschwelle bleibt Hinweis", () => {

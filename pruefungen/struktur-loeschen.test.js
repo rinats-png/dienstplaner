@@ -105,9 +105,12 @@ function betrieb() {
 }
 
 describe("Folgen und Text der Rückfrage", () => {
-  it("zählt Personen, Dienstarten mit Anforderung > 0 und Personen mit gespeichertem Nachweis", () => {
-    expect(qualLoeschFolgen(betrieb(), "q1")).toEqual({ name: "Ersthelfer", personen: 2, dienstarten: 1, nachweise: 0, s34a: false });
-    expect(qualLoeschFolgen(betrieb(), "q2")).toEqual({ name: "Sachkunde", personen: 1, dienstarten: 0, nachweise: 1, s34a: true });
+  it("zählt Personen, Dienstarten mit Anforderung > 0, Aufgaben und Personen mit gespeichertem Nachweis", () => {
+    expect(qualLoeschFolgen(betrieb(), "q1")).toEqual({ name: "Ersthelfer", personen: 2, dienstarten: 1, aufgaben: 0, nachweise: 0, s34a: false });
+    expect(qualLoeschFolgen(betrieb(), "q2")).toEqual({ name: "Sachkunde", personen: 1, dienstarten: 0, aufgaben: 0, nachweise: 1, s34a: true });
+    const mitAufgabe = { ...betrieb(), aufgaben: [{ id: "auf1", name: "Brandschutz", qualifikationId: "q1" }, { id: "auf2", name: "Andere", qualifikationId: "q2" }] };
+    expect(qualLoeschFolgen(mitAufgabe, "q1").aufgaben).toBe(1);
+    expect(qualLoeschText(qualLoeschFolgen(mitAufgabe, "q1"))).toContain("in 1 Aufgabe");
     expect(qualLoeschFolgen(betrieb(), "gibt-es-nicht")).toBeNull();
   });
   it("anonymisierte Personen zählen nicht mit", () => {
@@ -164,6 +167,14 @@ describe("Aktion loescheQual", () => {
     const t = aufbau();
     t.akt.loescheQual("q1");
     expect(t.m.qualifikationen.map((q) => q.id)).toEqual(["q2"]);
+  });
+  it("SI-07: setzt m.aufgaben[].qualifikationId beim Entfernen sauber auf null statt verwaister ID", () => {
+    let m = { ...betrieb(), aufgaben: [{ id: "auf1", name: "Ersthilfe", qualifikationId: "q1" }, { id: "auf2", name: "Wache", qualifikationId: "q2" }] };
+    const meldungen = [];
+    const akt = aktionenBetrieb({ mUpd: (f) => { m = f(m); }, melde: (t) => meldungen.push(t), sitz: { mandant: m }, ref: {}, serverstandNachladen: async () => null });
+    akt.loescheQual("q1");
+    expect(m.aufgaben).toEqual([{ id: "auf1", name: "Ersthilfe", qualifikationId: null }, { id: "auf2", name: "Wache", qualifikationId: "q2" }]);
+    expect(meldungen[0]).toContain("aus 1 Aufgabe gelöst");
   });
 });
 

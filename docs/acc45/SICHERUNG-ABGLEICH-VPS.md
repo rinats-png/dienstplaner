@@ -1,6 +1,6 @@
 # Sicherungsskripte auf dem VPS abgleichen: fd9dea35 → acc45/steuerung-archiv (W42)
 
-Stand: 04.12.2026. Ablaufblatt für den Koordinator. Es werden nur `gemeinsam.sh`, `sicherung-ausser-haus.sh` und
+Stand: 04.12.2026 (historisches W42-Ablaufblatt für `fd9dea35 → 1530f4f3`; Doku-Paritätsvermerk Stand `01.01.2027` / Wave 39: Sperren-Koordination, aktuelle 6-Bücher-Liste und historischer Charakter der `1530f4f3`-Prüfsummen ergänzt). Ablaufblatt für den Koordinator. Es werden nur `gemeinsam.sh`, `sicherung-ausser-haus.sh` und
 `widerrufbuch-sicherung.sh` ersetzt, die Konfiguration bleibt, wie sie ist. Es wird kein Schalter gesetzt, kein Schlüssel
 angelegt und keine Aufbewahrung umgestellt. S-6 (Verschlüsselung), S-2 (Aufbewahrung), die Höchstalter aus W13 und die
 Löschbuch-Schalter bleiben aus. Über sie entscheidet der Betreiber.
@@ -46,7 +46,7 @@ Der Nachweis steht im Abschnitt „Lokaler Gleichlauf“.
 | `sicherung-ausser-haus.sh`: `status.json` mit `lokal` und `rueckweg` | Immer, Werte `klartext` und `aus` | Gering. Der Server liest `letzte-erfolgreiche.json`, und die ist unverändert. |
 | `sicherung-ausser-haus.sh`: Ergebnis `warnung` mit Ping an `/fail` | Kommt nur nach einem Fehler in 6a oder 0a vor, also nur mit Variablen. | Keins |
 | `sicherung-ausser-haus.sh`: Text des Erfolgs-Pings `…, lokal klartext` | Immer | Keins (Healthchecks wertet nur den Endpunkt aus) |
-| `widerrufbuch-sicherung.sh`: `BUECHER` um `loeschungen.json` erweitert (S-4) | Die Datei fehlt, solange das Löschbuch aus ist: je Lauf eine Hinweiszeile, sonst gleich. Gibt es die Datei, wird sie mitgesichert. | Gering |
+| `widerrufbuch-sicherung.sh`: `BUECHER` um `loeschungen.json` erweitert (S-4); nach W42 auf `HEAD` ergänzt um `ZUSATZ_BUECHER` (`betreiber-wiederherstellungen.jsonl`, `verlust-eingeloest.jsonl`) und `JSON_SET_BUECHER` (`lohnfreigabe-widerruf.json`) | In W42 fehlte `loeschungen.json`, solange das Löschbuch aus war (je Lauf eine Hinweiszeile). Auf aktuellem `HEAD` werden alle **6 Bücher** (`BUECHER` + `ZUSATZ_BUECHER` + `JSON_SET_BUECHER`) gesichert, sobald vorhanden. | Gering |
 | `widerrufbuch-sicherung.sh`: Schritt „letzte-kopie“ legt `$STATUS_VERZEICHNIS/widerrufbuch-letzte/` an (je Buch atomar per `rename`) | **Aktiv, auch ohne Variable.** Neuer Ort, wird nur geschrieben. | **Mittel, die riskanteste Änderung.** Liest der Server `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` mit dem Mount `/sicherung-status`, beginnt ab dem ersten Lauf die Rücksprungprüfung des Zustands gegen diese Kopie (Start und `/gesund`). Mit `CENTRIC_ABLOESEBUCH`≠`true` gibt es bei einem Befund nur eine Warnung in `/gesund`. Gesperrt (503) werden nur Ablösebuch und Löschbuch, beide dunkel. Vorbedingung V5. |
 | Neue Datei `kopien-verschluesseln.sh` | Wird nicht aufgerufen (nur bei `LOKAL_VERSCHLUESSELN=ja` oder `RUECKWEG_HOECHSTALTER_TAGE`) | Nicht nötig, wird **nicht** kopiert |
 | Neue Datei `restic-loeschvorschau.sh` | Wird nie automatisch aufgerufen | Nicht nötig, wird nicht kopiert |
@@ -81,7 +81,7 @@ Widerrufbuch-Lauf 1, Widerruf, Widerrufbuch-Lauf 2, `widerrufbuch-probe.sh`.
 | Gelöschtes je Lauf | gleich: Sicherung 1 und 2 entfernen je eine alte lokale Kopie (`LOKAL_BEHALTEN=2`), sonst nichts. Die `*.vor-*`-Dateien bleiben in beiden Varianten. |
 | Lokale Kopien am Ende | gleich (2 Klartext-Verzeichnisse) |
 | Logzeilen | gleich bis auf die Zeile `Hinweis: loeschungen.json fehlt` (je Widerrufbuch-Lauf) |
-| Dateibestand am Ende | gleich bis auf `status/widerrufbuch-letzte/{konto,zugang}-widerrufe.json` |
+| Dateibestand am Ende | gleich bis auf `status/widerrufbuch-letzte/{konto,zugang}-widerrufe.json` (historischer W42-Lauf `1530f4f3`; auf aktuellem `HEAD` legt `~/sicherung/widerrufbuch-letzte/` bzw. `$STATUS_VERZEICHNIS/widerrufbuch-letzte/` alle vorhandenen der 6 gesicherten Bücher inkl. `loeschungen.json`, `betreiber-wiederherstellungen.jsonl`, `verlust-eingeloest.jsonl`, `lohnfreigabe-widerruf.json` **ohne** `kopien.json` ab; erst die gesiegelte Projektion `<CENTRIC_ZUSTAND>/sicherung-status/widerrufbuch-letzte/` enthält zusätzlich das Siegel-Manifest `kopien.json` = bis zu 7 Dateien) |
 | `status.json` | gleich bis auf `"lokal":"klartext","rueckweg":"aus"` |
 | Pings (Endpunkte, Reihenfolge) | gleich, Erfolgs-Ping 16 Bytes länger (`, lokal klartext`) |
 
@@ -122,8 +122,7 @@ V2. **Keine neuen Schlüssel in der Konfiguration.** Erwartet wird eine leere Au
       ~/.config/centric-sicherung/env ~/.config/centric-sicherung/widerrufbuch.env
     grep -E '^(STATUS_VERZEICHNIS|SPERRDATEI|LOKAL_ZIEL)=' ~/.config/centric-sicherung/env ~/.config/centric-sicherung/widerrufbuch.env
 
-V3. **Kein Lauf aktiv, ruhiges Fenster.** Nicht um 02:30 UTC und nicht zur Minute des stündlichen Widerrufbuch-Laufs.
-`pgrep` muss leer bleiben:
+V3. **Kein Lauf aktiv (24/7/365 Sperren-Koordination statt Uhrzeitverbot).** Es gilt kein pauschales Uhrzeit-Sperrfenster um 02:30 UTC oder zur Minute des stündlichen Laufs; maßgeblich sind die `flock`-Sperren `lauf.lock` und `widerrufbuch.lock` (Abschnitt „Austauschen“). `pgrep` prüft vorab informativ, ob gerade ein Lauf aktiv ist:
 
     crontab -l | grep -n centric-sicherung
     pgrep -af 'sicherung-ausser-haus|widerrufbuch-(sicherung|probe)|wiederherstellung-probe'
@@ -144,9 +143,12 @@ V5. **Liest der Server die Statusdatei der Widerrufbuch-Sicherung?** Die Ausgabe
    Rücksprungprüfung des Servers. Dann wird `/gesund` vor und nach dem Abgleich angesehen (Schritt E2). Ist
    `CENTRIC_ABLOESEBUCH=true` gesetzt (erwartet 0): **abbrechen und den Betreiber fragen.**
 
-V6. **Zustand des Löschbuchs.** `loeschungen.json` fehlt, solange `CENTRIC_LOESCHBUCH` aus ist:
+V6. **Zustand der Widerrufs- und Zusatzbücher.** `loeschungen.json` fehlt, solange `CENTRIC_LOESCHBUCH` aus ist. Auf aktuellem `HEAD` umfasst die Sicherung (`deploy/sicherung/widerrufbuch-sicherung.sh`, `server/lib/widerrufbuchsicherung.mjs`) insgesamt **6 Bücher**: `zugang-widerrufe.json`, `konto-widerrufe.json`, `loeschungen.json` (3 Kern-Bücher), `betreiber-wiederherstellungen.jsonl`, `verlust-eingeloest.jsonl` und `lohnfreigabe-widerruf.json`. Weitere Dateien unter `zustand/` sind `widerrufstand-hoechststand.json`, `widerrufstand-protokoll.jsonl`, `widerrufstand-sperre.json` und `schluessel-epoche.json` (bewusst **nie** in der Widerrufbuch-Sicherung). Zu unterscheiden sind die beiden Spiegelordner: `~/sicherung/widerrufbuch-letzte/` (`$STATUS_VERZEICHNIS/widerrufbuch-letzte/`) enthält nur die bis zu 6 kopierten Bücher (**ohne** `kopien.json`), erst `<CENTRIC_ZUSTAND>/sicherung-status/widerrufbuch-letzte/` enthält zusätzlich das Siegel-Manifest `kopien.json` (bis zu 6 Bücher + `kopien.json` = bis zu 7 Dateien):
 
-    ls -l /opt/apps/centric-dienstplanung/zustand/loeschungen.json 2>&1
+    ls -l /opt/apps/centric-dienstplanung/zustand/loeschungen.json \
+      /opt/apps/centric-dienstplanung/zustand/betreiber-wiederherstellungen.jsonl \
+      /opt/apps/centric-dienstplanung/zustand/verlust-eingeloest.jsonl \
+      /opt/apps/centric-dienstplanung/zustand/lohnfreigabe-widerruf.json 2>&1
 
 V7. **Letzte Sicherung und letzte Probe grün:** `cat ~/sicherung/status.json ~/sicherung/probe-status.json ~/sicherung/widerrufbuch-status.json`
 
@@ -218,8 +220,8 @@ SHA256SUMS nachführen: nur die drei Zeilen ersetzen, alle anderen bleiben.
     printf '%s W42: gemeinsam.sh, sicherung-ausser-haus.sh, widerrufbuch-sicherung.sh auf 1530f4f3 (Vorstand .vor-%s)\n' "$TS" "$TS" >> HERKUNFT-NACHTRAG
     exec 8>&- 9>&-                                      # Sperren freigeben
 
-Zum Vergleich die erwartete Zeilenliste von `SHA256SUMS` **nach** dem Austausch. Sie gilt, wenn die Datei alle Dateien
-außerhalb von `ci/` aufführt. Pfadschreibweise und Umfang richten sich nach der Datei auf dem VPS. Neu sind nur die drei
+Zum Vergleich die erwartete Zeilenliste von `SHA256SUMS` **nach** dem historischen W42-Austausch (**Referenzstand `1530f4f3`, nicht aktueller `HEAD`** — spätere Wave-Änderungen an `gemeinsam.sh`, `sicherung-ausser-haus.sh`, `widerrufbuch-sicherung.sh`, `crontab.beispiel`, `env.beispiel` und `README.md` erzeugen abweichende Prüfsummen; die historischen W42-Werte bleiben unverändert dokumentiert). Sie gilt, wenn die Datei alle Dateien
+außerhalb von `ci/` aufführt. Pfadschreibweise und Umfang richten sich nach der Datei auf dem VPS. Neu in W42 waren nur die drei
 markierten Werte.
 
     8d1a1b57d4f86635efa37731b6e331b8703dd4aeae7a8ecd8c4e326f99643dcf  ./README.md                    (fd9dea35)
@@ -239,7 +241,7 @@ markierten Werte.
 
 ## Echte Sicherung und Wiederherstellungsprobe
 
-E1. **Sicherung außer Haus** von Hand starten (oder den Lauf um 02:30 UTC abwarten):
+E1. **Sicherung außer Haus** von Hand starten (24/7/365 möglich, solange `lauf.lock` frei ist):
 
     ~/centric-sicherung/sicherung-ausser-haus.sh; echo "Exit $?"                       # 0
     cat ~/sicherung/status.json      # ergebnis ok, schritt fertig, lokal klartext, rueckweg aus
@@ -249,13 +251,13 @@ E1. **Sicherung außer Haus** von Hand starten (oder den Lauf um 02:30 UTC abwar
    Danach das Log neben das vom Vortag legen. Gleich sein müssen die Schritte, die `forget`-Zeilen und
    `lokale Kopie entfernt` (höchstens eine).
 
-E2. Nur falls eingerichtet (Stand VPS 04.12.: **nicht eingerichtet** – keine `widerrufbuch.env`, kein Cron-Eintrag; dann E2 entfällt).
-   **Widerrufbuch-Sicherung** von Hand starten, nicht während des stündlichen Laufs. Vorher `/gesund` ansehen, wie im
+E2. Nur falls eingerichtet (historischer Stand VPS 04.12.: **nicht eingerichtet** – keine `widerrufbuch.env`, kein Cron-Eintrag; dann E2 entfällt; aktuellen VPS-Ist-Stand vorab prüfen).
+   **Widerrufbuch-Sicherung** von Hand starten (24/7/365 möglich, solange `widerrufbuch.lock` frei ist). Vorher `/gesund` ansehen, wie im
    Betriebshandbuch beschrieben:
 
     ~/centric-sicherung/widerrufbuch-sicherung.sh; echo "Exit $?"                       # 0
     cat ~/sicherung/widerrufbuch-status.json   # ergebnis ok, nachweis check+liste+rueckholung+siegel
-    ls -la ~/sicherung/widerrufbuch-letzte/    # neu: konto-widerrufe.json, zugang-widerrufe.json (0600)
+    ls -la ~/sicherung/widerrufbuch-letzte/    # W42: konto-widerrufe.json, zugang-widerrufe.json; aktueller HEAD: bis zu 6 Bücher (inkl. loeschungen.json, betreiber-wiederherstellungen.jsonl, verlust-eingeloest.jsonl, lohnfreigabe-widerruf.json), ohne kopien.json (0600); kopien.json liegt unter <CENTRIC_ZUSTAND>/sicherung-status/widerrufbuch-letzte/ (bis zu 7 Dateien)
 
    Danach `/gesund` erneut ansehen. Die Prüfung `widerrufbuchsicherung` muss stehen wie vorher. Eine Warnung
    „Rücksprung des Zustands“ oder „Kopie … nicht prüfbar“ heißt: Rückweg, Ordner beiseitelegen (siehe unten), Betreiber

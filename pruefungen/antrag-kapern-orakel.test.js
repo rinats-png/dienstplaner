@@ -311,7 +311,30 @@ function altSchichtAnfragen(a, n, { eigen, imBereich, fremdText, ichId, meinName
     const fN = Array.isArray(x.freigaben) ? x.freigaben : [];
     if (!gleich(fN.slice(0, fV.length), fV) || fN.length > fV.length + 1)
       return nein("Bestehende Freigaben eines Antrags sind nicht änderbar.");
-    const freigaben = fN.length > fV.length ? [...fV, { von: meinName, zeit: jetztText() }] : fV;
+    /* S2-04 (bewusste Änderung, nachgezogen): keine Doppel-Freigabe derselben Person, Stufenanzahl erzwingen. */
+    const STUFEN_STD = { urlaub: 1, tausch: 1, schulung: 2, sonder: 2, krank: 0, ausgleich: 1 };
+    const stufenSchluessel = vorher.art || vorher.typ;
+    const rawNoetig = Object.hasOwn(STUFEN_STD, stufenSchluessel) ? STUFEN_STD[stufenSchluessel] : 1;
+    const noetig = Number.isInteger(rawNoetig) && rawNoetig >= 0 ? rawNoetig : 1;
+    const hatVonId = (e) => e.vonId !== undefined && e.vonId !== null && String(e.vonId) !== "";
+    const bereitsFreigegeben = fV.some((e) => e && typeof e === "object"
+      && (hatVonId(e)
+        ? String(e.vonId) === ichId
+        : (meinName && typeof e.von === "string" && e.von.trim() === meinName)));
+    if (fN.length > fV.length && bereitsFreigegeben)
+      return nein("Jede Genehmigungsstufe muss von einer anderen Person erteilt werden.");
+    const eigeneFreigabe = { von: meinName, ...(ichId ? { vonId: ichId } : {}), zeit: jetztText() };
+    const freigaben = fN.length > fV.length
+      ? [...fV, eigeneFreigabe]
+      : (vorher.typ === "tausch" && noetig === 1 && fV.length === 0 && x.status === "genehmigt" && vorher.status !== "genehmigt"
+        ? [eigeneFreigabe]
+        : fV);
+    const eindeutigePersonen = new Set(freigaben.map((e) => e && typeof e === "object"
+      ? (hatVonId(e) ? `id:${e.vonId}` : typeof e.von === "string" ? `name:${e.von.trim()}` : "")
+      : "").filter((k) => k && k !== "name:")).size;
+    if (x.status === "genehmigt" && vorher.status !== "genehmigt"
+      && (freigaben.length < noetig || (noetig > 1 && eindeutigePersonen < noetig)))
+      return nein(`Für die Genehmigung sind ${noetig} Freigaben durch verschiedene Personen erforderlich.`);
     const entschieden = x.status !== vorher.status && x.status !== "offen";
     ergebnis.push({ ...vorher, status: x.status, freigaben,
       antwort: typeof x.antwort === "string" && x.antwort.length <= TEXT_MAX ? x.antwort : vorher.antwort,

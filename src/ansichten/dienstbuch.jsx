@@ -100,7 +100,7 @@ export function Dienstbuch({ sitz, akt }) {
       </Card>
         </>}
         seite={(
-          <Seitenkarte titel="Einträge nach Art" sub={`diese Woche · ${fKurz(mo)}–${fKurz(so)}`}>
+          <Seitenkarte titel="Einträge nach Art" sub={`diese Woche · ${fKurz(mo)}–${fKurz(so)} · ohne Berichtigungen`}>
             <UebersichtStil />
             <div className="uv saeulen-fest">
             <Saeulen hoehe={140} beschriftung={arten.map(([id, l]) => `${l} ${woche.filter((x) => x.art === id).length}`).join(", ")}

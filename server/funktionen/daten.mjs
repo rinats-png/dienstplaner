@@ -89,6 +89,7 @@ import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { mandantVerzugLesen } from "./zahlungsstatus.mjs";
+import { tarifwechselBuchhaltungMetadatenSpeichern } from "./tarifwechsel.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung } from "../lib/vertragsannahme.mjs";
 import { annahmeLesenVerankert, annahmeSchreibenVerankert, annahmeAnkerPfad } from "../lib/vertragsannahme-anker.mjs";
 import { vertragsannahmeAnkerWaechter } from "../lib/vertragsannahme-anker-pruef.mjs";
@@ -3491,7 +3492,7 @@ async function behandeln(req, context, ctx) {
       let { bestand, etag } = teilweg || loeschweg ? { bestand: null, etag: null } : rumpf;
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
-      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschGewaehlt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0;
+      let loeschBericht = null, loeschMandant = null, loeschGesperrt = null, loeschGewaehlt = null, loeschSperrmenge = null, loeschStandortTag = null, loeschStandortZurueck = 0, loeschPilotBestaetigtAm = null, loeschPilotClientHinweis = null;
       /* W248: nur aus der Rechnung des Servers (Löschlauf; W248b: Speicherweg, unten), nie aus der Übermittlung. */
       let serverAnonym = null;
       /* Teilweg: was der virtuelle Rumpf berührt (Kernfelder, Monate), der eigene Betrieb, die Epoche und serverseitig bereinigte Zuordnungen. */
@@ -3676,7 +3677,18 @@ async function behandeln(req, context, ctx) {
               return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden. Nichts gelöscht.", code: "VERTRAG_UNGUELTIG" }, 503);
             }
             if (prL && prL.profil) {
-              pilotRichtlinieL = { profil: prL.profil, antrag: rumpf.pilotFreigabe || {} };
+              const pfRohL = rumpf.pilotFreigabe && typeof rumpf.pilotFreigabe === "object" && !Array.isArray(rumpf.pilotFreigabe)
+                ? rumpf.pilotFreigabe : null;
+              const serverBestaetigtAm = new Date().toISOString();
+              const clientBestaetigtAm = pfRohL && typeof pfRohL.bestaetigtAm === "string"
+                && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(pfRohL.bestaetigtAm.trim())
+                ? pfRohL.bestaetigtAm.trim() : null;
+              loeschPilotBestaetigtAm = serverBestaetigtAm;
+              loeschPilotClientHinweis = clientBestaetigtAm;
+              pilotRichtlinieL = {
+                profil: prL.profil,
+                antrag: pfRohL ? { ...pfRohL, bestaetigtAm: serverBestaetigtAm } : { bestaetigtAm: serverBestaetigtAm },
+              };
             }
           }
           const l = sichtL
@@ -4425,7 +4437,12 @@ async function behandeln(req, context, ctx) {
               return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden. Nichts gelöscht.", code: "VERTRAG_UNGUELTIG" }, 503);
             }
             if (prSt && prSt.profil) {
-              const frSt = loeschfreigabePruefen(prSt.profil, rumpf.pilotFreigabe ?? {});
+              const pfStRoh = rumpf.pilotFreigabe && typeof rumpf.pilotFreigabe === "object" && !Array.isArray(rumpf.pilotFreigabe)
+                ? rumpf.pilotFreigabe : {};
+              const frSt = loeschfreigabePruefen(prSt.profil, {
+                ...pfStRoh,
+                ...(loeschPilotBestaetigtAm ? { bestaetigtAm: loeschPilotBestaetigtAm } : {}),
+              });
               if (!frSt.ok || frSt.mandantId !== loeschMandant) {
                 const codeSt = !frSt.ok ? (frSt.code || "RICHTLINIE_ABGEWIESEN") : "MANDANT_ABWEICHUNG";
                 const hinweiseSt = !frSt.ok ? [...frSt.fehler] : ["Kontaktprofil passt nicht zu diesem Betrieb."];
@@ -4787,7 +4804,7 @@ async function behandeln(req, context, ctx) {
         }
         /* WP-48.4: Pflichtprotokoll des Löschlaufs der Leitung (zusätzlich zu den Zeilen der Kette, die der heutige
            Weg auch schreibt) — nur Zahlen, keine Person, kein Tag. */
-        if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung: ${loeschBericht}${loeschGewaehlt ? ` Nur gewählt: ${loeschGewaehlt.join(", ")}.` : ""}${loeschGesperrt
+        if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung:${loeschPilotBestaetigtAm ? ` [bestätigtAm=${loeschPilotBestaetigtAm}${loeschPilotClientHinweis ? `, Client-Hinweis=${loeschPilotClientHinweis}` : ""}]` : ""} ${loeschBericht}${loeschGewaehlt ? ` Nur gewählt: ${loeschGewaehlt.join(", ")}.` : ""}${loeschGesperrt
           ? ` Zurückgehalten: ${loeschGesperrt.map((g) => `${g.kategorie} (${g.code}, ${g.anzahl})`).join(", ")}.` : ""}${loeschStandortZurueck
           ? ` Standort-Ergebnisse an ${loeschStandortZurueck} Stempeln nicht gelöscht (Prüfsumme oder Korrektur des Monats).` : ""}`.slice(0, 400), wer);
         /* Teilweg, 2.3 Schritt 7: Stand, Epoche und die Versionen nur der berührten Segmente — über die Sicht des eben
@@ -4983,6 +5000,57 @@ async function behandeln(req, context, ctx) {
               },
             });
           }
+          /* S2-03: Zurückgezogene oder durch Planänderung verfallene System-Angebote (offen → abgelehnt)
+             leiten die Ausfallkette sofort weiter statt bis fristBis zu warten. */
+          if (mAltAK && mNeuAK && Array.isArray(mAltAK.anfragen) && Array.isArray(mNeuAK.anfragen)) {
+            const altOffenSys = new Map();
+            for (const aAlt of mAltAK.anfragen) {
+              if (aAlt && aAlt.status === "offen" && istSystemAngebot(aAlt) && aAlt.id && aAlt.ketteId) {
+                altOffenSys.set(String(aAlt.id), String(aAlt.ketteId));
+              }
+            }
+            if (altOffenSys.size > 0) {
+              /** @type {Map<string, string[]>} */
+              const abgelehntJeKette = new Map();
+              for (const aNeu of mNeuAK.anfragen) {
+                if (!aNeu || aNeu.status !== "abgelehnt" || !aNeu.id) continue;
+                const kid = altOffenSys.get(String(aNeu.id));
+                if (!kid) continue;
+                if (!abgelehntJeKette.has(kid)) abgelehntJeKette.set(kid, []);
+                abgelehntJeKette.get(kid).push(String(aNeu.id));
+              }
+              if (abgelehntJeKette.size > 0) {
+                const { ketteWeiterleiten } = await import("../lib/ausfallkette-takt.mjs");
+                if (abgelehntJeKette.size > MAX_KETTEN_PRO_SPEICHERN) {
+                  await protokoll("schreiben", ks, "ausfallkette",
+                    `Ausfallkette-Weiterleitung gedeckelt (${abgelehntJeKette.size} > ${MAX_KETTEN_PRO_SPEICHERN} je Speicheraktion)`, wer).catch(() => {});
+                }
+                for (const [ketteId, anfrageIds] of [...abgelehntJeKette.entries()].slice(0, MAX_KETTEN_PRO_SPEICHERN)) {
+                  await ketteWeiterleiten({
+                    store,
+                    raum: s.bestand,
+                    mandantId: mNeuAK.id,
+                    ketteId,
+                    grund: "ablehnung",
+                    anfrageIds,
+                    jetzt: new Date(),
+                    opt: {
+                      versandAktiv: AUSFALLKETTE_AN === true,
+                      beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+                        raum: s.bestand,
+                        mandantId: mNeuAK.id,
+                        kette,
+                        jetzt: new Date(),
+                        masterAn: AUSFALLKETTE_AN,
+                        versandAktiv: AUSFALLKETTE_AN === true,
+                      }),
+                      protokoll: (zeile) => protokoll("schreiben", ks, "ausfallkette", zeile, wer),
+                    },
+                  });
+                }
+              }
+            }
+          }
         } catch {
           await protokoll("fehler", ks, "ausfallkette", "Ausfallkette-Start fehlgeschlagen").catch(() => {});
         }
@@ -4990,6 +5058,7 @@ async function behandeln(req, context, ctx) {
       if (teilweg) return mitTarifHinweis(antwort(teilAntwort), tarifHinweisPut);
       if (loeschweg) ctx.loeschlaufAusgefuehrt = true;
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
+        ...(loeschPilotBestaetigtAm ? { bestaetigtAm: loeschPilotBestaetigtAm } : {}),
         ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
         ...(loeschGewaehlt ? { gewaehlt: loeschGewaehlt } : {}),
         ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck,
@@ -8244,7 +8313,8 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Ein Tarifwechsel braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
           zweifaktor: "einrichten" }, 403);
       }
-      return await unterRaumsperre(s.bestand, async () => {
+      let syncT = null;
+      const resT = await unterRaumsperre(s.bestand, async () => {
         const mitT = await bestandLesenStreng(store, s.bestand);
         if (!mitT) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const listeT = Array.isArray(mitT.bestand.mandanten) ? mitT.bestand.mandanten : [];
@@ -8263,9 +8333,27 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kT, "konflikt", "Tarifwechsel", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
+        syncT = {
+          ausfuehrungsId: `zustimmung-${createHash("sha256").update(`${s.bestand}\n${mT.id}\n${w.eintrag.ab}\n${w.eintrag.von_tarif || ""}\n${w.eintrag.zu_tarif}\n${w.eintrag.datum}`).digest("hex").slice(0, 24)}`,
+          mandantId: mT.id,
+          raum: s.bestand,
+          vonTarif: w.eintrag.von_tarif || null,
+          zuTarif: w.eintrag.zu_tarif,
+          wirksamAb: /^\d{4}-\d{2}$/.test(w.eintrag.ab) ? `${w.eintrag.ab}-01` : w.eintrag.ab,
+          vollzogenAm: new Date().toISOString(),
+          versionId: w.eintrag.preisversion || null,
+          aktion: "tarifwechsel_zustimmung",
+        };
         await protokoll("schreiben", kT, "erfolg", `Tarifwechsel ${w.eintrag.von_tarif || "ohne Tarif"} → ${w.eintrag.zu_tarif} ab ${w.eintrag.ab} · Betrieb ${mT.id}`, wer);
         return antwort({ ok: true, tarif: w.felder.tarif, ab: w.eintrag.ab, tarifVerlauf: w.felder.tarifVerlauf, etag: ergT.stand || null });
       });
+      if (syncT) {
+        const bhErgT = await tarifwechselBuchhaltungMetadatenSpeichern(store, syncT);
+        if (!bhErgT.ok) {
+          await protokoll("schreiben", kT, "fehler", `Tarifwechsel-Buchhaltung-Sync: ${bhErgT.grund || "fehler"} · Betrieb ${syncT.mandantId}`, wer);
+        }
+      }
+      return resT;
     }
 
     if (pfad === "bereichsprotokoll-archivieren" && req.method === "POST") {
@@ -9074,6 +9162,17 @@ async function behandeln(req, context, ctx) {
           await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Übergabe: ${uePrV.code}`);
           return antwort({ fehler: "Der gewählte Export-Übergabeweg erfüllt die Richtlinie #32 nicht.", code: uePrV.code, hinweise: [...uePrV.fehler] }, 403);
         }
+        if (uePrV.modus === "verschluesseltes_archiv") {
+          await protokoll("vollausgabe", kennung(req, s), "abgewiesen", "Übergabe: ARCHIV_VERSCHLUESSELUNG_NICHT_AKTIV");
+          return antwort({
+            fehler: "Ein verschlüsselter Archiv-Download ist über GET /api/vollausgabe noch nicht verfügbar. Verschlüsselte Archive werden ausschließlich separat durch den Betreiber bereitgestellt.",
+            code: "ARCHIV_VERSCHLUESSELUNG_NICHT_AKTIV",
+            hinweise: [
+              "GET /api/vollausgabe liefert ausschließlich unverschlüsseltes JSON (Header x-centric-export-verschluesselung: unverschluesselt-json).",
+              "Für den Direkt-Download in CENTRIC bitte uebergabeModus=centric_download verwenden.",
+            ],
+          }, 409, { "x-centric-export-verschluesselung": "unverschluesselt-json" });
+        }
       }
       const va = vollausgabeBetrieb(mit.bestand, s, prV && prV.profil ? { pilotRichtlinie: { profil: prV.profil, antrag: antragV } } : undefined);
       if (va.verweigert) return antwort({ fehler: va.verweigert, ...(va.code ? { code: va.code } : {}), ...(va.fehler ? { hinweise: va.fehler } : {}) }, va.status);
@@ -9081,6 +9180,19 @@ async function behandeln(req, context, ctx) {
       if (va.modus === "sicherung" && !darf(s.rolle, "export.data")) {
         await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Schlüssel · ohne export.data · ${va.betrieb.id}`);
         return antwort({ fehler: "Dieser Schlüssel darf keine Personaldaten ausgeben." }, 403);
+      }
+      /* S3-04: Keine stille Schein-Verschlüsselung — solange kein serverseitiger Archiv-Verschlüsselungsstream
+         existiert, wird verschluesseltes_archiv (auch als Profil-Vorgabe) ehrlich mit 409 abgewiesen. */
+      if (va.uebergabe && va.uebergabe.modus === "verschluesseltes_archiv") {
+        await protokoll("vollausgabe", kennung(req, s), "abgewiesen", "Übergabe: ARCHIV_VERSCHLUESSELUNG_NICHT_AKTIV");
+        return antwort({
+          fehler: "Ein verschlüsselter Archiv-Download ist über GET /api/vollausgabe noch nicht verfügbar. Verschlüsselte Archive werden ausschließlich separat durch den Betreiber bereitgestellt.",
+          code: "ARCHIV_VERSCHLUESSELUNG_NICHT_AKTIV",
+          hinweise: [
+            "GET /api/vollausgabe liefert ausschließlich unverschlüsseltes JSON (Header x-centric-export-verschluesselung: unverschluesselt-json).",
+            "Für den Direkt-Download in CENTRIC bitte uebergabeModus=centric_download verwenden.",
+          ],
+        }, 409, { "x-centric-export-verschluesselung": "unverschluesselt-json" });
       }
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       const nachweiseV = await nachweiseLesenStreng(store, s.bestand, va.betrieb.id);
@@ -9105,7 +9217,10 @@ async function behandeln(req, context, ctx) {
         ...(va.uebergabe ? { uebergabe: va.uebergabe } : {}),
         ...(nachweiseV.length ? { einsatzNachweise: nachweiseV } : {}),
         ...(historieV.length ? { planhistorie: historieV } : {}),
-      }, 200, { "content-disposition": `attachment; filename="centric-${String(s.bestand).replace(/[^A-Za-z0-9_-]/g, "_")}-${marke}.json"` });
+      }, 200, {
+        "content-disposition": `attachment; filename="centric-${String(s.bestand).replace(/[^A-Za-z0-9_-]/g, "_")}-${marke}.json"`,
+        "x-centric-export-verschluesselung": "unverschluesselt-json",
+      });
     }
 
     /* --------------------- Sicherungsschlüssel ----------------------

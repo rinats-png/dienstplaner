@@ -177,10 +177,23 @@ describe("W13 Fix 1 (P1): freigaben-Zeitstempel-Drift blockiert Folgesaves der S
     const sitz = { rolle: "subplaner", person: "s1" };
     const mitFreigaben = (fg) => ({ ...altM, anfragen: [{ ...altM.anfragen[0], freigaben: fg }] });
 
-    // Zweite Stufe mit veralteter Zeit in [0] → erlaubt, [0] bleibt unverändert
-    const ok2 = einheitZusammen(altM, mitFreigaben([{ von: "Sven Schicht", zeit: "30.12.2026, 17:20:40" }, { von: "Sven Schicht", zeit: "30.12.2026, 17:20:47" }]), sitz);
+    // Zweite Stufe durch eine andere Person mit veralteter Zeit in [0] → erlaubt, [0] bleibt unverändert
+    const altM2 = basisMandant({
+      anfragen: [{
+        id: "an-1", personId: "a1", typ: "abwesenheit", art: "schulung", status: "offen", von: "2027-01-09", bis: "2027-01-09",
+        freigaben: [{ von: "Erst Pruefer", zeit: serverZeit }],
+      }],
+    });
+    const ok2 = einheitZusammen(altM2, {
+      ...altM2,
+      anfragen: [{ ...altM2.anfragen[0], freigaben: [{ von: "Erst Pruefer", zeit: "30.12.2026, 17:20:40" }, { von: "Sven Schicht", zeit: "30.12.2026, 17:20:47" }] }],
+    }, sitz);
     expect(ok2.ok).toBe(true);
-    expect(ok2.mandant.anfragen[0].freigaben[0]).toEqual({ von: "Sven Schicht", zeit: serverZeit });
+    expect(ok2.mandant.anfragen[0].freigaben[0]).toEqual({ von: "Erst Pruefer", zeit: serverZeit });
+
+    // S2-04: dieselbe Person darf keine zweite Genehmigungsstufe erteilen
+    const doppelt = einheitZusammen(altM, mitFreigaben([{ von: "Sven Schicht", zeit: "30.12.2026, 17:20:40" }, { von: "Sven Schicht", zeit: "30.12.2026, 17:20:47" }]), sitz);
+    expect(doppelt.ok).toBe(false);
 
     // NBSP, einstellige Felder und fehlendes Komma bleiben als gültige de-DE-Zeitstempel zulässig
     for (const z of ["30.12.2026,\u00a017:20:40", "1.1.2027, 9:05:00", "30.12.2026 00:00", "31.12.2026, 23:59:59"]) {

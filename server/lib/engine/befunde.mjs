@@ -107,7 +107,7 @@ export function pruefen(m, von, bis) {
            hängt. */
         const daAufgaben = aufgabenByDienst.get(k);
         if (daAufgaben) for (const a of daAufgaben) {
-          const u = aufgabeGedeckt(a, e.personen, (p, qid) => qualGueltig(m, p, qid));
+          const u = aufgabeGedeckt(a, e.personen, (p, qid) => qualGueltig(m, p, qid, d));
           const schwere = aufgabeSchwere(u);
           if (!schwere) continue;
           push({ art: "aufgabe", schwere, datum: d, ref: `${k}|${a.id}`,
@@ -178,6 +178,41 @@ export function pruefen(m, von, bis) {
       }
     }
     const vor = addDays(von, -10);
+    /* SI-02 ArbZG: Optionale Sondereinsätze defensiv je Person & Tag indizieren (bei leerem/fehlendem Feld: 0 Overhead). */
+    const SE_DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const SE_ZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const sonderByPerson = new Map();
+    if (Array.isArray(m.sondereinsaetze) && m.sondereinsaetze.length > 0) {
+      const seStartMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+      for (let si = 0; si < m.sondereinsaetze.length; si += 1) {
+        const s = m.sondereinsaetze[si];
+        if (!s || typeof s !== "object" || typeof s.datum !== "string" || !SE_DATUM_RE.test(s.datum)) continue;
+        if (!Array.isArray(s.zugeteilt) || s.zugeteilt.length === 0) continue;
+        const pause = typeof s.pause === "number" && Number.isFinite(s.pause) && s.pause >= 0 ? s.pause : 0;
+        const startOk = typeof s.start === "string" && SE_ZEIT_RE.test(s.start);
+        const endeOk = typeof s.ende === "string" && SE_ZEIT_RE.test(s.ende);
+        let std = 0;
+        let daSe = null;
+        const bez = typeof s.bezeichnung === "string" && s.bezeichnung.trim() ? s.bezeichnung.trim() : "Sondereinsatz";
+        if (startOk && endeOk) {
+          const sm = seStartMin(s.start);
+          let em = seStartMin(s.ende);
+          if (em <= sm) em += 1440;
+          std = Math.max(0, em - sm - pause) / 60;
+          daSe = { id: `se:${s.id || si}`, name: bez, kurz: bez.slice(0, 4) || "SE", start: s.start, ende: s.ende, pause };
+        } else if (typeof s.dauer === "number" && Number.isFinite(s.dauer) && s.dauer > 0) {
+          std = s.dauer;
+        }
+        if (!(std > 0) && !daSe) continue;
+        const eintrag = { d: s.datum, std, da: daSe, startMin: startOk ? seStartMin(s.start) : -1, bez };
+        for (let zi = 0; zi < s.zugeteilt.length; zi += 1) {
+          const pid = String(s.zugeteilt[zi]);
+          let arr = sonderByPerson.get(pid);
+          if (!arr) { arr = []; sonderByPerson.set(pid, arr); }
+          arr.push(eintrag);
+        }
+      }
+    }
     /* Personen mit Bereitschaftseintrag und einmaliger O(E)-Index (W20, Höchstarbeitszeit & Ruhezeit). */
     const bIndex = bereitschaftIndex(m);
     const bereitschaftPersonen = bIndex.nachPerson;
@@ -296,6 +331,44 @@ export function pruefen(m, von, bis) {
             ...(lage && lage.zustand ? { abs2: lage.zustand } : {}) });
         }
       }
+      const pSonder = sonderByPerson.size ? (sonderByPerson.get(String(p.id)) || null) : null;
+      if (pSonder) {
+        const zeitMin = (hhmm) => (typeof hhmm === "string" && SE_ZEIT_RE.test(hhmm)
+          ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))
+          : -1);
+        const kombiniert = [];
+        for (let i = 0; i < reihe.length; i += 1) {
+          kombiniert.push({ d: reihe[i].d, da: reihe[i].da, startMin: zeitMin(reihe[i].da.start), istSonder: false });
+        }
+        for (let i = 0; i < pSonder.length; i += 1) {
+          const se = pSonder[i];
+          if (se.da && se.d >= vor && se.d <= bisPlus2) {
+            kombiniert.push({ d: se.d, da: se.da, startMin: se.startMin, istSonder: true });
+          }
+        }
+        kombiniert.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.startMin - b.startMin));
+        for (let i = 1; i < kombiniert.length; i += 1) {
+          const prev = kombiniert[i - 1];
+          const curr = kombiniert[i];
+          if (!prev.istSonder && !curr.istSonder) continue;
+          if (curr.d < von || curr.d > bis) continue;
+          const davor = !prev.istSonder && hatEingefroren(p, curr.d) !== undefined
+            ? { ...prev.da, zweiterAbschnitt: null }
+            : prev.da;
+          const ruhe = ruhezeitStunden(prev.d, davor, curr.da, between(prev.d, curr.d));
+          const pRuheLage = ruhezeitLageFuer((m.einstellungen || {}).ruhezeit, p, prev.d);
+          if (!(ruhe >= pRuheLage.stunden)) {
+            const jugendVerletzt = pRuheLage.jugendlich && (!Number.isFinite(ruhe) || ruhe < JUGEND_FREIZEIT_STUNDEN);
+            const istDanger = !Number.isFinite(ruhe) || ruhe < pRuheLage.gesetzlich;
+            push({ art: "ruhezeit", schwere: istDanger ? "danger" : "warn", datum: curr.d,
+              ref: jugendVerletzt ? `${p.id}|jarbschg13|se` : `${p.id}|se`, personId: p.id,
+              titel: jugendVerletzt
+                ? `Freizeit unter ${JUGEND_FREIZEIT_STUNDEN} h (Jugendliche, § 13 JArbSchG, inkl. Sondereinsatz) — ${p.nachname}`
+                : `Ruhezeit unterschritten (inkl. Sondereinsatz) — ${p.nachname}`,
+              text: `${n1(ruhe)} h zwischen ${prev.da.kurz} am ${fKurz(prev.d)} und ${curr.da.kurz}${pRuheLage.hinweis && pRuheLage.angehoben !== "jugendschutz" ? ` — ${pRuheLage.hinweis}` : ""}` });
+          }
+        }
+      }
       /* Dienste in Folge; Nachtdienste in Folge über nachtfolgeBefunde (gemeinsame Quelle mit dem Planungsassistenten). */
       if (maxFolgePlus1 !== null) {
         let lauf = 0, ab = null;
@@ -381,6 +454,39 @@ export function pruefen(m, von, bis) {
           push({ art: "tagesgrenze", schwere: "info", datum: d, ref: `${p.id}|tag`, personId: p.id,
             titel: `Über zehn Stunden — ${p.nachname}`,
             text: `${da.name} ergibt ${n1(std)} h. Mehr als ${HOECHST_TAG} h werktäglich erlaubt § 3 nur mit einer Regelung nach § 7 ArbZG (Tarif oder Betriebsvereinbarung) — das verantwortet der Betrieb.` });
+        }
+      }
+      /* SI-02 ArbZG: Tageshöchstarbeitszeit inkl. Sondereinsatz (defensiv nur falls Sondereinsätze vorhanden). */
+      if (pSonder) {
+        const seStdTag = new Map();
+        for (let i = 0; i < pSonder.length; i += 1) {
+          const se = pSonder[i];
+          if (se.std > 0 && se.d >= von && se.d <= bis) {
+            seStdTag.set(se.d, (seStdTag.get(se.d) || 0) + se.std);
+          }
+        }
+        for (const [d, seStd] of seStdTag) {
+          const tz = hatEingefroren(p, d) !== undefined ? istTag(m, p, d) : null;
+          let da = null;
+          if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
+          else {
+            const t = tagVon(d);
+            if (!t.abwesenheit && t.dienstId) da = daById.get(t.dienstId) || null;
+          }
+          let regStd = 0;
+          if (da && da.form !== "ruf") {
+            const ist = pruefZeitFuer(m, p, d, da);
+            if (ist) {
+              const r = tz ? tz.idn.std : istDauer(m, p, d, da).std;
+              if (Number.isFinite(r) && r > 0) regStd = r;
+            }
+          }
+          const gesamtStd = regStd + seStd;
+          if (tagesgrenzeVerletzt(gesamtStd) && !tagesgrenzeVerletzt(regStd)) {
+            push({ art: "tagesgrenze", schwere: "info", datum: d, ref: `${p.id}|tag|se`, personId: p.id,
+              titel: `Über zehn Stunden (inkl. Sondereinsatz) — ${p.nachname}`,
+              text: `${regStd > 0 ? `${n1(regStd)} h Regeldienst + ` : ""}${n1(seStd)} h Sondereinsatz ergeben ${n1(gesamtStd)} h. Mehr als ${HOECHST_TAG} h werktäglich erlaubt § 3 nur mit einer Regelung nach § 7 ArbZG (Tarif oder Betriebsvereinbarung) — das verantwortet der Betrieb.` });
+          }
         }
       }
 
@@ -498,18 +604,18 @@ export function pruefen(m, von, bis) {
           }
         }
       }
-      // Dienst mit abgelaufenem Pflichtnachweis
+      // Dienst mit abgelaufenem Pflichtnachweis (SI-03: am Schichtdatum d geprüft)
       for (const qid of (Array.isArray(p.qualifikationen) ? p.qualifikationen : [])) {
         const q = qualById.get(qid);
         if (!q || !q.nachweisPflicht) continue;
-        const st = nachweisStand(m, p, qid);
-        if (st.stand !== "abgelaufen") continue;
         for (let ti = 0; ti < fensterTage.length; ti += 1) {
           const d = fensterTage[ti];
           const t2 = tagVon(d);
           if (!t2.dienstId) continue;
           const da2 = daById.get(t2.dienstId);
           if (!da2 || !(da2.mindestQual || {})[qid]) continue;
+          const st = nachweisStand(m, p, qid, d);
+          if (st.stand !== "abgelaufen") continue;
           push({ art: "nachweis", schwere: "danger", datum: d, ref: `${p.id}|${qid}`, personId: p.id,
             titel: `Nachweis abgelaufen — ${p.nachname}`,
             text: `${q.name} seit ${fKurz(st.ablauf)} ungültig, wird aber für ${da2.name} gezählt` });
@@ -526,10 +632,10 @@ export function pruefen(m, von, bis) {
             if (!t2.dienstId) continue;
             const da2 = daById.get(t2.dienstId);
             if (!da2 || da2.form === "ruf") continue;
-            if (qualGueltig(m, p, q.id)) continue;
+            if (qualGueltig(m, p, q.id, d)) continue;
             const v = sperreWirkt(m, q, landFuerEinheit(m, einheitAm(p, d)));
             if (!v) continue;
-            const st = nachweisStand(m, p, q.id);
+            const st = nachweisStand(m, p, q.id, d);
             const woher = st.stand === "abgelaufen"
               ? `${q.name} ist seit ${fKurz(st.ablauf)} ungültig.`
               : `${q.name} liegt nicht vor.`;
@@ -991,7 +1097,7 @@ export function fachkraftLage(m, datum, dienstId) {
   const b = besetzung(m, datum)[dienstId];
   const fkQuals = m.qualifikationen.filter((q) => q.fachkraft).map((q) => q.id);
   if (!fkQuals.length) return null;
-  const fk = b.personen.filter((p) => fkQuals.some((q) => qualGueltig(m, p, q))).length;
+  const fk = b.personen.filter((p) => fkQuals.some((q) => qualGueltig(m, p, q, datum))).length;
   const ist = b.anzahl > 0 ? fk / b.anzahl : 0;
   const noetig = b.anzahl > 0 ? Math.ceil(b.anzahl * da.fachkraftQuote - 1e-12) : 0;
   return { fk, gesamt: b.anzahl, ist: Math.round(ist * 100), soll: Math.round(da.fachkraftQuote * 100),
@@ -1015,16 +1121,16 @@ export function fachkraftQuoteDienste(m) {
   }
   return aus;
 }
-/** Ist die Person Fachkraft im Sinne der Quote (gültige Nachweise einer gekennzeichneten Qualifikation)? @param {any} m @param {any} p @param {{ quals: string[] }} info */
-export const istFachkraftQuote = (m, p, info) => info.quals.some((q) => qualGueltig(m, p, q));
+/** Ist die Person Fachkraft im Sinne der Quote (gültige Nachweise einer gekennzeichneten Qualifikation)? @param {any} m @param {any} p @param {{ quals: string[] }} info @param {string} [tag] */
+export const istFachkraftQuote = (m, p, info, tag) => info.quals.some((q) => qualGueltig(m, p, q, tag));
 /**
  * Wie viele Fachkräfte der Besetzung `b` (Eintrag aus besetzung) zur Quote fehlen; 0 ohne wirkende Quote. Rechnung wie fachkraftLage
  * (noetig = aufrunden(Besetzung × Quote)).
- * @param {any} m @param {any} b @param {{ quote: number, quals: string[] } | undefined} info
+ * @param {any} m @param {any} b @param {{ quote: number, quals: string[] } | undefined} info @param {string} [tag]
  */
-export function fachkraftQuoteLuecke(m, b, info) {
+export function fachkraftQuoteLuecke(m, b, info, tag) {
   if (!info || !b) return 0;
-  const fk = b.personen.filter((p) => istFachkraftQuote(m, p, info)).length;
+  const fk = b.personen.filter((p) => istFachkraftQuote(m, p, info, tag)).length;
   const noetig = b.anzahl > 0 ? Math.ceil(b.anzahl * info.quote - 1e-12) : 0;
   return Math.max(0, noetig - fk);
 }

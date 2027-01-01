@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { istUngeplant } from "../istdaten.js";
 import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from "../stempelvorgang.js";
-import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { nachtschwelle, nachtAnteil, einheitAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { verknuepfungAnwenden, reiterHoeren, mitteilungsSprung } from "../verknuepfung.js";
 import { meineMitteilungen, angezeigte } from "../lib/mitteilungsliste.js";
 import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
@@ -495,7 +495,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                   <div style={{ fontSize: 11.5, color: C.dimmer, textTransform: "uppercase",
                     letterSpacing: ".07em" }}>{DOW[dow(d)]}</div>
                   <div style={{ fontSize: 23, fontWeight: 650, lineHeight: 1.1, ...NUM,
-                    color: istHeute ? C.accent : feiertag(d, m.bundesland) ? C.danger : C.text }}>
+                    color: istHeute ? C.accent : feiertag(d, ich ? landFuerEinheit(m, einheitAm(ich, d)) : m.bundesland) ? C.danger : C.text }}>
                     {Number(d.slice(8))}</div>
                   <div style={{ fontSize: 10.5, color: C.dimmer, ...NUM }}>{MON[Number(d.slice(5, 7)) - 1].slice(0, 3)}</div>
                 </div>
@@ -1249,7 +1249,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
           <input type="email" aria-label="E-Mail-Adresse" defaultValue={p.email || ""} placeholder="name@betrieb.de"
             onBlur={(e) => { const w = e.target.value.trim();
               if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }
-              if ((p.email || "") !== w) akt.setzeEmail(p.id, w); }}
+              if ((p.email || "") !== w) akt.setzeAnmeldeadresse(w); }}
             style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
               background: C.bg, color: C.text, minHeight: 48 }} />

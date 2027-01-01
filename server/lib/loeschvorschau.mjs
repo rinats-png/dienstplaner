@@ -17,6 +17,7 @@
 
 import { createHash } from "node:crypto";
 import { bestandKernLesenStreng, journalSchluessel } from "./bestand.mjs";
+import { raeumeMitMandant, istEinzelRaum, eintragPasstZuRaum } from "./qa-raum.mjs";
 import { FRIST_S9_HINWEIS, LOESCHUNG_DURCH_VERTRAGSENDE, VERTRAG_STATUS_ALLE, vertragPruefen } from "./vertragsstatus.mjs";
 import { f7bQuarantaenePraefix, altplanMappingsSchluesselRein } from "./mandant-schluessel.mjs";
 import { preisverwaltungVertragKey } from "./preisverwaltung.mjs";
@@ -194,6 +195,91 @@ export async function loeschVorschau(store, raum) {
         if (mandantId !== ".") await einzelSchluesselBinden(preisverwaltungVertragKey(raum, mandantId));
         await einzelSchluesselBinden(wachstumsschutzSchluessel(raum, mandantId));
       }
+    }
+  }
+
+  /* S2-24 (rein lesend): Symmetrische fail-closed Vorschau zu raumloeschung.mjs für die 4 nicht GoBD-aufbewahrungspflichtigen
+     operativen Depots. Fehlendes Raumfeld zählt nur bei eindeutiger Einzelraum-Zuordnung (`raeumeMitMandant` +
+     `istEinzelRaum` + `eintragPasstZuRaum`); explizite fremde oder mehrdeutige Einträge sind auch vor Kaskaden geschützt.
+     GoBD-Rechnungen in `abrechnung:buchhaltung:zustand` bleiben ausdrücklich unberührt. */
+  {
+    const einzelRaumCache = new Map();
+    const istEindeutigerRaum = async (mid) => {
+      if (!einzelRaumCache.has(mid)) {
+        const raeume = await raeumeMitMandant(store, mid);
+        einzelRaumCache.set(mid, istEinzelRaum(store, raeume, raum));
+      }
+      return einzelRaumCache.get(mid) === true;
+    };
+    const trifftDepot = async (e, raumFeld) => {
+      if (!e || typeof e !== "object") return false;
+      const rWert = typeof e[raumFeld] === "string" && e[raumFeld].trim() ? e[raumFeld].trim() : null;
+      if (rWert) return rWert === raum;
+      if (e.mandantId === null || e.mandantId === undefined) return false;
+      const mid = String(e.mandantId);
+      if (!mid || !mandantIds.has(mid)) return false;
+      const norm = raumFeld === "raum" ? e : { ...e, raum: null };
+      return eintragPasstZuRaum(norm, raum, mid, await istEindeutigerRaum(mid));
+    };
+    const trifftKaskade = async (e, raumFeld, idFeld, entfernteIds) => {
+      if (!e || typeof e !== "object") return false;
+      const rWert = typeof e[raumFeld] === "string" && e[raumFeld].trim() ? e[raumFeld].trim() : null;
+      if (rWert) return rWert === raum;
+      if (e.mandantId !== null && e.mandantId !== undefined && String(e.mandantId) !== "") {
+        const mid = String(e.mandantId);
+        if (!mandantIds.has(mid)) return false;
+        const norm = raumFeld === "raum" ? e : { ...e, raum: null };
+        return eintragPasstZuRaum(norm, raum, mid, await istEindeutigerRaum(mid));
+      }
+      return Boolean(e[idFeld] && entfernteIds.has(e[idFeld]));
+    };
+    const entfernteAngebote = new Set();
+    const tw = await lesen("tarifwechsel:zustand");
+    if (tw && typeof tw === "object" && !Array.isArray(tw)) {
+      const mTreffer = tw.mandanten && typeof tw.mandanten === "object" && !Array.isArray(tw.mandanten)
+        ? Object.entries(tw.mandanten).some(([k, v]) => k.startsWith(`${raum}::`) || (v && typeof v === "object" && v.bestand === raum))
+        : false;
+      const aTreffer = Array.isArray(tw.audit) && tw.audit.some((e) => e && typeof e === "object" && e.bestand === raum);
+      if (mTreffer || aTreffer) { umfang.weitere++; abdruck.push("tarifwechsel:zustand"); }
+    }
+    const rab = await lesen("rabatte:zustand");
+    if (rab && typeof rab === "object" && !Array.isArray(rab)) {
+      const entfernteKonditionen = new Set();
+      let kTreffer = false;
+      for (const k of (Array.isArray(rab.konditionen) ? rab.konditionen : [])) {
+        if (await trifftDepot(k, "raum")) {
+          kTreffer = true;
+          if (k && typeof k.id === "string" && k.id) entfernteKonditionen.add(k.id);
+        }
+      }
+      let bTreffer = false;
+      for (const b of (Array.isArray(rab.benachrichtigungen) ? rab.benachrichtigungen : [])) {
+        if (await trifftKaskade(b, "raum", "konditionId", entfernteKonditionen)) { bTreffer = true; break; }
+      }
+      let aTreffer = false;
+      for (const a of (Array.isArray(rab.audit) ? rab.audit : [])) {
+        if (await trifftKaskade(a, "raum", "konditionId", entfernteKonditionen)) { aTreffer = true; break; }
+      }
+      if (kTreffer || bTreffer || aTreffer) { umfang.weitere++; abdruck.push("rabatte:zustand"); }
+    }
+    const ang = await lesen("grosskunden:angebote");
+    if (ang && typeof ang === "object" && !Array.isArray(ang) && Array.isArray(ang.items)) {
+      let angTreffer = false;
+      for (const a of ang.items) {
+        if (await trifftDepot(a, "mandantRaum")) {
+          angTreffer = true;
+          if (a && typeof a.id === "string" && a.id) entfernteAngebote.add(a.id);
+        }
+      }
+      if (angTreffer) { umfang.weitere++; abdruck.push("grosskunden:angebote"); }
+    }
+    const wv = await lesen("grosskunden:wiedervorlagen");
+    if (wv && typeof wv === "object" && !Array.isArray(wv) && Array.isArray(wv.items)) {
+      let wvTreffer = false;
+      for (const w of wv.items) {
+        if (await trifftKaskade(w, "raum", "angebotId", entfernteAngebote)) { wvTreffer = true; break; }
+      }
+      if (wvTreffer) { umfang.weitere++; abdruck.push("grosskunden:wiedervorlagen"); }
     }
   }
 

@@ -10,15 +10,18 @@
    pruefungen/website-quelle.test.js hält Datei und Quelle gleich: Ändert sich die Quelle, ist der Test rot, bis diese
    Datei neu erzeugt ist.
 
-     node werkzeug/website-preise.mjs           schreibt website/preise.json
-     node werkzeug/website-preise.mjs --pruefen  nur vergleichen (Ausgang 1 bei Abweichung)
+     node werkzeug/website-preise.mjs           schreibt website/preise.json und website/tarife-vorschau.json
+     node werkzeug/website-preise.mjs --pruefen  vergleicht beide Dateien (Ausgang 1 bei Abweichung)
+     node werkzeug/website-preise.mjs --vorschau schreibt/prüft nur website/tarife-vorschau.json
 
    Danach: Website bauen (CENTRIC_OUT=… python3 website/build.py) und website/DIST-SHA256 neu erzeugen.
    ========================================================================== */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { websitePreise, FREIGABE_STAND, preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import {
+  websitePreise, FREIGABE_STAND, preisversion, AKTUELLE_PREISVERSION, istPrioritySupportId,
+} from "../server/lib/preise.mjs";
 import {
   VERBOTENE_SNAPSHOT_SCHLUESSEL,
   Z04_ZURUECKGESTELLT,
@@ -33,6 +36,7 @@ import { PAKETE } from "../server/lib/paketliste.mjs";
 export { Z04_ZURUECKGESTELLT, z04Filtern };
 
 export const ZIEL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "website", "preise.json");
+export const ZIEL_VORSCHAU = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "website", "tarife-vorschau.json");
 
 const VERBOTENE_SCHLUESSEL = new Set([
   ...VERBOTENE_SNAPSHOT_SCHLUESSEL,
@@ -133,20 +137,144 @@ export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => p
   };
 }
 
+function tarifVorschauHinweis(t, w, anrechnung) {
+  if (t.id === "basis") {
+    return `Standortübergreifende Planung inklusive; jeder weitere Standort ${w.zusatzStandort.preis} € netto/Monat.`;
+  }
+  if (t.id === "pro") {
+    return `Kundenweite Zählung über alle Standorte (kein Standort-Cap); Wachstumsschutz ${w.wachstumsschutz.tage} Tage bis ${t.wachstumsschutzMaxMitarbeiter} MA.`;
+  }
+  if ((t.id === "enterprise" || t.id === "corporate") && typeof anrechnung === "number") {
+    return `${anrechnung} € Anrechnung je Inklusivplatz für Specialized-Pakete.`;
+  }
+  return "";
+}
+
+/** Erzeugt website/tarife-vorschau.json konsistent aus derselben Quelle (server/lib/preise.mjs) inkl. pakete & support.
+ *  Strikt leckfrei und mit buchungAktiv: false (keine Drift gegenüber website/preise.json).
+ *  @param {any} [freigabe] @param {(id: string) => number} [zustand] */
+export function websiteTarifVorschauDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
+  const w = websitePreisDaten(freigabe, zustand);
+  const v = preisversion(w.version);
+  const anrechnung = typeof v.inklusivAnrechnung === "number" ? v.inklusivAnrechnung : null;
+  const jv = w.rabatte.jahresvorauszahlungProzent;
+  const pilotPct = w.rabatte.pilot && typeof w.rabatte.pilot.prozent === "number" ? w.rabatte.pilot.prozent : null;
+  const abPreisText = w.individual.grund.toLocaleString("de-DE");
+  const abMa = w.individuellAb.aktiveMitarbeiter;
+  const vorschau = {
+    _hinweis: `Geplantes Angebot zum Kundenstart auf Basis der Preisversion ${w.version} (erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs). Kostenpflichtige Online-Buchung bleibt deaktiviert.`,
+    status: "geplant",
+    preisversion: w.version,
+    buchungAktiv: false,
+    buchungHinweis: "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss. Alle Beträge netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).",
+    zusatzPlanerNetto: w.zusatzPlaner.preis,
+    zusatzStandortNetto: w.zusatzStandort.preis,
+    zusatzBetriebsleiterNetto: w.zusatzBetriebsleiter.preis,
+    wachstumsschutzTage: w.wachstumsschutz.tage,
+    standortStaffel: w.standortStaffel.liste,
+    jahresvorauszahlungProzent: jv,
+    jahresvorauszahlungHinweis: `${jv} % Nachlass bei Jahresvorauszahlung auf rabattfähige Bestandteile${pilotPct !== null ? `; ${pilotPct} % für ausgewählte Pilotkunden` : ""}. Rabatte werden nicht automatisch kombiniert.`,
+    tarife: w.tarife.liste.map((t) => ({
+      id: t.id,
+      name: t.name,
+      grund: t.grund,
+      preisStatus: "bestaetigt",
+      standorte: t.standorteInklusive,
+      aktiveMaMax: t.maxMitarbeiter,
+      wachstumsschutzMax: t.wachstumsschutzMaxMitarbeiter,
+      planerInklusive: t.planerInklusive,
+      betriebsleiterInklusive: t.kostenloseBetriebsleiter,
+      paketeInklusive: t.paketeInklusive,
+      hinweis: tarifVorschauHinweis(t, w, anrechnung),
+    })),
+    individual: {
+      id: w.individual.id,
+      name: w.individual.name,
+      abPreis: w.individual.grund,
+      aufAnfrage: w.individual.aufAnfrage === true,
+      hinweis: `ab ${abPreisText} €/Mon., Preis auf Anfrage ab ${abMa} aktiven Mitarbeitenden (ohne öffentliche Staffeln).`,
+    },
+    pakete: w.pakete.liste.map((p) => ({
+      id: p.id,
+      preis: p.preis,
+      kategorie: p.kategorie,
+      stufe: p.stufe,
+      alsPreis: p.alsPreis,
+      ...(p.anrechnung !== undefined && p.anrechnung !== null ? { anrechnung: p.anrechnung } : {}),
+      enthaelt: Array.isArray(p.enthaelt) ? p.enthaelt : [],
+      ...(p.aliasFuer ? { aliasFuer: p.aliasFuer } : {}),
+      ...(p.aliasVon ? { aliasVon: p.aliasVon } : {}),
+    })),
+    support: w.support.liste.map((s) => ({
+      id: s.id,
+      name: s.name,
+      preis: s.preis,
+      reaktionsziel: s.reaktionsziel,
+      aktiv: istPrioritySupportId(s.id) ? false : s.aktiv === true,
+    })),
+    intelligence: w.intelligence.liste.map((t) => ({
+      id: t.id,
+      name: t.name,
+      preis: t.preis,
+      credits: t.credits,
+      einheiten: t.einheiten,
+    })),
+    creditZusatzpaket: {
+      id: w.creditZusatzpaket.id,
+      preis: w.creditZusatzpaket.preis,
+      credits: w.creditZusatzpaket.credits,
+      einheiten: w.creditZusatzpaket.einheiten,
+    },
+    grosskundenHinweis: `Ab ${abMa} aktiven Mitarbeitenden: CENTRIC ${w.individual.name} (ab ${abPreisText} €/Mon., Preis auf Anfrage). Zusätzliche Standorte ${w.zusatzStandort.preis} €, Zusatz-Planer ${w.zusatzPlaner.preis} €, Zusatz-Betriebsleiter ${w.zusatzBetriebsleiter.preis} € netto/Monat zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland).`,
+  };
+  if (hatOffenesBuchungsGate(vorschau)) {
+    throw new Error("website/tarife-vorschau.json Sperre: buchungAktiv muss false bleiben.");
+  }
+  pruefeKeineLecks(vorschau);
+  return vorschau;
+}
+
 export const alsText = (d) => `${JSON.stringify(d, null, 2)}\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const snapArg = process.argv.find((a) => a.startsWith("--snapshot="));
-  const soll = snapArg
-    ? alsText(websitePreisDatenAusSnapshot(JSON.parse(readFileSync(path.resolve(snapArg.slice("--snapshot=".length)), "utf8"))))
-    : alsText(websitePreisDaten());
-  if (process.argv.includes("--pruefen")) {
-    let ist = "";
-    try { ist = readFileSync(ZIEL, "utf8"); } catch { /* fehlt */ }
-    if (ist !== soll) { console.error("website/preise.json weicht von der Preisquelle ab: node werkzeug/website-preise.mjs"); process.exit(1); }
-    console.log("website/preise.json = Preisquelle");
+  const nurVorschau = process.argv.includes("--vorschau");
+  const pruefen = process.argv.includes("--pruefen");
+  if (snapArg) {
+    const soll = alsText(websitePreisDatenAusSnapshot(JSON.parse(readFileSync(path.resolve(snapArg.slice("--snapshot=".length)), "utf8"))));
+    if (pruefen) {
+      let ist = "";
+      try { ist = readFileSync(ZIEL, "utf8"); } catch { /* fehlt */ }
+      if (ist !== soll) { console.error("website/preise.json weicht von der Preisquelle ab: node werkzeug/website-preise.mjs"); process.exit(1); }
+      console.log("website/preise.json = Preisquelle");
+    } else {
+      writeFileSync(ZIEL, soll);
+      console.log(`geschrieben: ${path.relative(process.cwd(), ZIEL)}`);
+    }
   } else {
-    writeFileSync(ZIEL, soll);
-    console.log(`geschrieben: ${path.relative(process.cwd(), ZIEL)}`);
+    const ziele = nurVorschau
+      ? [[ZIEL_VORSCHAU, alsText(websiteTarifVorschauDaten()), "website/tarife-vorschau.json"]]
+      : [
+        [ZIEL, alsText(websitePreisDaten()), "website/preise.json"],
+        [ZIEL_VORSCHAU, alsText(websiteTarifVorschauDaten()), "website/tarife-vorschau.json"],
+      ];
+    if (pruefen) {
+      let fehler = false;
+      for (const [zielPfad, soll, label] of ziele) {
+        let ist = "";
+        try { ist = readFileSync(zielPfad, "utf8"); } catch { /* fehlt */ }
+        if (ist !== soll) {
+          console.error(`${label} weicht von der Preisquelle ab: node werkzeug/website-preise.mjs`);
+          fehler = true;
+        }
+      }
+      if (fehler) process.exit(1);
+      console.log(ziele.map(([, , label]) => `${label} = Preisquelle`).join(" · "));
+    } else {
+      for (const [zielPfad, soll] of ziele) {
+        writeFileSync(zielPfad, soll);
+        console.log(`geschrieben: ${path.relative(process.cwd(), zielPfad)}`);
+      }
+    }
   }
 }

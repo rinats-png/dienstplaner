@@ -138,7 +138,8 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
   if (!darfEs) return null;
   const zweckText = (id) => { const z = (info.zwecke || []).find((x) => x.id === id); return z ? ` · ${z.text}` : ""; };
 
-  const archivUngueltig = uebergabeModus === "verschluesseltes_archiv" && (
+  const archivNichtVerfuegbar = uebergabeModus === "verschluesseltes_archiv";
+  const archivUngueltig = archivNichtVerfuegbar && (
     !ARCHIV_FORMATE.includes(verschluesselung)
     || !UEBERGABE_KANAELE.includes(archivKanal)
     || !UEBERGABE_KANAELE.includes(passwortKanal)
@@ -147,24 +148,21 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
   );
 
   const ausgeben = async () => {
-    if (istDemo || archivUngueltig) return;
+    if (istDemo || archivUngueltig || archivNichtVerfuegbar) {
+      if (archivNichtVerfuegbar) {
+        melde("Ein verschlüsseltes Archiv wird derzeit ausschließlich separat durch den Betreiber bereitgestellt.");
+      }
+      return;
+    }
     setLaeuft(true);
     try {
-      const opt = uebergabeModus === "verschluesseltes_archiv"
-        ? {
-          uebergabeModus: "verschluesseltes_archiv",
-          verschluesselung,
-          archivUebermittlungsKanal: archivKanal,
-          passwortUebermittlungsKanal: passwortKanal,
-          passwortGetrennterWeg: true,
-        }
-        : (vorgabeUebergabe && vorgabeUebergabe.modus && vorgabeUebergabe.modus !== "centric_download"
-          ? { uebergabeModus: "centric_download" }
-          : undefined);
+      const opt = vorgabeUebergabe && vorgabeUebergabe.modus && vorgabeUebergabe.modus !== "centric_download"
+        ? { uebergabeModus: "centric_download" }
+        : undefined;
       const d = opt ? await SP.vollausgabe(opt) : await SP.vollausgabe();
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       if (lade(`centric-vollausgabe-${marke}.json`, JSON.stringify(d, null, 2),
-        "application/json;charset=utf-8")) melde("Vollausgabe heruntergeladen.");
+        "application/json;charset=utf-8")) melde("Vollausgabe heruntergeladen (unverschlüsseltes JSON).");
     } catch (e) {
       const hinweise = Array.isArray(e && e.daten && e.daten.hinweise)
         ? e.daten.hinweise.filter((h) => typeof h === "string" && h.trim()).join(" ")
@@ -232,8 +230,8 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
           )}
           <Field label="Übergabeart">
             <Sel value={uebergabeModus} onChange={(e) => setUebergabeModus(e.target.value)} aria-label="Übergabeart der Vollausgabe">
-              <option value="centric_download">Download in CENTRIC (bevorzugt)</option>
-              <option value="verschluesseltes_archiv">Verschlüsseltes Archiv (Passwort über getrennten Weg)</option>
+              <option value="centric_download">Direkt-Download in CENTRIC (unverschlüsseltes JSON, bevorzugt)</option>
+              <option value="verschluesseltes_archiv">Verschlüsseltes Archiv (separat über Betreiber)</option>
             </Sel>
           </Field>
           {uebergabeModus === "verschluesseltes_archiv" && (<>
@@ -261,12 +259,17 @@ export function SicherungAusserHaus({ sitz, melde, demo = false }) {
                 Für ein verschlüsseltes Archiv müssen Archiv- und Passwortkanal verschieden sein und der getrennte Weg bestätigt werden.
               </div>
             )}
+            <Hinweisband ton="warn" role="note">
+              Kein direkter Archiv-Download über diese Oberfläche (<code>409 ARCHIV_VERSCHLUESSELUNG_NICHT_AKTIV</code>):{" "}
+              <code>GET /api/vollausgabe</code> liefert ausschließlich unverschlüsseltes JSON. Ein verschlüsseltes Archiv mit
+              getrenntem Passwortweg (#32) wird ausschließlich separat durch den Betreiber bereitgestellt.
+            </Hinweisband>
           </>)}
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 20 }}>
-          <Btn kind="primary" disabled={laeuft || istDemo || archivUngueltig} onClick={ausgeben}>
-            {laeuft ? "Läuft …" : "Vollausgabe herunterladen"}</Btn>
+          <Btn kind="primary" disabled={laeuft || istDemo || archivUngueltig || archivNichtVerfuegbar} onClick={ausgeben}>
+            {laeuft ? "Läuft …" : archivNichtVerfuegbar ? "Verschlüsseltes Archiv nur über Betreiber" : "Vollausgabe herunterladen"}</Btn>
           {istDemo && <span role="note" data-sk-demo-hinweis="" style={{ fontSize: 12.5, color: C.dim }}>
             Im Vorführbetrieb nicht verfügbar.</span>}
         </div>

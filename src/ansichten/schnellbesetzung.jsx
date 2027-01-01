@@ -18,15 +18,24 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
   const [fallbackLink, setFallbackLink] = useState(null);
   const da = m.dienstarten.find((x) => x.id === dienstId);
   const b = besetzung(m, datum)[dienstId];
-  const liste = useMemo(() => ersatzVorschlaege(m, datum, dienstId), [m, datum, dienstId]);
+  const liste = useMemo(() => (da && b ? ersatzVorschlaege(m, datum, dienstId) : []), [m, datum, dienstId, da, b]);
   const [mitAbweichung, setMitAbweichung] = useState(false);
   const [alle, setAlle] = useState(false);
   const moeglich = liste.filter((x) => x.moeglich || mitAbweichung);
   const anzahlAbweichung = liste.filter((x) => !x.moeglich).length;
   const maxOhneAlle = mitAbweichung ? 30 : 8;
   const gezeigt = alle ? moeglich : moeglich.slice(0, maxOhneAlle);
-  const folgen = gewaehlt ? folgenPruefen(m, gewaehlt, datum, dienstId) : null;
-  const nachricht = anfrageText(m, datum, dienstId, Math.max(0, -b.diff));
+  const folgen = gewaehlt && da && b ? folgenPruefen(m, gewaehlt, datum, dienstId) : null;
+  const nachricht = da && b ? anfrageText(m, datum, dienstId, Math.max(0, -b.diff)) : "";
+
+  if (!da || !b) {
+    return (
+      <Sheet open onClose={onClose} titel="Dienst besetzen" width={780}>
+        <p className="hinweis">Dienst oder Besetzungsstand ist für diesen Tag nicht mehr verfügbar.</p>
+        <Btn kind="quiet" onClick={onClose}>Schließen</Btn>
+      </Sheet>
+    );
+  }
 
   const versenden = (weg) => {
     const t = encodeURIComponent(nachricht);
@@ -109,7 +118,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
               onClick={() => akt.mitWarnung(m, { titel: "Dienst besetzen",
                 eintraege: [{ personId: gewaehlt.id, datum, dienstId }], knopf: "Eintragen",
                 alternative: (pid) => { akt.setzeEinsprung(pid, datum, dienstId); onClose(); },
-                ausfuehren: (best) => { akt.setzeEinsprung(gewaehlt.id, datum, dienstId, best, true); onClose(); } })}>
+                ausfuehren: (best) => { akt.setzeEinsprung(gewaehlt.id, datum, dienstId, best); onClose(); } })}>
               {folgen.hindernisse.length ? "Trotzdem eintragen …" : "Eintragen"}</Btn>
           </div>
         </div>)}
