@@ -96,6 +96,20 @@
       "default": false,
       "quelle": "server/lib/selbstbuchung.mjs, server/lib/betreiber-freigaben.mjs (W-KI-06: explizite Freigabe für GET/POST /api/selbstbuchung zusätzlich zu CENTRIC_VERTRAGSDATEN; Vorgabe false, nur genau true)"
     },
+    "CENTRIC_SLA_WARTUNGSMAIL": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; benötigt CENTRIC_VERTRAGSDATEN=true und !qaModusAktiv())",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/sla-ablage.mjs (OP-09: Mailversand für SLA-Wartungsankündigungen und Störungshinweise; Vorgabe false, nur genau true)"
+    },
+    "CENTRIC_VERTRAGSBENACHRICHTIGUNG": {
+      "klasse": "schalter-aus",
+      "werteform": "genau true (sonst aus; benötigt CENTRIC_VERTRAGSDATEN=true und !qaModusAktiv())",
+      "typ": "boolean",
+      "default": false,
+      "quelle": "server/lib/vertragsereignis-anschluss.mjs, server/lib/vertrags-benachrichtigung.mjs (OP-09: automatischer Versand vertragsbezogener Ereignisse; Vorgabe false, nur genau true)"
+    },
     "CENTRIC_JARBSCHG13_HINWEIS": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/jarbschg13.mjs (W205/E7.2, A-7: Alt-/Kompatibilitätsschalter für GET-Feld jugendFreizeitHinweis; 12-h-Ruhezeitsperre für Jugendliche < 18 nach § 13 JArbSchG gilt seit E7.2 immer hart)",
