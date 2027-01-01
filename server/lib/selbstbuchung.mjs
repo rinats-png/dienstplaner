@@ -8,7 +8,9 @@
    Betriebe, Migration) und was nicht entschieden ist, bucht dieser Weg nicht: die Leitung kann eine Anfrage vermerken,
    gebucht wird dann vom Betreiber über seine eigenen Wege.
 
-   Zwei Sperren: CENTRIC_VERTRAGSDATEN UND die Freigabe im Code (SELBSTBUCHUNG_FREIGEGEBEN = false). Der Tarifwechsel
+   Zwei Bedingungen: CENTRIC_VERTRAGSDATEN UND die dynamische Betreiberfreigabe über server/lib/betreiber-freigaben.mjs
+   (selbstbuchungFreigegeben(), Default false ohne CENTRIC_SELBSTBUCHUNG_FREIGABE=true bzw. gültigen Snapshot-Eintrag
+   SELBSTBUCHUNG_FREIGEGEBEN; globaler/einzelner Not-Aus schließt sofort). Der Tarifwechsel
    braucht zusätzlich CENTRIC_TARIFWECHSEL_ZUSTIMMUNG (sonst läse die Anzeige den Verlauf nicht). Kein Versand.
 
    Historie: Hashkette in der Betreiberablage `selbstbuchung:<raum>:<betrieb>`, nur angehängt.
@@ -26,16 +28,43 @@ import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, istPaketAlias, kanonischesPaket,
   zustimmungenBereinigen, grundlageBereinigen, paketKuendigung } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { einheitAm } from "./fachpruefung.mjs";
+import { istFreigegeben, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben.mjs";
 
-export const SELBSTBUCHUNG_FREIGEGEBEN = false;
 export const SELBSTBUCHUNG_ENV = "CENTRIC_SELBSTBUCHUNG_FREIGABE";
-let wirksam = SELBSTBUCHUNG_FREIGEGEBEN;
-export const selbstbuchungFreigegeben = (env = process.env) => (
-  wirksam === true || (!!env && env.CENTRIC_SELBSTBUCHUNG_FREIGABE === "true")
-);
+export const SELBSTBUCHUNG_SNAPSHOT_KEY = "SELBSTBUCHUNG_FREIGEGEBEN";
+const NOT_AUS_WERTE = new Set(["false", "aus", "0", "nein", "off"]);
+const istNotAusWert = (roh) => roh === false || (typeof roh === "string" && NOT_AUS_WERTE.has(roh.trim().toLowerCase()));
+const standardEnv = () => (typeof process !== "undefined" && process && process.env ? process.env : undefined);
+const istVitest = () => Boolean(typeof process !== "undefined" && process && process.env && process.env.VITEST);
+let wirksam = false;
+
+export function selbstbuchungFreigegeben(env = standardEnv()) {
+  const meta = freigabeMeta(SELBSTBUCHUNG_SNAPSHOT_KEY);
+  if (meta?.notAus === true || meta?.quelle === "notaus") return false;
+  const stdEnv = standardEnv();
+  if (env && typeof env === "object" && env.CENTRIC_BETREIBER_FREIGABEN_NOTAUS === "true") return false;
+  const roh = env && typeof env === "object" && Object.hasOwn(env, SELBSTBUCHUNG_ENV) ? env[SELBSTBUCHUNG_ENV] : undefined;
+  if (roh !== undefined && istNotAusWert(roh)) return false;
+
+  if (env === stdEnv) {
+    if (meta?.quelle === "snapshot") return istFreigegeben(SELBSTBUCHUNG_SNAPSHOT_KEY) === true;
+    if (meta?.quelle === "env") {
+      return roh === "true" && istFreigegeben(SELBSTBUCHUNG_SNAPSHOT_KEY) === true;
+    }
+    return istVitest() && wirksam === true;
+  }
+  if (meta?.quelle === "snapshot") return istFreigegeben(SELBSTBUCHUNG_SNAPSHOT_KEY) === true;
+  if (roh !== undefined) return roh === "true";
+  return istVitest() && wirksam === true;
+}
+
+/** Initialer Auswertungs-Snapshot beim Modulladen; Laufzeitpfade werten selbstbuchungFreigegeben() dynamisch aus. */
+export const SELBSTBUCHUNG_FREIGEGEBEN = selbstbuchungFreigegeben();
+export const selbstbuchungFreigabeAktiviertAm = () => freigabeAktiviertAm(SELBSTBUCHUNG_SNAPSHOT_KEY);
+
 /** NUR FÜR PRÜFUNGEN: wirft außerhalb von vitest. */
 export function selbstbuchungFuerPruefungen(wert) {
-  if (!process.env.VITEST) throw new Error("selbstbuchungFuerPruefungen: nur unter vitest");
+  if (!istVitest()) throw new Error("selbstbuchungFuerPruefungen: nur unter vitest");
   wirksam = wert === true;
 }
 

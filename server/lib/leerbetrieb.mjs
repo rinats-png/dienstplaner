@@ -63,6 +63,7 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
   const br = profil.id;
   const label = einheitLabel(br);
   const mandantId = raum || `m-${jetzt.getTime()}`;
+  const mitgenommenesPaket = paketFuerNeubuchung(paketFuer(br));
 
   const einheiten = [{
     id: "e1",
@@ -83,6 +84,7 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
     /* Preisversion (W14 M-2): neuer Vertrag, aktuelle Version, keine Wechsel. */
     preisversion: AKTUELLE_PREISVERSION,
     preisversionZustimmungen: [],
+    ...(mitgenommenesPaket ? { pakete: [mitgenommenesPaket] } : {}),
     status: "test",
     seit: betriebstag(jetzt),
     stichtag: laeuftAb ? String(laeuftAb).slice(0, 10) : null,
@@ -169,7 +171,7 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
       quote: quoteFuer(br),
       /* G9: ein Paket ohne nutzbare Funktion wird nicht automatisch zugebucht
          (kein Preis für Unfertiges). Bestehende Betriebe behalten ihre Buchung. */
-      pakete: paketFuerNeubuchung(paketFuer(br)) ? [paketFuerNeubuchung(paketFuer(br))] : [],
+      pakete: mitgenommenesPaket ? [mitgenommenesPaket] : [],
     },
 
     /* Aufbewahrung — siehe src/migration.js, Stufe 5 → 6. */
