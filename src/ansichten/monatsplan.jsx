@@ -235,14 +235,14 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const gefilterteEinheiten = useMemo(() => {
     if (!filterTeam && !filterQual) return sichtbareEinheiten;
     return sichtbareEinheiten
-      .filter(({ e }) => !filterTeam || e.id === filterTeam)
+      .filter(({ e }) => !filterTeam || String(e.id) === filterTeam)
       .map(({ e, gruppeTrifft, leute }) => ({
         e,
         gruppeTrifft,
-        leute: filterQual ? leute.filter((p) => Array.isArray(p.qualifikationen) && p.qualifikationen.includes(filterQual)) : leute,
+        leute: filterQual ? leute.filter((p) => Array.isArray(p.qualifikationen) && p.qualifikationen.some((id) => String(id) === filterQual)) : leute,
       }))
-      .filter(({ gruppeTrifft, leute }) => !suchbegriff || gruppeTrifft || leute.length);
-  }, [sichtbareEinheiten, filterTeam, filterQual, suchbegriff]);
+      .filter(({ gruppeTrifft, leute }) => filterQual && personen ? leute.length > 0 : !suchbegriff || gruppeTrifft || leute.length);
+  }, [sichtbareEinheiten, filterTeam, filterQual, suchbegriff, personen]);
   const gesamtPersonenzeilen = useMemo(() => (personen ? gefilterteEinheiten.reduce((s, x) => s + x.leute.length, 0) : 0), [personen, gefilterteEinheiten]);
   const zeilenFenster = useListenFenster(gesamtPersonenzeilen, 60, `${ym}|${standortId}|${suche}|${personen}`);
   const gerenderteEinheiten = useMemo(() => {
@@ -377,7 +377,10 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             <Schalter an={nurKnapp} label="nur knappe Tage" onChange={() => setNurKnapp(!nurKnapp)} />
             <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>
           <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
-            <Schalter an={personen} label="Personen zeigen" onChange={() => setPersonen(!personen)} />
+            <Schalter an={personen} label="Personen zeigen" onChange={() => {
+              if (personen) setFilterQual("");
+              setPersonen(!personen);
+            }} />
             <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>
           <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setFilterDienst(""); setNurKnapp(false); setFilterQual(""); setFilterTeam(""); }}>
             Zurücksetzen</Btn>
@@ -427,9 +430,10 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             {zeigeStunden && <th scope="col" style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}><Lab>Std.</Lab></th>}
           </tr></thead>
           <tbody>
-            {gefilterteEinheiten.length === 0 && sichtbareDienstarten.length === 0 && (
+            {gefilterteEinheiten.length === 0 && (filterQual || sichtbareDienstarten.length === 0) && (
               <tr><td colSpan={tage.length + 1 + (zeigeStunden ? 1 : 0)}>
-                <Leer titel="Keine Einträge" text="Mit diesem Filter wurden keine Einträge gefunden." />
+                <Leer titel={filterQual ? "Keine passenden Personen" : "Keine Einträge"}
+                  text={filterQual ? "Keine sichtbare Person entspricht diesen Filtern. Die Besetzung zeigt weiterhin den gesamten Betrieb." : "Mit diesem Filter wurden keine Einträge gefunden."} />
               </td></tr>)}
             {gerenderteEinheiten.map(({ e, leute }) => (<Fragment key={e.id}>
               <tr className="row">
@@ -546,7 +550,10 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           dichte={tabletDichte}
           onDichteChange={setTabletDichte}
           suche={suche}
-          onSucheChange={setSuche}
+          onSucheChange={(wert) => {
+            if (wert.trim()) setPersonen(true);
+            setSuche(wert);
+          }}
           filter={{
             standort: standortId === ALLE_STANDORTE ? "" : standortId,
             qualifikation: filterQual,
@@ -554,14 +561,16 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             nurLuecken: nurKnapp,
           }}
           onFilterChange={(f) => {
+            if (f.qualifikation && !wochenAnsichtAktiv) setPersonen(true);
             setStandortId(f.standort || ALLE_STANDORTE);
             setFilterQual(f.qualifikation || "");
             setFilterTeam(f.team || "");
             setNurKnapp(Boolean(f.nurLuecken));
           }}
           onFilterZuruecksetzen={() => {
-            setSuche("");
             setStandortId(ALLE_STANDORTE);
+            if (wochenAnsichtAktiv) return;
+            setSuche("");
             setFilterQual("");
             setFilterTeam("");
             setNurKnapp(false);
