@@ -11,9 +11,8 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Ersatzliste } from "../ansichten/ersatzliste.jsx";
 import { anzahlWort } from "../lib/rollen.js";
 import { beschaeftigungHinweis } from "../lib/veraltet.js";
-import { imDienst } from "../../server/lib/fachpruefung.mjs";
-import { einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { krankSchrittErlaubt, diagnoseHinweis } from "../../server/lib/krankmeldung.mjs";
+import { imDienstZeitraum, einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { krankSchrittErlaubt, diagnoseHinweis, svZustaendig } from "../../server/lib/krankmeldung.mjs";
 import { kalendertagEcht } from "../../server/lib/betriebszeit.mjs";
 
 export function Krankmeldung({ sitz, akt, onClose, vorauswahl, von = heute(), bis = von }) {
@@ -30,16 +29,33 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl, von = heute(), bi
   const [sendet, setSendet] = useState(false);
   const sperre = useRef(false);
 
+  // Bei Nachmeldungen zählt die Beschäftigung im gewählten Zeitraum.
+  const zeitraum = kalendertagEcht(f.von) && kalendertagEcht(f.bis) && f.von <= f.bis;
+  const ab = zeitraum ? f.von : heute();
+  const ende = zeitraum ? f.bis : ab;
+  const rolle = krankRolle(sitz);
+  const kandidaten = krankSchrittErlaubt(rolle, "melden") ? m.personen.filter((p) => {
+    if (p.anonym || !imDienstZeitraum(p, ab, ende)) return false;
+    if (String(p.id) === String(sitz.person.id)) return true;
+    return rolle !== "mitarbeiter" && (darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, ab)));
+  }) : [];
+  const auswahl = kandidaten.find((p) => String(p.id) === f.personId);
+
   const melden = async () => {
     if (sperre.current) return;
-    const p = m.personen.find((x) => String(x.id) === String(f.personId));
+    const p = auswahl;
     setFehler(null);
-    if (!p) { setFehler("Bitte wähle eine Person aus."); return; }
     if (!kalendertagEcht(f.von) || !kalendertagEcht(f.bis)) {
       setFehler("Bitte gib für Beginn und Ende jeweils ein gültiges Datum ein.");
       return;
     }
     if (f.bis < f.von) { setFehler("„Voraussichtlich bis“ liegt vor „Von“. Bitte den Zeitraum prüfen."); return; }
+    if (!p) { setFehler("Bitte wähle eine Person für diesen Zeitraum aus."); return; }
+    if (rolle === "subplaner" && String(p.id) !== String(sitz.person.id)
+      && !svZustaendig(m, sitz.person, p.id, f.von, f.bis)) {
+      setFehler("Diese Person gehört nicht im gesamten Zeitraum zu deinem Bereich.");
+      return;
+    }
     // Dieselbe Grenze wie krankUnmittelbar, bevor die Ersatzsuche die Tage durchläuft.
     if (!vorlaeufig && f.bis > addDays(f.von, 369)) {
       setFehler("Der Zeitraum der Krankmeldung darf höchstens 370 Tage umfassen.");
@@ -68,22 +84,19 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl, von = heute(), bi
     setLuecken(offen); setIdx(0); setSchritt(offen.length && !eigene ? 3 : 4);
   };
 
-  const kandidaten = m.personen.filter((p) => imDienst(p, heute()) &&
-    (darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, heute())) || (!!sitz.person && p.id === sitz.person.id)));
-
   return (
     <Sheet open onClose={onClose} titel="Krankmeldung" width={720} erledigt={schritt > 2} schliessLabel={null}>
       {schritt <= 2 && (
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Person">
-            <Sel value={f.personId} onChange={(e) => { setFehler(null); setF({ ...f, personId: e.target.value }); }}>
+            <Sel value={auswahl ? f.personId : ""} onChange={(e) => { setFehler(null); setF({ ...f, personId: e.target.value }); }}>
               <option value="">— wählen —</option>
               {kandidaten.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel></Field>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 140px), 1fr))", gap: 13 }}>
             <Field label="Von"><Inp type="date" value={f.von} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => { setFehler(null); setF({ ...f, von: e.target.value }); }} /></Field>
             <Field label="Voraussichtlich bis"><Inp type="date" value={f.bis} aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => { setFehler(null); setF({ ...f, bis: e.target.value }); }} /></Field>
           </div>
-          {(() => { const h = beschaeftigungHinweis(m.personen.find((x) => String(x.id) === String(f.personId)), f.von, f.bis);
+          {(() => { const h = beschaeftigungHinweis(auswahl, f.von, f.bis);
             return h && <div role="status" style={{ fontSize: 13, color: C.warn, lineHeight: 1.5 }}>Hinweis: {h}</div>; })()}
           <Field label="Anmerkung" hint={diagnoseHinweis(f.notiz) || "Kein Grund, keine Diagnose — nur was für die Planung nötig ist."}>
             <Inp value={f.notiz} onChange={(e) => setF({ ...f, notiz: e.target.value })} /></Field>
