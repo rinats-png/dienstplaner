@@ -2132,24 +2132,24 @@ function EigeneDatenraeume({ protokoll }) {
         return quell.replace(neuEig, () => altEig);
       })()
     : rohS238;
-  const rohInt3 = Object.hasOwn(NACHTRAG_INT3_W25F, datei)
-    ? NACHTRAG_INT3_W25F[datei].reduce((acc, [neu, alt]) => {
-      if (acc.split(neu).length !== 2) throw new Error(`INT3-W25F-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
-      return acc.replace(neu, () => alt);
-    }, rohW19)
-    : rohW19;
   const rohW42 = Object.hasOwn(W42_S206_UNIFY, datei)
     ? W42_S206_UNIFY[datei].reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W42-S206-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
-    }, rohInt3)
-    : rohInt3;
+    }, rohW19)
+    : rohW19;
+  const rohInt3 = Object.hasOwn(NACHTRAG_INT3_W25F, datei)
+    ? NACHTRAG_INT3_W25F[datei].reduce((acc, [neu, alt]) => {
+      if (acc.split(neu).length !== 2) throw new Error(`INT3-W25F-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      return acc.replace(neu, () => alt);
+    }, rohW42)
+    : rohW42;
   const rohW38 = datei === W38_C06_RECHNUNGEN.datei
     ? W38_C06_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W38-C06-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
-    }, rohW42)
-    : rohW42;
+    }, rohInt3)
+    : rohInt3;
   const rohW34 = datei === W34_IMPRESSUM_RECHNUNGEN.datei
     ? W34_IMPRESSUM_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W34-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
