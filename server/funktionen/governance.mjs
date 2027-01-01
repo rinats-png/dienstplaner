@@ -647,7 +647,7 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
 }
 
 export const config = {
-  path: ["/api/governance", PILOT_NACHBEWILLIGUNG_PFAD],
+  path: ["/api/governance", "/api/governance/pilot-nachbewilligung"],
   aktiv: () => GOVERNANCE_AN === true,
   lesegrenze: true,
 };
