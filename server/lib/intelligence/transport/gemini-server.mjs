@@ -32,6 +32,12 @@ import { erzeugeAudit } from "../gateway/audit.mjs";
 import { modusAusUmgebung } from "../gateway/schalter.mjs";
 import { NAMENSPOLITIK_WERTE } from "../gateway/namenspolitik.mjs";
 import { parallelJeBetriebAufloesen } from "../gateway/limits.mjs";
+import { getStore } from "../../ablage.mjs";
+import {
+  pilotBudgetAktivPruefen,
+  pilotBudgetReservieren,
+  pilotBudgetAbrechnen,
+} from "../monitoring/pilot-budget.mjs";
 
 export {
   GEMINI_FUNKTIONS_KATALOG_19,
@@ -49,6 +55,49 @@ export const GEMINI_NAMENSPOLITIK_STANDARD = Object.freeze({
 });
 
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
+
+/**
+ * Standard-Anbindung der BE-24-Pilotbudget-Steuerung über den Hauptstore `centric`.
+ * Löst den Store erst beim tatsächlichen Aufruf auf; ist Store/Umgebung in Unit-Tests
+ * nicht konfiguriert, wird sauber durchgereicht (kein Abbruch beim Factory-Aufbau).
+ * @param {{ storeHolen?: () => any, warnungHaken?: (warnungenNeu: any[]) => void | Promise<void> }} [opt]
+ */
+export function erzeugeStandardPilotBudgetSteuerung({ storeHolen, warnungHaken } = {}) {
+  const holeStore = () => (typeof storeHolen === "function"
+    ? storeHolen()
+    : getStore({ name: "centric", consistency: "strong" }));
+  const steuerung = {
+    istPilot: async ({ raum, mandantId, jetzt } = {}) => {
+      let s;
+      try { s = holeStore(); } catch { return false; }
+      if (!s || typeof s.get !== "function") return false;
+      const pr = await pilotBudgetAktivPruefen(s, { raum, mandantId, jetzt });
+      return pr.istPilot === true;
+    },
+    reservieren: async (eingabe = {}) => {
+      let s;
+      try { s = holeStore(); } catch {
+        return { ok: false, code: "kein_pilot", grund: "store_nicht_verfuegbar", kundenHinweis: null };
+      }
+      if (!s || typeof s.get !== "function" || typeof s.setJSON !== "function") {
+        return { ok: false, code: "kein_pilot", grund: "store_nicht_verfuegbar", kundenHinweis: null };
+      }
+      return pilotBudgetReservieren(s, eingabe);
+    },
+    abrechnen: async (eingabe = {}) => {
+      let s;
+      try { s = holeStore(); } catch {
+        return { ok: false, grund: "store_nicht_verfuegbar", warnungenNeu: [] };
+      }
+      if (!s || typeof s.get !== "function" || typeof s.setJSON !== "function") {
+        return { ok: false, grund: "store_nicht_verfuegbar", warnungenNeu: [] };
+      }
+      return pilotBudgetAbrechnen(s, eingabe);
+    },
+  };
+  if (typeof warnungHaken === "function") steuerung.warnungHaken = warnungHaken;
+  return Object.freeze(steuerung);
+}
 
 /**
  * Prüft das vollständige BE-02-Gate inkl. EU-Datenresidenz (`vertex_gemini` + `europe-*`).
@@ -173,6 +222,13 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     ? optionen.namenspolitik
     : GEMINI_NAMENSPOLITIK_STANDARD;
 
+  const pilotBudgetSteuerung = Object.hasOwn(optionen, "pilotBudgetSteuerung")
+    ? optionen.pilotBudgetSteuerung
+    : erzeugeStandardPilotBudgetSteuerung({
+      storeHolen: optionen.pilotBudgetStore ? () => optionen.pilotBudgetStore : undefined,
+      warnungHaken: typeof optionen.pilotWarnungHaken === "function" ? optionen.pilotWarnungHaken : undefined,
+    });
+
   const deps = {
     env,
     ladeBestand: optionen.ladeBestand,
@@ -200,6 +256,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     tageslimitAnteil: optionen.tageslimitAnteil,
     tageslimitMinCredits: optionen.tageslimitMinCredits,
     ...(optionen.praxistestSteuerung !== undefined ? { praxistestSteuerung: optionen.praxistestSteuerung } : {}),
+    ...(pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung } : {}),
     ausgabeTokenMax: optionen.ausgabeTokenMax,
     fristMs: optionen.fristMs,
     zeiten: optionen.zeiten,

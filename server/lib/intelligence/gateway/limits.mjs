@@ -229,6 +229,12 @@ export class Limits {
    *       warnstufen?: number[],
    *     },
    *   } | null,
+   *   pilotBudgetSteuerung?: {
+   *     istPilot?: (info: { raum: string, mandantId: string, jetzt: number }) => boolean | Promise<boolean>,
+   *     reservieren: (info: { raum: string, mandantId: string, funktion: string, credits: number, kostenMaxMikroEuro: number, jetzt: number }) => any,
+   *     abrechnen: (info: { raum: string, mandantId: string, reservierungId: string, funktion: string, tatsaechlichCredits?: number, tatsaechlichMikroEuro?: number, status: "ok"|"fehler"|"vor_transport", jetzt: number }) => any,
+   *     warnungHaken?: (warnungenNeu: any[]) => void | Promise<void>,
+   *   } | null,
    *   senke?: (e: { t: number, b: string, tag: string, monat: string, cr: number, k: number, n?: number }) => Promise<void>|void,
    * }} k
    */
@@ -267,6 +273,16 @@ export class Limits {
         throw new GatewayFehler("KI_KONTINGENT", "Ungültige Praxistest-Steuerung.");
       }
     }
+    if (k.pilotBudgetSteuerung !== undefined && k.pilotBudgetSteuerung !== null) {
+      const pb = k.pilotBudgetSteuerung;
+      if (typeof pb !== "object" || Array.isArray(pb)
+        || typeof pb.reservieren !== "function"
+        || typeof pb.abrechnen !== "function"
+        || (pb.istPilot !== undefined && typeof pb.istPilot !== "function")
+        || (pb.warnungHaken !== undefined && typeof pb.warnungHaken !== "function")) {
+        throw new GatewayFehler("KI_KONTINGENT", "Ungültige Pilotbudget-Steuerung.");
+      }
+    }
     const normWarnstufen = Array.isArray(k.warnstufen)
       ? [...new Set(k.warnstufen.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0))].sort((a, b) => a - b)
       : [];
@@ -290,6 +306,7 @@ export class Limits {
       betriebJeStundeCredits: k.betriebJeStundeCredits,
       warnstufen: normWarnstufen.length ? normWarnstufen : WARNSTUFEN,
       praxistestSteuerung: k.praxistestSteuerung ?? null,
+      pilotBudgetSteuerung: k.pilotBudgetSteuerung ?? null,
       senke: typeof k.senke === "function" ? k.senke : null,
     };
     this.person = new Map();
@@ -711,6 +728,9 @@ export class Limits {
 
   /** I-b: bereit für ein Gateway erst mit Zählersenke UND geladenem Stand (Rollup lesbar). */
   bereit() { return this.k.senke !== null && this.geladen === true; }
+
+  /** Optionale BE-24-Pilotbudget-Steuerung (durch das Gateway asynchron vor/nach dem Anbieteraufruf genutzt). */
+  pilotBudget() { return this.k.pilotBudgetSteuerung; }
 
   /** Für Alarme (alarme.mjs): Plattform-Tagesbudgets. */
   konfig() {

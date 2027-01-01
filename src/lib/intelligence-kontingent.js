@@ -24,9 +24,12 @@ import {
   ZUSATZPAKETE_JE_EINTRAG_MAX,
 } from "../../server/lib/intelligence-buchung.mjs";
 import {
+  CREDITS_JE_ART,
+  PILOT_BUDGET_STANDARD_BE24,
   ZUSATZPAKET,
   WARNSTUFEN,
   BESTAETIGUNG_AB_CREDITS,
+  pilotAusschoepfungBerechnen,
   warnstufe,
   vorabanzeige,
 } from "../../server/lib/intelligence/credits-vorgaben.mjs";
@@ -376,5 +379,174 @@ export function zukaufVorschauRechnen(m, monat, anzahl = 1, opt = {}) {
     nichtRabattfaehig: true,
     sperrgruende: [...guard.gruende],
     hinweis: `Unverbindliche Vorschau (${guard.erlaubt ? "freigegeben, reine Preisvorschau" : "nicht buchbar"}): ${anzahl} × ${zp.credits} Zusatzcredits für ${monat} (+${(anzahl * einzelBetrag).toFixed(2).replace(".", ",")} € netto, nicht rabattfähig, kein Übertrag).`,
+  };
+}
+
+/* ==========================================================================
+   BE-24 — KUNDENSICHT AUF DAS KOSTENFREIE KI-PILOTKONTINGENT (rein, lesend)
+
+   Streng browserfähig & ohne interne Kosten-, EUR-, Margen- oder Globalwerte.
+   Nutzt ausschließlich die Positivliste der Kundensicht sowie
+   PILOT_BUDGET_STANDARD_BE24 und pilotAusschoepfungBerechnen.
+   ========================================================================== */
+
+const INTERNE_KOSTEN_BEGRIFF_RE = /(?:mikroeuro|marge|deckungsbeitrag|einkaufskosten|globalbudget|globales\s+monatslimit|gesamtbetriebslimit|pilotfinanzierung|kostenlimit|€|\beur\b|\beuro\b)/i;
+const ERLAUBTE_ANFRAGE_STATUS = new Set(["offen", "genehmigt", "teilgenehmigt", "abgelehnt"]);
+
+const PILOT_KUNDEN_HINWEISE = Object.freeze({
+  hinweis75: "Hinweis: Mindestens 75 % Ihres verfügbaren KI-Pilotkontingents sind genutzt.",
+  hinweis90: "Mehr als 90 % Ihres verfügbaren KI-Pilotkontingents sind genutzt. Sie können jederzeit unkompliziert kostenlose Zusatzcredits anfragen.",
+  erschoepft: "Ihr verfügbares KI-Pilotkontingent ist ausgeschöpft. Regelbasierte Funktionen und lokale Aktionen (0 Credits) bleiben weiterhin vollständig nutzbar. Sie können unverbindlich kostenlose Zusatzcredits anfragen.",
+  pausiert: "Ihr KI-Pilotkontingent ist derzeit pausiert. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.",
+  abgelaufen: "Ihr 60-tägiger Pilotzeitraum ist beendet. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.",
+});
+
+function kundenSichererText(text, fallback) {
+  if (typeof text !== "string") return fallback;
+  const sauber = text.trim();
+  if (!sauber || INTERNE_KOSTEN_BEGRIFF_RE.test(sauber)) return fallback;
+  return sauber;
+}
+
+/** Creditkosten einer Analyseart gemäß zentraler Vorgabe (0 / 1 / 8 / 40). */
+export function pilotAktionKostenVorschau(art) {
+  if (typeof art === "string" && Object.prototype.hasOwnProperty.call(CREDITS_JE_ART, art)) {
+    return CREDITS_JE_ART[art];
+  }
+  return null;
+}
+
+/**
+ * Normalisiert die Kundensicht eines BE-24-Pilotbudgets per strenger Positivliste.
+ * Interne Felder (EUR-Kosten, Limits, Margen, globale Budgets, internVermerk)
+ * werden niemals durchgereicht.
+ * @param {any} pilotBudget
+ */
+export function pilotKontingentAnzeige(pilotBudget) {
+  if (!istObjekt(pilotBudget) || pilotBudget.istPilot !== true) {
+    return { istPilot: false };
+  }
+
+  const validInt = (v) => Number.isSafeInteger(v) && v >= 0;
+  const zugewiesenRoh = pilotBudget.zugewiesenCredits;
+  const verbrauchtRoh = pilotBudget.verbrauchtCredits;
+  const restRoh = pilotBudget.restCredits;
+  const datenGueltig = validInt(zugewiesenRoh) && validInt(verbrauchtRoh);
+
+  const zugewiesenCredits = datenGueltig ? zugewiesenRoh : 0;
+  const verbrauchtCredits = datenGueltig ? verbrauchtRoh : 0;
+
+  const creditRechnung = pilotAusschoepfungBerechnen({
+    verbrauchtCredits,
+    zugewiesenCredits,
+    verbrauchtMikroEuro: 0,
+    kostenLimitMikroEuro: 1,
+    warnstufen: PILOT_BUDGET_STANDARD_BE24.warnstufen,
+  });
+
+  const serverProzent = typeof pilotBudget.prozent === "number" && Number.isFinite(pilotBudget.prozent)
+    ? Math.max(0, Math.min(100, pilotBudget.prozent))
+    : null;
+  const prozent = datenGueltig
+    ? Math.max(Math.min(100, creditRechnung.creditProzent), serverProzent ?? 0)
+    : 100;
+
+  const restCredits = datenGueltig
+    ? (validInt(restRoh) ? Math.min(creditRechnung.restCredits, restRoh) : creditRechnung.restCredits)
+    : 0;
+
+  const abgelaufen = pilotBudget.abgelaufen === true;
+  const pausiert = pilotBudget.pausiert === true;
+  const erschoepft = !datenGueltig || pilotBudget.erschoepft === true || creditRechnung.erschoepft || restCredits === 0 || prozent >= 100;
+
+  let stufe = creditRechnung.warnstufe;
+  if (typeof pilotBudget.warnstufe === "number" && Number.isInteger(pilotBudget.warnstufe)) {
+    stufe = Math.max(stufe, Math.max(0, Math.min(100, pilotBudget.warnstufe)));
+  }
+  for (const s of PILOT_BUDGET_STANDARD_BE24.warnstufen) {
+    if (prozent >= s && s > stufe) stufe = s;
+  }
+  if (erschoepft && stufe < 100) stufe = 100;
+
+  const verbleibendeTage = Number.isSafeInteger(pilotBudget.verbleibendeTage) && pilotBudget.verbleibendeTage >= 0
+    ? pilotBudget.verbleibendeTage
+    : 0;
+
+  let hinweisStufe = null;
+  let hinweisText = null;
+  if (abgelaufen) {
+    hinweisStufe = "abgelaufen";
+    hinweisText = PILOT_KUNDEN_HINWEISE.abgelaufen;
+  } else if (pausiert) {
+    hinweisStufe = "pausiert";
+    hinweisText = PILOT_KUNDEN_HINWEISE.pausiert;
+  } else if (erschoepft) {
+    hinweisStufe = "erschoepft";
+    hinweisText = kundenSichererText(pilotBudget.erschoepfungsGrundKunde, PILOT_KUNDEN_HINWEISE.erschoepft);
+  } else if (stufe >= 90) {
+    hinweisStufe = "deutlich";
+    hinweisText = PILOT_KUNDEN_HINWEISE.hinweis90;
+  } else if (stufe >= 75) {
+    hinweisStufe = "dezent";
+    hinweisText = PILOT_KUNDEN_HINWEISE.hinweis75;
+  }
+
+  const creditLogik = Object.freeze({
+    lokal: CREDITS_JE_ART.lokal,
+    einfach: CREDITS_JE_ART.einfach,
+    erweitert: CREDITS_JE_ART.erweitert,
+    tiefenanalyse: CREDITS_JE_ART.tiefenanalyse,
+  });
+
+  const nachbewilligungen = Array.isArray(pilotBudget.nachbewilligungen)
+    ? pilotBudget.nachbewilligungen
+      .filter((a) => istObjekt(a) && typeof a.anfrageId === "string" && a.anfrageId.trim())
+      .map((a) => {
+        const statusRoh = typeof a.status === "string" ? a.status.trim().toLowerCase() : "offen";
+        const status = ERLAUBTE_ANFRAGE_STATUS.has(statusRoh) ? statusRoh : "offen";
+        return {
+          anfrageId: a.anfrageId.trim(),
+          status,
+          angefragtAm: typeof a.angefragtAm === "string" ? a.angefragtAm : null,
+          begruendung: kundenSichererText(a.begruendung, ""),
+          gewuenschteCredits: Number.isSafeInteger(a.gewuenschteCredits) && a.gewuenschteCredits > 0
+            ? a.gewuenschteCredits
+            : null,
+          entschiedenAm: typeof a.entschiedenAm === "string" ? a.entschiedenAm : null,
+          bewilligteCredits: Number.isSafeInteger(a.bewilligteCredits) && a.bewilligteCredits >= 0
+            ? a.bewilligteCredits
+            : null,
+          kommentarKunde: a.kommentarKunde
+            ? kundenSichererText(a.kommentarKunde, "")
+            : null,
+        };
+      })
+    : [];
+
+  return {
+    istPilot: true,
+    datenGueltig,
+    zugewiesenCredits,
+    verbrauchtCredits,
+    restCredits,
+    prozent: Math.round(prozent * 10) / 10,
+    warnstufe: stufe,
+    erschoepft,
+    abgelaufen,
+    pausiert,
+    pilotBeginn: typeof pilotBudget.pilotBeginn === "string" ? pilotBudget.pilotBeginn : "",
+    pilotEnde: typeof pilotBudget.pilotEnde === "string" ? pilotBudget.pilotEnde : "",
+    verbleibendeTage,
+    standardLaufzeitTage: PILOT_BUDGET_STANDARD_BE24.laufzeitTage,
+    warnstufen: [...PILOT_BUDGET_STANDARD_BE24.warnstufen],
+    hinweisStufe,
+    hinweisText,
+    anfrageEmpfohlen: !abgelaufen && !pausiert && stufe >= 90,
+    anfrageMoeglich: !abgelaufen,
+    creditLogik,
+    nachbewilligungen,
+    autoErneuerung: false,
+    autoNachbuchung: false,
+    zahlungsdatenPflicht: false,
   };
 }

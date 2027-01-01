@@ -8,6 +8,8 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
+import { pilotAktiv } from "../lib/paketstand-basis.mjs";
+import { pilotBudgetAktivPruefen } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
@@ -205,7 +207,42 @@ const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Obje
   && Array.isArray(r.tabelle) && r.tabelle.length <= TABELLE_GRENZEN.zeilen
   && r.tabelle.every((z) => Array.isArray(z) && z.length <= TABELLE_GRENZEN.spalten && z.every(zelleOk));
 
-function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
+const PILOT_INTERN_LECK_RE = /(€|\bEUR\b|\beuro\b|mikroeuro|marge|finanzierung|global(?:es|en|er|e)?\s*(?:monats|betriebs|kosten)?limit|gesamt(?:betriebs)?limit|api-?budget)/i;
+
+function pilotFehlerText(pilotStatus) {
+  if (pilotStatus?.abgelaufen) {
+    return "Ihr 60-tägiger Pilotzeitraum ist beendet. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+  }
+  if (pilotStatus?.pausiert) {
+    return "Ihr KI-Pilotkontingent ist derzeit pausiert. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+  }
+  const hinweis = pilotStatus?.kundenStand?.erschoepfungsGrundKunde;
+  if (typeof hinweis === "string" && hinweis.trim() && !PILOT_INTERN_LECK_RE.test(hinweis)) {
+    return hinweis.trim();
+  }
+  return "Ihr verfügbares KI-Pilotkontingent ist ausgeschöpft. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+}
+
+async function pilotStatusLaden(s, mandant) {
+  if (!s || !mandant || s.demo === true) return null;
+  const raum = typeof s.bestand === "string" ? s.bestand : "";
+  const mandantId = mandant.id !== undefined && mandant.id !== null ? String(mandant.id) : "";
+  if (!raum || !mandantId || raum.startsWith("demo-") || raum.startsWith("pt-") || mandantId.startsWith("pt-")) {
+    return null;
+  }
+  try {
+    return await pilotBudgetAktivPruefen(store(), { raum, mandantId });
+  } catch {
+    return pilotAktiv(mandant)
+      ? { istPilot: true, aktiv: false, abgelaufen: false, pausiert: false, kundenStand: null }
+      : null;
+  }
+}
+
+function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7), pilotStatus = null) {
+  if (pilotStatus && pilotStatus.istPilot === true) {
+    return pilotStatus.aktiv !== true;
+  }
   const b = kiBuchungAuswerten(mandant, monat);
   if (b.quelle === "keine") return false;
   if (b.gesperrt) return true;
@@ -474,8 +511,8 @@ export function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau,
   };
 }
 
-function waehleDispatcher(optionen, mandant) {
-  if (creditsGesperrt(mandant)) return null;
+function waehleDispatcher(optionen, mandant, pilotStatus = null) {
+  if (creditsGesperrt(mandant, undefined, pilotStatus)) return null;
   const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
     && typeof optionen.dispatcher.status === "function"
     ? optionen.dispatcher
@@ -574,7 +611,8 @@ export async function altplanBehandeln(req, optionen = {}) {
     if (!vorMandant || kiNotschalterGreift(s.bestand, vorMandant.id)) return antwort({ fehler: "Gibt es nicht." }, 404);
     const einstellungen = vorMandant.einstellungen;
     const f7aOptIn = kiBetriebsEntscheidung(einstellungen, "F7A") === "OK";
-    const dispatcher = f7aOptIn ? waehleDispatcher(optionen, vorMandant) : null;
+    const vorPilot = f7aOptIn ? await pilotStatusLaden(s, vorMandant) : null;
+    const dispatcher = f7aOptIn ? waehleDispatcher(optionen, vorMandant, vorPilot) : null;
     const standortId = typeof rumpf.standortId === "string" ? rumpf.standortId.trim() : null;
     const vorlageId = typeof rumpf.vorlageId === "string" ? rumpf.vorlageId.trim() : null;
     const scopeAktiv = Boolean(standortId && vorlageId);
@@ -673,11 +711,14 @@ export async function altplanBehandeln(req, optionen = {}) {
           fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
         }, 403);
       }
-      if (creditsGesperrt(nachMandant)) {
+      const nachPilot = await pilotStatusLaden(s, nachMandant);
+      if (creditsGesperrt(nachMandant, undefined, nachPilot)) {
         return antwort(mitKiHinweis({
           ok: false,
           code: "KI_KONTINGENT",
-          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+          fehler: nachPilot?.istPilot === true
+            ? pilotFehlerText(nachPilot)
+            : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
         }, KI_HINWEIS_CODES.creditsErschoepft), 402);
       }
     }
