@@ -55,6 +55,7 @@
    Löschvermerke (wie codes.mjs/zweifaktor.mjs; ohne ihn ungeschlüsselt, F4).
    ========================================================================== */
 import { createHash, createHmac, hkdfSync } from "node:crypto";
+import { pfefferAltFuerLesen } from "./pfeffer-pruefen.mjs";
 import { MODULWEGE_WP19 } from "./modul-wege.mjs";
 import { altmodulWache } from "./modul-altwege.mjs";
 import { BRANCHENMODULE, modulVon, modulNurLesen, AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART,
@@ -264,55 +265,74 @@ export function loeschvermerkeAnwenden(m, jetzt, liste = BRANCHENMODULE, { siche
   const vermerke = Array.isArray(e.moduldatenLoeschvermerke) ? e.moduldatenLoeschvermerke.filter(istObjekt) : [];
   if (!istObjekt(m) || !vermerke.length) return { mandant: m, entfernt: 0, berichtigt: 0, unpruefbar: 0 };
   const geheim = loeschvermerkSchluessel();
-  const ab = zeitMs(sicherungsZeit);
-  /* Wirkt ein Vermerk auf diese Sicherung? Unbekannte Zeiten: ja. */
-  const wirkt = (v) => { const am = zeitMs(v.am); return ab === null || am === null || ab <= am; };
-  const geschluesselt = (v) => typeof v.h === "string" && v.h.startsWith("k1:");
-  /* Vierter Review N-3: Ein Vermerk mit Schlüsselkennung (`k1:<kennung>:…`) ist nur mit demselben Schlüssel
-     prüfbar — ein geänderter Pfeffer wirkt wie ein fehlender (Abweisung), nicht still wirkungslos. Alte
-     Vermerke ohne Kennung (`k1:<hash>`) bleiben mit dem Schlüssel lesbar. */
-  const kennungVon = (v) => { const t = /^k1:([0-9a-f]{8}):[0-9a-f]{32}$/.exec(String(v.h)); return t ? t[1] : null; };
-  const aktuelleKennung = geheim ? schluesselKennung(geheim) : null;
-  const unpruefbar = vermerke.filter((v) => geschluesselt(v) && wirkt(v)
-    && (!geheim || (kennungVon(v) !== null && kennungVon(v) !== aktuelleKennung))).length;
-  const loesch = new Set(vermerke.filter((v) => v.art === "loeschung" && wirkt(v)).map((v) => v.h));
-  const bericht = new Set(vermerke.filter((v) => v.art === "berichtigung" && wirkt(v)).map((v) => v.h));
-  if (!loesch.size && !bericht.size) return { mandant: m, entfernt: 0, berichtigt: 0, unpruefbar };
-  const id = jetzt.id;
-  let aus = m, entfernt = 0, berichtigt = 0;
-  for (const feld of new Set(liste.flatMap((x) => (x && Array.isArray(x.datenfelder) ? x.datenfelder : [])))) {
-    const w = m[feld];
-    if (!istObjekt(w) && !Array.isArray(w)) continue;
-    const jetzige = eintraegeVon(jetzt[feld]);
-    /** @returns {{ weg: boolean, ersatz?: any }} */
-    const urteil = (k) => {
-      /* Ungeschlüsselte Altvermerke (vor dem Pfeffer) und geschlüsselte gleichermaßen. */
-      const hs = [loeschvermerkHash(id, feld, k, null),
-        ...(geheim ? [loeschvermerkHash(id, feld, k, geheim), loeschvermerkHashOhneKennung(id, feld, k, geheim)] : [])];
-      if (hs.some((h) => loesch.has(h))) return { weg: true };
-      if (hs.some((h) => bericht.has(h))) return jetzige.has(k) ? { weg: false, ersatz: jetzige.get(k) } : { weg: true };
-      return { weg: false };
-    };
-    let neu;
-    if (Array.isArray(w)) {
-      neu = [];
-      for (const x of w) {
-        if (!istObjekt(x)) { neu.push(x); continue; }
-        const u = urteil(String(x.id));
-        if (u.weg) { entfernt++; continue; }
-        if (hat(u, "ersatz")) { berichtigt++; neu.push(u.ersatz); } else neu.push(x);
+  const altPfeffer = pfefferAltFuerLesen();
+  const altGeheim = altPfeffer !== null
+    ? Buffer.from(hkdfSync("sha256", Buffer.from(altPfeffer), Buffer.from("centric-loeschvermerk"), Buffer.from("loeschvermerk-v1"), 32))
+    : null;
+  try {
+    const ab = zeitMs(sicherungsZeit);
+    /* Wirkt ein Vermerk auf diese Sicherung? Unbekannte Zeiten: ja. */
+    const wirkt = (v) => { const am = zeitMs(v.am); return ab === null || am === null || ab <= am; };
+    const geschluesselt = (v) => typeof v.h === "string" && v.h.startsWith("k1:");
+    /* Vierter Review N-3: Ein Vermerk mit Schlüsselkennung (`k1:<kennung>:…`) ist nur mit demselben Schlüssel
+       prüfbar — ein geänderter Pfeffer wirkt wie ein fehlender (Abweisung), nicht still wirkungslos. Alte
+       Vermerke ohne Kennung (`k1:<hash>`) bleiben mit dem Schlüssel lesbar.
+       OP-13 PR-3 (dual-uebergang): Ist `CENTRIC_PFEFFER_ALT` explizit gesetzt, werden Vermerke des Alt-Pfeffers
+       rein lesend mitgeprüft, damit gelöschte Moduldaten nicht zurückkehren. Geschrieben wird nur mit aktivem Pfeffer. */
+    const kennungVon = (v) => { const t = /^k1:([0-9a-f]{8}):[0-9a-f]{32}$/.exec(String(v.h)); return t ? t[1] : null; };
+    const aktuelleKennung = geheim ? schluesselKennung(geheim) : null;
+    const altKennung = altGeheim ? schluesselKennung(altGeheim) : null;
+    const unpruefbar = vermerke.filter((v) => {
+      if (!geschluesselt(v) || !wirkt(v)) return false;
+      if (!geheim) return true;
+      const kv = kennungVon(v);
+      if (kv === null || kv === aktuelleKennung) return false;
+      if (altKennung !== null && kv === altKennung) return false;
+      return true;
+    }).length;
+    const loesch = new Set(vermerke.filter((v) => v.art === "loeschung" && wirkt(v)).map((v) => v.h));
+    const bericht = new Set(vermerke.filter((v) => v.art === "berichtigung" && wirkt(v)).map((v) => v.h));
+    if (!loesch.size && !bericht.size) return { mandant: m, entfernt: 0, berichtigt: 0, unpruefbar };
+    const id = jetzt.id;
+    let aus = m, entfernt = 0, berichtigt = 0;
+    for (const feld of new Set(liste.flatMap((x) => (x && Array.isArray(x.datenfelder) ? x.datenfelder : [])))) {
+      const w = m[feld];
+      if (!istObjekt(w) && !Array.isArray(w)) continue;
+      const jetzige = eintraegeVon(jetzt[feld]);
+      /** @returns {{ weg: boolean, ersatz?: any }} */
+      const urteil = (k) => {
+        /* Ungeschlüsselte Altvermerke (vor dem Pfeffer) und geschlüsselte (aktiv, ggf. Übergang) gleichermaßen. */
+        const hs = [loeschvermerkHash(id, feld, k, null),
+          ...(geheim ? [loeschvermerkHash(id, feld, k, geheim), loeschvermerkHashOhneKennung(id, feld, k, geheim)] : []),
+          ...(altGeheim ? [loeschvermerkHash(id, feld, k, altGeheim), loeschvermerkHashOhneKennung(id, feld, k, altGeheim)] : [])];
+        if (hs.some((h) => loesch.has(h))) return { weg: true };
+        if (hs.some((h) => bericht.has(h))) return jetzige.has(k) ? { weg: false, ersatz: jetzige.get(k) } : { weg: true };
+        return { weg: false };
+      };
+      let neu;
+      if (Array.isArray(w)) {
+        neu = [];
+        for (const x of w) {
+          if (!istObjekt(x)) { neu.push(x); continue; }
+          const u = urteil(String(x.id));
+          if (u.weg) { entfernt++; continue; }
+          if (hat(u, "ersatz")) { berichtigt++; neu.push(u.ersatz); } else neu.push(x);
+        }
+      } else {
+        neu = {};
+        for (const [k, v] of Object.entries(w)) {
+          const u = urteil(k);
+          if (u.weg) { entfernt++; continue; }
+          if (hat(u, "ersatz")) { berichtigt++; neu[k] = u.ersatz; } else neu[k] = v;
+        }
       }
-    } else {
-      neu = {};
-      for (const [k, v] of Object.entries(w)) {
-        const u = urteil(k);
-        if (u.weg) { entfernt++; continue; }
-        if (hat(u, "ersatz")) { berichtigt++; neu[k] = u.ersatz; } else neu[k] = v;
-      }
+      if (!gleich(neu, w)) aus = { ...aus, [feld]: neu };
     }
-    if (!gleich(neu, w)) aus = { ...aus, [feld]: neu };
+    return { mandant: aus, entfernt, berichtigt, unpruefbar };
+  } finally {
+    if (geheim) geheim.fill(0);
+    if (altGeheim) altGeheim.fill(0);
   }
-  return { mandant: aus, entfernt, berichtigt, unpruefbar };
 }
 
 /**

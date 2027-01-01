@@ -2020,6 +2020,10 @@ Die optionale Bankanbindung (`server/lib/bank/bank-konfig.mjs`) bleibt im Standa
 | `CENTRIC_BANK_MAX_TX_JE_DATEI` | `500` | Konservative Obergrenze für Transaktionen je Einreichungsdatei (1 bis 10000). |
 | `CENTRIC_BANK_MAX_BETRAG_CENT_JE_DATEI` | `2500000` | Konservative Obergrenze in Cent je Einreichungsdatei (1 bis 50000000). |
 | `CENTRIC_BANK_VEU_PFLICHT` | `true` | Verteilte Elektronische Unterschrift (VEU); im Modus `produktiv` zwingend `true`. |
+| `CENTRIC_BANK_SIDECAR_URL` | leer | Optionale HTTPS-URL (Loopback auch HTTP) des Bank-Sidecar-Adapters (`server/lib/bank/bank-sidecar-treiber.mjs`; SSRF-/Allowlist-geprüft, ohne Redirects). |
+| `CENTRIC_BANK_SIDECAR_ALLOWLIST` | leer | Optionale Host-Allowlist für ausgehende Bank-Sidecar-Anfragen (fail-closed ohne Treffer). |
+| `CENTRIC_BANK_SIDECAR_TOKEN` | leer | Optionales Token für den Bank-Sidecar (mind. 16 Zeichen ohne Steuerzeichen; nur Server-`.env`, nie im Repo). |
+| `CENTRIC_BANK_SIDECAR_TIMEOUT_MS` | `15000` | Zeitgrenze für Bank-Sidecar-Anfragen in ms (`500`–`60000` ms). |
 
 **Aktivierungsschritte für den Betreiber (erst nach Abschluss aller 8 bankseitigen Voraussetzungen):**
 1. Alle Punkte aus `bankAnschlussVoraussetzungen()` bankseitig bestätigen lassen (Kontoeröffnung GRENKE Business Einzelunternehmen, Bundesbank Gläubiger-ID, EBICS-3.0-Freischaltung samt Host-URL/HostID/PartnerID/UserID, INI/HIA/H3K-Schlüsselinitialisierung inkl. Freigabebrief, VEU-Unterschriftsklasse, Datei-/Betragslimits, `camt.054`-Einzelauflösung von Sammelgutschriften, FinTS-Fallback-Bestätigung).

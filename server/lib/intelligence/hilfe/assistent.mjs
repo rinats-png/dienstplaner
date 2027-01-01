@@ -70,7 +70,7 @@ export async function hilfeBeantworten({ rolle, frage, modus, gateway, sitzung }
     const k = r && r.kennzeichnung;
     if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true)
       return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false,
-        modell: { status: "fertig", text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } } };
+        modell: { status: "fertig", quelle: "gemini", text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true } } };
   } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }
   return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false, modell: { status: "nicht_verfuegbar", text: HILFE_TEXT_NICHT_VERFUEGBAR } };
 }

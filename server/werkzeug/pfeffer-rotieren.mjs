@@ -1,25 +1,22 @@
 #!/usr/bin/env node
 /* ==========================================================================
    OP-13 · `CENTRIC_PFEFFER` INVENTUR-, PRÜF- & OFFLINE-RE-KEYING-WERKZEUG
-   (PR-1 rein lesend + PR-2 Offline-`hart-schnitt` `--ausfuehren` / `--rollback`)
+   (PR-1 rein lesend + PR-2 Offline-`hart-schnitt` + PR-3 `dual-uebergang`)
 
    Default bleibt strikt rein lesend (`--trocken`, 0 Schreibzugriffe).
-
-   Bewusst NICHT Teil von PR-2 (fail-closed, Exit 2):
-     - `--modus dual-uebergang` / `CENTRIC_PFEFFER_ALT`-Laufzeitlesepfade (PR-3)
 
    Aufruf:
      # Default / Trockenlauf (rein lesend, 0 Schreibzugriffe)
      node server/werkzeug/pfeffer-rotieren.mjs [--trocken] [--json]
-       --daten <PFAD> --zustand <PFAD> [--modus hart-schnitt]
+       --daten <PFAD> --zustand <PFAD> [--modus hart-schnitt|dual-uebergang]
 
      # Nur Verifikation (rein lesend, 0 Schreibzugriffe)
      node server/werkzeug/pfeffer-rotieren.mjs --nur-pruefen [--json]
-       --daten <PFAD> --zustand <PFAD>
+       --daten <PFAD> --zustand <PFAD> [--modus hart-schnitt|dual-uebergang]
 
-     # Offline-Rotation im Modus hart-schnitt (alle 3 Pflicht-Flags nötig!)
+     # Offline-Rotation (hart-schnitt oder dual-uebergang; alle 3 Pflicht-Flags nötig!)
      node server/werkzeug/pfeffer-rotieren.mjs --ausfuehren
-       --modus hart-schnitt --bestaetigung JA
+       --modus hart-schnitt|dual-uebergang --bestaetigung JA
        --daten <PFAD> --zustand <PFAD> --backup-dir <PFAD>
        [--env-datei <PFAD>] [--aktenzeichen <AZ>]
        [--trocken-abdruck <16hex>] [--json]
@@ -40,7 +37,7 @@
         offener Nachtrag/Verwurf, entkoppelte 2FA-Faktor-ID, Protokoll- oder
         Löschvermerk-Abweichung, Abdruck-Mismatch, Backup-Prüffehler)
      2  Konfigurations-, Argument-, Pfad-, Symlink- oder Modusfehler
-        (inkl. fehlendes `--bestaetigung JA`, `--modus dual-uebergang`,
+        (inkl. fehlendes `--bestaetigung JA`, Schlüssel-Konflikt,
         Geheimnis im CLI-Arg)
      3  Kapselprüfung oder Staging-Gegenprobe fehlgeschlagen (`pfefferAllePruefen`)
      4  Tausch- oder Rollback-I/O-Fehler (manuelle Prüfung via Journal nötig)
@@ -53,7 +50,7 @@ import { chmod, lstat, mkdir, open, readdir, rename, rm, rmdir, unlink } from "n
 import { hostname } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { pfefferAllePruefen } from "../lib/pfeffer-pruefen.mjs";
+import { pfefferAllePruefen, pfefferAllePruefenMitUebergang } from "../lib/pfeffer-pruefen.mjs";
 import { ablageBelegen, SPERRDATEI, VERALTET_MS } from "../lib/prozesssperre.mjs";
 import { ueberlappen } from "../lib/schluesselepoche.mjs";
 import { mailNormieren } from "../lib/adressen.mjs";
@@ -93,6 +90,7 @@ import {
   loeschbuchNeu,
   loeschbuchSchreiben,
   eintragAnhaengen,
+  eintraegeDesRaums,
   kennungen as loeschbuchKennungen,
   AUSNAHME_DATEI,
   LOESCHBUCH_ANKER,
@@ -155,6 +153,7 @@ const GEHEIM_FLAG_RE = /(pfeffer|secret|geheim|key|token|pass|schluessel)/i;
 const AKTENZEICHEN_RE = /^[A-Za-z0-9._/-]{1,40}$/;
 const HEX8_RE = /^[0-9a-f]{8}$/;
 const HEX16_RE = /^[0-9a-f]{16}$/;
+const HEX32_RE = /^[0-9a-f]{32}$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
 const K1_MIT_KENNUNG_RE = /^k1:([0-9a-f]{8}):[0-9a-f]{32}$/;
 const K1_OHNE_KENNUNG_RE = /^k1:[0-9a-f]{32}$/;
@@ -167,6 +166,7 @@ const MANIFEST_ENV = "manifest.env";
 const SHA256SUMS_DATEI = "SHA256SUMS";
 const JOURNAL_DATEI = "ROTATION-JOURNAL.json";
 const ENV_BACKUP_DATEI = "env.vor-rotation";
+const ERLAUBTE_MODI = new Set(["hart-schnitt", "dual-uebergang"]);
 const EXTERNE_NACHARBEITEN = Object.freeze([
   "widerrufbuch-sicherung.sh (--erster-lauf / neuer RESTIC_HOST)",
   "widerrufbuch-probe.sh (erneuert sicherung-status/*)",
@@ -174,6 +174,10 @@ const EXTERNE_NACHARBEITEN = Object.freeze([
   "sicherung-ausser-haus.sh (erstes Vollbackup unter NEU) + wiederherstellung-probe.sh",
   "neue Zugangscodes & Wiederherstellungscodes ausstellen, WR-4-Register ggf. neu hinterlegen, Lohn-Quittungen neu ausstellen",
   "CENTRIC_PFEFFER_ALT getrennt im Passwortmanager verwahren bis alle 14+ Acronis-, 208+ WB- und 90-d-In-App-Sicherungen abgelaufen sind",
+]);
+const EXTERNE_NACHARBEITEN_DUAL = Object.freeze([
+  ...EXTERNE_NACHARBEITEN,
+  "dual-uebergang abschließen: alle Alt-Zugangscodes ablösen, CENTRIC_PFEFFER_ALT aus der Laufzeitumgebung entfernen und `--nur-pruefen --modus hart-schnitt` ausschließlich mit CENTRIC_PFEFFER bestehen",
 ]);
 
 class CliFehler extends Error {
@@ -366,13 +370,10 @@ function argumenteLesen(argv) {
   }
 
   const befehl = a.befehl ?? "trocken";
-  if (a.migrationsModus === "dual-uebergang") {
-    throw new CliFehler("`--modus dual-uebergang` ist nicht implementiert (PR-3 ist bewusst deaktiviert; ausschließlich `hart-schnitt`).", 2);
-  }
 
   if (befehl === "ausfuehren") {
-    if (a.migrationsModus !== "hart-schnitt") {
-      throw new CliFehler("`--ausfuehren` erfordert explizit `--modus hart-schnitt`.", 2);
+    if (!a.migrationsModus || !ERLAUBTE_MODI.has(a.migrationsModus)) {
+      throw new CliFehler("`--ausfuehren` erfordert explizit `--modus hart-schnitt` oder `--modus dual-uebergang`.", 2);
     }
     if (a.bestaetigung !== "JA") {
       throw new CliFehler("`--ausfuehren` erfordert explizit `--bestaetigung JA`.", 2);
@@ -391,8 +392,8 @@ function argumenteLesen(argv) {
       throw new CliFehler("Unzulässige Zusatz-Option für `--rollback`.", 2);
     }
   } else {
-    if (a.migrationsModus !== null && a.migrationsModus !== "hart-schnitt") {
-      throw new CliFehler("Unbekannter Wert für `--modus` (ausschließlich `hart-schnitt`).", 2);
+    if (a.migrationsModus !== null && !ERLAUBTE_MODI.has(a.migrationsModus)) {
+      throw new CliFehler("Unbekannter Wert für `--modus` (erlaubt: `hart-schnitt`, `dual-uebergang`).", 2);
     }
     if (a.bestaetigung !== null || a.backupDir !== null || a.envDatei !== null || a.trockenAbdruck !== null || a.aktenzeichen !== null) {
       throw new CliFehler("Schreib-Optionen sind nur mit `--ausfuehren` bzw. `--rollback` zulässig.", 2);
@@ -439,11 +440,12 @@ function pfefferValidieren(wert, name, { stark = false } = {}) {
   return wert;
 }
 
-/** @param {"trocken"|"nur-pruefen"|"ausfuehren"|"rollback"} befehl @param {NodeJS.ProcessEnv} env */
-function pfefferAusEnv(befehl, env) {
+/** @param {"trocken"|"nur-pruefen"|"ausfuehren"|"rollback"} befehl @param {NodeJS.ProcessEnv} env @param {string} [migrationsModus] */
+function pfefferAusEnv(befehl, env, migrationsModus = "hart-schnitt") {
   const hatBasis = Object.hasOwn(env, "CENTRIC_PFEFFER") && env.CENTRIC_PFEFFER !== undefined;
   const hatAlt = Object.hasOwn(env, "CENTRIC_PFEFFER_ALT") && env.CENTRIC_PFEFFER_ALT !== undefined;
   const hatNeu = Object.hasOwn(env, "CENTRIC_PFEFFER_NEU") && env.CENTRIC_PFEFFER_NEU !== undefined;
+  const istDual = migrationsModus === "dual-uebergang";
 
   if (befehl === "ausfuehren") {
     if (!hatAlt || !hatNeu) {
@@ -454,38 +456,89 @@ function pfefferAusEnv(befehl, env) {
     if (gleichFest(alt, neu)) {
       throw new CliFehler("CENTRIC_PFEFFER_NEU darf nicht mit CENTRIC_PFEFFER_ALT übereinstimmen.", 2);
     }
-    return { pruefPfeffer: alt, altPfeffer: alt, neuPfeffer: neu, hatZielPfeffer: true };
+    if (istDual && hatBasis) {
+      const basis = pfefferValidieren(env.CENTRIC_PFEFFER, "CENTRIC_PFEFFER");
+      if (!gleichFest(basis, alt) && !gleichFest(basis, neu)) {
+        throw new CliFehler("Schlüsselkonflikt: CENTRIC_PFEFFER stimmt bei `--modus dual-uebergang` weder mit CENTRIC_PFEFFER_ALT noch mit CENTRIC_PFEFFER_NEU überein.", 2);
+      }
+    }
+    return { pruefPfeffer: alt, altPfeffer: alt, neuPfeffer: neu, uebergangsAltPfeffer: null, hatZielPfeffer: true };
   }
 
   if (befehl === "rollback") {
     let alt = null;
     if (hatAlt) alt = pfefferValidieren(env.CENTRIC_PFEFFER_ALT, "CENTRIC_PFEFFER_ALT");
     else if (hatBasis) alt = pfefferValidieren(env.CENTRIC_PFEFFER, "CENTRIC_PFEFFER");
-    return { pruefPfeffer: alt, altPfeffer: alt, neuPfeffer: null, hatZielPfeffer: false };
+    return { pruefPfeffer: alt, altPfeffer: alt, neuPfeffer: null, uebergangsAltPfeffer: null, hatZielPfeffer: false };
   }
 
   if (befehl === "nur-pruefen") {
+    if (istDual) {
+      if (hatBasis) {
+        const basis = pfefferValidieren(env.CENTRIC_PFEFFER, "CENTRIC_PFEFFER");
+        let alt = null;
+        if (hatAlt) {
+          alt = pfefferValidieren(env.CENTRIC_PFEFFER_ALT, "CENTRIC_PFEFFER_ALT");
+          if (gleichFest(basis, alt)) {
+            throw new CliFehler("CENTRIC_PFEFFER_ALT darf nicht mit CENTRIC_PFEFFER übereinstimmen.", 2);
+          }
+        }
+        if (hatNeu) {
+          const neu = pfefferValidieren(env.CENTRIC_PFEFFER_NEU, "CENTRIC_PFEFFER_NEU", { stark: true });
+          if (!gleichFest(basis, neu) && !(alt !== null && gleichFest(basis, alt))) {
+            throw new CliFehler("Schlüsselkonflikt: CENTRIC_PFEFFER stimmt bei `--modus dual-uebergang` weder mit CENTRIC_PFEFFER_ALT noch mit CENTRIC_PFEFFER_NEU überein.", 2);
+          }
+        }
+        return { pruefPfeffer: basis, altPfeffer: alt, neuPfeffer: null, uebergangsAltPfeffer: alt, hatZielPfeffer: false };
+      }
+      if (hatAlt && hatNeu) {
+        const alt = pfefferValidieren(env.CENTRIC_PFEFFER_ALT, "CENTRIC_PFEFFER_ALT");
+        const neu = pfefferValidieren(env.CENTRIC_PFEFFER_NEU, "CENTRIC_PFEFFER_NEU", { stark: true });
+        if (gleichFest(alt, neu)) {
+          throw new CliFehler("CENTRIC_PFEFFER_NEU darf nicht mit CENTRIC_PFEFFER_ALT übereinstimmen.", 2);
+        }
+        return { pruefPfeffer: neu, altPfeffer: alt, neuPfeffer: neu, uebergangsAltPfeffer: alt, hatZielPfeffer: true };
+      }
+      if (hatNeu) {
+        const p = pfefferValidieren(env.CENTRIC_PFEFFER_NEU, "CENTRIC_PFEFFER_NEU", { stark: true });
+        return { pruefPfeffer: p, altPfeffer: null, neuPfeffer: p, uebergangsAltPfeffer: null, hatZielPfeffer: true };
+      }
+      throw new CliFehler("CENTRIC_PFEFFER (bzw. CENTRIC_PFEFFER_ALT und CENTRIC_PFEFFER_NEU) muss in der Umgebung gesetzt sein.", 2);
+    }
     if (hatBasis) {
       const p = pfefferValidieren(env.CENTRIC_PFEFFER, "CENTRIC_PFEFFER");
-      return { pruefPfeffer: p, altPfeffer: p, neuPfeffer: null, hatZielPfeffer: false };
+      return { pruefPfeffer: p, altPfeffer: p, neuPfeffer: null, uebergangsAltPfeffer: null, hatZielPfeffer: false };
     }
     if (hatNeu) {
       const p = pfefferValidieren(env.CENTRIC_PFEFFER_NEU, "CENTRIC_PFEFFER_NEU", { stark: true });
-      return { pruefPfeffer: p, altPfeffer: null, neuPfeffer: p, hatZielPfeffer: true };
+      return { pruefPfeffer: p, altPfeffer: null, neuPfeffer: p, uebergangsAltPfeffer: null, hatZielPfeffer: true };
     }
     throw new CliFehler("CENTRIC_PFEFFER (bzw. CENTRIC_PFEFFER_NEU) muss in der Umgebung gesetzt sein.", 2);
   }
 
+  let basis = null;
   let alt = null;
   let neu = null;
+  if (hatBasis) basis = pfefferValidieren(env.CENTRIC_PFEFFER, "CENTRIC_PFEFFER");
   if (hatAlt) alt = pfefferValidieren(env.CENTRIC_PFEFFER_ALT, "CENTRIC_PFEFFER_ALT");
-  else if (hatBasis) alt = pfefferValidieren(env.CENTRIC_PFEFFER, "CENTRIC_PFEFFER");
   if (hatNeu) neu = pfefferValidieren(env.CENTRIC_PFEFFER_NEU, "CENTRIC_PFEFFER_NEU", { stark: true });
-  if (!alt) throw new CliFehler("CENTRIC_PFEFFER bzw. CENTRIC_PFEFFER_ALT muss in der Umgebung gesetzt sein.", 2);
-  if (neu !== null && gleichFest(alt, neu)) {
+
+  if (istDual && basis !== null && alt !== null) {
+    if (gleichFest(basis, alt)) {
+      throw new CliFehler("CENTRIC_PFEFFER_ALT darf nicht mit CENTRIC_PFEFFER übereinstimmen.", 2);
+    }
+    if (neu !== null && !gleichFest(basis, neu)) {
+      throw new CliFehler("Schlüsselkonflikt: CENTRIC_PFEFFER stimmt bei `--modus dual-uebergang` weder mit CENTRIC_PFEFFER_ALT noch mit CENTRIC_PFEFFER_NEU überein.", 2);
+    }
+    return { pruefPfeffer: basis, altPfeffer: alt, neuPfeffer: neu, uebergangsAltPfeffer: alt, hatZielPfeffer: neu !== null };
+  }
+
+  const aktivAlt = alt ?? basis;
+  if (!aktivAlt) throw new CliFehler("CENTRIC_PFEFFER bzw. CENTRIC_PFEFFER_ALT muss in der Umgebung gesetzt sein.", 2);
+  if (neu !== null && gleichFest(aktivAlt, neu)) {
     throw new CliFehler("CENTRIC_PFEFFER_NEU darf nicht mit dem aktuellen Pfeffer übereinstimmen.", 2);
   }
-  return { pruefPfeffer: alt, altPfeffer: alt, neuPfeffer: neu, hatZielPfeffer: neu !== null };
+  return { pruefPfeffer: aktivAlt, altPfeffer: aktivAlt, neuPfeffer: neu, uebergangsAltPfeffer: null, hatZielPfeffer: neu !== null };
 }
 
 /** @param {string|null} roh @param {string} label */
@@ -884,6 +937,8 @@ async function widerrufprotokollPruefen(zustand, pfeffer) {
             reparaturZeilen++;
             vermerk = vermerkAuswerten(obj);
             if (!vermerk) { art = "siegel"; siegelFehler++; }
+          } else if (obj.weg === "ohne" && !Number.isFinite(Date.parse(String(obj.zeit || "")))) {
+            art = "zeit";
           }
         } catch {
           art = endet ? "ungueltig" : "abgerissen";
@@ -1246,25 +1301,28 @@ function envPfefferErsetzen(originalBuf, altPfeffer, neuPfeffer) {
 function textBerichtErzeugen(bericht) {
   if (bericht.befehl === "ausfuehren") {
     if (bericht.bereitsRotiert) {
-      return `OP-13 PR-2 (ausfuehren, Modus hart-schnitt)\nStatus: OK (bereits-rotiert) · Exit 0 · 0 Schreibzugriffe\n`;
+      return `OP-13 PR-3 (ausfuehren, Modus ${bericht.modus})\nStatus: OK (bereits-rotiert) · Exit 0 · 0 Schreibzugriffe\n`;
     }
     const z = bericht.zaehler;
     return [
-      `OP-13 PR-2 (ausfuehren, Modus hart-schnitt) — COMMIT`,
+      `OP-13 PR-3 (ausfuehren, Modus ${bericht.modus}) — COMMIT`,
       `Status: OK · Exit 0 · Aktenzeichen ${bericht.aktenzeichen}`,
       `Prüfwerte: ALT=${bericht.pfefferAltPruefwert} -> NEU=${bericht.pfefferNeuPruefwert}`,
       `Re-Keyed: accounts=${z.kontenReKeyed}, testanspruch=${z.testanspruchReKeyed}, 2fa=${z.totpKapselnReKeyed} `
         + `(wechsel=${z.totpWechselReKeyed}, betreiber2faUmgestellt=${z.betreiber2faUmgestellt}), `
         + `mailbest=${z.mailbestReKeyed}, unzustellbar=${z.unzustellbarReKeyed}, `
         + `kw=${z.lohnfreigabeKwReKeyed}, z1=${z.lohnfreigabeZ1ReKeyed}, ps=${z.modulprotokollPseudonymeReKeyed}`,
-      `Hart-Schnitt: codesEntwertet=${z.codesEntwertet}, whSaetzeGeleert=${z.whCodesZuErneuern.saetze}, `
-        + `wr4RegisterGeleert=${z.einwegUnmigrierbar.wr4RegisterHashes}, lohnQuittungenNeu=${z.lohnfreigabeQuittungenNeu}`,
+      bericht.modus === "dual-uebergang"
+        ? `Dual-Übergang: uebergangCodesOffen=${z.uebergangCodesOffen}, whSaetzeGeleert=${z.whCodesZuErneuern.saetze}, `
+          + `wr4RegisterGeleert=${z.einwegUnmigrierbar.wr4RegisterHashes}, lohnQuittungenNeu=${z.lohnfreigabeQuittungenNeu}`
+        : `Hart-Schnitt: codesEntwertet=${z.codesEntwertet}, whSaetzeGeleert=${z.whCodesZuErneuern.saetze}, `
+          + `wr4RegisterGeleert=${z.einwegUnmigrierbar.wr4RegisterHashes}, lohnQuittungenNeu=${z.lohnfreigabeQuittungenNeu}`,
       `Pflicht-Folgeläufe: widerrufbuch-sicherung.sh, widerrufbuch-probe.sh, regelregister-anker-export.sh, sicherung-ausser-haus.sh`,
     ].join("\n") + "\n";
   }
   if (bericht.befehl === "rollback") {
     return [
-      `OP-13 PR-2 (rollback)`,
+      `OP-13 PR-3 (rollback${bericht.modus ? `, Modus ${bericht.modus}` : ""})`,
       `Status: ${bericht.ok ? "OK" : "FEHLER"} · Exit ${bericht.exitCode}`,
       `Wiederhergestellte Dateien: ${bericht.wiederhergestellt} · Alt-Prüfung: ${bericht.altPruefung}`,
     ].join("\n") + "\n";
@@ -1274,7 +1332,8 @@ function textBerichtErzeugen(bericht) {
   const zeilen = [
     `OP-13 (${bericht.befehl}, Modus ${bericht.modus}) — REIN LESEND`,
     `Status: ${bericht.ok ? "OK" : "FEHLER"} · Exit ${bericht.exitCode} · Trocken-Abdruck ${bericht.trockenAbdruck}`,
-    `2FA-Kapseln (100-%-Prüfung): ${k.zweifaktor.ok}/${k.zweifaktor.gesamt} ok, ${k.zweifaktor.fehlgeschlagen} fehlgeschlagen, `
+    `2FA-Kapseln (100-%-Prüfung): ${k.zweifaktor.ok}/${k.zweifaktor.gesamt} ok `
+      + `(aktiv=${k.zweifaktor.okAktiv ?? k.zweifaktor.ok}, alt=${k.zweifaktor.okAlt ?? 0}), ${k.zweifaktor.fehlgeschlagen} fehlgeschlagen, `
       + `${k.zweifaktor.lesefehler} Lesefehler (v1=${k.zweifaktor.versionen.v1}, v2=${k.zweifaktor.versionen.v2}, `
       + `wechsel=${k.zweifaktor.wechselKapseln}, platzhalter=${k.zweifaktor.platzhalter})`,
     `Betreiber-/Rollen-2FA-Kopplung: ${k.betreiber2faKopplung.mitZweitemFaktor} vermerkt, ${k.betreiber2faKopplung.entkoppelt} entkoppelt`,
@@ -1302,12 +1361,21 @@ function textBerichtErzeugen(bericht) {
  *   daten: string,
  *   zustand: string,
  *   pruefPfeffer: string,
+ *   uebergangsAltPfeffer?: string|null,
  *   env: NodeJS.ProcessEnv,
  *   migrationsModus: string,
  *   ausschliessenDaten?: Set<string>,
  * }} o
  */
-async function bestandPruefen({ daten, zustand, pruefPfeffer, env, migrationsModus, ausschliessenDaten = new Set() }) {
+async function bestandPruefen({
+  daten,
+  zustand,
+  pruefPfeffer,
+  uebergangsAltPfeffer = null,
+  env,
+  migrationsModus,
+  ausschliessenDaten = new Set(),
+}) {
   const datenErfassung = await verzeichnisPruefenUndErfassen(daten, { ausschliessen: ausschliessenDaten });
   const zustandErfassung = await verzeichnisPruefenUndErfassen(zustand);
 
@@ -1320,7 +1388,9 @@ async function bestandPruefen({ daten, zustand, pruefPfeffer, env, migrationsMod
   const hinweis = (code, text) => hinweise.push({ code, text });
 
   // 1. 100-%-Prüfung aller zweifaktor:*-Kapseln (ohne 500-Limit, inkl. wechsel.geheimnis)
-  const kapselPruefung = await pfefferAllePruefen(store, pruefPfeffer);
+  const kapselPruefung = uebergangsAltPfeffer !== null
+    ? await pfefferAllePruefenMitUebergang(store, pruefPfeffer, uebergangsAltPfeffer)
+    : await pfefferAllePruefen(store, pruefPfeffer);
   const zweifaktorBlobs = await store.list({ prefix: "zweifaktor:" });
   let whSaetzeV1 = 0;
   let whSaetzeV2 = 0;
@@ -1600,25 +1670,61 @@ async function bestandPruefen({ daten, zustand, pruefPfeffer, env, migrationsMod
   await dateiLesenOhneSymlink(path.join(zustand, LOESCHBUCH_DATEI));
   const lbAnker = await store.get(LOESCHBUCH_ANKER, { type: "json" }).catch(() => "FEHLER");
   const lbNachtrag = await store.get(LOESCHBUCH_NACHTRAG, { type: "json" }).catch(() => "FEHLER");
-  const lbStaende = (await store.list({ prefix: "loeschbuch:stand:" })).blobs.length;
+  const lbStandBlobs = (await store.list({ prefix: "loeschbuch:stand:" })).blobs;
+  const lbStaende = lbStandBlobs.length;
   const lbAusnahmenBuf = await dateiLesenOhneSymlink(path.join(zustand, AUSNAHME_DATEI));
+  /** @type {"fehlt"|"ok"|"ungueltig"} */
+  let ausnahmeStatus = "fehlt";
   if (lbAusnahmenBuf !== null) {
-    hinweis("loeschbuch_ausnahme_vorhanden", "loeschbuch-ausnahmen.json ist vorhanden (befristet, bei Rotation zu verwerfen).");
+    const ausnKey = createHash("sha256").update(`centric-loeschbuch-ausnahme-v1:${pruefPfeffer}`).digest();
+    try {
+      const parsed = JSON.parse(lbAusnahmenBuf.toString("utf8"));
+      if (istObjekt(parsed) && istObjekt(parsed.raeume) && typeof parsed.siegel === "string" && HEX64_RE.test(parsed.siegel)) {
+        const soll = createHmac("sha256", ausnKey).update(JSON.stringify(parsed.raeume)).digest("hex");
+        if (gleichFest(soll, parsed.siegel)) {
+          ausnahmeStatus = "ok";
+          hinweis("loeschbuch_ausnahme_vorhanden", "loeschbuch-ausnahmen.json ist vorhanden (befristet, bei Rotation zu verwerfen).");
+        } else {
+          ausnahmeStatus = "ungueltig";
+          hinweis("loeschbuch_ausnahme_ungueltig", "loeschbuch-ausnahmen.json ist ungültig oder trägt ein anderes Siegel (wird bei Rotation verworfen).");
+        }
+      } else {
+        ausnahmeStatus = "ungueltig";
+        hinweis("loeschbuch_ausnahme_ungueltig", "loeschbuch-ausnahmen.json ist ungültig oder trägt ein anderes Siegel (wird bei Rotation verworfen).");
+      }
+    } catch {
+      ausnahmeStatus = "ungueltig";
+      hinweis("loeschbuch_ausnahme_ungueltig", "loeschbuch-ausnahmen.json ist nicht lesbar (wird bei Rotation verworfen).");
+    } finally {
+      ausnKey.fill(0);
+    }
   }
   /** @type {Record<string, number>} */
   const lbNachArt = {};
-  let lbStatus = { status: "fehlt", eintraege: 0, staende: lbStaende, ausnahmeVorhanden: lbAusnahmenBuf !== null, nachArt: lbNachArt };
+  let lbStatus = { status: "fehlt", eintraege: 0, staende: lbStaende, ausnahmeVorhanden: lbAusnahmenBuf !== null, ausnahmeStatus, nachArt: lbNachArt };
   try {
     const lb = await loeschbuchLesen(zustand, { pfeffer: pruefPfeffer });
     if (lb) {
       for (const e of lb.eintraege) lbNachArt[e.art] = (lbNachArt[e.art] || 0) + 1;
-      lbStatus = { status: "ok", eintraege: lb.eintraege.length, staende: lbStaende, ausnahmeVorhanden: lbAusnahmenBuf !== null, nachArt: lbNachArt };
+      lbStatus = { status: "ok", eintraege: lb.eintraege.length, staende: lbStaende, ausnahmeVorhanden: lbAusnahmenBuf !== null, ausnahmeStatus, nachArt: lbNachArt };
       if (lbAnker === "FEHLER") {
         lbStatus.status = "fehler";
         befund("loeschbuch_anker_unlesbar", "Löschbuch-Anker im Store ist nicht lesbar.");
       } else if (lbAnker !== null && (!istObjekt(lbAnker) || typeof lbAnker.id !== "string" || !lb.ids.includes(lbAnker.id))) {
         lbStatus.status = "fehler";
         befund("loeschbuch_anker_abweichend", "Löschbuch-Anker passt nicht zu loeschungen.json.");
+      }
+      for (const sb of lbStandBlobs) {
+        const raum = sb.key.slice("loeschbuch:stand:".length);
+        let st;
+        try { st = await store.get(sb.key, { type: "json" }); } catch { st = "FEHLER"; }
+        if (!istObjekt(st) || typeof st.id !== "string" || !HEX32_RE.test(st.id)
+          || !Number.isInteger(st.n) || st.n < 0 || !lb.ids.includes(st.id)
+          || (st.id === lb.id && st.n > eintraegeDesRaums(lb, raum, pruefPfeffer).length)) {
+          lbStatus.status = "fehler";
+          befund("loeschbuch_stand_ungueltig", "Mindestens eine loeschbuch:stand-Marke ist beschädigt, fremd oder länger als loeschungen.json.");
+          break;
+        }
       }
     } else if (lbAnker !== null) {
       lbStatus.status = "fehler";
@@ -1677,6 +1783,9 @@ async function bestandPruefen({ daten, zustand, pruefPfeffer, env, migrationsMod
       const v = await store.get(b.key, { type: "json" });
       if (!v) continue;
       if (!vAnker) { abweichend++; continue; }
+      let schluesselOk = false;
+      try { schluesselOk = b.key === vertragSchluessel(v.raum, v.mandantId); } catch { schluesselOk = false; }
+      if (!schluesselOk) { abweichend++; continue; }
       const pr = vertragAnkerPruefen(v, vAnker, { pfeffer: pruefPfeffer });
       if (!pr.ok) abweichend++;
       gesehen.add(vertragAnkerKennung(v.raum, v.mandantId, pruefPfeffer));
@@ -1894,6 +2003,8 @@ async function bestandPruefen({ daten, zustand, pruefPfeffer, env, migrationsMod
       pruefbar: kapselPruefung.pruefbar,
       gesamt: kapselPruefung.gesamt,
       ok: kapselPruefung.ok,
+      okAktiv: /** @type {any} */ (kapselPruefung).okAktiv ?? kapselPruefung.ok,
+      okAlt: /** @type {any} */ (kapselPruefung).okAlt ?? 0,
       fehlgeschlagen: kapselPruefung.fehlgeschlagen,
       lesefehler: kapselPruefung.lesefehler,
       eintraege: kapselPruefung.eintraege,
@@ -1962,17 +2073,20 @@ async function bestandPruefen({ daten, zustand, pruefPfeffer, env, migrationsMod
 }
 
 /**
- * Schreibt das vollständige Re-Keying im Modus `hart-schnitt` ausschließlich in `stagingDaten` & `stagingZustand`.
+ * Schreibt das vollständige Re-Keying im Modus `hart-schnitt` oder `dual-uebergang`
+ * ausschließlich in `stagingDaten` & `stagingZustand`.
  */
 async function stagingReKeyen({
   stagingDaten,
   stagingZustand,
   altPfeffer,
   neuPfeffer,
+  migrationsModus = "hart-schnitt",
   jetztIso,
   codeZuordnung,
   laufNonce,
 }) {
+  const istDual = migrationsModus === "dual-uebergang";
   const store = storeZugriff(stagingDaten, "centric");
   const zaehler = {
     kontenReKeyed: 0,
@@ -1981,6 +2095,7 @@ async function stagingReKeyen({
     totpWechselReKeyed: 0,
     betreiber2faUmgestellt: 0,
     codesEntwertet: 0,
+    uebergangCodesOffen: 0,
     whCodesZuErneuern: { saetze: 0, codesGesamt: 0, codesVerbraucht: 0 },
     ersteinrichtungOffen: 0,
     mailbestReKeyed: 0,
@@ -2023,6 +2138,7 @@ async function stagingReKeyen({
       kontobuchEinweg: { passwoerter: 0, abgeloest: 0, vorgemerkt: 0, verworfen: 0 },
       kontobuchKontenVerwaist: 0,
       kontobuchMitgliederVerwaist: 0,
+      kontobuchFaktorpflichtVerwaist: 0,
       kontobuchPersonsperreVerwaist: 0,
       loeschbuchEintraegeNichtReKeybar: 0,
       modulLoeschvermerke: 0,
@@ -2240,16 +2356,24 @@ async function stagingReKeyen({
       await store.setJSON(b.key, grabstein, u.metadata);
       zaehler.betreiber2faUmgestellt++;
     } else if (oldSchl.startsWith("p1:")) {
-      if (k.gesperrt !== true) {
-        k.gesperrt = true;
-        k.gesperrtAm = jetztIso;
-        k.gesperrtGrund = "pfeffer-rotation";
-        zaehler.codesEntwertet++;
+      if (istDual) {
+        if (k.gesperrt !== true) zaehler.uebergangCodesOffen++;
+        if (typeof k.ersetztDurch === "string" && codeMap.has(k.ersetztDurch)) {
+          k.ersetztDurch = codeMap.get(k.ersetztDurch);
+          await store.setJSON(b.key, k, u.metadata);
+        }
+      } else {
+        if (k.gesperrt !== true) {
+          k.gesperrt = true;
+          k.gesperrtAm = jetztIso;
+          k.gesperrtGrund = "pfeffer-rotation";
+          zaehler.codesEntwertet++;
+        }
+        if (typeof k.ersetztDurch === "string" && codeMap.has(k.ersetztDurch)) {
+          k.ersetztDurch = codeMap.get(k.ersetztDurch);
+        }
+        await store.setJSON(b.key, k, u.metadata);
       }
-      if (typeof k.ersetztDurch === "string" && codeMap.has(k.ersetztDurch)) {
-        k.ersetztDurch = codeMap.get(k.ersetztDurch);
-      }
-      await store.setJSON(b.key, k, u.metadata);
     }
   }
   for (const { newSchl, daten, meta } of migrierteKonten) {
@@ -2263,10 +2387,14 @@ async function stagingReKeyen({
       if (oldSchl.startsWith("p1:")) zaehler.einwegUnmigrierbar.codesP1++;
       const k = istObjekt(val) ? { ...val } : val;
       if (istObjekt(k) && oldSchl.startsWith("p1:") && k.gesperrt !== true) {
-        k.gesperrt = true;
-        k.gesperrtAm = jetztIso;
-        k.gesperrtGrund = "pfeffer-rotation";
-        zaehler.codesEntwertet++;
+        if (istDual) {
+          zaehler.uebergangCodesOffen++;
+        } else {
+          k.gesperrt = true;
+          k.gesperrtAm = jetztIso;
+          k.gesperrtGrund = "pfeffer-rotation";
+          zaehler.codesEntwertet++;
+        }
       }
       neuSammel[oldSchl] = k;
     }
@@ -2377,6 +2505,8 @@ async function stagingReKeyen({
   const geseheneMailbest = new Set();
   /** @type {Set<string>} */
   const geseheneUnzustellbar = new Set();
+  /** @type {Set<string>} */
+  const alleRaeume = new Set();
   /** @type {Array<{ raum: string, mandantId: string }>} */
   const alleBetriebe = [];
   /** @type {Array<{ raum: string, mandantId: string, personId: string }>} */
@@ -2392,6 +2522,7 @@ async function stagingReKeyen({
       const liste = await store.list({ prefix: praefix });
       for (const b of liste.blobs) {
         const raum = b.key.slice(praefix.length);
+        if (raum) alleRaeume.add(raum);
         const u = await store.getUmschlag(b.key);
         if (!u || !istObjekt(u.daten)) continue;
         const bestand = { ...u.daten };
@@ -2629,6 +2760,11 @@ async function stagingReKeyen({
     for (const b of vBlobs.blobs) {
       const v = await store.get(b.key, { type: "json" });
       if (!istObjekt(v)) continue;
+      let schluesselOk = false;
+      try { schluesselOk = b.key === vertragSchluessel(v.raum, v.mandantId); } catch { schluesselOk = false; }
+      if (!schluesselOk) {
+        throw new CliFehler("Vertragsstatus-Schlüssel stimmt nicht mit Raum/Betrieb im Datensatz überein.", 1);
+      }
       const altK = vertragAnkerKennung(v.raum, v.mandantId, altPfeffer);
       const neuK = vertragAnkerKennung(v.raum, v.mandantId, neuPfeffer);
       if (!Object.hasOwn(altVsAnker.vertraege, altK)) {
@@ -2778,6 +2914,7 @@ async function stagingReKeyen({
       }
     }
     zaehler.einwegUnmigrierbar.kontobuchKontenVerwaist = Object.keys(altKb.konten || {}).filter((k) => !geseheneKonten.has(k)).length;
+    zaehler.einwegUnmigrierbar.kontobuchFaktorpflichtVerwaist = Object.keys(altKb.faktorpflicht || {}).filter((k) => !geseheneFaktorPflicht.has(k)).length;
     const geseheneMitglieder = new Set();
     for (const { accountId, raum } of mitgliedPaare) {
       const altM = mitgliedKennung(accountId, raum, altPfeffer);
@@ -2859,6 +2996,18 @@ async function stagingReKeyen({
         }
       }
     }
+    for (const raum of alleRaeume) {
+      const kAlt = loeschbuchKennungen(altLb, { art: "raum", raum }, altPfeffer);
+      for (const e of altLb.eintraege) {
+        if (e.art === "raum" && e.ziel === kAlt.ziel && !uebernommeneNs.has(e.n)) {
+          if (eintragAnhaengen(lb, { art: "raum", raum }, e.am, neuPfeffer)) {
+            uebernommeneNs.add(e.n);
+            standNachRaum.set(raum, (standNachRaum.get(raum) || 0) + 1);
+            zaehler.loeschbuchReKeyed++;
+          }
+        }
+      }
+    }
     zaehler.einwegUnmigrierbar.loeschbuchEintraegeNichtReKeybar = Math.max(0, altLb.eintraege.length - uebernommeneNs.size);
     await loeschbuchSchreiben(stagingZustand, lb, { pfeffer: neuPfeffer });
     await store.setJSON(LOESCHBUCH_ANKER, { id: lb.id });
@@ -2885,7 +3034,7 @@ async function stagingReKeyen({
       }
     }
     zaehler.einwegUnmigrierbar.wr4RegisterHashes = hashZahl;
-    await store.setJSON("betreiber-wr4:register", { fassung: 1, eintraege: [] }, wr4RegUmschlag.metadata);
+    await store.setJSON("betreiber-wr4:register", { v: 1, eintraege: [] }, wr4RegUmschlag.metadata);
   }
   const wr4Res = await jsonlKetteReKeyen(stagingZustand, WR4_VORGANGSBUCH, "centric-wr4-wiederherstellung-v1", altPfeffer, neuPfeffer, true);
   zaehler.wr4BuchReChained = wr4Res.eintraege;
@@ -2967,7 +3116,7 @@ async function manifestUndSummenSchreiben(backupDir, meta) {
     trockenAbdruck: meta.trockenAbdruck,
     dateien,
     zaehler: meta.zaehler,
-    externeNacharbeiten: EXTERNE_NACHARBEITEN,
+    externeNacharbeiten: meta.modus === "dual-uebergang" ? EXTERNE_NACHARBEITEN_DUAL : EXTERNE_NACHARBEITEN,
   };
   const manifestEnv = [
     `FORMAT=${FASSUNG}`,
@@ -3056,7 +3205,7 @@ async function backupIntegritaetPruefen(backupDir) {
   /** @type {any} */
   let manifest;
   try { manifest = JSON.parse(manifestBuf.toString("utf8")); } catch { throw new CliFehler("manifest.json ist ungültig.", 1); }
-  if (!istObjekt(manifest) || manifest.format !== FASSUNG || manifest.modus !== "hart-schnitt"
+  if (!istObjekt(manifest) || manifest.format !== FASSUNG || !ERLAUBTE_MODI.has(manifest.modus)
     || !Array.isArray(manifest.dateien)) {
     throw new CliFehler("manifest.json besitzt ein ungültiges Format.", 1);
   }
@@ -3227,7 +3376,7 @@ async function rollbackAusfuehren({ rollbackDirRoh, datenRoh, zustandRoh, envDat
         zustand,
         pruefPfeffer,
         env,
-        migrationsModus: "hart-schnitt",
+        migrationsModus: manifest.modus,
         ausschliessenDaten: new Set([SPERRDATEI]),
       });
       if (!pr.ok) {
@@ -3240,6 +3389,7 @@ async function rollbackAusfuehren({ rollbackDirRoh, datenRoh, zustandRoh, envDat
     await unlink(path.join(datenVor, SPERRDATEI)).catch(() => {});
     await journalSchreiben(backupDir, {
       format: FASSUNG,
+      modus: manifest.modus,
       status: "ROLLBACK",
       zeit: jetztIso,
       aktenzeichen: manifest.aktenzeichen,
@@ -3252,6 +3402,7 @@ async function rollbackAusfuehren({ rollbackDirRoh, datenRoh, zustandRoh, envDat
     const bericht = {
       fassung: FASSUNG,
       befehl: "rollback",
+      modus: manifest.modus,
       ok: true,
       exitCode: 0,
       wiederhergestellt,
@@ -3281,8 +3432,9 @@ async function rollbackAusfuehren({ rollbackDirRoh, datenRoh, zustandRoh, envDat
 }
 
 /**
- * Führt PR-1 (rein lesende Inventur und 100-%-Gegenprüfung) sowie PR-2
- * (Offline-`hart-schnitt` `--ausfuehren` & `--rollback`) aus.
+ * Führt PR-1 (rein lesende Inventur und 100-%-Gegenprüfung), PR-2
+ * (Offline-`hart-schnitt` `--ausfuehren` & `--rollback`) sowie PR-3
+ * (`dual-uebergang` mit fail-closed Validierung und Rückfallprüfung) aus.
  * @param {string[]} argv
  * @param {NodeJS.ProcessEnv} [env]
  * @param {{ codeZuordnung?: Map<string, string>, onStage?: (phase: string) => void | Promise<void> }} [intern]
@@ -3294,7 +3446,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
     jsonAusgabe = argv.includes("--json");
     const a = argumenteLesen(argv);
     jsonAusgabe = a.json;
-    const p = pfefferAusEnv(a.befehl, env);
+    const p = pfefferAusEnv(a.befehl, env, a.migrationsModus);
 
     if (a.befehl === "rollback") {
       return await rollbackAusfuehren({
@@ -3320,6 +3472,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
         daten,
         zustand,
         pruefPfeffer: p.pruefPfeffer,
+        uebergangsAltPfeffer: p.uebergangsAltPfeffer,
         env,
         migrationsModus: a.migrationsModus,
       });
@@ -3340,7 +3493,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
       return { ok: ergebnis.ok, code: ergebnis.exitCode, bericht, text };
     }
 
-    // ---- PR-2: `--ausfuehren --modus hart-schnitt --bestaetigung JA` ----
+    // ---- PR-2 / PR-3: `--ausfuehren --modus hart-schnitt|dual-uebergang --bestaetigung JA` ----
     const altPfeffer = /** @type {string} */ (p.altPfeffer);
     const neuPfeffer = /** @type {string} */ (p.neuPfeffer);
     /** @type {string|null} */
@@ -3390,7 +3543,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
         zustand,
         pruefPfeffer: altPfeffer,
         env,
-        migrationsModus: "hart-schnitt",
+        migrationsModus: a.migrationsModus,
         ausschliessenDaten: ausschlussDaten,
       });
 
@@ -3401,14 +3554,14 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
           zustand,
           pruefPfeffer: neuPfeffer,
           env,
-          migrationsModus: "hart-schnitt",
+          migrationsModus: a.migrationsModus,
           ausschliessenDaten: ausschlussDaten,
         });
         if (pruefungNeu.ok && pruefungNeu.hatSignierteArtefakte) {
           const bericht = {
             fassung: FASSUNG,
             befehl: "ausfuehren",
-            modus: "hart-schnitt",
+            modus: a.migrationsModus,
             ok: true,
             exitCode: 0,
             bereitsRotiert: true,
@@ -3421,7 +3574,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
         const bericht = {
           fassung: FASSUNG,
           befehl: "ausfuehren",
-          modus: "hart-schnitt",
+          modus: a.migrationsModus,
           ok: false,
           exitCode: preflightAlt.exitCode,
           trockenAbdruck: preflightAlt.trockenAbdruck,
@@ -3474,6 +3627,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
         stagingZustand: zustandStaging,
         altPfeffer,
         neuPfeffer,
+        migrationsModus: a.migrationsModus,
         jetztIso,
         codeZuordnung: intern?.codeZuordnung,
         laufNonce,
@@ -3485,7 +3639,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
       manifest = await manifestUndSummenSchreiben(backupDir, {
         aktenzeichen: a.aktenzeichen,
         erstelltAm: jetztIso,
-        modus: "hart-schnitt",
+        modus: a.migrationsModus,
         datenPfad: daten,
         zustandPfad: zustand,
         envPfad,
@@ -3497,6 +3651,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
       });
       await journalSchreiben(backupDir, {
         format: FASSUNG,
+        modus: a.migrationsModus,
         status: "STAGING",
         zeit: jetztIso,
         aktenzeichen: a.aktenzeichen,
@@ -3513,7 +3668,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
         zustand: zustandStaging,
         pruefPfeffer: neuPfeffer,
         env,
-        migrationsModus: "hart-schnitt",
+        migrationsModus: a.migrationsModus,
       });
       if (!gegenprobe.ok) {
         throw new CliFehler("Staging-Gegenprobe mit CENTRIC_PFEFFER_NEU fehlgeschlagen — Produktivstand bleibt unangetastet.", gegenprobe.exitCode === 3 ? 3 : 1);
@@ -3583,7 +3738,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
         zustand,
         pruefPfeffer: neuPfeffer,
         env,
-        migrationsModus: "hart-schnitt",
+        migrationsModus: a.migrationsModus,
         ausschliessenDaten: ausschlussDaten,
       });
       if (!finalCheck.ok) {
@@ -3594,6 +3749,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
       await unlink(path.join(datenVor, SPERRDATEI)).catch(() => {});
       await journalSchreiben(backupDir, {
         format: FASSUNG,
+        modus: a.migrationsModus,
         status: "COMMIT",
         zeit: new Date().toISOString(),
         aktenzeichen: a.aktenzeichen,
@@ -3607,7 +3763,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
       const bericht = {
         fassung: FASSUNG,
         befehl: "ausfuehren",
-        modus: "hart-schnitt",
+        modus: a.migrationsModus,
         ok: true,
         exitCode: 0,
         status: "COMMIT",
@@ -3618,7 +3774,7 @@ export async function ausfuehren(argv, env = process.env, intern = undefined) {
         pfefferNeuPruefwert: manifest.pfefferNeuPruefwert,
         trockenAbdruck: manifest.trockenAbdruck,
         zaehler,
-        externeNacharbeiten: EXTERNE_NACHARBEITEN,
+        externeNacharbeiten: manifest.externeNacharbeiten,
       };
       return { ok: true, code: 0, bericht, text: a.json ? `${JSON.stringify(bericht, null, 2)}\n` : textBerichtErzeugen(bericht) };
     } catch (e) {

@@ -23,7 +23,8 @@
    nicht gegenprüfbar: `pruefbar: false` — das Werkzeug läuft weiter und sagt es.
    ========================================================================== */
 
-import { createDecipheriv, hkdfSync } from "node:crypto";
+import { createDecipheriv, createHash, hkdfSync, timingSafeEqual } from "node:crypto";
+import { pfefferAltPruefen } from "./umgebung.mjs";
 
 const VORSATZ = "zweifaktor:";
 /** Höchstzahl gelesener Einträge: eine passende Kapsel genügt, eine ganze Ablage muss nicht durchsucht werden. */
@@ -229,6 +230,243 @@ export async function pfefferAllePruefen(store, pfeffer) {
     return aus;
   } finally {
     s.fill(0);
+  }
+}
+
+function gleichFest(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const ha = createHash("sha256").update(a).digest();
+  const hb = createHash("sha256").update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+/**
+ * Rein lesender Rückfall-Pfeffer für OP-13 PR-3 (`dual-uebergang`).
+ * - Ist `CENTRIC_PFEFFER_ALT` nicht gesetzt: liefert `null` (0 Änderung, 0 Regression).
+ * - Ist `CENTRIC_PFEFFER_ALT` explizit gesetzt: prüft Gültigkeit und Verschiedenheit zu `CENTRIC_PFEFFER`
+ *   und wirft fail-closed bei Fehlkonfiguration.
+ * **Niemals für Schreibvorgänge verwenden** — alle Schreibpfade nutzen strikt ausschließlich `CENTRIC_PFEFFER`.
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {string|null}
+ */
+export function pfefferAltFuerLesen(env = process.env) {
+  const r = pfefferAltPruefen(env);
+  if (!r.aktiv) return null;
+  if (!r.ok) throw new Error(r.fehler || "CENTRIC_PFEFFER_ALT ist ungültig.");
+  return r.wert;
+}
+
+/**
+ * Gibt die zulässigen Lesekandidaten in Prioritätsreihenfolge zurück: `[aktiv]` (ohne `CENTRIC_PFEFFER_ALT`)
+ * bzw. `[aktiv, alt]` (nur bei gültig gesetztem `CENTRIC_PFEFFER_ALT`). Wirft fail-closed bei
+ * ungültigem oder mit `CENTRIC_PFEFFER` identischem `CENTRIC_PFEFFER_ALT`.
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {string[]}
+ */
+export function pfefferLesekandidaten(env = process.env) {
+  const alt = pfefferAltFuerLesen(env);
+  const aktiv = env && typeof env.CENTRIC_PFEFFER === "string" && env.CENTRIC_PFEFFER.trim() !== ""
+    ? env.CENTRIC_PFEFFER
+    : null;
+  if (!aktiv) return [];
+  return alt !== null ? [aktiv, alt] : [aktiv];
+}
+
+/**
+ * Rein lesende HMAC-/Prüfwert-Verifikation mit optionalem Übergangs-Rückfall auf `CENTRIC_PFEFFER_ALT`.
+ * Vergleicht zeitkonstant über SHA-256. Prüft immer zuerst den aktiven `CENTRIC_PFEFFER`; nur bei Nicht-Treffer
+ * und explizit gesetztem `CENTRIC_PFEFFER_ALT` wird der Alt-Pfeffer lesend gegengeprüft.
+ * @param {unknown} wert gespeicherter Prüfwert
+ * @param {(pfeffer: string) => (string|null|undefined)} berechne berechnet den erwarteten Wert für einen Pfeffer
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {{ ok: boolean, quelle: "aktiv"|"alt"|null }}
+ */
+export function hmacMitUebergang(wert, berechne, env = process.env) {
+  const alt = pfefferAltFuerLesen(env);
+  if (typeof wert !== "string" || !wert || typeof berechne !== "function") {
+    return { ok: false, quelle: null };
+  }
+  const aktiv = env && typeof env.CENTRIC_PFEFFER === "string" && env.CENTRIC_PFEFFER.trim() !== ""
+    ? env.CENTRIC_PFEFFER
+    : null;
+  if (aktiv !== null) {
+    const sollAktiv = berechne(aktiv);
+    if (typeof sollAktiv === "string" && gleichFest(wert, sollAktiv)) {
+      return { ok: true, quelle: "aktiv" };
+    }
+  }
+  if (alt !== null) {
+    const sollAlt = berechne(alt);
+    if (typeof sollAlt === "string" && gleichFest(wert, sollAlt)) {
+      return { ok: true, quelle: "alt" };
+    }
+  }
+  return { ok: false, quelle: null };
+}
+
+/**
+ * Wie `pfefferAllePruefen`, prüft jedoch im OP-13-PR-3-Übergang (`dual-uebergang`) 100 % aller
+ * `zweifaktor:*`-Kapseln (inkl. `wechsel.geheimnis`, ohne 500er-Kappung) gegen den aktiven `pfeffer`
+ * und — nur falls explizit übergeben bzw. `CENTRIC_PFEFFER_ALT` gültig gesetzt — lesend rückfallweise
+ * gegen `altPfeffer`. Beiden Schlüsseln identisch oder ungültig: fail-closed Fehlerergebnis.
+ * Beide abgeleiteten AES-Schlüssel und sämtliche Klartexte werden in `finally` genullt.
+ *
+ * @param {any} store Ablage „centric“ (get, list)
+ * @param {string} pfeffer aktiver `CENTRIC_PFEFFER`
+ * @param {string|null} [altPfeffer] optionaler `CENTRIC_PFEFFER_ALT` (nur lesen)
+ */
+export async function pfefferAllePruefenMitUebergang(store, pfeffer, altPfeffer = undefined) {
+  const versionen = { v1: 0, v2: 0, unbekannt: 0 };
+  /** @type {{ ok: string[], okAktiv: string[], okAlt: string[], fehlgeschlagen: string[] }} */
+  const pfade = { ok: [], okAktiv: [], okAlt: [], fehlgeschlagen: [] };
+  const leerErgebnis = (text) => ({
+    bestanden: false,
+    pruefbar: false,
+    gesamt: 0,
+    ok: 0,
+    okAktiv: 0,
+    okAlt: 0,
+    fehlgeschlagen: 0,
+    lesefehler: 0,
+    eintraege: 0,
+    platzhalter: 0,
+    wechselKapseln: 0,
+    versionen,
+    pfade,
+    text,
+  });
+
+  /** @type {string|null} */
+  let altWert = null;
+  if (altPfeffer === undefined) {
+    try { altWert = pfefferAltFuerLesen(); }
+    catch (e) { return leerErgebnis(e instanceof Error ? e.message : "CENTRIC_PFEFFER_ALT ist ungültig."); }
+  } else if (altPfeffer !== null) {
+    altWert = altPfeffer;
+  }
+
+  if (typeof pfeffer !== "string" || !pfeffer || pfeffer.trim() !== pfeffer || /[\r\n\0]/.test(pfeffer)) {
+    return leerErgebnis("Pfeffer fehlt oder enthält unzulässige Steuer- oder Rand-Leerzeichen.");
+  }
+  if (altWert !== null) {
+    if (typeof altWert !== "string" || !altWert || altWert.trim() !== altWert || /[\r\n\0]/.test(altWert)) {
+      return leerErgebnis("CENTRIC_PFEFFER_ALT ist leer oder enthält unzulässige Steuer- oder Rand-Leerzeichen.");
+    }
+    if (gleichFest(pfeffer, altWert)) {
+      return leerErgebnis("CENTRIC_PFEFFER_ALT darf nicht mit CENTRIC_PFEFFER übereinstimmen.");
+    }
+  }
+
+  const sAktiv = schluessel(pfeffer);
+  const sAlt = altWert !== null ? schluessel(altWert) : null;
+  try {
+    let liste;
+    try { liste = await store.list({ prefix: VORSATZ }); }
+    catch { return leerErgebnis("Ablage nicht lesbar — vollständige Kapselprüfung abgebrochen."); }
+    const keys = ((liste && liste.blobs) || [])
+      .map((b) => b && b.key)
+      .filter((k) => typeof k === "string" && k.startsWith(VORSATZ))
+      .sort();
+
+    let gesamt = 0;
+    let ok = 0;
+    let okAktiv = 0;
+    let okAlt = 0;
+    let fehlgeschlagen = 0;
+    let lesefehler = 0;
+    let eintraege = 0;
+    let platzhalter = 0;
+    let wechselKapseln = 0;
+
+    for (const key of keys) {
+      eintraege++;
+      let e;
+      try { e = await store.get(key, { type: "json" }); }
+      catch {
+        lesefehler++;
+        pfade.fehlgeschlagen.push(key);
+        continue;
+      }
+      if (e === null || e === undefined) continue;
+      if (typeof e !== "object" || Array.isArray(e)) {
+        gesamt++;
+        fehlgeschlagen++;
+        versionen.unbekannt++;
+        pfade.fehlgeschlagen.push(key);
+        continue;
+      }
+      const id = key.slice(VORSATZ.length);
+      let hatKapsel = false;
+      /** @type {Array<[string, any]>} */
+      const teile = [["geheimnis", e.geheimnis]];
+      if (e.wechsel !== undefined && e.wechsel !== null) {
+        if (typeof e.wechsel !== "object" || Array.isArray(e.wechsel)) {
+          hatKapsel = true;
+          gesamt++;
+          fehlgeschlagen++;
+          wechselKapseln++;
+          versionen.unbekannt++;
+          pfade.fehlgeschlagen.push(`${key}#wechsel`);
+        } else if (e.wechsel.geheimnis !== undefined && e.wechsel.geheimnis !== null) {
+          wechselKapseln++;
+          teile.push(["wechsel.geheimnis", e.wechsel.geheimnis]);
+        }
+      }
+      for (const [feld, kapsel] of teile) {
+        if (kapsel === null || kapsel === undefined) continue;
+        hatKapsel = true;
+        gesamt++;
+        if (kapsel && typeof kapsel === "object" && kapsel.v === 1) versionen.v1++;
+        else if (kapsel && typeof kapsel === "object" && kapsel.v === 2) versionen.v2++;
+        else versionen.unbekannt++;
+        const pfad = `${key}#${feld}`;
+        const rAktiv = oeffnet(sAktiv, kapsel, id);
+        if (rAktiv === true) {
+          ok++;
+          okAktiv++;
+          pfade.ok.push(pfad);
+          pfade.okAktiv.push(pfad);
+        } else if (sAlt !== null && oeffnet(sAlt, kapsel, id) === true) {
+          ok++;
+          okAlt++;
+          pfade.ok.push(pfad);
+          pfade.okAlt.push(pfad);
+        } else {
+          fehlgeschlagen++;
+          pfade.fehlgeschlagen.push(pfad);
+        }
+      }
+      if (!hatKapsel) platzhalter++;
+    }
+
+    const pruefbar = gesamt > 0;
+    const bestanden = fehlgeschlagen === 0 && lesefehler === 0;
+    const aus = {
+      bestanden,
+      pruefbar,
+      gesamt,
+      ok,
+      okAktiv,
+      okAlt,
+      fehlgeschlagen,
+      lesefehler,
+      eintraege,
+      platzhalter,
+      wechselKapseln,
+      versionen,
+      pfade,
+    };
+    if (!bestanden) {
+      return {
+        ...aus,
+        text: `Vollständige Kapselprüfung fehlgeschlagen: ${fehlgeschlagen} von ${gesamt} Kapsel(n) nicht prüfbar`
+          + (lesefehler ? `, ${lesefehler} Lesefehler` : "") + ".",
+      };
+    }
+    return aus;
+  } finally {
+    sAktiv.fill(0);
+    if (sAlt) sAlt.fill(0);
   }
 }
 

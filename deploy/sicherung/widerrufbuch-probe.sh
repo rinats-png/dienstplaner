@@ -53,6 +53,10 @@ readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  
 readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.jsonl)
 # JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (wie widerrufbuch-sicherung.sh: Struktur, Generation, Teilmenge).
 readonly JSON_SET_BUECHER=(lohnfreigabe-widerruf.json)
+# Optionale Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND (B-1, wie widerrufbuch-sicherung.sh).
+readonly OPTIONALE_APPEND_BUECHER=(widerrufstand-protokoll.jsonl betreiber-wiedererteilungen.jsonl supportzugriff-audit.jsonl)
+# Optionale JSON-Zustands-/Ankerdateien unter CENTRIC_ZUSTAND (B-1, wie widerrufbuch-sicherung.sh).
+readonly OPTIONALE_JSON_DATEIEN=(widerrufstand-hoechststand.json widerrufstand-sperre.json loeschbuch-ausnahmen.json vertragsstatus-anker.json)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 
@@ -82,7 +86,7 @@ STATUS_DATEI=""
 ARBEIT=""
 NEU_ID="" ALT_ID="" SNAPSHOTS=0
 GEGENPROBE="offen"   # erkannt | nicht-aussagekraeftig | nicht-moeglich
-GEGEN_FEHLEND=0 LIVE_FEHLEND=0 ZUSATZ_FEHLEND=0 JSON_SET_FEHLEND=0
+GEGEN_FEHLEND=0 LIVE_FEHLEND=0 ZUSATZ_FEHLEND=0 JSON_SET_FEHLEND=0 OPT_APPEND_FEHLEND=0 OPT_JSON_FEHLEND=0
 SUMMEN=""            # "datei=sha256;…" des neuesten Stands (keine Geheimnisse)
 CHECK_ART="offen"    # W63: "read-data", sobald restic check --read-data bestanden ist
 
@@ -287,6 +291,245 @@ PY
   done
 }
 
+# Optionale Append-Only-Protokolle (OPTIONALE_APPEND_BUECHER): wenn vorhanden, werden gültiges UTF-8
+# und JSON-Objekte je nicht-leerer Zeile sowie der Byte-Präfix gegen den Vergleichsstand geprüft.
+opt_append_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" f prev curr rc status
+  OPT_APPEND_FEHLEND=0
+  for f in "${OPTIONALE_APPEND_BUECHER[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" \( -type f -o -type l \) -name "$f" | head -n1)"
+    fi
+    if [[ -n "$prev" && -L "$prev" ]]; then
+      log "Optionales Append-Only-Protokoll $f im Vergleichsstand ist ein Symlink — Probe fehlgeschlagen"
+      return 2
+    fi
+    curr="$aktuell_verz/$f"
+    if [[ -L "$curr" ]]; then
+      log "Optionales Append-Only-Protokoll $f ist ein Symlink — Probe fehlgeschlagen"
+      return 2
+    fi
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$prev" "$curr" <<'PY'
+import json, sys
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def validate_jsonl_bytes(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    for idx, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        obj = json.loads(line, parse_constant=reject_const)
+        if not isinstance(obj, dict):
+            raise ValueError(f"Zeile {idx} ist kein JSON-Objekt")
+
+prev_path, curr_path = sys.argv[1], sys.argv[2]
+prev_raw = None
+curr_raw = None
+
+if prev_path:
+    with open(prev_path, "rb") as fh:
+        prev_raw = fh.read()
+    try:
+        validate_jsonl_bytes(prev_raw)
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+
+if curr_path:
+    with open(curr_path, "rb") as fh:
+        curr_raw = fh.read()
+
+if prev_raw:
+    if curr_raw is None:
+        print("MISSING")
+        sys.exit(3)
+    if len(curr_raw) < len(prev_raw) or curr_raw[:len(prev_raw)] != prev_raw:
+        print("PREFIX_MISMATCH")
+        sys.exit(3)
+
+if curr_raw is not None:
+    try:
+        validate_jsonl_bytes(curr_raw)
+    except Exception as exc:
+        print(f"INVALID_CURR:{exc}")
+        sys.exit(2)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          MISSING)
+            log "RÜCKSPRUNG (optionales Append-Only-Protokoll): $f fehlt aktuell, war aber im Vergleichsstand enthalten"
+            OPT_APPEND_FEHLEND=$((OPT_APPEND_FEHLEND + 1))
+            ;;
+          PREFIX_MISMATCH)
+            log "RÜCKSPRUNG (optionales Append-Only-Protokoll): $f ist kürzer oder weicht im gesicherten Präfix ab"
+            OPT_APPEND_FEHLEND=$((OPT_APPEND_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung des optionalen Append-Only-Protokolls $f gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "Optionales Append-Only-Protokoll $f beschädigt oder ungültig (${status}) — Probe fehlgeschlagen"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $f fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
+# Optionale JSON-Zustands-/Ankerdateien (OPTIONALE_JSON_DATEIEN): wenn vorhanden, wird ein gültiges
+# JSON-Objekt geprüft; bei widerrufstand-hoechststand.json zusätzlich Schema-, Linien- und Monotonieprüfung.
+opt_json_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" j prev curr rc status
+  OPT_JSON_FEHLEND=0
+  for j in "${OPTIONALE_JSON_DATEIEN[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" \( -type f -o -type l \) -name "$j" | head -n1)"
+    fi
+    if [[ -n "$prev" && -L "$prev" ]]; then
+      log "Optionale JSON-Datei $j im Vergleichsstand ist ein Symlink — Probe fehlgeschlagen"
+      return 2
+    fi
+    curr="$aktuell_verz/$j"
+    if [[ -L "$curr" ]]; then
+      log "Optionale JSON-Datei $j ist ein Symlink — Probe fehlgeschlagen"
+      return 2
+    fi
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$j" "$prev" "$curr" <<'PY'
+import json, sys
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def load_obj(path):
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    if not text.strip():
+        raise ValueError("leere Datei")
+    data = json.loads(text, parse_constant=reject_const)
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
+    return data
+
+def parse_hwm(data):
+    buch_raw = data.get("buch")
+    lineages = {}
+    if buch_raw is not None:
+        if not isinstance(buch_raw, dict):
+            raise ValueError("buch ist kein JSON-Objekt")
+        for art in ("codes", "konten"):
+            if art in buch_raw:
+                val = buch_raw[art]
+                if not isinstance(val, str) or not val:
+                    raise ValueError(f"buch.{art} ungültig")
+                lineages[art] = val
+    counts = {}
+    for art in ("codes", "konten"):
+        if art in data:
+            val = data[art]
+            if type(val) is not int or val < 0:
+                raise ValueError(f"{art} ist keine nichtnegative Ganzzahl")
+            counts[art] = val
+    return lineages, counts
+
+name, prev_path, curr_path = sys.argv[1], sys.argv[2], sys.argv[3]
+is_hwm = name == "widerrufstand-hoechststand.json"
+
+if prev_path:
+    try:
+        prev_obj = load_obj(prev_path)
+        prev_lin, prev_cnt = parse_hwm(prev_obj) if is_hwm else ({}, {})
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+else:
+    prev_lin, prev_cnt = {}, {}
+
+if curr_path:
+    try:
+        curr_obj = load_obj(curr_path)
+        curr_lin, curr_cnt = parse_hwm(curr_obj) if is_hwm else ({}, {})
+    except Exception as exc:
+        print(f"INVALID_CURR:{exc}")
+        sys.exit(2)
+else:
+    if is_hwm and (prev_lin or prev_cnt):
+        print("HWM_MISSING")
+        sys.exit(3)
+    print("OK")
+    sys.exit(0)
+
+if is_hwm and prev_path:
+    for art in ("codes", "konten"):
+        if art in prev_lin and curr_lin.get(art) != prev_lin[art]:
+            print(f"HWM_LINEAGE_CHANGED:{art}")
+            sys.exit(3)
+        if art in prev_cnt and (art not in curr_cnt or curr_cnt[art] < prev_cnt[art]):
+            print(f"HWM_REGRESSION:{art}")
+            sys.exit(3)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          HWM_MISSING)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j fehlt aktuell, war aber im Vergleichsstand enthalten"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          HWM_LINEAGE_CHANGED:*)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j hat die Buchlinie gewechselt (${status#HWM_LINEAGE_CHANGED:})"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          HWM_REGRESSION:*)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j ist kleiner geworden oder unvollständig (${status#HWM_REGRESSION:})"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung der optionalen JSON-Datei $j gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "Optionale JSON-Datei $j beschädigt oder ungültig (${status}) — Probe fehlgeschlagen"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $j fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
 konfig_pruefen
 : "${CENTRIC_ZUSTAND_PFAD:=$(dirname "$CENTRIC_DATEN_PFAD")/zustand}"
 [[ -d "$CENTRIC_ZUSTAND_PFAD" ]] || abbruch_konfig "CENTRIC_ZUSTAND_PFAD ist kein Verzeichnis: $CENTRIC_ZUSTAND_PFAD"
@@ -425,6 +668,18 @@ for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
     log "sha256 vergleich ${ALT_ID:0:8} $b $(sha256sum -- "$ALT_ORDNER/$b" | cut -d' ' -f1)"
   fi
 done
+for b in "${OPTIONALE_APPEND_BUECHER[@]}" "${OPTIONALE_JSON_DATEIEN[@]}"; do
+  if [[ -L "$NEU_ORDNER/$b" ]]; then
+    log "FEHLER: $b im neuesten Snapshot ist ein Symlink"; exit 1
+  fi
+  [[ -f "$NEU_ORDNER/$b" ]] || { log "Hinweis: optionales $b fehlt im neuesten Snapshot"; continue; }
+  s="$(sha256sum -- "$NEU_ORDNER/$b" | cut -d' ' -f1)"
+  SUMMEN+="${SUMMEN:+;}$b=$s"
+  log "sha256 neuester ${NEU_ID:0:8} $b $s"
+  if [[ -n "${ALT_ORDNER:-}" && -f "$ALT_ORDNER/$b" ]]; then
+    log "sha256 vergleich ${ALT_ID:0:8} $b $(sha256sum -- "$ALT_ORDNER/$b" | cut -d' ' -f1)"
+  fi
+done
 # Letzter Job erfolgreich: sein Snapshot MUSS der neueste sein, und dessen Stufe bytegleich.
 if [[ -f "$JOB_STATUS" ]]; then
   JOB_ID="$(json_text snapshot_id <"$JOB_STATUS" || true)"
@@ -446,6 +701,18 @@ if [[ -f "$JOB_STATUS" ]]; then
         STUFE_VERGLICHEN=$((STUFE_VERGLICHEN + 1))
       fi
     done
+    for b in "${OPTIONALE_APPEND_BUECHER[@]}" "${OPTIONALE_JSON_DATEIEN[@]}"; do
+      if [[ -L "$JOB_STUFE/$b" || -L "$NEU_ORDNER/$b" ]]; then
+        log "$b liegt als Symlink in der Stufe oder im neuesten Snapshot"; exit 1
+      elif [[ -f "$JOB_STUFE/$b" && ! -f "$NEU_ORDNER/$b" ]]; then
+        log "$b liegt in der Stufe des letzten Jobs, fehlt aber im neuesten Snapshot"; exit 1
+      elif [[ ! -f "$JOB_STUFE/$b" && -f "$NEU_ORDNER/$b" ]]; then
+        log "$b liegt im neuesten Snapshot, fehlt aber in der Stufe des letzten Jobs"; exit 1
+      elif [[ -f "$JOB_STUFE/$b" ]]; then
+        cmp -s -- "$JOB_STUFE/$b" "$NEU_ORDNER/$b" || { log "Zurückgeholte Kopie von $b weicht von der Stufe des letzten Jobs ab"; exit 1; }
+        STUFE_VERGLICHEN=$((STUFE_VERGLICHEN + 1))
+      fi
+    done
     ((STUFE_VERGLICHEN > 0)) || { log "Stufe des letzten Jobs enthält kein Widerrufbuch ($JOB_STUFE)"; exit 1; }
     log "Neuester Snapshot bytegleich mit der Stufe des letzten erfolgreichen Jobs ($STUFE_VERGLICHEN Bücher)"
   fi
@@ -459,6 +726,13 @@ for b in "${BUECHER[@]}"; do
 done
 for z in "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
   if [[ -f "$CENTRIC_ZUSTAND_PFAD/$z" ]]; then cp -- "$CENTRIC_ZUSTAND_PFAD/$z" "$ARBEIT/live/$z"; fi
+done
+for f in "${OPTIONALE_APPEND_BUECHER[@]}" "${OPTIONALE_JSON_DATEIEN[@]}"; do
+  if [[ -L "$CENTRIC_ZUSTAND_PFAD/$f" ]]; then
+    log "FEHLER: $f im Zustandsverzeichnis ist ein Symlink"; exit 1
+  elif [[ -f "$CENTRIC_ZUSTAND_PFAD/$f" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$f" "$ARBEIT/live/$f"
+  fi
 done
 ((N_LIVE > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD"; exit 1; }
 RC=0
@@ -491,6 +765,30 @@ if ((JSON_SET_FEHLEND > 0)); then
   LIVE_FEHLEND=$((LIVE_FEHLEND + JSON_SET_FEHLEND))
   ERGEBNIS="ruecksprung"
   log "RÜCKSPRUNG ERKANNT: $JSON_SET_FEHLEND JSON-Mengenbücher fehlen im laufenden Zustand, haben die Generation gewechselt oder Einträge verloren."
+  exit "$CODE_RUECKSPRUNG"
+fi
+OA_RC=0
+opt_append_ruecksprung_pruefen "$NEU_ORDNER" "$ARBEIT/live" || OA_RC=$?
+if ((OA_RC != 0)); then
+  log "Prüfung der optionalen Append-Only-Protokolle gescheitert (Code $OA_RC) — beschädigt oder ungültig?"
+  exit 1
+fi
+if ((OPT_APPEND_FEHLEND > 0)); then
+  LIVE_FEHLEND=$((LIVE_FEHLEND + OPT_APPEND_FEHLEND))
+  ERGEBNIS="ruecksprung"
+  log "RÜCKSPRUNG ERKANNT: $OPT_APPEND_FEHLEND optionale Append-Only-Protokolle fehlen im laufenden Zustand, sind kürzer oder weichen im gesicherten Präfix ab."
+  exit "$CODE_RUECKSPRUNG"
+fi
+OJ_RC=0
+opt_json_ruecksprung_pruefen "$NEU_ORDNER" "$ARBEIT/live" || OJ_RC=$?
+if ((OJ_RC != 0)); then
+  log "Prüfung der optionalen JSON-Dateien gescheitert (Code $OJ_RC) — beschädigt oder ungültig?"
+  exit 1
+fi
+if ((OPT_JSON_FEHLEND > 0)); then
+  LIVE_FEHLEND=$((LIVE_FEHLEND + OPT_JSON_FEHLEND))
+  ERGEBNIS="ruecksprung"
+  log "RÜCKSPRUNG ERKANNT: $OPT_JSON_FEHLEND optionale JSON-Zustandsdatei(en) fehlen im laufenden Zustand oder weisen einen Höchststand-/Linienrücksprung auf."
   exit "$CODE_RUECKSPRUNG"
 fi
 log "Siegel gültig; laufendes Widerrufbuch enthält alles aus Snapshot ${NEU_ID:0:8}"
@@ -527,8 +825,30 @@ else
           GEGEN_FEHLEND=$JSON_SET_FEHLEND
           log "Rollback-Gegenprobe: älterer Stand ${ALT_ID:0:8} gegen ${NEU_ID:0:8} über $JSON_SET_FEHLEND JSON-Mengenbuch/-bücher als Rücksprung erkannt — Erkennung greift"
         else
-          GEGENPROBE="nicht-aussagekraeftig"
-          log "Hinweis: Rollback-Gegenprobe nicht aussagekräftig — ${ALT_ID:0:8} enthält bereits alle Einträge von ${NEU_ID:0:8} (keine Widerrufe dazwischen)"
+          OA_RC=0
+          opt_append_ruecksprung_pruefen "$NEU_ORDNER" "$ALT_ORDNER" || OA_RC=$?
+          if ((OA_RC != 0)); then
+            log "Rollback-Gegenprobe: optionales Append-Only-Protokoll beschädigt oder ungültig (Code $OA_RC)"
+            exit 1
+          elif ((OPT_APPEND_FEHLEND > 0)); then
+            GEGENPROBE="erkannt"
+            GEGEN_FEHLEND=$OPT_APPEND_FEHLEND
+            log "Rollback-Gegenprobe: älterer Stand ${ALT_ID:0:8} gegen ${NEU_ID:0:8} über $OPT_APPEND_FEHLEND optionales/optionale Append-Only-Protokoll(e) als Rücksprung erkannt — Erkennung greift"
+          else
+            OJ_RC=0
+            opt_json_ruecksprung_pruefen "$NEU_ORDNER" "$ALT_ORDNER" || OJ_RC=$?
+            if ((OJ_RC != 0)); then
+              log "Rollback-Gegenprobe: optionale JSON-Datei beschädigt oder ungültig (Code $OJ_RC)"
+              exit 1
+            elif ((OPT_JSON_FEHLEND > 0)); then
+              GEGENPROBE="erkannt"
+              GEGEN_FEHLEND=$OPT_JSON_FEHLEND
+              log "Rollback-Gegenprobe: älterer Stand ${ALT_ID:0:8} gegen ${NEU_ID:0:8} über $OPT_JSON_FEHLEND optionale JSON-Zustandsdatei(en) als Rücksprung erkannt — Erkennung greift"
+            else
+              GEGENPROBE="nicht-aussagekraeftig"
+              log "Hinweis: Rollback-Gegenprobe nicht aussagekräftig — ${ALT_ID:0:8} enthält bereits alle Einträge von ${NEU_ID:0:8} (keine Widerrufe dazwischen)"
+            fi
+          fi
         fi
       fi ;;
     *)

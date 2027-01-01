@@ -358,7 +358,7 @@ describe("F18 & F15 HTTP-Verdrahtung: Gate, BR-Pause, Notschalter und RBAC", () 
       verfuegbar: true,
       quelle: "gemini",
       text: "1 Änderung erkannt.",
-      kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true },
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });
     const html = renderToStaticMarkup(h(Aenderungsuebersicht, { rolle: "leitung", uebersicht: rAn.json }));
     expect(html).toContain("Sprachvorschlag (Entwurf, nicht veröffentlicht)");

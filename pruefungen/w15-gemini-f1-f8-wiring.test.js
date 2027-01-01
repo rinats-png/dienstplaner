@@ -336,7 +336,7 @@ describe("W15 Kern-Wiring: F1, F2, F3, F4, F5, F6, F7A, F8", () => {
     });
     expect(open.fetchFn).toHaveBeenCalledTimes(1);
     expect(f5Auf.gesendet).toBe(false);
-    expect(f5Auf.modell).toMatchObject({ status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
+    expect(f5Auf.modell).toMatchObject({ status: "fertig", quelle: "gemini", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } });
     expect(f5Auf.entwurf.text).toBe("Guten Tag, ein kurzer Hinweis zur Teamsitzung am Freitag.");
   });
 
@@ -364,8 +364,9 @@ describe("W15 Kern-Wiring: F1, F2, F3, F4, F5, F6, F7A, F8", () => {
     expect(f6Auf.status).toBe("ok");
     expect(f6Auf.modell).toMatchObject({
       status: "fertig",
+      quelle: "gemini",
       text: "Die angefragte Besetzung wurde berechnet.",
-      kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true },
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });
     const gesendetBody = open.fetchFn.mock.calls[0][1].body;
     expect(gesendetBody).not.toMatch(/Lena|Leitung|Karin|Direkt|Grippe|Magen/);

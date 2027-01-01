@@ -15,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { governanceBlaetter, GRUNDSAETZE, STUFEN_TEXT, GEWICHTUNG_HINWEISE } from "../server/lib/intelligence/governance.mjs";
+import { governanceBlaetter, GRUNDSAETZE, GRUNDSATZ_KI_ANBIETER_AUS, kiAnbieterGrundsatz, STUFEN_TEXT, GEWICHTUNG_HINWEISE } from "../server/lib/intelligence/governance.mjs";
+import { GEMINI_ENV_NAMEN } from "../server/lib/intelligence/transport/gemini-status.mjs";
 import { kiSteuerungAnwenden, kiSteuerungLesen, PLANER_GEWICHTE_STANDARD } from "../server/lib/ki-steuerung.mjs";
 import { RANGFOLGE, rangVergleich } from "../server/lib/engine/planer.mjs";
 import { BERICHT_RANGFOLGE } from "../server/lib/engine/erfuellungsbericht.mjs";
@@ -71,6 +72,55 @@ describe("G3/G4 Inhalt der Blätter", () => {
     expect(GRUNDSAETZE.join(" ")).toContain("kein externer KI-Anbieter");
     expect(hilfeGateway()).toBeNull();
     expect(readFileSync(path.join(WURZEL, "server.mjs"), "utf8")).not.toMatch(/anbieter-live|erzeugeGateway/);
+  });
+  it("Q-5: Grundsatz zum externen KI-Anbieter folgt dynamisch dem realen Gate-Status ohne Geheimnis-Leck", () => {
+    const synthKey = ["synth", "gov", "nur", "test", "0123456789abcdef"].join("-");
+    const synthProjekt = "centric-prod-synth-01";
+    const envZu = {};
+    const envNurLive = { [GEMINI_ENV_NAMEN.liveSchalter]: "ja" };
+    const envEu = {
+      [GEMINI_ENV_NAMEN.liveSchalter]: "ja",
+      [GEMINI_ENV_NAMEN.schluessel]: synthKey,
+      [GEMINI_ENV_NAMEN.endpunkt]: "vertex_gemini",
+      [GEMINI_ENV_NAMEN.projekt]: synthProjekt,
+      [GEMINI_ENV_NAMEN.region]: "europe-west3",
+      [GEMINI_ENV_NAMEN.avvDatum]: "2026-01-15",
+      [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "200",
+      [GEMINI_ENV_NAMEN.eurJeUsd]: "1.0",
+    };
+    const envGlobal = {
+      [GEMINI_ENV_NAMEN.liveSchalter]: "ja",
+      [GEMINI_ENV_NAMEN.schluessel]: synthKey,
+      [GEMINI_ENV_NAMEN.endpunkt]: "gemini_generate",
+      [GEMINI_ENV_NAMEN.globalFreigabe]: "ja",
+      [GEMINI_ENV_NAMEN.avvDatum]: "2026-01-15",
+      [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "200",
+      [GEMINI_ENV_NAMEN.eurJeUsd]: "1.0",
+    };
+    expect(governanceBlaetter(kiSteuerungLesen(EINSTELLUNGEN), "betriebsrat", RANGFOLGE, { env: envZu }).erklaerblatt.grundsaetze[1])
+      .toBe(GRUNDSATZ_KI_ANBIETER_AUS);
+    expect(governanceBlaetter(kiSteuerungLesen(EINSTELLUNGEN), "betriebsrat", RANGFOLGE, { env: envNurLive }).erklaerblatt.grundsaetze[1])
+      .toBe(GRUNDSATZ_KI_ANBIETER_AUS);
+
+    const bEu = governanceBlaetter(kiSteuerungLesen(EINSTELLUNGEN), "betriebsrat", RANGFOLGE, { env: envEu });
+    expect(bEu.erklaerblatt.grundsaetze[1]).toContain("Google Gemini");
+    expect(bEu.erklaerblatt.grundsaetze[1]).toContain("EU-Datenresidenz, Region europe-west3");
+    expect(bEu.erklaerblatt.grundsaetze[1]).not.toContain("kein externer KI-Anbieter");
+    expect(JSON.stringify(bEu)).not.toContain(synthKey);
+    expect(JSON.stringify(bEu)).not.toContain(synthProjekt);
+
+    const bGlobal = governanceBlaetter(kiSteuerungLesen(EINSTELLUNGEN), "betriebsrat", RANGFOLGE, { env: envGlobal });
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("Google Gemini");
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("pseudonymisiert ohne Klarnamen");
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).not.toContain("kein externer KI-Anbieter");
+    expect(JSON.stringify(bGlobal)).not.toContain(synthKey);
+
+    expect(kiAnbieterGrundsatz({ bereit: false })).toBe(GRUNDSATZ_KI_ANBIETER_AUS);
+    expect(governanceBlaetter(kiSteuerungLesen(EINSTELLUNGEN), "betriebsrat", RANGFOLGE, {
+      kiAnbieterBereit: true,
+      euDatenresidenz: true,
+      region: "europe-west3",
+    }).erklaerblatt.grundsaetze[1]).toBe(bEu.erklaerblatt.grundsaetze[1]);
   });
   it("andere Rollen: nichts", () => {
     for (const r of ["mitarbeiter", "subplaner", "betreiber", "kunde", "gast", "", undefined, null])

@@ -978,6 +978,22 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/bank/bank-konfig.mjs (W12-KONFIG: VEU-Unterschriftspflicht true | false; Vorgabe true, im Modus produktiv zwingend true)"
     },
+    "CENTRIC_BANK_SIDECAR_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-sidecar-treiber.mjs (W-R14: optionale HTTPS-/Loopback-URL des Bank-Sidecar-Adapters; SSRF-/Allowlist-geschützt, ohne Redirects; öffnet keine harte Code-Sperre)"
+    },
+    "CENTRIC_BANK_SIDECAR_ALLOWLIST": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-sidecar-treiber.mjs (W-R14: optionale Host-Allowlist für ausgehende Bank-Sidecar-Anfragen; fail-closed ohne Treffer)"
+    },
+    "CENTRIC_BANK_SIDECAR_TOKEN": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-sidecar-treiber.mjs (W-R14: optionales Sidecar-Token, mind. 16 Zeichen ohne Steuerzeichen; nur Server-.env, nie im Repo)"
+    },
+    "CENTRIC_BANK_SIDECAR_TIMEOUT_MS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/bank/bank-sidecar-treiber.mjs (W-R14: Zeitgrenze für Bank-Sidecar-Anfragen in ms, 500..60000, Vorgabe 15000)"
+    },
     "CENTRIC_WEBSITE_URL": {
       "klasse": "konfiguration",
       "quelle": "server/lib/email-design/konfig.mjs (Basis-URL der Website für E-Mail-Fußzeile, Vorgabe https://centric-dienstplanung.de)"

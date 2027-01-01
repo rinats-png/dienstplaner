@@ -46,7 +46,13 @@ import {
 import { zahlungLesen } from "./zahlungsstatus.mjs";
 import { iso20022XmlParsen } from "../lib/bank/iso20022-leser.mjs";
 import { bankKonfigAusUmgebung } from "../lib/bank/bank-konfig.mjs";
-import { GRENKE_BANK_PROFIL, protokollNameNormalisieren } from "../lib/bank/grenke-profil.mjs";
+import { GRENKE_BANK_PROFIL, protokollNameNormalisieren, grenkeProfilStatusLesen } from "../lib/bank/grenke-profil.mjs";
+import { bankTreiberVertragPruefen } from "../lib/bank/bank-schnittstelle.mjs";
+import {
+  bankSidecarKonfigAusUmgebung,
+  erzeugeBankSidecarTreiberAusUmgebung,
+  BANK_SIDECAR_DOWNLOAD_ARTEN,
+} from "../lib/bank/bank-sidecar-treiber.mjs";
 import {
   ABRECHNUNG_ZUSTAND_KEY,
   abrechnungZustandValidieren,
@@ -751,6 +757,101 @@ function bankanbindungErstellen(deps, depot) {
     liveUebertragungErlaubt: false,
     parserVerfuegbar,
     hinweis: "Bankanbindung im Fail-Closed-Modus. Es erfolgt keine automatische Live-Übertragung.",
+  };
+}
+
+function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
+  const profil = istObjekt(deps.profil) ? deps.profil : GRENKE_BANK_PROFIL;
+  const profilStatus = grenkeProfilStatusLesen(profil);
+  const env = istObjekt(deps.sidecarEnv) ? deps.sidecarEnv : process.env;
+  const harteProduktivSperre = !liveUebertragungErlaubt()
+    || profilStatus.unbestaetigt !== false
+    || profilStatus.liveZulaessig !== true;
+
+  if (typeof deps.sidecarStatusFn === "function") {
+    const roh = deps.sidecarStatusFn({ profil, profilStatus, qaRaum });
+    const sauber = istObjekt(roh) ? auditDetailsBereinigen(roh) : {};
+    const status = typeof sauber.status === "string"
+      && ["nicht_konfiguriert", "konfig_fehler", "gesperrt", "deaktiviert", "test_bereit"].includes(sauber.status)
+      ? sauber.status
+      : "nicht_konfiguriert";
+    return {
+      konfiguriert: sauber.konfiguriert === true,
+      bereit: status === "test_bereit" && sauber.bereit === true,
+      status,
+      modus: ["aus", "test", "produktiv"].includes(sauber.modus) ? sauber.modus : "aus",
+      host: qaRaum ? null : (typeof sauber.host === "string" ? sauber.host : null),
+      istLoopback: sauber.istLoopback === true,
+      treiberVertragOk: sauber.treiberVertragOk === true,
+      treiberId: typeof sauber.treiberId === "string" ? sauber.treiberId : null,
+      tokenHinterlegt: sauber.tokenHinterlegt === true,
+      produktivGesperrt: harteProduktivSperre || sauber.produktivGesperrt !== false,
+      liveUebertragungErlaubt: false,
+      unterstuetzteAbrufArten: [...BANK_SIDECAR_DOWNLOAD_ARTEN],
+      blocker: Array.isArray(sauber.blocker) ? sauber.blocker.filter((b) => typeof b === "string").slice(0, 20) : [],
+      hinweis: typeof sauber.hinweis === "string"
+        ? sauber.hinweis.slice(0, 240)
+        : "Bank-Sidecar im Fail-Closed-Modus.",
+    };
+  }
+
+  if (istObjekt(deps.sidecarTreiber)) {
+    const vertrag = bankTreiberVertragPruefen(deps.sidecarTreiber);
+    const basis = typeof deps.sidecarTreiber.bereitschaftStatus === "function"
+      ? auditDetailsBereinigen(deps.sidecarTreiber.bereitschaftStatus())
+      : null;
+    const status = !vertrag.ok
+      ? (vertrag.code === "BANK_MODUS_GESPERRT" ? "gesperrt" : "konfig_fehler")
+      : (basis && ["nicht_konfiguriert", "konfig_fehler", "gesperrt", "deaktiviert", "test_bereit"].includes(basis.status)
+        ? basis.status
+        : "deaktiviert");
+    return {
+      konfiguriert: basis ? basis.konfiguriert === true : true,
+      bereit: vertrag.ok && Boolean(basis && basis.bereit === true && status === "test_bereit"),
+      status,
+      modus: basis && ["aus", "test", "produktiv"].includes(basis.modus) ? basis.modus : "aus",
+      host: qaRaum ? null : (basis && typeof basis.host === "string" ? basis.host : null),
+      istLoopback: Boolean(basis && basis.istLoopback === true),
+      treiberVertragOk: vertrag.ok,
+      treiberId: vertrag.ok ? vertrag.treiberId : null,
+      tokenHinterlegt: Boolean(basis && basis.tokenHinterlegt === true),
+      produktivGesperrt: harteProduktivSperre || !basis || basis.produktivGesperrt !== false,
+      liveUebertragungErlaubt: false,
+      unterstuetzteAbrufArten: [...BANK_SIDECAR_DOWNLOAD_ARTEN],
+      blocker: basis && Array.isArray(basis.blocker)
+        ? basis.blocker.filter((b) => typeof b === "string").slice(0, 20)
+        : (vertrag.ok ? [] : [String(vertrag.code || "BANK_TREIBER_UNGUELTIG")]),
+      hinweis: basis && typeof basis.hinweis === "string"
+        ? basis.hinweis.slice(0, 240)
+        : (vertrag.ok ? "Injizierter Bank-Sidecar-Treiber im Fail-Closed-Modus." : "Injizierter Bank-Sidecar-Treiber verletzt den Pflichtvertrag."),
+    };
+  }
+
+  const bankKonfig = bankKonfigAusUmgebung(env);
+  const sidecarKonfig = bankSidecarKonfigAusUmgebung(env);
+  const treiber = erzeugeBankSidecarTreiberAusUmgebung(env, { profil });
+  const vertrag = bankTreiberVertragPruefen(treiber);
+  const basis = treiber.bereitschaftStatus();
+  const status = !sidecarKonfig.ok && basis.status !== "gesperrt"
+    ? "konfig_fehler"
+    : basis.status;
+  return {
+    konfiguriert: basis.konfiguriert,
+    bereit: status === "test_bereit" && vertrag.ok && basis.bereit === true,
+    status,
+    modus: basis.modus,
+    host: qaRaum ? null : basis.host,
+    istLoopback: basis.istLoopback,
+    treiberVertragOk: basis.konfiguriert ? vertrag.ok : false,
+    treiberId: basis.konfiguriert && vertrag.ok ? vertrag.treiberId : null,
+    tokenHinterlegt: basis.tokenHinterlegt,
+    konfigOk: sidecarKonfig.ok,
+    bankKonfigModus: bankKonfig.modus,
+    produktivGesperrt: harteProduktivSperre || basis.produktivGesperrt !== false,
+    liveUebertragungErlaubt: false,
+    unterstuetzteAbrufArten: [...BANK_SIDECAR_DOWNLOAD_ARTEN],
+    blocker: [...basis.blocker],
+    hinweis: basis.hinweis,
   };
 }
 
@@ -1598,10 +1699,14 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       if (pfad === "/api/bank-abgleich/status") {
         const depot = qaRaum ? leeresBankDepot() : await bankAbgleichLesen(store);
         const bankanbindung = bankanbindungErstellen(deps, depot);
+        const grenkeProfilStatus = grenkeProfilStatusLesen(istObjekt(deps.profil) ? deps.profil : GRENKE_BANK_PROFIL);
+        const sidecarBereitschaft = sidecarBereitschaftErstellen(deps, { qaRaum: Boolean(qaRaum) });
         return jsonAntwort({
           ok: true,
           stand: jetzt,
           bankanbindung,
+          grenkeProfilStatus,
+          sidecarBereitschaft,
           sperren: bankanbindung.sperren,
           letzterBankabruf: qaRaum ? null : depot.letzterBankabruf,
           freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar),
@@ -1635,12 +1740,16 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             && eintragPasstZuRaum(e, qaRaum, String(e.mandantId), qaEinzelRaum.get(String(e.mandantId)) === true));
         }
         const bankanbindung = bankanbindungErstellen(deps, depotRoh);
+        const grenkeProfilStatus = grenkeProfilStatusLesen(istObjekt(deps.profil) ? deps.profil : GRENKE_BANK_PROFIL);
+        const sidecarBereitschaft = sidecarBereitschaftErstellen(deps, { qaRaum: Boolean(qaRaum) });
         const daten = uebersichtAuswerten(sichereRechnungen, depotRoh, heuteTag, abrRoh);
         return jsonAntwort({
           ok: true,
           stand: jetzt,
           ...daten,
           bankanbindung,
+          grenkeProfilStatus,
+          sidecarBereitschaft,
           sperren: bankanbindung.sperren,
           freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar),
           unterstuetzteFormate: BANK_FORMATE,

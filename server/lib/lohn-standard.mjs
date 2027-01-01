@@ -25,7 +25,8 @@ import { lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.
 import { servermitteilung } from "./mitteilungen.mjs";
 import { personAktiv, widerrufPruefwert, tagGueltig } from "./lohnfreigabe-person.mjs";
 import { widerrufen, buchStand } from "./lohnfreigabe-zugang.mjs";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { hmacMitUebergang } from "./pfeffer-pruefen.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -98,9 +99,9 @@ export function standardEinfuehren(m, r, jetzt, heute) {
    alten Quittung nicht wieder.
    ========================================================================== */
 const QUITTUNG_FELDER = ["mandantId", "raum", "ab", "eingefuehrtAm"];
-const quittungSchluessel = () => createHmac("sha256", process.env.CENTRIC_PFEFFER || "").update("lohn-standard-quittung-v1").digest();
+const quittungSchluesselFuer = (pfeffer) => createHmac("sha256", pfeffer).update("lohn-standard-quittung-v1").digest();
 const quittungInhalt = (q) => QUITTUNG_FELDER.map((k) => `${k}=${String(q[k])}`).join("|");
-const signieren = (q) => createHmac("sha256", quittungSchluessel()).update(quittungInhalt(q)).digest("hex");
+const signieren = (q, pfeffer = process.env.CENTRIC_PFEFFER || "") => createHmac("sha256", quittungSchluesselFuer(pfeffer)).update(quittungInhalt(q)).digest("hex");
 
 /** Quittung einer Einführung (ohne Personenbezug). @param {{mandantId: any, raum: string, ab: string, eingefuehrtAm: string}} q */
 export function quittungAusstellen(q) {
@@ -108,14 +109,15 @@ export function quittungAusstellen(q) {
   const k = { mandantId: q.mandantId, raum: q.raum, ab: q.ab, eingefuehrtAm: q.eingefuehrtAm };
   return { ...k, signatur: signieren(k) };
 }
-/** Prüft eine Quittung gegen Betrieb und Raum; null, wenn sie nicht passt. @param {any} q @param {any} m @param {string} raum */
+/** Prüft eine Quittung gegen Betrieb und Raum; null, wenn sie nicht passt.
+ *  Im OP-13-PR-3-Übergang (`CENTRIC_PFEFFER_ALT` explizit gesetzt) wird rein lesend auch der Alt-Pfeffer akzeptiert.
+ *  @param {any} q @param {any} m @param {string} raum */
 function quittungPruefen(q, m, raum) {
   if (!process.env.CENTRIC_PFEFFER || !istObjekt(q) || Object.keys(q).length !== QUITTUNG_FELDER.length + 1) return null;
   if (!QUITTUNG_FELDER.every((k) => typeof q[k] === "string" || (k === "mandantId" && typeof q[k] === "number")) || typeof q.signatur !== "string") return null;
   if (!/^[0-9a-f]{64}$/.test(q.signatur) || !MONAT.test(q.ab) || !Number.isFinite(Date.parse(q.eingefuehrtAm))) return null;
   if (String(q.mandantId) !== String(m.id) || q.raum !== raum) return null;
-  const soll = Buffer.from(signieren(q), "hex"), ist = Buffer.from(q.signatur, "hex");
-  return soll.length === ist.length && timingSafeEqual(soll, ist) ? q : null;
+  return hmacMitUebergang(q.signatur, (pfeffer) => signieren(q, pfeffer)).ok ? q : null;
 }
 /**
  * Wiederherstellung nach dem Zurückspielen (rein bis auf das Widerrufbuch, das daten.mjs vorher lädt).

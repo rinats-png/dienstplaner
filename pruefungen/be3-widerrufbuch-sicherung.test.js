@@ -360,10 +360,12 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     for (const befehl of ["restic cat --retry-lock 5m config", "restic backup", "--tag widerrufbuch", "restic forget", "--keep-last 200",
       "--keep-daily 90", "restic check", "restic restore"]) expect(log, befehl).toContain(befehl);
     expect(log).toMatch(/docker run .*--network none .*--read-only/);
-    /* Nur die beiden Bücher im Snapshot — nie die Schlüsselepoche. */
+    /* Die beiden Kernbücher (plus optional vorhandene widerrufstand-hoechststand.json) — nie die Schlüsselepoche. */
     const im = spawnSync(process.execPath, ["-e", `const f=require("fs"),p=require("path");const a=[];(function w(d){for(const e of f.readdirSync(d,{withFileTypes:true}))e.isDirectory()?w(p.join(d,e.name)):a.push(e.name)})(process.argv[1]);console.log(a.sort().join(","))`,
       path.join(REPO, "snapshots")], { encoding: "utf8" }).stdout.trim();
-    expect(im).toBe("konto-widerrufe.json,zugang-widerrufe.json");
+    const dateienImSnapshot = im.split(",").filter(Boolean);
+    expect(dateienImSnapshot.filter((n) => n !== "widerrufstand-hoechststand.json").join(",")).toBe("konto-widerrufe.json,zugang-widerrufe.json");
+    expect(dateienImSnapshot).not.toContain("schluessel-epoche.json");
     const logs = await Promise.all((await readdir(path.join(STATUSV, "log"))).map((n) => readFile(path.join(STATUSV, "log", n), "utf8")));
     expect(logs.join("\n")).toMatch(/Nachweis: restic check bestanden/);
     const alles = `${JSON.stringify(st)}\n${r.aus}\n${logs.join("\n")}`;

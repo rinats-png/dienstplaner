@@ -71,6 +71,12 @@ readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.
 # JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (Objekt mit fassung, generation, eintraege[]):
 # nicht append-only JSONL — geprüft auf gültige Struktur, unveränderte Generation und Teilmenge.
 readonly JSON_SET_BUECHER=(lohnfreigabe-widerruf.json)
+# Optionale Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND (B-1): wenn vorhanden, mitgesichert,
+# auf gültiges UTF-8 und JSON-Objekte je nicht-leerer Zeile sowie Präfix-Rücksprung geprüft.
+readonly OPTIONALE_APPEND_BUECHER=(widerrufstand-protokoll.jsonl betreiber-wiedererteilungen.jsonl supportzugriff-audit.jsonl)
+# Optionale JSON-Zustands-/Ankerdateien unter CENTRIC_ZUSTAND (B-1): wenn vorhanden, mitgesichert und
+# auf gültige JSON-Objekte geprüft; bei widerrufstand-hoechststand.json zusätzlich Schema-, Linien- und Monotonieprüfung.
+readonly OPTIONALE_JSON_DATEIEN=(widerrufstand-hoechststand.json widerrufstand-sperre.json loeschbuch-ausnahmen.json vertragsstatus-anker.json)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 readonly CODE_VERGLEICH_FEHLT=5
@@ -95,6 +101,10 @@ ZUSATZ_N=0
 ZUSATZ_FEHLEND=0
 JSON_SET_N=0
 JSON_SET_FEHLEND=0
+OPT_APPEND_N=0
+OPT_APPEND_FEHLEND=0
+OPT_JSON_N=0
+OPT_JSON_FEHLEND=0
 CODES_N=0
 KONTEN_N=0
 FEHLEND=0
@@ -352,6 +362,247 @@ PY
   done
 }
 
+# Optionale Append-Only-Protokolle (OPTIONALE_APPEND_BUECHER): wenn vorhanden, werden gültiges UTF-8
+# und JSON-Objekte je nicht-leerer Zeile geprüft; fehlt eine früher gesicherte nicht-leere Datei oder
+# weicht ihr Byte-Präfix ab (Kürzung/Manipulation/Rücksprung), steigt OPT_APPEND_FEHLEND.
+opt_append_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" f prev curr rc status
+  OPT_APPEND_FEHLEND=0
+  for f in "${OPTIONALE_APPEND_BUECHER[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" \( -type f -o -type l \) -name "$f" | head -n1)"
+    fi
+    if [[ -n "$prev" && -L "$prev" ]]; then
+      log "Optionales Append-Only-Protokoll $f im Vergleichsstand ist ein Symlink — Abbruch"
+      return 2
+    fi
+    curr="$aktuell_verz/$f"
+    if [[ -L "$curr" ]]; then
+      log "Optionales Append-Only-Protokoll $f ist ein Symlink — Abbruch"
+      return 2
+    fi
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$prev" "$curr" <<'PY'
+import json, sys
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def validate_jsonl_bytes(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    for idx, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        obj = json.loads(line, parse_constant=reject_const)
+        if not isinstance(obj, dict):
+            raise ValueError(f"Zeile {idx} ist kein JSON-Objekt")
+
+prev_path, curr_path = sys.argv[1], sys.argv[2]
+prev_raw = None
+curr_raw = None
+
+if prev_path:
+    with open(prev_path, "rb") as fh:
+        prev_raw = fh.read()
+    try:
+        validate_jsonl_bytes(prev_raw)
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+
+if curr_path:
+    with open(curr_path, "rb") as fh:
+        curr_raw = fh.read()
+
+if prev_raw:
+    if curr_raw is None:
+        print("MISSING")
+        sys.exit(3)
+    if len(curr_raw) < len(prev_raw) or curr_raw[:len(prev_raw)] != prev_raw:
+        print("PREFIX_MISMATCH")
+        sys.exit(3)
+
+if curr_raw is not None:
+    try:
+        validate_jsonl_bytes(curr_raw)
+    except Exception as exc:
+        print(f"INVALID_CURR:{exc}")
+        sys.exit(2)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          MISSING)
+            log "RÜCKSPRUNG (optionales Append-Only-Protokoll): $f fehlt aktuell, war aber in der letzten Sicherung enthalten"
+            OPT_APPEND_FEHLEND=$((OPT_APPEND_FEHLEND + 1))
+            ;;
+          PREFIX_MISMATCH)
+            log "RÜCKSPRUNG (optionales Append-Only-Protokoll): $f ist kürzer oder weicht im gesicherten Präfix ab"
+            OPT_APPEND_FEHLEND=$((OPT_APPEND_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung des optionalen Append-Only-Protokolls $f gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "Optionales Append-Only-Protokoll $f beschädigt oder ungültig (${status}) — es wird NICHT gesichert"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $f fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
+# Optionale JSON-Zustands-/Ankerdateien (OPTIONALE_JSON_DATEIEN): wenn vorhanden, wird ein gültiges
+# JSON-Objekt geprüft; bei widerrufstand-hoechststand.json zusätzlich Schema-, Linien- und
+# Monotonieprüfung gegen den Vergleichsstand (server/lib/widerrufstand.mjs).
+opt_json_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" j prev curr rc status
+  OPT_JSON_FEHLEND=0
+  for j in "${OPTIONALE_JSON_DATEIEN[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" \( -type f -o -type l \) -name "$j" | head -n1)"
+    fi
+    if [[ -n "$prev" && -L "$prev" ]]; then
+      log "Optionale JSON-Datei $j im Vergleichsstand ist ein Symlink — Abbruch"
+      return 2
+    fi
+    curr="$aktuell_verz/$j"
+    if [[ -L "$curr" ]]; then
+      log "Optionale JSON-Datei $j ist ein Symlink — Abbruch"
+      return 2
+    fi
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$j" "$prev" "$curr" <<'PY'
+import json, sys
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def load_obj(path):
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    if not text.strip():
+        raise ValueError("leere Datei")
+    data = json.loads(text, parse_constant=reject_const)
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
+    return data
+
+def parse_hwm(data):
+    buch_raw = data.get("buch")
+    lineages = {}
+    if buch_raw is not None:
+        if not isinstance(buch_raw, dict):
+            raise ValueError("buch ist kein JSON-Objekt")
+        for art in ("codes", "konten"):
+            if art in buch_raw:
+                val = buch_raw[art]
+                if not isinstance(val, str) or not val:
+                    raise ValueError(f"buch.{art} ungültig")
+                lineages[art] = val
+    counts = {}
+    for art in ("codes", "konten"):
+        if art in data:
+            val = data[art]
+            if type(val) is not int or val < 0:
+                raise ValueError(f"{art} ist keine nichtnegative Ganzzahl")
+            counts[art] = val
+    return lineages, counts
+
+name, prev_path, curr_path = sys.argv[1], sys.argv[2], sys.argv[3]
+is_hwm = name == "widerrufstand-hoechststand.json"
+
+if prev_path:
+    try:
+        prev_obj = load_obj(prev_path)
+        prev_lin, prev_cnt = parse_hwm(prev_obj) if is_hwm else ({}, {})
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+else:
+    prev_lin, prev_cnt = {}, {}
+
+if curr_path:
+    try:
+        curr_obj = load_obj(curr_path)
+        curr_lin, curr_cnt = parse_hwm(curr_obj) if is_hwm else ({}, {})
+    except Exception as exc:
+        print(f"INVALID_CURR:{exc}")
+        sys.exit(2)
+else:
+    if is_hwm and (prev_lin or prev_cnt):
+        print("HWM_MISSING")
+        sys.exit(3)
+    print("OK")
+    sys.exit(0)
+
+if is_hwm and prev_path:
+    for art in ("codes", "konten"):
+        if art in prev_lin and curr_lin.get(art) != prev_lin[art]:
+            print(f"HWM_LINEAGE_CHANGED:{art}")
+            sys.exit(3)
+        if art in prev_cnt and (art not in curr_cnt or curr_cnt[art] < prev_cnt[art]):
+            print(f"HWM_REGRESSION:{art}")
+            sys.exit(3)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          HWM_MISSING)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j fehlt aktuell, war aber in der letzten Sicherung enthalten"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          HWM_LINEAGE_CHANGED:*)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j hat die Buchlinie gewechselt (${status#HWM_LINEAGE_CHANGED:})"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          HWM_REGRESSION:*)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j ist kleiner geworden oder unvollständig (${status#HWM_REGRESSION:})"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung der optionalen JSON-Datei $j gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "Optionale JSON-Datei $j beschädigt oder ungültig (${status}) — es wird NICHT gesichert"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $j fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
 konfig_pruefen
 command -v python3 >/dev/null 2>&1 || abbruch_konfig "python3 nicht gefunden"
 : "${CENTRIC_ZUSTAND_PFAD:=$(dirname "$CENTRIC_DATEN_PFAD")/zustand}"
@@ -426,6 +677,28 @@ for j in "${JSON_SET_BUECHER[@]}"; do
     log "Hinweis: JSON-Mengenbuch $j fehlt noch im Zustandsverzeichnis (noch nicht initialisiert)"
   fi
 done
+for f in "${OPTIONALE_APPEND_BUECHER[@]}"; do
+  if [[ -L "$CENTRIC_ZUSTAND_PFAD/$f" ]]; then
+    log "FEHLER: Optionales Append-Only-Protokoll $f im Zustandsverzeichnis ist ein Symlink — Abbruch (Code 2)"
+    exit 2
+  elif [[ -f "$CENTRIC_ZUSTAND_PFAD/$f" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$f" "$STUFE/$f"
+    OPT_APPEND_N=$((OPT_APPEND_N + 1))
+  else
+    log "Hinweis: Optionales Append-Only-Protokoll $f fehlt noch im Zustandsverzeichnis (noch nicht angelegt)"
+  fi
+done
+for j in "${OPTIONALE_JSON_DATEIEN[@]}"; do
+  if [[ -L "$CENTRIC_ZUSTAND_PFAD/$j" ]]; then
+    log "FEHLER: Optionale JSON-Datei $j im Zustandsverzeichnis ist ein Symlink — Abbruch (Code 2)"
+    exit 2
+  elif [[ -f "$CENTRIC_ZUSTAND_PFAD/$j" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$j" "$STUFE/$j"
+    OPT_JSON_N=$((OPT_JSON_N + 1))
+  else
+    log "Hinweis: Optionale JSON-Datei $j fehlt noch im Zustandsverzeichnis (noch nicht angelegt)"
+  fi
+done
 ((BUECHER_N > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD — läuft der Server mit diesem Zustandsverzeichnis?"; exit 1; }
 
 # --- 3. letzte gesicherte Kopie (Vergleichsstand) ------------------------
@@ -498,14 +771,36 @@ if ((JS_RC != 0)); then
   log "Prüfung der JSON-Mengenbücher gescheitert (Code $JS_RC) — beschädigt oder ungültig?"
   exit "$JS_RC"
 fi
-if ((ZUSATZ_FEHLEND > 0 || JSON_SET_FEHLEND > 0)); then
-  FEHLEND=$((FEHLEND + ZUSATZ_FEHLEND + JSON_SET_FEHLEND))
+OA_RC=0
+if ((SNAPSHOTS > 0)); then
+  opt_append_ruecksprung_pruefen "$VORHER" "$STUFE" || OA_RC=$?
+else
+  opt_append_ruecksprung_pruefen "" "$STUFE" || OA_RC=$?
+fi
+if ((OA_RC != 0)); then
+  log "Prüfung der optionalen Append-Only-Protokolle gescheitert (Code $OA_RC) — beschädigt oder ungültig?"
+  exit "$OA_RC"
+fi
+OJ_RC=0
+if ((SNAPSHOTS > 0)); then
+  opt_json_ruecksprung_pruefen "$VORHER" "$STUFE" || OJ_RC=$?
+else
+  opt_json_ruecksprung_pruefen "" "$STUFE" || OJ_RC=$?
+fi
+if ((OJ_RC != 0)); then
+  log "Prüfung der optionalen JSON-Dateien gescheitert (Code $OJ_RC) — beschädigt oder ungültig?"
+  exit "$OJ_RC"
+fi
+if ((ZUSATZ_FEHLEND > 0 || JSON_SET_FEHLEND > 0 || OPT_APPEND_FEHLEND > 0 || OPT_JSON_FEHLEND > 0)); then
+  FEHLEND=$((FEHLEND + ZUSATZ_FEHLEND + JSON_SET_FEHLEND + OPT_APPEND_FEHLEND + OPT_JSON_FEHLEND))
   ERGEBNIS="ruecksprung"
   ((ZUSATZ_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $ZUSATZ_FEHLEND Append-Only-Zusatzbücher fehlen, sind kürzer oder weichen im gesicherten Präfix ab. Es wird NICHT gesichert."
   ((JSON_SET_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $JSON_SET_FEHLEND JSON-Mengenbücher fehlen, haben die Generation gewechselt oder Einträge verloren. Es wird NICHT gesichert."
+  ((OPT_APPEND_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $OPT_APPEND_FEHLEND optionale Append-Only-Protokolle fehlen, sind kürzer oder weichen im gesicherten Präfix ab. Es wird NICHT gesichert."
+  ((OPT_JSON_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $OPT_JSON_FEHLEND optionale JSON-Zustandsdatei(en) fehlen oder weisen einen Höchststand-/Linienrücksprung auf. Es wird NICHT gesichert."
   exit "$CODE_RUECKSPRUNG"
 fi
-log "Siegel gültig: $BUECHER_N Bücher (+ $ZUSATZ_N Zusatzbücher, $JSON_SET_N JSON-Mengenbücher), $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
+log "Siegel gültig: $BUECHER_N Bücher (+ $ZUSATZ_N Zusatzbücher, $JSON_SET_N JSON-Mengenbücher, $OPT_APPEND_N optionale Append-Only-Protokolle, $OPT_JSON_N optionale JSON-Dateien), $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
 
 # --- 5. restic backup -----------------------------------------------------
 SCHRITT="restic-backup"
@@ -529,7 +824,7 @@ SNAPSHOTS="$(snapshots_zaehlen --host "$RESTIC_HOST")" || exit "$CODE_RESTIC"
 [[ "$SNAPSHOTS" -ge 1 ]] || { log "Snapshot-Liste leer"; exit 1; }
 SCHRITT="rueckholung"
 restic_wb restore "$SNAPSHOT_ID" --target "$NACHHER" >/dev/null
-for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}" "${OPTIONALE_APPEND_BUECHER[@]}" "${OPTIONALE_JSON_DATEIEN[@]}"; do
   [[ -f "$STUFE/$b" ]] || continue
   ZURUECK="$(find "$NACHHER" -type f -name "$b" | head -n1)"
   if [[ -z "$ZURUECK" ]] || ! cmp -s -- "$STUFE/$b" "$ZURUECK"; then
@@ -552,7 +847,7 @@ LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
 # bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
 # W42: ohne -p (SC2174: -m gälte nur für die tiefste Ebene); STATUS_VERZEICHNIS legt konfig_pruefen an.
 [[ -d "$LETZTE" ]] || mkdir -m 700 -- "$LETZTE"
-for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}" "${OPTIONALE_APPEND_BUECHER[@]}" "${OPTIONALE_JSON_DATEIEN[@]}"; do
   if [[ -f "$STUFE/$b" ]]; then
     install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
     mv -f -T -- "$LETZTE/.$b.neu" "$LETZTE/$b"

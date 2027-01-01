@@ -402,7 +402,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   (Auswahl, sonst Stufe 1), `speicherwegAnonym` (nicht leer: Stufe 1), `uebergabenAngleichen` (Kernliste),
   `zusammenfuehren` (Rechte auf Kern und Auswahl, I10), `konfliktAntwort` (die Antwort trägt den ganzen Bestand; auf der
   Auswahl daher Rückfall auf Stufe 1, nie ein Teilbestand in der Antwort).
-- **L, nur Löschweg** (bleibt Stufe 1): `loeschlaufVorbereiten`, `nachweiseFaellig`, `ohneWirkung`, `pilotRichtlinieLesen`, `standortLoeschen`, `stichtage`.
+- **L, nur Löschweg** (bleibt Stufe 1): `loeschfreigabePruefen`, `loeschlaufVorbereiten`, `nachweiseFaellig`, `ohneWirkung`, `pilotRichtlinieLesen`, `standortLoeschen`, `stichtage`.
 - **Helfer aus `daten.mjs`** (direkt aufgerufen, Inhalt nicht verfolgt): `antwort` und `groesseMerken` (R; zählt Personen
   des Kerns), `sicherungenAusduennen` (A, nur Stufe 1), `gestaltVorab` (K; Betriebskennungen und Personenform des Rumpfs)
   und `altZu` (K), `pilotNrGeaendert` (K; vergleicht `preisgestaltung.pilotrabatt.nummer` zwischen Alt- und Neubestand auf dem Kern), `sichtbarIn` (M; Sicht der Rolle für die Stempel-Integrität, in C aus Kern und Auswahl),

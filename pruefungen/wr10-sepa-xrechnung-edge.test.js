@@ -1081,8 +1081,8 @@ describe("W-R10 / Lokale XRechnung-3.0-UBL Struktur- & Geschäftsregelprüfung",
     }
     expect(errKern).toBeInstanceOf(XRechnungValidierungsFehler);
     expect(errKern.fehlend).toEqual(expect.arrayContaining([
-      expect.stringContaining("BT-2"),
-      expect.stringContaining("BT-44"),
+      expect.stringContaining("BT-2 / BR-3"),
+      expect.stringContaining("BT-44 / BR-7"),
       expect.stringContaining("BR-16"),
       expect.stringContaining("betreiber.firma"),
     ]));

@@ -378,7 +378,7 @@ describe("Gateway-Text (Attrappe und Spion)", () => {
     expect(g.aufrufe[0].a).toEqual({ funktion: "F15", eingabe: { zeitraum: ZR } });
     expect(zellenGueltig(g.aufrufe[0].vergleich)).toBe(true);
     expect(vergleichImLauf()).toBeNull();
-    expect(r.zusammenfassung).toEqual({ verfuegbar: true, quelle: "gemini", text: "Es gibt Änderungen im Plan.", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
+    expect(r.zusammenfassung).toEqual({ verfuegbar: true, quelle: "gemini", text: "Es gibt Änderungen im Plan.", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } });
     expect(r.quelle).toBe("berechnet");
     /* Die Liste ist dieselbe wie ohne Gateway. */
     expect((await mitStand()).ereignisse).toEqual(r.ereignisse);

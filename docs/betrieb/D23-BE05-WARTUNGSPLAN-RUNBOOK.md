@@ -1,7 +1,7 @@
 # D-23 / BE-05 — Wartungsplan Option A (Runbook)
 
 > **Status:** Vorbereitung im Repository (`M22-SPLIT-D23-DEPLOYSH` & `E22-D23-OPTION-A`). **Keine** Produktivänderung vor einmaliger Betreiberfreigabe (`BE-05`). Alle Pfade, Hosts und Kennungen sind Platzhalter; keine Geheimnisse einchecken.
-> **Zeitfenster-Regel:** Ausführung strikt **außerhalb** des täglichen Sicherungsfensters **`01:30–04:00 CET`**.
+> **Zeitfenster-Regel:** 24/7/365 zulässig (Betreiberbeschluss 01.01.2027 § 3); Koordination ausschließlich mit tatsächlich laufenden Sicherungs-, Wiederherstellungs-, DB- oder Lock-Prozessen (`flock`/laufende `restic`-/`acronis`-/`OP-05`-Vorgänge), keine pauschale Uhrzeitsperre.
 
 ## 1. `P0-E1`-Wirkungsanalyse (`CENTRIC_SCHICHTMODELL_WIRKUNG`)
 
@@ -116,18 +116,18 @@ Vollständige Anleitung: `docs/RESTORE-ANLEITUNG.md § 3 & § 3a`.
 | 1 | Ausgangslage | Bestehender Acronis-Plan + `restic`-Ablagesicherung aktiv; `BE-3`-Host-Job & kombinierte `data/`+`zustand/`-Probe offen; `P0-E1`-Duplikat in Prod-`.env`; `deploy.sh` um `$ZUSTAND_PFAD` erweitert (dieser Branch). |
 | 2 | Geplante Änderungen | Acronis-Nachweise (`B-13`), `BE-3` Host-Job + Probe, isolierte Kombi-Probe (`P27-E5`), atomare `P0-E1`-Bereinigung (`=aus` empfohlen, alt. `=an`), optional `S-6` `LOKAL_VERSCHLUESSELN=ja`. |
 | 3 | Betroffene Komponenten | `<ENV_DATEI>` (`0600`), `<KONFIG_VERZ>/{widerrufbuch.env,widerrufbuch-restic-passwort}`, Crontab `<ADMIN_USER>`, App-Container-Neustart, Provider-Backupkonsole (Acronis). |
-| 4 | Dauer | ca. `55–75 min` (außerhalb `01:30–04:00 CET`). |
+| 4 | Dauer | ca. `55–75 min` (24/7/365 zulässig, Betreiberbeschluss 01.01.2027 § 3; Koordination ausschließlich mit tatsächlich laufenden Sicherungs-, Wiederherstellungs-, DB- oder Lock-Prozessen, keine pauschale Uhrzeitsperre). |
 | 5 | Nichtverfügbarkeit | `0 s` während Backup-/Probe-Schritten; ca. `7–30 s` beim einmaligen Container-Neustart (`.env`-Übernahme). |
 | 6 | Vorherige Sicherung | Frischer Acronis-Snapshot (< 24 h), `sicherung-ausser-haus.sh` Exit `0`, `.env.bak.<UTC_STEMPEL>` (`0600`), `compose.yml.bak.<UTC_STEMPEL>`. |
 | 7 | Rückfallplan | Cronzeilen auskommentieren; `cp -p <ENV_DATEI>.bak.<UTC_STEMPEL> <ENV_DATEI>`; Container neu erstellen bzw. `ruecksprung.sh` / `abschalten.sh` (R0). |
-| 8 | Abbruchkriterien | Vorab-Sicherung != Exit `0`, `CENTRIC_PFEFFER`-Abweichung, unerwarteter `.env`-Diff, `haertung-pruefen.sh` rot oder Nähe zu `01:30–04:00 CET`. |
+| 8 | Abbruchkriterien | Vorab-Sicherung != Exit `0`, `CENTRIC_PFEFFER`-Abweichung, unerwarteter `.env`-Diff, `haertung-pruefen.sh` rot oder Kollision mit tatsächlich laufenden Sicherungs-, Wiederherstellungs-, DB- oder Lock-Prozessen (`flock`/laufende `restic`-/`acronis`-/`OP-05`-Vorgänge). |
 | 9 | Nachkontrolle | `/gesund` = `200 {"status":"ok"}`, `/gesund?detail=1` (`widerrufbuchsicherung`, `zustand`), `widerrufbuch-probe.sh` Exit `0`, `sicherungsstatus-pruefen` `bereit=ja`, exakt 1 Zeile `CENTRIC_SCHICHTMODELL_WIRKUNG`, keine Secrets in Logs. |
 | 10 | Isolierte Tests | `pruefungen/deploy-automatik.test.js` (inkl. `$ZUSTAND_PFAD`-Fälle), `pruefungen/be3-widerrufbuch-sicherung.test.js` (inkl. geleerte/unvollständige Job-Stufe), `pruefungen/sicherungsstatus-bereitstellung.test.js`, `werkzeug/wiederherstellungsprobe/starten.sh`. |
 | 11 | Kosten | **`0 €`** Mehrkosten (kein zusätzlicher Object-Storage-Kauf). |
 
 ### Offene Freigabe / externe Reste (`BE-05` / `D-23`)
 
-- [ ] Einmalige Freigabe des konkreten Wartungsfensters (Datum/Uhrzeit außerhalb `01:30–04:00 CET`) durch den Betreiber (`BE-05`).
+- [ ] Einmalige Freigabe des Wartungsfensters (24/7/365 zulässig, Betreiberbeschluss 01.01.2027 § 3; Koordination ausschließlich mit tatsächlich laufenden Sicherungs-, Wiederherstellungs-, DB- oder Lock-Prozessen, keine pauschale Uhrzeitsperre) durch den Betreiber (`BE-05`).
 - [ ] Entscheidung Zielwert `CENTRIC_SCHICHTMODELL_WIRKUNG`: `=aus` (empfohlen) oder `=an`.
 - [ ] Durchführung Acronis-Konsole + externe Acronis-Restore-Probe (`B-13`).
 - [ ] Einrichtung `BE-3` auf dem Zielhost mit eigenem Repo/Passwort `W` und anschließende reale Kombi-Probe (`P27-E5`).

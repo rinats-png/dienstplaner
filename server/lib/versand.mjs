@@ -85,6 +85,7 @@
 
 import { createHash, createHmac } from "node:crypto";
 import { istProduktion } from "./umgebung.mjs";
+import { hmacMitUebergang } from "./pfeffer-pruefen.mjs";
 import { sendeMail, anwendungsAdresse, mailwegKonfiguriert } from "./post.mjs";
 import { vorlageRendern } from "./email-design/index.mjs";
 import { sendePush } from "./webpush.mjs";
@@ -285,10 +286,20 @@ const sperrWert = (adresse) => {
     return createHmac("sha256", pfeffer).update(`unzustellbar:${a}`).digest("hex").slice(0, 32);
   return istProduktion() ? null : h(a);
 };
-/** Gilt diese Sperre für diese Adresse? Nur mit Ursache „empfaenger“ (B2). */
+/** Gilt diese Sperre für diese Adresse? Nur mit Ursache „empfaenger“ (B2).
+ *  Im OP-13-PR-3-Übergang (`CENTRIC_PFEFFER_ALT` explizit gesetzt) wird rein lesend auch gegen den Alt-Pfeffer geprüft. */
 const sperreGilt = (sperre, an) => {
   const wert = sperrWert(an);
-  return wert !== null && istObjekt(sperre) && sperre.ursache === "empfaenger" && sperre.adresse === wert;
+  if (wert === null || !istObjekt(sperre) || sperre.ursache !== "empfaenger" || typeof sperre.adresse !== "string") return false;
+  const pfeffer = process.env.CENTRIC_PFEFFER;
+  if (typeof pfeffer === "string" && pfeffer.trim().length > 0) {
+    const a = String(an).toLowerCase();
+    return hmacMitUebergang(
+      sperre.adresse,
+      (p) => createHmac("sha256", p).update(`unzustellbar:${a}`).digest("hex").slice(0, 32),
+    ).ok;
+  }
+  return sperre.adresse === wert;
 };
 
 function planungVorlageId(n) {

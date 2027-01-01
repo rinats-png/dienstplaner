@@ -226,4 +226,45 @@ describe("Routen", () => {
     expect(meine.every((z) => /demo/.test(z.zusatz))).toBe(true);
     expect(JSON.stringify(meine)).not.toMatch(/Geheimname/);
   });
+  it("L-10 (#30): Raum mit hinterlegter Pilot-Richtlinie wird nur mit gültiger Löschfreigabe gelöscht", async () => {
+    const mid = "m-r-w14-pilot";
+    const raum = "r-w14-pilot-richtlinie";
+    const pilotRichtlinie = {
+      mandantId: mid,
+      hauptkontakt: { id: "hk-1", kanal: "email", adresseRef: "hk-ref-1" },
+      vertretung: { id: "vt-1", kanal: "telefon", adresseRef: "vt-ref-1" },
+      vertragsempfaenger: { id: "ve-1", kanal: "email", adresseRef: "ve-ref-1", ausdruecklichBenannt: true,
+        getrenntVonRechnungsempfaenger: true, benanntAm: "2026-12-31", benanntDurch: "leitung-synth-1" },
+      exportberechtigte: [{ id: "exp-1", kanal: "email", adresseRef: "exp-ref-1", ausdruecklichBenannt: true,
+        benanntAm: "2026-12-31", benanntDurch: "leitung-synth-1" }],
+      loeschberechtigte: [{ id: "del-1", kanal: "email", adresseRef: "del-ref-1", ausdruecklichBenannt: true,
+        benanntAm: "2026-12-31", benanntDurch: "leitung-synth-1" }],
+    };
+    await anlegen(raum, betrieb(mid, { pilotRichtlinie }));
+    const { token: t } = await betreiber();
+    const v = (await vorschau(t, raum)).d;
+    const ohne = await loesche(t, raum, v);
+    expect([ohne.status, ohne.d.code]).toEqual([403, "NICHT_LOESCHBERECHTIGT"]);
+    expect(await besteht(raum)).toBe(true);
+    const falsch = await rufen("/api/raum-loeschen", { token: t, rumpf: {
+      bestand: raum, bestaetigung: v.bestaetigung, vorschau: v.stand,
+      pilotFreigabe: { berechtigtePersonId: "del-1" },
+    } });
+    expect([falsch.status, falsch.d.code]).toEqual([403, "ZWEITER_KONTAKTWEG_FEHLT"]);
+    expect(await besteht(raum)).toBe(true);
+    const ok = await rufen("/api/raum-loeschen", { token: t, rumpf: {
+      bestand: raum, bestaetigung: v.bestaetigung, vorschau: v.stand,
+      pilotFreigabe: {
+        mandantId: mid,
+        berechtigtePersonId: "del-1",
+        primaerKanal: "centric_in_app",
+        bestaetigungsKanal: "telefon",
+        zweiterKontaktwegBestaetigt: true,
+        bestaetigtAm: "2026-12-31T16:00:00Z",
+        bestaetigungsRef: "call-synth-04",
+      },
+    } });
+    expect([ok.status, ok.d.ok]).toEqual([200, true]);
+    expect(await besteht(raum)).toBe(false);
+  });
 });

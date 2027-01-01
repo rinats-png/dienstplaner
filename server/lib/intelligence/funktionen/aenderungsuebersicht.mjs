@@ -222,7 +222,7 @@ async function zusammenfassungHolen(gateway, b, vorher, zr) {
       const sperrliste = sperrlisteBilden(b.roh, { raum: b.sitzung.bestand });
       const pruefText = bekannteAliasPlatzhalterEntfernen(t, b.jetzt);
       if (!/[{}]/.test(pruefText) && leckPruefen({ text: pruefText }, sperrliste).ok === true) {
-        return { verfuegbar: true, quelle: "gemini", text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+        return { verfuegbar: true, quelle: "gemini", text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true } };
       }
     }
   } catch { /* nie der Text der Ausnahme */ }

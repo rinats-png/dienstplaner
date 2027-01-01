@@ -6,6 +6,7 @@ import { sitzungBeenden } from "./sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "./ki-steuerung.mjs";
 import { kiNotschalterGreift } from "./schalter.mjs";
 import { tarifZugriffPruefen } from "./tarif-weg.mjs";
+import { TARIF_FEHLERCODES } from "./tarifzugriff.mjs";
 
 /* ==========================================================================
    GEMEINSAMER ROUTENSCHUTZ FÜR INTELLIGENCE-ENDPUNKTE (W29-19 P2/P3)
@@ -17,8 +18,28 @@ import { tarifZugriffPruefen } from "./tarif-weg.mjs";
      optionaler KI-Aufruf) Raumtor, streng gelesenen Bestand, Pflicht-2FA
      (`rollenSitzungOhneFaktor` inkl. `sitzungBeenden`), wirksame Rolle,
      Notschalter, Betriebssteuerung, optional Tarif (`R16`) und optional
-     Credit-Sperre (fail-closed).
+     Credit-Sperre (fail-closed). Bei Post-Call-Prüfung (`nachAufruf` bzw.
+     gesetztes `creditsPruefen`): Tarif-Sperre → `403`, Credit-Sperre →
+     `402` (`KI_KONTINGENT`, `kiStatus`/`hinweisCode: "credits_erschoepft"`).
+   - `mitKiHinweis`: ergänzt optionale, zulässige Status-/Hinweisfelder
+     (`kiStatus` / `hinweisCode`: `"credits_erschoepft"` | `"limit_erreicht"`).
    ========================================================================== */
+
+export const KI_HINWEIS_CODES = Object.freeze({
+  creditsErschoepft: "credits_erschoepft",
+  limitErreicht: "limit_erreicht",
+});
+
+/** @type {Set<string>} */
+const ERLAUBTE_HINWEIS_CODES = new Set(Object.values(KI_HINWEIS_CODES));
+
+/** Ergänzt optionale, einheitliche Status-/Hinweisfelder (`kiStatus`, `hinweisCode`) für KI-Rückfälle. */
+export function mitKiHinweis(payload, hinweisCode = null) {
+  const basis = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const code = typeof hinweisCode === "string" && ERLAUBTE_HINWEIS_CODES.has(hinweisCode) ? hinweisCode : null;
+  if (!code) return basis;
+  return { ...basis, kiStatus: code, hinweisCode: code };
+}
 
 const standardAntwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status,
@@ -41,6 +62,7 @@ export const istFremdSitzung = (s) =>
  *   art?: "lesen" | "schreiben",
  *   tarifPruefen?: boolean,
  *   creditsPruefen?: ((mandant: any) => boolean) | null,
+ *   nachAufruf?: boolean,
  *   antwort?: (d: any, status?: number) => Response,
  * }} opt
  */
@@ -54,6 +76,7 @@ export async function kiFrischFrei({
   art = "lesen",
   tarifPruefen = false,
   creditsPruefen = null,
+  nachAufruf = typeof creditsPruefen === "function",
   antwort = standardAntwort,
 }) {
   try {
@@ -117,7 +140,19 @@ export async function kiFrischFrei({
         wer: { rolle: rolleWirksam, weg: pfad },
       });
       if (!tarifErg || tarifErg.blockiert) {
-        return { ok: false, response: antwort({ fehler: "Gibt es nicht." }, 404) };
+        return {
+          ok: false,
+          response: antwort(
+            nachAufruf
+              ? {
+                ok: false,
+                code: (tarifErg && tarifErg.code) || TARIF_FEHLERCODES.NICHT_ENTHALTEN,
+                fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
+              }
+              : { fehler: "Gibt es nicht." },
+            nachAufruf ? 403 : 404,
+          ),
+        };
       }
     } catch (e) {
       if (voruebergehend(e)) {
@@ -126,12 +161,37 @@ export async function kiFrischFrei({
           response: antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503),
         };
       }
-      return { ok: false, response: antwort({ fehler: "Gibt es nicht." }, 404) };
+      return {
+        ok: false,
+        response: antwort(
+          nachAufruf
+            ? {
+              ok: false,
+              code: TARIF_FEHLERCODES.NICHT_ENTHALTEN,
+              fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
+            }
+            : { fehler: "Gibt es nicht." },
+          nachAufruf ? 403 : 404,
+        ),
+      };
     }
   }
 
   if (typeof creditsPruefen === "function" && creditsPruefen(mandant)) {
-    return { ok: false, response: antwort({ fehler: "Gibt es nicht." }, 404) };
+    return {
+      ok: false,
+      response: antwort(
+        mitKiHinweis(
+          {
+            ok: false,
+            code: "KI_KONTINGENT",
+            fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+          },
+          KI_HINWEIS_CODES.creditsErschoepft,
+        ),
+        402,
+      ),
+    };
   }
 
   return { ok: true, bestand: neu.bestand, mandant, rolleWirksam, erlaubteFunktionen };

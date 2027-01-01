@@ -28,6 +28,7 @@
    ========================================================================== */
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { pfefferAltFuerLesen } from "./pfeffer-pruefen.mjs";
 
 /** Der alte Weg. Bleibt für Konten, die noch nicht umgeschlüsselt sind. */
 export const altHash = (s) => createHash("sha256").update(String(s)).digest("hex");
@@ -39,6 +40,13 @@ export function neuHash(s) {
   const pfeffer = process.env.CENTRIC_PFEFFER;
   if (!pfefferGesetzt(pfeffer)) return null;
   return "p1:" + createHmac("sha256", pfeffer).update(String(s)).digest("hex");
+}
+
+/** Rein lesender Übergangs-Hash mit `CENTRIC_PFEFFER_ALT` (OP-13 PR-3). Ohne gesetztes `CENTRIC_PFEFFER_ALT`: null. */
+function altPfefferHash(s) {
+  const alt = pfefferAltFuerLesen();
+  if (alt === null) return null;
+  return "p1:" + createHmac("sha256", alt).update(String(s)).digest("hex");
 }
 
 /** Gibt es überhaupt einen Pfeffer? */
@@ -64,6 +72,13 @@ export function findeKonto(konten, code) {
   const neu = neuHash(code);
   if (neu && Object.hasOwn(konten, neu) && konten[neu])
     return { eintrag: konten[neu], schluessel: neu, umschluesseln: false };
+
+  /* OP-13 PR-3 (dual-uebergang): rein lesender Rückfall auf CENTRIC_PFEFFER_ALT.
+     `umschluesseln` bleibt bewusst false, damit kein Aufrufer einen 2FA-gekoppelten
+     Code-Schlüssel ohne gleichzeitige AAD-Umbiegung von zweifaktor:<id> umzieht. */
+  const uebergang = altPfefferHash(code);
+  if (uebergang && Object.hasOwn(konten, uebergang) && konten[uebergang])
+    return { eintrag: konten[uebergang], schluessel: uebergang, umschluesseln: false, ausUebergang: true };
 
   const alt = altHash(code);
   if (Object.hasOwn(konten, alt) && konten[alt])

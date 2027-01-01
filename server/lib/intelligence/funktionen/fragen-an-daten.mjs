@@ -417,7 +417,7 @@ export async function frageAnDaten(o) {
       const k = g && g.kennzeichnung;
       if (text && [...text].length <= F6_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false
         && textPruefen(ohnePlanungsdatum(text), sperrlisteLaden()).ok)
-        modell = { status: "fertig", text, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+        modell = { status: "fertig", quelle: "gemini", text, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true } };
     } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }
   }
   return { funktion: "F6", quelle: "berechnet", status: "ok", abfrage: kennung, ...(zuordnung === "modell" ? { zuordnung } : {}), geltung: r.geltung, parameter: r.parameter,

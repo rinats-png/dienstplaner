@@ -399,7 +399,7 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
     const mandant = eigenerMandant(bestand, s);
-    const blaetter = mandant ? governanceBlaetter(kiSteuerungLesen(mandant.einstellungen), rolle, RANGFOLGE) : null;
+    const blaetter = mandant ? governanceBlaetter(kiSteuerungLesen(mandant.einstellungen), rolle, RANGFOLGE, { env: process.env }) : null;
     if (!blaetter) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     const bz = await bremse("governance", kennungPerson(s));

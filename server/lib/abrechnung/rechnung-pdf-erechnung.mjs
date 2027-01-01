@@ -1075,12 +1075,12 @@ export function xrechnungXmlErzeugen(rechnung, opt = {}) {
   const bezugXml = sauberText(r.bezug, 80);
   const vertragIdXml = sauberText(r.vertragId, 80);
   if (!rechnungNummer) en16931Fehlend.push("BT-1 / BR-2 (nummer / ID)");
-  if (!issueDate) en16931Fehlend.push("BT-2 (datum / IssueDate)");
+  if (!issueDate) en16931Fehlend.push("BT-2 / BR-3 (datum / IssueDate)");
   if (faelligGesetzt && !faelligIso) en16931Fehlend.push("BT-9 (faellig / DueDate ungültiges ISO-Datum)");
   else if (!istStorno && !faelligIso && summen.bruttoCent > 0n) {
     en16931Fehlend.push("BT-9 / BT-20 / BR-CO-25 (faellig / DueDate oder PaymentTerms erforderlich)");
   }
-  if (!buyerName) en16931Fehlend.push("BT-44 (mandant|empfaengerName / Buyer RegistrationName)");
+  if (!buyerName) en16931Fehlend.push("BT-44 / BR-7 (mandant|empfaengerName / Buyer RegistrationName)");
   if (positionen.length === 0) en16931Fehlend.push("BG-25 / BR-16 (positionen)");
   if (!sellerAdr.ort) en16931Fehlend.push("BT-37 (betreiber.ort / CityName)");
   if (!sellerAdr.plz) en16931Fehlend.push("BT-38 (betreiber.plz / PostalZone)");

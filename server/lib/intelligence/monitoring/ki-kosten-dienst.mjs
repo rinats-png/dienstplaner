@@ -2077,10 +2077,20 @@ function erzeugeAdapter(standardOpts = {}) {
         err.code = "KI_KOSTEN_IMPORT_KONFLIKT";
         throw err;
       }
+      const neueZeilenAnzahl = Number.isInteger(erg.neueZeilenAnzahl) && erg.neueZeilenAnzahl > 0
+        ? erg.neueZeilenAnzahl
+        : 0;
+      const idempotentUebersprungen = erg.idempotentUebersprungen === true || neueZeilenAnzahl === 0;
+      const bereinigteZeilen = idempotentUebersprungen ? 0 : neueZeilenAnzahl;
       return {
         ...erg,
-        uebernommen: !erg.idempotentUebersprungen,
-        zeilenAnzahl: erg.neueZeilenAnzahl ?? 0,
+        idempotentUebersprungen,
+        neueZeilenAnzahl: bereinigteZeilen,
+        korrekturenAnzahl: idempotentUebersprungen
+          ? 0
+          : (Number.isInteger(erg.korrekturenAnzahl) && erg.korrekturenAnzahl > 0 ? erg.korrekturenAnzahl : 0),
+        uebernommen: !idempotentUebersprungen,
+        zeilenAnzahl: bereinigteZeilen,
       };
     },
 

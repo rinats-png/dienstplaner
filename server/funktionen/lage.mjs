@@ -40,12 +40,13 @@ async function meldungen(store) {
   const k = (z && z.pruefungen && z.pruefungen.kapazitaet) || null;
   const vapid = gesetztEnv("VAPID_PUBLIC") && gesetztEnv("VAPID_PRIVATE")
     ? process.env.VAPID_PUBLIC.trim() : null;
+  const allowlistAktiv = alarmAllowlistAktiv(emailKonfig(process.env), process.env);
   return {
     ereignisse: h.ereignisse, vorfaelle: h.vorfaelle, kapazitaet: k,
     /* Sicherungsstatus und übrige Prüfungen der Überwachung: nur Stufe und freigegebene Zahlen (lib/betrieb-lage.mjs). */
     betrieb: betriebZustand(z),
     kanaele: { mail: alarmMailAdresse(h.mail) || null, webhook: alarmWebhookUrlPruefen((process.env.CENTRIC_ALARM_WEBHOOK || "").trim()).ok,
-      pushGeraete: h.push.length, vapid },
+      pushGeraete: h.push.length, vapid, allowlistAktiv, nurAndroidPush: allowlistAktiv },
   };
 }
 
