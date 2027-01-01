@@ -122,7 +122,8 @@ describe("/lage: Meldungen", { timeout: 120000 }, () => {
     const g = await ruf(tokens.betreiber);
     expect(g.meldungen.vorfaelle).toMatchObject([{ id: r.id, status: "bewertet" }]);
     expect(g.meldungen.kapazitaet.stufe).toBeDefined();
-    expect(g.meldungen.kanaele).toMatchObject({ pushGeraete: 0, mail: null });
+    expect(g.meldungen.kanaele).toMatchObject({ pushGeraete: 0, mail: null, allowlistAktiv: expect.any(Boolean), nurAndroidPush: expect.any(Boolean) });
+    expect(g.meldungen.kanaele.nurAndroidPush).toBe(g.meldungen.kanaele.allowlistAktiv);
     expect((await ruf(tokens.betreiber, { aktion: "mail", adresse: "kein", zweifaktor: await naechsterCode() })).status).toBe(422);
     expect((await ruf(tokens.betreiber, { aktion: "mail", adresse: "betrieb@example.invalid", zweifaktor: await naechsterCode() })).status).toBe(200);
     expect((await ruf(tokens.betreiber)).meldungen.kanaele.mail).toBe("betrieb@example.invalid");

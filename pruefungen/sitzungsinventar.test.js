@@ -62,6 +62,7 @@ describe("Wer liest das Arbeitsmerkmal aus dem Kopf?", () => {
     /* Bekannt und begründet:
          lib/sitzungen.mjs     die Primitive (merkmalAus)
          funktionen/einrichten.mjs   Verwaltungsschlüssel (kein Sitzungsmerkmal)
+         lib/bank/bank-sidecar-treiber.mjs  ausgehender Bank-Sidecar-Bearer (kein Sitzungszugriff)
          lib/post.mjs, lib/schutz.mjs  ausgehende Aufrufe (Mailversand, Redis)
          lib/intelligence/monitoring/google-abgleich.mjs  ausgehender BigQuery-Abgleich-Bearer (kein Sitzungszugriff)
          lib/intelligence/transport/http-transport.mjs  ausgehender KI-Transport (kein Sitzungszugriff)
@@ -69,6 +70,7 @@ describe("Wer liest das Arbeitsmerkmal aus dem Kopf?", () => {
          lib/zahlungsadapter.mjs       nur SECRET_FELD_RE zur Schwärzung/Sperrung von Geheimfeldern (kein Header-Lesen) */
     expect(dateienMit(/authorization/i)).toEqual([
       "server/funktionen/einrichten.mjs",
+      "server/lib/bank/bank-sidecar-treiber.mjs",
       "server/lib/intelligence/monitoring/google-abgleich.mjs",
       "server/lib/intelligence/transport/http-transport.mjs",
       "server/lib/post.mjs",

@@ -203,5 +203,13 @@ describe("Konsole", () => {
         vorfaelle: [], kapazitaet: null, kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null } } }));
     expect(bildZugang).toContain("Zugangseinträge");
     expect(bildZugang).not.toContain("zugangseintraege");
+    const bildAllowlistAn = renderToStaticMarkup(React.createElement(MeldungenInhalt, { handeln: () => {}, pushAn: () => {}, laeuft: false,
+      m: { ereignisse: [], vorfaelle: [], kapazitaet: null, kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null, allowlistAktiv: true, nurAndroidPush: true } } }));
+    expect(bildAllowlistAn).toContain("Betreiber-Allowlist: aktiv");
+    expect(bildAllowlistAn).toContain("Push-Ziel: nur Android-Push");
+    const bildAllowlistAus = renderToStaticMarkup(React.createElement(MeldungenInhalt, { handeln: () => {}, pushAn: () => {}, laeuft: false,
+      m: { ereignisse: [], vorfaelle: [], kapazitaet: null, kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null, allowlistAktiv: false, nurAndroidPush: false } } }));
+    expect(bildAllowlistAus).toContain("Betreiber-Allowlist: nicht aktiv");
+    expect(bildAllowlistAus).toContain("Push-Ziel: nicht auf Android beschränkt");
   });
 });

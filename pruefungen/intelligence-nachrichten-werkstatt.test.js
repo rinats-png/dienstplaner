@@ -301,7 +301,7 @@ describe("Gateway: nur die Vorlage mit Platzhaltern, nie Plandaten; sonst „nic
       expect(a).toEqual({ funktion: "F5", eingabe: { fremdtext: [V.text] } });
       const roh = fold(JSON.stringify(a));
       for (const v of ["2026", "november", "frueh", "lindenhof", "ahornweg", "lena", "anna", "brandt", "06:00", "e1"]) expect(roh, v).not.toContain(v);
-      expect(r.modell).toEqual({ status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
+      expect(r.modell).toEqual({ status: "fertig", quelle: "gemini", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } });
       expect(r.entwurf.text).toBe("Hallo zusammen, wir ändern einen Dienst. Datum: Mittwoch, 4. November 2026. Dienst: Früh (06:00 bis 14:00 Uhr), Bereich: Wohnbereich Lindenhof. Bitte in CENTRIC nachsehen.");
       expect(r.empfaenger.map((e) => e.personId)).toEqual(["sv1", "a1"]);       // die Empfänger bleiben die berechneten
     }

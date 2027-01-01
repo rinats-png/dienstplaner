@@ -591,10 +591,21 @@ def validate_hoechststand(p):
 files_report = []
 if kind == "wb":
     core = ["zugang-widerrufe.json", "konto-widerrufe.json", "loeschungen.json"]
-    extra = ["betreiber-wiederherstellungen.jsonl", "verlust-eingeloest.jsonl"]
+    extra = [
+        "betreiber-wiederherstellungen.jsonl",
+        "verlust-eingeloest.jsonl",
+        "widerrufstand-protokoll.jsonl",
+        "betreiber-wiedererteilungen.jsonl",
+        "supportzugriff-audit.jsonl",
+    ]
     json_sets = ["lohnfreigabe-widerruf.json"]
     meta_files = ["widerrufstand-hoechststand.json"]
-    all_known = set(core + extra + json_sets + meta_files)
+    opt_json = [
+        "widerrufstand-sperre.json",
+        "loeschbuch-ausnahmen.json",
+        "vertragsstatus-anker.json",
+    ]
+    all_known = set(core + extra + json_sets + meta_files + opt_json)
     found = {}
     for root, _, names in os.walk(restore_dir, followlinks=False):
         for n in names:
@@ -610,7 +621,7 @@ if kind == "wb":
     if not any(n in found for n in core):
         print("FEHLER: Keines der erwarteten Widerrufbücher im Restore gefunden.", file=sys.stderr)
         sys.exit(1)
-    for n in core + extra + json_sets + meta_files:
+    for n in core + extra + json_sets + meta_files + opt_json:
         if n not in found:
             continue
         p = found[n]
@@ -628,9 +639,11 @@ if kind == "wb":
                     raise ValueError("kein JSON-Objekt")
             else:
                 with open(p, encoding="utf-8") as fh:
-                    for line in fh:
+                    for idx, line in enumerate(fh, 1):
                         if line.strip():
-                            json.loads(line, parse_constant=reject_const)
+                            obj = json.loads(line, parse_constant=reject_const)
+                            if not isinstance(obj, dict):
+                                raise ValueError(f"Zeile {idx} ist kein JSON-Objekt")
         except Exception as exc:
             print(f"FEHLER: {n} ungültig ({exc}).", file=sys.stderr)
             sys.exit(1)
@@ -757,10 +770,45 @@ rollback_code = int(rollback_code_raw)
 allow_empty = allow_empty_raw == "1"
 HWM_NAME = "widerrufstand-hoechststand.json"
 LOHN_NAME = "lohnfreigabe-widerruf.json"
+OPT_APPEND_NAMES = (
+    "widerrufstand-protokoll.jsonl",
+    "betreiber-wiedererteilungen.jsonl",
+    "supportzugriff-audit.jsonl",
+)
+OPT_JSON_NAMES = (
+    "widerrufstand-sperre.json",
+    "loeschbuch-ausnahmen.json",
+    "vertragsstatus-anker.json",
+)
 GEN_RE = re.compile(r"^g-[0-9a-f]{16}$")
 
 def reject_const(val):
     raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def validate_jsonl_bytes(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    for idx, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        obj = json.loads(line, parse_constant=reject_const)
+        if not isinstance(obj, dict):
+            raise ValueError(f"Zeile {idx} ist kein JSON-Objekt")
+
+def validate_json_obj(path):
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    if not text.strip():
+        raise ValueError("leere Datei")
+    data = json.loads(text, parse_constant=reject_const)
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
 
 def resolve_target(arg, filename):
     if os.path.islink(arg):
@@ -925,6 +973,63 @@ if both_dirs:
         exit_code = rollback_code
         status = "ROLLBACK"
         lohn_status = "missing"
+
+    for name in OPT_APPEND_NAMES:
+        ar_state, ar_path = resolve_target(ref_arg, name)
+        ac_state, ac_path = resolve_target(curr_arg, name)
+        if ar_state in ("SYMLINK", "INVALID") or ac_state in ("SYMLINK", "INVALID"):
+            finish(78, {"status": "CONFIG_ERROR", "ran_at_utc": start_iso, "secrets_printed": False},
+                   f"FEHLER (Konfiguration/Sicherheit): Symlink oder ungültiger Dateityp bei {name}")
+        ar_raw = None
+        ac_raw = None
+        if ar_state == "OK":
+            with open(ar_path, "rb") as fh:
+                ar_raw = fh.read()
+            try:
+                validate_jsonl_bytes(ar_raw)
+            except Exception as exc:
+                finish(1, {"status": "INVALID_APPEND_REF", "ran_at_utc": start_iso, "secrets_printed": False},
+                       f"FEHLER: Referenz {name} ungültig ({exc})")
+        if ac_state == "OK":
+            with open(ac_path, "rb") as fh:
+                ac_raw = fh.read()
+        append_regressed = False
+        if ar_raw:
+            if ac_raw is None:
+                issues.append(f"APPEND_MISSING:{name}")
+                exit_code = rollback_code
+                status = "ROLLBACK"
+                append_regressed = True
+            elif len(ac_raw) < len(ar_raw) or ac_raw[:len(ar_raw)] != ar_raw:
+                issues.append(f"APPEND_REGRESSION:{name}")
+                exit_code = rollback_code
+                status = "ROLLBACK"
+                append_regressed = True
+        if ac_raw is not None and not append_regressed:
+            try:
+                validate_jsonl_bytes(ac_raw)
+            except Exception as exc:
+                finish(1, {"status": "INVALID_APPEND_CURR", "ran_at_utc": start_iso, "secrets_printed": False},
+                       f"FEHLER: Aktuelle {name} ungültig ({exc})")
+
+    for name in OPT_JSON_NAMES:
+        jr_state, jr_path = resolve_target(ref_arg, name)
+        jc_state, jc_path = resolve_target(curr_arg, name)
+        if jr_state in ("SYMLINK", "INVALID") or jc_state in ("SYMLINK", "INVALID"):
+            finish(78, {"status": "CONFIG_ERROR", "ran_at_utc": start_iso, "secrets_printed": False},
+                   f"FEHLER (Konfiguration/Sicherheit): Symlink oder ungültiger Dateityp bei {name}")
+        if jr_state == "OK":
+            try:
+                validate_json_obj(jr_path)
+            except Exception as exc:
+                finish(1, {"status": "INVALID_OPT_JSON_REF", "ran_at_utc": start_iso, "secrets_printed": False},
+                       f"FEHLER: Referenz {name} ungültig ({exc})")
+        if jc_state == "OK":
+            try:
+                validate_json_obj(jc_path)
+            except Exception as exc:
+                finish(1, {"status": "INVALID_OPT_JSON_CURR", "ran_at_utc": start_iso, "secrets_printed": False},
+                       f"FEHLER: Aktuelle {name} ungültig ({exc})")
 
 payload = {
     "status": status,

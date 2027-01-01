@@ -189,7 +189,7 @@ describe("Stichworte über das Gateway (Attrappe): nur die geprüften Stichworte
     expect(g.ausfuehren.mock.calls[0][1]).toEqual({ funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${STICH}`] } });
     expect(r.entwurf.text).toBe("Wir treffen uns am Freitag im Gruppenraum zur Teamsitzung; Beginn ist um 15 Uhr.");
     expect(r.entwurf.betreff).toBe("Hinweis der Planung");
-    expect(r.modell).toEqual({ status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
+    expect(r.modell).toEqual({ status: "fertig", quelle: "gemini", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } });
     expect(r.empfaenger.map((e) => e.personId)).toEqual(["sv1", "a1", "a2", "a3"]);        // Empfänger bleiben die berechneten
   });
   it("Ausgabe mit neuer Zahl, Gesundheits-, Kontakt- oder Namensangabe, zu lang, ohne Kennzeichnung, Fehler: deterministischer Text bleibt", async () => {
@@ -230,7 +230,7 @@ describe("Stichworte in Fremdsprache: nur über das Gateway, sonst deutscher Tex
     expect(r.entwurf).toEqual({ betreff: "Informacja z działu planowania", text: "Spotkanie zespołu w piątek w sali grupowej, początek o 15." });
     expect(r.uebersetzung).toEqual({ status: "modell", geprueft: false, hinweis: UEBERSETZUNG_MODELL_HINWEIS });
     expect(r.original.text).toContain("Teamsitzung am Freitag");
-    expect(r.modell).toEqual({ status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
+    expect(r.modell).toEqual({ status: "fertig", quelle: "gemini", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } });
   });
   it("übersetzter Text mit neuer Zahl, Kontakt oder Personenname wird verworfen: deutscher Text", async () => {
     for (const t of ["Spotkanie o 16.", "Spotkanie, pytania: info@sonnenhof.example", "Spotkanie, Anna Weberknecht przyjdzie o 15.", "Spotkanie {Datum} o 15."]) {

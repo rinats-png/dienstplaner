@@ -52,9 +52,10 @@
    aber die Liste, wer Kunde ist, ist eine Auskunft.
    ========================================================================== */
 
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { mailNormieren, mailBrauchbar, hatSteuerzeichen } from "./adressen.mjs";
 import { neuHash, altHash } from "./codes.mjs";
+import { pfefferAltFuerLesen } from "./pfeffer-pruefen.mjs";
 import { RANG } from "./rollenvergabe.mjs";
 import { accountFeedsWiderrufen, herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
 import { schluesselDesKontos, schluesselWiderrufenWenn } from "./sicherungsschluessel.mjs";
@@ -501,10 +502,18 @@ export async function unbestaetigteSelbstregistrierungenLoeschen(store, { jetzt 
    ACCOUNT LESEN
    -------------------------------------------------------------------------- */
 
+/** Rein lesender `p1:`-Adresshash mit `CENTRIC_PFEFFER_ALT` (OP-13 PR-3). Ohne `CENTRIC_PFEFFER_ALT`: null. */
+function altPfefferAccountHash(m) {
+  const alt = pfefferAltFuerLesen();
+  if (alt === null) return null;
+  return "p1:" + createHmac("sha256", alt).update(String(m)).digest("hex");
+}
+
 /**
- * Account zu einer Adresse. Erst der geschlüsselte Schlüssel, dann der
- * ungeschlüsselte — dasselbe Muster wie bei den Zugangscodes, damit ein
- * nachträglich gesetzter Pfeffer keinen Bestand unerreichbar macht.
+ * Account zu einer Adresse. Erst der geschlüsselte Schlüssel, dann (nur bei explizit gesetztem
+ * `CENTRIC_PFEFFER_ALT` im Übergangsmodus) der Alt-Pfeffer, zuletzt der ungeschlüsselte —
+ * dasselbe Muster wie bei den Zugangscodes, damit ein nachträglich gesetzter Pfeffer oder ein
+ * Übergang keinen Bestand unerreichbar macht.
  * @returns {Promise<object|null>}
  */
 export async function accountLesenPerMail(store, email) {
@@ -513,6 +522,11 @@ export async function accountLesenPerMail(store, email) {
   const neu = neuHash(m);
   if (neu) {
     const a = await store.get(ACCOUNT + neu, { type: "json" }).catch(() => null);
+    if (a) return a;
+  }
+  const uebergang = altPfefferAccountHash(m);
+  if (uebergang) {
+    const a = await store.get(ACCOUNT + uebergang, { type: "json" }).catch(() => null);
     if (a) return a;
   }
   const a = await store.get(ACCOUNT + altHash(m), { type: "json" }).catch(() => null);
@@ -526,6 +540,11 @@ export async function accountLesenPerMailStreng(store, email) {
   const neu = neuHash(m);
   if (neu) {
     const a = await store.get(ACCOUNT + neu, { type: "json" });
+    if (a) return a;
+  }
+  const uebergang = altPfefferAccountHash(m);
+  if (uebergang) {
+    const a = await store.get(ACCOUNT + uebergang, { type: "json" });
     if (a) return a;
   }
   const a = await store.get(ACCOUNT + altHash(m), { type: "json" });

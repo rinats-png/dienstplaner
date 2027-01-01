@@ -390,8 +390,9 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
       expect(frageRes.status).toBe(200);
       const body = await frageRes.json();
       expect(body.modell.status).toBe("fertig");
+      expect(body.modell.quelle).toBe("gemini");
       expect(body.modell.text).toBe("Zum Stempeln den Bereich Heute nutzen.");
-      expect(body.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, geprueft: true });
+      expect(body.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true });
       expect(JSON.stringify(body)).not.toContain(synthKey);
       expect(s.log()).toMatch(/GEMINI_FETCH \/v1\/projects\/centric-prod-synth-01\/locations\/europe-west3\/publishers\/google\/models\/gemini-3\.5-flash-lite:generateContent error/);
       expect(s.log()).not.toContain(synthKey);

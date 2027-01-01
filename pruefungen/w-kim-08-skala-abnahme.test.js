@@ -433,6 +433,8 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     expect(r5u.status).toBe(200);
     const impOk = await r5u.json();
     expect(impOk.neueZeilenAnzahl).toBe(1);
+    expect(impOk.uebernommen).toBe(true);
+    expect(impOk.zeilenAnzahl).toBe(1);
 
     // Zweiter Import identischer Datei wird strikt idempotent übersprungen
     const r5dup = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/google-import", {
@@ -449,7 +451,10 @@ describe("W-KIM-08: End-to-End HTTP-Kette über kiKostenBehandeln + echtem ki-ko
     expect(r5dup.status).toBe(200);
     const dupBody = await r5dup.json();
     expect(dupBody.idempotentUebersprungen).toBe(true);
+    expect(dupBody.uebernommen).toBe(false);
     expect(dupBody.neueZeilenAnzahl).toBe(0);
+    expect(dupBody.zeilenAnzahl).toBe(0);
+    expect(dupBody.korrekturenAnzahl).toBe(0);
 
     // Übersicht NACH Google-Sync: Monat 2026-12 zeigt echte Kosten + Gutschriften + Import-Historie
     const rNachSync = await kiKostenBehandeln(mkReq("/api/betreiber/ki-kosten/uebersicht?zeitraum=monat"), deps);

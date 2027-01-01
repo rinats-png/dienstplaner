@@ -23,19 +23,27 @@ import path from "node:path";
 
 import { getStore } from "../server/lib/ablage.mjs";
 import { ablageBelegen } from "../server/lib/prozesssperre.mjs";
-import { pfefferGegenpruefen, pfefferAllePruefen } from "../server/lib/pfeffer-pruefen.mjs";
+import {
+  pfefferGegenpruefen,
+  pfefferAllePruefen,
+  pfefferAltFuerLesen,
+  pfefferLesekandidaten,
+  hmacMitUebergang,
+  pfefferAllePruefenMitUebergang,
+} from "../server/lib/pfeffer-pruefen.mjs";
 import {
   base32Kodieren,
   entschluesseln,
   totp,
   verschluesseln,
   wiederherstellungErzeugen,
+  zweifaktorPruefen,
   zweifaktorStand,
 } from "../server/lib/zweifaktor.mjs";
 import { kontoFaktorId } from "../server/lib/kontofaktor.mjs";
 import { betreiberZweifaktorId, rollenZweifaktorId } from "../server/lib/betreiber-zweifaktor.mjs";
-import { ablageSchluessel } from "../server/lib/codes.mjs";
-import { accountSchluessel, kontoIdSchluessel, mitgliedSchluessel } from "../server/lib/accounts.mjs";
+import { ablageSchluessel, findeKonto, neuHash } from "../server/lib/codes.mjs";
+import { accountSchluessel, accountLesenPerMail, accountLesenPerMailStreng, kontoIdSchluessel, mitgliedSchluessel } from "../server/lib/accounts.mjs";
 import {
   buchLesen,
   buchNeu,
@@ -84,7 +92,7 @@ import { kontaktBezug } from "../server/lib/lohnfreigabe-eigenkontakt.mjs";
 import { zugangKennung } from "../server/lib/lohnfreigabe-zugang.mjs";
 import { quittungAusstellen, standardWiederherstellen } from "../server/lib/lohn-standard.mjs";
 import { anspruchsAdresse } from "../server/lib/provisionierung.mjs";
-import { adressWert } from "../server/lib/mailbestaetigung.mjs";
+import { adressWert, adresseBestaetigt, bestaetigtSchluessel } from "../server/lib/mailbestaetigung.mjs";
 import { registerLeer, registerAnkerLesen, registerAnkerPruefen, registerAnkerSchreiben } from "../server/lib/regelregister.mjs";
 import { REGISTER_SCHLUESSEL } from "../server/lib/regelregister-ablage.mjs";
 import { vertragAnlegen } from "../server/lib/vertragsstatus.mjs";
@@ -735,13 +743,13 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
      T2 — Schutzgates (Exit 2, Exit 75, Exit 1)
      ------------------------------------------------------------------------ */
   describe("T2: Schutzgates", () => {
-    it("weist --ausfuehren, --rollback, --modus dual-uebergang und ungültige CLI-Flags mit Exit 2 ab", async () => {
+    it("weist --ausfuehren, --rollback, unbekanntes --modus und ungültige CLI-Flags mit Exit 2 ab", async () => {
       const env = { CENTRIC_PFEFFER: altPfeffer };
       const pArg = "GEHEIM-NICHT-LOGGEN-123456";
       const faelle = [
         ["--ausfuehren", "--daten", daten, "--zustand", zustand],
         ["--rollback", "--daten", daten, "--zustand", zustand],
-        ["--trocken", "--modus", "dual-uebergang", "--daten", daten, "--zustand", zustand],
+        ["--trocken", "--modus", "unbekannt-modus", "--daten", daten, "--zustand", zustand],
         ["--trocken", "--nur-pruefen", "--daten", daten, "--zustand", zustand],
         ["--daten", daten, "--ablage", daten, "--zustand", zustand],
         ["--unbekannt", "--daten", daten, "--zustand", zustand],
@@ -759,20 +767,20 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
         expect(r.text).not.toContain(pArg);
         expect(r.text).not.toContain(altPfeffer);
       }
-      // Subprocess-Check für --ausfuehren ohne Pflicht-Flags und --modus dual-uebergang
+      // Subprocess-Check für --ausfuehren ohne Pflicht-Flags und unbekannten --modus
       const sp = spawnSync(process.execPath, [CLI, "--ausfuehren", "--daten", daten, "--zustand", zustand], {
         env: { PATH: process.env.PATH, CENTRIC_PFEFFER: altPfeffer },
         encoding: "utf8",
       });
       expect(sp.status).toBe(2);
-      expect(sp.stderr).toMatch(/hart-schnitt|bestaetigung|backup-dir/i);
+      expect(sp.stderr).toMatch(/hart-schnitt|dual-uebergang|bestaetigung|backup-dir/i);
 
-      const spDual = spawnSync(process.execPath, [CLI, "--trocken", "--modus", "dual-uebergang", "--daten", daten, "--zustand", zustand], {
+      const spBadModus = spawnSync(process.execPath, [CLI, "--trocken", "--modus", "unbekannt-modus", "--daten", daten, "--zustand", zustand], {
         env: { PATH: process.env.PATH, CENTRIC_PFEFFER: altPfeffer },
         encoding: "utf8",
       });
-      expect(spDual.status).toBe(2);
-      expect(spDual.stderr).toMatch(/dual-uebergang|PR-3|nicht implementiert/i);
+      expect(spBadModus.status).toBe(2);
+      expect(spBadModus.stderr).toMatch(/hart-schnitt|dual-uebergang|Unbekannter Wert/i);
     });
 
     it("weist fehlende, gleiche, kurze, gepaddete oder mit Steuerzeichen behaftete Pfeffer mit Exit 2 ab", async () => {
@@ -1465,13 +1473,16 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
       const fx = await vollstaendigeUmgebungAufbauen();
       const backupDir = path.join(basis, "backup-t7");
 
-      // Fehlende Pflicht-Flags / falsche Bestätigung / dual-uebergang / fehlende Env-Pfeffer → Exit 2
+      // Fehlende Pflicht-Flags / falsche Bestätigung / fehlende Env-Pfeffer / Schlüsselkonflikt → Exit 2
+      const dritterPfeffer = randomBytes(32).toString("base64");
       const ungueltig = [
         { argv: ["--ausfuehren", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
         { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
         { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "ja", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
         { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
-        { argv: ["--ausfuehren", "--modus", "dual-uebergang", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "dual-uebergang", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER: dritterPfeffer, CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "dual-uebergang", "--bestaetigung", "ja", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
+        { argv: ["--ausfuehren", "--modus", "dual-uebergang", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
         { argv: ["--ausfuehren", "--modus", "hart-schnitt", "--bestaetigung", "JA", "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir], env: { CENTRIC_PFEFFER: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer } },
         { argv: ["--rollback", backupDir, "--daten", daten, "--zustand", zustand], env: { CENTRIC_PFEFFER_ALT: altPfeffer } },
       ];
@@ -1617,6 +1628,183 @@ describe("OP-13 PR-1 · pfefferAllePruefen & pfeffer-rotieren.mjs (rein lesend)"
       expect(rTag.code).toBe(3);
       expect(baumAbdruck(daten)).toBe(vorDaten);
       expect(baumAbdruck(zustand)).toBe(vorZustand);
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+     T8 — OP-13 PR-3: `dual-uebergang` (Laufzeit-Lesepfade + CLI Roundtrip)
+     ------------------------------------------------------------------------ */
+  describe("T8: OP-13 PR-3 dual-uebergang", () => {
+    it("pfefferAltFuerLesen, pfefferLesekandidaten, hmacMitUebergang und pfefferAllePruefenMitUebergang arbeiten fail-closed", async () => {
+      // Ungesetzt: 0 Änderung
+      expect(pfefferAltFuerLesen({ CENTRIC_PFEFFER: neuPfeffer })).toBeNull();
+      expect(pfefferLesekandidaten({ CENTRIC_PFEFFER: neuPfeffer })).toEqual([neuPfeffer]);
+      expect(hmacMitUebergang("wert", (p) => (p === neuPfeffer ? "wert" : "anderer"), { CENTRIC_PFEFFER: neuPfeffer }))
+        .toEqual({ ok: true, quelle: "aktiv" });
+      expect(hmacMitUebergang("alt-wert", (p) => (p === altPfeffer ? "alt-wert" : "anderer"), { CENTRIC_PFEFFER: neuPfeffer }))
+        .toEqual({ ok: false, quelle: null });
+
+      // Gültig gesetzt: aktiv zuerst, dann alt (rein lesend)
+      const dualEnv = { CENTRIC_PFEFFER: neuPfeffer, CENTRIC_PFEFFER_ALT: altPfeffer };
+      expect(pfefferAltFuerLesen(dualEnv)).toBe(altPfeffer);
+      expect(pfefferLesekandidaten(dualEnv)).toEqual([neuPfeffer, altPfeffer]);
+      expect(hmacMitUebergang("alt-wert", (p) => (p === altPfeffer ? "alt-wert" : "neu-wert"), dualEnv))
+        .toEqual({ ok: true, quelle: "alt" });
+      expect(hmacMitUebergang("neu-wert", (p) => (p === neuPfeffer ? "neu-wert" : "alt-wert"), dualEnv))
+        .toEqual({ ok: true, quelle: "aktiv" });
+
+      // Gleich / leer / Steuerzeichen: fail-closed
+      expect(() => pfefferAltFuerLesen({ CENTRIC_PFEFFER: neuPfeffer, CENTRIC_PFEFFER_ALT: neuPfeffer })).toThrow(/CENTRIC_PFEFFER_ALT/);
+      expect(() => pfefferAltFuerLesen({ CENTRIC_PFEFFER: neuPfeffer, CENTRIC_PFEFFER_ALT: "" })).toThrow(/CENTRIC_PFEFFER_ALT/);
+      expect(() => pfefferAltFuerLesen({ CENTRIC_PFEFFER: neuPfeffer, CENTRIC_PFEFFER_ALT: `${altPfeffer}\n` })).toThrow(/CENTRIC_PFEFFER_ALT/);
+
+      // Gemischter Kapselbestand: aktiv + alt ok, defekte Kapsel schlägt fehl
+      process.env.CENTRIC_PFEFFER = neuPfeffer;
+      const kNeu = verschluesseln(randomBytes(20), "dual-neu");
+      process.env.CENTRIC_PFEFFER = altPfeffer;
+      const kAlt = verschluesseln(randomBytes(20), "dual-alt");
+      const fremd = randomBytes(32).toString("base64");
+      process.env.CENTRIC_PFEFFER = fremd;
+      const kFremd = verschluesseln(randomBytes(20), "dual-fremd");
+
+      const storeGemischt = memStore([
+        ["zweifaktor:dual-neu", { stand: "aktiv", geheimnis: kNeu }],
+        ["zweifaktor:dual-alt", { stand: "aktiv", geheimnis: kAlt }],
+      ]);
+      const okDual = await pfefferAllePruefenMitUebergang(storeGemischt, neuPfeffer, altPfeffer);
+      expect(okDual.bestanden).toBe(true);
+      expect(okDual.okAktiv).toBe(1);
+      expect(okDual.okAlt).toBe(1);
+
+      const failIdent = await pfefferAllePruefenMitUebergang(storeGemischt, neuPfeffer, neuPfeffer);
+      expect(failIdent.bestanden).toBe(false);
+
+      const storeDefekt = memStore([
+        ["zweifaktor:dual-neu", { stand: "aktiv", geheimnis: kNeu }],
+        ["zweifaktor:dual-alt", { stand: "aktiv", geheimnis: kAlt }],
+        ["zweifaktor:dual-fremd", { stand: "aktiv", geheimnis: kFremd }],
+      ]);
+      const failDual = await pfefferAllePruefenMitUebergang(storeDefekt, neuPfeffer, altPfeffer);
+      expect(failDual.bestanden).toBe(false);
+      expect(failDual.fehlgeschlagen).toBe(1);
+      expect(failDual.pfade.fehlgeschlagen).toEqual(["zweifaktor:dual-fremd#geheimnis"]);
+    });
+
+    it("Laufzeit-Lesepfade fallen nur bei gesetztem CENTRIC_PFEFFER_ALT zurück; Schreibpfade nutzen strikt CENTRIC_PFEFFER", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const nowMs = fx.nowMs;
+
+      // Unter ALT erzeugte Daten lesen, während aktiv = NEU und ALT gesetzt
+      const codeAlt = "SYNTH-BETREIBER-CODE-0001";
+      const altKontoKey = neuHash(codeAlt);
+      const kontenMap = { [altKontoKey]: { rolle: "betreiber", zweiterFaktor: true } };
+      const altMailKey = accountSchluessel(fx.emailA);
+      const altZf = await fx.store.get(`zweifaktor:${fx.betreiberFId}`, { type: "json" });
+      const altLv = loeschvermerkHash(fx.mandantId, "notizen", "satz-alt");
+
+      process.env.CENTRIC_PFEFFER = neuPfeffer;
+      delete process.env.CENTRIC_PFEFFER_ALT;
+
+      // Ohne CENTRIC_PFEFFER_ALT: kein Rückfall (0 Regression)
+      expect(findeKonto(kontenMap, codeAlt).eintrag).toBeNull();
+      expect(await accountLesenPerMail(fx.store, fx.emailA)).toBeNull();
+      expect(entschluesseln(altZf.geheimnis, fx.betreiberFId)).toBeNull();
+      expect(await adresseBestaetigt(fx.store, fx.raum, fx.mandantId, "p-1", fx.emailA)).toBe(false);
+      const mAltLv = {
+        id: fx.mandantId,
+        einstellungen: { moduldatenLoeschvermerke: [{ modul: "m1", feld: "notizen", art: "loeschung", h: altLv, am: "2026-12-01" }] },
+      };
+      expect(loeschvermerkeAnwenden(mAltLv, mAltLv).unpruefbar).toBe(1);
+
+      // Mit CENTRIC_PFEFFER_ALT: rein lesender Rückfall funktioniert, Schreiben bleibt strikt NEU
+      process.env.CENTRIC_PFEFFER_ALT = altPfeffer;
+      const fund = findeKonto(kontenMap, codeAlt);
+      expect(fund.eintrag).not.toBeNull();
+      expect(fund.schluessel).toBe(altKontoKey);
+      expect(fund.umschluesseln).toBe(false);
+      expect(fund.ausUebergang).toBe(true);
+      expect(ablageSchluessel(codeAlt)).not.toBe(altKontoKey);
+
+      expect((await accountLesenPerMail(fx.store, fx.emailA)).id).toBe(fx.accountIdA);
+      expect((await accountLesenPerMailStreng(fx.store, fx.emailA)).id).toBe(fx.accountIdA);
+      expect(accountSchluessel(fx.emailA)).not.toBe(altMailKey);
+
+      expect(await adresseBestaetigt(fx.store, fx.raum, fx.mandantId, "p-1", fx.emailA)).toBe(true);
+      expect(adressWert(fx.emailA)).not.toBe((await fx.store.get(bestaetigtSchluessel(fx.raum, fx.mandantId, "p-1"), { type: "json" })).adresse);
+
+      expect(loeschvermerkeAnwenden(mAltLv, mAltLv).unpruefbar).toBe(0);
+
+      // 2FA: Prüfung per ALT-Rückfall hebt Kapsel auf v2 unter aktivem NEU
+      const zfPr = await zweifaktorPruefen(fx.store, fx.betreiberFId, { code: fx.totpVorher.get("betreiber"), nachweisErlaubt: false, ms: nowMs });
+      expect(zfPr.ok).toBe(true);
+      const zfNach = await fx.store.get(`zweifaktor:${fx.betreiberFId}`, { type: "json" });
+      delete process.env.CENTRIC_PFEFFER_ALT;
+      expect(zfNach.geheimnis.v).toBe(2);
+      expect(entschluesseln(zfNach.geheimnis, fx.betreiberFId)).not.toBeNull();
+
+      // Lohn-Standard-Quittung: mit ALT akzeptiert, ohne ALT abgelehnt
+      const mOhneStd = { id: fx.mandantId, personen: [], einstellungen: {} };
+      expect(standardWiederherstellen(mOhneStd, { wiederherstellen: fx.quittungAlt }, fx.raum, new Date(nowMs), "2026-12-31").code).toBe("STANDARD_QUITTUNG");
+      process.env.CENTRIC_PFEFFER_ALT = altPfeffer;
+      expect(standardWiederherstellen(mOhneStd, { wiederherstellen: fx.quittungAlt }, fx.raum, new Date(nowMs), "2026-12-31").code).not.toBe("STANDARD_QUITTUNG");
+    });
+
+    it("CLI --trocken / --ausfuehren / --nur-pruefen / --rollback im Modus dual-uebergang (0 Leaks, offene Alt-Codes erhalten)", async () => {
+      const fx = await vollstaendigeUmgebungAufbauen();
+      const backupDir = path.join(basis, "backup-t8-dual");
+
+      const trocken = await ausfuehren(["--trocken", "--modus", "dual-uebergang", "--json", "--daten", daten, "--zustand", zustand], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      });
+      expect(trocken.code, trocken.text).toBe(0);
+      expect(trocken.bericht.modus).toBe("dual-uebergang");
+      pruefeKeinLeak(trocken.text, fx.secrets);
+
+      const res = await ausfuehren([
+        "--ausfuehren", "--modus", "dual-uebergang", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+        "--aktenzeichen", "OP13-T8-DUAL",
+        "--trocken-abdruck", trocken.bericht.trockenAbdruck,
+      ], {
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+        CENTRIC_PFEFFER_NEU: neuPfeffer,
+      });
+      expect(res.code, res.text).toBe(0);
+      expect(res.bericht.modus).toBe("dual-uebergang");
+      expect(res.bericht.zaehler.codesEntwertet).toBe(0);
+      expect(res.bericht.zaehler.uebergangCodesOffen).toBe(2);
+      pruefeKeinLeak(res.text, fx.secrets);
+
+      // Unmapped p1:-Betreibercode bleibt im dual-uebergang offen; offene Ersteinrichtung wird fail-closed gesperrt
+      expect((await fx.store.get(`konto:${fx.betreiberSchl}`, { type: "json" })).gesperrt).not.toBe(true);
+      expect((await fx.store.get("betreiber-wr4:register", { type: "json" })).eintraege).toEqual([]);
+      expect((await fx.store.get("betreiber-wr4:register", { type: "json" })).v).toBe(1);
+
+      // Idempotenz & --nur-pruefen im dual-uebergang
+      const wieder = await ausfuehren([
+        "--ausfuehren", "--modus", "dual-uebergang", "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--backup-dir", backupDir, "--env-datei", fx.envPfad,
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer, CENTRIC_PFEFFER_NEU: neuPfeffer });
+      expect(wieder.code, wieder.text).toBe(0);
+      expect(wieder.bericht.bereitsRotiert).toBe(true);
+
+      const nurDual = await ausfuehren(["--nur-pruefen", "--modus", "dual-uebergang", "--json", "--daten", daten, "--zustand", zustand], {
+        CENTRIC_PFEFFER: neuPfeffer,
+        CENTRIC_PFEFFER_ALT: altPfeffer,
+      });
+      expect(nurDual.code, nurDual.text).toBe(0);
+      expect(nurDual.bericht.kategorien.zweifaktor.okAktiv).toBe(4);
+      expect(nurDual.bericht.kategorien.zweifaktor.okAlt).toBe(0);
+
+      // Rollback akzeptiert manifest.modus === "dual-uebergang"
+      const rb = await ausfuehren([
+        "--rollback", backupDir, "--bestaetigung", "JA", "--json",
+        "--daten", daten, "--zustand", zustand, "--env-datei", fx.envPfad,
+      ], { CENTRIC_PFEFFER_ALT: altPfeffer });
+      expect(rb.code, rb.text).toBe(0);
+      expect(rb.bericht.modus).toBe("dual-uebergang");
+      expect(rb.bericht.altPruefung).toBe("ok");
     });
   });
 });

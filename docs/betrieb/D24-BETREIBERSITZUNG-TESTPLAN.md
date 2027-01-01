@@ -1,7 +1,7 @@
 # D-24 — Gebündelte Betreibersitzung & Testmail-/Push-Prüfplan (Runbook)
 
 > **Status:** Vorbereitung im Repository (`E22-D24-SITZUNG`). Alle Hosts, Adressen, Kennungen und Schlüssel sind Platzhalter; keine Geheimnisse einchecken.
-> **Vorbedingung:** `D-21`-Restpunkte abgeschlossen; idealerweise direkt mit dem nach `BE-05` freigegebenen Wartungsfenster ([`D23-BE05-WARTUNGSPLAN-RUNBOOK.md`](D23-BE05-WARTUNGSPLAN-RUNBOOK.md)) außerhalb **`01:30–04:00 CET`** kombinieren.
+> **Vorbedingung:** `D-21`-Restpunkte abgeschlossen; idealerweise direkt mit dem nach `BE-05` freigegebenen Wartungsfenster ([`D23-BE05-WARTUNGSPLAN-RUNBOOK.md`](D23-BE05-WARTUNGSPLAN-RUNBOOK.md)) kombinieren — 24/7/365 zulässig (Betreiberbeschluss 01.01.2027 § 3); Koordination ausschließlich mit tatsächlich laufenden Sicherungs-, Wiederherstellungs-, DB- oder Lock-Prozessen (`flock`/laufende `restic`-/`acronis`-/`OP-05`-Vorgänge), keine pauschale Uhrzeitsperre.
 
 ## 1. Strukturierte Einzelsitzung (alle `6` Pflichtangaben je Schritt)
 

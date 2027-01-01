@@ -223,7 +223,7 @@ describe("W33-KI-PARITY 1: Einheitliches quelle: \"gemini\" (F4/F10/F11/F12/F13/
       verfuegbar: true,
       quelle: "gemini",
       text: "Es gibt Planänderungen.",
-      kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true },
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });
 
     // F18

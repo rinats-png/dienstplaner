@@ -94,6 +94,8 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
         <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "mail", adresse: adresse.trim() })}>Adresse speichern</Btn>
         <span>{`Webhook: ${kanaele.webhook ? "eingerichtet" : "nicht eingerichtet"}`}</span>
         <span>{`Push-Geräte: ${kanaele.pushGeraete ?? 0}`}</span>
+        {typeof kanaele.allowlistAktiv === "boolean" && <span>{`Betreiber-Allowlist: ${kanaele.allowlistAktiv ? "aktiv" : "nicht aktiv"}`}</span>}
+        {typeof kanaele.nurAndroidPush === "boolean" && <span>{`Push-Ziel: ${kanaele.nurAndroidPush ? "nur Android-Push" : "nicht auf Android beschränkt"}`}</span>}
         {kanaele.vapid && <Btn size="sm" disabled={laeuft} onClick={pushAn}>Push auf diesem Gerät</Btn>}
         {kanaele.pushGeraete > 0 && <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "push-entfernen" })}>Alle Push-Geräte entfernen</Btn>}
       </div>

@@ -16,6 +16,7 @@
    ========================================================================== */
 
 import { alarmWebhookUrlPruefen } from "../gesund.mjs";
+import { pspBasisUrlPruefen } from "../zahlungs-http-transport.mjs";
 import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
   BUCHUNG_AKTIV,
@@ -65,6 +66,21 @@ export const BANK_HARTE_SPERREN = Object.freeze({
   BUCHUNG_AKTIV,
   SELBSTBUCHUNG_FREIGEGEBEN,
 });
+
+export const BANK_SIDECAR_DEFAULTS = Object.freeze({
+  timeoutMs: 15_000,
+  minTimeoutMs: 500,
+  maxTimeoutMs: 60_000,
+  maxAntwortBytes: 512 * 1024,
+  minAntwortBytes: 1024,
+  maxAntwortBytesOberGrenze: 16 * 1024 * 1024,
+  erlaubteLoopbackHosts: Object.freeze(["127.0.0.1", "localhost", "::1"]),
+});
+
+const LOOPBACK_HOST_MENGE = new Set(["127.0.0.1", "localhost", "::1", "0:0:0:0:0:0:0:1"]);
+const HOST_EINFACH_RE = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
+const IPV4_OBFUSKIERT_RE = /^(?:0x[0-9a-f]+|\d+|0[0-7]+\.[0-9.]+|\d+\.\d+)$/i;
+const PORT_NUMMER_RE = /^\d{1,5}$/;
 
 const STEUERZEICHEN_RE = /[\u0000-\u001f\u007f-\u009f]/; // eslint-disable-line no-control-regex
 const EBICS_ID_RE = /^[A-Za-z0-9._-]{1,35}$/;
@@ -450,5 +466,321 @@ export function bankAnschlussVoraussetzungen() {
     gesamtOffen: voraussetzungen.length,
     keinCodeBlocker: true,
     voraussetzungen,
+  });
+}
+
+function hostnameNormalisieren(hostRoh) {
+  const s = String(hostRoh || "").trim().replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
+  return s === "0:0:0:0:0:0:0:1" ? "::1" : s;
+}
+
+function portPruefen(portRoh) {
+  if (!PORT_NUMMER_RE.test(portRoh)) return null;
+  const n = Number(portRoh);
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? String(n) : null;
+}
+
+function allowlistEintragParsen(eintragRoh) {
+  if (typeof eintragRoh !== "string" || STEUERZEICHEN_RE.test(eintragRoh)) return null;
+  const s = eintragRoh.trim().toLowerCase();
+  if (!s || s.includes("*") || s.includes("/") || s.includes("\\") || s.includes("?") || s.includes("#") || s.includes("@") || s.includes("%") || /\s/.test(s)) {
+    return null;
+  }
+  if (s.startsWith("[")) {
+    const ende = s.indexOf("]");
+    if (ende <= 1) return null;
+    const host = hostnameNormalisieren(s.slice(1, ende));
+    if (host !== "::1") return null;
+    const rest = s.slice(ende + 1);
+    if (!rest) return { hostname: "::1", port: null, schluessel: "::1" };
+    if (!rest.startsWith(":")) return null;
+    const port = portPruefen(rest.slice(1));
+    return port ? { hostname: "::1", port, schluessel: `[::1]:${port}` } : null;
+  }
+  if (s === "::1") return { hostname: "::1", port: null, schluessel: "::1" };
+  const teile = s.split(":");
+  if (teile.length > 2) return null;
+  const hostname = hostnameNormalisieren(teile[0]);
+  if (!hostname || IPV4_OBFUSKIERT_RE.test(hostname) || !HOST_EINFACH_RE.test(hostname)) return null;
+  if (teile.length === 1) return { hostname, port: null, schluessel: hostname };
+  const port = portPruefen(teile[1]);
+  return port ? { hostname, port, schluessel: `${hostname}:${port}` } : null;
+}
+
+/**
+ * Normalisiert eine explizite Host-/Host:Port-Allowlist für den Bank-Sidecar
+ * (keine Wildcards, keine Pfade, keine Query-/Hash-Anteile, keine Credentials).
+ * @param {unknown} allowlist
+ */
+export function bankSidecarAllowlistNormalisieren(allowlist) {
+  if (allowlist === undefined || allowlist === null || allowlist === "") {
+    return Object.freeze({ ok: true, eintraege: Object.freeze([]) });
+  }
+  const rohListe = Array.isArray(allowlist)
+    ? allowlist
+    : (typeof allowlist === "string" ? allowlist.split(",") : null);
+  if (!rohListe) {
+    return Object.freeze({ ok: false, grund: "ALLOWLIST_UNGUELTIG", eintraege: Object.freeze([]) });
+  }
+  /** @type {string[]} */
+  const eintraege = [];
+  const gesehen = new Set();
+  for (const roh of rohListe) {
+    if (typeof roh !== "string") {
+      return Object.freeze({ ok: false, grund: "ALLOWLIST_UNGUELTIG", eintraege: Object.freeze([]) });
+    }
+    if (!Array.isArray(allowlist) && roh.trim() === "") continue;
+    const geparst = allowlistEintragParsen(roh);
+    if (!geparst) {
+      return Object.freeze({ ok: false, grund: "ALLOWLIST_UNGUELTIG", eintraege: Object.freeze([]) });
+    }
+    if (!gesehen.has(geparst.schluessel)) {
+      gesehen.add(geparst.schluessel);
+      eintraege.push(geparst.schluessel);
+    }
+  }
+  return Object.freeze({ ok: true, eintraege: Object.freeze(eintraege) });
+}
+
+function hostInAllowlist(hostname, effPort, allowlistEintraege) {
+  for (const eintrag of allowlistEintraege) {
+    const geparst = allowlistEintragParsen(eintrag);
+    if (!geparst || geparst.hostname !== hostname) continue;
+    if (geparst.port === null || geparst.port === effPort) return true;
+  }
+  return false;
+}
+
+/**
+ * Strenger SSRF-/Loopback-/Allowlist-Guard für Bank-Sidecar-Basis-URLs.
+ * - HTTP ist ausschließlich für exaktes Loopback (`127.0.0.1`, `localhost`, `[::1]`) zulässig.
+ * - Außerhalb von Loopback gelten `https:`, `pspBasisUrlPruefen()` (voller SSRF-Schutz)
+ *   und eine explizite Host-Allowlist (fail-closed ohne Allowlist).
+ * - Gibt niemals unbereinigte URL-Bestandteile in Fehlern zurück.
+ * @param {unknown} roh
+ * @param {{
+ *   allowlist?: string | string[],
+ *   loopbackHttpErlaubt?: boolean,
+ *   ohneAllowlistExternErlaubt?: boolean,
+ * }} [optionen]
+ */
+export function bankSidecarUrlPruefen(roh, optionen = {}) {
+  const opt = optionen && typeof optionen === "object" ? optionen : {};
+  if (typeof roh !== "string" || !roh.trim()) {
+    return { ok: false, grund: "URL_LEER" };
+  }
+  if (STEUERZEICHEN_RE.test(roh)) {
+    return { ok: false, grund: "URL_STEUERZEICHEN" };
+  }
+  const text = roh.trim();
+  if (/\s/.test(text)) {
+    return { ok: false, grund: "URL_UNGUELTIG" };
+  }
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(text)?.[1] ?? "";
+  if (authority.includes("@")) {
+    return { ok: false, grund: "ZUGANGSDATEN_IN_URL" };
+  }
+  if (authority.includes("%")) {
+    return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
+  }
+  const rohHost = /^([^:[\]]+)(?::\d*)?$/.exec(authority)?.[1]?.toLowerCase() || "";
+  if (rohHost && IPV4_OBFUSKIERT_RE.test(rohHost)) {
+    return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
+  }
+
+  const allow = bankSidecarAllowlistNormalisieren(opt.allowlist);
+  if (!allow.ok) {
+    return { ok: false, grund: allow.grund };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return { ok: false, grund: "URL_UNGUELTIG" };
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { ok: false, grund: "PROTOKOLL_UNGUELTIG" };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, grund: "ZUGANGSDATEN_IN_URL" };
+  }
+  if (parsed.search || parsed.hash || text.includes("?") || text.includes("#")) {
+    return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
+  }
+  if (parsed.pathname.includes("\\") || parsed.pathname.split("/").includes("..")) {
+    return { ok: false, grund: "PFAD_UNGUELTIG" };
+  }
+
+  const hostname = hostnameNormalisieren(parsed.hostname);
+  if (!hostname) {
+    return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
+  }
+  const effPort = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+  const istLoopback = LOOPBACK_HOST_MENGE.has(parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, ""));
+
+  if (istLoopback) {
+    if (parsed.protocol === "http:" && opt.loopbackHttpErlaubt === false) {
+      return { ok: false, grund: "NUR_HTTPS" };
+    }
+    if (allow.eintraege.length > 0 && !hostInAllowlist(hostname, effPort, allow.eintraege)) {
+      return { ok: false, grund: "HOST_NICHT_IN_ALLOWLIST" };
+    }
+    return {
+      ok: true,
+      url: parsed.toString().replace(/\/+$/, ""),
+      host: parsed.host,
+      hostname,
+      protokoll: parsed.protocol.slice(0, -1),
+      istLoopback: true,
+    };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return { ok: false, grund: "NUR_HTTPS" };
+  }
+  const pspPruef = pspBasisUrlPruefen(text);
+  if (!pspPruef.ok) {
+    return { ok: false, grund: pspPruef.grund };
+  }
+  if (allow.eintraege.length === 0) {
+    if (opt.ohneAllowlistExternErlaubt !== true) {
+      return { ok: false, grund: "ALLOWLIST_ERFORDERLICH" };
+    }
+  } else if (!hostInAllowlist(hostname, effPort, allow.eintraege)) {
+    return { ok: false, grund: "HOST_NICHT_IN_ALLOWLIST" };
+  }
+  return {
+    ok: true,
+    url: pspPruef.url,
+    host: parsed.host,
+    hostname,
+    protokoll: "https",
+    istLoopback: false,
+  };
+}
+
+function begrenzteZahlPruefen(wert, vorgabe, min, max, feld, fehler) {
+  if (wert === undefined || wert === null || wert === "") return vorgabe;
+  if (typeof wert === "string") {
+    if (STEUERZEICHEN_RE.test(wert) || !GANZZAHL_RE.test(wert.trim())) {
+      fehler.push({ feld, code: "ZAHL_UNGUELTIG", meldung: `${feld} muss eine positive ganze Zahl sein.` });
+      return vorgabe;
+    }
+    const n = Number(wert.trim());
+    if (!Number.isSafeInteger(n) || n < min || n > max) {
+      fehler.push({ feld, code: "ZAHL_AUSSERHALB_BEREICH", meldung: `${feld} liegt außerhalb des zulässigen Bereichs (${min} bis ${max}).` });
+      return vorgabe;
+    }
+    return n;
+  }
+  if (typeof wert !== "number" || !Number.isSafeInteger(wert) || wert < min || wert > max) {
+    fehler.push({ feld, code: "ZAHL_AUSSERHALB_BEREICH", meldung: `${feld} liegt außerhalb des zulässigen Bereichs (${min} bis ${max}).` });
+    return vorgabe;
+  }
+  return wert;
+}
+
+/**
+ * Validiert eine optionale Bank-Sidecar-Konfiguration strikt fail-closed.
+ * Gibt niemals die Roh-URL, Pfade oder Zugangs-Tokens zurück.
+ * @param {{
+ *   url?: unknown,
+ *   allowlist?: unknown,
+ *   modus?: unknown,
+ *   timeoutMs?: unknown,
+ *   maxAntwortBytes?: unknown,
+ *   token?: unknown,
+ *   loopbackHttpErlaubt?: boolean,
+ * }} [eingabe]
+ */
+export function bankSidecarKonfigValidieren(eingabe = {}) {
+  const cfg = eingabe && typeof eingabe === "object" ? eingabe : {};
+  /** @type {{ feld: string, code: string, meldung: string }[]} */
+  const fehler = [];
+
+  let modus = "aus";
+  if (cfg.modus !== undefined && cfg.modus !== null && cfg.modus !== "") {
+    if (typeof cfg.modus !== "string" || STEUERZEICHEN_RE.test(cfg.modus) || !BANK_MODI.includes(cfg.modus.trim())) {
+      fehler.push({ feld: "modus", code: "MODUS_UNGUELTIG", meldung: "Sidecar-Modus muss aus, test oder produktiv sein." });
+    } else {
+      modus = cfg.modus.trim();
+    }
+  }
+
+  const timeoutMs = begrenzteZahlPruefen(
+    cfg.timeoutMs,
+    BANK_SIDECAR_DEFAULTS.timeoutMs,
+    BANK_SIDECAR_DEFAULTS.minTimeoutMs,
+    BANK_SIDECAR_DEFAULTS.maxTimeoutMs,
+    "timeoutMs",
+    fehler,
+  );
+  const maxAntwortBytes = begrenzteZahlPruefen(
+    cfg.maxAntwortBytes,
+    BANK_SIDECAR_DEFAULTS.maxAntwortBytes,
+    BANK_SIDECAR_DEFAULTS.minAntwortBytes,
+    BANK_SIDECAR_DEFAULTS.maxAntwortBytesOberGrenze,
+    "maxAntwortBytes",
+    fehler,
+  );
+
+  const allow = bankSidecarAllowlistNormalisieren(cfg.allowlist);
+  if (!allow.ok) {
+    fehler.push({ feld: "allowlist", code: allow.grund, meldung: "Sidecar-Allowlist ist ungültig." });
+  }
+
+  const tokenRoh = cfg.token;
+  let tokenHinterlegt = false;
+  if (tokenRoh !== undefined && tokenRoh !== null && tokenRoh !== "") {
+    if (typeof tokenRoh !== "string" || STEUERZEICHEN_RE.test(tokenRoh) || tokenRoh.trim().length < 16) {
+      fehler.push({ feld: "token", code: "TOKEN_UNGUELTIG", meldung: "Sidecar-Token ist ungültig (min. 16 Zeichen ohne Steuerzeichen)." });
+    } else {
+      tokenHinterlegt = true;
+    }
+  }
+
+  const urlGesetzt = typeof cfg.url === "string"
+    ? cfg.url.trim().length > 0
+    : (cfg.url !== undefined && cfg.url !== null);
+  let urlOk = false;
+  let host = null;
+  let hostname = null;
+  let protokoll = null;
+  let istLoopback = false;
+  let urlFehlerGrund = null;
+
+  if (urlGesetzt) {
+    const pruef = bankSidecarUrlPruefen(cfg.url, {
+      allowlist: allow.ok ? allow.eintraege : [],
+      loopbackHttpErlaubt: cfg.loopbackHttpErlaubt !== false,
+    });
+    if (!pruef.ok) {
+      urlFehlerGrund = pruef.grund;
+      fehler.push({ feld: "url", code: `URL_${pruef.grund}`, meldung: `Sidecar-URL wurde abgewiesen (${pruef.grund}).` });
+    } else {
+      urlOk = true;
+      host = pruef.host;
+      hostname = pruef.hostname;
+      protokoll = pruef.protokoll;
+      istLoopback = pruef.istLoopback;
+    }
+  }
+
+  return Object.freeze({
+    konfiguriert: urlGesetzt,
+    ok: fehler.length === 0,
+    modus,
+    urlOk,
+    urlFehlerGrund,
+    host,
+    hostname,
+    protokoll,
+    istLoopback,
+    allowlist: allow.eintraege,
+    timeoutMs,
+    maxAntwortBytes,
+    tokenHinterlegt,
+    fehler: Object.freeze(fehler.map((f) => Object.freeze(f))),
   });
 }

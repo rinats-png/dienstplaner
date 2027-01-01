@@ -47,6 +47,7 @@
 import { createHash, createHmac, randomInt } from "node:crypto";
 import { domainToASCII } from "node:url";
 import { istProduktion } from "./umgebung.mjs";
+import { hmacMitUebergang } from "./pfeffer-pruefen.mjs";
 import { sendeMail } from "./post.mjs";
 import { mailBestaetigungMail } from "./email-design/vorlagen-konto.mjs";
 import { gleich } from "./codes.mjs";
@@ -122,6 +123,20 @@ export function adressWert(adresse) {
   return istProduktion() ? null : h(`mailbestaetigt:${a}`);
 }
 
+/** Rein lesender Adresswert-Abgleich mit optionalem `CENTRIC_PFEFFER_ALT`-Rückfall (OP-13 PR-3). */
+function adressWertPasst(gespeichert, adresse) {
+  if (typeof gespeichert !== "string" || !gespeichert) return false;
+  const a = String(adresse).trim().toLowerCase();
+  const pfeffer = process.env.CENTRIC_PFEFFER;
+  if (typeof pfeffer === "string" && pfeffer.trim()) {
+    return hmacMitUebergang(
+      gespeichert,
+      (p) => createHmac("sha256", p).update(`mailbestaetigt:${a}`).digest("hex").slice(0, 32),
+    ).ok;
+  }
+  return !istProduktion() && gleich(gespeichert, h(`mailbestaetigt:${a}`));
+}
+
 /** Nur für die Tagesgrenze je Adresse (nicht für Versand oder Bestätigung): „name+x@Domain“ und
     „name@domain“ zählen zusammen, die Domain in ASCII (IDN) und klein. Review-Auflage N1. */
 export function bremsAdresse(adresse) {
@@ -146,7 +161,7 @@ export async function adresseBestaetigt(store, raum, mandantId, personId, adress
   const wert = adresse ? adressWert(adresse) : null;
   if (!wert) return false;
   const b = await store.get(bestaetigtSchluessel(raum, mandantId, personId), { type: "json" });
-  return istObjekt(b) && typeof b.adresse === "string" && gleich(b.adresse, wert);
+  return istObjekt(b) && adressWertPasst(b.adresse, adresse);
 }
 
 /** Zeitpunkt der Bestätigung der aktuellen Adresse (Auskunft nach Art. 15) oder null. */
@@ -155,7 +170,7 @@ export async function bestaetigtAm(store, raum, mandantId, p) {
   const wert = an ? adressWert(an) : null;
   if (!wert) return null;
   const b = await store.get(bestaetigtSchluessel(raum, mandantId, p.id), { type: "json" }).catch(() => null);
-  return istObjekt(b) && typeof b.adresse === "string" && gleich(b.adresse, wert) && typeof b.am === "string" ? b.am : null;
+  return istObjekt(b) && adressWertPasst(b.adresse, an) && typeof b.am === "string" ? b.am : null;
 }
 
 export const QUOTE_FRIST_MS = 60 * 1000;
@@ -223,7 +238,7 @@ export async function bestaetigungStand(store, { raum, m, p, jetzt = Date.now() 
   const bestaetigt = await adresseBestaetigt(store, raum, m.id, p.id, an).catch(() => false);
   const c = await store.get(codeSchluessel(raum, m.id, p.id), { type: "json" }).catch(() => null);
   const wert = adressWert(an);
-  const ausstehend = !bestaetigt && istObjekt(c) && wert !== null && typeof c.adresse === "string" && gleich(c.adresse, wert)
+  const ausstehend = !bestaetigt && istObjekt(c) && wert !== null && adressWertPasst(c.adresse, an)
     && Date.parse(c.ablauf || "") > jetzt && bisherFehlversuche(c) < FEHLVERSUCHE_MAX;
   return { adresse: true, bestaetigt, ausstehend };
 }
@@ -329,7 +344,7 @@ export async function bestaetigen(store, { raum, m, p, code, jetzt = Date.now() 
     const wert = adressWert(an);
     if (!wert) return nein;                                     // fehlender Pfeffer in Produktion: fail-closed ohne Codeverlust
     const bisherFehl = bisherFehlversuche(c);
-    if (bisherFehl >= FEHLVERSUCHE_MAX || typeof c.adresse !== "string" || !gleich(c.adresse, wert) || !(Date.parse(c.ablauf || "") > jetzt)) {
+    if (bisherFehl >= FEHLVERSUCHE_MAX || !adressWertPasst(c.adresse, an) || !(Date.parse(c.ablauf || "") > jetzt)) {
       await store.delete(ck).catch(() => {});                 // erschoepft, abgelaufen oder Adresse geändert: verbraucht
       return nein;
     }

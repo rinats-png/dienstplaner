@@ -292,14 +292,14 @@ export async function nachrichtenEntwurf(o) {
             const erlaubteZahlen = ziffernFolgen(stichworte);
             if ([...t].length <= F5_GRENZEN.text && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrlisteVoll) && !fremdGesundheit(t)) {
               text = t;
-              modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+              modell = { status: "fertig", quelle: "gemini", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true } };
             }
           } else if (platzhalterIn(t).sort().join("|") === platzhalterIn(v.text).sort().join("|")) {
             const gefuellt = fuellen(t, werte);
             if ([...gefuellt].length <= F5_GRENZEN.text && !verboten([t.replace(PLATZHALTER, " ")], sperrlisteVoll)
               && !verboten([gefuellt], sperrliste, { ohneKlarname: true })) {
               text = gefuellt;
-              modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+              modell = { status: "fertig", quelle: "gemini", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true } };
             }
           }
         }
@@ -340,7 +340,7 @@ export async function nachrichtenEntwurf(o) {
           if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false && [...t].length <= F5_GRENZEN.text
             && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrlisteVoll, { fremdsprache: true }) && !fremdGesundheit(t)) {
             text = t; betreff = freitextBetreffInSprache(sprache);
-            modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+            modell = { status: "fertig", quelle: "gemini", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true } };
             extras = { sprache, uebersetzung: { status: "modell", geprueft: false, hinweis: UEBERSETZUNG_MODELL_HINWEIS }, original };
           }
         } catch { /* der Text der Ausnahme verlässt das Modul nie */ }

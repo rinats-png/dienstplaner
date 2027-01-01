@@ -13,6 +13,8 @@
    ========================================================================== */
 
 import {
+  LIVE_ZAHLUNG_FREIGEGEBEN,
+  BUCHUNG_AKTIV,
   ibanMaskieren,
   bicNormalisieren,
   glaeubigerIdNormalisieren,
@@ -507,5 +509,52 @@ export function bankProfilBereitschaftPruefen(profil) {
     profilVollstaendig,
     bestaetigt,
     blocker: Object.freeze(blocker),
+  });
+}
+
+/**
+ * Liefert den ehrlichen, rein lesenden GRENKE-Profilstatus für Status-APIs und UI.
+ * Enthält ausschließlich Booleans, Zähler und Feldnamen — niemals URLs, Kennungen,
+ * Klartext-IBANs oder Geheimfelder. `liveZulaessig` bleibt fail-closed `false`,
+ * solange die harten Code-Sperren geschlossen oder Bankparameter unbestätigt sind.
+ * @param {any} [profil]
+ */
+export function grenkeProfilStatusLesen(profil = GRENKE_BANK_PROFIL) {
+  const aktivProfil = istObjekt(profil) ? profil : GRENKE_BANK_PROFIL;
+  const bereitschaft = bankProfilBereitschaftPruefen(aktivProfil);
+  const unbestaetigteFelder = Array.isArray(aktivProfil.unbestaetigteFelder)
+    ? aktivProfil.unbestaetigteFelder.filter((f) => typeof f === "string")
+    : [...BANK_UNBESTAETIGTE_FELDER_STANDARD];
+  /** @type {string[]} */
+  const fehlendeParameter = [];
+  if (aktivProfil.kanal === "ebics_3_0") {
+    for (const f of ["hostUrl", "hostId", "customerId", "partnerId", "userId", "glaeubigerId", "ibanMaskiert", "bic"]) {
+      if (!aktivProfil[f]) fehlendeParameter.push(f);
+    }
+  } else if (aktivProfil.kanal === "fints_hbci") {
+    if (!aktivProfil.fintsAlternative || !aktivProfil.fintsAlternative.endpoint) fehlendeParameter.push("fintsAlternative.endpoint");
+    if (!aktivProfil.fintsAlternative || !aktivProfil.fintsAlternative.blz) fehlendeParameter.push("fintsAlternative.blz");
+    if (!aktivProfil.glaeubigerId) fehlendeParameter.push("glaeubigerId");
+    if (!aktivProfil.ibanMaskiert) fehlendeParameter.push("ibanMaskiert");
+  }
+  const unbestaetigt = aktivProfil.unbestaetigt !== false || unbestaetigteFelder.length > 0;
+  const liveZulaessig = Boolean(
+    LIVE_ZAHLUNG_FREIGEGEBEN === true
+    && BUCHUNG_AKTIV === true
+    && !unbestaetigt
+    && aktivProfil.liveZulaessig === true,
+  );
+  return Object.freeze({
+    profilId: typeof aktivProfil.profilId === "string" ? aktivProfil.profilId : GRENKE_BANK_PROFIL.profilId,
+    bankName: typeof aktivProfil.bankName === "string" ? aktivProfil.bankName : GRENKE_BANK_PROFIL.bankName,
+    kanal: typeof aktivProfil.kanal === "string" ? aktivProfil.kanal : GRENKE_BANK_PROFIL.kanal,
+    unbestaetigt,
+    liveZulaessig,
+    profilVollstaendig: bereitschaft.profilVollstaendig,
+    bestaetigt: bereitschaft.bestaetigt,
+    fehlendeParameter: Object.freeze(fehlendeParameter),
+    unbestaetigteFelder: Object.freeze([...unbestaetigteFelder]),
+    anzahlUnbestaetigteFelder: unbestaetigteFelder.length,
+    blocker: bereitschaft.blocker,
   });
 }

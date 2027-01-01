@@ -209,8 +209,9 @@ describe("S2 suche und an ohne Gateway", () => {
     const g = gw.gateway = spion(FERTIG);
     const rLt = await frage(T.lt, "Wie kann ich ein- und ausstempeln?");
     expect(rLt.modell.status).toBe("fertig");
+    expect(rLt.modell.quelle).toBe("gemini");
     expect(rLt.modell.text).toBe(FERTIG.ergebnis.text);
-    expect(rLt.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, geprueft: true });
+    expect(rLt.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true });
     expect(ids(rLt)).toContain("h-stempeln");
     expect(g.aufrufe).toHaveLength(1);
     expect((await status(T.lt)).modell).toBe(true);

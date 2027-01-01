@@ -853,12 +853,25 @@ describe("BankAbgleichKarte & BetreiberRechnungen: SSR & Crystal 1.5", () => {
     }
   });
 
-  it("ist direkt in BetreiberRechnungen eingebettet", () => {
-    const html = renderToStaticMarkup(h(BetreiberRechnungen, {
+  it("ist direkt im zahlungenSlot von BetreiberRechnungen eingebettet (ohne Duplikat oder statische Hinweiskarte)", () => {
+    const props = {
       db: { mandanten: [], rechnungen: [], betreiber: null },
       akt: { setzeBetreiber: () => {}, rechnungslauf: () => {}, rechnungPDF: () => {}, rechnungWord: () => {} },
-    }));
-    expect(html).toContain("Bank, SEPA &amp; Abgleich (gesperrt / Testmodus)");
+    };
+    const standardHtml = renderToStaticMarkup(h(BetreiberRechnungen, props));
+    expect(standardHtml).toContain('role="tab"');
+    expect(standardHtml).toContain(">Zahlungen</button>");
+    expect(standardHtml).not.toContain("GRENKE-/EBICS-Status, Rücklastschriften und XML-Import werden in der Zahlungsstatus- und Bankabgleichskarte verwaltet.");
+    expect(standardHtml).not.toContain("Bank, SEPA &amp; Abgleich (gesperrt / Testmodus)");
+
+    const zahlungenHtml = renderToStaticMarkup(h(BetreiberRechnungen, { ...props, initialHubTab: "zahlungen" }));
+    expect(zahlungenHtml).toContain("Bank, SEPA &amp; Abgleich (gesperrt / Testmodus)");
+    expect(zahlungenHtml).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Zahlungen<\/button>/);
+    expect(zahlungenHtml).toContain("LIVE_ZAHLUNG_FREIGEGEBEN: geschlossen");
+    expect(zahlungenHtml).toContain("SEPA_AUTO_EINZUG_ERLAUBT: geschlossen");
+    expect(zahlungenHtml).toContain("BUCHUNG_AKTIV: geschlossen");
+    expect(zahlungenHtml).toContain("SELBSTBUCHUNG_FREIGEGEBEN: geschlossen");
+    expect(zahlungenHtml).not.toContain("GRENKE-/EBICS-Status, Rücklastschriften und XML-Import werden in der Zahlungsstatus- und Bankabgleichskarte verwaltet.");
   });
 
   it("hält Crystal-1.5-Regeln ein: keine Inline-Stile und keine Farb-Literale", () => {

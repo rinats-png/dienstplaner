@@ -9,6 +9,10 @@
 #  Beide Skripte teilen eine Sperre: Läuft die Sicherung noch, wenn die
 #  Probe startet, wird die Probe abgewiesen (Exit 75, kein Ping) — dann
 #  meldet der Totmannschalter der Probe das Ausbleiben.
+#  Deployments: 24/7/365 zulässig (Betreiberbeschluss 01.01.2027 § 3);
+#  Koordination ausschließlich mit tatsächlich laufenden Sicherungs-,
+#  Wiederherstellungs-, DB- oder Lock-Prozessen (`flock`/laufende
+#  `restic`-/`acronis`-/`OP-05`-Vorgänge), keine pauschale Uhrzeitsperre.
 # =====================================================================
 PATH=/home/admin/.local/bin:/usr/local/bin:/usr/bin:/bin
 SHELL=/bin/bash
@@ -29,10 +33,12 @@ SHELL=/bin/bash
 # Rollback-Gegenprobe; widerrufbuch-probe.sh) — erst zusammen mit der Zeile darüber einkommentieren.
 # 45 4 5 * * /home/admin/centric-sicherung/widerrufbuch-probe.sh >>/home/admin/sicherung/cron.log 2>&1
 
-# täglich 03:23 UTC (= 04:23 CET / 05:23 CEST; außerhalb 02:30-Lauf & :17-Widerrufbuch):
+# täglich 03:23 UTC (= 04:23 CET / 05:23 CEST; gestaffelt zur Lock-Koordination neben 02:30-Lauf & :17-Widerrufbuch,
+# keine pauschale Uhrzeitsperre — Deployments 24/7/365 zulässig, Betreiberbeschluss 01.01.2027 § 3):
 # Externer Hashketten-Anker-Export für das Regelregister (ID 72, W210 M1; docs/BETRIEB-SICHERUNG.md).
 # Läuft eigenständig aus /home/admin/centric-sicherung/ über das gepinnte App-Image (kein Repo-Checkout
 # nötig; benötigt --sicherung-konfig /home/admin/.config/centric-sicherung/env mit CENTRIC_PROD_IMAGE) und setzt
-# LOESCHWIRKUNG_FREIGEGEBEN/REGELREGISTER_WIRKSAM nicht hoch. Optional --restic-konfig
+# LOESCHWIRKUNG_FREIGEGEBEN/REGELREGISTER_WIRKSAM nicht hoch (erst einkommentieren, sobald REGELREGISTER_WIRKSAM
+# bzw. der Export produktiv freigegeben ist). Optional --restic-konfig
 # /home/admin/.config/centric-sicherung/widerrufbuch.env (Backup mit Tag regelregister-anker, ohne forget/prune).
 # 23 3 * * * /home/admin/centric-sicherung/regelregister-anker-export.sh exportieren --erlaube-leer --zustand /opt/apps/centric-dienstplanung/zustand --daten /opt/apps/centric-dienstplanung/data --ziel /home/admin/sicherung/regelregister-anker --env-datei /opt/apps/centric-dienstplanung/.env --sicherung-konfig /home/admin/.config/centric-sicherung/env --json >>/home/admin/sicherung/cron.log 2>&1

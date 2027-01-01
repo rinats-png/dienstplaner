@@ -313,7 +313,7 @@ describe("Kein Anbieter ohne Gateway, nur die bereinigte Frage, nie ein Ergebnis
       expect(a).toEqual({ funktion: "F6", eingabe: { fremdtext: ["Frage: Wie ist die Besetzung am 04.11.2026? Rückruf [entfernt] oder [entfernt] ZEBRA-4711"] } });
       const roh = JSON.stringify(a);
       for (const v of ["@", "0151", "lena", "brandt", "weberknecht", "Früh", "Spät", "soll", "\"ist\""]) expect(roh, v).not.toContain(v);
-      expect(r.modell).toEqual({ status: "fertig", text: "Die Besetzung ist knapp.", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
+      expect(r.modell).toEqual({ status: "fertig", quelle: "gemini", text: "Die Besetzung ist knapp.", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } });
       expect(r.antwort.dienste.length).toBe(3);                   // die berechnete Antwort bleibt unverändert die Antwort
     }
   });

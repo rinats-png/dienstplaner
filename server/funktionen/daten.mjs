@@ -81,7 +81,7 @@ import {
 } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
-import { exportUebergabePruefen } from "../lib/betriebs-richtlinien.mjs";
+import { exportUebergabePruefen, loeschfreigabePruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pilotRichtlinieLesen } from "../lib/pilot-richtlinie-ablage.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
@@ -1562,16 +1562,78 @@ async function behandeln(req, context, ctx) {
          und Standvermerke ab — Waisen ohne Kern. Der Löschlauf für
          abgelaufene Testbetriebe (aufraeumen.mjs) geht noch ohne sie. */
       /* Vergleich mit der Vorschau und Löschung unter derselben Sperre — dazwischen schreibt niemand in den Raum. */
-      const { v, ergebnis } = await unterRaumsperre(raum, async () => {
+      const { v, ergebnis, richtlinie } = await unterRaumsperre(raum, async () => {
         const v = await loeschVorschau(store, raum);
         const passt = v.stand === vorschau && v.bestaetigung === bestaetigung;
-        return { v, ergebnis: passt ? await raumLoeschen(store, sitzungen(), raum, {
+        if (!passt) return { v, ergebnis: null, richtlinie: null };
+        /* L-10 (#30): Symmetrisch zu POST /api/loeschlauf — bei hinterlegter Pilot-Richtlinie fail-closed prüfen. */
+        if (v.s9Hinweis && v.s9Hinweis.nichtLesbar > 0) {
+          return { v, ergebnis: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
+            grund: "Vertragsrichtlinie nicht lesbar" } };
+        }
+        /** @type {Map<string, any>} */
+        const mandantMap = new Map();
+        let kernLesbar = null;
+        try {
+          kernLesbar = await bestandKernLesenStreng(store, raum);
+        } catch {
+          return { v, ergebnis: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
+            grund: "Bestandskern für Pilot-Richtlinie nicht lesbar" } };
+        }
+        const kernMandanten = kernLesbar && kernLesbar.bestand && Array.isArray(kernLesbar.bestand.mandanten)
+          ? kernLesbar.bestand.mandanten : [];
+        for (const m of kernMandanten) {
+          if (!m || typeof m !== "object") continue;
+          const mid = typeof m.id === "string" ? m.id : (typeof m.id === "number" && Number.isFinite(m.id) ? String(m.id) : "");
+          if (mid) mandantMap.set(mid, m);
+        }
+        for (const vt of (v.s9Hinweis && Array.isArray(v.s9Hinweis.vertraege) ? v.s9Hinweis.vertraege : [])) {
+          if (vt && typeof vt.mandantId === "string" && vt.mandantId && !mandantMap.has(vt.mandantId)) {
+            mandantMap.set(vt.mandantId, null);
+          }
+        }
+        const antragR = rumpf.pilotFreigabe ?? {};
+        for (const mandantId of [...mandantMap.keys()].sort()) {
+          const prR = await pilotRichtlinieLesen(store, raum, mandantId, mandantMap.get(mandantId));
+          if (prR && prR.fehler) {
+            return { v, ergebnis: null, richtlinie: { status: 503, code: "VERTRAG_UNGUELTIG",
+              grund: `Vertragsrichtlinie nicht lesbar (${prR.grund})` } };
+          }
+          if (prR && prR.profil) {
+            const frR = loeschfreigabePruefen(prR.profil, antragR);
+            if (!frR.ok || frR.mandantId !== mandantId) {
+              const codeR = !frR.ok ? (frR.code || "RICHTLINIE_ABGEWIESEN") : "MANDANT_ABWEICHUNG";
+              return {
+                v,
+                ergebnis: null,
+                richtlinie: {
+                  status: 403,
+                  code: codeR,
+                  hinweise: !frR.ok ? [...frR.fehler] : ["Kontaktprofil passt nicht zu diesem Betrieb."],
+                  grund: `Pilot-Richtlinie: ${codeR}`.slice(0, 300),
+                },
+              };
+            }
+          }
+        }
+        return { v, richtlinie: null, ergebnis: await raumLoeschen(store, sitzungen(), raum, {
           kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
-        }) : null };
+        }) };
       }).catch(async (e) => { await protokoll("loeschen", kR, "fehler", `${raum}: abgebrochen`); throw e; });
       if (v.stand !== vorschau)
         return nichtGeloescht("Vorschau veraltet", 409, { code: "vorschau_veraltet",
           fehler: "Der Datenraum hat sich seit der Vorschau geändert. Nichts wurde gelöscht — bitte die Vorschau neu ansehen." });
+      if (richtlinie) {
+        if (richtlinie.status === 503) {
+          await protokoll("loeschen", kR, "fehler", `${raum}: ${richtlinie.grund}`);
+          return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden. Nichts gelöscht.", code: richtlinie.code }, 503);
+        }
+        return nichtGeloescht(richtlinie.grund, richtlinie.status, {
+          fehler: "Die Löschfreigabe erfüllt die hinterlegte Pilot-Richtlinie nicht.",
+          code: richtlinie.code,
+          hinweise: richtlinie.hinweise,
+        });
+      }
       if (!ergebnis)
         return nichtGeloescht(`falsche Bestätigung (${v.art})`, 400, { fehler: v.echterKundenraum
           ? `Das ist ein echter Kundenraum. Nichts wurde gelöscht. Zur Bestätigung „${v.bestaetigung}“ eingeben.`
@@ -4353,13 +4415,33 @@ async function behandeln(req, context, ctx) {
         /* F23 (a), W183 (CENTRIC_LOESCHWEG_KONTROLLIERT): Standort-Ergebnisse jenseits der Frist entfernt der Server selbst —
            nach der Kette, die sie als Beleg schützt, und nur am eigenen Betrieb: Prüfvermerk am Stempel, in abgeschlossenen
            Monaten Prüfsumme neu gebunden mit Verlaufsereignis (standortloeschung.mjs, standortLoeschen; dieselbe Rechnung wie raeumen). */
-        if (loeschweg && loeschStandortTag && zuSchreiben && Array.isArray(zuSchreiben.mandanten))
+        if (loeschweg && loeschStandortTag && zuSchreiben && Array.isArray(zuSchreiben.mandanten)) {
+          /* L-10 (#30): Pilot-Richtlinie direkt vor standortLoeschen fail-closed gegen Vertrag/Mandant prüfen. */
+          const zielStandort = zuSchreiben.mandanten.find((x) => x && x.id === loeschMandant) || null;
+          if (zielStandort) {
+            const prSt = await pilotRichtlinieLesen(store, s.bestand, loeschMandant, zielStandort);
+            if (prSt && prSt.fehler) {
+              await protokoll("loeschlauf", ks, "fehler", `Vertragsrichtlinie nicht lesbar (${prSt.grund})`, wer);
+              return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden. Nichts gelöscht.", code: "VERTRAG_UNGUELTIG" }, 503);
+            }
+            if (prSt && prSt.profil) {
+              const frSt = loeschfreigabePruefen(prSt.profil, rumpf.pilotFreigabe ?? {});
+              if (!frSt.ok || frSt.mandantId !== loeschMandant) {
+                const codeSt = !frSt.ok ? (frSt.code || "RICHTLINIE_ABGEWIESEN") : "MANDANT_ABWEICHUNG";
+                const hinweiseSt = !frSt.ok ? [...frSt.fehler] : ["Kontaktprofil passt nicht zu diesem Betrieb."];
+                await protokoll("loeschlauf", ks, "abgewiesen", `Pilot-Richtlinie (Standort): ${codeSt}`.slice(0, 300), wer);
+                return antwort({ fehler: "Die Löschfreigabe erfüllt die hinterlegte Pilot-Richtlinie nicht.",
+                  code: codeSt, hinweise: hinweiseSt }, 403);
+              }
+            }
+          }
           zuSchreiben = { ...zuSchreiben, mandanten: zuSchreiben.mandanten.map((x) => {
             if (!x || x.id !== loeschMandant) return x;
             const r = standortLoeschen(x, loeschStandortTag, stichtage(x, loeschStandortTag).standort);
             loeschStandortZurueck = r.zurueck;          // fail-closed je Monat (laufende Korrektur, Prüfsumme schon abweichend)
             return r.mandant;
           }) };
+        }
         if (loeschweg) {
           const finde = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten.find((x) => x && x.id === loeschMandant) : null);
           const vorherL = finde(personenAngleichen(uebergabenAngleichen(jetzt.bestand)));

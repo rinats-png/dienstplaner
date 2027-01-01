@@ -6,7 +6,7 @@ Ausführliches Betriebs-Runbook: [RUNBOOK.md](RUNBOOK.md).
 > - **DNS fehlt noch:** Der DNS-A-Record für `qa.centric-dienstplanung.de` → `31.70.142.71` ist aktuell **noch nicht** angelegt. Vor Aktivierung in Caddy anlegen und mit `dig +short qa.centric-dienstplanung.de` prüfen.
 > - **`staging.centric-dienstplanung.de` NICHT überschreiben ohne ausdrückliche Betreiberfreigabe.**
 > - **Keine Produktionsberührung:** Weder `/opt/apps/centric-dienstplanung` noch Produktions-Secrets, SMTP, Push oder PSP verwenden.
-> - **Sicherungsfenster `01:30–04:00 CET`:** Keine Server-Deploys in diesem Zeitfenster.
+> - **Deployments & Sicherungs-Koordination:** 24/7/365 zulässig (Betreiberbeschluss 01.01.2027 § 3); Koordination ausschließlich mit tatsächlich laufenden Sicherungs-, Wiederherstellungs-, DB- oder Lock-Prozessen (`flock`/laufende `restic`-/`acronis`-/`OP-05`-Vorgänge), keine pauschale Uhrzeitsperre.
 
 ## 7 zurücksetzbare Testbetriebe (Preisversion `2026-12-19`)
 

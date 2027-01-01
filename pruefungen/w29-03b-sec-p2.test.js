@@ -36,6 +36,8 @@ let anfrageDokumentierenHandler;
 let stapelHandler;
 let istFremdSitzung;
 let kiFrischFrei;
+let mitKiHinweis;
+let KI_HINWEIS_CODES;
 let sitzungAnlegen;
 let sitzungLesen;
 
@@ -66,7 +68,7 @@ beforeAll(async () => {
   ({ governanceBehandeln } = await import("../server/funktionen/governance.mjs"));
   ({ kiLoeschkontrolleBehandeln, uebersichtHandler, anfrageDokumentierenHandler } = await import("../server/funktionen/ki-loeschkontrolle.mjs"));
   stapelHandler = (await import("../server/funktionen/einladung-stapel.mjs")).default;
-  ({ istFremdSitzung, kiFrischFrei } = await import("../server/lib/ki-route-schutz.mjs"));
+  ({ istFremdSitzung, kiFrischFrei, mitKiHinweis, KI_HINWEIS_CODES } = await import("../server/lib/ki-route-schutz.mjs"));
   ({ sitzungAnlegen, sitzungLesen } = await import("../server/lib/sitzungen.mjs"));
 });
 
@@ -202,6 +204,72 @@ describe("W29-03B / W29-19 Security-Hardening", () => {
     } finally {
       delete process.env.CENTRIC_TARIFDURCHSETZUNG;
     }
+  });
+
+  it("Q-2: kiFrischFrei liefert Post-Call-Tarif-Sperre mit 403, Post-Call-Credit-Sperre mit 402/KI_KONTINGENT und mitKiHinweis filtert strikt", async () => {
+    const store = getStore({ name: "centric", consistency: "strong" });
+    const raumQ2 = "w29-03b-q2";
+    const am = "2026-12-29T07:00:00Z";
+    await store.setJSON(`bestand:${raumQ2}`, {
+      mandanten: [{
+        id: "m1",
+        name: "Basis-Q2-Test",
+        personen: [{ id: "p1", rolle: "leitung" }],
+        preisgestaltung: { tarif: "basis", module: {}, zusatzpakete: [] },
+        einstellungen: {
+          kiSteuerung: {
+            betrieb: { an: true, am },
+            funktionen: { F6: { an: true, am } },
+            betriebsratFrage: { antwort: "nein", am, vonRolle: "leitung" },
+          },
+        },
+      }],
+    });
+
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    try {
+      const tarifPost = await kiFrischFrei({
+        store,
+        s: { rolle: "leitung", bestand: raumQ2, mandantId: "m1", person: "p1", zweifaktor: true },
+        rollen: new Set(["leitung", "planer"]),
+        funktionen: ["F6"],
+        pfad: "/api/fragendaten",
+        art: "lesen",
+        tarifPruefen: true,
+        creditsPruefen: () => false,
+      });
+      expect(tarifPost.ok).toBe(false);
+      expect(tarifPost.response.status).toBe(403);
+      expect((await tarifPost.response.json()).code).toBe("TARIF_FUNKTION_NICHT_ENTHALTEN");
+    } finally {
+      delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+    }
+
+    const creditPost = await kiFrischFrei({
+      store,
+      s: { rolle: "leitung", bestand: raumQ2, mandantId: "m1", person: "p1", zweifaktor: true },
+      rollen: new Set(["leitung", "planer"]),
+      funktionen: ["F6"],
+      pfad: "/api/fragendaten",
+      art: "lesen",
+      tarifPruefen: false,
+      creditsPruefen: () => true,
+    });
+    expect(creditPost.ok).toBe(false);
+    expect(creditPost.response.status).toBe(402);
+    expect(await creditPost.response.json()).toEqual({
+      ok: false,
+      code: "KI_KONTINGENT",
+      fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+      kiStatus: "credits_erschoepft",
+      hinweisCode: "credits_erschoepft",
+    });
+
+    expect(mitKiHinweis({ ok: false }, KI_HINWEIS_CODES.creditsErschoepft))
+      .toEqual({ ok: false, kiStatus: "credits_erschoepft", hinweisCode: "credits_erschoepft" });
+    expect(mitKiHinweis({ ok: false }, KI_HINWEIS_CODES.limitErreicht))
+      .toEqual({ ok: false, kiStatus: "limit_erreicht", hinweisCode: "limit_erreicht" });
+    expect(mitKiHinweis({ ok: false }, "unbekannt")).toEqual({ ok: false });
   });
 
   it("ki-loeschkontrolle: qaBetreiberRaum 403, s.support 403, zukünftiges seit 401, CT/Größe/JSON/__proto__/URL", async () => {

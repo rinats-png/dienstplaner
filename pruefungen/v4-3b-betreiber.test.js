@@ -353,6 +353,152 @@ const NACHTRAG_P29_W03 = {
   ],
 };
 
+/* W38-C06-RECHNUNGEN (01.01.2027): Echten Server-Sperrstatus aus /api/abrechnung/uebersicht (fail-closed Rückfall SPERREN_STANDARD) laden, optionales initialHubTab durchreichen und BankAbgleichKarte direkt in zahlungenSlot einhängen (vor W34/W25/W71 exakt einmal zurückrollen; 0 neue Inline-Stile/Farb-/Formliterale). */
+const W38_C06_RECHNUNGEN = {
+  datei: "src/ansichten/betreiberrechnungen.jsx",
+  stellen: [
+    [
+      `function sperrenAusServerNormalisieren(sperrenRoh) {
+  const basis = { ...SPERREN_STANDARD };
+  if (!sperrenRoh || typeof sperrenRoh !== "object" || Array.isArray(sperrenRoh)) {
+    return basis;
+  }
+  for (const k of Object.keys(SPERREN_STANDARD)) {
+    basis[k] = sperrenRoh[k] === true;
+  }
+  for (const [k, v] of Object.entries(sperrenRoh)) {
+    if (/^AUTO_[A-Z0-9_]+_LIVE_FREIGEGEBEN$/.test(k)) {
+      basis[k] = v === true;
+    }
+  }
+  return basis;
+}
+
+export function BetreiberRechnungen({ db, akt, initialHubTab = "uebersicht" }) {
+  const [monat, setMonat] = useState(heute().slice(0, 7));
+  const [abrechnungRefreshKey, setAbrechnungRefreshKey] = useState(0);
+  const [abrechnungSperren, setAbrechnungSperren] = useState(SPERREN_STANDARD);
+  const stichtag = heute();
+  const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
+  useEffect(() => {
+    if (istDemo || typeof fetch !== "function") return undefined;
+    let aktiv = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/abrechnung/uebersicht", {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv) return;
+        if (!res || !res.ok || !json || json.ok === false || !json.sperren || typeof json.sperren !== "object" || Array.isArray(json.sperren)) {
+          setAbrechnungSperren(SPERREN_STANDARD);
+          return;
+        }
+        setAbrechnungSperren(sperrenAusServerNormalisieren(json.sperren));
+      } catch {
+        if (aktiv) setAbrechnungSperren(SPERREN_STANDARD);
+      }
+    })();
+    return () => { aktiv = false; };
+  }, [istDemo, abrechnungRefreshKey]);`,
+      `export function BetreiberRechnungen({ db, akt }) {
+  const [monat, setMonat] = useState(heute().slice(0, 7));
+  const [abrechnungRefreshKey, setAbrechnungRefreshKey] = useState(0);
+  const stichtag = heute();`,
+    ],
+    [
+      `        <BetreiberAbrechnungHub
+          initialTab={initialHubTab}
+          standardMonat={monat}
+          stichtag={stichtag}
+          sperren={abrechnungSperren}
+          refreshKey={abrechnungRefreshKey}
+          onDatenGeaendert={() => setAbrechnungRefreshKey((k) => k + 1)}
+          dashboardSlot={<AbrechnungDashboard stichtag={stichtag} />}
+          kundenVertraegeSlot={({ bereich, stichtag: hubStichtag, sperren: hubSperren, refreshKey: hubRefreshKey, onDatenGeaendert: hubRefresh }) => (
+            <KundenVertraegePanel
+              key={bereich}
+              initialTab={bereich}
+              stichtag={hubStichtag || stichtag}
+              sperren={hubSperren ?? abrechnungSperren}
+              refreshKey={hubRefreshKey}
+              onDatenGeaendert={hubRefresh}
+            />
+          )}
+          rechnungenSlot={
+            <TrackBRechnungenListe
+              standardMonat={monat}
+              refreshKey={abrechnungRefreshKey}
+            />
+          }
+          zahlungenSlot={
+            <BankAbgleichKarte
+              rechnungen={rechnungen}
+              standardMonat={monat}
+            />
+          }
+        />`,
+      `        <BankAbgleichKarte
+          rechnungen={rechnungen}
+          standardMonat={monat}
+        />
+        <BetreiberAbrechnungHub
+          standardMonat={monat}
+          stichtag={stichtag}
+          sperren={SPERREN_STANDARD}
+          refreshKey={abrechnungRefreshKey}
+          onDatenGeaendert={() => setAbrechnungRefreshKey((k) => k + 1)}
+          dashboardSlot={<AbrechnungDashboard stichtag={stichtag} />}
+          kundenVertraegeSlot={({ bereich, stichtag: hubStichtag, sperren: hubSperren, refreshKey: hubRefreshKey, onDatenGeaendert: hubRefresh }) => (
+            <KundenVertraegePanel
+              key={bereich}
+              initialTab={bereich}
+              stichtag={hubStichtag || stichtag}
+              sperren={hubSperren ?? SPERREN_STANDARD}
+              refreshKey={hubRefreshKey}
+              onDatenGeaendert={hubRefresh}
+            />
+          )}
+          rechnungenSlot={
+            <TrackBRechnungenListe
+              standardMonat={monat}
+              refreshKey={abrechnungRefreshKey}
+            />
+          }
+          zahlungenSlot={
+            <Card className="c15-abr-karte">
+              <CardHead>Zahlungsstatus &amp; Bankabgleich</CardHead>
+              <div className="c15-abr-bereich">
+                <div className="c15-abr-kpis">
+                  <div className="c15-abr-kachel c15-abr-kachel-zahlung">
+                    <span className="c15-abr-kachel-label">Zahlungsziel</span>
+                    <span className="c15-abr-kachel-wert">{\`\${zahlungsziel} Tage\`}</span>
+                    <span className="c15-abr-kachel-sub">Aus Betreiberangaben</span>
+                  </div>
+                  <div className="c15-abr-kachel c15-abr-kachel-zahlung">
+                    <span className="c15-abr-kachel-label">IBAN-Stammdaten</span>
+                    <span className="c15-abr-kachel-wert">{betreiber.iban ? "Hinterlegt" : "Fehlt"}</span>
+                    <span className="c15-abr-kachel-sub">Bankverbindung auf der Rechnung</span>
+                  </div>
+                  <div className="c15-abr-kachel c15-abr-kachel-warn">
+                    <span className="c15-abr-kachel-label">Live-Zahlung</span>
+                    <span className="c15-abr-kachel-wert">Gesperrt</span>
+                    <span className="c15-abr-kachel-sub">LIVE_GESPERRT · kein automatischer Einzug</span>
+                  </div>
+                </div>
+                <p className="c15-abr-hinweis">
+                  GRENKE-/EBICS-Status, Rücklastschriften und XML-Import werden in der Zahlungsstatus- und Bankabgleichskarte verwaltet.
+                </p>
+              </div>
+            </Card>
+          }
+        />`,
+    ],
+  ],
+};
+
 /* W34-IMPRESSUM-RECHNUNGEN (31.12.2026): Steuerkennungen-/Bestätigungs-/Herkunftsfelder in betreiberrechnungen.jsx vor W25/W71-Rückrechnung exakt einmal zurückrollen. */
 const W34_IMPRESSUM_RECHNUNGEN = {
   datei: "src/ansichten/betreiberrechnungen.jsx",
@@ -1667,12 +1813,18 @@ function EigeneDatenraeume({ protokoll }) {
       return acc.replace(neu, () => alt);
     }, rohW19)
     : rohW19;
+  const rohW38 = datei === W38_C06_RECHNUNGEN.datei
+    ? W38_C06_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
+      if (acc.split(neu).length !== 2) throw new Error(`W38-C06-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      return acc.replace(neu, () => alt);
+    }, rohInt3)
+    : rohInt3;
   const rohW34 = datei === W34_IMPRESSUM_RECHNUNGEN.datei
     ? W34_IMPRESSUM_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W34-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
-    }, rohInt3)
-    : rohInt3;
+    }, rohW38)
+    : rohW38;
   const rohW25 = datei === NACHTRAG_W25_UI_RECHNUNGEN.datei
     ? NACHTRAG_W25_UI_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W25-UI-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);

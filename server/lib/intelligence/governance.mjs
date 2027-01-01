@@ -6,20 +6,39 @@
    - keine Personen-, Plan- oder Leistungsdaten, keine Zählwerte aus dem Plan;
    - aus dem Protokoll der Steuerung nur Zeit, Rolle, Art, Ziel und Werte aus einer festen Liste — nie eine Personenkennung,
      nie ein Freitext.
-   Rein: bekommt den schon gelesenen Stand (kiSteuerungLesen) und liest weder Bestand noch Umgebung. Kein neues Recht:
-   dieselben Rollen wie die Transparenzansicht. Die Sätze sind Sachangaben zum Programm, kein geprüfter Rechtstext.
+   Rein: bekommt den schon gelesenen Stand (kiSteuerungLesen) und liest keinen Bestand; den Anbieterstatus bezieht
+   es über das reine Modul gemini-status.mjs (ohne node:*- oder Gateway-Importe) bzw. über den optionalen Parameter `optionen`.
+   Kein neues Recht: dieselben Rollen wie die Transparenzansicht. Die Sätze sind Sachangaben zum Programm, kein geprüfter Rechtstext.
    ========================================================================== */
 
 import { transparenz, TRANSPARENZ_ROLLEN } from "./transparenz.mjs";
+import { geminiBetriebsStatus } from "./transport/gemini-status.mjs";
 
 export const GOVERNANCE_STAND = "Sachangaben aus dem Programm. Rechtlich nicht geprüft; keine Betriebsvereinbarung und kein Rechtstext.";
 
+export const GRUNDSATZ_KI_ANBIETER_AUS = "In dieser Programmfassung ist kein externer KI-Anbieter angebunden.";
+
 export const GRUNDSAETZE = Object.freeze([
   "Wen der Planvorschlag einteilt, berechnet ein regelbasierter Rechenkern, kein Sprachmodell.",
-  "In dieser Programmfassung ist kein externer KI-Anbieter angebunden.",
+  GRUNDSATZ_KI_ANBIETER_AUS,
   "Ein Planvorschlag wird erst wirksam, wenn eine berechtigte Person ihn übernimmt.",
   "Ohne ausdrückliche Einstellung des Betriebs ist jede Funktion aus.",
 ]);
+
+/**
+ * Liefert den wahrheitsgemäßen Grundsatz zum externen KI-Anbieter passend zum realen Gate-Status (`geminiBetriebsStatus`).
+ * Bei geschlossenem Gate bleibt der Standardtext unverändert.
+ * @param {{ bereit?: boolean, euDatenresidenz?: boolean, region?: string | null } | null | undefined} status
+ */
+export function kiAnbieterGrundsatz(status) {
+  if (status && status.bereit === true) {
+    if (status.euDatenresidenz === true && typeof status.region === "string" && status.region) {
+      return `Optionale KI-Textfunktionen nutzen den freigegebenen externen Anbieter Google Gemini (EU-Datenresidenz, Region ${status.region}); ohne Betriebs- und Funktionsfreigabe findet kein Abruf statt.`;
+    }
+    return "Optionale KI-Textfunktionen nutzen den freigegebenen externen Anbieter Google Gemini (global, ausschließlich pseudonymisiert ohne Klarnamen); ohne Betriebs- und Funktionsfreigabe findet kein Abruf statt.";
+  }
+  return GRUNDSATZ_KI_ANBIETER_AUS;
+}
 
 export const STUFEN_TEXT = Object.freeze({
   gesetz: "Gesetzliche Regeln",
@@ -123,13 +142,26 @@ function aenderungen(protokoll, namen) {
  * @param {Parameters<typeof transparenz>[0]} zustand Ergebnis von kiSteuerungLesen
  * @param {string} rolle
  * @param {readonly string[]} rangfolge RANGFOLGE des Rechenkerns (vom Aufrufer; dieses Verzeichnis bindet den Planer nicht ein)
+ * @param {{ kiAnbieterBereit?: boolean, euDatenresidenz?: boolean, region?: string | null, env?: Record<string, string | undefined> }} [optionen]
  * @returns {null | { stand: string, erklaerblatt: any, aenderungsblatt: any[] }}
  */
-export function governanceBlaetter(zustand, rolle, rangfolge) {
+export function governanceBlaetter(zustand, rolle, rangfolge, optionen) {
   if (typeof rolle !== "string" || !TRANSPARENZ_ROLLEN.includes(rolle)) return null;
   const t = transparenz(zustand, rolle, { prozess: "an" });
   if (!t || t.verfuegbar !== true) return null;
   const namen = new Map(t.funktionen.map((f) => [f.id, f.name]));
+  const anbieterStatus = (optionen && typeof optionen === "object" && typeof optionen.kiAnbieterBereit === "boolean")
+    ? {
+      bereit: optionen.kiAnbieterBereit,
+      euDatenresidenz: optionen.euDatenresidenz === true,
+      region: typeof optionen.region === "string" && optionen.region ? optionen.region : null,
+    }
+    : geminiBetriebsStatus(
+      optionen && typeof optionen === "object" && optionen.env && typeof optionen.env === "object"
+        ? optionen.env
+        : {},
+    );
+  const grundsaetze = GRUNDSAETZE.map((satz, i) => (i === 1 ? kiAnbieterGrundsatz(anbieterStatus) : satz));
   const hatGewichte = !!(zustand && planerGewichteOk(zustand.planerGewichte));
   const werte = hatGewichte ? planerGewichteNormalisieren(zustand.planerGewichte) : null;
   const weicheReihenfolge = (werte
@@ -138,7 +170,7 @@ export function governanceBlaetter(zustand, rolle, rangfolge) {
   return {
     stand: GOVERNANCE_STAND,
     erklaerblatt: {
-      grundsaetze: [...GRUNDSAETZE],
+      grundsaetze,
       gewichtung: {
         stufen: rangfolge.map((k) => STUFEN_TEXT[k] || k),
         hinweise: [...GEWICHTUNG_HINWEISE],

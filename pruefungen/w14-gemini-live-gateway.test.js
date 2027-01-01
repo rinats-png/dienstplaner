@@ -179,8 +179,9 @@ describe("W14 echter Gemini-Aufruf über F9 & Fehlerfälle fail-closed", () => {
       sitzung: S.leitung,
     });
     expect(antwort.modell.status).toBe("fertig");
+    expect(antwort.modell.quelle).toBe("gemini");
     expect(antwort.modell.text).toBe("Zum Stempeln den Bereich Heute nutzen.");
-    expect(antwort.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, geprueft: true });
+    expect(antwort.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true });
 
     expect(fetchFn).toHaveBeenCalledTimes(1);
     const [url, init] = fetchFn.mock.calls[0];

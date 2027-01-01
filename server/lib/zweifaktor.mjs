@@ -46,6 +46,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync,
   randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { vorgang } from "./schreibhalt.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
+import { pfefferAltFuerLesen } from "./pfeffer-pruefen.mjs";
 
 export const SCHRITT = 30;
 export const STELLEN = 6;
@@ -154,12 +155,59 @@ export function otpauthAdresse(geheimnisB32, konto, aussteller = "CENTRIC") {
 
 const pfefferGesetzt = (p = process.env.CENTRIC_PFEFFER) => typeof p === "string" && p.trim().length > 0;
 
+/** @param {string} pfeffer @returns {Buffer} */
+function schluesselFuerPfeffer(pfeffer) {
+  return Buffer.from(hkdfSync("sha256", Buffer.from(pfeffer), Buffer.from("centric-zweifaktor"),
+    Buffer.from("totp-geheimnis-v1"), 32));
+}
+
 /** @returns {Buffer|null} */
 function schluesselAusPfeffer() {
   const p = process.env.CENTRIC_PFEFFER;
   if (!pfefferGesetzt(p)) return null;
-  return Buffer.from(hkdfSync("sha256", Buffer.from(p), Buffer.from("centric-zweifaktor"),
-    Buffer.from("totp-geheimnis-v1"), 32));
+  return schluesselFuerPfeffer(p);
+}
+
+/** @param {Buffer} s @param {any} kapsel @param {string} id @returns {Buffer|null} */
+function kapselOeffnen(s, kapsel, id) {
+  try {
+    const d = createDecipheriv("aes-256-gcm", s, Buffer.from(kapsel.iv, "base64"));
+    if (kapsel.v === 2) d.setAAD(Buffer.from(`zweifaktor:${id}`));
+    d.setAuthTag(Buffer.from(kapsel.tag, "base64"));
+    return Buffer.concat([d.update(Buffer.from(kapsel.daten, "base64")), d.final()]);
+  } catch { return null; }
+}
+
+/**
+ * Entschlüsselt eine TOTP-Kapsel rein lesend mit Quelle: zuerst aktiver `CENTRIC_PFEFFER`,
+ * nur bei Nicht-Treffer und explizit gesetztem `CENTRIC_PFEFFER_ALT` (OP-13 PR-3) rückfallweise
+ * mit dem Alt-Pfeffer. Abgeleitete AES-Schlüssel werden in `finally` genullt.
+ * @param {any} kapsel
+ * @param {string} id
+ * @returns {{ klar: Buffer, quelle: "aktiv"|"alt" }|null}
+ */
+function entschluesselnMitQuelle(kapsel, id) {
+  const alt = pfefferAltFuerLesen();
+  if (!kapsel || (kapsel.v !== 1 && kapsel.v !== 2)) return null;
+  const sAktiv = schluesselAusPfeffer();
+  if (sAktiv) {
+    try {
+      const klar = kapselOeffnen(sAktiv, kapsel, id);
+      if (klar) return { klar, quelle: "aktiv" };
+    } finally {
+      sAktiv.fill(0);
+    }
+  }
+  if (alt !== null) {
+    const sAlt = schluesselFuerPfeffer(alt);
+    try {
+      const klar = kapselOeffnen(sAlt, kapsel, id);
+      if (klar) return { klar, quelle: "alt" };
+    } finally {
+      sAlt.fill(0);
+    }
+  }
+  return null;
 }
 
 export const zweifaktorMoeglich = () => pfefferGesetzt();
@@ -191,18 +239,13 @@ export function verschluesseln(klar, id) {
  * @returns {Buffer|null}  null = nicht entschlüsselbar (Pfeffer fehlt oder anders, falsche id)
  */
 export function entschluesseln(kapsel, id) {
-  const s = schluesselAusPfeffer();
-  if (!s || !kapsel || (kapsel.v !== 1 && kapsel.v !== 2)) return null;
-  try {
-    const d = createDecipheriv("aes-256-gcm", s, Buffer.from(kapsel.iv, "base64"));
-    if (kapsel.v === 2) d.setAAD(Buffer.from(`zweifaktor:${id}`));
-    d.setAuthTag(Buffer.from(kapsel.tag, "base64"));
-    return Buffer.concat([d.update(Buffer.from(kapsel.daten, "base64")), d.final()]);
-  } catch { return null; }
+  const fund = entschluesselnMitQuelle(kapsel, id);
+  return fund ? fund.klar : null;
 }
 
-/** Kapsel der Fassung 1 beim Schreiben auf Fassung 2 heben. */
-const kapselNeu = (kapsel, roh, id) => (kapsel && kapsel.v === 2 ? kapsel : verschluesseln(roh, id));
+/** Kapsel der Fassung 1 oder aus `CENTRIC_PFEFFER_ALT` beim Schreiben auf Fassung 2 mit aktivem `CENTRIC_PFEFFER` heben. */
+const kapselNeu = (kapsel, roh, id, quelle = "aktiv") =>
+  (kapsel && kapsel.v === 2 && quelle === "aktiv" ? kapsel : verschluesseln(roh, id));
 
 /* --------------------------------------------------------------------------
    Wiederherstellungscodes und Nachweis
@@ -639,19 +682,23 @@ export async function zweifaktorBestaetigen(store, id, code, ms = Date.now()) {
     const teil = einrichtungsTeil(id, e.geheimnis);
     const befund = await teileBefund(store, teil ? [teil] : []);
     if (befund) return { fehler: befund };
-    const roh = entschluesseln(e.geheimnis, id);
-    if (!roh) return { fehler: "pfeffer" };
-    const p = codePruefen(roh, code, ms, e.letzterSchritt ?? -1);
-    if (!p.ok) return { fehler: "code" };
-    const generation = randomBytes(16).toString("hex");
-    const w = await wiederherstellungErzeugen(id, 1, generation);
-    const neuerEintrag = { ...e, stand: "aktiv", letzterSchritt: p.schritt,
-      geheimnis: kapselNeu(e.geheimnis, roh, id), wiederherstellung: whStruktur(w, 1, ms, ep),
-      aktiviert: new Date(ms).toISOString(), generation };
-    const verbraucht = teil ? [teil] : [];
-    await zweiphasig(store, verbraucht, abloeseTeile(id, neuerEintrag), "eingerichtet",
-      () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
-    return { ok: true, wiederherstellung: w.klar, verbraucht };
+    const fund = entschluesselnMitQuelle(e.geheimnis, id);
+    if (!fund) return { fehler: "pfeffer" };
+    try {
+      const p = codePruefen(fund.klar, code, ms, e.letzterSchritt ?? -1);
+      if (!p.ok) return { fehler: "code" };
+      const generation = randomBytes(16).toString("hex");
+      const w = await wiederherstellungErzeugen(id, 1, generation);
+      const neuerEintrag = { ...e, stand: "aktiv", letzterSchritt: p.schritt,
+        geheimnis: kapselNeu(e.geheimnis, fund.klar, id, fund.quelle), wiederherstellung: whStruktur(w, 1, ms, ep),
+        aktiviert: new Date(ms).toISOString(), generation };
+      const verbraucht = teil ? [teil] : [];
+      await zweiphasig(store, verbraucht, abloeseTeile(id, neuerEintrag), "eingerichtet",
+        () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
+      return { ok: true, wiederherstellung: w.klar, verbraucht };
+    } finally {
+      fund.klar.fill(0);
+    }
   });
   if (r.ok) { await abloesungFesthalten(store, r.verbraucht || [], "eingerichtet"); delete r.verbraucht; }
   return r;
@@ -674,15 +721,19 @@ export async function zweifaktorWechselBeginnen(store, id, konto, code, ms = Dat
     if (befund) return { ok: false, fehler: befund };
     const c = String(code ?? "").replace(/\s/g, "");
     if (!/^\d{6}$/.test(c)) return { ok: false, fehler: "code" };
-    const roh = entschluesseln(e.geheimnis, id);
-    if (!roh) return { ok: false, fehler: "pfeffer" };
-    const p = codePruefen(roh, c, ms, e.letzterSchritt ?? -1);
-    if (!p.ok) return { ok: false, fehler: p.wiederholt ? "wiederholt" : "code" };
-    const neu = randomBytes(20);
-    await store.setJSON(SCHLUESSEL(id), { ...e, letzterSchritt: p.schritt, geheimnis: kapselNeu(e.geheimnis, roh, id),
-      wechsel: { geheimnis: verschluesseln(neu, id), begonnen: new Date(ms).toISOString(), generation: e.generation || null } });
-    const b32 = base32Kodieren(neu);
-    return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto) };
+    const fund = entschluesselnMitQuelle(e.geheimnis, id);
+    if (!fund) return { ok: false, fehler: "pfeffer" };
+    try {
+      const p = codePruefen(fund.klar, c, ms, e.letzterSchritt ?? -1);
+      if (!p.ok) return { ok: false, fehler: p.wiederholt ? "wiederholt" : "code" };
+      const neu = randomBytes(20);
+      await store.setJSON(SCHLUESSEL(id), { ...e, letzterSchritt: p.schritt, geheimnis: kapselNeu(e.geheimnis, fund.klar, id, fund.quelle),
+        wechsel: { geheimnis: verschluesseln(neu, id), begonnen: new Date(ms).toISOString(), generation: e.generation || null } });
+      const b32 = base32Kodieren(neu);
+      return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto) };
+    } finally {
+      fund.klar.fill(0);
+    }
   });
 }
 
@@ -738,22 +789,26 @@ export async function zweifaktorWechselBestaetigen(store, id, code, ms = Date.no
     const wteil = einrichtungsTeil(id, w.geheimnis);
     const wbefund = await teileBefund(store, wteil ? [wteil] : []);
     if (wbefund) return { ok: false, fehler: wbefund };
-    const roh = entschluesseln(w.geheimnis, id);
-    if (!roh) return { ok: false, fehler: "pfeffer" };
-    const p = codePruefen(roh, String(code ?? "").replace(/\s/g, ""), ms, -1);
-    if (!p.ok) return { ok: false, fehler: "code" };
-    abgeloest = [...abloeseTeile(id, e, { satz: true }), ...(wteil ? [wteil] : [])];
-    const generation = randomBytes(16).toString("hex");
-    const wh = await wiederherstellungErzeugen(id, 1, generation);
-    const rest = { ...e };
-    delete rest.wechsel;
-    delete rest.uebergeben;   /* Option A: Mit dem Wechsel endet die Kenntnis des Betreibers vom Geheimnis. */
-    const neuerEintrag = { ...rest, stand: "aktiv", letzterSchritt: p.schritt,
-      geheimnis: kapselNeu(w.geheimnis, roh, id), wiederherstellung: whStruktur(wh, 1, ms, ep),
-      aktiviert: new Date(ms).toISOString(), generation, gewechselt: new Date(ms).toISOString() };
-    await zweiphasig(store, abgeloest, abloeseTeile(id, neuerEintrag, { satz: true }), "faktor-gewechselt",
-      () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
-    return { ok: true, wiederherstellung: wh.klar };
+    const fund = entschluesselnMitQuelle(w.geheimnis, id);
+    if (!fund) return { ok: false, fehler: "pfeffer" };
+    try {
+      const p = codePruefen(fund.klar, String(code ?? "").replace(/\s/g, ""), ms, -1);
+      if (!p.ok) return { ok: false, fehler: "code" };
+      abgeloest = [...abloeseTeile(id, e, { satz: true }), ...(wteil ? [wteil] : [])];
+      const generation = randomBytes(16).toString("hex");
+      const wh = await wiederherstellungErzeugen(id, 1, generation);
+      const rest = { ...e };
+      delete rest.wechsel;
+      delete rest.uebergeben;   /* Option A: Mit dem Wechsel endet die Kenntnis des Betreibers vom Geheimnis. */
+      const neuerEintrag = { ...rest, stand: "aktiv", letzterSchritt: p.schritt,
+        geheimnis: kapselNeu(w.geheimnis, fund.klar, id, fund.quelle), wiederherstellung: whStruktur(wh, 1, ms, ep),
+        aktiviert: new Date(ms).toISOString(), generation, gewechselt: new Date(ms).toISOString() };
+      await zweiphasig(store, abgeloest, abloeseTeile(id, neuerEintrag, { satz: true }), "faktor-gewechselt",
+        () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
+      return { ok: true, wiederherstellung: wh.klar };
+    } finally {
+      fund.klar.fill(0);
+    }
   });
   /* E7-1: der alte Faktor samt seinen Codes ins Ablösebuch (nach der Ablage). */
   if (r.ok) await abloesungFesthalten(store, abgeloest, "faktor-gewechselt");
@@ -816,13 +871,17 @@ export async function zweifaktorPruefen(store, id, { code, nachweis, nachweisErl
     if (befund) return { ok: false, grund: befund };
     /* Sechs Ziffern sind TOTP; alles andere geht in die Codeprüfung. */
     if (/^\d{6}$/.test(c.replace(/\s/g, ""))) {
-      const roh = entschluesseln(e.geheimnis, id);
-      if (!roh) return { ok: false, grund: "pfeffer" };
-      const p = codePruefen(roh, c, ms, e.letzterSchritt ?? -1);
-      if (!p.ok) return { ok: false, grund: p.wiederholt ? "wiederholt" : "code" };
-      await store.setJSON(SCHLUESSEL(id), { ...e, letzterSchritt: p.schritt,
-        geheimnis: kapselNeu(e.geheimnis, roh, id) });
-      return { ok: true, art: "totp" };
+      const fund = entschluesselnMitQuelle(e.geheimnis, id);
+      if (!fund) return { ok: false, grund: "pfeffer" };
+      try {
+        const p = codePruefen(fund.klar, c, ms, e.letzterSchritt ?? -1);
+        if (!p.ok) return { ok: false, grund: p.wiederholt ? "wiederholt" : "code" };
+        await store.setJSON(SCHLUESSEL(id), { ...e, letzterSchritt: p.schritt,
+          geheimnis: kapselNeu(e.geheimnis, fund.klar, id, fund.quelle) });
+        return { ok: true, art: "totp" };
+      } finally {
+        fund.klar.fill(0);
+      }
     }
     /* WR-2: Ist die Epoche gebunden, gilt nur ein Satz aus genau dieser Epoche. Nicht feststellbar: kein Einlösen.
        Ein Satz ohne Epoche (Altformat, oder aus der Zeit vor der Bindung) und einer aus einer früheren Epoche (die
@@ -905,20 +964,24 @@ export async function wiederherstellungNeu(store, id, code, ms = Date.now()) {
     if (befund) return { ok: false, fehler: befund };
     const c = String(code ?? "").replace(/\s/g, "");
     if (!/^\d{6}$/.test(c)) return { ok: false, fehler: "code" };
-    const roh = entschluesseln(e.geheimnis, id);
-    if (!roh) return { ok: false, fehler: "pfeffer" };
-    const p = codePruefen(roh, c, ms, e.letzterSchritt ?? -1);
-    if (!p.ok) return { ok: false, fehler: p.wiederholt ? "wiederholt" : "code" };
-    const alt = e.wiederherstellung;
-    /* E7-1: nur der bisherige Satz ist abgelöst, der Faktor bleibt. */
-    abgeloest = abloeseTeile(id, e, { satz: true }).slice(1);
-    const generation = (istV2(alt) && Number.isInteger(alt.generation) ? alt.generation : 0) + 1;
-    const w = await wiederherstellungErzeugen(id, generation, String(e.generation ?? ""));
-    const neuerEintrag = { ...e, letzterSchritt: p.schritt,
-      geheimnis: kapselNeu(e.geheimnis, roh, id), wiederherstellung: whStruktur(w, generation, ms, ep) };
-    await zweiphasig(store, abgeloest, abloeseTeile(id, neuerEintrag, { satz: true }).slice(1), "codes-ersetzt",
-      () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
-    return { ok: true, wiederherstellung: w.klar, generation };
+    const fund = entschluesselnMitQuelle(e.geheimnis, id);
+    if (!fund) return { ok: false, fehler: "pfeffer" };
+    try {
+      const p = codePruefen(fund.klar, c, ms, e.letzterSchritt ?? -1);
+      if (!p.ok) return { ok: false, fehler: p.wiederholt ? "wiederholt" : "code" };
+      const alt = e.wiederherstellung;
+      /* E7-1: nur der bisherige Satz ist abgelöst, der Faktor bleibt. */
+      abgeloest = abloeseTeile(id, e, { satz: true }).slice(1);
+      const generation = (istV2(alt) && Number.isInteger(alt.generation) ? alt.generation : 0) + 1;
+      const w = await wiederherstellungErzeugen(id, generation, String(e.generation ?? ""));
+      const neuerEintrag = { ...e, letzterSchritt: p.schritt,
+        geheimnis: kapselNeu(e.geheimnis, fund.klar, id, fund.quelle), wiederherstellung: whStruktur(w, generation, ms, ep) };
+      await zweiphasig(store, abgeloest, abloeseTeile(id, neuerEintrag, { satz: true }).slice(1), "codes-ersetzt",
+        () => store.setJSON(SCHLUESSEL(id), neuerEintrag));
+      return { ok: true, wiederherstellung: w.klar, generation };
+    } finally {
+      fund.klar.fill(0);
+    }
   });
   if (r.ok) await abloesungFesthalten(store, abgeloest, "codes-ersetzt");
   return r;

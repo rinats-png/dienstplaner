@@ -270,8 +270,9 @@ describe("PROD-02 §2: 54-F9 Hilfe-Assistent (hilfe/gateway.mjs + W112-B Transpo
     expect(r.ok).toBe(true);
     expect(r.modell).toEqual({
       status: "fertig",
+      quelle: "gemini",
       text: "Zum Einstempeln den Bereich Heute nutzen.",
-      kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true },
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true },
     });
     expect(aufrufe).toHaveLength(1);
     expect(aufrufe[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");

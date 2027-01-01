@@ -36,6 +36,46 @@ const SPERREN_STANDARD = Object.freeze({
   SELBSTBUCHUNG_FREIGEGEBEN: false,
 });
 
+const GRENKE_PROFIL_STANDARD = Object.freeze({
+  profilId: "grenke-business-einzelunternehmen",
+  bankName: "GRENKE BANK AG",
+  kanal: "ebics_3_0",
+  unbestaetigt: true,
+  liveZulaessig: false,
+  profilVollstaendig: false,
+  bestaetigt: false,
+  fehlendeParameter: Object.freeze([
+    "hostUrl",
+    "hostId",
+    "customerId",
+    "partnerId",
+    "userId",
+    "glaeubigerId",
+    "ibanMaskiert",
+    "bic",
+  ]),
+  unbestaetigteFelder: Object.freeze([]),
+  anzahlUnbestaetigteFelder: 15,
+  blocker: Object.freeze(["BANK_PARAMETER_UNBESTAETIGT"]),
+});
+
+const SIDECAR_BEREITSCHAFT_STANDARD = Object.freeze({
+  konfiguriert: false,
+  bereit: false,
+  status: "nicht_konfiguriert",
+  modus: "aus",
+  host: null,
+  istLoopback: false,
+  treiberVertragOk: false,
+  treiberId: null,
+  tokenHinterlegt: false,
+  produktivGesperrt: true,
+  liveUebertragungErlaubt: false,
+  unterstuetzteAbrufArten: Object.freeze(["C52", "C53", "C54", "CRZ", "HAC", "PTK"]),
+  blocker: Object.freeze(["SIDECAR_URL_FEHLT"]),
+  hinweis: "Kein Bank-Sidecar konfiguriert. Fail-closed deaktiviert.",
+});
+
 const FREIGABEN_STANDARD = Object.freeze({
   technisch: [
     { id: "tech-bank-adapter", bezeichnung: "Bank-/EBICS-Adapter & Parser (PR #920 / #921)", status: "offen" },
@@ -58,6 +98,10 @@ const STATUS_LABEL = {
   geschlossen: "Geschlossen",
   unbestaetigt: "Unbestätigt",
   test_bereit: "Testbereit",
+  nicht_konfiguriert: "Nicht konfiguriert",
+  konfig_fehler: "Konfigurationsfehler",
+  gesperrt: "Gesperrt",
+  deaktiviert: "Deaktiviert",
   pruefen: "Prüfen",
   vorschau_gesperrt: "Vorschau (gesperrt)",
   zugeordnet: "Zugeordnet",
@@ -71,6 +115,10 @@ const STATUS_TON = {
   geschlossen: "ok",
   unbestaetigt: "neutral",
   test_bereit: "accent",
+  nicht_konfiguriert: "neutral",
+  konfig_fehler: "danger",
+  gesperrt: "warn",
+  deaktiviert: "neutral",
   pruefen: "danger",
   vorschau_gesperrt: "neutral",
   zugeordnet: "ok",
@@ -118,6 +166,8 @@ function standardZustand(rechnungen = []) {
       liveUebertragungErlaubt: false,
       parserVerfuegbar: false,
     },
+    grenkeProfilStatus: GRENKE_PROFIL_STANDARD,
+    sidecarBereitschaft: SIDECAR_BEREITSCHAFT_STANDARD,
     sperren: SPERREN_STANDARD,
     freigaben: FREIGABEN_STANDARD,
     maxXmlBytes: XML_MAX_BYTES,
@@ -202,6 +252,15 @@ export function BankAbgleichKarte({
   const ziele = Array.isArray(daten.zuordnungsZiele) ? daten.zuordnungsZiele : [];
   const sperren = daten.sperren || daten.bankanbindung?.sperren || SPERREN_STANDARD;
   const anbindung = daten.bankanbindung || standardZustand().bankanbindung;
+  const grenkeProfil = daten.grenkeProfilStatus || GRENKE_PROFIL_STANDARD;
+  const sidecar = daten.sidecarBereitschaft || SIDECAR_BEREITSCHAFT_STANDARD;
+  const fehlendeBankParameter = Array.isArray(grenkeProfil.fehlendeParameter) ? grenkeProfil.fehlendeParameter : [];
+  const sidecarAbrufArten = Array.isArray(sidecar.unterstuetzteAbrufArten) && sidecar.unterstuetzteAbrufArten.length > 0
+    ? sidecar.unterstuetzteAbrufArten
+    : SIDECAR_BEREITSCHAFT_STANDARD.unterstuetzteAbrufArten;
+  const anzahlUnbestaetigteFelder = Number.isInteger(grenkeProfil.anzahlUnbestaetigteFelder)
+    ? grenkeProfil.anzahlUnbestaetigteFelder
+    : (Array.isArray(grenkeProfil.unbestaetigteFelder) ? grenkeProfil.unbestaetigteFelder.length : 0);
   const freigaben = daten.freigaben || FREIGABEN_STANDARD;
   const zusammen = daten.rechnungen?.zusammenfassung || standardZustand().rechnungen.zusammenfassung;
   const einzuege = daten.einzuege || { eingereicht: [], ausstehend: [], gesamtEuro: 0 };
@@ -412,7 +471,47 @@ export function BankAbgleichKarte({
               {daten.letzterBankabruf?.quelle || "Keine Live-Verbindung aktiv"}
             </span>
           </div>
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">GRENKE-Bankprofil (nur lesend)</span>
+            <span className="c15-bank-kachel-wert">
+              {grenkeProfil.unbestaetigt !== false ? "Unbestätigt" : "Bestätigt (Live gesperrt)"}
+            </span>
+            <span className="c15-bank-kachel-sub">
+              {`Live-Zulässigkeit: ${grenkeProfil.liveZulaessig === true ? "prüfen" : "gesperrt"} · ${fehlendeBankParameter.length} fehlende Parameter · ${anzahlUnbestaetigteFelder} unbestätigte Felder`}
+            </span>
+          </div>
+          <div className="c15-bank-kachel">
+            <span className="c15-bank-kachel-label">Bank-Sidecar-Bereitschaft</span>
+            <span className="c15-bank-kachel-wert">
+              {labelFuer(sidecar.status || "nicht_konfiguriert")}
+            </span>
+            <span className="c15-bank-kachel-sub">
+              {`Modus: ${sidecar.modus || "aus"} · Produktiv: ${sidecar.produktivGesperrt !== false ? "gesperrt" : "prüfen"}${sidecar.host ? ` · Ziel: ${sidecar.host}` : " · Kein Sidecar-Endpunkt gesetzt"}`}
+            </span>
+          </div>
         </div>
+        <div className="c15-bank-sperren" role="group" aria-label="Profil- und Sidecar-Status">
+          <Pill tone={grenkeProfil.unbestaetigt !== false ? "neutral" : "accent"}>
+            {`GRENKE-Profil: ${grenkeProfil.unbestaetigt !== false ? "unbestätigt" : "bestätigt"}`}
+          </Pill>
+          <Pill tone={grenkeProfil.liveZulaessig === true ? "danger" : "ok"}>
+            {`liveZulaessig: ${grenkeProfil.liveZulaessig === true ? "true" : "false"}`}
+          </Pill>
+          <Pill tone={tonFuer(sidecar.status || "nicht_konfiguriert")}>
+            {`Sidecar: ${labelFuer(sidecar.status || "nicht_konfiguriert")}`}
+          </Pill>
+          <Pill tone="neutral">
+            {`Abrufarten: ${sidecarAbrufArten.join(", ")}`}
+          </Pill>
+        </div>
+        {fehlendeBankParameter.length > 0 && (
+          <p className="c15-bank-hinweis">
+            {`Offene bankseitige GRENKE-Parameter: ${fehlendeBankParameter.join(", ")}. Es sind keine echten Zugangsdaten hinterlegt.`}
+          </p>
+        )}
+        {sidecar.hinweis && (
+          <p className="c15-bank-hinweis">{sidecar.hinweis}</p>
+        )}
         <div className="c15-bank-sperren" role="group" aria-label="Harte Zahlungssperren">
           {Object.entries(sperren).map(([name, aktiv]) => (
             <Pill key={name} tone={aktiv ? "danger" : "ok"}>
