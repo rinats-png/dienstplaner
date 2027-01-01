@@ -905,7 +905,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     if (passendeQuals.length) { punkte += 45 * passendeQuals.length;
       gruende.push(`bringt ${passendeQuals.map((q) => (qualById.get(q) || {}).kurz).join(", ")}`); }
     /* W11/P0-C: Additives Ranking aus Branchenmodul-Qualifikationen (Pflege, Maschine, Posten, Funktionsbereich). */
-    const modQual = modulQualScore(m, p, d, da, { qualGueltig: fpQualGueltig, heute: heuteTag, aktiv: aktivErsatz });
+    const modQual = modulQualScore(m, p, d, da, { qualGueltig: fpQualGueltig, heute: d, aktiv: aktivErsatz });
     if (modQual.punkte) { punkte += modQual.punkte; for (const mg of modQual.gruende) gruende.push(mg); }
     /* Ohne Ist-Daten (Rollenschutz) gibt es kein Konto — dann keine Aussage dazu. */
     const relKto = typeof kto === "number" && Number.isFinite(kto) && Number.isFinite(median) ? kto - median : null;

@@ -1028,7 +1028,7 @@ describe("§ 10.10 Geplante Dienste im Januar 2027 (kein Abschneiden, Zuordnung,
     expect(termine.some((t) => t.datum === "2027-02-01")).toBe(true);
   });
 
-  it("prüft Qualifikationsablauf 2027-01-10 am Stichtag und dokumentiert heute()-Bezug in besetzung/harteSperre", () => {
+  it("prüft Qualifikationsablauf 2027-01-10 zum Schichtdatum (Betreiberentscheidung 01.01.2027): besetzung/harteSperre rechnen gegen den Einsatztag d, nicht gegen heute()", () => {
     const daF = { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: 1, mindestQual: { q1: 1 } };
     const p1 = person("p1", {
       qualifikationen: ["q1"],
@@ -1057,25 +1057,35 @@ describe("§ 10.10 Geplante Dienste im Januar 2027 (kein Abschneiden, Zuordnung,
       expect(bef11.some((b) => b.regel === "qualifikationGesetzlich" || b.regel === "qualifikationBetrieblich")).toBe(true);
     });
 
-    /* Ist-Befund (dokumentiert in JAHRESWECHSEL-2026-2027-BEFUND.md):
-       1) Am 2026-12-31 prüfen besetzung() (engine/plan.mjs:355/1424) und harteSperre (fachpruefung.mjs:802)
-          gegen k.heute ("2026-12-31") statt gegen den Einsatztag d ("2027-01-15").
-       2) Der WeakMap-Cache cache(m).bes in engine/plan.mjs:339 ist nicht nach heute() geschlüsselt:
-          dasselbe Objekt m liefert nach Tageswechsel über Mitternacht den gecachten Stand des Vortages. */
+    /* Betreiberentscheidung 01.01.2027 (P0-Zusatzauftrag § 5): Für die Bewertung einer konkreten geplanten Schicht gilt die
+       Qualifikation zum Zeitpunkt dieser Schicht. Heute 2026-12-31, Nachweis gültig bis 2027-01-10, Schicht 2027-01-15:
+       die Person zählt für die Mindestqualifikation dieser Schicht NICHT (besetzung() und harteSperre rechnen gegen d, nicht gegen heute()).
+       Vorher (Ist-Befund JAHRESWECHSEL-2026-2027-BEFUND.md) rechneten beide gegen k.heute bzw. heute() und ließen die Schicht fälschlich als qualifiziert gelten. */
     mitTagesdatum("2026-12-31", () => {
       const m31 = structuredClone(m);
-      expect(besetzung(m31, "2027-01-15").F.qualFehlt).toBe(false);
+      expect(besetzung(m31, "2027-01-15").F.qualFehlt).toBe(true);
       const bef31 = einteilungsBefunde(m31, m31.personen[0], daF, "2027-01-15", {
         dienstAm: () => null,
         alleinOhnePartner: () => false,
         heute: "2026-12-31",
       });
-      expect(bef31.some((b) => b.regel === "qualifikationGesetzlich" || b.regel === "qualifikationBetrieblich")).toBe(false);
+      expect(bef31.some((b) => b.regel === "qualifikationGesetzlich" || b.regel === "qualifikationBetrieblich")).toBe(true);
     });
 
-    /* Nachweis WeakMap-Aktualisierung über Tages-/Jahreswechsel auf derselben Objektinstanz (P32-W07 behoben: cache(m).bes enthält heute()): */
+    /* Gegenstück: Schicht innerhalb der Gültigkeit (2027-01-10 ist der letzte gültige Tag) bleibt qualifiziert — auch bei abweichendem heute(). */
+    const mInnerhalb = betrieb({}, { "p1|2027-01-10": "F" }, [person("p1", { qualifikationen: ["q1"], qualNachweise: [{ qualId: "q1", ablauf: "2027-01-10" }] })], {
+      dienstarten: [daF],
+      qualifikationen: [{ id: "q1", name: "Pflichtschulung", gueltigMonate: 12, harteSperre: true, verbindlichkeit: "gesetzlich" }],
+    });
+    mitTagesdatum("2027-01-11", () => {
+      const mi = structuredClone(mInnerhalb);
+      expect(besetzung(mi, "2027-01-10").F.qualFehlt).toBe(false);
+      expect(besetzung(mi, "2027-01-11").F.qualFehlt).toBe(true);
+    });
+
+    /* Tageswechsel auf derselben Objektinstanz: das Ergebnis hängt am Schichtdatum, nicht am Tag der Abfrage (cache(m).bes ist nach d und heute() geschlüsselt). */
     const mCache = structuredClone(m);
-    expect(mitTagesdatum("2027-01-10", () => besetzung(mCache, "2027-01-15").F.qualFehlt)).toBe(false);
+    expect(mitTagesdatum("2027-01-10", () => besetzung(mCache, "2027-01-15").F.qualFehlt)).toBe(true);
     expect(mitTagesdatum("2027-01-11", () => besetzung(mCache, "2027-01-15").F.qualFehlt)).toBe(true);
   });
 });

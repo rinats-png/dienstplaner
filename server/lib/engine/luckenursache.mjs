@@ -125,7 +125,7 @@ export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenB
     if (!verbrauchen(budget)) { aus.unvollstaendig = true; break; }
     aus.geprueft++;
     /* Qualifikationslücke: nur Personen mit einer der fehlenden Qualifikationen können sie schließen. */
-    if (qualFehlt.length && !qualFehlt.some((q) => qualGueltig(m, p, q.qid))) { aus.ohneQualifikation++; continue; }
+    if (qualFehlt.length && !qualFehlt.some((q) => qualGueltig(m, p, q.qid, d))) { aus.ohneQualifikation++; continue; }
     const regeln = [...new Set(hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch: true }).filter(hindert).map((x) => String(x.entspricht || x.regel)))].sort(reihe);
     if (regeln.includes("vorgabeOffen")) aus.vorgabenUnvollstaendig = true;      // Vorgaben nicht vollständig geprüft
     if (!regeln.length) { aus.direkt++; continue; }

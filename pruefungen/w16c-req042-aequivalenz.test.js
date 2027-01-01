@@ -82,11 +82,14 @@ const GOLDEN_PLANER = Object.freeze({
   basis: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   partitioned: "51d3ac999ae8ab752b6aa289b4941ac0de62927a13b8b01d8fe408a594c7f145",
   nullproto: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
-  einheitenbedarf: "550d1a7ac0ee7f6e563598fe76f67e46c4b8108299deaaa80788230343540789",
-  posten: "216df19fa196af3baf984246e9f2ad8b97d692e6d3ed59ebbb6cd77857d4b893",
+  // Hash neu festgelegt 01.01.2027: Besetzung/Mindestqualifikation wird zum Schichtdatum bewertet (Betreiberentscheidung P0), nicht zum Tagesdatum.
+  einheitenbedarf: "b222f1f2800c4fe8239ea7fe2c8df004b020d23694d4f396259791162dffff9d",
+  // Hash neu festgelegt 01.01.2027 (Qualifikation zum Schichtdatum, s. einheitenbedarf).
+  posten: "028455f67028497a300f69f903644130cb36135c9c929dda2e6e0cb7a021c5fc",
   vorgaben: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   erfassung_empty: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
-  erfassung_dense: "e7435aa01ecc4211c8acf2a2b969ff7933de1721eb0fe7c8309402fe61a4c550",
+  // Hash neu festgelegt 01.01.2027 (Qualifikation zum Schichtdatum, s. einheitenbedarf).
+  erfassung_dense: "fbe7b94b653d68d87dcbd12fdeef3808d416a2f26505f169d950af2c3c554b54",
   anheftung: "1cb131f581cb7e119602fd778ead86aa4985a7a3c5818b9b25eb6804ce91129a",
 });
 
