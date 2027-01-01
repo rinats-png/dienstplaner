@@ -99,7 +99,7 @@ const Z5_TEXT_SHA = {
   "preise.html": "c53acd42520acc7182f109d5f001fa27c08f23b189d5976376c11cf90f9a6732",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
   "branchen.html": "db1bf82381c3084272d731cbf9fa51b7b18085753bb0d2fbc0fe7627a49a3cc1",
-  "faq.html": "5975a591b1d541cdab9e92b0a825877d9a33cac2d3f1f75d518331b2cba83bdc",
+  "faq.html": "8c442afcb72457e329e41e246a62532414e6ffd010242fe10fae766b48d35ac9",
   "404.html": "8e6e728abda66d4684c495974eb2d3cf3b1c722db3f54b11d4230b3c8e38909e",
 };
 const RECHNER = {
