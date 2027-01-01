@@ -109,6 +109,13 @@ services:
     # verlangsamen). Der Wert muss zu deploy.resources.limits.memory passen.
     memswap_limit: 2048m
 
+    # O-2 (Defense-in-Depth): Core-Dumps im Container auf 0 begrenzen.
+    # Ersetzt nicht die Host-Härtung (Swap, sysctl, daemon.json) auf srv-prod-01.
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/gesund').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

@@ -24,15 +24,39 @@ export const PRAEFIX = "rueckmeldung:";
 export const rueckmeldungSchluessel = (raum, mandantId) => `${PRAEFIX}${raum}:${mandantId}`;
 
 const liste = (w) => (Array.isArray(w) ? w : []);
+const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+const tagGueltig = (t) => typeof t === "string" && TAG_RE.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 const tagPlus = (tag, n) => new Date(Date.parse(`${tag}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** Pilotbeginn, auf den sich die Phasen beziehen: laufender Pilot, sonst ein vor Kurzem beendeter. Ohne Pilot null. */
 export function pilotBeginn(m, heute) {
+  if (!tagGueltig(heute)) return null;
   const pg = (m && m.preisgestaltung) || {};
   if (pilotAktiv(m)) return pg.pilot.seit;
-  const kurz = liste(pg.pilotHistorie).filter((h) => h && typeof h.seit === "string" && typeof h.bis === "string"
+  const kurz = liste(pg.pilotHistorie).filter((h) => h && tagGueltig(h.seit) && tagGueltig(h.bis)
     && tagPlus(h.bis, NACHLAUF_TAGE) >= heute).sort((a, b) => a.bis.localeCompare(b.bis)).at(-1);
   return kurz ? kurz.seit : null;
+}
+
+/**
+ * Einheitliche Lesesicht auf den Pilotstart eines Betriebs (ID 63).
+ * Einzige Quelle ist `preisgestaltung.pilot.seit`; startet nie neu und speichert nichts.
+ * @param {any} m Betrieb
+ * @returns {{ aktiv: boolean, seit: string|null, bereitsGestartet: boolean }}
+ */
+export function pilotStartInfo(m) {
+  const pg = (m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object")
+    ? m.preisgestaltung : {};
+  if (pilotAktiv(m)) {
+    return { aktiv: true, seit: pg.pilot.seit, bereitsGestartet: true };
+  }
+  const hist = liste(pg.pilotHistorie).filter((h) => h && tagGueltig(h.seit));
+  if (hist.length > 0) {
+    const letzte = [...hist].sort((a, b) => String(a.seit).localeCompare(String(b.seit))).at(-1);
+    return { aktiv: false, seit: letzte.seit, bereitsGestartet: true };
+  }
+  return { aktiv: false, seit: null, bereitsGestartet: false };
 }
 
 /** Die Phasen aus Sicht einer Person: erreicht, abgegeben, und welche gerade erinnert wird (die zuletzt erreichte). */

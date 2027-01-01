@@ -38,10 +38,10 @@ export function vertragsendeFristen(vertragsendeAm, heute) {
 }
 
 /**
- * BE18/19/21: Anzeige für den aktuellen Kündigungsvorgang. Die Fassung
- * von Nr. 70 bleibt als historischer Vergleich erhalten. Keine Zugriffs-
- * oder Versandentscheidung. Nur bereits bestätigte Verlängerungstage
- * eines einzelnen Vorgangs übergeben, niemals die beantragte Dauer.
+ * BE18/19/21: Anzeige für den aktuellen Kündigungsvorgang (übernommen aus Codex W3 62ee1de1f).
+ * Die Fassung von Nr. 70 bleibt als historischer Vergleich erhalten. Keine Zugriffs- oder
+ * Versandentscheidung. Nur bereits bestätigte Verlängerungstage eines einzelnen Vorgangs
+ * übergeben, niemals die beantragte Dauer.
  * @param {{vertragsendeAm: string, kuendigungAm?: string|null}} vertrag
  * @param {number} [genehmigteTage]
  */

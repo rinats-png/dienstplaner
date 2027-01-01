@@ -32,6 +32,10 @@ import {
 export const VERTRAG_FORMAT = 1;
 export const VERTRAG_FORMAT_ERWEITERT = 2;
 export const VERTRAG_FORMAT_RICHTLINIE = 3;
+export const VERTRAG_FORMAT_EXPORTVERLAENGERUNG = 4;
+export const EXPORT_VERLAENGERUNG_MAX_TAGE = 14;
+export const EXPORT_VERLAENGERUNG_STATUS = Object.freeze(["gekuendigt", "vertragsende", "abwicklung"]);
+export const VERTRAG_EXPORT_AKTIV_STATUS = Object.freeze(["gekuendigt", "vertragsende", "abwicklung", "pruefung"]);
 export const VERTRAG_STATUS = Object.freeze(["testbetrieb", "aktiv", "gekuendigt", "vertragsende", "abwicklung", "pruefung", "abgeschlossen"]);
 export const VERTRAG_ZUSATZ_STATUS = Object.freeze(["entwurf", "pausiert"]);
 export const VERTRAG_STATUS_ALLE = Object.freeze(["entwurf", "testbetrieb", "aktiv", "pausiert", "gekuendigt", "vertragsende", "abwicklung", "pruefung", "abgeschlossen"]);
@@ -58,6 +62,12 @@ const OBJEKT_KENNUNG = /^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const EINTRAG_ARTEN = Object.freeze(["status", "kennung", "gruendung"]);
 const EINTRAG_ARTEN_V3 = Object.freeze(["status", "kennung", "gruendung", "richtlinie"]);
+const EINTRAG_ARTEN_V4 = Object.freeze(["status", "kennung", "gruendung", "richtlinie", "exportverlaengerung"]);
+const VORGANG_ID_RE = /^k-[1-9]\d*-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}$/;
+const EXPORT_VERLAENGERUNG_SCHLUESSEL = [
+  "vorgangId", "kuendigungAm", "vertragsendeAm", "tage", "genehmigtAm", "durch", "grund",
+  "zugriffNurLesenExport", "keineAktivierung", "keineGebuehr", "keineAutomatischeVollausgabe",
+];
 const PILOT_RICHTLINIE_SCHLUESSEL = new Set([
   "fassung",
   "mandantId",
@@ -104,12 +114,15 @@ const vermerkGueltig = (v) => typeof v === "string" && v.trim().length >= 5 && v
 const SCHLUESSEL_V1 = ["format", "raum", "mandantId", "status", "vertragsbeginn", "kuendigungAm", "vertragsendeAm", "exportAm", "pruefungAm", "abgeschlossenAm", "kaufmaennischeRef", "historie"];
 const SCHLUESSEL_V2 = [...SCHLUESSEL_V1, "pausiertAm", "gruendungInVorbereitung", "kundenId", "vertragsId"];
 const SCHLUESSEL_V3 = [...SCHLUESSEL_V2, "pilotRichtlinie"];
+const SCHLUESSEL_V4 = [...SCHLUESSEL_V3, "exportVerlaengerung"];
 const EINTRAG_V1 = ["nr", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "vorher", "hash"];
 const EINTRAG_V2 = ["nr", "art", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "kundenId", "vertragsId", "gruendungInVorbereitung", "vorher", "hash"];
 const EINTRAG_V3 = ["nr", "art", "von", "nach", "am", "durch", "vermerk", "beginn", "ende", "ref", "kundenId", "vertragsId", "gruendungInVorbereitung", "pilotRichtlinie", "vorher", "hash"];
+const EINTRAG_V4 = [...EINTRAG_V3, "exportVerlaengerung"];
 const gleich = (o, soll) => Object.keys(o).sort().join() === [...soll].sort().join();
 const istEintragV2 = (e) => objekt(e) && Object.hasOwn(e, "art");
 const istEintragV3 = (e) => objekt(e) && Object.hasOwn(e, "pilotRichtlinie");
+const istEintragV4 = (e) => objekt(e) && Object.hasOwn(e, "exportVerlaengerung");
 
 const VERBOTENE_GEHEIM_FELDER = new Set(["passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token"]);
 const MAX_GEHEIM_PRUEF_TIEFE = 16;
@@ -246,9 +259,53 @@ function ableitenV3(historie) {
   }
   return z;
 }
+function ableitenV4(historie) {
+  const z = { ...ableitenV3(historie), exportVerlaengerung: null };
+  for (const e of historie) {
+    const art = istEintragV2(e) ? e.art : "status";
+    if (art === "status" && e.nach === "aktiv" && e.von === "gekuendigt") {
+      z.exportVerlaengerung = null;
+    } else if (istEintragV4(e) && e.art === "exportverlaengerung") {
+      z.exportVerlaengerung = e.exportVerlaengerung;
+    }
+  }
+  return z;
+}
 const mitFeldernV1 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT, raum, mandantId, ...ableitenV1(historie), historie });
 const mitFeldernV2 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT_ERWEITERT, raum, mandantId, ...ableitenV2(historie), historie });
 const mitFeldernV3 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT_RICHTLINIE, raum, mandantId, ...ableitenV3(historie), historie });
+const mitFeldernV4 = (raum, mandantId, historie) => ({ format: VERTRAG_FORMAT_EXPORTVERLAENGERUNG, raum, mandantId, ...ableitenV4(historie), historie });
+
+function exportVerlaengerungObjektGueltig(ev) {
+  if (!objekt(ev) || !gleich(ev, EXPORT_VERLAENGERUNG_SCHLUESSEL)) return false;
+  if (typeof ev.vorgangId !== "string" || !VORGANG_ID_RE.test(ev.vorgangId)) return false;
+  if (!tagGueltig(ev.kuendigungAm) || !tagGueltig(ev.vertragsendeAm) || ev.kuendigungAm > ev.vertragsendeAm) return false;
+  if (!Number.isInteger(ev.tage) || ev.tage < 0 || ev.tage > EXPORT_VERLAENGERUNG_MAX_TAGE) return false;
+  if (!tagGueltig(ev.genehmigtAm) || typeof ev.durch !== "string" || !DURCH.test(ev.durch)) return false;
+  if (!vermerkGueltig(ev.grund)) return false;
+  if (ev.zugriffNurLesenExport !== true || ev.keineAktivierung !== true || ev.keineGebuehr !== true || ev.keineAutomatischeVollausgabe !== true) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Eindeutige Kennung des aktuellen aktiven Kündigungsvorgangs (trennt auch wiederholte Kündigungen am selben Tag).
+ * @param {any} v @returns {string|null}
+ */
+export function kuendigungsVorgangId(v) {
+  if (!objekt(v) || !Array.isArray(v.historie) || !VERTRAG_EXPORT_AKTIV_STATUS.includes(v.status)) return null;
+  if (!tagGueltig(v.kuendigungAm) || !tagGueltig(v.vertragsendeAm)) return null;
+  let letzter = null;
+  for (const e of v.historie) {
+    if (!objekt(e)) continue;
+    const art = istEintragV2(e) ? e.art : "status";
+    if (art === "status" && e.nach === "gekuendigt") letzter = e;
+    if (art === "status" && e.nach === "aktiv" && e.von === "gekuendigt") letzter = null;
+  }
+  if (!letzter || letzter.am !== v.kuendigungAm || letzter.ende !== v.vertragsendeAm) return null;
+  return `k-${letzter.nr}-${letzter.am}-${letzter.ende}`;
+}
 
 function kennungWertPruefen(wert, pruefer, feldname) {
   if (wert === undefined || wert === null) return { ok: true, wert: null };
@@ -344,6 +401,18 @@ export function statusWechseln(v, a) {
     ende = a.vertragsendeAm;
   }
   if (a.nach === "vertragsende" && (!tagGueltig(v.vertragsendeAm) || a.am < v.vertragsendeAm)) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht; der Übergang darf nicht davor datiert sein.");
+  if (v.format === VERTRAG_FORMAT_EXPORTVERLAENGERUNG) {
+    const ext = (a.nach === "aktiv" && v.status === "gekuendigt") ? null : (v.exportVerlaengerung ?? null);
+    const e0 = {
+      nr: v.historie.length + 1, art: "status", von: v.status, nach: a.nach, am: a.am, durch: a.durch,
+      vermerk: a.vermerk ? a.vermerk.trim() : null, beginn, ende,
+      ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+      gruendungInVorbereitung: v.gruendungInVorbereitung === true, pilotRichtlinie: v.pilotRichtlinie ?? null,
+      exportVerlaengerung: ext, vorher: letzte.hash,
+    };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV4(v.raum, v.mandantId, historie) };
+  }
   if (v.format === VERTRAG_FORMAT_RICHTLINIE) {
     const e0 = {
       nr: v.historie.length + 1, art: "status", von: v.status, nach: a.nach, am: a.am, durch: a.durch,
@@ -398,6 +467,17 @@ export function kennungenAktualisieren(v, a) {
   if (kundenP.wert !== (v.kundenId ?? null)) geaendert.push("kundenId");
   if (vertragsP.wert !== (v.vertragsId ?? null)) geaendert.push("vertragsId");
   if (!geaendert.length) return absage("UNVERAENDERT", "Keine Kennung hat sich geändert.");
+  if (v.format === VERTRAG_FORMAT_EXPORTVERLAENGERUNG) {
+    const e0 = {
+      nr: v.historie.length + 1, art: "kennung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+      vermerk: a.vermerk.trim(), beginn: null, ende: null,
+      ref: refP.wert, kundenId: kundenP.wert, vertragsId: vertragsP.wert,
+      gruendungInVorbereitung: v.gruendungInVorbereitung === true, pilotRichtlinie: v.pilotRichtlinie ?? null,
+      exportVerlaengerung: v.exportVerlaengerung ?? null, vorher: letzte.hash,
+    };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV4(v.raum, v.mandantId, historie), geaendert };
+  }
   if (v.format === VERTRAG_FORMAT_RICHTLINIE) {
     const e0 = {
       nr: v.historie.length + 1, art: "kennung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
@@ -437,6 +517,17 @@ export function gruendungSetzen(v, a) {
   if (a.gruendungInVorbereitung === aktuell) return absage("UNVERAENDERT", "Der Status gruendungInVorbereitung ist unverändert.");
   if (a.gruendungInVorbereitung === true && v.status === "aktiv")
     return absage("GRUENDUNG_IN_VORBEREITUNG", "Ein aktiver Vertrag kann nicht auf Gründung in Vorbereitung gesetzt werden; zuerst pausieren.", 409);
+  if (v.format === VERTRAG_FORMAT_EXPORTVERLAENGERUNG) {
+    const e0 = {
+      nr: v.historie.length + 1, art: "gruendung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+      vermerk: a.vermerk.trim(), beginn: null, ende: null,
+      ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+      gruendungInVorbereitung: a.gruendungInVorbereitung, pilotRichtlinie: v.pilotRichtlinie ?? null,
+      exportVerlaengerung: v.exportVerlaengerung ?? null, vorher: letzte.hash,
+    };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV4(v.raum, v.mandantId, historie) };
+  }
   if (v.format === VERTRAG_FORMAT_RICHTLINIE) {
     const e0 = {
       nr: v.historie.length + 1, art: "gruendung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
@@ -475,6 +566,17 @@ export function pilotRichtlinieSetzen(v, a) {
   if (kanonisch(v.pilotRichtlinie ?? null) === kanonisch(pr.pilotRichtlinie)) {
     return absage("UNVERAENDERT", "Die Pilot-Richtlinie ist unverändert.");
   }
+  if (v.format === VERTRAG_FORMAT_EXPORTVERLAENGERUNG) {
+    const e0 = {
+      nr: v.historie.length + 1, art: "richtlinie", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+      vermerk: a.vermerk.trim(), beginn: null, ende: null,
+      ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+      gruendungInVorbereitung: v.gruendungInVorbereitung === true, pilotRichtlinie: pr.pilotRichtlinie,
+      exportVerlaengerung: v.exportVerlaengerung ?? null, vorher: letzte.hash,
+    };
+    const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+    return { ok: true, vertrag: mitFeldernV4(v.raum, v.mandantId, historie) };
+  }
   const e0 = {
     nr: v.historie.length + 1, art: "richtlinie", von: v.status, nach: v.status, am: a.am, durch: a.durch,
     vermerk: a.vermerk.trim(), beginn: null, ende: null,
@@ -483,6 +585,119 @@ export function pilotRichtlinieSetzen(v, a) {
   };
   const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
   return { ok: true, vertrag: mitFeldernV3(v.raum, v.mandantId, historie) };
+}
+
+/**
+ * BE-18/19: Einmalige, begründete Exportverlängerung (0–14 ganze Tage) mit personenbezogener
+ * Betreiber-Entscheidung in der Hashkette (Format 4).
+ * Streng auf Lesen + Export begrenzt: keine neue Aktivierung, keine Gebühr, keine automatische Vollausgabe.
+ * @param {any} v
+ * @param {{tage: number, grund: string, vorgangId?: string, am: string, heute: string, durch: string, vermerk?: string}} a
+ */
+export function exportVerlaengerungSetzen(v, a) {
+  if (!vertragPruefen(v).ok) return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (!a || !objekt(a)) return absage("ANGABEN", "Die Angaben fehlen.", 400);
+  if (!EXPORT_VERLAENGERUNG_STATUS.includes(v.status)) {
+    return absage("KEINE_KUENDIGUNG", `Exportverlängerung ist im Status „${v.status}“ nicht zulässig.`, 409);
+  }
+  const vorgangId = kuendigungsVorgangId(v);
+  if (!vorgangId) return absage("KEINE_KUENDIGUNG", "Es liegt kein gültiger aktiver Kündigungsvorgang vor.", 409);
+  if (a.vorgangId !== undefined && a.vorgangId !== null && a.vorgangId !== vorgangId) {
+    return absage("VORGANG_ABWEICHUNG", "Die angegebene Kündigungsvorgangskennung passt nicht zum aktuellen Vorgang.", 409);
+  }
+  /* Einmalige Entscheidung je Kündigungsvorgang (auch bei 0 Tagen endgültig entschieden). */
+  const bereitsEntschieden = v.historie.some((e) => istEintragV4(e) && e.art === "exportverlaengerung"
+    && e.exportVerlaengerung && e.exportVerlaengerung.vorgangId === vorgangId);
+  if (bereitsEntschieden || (v.exportVerlaengerung && v.exportVerlaengerung.vorgangId === vorgangId)) {
+    return absage("VERLAENGERUNG_BEREITS_ENTSCHIEDEN", "Für diesen Kündigungsvorgang wurde die einmalige Exportverlängerung bereits entschieden.", 409);
+  }
+  if (typeof a.durch !== "string" || !DURCH.test(a.durch)) return absage("DURCH", "Die Kennung des Betreibers fehlt.", 400);
+  if (!Number.isInteger(a.tage) || a.tage < 0 || a.tage > EXPORT_VERLAENGERUNG_MAX_TAGE) {
+    return absage("VERLAENGERUNG_TAGE", `Exportverlängerung: nur ganze Tage von 0 bis ${EXPORT_VERLAENGERUNG_MAX_TAGE}.`, 422);
+  }
+  const letzte = v.historie[v.historie.length - 1];
+  if (!tagGueltig(a.am) || !tagGueltig(a.heute) || a.am > a.heute || a.am < letzte.am) {
+    return absage("DATUM", "Datum: gültig, nicht in der Zukunft, nicht vor dem letzten Eintrag.", 422);
+  }
+  if (!vermerkGueltig(a.grund)) {
+    return absage("VERMERK", "Die Exportverlängerung verlangt eine Begründung (5 bis 200 Zeichen, keine Adressen oder Personenangaben).", 422);
+  }
+  const vermerk = a.vermerk === undefined || a.vermerk === null ? a.grund.trim() : a.vermerk;
+  if (!vermerkGueltig(vermerk)) {
+    return absage("VERMERK", "Vermerk: 5 bis 200 Zeichen, keine Adressen oder Personenangaben.", 422);
+  }
+  const exportVerlaengerung = {
+    vorgangId,
+    kuendigungAm: v.kuendigungAm,
+    vertragsendeAm: v.vertragsendeAm,
+    tage: a.tage,
+    genehmigtAm: a.am,
+    durch: a.durch,
+    grund: a.grund.trim(),
+    zugriffNurLesenExport: true,
+    keineAktivierung: true,
+    keineGebuehr: true,
+    keineAutomatischeVollausgabe: true,
+  };
+  const e0 = {
+    nr: v.historie.length + 1, art: "exportverlaengerung", von: v.status, nach: v.status, am: a.am, durch: a.durch,
+    vermerk: vermerk.trim(), beginn: null, ende: null,
+    ref: v.kaufmaennischeRef ?? null, kundenId: v.kundenId ?? null, vertragsId: v.vertragsId ?? null,
+    gruendungInVorbereitung: v.gruendungInVorbereitung === true, pilotRichtlinie: v.pilotRichtlinie ?? null,
+    exportVerlaengerung, vorher: letzte.hash,
+  };
+  const historie = [...v.historie, { ...e0, hash: hashEintrag(e0) }];
+  return { ok: true, vertrag: mitFeldernV4(v.raum, v.mandantId, historie), exportVerlaengerung };
+}
+
+/**
+ * Liefert ausschließlich bestätigte Verlängerungstage (0–14) des aktuellen, unversehrten Kündigungsvorgangs.
+ * Fail-closed: Bei ungültigem Vertrag, fehlendem/abgewichenem Vorgang oder nach Abschluss → 0.
+ * @param {any} v @returns {number}
+ */
+export function genehmigteExportVerlaengerungTage(v) {
+  if (!objekt(v) || v.format !== VERTRAG_FORMAT_EXPORTVERLAENGERUNG) return 0;
+  if (!vertragPruefen(v).ok) return 0;
+  const vorgangId = kuendigungsVorgangId(v);
+  if (!vorgangId || !VERTRAG_EXPORT_AKTIV_STATUS.includes(v.status)) return 0;
+  const ev = v.exportVerlaengerung;
+  if (!exportVerlaengerungObjektGueltig(ev) || ev.vorgangId !== vorgangId) return 0;
+  return ev.tage;
+}
+
+/**
+ * Strenge Zugriffsbeschreibung für den verlängerten Exportzeitraum (BE-18/19).
+ * Keine neue Aktivierung, keine Gebühr, keine automatische Vollausgabe.
+ * @param {any} v @param {string} heute JJJJ-MM-TT
+ */
+export function exportVerlaengerungZugriff(v, heute) {
+  const tage = genehmigteExportVerlaengerungTage(v);
+  if (!tagGueltig(heute) || !objekt(v) || !tagGueltig(v.vertragsendeAm) || !VERTRAG_EXPORT_AKTIV_STATUS.includes(v.status)) {
+    return {
+      imVerlaengertenExport: false,
+      nurLesenUndExport: false,
+      schreibGesperrt: false,
+      neueAktivierungErlaubt: false,
+      gebuehrZulaessig: false,
+      automatischeVollausgabe: false,
+      genehmigteTage: 0,
+      exportEnde: null,
+    };
+  }
+  const endeMs = Date.parse(`${v.vertragsendeAm}T00:00:00Z`);
+  const regulaerEnde = new Date(endeMs + 30 * 86400000).toISOString().slice(0, 10);
+  const exportEnde = new Date(endeMs + (30 + tage) * 86400000).toISOString().slice(0, 10);
+  const imVerlaengertenExport = tage > 0 && heute > regulaerEnde && heute <= exportEnde;
+  return {
+    imVerlaengertenExport,
+    nurLesenUndExport: imVerlaengertenExport,
+    schreibGesperrt: imVerlaengertenExport,
+    neueAktivierungErlaubt: false,
+    gebuehrZulaessig: false,
+    automatischeVollausgabe: false,
+    genehmigteTage: tage,
+    exportEnde,
+  };
 }
 
 /**
@@ -670,6 +885,179 @@ export function vertragPruefen(v) {
     }
     if (!gesehenV3) return f("Aufbau");
     const soll = ableitenV3(v.historie);
+    for (const k of Object.keys(soll)) if (kanonisch(v[k]) !== kanonisch(soll[k])) return f(`Feld ${k}`);
+    if (v.gruendungInVorbereitung === true && v.status === "aktiv") return f("Gründung");
+    return { ok: true };
+  }
+  if (v.format === VERTRAG_FORMAT_EXPORTVERLAENGERUNG) {
+    if (!gleich(v, SCHLUESSEL_V4)) return f("Aufbau");
+    let vorher = NULL_HASH, von = null, vorTag = "", gesehenV2 = false, gesehenV3 = false, gesehenV4 = false;
+    let prevRef = null, prevKundenId = null, prevVertragsId = null, prevGruendung = false, prevPilot = null, prevExt = null;
+    let aktiverVorgangId = null, aktiverKuendAm = null, aktiverEndeAm = null;
+    const entschiedeneVorgaenge = new Set();
+    for (const [i, e] of v.historie.entries()) {
+      if (!objekt(e) || e.nr !== i + 1 || e.vorher !== vorher || e.hash !== hashEintrag(e)) return f(`Eintrag ${i + 1}`);
+      if (!tagGueltig(e.am) || e.am < vorTag || typeof e.durch !== "string" || !DURCH.test(e.durch) || !(e.vermerk === null || vermerkGueltig(e.vermerk))) return f(`Angaben ${i + 1}`);
+      if (!(e.beginn === null || tagGueltig(e.beginn)) || !(e.ende === null || tagGueltig(e.ende))) return f(`Daten ${i + 1}`);
+      if (gleich(e, EINTRAG_V1)) {
+        if (gesehenV2 || gesehenV3 || gesehenV4) return f(`Eintrag ${i + 1}`);
+        if (e.von !== von || !VERTRAG_STATUS.includes(e.nach) || !(e.ref === null || refGueltig(e.ref))) return f(`Eintrag ${i + 1}`);
+        if (i === 0 ? e.nach !== "testbetrieb" : !UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+        if (i === 0) prevRef = e.ref;
+        if (e.nach === "gekuendigt") { aktiverVorgangId = `k-${e.nr}-${e.am}-${e.ende}`; aktiverKuendAm = e.am; aktiverEndeAm = e.ende; }
+        if (e.nach === "aktiv" && e.von === "gekuendigt") { aktiverVorgangId = null; aktiverKuendAm = null; aktiverEndeAm = null; }
+      } else if (gleich(e, EINTRAG_V2)) {
+        if (gesehenV3 || gesehenV4) return f(`Eintrag ${i + 1}`);
+        gesehenV2 = true;
+        if (!EINTRAG_ARTEN.includes(e.art)) return f(`Art ${i + 1}`);
+        if (!(e.ref === null || refGueltig(e.ref)) || !(e.kundenId === null || objektKennungGueltig(e.kundenId)) || !(e.vertragsId === null || objektKennungGueltig(e.vertragsId)))
+          return f(`Daten ${i + 1}`);
+        if (typeof e.gruendungInVorbereitung !== "boolean") return f(`Daten ${i + 1}`);
+        if (e.art === "status") {
+          if (e.von !== von || !VERTRAG_STATUS_ALLE.includes(e.nach)) return f(`Eintrag ${i + 1}`);
+          if (i === 0) {
+            if (!VERTRAG_START_STATUS.includes(e.nach)) return f(`Übergang ${i + 1}`);
+          } else {
+            if (!UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+            if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId || e.gruendungInVorbereitung !== prevGruendung) return f(`Daten ${i + 1}`);
+          }
+          if (e.nach === "abgeschlossen" && !vermerkGueltig(e.vermerk)) return f(`Angaben ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+          if (e.nach === "gekuendigt") { aktiverVorgangId = `k-${e.nr}-${e.am}-${e.ende}`; aktiverKuendAm = e.am; aktiverEndeAm = e.ende; }
+          if (e.nach === "aktiv" && e.von === "gekuendigt") { aktiverVorgangId = null; aktiverKuendAm = null; aktiverEndeAm = null; }
+        } else if (e.art === "kennung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.gruendungInVorbereitung !== prevGruendung) return f(`Daten ${i + 1}`);
+          if (e.ref === prevRef && e.kundenId === prevKundenId && e.vertragsId === prevVertragsId) return f(`Daten ${i + 1}`);
+        } else {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId || e.gruendungInVorbereitung === prevGruendung)
+            return f(`Daten ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        }
+        prevRef = e.ref; prevKundenId = e.kundenId; prevVertragsId = e.vertragsId; prevGruendung = e.gruendungInVorbereitung;
+      } else if (gleich(e, EINTRAG_V3)) {
+        if (gesehenV4) return f(`Eintrag ${i + 1}`);
+        gesehenV3 = true;
+        if (!EINTRAG_ARTEN_V3.includes(e.art)) return f(`Art ${i + 1}`);
+        if (!(e.ref === null || refGueltig(e.ref)) || !(e.kundenId === null || objektKennungGueltig(e.kundenId)) || !(e.vertragsId === null || objektKennungGueltig(e.vertragsId)))
+          return f(`Daten ${i + 1}`);
+        if (typeof e.gruendungInVorbereitung !== "boolean") return f(`Daten ${i + 1}`);
+        if (e.pilotRichtlinie !== null) {
+          const pr = pilotRichtlinieNormalisieren(e.pilotRichtlinie, v.mandantId);
+          if (!pr.ok || kanonisch(pr.pilotRichtlinie) !== kanonisch(e.pilotRichtlinie)) return f(`Richtlinie ${i + 1}`);
+        }
+        if (e.art === "status") {
+          if (e.von !== von || !VERTRAG_STATUS_ALLE.includes(e.nach)) return f(`Eintrag ${i + 1}`);
+          if (i === 0) {
+            if (!VERTRAG_START_STATUS.includes(e.nach)) return f(`Übergang ${i + 1}`);
+          } else {
+            if (!UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+            if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+              || e.gruendungInVorbereitung !== prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot)) return f(`Daten ${i + 1}`);
+          }
+          if (e.nach === "abgeschlossen" && !vermerkGueltig(e.vermerk)) return f(`Angaben ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+          if (e.nach === "gekuendigt") { aktiverVorgangId = `k-${e.nr}-${e.am}-${e.ende}`; aktiverKuendAm = e.am; aktiverEndeAm = e.ende; }
+          if (e.nach === "aktiv" && e.von === "gekuendigt") { aktiverVorgangId = null; aktiverKuendAm = null; aktiverEndeAm = null; }
+        } else if (e.art === "kennung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.gruendungInVorbereitung !== prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot)) return f(`Daten ${i + 1}`);
+          if (e.ref === prevRef && e.kundenId === prevKundenId && e.vertragsId === prevVertragsId) return f(`Daten ${i + 1}`);
+        } else if (e.art === "gruendung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung === prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot))
+            return f(`Daten ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        } else {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung !== prevGruendung || e.pilotRichtlinie === null
+            || kanonisch(e.pilotRichtlinie) === kanonisch(prevPilot))
+            return f(`Daten ${i + 1}`);
+        }
+        prevRef = e.ref; prevKundenId = e.kundenId; prevVertragsId = e.vertragsId;
+        prevGruendung = e.gruendungInVorbereitung; prevPilot = e.pilotRichtlinie;
+      } else if (gleich(e, EINTRAG_V4)) {
+        gesehenV4 = true;
+        if (!EINTRAG_ARTEN_V4.includes(e.art)) return f(`Art ${i + 1}`);
+        if (!(e.ref === null || refGueltig(e.ref)) || !(e.kundenId === null || objektKennungGueltig(e.kundenId)) || !(e.vertragsId === null || objektKennungGueltig(e.vertragsId)))
+          return f(`Daten ${i + 1}`);
+        if (typeof e.gruendungInVorbereitung !== "boolean") return f(`Daten ${i + 1}`);
+        if (e.pilotRichtlinie !== null) {
+          const pr = pilotRichtlinieNormalisieren(e.pilotRichtlinie, v.mandantId);
+          if (!pr.ok || kanonisch(pr.pilotRichtlinie) !== kanonisch(e.pilotRichtlinie)) return f(`Richtlinie ${i + 1}`);
+        }
+        if (e.exportVerlaengerung !== null && !exportVerlaengerungObjektGueltig(e.exportVerlaengerung)) {
+          return f(`Exportverlängerung ${i + 1}`);
+        }
+        if (e.art === "status") {
+          if (e.von !== von || !VERTRAG_STATUS_ALLE.includes(e.nach)) return f(`Eintrag ${i + 1}`);
+          if (i === 0) return f(`Übergang ${i + 1}`);
+          if (!UEBERGAENGE[von].includes(e.nach)) return f(`Übergang ${i + 1}`);
+          const sollExt = (e.nach === "aktiv" && e.von === "gekuendigt") ? null : prevExt;
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung !== prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot)
+            || kanonisch(e.exportVerlaengerung) !== kanonisch(sollExt)) return f(`Daten ${i + 1}`);
+          if (e.nach === "abgeschlossen" && !vermerkGueltig(e.vermerk)) return f(`Angaben ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+          if (e.nach === "gekuendigt") { aktiverVorgangId = `k-${e.nr}-${e.am}-${e.ende}`; aktiverKuendAm = e.am; aktiverEndeAm = e.ende; }
+          if (e.nach === "aktiv" && e.von === "gekuendigt") { aktiverVorgangId = null; aktiverKuendAm = null; aktiverEndeAm = null; }
+        } else if (e.art === "kennung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.gruendungInVorbereitung !== prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot)
+            || kanonisch(e.exportVerlaengerung) !== kanonisch(prevExt)) return f(`Daten ${i + 1}`);
+          if (e.ref === prevRef && e.kundenId === prevKundenId && e.vertragsId === prevVertragsId) return f(`Daten ${i + 1}`);
+        } else if (e.art === "gruendung") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung === prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot)
+            || kanonisch(e.exportVerlaengerung) !== kanonisch(prevExt))
+            return f(`Daten ${i + 1}`);
+          if (e.gruendungInVorbereitung === true && e.nach === "aktiv") return f(`Gründung ${i + 1}`);
+        } else if (e.art === "richtlinie") {
+          if (i === 0 || von === "abgeschlossen" || e.von !== von || e.nach !== von || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung !== prevGruendung || e.pilotRichtlinie === null
+            || kanonisch(e.pilotRichtlinie) === kanonisch(prevPilot)
+            || kanonisch(e.exportVerlaengerung) !== kanonisch(prevExt))
+            return f(`Daten ${i + 1}`);
+        } else {
+          if (i === 0 || !EXPORT_VERLAENGERUNG_STATUS.includes(von) || e.von !== von || e.nach !== von
+            || e.beginn !== null || e.ende !== null || !vermerkGueltig(e.vermerk))
+            return f(`Eintrag ${i + 1}`);
+          if (e.ref !== prevRef || e.kundenId !== prevKundenId || e.vertragsId !== prevVertragsId
+            || e.gruendungInVorbereitung !== prevGruendung || kanonisch(e.pilotRichtlinie) !== kanonisch(prevPilot))
+            return f(`Daten ${i + 1}`);
+          if (e.exportVerlaengerung === null || !aktiverVorgangId) return f(`Exportverlängerung ${i + 1}`);
+          if (e.exportVerlaengerung.vorgangId !== aktiverVorgangId
+            || e.exportVerlaengerung.kuendigungAm !== aktiverKuendAm
+            || e.exportVerlaengerung.vertragsendeAm !== aktiverEndeAm
+            || e.exportVerlaengerung.genehmigtAm !== e.am
+            || e.exportVerlaengerung.durch !== e.durch) {
+            return f(`Exportverlängerung ${i + 1}`);
+          }
+          if (entschiedeneVorgaenge.has(e.exportVerlaengerung.vorgangId)) return f(`Exportverlängerung doppelt ${i + 1}`);
+          entschiedeneVorgaenge.add(e.exportVerlaengerung.vorgangId);
+        }
+        prevRef = e.ref; prevKundenId = e.kundenId; prevVertragsId = e.vertragsId;
+        prevGruendung = e.gruendungInVorbereitung; prevPilot = e.pilotRichtlinie; prevExt = e.exportVerlaengerung;
+      } else {
+        return f(`Eintrag ${i + 1}`);
+      }
+      vorher = e.hash; von = e.nach; vorTag = e.am;
+    }
+    if (!gesehenV4) return f("Aufbau");
+    const soll = ableitenV4(v.historie);
     for (const k of Object.keys(soll)) if (kanonisch(v[k]) !== kanonisch(soll[k])) return f(`Feld ${k}`);
     if (v.gruendungInVorbereitung === true && v.status === "aktiv") return f("Gründung");
     return { ok: true };
