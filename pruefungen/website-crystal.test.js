@@ -86,7 +86,8 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-30 (W13B Parity-Fixes): agb.html (§ 4 Satzstellung Zusatz-Planer), preise.html (Vor-Ort-Schulung nach Angebot), datenschutz.html (§ 2 Caddy 11.12.2026, § 9 HBDI).
    Pin-Nachzug 2026-12-31 (W26-08 B-04): branchen.html, preise.html, faq.html, agb.html (§ 4) — alle B2B-Preise netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland); Rechner-Hinweis zu einmaliger Einrichtung ergänzt.
    Pin-Nachzug 2026-12-31 (W30 Website #57 / W16): impressum.html (B-04: USt-IdNr. noch nicht zugeteilt / in Beantragung, Regelbesteuerung 19 %, kein § 19 UStG), datenschutz.html (Abschnitt 8: OP-10 IONOS AVV V1.4 / offene Anbieterantwort; #ki: OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage), sicherheit.html & preise.html (OP-11 Google Cloud EMEA Limited & Logging 7/14/28/55 Tage).
-   Pin-Nachzug 2026-12-31 (W34 Impressum & Rechnungen): impressum.html bereinigt („in Beantragung“, interne Datums-/Entscheidungsvermerke entfernt; optionale bestätigte Kennungen über Env-Positivliste). */
+   Pin-Nachzug 2026-12-31 (W34 Impressum & Rechnungen): impressum.html bereinigt („in Beantragung“, interne Datums-/Entscheidungsvermerke entfernt; optionale bestätigte Kennungen über Env-Positivliste).
+   Pin-Nachzug 2027-01-01 (App #225 Branchen/Tarife): branchen.html (tourenplan-Beschreibung aus server/lib/branchenmodule.mjs auf „Tourenrahmenplanung … ohne patientenbezogene Routenoptimierung“ harmonisiert). */
 const Z5_TEXT_SHA = {
   "impressum.html": "ad62b2bddb16f0ae507dbbf39a9bd3c0017bed3155eb5f90db8532f6bd6ea12a",
   "datenschutz.html": "c10956d901f483b62b9087722b3b5c41b116a89eb7646a65ae8a116514294ec4",
@@ -98,7 +99,7 @@ const Z5_TEXT_SHA = {
   /* PR #963 (R-6): Paket-Kennzeichnung bei BUCHUNG_FREIGABE=0 sichtbar. */
   "preise.html": "c53acd42520acc7182f109d5f001fa27c08f23b189d5976376c11cf90f9a6732",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133 + W30 + W11 (Z04: nur die 8 aktiven Z03-Pakete, MODUL_ZUSATZ neutralisiert) + PR #963 (R-6: BUCHUNG_FREIGABE=0). */
-  "branchen.html": "db1bf82381c3084272d731cbf9fa51b7b18085753bb0d2fbc0fe7627a49a3cc1",
+  "branchen.html": "37958a7d1727e464f3e71cc66062d555b010b3f30c064db8fbcf6b14409ecc45",
   "faq.html": "8c442afcb72457e329e41e246a62532414e6ffd010242fe10fae766b48d35ac9",
   "404.html": "8e6e728abda66d4684c495974eb2d3cf3b1c722db3f54b11d4230b3c8e38909e",
 };
