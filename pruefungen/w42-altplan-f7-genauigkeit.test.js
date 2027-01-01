@@ -242,12 +242,30 @@ describe("W42 / F7A — Parsing-Genauigkeit & Klärungspflicht bei unklaren/wide
 
 describe("W42 / F7A — BE-Bindungen (Datenschutzhinweis, Bestandsschutz, Klärung, Legende, Entwurf, 24 Monate)", () => {
   it("BE-03: Datenschutzhinweis in baueAltplanAnalyse, verarbeiteAltplanDokumentLokal und altplan-vorschau.jsx ohne Übernehmen/Blocker", () => {
-    expect(ALTPLAN_DATENSCHUTZ_HINWEIS).toMatch(/Art\. 9 DSGVO/);
-    expect(LOKAL_DATENSCHUTZ_HINWEIS).toMatch(/Art\. 9 DSGVO/);
+    for (const hinweis of [ALTPLAN_DATENSCHUTZ_HINWEIS, LOKAL_DATENSCHUTZ_HINWEIS]) {
+      expect(hinweis).toMatch(/Art\. 9 DSGVO/);
+      expect(hinweis).toContain("K/KK/BV/AU/MS");
+      expect(hinweis).toContain("ausnahmslos von der Übermittlung ausgeschlossen");
+      expect(hinweis).toContain("Klarnamen");
+      expect(hinweis).toContain("Interactions-API-Speicherung aus");
+      expect(hinweis).toContain("generateContent");
+      expect(hinweis).toContain("kein store");
+      expect(hinweis).toContain("55 Tage");
+      expect(hinweis).toContain("7-Tage-Löschfrist");
+      expect(hinweis).not.toMatch(/nur maskiert|pseudonymisiert/i);
+    }
 
     const uiQuelltext = readFileSync(path.join(WURZEL, "src/komponenten/altplan-vorschau.jsx"), "utf8");
     expect(uiQuelltext).toContain("Datenschutzhinweis:");
     expect(uiQuelltext).toContain("Art. 9 DSGVO");
+    expect(uiQuelltext).toContain("K/KK/BV/AU/MS");
+    expect(uiQuelltext).toContain("Klarnamen");
+    expect(uiQuelltext).toContain("Interactions-API-Speicherung aus");
+    expect(uiQuelltext).toContain("generateContent");
+    expect(uiQuelltext).toContain("kein store");
+    expect(uiQuelltext).toContain("55 Tage");
+    expect(uiQuelltext).toContain("7-Tage-Löschfrist");
+    expect(uiQuelltext).not.toMatch(/nur maskiert|pseudonymisiert/i);
     expect(uiQuelltext).not.toContain("BE-03");
     expect(uiQuelltext).not.toContain("Übernehmen");
 

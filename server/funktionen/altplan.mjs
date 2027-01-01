@@ -42,7 +42,7 @@ import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 
 /** Grenzen der Zellen: Titelzeilen und Kopf zusätzlich zu den Vorschau-Zeilen (chunkweise bis gesamtZeilen); Spalten für 93 Tage plus Personenfelder. */
 const TABELLE_GRENZEN = Object.freeze({ zeilen: ALTPLAN_GRENZEN.gesamtZeilen + 100, spalten: 128, zelle: 200 });
-export const ALTPLAN_DATENSCHUTZ_HINWEIS = "Keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) und keine Abwesenheitsgründe einlesen. Abwesenheitskürzel werden ohne Art verworfen; eine optionale KI-Weitergabe erfolgt nur maskiert und nach expliziter Freigabe.";
+export const ALTPLAN_DATENSCHUTZ_HINWEIS = "Krankheits- und Gesundheitsdaten (Art. 9 DSGVO, inkl. K/KK/BV/AU/MS) sowie Abwesenheitsgründe sind ausnahmslos von der Übermittlung ausgeschlossen; Abwesenheitskürzel werden ohne Art verworfen. Eine optionale KI-Analyse übermittelt für die Analyse erforderliche Angaben einschließlich Klarnamen erst nach aktiver Freigabe (kein Modelltraining, Interactions-API-Speicherung aus [nur generateContent, kein store], Missbrauchskontrolle Google ≤ 55 Tage, 7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg).";
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

@@ -32,7 +32,7 @@ import {
 } from "../funktionen/altplan-tabelle.mjs";
 import { historischeAbgrenzung } from "../funktionen/altplan.mjs";
 
-export const ALTPLAN_DATENSCHUTZ_HINWEIS = "Keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) und keine Abwesenheitsgründe einlesen. Abwesenheitskürzel werden ohne Art verworfen; keine ungeschützte Weitergabe an externe KI.";
+export const ALTPLAN_DATENSCHUTZ_HINWEIS = "Krankheits- und Gesundheitsdaten (Art. 9 DSGVO, inkl. K/KK/BV/AU/MS) sowie Abwesenheitsgründe sind ausnahmslos von der Übermittlung ausgeschlossen; Abwesenheitskürzel werden ohne Art verworfen. Eine optionale KI-Analyse übermittelt für die Analyse erforderliche Angaben einschließlich Klarnamen erst nach aktiver Freigabe (kein Modelltraining, Interactions-API-Speicherung aus [nur generateContent, kein store], Missbrauchskontrolle Google ≤ 55 Tage, 7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg).";
 import {
   PRUEFART_LOKAL_STRUKTUR,
   LOKAL_DATEITYPEN,

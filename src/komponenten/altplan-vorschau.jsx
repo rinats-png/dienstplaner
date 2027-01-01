@@ -590,7 +590,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
     <Card className="kachel-karte auswertung-karte" data-altplan-vorschau>
       <div className="kachel-karte-kopf"><strong>Altplan prüfen</strong></div>
       <div>Vergleicht einen bisherigen Dienstplan mit dem gespeicherten Plan. Nur Vorschau: Es wird nichts übernommen und der Altplan nicht gespeichert.</div>
-      <div className="hinweisfeld warn">Datenschutzhinweis: Bitte keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) und keine Abwesenheitsgründe einfügen. Abwesenheitskürzel werden ohne Art verworfen; eine optionale KI-Zusammenfassung erfolgt nur maskiert und nach Freigabe.</div>
+      <div className="hinweisfeld warn">Datenschutzhinweis: Bitte keine Krankheits- oder Gesundheitsdaten (Art. 9 DSGVO, inkl. K/KK/BV/AU/MS) und keine Abwesenheitsgründe einfügen — sie sind ausnahmslos von der Übermittlung ausgeschlossen; Abwesenheitskürzel werden ohne Art verworfen. Eine optionale KI-Analyse übermittelt für die Analyse erforderliche Angaben einschließlich Klarnamen erst nach aktiver Freigabe (kein Modelltraining, Interactions-API-Speicherung aus [nur generateContent, kein store], Missbrauchskontrolle Google ≤ 55 Tage, 7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg).</div>
       <details ref={detailsRef} open={start ? true : undefined}>
         <summary>Altplan einlesen</summary>
         <form className="altplan-formular" onSubmit={pruefen}>
