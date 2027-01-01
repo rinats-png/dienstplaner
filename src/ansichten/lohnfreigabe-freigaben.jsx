@@ -660,7 +660,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   });
   const setzen = () => m.mitCode(async (c) => {
     const r = await SP.vertragAendern({ aktion: "wechseln", raum: detail.raum, mandantId: detail.mandantId, nach: wechsel.nach, am: wechsel.am,
-      vermerk: wechsel.vermerk.trim(), ...(wechsel.nach === "aktiv" && detail.status === "testbetrieb" ? { vertragsbeginn: wechsel.beginn } : {}),
+      vermerk: wechsel.vermerk.trim(), ...(wechsel.nach === "aktiv" && !detail.vertragsbeginn ? { vertragsbeginn: wechsel.beginn } : {}),
       ...(wechsel.nach === "gekuendigt" ? { vertragsendeAm: wechsel.ende } : {}), zweifaktor: c });
     await detailNachladen(r.vertrag, r.fristen); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); m.setHinweis(`Status: ${STATUS_TEXT[r.vertrag.status]}.`); await laden();
   });
@@ -751,7 +751,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
                   <option value="">bitte wählen</option>
                   {moeglich.map((k) => <option key={k} value={k}>{STATUS_TEXT[k]}</option>)}</Sel></Field>
                 <Field label="Datum des Übergangs"><Inp type="date" value={wechsel.am} onChange={(e) => setWechsel({ ...wechsel, am: e.target.value })} style={{ maxWidth: 200 }} /></Field>
-                {wechsel.nach === "aktiv" && detail.status === "testbetrieb" && (
+                {wechsel.nach === "aktiv" && !detail.vertragsbeginn && (
                   <Field label="Vertragsbeginn"><Inp type="date" value={wechsel.beginn} onChange={(e) => setWechsel({ ...wechsel, beginn: e.target.value })} style={{ maxWidth: 200 }} /></Field>)}
                 {wechsel.nach === "gekuendigt" && (
                   <Field label="Vertragsende"><Inp type="date" value={wechsel.ende} onChange={(e) => setWechsel({ ...wechsel, ende: e.target.value })} style={{ maxWidth: 200 }} /></Field>)}

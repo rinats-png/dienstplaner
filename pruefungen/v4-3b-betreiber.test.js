@@ -1736,6 +1736,12 @@ const NACHTRAG_INT3_W25F = {
      '  const sichten = db.mandanten.map((m) => betreiberSicht(db, m));\n  const mrr = sichten.reduce((a, s) => a + s.preis.wirksam, 0);\n  const zusatzPlaner = sichten.reduce((a, s) => a + (s.preis.zusatzPlaner || 0), 0);\n  const zuschlagsstandorte = sichten.reduce((a, s) => a + (s.preis.standortzuschlaege.posten.length || 0), 0);'],
   ],
   "src/ansichten/selbststarts.jsx": [
+    ['import { loeschFrage, pilotRaumFreigabeErfragen } from "../lib/raumloeschfrage.js";',
+     'import { loeschFrage } from "../lib/raumloeschfrage.js";'],
+    ['  const raumLoeschen = async (s, opt = undefined) => {',
+     '  const raumLoeschen = async (s) => {'],
+    ['      const pf = await pilotRaumFreigabeErfragen(v, opt);\n      if (!pf.ok) { setFehler(pf.grund); return; }\n      const r = pf.zusatz\n        ? await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand, pf.zusatz)\n        : await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);',
+     '      const r = await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);'],
     ['                  {auffaellig.slice(0, 8).map((a, i) => (\n                    <Pill key={i} size="sm" tone="warn">\n                      {String(a?.kennung || "").slice(0, 10)}… · {a?.versuche ?? 0}×</Pill>))}',
      '                  {stand.auffaellig.slice(0, 8).map((a, i) => (\n                    <Pill key={i} size="sm" tone="warn">\n                      {a.kennung.slice(0, 10)}… · {a.versuche}×</Pill>))}'],
   ],

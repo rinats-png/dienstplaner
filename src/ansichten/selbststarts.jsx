@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
-import { loeschFrage } from "../lib/raumloeschfrage.js";
+import { loeschFrage, pilotRaumFreigabeErfragen } from "../lib/raumloeschfrage.js";
 import { brancheVon } from "../../server/lib/branchen.mjs";
 import { H1, Seg, Btn, Card, Leer, CardHead, Lab, Pill } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -59,14 +59,18 @@ export function Selbststarts() {
      Konsole, und nur für die gab es einen. Erst die Vorschau des Servers,
      dann die Eingabe, die sie verlangt (W14) — ein Selbststart, der
      inzwischen Kunde ist, erscheint dort als Kundenraum. */
-  const raumLoeschen = async (s) => {
+  const raumLoeschen = async (s, opt = undefined) => {
     setLoescht(s.raum); setFehler(null); setHinweis(null);
     try {
       const v = await SP.raumLoeschVorschau(s.raum);
       const eingabe = window.prompt(loeschFrage(v, s.name));
       if (eingabe === null) return;
       if (eingabe.trim() !== v.bestaetigung) { setFehler("Löschung abgebrochen — die Eingabe stimmte nicht."); return; }
-      const r = await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);
+      const pf = await pilotRaumFreigabeErfragen(v, opt);
+      if (!pf.ok) { setFehler(pf.grund); return; }
+      const r = pf.zusatz
+        ? await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand, pf.zusatz)
+        : await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);
       setHinweis(`Datenraum „${s.raum}" gelöscht (${r.geloescht} Einträge).`);
       await laden();
     } catch (e) { await laden(); setFehler(e.message); }

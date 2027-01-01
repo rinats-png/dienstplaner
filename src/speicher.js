@@ -534,6 +534,7 @@ async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
   const satz = satzBei503(a.status, d) || (d && (d.text || d.fehler)) || vorgabe;
   const f = Object.assign(new Error(a.status === 429 && d && d.text ? `Zu viele Versuche. ${d.text}` : satz), { status: a.status, offen: false });
   for (const k of ["code", "grund", "zweifaktor"]) if (d && d[k]) /** @type {any} */ (f)[k] = d[k];
+  if (d && Array.isArray(d.hinweise)) /** @type {any} */ (f).hinweise = d.hinweise;
   /* Sperre wirksam, aber nicht vollständig festgehalten (503 „Widerruf wirksam, Widerrufbuch nicht beschrieben“): Die Maske
      muss wissen, dass der Zugang trotz der Fehlermeldung gesperrt ist. */
   if (d && d.widerrufWirksam === true) /** @type {any} */ (f).widerrufWirksam = true;
@@ -560,13 +561,54 @@ export async function raumLoeschVorschau(raum) {
       vorgabe: "Die Vorschau ließ sich nicht laden.", offen: "Die Vorschau ließ sich nicht laden. Es wurde nichts gelöscht." });
 }
 
+const RAUM_LOESCHEN_GEHEIM_FELDER = new Set([
+  "passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token",
+]);
+
+function hatRaumLoeschenGeheimFeld(wert, gesehen = new WeakSet(), tiefe = 0) {
+  if (!wert || typeof wert !== "object") return false;
+  if (tiefe > 16) return true;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) return wert.some((x) => hatRaumLoeschenGeheimFeld(x, gesehen, tiefe + 1));
+  for (const k of Object.keys(wert)) {
+    if (RAUM_LOESCHEN_GEHEIM_FELDER.has(k.toLowerCase()) || hatRaumLoeschenGeheimFeld(wert[k], gesehen, tiefe + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Einen Datenraum endgültig löschen — Betreiber, mit frischer Anmeldung.
  * `bestaetigung` ist die Eingabe des Menschen, `vorschau` der `stand` der gezeigten Vorschau; beides prüft der Server.
+ * Optional (`opt`): `pilotFreigabe` bzw. `pilotFreigabeJeMandant` für Räume mit hinterlegter Pilot-Richtlinie (#30).
  */
-export async function raumLoeschen(raum, bestaetigung, vorschau) {
+export async function raumLoeschen(raum, bestaetigung, vorschau, opt = undefined) {
+  const zusatz = {};
+  if (opt !== undefined && opt !== null) {
+    if (typeof opt !== "object" || Array.isArray(opt)) {
+      throw Object.assign(new Error("Ungültige Angaben zur Pilot-Löschfreigabe."), { status: 422, code: "ANTRAG_UNGUELTIG" });
+    }
+    if (hatRaumLoeschenGeheimFeld(opt)) {
+      throw Object.assign(new Error("Passwörter oder Geheimnisse dürfen nicht in der Löschfreigabe stehen."), {
+        status: 422,
+        code: "KLARTEXT_PASSWORT_VERBOTEN",
+      });
+    }
+    const hatWrapper = Object.prototype.hasOwnProperty.call(opt, "pilotFreigabe")
+      || Object.prototype.hasOwnProperty.call(opt, "pilotFreigabeJeMandant");
+    if (hatWrapper) {
+      if (opt.pilotFreigabe !== undefined && opt.pilotFreigabe !== null) zusatz.pilotFreigabe = opt.pilotFreigabe;
+      if (opt.pilotFreigabeJeMandant !== undefined && opt.pilotFreigabeJeMandant !== null) {
+        zusatz.pilotFreigabeJeMandant = opt.pilotFreigabeJeMandant;
+      }
+    } else if (Object.keys(opt).length > 0) {
+      zusatz.pilotFreigabe = opt;
+    }
+  }
   return betreiberSenden("/api/raum-loeschen", { method: "POST",
-    body: JSON.stringify({ bestand: raum, bestaetigung, vorschau }) },
+    body: JSON.stringify({ bestand: raum, bestaetigung, vorschau, ...zusatz }) },
   { gueltig: (d) => d.ok === true && Number.isFinite(d.geloescht), vorgabe: "Löschen fehlgeschlagen.",
     offen: `Ob der Datenraum „${raum}“ gelöscht wurde, ist offen. Bitte die Löschung erneut ausführen — sie ist gefahrlos wiederholbar.` });
 }

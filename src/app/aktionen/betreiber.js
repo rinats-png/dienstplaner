@@ -7,7 +7,7 @@ import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, pilotModusSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen, inklusivPaketEntfernen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
-import { loeschFrage } from "../../lib/raumloeschfrage.js";
+import { loeschFrage, pilotRaumFreigabeErfragen } from "../../lib/raumloeschfrage.js";
 import { rechnungFaellig } from "../../preisgestaltung.js";
 import { vorschauRumpfFuer } from "../../lib/vorschau-rumpf.js";
 import {
@@ -306,7 +306,7 @@ export function aktionenBetreiber(k) {
           ? { ...x, preisgestaltung: paketKuendigungEntfernen(x, paket) } : x)) },
         `Kündigung für Paket ${paketVon(paket).name} bei ${m.name} zurückgenommen`);
       }),
-      loescheMandant: (id) => {
+      loescheMandant: (id, opt = undefined) => {
         const m = db.mandanten.find((x) => x.id === id);
         if (!m) return undefined;
         /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
@@ -344,8 +344,12 @@ export function aktionenBetreiber(k) {
               gefahr: true, platzhalter: v.bestaetigung,
             });
             if (eingabe === null || eingabe.trim() !== v.bestaetigung) { melde("Löschung abgebrochen."); return; }
+            const pf = await pilotRaumFreigabeErfragen(v, opt, { eingabeFn: eingabeDialog });
+            if (!pf.ok) { melde(pf.grund); return; }
             gesendet = true;
-            const r = await SP.raumLoeschen(m.raum, v.bestaetigung, v.stand);
+            const r = pf.zusatz
+              ? await SP.raumLoeschen(m.raum, v.bestaetigung, v.stand, pf.zusatz)
+              : await SP.raumLoeschen(m.raum, v.bestaetigung, v.stand);
             melde(`${m.name} gelöscht — Datenraum „${m.raum}" (${r.geloescht} Einträge).`); setDetail(null); upd(entfernen);
           })
           /* Vor dem Senden und bei einer Absage (4xx) ist nichts gelöscht. */
