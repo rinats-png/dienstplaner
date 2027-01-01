@@ -10,6 +10,8 @@ import { pilotBetriebsKontaktePruefen } from "./betriebs-richtlinien.mjs";
 import { preisTermine } from "./vertragsankuendigung.mjs";
 import { preisversionFuer } from "./preise.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { istTestOderDemoraum } from "./testraum.mjs";
+import { qaModusAktiv } from "./qa-raum.mjs";
 import { vertragsdatenAn } from "./schalter.mjs";
 import { buchungAktiv } from "./zahlungsadapter.mjs";
 import { personAdresse, adresseBestaetigt } from "./mailbestaetigung.mjs";
@@ -17,7 +19,7 @@ import { personAdresse, adresseBestaetigt } from "./mailbestaetigung.mjs";
 export const PRAEFIX = "preiswiedervorlage:";
 export const preiswege = ["Frist verlängern", "Individuelles Angebot", "Befristet alter Preis",
   "Einvernehmlicher Tarifwechsel", "Zulässige Änderung optionaler Leistungen", "Ordentliche Kündigung prüfen", "Unverändert fortführen"];
-export const preisAktiv = () => vertragsdatenAn() && buchungAktiv() && !!freigegebeneUnterlagen();
+export const preisAktiv = () => !qaModusAktiv() && vertragsdatenAn() && buchungAktiv() && !!freigegebeneUnterlagen();
 export const fingerabdruck = wert => createHash("sha256").update(JSON.stringify(wert)).digest("hex");
 export class PreisFehler extends Error {}
 export function voraus(ok, text) {
@@ -46,6 +48,7 @@ export async function preisKontext(store, raum, mandantId) {
   const liste = bestand?.mandanten?.filter(m => String(m.id) === mandantId);
   voraus(liste?.length === 1, "Betrieb nicht eindeutig.");
   const m = liste[0];
+  voraus(!istTestOderDemoraum(raum, m), "Keine Vertragszustellung im Test- oder Demoraum.");
   const profil = vertrag.pilotRichtlinie ?? m.pilotRichtlinie;
   voraus(!profil || (profil.mandantId === mandantId && pilotBetriebsKontaktePruefen(profil).ok), "Vertragskontakt prüfen.");
   const kontakt = profil?.vertragsempfaenger;
@@ -58,14 +61,14 @@ export async function preisKontext(store, raum, mandantId) {
   const daten = await store.get(key, { type: "json" }) ?? { bindung, revision: 0, angebote: [] };
   voraus(daten.bindung === bindung && Number.isSafeInteger(daten.revision) && Array.isArray(daten.angebote),
     "Preisverlauf nicht eindeutig zuordenbar.");
-  return { key, raum, mandantId, heute, bestand, m, kontakt, jahresAb, termine, version, frei, stand, daten,
+  return { key, raum, mandantId, vertragsId: vertrag.vertragsId, heute, bestand, m, kontakt, jahresAb, termine, version, frei, stand, daten,
     aktuell: daten.angebote.at(-1), angenommen: a.kette.some(e => e.art === "annahme" && e.fassung === frei.fassung
       && frei.dokumente.every(d => e.dokumente.some(x => d.id === x.id && d.sha256 === x.sha256))) };
 }
 
 export async function kontaktAdresse(store, ctx, id) {
   const { bestand, m, kontakt, raum, mandantId } = ctx;
-  const personen = m.personen.filter(p => String(p.id) === id && p.rolle === "leitung");
+  const personen = m.personen.filter(p => String(p.id) === id && p.rolle === "leitung" && !p.anonym && !p.gesperrt && p.aktiv !== false);
   voraus(personen.length === 1 && sitzungPersonGilt(bestand, { mandantId, person: personen[0].id })
     && (!kontakt || (kontakt.kanal === "email" && kontakt.id === id)), "Aktive benannte Vertragsleitung mit E-Mail erforderlich.");
   const an = personAdresse(personen[0]);

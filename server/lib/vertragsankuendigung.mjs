@@ -12,7 +12,7 @@ import { laufzeitAm } from "./vertragslaufzeit.mjs";
 export const PREIS_STUFEN = Object.freeze([90, 60, 30, 7]);
 export const UNTERAUFTRAG_STUFEN = Object.freeze([28, 14, 3]);
 export const PREIS_HINWEIS = "Ungeprüfter Entwurf: Die Preisanpassungsklausel ist rechtlich zu prüfen. Keine Preisänderung ist angekündigt; es wird nichts geändert, versendet oder gekündigt.";
-export const UNTERAUFTRAG_HINWEIS = "Ungeprüfter Entwurf: Es wird nichts versendet. Einsprüche werden hier noch nicht erfasst.";
+export const UNTERAUFTRAG_HINWEIS = "Versand nur bei dokumentierter Rechtsfreigabe und ausdrücklicher Vertragszuordnung. Einsprüche über den angegebenen Weg persönlich klären.";
 /** Angaben, die eine Ankündigung nach Nr. 73 braucht. */
 export const UNTERAUFTRAG_ANGABEN = Object.freeze(["dienstleister", "zweck", "verarbeitung", "speicherregion", "datenschutzgrundlage", "einspruch"]);
 /** Vom Betreiber freigegebene Ankündigungen `{ kennung, angekuendigtAm, geplantAm, …UNTERAUFTRAG_ANGABEN }`; nur im Code, heute keine. */
@@ -59,7 +59,9 @@ export function unterauftragAnkuendigungen(liste, heute) {
     const fehlt = UNTERAUFTRAG_ANGABEN.filter((k) => !(typeof e[k] === "string" && e[k].trim()));
     const daten = tagGueltig(e.angekuendigtAm) && tagGueltig(e.geplantAm) && tagGueltig(heute);
     const vorlauf = daten && e.angekuendigtAm <= plus(e.geplantAm, -UNTERAUFTRAG_STUFEN[0]);
-    return { ...e, fehlt, vorlaufEingehalten: vorlauf, vollstaendig: vorlauf && !fehlt.length,
+    // Vertragsbindungen und Freigabeakten gehören nicht in die Übersicht.
+    const anzeige = Object.fromEntries(["kennung", "angekuendigtAm", "geplantAm", ...UNTERAUFTRAG_ANGABEN].map(k => [k, e[k]]));
+    return { ...anzeige, fehlt, vorlaufEingehalten: vorlauf, vollstaendig: vorlauf && !fehlt.length,
       stufen: daten ? stufen(UNTERAUFTRAG_STUFEN, e.geplantAm, heute) : [] };
   });
 }

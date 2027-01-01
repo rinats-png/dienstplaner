@@ -1,6 +1,11 @@
 /* Gleicher Zustelltakt und dieselben Transportwege wie für Betriebsmeldungen.
    Eine persistierte Übernahme ist vor dem ersten Netzaufruf verpflichtend.
    Unklarer Ausgang wird nie durch einen zweiten Versand aufgelöst. */
+import { qaModusAktiv } from "./qa-raum.mjs";
+import { vertragsdatenAn } from "./schalter.mjs";
+import { freigegebeneUnterlagen } from "./vertragsannahme.mjs";
+import { vertraegeAuflisten } from "./vertragsstatus-ablage.mjs";
+import { UNTERAUFTRAG_ANGABEN, UNTERAUFTRAG_ANKUENDIGUNGEN, unterauftragAnkuendigungen } from "./vertragsankuendigung.mjs";
 import { unterRaumsperre } from "./bestand.mjs";
 import { raumBedienbar } from "./loeschbuch.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
@@ -81,6 +86,10 @@ async function zustellen(store, key, id, auftrag) {
 }
 
 export async function preisErinnerungen(store, { bis, abbruch }) {
+  if (UNTERAUFTRAG_ANKUENDIGUNGEN.length && !abbruch() && Date.now() < bis) {
+    try { await unterauftraegeErinnern(store, bis, abbruch); }
+    catch { console.warn("Unterauftragsankündigung: rechtlichen Stand und Zuordnung prüfen."); }
+  }
   if (!preisAktiv() || abbruch() || Date.now() >= bis) return;
   const { blobs } = await store.list({ prefix: PRAEFIX });
   for (const { key } of blobs) {
@@ -93,5 +102,76 @@ export async function preisErinnerungen(store, { bis, abbruch }) {
         catch { console.warn("Preiswiedervorlage: Zustellung persönlich prüfen."); }
       }
     } catch { console.warn("Preiswiedervorlage: Eintrag nicht lesbar."); }
+  }
+}
+
+/* AVV § 6. Keine Sammelfreigabe. Die genehmigte Fassung bindet Inhalt,
+   Einsatztermin und explizite Empfänger, ohne Adressen im Quelltext. */
+function freigegebeneStufe(e, heute) {
+  const f = e.rechtsfreigabe;
+  if (e.versand !== true || f?.genehmigungsart !== "allgemein-schriftlich"
+    || !/^[a-zA-Z0-9._-]{1,100}$/.test(e.kennung ?? "") || typeof f.nachweis !== "string" || !f.nachweis.trim()
+    || !/^\d{4}-\d{2}-\d{2}$/.test(f.am) || !Number.isFinite(Date.parse(f.am))
+    || new Date(f.am).toISOString().slice(0, 10) !== f.am || f.am > e.angekuendigtAm
+    || !Array.isArray(e.ziele) || !e.ziele.length || !e.ziele.every(z => /^[a-f0-9]{64}:[a-f0-9]{64}$/.test(z))) return null;
+  const [a] = unterauftragAnkuendigungen([e], heute);
+  if (!a.vollstaendig || heute >= a.geplantAm) return null;
+  const hash = fingerabdruck([a.kennung, a.angekuendigtAm, a.geplantAm, ...UNTERAUFTRAG_ANGABEN.map(k => a[k]), e.ziele]);
+  if (f.inhalt !== hash) return null;
+  // Eine versäumte Ankündigung nie als fristgerecht nachtragen.
+  if (heute === a.angekuendigtAm) return "erst";
+  return a.stufen.find(t => t.datum === heute && t.tageVorher !== 28)?.tageVorher ?? null;
+}
+
+async function unterauftraegeErinnern(store, bis, abbruch) {
+  if (qaModusAktiv() || !vertragsdatenAn() || !freigegebeneUnterlagen()) return;
+  const heute = betriebstag();
+  const liste = UNTERAUFTRAG_ANKUENDIGUNGEN.filter(e => freigegebeneStufe(e, heute));
+  if (!liste.length) return;
+  const { vertraege, unlesbar } = await vertraegeAuflisten(store, { mitAnker: true });
+  if (unlesbar) console.warn("Unterauftragsankündigung: nicht lesbare Verträge persönlich prüfen.");
+  for (const e of liste) {
+    for (const { raum, mandantId, status } of vertraege) {
+      if (abbruch() || Date.now() >= bis || betriebstag() !== heute) return;
+      const betrieb = fingerabdruck([raum, mandantId]) + ":";
+      if (status !== "aktiv" || !e.ziele.some(z => z.startsWith(betrieb)) || !(await raumBedienbar(store, raum))) continue;
+      try {
+        const sendung = await unterRaumsperre(raum, async () => {
+          const ctx = await preisKontext(store, raum, mandantId);
+          if (!ctx.angenommen || !ctx.vertragsId || ctx.heute !== heute) return;
+          const personen = ctx.m.personen.filter(p => p.rolle === "leitung" &&
+            e.ziele.includes(betrieb + fingerabdruck([raum, mandantId, ctx.vertragsId, String(p.id)])));
+          if (personen.length !== 1) return;
+          const id = String(personen[0].id);
+          const an = await kontaktAdresse(store, ctx, id);
+          const stufe = freigegebeneStufe(e, heute);
+          if (!stufe) return;
+          const schluessel = "avv-" + e.kennung;
+          const daten = ctx.daten;
+          daten.unterauftraege ??= {};
+          const verlauf = daten.unterauftraege[schluessel] ??= {};
+          if (verlauf[stufe]) return;
+          if (stufe !== "erst" && (verlauf.erst?.status !== "Transport angenommen"
+            || verlauf.erst.inhalt !== e.rechtsfreigabe.inhalt || verlauf.erst.kontakt !== fingerabdruck([id, an]))) return;
+          verlauf[stufe] = { am: new Date().toISOString(), status: "ungeklärt", inhalt: e.rechtsfreigabe.inhalt,
+            nachweis: e.rechtsfreigabe.nachweis, kontakt: fingerabdruck([id, an]) };
+          await store.setJSON(ctx.key, daten);
+          return { an, key: ctx.key, schluessel, stufe };
+        });
+        if (!sendung) continue;
+        const text = ["Unternehmen: " + e.dienstleister, "Aufgabe: " + e.zweck, "Datenarten: " + e.verarbeitung,
+          "Verarbeitungsländer: " + e.speicherregion, "Übermittlungsgrundlage: " + e.datenschutzgrundlage,
+          "Geplanter Beginn: " + e.geplantAm, "Widerspruchsweg: " + e.einspruch].join("\n");
+        const r = await sendeMail(sendung.an, sendung.stufe === "erst"
+          ? "CENTRIC · Ankündigung eines Unterauftragsverarbeiters" : "CENTRIC · Erinnerung zum Unterauftrag", text);
+        await unterRaumsperre(raum, async () => {
+          const daten = await store.get(sendung.key, { type: "json" });
+          const beleg = daten?.unterauftraege?.[sendung.schluessel]?.[sendung.stufe];
+          if (beleg?.status !== "ungeklärt" || beleg.inhalt !== e.rechtsfreigabe.inhalt) return;
+          beleg.status = r?.ok && !r.trocken ? "Transport angenommen" : "persönlich prüfen";
+          await store.setJSON(sendung.key, daten);
+        });
+      } catch { console.warn("Unterauftragsankündigung: Vorgang persönlich prüfen."); }
+    }
   }
 }
