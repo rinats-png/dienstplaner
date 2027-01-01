@@ -43,8 +43,21 @@ import {
 } from "../abrechnung/korrektur-mahnwesen.mjs";
 
 export { rCodeNormalisieren };
+/**
+ * C-08: Bewusst getrennte Store-Keys (nicht zusammenlegen — Vertrag per
+ * `pruefungen/wr14-abgleich-mahnwesen-e2e.test.js:136-138`):
+ * - `BANK_ABGLEICH_SPEICHER_KEY` (`"bank:abgleich:konto"`): Zustand der
+ *   Core-Reconciliation-Engine (`rechnungen`, `offeneSammler`,
+ *   `aufgeloesteSammler`, `gebuchteReferenzen`, `klaerungsfaelle`,
+ *   `importierteMsgIds`, `importierteDateien`).
+ * - `BANK_ABGLEICH_SCHLUESSEL` (`"bank:abgleich:zustand"`, in
+ *   `server/funktionen/bank-abgleich.mjs`): HTTP-API-Depot (`zahlungslaeufe`,
+ *   `einzuege`, `zahlungseingaenge`, `ruecklastschriften`, `ungeklaerte`,
+ *   `importHistorie`, `importHashes`, `letzterBankabruf`, `audit`).
+ */
 export const BANK_ABGLEICH_SPEICHER_KEY = "bank:abgleich:konto";
 export const ABRECHNUNG_ZUSTAND_KEY = "abrechnung:buchhaltung:zustand";
+export const ABRECHNUNG_ZUSTAND_SPERRE = "@abrechnung-zustand";
 const ABRECHNUNG_PFLICHTLISTEN = Object.freeze([
   "rechnungen",
   "korrekturBelege",
@@ -1209,6 +1222,8 @@ export async function bankImportVerarbeiten(o) {
     zeit,
     unterbrechenNach: o.unterbrechenNach,
     unterzahlungMaxCent: o.unterzahlungMaxCent,
+    basisZusammenfassung: undefined,
+    basisKlaerungen: undefined,
   });
 }
 

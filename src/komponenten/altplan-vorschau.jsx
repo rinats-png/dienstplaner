@@ -21,6 +21,18 @@ import {
 import { fKurz } from "../lib/datum.js";
 import { Btn, Card, Field, Inp } from "../ui/bausteine.jsx";
 import { AltplanVergleich } from "./altplan-vergleich.jsx";
+import { istZeitfehler, strukturiertenFehlerText } from "../ansichten/intelligence/fehler-meldungen.js";
+
+const fehlerAntwort = (e) => {
+  if (!e || typeof e !== "object") return null;
+  if (e.daten && typeof e.daten === "object") return e;
+  return {
+    daten: {
+      ...(typeof e.code === "string" ? { code: e.code } : {}),
+      ...(typeof e.grund === "string" ? { grund: e.grund } : {}),
+    },
+  };
+};
 
 const LESEFEHLER = {
   leer: "Bitte zuerst einen Altplan einfügen oder eine Datei wählen.",
@@ -461,7 +473,21 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
       });
       setStand({ tabelle: gelesen.tabelle, antwort });
     } catch (e) {
-      setFehler(e && [400, 413, 422, 429].includes(e.status) && e.message ? e.message : "Die Vorschau ist gerade nicht möglich.");
+      const status = e && typeof e.status === "number" ? e.status : 0;
+      const strukt = status ? strukturiertenFehlerText(fehlerAntwort(e), status) : null;
+      setFehler(
+        istZeitfehler(e) || status === 504
+          ? "Die Prüfung hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+          : status === 401
+            ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
+            : strukt
+              ? strukt
+              : status === 503
+                ? "Die Vorschau ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
+                : e && [400, 413, 422].includes(status) && e.message
+                  ? e.message
+                  : "Die Vorschau ist gerade nicht möglich.",
+      );
     } finally { setLaeuft(false); }
   };
 

@@ -1138,7 +1138,7 @@ export function offenePostenBerechnen(zustand, opt = {}) {
  */
 export function mahnungAusloesen(zustand, eingabe) {
   if (!eingabe || typeof eingabe !== "object") return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "Mahndaten fehlen." };
-  const liveFrei = eingabe.liveFreigegeben === true && AUTO_MAHNUNG_LIVE_FREIGEGEBEN === true;
+  const liveFrei = eingabe.liveFreigegeben === true && Boolean(AUTO_MAHNUNG_LIVE_FREIGEGEBEN);
   if (!liveFrei) {
     return { ok: false, code: "AUTO_MAHNUNG_GESPERRT", fehler: "Automatisches Mahnwesen ist nicht freigegeben." };
   }

@@ -18,6 +18,9 @@
 import { createHash } from "node:crypto";
 import { bestandKernLesenStreng, journalSchluessel } from "./bestand.mjs";
 import { FRIST_S9_HINWEIS, LOESCHUNG_DURCH_VERTRAGSENDE, VERTRAG_STATUS_ALLE, vertragPruefen } from "./vertragsstatus.mjs";
+import { f7bQuarantaenePraefix, altplanMappingsSchluesselRein } from "./mandant-schluessel.mjs";
+import { preisverwaltungVertragKey } from "./preisverwaltung.mjs";
+import { wachstumsschutzSchluessel } from "./wachstumsschutz.mjs";
 
 const MANDANT_ID_MUSTER = /^[A-Za-z0-9._-]{1,120}$/;
 const istEchterUtcTag = (t) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t)
@@ -88,17 +91,36 @@ export async function loeschVorschau(store, raum) {
   const umfang = { betriebe: 0, personen: 0, monatsstaende: 0, sicherungen: 0, zugaenge: 0, mitgliedschaften: 0,
     plaene: 0, einsatznachweise: 0, rueckmeldungen: 0, weitere: 0 };
 
-  for (const key of [`kern:${raum}`, `bestand:${raum}`, journalSchluessel(raum), `ersteinrichtung:${raum}`, `loeschung:${raum}`])
-    if (await inhaltBinden(key)) umfang.weitere++;
+  let altBestandVorhanden = false;
+  for (const key of [`kern:${raum}`, `bestand:${raum}`, journalSchluessel(raum), `ersteinrichtung:${raum}`, `loeschung:${raum}`]) {
+    if (await inhaltBinden(key)) {
+      umfang.weitere++;
+      if (key === `bestand:${raum}`) altBestandVorhanden = true;
+    }
+  }
 
   /** @type {Array<{name: string, status: string, personen: number, selbstAngelegt: boolean}>} */ let betriebe = [];
+  /** @type {Set<string>} */ const mandantIds = new Set();
+  const mandantIdsSammeln = (liste) => {
+    for (const m of (Array.isArray(liste) ? liste : [])) {
+      if (!m || typeof m !== "object") continue;
+      const mid = typeof m.id === "string" ? m.id : (typeof m.id === "number" && Number.isFinite(m.id) ? String(m.id) : "");
+      if (mid) mandantIds.add(mid);
+    }
+  };
   try {
     const gelesen = await bestandKernLesenStreng(store, raum);
     const kern = gelesen && gelesen.bestand;
-    betriebe = (kern && Array.isArray(kern.mandanten) ? kern.mandanten : []).filter((m) => m && typeof m === "object")
+    const mandanten = kern && Array.isArray(kern.mandanten) ? kern.mandanten : [];
+    mandantIdsSammeln(mandanten);
+    betriebe = mandanten.filter((m) => m && typeof m === "object")
       .map((m) => ({ name: typeof m.name === "string" ? m.name : "", status: typeof m.status === "string" ? m.status : "",
         personen: Array.isArray(m.personen) ? m.personen.length : 0, selbstAngelegt: m.selbstAngelegt === true }));
   } catch { vermerkeUnlesbar(`kern:${raum}`); }
+  if (altBestandVorhanden) {
+    const altBestand = await lesen(`bestand:${raum}`);
+    if (altBestand && typeof altBestand === "object") mandantIdsSammeln(altBestand.mandanten);
+  }
   umfang.betriebe = betriebe.length;
   umfang.personen = betriebe.reduce((n, m) => n + m.personen, 0);
 
@@ -141,6 +163,39 @@ export async function loeschVorschau(store, raum) {
   }
   const liste = await lesen("selbststarts");
   if (Array.isArray(liste) && liste.some((x) => x && x.raum === raum)) { umfang.weitere++; abdruck.push("selbststarts"); }
+
+  /* C-04 (DSGVO Art. 17, rein lesend): mandantengebundene operative Schlüssel symmetrisch zu raumloeschung.mjs
+     über die bestehenden Helper erfassen (Quarantäne, Altplan-Zuordnungen, Preisverträge, Wachstumsschutz).
+     GoBD-Rechnungsdaten bleiben ausdrücklich unberührt und werden hier weder gelesen noch gezählt. */
+  if (mandantIds.size) {
+    const gueltig64 = (v) => /^[A-Za-z0-9._-]{1,64}$/.test(v) && !v.includes("..");
+    const gueltig120 = (v) => /^[A-Za-z0-9_.-]{1,120}$/.test(v) && !v.includes("..");
+    const einzelSchluesselBinden = async (key) => {
+      const treffer = (await schluessel(key)).filter((k) => k === key);
+      if (treffer.length) {
+        umfang.weitere++;
+        abdruck.push(key);
+      }
+    };
+    for (const mandantId of [...mandantIds].sort()) {
+      const mandantHash = createHash("sha256")
+        .update(JSON.stringify([raum, mandantId]))
+        .digest("hex")
+        .slice(0, 24);
+      const qKeys = (await schluessel(f7bQuarantaenePraefix(mandantHash))).sort();
+      for (const key of qKeys) {
+        umfang.weitere++;
+        abdruck.push(key);
+      }
+      if (gueltig64(raum) && gueltig64(mandantId) && raum.length + mandantId.length + 18 <= 160) {
+        await einzelSchluesselBinden(altplanMappingsSchluesselRein(raum, mandantId));
+      }
+      if (gueltig120(raum) && raum !== "." && gueltig120(mandantId)) {
+        if (mandantId !== ".") await einzelSchluesselBinden(preisverwaltungVertragKey(raum, mandantId));
+        await einzelSchluesselBinden(wachstumsschutzSchluessel(raum, mandantId));
+      }
+    }
+  }
 
   /* S-9 (nur lesend, ohne Änderung am Löschverhalten; bei unversehrten Verträgen bleibt `stand` unverändert,
      unlesbare oder ungültige Einträge fließen über vermerkeUnlesbar fail-closed in `stand` und `art = "kunde"` ein):

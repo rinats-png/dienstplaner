@@ -63,7 +63,11 @@ export const PRAXISTEST_VORGABE_2026_12_31 = tief({
   prepaidBasisMikro: 54_750_000,
   gcpGuthabenMikro: 0,
   automatischeAufladungAktiv: false,
-  geschuetzteRestreserveMikro: 14_750_000,
+  geschuetzteRestreserveMikro: 11_750_000,
+  technischeKiPruefungBudgetMikro: 3_000_000,
+  technischeKiPruefungStatus: "gesperrt_teststopp",
+  technischeKiPruefungFreigegeben: false,
+  technischeKiPruefungZulaessigerVerbrauchMikro: 0,
   gesamtBudgetMikro: 40_000_000,
   phasenMikro: {
     erstlauf: 20_000_000,
@@ -163,6 +167,10 @@ function standardKonfigObjekt() {
     gcpGuthabenMikro: v.gcpGuthabenMikro,
     automatischeAufladungAktiv: false,
     geschuetzteRestreserveMikro: v.geschuetzteRestreserveMikro,
+    technischeKiPruefungBudgetMikro: v.technischeKiPruefungBudgetMikro,
+    technischeKiPruefungStatus: v.technischeKiPruefungStatus,
+    technischeKiPruefungFreigegeben: false,
+    technischeKiPruefungZulaessigerVerbrauchMikro: 0,
     gesamtBudgetMikro: v.gesamtBudgetMikro,
     phasenMikro: {
       erstlauf: v.phasenMikro.erstlauf,
@@ -306,6 +314,58 @@ export function validierePraxistestKonfig(eingabe, { jetzt: _jetzt = undefined }
   const projektObergrenzeMikro = intFeld("projektObergrenzeMikro", std.projektObergrenzeMikro, 1);
   const ersetztAlteTestgrenzeMikro = intFeld("ersetztAlteTestgrenzeMikro", std.ersetztAlteTestgrenzeMikro, 0);
 
+  // Rückwärtskompatibilitäts-Guard: ältere 14,75-€-Aufrufe ohne technischeKiPruefungBudgetMikro
+  // erhalten Default 0 ausschließlich dann, wenn geschuetzteRestreserveMikro über der neuen Vorgabe (11,75 €) liegt,
+  // gesamtBudgetMikro das Standardbudget (40,00 €) nicht übersteigt und +3,00 € prepaidBasisMikro überschreitet.
+  const techExplizit = Object.hasOwn(eingabe, "technischeKiPruefungBudgetMikro")
+    && eingabe.technischeKiPruefungBudgetMikro !== undefined;
+  const reserveExplizit = Object.hasOwn(eingabe, "geschuetzteRestreserveMikro")
+    && eingabe.geschuetzteRestreserveMikro !== undefined;
+  let techDefault = std.technischeKiPruefungBudgetMikro;
+  if (
+    !techExplizit
+    && reserveExplizit
+    && geschuetzteRestreserveMikro !== null
+    && geschuetzteRestreserveMikro > std.geschuetzteRestreserveMikro
+    && gesamtBudgetMikro !== null
+    && gesamtBudgetMikro <= std.gesamtBudgetMikro
+    && prepaidBasisMikro !== null
+  ) {
+    const probeZwischen = addiereSicher(gesamtBudgetMikro, std.technischeKiPruefungBudgetMikro);
+    const probeSumme = probeZwischen === null ? null : addiereSicher(probeZwischen, geschuetzteRestreserveMikro);
+    if (probeSumme !== null && probeSumme > prepaidBasisMikro) {
+      techDefault = 0;
+    }
+  }
+  // Explizite 0 bleibt zulässig für künftige Freigabe/Migration nach Testabschluss.
+  const technischeKiPruefungBudgetMikro = techExplizit
+    ? intFeld("technischeKiPruefungBudgetMikro", techDefault, 0)
+    : techDefault;
+
+  const technischeKiPruefungStatus = Object.hasOwn(eingabe, "technischeKiPruefungStatus")
+    && eingabe.technischeKiPruefungStatus !== undefined
+    ? eingabe.technischeKiPruefungStatus
+    : std.technischeKiPruefungStatus;
+  if (technischeKiPruefungStatus !== "gesperrt_teststopp") {
+    fehler.push("technischeKiPruefungStatus muss strikt 'gesperrt_teststopp' sein.");
+  }
+
+  const technischeKiPruefungFreigegeben = Object.hasOwn(eingabe, "technischeKiPruefungFreigegeben")
+    && eingabe.technischeKiPruefungFreigegeben !== undefined
+    ? eingabe.technischeKiPruefungFreigegeben
+    : false;
+  if (technischeKiPruefungFreigegeben !== false) {
+    fehler.push("technischeKiPruefungFreigegeben muss strikt false sein.");
+  }
+
+  const technischeKiPruefungZulaessigerVerbrauchMikro = Object.hasOwn(eingabe, "technischeKiPruefungZulaessigerVerbrauchMikro")
+    && eingabe.technischeKiPruefungZulaessigerVerbrauchMikro !== undefined
+    ? eingabe.technischeKiPruefungZulaessigerVerbrauchMikro
+    : 0;
+  if (technischeKiPruefungZulaessigerVerbrauchMikro !== 0) {
+    fehler.push("technischeKiPruefungZulaessigerVerbrauchMikro muss strikt 0 sein.");
+  }
+
   const automatischeAufladungAktiv = Object.hasOwn(eingabe, "automatischeAufladungAktiv")
     ? eingabe.automatischeAufladungAktiv
     : false;
@@ -342,16 +402,24 @@ export function validierePraxistestKonfig(eingabe, { jetzt: _jetzt = undefined }
   }
 
   if (phasenMikro && gesamtBudgetMikro !== null) {
-    const summePhasen = phasenMikro.erstlauf + phasenMikro.wiederholung + phasenMikro.belastungstest;
-    if (!Number.isSafeInteger(summePhasen) || summePhasen !== gesamtBudgetMikro) {
+    const phasenZwischen = addiereSicher(phasenMikro.erstlauf, phasenMikro.wiederholung);
+    const summePhasen = phasenZwischen === null
+      ? null
+      : addiereSicher(phasenZwischen, phasenMikro.belastungstest);
+    if (summePhasen === null || summePhasen !== gesamtBudgetMikro) {
       fehler.push("Summe von phasenMikro muss exakt gesamtBudgetMikro entsprechen.");
     }
   }
 
-  if (gesamtBudgetMikro !== null && geschuetzteRestreserveMikro !== null && prepaidBasisMikro !== null) {
-    const bedarf = gesamtBudgetMikro + geschuetzteRestreserveMikro;
-    if (!Number.isSafeInteger(bedarf) || bedarf > prepaidBasisMikro) {
-      fehler.push("gesamtBudgetMikro + geschuetzteRestreserveMikro darf prepaidBasisMikro nicht überschreiten.");
+  if (technischeKiPruefungBudgetMikro !== null && prepaidBasisMikro !== null && technischeKiPruefungBudgetMikro > prepaidBasisMikro) {
+    fehler.push("technischeKiPruefungBudgetMikro darf prepaidBasisMikro nicht überschreiten.");
+  }
+
+  if (gesamtBudgetMikro !== null && technischeKiPruefungBudgetMikro !== null && geschuetzteRestreserveMikro !== null && prepaidBasisMikro !== null) {
+    const zwischenBedarf = addiereSicher(gesamtBudgetMikro, technischeKiPruefungBudgetMikro);
+    const bedarf = zwischenBedarf === null ? null : addiereSicher(zwischenBedarf, geschuetzteRestreserveMikro);
+    if (bedarf === null || bedarf > prepaidBasisMikro) {
+      fehler.push("gesamtBudgetMikro + technischeKiPruefungBudgetMikro + geschuetzteRestreserveMikro darf prepaidBasisMikro nicht überschreiten.");
     }
   }
 
@@ -500,6 +568,10 @@ export function validierePraxistestKonfig(eingabe, { jetzt: _jetzt = undefined }
     gcpGuthabenMikro,
     automatischeAufladungAktiv: false,
     geschuetzteRestreserveMikro,
+    technischeKiPruefungBudgetMikro: technischeKiPruefungBudgetMikro === 0 ? 0 : technischeKiPruefungBudgetMikro,
+    technischeKiPruefungStatus: "gesperrt_teststopp",
+    technischeKiPruefungFreigegeben: false,
+    technischeKiPruefungZulaessigerVerbrauchMikro: 0,
     gesamtBudgetMikro,
     phasenMikro,
     tagesGrenzeMikro,
@@ -577,6 +649,11 @@ function fehlerStatus(fehler, regulaereGrenzen = null, jetzt = undefined) {
     prepaidBasisEffektivMikro: null,
     restPrepaidMikro: null,
     verfuegbarVorReserveMikro: 0,
+    geschuetzterGesamtSockelMikro: 0,
+    technischeKiPruefungBudgetMikro: 0,
+    technischeKiPruefungStatus: "gesperrt_teststopp",
+    technischeKiPruefungFreigegeben: false,
+    technischeKiPruefungZulaessigerVerbrauchMikro: 0,
     gesamtBudgetMikro: PRAXISTEST_VORGABE_2026_12_31.gesamtBudgetMikro,
     gesamtVerbrauchtMikro: 0,
     restbudgetMikro: 0,
@@ -756,13 +833,20 @@ export function berechnePraxistestStatus(
     return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
   }
   const restPrepaidMikro = restPrepaidRohMikro === 0 ? 0 : restPrepaidRohMikro;
-  const verfuegbarVorReserveMikro = Math.max(0, restPrepaidMikro - k.geschuetzteRestreserveMikro);
+  const geschuetzterGesamtSockelMikro = addiereSicher(
+    k.geschuetzteRestreserveMikro,
+    k.technischeKiPruefungBudgetMikro,
+  );
+  if (geschuetzterGesamtSockelMikro === null) {
+    return fehlerStatus(["betrag_ueberlauf"], regulaereGrenzen, refMs);
+  }
+  const verfuegbarVorReserveMikro = Math.max(0, restPrepaidMikro - geschuetzterGesamtSockelMikro);
 
   const gesamtHardStop = gesamtVerbrauchtMikro >= k.gesamtBudgetMikro;
   const projektHardStop = projektVerbrauchtMikro >= k.projektObergrenzeMikro;
   const reserveHardStop =
-    (projektVerbrauchtMikro > 0 && restPrepaidMikro <= k.geschuetzteRestreserveMikro) ||
-    restPrepaidMikro < k.geschuetzteRestreserveMikro;
+    (projektVerbrauchtMikro > 0 && restPrepaidMikro <= geschuetzterGesamtSockelMikro) ||
+    restPrepaidMikro < geschuetzterGesamtSockelMikro;
 
   let hardStopGrund = null;
   if (k.status === "hard_stop") hardStopGrund = "status_hard_stop";
@@ -835,6 +919,11 @@ export function berechnePraxistestStatus(
     prepaidBasisEffektivMikro,
     restPrepaidMikro,
     verfuegbarVorReserveMikro,
+    geschuetzterGesamtSockelMikro,
+    technischeKiPruefungBudgetMikro: k.technischeKiPruefungBudgetMikro,
+    technischeKiPruefungStatus: k.technischeKiPruefungStatus,
+    technischeKiPruefungFreigegeben: k.technischeKiPruefungFreigegeben,
+    technischeKiPruefungZulaessigerVerbrauchMikro: k.technischeKiPruefungZulaessigerVerbrauchMikro,
     gesamtBudgetMikro: k.gesamtBudgetMikro,
     gesamtVerbrauchtMikro,
     restbudgetMikro: Math.max(0, k.gesamtBudgetMikro - gesamtVerbrauchtMikro),
@@ -983,12 +1072,20 @@ export function pruefePraxistestAufruf(konfig, eingabe = {}) {
     return ablehnen("betrag_ueberlauf");
   }
 
+  const geschuetzterGesamtSockelMikro = addiereSicher(
+    k.geschuetzteRestreserveMikro,
+    k.technischeKiPruefungBudgetMikro,
+  );
+  if (geschuetzterGesamtSockelMikro === null) {
+    return ablehnen("betrag_ueberlauf");
+  }
+
   const verletzt = [];
   if (gesamtNachMikro > k.gesamtBudgetMikro) verletzt.push("gesamt_budget_ueberschritten");
   if (phaseNachMikro > k.phasenMikro[zielPhase]) verletzt.push("phasen_budget_ueberschritten");
   if (heuteNachMikro > k.tagesGrenzeMikro) verletzt.push("tages_grenze_ueberschritten");
   if (fenster10MinNachMikro > k.fenster10MinGrenzeMikro) verletzt.push("fenster_10min_ueberschritten");
-  if (restPrepaidNachMikro < k.geschuetzteRestreserveMikro) verletzt.push("restreserve_verletzt");
+  if (restPrepaidNachMikro < geschuetzterGesamtSockelMikro) verletzt.push("restreserve_verletzt");
   if (projektNachMikro > k.projektObergrenzeMikro || gesamtNachMikro > k.projektObergrenzeMikro) {
     verletzt.push("projekt_obergrenze_ueberschritten");
   }
@@ -1101,8 +1198,15 @@ export async function praxistestVorbereiten(store, unterSperre, eingabe = {}, op
     const bereinigteEingabe = Object.fromEntries(
       Object.entries(eingabe).filter(([, wert]) => wert !== undefined),
     );
+    const basis = standardKonfigObjekt();
+    if (!Object.hasOwn(bereinigteEingabe, "technischeKiPruefungBudgetMikro")) {
+      delete basis.technischeKiPruefungBudgetMikro;
+    }
+    if (!Object.hasOwn(bereinigteEingabe, "geschuetzteRestreserveMikro")) {
+      delete basis.geschuetzteRestreserveMikro;
+    }
     const kandidat = {
-      ...standardKonfigObjekt(),
+      ...basis,
       ...bereinigteEingabe,
       status: "bereit",
       laufId: null,
@@ -1204,7 +1308,9 @@ export async function praxistestAktivieren(
       if (prepaidMikro === undefined) {
         return { ok: false, fehler: Object.freeze(["guthaben_prepaid_ungueltig"]), konfig: null, status: null };
       }
-      if (prepaidMikro !== null && basis.gesamtBudgetMikro + basis.geschuetzteRestreserveMikro > prepaidMikro) {
+      const sockelMikro = addiereSicher(basis.geschuetzteRestreserveMikro, basis.technischeKiPruefungBudgetMikro);
+      const gesamtBedarfMikro = sockelMikro === null ? null : addiereSicher(basis.gesamtBudgetMikro, sockelMikro);
+      if (prepaidMikro !== null && (gesamtBedarfMikro === null || gesamtBedarfMikro > prepaidMikro)) {
         return {
           ok: false,
           fehler: Object.freeze(["prepaid_deckung_unzureichend"]),

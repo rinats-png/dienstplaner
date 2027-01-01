@@ -22,7 +22,7 @@
    Aufruf: npx vitest run pruefungen/wp48-gb-oeffnen.test.js
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -143,6 +143,8 @@ function alterTourStart(s) {
 }
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-13T12:00:00Z"));
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp48-gb-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -153,7 +155,7 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
 });
-afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { vi.useRealTimers(); if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
 const FAELLIG = "2026-11-13";      // ab Oktober: Hinweis fällig
 const NICHT_FAELLIG = "2026-06-01";

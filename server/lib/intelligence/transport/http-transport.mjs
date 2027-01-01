@@ -970,6 +970,7 @@ export function erzeugeHttpTransport(o) {
           await res.body.cancel().catch(() => { /* Stromabbruch bei Fehlerstatus */ });
         }
         const kostenQuelle = res.status >= 400 && res.status <= 599 ? "nicht_abgerechnet_fehler" : "unbekannt";
+        const kostenUnsicherBei5xx = res.status >= 500 && res.status <= 599;
         const errErg = retryAfterMs !== null ? { status: res.status, retryAfterMs } : { status: res.status };
         return metaAnhaengen(errErg, {
           httpStatus: res.status,
@@ -977,6 +978,7 @@ export function erzeugeHttpTransport(o) {
           finishReason: null,
           promptBlockReason: null,
           kostenQuelle,
+          ...(kostenUnsicherBei5xx ? { kostenUnsicherBei5xx: true } : {}),
           tokens: nullTokens(),
           antwortzeitMs: dauerMs(),
         });

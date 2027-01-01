@@ -131,7 +131,7 @@ import { VORGANGSBUCH } from "../lib/betreiber-wiedererteilung.mjs";
 import { SUPPORT_AUDIT_DATEI } from "../lib/supportzugriff.mjs";
 import { PROTOKOLL_DATEI, ISOLIERT_VERZ, GRUNDLAGEN, TOLERANZ_MS } from "../lib/widerrufprotokoll.mjs";
 import { VERLUSTBUCH_DATEI } from "../lib/verlustbuch.mjs";
-import { BUECHER } from "../lib/widerrufbuchsicherung.mjs";
+import { BUECHER, ZUSATZ_BUECHER, JSON_SET_BUECHER } from "../lib/widerrufbuchsicherung.mjs";
 import {
   ART_JOB,
   ART_PROBE,
@@ -1792,7 +1792,7 @@ async function bestandPruefen({ daten, zustand, pruefPfeffer, env, migrationsMod
       }
       for (const kn of await readdir(kopieOrdner)) await dateiLesenOhneSymlink(path.join(kopieOrdner, kn));
       await dateiLesenOhneSymlink(path.join(kopieOrdner, KOPIEN_DATEI));
-      const kp = await kopienPruefen(kopieOrdner, Object.values(BUECHER), {
+      const kp = await kopienPruefen(kopieOrdner, [...Object.values(BUECHER), ...Object.values(ZUSATZ_BUECHER), ...Object.values(JSON_SET_BUECHER)], {
         env: { ...env, CENTRIC_PFEFFER: pruefPfeffer },
         streng: true,
       });

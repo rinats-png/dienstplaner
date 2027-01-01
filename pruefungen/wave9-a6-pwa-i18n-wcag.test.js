@@ -310,7 +310,7 @@ describe("ID 81: WCAG 2.2 AA Tabellen-Scope & tastaturerreichbare Scrollregionen
     for (const th of ths) expect(th).toMatch(/\bscope="col"/);
 
     const wraps = [...src.matchAll(/<div className="c15-kik-tabellen-wrap"[^>]*>/g)].map((m) => m[0]);
-    expect(wraps).toHaveLength(8);
+    expect(wraps).toHaveLength(9);
     for (const w of wraps) {
       expect(w).toContain('role="region"');
       expect(w).toContain("tabIndex={0}");

@@ -134,14 +134,18 @@ export async function l3(c, raeume, { minuten = 30, taktS = 30, planer = 10 } = 
       const pers = (m.personen || []).filter((p) => p.rolle === "mitarbeiter");
       if (!pers.length) return;
       const zelle = `${pers[(i * 7 + k) % pers.length].id}|${folgemonat}-${String(((i + k) % 27) + 1).padStart(2, "0")}`;
-      const neu = (m.abweichungen || {})[zelle] === "F" ? "S" : "F";
+      const alt = Object.prototype.hasOwnProperty.call(m.abweichungen || {}, zelle) ? m.abweichungen[zelle] : null;
+      const neu = alt === "-" ? null : "-";
       let w;
       if (g.d.teile) {
         w = await c.ruf("/api/bestand/teile", { methode: "POST", token: tok, rumpf: { format: 1, epoche: g.d.teile.epoche, durch: "Lastabnahme",
-          zellen: [{ feld: "abweichungen", k: zelle, alt: (m.abweichungen || {})[zelle] ?? null, neu }] } });
+          zellen: [{ feld: "abweichungen", k: zelle, alt, neu }] } });
         w.weg = "teile";
       } else {
-        m.abweichungen = { ...(m.abweichungen || {}), [zelle]: neu };
+        const abw = { ...(m.abweichungen || {}) };
+        if (neu === null) delete abw[zelle];
+        else abw[zelle] = neu;
+        m.abweichungen = abw;
         w = await c.ruf("/api/bestand", { methode: "PUT", token: tok, rumpf: { bestand: g.d.bestand, etag: g.d.etag } });
         w.weg = "PUT";
       }

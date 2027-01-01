@@ -579,12 +579,59 @@ export function VertragsunterlagenKarte({ vorgabe } = {}) {
     </Card>);
 }
 
+const PILOT_KANAELE = ["email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich", "centric_in_app"];
+const ZWEITER_WEG_KANAELE = ["email", "telefon", "sms", "signal", "push", "schriftlich", "persoenlich"];
+const ARCHIV_FORMATE = ["aes-256", "7z-aes-256", "zip-aes-256", "age", "gpg"];
+const FRIST_REGELN = ["plandaten", "stammdaten", "gruende"];
+
+function leerePilotEingabe(vorhanden, heuteTag) {
+  const pr = vorhanden && typeof vorhanden === "object" ? vorhanden : null;
+  const hk = pr && pr.hauptkontakt ? pr.hauptkontakt : {};
+  const vt = pr && pr.vertretung ? pr.vertretung : {};
+  const ve = pr && pr.vertragsempfaenger ? pr.vertragsempfaenger : {};
+  const ex = pr && Array.isArray(pr.exportberechtigte) && pr.exportberechtigte[0] ? pr.exportberechtigte[0] : {};
+  const lo = pr && Array.isArray(pr.loeschberechtigte) && pr.loeschberechtigte[0] ? pr.loeschberechtigte[0] : {};
+  const ue = pr && pr.exportUebergabe ? pr.exportUebergabe : {};
+  return {
+    hkId: hk.id || "",
+    hkKanal: hk.kanal || "email",
+    hkRef: hk.adresseRef || "",
+    vtId: vt.id || "",
+    vtKanal: vt.kanal || "telefon",
+    vtRef: vt.adresseRef || "",
+    veId: ve.id || "",
+    veKanal: ve.kanal || "email",
+    veRef: ve.adresseRef || "",
+    veBenanntDurch: ve.benanntDurch || "",
+    veBenanntAm: ve.benanntAm || heuteTag,
+    veGetrennt: ve.getrenntVonRechnungsempfaenger === true,
+    exId: ex.id || "",
+    exKanal: ex.kanal || "email",
+    exRef: ex.adresseRef || "",
+    exBenanntDurch: ex.benanntDurch || "",
+    exBenanntAm: ex.benanntAm || heuteTag,
+    loId: lo.id || "",
+    loKanal: lo.kanal || "email",
+    loRef: lo.adresseRef || "",
+    loBenanntDurch: lo.benanntDurch || "",
+    loBenanntAm: lo.benanntAm || heuteTag,
+    zweiterKontaktwegKanal: (pr && pr.zweiterKontaktwegKanal) || "telefon",
+    uebergabeModus: ue.modus || "centric_download",
+    verschluesselung: ue.verschluesselung || "age",
+    archivKanal: ue.archivUebermittlungsKanal || "email",
+    passwortKanal: ue.passwortUebermittlungsKanal || "signal",
+    passwortGetrennterWeg: ue.passwortGetrennterWeg === true,
+    vermerk: "",
+  };
+}
+
 /** @param {{ vorgabe?: any, detailVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
 export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {}) {
   const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
   const [detail, setDetail] = useState(detailVorgabe || null);
   const [neu, setNeu] = useState({ raum: "", mandantId: "", ref: "" });
   const [wechsel, setWechsel] = useState({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" });
+  const [pilot, setPilot] = useState(() => leerePilotEingabe(detailVorgabe && detailVorgabe.pilotRichtlinie, heute()));
   const m = useMitCode();
   const laden = async () => {
     try { setDaten(await SP.vertraegeLesen()); }
@@ -596,13 +643,24 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const fehler = m.fehler || fehlerVorgabe || null;
   const detailZusammen = (d) => d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, buchungen: d.buchungen, zahlung: d.zahlung, fristen: d.fristen };
   const detailNachladen = async (v, fristenFallback = undefined) => {
-    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d ? detailZusammen(d) : v); }
-    catch { setDetail(fristenFallback !== undefined ? { ...v, fristen: fristenFallback } : v); }
+    try {
+      const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId);
+      const zusammen = d ? detailZusammen(d) : v;
+      setDetail(zusammen);
+      setPilot(leerePilotEingabe(zusammen && zusammen.pilotRichtlinie, heute()));
+    } catch {
+      setDetail(fristenFallback !== undefined ? { ...v, fristen: fristenFallback } : v);
+      setPilot(leerePilotEingabe(v && v.pilotRichtlinie, heute()));
+    }
   };
   const oeffnen = async (v) => {
     m.setFehler(null);
-    try { setDetail(detailZusammen(await SP.vertragLesenEinzeln(v.raum, v.mandantId))); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
-    catch (e) { m.setFehler(e.message); }
+    try {
+      const zusammen = detailZusammen(await SP.vertragLesenEinzeln(v.raum, v.mandantId));
+      setDetail(zusammen);
+      setPilot(leerePilotEingabe(zusammen && zusammen.pilotRichtlinie, heute()));
+      setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" });
+    } catch (e) { m.setFehler(e.message); }
   };
   const anlegen = () => m.mitCode(async (c) => {
     const r = await SP.vertragAendern({ aktion: "anlegen", raum: neu.raum.trim(), mandantId: neu.mandantId.trim(),
@@ -615,6 +673,63 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
       ...(wechsel.nach === "gekuendigt" ? { vertragsendeAm: wechsel.ende } : {}), zweifaktor: c });
     await detailNachladen(r.vertrag, r.fristen); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); m.setHinweis(`Status: ${STATUS_TEXT[r.vertrag.status]}.`); await laden();
   });
+  const richtlinieSpeichern = () => m.mitCode(async (c) => {
+    const pilotRichtlinie = {
+      mandantId: detail.mandantId,
+      hauptkontakt: { id: pilot.hkId.trim(), kanal: pilot.hkKanal, ...(pilot.hkRef.trim() ? { adresseRef: pilot.hkRef.trim() } : {}) },
+      vertretung: { id: pilot.vtId.trim(), kanal: pilot.vtKanal, ...(pilot.vtRef.trim() ? { adresseRef: pilot.vtRef.trim() } : {}) },
+      vertragsempfaenger: {
+        id: pilot.veId.trim(),
+        kanal: pilot.veKanal,
+        ...(pilot.veRef.trim() ? { adresseRef: pilot.veRef.trim() } : {}),
+        ausdruecklichBenannt: true,
+        getrenntVonRechnungsempfaenger: pilot.veGetrennt,
+        benanntAm: pilot.veBenanntAm,
+        benanntDurch: pilot.veBenanntDurch.trim(),
+      },
+      exportberechtigte: [{
+        id: pilot.exId.trim(),
+        kanal: pilot.exKanal,
+        ...(pilot.exRef.trim() ? { adresseRef: pilot.exRef.trim() } : {}),
+        ausdruecklichBenannt: true,
+        benanntAm: pilot.exBenanntAm,
+        benanntDurch: pilot.exBenanntDurch.trim(),
+      }],
+      loeschberechtigte: [{
+        id: pilot.loId.trim(),
+        kanal: pilot.loKanal,
+        ...(pilot.loRef.trim() ? { adresseRef: pilot.loRef.trim() } : {}),
+        ausdruecklichBenannt: true,
+        benanntAm: pilot.loBenanntAm,
+        benanntDurch: pilot.loBenanntDurch.trim(),
+      }],
+      zweiterKontaktwegKanal: pilot.zweiterKontaktwegKanal,
+      exportUebergabe: pilot.uebergabeModus === "verschluesseltes_archiv"
+        ? {
+          modus: "verschluesseltes_archiv",
+          verschluesselung: pilot.verschluesselung,
+          archivUebermittlungsKanal: pilot.archivKanal,
+          passwortUebermittlungsKanal: pilot.passwortKanal,
+          passwortGetrennterWeg: pilot.passwortGetrennterWeg,
+        }
+        : { modus: "centric_download" },
+    };
+    const r = await SP.vertragAendern({
+      aktion: "richtlinie",
+      raum: detail.raum,
+      mandantId: detail.mandantId,
+      pilotRichtlinie,
+      vermerk: pilot.vermerk.trim(),
+      zweifaktor: c,
+    });
+    await detailNachladen(r.vertrag, r.fristen);
+    m.setHinweis("Pilot-Richtlinie gespeichert.");
+    await laden();
+  });
+  const pilotBereit = pilot.hkId.trim() && pilot.vtId.trim() && pilot.veId.trim() && pilot.veGetrennt
+    && pilot.veBenanntDurch.trim() && pilot.exId.trim() && pilot.exBenanntDurch.trim()
+    && pilot.loId.trim() && pilot.loBenanntDurch.trim() && pilot.vermerk.trim().length >= 5
+    && (pilot.uebergabeModus !== "verschluesseltes_archiv" || (pilot.passwortGetrennterWeg && pilot.archivKanal !== pilot.passwortKanal));
   const moeglich = detail ? FOLGE[detail.status] || [] : [];
   return (
     <Card style={{ marginBottom: 20 }} data-vertragsdaten="">
@@ -668,6 +783,56 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
                 <div style={{ display: "flex", justifyContent: "flex-end" }}>
                   <Btn kind="primary" disabled={m.laeuft || !wechsel.nach || wechsel.vermerk.trim().length < 5} onClick={setzen}>Übergang setzen</Btn></div>
               </div>)}
+            {detail.status !== "abgeschlossen" && (
+              <details data-pilot-richtlinie="">
+                <summary>Pilot-Richtlinie (#28–#32): Vertragsempfänger, Berechtigte & 2. Kontaktweg</summary>
+                <div role="region" aria-label="Pilot-Richtlinie bearbeiten">
+                  <p>Neutrale Kennungen und Verweise (keine Passwörter oder Klartext-Geheimnisse speichern). Download in CENTRIC bleibt bevorzugt.</p>
+                  <Field label="Hauptkontakt (Kennung)"><Inp value={pilot.hkId} maxLength={120} onChange={(e) => setPilot({ ...pilot, hkId: e.target.value })} /></Field>
+                  <Field label="Hauptkontakt (Kanal)"><Sel value={pilot.hkKanal} onChange={(e) => setPilot({ ...pilot, hkKanal: e.target.value })}>
+                    {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                  <Field label="Hauptkontakt (Referenz, optional)"><Inp value={pilot.hkRef} maxLength={160} onChange={(e) => setPilot({ ...pilot, hkRef: e.target.value })} /></Field>
+                  <Field label="Vertretung (Kennung)"><Inp value={pilot.vtId} maxLength={120} onChange={(e) => setPilot({ ...pilot, vtId: e.target.value })} /></Field>
+                  <Field label="Vertretung (Kanal)"><Sel value={pilot.vtKanal} onChange={(e) => setPilot({ ...pilot, vtKanal: e.target.value })}>
+                    {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                  <Field label="Vertretung (Referenz, optional)"><Inp value={pilot.vtRef} maxLength={160} onChange={(e) => setPilot({ ...pilot, vtRef: e.target.value })} /></Field>
+                  <Field label="Separater Vertragsempfänger (Kennung)"><Inp value={pilot.veId} maxLength={120} onChange={(e) => setPilot({ ...pilot, veId: e.target.value })} /></Field>
+                  <Field label="Vertragsempfänger (Kanal)"><Sel value={pilot.veKanal} onChange={(e) => setPilot({ ...pilot, veKanal: e.target.value })}>
+                    {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                  <Field label="Vertragsempfänger (Referenz, optional)"><Inp value={pilot.veRef} maxLength={160} onChange={(e) => setPilot({ ...pilot, veRef: e.target.value })} /></Field>
+                  <Field label="Vertragsempfänger benannt durch"><Inp value={pilot.veBenanntDurch} maxLength={120} onChange={(e) => setPilot({ ...pilot, veBenanntDurch: e.target.value })} /></Field>
+                  <Field label="Vertragsempfänger benannt am"><Inp type="date" value={pilot.veBenanntAm} onChange={(e) => setPilot({ ...pilot, veBenanntAm: e.target.value })} /></Field>
+                  <label><input type="checkbox" checked={pilot.veGetrennt} onChange={(e) => setPilot({ ...pilot, veGetrennt: e.target.checked })} /> Vertragsempfänger ist ausdrücklich vom Rechnungsempfänger getrennt</label>
+                  <Field label="Exportberechtigte Person (Kennung)"><Inp value={pilot.exId} maxLength={120} onChange={(e) => setPilot({ ...pilot, exId: e.target.value })} /></Field>
+                  <Field label="Exportberechtigt (Kanal)"><Sel value={pilot.exKanal} onChange={(e) => setPilot({ ...pilot, exKanal: e.target.value })}>
+                    {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                  <Field label="Exportberechtigt benannt durch"><Inp value={pilot.exBenanntDurch} maxLength={120} onChange={(e) => setPilot({ ...pilot, exBenanntDurch: e.target.value })} /></Field>
+                  <Field label="Exportberechtigt benannt am"><Inp type="date" value={pilot.exBenanntAm} onChange={(e) => setPilot({ ...pilot, exBenanntAm: e.target.value })} /></Field>
+                  <Field label="Löschberechtigte Person (Kennung)"><Inp value={pilot.loId} maxLength={120} onChange={(e) => setPilot({ ...pilot, loId: e.target.value })} /></Field>
+                  <Field label="Löschberechtigt (Kanal)"><Sel value={pilot.loKanal} onChange={(e) => setPilot({ ...pilot, loKanal: e.target.value })}>
+                    {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                  <Field label="Löschberechtigt benannt durch"><Inp value={pilot.loBenanntDurch} maxLength={120} onChange={(e) => setPilot({ ...pilot, loBenanntDurch: e.target.value })} /></Field>
+                  <Field label="Löschberechtigt benannt am"><Inp type="date" value={pilot.loBenanntAm} onChange={(e) => setPilot({ ...pilot, loBenanntAm: e.target.value })} /></Field>
+                  <Field label="Standard für 2. Kontaktweg"><Sel value={pilot.zweiterKontaktwegKanal} onChange={(e) => setPilot({ ...pilot, zweiterKontaktwegKanal: e.target.value })}>
+                    {ZWEITER_WEG_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                  <Field label="Export-Übergabeweg"><Sel value={pilot.uebergabeModus} onChange={(e) => setPilot({ ...pilot, uebergabeModus: e.target.value })}>
+                    <option value="centric_download">Download in CENTRIC (bevorzugt)</option>
+                    <option value="verschluesseltes_archiv">Verschlüsseltes Archiv (Passwort getrennt)</option></Sel></Field>
+                  {pilot.uebergabeModus === "verschluesseltes_archiv" && (<>
+                    <Field label="Archiv-Verschlüsselung"><Sel value={pilot.verschluesselung} onChange={(e) => setPilot({ ...pilot, verschluesselung: e.target.value })}>
+                      {ARCHIV_FORMATE.map((f) => <option key={f} value={f}>{f}</option>)}</Sel></Field>
+                    <Field label="Archiv-Übermittlungskanal"><Sel value={pilot.archivKanal} onChange={(e) => setPilot({ ...pilot, archivKanal: e.target.value })}>
+                      {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                    <Field label="Passwort-Übermittlungskanal (getrennt)"><Sel value={pilot.passwortKanal} onChange={(e) => setPilot({ ...pilot, passwortKanal: e.target.value })}>
+                      {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
+                    <label><input type="checkbox" checked={pilot.passwortGetrennterWeg} onChange={(e) => setPilot({ ...pilot, passwortGetrennterWeg: e.target.checked })} /> Passwort wird über einen getrennten Kanal übermittelt (niemals hier speichern)</label>
+                  </>)}
+                  <Field label="Vermerk zur Pilot-Richtlinie (Pflicht)" hint="Sachlich, ohne Adressen oder Personenangaben (5 bis 200 Zeichen).">
+                    <Inp value={pilot.vermerk} maxLength={200} onChange={(e) => setPilot({ ...pilot, vermerk: e.target.value })} /></Field>
+                  <Btn kind="primary" disabled={m.laeuft || !pilotBereit} onClick={richtlinieSpeichern}>Pilot-Richtlinie speichern</Btn>
+                </div>
+              </details>
+            )}
           </section>)}
         <section aria-label="Vertragsdatensatz anlegen" style={{ display: "grid", gap: 10, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
           <div style={{ fontSize: 14, fontWeight: 600 }}>Betrieb anlegen (Testbetrieb)</div>
@@ -681,7 +846,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
     </Card>);
 }
 
-const LEER_ANTRAG = { name: "", status: "vorlaeufig", gueltigAb: "", begruendung: "", quelle: "", fundstelle: "", fassung: "", geprueftAm: "" };
+const LEER_ANTRAG = { name: "", status: "vorlaeufig", monate: "", gueltigAb: "", begruendung: "", quelle: "", fundstelle: "", fassung: "", geprueftAm: "" };
 
 /** @param {{ vorgabe?: any, vorschauVorgabe?: any, antragVorgabe?: string, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
 export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fehlerVorgabe } = {}) {
@@ -698,8 +863,10 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
   const regeln = Array.isArray(daten.regeln) ? daten.regeln.filter((r) => r && typeof r === "object") : [];
   const historie = Array.isArray(daten.historie) ? daten.historie.filter((e) => e && typeof e === "object") : [];
   const fehler = m.fehler || fehlerVorgabe || null;
-  const aendere = (teil) => { setA({ ...a, ...teil }); setVorschau(null); };
+  const aendere = (teil) => { setA({ ...a, ...teil, ...(teil.name !== undefined && teil.name !== a.name ? { monate: "" } : {}) }); setVorschau(null); };
+  const hatFristFeld = FRIST_REGELN.includes(a.name);
   const antrag = () => ({ name: a.name, status: a.status, gueltigAb: a.gueltigAb, begruendung: a.begruendung.trim(),
+    ...(hatFristFeld && a.monate !== "" ? { monate: Number(a.monate) } : {}),
     ...(a.quelle || a.fundstelle || a.fassung || a.geprueftAm ? { rechtsgrundlage: { quelle: a.quelle.trim(), fundstelle: a.fundstelle.trim(), fassung: a.fassung.trim(), geprueftAm: a.geprueftAm } } : {}) });
   const zeigen = () => m.mitCode(async (c) => {
     const r = await SP.regelregisterAendern({ aktion: "vorschau", antrag: antrag(), zweifaktor: c });
@@ -743,6 +910,10 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
             <Field label="Status" hint="Bestätigen verlangt eine dokumentierte Rechtsgrundlage."><Sel value={a.status} onChange={(e) => aendere({ status: e.target.value })}>
               <option value="vorlaeufig">vorläufig</option><option value="bestaetigt">bestätigt</option></Sel></Field>
             <Field label="Gültig ab"><Inp type="date" value={a.gueltigAb} onChange={(e) => aendere({ gueltigAb: e.target.value })} style={{ maxWidth: 200 }} /></Field>
+            {hatFristFeld && (
+              <Field label="Regelfrist in Monaten (optional)" hint="Nur als Untergrenze für Plandaten (mind. 24), Stammdaten und Gründe (1–600).">
+                <Inp type="number" min={a.name === "plandaten" ? 24 : 1} max={600} step="1" value={a.monate}
+                  onChange={(e) => aendere({ monate: e.target.value })} /></Field>)}
             <Field label="Begründung (Pflicht)" hint="20 bis 500 Zeichen."><Inp value={a.begruendung} maxLength={500} onChange={(e) => aendere({ begruendung: e.target.value })} /></Field>
             <Field label="Rechtsgrundlage: Quelle"><Inp value={a.quelle} maxLength={200} onChange={(e) => aendere({ quelle: e.target.value })} /></Field>
             <Field label="Rechtsgrundlage: Fundstelle"><Inp value={a.fundstelle} maxLength={200} onChange={(e) => aendere({ fundstelle: e.target.value })} /></Field>
@@ -757,7 +928,11 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
             {vorschau && (
               <div role="status" aria-label="Auswirkungsvorschau" style={{ fontSize: 13.5, lineHeight: 1.55 }}>
                 Am {vorschau.tag}: {vorschau.zusaetzlich} Einträge zusätzlich fällig, {vorschau.entfaellt} entfallen, in {vorschau.betriebe} Betrieben
-                ({vorschau.raeume} Räume{vorschau.uebersprungen ? `, ${vorschau.uebersprungen} übersprungen` : ""}). Nur Zahlen; keine Wirkung auf den Löschlauf.
+                ({vorschau.raeume} Räume{vorschau.uebersprungen ? `, ${vorschau.uebersprungen} übersprungen` : ""}).{" "}
+                {vorschau.sperrenErhoben === true
+                  ? `Durch Sperren zurückgehalten: ${vorschau.durchSperreZurueck ?? 0}.`
+                  : "Durch Sperren zurückgehalten: nicht erhoben."}{" "}
+                Nur Zahlen; keine Wirkung auf den Löschlauf.
               </div>)}
           </section>)}
         <section aria-label="Historie" style={{ display: "grid", gap: 6, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>

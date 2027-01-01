@@ -58,8 +58,9 @@ import { loeschfreigabePruefen } from "./betriebs-richtlinien.mjs";
 export { loeschlaufGesperrt, loeschlaufKettenSperre, loeschlaufSperre, loeschlaufTeilplan } from "./loeschlauf-sperre.mjs";
 export { loeschfreigabePruefen } from "./betriebs-richtlinien.mjs";
 
-/** Zulässige Felder des Rumpfs. `kategorien` (F23, nur mit CENTRIC_LOESCHWEG_KONTROLLIERT): der Löschlauf nur für diese. */
-const FELDER = new Set(["vorschau", "bestaetigt", "kategorien"]);
+/** Zulässige Felder des Rumpfs. `kategorien` (F23, nur mit CENTRIC_LOESCHWEG_KONTROLLIERT): der Löschlauf nur für diese.
+    `pilotFreigabe` (Beschlüsse #29/#30, opt-in): berechtigte Person + Bestätigung über einen zweiten Kontaktweg. */
+const FELDER = new Set(["vorschau", "bestaetigt", "kategorien", "pilotFreigabe"]);
 /** Kategorien, die die Leitung einzeln wählen kann: Plan-, Zeit- und Stempeldaten; Anonymisierung ausgeschiedener Personen;
     Abwesenheitsgründe samt Standort-Ergebnissen. Alles weitere hängt an seinem Regelstatus (loeschregeln.mjs). */
 export const WAHL_KATEGORIEN = Object.freeze(["plan", "stamm", "grund"]);
@@ -131,6 +132,11 @@ export function loeschlaufFormFehler(r) {
     const k = r.kategorien;
     if (!Array.isArray(k) || !k.length || new Set(k).size !== k.length || !k.every((c) => WAHL_KATEGORIEN.includes(c)))
       return { grund: "Die Auswahl der Kategorien ist ungültig." };
+  }
+  if (Object.prototype.hasOwnProperty.call(r, "pilotFreigabe")) {
+    const pf = r.pilotFreigabe;
+    if (!pf || typeof pf !== "object" || Array.isArray(pf))
+      return { grund: "Die Angabe zur Löschfreigabe ist ungültig." };
   }
   return null;
 }

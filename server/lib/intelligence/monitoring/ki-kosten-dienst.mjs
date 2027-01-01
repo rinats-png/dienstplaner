@@ -882,6 +882,7 @@ function summenAusEreignissen(ereignisse) {
   const nachKategorieUnbekannt = new Map();
   const nachMandant = new Map();
   const nachBetriebHash = new Map();
+  const nachStatus = new Map();
   let eingabeToken = 0;
   let ausgabeToken = 0;
   let cacheToken = 0;
@@ -893,9 +894,25 @@ function summenAusEreignissen(ereignisse) {
     aufrufe += 1;
     if (ev.status === "ok") erfolgreich += 1;
     else if (ev.status && ev.status !== "vor_transport" && ev.status !== "abgebrochen_vor_anbieter") fehler += 1;
-    creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
+    const statusRoh = typeof ev.status === "string" ? ev.status.trim().toLowerCase() : "";
+    const statusKey = (statusRoh && statusRoh !== "__proto__" && statusRoh !== "constructor" && statusRoh !== "prototype" && /^[a-z0-9_-]{1,48}$/.test(statusRoh))
+      ? statusRoh
+      : "unbekannt";
+    const stE = nachStatus.get(statusKey) || {
+      status: statusKey,
+      aufrufe: 0,
+      creditsVerbraucht: 0,
+      kostenIstMikro: 0,
+      kostenUnbekanntAnzahl: 0,
+    };
+    stE.aufrufe += 1;
+    stE.creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
     const istKostenBekannt = Number.isFinite(ev.kostenIstMikro) || Number.isFinite(ev.kostenMikro);
     const km = Number.isFinite(ev.kostenIstMikro) ? ev.kostenIstMikro : (Number.isFinite(ev.kostenMikro) ? ev.kostenMikro : 0);
+    stE.kostenIstMikro += km;
+    if (!istKostenBekannt) stE.kostenUnbekanntAnzahl += 1;
+    nachStatus.set(statusKey, stE);
+    creditsVerbraucht += Number.isFinite(ev.creditsVerbraucht) ? ev.creditsVerbraucht : 0;
     const kr = Number.isFinite(ev.kostenReserviertMikro) ? ev.kostenReserviertMikro : 0;
     kostenIstMikro += km;
     kostenReserviertMikro += kr;
@@ -1026,6 +1043,7 @@ function summenAusEreignissen(ereignisse) {
     nachMonat: [...nachMonat.values()].sort((a, b) => a.monat.localeCompare(b.monat)),
     nachKategorie: Object.fromEntries(nachKategorie.entries()),
     nachKategorieUnbekannt: Object.fromEntries(nachKategorieUnbekannt.entries()),
+    nachStatus: Object.fromEntries([...nachStatus.entries()].sort((a, b) => a[0].localeCompare(b[0]))),
     nachMandant,
     nachBetriebHash,
   };
@@ -1113,10 +1131,26 @@ function praxistestWarnungenErzeugen(pt, standIso) {
       if (typeof w === "number" && Number.isFinite(w)) stufen.add(w);
     }
   }
-  const reserveFloorMikro = Number.isSafeInteger(pt.konfig?.geschuetzteRestreserveMikro)
-    && pt.konfig.geschuetzteRestreserveMikro >= 0
-    ? pt.konfig.geschuetzteRestreserveMikro
-    : PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+  const reserveFloorMikro = Number.isSafeInteger(pt.geschuetzterGesamtSockelMikro)
+    && pt.geschuetzterGesamtSockelMikro >= 0
+    ? pt.geschuetzterGesamtSockelMikro
+    : (() => {
+      const rest = Number.isSafeInteger(pt.konfig?.geschuetzteRestreserveMikro)
+        && pt.konfig.geschuetzteRestreserveMikro >= 0
+        ? pt.konfig.geschuetzteRestreserveMikro
+        : null;
+      const tech = Number.isSafeInteger(pt.konfig?.technischeKiPruefungBudgetMikro)
+        && pt.konfig.technischeKiPruefungBudgetMikro >= 0
+        ? pt.konfig.technischeKiPruefungBudgetMikro
+        : (Number.isSafeInteger(pt.technischeKiPruefungBudgetMikro) && pt.technischeKiPruefungBudgetMikro >= 0
+          ? pt.technischeKiPruefungBudgetMikro
+          : 0);
+      if (rest !== null) {
+        const summe = rest + tech;
+        return Number.isSafeInteger(summe) ? summe : PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+      }
+      return PRAXISTEST_RESERVE_SCHUTZ_DEFAULT_MIKRO;
+    })();
   const restPrepaidMikro = Number.isSafeInteger(pt.restPrepaidMikro) ? pt.restPrepaidMikro : null;
   const reserveErreicht = pt.hardStopGrund === "restreserve_erreicht"
     || (restPrepaidMikro !== null
@@ -1301,6 +1335,38 @@ function erzeugeAdapter(standardOpts = {}) {
         : Math.max(auswertung.summen?.kostenReserviertBeiUnbekanntMikro || 0, detail.kostenReserviertBeiUnbekanntMikro);
       const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0;
       const creditsGesamt = qaRaum ? detail.creditsVerbraucht : Math.max(auswertung.summen?.creditsVerbraucht || 0, detail.creditsVerbraucht);
+      const auswNachStatus = (!qaRaum && istObjekt(auswertung.nachStatus)) ? auswertung.nachStatus : null;
+      const statusKeys = new Set([
+        ...Object.keys(detail.nachStatus || {}),
+        ...(auswNachStatus ? Object.keys(auswNachStatus) : []),
+      ]);
+      const nachStatus = {};
+      for (const rohKey of [...statusKeys].sort((a, b) => a.localeCompare(b))) {
+        if (!rohKey || rohKey === "__proto__" || rohKey === "constructor" || rohKey === "prototype" || !/^[a-z0-9_-]{1,48}$/.test(rohKey)) {
+          continue;
+        }
+        const dE = Object.hasOwn(detail.nachStatus, rohKey) && istObjekt(detail.nachStatus[rohKey])
+          ? detail.nachStatus[rohKey]
+          : null;
+        const aE = auswNachStatus && Object.hasOwn(auswNachStatus, rohKey) && istObjekt(auswNachStatus[rohKey])
+          ? auswNachStatus[rohKey]
+          : null;
+        const zahl = (o, k) => (o && Number.isFinite(o[k]) && o[k] >= 0 ? o[k] : 0);
+        // Kein Summieren beider Quellen (0 Doppelzählung bei gefaltetem Rollup + Rohereignissen).
+        nachStatus[rohKey] = {
+          status: rohKey,
+          aufrufe: qaRaum ? zahl(dE, "aufrufe") : Math.max(zahl(aE, "aufrufe"), zahl(dE, "aufrufe")),
+          creditsVerbraucht: qaRaum
+            ? zahl(dE, "creditsVerbraucht")
+            : Math.max(zahl(aE, "creditsVerbraucht"), zahl(dE, "creditsVerbraucht")),
+          kostenIstMikro: qaRaum
+            ? zahl(dE, "kostenIstMikro")
+            : Math.max(zahl(aE, "kostenIstMikro"), zahl(dE, "kostenIstMikro")),
+          kostenUnbekanntAnzahl: qaRaum
+            ? zahl(dE, "kostenUnbekanntAnzahl")
+            : Math.max(zahl(aE, "kostenUnbekanntAnzahl"), zahl(dE, "kostenUnbekanntAnzahl")),
+        };
+      }
 
       return {
         monat: zr.monat,
@@ -1323,6 +1389,7 @@ function erzeugeAdapter(standardOpts = {}) {
         nachModell: detail.nachModell,
         nachKategorie: detail.nachKategorie,
         nachKategorieUnbekannt: detail.nachKategorieUnbekannt,
+        nachStatus,
         nachMandant: Object.fromEntries(detail.nachMandant.entries()),
         nachBetriebHash: Object.fromEntries(detail.nachBetriebHash.entries()),
         historischeLuecken: auswertung.historischeLuecken || [],

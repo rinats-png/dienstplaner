@@ -1290,9 +1290,28 @@ export async function kiKostenPraxistestBudgetHandler(req, deps = {}) {
     }
     eingabe.automatischeAufladungAktiv = false;
   }
+  if (Object.hasOwn(rumpf, "technischeKiPruefungStatus") && rumpf.technischeKiPruefungStatus !== undefined) {
+    if (rumpf.technischeKiPruefungStatus !== "gesperrt_teststopp") {
+      return jsonAntwort({ fehler: "technischeKiPruefungStatus muss strikt 'gesperrt_teststopp' sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.technischeKiPruefungStatus = "gesperrt_teststopp";
+  }
+  if (Object.hasOwn(rumpf, "technischeKiPruefungFreigegeben") && rumpf.technischeKiPruefungFreigegeben !== undefined) {
+    if (rumpf.technischeKiPruefungFreigegeben !== false) {
+      return jsonAntwort({ fehler: "technischeKiPruefungFreigegeben muss strikt false sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.technischeKiPruefungFreigegeben = false;
+  }
+  if (Object.hasOwn(rumpf, "technischeKiPruefungZulaessigerVerbrauchMikro") && rumpf.technischeKiPruefungZulaessigerVerbrauchMikro !== undefined) {
+    if (rumpf.technischeKiPruefungZulaessigerVerbrauchMikro !== 0) {
+      return jsonAntwort({ fehler: "technischeKiPruefungZulaessigerVerbrauchMikro muss strikt 0 sein.", code: "KI_KOSTEN_EINGABE" }, 400);
+    }
+    eingabe.technischeKiPruefungZulaessigerVerbrauchMikro = 0;
+  }
   for (const feld of [
     "prepaidBasisMikro",
     "gcpGuthabenMikro",
+    "technischeKiPruefungBudgetMikro",
     "geschuetzteRestreserveMikro",
     "gesamtBudgetMikro",
     "tagesGrenzeMikro",

@@ -67,6 +67,9 @@ import {
   wachstumsschutzTarifwechselVermerken,
   wachstumsschutzZustandPruefen,
 } from "../lib/wachstumsschutz.mjs";
+import { auditDetailsBereinigen } from "../lib/zahlungsadapter.mjs";
+import { zustandErstellen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
+import { ABRECHNUNG_ZUSTAND_KEY, ABRECHNUNG_ZUSTAND_SPERRE, abrechnungZustandValidieren } from "../lib/bank/bank-abgleich.mjs";
 
 export const TARIFWECHSEL_ZUSTAND_KEY = "tarifwechsel:zustand";
 export const TARIFWECHSEL_STATUS = Object.freeze({
@@ -482,6 +485,72 @@ async function wachstumsschutzWechselSpeichern(store, { raum, mandantId, datum, 
   }
 }
 
+/**
+ * C-03: Übergibt vollzogene Tarifwechsel-Metadaten idempotent an
+ * `abrechnung:buchhaltung:zustand` (ausschließlich `ereignisIds`, `audit`,
+ * `historie` — KEINE vorzeitigen Rechnungen, KEINE Zahlungsauslösung).
+ * Lock-Reihenfolge: immer außerhalb von `zustandAendern` und `unterRaumsperre(raum, ...)`
+ * aufrufen; fail-closed bei beschädigtem Buchhaltungszustand.
+ */
+async function tarifwechselBuchhaltungMetadatenSpeichern(store, upd) {
+  if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
+    return { ok: false, aktualisiert: false, grund: "store_nicht_verfuegbar" };
+  }
+  if (!upd || !upd.ausfuehrungsId || !upd.mandantId) {
+    return { ok: false, aktualisiert: false, grund: "metadaten_unvollstaendig" };
+  }
+  try {
+    return await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
+      const roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+      const valid = abrechnungZustandValidieren(roh);
+      if (!valid.ok) {
+        return {
+          ok: false,
+          aktualisiert: false,
+          grund: valid.code || "STORE_BESCHAEDIGT",
+        };
+      }
+      const ereignisId = `tarifwechsel:${String(upd.ausfuehrungsId)}:vollzogen`;
+      if (valid.zustand.ereignisIds.includes(ereignisId)) {
+        return { ok: true, aktualisiert: false, idempotent: true, ereignisId };
+      }
+      const bereinigt = auditDetailsBereinigen({
+        datum: upd.vollzogenAm,
+        ereignisId,
+        aktion: "tarifwechsel_vollzogen",
+        mandantId: upd.mandantId,
+        raum: upd.raum || null,
+        ausfuehrungsId: upd.ausfuehrungsId,
+        vonTarif: upd.vonTarif,
+        zuTarif: upd.zuTarif,
+        wirksamAb: upd.wirksamAb,
+        preisversion: upd.versionId || null,
+        grund: upd.grund || null,
+        wiederhergestellt: upd.wiederhergestellt === true,
+        rechnungErzeugt: false,
+        zahlungAusgeloest: false,
+      });
+      const altHistorie = Array.isArray(valid.zustand.historie) ? valid.zustand.historie : [];
+      const neuZustand = zustandErstellen({
+        ...valid.zustand,
+        ereignisIds: [...valid.zustand.ereignisIds, ereignisId],
+        audit: [
+          ...valid.zustand.audit,
+          { id: `wr06-aud-${valid.zustand.audit.length + 1}`, zeit: bereinigt.datum, ...bereinigt },
+        ],
+        historie: [
+          ...altHistorie,
+          { id: `wr06-his-${altHistorie.length + 1}`, ...bereinigt },
+        ],
+      });
+      await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neuZustand);
+      return { ok: true, aktualisiert: true, idempotent: false, ereignisId };
+    });
+  } catch {
+    return { ok: false, aktualisiert: false, grund: "speicherfehler" };
+  }
+}
+
 async function mandantImBestandLesen(store, bestandFn, raum, mandantId) {
   if (!raum || !mandantId || typeof bestandFn !== "function") return null;
   try {
@@ -647,6 +716,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
   }
 
   const wsUpdates = [];
+  const buchhaltungUpdates = [];
   const ergebnis = await zustandAendern(store, async (z, { walSchreiben }) => {
     const angewendet = [];
     const klaerungErforderlich = [];
@@ -785,6 +855,19 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
               aktualisiertAm: stichtag,
             });
           }
+          buchhaltungUpdates.push({
+            index: angewendet.length,
+            raum: eintrag.bestand || null,
+            mandantId: eintrag.mandantId,
+            ausfuehrungsId,
+            vonTarif: vonTarifW,
+            zuTarif: zuTarifW,
+            wirksamAb: vm.wirksamAb,
+            vollzogenAm: stichtag,
+            versionId,
+            grund: vm.grund,
+            wiederhergestellt: true,
+          });
           angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschlussW });
           return;
         }
@@ -1038,6 +1121,19 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
             aktualisiertAm: stichtag,
           });
         }
+        buchhaltungUpdates.push({
+          index: angewendet.length,
+          raum: eintrag.bestand || null,
+          mandantId: eintrag.mandantId,
+          ausfuehrungsId,
+          vonTarif,
+          zuTarif: aktuell.zielTarif,
+          wirksamAb: vm.wirksamAb,
+          vollzogenAm: stichtag,
+          versionId,
+          grund: aktuell.grund,
+          wiederhergestellt: false,
+        });
         angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
       };
 
@@ -1059,6 +1155,18 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
       satz.wachstumsschutzAktualisiert = wsErg.ok === true;
       if (wsErg.ok && wsErg.letzterTarifWechselAm) {
         satz.letzterTarifWechselAm = wsErg.letzterTarifWechselAm;
+      }
+    }
+  }
+
+  /* C-03: Tarifwechsel-Metadaten (ohne Rechnung/Zahlung) idempotent an `abrechnung:buchhaltung:zustand` übergeben. */
+  for (const upd of buchhaltungUpdates) {
+    const bhErg = await tarifwechselBuchhaltungMetadatenSpeichern(store, upd);
+    const satz = ergebnis.angewendet[upd.index];
+    if (satz) {
+      satz.buchhaltungMetadatenSync = bhErg.ok === true;
+      if ("ereignisId" in bhErg && bhErg.ereignisId) {
+        satz.buchhaltungEreignisId = bhErg.ereignisId;
       }
     }
   }

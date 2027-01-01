@@ -33,8 +33,9 @@ import {
   waehleRegelwerkFuerStichtag,
 } from "../lib/branchenregelwerke.mjs";
 import { REGELREGISTER_WIRKSAM } from "../lib/regelregister.mjs";
+import { registerLesen } from "../lib/regelregister-ablage.mjs";
 import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
-import { PEBEM_BUNDESANHALTSWERTE_S113C, tarifdatenKatalogReferenz } from "../lib/tarifdaten/index.mjs";
+import { PEBEM_BUNDESANHALTSWERTE_S113C, branchenTarifdatenReferenz, tarifdatenKatalogReferenz } from "../lib/tarifdaten/index.mjs";
 
 /* ==========================================================================
    HTTP-ENDPUNKT: BRANCHENREGELWERKE (BDSW & AVR Diakonie)
@@ -114,6 +115,15 @@ function pruefeEintragIntegritaet(eintrag) {
   return { ok: true, code: "OK", warnung: null };
 }
 
+async function regelregisterAnkerVorhanden() {
+  try {
+    const gelesen = await registerLesen(store(), { mitAnker: true });
+    return gelesen.ok === true && gelesen.verankert === true;
+  } catch {
+    return false;
+  }
+}
+
 function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle, durchId = null) {
   const gueltigAb = typeof regelwerk.gueltigAb === "string"
     ? regelwerk.gueltigAb
@@ -175,7 +185,7 @@ export default async function branchenregelwerke(req) {
       if (!LESE_ROLLEN.has(rolle)) return verboten();
       const mandant = eigenerMandant(bestand, s);
       if (!mandant) return nichtGefunden();
-      for (const param of ["mandantId", "stichtag", "familie", "branche"]) {
+      for (const param of ["mandantId", "stichtag", "familie", "branche", "land", "region", "paket"]) {
         if (url.searchParams.getAll(param).length > 1) {
           return antwort({ ok: false, code: "PARAMETER_DOPPELT", fehler: `Parameter „${param}“ darf nur einmal übergeben werden.` }, 422);
         }
@@ -197,6 +207,30 @@ export default async function branchenregelwerke(req) {
       const brancheParam = brancheRoh !== null ? brancheRoh.trim().toLowerCase() : null;
       if (brancheParam !== null && !/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(brancheParam)) {
         return antwort({ ok: false, code: "BRANCHE_UNGUELTIG", fehler: "Ungültiger Branchenfilter." }, 422);
+      }
+      const paketRoh = url.searchParams.get("paket");
+      const paketParam = paketRoh !== null ? paketRoh.trim().toLowerCase() : null;
+      if (paketParam !== null && !Object.prototype.hasOwnProperty.call(Z5_BRANCHENPAKET_PROFILE, paketParam)) {
+        return antwort({ ok: false, code: "PAKET_UNGUELTIG", fehler: `Unbekanntes Branchenpaket (erlaubt: ${AKTIVE_Z5_BRANCHENPAKETE.join(", ")}).` }, 422);
+      }
+      const landRoh = url.searchParams.get("land");
+      const landParam = landRoh !== null ? landRoh.trim().toUpperCase() : null;
+      if (landParam !== null && !/^[A-Z]{2}$/.test(landParam)) {
+        return antwort({ ok: false, code: "LAND_UNGUELTIG", fehler: "Bundesland-Filter muss ein zweistelliger Code (z. B. NW, BY) sein." }, 422);
+      }
+      const regionRoh = url.searchParams.get("region");
+      const regionParam = regionRoh !== null ? regionRoh.trim().toLowerCase() : null;
+      if (regionParam !== null && !/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(regionParam)) {
+        return antwort({ ok: false, code: "REGION_UNGUELTIG", fehler: "Ungültiger Regionsfilter." }, 422);
+      }
+      if ((landParam !== null || regionParam !== null) && paketParam === null) {
+        return antwort({ ok: false, code: "PAKET_FEHLT", fehler: "Für „land“ oder „region“ muss auch ein gültiges Branchenpaket („paket“) angegeben werden." }, 422);
+      }
+      const tarifdatenReferenz = paketParam !== null
+        ? branchenTarifdatenReferenz(paketParam, { stichtag: stichtagParam, land: landParam, region: regionParam })
+        : null;
+      if (paketParam !== null && !tarifdatenReferenz) {
+        return antwort({ ok: false, code: "TARIFDATEN_FILTER_UNGUELTIG", fehler: "Ungültige Kombination aus Branchenpaket, Land, Region oder Stichtag." }, 422);
       }
       const filter = {
         ...(familieParam ? { familie: familieParam } : {}),
@@ -250,11 +284,18 @@ export default async function branchenregelwerke(req) {
         regelwerke: liste,
         integritaet,
         stichtag: stichtagParam,
-        filter: { familie: familieParam, branche: brancheParam },
+        filter: {
+          familie: familieParam,
+          branche: brancheParam,
+          ...(paketParam !== null ? { paket: paketParam } : {}),
+          ...(landParam !== null ? { land: landParam } : {}),
+          ...(regionParam !== null ? { region: regionParam } : {}),
+        },
         versionsKette,
         versionsAuswahl,
         pebem: PEBEM_UEBERSICHT,
         tarifdatenKatalog: tarifdatenKatalogReferenz({ stichtag: stichtagParam }),
+        tarifdatenReferenz,
         regelregisterStatus: {
           wirksam: REGELREGISTER_WIRKSAM,
           standardSpiegel: REGELREGISTER_WIRKSAM_STANDARD,
@@ -337,6 +378,7 @@ export default async function branchenregelwerke(req) {
         const code = val.arbzgVerstoesse.length > 0
           ? "ARBZG_VERLETZUNG"
           : (!val.ok ? "SCHEMA_UNGUELTIG" : (planVerletzt ? "PLAN_VERLETZT" : "OK"));
+        const ankerVorhanden = await regelregisterAnkerVorhanden();
         return antwort({
           ok: val.ok && !planVerletzt,
           code,
@@ -346,6 +388,7 @@ export default async function branchenregelwerke(req) {
           offenePflegefelder: val.offenePflegefelder,
           freigabeBereitschaft: regelwerkFreigabeBereitschaft(rumpf.regelwerk, {
             regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            ankerVorhanden,
             stichtag: stichtagRoh,
           }),
           planpruefung,
@@ -383,6 +426,7 @@ export default async function branchenregelwerke(req) {
         const neu = idx >= 0 ? bisher.map((e, i) => (i === idx ? eintrag : e)) : [...bisher, eintrag];
         const versionsKette = pruefeVersionsKette(neu, { stichtag: stichtagOpt });
         const versionsAuswahl = stichtagOpt ? waehleRegelwerkFuerStichtag(neu, stichtagOpt) : null;
+        const ankerVorhanden = await regelregisterAnkerVorhanden();
         await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
         await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `speichern · ${bereinigt.id} · ${bereinigt.familie}`, spur).catch(() => {});
         return antwort({
@@ -396,6 +440,7 @@ export default async function branchenregelwerke(req) {
           offenePflegefelder: val.offenePflegefelder,
           freigabeBereitschaft: regelwerkFreigabeBereitschaft(bereinigt, {
             regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            ankerVorhanden,
             stichtag: stichtagOpt,
           }),
           versionsKette,
@@ -428,6 +473,7 @@ export default async function branchenregelwerke(req) {
           await store().setJSON(key, { v: 1, mandantId: mandant.id, regelwerke: neu });
           await protokoll("schreiben", kennung(req, s), "branchenregelwerke", `importieren · ${imp.regelwerk.id} · ${imp.regelwerk.familie}`, spur).catch(() => {});
         }
+        const ankerVorhanden = await regelregisterAnkerVorhanden();
         return antwort({
           ok: true,
           vorschau,
@@ -441,6 +487,7 @@ export default async function branchenregelwerke(req) {
           offenePflegefelder: imp.validierung.offenePflegefelder,
           freigabeBereitschaft: regelwerkFreigabeBereitschaft(imp.regelwerk, {
             regelregisterWirksam: REGELREGISTER_WIRKSAM,
+            ankerVorhanden,
             stichtag: stichtagOpt,
           }),
           versionsKette,

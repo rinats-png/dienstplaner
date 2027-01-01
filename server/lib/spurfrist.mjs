@@ -33,6 +33,8 @@
 
 import { spurAufraeumen, SPUR_TAGE } from "./schutz.mjs";
 import { LOESCHREGELN, loeschtRegel } from "./loeschregeln.mjs";
+import { REGELREGISTER_WIRKSAM, wirksameRegeln, registerAnkerLesen } from "./regelregister.mjs";
+import { registerLesen } from "./regelregister-ablage.mjs";
 import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 
@@ -97,12 +99,31 @@ export async function herkunftKuerzen(store, { jetzt, trocken, abbruch = () => f
 /**
  * Der tägliche Lauf. Wirft nie; Fehler stehen im Ergebnis und im Vermerk.
  * @param {any} store  Ablage „centric“ (für Nachfassliste und Vermerk)
- * @param {{ jetzt?: Date, regeln?: Record<string, any>, abbruch?: () => boolean }} [o]  regeln nur für Prüfungen
+ * @param {{ jetzt?: Date, regeln?: Record<string, any>, register?: any, anker?: any, abbruch?: () => boolean }} [o]  regeln nur für Prüfungen
  */
-export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN, abbruch = () => false } = {}) {
+export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN, register = null, anker = null, abbruch = () => false } = {}) {
   const heute = heuteBerlin(jetzt);
-  const loeschtSpur = loeschtRegel(regeln, "spur", heute);
-  const loeschtHerkunft = loeschtRegel(regeln, "selbststartHerkunft", heute);
+  let aktiveRegeln = regeln;
+  try {
+    let registerStand = register;
+    let ankerStand = anker;
+    if (Boolean(REGELREGISTER_WIRKSAM) && registerStand === null) {
+      const gel = await registerLesen(store, { mitAnker: true });
+      if (gel.ok === false) throw new Error(`Regelregister nicht lesbar (${gel.grund})`);
+      registerStand = gel.register;
+      if (ankerStand === null) ankerStand = await registerAnkerLesen();
+    }
+    aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: REGELREGISTER_WIRKSAM, anker: ankerStand });
+  } catch (e) {
+    const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160);
+    const vermerkFehler = { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+      spur: { faellig: 0, geloescht: 0, fehler, loescht: false },
+      herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler, loescht: false } };
+    try { await store.setJSON(VERMERK, vermerkFehler); } catch { /* der Lauf darf daran nicht scheitern */ }
+    return vermerkFehler;
+  }
+  const loeschtSpur = loeschtRegel(aktiveRegeln, "spur", heute);
+  const loeschtHerkunft = loeschtRegel(aktiveRegeln, "selbststartHerkunft", heute);
   if (abbruch()) {
     return { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
       spur: { faellig: 0, geloescht: 0, fehler: null, loescht: loeschtSpur },

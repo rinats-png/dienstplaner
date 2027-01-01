@@ -191,9 +191,9 @@ export async function standardDateiHochladen(datei, opt = {}) {
   if (!mime) throw new Error(`Erlaubt sind ausschließlich ${DATEITYP_LABEL}.`);
   if (!Number.isSafeInteger(datei.size) || datei.size < 1 || datei.size > MAX_BYTES) throw new Error("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
   const kopf = authKopf({ "content-type": mime, accept: "application/json" });
-  if (opt && typeof opt.monat === "string" && MONAT_MUSTER.test(opt.monat)) {
-    kopf["x-altplan-monat"] = opt.monat;
-  }
+  if (opt && typeof opt.monat === "string" && MONAT_MUSTER.test(opt.monat)) kopf["x-altplan-monat"] = opt.monat;
+  const sId = opt && typeof opt.standortId === "string" ? opt.standortId.trim() : "", vId = opt && typeof opt.vorlageId === "string" ? opt.vorlageId.trim() : "";
+  if (/^[A-Za-z0-9._-]{1,64}$/.test(sId) && /^[A-Za-z0-9._-]{1,64}$/.test(vId) && !sId.includes("..") && !vId.includes("..")) { kopf["x-altplan-standort"] = sId; kopf["x-altplan-vorlage"] = vId; }
   const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
     ? AbortSignal.timeout(UPLOAD_TIMEOUT_MS)
     : undefined;
@@ -856,16 +856,16 @@ export function AltplanUploadPanel({
         setBestaetigt(false);
         setSammelZuordnung({});
         setMarkierteZeile(null);
-        setUebernommenHinweis("Übernahme bestätigt — Originaldatei wurde gelöscht.");
+        setUebernommenHinweis("Vorschau abgeschlossen — Upload-Originaldatei wurde gelöscht (kein Produktivplan geändert).");
         if (typeof onVerworfen === "function") onVerworfen(uebernommeneId);
       } else {
-        setFehler("Die Übernahme konnte nicht bestätigt werden.");
+        setFehler("Der Abschluss der Vorschau konnte nicht bestätigt werden.");
       }
     } catch (err) {
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
         ? err.message.trim()
-        : "Die Übernahme konnte nicht bestätigt werden.");
+        : "Der Abschluss der Vorschau konnte nicht bestätigt werden.");
     } finally {
       if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
@@ -1441,11 +1441,11 @@ export function AltplanUploadPanel({
                       kind="primary"
                       disabled={!kannUebernommen}
                       style={TOUCH_STYLE}
-                      aria-label="Übernahme bestätigen und Originaldatei sofort löschen"
+                      aria-label="Vorschau abschließen & Upload löschen (Originaldatei sofort entfernen, kein Produktivplan geändert)"
                       onClick={aufUebernommen}
                     >
                       <Icon n="kreis-haken" size={16} />
-                      <span>Übernahme bestätigen</span>
+                      <span>Vorschau abschließen &amp; Upload löschen</span>
                     </Btn>
                   )}
                   <Btn

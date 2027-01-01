@@ -40,7 +40,23 @@ const STICHTAG = betriebstag(JETZT_INIT);
 const GESTERN = addDays(STICHTAG, -1);
 const D_ORT = addDays(STICHTAG, 2);
 const D_WARN = addDays(STICHTAG, 4);
-const SOLL_MONAT = addDays(`${STICHTAG.slice(0, 7)}-15`, 32).slice(0, 7);
+const SOLL_MONAT = (() => {
+  const [jBasis, mBasis] = STICHTAG.slice(0, 7).split("-").map(Number);
+  for (let mOff = 1; mOff <= 12; mOff += 1) {
+    const ym = new Date(Date.UTC(jBasis, mBasis - 1 + mOff, 1)).toISOString().slice(0, 7);
+    let moSa = 0;
+    let moFr = 0;
+    for (const d of tageImMonat(ym)) {
+      if (feiertag(d, BUNDESLAND)) continue;
+      const wt = dow(d);
+      if (wt === 0) moSa += 24;
+      else if (wt === 5) moSa += 16;
+      if (wt >= 0 && wt <= 4) moFr += 8;
+    }
+    if (moSa !== moFr) return ym;
+  }
+  throw new Error(`Kein abweichender Soll-Monat ab ${STICHTAG} gefunden.`);
+})();
 const SOLL_JAHR = Number(SOLL_MONAT.slice(0, 4));
 const URLAUB_JAHR = Number(STICHTAG.slice(0, 4)) + 1;
 const ANKER = montagDerWoche(JETZT_INIT);

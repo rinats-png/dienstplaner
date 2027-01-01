@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { C } from "../farben.js";
 import { Btn, Card, CardHead, Inp, Lab } from "../ui/bausteine.jsx";
 import { hilfeStatus, hilfeFrage } from "../speicher.js"; import { HilfeArt, HilfeWeg } from "../komponenten/hilfe-regel.jsx";
+import { istZeitfehler, strukturiertenFehlerText } from "./intelligence/fehler-meldungen.js";
 
 /* ==========================================================================
    HILFE-FRAGE (WP-I23, F9) — „Frage zur Hilfe“ in der Ansicht Hilfe
@@ -46,14 +47,17 @@ export const HILFE_TEXTE = Object.freeze({
 
 /** Ordnet HTTP-Status oder Zeitüberschreitung einer verständlichen deutschen Meldung zu (keine Rohcodes). */
 export function hilfeFehlerText(r, err = null) {
-  if (err && (err.name === "AbortError" || err.name === "TimeoutError")) return HILFE_TEXTE.fehlerZeitueberschreitung;
+  if (istZeitfehler(err)) return HILFE_TEXTE.fehlerZeitueberschreitung;
   const status = r && r.status;
   if (status === 400 && r.daten && typeof r.daten.text === "string" && r.daten.text.trim()) return r.daten.text;
-  if (status === 402) return HILFE_TEXTE.fehlerKontingent;
-  if (status === 403) return HILFE_TEXTE.fehlerKeineBerechtigung;
-  if (status === 404) return HILFE_TEXTE.fehlerNichtVerfuegbar;
+  const strukt = r ? strukturiertenFehlerText(r, status, {
+    kontingent: HILFE_TEXTE.fehlerKontingent,
+    verboten: HILFE_TEXTE.fehlerKeineBerechtigung,
+    aus: HILFE_TEXTE.fehlerNichtVerfuegbar,
+    zuViele: HILFE_TEXTE.fehlerZuViele,
+  }) : null;
+  if (strukt) return strukt;
   if (status === 422) return HILFE_TEXTE.fehlerNichtVerarbeitbar;
-  if (status === 429) return HILFE_TEXTE.fehlerZuViele;
   if (status === 503 || status === 504) return HILFE_TEXTE.fehlerZeitueberschreitung;
   return HILFE_TEXTE.fehlerAllgemein;
 }

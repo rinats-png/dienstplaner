@@ -414,12 +414,18 @@ export function erzeugeLiveAnbieter(o = {}) {
             : (Number.isInteger(status) && status >= 200 && status <= 299 && r && r.daten && tokensAusRoh(r.daten.nutzung)
               ? "anbieter_usage"
               : "unbekannt"));
+        const httpStatusMeta = rawMeta && rawMeta.httpStatus !== undefined ? rawMeta.httpStatus : fallbackHttp;
+        const kostenUnsicherBei5xx = Boolean(
+          (rawMeta && rawMeta.kostenUnsicherBei5xx === true)
+          || (Number.isInteger(httpStatusMeta) && httpStatusMeta >= 500 && httpStatusMeta <= 599),
+        );
         return {
-          httpStatus: rawMeta && rawMeta.httpStatus !== undefined ? rawMeta.httpStatus : fallbackHttp,
+          httpStatus: httpStatusMeta,
           modellVersion: rawMeta ? (rawMeta.modellVersion ?? null) : null,
           finishReason: rawMeta ? (rawMeta.finishReason ?? null) : null,
           promptBlockReason: rawMeta ? (rawMeta.promptBlockReason ?? null) : null,
           kostenQuelle: baseQuelle,
+          ...(kostenUnsicherBei5xx ? { kostenUnsicherBei5xx: true } : {}),
           tokens: baseTokens,
           vorTransport: false,
           antwortzeitMs: rawMeta && Number.isSafeInteger(rawMeta.antwortzeitMs) ? rawMeta.antwortzeitMs : ms,

@@ -10,6 +10,7 @@ import { heute as heuteTag } from "../../lib/datum.js";
 import { darf } from "../../lib/berechtigung.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import { kiBetriebsEntscheidung } from "../../../server/lib/ki-steuerung.mjs";
+import { istZeitfehler, strukturiertenFehlerText } from "../intelligence/fehler-meldungen.js";
 import "../../crystal15/automatisierung-ui.css";
 
 function naechsterTagIso(iso) {
@@ -166,6 +167,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   const [checklisteOk, setChecklisteOk] = useState(false);
   const [serverRangfolge, setServerRangfolge] = useState(Array.isArray(initialRangfolge) ? initialRangfolge : null);
   const [f8Zustand, setF8Zustand] = useState(null);
+  const [f8Fehler, setF8Fehler] = useState(null);
   const [f8Rev, setF8Rev] = useState(0);
   const [ladeFehler, setLadeFehler] = useState("");
   const [meldung, setMeldung] = useState("");
@@ -196,6 +198,8 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
     setChecklisteOk(false);
     setMeldung("");
     setLadeFehler("");
+    setF8Zustand(null);
+    setF8Fehler(null);
     if (!Array.isArray(initialRangfolge)) setServerRangfolge(null);
   }, [mId, initialRangfolge]);
 
@@ -229,22 +233,51 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   useEffect(() => {
     if (!mId || !f8Aktiv || typeof fetch !== "function") {
       setF8Zustand(null);
+      setF8Fehler(null);
       return;
     }
     let aktiv = true;
+    setF8Fehler(null);
     fetch("/api/schichtmodell-analyse", {
       method: "POST",
       credentials: "same-origin",
       headers: sitzungsKopf(),
       body: JSON.stringify({}),
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
+      .then(async (r) => {
+        const d = await r.json().catch(() => null);
         if (!aktiv) return;
-        setF8Zustand(istValideF8Antwort(d) ? { mandantId: mId, daten: d } : null);
+        if (r.ok && istValideF8Antwort(d)) {
+          setF8Zustand({ mandantId: mId, daten: d });
+          setF8Fehler(null);
+          return;
+        }
+        setF8Zustand(null);
+        if (r.ok) {
+          setF8Fehler({ mandantId: mId, text: "Die Schichtmodell-Analyse konnte nicht verarbeitet werden." });
+          return;
+        }
+        const strukt = strukturiertenFehlerText({ daten: d }, r.status);
+        const text = r.status === 401
+          ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
+          : strukt
+            ? strukt
+            : r.status === 422 && d && d.code === "KEIN_ZYKLUS"
+              ? "Es ist keine prüfbare Schichtfolge hinterlegt."
+              : r.status === 503 || r.status === 504
+                ? "Die Schichtmodell-Analyse ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
+                : "Die Schichtmodell-Analyse konnte derzeit nicht geladen werden.";
+        setF8Fehler({ mandantId: mId, text });
       })
-      .catch(() => {
-        if (aktiv) setF8Zustand(null);
+      .catch((err) => {
+        if (!aktiv) return;
+        setF8Zustand(null);
+        setF8Fehler({
+          mandantId: mId,
+          text: istZeitfehler(err)
+            ? "Die Schichtmodell-Analyse hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
+            : "Die Schichtmodell-Analyse ist derzeit nicht erreichbar.",
+        });
       });
     return () => { aktiv = false; };
   }, [mId, f8Aktiv, f8Rev]);
@@ -256,6 +289,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
 
   if (!m) return null;
   const f8Analyse = f8Aktiv && f8Zustand && f8Zustand.mandantId === mId ? f8Zustand.daten : null;
+  const f8FehlerText = f8Aktiv && !f8Analyse && f8Fehler && f8Fehler.mandantId === mId ? f8Fehler.text : "";
   const f8Erklaerung = f8Analyse && istValideF8Erklaerung(f8Analyse.erklaerung) ? f8Analyse.erklaerung : null;
   const gewaehlt = modelle.find((x) => x.id === vorschauId) || null;
 
@@ -464,6 +498,10 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
           {vorschauLaedt && <p className="p0-hinweis" role="status" style={{ marginTop: 8 }}>Auswirkungsvorschau wird vom Server geladen …</p>}
           {meldung && <p className="p0-hinweis" role="status" style={{ marginTop: 8 }}>{meldung}</p>}
         </CrystalAussparung>
+      )}
+
+      {f8FehlerText && (
+        <p className="p0-hinweis" role="alert" data-f8-fehler>{f8FehlerText}</p>
       )}
 
       {f8Analyse && (

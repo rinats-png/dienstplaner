@@ -212,10 +212,17 @@ describe("W210 keine Löschwirkung (gesonderte Freigabe fehlt)", () => {
     expect(L.loeschtRegel(RR.wirksameRegeln(L.LOESCHREGELN, reg, AB), "uebergaben", AB)).toBe(false);
     expect(L.regelStatus(L.LOESCHREGELN.uebergaben, AB)).toBe("vorlaeufig");
   });
-  it("W2 Löschlauf und Aufbewahrung kennen das Register nicht (Quelltext)", () => {
+  it("W2 Aufbewahrung/Löschregeln/Löschlauf kennen das Register nicht; datenschutzlauf/sicherungen sind nur inaktiv (REGELREGISTER_WIRKSAM=false) verdrahtet (R-1)", () => {
+    expect(RR.REGELREGISTER_WIRKSAM).toBe(false);
+    expect(RR.LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
     const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
-    for (const p of ["server/lib/datenschutzlauf.mjs", "server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs", "server/lib/loeschlauf.mjs", "server/lib/sicherungen.mjs"])
+    for (const p of ["server/lib/aufbewahrung.mjs", "server/lib/loeschregeln.mjs", "server/lib/loeschlauf.mjs"])
       expect(lies(p), p).not.toMatch(/regelregister/);
+    for (const p of ["server/lib/datenschutzlauf.mjs", "server/lib/sicherungen.mjs"]) {
+      const q = lies(p);
+      expect(q, p).toMatch(/import \{ REGELREGISTER_WIRKSAM, wirksameRegeln(?:, registerAnkerLesen)? \} from "\.\/regelregister\.mjs";/);
+      expect(q, p).toMatch(/wirksameRegeln\([^)]*wirksam: REGELREGISTER_WIRKSAM/);
+    }
   });
 });
 

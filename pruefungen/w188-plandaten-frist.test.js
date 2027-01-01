@@ -155,9 +155,7 @@ describe("W188 F36: jeder Schreibweg über bestandSchreiben; Wiederherstellen au
 
 describe("W188 F36: über HTTP (Voll-PUT der Leitung)", () => {
   const WIRT = "127.0.0.1:3000";
-  let wurzel, daten, token, lesenGespeichert, nr = 0;
-  const ROH = demobestand();
-  const M0 = ROH.mandanten[0];
+  let wurzel, daten, token, lesenGespeichert, ROH, M0, nr = 0;
   async function anfrage(pfad, methode = "GET", rumpf) {
     nr += 1;
     const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.88.1.${nr % 250}`, authorization: `Bearer ${token}`,
@@ -168,6 +166,8 @@ describe("W188 F36: über HTTP (Voll-PUT der Leitung)", () => {
     return { status: a.status, ...d };
   }
   beforeAll(async () => {
+    ROH = demobestand();
+    M0 = ROH.mandanten[0];
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-w188b-"));
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";

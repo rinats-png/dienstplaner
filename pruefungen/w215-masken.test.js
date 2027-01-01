@@ -118,11 +118,16 @@ describe("W215 Masken: Aufbewahrungsregister", () => {
 });
 
 describe("W215 Masken: Quelltext", () => {
-  it("M7 keine Farbliterale, kein Radius-Literal, keine Frist-Eingabe; Codefeld wird nach jeder Anfrage geleert", () => {
+  it("M7 keine Farbliterale, kein Radius-Literal, Frist-Eingabe nur optional/gegated im Regelregister (R-3); Codefeld wird nach jeder Anfrage geleert", () => {
     const q = lies("src/ansichten/lohnfreigabe-freigaben.jsx");
     expect(q).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
     expect(q).not.toMatch(/borderRadius: *\d/);
-    expect(q).not.toMatch(/monate/i);
+    expect(q).toMatch(/\{hatFristFeld && \(\s*<Field label="Regelfrist in Monaten \(optional\)"/);
+    expect(q).toMatch(/min=\{a\.name === "plandaten" \? 24 : 1\} max=\{600\}/);
+    const vorRegelregister = q.slice(0, q.indexOf("const LEER_ANTRAG ="));
+    const nachRegelregister = q.slice(q.indexOf("export function Identitaetsklaerung"));
+    expect(vorRegelregister).not.toMatch(/monate/i);
+    expect(nachRegelregister).not.toMatch(/monate/i);
     expect(q).toMatch(/finally \{ setCode\(""\)/);
   });
 });

@@ -1,5 +1,5 @@
 /* Dateiausgaben der Abrechnungsdaten: Zeilen je Person nur für Personen, die auch die Tabelle zeigt (kontoSichtbar). */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 const dateien = [];
 const begleit = [];   // Begleitdateien zu ungeprüften Ist-Zeiten (14.12.2026 Nr. 6), getrennt von den drei Ausgaben
 vi.mock("../src/lib/download.js", () => ({ lade: (name, inhalt) => { (name.endsWith("_ungeprueft.txt") ? begleit : dateien).push(inhalt); return true; } }));
@@ -13,7 +13,13 @@ import { Lohnausgabe } from "../src/ansichten/lohnausgabe.jsx";
 import { betriebMitKonten, kontoSichtbar } from "../src/lib/fachlogik.js";
 import { n2 } from "../src/lib/format.js";
 
-const ym = heuteBerlin().slice(0, 7);
+let ym;
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+  ym = heuteBerlin().slice(0, 7);
+});
+afterAll(() => { vi.useRealTimers(); });
 const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: "V", nachname: `Name-${id}`, rolle, bereich: einheit,
   status: "aktiv", wochenstunden: 38.5, imSchichtdienst: true, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }],
   personalnummer: `PN-${id}`, stundenuebertrag: 7, zuschlaege: [], qualifikationen: [], ...extra });
