@@ -12,8 +12,8 @@ import { addDays, between, dow, dauerAm, pauseGenuegt, pausePflicht, pausenAnwes
 import { gueltigesDatum } from "../schichtmodell-kern.mjs";
 import { betrieblicheGrenzeStand } from "../branchenmodule.mjs";
 import { ohneZeiten, zweiterAbschnittLage } from "../schutzpruefung.mjs";
-import { imDienst, imDienstZeitraum, qualGueltig } from "../fachpruefung.mjs";
-import { mindestFuer, nachtAnteilAm, tagesanteile } from "../isteinfrieren.mjs";
+import { imDienst, imDienstZeitraum, qualGueltig, landFuerEinheit } from "../fachpruefung.mjs";
+import { mindestFuer, nachtAnteilAm, tagesanteile, feiertagFuer } from "../isteinfrieren.mjs";
 import { feiertag } from "../feiertage.mjs";
 import { kontiKennzahlen, versatzVorschlag } from "../modul-kontimodelle.mjs";
 import { kleingruppeK } from "../kleingruppe.mjs";
@@ -91,7 +91,6 @@ function einheitsBedarfFuer(m, dienstartId, d) {
   let gefunden = false;
   const w = dow(d);
   const feld = w === 6 ? "so" : w === 5 ? "sa" : w === 4 ? "fr" : "mo_do";
-  const fei = !!feiertag(d, m.bundesland || null);
   for (const e of liste(m.einheiten)) {
     if (!e || e.pool || !e.bedarf || typeof e.bedarf !== "object") continue;
     const satz = e.bedarf[dienstartId];
@@ -100,6 +99,7 @@ function einheitsBedarfFuer(m, dienstartId, d) {
     const so = Number(satz.so);
     if (!Number.isFinite(wt) && !Number.isFinite(so)) continue;
     gefunden = true;
+    const fei = !!feiertag(d, landFuerEinheit(m, e.id));
     sum += Math.max(Number.isFinite(wt) && wt > 0 ? wt : 0, fei && Number.isFinite(so) && so > 0 ? so : 0);
   }
   return gefunden ? sum : 0;
@@ -319,9 +319,11 @@ function vorberechneDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, 
       if (zaehlbar) {
         const { teile, nachtStunden } = dienstZeitAnteile(m, d, da);
         if (nachtStunden > 0 && (istWe || teile.some((t) => dow(t.datum) >= 5))) weNachtJeGruppe[gi] += 1;
-        if (teile.some((t) => feiertag(t.datum, land))) feiJeGruppe[gi] += 1;
-      } else if (istFei) {
-        feiJeGruppe[gi] += 1;
+        const p0 = gruppen[gi] && gruppen[gi][0];
+        if (teile.some((t) => (p0 ? feiertagFuer(m, t.datum, p0) : feiertag(t.datum, land)))) feiJeGruppe[gi] += 1;
+      } else {
+        const p0 = gruppen[gi] && gruppen[gi][0];
+        if (p0 ? feiertagFuer(m, d, p0) : istFei) feiJeGruppe[gi] += 1;
       }
     }
 
@@ -707,9 +709,11 @@ function bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJ
       if (zaehlbar) {
         const { teile, nachtStunden } = dienstZeitAnteile(m, d, da);
         if (nachtStunden > 0 && (istWe || teile.some((t) => dow(t.datum) >= 5))) weNachtJeGruppe[gi] += 1;
-        if (teile.some((t) => feiertag(t.datum, land))) feiJeGruppe[gi] += 1;
-      } else if (istFei) {
-        feiJeGruppe[gi] += 1;
+        const p0 = gruppen[gi] && gruppen[gi][0];
+        if (teile.some((t) => (p0 ? feiertagFuer(m, t.datum, p0) : feiertag(t.datum, land)))) feiJeGruppe[gi] += 1;
+      } else {
+        const p0 = gruppen[gi] && gruppen[gi][0];
+        if (p0 ? feiertagFuer(m, d, p0) : istFei) feiJeGruppe[gi] += 1;
       }
 
       const aktiveGruppe = gruppen[gi].filter((p) => imDienst(p, d) && !ausgefallen.has(p.id) && (!mitAbw || !personAbwesend(abwJePerson, p.id, d)));
@@ -1020,7 +1024,7 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
 }
 
 /** Berechnet optionale Kostenindikation ausschließlich bei belegten Kostendaten (mit Mitternachts-, Feiertags-, DST- und 23–06-Uhr-Split, B-10). */
-function kostenIndikation(m, modell, zeiten, tage, versatz0 = 0, phasenStart = 0) {
+function kostenIndikation(m, modell, zeiten, tage, versatz0 = 0, phasenStart = 0, bezugsPerson = null) {
   const e = (m && m.einstellungen) || {};
   const hatLohn = Number(e.stundenlohn) > 0;
   const hatZuschlag = !!(e.zuschlagsregeln && typeof e.zuschlagsregeln === "object" && Object.keys(e.zuschlagsregeln).length > 0);
@@ -1043,7 +1047,10 @@ function kostenIndikation(m, modell, zeiten, tage, versatz0 = 0, phasenStart = 0
     nachtStunden += nSt;
     for (const teil of teile) {
       const std = teil.minuten / 60;
-      if (feiertag(teil.datum, land)) feiStunden += std;
+      const fei = bezugsPerson
+        ? feiertagFuer(m, teil.datum, bezugsPerson)
+        : feiertag(teil.datum, landFuerEinheit(m, da && da.einheitId) || land);
+      if (fei) feiStunden += std;
       else if (dow(teil.datum) === 6) sonnStunden += std;
     }
   }
@@ -1170,7 +1177,7 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     { seed, stufen: AUSFALL_STUFEN, modi: optionen.ausfallModi, subSeeds: optionen.subSeeds, mitAbwesenheiten: mitAbw, kleingruppe, verdeckteQual, pruefTage, phasenStart },
     vorabDeckung,
   );
-  const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage, versatz0, phasenStart);
+  const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage, versatz0, phasenStart, (verteilung.gruppen[0] && verteilung.gruppen[0][0]) || null);
   // Posten werden in P0-B bewusst nicht simuliert: Posten-Dienstarten (postenBesatzung)
   // hängen an realer Einheit, m.anker, m.abweichungen und dem Ist-Plan (posten.quelle);
   // objektbezogene Posten (m.objekte[].posten[]) benötigen eine Objekt-/Postenzuordnung

@@ -313,6 +313,77 @@ export async function rabatteLesen(store = storeStandard()) {
   return depotNormalisieren(roh);
 }
 
+/**
+ * S3-01: Liest aktive Rabattkonditionen eines Mandanten für einen Stichtag
+ * (`YYYY-MM-DD`) oder Abrechnungsmonat (`YYYY-MM`) rein lesend und fail-closed.
+ * Ist der Store nicht vorhanden oder `rabatte:zustand` leer (`null`/`undefined`),
+ * liefert der Helper `{ ok: true, konditionen: [], quelle: "leer" }` (100 %
+ * abwärtskompatibel ohne Nebeneffekte). Bei beschädigtem Bestand oder
+ * Lesefehler wird fail-closed `ok: false` (Status `503`) zurückgegeben.
+ *
+ * @param {any} store
+ * @param {string} mandantId
+ * @param {string} stichtagOrMonat
+ * @param {{ raum?: string|null }} [optionen]
+ */
+export async function aktiveRabattKonditionenFuerMandant(store, mandantId, stichtagOrMonat, { raum = null } = {}) {
+  const mId = typeof mandantId === "string" ? mandantId.trim() : "";
+  if (!mId) return { ok: true, konditionen: [], quelle: "ohne_mandant" };
+  if (!store || typeof store.get !== "function") {
+    return { ok: true, konditionen: [], quelle: "kein_store" };
+  }
+  const ref = typeof stichtagOrMonat === "string" ? stichtagOrMonat.trim() : "";
+  const istTag = datumGueltig(ref);
+  const istMonat = !istTag && monatGueltig(ref);
+  if (!istTag && !istMonat) {
+    return {
+      ok: false,
+      status: 422,
+      code: "RABATT_STICHTAG_UNGUELTIG",
+      fehler: "Stichtag oder Abrechnungsmonat ist ungültig.",
+      konditionen: [],
+    };
+  }
+  let roh;
+  try {
+    roh = await store.get(RABATTE_SCHLUESSEL, { type: "json" });
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: "RABATTE_NICHT_LESBAR",
+      fehler: "Rabattverwaltung gerade nicht verfügbar (fail-closed).",
+      konditionen: [],
+    };
+  }
+  if (roh === null || roh === undefined) {
+    return { ok: true, konditionen: [], quelle: "leer" };
+  }
+  if (!istObjekt(roh) || (roh.konditionen !== undefined && !Array.isArray(roh.konditionen))) {
+    return {
+      ok: false,
+      status: 503,
+      code: "RABATTE_BESCHAEDIGT",
+      fehler: "Rabattdatenbestand ist beschädigt (fail-closed).",
+      konditionen: [],
+    };
+  }
+  const depot = depotNormalisieren(roh);
+  const raumSauber = typeof raum === "string" && raum.trim() ? raum.trim() : null;
+  const aktiv = depot.konditionen.filter((k) => {
+    if (!istObjekt(k) || k.status !== "aktiv") return false;
+    if (k.mandantId !== mId) return false;
+    if (raumSauber && typeof k.raum === "string" && k.raum.trim() && k.raum.trim() !== raumSauber) return false;
+    if (istTag) {
+      if (k.art === "freimonate") return konditionAktivAmTag(k, ref) && freimonatGiltImMonat(k, ref.slice(0, 7));
+      return konditionAktivAmTag(k, ref);
+    }
+    if (k.art === "freimonate") return freimonatGiltImMonat(k, ref);
+    return konditionAktivImMonat(k, ref);
+  });
+  return { ok: true, konditionen: aktiv, quelle: "store" };
+}
+
 export function rabatteAendern(store, fn) {
   const k = mutexFuer();
   const lauf = k.p.then(async () => {

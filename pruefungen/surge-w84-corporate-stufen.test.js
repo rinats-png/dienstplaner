@@ -30,7 +30,8 @@ describe("SURGE-W84 P1-03: mandantanlegen.jsx BE-02 (2026-12-24)", () => {
   it("nennt Preisversion 2026-12-24 und die BE-02-Grenzen inkl. Individual-Zweig", () => {
     const q = lies("src/ansichten/mandantanlegen.jsx");
     expect(q).not.toContain("nach Preisversion 2026-12-19");
-    expect(q).toContain("nach Preisversion 2026-12-24");
+    expect(q).toContain("AKTUELLE_PREISVERSION");
+    expect(q).toContain("nach Preisversion ${AKTUELLE_PREISVERSION}");
     expect(q).toContain("Basis bis 50 MA / 1 St.");
     expect(q).toContain("Business bis 150 MA / 2 St.");
     expect(q).toContain("Enterprise bis 300 MA / 4 St.");

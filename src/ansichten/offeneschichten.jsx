@@ -82,7 +82,7 @@ export function OffeneSchichten({ sitz, akt, gehZu, istTablet = false }) {
       const d = addDays(d0, i);
       const bes = besetzung(m, d);
       for (const [dienstId, b] of Object.entries(bes)) {
-        if (b.soll > 0 && b.diff < 0 && !offeneKeys.has(`${d}|${dienstId}`))
+        if (b.soll > 0 && b.diff < 0 && !b.bedarfOffen && !offeneKeys.has(`${d}|${dienstId}`))
           out.push({ datum: d, dienstId, fehlt: Math.abs(b.diff) });
       }
     }

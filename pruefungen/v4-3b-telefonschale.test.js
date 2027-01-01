@@ -432,7 +432,7 @@ const NACHTRAG_TELEFON_1218 = [
     + '          ansichtErlaubt(sitz, null) && { key: "hilfe", icon: "info", ton: "blau", titel: "Hilfe", unten: "Suche, Handbuch und Ablauf", onClick: () => aufRechner("hilfe") },\n', ""],
   ['            onBlur={(e) => { const w = e.target.value.trim();\n'
     + '              if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }\n'
-    + '              if ((p.email || "") !== w) akt.setzeEmail(p.id, w); }}\n',
+    + '              if ((p.email || "") !== w) akt.setzeAnmeldeadresse(w); }}\n',
   '            onBlur={(e) => akt.setzeEmail(p.id, e.target.value.trim())}\n'],
   ['import { mobilStartansichtFuer } from "../app/persoenliche-wirkung.js";\n', ""],
   ['  const [tab, setTab] = useState(() => startTab || mobilStartansichtFuer(sitz) || "heute");\n'
@@ -558,6 +558,21 @@ function rueckgerechnetMobil() {
   }
   for (const [neu, alt] of NACHTRAG_PUSH1) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag PUSH-1 nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
+  /* W39 SI-04: Standort-/Einheits-Bundesland in mobil.jsx Z. 6 & Z. 498 (1:1-Rückrechnung, SHA-256-Sperre bleibt voll aktiv). */
+  const NACHTRAG_W39_SI04_LAND = [
+    [
+      'import { nachtschwelle, nachtAnteil, einheitAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";',
+      'import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";',
+    ],
+    [
+      '                    color: istHeute ? C.accent : feiertag(d, ich ? landFuerEinheit(m, einheitAm(ich, d)) : m.bundesland) ? C.danger : C.text }}>',
+      '                    color: istHeute ? C.accent : feiertag(d, m.bundesland) ? C.danger : C.text }}>',
+    ],
+  ];
+  for (const [neu, alt] of NACHTRAG_W39_SI04_LAND) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag W39 SI-04 nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
   }
   /* PB-48: MStempel-Parität zur Desktop-Stempeluhr (Pause-Reset bei Wechsel von Person/Tag/Abschnitt + Doppel-Tipp-Sperre). */

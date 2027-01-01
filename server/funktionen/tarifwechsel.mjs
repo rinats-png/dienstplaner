@@ -486,19 +486,44 @@ async function wachstumsschutzWechselSpeichern(store, { raum, mandantId, datum, 
 }
 
 /**
- * C-03: Übergibt vollzogene Tarifwechsel-Metadaten idempotent an
+/**
+ * C-03 / S3-02: Übergibt Tarifwechsel-Metadaten (vollzogen oder im aktiven
+ * Zustimmungs-Pfad `POST /api/tarifwechsel` dokumentiert) idempotent an
  * `abrechnung:buchhaltung:zustand` (ausschließlich `ereignisIds`, `audit`,
  * `historie` — KEINE vorzeitigen Rechnungen, KEINE Zahlungsauslösung).
+ * Hinweis: Der Zustimmungs-Endpunkt `POST /api/tarifwechsel` liegt in
+ * `server/funktionen/daten.mjs` und kann diesen Export nach `bestandSchreiben`
+ * direkt mit `aktion: "tarifwechsel_zustimmung"` aufrufen.
  * Lock-Reihenfolge: immer außerhalb von `zustandAendern` und `unterRaumsperre(raum, ...)`
  * aufrufen; fail-closed bei beschädigtem Buchhaltungszustand.
+ *
+ * @param {any} store
+ * @param {{
+ *   ausfuehrungsId: string,
+ *   mandantId: string,
+ *   raum?: string|null,
+ *   vonTarif?: string|null,
+ *   zuTarif?: string|null,
+ *   wirksamAb?: string|null,
+ *   vollzogenAm?: string|null,
+ *   versionId?: string|null,
+ *   grund?: string|null,
+ *   wiederhergestellt?: boolean,
+ *   aktion?: "tarifwechsel_vollzogen"|"tarifwechsel_zustimmung",
+ *   zustimmungRef?: string|null,
+ * }} upd
  */
-async function tarifwechselBuchhaltungMetadatenSpeichern(store, upd) {
+export async function tarifwechselBuchhaltungMetadatenSpeichern(store, upd) {
   if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
     return { ok: false, aktualisiert: false, grund: "store_nicht_verfuegbar" };
   }
   if (!upd || !upd.ausfuehrungsId || !upd.mandantId) {
     return { ok: false, aktualisiert: false, grund: "metadaten_unvollstaendig" };
   }
+  const aktion = upd.aktion === "tarifwechsel_zustimmung"
+    ? "tarifwechsel_zustimmung"
+    : "tarifwechsel_vollzogen";
+  const suffix = aktion === "tarifwechsel_zustimmung" ? "zustimmung" : "vollzogen";
   try {
     return await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
       const roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
@@ -510,14 +535,14 @@ async function tarifwechselBuchhaltungMetadatenSpeichern(store, upd) {
           grund: valid.code || "STORE_BESCHAEDIGT",
         };
       }
-      const ereignisId = `tarifwechsel:${String(upd.ausfuehrungsId)}:vollzogen`;
+      const ereignisId = `tarifwechsel:${String(upd.ausfuehrungsId)}:${suffix}`;
       if (valid.zustand.ereignisIds.includes(ereignisId)) {
         return { ok: true, aktualisiert: false, idempotent: true, ereignisId };
       }
       const bereinigt = auditDetailsBereinigen({
         datum: upd.vollzogenAm,
         ereignisId,
-        aktion: "tarifwechsel_vollzogen",
+        aktion,
         mandantId: upd.mandantId,
         raum: upd.raum || null,
         ausfuehrungsId: upd.ausfuehrungsId,
@@ -526,6 +551,7 @@ async function tarifwechselBuchhaltungMetadatenSpeichern(store, upd) {
         wirksamAb: upd.wirksamAb,
         preisversion: upd.versionId || null,
         grund: upd.grund || null,
+        ...(aktion === "tarifwechsel_zustimmung" && upd.zustimmungRef ? { zustimmungRef: String(upd.zustimmungRef).slice(0, 120) } : {}),
         wiederhergestellt: upd.wiederhergestellt === true,
         rechnungErzeugt: false,
         zahlungAusgeloest: false,

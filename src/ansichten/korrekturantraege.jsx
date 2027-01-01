@@ -69,7 +69,7 @@ export function KorrekturAntraege({ sitz, akt }) {
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <span style={{ minWidth: 200, ...NUM }}>{name(pid)} · {fKurz(datum)}</span>
             <span style={{ ...NUM }}>Original {uhrzeitText(a.original.start)}–{uhrzeitText(a.original.ende)}</span>
-            {(ueberholt ? aktuell : a.ist) && <span style={{ color: C.dim, ...NUM }}>gilt bisher {uhrzeitText((ueberholt ? aktuell : a.ist).start)}–{uhrzeitText((ueberholt ? aktuell : a.ist).ende)}{zweiterZeiten(aktuell)}</span>}
+            {(ueberholt ? aktuell : a.ist) && <span style={{ color: C.dim, ...NUM }}>gilt bisher {uhrzeitText((ueberholt ? aktuell : a.ist).start)}–{uhrzeitText((ueberholt ? aktuell : a.ist).ende)}{zweiterZeiten(ueberholt ? aktuell : a.ist)}</span>}
             {ueberholt && <span style={{ color: C.warn, fontWeight: 600 }}>überholt — die Ist-Zeit wurde nach dem Antrag geändert</span>}
             <b style={{ ...NUM }}>beantragt {uhrzeitText(a.vorschlag.start)}–{uhrzeitText(a.vorschlag.ende)}{a.vorschlag.pause !== undefined ? ` · Pause ${a.vorschlag.pause} min` : ""}</b>
             {darfEntscheiden && akt && <>

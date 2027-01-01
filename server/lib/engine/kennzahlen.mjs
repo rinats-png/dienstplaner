@@ -6,6 +6,8 @@
 import { imDienst, nachtAnteil, nachtschwelle } from "../fachpruefung.mjs";
 import { addDays, dow, dauer } from "../regelwerk.mjs";
 import { feiertag } from "../feiertage.mjs";
+import { feiertagFuer } from "../isteinfrieren.mjs";
+import { standortBundesland } from "../geo.mjs";
 import { memo, personTag, besetzung, daByIdFuer } from "./plan.mjs";
 import { HERKUNFT_TAUSCH } from "../aenderungsherkunft.mjs";
 import { pruefen } from "./befunde.mjs";
@@ -33,10 +35,15 @@ export function verteilung(m, von, bis) {
       if (nachtAnteil(da, m.einstellungen) >= schwelle) nachtIds.add(did);
     }
     const tage = [];
-    const land = m.bundesland;
+    const einLand = (() => {
+      const l0 = m && m.bundesland;
+      if (!Array.isArray(m && m.standorte) || m.standorte.length === 0) return l0;
+      for (const s of m.standorte) { const bl = standortBundesland(s); if (bl && bl !== l0) return null; }
+      return l0;
+    })();
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const w = dow(d);
-      tage.push({ d, istWeNacht: w === 4 || w === 5, istWe: w >= 5, istFeier: !!feiertag(d, land) });
+      tage.push({ d, istWeNacht: w === 4 || w === 5, istWe: w >= 5, istFeier: einLand ? !!feiertag(d, einLand) : false });
     }
     const tageLen = tage.length;
     const personen = m.personen;
@@ -57,7 +64,7 @@ export function verteilung(m, von, bis) {
           if (tg.istWeNacht) weNacht++;
         }
         if (tg.istWe) wochenenden++;
-        if (tg.istFeier) feier++;
+        if (einLand ? tg.istFeier : !!feiertagFuer(m, tg.d, p)) feier++;
       }
       const kurzfristig = kurz[p.id] || 0;
       sumWeNacht += weNacht;

@@ -12,7 +12,7 @@ import { ModellVorschau } from "../ui/diagramme.jsx";
 import { EBENEN, BEZUEGE } from "../regelwerk.js";
 import { Schrittleiste } from "./schrittleiste.jsx";
 import { STUFEN } from "../stufen.js";
-import { testbetriebRegeln } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, testbetriebRegeln } from "../../server/lib/preise.mjs";
 
 /* ==========================================================================
    MANDANT ANLEGEN — vollständig konfigurierbar
@@ -297,8 +297,8 @@ export function MandantAnlegen({ db, akt, onClose }) {
               </div>
               <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 9, lineHeight: 1.6, maxWidth: 480 }}>
                 {tarif.id === "individual"
-                  ? "Individuelles Angebot nach Bedarf (über 500 MA oder ab 16 gezählten Planern) nach Preisversion 2026-12-24"
-                  : `Enthält ${zahl(tarif.planerInklusive)} ${tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und ${zahl(tarif.standorteInklusive)} Standort${tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion 2026-12-24`}
+                  ? `Individuelles Angebot nach Bedarf (über 500 MA oder ab 16 gezählten Planern) nach Preisversion ${AKTUELLE_PREISVERSION}`
+                  : `Enthält ${zahl(tarif.planerInklusive)} ${tarif.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und ${zahl(tarif.standorteInklusive)} Standort${tarif.standorteInklusive === 1 ? "" : "e"} nach Preisversion ${AKTUELLE_PREISVERSION}`}
                 {" "}(Basis bis 50 MA / 1 St., Business bis 150 MA / 2 St., Enterprise bis 300 MA / 4 St., Corporate bis 500 MA / 6 St., Individual nach Angebot).
                 Der erste Betriebsleiter ist kostenlos und zählt nicht zur Großkundenschwelle; weitere Betriebsleiter und
                 Sub-Planer mit eigenen Planungsrechten zählen als Planer-Zugang (jede natürliche Person nur einmal).

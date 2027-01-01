@@ -134,6 +134,7 @@ function PilotLoeschfreigabe({ richtlinie, freigabe, onChange, status }) {
         <div style={{ color: C.dim }}>
           Für eine Löschung genügt eine ausdrücklich löschberechtigte Person mit Bestätigung über einen zweiten, getrennten Kontaktweg.
           {ve ? ` Separater Vertragsempfänger: ${ve.id} (${ve.kanal}${ve.getrenntVonRechnungsempfaenger ? ", getrennt vom Rechnungsempfänger" : ""}).` : ""}
+          {" Den maßgeblichen Zeitstempel bestaetigtAm setzt der Server beim Ausführen."}
         </div>
         <Field label="Ausdrücklich löschberechtigte Person">
           <Sel value={freigabe.berechtigtePersonId} onChange={(e) => setzen("berechtigtePersonId", e.target.value)}

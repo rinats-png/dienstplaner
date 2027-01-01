@@ -399,7 +399,7 @@ export function BetreiberRabatte({ db }) {
       <div className="c15-rab-kopf">
         <H1
           rubrik="Betreiber"
-          sub="Prozentnachlässe, Freimonate, kostenlose zeitlich begrenzte Pakete, KI-Guthaben und automatische Ablaufbenachrichtigungen. Historische Rechnungen werden niemals rückwirkend geändert."
+          sub="Prozentnachlässe, Freimonate, kostenlose zeitlich begrenzte Pakete, KI-Guthaben und Ablaufbenachrichtigungen (nur hier im Tab, kein automatischer E-Mail-Versand). Historische Rechnungen werden niemals rückwirkend geändert."
         >
           Rabatte &amp; Aktionen
         </H1>
@@ -601,6 +601,9 @@ export function BetreiberRabatte({ db }) {
         <CardHead>
           Ablaufbenachrichtigungen (14 / 7 / 1 Tag &amp; Ablauf)
         </CardHead>
+        <div className="c15-rab-leer">
+          Hinweis: Ablaufhinweise erscheinen derzeit ausschließlich hier im Tab „Rabatte &amp; Aktionen“ — ein automatischer Postfach- oder E-Mail-Versand ist nicht aktiv.
+        </div>
         {!codeAblauf.trim() && (
           <div className="c15-rab-leer">
             Für die manuelle Ablaufprüfung („Jetzt prüfen“) oben den aktuellen 6-stelligen 2FA-Code (oder Wiederherstellungscode) eingeben.

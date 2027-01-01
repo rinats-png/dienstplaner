@@ -110,21 +110,43 @@ function einsprungPlan(m, { pid, d, dienstId, best }) {
   return { zellen: [{ person: pid, tag: d, wert: dienstId }], aktion: "einsprung", text: "Ersatz eingeteilt", vorher };
 }
 
-/* Danach: der Rest wie bisher, ohne Planänderung und ohne `planGeaendert` (Server). */
-function tauschDanach(k, { id, interessentId }) {
-  k.mUpd((m) => {
-    const a = (m.anfragen || []).find((x) => x.id === id); if (!a) return m;
-    const jetzt = jetztText();
-    const durch = durchText(k);
-    k.melde(`Tausch bestätigt: ${name(m, a.personId)} und ${name(m, interessentId)}.`);
-    /* Die Änderungshistorie schreibt der Server im selben Schreiben wie den Tausch (`tausch: true`). */
-    return { ...m,
-      anfragen: m.anfragen.map((x) => (x.id === id
-        ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}`, entschieden: jetzt, durch } : x)),
-      nachrichten: [
-        baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${name(m, interessentId)}.`, "meine"),
-        ...(m.nachrichten || [])].filter(Boolean).filter(behalten) };
-  }, "Tausch zugeteilt");
+/* Danach: der Rest wie bisher, ohne Planänderung und ohne `planGeaendert` (Server).
+   S2-16: Hat der Server das Tauschgesuch atomar abgeschlossen (`tauschAbgeschlossen: true`), kein zweiter PUT.
+   Andernfalls Fallback mit ehrlicher Warnung und Nachladen, falls das Folgeschreiben scheitert. */
+async function tauschDanach(k, { id, interessentId }, d) {
+  if (d && d.tauschAbgeschlossen === true) {
+    const m = betriebDer(k);
+    const a = m && (m.anfragen || []).find((x) => x.id === id);
+    if (a && a.status === "genehmigt") {
+      k.melde(`Tausch bestätigt: ${name(m, a.personId)} und ${name(m, interessentId)}.`);
+      return;
+    }
+    k.melde("Tausch wurde serverseitig gespeichert — bitte den Stand des Tauschgesuchs prüfen.");
+    return;
+  }
+  try {
+    k.mUpd((m) => {
+      const a = (m.anfragen || []).find((x) => x.id === id); if (!a) return m;
+      const jetzt = jetztText();
+      const durch = durchText(k);
+      k.melde(`Tausch bestätigt: ${name(m, a.personId)} und ${name(m, interessentId)}.`);
+      /* Die Änderungshistorie schreibt der Server im selben Schreiben wie den Tausch (`tausch: true`). */
+      return { ...m,
+        anfragen: m.anfragen.map((x) => (x.id === id
+          ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}`, entschieden: jetzt, durch } : x)),
+        nachrichten: [
+          baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${name(m, interessentId)}.`, "meine"),
+          ...(m.nachrichten || [])].filter(Boolean).filter(behalten) };
+    }, "Tausch zugeteilt");
+    await SP.schreibenAbschliessen();
+    if (SP.schreibenAusstehend() || SP.ausstehend()) {
+      await k.serverstandNachladen((s) => s);
+      k.melde("Der Plan wurde getauscht, aber der Antragsstatus ist noch nicht gespeichert. Der Stand wurde neu geladen — bitte den Antrag prüfen.");
+    }
+  } catch {
+    await k.serverstandNachladen((s) => s);
+    k.melde("Der Plan wurde getauscht, aber der Antragsstatus konnte nicht aktualisiert werden. Der Stand wurde neu geladen — bitte den Antrag prüfen.");
+  }
 }
 function vergabeDanach(k, { asId, personId }) {
   k.mUpd((m) => {
@@ -218,8 +240,10 @@ function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz, abgeschlosse
   const vermerkt = bestaetigungVermerken(m, args.best, k.wer(), plan.aktion);
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
-  return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}), ...(art === "tausch" ? { tausch: true } : {}) },
-    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args)
+  return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}),
+    ...(art === "tausch" ? { tausch: true, ...(args.id !== undefined && args.id !== null && args.interessentId !== undefined && args.interessentId !== null
+      ? { tauschAnfrageId: String(args.id), interessentId: String(args.interessentId) } : {}) } : {}) },
+    (d) => (art === "tausch" ? tauschDanach(k, args, d) : art === "vergabe" ? vergabeDanach(k, args)
       : art === "einzel" ? einzelDanach(k, args, plan) : einsprungDanach(k, args, plan)),
     klassisch, vorsatz, abgeschlossen);
 }
@@ -272,7 +296,7 @@ async function senden(k, mandantId, rumpf, danach, klassisch, vorsatz = "", abge
       for (const [key, wert] of Object.entries(spiegel)) { if (wert === null) delete abweichungen[key]; else abweichungen[key] = wert; }
       return { ...x, abweichungen, ...(rumpf.bestaetigungen ? { bestaetigungen: [...rumpf.bestaetigungen, ...(x.bestaetigungen || [])] } : {}) };
     }) }));
-    danach();
+    await danach(d);
     return;
   }
   if (r.status === 409 && (d.code === "keine-version" || d.code === "vergangen")) { klassisch(); return; }

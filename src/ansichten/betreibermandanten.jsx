@@ -170,7 +170,6 @@ export function rollenPreisHinweis(rolleId, s) {
 
 export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
-  const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });
   const monat = paketTag().slice(0, 7);
   const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((m) => m && typeof m === "object") : [];
   const hatPaketKuendigung = (s) => {

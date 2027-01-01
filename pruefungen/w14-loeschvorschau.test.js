@@ -267,4 +267,92 @@ describe("Routen", () => {
     expect([ok.status, ok.d.ok]).toEqual([200, true]);
     expect(await besteht(raum)).toBe(false);
   });
+
+  it("S2-24: Cross-Tenant-Löschschutz bei gleicher mandantId in zwei Räumen, fehlendem Raumfeld & Kaskadenschutz", async () => {
+    const { raumLoeschen } = await import("../server/lib/raumloeschung.mjs");
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const s = laden();
+    const sitzStore = getStore({ name: "centric-sitzungen", consistency: "strong" });
+    const raumA = "demo-s224-a";
+    const raumB = "demo-s224-b";
+    const raumEinzeln = "demo-s224-solo";
+    await anlegen(raumA, betrieb("m1"));
+    await anlegen(raumB, betrieb("m1"));
+    await anlegen(raumEinzeln, betrieb("m-solo"));
+    await konto(raumA, { demo: true, mandantId: "m1" });
+    await konto(raumB, { demo: true, mandantId: "m1" });
+    await konto(raumEinzeln, { demo: true, mandantId: "m-solo" });
+
+    const gobd = { version: 1, rechnungen: [{ id: "re-gobd-1", raum: raumA, mandantId: "m1" }] };
+    await s.setJSON("abrechnung:buchhaltung:zustand", gobd);
+    await s.setJSON("rabatte:zustand", {
+      version: 1,
+      konditionen: [
+        { id: "k-a", mandantId: "m1", raum: raumA },
+        { id: "k-b", mandantId: "m1", raum: raumB },
+        { id: "k-ambig", mandantId: "m1" },
+        { id: "k-solo", mandantId: "m-solo" },
+      ],
+      benachrichtigungen: [
+        { id: "b-a", konditionId: "k-a", mandantId: "m1", raum: raumA },
+        { id: "b-kaskade-b", konditionId: "k-a", mandantId: "m1", raum: raumB },
+        { id: "b-kaskade-ambig", konditionId: "k-a", mandantId: "m1" },
+        { id: "b-ambig", konditionId: "k-ambig", mandantId: "m1" },
+        { id: "b-solo", konditionId: "k-solo", mandantId: "m-solo" },
+      ],
+      audit: [
+        { id: "au-a", konditionId: "k-a", mandantId: "m1", raum: raumA },
+        { id: "au-kaskade-b", konditionId: "k-a", mandantId: "m1", raum: raumB },
+        { id: "au-ambig", konditionId: "k-ambig", mandantId: "m1" },
+      ],
+    });
+    await s.setJSON("grosskunden:angebote", {
+      items: [
+        { id: "ang-a", mandantId: "m1", mandantRaum: raumA },
+        { id: "ang-b", mandantId: "m1", mandantRaum: raumB },
+        { id: "ang-ambig", mandantId: "m1", mandantRaum: null },
+        { id: "ang-solo", mandantId: "m-solo", mandantRaum: "" },
+      ],
+    });
+    await s.setJSON("grosskunden:wiedervorlagen", {
+      items: [
+        { id: "wv-a", angebotId: "ang-a", raum: raumA },
+        { id: "wv-a-frei", angebotId: "ang-a", raum: null },
+        { id: "wv-kaskade-b", angebotId: "ang-a", raum: raumB },
+        { id: "wv-kaskade-ambig", angebotId: "ang-a", mandantId: "m1", raum: null },
+        { id: "wv-ambig-ang", angebotId: "ang-ambig", raum: null },
+        { id: "wv-solo", angebotId: "ang-solo", mandantId: "m-solo", raum: null },
+      ],
+    });
+
+    // Vorschau für raumA meldet genau die drei betroffenen Depots ohne Fehlzuordnung
+    const vA = await loeschVorschau(s, raumA);
+    expect(vA.umfang.weitere).toBeGreaterThanOrEqual(3);
+
+    // Löschen von raumA darf weder mehrdeutige Einträge noch explizite B-Einträge (auch nicht kaskadierend) entfernen
+    const ergA = await raumLoeschen(s, sitzStore, raumA);
+    expect(ergA.vollstaendig).toBe(true);
+
+    const rabNachA = await s.get("rabatte:zustand", { type: "json" });
+    expect(rabNachA.konditionen.map((x) => x.id)).toEqual(["k-b", "k-ambig", "k-solo"]);
+    expect(rabNachA.benachrichtigungen.map((x) => x.id)).toEqual(["b-kaskade-b", "b-kaskade-ambig", "b-ambig", "b-solo"]);
+    expect(rabNachA.audit.map((x) => x.id)).toEqual(["au-kaskade-b", "au-ambig"]);
+
+    const angNachA = await s.get("grosskunden:angebote", { type: "json" });
+    expect(angNachA.items.map((x) => x.id)).toEqual(["ang-b", "ang-ambig", "ang-solo"]);
+
+    const wvNachA = await s.get("grosskunden:wiedervorlagen", { type: "json" });
+    expect(wvNachA.items.map((x) => x.id)).toEqual(["wv-kaskade-b", "wv-kaskade-ambig", "wv-ambig-ang", "wv-solo"]);
+
+    // Einzelraum ohne Raumfeld wird sauber erkannt und gelöscht (kein Cross-Tenant-Risiko)
+    const ergSolo = await raumLoeschen(s, sitzStore, raumEinzeln);
+    expect(ergSolo.vollstaendig).toBe(true);
+    expect((await s.get("rabatte:zustand", { type: "json" })).konditionen.map((x) => x.id)).toEqual(["k-b", "k-ambig"]);
+    expect((await s.get("rabatte:zustand", { type: "json" })).benachrichtigungen.map((x) => x.id)).toEqual(["b-kaskade-b", "b-kaskade-ambig", "b-ambig"]);
+    expect((await s.get("grosskunden:angebote", { type: "json" })).items.map((x) => x.id)).toEqual(["ang-b", "ang-ambig"]);
+    expect((await s.get("grosskunden:wiedervorlagen", { type: "json" })).items.map((x) => x.id)).toEqual(["wv-kaskade-b", "wv-kaskade-ambig", "wv-ambig-ang"]);
+
+    // GoBD-Rechnungsdepot bleibt unverändert geschützt
+    expect(await s.get("abrechnung:buchhaltung:zustand", { type: "json" })).toEqual(gobd);
+  });
 });

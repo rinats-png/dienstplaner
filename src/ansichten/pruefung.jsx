@@ -58,7 +58,13 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const ohneBereich = !!(auswahl && auswahl.ohneBereich);
   const befunde = useMemo(() => pruefBefunde(sitz, bereich, von, bis, { ohneBereich }), [m, ym, sitz, bereich, ohneBereich]);
   const arten = useMemo(() => [["alle", "Alle"], ["besetzung", "Besetzung"], ["qualifikation", "Qualifikation"], ["ruhezeit", "Ruhezeit"],
-    ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"], ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"],
+    ["pause", "Pausen"], ["tagesgrenze", "Tageshöchstarbeitszeit"], ["arbeitszeitverteilung", "Arbeitszeitverteilung"],
+    ["ersatzruhe", "Ersatzruhe"], ["sonntagsfrei", "Sonntagsruhe"], ["fachkraft", "Fachkraftquote"],
+    ["nachweis", "Nachweise"], ["sperre", "Sperren"], ["vorsorge", "Arbeitsmedizinische Vorsorge"],
+    ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"],
+    ["geteilt", "Geteilte Dienste"], ["einschraenkung", "Einschränkungen"], ["entgelt", "Entgelt"],
+    ["istdaten", "Ist-Daten"], ["regelsatz", "Regelsatz"],
+    ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"],
     ...anlagenPruefFilter(m, darf(sitz, "plan.edit.all")), ...bereitschaftPruefFilter(m, darf(sitz, "plan.edit.all"))], [m, sitz]);
   /* Performance 2027: Befund-Zähler und -Stufen in einem Durchlauf statt 28× filter()/some() je Render. */
   const { befundAnzahl, befundHart, befundWarn, krit, betroffeneTage } = useMemo(() => {

@@ -5,7 +5,7 @@ import { stufeRang } from "../warnstufen.js";
 import { serverSetztDurch } from "../../server/lib/bestaetigungen.mjs";
 import { regelSperre, regelSperreBeobachten } from "../speicher.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { einheitAm, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, nachtAnteil, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { Sheet } from "../ui/leisten.jsx";
 import { fLang, fDatum, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
@@ -42,7 +42,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const [tab, setTab] = useState(dienstarten[0] ? dienstarten[0].id : "");
   const [ersatz, setErsatz] = useState(false);
   const bes = useMemo(() => besetzung(m, datum), [m, datum]);
-  const fei = feiertag(datum, m.bundesland);
+  const fei = feiertag(datum, landFuerEinheit(m, (sitz.person && sitz.person.bereich && sitz.person.bereich !== "ALLE") ? sitz.person.bereich : (Array.isArray(m.einheiten) && m.einheiten.length === 1 && m.einheiten[0] ? m.einheiten[0].id : undefined)));
   const aktiv = bes[tab] ? tab : (dienstarten[0] ? dienstarten[0].id : "");
   const e = aktiv ? bes[aktiv] : null;
   const frei = useMemo(() => aktive(m, datum).filter((p) => {

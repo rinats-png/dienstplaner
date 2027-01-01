@@ -1420,8 +1420,8 @@ export function gutschriftStunden(t) {
 }
 /* --------------------------- Nachweise und Ablauf ------------------------ */
 /* Gültigkeitsstand eines Nachweises: server/lib/fachpruefung.mjs (WP-22),
-   dort mit dem Tag als Argument — hier immer heute. */
-export const nachweisStand = (m, p, qualId) => fpNachweisStand(m, p, qualId, heute());
+   dort mit dem Tag als Argument — hier optional (SI-03), Vorgabe heute. */
+export const nachweisStand = (m, p, qualId, tag = heute()) => fpNachweisStand(m, p, qualId, tag || heute());
 /* sperreWirkt: server/lib/fachpruefung.mjs (WP-22). Seit E-21 warnen eigene
    Vorgaben in jeder Stufe; die Verbindlichkeit bestimmt nur die Warnstufe. */
-export const qualGueltig = (m, p, qualId) => fpQualGueltig(m, p, qualId, heute());
+export const qualGueltig = (m, p, qualId, tag = heute()) => fpQualGueltig(m, p, qualId, tag || heute());

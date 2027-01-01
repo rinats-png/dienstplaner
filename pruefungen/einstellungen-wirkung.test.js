@@ -17,6 +17,7 @@ import { BEREICHE, ansichtErlaubt } from "../src/app/navigation.js";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { zusammenfuehren } from "../server/lib/rechte.mjs";
 
 const app = appQuelle();
 
@@ -116,14 +117,17 @@ describe("W46: Anmeldeadresse (#ein-mail) kontrolliert und erfolgsabhängig", ()
     expect(html).toContain('value="ada@example.invalid"');
   });
 
-  it("setzeAnmeldeadresse liefert true nur bei echter Änderung", () => {
-    const mUpd = vi.fn((fn) => fn({ personen: [{ id: "p1", email: "alt@example.invalid" }], adressAenderungen: [] }));
+  it("setzeAnmeldeadresse liefert true nur bei echter Änderung und sendet nur email (SI-01)", () => {
+    let ergebnis = null;
+    const mUpd = vi.fn((fn) => { ergebnis = fn({ personen: [{ id: "p1", email: "alt@example.invalid" }], adressAenderungen: [] }); });
     const sitzOk = { mandant: { id: "m1" }, person: { id: "p1", email: "alt@example.invalid" } };
     const akt = aktionenEinstellungen({ mUpd, melde: vi.fn(), ref: { current: null }, sitz: sitzOk });
     expect(akt.setzeAnmeldeadresse("alt@example.invalid")).toBe(false);
     expect(mUpd).not.toHaveBeenCalled();
     expect(akt.setzeAnmeldeadresse("neu@example.invalid")).toBe(true);
     expect(mUpd).toHaveBeenCalledTimes(1);
+    expect(ergebnis.personen[0]).toEqual({ id: "p1", email: "neu@example.invalid" });
+    expect(ergebnis.adressAenderungen).toEqual([]);
     const aktOhne = aktionenEinstellungen({ mUpd: vi.fn(), melde: vi.fn(), ref: { current: null }, sitz: { mandant: null, person: null } });
     expect(aktOhne.setzeAnmeldeadresse("x@example.invalid")).toBe(false);
     const aktGleich = aktionenEinstellungen({
@@ -133,6 +137,79 @@ describe("W46: Anmeldeadresse (#ein-mail) kontrolliert und erfolgsabhängig", ()
       sitz: sitzOk,
     });
     expect(aktGleich.setzeAnmeldeadresse("neu@example.invalid")).toBe(false);
+  });
+
+  it("SI-05: mobil.jsx ruft setzeAnmeldeadresse statt setzeEmail auf", () => {
+    const q = readFileSync(join(process.cwd(), "src/ansichten/mobil.jsx"), "utf8");
+    expect(q).toContain('if ((p.email || "") !== w) akt.setzeAnmeldeadresse(w); }}');
+    expect(q).not.toContain("akt.setzeEmail(p.id, w)");
+  });
+
+  it("SI-01: zusammenfuehren erzeugt emailGeaendert/emailVorher/adressAenderungen serverseitig für alle Rollen", () => {
+    const basis = () => ({
+      version: 9,
+      stand: 1,
+      session: null,
+      mandanten: [{
+        id: "m1",
+        name: "Test",
+        einheiten: [{ id: "e1", name: "E1" }],
+        dienstarten: [],
+        zyklus: { wochen: 1, tage: ["-","-","-","-","-","-","-"] },
+        personen: [
+          { id: "l1", vorname: "Lea", nachname: "Leitung", rolle: "leitung", bereich: "ALLE", status: "aktiv", email: "l1-alt@example.invalid", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+          { id: "pl1", vorname: "Pia", nachname: "Planung", rolle: "planer", bereich: "ALLE", status: "aktiv", email: "pl1-alt@example.invalid", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+          { id: "sp1", vorname: "Sven", nachname: "Schicht", rolle: "subplaner", bereich: "e1", status: "aktiv", email: "sp1-alt@example.invalid", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+          { id: "ma1", vorname: "Mia", nachname: "Team", rolle: "mitarbeiter", bereich: "e1", status: "aktiv", email: "ma1-alt@example.invalid", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        ],
+        adressAenderungen: [],
+      }],
+    });
+    const kopie = (x) => JSON.parse(JSON.stringify(x));
+    for (const [id, rolle] of [["l1", "leitung"], ["pl1", "planer"], ["sp1", "subplaner"], ["ma1", "mitarbeiter"]]) {
+      const g = basis();
+      const u = kopie(g);
+      const p = u.mandanten[0].personen.find((x) => x.id === id);
+      p.email = `${id}-neu@example.invalid`;
+      const res = zusammenfuehren(g, u, { rolle, person: id, mandantId: "m1", betrieb: 0 });
+      expect(res.verweigert, rolle).toBeFalsy();
+      const gespeichert = res.mandanten[0];
+      const pNeu = gespeichert.personen.find((x) => x.id === id);
+      expect(pNeu.email, rolle).toBe(`${id}-neu@example.invalid`);
+      expect(pNeu.emailVorher, rolle).toBe(`${id}-alt@example.invalid`);
+      expect(typeof pNeu.emailGeaendert, rolle).toBe("string");
+      expect(gespeichert.adressAenderungen[0]).toMatchObject({
+        personId: id,
+        von: `${id}-alt@example.invalid`,
+        nach: `${id}-neu@example.invalid`,
+      });
+      expect(typeof gespeichert.adressAenderungen[0].zeit, rolle).toBe("string");
+    }
+
+    // Fälschungsschutz ohne echte E-Mail-Änderung
+    const gSpoof = basis();
+    const uMa = kopie(gSpoof);
+    const maSpoof = uMa.mandanten[0].personen.find((x) => x.id === "ma1");
+    maSpoof.emailGeaendert = "2099-01-01T00:00:00.000Z";
+    maSpoof.emailVorher = "fake@example.invalid";
+    uMa.mandanten[0].adressAenderungen = [{ personId: "ma1", von: "fake@example.invalid", nach: "x@example.invalid", zeit: "2099-01-01T00:00:00.000Z" }];
+    const rMa = zusammenfuehren(gSpoof, uMa, { rolle: "mitarbeiter", person: "ma1", mandantId: "m1", betrieb: 0 });
+    expect(rMa.verweigert).toBeFalsy();
+    expect(rMa.mandanten[0].personen.find((x) => x.id === "ma1").emailGeaendert).toBeUndefined();
+    expect(rMa.mandanten[0].personen.find((x) => x.id === "ma1").emailVorher).toBeUndefined();
+    expect(rMa.mandanten[0].adressAenderungen).toEqual([]);
+
+    const uSp = kopie(gSpoof);
+    uSp.mandanten[0].personen.find((x) => x.id === "sp1").emailGeaendert = "2099-01-01T00:00:00.000Z";
+    const rSp = zusammenfuehren(gSpoof, uSp, { rolle: "subplaner", person: "sp1", mandantId: "m1", betrieb: 0 });
+    expect(rSp.verweigert).toBeTruthy();
+
+    // Löschlauf erzeugt keinen Adressänderungs-Vermerk
+    const uLoesch = kopie(gSpoof);
+    uLoesch.mandanten[0].personen.find((x) => x.id === "ma1").email = null;
+    const rLoesch = zusammenfuehren(gSpoof, uLoesch, { rolle: "leitung", person: "l1", mandantId: "m1", betrieb: 0 }, { loeschlauf: true });
+    expect(rLoesch.verweigert).toBeFalsy();
+    expect(rLoesch.mandanten[0].adressAenderungen).toEqual([]);
   });
 });
 

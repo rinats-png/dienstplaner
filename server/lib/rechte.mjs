@@ -2826,6 +2826,78 @@ export function abgeleiteteEntfernen(uebermittelt) {
   return mGeaendert ? { ...uebermittelt, mandanten } : uebermittelt;
 }
 
+const normMailWert = (v) => (typeof v === "string" ? v.trim() || null : null);
+const istMailFeldWert = (v) => v === undefined || v === null || typeof v === "string";
+const ADRESS_AENDERUNGEN_MAX = 200;
+
+/** SI-01: Echte Änderungen an `personen[].email` serverseitig und fälschungssicher festhalten
+    (`emailGeaendert`, `emailVorher` und `m.adressAenderungen`). Klientseitige Angaben für diese
+    Vermerkfelder werden nie übernommen; Anonymisierung erzeugt keinen Adressänderungs-Vermerk. */
+function adressAenderungenNachziehen(altM, neuM, jetztIso = new Date().toISOString()) {
+  if (!istObjekt(altM) || !istObjekt(neuM)) return neuM;
+  const altPersonen = Array.isArray(altM.personen) ? altM.personen : null;
+  const neuPersonen = Array.isArray(neuM.personen) ? neuM.personen : null;
+  const altListe = Array.isArray(altM.adressAenderungen) ? altM.adressAenderungen : null;
+  let personenGeaendert = false;
+  let naechstPersonen = neuPersonen;
+  const neueEintraege = [];
+  if (altPersonen && neuPersonen) {
+    const altNachId = new Map(altPersonen.filter(istObjekt).map((p) => [String(p.id), p]));
+    for (let i = 0; i < neuPersonen.length; i++) {
+      const p = neuPersonen[i];
+      if (!istObjekt(p)) continue;
+      const altP = altNachId.get(String(p.id));
+      if (!altP || altP.anonym === true || p.anonym === true) continue;
+      const altRoh = hat(altP, "email") ? altP.email : undefined;
+      const neuRoh = hat(p, "email") ? p.email : undefined;
+      const vergleichbar = istMailFeldWert(altRoh) && istMailFeldWert(neuRoh);
+      const altMail = normMailWert(altRoh);
+      const neuMail = normMailWert(neuRoh);
+      if (vergleichbar && altMail !== neuMail) {
+        if (naechstPersonen === neuPersonen) naechstPersonen = neuPersonen.slice();
+        naechstPersonen[i] = { ...p, emailGeaendert: jetztIso, emailVorher: altMail };
+        personenGeaendert = true;
+        neueEintraege.push({ personId: altP.id, von: altMail, nach: neuMail, zeit: jetztIso });
+        continue;
+      }
+      const hatAltG = hat(altP, "emailGeaendert");
+      const hatAltV = hat(altP, "emailVorher");
+      const gleichG = hat(p, "emailGeaendert") === hatAltG && (!hatAltG || gleichJson(p.emailGeaendert, altP.emailGeaendert));
+      const gleichV = hat(p, "emailVorher") === hatAltV && (!hatAltV || gleichJson(p.emailVorher, altP.emailVorher));
+      if (!gleichG || !gleichV) {
+        if (naechstPersonen === neuPersonen) naechstPersonen = neuPersonen.slice();
+        const kopie = { ...p };
+        if (hatAltG) kopie.emailGeaendert = altP.emailGeaendert; else delete kopie.emailGeaendert;
+        if (hatAltV) kopie.emailVorher = altP.emailVorher; else delete kopie.emailVorher;
+        naechstPersonen[i] = kopie;
+        personenGeaendert = true;
+      }
+    }
+  }
+  let aendGeaendert = false;
+  let naechstAend = neuM.adressAenderungen;
+  let loescheAend = false;
+  if (neueEintraege.length > 0) {
+    naechstAend = [...neueEintraege, ...(altListe || [])].slice(0, ADRESS_AENDERUNGEN_MAX);
+    aendGeaendert = true;
+  } else if (hat(altM, "adressAenderungen")) {
+    if (neuM.adressAenderungen !== altM.adressAenderungen) {
+      naechstAend = altM.adressAenderungen;
+      aendGeaendert = true;
+    }
+  } else if (hat(neuM, "adressAenderungen")
+    && !(Array.isArray(neuM.adressAenderungen) && neuM.adressAenderungen.length === 0)) {
+    loescheAend = true;
+    aendGeaendert = true;
+  }
+  if (!personenGeaendert && !aendGeaendert) return neuM;
+  const aus = { ...neuM };
+  if (personenGeaendert) aus.personen = naechstPersonen;
+  if (loescheAend) delete aus.adressAenderungen;
+  else if (aendGeaendert) aus.adressAenderungen = naechstAend;
+  return aus;
+}
+
 /** Zusammenführen für jede Rolle — das Ergebnis trägt session: null
     (Commit D1b): Ein mitgeschickter Inhalt wird verworfen, ein gespeicherter
     Altinhalt beim Schreiben bereinigt. session am Betrieb (Commit D1c)
@@ -3394,6 +3466,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Nachprüfung 9717ddf (M2): Schutzangaben immer gespeichert; widersprechende bestehende Einteilungen melden. */
       if (fach && fach.konflikte) geschickt = schutzKonfliktMitteilungen(ort.betrieb, geschickt, fach.konflikte, sitzung.person);
     }
+    /* SI-01: Echte E-Mail-Änderungen serverseitig und fälschungssicher festhalten. */
+    if (optionen.loeschlauf !== true) geschickt = adressAenderungenNachziehen(ort.betrieb, geschickt);
     /* Mitteilungen aus den Vorgängen dieser Übermittlung erzeugt der Server. */
     geschickt = mitteilungenErzeugen(ort.betrieb, geschickt, sitzung.person);
     /* RB-4: zu einem neuen eingegangenen Krankmeldungsfall (Schichtverantwortung, ältere Oberfläche) die
@@ -3628,10 +3702,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     }
   }
 
+  /* SI-01: Auch für Beschäftigte serverseitig festhalten (ohne SELBST_FELDER zu öffnen). */
+  const mitAdresse = optionen.loeschlauf === true ? zusammen : adressAenderungenNachziehen(alt, zusammen);
   /* Mitteilungen aus eigenen Vorgängen (Notruf, Tauschmeldung) erzeugt der
      Server — dazu wird eine Push-Anmeldung an der Person zum Merker. */
   /* RB-4: dazu die neutralen Mitteilungen zu einer neuen eigenen Krankmeldung (krankmeldung.mjs). */
-  const mitMitteilungen = krankmeldungMitteilungen(alt, mitteilungenErzeugen(alt, zusammen, sitzung.person), sitzung.person);
+  const mitMitteilungen = krankmeldungMitteilungen(alt, mitteilungenErzeugen(alt, mitAdresse, sitzung.person), sitzung.person);
   neu.mandanten = gespeichert.mandanten.map((x) => (x && x.id === alt.id ? mitMitteilungen : x));
   return neu;
 }
@@ -4556,7 +4632,34 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           if (fN.length < fV.length || fN.length > fV.length + 1
             || !fV.every((altE, i) => freigabeUnveraendert(altE, fN[i])))
             return nein("Bestehende Freigaben eines Antrags sind nicht änderbar.");
-          const freigaben = fN.length > fV.length ? [...fV, { von: meinName, zeit: jetztText() }] : fV;
+          /* S2-04: Mehrstufige Genehmigung auch serverseitig erzwingen (identische Standardstufen wie src/lib/fachlogik.js). */
+          const STUFEN_STD = { urlaub: 1, tausch: 1, schulung: 2, sonder: 2, krank: 0, ausgleich: 1 };
+          const stufenQuelle = altM && altM.genehmigungsstufen && typeof altM.genehmigungsstufen === "object"
+            ? altM.genehmigungsstufen : STUFEN_STD;
+          const stufenSchluessel = vorher.art || vorher.typ;
+          const rawNoetig = Object.hasOwn(stufenQuelle, stufenSchluessel)
+            ? stufenQuelle[stufenSchluessel]
+            : (STUFEN_STD[stufenSchluessel] ?? 1);
+          const noetig = Number.isInteger(rawNoetig) && rawNoetig >= 0 ? rawNoetig : 1;
+          const hatVonId = (e) => e.vonId !== undefined && e.vonId !== null && String(e.vonId) !== "";
+          const bereitsFreigegeben = fV.some((e) => e && typeof e === "object"
+            && (hatVonId(e)
+              ? String(e.vonId) === ichId
+              : (meinName && typeof e.von === "string" && e.von.trim() === meinName)));
+          if (fN.length > fV.length && bereitsFreigegeben)
+            return nein("Jede Genehmigungsstufe muss von einer anderen Person erteilt werden.");
+          const eigeneFreigabe = { von: meinName, zeit: jetztText() };
+          const freigaben = fN.length > fV.length
+            ? [...fV, eigeneFreigabe]
+            : (noetig === 1 && fV.length === 0 && x.status === "genehmigt" && vorher.status !== "genehmigt"
+              ? [eigeneFreigabe]
+              : fV);
+          const eindeutigePersonen = new Set(freigaben.map((e) => e && typeof e === "object"
+            ? (hatVonId(e) ? `id:${e.vonId}` : typeof e.von === "string" ? `name:${e.von.trim()}` : "")
+            : "").filter((k) => k && k !== "name:")).size;
+          if (x.status === "genehmigt" && vorher.status !== "genehmigt"
+            && (freigaben.length < noetig || (noetig > 1 && eindeutigePersonen < noetig)))
+            return nein(`Für die Genehmigung sind ${noetig} Freigaben durch verschiedene Personen erforderlich.`);
           const entschieden = x.status !== vorher.status && x.status !== "offen";
           ergebnis.push({ ...vorher, status: x.status, freigaben,
             antwort: typeof x.antwort === "string" && x.antwort.length <= TEXT_MAX ? x.antwort : vorher.antwort,

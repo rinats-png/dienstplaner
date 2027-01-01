@@ -181,5 +181,6 @@ describe("W11-12 Qualifikationen & Nachweise UX", () => {
     const m = { ...demobestand().mandanten[0], qualifikationen: [] };
     const html = renderToStaticMarkup(h(Qualifikationsmatrix, { sitz: { rolle: "kunde", mandant: m, person: m.personen[0] }, akt: {} }));
     expect(html).toContain("Noch keine Qualifikationen hinterlegt");
+    expect(html).toContain("Verwaltung → Betrieb");
   });
 });

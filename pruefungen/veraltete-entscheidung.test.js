@@ -206,6 +206,23 @@ describe("Hinweis mit bewusster Bestätigung", () => {
     aktionenAssistenz(k).wunschEntscheiden("w", true);
     expect(k.stand.abwesenheiten).toHaveLength(2);
   });
+  it("SI-10: Urlaubswunsch mit überlappender Einteilung geht über erstFragen und mitFreigabeSchreiben", () => {
+    const m = betrieb({ urlaubsrunde: { wuensche: [{ id: "w-e", personId: "a", von: TAG, bis: TAG, status: "offen" }] } });
+    const k = kontext(m);
+    const fragen = [];
+    k.setEinteilungsfragen = (fn) => {
+      const next = fn(fragen);
+      fragen.splice(0, fragen.length, ...next);
+    };
+    aktionenAssistenz(k).wunschEntscheiden("w-e", true);
+    expect(fragen).toHaveLength(1);
+    expect(fragen[0]).toMatchObject({ wunschId: "w-e", pid: "a", art: "urlaub", von: TAG, bis: TAG });
+    expect(k.stand).toBe(m);
+    aktionenAssistenz(k).wunschEntscheiden("w-e", true, { freigeben: fragen[0].zellen });
+    expect(k.stand.urlaubsrunde.wuensche[0].status).toBe("genehmigt");
+    expect(k.stand.abweichungen[`a|${TAG}`]).toBeUndefined();
+    expect(k.stand.abwesenheiten).toHaveLength(1);
+  });
 });
 
 describe("Direkt- und Sammeleintrag über bestehende Abwesenheit", () => {

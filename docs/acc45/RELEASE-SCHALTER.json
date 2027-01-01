@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "hinweis": "Klassen ALLER CENTRIC_*-Namen sowie explizit erfasster Nicht-CENTRIC_-Altlasten (AUSFALLKETTE_*) im Server-Code (REL-1, Gate G3). werkzeug/release-pruefung.mjs sucht jeden Namen CENTRIC_… in server/ und server.mjs des Kandidaten; ein Name ohne Eintrag hier ist NO-GO, bis er klassifiziert ist (fail-closed). FB1-03: AUSFALLKETTE_AN und AUSFALLKETTE_TAKT_MS sind hier klassifiziert; Migrationsvorschlag ohne stille Laufzeit-Umbenennung (Kompatibilität bestehender Deploy-Configs): CENTRIC_AUSFALLKETTE_AN bzw. CENTRIC_AUSFALLKETTE_TAKT_MS. Klassen: schalter-aus = Funktion mit Vorgabe AUS, in keiner Release-Vorlage aktiv (erlaubt sind nur Aus-Werte und sicherWerte); standard-an = läuft ohne Eintrag, nur sicherWerte zulässig (Abschalten ist Wartung, nicht Auslieferung); sicher-aktiv = schärft Sicherheit, darf an sein; freigabepflichtig = darf nur an sein, wenn die Freigabedatei ihn in freigegebeneSchalter mit Grund nennt; konfiguration = Wert, Grenze oder Geheimnis, kein Schalter. Werte werden wie im Server getrimmt und klein geschrieben verglichen. Feld werteform: nur bei Schaltern, die NICHT genau true lesen (Ausnahmen; Liste NICHT_BOOLESCHE_SCHALTER in server/lib/schalter.mjs, gepinnt in pruefungen/w71-schalter-ausnahmen.test.js).",
-  "produktionsStandHinweis": "Optionales Abgleichfeld gegen docs/CENTRIC-STAND.md (ändert keine Gate-G3-Klasse; schalter-aus bleibt als Vorlagen-Guard erhalten): aktiv-env = laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv und gemäß Produktiv-Schalter-Prüfung (17.12.2026) technisch freigegeben; aktiv-env-mit-vorbehalt = laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der aktuellen Demo-/Test-Prod-.env gesetzt, aber als globaler Code-Default bewusst AUS wegen offener fachlicher/betrieblicher Vorbedingungen (Inventur, Stichtag ab 2027-01 (NEU-3B), Zielsystem-Messung oder Einzelprüfung). Rechtliche/kommerzielle Code-Sperren (buchungAktiv=false, SELBSTBUCHUNG_FREIGEGEBEN=false, FREIGEGEBENER_STAND=null, LOESCHWIRKUNG_FREIGEGEBEN=false, ART17_VORZEITIG_FREIGEGEBEN=false, REGELREGISTER_WIRKSAM=false) bleiben unverändert gesperrt. P02/Ausfallkette: CENTRIC_AUSFALLKETTE_AN hat Code-Default false (G3-Klasse schalter-aus; Alt-Fallback AUSFALLKETTE_AN greift nur bei ungesetztem CENTRIC_AUSFALLKETTE_AN); eine Aktivierung erfordert je Betrieb weiterhin ein explizites Opt-in (einstellungen.ausfallkette.an=true) mit freigabeRef nach erfolgreichem E-Mail- und Push-Test (Abgleich docs/BETRIEBSHANDBUCH.md).",
+  "produktionsStandHinweis": "Optionales Abgleichfeld gegen docs/CENTRIC-STAND.md (ändert keine Gate-G3-Klasse; schalter-aus bleibt als Vorlagen-Guard erhalten): aktiv-env = laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv und gemäß Produktiv-Schalter-Prüfung (17.12.2026) technisch freigegeben; aktiv-env-mit-vorbehalt = laut docs/CENTRIC-STAND.md (gemessen 18.12.2026) in der aktuellen Demo-/Test-Prod-.env gesetzt, aber als globaler Code-Default bewusst AUS wegen offener fachlicher/betrieblicher Vorbedingungen (Inventur, Stichtag ab 2027-01 (NEU-3B), Zielsystem-Messung oder Einzelprüfung). Rechtliche/kommerzielle Code-Sperren (buchungAktiv=false, SELBSTBUCHUNG_FREIGEGEBEN=false, FREIGEGEBENER_STAND=null, LOESCHWIRKUNG_FREIGEGEBEN=false, ART17_VORZEITIG_FREIGEGEBEN=false [zusätzliche Compile-Time-Konstante außerhalb der 13/13 kommerzielle_quelltext_sperren.konstanten], REGELREGISTER_WIRKSAM=false) bleiben unverändert gesperrt. P02/Ausfallkette: CENTRIC_AUSFALLKETTE_AN hat Code-Default false (G3-Klasse schalter-aus; Alt-Fallback AUSFALLKETTE_AN greift nur bei ungesetztem CENTRIC_AUSFALLKETTE_AN); eine Aktivierung erfordert je Betrieb weiterhin ein explizites Opt-in (einstellungen.ausfallkette.an=true) mit freigabeRef nach erfolgreichem E-Mail- und Push-Test (Abgleich docs/BETRIEBSHANDBUCH.md).",
   "variablen": {
     "CENTRIC_DEMO": {
       "klasse": "schalter-aus",
@@ -69,11 +69,11 @@
     },
     "CENTRIC_LOESCHWEG_KONTROLLIERT": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
+      "quelle": "server/lib/schalter.mjs, server/funktionen/daten.mjs, server/lib/aufbewahrung.mjs, server/lib/bestand.mjs, server/lib/datenschutzlauf.mjs, server/lib/loeschbuch.mjs, server/lib/loeschlauf-sperre.mjs, server/lib/loeschlauf.mjs, server/lib/standortloeschung.mjs, server/lib/stempelintegritaet.mjs (F23, W179: kontrollierter Löschweg, docs/acc45/F23-LOESCHWEG.md)"
     },
     "CENTRIC_REGELREGISTER_SCHREIBEN": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/regelregister.mjs, server/lib/schalter.mjs (W210, N-07 a: geschütztes Regelregister der Aufbewahrungsregeln, GET /api/regelregister und POST /api/regelregister-aendern; wirkt nicht auf den Löschlauf; nur genau true)",
+      "quelle": "server/funktionen/daten.mjs, server/lib/schalter.mjs (W210, N-07 a: geschütztes Regelregister der Aufbewahrungsregeln in server/lib/regelregister.mjs, GET /api/regelregister und POST /api/regelregister-aendern; wirkt nicht auf den Löschlauf; nur genau true)",
       "produktionsStand": "aktiv-env",
       "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus. REGELREGISTER_WIRKSAM und LOESCHWIRKUNG_FREIGEGEBEN bleiben false."
     },
@@ -87,7 +87,7 @@
     },
     "CENTRIC_VERTRAGSDATEN": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/vertragsstatus.mjs, server/lib/schalter.mjs (W215, N-07 c: GET /api/vertraege und POST /api/vertrag-aendern, Vertragsdaten in der Betreiberkonsole; Vertragsende löst keine Löschung aus; nur genau true)"
+      "quelle": "server/funktionen/daten.mjs, server/lib/schalter.mjs, server/lib/selbstbuchung.mjs, server/lib/vertragsannahme.mjs (W215, N-07 c: GET /api/vertraege und POST /api/vertrag-aendern, Vertragsdaten in der Betreiberkonsole; Vertragslogik in server/lib/vertragsstatus.mjs; Vertragsende löst keine Löschung aus; nur genau true)"
     },
     "CENTRIC_SELBSTBUCHUNG_FREIGABE": {
       "klasse": "schalter-aus",
@@ -478,13 +478,16 @@
       "klasse": "konfiguration"
     },
     "CENTRIC_ALARM_ENTPRELLUNG_S": {
-      "klasse": "konfiguration"
+      "klasse": "konfiguration",
+      "quelle": "server/lib/gesund.mjs (Entprellzeit für /gesund-Alarmmeldungen in Sekunden)"
     },
     "CENTRIC_ALARM_WEBHOOK": {
-      "klasse": "konfiguration"
+      "klasse": "konfiguration",
+      "quelle": "server.mjs, server/funktionen/lage.mjs, server/lib/gesund.mjs (optionaler Alarm-Webhook für Zustands- und Lagewarnungen)"
     },
     "CENTRIC_ALARM_WIEDERHOLUNG_S": {
-      "klasse": "konfiguration"
+      "klasse": "konfiguration",
+      "quelle": "server/lib/gesund.mjs (Wiederholungsintervall anhaltender /gesund-Alarmmeldungen in Sekunden)"
     },
     "CENTRIC_BASIS": {
       "klasse": "konfiguration"
@@ -600,11 +603,11 @@
     },
     "CENTRIC_KI_MONATSBUDGET_GESAMT": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: Plattform-Monatsbudget-Obergrenze in EUR)"
+      "quelle": "server/lib/intelligence/transport/gemini-status.mjs (re-exportiert in gemini-laufzeit.mjs; BE-02 Google Gemini API: Plattform-Monatsbudget-Obergrenze in EUR)"
     },
     "CENTRIC_KI_EUR_JE_USD": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: konservativer Wechselkurs EUR/USD, Standard 1.0)"
+      "quelle": "server/lib/intelligence/transport/gemini-status.mjs, server/lib/intelligence/transport/gemini-konstanten.mjs (re-exportiert in gemini-laufzeit.mjs; BE-02 Google Gemini API: konservativer Wechselkurs EUR/USD, Standard 1.0)"
     },
     "CENTRIC_GEMINI_GLOBAL_FREIGABE": {
       "klasse": "konfiguration",
@@ -624,7 +627,7 @@
     },
     "CENTRIC_KI_TAGESBUDGET_GESAMT": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 hartes plattformweites Tages-Kostendach in EUR)"
+      "quelle": "server/lib/intelligence/transport/gemini-status.mjs (re-exportiert in gemini-laufzeit.mjs; BE-02 hartes plattformweites Tages-Kostendach in EUR)"
     },
     "CENTRIC_KI_PROJEKT_OBERGRENZE_EURO": {
       "klasse": "konfiguration",
@@ -632,7 +635,7 @@
     },
     "CENTRIC_KI_FENSTER_BUDGET_EURO": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/intelligence/limits/kostenfenster.mjs (BE-02/W112 rollierendes 10-Minuten-Kostenfenster in EUR vor jedem Gemini-Transport, Vorgabe 2.5)"
+      "quelle": "server/lib/intelligence/transport/gemini-status.mjs, server/lib/intelligence/limits/kostenfenster.mjs (BE-02/W112 rollierendes 10-Minuten-Kostenfenster in EUR vor jedem Gemini-Transport; Code-Vorgabe 2.5, Betriebsvorgabe 0.50 laut docs/BETRIEBSHANDBUCH.md § 14.2)"
     },
     "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
       "klasse": "standard-an",
@@ -796,7 +799,7 @@
     },
     "CENTRIC_ALTPLAN_UPLOAD_LOKAL": {
       "klasse": "schalter-aus",
-      "quelle": "server/funktionen/altplan-upload.mjs (F7B/58 NEU-2: lokaler 0-EUR-Upload- und Vorschauweg ohne externen KI-Anbieter; nur genau true; Vorgabe aus; pruefart lokal_struktur, clamavAktiv false; ALTPLAN_UPLOAD_AN bleibt false)"
+      "quelle": "server/funktionen/altplan-upload.mjs (F7B/58 NEU-2: lokaler 0-EUR-Upload- und Vorschauweg ohne externen KI-Anbieter; nur genau true; Vorgabe aus; pruefart lokal_struktur, clamavAktiv false; bei CENTRIC_DOK_ERZWINGE_DSFA=true ohne dsfaFreigabe HTTP 503 UPLOAD_DSFA_AUSSTEHEND; ALTPLAN_UPLOAD_AN bleibt false)"
     },
     "CENTRIC_ALTPLAN_CLAMAV_HOST": {
       "klasse": "konfiguration",
@@ -820,7 +823,7 @@
     },
     "CENTRIC_DOK_DSFA_FREIGABE": {
       "klasse": "freigabepflichtig",
-      "quelle": "server/funktionen/altplan-upload.mjs (O-5 Option B: lokale DSFA-Freigabe E-26; nur genau true; Vorgabe false; ALTPLAN_UPLOAD_AN bleibt false; in Release-Vorlagen nur mit freigegebeneSchalter in Gate G3)"
+      "quelle": "server/funktionen/altplan-upload.mjs (O-5 Option B: lokale DSFA-Freigabe E-26; nur genau true; Vorgabe false; ALTPLAN_UPLOAD_AN bleibt false; ocrAdapter und lokalAdapter bleiben in altplan-upload.mjs hart auf dsfaFreigabe: false, Schalter wirkt ausschließlich auf den lokalen Vorschaumodus lokal_0eur; in Release-Vorlagen nur mit freigegebeneSchalter in Gate G3)"
     },
     "CENTRIC_DOK_SCANNER_TIMEOUT_MS": {
       "klasse": "konfiguration",
@@ -837,24 +840,24 @@
     "CENTRIC_BETREIBER_WR4_FREIGABE": {
       "klasse": "schalter-aus",
       "werteform": "genau 1 (getrimmt; sonst aus)",
-      "quelle": "server/lib/betreiber-wiederherstellung.mjs (M22 W13, § 20: WR-4-Zweitfreigabe für Betreiber-2FA-Wiederherstellung; Vorgabe aus, nur exakt 1 aktiviert; Vertrauensperson benannt, technische Freigabe und Einrichtung stehen noch aus)"
+      "quelle": "server/lib/betreiber-wiederherstellung.mjs, server/lib/betreiber-zweifaktor.mjs, server/lib/schalter.mjs (M22 W13, § 20: WR-4-Zweitfreigabe für Betreiber-2FA-Wiederherstellung; Vorgabe aus, nur exakt 1 aktiviert; Vertrauensperson benannt, technische Freigabe und Einrichtung stehen noch aus)"
     },
     "CENTRIC_MITBESTIMMUNG_WORKFLOW": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/mitbestimmung-workflow.mjs (M22 W8, § 9 D-04: BR/PR/MAV-Mitbestimmungs-Workflow; Vorgabe false/aus, nur exakt true aktiviert)"
+      "quelle": "server/lib/mitbestimmung-workflow.mjs, server/funktionen/mitbestimmung.mjs, server/lib/mitbestimmung-weg.mjs, server/lib/schalter.mjs (M22 W8, § 9 D-04: BR/PR/MAV-Mitbestimmungs-Workflow; Vorgabe false/aus, nur exakt true aktiviert)"
     },
     "CENTRIC_TARIFDURCHSETZUNG": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/tarifzugriff.mjs (M22 W4+W5: Durchsetzungsmodus protokoll | strikt; Vorgabe protokoll = Shadow-Mode ohne Blockade, strikt = HTTP 403)"
+      "quelle": "server/lib/tarifzugriff.mjs, server/lib/tarif-weg.mjs (M22 W4+W5: Durchsetzungsmodus protokoll | strikt; Vorgabe protokoll = Shadow-Mode ohne Blockade, strikt = HTTP 403)"
     },
     "CENTRIC_KI_MODUS": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/intelligence/gateway/schalter.mjs, server/lib/intelligence/hilfe/gateway.mjs, server/funktionen/hilfe.mjs, server/funktionen/daten.mjs, server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (nur exaktes an erforderlich für alle 19 KI-Funktionen über laufenderKiDispatcher(), hilfeGateway() und POST /api/leitstand-hinweise sowie — zusammen mit CENTRIC_KI_NACHTLAUF_AN=1 — für den Batch-Nachtlauf; jeweils zusätzlich offenes Gemini-Gate und Notschalter; Vorgabe aus)"
+      "quelle": "server/lib/intelligence/gateway/schalter.mjs (indirekt zusammengesetzt), server/lib/intelligence/hilfe/gateway.mjs (über modusAusUmgebung), server/funktionen/daten.mjs, server/funktionen/planvorschlag-erklaerung.mjs, server/lib/intelligence/funktionen/gutachten.mjs, server/lib/intelligence/funktionen/nachtlauf-ausgeben.mjs, server/lib/intelligence/funktionen/planvorschlag-fakten.mjs, server/lib/intelligence/transport/batch-nachtlauf-takt.mjs, server/lib/planer-erklaerung.mjs (nur exaktes an erforderlich für alle 19 KI-Funktionen über laufenderKiDispatcher(), hilfeGateway() und POST /api/leitstand-hinweise sowie — zusammen mit CENTRIC_KI_NACHTLAUF_AN=1 — für den Batch-Nachtlauf; jeweils zusätzlich offenes Gemini-Gate und Notschalter; Vorgabe aus)"
     },
     "CENTRIC_KI_NACHTLAUF_AN": {
       "klasse": "schalter-aus",
       "werteform": "nur genau 1 (ohne Leerraum; sonst aus)",
-      "quelle": "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (Wave-25H: optionaler KI-Batch-Nachtlauf-Takt; Vorgabe aus, erst ab offenem BE-02-Live-Gate)"
+      "quelle": "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs, server/lib/schalter.mjs, server.mjs (Wave-25H: optionaler KI-Batch-Nachtlauf-Takt; Vorgabe aus, erst ab offenem BE-02-Live-Gate)"
     },
     "CENTRIC_KI_BQ_DATASET": {
       "klasse": "konfiguration",
@@ -867,7 +870,7 @@
     "CENTRIC_KI_BQ_NETZ_FREIGABE": {
       "klasse": "schalter-aus",
       "werteform": "nur genau 1 (sonst aus)",
-      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs (W-KIM-03: explizites Netz-Opt-in für ausgehenden BigQuery-Abruf; Vorgabe aus)"
+      "quelle": "server/lib/intelligence/monitoring/google-abgleich.mjs, server/lib/schalter.mjs (W-KIM-03: explizites Netz-Opt-in für ausgehenden BigQuery-Abruf; Vorgabe aus)"
     },
     "CENTRIC_KI_BQ_PROJEKT_ID": {
       "klasse": "konfiguration",
@@ -892,11 +895,11 @@
     "CENTRIC_PSP_WEBHOOK_AN": {
       "klasse": "schalter-aus",
       "werteform": "nur genau 1 (sonst aus)",
-      "quelle": "server/funktionen/psp-webhook.mjs (Wave-25H: fail-closed PSP-Webhook-Endpunkt POST /api/psp-webhook; Vorgabe aus)"
+      "quelle": "server/funktionen/psp-webhook.mjs, server/lib/schalter.mjs (Wave-25H: fail-closed PSP-Webhook-Endpunkt POST /api/psp-webhook; Vorgabe aus)"
     },
     "CENTRIC_PSP_WEBHOOK_GEHEIMNIS": {
       "klasse": "konfiguration",
-      "quelle": "server/funktionen/psp-webhook.mjs (Wave-25H: HMAC-SHA256-Geheimnis für POST /api/psp-webhook, mindestens 24 Zeichen; kein Standardwert, ohne Wert HTTP 503)"
+      "quelle": "server/funktionen/psp-webhook.mjs, server/lib/zahlungs-http-transport.mjs (Wave-25H: HMAC-SHA256-Geheimnis für POST /api/psp-webhook, mindestens 24 Zeichen; kein Standardwert, ohne Wert HTTP 503)"
     },
     "CENTRIC_PSP_ANBIETER_ID": {
       "klasse": "konfiguration",
@@ -1024,15 +1027,15 @@
     },
     "CENTRIC_ALARM_EMPFAENGER": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs (optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen; Default ungesetzt = fail-closed blockiert)"
+      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs, server/lib/betriebs-richtlinien.mjs (optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen und interne Ausfallalarme gemäß Richtlinie #24; Default ungesetzt = fail-closed blockiert)"
     },
     "CENTRIC_BETREIBER_MAIL": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs (optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen; Default ungesetzt = fail-closed blockiert)"
+      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs, server/lib/betriebs-richtlinien.mjs (optionale kommagetrennte Allowlist freigegebener Betreiber-Empfängeradressen für interne KI-Kostenwarnungen und interne Ausfallalarme gemäß Richtlinie #24; Default ungesetzt = fail-closed blockiert)"
     },
     "CENTRIC_ALARM_MAIL": {
       "klasse": "konfiguration",
-      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs (optionale kommagetrennte Allowlist freigegebener Alarm-Empfängeradressen für interne KI-Kostenwarnungen; Default ungesetzt = fail-closed blockiert)"
+      "quelle": "server/lib/email-design/vorlagen-betrieb.mjs, server/lib/betriebs-richtlinien.mjs (optionale kommagetrennte Allowlist freigegebener Alarm-Empfängeradressen für interne KI-Kostenwarnungen und interne Ausfallalarme gemäß Richtlinie #24; Default ungesetzt = fail-closed blockiert)"
     }
   },
   "kommerzielle_quelltext_sperren": {

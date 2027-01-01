@@ -67,6 +67,7 @@ export function TauschAnfragenAnDich({ sitz, akt, mobil = false }) {
             {mein.abwesenheit && (
               <div className="hinweisfeld warn"><Icon n="warnung" size={16} />
                 <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{abwesendHinweis(abwArt(mein.abwesenheit.art).label)}</span></div>)}
+            <TauschVorwarnung m={m} ich={ich} a={a} />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Btn size={mobil ? undefined : "sm"} kind="primary" style={knopf} onClick={() => akt.tauschAntworten(a.id, true)}>Zustimmen</Btn>
               <Btn size={mobil ? undefined : "sm"} kind="quiet" style={knopf} onClick={() => akt.tauschAntworten(a.id, false)}>Ablehnen</Btn>
@@ -301,6 +302,8 @@ export function Tauschboerse({ sitz, akt }) {
                     <Icon n="warnung" size={16} />
                     <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{abwesendHinweis(abwArt(eigenerDienst.abwesenheit.art).label)}</span>
                   </div>)}
+                {!eigen && ich.imSchichtdienst !== false && !schonGemeldet && !gleich && (
+                  <TauschVorwarnung m={m} ich={ich} a={{ ...a, partnerId: ich.id }} />)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {eigen
                     ? <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>

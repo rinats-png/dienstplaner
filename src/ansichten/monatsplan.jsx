@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo, Fragment } from "react";
-import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell, imDienst, schichtmodellWirkungAm } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell, imDienst, schichtmodellWirkungAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer, addDays, montag, isoKw } from "../regelwerk.js";
 import { C } from "../farben.js";
@@ -169,7 +169,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   /* Nur die Einheiten des gewählten Standorts erscheinen im Raster. Die
      Besetzungszeilen darunter bleiben, wie sie sind — eine Dienstart ist
      eine Eigenschaft des Betriebs, nicht eines Hauses. */
-  const einheiten = useMemo(() => einheitenAmStandort(m, standortId) || [], [m, standortId]);
+  const einheiten = useMemo(() => einheitenAmStandort(m, standortId) || [], [m, standortId]); const planLand = einheiten[0] && ((standortId && standortId !== ALLE_STANDORTE) || einheiten.length === 1) ? landFuerEinheit(m, einheiten[0].id) : m.bundesland;
   /* Performance 2027: Personenanzahl, Personengruppierung je Einheit und Abwesende je Tag/Einheit
      in einem einzigen Durchlauf (O(N + A) statt O(E × 31 × N)). */
   const { personenJeEinheit, leuteJeEinheit, abwesendJeTagEinheit } = useMemo(() => {
@@ -365,7 +365,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       {/* Referenz 08: das Planraster steht direkt unter Kennzahlen und Freigabestand, über der Falz; Tagesfazit und die
           Planer-Flächen (W4) folgen darunter. Auf dem Telefon tritt die Liste an die Stelle des Rasters — eine eigene Form,
           am Rechner wählbar über „Woche“. Team-Auslastung steht als Kachel oben (monatskopf.jsx). */}
-      {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={wochenDaten.bes} lage={wochenDaten.lage} stufe={!schmal} wochenAnker={wochenAnker} onWochenAnkerChange={setzeWochenAnker} onHeute={geheZuHeute} heuteSignal={heuteSignal} /> : <>
+      {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={wochenDaten.bes} lage={wochenDaten.lage} stufe={!schmal} wochenAnker={wochenAnker} onWochenAnkerChange={setzeWochenAnker} onHeute={geheZuHeute} heuteSignal={heuteSignal} standortId={standortId} /> : <>
       {/* Crystal 1.5: PlanGlas legt die Filterleiste in die Stufe über der Karte; das Raster bleibt (Tastaturgitter). */}
       <PlanGlas filter={<Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}
         rechts={<>
@@ -407,7 +407,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
             <tr>
             <th style={{ position: "sticky", left: 0, zIndex: 2, background: "var(--c15-plan-fix, var(--v4-flaeche))", textAlign: "left",
               padding: "15px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 160 }}><Lab>{m.einheitLabel}</Lab></th>
-            {tage.map((d) => { const fei = feiertag(d, m.bundesland), we = dow(d) >= 5;
+            {tage.map((d) => { const fei = feiertag(d, planLand), we = dow(d) >= 5;
               const eng = Object.values(bes[d]).some((x) => x.status !== "ok");
               const blass = nurKnapp && !eng;
               return (<th key={d}
@@ -461,7 +461,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                     style={{ padding: "6px 2px", textAlign: "center",
                     borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                     background: d === d0 ? C.accentLight
-                      : (dow(d) >= 5 || feiertag(d, m.bundesland)) ? C.flaecheStill : "transparent" }}>
+                      : (dow(d) >= 5 || feiertag(d, landFuerEinheit(m, e.id))) ? C.flaecheStill : "transparent" }}>
                     {/* Vorher stand hier „−2". Das liest sich wie eine
                         Unterbesetzung, gemeint sind aber Abwesende — und ob
                         der Dienst dadurch unterbesetzt ist, sagen erst die
@@ -486,7 +486,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                   if (!b) return <td key={d} />;
                   const col = b.status === "ok" || b.status === "offen" ? C.dim : b.status === "warn" ? C.warn : C.danger;   // W79 F7: „offen“ grau
                   const anteil = b.bedarfOffen === true ? 0 : Math.min(100, Math.round((b.anzahl / Math.max(1, b.soll)) * 100));
-                  const kalender = dow(d) >= 5 || feiertag(d, m.bundesland);
+                  const kalender = dow(d) >= 5 || feiertag(d, planLand);
                   return (<td key={d}
                     {...zelleBedienbar(() => oeffneTag(d),
                       `${b.anzahl}/${sollAnzeige(b)} · ${fLang(d)} · ${da.name} · ${besetztText(b)}${b.qualFehlt ? " · Fachkraftquote nicht erfüllt" : ""}`)}

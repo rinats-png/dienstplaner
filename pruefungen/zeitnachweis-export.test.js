@@ -21,7 +21,7 @@ import { istStunden, sollStunden, stundenkonto } from "../server/lib/engine/plan
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { urlaubskonto } from "../src/lib/fachlogik.js";
 import { aktionenAusgaben } from "../src/app/aktionen/ausgaben.js";
-import { zeitnachweisZeilen, zeitnachweisSumme, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname, NACHWEIS_KOPF, TAGES_GRENZE_STUNDEN } from "../src/lib/zeitnachweis.js";
+import { zeitnachweisZeilen, zeitnachweisSondereinsaetze, zeitnachweisSumme, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname, NACHWEIS_KOPF, TAGES_GRENZE_STUNDEN } from "../src/lib/zeitnachweis.js";
 import { jahresuebersichtZeilen, jahresuebersichtSumme, jahresuebersichtCSV, jahresuebersichtAusgabe, jahresDateiname, jahresPersonen, einheitErlaubt, dateiTage, JAHR_KOPF } from "../src/lib/jahresuebersicht.js";
 import { ZeitnachweisKarte } from "../src/komponenten/zeitnachweis.jsx";
 import { JahresUebersicht } from "../src/komponenten/jahresuebersicht.jsx";
@@ -111,6 +111,28 @@ describe("Zeitnachweis: Rechnung", () => {
     expect(zeitnachweisZeilen(null, m.personen[0], "2026-11")).toEqual({ zeilen: [], ruhe: [] });
     expect(zeitnachweisSumme(m, null, "2026-11")).toEqual({ soll: null, ist: null, differenz: null, konto: null });
     expect(zeitnachweisZeilen(m, m.personen[0], "2026-03").zeilen).toEqual([]);
+  }));
+
+  it("SI-02: Sondereinsätze erscheinen getrennt im Zeitnachweis und CSV (ohne Einrechnung ins Regelarbeitszeitkonto)", () => am(() => {
+    const m = nachweisBetrieb();
+    m.sondereinsaetze = [
+      { id: "se-1", bezeichnung: "=Stadtfest", datum: "2026-11-02", start: "18:00", ende: "23:00", kostenstelle: "SE-1", auftraggeber: "Stadt", zugeteilt: ["a1"] },
+      { id: "se-2", bezeichnung: "Fremd", datum: "2026-11-02", start: "18:00", ende: "22:00", zugeteilt: ["b1"] },
+      { id: "se-3", bezeichnung: "Anderer Monat", datum: "2026-12-02", start: "18:00", ende: "22:00", zugeteilt: ["a1"] },
+    ];
+    const p = m.personen[0];
+    const erg = zeitnachweisZeilen(m, p, "2026-11");
+    expect(zeitnachweisSondereinsaetze(m, p, "2026-11")).toHaveLength(1);
+    expect(erg.sondereinsaetze).toHaveLength(1);
+    const se = erg.zeilen.find((z) => z.art === "sondereinsatz");
+    expect(se).toMatchObject({ id: "se-1", datum: "2026-11-02", bezeichnung: "=Stadtfest", zeit: "18:00–23:00", pause: null, dauer: 5, zaehlt: null, status: "getrennt (Sondereinsatz)", lang: false });
+    expect(se.hinweis).toContain("nicht im Regelarbeitszeitkonto");
+    expect(se.hinweis).toContain("Kostenstelle SE-1 · Stadt");
+    const summeTage = Math.round(erg.zeilen.reduce((a, z) => a + (z.zaehlt || 0), 0) * 100) / 100;
+    expect(summeTage).toBe(Math.round(istStunden(m, p, "2026-11").gesamt * 100) / 100);
+    const csvZeile = zeitnachweisCSV(p, erg.zeilen).slice(1).split("\r\n").find((x) => x.includes(";Sondereinsatz;"));
+    expect(csvZeile).toContain(";Sondereinsatz;'=Stadtfest;18:00–23:00;;5,00;;getrennt (Sondereinsatz);");
+    expect(csvZeile).not.toContain(";=Stadtfest;");
   }));
 });
 

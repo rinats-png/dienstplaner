@@ -95,6 +95,7 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import { TabletNachbesetzung } from "../src/tablet/TabletNachbesetzung.jsx";
+import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
 import { TabletModellvergleich } from "../src/tablet/TabletModellvergleich.jsx";
 
 function renderMitHooks(Komponente, props) {
@@ -227,6 +228,14 @@ afterEach(() => {
 });
 
 describe("TabletNachbesetzung — Auth-Header & Guards", () => {
+  beforeEach(() => {
+    auswertungSchalterSetzen({ ausfallketteMaster: true });
+  });
+
+  afterEach(() => {
+    auswertungSchalterSetzen(null);
+  });
+
   it("sendet Authorization: Bearer über sitzungsKopf() bei GET status und POST steuern", async () => {
     const fetchMock = vi.fn(async (url) => {
       if (url === "/api/ausfallkette-status") {

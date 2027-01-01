@@ -1042,6 +1042,27 @@ FOOTER = [
 # CENTRIC_DEMO nicht gesetzt, deploy/compose.yml). Einen Testzugang fragt man
 # über das Kontaktformular an.
 APP_EINSTIEG = APP + "/"
+# S3-08: Optionale Allowlist-Übergabeparameter (?anliegen=/?tarif=/?demo=1) an APP_EINSTIEG ohne Preis-/Buchungszwang.
+# Standardmäßig aus (DIST-SHA256 und website-quelle.test.js bleiben byte-identisch bei APP_EINSTIEG).
+APP_EINSTIEG_ANLIEGEN_ALLOWLIST = ("vorfuehrung", "testzugang", "angebot", "av", "support", "kontakt")
+APP_EINSTIEG_TARIF_ALLOWLIST = ("basis", "pro", "enterprise", "corporate", "individual")
+APP_UEBERGABE_AKTIV = os.environ.get("CENTRIC_WEBSITE_APP_UEBERGABE", "0").strip() == "1" or "--app-uebergabe" in sys.argv
+
+
+def app_einstieg_url(anliegen=None, tarif=None, demo=False):
+    """Baut einen sicheren APP_EINSTIEG-Link mit strengen Allowlist-Query-Parametern (ohne Preis-/Buchungszwang)."""
+    params = []
+    if isinstance(anliegen, str) and anliegen in APP_EINSTIEG_ANLIEGEN_ALLOWLIST:
+        params.append(f"anliegen={anliegen}")
+    if isinstance(tarif, str) and tarif in APP_EINSTIEG_TARIF_ALLOWLIST:
+        params.append(f"tarif={tarif}")
+    if demo is True:
+        params.append("demo=1")
+    return f"{APP_EINSTIEG}?{'&'.join(params)}" if params else APP_EINSTIEG
+
+
+def app_einstieg_href(anliegen=None, tarif=None, demo=False):
+    return app_einstieg_url(anliegen=anliegen, tarif=tarif, demo=demo).replace("&", "&amp;")
 
 # Sachlicher Hinweis vor der Markteinführung — auf jeder Seite unter dem Kopf.
 HINWEIS_VORABFASSUNG = ("<strong>Geplantes Angebot zum Kundenstart:</strong> Kostenpflichtige Online-Buchung "
@@ -1865,7 +1886,10 @@ def tarif_tafel():
         f'<p class="tf-claim">{s["claim"]}</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
         f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
-        f'href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></div>'
+        f'href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a>'
+        + (f'<a class="btn btn-voll" href="{app_einstieg_href(anliegen="angebot", tarif=s["id"])}">In der App fortfahren</a>'
+           if APP_UEBERGABE_AKTIV else "")
+        + '</div>'
         for s in STUFEN)
     unten = '<p class="klein tf-fuss">Alle Beträge netto je Monat und Betrieb, zzgl. gesetzl. USt (19 %). Standortübergreifende Planung ab Basis.</p>'
     return f'<div class="tarif-tafel">{sp}</div>{unten}'
@@ -1880,7 +1904,10 @@ def individual_band():
         f'<p class="lead">ab {euro_de(INDIVIDUAL_AB)} netto/Monat · Preis auf Anfrage</p>'
         f'<p>Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Mitarbeitenden oder bei besonderen vertraglichen Anforderungen. '
         f'Konditionen werden im Einzelangebot vereinbart.{f" ({kz})" if kz else ""}</p></div>'
-        f'<a class="btn btn-primary" href="kontakt.html?anliegen=angebot#demo">Individuelles Angebot anfragen</a></div>'
+        f'<a class="btn btn-primary" href="kontakt.html?anliegen=angebot#demo">Individuelles Angebot anfragen</a>'
+        + (f' <a class="btn" href="{app_einstieg_href(anliegen="angebot", tarif="individual")}">In der App fortfahren</a>'
+           if APP_UEBERGABE_AKTIV else "")
+        + '</div>'
     )
 
 
@@ -2011,6 +2038,7 @@ def rechner_abschnitt():
     <p class="ra-kopf" id="jekopf"></p>
     {kennz_html(RECHNER_BLOCK, "ra-kennz")}
     <a class="btn btn-primary btn-voll" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a>
+    {f'<a class="btn btn-voll" href="{app_einstieg_href(anliegen="angebot")}">In der App fortfahren</a>' if APP_UEBERGABE_AKTIV else ""}
   </div></aside>
 </div>
 <p class="klein">Alle Beträge netto zzgl. gesetzl. USt (19 %); Einrichtung einmalig, nicht in der Monatssumme. Keine personenbezogenen Eingaben erforderlich. Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Mitarbeitenden
@@ -2051,13 +2079,21 @@ def tarif_vorschau_abschnitt():
         if t.get("hinweis"):
             punkte.append(t["hinweis"])
         li = "".join(f"<li>{esc(p)}</li>" for p in punkte)
-        karten_html.append(f'<article class="vorschau-karte"><h3>{esc(t["name"])}</h3>{preis_zeile}<ul class="vorschau-liste">{li}</ul></article>')
+        karten_html.append(
+            f'<article class="vorschau-karte"><h3>{esc(t["name"])}</h3>{preis_zeile}<ul class="vorschau-liste">{li}</ul>'
+            + (f'<a class="btn btn-voll" href="{app_einstieg_href(anliegen="angebot", tarif=t.get("id"))}">In der App fortfahren</a>'
+               if APP_UEBERGABE_AKTIV else "")
+            + '</article>'
+        )
     ind = daten.get("individual")
     if isinstance(ind, dict) and zahl(ind.get("abPreis")) is not None:
         karten_html.append(
             f'<article class="vorschau-karte"><h3>{esc(ind.get("name", "Individual"))}</h3>'
             f'<p class="vorschau-preis">ab {euro_de(ind["abPreis"])} <span>Preis auf Anfrage</span></p>'
-            f'<ul class="vorschau-liste"><li>{esc(ind.get("hinweis", ""))}</li></ul></article>'
+            f'<ul class="vorschau-liste"><li>{esc(ind.get("hinweis", ""))}</li></ul>'
+            + (f'<a class="btn btn-voll" href="{app_einstieg_href(anliegen="angebot", tarif="individual")}">In der App fortfahren</a>'
+               if APP_UEBERGABE_AKTIV else "")
+            + '</article>'
         )
     buchung_text = esc(daten.get("buchungHinweis", "Kostenpflichtige Online-Buchung ist deaktiviert."))
     staffel = daten.get("standortStaffel")
@@ -2800,6 +2836,67 @@ def _impressum_ist_steuer_id_oder_stnr(roh):
     return False
 
 
+_IMPRESSUM_API_TEXT_FELDER = (
+    "firma",
+    "rechtsform",
+    "geschaeftsfuehrung",
+    "anschrift",
+    "email",
+    "telefon",
+    "website",
+    "registergericht",
+    "registernummer",
+)
+_IMPRESSUM_API_ALLOWLIST = frozenset(_IMPRESSUM_API_TEXT_FELDER + ("ustId", "wirtschaftsIdNr"))
+_IMPRESSUM_TOP_LEVEL_ALLOWLIST = frozenset(("ok", "impressum"))
+_IMPRESSUM_STEUERZEICHEN_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _impressum_ust_id_pruefen(roh):
+    k_ust = re.sub(r"\s+", "", roh.strip()).upper()
+    if (
+        k_ust
+        and not _impressum_platzhalter(roh.strip())
+        and not re.fullmatch(r"DE\d{9}-\d+", k_ust)
+        and not _impressum_ist_glaeubiger_id(k_ust)
+        and not _impressum_ist_steuer_id_oder_stnr(roh.strip())
+        and (
+            re.fullmatch(r"DE\d{9}", k_ust)
+            if k_ust.startswith("DE")
+            else bool(k_ust[:2] in _IMPRESSUM_EU_UST_PREFIXE and re.fullmatch(r"[A-Z]{2}[0-9A-Z+*]{2,12}", k_ust))
+        )
+    ):
+        return k_ust
+    return None
+
+
+def _impressum_w_id_nr_pruefen(roh):
+    k_w = re.sub(r"\s+", "", roh.strip()).upper()
+    if (
+        k_w
+        and not _impressum_platzhalter(roh.strip())
+        and not _impressum_ist_glaeubiger_id(k_w)
+        and not _impressum_ist_steuer_id_oder_stnr(roh.strip())
+        and re.fullmatch(r"DE\d{9}-(?!00000)\d{5}", k_w)
+    ):
+        return k_w
+    return None
+
+
+def impressum_oeffentliche_kennungen_dict():
+    """Liest ausschließlich bestätigte öffentliche Steuerkennungen (Positivliste)."""
+    aus = {}
+    if os.environ.get("CENTRIC_IMPRESSUM_UST_ID_BESTAETIGT") == "true":
+        k_ust = _impressum_ust_id_pruefen(os.environ.get("CENTRIC_IMPRESSUM_UST_ID", ""))
+        if k_ust:
+            aus["ustId"] = k_ust
+    if os.environ.get("CENTRIC_IMPRESSUM_W_ID_NR_BESTAETIGT") == "true":
+        k_w = _impressum_w_id_nr_pruefen(os.environ.get("CENTRIC_IMPRESSUM_W_ID_NR", ""))
+        if k_w:
+            aus["wirtschaftsIdNr"] = k_w
+    return aus
+
+
 def impressum_oeffentliche_kennungen():
     """Explizite Positivliste fuer oeffentliche Steuerkennungen im Impressum.
     Liest ausschliesslich CENTRIC_IMPRESSUM_UST_ID (+ _BESTAETIGT=true) und
@@ -2807,35 +2904,156 @@ def impressum_oeffentliche_kennungen():
     bestaetigte Kennung nichts aus (keine Platzhalter, keine Steuernummer).
     """
     _esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#x27;")
+    kennungen = impressum_oeffentliche_kennungen_dict()
     zeilen = []
-    if os.environ.get("CENTRIC_IMPRESSUM_UST_ID_BESTAETIGT") == "true":
-        roh_ust = os.environ.get("CENTRIC_IMPRESSUM_UST_ID", "").strip()
-        k_ust = re.sub(r"\s+", "", roh_ust).upper()
-        if (
-            k_ust
-            and not _impressum_platzhalter(roh_ust)
-            and not re.fullmatch(r"DE\d{9}-\d+", k_ust)
-            and not _impressum_ist_glaeubiger_id(k_ust)
-            and not _impressum_ist_steuer_id_oder_stnr(roh_ust)
-            and (
-                re.fullmatch(r"DE\d{9}", k_ust)
-                if k_ust.startswith("DE")
-                else bool(k_ust[:2] in _IMPRESSUM_EU_UST_PREFIXE and re.fullmatch(r"[A-Z]{2}[0-9A-Z+*]{2,12}", k_ust))
-            )
-        ):
-            zeilen.append(f"<p>Umsatzsteuer-Identifikationsnummer (§ 27a UStG): {_esc(k_ust)}</p>")
-    if os.environ.get("CENTRIC_IMPRESSUM_W_ID_NR_BESTAETIGT") == "true":
-        roh_w = os.environ.get("CENTRIC_IMPRESSUM_W_ID_NR", "").strip()
-        k_w = re.sub(r"\s+", "", roh_w).upper()
-        if (
-            k_w
-            and not _impressum_platzhalter(roh_w)
-            and not _impressum_ist_glaeubiger_id(k_w)
-            and not _impressum_ist_steuer_id_oder_stnr(roh_w)
-            and re.fullmatch(r"DE\d{9}-(?!00000)\d{5}", k_w)
-        ):
-            zeilen.append(f"<p>Wirtschafts-Identifikationsnummer (§ 139c AO): {_esc(k_w)}</p>")
+    if "ustId" in kennungen:
+        zeilen.append(f"<p>Umsatzsteuer-Identifikationsnummer (§ 27a UStG): {_esc(kennungen['ustId'])}</p>")
+    if "wirtschaftsIdNr" in kennungen:
+        zeilen.append(f"<p>Wirtschafts-Identifikationsnummer (§ 139c AO): {_esc(kennungen['wirtschaftsIdNr'])}</p>")
     return "\n".join(zeilen)
+
+
+def _impressum_klartext(html):
+    text = re.sub(r"<br\s*/?>", " ", html, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = (text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", '"').replace("&#x27;", "'").replace("&nbsp;", " "))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _impressum_norm_text(wert):
+    return re.sub(r"[^a-z0-9äöüß]+", " ", wert.lower()).strip()
+
+
+def _impressum_norm_tel(wert):
+    nur = re.sub(r"[\s/\-()]+", "", wert.strip())
+    if nur.startswith("+49"):
+        nur = "0" + nur[3:]
+    elif nur.startswith("0049"):
+        nur = "0" + nur[4:]
+    return re.sub(r"\D+", "", nur)
+
+
+def impressum_paritaet_pruefen(api_daten, build_kennungen=None, impressum_html=None):
+    """Offline-Paritätscheck gegen das Allowlist-Schema von GET /api/impressum.
+
+    Gibt niemals vertrauliche Werte zurück (nur Feldnamen bei unzulässigen Schlüsseln).
+    """
+    fehler = []
+    warnungen = []
+    if not isinstance(api_daten, dict):
+        return {"ok": False, "fehler": ["Impressum-API-JSON muss ein Objekt sein."], "warnungen": [], "felder": []}
+
+    if "impressum" in api_daten:
+        unerlaubt_oben = sorted(k for k in api_daten if k not in _IMPRESSUM_TOP_LEVEL_ALLOWLIST)
+        if unerlaubt_oben:
+            fehler.append(f"Unerlaubte Felder auf oberster Ebene: {', '.join(unerlaubt_oben)}")
+        if "ok" in api_daten and api_daten["ok"] is not True:
+            fehler.append("Impressum-API-Antwort hat ok != true.")
+        imp = api_daten["impressum"]
+        if not isinstance(imp, dict):
+            fehler.append("Feld 'impressum' muss ein Objekt sein.")
+            return {"ok": False, "fehler": fehler, "warnungen": warnungen, "felder": []}
+    else:
+        if "ok" in api_daten:
+            fehler.append("Feld 'impressum' fehlt in API-Antwort.")
+            return {"ok": False, "fehler": fehler, "warnungen": warnungen, "felder": []}
+        imp = api_daten
+
+    unerlaubt = sorted(k for k in imp if k not in _IMPRESSUM_API_ALLOWLIST)
+    if unerlaubt:
+        fehler.append(f"Unzulässige/vertrauliche Felder im Impressum-Objekt: {', '.join(unerlaubt)}")
+
+    bereinigt = {}
+    for feld in _IMPRESSUM_API_TEXT_FELDER:
+        if feld not in imp:
+            continue
+        wert = imp[feld]
+        if not isinstance(wert, str):
+            fehler.append(f"Feld '{feld}' muss ein Text sein.")
+            continue
+        if _IMPRESSUM_STEUERZEICHEN_RE.search(wert.replace("\r", "").replace("\n", "")):
+            fehler.append(f"Feld '{feld}' enthält unzulässige Steuerzeichen.")
+            continue
+        t = wert.strip()
+        if not t or _impressum_platzhalter(t):
+            fehler.append(f"Feld '{feld}' enthält Platzhalter, 'in Beantragung' oder ist leer.")
+            continue
+        bereinigt[feld] = t
+
+    if "ustId" in imp:
+        wert = imp["ustId"]
+        norm = _impressum_ust_id_pruefen(wert) if isinstance(wert, str) else None
+        if not norm:
+            fehler.append("Feld 'ustId' ist ungültig, Platzhalter, 'in Beantragung' oder falscher Kennungstyp.")
+        else:
+            bereinigt["ustId"] = norm
+
+    if "wirtschaftsIdNr" in imp:
+        wert = imp["wirtschaftsIdNr"]
+        norm = _impressum_w_id_nr_pruefen(wert) if isinstance(wert, str) else None
+        if not norm:
+            fehler.append("Feld 'wirtschaftsIdNr' ist ungültig, Platzhalter, 'in Beantragung' oder falscher Kennungstyp.")
+        else:
+            bereinigt["wirtschaftsIdNr"] = norm
+
+    if build_kennungen is None:
+        build_kennungen = impressum_oeffentliche_kennungen_dict()
+    if impressum_html is None:
+        impressum_html = seiten["impressum.html"]["body"]
+
+    for schluessel in ("ustId", "wirtschaftsIdNr"):
+        api_wert = bereinigt.get(schluessel)
+        build_wert = build_kennungen.get(schluessel)
+        if schluessel in imp and not api_wert:
+            continue
+        if api_wert != build_wert:
+            warnungen.append(
+                f"Paritätsabweichung bei '{schluessel}': API={'gesetzt' if api_wert else 'fehlt'} vs. Build={'gesetzt' if build_wert else 'fehlt'}."
+            )
+
+    klartext = _impressum_klartext(impressum_html)
+    norm_html = _impressum_norm_text(klartext)
+    norm_tel_html = _impressum_norm_tel(klartext)
+    for feld in _IMPRESSUM_API_TEXT_FELDER:
+        if feld not in bereinigt:
+            continue
+        wert = bereinigt[feld]
+        if feld == "telefon":
+            if _impressum_norm_tel(wert) not in norm_tel_html:
+                warnungen.append("Paritätsabweichung bei 'telefon' gegenüber impressum.html.")
+        elif feld == "email":
+            if wert.lower() not in klartext.lower():
+                warnungen.append("Paritätsabweichung bei 'email' gegenüber impressum.html.")
+        elif feld == "website":
+            ziel_host = re.sub(r"^https?://", "", wert.lower()).rstrip("/")
+            if ziel_host not in WEBSITE.lower() and ziel_host not in klartext.lower():
+                warnungen.append("Paritätsabweichung bei 'website' gegenüber website/build.py.")
+        else:
+            if _impressum_norm_text(wert) not in norm_html:
+                warnungen.append(f"Paritätsabweichung bei '{feld}' gegenüber impressum.html.")
+
+    return {
+        "ok": len(fehler) == 0 and len(warnungen) == 0,
+        "fehler": fehler,
+        "warnungen": warnungen,
+        "felder": sorted(imp.keys()),
+    }
+
+
+def _impressum_api_json_pfad():
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a == "--impressum-api-json":
+            if i + 1 >= len(args) or not args[i + 1].strip():
+                raise SystemExit("Fehler: --impressum-api-json erwartet einen Dateipfad.")
+            return args[i + 1].strip()
+        if a.startswith("--impressum-api-json="):
+            pfad = a.split("=", 1)[1].strip()
+            if not pfad:
+                raise SystemExit("Fehler: --impressum-api-json= erwartet einen Dateipfad.")
+            return pfad
+    return os.environ.get("CENTRIC_IMPRESSUM_API_JSON", "").strip() or None
 
 
 # ── Rechtstexte ─────────────────────────────────────────────────────────────
@@ -3242,7 +3460,10 @@ seiten["demo.html"] = dict(
       antraege_karte(demo=True), "", "antraege-demo")}
 
 {sect('<p>Mehr zu den Funktionen: <a class="link-pfeil" href="funktionen.html">Funktionen im Detail</a> · '
-      '<a class="link-pfeil" href="kontakt.html#demo">Vorführung anfragen</a></p>', "")}
+      '<a class="link-pfeil" href="kontakt.html#demo">Vorführung anfragen</a>'
+      + (f' · <a class="link-pfeil" href="{app_einstieg_href(anliegen="vorfuehrung", demo=True)}">In der App fortfahren</a>'
+         if APP_UEBERGABE_AKTIV else "")
+      + '</p>', "")}
 """)
 
 # ── Bestätigungsseite (danke.html) ──────────────────────────────────────────
@@ -4800,10 +5021,12 @@ HILFE = """CENTRIC — Website-Generator
 
   python build.py                 die Website nach dist/ — das, was ausgeliefert wird
   python build.py --tarifvorschau zusätzlich die Tarifstruktur-Vorschau auf preise.html
+  python build.py --app-uebergabe optional Allowlist-Übergabelinks (?anliegen=/?tarif=/?demo=1) an APP_EINSTIEG
+  python build.py --impressum-api-json <pfad> offline Paritätscheck gegen GET /api/impressum Allowlist-JSON
   python build.py --einzeldatei   zusätzlich die ganze Website in einer Datei
   python build.py --brotli        zusätzlich deterministische .br-Zwillinge (Q11, optional)
 
-Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT, CENTRIC_TARIFVORSCHAU, CENTRIC_WEBSITE_BROTLI (siehe README.md).
+Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT, CENTRIC_TARIFVORSCHAU, CENTRIC_WEBSITE_APP_UEBERGABE, CENTRIC_IMPRESSUM_API_JSON, CENTRIC_WEBSITE_BROTLI (siehe README.md).
 """
 
 
@@ -5314,6 +5537,22 @@ def main():
     if "--hilfe" in sys.argv or "--help" in sys.argv or "-h" in sys.argv:
         print(HILFE)
         return
+
+    imp_api_pfad = _impressum_api_json_pfad()
+    if imp_api_pfad:
+        try:
+            with open(imp_api_pfad, encoding="utf-8") as _imp_f:
+                imp_api_daten = json.load(_imp_f)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"Fehler beim Lesen von --impressum-api-json ({type(exc).__name__}).")
+        imp_ergebnis = impressum_paritaet_pruefen(imp_api_daten)
+        for msg in imp_ergebnis["fehler"]:
+            print(f"FEHLER (Impressum-Parität): {msg}", file=sys.stderr)
+        for msg in imp_ergebnis["warnungen"]:
+            print(f"WARNUNG (Impressum-Parität): {msg}", file=sys.stderr)
+        if not imp_ergebnis["ok"]:
+            raise SystemExit(1)
+        print(f"Impressum-Parität OK ({len(imp_ergebnis['felder'])} Allowlist-Felder geprüft).")
 
     os.makedirs(ASSETS, exist_ok=True)
 

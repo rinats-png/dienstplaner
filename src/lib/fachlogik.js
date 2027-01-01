@@ -2327,10 +2327,17 @@ export function zuschlagWert(m, p, ym, stichtag = null) {
 /** Wie viele Freischichten baut das Konto bis auf die Zielgröße ab? */
 export function ausgleichBedarf(m, p, ym) {
   const kto = stundenkonto(m, p, ym);
-  const grenze = m.einstellungen.ausgleichGrenze || 40;
+  const grenze = (m && m.einstellungen && m.einstellungen.ausgleichGrenze) || 40;
   /* Harte Grenze (server/lib/kontogrenzen.mjs): nur mit hinterlegtem Wert kommen `hart` und `ueberHart` dazu — sonst wie bisher. */
   const hart = kontoGrenzen(m).hart;
-  const mitHart = hart === null ? {} : { hart, ueberHart: typeof kto === "number" && kto > hart ? Math.round((kto - hart) * 10) / 10 : 0 };
+  const ktoGueltig = typeof kto === "number" && Number.isFinite(kto);
+  const mitHart = hart === null ? {} : {
+    hart,
+    ueberHart: !ktoGueltig ? null : (kto > hart ? Math.round((kto - hart) * 10) / 10 : 0),
+  };
+  if (!ktoGueltig) {
+    return { kto: null, grenze, ueber: null, schichten: null, faellig: false, nichtVerfuegbar: true, ...mitHart };
+  }
   if (kto <= 0) return { kto, grenze, ueber: 0, schichten: 0, faellig: false, ...mitHart };
   const mittel = m.dienstarten.filter((d) => !d.posten).reduce((a, d) => a + dauer(d), 0)
     / Math.max(1, m.dienstarten.filter((d) => !d.posten).length);
@@ -2345,6 +2352,10 @@ export function ausgleichTage(m, p, ab, anzahl = 10) {
     const t = personTag(m, p, d);
     if (!t.dienstId || t.abwesenheit) continue;
     const b = besetzung(m, d)[t.dienstId];
+    if (!b || b.bedarfOffen || !Number.isFinite(b.diff)) {
+      out.push({ datum: d, dienstId: t.dienstId, puffer: null, moeglich: false });
+      continue;
+    }
     out.push({ datum: d, dienstId: t.dienstId, puffer: b.diff, moeglich: b.diff > 0 });
   }
   return out;
@@ -4001,10 +4012,12 @@ export function qualMatrix(m) {
       for (const e of m.einheiten.filter((x) => !x.pool)) {
         jeEinheit[e.id] = traeger.filter((p) => einheitAm(p, heute()) === e.id).length;
       }
-      // Höchster Bedarf dieser Qualifikation über alle aktiven (nicht archivierten) Dienstarten
+      // Betriebsweites Maximum dieser Qualifikation über alle aktiven (nicht archivierten) Dienstarten
       const bedarf = Math.max(0, ...(m.dienstarten || []).filter((d) => d && d.archiviert !== true).map((d) => (d.mindestQual || {})[q.id] || 0));
       const schwaechste = Object.entries(jeEinheit).sort((a, b) => a[1] - b[1])[0];
       return { qual: q, traeger, anzahl: traeger.length, jeEinheit, bedarf,
+        bedarfArt: "betriebsweites_max",
+        bedarfHinweis: "Betriebsweites Maximum über alle aktiven Dienstarten (nicht einheitenspezifisch).",
         engpass: bedarf > 0 && schwaechste && schwaechste[1] <= bedarf,
         kritisch: bedarf > 0 && schwaechste && schwaechste[1] < bedarf,
         schwaechsteEinheit: schwaechste ? m.einheiten.find((e) => e.id === schwaechste[0]) : null,
@@ -4430,6 +4443,12 @@ export function genehmigungsStand(m, a) {
 }
 /** Darf diese Person die nächste Stufe erteilen? */
 export function darfStufe(sitz, a, stand) {
+  const p = sitz && sitz.person;
+  const meinName = p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : "";
+  const meineId = p && p.id !== undefined && p.id !== null ? String(p.id) : "";
+  const freigaben = Array.isArray(a && a.freigaben) ? a.freigaben : [];
+  if (freigaben.some((f) => f && ((meineId && f.vonId !== undefined && f.vonId !== null && String(f.vonId) === meineId)
+    || (meinName && typeof f.von === "string" && f.von.trim() === meinName)))) return false;
   if (stand.erteilt === 0) return darf(sitz, "req.approve.unit") || darf(sitz, "req.approve.all");
   return darf(sitz, "req.approve.all") || darf(sitz, "org.edit");
 }

@@ -54,7 +54,10 @@ export const HINWEIS_TITEL = {
   offeneSchicht: "Offene Schicht",
   tauschAngebot: "Tauschangebot",
   urlaubVerfaellt: "Hinweis zum Urlaub",
+  /* Datenschutz (mail-push-produktion): nachweisLaeuftAb bleibt auf „Neue Mitteilung“ (kein Qualifikationshinweis nach außen). */
+  zeitFehlt: "Zeiten offen",
   aushang: "Neuer Aushang",
+  uebergabeFehlt: "Übergabe fehlt",
   /* RB-4: ohne „krank“, ohne Namen, Tag oder Grund — Sperrbildschirm und fremde Postfächer. */
   krankmeldungEingegangen: "Neue Meldung zur Abwesenheit",
   /* A-6: ohne Namen; die Entscheidung trifft die Leitung in der Anwendung. */

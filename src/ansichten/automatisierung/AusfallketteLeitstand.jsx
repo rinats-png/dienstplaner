@@ -5,8 +5,37 @@ import { useEffect, useState, useCallback } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalFormen.jsx";
 import { Btn, Pill } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
+import { auswertungAn } from "../../lib/auswertung-schalter.js";
+import { zeitpunktText } from "../../lib/datum.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
 import "../../crystal15/automatisierung-ui.css";
+
+const STATUS_LABEL = Object.freeze({
+  ERKANNT: "Erkannt",
+  KANDIDATEN_GEPRUEFT: "Kandidaten geprüft",
+  ANFRAGE_AUSSTEHEND: "Anfrage ausstehend",
+  WARTET_ANTWORT: "Wartet auf Antwort",
+  WEITERLEITUNG: "Weiterleitung",
+  ZUSAGE_NACHPRUEFUNG: "Zusage in Nachprüfung",
+  BESETZT: "Besetzt",
+  UEBERNOMMEN: "Manuell übernommen",
+  GELOEST_EXTERN: "Anderweitig besetzt",
+  ABGEBROCHEN: "Abgebrochen",
+  PAUSIERT: "Suche pausiert",
+  ESKALIERT: "Eskaliert",
+  KONFLIKT_MANUELL: "Konflikt — manuell prüfen",
+});
+
+const OPTION_LABEL = Object.freeze({
+  tauschkette_pruefen: "Tauschkette prüfen",
+  offene_schicht_ausschreiben: "Offene Schicht ausschreiben",
+  unterschreitung_dokumentieren: "Unterschreitung dokumentieren",
+});
+
+function fristAnzeige(wert) {
+  if (!wert || typeof wert !== "string") return "";
+  return Number.isFinite(Date.parse(wert)) ? zeitpunktText(wert) : wert;
+}
 
 const PHASEN = [
   { id: "geprueft", label: "1. Geprüft" },
@@ -55,7 +84,7 @@ function phasenStand(phaseId, aktivPhase, eskaliert) {
   return "offen";
 }
 
-export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
+export function AusfallketteLeitstand({ sitz, akt, gehZu = null, initialKetten = null }) {
   const m = sitz && sitz.mandant;
   const mId = m && m.id;
   const z = zugangsdaten();
@@ -71,20 +100,22 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
   const darfSteuern = !!(sitz && !istDemo && !istSicherung && !istSonder
     && serverRolle !== "mitarbeiter" && serverRolle !== "betriebsrat"
     && (darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit")));
-  /* Ohne Betriebs-Opt-in (ausfallkette.an === true) gibt es serverseitig keine aktiven Ketten; vermeidet unnötige 404. */
+  /* Ohne Betriebs-Opt-in (ausfallkette.an === true) und Server-Master gibt es keine aktiven Ketten; vermeidet unnötige 404. */
   const ausfallketteOptIn = !!(m && m.einstellungen && m.einstellungen.ausfallkette && m.einstellungen.ausfallkette.an === true);
+  const ausfallketteMaster = auswertungAn("ausfallketteMaster");
+  const ausfallketteAktiv = ausfallketteOptIn && ausfallketteMaster;
   const [hinweis, setHinweis] = useState("");
   const [serverKetten, setServerKetten] = useState(initialKetten);
 
   const ladeStatus = useCallback(async () => {
-    if (!mId || !darfSteuern || !ausfallketteOptIn || typeof fetch !== "function") return;
+    if (!mId || !darfSteuern || !ausfallketteAktiv || typeof fetch !== "function") return;
     try {
       const r = await fetch("/api/ausfallkette-status", { method: "GET", credentials: "same-origin", headers: sitzungsKopf() });
       if (!r.ok) return;
       const d = await r.json();
       if (d && d.ok === true && Array.isArray(d.ketten)) setServerKetten(d.ketten);
     } catch { /* dunkel / offline */ }
-  }, [mId, darfSteuern, ausfallketteOptIn]);
+  }, [mId, darfSteuern, ausfallketteAktiv]);
 
   useEffect(() => { ladeStatus(); }, [ladeStatus]);
 
@@ -128,15 +159,25 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
             Laufende Nachbesetzungsketten in 4 klaren Phasen. Push- und In-App-Anfragen enthalten nie Namen oder Grund der ausgefallenen Person.
           </p>
         </div>
-        <Pill tone={ketten.length > 0 ? "warn" : "ok"} size="sm">
-          {ketten.length > 0 ? `◆ ${ketten.length} aktiv` : offeneAusschreibungen > 0 ? `◆ ${offeneAusschreibungen} offen` : "● Ruhig"}
+        <Pill tone={ketten.length > 0 ? "warn" : (!ausfallketteAktiv && initialKetten === null ? "neutral" : "ok")} size="sm">
+          {ketten.length > 0
+            ? `◆ ${ketten.length} aktiv`
+            : offeneAusschreibungen > 0
+              ? `◆ ${offeneAusschreibungen} offen`
+              : (!ausfallketteAktiv && initialKetten === null ? "○ Ausgeschaltet" : "● Ruhig")}
         </Pill>
       </div>
 
       {ketten.length === 0 ? (
-        <CrystalHinweisKompakt titel="Keine automatische Kette aktiv" detailsLabel="Ablauf">
-          Bei einem kurzfristigen Ausfall prüft das System zuerst Ruhezeit und Qualifikationen, fragt faire Kandidaten an und
-          eskaliert erst bei ausbleibender Zusage oder Regelkonflikt an die Leitung.
+        <CrystalHinweisKompakt
+          titel="Keine automatische Kette aktiv"
+          detailsLabel="Ablauf"
+        >
+          {!ausfallketteAktiv && initialKetten === null
+            ? (!ausfallketteMaster
+              ? "Der Server-Master-Schalter ist derzeit ausgeschaltet. Es starten und versenden keine automatischen Nachbesetzungsketten."
+              : "Das Betriebs-Opt-in für die automatische Ausfallkette ist nicht aktiviert. Es starten und versenden keine automatischen Ketten.")
+            : "Bei einem kurzfristigen Ausfall prüft das System zuerst Ruhezeit und Qualifikationen, fragt faire Kandidaten an und eskaliert erst bei ausbleibender Zusage oder Regelkonflikt an die Leitung."}
         </CrystalHinweisKompakt>
       ) : (
         <div style={{ display: "grid", gap: 12 }}>
@@ -150,7 +191,10 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
                 <div className="p0-kopf">
                   <div className="p0-zeile-text">
                     <b>{k.datum || k.tag || "Schicht"} · {k.dienstName || k.dienstId || "Dienst"}</b>
-                    <small>{k.statusText || zustandWert || "Automatische Prüfung läuft"}{k.frist || k.fristBis ? ` · Frist ${k.frist || k.fristBis}` : ""}</small>
+                    <small>
+                      {k.statusText || STATUS_LABEL[zustandWert] || zustandWert || "Automatische Prüfung läuft"}
+                      {k.frist || k.fristBis ? ` · Frist ${fristAnzeige(k.frist || k.fristBis)}` : ""}
+                    </small>
                   </div>
                   <Pill tone={eskaliert ? "danger" : phase === "abgeschlossen" ? "ok" : "accent"} size="sm">
                     {eskaliert ? "▲ Eskaliert" : phase === "abgeschlossen" ? "● Besetzt" : "◆ Läuft"}
@@ -164,6 +208,32 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
                     </div>
                   ))}
                 </div>
+
+                {phase !== "abgeschlossen" && k.eskalation && k.eskalation.alternativen && (
+                  <div className="p0-auto-entwurf" aria-label="Eskalationsalternativen">
+                    {Array.isArray(k.eskalation.alternativen.nearMiss) && k.eskalation.alternativen.nearMiss.length > 0 && (
+                      <p className="p0-hinweis">
+                        Knappe Kandidaten (manuell prüfen): {k.eskalation.alternativen.nearMiss.length}
+                      </p>
+                    )}
+                    {Array.isArray(k.eskalation.alternativen.optionen) && k.eskalation.alternativen.optionen.length > 0 && (
+                      <div className="p0-auto-pills">
+                        {k.eskalation.alternativen.optionen.map((op) => {
+                          const label = OPTION_LABEL[op] || String(op);
+                          const ziel = op === "offene_schicht_ausschreiben" ? "offen"
+                            : op === "tauschkette_pruefen" ? "tausch"
+                            : op === "unterschreitung_dokumentieren" ? "tagesdetail"
+                            : null;
+                          return gehZu && ziel ? (
+                            <Btn key={String(op)} size="sm" kind="plain" onClick={() => gehZu(ziel)}>{label}</Btn>
+                          ) : (
+                            <Pill key={String(op)} tone="neutral" size="sm">{label}</Pill>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {phase !== "abgeschlossen" && (
                   <div className="p0-aktionen">

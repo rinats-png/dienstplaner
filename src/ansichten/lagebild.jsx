@@ -5,7 +5,7 @@ import { besetzung, befundeFuer, pruefen, simulation, aktive, abwesenheitAm, kon
 import { useListenFenster, ListenFensterLeiste, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import { addDays, dow, pad, pISO } from "../regelwerk.js";
 import { zeitraumBisMonat, istVerfuegbar, ISTDATEN_TEXT } from "../istdaten.js";
-import { einheitAm, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitDienst, abweichendVomBetriebsmodell, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { H1, Btn, klickbar, Pill, Avatar, Card, CardHead, Leer } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
@@ -283,7 +283,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
               <table style={{ borderCollapse: "collapse" }}>
                 <thead><tr><th scope="col"><span className="nurLeser">Einheit</span></th>{woche.map((d) => (
                   <th key={d} scope="col" style={{ padding: "0 4px 11px", minWidth: 40 }}>
-                    <div style={{ fontSize: 10.5, color: feiertag(d, m.bundesland) ? C.danger : C.dim }}>{DOW[dow(d)]}</div>
+                    <div style={{ fontSize: 10.5, color: feiertag(d, landFuerEinheit(m, bereich || (Array.isArray(m.einheiten) && m.einheiten.length === 1 && m.einheiten[0] ? m.einheiten[0].id : undefined))) ? C.danger : C.dim }}>{DOW[dow(d)]}</div>
                     <div style={{ fontSize: 12, color: d === d0 ? C.accent : C.dim, fontWeight: 500, ...NUM }}>{pad(pISO(d).getDate())}</div>
                   </th>))}</tr></thead>
                 <tbody>{m.einheiten.map((e) => (

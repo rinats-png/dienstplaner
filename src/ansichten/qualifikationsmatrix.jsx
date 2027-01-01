@@ -32,10 +32,10 @@ export function Qualifikationsmatrix({ sitz, akt }) {
 
       {/* W3-Abgleich (Referenz 23): Abdeckung je Qualifikation als eigene Karte im Zweierraster (schmal einspaltig);
           Kopf mit Symbol, Zahl der Personen, Bedarf und Stand (gedeckt / Engpass / kritisch), darunter die Einheiten. */}
-      <div className="qa-kopf"><b>Abdeckung</b><small>gültige Nachweise je {m.einheitLabel}</small></div>
+      <div className="qa-kopf"><b>Abdeckung</b><small>gültige Nachweise je {m.einheitLabel} · Vergleich gegen betriebsweites Maximum je Dienst</small></div>
       {qm.spalten.length === 0 ? (
         <Card><Leer titel="Noch keine Qualifikationen hinterlegt"
-          text="Qualifikationen werden unter Einstellungen angelegt und den Personen in der Personalakte zugeordnet." /></Card>
+          text="Qualifikationen werden unter Verwaltung → Betrieb angelegt und den Personen in der Personalakte zugeordnet." /></Card>
       ) : (
       <div className="qa-raster">
           {qm.spalten.map((s) => (
@@ -47,7 +47,7 @@ export function Qualifikationsmatrix({ sitz, akt }) {
                     <span style={{ width: 9, height: 9, borderRadius: "var(--v4-r-pille)", background: lesbar(s.qual.farbe, 3), flex: "none" }} />
                     {s.qual.name}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                    {s.anzahl} {s.anzahl === 1 ? "Person" : "Personen"}{s.bedarf > 0 ? ` · Bedarf je Dienst ${s.bedarf}` : ""}</div>
+                    {s.anzahl} {s.anzahl === 1 ? "Person" : "Personen"}{s.bedarf > 0 ? ` · Max. Bedarf je Dienst (betriebsweit) ${s.bedarf}` : ""}</div>
                 </div>
                 {s.kritisch ? <Pill size="sm" tone="danger">
                   {s.schwaechsteEinheit ? `${s.schwaechsteEinheit.name} hat nur ${s.schwaechsteAnzahl}` : "kritisch"}</Pill>

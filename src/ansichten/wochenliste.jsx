@@ -8,6 +8,8 @@ import { Icon } from "../gestalt/icons.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
+import { landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
+import { standortBundesland } from "../../server/lib/geo.mjs";
 import { PlanGlas, WochenGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
@@ -59,6 +61,7 @@ export function Wochenliste({
   onWochenAnkerChange,
   onHeute,
   heuteSignal = 0,
+  standortId = null,
 }) {
   const m = sitz.mandant;
   const dienstarten = Array.isArray(m.dienstarten) ? m.dienstarten : [];
@@ -111,10 +114,21 @@ export function Wochenliste({
   /* Crystal 1.5 (Absatz am Wochenplan): am Rechner sitzt die Wochenwahl in derselben Stufe wie die Filterleiste des Monatsplans
      (PlanGlas, eine Form); auf dem Telefon bleibt die schlichte Zeile. */
 
+  const wochenLand = (() => {
+    if (standortId && standortId !== "ALLE" && Array.isArray(m.standorte)) {
+      const st = m.standorte.find((x) => x && x.id === standortId);
+      const bl = standortBundesland(st);
+      if (bl) return bl;
+    }
+    const bereich = sitz && sitz.person && sitz.person.bereich;
+    if (bereich && bereich !== "ALLE") return landFuerEinheit(m, bereich);
+    if (Array.isArray(m.einheiten) && m.einheiten.length === 1 && m.einheiten[0]) return landFuerEinheit(m, m.einheiten[0].id);
+    return landFuerEinheit(m, undefined);
+  })();
   const glas = (
       <WochenGlas>
         {tage.map((d) => {
-          const fei = feiertag(d, m.bundesland);
+          const fei = feiertag(d, wochenLand);
           const we = dow(d) >= 5;
           const t = lage.tage.find((x) => x.datum === d);
           const istHeute = d === d0;

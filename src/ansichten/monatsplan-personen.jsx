@@ -20,7 +20,7 @@
    useListenFenster schrittweise geladen; in der Druckansicht (@media print / beforeprint) erscheinen alle Zeilen.
    ========================================================================== */
 import { memo, useState, useMemo, useRef, useEffect } from "react";
-import { einheitAm, einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitenImZeitraum, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { aktiveImZeitraum, personTag, istStunden, abwArt } from "../lib/fachlogik.js";
 import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
 import { darf } from "../lib/berechtigung.js";
@@ -219,7 +219,7 @@ const PersonenzeilenInnen = memo(function PersonenzeilenInnen({
   const oeffneTagRef = useRef(oeffneTag);
   oeffneTagRef.current = oeffneTag;
   const tageSchluessel = tage.join(",");
-  const bundesland = m && m.bundesland;
+  const bundesland = landFuerEinheit(m, e.id);
   const tagMeta = useMemo(() => {
     const liste = tageSchluessel ? tageSchluessel.split(",") : [];
     return baueTagMeta(liste, bundesland, (d) => {

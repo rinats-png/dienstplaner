@@ -48,6 +48,7 @@ import {
   preisCacheAusStoreLaden,
   kundenOverrideFuerTarifpruefung,
 } from "../lib/preisverwaltung.mjs";
+import { aktiveRabattKonditionenFuerMandant } from "./rabatte.mjs";
 import { monatsGrenzen } from "../lib/abrechnung/preis-rabatt-berechnung.mjs";
 import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../lib/selbstbuchung.mjs";
@@ -721,6 +722,7 @@ async function zustandFuerQaFiltern(store, zustand, qaRaum, qaMandanten, einzelR
     korrekturBelege: await filtern(zustand.korrekturBelege),
     buchungen: await filtern(zustand.buchungen),
     mahnverlauf: await filtern(zustand.mahnverlauf),
+    ...(Array.isArray(zustand.historie) ? { historie: await filtern(zustand.historie) } : {}),
     ereignisIds: [],
     audit: [],
   });
@@ -2139,6 +2141,188 @@ function preisEingabeMitOverride(preisEingabe, kundenOverride) {
   return kopie;
 }
 
+/* S3-01: Liest aktive Rabattkonditionen aus `rabatte:zustand` fail-closed.
+   Nur `prozentnachlass` auf `anwendungsbereich: "gesamt"` ohne `ersetzen`-Modus
+   wird automatisch in `preisEingabe.rabatte` (ziel: "rabattfaehig") gemappt;
+   alle übrigen aktiven Konditionen werden transparent in `eintraege` ausgewiesen. */
+async function rabattKontextVorBerechnungLaden(store, { raum = "", mandantId = "", stichtag = "" } = {}) {
+  const ref = typeof stichtag === "string" && stichtag.trim() ? stichtag.trim() : "";
+  const erg = await aktiveRabattKonditionenFuerMandant(store, mandantId, ref, {
+    raum: typeof raum === "string" && raum.trim() ? raum.trim() : null,
+  });
+  if (!erg.ok) {
+    return {
+      ok: false,
+      status: erg.status || 503,
+      code: erg.code || "RABATTE_NICHT_LESBAR",
+      fehler: erg.fehler || "Rabattverwaltung gerade nicht verfügbar (fail-closed).",
+    };
+  }
+  const rabattePreisEingabe = [];
+  const eintraege = [];
+  for (const k of erg.konditionen) {
+    if (!istObjekt(k)) continue;
+    const rawId = typeof k.id === "string" && k.id.trim()
+      ? k.id.trim().replace(/[\u0000-\u001F\u007F]/g, "").slice(0, 64) // eslint-disable-line no-control-regex
+      : "";
+    const autoProzent = Boolean(
+      k.art === "prozentnachlass"
+      && k.anwendungsbereich === "gesamt"
+      && k.kombinationsModus !== "ersetzen"
+      && typeof k.prozent === "number"
+      && Number.isFinite(k.prozent)
+      && k.prozent > 0
+      && k.prozent <= 100
+      && rawId,
+    );
+    let hinweis = null;
+    if (autoProzent) {
+      const gueltigAb = typeof k.gueltigAb === "string" && istIsoDatum(k.gueltigAb) ? k.gueltigAb : null;
+      const gueltigBis = typeof k.gueltigBis === "string" && istIsoDatum(k.gueltigBis) ? k.gueltigBis : null;
+      rabattePreisEingabe.push({
+        id: `rabatt-store:${rawId}`,
+        grund: `Aktionsrabatt (${k.prozent} %)`.slice(0, 160),
+        art: "prozent",
+        kategorie: "individuell",
+        dauer: gueltigBis ? "befristet" : "dauerhaft",
+        ...(gueltigAb ? { gueltigAb } : {}),
+        ...(gueltigBis ? { gueltigBis } : {}),
+        ziel: "rabattfaehig",
+        prozent: k.prozent,
+        quelle: "rabatte:zustand",
+      });
+    } else if (k.art === "prozentnachlass" && k.kombinationsModus === "ersetzen") {
+      hinweis = "ersetzen_manuell_pruefen";
+    } else if (k.art === "prozentnachlass" && k.anwendungsbereich !== "gesamt") {
+      hinweis = `bereich_${String(k.anwendungsbereich || "unbekannt")}_manuell_pruefen`;
+    } else if (k.art !== "prozentnachlass") {
+      hinweis = `${String(k.art || "kondition")}_im_kontext_ausgewiesen`;
+    }
+    eintraege.push({
+      id: rawId || null,
+      art: k.art || null,
+      ...(typeof k.prozent === "number" ? { prozent: k.prozent } : {}),
+      ...(typeof k.anwendungsbereich === "string" ? { anwendungsbereich: k.anwendungsbereich } : {}),
+      ...(typeof k.kombinationsModus === "string" ? { kombinationsModus: k.kombinationsModus } : {}),
+      ...(typeof k.startMonat === "string" ? { startMonat: k.startMonat } : {}),
+      ...(Number.isInteger(k.anzahlMonate) ? { anzahlMonate: k.anzahlMonate } : {}),
+      ...(typeof k.paketId === "string" ? { paketId: k.paketId } : {}),
+      ...(Number.isInteger(k.verbleibend) ? { verbleibend: k.verbleibend } : {}),
+      ...(Number.isInteger(k.zusatzPlaner) ? { zusatzPlaner: k.zusatzPlaner } : {}),
+      ...(Number.isInteger(k.zusatzStandorte) ? { zusatzStandorte: k.zusatzStandorte } : {}),
+      gueltigAb: typeof k.gueltigAb === "string" ? k.gueltigAb : null,
+      gueltigBis: typeof k.gueltigBis === "string" ? k.gueltigBis : null,
+      automatischEingerechnet: autoProzent,
+      ...(hinweis ? { hinweis } : {}),
+    });
+  }
+  return {
+    ok: true,
+    quelle: erg.quelle || "store",
+    aktiveAnzahl: eintraege.length,
+    rabattePreisEingabe,
+    eintraege,
+  };
+}
+
+function preisEingabeMitRabatten(preisEingabe, rabattePreisEingabe, stichtag = "") {
+  if (!istObjekt(preisEingabe) || !Array.isArray(rabattePreisEingabe) || rabattePreisEingabe.length === 0) {
+    return preisEingabe;
+  }
+  const bestehende = Array.isArray(preisEingabe.rabatte) ? preisEingabe.rabatte : [];
+  const bekannteIds = new Set(
+    bestehende
+      .filter((r) => istObjekt(r) && typeof r.id === "string")
+      .map((r) => r.id),
+  );
+  const neu = rabattePreisEingabe.filter((r) => r && typeof r.id === "string" && !bekannteIds.has(r.id));
+  if (neu.length === 0) return preisEingabe;
+  const brauchtStichtag = neu.some((r) => Boolean(r.gueltigAb || r.gueltigBis || r.dauer === "befristet"));
+  const hatStichtag = preisEingabe.stichtag !== undefined && preisEingabe.stichtag !== null;
+  const tagSauber = typeof stichtag === "string" && istIsoDatum(stichtag) ? stichtag : null;
+  return {
+    ...preisEingabe,
+    rabatte: [...bestehende, ...neu],
+    ...(!hatStichtag && brauchtStichtag && tagSauber ? { stichtag: tagSauber } : {}),
+  };
+}
+
+/* S3-02: Wertet Tarifwechsel-Metadaten aus `abrechnung:buchhaltung:zustand`
+   (`historie`, Fallback `audit`, dedupliziert über `ereignisId`) gegen die
+   vorhandenen Track-B-Verträge aus. Rein lesend; verändert keine Rechnungen. */
+function tarifAusTrackBVertragAm(vertrag, stichtag) {
+  if (!istObjekt(vertrag)) return null;
+  if (Array.isArray(vertrag.versionen) && vertrag.versionen.length > 0) {
+    try {
+      const stand = vertragStandAm(vertrag, stichtag);
+      if (stand && stand.ok === true && istObjekt(stand.version)) {
+        return typeof stand.version.tarifId === "string" ? stand.version.tarifId : null;
+      }
+    } catch { /* fallback */ }
+    const letzte = vertrag.versionen[vertrag.versionen.length - 1];
+    return istObjekt(letzte) && typeof letzte.tarifId === "string" ? letzte.tarifId : null;
+  }
+  return ersteTextAngabe(vertrag.tarifId, vertrag.tarif) || null;
+}
+
+function tarifwechselHistorieAusZustand(zustand, vertraege = [], stichtag = "") {
+  const quellen = [];
+  if (zustand && Array.isArray(zustand.historie)) quellen.push(...zustand.historie);
+  if (zustand && Array.isArray(zustand.audit)) quellen.push(...zustand.audit);
+  const gesehen = new Set();
+  const ergebnis = [];
+  const tagEff = typeof stichtag === "string" && istIsoDatum(stichtag) ? stichtag : "";
+  for (const e of quellen) {
+    if (!istObjekt(e)) continue;
+    if (e.aktion !== "tarifwechsel_vollzogen" && e.aktion !== "tarifwechsel_zustimmung") continue;
+    const key = typeof e.ereignisId === "string" && e.ereignisId
+      ? e.ereignisId
+      : `${e.aktion}:${e.mandantId || ""}:${e.wirksamAb || ""}:${e.zuTarif || ""}:${e.ausfuehrungsId || ""}`;
+    if (gesehen.has(key)) continue;
+    gesehen.add(key);
+    const mandantId = typeof e.mandantId === "string" ? e.mandantId : "";
+    const raum = typeof e.raum === "string" && e.raum.trim() ? e.raum.trim() : null;
+    const zuTarif = typeof e.zuTarif === "string" ? e.zuTarif : null;
+    const wirksamAb = typeof e.wirksamAb === "string" ? e.wirksamAb : null;
+    const trefferVertraege = (Array.isArray(vertraege) ? vertraege : []).filter((v) => (
+      istObjekt(v)
+      && v.mandantId === mandantId
+      && (!raum || !v.raum || v.raum === raum)
+    ));
+    const istWirksam = Boolean(tagEff && wirksamAb && wirksamAb <= tagEff);
+    const aktuellerVertragTarif = trefferVertraege.length > 0
+      ? tarifAusTrackBVertragAm(trefferVertraege[trefferVertraege.length - 1], tagEff || wirksamAb || "")
+      : null;
+    const vertragsSyncOffen = Boolean(
+      istWirksam
+      && trefferVertraege.length > 0
+      && zuTarif
+      && aktuellerVertragTarif !== zuTarif,
+    );
+    ergebnis.push({
+      ereignisId: typeof e.ereignisId === "string" ? e.ereignisId : key,
+      aktion: e.aktion,
+      mandantId,
+      raum,
+      vonTarif: typeof e.vonTarif === "string" ? e.vonTarif : null,
+      zuTarif,
+      wirksamAb,
+      preisversion: typeof e.preisversion === "string" ? e.preisversion : null,
+      datum: typeof e.datum === "string" ? e.datum : (typeof e.zeit === "string" ? e.zeit : null),
+      istWirksam,
+      ohneTrackBVertrag: trefferVertraege.length === 0,
+      aktuellerVertragTarif,
+      vertragsSyncOffen,
+    });
+  }
+  ergebnis.sort((a, b) => (
+    String(b.wirksamAb || "").localeCompare(String(a.wirksamAb || ""))
+    || String(a.mandantId || "").localeCompare(String(b.mandantId || ""))
+    || String(a.ereignisId || "").localeCompare(String(b.ereignisId || ""))
+  ));
+  return ergebnis;
+}
+
 function rechnungFuerLaufErstellenUndArchivieren(store, {
   vorlage = {},
   archivierte = new Map(),
@@ -2202,6 +2386,25 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
         wiederholbar: preisKontext.status >= 500,
       };
     }
+    const rabattStichtag = typeof ctx.stichtag === "string" && istIsoDatum(ctx.stichtag)
+      ? ctx.stichtag
+      : (typeof ctx.monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(ctx.monat)
+        ? ctx.monat
+        : heuteAusIso(laufJetztIso));
+    const rabattKontext = await rabattKontextVorBerechnungLaden(store, {
+      raum: kundeRaum,
+      mandantId: kunde.mandantId,
+      stichtag: rabattStichtag,
+    });
+    if (!rabattKontext.ok) {
+      return {
+        ok: false,
+        status: rabattKontext.status,
+        code: rabattKontext.code,
+        fehler: rabattKontext.fehler,
+        wiederholbar: rabattKontext.status >= 500,
+      };
+    }
 
     let abgeleitet = null;
     if (!hatExplizitePreisQuelle) {
@@ -2223,6 +2426,10 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
         art: (abgeleitet && abgeleitet.art) || "monatlich",
         ...(abgeleitet && abgeleitet.leistungszeitraumVon ? { leistungszeitraumVon: abgeleitet.leistungszeitraumVon } : {}),
         ...(abgeleitet && abgeleitet.leistungszeitraumBis ? { leistungszeitraumBis: abgeleitet.leistungszeitraumBis } : {}),
+        rabattKontext: {
+          aktiveAnzahl: rabattKontext.aktiveAnzahl,
+          eintraege: rabattKontext.eintraege,
+        },
       };
     }
 
@@ -2245,13 +2452,22 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
     const rohPreisEingabe = vorlageOhneUndefinedUst.preisEingabe !== undefined
       ? vorlageOhneUndefinedUst.preisEingabe
       : (abgeleitet ? abgeleitet.preisEingabe : undefined);
-    const preisEingabeEff = (
+    const kannPreisAnreichern = (
       vorlageOhneUndefinedUst.preisBerechnung === undefined
       && vorlageOhneUndefinedUst.positionen === undefined
       && istObjekt(rohPreisEingabe)
-    )
+    );
+    const preisEingabeMitOv = kannPreisAnreichern
       ? preisEingabeMitOverride(rohPreisEingabe, preisKontext.kundenOverride)
       : rohPreisEingabe;
+    const preisRabattStichtag = typeof ctx.stichtag === "string" && istIsoDatum(ctx.stichtag)
+      ? ctx.stichtag
+      : (abgeleitet && istIsoDatum(abgeleitet.leistungszeitraumBis)
+        ? abgeleitet.leistungszeitraumBis
+        : ausstellungsDatumAbgeleitet);
+    const preisEingabeEff = kannPreisAnreichern
+      ? preisEingabeMitRabatten(preisEingabeMitOv, rabattKontext.rabattePreisEingabe, preisRabattStichtag)
+      : preisEingabeMitOv;
     const rErg = await rechnungErstellen(store, {
       art: artAbgeleitet,
       ausstellungsDatum: ausstellungsDatumAbgeleitet,
@@ -2456,6 +2672,62 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     const zustand = qaRaum && qaMandanten
       ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten, einzelRaumCache)
       : zuErg.zustand;
+    const preisKontext = await preisKontextVorBerechnungLaden(store, {
+      raum: typeof query.raum === "string" ? query.raum : "",
+      mandantId: typeof query.mandantId === "string" ? query.mandantId : "",
+    });
+    if (!preisKontext.ok) return preisKontext;
+    const rabattMandant = typeof query.mandantId === "string" && query.mandantId.trim()
+      ? query.mandantId.trim()
+      : "";
+    const rabattEintraegeGesamt = [];
+    if (rabattMandant) {
+      const rErg = await rabattKontextVorBerechnungLaden(store, {
+        raum: typeof query.raum === "string" ? query.raum : "",
+        mandantId: rabattMandant,
+        stichtag: zr.stichtag,
+      });
+      if (!rErg.ok) return rErg;
+      rabattEintraegeGesamt.push(...rErg.eintraege);
+    } else {
+      const eindeutigeMap = new Map();
+      for (const v of vertraege) {
+        if (!istObjekt(v) || typeof v.mandantId !== "string" || !v.mandantId.trim()) continue;
+        const raumK = typeof v.raum === "string" ? v.raum.trim() : "";
+        const mandantK = v.mandantId.trim();
+        const key = JSON.stringify([raumK, mandantK]);
+        if (!eindeutigeMap.has(key) && eindeutigeMap.size < 50) {
+          eindeutigeMap.set(key, [raumK, mandantK]);
+        }
+      }
+      if (eindeutigeMap.size === 0) {
+        const pruefErg = await rabattKontextVorBerechnungLaden(store, {
+          mandantId: "_check",
+          stichtag: zr.stichtag,
+        });
+        if (!pruefErg.ok) return pruefErg;
+      } else {
+        const geseheneRabattIds = new Set();
+        for (const [raumK, mandantK] of eindeutigeMap.values()) {
+          const rErg = await rabattKontextVorBerechnungLaden(store, {
+            raum: raumK,
+            mandantId: mandantK,
+            stichtag: zr.stichtag,
+          });
+          if (!rErg.ok) return rErg;
+          for (const e of rErg.eintraege) {
+            const rid = e && typeof e.id === "string" && e.id ? e.id : null;
+            if (rid) {
+              if (geseheneRabattIds.has(rid)) continue;
+              geseheneRabattIds.add(rid);
+            }
+            rabattEintraegeGesamt.push(e);
+          }
+        }
+      }
+    }
+    const tarifwechselHistorie = tarifwechselHistorieAusZustand(zustand, vertraege, zr.stichtag);
+    const tarifwechselOffenAnzahl = tarifwechselHistorie.filter((t) => t.vertragsSyncOffen === true).length;
     try {
       const kpis = betreiberKpisBerechnen({
         vertraege,
@@ -2465,7 +2737,21 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         stichtag: zr.stichtag,
         waehrung: query.waehrung || null,
       });
-      return { ok: true, daten: kpis };
+      return {
+        ok: true,
+        daten: {
+          ...kpis,
+          tarifwechselHistorie,
+          tarifwechselOffenAnzahl,
+          preisKontext: {
+            kundenOverrideVorhanden: Boolean(preisKontext.kundenOverride),
+          },
+          rabattKontext: {
+            aktiveAnzahl: rabattEintraegeGesamt.length,
+            eintraege: rabattEintraegeGesamt,
+          },
+        },
+      };
     } catch (e) {
       const code = exportFehlerCode(e);
       return {
@@ -2545,12 +2831,31 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     return { ok: true, status: bestehend ? 200 : 201, daten: { eintrag: gespeichert } };
   },
 
-  async vertraegeLesenFn({ store, query, qaRaum, qaMandanten }) {
+  async vertraegeLesenFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
     const erg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
     if (!erg.ok) return erg;
-    let eintraege = await qaListeFiltern(store, erg.eintraege, qaRaum, qaMandanten);
+    const zuErg = await zustandAusStore(store);
+    if (!zuErg.ok) return zuErg;
+    const einzelRaumCache = new Map();
+    let eintraege = await qaListeFiltern(store, erg.eintraege, qaRaum, qaMandanten, einzelRaumCache);
     if (query.mandantId) eintraege = eintraege.filter((e) => istObjekt(e) && e.mandantId === query.mandantId);
-    return { ok: true, daten: { eintraege } };
+    const zustandGefiltert = qaRaum && qaMandanten
+      ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten, einzelRaumCache)
+      : zuErg.zustand;
+    const stichtag = heuteAusIso(jetztIso || jetztIsoStandard());
+    let tarifwechselHistorie = tarifwechselHistorieAusZustand(zustandGefiltert, eintraege, stichtag);
+    if (query.mandantId) {
+      tarifwechselHistorie = tarifwechselHistorie.filter((t) => t.mandantId === query.mandantId);
+    }
+    const mitHinweisen = eintraege.map((v) => {
+      if (!istObjekt(v)) return v;
+      const treffer = tarifwechselHistorie.find((t) => (
+        t.mandantId === v.mandantId
+        && (!t.raum || !v.raum || t.raum === v.raum)
+      ));
+      return treffer ? { ...v, tarifwechselHinweis: treffer } : v;
+    });
+    return { ok: true, daten: { eintraege: mitHinweisen, tarifwechselHistorie } };
   },
 
   async vertragFn({ store, aktion, daten, sitzung, jetztIso }) {
@@ -2560,7 +2865,19 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       const vertragsId = typeof daten.vertragsId === "string" ? daten.vertragsId : "";
       const idx = erg.eintraege.findIndex((e) => istObjekt(e) && e.vertragsId === vertragsId);
       if (idx < 0) return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Vertrag nicht gefunden." };
-      const aendErg = vertragsAenderungPlanen(erg.eintraege[idx], {
+      const bestVertrag = erg.eintraege[idx];
+      const preisKontextAend = await preisKontextVorBerechnungLaden(store, {
+        raum: typeof bestVertrag.raum === "string" ? bestVertrag.raum : "",
+        mandantId: typeof bestVertrag.mandantId === "string" ? bestVertrag.mandantId : "",
+      });
+      if (!preisKontextAend.ok) return preisKontextAend;
+      const rabattKontextAend = await rabattKontextVorBerechnungLaden(store, {
+        raum: typeof bestVertrag.raum === "string" ? bestVertrag.raum : "",
+        mandantId: typeof bestVertrag.mandantId === "string" ? bestVertrag.mandantId : "",
+        stichtag: heuteAusIso(jetztIso),
+      });
+      if (!rabattKontextAend.ok) return rabattKontextAend;
+      const aendErg = vertragsAenderungPlanen(bestVertrag, {
         ...(istObjekt(daten.aenderung) ? daten.aenderung : daten),
         durch: sitzung.akteur,
         erstelltAm: jetztIso,
@@ -2572,9 +2889,28 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       const neu = [...erg.eintraege];
       neu[idx] = aendErg.lebenszyklus;
       await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, neu);
-      return { ok: true, status: 200, daten: { eintrag: aendErg.lebenszyklus } };
+      return {
+        ok: true,
+        status: 200,
+        daten: {
+          eintrag: aendErg.lebenszyklus,
+          preisKontext: { kundenOverrideVorhanden: Boolean(preisKontextAend.kundenOverride) },
+          rabattKontext: { aktiveAnzahl: rabattKontextAend.aktiveAnzahl, eintraege: rabattKontextAend.eintraege },
+        },
+      };
     }
     const vEingabe = istObjekt(daten.vertrag) ? daten.vertrag : daten;
+    const preisKontextNeu = await preisKontextVorBerechnungLaden(store, {
+      raum: typeof vEingabe.raum === "string" ? vEingabe.raum : "",
+      mandantId: vEingabe.mandantId !== undefined && vEingabe.mandantId !== null ? String(vEingabe.mandantId) : "",
+    });
+    if (!preisKontextNeu.ok) return preisKontextNeu;
+    const rabattKontextNeu = await rabattKontextVorBerechnungLaden(store, {
+      raum: typeof vEingabe.raum === "string" ? vEingabe.raum : "",
+      mandantId: vEingabe.mandantId !== undefined && vEingabe.mandantId !== null ? String(vEingabe.mandantId) : "",
+      stichtag: typeof vEingabe.gueltigAb === "string" && istIsoDatum(vEingabe.gueltigAb) ? vEingabe.gueltigAb : heuteAusIso(jetztIso),
+    });
+    if (!rabattKontextNeu.ok) return rabattKontextNeu;
     const rawKundenId = vEingabe.kundenId !== undefined ? vEingabe.kundenId : vEingabe.kundeId;
     if (rawKundenId !== undefined && rawKundenId !== null && rawKundenId !== "") {
       const kundenId = typeof rawKundenId === "string" ? rawKundenId.trim() : "";
@@ -2636,7 +2972,15 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       };
     }
     await store.setJSON(ABRECHNUNG_VERTRAEGE_KEY, [...erg.eintraege, neuVertrag]);
-    return { ok: true, status: 201, daten: { eintrag: neuVertrag } };
+    return {
+      ok: true,
+      status: 201,
+      daten: {
+        eintrag: neuVertrag,
+        preisKontext: { kundenOverrideVorhanden: Boolean(preisKontextNeu.kundenOverride) },
+        rabattKontext: { aktiveAnzahl: rabattKontextNeu.aktiveAnzahl, eintraege: rabattKontextNeu.eintraege },
+      },
+    };
   },
 
   async angeboteLesenFn({ store, query, qaRaum, qaMandanten }) {
@@ -2656,6 +3000,17 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       const idx = erg.eintraege.findIndex((e) => istObjekt(e) && e.angebotId === angebotId);
       if (idx < 0) return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Angebot nicht gefunden." };
       const aktuell = erg.eintraege[idx];
+      const preisKontextAng = await preisKontextVorBerechnungLaden(store, {
+        raum: typeof aktuell.raum === "string" ? aktuell.raum : "",
+        mandantId: typeof aktuell.mandantId === "string" ? aktuell.mandantId : "",
+      });
+      if (!preisKontextAng.ok) return preisKontextAng;
+      const rabattKontextAng = await rabattKontextVorBerechnungLaden(store, {
+        raum: typeof aktuell.raum === "string" ? aktuell.raum : "",
+        mandantId: typeof aktuell.mandantId === "string" ? aktuell.mandantId : "",
+        stichtag: heuteAusIso(jetztIso),
+      });
+      if (!rabattKontextAng.ok) return rabattKontextAng;
       let vertraegeExistierte = false;
       let vertraegeAlt = null;
       let res;
@@ -2741,17 +3096,41 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       return {
         ok: true,
         status: 200,
-        daten: neuerVertrag ? { angebot: res.angebot, vertrag: neuerVertrag } : { angebot: res.angebot },
+        daten: {
+          ...(neuerVertrag ? { angebot: res.angebot, vertrag: neuerVertrag } : { angebot: res.angebot }),
+          preisKontext: { kundenOverrideVorhanden: Boolean(preisKontextAng.kundenOverride) },
+          rabattKontext: { aktiveAnzahl: rabattKontextAng.aktiveAnzahl, eintraege: rabattKontextAng.eintraege },
+        },
       };
     }
-    const angelegt = angebotAnlegen(istObjekt(daten.angebot) ? daten.angebot : daten);
+    const aEingabe = istObjekt(daten.angebot) ? daten.angebot : daten;
+    const preisKontextAngNeu = await preisKontextVorBerechnungLaden(store, {
+      raum: typeof aEingabe.raum === "string" ? aEingabe.raum : "",
+      mandantId: aEingabe.mandantId !== undefined && aEingabe.mandantId !== null ? String(aEingabe.mandantId) : "",
+    });
+    if (!preisKontextAngNeu.ok) return preisKontextAngNeu;
+    const rabattKontextAngNeu = await rabattKontextVorBerechnungLaden(store, {
+      raum: typeof aEingabe.raum === "string" ? aEingabe.raum : "",
+      mandantId: aEingabe.mandantId !== undefined && aEingabe.mandantId !== null ? String(aEingabe.mandantId) : "",
+      stichtag: heuteAusIso(jetztIso),
+    });
+    if (!rabattKontextAngNeu.ok) return rabattKontextAngNeu;
+    const angelegt = angebotAnlegen(aEingabe);
     if (!angelegt.ok) {
       const code = typeof angelegt.code === "string" ? angelegt.code : "ANGEBOT_UNGUELTIG";
       return { ok: false, status: fehlerStatusFuerCode(code, angelegt.status || 422), code, fehler: angelegt.fehler || "Angebotsdaten ungültig." };
     }
     const rest = erg.eintraege.filter((e) => !istObjekt(e) || e.angebotId !== angelegt.angebot.angebotId);
     await store.setJSON(ABRECHNUNG_ANGEBOTE_KEY, [...rest, angelegt.angebot]);
-    return { ok: true, status: 201, daten: { eintrag: angelegt.angebot } };
+    return {
+      ok: true,
+      status: 201,
+      daten: {
+        eintrag: angelegt.angebot,
+        preisKontext: { kundenOverrideVorhanden: Boolean(preisKontextAngNeu.kundenOverride) },
+        rabattKontext: { aktiveAnzahl: rabattKontextAngNeu.aktiveAnzahl, eintraege: rabattKontextAngNeu.eintraege },
+      },
+    };
   },
 
   async rechnungenLesenFn({ store, query, qaRaum, qaMandanten }) {
@@ -3013,7 +3392,25 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         mandantId: basisEingabe.mandantId,
       });
       if (!preisKontext.ok) return preisKontext;
-      preisEingabeEff = preisEingabeMitOverride(basisEingabe.preisEingabe, preisKontext.kundenOverride);
+      const rechnungStichtag = typeof basisEingabe.ausstellungsDatum === "string" && istIsoDatum(basisEingabe.ausstellungsDatum)
+        ? basisEingabe.ausstellungsDatum
+        : (typeof basisEingabe.abrechnungsMonat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(basisEingabe.abrechnungsMonat)
+          ? basisEingabe.abrechnungsMonat
+          : heuteAusIso(jetztIso));
+      const rabattKontext = await rabattKontextVorBerechnungLaden(store, {
+        raum: basisEingabe.raum,
+        mandantId: basisEingabe.mandantId,
+        stichtag: rechnungStichtag,
+      });
+      if (!rabattKontext.ok) return rabattKontext;
+      const preisMitOv = preisEingabeMitOverride(basisEingabe.preisEingabe, preisKontext.kundenOverride);
+      preisEingabeEff = preisEingabeMitRabatten(
+        preisMitOv,
+        rabattKontext.rabattePreisEingabe,
+        typeof basisEingabe.ausstellungsDatum === "string" && istIsoDatum(basisEingabe.ausstellungsDatum)
+          ? basisEingabe.ausstellungsDatum
+          : heuteAusIso(jetztIso),
+      );
     }
     const betreiberEff = betreiberZusammenfuehren(betreiberStd.betreiber, basisEingabe.betreiber);
     const erg = await rechnungErstellen(store, {
@@ -3241,15 +3638,71 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       return erg;
     }
-    const preisKontextVorschau = await preisKontextVorBerechnungLaden(store);
-    if (!preisKontextVorschau.ok) return preisKontextVorschau;
-    return laufVorschau(store, {
+    const vorschauStichtag = heuteAusIso(jetztIso);
+    const vorschauRef = typeof daten.monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(daten.monat)
+      ? daten.monat
+      : vorschauStichtag;
+    const preisKontextJeKunde = {};
+    const rabattKontextJeKunde = {};
+    const gesehenKunden = new Set();
+    if (Array.isArray(laufKunden) && laufKunden.length > 0) {
+      for (const k of laufKunden) {
+        if (!istObjekt(k)) continue;
+        const kRaum = typeof k.raum === "string" && k.raum.trim()
+          ? k.raum.trim()
+          : (istObjekt(k.vertragDaten) && typeof k.vertragDaten.raum === "string" ? k.vertragDaten.raum.trim() : "");
+        const kMandant = k.mandantId !== undefined && k.mandantId !== null ? String(k.mandantId).trim() : "";
+        const kKey = `${kRaum}::${kMandant}`;
+        if (gesehenKunden.has(kKey)) continue;
+        gesehenKunden.add(kKey);
+        const pk = await preisKontextVorBerechnungLaden(store, { raum: kRaum, mandantId: kMandant });
+        if (!pk.ok) return pk;
+        const rk = await rabattKontextVorBerechnungLaden(store, { raum: kRaum, mandantId: kMandant, stichtag: vorschauRef });
+        if (!rk.ok) return rk;
+        preisKontextJeKunde[kKey] = { kundenOverrideVorhanden: Boolean(pk.kundenOverride) };
+        rabattKontextJeKunde[kKey] = { aktiveAnzahl: rk.aktiveAnzahl, eintraege: rk.eintraege };
+      }
+    } else {
+      const preisKontextVorschau = await preisKontextVorBerechnungLaden(store);
+      if (!preisKontextVorschau.ok) return preisKontextVorschau;
+      const rabattKontextLeer = await rabattKontextVorBerechnungLaden(store, { mandantId: "_check", stichtag: vorschauRef });
+      if (!rabattKontextLeer.ok) return rabattKontextLeer;
+    }
+    const zuErgVorschau = await zustandAusStore(store);
+    if (!zuErgVorschau.ok) return zuErgVorschau;
+    const zustandVorschau = qaRaum && qaMandanten
+      ? await zustandFuerQaFiltern(store, zuErgVorschau.zustand, qaRaum, qaMandanten)
+      : zuErgVorschau.zustand;
+    const vertraegeVorschau = Array.isArray(laufKunden)
+      ? laufKunden
+        .filter((k) => istObjekt(k) && istObjekt(k.vertragDaten))
+        .map((k) => (k.vertragDaten.mandantId
+          ? k.vertragDaten
+          : { ...k.vertragDaten, mandantId: k.mandantId, ...(k.raum ? { raum: k.raum } : {}) }))
+      : [];
+    const kundenMandantSet = new Set(
+      (Array.isArray(laufKunden) ? laufKunden : [])
+        .filter((k) => istObjekt(k) && typeof k.mandantId === "string" && k.mandantId.trim())
+        .map((k) => k.mandantId.trim()),
+    );
+    const tarifwechselHinweise = tarifwechselHistorieAusZustand(zustandVorschau, vertraegeVorschau, vorschauStichtag)
+      .filter((t) => (qaRaum ? kundenMandantSet.has(t.mandantId) : (kundenMandantSet.size === 0 || kundenMandantSet.has(t.mandantId))));
+    const vorschauErg = await laufVorschau(store, {
       abrechnungstag: daten.abrechnungstag,
       monat: daten.monat || undefined,
       jetzt: jetztIso,
       kunden: laufKunden,
       ausfuehrungsId: vorgangId,
     });
+    if (vorschauErg && typeof vorschauErg === "object" && vorschauErg.ok === true) {
+      return {
+        ...vorschauErg,
+        preisKontextJeKunde,
+        rabattKontextJeKunde,
+        tarifwechselHinweise,
+      };
+    }
+    return vorschauErg;
   },
 
   async dokumenteLesenFn({ store, query, qaRaum, qaMandanten }) {

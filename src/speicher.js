@@ -2533,25 +2533,29 @@ export async function schluesselWiderrufen(kennung) {
 
 /** Vor dem Schließen des Fensters noch Ausstehendes wegschreiben. */
 if (typeof window !== "undefined") {
-  window.addEventListener("beforeunload", (e) => {
-    /* WP-48.5: Auf dem Teilweg kann Ungespeichertes auch ohne wartenden Auftrag liegen (offene Frage, unklarer
-       Ausgang, „neu laden") — dann nichts senden, aber nachfragen. Ohne Teilweg ist teilOffen() immer falsch. */
-    /* N14-REST: auch nach jedem gescheiterten Speichern (Netz, Server, Sitzung, Absage, Konflikt, Löschlauf) und solange
-       eine Anfrage unterwegs ist, bis die Eingaben als Datei gesichert sind — sonst gingen sie beim Schließen ohne Frage verloren. */
-    const ungesichert = !!gescheitert && !gescheitert.gesichert;
-    if (!offen && !teilOffen() && !ungesichert && !unterwegs) return;
-    if (offen && !neuLadenPflicht) jetztSchreiben(true);
-    /* Zusätzlich nachfragen: keepalive ist zuverlässig, aber nicht
-       garantiert. Bei einem Monatsplan wiegt eine Rückfrage leichter als
-       eine verlorene Stunde Arbeit. */
-    e.preventDefault();
-    e.returnValue = "";
-  });
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("beforeunload", (e) => {
+      /* WP-48.5: Auf dem Teilweg kann Ungespeichertes auch ohne wartenden Auftrag liegen (offene Frage, unklarer
+         Ausgang, „neu laden") — dann nichts senden, aber nachfragen. Ohne Teilweg ist teilOffen() immer falsch. */
+      /* N14-REST: auch nach jedem gescheiterten Speichern (Netz, Server, Sitzung, Absage, Konflikt, Löschlauf) und solange
+         eine Anfrage unterwegs ist, bis die Eingaben als Datei gesichert sind — sonst gingen sie beim Schließen ohne Frage verloren. */
+      const ungesichert = !!gescheitert && !gescheitert.gesichert;
+      if (!offen && !teilOffen() && !ungesichert && !unterwegs) return;
+      if (offen && !neuLadenPflicht) jetztSchreiben(true);
+      /* Zusätzlich nachfragen: keepalive ist zuverlässig, aber nicht
+         garantiert. Bei einem Monatsplan wiegt eine Rückfrage leichter als
+         eine verlorene Stunde Arbeit. */
+      e.preventDefault();
+      e.returnValue = "";
+    });
+  }
   /* Der verlässlichere Zeitpunkt auf dem Telefon: Wegwischen der Anwendung
      löst kein beforeunload aus, wohl aber visibilitychange. */
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && offen) jetztSchreiben(true);
-  });
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && offen) jetztSchreiben(true);
+    });
+  }
 }
 
 /* --------------------------- Sicherungskopien ---------------------------- */
