@@ -7,7 +7,7 @@ const ort = name => fileURLToPath(new URL("../" + name, import.meta.url));
 const lesen = name => readFileSync(ort(name), "utf8");
 const schreiben = (name, inhalt) => writeFileSync(ort(name), inhalt, "utf8");
 const [revision, b2, b3] = process.argv.slice(2);
-if (!/^R[0-9][0-9.]{0,20}$/.test(revision ?? "")) throw Error("Revisionsnummer fehlt");
+if (!/^R4\.\d{1,12}$/.test(revision ?? "")) throw Error("Revisionsnummer fehlt");
 const angezeigt = ["impressum", "datenschutz", "agb", "avv"];
 const dokumente = {}, texte = {};
 for (const [id, name] of Object.entries(RECHTSTEXT_DATEIEN)) {
@@ -42,7 +42,7 @@ mkdirSync(ort(archiv),{recursive:true});
 for (const id of angezeigt) schreiben(archiv + "/" + id + ".md",texte[id]);
 schreiben(archiv + "/stand.json",json({stand,dateien,angezeigtSha256})+"\n");
 schreiben(ziel,kopf+"export const RECHTSTEXT_BUILD_MANIFEST = tiefEinfrieren("+json(manifest)+");\n");
-schreiben("src/lib/rechtstext-ausgabe.json",json({stand,dateien})+"\n");
+schreiben("src/lib/rechtstext-ausgabe.json",json({stand,dateien,agb:texte.agb,avv:texte.avv})+"\n");
 schreiben("src/rechtstexte-anzeige.js","// OP-09 Öffentliche Texte. VVT bleibt intern.\nexport const RECHTSTEXTE_ANGEZEIGT = Object.freeze("+JSON.stringify(angezeigt)+");\n");
 schreiben("src/lib/rechtstext-stand.js",lesen("src/lib/rechtstext-stand.js")
   .replace(/RECHTSTEXT_REVISION = "[^"]+"/,"RECHTSTEXT_REVISION = "+json(revision))
