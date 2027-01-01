@@ -27,8 +27,12 @@
      node werkzeug/regelregister-anker.mjs pruefen \
        --ziel <pfad> --ohne-schluessel [--erlaube-leer] [--json]
 
-   Ändert weder server/lib/regelregister.mjs noch die Schutzkonstanten
-   (LOESCHWIRKUNG_FREIGEGEBEN=false, REGELREGISTER_WIRKSAM=false).
+   Ändert weder server/lib/regelregister.mjs noch den Zustand von
+   Freigabeschaltern. Meldet den aktuellen Laufzeitstatus über
+   `regelregisterWirksam()` / `loeschwirkungFreigegeben()` /
+   `regelregisterFreigabeStatus()` (vor deren Einführung rückwärtskompatibel
+   über die Fail-Closed-Konstanten `REGELREGISTER_WIRKSAM` und
+   `LOESCHWIRKUNG_FREIGEGEBEN`; Not-Aus erzwingt jederzeit `false`).
 
    Exit-Codes:
      0 = OK (exportiert, bereits aktuell, leer erlaubt oder Prüfung bestanden)
@@ -42,6 +46,7 @@ import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import * as regelregisterMod from "../server/lib/regelregister.mjs";
 import {
   REGISTER_ANKER_DATEI,
   registerAnkerPruefen,
@@ -84,6 +89,45 @@ const TIP_SCHLUESSEL = [
   "vorherTipHash",
   "tipHash",
 ];
+
+/**
+ * Liest den aktuellen Laufzeitstatus der Regelregister-Freigaben über
+ * `server/lib/regelregister.mjs` (0 Importfehler vor #219, 100 % dynamisch ab #219).
+ * Fail-closed: ohne explizite aktive Freigabe oder bei Not-Aus immer `false`.
+ */
+export function regelregisterFreigabeSpiegel() {
+  const rr = /** @type {Record<string, any>} */ (regelregisterMod);
+  if (typeof rr.regelregisterFreigabeStatus === "function") {
+    const st = rr.regelregisterFreigabeStatus();
+    const notAusRegelregister = Boolean(st && st.notAusRegelregister === true);
+    const notAusLoeschwirkung = Boolean(st && st.notAusLoeschwirkung === true);
+    return Object.freeze({
+      regelregisterWirksam: !notAusRegelregister && Boolean(st && st.regelregisterWirksam === true),
+      loeschwirkungFreigegeben: !notAusLoeschwirkung && Boolean(st && st.loeschwirkungFreigegeben === true),
+      notAusRegelregister,
+      notAusLoeschwirkung,
+      quelleRegelregister: st && typeof st.quelleRegelregister === "string" ? st.quelleRegelregister : "default",
+      quelleLoeschwirkung: st && typeof st.quelleLoeschwirkung === "string" ? st.quelleLoeschwirkung : "default",
+      dynamisch: true,
+    });
+  }
+  const hatDynamik = typeof rr.regelregisterWirksam === "function" || typeof rr.loeschwirkungFreigegeben === "function";
+  const wirksam = typeof rr.regelregisterWirksam === "function"
+    ? rr.regelregisterWirksam() === true
+    : rr.REGELREGISTER_WIRKSAM === true;
+  const loesch = typeof rr.loeschwirkungFreigegeben === "function"
+    ? rr.loeschwirkungFreigegeben() === true
+    : rr.LOESCHWIRKUNG_FREIGEGEBEN === true;
+  return Object.freeze({
+    regelregisterWirksam: wirksam,
+    loeschwirkungFreigegeben: loesch,
+    notAusRegelregister: false,
+    notAusLoeschwirkung: false,
+    quelleRegelregister: hatDynamik ? "dynamisch" : "statisch",
+    quelleLoeschwirkung: hatDynamik ? "dynamisch" : "statisch",
+    dynamisch: hatDynamik,
+  });
+}
 
 const HILFETEXT = [
   "Nutzung:",
@@ -522,7 +566,7 @@ export async function ankerTipExportieren({
       };
     }
     if (registerStand !== null || erlaubeLeer) {
-      return { ok: true, exitCode: AUSGANG.OK, status: "kein-anker", geschrieben: false };
+      return { ok: true, exitCode: AUSGANG.OK, status: "kein-anker", geschrieben: false, freigabeStatus: regelregisterFreigabeSpiegel() };
     }
     return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "anker-fehlt", fehler: `${REGISTER_ANKER_DATEI} fehlt.` };
   }
@@ -568,6 +612,7 @@ export async function ankerTipExportieren({
         kopfHash: verlauf.letzter.kopfHash,
         tipHash: verlauf.letzter.tipHash,
         registerPruefung,
+        freigabeStatus: regelregisterFreigabeSpiegel(),
       };
     }
   }
@@ -594,6 +639,7 @@ export async function ankerTipExportieren({
     kopfHash: tip.kopfHash,
     tipHash: tip.tipHash,
     registerPruefung,
+    freigabeStatus: regelregisterFreigabeSpiegel(),
   };
 }
 
@@ -661,7 +707,7 @@ export async function ankerTipPruefen({
   }
   if (verlauf.leer || verlauf.letzter === null) {
     if (erlaubeLeer) {
-      return { ok: true, exitCode: AUSGANG.OK, status: "leer", signaturGeprueft: false, eintraege: 0 };
+      return { ok: true, exitCode: AUSGANG.OK, status: "leer", signaturGeprueft: false, eintraege: 0, freigabeStatus: regelregisterFreigabeSpiegel() };
     }
     return { ok: false, exitCode: AUSGANG.PRUEF_FEHLER, status: "verlauf-fehlt", fehler: `${VERLAUF_DATEI} fehlt.` };
   }
@@ -677,6 +723,7 @@ export async function ankerTipPruefen({
       anzahl: tip.anzahl,
       kopfHash: tip.kopfHash,
       tipHash: tip.tipHash,
+      freigabeStatus: regelregisterFreigabeSpiegel(),
     };
   }
 
@@ -727,6 +774,7 @@ export async function ankerTipPruefen({
     ankerAnzahl: anker.anzahl,
     kopfHash: tip.kopfHash,
     tipHash: tip.tipHash,
+    freigabeStatus: regelregisterFreigabeSpiegel(),
   };
 }
 
@@ -771,6 +819,12 @@ function alsText(erg) {
   if (typeof erg.anzahl === "number") teile.push(`Anzahl: ${erg.anzahl}`);
   if (typeof erg.kopfHash === "string") teile.push(`Kopf: ${erg.kopfHash.slice(0, 16)}…`);
   if (typeof erg.signaturGeprueft === "boolean") teile.push(`HMAC: ${erg.signaturGeprueft ? "geprueft" : "nein"}`);
+  if (erg.freigabeStatus && typeof erg.freigabeStatus === "object") {
+    const fs = erg.freigabeStatus;
+    const rrText = fs.notAusRegelregister ? "Not-Aus" : (fs.regelregisterWirksam ? "aktiv" : "aus");
+    const lwText = fs.notAusLoeschwirkung ? "Not-Aus" : (fs.loeschwirkungFreigegeben ? "aktiv" : "aus");
+    teile.push(`Freigaben: Register=${rrText} (${fs.quelleRegelregister}), Loeschwirkung=${lwText} (${fs.quelleLoeschwirkung})`);
+  }
   if (erg.fehler) teile.push(`Fehler: ${erg.fehler}`);
   return teile.join(" | ");
 }
@@ -809,8 +863,11 @@ export async function main(
       ohneSchluessel: p.ohneSchluessel,
       erlaubeLeer: p.erlaubeLeer,
     });
-  schreibenAus(p.json ? JSON.stringify(erg) : alsText(erg));
-  return erg.exitCode;
+  const ausgabe = erg && typeof erg === "object" && "freigabeStatus" in erg
+    ? erg
+    : { ...erg, freigabeStatus: regelregisterFreigabeSpiegel() };
+  schreibenAus(p.json ? JSON.stringify(ausgabe) : alsText(ausgabe));
+  return ausgabe.exitCode;
 }
 
 const istDirekt = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
