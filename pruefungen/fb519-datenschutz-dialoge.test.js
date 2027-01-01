@@ -181,7 +181,7 @@ describe("FB5-19: vorzeitiger Art.-17-Weg respektiert LOESCHWIRKUNG_FREIGEGEBEN=
     expect(text).toContain("Nicht freigegeben");
     expect(text).toContain("es wird nichts geändert oder gelöscht");
     expect(html).toContain('aria-label="Person für vorzeitigen Antrag nach Artikel 17 DSGVO"');
-    expect(text).toContain("Frisch, Mara (ausgetreten 01.10.2026)");
+    expect(text).toContain("Frisch, Mara (Austrittsdatum 01.10.2026)");
     expect(text).toContain("Vorzeitigen Antrag prüfen");
     expect(html).not.toMatch(/>Anonymisieren<\/button>/);
   });
