@@ -711,7 +711,7 @@ export function s9GenehmigungSpeichern(store, eingabe = {}) {
     if (!ziel) return { ok: false, status: 503, code: "S9_ANKER_NICHT_KONFIGURIERT", grund: "Externer S-9-Anker ist nicht konfiguriert." };
 
     const stand = await s9LesenVerankert(store, raum, mandantId, { ...ankerOpt, ankerPfad: ziel });
-    if (!stand.ok) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: stand.grund };
+    if (stand.ok !== true) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: /** @type {any} */ (stand).grund };
 
     const vorher = stand.ledger;
     const eintraegeAlt = vorher ? vorher.eintraege : [];
@@ -825,7 +825,7 @@ export function s9SperreSetzen(store, eingabe = {}) {
     if (!ziel) return { ok: false, status: 503, code: "S9_ANKER_NICHT_KONFIGURIERT", grund: "Externer S-9-Anker ist nicht konfiguriert." };
 
     const stand = await s9LesenVerankert(store, raum, mandantId, { ...ankerOpt, ankerPfad: ziel });
-    if (!stand.ok) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: stand.grund };
+    if (stand.ok !== true) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: /** @type {any} */ (stand).grund };
 
     const vorher = stand.ledger;
     const eintraegeAlt = vorher ? vorher.eintraege : [];
@@ -902,7 +902,7 @@ export function s9NachweisAusLoeschbuchErfassen(store, eingabe = {}) {
     if (!ziel) return { ok: false, status: 503, code: "S9_ANKER_NICHT_KONFIGURIERT", grund: "Externer S-9-Anker ist nicht konfiguriert." };
 
     const stand = await s9LesenVerankert(store, raum, mandantId, { ...ankerOpt, ankerPfad: ziel });
-    if (!stand.ok) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: stand.grund };
+    if (stand.ok !== true) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: /** @type {any} */ (stand).grund };
     const vorher = stand.ledger;
     if (!vorher) return { ok: false, status: 409, code: "KEINE_GENEHMIGUNG", grund: "Keine aktive S-9-Genehmigung vorhanden." };
 

@@ -18,6 +18,7 @@ import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { testbetriebFuerAccountAnlegen, selbststartVermerken, pilotStartNachPruefung } from "../lib/provisionierung.mjs";
 import { unternehmensdatenBereinigen } from "../lib/dublettenpruefung.mjs";
 import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
+import { pilotBudgetEinmaligInitialisieren } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import { istDemoStand, freigegebenerStand } from "../lib/einwilligung.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { oeffentlicheRegistrierungOffen } from "./registrierung.mjs";
@@ -803,6 +804,7 @@ async function testbetriebAnlegen(req, k) {
     ersteinrichtung: mitCode,
     branche: wahl,
     kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
+    pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
   });
   if (!e.ok) {
     const g = String(e.grund || "");
@@ -845,6 +847,7 @@ async function testbetriebAnlegen(req, k) {
           demo: false,
           einrichtungAbgeschlossen: true,
           durch: "Selbstregistrierung",
+          pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
         });
         if (ps && ps.status === "pruefung_offen") {
           await protokoll("starten", k, "abgewiesen", `BE-25 Pilotpruefung offen (${ps.grund || "verdacht"})`, { weg: e.raum }).catch(() => {});

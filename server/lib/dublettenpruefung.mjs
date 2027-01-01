@@ -61,7 +61,7 @@ export const FREEMAIL_DOMAINS = Object.freeze(new Set([
   "fastmail.com", "fastmail.fm", "hey.com", "duck.com",
 ]));
 
-/** Reihenfolge: längste / zusammengesetzte Rechtsformen zuerst. */
+/** @type {readonly (readonly [string, RegExp])[]} Reihenfolge: längste / zusammengesetzte Rechtsformen zuerst. */
 const RECHTSFORM_MUSTER = Object.freeze([
   ["gmbh und co kgaa", /\b(?:gmbh|gesellschaft mit beschraenkter haftung)\s+(?:&|und)\s+co\.?\s*kgaa\b/g],
   ["gmbh und co kg", /\b(?:gmbh|gesellschaft mit beschraenkter haftung)\s+(?:&|und)\s+co\.?\s*kg\b/g],
@@ -92,6 +92,7 @@ const RECHTSFORM_MUSTER = Object.freeze([
   ["sas", /\bs\.?a\.?s\.?(?=\s|$)/g],
 ]);
 
+/** @param {unknown} x @returns {x is Record<string, any>} */
 const istObjekt = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
 
 /** Falted ASCII-Vergleichsform (NFKC, kleingeschrieben, ß→ss, Umlaute gefaltet). */

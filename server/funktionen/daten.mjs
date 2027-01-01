@@ -335,7 +335,8 @@ import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betr
   trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
 import { hatSteuerzeichen } from "../lib/adressen.mjs";
 import { PILOT_FREITAGE } from "../lib/testbetrieb.mjs";
-import { pilotStartVerknuepfen } from "../lib/provisionierung.mjs";
+import { pilotStartVerknuepfen } from "../lib/pilot-start.mjs";
+import { pilotBudgetEinmaligInitialisieren } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import {
   FALL_PRAEFIX as DUBLETTEN_FALL_PRAEFIX,
   faelleAuflisten,
@@ -8312,6 +8313,7 @@ async function behandeln(req, context, ctx) {
               ...(hatPilotTage ? { pilotTage: rDE.pilotTage } : {}),
               ...(hatPilotNummer ? { pilotNummer: rDE.pilotNummer } : {}),
               durch: "Pilot-Dublettenpruefung",
+              pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
             });
             if (!pilotStartDE || pilotStartDE.ok !== true) {
               const gDE = pilotStartDE && pilotStartDE.grund ? String(pilotStartDE.grund) : "fehler";

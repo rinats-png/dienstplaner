@@ -703,7 +703,7 @@ export async function pilotBudgetEinmaligInitialisieren(store, eingabe = {}) {
  * Schnelle lesende Prüfung, ob für `(raum, mandantId)` ein KI-Pilotbudget existiert
  * und aktuell aktiv nutzbar ist. Betriebe ohne Datensatz liefern `istPilot: false`.
  */
-export async function pilotBudgetAktivPruefen(store, { raum, mandantId, jetzt } = {}) {
+export async function pilotBudgetAktivPruefen(store, { raum, mandantId, jetzt = undefined } = /** @type {any} */ ({})) {
   if (!store || typeof store.get !== "function" || !schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
     return { istPilot: false, aktiv: false, abgelaufen: false, pausiert: false, kundenStand: null };
   }
@@ -1402,7 +1402,7 @@ export async function pilotNachbewilligungEntscheiden(store, eingabe = {}) {
  * Liefert die vollständige Betreiber-Übersicht über alle Pilotbudgets inkl.
  * Warnungen, Überbelegungsrechnung und linearer Monatsprognose.
  */
-export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetzt } = {}) {
+export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetzt = undefined } = /** @type {any} */ ({})) {
   const z = zeitstempel(jetzt);
   if (!store || typeof store.get !== "function") {
     return {
@@ -1651,7 +1651,7 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
  * Liefert alle Detailkennzahlen (§ 3), Nachbewilligungen und die vollständige
  * Änderungshistorie eines einzelnen Pilotbetriebs (nur für Betreibersicht).
  */
-export async function pilotBudgetDetail(store, { raum, mandantId, jetzt } = {}) {
+export async function pilotBudgetDetail(store, { raum, mandantId, jetzt = undefined } = /** @type {any} */ ({})) {
   if (!store || typeof store.get !== "function" || !schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
     return null;
   }
@@ -1708,7 +1708,7 @@ export async function pilotBudgetDetail(store, { raum, mandantId, jetzt } = {}) 
  * KEINE EUR-Kosten, KEINE internen Kostenlimits, KEINE Margen, KEINE globalen
  * Budgets, KEINE fremden Betriebe, KEINE internen Vermerke.
  */
-export async function pilotBudgetKundenSicht(store, { raum, mandantId, jetzt } = {}) {
+export async function pilotBudgetKundenSicht(store, { raum, mandantId, jetzt = undefined } = /** @type {any} */ ({})) {
   if (!store || typeof store.get !== "function" || !schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
     return { istPilot: false };
   }
@@ -1723,7 +1723,7 @@ export async function pilotBudgetKundenSicht(store, { raum, mandantId, jetzt } =
  * Exportiert Pilotbudget-Daten als JSON oder formel-neutralisiertes CSV
  * (Betreiberexport).
  */
-export async function pilotBudgetExportDaten(store, { format = "json", jetzt } = {}) {
+export async function pilotBudgetExportDaten(store, { format = "json", jetzt = undefined } = /** @type {any} */ ({})) {
   if (format !== "json" && format !== "csv") {
     return { ok: false, grund: "format_ungueltig" };
   }

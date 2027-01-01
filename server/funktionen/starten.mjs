@@ -15,6 +15,7 @@ import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
+import { pilotBudgetEinmaligInitialisieren } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { selbststartPersonengebundenAn } from "../lib/schalter.mjs";
@@ -287,6 +288,7 @@ export default async (req) => {
         demo: false,
         einrichtungAbgeschlossen: true,
         durch: "Selbststart",
+        pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
       });
       if (ps && ps.status === "pruefung_offen") {
         await protokoll("starten", k, "abgewiesen", `BE-25 Pilotpruefung offen (${ps.grund || "verdacht"})`, { weg: raum }).catch(() => {});
