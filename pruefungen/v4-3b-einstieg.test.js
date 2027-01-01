@@ -251,6 +251,7 @@ const NEUBASIS_SHA256 = {
   /* Pin-Neubasierung 2026-12-30 (W11-20, PR #1049): KI_AVV_ZEILE ohne interne apiBudget-Werte und oeffentlicherRechtstext() strippt internen BE-02-apiBudget-Halbsatz in datenschutz; keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-30 (W13, F-02 / 01.04): oeffentlicherRechtstext() entfernt interne Repo-Dateiverweise (rechtsquellen.md, website/build.py) aus der öffentlichen Impressum-Anzeige; Rohdatei und Status: ENTWURF unverändert, keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
   /* Pin-Neubasierung 2026-12-31 (W34 Impressum & Rechnungen): Rechtstext(id="impressum") lädt optional bestätigte öffentliche Steuerkennungen über GET /api/impressum und rendert sie via markdown(); keine neuen Form-/Farbliterale, keine neuen Inline-Stile. */
+  /* Pin-Neubasierung 2027-01-01 (KN-1): src/rechtstexte.jsx ersetzt „standardmäßige Pseudonymisierung“ in den 3 KI-Hinweisabsätzen durch die ehrliche Klarnamen-Bedingungsklausel (7-Tage-Löschfrist, Interactions-API-Speicherung aus, Gesundheitsdaten ausnahmslos ausgeschlossen); 0 neue Zeilen, Form-/Farbliterale oder Inline-Stile. */
   "src/rechtstexte.jsx": "a16893fc116b061765ac3dba6f2587be71aca80d4caaf0b01f4ef17c077766bf",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   /* Pin-Neubasierung 2026-12-20 (CRYSTAL-R8 R2a, R5): main.jsx Preisansicht 2026-12-19 (Tarifgrenzen/Standortbeschreibung aus preise.mjs, keine neuen Inline-Stile/Form-Literale). */
@@ -1444,11 +1445,34 @@ const ohneW2210Offen = (datei, t) => {
   return t.replace(neu, () => alt);
 };
 
+/** KN-1 (01.01.2027): die 3 KI-Hinweisabsätze in src/rechtstexte.jsx ersetzen „standardmäßige Pseudonymisierung“ durch die ehrliche Klarnamen-Bedingungsklausel (0 neue Zeilen, Farb-/Formliterale oder Inline-Stile). */
+const KN1_RECHTSTEXTE = [
+  [
+    "Klarnamen-Übermittlung nur bei erfüllten Schutzbedingungen (7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg, Interactions-API-Speicherung aus) und ausnahmslosem Ausschluss von",
+    "standardmäßiger Pseudonymisierung und striktem Ausschluss von",
+  ],
+  [
+    "Klarnamen-Übermittlung nur bei erfüllten Schutzbedingungen (7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg, Interactions-API-Speicherung aus) sowie der ausnahmslose Ausschluss von",
+    "standardmäßige Pseudonymisierung sowie der Ausschluss von",
+  ],
+  [
+    "Klarnamen nur bei erfüllten Schutzbedingungen (7-Tage-Löschfrist, Interactions-API-Speicherung aus), keine ",
+    "standardmäßige Pseudonymisierung, keine ",
+  ],
+];
+const ohneKn1Rechtstexte = (datei, t) => {
+  if (datei !== "src/rechtstexte.jsx") return t;
+  return KN1_RECHTSTEXTE.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("KN-1-Nachtrag in rechtstexte.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneD02Ladefehler(datei, ohneW2210Offen(datei, ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, ohneW12DesktopUx(datei, ohneW12MobileA11y(datei, ohneW21Ui320px(datei, lies(datei))))))))))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneD02Ladefehler(datei, ohneW2210Offen(datei, ohneKn1Rechtstexte(datei, ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, ohneB09MailBestaetigung(datei, ohneC16W01(datei, ohneW2910D06(datei, ohneW12DesktopUx(datei, ohneW12MobileA11y(datei, ohneW21Ui320px(datei, lies(datei)))))))))))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;

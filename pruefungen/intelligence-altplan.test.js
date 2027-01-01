@@ -280,6 +280,8 @@ describe("Ausgabe, Determinismus, nichts geschrieben, nichts geloggt, kein Anbie
       zahlen: { gesamt: 1, zugeordnet: 1, abwesenheit: 0, unbekanntKuerzel: 0, mehrdeutigKuerzel: 0, unbekanntePerson: 0, mehrdeutigePerson: 0, doppelt: 0 },
       abwesenheit: null,
       einstufung: { sicher: [1], bittePruefen: [], nichtErkannt: [] },
+      datenabgrenzung: { status: "aktuell", grenzeMonate: 24, stichtag: HEUTE, grenzDatum: "2024-11-02", historischTage: 0, istOderPlanTage: 1, istDatenGetrennt: true },
+      klaerungspflicht: { erforderlich: false, gruende: [], offeneZeilen: 0 },
       nichtZugeordnet: { kuerzelUnbekannt: [], kuerzelMehrdeutig: [], zeilenOhnePerson: [], zeilenPersonMehrdeutig: [], zeilenAbwesenheit: [], zeilenDoppelt: [], zeitAbweichung: [] },
       unterschied: { summe: { gleich: 1, neu: 0, geaendert: 0, entfaellt: 0, nicht_vergleichbar: 0 }, zeilen: [{ zeile: 1, personId: "a1", datum: T1, status: "gleich", heute: "F", vorschlag: "F" }] },
       konflikte: [], konflikteStatus: "ok",
@@ -320,7 +322,8 @@ describe("Ausgabe, Determinismus, nichts geschrieben, nichts geloggt, kein Anbie
     const q = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/altplan.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const importe = [...q.matchAll(/^import .* from "(.*)";/gm)].map((x) => x[1]);
     expect(importe.filter((x) => /gateway\//.test(x))).toEqual(["../gateway/schalter.mjs", "../gateway/codes.mjs"]);
-    expect(importe.filter((x) => /import\//.test(x))).toEqual([]);
+    /* altplan-modell.mjs ist ein reines, abhängigkeitsfreies Vertragsmodul ohne Datei-/Netz-/Parser-I/O. */
+    expect(importe.filter((x) => /import\//.test(x))).toEqual(["../../import/altplan-modell.mjs"]);
     for (const verboten of [/\bfetch\s*\(/, /node:https?/, /node:net/, /node:fs/, /process\.env/, /anbieter/i, /gateway\.mjs/, /router\.mjs/, /writeFile|appendFile|speichern/, /console\./, /protokoll/i]) expect(q).not.toMatch(verboten);
   });
   it("anderer Betrieb: nur der eigene Betrieb aus der Sitzung; falscher Betrieb: KI_NICHT_GEFUNDEN", async () => {

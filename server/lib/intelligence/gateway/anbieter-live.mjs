@@ -48,6 +48,11 @@
 
 import { AnbieterFehler } from "./anbieter.mjs";
 import { SCHLUESSEL_NAMEN } from "./schluessel.mjs";
+import {
+  KLARNAMEN_POLITIK_STANDARD,
+  GOOGLE_MISSBRAUCH_AUSNAHME,
+  klarnamenUebermittlungPruefen,
+} from "./namenspolitik.mjs";
 
 /* Namen bewusst zusammengesetzt: noch kein Server liest sie; sie gehören erst mit der Verdrahtung (Betreiberfreigabe) ins Betriebshandbuch und in .env.example. */
 export const LIVE_SCHALTER_NAME = "CENTRIC" + "_KI_ANBIETER_LIVE";
@@ -185,9 +190,9 @@ export function freigabeGate(konfig, jetzt = Date.now) {
   return Object.freeze({ freigabe, budget, avv, offen: freigabe && budget && avv });
 }
 
-export const GOOGLE_GEMINI_ANBIETER_ID = "google_gemini";
-export const MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE = 55;
-export const MISSBRAUCHS_AUSNAHME_ZWECK = "missbrauchsueberwachung";
+export const GOOGLE_GEMINI_ANBIETER_ID = GOOGLE_MISSBRAUCH_AUSNAHME.anbieter;
+export const MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE = GOOGLE_MISSBRAUCH_AUSNAHME.maxTage;
+export const MISSBRAUCHS_AUSNAHME_ZWECK = GOOGLE_MISSBRAUCH_AUSNAHME.zweck;
 const KN_AUSNAHME_KEYS = Object.freeze([
   "anbieter",
   "optionaleLogsAus",
@@ -197,9 +202,10 @@ const KN_AUSNAHME_KEYS = Object.freeze([
 ]);
 
 /**
- * Optionales Klarnamen-Gate für den Live-Adapter (`np-kn-1`):
- * `zeroTraining: true` und `loeschfristTage` als ganze Zahl 0..7 (ZDR 0 bevorzugt).
- * Enge Ausnahme (Betreiberentscheidung 28.12.2026): ausschließlich für
+ * Klarnamen-Gate für den Live-Adapter (`np-kn-1`), delegiert zentral an
+ * `klarnamenUebermittlungPruefen`:
+ * `zeroTraining: true` und `loeschfristTage` als ganze Zahl 0..7.
+ * Enge Ausnahme (Betreiberentscheidung 28.12.2026 / 01.01.2027): ausschließlich für
  * `anbieter === "google_gemini"` mit `zeroTraining === true`,
  * `optionaleLogsAus === true`, `optionaleFristTage` in `0..7` und
  * `missbrauchsUeberwachungTage` in `0..55` (Zweck: Missbrauchsüberwachung).
@@ -211,52 +217,39 @@ export function klarnamenLiveGate(konfig) {
   const fristOk = typeof f === "number" && Number.isInteger(f) && f >= 0 && f <= 7;
   const pruefe = eigen(konfig, "pruefeFreigabe");
   const pruefeOk = pruefe === undefined || typeof pruefe === "function";
+  const gesundheitEnthalten = eigen(konfig, "gesundheitEnthalten");
   const mitAusnahmeFeldern = KN_AUSNAHME_KEYS.some((k) => eigen(konfig, k) !== undefined);
+  const uebermittlung = klarnamenUebermittlungPruefen({
+    politik: KLARNAMEN_POLITIK_STANDARD,
+    zeroTraining: eigen(konfig, "zeroTraining"),
+    loeschfristTage: f,
+    ...(gesundheitEnthalten !== undefined ? { gesundheitEnthalten } : {}),
+    ...(eigen(konfig, "anbieter") !== undefined ? { anbieter: eigen(konfig, "anbieter") } : {}),
+    ...(eigen(konfig, "optionaleLogsAus") !== undefined ? { optionaleLogsAus: eigen(konfig, "optionaleLogsAus") } : {}),
+    ...(eigen(konfig, "optionaleFristTage") !== undefined ? { optionaleFristTage: eigen(konfig, "optionaleFristTage") } : {}),
+    ...(eigen(konfig, "missbrauchsUeberwachungTage") !== undefined ? { missbrauchsUeberwachungTage: eigen(konfig, "missbrauchsUeberwachungTage") } : {}),
+    ...(eigen(konfig, "missbrauchsUeberwachungZweck") !== undefined ? { missbrauchsUeberwachungZweck: eigen(konfig, "missbrauchsUeberwachungZweck") } : {}),
+  });
+  const offen = uebermittlung.ok === true && pruefeOk;
   if (!mitAusnahmeFeldern) {
     return Object.freeze({
       zeroTraining,
       loeschfristTage: fristOk ? f : null,
-      offen: zeroTraining && fristOk && pruefeOk,
+      offen,
     });
   }
-  const anbieter = eigen(konfig, "anbieter");
-  const optLogsAus = eigen(konfig, "optionaleLogsAus");
-  const optFrist = eigen(konfig, "optionaleFristTage");
   const missbrauchTage = eigen(konfig, "missbrauchsUeberwachungTage");
-  const zweck = eigen(konfig, "missbrauchsUeberwachungZweck");
-  const optLogsOk = optLogsAus === undefined ? true : optLogsAus === true;
-  const optFristOk = optFrist === undefined
-    ? true
-    : (typeof optFrist === "number" && Number.isInteger(optFrist) && optFrist >= 0 && optFrist <= 7);
-  const zweckOk = zweck === undefined || zweck === MISSBRAUCHS_AUSNAHME_ZWECK;
-  let missbrauchOk = true;
-  let missbrauchsAusnahmeAktiv = false;
-  let missbrauchWert = null;
-  if (missbrauchTage !== undefined) {
-    const zahlOk = typeof missbrauchTage === "number"
-      && Number.isInteger(missbrauchTage)
-      && missbrauchTage >= 0
-      && missbrauchTage <= MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE;
-    if (!zahlOk) {
-      missbrauchOk = false;
-    } else {
-      missbrauchWert = missbrauchTage;
-      if (missbrauchTage > 7) {
-        missbrauchsAusnahmeAktiv = anbieter === GOOGLE_GEMINI_ANBIETER_ID
-          && zeroTraining
-          && optLogsAus === true
-          && typeof optFrist === "number" && Number.isInteger(optFrist) && optFrist >= 0 && optFrist <= 7
-          && zweck === MISSBRAUCHS_AUSNAHME_ZWECK;
-        missbrauchOk = missbrauchsAusnahmeAktiv;
-      }
-    }
-  }
-  const offen = zeroTraining && fristOk && pruefeOk && optLogsOk && optFristOk && zweckOk && missbrauchOk;
+  const missbrauchWert = typeof missbrauchTage === "number"
+    && Number.isInteger(missbrauchTage)
+    && missbrauchTage >= 0
+    && missbrauchTage <= MAX_MISSBRAUCHS_UEBERWACHUNG_TAGE
+    ? missbrauchTage
+    : null;
   return Object.freeze({
     zeroTraining,
     loeschfristTage: fristOk ? f : null,
     offen,
-    missbrauchsAusnahmeAktiv: offen && missbrauchsAusnahmeAktiv,
+    missbrauchsAusnahmeAktiv: offen && uebermittlung.missbrauchsAusnahmeAktiv === true,
     missbrauchsUeberwachungTage: missbrauchWert,
   });
 }

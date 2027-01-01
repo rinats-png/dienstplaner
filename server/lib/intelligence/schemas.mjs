@@ -157,6 +157,80 @@ export const FAKTENPAKET_SCHEMA = {
     },
 };
 
+/** Klarnamen-Faktenpaket (KN-1): Anzeigename direkt als `label`/`bezugLabel`,
+    ohne Alias-Kennungen (`P_/E_/O_/D_`), ohne interne Personen-`id`, ohne `raum`/`betriebId`. */
+export const FAKTENPAKET_KLARNAMEN_SCHEMA = {
+  $schema: SCHEMA_URI,
+  $id: `centric:intelligence/faktenpaket-klarnamen-${SCHEMA_VERSION}`,
+  title: "Faktenpaket (Klarnamen)",
+  type: "object",
+  required: ["schemaVersion", "namensModus", "funktion", "versionen", "zeitraum", "fakten"],
+  additionalProperties: false,
+  properties: {
+    schemaVersion: { const: SCHEMA_VERSION },
+    namensModus: { const: "klarnamen" },
+    funktion: { enum: [...FUNKTIONEN_IDS] },
+    versionen: {
+      type: "object",
+      required: ["schema", "positivliste", "engine", "regelstand", "tarifstand"],
+      additionalProperties: false,
+      properties: {
+        schema: { const: SCHEMA_VERSION },
+        positivliste: str(40, { pattern: VERSION_MUSTER_TEXT }),
+        engine: str(40, { pattern: VERSION_MUSTER_TEXT }),
+        regelstand: str(40, { pattern: VERSION_MUSTER_TEXT }),
+        tarifstand: str(40, { pattern: VERSION_MUSTER_TEXT }),
+      },
+    },
+    zeitraum: { type: ["object", "null"], required: ["von", "bis"], additionalProperties: false,
+      properties: { von: datum(), bis: datum() } },
+    bezug: {
+      type: "object", additionalProperties: false,
+      properties: {
+        label: str(120, { minLength: 1 }),
+        bezugLabel: str(120, { minLength: 1 }),
+        datum: datum(),
+        ref: str(64, { pattern: KENNUNG_MUSTER_TEXT }),
+      },
+    },
+    fakten: {
+      type: "array", maxItems: 500,
+      items: {
+        type: "object",
+        required: ["id", "feld", "art", "wert"],
+        additionalProperties: false,
+        properties: {
+          id: str(64, { pattern: FAKT_ID_MUSTER_TEXT }),
+          feld: { enum: [...FELDNAMEN] },
+          art: { enum: [...FAKT_ARTEN] },
+          wert: { type: ["number", "string", "boolean"], maxLength: 64, minimum: -1000000, maximum: 1000000 },
+          einheit: { enum: [...EINHEITEN] },
+          label: str(120, { minLength: 1 }),
+          bezugLabel: str(120, { minLength: 1 }),
+          ref: str(64, { pattern: KENNUNG_MUSTER_TEXT }),
+          datum: datum(),
+          bis: datum(),
+          regel: {
+            type: "object", required: ["regelId", "pruefstatus"], additionalProperties: false,
+            properties: {
+              regelId: str(64, { pattern: KENNUNG_MUSTER_TEXT }),
+              fundstelle: str(120, { pattern: "^[\\p{L}\\p{N} §.,:()/-]{1,120}$" }),
+              pruefstatus: { enum: [...PRUEFSTATUS] },
+            },
+          },
+        },
+      },
+    },
+    fremdtext: {
+      type: "array", maxItems: 20,
+      items: {
+        type: "object", required: ["kapselId", "text"], additionalProperties: false,
+        properties: { kapselId: str(8, { pattern: "^k[0-9]{1,2}$" }), text: str(4000) },
+      },
+    },
+  },
+};
+
 /** Eingabe einer Funktion (Teil der Anfrage). Je Funktion kann I13 ein
     engeres Schema setzen; dieses ist die gemeinsame, strenge Obergrenze. */
 export const EINGABE_SCHEMA = {
@@ -458,7 +532,45 @@ export function pruefeFaktenpaket(paket) {
   if (paket.zeitraum && paket.zeitraum.bis < paket.zeitraum.von) fehler.push("$.zeitraum: bis vor von");
   return { ok: fehler.length === 0, fehler };
 }
+const SYNTHETISCHER_ALIAS_IM_LABEL = /\b[PEOD]_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/;
+function labelIstGueltig(w) {
+  if (typeof w !== "string") return false;
+  const trimmed = w.trim();
+  if (!trimmed || trimmed.length > 120) return false;
+  if (SYNTHETISCHER_ALIAS_IM_LABEL.test(trimmed) || /[{}]/.test(trimmed)) return false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/** Faktenpaket im Klarnamen-Modus (KN-1): Schema plus Zusatzregeln (keine Aliase, keine Steuerzeichen). */
+export function pruefeFaktenpaketKlarnamen(paket) {
+  const v = validieren(FAKTENPAKET_KLARNAMEN_SCHEMA, paket);
+  if (!v.ok) return v;
+  const fehler = [];
+  if (paket.bezug) {
+    if (paket.bezug.label !== undefined && !labelIstGueltig(paket.bezug.label)) fehler.push("$.bezug.label: Form nicht zulässig");
+    if (paket.bezug.bezugLabel !== undefined && !labelIstGueltig(paket.bezug.bezugLabel)) fehler.push("$.bezug.bezugLabel: Form nicht zulässig");
+  }
+  const ids = new Set();
+  paket.fakten.forEach((f, i) => {
+    if (!wertPasstZurArt(f.art, f.wert)) fehler.push(`$.fakten[${i}].wert: passt nicht zur Art`);
+    if (f.einheit !== undefined && f.art !== "zahl") fehler.push(`$.fakten[${i}].einheit: nur bei Zahlen`);
+    if (f.bis !== undefined && (f.datum === undefined || f.bis < f.datum)) fehler.push(`$.fakten[${i}].bis: ohne oder vor datum`);
+    if (f.label !== undefined && !labelIstGueltig(f.label)) fehler.push(`$.fakten[${i}].label: Form nicht zulässig`);
+    if (f.bezugLabel !== undefined && !labelIstGueltig(f.bezugLabel)) fehler.push(`$.fakten[${i}].bezugLabel: Form nicht zulässig`);
+    if (ids.has(f.id)) fehler.push(`$.fakten[${i}].id: doppelt`);
+    ids.add(f.id);
+  });
+  if (paket.zeitraum && paket.zeitraum.bis < paket.zeitraum.von) fehler.push("$.zeitraum: bis vor von");
+  return { ok: fehler.length === 0, fehler };
+}
+
 /** Die Schemata sind unveränderlich — niemand lockert sie zur Laufzeit. */
+deepFreeze(FAKTENPAKET_KLARNAMEN_SCHEMA);
+schemaPruefen(FAKTENPAKET_KLARNAMEN_SCHEMA);
 export const SCHEMATA = deepFreeze({ faktenpaket: FAKTENPAKET_SCHEMA, eingabe: EINGABE_SCHEMA, anfrage: ANFRAGE_SCHEMA,
   antwort: ANTWORT_SCHEMA, pruefergebnis: PRUEFERGEBNIS_SCHEMA });
 for (const s of Object.values(SCHEMATA)) schemaPruefen(s);

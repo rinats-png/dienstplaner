@@ -32,11 +32,13 @@ import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { norm, abwesend } from "../../bezeichnungen.mjs";
+import { istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
 
 export const F7A_TEXT = "Die modellgestützte Zuordnung ist derzeit nicht verfügbar. Es gilt nur die genaue Zuordnung.";
 export const F7A_HINWEIS = "Vorschau, nichts übernommen";
 export const ABWESENHEIT_HINWEIS = "Abwesenheit (Art nicht übernommen)";
 export const MEHRFACH_HINWEIS = "Geteilter Dienst: Engine-Prüfung deckt aktuell nur den ersten Tageseintrag ab";
+export const HISTORISCH_GRENZE_MONATE = 24;
 export const ALTPLAN_GRENZEN = Object.freeze({
   zeilen: 1500,
   chunkZeilen: 1500,
@@ -47,7 +49,7 @@ export const ALTPLAN_GRENZEN = Object.freeze({
   feldLaenge: 64,
   bericht: 200,
 });
-const ZEILEN_FELDER = ["personalnummer", "vorname", "nachname", "name", "datum", "kuerzel", "beginn", "ende"];
+const ZEILEN_FELDER = ["personalnummer", "vorname", "nachname", "name", "datum", "kuerzel", "beginn", "ende", "pause"];
 const KONFLIKT_ARTEN = new Set(["ruhezeit", "folge", "nachtfolge", "qualifikation", "aufgabe", "fachkraft"]);
 const PERSONEN_KONFLIKT_ARTEN = new Set(["ruhezeit", "folge", "nachtfolge"]);
 
@@ -65,6 +67,62 @@ const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+
+/** Berechnet die UTC-Stichtagsgrenze genau N Kalendermonate vor `heute` (schaltjahrsicher). */
+export function grenzDatum24Monate(heute, monate = HISTORISCH_GRENZE_MONATE) {
+  if (!tagGueltig(heute) || !Number.isInteger(monate) || monate < 1) return null;
+  const jahr = Number(heute.slice(0, 4));
+  const monat = Number(heute.slice(5, 7));
+  const tag = Number(heute.slice(8, 10));
+  const gesamtMonate = jahr * 12 + (monat - 1) - monate;
+  const zielJahr = Math.floor(gesamtMonate / 12);
+  const zielMonat = (gesamtMonate % 12 + 12) % 12 + 1;
+  const maxTag = new Date(Date.UTC(zielJahr, zielMonat, 0)).getUTCDate();
+  const zielTag = Math.min(tag, maxTag);
+  return `${String(zielJahr).padStart(4, "0")}-${String(zielMonat).padStart(2, "0")}-${String(zielTag).padStart(2, "0")}`;
+}
+
+/** Ordnet einen Altplan-Zeitraum strikt zwischen historischen Archivdaten (> 24 Monate) und aktuellen/nahen Ist- oder Plandaten ein. */
+export function historischeAbgrenzung(von, bis, heute, tage = null) {
+  const grenzDatum = grenzDatum24Monate(heute, HISTORISCH_GRENZE_MONATE);
+  if (!grenzDatum || !tagGueltig(von) || !tagGueltig(bis)) {
+    return {
+      status: "unbekannt",
+      grenzeMonate: HISTORISCH_GRENZE_MONATE,
+      stichtag: tagGueltig(heute) ? heute : null,
+      grenzDatum,
+      historischTage: 0,
+      istOderPlanTage: 0,
+      istDatenGetrennt: true,
+    };
+  }
+  let historischTage = 0;
+  let istOderPlanTage = 0;
+  if (tage && typeof tage[Symbol.iterator] === "function") {
+    const gesehen = new Set();
+    for (const d of tage) {
+      if (!tagGueltig(d) || gesehen.has(d)) continue;
+      gesehen.add(d);
+      if (d < grenzDatum) historischTage += 1;
+      else istOderPlanTage += 1;
+    }
+  } else {
+    for (let d = von; d <= bis; d = addDays(d, 1)) {
+      if (d < grenzDatum) historischTage += 1;
+      else istOderPlanTage += 1;
+    }
+  }
+  const status = historischTage === 0 ? "aktuell" : (istOderPlanTage === 0 ? "historisch" : "gemischt");
+  return {
+    status,
+    grenzeMonate: HISTORISCH_GRENZE_MONATE,
+    stichtag: heute,
+    grenzDatum,
+    historischTage,
+    istOderPlanTage,
+    istDatenGetrennt: true,
+  };
+}
 const EINGABE = () => new KiFehler("KI_EINGABE", "Anfrage ungültig.");
 const ZU_GROSS = () => new KiFehler("KI_EINGABE", "Zu viele Einträge (max. 20.000). Bei > 20.000 Einträgen je Bereich/Abteilung importieren.");
 /** Prüftage VOR/NACH dem Altplan-Fenster: Ruhezeit sowie Dienste/Nächte in Folge über Block-, Monats- und Jahresgrenzen hinweg. */
@@ -131,6 +189,10 @@ function zeilenLesen(zeilen) {
       for (const k of ZEILEN_FELDER) {
         const w = z[k];
         if (w === undefined || w === null) continue;
+        if (k === "pause") {
+          if (!Number.isInteger(w) || w < 0 || w > 360) throw EINGABE();
+          continue;
+        }
         if (typeof w !== "string" || w.length > ALTPLAN_GRENZEN.feldLaenge) throw EINGABE();
       }
       if (!tagGueltig(z.datum) || typeof z.kuerzel !== "string") throw EINGABE();
@@ -138,7 +200,8 @@ function zeilenLesen(zeilen) {
       if (min === null || z.datum < min) min = z.datum;
       if (max === null || z.datum > max) max = z.datum;
       aus.push({ nr: i + 1, pnr: norm(z.personalnummer), vn: norm(z.vorname), nn: norm(z.nachname), name: norm(z.name), datum: z.datum,
-        kuerzel: norm(z.kuerzel), beginn: z.beginn || null, ende: z.ende || null });
+        kuerzel: norm(z.kuerzel), istRohAbw: istAbwesenheitsHinweis(z.kuerzel), beginn: z.beginn || null, ende: z.ende || null,
+        pause: z.pause !== undefined && z.pause !== null ? z.pause : null });
     }
   }
   if (tageZwischen(min, max) + 1 > ALTPLAN_GRENZEN.tage) throw EINGABE();
@@ -167,10 +230,30 @@ function kuerzelIndex(dienstarten) {
   }
   return nach;
 }
-function kuerzelZu(k, nach) {
+const ZEITFENSTER_KUERZEL_RE = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/;
+function zeitFensterIndex(dienstarten) {
+  const nach = new Map();
+  for (const da of dienstarten) {
+    if (!da || typeof da.start !== "string" || typeof da.ende !== "string") continue;
+    const s = da.start.trim();
+    const e = da.ende.trim();
+    if (!ZEIT.test(s) || !ZEIT.test(e)) continue;
+    const k = `${s}-${e}`;
+    if (!nach.has(k)) nach.set(k, new Set());
+    nach.get(k).add(String(da.id));
+  }
+  return nach;
+}
+function kuerzelZu(k, nach, zeitNach = null, istRohAbw = false) {
   if (nach.has(k)) { const ids = [...nach.get(k)]; return ids.length === 1 ? { art: "dienst", dienstId: ids[0] } : { art: "mehrdeutig" }; }
   if (FREI_KUERZEL.has(k) || k === "") return { art: "frei" };
-  if (abwesend(k)) return { art: "abwesenheit" };
+  if (abwesend(k) || istRohAbw || istAbwesenheitsHinweis(k)) return { art: "abwesenheit" };
+  if (zeitNach && ZEITFENSTER_KUERZEL_RE.test(k) && zeitNach.has(k)) {
+    const ids = [...zeitNach.get(k)];
+    return ids.length === 1
+      ? { art: "dienst", dienstId: ids[0], nurZeitfenster: true }
+      : { art: "mehrdeutig" };
+  }
   return { art: "unbekannt" };
 }
 
@@ -201,7 +284,7 @@ function personZu(z, idx) {
  * Zeitabweichung, kein neuer Befund in der Nähe (Folgegrenzen: alle Zeilen der Person). Ohne rechenbare Prüfung ist nichts sicher.
  * Abwesenheitszeilen werden nicht übernommen und deshalb nicht eingestuft.
  */
-function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung, verworfen, mehrfachZeilen = new Set()) {
+function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung, verworfen, mehrfachZeilen = new Set(), zusatzPruefen = new Set()) {
   const ohnePersonTage = new Set();
   const folgePersonen = new Set();
   const personNahTage = new Map();
@@ -230,7 +313,7 @@ function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung
   const status = new Map(diff.map((d) => [d.zeile, d.status]));
   const sicher = [], bittePruefen = [];
   for (const z of brauchbar) {
-    const ok = rechenbarOk && z.pnr && status.get(z.nr) !== "nicht_vergleichbar" && !zeitAbweichung.has(z.nr) && !mehrfachZeilen.has(z.nr) && !betroffen(z);
+    const ok = rechenbarOk && z.pnr && status.get(z.nr) !== "nicht_vergleichbar" && !zeitAbweichung.has(z.nr) && !mehrfachZeilen.has(z.nr) && !zusatzPruefen.has(z.nr) && !betroffen(z);
     (ok ? sicher : bittePruefen).push(z.nr);
   }
   const erkannt = new Set([...sicher, ...bittePruefen]);
@@ -404,7 +487,7 @@ export async function altplanVorschau(o) {
   const r = rechenbar(sichtVon(bestand, sitzung, idx));
   if (r.personen.length > ALTPLAN_GRENZEN.personen) throw EINGABE();
 
-  const dIdx = kuerzelIndex(r.dienstarten), pIdx = personenIndex(r.personen);
+  const dIdx = kuerzelIndex(r.dienstarten), zIdx = zeitFensterIndex(r.dienstarten), pIdx = personenIndex(r.personen);
   const daById = new Map(r.dienstarten.map((x) => [String(x.id), x]));
   const pById = new Map(r.personen.map((x) => [String(x.id), x]));
   const z = { gesamt: zeilen.length, zugeordnet: 0, abwesenheit: 0, unbekanntKuerzel: 0, mehrdeutigKuerzel: 0, unbekanntePerson: 0, mehrdeutigePerson: 0, doppelt: 0 };
@@ -412,6 +495,12 @@ export async function altplanVorschau(o) {
   const merke = (l, nr) => { if (l.length < ALTPLAN_GRENZEN.bericht) l.push(nr); };
   const unbekannt = new Map();
   const neuBestaetigen = new Map();
+  const pausenAbw = new Set();
+  const nurZeitZeilen = new Set();
+  const historischZeilen = new Set();
+  const entwurfKonfliktZeilen = new Set();
+  const datenabgrenzung = historischeAbgrenzung(von, bis, o.heute, zeilen.map((x) => x.datum));
+  const doppeltePersonenZeilen = o.doppeltePersonenZeilen instanceof Set ? o.doppeltePersonenZeilen : new Set();
   let ausMappingZaehler = 0;
   const mappingAktiv = o.mappings && typeof o.mandantId === "string" && typeof o.standortId === "string" && typeof o.vorlageId === "string";
   const mappingAufloesenFn = mappingAktiv
@@ -427,7 +516,7 @@ export async function altplanVorschau(o) {
     for (let i = start; i < ende; i++) {
       const zl = zeilen[i];
       verarbeitet++;
-      let k = kuerzelZu(zl.kuerzel, dIdx);
+      let k = kuerzelZu(zl.kuerzel, dIdx, null, zl.istRohAbw === true);
       let ausMapping = false;
       if (k.art === "unbekannt" && mappingAktiv) {
         const mr = mappingAufloesenFn(o.mappings, {
@@ -455,6 +544,9 @@ export async function altplanVorschau(o) {
           if (nb.zeilen.length < 50) nb.zeilen.push(zl.nr);
         }
       }
+      if (k.art === "unbekannt") {
+        k = kuerzelZu(zl.kuerzel, dIdx, zIdx, zl.istRohAbw === true);
+      }
       if (ausMapping) ausMappingZaehler++;
       if (k.art === "abwesenheit") { z.abwesenheit++; merke(bericht.zeilenAbwesenheit, zl.nr); continue; }
       if (k.art === "unbekannt") {
@@ -468,6 +560,8 @@ export async function altplanVorschau(o) {
       const p = personZu(zl, pIdx);
       if (p.art === "unbekannt") { verworfen.add(zl.nr); z.unbekanntePerson++; merke(bericht.zeilenOhnePerson, zl.nr); continue; }
       if (p.art === "mehrdeutig") { verworfen.add(zl.nr); z.mehrdeutigePerson++; merke(bericht.zeilenPersonMehrdeutig, zl.nr); continue; }
+      if (k.nurZeitfenster) nurZeitZeilen.add(zl.nr);
+      if (datenabgrenzung.grenzDatum && zl.datum < datenabgrenzung.grenzDatum) historischZeilen.add(zl.nr);
       zugeordnet.push({ ...zl, personId: p.id, ziel: k.art === "frei" ? "-" : k.dienstId });
     }
   }
@@ -499,10 +593,27 @@ export async function altplanVorschau(o) {
   z.zugeordnet = brauchbar.length;
   bericht.zeilenDoppelt.sort((a, b) => a - b);
 
-  /* 3) Zeitabweichung (Hinweis): Zeiten im Altplan weichen von der Dienstart ab; es wird nichts angepasst. */
+  /* 3) Zeit- & Pausenabweichung (Hinweis): Zeiten/Pausen im Altplan weichen von der Dienstart oder § 4 ArbZG ab; es wird nichts angepasst. */
   for (const zl of brauchbar) {
     const da = zl.ziel === "-" ? null : daById.get(String(zl.ziel));
-    if (da && ((zl.beginn && da.start && zl.beginn !== da.start) || (zl.ende && da.ende && zl.ende !== da.ende))) { zeitAbw.add(zl.nr); merke(bericht.zeitAbweichung, zl.nr); }
+    const zeitUnvollstaendigOderNull = zl.ziel !== "-"
+      && (Boolean(zl.beginn) !== Boolean(zl.ende) || (zl.beginn === "00:00" && zl.ende === "00:00"));
+    if (zeitUnvollstaendigOderNull
+      || (da && ((zl.beginn && da.start && zl.beginn !== da.start) || (zl.ende && da.ende && zl.ende !== da.ende)))) {
+      zeitAbw.add(zl.nr);
+      merke(bericht.zeitAbweichung, zl.nr);
+    }
+    if (zl.ziel !== "-" && zl.pause !== null && zl.pause !== undefined) {
+      const f = schichtZeitfenster(zl, daById);
+      const dauer = f ? (f.ende - f.start) : null;
+      const widerspruch = dauer !== null && zl.pause >= dauer;
+      const netto = dauer !== null ? dauer - zl.pause : null;
+      const gesetzlichZuKurz = netto !== null && ((netto > 540 && zl.pause < 45) || (netto > 360 && zl.pause < 30));
+      const daAbweichung = Boolean(da && Number.isFinite(da.pause) && da.pause !== zl.pause);
+      if (widerspruch || gesetzlichZuKurz || daAbweichung) {
+        pausenAbw.add(zl.nr);
+      }
+    }
   }
 
   /* 4) Unterschied und Konflikte gegen eine GEDACHTE Kopie (überlappende Zeitfenster mit Vor-/Nachlauf über Block-, Monats- und Jahresgrenzen). */
@@ -521,6 +632,7 @@ export async function altplanVorschau(o) {
         hatAbwesenheit = Boolean(t.abwesenheit);
         quelle = t.quelle || null;
         if (t.abwesenheit || t.quelle === "extern" || t.quelle === "entwurf") vergleichbar = false;
+        if (t.quelle === "entwurf") entwurfKonfliktZeilen.add(zl.nr);
       } catch { vergleichbar = false; }
       const neu = zl.ziel === "-" ? null : zl.ziel;
       let status;
@@ -603,6 +715,41 @@ export async function altplanVorschau(o) {
   bericht.kuerzelUnbekannt = [...unbekannt.values()].slice(0, ALTPLAN_GRENZEN.bericht);
   if (neuBestaetigen.size > 0) bericht.neuBestaetigen = [...neuBestaetigen.values()].slice(0, ALTPLAN_GRENZEN.bericht);
   if (mehrfachZeilen.size > 0) bericht.zeilenMehrfachschicht = [...mehrfachZeilen].sort((a, b) => a - b).slice(0, ALTPLAN_GRENZEN.bericht);
+  if (pausenAbw.size > 0) bericht.pausenAbweichung = [...pausenAbw].sort((a, b) => a - b).slice(0, ALTPLAN_GRENZEN.bericht);
+  if (nurZeitZeilen.size > 0) bericht.zeilenNurZeitfenster = [...nurZeitZeilen].sort((a, b) => a - b).slice(0, ALTPLAN_GRENZEN.bericht);
+  const doppeltAusMatrix = [...brauchbar].filter((x) => doppeltePersonenZeilen.has(x.nr)).map((x) => x.nr);
+  if (doppeltAusMatrix.length > 0) bericht.zeilenDoppeltePersonenzeile = doppeltAusMatrix.slice(0, ALTPLAN_GRENZEN.bericht);
+  if (historischZeilen.size > 0) bericht.zeilenHistorisch = [...historischZeilen].sort((a, b) => a - b).slice(0, ALTPLAN_GRENZEN.bericht);
+  if (entwurfKonfliktZeilen.size > 0) bericht.zeilenEntwurfKonflikt = [...entwurfKonfliktZeilen].sort((a, b) => a - b).slice(0, ALTPLAN_GRENZEN.bericht);
+  const zusatzPruefen = new Set([...pausenAbw, ...nurZeitZeilen, ...doppeltAusMatrix, ...historischZeilen, ...entwurfKonfliktZeilen]);
+  const einstufungErg = einstufen(zeilen, brauchbar, ergebnis.diff, ergebnis.alle, ergebnis.konflikteStatus === "ok", zeitAbw, verworfen, mehrfachZeilen, zusatzPruefen);
+  const legendeInfo = istObj(o.legendeStatus) ? o.legendeStatus : null;
+  const klaerGruende = [];
+  if (z.mehrdeutigePerson > 0) klaerGruende.push("mehrdeutige_person");
+  if (z.unbekanntePerson > 0) klaerGruende.push("unbekannte_person");
+  if (z.unbekanntKuerzel > 0) klaerGruende.push("unbekanntes_kuerzel");
+  if (z.mehrdeutigKuerzel > 0) klaerGruende.push("mehrdeutiges_kuerzel");
+  if (z.doppelt > 0) klaerGruende.push("doppelte_belegung_oder_ueberlappung");
+  if (doppeltAusMatrix.length > 0) klaerGruende.push("doppelte_personenzeile");
+  if (zeitAbw.size > 0) klaerGruende.push("zeit_unplausibel_oder_abweichend");
+  if (pausenAbw.size > 0) klaerGruende.push("pause_unplausibel_oder_abweichend");
+  if (nurZeitZeilen.size > 0) klaerGruende.push("nur_zeitfenster");
+  if ((z.unbekanntKuerzel > 0 || z.mehrdeutigKuerzel > 0) && legendeInfo && legendeInfo.vorhanden === false) {
+    klaerGruende.push("legende_fehlt");
+  }
+  if (legendeInfo && Number.isInteger(legendeInfo.konflikteAnzahl) && legendeInfo.konflikteAnzahl > 0) {
+    klaerGruende.push("legende_konflikt");
+  }
+  if (neuBestaetigen.size > 0) klaerGruende.push("mapping_neu_bestaetigen");
+  if (ergebnis.alle.length > 0) klaerGruende.push("konflikt_regelpruefung");
+  if (ergebnis.konflikteStatus !== "ok") klaerGruende.push("konflikt_nicht_pruefbar");
+  if (entwurfKonfliktZeilen.size > 0) klaerGruende.push("entwurf_konflikt");
+  if (datenabgrenzung.historischTage > 0) klaerGruende.push("historischer_plan_getrennt");
+  const klaerungspflicht = {
+    erforderlich: klaerGruende.length > 0,
+    gruende: klaerGruende,
+    offeneZeilen: einstufungErg.bittePruefen.length + einstufungErg.nichtErkannt.length,
+  };
   let zusammenfassung = { verfuegbar: false, text: F7A_TEXT };
   let kiZeitfensterAbgeschnitten = false;
   if (!fremdeSitzung(sitzung) && dispatcherBereit(o.dispatcher) && o.maskiertesPaket) {
@@ -625,7 +772,9 @@ export async function altplanVorschau(o) {
       kiZeitfensterAbgeschnitten,
     },
     zahlen: z,
-    einstufung: einstufen(zeilen, brauchbar, ergebnis.diff, ergebnis.alle, ergebnis.konflikteStatus === "ok", zeitAbw, verworfen, mehrfachZeilen),
+    einstufung: einstufungErg,
+    datenabgrenzung,
+    klaerungspflicht,
     abwesenheit: z.abwesenheit > 0 ? { hinweis: ABWESENHEIT_HINWEIS, anzahl: z.abwesenheit } : null,
     nichtZugeordnet: bericht,
     unterschied: { summe: ergebnis.summe, zeilen: ergebnis.diff },

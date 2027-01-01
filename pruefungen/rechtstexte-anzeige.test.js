@@ -140,7 +140,11 @@ describe("Rechtstexte: Anzeigeliste", () => {
     expect(KI_DATENSCHUTZ_HINWEIS.zeroTraining).toBe(true);
     expect(KI_DATENSCHUTZ_HINWEIS.zdrClaim).toBe(false);
     expect(KI_DATENSCHUTZ_HINWEIS.euOnlyClaim).toBe(false);
-    expect(KI_DATENSCHUTZ_HINWEIS.pseudonymizationDefault).toBe(true);
+    expect(KI_DATENSCHUTZ_HINWEIS.pseudonymizationDefault).toBe(false);
+    expect(KI_DATENSCHUTZ_HINWEIS.kurztext).toContain("Klarnamen nur bei erfüllten Schutzbedingungen");
+    expect(KI_DATENSCHUTZ_HINWEIS.kurztext).toContain("7-Tage-Löschfrist");
+    expect(KI_DATENSCHUTZ_HINWEIS.kurztext).toContain("Interactions-API-Speicherung aus");
+    expect(KI_DATENSCHUTZ_HINWEIS.kurztext).not.toContain("standardmäßige Pseudonymisierung");
     expect(KI_DATENSCHUTZ_HINWEIS.forbiddenData).toEqual(["Gesundheitsdaten", "Diagnosen", "Patientendaten", "Bankdaten"]);
     expect(KI_DATENSCHUTZ_HINWEIS.links.googleDpa).toBe("https://business.safety.google/processorterms/");
     expect(KI_DATENSCHUTZ_HINWEIS.kurztext).toContain("55 Tage");

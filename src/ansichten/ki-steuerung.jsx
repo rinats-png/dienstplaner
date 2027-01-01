@@ -62,7 +62,7 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   funktionen: "Funktionen",
   daten: "Daten, die diese Funktion nutzen darf",
   keinePersonen: "ohne Personenbezug",
-  personen: "mit Personenbezug (nur als Alias, ohne Namen)",
+  personen: "mit Personenbezug (Klarnamen bei erfüllten Schutzbedingungen; Gesundheitsdaten ausnahmslos ausgeschlossen)", datenschutzHinweis: "Übermittlung mit Klarnamen nur bei erfüllten Schutzbedingungen: kein Modelltraining, 7-Tage-Löschfrist (Erinnerung Tag 6, Pause ohne Löschbeleg), Interactions-API-Speicherung aus (nur generateContent, kein store), Missbrauchskontrolle ≤ 55 Tage nur bei Google. Gesundheitsdaten sind ausnahmslos ausgeschlossen.",
   gesperrt: "noch nicht freischaltbar",
   geaendert: "zuletzt geändert",
   nie: "noch nie geändert",
@@ -202,7 +202,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS, notscha
         </section>
 
         <section aria-label={T.funktionen}>
-          <div style={{ marginBottom: 8 }}><strong style={{ color: C.text }}>{T.funktionen}</strong></div>
+          <div style={{ marginBottom: 8 }}><strong style={{ color: C.text }}>{T.funktionen}</strong><div>{T.datenschutzHinweis}</div></div>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {t.funktionen.map((f) => (
               <li key={f.id} style={{ borderTop: `1px solid ${C.lineSoft}`, padding: "10px 0" }}>

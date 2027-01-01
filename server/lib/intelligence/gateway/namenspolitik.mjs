@@ -90,6 +90,11 @@ export const GOOGLE_MISSBRAUCH_AUSNAHME = Object.freeze({
   zeroTrainingPflicht: true,
 });
 
+export const KLARNAMEN_POLITIK_STANDARD = Object.freeze({
+  version: "np-kn-1",
+  ...KLARNAMEN_ID_POLITIK_WERTE,
+});
+
 const SCHLUESSEL_KN = Object.freeze(["version", ...Object.keys(KLARNAMEN_ID_POLITIK_WERTE)].sort());
 const VERSION_KN = /^np-kn-[0-9a-z.-]{1,32}$/;
 const INTERNE_ID_MUSTER = /^[A-Za-z0-9_.:-]{1,64}$/;

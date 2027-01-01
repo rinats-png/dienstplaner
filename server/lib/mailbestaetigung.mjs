@@ -150,8 +150,37 @@ export function bremsAdresse(adresse) {
 
 export const bestaetigtSchluessel = (raum, mandantId, personId) => `mailbest:${raum}:${mandantId}:${h(personId)}`;
 export const codeSchluessel = (raum, mandantId, personId) => `mailbestcode:${raum}:${mandantId}:${h(personId)}`;
-const codeHash = (raum, mandantId, personId, code) =>
+const codeHashSha256 = (raum, mandantId, personId, code) =>
   createHash("sha256").update(`mailbest|${raum}|${mandantId}|${personId}|${code}`).digest("hex");
+const codeHashHmac = (pfeffer, raum, mandantId, personId, code) =>
+  createHmac("sha256", pfeffer).update(`mailbest|${raum}|${mandantId}|${personId}|${code}`).digest("hex");
+/* W30-F5: Bestätigungscodes werden mit CENTRIC_PFEFFER per HMAC gebunden (kein reines SHA-256 bei Store-Dump). */
+function codeHash(raum, mandantId, personId, code) {
+  const pfeffer = process.env.CENTRIC_PFEFFER;
+  if (typeof pfeffer === "string" && pfeffer.trim()) {
+    return { hash: codeHashHmac(pfeffer, raum, mandantId, personId, code), hashArt: "hmac-v1" };
+  }
+  if (istProduktion()) return null;
+  return { hash: codeHashSha256(raum, mandantId, personId, code), hashArt: "sha256-dev" };
+}
+function codeHashPasst(gespeichert, raum, mandantId, personId, code) {
+  const soll = String(gespeichert && gespeichert.hash || "");
+  if (!soll) return false;
+  const art = gespeichert && gespeichert.hashArt;
+  const pfeffer = process.env.CENTRIC_PFEFFER;
+  if (art === "hmac-v1") {
+    if (typeof pfeffer !== "string" || !pfeffer.trim()) return false;
+    return hmacMitUebergang(
+      soll,
+      (p) => codeHashHmac(p, raum, mandantId, personId, code),
+    ).ok;
+  }
+  if (istProduktion()) return false;
+  if (art === "sha256-dev" || art === undefined) {
+    return gleich(codeHashSha256(raum, mandantId, personId, code), soll);
+  }
+  return false;
+}
 
 /**
  * Ist genau diese Adresse für die Person bestätigt? Wirft, wenn die Ablage
@@ -305,10 +334,11 @@ async function codeSenden(store, { raum, m, p, jetzt }) {
     for (const [praefix, limit] of grenzen) if (!(await platz(store, praefix, limit))) return { ok: false, grund: "kontingent" };
 
     const code = neuerCode();
-    const hash = codeHash(raum, m.id, p.id, code);
-    await store.setJSON(ck, { hash, adresse: wert,
+    const gehasht = codeHash(raum, m.id, p.id, code);
+    if (!gehasht) return { ok: false, grund: "nichtEingerichtet" };
+    await store.setJSON(ck, { hash: gehasht.hash, hashArt: gehasht.hashArt, adresse: wert,
       ablauf: new Date(jetzt + CODE_FRIST_MS).toISOString(), angefordert: new Date(jetzt).toISOString(), fehlversuche: 0 });
-    return { ok: true, code, hash };
+    return { ok: true, code, hash: gehasht.hash };
   }));
   if (!vorab.ok) return vorab;
   const { betreff, text, html, inlineBilder } = mailText(vorab.code);
@@ -349,7 +379,7 @@ export async function bestaetigen(store, { raum, m, p, code, jetzt = Date.now() 
       return nein;
     }
     const eingabe = codeNorm(code);
-    const passt = eingabe.length === CODE_LAENGE && gleich(codeHash(raum, m.id, p.id, eingabe), String(c.hash || ""));
+    const passt = eingabe.length === CODE_LAENGE && codeHashPasst(c, raum, m.id, p.id, eingabe);
     if (!passt) {
       const fehl = bisherFehl + 1;
       if (fehl >= FEHLVERSUCHE_MAX) {

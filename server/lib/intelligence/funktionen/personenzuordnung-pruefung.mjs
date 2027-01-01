@@ -548,3 +548,199 @@ export function rueckzuordnungPruefen(eingabe) {
     abweichungen: Object.freeze(abweichungen),
   });
 }
+
+const KN_GESUNDHEIT_RE = /\b(?:diagnose|icd[-\s]?10|arbeitsunf[äa]hig\w*|krank(?:heit|meldung|geschrieben|heits\w*)?|erkrankung\w*|fehlzeit\w*|attest|schwanger\w*|mutterschutz|muschg|besch[äa]ftigungsverbot|schwerbehind\w*|gdb|chemotherap\w*|depression\w*|grippe|r[üu]ckenschmerz\w*|reha|kur)\b/i;
+const KN_DIENST_GESUNDHEIT_RE = /(?<![\p{L}])(?:dienst|schicht|dienstart|k[üu]rzel)\s*[:=-]?\s*(?:k|kk|kg|kr|krk|kzh|kkind|kindk|kgg|au|aub|bv|ms|mu|muschg|reha|kur|bem|att|wied)\b/iu;
+const KN_DRITTE_RE = /(?:^|[^\p{L}])(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|Bewohner(?:in)?|Patient(?:in)?|Klient(?:in)?|Angehörige[rn]?)\s+(?:Dr\.\s+)?[A-ZÄÖÜ][\p{L}'’-]+/u;
+const KN_FACHWOERTER = new Set([
+  "aus", "bei", "bis", "das", "dem", "den", "der", "des", "die", "ein", "eine", "einem", "einen", "einer", "eines",
+  "es", "für", "fuer", "im", "in", "laut", "mit", "nach", "ohne", "pro", "über", "ueber", "um", "und", "oder",
+  "von", "vom", "vor", "zu", "zum", "zur", "am", "an", "auf", "als", "ab", "alle", "kein", "keine", "nicht",
+  "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+  "januar", "februar", "märz", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember",
+  "tag", "tage", "woche", "wochen", "monat", "monate", "jahr", "jahre", "stunde", "stunden", "minute", "minuten",
+  "dienst", "dienste", "früh", "frueh", "spät", "spaet", "nacht", "frühdienst", "spätdienst", "nachtdienst",
+  "schicht", "schichten", "frühschicht", "spätschicht", "nachtschicht", "plan", "vorschlag", "entwurf", "hinweis",
+  "ergebnis", "zusammenfassung", "fakten", "regel", "vorgabe", "ruhezeit", "besetzung", "bereich", "wohnbereich",
+  "einheit", "station", "team", "pool", "springer", "pflege", "pflegefachkraft", "hilfskraft",
+  "person", "personen", "mitarbeiter", "mitarbeitende", "leitung", "planung", "ersatz", "kandidat", "vertretung",
+  "betroffen", "statt", "durch", "arbzg", "tvöd", "tvoed", "urlaub", "frei", "soll", "ist", "abwesend",
+]);
+const KN_KONTEXT_WOERTER = new Set(["person", "mitarbeiter", "mitarbeiterin", "kandidat", "kandidatin", "ersatz", "ersatzperson", "vertretung", "statt", "für", "fuer", "bei", "durch"]);
+const KN_WORT_RE = /\p{L}[\p{L}'’-]*/gu;
+const KN_GROSS_RE = /^[\p{Lu}]/u;
+
+function knUnbekannterNameInText(text, erlaubteNamen) {
+  if (typeof text !== "string" || !text.trim()) return false;
+  if (KN_DRITTE_RE.test(text)) return true;
+  const spans = [...erlaubteNamen].map((l) => l.split(" ").filter(Boolean)).filter((sp) => sp.length > 0).sort((a, b) => b.length - a.length);
+  const tokens = [];
+  for (const m of text.matchAll(KN_WORT_RE)) {
+    tokens.push({ wort: m[0], klein: m[0].toLocaleLowerCase("de-DE"), gross: KN_GROSS_RE.test(m[0]) && m[0].length >= 2, start: m.index, ende: m.index + m[0].length });
+  }
+  const nurPlatz = (a, b) => /^[ \t]+$/.test(text.slice(a.ende, b.start));
+  const spanPasst = (i) => {
+    for (const sp of spans) {
+      if (i + sp.length > tokens.length) continue;
+      let ok = true;
+      for (let j = 0; j < sp.length; j += 1) {
+        if (tokens[i + j].klein !== sp[j] || (j > 0 && !nurPlatz(tokens[i + j - 1], tokens[i + j]))) { ok = false; break; }
+      }
+      if (ok) return sp.length;
+    }
+    return 0;
+  };
+  let i = 0;
+  while (i < tokens.length) {
+    const len = spanPasst(i);
+    if (len > 0) {
+      const nach = tokens[i + len];
+      const naechst = tokens[i + len + 1];
+      if (nach && naechst && (nach.klein === "und" || nach.klein === "oder") && naechst.gross && nurPlatz(tokens[i + len - 1], nach) && nurPlatz(nach, naechst)) {
+        if (spanPasst(i + len + 1) === 0 && !KN_FACHWOERTER.has(naechst.klein)) return true;
+      }
+      i += len;
+      continue;
+    }
+    const tok = tokens[i];
+    const nachTok = tokens[i + 1];
+    if (nachTok && KN_KONTEXT_WOERTER.has(tok.klein) && nachTok.gross && /^[ \t:=-]+$/.test(text.slice(tok.ende, nachTok.start))) {
+      if (spanPasst(i + 1) === 0 && !KN_FACHWOERTER.has(nachTok.klein) && !erlaubteNamen.has(nachTok.klein)) return true;
+    }
+    if (tok.klein === "betroffen" && nachTok && nachTok.klein === "ist" && tokens[i + 2] && tokens[i + 2].gross
+      && nurPlatz(tok, nachTok) && nurPlatz(nachTok, tokens[i + 2])) {
+      if (spanPasst(i + 2) === 0 && !KN_FACHWOERTER.has(tokens[i + 2].klein) && !erlaubteNamen.has(tokens[i + 2].klein)) return true;
+    }
+    if (tok.gross && nachTok && nachTok.gross && nurPlatz(tok, nachTok)) {
+      if (!KN_FACHWOERTER.has(tok.klein) && !KN_FACHWOERTER.has(nachTok.klein)) return true;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+/**
+ * Deterministische Prüfung einer Modellantwort im Klarnamen-Modus (KN-1, fail closed):
+ * - Personenbezug ausschließlich über interne `id`-Referenzen in `(raum, betriebId)`
+ * - Keine synthetischen Alias-Kennungen (`P_/E_/O_/D_`)
+ * - Keine Namensnennung ohne exakten Bestandstreffer in `personen`/`einheiten`
+ * - Keine Gesundheitsdaten oder Krankheits-Dienstartkürzel
+ *
+ * @param {{
+ *   kontext: { raum: string, betriebId: string },
+ *   personen: Array<{ id: string, klarname: string, raum: string, betriebId: string }>,
+ *   einheiten?: Array<{ id?: string, name: string }>,
+ *   ausgabeText?: string,
+ *   bausteine?: Array<Record<string, any>>,
+ *   zuordnungen?: Array<{ personId?: string, personAlias?: string, klarname?: string, raum?: string, betriebId?: string }>,
+ * }} eingabe
+ */
+export function klarnamenAntwortPruefen(eingabe) {
+  const fehler = [];
+  const gepruefteZuordnungen = [];
+  const fertig = () => Object.freeze({
+    ok: fehler.length === 0,
+    fehler: Object.freeze(fehler.map((f) => Object.freeze(f))),
+    gepruefteZuordnungen: fehler.length === 0 ? Object.freeze(gepruefteZuordnungen) : Object.freeze([]),
+    nurVorschlag: true,
+    entscheidungsrecht: "mensch",
+  });
+  if (!istEinfachesObjekt(eingabe) || hatVerboteneSchluessel(eingabe)
+    || !istEinfachesObjekt(eingabe.kontext) || hatVerboteneSchluessel(eingabe.kontext)
+    || typeof eingabe.kontext.raum !== "string" || !MANDANT_RE.test(eingabe.kontext.raum)
+    || typeof eingabe.kontext.betriebId !== "string" || !MANDANT_RE.test(eingabe.kontext.betriebId)
+    || !Array.isArray(eingabe.personen)) {
+    fehler.push({ code: "EINGABE_UNGUELTIG", detail: "Eingabe oder Mandantenkontext ungültig." });
+    return fertig();
+  }
+  const { kontext, personen, einheiten = [], ausgabeText = "", bausteine = [], zuordnungen = [] } = eingabe;
+  const pIndex = new Map();
+  const fremdIds = new Set();
+  const erlaubteNamen = new Set();
+  for (const p of personen) {
+    if (!istEinfachesObjekt(p) || hatVerboteneSchluessel(p) || typeof p.id !== "string" || !INTERNE_ID_RE.test(p.id)
+      || typeof p.raum !== "string" || !MANDANT_RE.test(p.raum) || typeof p.betriebId !== "string" || !MANDANT_RE.test(p.betriebId)) {
+      fehler.push({ code: "PERSONENLISTE_UNGUELTIG", detail: "Autoritativer Personendatensatz ungültig." });
+      return fertig();
+    }
+    if (p.raum !== kontext.raum || p.betriebId !== kontext.betriebId) {
+      fremdIds.add(p.id);
+      continue;
+    }
+    if (pIndex.has(p.id)) {
+      fehler.push({ code: "PERSON_ID_DOPPELT", detail: "Interne Personen-ID ist doppelt vergeben." });
+      return fertig();
+    }
+    const name = typeof p.klarname === "string" ? p.klarname.normalize("NFC").replace(/\s+/g, " ").trim() : "";
+    if (name) erlaubteNamen.add(normName(name));
+    pIndex.set(p.id, { id: p.id, klarname: name, raum: p.raum, betriebId: p.betriebId });
+  }
+  if (Array.isArray(einheiten)) {
+    for (const e of einheiten) {
+      if (istEinfachesObjekt(e) && typeof e.name === "string" && e.name.trim()) {
+        erlaubteNamen.add(normName(e.name));
+      }
+    }
+  }
+  for (const z of Array.isArray(zuordnungen) ? zuordnungen : []) {
+    if (!istEinfachesObjekt(z) || hatVerboteneSchluessel(z)) {
+      fehler.push({ code: "ZUORDNUNG_UNGUELTIG", detail: "Zuordnung ist kein einfaches Objekt." });
+      continue;
+    }
+    if (z.personAlias !== undefined && z.personAlias !== null) {
+      fehler.push({ code: "SYNTHETISCHER_ALIAS_VERBOTEN", detail: "Synthetische Alias-Kennungen sind im Klarnamen-Modus unzulässig." });
+      continue;
+    }
+    if (z.raum !== undefined && z.raum !== kontext.raum) {
+      fehler.push({ code: "MANDANT_VERLETZUNG", detail: "Fremder Raum in der Zuordnung." });
+      continue;
+    }
+    if (z.betriebId !== undefined && z.betriebId !== kontext.betriebId) {
+      fehler.push({ code: "MANDANT_VERLETZUNG", detail: "Fremder Betrieb in der Zuordnung." });
+      continue;
+    }
+    if (typeof z.personId !== "string" || !INTERNE_ID_RE.test(z.personId)) {
+      fehler.push({ code: "ID_PFLICHT", detail: "Interne Personen-ID fehlt." });
+      continue;
+    }
+    if (fremdIds.has(z.personId)) {
+      fehler.push({ code: "MANDANT_VERLETZUNG", detail: "Person gehört zu einem anderen Mandanten." });
+      continue;
+    }
+    const person = pIndex.get(z.personId);
+    if (!person) {
+      fehler.push({ code: "PERSON_UNBEKANNT", detail: "Unbekannte Personen-ID." });
+      continue;
+    }
+    if (z.klarname !== undefined && z.klarname !== null
+      && (typeof z.klarname !== "string" || normName(z.klarname) !== normName(person.klarname))) {
+      fehler.push({ code: "NAME_ID_ABWEICHUNG", detail: "Angegebenener Klarname stimmt nicht mit der internen ID überein." });
+      continue;
+    }
+    gepruefteZuordnungen.push(Object.freeze({ personId: person.id, klarname: person.klarname, raum: kontext.raum, betriebId: kontext.betriebId }));
+  }
+  const texteZuPruefen = [];
+  if (typeof ausgabeText === "string" && ausgabeText.length > 0) texteZuPruefen.push(ausgabeText);
+  if (Array.isArray(bausteine)) {
+    for (const b of bausteine) {
+      if (!istEinfachesObjekt(b) || !Array.isArray(b.parameter)) continue;
+      for (const prm of b.parameter) {
+        if (istEinfachesObjekt(prm) && typeof prm.wert === "string") texteZuPruefen.push(prm.wert);
+      }
+    }
+  }
+  for (const t of texteZuPruefen) {
+    if (ALIAS_IM_TEXT_RE.test(t)) {
+      ALIAS_IM_TEXT_RE.lastIndex = 0;
+      fehler.push({ code: "SYNTHETISCHER_ALIAS_VERBOTEN", detail: "Synthetischer Alias in der Antwort unzulässig." });
+    }
+    ALIAS_IM_TEXT_RE.lastIndex = 0;
+    if (KN_GESUNDHEIT_RE.test(t) || KN_DIENST_GESUNDHEIT_RE.test(t)) {
+      fehler.push({ code: "GESUNDHEIT_GESPERRT", detail: "Gesundheitsbezug in der Antwort unzulässig." });
+    }
+    if (knUnbekannterNameInText(t, erlaubteNamen)) {
+      fehler.push({ code: "UNBEKANNTER_NAME", detail: "Antwort enthält einen Namen ohne exakten Bestandstreffer." });
+    }
+  }
+  return fertig();
+}

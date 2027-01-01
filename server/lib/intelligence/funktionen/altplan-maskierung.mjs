@@ -33,7 +33,9 @@
      „externer Weg nicht freigeschaltet“); der lokale Weg braucht es nicht.
    ========================================================================== */
 import { zellText, datumAusZelle, kopfNormalisieren } from "../../import/personen.mjs";
-import { ALTPLAN_SYN, KOPF_SUCHE } from "./altplan-tabelle.mjs";
+import { ALTPLAN_SYN, KOPF_SUCHE, tagMonatOhneJahrLesen, kombiDatumUndWochentag, wochentagAbgleichen } from "./altplan-tabelle.mjs";
+import { norm as bezNorm, abwesend } from "../../bezeichnungen.mjs";
+import { istAbwesenheitsHinweis } from "../../import/altplan-modell.mjs";
 import { fremdtextBloecke, FREMDTEXT_GRENZEN } from "../kapsel.mjs";
 import { leckPruefen } from "../leckpruefung.mjs";
 
@@ -51,7 +53,6 @@ export const F7A_MASKIERUNG_GRENZEN = Object.freeze({
 });
 
 const PERSONENFELDER = Object.freeze(["personalnummer", "vorname", "nachname", "name"]);
-const TAG_OHNE_JAHR = /^(\d{1,2})\.(\d{1,2})\.$/;
 const SYN_ZU_FELD = new Map();
 for (const [feld, synonyme] of Object.entries(ALTPLAN_SYN)) {
   for (const s of synonyme) SYN_ZU_FELD.set(s, feld);
@@ -164,22 +165,43 @@ export function f7aWertMaskieren(wert) {
   return aus.trim();
 }
 
-function feldVon(zelle) {
-  const roh = zellText(zelle);
+function istGesundheitsOderAbwesenheitsZelle(wert) {
+  try {
+    if (typeof wert !== "string") return false;
+    const t = wert.trim();
+    if (!t) return false;
+    return abwesend(bezNorm(t)) || istAbwesenheitsHinweis(t);
+  } catch {
+    return true;
+  }
+}
+
+function feldVonRoh(roh) {
   if (!roh || roh.length > F7A_MASKIERUNG_GRENZEN.kopfZeichen) return null;
   const norm = kopfNormalisieren(roh);
   if (!norm || !SYN_ZU_FELD.has(norm)) return null;
   return { feld: SYN_ZU_FELD.get(norm), norm };
 }
 
-function tagVon(zelle, jahr) {
-  const d = datumAusZelle(zelle);
-  if (d.wert) return { datum: d.wert };
-  const m = TAG_OHNE_JAHR.exec(zellText(zelle));
+function tagVonEinmal(zelle, roh, jahr) {
+  if (zelle && typeof zelle === "object" && zelle.typ === "datum") {
+    const dObj = datumAusZelle(zelle);
+    return dObj.wert ? { datum: dObj.wert, wtKonflikt: false } : null;
+  }
+  if (!roh) return null;
+  const { datumText, wtTxt } = kombiDatumUndWochentag(roh);
+  const pruefeWt = (iso) => {
+    if (!wtTxt) return false;
+    const pr = wochentagAbgleichen(iso, wtTxt);
+    return Boolean(pr && !pr.ok);
+  };
+  const d = datumAusZelle(datumText);
+  if (d.wert) return { datum: d.wert, wtKonflikt: pruefeWt(d.wert) };
+  const m = tagMonatOhneJahrLesen(datumText);
   if (!m) return null;
   if (!jahr) return { ohneJahr: true };
-  const w = datumAusZelle(`${m[1]}.${m[2]}.${jahr}`);
-  return w.wert ? { datum: w.wert } : null;
+  const w = datumAusZelle(`${m.tag}.${m.monat}.${jahr}`);
+  return w.wert ? { datum: w.wert, wtKonflikt: pruefeWt(w.wert) } : null;
 }
 
 function kopfErkennen(tabelle, jahr) {
@@ -193,9 +215,12 @@ function kopfErkennen(tabelle, jahr) {
     const tagDaten = new Set();
     let doppelt = false;
     let ohneJahr = false;
+    let wtKonflikt = false;
     for (let s = 0; s < z.length; s += 1) {
       const zelle = z[s];
-      const f = feldVon(zelle);
+      const istDatumObj = Boolean(zelle && typeof zelle === "object" && zelle.typ === "datum");
+      const roh = istDatumObj ? "" : zellText(zelle);
+      const f = istDatumObj ? null : feldVonRoh(roh);
       if (f) {
         if (felder.has(f.feld)) doppelt = true;
         else {
@@ -203,9 +228,10 @@ function kopfErkennen(tabelle, jahr) {
           spaltenFelder.set(s, f);
         }
       } else {
-        const t = tagVon(zelle, jahr);
+        const t = tagVonEinmal(zelle, roh, jahr);
         if (t && t.ohneJahr) ohneJahr = true;
         else if (t) {
+          if (t.wtKonflikt) wtKonflikt = true;
           tage.add(s);
           tagDaten.add(t.datum);
         }
@@ -215,7 +241,7 @@ function kopfErkennen(tabelle, jahr) {
     const liste = felder.has("datum") && felder.has("kuerzel");
     const matrix = !felder.has("datum") && !felder.has("kuerzel") && (tage.size > 0 || ohneJahr);
     if (!liste && !matrix) continue;
-    if (doppelt || (matrix && (ohneJahr || tagDaten.size !== tage.size))) return null;
+    if (doppelt || (matrix && (ohneJahr || wtKonflikt || tagDaten.size !== tage.size))) return null;
     return { aufbau: liste ? "liste" : "matrix", zeile: i, felder: spaltenFelder, tage: liste ? new Set() : tage };
   }
   return null;
@@ -280,6 +306,8 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
           for (let r = start; r < ende && p.length < nProben; r += 1) {
             const zeile = tabelle[r];
             if (!Array.isArray(zeile) || s >= zeile.length) continue;
+            /* Gesundheits-/Krankheits- und Abwesenheitskürzel (z. B. K, KK, BV, AU) werden nicht einmal als Form-Probe aufgenommen. */
+            if (istGesundheitsOderAbwesenheitsZelle(zeile[s])) continue;
             const m = f7aWertMaskieren(zeile[s]);
             if (m && !p.includes(m)) p.push(m);
           }

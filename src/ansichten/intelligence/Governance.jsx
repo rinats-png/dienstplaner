@@ -19,7 +19,7 @@ export const GOVERNANCE_TEXTE = Object.freeze({
   gewichteAktiv: "Aktive Reihenfolge der weichen Stufen (Betriebseinstellung planerGewichte)", gewichteWerte: "Gespeicherte Werte",
   aenderungen: "Änderungen an den Einstellungen", keine: "Noch keine Änderung protokolliert.",
   an: "an", aus: "aus", gesperrt: "noch nicht freischaltbar", ausloesen: "Auslösen darf", daten: "Datenarten", keineDaten: "keine Betriebsdaten",
-  alias: "Personen nur als Alias, ohne Namen", ohne: "ohne Personenbezug", eingabe: "mit eingegebenem Text",
+  alias: "Personenbezug: Klarnamen bei erfüllten Schutzbedingungen (kein Modelltraining, 7-Tage-Löschfrist, Interactions-API-Speicherung aus, Missbrauchskontrolle ≤ 55 Tage nur bei Google; Gesundheitsdaten ausnahmslos ausgeschlossen)", ohne: "ohne Personenbezug", eingabe: "mit eingegebenem Text",
 });
 const ROLLENNAME = Object.freeze({ leitung: "Leitung", planer: "Planung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat", system: "System" });
 const GEWICHT_NAME = Object.freeze({

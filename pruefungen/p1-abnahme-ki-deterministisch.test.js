@@ -1071,7 +1071,13 @@ describe("W-OP-74 Phase-1 Echtserver- & UI-Integration: 54-F3, 54-F8, 54-F12, 54
     expect(apA.data.status).toBe("ok");
     expect(apA.data.vorschau.zahlen.abwesenheit).toBe(1);
     expect(apA.data.vorschau.nichtZugeordnet.zeilenDoppelt).toEqual([4, 5]);
-    expect(apA.text).not.toMatch(/ZEBRA|krank|Mira|Testfall|100001/i);
+    expect(apA.data.analyse.datenschutzHinweis).toMatch(/^Krankheits- und Gesundheitsdaten \(Art\. 9 DSGVO, inkl\. K\/KK\/BV\/AU\/MS\)/);
+    expect(apA.data.analyse.datenschutzHinweis.replace(/Krankheits-/g, "")).not.toMatch(/ZEBRA|krank|Mira|Testfall|100001/i);
+    const apOhneHinweis = {
+      ...apA.data,
+      analyse: { ...apA.data.analyse, datenschutzHinweis: undefined },
+    };
+    expect(JSON.stringify(apOhneHinweis)).not.toMatch(/ZEBRA|krank|Mira|Testfall|100001/i);
 
     // Mandantentrennung: Personalnummer 100001 aus m-a ist in m-b unbekannt
     const apB = await api(basis, "/api/altplan-vorschau", { methode: "POST", token: tokens.ltB, body: { tabelle: [["Personalnummer", "Datum", "Dienst"], ["100001", deDatum(D_ALT_1), "F"]] } });
@@ -1090,7 +1096,11 @@ describe("W-OP-74 Phase-1 Echtserver- & UI-Integration: 54-F3, 54-F8, 54-F12, 54
     }));
     expect(apHtml).toContain("data-altplan-vorschau");
     expect(apHtml).toContain("Nur Vorschau");
-    expect(apHtml).not.toMatch(/ZEBRA|krank/i);
+    const hinweisMatch = apHtml.match(/<div class="hinweisfeld warn">(Datenschutzhinweis: [^<]*)<\/div>/);
+    expect(hinweisMatch).toBeTruthy();
+    expect(hinweisMatch[1]).toContain("Art. 9 DSGVO");
+    expect(hinweisMatch[1].replace(/Krankheits-/g, "")).not.toMatch(/ZEBRA|krank/i);
+    expect(apHtml.replace(/<div class="hinweisfeld warn">Datenschutzhinweis: [^<]*<\/div>/, "")).not.toMatch(/ZEBRA|krank/i);
   }, 60000);
 
   it("7. CENTRIC_KI_BR_PAUSE (Instanz A: an → BR pausiert alle 4 KI-gesteuerten Wege; Leitung hebt auf)", async () => {

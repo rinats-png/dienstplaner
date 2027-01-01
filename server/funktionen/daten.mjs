@@ -81,12 +81,12 @@ import {
   regelregisterWirksam,
 } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
-import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
+import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, exportVerlaengerungSetzen, genehmigteExportVerlaengerungTage, kuendigungsVorgangId, exportVerlaengerungZugriff, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { exportUebergabePruefen, loeschfreigabePruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pilotRichtlinieLesen } from "../lib/pilot-richtlinie-ablage.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
-import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
+import { vertragsendeFristen, mitnahmeTermine } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { mandantVerzugLesen } from "./zahlungsstatus.mjs";
@@ -7532,7 +7532,16 @@ async function behandeln(req, context, ctx) {
         const hV = await historieLesen(store, raumV, mandantV);
         const buchungen = hV.ok ? hV.kette.map(({ nr, art, am, zu, ab, preisNeu }) => ({ nr, art, am, zu, ab, preisNeu })) : null;
         const zahlungsverzugStatus = await mandantVerzugLesen(store, mandantV, heuteV, { raum: raumV });
-        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), abrechnung: abrechnungPruefen(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, zahlungsverzugStatus, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
+        const genehmigteTageV = genehmigteExportVerlaengerungTage(eV.vertrag);
+        return antwort({
+          buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), abrechnung: abrechnungPruefen(eV.vertrag),
+          erklaerungen, laufzeit, preisankuendigung, zahlung, zahlungsverzugStatus,
+          fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV),
+          kuendigungsVorgangId: kuendigungsVorgangId(eV.vertrag),
+          genehmigteExportVerlaengerungTage: genehmigteTageV,
+          mitnahmeTermine: mitnahmeTermine(eV.vertrag, genehmigteTageV),
+          exportVerlaengerungZugriff: exportVerlaengerungZugriff(eV.vertrag, heuteV),
+        });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_JE_AKTION_V = Object.freeze({
@@ -7541,11 +7550,12 @@ async function behandeln(req, context, ctx) {
         kennungen: ["kaufmaennischeRef", "kundenId", "vertragsId", "am", "vermerk"],
         gruendung: ["gruendungInVorbereitung", "am", "vermerk"],
         richtlinie: ["pilotRichtlinie", "am", "vermerk"],
+        exportverlaengerung: ["tage", "grund", "vorgangId", "am", "vermerk"],
       });
       if (!Object.hasOwn(ERLAUBT_JE_AKTION_V, aktionV)
         || Object.keys(restV).some((k) => !ERLAUBT_JE_AKTION_V[aktionV].includes(k))
         || !kennungV(raumV) || !kennungV(mandantV))
-        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen, gruendung oder richtlinie), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
+        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen, gruendung, richtlinie oder exportverlaengerung), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
       if (qaRaumVer && raumV !== qaRaumVer) {
         await protokoll("schreiben", kV, "abgewiesen", "QA-Raum-Bindung: Vertragsänderung verweigert", wer);
         return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
@@ -7585,6 +7595,17 @@ async function behandeln(req, context, ctx) {
             heute: heuteV,
             durch,
             vermerk: restV.vermerk,
+          });
+        }
+        if (aktionV === "exportverlaengerung") {
+          return exportVerlaengerungSetzen(alt, {
+            tage: restV.tage,
+            grund: restV.grund,
+            ...(Object.hasOwn(restV, "vorgangId") ? { vorgangId: restV.vorgangId } : {}),
+            am: restV.am === undefined ? heuteV : restV.am,
+            heute: heuteV,
+            durch,
+            ...(Object.hasOwn(restV, "vermerk") ? { vermerk: restV.vermerk } : {}),
           });
         }
         return gruendungSetzen(alt, {
@@ -7649,9 +7670,19 @@ async function behandeln(req, context, ctx) {
             ? `Vertragsdaten gruendung · aktiv=${ergV.vertrag.gruendungInVorbereitung === true}`
             : aktionV === "richtlinie"
               ? "Vertragsdaten richtlinie · aktualisiert"
-              : `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`;
+              : aktionV === "exportverlaengerung"
+                ? `Vertragsdaten exportverlaengerung · tage=${ergV.exportVerlaengerung ? ergV.exportVerlaengerung.tage : 0}`
+                : `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`;
         await protokoll("schreiben", kV, "erfolg", spurV, wer);
-        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag), fristen: vertragsendeFristen(ergV.vertrag.vertragsendeAm, heuteV) });
+        const genehmigteTageErgV = genehmigteExportVerlaengerungTage(ergV.vertrag);
+        return antwort({
+          ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag),
+          fristen: vertragsendeFristen(ergV.vertrag.vertragsendeAm, heuteV),
+          kuendigungsVorgangId: kuendigungsVorgangId(ergV.vertrag),
+          genehmigteExportVerlaengerungTage: genehmigteTageErgV,
+          mitnahmeTermine: mitnahmeTermine(ergV.vertrag, genehmigteTageErgV),
+          exportVerlaengerungZugriff: exportVerlaengerungZugriff(ergV.vertrag, heuteV),
+        });
       });
     }
 

@@ -184,6 +184,7 @@ export const INVENTAR = {
   "/zustellung/mailbestaetigung/anfordern": ["mailbestaetigung.test.js"],   // E-9: nur eigene Adresse, Kontingente
   "/zustellung/mailbestaetigung/bestaetigen": ["mailbestaetigung.test.js"], // E-9: Code einmalig, nur dieselbe Person
   "/zustellung/status": ["mail-push-handler.test.js", "zustellung-rechte.mjs"],   // WP-30, eigener Zustellstatus
+  "/zustellung/vertragsbenachrichtigungen": ["gruppe-g-rest.test.js"],   // BE-18/19: GET rein lesend, Betreiber + 2FA (ohne Demo), Schalter CENTRIC_VERTRAGSDATEN aus 404
   "/lage": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js", "nr32-lage-weg.test.js"],
   "/starten": ["starten.test.js", "si-p5-sonden.test.js"],
   "/starten/neu": ["starten.test.js", "si-p5-sonden.test.js"],
