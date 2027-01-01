@@ -181,8 +181,10 @@ export function einheitAm(p, d) {
   }
   return t ? t.einheitId : null;
 }
-/** Bundesland eines Standorts — ältere Bestände nennen das Feld „land" (lokal, um den Importzyklus über geo.mjs/zeiterfassung.mjs zu vermeiden). */
-const standortBundeslandLokal = (st) => (st && (st.bundesland || st.land)) || null;
+/** Bundesland eines Standorts (lokal, um den Importzyklus über geo.mjs/zeiterfassung.mjs zu vermeiden). Bewusst nur `bundesland`: die Planung rechnet
+    unverändert wie vor W40 (pruefungen/pr809-abschnittsplanung.test.js, Standorte mit abweichendem Altfeld `land`); die Rückfallstufe auf `land`
+    bleibt der Anzeige in geo.mjs vorbehalten. */
+const standortBundeslandLokal = (st) => (st && st.bundesland) || null;
 /** Bundesland einer Einheit — Betriebe mit mehreren Standorten rechnen sonst falsch. */
 export function landFuerEinheit(m, einheitId) {
   const e = findeNachId(m.einheiten, einheitId);

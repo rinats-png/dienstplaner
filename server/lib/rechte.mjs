@@ -702,7 +702,12 @@ export function eigenesZusammen(alt, geschickt, ich) {
   if (hat("erfassung")) aus.erfassung = erfassungZusammen(alt, geschickt.erfassung, ich).erfassung;
   if (hat("wuensche")) aus.wuensche = eigeneEintraege(alt.wuensche, geschickt.wuensche, ich);
   if (hat("einspruenge")) aus.einspruenge = eigeneEintraege(alt.einspruenge, ohneEinsatzEinspruenge(alt, geschickt.einspruenge, ich), ich);
-  if (hat("ansichten")) aus.ansichten = eigeneEintraege(alt.ansichten, geschickt.ansichten, ich);
+  if (hat("ansichten")) {
+    /* SI-11: Altbestand ohne Listenform (z. B. `{}`) bleibt unverändert, solange der Schreibweg nichts Eigenes beiträgt
+       (pruefungen/wp48-rundweg.test.js: GET → unverändert zurück ist wirkungslos). */
+    const ansichtenNeu = eigeneEintraege(alt.ansichten, geschickt.ansichten, ich);
+    if (Array.isArray(alt.ansichten) || ansichtenNeu.length > 0) aus.ansichten = ansichtenNeu;
+  }
   if (hat("anfragen")) aus.anfragen = anfragenZusammen(alt.anfragen, geschickt.anfragen, ich, alt.personen);
   if (hat("nachrichten")) aus.nachrichten = nachrichtenZusammen(alt.nachrichten, geschickt.nachrichten, ich);
   if (hat("ausschreibungen")) aus.ausschreibungen = ausschreibungenZusammen(alt.ausschreibungen, geschickt.ausschreibungen, ich);
