@@ -87,7 +87,7 @@ import { GatewayFehler, RUECKFALL_TEXTE } from "./codes.mjs";
 import { kanonisch } from "./kanonisch.mjs";
 import { fingerprintBilden, paketHash } from "./ergebnis.mjs";
 import { alarmeBerechnen, ALARMSTUFE } from "./alarme.mjs";
-import { namenspolitikPruefen, klarnamenPolitikPruefen } from "./namenspolitik.mjs";
+import { namenspolitikPruefen, klarnamenPolitikPruefen, klarnamenUebermittlungPruefen, klarnamenZuordnungPruefen } from "./namenspolitik.mjs";
 import { registryPruefen } from "./registry.mjs";
 import { schluesselbundPruefen } from "./schluessel.mjs";
 
@@ -170,6 +170,7 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   rueckbuchungBeiTechnischemFehler?: boolean,
  *   namenspolitik?: unknown,                 // G18: ohne gültige Politik keine Freitext-Funktion
  *   klarnamenPolitik?: unknown,              // opt-in Duale Klarnamen-ID-Politik (`np-kn-1`); Standard bleibt `pseudonym`
+ *   klarnamenUebermittlung?: Record<string, unknown>, // KN-1: Vertrags-/Übermittlungsnachweis (`klarnamenUebermittlungPruefen`); erst damit wird modus="klarnamen" aktiv
  *   klarnamenGate?: (info: { funktion: string, betriebHash: string, raumRef: string, enthaeltKlarnamen: true }) => boolean | { erlaubt: boolean } | Promise<boolean | { erlaubt: boolean }>, // opt-in Pause-Gate (z. B. 7-Tage-Regelfrist / 55-Tage-Ausnahme der KI-Löschkontrolle)
  *   zeiten?: Partial<typeof ZEITEN_VORGABE>,
  *   jetzt?: () => number,
@@ -220,8 +221,25 @@ export function erzeugeGateway(o) {
   const katalog = o.bausteinKatalog || {};
   /* G18: eine übergebene, aber ungültige Namenspolitik ist ein Konfigurationsfehler (N2). */
   const namenspolitik = o.namenspolitik === undefined ? null : namenspolitikPruefen(o.namenspolitik);
-  /* Opt-in Klarnamen-ID-Politik (`np-kn-1`): das `pseudonym`-Profil bleibt unverändert Standard. */
+  /* Opt-in Klarnamen-ID-Politik (`np-kn-1`): Klarnamen-Modus (`modus: "klarnamen"`)
+     startet strikt NUR bei gültiger `klarnamenPolitik` UND bestandenem `klarnamenUebermittlungPruefen`. */
   const klarnamenPolitik = o.klarnamenPolitik === undefined ? null : klarnamenPolitikPruefen(o.klarnamenPolitik);
+  let klarnamenUebermittlung = null;
+  if (o.klarnamenUebermittlung !== undefined) {
+    if (!o.klarnamenUebermittlung || typeof o.klarnamenUebermittlung !== "object"
+      || Array.isArray(o.klarnamenUebermittlung)
+      || Object.getPrototypeOf(o.klarnamenUebermittlung) !== Object.prototype
+      || !klarnamenPolitik) {
+      throw new KiFehler("KI_INTERN", "Klarnamen-Übermittlung ohne gültige Klarnamen-ID-Politik.");
+    }
+    const kopie = Object.freeze({ ...o.klarnamenUebermittlung });
+    const ueberPruef = klarnamenUebermittlungPruefen({ politik: klarnamenPolitik, ...kopie });
+    if (!ueberPruef.ok) {
+      throw new KiFehler("KI_INTERN", "Klarnamen-Übermittlung nicht zulässig.");
+    }
+    klarnamenUebermittlung = kopie;
+  }
+  const nutztKlarnamen = !!(klarnamenPolitik && klarnamenUebermittlung);
   if (o.klarnamenGate !== undefined && (typeof o.klarnamenGate !== "function" || !klarnamenPolitik)) {
     throw new KiFehler("KI_INTERN", "Klarnamen-Gate ohne gültige Klarnamen-ID-Politik.");
   }
@@ -420,6 +438,10 @@ export function erzeugeGateway(o) {
     /* G12: Notschalter und Pausierung gelten auch WÄHREND eines Vorgangs — vor jeder Stufe, jedem
        Anbieterversuch und vor der Rückgabe wird neu geprüft; „aus“ bricht mit KI_AUS/KI_PAUSIERT ab. */
     const klarnamenFrei = async () => {
+      if (nutztKlarnamen) {
+        const knPruef = klarnamenUebermittlungPruefen({ politik: klarnamenPolitik, ...klarnamenUebermittlung });
+        if (!knPruef.ok) return false;
+      }
       if (!klarnamenGate) return true;
       let frei = false;
       let frist;
@@ -527,13 +549,24 @@ export function erzeugeGateway(o) {
     const stopp = new AbortController();
     let takt = null;
     try {
-      /* 7 — Faktenpaket (eine Bestandsmomentaufnahme für Paket, Sperrliste und Rückübersetzung). */
-      const { paket, aliasKarte } = await faktenpaketBilden({
+      /* 7 — Faktenpaket (eine Bestandsmomentaufnahme für Paket, Sperrliste und Rückübersetzung bzw. Klarnamen-Index). */
+      const { paket, aliasKarte, personenIndex } = await faktenpaketBilden({
         sitzung, ladeBestand: lade, funktion: anfrage.funktion, eingabe: anfrage.eingabe, bezug: anfrage.bezug, kontext: speicher ? `k${createHash("sha256").update(kanonisch([anfrage.funktion, anfrage.eingabe, anfrage.bezug ?? null])).digest("hex").slice(0, 40)}` : auftragId,
-        aliasSchluessel: bund.aliasSchluessel(), versionen: o.versionen, faktenquelle: o.faktenquelle, modellOrt: anbieter.modellOrt,
+        aliasSchluessel: nutztKlarnamen ? undefined : bund.aliasSchluessel(), versionen: o.versionen, faktenquelle: o.faktenquelle, modellOrt: anbieter.modellOrt,
+        modus: nutztKlarnamen ? "klarnamen" : "alias",
         audit: (e) => { if (e && e.art === "ki.faktenpaket.verworfen") { gemeldet = true; audit.melden({ art: "ki.abgelehnt",
           funktion: anfrage.funktion, rolle: sitzung.rolle, ergebnis: "KI_LECK", kategorien: e.kategorien, betrieb: betriebId }); } },
       });
+      if (nutztKlarnamen) {
+        const aktBetriebId = String(bestand.mandanten[idx].id);
+        if (!paket || paket.namensModus !== "klarnamen" || !personenIndex
+          || personenIndex.raum !== sitzung.bestand || personenIndex.betriebId !== aktBetriebId
+          || !klarnamenZuordnungPruefen(personenIndex.personen, personenIndex.personen).ok) {
+          gemeldet = true;
+          abgelehnt(sitzung, anfrage.funktion, "KI_LECK", "klarnamen_index");
+          throw new KiFehler("KI_LECK", "Das Faktenpaket wurde verworfen (Datenschutzprüfung).");
+        }
+      }
 
       /* 8 — Größe: Kontingent auf die wirkliche Klasse anheben. */
       /* L-30b: echte Obergrenze (UTF-8-Bytes des Pakets samt Fremdtext + fester Zuschlag für System/Schema), keine Schätzung. */
@@ -583,11 +616,10 @@ export function erzeugeGateway(o) {
       const sperrliste = sperrlisteBilden(bestand.mandanten[idx], { raum: sitzung.bestand });
       const kapsel = paket.fremdtext ? kapselnFuerPrompt(paket.fremdtext) : null;
 
-      /* I14: Decision Fingerprint und Ergebnis-Speicher. Ein Treffer ersetzt den Anbieteraufruf, wird aber nochmals
-         vom Prüfer geprüft (Sperrliste und Alias können sich geändert haben); fällt er durch, wird er verworfen. */
+      /* I14: Decision Fingerprint und Ergebnis-Speicher (nur im Alias-Modus — keine Klarnamen im 30-Tage-Cache). */
       let fp = null;
       let treffer = false;
-      if (speicher) {
+      if (speicher && !nutztKlarnamen) {
         try {
           fp = fingerprintBilden({ raum: sitzung.bestand, betriebId: String(bestand.mandanten[idx].id), funktion: anfrage.funktion, paketHash: paketHash(paket),
             regelwerk: `${o.versionen.regelstand}|${o.versionen.tarifstand}`, engine: o.versionen.engine, prompt: o.kiVersionen.prompt, schema: SCHEMA_VERSION,
@@ -858,7 +890,7 @@ export function erzeugeGateway(o) {
 
       /* I14: geprüfte Antwort speichern (zweite Schranke: Leck-Prüfung beim Schreiben) und Decision Context anlegen. */
       let ctxId = null;
-      if (ergebnis && speicher && fp) {
+      if (ergebnis && speicher && fp && !nutztKlarnamen) {
         if (!treffer) await speicher.schreiben({ raum: sitzung.bestand, fingerprint: fp, funktion: anfrage.funktion, ergebnis, sperrliste });
         ctxId = await speicher.kontextSchreiben({ raum: sitzung.bestand, betriebId: String(bestand.mandanten[idx].id), rolle: sitzung.rolle, funktion: anfrage.funktion, fingerprint: fp,
           versionen: { ...o.versionen, ...o.kiVersionen, schema: SCHEMA_VERSION }, stufen: treffer || !stufeErreicht ? [] : [stufeErreicht], pruefCodes: [], treffer, paket });
@@ -891,14 +923,28 @@ export function erzeugeGateway(o) {
           rueckfall: { code, text: RUECKFALL_TEXTE[code] } });
       }
 
-      /* 12 — Rückübersetzung erst NACH der Prüfung; danach erneut das Antwort-Schema. */
+      /* 12 — Im Alias-Modus Rückübersetzung nach Prüfung; im Klarnamen-Modus direkte ID-/Mandantenprüfung ohne Rückübersetzungsarchitektur. */
       let uebersetzt;
-      try {
-        uebersetzt = rueckuebersetzen({ ergebnis, karte: aliasKarte, sitzung, funktion: anfrage.funktion, bestand });
-      } catch {
-        ende("KI_PRUEFER");
-        return antwortPruefen({ status: "rueckfall", auftragId, kennzeichnung: kennzeichnung(false),
-          rueckfall: { code: "KI_PRUEFER", text: RUECKFALL_TEXTE.KI_PRUEFER } });
+      if (nutztKlarnamen) {
+        const aktBetrieb = bestand.mandanten[idx];
+        const mandantOk = !!personenIndex && !!aktBetrieb
+          && personenIndex.raum === sitzung.bestand
+          && personenIndex.betriebId === String(aktBetrieb.id)
+          && klarnamenZuordnungPruefen(personenIndex.personen, []).ok === true;
+        if (!rolleDarf(eintrag, sitzung.rolle) || !mandantOk) {
+          ende("KI_PRUEFER");
+          return antwortPruefen({ status: "rueckfall", auftragId, kennzeichnung: kennzeichnung(false),
+            rueckfall: { code: "KI_PRUEFER", text: RUECKFALL_TEXTE.KI_PRUEFER } });
+        }
+        uebersetzt = ergebnis;
+      } else {
+        try {
+          uebersetzt = rueckuebersetzen({ ergebnis, karte: aliasKarte, sitzung, funktion: anfrage.funktion, bestand });
+        } catch {
+          ende("KI_PRUEFER");
+          return antwortPruefen({ status: "rueckfall", auftragId, kennzeichnung: kennzeichnung(false),
+            rueckfall: { code: "KI_PRUEFER", text: RUECKFALL_TEXTE.KI_PRUEFER } });
+        }
       }
       const fertig = { status: "fertig", auftragId, kennzeichnung: kennzeichnung(true), ergebnis: uebersetzt, ...(ctxId ? { ctxId } : {}) };
       const v = pruefeAntwort(fertig);

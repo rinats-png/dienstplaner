@@ -35,7 +35,7 @@ export function kiAnbieterGrundsatz(status) {
     if (status.euDatenresidenz === true && typeof status.region === "string" && status.region) {
       return `Optionale KI-Textfunktionen nutzen den freigegebenen externen Anbieter Google Gemini (EU-Datenresidenz, Region ${status.region}); ohne Betriebs- und Funktionsfreigabe findet kein Abruf statt.`;
     }
-    return "Optionale KI-Textfunktionen nutzen den freigegebenen externen Anbieter Google Gemini (global, ausschließlich pseudonymisiert ohne Klarnamen); ohne Betriebs- und Funktionsfreigabe findet kein Abruf statt.";
+    return "Optionale KI-Textfunktionen nutzen den freigegebenen externen Anbieter Google Gemini (global, mit Klarnamen nur bei erfüllten Schutzbedingungen: kein Modelltraining, 7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg, Interactions-API-Speicherung aus [nur generateContent, kein store], Missbrauchskontrolle ≤ 55 Tage nur bei Google; Gesundheitsdaten ausnahmslos ausgeschlossen); ohne Betriebs- und Funktionsfreigabe findet kein Abruf statt.";
   }
   return GRUNDSATZ_KI_ANBIETER_AUS;
 }
