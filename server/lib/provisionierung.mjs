@@ -101,6 +101,7 @@ import { BRANCHEN } from "./branchen.mjs";
 import { pilotAktiv, pilotNachServerregel } from "./paketstand.mjs";
 import { AKTUELLE_PREISVERSION, datumGueltig, pilotVertragsbeginn, pilotrabattZulaessig, preisversion } from "./preise.mjs";
 import { pilotNummernDoppeltGlobal } from "./intelligence-buchung.mjs";
+import { pilotBudgetEinmaligInitialisieren } from "./intelligence/monitoring/pilot-budget.mjs";
 
 const TAG_MS = 86400000;
 
@@ -614,6 +615,7 @@ export async function pilotStartVerknuepfen(store, opt) {
     return { ok: false, grund: "pilotnummer-ungueltig" };
   }
 
+  let pilotBudgetInitDaten = null;
   const ausfuehren = () => unterRaumsperre(raum, async () => {
     const gelesen = await bestandLesenStreng(store, raum);
     if (!gelesen || !gelesen.bestand || !Array.isArray(gelesen.bestand.mandanten)) {
@@ -686,6 +688,14 @@ export async function pilotStartVerknuepfen(store, opt) {
     neuMandanten[idx] = { ...m, preisgestaltung: pgMitPilot };
     const neuBestand = { ...gelesen.bestand, mandanten: neuMandanten };
     await bestandSchreiben(store, raum, neuBestand, { durch });
+    const endeDatum = new Date(`${seit}T00:00:00Z`);
+    endeDatum.setUTCDate(endeDatum.getUTCDate() + Math.max(0, effPilotTage - 1));
+    pilotBudgetInitDaten = {
+      raum,
+      mandantId: String(mandantId),
+      unternehmensName: typeof m.name === "string" ? m.name : "",
+      pilotEnde: endeDatum.toISOString().slice(0, 10),
+    };
     return {
       ok: true,
       bereitsGestartet: false,
@@ -699,7 +709,27 @@ export async function pilotStartVerknuepfen(store, opt) {
     };
   });
 
-  return mitNummer ? unterRaumsperre("@pilotnummern", ausfuehren) : ausfuehren();
+  const ergebnis = await (mitNummer ? unterRaumsperre("@pilotnummern", ausfuehren) : ausfuehren());
+  if (ergebnis && ergebnis.ok === true && ergebnis.bereitsGestartet === false && pilotBudgetInitDaten) {
+    try {
+      await pilotBudgetEinmaligInitialisieren(store, {
+        raum: pilotBudgetInitDaten.raum,
+        mandantId: pilotBudgetInitDaten.mandantId,
+        unternehmensName: pilotBudgetInitDaten.unternehmensName,
+        pilotNummer: ergebnis.pilotNummer,
+        pilotBeginn: ergebnis.seit,
+        pilotEnde: pilotBudgetInitDaten.pilotEnde,
+        preisversion: versionId,
+        vertragsfassung: null,
+        kategorie: "pilot",
+        demo: false,
+        durch: von.trim(),
+      });
+    } catch {
+      /* Nicht-fataler Schutz: Pilotstart bleibt erhalten; Budget-Initialisierung ist idempotent nachholbar. */
+    }
+  }
+  return ergebnis;
 }
 
 /**
