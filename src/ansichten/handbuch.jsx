@@ -8,7 +8,7 @@ import { Fortschritt, Checkliste, Erklaerkasten } from "../gestalt/bausteine.jsx
 import { Seitenkarte, Hinweisband } from "../gestalt/ansichten.jsx";
 import { _handbuch, handbuchAbschnitte, handbuchKapitel, handbuchLaden } from "../lib/handbuch.js";
 import { HandbuchKacheln, HandbuchForm } from "../komponenten/uebersichten-3.jsx";
-
+import { oeffenbar } from "../komponenten/hilfe-regel.jsx";
 
 /* ==========================================================================
    HANDBUCHANSICHT
@@ -113,7 +113,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
 
         {a.merke && <Erklaerkasten style={{ fontSize: 13.5, lineHeight: 1.6 }}>{a.merke}</Erklaerkasten>}
 
-        {(kapZiel || a.ziel) && !suche && (
+        {oeffenbar(kapZiel || a.ziel, sitz) && !suche && (
           <div style={{ marginTop: 16 }}>
             <Btn size="sm" onClick={() => gehZu(kapZiel || a.ziel)}>Dorthin wechseln</Btn>
           </div>)}
