@@ -344,7 +344,10 @@ export async function abarbeiten(speicher, inhaber, senden, { jetzt = () => Date
       if (beiQuittung) { try { beiQuittung(neu, d); } catch { /* Anzeige darf das Senden nicht stören */ } }
     } else if (art === "endgueltig") {
       const grund = (r.daten && (r.daten.text || r.daten.fehler)) || `Abgelehnt (Status ${r.status}).`;
-      await speicher.setzen({ ...ohneHinweise(versuch), koord: null, positionGrund: null, zustand: "abgelehnt", fehler: { grund: String(grund), code: (r.daten && r.daten.code) || null, status: r.status } });
+      const fehler = { grund: String(grund), code: (r.daten && r.daten.code) || null, status: r.status };
+      if (r.status === 409 && fehler.code === "MONAT_ABGESCHLOSSEN" && r.daten.lohnexportiert === true)
+        fehler.lohnexportiert = true;
+      await speicher.setzen({ ...ohneHinweise(versuch), koord: null, positionGrund: null, zustand: "abgelehnt", fehler });
       ergebnisse[ev.id] = { art: "abgelehnt", grund: String(grund) };
     } else if (art === "halt") {
       /* Der Versuch zählt nicht: Es lag an der Sitzung, nicht am Ereignis. */
@@ -406,10 +409,16 @@ export async function abmeldenAufraeumen(
   return wartend;
 }
 
+/** Ein geschlossener Monat kann wieder geöffnet werden, außer nach bestätigtem Lohnexport. */
+export function erneutMoeglich(ev) {
+  const f = ev?.fehler;
+  return ev?.zustand === "abgelehnt" && !(f?.status === 409 && f.code === "MONAT_ABGESCHLOSSEN" && f.lohnexportiert === true);
+}
+
 /** Ein abgelehntes Ereignis noch einmal senden lassen (ausdrücklich). */
 export async function erneutSenden(speicher, id, inhaber) {
   const ev = (await speicher.alle()).find((e) => e.id === id && e.inhaber === inhaber);
-  if (!ev || ev.zustand !== "abgelehnt") return false;
+  if (!erneutMoeglich(ev)) return false;
   await speicher.setzen({ ...ev, zustand: "wartet", naechsterVersuchAm: 0, fehler: null });
   return true;
 }

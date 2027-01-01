@@ -4,6 +4,7 @@ import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { pufferZustandText } from "../stempelvorgang.js";
+import { erneutMoeglich } from "../stempelpuffer.js";
 import { zeitPlausibilitaetGemeldet, PLAUS_INFO_TITEL, PLAUS_INFO_TEXT } from "../lib/zeit-hinweise.js";
 import { Btn } from "../ui/bausteine.jsx";
 
@@ -69,7 +70,7 @@ function PufferListe({ akt, liste, dauerhaft = true }) {
     setFehler(null);
     try {
       Promise.resolve(fn())
-        .then((ok) => { if (ok === false) setFehler("Dieser Stempel ist nicht mehr verfügbar. Bitte lade die Ansicht neu."); })
+        .then((ok) => { if (ok === false) setFehler("Diese Aktion ist für den Stempel nicht mehr möglich. Bitte lade die Ansicht neu."); })
         .catch((e) => setFehler(String((e && e.message) || "Die Aktion konnte nicht ausgeführt werden.")));
     } catch (e) {
       setFehler(String((e && e.message) || "Die Aktion konnte nicht ausgeführt werden."));
@@ -84,7 +85,7 @@ function PufferListe({ akt, liste, dauerhaft = true }) {
         return (<div key={ev.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "3px 0", ...NUM }}>
           <span>{ev.art === "start" ? "Beginn" : "Ende"} {zeit}</span>
           <span style={{ color: ton, fontWeight: 600 }}>{pufferZustandText(ev)}</span>
-          {ev.zustand === "abgelehnt" && <Btn size="sm" kind="quiet" onClick={() => aktion(() => akt.stempelErneut(ev.id))}>Erneut senden</Btn>}
+          {erneutMoeglich(ev) && <Btn size="sm" kind="quiet" onClick={() => aktion(() => akt.stempelErneut(ev.id))}>Erneut senden</Btn>}
           {ev.zustand !== "wartet" && <Btn size="sm" kind="quiet" onClick={() => aktion(() => akt.stempelVerwerfen(ev.id))}>Zur Kenntnis</Btn>}
         </div>);
       })}
