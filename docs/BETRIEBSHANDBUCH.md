@@ -2006,7 +2006,7 @@ Neustart verwirft sie, übernommen ist dann nichts. Rücknahme-Datensätze liege
 ### 12.8 Bankanbindung (W12-KONFIG, Vorgabe: `aus` — harte Code-Sperren geschlossen)
 
 Die optionale Bankanbindung (`server/lib/bank/bank-konfig.mjs`) bleibt im Standard strikt auf `aus` (fail-closed).
-**Wichtig:** Alle vier harten Code-Sperren bleiben unverändert geschlossen (`LIVE_ZAHLUNG_FREIGEGEBEN=false`, `SEPA_AUTO_EINZUG_ERLAUBT=false`, `BUCHUNG_AKTIV=false`, `SELBSTBUCHUNG_FREIGEGEBEN=false`). Umgebungsvariablen können keine dieser Sperren öffnen — auch `CENTRIC_BANK_MODUS=produktiv` schlägt fail-closed fehl, solange eine Sperre `false` ist. Keine echten Kennungen, IBANs, Gläubiger-IDs oder Schlüssel im Repository ablegen.
+**Wichtig:** Alle vier Zahlungs-/Buchungssperren (`LIVE_ZAHLUNG_FREIGEGEBEN`, `SEPA_AUTO_EINZUG_ERLAUBT`, `BUCHUNG_AKTIV`, `SELBSTBUCHUNG_FREIGEGEBEN`) stehen im Fail-Closed-Standard unverändert auf `false` und werden zentral über `server/lib/betreiber-freigaben.mjs` dynamisch zur Laufzeit ausgewertet (Rangfolge: Not-Aus → Betreiber-Snapshot → Umgebungsvariable → Default `false`; siehe Abschnitt 13.3). Auch `CENTRIC_BANK_MODUS=produktiv` schlägt fail-closed fehl, solange die zugehörige Freigabe `false` ist oder der Not-Aus greift. Keine echten Kennungen, IBANs, Gläubiger-IDs oder Schlüssel im Repository ablegen.
 
 | Variable | Vorgabe | Wirkung |
 |---|---|---|
@@ -2034,7 +2034,7 @@ Die optionale Bankanbindung (`server/lib/bank/bank-konfig.mjs`) bleibt im Standa
 **Aktivierungsschritte für den Betreiber (erst nach Abschluss aller 8 bankseitigen Voraussetzungen):**
 1. Alle Punkte aus `bankAnschlussVoraussetzungen()` bankseitig bestätigen lassen (Kontoeröffnung GRENKE Business Einzelunternehmen, Bundesbank Gläubiger-ID, EBICS-3.0-Freischaltung samt Host-URL/HostID/PartnerID/UserID, INI/HIA/H3K-Schlüsselinitialisierung inkl. Freigabebrief, VEU-Unterschriftsklasse, Datei-/Betragslimits, `camt.054`-Einzelauflösung von Sammelgutschriften, FinTS-Fallback-Bestätigung).
 2. Werte ausschließlich in der Server-`.env` (Rechte 600, nie im Repo) hinterlegen und zuerst mit `CENTRIC_BANK_MODUS=test` über `bankKonfigAusUmgebung()` prüfen.
-3. Vor einem Produktivbetrieb müssen alle vier harten Code-Sperren (`LIVE_ZAHLUNG_FREIGEGEBEN`, `SEPA_AUTO_EINZUG_ERLAUBT`, `BUCHUNG_AKTIV`, `SELBSTBUCHUNG_FREIGEGEBEN`) per eigenständiger Betreiberfreigabe und Code-Release bewusst geöffnet werden; Umgebungsvariablen allein reichen niemals aus.
+3. Vor einem Produktivbetrieb müssen alle vier Freigabeschalter (`LIVE_ZAHLUNG_FREIGEGEBEN`, `SEPA_AUTO_EINZUG_ERLAUBT`, `BUCHUNG_AKTIV`, `SELBSTBUCHUNG_FREIGEGEBEN`) bewusst und mit dokumentierter Begründung über das zentrale 2FA-Freigabemodul (`/api/betreiber/freigaben`, Abschnitt 13.3) oder explizite Umgebungskonfiguration freigegeben werden; alle Defaults bleiben fail-closed `false`.
 
 ## 13. Track B: Rechnungsautomatisierung & Excel-V4-Ablösung (W-R01 bis W-R24)
 
@@ -2056,30 +2056,35 @@ Modul: `server/lib/abrechnung/excel-v4-import.mjs` hinter `POST /api/abrechnung/
 - **Dublettenschutz & Idempotenz:** Prüfung gegen Bestand und innerhalb des Batches anhand `mandantId`, `kundenNummer`, `name_plz`, `vertragId` und `angebotId`; widersprüchliche `mandantId`-Verknüpfungen brechen fail-closed mit `422 EXCEL_REFERENZ_UNGUELTIG` ab. Wiederholter Aufruf für eine bereits übernommene Vorschau (`uebernommen === true`) liefert idempotent `ausgefuehrt: false`, `bereitsUebernommen: true`.
 - **Byte-Budget & Aufbewahrung/TTL:** HTTP-Routenlimit `EXCEL_IMPORT_MAX_BYTES = 1 MiB` JSON-Rumpf (Client-seitiges Rohdatei-Limit `.xlsx` max. `740 KiB` wegen Base64-Overhead; Bibliotheksgrenzen: `MAX_XLSX_BYTES = 16 MiB`, `MAX_ZIP_ENTRIES = 256`, `MAX_ENTRY_DECOMPRESSED_BYTES = 16 MiB`, `MAX_TOTAL_DECOMPRESSED_BYTES = 64 MiB`, `MAX_COMPRESSION_RATIO = 100`). Für `abrechnung:excel-vorschauen` gelten `MAX_IMPORT_VORSCHAUEN = 20`, eine Ablauf-TTL `IMPORT_VORSCHAU_TTL_MS = 24 h` sowie ein Serialisierungs-Byte-Budget `IMPORT_VORSCHAU_MAX_BYTES = 400 KiB` (abgelaufene bzw. älteste Einträge werden verdrängt). Davon getrennt gilt im Rechnungslauf-Scheduler (`server/lib/abrechnung/rechnungslauf-planer.mjs`) die Lease-TTL `RECHNUNGSLAUF_LEASE_TTL_MS = 10 Minuten` (`Europe/Berlin`, max. `12` Nachholmonate).
 
-### 13.3 Kommerzielle Schutzschalter (Quelltext-Sperren & `.env`-Vorgabe)
+### 13.3 Zentrale Betreiber-Freigabeschalter (dynamisch, Fail-Closed)
 
-Sechs der sieben Konstanten unten sind reine Quelltext-Sperren (nicht über `.env` schaltbar; Öffnung nur per eigenständigem Code-Release nach persönlicher Betreiberfreigabe). `SELBSTBUCHUNG_FREIGEGEBEN` steht im Quelltext ebenfalls auf `false`, wird aber in `selbstbuchungFreigegeben()` (`server/lib/selbstbuchung.mjs`) zusätzlich durch `CENTRIC_SELBSTBUCHUNG_FREIGABE === "true"` gegated (in `docs/acc45/RELEASE-SCHALTER.json` als `schalter-aus` klassifiziert, in Produktion ungesetzt). Alle 7 Sperren sind unter `kommerzielle_quelltext_sperren` dokumentiert.
+Alle 13 kommerziellen, zahlungsbezogenen und rechtlichen Freigabeschalter werden zentral über `server/lib/betreiber-freigaben.mjs` dynamisch zur Laufzeit ausgewertet — mit unverändertem Fail-Closed-Default (`false` bzw. `null`, keine erfundenen Freigaben). Der globale Snapshot (`globalThis.__CENTRIC_BETREIBER_FREIGABEN__`) wird beim Serverstart sowie bei jedem Aufruf von `GET`/`POST /api/betreiber/freigaben` aus dem Store-Schlüssel `"betreiber-freigaben"` geladen und gegen die SHA-256-Hashkette samt Replay-Prüfung verifiziert.
 
-| Konstante | Wert | Quelle(n) |
-|---|---|---|
-| `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN` | `false` | `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/rechnung-erstellung.mjs`, `server/lib/abrechnung/rechnungslauf-planer.mjs` |
-| `AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN` | `false` | `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/rechnung-versand-archiv.mjs` |
-| `AUTO_MAHNUNG_LIVE_FREIGEGEBEN` | `false` | `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/korrektur-mahnwesen.mjs` |
-| `LIVE_ZAHLUNG_FREIGEGEBEN` | `false` | `server/lib/zahlungsadapter.mjs` |
-| `SEPA_AUTO_EINZUG_ERLAUBT` | `false` | `server/lib/sepa-mandat.mjs` |
-| `BUCHUNG_AKTIV` | `false` | `server/lib/zahlungsadapter.mjs` |
-| `SELBSTBUCHUNG_FREIGEGEBEN` | `false` (zus. `.env`: `CENTRIC_SELBSTBUCHUNG_FREIGABE`, prod ungesetzt) | `server/lib/selbstbuchung.mjs` |
+**Auswertungsrangfolge (immer dynamisch zur Laufzeit):**
+1. **Not-Aus** (`snapshot.notAus === true`, `CENTRIC_BETREIBER_FREIGABEN_NOTAUS=true` oder beschädigte Hashkette / Lesefehler) → immer `false` bzw. `null`.
+2. **Betreiber-Snapshot** (`globalThis.__CENTRIC_BETREIBER_FREIGABEN__`, gesetzt über `POST /api/betreiber/freigaben` mit frischer Betreibersitzung + 2FA-Code + Begründung, speichert `aktiviertAm` gegen rückwirkende Geschäftsvorgänge).
+3. **Umgebungsvariable** (`CENTRIC_*`, boolesch nur bei exakt `"true"`, JSON/String nur bei echter 64-Hex-SHA-256-Fassung ohne Platzhalter/`DEMO-`).
+4. **Fail-Closed-Default** (`false` bzw. `null`).
 
-Ergänzende sechs Quelltext-Sperren für Paketbuchung, Rechtsfreigaben, Löschwirkung, Regelregister und Altplan-Upload (ebenfalls nicht über `.env` öffenbar; alle 13 Sperren zusammen sind unverändert geschlossen):
+Alle 13 Schalter sind unter `kommerzielle_quelltext_sperren` in `docs/acc45/RELEASE-SCHALTER.json` dokumentiert und über die Betreiberkonsole (`Betreiber → Sicherungen`, Karte „Zentrale Freigabeschalter“) steuerbar:
 
-| Konstante | Wert | Quelle |
-|---|---|---|
-| `SELBSTSTART_BUCHT_PAKET` | `false` | `server/lib/paketstand.mjs` |
-| `LOESCHWIRKUNG_FREIGEGEBEN` | `false` | `server/lib/regelregister.mjs` |
-| `REGELREGISTER_WIRKSAM` | `false` | `server/lib/regelregister.mjs` |
-| `ALTPLAN_UPLOAD_AN` | `false` | `server/funktionen/altplan-upload.mjs` |
-| `FREIGEGEBENE_UNTERLAGEN` | `null` | `server/lib/vertragsannahme.mjs` |
-| `FREIGEGEBENER_STAND` | `null` | `server/lib/einwilligung.mjs` |
+| Schalter | Umgebungsvariable | Default | Quelle(n) |
+|---|---|---|---|
+| `AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN` | `CENTRIC_AUTO_RECHNUNGSLAUF_LIVE` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/rechnung-erstellung.mjs`, `server/lib/abrechnung/rechnungslauf-planer.mjs` |
+| `AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN` | `CENTRIC_AUTO_RECHNUNGSVERSAND_LIVE` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/rechnung-versand-archiv.mjs` |
+| `AUTO_MAHNUNG_LIVE_FREIGEGEBEN` | `CENTRIC_AUTO_MAHNUNG_LIVE` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/funktionen/abrechnung.mjs`, `server/lib/abrechnung/abrechnung-modell.mjs`, `server/lib/abrechnung/korrektur-mahnwesen.mjs` |
+| `LIVE_ZAHLUNG_FREIGEGEBEN` | `CENTRIC_LIVE_ZAHLUNG_FREIGABE` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/lib/zahlungsadapter.mjs` |
+| `SEPA_AUTO_EINZUG_ERLAUBT` | `CENTRIC_SEPA_AUTO_EINZUG` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/lib/sepa-mandat.mjs` |
+| `BUCHUNG_AKTIV` | `CENTRIC_BUCHUNG_AKTIV` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/lib/zahlungsadapter.mjs` |
+| `SELBSTBUCHUNG_FREIGEGEBEN` | `CENTRIC_SELBSTBUCHUNG_FREIGABE` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/lib/selbstbuchung.mjs` |
+| `SELBSTSTART_BUCHT_PAKET` | `CENTRIC_SELBSTSTART_BUCHT_PAKET` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/lib/paketstand.mjs` |
+| `LOESCHWIRKUNG_FREIGEGEBEN` | `CENTRIC_LOESCHWIRKUNG_FREIGABE` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/lib/regelregister.mjs` |
+| `REGELREGISTER_WIRKSAM` | `CENTRIC_REGELREGISTER_WIRKSAM` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/lib/regelregister.mjs` |
+| `ALTPLAN_UPLOAD_AN` | `CENTRIC_ALTPLAN_UPLOAD_AN` | `false` | `server/lib/betreiber-freigaben.mjs`, `server/funktionen/altplan-upload.mjs` |
+| `FREIGEGEBENE_UNTERLAGEN` | `CENTRIC_FREIGEGEBENE_UNTERLAGEN` | `null` | `server/lib/betreiber-freigaben.mjs`, `server/lib/vertragsannahme.mjs` |
+| `FREIGEGEBENER_STAND` | `CENTRIC_FREIGEGEBENER_STAND` | `null` | `server/lib/betreiber-freigaben.mjs`, `server/lib/einwilligung.mjs` |
+
+Für `FREIGEGEBENE_UNTERLAGEN` und `FREIGEGEBENER_STAND` werden ausschließlich echte 64-stellige SHA-256-Fassungen akzeptiert (keine `DEMO-` oder Platzhalterwerte). Ein globaler Not-Aus über `CENTRIC_BETREIBER_FREIGABEN_NOTAUS=true` sperrt sämtliche 13 Schalter sofort und unabhängig vom gespeicherten Snapshot; eine kontrollierte Rücknahme einzelner Schalter auf `false`/`null` erfolgt über `aktion: "zuruecknehmen"` in `POST /api/betreiber/freigaben`.
 
 ### 13.4 Externe/bankseitige Voraussetzungen & Übergangsbetrieb
 

@@ -317,6 +317,7 @@ export const INVENTAR = {
   "/api/planvorschlag-erklaerung": ["wave32-ki-f13.test.js"],
   // W05c / ID 68 (PR #907): WR-4 Status (rein lesend, Betreiber + unbedingte 2FA, 0 Secrets/Rohdaten)
   "/api/betreiber/wr4/status": ["wave33-wr4-status.test.js"],
+  "/api/betreiber/freigaben": ["p0-betreiber-freigaben.test.js"],   // P0-Sperren Bereich H: zentrale 13 Freigabeschalter, nur regulärer Betreiber, frische Sitzung + 2FA, Hashkette, Not-Aus
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */
