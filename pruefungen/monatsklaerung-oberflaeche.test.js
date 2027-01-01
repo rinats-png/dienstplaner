@@ -66,11 +66,12 @@ describe("W9-Lohn 8: Klärungsvorgang, Oberfläche", () => {
     expect(klaerungZeilen(zu, "2026-10")[0]).toContain("Anlass: Zeilen weichen vom bestätigten Export ab;");
   });
   it("der Server meldet den Merker nur bei genau true und nur Rollen mit Lohnsicht", () => {
-    expect(lohnSchalterFuer("leitung")).toBeNull();
+    /* Variante C (01.01.2027): vierAugen ist für Leitung/Kunde ohne Umgebungsschalter immer aktiv. */
+    expect(lohnSchalterFuer("leitung")).toEqual({ vierAugen: true });
     process.env.CENTRIC_LOHN_KLAERUNG = "TRUE";
-    expect(lohnSchalterFuer("leitung")).toBeNull();
+    expect(lohnSchalterFuer("leitung")).toEqual({ vierAugen: true });
     process.env.CENTRIC_LOHN_KLAERUNG = "true";
-    expect(lohnSchalterFuer("leitung")).toEqual({ klaerung: true });
+    expect(lohnSchalterFuer("leitung")).toEqual({ klaerung: true, vierAugen: true });
     expect(lohnSchalterFuer("mitarbeiter")).toBeNull();
   });
 });

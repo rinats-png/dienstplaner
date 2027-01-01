@@ -87,7 +87,8 @@ describe("W9-Lohn 2: POST /api/lohnarten", { timeout: 120000 }, () => {
     const r = await anfrage("lohnarten", { token: t, rumpf: { lohnarten: voll() } });
     expect(r.status).toBe(404);
     expect((await mandant(raum)).lohnarten ?? null).toBeNull();
-    expect((await anfrage("bestand", { methode: "GET", token: t })).lohn).toBeUndefined();
+    /* Variante C (01.01.2027): vierAugen ist für Leitung/Kunde ohne Umgebungsschalter immer aktiv. */
+    expect((await anfrage("bestand", { methode: "GET", token: t })).lohn).toEqual({ vierAugen: true });
   });
 
   it("Schalter an: Planung und Beschäftigte 403; Leitung 200 mit Verlauf vom Server; ungültig 422", async () => {
@@ -95,7 +96,7 @@ describe("W9-Lohn 2: POST /api/lohnarten", { timeout: 120000 }, () => {
     const raum = "w9-lohnarten-an";
     await raumMit(raum);
     const [tL, tP, tA] = [await token("l1", raum), await token("p1", raum), await token("a1", raum)];
-    expect((await anfrage("bestand", { methode: "GET", token: tL })).lohn).toEqual({ lohnartenEditor: true });
+    expect((await anfrage("bestand", { methode: "GET", token: tL })).lohn).toEqual({ lohnartenEditor: true, vierAugen: true });
     expect((await anfrage("bestand", { methode: "GET", token: tA })).lohn).toBeUndefined();
     for (const t of [tP, tA]) expect((await anfrage("lohnarten", { token: t, rumpf: { lohnarten: voll() } })).status).toBe(403);
     expect((await anfrage("lohnarten", { token: tL, rumpf: { lohnarten: voll({ grund: { quelle: "" } }) } })).status).toBe(422);
@@ -400,7 +401,7 @@ describe("W9-Lohn 4: POST /api/zuschlagsbasis und Abschluss", { timeout: 180000 
     const raum = "w9-zb-an";
     await raumMit(raum);
     const [tL, tP] = [await token("l1", raum), await token("p1", raum)];
-    expect((await anfrage("bestand", { methode: "GET", token: tL })).lohn).toEqual({ zuschlagsbasis: true });
+    expect((await anfrage("bestand", { methode: "GET", token: tL })).lohn).toEqual({ zuschlagsbasis: true, vierAugen: true });
     expect((await zbSetzen(tP, { sonntag: { basis: "arbeitszeit" } })).status).toBe(403);
     expect((await zbSetzen(tL, { sonntag: { basis: "tarif", rechnet: "arbeitszeit" } })).status).toBe(422);
     const r = await zbSetzen(tL, { sonntag: { basis: "arbeitszeit" } });

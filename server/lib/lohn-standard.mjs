@@ -155,7 +155,10 @@ export function vierAugenAendern(m, r, wer, jetzt, heute, ctx) {
   if (!Object.keys(x).every((k) => erlaubt.includes(k)) || !tagGueltig(heute) || !(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())
     || !istObjekt(wer) || wer.personId === undefined || wer.personId === null || wer.personId === "")
     return { status: 400, grund: "Angaben: aktiv (ja/nein), wirksam (sofort, naechsterMonat oder monat mit ab) und optional begruendung — oder zuruecknehmen: true." };
-  const begruendung = typeof x.begruendung === "string" ? x.begruendung.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : "";
+  const begruendungRoh = typeof x.begruendung === "string"
+    ? [...x.begruendung].map((ch) => { const c = ch.charCodeAt(0); return c <= 0x1f || c === 0x7f ? " " : ch; }).join("")
+    : "";
+  const begruendung = begruendungRoh.trim();
   if (x.begruendung !== undefined && (typeof x.begruendung !== "string" || begruendung.length > BEGRUENDUNG_MAX))
     return { status: 400, grund: `Die Begründung darf höchstens ${BEGRUENDUNG_MAX} Zeichen haben.` };
   const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};

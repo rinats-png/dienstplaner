@@ -286,9 +286,12 @@ const ERWARTET = {
   /* E-6 D-1c (W10 M-5, Nachbarpaket nach REGEL TEIL B): Der Abschluss schreibt Rechenstand 4 statt 3 (rv im Verzeichnis
      „*|2026-10“ des Freezes) — deshalb ändern sich genau monatsabschluss (abdruck des Eintrags) und istAbdruck dieses
      Ablaufs. Stempel, Erfassung, Antworten und alle übrigen Abläufe unverändert; Teil A (zeit-b-altdaten) grün. */
+  /* Nachgeführt (Variante C, 01.01.2027, ID 08.04 Lohnfreigabe): Jeder Abschluss schreibt `regel` am Monatseintrag fest;
+     deshalb ändert sich genau `geschlossen.monatsabschluss` (c0da99e0… → aff840fd…). Alle übrigen Hashes, Antworten,
+     Stempel, Erfassung, Abdrücke und Exporte bleiben unverändert. */
   geschlossen: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "monatsabschluss 200", "stempeln 409 MONAT_ABGESCHLOSSEN", "stempeln 409 MONAT_ABGESCHLOSSEN"],
-    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "7b77e56229b0e25362b67093c71234d4", monatsabschluss: "c0da99e0769c67d0aed29d633a9c6b93",
+    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "7b77e56229b0e25362b67093c71234d4", monatsabschluss: "aff840fd1c23b0e057f811eabee87355",
     abdruck: {"2026-10": "3db506d92ee57d2e11e25bc1978555ee"},
     exporte: {},
   },

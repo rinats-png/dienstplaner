@@ -89,13 +89,14 @@ const sitzVon = (rolle, abschluss = {}) => ({
 
 describe("W15-A: LOHN_AUSNAHME_GESETZLICH end-to-end", () => {
   it("lohnSchalterFuer meldet ausnahmeGesetzlich nur bei genau 'true' und nur für Leitung/Planung/Kunde", () => {
-    expect(lohnSchalterFuer("leitung")).toBeNull();
+    /* Variante C (01.01.2027): vierAugen ist für Leitung/Kunde ohne Umgebungsschalter immer aktiv. */
+    expect(lohnSchalterFuer("leitung")).toEqual({ vierAugen: true });
     process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "TRUE";
-    expect(lohnSchalterFuer("leitung")).toBeNull();
+    expect(lohnSchalterFuer("leitung")).toEqual({ vierAugen: true });
     process.env.CENTRIC_LOHN_AUSNAHME_GESETZLICH = "true";
-    expect(lohnSchalterFuer("leitung")).toEqual({ ausnahmeGesetzlich: true });
+    expect(lohnSchalterFuer("leitung")).toEqual({ ausnahmeGesetzlich: true, vierAugen: true });
     expect(lohnSchalterFuer("planer")).toEqual({ ausnahmeGesetzlich: true });
-    expect(lohnSchalterFuer("kunde")).toEqual({ ausnahmeGesetzlich: true });
+    expect(lohnSchalterFuer("kunde")).toEqual({ ausnahmeGesetzlich: true, vierAugen: true });
     expect(lohnSchalterFuer("mitarbeiter")).toBeNull();
     expect(lohnSchalterFuer("subplaner")).toBeNull();
   });

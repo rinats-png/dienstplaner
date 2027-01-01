@@ -284,13 +284,13 @@
   },
   "abschluss/abschliessen": {
    "status": 200,
-   "antwort": "777d34249d4c4d69",
+   "antwort": "e2d23c20b301eee5",
    "geaendert": [
     "kern",
     "m1:2026-10"
    ],
    "platte": {
-    "kern": "f11ba5e7ba9e413f",
+    "kern": "0c3d5fb6491bc388",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "849d4b3e76f9d1a6",
     "m1:2026-10": "b99848e1fdfbe7cd",
@@ -305,13 +305,13 @@
   },
   "abschluss/wiederoeffnen": {
    "status": 200,
-   "antwort": "9d1319764ee48fc9",
+   "antwort": "aa956ca660350a90",
    "geaendert": [
     "kern",
     "m1:2026-10"
    ],
    "platte": {
-    "kern": "cccc73c00f0af655",
+    "kern": "724b8f36b95ec732",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "849d4b3e76f9d1a6",
     "m1:2026-10": "89791b0f27f97d8f",
@@ -326,12 +326,12 @@
   },
   "abschluss/lohnexport": {
    "status": 200,
-   "antwort": "c7e3e86e7f0e7ca7",
+   "antwort": "84475d2c54cf645a",
    "geaendert": [
     "kern"
    ],
    "platte": {
-    "kern": "c338645ebc14b8e4",
+    "kern": "9c4f058899db59b2",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "3e9163fc7217ceb2",
     "m1:2026-10": "89791b0f27f97d8f",
@@ -351,7 +351,7 @@
    "antwort": "268f227aac8d2f44",
    "geaendert": [],
    "platte": {
-    "kern": "dac3df177e0f576a",
+    "kern": "b04ce42ca96f0133",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "3e9163fc7217ceb2",
     "m1:2026-10": "89791b0f27f97d8f",
@@ -469,7 +469,7 @@
    "antwort": "61cbccd4897dfb6f",
    "geaendert": [],
    "platte": {
-    "kern": "dac3df177e0f576a",
+    "kern": "b04ce42ca96f0133",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "3e9163fc7217ceb2",
     "m1:2026-10": "89791b0f27f97d8f",
@@ -649,7 +649,7 @@
     "kern"
    ],
    "platte": {
-    "kern": "c6892400448bc136",
+    "kern": "c9d98ef2014f708c",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "849d4b3e76f9d1a6",
     "m1:2026-10": "b99848e1fdfbe7cd",
@@ -688,7 +688,7 @@
    "antwort": "ce18eabda52783d2",
    "geaendert": [],
    "platte": {
-    "kern": "f11ba5e7ba9e413f",
+    "kern": "0c3d5fb6491bc388",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "849d4b3e76f9d1a6",
     "m1:2026-10": "b99848e1fdfbe7cd",
@@ -708,7 +708,7 @@
    "antwort": "ce18eabda52783d2",
    "geaendert": [],
    "platte": {
-    "kern": "f11ba5e7ba9e413f",
+    "kern": "0c3d5fb6491bc388",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "849d4b3e76f9d1a6",
     "m1:2026-10": "b99848e1fdfbe7cd",
@@ -728,7 +728,7 @@
    "antwort": "ce18eabda52783d2",
    "geaendert": [],
    "platte": {
-    "kern": "f11ba5e7ba9e413f",
+    "kern": "0c3d5fb6491bc388",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "849d4b3e76f9d1a6",
     "m1:2026-10": "b99848e1fdfbe7cd",
@@ -747,7 +747,7 @@
    "antwort": "05ac1fb157a6330a",
    "geaendert": [],
    "platte": {
-    "kern": "f11ba5e7ba9e413f",
+    "kern": "0c3d5fb6491bc388",
     "m1:2023-03": "2ab65f2ffbee66a6",
     "m1:2026-09": "849d4b3e76f9d1a6",
     "m1:2026-10": "b99848e1fdfbe7cd",

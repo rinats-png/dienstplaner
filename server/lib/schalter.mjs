@@ -802,10 +802,10 @@ export function lohnRegelEffektiv(m, jetzt = new Date(), monat) {
   const basis = gilt ? { aktiv: gilt.aktiv, version: gilt.version, seit: gilt.wirksamAb } : { aktiv: false, version: 0, seit: null };
   return { ...basis, aktiv: basis.aktiv || zweiteFreigabeAn(), explizit: false };
 }
-/** Die heute (jetzt) geltende Regel. @param {any} m @param {Date} [jetzt] */
-export const lohnRegelJetzt = (m, jetzt = new Date(), monat) => lohnRegelZu(m, jetzt.getTime(), monat);
+/** Die heute (jetzt) geltende Regel. @param {any} m @param {Date} [jetzt] @param {any} [monat] */
+export const lohnRegelJetzt = (m, jetzt = new Date(), monat = undefined) => lohnRegelZu(m, jetzt.getTime(), monat);
 /** Gilt das Vier-Augen-Prinzip im Betrieb für NEUE Abschlussvorgänge jetzt? (Die Regel hängt am Vorgangsbeginn; `monat` zählt nur für Einführungen im Altformat, die wie bisher nach Abrechnungsmonat wirken.)
-    @param {any} m @param {any} [_monat] @param {Date} [jetzt] */
+    @param {any} m @param {any} [monat] @param {Date} [jetzt] */
 export const lohnStandardFuer = (m, monat, jetzt = new Date()) => lohnRegelJetzt(m, jetzt, monat).aktiv;
 const abschlussEintragVon = (m, monat) => {
   const a = m && typeof m === "object" && istObjekt_(m.monatsabschluss) && typeof monat === "string" ? m.monatsabschluss[monat] : null;

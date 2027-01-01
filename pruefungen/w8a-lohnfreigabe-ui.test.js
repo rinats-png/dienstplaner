@@ -243,7 +243,8 @@ describe("W8-A (4): Ohne Env-Schalter bleibt alles dunkel", { timeout: 120000 },
     await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
     const tL1 = await tokenFuer(raum, "l1", "leitung", await zugangAnlegen(raum, "l1", "leitung"));
 
-    expect(lohnSchalterFuer("leitung")).toBeNull();
+    /* Variante C (01.01.2027): vierAugen ist für Leitung/Kunde ohne Umgebungsschalter immer aktiv; alle übrigen Schalter bleiben aus. */
+    expect(lohnSchalterFuer("leitung")).toEqual({ vierAugen: true });
     expect(lohnSchalterFuer("planer")).toBeNull();
     expect(lohnSchalterFuer("mitarbeiter")).toBeNull();
 

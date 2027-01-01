@@ -64,7 +64,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
   from "../lib/konten.mjs";
 import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
-  zweiteFreigabeAn, zweiteFreigabeFuer, zweiteFreigabeBeiAbschluss, regelFuerBeginn, stornoFuer, folgemonateFuer, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
+  zweiteFreigabeFuer, zweiteFreigabeBeiAbschluss, regelFuerBeginn, stornoFuer, folgemonateFuer, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, kiNotschalterGreift, importAn, planmusterAn, mitbestimmungWorkflowSchalterAn } from "../lib/schalter.mjs";
 import { importRolleErlaubt } from "../lib/import-recht.mjs";
 import {

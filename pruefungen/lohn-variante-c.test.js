@@ -2,7 +2,7 @@
    Selbstverwaltung des Vier-Augen-Prinzips bei der Lohnabrechnung ohne Wartefristen,
    Regel-Festschreibung je Vorgang, Umgehungsschutz, Einzelschalter-Wechselwirkung,
    Protokoll, Bestandskunden-Kompatibilität und UI-/Vertragsprüfungen. */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,12 +22,15 @@ const ENV_KEYS = [
 ];
 const envAlt = {};
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(JETZT);
   for (const k of ENV_KEYS) {
     envAlt[k] = process.env[k];
     delete process.env[k];
   }
 });
 afterEach(() => {
+  vi.useRealTimers();
   for (const k of ENV_KEYS) {
     if (envAlt[k] === undefined) delete process.env[k];
     else process.env[k] = envAlt[k];

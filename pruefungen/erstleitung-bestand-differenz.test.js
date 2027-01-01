@@ -20,6 +20,7 @@
              B-11 = Höchststand des Widerrufstands als eigene Ablagedatei (P0, Rücksprungerkennung);
              B-12 = Crystal-1.5 Standard-Einheitsfarbe `#1D4ED8` statt `#017070` (CR-12, leerbetrieb.mjs);
              B-13 = GET /api/bestand und GET /api/teile melden `zweifaktor` boolesch (W-B20 FINDING-02, ohne 2FA exakt `false`);
+             B-14 = Variante C (01.01.2027): GET /api/bestand meldet `lohn: { vierAugen: true }` für Leitung/Kunde; die Betreibersicht meldet `lohnFreigabeStandard` rein lesend (inaktiv ohne Regel);
              B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
              Befund 2, Bericht 04.12. 09:00 Nr. 1 — fail-closed, ohne Schalter).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
@@ -324,11 +325,34 @@ function einheitFarbeCR12(szenario, x) {
   delete x.b12;
 }
 
+/** B-14 (Variante C, 01.01.2027, ID 08.04 Lohnfreigabe): GET /api/bestand meldet für Leitung/Kunde immer
+ *  `lohn: { vierAugen: true }`; die Betreibersicht meldet `lohnFreigabeStandard` rein lesend und ohne Personenbezug
+ *  (`{ aktiv: false, version: 0, seit: null, vorgemerkt: null }` ohne Regel). Nur exakt diese beiden Werte in `schritte`
+ *  fallen aus dem Vergleich mit dem Altbestand; jede andere Form oder jeder Fund in `ablage` bleibt rot. */
+function varianteCAngebot(szenario, x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(gehe); return; }
+    if ("lohn" in o) {
+      if ("rolle" in o) expect(["leitung", "kunde"], `${szenario}: B-14 lohn Rolle`).toContain(o.rolle);
+      expect(o.lohn, `${szenario}: B-14 lohn`).toEqual({ vierAugen: true });
+      delete o.lohn;
+    }
+    if ("lohnFreigabeStandard" in o) {
+      expect(o.lohnFreigabeStandard, `${szenario}: B-14 lohnFreigabeStandard`).toEqual({ aktiv: false, version: 0, seit: null, vorgemerkt: null });
+      delete o.lohnFreigabeStandard;
+    }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.schritte);
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   planhistorieAngebot(x);
   klaerungsberichtAngebot(x);
   kiNotschalterAngebot(x);
+  varianteCAngebot(szenario, x);
   teilwegFaehigkeiten(szenario, x);
   personenstempel(szenario, x);
   preisfelder(szenario, x);
