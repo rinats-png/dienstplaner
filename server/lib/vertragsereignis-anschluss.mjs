@@ -9,7 +9,8 @@ import { eigenerMandant } from "./rechte.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { servermitteilung, TEXT_MAX } from "./mitteilungen.mjs";
 import { kanaeleSender, kundenAdressenAusStore } from "./alarm-kanaele.mjs";
-import { internerAlarmEmpfaengerPruefen } from "./betriebs-richtlinien.mjs";
+import { kuendigungsVorgangId } from "./vertragsstatus.mjs";
+import { loeschfreigabePruefen, internerAlarmEmpfaengerPruefen } from "./betriebs-richtlinien.mjs";
 import { sendeMail } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
 
@@ -83,13 +84,31 @@ async function alarmieren(store, meldung) {
   return { ok: mailOk && pushOk };
 }
 
-export async function vertragsereignisTakt(store) {
+// Ausschließlich für den serverinternen, verankerten S9-Leser. Keine HTTP-Daten.
+export async function loeschstandFuerEreignis(v, lesen) {
+  const vorgangId = kuendigungsVorgangId(v);
+  const anker = v.historie.at(-1)?.hash;
+  if (!vorgangId || !anker || typeof lesen !== "function") return null;
+  const {raum, mandantId} = v;
+  const s = await lesen({raum, mandantId, vorgangId, anker});
+  if (!s || s.anker !== anker || s.raum !== raum || s.mandantId !== mandantId ||
+      s.vorgangId !== vorgangId || s.verifiziert !== true || s.gesperrt !== false ||
+      s.aufbewahrungGeprueft !== true || s.freigegeben !== true ||
+      s.antrag?.mandantId !== mandantId || !loeschfreigabePruefen(v.pilotRichtlinie,s.antrag).ok) return null;
+  const n = s.nachweis;
+  if (n && (n.vollzogen !== true || n.verifiziert !== true || n.vorgangId !== vorgangId ||
+      n.raum !== raum || n.mandantId !== mandantId || !n.belegId || n.am > betriebstag())) return null;
+  return {raum, mandantId, vorgangId, freigegeben:true, aufbewahrungGeprueft:true, gesperrt:false,
+    zulaessigAm:s.zulaessigAm, nachweis:n ? {am:n.am,umfang:n.umfang,vollzogen:true,belegId:n.belegId} : null};
+}
+
+export async function vertragsereignisTakt(store, lesen = null) {
   if (!aktiv()) return;
   return vertragsereignisLauf(store, {
     heute: betriebstag(),
     kontakte: (vertrag) => kontakteLesen(store, vertrag),
     inApp: (eintrag, text) => postfach(store, eintrag, text),
     alarm: (meldung) => alarmieren(store, meldung),
-    // Kein Löschvollzug aus Fristen oder einem Vertragsstatus ableiten.
+    loeschstand: v => loeschstandFuerEreignis(v, lesen),
   });
 }
