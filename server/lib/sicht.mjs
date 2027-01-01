@@ -35,6 +35,7 @@ import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 import { ausfallketteSicht } from "./ausfallkette.mjs";
+import { einsatzAuswertungFreigegeben } from "./einsatzauswertung-freigabe.mjs";
 import { pilotModusVon } from "./paketstand.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
 import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn, lohnfreigabePersonAn, lohnRegeln, lohnRegelJetzt } from "./schalter.mjs";
@@ -966,11 +967,13 @@ function einstellungenPositiv(w, rolle) {
       continue;
     }
     if (k === "einsatzAuswertung") {
-      /* Nur `aktiv` (bzw. Betriebsrat zusätzlich `vertretungsModus`); von, am, nachweisStand, dokumentationRef, rechtsgrundlage und verlauf bleiben intern. */
+      /* Nur `aktiv` (bzw. Betriebsrat zusätzlich `vertretungsModus`); von, am, nachweisStand, dokumentationRef, rechtsgrundlage und verlauf bleiben intern.
+         L-10: `aktiv` spiegelt die wirksame Freigabe (einsatzAuswertungFreigegeben), damit eine automatische Sperrung nach Erhöhung von mitbestimmungsnachweis.stand sofort als inaktiv erscheint. */
       if (istObj(v)) {
+        const aktiv = einsatzAuswertungFreigegeben({ einstellungen: w }, true);
         aus.einsatzAuswertung = rolle === "betriebsrat"
-          ? { aktiv: v.aktiv === true, ...(typeof v.vertretungsModus === "string" ? { vertretungsModus: v.vertretungsModus } : {}) }
-          : { aktiv: v.aktiv === true };
+          ? { aktiv, ...(typeof v.vertretungsModus === "string" ? { vertretungsModus: v.vertretungsModus } : {}) }
+          : { aktiv };
       }
     }
   }

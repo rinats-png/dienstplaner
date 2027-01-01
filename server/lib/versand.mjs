@@ -879,17 +879,28 @@ export async function zustellpruefungImStoreBelegt(store, raum, mandantId, { dur
     return { ok: false, mailOk: false, pushOk: false, fehler: true };
   }
   const blobs = Array.isArray(liste && liste.blobs) ? liste.blobs : [];
+  /* L-09: Durchsichtsgrenze getrennt je Kanal (:mail / :push) zählen, damit >= 5.000 :mail-Belege
+     vor :push-Schlüsseln nicht zu falsch-negativem pushOk: false führen. */
+  const grenze = Number.isFinite(durchsicht) && durchsicht >= 0 ? Math.floor(durchsicht) : 5000;
   let mailOk = false;
   let pushOk = false;
+  let mailGeprueft = 0;
+  let pushGeprueft = 0;
   let lesefehler = false;
   const maxZeit = jetzt + 60_000;
-  for (const b of blobs.slice(0, durchsicht)) {
-    if (mailOk && pushOk) break;
+  for (const b of blobs) {
+    if ((mailOk || mailGeprueft >= grenze) && (pushOk || pushGeprueft >= grenze)) break;
     const key = b && typeof b.key === "string" ? b.key : "";
     const istMail = key.endsWith(":mail");
     const istPush = key.endsWith(":push");
     if (!istMail && !istPush) continue;
-    if ((istMail && mailOk) || (istPush && pushOk)) continue;
+    if (istMail) {
+      if (mailOk || mailGeprueft >= grenze) continue;
+      mailGeprueft += 1;
+    } else {
+      if (pushOk || pushGeprueft >= grenze) continue;
+      pushGeprueft += 1;
+    }
     let st;
     try {
       st = await store.get(key, { type: "json" });

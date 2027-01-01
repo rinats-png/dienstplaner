@@ -32,11 +32,22 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { createHash } from "node:crypto";
+import {
+  NACHWEIS_FELD,
+  EINSATZ_AUSWERTUNG_FELD,
+  VERTRETUNGEN,
+  gespeicherterNachweis,
+  einsatzAuswertungFreigegeben,
+} from "./einsatzauswertung-freigabe.mjs";
 
-export const NACHWEIS_FELD = "mitbestimmungsnachweis";
-export const EINSATZ_AUSWERTUNG_FELD = "einsatzAuswertung";
+export {
+  NACHWEIS_FELD,
+  EINSATZ_AUSWERTUNG_FELD,
+  VERTRETUNGEN,
+  gespeicherterNachweis,
+  einsatzAuswertungFreigegeben,
+};
 export const EINSATZ_AUSWERTUNG_NICHT_AKTIVIERT = "EINSATZAUSWERTUNG_NICHT_AKTIVIERT";
-export const VERTRETUNGEN = Object.freeze(["betriebsrat", "personalrat", "mav", "keine"]);
 export const VEREINBARUNG_ARTEN = Object.freeze(["betriebsvereinbarung", "dienstvereinbarung", "regelungsabrede", "sonstige"]);
 export const RUECKWEG_TAGE = 14;
 export const NACHWEIS_HINWEIS = "Dieser Nachweis dokumentiert, welche Arbeitnehmervertretung besteht und welche Vereinbarungen "
@@ -89,13 +100,6 @@ export function nachweisFehler(r, heute) {
     if (!text(v.fundstelle, 3, 300)) return "Vereinbarung: Fundstelle (3 bis 300 Zeichen).";
   }
   return null;
-}
-
-/** Der gespeicherte Nachweis, wenn vollständig (vom Server gesetzt), sonst null. */
-export function gespeicherterNachweis(m) {
-  const n = istObjekt(m) && istObjekt(m.einstellungen) ? m.einstellungen[NACHWEIS_FELD] : null;
-  return istObjekt(n) && Number.isInteger(n.stand) && n.stand >= 1 && typeof n.am === "string" && typeof n.von === "string"
-    && VERTRETUNGEN.includes(n.vertretung) ? n : null;
 }
 
 /** Sitzung prüfen: Grundcode oder null. */
@@ -194,33 +198,6 @@ export async function aktivierungAktion({ store, sitzung, rumpf, jetzt }, an = E
     const neu = { ...e, aktiv: false, verlauf: [...verlauf, { aktion: "zurueckgenommen", am, von }] };
     return { mandant: { ...m, einstellungen: { ...ein, entwurfsmodell: neu } }, daten: { aktiv: false } };
   });
-}
-
-/**
- * Ist die Einsatzauswertung (20.03 & 22.02, inkl. Nachweise verlängerter Einsätze)
- * für Betrieb `m` per PB-37-analogem 2-Schritt-Opt-in freigegeben? Fail-closed:
- * verlangt globalen Schalter, aktiv === true, gültigen Mitbestimmungsnachweis im
- * exakt referenzierten Stand, konsistenten Vertretungsmodus und dokumentierte Grundlage.
- * @param {any} m Betrieb (Mandant) @param {any} [an] globaler Schalter
- */
-export function einsatzAuswertungFreigegeben(m, an = einsatzAuswertungAn()) {
-  if (an !== true || !istObjekt(m) || !istObjekt(m.einstellungen)) return false;
-  const e = m.einstellungen[EINSATZ_AUSWERTUNG_FELD];
-  if (!istObjekt(e) || e.aktiv !== true) return false;
-  if (!Number.isInteger(e.nachweisStand) || e.nachweisStand < 1) return false;
-  if (!text(e.rechtsgrundlage, 10, 1000)) return false;
-  const n = gespeicherterNachweis(m);
-  if (!n || n.stand !== e.nachweisStand) return false;
-  if (n.vertretung === "keine") {
-    return e.vertretungsModus === "ohne_vertretung"
-      && e.ohneVertretungBestaetigt === true
-      && text(n.keineVertretungGrund, 10, 500);
-  }
-  return e.vertretungsModus === "mit_vertretung"
-    && text(e.dokumentationRef, 3, 300)
-    && Array.isArray(n.vereinbarungen)
-    && n.vereinbarungen.length >= 1
-    && n.vereinbarungen.every((v) => istObjekt(v) && text(v.fundstelle, 3, 300));
 }
 
 /**
