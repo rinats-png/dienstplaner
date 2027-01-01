@@ -155,6 +155,8 @@ const offenerEintrag = ({
   funktions_id: BDSW_FUNKTIONS_ID,
   fehlende_info,
   bezugsquelle,
+  sperrt: false,
+  statusEmpfehlung: "hinweis_kein_globaler_blocker",
 });
 
 /* --- URL-Konstanten (ausschließlich kanonische Primärdomänen) --- */

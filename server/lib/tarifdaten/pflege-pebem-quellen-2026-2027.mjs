@@ -280,6 +280,8 @@ export const PEBEM_BUNDESLAENDER_LRV_STATUS = Object.freeze(
         pruefstatus: "vorlaeufig",
         epistemischerStatus: PEBEM_EPISTEMISCHE_MARKER.OFFEN_LANDESRECHTLICH,
         offenerNachweis: true,
+        sperrt: false,
+        statusEmpfehlung: "kundenspezifisch_lrv_kein_globaler_blocker",
         hinweis: `Landesrahmenvertrag (${code}) ist hier nicht hinterlegt — Mindestpersonalausstattung und etwaige Fachkraft-Zielwerte sind einrichtungs- und landesspezifisch extern zu prüfen.`,
       }),
     ]),
@@ -370,6 +372,8 @@ export const PEBEM_INACCESSIBLE_DOKUMENTE = Object.freeze([
     portalUrl: "https://www.gkv-spitzenverband.de/pflegeversicherung/richtlinien_vereinbarungen_empfehlungen/richtlinien_vereinbarungen_empfehlungen.jsp",
     grund: "Kein direkter PDF-Volltextabruf in dieser Arbeitsumgebung (nur Suchindex-Metadaten).",
     offenerPruefbedarf: "Anrechnung von Sonderfunktionen, Bestandsschutz-Berechnungsformeln und Anlagen im Wortlaut prüfen.",
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
   }),
   Object.freeze({
     id: "dok-gkv-bk-rl-53b",
@@ -379,6 +383,8 @@ export const PEBEM_INACCESSIBLE_DOKUMENTE = Object.freeze([
     portalUrl: "https://www.gkv-spitzenverband.de/pflegeversicherung/richtlinien_vereinbarungen_empfehlungen/richtlinien_vereinbarungen_empfehlungen.jsp",
     grund: "Kein direkter PDF-Volltextabruf in dieser Arbeitsumgebung (nur Suchindex-Metadaten).",
     offenerPruefbedarf: "Aktuelle Fassung inkl. etwaiger Anpassungen 2025/2026 und Abgrenzungskatalog zu hauswirtschaftlichen/pflegerischen Tätigkeiten prüfen.",
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
   }),
   Object.freeze({
     id: "dok-rothgang-pebem-2020",
@@ -388,6 +394,8 @@ export const PEBEM_INACCESSIBLE_DOKUMENTE = Object.freeze([
     portalUrl: "https://www.gs-qsa-pflege.de/wp-content/uploads/2020/09/Abschlussbericht_PeBeM.pdf",
     grund: "Kein direkter PDF-Volltextabruf in dieser Arbeitsumgebung.",
     offenerPruefbedarf: "Methodik für Schicht-/Ausfallzeiten und etwaige Folgestudien nach § 8 Abs. 3b SGB XI verifizieren.",
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
   }),
   Object.freeze({
     id: "dok-banz-zielwerte-113c-abs8",
@@ -397,6 +405,8 @@ export const PEBEM_INACCESSIBLE_DOKUMENTE = Object.freeze([
     portalUrl: "https://www.gesetze-im-internet.de/sgb_11/__113c.html",
     grund: "Konkrete Bundesanzeiger-Nummern und veröffentlichte Länder-Tabellen nicht direkt abrufbar.",
     offenerPruefbedarf: "Veröffentlichte Zielwerte zum 31.12.2025 und Bericht zum 31.12.2026 (Stichtag 01.11.2026) prüfen.",
+    sperrt: false,
+    statusEmpfehlung: "wiedervorlage_kein_globaler_blocker",
   }),
   Object.freeze({
     id: "dok-bgbl-2025-259-371",
@@ -406,6 +416,8 @@ export const PEBEM_INACCESSIBLE_DOKUMENTE = Object.freeze([
     portalUrl: "https://www.buzer.de/gesetz/4851/",
     grund: "Vollständige BGBl-PDF-Fassungen nicht direkt eingelesen.",
     offenerPruefbedarf: "Exakte Artikelnummern und Wortlautänderungen in § 113c Abs. 1 Nr. 2, Abs. 3 und Abs. 8 SGB XI im amtlichen BGBl. abgleichen.",
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
   }),
   Object.freeze({
     id: "dok-lrv-16-laender",
@@ -415,6 +427,8 @@ export const PEBEM_INACCESSIBLE_DOKUMENTE = Object.freeze([
     portalUrl: "https://www.gesetze-im-internet.de/sgb_11/__113c.html",
     grund: "Länderspezifische Vertragsfassungen, Mindestpersonaluntergrenzen und Fachkraftquoten variieren und sind nicht zentral maschinenlesbar veröffentlicht.",
     offenerPruefbedarf: "Für jedes Pilot-Bundesland gültigen LRV und ggf. Landesheimrecht (WTG/LTPG/etc.) einbinden und freigeben.",
+    sperrt: false,
+    statusEmpfehlung: "kundenspezifisch_lrv_kein_globaler_blocker",
   }),
 ]);
 

@@ -253,6 +253,8 @@ describe("W22-07: Kundeneingabe Save / Validation / Reload / Traceability & LRV"
     expect(getL.status).toBe(200);
     expect(getL.daten.regelregisterStatus).toEqual({
       wirksam: false,
+      CENTRIC_REGELREGISTER_WIRKSAM: false,
+      ankerVorhanden: false,
       standardSpiegel: false,
       paritaetOk: true,
       freigabeSperre: "compile_time_lock",

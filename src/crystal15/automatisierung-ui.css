@@ -546,3 +546,17 @@ html[data-v4-app] .p0-zeile-aktion .btn,
     backdrop-filter: none;
   }
 }
+
+.p0-check-zeile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.p0-check-zeile input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}

@@ -867,7 +867,7 @@ function verbessernRechnen(m, ym, o, anh, istTeilbetrieb = false) {
     if (!e) return false;
     const qi = quoteInfo.get(w);
     if (qi && e.personen.filter((x) => x.id !== q.id && istFachkraftQuote(S0, x, qi)).length + (istFachkraftQuote(S0, p, qi) ? 1 : 0) < Math.ceil(e.anzahl * qi.quote)) return false;
-    return (e.qual || []).every((x) => !(qualGueltig(stand, q, x.qid) && !qualGueltig(stand, p, x.qid) && x.ist - 1 < x.noetig));
+    return (e.qual || []).every((x) => !(qualGueltig(stand, q, x.qid, d) && !qualGueltig(stand, p, x.qid, d) && x.ist - 1 < x.noetig));
   };
   /** Überhang an Fachkräften des Diensts w am Tag d über seine Quote (ohne Quote: unbegrenzt). */
   const fkUeberhang = (stand, d, w) => {

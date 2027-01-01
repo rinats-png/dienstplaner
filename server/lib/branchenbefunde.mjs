@@ -22,7 +22,8 @@
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
 import {
-  BRANCHENMODULE, modulAktiv, pruefeRegelwert, regelwertAnwenden, regelwertFuer, regelwertMigrieren,
+  BRANCHENMODULE, ermittleAktiveTarifRegelgruppen, hatAktivierteBranchenregelwerke,
+  modulAktiv, pruefeRegelwert, regelwertAnwenden, regelwertFuer, regelwertMigrieren,
 } from "./branchenmodule.mjs";
 import { regelGeprueft } from "./regelstatus.mjs";
 import { pruefeRegel } from "./regelbaukasten.mjs";
@@ -134,13 +135,57 @@ export function rotationHatAktiveZuordnung(m, startTag, endTag) {
 }
 
 /**
+ * Rein hinweisgebende Befunde aus betrieblich aktivierten Branchenregelwerken
+ * (Teilfreigaben inkl. Auslaufhinweisen und ausgeschlossenen ungeklärten/abgelaufenen
+ * Gruppen). Niemals Sperre, niemals in abgeschlossenen Abrechnungsmonaten.
+ * @param {any} m
+ * @param {string} d JJJJ-MM-TT
+ * @param {{ regelwerke?: readonly any[] | null }} [opt]
+ */
+export function branchenregelwerkBefunde(m, d, { regelwerke = null } = {}) {
+  if (!m || !hatAktivierteBranchenregelwerke(m, regelwerke)) return [];
+  const tr = ermittleAktiveTarifRegelgruppen(m, d, regelwerke);
+  if (!tr.ok || tr.rueckwirkungBlockiert) return [];
+  const out = [];
+  for (const ag of tr.ausgeschlosseneGruppen) {
+    out.push({
+      stufe: "hinweis",
+      art: "branche",
+      regel: "branche",
+      modul: "branchenregelwerke",
+      regelId: "TARIF-GRUPPE-AUSGESCHLOSSEN-01",
+      offen: false,
+      sperrt: false,
+      text: ag.hinweis,
+      quelle: `Branchenregelwerk ${ag.regelwerkId} (${ag.gruppe})`,
+    });
+  }
+  for (const ah of tr.auslaufHinweise) {
+    out.push({
+      stufe: "hinweis",
+      art: "branche",
+      regel: "branche",
+      modul: "branchenregelwerke",
+      regelId: "TARIF-AUSLAUF-01",
+      offen: false,
+      sperrt: false,
+      text: ah.status === "abgelaufen"
+        ? `Tarifstand ${ah.pfad} ist zum ${ah.gueltigBis} abgelaufen und wird nicht angewendet.`
+        : `Tarifstand ${ah.pfad} läuft in ${ah.tageBisAblauf} Tag(en) ab (${ah.gueltigBis}).`,
+      quelle: `Branchenregelwerk ${ah.regelwerkId}`,
+    });
+  }
+  return out;
+}
+
+/**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
  * @param {any} m0 Betrieb
  * @param {any} da Dienstart
  * @param {string} d Tag JJJJ-MM-TT
- * @param {{ personenImDienst: (d: string, daId: any) => any[], personenImDienstBasis?: (d: string, daId: any) => any[], nachtraege?: (m: any) => any, person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[], verbindlich?: boolean, vorab?: any }} o
+ * @param {{ personenImDienst: (d: string, daId: any) => any[], personenImDienstBasis?: (d: string, daId: any) => any[], nachtraege?: (m: any) => any, person?: any, dienstAm?: (p: any, d: string) => any, qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, einheitAm?: (p: any, d: string) => any, heute?: string, module?: readonly any[], verbindlich?: boolean, vorab?: any, branchenregelwerke?: readonly any[] | null }} o
  */
-export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstBasis, nachtraege, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE, verbindlich = false, vorab = null }) {
+export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstBasis, nachtraege, person, dienstAm, qualGueltig, einheitAm, heute, module = BRANCHENMODULE, verbindlich = false, vorab = null, branchenregelwerke = null }) {
   if (!m0 || !da || typeof personenImDienst !== "function") return [];
   /* W86 (Opus-Befund 1): Die Befunde rechnen mit dem Wert, den die Anzeige zeigt — wirkende Nachträge nach Art. 16
      (modul-berichtigung.mjs), nur mit CENTRIC_BERICHTIGUNG_NACHTRAG (wie bestandFuerRolle). W93: Der Schalter wird am Rand
@@ -183,8 +228,9 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn, geteiltAn, rotationAn,
     tourenAn, lagerAn, revierAn, wechselAn,
   } = aktiv;
+  const tarifHinweise = branchenregelwerkBefunde(m, d, { regelwerke: branchenregelwerke });
   if (branchenAktivLeer(aktiv, da)) {
-    return [];
+    return tarifHinweise;
   }
   let anlagenIdx = null;
   let anlagenNoetig = false;
@@ -362,6 +408,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     ...bereitschaft,
     ...(rotationList || []),
     ...z3Befunde,
+    ...tarifHinweise,
   ];
 
   /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“ — nur geprüft, gültig und je Regel

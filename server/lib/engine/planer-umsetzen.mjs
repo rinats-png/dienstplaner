@@ -239,7 +239,7 @@ export function umsetzungenVorschlagen(m, ym, opt) {
           suche: for (const nach of ziele) for (const von of quellen) {
             /* Geforderte Qualifikationen hängen am betriebsweiten Dienst (auch im Einheitenmodus). */
             const offeneQual = ((E ? besetzung(stand, d)[nach] : bes[nach]).qual || []).filter((q) => !q.ok).map((q) => q.qid);
-            const schliesst = (p) => offeneQual.some((qid) => qualGueltig(stand, p, qid));
+            const schliesst = (p) => offeneQual.some((qid) => qualGueltig(stand, p, qid, d));
             /* Einheitenmodus: fehlt im Ziel der Einheit eine Fachkraft zur Quote, kommen Fachkräfte zuerst (nach der fehlenden Qualifikation). */
             const qNach = E ? E.quote.get(nach) : undefined;
             const quoteOffen = !!qNach && fachkraftQuoteLuecke(stand, bes[nach], qNach) > 0;

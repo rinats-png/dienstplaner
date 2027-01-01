@@ -1,14 +1,14 @@
 /* ==========================================================================
-   MODUL TOURENPLAN — Tourenplanung für die ambulante Pflege (BE-12 P0.2, W-BP-AMB)
+   MODUL TOURENPLAN — Tourenrahmenplanung für die ambulante Pflege (BE-12 P0.2, W-BP-AMB)
 
    Branchenpaket `ambulante_pflege` (49 €). Zentrale Einbindung (Registry,
    Branchenkatalog, Paketstand, Sicht, Aufbewahrung, Server) erfolgt in Bundle-S.
 
    Datenschutz-Grundsatz (strikt, fail-closed):
-     - KEINE Patienten-Klardaten (keine Namen, Adressen, Diagnosen, Pflegegrade,
-       Versichertennummern o. Ä.). Sowohl `touren` als auch `tourenPlan` prüfen
-       ihre Felder gegen eine strenge Positivliste und lehnen unbekannte Felder
-       kompromisslos ab.
+     - KEINE Patienten-Klardaten und KEINE patientenbezogene Routen-/Kartenoptimierung
+       (keine Namen, Adressen, Diagnosen, Pflegegrade, Versichertennummern o. Ä.).
+       Sowohl `touren` als auch `tourenPlan` prüfen ihre Felder gegen eine strenge
+       Positivliste und lehnen unbekannte Felder kompromisslos ab.
 
    Datenfelder:
      - `touren`      Sachfeld: Liste von Touren ohne Personenbezug
@@ -226,7 +226,7 @@ export const TOURENPLAN_MODUL_VERTRAG = Object.freeze({
   sachfelder: Object.freeze(["touren"]),
   ausnahmeUi: true,
   berichtigungsWerte: Object.freeze({ tourenPlan: bekannteTourOderAbschnitt }),
-  beschreibung: "Tourenplanung für ambulante Pflegedienste (ohne Patienten-Klardaten): Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
+  beschreibung: "Tourenrahmenplanung für ambulante Pflegedienste ohne Patienten-Klardaten und ohne patientenbezogene Routenoptimierung: Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
 });
 
 /**
@@ -651,7 +651,6 @@ export function tourenplanBefunde(m, tag, opt = {}) {
   const moduleListe = opt && Array.isArray(opt.module) ? opt.module : tourenplanRegistry();
   if (!modulAktiv(m, "tourenplan", moduleListe)) return [];
 
-  const heute = typeof opt.heute === "string" && echterTag(opt.heute) ? opt.heute : tag;
   const rBesetzung = regelNach("TOUREN-BESETZUNG-01");
   const rQual = regelNach("TOUREN-QUAL-01");
   const rWegezeit = regelNach("TOUREN-WEGEZEIT-01");
@@ -791,8 +790,8 @@ export function tourenplanBefunde(m, tag, opt = {}) {
                 continue;
               }
               const ok = hatCustomQual
-                ? !!opt.qualGueltig(m, person, qid, heute)
-                : standardQualGueltig(m, person, qid, heute, qualMap);
+                ? !!opt.qualGueltig(m, person, qid, tag)
+                : standardQualGueltig(m, person, qid, tag, qualMap);
               if (!ok) {
                 const qName = qualNameMap.get(qid) || qid;
                 const b = alsEinteilungsBefund(rQual, {

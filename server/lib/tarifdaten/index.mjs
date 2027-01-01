@@ -46,6 +46,13 @@ import {
   PEBEM_BUNDESLAENDER_LRV_STATUS,
   PEBEM_BUNDESVERSIONEN_2026_2027,
 } from "./pflege-pebem-quellen-2026-2027.mjs";
+import {
+  QUELLEN_KLASSIFIKATION_STAND,
+  QUELLEN_KLASSIFIKATION_CODES,
+  TARIFQUELLEN_DEDUPLIZIERT_2027,
+  tarifquellenZusammenfassung2027,
+  tarifquellenFuerPaket2027,
+} from "./quellen-klassifikation-2027.mjs";
 import { PEBEM_STANDARD_VERSIONEN } from "../modul-pebem.mjs";
 import { BUNDESLAENDER, VERBOTENE_SCHLUESSEL, Z5_BRANCHENPAKET_PROFILE } from "../branchenregelwerke.mjs";
 
@@ -110,6 +117,14 @@ export {
   PEBEM_INACCESSIBLE_DOKUMENTE,
   PEBEM_BETREIBERPAKET_OFFEN,
 } from "./pflege-pebem-quellen-2026-2027.mjs";
+
+export {
+  QUELLEN_KLASSIFIKATION_STAND,
+  QUELLEN_KLASSIFIKATION_CODES,
+  TARIFQUELLEN_DEDUPLIZIERT_2027,
+  tarifquellenZusammenfassung2027,
+  tarifquellenFuerPaket2027,
+};
 
 export const TARIFDATEN_QUELLEN_STAND = Object.freeze({
   avrDiakonie: AVR_QUELLEN_STAND,
@@ -340,6 +355,7 @@ export function tarifdatenKatalogReferenz({ stichtag = null } = {}) {
     schreibbar: false,
     sperrt: false,
     auditZusammenfassung25: auditZusammenfassung(),
+    quellenKlassifikationSummary: tarifquellenZusammenfassung2027(),
     avr: {
       schreibbar: false,
       pruefstatus: "vorlaeufig",

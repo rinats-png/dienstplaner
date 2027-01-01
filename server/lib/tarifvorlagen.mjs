@@ -436,7 +436,7 @@ const OFFENE_PROVENIENZ = Object.freeze({
  *     ohne direkten Volltext-Link zu LTV Nr. 39 Bayern, Paragrafenverweis § 6 vs. § 5/MTV offen) → hier konservativ `wert: null` bis zur Volltextprüfung
  *   - BDSW Samstagszuschläge (alle 4 Regionen): nicht belegt → strikt `wert: null`
  *   - 36 BDSW- (4 × 9) und 9 AVR-DD-Arbeitszeit-/Urlaubs-/Pausenfelder in diesen Vorlagen (separat von bdswOffeneDokumente() = 35): strikt `null`
- *   - 11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) sowie Sparten-Tarifverträge
+ *   - 11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) sowie Sparten-Tarifverträge: ohne eigenen Regional-Entwurf in dieser Liste (serverseitiges Quellenregister führt Teilabdeckung aller 16 Länder)
  */
 export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
   {
@@ -591,7 +591,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
       "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
       "Nachtzuschlag wird regulär zusätzlich zu Sonn- und Feiertagszuschlägen gezahlt (kumulativ); besondere Anhänge (z. B. militärische Liegenschaften, kerntechnische Anlagen) im ETV beachten.",
       "Ausnahme Veranstaltung EG 2 (10 %) ist als eigener Eintrag geführt und darf Regelsätze nicht automatisch überschreiben.",
-      "11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) sowie Sparten-Sondertarifverträge sind noch vollständig offen.",
+      "Für 11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) liegt in dieser Entwurfsliste noch kein eigener Regional-Entwurf vor (serverseitiges Quellenregister deckt alle 16 Länder teilweise ab); Sparten-Sondertarifverträge bleiben offen.",
     ],
     offeneFreigaben: [
       "Direkte PDF-Fundstelle, https://-quellenUrl und geprueftAm für ETV BBB (ab 2026-01-01) & MTV BBB (ab 2009-11-01) hinterlegen",
@@ -872,7 +872,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
     ruhezeitHinweis: "Gesetzliche Mindestruhezeit nach § 5 ArbZG (11 h) darf durch keine Vorlage unterschritten werden. Etwaige § 7 ArbZG-Öffnungsklauseln erfordern dokumentierten Tarif- und Ausgleichsnachweis.",
     hinweise: [
       "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
-      "LTV NRW läuft am 2026-12-31 aus; Folgetarifabschluss für 2027 (ab 2027-01-01) bei Aktivierung zuordnen.",
+      "LTV NRW ist zum 2026-12-31 ausgelaufen (Stand 2027-01-01): Nachfolge-Tarifabschluss NRW 2027 (Einigung 20.10.2026, AVE noch offen) erfordert eine geprüfte Nachfolge-Fassung — keine ungeprüften 2027-Volltextwerte übernommen (Wiedervorlage 2027-04-01).",
       "Konkurrenzregel: Grundsatz höchster Zuschlag, Nacht- und Mehrarbeitszuschläge bleiben kumulierbar.",
     ],
     offeneFreigaben: [
@@ -1043,7 +1043,7 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
       "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
       "Nachtzuschlag (23 %) wird immer kumulativ (on-top) gezahlt; Feiertag Nacht (77 %) + Nacht (23 %) ergeben 100 % gesamt.",
       "Sonntagszuschläge Tag/Nacht bleiben in dieser Vorlage konservativ offen: Das BDSW-Tarifregister führt 26 % / 3 % (Verbandsangabe) nur mit Verweis auf die Übersichtsseite bdsw.de/tarifuebersichten (kein direkter Volltext-Link zu LTV Nr. 39 Bayern § 6).",
-      "LTV Nr. 39 Bayern läuft am 2026-12-31 aus; Neuverhandlung für 2027 läuft lt. ver.di.",
+      "LTV Nr. 39 Bayern ist zum 2026-12-31 gekündigt/ausgelaufen (Stand 2027-01-01): ab 2027-01-01 Nachwirkung bis zum Neuabschluss, 5. Verhandlungstermin am 15.01.2027 — keine erfundenen 2027-Sätze (Wiedervorlage 2027-01-15).",
     ],
     offeneFreigaben: [
       "Direkte PDF-Fundstelle, https://-quellenUrl und geprueftAm für LTV Nr. 39 Bayern & Folge-LTV 2027 hinterlegen",

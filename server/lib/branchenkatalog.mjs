@@ -188,7 +188,7 @@ export const REGELN_BRANCHEN = Object.freeze([
   branchenregel({ id: "PFLEGEQUAL-BESETZUNG-01", modul: "pflegequal", typ: "besetzungsregel",
     bezeichnung: "Mindestbesetzung nach Qualifikationsniveau", ebene: "betrieb", scope: { branche: ["pflege", "klinik", "ambulante_pflege"] },
     parameter: { anforderungen: [{ art: "anzahl", min: 1 }], bedarfAus: "einstellungen.branchenmodule.pflegequal.parameter" },
-    pruefhinweis: "Die Mindestwerte legt der Betrieb nach seinem Versorgungsvertrag und Landesrecht fest (Personalbemessung, Fachkraftanteil — Quelle je Betrieb zu prüfen); keine feste Zahl im Code, leer = keine Prüfung. Höchstens Hinweis (Deckel), Stufe nach Nutzerentscheidung G4." }),
+    pruefhinweis: "Die Mindestwerte legt der Betrieb nach seinem Versorgungsvertrag und Landesrecht fest (Personalbemessung, Fachkraftanteil — Quelle je Betrieb zu prüfen; PeBeM § 113c SGB XI nur vollstationär, PpUGV/PPP-RL nur Krankenhaus je Einrichtung, nicht auf ambulante Pflege übertragbar); keine feste Zahl im Code, leer = keine Prüfung. Höchstens Hinweis (Deckel), Stufe nach Nutzerentscheidung G4." }),
   /* Pflege — bereichsplan (Matrix B1 b, B3 a: auch die Wachabteilung im Rettungsdienst). */
   branchenregel({ id: "BEREICH-BESETZUNG-01", modul: "bereichsplan", typ: "besetzungsregel",
     bezeichnung: "Sollbesetzung eines Bereichs", ebene: "betrieb", scope: { branche: ["pflege", "klinik", "rettung", "feuerwehr"] },

@@ -327,7 +327,9 @@ export function registerAnsicht(register, regeln = LOESCHREGELN, heute = undefin
   const loeschFrei = !freigabeStand.notAusLoeschwirkung && (
     hat(opt, "loeschwirkung") && opt.loeschwirkung !== undefined
       ? opt.loeschwirkung === true
-      : freigabeStand.loeschwirkungFreigegeben
+      : (hat(opt, "loeschwirkungFreigegeben") && opt.loeschwirkungFreigegeben !== undefined
+        ? opt.loeschwirkungFreigegeben === true
+        : freigabeStand.loeschwirkungFreigegeben)
   );
   return Object.keys(regeln).map((name) => {
     const alle = objekt(register) && objekt(register.regeln) && hat(register.regeln, name) ? register.regeln[name].versionen : [];

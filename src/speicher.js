@@ -4977,3 +4977,87 @@ export async function kiPilotNachbewilligungAnfragen(rumpf) {
   });
   return kiPilotAntwort(a);
 }
+
+/* Branchen- und Tarif-Selbstverwaltung: geschützte Schreibaktionen gegen POST /api/branchenregelwerke.
+   401 mit `zweifaktor` („erforderlich“/„falsch“) beendet die Sitzung nicht, damit ein frischer Code erneut
+   eingegeben werden kann (entspricht dem Muster von betreiberSenden / kiPilotRuf). */
+async function branchenregelwerkPost(aktion, payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw Object.assign(new Error("Ungültige Angaben für die Branchenregelwerk-Aktion."), { status: 400, code: "ANGABEN" });
+  }
+  const basis = rumpfMitZweifaktor(payload);
+  const rohCode = typeof payload.code === "string" ? payload.code.trim() : undefined;
+  const rumpf = {
+    ...basis,
+    ...(rohCode !== undefined ? { code: rohCode } : {}),
+    aktion,
+  };
+  const gesendet = token;
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a;
+  try {
+    a = await fetch("/api/branchenregelwerke", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: kopf(),
+      body: JSON.stringify(rumpf),
+      signal: abbruch.signal,
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, offline: true });
+  } finally {
+    clearTimeout(zeitgeber);
+  }
+  kontaktMerken(a);
+  const d = await a.json().catch(() => null);
+  if (a.status === 401) {
+    if (!(d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch"))) {
+      sitzungEndet(gesendet);
+    }
+    const f = new Error((d && (d.fehler || d.text)) || "Deine Sitzung ist beendet. Bitte melde dich erneut an.");
+    /** @type {any} */ (f).status = 401;
+    if (d && d.code) /** @type {any} */ (f).code = d.code;
+    if (d && d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+    if (d && d.abhilfe) /** @type {any} */ (f).abhilfe = d.abhilfe;
+    throw f;
+  }
+  if (!a.ok || !d || d.ok !== true) {
+    const vorgabe = aktion === "aktivieren"
+      ? "Die Aktivierung wurde abgewiesen."
+      : aktion === "deaktivieren"
+        ? "Die Deaktivierung wurde abgewiesen."
+        : "Die Parameteränderung konnte nicht gespeichert werden.";
+    const meldung = satzBei503(a.status, d)
+      || (d && (d.fehler || d.text || d.validierung?.arbzgVerstoesse?.[0] || d.validierung?.fehler?.[0]))
+      || vorgabe;
+    const f = new Error(meldung);
+    /** @type {any} */ (f).status = a.status;
+    if (d && typeof d === "object") {
+      if (d.code) /** @type {any} */ (f).code = d.code;
+      if (d.grund) /** @type {any} */ (f).grund = d.grund;
+      if (d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+      if (d.abhilfe) /** @type {any} */ (f).abhilfe = d.abhilfe;
+      if (d.validierung) /** @type {any} */ (f).validierung = d.validierung;
+      if (d.konflikte) /** @type {any} */ (f).konflikte = d.konflikte;
+      /** @type {any} */ (f).daten = d;
+    }
+    throw f;
+  }
+  return d;
+}
+
+/** @param {Record<string, any>} payload */
+export function branchenregelwerkParameterAktualisieren(payload) {
+  return branchenregelwerkPost("parameter_aktualisieren", payload);
+}
+
+/** @param {Record<string, any>} payload */
+export function branchenregelwerkAktivieren(payload) {
+  return branchenregelwerkPost("aktivieren", payload);
+}
+
+/** @param {Record<string, any>} payload */
+export function branchenregelwerkDeaktivieren(payload) {
+  return branchenregelwerkPost("deaktivieren", payload);
+}
