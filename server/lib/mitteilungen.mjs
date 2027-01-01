@@ -117,7 +117,8 @@ export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
     || n.art === "planBestaetigen" || n.art === "kiPauseVerlangt" || n.art === "lohnStandardAngekuendigt" || n.art === "lohnfreigabeRecht"
     || n.art === "zugangUebergang" || n.art === "personalexportEingerichtet" || n.art === "supportEinsicht"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|ausfall|kipause|lohnstd|lohnrecht|b3uebergang|pexport|support)-/.test(String(n.id)));
+    || n.art === "vertragsereignis"
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|vorl|bestaetigt|einsatz|ausfall|kipause|lohnstd|lohnrecht|b3uebergang|pexport|support|vertrag)-/.test(String(n.id)));
 }
 
 /**

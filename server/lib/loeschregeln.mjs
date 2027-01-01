@@ -136,6 +136,25 @@ export const LOESCHREGELN = Object.freeze({
     gesetzlich: null,
     beleg: "mit AUFB-SPUR-01 zu bestätigen (RECHT-1 R-06)",
     wiederherstellung: "–" }),
+  /* OP09 W4-2: Vorläufige Regeln für vertrags- und vorfallsbezogene Nebenablagen — bis zur Bestätigung im Regelregister keine Löschung. */
+  vertragsKommunikation: regel({ regelId: "AUFB-VERTRAG-KOMM-01", status: "vorlaeufig",
+    arten: ["SLA-Vertragsablage (sla:vertrag:*)", "Preiswiedervorlagen (preiswiedervorlage:vertrag:*)", "Vertragsbenachrichtigungen inkl. Exportanträge (vertragsbenachr:*, antraege)"],
+    frist: "offen — rechtliche Prüfung (S-9 / Vertrags- und Nachweispflichten) ausstehend",
+    gesetzlich: null,
+    beleg: "OP09 W4-2: vorläufig; keine Löschung bis zur Bestätigung und Freigabe über das Regelregister",
+    wiederherstellung: "nicht angewandt, solange vorläufig (Nebenablagen bleiben bei Raumlöschung erhalten)" }),
+  vorfallErstinformation: regel({ regelId: "AUFB-VORFALL-INFO-01", status: "vorlaeufig",
+    arten: ["Vermerke zur Datenschutz-Vorfallerstinformation (vorfallinformation:*)"],
+    frist: "offen — rechtliche Prüfung (Art. 33/34 DSGVO, Nachweispflicht) ausstehend",
+    gesetzlich: null,
+    beleg: "OP09 W4-2: vorläufig; keine Löschung bis zur Bestätigung und Freigabe über das Regelregister",
+    wiederherstellung: "nicht angewandt, solange vorläufig (Nebenablage bleibt bei Raumlöschung erhalten)" }),
+  vertragsAlarmStand: regel({ regelId: "AUFB-VERTRAG-ALARM-01", status: "vorlaeufig",
+    arten: ["Tages-Deduplizierungsstände interner Vertragsalarme (vertragsalarm:*)"],
+    frist: "offen — Betreiberentscheidung und Regelregister-Bestätigung ausstehend",
+    gesetzlich: null,
+    beleg: "OP09 W4-2: vorläufig; keine Löschung bis zur Bestätigung und Freigabe über das Regelregister",
+    wiederherstellung: "nicht angewandt, solange vorläufig (Nebenablage bleibt bei Raumlöschung erhalten)" }),
 });
 
 /**
