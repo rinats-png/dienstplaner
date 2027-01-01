@@ -12,8 +12,8 @@ import { vertragLesen } from "./vertragsstatus-ablage.mjs";
 export async function pilotRichtlinieLesen(store, raum, mandantId, mandant = null) {
   if (raum && mandantId) {
     const ev = await vertragLesen(store, raum, mandantId, { mitAnker: true });
-    if (!ev.ok) return { fehler: true, grund: ev.grund };
-    if (ev.vertrag && ev.vertrag.pilotRichtlinie) return { profil: ev.vertrag.pilotRichtlinie };
+    if (ev.ok === false) return { fehler: true, grund: "grund" in ev ? ev.grund : "" };
+    if (ev.ok === true && ev.vertrag && ev.vertrag.pilotRichtlinie) return { profil: ev.vertrag.pilotRichtlinie };
   }
   if (mandant && mandant.pilotRichtlinie && typeof mandant.pilotRichtlinie === "object") {
     return { profil: mandant.pilotRichtlinie };

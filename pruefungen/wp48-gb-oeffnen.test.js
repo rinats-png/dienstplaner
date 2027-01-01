@@ -22,7 +22,7 @@
    Aufruf: npx vitest run pruefungen/wp48-gb-oeffnen.test.js
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,7 +30,6 @@ import { fileURLToPath } from "node:url";
 import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen } from "../src/app/oeffnen.js";
 import { urlaubshinweiseAnlegen } from "../src/app/navigation.js";
 import { migriere } from "../src/migration.js";
-import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const WIRT = "127.0.0.1:3000";
@@ -144,6 +143,8 @@ function alterTourStart(s) {
 }
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-13T12:00:00Z"));
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp48-gb-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -154,11 +155,10 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
 });
-afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { vi.useRealTimers(); if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
-const JAHR = heuteBerlin().slice(0, 4);
-const FAELLIG = `${JAHR}-11-13`;   // ab Oktober: Hinweis fällig
-const NICHT_FAELLIG = `${JAHR}-06-01`;
+const FAELLIG = "2026-11-13";      // ab Oktober: Hinweis fällig
+const NICHT_FAELLIG = "2026-06-01";
 
 describe("WP-48-GB: Öffnen schreibt nicht", { timeout: 120000 }, () => {
   it("A Reproduktion: alter Ablauf — zwei Sitzungen öffnen ohne Eingabe, eine bekommt 409", async () => {

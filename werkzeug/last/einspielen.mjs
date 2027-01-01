@@ -43,6 +43,9 @@ const DIENSTE = {
 /** Ergänzt Ist-/Stempelhistorie nach GENERATOR_HEUTE (wp48-messung.mjs), damit L2 im Vormonat Ist-Zeiten vorfindet. */
 function istHistorieNachfuellen(roh, monate, heute) {
   const m0 = roh.mandanten[0];
+  const [aj, amo, at] = String(m0.anker || "2024-01-01").split("-").map(Number);
+  const ankerTag = Math.floor(Date.UTC(aj, amo - 1, at) / 86400000);
+  const abwesenheiten = Array.isArray(m0.abwesenheiten) ? m0.abwesenheiten : [];
   for (const monat of monate) {
     if (monat < GENERATOR_HEUTE.slice(0, 7)) continue;
     const [j, mo] = monat.split("-").map(Number);
@@ -52,10 +55,12 @@ function istHistorieNachfuellen(roh, monate, heute) {
       if (d < GENERATOR_HEUTE || d >= heute) continue;
       const tag = Math.floor(Date.UTC(j, mo - 1, tagNr) / 86400000);
       for (let i = 0; i < m0.personen.length; i += 1) {
-        const k = `${m0.personen[i].id}|${d}`;
+        const pid = m0.personen[i].id;
+        if (abwesenheiten.some((a) => a && a.personId === pid && a.von <= d && d <= a.bis)) continue;
+        const k = `${pid}|${d}`;
         const dienst = Object.hasOwn(m0.abweichungen, k)
           ? m0.abweichungen[k]
-          : ZYKLUS[((tag + (i % 8)) % ZYKLUS.length + ZYKLUS.length) % ZYKLUS.length];
+          : ZYKLUS[((tag - ankerTag) % ZYKLUS.length + ZYKLUS.length) % ZYKLUS.length];
         if (dienst === "-" || !DIENSTE[dienst] || m0.erfassung[k]) continue;
         const da = DIENSTE[dienst];
         m0.erfassung[k] = { start: da.start, ende: da.ende, bestaetigt: true, grund: "" };
