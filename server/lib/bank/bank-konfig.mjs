@@ -608,7 +608,15 @@ export function bankSidecarUrlPruefen(roh, optionen = {}) {
   if (parsed.search || parsed.hash || text.includes("?") || text.includes("#")) {
     return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
   }
-  if (parsed.pathname.includes("\\") || parsed.pathname.split("/").includes("..")) {
+  const rohPfadMatch = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(text);
+  const rohPfad = rohPfadMatch ? rohPfadMatch[1] : "";
+  if (
+    rohPfad.includes("\\")
+    || /(?:^|\/)(?:\.\.|%2e%2e|%2e\.|\.%2e)(?:\/|$)/i.test(rohPfad)
+    || /%2f|%5c/i.test(rohPfad)
+    || parsed.pathname.includes("\\")
+    || parsed.pathname.split("/").includes("..")
+  ) {
     return { ok: false, grund: "PFAD_UNGUELTIG" };
   }
 
