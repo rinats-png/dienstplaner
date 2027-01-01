@@ -1,7 +1,7 @@
 /* ==========================================================================
    DOKUMENT-SIDECAR-PRÜFUNG (F7B / 58, FEHL-02-B) — zero-dependency CLI & Modul
 
-   Prüft zwei Sicherheitsinvarianten ohne laufenden Daemon und ohne Netz:
+   Prüft drei Sicherheitsinvarianten ohne laufenden Daemon und ohne Netz:
      1. Statische Isolationsprüfung einer Docker-Compose-Datei für den lokalen
         Dokument-Sidecar (Vorgabe: `deploy/compose.dok-lokal.yml`; fehlt sie
         noch im Branch, wird dies sauber als „uebersprungen“ gemeldet).
@@ -22,6 +22,12 @@
         (`scan.mjs`) — fail-closed, ohne Scanner-Rohtext-Leaks.
         Das Prüfmuster wird ausschließlich dynamisch aus Kurzfragmenten
         zusammengesetzt, damit keine AV-Scanner auf Host/GitHub anschlagen.
+     3. Statische Fail-Closed-Prüfung von `ALTPLAN_UPLOAD_AN` in
+        `server/funktionen/altplan-upload.mjs` (kompatibel vor #219 mit
+        `export const ALTPLAN_UPLOAD_AN = false;` und nach #219 mit
+        `altplanUploadFreigegeben()` gegen `server/lib/betreiber-freigaben.mjs`
+        mit `default: false`, `typ: "boolean"`, `env: "CENTRIC_ALTPLAN_UPLOAD_AN"`
+        und Not-Aus `CENTRIC_BETREIBER_FREIGABEN_NOTAUS`).
 
    Aufruf: node werkzeug/dok-sidecar-pruefung.mjs [--compose <pfad>] [--overlay] [--json]
    Exit:   0  alle geprüften Invarianten erfüllt (Compose darf fehlen → übersprungen)
@@ -38,6 +44,8 @@ import { scanAusfuehrenMitBefund, SCAN_CODES } from "../server/lib/intelligence/
 const WERKZEUG_VERZEICHNIS = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_WURZEL = path.resolve(WERKZEUG_VERZEICHNIS, "..");
 export const STANDARD_COMPOSE_PFAD = "deploy/compose.dok-lokal.yml";
+export const STANDARD_ALTPLAN_UPLOAD_PFAD = "server/funktionen/altplan-upload.mjs";
+export const STANDARD_BETREIBER_FREIGABEN_PFAD = "server/lib/betreiber-freigaben.mjs";
 
 export const EICAR_SHA256 = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
 
@@ -362,7 +370,23 @@ function capDropHatAll(service) {
   return capDrop.some((c) => typeof c === "string" && c.trim() === "ALL");
 }
 
-const UPLOAD_TOR_ENV_NAMEN = Object.freeze(["ALTPLAN_UPLOAD_AN", "CENTRIC_ALTPLAN_UPLOAD_LOKAL"]);
+const UPLOAD_TOR_ENV_NAMEN = Object.freeze([
+  "ALTPLAN_UPLOAD_AN",
+  "CENTRIC_ALTPLAN_UPLOAD_AN",
+  "CENTRIC_ALTPLAN_UPLOAD_LOKAL",
+]);
+const UPLOAD_TOR_ENV_LISTE_MUSTER = new RegExp(`^(?:${UPLOAD_TOR_ENV_NAMEN.join("|")})(?:\\s*=\\s*(.*))?$`);
+
+const ALTPLAN_STATISCH_FALSE_MUSTER = /^\s*export\s+const\s+ALTPLAN_UPLOAD_AN\s*=\s*false\s*;\s*$/m;
+const ALTPLAN_DYNAMISCH_MUSTER = /^\s*export\s+const\s+ALTPLAN_UPLOAD_AN\s*=\s*altplanUploadFreigegeben\(\s*\)\s*;\s*$/m;
+const ALTPLAN_FREIGABE_FN_KEY_MUSTER = /^\s*export\s+const\s+altplanUploadFreigegeben\s*=\s*\(\s*\)\s*=>\s*istFreigegeben\(\s*ALTPLAN_UPLOAD_AN_KEY\s*\)\s*===\s*true\s*;\s*$/m;
+const ALTPLAN_FREIGABE_FN_LITERAL_MUSTER = /^\s*export\s+const\s+altplanUploadFreigegeben\s*=\s*\(\s*\)\s*=>\s*istFreigegeben\(\s*(["'])ALTPLAN_UPLOAD_AN\1\s*\)\s*===\s*true\s*;\s*$/m;
+const ALTPLAN_KEY_MUSTER = /^\s*export\s+const\s+ALTPLAN_UPLOAD_AN_KEY\s*=\s*(["'])ALTPLAN_UPLOAD_AN\1\s*;\s*$/m;
+const ALTPLAN_IMPORT_MUSTER = /\bimport\s*\{([^}]*)\}\s*from\s*(["'])\.\.\/lib\/betreiber-freigaben\.mjs\2\s*;/g;
+const ALTPLAN_DIREKT_ENV_MUSTER = /\bprocess\.env\s*(?:\.\s*CENTRIC_ALTPLAN_UPLOAD_AN\b|\[\s*(["'])CENTRIC_ALTPLAN_UPLOAD_AN\1\s*\])/;
+const FREIGABEN_EXPORT_MUSTER = /\bexport\s+(?:function\s+istFreigegeben\s*\(|const\s+istFreigegeben\s*=)/;
+const FREIGABEN_NOTAUS_MUSTER = /\bexport\s+const\s+FREIGABEN_NOTAUS_ENV\s*=\s*(["'])CENTRIC_BETREIBER_FREIGABEN_NOTAUS\1\s*;/;
+const FREIGABEN_ALTPLAN_BLOCK_MUSTER = /\bALTPLAN_UPLOAD_AN\s*:\s*(?:eintragDefinieren\s*\(\s*)?\{([^}]*)\}/;
 
 function hatAktiviertesAltplanUpload(service) {
   const env = eigen(service, "environment");
@@ -379,13 +403,88 @@ function hatAktiviertesAltplanUpload(service) {
   if (Array.isArray(env)) {
     for (const eintrag of env) {
       if (typeof eintrag !== "string") continue;
-      const m = /^(?:ALTPLAN_UPLOAD_AN|CENTRIC_ALTPLAN_UPLOAD_LOKAL)(?:\s*=\s*(.*))?$/.exec(eintrag.trim());
+      const m = UPLOAD_TOR_ENV_LISTE_MUSTER.exec(eintrag.trim());
       if (!m) continue;
       if (m[1] === undefined) return true;
       if (quoteEntfernen(m[1]).trim().toLowerCase() !== "false") return true;
     }
   }
   return false;
+}
+
+function importiertIstFreigegebenUnaliased(quelltext) {
+  ALTPLAN_IMPORT_MUSTER.lastIndex = 0;
+  let treffer;
+  while ((treffer = ALTPLAN_IMPORT_MUSTER.exec(quelltext)) !== null) {
+    const namen = treffer[1].split(",").map((s) => s.trim()).filter(Boolean);
+    if (namen.includes("istFreigegeben")) return true;
+  }
+  return false;
+}
+
+/**
+ * Prüft statisch, dass `ALTPLAN_UPLOAD_AN` fail-closed `false` bleibt —
+ * sowohl vor #219 (`export const ALTPLAN_UPLOAD_AN = false;`) als auch
+ * nach #219 (`altplanUploadFreigegeben()` gegen `betreiber-freigaben.mjs`).
+ */
+export function pruefeAltplanUploadSchalterQuelle(altplanQuelle, freigabenQuelle = null) {
+  const fail = (meldung, modus = "unbekannt") => Object.freeze({
+    ok: false,
+    modus,
+    code: INVARIANTE_CODES.ALTPLAN_UPLOAD_AKTIVIERT,
+    meldung,
+  });
+
+  if (typeof altplanQuelle !== "string" || !altplanQuelle.trim()) {
+    return fail("Quelltext von server/funktionen/altplan-upload.mjs fehlt oder ist leer.");
+  }
+  if (ALTPLAN_DIREKT_ENV_MUSTER.test(altplanQuelle)) {
+    return fail("ALTPLAN_UPLOAD_AN darf CENTRIC_ALTPLAN_UPLOAD_AN nicht direkt über process.env umgehen.");
+  }
+
+  const hatStatischFalse = ALTPLAN_STATISCH_FALSE_MUSTER.test(altplanQuelle);
+  const hatDynamisch = ALTPLAN_DYNAMISCH_MUSTER.test(altplanQuelle);
+  if (hatStatischFalse && !hatDynamisch) {
+    return Object.freeze({
+      ok: true,
+      modus: "statisch_false",
+      code: null,
+      meldung: "ALTPLAN_UPLOAD_AN ist statisch auf false gesetzt.",
+    });
+  }
+  if (hatDynamisch && !hatStatischFalse) {
+    if (!importiertIstFreigegebenUnaliased(altplanQuelle)) {
+      return fail("Dynamisches ALTPLAN_UPLOAD_AN muss istFreigegeben unverändert aus ../lib/betreiber-freigaben.mjs importieren.", "betreiber_freigabe_dynamisch");
+    }
+    const hatFnMitKey = ALTPLAN_FREIGABE_FN_KEY_MUSTER.test(altplanQuelle);
+    const hatFnMitLiteral = ALTPLAN_FREIGABE_FN_LITERAL_MUSTER.test(altplanQuelle);
+    if (!hatFnMitLiteral && !(hatFnMitKey && ALTPLAN_KEY_MUSTER.test(altplanQuelle))) {
+      return fail("altplanUploadFreigegeben() muss istFreigegeben(\"ALTPLAN_UPLOAD_AN\") === true strikt prüfen.", "betreiber_freigabe_dynamisch");
+    }
+    if (typeof freigabenQuelle !== "string" || !freigabenQuelle.trim()) {
+      return fail("server/lib/betreiber-freigaben.mjs fehlt oder ist leer — dynamisches ALTPLAN_UPLOAD_AN nicht fail-closed bestätigt.", "betreiber_freigabe_dynamisch");
+    }
+    if (!FREIGABEN_EXPORT_MUSTER.test(freigabenQuelle) || !FREIGABEN_NOTAUS_MUSTER.test(freigabenQuelle)) {
+      return fail("betreiber-freigaben.mjs muss istFreigegeben und FREIGABEN_NOTAUS_ENV (CENTRIC_BETREIBER_FREIGABEN_NOTAUS) exportieren.", "betreiber_freigabe_dynamisch");
+    }
+    const blockMatch = FREIGABEN_ALTPLAN_BLOCK_MUSTER.exec(freigabenQuelle);
+    if (!blockMatch) {
+      return fail("Katalogeintrag ALTPLAN_UPLOAD_AN fehlt in betreiber-freigaben.mjs.", "betreiber_freigabe_dynamisch");
+    }
+    const block = blockMatch[1];
+    if (!/\benv\s*:\s*(["'])CENTRIC_ALTPLAN_UPLOAD_AN\1/.test(block)
+      || !/\btyp\s*:\s*(["'])boolean\1/.test(block)
+      || !/\bdefault\s*:\s*false\b/.test(block)) {
+      return fail("ALTPLAN_UPLOAD_AN in betreiber-freigaben.mjs muss env=CENTRIC_ALTPLAN_UPLOAD_AN, typ=boolean und default=false behalten.", "betreiber_freigabe_dynamisch");
+    }
+    return Object.freeze({
+      ok: true,
+      modus: "betreiber_freigabe_dynamisch",
+      code: null,
+      meldung: "ALTPLAN_UPLOAD_AN nutzt altplanUploadFreigegeben() mit fail-closed default: false in betreiber-freigaben.mjs.",
+    });
+  }
+  return fail("ALTPLAN_UPLOAD_AN entspricht weder statisch false noch dem fail-closed #219-Vertrag (altplanUploadFreigegeben()).");
 }
 
 function istOverlayAppStub(name, svc, overlayErlaubt, hatSidecarServices) {
@@ -506,7 +605,7 @@ export function pruefeComposeYaml(yamlText, opts = {}) {
     if (hatAktiviertesAltplanUpload(svc)) {
       add(
         INVARIANTE_CODES.ALTPLAN_UPLOAD_AKTIVIERT,
-        `Service "${name}" darf ALTPLAN_UPLOAD_AN nicht aktivieren oder durchreichen (muss aus/false bleiben).`,
+        `Service "${name}" darf ${UPLOAD_TOR_ENV_NAMEN.join("/")} nicht aktivieren oder durchreichen (muss aus/false bleiben).`,
         { service: name },
       );
     }
@@ -787,20 +886,96 @@ export function argsAuswerten(argv = process.argv.slice(2)) {
   return { ok: true, composePfad, json, overlay };
 }
 
-/** Führt Compose-Prüfung und lokale EICAR-Prüfung gemeinsam aus. */
+/**
+ * Prüft `ALTPLAN_UPLOAD_AN` dateibasiert gegen `altplan-upload.mjs` und
+ * (sofern #219 aktiv ist) gegen `betreiber-freigaben.mjs`.
+ */
+export async function pruefeAltplanUploadSchalter(opts = {}) {
+  const pfad = typeof opts.altplanUploadPfad === "string" && opts.altplanUploadPfad.trim()
+    ? path.resolve(opts.altplanUploadPfad)
+    : path.join(REPO_WURZEL, STANDARD_ALTPLAN_UPLOAD_PFAD);
+  const freigabenPfad = typeof opts.betreiberFreigabenPfad === "string" && opts.betreiberFreigabenPfad.trim()
+    ? path.resolve(opts.betreiberFreigabenPfad)
+    : path.join(REPO_WURZEL, STANDARD_BETREIBER_FREIGABEN_PFAD);
+
+  let altplanQuelle;
+  try {
+    altplanQuelle = await readFile(pfad, "utf8");
+  } catch (err) {
+    if (err && typeof err === "object" && err.code === "ENOENT") {
+      return Object.freeze({
+        vorhanden: false,
+        uebersprungen: true,
+        ok: true,
+        status: "uebersprungen",
+        pfad,
+        modus: null,
+        code: null,
+        meldung: "altplan-upload.mjs nicht vorhanden — Schalterprüfung übersprungen.",
+      });
+    }
+    return Object.freeze({
+      vorhanden: false,
+      uebersprungen: false,
+      ok: false,
+      status: "lesefehler",
+      pfad,
+      fehler: err instanceof Error ? err.message : "Datei nicht lesbar.",
+      modus: null,
+      code: null,
+      meldung: null,
+    });
+  }
+
+  let freigabenQuelle = null;
+  if (ALTPLAN_DYNAMISCH_MUSTER.test(altplanQuelle)) {
+    try {
+      freigabenQuelle = await readFile(freigabenPfad, "utf8");
+    } catch (err) {
+      if (!(err && typeof err === "object" && err.code === "ENOENT")) {
+        return Object.freeze({
+          vorhanden: true,
+          uebersprungen: false,
+          ok: false,
+          status: "lesefehler",
+          pfad: freigabenPfad,
+          fehler: err instanceof Error ? err.message : "Datei nicht lesbar.",
+          modus: "betreiber_freigabe_dynamisch",
+          code: null,
+          meldung: null,
+        });
+      }
+    }
+  }
+
+  const erg = pruefeAltplanUploadSchalterQuelle(altplanQuelle, freigabenQuelle);
+  return Object.freeze({
+    vorhanden: true,
+    uebersprungen: false,
+    ok: erg.ok,
+    status: erg.ok ? "ok" : "verletzt",
+    pfad,
+    modus: erg.modus,
+    code: erg.code,
+    meldung: erg.meldung,
+  });
+}
+
+/** Führt Compose-, EICAR- und ALTPLAN_UPLOAD_AN-Prüfung gemeinsam aus. */
 export async function dokSidecarPruefungAusfuehren(opts = {}) {
   const pfad = typeof opts.composePfad === "string" && opts.composePfad.trim()
     ? path.resolve(opts.composePfad)
     : path.join(REPO_WURZEL, STANDARD_COMPOSE_PFAD);
   const composeOpts = typeof opts.overlay === "boolean" ? { overlay: opts.overlay } : {};
-  const [compose, eicar] = await Promise.all([
+  const [compose, eicar, schalter] = await Promise.all([
     pruefeComposeDatei(pfad, composeOpts),
     pruefeEicarAblehnungLokal(opts),
+    pruefeAltplanUploadSchalter(opts),
   ]);
-  const exitCode = compose.status === "lesefehler"
+  const exitCode = compose.status === "lesefehler" || schalter.status === "lesefehler"
     ? 2
-    : (compose.ok && eicar.ok ? 0 : 1);
-  return Object.freeze({ ok: exitCode === 0, exitCode, compose, eicar });
+    : (compose.ok && eicar.ok && schalter.ok ? 0 : 1);
+  return Object.freeze({ ok: exitCode === 0, exitCode, compose, eicar, schalter });
 }
 
 async function haupt() {
@@ -821,6 +996,9 @@ async function haupt() {
   console.log(`COMPOSE  ${c.status.toUpperCase()}  ${c.pfad}`);
   for (const v of c.verletzungen) console.log(`         - [${v.code}] ${v.meldung}`);
   for (const h of c.hinweise) console.log(`         * ${h}`);
+  const s = ergebnis.schalter;
+  console.log(`SCHALTER ${s.status.toUpperCase()}  modus=${s.modus || "-"}  ${s.pfad}`);
+  if (!s.ok && s.meldung) console.log(`         - [${s.code}] ${s.meldung}`);
   const e = ergebnis.eicar;
   console.log(`EICAR    ${e.ok ? "OK" : "FEHLER"}  befall=${e.befallErkannt} sauber=${e.sauberAkzeptiert} failClosed=${e.failClosedUnverbunden && e.failClosedFehler} keinLeak=${e.keinLeak}`);
   return ergebnis.exitCode;
