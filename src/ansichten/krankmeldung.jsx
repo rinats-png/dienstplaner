@@ -14,11 +14,12 @@ import { beschaeftigungHinweis } from "../lib/veraltet.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { krankSchrittErlaubt, diagnoseHinweis } from "../../server/lib/krankmeldung.mjs";
+import { kalendertagEcht } from "../../server/lib/betriebszeit.mjs";
 
-export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
+export function Krankmeldung({ sitz, akt, onClose, vorauswahl, von = heute(), bis = von }) {
   const m = sitz.mandant;
   const [schritt, setSchritt] = useState(vorauswahl ? 2 : 1);
-  const [f, setF] = useState({ personId: vorauswahl || "", von: heute(), bis: heute(), notiz: "" });
+  const [f, setF] = useState({ personId: String(vorauswahl ?? ""), von, bis, notiz: "" });
   const [luecken, setLuecken] = useState([]);
   const [idx, setIdx] = useState(0);
   const eigene = sitz.person && !darf(sitz, "staff.edit") && !darfEinheit(sitz, sitz.person.bereich);
@@ -31,10 +32,19 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
 
   const melden = async () => {
     if (sperre.current) return;
-    const p = m.personen.find((x) => x.id === f.personId);
+    const p = m.personen.find((x) => String(x.id) === String(f.personId));
     setFehler(null);
-    if (!p) return;
+    if (!p) { setFehler("Bitte wähle eine Person aus."); return; }
+    if (!kalendertagEcht(f.von) || !kalendertagEcht(f.bis)) {
+      setFehler("Bitte gib für Beginn und Ende jeweils ein gültiges Datum ein.");
+      return;
+    }
     if (f.bis < f.von) { setFehler("„Voraussichtlich bis“ liegt vor „Von“. Bitte den Zeitraum prüfen."); return; }
+    // Dieselbe Grenze wie krankUnmittelbar, bevor die Ersatzsuche die Tage durchläuft.
+    if (!vorlaeufig && f.bis > addDays(f.von, 369)) {
+      setFehler("Der Zeitraum der Krankmeldung darf höchstens 370 Tage umfassen.");
+      return;
+    }
     const offen = [];
     if (!vorlaeufig) for (let d = f.von; d <= f.bis; d = addDays(d, 1)) {
       const t = personTag(m, p, d);
@@ -44,7 +54,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
     setSendet(true);
     let ok;
     try {
-      ok = await akt.krankmelden(f.personId, f.von, f.bis, f.notiz);
+      ok = await akt.krankmelden(p.id, f.von, f.bis, f.notiz);
     } catch (e) {
       setFehler((e && e.message) || "Die Krankmeldung konnte nicht gespeichert werden.");
       return;
@@ -73,7 +83,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
             <Field label="Von"><Inp type="date" value={f.von} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => { setFehler(null); setF({ ...f, von: e.target.value }); }} /></Field>
             <Field label="Voraussichtlich bis"><Inp type="date" value={f.bis} aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? "krank-fehler" : undefined} onChange={(e) => { setFehler(null); setF({ ...f, bis: e.target.value }); }} /></Field>
           </div>
-          {(() => { const h = beschaeftigungHinweis(m.personen.find((x) => x.id === f.personId), f.von, f.bis);
+          {(() => { const h = beschaeftigungHinweis(m.personen.find((x) => String(x.id) === String(f.personId)), f.von, f.bis);
             return h && <div role="status" style={{ fontSize: 13, color: C.warn, lineHeight: 1.5 }}>Hinweis: {h}</div>; })()}
           <Field label="Anmerkung" hint={diagnoseHinweis(f.notiz) || "Kein Grund, keine Diagnose — nur was für die Planung nötig ist."}>
             <Inp value={f.notiz} onChange={(e) => setF({ ...f, notiz: e.target.value })} /></Field>
