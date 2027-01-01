@@ -6511,6 +6511,18 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kW, "abgewiesen", `Wiedereintritt: ${nein.code}`, wer);
           return antwort({ fehler: nein.grund, code: nein.code }, nein.code === "PERSON" ? 404 : 422);
         }
+        /* Wie beim Speichern: Ein Rollenwechsel lässt ein Einzelrecht entfallen, der Personenstempel beginnt neu. */
+        const neu = lohnfreigabeAusGespeichert(mW, { ...mW, personen: mW.personen.map((x) => (x === p ? wiedereintrittPerson(p, angaben) : x)) });
+        const zuSchreibenW = { ...mitW.bestand, mandanten: mitW.bestand.mandanten.map((x) => (x === mW ? neu : x)) };
+        /* BE-27 vor dem Zurückziehen alter Zugänge und vor bestandSchreiben prüfen (fail-closed, kein Nebeneffekt bei Ablehnung). */
+        const kulanzW = !s.demo && !s.nurSicherung
+          ? await pruefePersonalzuwachs(store, s.bestand, mitW.bestand, zuSchreibenW, heuteBerlin())
+            .catch(() => ({ ok: false, code: "KULANZ_UNLESBAR", fehler: "Mitarbeitergrenze nicht prüfbar." }))
+          : null;
+        if (kulanzW && !kulanzW.ok) {
+          await protokoll("schreiben", kW, "abgewiesen", `Wiedereintritt: ${kulanzW.code}`, wer);
+          return antwort(kulanzW, kulanzW.code === "PERSONAL_GRENZE" ? 422 : 503);
+        }
         let weg;
         try {
           weg = await zugaengeDerPersonZurueckziehen(store, { raum: s.bestand, mandantId: mW.id, personId, durch: s.name || s.rolle });
@@ -6518,12 +6530,12 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kW, "fehler", "Wiedereintritt: alte Zugänge nicht zurückgezogen", wer);
           return antwort({ fehler: "Die alten Zugänge ließen sich nicht zurückziehen. Kein Wiedereintritt eingetragen — bitte erneut versuchen." }, 503);
         }
-        /* Wie beim Speichern: Ein Rollenwechsel lässt ein Einzelrecht entfallen, der Personenstempel beginnt neu. */
-        const neu = lohnfreigabeAusGespeichert(mW, { ...mW, personen: mW.personen.map((x) => (x === p ? wiedereintrittPerson(p, angaben) : x)) });
-        const ergW = await bestandSchreiben(store, s.bestand,
-          { ...mitW.bestand, mandanten: mitW.bestand.mandanten.map((x) => (x === mW ? neu : x)) },
+        const ergW = await bestandSchreiben(store, s.bestand, zuSchreibenW,
           { erwarteterStand: mitW.stand, durch: s.name || "Wiedereintritt" });
         if (!ergW.ok) return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        if (kulanzW?.ok && "nachSpeichern" in kulanzW && kulanzW.nachSpeichern) {
+          await kulanzW.nachSpeichern().catch(() => protokoll("schreiben", kW, "fehler", "Wachstumsschutz im Tageslauf nachführen", wer));
+        }
         await protokoll("schreiben", kW, "wiedereintritt",
           `Austritt ${p.austritt} → neu ab ${angaben.ab} · Zugänge beendet: ${weg.codes} Codes, ${weg.konten} Konten, ${weg.einladungen} Einladungen · Person ${personId.replace(/[^A-Za-z0-9_.@-]/g, "").slice(0, 40)}`,
           { ...wer, mandantId: mW.id });

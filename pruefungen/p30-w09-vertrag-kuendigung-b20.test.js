@@ -136,8 +136,8 @@ describe("P30-W09: B-17/B-20 Schutzkonstanten bleiben strikt geschlossen", () =>
     expect(EXPORT_BIS_TAG).toBe(30);
     expect(KARENZ_TAGE).toBe(30);
     expect(AUFBEWAHRUNG_TAGE).toBe(90);
-    expect(VERTRAGSENDE_TERMINE.map((t) => t.tag)).toEqual([0, 14, 25, 30, 55, 60]);
-    expect(FRISTEN_HINWEIS).toContain("Nichts wird automatisch gesperrt, gelöscht oder versendet.");
+    expect(VERTRAGSENDE_TERMINE.map((t) => t.tag)).toEqual([0, 30, 60]);
+    expect(FRISTEN_HINWEIS).toBe("Die Terminübersicht allein löst weder Sperren noch Löschung oder Versand aus.");
     expect(wirksameRegeln(LOESCHREGELN, registerLeer(), "2028-02-29")).toBe(LOESCHREGELN);
   });
 });
@@ -147,16 +147,14 @@ describe("P30-W09: B-20 Fristen (30T Export, 60T Löschprüfung) und Schaltjahr-
     expect(vertragsendeFristen("2028-02-29", "2028-02-28")).toMatchObject({ tageSeitEnde: -1, lage: "vor_ende" });
     expect(vertragsendeFristen("2028-02-29", "2028-02-29")).toMatchObject({ tageSeitEnde: 0, lage: "export_vorgesehen" });
     expect(vertragsendeFristen("2028-02-29", "2028-03-29")).toMatchObject({ tageSeitEnde: 29, lage: "export_vorgesehen" });
-    expect(vertragsendeFristen("2028-02-29", "2028-03-30")).toMatchObject({ tageSeitEnde: 30, lage: "export_beendet" });
+    expect(vertragsendeFristen("2028-02-29", "2028-03-30")).toMatchObject({ tageSeitEnde: 30, lage: "export_vorgesehen" });
+    expect(vertragsendeFristen("2028-02-29", "2028-03-31")).toMatchObject({ tageSeitEnde: 31, lage: "export_beendet" });
     expect(vertragsendeFristen("2028-02-29", "2028-04-28")).toMatchObject({ tageSeitEnde: 59, lage: "export_beendet" });
     const tag60 = vertragsendeFristen("2028-02-29", "2028-04-29");
     expect(tag60).toMatchObject({ tageSeitEnde: 60, lage: "loeschpruefung" });
     expect(tag60.termine.map((t) => [t.tag, t.datum, t.erreicht])).toEqual([
       [0, "2028-02-29", true],
-      [14, "2028-03-14", true],
-      [25, "2028-03-25", true],
       [30, "2028-03-30", true],
-      [55, "2028-04-24", true],
       [60, "2028-04-29", true],
     ]);
   });

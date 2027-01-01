@@ -70,7 +70,7 @@ describe("Nr. 65/66: Laufzeit", () => {
     expect(html).toContain("2027-01-17");
     expect(html).toContain("2027-01-28");
     expect(html).toContain("2027-01-31");
-    expect(html).toContain("2027-02-23");
+    expect(html).toContain("Vorwarnung sieben Tage vor der tatsächlich zulässigen Löschung. Zieltermin 2027-03-02 vorbehaltlich der Aufbewahrungsprüfung.");
     expect(html).toContain("2027-03-02");
     expect(html).toContain("Ungeprüfter Entwurf");
   });

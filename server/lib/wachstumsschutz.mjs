@@ -12,7 +12,11 @@
      - Kein Datenverlust
    ========================================================================== */
 
-import { datumGueltig, preisversion, tarifVon } from "./preise.mjs";
+import { PREISVERSION_BE02, datumGueltig, preisversion, tarifVon } from "./preise.mjs";
+
+const istAbBe02 = (versionId) => typeof versionId === "string"
+  && /^\d{4}-\d{2}-\d{2}$/.test(versionId)
+  && versionId >= PREISVERSION_BE02;
 
 export const WACHSTUMSSCHUTZ_STANDARD = Object.freeze({
   tage: 14,
@@ -147,7 +151,7 @@ export function wachstumsschutzGrenzen(versionId, tarifId, override = null) {
     } else {
       // Ganze Personen abrunden. Eine vertraglich bestimmte Quote hat Vorrang.
       const zusatz = Math.floor(regulaerMax * toleranzProzent / 100);
-      toleranzMax = regulaerMax + (ov.toleranzProzent !== undefined || versionId !== "2026-12-24"
+      toleranzMax = regulaerMax + (ov.toleranzProzent !== undefined || !istAbBe02(versionId)
         ? zusatz : Math.max(2, zusatz));
     }
   }
