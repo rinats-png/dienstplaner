@@ -18,6 +18,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneCodexW2W3 } from "./codex-w2w3-nachtrag.mjs";   // Codex W2/G/W3-Integration, Kommentar dort
 import { ohneCodexIntegration } from "./codex-integration-nachtrag.mjs";   // Codex-Integration App #214, Kommentar dort
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -73,7 +74,7 @@ import { ohneC16W03 } from "./c16-w03-telefonschale-nachtrag.mjs";   // W12-VIS-
 import { ohneCrystalIconsLandscape } from "./crystal-icons-landscape-nachtrag.mjs";   // Tabler-Icons/Landscape: .bpille svg bleibt sichtbar
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => ohneCodexIntegration(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
+const lies = (d) => ohneCodexIntegration(d, ohneCodexW2W3(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")));
 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Plan bis Import). */
 const BASIS = "55db4363";

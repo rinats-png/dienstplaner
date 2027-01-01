@@ -59,11 +59,19 @@ describe("Nr. 65/66: Laufzeit", () => {
     expect(html).toContain("Ungeprüfter Entwurf");
     expect(html).not.toMatch(/€/);
   });
-  it("L4 Nr. 70: Termine mit Entwurfshinweis", () => {
+  it("L4 Nr. 70 / BE-18/19/21: Termine nur bei dokumentiertem Vertragsende, mit Entwurfshinweis", () => {
     const fristen = { termine: [{ tag: 14, datum: "2027-01-14", text: "Erste Erinnerung", erreicht: true }], hinweis: "Ungeprüfter Entwurf: Prüfstand." };
-    const html = renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: liste, detailVorgabe: { ...vertrag, fristen } }));
-    expect(html).toContain("2027-01-14");
-    expect(html).toContain("Termin erreicht");
+    expect(renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: liste, detailVorgabe: { ...vertrag, fristen } }))).not.toContain("data-fristen");
+    const html = renderToStaticMarkup(h(VertragsdatenKarte, {
+      vorgabe: liste,
+      detailVorgabe: { ...vertrag, kuendigungAm: "2026-12-01", vertragsendeAm: "2027-01-01", fristen },
+    }));
+    expect(html).toContain("data-fristen");
+    expect(html).toContain("2027-01-17");
+    expect(html).toContain("2027-01-28");
+    expect(html).toContain("2027-01-31");
+    expect(html).toContain("2027-02-23");
+    expect(html).toContain("2027-03-02");
     expect(html).toContain("Ungeprüfter Entwurf");
   });
 });

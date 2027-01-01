@@ -15,7 +15,7 @@
    Sonder-Sitzungen und nur, wenn der Server `einsatzAuswertungSchalter` meldet.
    Alle Rechte, 2FA, Frische und Integrität prüft der Server.
    ========================================================================== */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { Card, CardHead, Pill, Btn, Inp, Sel, Field } from "../ui/bausteine.jsx";
@@ -156,7 +156,14 @@ export function EinsatzAuswertungAktivierung({ sitz, akt, api = SP }) {
   const m = sitz && sitz.mandant;
   if (!auswertungAn("einsatzAuswertungSchalter") || !m || !sitz.person || sitzGesperrt(sitz) || sitz.rolle === "betreiber") return null;
   if (!(darf(sitz, "org.edit") && darf(sitz, "plan.publish"))) return null;
-  return <Karte key={String(m.id)} akt={akt} m={m} api={api} />;
+  /* Auch im selben Betrieb dürfen Erklärungen und Formulare nicht auf eine
+     andere Leitung oder einen neuen Mitbestimmungsnachweis übergehen. */
+  const nachweis = m.einstellungen?.mitbestimmungsnachweis;
+  const stand = JSON.stringify([sitz.person.id, sitz.zugangRolle, sitz.zweifaktor, nachweis?.stand, nachweis?.vertretung]);
+  return (
+    <Fragment key={String(m.id)}>
+      <Karte key={stand} akt={akt} m={m} api={api} />
+    </Fragment>);
 }
 
 function Karte({ akt, m, api }) {

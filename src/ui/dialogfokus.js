@@ -120,6 +120,10 @@ export function hintergrundInertSetzen(knoten) {
   };
 }
 
+// stopPropagation hält weitere Listener derselben Phase am Dokument nicht auf.
+// Nur der zuletzt geöffnete, noch bedienbare Dialog darf reagieren.
+const dialogStapel = [];
+
 /* zuoberst: für Fenster, die über einem offenen Blatt liegen — Escape schließt dann nur das Fenster, nicht auch das Blatt. */
 export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
   const schliessen = useRef(onClose);
@@ -133,7 +137,11 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
     const hintergrundFrei = hintergrundInertSetzen(knoten);
     if (knoten && typeof knoten.focus === "function") knoten.focus();
 
+    const eintrag = { knoten };
     const taste = (e) => {
+      if (e.key !== "Escape" && e.key !== "Tab") return;
+      const oben = dialogStapel.slice().reverse().find(({ knoten: el }) => !el || (el.isConnected !== false && !el.closest?.("[inert]")));
+      if (oben !== eintrag) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         if (schliessen.current) schliessen.current();
@@ -149,9 +157,12 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
       if (e.shiftKey && (document.activeElement === erste || document.activeElement === ref.current)) { e.preventDefault(); letzte.focus(); }
       else if (!e.shiftKey && document.activeElement === letzte) { e.preventDefault(); erste.focus(); }
     };
+    dialogStapel.push(eintrag);
     document.addEventListener("keydown", taste, zuoberst);
     return () => {
       document.removeEventListener("keydown", taste, zuoberst);
+      const index = dialogStapel.indexOf(eintrag);
+      if (index >= 0) dialogStapel.splice(index, 1);
       hintergrundFrei();
       if (vorher && typeof vorher.focus === "function" && document.contains(vorher)) vorher.focus();
       /* Der Auslöser war schon beim Öffnen weg (Fokus am body, etwa nach einer Rückfrage des Servers), ersetzt oder gesperrt: ein Ersatz. */

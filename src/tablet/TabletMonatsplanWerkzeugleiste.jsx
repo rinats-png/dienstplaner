@@ -123,7 +123,7 @@ export function TabletMonatsplanWerkzeugleiste({
     onFilterChange({ ...filter, [schluessel]: wert });
   };
 
-  const anzahlFilter = aktiveFilterAnzahl(filter, suche);
+  const anzahlFilter = wocheModus ? Number(!!filter.standort) : aktiveFilterAnzahl(filter, suche);
   const zoomProzent = Math.round(Number(zoom || 1) * 100);
   const kannKleiner = zoom > zoomMin + 0.001;
   const kannGroesser = zoom < zoomMax - 0.001;
@@ -144,14 +144,14 @@ export function TabletMonatsplanWerkzeugleiste({
           data-testid="tablet-filter-ablage"
         >
           <div className="tmp-filter-zeile">
-            <input
+            {!wocheModus && <input
               type="search"
               className="tmp-eingabe"
               value={suche}
               onChange={(e) => onSucheChange && onSucheChange(e.target.value)}
               placeholder="Mitarbeitende suchen…"
               aria-label="Mitarbeitende suchen"
-            />
+            />}
             <select
               className="tmp-auswahl"
               value={filter.standort || ""}
@@ -164,6 +164,7 @@ export function TabletMonatsplanWerkzeugleiste({
                 return <option key={opt.id} value={opt.id}>{opt.name}</option>;
               })}
             </select>
+            {wocheModus ? <span>Personensuche und weitere Filter stehen im Monatsraster zur Verfügung.</span> : <>
             <select
               className="tmp-auswahl"
               value={filter.qualifikation || ""}
@@ -197,6 +198,7 @@ export function TabletMonatsplanWerkzeugleiste({
               <CentricIcon name="alert-triangle" size={16} strokeWidth={1.7} />
               <span>Nur Lücken</span>
             </button>
+            </>}
             {anzahlFilter > 0 && onFilterZuruecksetzen && (
               <button
                 type="button"
@@ -325,7 +327,7 @@ export function TabletMonatsplanWerkzeugleiste({
             aria-pressed={filterOffen}
             onClick={filterUmschalten}
           >
-            <span>Suche & Filter</span>
+            <span>{wocheModus ? "Standort" : "Suche & Filter"}</span>
             {anzahlFilter > 0 && <span className="tmp-badge">{anzahlFilter}</span>}
           </button>
           <button

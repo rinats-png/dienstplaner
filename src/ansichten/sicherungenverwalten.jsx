@@ -2,11 +2,20 @@
 
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { darfZurueckspielen, ergebnisMeldung, eintragText, fehlerNachSenden } from "../sicherungen-ui.js";
+import { darfZurueckspielen, ergebnisMeldung, eintragText, fehlerNachSenden, UNKLAR_TEXT } from "../sicherungen-ui.js";
+import { zugangsdaten } from "../speicher.js";
 import { Card, CardHead, Laden, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { BestaetigungsText } from "./bestaetigungstext.jsx";
+
+// Ein erneutes Öffnen der Einstellungen lädt nur die Liste, nicht den Betrieb.
+// Bis zum Neuladen keine zweite Wiederherstellung auf dem alten Stand.
+const neuLadenFuer = new Set();
+const neuLadenOhneInhaber = new WeakSet();
+const brauchtNeuLaden = (z) => z?.inhaber ? neuLadenFuer.has(z.inhaber) : neuLadenOhneInhaber.has(z);
+const gleicherZugang = (a, b) => a === b || (!!a?.inhaber && a.inhaber === b?.inhaber);
+let sendet = false;
 
 export function SicherungenVerwalten({ rolle, laden, zurueckspielen, vorgabe = null }) {
   const [liste, setListe] = useState(vorgabe ? vorgabe.liste || [] : null);
@@ -14,7 +23,18 @@ export function SicherungenVerwalten({ rolle, laden, zurueckspielen, vorgabe = n
   const [auswahl, setAuswahl] = useState(vorgabe ? vorgabe.auswahl || null : null);
   const [laeuft, setLaeuft] = useState(false);
   const [ergebnis, setErgebnis] = useState(null);
-  const zurueck = darfZurueckspielen(rolle);
+  const zugang = zugangsdaten();
+  const demo = zugang?.demo === true;
+  const zurueck = darfZurueckspielen(rolle) && !demo;
+  const neuLaden = brauchtNeuLaden(zugang);
+  const [auswahlZugang, setAuswahlZugang] = useState(null);
+  useEffect(() => {
+    if (!zurueck || (auswahlZugang && !gleicherZugang(auswahlZugang, zugang))) {
+      setAuswahl(null);
+      setAuswahlZugang(null);
+      setErgebnis(null);
+    }
+  }, [zurueck, auswahlZugang, zugang]);
   /* Fehlt eine Aktion, ist das ein Programmfehler — und soll sichtbar sein, nicht
      als ewiges „Lädt …" oder als TypeError beim Klick enden (WP-25, Review). */
   const nichtVerdrahtet = !vorgabe && (typeof laden !== "function" || (zurueck && typeof zurueckspielen !== "function"));
@@ -28,17 +48,36 @@ export function SicherungenVerwalten({ rolle, laden, zurueckspielen, vorgabe = n
   }, [laden, vorgabe]);
 
   const bestaetigt = async () => {
-    if (!auswahl || laeuft) return;
+    if (!auswahl || laeuft || ergebnis || !zurueck || nichtVerdrahtet) return;
+    if (sendet) {
+      setErgebnis({ ok: false, titel: "Wiederherstellung läuft", text: "Bitte warte, bis die laufende Wiederherstellung abgeschlossen ist." });
+      return;
+    }
+    const aktuell = zugangsdaten();
+    if (!darfZurueckspielen(aktuell?.rolle) || aktuell.demo || !gleicherZugang(aktuell, auswahlZugang)
+      || brauchtNeuLaden(aktuell)) {
+      setAuswahl(null);
+      setFehler("Bitte lade die Seite neu und prüfe den aktuellen Zugang und die Sicherungsliste.");
+      return;
+    }
+    sendet = true;
     setLaeuft(true);
     let a;
     try { a = await zurueckspielen(auswahl.marke); }
     catch (e) { a = fehlerNachSenden(e); }                                 // Delta-Review 2 #419: kein Rohtext, Ergebnis offen
-    setLaeuft(false);
-    setErgebnis(ergebnisMeldung(a));
+    finally { sendet = false; setLaeuft(false); }
+    const meldung = ergebnisMeldung(a);
+    if (meldung.ok || meldung.text === UNKLAR_TEXT) {
+      if (aktuell.inhaber) neuLadenFuer.add(aktuell.inhaber);
+      else neuLadenOhneInhaber.add(aktuell);
+    }
+    if (!gleicherZugang(aktuell, zugangsdaten())) { setAuswahl(null); return; }
+    setErgebnis(meldung);
   };
 
   const sheet = (
-    <Sheet open={!!auswahl} onClose={() => { if (!laeuft) { setAuswahl(null); setErgebnis(null); } }}
+    <Sheet open={!!auswahl && zurueck && (!auswahlZugang || gleicherZugang(auswahlZugang, zugang)) && (!neuLaden || !!ergebnis)}
+      onClose={() => { if (!laeuft) { setAuswahl(null); setErgebnis(null); } }}
       titel={ergebnis ? ergebnis.titel : "Sicherung zurückspielen?"} width={560}>
       {auswahl && !ergebnis && (
         <div style={{ display: "grid", gap: 10 }}>
@@ -67,10 +106,13 @@ export function SicherungenVerwalten({ rolle, laden, zurueckspielen, vorgabe = n
       <CardHead>Sicherungen</CardHead>
       <div style={{ padding: "var(--pad-y) var(--pad-x)", display: "grid", gap: 10 }}>
         <div style={{ fontSize: 13, color: C.dim }}>
-          {zurueck
+          {demo ? "In der Demo kannst du Sicherungen ansehen, aber nicht zurückspielen." : zurueck
             ? "Kopien des eigenen Betriebs. Eine davon lässt sich zurückspielen — vorher wird der jetzige Stand gesichert."
             : "Kopien des eigenen Betriebs. Zurückspielen kann nur die Leitung."}
         </div>
+        {zurueck && neuLaden && !ergebnis && <div role="status">
+          Bitte lade die Seite neu und prüfe den Stand des Betriebs, bevor du erneut eine Sicherung zurückspielst.
+        </div>}
         {nichtVerdrahtet && <div role="alert" style={{ fontSize: 13, color: C.danger }}>
           Die Sicherungen sind in dieser Fassung nicht angeschlossen (Programmfehler). Bitte den Betreiber verständigen.</div>}
         {fehler && <div role="alert" style={{ fontSize: 13, color: C.danger }}>{fehler}</div>}
@@ -85,7 +127,9 @@ export function SicherungenVerwalten({ rolle, laden, zurueckspielen, vorgabe = n
                 <div style={{ fontWeight: 600, fontSize: 14 }}>{t.titel}</div>
                 <div style={{ fontSize: 12.5, color: C.dim }}>{t.text}</div>
               </div>
-              {zurueck && <Btn size="sm" onClick={() => { setErgebnis(null); setAuswahl(e); }}>Zurückspielen</Btn>}
+              {zurueck && !neuLaden && !nichtVerdrahtet && <Btn size="sm" onClick={() => {
+                setErgebnis(null); setAuswahlZugang(zugang); setAuswahl(e);
+              }}>Zurückspielen</Btn>}
             </div>);
         })}
       </div>

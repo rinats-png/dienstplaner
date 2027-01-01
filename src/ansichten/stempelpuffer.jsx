@@ -43,13 +43,14 @@ export function StempelPuffer({ akt }) {
   useEffect(() => {
     uhrMelden(1);
     let lebt = true;
+    let gemeldet = false;
     Promise.resolve(SP.stempelEreignisse())
-      .then((l) => { if (lebt) setListe(Array.isArray(l) ? l : []); })
-      .catch(() => { if (lebt) setFehler("Der lokale Stempelpuffer konnte auf diesem Gerät nicht gelesen werden."); });
+      .then((l) => { if (lebt && !gemeldet) setListe(Array.isArray(l) ? l : []); })
+      .catch(() => { if (lebt && !gemeldet) setFehler("Der lokale Stempelpuffer konnte auf diesem Gerät nicht gelesen werden."); });
     Promise.resolve(SP.stempelPufferDauerhaft())
       .then((d) => { if (lebt) setDauerhaft(!!d); })
       .catch(() => { if (lebt) setDauerhaft(false); });
-    const ab = SP.stempelBeobachten((l) => { if (lebt) { setListe(Array.isArray(l) ? l : []); setFehler(null); } });
+    const ab = SP.stempelBeobachten((l) => { gemeldet = true; if (lebt) { setListe(Array.isArray(l) ? l : []); setFehler(null); } });
     return () => { lebt = false; ab(); uhrMelden(-1); };
   }, []);
   /* ZEIT-D (E5): Informationstext nur, wenn der Server die Prüfung meldet. */
@@ -114,8 +115,9 @@ export function StempelHinweis() {
   const [reif, setReif] = useState(false);
   useEffect(() => {
     let lebt = true;
-    Promise.resolve(SP.stempelEreignisse()).then((l) => { if (lebt) setListe(Array.isArray(l) ? l.filter((e) => e && typeof e === "object") : []); }).catch(() => {});
-    const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(Array.isArray(l) ? l.filter((e) => e && typeof e === "object") : []); });
+    let gemeldet = false;
+    Promise.resolve(SP.stempelEreignisse()).then((l) => { if (lebt && !gemeldet) setListe(Array.isArray(l) ? l.filter((e) => e && typeof e === "object") : []); }).catch(() => {});
+    const ab = SP.stempelBeobachten((l) => { gemeldet = true; if (lebt) setListe(Array.isArray(l) ? l.filter((e) => e && typeof e === "object") : []); });
     return () => { lebt = false; ab(); };
   }, []);
   const wartet = liste.some((e) => e.zustand === "wartet");

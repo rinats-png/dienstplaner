@@ -55,7 +55,7 @@ import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx
 import { ZustellStatus } from "../komponenten/zustellstatus.jsx";
 import { MeineDaten, meineDatenErlaubt } from "../komponenten/meine-daten.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
-import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
+import { planWoche, wocheAb, telefonDienstort } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
 import { offeneGesuche, gesuchVorbei, abwesendHinweis, anfragenAnMich, gegenseiteStand } from "../lib/tauschgesuche.js";
 import { TauschAnfragenAnDich, TauschFrageTelefon, TauschStandTelefon } from "./tauschboerse.jsx";
@@ -140,6 +140,9 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
   const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));
   const ungeplant = istUngeplant((m.erfassung || {})[`${p.id}|${d0}`]);
   const naechster = da ? null : naechsterDienst(m, p, d0);   // W3 (W4-Abnahme 43): nächster veröffentlichter Dienst
+  const naechsterOrt = naechster && telefonDienstort(m, p.id, naechster.d, naechster.da);
+  const vorDienst = vorgang.vortag && personTag(m, p, vorgang.datum);
+  const vorOrt = vorDienst && vorDienst.dienstId && telefonDienstort(m, p.id, vorgang.datum, map[vorDienst.dienstId]);
   const istFuehrung = !!(p && (p.rolle === "leitung" || p.rolle === "planer" || p.rolle === "subplaner"));
   const kannPlanSehen = istFuehrung && darf(sitz, "plan.view.unit");
   const kannAntraegeEntscheiden = istFuehrung && darf(sitz, "req.approve.unit");
@@ -196,7 +199,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
           <button type="button" className="th-heldknopf" onClick={() => zeige({ tab: "plan", tag: naechster.d })}>
             <span className="th-oben"><span className="th-rubrik">Nächster Dienst</span><span className="th-marke">{naechster.da.name}</span></span>
             <span className="th-zeit">{naechster.da.start} – {naechster.da.ende}{zweiterZeiten(naechster.da, " – ")}</span>
-            <span className="th-ort">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {dauerText(naechster.da)}{naechster.da.ort ? ` · ${naechster.da.ort}` : ""}</span>
+            <span className="th-ort">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {dauerText(naechster.da)}{naechsterOrt ? ` · ${naechsterOrt}` : ""}</span>
             <span className="th-weiter">Tag im Plan öffnen<Icon n="chevron-rechts" size={16} /></span>
           </button>
         </section>
@@ -204,6 +207,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
       {stempelAktiv && vorgang.vortag ? (
         <MKarte style={{ padding: 22 }}>
           <Rubrik>Offener Dienst von gestern</Rubrik>
+          {vorOrt && <div>{vorOrt}</div>}
           <div style={{ fontSize: 23, fontWeight: 650, letterSpacing: "-.03em", margin: "9px 0 4px" }}>
             {vorgang.st ? `Eingestempelt gestern ${vorgang.st.start}` : "Nachtdienst von gestern ohne Einstempeln"}</div>
           <div style={{ marginTop: 18 }}><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
@@ -493,6 +497,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
             </MKarte>
           : tage.map(({ d, t }) => {
             const da = t.dienstId && map[t.dienstId];
+            const ort = telefonDienstort(m, ich.id, d, da);
             const istHeute = d === heute();
             return (
               <MKarte key={d} onClick={() => setGewaehlt({ datum: d, t })}
@@ -514,7 +519,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                   <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
                     {da ? (ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}`) : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
                   </div>
-                  {da && da.ort && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 2 }}>{da.ort}</div>}
+                  {ort && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 2 }}>{ort}</div>}
                   {da && festEingeplant(m, ich.id, d) && <MFest />}
                 </div>
                 <span aria-hidden="true" style={{ color: C.dimmer, display: "flex", flexShrink: 0 }}><Icon n="chevron-rechts" size={20} /></span>
@@ -555,7 +560,9 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
       <MBlatt offen={!!gewaehlt} onClose={() => setGewaehlt(null)}
         titel={gewaehlt ? fLang(gewaehlt.datum) : ""}>
         {gewaehlt && (() => {
-          const da = gewaehlt.t.dienstId && map[gewaehlt.t.dienstId];
+          const tag = personTag(m, ich, gewaehlt.datum);
+          const da = tag.dienstId && map[tag.dienstId];
+          const ort = telefonDienstort(m, ich.id, gewaehlt.datum, da);
           const w = wunschAm(m, ich.id, gewaehlt.datum);
           const gesuch = m.anfragen.find((a) => a.personId === ich.id && a.typ === "tausch" && a.status === "offen" && a.von === gewaehlt.datum);
           return (<>
@@ -564,13 +571,13 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                 <div style={{ fontSize: 20, fontWeight: 650 }}>{da.name}</div>
                 <div style={{ fontSize: 15.5, color: C.dim, marginTop: 4, ...NUM }}>
                   {ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}`}</div>
-                {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}
+                {ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{ort}</div>}
                 {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}
                 {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: "var(--v4-nacht)", marginTop: 8, ...NUM }}>
                   davon {n1(nachtAnteil(da, m.einstellungen))} h Nachtarbeit</div>}
               </MKarte>)}
-            {!da && <div className="th-frage">{gewaehlt.t.abwesenheit ? `${abwArt(gewaehlt.t.abwesenheit.art).label} bis ${fDatum(gewaehlt.t.abwesenheit.bis)}`
-              : gewaehlt.t.quelle === "extern" ? "Nicht beschäftigt." : gewaehlt.t.quelle === "entwurf" ? "Noch nicht veröffentlicht." : "Kein Dienst."}</div>}
+            {!da && <div className="th-frage">{tag.abwesenheit ? `${abwArt(tag.abwesenheit.art).label} bis ${fDatum(tag.abwesenheit.bis)}`
+              : tag.quelle === "extern" ? "Nicht beschäftigt." : tag.quelle === "entwurf" ? "Noch nicht veröffentlicht." : "Kein Dienst."}</div>}
             {da && (
               <div style={{ display: "grid", gap: 10 }}>
                 {gesuch ? (

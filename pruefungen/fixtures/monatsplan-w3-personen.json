@@ -1,7 +1,7 @@
 [
  [
-  "import { useState, useMemo, Fragment } from \"react\";\n",
-  "import { useState, useMemo } from \"react\";\n"
+  "import { useState, useMemo, useCallback, Fragment } from \"react\";\n",
+  "import { useState, useMemo, useCallback } from \"react\";\n"
  ],
  [
   "import { PlanerVerbessern } from \"../komponenten/planer-verbessern.jsx\";\nimport { Personenzeilen, personenSichtbar, stundenSichtbar } from \"./monatsplan-personen.jsx\";\n",
@@ -16,7 +16,7 @@
   "      <PlanGlas filter={<Filterleiste suche={suche} setSuche={setSuche} platzhalter={`${m.einheitLabel} oder Dienstart …`}\n"
  ],
  [
-  "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n          <label style={{ display: \"flex\", alignItems: \"center\", gap: 9, cursor: \"pointer\" }}>\n            <Schalter an={personen} label=\"Personen zeigen\" onChange={() => setPersonen(!personen)} />\n            <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>\n",
+  "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n          <label style={{ display: \"flex\", alignItems: \"center\", gap: 9, cursor: \"pointer\" }}>\n            <Schalter an={personen} label=\"Personen zeigen\" onChange={() => {\n              if (personen) setFilterQual(\"\");\n              setPersonen(!personen);\n            }} />\n            <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>\n",
   "            <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>\n"
  ],
  [
@@ -28,7 +28,7 @@
   "  const sichtbareEinheiten = einheiten.filter((e) => !suchbegriff\n    || e.name.toLowerCase().includes(suchbegriff));"
  ],
  [
-  "                    <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />\n                  </td>); })}\n                {zeigeStunden && <td style={{ borderBottom: `1px solid ${C.lineSoft}` }} />}\n              </tr>\n              <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}\n                stunden={zeigeStunden} /></Fragment>))}",
+  "                    <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />\n                  </td>); })}\n                {zeigeStunden && <td style={{ borderBottom: `1px solid ${C.lineSoft}` }} />}\n              </tr>\n              <Personenzeilen m={arbeitsstand} zellenAktion={zellenAktion} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}\n                stunden={zeigeStunden} /></Fragment>))}",
   "                    <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />\n                  </td>); })}\n              </tr>))}"
  ]
 ]

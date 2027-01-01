@@ -46,8 +46,9 @@ describe("Einbindung im Quelltext", () => {
   /* C16-V-01..V-05 (Crystal 1.6 Polish): 571 → 584 Zeilen — Nacharbeiten im Monatsplan. */
   /* W11-13 (PR #1066): monatsplan.jsx 584 → 588 Zeilen (+4, konsistente Std.-Abschlusszellen); planer-vorschlag.jsx 585 → 589 Zeilen (+4, erklaerungZurueck & disabled-Schutz). */
   /* W26-03 (PR #1121): planer-vorschlag.jsx 589 → 590 Zeilen (+1, 504/AbortError/TimeoutError-Rückfallmeldung). */
-  it("Pins: monatsplan.jsx 588 (vorher 584; davor 571; davor 463; davor 340; davor 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 590 (vorher 589; davor 585; davor 570; davor 430; davor 419)", () => {
-    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(588);
+  /* Codex W3 (e132e4d51 + 79-ui.patch): monatsplan.jsx 588 → 716 Zeilen (+128, Tabletsuche & Touch-Verschiebung). */
+  it("Pins: monatsplan.jsx 716 (vorher 588; davor 584; davor 571; davor 463; davor 340; davor 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 590 (vorher 589; davor 585; davor 570; davor 430; davor 419)", () => {
+    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(716);
     expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(590);
   });
   it("die Komponente liegt weiter unter src/komponenten/ und hat keine Inline-Stile und keine Farbwerte", () => {

@@ -161,6 +161,8 @@ export async function vollUeberFenster({ holen, heute, melden = () => {}, warten
     if (r0.status !== 200 || !r0.daten || !r0.daten.fenster) return r0;
     if (r0.ausSpeicher) return voll();
     const d0 = r0.daten;
+    // Nur tatsächlich gelieferte Bereiche dürfen als vollständiger Offline-Plan gelten.
+    if (d0.fenster.von !== f0.von || d0.fenster.bis !== f0.bis) return voll();
     const stand = standAusFensterEtag(d0.etag);
     const monate = Array.isArray(d0.fenster.monate) ? d0.fenster.monate : null;
     if (!stand || !monate || !monate.every((m) => typeof m === "string" && MONAT.test(m))) return voll();
@@ -170,10 +172,16 @@ export async function vollUeberFenster({ holen, heute, melden = () => {}, warten
     for (let i = 0; i < bereiche.length; i += 1) {
       melden({ schritt: i + 1, von: bereiche.length });
       const r = await abruf(bereiche[i]);
-      if (r && r.status === 429) { melden(null); return r; }
+      if (r && (r.status === 429 || r.status === 401 || r.status === 403)) { melden(null); return r; }
       if (!r || r.status !== 200 || !r.daten || !r.daten.fenster || r.ausSpeicher) return voll();
       if (standAusFensterEtag(r.daten.etag) !== stand
         || JSON.stringify(r.daten.teile && r.daten.teile.epoche) !== JSON.stringify(d0.teile && d0.teile.epoche)) { passt = false; break; }
+      // ETag und Betrieb allein unterscheiden keine Rollen oder Personen.
+      // Bei einem Wechsel keine Monatsdaten in die vorherige Sicht übernehmen.
+      const teil = r.daten;
+      if (teil.fenster.von !== bereiche[i].von || teil.fenster.bis !== bereiche[i].bis
+        || ["inhaber", "betrieb", "person", "rolle", "einheit", "demo", "schreiben"].some((k) => teil[k] !== d0[k])
+        || JSON.stringify(teil.fenster.monate) !== JSON.stringify(monate)) return voll();
       geholt.push(r.daten.bestand);
     }
     if (!passt) continue;   // Stand hat sich geändert: von vorn
