@@ -77,27 +77,42 @@ export function erzeugeSchichtAblauf(s, { heute = heuteBerlin } = {}) {
     von, bis: plusTage(von, 27), modelle: {}, entscheidungen: {}, vorschau: null, bestaetigt: false, ergebnis: null,
     uebernimmt: false, ausgangOffen: false }; };
   let z = start();
+  // Ein geschlossenes Blatt darf weder die nächste Datei ersetzen noch deren Sperre lösen.
+  let generation = 0;
+  const aufraeumen = async (vorgang) => {
+    if (!vorgang || typeof s.verwerfen !== "function") return;
+    try { await s.verwerfen({ vorgang }); } catch { /* Bei Netzverlust greift die serverseitige Frist. */ }
+  };
   const hoerer = new Set();
   const setze = (neu) => { z = { ...z, ...neu }; for (const h of hoerer) h(z); };
   const laufen = async (fn) => {
     if (z.laeuft) return;
+    const lauf = generation;
     setze({ laeuft: true, fehler: null });
-    try { await fn(); } finally { setze({ laeuft: false }); }
+    try { await fn(lauf); } finally { if (lauf === generation) setze({ laeuft: false }); }
   };
   const vorschauRechnen = async (modelle, entscheidungen) => {
+    const lauf = generation;
     const r = await s.schichtVorschau({ vorgang: z.vorgang, von: z.von, bis: z.bis, modelle, entscheidungen });
+    if (lauf !== generation) return;
     if (!r.ok) { setze({ fehler: fehlerText(r), bestaetigt: false, ...(r.status === 404 ? { schritt: "wahl", vorgang: null } : {}) }); return; }
     setze({ schritt: "vorschau", vorschau: r.daten, modelle, entscheidungen, bestaetigt: false });
   };
   const ablauf = {
     zustand: () => z,
     abonnieren: (h) => { hoerer.add(h); return () => hoerer.delete(h); },
-    hochladen: (datei) => laufen(async () => {
+    hochladen: (datei) => laufen(async (lauf) => {
       const up = await s.upload(datei, "schichtzyklus");
+      if (lauf !== generation) {
+        if (up.ok) await aufraeumen(up.daten.vorgang);
+        return;
+      }
       if (!up.ok) { setze({ fehler: fehlerText(up) }); return; }
+      setze({ vorgang: up.daten.vorgang });
       const an = await s.analyse({ vorgang: up.daten.vorgang });
+      if (lauf !== generation) return;
       if (!an.ok) {
-        if (an.code !== "NICHT_GEFUNDEN" && typeof s.verwerfen === "function") Promise.resolve(s.verwerfen({ vorgang: up.daten.vorgang })).catch(() => {});
+        if (an.code !== "NICHT_GEFUNDEN") void aufraeumen(up.daten.vorgang);
         setze({ fehler: fehlerText(an), vorgang: null });
         return;
       }
@@ -141,7 +156,13 @@ export function erzeugeSchichtAblauf(s, { heute = heuteBerlin } = {}) {
       }
       setze({ schritt: "fertig", ausgangOffen: false, ergebnis: r.daten.zaehler || {}, vorschau: null, analyse: null });
     }),
-    verwerfen: () => { const v = z.vorgang; if (v && z.schritt !== "fertig") void s.verwerfen({ vorgang: v }); z = start(); for (const h of hoerer) h(z); },
+    verwerfen: () => {
+      if (z.uebernimmt) return;
+      generation += 1;
+      if (z.schritt !== "fertig") void aufraeumen(z.vorgang);
+      z = start();
+      for (const h of hoerer) h(z);
+    },
     /** Blatt schließen, wie im Personalimport (import-ablauf.js, beenden). */
     beenden: () => {
       if (z.uebernimmt) return { zu: false, neuLaden: false };
