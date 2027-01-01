@@ -24,9 +24,6 @@ import { bremse, herkunftErlaubt, kennungPerson, protokoll, zuVielAntwort } from
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { leseSidecarKonfig, pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
-import { HAELT_INHALT } from "../lib/intelligence/quarantaene/zustand.mjs";
-import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
-import { UPLOAD_GRENZEN } from "../lib/intelligence/upload/grenzen.mjs";
 import {
   MANDANT_HASH_MUSTER,
   mandantHash24,
@@ -41,13 +38,14 @@ import {
   pruefeClamAvSignaturFrische,
   schreibeBetriebNotschalter,
   schreibeGlobalNotschalter,
-} from "../lib/intelligence/upload/freigabe-steuerung.mjs";
+} from "../lib/dok-freigabe.mjs";
 import {
   altplanUploadFreigegeben,
   istAltplanUploadLokalAktiv,
   istDokDsfaFreigabeAktiv,
   istErzwingeDsfaLokalAktiv,
   istFailClosedOhneScannerAktiv,
+  zaehleQuarantaeneVorgaenge,
 } from "./altplan-upload.mjs";
 
 const STATUS_PFAD = "/api/betreiber/dokumentenverarbeitung";
@@ -122,38 +120,6 @@ async function betreiberPruefen(req, store, { frischPflicht = false } = {}) {
     };
   }
   return { sitzung: s, k: kennungPerson(s) };
-}
-
-async function zaehleQuarantaeneVorgaenge(store, jetztMs) {
-  let offeneVorgaenge = 0;
-  let ueberfaelligeBereinigungen = 0;
-  let inhaltsleereNachweise = 0;
-  const res = await store.list({ prefix: SCHLUESSEL_PRAEFIX });
-  const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
-  for (const b of blobs) {
-    if (!b || typeof b.key !== "string" || !b.key.startsWith(SCHLUESSEL_PRAEFIX)) continue;
-    const r = await store.get(b.key, { type: "json" });
-    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
-    const hatBytes = r.bytes !== null && r.bytes !== undefined;
-    if (HAELT_INHALT.includes(r.zustand)) {
-      offeneVorgaenge += 1;
-      const ablauf = typeof r.ablauf === "number" && Number.isFinite(r.ablauf) ? r.ablauf : NaN;
-      const effektivAblauf = (typeof r.angelegt === "number" && Number.isFinite(r.angelegt) && Number.isFinite(ablauf))
-        ? Math.min(ablauf, r.angelegt + UPLOAD_GRENZEN.originalFristMaxMs)
-        : ablauf;
-      if (hatBytes && (!Number.isFinite(effektivAblauf) || jetztMs > effektivAblauf)) {
-        ueberfaelligeBereinigungen += 1;
-      }
-    } else if (r.zustand === "verworfen") {
-      if (hatBytes) ueberfaelligeBereinigungen += 1;
-      else inhaltsleereNachweise += 1;
-    }
-  }
-  return Object.freeze({
-    offeneVorgaenge,
-    ueberfaelligeBereinigungen,
-    inhaltsleereNachweise,
-  });
 }
 
 function aufloesenMandantHash(rumpf) {

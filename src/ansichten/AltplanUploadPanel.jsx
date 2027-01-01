@@ -1189,7 +1189,7 @@ export function AltplanUploadPanel({
             Übertragung an externe Anbieter, keine externe KI und kein Gemini-Aufruf.
           </div>
           <div>
-            <strong style={{ color: "var(--v4-text)" }}>Direkter Originalupload (Variante D):</strong>{" "}
+            <strong>Direkter Originalupload (Variante D):</strong>{" "}
             Keine verpflichtende Vorab-Schwärzungsanwendung und keine zusätzliche wiederkehrende Bestätigungsmaske
             vor jedem Upload. Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle
             für die Schichtzuordnung entbehrlichen Spalten (keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO)
