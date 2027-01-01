@@ -17,11 +17,147 @@
 
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { betriebstag } from "./betriebszeit.mjs";
+import {
+  istFreigegeben,
+  freigabeMeta,
+  freigabeAktiviertAm,
+} from "./betreiber-freigaben.mjs";
 
-/* ---------- Harte Freigabe- und Sicherheitsgrenzen ---------- */
+/* ---------- Kanonische Freigabe- und Sicherheitsgrenzen (04–06) ---------- */
 
+export const LIVE_ZAHLUNG_ENV = "CENTRIC_LIVE_ZAHLUNG_FREIGABE";
+export const SEPA_AUTO_EINZUG_ENV = "CENTRIC_SEPA_AUTO_EINZUG";
+export const BUCHUNG_AKTIV_ENV = "CENTRIC_BUCHUNG_AKTIV";
+
+/* Rückwärtskompatible Default-Konstanten (Sicherheitsdefault = false). */
 export const LIVE_ZAHLUNG_FREIGEGEBEN = false;
 export const BUCHUNG_AKTIV = false;
+
+/** @returns {boolean} */
+export function liveZahlungFreigegeben() {
+  return istFreigegeben("LIVE_ZAHLUNG_FREIGEGEBEN") === true;
+}
+
+/** @returns {boolean} */
+export function buchungAktiv() {
+  return istFreigegeben("BUCHUNG_AKTIV") === true;
+}
+
+/** @returns {boolean} */
+export function sepaAutoEinzugErlaubt() {
+  return istFreigegeben("SEPA_AUTO_EINZUG_ERLAUBT") === true;
+}
+
+function extrahiereIsoTagFuerFreigabe(wert) {
+  if (wert instanceof Date) {
+    return Number.isFinite(wert.getTime()) ? wert.toISOString().slice(0, 10) : null;
+  }
+  if (typeof wert !== "string") return null;
+  const s = wert.trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T[0-9:.+-Z]+)?$/.exec(s);
+  if (!m) return null;
+  if (s.length > 10 && !Number.isFinite(Date.parse(s))) return null;
+  return datumGueltig(m[1]) ? m[1] : null;
+}
+
+/**
+ * Dynamische Laufzeitprüfung einer Zahlungs-/SEPA-/Buchungsfreigabe gegen
+ * `betreiber-freigaben.mjs` inkl. Nicht-Rückwirkung anhand von `aktiviertAm`.
+ * @param {"LIVE_ZAHLUNG_FREIGEGEBEN" | "SEPA_AUTO_EINZUG_ERLAUBT" | "BUCHUNG_AKTIV"} name
+ * @param {{ datum?: string | Date | null, faelligkeitsDatum?: string | Date | null, stichtag?: string | Date | null, wirksamAb?: string | Date | null }} [opts]
+ */
+export function pruefeZahlungsFreigabe(name, opts = {}) {
+  const meta = freigabeMeta(name);
+  if (istFreigegeben(name) !== true) {
+    const istNotAus = Boolean(meta && meta.notAus === true);
+    return Object.freeze({
+      aktiv: false,
+      notAus: istNotAus,
+      vorAktiviertAm: false,
+      aktiviertAm: meta && typeof meta.aktiviertAm === "string" ? meta.aktiviertAm : null,
+      aktiviertTag: null,
+      quelle: meta ? meta.quelle : "default",
+      code: istNotAus ? "NOTAUS_AKTIV" : ADAPTER_FEHLERCODES.LIVE_GESPERRT,
+      grund: istNotAus ? `${name} ist per Not-Aus deaktiviert.` : `${name} ist geschlossen (fail-closed).`,
+    });
+  }
+  const rohAkt = freigabeAktiviertAm(name);
+  let grenzeTag = null;
+  if (rohAkt !== null && rohAkt !== undefined && rohAkt !== "") {
+    grenzeTag = extrahiereIsoTagFuerFreigabe(rohAkt);
+    if (!grenzeTag) {
+      return Object.freeze({
+        aktiv: false,
+        notAus: false,
+        vorAktiviertAm: false,
+        aktiviertAm: null,
+        aktiviertTag: null,
+        quelle: meta ? meta.quelle : "default",
+        code: "AKTIVIERT_AM_UNGUELTIG",
+        grund: `Konfigurierter Aktivierungszeitpunkt (aktiviertAm) für ${name} ist ungültig (fail-closed).`,
+      });
+    }
+  }
+  const o = istObjekt(opts) ? opts : {};
+  if (o.wirksamAb !== undefined && o.wirksamAb !== null && o.wirksamAb !== "") {
+    const wTag = extrahiereIsoTagFuerFreigabe(o.wirksamAb);
+    if (!wTag) {
+      return Object.freeze({
+        aktiv: false,
+        notAus: false,
+        vorAktiviertAm: false,
+        aktiviertAm: rohAkt ?? null,
+        aktiviertTag: grenzeTag,
+        quelle: meta ? meta.quelle : "default",
+        code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG,
+        grund: "wirksamAb muss im Format JJJJ-MM-TT vorliegen.",
+      });
+    }
+    if (!grenzeTag || wTag > grenzeTag) grenzeTag = wTag;
+  }
+  if (grenzeTag) {
+    const pruefTage = [o.datum, o.faelligkeitsDatum, o.stichtag].filter(
+      (x) => x !== undefined && x !== null && x !== "",
+    );
+    for (const rohTag of pruefTage) {
+      const t = extrahiereIsoTagFuerFreigabe(rohTag);
+      if (!t) {
+        return Object.freeze({
+          aktiv: false,
+          notAus: false,
+          vorAktiviertAm: false,
+          aktiviertAm: rohAkt ?? null,
+          aktiviertTag: grenzeTag,
+          quelle: meta ? meta.quelle : "default",
+          code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG,
+          grund: "Prüfdatum muss im Format JJJJ-MM-TT vorliegen.",
+        });
+      }
+      if (t < grenzeTag) {
+        return Object.freeze({
+          aktiv: false,
+          notAus: false,
+          vorAktiviertAm: true,
+          aktiviertAm: rohAkt ?? null,
+          aktiviertTag: grenzeTag,
+          quelle: meta ? meta.quelle : "default",
+          code: ADAPTER_FEHLERCODES.RUECKWIRKENDER_EINZUG_GESPERRT,
+          grund: `Datum ${t} liegt vor aktiviertAm (${grenzeTag}) — keine rückwirkende Ausführung.`,
+        });
+      }
+    }
+  }
+  return Object.freeze({
+    aktiv: true,
+    notAus: false,
+    vorAktiviertAm: false,
+    aktiviertAm: rohAkt ?? null,
+    aktiviertTag: grenzeTag,
+    quelle: meta ? meta.quelle : "default",
+    code: null,
+    grund: null,
+  });
+}
 
 export const ZAHLUNG_VERFAHREN = Object.freeze([
   "rechnung",
@@ -147,6 +283,8 @@ export const ADAPTER_FEHLERCODES = Object.freeze({
   EREIGNIS_UNGUELTIG: "EREIGNIS_UNGUELTIG",
   R_CODE_UNGUELTIG: "R_CODE_UNGUELTIG",
   VERZUG_RECHNER_FEHLT: "VERZUG_RECHNER_FEHLT",
+  VERTRAG_NICHT_AKTIV: "VERTRAG_NICHT_AKTIV",
+  RUECKWIRKENDER_EINZUG_GESPERRT: "RUECKWIRKENDER_EINZUG_GESPERRT",
 });
 
 const AUDIT_MAX = 1000;
@@ -591,16 +729,11 @@ export function zuBasisRuecklastschriftCode(rCode) {
   return BASIS_R_CODES.has(rCode) ? rCode : "sonstige";
 }
 
-/* ---------- Schnittstellenvertrag & Live-Sperre ---------- */
-
-/** @returns {boolean} */
-export function liveZahlungFreigegeben() {
-  return LIVE_ZAHLUNG_FREIGEGEBEN;
-}
+/* ---------- Schnittstellenvertrag & dynamische Live-Sperre ---------- */
 
 /**
  * Prüft einen Zahlungsadapter gegen den strikten Schnittstellenvertrag.
- * Nicht-Mock-Adapter werden abgewiesen, solange `LIVE_ZAHLUNG_FREIGEGEBEN === false`.
+ * Nicht-Mock-Adapter werden abgewiesen, solange `liveZahlungFreigegeben() === false`.
  * @param {any} adapter
  */
 export function zahlungsadapterVertragPruefen(adapter) {
@@ -617,9 +750,11 @@ export function zahlungsadapterVertragPruefen(adapter) {
   if (typeof adapter.istMock !== "boolean") {
     return fehler(ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG, "Adapter muss istMock als Boolean ausweisen.");
   }
-  if ((!adapter.istMock && !LIVE_ZAHLUNG_FREIGEGEBEN)
-    || (adapter.liveZahlungFreigegeben === true && !LIVE_ZAHLUNG_FREIGEGEBEN)
-    || (adapter.buchungAktiv === true && !BUCHUNG_AKTIV)) {
+  const liveFrei = liveZahlungFreigegeben();
+  const buchungFrei = buchungAktiv();
+  if ((!adapter.istMock && !liveFrei)
+    || (adapter.liveZahlungFreigegeben === true && !liveFrei)
+    || (adapter.buchungAktiv === true && !buchungFrei)) {
     return fehler(
       ADAPTER_FEHLERCODES.LIVE_GESPERRT,
       "Live-Zahlungsadapter ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
@@ -643,8 +778,8 @@ export function zahlungsadapterVertragPruefen(adapter) {
     anbieterId,
     istMock: adapter.istMock,
     unterstuetzteVerfahren: [...adapter.unterstuetzteVerfahren],
-    liveFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    liveFreigegeben: liveFrei,
+    buchungAktiv: buchungFrei,
   };
 }
 
@@ -689,8 +824,10 @@ export function liveZahlungVoraussetzungenPruefen(konfig = {}) {
 
   /** @type {string[]} */
   const blocker = [];
-  if (!LIVE_ZAHLUNG_FREIGEGEBEN) blocker.push("LIVE_ZAHLUNG_FREIGEGEBEN_FALSE");
-  if (!BUCHUNG_AKTIV) blocker.push("BUCHUNG_AKTIV_FALSE");
+  const liveFrei = liveZahlungFreigegeben();
+  const buchungFrei = buchungAktiv();
+  if (!liveFrei) blocker.push("LIVE_ZAHLUNG_FREIGEGEBEN_FALSE");
+  if (!buchungFrei) blocker.push("BUCHUNG_AKTIV_FALSE");
 
   const gegruendet = bt.gruendungsstatus === "gegruendet";
   if (!gegruendet) blocker.push("BETREIBER_NICHT_GEGRUENDET");
@@ -747,8 +884,8 @@ export function liveZahlungVoraussetzungenPruefen(konfig = {}) {
   if (getrennteSchluessel) blocker.push("PSP_SCHLUESSEL_IDENTISCH");
 
   const pspBereit = urlEcht && apiEcht && hookEcht && !getrennteSchluessel;
-  const bereitFuerLive = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN)
-    && Boolean(BUCHUNG_AKTIV)
+  const bereitFuerLive = Boolean(liveFrei)
+    && Boolean(buchungFrei)
     && betreiberBankBereit
     && pspBereit
     && blocker.length === 0;
@@ -756,8 +893,8 @@ export function liveZahlungVoraussetzungenPruefen(konfig = {}) {
   return Object.freeze({
     ok: bereitFuerLive,
     bereitFuerLive,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    liveZahlungFreigegeben: liveFrei,
+    buchungAktiv: buchungFrei,
     betreiberBankBereit,
     pspBereit,
     code: bereitFuerLive ? "LIVE_BEREIT" : ADAPTER_FEHLERCODES.LIVE_GESPERRT,
@@ -794,25 +931,33 @@ export function zahlungsadapterAuswahlPruefen(konfig = {}) {
   const hatResolver = typeof cfg.adapterResolver === "function";
   const hatBankAdapter = Boolean(cfg.bankAdapter && typeof cfg.bankAdapter === "object");
   const hatPspAdapter = Boolean(cfg.pspAdapter && typeof cfg.pspAdapter === "object");
+  const hatUniversalAdapter = Boolean(cfg.adapter && typeof cfg.adapter === "object");
+  const hatKanalAdapter = hatResolver || hatUniversalAdapter || (gewaehlterKanal === "bank" ? hatBankAdapter : hatPspAdapter);
+  const auswahlOk = vor.bereitFuerLive && hatKanalAdapter;
+  const blocker = vor.bereitFuerLive && !hatKanalAdapter
+    ? Object.freeze([...vor.blocker, "ADAPTER_NICHT_KONFIGURIERT"])
+    : vor.blocker;
   return Object.freeze({
-    ok: false,
-    code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
+    ok: auswahlOk,
+    code: auswahlOk
+      ? "LIVE_BEREIT"
+      : (vor.bereitFuerLive ? ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG : ADAPTER_FEHLERCODES.LIVE_GESPERRT),
     gewaehlterKanal,
     hatResolver,
     hatBankAdapter,
     hatPspAdapter,
     bereitFuerLive: vor.bereitFuerLive,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
-    blocker: vor.blocker,
+    liveZahlungFreigegeben: vor.liveZahlungFreigegeben,
+    buchungAktiv: vor.buchungAktiv,
+    blocker,
   });
 }
 
 /**
  * Produktiver Default-Einstieg: liefert fail-closed KEINEN Live-Adapter,
- * solange die kommerzielle Freigabe nicht im Code erteilt ist oder echte
+ * solange die kommerzielle Freigabe nicht erteilt ist oder echte
  * Betreiber-Bank-/PSP-Zugangsdaten fehlen.
- * Sobald beide harten Code-Sperren geöffnet und sämtliche Voraussetzungen
+ * Sobald die dynamischen Freigaben geöffnet und sämtliche Voraussetzungen
  * erfüllt sind, löst dieser Einstieg den konfigurierten Adapter über
  * `adapterResolver`, `bankAdapter` oder `pspAdapter` auf und prüft ihn gegen
  * `zahlungsadapterVertragPruefen`.
@@ -825,14 +970,14 @@ export function produktiverZahlungsadapterHolen(konfig = {}) {
     return {
       ok: false,
       aktiv: false,
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      liveZahlungFreigegeben: vor.liveZahlungFreigegeben,
+      buchungAktiv: vor.buchungAktiv,
       betreiberBankBereit: vor.betreiberBankBereit,
       pspBereit: vor.pspBereit,
       blocker: [...vor.blocker],
       adapter: null,
       code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
-      fehler: "Kein aktiver Live-Zahlungsadapter freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN = false, buchungAktiv = false).",
+      fehler: `Kein aktiver Live-Zahlungsadapter freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN = ${vor.liveZahlungFreigegeben}, buchungAktiv = ${vor.buchungAktiv}).`,
     };
   }
   const { kanal, adapter } = adapterKandidatAufloesen(cfg);
@@ -840,8 +985,8 @@ export function produktiverZahlungsadapterHolen(konfig = {}) {
     return {
       ok: false,
       aktiv: false,
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      liveZahlungFreigegeben: vor.liveZahlungFreigegeben,
+      buchungAktiv: vor.buchungAktiv,
       betreiberBankBereit: vor.betreiberBankBereit,
       pspBereit: vor.pspBereit,
       blocker: ["ADAPTER_NICHT_KONFIGURIERT"],
@@ -855,8 +1000,8 @@ export function produktiverZahlungsadapterHolen(konfig = {}) {
     return {
       ok: false,
       aktiv: false,
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      liveZahlungFreigegeben: vor.liveZahlungFreigegeben,
+      buchungAktiv: vor.buchungAktiv,
       betreiberBankBereit: vor.betreiberBankBereit,
       pspBereit: vor.pspBereit,
       blocker: [vertrag.code],
@@ -868,8 +1013,8 @@ export function produktiverZahlungsadapterHolen(konfig = {}) {
   return {
     ok: true,
     aktiv: true,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    liveZahlungFreigegeben: vor.liveZahlungFreigegeben,
+    buchungAktiv: vor.buchungAktiv,
     betreiberBankBereit: vor.betreiberBankBereit,
     pspBereit: vor.pspBereit,
     blocker: [],
@@ -1790,6 +1935,14 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       }
     }
 
+    let wirksamAb = null;
+    if (eingabe.wirksamAb !== undefined && eingabe.wirksamAb !== null) {
+      if (!datumGueltig(eingabe.wirksamAb)) {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "wirksamAb muss im Format JJJJ-MM-TT sein.");
+      }
+      wirksamAb = eingabe.wirksamAb;
+    }
+
     const mandatIdemSignatur = idempotenzSchluessel
       ? stabileSignatur({
         mandantId,
@@ -1797,6 +1950,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
         verfahren,
         schema,
         zeichnungsDatum,
+        wirksamAb,
         kontoinhaber,
         ibanHash: ibanFingerabdruck(ibanNorm, hmacSchluessel),
         bicHash: bicNorm ? ibanFingerabdruck(bicNorm, hmacSchluessel) : null,
@@ -1832,6 +1986,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       widerrufsDatum: null,
       widerrufsGrund: null,
       gueltigBis: null,
+      wirksamAb,
       ibanMaskiert: maskiert,
       ibanLand: ibanNorm.slice(0, 2),
       ibanLetzteVier: ibanNorm.slice(-4),
@@ -2213,6 +2368,29 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum nach 36 Monaten ohne Nutzung abgelaufen.");
     }
+    const vertragObj = istObjekt(eingabe.vertrag) ? eingabe.vertrag : null;
+    if (vertragObj && vertragObj.status !== "aktiv") {
+      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VERTRAG_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+      return fehler(ADAPTER_FEHLERCODES.VERTRAG_NICHT_AKTIV, "Einzug nur für aktive Verträge zulässig (status === 'aktiv').");
+    }
+    if (eingabe.vertragStatus !== undefined && eingabe.vertragStatus !== null && eingabe.vertragStatus !== "aktiv") {
+      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VERTRAG_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+      return fehler(ADAPTER_FEHLERCODES.VERTRAG_NICHT_AKTIV, "Einzug nur für aktive Verträge zulässig (vertragStatus === 'aktiv').");
+    }
+    const wirksamGrenzen = [
+      eingabe.wirksamAb,
+      vertragObj?.wirksamAb,
+      mandatPruef.mandat.wirksamAb,
+    ].filter((w) => w !== undefined && w !== null && w !== "");
+    for (const w of wirksamGrenzen) {
+      if (!datumGueltig(w)) {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "wirksamAb muss im Format JJJJ-MM-TT vorliegen.");
+      }
+      if (faelligkeitsDatum < w) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.RUECKWIRKENDER_EINZUG_GESPERRT, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.RUECKWIRKENDER_EINZUG_GESPERRT, "Rückwirkender Einzug vergangener Termine ist gesperrt (faelligkeitsDatum < wirksamAb).");
+      }
+    }
 
     if (!vorabankuenigungId) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, mandatReferenz, rechnungsNummer }, jetztIso);
@@ -2271,8 +2449,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       idempotenzSchluessel,
       anbieterId,
       istMock: true,
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      buchungAktiv: buchungAktiv(),
       verfahren: "sepa_lastschrift",
       mandantId,
       mandatReferenz,
@@ -2484,8 +2662,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     anbieterId,
     istMock: true,
     unterstuetzteVerfahren: Object.freeze(verfahrenListe),
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    get liveZahlungFreigegeben() { return liveZahlungFreigegeben(); },
+    get buchungAktiv() { return buchungAktiv(); },
     mandatErstellen,
     mandatAktivieren,
     mandatWiderrufen,
@@ -2497,8 +2675,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     statusLesen: () => ({
       anbieterId,
       istMock: true,
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      buchungAktiv: buchungAktiv(),
       unterstuetzteVerfahren: [...verfahrenListe],
       anzahlMandate: mandate.size,
       anzahlVorabankuenigungen: vorabankuenigungen.size,

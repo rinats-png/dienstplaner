@@ -38,7 +38,19 @@ import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifa
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { LIVE_ZAHLUNG_FREIGEGEBEN, BUCHUNG_AKTIV, auditDetailsBereinigen } from "../lib/zahlungsadapter.mjs";
+import {
+  auditDetailsBereinigen,
+  liveZahlungFreigegeben,
+  buchungAktiv,
+  pruefeZahlungsFreigabe,
+} from "../lib/zahlungsadapter.mjs";
+import { istFreigegeben } from "../lib/betreiber-freigaben.mjs";
+import {
+  autoRechnungslaufLiveFreigegeben,
+  autoRechnungsversandLiveFreigegeben,
+  autoMahnungLiveFreigegeben,
+  pruefeAutoRechnungslaufLive,
+} from "../lib/abrechnung/abrechnung-freigaben.mjs";
 import {
   BETREIBER_STAMMDATEN_LEER,
   betreiberstammdatenPruefen,
@@ -50,8 +62,7 @@ import {
 } from "../lib/preisverwaltung.mjs";
 import { aktiveRabattKonditionenFuerMandant } from "./rabatte.mjs";
 import { monatsGrenzen } from "../lib/abrechnung/preis-rabatt-berechnung.mjs";
-import { SEPA_AUTO_EINZUG_ERLAUBT } from "../lib/sepa-mandat.mjs";
-import { SELBSTBUCHUNG_FREIGEGEBEN } from "../lib/selbstbuchung.mjs";
+import { sepaAutoEinzugErlaubt } from "../lib/sepa-mandat.mjs";
 import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
 import {
   qaBetreiberRaum,
@@ -197,13 +208,13 @@ export const ABRECHNUNG_PFADE = Object.freeze([
 ]);
 
 export const ABRECHNUNG_SPERREN = Object.freeze({
-  AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN === true,
-  AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN === true,
-  AUTO_MAHNUNG_LIVE_FREIGEGEBEN: AUTO_MAHNUNG_LIVE_FREIGEGEBEN === true,
-  LIVE_ZAHLUNG_FREIGEGEBEN: LIVE_ZAHLUNG_FREIGEGEBEN === true,
-  SEPA_AUTO_EINZUG_ERLAUBT: SEPA_AUTO_EINZUG_ERLAUBT === true,
-  BUCHUNG_AKTIV: BUCHUNG_AKTIV === true,
-  SELBSTBUCHUNG_FREIGEGEBEN: SELBSTBUCHUNG_FREIGEGEBEN === true,
+  get AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN() { return autoRechnungslaufLiveFreigegeben(); },
+  get AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN() { return autoRechnungsversandLiveFreigegeben(); },
+  get AUTO_MAHNUNG_LIVE_FREIGEGEBEN() { return autoMahnungLiveFreigegeben(); },
+  get LIVE_ZAHLUNG_FREIGEGEBEN() { return liveZahlungFreigegeben(); },
+  get SEPA_AUTO_EINZUG_ERLAUBT() { return sepaAutoEinzugErlaubt(); },
+  get BUCHUNG_AKTIV() { return buchungAktiv(); },
+  get SELBSTBUCHUNG_FREIGEGEBEN() { return istFreigegeben("SELBSTBUCHUNG_FREIGEGEBEN") === true; },
 });
 
 export const JSON_MAX_BYTES = 64 * 1024;
@@ -426,16 +437,16 @@ function eingabeGeheimnisseEntfernen(wert, tiefe = 0, gesehen = new WeakSet()) {
   }
 }
 
-/* Harte Sperren können über `deps` niemals geöffnet werden (fail-closed). */
+/* Dynamische Laufzeit-Auswertung gegen betreiber-freigaben.mjs (Default fail-closed false). */
 function sperrenStand() {
   return {
-    AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: ABRECHNUNG_SPERREN.AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN === true,
-    AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: ABRECHNUNG_SPERREN.AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN === true,
-    AUTO_MAHNUNG_LIVE_FREIGEGEBEN: ABRECHNUNG_SPERREN.AUTO_MAHNUNG_LIVE_FREIGEGEBEN === true,
-    LIVE_ZAHLUNG_FREIGEGEBEN: ABRECHNUNG_SPERREN.LIVE_ZAHLUNG_FREIGEGEBEN === true,
-    SEPA_AUTO_EINZUG_ERLAUBT: ABRECHNUNG_SPERREN.SEPA_AUTO_EINZUG_ERLAUBT === true,
-    BUCHUNG_AKTIV: ABRECHNUNG_SPERREN.BUCHUNG_AKTIV === true,
-    SELBSTBUCHUNG_FREIGEGEBEN: ABRECHNUNG_SPERREN.SELBSTBUCHUNG_FREIGEGEBEN === true,
+    AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: autoRechnungslaufLiveFreigegeben(),
+    AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: autoRechnungsversandLiveFreigegeben(),
+    AUTO_MAHNUNG_LIVE_FREIGEGEBEN: autoMahnungLiveFreigegeben(),
+    LIVE_ZAHLUNG_FREIGEGEBEN: liveZahlungFreigegeben(),
+    SEPA_AUTO_EINZUG_ERLAUBT: sepaAutoEinzugErlaubt(),
+    BUCHUNG_AKTIV: buchungAktiv(),
+    SELBSTBUCHUNG_FREIGEGEBEN: istFreigegeben("SELBSTBUCHUNG_FREIGEGEBEN") === true,
   };
 }
 
@@ -2351,18 +2362,26 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
     || vorlageSauber.positionen !== undefined;
 
   return async (kunde, ctx = {}) => {
-    if (ctx.modus === "produktiv" && (zielModusMax !== "produktiv" || AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true)) {
-      return {
-        ok: false,
-        status: 403,
-        code: "LIVE_GESPERRT",
-        fehler: "Produktiver Rechnungslauf (RE-...) ist gesperrt.",
-        wiederholbar: false,
-      };
-    }
     const laufJetztIso = typeof ctx.jetztIso === "string" && ctx.jetztIso
       ? ctx.jetztIso
       : (jetztIso || jetztIsoStandard());
+    if (ctx.modus === "produktiv") {
+      const laufPruef = pruefeAutoRechnungslaufLive({
+        monat: typeof ctx.monat === "string" ? ctx.monat : undefined,
+        stichtag: heuteAusIso(laufJetztIso),
+      });
+      if (zielModusMax !== "produktiv" || !laufPruef.aktiv) {
+        return {
+          ok: false,
+          status: 403,
+          code: laufPruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+          fehler: laufPruef.code === "RUECKWIRKUNG_GESPERRT"
+            ? laufPruef.grund
+            : "Produktiver Rechnungslauf (RE-...) ist gesperrt.",
+          wiederholbar: false,
+        };
+      }
+    }
     if (!betreiberStdVersprechen) {
       betreiberStdVersprechen = betreiberStandardAusStoreLaden(store);
     }
@@ -3552,12 +3571,20 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   async laufFn({ store, aktion, daten, vorgangId, jetztIso, qaRaum = null, qaMandanten = null }) {
     const modusRoh = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "vorschau";
     if (modusRoh === "produktiv") {
-      return {
-        ok: false,
-        status: 403,
-        code: "LIVE_GESPERRT",
-        fehler: "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
-      };
+      const laufPruef = pruefeAutoRechnungslaufLive({
+        monat: typeof daten.monat === "string" ? daten.monat : undefined,
+        stichtag: heuteAusIso(jetztIso),
+      });
+      if (!laufPruef.aktiv) {
+        return {
+          ok: false,
+          status: 403,
+          code: laufPruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+          fehler: laufPruef.code === "RUECKWIRKUNG_GESPERRT" || laufPruef.code === "NOTAUS_AKTIV" || laufPruef.code === "AKTIVIERT_AM_UNGUELTIG"
+            ? laufPruef.grund
+            : "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
+        };
+      }
     }
     if (daten.rechnungVorlage !== undefined && daten.rechnungVorlage !== null) {
       if (!istObjekt(daten.rechnungVorlage) || hatVerbotenenSchluessel(daten.rechnungVorlage)) {
@@ -3570,7 +3597,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
     }
     const { modus: _ignVorlageModus, ...vorlage } = istObjekt(daten.rechnungVorlage) ? daten.rechnungVorlage : {};
-    const brauchtBetreiberStd = aktion === "einzelkunde" || aktion === "wiederholen" || modusRoh === "test";
+    const brauchtBetreiberStd = aktion === "einzelkunde" || aktion === "wiederholen" || modusRoh === "test" || modusRoh === "produktiv";
     let betreiberStdVorab = null;
     if (brauchtBetreiberStd) {
       betreiberStdVorab = await betreiberStandardAusStoreLaden(store);
@@ -3582,6 +3609,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       archivierte,
       jetztIso,
       betreiberStd: betreiberStdVorab,
+      erlaubterModus: modusRoh === "produktiv" ? "produktiv" : "test",
     });
     if (aktion === "einzelkunde" || aktion === "wiederholen") {
       if (qaRaum) {
@@ -4409,31 +4437,84 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
         const modusRoh = daten.modus === undefined || daten.modus === null
           ? "test"
           : (typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "");
-        if (modusRoh !== "test") {
-          return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Nur Test-Zahlungsbuchungen sind freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
-        }
         const quelleRoh = daten.quelle === undefined || daten.quelle === null
           ? ""
           : (typeof daten.quelle === "string" ? daten.quelle.trim().toLowerCase() : "__ungueltig__");
-        if (quelleRoh !== "" && quelleRoh !== "manuell" && quelleRoh !== "test") {
-          return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Automatische oder externe Zahlungsbuchungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
-        }
+        const zahlungsDatum = typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso);
         const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+        if (modusRoh !== "test") {
+          const zPruef = pruefeZahlungsFreigabe("LIVE_ZAHLUNG_FREIGEGEBEN", { datum: zahlungsDatum });
+          const bPruef = pruefeZahlungsFreigabe("BUCHUNG_AKTIV", { datum: zahlungsDatum });
+          if (!zPruef.aktiv || !bPruef.aktiv) {
+            const sperre = !zPruef.aktiv ? zPruef : bPruef;
+            return {
+              ok: false,
+              status: 403,
+              code: sperre.code === "RUECKWIRKENDER_EINZUG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+              fehler: sperre.code === "RUECKWIRKENDER_EINZUG_GESPERRT"
+                ? sperre.grund
+                : "Nur Test-Zahlungsbuchungen sind freigegeben (LIVE_ZAHLUNG_FREIGEGEBEN=false).",
+            };
+          }
+          if (modusRoh !== "produktiv") {
+            return { ok: false, status: 400, code: "MODUS_UNGUELTIG", fehler: "Erlaubte Modi: test, produktiv." };
+          }
+        }
+        const istExterneQuelle = quelleRoh !== "" && quelleRoh !== "manuell" && quelleRoh !== "test";
+        if (istExterneQuelle) {
+          const zPruef = pruefeZahlungsFreigabe("LIVE_ZAHLUNG_FREIGEGEBEN", { datum: zahlungsDatum });
+          const bPruef = pruefeZahlungsFreigabe("BUCHUNG_AKTIV", { datum: zahlungsDatum });
+          const istSepaQuelle = quelleRoh === "sepa" || quelleRoh === "sepa_lastschrift" || quelleRoh === "lastschrift";
+          const sPruef = istSepaQuelle ? pruefeZahlungsFreigabe("SEPA_AUTO_EINZUG_ERLAUBT", { datum: zahlungsDatum }) : { aktiv: true, code: null, grund: null };
+          if (!zPruef.aktiv || !bPruef.aktiv || !sPruef.aktiv) {
+            const sperre = !zPruef.aktiv ? zPruef : (!bPruef.aktiv ? bPruef : sPruef);
+            return {
+              ok: false,
+              status: 403,
+              code: sperre.code === "RUECKWIRKENDER_EINZUG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+              fehler: sperre.code === "RUECKWIRKENDER_EINZUG_GESPERRT"
+                ? sperre.grund
+                : "Automatische oder externe Zahlungsbuchungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false).",
+            };
+          }
+        }
         if (!zielRechnung) {
           return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
         }
-        if (zielRechnung.istTestrechnung !== true) {
-          return { ok: false, status: 403, code: "LIVE_GESPERRT", fehler: "Zahlungsbuchungen auf Nicht-Testrechnungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false)." };
+        if (modusRoh === "produktiv" && zielRechnung.istTestrechnung === true) {
+          return { ok: false, status: 403, code: "TEST_PRODUKTIV_TRENNUNG", fehler: "Produktive Zahlungsbuchung auf einer Testrechnung ist gesperrt." };
         }
+        if (zielRechnung.istTestrechnung !== true) {
+          const zPruef = pruefeZahlungsFreigabe("LIVE_ZAHLUNG_FREIGEGEBEN", {
+            datum: zahlungsDatum,
+            faelligkeitsDatum: zielRechnung.ausgestelltAm,
+          });
+          const bPruef = pruefeZahlungsFreigabe("BUCHUNG_AKTIV", {
+            datum: zahlungsDatum,
+            faelligkeitsDatum: zielRechnung.ausgestelltAm,
+          });
+          if (!zPruef.aktiv || !bPruef.aktiv) {
+            const sperre = !zPruef.aktiv ? zPruef : bPruef;
+            return {
+              ok: false,
+              status: 403,
+              code: sperre.code === "RUECKWIRKENDER_EINZUG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+              fehler: sperre.code === "RUECKWIRKENDER_EINZUG_GESPERRT"
+                ? sperre.grund
+                : "Zahlungsbuchungen auf Nicht-Testrechnungen sind gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN=false).",
+            };
+          }
+        }
+        const istProduktiveBuchung = modusRoh === "produktiv" || zielRechnung.istTestrechnung !== true;
         const erg = zahlungVerbuchen(zuErg.zustand, {
           ...daten,
           mandantId: daten.mandantId || zielRechnung.mandantId,
           waehrung: daten.waehrung || zielRechnung.waehrung,
           ereignisId: daten.ereignisId || vorgangId,
           art: typeof daten.art === "string" && daten.art.trim() ? daten.art.trim() : "zahlung",
-          quelle: "manuell",
-          istTestbuchung: true,
-          datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
+          quelle: istExterneQuelle ? quelleRoh : "manuell",
+          istTestbuchung: !istProduktiveBuchung,
+          datum: zahlungsDatum,
           urheber: sitzung.akteur,
         });
         if (!erg.ok) {
@@ -4590,11 +4671,19 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
             };
           }
           if (eintrag.art === "versand") {
+            if (!autoRechnungsversandLiveFreigegeben()) {
+              return {
+                ok: false,
+                wiederholbar: false,
+                code: "VERSAND_LIVE_GESPERRT",
+                fehler: "Versand-Wiederholung ist ohne Live-Freigabe (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=false) gesperrt.",
+              };
+            }
             return {
               ok: false,
               wiederholbar: false,
-              code: "VERSAND_LIVE_GESPERRT",
-              fehler: "Versand-Wiederholung ist ohne Live-Freigabe (AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN=false) gesperrt.",
+              code: "VERSAND_ADAPTER_NICHT_KONFIGURIERT",
+              fehler: "Für die automatische Versand-Wiederholung aus der Ausnahmewarteschlange fehlt der Archiv-/Mailkontext.",
             };
           }
           if (eintrag.art === "bankimport") {

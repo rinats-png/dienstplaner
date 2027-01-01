@@ -19,18 +19,18 @@
 import { createHash } from "node:crypto";
 import { crc32, inflateRawSync } from "node:zlib";
 import {
-  AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
-  AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
-  AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
   V4_BLAETTER_15,
   V4_BLAETTER_MAP,
   VERBOTENE_SCHLUESSEL,
+  autoMahnungLiveFreigegeben,
+  autoRechnungslaufLiveFreigegeben,
+  autoRechnungsversandLiveFreigegeben,
   bereinigeFuerProtokoll,
   euroZuCent,
   hatVerbotenenSchluessel,
   textOhneKlartextIban,
 } from "./abrechnung-modell.mjs";
-import { BUCHUNG_AKTIV, LIVE_ZAHLUNG_FREIGEGEBEN } from "../zahlungsadapter.mjs";
+import { buchungAktiv, liveZahlungFreigegeben } from "../zahlungsadapter.mjs";
 import { AKTUELLE_PREISVERSION, PREISVERSION_BE02, preisversion } from "../preise.mjs";
 
 export const MAX_XLSX_BYTES = 16 * 1024 * 1024;
@@ -708,11 +708,11 @@ export function excelV4ImportVorschau(buffer, {
       warnungen: [],
       statistik: { blaetterErwartet: V4_BLAETTER_15.length, blaetterGefunden: 0, datenzeilenGesamt: 0 },
       liveFreigaben: {
-        autoRechnungslauf: AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
-        autoRechnungsversand: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
-        autoMahnung: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
-        liveZahlung: LIVE_ZAHLUNG_FREIGEGEBEN,
-        buchungAktiv: BUCHUNG_AKTIV,
+        autoRechnungslauf: autoRechnungslaufLiveFreigegeben(),
+        autoRechnungsversand: autoRechnungsversandLiveFreigegeben(),
+        autoMahnung: autoMahnungLiveFreigegeben(),
+        liveZahlung: liveZahlungFreigegeben(),
+        buchungAktiv: buchungAktiv(),
       },
     };
   }
@@ -734,11 +734,11 @@ export function excelV4ImportVorschau(buffer, {
       warnungen: [],
       statistik: { blaetterErwartet: V4_BLAETTER_15.length, blaetterGefunden: 0, datenzeilenGesamt: 0 },
       liveFreigaben: {
-        autoRechnungslauf: AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
-        autoRechnungsversand: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
-        autoMahnung: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
-        liveZahlung: LIVE_ZAHLUNG_FREIGEGEBEN,
-        buchungAktiv: BUCHUNG_AKTIV,
+        autoRechnungslauf: autoRechnungslaufLiveFreigegeben(),
+        autoRechnungsversand: autoRechnungsversandLiveFreigegeben(),
+        autoMahnung: autoMahnungLiveFreigegeben(),
+        liveZahlung: liveZahlungFreigegeben(),
+        buchungAktiv: buchungAktiv(),
       },
     };
   }
@@ -944,11 +944,11 @@ export function excelV4ImportVorschau(buffer, {
       datenzeilenGesamt,
     },
     liveFreigaben: {
-      autoRechnungslauf: AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
-      autoRechnungsversand: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
-      autoMahnung: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
-      liveZahlung: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      autoRechnungslauf: autoRechnungslaufLiveFreigegeben(),
+      autoRechnungsversand: autoRechnungsversandLiveFreigegeben(),
+      autoMahnung: autoMahnungLiveFreigegeben(),
+      liveZahlung: liveZahlungFreigegeben(),
+      buchungAktiv: buchungAktiv(),
     },
   };
 }
@@ -989,11 +989,11 @@ export function excelV4ImportUebernehmen(vorschau, {
     return { ok: false, code: "BESTAETIGUNG_FEHLT", fehler: "Übernahme erfordert eine ausdrückliche Bestätigung (bestaetigt: true)." };
   }
   if (modus === "produktiv") {
-    const liveFrei = AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN
-      && AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN
-      && AUTO_MAHNUNG_LIVE_FREIGEGEBEN
-      && LIVE_ZAHLUNG_FREIGEGEBEN
-      && BUCHUNG_AKTIV;
+    const liveFrei = autoRechnungslaufLiveFreigegeben()
+      && autoRechnungsversandLiveFreigegeben()
+      && autoMahnungLiveFreigegeben()
+      && liveZahlungFreigegeben()
+      && buchungAktiv();
     if (!liveFrei) {
       return { ok: false, code: "LIVE_GESPERRT", fehler: "Produktive Übernahme ist gesperrt, solange Abrechnungs-/Zahlungs-Live-Schalter geschlossen sind." };
     }

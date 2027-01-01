@@ -17,8 +17,8 @@
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
+  liveZahlungFreigegeben,
+  buchungAktiv,
   ZAHLUNG_VERFAHREN,
   SEPA_SCHEMAS,
   SEPA_SEQUENZTYPEN,
@@ -204,8 +204,10 @@ export function pspVerbindungStatus(konfig = {}) {
     && k.webhookGeheimnis.trim().length >= PSP_STANDARD.geheimnisMin
     && !STEUERZEICHEN_RE.test(k.webhookGeheimnis);
   const livePruef = liveZahlungVoraussetzungenPruefen({ betreiber: k.betreiber, psp: k });
-  const bereitFuerLive = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN)
-    && Boolean(BUCHUNG_AKTIV)
+  const liveFrei = liveZahlungFreigegeben();
+  const buchungFrei = buchungAktiv();
+  const bereitFuerLive = Boolean(liveFrei)
+    && Boolean(buchungFrei)
     && urlOk
     && schluesselOk
     && webhookOk
@@ -214,8 +216,8 @@ export function pspVerbindungStatus(konfig = {}) {
     urlGueltig: urlOk,
     schluesselHinterlegt: schluesselOk,
     webhookGeheimnisHinterlegt: webhookOk,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    liveZahlungFreigegeben: liveFrei,
+    buchungAktiv: buchungFrei,
     bereitFuerLive,
     code: bereitFuerLive ? "PSP_BEREIT" : ADAPTER_FEHLERCODES.LIVE_GESPERRT,
   });
@@ -271,8 +273,8 @@ function gesperrtErgebnis() {
     ok: false,
     code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
     fehler: "Live-Zahlungsverkehr ist gesperrt.",
-    buchungAktiv: BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
   };
 }
 
@@ -694,9 +696,10 @@ export function erzeugePspHttpAdapter(o = {}) {
     : PSP_STANDARD.antwortBytesMax;
   const hatFetchFn = typeof cfg.fetchFn === "function";
   const testAktiv = cfg.testModusNurPruefung === true && hatFetchFn;
-  const livePruef = liveZahlungVoraussetzungenPruefen({ betreiber: cfg.betreiber, psp: cfg });
-  const liveErlaubt = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN) && Boolean(BUCHUNG_AKTIV) && livePruef.ok;
-  const darfAufrufen = (liveErlaubt || testAktiv) && urlPruef.ok && apiSchluessel.length >= PSP_STANDARD.geheimnisMin;
+  const liveErlaubt = () => Boolean(liveZahlungFreigegeben())
+    && Boolean(buchungAktiv())
+    && liveZahlungVoraussetzungenPruefen({ betreiber: cfg.betreiber, psp: cfg }).ok;
+  const darfAufrufen = () => (liveErlaubt() || testAktiv) && urlPruef.ok && apiSchluessel.length >= PSP_STANDARD.geheimnisMin;
   const fetchImpl = hatFetchFn ? cfg.fetchFn : globalThis.fetch;
   const auditFn = typeof cfg.audit === "function" ? cfg.audit : null;
   const hatExternenIdemSpeicher = Boolean(
@@ -735,7 +738,7 @@ export function erzeugePspHttpAdapter(o = {}) {
   }
 
   async function senden(aktion, methode, pfad, { body = undefined, idempotenzKey = null, mandantId = null } = {}) {
-    if (!darfAufrufen) {
+    if (!darfAufrufen()) {
       const g = gesperrtErgebnis();
       protokollieren(aktion, g);
       return g;
@@ -1007,14 +1010,14 @@ export function erzeugePspHttpAdapter(o = {}) {
   return Object.freeze({
     anbieterId,
     name: "PSP HTTPS-Adapter (anbieterneutral)",
-    istMock: !LIVE_ZAHLUNG_FREIGEGEBEN,
+    get istMock() { return !liveZahlungFreigegeben(); },
     modus: testAktiv ? "test_http" : "mock",
     unterstuetzteVerfahren: ZAHLUNG_VERFAHREN,
-    buchungAktiv: BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+    get buchungAktiv() { return buchungAktiv(); },
+    get liveZahlungFreigegeben() { return liveZahlungFreigegeben(); },
 
     async mandatErstellen(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("mandatErstellen", g);
         return g;
@@ -1149,7 +1152,7 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async mandatAktivieren(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("mandatAktivieren", g);
         return g;
@@ -1169,7 +1172,7 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async mandatWiderrufen(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("mandatWiderrufen", g);
         return g;
@@ -1206,7 +1209,7 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async mandatPruefen(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("mandatPruefen", g);
         return g;
@@ -1220,7 +1223,7 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async vorabankuenigungErstellen(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("vorabankuenigungErstellen", g);
         return g;
@@ -1259,7 +1262,7 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async einzugAnstossen(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("einzugAnstossen", g);
         return g;
@@ -1358,7 +1361,7 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async ereignisVerarbeiten(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("ereignisVerarbeiten", g);
         return g;
@@ -1377,7 +1380,7 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async zahlungZuordnen(eingabe) {
-      if (!darfAufrufen) {
+      if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("zahlungZuordnen", g);
         return g;
@@ -1453,9 +1456,9 @@ export function pspAdapterAusUmgebung(env = {}, optionen = {}) {
 function istBankAdapterGueltig(adapter) {
   if (!adapter || typeof adapter !== "object" || Array.isArray(adapter)) return false;
   if (hatVerbotenenSchluessel(adapter)) return false;
-  if ((!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV) && adapter.modus !== "test") return false;
-  if (adapter.liveZahlungFreigegeben === true && !LIVE_ZAHLUNG_FREIGEGEBEN) return false;
-  if (adapter.buchungAktiv === true && !BUCHUNG_AKTIV) return false;
+  if ((!liveZahlungFreigegeben() || !buchungAktiv()) && adapter.modus !== "test") return false;
+  if (adapter.liveZahlungFreigegeben === true && !liveZahlungFreigegeben()) return false;
+  if (adapter.buchungAktiv === true && !buchungAktiv()) return false;
   return BANK_ADAPTER_PFLICHTMETHODEN.every((m) => typeof adapter[m] === "function");
 }
 
@@ -1488,9 +1491,9 @@ export function zahlungsAdapterRegistryErstellen(optionen = {}) {
           adapter
           && typeof adapter === "object"
           && (
-            (adapter.modus === "produktiv" && (!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV))
-            || (adapter.liveZahlungFreigegeben === true && !LIVE_ZAHLUNG_FREIGEGEBEN)
-            || (adapter.buchungAktiv === true && !BUCHUNG_AKTIV)
+            (adapter.modus === "produktiv" && (!liveZahlungFreigegeben() || !buchungAktiv()))
+            || (adapter.liveZahlungFreigegeben === true && !liveZahlungFreigegeben())
+            || (adapter.buchungAktiv === true && !buchungAktiv())
           ),
         );
         return {
@@ -1526,8 +1529,8 @@ export function zahlungsAdapterRegistryErstellen(optionen = {}) {
       typ: e.typ,
       anbieterId: typeof e.adapter.anbieterId === "string" ? e.adapter.anbieterId : e.id,
       istMock: e.typ === "bank" ? e.adapter.modus !== "produktiv" : e.adapter.istMock === true,
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      buchungAktiv: buchungAktiv(),
     }));
   }
 

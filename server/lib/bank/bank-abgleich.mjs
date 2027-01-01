@@ -28,7 +28,6 @@ import { iso20022XmlParsen } from "./iso20022-leser.mjs";
 import { csvKontoauszugParsen } from "./csv-kontoauszug-leser.mjs";
 import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../zahlungsadapter.mjs";
 import {
-  AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
   rCodeNormalisieren,
   zustandErstellen,
   zahlungVerbuchen,
@@ -1955,7 +1954,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
 
   return {
     ok: true,
-    autoMahnungLiveFreigegeben: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
+    autoMahnungLiveFreigegeben: autoMahnungLiveFreigegeben({ stichtag }),
     anzahlSynchronisiert,
     uebersprungenDuplikate,
     ungeklaerteRuecklastschriften,

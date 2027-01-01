@@ -45,6 +45,7 @@ import {
   rechnungsSteuerkennungAuswaehlen,
 } from "../steuerkennungen.mjs";
 import { unterRaumsperre } from "../raumsperre.mjs";
+import { pruefeAutoRechnungslaufLive } from "./abrechnung-freigaben.mjs";
 import {
   AbrechnungPreisFehler,
   berechnungErstellen,
@@ -62,8 +63,8 @@ import {
 } from "./preis-rabatt-berechnung.mjs";
 
 /**
- * Harte Freigabesperre für produktive `RE-...`-Rechnungen.
- * Bleibt strikt `false` bis zu einer ausdrücklichen späteren Freigabe.
+ * Rückwärtskompatible Default-Konstante (`false`).
+ * Maßgeblich zur Laufzeit ist `pruefeAutoRechnungslaufLive(...)` über `betreiber-freigaben.mjs`.
  */
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
 
@@ -266,11 +267,19 @@ export async function rechnungSpeichernUnveraenderlich(store, rechnung) {
   if (!istObjekt(rechnung) || typeof rechnung.nummer !== "string" || !RECHNUNGSNUMMER_RE.test(rechnung.nummer)) {
     return fehlerErgebnis(RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültige Rechnungsnummer.");
   }
-  if (rechnung.modus === "produktiv" && AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true) {
-    return fehlerErgebnis(
-      RECHNUNG_ERSTELLUNG_FEHLERCODES.LIVE_GESPERRT,
-      "Produktive Rechnungen sind gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN ist false).",
-    );
+  if (rechnung.modus === "produktiv") {
+    const livePruef = pruefeAutoRechnungslaufLive({
+      ausstellungsDatum: rechnung.ausstellungsDatum,
+      abrechnungsMonat: rechnung.abrechnungsMonat,
+    });
+    if (!livePruef.aktiv) {
+      return fehlerErgebnis(
+        RECHNUNG_ERSTELLUNG_FEHLERCODES.LIVE_GESPERRT,
+        livePruef.code === "RUECKWIRKUNG_GESPERRT"
+          ? livePruef.grund
+          : "Produktive Rechnungen sind gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN ist false).",
+      );
+    }
   }
   const pruefung = rechnungSiegelPruefen(rechnung);
   if (!pruefung.gueltig) {
@@ -783,12 +792,20 @@ export async function rechnungErstellen(store, eingabe) {
     return fehlerErgebnis(RECHNUNG_ERSTELLUNG_FEHLERCODES.EINGABE_UNGUELTIG, "modus muss 'entwurf', 'test' oder 'produktiv' sein.");
   }
 
-  // Harte Live-Sperre fail-closed VOR jedem Speicherzugriff prüfen (nicht überschreibbar).
-  if (modus === "produktiv" && AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN !== true) {
-    return fehlerErgebnis(
-      RECHNUNG_ERSTELLUNG_FEHLERCODES.LIVE_GESPERRT,
-      "Produktiver Rechnungslauf (RE-...) ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN ist false).",
-    );
+  // Dynamische Live-Sperre inkl. Nicht-Rückwirkung fail-closed VOR jedem Speicherzugriff prüfen.
+  if (modus === "produktiv") {
+    const livePruef = pruefeAutoRechnungslaufLive({
+      ausstellungsDatum: eingabe.ausstellungsDatum,
+      abrechnungsMonat: eingabe.abrechnungsMonat,
+    });
+    if (!livePruef.aktiv) {
+      return fehlerErgebnis(
+        RECHNUNG_ERSTELLUNG_FEHLERCODES.LIVE_GESPERRT,
+        livePruef.code === "RUECKWIRKUNG_GESPERRT"
+          ? livePruef.grund
+          : "Produktiver Rechnungslauf (RE-...) ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN ist false).",
+      );
+    }
   }
 
   if (!speicherGueltig(store)) {

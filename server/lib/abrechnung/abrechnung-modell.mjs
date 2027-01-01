@@ -11,20 +11,59 @@
    ========================================================================== */
 
 import {
-  BUCHUNG_AKTIV,
-  LIVE_ZAHLUNG_FREIGEGEBEN,
   ZAHLUNG_VERFAHREN,
   auditDetailsBereinigen,
+  buchungAktiv,
   ibanMaskieren,
   ibanNormalisieren,
+  liveZahlungFreigegeben,
 } from "../zahlungsadapter.mjs";
 import {
   AKTUELLE_PREISVERSION,
   PREISVERSION_BE02,
   preisversion,
 } from "../preise.mjs";
+import {
+  ENV_AUTO_MAHNUNG_LIVE,
+  ENV_AUTO_RECHNUNGSLAUF_LIVE,
+  ENV_AUTO_RECHNUNGSVERSAND_LIVE,
+  FREIGABE_KEY_MAHNUNG,
+  FREIGABE_KEY_RECHNUNGSLAUF,
+  FREIGABE_KEY_RECHNUNGSVERSAND,
+  aktiviertAmPruefen,
+  aktiviertAmTagFuer,
+  autoMahnungLiveFreigegeben,
+  autoRechnungslaufLiveFreigegeben,
+  autoRechnungsversandLiveFreigegeben,
+  extrahiereFreigabeTag,
+  istGueltigerFreigabeTag,
+  pruefeAbrechnungFreigabe,
+  pruefeAutoMahnungLive,
+  pruefeAutoRechnungslaufLive,
+  pruefeAutoRechnungsversandLive,
+} from "./abrechnung-freigaben.mjs";
 
-/* --- Geschlossene Live-Schalter (niemals eigenmächtig öffnen) --- */
+export {
+  ENV_AUTO_MAHNUNG_LIVE,
+  ENV_AUTO_RECHNUNGSLAUF_LIVE,
+  ENV_AUTO_RECHNUNGSVERSAND_LIVE,
+  FREIGABE_KEY_MAHNUNG,
+  FREIGABE_KEY_RECHNUNGSLAUF,
+  FREIGABE_KEY_RECHNUNGSVERSAND,
+  aktiviertAmPruefen,
+  aktiviertAmTagFuer,
+  autoMahnungLiveFreigegeben,
+  autoRechnungslaufLiveFreigegeben,
+  autoRechnungsversandLiveFreigegeben,
+  extrahiereFreigabeTag,
+  istGueltigerFreigabeTag,
+  pruefeAbrechnungFreigabe,
+  pruefeAutoMahnungLive,
+  pruefeAutoRechnungslaufLive,
+  pruefeAutoRechnungsversandLive,
+};
+
+/* --- Rückwärtskompatible Default-Konstanten (Sicherheitsdefault = false) --- */
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
 export const AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false;
 export const AUTO_MAHNUNG_LIVE_FREIGEGEBEN = false;
@@ -685,15 +724,15 @@ export function vertragsVersionSnapshotPruefen(roh) {
   };
 }
 
-/** Liefert den aktuellen Stand aller geschlossenen Abrechnungs-/Live-Schalter. */
-export function liveFreigabeStatus() {
+/** Liefert den aktuellen Stand aller Abrechnungs-/Live-Schalter (dynamisch, fail-closed Default). */
+export function liveFreigabeStatus(opts = {}) {
   const pv = preisversion(AKTUELLE_PREISVERSION);
   return tiefFrieren({
-    autoRechnungslauf: AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN,
-    autoRechnungsversand: AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN,
-    autoMahnung: AUTO_MAHNUNG_LIVE_FREIGEGEBEN,
-    liveZahlung: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    autoRechnungslauf: autoRechnungslaufLiveFreigegeben(opts),
+    autoRechnungsversand: autoRechnungsversandLiveFreigegeben(opts),
+    autoMahnung: autoMahnungLiveFreigegeben(opts),
+    liveZahlung: liveZahlungFreigegeben(),
+    buchungAktiv: buchungAktiv(),
     aktuellePreisversion: AKTUELLE_PREISVERSION,
     be02Preisversion: PREISVERSION_BE02,
     liveTarifeAnzahl: pv && Array.isArray(pv.tarife) ? pv.tarife.length : 0,
