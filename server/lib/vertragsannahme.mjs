@@ -27,7 +27,7 @@ import {
   pruefeRechtstextFreigabeReife,
 } from "./rechtstext-integritaet.mjs";
 
-export const ANNAHME_HINWEIS = "Ungeprüfter Entwurf: Vertragsbestätigung per E-Mail, Fristen und Prüfung der Vertretungsberechtigung sind noch nicht festgelegt. Nichts wird versendet.";
+export const ANNAHME_HINWEIS = "Die Bestätigung gilt für die bezeichnete Fassung dieses Betriebs. Eine Zustellung ist erst durch einen gesonderten Nachweis belegt.";
 
 export const FREIGEGEBENE_UNTERLAGEN_ENV = "CENTRIC_FREIGEGEBENE_UNTERLAGEN";
 export const FREIGEGEBENE_UNTERLAGEN_SNAPSHOT_KEY = "FREIGEGEBENE_UNTERLAGEN";
@@ -288,13 +288,14 @@ export function unterlagenFuerPruefungen(wert) {
 const hashEintrag = (e) => {
   const felder = [e.nr, e.art, e.am, e.person, e.fassung,
     (e.dokumente || []).map((d) => [d.id, d.sha256]), e.wirksamZum, e.vertretung, e.vorher];
+  if (e.preisversion !== undefined) felder.push(["preisversion",e.preisversion]);
   if (e.nachRuecknahmeNr !== undefined) felder.push(e.nachRuecknahmeNr);
   return createHash("sha256").update(JSON.stringify(felder)).digest("hex");
 };
 
 const ARTEN = new Set(["annahme", "kuendigung", "kuendigungZuruecknehmen"]);
 const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k));
-const FELDER_EINTRAG = ["nr", "art", "am", "person", "fassung", "dokumente", "wirksamZum", "vertretung", "vorher", "hash", "nachRuecknahmeNr"];
+const FELDER_EINTRAG = ["nr", "art", "am", "person", "fassung", "dokumente", "wirksamZum", "vertretung", "vorher", "hash", "nachRuecknahmeNr", "preisversion"];
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_ZEIT = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
@@ -311,6 +312,7 @@ const personGueltig = (p) => typeof p === "string" && p.trim() !== "";
 /** C06: Form eines Eintrags — Typen, Art, Dokumentform und Hashformat; die Hashkette selbst prüft `kettePruefen`. */
 function eintragFormGueltig(e) {
   if (!e || typeof e !== "object" || Array.isArray(e) || !nurFelder(e, FELDER_EINTRAG)) return false;
+  if (e.preisversion !== undefined && (e.art !== "annahme" || typeof e.preisversion !== "string" || !e.preisversion.trim())) return false;
   if (!ARTEN.has(e.art) || !zeitstempelGueltig(e.am)) return false;
   if (!personGueltig(e.person) || e.vertretung !== true) return false;
   if (!(e.wirksamZum === null || tagGueltig(e.wirksamZum))) return false;
@@ -350,7 +352,7 @@ const absage = (/** @type {string} */ code, /** @type {string} */ grund, status 
 const ERKLAERUNG_FEHLT = () => absage("VERTRETUNG", "Bitte bestätige, dass du den Betrieb vertreten darfst.", 422);
 
 /** Zustimmung zu genau der freigegebenen Fassung. */
-export function annehmen(kette, { person, am, fassung, dokumente, vertretungsberechtigt }) {
+export function annehmen(kette, { person, am, fassung, dokumente, vertretungsberechtigt, preisversion = null }) {
   const frei = freigegebeneUnterlagen();
   if (!frei) return absage("NICHT_FREIGEGEBEN", "Zurzeit ist keine Fassung zur Zustimmung freigegeben.");
   if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
@@ -361,7 +363,7 @@ export function annehmen(kette, { person, am, fassung, dokumente, vertretungsber
     return absage("FASSUNG", "Die Unterlagen wurden aktualisiert. Bitte lade neu und lies sie noch einmal.");
   if (kette.some((e) => e.art === "annahme" && e.fassung === frei.fassung && e.dokumente.every((d, i) => d.sha256 === frei.dokumente[i].sha256)))
     return absage("SCHON_ANGENOMMEN", "Dieser Fassung ist schon zugestimmt worden.");
-  return { ok: true, kette: anhaengen(kette, { art: "annahme", am, person, fassung: frei.fassung, dokumente: frei.dokumente, wirksamZum: null }) };
+  return { ok: true, kette: anhaengen(kette, { art: "annahme", am, person, ...(preisversion ? {preisversion} : {}), fassung: frei.fassung, dokumente: frei.dokumente, wirksamZum: null }) };
 }
 
 /** Liefert eine noch offene, weder von der Leitung noch vom Betreiber zurückgenommene Kündigungserklärung oder null. */
