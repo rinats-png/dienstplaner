@@ -217,7 +217,16 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     const vsBlock = q.slice(vsStart, vsEnde);
     expect(vsBlock.match(/vertragLesen\(store,\s*s\.bestand,\s*String\(mandantId\),\s*\{\s*mitAnker:\s*true\s*\}\)/g)).toHaveLength(1);
     expect(vsBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
-    const rest = (q.slice(0, vsStart) + q.slice(vsEnde, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
+    /* S-9-Persistenz: nach erfolgreicher Raumloeschung liest der Nachweis-Anschluss den verankerten Vertrag einmalig (nur lesend, keine Mutation). */
+    const s9NachweisStart = q.indexOf("if (vertragsdatenAn() && Array.isArray(geloeschteMandanten)");
+    const s9NachweisEnde = q.indexOf('await protokoll("loeschen", kR, "erfolg",', s9NachweisStart);
+    expect(s9NachweisStart).toBeGreaterThan(vsEnde);
+    expect(s9NachweisEnde).toBeGreaterThan(s9NachweisStart);
+    expect(s9NachweisEnde).toBeLessThan(n);
+    const s9NachweisBlock = q.slice(s9NachweisStart, s9NachweisEnde);
+    expect(s9NachweisBlock.match(/vertragLesen\(store,\s*raum,\s*mid,\s*\{\s*mitAnker:\s*true\s*\}\)/g)).toHaveLength(1);
+    expect(s9NachweisBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
+    const rest = (q.slice(0, vsStart) + q.slice(vsEnde, s9NachweisStart) + q.slice(s9NachweisEnde, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
     expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
   });
 });
