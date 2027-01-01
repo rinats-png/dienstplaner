@@ -6,7 +6,7 @@
    (`kuendigungsVorgangId`, `genehmigteExportVerlaengerungTage`) mit einer
    mandantengetrennten Versand-/Planungsablage (`vertragsbenachr:<raum>:<mandantId>`).
 
-   SICHERHEITSSPERRE (fail-closed):
+   STANDARD OHNE FREIGABE (fail-closed):
    - `VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV === false`
    - `VERTRAGS_LOESCHLAUF_AKTIV === false`
    Aus diesem Modul wird KEIN realer E-Mail-Versand und KEIN Löschlauf aktiv
@@ -23,8 +23,8 @@ import {
 } from "./vertragsstatus.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 
-/** Harte Codesperre: kein automatischer Versand aus diesem Codepfad. */
-export const VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV = false;
+/** Nur nach ausdrücklicher operativer Freigabe und durch den geprüften Takt. */
+export const VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV = process.env.CENTRIC_VERTRAGSBENACHRICHTIGUNG === "true";
 /** Harte Codesperre: kein automatischer Löschlauf aus diesem Codepfad. */
 export const VERTRAGS_LOESCHLAUF_AKTIV = false;
 
@@ -99,7 +99,7 @@ function loeschNachweisVollzogen(loeschNachweis) {
  * Löst weder Versand noch Löschung aus.
  * @param {{
  *   raum: string, mandantId: string, vertrag: any,
- *   empfaenger?: any, loeschungGesperrt?: boolean, loeschNachweis?: any
+ *   empfaenger?: any, loeschungGesperrt?: boolean, loeschNachweis?: any, zulaessigAm?: string, eingangAm?: string, eingangNr?:number
  * }} a
  */
 export function vertragsEreignissePlanen(a) {
@@ -109,17 +109,26 @@ export function vertragsEreignissePlanen(a) {
   if (!objekt(a.vertrag) || !vertragPruefen(a.vertrag).ok) {
     return { ok: false, code: "VERTRAG_UNGUELTIG", grund: "Der Vertragsdatensatz ist nicht unversehrt." };
   }
-  const vorgangId = kuendigungsVorgangId(a.vertrag);
+  if (a.vertrag.raum !== a.raum || a.vertrag.mandantId !== a.mandantId)
+    return {ok:false,code:"MANDANT_ABWEICHUNG"};
+  const eingang = Number.isSafeInteger(a.eingangNr) && a.eingangNr > 0 && tagGueltig(a.eingangAm)
+    ? "eingang-" + a.eingangNr : null;
+  const bestaetigt = kuendigungsVorgangId(a.vertrag);
+  const vorgangId = bestaetigt ?? eingang;
   if (!vorgangId) {
     return { ok: true, vorgangId: null, genehmigteTage: 0, termine: [], bereinigt: true };
   }
   const genehmigteTage = genehmigteExportVerlaengerungTage(a.vertrag);
-  const plan = mitnahmeTermine(a.vertrag, genehmigteTage);
+  const plan = bestaetigt ? mitnahmeTermine(a.vertrag, genehmigteTage)
+    : mitnahmeTermine({vertragsendeAm:a.eingangAm,kuendigungAm:a.eingangAm});
   if (!plan) {
     return { ok: false, code: "FRISTEN_UNSCHLUESSIG", grund: "Die Vertragsfristen sind widersprüchlich." };
   }
-  const gesperrt = a.loeschungGesperrt !== false;
-  const vollzogen = !gesperrt && loeschNachweisVollzogen(a.loeschNachweis);
+  if (tagGueltig(a.eingangAm) && a.eingangAm <= plan.ende) plan.eingang = a.eingangAm;
+  const gesperrt = a.loeschungGesperrt !== false || !tagGueltig(a.zulaessigAm)
+    || a.zulaessigAm < plan.loeschziel || a.zulaessigAm <= plan.exportEnde;
+  const warnung = gesperrt ? null : new Date(Date.parse(a.zulaessigAm + "T00:00:00Z") - 7*86400000).toISOString().slice(0,10);
+  const vollzogen = !gesperrt && loeschNachweisVollzogen(a.loeschNachweis) && a.loeschNachweis.am >= a.zulaessigAm;
   const empfaenger = empfaengerNormieren(a.empfaenger || a.vertrag.pilotRichtlinie || null);
 
   const ereignisDaten = [
@@ -127,10 +136,11 @@ export function vertragsEreignissePlanen(a) {
     ["vertragsende", plan.ende, "geplant", false],
     ["export_erinnerung_14", plan.erinnerung14, "geplant", false],
     ["export_erinnerung_3", plan.erinnerung3, "geplant", false],
-    ["loeschung_vorwarnung_7", plan.vorwarnung, gesperrt ? "gesperrt" : "geplant", gesperrt],
+    ["loeschung_vorwarnung_7", warnung, gesperrt || vollzogen ? "gesperrt" : "geplant", gesperrt || vollzogen],
     ["loeschung_bestaetigt", vollzogen ? a.loeschNachweis.am : null, gesperrt ? "gesperrt" : (vollzogen ? "geplant" : "kein_vollzug"), gesperrt],
   ];
 
+  if (!bestaetigt) ereignisDaten.splice(1);
   const termine = [];
   const rollenListe = empfaenger.length
     ? empfaenger
@@ -148,8 +158,9 @@ export function vertragsEreignissePlanen(a) {
           schluessel: zustellSchluessel({
             raum: a.raum,
             mandantId: a.mandantId,
-            vorgangId,
-            ereignis,
+            vorgangId: ereignis === "kuendigung_eingang" && eingang ? eingang : vorgangId,
+            ereignis: ["export_erinnerung_14","export_erinnerung_3","loeschung_vorwarnung_7"].includes(ereignis)
+              ? ereignis + ":" + datum : ereignis,
             empfaengerRolle: emp.rolle,
             kanal,
           }),
@@ -187,7 +198,7 @@ export async function vertragsBenachrichtigungenLesen(store, raum, mandantId) {
   }
   const o = await store.get(vertragsBenachrSchluessel(raum, mandantId), { type: "json" });
   if (o === null || o === undefined) return { v: 1, raum, mandantId, eintraege: [], betreiberMeldungen: [] };
-  if (!objekt(o) || !Array.isArray(o.eintraege) || !Array.isArray(o.betreiberMeldungen)) {
+  if (!objekt(o) || !Array.isArray(o.eintraege) || !Array.isArray(o.betreiberMeldungen) || o.raum !== raum || o.mandantId !== mandantId || (o.antraege !== undefined && !Array.isArray(o.antraege))) {
     throw Object.assign(new Error("Vertragsbenachrichtigungen: Ablage unlesbar"), { code: "BESTAND_UNLESBAR" });
   }
   return o;
@@ -204,7 +215,7 @@ const OFFENE_STATI = new Set(["geplant", "datum_fehlt", "gesperrt", "kein_vollzu
  * - Bei unzustellbaren Pflichtempfängern: neutrale Betreibermeldung ohne PII vormerken.
  * Löst KEINEN Versand und KEINEN Löschlauf aus.
  * @param {any} store
- * @param {{raum: string, mandantId: string, vertrag: any, heute: string, empfaenger?: any, loeschungGesperrt?: boolean, loeschNachweis?: any}} a
+ * @param {{raum: string, mandantId: string, vertrag: any, heute: string, empfaenger?: any, loeschungGesperrt?: boolean, loeschNachweis?: any, zulaessigAm?: string, eingangAm?: string, eingangNr?:number}} a
  */
 export async function vertragsBenachrichtigungenAbgleichen(store, a) {
   if (!objekt(a) || !tagGueltig(a.heute)) {
@@ -215,6 +226,13 @@ export async function vertragsBenachrichtigungenAbgleichen(store, a) {
 
   return unterRaumsperre(`@vertragsbenachr:${a.raum}:${a.mandantId}`, async () => {
     const bestand = await vertragsBenachrichtigungenLesen(store, a.raum, a.mandantId);
+    // Bestehende Belege vor OP-09 bleiben gültig. Ein korrigierter Termin hat einen eigenen Schlüssel.
+    for (const ziel of plan.termine) {
+      const gleich = bestand.eintraege.find(e => e.vorgangId === ziel.vorgangId &&
+        e.ereignis === ziel.ereignis && e.empfaengerRolle === ziel.empfaengerRolle &&
+        e.kanal === ziel.kanal && e.faelligAm === ziel.faelligAm);
+      if (gleich) ziel.schluessel = gleich.schluessel;
+    }
     const altMap = new Map(bestand.eintraege.map((e) => [e.schluessel, e]));
     let neu = 0;
     let ersetzt = 0;
@@ -222,10 +240,12 @@ export async function vertragsBenachrichtigungenAbgleichen(store, a) {
     let uebersprungenBereitsZugestellt = 0;
 
     if (!plan.vorgangId) {
-      const behalten = bestand.eintraege.filter((e) => e.status === "zugestellt");
+      const behalten = bestand.eintraege.filter((e) => ["zugestellt","versand_offen","versand_unklar"].includes(e.status));
       bereinigt = bestand.eintraege.length - behalten.length;
       const neuMeldungen = bestand.betreiberMeldungen.filter((m) => m.status === "zugestellt");
-      await store.setJSON(vertragsBenachrSchluessel(a.raum, a.mandantId), {
+      if (bereinigt || neuMeldungen.length !== bestand.betreiberMeldungen.length)
+        await store.setJSON(vertragsBenachrSchluessel(a.raum, a.mandantId), {
+        ...bestand,
         v: 1,
         raum: a.raum,
         mandantId: a.mandantId,
@@ -250,7 +270,7 @@ export async function vertragsBenachrichtigungenAbgleichen(store, a) {
     const naechste = [];
 
     for (const alt of bestand.eintraege) {
-      if (alt.status === "zugestellt") {
+      if (["zugestellt","versand_offen","versand_unklar"].includes(alt.status)) {
         naechste.push(alt);
         if (planKeys.has(alt.schluessel)) uebersprungenBereitsZugestellt += 1;
       } else if (!planKeys.has(alt.schluessel) && OFFENE_STATI.has(alt.status)) {
@@ -261,7 +281,7 @@ export async function vertragsBenachrichtigungenAbgleichen(store, a) {
     const meldungen = new Map(bestand.betreiberMeldungen.map((m) => [m.schluessel, m]));
     for (const ziel of plan.termine) {
       const alt = altMap.get(ziel.schluessel);
-      if (alt && alt.status === "zugestellt") continue;
+      if (alt && ["zugestellt","versand_offen","versand_unklar"].includes(alt.status)) continue;
       if (!alt) {
         neu += 1;
       } else if (alt.faelligAm !== ziel.faelligAm || alt.genehmigteTage !== ziel.genehmigteTage
@@ -286,7 +306,9 @@ export async function vertragsBenachrichtigungenAbgleichen(store, a) {
       }
     }
 
-    await store.setJSON(vertragsBenachrSchluessel(a.raum, a.mandantId), {
+    if (neu || ersetzt || bereinigt || JSON.stringify(naechste) !== JSON.stringify(bestand.eintraege))
+      await store.setJSON(vertragsBenachrSchluessel(a.raum, a.mandantId), {
+      ...bestand,
       v: 1,
       raum: a.raum,
       mandantId: a.mandantId,
@@ -354,10 +376,15 @@ export async function vertragsBenachrichtigungZustellen(store, a) {
     if (eintrag.kanal === "in_app" && !eintrag.inAppErreichbar) {
       return { ok: false, gesendet: false, code: "NICHT_ERREICHBAR", grund: "In-App-Kanal nicht erreichbar." };
     }
+    if (eintrag.status !== "geplant" || !tagGueltig(eintrag.faelligAm) || eintrag.faelligAm > a.heute || !eintrag.erreichbar)
+      return {ok:false, gesendet:false, code:"NICHT_FAELLIG"};
     const sender = eintrag.kanal === "mail" ? a.mailFn : a.inAppFn;
     if (typeof sender !== "function") {
       return { ok: false, gesendet: false, code: "KEIN_SENDER", grund: "Kein Versandweg übergeben." };
     }
+    const reserviert = [...bestand.eintraege];
+    reserviert[idx] = {...eintrag,status:"versand_offen"};
+    await store.setJSON(vertragsBenachrSchluessel(a.raum,a.mandantId), {...bestand,eintraege:reserviert});
     const ergebnis = await sender(eintrag).catch(() => ({ ok: false, grund: "versandfehler" }));
     const kopie = [...bestand.eintraege];
     const meldungen = [...bestand.betreiberMeldungen];
@@ -378,7 +405,7 @@ export async function vertragsBenachrichtigungZustellen(store, a) {
       erfasstAm: a.heute,
       status: "offen",
     };
-    kopie[idx] = { ...eintrag, status: "unzustellbar", betreiberGemeldet: true };
+    kopie[idx] = { ...eintrag, status: "versand_unklar", betreiberGemeldet: true };
     if (!meldungen.some((m) => m.schluessel === meldung.schluessel)) meldungen.push(meldung);
     await store.setJSON(vertragsBenachrSchluessel(a.raum, a.mandantId), { ...bestand, eintraege: kopie, betreiberMeldungen: meldungen, aktualisiertAm: a.heute });
     if (typeof a.betreiberMeldenFn === "function") await a.betreiberMeldenFn(meldung).catch(() => {});

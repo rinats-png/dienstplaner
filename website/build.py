@@ -1607,7 +1607,7 @@ seiten["index.html"] = dict(
       einen festen Preis — unabhängig davon, wie viele Ihrer verfügbaren Mitarbeiterplätze
       Sie nutzen. Standortübergreifende Planung ist ab Basis enthalten.</p>
     <ul class="tick">
-      <li>{int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69} Tage Wachstumsschutz ({int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz), keine automatische Umstellung</li>
+      <li>{int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 14} Tage Wachstumsschutz ({int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz), keine automatische Umstellung</li>
       <li>Freiwillige KI-Erweiterungen (Intelligence ab {euro_de(INTEL_BLOCK["liste"][0]["preis"]) if INTEL_BLOCK.get("liste") else ""}) ohne KI-Nutzerlizenz</li>
       <li>Geplantes Angebot zum Kundenstart: kostenpflichtige Online-Buchung ist deaktiviert</li>
     </ul>
@@ -2154,10 +2154,10 @@ def tarif_faq_satz():
 
 def preis_faq_liste():
     """Die 13 kanonischen FAQs (§ 29) — gemeinsam für preise.html und faq.html."""
-    wt = int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69
+    wt = int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 14
     wt_tol = int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10
     wt_mon = int(WACHSTUM_MON) if WACHSTUM_MON is not None else 12
-    ht = "/".join(str(x) for x in WACHSTUM_HINWEIS_TAGE) if WACHSTUM_HINWEIS_TAGE else "1/30/55/62/68/69/70"
+    ht = "/".join(str(x) for x in WACHSTUM_HINWEIS_TAGE) if WACHSTUM_HINWEIS_TAGE else "1/14/15"
     tol_liste = "/".join(str(int(s["wachstumsschutz_max"])) for s in STUFEN if s.get("wachstumsschutz_max") is not None)
     b_preis = STUFEN[0]["grund"] if STUFEN else 0
     z_st = ZUSATZ_STANDORT if ZUSATZ_STANDORT is not None else 0
@@ -2186,7 +2186,7 @@ def preis_faq_liste():
          "Alle Beträge netto zzgl. gesetzl. USt (19 %)."),
         ("Was passiert bei Überschreitung der Tarifgrenze?",
          f"Bis {wt_tol} % über der Tarifgrenze greift der Wachstumsschutz ({wt} Tage). "
-         "Darüber hinaus ist eine Tarifklärung vorgesehen — es erfolgt keine automatische Umstellung und keine Sperrung."),
+         "Im Standard mindestens zwei zusätzliche Personen. Bei 90 und 100 % gibt es einen Hinweis. Nach Ablauf oder oberhalb der Toleranz ist keine weitere Neuanlage über dem Limit möglich. Bestehende Beschäftigte und Pläne bleiben erhalten. Kein automatischer kostenpflichtiger Wechsel."),
         ("Wie funktioniert der Wachstumsschutz?",
          f"Es gelten {wt} Überschreitungstage rollierend über {wt_mon} Monate je Tarif mit Hinweisen an Tag {ht}. "
          f"Toleranzgrenzen: {tol_liste} aktive Mitarbeitende."),
@@ -2278,7 +2278,7 @@ seiten["preise.html"] = dict(
 {intelligence_abschnitt()}
 
 {sect(f'''{kopfzeile("Tarifgrenzen & Wachstumsschutz",
-      "Kundenweite Mitarbeiterzählung mit 69 Tagen Wachstumsschutz",
+      "Kundenweite Mitarbeiterzählung mit 14 Tagen Wachstumsschutz",
       "Feste Tarifklassen über alle Standorte — ohne versteckte Aufpreise innerhalb Ihrer Tarifgrenze.")}
 <div class="tabelle-w" tabindex="0" role="region" aria-label="Tarifgrenzen, seitlich verschiebbar"><table class="tab">
 <thead><tr><th>Tarif</th><th>Aktive MA</th><th>Toleranz ({int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} %)</th><th>Standorte inkl.</th><th>Planer inkl.</th><th>Inkl.-Pakete</th></tr></thead>
@@ -2498,7 +2498,7 @@ seiten["ueber-uns.html"] = dict(
           dict(h="Mehr Mitarbeiter. Gleicher Preis.",
                t="Feste Tarifklassen über alle Standorte (50, 150, 300, 500 aktive Mitarbeitende) "
                  "und Individual auf Anfrage ab 501. Standortübergreifende Planung ab Basis; "
-                 "zusätzliche Standorte und Planer transparent einzeln zubuchbar, 69 Tage Wachstumsschutz."),
+                 "zusätzliche Standorte und Planer transparent einzeln zubuchbar, 14 Tage Wachstumsschutz."),
           dict(h="Wir führen Ihren Betrieb nicht",
                t="Wir verkaufen Software. Die Betreibersicht der Anwendung zeigt derzeit keine Namen, "
                  "Dienstpläne, Zeiten oder Abwesenheiten der Beschäftigten."),
@@ -3344,7 +3344,7 @@ Zusatz-Planer {euro_de(ZUSATZ_PLANER) if ZUSATZ_PLANER is not None else "nach Pr
 und Pakete getrennt{f" ({kennzeichnung(PLANER_BLOCK)})" if kennzeichnung(PLANER_BLOCK) else ""}. Enterprise: 2, Corporate: 3 Pakete inklusive (Specialized: Anrechnung
 bis {euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else "Preisliste"} je Platz;
 Klinik enthält Pflege).</p>
-<p>Wachstumsschutz: {int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69} Tage rollierend
+<p>Wachstumsschutz: {int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 14} Tage rollierend
 (12 Monate je Tarif, {int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz);
 keine rückwirkenden Gebühren, keine automatische Umstellung. Wechsel frühestens zum Ersten
 des Folgemonats. Alle Preise verstehen sich netto zzgl. gesetzl. USt (Regelbesteuerung, derzeit 19 % im Inland), Rechnung monatlich im Voraus (SEPA geplant, noch aus).
@@ -3357,7 +3357,7 @@ Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.
 [Entwurfshinweis: Vertragslaufzeit und Kündigungsfrist unterliegen der abschließenden Festlegung vor Vertragsaufnahme]</p>
 
 <h2>§ 6 Verfügbarkeit</h2>
-<p>Verfügbarkeit und Wartung werden im Einzelvertrag vereinbart. Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet. Keine RPO-/RTO-Zusage.</p>
+<p>Für entsprechend vereinbarte Verträge sind 99,5 % Verfügbarkeit je Betrieb und Kalenderjahr vorgesehen, anteilig während der Vertragslaufzeit. Reguläre Wartung wird mindestens 48 Stunden vorher angekündigt. Höchstens vier Stunden tatsächlicher geplanter Ausfall pro Kalendermonat sind ausgenommen. Dringende Sicherheitsmaßnahmen werden unverzüglich mitgeteilt. Keine automatische Vertragsstrafe oder Gutschrift. Bestehende Kundenrechte bleiben erhalten.</p>
 
 <h2>§ 7 Pflichten des Kunden</h2>
 <p>Verantwortung für Daten, Zugänge, Arbeits-, Tarif- und Mitbestimmungsrecht liegt beim
@@ -3379,18 +3379,18 @@ Google-AVV-Abschlussdatum unterstellt.</p>
 
 <h2>§ 10 Änderungen</h2>
 <p>Wesentliche Vertrags- oder Preisänderungen nur mit ausdrücklicher Zustimmung;
-Zustimmungsfiktion AGB-rechtlich zu prüfen.</p>
+Schweigen führt weder zu Zustimmung noch zu Verzug, Sperrung oder Kündigung. Ungeklärte Vorgänge besprechen wir persönlich.</p>
 
 <h2>§ 11 Export und Vertragsende</h2>
 <p>Export in CSV/JSON; Data-Act-Rechte bleiben unberührt. Löschung nach Weisung, soweit
 belegt (Bestätigung nur über erfolgte Löschungen mit Ausnahmen). Sicherungskopien bis
-zwölf monatliche Stände; keine 60-Tage-Zusage. Aufbewahrungspflichten unberührt.</p>
+zwölf monatliche Stände nach tatsächlichem Sicherungsplan. Regulär 30 Tage Lesen und Export, nach persönlicher Genehmigung einmalig bis zu 14 zusätzliche Tage kostenfrei. Löschziel Tag 60, vorbehaltlich zulässiger Fristen. Erinnerungen 14 und drei Tage vor Exportende, Warnung sieben Tage vor zulässiger Löschung. Aufbewahrungspflichten unberührt.</p>
 
 <h2>§ 12 Nutzungsrechte</h2>
 <p>Nicht ausschließliches Nutzungsrecht für die Vertragslaufzeit; Daten bleiben beim Kunden.</p>
 
 <h2>§ 13 Schlussbestimmungen</h2>
-<p>Deutsches Recht ohne UN-Kaufrecht; Gerichtsstand Sitz des Anbieters (Kaufleute).
+<p>Deutsches Recht ohne UN-Kaufrecht; Gerichtsstand am Unternehmenssitz nur soweit gesetzlich zulässig.
 Salvatorische Regelung.</p>
 <p class="klein muster">Hinweis: Diese Vertragsbedingungen werden derzeit abschließend
 geprüft und gelten erst mit ausdrücklicher Einbeziehung bei Vertragsschluss.</p>
@@ -5615,6 +5615,47 @@ def main():
     schreibe(os.path.join(ASSETS, "ads-config.js"), ads_config_js())
     schreibe(os.path.join(ASSETS, "consent-ads.js"),
              _kompaktiere_js(open(os.path.join(QUELLE, "quelle", "consent-ads.js"), encoding="utf-8").read()))
+
+    # OP-09. Nur die ausdrücklich redaktionell veröffentlichte Ausgabe übernehmen.
+    # Vorher bleiben die bisherigen öffentlichen Seiten einschließlich B-04 bestehen.
+    from pathlib import Path as RechtPfad
+    from hashlib import sha256 as recht_sha
+    from html import escape as text_html
+    quelle_recht = RechtPfad(QUELLE).parent
+    ausgabe = json.loads((quelle_recht / "src/lib/rechtstext-ausgabe.json").read_text(encoding="utf-8"))
+    stand = ausgabe["stand"]
+    if stand is not None:
+        if not re.fullmatch(r"R[0-9][0-9.]{0,20}-[0-9a-f]{8}", stand):
+            raise ValueError("Ungültige Rechtstextfassung")
+        namen = {"impressum": "Impressum", "datenschutz": "Datenschutzerklärung",
+                 "agb": "Allgemeine Geschäftsbedingungen", "avv": "Auftragsverarbeitung"}
+        recht_links = " · ".join(f'<a href="{k}.html">{v}</a>' for k, v in namen.items())
+        for kennung, titel in namen.items():
+            datei = "auftragsverarbeitung" if kennung == "avv" else kennung
+            roh = (quelle_recht / "rechtliches" / (datei + ".md")).read_bytes()
+            if (recht_sha(roh).hexdigest() != ausgabe["dateien"][kennung]["sha256"]
+                    or roh != (quelle_recht / "rechtliches/fassungen" / stand / (kennung + ".md")).read_bytes()):
+                raise ValueError("Nicht abgezeichnete Änderung an " + kennung)
+            download = kennung + "-" + stand + ".md"
+            (RechtPfad(OUT) / download).write_bytes(roh)
+            inhalt = []
+            for zeile in roh.decode("utf-8").splitlines():
+                h = re.match(r"^(#{1,4}) (.+)$", zeile)
+                if h:
+                    ebene = len(h[1])
+                    inhalt.append(f"<h{ebene}>{text_html(h[2])}</h{ebene}>")
+                elif zeile.strip():
+                    inhalt.append("<p>" + text_html(zeile) + "</p>")
+            if kennung == "impressum":
+                inhalt.append(_IMPRESSUM_KENNUNGEN_HTML)
+            if kennung == "datenschutz":
+                for sprung in ("kontakt", "ki", "cookies"):
+                    wo = next((i for i, t in enumerate(inhalt) if sprung in t.lower() and t.startswith("<h")), 0)
+                    inhalt[wo] = f'<span id="{sprung}"></span>' + inhalt[wo]
+            seiten[kennung + ".html"] = dict(title=titel, desc=titel + " · CENTRIC",
+                body='<article class="wrap"><nav aria-label="Rechtstexte">' + recht_links
+                + f'</nav><p>Fassung {stand} · <a download href="{download}">Text herunterladen</a></p>'
+                + "".join(inhalt) + '</article>')
 
     for slug, s in seiten.items():
         html = re.sub(r"\n{2,}", "\n", re.sub(r"\n[ \t]+", "\n", layout(slug, s["title"], s["desc"], s["body"])))

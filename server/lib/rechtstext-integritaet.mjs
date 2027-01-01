@@ -488,6 +488,7 @@ export function pruefeRechtstextFreigabeReife(opt = {}) {
     const standDatei = path.join(REPO_WURZEL, "src", "lib", "rechtstext-stand.js");
     const anzeigeDatei = path.join(REPO_WURZEL, "src", "rechtstexte-anzeige.js");
     const pfade = [
+      path.join(REPO_WURZEL,"src","lib","rechtstext-ausgabe.json"),
       ...RECHTSTEXT_REIHENFOLGE.map((id) => path.join(rechtlichesOrdner, RECHTSTEXT_DATEIEN[id])),
       path.join(rechtlichesOrdner, "avv.md"),
       standDatei,
@@ -550,7 +551,7 @@ export function pruefeRechtstextFreigabeReife(opt = {}) {
     if (angezeigt.includes("agb") || RECHTSTEXT_BUILD_MANIFEST.angezeigt.includes("avv")) {
       try {
         const ausgabe = JSON.parse(readFileSync(path.join(REPO_WURZEL,"src","lib","rechtstext-ausgabe.json"),"utf8"));
-        if (ausgabe.stand !== gebauterStand || angezeigt.some(id => ausgabe.dateien[id]?.sha256 !== dokumente[id]?.sha256)) {
+        if (ausgabe.stand !== gebauterStand || ausgabe.agb !== texteRoh.agb || ausgabe.avv !== texteRoh.avv || angezeigt.some(id => ausgabe.dateien[id]?.sha256 !== dokumente[id]?.sha256)) {
           zusatzDriftGruende.push("Öffentliche Ausgabe weicht von den Unterlagen ab");
         }
       } catch { zusatzDriftGruende.push("Öffentliche Ausgabe fehlt"); }

@@ -18,7 +18,7 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
-import { kuendigungZum } from "./vertragslaufzeit.mjs";
+import { kuendigungZum, monatsendeVereinbart } from "./vertragslaufzeit.mjs";
 import { vertragPruefen } from "./vertragsstatus.mjs";
 import { freigabeWert, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben-leser.mjs";
 import {
@@ -435,7 +435,7 @@ export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertret
     return absage("SCHON_GEKUENDIGT", "Die Kündigung ist schon erklärt.");
   const zurueckNrs = zurueck.map((z) => z.nr).filter((n) => Number.isInteger(n) && n > 0);
   const maxZurueckNr = zurueckNrs.length ? Math.max(...zurueckNrs) : 0;
-  const k = vertrag.vertragsbeginn ? kuendigungZum({ vertragsbeginn: vertrag.vertragsbeginn, jahresAb }, heute) : null;
+  const k = vertrag.vertragsbeginn ? kuendigungZum({ vertragsbeginn: vertrag.vertragsbeginn, jahresAb, zumMonatsende: monatsendeVereinbart(kette) }, heute) : null;
   const eintrag = { art: "kuendigung", am, person, fassung: null, dokumente: [], wirksamZum: k && k.ok ? k.wirksamZum : null };
   if (maxZurueckNr > 0) eintrag.nachRuecknahmeNr = maxZurueckNr;
   return { ok: true, kette: anhaengen(kette, eintrag) };

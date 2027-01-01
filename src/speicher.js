@@ -214,6 +214,12 @@ const schichtfolgeKopf = () => (schichtfolgeServerAktiv() ? { "x-centric-schicht
    403/404), die Seite kommt nie zur Ruhe. */
 const rumpfVerwerfen = (a) => a.text?.().catch(() => {});
 
+export function slaRuf(query, daten = null) {
+  return ruf("sla-wartung?" + new URLSearchParams(query), daten
+    ? { method: "POST", body: JSON.stringify(daten), faktorBleibtOffen: true }
+    : { cache: "no-store" });
+}
+
 async function ruf(pfad, opt = {}) {
   const { faktorBleibtOffen = false, ...fetchOpt } = opt;
   const gesendet = token;

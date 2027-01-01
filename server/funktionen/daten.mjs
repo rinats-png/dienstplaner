@@ -1,3 +1,6 @@
+import { preisversionImMonat as vertragsPreisstand } from "../lib/preise.mjs";
+import { pruefePersonalzuwachs } from "../lib/personal-kulanz.mjs";
+import { exportantragStand, exportantragEinreichen } from "../lib/exportantrag.mjs";
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
 import { csvExportAuditPruefen } from "../lib/csv-export-audit.mjs";
 import { FAHRZEIT_UNGUELTIG_CODE } from "../lib/fahrzeiten-wert.mjs";
@@ -85,7 +88,7 @@ import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen
 import { exportUebergabePruefen, loeschfreigabePruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pilotRichtlinieLesen } from "../lib/pilot-richtlinie-ablage.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
-import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
+import { laufzeitAm, kuendigungZum, monatsendeVereinbart, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen, mitnahmeTermine } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
@@ -731,6 +734,14 @@ async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichta
 }
 async function zahlungsverzugSchreibsperre(store, s, mandantId, ks, wer, aktionName, antwortFn, bestand = null) {
   if (!s || s.rolle === "betreiber" || s.demo === true || s.nurSicherung === true || !mandantId) return null;
+  if (vertragsdatenAn()) {
+    const v = await vertragLesen(store,s.bestand,String(mandantId),{mitAnker:true});
+    if (!v.ok) return antwortFn({fehler:"Vertragsstatus nicht lesbar."},503);
+    if (kuendigungsVorgangId(v.vertrag) && heuteBerlin() > v.vertrag.vertragsendeAm) {
+      return antwortFn({fehler:"Der Vertrag ist beendet. Eine Exportfrist berechtigt nicht zur Bearbeitung.",
+        code:"VERTRAGSENDE_NUR_LESEN", leseUndExportNur:true},403);
+    }
+  }
   const vz = await mandantVerzugLesen(store, String(mandantId), heuteBerlin(), { raum: s.bestand });
   if (!vz || !vz.leseUndExportNur) return null;
   const effRolle = bestand ? wirksameRolle(s, bestand) : s.rolle;
@@ -4675,6 +4686,11 @@ async function behandeln(req, context, ctx) {
             etag: etag ?? null }, 409);
         }
         zuSchreiben = personalnummerFristNeu(jetzt ? jetzt.bestand : null, zuSchreiben, new Date().toISOString(), serverAnonym);
+        const kulanz = jetzt && !loeschweg && !s.demo && !s.nurSicherung
+          ? await pruefePersonalzuwachs(store,s.bestand,jetzt.bestand,zuSchreiben,heuteBerlin())
+            .catch(() => ({ok:false, code:"KULANZ_UNLESBAR", fehler:"Mitarbeitergrenze nicht prüfbar."}))
+          : null;
+        if (kulanz && !kulanz.ok) return antwort(kulanz,kulanz.code === "PERSONAL_GRENZE" ? 422 : 503);
         const pnr = personalnummerKonflikt(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (pnr) {
           await protokoll("schreiben", ks, "abgewiesen", "Personalnummer doppelt", wer);
@@ -4832,6 +4848,9 @@ async function behandeln(req, context, ctx) {
             ...letzteSpeicherung(erg, s) }, 409);
         }
 
+        if (kulanz?.ok && "nachSpeichern" in kulanz && kulanz.nachSpeichern) {
+          await kulanz.nachSpeichern().catch(() => protokoll("schreiben",ks,"fehler","Wachstumsschutz im Tageslauf nachführen",wer));
+        }
         /* N14-REST: nur ohne Zusammenführung merken — sonst fehlen der Oberfläche fremde Änderungen. */
         if (vorgang && jetzt && String(etag) === String(jetzt.stand))
           schreibvorgangMerken(vorgangWer, { folge: vorgang.folge, basis: basisGesendet, stand: erg.stand, epoche: erg.epoche ?? jetzt.epoche });
@@ -7250,7 +7269,7 @@ async function behandeln(req, context, ctx) {
         if (!v) return null;
         const heuteU = heuteBerlin();
         const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
-        const k = v.status === "aktiv" && v.vertragsbeginn ? kuendigungZum({ vertragsbeginn: v.vertragsbeginn, jahresAb: jahrU || null }, heuteU) : null;
+        const k = v.status === "aktiv" && v.vertragsbeginn ? kuendigungZum({ vertragsbeginn: v.vertragsbeginn, jahresAb: jahrU || null, zumMonatsende: monatsendeVereinbart(kette) }, heuteU) : null;
         const offen = offeneKuendigung(kette, v, heuteU);
         const ruecknahmeMoeglich = !!(offen && (v.status === "aktiv" || v.status === "gekuendigt")
           && (offen.wirksamZum === null || heuteU < offen.wirksamZum)
@@ -7265,13 +7284,23 @@ async function behandeln(req, context, ctx) {
           offeneKuendigungZum: offen ? offen.wirksamZum : null,
         };
       };
-      const ansichtU = (kette, v = null) => ({ freigegeben: freigegebeneUnterlagen(), historie: kette, hinweis: ANNAHME_HINWEIS, vertrag: vertragInfoU(kette, v) });
+      const ansichtU = async (kette, v = null) => ({ preisversion:vertragsPreisstand(mU,heuteBerlin().slice(0,7)), exportstand:await exportantragStand(store,v), freigegeben: freigegebeneUnterlagen(), historie: kette, hinweis: ANNAHME_HINWEIS, vertrag: vertragInfoU(kette, v) });
       if (!schreibtU) {
         const lU = await annahmeLesenVerankert(store, s.bestand, betriebU, ankerOptU);
         const vU = await vertragLesen(store, s.bestand, betriebU, { mitAnker: true });
-        return lU.ok && vU.ok ? antwort(ansichtU(lU.kette, vU.vertrag)) : unversehrtU();
+        return lU.ok && vU.ok ? antwort(await ansichtU(lU.kette, vU.vertrag)) : unversehrtU();
       }
-      const { aktion: aktionU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU, ...restU } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (rumpf?.aktion === "exportantrag") {
+        return unterRaumsperre("betreiber:vertrag", async () => {
+          const v = await vertragLesen(store,s.bestand,betriebU,ankerOptU);
+          const l = await annahmeLesenVerankert(store,s.bestand,betriebU,ankerOptU);
+          if (!v.ok || !l.ok) return unversehrtU();
+          const a = await exportantragEinreichen(store,v.vertrag,rumpf.antrag,String(s.person));
+          if (!a.ok) return antwort(a,409);
+          return antwort({ok:true,...await ansichtU(l.kette,v.vertrag)});
+        });
+      }
+      const { aktion: aktionU, preisversion:preisU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU, ...restU } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       if ((aktionU !== "annehmen" && aktionU !== "kuendigen" && aktionU !== "kuendigungZuruecknehmen") || Object.keys(restU).length)
         return antwort({ fehler: "Angaben: aktion (annehmen, kuendigen oder kuendigungZuruecknehmen), vertretungsberechtigt, beim Annehmen fassung und dokumente." }, 400);
       return await unterRaumsperre("betreiber:vertrag", async () => {
@@ -7292,7 +7321,9 @@ async function behandeln(req, context, ctx) {
         }
         const amU = new Date().toISOString();
         let rU;
-        if (aktionU === "annehmen") rU = annehmen(lU.kette, { person: String(s.person), am: amU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU });
+        if (aktionU === "annehmen" && preisU !== vertragsPreisstand(mU,heuteBerlin().slice(0,7)))
+          return antwort({fehler:"Die Preisfassung hat sich geändert. Bitte neu laden."},409);
+        if (aktionU === "annehmen") rU = annehmen(lU.kette, { preisversion:preisU, person: String(s.person), am: amU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU });
         else if (aktionU === "kuendigen") {
           const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
           rU = kuendigen(lU.kette, { person: String(s.person), am: amU, heute: heuteBerlin(), vertrag: vU.vertrag, jahresAb: jahrU || null, vertretungsberechtigt: vertretungU });
@@ -7308,7 +7339,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Das ließ sich nicht speichern. Nichts geändert." }, 503);
         }
         await protokoll("schreiben", kU, "erfolg", `Vertragsunterlagen ${aktionU}`, wer);
-        return antwort({ ok: true, ...ansichtU(rU.kette, vU.vertrag) });
+        return antwort({ ok: true, ...await ansichtU(rU.kette, vU.vertrag) });
       });
     }
 
@@ -7373,6 +7404,11 @@ async function behandeln(req, context, ctx) {
           const lS = await annahmeLesenVerankert(store, s.bestand, betriebS, { mitAnker: true });
           if (!lS.ok)
             return antwort({ fehler: "Die gespeicherten Vertragsunterlagen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+          const aktuell = freigegebeneUnterlagen();
+          if (!aktuell || !lS.kette.some(e => e.art === "annahme" && e.fassung === aktuell.fassung
+            && aktuell.dokumente.every((d,i) => e.dokumente?.[i]?.id === d.id && e.dokumente[i].sha256 === d.sha256))) {
+            return antwort({fehler:"Bitte zuerst die aktuellen Vertragsunterlagen prüfen und annehmen.",code:"ANNAHME_FEHLT"},409);
+          }
           if (offeneKuendigung(lS.kette, vS.vertrag, kontextS.heute))
             return antwort({ fehler: "Es liegt eine offene Kündigung vor. Selbstbuchung ist nicht möglich.", code: "OFFENE_KUENDIGUNG" }, 409);
           if (typeof vS.vertrag.vertragsendeAm === "string" && kontextS.heute >= vS.vertrag.vertragsendeAm)
@@ -7516,17 +7552,18 @@ async function behandeln(req, context, ctx) {
           trackBRechnungen: trackBFuerTermineV,
           mandanten: gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten : [],
         });
+        const aV = await annahmeLesenVerankert(store, raumV, mandantV, ankerOptV);
         const zahlung = zahlungsTermine(kanonischeTermineQuelleV, mandantV, heuteV);
         if (eV.vertrag.vertragsbeginn && eV.vertrag.status === "aktiv") {
           const mL = gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten.find((x) => x && String(x.id) === mandantV) : null;
           if (mL) {
-            const angabenL = { vertragsbeginn: eV.vertrag.vertragsbeginn, jahresAb: (mL.preisgestaltung && mL.preisgestaltung.jahresvorauszahlung && mL.preisgestaltung.jahresvorauszahlung.ab) || null };
-            laufzeit = { abschnitt: laufzeitAm(angabenL, heuteV), kuendigung: kuendigungZum(angabenL, heuteV), hinweis: LAUFZEIT_HINWEIS };
+            const angabenL = { zumMonatsende: aV.ok && monatsendeVereinbart(aV.kette), vertragsbeginn: eV.vertrag.vertragsbeginn, jahresAb: (mL.preisgestaltung && mL.preisgestaltung.jahresvorauszahlung && mL.preisgestaltung.jahresvorauszahlung.ab) || null };
+            const kL = aV.ok ? kuendigungZum(angabenL, heuteV) : null;
+            laufzeit = { abschnitt: kL?.ok ? kL.abschnitt : laufzeitAm(angabenL, heuteV), kuendigung: kL, hinweis: LAUFZEIT_HINWEIS };
             preisankuendigung = preisankuendigungVorschau({ heute: heuteV, jahresAb: angabenL.jahresAb });   // Nr. 69: nur Anzeige
           }
         }
         /* Nr. 75: Zustimmungen und Kündigungserklärungen der Leitung, ohne Personenkennung; null = nicht lesbar. */
-        const aV = await annahmeLesenVerankert(store, raumV, mandantV, ankerOptV);
         const erklaerungen = aV.ok ? aV.kette.map((e) => ({ nr: e.nr, art: e.art, am: e.am, fassung: e.fassung, wirksamZum: e.wirksamZum })) : null;
         /* Nr. 67: Buchungen und offene Anfragen der Leitung (Sonderfall-Freigabe), ohne Personenkennung. */
         const hV = await historieLesen(store, raumV, mandantV);
@@ -7534,9 +7571,10 @@ async function behandeln(req, context, ctx) {
         const zahlungsverzugStatus = await mandantVerzugLesen(store, mandantV, heuteV, { raum: raumV });
         const genehmigteTageV = genehmigteExportVerlaengerungTage(eV.vertrag);
         return antwort({
+          exportstand: await exportantragStand(store,eV.vertrag),
           buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), abrechnung: abrechnungPruefen(eV.vertrag),
           erklaerungen, laufzeit, preisankuendigung, zahlung, zahlungsverzugStatus,
-          fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV),
+          fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV, genehmigteTageV),
           kuendigungsVorgangId: kuendigungsVorgangId(eV.vertrag),
           genehmigteExportVerlaengerungTage: genehmigteTageV,
           mitnahmeTermine: mitnahmeTermine(eV.vertrag, genehmigteTageV),
@@ -7677,7 +7715,7 @@ async function behandeln(req, context, ctx) {
         const genehmigteTageErgV = genehmigteExportVerlaengerungTage(ergV.vertrag);
         return antwort({
           ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag),
-          fristen: vertragsendeFristen(ergV.vertrag.vertragsendeAm, heuteV),
+          fristen: vertragsendeFristen(ergV.vertrag.vertragsendeAm, heuteV, genehmigteTageErgV),
           kuendigungsVorgangId: kuendigungsVorgangId(ergV.vertrag),
           genehmigteExportVerlaengerungTage: genehmigteTageErgV,
           mitnahmeTermine: mitnahmeTermine(ergV.vertrag, genehmigteTageErgV),

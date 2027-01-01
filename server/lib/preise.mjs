@@ -549,6 +549,10 @@ const PREISVERSIONEN_ROH = {
 PREISVERSIONEN_ROH[PREISVERSION_BE02] = {
   ...PREISVERSIONEN_ROH[PREISVERSION_2027],
   id: PREISVERSION_BE02,
+  // BE27 betrifft die operative Neuanlage, keine Preis- oder Altvertragsänderung.
+  tarife: PREISVERSIONEN_ROH[PREISVERSION_2027].tarife.map(t => ({ ...t, wachstumsschutzTage: 14 })),
+  wachstumsschutz: { ...PREISVERSIONEN_ROH[PREISVERSION_2027].wachstumsschutz,
+    tage: 14, hinweisTage: [1, 14, 15] },
   gueltigAb: "2026-12-24",
   quelle: "Verbindliche Betreiberentscheidung BE-02 (25.12.2026 13:32 CET) — Intelligence-Tarife auf Basis PREISARCHITEKTUR 2027",
   intelligence: [

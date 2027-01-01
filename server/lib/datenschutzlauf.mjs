@@ -55,6 +55,7 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
+import { demoFriststatus } from "./demo-friststatus.mjs";
 import { createHash } from "node:crypto";
 import { planhistorieNachfuehren } from "./planhistorie.mjs";
 import { rueckmeldungenNachfuehren } from "./rueckmeldung.mjs";
@@ -490,7 +491,7 @@ async function lauf(store, {
   /* 3d. W23-08 (B-08 / Beschluss Nr. 83): 14-Tage-Prüfung individuell erzeugter Demoräume.
          Bleibt strikt in „vorschau“, solange demoLoeschungFreigegeben() false ist — auch bei
          CENTRIC_DATENSCHUTZLAUF=an. Geteilte Demoräume (demo-*) und Nicht-Demo-Räume bleiben immer unberührt. */
-  const demoAltDaten = await demoAltDatenPruefen(store, { jetzt, abbruch });
+  const demoAltDaten = await demoAltDatenPruefen(store, { jetzt, abbruch, modus });
   vermerk.demoAltDaten = demoAltDaten;
   if (demoAltDaten.abgebrochen) { vermerk.abgebrochen = true; return vermerk; }
   if (demoAltDaten.faellig > 0 || demoAltDaten.ausgenommen.unlesbar > 0 || demoAltDaten.ausgenommen.ohneDatum > 0) {
@@ -648,15 +649,17 @@ async function demoMitgliedschaftenPruefen(store, raum, mitgliederNachRaum) {
  * und gemischte Mitgliedschaften bleiben garantiert unberührt. Ergebnisse enthalten nur Zähler und maskierte Kennungen.
  *
  * @param {any} store  Ablage „centric“
- * @param {{ jetzt?: Date|number, aufbewahrungTage?: number, abbruch?: () => boolean }} [o]
+ * @param {{ jetzt?: Date|number, modus?: string, aufbewahrungTage?: number, abbruch?: () => boolean }} [o]
  */
-export async function demoAltDatenPruefen(store, { jetzt = new Date(), aufbewahrungTage = DEMO_AUFBEWAHRUNG_TAGE, abbruch = () => false } = {}) {
+export async function demoAltDatenPruefen(store, { jetzt = new Date(), modus = "vorschau", aufbewahrungTage = DEMO_AUFBEWAHRUNG_TAGE, abbruch = () => false } = {}) {
   const freigegeben = demoLoeschungFreigegeben();
   const ergebnis = {
     tage: Number(aufbewahrungTage),
     /* Auch bei künftiger Freigabe bleibt dieser Prüfhelfer rein lesend („vorschau“). */
     modus: "vorschau",
     loeschwirkungFreigegeben: freigegeben,
+    friststatus: { zuordnungOffen: 0, zeitpunktOffen: 0, fristLaeuft: 0, wirkungGesperrt: 0,
+      buchGesperrt: 0, klassenfreigabeOffen: 0, pruefungOffen: 0 },
     stichtag: "",
     geprueft: 0,
     behalten: 0,
@@ -852,6 +855,8 @@ export async function demoAltDatenPruefen(store, { jetzt = new Date(), aufbewahr
     const faellig = abgelaufen || (alterTage !== null && alterTage >= fristTage);
     if (!faellig) { ergebnis.behalten += 1; continue; }
 
+    const friststatus = await demoFriststatus(store, { raum, eintraege, betriebe, mitgliederStatus, jetztMs, modus });
+    ergebnis.friststatus[friststatus] += 1;
     ergebnis.faellig += 1;
     ergebnis.kandidaten.push({
       kennung: demoRaumMaskieren(raum),

@@ -34,7 +34,7 @@ export async function vertragsereignisLauf(store,{heute,kontakte,inApp,alarm,loe
       const k = await annahmeLesenVerankert(store,raum,mandantId,opt);
       if (!quelle.ok || !quelle.vertrag || !k.ok) throw Error();
       const v = quelle.vertrag;
-      const offen = offeneKuendigung(k.kette,v,v.vertragsendeAm ?? heute);
+      const offen = offeneKuendigung(k.kette,v,v.kuendigungAm ?? heute);
       const eingangAm = offen ? betriebstag(new Date(offen.am)) : v.kuendigungAm;
       const vorgangId = kuendigungsVorgangId(v);
       if (!vorgangId && !offen) {
@@ -55,7 +55,6 @@ export async function vertragsereignisLauf(store,{heute,kontakte,inApp,alarm,loe
       const plan = mitnahmeTermine(v,genehmigteExportVerlaengerungTage(v));
       const a = {...id,heute,vertrag:v,empfaenger,eingangAm,eingangNr:offen?.nr,
         loeschungGesperrt:!frei,zulaessigAm:frei ? l.zulaessigAm : null,loeschNachweis:frei ? l.nachweis : null};
-      const vor = await vertragsBenachrichtigungenLesen(store,raum,mandantId);
       const r = await vertragsBenachrichtigungenAbgleichen(store,a);
       if (!r.ok) throw Error();
       const bestand = await vertragsBenachrichtigungenLesen(store,raum,mandantId);
@@ -63,14 +62,17 @@ export async function vertragsereignisLauf(store,{heute,kontakte,inApp,alarm,loe
         if (e.vorgangId !== r.vorgangId || !e.faelligAm || e.faelligAm > heute) continue;
         if (e.status === "versand_offen") { await alarm({...id,schluessel:e.schluessel,grund:"versand_unklar"}); continue; }
         if (e.status !== "geplant") continue;
-        if (e.ereignis === "vertragsende" && v.status === "gekuendigt" && heute <= plan.ende) continue;
+        if (e.ereignis === "vertragsende" && v.status === "gekuendigt") continue;
         if (e.ereignis.startsWith("export_") && (!plan || heute >= plan.exportEnde ||
           (e.ereignis === "export_erinnerung_14" && heute >= plan.erinnerung3))) continue;
-        if (e.ereignis.startsWith("export_") && e.faelligAm < heute && !vor.eintraege.some(x=>x.schluessel === e.schluessel)) {
+        if (e.ereignis.startsWith("export_") && e.faelligAm < heute) {
           await alarm({...id,schluessel:e.schluessel,grund:"Termin vor Planerfassung"});
           continue;
         }
-        if (e.ereignis === "loeschung_vorwarnung_7" && (!frei || heute >= l.zulaessigAm)) continue;
+        if (e.ereignis === "loeschung_vorwarnung_7" && (!frei || heute !== e.faelligAm)) {
+          await alarm({...id,schluessel:e.schluessel,grund:"Löschfrist erneut abstimmen"});
+          continue;
+        }
         const text = nachricht(e,plan,a.zulaessigAm);
         const senden = async aktuell => {
           const jetzt = await vertragLesen(store,raum,mandantId,opt);

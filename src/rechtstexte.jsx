@@ -29,9 +29,8 @@ import { oeffentlichesImpressumAusBetreiberdaten } from "../server/lib/steuerken
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
-import agbMd from "../rechtliches/agb.md?raw";
-import avvMd from "../rechtliches/auftragsverarbeitung.md?raw";
-import vvzMd from "../rechtliches/verarbeitungsverzeichnis.md?raw";
+import ausgabe from "./lib/rechtstext-ausgabe.json";
+import { RECHTSTEXT_STAND } from "./lib/rechtstext-stand.js";
 
 /** Alle Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
 export const ALLE_RECHTSTEXTE = [
@@ -40,11 +39,11 @@ export const ALLE_RECHTSTEXTE = [
   { id: "datenschutz", titel: "Datenschutzerklärung",
     kurz: "Information nach Artikel 13 DSGVO", text: datenschutzMd },
   { id: "agb", titel: "Allgemeine Geschäftsbedingungen",
-    kurz: "Vertragsbedingungen für die Nutzung", text: agbMd },
+    kurz: "Vertragsbedingungen für die Nutzung", text: ausgabe.agb ?? "" },
   { id: "avv", titel: "Auftragsverarbeitung",
-    kurz: "Vertrag nach Artikel 28 DSGVO mit Anlagen", text: avvMd },
+    kurz: "Vertrag nach Artikel 28 DSGVO mit Anlagen", text: ausgabe.avv ?? "" },
   { id: "vvz", titel: "Verarbeitungsverzeichnis",
-    kurz: "Verzeichnis nach Artikel 30 DSGVO", text: vvzMd },
+    kurz: "Verzeichnis nach Artikel 30 DSGVO", text: "" },
 ];
 
 /** Angezeigt wird nur, was rechtstexte-anzeige.js freigibt (D-01, Vorschlag A). */
@@ -341,7 +340,11 @@ export function Rechtstext({ id }) {
           sie zu ersetzen, der Text ist auf den tatsächlichen Produktivstand abzugleichen
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}
-      {markdown(oeffentlicherRechtstext(eintrag.text, eintrag.id))}
+      {ausgabe.stand === RECHTSTEXT_STAND && ausgabe.dateien[eintrag.id]
+        ? <><p>Fassung {ausgabe.stand} · <a download={eintrag.id + "-" + ausgabe.stand + ".md"}
+            href={"data:text/plain;charset=utf-8," + encodeURIComponent(eintrag.text)}>Text herunterladen</a></p>
+          {markdown(eintrag.text)}</>
+        : markdown(oeffentlicherRechtstext(eintrag.text, eintrag.id))}
       {impressumKennungen.length > 0 && markdown(`## Steuerliche Kennungen\n\n${impressumKennungen.join("\n")}`)}
     </div>);
 }

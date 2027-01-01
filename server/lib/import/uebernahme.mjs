@@ -31,6 +31,7 @@
 
 import { bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../branchenmodule.mjs";
 import { createHash, randomBytes } from "node:crypto";
+import { pruefePersonalzuwachs } from "../personal-kulanz.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../bestand.mjs";
 import { planFristZaehler } from "../plandaten-frist.mjs";
 import { betriebstag } from "../betriebszeit.mjs";
@@ -328,6 +329,10 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
     const form = pruefeGestalt(zuSchreiben, { vorher: jetzt.bestand });
     if (!form.ok) return nein(422, "GESTALT", "Der neue Stand wäre unvollständig. Es wurde nichts geändert.");
 
+    // BE-27 unter derselben Raumsperre und auf dem tatsächlich übernommenen Gesamtstand.
+    const kulanz = await pruefePersonalzuwachs(storeRoh, raum, jetzt.bestand, zuSchreiben, heute)
+      .catch(() => ({ ok: false, code: "KULANZ_UNLESBAR", fehler: "Mitarbeitergrenze nicht prüfbar." }));
+    if (!kulanz.ok) return nein(kulanz.code === "PERSONAL_GRENZE" ? 422 : 503, kulanz.code, kulanz.fehler);
     let erg;
     try {
       erg = await bestandSchreiben(store, raum, zuSchreiben, { erwarteterStand: jetzt.stand, durch: "Import" });
@@ -342,6 +347,9 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
       void e;
     }
     if (!erg.ok) return nein(409, "KONFLIKT", "Jemand anderes hat inzwischen gespeichert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    if ("nachSpeichern" in kulanz && kulanz.nachSpeichern) {
+      await kulanz.nachSpeichern().catch(() => protokolliere("fehler", "Wachstumsschutz im Tageslauf nachführen"));
+    }
     /* W250: Der Personenimport setzt heute keinen Austritt; täte er es, stünde es hier im Protokoll. */
     for (const z of austrittProtokollZeilen(jetzt.bestand, zuSchreiben)) await protokolliere("austritt", z.zusatz);
 
