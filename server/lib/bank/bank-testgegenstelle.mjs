@@ -10,8 +10,8 @@
    ========================================================================== */
 
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
+  buchungAktiv,
+  liveZahlungFreigegeben,
 } from "../zahlungsadapter.mjs";
 import { BANK_STATUS, BANK_FEHLERCODES } from "./bank-schnittstelle.mjs";
 
@@ -28,7 +28,7 @@ import { BANK_STATUS, BANK_FEHLERCODES } from "./bank-schnittstelle.mjs";
 export function erzeugeBankTestgegenstelle(optionen = {}) {
   const opt = optionen && typeof optionen === "object" ? optionen : {};
   const modus = opt.modus === undefined ? "test" : opt.modus;
-  if (modus !== "test" || LIVE_ZAHLUNG_FREIGEGEBEN !== false || BUCHUNG_AKTIV !== false) {
+  if (modus !== "test" || liveZahlungFreigegeben() !== false || buchungAktiv() !== false) {
     throw new Error(BANK_FEHLERCODES.BANK_MODUS_GESPERRT);
   }
   const treiberId = typeof opt.treiberId === "string" && opt.treiberId.trim()

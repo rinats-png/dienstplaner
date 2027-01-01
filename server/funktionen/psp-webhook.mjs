@@ -34,8 +34,8 @@ import {
   pspAdapterAusUmgebung,
 } from "../lib/zahlungs-http-transport.mjs";
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
+  liveZahlungFreigegeben,
+  buchungAktiv,
   EREIGNIS_TYPEN,
   RUECKLASTSCHRIFT_R_CODES,
   ADAPTER_FEHLERCODES,
@@ -780,8 +780,8 @@ export async function pspWebhookBehandeln(req, opt = {}) {
         ereignisId: ereignis.ereignisId,
         typ: ereignis.typ,
         code: "EREIGNIS_BEREITS_VERARBEITET",
-        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-        buchungAktiv: BUCHUNG_AKTIV,
+        liveZahlungFreigegeben: liveZahlungFreigegeben(),
+        buchungAktiv: buchungAktiv(),
       }, 200);
     }
     if (claim.status === "in_arbeit") {
@@ -828,8 +828,8 @@ export async function pspWebhookBehandeln(req, opt = {}) {
         ereignisId: ereignis.ereignisId,
         typ: ereignis.typ,
         code: "EREIGNIS_BEREITS_VERARBEITET",
-        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-        buchungAktiv: BUCHUNG_AKTIV,
+        liveZahlungFreigegeben: liveZahlungFreigegeben(),
+        buchungAktiv: buchungAktiv(),
       }, 200);
     }
 
@@ -952,8 +952,8 @@ export async function pspWebhookBehandeln(req, opt = {}) {
         typ: ereignis.typ,
         code: "EREIGNIS_VERARBEITET",
         ...zusatzMeta,
-        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-        buchungAktiv: BUCHUNG_AKTIV,
+        liveZahlungFreigegeben: liveZahlungFreigegeben(),
+        buchungAktiv: buchungAktiv(),
       }, 200);
     }
 
@@ -985,8 +985,8 @@ export async function pspWebhookBehandeln(req, opt = {}) {
         ereignisId: ereignis.ereignisId,
         typ: ereignis.typ,
         code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
-        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-        buchungAktiv: BUCHUNG_AKTIV,
+        liveZahlungFreigegeben: liveZahlungFreigegeben(),
+        buchungAktiv: buchungAktiv(),
       }, 202);
     }
 

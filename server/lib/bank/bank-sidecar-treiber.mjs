@@ -22,8 +22,8 @@
 
 import { createHash } from "node:crypto";
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
+  liveZahlungFreigegeben,
+  buchungAktiv,
   auditDetailsBereinigen,
 } from "../zahlungsadapter.mjs";
 import { GRENKE_BANK_PROFIL } from "./grenke-profil.mjs";
@@ -180,23 +180,25 @@ function fehlerAntwort(code, text, extra = {}) {
     ok: false,
     code,
     fehler: text,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    buchungAktiv: buchungAktiv(),
     ...extra,
   };
 }
 
 function produktivSperrePruefen(profil) {
+  const liveFrei = liveZahlungFreigegeben();
+  const buchungFrei = buchungAktiv();
   const blocker = [];
-  if (LIVE_ZAHLUNG_FREIGEGEBEN !== true) blocker.push("LIVE_ZAHLUNG_FREIGEGEBEN_FALSE");
-  if (BUCHUNG_AKTIV !== true) blocker.push("BUCHUNG_AKTIV_FALSE");
+  if (liveFrei !== true) blocker.push("LIVE_ZAHLUNG_FREIGEGEBEN_FALSE");
+  if (buchungFrei !== true) blocker.push("BUCHUNG_AKTIV_FALSE");
   if (!istObjekt(profil) || profil.unbestaetigt !== false) blocker.push("BANK_PROFIL_UNBESTAETIGT");
   if (!istObjekt(profil) || profil.liveZulaessig !== true) blocker.push("BANK_PROFIL_LIVE_NICHT_ZULAESSIG");
 
   if (blocker.length === 0) {
     return Object.freeze({ gesperrt: false, code: null, fehler: null, blocker: Object.freeze([]) });
   }
-  if (LIVE_ZAHLUNG_FREIGEGEBEN !== true || BUCHUNG_AKTIV !== true) {
+  if (liveFrei !== true || buchungFrei !== true) {
     return Object.freeze({
       gesperrt: true,
       code: BANK_FEHLERCODES.BANK_MODUS_GESPERRT,

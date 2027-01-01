@@ -56,7 +56,7 @@ import {
   zuBasisRuecklastschriftCode,
 } from "../lib/zahlungsadapter.mjs";
 import {
-  SEPA_AUTO_EINZUG_ERLAUBT,
+  sepaAutoEinzugErlaubt,
   mandatStatusUebergangErlaubt,
 } from "../lib/sepa-mandat.mjs";
 
@@ -323,7 +323,7 @@ function mandatSperrMetadaten(rTransaktionscode) {
     mandatWiderrufenZuPruefen: widerrufenZuPruefen,
     mandatSperrGrund,
     mandatStatusVorschlag,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
   };
 }
 

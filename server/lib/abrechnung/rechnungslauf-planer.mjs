@@ -30,9 +30,14 @@ import {
   textFuerAblageBereinigen,
 } from "./ausnahme-warteschlange.mjs";
 
-/** Harte Produktivsperre für den automatischen Rechnungslauf (darf nicht eigenmächtig geöffnet werden). */
+import {
+  autoRechnungslaufLiveFreigegeben,
+  pruefeAutoRechnungslaufLive,
+} from "./abrechnung-freigaben.mjs";
+
+/** Rückwärtskompatible Default-Konstante (`false`). Maßgeblich zur Laufzeit ist `betreiber-freigaben.mjs`. */
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
-const autoRechnungslaufLiveOffen = () => Boolean(AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN);
+const autoRechnungslaufLiveOffen = (opts = {}) => autoRechnungslaufLiveFreigegeben(opts);
 
 export const RECHNUNGSLAUF_ZUSTAND_KEY = "abrechnung:rechnungslauf:zustand";
 export const RECHNUNGSLAUF_TEST_KEY = "abrechnung:rechnungslauf:test";
@@ -358,13 +363,19 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
   if (!Object.values(RECHNUNGSLAUF_MODUS).includes(modus)) {
     return { ok: false, status: 422, code: "MODUS_UNGUELTIG", fehler: `Unbekannter Modus: ${String(modus).slice(0, 40)}.` };
   }
-  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && !autoRechnungslaufLiveOffen()) {
-    return {
-      ok: false,
-      status: 403,
-      code: "LIVE_GESPERRT",
-      fehler: "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
-    };
+  const istProduktiv = modus === RECHNUNGSLAUF_MODUS.PRODUKTIV;
+  if (istProduktiv) {
+    const livePruef = pruefeAutoRechnungslaufLive();
+    if (!livePruef.aktiv) {
+      return {
+        ok: false,
+        status: 403,
+        code: "LIVE_GESPERRT",
+        fehler: livePruef.code === "NOTAUS_AKTIV" || livePruef.code === "AKTIVIERT_AM_UNGUELTIG"
+          ? livePruef.grund
+          : "Automatischer produktiver Rechnungslauf ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
+      };
+    }
   }
 
   const tagPr = abrechnungstagPruefen(optionen.abrechnungstag ?? RECHNUNGSLAUF_STANDARD_TAG);
@@ -412,9 +423,30 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
     return { ok: false, status: 500, code: "ZUSTAND_BESCHAEDIGT", fehler: pr.fehler };
   }
 
-  const nachhol = optionen.monat
+  const nachholBasis = optionen.monat
     ? { monate: [optionen.monat], begrenzt: false, verbleibend: 0 }
     : verpassteMonateBerechnen(pr.doc.letzterAbgeschlossenerMonat, faellig.monat, optionen.maxNachholMonate);
+
+  let nachhol = nachholBasis;
+  if (istProduktiv) {
+    const livePruef = pruefeAutoRechnungslaufLive({
+      stichtag: faellig.stichtag,
+      monat: optionen.monat || undefined,
+    });
+    if (!livePruef.aktiv) {
+      return {
+        ok: false,
+        status: 403,
+        code: livePruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+        fehler: livePruef.grund || "Automatischer produktiver Rechnungslauf ist gesperrt.",
+      };
+    }
+    if (livePruef.aktiviertTag) {
+      const mindestMonat = livePruef.aktiviertTag.slice(0, 7);
+      const gefiltert = nachholBasis.monate.filter((m) => m >= mindestMonat);
+      nachhol = { ...nachholBasis, monate: gefiltert };
+    }
+  }
 
   /* Vorschau: keinerlei Schreibzugriffe, kein Verbrauch von Live-Zählern oder Ausnahmen. */
   if (istVorschau) {
@@ -843,13 +875,20 @@ export function laufVorschau(store, optionen = {}) {
  */
 export async function einzelKundeWiederholen(store, optionen) {
   const modus = optionen && optionen.modus ? optionen.modus : RECHNUNGSLAUF_MODUS.TEST;
-  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV && !autoRechnungslaufLiveOffen()) {
-    return {
-      ok: false,
-      status: 403,
-      code: "LIVE_GESPERRT",
-      fehler: "Produktive Einzelkunden-Wiederholung ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
-    };
+  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV) {
+    const livePruef = pruefeAutoRechnungslaufLive({
+      monat: optionen && typeof optionen.monat === "string" ? optionen.monat : undefined,
+    });
+    if (!livePruef.aktiv) {
+      return {
+        ok: false,
+        status: 403,
+        code: livePruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+        fehler: livePruef.code === "RUECKWIRKUNG_GESPERRT" || livePruef.code === "NOTAUS_AKTIV" || livePruef.code === "AKTIVIERT_AM_UNGUELTIG"
+          ? livePruef.grund
+          : "Produktive Einzelkunden-Wiederholung ist gesperrt (AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN=false).",
+      };
+    }
   }
   if (modus !== RECHNUNGSLAUF_MODUS.TEST && modus !== RECHNUNGSLAUF_MODUS.PRODUKTIV) {
     return { ok: false, status: 422, code: "MODUS_UNGUELTIG", fehler: "Ungültiger Modus für Einzelkunden-Wiederholung." };
@@ -871,6 +910,17 @@ export async function einzelKundeWiederholen(store, optionen) {
   const jetztMs = zeitpunktMs(optionen.jetzt);
   const jetztIso = new Date(jetztMs).toISOString();
   const stichtag = betriebstag(new Date(jetztMs), RECHNUNGSLAUF_ZONE);
+  if (modus === RECHNUNGSLAUF_MODUS.PRODUKTIV) {
+    const tagPruef = pruefeAutoRechnungslaufLive({ stichtag, monat: optionen.monat });
+    if (!tagPruef.aktiv) {
+      return {
+        ok: false,
+        status: 403,
+        code: tagPruef.code === "RUECKWIRKUNG_GESPERRT" ? "RUECKWIRKUNG_GESPERRT" : "LIVE_GESPERRT",
+        fehler: tagPruef.grund || "Produktive Einzelkunden-Wiederholung ist gesperrt.",
+      };
+    }
+  }
   const stateKey = zustandKeyFuerModus(modus);
   const key = kundenKey(kunde.raum, kunde.mandantId);
   const monat = optionen.monat;
@@ -1295,6 +1345,38 @@ export async function rechnungslaufTaktEinmalig(store, opt = {}) {
       };
       TAKT_LETZTER_STATUS = { ...fehlerDoc };
       return { ok: false, uebersprungen: true, code: "ZEIT_UNGUELTIG", ...fehlerDoc };
+    }
+
+    if (!istTestModus) {
+      const taktPruef = pruefeAutoRechnungslaufLive({ stichtag: erm.faellig.stichtag });
+      if (taktPruef.aktiv && taktPruef.aktiviertTag) {
+        const mindestMonat = taktPruef.aktiviertTag.slice(0, 7);
+        if (erm.naechsterFaelligerMonat && erm.naechsterFaelligerMonat < mindestMonat) {
+          erm = { ...erm, naechsterFaelligerMonat: mindestMonat };
+        }
+      }
+      if (!taktPruef.aktiv && taktPruef.code === "RUECKWIRKUNG_GESPERRT") {
+        const statusDoc = {
+          status: "gesperrt_rueckwirkung",
+          modus: typeof opt.modus === "string" ? sauberText(opt.modus, 40) : RECHNUNGSLAUF_MODUS.PRODUKTIV,
+          liveFreigegeben: true,
+          letzterTaktIso: jetztIso,
+          stichtag: erm.faellig.stichtag,
+          zone,
+          abrechnungstag: tagPr.tag,
+          naechsterFaelligerMonat: erm.naechsterFaelligerMonat,
+          letzterAbgeschlossenerMonat: erm.letzterAbgeschlossenerMonat,
+          aktiviertAm: taktPruef.aktiviertAm,
+        };
+        const gespeichert = await taktStatusSpeichern(store, RECHNUNGSLAUF_TAKT_KEY, statusDoc);
+        TAKT_LETZTER_STATUS = { ...statusDoc };
+        return {
+          ok: true,
+          uebersprungen: true,
+          ...statusDoc,
+          ...(gespeichert ? {} : { speicherFehler: true }),
+        };
+      }
     }
 
     if (!istTestModus && !liveFreigegeben) {

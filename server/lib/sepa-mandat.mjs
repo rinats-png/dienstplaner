@@ -15,8 +15,10 @@
 
 import { createHash } from "node:crypto";
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
+  liveZahlungFreigegeben,
+  buchungAktiv,
+  sepaAutoEinzugErlaubt,
+  pruefeZahlungsFreigabe,
   SEPA_SCHEMAS,
   SEPA_SEQUENZTYPEN,
   SEPA_VORANKUENDIGUNG_STANDARD_TAGE,
@@ -30,10 +32,16 @@ import {
   auditDetailsBereinigen,
 } from "./zahlungsadapter.mjs";
 
-/* ---------- Harte Sperren & SEPA-Konstanten ---------- */
+/* ---------- Rückwärtskompatible Default-Konstanten & dynamische SEPA-Schalter ---------- */
 
-export const SEPA_LIVE_FREIGEGEBEN = LIVE_ZAHLUNG_FREIGEGEBEN;
-export const SEPA_BUCHUNG_AKTIV = BUCHUNG_AKTIV;
+export {
+  sepaAutoEinzugErlaubt,
+};
+export const sepaLiveFreigegeben = () => liveZahlungFreigegeben();
+export const sepaBuchungAktiv = () => buchungAktiv();
+
+export const SEPA_LIVE_FREIGEGEBEN = false;
+export const SEPA_BUCHUNG_AKTIV = false;
 export const SEPA_AUTO_EINZUG_ERLAUBT = false;
 
 export const SEPA_MANDAT_STATUS = Object.freeze([
@@ -138,9 +146,9 @@ const fehler = (code, text, extra = {}) => /** @type {any} */ ({
   ok: false,
   code,
   fehler: text,
-  buchungAktiv: SEPA_BUCHUNG_AKTIV,
-  liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-  autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+  buchungAktiv: buchungAktiv(),
+  liveZahlungFreigegeben: liveZahlungFreigegeben(),
+  autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
   ...extra,
 });
 
@@ -577,9 +585,9 @@ export function sepaMandatValidieren(eingabe, optionen = {}) {
   const maskiert = ibanMaskieren(ibanNorm);
   return {
     ok: true,
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     mandat: {
       mandatReferenz: refPruef.mandatReferenz,
       mandantId,
@@ -597,9 +605,9 @@ export function sepaMandatValidieren(eingabe, optionen = {}) {
       glaeubigerId,
       kontoreferenz,
       idempotenzSchluessel,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     },
   };
 }
@@ -693,9 +701,9 @@ export function preNotificationBerechnen(eingabe) {
 
   return {
     ok: true,
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     preNotification: {
       modus: cor1Aktiv ? "COR1" : "STANDARD",
       cor1Aktiv,
@@ -705,9 +713,9 @@ export function preNotificationBerechnen(eingabe) {
       spaetestesVersandDatum,
       versandDatum,
       tatsaechlicherVorlaufTage,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     },
   };
 }
@@ -752,9 +760,9 @@ export function preNotificationPruefen(eingabe) {
 
   return {
     ok: true,
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     preNotification: {
       ...frist.preNotification,
       idempotenzSchluessel: idemPruef.idempotenzSchluessel,
@@ -804,8 +812,8 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
       aktion,
       zeit,
       mandantId: mandantId || null,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       details: auditDetailsBereinigen(details),
     });
     if (audit.length > AUDIT_MAX) audit.splice(0, audit.length - AUDIT_MAX);
@@ -844,9 +852,9 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
         return {
           ok: true,
           idempotent: true,
-          buchungAktiv: SEPA_BUCHUNG_AKTIV,
-          liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-          autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+          buchungAktiv: buchungAktiv(),
+          liveZahlungFreigegeben: liveZahlungFreigegeben(),
+          autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
           mandat: klon(mandate.get(bekannt.mandatReferenz)),
         };
       }
@@ -888,9 +896,9 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     return {
       ok: true,
       idempotent: false,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       mandat: klon(satz),
     };
   }
@@ -963,9 +971,9 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
         return {
           ok: true,
           idempotent: true,
-          buchungAktiv: SEPA_BUCHUNG_AKTIV,
-          liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-          autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+          buchungAktiv: buchungAktiv(),
+          liveZahlungFreigegeben: liveZahlungFreigegeben(),
+          autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
           mandat: klon(mandate.get(bekannt.mandatReferenz)),
         };
       }
@@ -1040,9 +1048,9 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     return {
       ok: true,
       idempotent: false,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       mandat: klon(mandat),
     };
   }
@@ -1061,9 +1069,9 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     }
     return {
       ok: true,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       mandat: klon(mandat),
     };
   }
@@ -1103,9 +1111,9 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
         return {
           ok: true,
           idempotent: true,
-          buchungAktiv: SEPA_BUCHUNG_AKTIV,
-          liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-          autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+          buchungAktiv: buchungAktiv(),
+          liveZahlungFreigegeben: liveZahlungFreigegeben(),
+          autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
           preNotification: klon(bekannt.eintrag),
         };
       }
@@ -1174,25 +1182,25 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     return {
       ok: true,
       idempotent: false,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       preNotification: klon(eintrag),
     };
   }
 
   return Object.freeze({
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    buchungAktiv: buchungAktiv(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     mandatAnlegen,
     mandatStatusWechseln,
     mandatLesen,
     preNotificationVorbereiten,
     statusLesen: () => ({
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      buchungAktiv: buchungAktiv(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       nurSynthetischeTestIbans: true,
       anzahlMandate: mandate.size,
       anzahlPreNotifications: preNotifications.size,
@@ -1318,7 +1326,7 @@ export function sepaPain008VorschauXml(eingabe) {
   const err = eingabePruefen(eingabe);
   if (err) return err;
 
-  if (eingabe.nurSynthetischeVorschau !== true || LIVE_ZAHLUNG_FREIGEGEBEN !== false) {
+  if (eingabe.nurSynthetischeVorschau !== true || liveZahlungFreigegeben() !== false) {
     return fehler(
       SEPA_FEHLERCODES.LIVE_GESPERRT,
       "SEPA-XML-Erzeugung ist ausschließlich als synthetische Vorschau zulässig (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
@@ -1480,9 +1488,9 @@ export function sepaPain008VorschauXml(eingabe) {
     istSynthetischeVorschau: true,
     schemaVersion,
     ...(ist08 ? {} : { migrationsHinweis: PAIN008_MIGRATION_HINWEIS }),
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     betragIso,
     xml,
   };
@@ -1506,7 +1514,7 @@ export function sepaPain008BatchVorschauXml(eingabe) {
   const err = eingabePruefen(eingabe);
   if (err) return err;
 
-  if (eingabe.nurSynthetischeVorschau !== true || LIVE_ZAHLUNG_FREIGEGEBEN !== false) {
+  if (eingabe.nurSynthetischeVorschau !== true || liveZahlungFreigegeben() !== false) {
     return fehler(
       SEPA_FEHLERCODES.LIVE_GESPERRT,
       "SEPA-Batch-XML-Erzeugung ist ausschließlich als synthetische Vorschau zulässig (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
@@ -1712,9 +1720,9 @@ ${txBloecke.join("\n")}
     istSynthetischeVorschau: true,
     schemaVersion,
     ...(ist08 ? {} : { migrationsHinweis: PAIN008_MIGRATION_HINWEIS }),
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     anzahl,
     ctrlSumCent,
     betragIso,
@@ -2765,11 +2773,16 @@ export function sepaPain008LaufValidieren(eingabe) {
   if (!SEPA_MODI.includes(modus)) {
     return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, "Unbekannter SEPA-Modus.");
   }
-  if (modus === "produktiv" && (Boolean(LIVE_ZAHLUNG_FREIGEGEBEN) !== true || Boolean(SEPA_AUTO_EINZUG_ERLAUBT) !== true || Boolean(BUCHUNG_AKTIV) !== true)) {
-    return fehler(
-      SEPA_FEHLERCODES.LIVE_GESPERRT,
-      "Produktive SEPA-Laufvalidierung/Freigabe ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",
-    );
+  if (modus === "produktiv") {
+    const zPruef = pruefeZahlungsFreigabe("LIVE_ZAHLUNG_FREIGEGEBEN");
+    const sPruef = pruefeZahlungsFreigabe("SEPA_AUTO_EINZUG_ERLAUBT");
+    const bPruef = pruefeZahlungsFreigabe("BUCHUNG_AKTIV");
+    if (!zPruef.aktiv || !sPruef.aktiv || !bPruef.aktiv) {
+      return fehler(
+        SEPA_FEHLERCODES.LIVE_GESPERRT,
+        "Produktive SEPA-Laufvalidierung/Freigabe ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",
+      );
+    }
   }
 
   const lim = bankLimitsNormalisieren(eingabe.bankLimits);
@@ -2836,9 +2849,9 @@ export function sepaPain008LaufValidieren(eingabe) {
   return {
     ok: alleMaengel.length === 0,
     modus,
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     bankLimits: lim.bankLimits,
     gesamtAnzahl,
     gesamtBetragCent: alleMaengel.length === 0 ? Number(gesamtSumBig) : null,
@@ -2918,11 +2931,16 @@ export function sepaSammelEinzugErstellen(eingabe) {
   if (!SEPA_MODI.includes(modus)) {
     return fehler(SEPA_FEHLERCODES.MODUS_UNGUELTIG, "Unbekannter SEPA-Modus.");
   }
-  if (modus === "produktiv" && (Boolean(LIVE_ZAHLUNG_FREIGEGEBEN) !== true || Boolean(SEPA_AUTO_EINZUG_ERLAUBT) !== true || Boolean(BUCHUNG_AKTIV) !== true)) {
-    return fehler(
-      SEPA_FEHLERCODES.LIVE_GESPERRT,
-      "Produktive SEPA-Sammeleinzug-Erstellung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",
-    );
+  if (modus === "produktiv") {
+    const zPruef = pruefeZahlungsFreigabe("LIVE_ZAHLUNG_FREIGEGEBEN");
+    const sPruef = pruefeZahlungsFreigabe("SEPA_AUTO_EINZUG_ERLAUBT");
+    const bPruef = pruefeZahlungsFreigabe("BUCHUNG_AKTIV");
+    if (!zPruef.aktiv || !sPruef.aktiv || !bPruef.aktiv) {
+      return fehler(
+        SEPA_FEHLERCODES.LIVE_GESPERRT,
+        "Produktive SEPA-Sammeleinzug-Erstellung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, SEPA_AUTO_EINZUG_ERLAUBT = false, BUCHUNG_AKTIV = false).",
+      );
+    }
   }
 
   const schemaVersion = eingabe.schemaVersion === undefined ? "pain.008.001.08" : eingabe.schemaVersion;
@@ -3174,6 +3192,21 @@ export function sepaSammelEinzugErstellen(eingabe) {
       ablehnen(i, pos, mandat, SEPA_FEHLERCODES.DATUM_MONOTONIE_VERLETZT, "faelligkeitsDatum liegt vor dem Erstellungsdatum.", maskiert);
       continue;
     }
+    if (modus === "produktiv") {
+      const zF = pruefeZahlungsFreigabe("LIVE_ZAHLUNG_FREIGEGEBEN", { faelligkeitsDatum });
+      const sF = pruefeZahlungsFreigabe("SEPA_AUTO_EINZUG_ERLAUBT", { faelligkeitsDatum });
+      const bF = pruefeZahlungsFreigabe("BUCHUNG_AKTIV", { faelligkeitsDatum });
+      if (!zF.aktiv || !sF.aktiv || !bF.aktiv) {
+        const sperre = !zF.aktiv ? zF : (!sF.aktiv ? sF : bF);
+        ablehnen(
+          i, pos, mandat,
+          sperre.code === ADAPTER_FEHLERCODES.RUECKWIRKENDER_EINZUG_GESPERRT ? "RUECKWIRKENDER_EINZUG_GESPERRT" : SEPA_FEHLERCODES.LIVE_GESPERRT,
+          sperre.grund || "Rückwirkender produktiver SEPA-Einzug ist gesperrt.",
+          maskiert,
+        );
+        continue;
+      }
+    }
     if (target2Pruefen) {
       const sollVorlauf = minVorlaufOverride ?? SEPA_LEAD_TIME_TARGET2_STANDARD[schema][sequenzTyp];
       const istVorlauf = target2BankarbeitstageZwischen(erstellungsDatum, faelligkeitsDatum);
@@ -3320,9 +3353,9 @@ export function sepaSammelEinzugErstellen(eingabe) {
       modus,
       schemaVersion,
       istSynthetischeVorschau: modus !== "produktiv",
-      buchungAktiv: SEPA_BUCHUNG_AKTIV,
-      liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-      autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+      buchungAktiv: buchungAktiv(),
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       bankLimits: lim.bankLimits,
       gesamtAnzahl: 0,
       gesamtBetragCent: 0,
@@ -3438,9 +3471,9 @@ ${pmtBloecke.join("\n")}
     modus,
     schemaVersion,
     istSynthetischeVorschau: modus !== "produktiv",
-    buchungAktiv: SEPA_BUCHUNG_AKTIV,
-    liveZahlungFreigegeben: SEPA_LIVE_FREIGEGEBEN,
-    autoEinzugErlaubt: SEPA_AUTO_EINZUG_ERLAUBT,
+    buchungAktiv: buchungAktiv(),
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
     bankLimits: lim.bankLimits,
     gesamtAnzahl: aufteilung.gesamtAnzahl,
     gesamtBetragCent: aufteilung.gesamtBetragCent,

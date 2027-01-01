@@ -19,8 +19,8 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
+  liveZahlungFreigegeben,
+  buchungAktiv,
   ADAPTER_FEHLERCODES,
   auditDetailsBereinigen,
 } from "../zahlungsadapter.mjs";
@@ -96,8 +96,8 @@ function fehler(code, text, extra = {}) {
     ok: false,
     code,
     fehler: text,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    buchungAktiv: buchungAktiv(),
     ...extra,
   };
 }
@@ -225,7 +225,7 @@ export function bankTreiberVertragPruefen(treiber) {
   if (typeof treiber.istTestTreiber !== "boolean") {
     return fehler(BANK_FEHLERCODES.BANK_TREIBER_UNGUELTIG, "Banktreiber muss istTestTreiber als Boolean ausweisen.");
   }
-  if (!treiber.istTestTreiber && (!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV)) {
+  if (!treiber.istTestTreiber && (!liveZahlungFreigegeben() || !buchungAktiv())) {
     return fehler(
       BANK_FEHLERCODES.BANK_MODUS_GESPERRT,
       "Produktiv-Banktreiber ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
@@ -270,13 +270,13 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
   const jetztFn = typeof opt.jetzt === "function" ? opt.jetzt : () => new Date().toISOString(); // zeit-ok: Fallback-Uhr falls kein fester Prüfzeitstempel injiziert
   const auditFn = typeof opt.audit === "function" ? opt.audit : null;
 
-  const produktivGesperrt = modus === "produktiv" && (!LIVE_ZAHLUNG_FREIGEGEBEN || !BUCHUNG_AKTIV);
+  const produktivGesperrt = () => modus === "produktiv" && (!liveZahlungFreigegeben() || !buchungAktiv());
   const modusKonflikt = Boolean(
     treiber
     && typeof treiber.istTestTreiber === "boolean"
     && ((modus === "test" && !treiber.istTestTreiber) || (modus === "produktiv" && treiber.istTestTreiber)),
   );
-  const einsatzbereit = !produktivGesperrt
+  const einsatzbereit = () => !produktivGesperrt()
     && !modusKonflikt
     && Boolean(treiberPruef && treiberPruef.ok);
 
@@ -301,7 +301,7 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
   }
 
   function betriebsCheck() {
-    if (produktivGesperrt) {
+    if (produktivGesperrt()) {
       return fehler(
         BANK_FEHLERCODES.BANK_MODUS_GESPERRT,
         "Produktiv-Bankmodus ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, BUCHUNG_AKTIV = false).",
@@ -900,9 +900,9 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
   return Object.freeze({
     anbieterId: `bank:${profil.profilId || "neutral"}`,
     modus,
-    einsatzbereit,
-    liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-    buchungAktiv: BUCHUNG_AKTIV,
+    get einsatzbereit() { return einsatzbereit(); },
+    get liveZahlungFreigegeben() { return liveZahlungFreigegeben(); },
+    get buchungAktiv() { return buchungAktiv(); },
     auftragEinreichen,
     freigabeStatus,
     freigabeBestaetigen,
@@ -912,14 +912,14 @@ export function erzeugeBankSchnittstelle(optionen = {}) {
     auftragLesen,
     statusLesen: () => ({
       modus,
-      einsatzbereit,
+      einsatzbereit: einsatzbereit(),
       profilId: profil.profilId || "unbekannt",
       unbestaetigt: profil.unbestaetigt !== false,
       treiberId: treiberPruef && treiberPruef.ok ? treiberPruef.treiberId : null,
       protokoll: treiberPruef && treiberPruef.ok ? treiberPruef.protokoll : null,
       istTestTreiber: treiberPruef && treiberPruef.ok ? treiberPruef.istTestTreiber : null,
-      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
-      buchungAktiv: BUCHUNG_AKTIV,
+      liveZahlungFreigegeben: liveZahlungFreigegeben(),
+      buchungAktiv: buchungAktiv(),
       persistenteIdempotenz: speicher.istPersistent,
       atomarerLock: speicher.atomarerLock,
     }),

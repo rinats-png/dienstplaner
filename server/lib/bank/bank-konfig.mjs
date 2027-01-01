@@ -18,14 +18,11 @@
 import { alarmWebhookUrlPruefen } from "../gesund.mjs";
 import { pspBasisUrlPruefen } from "../zahlungs-http-transport.mjs";
 import {
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  BUCHUNG_AKTIV,
   glaeubigerIdNormalisieren,
   ibanNormalisieren,
   ibanMaskieren,
 } from "../zahlungsadapter.mjs";
-import { SEPA_AUTO_EINZUG_ERLAUBT } from "../sepa-mandat.mjs";
-import { SELBSTBUCHUNG_FREIGEGEBEN } from "../selbstbuchung.mjs";
+import { istFreigegeben } from "../betreiber-freigaben.mjs";
 
 export const BANK_MODI = Object.freeze(["aus", "test", "produktiv"]);
 export const BANK_PROFILE = Object.freeze(["grenke_business"]);
@@ -61,10 +58,10 @@ export const BANK_LIMIT_DEFAULTS = Object.freeze({
 });
 
 export const BANK_HARTE_SPERREN = Object.freeze({
-  LIVE_ZAHLUNG_FREIGEGEBEN,
-  SEPA_AUTO_EINZUG_ERLAUBT,
-  BUCHUNG_AKTIV,
-  SELBSTBUCHUNG_FREIGEGEBEN,
+  get LIVE_ZAHLUNG_FREIGEGEBEN() { return istFreigegeben("LIVE_ZAHLUNG_FREIGEGEBEN") === true; },
+  get SEPA_AUTO_EINZUG_ERLAUBT() { return istFreigegeben("SEPA_AUTO_EINZUG_ERLAUBT") === true; },
+  get BUCHUNG_AKTIV() { return istFreigegeben("BUCHUNG_AKTIV") === true; },
+  get SELBSTBUCHUNG_FREIGEGEBEN() { return istFreigegeben("SELBSTBUCHUNG_FREIGEGEBEN") === true; },
 });
 
 export const BANK_SIDECAR_DEFAULTS = Object.freeze({
@@ -329,10 +326,10 @@ export function bankFreigabeVoraussetzungenPruefen(env = process.env, schalter =
   const override = schalter && typeof schalter === "object" ? schalter : {};
 
   const harteSperren = Object.freeze({
-    LIVE_ZAHLUNG_FREIGEGEBEN: LIVE_ZAHLUNG_FREIGEGEBEN === true && override.LIVE_ZAHLUNG_FREIGEGEBEN !== false,
-    SEPA_AUTO_EINZUG_ERLAUBT: SEPA_AUTO_EINZUG_ERLAUBT === true && override.SEPA_AUTO_EINZUG_ERLAUBT !== false,
-    BUCHUNG_AKTIV: BUCHUNG_AKTIV === true && override.BUCHUNG_AKTIV !== false,
-    SELBSTBUCHUNG_FREIGEGEBEN: SELBSTBUCHUNG_FREIGEGEBEN === true && override.SELBSTBUCHUNG_FREIGEGEBEN !== false,
+    LIVE_ZAHLUNG_FREIGEGEBEN: istFreigegeben("LIVE_ZAHLUNG_FREIGEGEBEN") === true && override.LIVE_ZAHLUNG_FREIGEGEBEN !== false,
+    SEPA_AUTO_EINZUG_ERLAUBT: istFreigegeben("SEPA_AUTO_EINZUG_ERLAUBT") === true && override.SEPA_AUTO_EINZUG_ERLAUBT !== false,
+    BUCHUNG_AKTIV: istFreigegeben("BUCHUNG_AKTIV") === true && override.BUCHUNG_AKTIV !== false,
+    SELBSTBUCHUNG_FREIGEGEBEN: istFreigegeben("SELBSTBUCHUNG_FREIGEGEBEN") === true && override.SELBSTBUCHUNG_FREIGEGEBEN !== false,
   });
 
   const envUmgehungVersuche = Object.keys(BANK_HARTE_SPERREN).filter((name) => {

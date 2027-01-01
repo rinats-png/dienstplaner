@@ -122,7 +122,15 @@ def schreibe(pfad, text):
 with open(os.path.join(QUELLE, "preise.json"), encoding="utf-8") as _datei:
     PREISQUELLE = json.load(_datei)
 BUCHUNG_FREIGABE = os.environ.get("CENTRIC_WEBSITE_BUCHUNG_FREIGABE") == "1"
-if not BUCHUNG_FREIGABE and any(k in PREISQUELLE and PREISQUELLE[k] is not False for k in ("buchungAktiv", "buchung_aktiv")):
+_BUCHUNG_AKTIV_ROH = os.environ.get("CENTRIC_WEBSITE_BUCHUNG_AKTIV")
+_BUCHUNG_AKTIV_NOTAUS = (
+    _BUCHUNG_AKTIV_ROH is not None
+    and _BUCHUNG_AKTIV_ROH.strip().lower() in ("false", "0", "aus", "off", "nein")
+)
+BUCHUNG_AKTIV = (not _BUCHUNG_AKTIV_NOTAUS) and (
+    _BUCHUNG_AKTIV_ROH == "true" or BUCHUNG_FREIGABE
+)
+if not BUCHUNG_AKTIV and any(k in PREISQUELLE and PREISQUELLE[k] is not False for k in ("buchungAktiv", "buchung_aktiv")):
     raise SystemExit("preise.json: buchungAktiv/buchung_aktiv muss false bleiben (kostenpflichtige Online-Buchung ist deaktiviert)")
 
 STUFEN_NAMEN = ("geplant", "technisch verfügbar", "freigegeben", "buchbar")
@@ -154,7 +162,7 @@ def buchbar(b):
 def kennzeichnung(b):
     """„Technisch verfügbar – noch nicht buchbar“ usw.; leer nur bei freigegebener Online-Buchung und buchbarem Block."""
     if buchbar(b):
-        return "" if BUCHUNG_FREIGABE else "Noch nicht online buchbar"
+        return "" if BUCHUNG_AKTIV else "Noch nicht online buchbar"
     st = stufe_von(b)
     return f"{st[0].upper()}{st[1:]} – noch nicht buchbar"
 
@@ -170,7 +178,7 @@ def hinweis(b):
 def kennz_html(b, klasse="stufen-kennz"):
     """Die sichtbare Kennzeichnung eines Betrags — leer nur bei freigegebener Online-Buchung und buchbarem Block. Der Hinweistext der Quelle steht
     nicht an jedem Betrag, sondern einmal je Seite (hinweis_satz), damit der Stand nicht doppelt dasteht."""
-    if buchbar(b) and BUCHUNG_FREIGABE:
+    if buchbar(b) and BUCHUNG_AKTIV:
         return ""
     return f'<p class="{klasse}">{kennzeichnung(b)}</p>'
 
@@ -367,7 +375,7 @@ def paket_im_testbetrieb(p):
 def paket_stand(p):
     """Der sachliche Stand eines Pakets in einem Satz (ohne Preis)."""
     if paket_buchbar(p):
-        return "Buchbar" if (BUCHUNG_FREIGABE and buchbar(TARIFE)) else "Geplantes Angebot (Online-Buchung deaktiviert)"
+        return "Buchbar" if (BUCHUNG_AKTIV and buchbar(TARIFE)) else "Geplantes Angebot (Online-Buchung deaktiviert)"
     return PAKET_TESTBETRIEB if paket_im_testbetrieb(p) else PAKET_VORB
 
 
@@ -1582,7 +1590,7 @@ seiten["index.html"] = dict(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
           + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'
              f'<span class="pl-kennz">netto je Monat und Betrieb</span>'
-             f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or ("Buchbar" if (BUCHUNG_FREIGABE and buchbar(TARIFE)) else "Geplantes Angebot")}</span></p>'
+             f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or ("Buchbar" if (BUCHUNG_AKTIV and buchbar(TARIFE)) else "Geplantes Angebot")}</span></p>'
              if paket_preis(p) is not None else f'<p class="pl-preis"><span class="pl-kennz">{PAKET_VORB}</span></p>')
           + '</li>'
           for p in PAKETE if paket_buchbar(p)) + "</ul>"
@@ -2055,7 +2063,7 @@ def tarif_vorschau_abschnitt():
         return ""
     with open(pfad, encoding="utf-8") as _tv:
         daten = json.load(_tv)
-    if not BUCHUNG_FREIGABE and (daten.get("buchungAktiv") is not False or ("buchung_aktiv" in daten and daten["buchung_aktiv"] is not False)):
+    if not BUCHUNG_AKTIV and (daten.get("buchungAktiv") is not False or ("buchung_aktiv" in daten and daten["buchung_aktiv"] is not False)):
         raise SystemExit("tarife-vorschau.json: buchungAktiv muss false sein (kostenpflichtige Online-Buchung ist deaktiviert)")
     esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     karten_html = []
@@ -2304,7 +2312,7 @@ seiten["preise.html"] = dict(
     + (f'<p class="tarif-preis klein-preis"><strong>+ {euro_de(paket_preis(p))}</strong>'
        f' <span>netto je Monat und Betrieb</span></p>' if paket_preis(p) is not None
        else f'<p class="preis-mini">{PAKET_VORB}</p>')
-    + (kennz_html(paket_info(p["id"])) if (not paket_buchbar(p) or not BUCHUNG_FREIGABE) else "")
+    + (kennz_html(paket_info(p["id"])) if (not paket_buchbar(p) or not BUCHUNG_AKTIV) else "")
     + f'<p>{p["kurz"]}</p>'
     f'<a class="paket-verweis" href="branchen.html#{p["id"]}" aria-label="Zum Paket {p["name"]}">Zum Paket</a></article>' for p in _BUCHBARE_PAKETE)}</div>
 <p class="klein">{paket_hinweis_enterprise()}{f' <a href="branchen.html#weitere-branchen">{len(_GEPLANTE_PAKETE)} weitere geplante Branchenpakete (in Vorbereitung)</a>.' if _GEPLANTE_PAKETE else ''}</p>''', "sect-hell")}
