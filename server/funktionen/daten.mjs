@@ -81,11 +81,7 @@ import {
   regelregisterWirksam,
 } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
-import {
-  vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen,
-  exportVerlaengerungSetzen, genehmigteExportVerlaengerungTage, kuendigungsVorgangId, exportVerlaengerungZugriff,
-  abrechnungPruefen, folge as vertragFolge,
-} from "../lib/vertragsstatus.mjs";
+import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, exportVerlaengerungSetzen, genehmigteExportVerlaengerungTage, kuendigungsVorgangId, exportVerlaengerungZugriff, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { exportUebergabePruefen, loeschfreigabePruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pilotRichtlinieLesen } from "../lib/pilot-richtlinie-ablage.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";

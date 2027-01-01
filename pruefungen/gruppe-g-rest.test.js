@@ -314,7 +314,12 @@ describe("ID 04.04 / 72: BE-18/19 Exportverlängerung (V4) & 6 Benachrichtigungs
 
     // Unzustellbar erzeugt Betreibermeldung ohne E-Mail-Klartext
     expect(stand2.betreiberMeldungen.length).toBeGreaterThan(0);
-    expect(JSON.stringify(stand2.betreiberMeldungen)).not.toContain("@");
+    expect(JSON.stringify(stand2.betreiberMeldungen)).not.toContain("@"); // kollision-ok: prueft Abwesenheit jeder E-Mail-Adresse (Klartextschutz)
+
+    // GET /zustellung/vertragsbenachrichtigungen erfordert Sitzung (fail-closed 401)
+    const { default: zustellung } = await import("../server/funktionen/zustellung.mjs");
+    const ohneSitzungVB = await zustellung(new Request("https://test.local/zustellung/vertragsbenachrichtigungen?raum=raum-be18&mandantId=m-be18"));
+    expect(ohneSitzungVB.status).toBe(401);
 
     // Rücknahme bereinigt alle offenen Termine
     const vZurueck = statusWechseln(vExt, {

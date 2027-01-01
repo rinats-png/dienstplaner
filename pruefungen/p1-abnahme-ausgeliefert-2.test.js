@@ -13,7 +13,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -527,10 +527,10 @@ describe("W-OP-68 Echtserver-Abnahme: 6 verbleibende PRODUKTIV_AUSGELIEFERT-Funk
     // (alle übrigen Serverfelder wie adresse/ablauf/angefordert bleiben unverändert).
     const testCode = "ABCDEFGHJKLM";
     const testCodeAnzeige = "ABCD-EFGH-JKLM";
-    const testHash = createHash("sha256").update(`mailbest|${RAUM}|${MANDANT_ID}|p-ma|${testCode}`).digest("hex");
+    const testHash = createHmac("sha256", pfeffer).update(`mailbest|${RAUM}|${MANDANT_ID}|p-ma|${testCode}`).digest("hex");
     await mitTempUmgebung(async () => {
       const { getStore } = await import("../server/lib/ablage.mjs");
-      await getStore({ name: "centric", consistency: "strong" }).setJSON(ck, { ...nachFehl, hash: testHash });
+      await getStore({ name: "centric", consistency: "strong" }).setJSON(ck, { ...nachFehl, hash: testHash, hashArt: "hmac-v1" });
     });
 
     // Stand zeigt jetzt ausstehend: true

@@ -635,7 +635,13 @@ export async function pilotStartVerknuepfen(store, opt) {
       } catch {
         return { ok: false, grund: "pilotnummern-nicht-pruefbar" };
       }
-      if (pilotNummernDoppeltGlobal(raeume) !== null) {
+      const nummerBereitsVergeben = raeume.some((r) => r.mandanten.some((mm) => {
+        if (r.raum === raum && mm && String(mm.id) === String(mandantId)) return false;
+        const p = mm && typeof mm === "object" && mm.preisgestaltung && typeof mm.preisgestaltung === "object"
+          ? mm.preisgestaltung.pilotrabatt : null;
+        return Boolean(p && typeof p === "object" && Number.isInteger(p.nummer) && p.nummer === pilotNummer);
+      }));
+      if (nummerBereitsVergeben || pilotNummernDoppeltGlobal(raeume) !== null) {
         return { ok: false, grund: "pilotnummer-doppelt" };
       }
     }

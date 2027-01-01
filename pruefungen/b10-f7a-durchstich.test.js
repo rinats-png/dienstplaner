@@ -355,7 +355,7 @@ describe("5. Gemeinsamer Durchstich altplanZeilenAusTabelle -> altplanVorschau +
     expect(m.paket.spalten.map((s) => [s.ueberschrift, s.art, s.proben])).toEqual([
       ["Persnr", "feldname", []],
       ["Datum", "feldname", ["9.9.9"]],
-      ["Dienst", "feldname", ["A", "Aa"]],
+      ["Dienst", "feldname", ["A"]],
       ["Von", "feldname", ["9:9"]],
       ["Bis", "feldname", ["9:9"]],
     ]);

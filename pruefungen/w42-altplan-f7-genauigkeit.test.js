@@ -358,7 +358,7 @@ describe("W42 / F7A — BE-Bindungen (Datenschutzhinweis, Bestandsschutz, Kläru
 
     const hashAlt = "a".repeat(64);
     const hashNeu = "b".repeat(64);
-    const sammlung = mappingBestaetigen(mappingSammlungErstellen(), {
+    const best = mappingBestaetigen(mappingSammlungErstellen(), {
       mandantId: "m1",
       standortId: "s1",
       vorlageId: "v1",
@@ -366,7 +366,11 @@ describe("W42 / F7A — BE-Bindungen (Datenschutzhinweis, Bestandsschutz, Kläru
       rohCode: "FD",
       ziel: { rolle: "dienst", dienstId: "dF" },
       legendeHash: hashAlt,
-    }).sammlung;
+      bestaetigtVon: "leitung-test",
+      zeitpunkt: "2027-01-15T10:00:00Z",
+    });
+    expect(best.ok).toBe(true);
+    const sammlung = best.sammlung;
     expect(mappingAufloesen(sammlung, {
       mandantId: "m1",
       standortId: "s1",

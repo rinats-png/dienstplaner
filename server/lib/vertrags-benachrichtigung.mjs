@@ -324,7 +324,8 @@ export async function vertragsBenachrichtigungenAbgleichen(store, a) {
  * }} a
  */
 export async function vertragsBenachrichtigungZustellen(store, a) {
-  const aktiv = a && a.aktiv === true && VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV === true;
+  const versandFreigegeben = Boolean(VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV);
+  const aktiv = Boolean(a && a.aktiv === true) && versandFreigegeben;
   if (!aktiv) {
     return {
       ok: false,
