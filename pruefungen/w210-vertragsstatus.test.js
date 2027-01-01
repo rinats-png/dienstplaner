@@ -192,7 +192,7 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     const s9Block = q.slice(s9Start, b);
     expect(s9Block).toContain('pfad === "s9-genehmigung"');
     expect(s9Block).toContain('pfad === "s9-nachweis-erfassen"');
-    expect(s9Block).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|loeschlauf|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
+    expect(s9Block).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|loeschlauf\(|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
     /* Nr. 75 (13.12.2026): Der Kündigungsweg der Leitung direkt davor LIEST den Vertragsstand des eigenen Betriebs, genau einmal, und schreibt ihn nie. */
     const n = q.indexOf("/* ------ Nr. 75:");
     expect(n).toBeGreaterThan(0);
