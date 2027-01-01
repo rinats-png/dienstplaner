@@ -15,7 +15,8 @@ import { altplanZeilenAusTabelle, KOPF_SUCHE, legendeAusTabelle } from "../lib/i
 import { altplanTabelleMaskieren, F7A_MASKIERUNG_VERSION } from "../lib/intelligence/funktionen/altplan-maskierung.mjs";
 import { AltplanMappingsFehler, altplanMappingsFuerScope } from "../lib/import/altplan-mappings-store.mjs";
 import { sperrlisteBilden } from "../lib/intelligence/leckpruefung.mjs";
-import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
+import { altplanVorschau, ALTPLAN_GRENZEN, historischeAbgrenzung } from "../lib/intelligence/funktionen/altplan.mjs";
+import { norm as bezNorm } from "../lib/bezeichnungen.mjs";
 import { befundKategorie, geschuetzteStellen, nichtBeurteilbarAus } from "../lib/import/schichtuebernahme.mjs";
 import { mitMerkmalen, pruefen } from "../lib/engine/befunde.mjs";
 import { personTag } from "../lib/engine/plan.mjs";
@@ -41,6 +42,7 @@ import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 
 /** Grenzen der Zellen: Titelzeilen und Kopf zusätzlich zu den Vorschau-Zeilen (chunkweise bis gesamtZeilen); Spalten für 93 Tage plus Personenfelder. */
 const TABELLE_GRENZEN = Object.freeze({ zeilen: ALTPLAN_GRENZEN.gesamtZeilen + 100, spalten: 128, zelle: 200 });
+export const ALTPLAN_DATENSCHUTZ_HINWEIS = "Keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) und keine Abwesenheitsgründe einlesen. Abwesenheitskürzel werden ohne Art verworfen; eine optionale KI-Weitergabe erfolgt nur maskiert und nach expliziter Freigabe.";
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
@@ -104,6 +106,7 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
     : ALTPLAN_GRENZEN.chunkZeilen;
   const zeilen = [], herkunft = [], uebersprungen = [], hinweise = [], hinweiseKeys = new Set();
   const seenDaten = transponiert ? new Set() : null;
+  const matrixPersonErsteZeile = aufbau === "matrix" && !transponiert ? new Map() : null;
   let offset = datenStart;
   let aktChunk = chunkZeilen;
   while (offset < tabelle.length) {
@@ -118,10 +121,16 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
     }
     if (Array.isArray(teil.hinweise)) {
       for (const h of teil.hinweise) {
-        const hk = JSON.stringify([h.code, h.spalte ?? null]);
+        const hNorm = {
+          ...h,
+          ...(Array.isArray(h.zeilen) ? { zeilen: h.zeilen.map((zn) => offset + (zn - 1)) } : {}),
+          ...(Number.isInteger(h.zeile) ? { zeile: offset + (h.zeile - 1) } : {}),
+          ...(Number.isInteger(h.ersteZeile) ? { ersteZeile: offset + (h.ersteZeile - 1) } : {}),
+        };
+        const hk = JSON.stringify([hNorm.code, hNorm.spalte ?? null, hNorm.zeilen ?? hNorm.zeile ?? null]);
         if (!hinweiseKeys.has(hk) && hinweise.length < ALTPLAN_GRENZEN.bericht) {
           hinweiseKeys.add(hk);
-          hinweise.push(h);
+          hinweise.push(hNorm);
         }
       }
     }
@@ -135,10 +144,42 @@ function tabelleInChunksParsen(tabelle, { jahr }) {
       }
       for (const d of chunkDaten) seenDaten.add(d);
     }
+    const chunkPersonZeilen = matrixPersonErsteZeile ? new Map() : null;
     for (let i = 0; i < teil.zeilen.length; i += 1) {
-      zeilen.push(teil.zeilen[i]);
+      const zl = teil.zeilen[i];
+      zeilen.push(zl);
       const h = teil.herkunft[i];
-      herkunft.push(h ? { ...h, zeile: offset + (h.zeile - 1) } : { zeile: offset + 1 });
+      const absZeile = h ? offset + (h.zeile - 1) : offset + 1;
+      herkunft.push(h ? { ...h, zeile: absZeile } : { zeile: absZeile });
+      if (chunkPersonZeilen && !chunkPersonZeilen.has(absZeile)) {
+        const pnr = bezNorm(zl.personalnummer);
+        const nn = bezNorm(zl.nachname);
+        const vn = bezNorm(zl.vorname);
+        const nm = bezNorm(zl.name);
+        const pKey = pnr ? `pnr:${pnr}` : (nn && vn ? `name:${nn}|${vn}` : (nm ? `name:${nm}` : null));
+        if (pKey) chunkPersonZeilen.set(absZeile, pKey);
+      }
+    }
+    if (matrixPersonErsteZeile && chunkPersonZeilen) {
+      for (const [absZeile, pKey] of chunkPersonZeilen.entries()) {
+        const vorZeile = matrixPersonErsteZeile.get(pKey);
+        if (vorZeile !== undefined && vorZeile !== absZeile) {
+          const hNorm = {
+            code: "DOPPELTE_PERSONENZEILE",
+            zeile: absZeile,
+            ersteZeile: vorZeile,
+            zeilen: [vorZeile, absZeile],
+            hinweis: `Zeile ${absZeile} nennt dieselbe Personenkennung wie Zeile ${vorZeile}. Bitte auf Namensgleichheit oder geteilte Zeilen prüfen.`,
+          };
+          const hk = JSON.stringify([hNorm.code, null, hNorm.zeilen]);
+          if (!hinweiseKeys.has(hk) && hinweise.length < ALTPLAN_GRENZEN.bericht) {
+            hinweiseKeys.add(hk);
+            hinweise.push(hNorm);
+          }
+        } else if (vorZeile === undefined) {
+          matrixPersonErsteZeile.set(pKey, absZeile);
+        }
+      }
     }
     for (const u of teil.uebersprungen) {
       uebersprungen.push({ ...u, zeile: offset + (u.zeile - 1) });
@@ -195,7 +236,7 @@ const randtageFuerPruefung = (e) => {
  * 1. `lesefehler`, 2. `altplanKonflikte` (bestehende UND neue!), 3. `abweichungen` (inkl. Schutz & Auslassungen),
  * 4. `nichtBeurteilbar`, 5. `schutz`. Keine Zellinhalte, Namen oder Personalnummern.
  */
-export function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau, uebersprungen, heute }) {
+export function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau, uebersprungen, heute, legendeStatus = null }) {
   const basis = {
     ...mandant,
     personen: objektListe(mandant?.personen).sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0)),
@@ -220,6 +261,10 @@ export function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau,
     mehrdeutigePerson: vorschau.zahlen?.mehrdeutigePerson || 0,
     doppelt: vorschau.zahlen?.doppelt || 0,
     zeitAbweichung: Array.isArray(nz.zeitAbweichung) ? nz.zeitAbweichung.length : 0,
+    ...(Array.isArray(nz.pausenAbweichung) && nz.pausenAbweichung.length > 0 ? { pausenAbweichung: nz.pausenAbweichung.length } : {}),
+    ...(Array.isArray(nz.zeilenNurZeitfenster) && nz.zeilenNurZeitfenster.length > 0 ? { nurZeitfenster: nz.zeilenNurZeitfenster.length } : {}),
+    ...(Array.isArray(nz.zeilenDoppeltePersonenzeile) && nz.zeilenDoppeltePersonenzeile.length > 0 ? { doppeltePersonenzeile: nz.zeilenDoppeltePersonenzeile.length } : {}),
+    ...(Array.isArray(nz.zeilenHistorisch) && nz.zeilenHistorisch.length > 0 ? { historisch: nz.zeilenHistorisch.length } : {}),
     neuBestaetigen: Array.isArray(nz.neuBestaetigen) ? nz.neuBestaetigen.length : 0,
     uebersprungen: uebersprungenKurz,
     details: nz,
@@ -371,6 +416,23 @@ export function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau,
     });
   }
 
+  const datenabgrenzung = istObj(vorschau.datenabgrenzung)
+    ? vorschau.datenabgrenzung
+    : historischeAbgrenzung(von, bis, heute);
+  const entwurfKonflikte = Array.isArray(nz.zeilenEntwurfKonflikt) ? nz.zeilenEntwurfKonflikt.length : 0;
+  const basisKlaerGruende = Array.isArray(vorschau.klaerungspflicht?.gruende)
+    ? [...vorschau.klaerungspflicht.gruende]
+    : [];
+  const klaerSet = new Set(basisKlaerGruende);
+  if (lesefehler.uebersprungenAnzahl > 0) klaerSet.add("uebersprungene_zeilen");
+  if (abwZaehler.geschuetzt > 0) klaerSet.add("schutz_bestand");
+  if (legendeStatus && legendeStatus.konflikteAnzahl > 0) klaerSet.add("legende_konflikt");
+  if ((lesefehler.unbekanntKuerzel > 0 || lesefehler.mehrdeutigKuerzel > 0) && legendeStatus && legendeStatus.vorhanden === false) {
+    klaerSet.add("legende_fehlt");
+  }
+  if (datenabgrenzung.historischTage > 0) klaerSet.add("historischer_plan_getrennt");
+  if (entwurfKonflikte > 0) klaerSet.add("entwurf_konflikt");
+
   return {
     lesefehler,
     altplanKonflikte,
@@ -389,6 +451,25 @@ export function baueAltplanAnalyse({ mandant, mandantSchutz = mandant, vorschau,
     schutz: schutz.zaehler,
     planStatus: "entwurf",
     veroeffentlichterPlanUnveraendert: true,
+    datenschutzHinweis: ALTPLAN_DATENSCHUTZ_HINWEIS,
+    datenabgrenzung,
+    bestandsschutz: {
+      planStatus: "entwurf",
+      veroeffentlichterPlanUnveraendert: true,
+      gegenVeroeffentlicht: abwZaehler.gegenVeroeffentlicht,
+      gegenAktuell: abwZaehler.gegenAktuell,
+      geschuetzteAenderungen: abwZaehler.geschuetzt,
+      ausgelasseneBestandsdienste: abwZaehler.ausgelassen,
+      entwurfKonflikte,
+    },
+    ...(legendeStatus ? { legendeStatus } : {}),
+    klaerungspflicht: {
+      erforderlich: klaerSet.size > 0,
+      gruende: [...klaerSet],
+      offeneZeilen: Number.isInteger(vorschau.klaerungspflicht?.offeneZeilen)
+        ? vorschau.klaerungspflicht.offeneZeilen
+        : (lesefehler.uebersprungenAnzahl + lesefehler.unbekanntKuerzel + lesefehler.mehrdeutigKuerzel + lesefehler.unbekanntePerson + lesefehler.mehrdeutigePerson + lesefehler.doppelt),
+    },
     hinweis: "drei getrennte klassen (lesefehler, konflikte im altplan, abweichungen); fehlende grundlagen sind als nicht beurteilbar markiert.",
   };
 }
@@ -497,10 +578,16 @@ export async function altplanBehandeln(req, optionen = {}) {
     const standortId = typeof rumpf.standortId === "string" ? rumpf.standortId.trim() : null;
     const vorlageId = typeof rumpf.vorlageId === "string" ? rumpf.vorlageId.trim() : null;
     const scopeAktiv = Boolean(standortId && vorlageId);
+    const legInfo = legendeAusTabelle(rumpf.tabelle);
+    const legendeHash = scopeAktiv ? legInfo.legendeHash : null;
+    const legendeStatusBasis = {
+      vorhanden: legInfo.eintraege.length > 0,
+      eintraegeAnzahl: legInfo.eintraege.length,
+      konflikteAnzahl: legInfo.konflikte.length,
+      legendeHash: legInfo.legendeHash,
+    };
     let mappings = null;
-    let legendeHash = null;
     if (scopeAktiv) {
-      legendeHash = legendeAusTabelle(rumpf.tabelle).legendeHash;
       mappings = await altplanMappingsFuerScope({
         storeHolen: store,
         raum: s.bestand,
@@ -510,6 +597,24 @@ export async function altplanBehandeln(req, optionen = {}) {
         nurAktiv: true,
       });
     }
+    const doppelteTabellenZeilen = new Set();
+    if (Array.isArray(t.hinweise)) {
+      for (const h of t.hinweise) {
+        if (!h || h.code !== "DOPPELTE_PERSONENZEILE") continue;
+        if (Array.isArray(h.zeilen)) {
+          for (const zn of h.zeilen) if (Number.isInteger(zn)) doppelteTabellenZeilen.add(zn);
+        } else {
+          if (Number.isInteger(h.ersteZeile)) doppelteTabellenZeilen.add(h.ersteZeile);
+          if (Number.isInteger(h.zeile)) doppelteTabellenZeilen.add(h.zeile);
+        }
+      }
+    }
+    const doppeltePersonenZeilen = new Set();
+    if (doppelteTabellenZeilen.size > 0 && Array.isArray(t.herkunft)) {
+      for (let idx = 0; idx < t.herkunft.length; idx += 1) {
+        if (doppelteTabellenZeilen.has(t.herkunft[idx]?.zeile)) doppeltePersonenZeilen.add(idx + 1);
+      }
+    }
     const heute = laufenderTag();
     const vorschau = await altplanVorschau({
       sitzung: { ...s, rolle: vorRolle, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute,
@@ -518,13 +623,20 @@ export async function altplanBehandeln(req, optionen = {}) {
       schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
       dispatcher,
       maskiertesPaket: JSON.stringify(maskiert.paket),
+      legendeStatus: legendeStatusBasis,
+      ...(doppeltePersonenZeilen.size > 0 ? { doppeltePersonenZeilen } : {}),
       ...(dispatcher ? { sperrliste: sperrlisteBilden(vorMandant, { raum: s.bestand }) } : {}),
       ...(scopeAktiv ? { mappings, mandantId: vorMandant.id, standortId, vorlageId, legendeHash } : {}),
     });
+    const legendeStatus = {
+      ...legendeStatusBasis,
+      legendeFehltBeiUnbekannt: !legendeStatusBasis.vorhanden
+        && ((vorschau.zahlen?.unbekanntKuerzel || 0) > 0 || (vorschau.zahlen?.mehrdeutigKuerzel || 0) > 0),
+    };
     const sichtAnalyse = bestandFuerRolle(vorBestand, { ...s, rolle: vorRolle });
     const mandantAnalyse = (sichtAnalyse && Array.isArray(sichtAnalyse.mandanten)
       && sichtAnalyse.mandanten.find((x) => x && String(x.id) === String(vorMandant.id))) || vorMandant;
-    const analyse = baueAltplanAnalyse({ mandant: mandantAnalyse, mandantSchutz: vorMandant, vorschau, uebersprungen: t.uebersprungen, heute });
+    const analyse = baueAltplanAnalyse({ mandant: mandantAnalyse, mandantSchutz: vorMandant, vorschau, uebersprungen: t.uebersprungen, heute, legendeStatus });
     /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung, Tarif und Credit-Sperre erneut prüfen (fail-closed). */
     if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
       const nachTor = await sitzungsRaumTor(store(), s);
@@ -576,6 +688,7 @@ export async function altplanBehandeln(req, optionen = {}) {
       uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht),
       ...(Array.isArray(t.hinweise) && t.hinweise.length ? { hinweise: t.hinweise } : {}),
       maskierung,
+      legendeStatus,
       ...(scopeAktiv ? { legendeHash, zuordnungsScope: { standortId, vorlageId } } : {}),
       vorschau,
       analyse,

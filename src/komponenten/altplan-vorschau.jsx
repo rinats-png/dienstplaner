@@ -47,6 +47,7 @@ export const NICHT_ERKANNT = Object.freeze({
   kopf: "Keine Kopfzeile erkannt. Erwartet werden eine Personenspalte und entweder „Datum“ und „Schicht“ oder je Tag eine Spalte.",
   jahr_fehlt: "Die Tagesspalten haben keine Jahreszahl. Bitte das Jahr angeben.",
   spalten_mehrdeutig: "Eine Spalte oder ein Tag kommt doppelt vor.",
+  wochentag_konflikt: "Datum und Wochentag widersprechen sich. Bitte prüfen.",
   zu_gross: "Der Altplan hat mehr Dienste, als die Vorschau prüfen kann. Bitte einen kürzeren Zeitraum wählen.",
   leer: "Unter der Kopfzeile wurde kein Dienst gefunden.",
 });
@@ -58,7 +59,33 @@ const STAND = {
   gleich: "wie im heutigen Plan", neu: "heute ist nichts eingeplant", geaendert: "weicht vom heutigen Plan ab",
   entfaellt: "im Altplan frei, heute eingeplant", nicht_vergleichbar: "nicht vergleichbar (Abwesenheit, Entwurf oder externer Eintrag)",
 };
-const UEBERSPRUNGEN = { person: "ohne Angabe zur Person", datum: "Datum nicht lesbar", zu_lang: "Angabe zu lang" };
+const UEBERSPRUNGEN = {
+  person: "ohne Angabe zur Person",
+  datum: "Datum nicht lesbar",
+  zeit: "Uhrzeit nicht lesbar oder widersprüchlich",
+  pause: "Pausenangabe nicht lesbar oder widersprüchlich",
+  zu_lang: "Angabe zu lang",
+};
+const KLAERUNG_TEXT = {
+  mehrdeutige_person: "mehrdeutige Personen",
+  unbekannte_person: "unbekannte Personen",
+  unbekanntes_kuerzel: "unbekannte Schichtkürzel",
+  mehrdeutiges_kuerzel: "mehrdeutige Schichtkürzel",
+  doppelte_belegung_oder_ueberlappung: "doppelte oder überlappende Dienste",
+  doppelte_personenzeile: "doppelte Personenzeilen",
+  zeit_unplausibel_oder_abweichend: "abweichende oder unplausible Zeiten",
+  pause_unplausibel_oder_abweichend: "abweichende oder unplausible Pausen",
+  nur_zeitfenster: "Zuordnung nur über Zeitfenster",
+  legende_fehlt: "fehlende Legende bei unbekannten Kürzeln",
+  legende_konflikt: "widersprüchliche Legende",
+  mapping_neu_bestaetigen: "gespeicherte Zuordnungen neu bestätigen",
+  konflikt_regelpruefung: "Regelkonflikte",
+  konflikt_nicht_pruefbar: "Konflikte nicht vollständig prüfbar",
+  entwurf_konflikt: "Überschneidung mit bestehendem Entwurf",
+  historischer_plan_getrennt: "historische Daten (> 24 Monate) von Ist-Daten getrennt",
+  uebersprungene_zeilen: "übersprungene Zeilen",
+  schutz_bestand: "geschützte Bestandspläne oder Abwesenheiten",
+};
 
 const tageAbstand = (a, b) => Math.abs(Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000));
 /* Dieselbe Nähe wie bei der Einstufung des Servers: ohne Person der Tag, Folgen alle Zeilen der Person, sonst ±1 Tag. */
@@ -72,6 +99,9 @@ export function altplanGruppen(antwort, tabelle) {
   const in_ = (l) => new Set(l || []);
   const doppelt = in_(n.zeilenDoppelt), ohnePerson = in_(n.zeilenOhnePerson), personMehr = in_(n.zeilenPersonMehrdeutig);
   const kuerzelMehr = in_(n.kuerzelMehrdeutig), zeit = in_(n.zeitAbweichung);
+  const pausenAbw = in_(n.pausenAbweichung), nurZeit = in_(n.zeilenNurZeitfenster), doppelPerson = in_(n.zeilenDoppeltePersonenzeile);
+  const historisch = in_(n.zeilenHistorisch), entwurfKonflikt = in_(n.zeilenEntwurfKonflikt);
+  const neuBest = new Set((n.neuBestaetigen || []).flatMap((x) => x.zeilen || []));
   const unbekannt = new Map((n.kuerzelUnbekannt || []).flatMap((u) => u.zeilen.map((nr) => [nr, u.index])));
   const zeile = (nr, gruende) => {
     const h = antwort.herkunft[nr - 1] || { zeile: nr };
@@ -82,7 +112,13 @@ export function altplanGruppen(antwort, tabelle) {
     const d = diff.get(nr);
     const arten = d ? [...new Set(v.konflikte.filter((b) => betrifft(b, d)).map((b) => KONFLIKT[b.art] || b.art))] : [];
     const gruende = [];
-    if (zeit.has(nr)) gruende.push("Uhrzeiten weichen von der Dienstart ab");
+    if (zeit.has(nr)) gruende.push("Uhrzeiten weichen von der Dienstart ab oder sind unvollständig");
+    if (pausenAbw.has(nr)) gruende.push("Pausenangabe weicht von der Dienstart oder gesetzlichen Vorgaben ab");
+    if (nurZeit.has(nr)) gruende.push("nur über Zeitfenster zugeordnet (bitte Schichtkürzel prüfen)");
+    if (doppelPerson.has(nr)) gruende.push("Person kommt in mehreren Tabellenzeilen vor");
+    if (historisch.has(nr)) gruende.push("historischer Zeitraum (> 24 Monate), von Ist-Daten getrennt");
+    if (entwurfKonflikt.has(nr)) gruende.push("trifft auf einen bestehenden Entwurf");
+    if (neuBest.has(nr)) gruende.push("gespeicherte Zuordnung muss wegen geänderter Legende erneut bestätigt werden");
     if (d && d.status === "nicht_vergleichbar") gruende.push("nicht mit dem heutigen Plan vergleichbar");
     if (arten.length) g.konflikt.push(zeile(nr, [...arten, ...gruende]));
     else {
@@ -272,9 +308,18 @@ function Ergebnis({ antwort, tabelle, mandant, sammelZuordnung, onSammelkorrektu
     ? v.nichtZugeordnet.neuBestaetigen
     : [];
   const ausMapping = v.zahlen && Number.isInteger(v.zahlen.ausMapping) ? v.zahlen.ausMapping : 0;
+  const klaerung = v.klaerungspflicht && v.klaerungspflicht.erforderlich === true && Array.isArray(v.klaerungspflicht.gruende)
+    ? v.klaerungspflicht.gruende
+    : [];
+  const legStatus = antwort.legendeStatus && typeof antwort.legendeStatus === "object" ? antwort.legendeStatus : null;
+  const abgrenzung = v.datenabgrenzung && typeof v.datenabgrenzung === "object" ? v.datenabgrenzung : null;
   return (
     <div className="altplan-ergebnis">
       <p role="status">{`Vorschau, nichts übernommen. Zeitraum ${fKurz(v.zeitraum.von)} bis ${fKurz(v.zeitraum.bis)}: ${g.sicher.length} sicher, ${g.unklar.length} unklar, ${g.konflikt.length} mit Konflikt, ${v.zahlen.abwesenheit} Abwesenheit${ausMapping > 0 ? `, ${ausMapping} über gespeicherte Zuordnung` : ""}.`}</p>
+      {klaerung.length > 0 && <p className="hinweisfeld warn">{`Klärungspflicht vor jeder weiteren Verarbeitung: ${klaerung.map((k) => KLAERUNG_TEXT[k] || k).join(", ")}.`}</p>}
+      {legStatus && legStatus.legendeFehltBeiUnbekannt === true && <p className="hinweisfeld warn">Unbekannte oder mehrdeutige Schichtkürzel ohne erkannte Legende. Bitte betriebsspezifische Kürzel vorab zuordnen.</p>}
+      {legStatus && legStatus.konflikteAnzahl > 0 && <p className="hinweisfeld warn">{`Die erkannte Legende enthält ${legStatus.konflikteAnzahl} Widerspruch/Widersprüche. Bitte prüfen.`}</p>}
+      {abgrenzung && abgrenzung.historischTage > 0 && <p className="hinweisfeld warn">{`24-Monats-Abgrenzung: ${abgrenzung.historischTage} Tag(e) liegen vor ${abgrenzung.grenzDatum ? fKurz(abgrenzung.grenzDatum) : "der 24-Monats-Grenze"} und bleiben strikt von Ist-Daten getrennt.`}</p>}
       {neuBestaetigen.length > 0 && <p className="hinweisfeld warn">{`${neuBestaetigen.length} gespeicherte Zuordnung(en) müssen wegen geänderter Legende erneut bestätigt werden.`}</p>}
       {v.konflikteStatus !== "ok" && <p className="hinweisfeld warn">Die Konflikte ließen sich nicht berechnen; deshalb ist keine Zeile als sicher eingestuft.</p>}
       {daten.gekappt && <p className="hinweisfeld warn">Bei sehr vielen Befunden werden nur die ersten 200 je Art genannt.</p>}
@@ -545,6 +590,7 @@ function Karte({ mandant, api, start, zugangsSchluessel, ablaufMs }) {
     <Card className="kachel-karte auswertung-karte" data-altplan-vorschau>
       <div className="kachel-karte-kopf"><strong>Altplan prüfen</strong></div>
       <div>Vergleicht einen bisherigen Dienstplan mit dem gespeicherten Plan. Nur Vorschau: Es wird nichts übernommen und der Altplan nicht gespeichert.</div>
+      <div className="hinweisfeld warn">Datenschutzhinweis: Bitte keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) und keine Abwesenheitsgründe einfügen. Abwesenheitskürzel werden ohne Art verworfen; eine optionale KI-Zusammenfassung erfolgt nur maskiert und nach Freigabe.</div>
       <details ref={detailsRef} open={start ? true : undefined}>
         <summary>Altplan einlesen</summary>
         <form className="altplan-formular" onSubmit={pruefen}>
