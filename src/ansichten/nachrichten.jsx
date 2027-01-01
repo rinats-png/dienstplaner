@@ -5,6 +5,9 @@ import { Leer, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { meineMitteilungen } from "../lib/mitteilungsliste.js";
+import { darf } from "../lib/berechtigung.js";
+import { rechteDerRolle } from "../lib/rollen.js";
+import { zugangsdaten } from "../speicher.js";
 import { mitteilungsSprung } from "../verknuepfung.js";
 import { ZustellStatus } from "../komponenten/zustellstatus.jsx";
 
@@ -42,6 +45,27 @@ export function planMitteilungFehlertext(status, daten) {
   }
   if (status === 403) return "Nur Leitung und Planung bestätigen Planänderungen.";
   return "Die Aufgabe ließ sich nicht erledigen.";
+}
+
+/* E-13: Die Aufgabe kann nach einem Rollenwechsel im Postfach bleiben.
+   Maßgeblich bleiben die Sitzung und die Entscheidung des Servers. */
+function darfEntscheiden(sitz, n) {
+  if (!darf(sitz, "plan.publish") || sitz.demo || sitz.platzhalter) return false;
+  const z = zugangsdaten();
+  if (!z || z.demo || z.platzhalter || (z.schreiben && z.schreiben !== "voll")
+    || !rechteDerRolle(sitz.mandant.matrix, z.rolle).includes("plan.publish") || z.person == null) return false;
+  const ich = String(z.person);
+  return !!ich.trim() && ich === String(sitz.person.id) && ich === String(n.personId)
+    && n.quelle.von != null && ich !== String(n.quelle.von);
+}
+
+function Entscheidungsstand({ n }) {
+  if (n.art !== "planBestaetigen" || n.quelle?.art !== "vorlaeufig") return null;
+  const status = n.quelle.erledigt;
+  if (status !== "bestaetigt" && status !== "verworfen") return null;
+  return <div style={{ marginTop: 8, fontWeight: 600 }}>{status === "bestaetigt"
+    ? "Bestätigt. Die verbindliche Mitteilung wurde erstellt."
+    : "Mitteilung verworfen. Die Planänderung bleibt bestehen."}</div>;
 }
 
 /* ============================== NACHRICHTEN ============================== */
@@ -98,7 +122,8 @@ export function Nachrichten({ sitz, akt, onClose }) {
                     <dd style={{ margin: "2px 0 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.text || "(ohne Text)"}</dd>
                   </dl>);
               })()}
-              {aufgabeOffen(n, m) && akt.planMitteilungEntscheiden && (
+              <Entscheidungsstand n={n} />
+              {aufgabeOffen(n, m) && akt.planMitteilungEntscheiden && darfEntscheiden(sitz, n) && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }} aria-busy={entscheideId === n.id ? "true" : undefined}>
                   <Btn size="sm" disabled={entscheideId !== null} onClick={() => entscheiden(n.id, () => akt.planMitteilungEntscheiden(n.id, "bestaetigen"))}>Bestätigen und verbindlich mitteilen</Btn>
                   <Btn size="sm" kind="quiet" disabled={entscheideId !== null} title={VERWERFEN_HINWEIS} onClick={() => entscheiden(n.id, () => akt.planMitteilungEntscheiden(n.id, "verwerfen"))}>Mitteilung verwerfen</Btn>
