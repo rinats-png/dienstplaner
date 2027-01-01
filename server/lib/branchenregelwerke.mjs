@@ -214,8 +214,8 @@ const REGELGRUPPEN_SET = new Set(REGELGRUPPEN);
 const ERLAUBTE_BESTAETIGT_ROLLEN = new Set(["leitung", "planer", "betriebsrat", "system", "tarifredaktion"]);
 const ERLAUBTE_MITBESTIMMUNG_STATUS = new Set(["nicht_erforderlich", "offen", "angehoert", "vereinbart", "dokumentiert"]);
 const ERLAUBTE_MITBESTIMMUNG_KEYS = new Set(["status", "grundlage", "fundstelle", "datum", "hinweis", "gremium"]);
-const ERLAUBTE_TARIFBINDUNG_DOKU_KEYS = new Set(["gebunden", "art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis", "tarifgebiet"]);
-const ERLAUBTE_TARIFBINDUNG_DOKU_ARTEN = new Set(["verbandstarif", "haustarif"]);
+const ERLAUBTE_TARIFGRUNDLAGE_DOKU_KEYS = new Set(["gebunden", "art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis", "tarifgebiet"]);
+const ERLAUBTE_TARIFGRUNDLAGE_DOKU_ARTEN = new Set(["verbandstarif", "haustarif"]);
 const ERLAUBTE_HISTORIE_KEYS = new Set(["zeitpunkt", "aktion", "feld", "gruppe", "alterStatus", "neuerStatus", "rolle", "begruendung", "grundlage", "regelVersion"]);
 const MAX_BEGRUENDUNG_LAENGE = 500;
 const MAX_GRUNDLAGE_LAENGE = 240;
@@ -275,7 +275,7 @@ const ERLAUBTE_REGELWERK_KEYS = new Set([
   "bereitschaftsdienstStufen", "rufbereitschaft", "ausgleich", "qualifikationS34a",
   "pflegePersonalbemessungS113c", "hinweise", "offeneFreigaben",
   "betrieblichAktiviert", "aktivierteGruppen", "mitbestimmungsgrundlage",
-  "anwendbarkeitBestaetigt", "tarifbindung", "aenderungsHistorie",
+  "anwendbarkeitBestaetigt", "tarifGrundlageDoku", "aenderungsHistorie",
 ]);
 const ERLAUBTE_GELTUNG_KEYS = new Set([
   "bundesland", "tarifgebiet", "sparte", "manteltarifvertrag",
@@ -2497,40 +2497,40 @@ export function validiereBranchenregelwerk(regelwerk) {
       }
     }
   }
-  if (regelwerk.tarifbindung !== undefined && regelwerk.tarifbindung !== null) {
-    const tb = regelwerk.tarifbindung;
+  if (regelwerk.tarifGrundlageDoku !== undefined && regelwerk.tarifGrundlageDoku !== null) {
+    const tb = regelwerk.tarifGrundlageDoku;
     if (!istObjekt(tb)) {
-      fehler.push("tarifbindung muss ein Objekt oder null sein.");
+      fehler.push("tarifGrundlageDoku muss ein Objekt oder null sein.");
     } else {
-      pruefeErlaubteSchluessel(tb, ERLAUBTE_TARIFBINDUNG_DOKU_KEYS, "tarifbindung", fehler);
+      pruefeErlaubteSchluessel(tb, ERLAUBTE_TARIFGRUNDLAGE_DOKU_KEYS, "tarifGrundlageDoku", fehler);
       if (typeof tb.gebunden !== "boolean") {
-        fehler.push("tarifbindung.gebunden muss boolean sein.");
+        fehler.push("tarifGrundlageDoku.gebunden muss boolean sein.");
       } else if (!tb.gebunden) {
         for (const tk of ["art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis", "tarifgebiet"]) {
           if (tb[tk] !== undefined && tb[tk] !== null) {
-            fehler.push(`tarifbindung.${tk} ist ohne Bindung nicht vorgesehen.`);
+            fehler.push(`tarifGrundlageDoku.${tk} ist ohne Bindung nicht vorgesehen.`);
           }
         }
       } else {
-        if (typeof tb.art !== "string" || !ERLAUBTE_TARIFBINDUNG_DOKU_ARTEN.has(tb.art)) {
-          fehler.push("tarifbindung.art muss „verbandstarif“ oder „haustarif“ sein.");
+        if (typeof tb.art !== "string" || !ERLAUBTE_TARIFGRUNDLAGE_DOKU_ARTEN.has(tb.art)) {
+          fehler.push("tarifGrundlageDoku.art muss „verbandstarif“ oder „haustarif“ sein.");
         }
         for (const tk of ["bezeichnung", "fundstelle"]) {
           if (!vollText(tb[tk]) || tb[tk].trim().length < 3 || tb[tk].length > 200 || enthaeltPersonenmerkmal(tb[tk])) {
-            fehler.push(`tarifbindung.${tk} fehlt (mindestens 3 Zeichen, höchstens 200 Zeichen, ohne Personenmerkmale).`);
+            fehler.push(`tarifGrundlageDoku.${tk} fehlt (mindestens 3 Zeichen, höchstens 200 Zeichen, ohne Personenmerkmale).`);
           }
         }
         if (tb.tarifgebiet !== undefined && tb.tarifgebiet !== null && (typeof tb.tarifgebiet !== "string" || tb.tarifgebiet.length > MAX_TEXT_KURZ || enthaeltPersonenmerkmal(tb.tarifgebiet))) {
-          fehler.push(`tarifbindung.tarifgebiet ist zu lang oder nennt ein Personenmerkmal.`);
+          fehler.push(`tarifGrundlageDoku.tarifgebiet ist zu lang oder nennt ein Personenmerkmal.`);
         }
         if (!tagGueltig(tb.gueltigVon)) {
-          fehler.push("tarifbindung.gueltigVon muss JJJJ-MM-TT sein.");
+          fehler.push("tarifGrundlageDoku.gueltigVon muss JJJJ-MM-TT sein.");
         }
         if (tb.gueltigBis !== undefined && tb.gueltigBis !== null) {
           if (!tagGueltig(tb.gueltigBis)) {
-            fehler.push("tarifbindung.gueltigBis muss JJJJ-MM-TT oder null sein.");
+            fehler.push("tarifGrundlageDoku.gueltigBis muss JJJJ-MM-TT oder null sein.");
           } else if (tagGueltig(tb.gueltigVon) && tb.gueltigBis < tb.gueltigVon) {
-            fehler.push("tarifbindung.gueltigBis liegt vor gueltigVon.");
+            fehler.push("tarifGrundlageDoku.gueltigBis liegt vor gueltigVon.");
           }
         }
       }
@@ -4809,12 +4809,12 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
       } else {
         aus.mitbestimmungsgrundlage = null;
       }
-    } else if (k === "tarifbindung") {
+    } else if (k === "tarifGrundlageDoku") {
       if (istObjekt(v) && typeof v.gebunden === "boolean") {
         const tbAus = { gebunden: v.gebunden };
         if (v.gebunden) {
           if (Object.prototype.hasOwnProperty.call(v, "art")) {
-            tbAus.art = typeof v.art === "string" && ERLAUBTE_TARIFBINDUNG_DOKU_ARTEN.has(v.art) ? v.art : null;
+            tbAus.art = typeof v.art === "string" && ERLAUBTE_TARIFGRUNDLAGE_DOKU_ARTEN.has(v.art) ? v.art : null;
           }
           for (const tk of ["bezeichnung", "fundstelle"]) {
             if (Object.prototype.hasOwnProperty.call(v, tk)) {
@@ -4831,9 +4831,9 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
             tbAus.gueltigBis = tagGueltig(v.gueltigBis) ? v.gueltigBis : null;
           }
         }
-        aus.tarifbindung = tbAus;
+        aus.tarifGrundlageDoku = tbAus;
       } else {
-        aus.tarifbindung = null;
+        aus.tarifGrundlageDoku = null;
       }
     } else if (k === "aenderungsHistorie") {
       aus.aenderungsHistorie = bereinigeHistorieFuerBetriebsrat(v);

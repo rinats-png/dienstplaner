@@ -41,6 +41,7 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 | `src/komponenten/leitstand-hinweise.jsx` | § 87 Abs. 1 Nr. 6 BetrVG | Mitbestimmungshinweis an den Leitstand-Hinweisen (fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
 | `server/lib/tarifdaten/avr-diakonie-quellen-2026-2027.mjs` | § 36a MVG-EKD, § 38 Abs. 1 MVG-EKD, § 40 Buchst. d MVG-EKD | Quellenregister-Referenz kirchliches Mitarbeitervertretungsrecht (fachlich zu prüfen) | nein, kirchliches EKD-Recht (keine Gleichsetzung mit BetrVG/PersVG) |
 | `server/lib/tarifdaten/branchen-regeln-25-2026-2027.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Quellenregister-Hinweis zu Mitbestimmung, GBU und Kontrollgängen in den 25 Branchenregeln (fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
+| `server/lib/tarifdaten/quellen-klassifikation-2027.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Quellenklassifikation T1–T10: Hinweis zu standortbezogener Gefährdungsbeurteilung und Betriebsvereinbarung (fachlich zu prüfen) | nein, je Art eigene Norm zu prüfen |
 
 ## Nächste Schritte (Betreiber / Rechtsprüfung)
 - Rechtsprüfung je Art (Betriebsrat, Personalrat, Mitarbeitervertretung) mit den passenden Normen; erst danach Wortlaute in der Oberfläche umstellen.

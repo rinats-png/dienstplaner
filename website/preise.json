@@ -238,7 +238,7 @@
             {
               "id": "tourenplan",
               "name": "Tourenplan (Ambulante Pflege)",
-              "beschreibung": "Tourenplanung für ambulante Pflegedienste (ohne Patienten-Klardaten): Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
+              "beschreibung": "Tourenrahmenplanung für ambulante Pflegedienste ohne Patienten-Klardaten und ohne patientenbezogene Routenoptimierung: Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
               "status": "vorlaeufig"
             }
           ]

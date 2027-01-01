@@ -1184,16 +1184,20 @@ export function BranchenTarifAssistent({
               <li key={g.id} className="p0-reife-zeile" data-prio={g.teilfreigabeStatus === "abgelaufen" ? "kritisch" : g.teilfreigabeStatus === "teilweise_offen" ? "hoch" : undefined}>
                 <div className="p0-reife-text">
                   <div className="p0-auto-pills">
-                    {waehlbar && (
-                      <input
-                        id={checkId}
-                        type="checkbox"
-                        checked={ausgewaehlteGruppen[g.id] === true}
-                        disabled={laeuft}
-                        onChange={(e) => setAusgewaehlteGruppen((prev) => ({ ...prev, [g.id]: e.target.checked }))}
-                      />
+                    {waehlbar ? (
+                      <label htmlFor={checkId} className="p0-check-zeile">
+                        <input
+                          id={checkId}
+                          type="checkbox"
+                          checked={ausgewaehlteGruppen[g.id] === true}
+                          disabled={laeuft}
+                          onChange={(e) => setAusgewaehlteGruppen((prev) => ({ ...prev, [g.id]: e.target.checked }))}
+                        />
+                        <b>{g.titel}</b>
+                      </label>
+                    ) : (
+                      <b>{g.titel}</b>
                     )}
-                    <label htmlFor={waehlbar ? checkId : undefined}><b>{g.titel}</b></label>
                     <Pill size="sm" tone={g.pflicht ? "accent" : "neutral"}>{g.pflicht ? "Pflichtgruppe" : "Optional"}</Pill>
                     <Pill size="sm" tone={pInfo.ton}>{pInfo.label}</Pill>
                     {g.baldAb > 0 && <Pill size="sm" tone="warn">{g.baldAb} bald ablaufend</Pill>}
@@ -1298,15 +1302,15 @@ export function BranchenTarifAssistent({
               </Field>
             </div>
             <div className="p0-auto-pills">
-              <input
-                id={`${uid}-anwendbarkeit`}
-                type="checkbox"
-                checked={anwendbarkeitBestaetigt}
-                disabled={laeuft}
-                onChange={(e) => setAnwendbarkeitBestaetigt(e.target.checked)}
-              />
-              <label htmlFor={`${uid}-anwendbarkeit`}>
-                Ich bestätige die betriebliche Anwendbarkeit der ausgewählten Regelgruppen ({aktivierteGruppenListe.length} gewählt).
+              <label htmlFor={`${uid}-anwendbarkeit`} className="p0-check-zeile">
+                <input
+                  id={`${uid}-anwendbarkeit`}
+                  type="checkbox"
+                  checked={anwendbarkeitBestaetigt}
+                  disabled={laeuft}
+                  onChange={(e) => setAnwendbarkeitBestaetigt(e.target.checked)}
+                />
+                <span>Ich bestätige die betriebliche Anwendbarkeit der ausgewählten Regelgruppen ({aktivierteGruppenListe.length} gewählt).</span>
               </label>
             </div>
             <div className="p0-aktionen">
