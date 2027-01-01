@@ -3,6 +3,7 @@
    - src/main.jsx: Einstieg aus Website-Angebot/Vorführung (S3-08, 01.01–01.04, 02.01), keine Anmeldung/Buchung.
    - src/App.jsx: unveränderbare Rollenrechte (matrixRechtFest) sichtbar festgelegt (08.01).
    - src/ansichten/handbuch.jsx: Navigationsziel nur bei erreichbarem Ziel (56, oeffenbar).
+   - src/ansichten/mobil.jsx: Ortung je Stempelart/Tagesort (06.02, PB-48, 78), Paket 11.
    - src/ansichten/import-datei.jsx: gemeinsame Bestätigung eindeutiger Personaltreffer, veraltete Prüfung (07.02 BE-06).
    Keine Radius-/Farbänderung; die Stellen sind Fachänderungen und werden wörtlich zurückgenommen (genau einmal,
    sonst Fehler), damit die Rückrechnung auf die V4-Basis weiter nur Radius- und Farbwerte misst.
