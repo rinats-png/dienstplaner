@@ -132,6 +132,9 @@ function statischeHuellen(meta) {
       "/src/komponenten/tarifwechsel-karte.jsx",
       "/src/ansichten/lohnfreigabe-freigaben.jsx",
       "/src/komponenten/betreiber-notwege.jsx",
+      /* W43-A1: Exportverlängerung gehört zu lohnfreigabe-freigaben in App-tarifwechsel, nicht in App-kern (<370 Module). */
+      "/src/komponenten/exportverlaengerung-karte.jsx",
+      "/src/lib/datenmitnahme-exportverlaengerung.js",
       "/server/lib/tarifempfehlung.mjs",
     ].map(finde).filter(Boolean),
   );

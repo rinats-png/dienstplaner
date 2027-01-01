@@ -256,6 +256,8 @@ describe("W22-07: Kundeneingabe Save / Validation / Reload / Traceability & LRV"
       standardSpiegel: false,
       paritaetOk: true,
       freigabeSperre: "compile_time_lock",
+      notAusRegelregister: false,
+      quelleRegelregister: "default",
     });
     const geladen = getL.daten.regelwerke.find((e) => e.id === "pflege-nw-kunde-2027");
     expect(geladen.geaendertDurchId).toBe("l-trace-1");

@@ -28,6 +28,6 @@ RUN chmod 0444 /app/server.mjs
 USER 1000:1000
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["wget", "-qO-", "http://127.0.0.1:8080/health"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["wget", "-T", "3", "-qO-", "http://127.0.0.1:8080/health"]
 
 CMD ["node", "server.mjs"]

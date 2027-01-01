@@ -11,10 +11,11 @@ import { MandantAnlegen } from "../ansichten/mandantanlegen.jsx";
 import { stufenFuer, tarifAusserhalb } from "../stufen.js";
 import { preisversionFuer } from "../../server/lib/preise.mjs";
 import { AKTUELLE_PREISVERSION, tarifImMonat } from "../../server/lib/preise.mjs";
+import { PILOT_FREITAGE, datumGueltig, pilotVertragsbeginn, pilotrabattZulaessig, testphaseZustand, preisversion } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
-import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
+import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";
 import "../crystal15/betreiber-mobil.css";
 import { eigeneDatenraeumeAusProtokoll } from "../lib/eigene-datenraeume.js";
 
@@ -97,13 +98,271 @@ function eigRaumTarifInfo(r) {
   const st = stufen.find((t) => t.id === roh);
   return { label: st ? `Tarif ${st.name}` : `Tarif ${roh}`, tone: undefined, vermerkt: true };
 }
+const istPilotObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+/* Einheitliche 60-Tage-Pilotstatus- und Vertragsverknüpfungs-Ableitung (ID 63, fail-closed, ohne personenbezogene Daten). */
+export function pilotStatusInfo(m, stichtag = betriebstag()) {
+  const obj = istPilotObjekt(m) ? m : null;
+  if (!obj) {
+    return {
+      hatBezug: false,
+      zustand: "keiner",
+      label: "Kein Pilotbetrieb",
+      tone: undefined,
+      detail: "Kein Pilotstart hinterlegt — noch nicht mit Vertrag verknüpft.",
+      verknuepfung: "noch nicht mit Vertrag verknüpft",
+      seit: null,
+      bis: null,
+      vertragsbeginn: null,
+      pilotNummer: null,
+      restTage: null,
+      tagNr: null,
+      modus: null,
+    };
+  }
+  const pg = istPilotObjekt(obj.preisgestaltung) ? obj.preisgestaltung : {};
+  const pilotRoh = istPilotObjekt(pg.pilot) ? pg.pilot : null;
+  const aktiv = pilotAktiv(obj);
+  const hist = Array.isArray(pg.pilotHistorie)
+    ? pg.pilotHistorie.filter((h) => istPilotObjekt(h) && datumGueltig(h.seit))
+    : [];
+  const letzterHist = hist.length
+    ? [...hist].sort((a, b) => a.seit.localeCompare(b.seit)).at(-1)
+    : null;
+  const prRoh = istPilotObjekt(pg.pilotrabatt) ? pg.pilotrabatt : null;
+  const versionId = preisversionFuer(obj);
+  const version = preisversion(versionId);
+  const prGueltig = !!(prRoh && datumGueltig(prRoh.seit) && pilotrabattZulaessig(prRoh.nummer, version));
+  const prNummer = prRoh && Number.isInteger(prRoh.nummer) && prRoh.nummer >= 1 ? prRoh.nummer : null;
+  const modus = aktiv ? pilotModusVon(obj) : null;
+  const modusText = modus === "fuehrend" ? " · führend" : modus === "parallelbetrieb" ? " · Parallelbetrieb" : "";
+
+  const seit = aktiv ? pg.pilot.seit : (letzterHist ? letzterHist.seit : null);
+  const bis = !aktiv && letzterHist && datumGueltig(letzterHist.bis) ? letzterHist.bis : null;
+  const vertragsbeginn = seit ? pilotVertragsbeginn(versionId, seit) : null;
+  const bezugstag = typeof stichtag === "string" && datumGueltig(stichtag) ? stichtag : betriebstag();
+
+  const verknuepfung = (() => {
+    if (prGueltig) {
+      if (vertragsbeginn && prRoh.seit === vertragsbeginn) {
+        return `Verknüpft mit Pilotvertrag #${prRoh.nummer} (ab ${fDatum(prRoh.seit)})`;
+      }
+      if (vertragsbeginn) {
+        return `Pilotvertrag #${prRoh.nummer} ab ${fDatum(prRoh.seit)} (weicht von ${fDatum(vertragsbeginn)} ab)`;
+      }
+      return `Pilotrabatt #${prRoh.nummer} ab ${fDatum(prRoh.seit)}`;
+    }
+    if (prRoh) {
+      return prNummer !== null
+        ? `Pilotrabatt-Verknüpfung #${prNummer} unvollständig — noch nicht gültig mit Vertrag verknüpft`
+        : "Pilotrabatt-Verknüpfung unvollständig — noch nicht gültig mit Vertrag verknüpft";
+    }
+    return "noch nicht mit Vertrag verknüpft";
+  })();
+
+  if (aktiv && seit) {
+    if (!vertragsbeginn) {
+      return {
+        hatBezug: true,
+        zustand: "aktiv_ohne_60",
+        label: `Pilotbetrieb aktiv${modusText}`,
+        tone: "accent",
+        detail: `Pilotstart ${fDatum(seit)} · Preisversion ${versionId} ohne 60-Tage-Frist hinterlegt · ${verknuepfung}.`,
+        verknuepfung,
+        seit,
+        bis: null,
+        vertragsbeginn: null,
+        pilotNummer: prGueltig ? prRoh.nummer : null,
+        restTage: null,
+        tagNr: null,
+        modus,
+      };
+    }
+    const z = testphaseZustand({ istPilot: true, startDatum: seit, stichtag: bezugstag });
+    if (z.tagNr === 0) {
+      return {
+        hatBezug: true,
+        zustand: "geplant",
+        label: `Pilot geplant${modusText}`,
+        tone: "accent",
+        detail: `60-Tage-Pilotphase startet am ${fDatum(seit)} · möglicher Vertragsbeginn ${fDatum(vertragsbeginn)} · ${verknuepfung} (keine automatische Umwandlung).`,
+        verknuepfung,
+        seit,
+        bis: null,
+        vertragsbeginn,
+        pilotNummer: prGueltig ? prRoh.nummer : null,
+        restTage: null,
+        tagNr: 0,
+        modus,
+      };
+    }
+    if (z.aktiv) {
+      const restLabel = z.restTage === 0
+        ? `letzter Tag (${z.tagNr}/${PILOT_FREITAGE})`
+        : `noch ${z.restTage} Tag${z.restTage === 1 ? "" : "e"} (${z.tagNr}/${PILOT_FREITAGE})`;
+      return {
+        hatBezug: true,
+        zustand: "aktiv",
+        label: `Pilot · ${restLabel}`,
+        tone: z.restTage <= 7 ? "warn" : "accent",
+        detail: `Seit ${fDatum(seit)}${modusText} · möglicher Vertragsbeginn ${fDatum(vertragsbeginn)} · ${verknuepfung} (keine automatische Umwandlung).`,
+        verknuepfung,
+        seit,
+        bis: null,
+        vertragsbeginn,
+        pilotNummer: prGueltig ? prRoh.nummer : null,
+        restTage: z.restTage,
+        tagNr: z.tagNr,
+        modus,
+      };
+    }
+    if (z.abgelaufen) {
+      return {
+        hatBezug: true,
+        zustand: "abgelaufen",
+        label: "Pilot · 60 Tage abgelaufen",
+        tone: "warn",
+        detail: `Seit ${fDatum(seit)}${modusText} · 60-Tage-Frist beendet · möglicher Vertragsbeginn ${fDatum(vertragsbeginn)} · ${verknuepfung} (keine automatische Umwandlung).`,
+        verknuepfung,
+        seit,
+        bis: null,
+        vertragsbeginn,
+        pilotNummer: prGueltig ? prRoh.nummer : null,
+        restTage: 0,
+        tagNr: z.tagNr,
+        modus,
+      };
+    }
+    return {
+      hatBezug: true,
+      zustand: "aktiv_ohne_60",
+      label: `Pilotbetrieb aktiv${modusText}`,
+      tone: "accent",
+      detail: `Pilotstart ${fDatum(seit)} · möglicher Vertragsbeginn ${fDatum(vertragsbeginn)} · ${verknuepfung}.`,
+      verknuepfung,
+      seit,
+      bis: null,
+      vertragsbeginn,
+      pilotNummer: prGueltig ? prRoh.nummer : null,
+      restTage: null,
+      tagNr: null,
+      modus,
+    };
+  }
+
+  if (letzterHist && seit) {
+    const vbTeil = vertragsbeginn
+      ? ` · möglicher Vertragsbeginn ${fDatum(vertragsbeginn)}`
+      : ` · Preisversion ${versionId} ohne 60-Tage-Frist`;
+    return {
+      hatBezug: true,
+      zustand: "beendet",
+      label: "Pilotphase beendet",
+      tone: "neutral",
+      detail: `Pilotzeitraum ${fDatum(seit)}${bis ? ` bis ${fDatum(bis)}` : ""}${vbTeil} · ${verknuepfung}.`,
+      verknuepfung,
+      seit,
+      bis,
+      vertragsbeginn,
+      pilotNummer: prGueltig ? prRoh.nummer : null,
+      restTage: null,
+      tagNr: null,
+      modus: null,
+    };
+  }
+
+  if (pilotRoh) {
+    return {
+      hatBezug: true,
+      zustand: "unvollstaendig",
+      label: "Pilotstart unvollständig",
+      tone: "warn",
+      detail: `Eintrag im Pilotfeld unvollständig (Startdatum/Grund erforderlich) · ${verknuepfung}.`,
+      verknuepfung,
+      seit: datumGueltig(pilotRoh.seit) ? pilotRoh.seit : null,
+      bis: null,
+      vertragsbeginn: null,
+      pilotNummer: prGueltig ? prRoh.nummer : null,
+      restTage: null,
+      tagNr: null,
+      modus: null,
+    };
+  }
+
+  if (prRoh) {
+    return {
+      hatBezug: true,
+      zustand: "nur_rabatt",
+      label: prGueltig ? `Pilotrabatt #${prRoh.nummer}` : "Pilotrabatt unvollständig",
+      tone: prGueltig ? "accent" : "warn",
+      detail: `Kein 60-Tage-Pilotstart hinterlegt · ${verknuepfung}.`,
+      verknuepfung,
+      seit: null,
+      bis: null,
+      vertragsbeginn: null,
+      pilotNummer: prGueltig ? prRoh.nummer : null,
+      restTage: null,
+      tagNr: null,
+      modus: null,
+    };
+  }
+
+  return {
+    hatBezug: obj.status === "test",
+    zustand: "keiner",
+    label: obj.status === "test" ? "Noch nicht mit Vertrag verknüpft" : "Kein Pilotbetrieb",
+    tone: undefined,
+    detail: obj.status === "test"
+      ? "Kein 60-Tage-Pilotstart hinterlegt — noch nicht mit Vertrag verknüpft."
+      : "Kein Pilotstart hinterlegt — noch nicht mit Vertrag verknüpft.",
+    verknuepfung: "noch nicht mit Vertrag verknüpft",
+    seit: null,
+    bis: null,
+    vertragsbeginn: null,
+    pilotNummer: null,
+    restTage: null,
+    tagNr: null,
+    modus: null,
+  };
+}
+
 function eigRaumPilot(r) {
   return r?.pilot === true
     || (!!r?.pilot && typeof r.pilot === "object"
       && (r.pilot.aktiv === true || (typeof r.pilot.seit === "string" && r.pilot.seit.trim() !== "")));
 }
+function eigRaumPilotStatus(r, stichtag) {
+  if (!eigRaumPilot(r)) return null;
+  const pObj = istPilotObjekt(r?.pilot) ? r.pilot : null;
+  const pv = typeof r?.preisversion === "string" ? r.preisversion.trim() : "";
+  if (pObj && datumGueltig(pObj.seit)) {
+    const mSynth = {
+      ...(pv ? { preisversion: pv } : {}),
+      preisgestaltung: {
+        pilot: pObj,
+        ...(istPilotObjekt(r?.pilotrabatt) ? { pilotrabatt: r.pilotrabatt } : {}),
+      },
+    };
+    if (pv && preisversionFuer(mSynth) === pv && pilotAktiv(mSynth)) {
+      return pilotStatusInfo(mSynth, stichtag);
+    }
+    return {
+      label: "Pilotstatus im Datenraum",
+      tone: "warn",
+      detail: `Pilotstart im Vermerk: ${fDatum(pObj.seit)} — 60-Tage-Frist und Vertragsverknüpfung im Datenraum prüfen (keine Schätzung).`,
+      vertragsbeginn: null,
+    };
+  }
+  return {
+    label: "Pilotstatus im Datenraum",
+    tone: "warn",
+    detail: "60-Tage-Pilotstatus und Vertragsverknüpfung im Datenraum prüfen (im Protokollvermerk nicht hinterlegt).",
+    vertragsbeginn: null,
+  };
+}
 function EigeneDatenraeume({ protokoll }) {
   const raeume = eigeneDatenraeumeAusProtokoll(protokoll);
+  const heuteTag = betriebstag();
   if (!raeume.length) return null;
   return (
     <Card style={{ marginTop: 20 }}>
@@ -116,6 +375,7 @@ function EigeneDatenraeume({ protokoll }) {
         const st = eigRaumStatusInfo(r);
         const tf = eigRaumTarifInfo(r);
         const istPilot = eigRaumPilot(r);
+        const pilotInfo = eigRaumPilotStatus(r, heuteTag);
         const fehlend = [!tf.vermerkt ? "Tarif" : null, !st.vermerkt ? "Status" : null].filter(Boolean);
         return (
         <div key={r.raum} style={{ padding: "14px var(--pad-x)", borderTop: `1px solid ${C.lineSoft}` }}>
@@ -129,6 +389,12 @@ function EigeneDatenraeume({ protokoll }) {
             {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {typeof r.angelegt === "string" ? fDatum(r.angelegt.slice(0, 10)) : "—"} ·
             {" "}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>
           </div>
+          {pilotInfo && (
+            <div style={{ fontSize: 12.5, color: C.dim, marginTop: 6, lineHeight: 1.45 }}>
+              <Pill size="sm" tone={pilotInfo.tone}>{pilotInfo.label}</Pill>{" "}
+              <span>{pilotInfo.detail}</span>
+            </div>
+          )}
           <div style={{ fontSize: 12, color: C.dimmer, marginTop: 4, lineHeight: 1.45 }}>
             {fehlend.length > 0
               ? <>Hinweis: {fehlend.join(" und ")} {fehlend.length === 1 ? "ist" : "sind"} im Protokollvermerk nicht hinterlegt. Für verbindliche Vertragsdaten oder eine Tarifzuweisung bitte direkt im Datenraum prüfen (mit Betreiber-Sitzung und zweitem Faktor).</>
@@ -170,6 +436,7 @@ export function rollenPreisHinweis(rolleId, s) {
 
 export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
+  const heuteTag = betriebstag();
   const monat = paketTag().slice(0, 7);
   const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((m) => m && typeof m === "object") : [];
   const hatPaketKuendigung = (s) => {
@@ -200,8 +467,9 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
       </div>
 
       <div style={{ display: "grid", gap: 16, marginTop: 20 }}>
-        {sichten.map((s) => {
+        {sichten.map((s, idx) => {
           const st = stat(s.status);
+          const pilotInfo = pilotStatusInfo(mandanten[idx], heuteTag);
           return (
             <Card key={s.id} hover style={{ padding: 22 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 18, flexWrap: "wrap" }}>
@@ -226,6 +494,20 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                   <Btn size="sm" onClick={() => oeffne(s.id)}>Details</Btn>
                 </div>
               </div>
+
+              {pilotInfo.hatBezug && (
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}`, display: "grid", gap: 4 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <Pill size="sm" tone={pilotInfo.tone}>{pilotInfo.label}</Pill>
+                    {pilotInfo.vertragsbeginn && (
+                      <span style={{ fontSize: 12, color: C.dim, ...NUM }}>
+                        Vertragsbeginn {fDatum(pilotInfo.vertragsbeginn)}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>{pilotInfo.detail}</div>
+                </div>
+              )}
 
               <div style={{ display: "grid", gap: 12, marginTop: 20 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 154px),1fr))", gap: 12 }}>

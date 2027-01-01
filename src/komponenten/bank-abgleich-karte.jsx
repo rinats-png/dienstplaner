@@ -96,6 +96,7 @@ const FREIGABEN_STANDARD = Object.freeze({
 const STATUS_LABEL = {
   offen: "Offen",
   geschlossen: "Geschlossen",
+  freigegeben: "Freigegeben",
   unbestaetigt: "Unbestätigt",
   test_bereit: "Testbereit",
   nicht_konfiguriert: "Nicht konfiguriert",
@@ -113,6 +114,7 @@ const STATUS_LABEL = {
 const STATUS_TON = {
   offen: "warn",
   geschlossen: "ok",
+  freigegeben: "ok",
   unbestaetigt: "neutral",
   test_bereit: "accent",
   nicht_konfiguriert: "neutral",
@@ -126,6 +128,73 @@ const STATUS_TON = {
   wiederaufnahme: "ok",
   ok: "ok",
 };
+
+function istObjekt(x) {
+  return !!x && typeof x === "object" && !Array.isArray(x);
+}
+
+function schalterEintragAktiv(wert) {
+  if (wert === true) return true;
+  if (istObjekt(wert)) {
+    return wert.aktiv === true && wert.freigegeben !== false && wert.wert !== false;
+  }
+  return false;
+}
+
+function freigabenIstNotAus(freigabenRoh) {
+  return istObjekt(freigabenRoh) && (freigabenRoh.notAus === true || freigabenRoh.integritaetOk === false);
+}
+
+function sperrenNormalisieren(sperrenRoh) {
+  const basis = { ...SPERREN_STANDARD };
+  if (istObjekt(sperrenRoh)) {
+    const quelle = istObjekt(sperrenRoh.schalter) ? sperrenRoh.schalter : sperrenRoh;
+    if (freigabenIstNotAus(sperrenRoh)) return basis;
+    for (const k of Object.keys(SPERREN_STANDARD)) {
+      basis[k] = schalterEintragAktiv(quelle[k]);
+    }
+  }
+  return basis;
+}
+
+function sperrenQuellenZusammenfuehren(sperrenRoh, betreiberFreigabenRoh) {
+  if (freigabenIstNotAus(sperrenRoh) || freigabenIstNotAus(betreiberFreigabenRoh)) {
+    return { ...SPERREN_STANDARD };
+  }
+  const a = istObjekt(sperrenRoh) ? sperrenNormalisieren(sperrenRoh) : null;
+  const b = istObjekt(betreiberFreigabenRoh) ? sperrenNormalisieren(betreiberFreigabenRoh) : null;
+  if (a && b) {
+    const ergebnis = { ...SPERREN_STANDARD };
+    for (const k of Object.keys(SPERREN_STANDARD)) {
+      ergebnis[k] = a[k] === true && b[k] === true;
+    }
+    return ergebnis;
+  }
+  return a || b || null;
+}
+
+function freigabenDynamisieren(freigabenBasis, sperren) {
+  const basis = istObjekt(freigabenBasis) ? freigabenBasis : FREIGABEN_STANDARD;
+  const irgendeineOffen = Object.keys(SPERREN_STANDARD).some((k) => sperren[k] === true);
+  const aktualisiere = (liste) => (Array.isArray(liste) ? liste : []).map((punkt) => {
+    if (!istObjekt(punkt)) return punkt;
+    if (punkt.id === "tech-harte-sperren") {
+      return { ...punkt, status: irgendeineOffen ? "pruefen" : "geschlossen" };
+    }
+    if (punkt.id === "pers-live-freigabe" && sperren.LIVE_ZAHLUNG_FREIGEGEBEN === true) {
+      return { ...punkt, status: "freigegeben" };
+    }
+    if (punkt.id === "pers-auto-einzug" && sperren.SEPA_AUTO_EINZUG_ERLAUBT === true) {
+      return { ...punkt, status: "freigegeben" };
+    }
+    return punkt;
+  });
+  return {
+    technisch: aktualisiere(basis.technisch),
+    persoenlich: aktualisiere(basis.persoenlich),
+    bankseitig: Array.isArray(basis.bankseitig) ? basis.bankseitig : [],
+  };
+}
 
 function standardZustand(rechnungen = []) {
   const liste = Array.isArray(rechnungen) ? rechnungen : [];
@@ -198,10 +267,13 @@ export function BankAbgleichKarte({
   headers = null,
   demo = false,
   initialDaten = null,
+  sperren: sperrenProp = null,
+  betreiberFreigaben = null,
 }) {
   const basisId = useId();
   const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const [daten, setDaten] = useState(() => initialDaten || standardZustand(rechnungen));
+  const [serverFreigaben, setServerFreigaben] = useState(null);
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : "bereit");
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState(null);
@@ -237,12 +309,27 @@ export function BankAbgleichKarte({
         throw new Error((json && json.fehler) || "Bank- und Abgleichsübersicht konnte nicht geladen werden.");
       }
       setDaten(json);
+      const hatAntwortSperren = istObjekt(json.sperren) || istObjekt(json.bankanbindung?.sperren) || istObjekt(json.betreiberFreigaben);
+      if (!hatAntwortSperren && sperrenProp === null && betreiberFreigaben === null) {
+        try {
+          const frRes = await fetch("/api/betreiber/freigaben", {
+            headers: sitzungsKopf(headersRef.current),
+            credentials: "same-origin",
+          });
+          const frJson = frRes && frRes.ok ? await frRes.json().catch(() => null) : null;
+          setServerFreigaben(frJson && frJson.ok !== false ? frJson : null);
+        } catch {
+          setServerFreigaben(null);
+        }
+      } else {
+        setServerFreigaben(null);
+      }
       setLadeStatus("geladen");
     } catch (e) {
       setLadeStatus("fehler");
       setFehler(e.message || "Bank- und Abgleichsübersicht konnte nicht geladen werden.");
     }
-  }, [istDemo, hatInitialDaten]);
+  }, [istDemo, hatInitialDaten, sperrenProp, betreiberFreigaben]);
 
   useEffect(() => {
     if (!istDemo && !hatInitialDaten) laden();
@@ -250,8 +337,16 @@ export function BankAbgleichKarte({
 
   const offeneUngeklaerte = (Array.isArray(daten.ungeklaerte) ? daten.ungeklaerte : []).filter((u) => u && u.status !== "zugeordnet");
   const ziele = Array.isArray(daten.zuordnungsZiele) ? daten.zuordnungsZiele : [];
-  const sperren = daten.sperren || daten.bankanbindung?.sperren || SPERREN_STANDARD;
+  const propSperren = sperrenQuellenZusammenfuehren(sperrenProp, betreiberFreigaben);
+  const datenSperren = sperrenQuellenZusammenfuehren(
+    daten.sperren || daten.bankanbindung?.sperren,
+    daten.betreiberFreigaben || serverFreigaben,
+  );
+  const sperren = propSperren || datenSperren || { ...SPERREN_STANDARD };
   const anbindung = daten.bankanbindung || standardZustand().bankanbindung;
+  const liveUebertragungAktiv = anbindung.liveUebertragungErlaubt === true
+    && sperren.LIVE_ZAHLUNG_FREIGEGEBEN === true
+    && sperren.BUCHUNG_AKTIV === true;
   const grenkeProfil = daten.grenkeProfilStatus || GRENKE_PROFIL_STANDARD;
   const sidecar = daten.sidecarBereitschaft || SIDECAR_BEREITSCHAFT_STANDARD;
   const fehlendeBankParameter = Array.isArray(grenkeProfil.fehlendeParameter) ? grenkeProfil.fehlendeParameter : [];
@@ -261,7 +356,7 @@ export function BankAbgleichKarte({
   const anzahlUnbestaetigteFelder = Number.isInteger(grenkeProfil.anzahlUnbestaetigteFelder)
     ? grenkeProfil.anzahlUnbestaetigteFelder
     : (Array.isArray(grenkeProfil.unbestaetigteFelder) ? grenkeProfil.unbestaetigteFelder.length : 0);
-  const freigaben = daten.freigaben || FREIGABEN_STANDARD;
+  const freigaben = freigabenDynamisieren(daten.freigaben || FREIGABEN_STANDARD, sperren);
   const zusammen = daten.rechnungen?.zusammenfassung || standardZustand().rechnungen.zusammenfassung;
   const einzuege = daten.einzuege || { eingereicht: [], ausstehend: [], gesamtEuro: 0 };
   const zahlungslaeufe = Array.isArray(daten.zahlungslaeufe) ? daten.zahlungslaeufe : [];
@@ -460,7 +555,9 @@ export function BankAbgleichKarte({
           <div className="c15-bank-kachel">
             <span className="c15-bank-kachel-label">Betriebsmodus</span>
             <span className="c15-bank-kachel-wert">{anbindung.modus === "test" ? "Test" : "Aus"}</span>
-            <span className="c15-bank-kachel-sub">Live-Übertragung gesperrt</span>
+            <span className="c15-bank-kachel-sub">
+              {liveUebertragungAktiv ? "Live-Übertragung laut Serverstatus aktiv" : "Live-Übertragung gesperrt"}
+            </span>
           </div>
           <div className="c15-bank-kachel">
             <span className="c15-bank-kachel-label">Letzter erfolgreicher Bankdatenabruf</span>
@@ -595,7 +692,7 @@ export function BankAbgleichKarte({
                 Vorschau-Lauf vorbereiten
               </Btn>
               <Btn type="button" size="sm" kind="quiet" disabled>
-                Live-Übertragung gesperrt
+                {liveUebertragungAktiv ? "Live-Übertragung aktiv (Serverstatus)" : "Live-Übertragung gesperrt"}
               </Btn>
             </div>
           </div>
@@ -625,7 +722,7 @@ export function BankAbgleichKarte({
         </h3>
         {(einzuege.eingereicht?.length || 0) === 0 && (einzuege.ausstehend?.length || 0) === 0 ? (
           <p className="c15-bank-hinweis">
-            Aktuell keine eingereichten oder ausstehenden Einzüge (automatischer SEPA-Einzug ist gesperrt).
+            {`Aktuell keine eingereichten oder ausstehenden Einzüge (automatischer SEPA-Einzug ist ${sperren.SEPA_AUTO_EINZUG_ERLAUBT === true ? "freigegeben" : "gesperrt"}).`}
           </p>
         ) : (
           <div className="c15-bank-liste">

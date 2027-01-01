@@ -636,10 +636,27 @@ export function BranchenregelwerkeEditor({
   const hatUngueltigeRoheingabe = Object.keys(roheingaben).length > 0;
   const offene = useMemo(() => offenePflegefelderZaehlen(regelwerk), [regelwerk]);
   const istGrundgeruest = useMemo(() => istRegelwerkGrundgeruest(regelwerk), [regelwerk]);
-  const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk, { stichtag: effektiverStichtag }), [regelwerk, effektiverStichtag]);
+  const serverRegelregisterNotAus = regelregisterStatusServer
+    ? (regelregisterStatusServer.notAus === true || regelregisterStatusServer.notAusRegelregister === true)
+    : undefined;
+  const serverRegelregisterWirksam = regelregisterStatusServer
+    ? (serverRegelregisterNotAus ? false : regelregisterStatusServer.wirksam === true)
+    : undefined;
+  const wirkung = useMemo(
+    () => regelwerkWirkungStatus(regelwerk, {
+      regelregisterWirksam: serverRegelregisterWirksam,
+      notAus: serverRegelregisterNotAus,
+      stichtag: effektiverStichtag,
+    }),
+    [regelwerk, serverRegelregisterWirksam, serverRegelregisterNotAus, effektiverStichtag],
+  );
   const freigabeBereitschaft = useMemo(
-    () => regelwerkFreigabeBereitschaft(regelwerk, { stichtag: effektiverStichtag }),
-    [regelwerk, effektiverStichtag],
+    () => regelwerkFreigabeBereitschaft(regelwerk, {
+      regelregisterWirksam: serverRegelregisterWirksam,
+      notAus: serverRegelregisterNotAus,
+      stichtag: effektiverStichtag,
+    }),
+    [regelwerk, serverRegelregisterWirksam, serverRegelregisterNotAus, effektiverStichtag],
   );
   const istGeaendert = useMemo(() => {
     if (Object.keys(roheingaben).length > 0) return true;
@@ -1437,7 +1454,11 @@ export function BranchenregelwerkeEditor({
             </Pill>
             {istGrundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
             <Pill size="sm" tone={wirkung.darfProduktivAktivieren ? "ok" : "warn"}>
-              {wirkung.regelregisterWirksam && !istGrundgeruest ? "eingeschränkt aktiv" : "nur ArbZG-Grenzen aktiv"}
+              {wirkung.notAusAktiv
+                ? "Not-Aus · nur ArbZG-Grenzen aktiv"
+                : wirkung.regelregisterWirksam && !istGrundgeruest
+                  ? "eingeschränkt aktiv"
+                  : "nur ArbZG-Grenzen aktiv"}
             </Pill>
             <Pill size="sm" tone={regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "ok" : "warn"}>
               {regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "geprüft" : "vorläufig"}
@@ -1461,7 +1482,11 @@ export function BranchenregelwerkeEditor({
 
         {(istGrundgeruest || offene.anzahl > 0 || !wirkung.regelregisterWirksam) && (
           <div role="note" className="p0-auto-bestaetigung">
-            <b>Hinweis: Ungeprüftes Grundgerüst — nicht produktiv wirksam</b>
+            <b>
+              {wirkung.notAusAktiv
+                ? "Hinweis: Not-Aus aktiv — nicht produktiv wirksam"
+                : "Hinweis: Ungeprüftes Grundgerüst — nicht produktiv wirksam"}
+            </b>
             <p className="p0-hinweis">
               {offene.anzahl > 0
                 ? `${offene.anzahl} Feld(er) sind noch leer („noch zu pflegen“). `
@@ -1652,20 +1677,36 @@ export function BranchenregelwerkeEditor({
               </p>
             )}
             {regelregisterStatusServer && (
-              <div className="p0-auto-pills">
-                <p className="p0-feldtag">Regelregister-Status (nur lesend)</p>
-                <Pill size="sm" tone={regelregisterStatusServer.wirksam === true ? "ok" : "warn"}>
-                  {regelregisterStatusServer.wirksam === true ? "aktiv" : "gesperrt"}
-                </Pill>
-                {typeof regelregisterStatusServer.paritaetOk === "boolean" && (
-                  <Pill size="sm" tone={regelregisterStatusServer.paritaetOk ? "ok" : "danger"}>
-                    {regelregisterStatusServer.paritaetOk ? "Abgleich synchron" : "Abgleich weicht ab"}
+              <>
+                <div className="p0-auto-pills">
+                  <p className="p0-feldtag">Regelregister-Status (nur lesend)</p>
+                  <Pill size="sm" tone={serverRegelregisterNotAus ? "danger" : (serverRegelregisterWirksam ? "ok" : "warn")}>
+                    {serverRegelregisterNotAus ? "Not-Aus aktiv (gesperrt)" : (serverRegelregisterWirksam ? "aktiv" : "gesperrt")}
                   </Pill>
-                )}
-                {regelregisterStatusServer.freigabeSperre === "compile_time_lock" && (
-                  <Pill size="sm" tone="warn">Freigabesperre aktiv</Pill>
-                )}
-              </div>
+                  {typeof regelregisterStatusServer.paritaetOk === "boolean" && (
+                    serverRegelregisterWirksam && !serverRegelregisterNotAus && regelregisterStatusServer.standardSpiegel === false && !regelregisterStatusServer.paritaetOk
+                      ? <Pill size="sm" tone="accent">dynamisch freigegeben (Standard: aus)</Pill>
+                      : (
+                        <Pill size="sm" tone={regelregisterStatusServer.paritaetOk ? "ok" : "danger"}>
+                          {regelregisterStatusServer.paritaetOk ? "Abgleich synchron" : "Abgleich weicht ab"}
+                        </Pill>
+                      )
+                  )}
+                  {!serverRegelregisterNotAus
+                    && (regelregisterStatusServer.freigabeSperre === "compile_time_lock"
+                      || regelregisterStatusServer.freigabeSperre === "betreiber_freigabe"
+                      || regelregisterStatusServer.freigabeSperre === "notaus") && (
+                      <Pill size="sm" tone="warn">Freigabesperre aktiv</Pill>
+                  )}
+                </div>
+                <p className="p0-hinweis">
+                  {serverRegelregisterNotAus
+                    ? "Der Not-Aus für zentrale Freigaben ist aktiv: Das Regelregister wirkt derzeit nicht; es gelten ausschließlich gesetzliche ArbZG-Grenzen."
+                    : serverRegelregisterWirksam
+                      ? "Die zentrale Freigabe ist dynamisch aktiv. Unvollständige Grundgerüste und Felder ohne Fundstelle bleiben weiterhin unwirksam; ein Not-Aus sperrt jederzeit sofort."
+                      : "Die Freigabe wird zentral zur Laufzeit gesteuert und ist standardmäßig geschlossen (ausfallgeschützt). Ohne aktive Freigabe gelten ausschließlich gesetzliche ArbZG-Grenzen; ein Not-Aus sperrt jederzeit sofort."}
+                </p>
+              </>
             )}
             {gesetzlicheBasisListe.length > 0 && (
               <>

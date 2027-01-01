@@ -957,6 +957,13 @@ export function erzeugeOcrHttpHandler(o = {}) {
       return;
     }
 
+    if (req.headers["content-length"] !== undefined && req.headers["transfer-encoding"] !== undefined) {
+      req.resume();
+      melde("ocr.abgewiesen", 400, OCR_FEHLER_CODES.EINGABE_UNGUELTIG);
+      sendeJson(res, 400, { ok: false, code: OCR_FEHLER_CODES.EINGABE_UNGUELTIG });
+      return;
+    }
+
     let erwartetBytes = null;
     const laengeRoh = req.headers["content-length"];
     if (laengeRoh !== undefined) {
@@ -1112,8 +1119,16 @@ if (istDirektAufruf) {
     process.exit(1);
   });
 
+  let beendenLaeuft = false;
   const geordnetBeenden = () => {
-    instanz.schliessen().finally(() => process.exit(0));
+    if (beendenLaeuft) return;
+    beendenLaeuft = true;
+    const notExit = setTimeout(() => process.exit(0), 2_000);
+    if (typeof notExit.unref === "function") notExit.unref();
+    instanz.schliessen().finally(() => {
+      clearTimeout(notExit);
+      process.exit(0);
+    });
   };
   process.on("SIGTERM", geordnetBeenden);
   process.on("SIGINT", geordnetBeenden);

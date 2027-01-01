@@ -16,8 +16,9 @@
 #      und werden nur lesend unter ./clamav-db eingebunden.
 #    - Bilder ausschliesslich per freigegebenem Digest (CLAMAV_DIGEST,
 #      OCR_LOKAL_DIGEST), kein Tag und kein latest.
-#    - ALTPLAN_UPLOAD_AN bleibt unveraendert false; ohne laufende Daemons
-#      faellt der Sidecar-Hook fail-closed auf lokal_struktur zurueck.
+#    - ALTPLAN_UPLOAD_AN bleibt ohne aktive Betreiberfreigabe false; ohne
+#      laufende Daemons faellt der Sidecar-Hook fail-closed auf lokal_struktur
+#      zurueck (bzw. HTTP 503 bei CENTRIC_DOK_FAIL_CLOSED_SCANNER=true).
 # =====================================================================
 
 services:
@@ -42,6 +43,7 @@ services:
     profiles:
       - dok-lokal
     restart: unless-stopped
+    stop_grace_period: 15s
     user: "100:101"
     read_only: true
     tmpfs:
@@ -99,6 +101,8 @@ services:
     profiles:
       - dok-lokal
     restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
     user: "1000:1000"
     read_only: true
     tmpfs:
@@ -135,7 +139,7 @@ services:
     networks:
       - dok-isoliert
     healthcheck:
-      test: ["CMD-SHELL", "pdfinfo -v >/dev/null 2>&1 && pdftoppm -v >/dev/null 2>&1 && tesseract --list-langs 2>/dev/null | grep -qx deu && wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "pdfinfo -v >/dev/null 2>&1 && pdftoppm -v >/dev/null 2>&1 && tesseract --list-langs 2>/dev/null | grep -qx deu && wget -T 3 -qO- http://127.0.0.1:8080/health >/dev/null 2>&1"]
       interval: 30s
       timeout: 5s
       retries: 3

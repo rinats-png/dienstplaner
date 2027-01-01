@@ -32,7 +32,7 @@ import {
   validiereBranchenregelwerk,
   waehleRegelwerkFuerStichtag,
 } from "../lib/branchenregelwerke.mjs";
-import { regelregisterWirksam } from "../lib/regelregister.mjs";
+import { regelregisterWirksam, regelregisterFreigabeStatus } from "../lib/regelregister.mjs";
 import { registerLesen } from "../lib/regelregister-ablage.mjs";
 import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
 import { PEBEM_BUNDESANHALTSWERTE_S113C, branchenTarifdatenReferenz, tarifdatenKatalogReferenz } from "../lib/tarifdaten/index.mjs";
@@ -297,12 +297,15 @@ export default async function branchenregelwerke(req) {
         tarifdatenKatalog: tarifdatenKatalogReferenz({ stichtag: stichtagParam }),
         tarifdatenReferenz,
         regelregisterStatus: (() => {
-          const rrWirksam = regelregisterWirksam();
+          const rrStatus = regelregisterFreigabeStatus();
+          const rrWirksam = rrStatus.regelregisterWirksam;
           return {
             wirksam: rrWirksam,
             standardSpiegel: REGELREGISTER_WIRKSAM_STANDARD,
             paritaetOk: rrWirksam === REGELREGISTER_WIRKSAM_STANDARD,
             freigabeSperre: rrWirksam ? null : "compile_time_lock",
+            notAusRegelregister: rrStatus.notAusRegelregister,
+            quelleRegelregister: rrStatus.quelleRegelregister,
           };
         })(),
         darfSchreiben: rolle === "leitung" && darf(rolle, "org.edit") && s.demo !== true,

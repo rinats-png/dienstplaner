@@ -227,10 +227,44 @@ function auswahlZusammenfuehren(primaerListe, offenePosten) {
   return ergebnis;
 }
 
-export function postenAusApiNormalisieren(payload, sperren) {
+function schalterEintragAktiv(wert) {
+  if (wert === true) return true;
+  if (wert && typeof wert === "object" && !Array.isArray(wert)) {
+    return wert.aktiv === true && wert.freigegeben !== false && wert.wert !== false;
+  }
+  return false;
+}
+
+function freigabenIstNotAus(freigabenRoh) {
+  return !!freigabenRoh && typeof freigabenRoh === "object" && !Array.isArray(freigabenRoh)
+    && (freigabenRoh.notAus === true || freigabenRoh.integritaetOk === false);
+}
+
+function schalterAusFreigaben(freigabenRoh) {
+  if (!freigabenRoh || typeof freigabenRoh !== "object" || Array.isArray(freigabenRoh)) return null;
+  if (freigabenIstNotAus(freigabenRoh)) return { ...ABRECHNUNG_SCHALTER_STANDARD };
+  const quelle = freigabenRoh.schalter && typeof freigabenRoh.schalter === "object" && !Array.isArray(freigabenRoh.schalter)
+    ? freigabenRoh.schalter
+    : freigabenRoh;
+  const ergebnis = { ...ABRECHNUNG_SCHALTER_STANDARD };
+  for (const name of Object.keys(ABRECHNUNG_SCHALTER_STANDARD)) {
+    if (Object.hasOwn(quelle, name)) {
+      ergebnis[name] = schalterEintragAktiv(quelle[name]);
+    }
+  }
+  return ergebnis;
+}
+
+export function postenAusApiNormalisieren(payload, sperren, freigaben = null) {
   if (!payload || typeof payload !== "object") return standardDaten();
   const stichtag = typeof payload.stichtag === "string" ? payload.stichtag : null;
-  const sperrenQuelle = sperren && typeof sperren === "object" && !Array.isArray(sperren)
+  const sperrenIstObjekt = sperren && typeof sperren === "object" && !Array.isArray(sperren);
+  const freigabenQuelle = freigaben && typeof freigaben === "object" && !Array.isArray(freigaben)
+    ? freigaben
+    : (payload.freigaben && typeof payload.freigaben === "object" && !Array.isArray(payload.freigaben)
+      ? payload.freigaben
+      : (sperrenIstObjekt && sperren.schalter && typeof sperren.schalter === "object" ? sperren : null));
+  const sperrenQuelle = sperrenIstObjekt && !(sperren.schalter && typeof sperren.schalter === "object")
     ? sperren
     : (payload.schalter && typeof payload.schalter === "object" && !Array.isArray(payload.schalter) ? payload.schalter : null);
   const schalter = { ...ABRECHNUNG_SCHALTER_STANDARD };
@@ -238,6 +272,22 @@ export function postenAusApiNormalisieren(payload, sperren) {
     for (const name of Object.keys(ABRECHNUNG_SCHALTER_STANDARD)) {
       if (Object.hasOwn(sperrenQuelle, name)) {
         schalter[name] = sperrenQuelle[name];
+      }
+    }
+  }
+  if (freigabenQuelle) {
+    if (freigabenIstNotAus(freigabenQuelle)) {
+      for (const name of Object.keys(ABRECHNUNG_SCHALTER_STANDARD)) {
+        schalter[name] = false;
+      }
+    } else {
+      const norm = schalterAusFreigaben(freigabenQuelle);
+      if (norm) {
+        for (const name of Object.keys(ABRECHNUNG_SCHALTER_STANDARD)) {
+          schalter[name] = sperrenQuelle && Object.hasOwn(sperrenQuelle, name)
+            ? (sperrenQuelle[name] === true && norm[name] === true)
+            : norm[name] === true;
+        }
       }
     }
   }
@@ -329,13 +379,16 @@ export function OffenePostenExportPanel({
   demo = false,
   apiBase = "/api/abrechnung",
   bereich = "alle",
+  sperren = null,
+  freigaben = null,
 }) {
   const basisId = useId();
   const basisPfad = sichererApiBasisPfad(apiBase);
   const istDemo = demo === true || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const hatInitialDaten = initialDaten !== null && initialDaten !== undefined;
 
-  const [daten, setDaten] = useState(() => (initialDaten ? postenAusApiNormalisieren(initialDaten) : standardDaten()));
+  const [daten, setDaten] = useState(() => (initialDaten ? postenAusApiNormalisieren(initialDaten, sperren, freigaben) : standardDaten()));
+  const [serverFreigaben, setServerFreigaben] = useState(null);
   const [ladeStatus, setLadeStatus] = useState(istDemo ? "demo" : "bereit");
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState(null);
@@ -374,7 +427,27 @@ export function OffenePostenExportPanel({
         throw new Error((json && json.fehler) || "Offene Posten konnten nicht geladen werden.");
       }
       const payload = json.daten && typeof json.daten === "object" ? json.daten : json;
-      setDaten(postenAusApiNormalisieren(payload, json.sperren));
+      setDaten(postenAusApiNormalisieren(payload, json.sperren, json.freigaben));
+      const hatAntwortSchalter = Boolean(
+        (json.sperren && typeof json.sperren === "object" && !Array.isArray(json.sperren))
+        || (json.freigaben && typeof json.freigaben === "object" && !Array.isArray(json.freigaben))
+        || (payload.schalter && typeof payload.schalter === "object" && !Array.isArray(payload.schalter))
+        || (payload.freigaben && typeof payload.freigaben === "object" && !Array.isArray(payload.freigaben)),
+      );
+      if (!hatAntwortSchalter && sperren === null && freigaben === null) {
+        try {
+          const frRes = await fetch("/api/betreiber/freigaben", {
+            headers: sitzungsKopf(headersRef.current),
+            credentials: "same-origin",
+          });
+          const frJson = frRes && frRes.ok ? await frRes.json().catch(() => null) : null;
+          setServerFreigaben(frJson && frJson.ok !== false ? frJson : null);
+        } catch {
+          setServerFreigaben(null);
+        }
+      } else {
+        setServerFreigaben(null);
+      }
       setLadeStatus("geladen");
       return true;
     } catch (e) {
@@ -383,7 +456,7 @@ export function OffenePostenExportPanel({
       setFehler(e.message || "Offene Posten konnten nicht geladen werden.");
       return false;
     }
-  }, [basisPfad, istDemo, hatInitialDaten]);
+  }, [basisPfad, istDemo, hatInitialDaten, sperren, freigaben]);
 
   useEffect(() => {
     if (!istDemo && !hatInitialDaten && (zeigeOp || zeigeEinstellungen)) laden();
@@ -622,14 +695,26 @@ export function OffenePostenExportPanel({
     ? daten.rechnungenAuswahl
     : offenePosten;
 
-  /* Harte Sperren werden nur lesend aus dem Server-Status gespiegelt (ohne Aktionsfreigabe; fehlend/ungültig = geschlossen). */
-  const schalterQuelle = daten && daten.schalter && typeof daten.schalter === "object"
+  /* Harte Sperren werden nur lesend aus dem Server-Status / Props gespiegelt (ohne Aktionsfreigabe; fehlend/ungültig/Not-Aus = geschlossen). */
+  const schalterDaten = daten && daten.schalter && typeof daten.schalter === "object"
     ? daten.schalter
     : {};
-  const schalterAnzeige = Object.keys(ABRECHNUNG_SCHALTER_STANDARD).map((name) => ({
-    name,
-    offen: schalterQuelle[name] === true,
-  }));
+  const schalterAusPropSperren = schalterAusFreigaben(sperren);
+  const schalterAusPropFreigaben = schalterAusFreigaben(freigaben);
+  const schalterAusServerFreigaben = schalterAusFreigaben(serverFreigaben);
+  const notAusAktiv = freigabenIstNotAus(freigaben) || freigabenIstNotAus(sperren) || freigabenIstNotAus(serverFreigaben);
+  const schalterAnzeige = Object.keys(ABRECHNUNG_SCHALTER_STANDARD).map((name) => {
+    if (notAusAktiv) return { name, offen: false };
+    let offen = schalterDaten[name] === true;
+    if (schalterAusPropSperren) offen = schalterAusPropSperren[name] === true;
+    if (schalterAusPropFreigaben) {
+      offen = schalterAusPropSperren ? (offen && schalterAusPropFreigaben[name] === true) : schalterAusPropFreigaben[name] === true;
+    } else if (!schalterAusPropSperren && schalterAusServerFreigaben) {
+      offen = schalterAusServerFreigaben[name] === true;
+    }
+    return { name, offen };
+  });
+  const autoMahnungFrei = schalterAnzeige.some((s) => s.name === "AUTO_MAHNUNG_LIVE_FREIGEGEBEN" && s.offen);
 
   return (
     <Card className="c15-abr-karte">
@@ -681,9 +766,9 @@ export function OffenePostenExportPanel({
                 type="button"
                 size="sm"
                 kind="quiet"
-                disabled={ABRECHNUNG_SCHALTER_STANDARD.AUTO_MAHNUNG_LIVE_FREIGEGEBEN !== true}
+                disabled
               >
-                Live-Mahnversand gesperrt
+                {autoMahnungFrei ? "Live-Mahnversand aktiv (Serverstatus)" : "Live-Mahnversand gesperrt"}
               </Btn>
             </div>
             <p className="c15-abr-hinweis">

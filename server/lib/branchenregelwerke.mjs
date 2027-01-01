@@ -31,8 +31,65 @@ export const BRANCHENREGELWERK_SCHEMA = "centric.branchenregelwerk";
 export const BRANCHENREGELWERK_SCHEMA_VERSION = 1;
 export const QUELLE_BETRIEBLICH = "betrieblich_zu_pflegen";
 export const QUELLE_GESETZ = "gesetzlich_arbzg";
-/** Spiegelt `REGELREGISTER_WIRKSAM` aus `server/lib/regelregister.mjs` (ohne node:*-Import, client-tauglich). */
+/**
+ * Client-sicherer Fail-Closed-Standardwert für `REGELREGISTER_WIRKSAM` (ohne node:*-Importe).
+ * Die maßgebliche Laufzeitauswertung erfolgt zentral über `regelregisterWirksam()` /
+ * `regelregisterFreigabeStatus()` in `server/lib/regelregister.mjs` (inkl. Not-Aus).
+ */
 export const REGELREGISTER_WIRKSAM_STANDARD = false;
+const REGELREGISTER_FREIGABE_SCHLUESSEL = "REGELREGISTER_WIRKSAM";
+const BETREIBER_FREIGABEN_SNAPSHOT_GLOBAL = "__CENTRIC_BETREIBER_FREIGABEN__";
+const BETREIBER_FREIGABEN_NOTAUS_ENV = "CENTRIC_BETREIBER_FREIGABEN_NOTAUS";
+
+/**
+ * Spiegelt den Laufzeitstatus von `REGELREGISTER_WIRKSAM` client- und serverfähig aus dem
+ * kanonischen Betreiber-Freigaben-Snapshot (`globalThis.__CENTRIC_BETREIBER_FREIGABEN__`)
+ * — ohne node:*-Importe und ohne parallele Env-Schalterlogik für die Aktivierung.
+ * Not-Aus (Snapshot, defekte Hashkette oder `CENTRIC_BETREIBER_FREIGABEN_NOTAUS === "true"`)
+ * erzwingt jederzeit fail-closed `wirksam: false`.
+ * @returns {{ wirksam: boolean, notAus: boolean, quelle: "notaus" | "snapshot" | "default" }}
+ */
+export function regelregisterSpiegelStatus() {
+  const envNotAus = typeof process !== "undefined"
+    && Boolean(process && process.env && process.env[BETREIBER_FREIGABEN_NOTAUS_ENV] === "true");
+  const rohSnap = typeof globalThis !== "undefined"
+    ? globalThis[BETREIBER_FREIGABEN_SNAPSHOT_GLOBAL]
+    : null;
+  const snap = rohSnap && typeof rohSnap === "object" && !Array.isArray(rohSnap) ? rohSnap : null;
+  const snapNotAus = Boolean(snap && (snap.notAus === true || snap.integritaetOk === false));
+  if (envNotAus || snapNotAus) {
+    return Object.freeze({ wirksam: false, notAus: true, quelle: "notaus" });
+  }
+  if (snap) {
+    let vorhanden = false;
+    let eintrag = null;
+    if (snap.eintraege && typeof snap.eintraege === "object" && !Array.isArray(snap.eintraege)
+      && Object.prototype.hasOwnProperty.call(snap.eintraege, REGELREGISTER_FREIGABE_SCHLUESSEL)) {
+      vorhanden = true;
+      eintrag = snap.eintraege[REGELREGISTER_FREIGABE_SCHLUESSEL];
+    } else if (snap.schalter && typeof snap.schalter === "object" && !Array.isArray(snap.schalter)
+      && Object.prototype.hasOwnProperty.call(snap.schalter, REGELREGISTER_FREIGABE_SCHLUESSEL)) {
+      vorhanden = true;
+      eintrag = snap.schalter[REGELREGISTER_FREIGABE_SCHLUESSEL];
+    }
+    if (vorhanden) {
+      const rohWert = eintrag !== null && typeof eintrag === "object" && !Array.isArray(eintrag)
+        && Object.prototype.hasOwnProperty.call(eintrag, "wert")
+        ? eintrag.wert
+        : eintrag;
+      return Object.freeze({
+        wirksam: rohWert === true,
+        notAus: false,
+        quelle: "snapshot",
+      });
+    }
+  }
+  return Object.freeze({
+    wirksam: REGELREGISTER_WIRKSAM_STANDARD,
+    notAus: false,
+    quelle: "default",
+  });
+}
 export const MAX_IMPORT_BYTES = 128 * 1024;
 export const MAX_IMPORT_TIEFE = 12;
 export const MAX_IMPORT_KNOTEN = 2000;
@@ -2956,26 +3013,38 @@ export function felderOhneFundstelleAuflisten(regelwerk) {
 }
 
 /**
- * Technische Bereitschaftsprüfung für eine spätere Freigabe von `REGELREGISTER_WIRKSAM`.
- * Fail-closed: Solange `REGELREGISTER_WIRKSAM_STANDARD === false`, `ankerVorhanden !== true`,
- * Validierungsfehler, offene Pflegefelder oder fehlende Fundstellen vorliegen, bleibt
+ * Technische Bereitschaftsprüfung für die dynamische Freigabe von `REGELREGISTER_WIRKSAM`.
+ * Fail-closed: Ohne explizite Freigabe (oder bei aktivem Not-Aus), ohne `ankerVorhanden === true`,
+ * bei Validierungsfehlern, offenen Pflegefeldern oder fehlenden Fundstellen bleibt
  * `bereitZurAktivierung === false`. Keine node:*-Importe (client- und serverfähig).
  * @param {any} regelwerk
- * @param {{ regelregisterWirksam?: boolean, ankerVorhanden?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
+ * @param {{ regelregisterWirksam?: boolean, notAus?: boolean, ankerVorhanden?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
  */
 export function regelwerkFreigabeBereitschaft(regelwerk, {
-  regelregisterWirksam = REGELREGISTER_WIRKSAM_STANDARD,
+  regelregisterWirksam = undefined,
+  notAus = undefined,
   ankerVorhanden = false,
   stichtag = null,
   heute = null,
 } = {}) {
-  const wirksam = regelregisterWirksam === true;
+  const spiegel = regelregisterSpiegelStatus();
+  const notAusAktiv = notAus === true || spiegel.notAus === true;
+  const wirksam = notAusAktiv
+    ? false
+    : (regelregisterWirksam !== undefined ? regelregisterWirksam === true : spiegel.wirksam);
+  const freigabeQuelle = notAusAktiv
+    ? "notaus"
+    : (regelregisterWirksam !== undefined ? "explizit" : spiegel.quelle);
   const anker = ankerVorhanden === true;
-  const wirkung = regelwerkWirkungStatus(regelwerk, { regelregisterWirksam: wirksam, stichtag, heute });
+  const wirkung = regelwerkWirkungStatus(regelwerk, { regelregisterWirksam: wirksam, notAus: notAusAktiv, stichtag, heute });
   const val = validiereBranchenregelwerk(regelwerk);
   const felderOhneFundstelle = felderOhneFundstelleAuflisten(regelwerk);
   const blockierer = [];
-  if (!wirksam) blockierer.push("Zentrale Übernahme der Tarif- und Branchenregeln ist derzeit noch nicht freigegeben.");
+  if (notAusAktiv) {
+    blockierer.push("Zentrale Übernahme der Tarif- und Branchenregeln ist durch den aktiven Not-Aus gesperrt (noch nicht freigegeben).");
+  } else if (!wirksam) {
+    blockierer.push("Zentrale Übernahme der Tarif- und Branchenregeln ist derzeit noch nicht freigegeben.");
+  }
   if (!anker) blockierer.push("Unabhängige Prüfsicherung (Hash-Anker) des Regelregisters ist noch nicht eingerichtet.");
   if (!val.ok) blockierer.push(`Validierungsfehler vorhanden (${val.fehler.length}).`);
   if (wirkung.offeneFelder > 0) blockierer.push(`${wirkung.offeneFelder} Pflegefeld(er) stehen noch offen („noch zu pflegen“).`);
@@ -2989,6 +3058,8 @@ export function regelwerkFreigabeBereitschaft(regelwerk, {
   return {
     bereitZurAktivierung: blockierer.length === 0,
     regelregisterWirksam: wirksam,
+    notAusAktiv,
+    freigabeQuelle,
     compileTimeSperre: !wirksam,
     ankerVorhanden: anker,
     validierungOk: val.ok,
@@ -3002,14 +3073,26 @@ export function regelwerkFreigabeBereitschaft(regelwerk, {
 }
 
 /**
- * Bewertet die ehrliche Wirksamkeit eines Branchenregelwerks unter Berücksichtigung
- * des Regelregister-Schalters (`REGELREGISTER_WIRKSAM_STANDARD = false`),
- * des Grundgerüst-Status, der Stichtagsgeltung und offener `wert: null`-Felder.
+ * Bewertet die ehrliche Wirksamkeit eines Branchenregelwerks unter dynamischer
+ * Spiegelung des Regelregister-Freigabestatus (Fail-Closed-Standard `false`, Not-Aus
+ * erzwingt `false`), des Grundgerüst-Status, der Stichtagsgeltung und offener `wert: null`-Felder.
  * @param {any} regelwerk
- * @param {{ regelregisterWirksam?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
+ * @param {{ regelregisterWirksam?: boolean, notAus?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
  */
-export function regelwerkWirkungStatus(regelwerk, { regelregisterWirksam = REGELREGISTER_WIRKSAM_STANDARD, stichtag = null, heute = null } = {}) {
-  const wirksam = regelregisterWirksam === true;
+export function regelwerkWirkungStatus(regelwerk, {
+  regelregisterWirksam = undefined,
+  notAus = undefined,
+  stichtag = null,
+  heute = null,
+} = {}) {
+  const spiegel = regelregisterSpiegelStatus();
+  const notAusAktiv = notAus === true || spiegel.notAus === true;
+  const wirksam = notAusAktiv
+    ? false
+    : (regelregisterWirksam !== undefined ? regelregisterWirksam === true : spiegel.wirksam);
+  const freigabeQuelle = notAusAktiv
+    ? "notaus"
+    : (regelregisterWirksam !== undefined ? "explizit" : spiegel.quelle);
   const datum = typeof stichtag === "string" ? stichtag : (typeof heute === "string" ? heute : null);
   const geltung = regelwerkGeltungAmStichtag(regelwerk, datum);
   const grundgeruest = istRegelwerkGrundgeruest(regelwerk);
@@ -3017,17 +3100,21 @@ export function regelwerkWirkungStatus(regelwerk, { regelregisterWirksam = REGEL
   const val = validiereBranchenregelwerk(regelwerk);
   const darfProduktivAktivieren = wirksam && geltung.gueltig && !grundgeruest && offene === 0 && val.ok && regelwerk?.pruefstatus === "geprueft";
   const tarifWirkung = darfProduktivAktivieren ? "hinweis" : "keine";
-  const grund = !wirksam
-    ? "Die zentrale Regelprüfung für Tarif- und Branchenwerte ist derzeit noch nicht freigegeben: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unverändert unwirksam."
-    : !geltung.gueltig
-      ? geltung.grund
-      : grundgeruest || offene > 0
-        ? `Das Regelwerk ist ein unvollständiges Grundgerüst (${offene} offene Pflegefelder) und bleibt nicht produktiv wirksam.`
-        : !val.ok
-          ? "Das Regelwerk enthält Validierungsfehler und bleibt nicht produktiv wirksam."
-          : "Das Regelwerk ist vollständig gepflegt; tarifliche Regeln wirken rein hinweisgebend.";
+  const grund = notAusAktiv
+    ? "Der Not-Aus für zentrale Freigaben ist aktiv: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unverändert unwirksam."
+    : !wirksam
+      ? "Die zentrale Regelprüfung für Tarif- und Branchenwerte ist derzeit noch nicht freigegeben: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unverändert unwirksam."
+      : !geltung.gueltig
+        ? geltung.grund
+        : grundgeruest || offene > 0
+          ? `Das Regelwerk ist ein unvollständiges Grundgerüst (${offene} offene Pflegefelder) und bleibt nicht produktiv wirksam.`
+          : !val.ok
+            ? "Das Regelwerk enthält Validierungsfehler und bleibt nicht produktiv wirksam."
+            : "Das Regelwerk ist vollständig gepflegt; tarifliche Regeln wirken rein hinweisgebend.";
   return {
     regelregisterWirksam: wirksam,
+    notAusAktiv,
+    freigabeQuelle,
     grundgeruest,
     offeneFelder: offene,
     geltungStatus: geltung.status,
