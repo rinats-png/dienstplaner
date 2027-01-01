@@ -989,7 +989,9 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "oeffentlich_recherchierbar",
     wert: null,
-    hinweis: "§§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (01.01.2026, 01.01.2027, 01.07.2027), Anlage 3a Ärzte (01.08.2025, 01.06.2026; PDF S. 74), Anlage 4 Kinder- und Jugendhilfe (01.01.2026, 01.01.2027, 01.07.2027; PDF S. 79–80) und Anlage 11 sind aus der offiziellen korrigierten PDF-Ausgabe Stand 01.01.2027 (218 S., SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026) eingelesen. Offen bleiben ausschließlich eine künftige Folgetabelle zu Anlage 3a Ärzte nach Stand 01.06.2026, § 39 Buchst. e Vorwert vor 01.01.2027 sowie die künftige Entgeltrunde ab 01.01.2028 (nicht_oeffentlich_tarif).",
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
+    hinweis: "§§ 16, 18, 19, 28, 29, 33, 36, 38, 39, 40, Anlage 3 (01.01.2026, 01.01.2027, 01.07.2027), Anlage 3a Ärzte (01.08.2025, 01.06.2026; PDF S. 74), Anlage 4 Kinder- und Jugendhilfe (01.01.2026, 01.01.2027, 01.07.2027; PDF S. 79–80) und Anlage 11 sind aus der offiziellen korrigierten PDF-Ausgabe Stand 01.01.2027 (218 S., SHA-256 00858df6c27fe8916d642dbdf3ba23047a657479082ead57fffa6445285c02db; WP-Download-Manager-Slug lautet noch avr-bayern-stand-21-05-2026) eingelesen. Offen bleiben ausschließlich eine künftige Folgetabelle zu Anlage 3a Ärzte nach Stand 01.06.2026, § 39 Buchst. e Vorwert vor 01.01.2027 sowie die künftige Entgeltrunde ab 01.01.2028 (oeffentlich_recherchierbar / T7-Wiedervorlage).",
   },
   {
     dokument: "AVR Diakonie Mitteldeutschland (konsolidierte PDF-Broschüre inkl. §§ 9–9j, 20, 20a, Anlage 8 & 9)",
@@ -1003,6 +1005,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "verlagsurheberrecht",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "Öffentlich direkt verifiziert ist die Pressemitteilung vom 30.06.2025 (+3,0 % mind. 100 € ab 01.01.2026, +2,8 % ab 01.01.2027); die offizielle Mitteilung vom 07.06.2024 (https://www.diakonie-mitteldeutschland.de/deutliche-tarifverbesserungen-fuer-diakonie-mitarbeitende-beschlossen/) nennt zudem ab 01.01.2025 eine Erhöhung von 30 auf 31 Urlaubstage (ohne Abdruck von § 28a / 5-Tage-Woche / Zusatzurlaub). Konsolidierter AVR-Text unterliegt Verlagsurheberrecht (Hüthig Jehle Rehm GmbH) und ist nicht frei abrufbar.",
   },
   {
@@ -1017,6 +1021,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "Anlagen 2 & 2A (01.01.2026 bis mind. 30.06.2027) sowie § 30 Abs. 5 (Drs. 4/2025) sind vollständig verifiziert; Drs. 19/2026 (Anlage 1B/2B Pflege P3–P12) tritt erst mit der nächsten Entgelterhöhung, frühestens zum 01.07.2027, in Kraft.",
   },
   {
@@ -1031,6 +1037,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "Anlagen 2, 5, 8a, 9 und 10a (Drs. 5/2025, +4,0 % ab 01.01.2026 bis mind. 30.06.2027) sind verifiziert; Folgebeschlüsse nach 30.06.2027 liegen noch nicht vor.",
   },
   {
@@ -1045,6 +1053,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "Anlage 8 (Teile A & B inkl. 2027–2030 Staffeln) und Anlage 9 (01.01.2026–30.06.2027; West/Ost identisch) sind vollständig verifiziert; Anlage-9-Eurotabellen ab 01.07.2027 sind im Stand 2026-09-07 nicht enthalten.",
   },
   {
@@ -1059,6 +1069,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "§ 6 Abs. 4 Satz 1–4 BAT-KF (1100, document/6105: bezahlte Kurzpausen im Schichtbetrieb, 11 h Ruhezeit, max. 2×/Wo. auf 9 h bei 13-Wochen-Ausgleich; ARR 26.10.2016, KABl. 2016 S. 438), Anlage 4a (https://www.kirchenrecht-ekvw.de/document/7075, Ordnungsnr. 1100-4a, gültig ab 01.05.2026, ARR 28.05.2025), Anlage 5 (1100-5 ab 01.05.2026) und Anlage 6 (1100-6 inkl. KABl. 2026 I Nr. 34 S. 78–80 bis 2027) sind öffentlich HTTP 200 verifiziert; Folgeabschlüsse nach 31.03.2027 / 31.07.2027 offen.",
   },
   {
@@ -1073,6 +1085,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "regional_unterschiedlich",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "Verifiziert sind § 9 Abs. 1, § 9a Abs. 1–4, § 9e Abs. 4 (Nachtarbeit 21:00–06:00 Uhr), § 15 Abs. 4a inkl. Ergänzungstabelle 59116.pdf (EG 1–4, 2026–2027), § 20a Buchst. d und § 28b (gestrichen seit 01.01.2022). Die EG 1–4 Erfahrungsstufe-1-Werte in 59116.pdf (01.03.2026 & 01.09.2026) entsprechen AVR.DD Anlage 2 centgenau; mangels öffentlichem badischem Einwendungsregister gem. § 3 Abs. 2 AR-AVR und konsolidierter badischer Gesamtausgabe bleiben entgeltrunde, übrige § 20a, schichtzulagen, Anlage 8 und Urlaubs-Grunddauer fail-closed null.",
   },
   {
@@ -1087,6 +1101,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "Verifiziert sind §§ 6–8, 26 (30 → 31 AT ab 2027), 27, 39 Abs. 4 Buchst. c (31.03.2027), Ergänzungsbestimmung §§ 6–8 (60 € / 96 h), Anlage A (01.04.2025–31.03.2027), BT-K § 46 + Anlage G, BT-B §§ 45/46/49a + Anlage G (WP-Slugs lauten noch 2021-2022). Offen bleiben die Ruhezeitklausel (keine eigene Abweichung, § 5 ArbZG gilt) sowie künftige Dynamisierungsschritte nach 31.12.2026 / Folgetabellen nach 31.03.2027.",
   },
   {
@@ -1101,6 +1117,8 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     zugang: "teilweise_offen",
     p004Kategorie: "fachlich_bewusst_nicht_pauschal",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "Stundenentgelttabellen Abt. 1–5 (gedr. S. 68–81 / PDF S. 74–87; lt. PDF nicht Bestandteil des KTD, ohne Gewähr) sowie § 19-Urlaubsvorwert 2026 (30 AT, VKDN Newsletter 6-2026) sind verifiziert eingepflegt. Keine abweichende KTD-Ruhezeit im Manteltext (§ 5 ArbZG 11 h gilt); Werte ab 01.01.2028 offen.",
   },
   {
@@ -1112,9 +1130,11 @@ const OFFENE_DOKUMENTE = tiefFrieren([
     gueltigBis: null,
     region: "tv-dn-niedersachsen",
     epistemischerStatus: "offen",
-    zugang: "nicht_oeffentlich",
+    zugang: "teilweise_offen",
     p004Kategorie: "nicht_oeffentlich_tarif",
     wert: null,
+    sperrt: false,
+    statusEmpfehlung: "hinweis_kein_globaler_blocker",
     hinweis: "12. ÄTV (Manteltext §§ 8–18, 32, Anlage IV A/B, Entgeltsteigerungen sowie Stundenentgelttabellen Teil B IV Nr. 1a/1b, PDF S. 50–55) ist vollständig verifiziert eingepflegt. Künftige 13. ÄTV nach Laufzeitende 31.12.2027 liegt noch nicht vor (null).",
   },
 ]);

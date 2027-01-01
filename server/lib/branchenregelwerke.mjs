@@ -181,7 +181,50 @@ const ERLAUBTE_EINHEITEN = new Set([
   "uhrzeit",
   "boolean",
 ]);
-const ERLAUBTE_PRUEFSTATUS = new Set(["vorlaeufig", "geprueft"]);
+export const ERLAUBTE_PRUEFSTATUS = new Set(["vorlaeufig", "geprueft"]);
+export const TARIF_PARAMETER_STATUS = Object.freeze({
+  ZENTRAL_GEPRUEFT: "zentral_geprueft",
+  BETRIEBLICH_BESTAETIGT: "betrieblich_bestaetigt",
+  NICHT_ANWENDBAR: "nicht_anwendbar",
+  NOCH_UNGEKLAERT: "noch_ungeklaert",
+  ABGELAUFEN: "abgelaufen",
+  BEWUSST_NICHT_VEREINBART: "bewusst_nicht_vereinbart",
+});
+export const TARIF_PARAMETER_STATUS_LABEL = Object.freeze({
+  [TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT]: "Zentral geprüft",
+  [TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT]: "Betrieblich bestätigt",
+  [TARIF_PARAMETER_STATUS.NICHT_ANWENDBAR]: "Nicht anwendbar",
+  [TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT]: "Noch ungeklärt",
+  [TARIF_PARAMETER_STATUS.ABGELAUFEN]: "Abgelaufen",
+  [TARIF_PARAMETER_STATUS.BEWUSST_NICHT_VEREINBART]: "Bewusst nicht vereinbart",
+});
+export const REGELGRUPPEN = Object.freeze([
+  "zuschlaege",
+  "schichtKorridore",
+  "pausenUndRuhezeit",
+  "bereitschaftsdienstStufen",
+  "rufbereitschaft",
+  "ausgleich",
+  "qualifikationS34a",
+  "pflegePersonalbemessungS113c",
+]);
+export const AUSLAUF_HINWEIS_TAGE = 60;
+const ERLAUBTE_PARAMETER_STATUS = new Set(Object.values(TARIF_PARAMETER_STATUS));
+const REGELGRUPPEN_SET = new Set(REGELGRUPPEN);
+const ERLAUBTE_BESTAETIGT_ROLLEN = new Set(["leitung", "planer", "betriebsrat", "system", "tarifredaktion"]);
+const ERLAUBTE_MITBESTIMMUNG_STATUS = new Set(["nicht_erforderlich", "offen", "angehoert", "vereinbart", "dokumentiert"]);
+const ERLAUBTE_MITBESTIMMUNG_KEYS = new Set(["status", "grundlage", "fundstelle", "datum", "hinweis", "gremium"]);
+const ERLAUBTE_TARIFBINDUNG_DOKU_KEYS = new Set(["gebunden", "art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis", "tarifgebiet"]);
+const ERLAUBTE_TARIFBINDUNG_DOKU_ARTEN = new Set(["verbandstarif", "haustarif"]);
+const ERLAUBTE_HISTORIE_KEYS = new Set(["zeitpunkt", "aktion", "feld", "gruppe", "alterStatus", "neuerStatus", "rolle", "begruendung", "grundlage", "regelVersion"]);
+const MAX_BEGRUENDUNG_LAENGE = 500;
+const MAX_GRUNDLAGE_LAENGE = 240;
+const MAX_BESTAETIGT_DURCH_LAENGE = 80;
+const MAX_REGEL_VERSION_LAENGE = 64;
+const MAX_MANDANT_GELTUNG_LAENGE = 80;
+const MAX_AENDERUNGSHISTORIE = 50;
+const BESTAETIGT_DURCH_RE = /^[A-Za-z0-9._:-]{1,80}$/;
+const MANDANT_GELTUNG_RE = /^[A-Za-z0-9._:*,-]{1,80}$/;
 const GELTUNG_TEXTFELDER = Object.freeze([
   "tarifgebiet",
   "sparte",
@@ -231,6 +274,8 @@ const ERLAUBTE_REGELWERK_KEYS = new Set([
   "anlagenStruktur", "zuschlaege", "schichtKorridore", "pausenUndRuhezeit",
   "bereitschaftsdienstStufen", "rufbereitschaft", "ausgleich", "qualifikationS34a",
   "pflegePersonalbemessungS113c", "hinweise", "offeneFreigaben",
+  "betrieblichAktiviert", "aktivierteGruppen", "mitbestimmungsgrundlage",
+  "anwendbarkeitBestaetigt", "tarifbindung", "aenderungsHistorie",
 ]);
 const ERLAUBTE_GELTUNG_KEYS = new Set([
   "bundesland", "tarifgebiet", "sparte", "manteltarifvertrag",
@@ -242,6 +287,9 @@ const ERLAUBTE_FELD_KEYS = new Set([
   "wert", "einheit", "quelle", "hinweis", "fundstelle", "quellenUrl",
   "hart", "abschwaechbar", "gueltigAb", "gueltigBis", "pruefstatus",
   "bezeichnung", "aktiv", "zeitraumVon", "zeitraumBis", "kumulativMitNacht",
+  "parameterStatus", "begruendung", "grundlage", "bestaetigtDurch",
+  "bestaetigtRolle", "bestaetigtAm", "regelVersion", "mandantGeltung",
+  "aenderungsHistorie",
 ]);
 const ERLAUBTE_ZUSCHLAG_KEYS = new Set([
   "nacht", "sonntag", "feiertag", "heiligabend_silvester", "samstag",
@@ -363,6 +411,110 @@ const tagPlusEins = (t) => {
   const ms = Date.parse(`${t}T00:00:00Z`) + 86400000;
   return new Date(ms).toISOString().slice(0, 10);
 };
+const differenzTage = (vonTag, bisTag) => {
+  if (!tagGueltig(vonTag) || !tagGueltig(bisTag)) return null;
+  return Math.round((Date.parse(`${bisTag}T00:00:00Z`) - Date.parse(`${vonTag}T00:00:00Z`)) / 86400000);
+};
+const istExplizitParameterWert = (wert) => (
+  (typeof wert === "number" && Number.isFinite(wert))
+  || typeof wert === "boolean"
+  || (typeof wert === "string" && wert.trim().length > 0)
+);
+const hatGueltigeBegruendung = (text) => (
+  vollText(text)
+  && text.length <= MAX_BEGRUENDUNG_LAENGE
+  && !hatSteuerzeichen(text)
+  && !SKRIPT_RE.test(text)
+  && !enthaeltPersonenmerkmal(text)
+);
+const feldHatNachweis = (feld) => (
+  istObjekt(feld) && (vollText(feld.fundstelle) || vollText(feld.grundlage))
+);
+const mitbestimmungsgrundlageErfuellt = (mb) => {
+  if (!istObjekt(mb) || !ERLAUBTE_MITBESTIMMUNG_STATUS.has(mb.status)) return false;
+  if (mb.status === "offen") return false;
+  for (const k of ["grundlage", "fundstelle", "gremium", "hinweis"]) {
+    if (typeof mb[k] === "string" && enthaeltPersonenmerkmal(mb[k])) return false;
+  }
+  if (mb.status === "nicht_erforderlich") {
+    return vollText(mb.grundlage) || vollText(mb.hinweis);
+  }
+  return vollText(mb.grundlage) || vollText(mb.fundstelle);
+};
+const betrieblicheAktivierungVoraussetzungen = (rw) => (
+  istObjekt(rw)
+  && rw.betrieblichAktiviert === true
+  && rw.anwendbarkeitBestaetigt === true
+  && mitbestimmungsgrundlageErfuellt(rw.mitbestimmungsgrundlage)
+);
+
+/**
+ * Ermittelt den kanonischen 6-Zustands-Parameterstatus eines Regelwerksfelds.
+ * - Expliziter Zahlenwert `0` gilt als gesetzter Wert (nicht als fehlend).
+ * - `undefined`/`null`/fehlend ohne gültigen Ausschlussstatus bleibt strikt `noch_ungeklaert`.
+ * - `nicht_anwendbar` und `bewusst_nicht_vereinbart` erfordern dokumentierte `begruendung`
+ *   und sind für gesetzliche ArbZG-Grenzen ausgeschlossen.
+ * - `abgelaufen` greift für neue Zeiträume (`gueltigBis < stichtag`), niemals auf
+ *   historischen/abgeschlossenen Zeiträumen (`stichtag <= gueltigBis`).
+ * @param {any} feld
+ * @param {{ stichtag?: string | null }} [opt]
+ * @returns {"zentral_geprueft"|"betrieblich_bestaetigt"|"nicht_anwendbar"|"noch_ungeklaert"|"abgelaufen"|"bewusst_nicht_vereinbart"}
+ */
+export function ermittleParameterStatus(feld, { stichtag = null } = {}) {
+  if (!istObjekt(feld)) return TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+  const gueltigerStichtag = typeof stichtag === "string" && tagGueltig(stichtag) ? stichtag : null;
+
+  /* Gesetzliche ArbZG-Grenzen können weder ablaufen noch als nicht anwendbar markiert werden. */
+  if (feld.quelle === QUELLE_GESETZ) {
+    return istExplizitParameterWert(feld.wert)
+      ? TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT
+      : TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+  }
+
+  const rawParamStatus = typeof feld.parameterStatus === "string" && ERLAUBTE_PARAMETER_STATUS.has(feld.parameterStatus)
+    ? feld.parameterStatus
+    : null;
+  const hatGueltigBis = tagGueltig(feld.gueltigBis);
+
+  if (hatGueltigBis && gueltigerStichtag && feld.gueltigBis < gueltigerStichtag) {
+    return TARIF_PARAMETER_STATUS.ABGELAUFEN;
+  }
+  if (!gueltigerStichtag && (rawParamStatus === TARIF_PARAMETER_STATUS.ABGELAUFEN || feld.pruefstatus === "abgelaufen")) {
+    return TARIF_PARAMETER_STATUS.ABGELAUFEN;
+  }
+  if (gueltigerStichtag && !hatGueltigBis && (rawParamStatus === TARIF_PARAMETER_STATUS.ABGELAUFEN || feld.pruefstatus === "abgelaufen")) {
+    return TARIF_PARAMETER_STATUS.ABGELAUFEN;
+  }
+  if (feld.pruefstatus === "zurueckgezogen") {
+    return TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+  }
+
+  const hatWert = istExplizitParameterWert(feld.wert);
+  if (rawParamStatus === TARIF_PARAMETER_STATUS.NICHT_ANWENDBAR) {
+    return !hatWert && (feld.wert === null || feld.wert === undefined) && hatGueltigeBegruendung(feld.begruendung)
+      ? TARIF_PARAMETER_STATUS.NICHT_ANWENDBAR
+      : TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+  }
+  if (rawParamStatus === TARIF_PARAMETER_STATUS.BEWUSST_NICHT_VEREINBART) {
+    return !hatWert && (feld.wert === null || feld.wert === undefined) && hatGueltigeBegruendung(feld.begruendung)
+      ? TARIF_PARAMETER_STATUS.BEWUSST_NICHT_VEREINBART
+      : TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+  }
+
+  if (!hatWert) {
+    return TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+  }
+  if (rawParamStatus === TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT && feld.pruefstatus === "geprueft") {
+    return TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT;
+  }
+  if (rawParamStatus === TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT) {
+    return TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT;
+  }
+  if (rawParamStatus === null && feld.pruefstatus === "geprueft") {
+    return TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT;
+  }
+  return TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+}
 const regelwerkGueltigAb = (rw) => {
   if (!istObjekt(rw)) return null;
   const hatAb = rw.gueltigAb !== undefined;
@@ -1074,21 +1226,31 @@ const pebemAnhaltswerteOffen = (wert) => (
 /**
  * Prüft fail-closed, ob ein Branchenregelwerk noch ein Grundgerüst ist.
  * Liefert `true`, sobald `grundgeruest !== false`, `pruefstatus !== "geprueft"`,
- * noch offene Pflegefelder (`wert: null`) existieren oder ein eingetragener
- * betrieblicher Zuschlag keine Fundstelle nennt.
+ * noch ungeklärte Pflegefelder (`noch_ungeklaert`) existieren oder ein eingetragener
+ * betrieblicher Zuschlag ohne Fundstelle/Grundlage vorliegt.
+ * Gültige `nicht_anwendbar`- und `bewusst_nicht_vereinbart`-Felder mit Begründung
+ * (nicht gesetzlich) zählen nicht als offene Lücke.
  * @param {any} regelwerk
+ * @param {{ stichtag?: string | null, heute?: string | null }} [opt]
  */
-export function istRegelwerkGrundgeruest(regelwerk) {
+export function istRegelwerkGrundgeruest(regelwerk, opt = {}) {
   if (!istObjekt(regelwerk)) return true;
   if (regelwerk.grundgeruest === true) return true;
   if (regelwerk.grundgeruest !== undefined && typeof regelwerk.grundgeruest !== "boolean") return true;
   if (regelwerk.pruefstatus !== "geprueft") return true;
   if (Array.isArray(regelwerk.offeneFreigaben) && regelwerk.offeneFreigaben.length > 0) return true;
-  if (offenePflegefelderZaehlen(regelwerk).anzahl > 0) return true;
+  if (offenePflegefelderZaehlen(regelwerk, opt).anzahl > 0) return true;
+  const datum = istObjekt(opt) && typeof opt.stichtag === "string"
+    ? opt.stichtag
+    : (istObjekt(opt) && typeof opt.heute === "string" ? opt.heute : null);
   if (istObjekt(regelwerk.zuschlaege)) {
     for (const z of Object.values(regelwerk.zuschlaege)) {
       if (!istObjekt(z)) return true;
-      if (z.wert === null || (z.quelle === QUELLE_BETRIEBLICH && !vollText(z.fundstelle))) return true;
+      const pStatus = ermittleParameterStatus(z, { stichtag: datum });
+      if (pStatus === TARIF_PARAMETER_STATUS.NICHT_ANWENDBAR || pStatus === TARIF_PARAMETER_STATUS.BEWUSST_NICHT_VEREINBART) {
+        continue;
+      }
+      if (z.wert === null || (z.quelle === QUELLE_BETRIEBLICH && !feldHatNachweis(z))) return true;
     }
   }
   const pb = regelwerk.pflegePersonalbemessungS113c;
@@ -1098,45 +1260,392 @@ export function istRegelwerkGrundgeruest(regelwerk) {
   return false;
 }
 
-/** Zählt und listet alle Felder mit `wert === null && quelle === "betrieblich_zu_pflegen"`. */
-export function offenePflegefelderZaehlen(regelwerk) {
+function leereStatusZaehler() {
+  return {
+    [TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT]: 0,
+    [TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT]: 0,
+    [TARIF_PARAMETER_STATUS.NICHT_ANWENDBAR]: 0,
+    [TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT]: 0,
+    [TARIF_PARAMETER_STATUS.ABGELAUFEN]: 0,
+    [TARIF_PARAMETER_STATUS.BEWUSST_NICHT_VEREINBART]: 0,
+  };
+}
+
+function leereGruppenBilanz(gruppe, vorhanden, anwendbar) {
+  return {
+    gruppe,
+    vorhanden,
+    anwendbar,
+    gesamtFelder: 0,
+    gesetzlicheFelder: 0,
+    bestaetigteFelder: 0,
+    offen: 0,
+    offeneFelder: [],
+    nichtAnwendbar: 0,
+    bewusstNichtVereinbart: 0,
+    abgelaufen: 0,
+    auslaufHinweise: [],
+    unbestaetigteWerte: [],
+    felderOhneFundstelle: [],
+    kopplungsFehler: [],
+    aktivierbar: false,
+    status: !vorhanden || !anwendbar ? "nicht_anwendbar" : "gesperrt",
+    blockierer: [],
+  };
+}
+
+/**
+ * Zählt und kategorisiert alle Parameterfelder nach dem 6-Zustands-Modell sowie
+ * unabhängig je Regelgruppe (`REGELGRUPPEN`). Rückwärtskompatibel: `.anzahl` und
+ * `.felder` liefern weiterhin alle offenen (`noch_ungeklaert`, `wert: null`) Felder.
+ * Gültige `nicht_anwendbar`-/`bewusst_nicht_vereinbart`-Einträge (mit Begründung,
+ * nicht gesetzlich) sowie expliziter Zahlenwert `0` zählen nicht als offene Lücke.
+ * @param {any} regelwerk
+ * @param {{ stichtag?: string | null, heute?: string | null }} [opt]
+ */
+export function offenePflegefelderZaehlen(regelwerk, opt = {}) {
   const offen = [];
-  if (!istObjekt(regelwerk)) return { anzahl: 0, felder: offen };
-  const pruefeGruppe = (pfadPraefix, gruppe) => {
-    if (!istObjekt(gruppe)) return;
-    for (const [k, f] of Object.entries(gruppe)) {
-      if (istObjekt(f) && "wert" in f && "quelle" in f && f.wert === null && f.quelle === QUELLE_BETRIEBLICH) {
-        offen.push({ pfad: `${pfadPraefix}.${k}`, schluessel: k, einheit: f.einheit || null, hinweis: f.hinweis || "" });
-      }
+  const nichtAnwendbar = [];
+  const bewusstNichtVereinbart = [];
+  const abgelaufeneFelder = [];
+  const auslaufHinweise = [];
+  const nachStatus = leereStatusZaehler();
+  const gruppenStatus = {};
+  for (const g of REGELGRUPPEN) {
+    gruppenStatus[g] = leereGruppenBilanz(g, false, false);
+  }
+  if (!istObjekt(regelwerk)) {
+    return {
+      anzahl: 0,
+      felder: offen,
+      nichtAnwendbar,
+      nichtAnwendbarAnzahl: 0,
+      bewusstNichtVereinbart,
+      bewusstNichtVereinbartAnzahl: 0,
+      abgelaufeneFelder,
+      abgelaufeneAnzahl: 0,
+      auslaufHinweise,
+      auslaufHinweiseAnzahl: 0,
+      nachStatus,
+      gruppenStatus,
+      aktivierbareGruppen: [],
+      gesperrteGruppen: [],
+      teilfreigabeMoeglich: false,
+    };
+  }
+  const rohDatum = istObjekt(opt) && typeof opt.stichtag === "string"
+    ? opt.stichtag
+    : (istObjekt(opt) && typeof opt.heute === "string" ? opt.heute : null);
+  const datum = rohDatum && tagGueltig(rohDatum) ? rohDatum : null;
+
+  const pruefeAblaufHinweis = (pfad, schluessel, gruppe, gueltigBis, bilanz) => {
+    if (!datum || !tagGueltig(gueltigBis)) return;
+    const restTage = differenzTage(datum, gueltigBis);
+    if (restTage !== null && restTage >= 0 && restTage <= AUSLAUF_HINWEIS_TAGE) {
+      const hinweisObj = { pfad, schluessel, gruppe, gueltigBis, stichtag: datum, restTage };
+      auslaufHinweise.push(hinweisObj);
+      if (bilanz) bilanz.auslaufHinweise.push(hinweisObj);
     }
   };
-  pruefeGruppe("zuschlaege", regelwerk.zuschlaege);
-  pruefeGruppe("schichtKorridore", regelwerk.schichtKorridore);
-  pruefeGruppe("pausenUndRuhezeit", regelwerk.pausenUndRuhezeit);
-  pruefeGruppe("rufbereitschaft", regelwerk.rufbereitschaft);
-  pruefeGruppe("ausgleich", regelwerk.ausgleich);
-  if (Array.isArray(regelwerk.bereitschaftsdienstStufen)) {
+
+  const erfasseFeld = (gruppenName, pfadPraefix, k, f) => {
+    if (!istObjekt(f) || !("wert" in f) || !("quelle" in f)) return;
+    const bilanz = gruppenStatus[gruppenName];
+    const pfad = `${pfadPraefix}.${k}`;
+    const pStatus = ermittleParameterStatus(f, { stichtag: datum });
+    nachStatus[pStatus] += 1;
+    bilanz.gesamtFelder += 1;
+    if (f.quelle === QUELLE_GESETZ) {
+      bilanz.gesetzlicheFelder += 1;
+      if (pStatus === TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT) {
+        bilanz.bestaetigteFelder += 1;
+      } else {
+        bilanz.kopplungsFehler.push(`${pfad}: Gesetzliche ArbZG-Grenze ist unvollständig oder ungültig.`);
+      }
+      return;
+    }
+    if (pStatus === TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT || pStatus === TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT) {
+      bilanz.bestaetigteFelder += 1;
+      if (f.quelle === QUELLE_BETRIEBLICH && !feldHatNachweis(f)) {
+        bilanz.felderOhneFundstelle.push(pfad);
+      }
+      pruefeAblaufHinweis(pfad, k, gruppenName, f.gueltigBis, bilanz);
+      return;
+    }
+    if (pStatus === TARIF_PARAMETER_STATUS.NICHT_ANWENDBAR) {
+      bilanz.nichtAnwendbar += 1;
+      nichtAnwendbar.push({ pfad, schluessel: k, gruppe: gruppenName, einheit: f.einheit || null, begruendung: f.begruendung });
+      pruefeAblaufHinweis(pfad, k, gruppenName, f.gueltigBis, bilanz);
+      return;
+    }
+    if (pStatus === TARIF_PARAMETER_STATUS.BEWUSST_NICHT_VEREINBART) {
+      bilanz.bewusstNichtVereinbart += 1;
+      bewusstNichtVereinbart.push({ pfad, schluessel: k, gruppe: gruppenName, einheit: f.einheit || null, begruendung: f.begruendung });
+      pruefeAblaufHinweis(pfad, k, gruppenName, f.gueltigBis, bilanz);
+      return;
+    }
+    if (pStatus === TARIF_PARAMETER_STATUS.ABGELAUFEN) {
+      const tageAbgelaufen = datum && tagGueltig(f.gueltigBis) ? differenzTage(f.gueltigBis, datum) : null;
+      bilanz.abgelaufen += 1;
+      abgelaufeneFelder.push({ pfad, schluessel: k, gruppe: gruppenName, gueltigBis: tagGueltig(f.gueltigBis) ? f.gueltigBis : null, stichtag: datum, tageAbgelaufen });
+      return;
+    }
+    /* NOCH_UNGEKLAERT */
+    if (!istExplizitParameterWert(f.wert)) {
+      if (f.quelle === QUELLE_BETRIEBLICH || f.wert === null || f.wert === undefined) {
+        const eintrag = { pfad, schluessel: k, gruppe: gruppenName, einheit: f.einheit || null, hinweis: f.hinweis || "", parameterStatus: TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT };
+        offen.push(eintrag);
+        bilanz.offen += 1;
+        bilanz.offeneFelder.push(pfad);
+      }
+    } else {
+      bilanz.unbestaetigteWerte.push(pfad);
+      if (f.quelle === QUELLE_BETRIEBLICH && !feldHatNachweis(f)) {
+        bilanz.felderOhneFundstelle.push(pfad);
+      }
+      pruefeAblaufHinweis(pfad, k, gruppenName, f.gueltigBis, bilanz);
+    }
+  };
+
+  const pruefeGruppe = (gruppenName, pfadPraefix, gruppe) => {
+    if (!istObjekt(gruppe)) return;
+    const keys = Object.keys(gruppe);
+    if (keys.length > 0) {
+      gruppenStatus[gruppenName].vorhanden = true;
+      gruppenStatus[gruppenName].anwendbar = true;
+    }
+    for (const [k, f] of Object.entries(gruppe)) {
+      erfasseFeld(gruppenName, pfadPraefix, k, f);
+    }
+  };
+
+  pruefeGruppe("zuschlaege", "zuschlaege", regelwerk.zuschlaege);
+  pruefeGruppe("schichtKorridore", "schichtKorridore", regelwerk.schichtKorridore);
+  pruefeGruppe("pausenUndRuhezeit", "pausenUndRuhezeit", regelwerk.pausenUndRuhezeit);
+  pruefeGruppe("rufbereitschaft", "rufbereitschaft", regelwerk.rufbereitschaft);
+  pruefeGruppe("ausgleich", "ausgleich", regelwerk.ausgleich);
+
+  if (Array.isArray(regelwerk.bereitschaftsdienstStufen) && regelwerk.bereitschaftsdienstStufen.length > 0) {
+    gruppenStatus.bereitschaftsdienstStufen.vorhanden = true;
+    gruppenStatus.bereitschaftsdienstStufen.anwendbar = true;
+    const bereiche = [];
+    let vorherFaktor = null;
     for (const s of regelwerk.bereitschaftsdienstStufen) {
       if (!istObjekt(s)) continue;
-      pruefeGruppe(`bereitschaftsdienstStufen.${String(s.stufe || "?")}`, s);
+      const praefix = `bereitschaftsdienstStufen.${String(s.stufe || "?")}`;
+      for (const [k, f] of Object.entries(s)) {
+        erfasseFeld("bereitschaftsdienstStufen", praefix, k, f);
+      }
+      const von = s.einsatzanteilVonProzent?.wert;
+      const bis = s.einsatzanteilBisProzent?.wert;
+      const fak = s.bewertungsFaktor?.wert;
+      const hatVon = typeof von === "number" && Number.isFinite(von);
+      const hatBis = typeof bis === "number" && Number.isFinite(bis);
+      if (hatVon !== hatBis) {
+        gruppenStatus.bereitschaftsdienstStufen.kopplungsFehler.push(`${praefix}: Einsatzanteil-Unter- und Obergrenze müssen gemeinsam gepflegt werden.`);
+      } else if (hatVon && hatBis) {
+        if (von > bis) {
+          gruppenStatus.bereitschaftsdienstStufen.kopplungsFehler.push(`${praefix}: Einsatzanteil-Untergrenze (${von} %) überschreitet Obergrenze (${bis} %).`);
+        }
+        for (const b of bereiche) {
+          if (von < b.bis && b.von < bis) {
+            gruppenStatus.bereitschaftsdienstStufen.kopplungsFehler.push(`${praefix}: Überlappung mit Stufe ${b.stufe}.`);
+          }
+        }
+        bereiche.push({ stufe: s.stufe, von, bis });
+      }
+      if (typeof fak === "number" && Number.isFinite(fak)) {
+        if (vorherFaktor !== null && fak < vorherFaktor) {
+          gruppenStatus.bereitschaftsdienstStufen.kopplungsFehler.push(`${praefix}: Bewertungsfaktor (${fak}) liegt unter der vorherigen Stufe (${vorherFaktor}).`);
+        }
+        vorherFaktor = fak;
+      }
     }
   }
+
   if (istObjekt(regelwerk.qualifikationS34a) && istObjekt(regelwerk.qualifikationS34a.pruefungAktivieren)) {
-    const f = regelwerk.qualifikationS34a.pruefungAktivieren;
-    if (f.wert === null && f.quelle === QUELLE_BETRIEBLICH) {
-      offen.push({ pfad: "qualifikationS34a.pruefungAktivieren", schluessel: "pruefungAktivieren", einheit: f.einheit || "boolean", hinweis: f.hinweis || "" });
-    }
+    gruppenStatus.qualifikationS34a.vorhanden = true;
+    gruppenStatus.qualifikationS34a.anwendbar = true;
+    erfasseFeld("qualifikationS34a", "qualifikationS34a", "pruefungAktivieren", regelwerk.qualifikationS34a.pruefungAktivieren);
   }
+
   const pb = regelwerk.pflegePersonalbemessungS113c;
-  if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
-    if (pebemAnhaltswerteOffen(pb.anhaltswerte)) {
-      offen.push({ pfad: "pflegePersonalbemessungS113c.anhaltswerte", schluessel: "anhaltswerte", einheit: "faktor", hinweis: pb.hinweis || "" });
-    }
-    if (pb.fachkraftAnteilZiel === null) {
-      offen.push({ pfad: "pflegePersonalbemessungS113c.fachkraftAnteilZiel", schluessel: "fachkraftAnteilZiel", einheit: "faktor", hinweis: pb.hinweis || "" });
+  if (istObjekt(pb)) {
+    const pbBilanz = gruppenStatus.pflegePersonalbemessungS113c;
+    pbBilanz.vorhanden = true;
+    const pbAnwendbar = pb.anwendbar !== false && pb.versorgungsform !== "ambulant";
+    pbBilanz.anwendbar = pbAnwendbar;
+    if (pbAnwendbar) {
+      const pbAbgelaufen = datum && tagGueltig(pb.gueltigBis) && pb.gueltigBis < datum;
+      if (pbAbgelaufen) {
+        const tageAbgelaufen = differenzTage(pb.gueltigBis, datum);
+        pbBilanz.abgelaufen += 1;
+        nachStatus[TARIF_PARAMETER_STATUS.ABGELAUFEN] += 1;
+        abgelaufeneFelder.push({
+          pfad: "pflegePersonalbemessungS113c",
+          schluessel: "pflegePersonalbemessungS113c",
+          gruppe: "pflegePersonalbemessungS113c",
+          gueltigBis: pb.gueltigBis,
+          stichtag: datum,
+          tageAbgelaufen,
+        });
+      } else {
+        pruefeAblaufHinweis("pflegePersonalbemessungS113c", "pflegePersonalbemessungS113c", "pflegePersonalbemessungS113c", pb.gueltigBis, pbBilanz);
+      }
+      pbBilanz.gesamtFelder += 2;
+      const anhaltsOffen = pebemAnhaltswerteOffen(pb.anhaltswerte);
+      if (anhaltsOffen) {
+        offen.push({ pfad: "pflegePersonalbemessungS113c.anhaltswerte", schluessel: "anhaltswerte", gruppe: "pflegePersonalbemessungS113c", einheit: "faktor", hinweis: pb.hinweis || "", parameterStatus: TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT });
+        pbBilanz.offen += 1;
+        pbBilanz.offeneFelder.push("pflegePersonalbemessungS113c.anhaltswerte");
+        nachStatus[TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT] += 1;
+      } else if (pb.pruefstatus === "geprueft") {
+        pbBilanz.bestaetigteFelder += 1;
+        if (!pbAbgelaufen) nachStatus[TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT] += 1;
+      } else {
+        pbBilanz.unbestaetigteWerte.push("pflegePersonalbemessungS113c.anhaltswerte");
+        nachStatus[TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT] += 1;
+      }
+      if (pb.fachkraftAnteilZiel === null || pb.fachkraftAnteilZiel === undefined) {
+        offen.push({ pfad: "pflegePersonalbemessungS113c.fachkraftAnteilZiel", schluessel: "fachkraftAnteilZiel", gruppe: "pflegePersonalbemessungS113c", einheit: "faktor", hinweis: pb.hinweis || "", parameterStatus: TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT });
+        pbBilanz.offen += 1;
+        pbBilanz.offeneFelder.push("pflegePersonalbemessungS113c.fachkraftAnteilZiel");
+        nachStatus[TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT] += 1;
+      } else if (typeof pb.fachkraftAnteilZiel === "number" && Number.isFinite(pb.fachkraftAnteilZiel) && pb.pruefstatus === "geprueft") {
+        pbBilanz.bestaetigteFelder += 1;
+        if (!pbAbgelaufen) nachStatus[TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT] += 1;
+      } else {
+        pbBilanz.unbestaetigteWerte.push("pflegePersonalbemessungS113c.fachkraftAnteilZiel");
+        nachStatus[TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT] += 1;
+      }
+      if ((!anhaltsOffen || (typeof pb.fachkraftAnteilZiel === "number" && Number.isFinite(pb.fachkraftAnteilZiel)))
+        && (!pb.versorgungsform || pb.versorgungsform === "vollstationaer")) {
+        if (!vollText(pb.fundstelle) || pb.fundstelle === PEBEM_STANDARD_VERSIONEN[0].fundstelle) {
+          pbBilanz.felderOhneFundstelle.push("pflegePersonalbemessungS113c.fundstelle");
+        }
+        if (!tagGueltig(pb.stand)) {
+          pbBilanz.felderOhneFundstelle.push("pflegePersonalbemessungS113c.stand");
+        }
+      }
     }
   }
-  return { anzahl: offen.length, felder: offen };
+
+  /* Gekoppelte Pflichtabhängigkeiten innerhalb jeder Gruppe (keine gruppenübergreifende Sperre!) */
+  if (istObjekt(regelwerk.zuschlaege)) {
+    const zBilanz = gruppenStatus.zuschlaege;
+    for (const [k, z] of Object.entries(regelwerk.zuschlaege)) {
+      if (!istObjekt(z)) continue;
+      const hatVon = typeof z.zeitraumVon === "string";
+      const hatBis = typeof z.zeitraumBis === "string";
+      if (hatVon !== hatBis) {
+        zBilanz.kopplungsFehler.push(`zuschlaege.${k}: zeitraumVon und zeitraumBis müssen gemeinsam gesetzt sein.`);
+      } else if (hatVon && z.zeitraumVon === z.zeitraumBis) {
+        zBilanz.kopplungsFehler.push(`zuschlaege.${k}: zeitraumVon und zeitraumBis dürfen nicht identisch sein.`);
+      }
+      if (z.aktiv === true && !istExplizitParameterWert(z.wert)) {
+        zBilanz.kopplungsFehler.push(`zuschlaege.${k}: Darf ohne Wert nicht aktiviert sein.`);
+      }
+    }
+  }
+  if (istObjekt(regelwerk.schichtKorridore)) {
+    const sk = regelwerk.schichtKorridore;
+    const skBilanz = gruppenStatus.schichtKorridore;
+    const nVon = sk.nachtfensterVon?.wert;
+    const nBis = sk.nachtfensterBis?.wert;
+    const hatNVon = typeof nVon === "string" && nVon.trim().length > 0;
+    const hatNBis = typeof nBis === "string" && nBis.trim().length > 0;
+    if (hatNVon !== hatNBis) {
+      skBilanz.kopplungsFehler.push("schichtKorridore: nachtfensterVon und nachtfensterBis müssen gemeinsam gepflegt sein.");
+    } else if (hatNVon && hatNBis && nVon === nBis) {
+      skBilanz.kopplungsFehler.push("schichtKorridore: nachtfensterVon und nachtfensterBis dürfen nicht identisch sein.");
+    }
+    const minS = sk.minSchichtStunden?.wert;
+    const maxS = sk.betrieblichMaxSchichtStunden?.wert;
+    if (typeof minS === "number" && typeof maxS === "number" && minS > maxS) {
+      skBilanz.kopplungsFehler.push(`schichtKorridore: minSchichtStunden (${minS} h) überschreitet betrieblichMaxSchichtStunden (${maxS} h).`);
+    }
+    if (typeof maxS === "number" && maxS > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
+      skBilanz.kopplungsFehler.push(`schichtKorridore: betrieblichMaxSchichtStunden (${maxS} h) überschreitet ArbZG § 3 (${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h).`);
+    }
+    if (typeof minS === "number" && minS > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
+      skBilanz.kopplungsFehler.push(`schichtKorridore: minSchichtStunden (${minS} h) überschreitet ArbZG § 3 (${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h).`);
+    }
+  }
+  if (istObjekt(regelwerk.pausenUndRuhezeit)) {
+    const pr = regelwerk.pausenUndRuhezeit;
+    const prBilanz = gruppenStatus.pausenUndRuhezeit;
+    const bp6 = pr.betrieblichePauseAb6hMinuten?.wert;
+    const bp9 = pr.betrieblichePauseAb9hMinuten?.wert;
+    const bRuhe = pr.betrieblicheRuhezeitStunden?.wert;
+    if (typeof bp6 === "number" && bp6 < ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten) {
+      prBilanz.kopplungsFehler.push(`pausenUndRuhezeit: betrieblichePauseAb6hMinuten (${bp6} min) unterschreitet ArbZG § 4.`);
+    }
+    if (typeof bp9 === "number" && bp9 < ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten) {
+      prBilanz.kopplungsFehler.push(`pausenUndRuhezeit: betrieblichePauseAb9hMinuten (${bp9} min) unterschreitet ArbZG § 4.`);
+    }
+    if (typeof bp6 === "number" && typeof bp9 === "number" && bp9 < bp6) {
+      prBilanz.kopplungsFehler.push(`pausenUndRuhezeit: Pause ab 9 h (${bp9} min) ist kürzer als Pause ab 6 h (${bp6} min).`);
+    }
+    if (typeof bRuhe === "number" && bRuhe < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden) {
+      prBilanz.kopplungsFehler.push(`pausenUndRuhezeit: betrieblicheRuhezeitStunden (${bRuhe} h) unterschreitet ArbZG § 5.`);
+    }
+  }
+  if (istObjekt(regelwerk.rufbereitschaft)) {
+    const rbRuhe = regelwerk.rufbereitschaft.ruhezeitNachEinsatzStunden?.wert;
+    if (typeof rbRuhe === "number" && rbRuhe < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden) {
+      gruppenStatus.rufbereitschaft.kopplungsFehler.push(`rufbereitschaft: ruhezeitNachEinsatzStunden (${rbRuhe} h) unterschreitet ArbZG § 5.`);
+    }
+  }
+
+  /* Regelwerk-Gesamt-Ablaufhinweis (≤ 60 Tage vor Stichtag) */
+  pruefeAblaufHinweis("gueltigBis", "gueltigBis", null, regelwerkGueltigBis(regelwerk), null);
+
+  const aktivierbareGruppen = [];
+  const gesperrteGruppen = [];
+  for (const g of REGELGRUPPEN) {
+    const b = gruppenStatus[g];
+    if (!b.vorhanden || !b.anwendbar) {
+      b.status = "nicht_anwendbar";
+      b.aktivierbar = false;
+      continue;
+    }
+    if (b.offen > 0) b.blockierer.push(`${b.offen} ungeklärte(s) Feld(er)`);
+    if (b.abgelaufen > 0) b.blockierer.push(`${b.abgelaufen} abgelaufene(s) Feld(er)`);
+    if (b.unbestaetigteWerte.length > 0) b.blockierer.push(`${b.unbestaetigteWerte.length} Wert(e) ohne Bestätigung`);
+    if (b.felderOhneFundstelle.length > 0) b.blockierer.push(`${b.felderOhneFundstelle.length} Wert(e) ohne Fundstelle/Grundlage`);
+    for (const kf of b.kopplungsFehler) b.blockierer.push(kf);
+
+    if (b.blockierer.length > 0) {
+      b.status = "gesperrt";
+      b.aktivierbar = false;
+      gesperrteGruppen.push(g);
+    } else if (b.bestaetigteFelder > 0) {
+      b.status = "aktivierbar";
+      b.aktivierbar = true;
+      aktivierbareGruppen.push(g);
+    } else {
+      b.status = "nicht_anwendbar";
+      b.aktivierbar = false;
+    }
+  }
+
+  return {
+    anzahl: offen.length,
+    felder: offen,
+    nichtAnwendbar,
+    nichtAnwendbarAnzahl: nichtAnwendbar.length,
+    bewusstNichtVereinbart,
+    bewusstNichtVereinbartAnzahl: bewusstNichtVereinbart.length,
+    abgelaufeneFelder,
+    abgelaufeneAnzahl: abgelaufeneFelder.length,
+    auslaufHinweise,
+    auslaufHinweiseAnzahl: auslaufHinweise.length,
+    nachStatus,
+    gruppenStatus,
+    aktivierbareGruppen,
+    gesperrteGruppen,
+    teilfreigabeMoeglich: aktivierbareGruppen.length > 0 && gesperrteGruppen.length > 0,
+  };
 }
 
 /** Prüft rekursiv auf verbotene Schlüssel, maximale Tiefe und Knotenzahl (Schutz gegen Schad-JSON). */
@@ -1241,6 +1750,82 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   if (tagGueltig(feld.gueltigAb) && tagGueltig(feld.gueltigBis) && feld.gueltigBis < feld.gueltigAb) {
     fehler.push(`${pfad}.gueltigBis liegt vor gueltigAb.`);
   }
+  if (feld.parameterStatus !== undefined && feld.parameterStatus !== null) {
+    if (!ERLAUBTE_PARAMETER_STATUS.has(feld.parameterStatus)) {
+      fehler.push(`${pfad}.parameterStatus „${String(feld.parameterStatus)}“ ist ungültig.`);
+    } else if (gesetzErlaubt && feld.quelle === QUELLE_GESETZ && feld.parameterStatus !== TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT) {
+      fehler.push(`${pfad}: Gesetzliche ArbZG-Grenze darf nicht parameterStatus „${feld.parameterStatus}“ tragen.`);
+    } else if (feld.parameterStatus === TARIF_PARAMETER_STATUS.NICHT_ANWENDBAR || feld.parameterStatus === TARIF_PARAMETER_STATUS.BEWUSST_NICHT_VEREINBART) {
+      if (feld.quelle === QUELLE_GESETZ || feld.hart === true || feld.abschwaechbar === false) {
+        fehler.push(`${pfad}: Gesetzliche Pflichtregel darf nicht als „${feld.parameterStatus}“ eingestuft werden.`);
+      }
+      if (!hatGueltigeBegruendung(feld.begruendung)) {
+        fehler.push(`${pfad}: Für parameterStatus „${feld.parameterStatus}“ ist eine dokumentierte begruendung (ohne Steuerzeichen/Skript/Personenmerkmale) Pflicht.`);
+      }
+      if (feld.wert !== null && feld.wert !== undefined) {
+        fehler.push(`${pfad}: Feld mit parameterStatus „${feld.parameterStatus}“ darf keinen gesetzten wert tragen.`);
+      }
+      if (feld.aktiv === true) {
+        fehler.push(`${pfad}: Feld mit parameterStatus „${feld.parameterStatus}“ darf nicht aktiviert sein.`);
+      }
+    } else if (feld.parameterStatus === TARIF_PARAMETER_STATUS.BETRIEBLICH_BESTAETIGT) {
+      if (!istExplizitParameterWert(feld.wert)) {
+        fehler.push(`${pfad}: parameterStatus „betrieblich_bestaetigt“ erfordert einen expliziten wert (auch 0 ist zulässig, null nicht).`);
+      }
+    } else if (feld.parameterStatus === TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT && !gesetzErlaubt) {
+      if (!istExplizitParameterWert(feld.wert)) {
+        fehler.push(`${pfad}: parameterStatus „zentral_geprueft“ erfordert einen expliziten wert.`);
+      } else if (feld.pruefstatus !== "geprueft") {
+        fehler.push(`${pfad}: parameterStatus „zentral_geprueft“ erfordert pruefstatus „geprueft“.`);
+      }
+    }
+  }
+  if (feld.begruendung !== undefined && feld.begruendung !== null) {
+    if (typeof feld.begruendung !== "string" || feld.begruendung.length > MAX_BEGRUENDUNG_LAENGE) {
+      fehler.push(`${pfad}.begruendung muss Text bis ${MAX_BEGRUENDUNG_LAENGE} Zeichen oder null sein.`);
+    } else if (enthaeltPersonenmerkmal(feld.begruendung)) {
+      fehler.push(`${pfad}.begruendung darf kein Personenmerkmal nennen.`);
+    }
+  }
+  if (feld.grundlage !== undefined && feld.grundlage !== null) {
+    if (typeof feld.grundlage !== "string" || feld.grundlage.length > MAX_GRUNDLAGE_LAENGE) {
+      fehler.push(`${pfad}.grundlage muss Text bis ${MAX_GRUNDLAGE_LAENGE} Zeichen oder null sein.`);
+    } else if (enthaeltPersonenmerkmal(feld.grundlage)) {
+      fehler.push(`${pfad}.grundlage darf kein Personenmerkmal nennen.`);
+    }
+  }
+  if (feld.bestaetigtDurch !== undefined && feld.bestaetigtDurch !== null) {
+    if (typeof feld.bestaetigtDurch !== "string" || feld.bestaetigtDurch.length > MAX_BESTAETIGT_DURCH_LAENGE || !BESTAETIGT_DURCH_RE.test(feld.bestaetigtDurch)) {
+      fehler.push(`${pfad}.bestaetigtDurch muss eine technische Kennung (1–${MAX_BESTAETIGT_DURCH_LAENGE} Zeichen ohne Leerzeichen) oder null sein.`);
+    } else if (enthaeltPersonenmerkmal(feld.bestaetigtDurch)) {
+      fehler.push(`${pfad}.bestaetigtDurch darf kein Personenmerkmal nennen.`);
+    }
+  }
+  if (feld.bestaetigtRolle !== undefined && feld.bestaetigtRolle !== null) {
+    if (typeof feld.bestaetigtRolle !== "string" || !ERLAUBTE_BESTAETIGT_ROLLEN.has(feld.bestaetigtRolle)) {
+      fehler.push(`${pfad}.bestaetigtRolle ist ungültig.`);
+    }
+  }
+  if (feld.bestaetigtAm !== undefined && feld.bestaetigtAm !== null && !tagGueltig(feld.bestaetigtAm) && !isoZeitGueltig(feld.bestaetigtAm)) {
+    fehler.push(`${pfad}.bestaetigtAm muss ein gültiges Datum (JJJJ-MM-TT) oder ISO-Zeitstempel sein.`);
+  }
+  if (feld.regelVersion !== undefined && feld.regelVersion !== null) {
+    if (!vollText(feld.regelVersion) || feld.regelVersion.trim().length > MAX_REGEL_VERSION_LAENGE) {
+      fehler.push(`${pfad}.regelVersion muss eine nicht-leere Zeichenkette bis ${MAX_REGEL_VERSION_LAENGE} Zeichen oder null sein.`);
+    } else if (enthaeltPersonenmerkmal(feld.regelVersion)) {
+      fehler.push(`${pfad}.regelVersion darf kein Personenmerkmal nennen.`);
+    }
+  }
+  if (feld.mandantGeltung !== undefined && feld.mandantGeltung !== null) {
+    if (typeof feld.mandantGeltung !== "string" || feld.mandantGeltung.length > MAX_MANDANT_GELTUNG_LAENGE || !MANDANT_GELTUNG_RE.test(feld.mandantGeltung)) {
+      fehler.push(`${pfad}.mandantGeltung muss eine gültige Geltungskennung (1–${MAX_MANDANT_GELTUNG_LAENGE} Zeichen ohne Leerzeichen) oder null sein.`);
+    } else if (enthaeltPersonenmerkmal(feld.mandantGeltung)) {
+      fehler.push(`${pfad}.mandantGeltung darf kein Personenmerkmal nennen.`);
+    }
+  }
+  if (feld.aenderungsHistorie !== undefined && feld.aenderungsHistorie !== null) {
+    pruefeAenderungsHistorie(feld.aenderungsHistorie, `${pfad}.aenderungsHistorie`, fehler);
+  }
   if (feld.wert === null) {
     if (feld.quelle !== QUELLE_BETRIEBLICH) {
       fehler.push(`${pfad}: Ein offener Wert (null) muss quelle „${QUELLE_BETRIEBLICH}“ tragen.`);
@@ -1270,6 +1855,56 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   }
 }
 
+function pruefeAenderungsHistorie(historie, pfad, fehler) {
+  if (!Array.isArray(historie)) {
+    fehler.push(`${pfad} muss eine Liste sein.`);
+    return;
+  }
+  if (historie.length > MAX_AENDERUNGSHISTORIE) {
+    fehler.push(`${pfad} darf höchstens ${MAX_AENDERUNGSHISTORIE} Einträge enthalten.`);
+    return;
+  }
+  for (let i = 0; i < historie.length; i++) {
+    const h = historie[i];
+    const hp = `${pfad}[${i}]`;
+    if (!istObjekt(h)) {
+      fehler.push(`${hp} muss ein Objekt sein.`);
+      continue;
+    }
+    pruefeErlaubteSchluessel(h, ERLAUBTE_HISTORIE_KEYS, hp, fehler);
+    if (h.zeitpunkt !== undefined && h.zeitpunkt !== null && !tagGueltig(h.zeitpunkt) && !isoZeitGueltig(h.zeitpunkt)) {
+      fehler.push(`${hp}.zeitpunkt muss ein gültiges Datum oder ISO-Zeitstempel sein.`);
+    }
+    if (!vollText(h.aktion) || h.aktion.trim().length > 64 || enthaeltPersonenmerkmal(h.aktion)) {
+      fehler.push(`${hp}.aktion fehlt, ist zu lang oder nennt ein Personenmerkmal.`);
+    }
+    if (h.feld !== undefined && h.feld !== null && (typeof h.feld !== "string" || h.feld.length > 120 || enthaeltPersonenmerkmal(h.feld))) {
+      fehler.push(`${hp}.feld ist ungültig oder nennt ein Personenmerkmal.`);
+    }
+    if (h.gruppe !== undefined && h.gruppe !== null && (typeof h.gruppe !== "string" || !REGELGRUPPEN_SET.has(h.gruppe))) {
+      fehler.push(`${hp}.gruppe ist ungültig.`);
+    }
+    if (h.alterStatus !== undefined && h.alterStatus !== null && !ERLAUBTE_PARAMETER_STATUS.has(h.alterStatus)) {
+      fehler.push(`${hp}.alterStatus ist ungültig.`);
+    }
+    if (h.neuerStatus !== undefined && h.neuerStatus !== null && !ERLAUBTE_PARAMETER_STATUS.has(h.neuerStatus)) {
+      fehler.push(`${hp}.neuerStatus ist ungültig.`);
+    }
+    if (h.rolle !== undefined && h.rolle !== null && (typeof h.rolle !== "string" || !ERLAUBTE_BESTAETIGT_ROLLEN.has(h.rolle))) {
+      fehler.push(`${hp}.rolle ist ungültig.`);
+    }
+    if (h.begruendung !== undefined && h.begruendung !== null && (typeof h.begruendung !== "string" || h.begruendung.length > MAX_BEGRUENDUNG_LAENGE || enthaeltPersonenmerkmal(h.begruendung))) {
+      fehler.push(`${hp}.begruendung ist zu lang oder nennt ein Personenmerkmal.`);
+    }
+    if (h.grundlage !== undefined && h.grundlage !== null && (typeof h.grundlage !== "string" || h.grundlage.length > MAX_GRUNDLAGE_LAENGE || enthaeltPersonenmerkmal(h.grundlage))) {
+      fehler.push(`${hp}.grundlage ist zu lang oder nennt ein Personenmerkmal.`);
+    }
+    if (h.regelVersion !== undefined && h.regelVersion !== null && (!vollText(h.regelVersion) || h.regelVersion.trim().length > MAX_REGEL_VERSION_LAENGE || enthaeltPersonenmerkmal(h.regelVersion))) {
+      fehler.push(`${hp}.regelVersion ist ungültig oder nennt ein Personenmerkmal.`);
+    }
+  }
+}
+
 function pruefeGesetzFeldUnveraendert(feld, pfad, arbzgVerstoesse) {
   if (!istObjekt(feld)) return;
   if (feld.quelle !== QUELLE_GESETZ) {
@@ -1277,6 +1912,9 @@ function pruefeGesetzFeldUnveraendert(feld, pfad, arbzgVerstoesse) {
   }
   if (feld.hart !== true || feld.abschwaechbar !== false) {
     arbzgVerstoesse.push(`${pfad}: Gesetzliche ArbZG-Grenze muss hart: true und abschwaechbar: false tragen.`);
+  }
+  if (feld.parameterStatus !== undefined && feld.parameterStatus !== null && feld.parameterStatus !== TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT) {
+    arbzgVerstoesse.push(`${pfad}: Gesetzliche ArbZG-Grenze darf nicht auf „${String(feld.parameterStatus)}“ abgeschwächt oder deaktiviert werden.`);
   }
 }
 
@@ -1815,6 +2453,101 @@ export function validiereBranchenregelwerk(regelwerk) {
     }
   }
 
+  /* Kundenseitige Selbstverwaltung (ohne persönliche Betreiberfreigabe je Kunde) */
+  if (regelwerk.betrieblichAktiviert !== undefined && typeof regelwerk.betrieblichAktiviert !== "boolean") {
+    fehler.push("betrieblichAktiviert muss boolean oder undefined sein.");
+  }
+  if (regelwerk.anwendbarkeitBestaetigt !== undefined && typeof regelwerk.anwendbarkeitBestaetigt !== "boolean") {
+    fehler.push("anwendbarkeitBestaetigt muss boolean oder undefined sein.");
+  }
+  if (regelwerk.aktivierteGruppen !== undefined && regelwerk.aktivierteGruppen !== null) {
+    if (!Array.isArray(regelwerk.aktivierteGruppen)) {
+      fehler.push("aktivierteGruppen muss eine Liste sein.");
+    } else {
+      const gesehenGruppe = new Set();
+      for (const g of regelwerk.aktivierteGruppen) {
+        if (typeof g !== "string" || !REGELGRUPPEN_SET.has(g)) {
+          fehler.push(`aktivierteGruppen: unbekannte Regelgruppe „${String(g)}“.`);
+        } else if (gesehenGruppe.has(g)) {
+          fehler.push(`aktivierteGruppen: doppelter Eintrag „${g}“.`);
+        }
+        gesehenGruppe.add(g);
+      }
+    }
+  }
+  if (regelwerk.mitbestimmungsgrundlage !== undefined && regelwerk.mitbestimmungsgrundlage !== null) {
+    const mb = regelwerk.mitbestimmungsgrundlage;
+    if (!istObjekt(mb)) {
+      fehler.push("mitbestimmungsgrundlage muss ein Objekt oder null sein.");
+    } else {
+      pruefeErlaubteSchluessel(mb, ERLAUBTE_MITBESTIMMUNG_KEYS, "mitbestimmungsgrundlage", fehler);
+      if (!ERLAUBTE_MITBESTIMMUNG_STATUS.has(mb.status)) {
+        fehler.push("mitbestimmungsgrundlage.status ist ungültig.");
+      }
+      for (const mk of ["grundlage", "fundstelle", "gremium"]) {
+        if (mb[mk] !== undefined && mb[mk] !== null && (typeof mb[mk] !== "string" || mb[mk].length > MAX_GRUNDLAGE_LAENGE || enthaeltPersonenmerkmal(mb[mk]))) {
+          fehler.push(`mitbestimmungsgrundlage.${mk} ist zu lang oder nennt ein Personenmerkmal.`);
+        }
+      }
+      if (mb.hinweis !== undefined && mb.hinweis !== null && (typeof mb.hinweis !== "string" || mb.hinweis.length > MAX_BEGRUENDUNG_LAENGE || enthaeltPersonenmerkmal(mb.hinweis))) {
+        fehler.push(`mitbestimmungsgrundlage.hinweis ist zu lang oder nennt ein Personenmerkmal.`);
+      }
+      if (mb.datum !== undefined && mb.datum !== null && !tagGueltig(mb.datum)) {
+        fehler.push("mitbestimmungsgrundlage.datum muss JJJJ-MM-TT oder null sein.");
+      }
+    }
+  }
+  if (regelwerk.tarifbindung !== undefined && regelwerk.tarifbindung !== null) {
+    const tb = regelwerk.tarifbindung;
+    if (!istObjekt(tb)) {
+      fehler.push("tarifbindung muss ein Objekt oder null sein.");
+    } else {
+      pruefeErlaubteSchluessel(tb, ERLAUBTE_TARIFBINDUNG_DOKU_KEYS, "tarifbindung", fehler);
+      if (typeof tb.gebunden !== "boolean") {
+        fehler.push("tarifbindung.gebunden muss boolean sein.");
+      } else if (!tb.gebunden) {
+        for (const tk of ["art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis", "tarifgebiet"]) {
+          if (tb[tk] !== undefined && tb[tk] !== null) {
+            fehler.push(`tarifbindung.${tk} ist ohne Bindung nicht vorgesehen.`);
+          }
+        }
+      } else {
+        if (typeof tb.art !== "string" || !ERLAUBTE_TARIFBINDUNG_DOKU_ARTEN.has(tb.art)) {
+          fehler.push("tarifbindung.art muss „verbandstarif“ oder „haustarif“ sein.");
+        }
+        for (const tk of ["bezeichnung", "fundstelle"]) {
+          if (!vollText(tb[tk]) || tb[tk].trim().length < 3 || tb[tk].length > 200 || enthaeltPersonenmerkmal(tb[tk])) {
+            fehler.push(`tarifbindung.${tk} fehlt (mindestens 3 Zeichen, höchstens 200 Zeichen, ohne Personenmerkmale).`);
+          }
+        }
+        if (tb.tarifgebiet !== undefined && tb.tarifgebiet !== null && (typeof tb.tarifgebiet !== "string" || tb.tarifgebiet.length > MAX_TEXT_KURZ || enthaeltPersonenmerkmal(tb.tarifgebiet))) {
+          fehler.push(`tarifbindung.tarifgebiet ist zu lang oder nennt ein Personenmerkmal.`);
+        }
+        if (!tagGueltig(tb.gueltigVon)) {
+          fehler.push("tarifbindung.gueltigVon muss JJJJ-MM-TT sein.");
+        }
+        if (tb.gueltigBis !== undefined && tb.gueltigBis !== null) {
+          if (!tagGueltig(tb.gueltigBis)) {
+            fehler.push("tarifbindung.gueltigBis muss JJJJ-MM-TT oder null sein.");
+          } else if (tagGueltig(tb.gueltigVon) && tb.gueltigBis < tb.gueltigVon) {
+            fehler.push("tarifbindung.gueltigBis liegt vor gueltigVon.");
+          }
+        }
+      }
+    }
+  }
+  if (regelwerk.aenderungsHistorie !== undefined && regelwerk.aenderungsHistorie !== null) {
+    pruefeAenderungsHistorie(regelwerk.aenderungsHistorie, "aenderungsHistorie", fehler);
+  }
+  if (regelwerk.betrieblichAktiviert === true) {
+    if (regelwerk.anwendbarkeitBestaetigt !== true) {
+      fehler.push("betrieblichAktiviert erfordert anwendbarkeitBestaetigt: true.");
+    }
+    if (!mitbestimmungsgrundlageErfuellt(regelwerk.mitbestimmungsgrundlage)) {
+      fehler.push("betrieblichAktiviert erfordert eine dokumentierte mitbestimmungsgrundlage (oder begründet „nicht_erforderlich“).");
+    }
+  }
+
   /* Konflikte ebenfalls als Warnungen/Fehler berücksichtigen */
   const konflikte = erkenneRegelwerkKonflikte(regelwerk);
   for (const k of konflikte) {
@@ -1935,10 +2668,15 @@ function versionsGruppenSchluessel(rw) {
   const branchen = Array.isArray(rw?.branchen)
     ? [...new Set(rw.branchen.map(normPaketId).filter(Boolean))].sort()
     : [];
+  const rawBl = typeof rw?.geltung?.bundesland === "string" ? rw.geltung.bundesland.trim().toUpperCase() : "";
+  const bundesland = rawBl && BUNDESLAND_CODES.has(rawBl) ? rawBl : null;
   return {
-    schluessel: `${familie}::${branchen.join(",")}`,
+    schluessel: bundesland
+      ? `${familie}::${branchen.join(",")}::${bundesland}`
+      : `${familie}::${branchen.join(",")}`,
     familie: familie || null,
     branchen,
+    bundesland,
   };
 }
 
@@ -1947,13 +2685,16 @@ function filtereRegelwerkKandidaten(liste, filter = {}) {
   const fFam = vollText(f.familie) ? f.familie.trim().toLowerCase() : null;
   const fBranche = vollText(f.branche) ? normPaketId(f.branche) : null;
   const fId = vollText(f.id) ? f.id.trim() : null;
-  const hatFilter = Boolean(fFam || fBranche || fId);
+  const fBlRaw = typeof f.bundesland === "string" ? f.bundesland.trim().toUpperCase() : null;
+  const fBl = fBlRaw && BUNDESLAND_CODES.has(fBlRaw) ? fBlRaw : null;
+  const hatFilter = Boolean(fFam || fBranche || fId || fBl);
   const kandidaten = (Array.isArray(liste) ? liste : [])
     .map(extrahiereRegelwerkEintrag)
     .filter((rw) => {
       if (!istObjekt(rw)) return false;
       if (fFam && String(rw.familie || "").toLowerCase() !== fFam) return false;
       if (fId && rw.id !== fId) return false;
+      if (fBl && String(rw.geltung?.bundesland || "").trim().toUpperCase() !== fBl) return false;
       if (fBranche && (!Array.isArray(rw.branchen) || !rw.branchen.some((b) => normPaketId(b) === fBranche))) return false;
       return true;
     });
@@ -2109,11 +2850,11 @@ export function waehleRegelwerkFuerStichtag(liste, stichtag, filter = {}) {
  * @param {readonly any[]} liste
  * @param {{ stichtag?: string | null, familie?: string | null, branche?: string | null, id?: string | null }} [opt]
  */
-export function pruefeVersionsKette(liste, { stichtag = null, familie = null, branche = null, id = null } = {}) {
+export function pruefeVersionsKette(liste, { stichtag = null, familie = null, branche = null, id = null, bundesland = null } = {}) {
   const fehler = [];
   const ueberlappungen = [];
   const luecken = [];
-  const filter = { familie, branche, id };
+  const filter = { familie, branche, id, bundesland };
   const { kandidaten: roh } = filtereRegelwerkKandidaten(liste, filter);
 
   const fassungen = roh.map((rw) => ({
@@ -2200,6 +2941,7 @@ export function pruefeVersionsKette(liste, { stichtag = null, familie = null, br
       schluessel: gruppe.schluessel,
       familie: gruppe.familie,
       branchen: gruppe.branchen,
+      bundesland: gruppe.bundesland,
       ok: gFehler.length === 0,
       nahtlos: gFehler.length === 0 && gLuecken.length === 0,
       fassungen: gFassungen,
@@ -2977,7 +3719,7 @@ export function felderOhneFundstelleAuflisten(regelwerk) {
   const pruefeGruppe = (pfadPraefix, gruppe) => {
     if (!istObjekt(gruppe)) return;
     for (const [k, f] of Object.entries(gruppe)) {
-      if (istObjekt(f) && "wert" in f && "quelle" in f && f.quelle === QUELLE_BETRIEBLICH && f.wert !== null && !vollText(f.fundstelle)) {
+      if (istObjekt(f) && "wert" in f && "quelle" in f && f.quelle === QUELLE_BETRIEBLICH && f.wert !== null && !feldHatNachweis(f)) {
         fehlend.push(`${pfadPraefix}.${k}`);
       }
     }
@@ -2995,7 +3737,7 @@ export function felderOhneFundstelleAuflisten(regelwerk) {
   }
   if (istObjekt(regelwerk.qualifikationS34a) && istObjekt(regelwerk.qualifikationS34a.pruefungAktivieren)) {
     const f = regelwerk.qualifikationS34a.pruefungAktivieren;
-    if (f.quelle === QUELLE_BETRIEBLICH && f.wert !== null && !vollText(f.fundstelle)) {
+    if (f.quelle === QUELLE_BETRIEBLICH && f.wert !== null && !feldHatNachweis(f)) {
       fehlend.push("qualifikationS34a.pruefungAktivieren");
     }
   }
@@ -3013,9 +3755,10 @@ export function felderOhneFundstelleAuflisten(regelwerk) {
 }
 
 /**
- * Technische Bereitschaftsprüfung für die dynamische Freigabe von `REGELREGISTER_WIRKSAM`.
- * Fail-closed: Ohne explizite Freigabe (oder bei aktivem Not-Aus), ohne `ankerVorhanden === true`,
- * bei Validierungsfehlern, offenen Pflegefeldern oder fehlenden Fundstellen bleibt
+ * Technische Bereitschaftsprüfung für die dynamische Freigabe von `REGELREGISTER_WIRKSAM`
+ * sowie die kundenseitige Selbstaktivierung je Regelgruppe (ohne persönliche Betreiberfreigabe
+ * je Kunde). Fail-closed: Ohne `regelregisterWirksam`, bei aktivem Not-Aus, ohne
+ * `ankerVorhanden === true`, bei Validierungsfehlern oder ungültigem Stichtagszeitraum bleibt
  * `bereitZurAktivierung === false`. Keine node:*-Importe (client- und serverfähig).
  * @param {any} regelwerk
  * @param {{ regelregisterWirksam?: boolean, notAus?: boolean, ankerVorhanden?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
@@ -3036,9 +3779,19 @@ export function regelwerkFreigabeBereitschaft(regelwerk, {
     ? "notaus"
     : (regelregisterWirksam !== undefined ? "explizit" : spiegel.quelle);
   const anker = ankerVorhanden === true;
+  const datum = typeof stichtag === "string" ? stichtag : (typeof heute === "string" ? heute : null);
+  const offeneInfo = offenePflegefelderZaehlen(regelwerk, { stichtag: datum });
   const wirkung = regelwerkWirkungStatus(regelwerk, { regelregisterWirksam: wirksam, notAus: notAusAktiv, stichtag, heute });
   const val = validiereBranchenregelwerk(regelwerk);
   const felderOhneFundstelle = felderOhneFundstelleAuflisten(regelwerk);
+  const betrieblichAktivAngefordert = istObjekt(regelwerk) && regelwerk.betrieblichAktiviert === true;
+  const betrieblicheAktivierungOk = betrieblicheAktivierungVoraussetzungen(regelwerk);
+  const angeforderteGruppen = betrieblichAktivAngefordert && Array.isArray(regelwerk.aktivierteGruppen) && regelwerk.aktivierteGruppen.length > 0
+    ? regelwerk.aktivierteGruppen
+    : offeneInfo.aktivierbareGruppen;
+  const nichtAktivierteAngeforderteGruppen = betrieblichAktivAngefordert && Array.isArray(regelwerk.aktivierteGruppen)
+    ? regelwerk.aktivierteGruppen.filter((g) => !offeneInfo.aktivierbareGruppen.includes(g))
+    : [];
   const blockierer = [];
   if (notAusAktiv) {
     blockierer.push("Zentrale Übernahme der Tarif- und Branchenregeln ist durch den aktiven Not-Aus gesperrt (noch nicht freigegeben).");
@@ -3047,13 +3800,30 @@ export function regelwerkFreigabeBereitschaft(regelwerk, {
   }
   if (!anker) blockierer.push("Unabhängige Prüfsicherung (Hash-Anker) des Regelregisters ist noch nicht eingerichtet.");
   if (!val.ok) blockierer.push(`Validierungsfehler vorhanden (${val.fehler.length}).`);
-  if (wirkung.offeneFelder > 0) blockierer.push(`${wirkung.offeneFelder} Pflegefeld(er) stehen noch offen („noch zu pflegen“).`);
-  if (felderOhneFundstelle.length > 0) blockierer.push(`${felderOhneFundstelle.length} gepflegter Wert(e) ohne Fundstelle oder Stand-Datum.`);
   if (wirkung.geltungStatus === "abgelaufen" || wirkung.geltungStatus === "noch_nicht_gueltig" || wirkung.geltungStatus === "ungueltig" || wirkung.geltungStatus === "stichtag_ungueltig") {
     blockierer.push(`Geltungszeitraum am Stichtag nicht aktiv (${wirkung.geltungStatus}).`);
   }
-  if (regelwerk?.pruefstatus !== "geprueft" || wirkung.grundgeruest) {
-    blockierer.push("Regelwerk ist noch als vorläufiges Grundgerüst eingestuft.");
+  if (betrieblicheAktivierungOk) {
+    const wirksame = angeforderteGruppen.filter((g) => offeneInfo.aktivierbareGruppen.includes(g));
+    if (wirksame.length === 0) {
+      blockierer.push(nichtAktivierteAngeforderteGruppen.length > 0
+        ? `Angeforderte Regelgruppe(n) noch nicht aktivierbar (${nichtAktivierteAngeforderteGruppen.join(", ")}).`
+        : "Keine aktivierbare Regelgruppe vorhanden.");
+    }
+  } else {
+    if (betrieblichAktivAngefordert) {
+      if (regelwerk.anwendbarkeitBestaetigt !== true) {
+        blockierer.push("Anwendbarkeit des Regelwerks ist noch nicht betrieblich bestätigt.");
+      }
+      if (!mitbestimmungsgrundlageErfuellt(regelwerk.mitbestimmungsgrundlage)) {
+        blockierer.push("Mitbestimmungsgrundlage (BR/MAV oder begründet nicht erforderlich) ist noch nicht dokumentiert.");
+      }
+    }
+    if (wirkung.offeneFelder > 0) blockierer.push(`${wirkung.offeneFelder} Pflegefeld(er) stehen noch offen („noch zu pflegen“).`);
+    if (felderOhneFundstelle.length > 0) blockierer.push(`${felderOhneFundstelle.length} gepflegter Wert(e) ohne Fundstelle oder Stand-Datum.`);
+    if (regelwerk?.pruefstatus !== "geprueft" || wirkung.grundgeruest) {
+      blockierer.push("Regelwerk ist noch als vorläufiges Grundgerüst eingestuft.");
+    }
   }
   return {
     bereitZurAktivierung: blockierer.length === 0,
@@ -3066,6 +3836,19 @@ export function regelwerkFreigabeBereitschaft(regelwerk, {
     geltungStatus: wirkung.geltungStatus,
     grundgeruest: wirkung.grundgeruest,
     offeneFelderAnzahl: wirkung.offeneFelder,
+    nichtAnwendbarAnzahl: offeneInfo.nichtAnwendbarAnzahl,
+    bewusstNichtVereinbartAnzahl: offeneInfo.bewusstNichtVereinbartAnzahl,
+    abgelaufeneAnzahl: offeneInfo.abgelaufeneAnzahl,
+    auslaufHinweise: offeneInfo.auslaufHinweise,
+    auslaufHinweiseAnzahl: offeneInfo.auslaufHinweiseAnzahl,
+    gruppenStatus: offeneInfo.gruppenStatus,
+    aktivierbareGruppen: offeneInfo.aktivierbareGruppen,
+    gesperrteGruppen: offeneInfo.gesperrteGruppen,
+    nichtAktivierteAngeforderteGruppen,
+    wirksameGruppen: wirkung.wirksameGruppen,
+    teilfreigabeMoeglich: offeneInfo.teilfreigabeMoeglich,
+    teilfreigabeAktiv: wirkung.teilfreigabeAktiv,
+    betrieblicheAktivierung: betrieblicheAktivierungOk,
     felderOhneFundstelle,
     gesetzlicheWirkung: "hart_arbzg",
     blockierer,
@@ -3075,7 +3858,11 @@ export function regelwerkFreigabeBereitschaft(regelwerk, {
 /**
  * Bewertet die ehrliche Wirksamkeit eines Branchenregelwerks unter dynamischer
  * Spiegelung des Regelregister-Freigabestatus (Fail-Closed-Standard `false`, Not-Aus
- * erzwingt `false`), des Grundgerüst-Status, der Stichtagsgeltung und offener `wert: null`-Felder.
+ * erzwingt `false`), des Grundgerüst-Status, der kundenseitigen Selbstaktivierung
+ * je Regelgruppe (`betrieblichAktiviert` + `anwendbarkeitBestaetigt` +
+ * `mitbestimmungsgrundlage`), der Stichtagsgeltung und offener `noch_ungeklaert`-Felder.
+ * Ein fehlender Parameter in einer Regelgruppe oder einem anderen Bundesland blockiert
+ * niemals andere aktivierbare Gruppen.
  * @param {any} regelwerk
  * @param {{ regelregisterWirksam?: boolean, notAus?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
  */
@@ -3095,10 +3882,27 @@ export function regelwerkWirkungStatus(regelwerk, {
     : (regelregisterWirksam !== undefined ? "explizit" : spiegel.quelle);
   const datum = typeof stichtag === "string" ? stichtag : (typeof heute === "string" ? heute : null);
   const geltung = regelwerkGeltungAmStichtag(regelwerk, datum);
-  const grundgeruest = istRegelwerkGrundgeruest(regelwerk);
-  const offene = offenePflegefelderZaehlen(regelwerk).anzahl;
+  const offeneInfo = offenePflegefelderZaehlen(regelwerk, { stichtag: datum });
+  const grundgeruest = istRegelwerkGrundgeruest(regelwerk, { stichtag: datum });
+  const offene = offeneInfo.anzahl;
   const val = validiereBranchenregelwerk(regelwerk);
-  const darfProduktivAktivieren = wirksam && geltung.gueltig && !grundgeruest && offene === 0 && val.ok && regelwerk?.pruefstatus === "geprueft";
+  const vollFreigegeben = !grundgeruest && offene === 0 && regelwerk?.pruefstatus === "geprueft";
+  const betrieblicheAktivierungOk = betrieblicheAktivierungVoraussetzungen(regelwerk);
+  const zielGruppen = betrieblicheAktivierungOk && Array.isArray(regelwerk.aktivierteGruppen) && regelwerk.aktivierteGruppen.length > 0
+    ? regelwerk.aktivierteGruppen
+    : offeneInfo.aktivierbareGruppen;
+  const angeforderteAktivGruppen = betrieblicheAktivierungOk
+    ? zielGruppen.filter((g) => offeneInfo.aktivierbareGruppen.includes(g))
+    : [];
+  const teilAktivierungMoeglich = betrieblicheAktivierungOk && angeforderteAktivGruppen.length > 0;
+  const darfProduktivAktivieren = wirksam && geltung.gueltig && val.ok && (vollFreigegeben || teilAktivierungMoeglich);
+  const wirksameGruppen = darfProduktivAktivieren
+    ? (vollFreigegeben && !betrieblicheAktivierungOk ? offeneInfo.aktivierbareGruppen : angeforderteAktivGruppen)
+    : [];
+  const teilfreigabeAktiv = darfProduktivAktivieren && (
+    offeneInfo.gesperrteGruppen.length > 0
+    || (Array.isArray(regelwerk?.aktivierteGruppen) && regelwerk.aktivierteGruppen.some((g) => !wirksameGruppen.includes(g)))
+  );
   const tarifWirkung = darfProduktivAktivieren ? "hinweis" : "keine";
   const grund = notAusAktiv
     ? "Der Not-Aus für zentrale Freigaben ist aktiv: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unverändert unwirksam."
@@ -3106,17 +3910,37 @@ export function regelwerkWirkungStatus(regelwerk, {
       ? "Die zentrale Regelprüfung für Tarif- und Branchenwerte ist derzeit noch nicht freigegeben: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unverändert unwirksam."
       : !geltung.gueltig
         ? geltung.grund
-        : grundgeruest || offene > 0
-          ? `Das Regelwerk ist ein unvollständiges Grundgerüst (${offene} offene Pflegefelder) und bleibt nicht produktiv wirksam.`
-          : !val.ok
-            ? "Das Regelwerk enthält Validierungsfehler und bleibt nicht produktiv wirksam."
-            : "Das Regelwerk ist vollständig gepflegt; tarifliche Regeln wirken rein hinweisgebend.";
+        : !val.ok
+          ? "Das Regelwerk enthält Validierungsfehler und bleibt nicht produktiv wirksam."
+          : darfProduktivAktivieren
+            ? (teilfreigabeAktiv
+              ? `Teilfreigabe aktiv: ${wirksameGruppen.length} Regelgruppe(n) wirken rein hinweisgebend (${offeneInfo.gesperrteGruppen.length} Gruppe(n) bleiben gesperrt bzw. offen).`
+              : (betrieblicheAktivierungOk && !vollFreigegeben
+                ? `Betrieblich aktiviert: ${wirksameGruppen.length} Regelgruppe(n) wirken rein hinweisgebend (ohne persönliche Betreiberfreigabe je Kunde).`
+                : "Das Regelwerk ist vollständig gepflegt; tarifliche Regeln wirken rein hinweisgebend."))
+            : (betrieblicheAktivierungOk
+              ? "Keine der angeforderten Regelgruppen ist am Stichtag vollständig und gültig gepflegt; es gelten nur gesetzliche ArbZG-Grenzen."
+              : (grundgeruest || offene > 0
+                ? `Das Regelwerk ist ein unvollständiges Grundgerüst (${offene} offene Pflegefelder) und bleibt nicht produktiv wirksam.`
+                : "Das Regelwerk ist noch nicht produktiv freigegeben; es gelten ausschließlich gesetzliche ArbZG-Grenzen."));
   return {
     regelregisterWirksam: wirksam,
     notAusAktiv,
     freigabeQuelle,
     grundgeruest,
     offeneFelder: offene,
+    nichtAnwendbar: offeneInfo.nichtAnwendbarAnzahl,
+    bewusstNichtVereinbart: offeneInfo.bewusstNichtVereinbartAnzahl,
+    abgelaufeneFelder: offeneInfo.abgelaufeneAnzahl,
+    auslaufHinweise: offeneInfo.auslaufHinweise,
+    auslaufHinweiseAnzahl: offeneInfo.auslaufHinweiseAnzahl,
+    gruppenStatus: offeneInfo.gruppenStatus,
+    aktivierbareGruppen: offeneInfo.aktivierbareGruppen,
+    gesperrteGruppen: offeneInfo.gesperrteGruppen,
+    wirksameGruppen,
+    teilfreigabeMoeglich: offeneInfo.teilfreigabeMoeglich,
+    teilfreigabeAktiv,
+    betrieblicheAktivierung: betrieblicheAktivierungOk,
     geltungStatus: geltung.status,
     tarifWirkung,
     darfProduktivAktivieren,
@@ -3549,23 +4373,47 @@ export function exportiereBranchenregelwerk(regelwerk, { exportiertAm = null } =
  * Fail-closed-Herabstufung für Import und HTTP-Speicherung:
  * Klont das Regelwerk tief, setzt alle nicht-gesetzlichen `pruefstatus`-Felder
  * sowie Wurzel-`pruefstatus` auf `"vorlaeufig"` und `grundgeruest` auf `true`.
- * Gesetzliche ArbZG-Felder (`quelle === "gesetzlich_arbzg"`) bleiben unverändert.
+ * Gesetzliche ArbZG-Felder (`quelle === "gesetzlich_arbzg"`) sowie unveränderliche
+ * `aenderungsHistorie`-Einträge bleiben unberührt.
+ * Im Standardmodus (`bewahreBetriebsStatus: false`, u. a. beim JSON-Import) werden
+ * zudem nicht-gesetzliche `parameterStatus`-Werte (außer `abgelaufen`),
+ * Bestätigungsmetadaten sowie `betrieblichAktiviert`, `aktivierteGruppen` und
+ * `anwendbarkeitBestaetigt` fail-closed zurückgesetzt.
+ * Mit `{ bewahreBetriebsStatus: true }` bleiben dokumentierte betriebliche Status
+ * und Aktivierungsangaben erhalten; `zentral_geprueft` wird auf nicht-gesetzlichen
+ * Feldern dennoch auf `noch_ungeklaert` herabgestuft.
  * @param {any} regelwerk
+ * @param {{ bewahreBetriebsStatus?: boolean }} [opt]
  */
-export function bereinigeBranchenregelwerkVorlaeufig(regelwerk) {
+export function bereinigeBranchenregelwerkVorlaeufig(regelwerk, { bewahreBetriebsStatus = false } = {}) {
   const bereinigt = tiefKlonen(regelwerk);
   const feldStatusHerabstufen = (node) => {
     if (!istObjekt(node)) return;
     if ("wert" in node && "quelle" in node) {
-      if (node.quelle !== QUELLE_GESETZ && "pruefstatus" in node) {
-        node.pruefstatus = "vorlaeufig";
+      if (node.quelle !== QUELLE_GESETZ) {
+        if ("pruefstatus" in node) node.pruefstatus = "vorlaeufig";
+        if ("parameterStatus" in node) {
+          if (!bewahreBetriebsStatus) {
+            if (node.parameterStatus !== TARIF_PARAMETER_STATUS.ABGELAUFEN) {
+              node.parameterStatus = TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+            }
+          } else if (node.parameterStatus === TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT) {
+            node.parameterStatus = TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+          }
+        }
+        if (!bewahreBetriebsStatus) {
+          if ("bestaetigtDurch" in node) node.bestaetigtDurch = null;
+          if ("bestaetigtRolle" in node) node.bestaetigtRolle = null;
+          if ("bestaetigtAm" in node) node.bestaetigtAm = null;
+        }
       }
       return;
     }
     if ("pruefstatus" in node && node.quelle !== QUELLE_GESETZ) {
       node.pruefstatus = "vorlaeufig";
     }
-    for (const v of Object.values(node)) {
+    for (const [key, v] of Object.entries(node)) {
+      if (key === "aenderungsHistorie") continue;
       if (Array.isArray(v)) for (const e of v) feldStatusHerabstufen(e);
       else if (istObjekt(v)) feldStatusHerabstufen(v);
     }
@@ -3573,6 +4421,11 @@ export function bereinigeBranchenregelwerkVorlaeufig(regelwerk) {
   feldStatusHerabstufen(bereinigt);
   bereinigt.pruefstatus = "vorlaeufig";
   bereinigt.grundgeruest = true;
+  if (!bewahreBetriebsStatus) {
+    if ("betrieblichAktiviert" in bereinigt) bereinigt.betrieblichAktiviert = false;
+    if ("aktivierteGruppen" in bereinigt) bereinigt.aktivierteGruppen = [];
+    if ("anwendbarkeitBestaetigt" in bereinigt) bereinigt.anwendbarkeitBestaetigt = false;
+  }
   return bereinigt;
 }
 
@@ -3663,6 +4516,38 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
   };
 }
 
+function bereinigeHistorieFuerBetriebsrat(historie) {
+  if (!Array.isArray(historie)) return [];
+  return historie.filter(istObjekt).slice(-MAX_AENDERUNGSHISTORIE).map((h) => {
+    const hAus = {};
+    for (const hk of ERLAUBTE_HISTORIE_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(h, hk)) continue;
+      const hv = h[hk];
+      if (hk === "zeitpunkt") {
+        const monat = typeof hv === "string" ? hv.slice(0, 7) : "";
+        hAus.zeitpunkt = MONAT_RE.test(monat) ? monat : null;
+      } else if (hk === "aktion") {
+        hAus.aktion = typeof hv === "string" && hv.trim().length > 0 && hv.length <= 64 && !enthaeltPersonenmerkmal(hv) ? hv : null;
+      } else if (hk === "feld") {
+        hAus.feld = typeof hv === "string" && hv.length <= 120 && !enthaeltPersonenmerkmal(hv) ? hv : null;
+      } else if (hk === "gruppe") {
+        hAus.gruppe = typeof hv === "string" && REGELGRUPPEN_SET.has(hv) ? hv : null;
+      } else if (hk === "alterStatus" || hk === "neuerStatus") {
+        hAus[hk] = typeof hv === "string" && ERLAUBTE_PARAMETER_STATUS.has(hv) ? hv : null;
+      } else if (hk === "rolle") {
+        hAus.rolle = typeof hv === "string" && ERLAUBTE_ROLLEN_BR.has(hv) ? hv : null;
+      } else if (hk === "begruendung") {
+        hAus.begruendung = typeof hv === "string" && hv.length <= MAX_BEGRUENDUNG_LAENGE && !enthaeltPersonenmerkmal(hv) ? hv : null;
+      } else if (hk === "grundlage") {
+        hAus.grundlage = typeof hv === "string" && hv.length <= MAX_GRUNDLAGE_LAENGE && !enthaeltPersonenmerkmal(hv) ? hv : null;
+      } else if (hk === "regelVersion") {
+        hAus.regelVersion = typeof hv === "string" && hv.length <= MAX_REGEL_VERSION_LAENGE && !enthaeltPersonenmerkmal(hv) ? hv : null;
+      }
+    }
+    return hAus;
+  });
+}
+
 function bereinigeFeldFuerBetriebsrat(feld) {
   if (!istObjekt(feld)) return null;
   const aus = {};
@@ -3694,6 +4579,32 @@ function bereinigeFeldFuerBetriebsrat(feld) {
       aus[k] = typeof v === "boolean" ? v : null;
     } else if (k === "pruefstatus") {
       aus.pruefstatus = feld.quelle === QUELLE_GESETZ && ERLAUBTE_FELD_STATUS.has(v) ? v : "vorlaeufig";
+    } else if (k === "parameterStatus") {
+      if (feld.quelle === QUELLE_GESETZ) {
+        aus.parameterStatus = TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT;
+      } else if (typeof v === "string" && ERLAUBTE_PARAMETER_STATUS.has(v) && v !== TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT) {
+        aus.parameterStatus = v;
+      } else {
+        aus.parameterStatus = TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;
+      }
+    } else if (k === "begruendung") {
+      aus.begruendung = typeof v === "string" && v.length <= MAX_BEGRUENDUNG_LAENGE && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "grundlage") {
+      aus.grundlage = typeof v === "string" && v.length <= MAX_GRUNDLAGE_LAENGE && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "bestaetigtDurch") {
+      /* PII-Schutz: Keine Personen-/Nutzerkennung in der Betriebsratsansicht. */
+      aus.bestaetigtDurch = null;
+    } else if (k === "bestaetigtRolle") {
+      aus.bestaetigtRolle = typeof v === "string" && ERLAUBTE_ROLLEN_BR.has(v) ? v : null;
+    } else if (k === "bestaetigtAm") {
+      const monat = typeof v === "string" ? v.slice(0, 7) : "";
+      aus.bestaetigtAm = MONAT_RE.test(monat) ? monat : null;
+    } else if (k === "regelVersion") {
+      aus.regelVersion = typeof v === "string" && v.length <= MAX_REGEL_VERSION_LAENGE && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "mandantGeltung") {
+      aus.mandantGeltung = typeof v === "string" && MANDANT_GELTUNG_RE.test(v) && !enthaeltPersonenmerkmal(v) ? v : null;
+    } else if (k === "aenderungsHistorie") {
+      aus.aenderungsHistorie = bereinigeHistorieFuerBetriebsrat(v);
     }
   }
   if (aus.quelle !== QUELLE_GESETZ && "pruefstatus" in aus) {
@@ -3872,9 +4783,63 @@ function bereinigeInneresRegelwerkFuerBetriebsrat(rw) {
       aus.branchen = Array.isArray(v)
         ? v.filter((t) => typeof t === "string" && !enthaeltPersonenmerkmal(t))
         : [];
+    } else if (k === "betrieblichAktiviert" || k === "anwendbarkeitBestaetigt") {
+      aus[k] = typeof v === "boolean" ? v : false;
+    } else if (k === "aktivierteGruppen") {
+      aus.aktivierteGruppen = Array.isArray(v)
+        ? [...new Set(v.filter((g) => typeof g === "string" && REGELGRUPPEN_SET.has(g)))]
+        : [];
+    } else if (k === "mitbestimmungsgrundlage") {
+      if (istObjekt(v)) {
+        const mbAus = {};
+        for (const mk of ERLAUBTE_MITBESTIMMUNG_KEYS) {
+          if (!Object.prototype.hasOwnProperty.call(v, mk)) continue;
+          const mv = v[mk];
+          if (mk === "status") {
+            mbAus.status = typeof mv === "string" && ERLAUBTE_MITBESTIMMUNG_STATUS.has(mv) ? mv : "offen";
+          } else if (mk === "datum") {
+            mbAus.datum = tagGueltig(mv) ? mv : null;
+          } else if (mk === "hinweis") {
+            mbAus.hinweis = typeof mv === "string" && mv.length <= MAX_BEGRUENDUNG_LAENGE && !enthaeltPersonenmerkmal(mv) ? mv : null;
+          } else {
+            mbAus[mk] = typeof mv === "string" && mv.length <= MAX_GRUNDLAGE_LAENGE && !enthaeltPersonenmerkmal(mv) ? mv : null;
+          }
+        }
+        aus.mitbestimmungsgrundlage = mbAus;
+      } else {
+        aus.mitbestimmungsgrundlage = null;
+      }
+    } else if (k === "tarifbindung") {
+      if (istObjekt(v) && typeof v.gebunden === "boolean") {
+        const tbAus = { gebunden: v.gebunden };
+        if (v.gebunden) {
+          if (Object.prototype.hasOwnProperty.call(v, "art")) {
+            tbAus.art = typeof v.art === "string" && ERLAUBTE_TARIFBINDUNG_DOKU_ARTEN.has(v.art) ? v.art : null;
+          }
+          for (const tk of ["bezeichnung", "fundstelle"]) {
+            if (Object.prototype.hasOwnProperty.call(v, tk)) {
+              tbAus[tk] = typeof v[tk] === "string" && v[tk].length <= 200 && !enthaeltPersonenmerkmal(v[tk]) ? v[tk] : null;
+            }
+          }
+          if (Object.prototype.hasOwnProperty.call(v, "tarifgebiet")) {
+            tbAus.tarifgebiet = typeof v.tarifgebiet === "string" && v.tarifgebiet.length <= MAX_TEXT_KURZ && !enthaeltPersonenmerkmal(v.tarifgebiet) ? v.tarifgebiet : null;
+          }
+          if (Object.prototype.hasOwnProperty.call(v, "gueltigVon")) {
+            tbAus.gueltigVon = tagGueltig(v.gueltigVon) ? v.gueltigVon : null;
+          }
+          if (Object.prototype.hasOwnProperty.call(v, "gueltigBis")) {
+            tbAus.gueltigBis = tagGueltig(v.gueltigBis) ? v.gueltigBis : null;
+          }
+        }
+        aus.tarifbindung = tbAus;
+      } else {
+        aus.tarifbindung = null;
+      }
+    } else if (k === "aenderungsHistorie") {
+      aus.aenderungsHistorie = bereinigeHistorieFuerBetriebsrat(v);
     }
   }
-  return bereinigeBranchenregelwerkVorlaeufig(aus);
+  return bereinigeBranchenregelwerkVorlaeufig(aus, { bewahreBetriebsStatus: true });
 }
 
 /**
@@ -3917,8 +4882,8 @@ export function bereinigeBranchenregelwerkFuerBetriebsrat(eintrag) {
 
 /** Kompakte, personenfreie Zusammenfassung eines Branchenregelwerks. */
 export function regelwerkZusammenfassung(regelwerk, opt = {}) {
-  const offene = offenePflegefelderZaehlen(regelwerk);
-  const grundgeruest = istRegelwerkGrundgeruest(regelwerk);
+  const offene = offenePflegefelderZaehlen(regelwerk, opt);
+  const grundgeruest = istRegelwerkGrundgeruest(regelwerk, opt);
   const wirkung = regelwerkWirkungStatus(regelwerk, opt);
   const rawStatus = regelwerk?.pruefstatus;
   const pruefstatus = ERLAUBTE_PRUEFSTATUS.has(rawStatus) && !grundgeruest ? rawStatus : "vorlaeufig";
@@ -3935,9 +4900,20 @@ export function regelwerkZusammenfassung(regelwerk, opt = {}) {
     regelregisterWirksam: wirkung.regelregisterWirksam,
     tarifWirkung: wirkung.tarifWirkung,
     darfProduktivAktivieren: wirkung.darfProduktivAktivieren,
+    betrieblichAktiviert: regelwerk?.betrieblichAktiviert === true,
+    betrieblicheAktivierung: wirkung.betrieblicheAktivierung,
+    wirksameGruppen: wirkung.wirksameGruppen,
+    aktivierbareGruppen: offene.aktivierbareGruppen,
+    gesperrteGruppen: offene.gesperrteGruppen,
+    teilfreigabeMoeglich: offene.teilfreigabeMoeglich,
+    teilfreigabeAktiv: wirkung.teilfreigabeAktiv,
     bundesland: regelwerk?.geltung?.bundesland || null,
     regionalverband: regelwerk?.geltung?.regionalverband || null,
     offenePflegefelderAnzahl: offene.anzahl,
+    nichtAnwendbarAnzahl: offene.nichtAnwendbarAnzahl,
+    bewusstNichtVereinbartAnzahl: offene.bewusstNichtVereinbartAnzahl,
+    abgelaufeneAnzahl: offene.abgelaufeneAnzahl,
+    auslaufHinweiseAnzahl: offene.auslaufHinweiseAnzahl,
     pruefsumme: istObjekt(regelwerk) ? berechneRegelwerkPruefsumme(regelwerk) : null,
   };
 }

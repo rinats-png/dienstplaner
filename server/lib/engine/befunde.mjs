@@ -9,7 +9,7 @@ import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2
 import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterFuerPerson, pauseGenuegt, pausenAnwesenheitAm, pausenLuecke, tagesgrenzeVerletzt, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLageFuer, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
-import { regelwertAnwenden } from "../branchenmodule.mjs";
+import { ermittleAktiveTarifRegelgruppen, hatAktivierteBranchenregelwerke, regelwertAnwenden } from "../branchenmodule.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "../modul-bereitschaftsdienst.mjs";
 import { anlagenIndex, anlagenPruefBefunde } from "../modul-anlagen.mjs";
 import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
@@ -608,6 +608,7 @@ export function pruefen(m, von, bis) {
       for (const qid of (Array.isArray(p.qualifikationen) ? p.qualifikationen : [])) {
         const q = qualById.get(qid);
         if (!q || !q.nachweisPflicht) continue;
+        let unterweisungGemeldet = false;
         for (let ti = 0; ti < fensterTage.length; ti += 1) {
           const d = fensterTage[ti];
           const t2 = tagVon(d);
@@ -615,11 +616,19 @@ export function pruefen(m, von, bis) {
           const da2 = daById.get(t2.dienstId);
           if (!da2 || !(da2.mindestQual || {})[qid]) continue;
           const st = nachweisStand(m, p, qid, d);
-          if (st.stand !== "abgelaufen") continue;
-          push({ art: "nachweis", schwere: "danger", datum: d, ref: `${p.id}|${qid}`, personId: p.id,
-            titel: `Nachweis abgelaufen — ${p.nachname}`,
-            text: `${q.name} seit ${fKurz(st.ablauf)} ungültig, wird aber für ${da2.name} gezählt` });
-          break;
+          if (st.stand === "abgelaufen") {
+            push({ art: "nachweis", schwere: "danger", datum: d, ref: `${p.id}|${qid}`, personId: p.id,
+              titel: `Nachweis abgelaufen — ${p.nachname}`,
+              text: `${q.name} seit ${fKurz(st.ablauf)} ungültig, wird aber für ${da2.name} gezählt` });
+            break;
+          }
+          if (!unterweisungGemeldet && st.unterweisung && (st.unterweisung.stand === "abgelaufen" || st.unterweisung.stand === "faellig")) {
+            unterweisungGemeldet = true;
+            const uwAbgelaufen = st.unterweisung.stand === "abgelaufen";
+            push({ art: "nachweis", schwere: "warn", datum: d, ref: `${p.id}|${qid}|unterweisung`, personId: p.id,
+              titel: `${uwAbgelaufen ? "Unterweisung abgelaufen" : "Unterweisung fällig"} — ${p.nachname}`,
+              text: `${q.name}: Unterweisung${st.unterweisung.ablauf ? ` (${uwAbgelaufen ? "seit" : "bis"} ${fKurz(st.unterweisung.ablauf)})` : ""} — die unbefristete Grundausbildung bleibt davon unberührt.` });
+          }
         }
       }
       /* Harte Sperre: eine zwingende Qualifikation gilt für jeden Dienst,
@@ -824,6 +833,38 @@ export function pruefen(m, von, bis) {
           if (n > maxUrlaub)
             push({ art: "urlaub", schwere: "warn", datum: d, ref: e.id, titel: `${e.name}: ${n} gleichzeitig im Urlaub`,
               text: `Obergrenze ${maxUrlaub}` });
+        }
+      }
+    }
+    /* Aktivierte Branchenregelwerke (BT-3): rein hinweisgebend, nur für offene Monate; 0 Overhead ohne Snapshot. */
+    if (hatAktivierteBranchenregelwerke(m)) {
+      const tarifMonate = new Set();
+      for (let ti = 0; ti < fensterTage.length; ti += 1) {
+        const tag = fensterTage[ti];
+        const ym = tag.slice(0, 7);
+        if (tarifMonate.has(ym) || hatFreezeIn.get(ym)) continue;
+        tarifMonate.add(ym);
+        const tr = ermittleAktiveTarifRegelgruppen(m, tag);
+        if (!tr.ok || tr.rueckwirkungBlockiert) continue;
+        for (const ag of tr.ausgeschlosseneGruppen) {
+          push({
+            art: "tarifregelwerk",
+            schwere: "info",
+            datum: tag,
+            ref: `${ag.regelwerkId}|${ag.gruppe}|${ag.grund}`,
+            titel: `Tarifgruppe nicht aktiv angewendet (${ag.gruppe})`,
+            text: ag.hinweis,
+          });
+        }
+        for (const ah of tr.auslaufHinweise) {
+          push({
+            art: "tarifregelwerk",
+            schwere: "info",
+            datum: tag,
+            ref: `${ah.regelwerkId}|auslauf|${ah.pfad}`,
+            titel: ah.status === "abgelaufen" ? "Tarifstand abgelaufen" : `Tarifstand läuft in ${ah.tageBisAblauf} Tagen ab`,
+            text: `${ah.pfad} gilt bis ${ah.gueltigBis}.`,
+          });
         }
       }
     }

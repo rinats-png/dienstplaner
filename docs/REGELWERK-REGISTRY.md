@@ -1,6 +1,6 @@
 # Regelwerk-Registry und Regelbaukasten
 
-Stand: Oktober 2026, ergänzt 2. November 2026 (Anhang H) · Regelstand der Anwendung: `REGELSTAND.version` in `src/regelwerk.js`
+Stand: Oktober 2026, ergänzt 2. November 2026 (Anhang H) und 1. Januar 2027 (Anhang I) · Regelstand der Anwendung: `REGELSTAND.version` in `src/regelwerk.js`
 
 Dieses Dokument beschreibt, wie CENTRIC Regeln mit Herkunft, Prüfstatus und Gültigkeit führt und wie neue Regeln gerechnet werden. Es ist die Fortsetzung von `docs/intelligence/PLAN-WARNEN-VORGABEN-PLANVORSCHLAG.md` (Abschnitt 5.2, Regelbaukasten) und ändert keine Entscheidung daraus — insbesondere nicht E-19 bis E-21 in `docs/intelligence/CENTRIC-INTELLIGENCE.md`.
 
@@ -317,3 +317,41 @@ Positivkataloge in `server/lib/sicht.mjs` entscheiden.
 `EIGENE_PERSON` (`server/lib/sicht.mjs`, damit in `PERSONENFELDER`/`VOLL_PERSON`); die eigene Person sieht sie,
 Planung und Leitung lesen und schreiben sie, sonst niemand (RECHTEMATRIX ²³). Die Oberfläche bietet die Felder nur mit
 `staff.edit` an.
+
+---
+
+## Anhang I — Statusvermerk 01.01.2027 (Branchenpakete, 6-Zustands-Modell, Regelregister)
+
+Dieser Anhang dokumentiert die Betreiberentscheidung vom `01.01.2027` ergänzend zu Anhang H, ohne den bestehenden
+Prüfstatus einzelner Registereinträge (`verified`, `legacy_verified`, `provisional`) pauschal auf `geprueft` hochzustufen.
+Die eine Regelmaschine (`src/regelregister.js`, `server/lib/branchenkatalog.mjs`, `server/lib/regelbaukasten*.mjs`) bleibt
+unverändert die einzige Bewertungslogik.
+
+- **Zentrale Grundstruktur vs. kundenseitige Selbstverwaltung:** Verifizierte öffentliche Vorlagen und die Grundstruktur
+  werden zentral gepflegt; betriebliche, tarifliche und landesrechtliche Einzelwerte verwaltet der Kunde selbst (**keine
+  persönliche Betreiberfreigabe je Kunde**; Teilfreigaben je Regelgruppe; dauerhaftes Externbudget `0,00 €`).
+- **6-Zustands-Parameter-Modell:** Fach-/Regelparameter werden künftig einheitlich in sechs Zustände eingeordnet:
+  `zentral_geprueft`, `betrieblich_bestaetigt`, `nicht_anwendbar`, `noch_ungeklaert`, `abgelaufen`,
+  `bewusst_nicht_vereinbart`. Offene oder nicht öffentliche Werte erzwingen keine globale Aktivierungssperre und bleiben
+  bis zur Klärung im Hinweisbetrieb (`provisional`, `sperrt: false`).
+- **`T1–T10`-Klassifikation:** In der Betreiberentscheidung vom `01.01.2027` referenziert *(Einzeldefinitionen sind im
+  Quellstand `1cfbd06e4` nicht hinterlegt und werden hier nicht erfunden)*.
+- **Aufbewahrungs-Regelregister (`server/lib/regelregister.mjs`, nicht Planungsregeln):** Laut Betriebs-/Releasestand
+  `01.01.2027` ist `CENTRIC_REGELREGISTER_WIRKSAM=true` seit **App `#220`** mit externem Hash-Anker
+  (`REGISTER_ANKER_DATEI = "regelregister-anker.json"`, HMAC-Siegel) und Not-Aus (`CENTRIC_BETREIBER_FREIGABEN_NOTAUS`)
+  aktiv. Im Repository-Quelltext (`server/lib/regelregister.mjs`, `server/lib/betreiber-freigaben-leser.mjs`,
+  `docs/acc45/RELEASE-SCHALTER.json`) bleibt der Fail-Closed-Default **`false`**. **`CENTRIC_LOESCHWIRKUNG_FREIGABE` /
+  `LOESCHWIRKUNG_FREIGEGEBEN` bleibt unverändert `false`** (keine produktive Löschwirkung für vorläufige Fristen, insb.
+  `FN-01`, `FN-02`, `FN-32`).
+- **Z5-Paketstatus `8/8` & Branchenregeln:** Alle 8 aktiven Branchenpakete (`industrie`, `pflege`, `sicherheit`, `klinik`,
+  `ambulante_pflege`, `logistik`, `werk_objektschutz`, `komplexe_wechselschicht`) stehen in `server/lib/paketstand.mjs` /
+  `server/lib/paketstand-basis.mjs` (`PAKET_FREIGABEN`) auf **Zustand 5**; 13 Pakete sind zurückgestellt, Freizeit/Sport
+  liegt außerhalb des Umfangs. Alle 25 Einträge in `REGELN_BRANCHEN` (`server/lib/branchenkatalog.mjs`) bleiben bis zur
+  persönlichen Verabschiedung von `G4/FN-34` auf `pruefstatus: "provisional"` / `hoechsteStufe: "hinweis"`.
+- **Fachnachweise & Restpakete:** Vollständiger Einzelabgleich der 14 ausdrücklich genannten Fachnachweise (`1/14`
+  abgeschlossen/entschieden [`FN-12`, 16 LRV weiter `wert: null`], `8/14` Hinweisbetrieb, `5/14` offen [`FN-01`, `FN-02`,
+  `FN-16`, `FN-29`, `FN-32`]), `G4/FN-34` (offen) sowie `BP-PB35-REST-01..05` (inkl. `E7.2` JArbSchG § 13 hart seit
+  `2026-12-31`) in [`docs/acc45/FACHNACHWEISE-ABGLEICH-2027-01-01.md`](acc45/FACHNACHWEISE-ABGLEICH-2027-01-01.md).
+- **Wichtige Korrekturhinweise:** Bestehende Aussagen in Anhang H zu `CENTRIC_REGELREGISTER_WIRKSAM` oder einzelnen
+  Schutzregeln dürfen nicht als pauschale `geprueft`-Aussage für vorläufige Branchenregeln gelesen werden; für
+  `JArbSchG § 13` gilt seit `E7.2` (`2026-12-31`) verbindlich die harte 12-Stunden-Sperre für Jugendliche `< 18`.

@@ -50,6 +50,7 @@ import { postenAbschnitte } from "./modul-posten.mjs";
 import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 /* Gegenseitiger Import mit paketstand-basis.mjs: beide lesen einander nur in Funktionen, nie beim Laden. */
 import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand-basis.mjs";
+import { monatAbgeschlossen } from "./monatsabschluss-stand.mjs";
 
 const stichtagGueltig = (s) => typeof s === "string"
   && (tagGueltig(s) || (/^\d{4}-(0[1-9]|1[0-2])$/.test(s) && tagGueltig(`${s}-01`)));
@@ -403,7 +404,7 @@ export const BRANCHENMODULE = Object.freeze([
   /* Ambulante Pflege (BE-12 P0.2, W-BP-AMB) — Paket Zustand 5 (buchbar seit 2026-12-24, NEU-3A & § 6). */
   modul({ id: "tourenplan", merkmal: "tourenplan", name: "Tourenplan (Ambulante Pflege)", pakete: ["ambulante_pflege"],
     abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "W-BP-AMB (BE-12 P0.2): Fachmodul tourenplan inkl. Validierung, Befunde, HTTP-Handler, UI und Stufe-3-Tests; Integration Bundle-S" }),
-    beschreibung: "Tourenplanung für ambulante Pflegedienste (ohne Patienten-Klardaten): Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
+    beschreibung: "Tourenrahmenplanung für ambulante Pflegedienste ohne Patienten-Klardaten und ohne patientenbezogene Routenoptimierung: Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
     datenfelder: ["touren", "tourenPlan"], personenfelder: ["tourenPlan"], sachfelder: ["touren"], ausnahmeUi: true,
     regelIds: ["TOUREN-BESETZUNG-01", "TOUREN-QUAL-01", "TOUREN-WEGEZEIT-01"],
     berichtigungsWerte: Object.freeze({ tourenPlan: bekannteTourOderAbschnittReg }) }),
@@ -1661,3 +1662,394 @@ export function pruefeModulStatus(liste = BRANCHENMODULE, { ausnahmeOberflaeche 
 
 /** Gibt es die Kernoberfläche des Ausnahmewegs (src/module/kern.jsx, AusnahmewegKarte)? Prüfung: modul-kern-nachtrag2. */
 export const AUSNAHMEWEG_OBERFLAECHE = true;
+
+/* --------------------------------------------------------------------------
+   AKTIVIERTE BRANCHENREGELWERKE — Stichtagslesung für Laufzeitmodule (BT-3)
+
+   Rein, synchron, ohne Ablage und ohne Systemuhr: Liest optional übergebene
+   oder am Betriebsobjekt angehängte Branchenregelwerk-Snapshots (`betrieblichAktiviert`
+   inkl. Teilfreigaben über `aktivierteGruppen`).
+     - Abgeschlossene Abrechnungsmonate werden strikt geschützt (keine Rückwirkung).
+     - `noch_ungeklaert`, `abgelaufen`, `noch_nicht_gueltig` und `zurueckgezogen`
+       werden niemals still aktiv geschaltet.
+     - `0` vs. `null` vs. `bewusst_nicht_vereinbart` vs. `nicht_anwendbar` bleiben
+       exakt unterscheidbar.
+   -------------------------------------------------------------------------- */
+export const TARIF_PARAMETER_STATUS_WERTE = Object.freeze([
+  "zentral_geprueft",
+  "betrieblich_bestaetigt",
+  "nicht_anwendbar",
+  "noch_ungeklaert",
+  "abgelaufen",
+  "bewusst_nicht_vereinbart",
+]);
+export const BR_REGELGRUPPEN_SCHLUESSEL = Object.freeze([
+  "zuschlaege",
+  "schichtKorridore",
+  "pausenUndRuhezeit",
+  "bereitschaftsdienstStufen",
+  "rufbereitschaft",
+  "ausgleich",
+  "qualifikationS34a",
+  "pflegePersonalbemessungS113c",
+]);
+const TARIF_STATUS_SET = new Set(TARIF_PARAMETER_STATUS_WERTE);
+const TARIF_AUSLAUF_WARN_TAGE = 60;
+const TARIF_TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const tarifTagOk = (t) => typeof t === "string" && TARIF_TAG_RE.test(t)
+  && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+const tarifTageDifferenz = (vonTag, bisTag) => Math.round(
+  (Date.parse(`${bisTag}T00:00:00Z`) - Date.parse(`${vonTag}T00:00:00Z`)) / 86400000,
+);
+const regelwerkEintragAusQuelle = (m, regelwerke) => {
+  if (Array.isArray(regelwerke)) return regelwerke;
+  if (m && Array.isArray(m.branchenregelwerke)) return m.branchenregelwerke;
+  if (m && istObjekt(m.einstellungen) && Array.isArray(m.einstellungen.branchenregelwerkeAktiv)) {
+    return m.einstellungen.branchenregelwerkeAktiv;
+  }
+  return [];
+};
+const feldMetaStatus = (eintrag, pfad, feld, stichtag) => {
+  const meta = eintrag && istObjekt(eintrag.parameterMeta) && hat(eintrag.parameterMeta, pfad) && istObjekt(eintrag.parameterMeta[pfad])
+    ? eintrag.parameterMeta[pfad]
+    : null;
+  const gAb = (meta && tarifTagOk(meta.gueltigAb) ? meta.gueltigAb : null)
+    || (istObjekt(feld) && tarifTagOk(feld.gueltigAb) ? feld.gueltigAb : null);
+  const gBis = (meta && tarifTagOk(meta.gueltigBis) ? meta.gueltigBis : null)
+    || (istObjekt(feld) && tarifTagOk(feld.gueltigBis) ? feld.gueltigBis : null);
+  if (istObjekt(feld) && feld.pruefstatus === "zurueckgezogen") {
+    return { status: "zurueckgezogen", aktiv: false, gueltigAb: gAb, gueltigBis: gBis, grund: "zurueckgezogen" };
+  }
+  let rawStatus = null;
+  if (meta && typeof meta.parameterStatus === "string" && TARIF_STATUS_SET.has(meta.parameterStatus)) {
+    rawStatus = meta.parameterStatus;
+  } else if (istObjekt(feld) && typeof feld.parameterStatus === "string" && TARIF_STATUS_SET.has(feld.parameterStatus)) {
+    rawStatus = feld.parameterStatus;
+  } else if (istObjekt(feld) && feld.quelle === "gesetzlich_arbzg") {
+    rawStatus = "zentral_geprueft";
+  } else if (!istObjekt(feld) || feld.wert === null || feld.wert === undefined) {
+    rawStatus = "noch_ungeklaert";
+  } else if (feld.pruefstatus === "geprueft" && typeof feld.fundstelle === "string" && feld.fundstelle.trim()) {
+    rawStatus = "betrieblich_bestaetigt";
+  } else {
+    rawStatus = "noch_ungeklaert";
+  }
+  if (tarifTagOk(stichtag) && gAb && stichtag < gAb) {
+    return { status: rawStatus, aktiv: false, gueltigAb: gAb, gueltigBis: gBis, grund: "noch_nicht_gueltig" };
+  }
+  if (tarifTagOk(stichtag) && gBis && stichtag > gBis) {
+    return { status: "abgelaufen", aktiv: false, gueltigAb: gAb, gueltigBis: gBis, grund: "abgelaufen" };
+  }
+  if (rawStatus === "noch_ungeklaert" || rawStatus === "abgelaufen") {
+    return { status: rawStatus, aktiv: false, gueltigAb: gAb, gueltigBis: gBis, grund: rawStatus };
+  }
+  return { status: rawStatus, aktiv: true, gueltigAb: gAb, gueltigBis: gBis, grund: null };
+};
+const feldObjektWertBewahren = (eintrag, pfad, feld, meta) => ({
+  wert: hat(feld, "wert") ? feld.wert : null,
+  einheit: typeof feld.einheit === "string" ? feld.einheit : null,
+  quelle: typeof feld.quelle === "string" ? feld.quelle : null,
+  fundstelle: typeof feld.fundstelle === "string" ? feld.fundstelle
+    : (eintrag && istObjekt(eintrag.parameterMeta) && istObjekt(eintrag.parameterMeta[pfad]) && typeof eintrag.parameterMeta[pfad].fundstelle === "string"
+      ? eintrag.parameterMeta[pfad].fundstelle : null),
+  parameterStatus: meta.status,
+  gueltigAb: meta.gueltigAb,
+  gueltigBis: meta.gueltigBis,
+  ...(hat(feld, "zeitraumVon") ? { zeitraumVon: feld.zeitraumVon } : {}),
+  ...(hat(feld, "zeitraumBis") ? { zeitraumBis: feld.zeitraumBis } : {}),
+  ...(hat(feld, "kumulativMitNacht") ? { kumulativMitNacht: feld.kumulativMitNacht } : {}),
+  ...(hat(feld, "aktiv") ? { aktiv: feld.aktiv } : {}),
+});
+
+/**
+ * Schneller Kurzschluss: Liegt mindestens ein betrieblich aktiviertes Regelwerk
+ * mit mindestens einer aktivierten Regelgruppe vor?
+ * @param {any} m
+ * @param {readonly any[] | null} [regelwerke]
+ * @returns {boolean}
+ */
+export function hatAktivierteBranchenregelwerke(m, regelwerke = null) {
+  const liste = regelwerkEintragAusQuelle(m, regelwerke);
+  for (let i = 0; i < liste.length; i += 1) {
+    const e = liste[i];
+    if (istObjekt(e) && e.betrieblichAktiviert === true && Array.isArray(e.aktivierteGruppen) && e.aktivierteGruppen.length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Ermittelt stichtagsgenau alle wirksamen, betrieblich aktivierten Regelgruppen
+ * (inkl. Teilfreigaben) — streng ohne ungeklärte/abgelaufene Parameter und ohne
+ * Rückwirkung auf abgeschlossene Abrechnungsmonate.
+ * @param {any} m
+ * @param {string} stichtag JJJJ-MM-TT
+ * @param {readonly any[] | null} [regelwerke]
+ */
+export function ermittleAktiveTarifRegelgruppen(m, stichtag, regelwerke = null) {
+  const leer = {
+    stichtag: typeof stichtag === "string" ? stichtag : null,
+    monatAbgeschlossen: false,
+    rueckwirkungBlockiert: false,
+    aktiveGruppen: [],
+    ausgeschlosseneGruppen: [],
+    auslaufHinweise: [],
+    zuschlaege: {},
+    gruppenDaten: {},
+    hinweise: [],
+  };
+  if (!tarifTagOk(stichtag)) {
+    return { ...leer, ok: false, grund: "stichtag_ungueltig" };
+  }
+  if (m && monatAbgeschlossen(m, stichtag)) {
+    return {
+      ...leer,
+      ok: true,
+      monatAbgeschlossen: true,
+      rueckwirkungBlockiert: true,
+      hinweise: ["Abgeschlossener Abrechnungsmonat: aktivierte Branchenregelwerke wirken nicht rückwirkend."],
+    };
+  }
+  const liste = regelwerkEintragAusQuelle(m, regelwerke);
+  const aktiveGruppen = [];
+  const ausgeschlosseneGruppen = [];
+  const auslaufHinweise = [];
+  const zuschlaege = {};
+  const gruppenDaten = {};
+  const hinweise = [];
+  const pruefeAuslauf = (regelwerkId, familie, pfad, gueltigBis) => {
+    if (!tarifTagOk(gueltigBis)) return;
+    const diff = tarifTageDifferenz(stichtag, gueltigBis);
+    if (diff < 0) {
+      auslaufHinweise.push({ regelwerkId, familie, pfad, gueltigBis, tageBisAblauf: diff, status: "abgelaufen" });
+    } else if (diff <= TARIF_AUSLAUF_WARN_TAGE) {
+      auslaufHinweise.push({ regelwerkId, familie, pfad, gueltigBis, tageBisAblauf: diff, status: "laeuft_bald_ab" });
+    }
+  };
+
+  for (const eintrag of liste) {
+    if (!istObjekt(eintrag) || eintrag.betrieblichAktiviert !== true) continue;
+    const rw = istObjekt(eintrag.regelwerk) ? eintrag.regelwerk : null;
+    if (!rw || typeof eintrag.id !== "string") continue;
+    const familie = typeof rw.familie === "string" ? rw.familie : null;
+    const gruppen = Array.isArray(eintrag.aktivierteGruppen) ? eintrag.aktivierteGruppen : [];
+    if (!gruppen.length) continue;
+
+    const rwAb = tarifTagOk(rw.gueltigAb) ? rw.gueltigAb : (tarifTagOk(rw.gueltigVon) ? rw.gueltigVon : null);
+    const rwBis = tarifTagOk(rw.gueltigBis) ? rw.gueltigBis : null;
+    if (rwBis) pruefeAuslauf(eintrag.id, familie, "regelwerk", rwBis);
+    if (rwAb && stichtag < rwAb) {
+      for (const g of gruppen) {
+        if (!BR_REGELGRUPPEN_SCHLUESSEL.includes(g)) continue;
+        ausgeschlosseneGruppen.push({
+          regelwerkId: eintrag.id,
+          gruppe: g,
+          grund: "noch_nicht_gueltig",
+          hinweis: `Regelwerk „${eintrag.id}“ gilt erst ab ${rwAb}; Gruppe „${g}“ ist am ${stichtag} noch nicht aktiv.`,
+        });
+      }
+      continue;
+    }
+    if (rwBis && stichtag > rwBis) {
+      for (const g of gruppen) {
+        if (!BR_REGELGRUPPEN_SCHLUESSEL.includes(g)) continue;
+        ausgeschlosseneGruppen.push({
+          regelwerkId: eintrag.id,
+          gruppe: g,
+          grund: "abgelaufen",
+          hinweis: `Regelwerk „${eintrag.id}“ ist zum ${rwBis} abgelaufen; Gruppe „${g}“ ist am ${stichtag} nicht aktiv.`,
+        });
+      }
+      continue;
+    }
+
+    for (const gruppe of gruppen) {
+      if (!BR_REGELGRUPPEN_SCHLUESSEL.includes(gruppe)) continue;
+      if (gruppe === "pflegePersonalbemessungS113c") {
+        const pb = istObjekt(rw.pflegePersonalbemessungS113c) ? rw.pflegePersonalbemessungS113c : null;
+        if (!pb || pb.anwendbar === false || pb.versorgungsform === "ambulant") {
+          ausgeschlosseneGruppen.push({
+            regelwerkId: eintrag.id,
+            gruppe,
+            grund: "nicht_anwendbar",
+            hinweis: `§ 113c SGB XI (PeBeM) ist für „${eintrag.id}“ nicht anwendbar (ambulante Pflege FN-12 bleibt strikt getrennt).`,
+          });
+          continue;
+        }
+        if (pb.gueltigBis) pruefeAuslauf(eintrag.id, familie, "pflegePersonalbemessungS113c", pb.gueltigBis);
+        if ((tarifTagOk(pb.gueltigVon) && stichtag < pb.gueltigVon) || (tarifTagOk(pb.gueltigBis) && stichtag > pb.gueltigBis)) {
+          ausgeschlosseneGruppen.push({
+            regelwerkId: eintrag.id,
+            gruppe,
+            grund: tarifTagOk(pb.gueltigBis) && stichtag > pb.gueltigBis ? "abgelaufen" : "noch_nicht_gueltig",
+            hinweis: `§ 113c SGB XI (PeBeM) ist am ${stichtag} außerhalb seines Geltungszeitraums.`,
+          });
+          continue;
+        }
+        aktiveGruppen.push({ regelwerkId: eintrag.id, familie, gruppe, felderAnzahl: 1 });
+        gruppenDaten[gruppe] = { regelwerkId: eintrag.id, sperrt: false, versorgungsform: pb.versorgungsform || "vollstationaer" };
+        continue;
+      }
+
+      if (gruppe === "bereitschaftsdienstStufen") {
+        const stufen = Array.isArray(rw.bereitschaftsdienstStufen) ? rw.bereitschaftsdienstStufen : [];
+        if (!stufen.length) {
+          ausgeschlosseneGruppen.push({ regelwerkId: eintrag.id, gruppe, grund: "nicht_anwendbar", hinweis: "Keine Bereitschaftsdienststufen vorhanden." });
+          continue;
+        }
+        const gesperrteFelder = [];
+        const aktiveStufen = [];
+        for (const s of stufen) {
+          if (!istObjekt(s) || typeof s.stufe !== "string") continue;
+          const stufeAus = { stufe: s.stufe };
+          for (const fk of ["einsatzanteilVonProzent", "einsatzanteilBisProzent", "bewertungsFaktor"]) {
+            if (!istObjekt(s[fk])) continue;
+            const pfad = `bereitschaftsdienstStufen.${s.stufe}.${fk}`;
+            const meta = feldMetaStatus(eintrag, pfad, s[fk], stichtag);
+            if (meta.gueltigBis) pruefeAuslauf(eintrag.id, familie, pfad, meta.gueltigBis);
+            if (!meta.aktiv) gesperrteFelder.push({ pfad, grund: meta.grund || meta.status });
+            else stufeAus[fk] = feldObjektWertBewahren(eintrag, pfad, s[fk], meta);
+          }
+          aktiveStufen.push(stufeAus);
+        }
+        if (gesperrteFelder.length > 0) {
+          ausgeschlosseneGruppen.push({
+            regelwerkId: eintrag.id,
+            gruppe,
+            grund: gesperrteFelder[0].grund,
+            felder: gesperrteFelder,
+            hinweis: `Gruppe „${gruppe}“ enthält ungeklärte oder abgelaufene Parameter (${gesperrteFelder.length}) und bleibt am ${stichtag} inaktiv.`,
+          });
+          continue;
+        }
+        aktiveGruppen.push({ regelwerkId: eintrag.id, familie, gruppe, felderAnzahl: aktiveStufen.length });
+        gruppenDaten[gruppe] = { regelwerkId: eintrag.id, stufen: aktiveStufen };
+        continue;
+      }
+
+      if (gruppe === "qualifikationS34a") {
+        const q = istObjekt(rw.qualifikationS34a) ? rw.qualifikationS34a : null;
+        const feld = q && istObjekt(q.pruefungAktivieren) ? q.pruefungAktivieren : null;
+        if (!feld) {
+          ausgeschlosseneGruppen.push({ regelwerkId: eintrag.id, gruppe, grund: "nicht_anwendbar", hinweis: "Keine § 34a-Konfiguration vorhanden." });
+          continue;
+        }
+        const pfad = "qualifikationS34a.pruefungAktivieren";
+        const meta = feldMetaStatus(eintrag, pfad, feld, stichtag);
+        if (meta.gueltigBis) pruefeAuslauf(eintrag.id, familie, pfad, meta.gueltigBis);
+        if (!meta.aktiv) {
+          ausgeschlosseneGruppen.push({
+            regelwerkId: eintrag.id,
+            gruppe,
+            grund: meta.grund || meta.status,
+            felder: [{ pfad, grund: meta.grund || meta.status }],
+            hinweis: `Gruppe „${gruppe}“ ist am ${stichtag} nicht aktiv (${meta.grund || meta.status}).`,
+          });
+          continue;
+        }
+        aktiveGruppen.push({ regelwerkId: eintrag.id, familie, gruppe, felderAnzahl: 1 });
+        gruppenDaten[gruppe] = { regelwerkId: eintrag.id, pruefungAktivieren: feldObjektWertBewahren(eintrag, pfad, feld, meta) };
+        continue;
+      }
+
+      const objektGruppe = istObjekt(rw[gruppe]) ? rw[gruppe] : null;
+      if (!objektGruppe) {
+        ausgeschlosseneGruppen.push({ regelwerkId: eintrag.id, gruppe, grund: "nicht_anwendbar", hinweis: `Gruppe „${gruppe}“ ist im Regelwerk nicht belegt.` });
+        continue;
+      }
+      const aktiveFelder = {};
+      const gesperrteFelder = [];
+      for (const [fk, fv] of Object.entries(objektGruppe)) {
+        if (!istObjekt(fv) || !hat(fv, "wert") || !hat(fv, "quelle")) continue;
+        const pfad = `${gruppe}.${fk}`;
+        const meta = feldMetaStatus(eintrag, pfad, fv, stichtag);
+        if (meta.gueltigBis) pruefeAuslauf(eintrag.id, familie, pfad, meta.gueltigBis);
+        if (!meta.aktiv) {
+          gesperrteFelder.push({ pfad, grund: meta.grund || meta.status });
+        } else {
+          aktiveFelder[fk] = feldObjektWertBewahren(eintrag, pfad, fv, meta);
+        }
+      }
+      if (gesperrteFelder.length > 0) {
+        ausgeschlosseneGruppen.push({
+          regelwerkId: eintrag.id,
+          gruppe,
+          grund: gesperrteFelder[0].grund,
+          felder: gesperrteFelder,
+          hinweis: `Gruppe „${gruppe}“ enthält ungeklärte oder abgelaufene Parameter (${gesperrteFelder.length}) und bleibt am ${stichtag} inaktiv.`,
+        });
+        continue;
+      }
+      if (!Object.keys(aktiveFelder).length) {
+        ausgeschlosseneGruppen.push({ regelwerkId: eintrag.id, gruppe, grund: "nicht_anwendbar", hinweis: `Gruppe „${gruppe}“ enthält keine aktiven Felder.` });
+        continue;
+      }
+      aktiveGruppen.push({ regelwerkId: eintrag.id, familie, gruppe, felderAnzahl: Object.keys(aktiveFelder).length });
+      gruppenDaten[gruppe] = { regelwerkId: eintrag.id, felder: aktiveFelder };
+      if (gruppe === "zuschlaege") {
+        for (const [zk, zv] of Object.entries(aktiveFelder)) {
+          zuschlaege[zk] = { regelwerkId: eintrag.id, ...zv };
+        }
+      }
+    }
+  }
+
+  if (auslaufHinweise.length > 0) {
+    hinweise.push(`${auslaufHinweise.length} Tarifparameter/Regelwerk(e) laufen innerhalb von ${TARIF_AUSLAUF_WARN_TAGE} Tagen ab oder sind abgelaufen.`);
+  }
+  if (ausgeschlosseneGruppen.length > 0) {
+    hinweise.push(`${ausgeschlosseneGruppen.length} aktivierte Gruppe(n) wurden am ${stichtag} wegen ungeklärter, abgelaufener oder nicht anwendbarer Werte nicht angewendet.`);
+  }
+  return {
+    ok: true,
+    stichtag,
+    monatAbgeschlossen: false,
+    rueckwirkungBlockiert: false,
+    aktiveGruppen,
+    ausgeschlosseneGruppen,
+    auslaufHinweise,
+    zuschlaege,
+    gruppenDaten,
+    hinweise,
+  };
+}
+
+/**
+ * Stichtagsbezogene Sicht auf aktivierte Zuschläge und den Lohnart-1200-Hinweis
+ * (Mehrarbeit/Überstunden) — niemals rückwirkend für abgeschlossene Abrechnungsmonate.
+ * @param {any} m
+ * @param {string} stichtag JJJJ-MM-TT
+ * @param {readonly any[] | null} [regelwerke]
+ */
+export function tarifZuschlaegeUndMehrarbeitFuerStichtag(m, stichtag, regelwerke = null) {
+  const tr = ermittleAktiveTarifRegelgruppen(m, stichtag, regelwerke);
+  if (tr.rueckwirkungBlockiert || tr.ok === false) {
+    return {
+      ok: tr.ok !== false,
+      stichtag: tr.stichtag,
+      rueckwirkungBlockiert: tr.rueckwirkungBlockiert === true,
+      zuschlaege: {},
+      mehrarbeitLohnart1200: null,
+      hinweise: tr.hinweise,
+    };
+  }
+  const mehrarbeitFeld = tr.zuschlaege.mehrarbeit || tr.zuschlaege.ueberstunden || null;
+  const mehrarbeitLohnart1200 = {
+    lohnartNr: "1200",
+    quelle: mehrarbeitFeld ? mehrarbeitFeld.regelwerkId : null,
+    tarifFeld: mehrarbeitFeld,
+    ueberschreibtLohnartenNicht: true,
+    hinweis: "Lohnart 1200 (Mehrarbeit, Kontostand vs. Monatszuwachs) bleibt unverändert vorläufig und wird nicht automatisch durch Branchenregelwerke überschrieben.",
+  };
+  return {
+    ok: true,
+    stichtag: tr.stichtag,
+    rueckwirkungBlockiert: false,
+    zuschlaege: tr.zuschlaege,
+    mehrarbeitLohnart1200,
+    auslaufHinweise: tr.auslaufHinweise,
+    hinweise: tr.hinweise,
+  };
+}

@@ -243,6 +243,7 @@ describe("05.01 / R-6: Gesetzliche Durchsetzung von Ausgleichszeitraum (max. 24 
     lauf("src");
     expect(treffer.sort()).toEqual([
       "server/funktionen/daten.mjs",
+      "server/lib/branchenregelwerke.mjs",
       "server/lib/rechte.mjs",
       "server/lib/tarifbindung.mjs",
       "src/App.jsx",

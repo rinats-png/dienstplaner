@@ -3,6 +3,7 @@
    0 Inline-Stile, 0 Farb-Literale, 0 Versionslabels, 44-px-Touch-Ziele, vollständige ARIA-Auszeichnung. */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CrystalKarte, CrystalEinlass, CrystalHinweisKompakt } from "../crystal15/CrystalFormen.jsx";
+import { BranchenTarifAssistent } from "../komponenten/branchen-tarif-assistent.jsx";
 import { H1, Btn, Pill, Sel, Inp, Field } from "../ui/bausteine.jsx";
 import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import {
@@ -459,6 +460,10 @@ export function BranchenregelwerkeEditor({
   const [tarifdatenKatalogServer, setTarifdatenKatalogServer] = useState(null);
   const [tarifdatenReferenzServer, setTarifdatenReferenzServer] = useState(null);
   const [regelregisterStatusServer, setRegelregisterStatusServer] = useState(null);
+  const [parameterZustaendeServer, setParameterZustaendeServer] = useState(null);
+  const [aktivierungsStatusServer, setAktivierungsStatusServer] = useState(null);
+  const [gruppenBereitschaftServer, setGruppenBereitschaftServer] = useState(null);
+  const [auslaufHinweiseServer, setAuslaufHinweiseServer] = useState(null);
   const [serverIntegritaetsWarnungen, setServerIntegritaetsWarnungen] = useState([]);
   const [serverPruefErgebnis, setServerPruefErgebnis] = useState(null);
   const effektiverStichtag = (typeof stichtag === "string" && TAG_RE.test(stichtag)) ? stichtag : heute();
@@ -538,6 +543,10 @@ export function BranchenregelwerkeEditor({
             setTarifdatenKatalogServer(null);
             setTarifdatenReferenzServer(null);
             setRegelregisterStatusServer(null);
+            setParameterZustaendeServer(null);
+            setAktivierungsStatusServer(null);
+            setGruppenBereitschaftServer(null);
+            setAuslaufHinweiseServer(null);
             setMeldung({
               ton: "danger",
               quelle: "laden",
@@ -556,6 +565,10 @@ export function BranchenregelwerkeEditor({
             setTarifdatenKatalogServer(null);
             setTarifdatenReferenzServer(null);
             setRegelregisterStatusServer(null);
+            setParameterZustaendeServer(null);
+            setAktivierungsStatusServer(null);
+            setGruppenBereitschaftServer(null);
+            setAuslaufHinweiseServer(null);
             setMeldung({
               ton: "danger",
               quelle: "laden",
@@ -577,6 +590,10 @@ export function BranchenregelwerkeEditor({
         setTarifdatenKatalogServer(d.tarifdatenKatalog && typeof d.tarifdatenKatalog === "object" ? d.tarifdatenKatalog : null);
         setTarifdatenReferenzServer(d.tarifdatenReferenz && typeof d.tarifdatenReferenz === "object" ? d.tarifdatenReferenz : null);
         setRegelregisterStatusServer(d.regelregisterStatus && typeof d.regelregisterStatus === "object" ? d.regelregisterStatus : null);
+        setParameterZustaendeServer(d.parameterZustaende && typeof d.parameterZustaende === "object" ? d.parameterZustaende : null);
+        setAktivierungsStatusServer(d.aktivierungsStatus && typeof d.aktivierungsStatus === "object" ? d.aktivierungsStatus : null);
+        setGruppenBereitschaftServer(d.gruppenBereitschaft && typeof d.gruppenBereitschaft === "object" ? d.gruppenBereitschaft : null);
+        setAuslaufHinweiseServer(Array.isArray(d.auslaufHinweise) ? d.auslaufHinweise : null);
         if (typeof d.darfSchreiben === "boolean") setDarfSchreibenServer(d.darfSchreiben);
         setMeldung((alt) => (alt && alt.quelle === "laden" ? null : alt));
       })
@@ -587,6 +604,10 @@ export function BranchenregelwerkeEditor({
           setTarifdatenKatalogServer(null);
           setTarifdatenReferenzServer(null);
           setRegelregisterStatusServer(null);
+          setParameterZustaendeServer(null);
+          setAktivierungsStatusServer(null);
+          setGruppenBereitschaftServer(null);
+          setAuslaufHinweiseServer(null);
           setMeldung({
             ton: "danger",
             quelle: "laden",
@@ -1421,6 +1442,32 @@ export function BranchenregelwerkeEditor({
     ? tarifdatenReferenzServer.gesetzlicheBasis.filter((e) => e && typeof e === "object" && typeof e.id === "string")
     : [];
 
+  const uebernimmAssistentErgebnis = (aktion, d) => {
+    if (!d || typeof d !== "object") return;
+    if (d.eintrag) {
+      setGespeicherte((prev) => {
+        const idx = prev.findIndex((e) => e && e.id === d.eintrag.id);
+        return idx >= 0 ? prev.map((e, i) => (i === idx ? d.eintrag : e)) : [...prev, d.eintrag];
+      });
+    }
+    if (d.versionsKette && typeof d.versionsKette === "object") setVersionsKetteServer(d.versionsKette);
+    if (d.versionsAuswahl && typeof d.versionsAuswahl === "object") setVersionsAuswahlServer(d.versionsAuswahl);
+    if (d.parameterZustaende && typeof d.parameterZustaende === "object") setParameterZustaendeServer(d.parameterZustaende);
+    if (d.aktivierungsStatus && typeof d.aktivierungsStatus === "object") setAktivierungsStatusServer(d.aktivierungsStatus);
+    if (d.gruppenBereitschaft && typeof d.gruppenBereitschaft === "object" && d.id) {
+      setGruppenBereitschaftServer((prev) => ({ ...(prev || {}), [d.id]: d.gruppenBereitschaft }));
+    }
+    if (Array.isArray(d.auslaufHinweise)) setAuslaufHinweiseServer(d.auslaufHinweise);
+    if (d.regelwerk) {
+      const text = aktion === "aktivieren"
+        ? "Ausgewählte Regelgruppen wurden geschützt aktiviert."
+        : aktion === "deaktivieren"
+          ? "Regelwerk deaktiviert — es gelten ausschließlich die gesetzlichen Grenzen."
+          : "Parameterzustand aktualisiert.";
+      setzeZustand(d.regelwerk, text, "ok", { ausGespeichert: true });
+    }
+  };
+
   if (!rolleDarfLesen) return null;
 
   return (
@@ -1997,6 +2044,32 @@ export function BranchenregelwerkeEditor({
           </Btn>
         </div>
       </CrystalKarte>
+
+      <BranchenTarifAssistent
+        regelwerk={regelwerk}
+        gespeicherte={gespeicherte}
+        paketAuswahl={aktivesPaket}
+        onPaketAuswahlChange={setPaketAuswahl}
+        onPaketLaden={ladeBranchenpaket}
+        sichtbarePakete={sichtbarePakete}
+        paketProfile={effektivePaketProfile}
+        tarifdatenKatalog={tarifdatenKatalogServer}
+        istSicherheitsMandant={istSicherheitsMandant}
+        istPflegeMandant={istPflegeMandant}
+        darfSchreiben={darfSchreiben}
+        istDemo={istDemo}
+        istBetriebsrat={istBetriebsrat}
+        stichtag={effektiverStichtag}
+        parameterZustaendeServer={parameterZustaendeServer || aktuellGespeichertEintrag?.parameterMeta || null}
+        aktivierungsStatusServer={aktivierungsStatusServer || (aktuellGespeichertEintrag ? { aktiv: aktuellGespeichertEintrag.betrieblichAktiviert === true, gruppen: gruppenBereitschaftServer?.[aktuellGespeichertEintrag.id] || null, auslaufHinweise: auslaufHinweiseServer || null } : null)}
+        onServerErgebnis={uebernimmAssistentErgebnis}
+        onFassungOeffnen={(e) => e.regelwerk && mitVerwerfenSchutz(
+          `Ungespeicherte Änderungen verwerfen und „${e.name}“ öffnen?`,
+          () => setzeZustand(e.regelwerk, `Gespeichertes Regelwerk „${e.name}“ geladen.`, "accent", { ausGespeichert: true }),
+        )}
+        onNachfolgefassung={darfSchreiben && !istDemo && !istBetriebsrat ? nachfolgefassungAnlegen : null}
+        feldLabels={FELD_LABELS}
+      />
 
       <div id={panelId} role="tabpanel" aria-labelledby={aktiverTabId}>
       <CrystalKarte className="p0-karte">

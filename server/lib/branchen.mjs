@@ -102,9 +102,16 @@ const MASERN_AMBULANT = {
 };
 const STAPLER = {
   name: "Flurförderzeug (Staplerschein)", kurz: "STA",
-  ebene: "betrieb", bezug: "taetigkeit", gueltigMonate: 12, nachweisPflicht: false, fachkraft: false,
-  grundlage: "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Beauftragung durch den Betrieb, "
-    + "Unterweisung jährlich",
+  ebene: "betrieb", bezug: "taetigkeit", gueltigMonate: null,
+  ausbildungUnbefristet: true,
+  beauftragungErforderlich: true,
+  mindestalterJahre: 18,
+  unterweisungIntervallMonate: 12,
+  nachweisPflicht: true, fachkraft: false,
+  grundlage: "DGUV Vorschrift 68, DGUV Grundsatz 308-001 — Flurförderzeuge mit Fahrersitz oder Fahrerstand "
+    + "dürfen selbständig nur von geeigneten, ausgebildeten und nachweislich befähigten Personen ab 18 Jahren "
+    + "mit schriftlicher Beauftragung geführt werden. Die Grundausbildung läuft nicht automatisch ab; "
+    + "die betriebs- und gerätebezogene Unterweisung erfolgt vor Einsatz und regelmäßig, mindestens jährlich.",
 };
 
 /* § 34a GewO (Betreiberentscheidung 12.12.2026): gleichwertige Nachweise und Ausnahmen — was darunter fällt, stellt der
@@ -390,7 +397,8 @@ export const BRANCHEN = [
         grundlage: "§§ 4, 5 BKrFQG — Schlüsselzahl 95, Weiterbildung von 35 Stunden in fünf Jahren" },
       { name: "Fahrerkarte", kurz: "FK",
         ebene: "bund", bezug: "taetigkeit", gueltigMonate: 60, nachweisPflicht: true, fachkraft: false,
-        grundlage: "VO (EU) 165/2014, § 2 FPersV — Voraussetzung für Fahrten mit Kontrollgerät" },
+        grundlage: "VO (EU) 165/2014, § 2 FPersV — Voraussetzung für Fahrten mit Kontrollgerät; "
+          + "manuelle Prüfung im beauftragten Umfang, keine automatische Tachografenauswertung" },
       { name: "Gefahrgut ADR", kurz: "ADR",
         ebene: "bund", bezug: "taetigkeit", gueltigMonate: 60, nachweisPflicht: false, fachkraft: false,
         grundlage: "ADR Kapitel 8.2, § 6 GGVSEB — nur für kennzeichnungspflichtige Beförderung" },

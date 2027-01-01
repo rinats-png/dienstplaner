@@ -7,7 +7,7 @@
    Das Tagesdatum kommt aus ./zeit.mjs (heute) und ist für Gegenrechnungen festlegbar.
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
-import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig, schichtmodellWirkungAm, hatServerFolge, versatzTageVon, imSchichtdienstAm } from "../fachpruefung.mjs";
+import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig, NACHWEIS_VORLAUF, schichtmodellWirkungAm, hatServerFolge, versatzTageVon, imSchichtdienstAm } from "../fachpruefung.mjs";
 import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst, feiertagFuer } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, dow, istNachtdienst, between, dauerAm, brutto, dauer } from "../regelwerk.mjs";
@@ -1419,9 +1419,60 @@ export function gutschriftStunden(t) {
   return t.plan ? t.wochenstunden / 5 : 0;
 }
 /* --------------------------- Nachweise und Ablauf ------------------------ */
+const UNTERWEISUNG_TAG_MUSTER = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+function gueltigerKalendertag(s) {
+  if (typeof s !== "string" || !UNTERWEISUNG_TAG_MUSTER.test(s)) return false;
+  const j = Number(s.slice(0, 4)), mo = Number(s.slice(5, 7)), t = Number(s.slice(8, 10));
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+}
+function monateAddieren(isoTag, monate) {
+  const j = Number(isoTag.slice(0, 4)), mo = Number(isoTag.slice(5, 7)), t = Number(isoTag.slice(8, 10));
+  const gesamt = j * 12 + (mo - 1) + monate;
+  const nj = Math.floor(gesamt / 12);
+  const nmo = gesamt - nj * 12 + 1;
+  const letzter = new Date(Date.UTC(nj, nmo, 0)).getUTCDate();
+  return `${String(nj).padStart(4, "0")}-${pad(nmo)}-${pad(Math.min(t, letzter))}`;
+}
+/** Getrennte Nachverfolgung wiederkehrender Unterweisungen bei unbefristeter Grundausbildung (z. B. STAPLER). */
+function unterweisungStand(p, q, stichtag) {
+  const intervall = q && q.unterweisungIntervallMonate;
+  if (!Number.isInteger(intervall) || intervall <= 0) return null;
+  const n = Array.isArray(p && p.qualNachweise)
+    ? p.qualNachweise.find((x) => x && typeof x === "object" && x.qualId === q.id)
+    : null;
+  let ablauf = null;
+  if (n && gueltigerKalendertag(n.unterweisungAblauf)) {
+    ablauf = n.unterweisungAblauf;
+  } else if (n && gueltigerKalendertag(n.letzteUnterweisung)) {
+    ablauf = monateAddieren(n.letzteUnterweisung, intervall);
+  }
+  if (!ablauf || !gueltigerKalendertag(stichtag)) {
+    return { stand: "fehlt", ablauf: null, intervallMonate: intervall };
+  }
+  const tage = between(stichtag, ablauf);
+  if (!Number.isFinite(tage)) {
+    return { stand: "fehlt", ablauf: null, intervallMonate: intervall };
+  }
+  return {
+    stand: tage < 0 ? "abgelaufen" : tage <= NACHWEIS_VORLAUF ? "laeuft_ab" : "gueltig",
+    ablauf,
+    tage,
+    intervallMonate: intervall,
+  };
+}
 /* Gültigkeitsstand eines Nachweises: server/lib/fachpruefung.mjs (WP-22),
-   dort mit dem Tag als Argument — hier optional (SI-03), Vorgabe heute. */
-export const nachweisStand = (m, p, qualId, tag = heute()) => fpNachweisStand(m, p, qualId, tag || heute());
+   dort mit dem Tag als Argument — hier optional (SI-03), Vorgabe heute.
+   Bei unbefristeten Qualifikationen mit unterweisungIntervallMonate bleibt die
+   Grundqualifikation gültig; ein getrennt dokumentiertes Unterweisungsdatum
+   (unterweisungAblauf bzw. letzteUnterweisung) wird separat gegen `stichtag` geprüft. */
+export const nachweisStand = (m, p, qualId, tag = heute()) => {
+  const stichtag = tag || heute();
+  const basis = fpNachweisStand(m, p, qualId, stichtag);
+  if (!basis || !basis.unbefristet || basis.nurStatus || !basis.qual) return basis;
+  const unterweisung = unterweisungStand(p, basis.qual, stichtag);
+  return unterweisung ? { ...basis, unterweisung } : basis;
+};
 /* sperreWirkt: server/lib/fachpruefung.mjs (WP-22). Seit E-21 warnen eigene
    Vorgaben in jeder Stufe; die Verbindlichkeit bestimmt nur die Warnstufe. */
 export const qualGueltig = (m, p, qualId, tag = heute()) => fpQualGueltig(m, p, qualId, tag || heute());
