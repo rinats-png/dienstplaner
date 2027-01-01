@@ -717,8 +717,9 @@ test.describe("S24-21 Betreiberkonsole", () => {
       expect(await apiAufruf(env.basis, "/api/preisversion", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-alt", von: "Angriff" }, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/zahlungsstatus", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-kunde" }, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/tarifwechsel/status?mandantId=m-kunde", { token: leitungToken, ip })).toBe(200);
-      // Standardserver ohne Schalter: fail-closed 404
-      expect(await apiAufruf(env.basis, "/api/lohnfreigabe-standard", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-alt", ab: env.lohnStart }, ip })).toBe(404);
+      // Variante C (01.01.2027): /api/lohnfreigabe-standard ist ohne Env-Schalter stets vorhanden (Wiederherstellungsweg)
+      // und sperrt Nicht-Betreiber mit 403; /api/tarifwechsel bleibt ohne Schalter fail-closed 404.
+      expect(await apiAufruf(env.basis, "/api/lohnfreigabe-standard", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-alt", ab: env.lohnStart }, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/tarifwechsel", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-alt", zu: "enterprise", zustimmung: "x", ab: monatPlus(env.heuteMonat, 1), zweifaktor: "000000" }, ip })).toBe(404);
 
       // Mitarbeitende: 403 auf Betreiber-Endpunkten
@@ -1063,7 +1064,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
       }
     });
 
-    test("7. FB6-18/FB2-20: Lohn-Standard (einführen/zurücknehmen) & Tarifwechsel (2FA) mit aktivierten Schaltern", async ({ browser }) => {
+    test("7. FB6-18/FB2-20: Variante-C Lohnfreigabe (Betreiber lesend, 409 STANDARD_KUNDENWEG, Leitung-Karte) & Tarifwechsel (2FA)", async ({ browser }) => {
       test.setTimeout(180_000);
       const lohnStart = env.lohnStart;
       const folgemonat = monatPlus(env.heuteMonat, 1);
@@ -1088,6 +1089,26 @@ test.describe("S24-21 Betreiberkonsole", () => {
       expect(await apiAufruf(schalterEnv.basis, "/api/lohnfreigabe-standard", { methode: "POST", token: kdToken, rumpf: { mandantId: "m-alt", ab: lohnStart }, ip })).toBe(403);
       expect(await apiAufruf(schalterEnv.basis, "/api/tarifwechsel", { methode: "POST", token: kdToken, rumpf: { mandantId: "m-alt", zu: "enterprise", zustimmung: "x", ab: folgemonat, zweifaktor: "000000" }, ip })).toBe(403);
 
+      // Variante C (01.01.2027): Auch der Betreiber (2FA, frisch) darf das Vier-Augen-Prinzip nicht mehr einführen/zurücknehmen.
+      const btIp = naechsteIp();
+      const btLogin = await fetch(`${schalterEnv.basis}/api/anmelden`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: new URL(schalterEnv.basis).origin, "x-forwarded-for": btIp },
+        body: JSON.stringify({
+          zugangscode: schalterEnv.zugaenge.btSchalter.code,
+          zweifaktor: await frischerCode("btSchalter", schalterEnv),
+        }),
+      });
+      expect(btLogin.status).toBe(200);
+      const btToken = (await btLogin.json()).token;
+      const lsKundenweg = await fetch(`${schalterEnv.basis}/api/lohnfreigabe-standard`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: new URL(schalterEnv.basis).origin, "x-forwarded-for": btIp, authorization: `Bearer ${btToken}` },
+        body: JSON.stringify({ mandantId: "m-alt", ab: lohnStart }),
+      });
+      expect(lsKundenweg.status).toBe(409);
+      expect((await lsKundenweg.json()).code).toBe("STANDARD_KUNDENWEG");
+
       const ctx = await neuerKontext(browser, schalterEnv);
       const page = await ctx.newPage();
       const assertFehler = fehlerUeberwachen(page, `schalter-${profil.id}`);
@@ -1106,17 +1127,12 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await pvSec.getByRole("button", { name: "Wechsel bestätigen" }).click();
         expect((await pvP).status()).toBe(200);
 
-        // Lohn-Standard einführen
-        await page.getByRole("button", { name: "Lohn-Standard einführen" }).click();
-        const lsEinSec = page.getByRole("region", { name: "Lohn-Standard einführen" });
-        await lsEinSec.getByLabel("Wirkungsmonat (JJJJ-MM)").fill(lohnStart);
-        await lsEinSec.getByPlaceholder("6-stelliger Code").fill(await frischerCode("btSchalter", schalterEnv));
-        await lsEinSec.locator('input[type="checkbox"]').check();
-        const lsEinP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
-        await lsEinSec.getByRole("button", { name: "Einführung bestätigen" }).click();
-        expect((await lsEinP).status()).toBe(200);
-        await expect(page.getByText("angekündigt")).toBeVisible();
-        await expect(page.getByText(/Einführungsquittung/)).toBeVisible();
+        // Variante C: Betreiber sieht nur lesenden Status + Wiederherstellungsweg (keine Einführungs-/Rücknahmeknöpfe)
+        await expect(page.getByText("Vier-Augen-Prinzip Lohnabrechnung (lesend)")).toBeVisible();
+        await expect(page.getByText("Deaktiviert · Version 0")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Lohn-Standard einführen" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Einführung zurücknehmen" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Nach Datenverlust wiederherstellen" })).toBeVisible();
         await pruefeKeinUeberlauf(page, `lohn-standard-detail-${profil.id}`);
 
         // Reload → Tarifwechsel mit Zustimmung & frischem 2FA-Code
@@ -1135,33 +1151,41 @@ test.describe("S24-21 Betreiberkonsole", () => {
         expect(twRes.status()).toBe(200);
         expect((await twRes.json()).ab).toBe(folgemonat);
 
-        // Reload-Persistenz Tarifwechsel + Lohn-Standard zurücknehmen
+        // Reload-Persistenz Tarifwechsel + rein lesender Vier-Augen-Status bleibt unverändert
         await page.reload({ waitUntil: "load" });
         await navigiereZu(page, "Mandanten", profil.id === "tablet");
         const altKarteNach = page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first();
         await expect(altKarteNach).toContainText(`ab ${folgemonat}`);
         await expect(altKarteNach.getByRole("button", { name: "Tarif wechseln" })).toBeDisabled();
         await altKarteNach.getByRole("button", { name: "Details" }).click();
-        await expect(page.getByText("angekündigt")).toBeVisible();
-
-        await page.getByRole("button", { name: "Einführung zurücknehmen" }).click();
-        const lsZurSec = page.getByRole("region", { name: "Lohn-Standard zurücknehmen" });
-        await lsZurSec.getByPlaceholder("6-stelliger Code").fill(await frischerCode("btSchalter", schalterEnv));
-        await lsZurSec.locator('input[type="checkbox"]').check();
-        const lsZurP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
-        await lsZurSec.getByRole("button", { name: "Rücknahme bestätigen" }).click();
-        expect((await lsZurP).status()).toBe(200);
-        await expect(page.getByText("Nicht eingeführt")).toBeVisible();
-
-        await page.reload({ waitUntil: "load" });
-        await navigiereZu(page, "Mandanten", profil.id === "tablet");
-        await page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first().getByRole("button", { name: "Details" }).click();
-        await expect(page.getByText("Nicht eingeführt")).toBeVisible();
+        await expect(page.getByText("Vier-Augen-Prinzip Lohnabrechnung (lesend)")).toBeVisible();
+        await expect(page.getByText("Deaktiviert · Version 0")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Lohn-Standard einführen" })).toHaveCount(0);
         await pruefeKeinUeberlauf(page, `schalter-abschluss-${profil.id}`);
 
         await assertFehler();
       } finally {
         await ctx.close();
+      }
+
+      // Gegenprobe Kundenseite: Leitung sieht in Abrechnungsdaten → Lohnausgabe die Selbstverwaltungskarte (m-alt hat <2 Personen)
+      const kdCtx = await neuerKontext(browser, schalterEnv);
+      const kdPage = await kdCtx.newPage();
+      const assertKdFehler = fehlerUeberwachen(kdPage, `vieraugen-leitung-${profil.id}`);
+      try {
+        await anmelden(kdPage, "altKunde", schalterEnv);
+        await navigiereZu(kdPage, "Abrechnungsdaten", profil.id === "tablet");
+        const vaP = kdPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-vieraugen" && r.request().method() === "GET");
+        await kdPage.getByRole("tab", { name: "Lohnausgabe" }).click();
+        expect((await vaP).status()).toBe(200);
+        await expect(kdPage.locator("[data-vier-augen]")).toBeVisible();
+        await expect(kdPage.getByText("Vier-Augen-Prinzip bei der Lohnabrechnung")).toBeVisible();
+        await expect(kdPage.locator("[data-vier-augen-status]")).toContainText("deaktiviert");
+        await expect(kdPage.locator("[data-vier-augen-fehlend]")).toBeVisible();
+        await pruefeKeinUeberlauf(kdPage, `vieraugen-leitung-${profil.id}`);
+        await assertKdFehler();
+      } finally {
+        await kdCtx.close();
       }
     });
 });
