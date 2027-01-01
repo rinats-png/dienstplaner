@@ -905,8 +905,19 @@ export async function lies() {
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
   /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn eine frische Antwort des Servers den Schalter meldet (fehlt die Angabe: aus). */
   if (!ausSpeicher) jugendfreizeitSetzen(daten.jugendFreizeitHinweis === true);
-  /* Auswertungskarten der Leitung: nur, wenn der Server den jeweiligen Schalter meldet. */
-  auswertungSchalterSetzen(daten);
+  /* Nur eine frische Antwort der aktuellen Sitzung darf die Auswertungskarten
+     freischalten. Beim nächsten Online-Lesen gelten die Servermerker wieder. */
+  if (ausSpeicher) {
+    auswertungSchalterSetzen({
+      ...daten,
+      einsatzAuswertung: false,
+      einsatzAuswertungSchalter: false,
+      einsatzNachweis: false,
+      leitstandHinweise: false,
+    });
+  } else {
+    auswertungSchalterSetzen(daten);
+  }
   /* W9-Lohn: Lohnschalter nur, wenn der Server sie meldet (fehlt die Angabe: alle aus). */
   lohnSchalterSetzen(daten.lohn);
   /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es

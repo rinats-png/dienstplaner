@@ -2124,7 +2124,7 @@ function AppInnen() {
     {verfDlg && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}
     <AnsichtFehlerSchutz kompakt resetKey={krank ? krank.pid : ""}>
     <Suspense fallback={<AnsichtLadehinweis kompakt />}>
-      {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+      {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} von={krank.von} bis={krank.bis} onClose={() => setKrank(null)} />}
     </Suspense>
     </AnsichtFehlerSchutz>
     {warnung && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
@@ -2522,7 +2522,7 @@ function AppInnen() {
           akt={akt} onClose={() => setSchnell(null)} />}
         {eskal && !istBetreiber && <Eskalation sitz={sitz} datum={eskal.datum} dienstId={eskal.dienstId} akt={akt} onClose={() => setEskal(null)} />}
         {ausgl && !istBetreiber && <AusgleichPlanen sitz={sitz} personId={ausgl} akt={akt} onClose={() => setAusgl(null)} />}
-        {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
+        {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} von={krank.von} bis={krank.bis} onClose={() => setKrank(null)} />}
         {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}
       </Suspense>
       </AnsichtFehlerSchutz>

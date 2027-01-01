@@ -98,9 +98,15 @@ export function aktionenPlan(k) {
     try {
       const erg = await SP.krankmeldung("melden", { personId: pid, von, bis, ...(notiz ? { notiz } : {}), clientEventId: krankKennungen.get(angabe) });
       krankKennungen.delete(angabe);
-      await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
-        : { ...m, krankmeldungen: [{ id: erg.fall.id, personId: pid, von, bis, ...(notiz ? { notiz } : {}), status: erg.fall.status },
-          ...(m.krankmeldungen || []).filter((f) => !f || f.id !== erg.fall.id)] }) }));
+      await serverstandNachladen((s2) => {
+        const session = s2.session || {};
+        if (!gleichId(session.mandantId, sitz.mandant.id) || !gleichId(session.personId, sitz.person?.id)) return s2;
+        // Wie in sicht.mjs: eigene Anmerkung und nur das abgeleitete Merkmal der meldenden Person.
+        const fall = { id: erg.fall.id, personId: pid, von, bis, status: erg.fall.status, gemeldetVonMir: true,
+          ...(notiz && gleichId(pid, session.personId) ? { notiz } : {}) };
+        return { ...s2, mandanten: s2.mandanten.map((m) => !gleichId(m.id, session.mandantId) ? m
+          : { ...m, krankmeldungen: [fall, ...(m.krankmeldungen || []).filter((f) => !f || f.id !== fall.id)] }) };
+      });
       melde("Krankmeldung eingegangen · wirksam, sobald Planung oder Leitung sie endgültig bestätigt.");
       return true;
     } catch (e) {
