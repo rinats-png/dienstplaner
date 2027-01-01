@@ -476,7 +476,7 @@ export function Datenschutz({ sitz, akt }) {
                   <option value="">— Person wählen —</option>
                   {art17AuswahlListe.eintraege.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.nachname}, {p.vorname}{p.austritt ? ` (ausgetreten ${fDatum(p.austritt)})` : " (aktiv)"}
+                      {p.nachname}, {p.vorname}{p.austritt ? ` (Austrittsdatum ${fDatum(p.austritt)})` : " (aktiv)"}
                     </option>))}
                 </Sel>
               </Field>
@@ -576,14 +576,14 @@ export function Datenschutz({ sitz, akt }) {
           <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
             <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>
               {art17Dialog.nachname}, {art17Dialog.vorname}
-              {art17Dialog.austritt ? ` (ausgetreten ${fDatum(art17Dialog.austritt)})` : " (aktiv)"}
+              {art17Dialog.austritt ? ` (Austrittsdatum ${fDatum(art17Dialog.austritt)})` : " (aktiv)"}
             </p>
             <Hinweisband ton="warn" style={{ boxShadow: "none", marginBottom: 0 }}>
               Die produktive Löschwirkung ist derzeit nicht freigegeben. Es wird keine vorzeitige Löschung oder Anonymisierung ausgeführt.
             </Hinweisband>
             <p style={{ margin: 0, fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
               {art17Dialog.austritt
-                ? `Die Stammdatenfrist von ${f.stammdatenMonate} Monaten nach Austritt läuft noch.`
+                ? `Die Stammdatenfrist beträgt ${f.stammdatenMonate} Monate nach dem Austritt.`
                 : "Für aktive Personen liegt kein Austritt vor."} Vor einer vorzeitigen Löschung sind gesetzliche Aufbewahrungspflichten (§ 16 Abs. 2 ArbZG, § 17 Abs. 1 MiLoG, § 147 AO, § 257 HGB) und abgeschlossene Monate rechtlich zu prüfen. Nach Fristablauf erscheint der Datensatz automatisch in der regulären Löschvorschau.
             </p>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
