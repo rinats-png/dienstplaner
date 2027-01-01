@@ -322,6 +322,7 @@ export function freigegebenerStandPruefen(opt = {}) {
         if (!STAND_FORM.test(kandidat)) {
           return { ok: false, stand: null, quelle, code: "STAND_FORMAT_UNGUELTIG", grund: "Stand-Kennung entspricht nicht der erlaubten Form.", aktiviertAm, reife };
         }
+        if (kandidat === reife.gebauterStand) return { ok: false, stand: null, quelle, code: "HASH_FEHLT", grund: "Die Kurzkennung allein genügt nicht.", aktiviertAm, reife };
         if (kandidat !== reife.gebauterStand) {
           return { ok: false, stand: null, quelle, code: "STAND_ABWEICHUNG", grund: `Freigegebener Stand (${kandidat}) weicht vom tatsächlich gebauten RECHTSTEXT_STAND (${reife.gebauterStand}) ab.`, aktiviertAm, reife };
         }

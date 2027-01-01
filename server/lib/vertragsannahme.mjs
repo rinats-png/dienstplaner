@@ -251,6 +251,11 @@ export function freigegebeneUnterlagenPruefen(opt = {}) {
     }
   }
 
+  if (fassung !== reife.gebauterStand) {
+    return { ok: false, unterlagen: null, quelle, code: "FASSUNG_UNGUELTIG",
+      grund: "Die Vertragsfassung passt nicht zum veröffentlichten Stand.", aktiviertAm, reife };
+  }
+
   return {
     ok: true,
     unterlagen: {

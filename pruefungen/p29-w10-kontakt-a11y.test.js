@@ -720,7 +720,16 @@ describe("P29-W10 Abgleich: rechtliches/datenschutz.md vs. website/build.py § 3
     const build = await readFile(path.join(WURZEL, "website/build.py"), "utf8");
 
     expect(RECHTSTEXT_STAND).toBe(`${RECHTSTEXT_REVISION}-${RECHTSTEXT_PRUEFSUMME}`);
-    expect(RECHTSTEXT_PRUEFSUMME).toBe("59a408a3");
+    const { createHash } = await import("node:crypto");
+    const { RECHTSTEXTE_ANGEZEIGT } = await import("../src/rechtstexte-anzeige.js");
+    const h = createHash("sha256");
+    for (const id of RECHTSTEXTE_ANGEZEIGT) {
+      h.update(await readFile(path.join(WURZEL, "rechtliches", (id === "avv" ? "auftragsverarbeitung" : id) + ".md")));
+    }
+    const { RECHTSTEXT_BUILD_MANIFEST } = await import("../server/lib/rechtstext-build-manifest.mjs");
+    const summe = h.digest("hex");
+    expect(RECHTSTEXT_BUILD_MANIFEST.angezeigtSha256).toBe(summe);
+    expect(RECHTSTEXT_PRUEFSUMME).toBe(summe.slice(0,8));
 
     // website/build.py § 3 nennt Google Ads (deaktiviert, opt-in) sowie die 4 Browserspeicher-Schlüssel.
     expect(build).toContain('<h2 id="cookies">3. Cookies, lokaler Speicher und optionale Erfolgsmessung</h2>');
