@@ -675,7 +675,8 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* W32-KI-F13 / 54-F13 (27.12.2026, PLANERTEXT_AN=true; Live-LLM hinter CENTRIC_KI_ANBIETER_LIVE=ja + W112-B): planvorschlag-erklaerung.mjs liest die Sitzung über arbeitssitzungLesen (Sonde: wave32-ki-f13.test.js). */
     /* P0-Sperren Bereich H (01.01.2027): betreiber-freigaben.mjs liest die Sitzung über arbeitssitzungLesen. */
     /* E26 / O-3 (01.01.2027): betreiber-dok.mjs liest die Sitzung über arbeitssitzungLesen. */
-    expect(leser.sort()).toEqual(["abrechnung.mjs", "altplan-upload.mjs", "altplan-zuordnungen.mjs", "altplan.mjs", "ausfallvorschlag.mjs", "bank-abgleich.mjs", "betreiber-dok.mjs", "betreiber-freigaben.mjs", "betreiber-wr4-status.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs",
+    /* S-9 (01.01.2027): aufbewahrung-verwaltung.mjs liest die Sitzung über arbeitssitzungLesen. */
+    expect(leser.sort()).toEqual(["abrechnung.mjs", "altplan-upload.mjs", "altplan-zuordnungen.mjs", "altplan.mjs", "aufbewahrung-verwaltung.mjs", "ausfallvorschlag.mjs", "bank-abgleich.mjs", "betreiber-dok.mjs", "betreiber-freigaben.mjs", "betreiber-wr4-status.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs",
       "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
       "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-kosten.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "personalansatz.mjs", "planaenderungen.mjs",

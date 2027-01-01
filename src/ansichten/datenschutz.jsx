@@ -19,6 +19,7 @@ import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { zugangsdaten } from "../speicher.js";
 import { Supportzugriff } from "./supportzugriff.jsx";
+import { FristenSelbstverwaltung } from "../komponenten/fristen-selbstverwaltung.jsx";
 
 /* Kachel je Frist (Designreferenz 41): große Zahl, darunter der Knopf „Frist ändern“; er öffnet das Feld — derselbe
    Aufruf wie bisher. Außerhalb der Ansicht definiert, damit der offene Zustand ein Neuzeichnen übersteht. */
@@ -544,6 +545,7 @@ export function Datenschutz({ sitz, akt }) {
       {/* W36 (Referenz 41): Löschlauf und Auskunft stehen wie in der Referenz direkt unter den Fristen; die Lohnunterlagen
           (eigene Aufbewahrungsklasse, in der Referenz nicht gezeigt) folgen darunter. Inhalt und Aufruf unverändert. */}
       <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
+      {darf(sitz, "org.edit") && !sitz?.demo && !(typeof zugangsdaten === "function" && zugangsdaten()?.demo === true) && !sitz?.nurSicherung && !sitz?.intelligence && !sitz?.platzhalter && !sitz?.support && !nurPruefzugang(sitz) && sitz?.rolle !== "betreiber" && <FristenSelbstverwaltung sitz={sitz} />}
       {pilotRichtlinie && (
         <PilotLoeschfreigabe richtlinie={pilotRichtlinie} freigabe={pilotFreigabe}
           onChange={setPilotFreigabe} status={pilotStatus} />)}

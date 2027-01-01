@@ -333,6 +333,9 @@ export const INVENTAR = {
   "/api/altplan-upload/betrieb-einstellung": ["e26-dokumentenverarbeitung.test.js"],
   "/api/betreiber/dokumentenverarbeitung": ["e26-dokumentenverarbeitung.test.js"],
   "/api/betreiber/dokumentenverarbeitung/notschalter": ["e26-dokumentenverarbeitung.test.js"],
+  // S-9: Aufbewahrungs-Selbstverwaltung (Mandant) & §11-Erstfreigabe-Vorlage (Betreiber)
+  "/api/aufbewahrung-verwaltung": ["s9-vollstaendig.test.js"],
+  "/api/betreiber/s9-erstfreigabe-vorlage": ["s9-vollstaendig.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

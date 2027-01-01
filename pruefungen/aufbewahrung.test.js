@@ -362,9 +362,16 @@ describe("B-13 / S3: Datenschutz-Gates, 12 vorläufige Regeln, Art.-9-Freitext u
     const vorlaeufig = vorlaeufigeRegeln(LOESCHREGELN, HEUTE);
     /* OP09 W4-2: + vertragsAlarmStand, vertragsKommunikation, vorfallErstinformation (alle vorläufig; löschen nichts). */
     expect(vorlaeufig).toEqual([
-      "inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll",
-      "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben",
-      "vertragsAlarmStand", "vertragsKommunikation", "vorfallErstinformation",
+      "abwesenheitsantraege", "aenderungsuebersicht", "antraegeZurueckgezogen", "aushaenge", "aushaengeOhneAblauf",
+      "beauftragungen", "fehlerprotokoll", "inAppSicherungen", "interessenten", "korrekturabrechnungen",
+      "loeschSperrmerker", "loeschVollzugsnachweis", "lohnunterlagen", "lokaleServerkopien", "mitteilungen",
+      "moduldaten", "modulprotokoll", "notrufe", "objektberichte", "objektversionenAlt",
+      "oeffentlicheDemo", "pilotbetrieb", "planerRueckgaengig", "qualifikationenAbgelaufen", "resticTaeglich",
+      "resticWoechentlich", "restoreTemp", "rueckwegkopien", "schichttausch", "selbststartHerkunft",
+      "spur", "supportOhneVertrag", "systembenachrichtigungen", "tarifversionen", "testanspruch",
+      "testbetriebRegulaer", "uebergaben", "unterweisungen", "uploadNachweisE26", "uploadOriginalE26",
+      "vertragsAlarmStand", "vertragsKommunikation", "vorfallErstinformation", "vorfallUntersuchung", "wachbuch",
+      "wiedervorlagen", "wuensche", "zustellprotokoll",
     ]);
     for (const name of vorlaeufig) expect(regelStatus(LOESCHREGELN[name], HEUTE), name).toBe("vorlaeufig");
 

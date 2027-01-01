@@ -29,7 +29,7 @@ describe("L1 — Tafel der Löschregeln", () => {
       expect(r.gesetzlich === null || typeof r.gesetzlich === "string", n).toBe(true);
     }
     const st = (n) => regelStatus(LOESCHREGELN[n], HEUTE);
-    for (const n of ["plandaten", "stammdaten", "gruende", "vorlauf", "feeddaten"]) expect(st(n), n).toBe("bestaetigt");
+    for (const n of ["plandaten", "stammdaten", "gruende", "vorlauf", "feeddaten", "individuelleDemo"]) expect(st(n), n).toBe("bestaetigt");
     for (const n of ["planerRueckgaengig", "inAppSicherungen", "spur", "moduldaten", "modulprotokoll", "lohnunterlagen", "uebergaben"]) expect(st(n), n).toBe("vorlaeufig");
     expect(regelStatus(undefined)).toBe("vorlaeufig");
     expect(regelStatus({ status: "geprueft" })).toBe("vorlaeufig");
@@ -38,7 +38,20 @@ describe("L1 — Tafel der Löschregeln", () => {
     /* W200: + lohnunterlagen (AUFB-LOHN-01) und uebergaben (AUFB-UEBERGABE-01), Regelstatus vorläufig; löschen nichts. */
     /* W205: + testanspruch (AUFB-TESTANSPRUCH-01), vorläufig bis zur Bestätigung; löscht nichts. */
     /* OP09 W4-2: + vertragsAlarmStand (AUFB-VERTRAG-ALARM-01), vertragsKommunikation (AUFB-VERTRAG-KOMM-01), vorfallErstinformation (AUFB-VORFALL-INFO-01), vorläufig; löschen nichts. */
-    expect(vorlaeufigeRegeln(LOESCHREGELN, HEUTE)).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben", "vertragsAlarmStand", "vertragsKommunikation", "vorfallErstinformation"]);
+    /* S-9 (01.01.2027): 55 Datenklassen gesamt — 7 bestätigt (inkl. individuelleDemo), 48 vorläufig. */
+    expect(Object.keys(LOESCHREGELN)).toHaveLength(55);
+    expect(vorlaeufigeRegeln(LOESCHREGELN, HEUTE)).toEqual([
+      "abwesenheitsantraege", "aenderungsuebersicht", "antraegeZurueckgezogen", "aushaenge", "aushaengeOhneAblauf",
+      "beauftragungen", "fehlerprotokoll", "inAppSicherungen", "interessenten", "korrekturabrechnungen",
+      "loeschSperrmerker", "loeschVollzugsnachweis", "lohnunterlagen", "lokaleServerkopien", "mitteilungen",
+      "moduldaten", "modulprotokoll", "notrufe", "objektberichte", "objektversionenAlt",
+      "oeffentlicheDemo", "pilotbetrieb", "planerRueckgaengig", "qualifikationenAbgelaufen", "resticTaeglich",
+      "resticWoechentlich", "restoreTemp", "rueckwegkopien", "schichttausch", "selbststartHerkunft",
+      "spur", "supportOhneVertrag", "systembenachrichtigungen", "tarifversionen", "testanspruch",
+      "testbetriebRegulaer", "uebergaben", "unterweisungen", "uploadNachweisE26", "uploadOriginalE26",
+      "vertragsAlarmStand", "vertragsKommunikation", "vorfallErstinformation", "vorfallUntersuchung", "wachbuch",
+      "wiedervorlagen", "wuensche", "zustellprotokoll",
+    ]);
     expect(gesperrteArten(alleBestaetigt(), HEUTE).size).toBe(0);
     expect(LOESCHREGELN.plandaten.gesetzlich).toMatch(/§ 16 Abs\. 2 ArbZG/);
   });
@@ -113,7 +126,18 @@ describe("L3/L4 — Datenschutzlauf und Zurückspielen mit der Tafel", () => {
     for (let i = 0; i < 25; i++) expect(nachher, `alt-${i}`).toContain(`sicherung:${R}:alt-${i}`); // In-App: vorläufig
     expect(v.sicherungenGeloescht).toBe(1);
     expect(v.sicherungenZurueckgehalten).toBe(5);
-    expect(v.regelnVorlaeufig).toEqual(["inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll", "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben", "vertragsAlarmStand", "vertragsKommunikation", "vorfallErstinformation"]);
+    expect(v.regelnVorlaeufig).toEqual([
+      "abwesenheitsantraege", "aenderungsuebersicht", "antraegeZurueckgezogen", "aushaenge", "aushaengeOhneAblauf",
+      "beauftragungen", "fehlerprotokoll", "inAppSicherungen", "interessenten", "korrekturabrechnungen",
+      "loeschSperrmerker", "loeschVollzugsnachweis", "lohnunterlagen", "lokaleServerkopien", "mitteilungen",
+      "moduldaten", "modulprotokoll", "notrufe", "objektberichte", "objektversionenAlt",
+      "oeffentlicheDemo", "pilotbetrieb", "planerRueckgaengig", "qualifikationenAbgelaufen", "resticTaeglich",
+      "resticWoechentlich", "restoreTemp", "rueckwegkopien", "schichttausch", "selbststartHerkunft",
+      "spur", "supportOhneVertrag", "systembenachrichtigungen", "tarifversionen", "testanspruch",
+      "testbetriebRegulaer", "uebergaben", "unterweisungen", "uploadNachweisE26", "uploadOriginalE26",
+      "vertragsAlarmStand", "vertragsKommunikation", "vorfallErstinformation", "vorfallUntersuchung", "wachbuch",
+      "wiedervorlagen", "wuensche", "zustellprotokoll",
+    ]);
     expect(v.zurueckgehalten).toEqual(expect.arrayContaining([expect.objectContaining({ raum: R, betrieb: "m1", planerRueckgaengig: 1 })]));
   });
 

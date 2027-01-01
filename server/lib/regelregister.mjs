@@ -85,9 +85,38 @@ export const LOESCHWIRKUNG_FREIGEGEBEN = loeschwirkungFreigegeben();
 export const REGELREGISTER_WIRKSAM = regelregisterWirksam();
 export const REGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
 export const BEGRUENDUNG_GRENZEN = Object.freeze({ min: 20, max: 500 });
-/** Regeln mit Frist des Betriebs: Name → Feld in `aufbewahrung`. */
-const FRIST_FELDER = Object.freeze({ plandaten: "plandatenMonate", stammdaten: "stammdatenMonate", gruende: "gruendeMonate" });
-const UNTERGRENZE = Object.freeze({ plandaten: PLANDATEN_MINDEST });
+/** Regeln mit Frist des Betriebs (kundenseitig einstellbar): Name → Feld in `aufbewahrung`. */
+export const FRIST_FELDER = Object.freeze({
+  plandaten: "plandatenMonate",
+  stammdaten: "stammdatenMonate",
+  gruende: "gruendeMonate",
+  mitteilungen: "mitteilungenMonate",
+  aushaenge: "aushaengeMonate",
+  aushaengeOhneAblauf: "aushaengeOhneAblaufMonate",
+  wuensche: "wuenscheMonate",
+  schichttausch: "schichttauschMonate",
+  antraegeZurueckgezogen: "antraegeZurueckgezogenMonate",
+  abwesenheitsantraege: "abwesenheitsantraegeMonate",
+  uebergaben: "uebergabenMonate",
+  notrufe: "notrufeMonate",
+  systembenachrichtigungen: "systembenachrichtigungenMonate",
+  moduldaten: "moduldatenMonate",
+  modulprotokoll: "modulprotokollMonate",
+  qualifikationenAbgelaufen: "qualifikationenAbgelaufenMonate",
+  unterweisungen: "unterweisungenMonate",
+  beauftragungen: "beauftragungenMonate",
+  wachbuch: "wachbuchMonate",
+  objektberichte: "objektberichteMonate",
+  tarifversionen: "tarifversionenMonate",
+  lohnunterlagen: "lohnunterlagenMonate",
+  planhistorie: "planhistorieMonate",
+});
+const UNTERGRENZE = Object.freeze({
+  plandaten: PLANDATEN_MINDEST,
+  lohnunterlagen: PLANDATEN_MINDEST,
+  moduldaten: PLANDATEN_MINDEST,
+  uebergaben: PLANDATEN_MINDEST,
+});
 const NULL_HASH = "0".repeat(64);
 const JE_MAX = 500;
 
@@ -153,8 +182,8 @@ export function antragPruefen(a, { register = registerLeer(), regeln = LOESCHREG
   if (a.monate !== undefined && a.monate !== null) {
     if (typeof a.monate !== "number" || !Number.isInteger(a.monate) || a.monate < FRIST_GRENZEN.min || a.monate > FRIST_GRENZEN.max
       || !hat(FRIST_FELDER, a.name) || a.monate < (UNTERGRENZE[a.name] || 0))
-      return absage("FRIST", `Regelfrist: nur für Plandaten, Stammdaten und Gründe, ganze Monate von ${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max}`
-        + `, Plandaten nicht unter ${PLANDATEN_MINDEST}.`);
+      return absage("FRIST", `Regelfrist: nur für kundenseitig einstellbare Datenklassen, ganze Monate von ${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max}`
+        + `, Plandaten/Lohnunterlagen/Moduldaten/Übergaben nicht unter ${PLANDATEN_MINDEST}.`);
     monate = a.monate;
   }
   const fruehestens = plusTage(heute, KARENZ_TAGE);
@@ -205,7 +234,11 @@ export function auswirkungsvorschau(raeume, antrag, { regeln = LOESCHREGELN, spe
     for (const m of r && Array.isArray(r.mandanten) ? r.mandanten : []) {
       if (!objekt(m) || !Array.isArray(m.personen) || aufbewahrungFehler(m.aufbewahrung)) { uebersprungen++; continue; }
       try {
-        const m1 = feld && antrag.monate !== null ? { ...m, aufbewahrung: { ...fristen(m), [feld]: Math.max(fristen(m)[feld], antrag.monate) } } : m;
+        const fBasis = fristen(m);
+        const altAufb = objekt(m.aufbewahrung) ? m.aufbewahrung : {};
+        const rohWert = feld ? (fBasis[feld] ?? altAufb[feld]) : undefined;
+        const basisWert = typeof rohWert === "number" && Number.isFinite(rohWert) ? rohWert : 0;
+        const m1 = feld && antrag.monate !== null ? { ...m, aufbewahrung: { ...fBasis, [feld]: Math.max(basisWert, antrag.monate) } } : m;
         const v0 = vorschau(m, tag, { gesperrt: g0, regeln: r0 });
         const v1 = vorschau(m1, tag, { gesperrt: g1, regeln: r1 });
         const vOhne = vorschau(m1, tag, { gesperrt: gOhne, regeln: r1 });

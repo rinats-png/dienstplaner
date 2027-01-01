@@ -74,3 +74,9 @@ Der **Entwurf** in `legal/compliance-v1` ist darum neutral: Die Zusage „Sicher
 - Wer führt nach einem Restore die erneute Löschung aus, und wo wird das vermerkt?
 
 **Nicht Teil dieser Vorlage:** Änderung von Skripten, Aktivierung der Sicherung, Änderung von AVV/AGB-Texten im Branch `legal/compliance-v1` (das ist ein eigener Arbeitsschritt nach der Entscheidung).
+
+## 7. Nachtrag 01.01.2027 (S-9 Block 6, Variante 1 & OP-10)
+
+- **Technische Zielstaffel (Opt-in):** Der verbindliche Betreiberbeschluss vom 01.01.2027 legt **Variante 1** (`server/lib/sicherungs-staffel.mjs`, `SICHERUNGS_STAFFEL_VARIANTE_1`) als Zielmodell fest (In-App max. 30 Tage inkl. Deckelung der 20 neuesten außer der letzten brauchbaren Sicherung mit Alarm, Vorlauf 7 Tage, `restic` 14 Tage täglich / 18 Tage wöchentlich / 0 monatlich, Objektversionen 5 Tage, lokale Kopien 7 Tage, Rückwegkopien 14 Tage, Restore-Temp 24 h).
+- **Acronis/IONOS OP-10 (`ACRONIS_IONOS_OP10`):** Speicherregion **`Europa`** (technische Kennungen `BER1-ARP-01`, `FRA2`; keine unbelegte Stadtzuordnung), 14 Versionen, 14 Tage unveränderliche Governance-Aufbewahrung. Da **Q4 und Q5** weiterhin offen sind, gilt **`maxEndloeschungBelegt: false`** — eine endgültige 14-/28-/60-Tage-Endlöschfrist für externe Sicherungen darf nicht zugesagt werden.
+- **Freigabetor (§11):** Produktive Löschwirkung bleibt gesperrt (`CENTRIC_DATENSCHUTZLAUF=vorschau`, `CENTRIC_LOESCHWIRKUNG_FREIGABE=false`, `CENTRIC_REGELREGISTER_WIRKSAM=false`). Destruktive Umstellungen (S-2, S-5, S-6, S-8) erfolgen ausschließlich nach der konsolidierten §11-Erstfreigabe (`docs/acc45/S9-ERSTFREIGABE-VORLAGE-2027-01-01.md`).

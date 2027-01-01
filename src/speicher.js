@@ -5061,3 +5061,87 @@ export function branchenregelwerkAktivieren(payload) {
 export function branchenregelwerkDeaktivieren(payload) {
   return branchenregelwerkPost("deaktivieren", payload);
 }
+
+/* S-9: Aufbewahrungs-Selbstverwaltung (Mandanten-Leitung, org.edit) &
+   konsolidierte §11-Erstfreigabe-Vorlage (Betreiber, 2FA + frische Sitzung). */
+async function aufbewahrungVerwaltungRuf(opt = {}) {
+  const gesendet = token;
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a;
+  try {
+    a = await fetch("/api/aufbewahrung-verwaltung", {
+      credentials: "same-origin",
+      cache: "no-store",
+      ...opt,
+      headers: { ...kopf(), ...(opt.headers || {}) },
+      signal: abbruch.signal,
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, offline: true });
+  } finally {
+    clearTimeout(zeitgeber);
+  }
+  kontaktMerken(a);
+  const d = await a.json().catch(() => null);
+  if (a.status === 401) {
+    if (!(d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch" || d.zweifaktor === "code"))) {
+      sitzungEndet(gesendet);
+    }
+    const f = new Error((d && (d.fehler || d.text)) || "Deine Sitzung ist beendet. Bitte melde dich erneut an.");
+    /** @type {any} */ (f).status = 401;
+    if (d && d.code) /** @type {any} */ (f).code = d.code;
+    if (d && d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+    throw f;
+  }
+  if (!a.ok || !d || d.ok !== true) {
+    const f = new Error(
+      satzBei503(a.status, d)
+        || (d && (d.fehler || d.text))
+        || `Anfrage fehlgeschlagen (HTTP ${a.status}).`,
+    );
+    /** @type {any} */ (f).status = a.status;
+    if (d && typeof d === "object") {
+      if (d.code) /** @type {any} */ (f).code = d.code;
+      if (d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+      /** @type {any} */ (f).daten = d;
+    }
+    throw f;
+  }
+  return d;
+}
+
+/** Lädt den Katalog, aktive Fristen, Löschsperren, Verlauf und Zähler des eigenen Betriebs. */
+export function aufbewahrungVerwaltungLaden() {
+  return aufbewahrungVerwaltungRuf({ method: "GET" });
+}
+
+/**
+ * Sendet eine Aktion an POST /api/aufbewahrung-verwaltung (`vorschau` rein lesend ohne 2FA-Verbrauch;
+ * wirksame Änderungen mit frischem 2FA-Code).
+ * @param {Record<string, any>} payload
+ */
+export function aufbewahrungVerwaltungSenden(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw Object.assign(new Error("Ungültige Anfrage zur Aufbewahrungsverwaltung."), { status: 400, code: "ANGABEN" });
+  }
+  const basis = rumpfMitZweifaktor(payload);
+  const rohCode = typeof payload.code === "string" ? payload.code.trim() : undefined;
+  const rumpf = {
+    ...basis,
+    ...(rohCode !== undefined ? { code: rohCode } : {}),
+  };
+  return aufbewahrungVerwaltungRuf({
+    method: "POST",
+    body: JSON.stringify(rumpf),
+  });
+}
+
+/** Lädt die rein lesende §11-Erstfreigabe-Vorlage für den regulären Betreiber (2FA + frische Sitzung). */
+export async function s9ErstfreigabeVorlageLaden() {
+  return betreiberSenden("/api/betreiber/s9-erstfreigabe-vorlage", { method: "GET" }, {
+    gueltig: (d) => !!d && typeof d === "object" && !Array.isArray(d) && d.ok === true,
+    vorgabe: "Die S-9-Erstfreigabe-Vorlage ließ sich nicht laden.",
+    offen: "Die S-9-Erstfreigabe-Vorlage konnte nicht geprüft werden (fail-closed).",
+  });
+}

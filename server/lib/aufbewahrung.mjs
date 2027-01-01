@@ -83,6 +83,37 @@ import { faelleFaellig, faelleRaeumen } from "./krankmeldung.mjs";
 import { rueckgaengigRaeumen, rueckgaengigFaellig } from "./planer-rueckgaengig.mjs";
 /* W86 (Opus-Befund 2): Nachträge nach Art. 16 zu entfernten Datensätzen gehen mit (der berichtigte Wert ist selbst ein Datum). */
 import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
+import {
+  BETRIEB_FRIST_KLASSEN,
+  LOHN_AUFBEWAHRUNGSKLASSEN,
+  NICHT_LOESCHGRUENDE,
+  validiereBetriebsFristen,
+  fristenAufStandard,
+  fristenAenderungVorschau,
+  fristenHistorieAnhaengen,
+} from "./betrieb-fristen.mjs";
+import {
+  sperreAnlegen,
+  sperreAktualisieren,
+  sperreAufheben,
+  sperrenAktivFuerKlasse,
+  sperrenWiedervorlageFaellig,
+} from "./loeschsperren.mjs";
+
+export {
+  BETRIEB_FRIST_KLASSEN,
+  LOHN_AUFBEWAHRUNGSKLASSEN,
+  NICHT_LOESCHGRUENDE,
+  validiereBetriebsFristen,
+  fristenAufStandard,
+  fristenAenderungVorschau,
+  fristenHistorieAnhaengen,
+  sperreAnlegen,
+  sperreAktualisieren,
+  sperreAufheben,
+  sperrenAktivFuerKlasse,
+  sperrenWiedervorlageFaellig,
+};
 
 /** Voreinstellungen, falls ein Betrieb sie noch nicht hat. */
 export const VORGABE = {
@@ -993,4 +1024,913 @@ export function berichtstext(b, { faellig = false } = {}) {
       + (b.bereichsprotokoll ? ` (davon ${zahlwort(b.bereichsprotokoll, "Eintrag", "Einträge")} des Bereichsprotokolls)` : ""));
   if (!teile.length) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   return `${teile.join(", ")}.${b.pruefhinweis ? ` ${b.pruefhinweis}` : ""}`;
+}
+
+/* ==========================================================================
+   ERWEITERTE FRISTEN, BLOCK-3-KOMMUNIKATION UND BLOCK-4-BRANCHEN/QUALI/LOHN
+   (S-9 Blöcke 1, 3, 4 & §7 — rein lesende Zähl- und Vorschauhelfer)
+
+   Alle Helfer unten sind streng seiteneffektfrei, mutieren den Betrieb nie
+   und löschen selbst nichts — auch nicht bei `modus === "an"`.
+   Eine Löschfreigabe (`loeschbar: true`) wird nur angezeigt, wenn die
+   jeweilige Regel bestätigt, keine aktive Löschsperre wirksam und
+   `modus === "an"` gesetzt ist.
+   ========================================================================== */
+
+function minusTage(isoTag, tage) {
+  const tag = kalenderTagAus(isoTag);
+  if (!tag) throw new RangeError(`Ungültiges Datum: ${isoTag}`);
+  const n = typeof tage === "number" ? tage
+    : (typeof tage === "string" && /^\d+$/.test(tage) ? Number(tage) : NaN);
+  if (!Number.isSafeInteger(n) || n < 0 || n > 36500) throw new RangeError(`Ungültige Tagesfrist: ${tage}`);
+  const [j, mo, t] = tag.split("-").map(Number);
+  const dt = new Date(Date.UTC(j, mo - 1, t - n));
+  return `${String(dt.getUTCFullYear()).padStart(4, "0")}-${ZWEI(dt.getUTCMonth() + 1)}-${ZWEI(dt.getUTCDate())}`;
+}
+
+function modusNormal(wert) {
+  const w = String(wert || "vorschau").trim().toLowerCase();
+  return DATENSCHUTZ_MODI.includes(w) ? w : "vorschau";
+}
+
+function ersterGueltigerTag(e, felder) {
+  if (!istObjekt(e)) return null;
+  for (const f of felder) {
+    const t = kalenderTagAus(e[f]);
+    if (t) return t;
+  }
+  return null;
+}
+
+/** Erkennt Wachbuch- oder Objektberichtseinträge, damit sie nie als normale Nachricht gelten. */
+function istBewachvEintrag(e) {
+  if (!istObjekt(e)) return false;
+  const art = String(e.art || e.typ || e.kategorie || e.quelle || "").trim().toLowerCase();
+  return art === "wachbuch" || art === "objektbericht" || art === "objektberichte"
+    || e.bewachv === true || e.bewachvFrist === true;
+}
+
+function sperrenFuer(sperren, aliase, heute, { mandantId = null, personId = null, vorgangId = null } = {}) {
+  if (!Array.isArray(sperren) || !sperren.length) return [];
+  const gesehen = new Set();
+  const raus = [];
+  for (const alias of aliase) {
+    for (const s of sperrenAktivFuerKlasse(sperren, alias, heute, { mandantId, personId, vorgangId })) {
+      const k = s && s.id !== undefined ? String(s.id) : s;
+      if (gesehen.has(k)) continue;
+      gesehen.add(k);
+      raus.push(s);
+    }
+  }
+  return raus;
+}
+
+/**
+ * Alle Block-1/3/4/§7-Fristen eines Betriebs mit Vorgaben aufgefüllt und
+ * gegen Minima/Obergrenzen abgesichert (ohne `fristen(m)` zu verändern).
+ * `lohnunterlagenMonate` bleibt `null`, solange nicht gesetzt („Rechtsprüfung offen“).
+ * @param {any} m
+ */
+export function erweiterteFristen(m) {
+  const a = istObjekt(m && m.aufbewahrung) ? m.aufbewahrung : {};
+  /** @type {Record<string, any>} */
+  const aus = {};
+  for (const [k, def] of Object.entries(BETRIEB_FRIST_KLASSEN)) {
+    if (def.typ === "boolean_fix") {
+      aus[k] = true;
+      continue;
+    }
+    const roh = Object.prototype.hasOwnProperty.call(a, k) ? a[k] : undefined;
+    if (roh === undefined || roh === null || roh === "") {
+      aus[k] = def.standard;
+      continue;
+    }
+    const n = typeof roh === "number" ? roh
+      : (typeof roh === "string" && /^\d+$/.test(roh) ? Number(roh) : NaN);
+    if (!Number.isSafeInteger(n)) {
+      aus[k] = def.standard;
+    } else if (n < def.min) {
+      aus[k] = def.min;
+    } else if (n > def.max) {
+      aus[k] = def.max;
+    } else {
+      aus[k] = n;
+    }
+  }
+  aus.zuletztGeraeumt = a.zuletztGeraeumt || null;
+  return aus;
+}
+
+function effektiverMandantFuerFristen(m, fristenOverride) {
+  if (!fristenOverride) return { ok: true, mandant: m, fehler: [] };
+  const pr = validiereBetriebsFristen(fristenOverride, { bisher: m.aufbewahrung, mandant: m });
+  if (!pr.ok || !pr.werte) return { ok: false, mandant: m, fehler: pr.fehler };
+  const altAufb = istObjekt(m.aufbewahrung) ? m.aufbewahrung : {};
+  return { ok: true, mandant: { ...m, aufbewahrung: { ...altAufb, ...pr.werte } }, fehler: [] };
+}
+
+/**
+ * Rein lesende Zähl- und Vorschaufunktion für alle 10 betrieblichen
+ * Kommunikationsklassen (S-9 Block 3).
+ *
+ * Schutzregeln:
+ * - Offene/laufende Vorgänge und unbestätigte Notrufe sind geschützt.
+ * - Aktive Löschsperren halten betroffene Einträge zurück.
+ * - Verknüpfte Stamm-, Vertrags-, Plan- und Abrechnungsdaten bleiben unberührt.
+ * - Gesundheits-Freitexte an Abwesenheitsanträgen werden gesondert auf der
+ *   kürzeren Frist `gruendeMonate` ausgewiesen.
+ * - Wachbuch- und Objektberichtseinträge werden niemals als gewöhnliche
+ *   Nachrichten gezählt oder gelöscht.
+ *
+ * @param {any} m
+ * @param {string} heuteIso
+ * @param {{ fristen?: any, loeschsperren?: any[], regeln?: Record<string, any>, modus?: string }} [opts]
+ */
+export function kommunikationFaellig(m, heuteIso, opts = {}) {
+  const modus = modusNormal(opts && opts.modus);
+  const heute = kalenderTagAus(heuteIso);
+  if (!istObjekt(m) || !heute) {
+    return {
+      ok: false,
+      nurVorschau: true,
+      modus,
+      stichtagHeute: heute,
+      fehler: [!istObjekt(m) ? "Mandant muss ein Objekt sein." : `Ungültiges Datum: ${String(heuteIso)}`],
+      klassen: {},
+      gesamtFaellig: 0,
+      gesamtZurueckgehalten: 0,
+      gesamtGesperrt: 0,
+      gesamtOffen: 0,
+      freitexteGruendeFrist: 0,
+      verknuepfteDatenGeschuetzt: true,
+      hinweise: [],
+    };
+  }
+  const eff = effektiverMandantFuerFristen(m, opts && opts.fristen);
+  if (!eff.ok) {
+    return {
+      ok: false,
+      nurVorschau: true,
+      modus,
+      stichtagHeute: heute,
+      fehler: eff.fehler,
+      klassen: {},
+      gesamtFaellig: 0,
+      gesamtZurueckgehalten: 0,
+      gesamtGesperrt: 0,
+      gesamtOffen: 0,
+      freitexteGruendeFrist: 0,
+      verknuepfteDatenGeschuetzt: true,
+      hinweise: [],
+    };
+  }
+
+  const f = erweiterteFristen(eff.mandant);
+  const grundStichtag = minusMonate(heute, f.gruendeMonate);
+  const regeln = istObjekt(opts && opts.regeln) ? opts.regeln : {};
+  const sperren = Array.isArray(opts && opts.loeschsperren)
+    ? opts.loeschsperren
+    : (Array.isArray(m.loeschsperren) ? m.loeschsperren : []);
+  const mandantId = m.id !== undefined ? String(m.id) : null;
+  const listeVon = (feld) => (Array.isArray(m[feld]) ? m[feld] : []);
+  const regelOk = (name, standardRegel = null) => {
+    const r = Object.prototype.hasOwnProperty.call(regeln, name) ? regeln[name] : standardRegel;
+    return r ? regelGeprueft(r, { heute }) : false;
+  };
+
+  /**
+   * Baut das einheitliche Ergebnis je Klasse (fail-closed: vorläufige Regeln
+   * zählen unter `zurueckgehalten`, nicht unter `faellig`).
+   */
+  const bewerteListe = ({ klasse, frist, einheit, stichtag, aliase, eintraege, regelBestaetigt, pruef }) => {
+    let faellig = 0;
+    let zurueckgehalten = 0;
+    let gesperrtDurchSperre = 0;
+    let geschuetztOffen = 0;
+    let geschuetztBewachv = 0;
+    let gesamt = 0;
+
+    for (const e of eintraege) {
+      if (!istObjekt(e)) continue;
+      gesamt++;
+      const urteil = pruef(e);
+      if (urteil === "ignoriert") { gesamt--; continue; }
+      if (urteil === "bewachv") { geschuetztBewachv++; continue; }
+      if (urteil === "offen") { geschuetztOffen++; continue; }
+      if (urteil !== "alt") continue;
+
+      const aktive = sperrenFuer(sperren, aliase, heute, {
+        mandantId,
+        personId: e.personId !== undefined ? e.personId : null,
+        vorgangId: e.id !== undefined ? e.id : null,
+      });
+      if (aktive.length > 0) {
+        gesperrtDurchSperre++;
+      } else if (!regelBestaetigt) {
+        zurueckgehalten++;
+      } else {
+        faellig++;
+      }
+    }
+
+    return {
+      klasse,
+      frist,
+      einheit,
+      stichtag,
+      gesamt,
+      faellig,
+      zurueckgehalten,
+      gesperrtDurchSperre,
+      geschuetztOffen,
+      geschuetztBewachv,
+      kandidatenGesamt: faellig + zurueckgehalten,
+      regelBestaetigt,
+      loeschbar: modus === "an" && regelBestaetigt && faellig > 0,
+    };
+  };
+
+  const stMitteilungen = minusMonate(heute, f.mitteilungenMonate);
+  const stAushaengAblauf = minusTage(heute, f.aushaengeTageNachAblauf);
+  const stAushaengOhne = minusMonate(heute, f.aushaengeOhneAblaufMonate);
+  const stWuensche = minusMonate(heute, f.wuenscheMonate);
+  const stTausch = minusMonate(heute, f.schichttauschMonate);
+  const stZurueck = minusMonate(heute, f.antraegeZurueckgezogenMonate);
+  const stAbwAntrag = minusMonate(heute, f.abwesenheitsantraegeMonate);
+  const stUebergaben = minusMonate(heute, Math.max(f.uebergabenMonate, PLANDATEN_MINDEST));
+  const stNotrufe = minusTage(heute, f.notrufeTageNachAbschluss);
+  const stSysBenachr = minusTage(heute, f.systembenachrichtigungenTage);
+
+  const freitexteGruendeFrist = listeVon("anfragen").filter((a) => antragsTextFaellig(a, grundStichtag)).length;
+
+  const klassen = {
+    mitteilungen: bewerteListe({
+      klasse: "mitteilungen",
+      frist: f.mitteilungenMonate,
+      einheit: "monate",
+      stichtag: stMitteilungen,
+      aliase: ["mitteilungen", "mitteilungenMonate", "nachrichten"],
+      eintraege: [...listeVon("nachrichten"), ...listeVon("mitteilungen")],
+      regelBestaetigt: regelOk("mitteilungen"),
+      pruef: (e) => {
+        if (istBewachvEintrag(e)) return "bewachv";
+        const tag = ersterGueltigerTag(e, ["zeit", "erstelltAm", "datum"]);
+        return tag && tag < stMitteilungen ? "alt" : "inFrist";
+      },
+    }),
+    aushaengeAbgelaufen: bewerteListe({
+      klasse: "aushaengeAbgelaufen",
+      frist: f.aushaengeTageNachAblauf,
+      einheit: "tage",
+      stichtag: stAushaengAblauf,
+      aliase: ["aushaenge", "aushaengeAbgelaufen", "aushaengeTageNachAblauf"],
+      eintraege: listeVon("aushaenge"),
+      regelBestaetigt: regelOk("aushaengeAbgelaufen"),
+      pruef: (e) => {
+        if (istBewachvEintrag(e)) return "bewachv";
+        const ablauf = ersterGueltigerTag(e, ["gueltigBis", "ablauf", "ablaufAm"]);
+        if (!ablauf) return "ignoriert";
+        if (ablauf >= heute) return "offen";
+        return ablauf < stAushaengAblauf ? "alt" : "inFrist";
+      },
+    }),
+    aushaengeOhneAblauf: bewerteListe({
+      klasse: "aushaengeOhneAblauf",
+      frist: f.aushaengeOhneAblaufMonate,
+      einheit: "monate",
+      stichtag: stAushaengOhne,
+      aliase: ["aushaenge", "aushaengeOhneAblauf", "aushaengeOhneAblaufMonate"],
+      eintraege: listeVon("aushaenge"),
+      regelBestaetigt: regelOk("aushaengeOhneAblauf"),
+      pruef: (e) => {
+        if (istBewachvEintrag(e)) return "bewachv";
+        if (ersterGueltigerTag(e, ["gueltigBis", "ablauf", "ablaufAm"])) return "ignoriert";
+        const start = ersterGueltigerTag(e, ["veroeffentlichtAm", "erstelltAm", "zeit", "datum", "von"]);
+        return start && start < stAushaengOhne ? "alt" : "inFrist";
+      },
+    }),
+    wuensche: bewerteListe({
+      klasse: "wuensche",
+      frist: f.wuenscheMonate,
+      einheit: "monate",
+      stichtag: stWuensche,
+      aliase: ["wuensche", "wuenscheMonate"],
+      eintraege: listeVon("wuensche"),
+      regelBestaetigt: regelOk("wuensche"),
+      pruef: (e) => {
+        if (e.status === "offen" || e.offen === true) return "offen";
+        const tag = ersterGueltigerTag(e, ["bis", "datum", "zeit", "von"])
+          || (e.monat ? monatsEnde(e.monat) : null);
+        return tag && tag < stWuensche ? "alt" : "inFrist";
+      },
+    }),
+    schichttausch: bewerteListe({
+      klasse: "schichttausch",
+      frist: f.schichttauschMonate,
+      einheit: "monate",
+      stichtag: stTausch,
+      aliase: ["schichttausch", "schichttauschMonate", "tausch"],
+      eintraege: [
+        ...listeVon("tausch"),
+        ...listeVon("anfragen").filter((a) => istObjekt(a) && a.typ === "tausch"),
+      ],
+      regelBestaetigt: regelOk("schichttausch"),
+      pruef: (e) => {
+        if (!e.status || e.status === "offen" || e.status === "ausstehend" || e.offen === true) return "offen";
+        const tag = ersterGueltigerTag(e, ["entschiedenAm", "abgeschlossenAm", "bis", "datum", "zeit", "von"]);
+        return tag && tag < stTausch ? "alt" : "inFrist";
+      },
+    }),
+    antraegeZurueckgezogen: bewerteListe({
+      klasse: "antraegeZurueckgezogen",
+      frist: f.antraegeZurueckgezogenMonate,
+      einheit: "monate",
+      stichtag: stZurueck,
+      aliase: ["antraegeZurueckgezogen", "antraegeZurueckgezogenMonate", "anfragen"],
+      eintraege: listeVon("anfragen"),
+      regelBestaetigt: regelOk("antraegeZurueckgezogen"),
+      pruef: (e) => {
+        if (e.status !== "zurueckgezogen" && e.status !== "abgelehnt" && e.status !== "storniert") return "ignoriert";
+        const tag = ersterGueltigerTag(e, ["zurueckgezogenAm", "abgelehntAm", "entschiedenAm", "zeit", "bis", "von"]);
+        return tag && tag < stZurueck ? "alt" : "inFrist";
+      },
+    }),
+    abwesenheitsantraege: {
+      ...bewerteListe({
+        klasse: "abwesenheitsantraege",
+        frist: f.abwesenheitsantraegeMonate,
+        einheit: "monate",
+        stichtag: stAbwAntrag,
+        aliase: ["abwesenheitsantraege", "abwesenheitsantraegeMonate", "anfragen"],
+        eintraege: listeVon("anfragen"),
+        regelBestaetigt: regelOk("abwesenheitsantraege"),
+        pruef: (e) => {
+          if ((e.typ || "abwesenheit") !== "abwesenheit") return "ignoriert";
+          if (e.status === "zurueckgezogen" || e.status === "abgelehnt" || e.status === "storniert") return "ignoriert";
+          if (!e.status || e.status === "offen" || e.status === "ausstehend" || e.offen === true) return "offen";
+          const tag = ersterGueltigerTag(e, ["bis", "von"]);
+          return tag && tag < stAbwAntrag ? "alt" : "inFrist";
+        },
+      }),
+      freitexteNachGruendeFrist: freitexteGruendeFrist,
+      gruendeStichtag: grundStichtag,
+    },
+    uebergaben: bewerteListe({
+      klasse: "uebergaben",
+      frist: Math.max(f.uebergabenMonate, PLANDATEN_MINDEST),
+      einheit: "monate",
+      stichtag: stUebergaben,
+      aliase: ["uebergaben", "uebergabenMonate", "dienstbuch"],
+      eintraege: [...listeVon("uebergaben"), ...listeVon("dienstbuch")],
+      regelBestaetigt: regelOk("uebergaben", UEBERGABEN_AUFBEWAHRUNG),
+      pruef: (e) => {
+        if (istBewachvEintrag(e)) return "bewachv";
+        if (e.offen === true || e.status === "offen") return "offen";
+        const tag = ersterGueltigerTag(e, ["datum", "zeit"]);
+        return tag && tag < stUebergaben ? "alt" : "inFrist";
+      },
+    }),
+    notrufe: bewerteListe({
+      klasse: "notrufe",
+      frist: f.notrufeTageNachAbschluss,
+      einheit: "tage",
+      stichtag: stNotrufe,
+      aliase: ["notrufe", "notrufeTageNachAbschluss"],
+      eintraege: listeVon("notrufe"),
+      regelBestaetigt: regelOk("notrufe"),
+      pruef: (e) => {
+        const abschluss = ersterGueltigerTag(e, ["bestaetigt"]);
+        if (!abschluss || e.offen === true || e.status === "offen" || e.sperre === true) return "offen";
+        return abschluss < stNotrufe ? "alt" : "inFrist";
+      },
+    }),
+    systembenachrichtigungen: bewerteListe({
+      klasse: "systembenachrichtigungen",
+      frist: f.systembenachrichtigungenTage,
+      einheit: "tage",
+      stichtag: stSysBenachr,
+      aliase: ["systembenachrichtigungen", "systembenachrichtigungenTage", "benachrichtigungen"],
+      eintraege: [...listeVon("benachrichtigungen"), ...listeVon("systembenachrichtigungen")],
+      regelBestaetigt: regelOk("systembenachrichtigungen"),
+      pruef: (e) => {
+        if (istBewachvEintrag(e)) return "bewachv";
+        const tag = ersterGueltigerTag(e, ["zeit", "erstelltAm", "datum"]);
+        return tag && tag < stSysBenachr ? "alt" : "inFrist";
+      },
+    }),
+  };
+
+  const werte = Object.values(klassen);
+  const gesamtFaellig = werte.reduce((s, x) => s + x.faellig, 0);
+  const gesamtZurueckgehalten = werte.reduce((s, x) => s + x.zurueckgehalten, 0);
+  const gesamtGesperrt = werte.reduce((s, x) => s + x.gesperrtDurchSperre, 0);
+  const gesamtOffen = werte.reduce((s, x) => s + x.geschuetztOffen, 0);
+  const bewachvGeschuetzt = werte.reduce((s, x) => s + x.geschuetztBewachv, 0);
+
+  const hinweise = [];
+  if (gesamtZurueckgehalten > 0) {
+    hinweise.push("Vorläufige Kommunikationsregeln halten fällige Einträge bis zur Bestätigung zurück.");
+  }
+  if (gesamtGesperrt > 0) {
+    hinweise.push("Aktive Löschsperren blockieren betroffene Einträge unabhängig von der Frist.");
+  }
+  if (freitexteGruendeFrist > 0) {
+    hinweise.push("Gesundheits-Freitexte an Abwesenheitsanträgen richten sich nach der kürzeren Frist gruendeMonate (Art. 9 DSGVO).");
+  }
+  if (bewachvGeschuetzt > 0) {
+    hinweise.push("Wachbuch- und Objektberichtseinträge sind aus den gewöhnlichen Nachrichtenklassen ausgeschlossen (§ 21 BewachV).");
+  }
+
+  return {
+    ok: true,
+    nurVorschau: true,
+    modus,
+    stichtagHeute: heute,
+    klassen,
+    gesamtFaellig,
+    gesamtZurueckgehalten,
+    gesamtGesperrt,
+    gesamtOffen,
+    freitexteGruendeFrist,
+    verknuepfteDatenGeschuetzt: true,
+    hinweise,
+  };
+}
+
+/**
+ * Rein lesende Zähl- und Vorschaufunktion für alle 10 Branchen-,
+ * Qualifikations- und Lohnklassen (S-9 Block 4, vereinheitlicht mit FN-32).
+ *
+ * Schutzregeln:
+ * - Gültige Qualifikationen und aktive schriftliche Beauftragungen werden nie gezählt.
+ * - Schulungs-/Unterweisungsnachweise und Beauftragungen bleiben strikt getrennt.
+ * - Ein Tarif- oder Branchenwechsel löscht nichts.
+ * - Lohnunterlagen werden nach ihrer tatsächlichen Rechtsklasse getrennt
+ *   (`LOHN_AUFBEWAHRUNGSKLASSEN`); bei unklarer Grundlage wird nur die
+ *   betroffene Klasse zurückgehalten.
+ * - Korrekturabrechnungen folgen stets ihrer verknüpften Lohnklasse.
+ *
+ * @param {any} m
+ * @param {string} heuteIso
+ * @param {{ module?: readonly any[], regeln?: Record<string, any>, loeschsperren?: any[], fristen?: any, modus?: string }} [opts]
+ */
+export function branchenUndQualiFaellig(m, heuteIso, opts = {}) {
+  const modus = modusNormal(opts && opts.modus);
+  const heute = kalenderTagAus(heuteIso);
+  if (!istObjekt(m) || !heute) {
+    return {
+      ok: false,
+      nurVorschau: true,
+      modus,
+      stichtagHeute: heute,
+      wechselLoeschtNichts: true,
+      fehler: [!istObjekt(m) ? "Mandant muss ein Objekt sein." : `Ungültiges Datum: ${String(heuteIso)}`],
+      klassen: {},
+      lohnNachRechtsklasse: {},
+      gesamtFaellig: 0,
+      gesamtZurueckgehalten: 0,
+      gesamtGesperrt: 0,
+      gesamtGeschuetzt: 0,
+      hinweise: [],
+    };
+  }
+  const eff = effektiverMandantFuerFristen(m, opts && opts.fristen);
+  if (!eff.ok) {
+    return {
+      ok: false,
+      nurVorschau: true,
+      modus,
+      stichtagHeute: heute,
+      wechselLoeschtNichts: true,
+      fehler: eff.fehler,
+      klassen: {},
+      lohnNachRechtsklasse: {},
+      gesamtFaellig: 0,
+      gesamtZurueckgehalten: 0,
+      gesamtGesperrt: 0,
+      gesamtGeschuetzt: 0,
+      hinweise: [],
+    };
+  }
+
+  const f = erweiterteFristen(eff.mandant);
+  const module = Array.isArray(opts && opts.module) ? opts.module : BRANCHENMODULE;
+  const regeln = istObjekt(opts && opts.regeln) ? opts.regeln : {};
+  const sperren = Array.isArray(opts && opts.loeschsperren)
+    ? opts.loeschsperren
+    : (Array.isArray(m.loeschsperren) ? m.loeschsperren : []);
+  const mandantId = m.id !== undefined ? String(m.id) : null;
+  const listeVon = (feld) => (Array.isArray(m[feld]) ? m[feld] : []);
+  const hatSperre = (aliase, e = null) => sperrenFuer(sperren, aliase, heute, {
+    mandantId,
+    personId: e && e.personId !== undefined ? e.personId : null,
+    vorgangId: e && e.id !== undefined ? e.id : null,
+  }).length > 0;
+
+  /* 1. Branchenmodul-Daten (ohne BewachV-Module, die getrennt unter 6/7 laufen). */
+  const normalModule = module.filter((x) => x && x.bewachvFrist !== true);
+  const mdRegelBasis = regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG;
+  const mdRegel = { ...mdRegelBasis, monate: Math.max(f.moduldatenMonate, PLANDATEN_MINDEST) };
+  const mdRoh = moduldatenFaellig(eff.mandant, heute, normalModule, mdRegel);
+  const mdGeprueft = regelGeprueft(mdRegelBasis, { heute });
+  const mdFelder = normalModule.flatMap((x) => (Array.isArray(x.personenfelder) ? x.personenfelder : []));
+  const mdSperre = hatSperre(["moduldaten", "moduldatenMonate", ...mdFelder]);
+  const mdFaellig = mdSperre ? 0 : mdRoh.anzahl;
+  const mdZurueck = mdSperre ? 0 : mdRoh.zurueckgehalten;
+  const mdGesperrt = mdSperre ? mdRoh.anzahl + mdRoh.zurueckgehalten : 0;
+
+  /* 2. Modulprotokoll / Bereichsprotokoll (FN-32). */
+  const mpRegelBasis = regeln.modulprotokoll || MODULPROTOKOLL_FRIST;
+  const mpRegel = { ...mpRegelBasis, monate: f.modulprotokollMonate };
+  const mpRoh = modulprotokollFaellig(eff.mandant, heute, { regel: mpRegel, zweck: "loeschlauf" });
+  const mpGeprueft = regelGeprueft(mpRegelBasis, { heute });
+  const mpSperre = hatSperre(["modulprotokoll", "modulprotokollMonate", "bereichsprotokoll"]);
+  const mpFaellig = mpSperre ? 0 : mpRoh.faellig;
+  const mpZurueck = mpSperre ? 0 : mpRoh.zurueckgehalten;
+  const mpGesperrt = mpSperre ? mpRoh.faellig + mpRoh.zurueckgehalten : 0;
+
+  const zaehleSammlung = ({ klasse, frist, stichtag, aliase, eintraege, regelBestaetigt, pruef }) => {
+    let faellig = 0;
+    let zurueckgehalten = 0;
+    let gesperrtDurchSperre = 0;
+    let geschuetzt = 0;
+    let gesamt = 0;
+    for (const e of eintraege) {
+      if (!istObjekt(e)) continue;
+      gesamt++;
+      const status = pruef(e);
+      if (status === "geschuetzt") { geschuetzt++; continue; }
+      if (status !== "alt") continue;
+      if (hatSperre(aliase, e)) gesperrtDurchSperre++;
+      else if (!regelBestaetigt) zurueckgehalten++;
+      else faellig++;
+    }
+    return {
+      klasse,
+      frist,
+      einheit: "monate",
+      stichtag,
+      gesamt,
+      faellig,
+      zurueckgehalten,
+      gesperrtDurchSperre,
+      geschuetzt,
+      kandidatenGesamt: faellig + zurueckgehalten,
+      regelBestaetigt,
+      loeschbar: modus === "an" && regelBestaetigt && faellig > 0,
+    };
+  };
+
+  /* 3. Abgelaufene Qualifikationsnachweise (gültige Qualifikationen NIE fällig). */
+  const stQuali = minusMonate(heute, f.qualifikationenAbgelaufenMonate);
+  const qualiEintraege = [
+    ...listeVon("qualifikationsnachweise"),
+    ...listeVon("personen").flatMap((p) => (istObjekt(p)
+      ? [
+          ...(Array.isArray(p.qualifikationsnachweise) ? p.qualifikationsnachweise.map((x) => (istObjekt(x) ? { ...x, personId: x.personId ?? p.id } : x)) : []),
+          ...(Array.isArray(p.nachweise) ? p.nachweise.map((x) => (istObjekt(x) ? { ...x, personId: x.personId ?? p.id } : x)) : []),
+        ]
+      : [])),
+  ];
+  const qualiRegelOk = Boolean(regeln.qualifikationenAbgelaufen && regelGeprueft(regeln.qualifikationenAbgelaufen, { heute }));
+  const qualifikationenAbgelaufen = zaehleSammlung({
+    klasse: "qualifikationenAbgelaufen",
+    frist: f.qualifikationenAbgelaufenMonate,
+    stichtag: stQuali,
+    aliase: ["qualifikationenAbgelaufen", "qualifikationenAbgelaufenMonate", "qualifikationsnachweise", "qualifikationen"],
+    eintraege: qualiEintraege,
+    regelBestaetigt: qualiRegelOk,
+    pruef: (e) => {
+      const ablauf = ersterGueltigerTag(e, ["ablauf", "gueltigBis"]);
+      if (!ablauf || ablauf >= heute) return "geschuetzt";
+      return ablauf < stQuali ? "alt" : "inFrist";
+    },
+  });
+
+  /* 4. Unterweisungen (strikt getrennt von Schulungsnachweisen und schriftlichen Beauftragungen). */
+  const stUnterw = minusMonate(heute, f.unterweisungenMonate);
+  const unterwEintraege = [
+    ...listeVon("unterweisungen"),
+    ...listeVon("personen").flatMap((p) => (istObjekt(p) && Array.isArray(p.unterweisungen)
+      ? p.unterweisungen.map((x) => (istObjekt(x) ? { ...x, personId: x.personId ?? p.id } : x))
+      : [])),
+  ];
+  const unterwRegelOk = Boolean(regeln.unterweisungen && regelGeprueft(regeln.unterweisungen, { heute }));
+  const unterweisungen = {
+    ...zaehleSammlung({
+      klasse: "unterweisungen",
+      frist: f.unterweisungenMonate,
+      stichtag: stUnterw,
+      aliase: ["unterweisungen", "unterweisungenMonate"],
+      eintraege: unterwEintraege,
+      regelBestaetigt: unterwRegelOk,
+      pruef: (e) => {
+        const gueltigBis = ersterGueltigerTag(e, ["gueltigBis", "ablauf"]);
+        if (e.status === "aktiv" || e.status === "offen" || (gueltigBis && gueltigBis >= heute)) return "geschuetzt";
+        const tag = gueltigBis || ersterGueltigerTag(e, ["abgeloestAm", "datum", "durchgefuehrtAm"]);
+        return tag && tag < stUnterw ? "alt" : "inFrist";
+      },
+    }),
+    getrenntVonBeauftragung: true,
+  };
+
+  /* 5. Schriftliche Beauftragungen (strikt getrennt von wiederkehrenden Unterweisungen). */
+  const stBeauf = minusMonate(heute, f.beauftragungenMonate);
+  const beaufEintraege = [
+    ...listeVon("beauftragungen"),
+    ...listeVon("personen").flatMap((p) => (istObjekt(p) && Array.isArray(p.beauftragungen)
+      ? p.beauftragungen.map((x) => (istObjekt(x) ? { ...x, personId: x.personId ?? p.id } : x))
+      : [])),
+  ];
+  const beaufRegelOk = Boolean(regeln.beauftragungen && regelGeprueft(regeln.beauftragungen, { heute }));
+  const beauftragungen = {
+    ...zaehleSammlung({
+      klasse: "beauftragungen",
+      frist: f.beauftragungenMonate,
+      stichtag: stBeauf,
+      aliase: ["beauftragungen", "beauftragungenMonate"],
+      eintraege: beaufEintraege,
+      regelBestaetigt: beaufRegelOk,
+      pruef: (e) => {
+        const ende = ersterGueltigerTag(e, ["widerrufenAm", "beendetAm", "ende", "gueltigBis"]);
+        if (!ende || ende >= heute || e.status === "aktiv") return "geschuetzt";
+        return ende < stBeauf ? "alt" : "inFrist";
+      },
+    }),
+    getrenntVonUnterweisung: true,
+  };
+
+  /* 6. Wachbuch (§ 21 BewachV Sonderregeln). */
+  const stWach = minusMonate(heute, Math.max(f.wachbuchMonate, PLANDATEN_MINDEST));
+  const wachRegel = regeln.wachbuch || regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG;
+  const wachOk = regelGeprueft(wachRegel, { heute })
+    && BEWACHV_FRISTTYPEN_BERECHENBAR.includes(bewachvFristtypVon(wachRegel, "wachbuch"));
+  const sammlungAusFeld = (wert) => {
+    if (Array.isArray(wert)) return wert.filter(istObjekt).map((e) => ({ e, tag: ersterGueltigerTag(e, ["datum", "zeit"]) }));
+    if (istObjekt(wert)) {
+      return Object.entries(wert).map(([k, v]) => ({
+        e: istObjekt(v) ? v : { id: k },
+        tag: (istObjekt(v) ? ersterGueltigerTag(v, ["datum", "zeit"]) : null) || tagVon(k),
+      }));
+    }
+    return [];
+  };
+  const wachListe = sammlungAusFeld(m.wachbuch);
+  let wachFaellig = 0; let wachZurueck = 0; let wachGesperrt = 0;
+  for (const { e, tag } of wachListe) {
+    if (!tag || tag >= stWach) continue;
+    if (hatSperre(["wachbuch", "wachbuchMonate"], e)) wachGesperrt++;
+    else if (!wachOk) wachZurueck++;
+    else wachFaellig++;
+  }
+
+  /* 7. Objektberichte und sonstige BewachV-Felder (§ 21 BewachV Sonderregeln). */
+  const stObj = minusMonate(heute, Math.max(f.objektberichteMonate, PLANDATEN_MINDEST));
+  const objRegel = regeln.objektberichte || regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG;
+  const sonstigeBewachvFelder = [...new Set(
+    module.filter((x) => x && x.bewachvFrist === true)
+      .flatMap((x) => (Array.isArray(x.personenfelder) ? x.personenfelder : []))
+      .filter((feld) => feld !== "wachbuch"),
+  )];
+  const objFelder = [...new Set(["objektberichte", "objektbericht", ...sonstigeBewachvFelder])];
+  const objOk = regelGeprueft(objRegel, { heute })
+    && objFelder.every((feld) => BEWACHV_FRISTTYPEN_BERECHENBAR.includes(bewachvFristtypVon(objRegel, feld)));
+  const objListe = objFelder.flatMap((feld) => sammlungAusFeld(m[feld]));
+  let objFaellig = 0; let objZurueck = 0; let objGesperrt = 0;
+  for (const { e, tag } of objListe) {
+    if (!tag || tag >= stObj) continue;
+    if (hatSperre(["objektberichte", "objektberichteMonate", ...objFelder], e)) objGesperrt++;
+    else if (!objOk) objZurueck++;
+    else objFaellig++;
+  }
+
+  /* 8. Tarifversionen (Tarif-/Branchenwechsel löscht NIE). */
+  const stTarif = minusMonate(heute, Math.max(f.tarifversionenMonate, PLANDATEN_MINDEST));
+  const tarifRegelOk = Boolean(regeln.tarifversionen && regelGeprueft(regeln.tarifversionen, { heute }));
+  const tarifversionen = {
+    ...zaehleSammlung({
+      klasse: "tarifversionen",
+      frist: Math.max(f.tarifversionenMonate, PLANDATEN_MINDEST),
+      stichtag: stTarif,
+      aliase: ["tarifversionen", "tarifversionenMonate", "tarifVerlauf"],
+      eintraege: [...listeVon("tarifVerlauf"), ...listeVon("tarifversionen")],
+      regelBestaetigt: tarifRegelOk,
+      pruef: (e) => {
+        const ende = ersterGueltigerTag(e, ["gueltigBis", "abgeloestAm", "ende"]);
+        if (!ende || ende >= heute || e.aktiv === true) return "geschuetzt";
+        return ende < stTarif ? "alt" : "inFrist";
+      },
+    }),
+    wechselLoeschtNichts: true,
+  };
+
+  /* 9. Lohnunterlagen (strikt getrennt nach LOHN_AUFBEWAHRUNGSKLASSEN; unklare Basis hält nur diese Klasse zurück). */
+  const lohnRegel = regeln.lohnunterlagen || LOHNUNTERLAGEN_AUFBEWAHRUNG;
+  const lohnBasisGeprueft = regelGeprueft(lohnRegel, { heute }) && typeof f.lohnunterlagenMonate === "number";
+  /** @type {Record<string, { klasse: string, mindestMonate: number | null, faellig: number, zurueckgehalten: number, gesperrtDurchSperre: number }>} */
+  const lohnNachRechtsklasse = {
+    unklar: { klasse: "unklar", mindestMonate: null, faellig: 0, zurueckgehalten: 0, gesperrtDurchSperre: 0 },
+  };
+  for (const [rkId, rkDef] of Object.entries(LOHN_AUFBEWAHRUNGSKLASSEN)) {
+    lohnNachRechtsklasse[rkId] = {
+      klasse: rkId,
+      mindestMonate: rkDef.mindestMonate,
+      faellig: 0,
+      zurueckgehalten: 0,
+      gesperrtDurchSperre: 0,
+    };
+  }
+  const bewerteLohnEintrag = (rkRoh, tag, refObj, zielBucket) => {
+    const rk = typeof rkRoh === "string" && Object.prototype.hasOwnProperty.call(LOHN_AUFBEWAHRUNGSKLASSEN, rkRoh)
+      ? rkRoh
+      : "unklar";
+    const bucket = lohnNachRechtsklasse[rk];
+    if (hatSperre(["lohnunterlagen", "lohnunterlagenMonate", rk, "monatsabschluss"], refObj)) {
+      bucket.gesperrtDurchSperre++;
+      zielBucket.gesperrtDurchSperre++;
+      return;
+    }
+    if (rk === "unklar" || !lohnBasisGeprueft) {
+      if (tag && tag < minusMonate(heute, PLANDATEN_MINDEST)) {
+        bucket.zurueckgehalten++;
+        zielBucket.zurueckgehalten++;
+      }
+      return;
+    }
+    const minMon = Math.max(f.lohnunterlagenMonate, LOHN_AUFBEWAHRUNGSKLASSEN[rk].mindestMonate, PLANDATEN_MINDEST);
+    if (tag && tag < minusMonate(heute, minMon)) {
+      bucket.faellig++;
+      zielBucket.faellig++;
+    }
+  };
+
+  const lohnStat = { faellig: 0, zurueckgehalten: 0, gesperrtDurchSperre: 0 };
+  const lohnMonSet = lohnMonate(m);
+  if (istObjekt(m.monatsabschluss)) {
+    for (const [mon, e] of Object.entries(m.monatsabschluss)) {
+      if (!istObjekt(e) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mon)) continue;
+      const monEnd = monatsEnde(mon);
+      if (Array.isArray(e.revisionen)) {
+        for (const rev of e.revisionen) {
+          if (!istObjekt(rev) || !Array.isArray(rev.zeilen)) continue;
+          const rk = rev.rechtsklasse || e.rechtsklasse || null;
+          bewerteLohnEintrag(rk, monEnd, rev, lohnStat);
+        }
+      }
+    }
+  }
+  if (istObjekt(m.istEingefroren)) {
+    for (const [k, v] of Object.entries(m.istEingefroren)) {
+      const mon = String(String(k).split("|")[1] || "").slice(0, 7);
+      if (!lohnMonSet.has(mon)) continue;
+      const tag = tagVon(k);
+      const rk = istObjekt(v) ? (v.rechtsklasse || null) : null;
+      bewerteLohnEintrag(rk, tag, istObjekt(v) ? v : null, lohnStat);
+    }
+  }
+
+  /* 10. Korrekturabrechnungen (folgen stets der verknüpften Lohnaufbewahrungsklasse). */
+  const korrStat = { faellig: 0, zurueckgehalten: 0, gesperrtDurchSperre: 0 };
+  const korrKandidaten = [
+    ...listeVon("korrekturen"),
+    ...listeVon("korrekturabrechnungen"),
+  ];
+  for (const e of korrKandidaten) {
+    if (!istObjekt(e)) continue;
+    const tag = ersterGueltigerTag(e, ["datum", "monatEnde", "zeit"]) || (e.monat ? monatsEnde(e.monat) : null);
+    bewerteLohnEintrag(e.rechtsklasse || null, tag, e, korrStat);
+  }
+  if (istObjekt(m.monatsabschluss)) {
+    for (const [mon, e] of Object.entries(m.monatsabschluss)) {
+      if (!istObjekt(e) || !istObjekt(e.korrektur) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mon)) continue;
+      const rk = e.korrektur.rechtsklasse || e.rechtsklasse || null;
+      bewerteLohnEintrag(rk, monatsEnde(mon), e.korrektur, korrStat);
+    }
+  }
+
+  const mdEffMonate = Math.max(f.moduldatenMonate, PLANDATEN_MINDEST, fristen(eff.mandant).plandatenMonate);
+  const klassen = {
+    moduldaten: {
+      klasse: "moduldaten",
+      frist: mdEffMonate,
+      einheit: "monate",
+      stichtag: minusMonate(heute, mdEffMonate),
+      faellig: mdFaellig,
+      zurueckgehalten: mdZurueck,
+      gesperrtDurchSperre: mdGesperrt,
+      geschuetzt: 0,
+      kandidatenGesamt: mdFaellig + mdZurueck,
+      regelBestaetigt: mdGeprueft,
+      loeschbar: modus === "an" && mdGeprueft && mdFaellig > 0,
+    },
+    modulprotokoll: {
+      klasse: "modulprotokoll",
+      frist: f.modulprotokollMonate,
+      einheit: "monate",
+      stichtag: minusMonate(heute, f.modulprotokollMonate),
+      faellig: mpFaellig,
+      zurueckgehalten: mpZurueck,
+      gesperrtDurchSperre: mpGesperrt,
+      geschuetzt: 0,
+      bereichsprotokoll: mpRoh.bereichsprotokoll,
+      kandidatenGesamt: mpFaellig + mpZurueck,
+      regelBestaetigt: mpGeprueft,
+      loeschbar: modus === "an" && mpGeprueft && mpFaellig > 0,
+    },
+    qualifikationenAbgelaufen,
+    unterweisungen,
+    beauftragungen,
+    wachbuch: {
+      klasse: "wachbuch",
+      frist: Math.max(f.wachbuchMonate, PLANDATEN_MINDEST),
+      einheit: "monate",
+      stichtag: stWach,
+      gesamt: wachListe.length,
+      faellig: wachFaellig,
+      zurueckgehalten: wachZurueck,
+      gesperrtDurchSperre: wachGesperrt,
+      geschuetzt: 0,
+      kandidatenGesamt: wachFaellig + wachZurueck,
+      bewachvSonderregel: true,
+      regelBestaetigt: wachOk,
+      loeschbar: modus === "an" && wachOk && wachFaellig > 0,
+    },
+    objektberichte: {
+      klasse: "objektberichte",
+      frist: Math.max(f.objektberichteMonate, PLANDATEN_MINDEST),
+      einheit: "monate",
+      stichtag: stObj,
+      gesamt: objListe.length,
+      faellig: objFaellig,
+      zurueckgehalten: objZurueck,
+      gesperrtDurchSperre: objGesperrt,
+      geschuetzt: 0,
+      kandidatenGesamt: objFaellig + objZurueck,
+      bewachvSonderregel: true,
+      regelBestaetigt: objOk,
+      loeschbar: modus === "an" && objOk && objFaellig > 0,
+    },
+    tarifversionen,
+    lohnunterlagen: {
+      klasse: "lohnunterlagen",
+      frist: f.lohnunterlagenMonate,
+      einheit: "monate",
+      stichtag: lohnBasisGeprueft ? minusMonate(heute, Math.max(f.lohnunterlagenMonate, PLANDATEN_MINDEST)) : null,
+      faellig: lohnStat.faellig,
+      zurueckgehalten: lohnStat.zurueckgehalten,
+      gesperrtDurchSperre: lohnStat.gesperrtDurchSperre,
+      geschuetzt: 0,
+      kandidatenGesamt: lohnStat.faellig + lohnStat.zurueckgehalten,
+      regelBestaetigt: lohnBasisGeprueft,
+      loeschbar: modus === "an" && lohnBasisGeprueft && lohnStat.faellig > 0,
+    },
+    korrekturabrechnungen: {
+      klasse: "korrekturabrechnungen",
+      frist: f.lohnunterlagenMonate,
+      einheit: "monate",
+      stichtag: lohnBasisGeprueft ? minusMonate(heute, Math.max(f.lohnunterlagenMonate, PLANDATEN_MINDEST)) : null,
+      folgtLohnklasse: true,
+      faellig: korrStat.faellig,
+      zurueckgehalten: korrStat.zurueckgehalten,
+      gesperrtDurchSperre: korrStat.gesperrtDurchSperre,
+      geschuetzt: 0,
+      kandidatenGesamt: korrStat.faellig + korrStat.zurueckgehalten,
+      regelBestaetigt: lohnBasisGeprueft,
+      loeschbar: modus === "an" && lohnBasisGeprueft && korrStat.faellig > 0,
+    },
+  };
+
+  const werte = Object.values(klassen);
+  const gesamtFaellig = werte.reduce((s, x) => s + x.faellig, 0);
+  const gesamtZurueckgehalten = werte.reduce((s, x) => s + x.zurueckgehalten, 0);
+  const gesamtGesperrt = werte.reduce((s, x) => s + x.gesperrtDurchSperre, 0);
+  const gesamtGeschuetzt = werte.reduce((s, x) => s + x.geschuetzt, 0);
+
+  const hinweise = [];
+  if (wachZurueck > 0 || objZurueck > 0) hinweise.push(BEWACHV_HINWEIS);
+  if (mdZurueck > 0 || mpZurueck > 0) hinweise.push(PRUEFHINWEIS);
+  if (lohnNachRechtsklasse.unklar.zurueckgehalten > 0) {
+    hinweise.push("Lohnunterlagen ohne eindeutige Rechtsklasse werden isoliert zurückgehalten (nur die betroffene Klasse).");
+  }
+  if (!lohnBasisGeprueft && (lohnStat.zurueckgehalten > 0 || korrStat.zurueckgehalten > 0)) {
+    hinweise.push(LOHN_HINWEIS);
+  }
+  if (gesamtGesperrt > 0) {
+    hinweise.push("Aktive Löschsperren blockieren betroffene Branchen-, Qualifikations- oder Lohnunterlagen.");
+  }
+
+  return {
+    ok: true,
+    nurVorschau: true,
+    modus,
+    stichtagHeute: heute,
+    wechselLoeschtNichts: true,
+    klassen,
+    lohnNachRechtsklasse,
+    gesamtFaellig,
+    gesamtZurueckgehalten,
+    gesamtGesperrt,
+    gesamtGeschuetzt,
+    hinweise,
+  };
 }

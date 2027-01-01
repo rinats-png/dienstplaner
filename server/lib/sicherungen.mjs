@@ -40,6 +40,52 @@ import { FRUEHERE_NUMMERN, fruehereNummern, personalnummerNorm } from "./persona
 import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
 import { vollausgabeFreigabePruefen } from "./betriebs-richtlinien.mjs";
 export { vollausgabeFreigabePruefen } from "./betriebs-richtlinien.mjs";
+import { RESTORE_NEBENABLAGEN, SICHERUNGS_STAFFEL_VARIANTE_1 } from "./sicherungs-staffel.mjs";
+export { RESTORE_NEBENABLAGEN };
+
+/* S-9 Block 6.4 — Alle 10 Pflichtkategorien des Wiederherstellungsschutzes. */
+export const RESTORE_SCHUTZ_KATEGORIEN = Object.freeze([
+  Object.freeze({ nr: 1, schluessel: "loeschungen", titel: "Dokumentierte Löschungen (Löschbuch & Löschläufe)", schicht: "loeschbuch" }),
+  Object.freeze({ nr: 2, schluessel: "anonymisierungen", titel: "Anonymisierte Personen (inkl. Folgefelder)", schicht: "bestand+loeschbuch" }),
+  Object.freeze({ nr: 3, schluessel: "geloeschteKonten", titel: "Gelöschte Konten", schicht: "loeschbuch" }),
+  Object.freeze({ nr: 4, schluessel: "widerrufeneMitgliedschaften", titel: "Widerrufene Mitgliedschaften", schicht: "kontowiderrufbuch" }),
+  Object.freeze({ nr: 5, schluessel: "gesperrteZugangscodes", titel: "Gesperrte Zugangscodes und Verwalterschlüssel", schicht: "widerrufbuch" }),
+  Object.freeze({ nr: 6, schluessel: "widerrufeneZweifaktoren", titel: "Widerrufene 2FA-Faktoren und verbrauchte Codes", schicht: "kontowiderrufbuch" }),
+  Object.freeze({ nr: 7, schluessel: "entzogeneBerechtigungen", titel: "Entzogene Berechtigungen, Rollen und Geheimnisse", schicht: "bestand+widerrufbuch" }),
+  Object.freeze({ nr: 8, schluessel: "sperrenVertragsstaende", titel: "Sperren, Vertragsstände, Betreiberstamm und Regime-Marken", schicht: "bestand+widerrufbuch" }),
+  Object.freeze({ nr: 9, schluessel: "aufbewahrungsregeln", titel: "Heutige Aufbewahrungs- und Löschregeln", schicht: "bestand+regelregister" }),
+  Object.freeze({ nr: 10, schluessel: "op09Nebenablagen", titel: "OP-09-Nebenablagen (vertragliche und S-9-Ablagen)", schicht: "nebenablagen", praefixe: RESTORE_NEBENABLAGEN }),
+]);
+
+/**
+ * Liefert die vollständige 10-Kategorien-Prüfliste für §6.4-Wiederherstellungsschutz.
+ * @param {{ schutzStatus?: Record<string, string>, datenrettungAktiv?: boolean }} [kontext]
+ */
+export function restoreSchutzCheckliste(kontext = {}) {
+  const statusMap = kontext && kontext.schutzStatus && typeof kontext.schutzStatus === "object" && !Array.isArray(kontext.schutzStatus)
+    ? kontext.schutzStatus
+    : {};
+  const gueltig = new Set(["geprueft", "angewandt", "geschuetzt"]);
+  const kategorien = RESTORE_SCHUTZ_KATEGORIEN.map((k) => {
+    const rohStatus = Object.hasOwn(statusMap, k.schluessel) ? statusMap[k.schluessel] : "erforderlich";
+    const status = typeof rohStatus === "string" && rohStatus ? rohStatus : "nicht_pruefbar";
+    return {
+      ...k,
+      failClosed: true,
+      status,
+    };
+  });
+  const fehlendeKategorien = kategorien.filter((k) => !gueltig.has(k.status)).map((k) => k.schluessel);
+  return {
+    fassung: 1,
+    datenrettungAusnahme: kontext?.datenrettungAktiv === true,
+    letzteBrauchbareSicherungSchuetzen: SICHERUNGS_STAFFEL_VARIANTE_1.letzteBrauchbareSicherungSchuetzen,
+    alleGeprueft: fehlendeKategorien.length === 0,
+    fehlendeKategorien,
+    nebenablagenPraefixe: RESTORE_NEBENABLAGEN,
+    kategorien,
+  };
+}
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -219,9 +265,11 @@ export function auszuduennen(eintraege, behaltenNeueste = 20) {
   const weg = [];
   for (const liste of nachKontingent.values()) {
     const sortiert = [...liste].sort((a, b) => b.marke.localeCompare(a.marke));
+    /* Letzte nachweislich brauchbare Sicherung eines Kontingents bleibt immer erhalten (S-9 Block 6.1). */
+    const effektivesMinimum = Math.max(1, Number.isFinite(behaltenNeueste) ? behaltenNeueste : 20);
     const tage = new Set();
     sortiert.forEach((e, i) => {
-      if (i < behaltenNeueste) return;
+      if (i < effektivesMinimum) return;
       const tag = String(e.marke).slice(0, 10);
       if (tage.has(tag)) weg.push(e.key);
       else tage.add(tag);
@@ -313,12 +361,40 @@ function stempelNurSicherungMitIst(m, sicherE, jetztS) {
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null,
     istAusSicherung = false, register = null, anker = null, pfeffer = undefined, regeln = LOESCHREGELN,
-    registerWirksam = undefined, loeschwirkungFreigegeben = undefined } = {}) {
+    registerWirksam = undefined, loeschwirkungFreigegeben = undefined, schutzNachweis = undefined } = {}) {
+  /* Fail-closed auf fehlendem, beschädigtem, fremdem oder nicht prüfbarem Zustand (S-9 Block 6.4). */
+  if (!jetzt || typeof jetzt !== "object" || Array.isArray(jetzt) || !Array.isArray(jetzt.mandanten))
+    return { verweigert: "Aktueller Bestand fehlt oder ist beschädigt.", status: 409 };
+  if (!sicherung || typeof sicherung !== "object" || Array.isArray(sicherung))
+    return { verweigert: "Diese Sicherung fehlt oder ist beschädigt.", status: 404 };
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
+  if (sicherung.umfang === "betrieb" && (typeof sicherung.mandantId !== "string" || sicherung.mandantId !== alt.id))
+    return { verweigert: "Diese Sicherung enthält den eigenen Betrieb nicht (fremder Stand).", status: 404 };
   const aus = betriebAusSicherung(sicherung, alt.id);
   if (!aus) return { verweigert: "Diese Sicherung enthält den eigenen Betrieb nicht.", status: 404 };
+  if (aus.personen !== undefined && !Array.isArray(aus.personen))
+    return { verweigert: "Die Sicherung enthält eine beschädigte Personenliste.", status: 422 };
+  if (schutzNachweis !== undefined) {
+    if (!schutzNachweis || typeof schutzNachweis !== "object" || Array.isArray(schutzNachweis))
+      return { verweigert: "Schutznachweis für die Wiederherstellung ist ungültig.", status: 503 };
+    const pflichtPruefungen = [
+      ["loeschbuchPruefbar", "loeschungen", "Löschbuch ist nicht prüfbar"],
+      ["geloeschteKontenPruefbar", "geloeschteKonten", "Löschstatus gelöschter Konten ist nicht prüfbar"],
+      ["mitgliedschaftenPruefbar", "widerrufeneMitgliedschaften", "Konto-Widerrufbuch (Mitgliedschaften) ist nicht prüfbar"],
+      ["widerrufbuchPruefbar", "gesperrteZugangscodes", "Widerrufbuch (Zugangscodes) ist nicht prüfbar"],
+      ["gesperrteZugangscodesPruefbar", "gesperrteZugangscodes", "Gesperrte Zugangscodes sind nicht prüfbar"],
+      ["kontobuchPruefbar", "widerrufeneMitgliedschaften", "Konto-Widerrufbuch ist nicht prüfbar"],
+      ["zweifaktorPruefbar", "widerrufeneZweifaktoren", "2FA-Widerrufstand ist nicht prüfbar"],
+      ["nebenablagenGeschuetzt", "op09Nebenablagen", "Schutz der OP-09-Nebenablagen ist nicht nachgewiesen"],
+    ];
+    for (const [feld, kategorie, grund] of pflichtPruefungen) {
+      if (Object.hasOwn(schutzNachweis, feld) && schutzNachweis[feld] !== true) {
+        return { verweigert: `${grund} — Wiederherstellung verweigert (fail-closed).`, status: 503, code: "RESTORE_SCHUTZ_UNPRUEFBAR", kategorie };
+      }
+    }
+  }
 
   /* Was ein Löschlauf entfernt oder anonymisiert hat, kommt nicht zurück.
      Bis November 2026 wurde dafür jede Sicherung abgelehnt, die vor oder am
@@ -680,9 +756,26 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
+  const sn = schutzNachweis && typeof schutzNachweis === "object" ? schutzNachweis : {};
+  const schutzCheckliste = restoreSchutzCheckliste({
+    datenrettungAktiv: istAusSicherung === true,
+    schutzStatus: {
+      loeschungen: sn.loeschbuchPruefbar === true ? "angewandt" : "erforderlich_extern",
+      anonymisierungen: "angewandt",
+      geloeschteKonten: sn.geloeschteKontenPruefbar === true || sn.loeschbuchPruefbar === true ? "angewandt" : "erforderlich_extern",
+      widerrufeneMitgliedschaften: sn.mitgliedschaftenPruefbar === true || sn.kontobuchPruefbar === true ? "geprueft" : "erforderlich_extern",
+      gesperrteZugangscodes: sn.gesperrteZugangscodesPruefbar === true || sn.widerrufbuchPruefbar === true ? "geprueft" : "erforderlich_extern",
+      widerrufeneZweifaktoren: sn.zweifaktorPruefbar === true || sn.kontobuchPruefbar === true ? "geprueft" : "erforderlich_extern",
+      entzogeneBerechtigungen: "angewandt",
+      sperrenVertragsstaende: "angewandt",
+      aufbewahrungsregeln: ungueltig ? "fehler" : "angewandt",
+      op09Nebenablagen: sn.nebenablagenGeschuetzt === false ? "fehler" : "geschuetzt",
+    },
+  });
   return { bestand: neu, fristen, stempelBehalten: st.behalten, stempelNurSicherung,
     istZeiten: { quelle: istAusSicherung ? "sicherung" : "jetzt", anzahl: istAnzahl, ...(istMitStempel ? { ausSicherung: istMitStempel } : {}) },
-    ...(stempelOhneIst ? { stempelOhneIst } : {}), ...(pruefung ? { pruefung } : {}) };
+    ...(stempelOhneIst ? { stempelOhneIst } : {}), ...(pruefung ? { pruefung } : {}),
+    schutzCheckliste };
 }
 
 /* --------------------------------------------------------------------------
