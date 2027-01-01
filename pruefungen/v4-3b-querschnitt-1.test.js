@@ -32,6 +32,7 @@ import { ohneW13BetreiberSitz } from "./w13-betreiber-sitz-nachtrag.mjs";   // W
 import { ohneW12MobileA11y } from "./w12-mobile-a11y-nachtrag.mjs";   // W12-FIX-MOBILE-A11Y: stil.js +11 Z. (Tour-Checkbox 18 px, Label >= 44 px)
 import { ohneS2423A11y } from "./s24-23-a11y-nachtrag.mjs";   // S24-23: Fokus-Trap Schnellsuche/Sheet (Kommentar dort)
 import { describe, it, expect } from "vitest";
+import { ohneCodexIntegration } from "./codex-integration-nachtrag.mjs";   // Codex-Integration App #214, Kommentar dort
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,7 +125,7 @@ import { ohneW20Nachtrag } from "./w20-nachtrag.mjs";   // W20: tourleiste.jsx (
 import { ohneW61Uebergang } from "./w61-nachtrag.mjs";   // W61 B3-2 (Betreiberentscheidung 04.12. Nr. 4): App.jsx +4 Zeilen, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => ohneW13BetreiberSitz(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
+const lies = (d) => ohneW13BetreiberSitz(d, ohneCodexIntegration(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")));
 
 /** WP-I16: Ausnahmeliste „neu seit der Basis, ohne Literale“: Dateien, die es auf der Basis nicht gab und deshalb nicht in der
  *  (historischen, unveränderten) Fixture stehen. Genau eine Datei, 0 Form-/Farbliterale (Test unten prüft beides). */

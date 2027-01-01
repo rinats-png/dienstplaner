@@ -30,6 +30,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneCodexIntegration } from "./codex-integration-nachtrag.mjs";   // Codex-Integration App #214, Kommentar dort
 import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: kleine Befunde, Kommentar dort
 import { ohneS2423A11y } from "./s24-23-a11y-nachtrag.mjs";   // S24-23: Fokus-Trap Schnellsuche/Sheet (Kommentar dort)
 import { ohneMeldungen1213 } from "./meldungen-1213-nachtrag.mjs";   // 13.12.: Ansicht Meldungen
@@ -157,7 +158,7 @@ const ohneB1 = (text) => OHNE_B1.reduce((t, [a, b]) => {
   return t.replace(a, () => b);
 }, text);
 const lies = (d) => {
-  const t = ohneW13BetreiberSitz(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
+  const t = ohneW13BetreiberSitz(d, ohneCodexIntegration(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")));
   /* V4-Tokens Version 3: der Schichtfarben-Nachtrag (v4-schrift-nachtrag.js) wird vor der B1-Rücknahme entfernt. */
   return d === "src/ui/bausteine.jsx" ? ohneB1(ohneSchriftNachtrag(t)) : t;
 };

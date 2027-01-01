@@ -512,7 +512,7 @@ function Supportdaten({ daten }) {
   );
 }
 
-const SUPPORT_FELDER = { raum: "Datenraum", mandantId: "Betrieb", grantId: "Freigabe" };
+const SUPPORT_FELDER = { raum: "Raumkennung der Freigabe", mandantId: "Betrieb", grantId: "Freigabe" };
 
 export function Supporteinsicht({ zweifaktor }) {
   const [ziel, setZiel] = useState({ raum: "", mandantId: "", grantId: "" });

@@ -54,7 +54,10 @@ const EINLADUNGEN = [
 
 function aufbau(api, props = { personId: "a1" }) {
   RT.slots = []; RT.wartend = [];
-  const rendere = () => { RT.i = 0; const b = Einladungen({ sitz, api, ...props }); RT.wartend.splice(0).forEach((f) => f()); return b; };
+  const rendere = () => { RT.i = 0; let b = Einladungen({ sitz, api, ...props });
+    /* Einladungen() schaltet seit 03.07 (Stapel an Betrieb/Rolle binden) eine Hülle mit key vor die Maske; die Hülle hat keine Hooks, die Maske wird hier direkt ausgefaltet. */
+    if (b && typeof b.type === "function") b = b.type(b.props);
+    RT.wartend.splice(0).forEach((f) => f()); return b; };
   const knopf = (name) => finde(rendere(), (n) => n.props.onClick && textVon(n.props.children) === name)[0];
   return { rendere, knopf, text: () => textVon(rendere()),
     klick: async (name) => { knopf(name).props.onClick(); for (let i = 0; i < 4; i++) await nachlauf(); } };

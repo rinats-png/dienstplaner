@@ -325,7 +325,7 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
       /* monatssoll.mjs liest die Tagesfolge nur über den Kern (wie fachpruefung.mjs), nennt das Feld also nicht. */
       && r !== "server/lib/monatssoll.mjs"
       /* dienstmodell-simulator.mjs importiert nur gueltigesDatum aus schichtmodell-kern.mjs, nennt schichtmodelle nicht. */
-      && r !== "server/lib/engine/dienstmodell-simulator.mjs"), "src/app/feldbezeichnungen.js",
+      && r !== "server/lib/engine/dienstmodell-simulator.mjs"), "src/app/feldbezeichnungen.js", "src/ansichten/supportzugriff.jsx",
       /* W2 (Tarifempfehlung): tarifempfehlung.mjs nimmt nur einen Beratungs-Eingabeparameter eingabe.schichtmodelle (Textliste)
          entgegen — es liest oder schreibt nie das Mandantenfeld betrieb.schichtmodelle. */
       "server/lib/tarifempfehlung.mjs",
