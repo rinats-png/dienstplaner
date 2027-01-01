@@ -13,6 +13,7 @@
    ========================================================================== */
 import React, { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
+import { fluechtigeStempelOffen } from "../stempelpuffer.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { istChunkLadefehler, vitePreloadFehlerUeberwachen } from "../lib/chunk-erholung.js";
 
@@ -58,6 +59,7 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
     return { offen: !!da, wartend: da || null };
   });
   const [laeuft, setLaeuft] = useState(false);
+  const [stempelHinweis, setStempelHinweis] = useState(false);
   const neuladenRef = useRef(onNeuLaden);
   const aufraeumenRef = useRef(null);
   neuladenRef.current = onNeuLaden;
@@ -70,6 +72,7 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
         || (typeof SP.swUpdateWartend === "function" ? SP.swUpdateWartend() : null)
         || null;
       setLaeuft(false);
+      setStempelHinweis(false);
       setZustand({ offen: true, wartend: w });
     };
     window.addEventListener(SP.SW_UPDATE_EREIGNIS, beiUpdate);
@@ -85,6 +88,11 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
 
   const aktivierenUndNeuLaden = () => {
     if (laeuft || aufraeumenRef.current) return;
+    if (fluechtigeStempelOffen()) {
+      setStempelHinweis(true);
+      return;
+    }
+    setStempelHinweis(false);
     setLaeuft(true);
     let erledigt = false;
     let timer = null;
@@ -100,6 +108,12 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
     const fertig = () => {
       if (erledigt) return;
       abbauen();
+      // Während der Aktivierung kann ein weiterer Stempel hinzugekommen sein.
+      if (fluechtigeStempelOffen()) {
+        setLaeuft(false);
+        setStempelHinweis(true);
+        return;
+      }
       const fn = neuladenRef.current || (() => {
         if (typeof window !== "undefined" && window.location) window.location.reload();
       });
@@ -157,7 +171,9 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
       <div style={{ flex: 1, minWidth: "min(200px, 100%)" }}>
         <div style={{ fontSize: 14, fontWeight: 650, lineHeight: 1.35 }}>Neue Version verfügbar</div>
         <div style={{ fontSize: 13, color: "var(--v4-dim)", lineHeight: 1.45, marginTop: 2 }}>
-          Eine aktualisierte Fassung von CENTRIC steht bereit.
+          {stempelHinweis
+            ? "Beim Neuladen würden ungesicherte Stempel verloren gehen. Lass die App geöffnet und prüfe den Stempelpuffer."
+            : "Eine aktualisierte Fassung von CENTRIC steht bereit."}
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
